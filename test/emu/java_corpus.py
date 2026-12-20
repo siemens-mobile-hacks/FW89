@@ -44,6 +44,8 @@ import zipfile
 from collections import Counter, defaultdict
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'tools/emu'))
+from emu import PhoneDeadline, phone_sleep  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 PY = sys.executable
@@ -462,7 +464,7 @@ class Phone:
         self.emu('start', self.name, '--device', f'siemens-{self.board}', '--flash', self.flash,
                  '--serial', *card)
         ok = self.emu('serial', self.name, '--expect', 'input: END released', '--timeout', '150')
-        time.sleep(3)
+        phone_sleep(self.name, 3)
         self.emu('serial', self.name, '--send', r'fw89 test-cfg hold=1 noanim=1\n',
                  '--timeout', '3')
         return ok
@@ -485,8 +487,8 @@ class Phone:
                 if ln.strip()]
 
     def wait(self, regex, start, timeout):
-        end = time.monotonic() + timeout
-        while time.monotonic() < end:
+        end = PhoneDeadline(self.name, timeout)
+        while not end.expired():
             for ln in self.since(start):
                 if re.search(regex, ln):
                     return ln
@@ -567,7 +569,7 @@ def run_jar(ph, jar, shots_dir, tag):
     def at(t):
         d = t0 + t - time.monotonic()
         if d > 0:
-            time.sleep(d)
+            phone_sleep(ph.name, d)
 
     def ended():
         return any(re.search(r'javad: \S+ MIDlet +(exited|failed)', ln) for ln in ph.since(start))
@@ -588,7 +590,7 @@ def run_jar(ph, jar, shots_dir, tag):
     if not crashed and not ended():
         mk = ph.mark()
         ph.key('app_switcher')  # on the card after Java's: Left to it, # closes it
-        time.sleep(1)
+        phone_sleep(ph.name, 1)
         ph.key('left')
         time.sleep(0.5)
         ph.key('hash')

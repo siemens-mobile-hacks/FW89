@@ -25,6 +25,8 @@ from sgold_shell import Console, EMU, FAULT, ROOT, monitor, require, run, wait
 
 sys.path.insert(0, str(ROOT))
 from tools.sgold.full import package  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'tools/emu'))
+import emu  # noqa: E402
 
 # Hashes only. Never publish the control or images of its contents.
 SCREENS = {
@@ -42,7 +44,7 @@ def exercise(name, flash, record):
 
     def screen(label):
         out = path / (label + '.png')
-        deadline = time.monotonic() + 12
+        deadline = emu.PhoneDeadline(name, 12)
         while True:
             require(not re.search(FAULT, con.text()), con.text()[-400:])
             subprocess.run([*EMU, 'shot', name, out], check=True, stdout=subprocess.DEVNULL)
@@ -52,10 +54,10 @@ def exercise(name, flash, record):
             digest = hashlib.sha256(region.tobytes()).hexdigest()
             if digest == SCREENS[label]:
                 return
-            if record and time.monotonic() > deadline - 6:
+            if record and deadline.expired() - 6:
                 recorded.append(f'{label} {digest}')
                 return
-            require(time.monotonic() < deadline, f'{label}: got {digest}, see {out}')
+            require(not deadline.expired(), f'{label}: got {digest}, see {out}')
             time.sleep(.4)
 
     def press(key, count=1):
@@ -72,7 +74,7 @@ def exercise(name, flash, record):
         wait(con, 'fw89_main: ui 0', timeout=120)
         mounts = MOUNTS.findall(con.text())
         require(mounts == ['/data', '/cache', '/config'], f'unexpected mounts {mounts}')
-        time.sleep(2)
+        emu.phone_sleep(name, 2)
         press('f2')  # Files
         screen('drives')
         press('down', 2)

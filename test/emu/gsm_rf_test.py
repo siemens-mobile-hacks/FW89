@@ -18,6 +18,8 @@ from tx_power_test import (Burst, RAMP_FIRST, RAMP_LAST, ROOT, TEMP_LINE, board_
 
 sys.path.insert(0, str(ROOT / "third_party/siegsm/tools/gsmnet"))
 import gsmtap  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'tools/emu'))
+from emu import PhoneDeadline, phone_sleep  # noqa: E402
 
 
 @dataclass
@@ -67,8 +69,8 @@ def capture(name, flash, device, arfcn, path, timeout):
 		if r.returncode:
 			raise RuntimeError(r.stdout[-500:])
 		try:
-			end = time.monotonic() + timeout
-			while time.monotonic() < end:
+			end = PhoneDeadline(name, timeout)
+			while not end.expired():
 				try:
 					packet, src = sock.recvfrom(65535)
 				except socket.timeout:
@@ -118,9 +120,9 @@ def external_capture(name, flash, device, arfcn, path, timeout, source):
 		if r.returncode:
 			raise RuntimeError(r.stdout[-500:])
 		try:
-			end = time.monotonic() + timeout
+			end = PhoneDeadline(name, timeout)
 			accepted = False
-			while time.monotonic() < end:
+			while not end.expired():
 				record = next_packet(stream)
 				if record is None:
 					time.sleep(0.05)
@@ -350,7 +352,7 @@ def live_cycle(name, flash, board, timeout, external=False):
 			emu_driver.monitor(name, f"qom-set {sensor} {value}")
 			if int(emu("mon", name, f"qom-get {sensor}").stdout.strip()) != value:
 				raise RuntimeError(f"{name}: failed to set sensor to {value}")
-			end = time.monotonic() + timeout
+			end = PhoneDeadline(name, timeout)
 			while True:
 				pos = log.stat().st_size
 				emu_driver.serial_send(name, b"fw89 telephony report\r")
@@ -359,9 +361,9 @@ def live_cycle(name, flash, board, timeout, external=False):
 				if line and line[4].strip() == "ok" and int(line[3]) == state:
 					print("PASS", name, value, "C input", line[0].strip(), flush=True)
 					break
-				if time.monotonic() >= end:
+				if end.expired():
 					raise RuntimeError(f"{name}: never reached temperature state {state}")
-				time.sleep(5)
+				phone_sleep(name, 5)
 	finally:
 		emu_driver.stop(name)
 

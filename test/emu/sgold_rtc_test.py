@@ -23,6 +23,8 @@ from sgold_shell import Console, EMU, ROOT, monitor, require, run, wait
 
 sys.path.insert(0, str(ROOT))
 from tools.sgold.full import package  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'tools/emu'))
+import emu  # noqa: E402
 
 RTC = r'rtc: 32 kHz clock (started|running), time (\S+) (\d+)'
 UI_UP = 'fw89_main: ui 0|PANIC|Assertion failed'
@@ -42,7 +44,7 @@ def ram_boot(name, payload):
     errors = []
     boot(name, payload, 921600, UI_UP, 180, errors)
     require(not errors, str(errors))
-    time.sleep(2)
+    emu.phone_sleep(name, 2)
 
 
 def exercise(name, flash, payload=None):
@@ -56,7 +58,7 @@ def exercise(name, flash, payload=None):
         print(f'first start: {first.group(0)}', flush=True)
         if not payload:
             wait(con, 'input: END released', timeout=90)
-        time.sleep(1)
+        emu.phone_sleep(name, 1)
         press(name, con, 'kp_enter')
         # The RAM image's menu opens on Java, Settings the gear at the bottom right; the
         # installed one's list reaches Settings five rows down.
@@ -71,7 +73,7 @@ def exercise(name, flash, payload=None):
         for digit in '01012030':
             press(name, con, digit)
         press(name, con, 'kp_enter')
-        time.sleep(1)
+        emu.phone_sleep(name, 1)
         before = len(con.text())
         monitor(name, 'system_reset')
         if payload:

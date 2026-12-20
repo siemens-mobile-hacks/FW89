@@ -33,6 +33,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from power_test import EMU, ROOT, Phone, emu_ok, run  # noqa: E402
 from uidemo import boot_screen_gone  # noqa: E402
 from erase_drives_test import full_path, install  # noqa: E402
+sys.path.insert(0, str(ROOT / 'tools/emu'))
+import emu  # noqa: E402
 
 HOLD = 120
 FOUND = rb'storage: /cache: its last format was interrupted, read-only until formatted'
@@ -85,8 +87,9 @@ def cut_s66(flash):
 
 
 def need(log, pattern, start, what, timeout=60):
-    deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
+    """PATTERN in log() from START within TIMEOUT seconds of the phone's time (log.name's)."""
+    deadline = emu.PhoneDeadline(log.name, timeout)
+    while not deadline.expired():
         m = re.compile(pattern).search(log(), start)
         if m:
             return m
@@ -98,7 +101,7 @@ def shot(name, board, what, update, out):
     """The screen against test/emu/<board>/goldens/cut-format-<what>.png."""
     png = out / f'{board}-cut-format-{what}.png'
     golden = ROOT / 'test/emu' / board / 'goldens' / f'cut-format-{what}.png'
-    time.sleep(1)
+    emu.phone_sleep(name, 1)
     if update:
         if not emu_ok('shot', name, png):
             raise Failed(f'screenshot {png.name} failed')
@@ -127,7 +130,7 @@ class Keys:
                 emu_ok('key', self.name, f'{role}:{HOLD}')
         else:
             emu_ok('mon', self.name, f'sendkey {self.S66.get(role, role)} {HOLD}')
-        time.sleep(pause)
+        emu.phone_sleep(self.name, pause)
 
 
 def settings_path(board):
@@ -151,7 +154,7 @@ def first_start(name, board, log, press, a, out):
     print('found: asked about /cache once the UI was up; Not now leaves it read-only', flush=True)
     if board != 's66' and not boot_screen_gone(name):
         raise Failed('the boot screen or "Battery low" stayed up')
-    time.sleep(3)
+    emu.phone_sleep(name, 3)
     at = len(log())
     keys = settings_path(board)
     for key in keys[:-1]:
@@ -175,7 +178,7 @@ def second_start(name, board, log):
     at = len(log())
     emu_ok('mon', name, 'system_reset')
     need(log, rb'fw89_main: ui 0', at, 'the UI did not start again', 240)
-    time.sleep(10)
+    emu.phone_sleep(name, 10)
     if re.search(FOUND, log()[at:]) or re.search(ASKED, log()[at:]):
         raise Failed('again: /cache still counts as interrupted')
     if board == 's66':
@@ -212,6 +215,7 @@ def main():
 
     def log():
         return serial.read_bytes() if serial.exists() else b''
+    log.name = name
 
     with tempfile.TemporaryDirectory(dir=ROOT / 'build') as tmp:
         if a.board == 's66':

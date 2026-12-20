@@ -33,6 +33,9 @@ from pathlib import Path
 
 import data_image
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'tools/emu'))
+import emu  # noqa: E402
+
 ROOT = Path(__file__).resolve().parents[2]
 EMU = [sys.executable, str(ROOT / 'tools/emu/emu.py')]
 FW89IMG = str(ROOT / 'tools/fw89img/fw89img')
@@ -103,8 +106,8 @@ def wait_release(log, key, count, timeout=10):
     """Waits for the count-th release of key in the log. Emulated time doesn't keep pace with
     the wall clock, so `emu.py key`'s sleep alone doesn't mean the key is up for the phone."""
     pattern = re.compile(rf'^key-log: \d+ release {key} ', re.M)
-    deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
+    deadline = emu.PhoneDeadline(log.parent.name, timeout)
+    while not deadline.expired():
         if len(pattern.findall(log.read_text(errors='replace'))) >= count:
             return True
         time.sleep(0.1)

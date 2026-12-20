@@ -30,6 +30,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import data_image  # noqa: E402
 from uidemo import EMU, FW89IMG, ROOT, emu_ok, run  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'tools/emu'))
+import emu  # noqa: E402
 
 IMAGE = 'sgold2-132x176'
 # What each emulated phone's detection finds (the emulator's boards and fullflashes).
@@ -72,8 +74,8 @@ def log_of(name):
 
 
 def wait(name, pattern, timeout):
-    deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
+    deadline = emu.PhoneDeadline(name, timeout)
+    while not deadline.expired():
         path = log_of(name)
         m = pattern.search(path.read_bytes()) if path.exists() else None
         if m:

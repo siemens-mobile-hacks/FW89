@@ -44,6 +44,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import data_image  # noqa: E402
 from powerd_test import (EMU, FW89IMG, NL, ROOT, TRACE, Phone, emu_ok, field, run,  # noqa: E402
                          status)
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'tools/emu'))
+import emu  # noqa: E402
 
 CHARGE = rb'powerd: charge state=([a-z]+) reason=([a-z-]+) path=([a-z-]+) code=(\d)[^\r\n]*' + NL
 CHARGE_CONTROL = 0x10
@@ -53,7 +55,7 @@ TICK_S = 60 / 13 / 1000  # the stock's OS tick (charging.md fact 55)
 
 
 def trace(phone):
-    time.sleep(1)  # the emulator writes its trace in blocks
+    emu.phone_sleep(phone.name, 1)  # the emulator writes its trace in blocks
     p = phone.dir / 'trace.log'
     return p.read_text(errors='replace').splitlines() if p.exists() else []
 
@@ -107,10 +109,10 @@ def check_pulse_timing(phone, since, failures, what):
 def charge_line(phone, start, failures, what, state, reason=None, path=None, code=None,
                 timeout=30):
     """The first charge line from START that matches; returns the match or None."""
-    deadline = time.monotonic() + timeout
+    deadline = emu.PhoneDeadline(phone.name, timeout)
     at = start
-    while time.monotonic() < deadline:
-        m = phone.wait(CHARGE, at, max(1, deadline - time.monotonic()))
+    while not deadline.expired():
+        m = phone.wait(CHARGE, at, max(1.0, timeout - deadline.clock.elapsed()))
         if not m:
             break
         g = [x.decode() for x in m.groups()]
@@ -146,7 +148,7 @@ def check_charge(phone, failures):
     send(phone, 'powerd fake-charger charger', failures)
     charge_line(phone, start, failures, 'plug', 'active', path='pulsed')
     if charge_line(phone, start, failures, 'pulsed', 'active', path='pulsed', code=5):
-        time.sleep(3)
+        emu.phone_sleep(phone.name, 3)
         w = control_writes(phone, t0)
         print(f'pulsed: CHARGE_CONTROL writes {[hex(v) for v in w]}', flush=True)
         # The EL71: the clear and the empty set, two read-modify-writes; the S75 and S68: their
@@ -164,14 +166,14 @@ def check_charge(phone, failures):
     start, t0 = len(phone.log()), marks(phone)
     send(phone, 'powerd fake-temp 3150', failures)
     if charge_line(phone, start, failures, 'stepped', 'active', path='stepped', code=4):
-        time.sleep(1)
+        emu.phone_sleep(phone.name, 1)
         w = control_writes(phone, t0)
         print(f'stepped: CHARGE_CONTROL writes {[hex(v) for v in w]}', flush=True)
         if len(w) != steps or (w[-1] & 0x93) != 0x83:
             failures.append(f'stepped: CHARGE_CONTROL {w}, expected {steps} write(s) ending '
                             'with & 0x93 = 0x83 (code 4)')
         t1 = marks(phone)
-        time.sleep(3)
+        emu.phone_sleep(phone.name, 3)
         lv = uc_levels(phone, t0)
         if not lv or lv[-1] != 'HIGH' or 'LOW' in uc_levels(phone, t1):
             failures.append(f'stepped: GPIO 44 {lv[-4:]}, expected high and steady')
@@ -193,7 +195,7 @@ def check_charge(phone, failures):
         failures.append('overvoltage: no "charge pmic events 0x40, charging goes on"')
     else:
         print('overvoltage: logged, charging goes on', flush=True)
-    time.sleep(6)
+    emu.phone_sleep(phone.name, 6)
     if re.search(rb'powerd: charge state=fault', phone.log()[start:]):
         failures.append('overvoltage: a fault after the PMIC event')
     lv = uc_levels(phone, t0)
@@ -208,7 +210,7 @@ def check_charge(phone, failures):
     start, t0 = len(phone.log()), marks(phone)
     send(phone, 'powerd fake-charger usb', failures)
     charge_line(phone, start, failures, 'usb', 'inhibited', reason='unsupported')
-    time.sleep(6)
+    emu.phone_sleep(phone.name, 6)
     if 'HIGH' in uc_levels(phone, t0):
         failures.append('usb: GPIO 44 driven high')
 
@@ -220,7 +222,7 @@ def check_charge(phone, failures):
     if not phone.wait(rb'ui: charge diag state=2 path=\d code=\d' + NL, start, 20):
         failures.append('diag: no "ui: charge diag state=2" after *#2427#')
     else:
-        time.sleep(1)
+        emu.phone_sleep(phone.name, 1)
         phone.shot('charge-diag')
     start = len(phone.log())
     press(phone, 'f2')
@@ -272,7 +274,7 @@ def check_charge_mode(phone, failures):
     if not phone.wait(rb'ui: charge diag state=2 [^\r\n]*' + NL, start, 20):
         failures.append('charge-only: no diagnostics after the centre key')
         return
-    time.sleep(1)
+    emu.phone_sleep(phone.name, 1)
     phone.shot('charge-diag-charging')
     start = len(phone.log())
     press(phone, 'f2')

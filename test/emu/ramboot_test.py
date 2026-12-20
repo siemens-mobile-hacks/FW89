@@ -100,6 +100,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'tools/emu'))
 import audio  # noqa: E402
+import emu  # noqa: E402
 sys.path.insert(0, str(ROOT / 'test/emu'))
 import obex_test  # noqa: E402
 import midi_test  # noqa: E402
@@ -177,10 +178,6 @@ VAR_DIR = '/data/fw89var'  # D113: FW89's own files, the system log among them
 # it for the phone's own FFS (--stock-data: megabytes free, as ramboot_stock_test.FILL_TIMEOUT) and
 # for an AMD device.
 FILL_TIMEOUT = 240
-# Host seconds after which a phone-time wait gives up anyway: only a stopped instance gets there.
-HOST_CAP = 3600
-# The STM's free-running 1 MHz counter (hal/src/stm/stm.c).
-STM_TIM0 = 0xF4B00010
 # Seconds of phone time the OBEX client waits for each reply (PhonePort). A reply waits on
 # sieffs's writes, which the emulator runs at a few percent of host speed and slower on a busy host
 # (doc/emu-gaps/2026-12-18-flash-programs-slow.md), and an AMD device's also on its block copies
@@ -573,15 +570,16 @@ def boot(name, payload, speed, until, timeout, failures):
         proc = subprocess.Popen([loader, '-d', ROOT / 'build/run' / name / 'serial.pty',
                                  '--speed', str(speed), payload], cwd=ROOT, stdout=out,
                                 stderr=subprocess.STDOUT)
-        deadline = time.monotonic() + timeout
+        deadline = emu.PhoneDeadline(name, timeout)
         try:
-            while time.monotonic() < deadline and proc.poll() is None:
+            while not deadline.expired() and proc.poll() is None:
                 text = log.read_text(errors='replace')
                 if re.search(until, text):
                     break
                 time.sleep(0.2)
             else:
-                failures.append(f'{Path(loader).name}: no {until!r} within {timeout} s'
+                failures.append(f'{Path(loader).name}: no {until!r} within {timeout} s of the '
+                                f'phone\'s time'
                                 f'{"" if proc.poll() is None else f" (exit {proc.returncode})"}')
         finally:
             proc.terminate()
@@ -597,39 +595,28 @@ def expect(name, cmd, pattern, failures, timeout=60):
                         timeout)
 
 
-def phone_us(name):
-    """The phone's time in microseconds, its STM counter read through the monitor (no trace
-    needed), or None."""
-    r = subprocess.run(EMU + ['mon', name, f'xp /1wx {STM_TIM0:#x}'], cwd=ROOT,
-                       capture_output=True, text=True)
-    m = re.search(r':\s*0x([0-9a-f]+)', r.stdout)
-    return int(m[1], 16) if m else None
-
-
 def expect_phone(name, serial, cmd, pattern, failures, phone_s):
     """expect() with a wait of phone_s seconds of the phone's time (doc/development.md): how fast
     the emulator programs flash depends on the host and on the emulator
     (doc/emu-gaps/2026-12-18-flash-programs-slow.md)."""
     mark = len(serial.read_text(errors='replace'))
-    start = phone_us(name)
-    if start is None or not emu_ok('serial', name, '--send', cmd + r'\r'):
+    deadline = emu.PhoneDeadline(name, phone_s)
+    if not emu_ok('serial', name, '--send', cmd + r'\r'):
         failures.append(f'"{cmd}": not sent')
         return False
-    deadline = time.monotonic() + HOST_CAP
     while not re.search(pattern, serial.read_text(errors='replace')[mark:]):
-        now = phone_us(name)
-        spent = ((now - start) & 0xFFFFFFFF) / 1e6 if now is not None else None
-        if spent is None or spent > phone_s or time.monotonic() > deadline:
+        if deadline.expired():
             failures.append(f'"{cmd}": no {pattern!r} within '
-                            f'{"?" if spent is None else f"{spent:.0f}"} s of phone time')
+                            f'{deadline.clock.elapsed():.0f} s of phone time')
             return False
-        time.sleep(1)
+        time.sleep(0.5)
     return True
 
 
 def wait_log(serial, pattern, timeout=30):
-    deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
+    """PATTERN in the instance's serial.log within TIMEOUT seconds of the phone's time."""
+    deadline = emu.PhoneDeadline(serial.parent.name, timeout)
+    while not deadline.expired():
         if re.search(pattern, serial.read_text(errors='replace'), re.M):
             return True
         time.sleep(0.1)
@@ -763,7 +750,7 @@ def check_midlet(name, board, serial, failures):
     if re.search(r'javad: [^\r\n]*: errno 2', text) and jar in text:
         print(f'midlet: skipped, this fullflash has no {jar}', flush=True)
         return
-    time.sleep(MIDLET_SECONDS)
+    emu.phone_sleep(name, MIDLET_SECONDS)
     expect(name, 'fw89 java status', r'java: (OK|FAIL)\r?\n', failures)
     # A suite may have ended on its own (stop then replies FAIL). Wait for the reply
     # and verify the final state. "the MIDlet did not end in 1000 ms" starts the forced
@@ -898,12 +885,9 @@ class PhonePort(obex_test.Port):
     def read(self, seconds, until=None):
         if seconds != OBEX_REPLY:
             return super().read(seconds, until)
-        out, start, deadline = b'', phone_us(self.name), time.monotonic() + HOST_CAP
-        while not (until and until(out)) and time.monotonic() < deadline:
+        out, deadline = b'', emu.PhoneDeadline(self.name, seconds)
+        while not (until and until(out)) and not deadline.expired():
             out += super().read(1, until and (lambda b: until(out + b)))
-            now = phone_us(self.name)
-            if start is None or now is None or ((now - start) & 0xFFFFFFFF) / 1e6 > seconds:
-                break
         return out
 
 
@@ -918,7 +902,7 @@ def check_push(name, serial, size, failures):
         if b'OK' not in port.at('AT^SQWE=3'):
             failures.append('push: AT^SQWE=3 refused')
             return
-        time.sleep(0.3)
+        emu.phone_sleep(name, 0.3)
         r = port.obex(obex_test.packet(0x80, bytes([0x10, 0, 0x40, 0x06]) +
                                        obex_test.header(0x46, obex_test.FLEXMEM)))
         if r[0] != 0xA0:
@@ -937,9 +921,9 @@ def check_push(name, serial, size, failures):
             if last != 0x90:
                 break
         port.obex(obex_test.packet(0x81))
-        time.sleep(2.5)
+        emu.phone_sleep(name, 2.5)
         port.write(b'+++')
-        time.sleep(2.5)
+        emu.phone_sleep(name, 2.5)
         port.at('AT')
     except obex_test.Failure as e:
         failures.append(f'push: {e}')
@@ -1077,12 +1061,12 @@ def check_tick(name, serial, start, failures):
     if start is None:
         failures.append('time: no first "fw89 time" line')
     else:
-        time.sleep(max(0.0, start[0] + TIME_SPAN_S - time.monotonic()))
+        emu.phone_sleep(name, max(0.0, TIME_SPAN_S - start[0].elapsed()))
         end = read_time(name, serial)
-        # A loaded host runs the phone slower than real time: wait for the phone's own span.
-        deadline = time.monotonic() + 3 * TIME_SPAN_S
-        while end is not None and end[1] - start[2] < TIME_SPAN_S and time.monotonic() < deadline:
-            time.sleep(2)
+        # The RTC's span, read by the phone, is what counts.
+        deadline = emu.PhoneDeadline(name, 3 * TIME_SPAN_S)
+        while end is not None and end[1] - start[2] < TIME_SPAN_S and not deadline.expired():
+            emu.phone_sleep(name, 2)
             end = read_time(name, serial)
         if end is None:
             failures.append('time: no second "fw89 time" line')
@@ -1103,7 +1087,7 @@ def check_tick(name, serial, start, failures):
 
 def check_rest(name, board, rundir, serial, failures, full_steps=FULL_STEPS):
     first = read_time(name, serial)
-    start = (time.monotonic(), *first) if first else None
+    start = (emu.PhoneClock(name), *first) if first else None
     if expect(name, 'fw89 key-log', r'key-log: on', failures):
         for qemu_key, key in KEYS[board]:
             emu_ok('key', name, qemu_key)
@@ -1203,7 +1187,7 @@ def check_radio(name, serial, failures):
         return tx
     if not wait_log(serial, r'telephony: radio off', 10) or \
             not re.search(rb'telephony: off - signal 0', serial.read_bytes()[mark:]):
-        time.sleep(1.5)  # the status thread polls every 500 ms
+        emu.phone_sleep(name, 1.5)  # the status thread polls every 500 ms
         if not re.search(rb'telephony: off - signal 0', serial.read_bytes()[mark:]):
             failures.append('radio off: no "off" status published')
     mark = len(serial.read_bytes())
@@ -1213,8 +1197,8 @@ def check_radio(name, serial, failures):
     # the status's signal stays 0 once registered (flash images too, 2026-12-18; an open problem
     # of the stack's idle measurements, not of this test).
     again = r'telephony: registered 001-01 signal ([0-4])' if tx else settled
-    deadline = time.monotonic() + 90
-    while time.monotonic() < deadline:
+    deadline = emu.PhoneDeadline(name, 90)
+    while not deadline.expired():
         if m := re.search(again.encode(), serial.read_bytes()[mark:], re.M):
             how = f'registered (signal {m.group(1).decode()})' if tx else 'camped'
             print(f'radio: off, then on: {how} again', flush=True)
@@ -1318,9 +1302,9 @@ def check_dial(name, board, serial, failures):
     expect(name, 'fw89 test-cfg trace=0 hold=0', r'test-cfg: (OK|FAIL[^\r\n]*)', failures)
 
 
-def wait_poweroff(trace, timeout=30):
+def wait_poweroff(name, trace, timeout=30):
     """The trace can lag the UART. Tail new complete lines, even on multi-GiB traces."""
-    deadline = time.monotonic() + timeout
+    deadline = emu.PhoneDeadline(name, timeout)
     partial = ''
     while True:
         for line in trace:
@@ -1332,7 +1316,7 @@ def wait_poweroff(trace, timeout=30):
             m = PMIC_WRITE.match(line)
             if m and int(m.group(2), 16) == POWER and int(m.group(3), 16) == 0x14:
                 return True
-        if time.monotonic() >= deadline:
+        if deadline.expired():
             return False
         time.sleep(0.05)
 
@@ -1343,7 +1327,7 @@ def check_poweroff(name, rundir, failures):
         trace.seek(0, os.SEEK_END)
         if not expect(name, 'fw89 poweroff', r'power: off\r?\n', failures, 30):
             return
-        if not wait_poweroff(trace):
+        if not wait_poweroff(name, trace):
             failures.append('poweroff: no PMIC write POWER = 0x14')
         else:
             print('poweroff: POWER = 0x14 written', flush=True)
@@ -1353,8 +1337,8 @@ def check_player(name, failures):
     """audiod plays a stereo 44.1 kHz MP3 from the card to its end."""
     if not expect(name, f'fw89 audio play /card/{MP3_FILE}', r'audio: play -?\d+', failures, 30):
         return
-    states, deadline = set(), time.monotonic() + MP3_SECONDS + 20
-    while time.monotonic() < deadline:
+    states, deadline = set(), emu.PhoneDeadline(name, MP3_SECONDS + 20)
+    while not deadline.expired():
         r = subprocess.run(EMU + ['serial', name, '--send', r'fw89 audio status\r', '--expect',
                                   r'audio: status state=[^\r\n]*\r?\n', '--timeout', '15'],
                            cwd=ROOT, capture_output=True, text=True)
@@ -1380,8 +1364,8 @@ def check_midi(name, serial, failures):
         failures.append('midi: the bank was looked for before the first MIDI play')
     if not expect(name, f'fw89 audio play /card/{MIDI_FILE}', r'audio: play -?\d+', failures, 30):
         return
-    states, deadline = set(), time.monotonic() + 20
-    while time.monotonic() < deadline:
+    states, deadline = set(), emu.PhoneDeadline(name, 20)
+    while not deadline.expired():
         r = subprocess.run(EMU + ['serial', name, '--send', r'fw89 audio status\r', '--expect',
                                   r'audio: status state=[^\r\n]*\r?\n', '--timeout', '15'],
                            cwd=ROOT, capture_output=True, text=True)

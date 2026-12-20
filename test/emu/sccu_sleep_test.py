@@ -36,6 +36,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from uidemo import wait_registered  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'tools/emu'))
+import emu  # noqa: E402
 
 EMU = [sys.executable, str(ROOT / 'tools/emu/emu.py')]
 FW89 = [sys.executable, str(ROOT / 'tools/fw89.py')]
@@ -170,7 +172,7 @@ def stock(a, base, name):
                 first = sl[0] if sl else None
             if first is not None and now >= first + STOCK_S:
                 break
-            time.sleep(1)
+            emu.phone_sleep(name, 1)
         else:
             return 'stock: no sleep' if first is None else f'stock: under {STOCK_S} s traced'
     finally:
@@ -215,7 +217,7 @@ def soak(c, trace, label, ms, st):
     for _ in range(4 * ms // 1000):
         if trace_now(trace) >= since + ms / 1000:
             break
-        time.sleep(1)
+        emu.phone_sleep(c.name, 1)
     i = c.cpu()
     if i is None or i['ms'] < ms:
         return [f'{label}: no cpu-info, or the phone stopped']
@@ -301,7 +303,7 @@ def check(a, base):
             z = c.sleep()
             if z and z['drx']:
                 break
-            time.sleep(1)
+            emu.phone_sleep(name, 1)
         else:
             return failures + ['layer 1 not in DRX within 60 s']
         on_mark = c.log.stat().st_size

@@ -18,6 +18,7 @@ from uidemo import EMU, ROOT, Phone, emu_ok, run
 sys.path.insert(0, str(ROOT / 'tools/emu'))
 from bt_nap import Nap  # noqa: E402
 from bt_peer import peer, read  # noqa: E402
+import emu  # noqa: E402
 
 
 def words(*values):
@@ -393,7 +394,7 @@ def exercise(phone, sock, network, identity, reconnect, gamepad, audio, baud, re
         return listen(phone, pc, audio, seconds, 48000 if audio == 'sbc' else 44100)
     if gamepad:
         import time
-        time.sleep(1)
+        emu.phone_sleep(phone.name, 1)
         keys('down', 'center', 'right', '1')
         for report in ['a1010000', 'a1000000', 'a1000001', 'a1000000']:
             assert pc.recv(66) == bytes.fromhex(report)

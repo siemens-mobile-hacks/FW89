@@ -29,6 +29,7 @@ import numpy as np
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'tools/emu'))
 import audio  # noqa: E402
+import emu  # noqa: E402
 
 PY = sys.executable
 EMU = [PY, str(ROOT / 'tools/emu/emu.py')]
@@ -110,15 +111,15 @@ def check_player(ph, check):
     m = re.search(r'state=(\w+) pos=\d+ dur=(\d+) track=\d+ format=(\d+)', st)
     check(m is not None and m.group(1) == 'playing' and abs(int(m.group(2)) - 2500) <= 50,
           f'player: status {m.groups() if m else st.strip()}')
-    end = time.monotonic() + 15
+    end = emu.PhoneDeadline(ph.name, 15)
     state = 'playing'
-    while time.monotonic() < end and state != 'stopped':
+    while not end.expired() and state != 'stopped':
         time.sleep(0.5)
         st = ph.cmd('fw89 audio status', r'audio: status [^\r\n]*\r?\n', 15) or ''
         m = re.search(r'state=(\w+)', st)
         state = m.group(1) if m else state
     check(state == 'stopped', 'player: played to the end')
-    time.sleep(1)
+    emu.phone_sleep(ph.name, 1)
     rate, x = ph.capture(since)
     check(level_db(x) > -90, f'player: capture {level_db(x):.1f} dB')
     # The notes in order: each the dominant pitch of some 0.25 s window of the sound (the S75's
@@ -146,7 +147,7 @@ def check_java(ph, check):
            if 'MidiMIDlet: ' in l]
     check(got == JAVA_EVENTS, 'java: events ' + ('in order' if got == JAVA_EVENTS else
                                                  f'{got} (want {JAVA_EVENTS})'))
-    time.sleep(1)
+    emu.phone_sleep(ph.name, 1)
     rate, x = ph.capture(since)
     win = rate // 20
     sounding = sum(level_db(x[k:k + win]) > SOUND_DB for k in range(0, len(x) - win, win)) / 20

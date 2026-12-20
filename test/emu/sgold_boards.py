@@ -29,6 +29,8 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / 'tools'))
 from boardgen import boardgen  # noqa: E402
 from tools.sgold.full import package, stock_map  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'tools/emu'))
+import emu  # noqa: E402
 
 MODEL_AT = 0x210
 BOOTCORE_AT = 0x870
@@ -91,12 +93,12 @@ def boot(name, model, device, base, image, work, expect):
         '--sim', 'none')
     con = Console(name)
     try:
-        deadline = time.monotonic() + 240
+        deadline = emu.PhoneDeadline(name, 240)
         while 'fw89_main: ui ' not in con.text() and 'fw89_main: setup UI' not in con.text():
             require(not re.search(FAULT, con.text()), f'{model}: guest fault {con.text()[-400:]}')
-            require(time.monotonic() < deadline, f'{model}: no UI: {con.text()[-400:]}')
+            require(not deadline.expired(), f'{model}: no UI: {con.text()[-400:]}')
             time.sleep(0.5)
-        time.sleep(4)
+        emu.phone_sleep(name, 4)
         subprocess.run([*EMU, 'shot', name, shot], check=True, stdout=subprocess.DEVNULL)
     finally:
         run(*EMU, 'stop', name)

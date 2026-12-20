@@ -9,6 +9,8 @@ import time
 from pathlib import Path
 
 from flac_dsp_test import EMU, ROOT, Phone, audio, emu, run, sine_purity
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'tools/emu'))
+from emu import phone_sleep  # noqa: E402
 
 
 def check(a):
@@ -41,7 +43,7 @@ def check(a):
         _, info = ph.decode(path, timing=True)
         if not isinstance(info, dict) or info['backend'] != f'helix-{a.codec}':
             raise RuntimeError(f'automatic decoder {info}')
-        time.sleep(1)
+        phone_sleep(a.name, 1)
         if not ph.cmd('fw89 cpu-info reset', 'cpu-info: reset'):
             raise RuntimeError('clock reset')
         if ph.cmd('fw89 play ' + path, 'play: ') != 'play: 0':

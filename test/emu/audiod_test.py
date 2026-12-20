@@ -52,6 +52,7 @@ sys.path.insert(0, str(ROOT / 'tools/emu'))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import audio  # noqa: E402
 from key_log import QEMU_KEYS  # noqa: E402
+from emu import PhoneDeadline, phone_sleep  # noqa: E402
 
 EMU = [sys.executable, str(ROOT / 'tools/emu/emu.py')]
 HOST = ROOT / 'build/host'
@@ -227,9 +228,9 @@ class Phone:
         """Plays PATH to its end; returns the error or None."""
         if self.audio(f'play {path}') != 0:
             return f'play {path} failed'
-        deadline = time.monotonic() + timeout
-        time.sleep(1)
-        while time.monotonic() < deadline:
+        deadline = PhoneDeadline(self.name, timeout)
+        phone_sleep(self.name, 1)
+        while not deadline.expired():
             st = self.status()
             if st and st['state'] == 'stopped':
                 return None
@@ -339,7 +340,7 @@ def el71_main(a, flash, ref_dir, fx, failures):
             return
         # Headset: audiod polls the accessory lines and moves to the headset.
         ph.plug('headset-stereo')
-        time.sleep(1)
+        phone_sleep(name, 1)
         st = ph.status()
         print(f'headset: output={st and st["output"]}')
         if not st or st['output'] != 'headset':
@@ -365,16 +366,16 @@ def el71_main(a, flash, ref_dir, fx, failures):
         marks['seek_reported'] = st['pos'] if st else None
         print(f'seek: request {r}, status pos={marks["seek_reported"]}')
         ph.audio('resume')
-        time.sleep(3)
+        phone_sleep(name, 3)
         ph.audio('stop')
         time.sleep(0.5)
         for f, _ in fx['pitch']:
             ph.play_through(f'/data/{f}')
         # Unplug during playback: pause (the default) and back to the loudspeaker.
         ph.audio('play /data/seek.mp3')
-        time.sleep(2)
+        phone_sleep(name, 2)
         ph.plug('data-cable')
-        time.sleep(1.5)
+        phone_sleep(name, 1.5)
         st = ph.status()
         print(f'unplug: state={st and st["state"]} output={st and st["output"]}')
         if not st or st['state'] != 'paused' or st['output'] != 'speaker':
@@ -514,10 +515,10 @@ def el71_underruns(a, flash, failures):
             return
         t = threading.Thread(target=keys)
         t.start()
-        deadline = time.monotonic() + 400
+        deadline = PhoneDeadline(name, 400)
         st = None
-        while time.monotonic() < deadline:
-            time.sleep(5)
+        while not deadline.expired():
+            phone_sleep(name, 5)
             st = ph.status()
             if st and st['state'] == 'stopped':
                 break

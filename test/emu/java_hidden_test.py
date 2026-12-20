@@ -36,6 +36,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from cpu_test import Console, show  # noqa: E402
 from key_log import QEMU_KEYS, qemu_keys  # noqa: E402
 from uidemo import wait_registered  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'tools/emu'))
+from emu import PhoneDeadline, phone_sleep  # noqa: E402
 
 SHOWN_MS, HIDDEN_MS = 4000, 8000
 HIDDEN_PCT = 10
@@ -71,8 +73,8 @@ def main():
             'utf-8', 'replace')).splitlines() if line.strip()]
 
     def wait(regex, start, timeout):
-        end = time.monotonic() + timeout
-        while time.monotonic() < end:
+        end = PhoneDeadline(name, timeout)
+        while not end.expired():
             if any(re.search(regex, line) for line in since(start)):
                 return True
             time.sleep(0.2)
@@ -96,7 +98,7 @@ def main():
         return i
 
     def differ(x, y):
-        return emu('shot', name, x) and (time.sleep(1) is None) and emu('shot', name, y) and \
+        return emu('shot', name, x) and (phone_sleep(name, 1) is None) and emu('shot', name, y) and \
             run([PY, 'tools/emu/emu.py', 'compare', x, y]).returncode != 0
 
     if not a.no_build:
@@ -118,14 +120,14 @@ def main():
     c = Console(name)
     try:
         emu('serial', name, '--expect', 'input: END released', '--timeout', '150')
-        time.sleep(3)
+        phone_sleep(name, 3)
         emu('serial', name, '--send', r'fw89 test-cfg hold=1 noanim=1\n', '--timeout', '3')
         err = wait_registered(name)
         check(err is None, f'java-hidden: on the network, registered or camped when receive only ({err or "ok"})')
 
         ok = send('fw89 j2me run tick', 'TickMIDlet: ticking', 30)
         check(ok, 'java-hidden: tick.jar runs')
-        time.sleep(2)
+        phone_sleep(name, 2)
         i = measure('shown', SHOWN_MS)
         check(i is not None and i['request'].get('java') == '52' and
               not i['levels'].get('6.5', {}).get('waits'),
@@ -150,7 +152,7 @@ def main():
 
         start = mark()
         emu('key', name, keys['app_switcher'])
-        time.sleep(1)
+        phone_sleep(name, 1)
         emu('key', name, keys['center'])
         ok = wait(r'javad: shown', start, 10)
         ok = ok and send('fw89 ui-state', r'ui-state: j2me/midlet', 5)
@@ -159,7 +161,7 @@ def main():
             show('java-hidden: back', i)
         check(ok and i is not None and i['request'].get('java') == '52',
               'java-hidden: back in front, javad holds 52 MHz again')
-        time.sleep(1)
+        phone_sleep(name, 1)
         check(differ(out / 'back-1.png', out / 'back-2.png'),
               'java-hidden: frames are drawn again')
         start = mark()

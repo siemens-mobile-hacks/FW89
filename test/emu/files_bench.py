@@ -40,6 +40,8 @@ from sgold_shell import Console, EMU, FAULT, ROOT, monitor, require, run, wait
 
 sys.path.insert(0, str(ROOT))
 from tools.sgold.full import package  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'tools/emu'))
+import emu  # noqa: E402
 
 STATS = re.compile(r'ui-stats: key (\S+) handle ([\d.]+) wait ([\d.]+) render ([\d.]+) '
                    r'flush ([\d.]+) total ([\d.]+) ms px (\d+) areas (\d+) cpu (\d+) MHz')
@@ -133,27 +135,27 @@ def bench(a, flash, card):
         wait(con, 'fw89_main: ui 0', timeout=240)
         if 'input: END held at start' in con.text():
             wait(con, 'input: END released', timeout=60)
-        time.sleep(4)
+        emu.phone_sleep(a.name, 4)
 
         def press(key, stats=True):
             mark = len(con.text())
             monitor(a.name, f'sendkey {key} 100')
-            deadline = time.monotonic() + 15
+            deadline = emu.PhoneDeadline(a.name, 15)
             while True:
                 require(not re.search(FAULT, con.text()[mark:]), con.text()[-400:])
                 m = STATS.search(con.text(), mark)
                 if m or not stats:
                     break
-                require(time.monotonic() < deadline, f'no ui-stats line after {key}')
+                require(not deadline.expired(), f'no ui-stats line after {key}')
                 time.sleep(.1)
             # A screen that opens takes a while; a key before it is up may be lost.
-            time.sleep(.5 if stats else 1.2)
+            emu.phone_sleep(a.name, .5 if stats else 1.2)
             return m
 
         # The emulated S75's battery is low: its alert would take the first key.
         if re.search(r'powerd: (battery .* )?alert[ =]low', con.text()):
             press('kp_enter', stats=False)
-            time.sleep(1)
+            emu.phone_sleep(a.name, 1)
         default = 104 if a.board == 's66' else 208
         if a.mhz != default:
             # Home > menu > Settings (#) > Processor (the seventh row) > the rate; End to home.
@@ -166,10 +168,10 @@ def bench(a, flash, card):
             press('kp_enter', stats=False)
             wait(con, rf'cpu: run=\d+ idle=[\d.]+ cap={a.mhz} by=\w+', mark, 30)
             press('f4', stats=False)
-            time.sleep(2)
+            emu.phone_sleep(a.name, 2)
         for key in OPEN[a.board]:
             press(key, stats=False)
-        time.sleep(2)
+        emu.phone_sleep(a.name, 2)
         digest = screen_hash(a.name, con.log.parent, 'folder')
         if a.record:
             print(f'record {a.board} {digest}')

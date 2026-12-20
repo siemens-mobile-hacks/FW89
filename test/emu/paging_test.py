@@ -34,6 +34,8 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'tools/emu'))
+from emu import PhoneDeadline  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 EMU = [sys.executable, str(ROOT / 'tools/emu/emu.py')]
@@ -73,12 +75,12 @@ class Phone:
         return p.read_text(errors='replace').replace('\r', '') if p.exists() else ''
 
     def wait(self, pos, pattern, timeout=120):
-        end = time.monotonic() + timeout
+        end = PhoneDeadline(self.name, timeout)
         while True:
             m = re.search(pattern, self.serial()[pos:])
             if m:
                 return m
-            if time.monotonic() > end:
+            if end.expired():
                 raise Failure(f'no {pattern!r} within {timeout} s')
             time.sleep(0.2)
 
@@ -103,9 +105,9 @@ class Phone:
                                      str(SPEED), payload], cwd=ROOT, stdout=out,
                                     stderr=subprocess.STDOUT)
             try:
-                end = time.monotonic() + timeout
+                end = PhoneDeadline(self.name, timeout)
                 while not re.search(until, log.read_text(errors='replace')):
-                    if time.monotonic() > end or proc.poll() is not None:
+                    if end.expired() or proc.poll() is not None:
                         raise Failure(f'{Path(loader).name}: no {until!r} within {timeout} s')
                     time.sleep(0.2)
             finally:
@@ -168,9 +170,9 @@ def run_midlet(phone, failures):
         return int(re.search(r'time: now=(\d+)', out)[1])
 
     target = now() + MIDLET_SECONDS
-    deadline = time.monotonic() + 90
+    deadline = PhoneDeadline(phone.name, 90)
     while now() < target:
-        if time.monotonic() > deadline:
+        if deadline.expired():
             raise Failure('phone clock did not advance during the MIDlet')
         time.sleep(0.5)
     out = phone.cmd('java status', r'java: status [^\n]*\n')

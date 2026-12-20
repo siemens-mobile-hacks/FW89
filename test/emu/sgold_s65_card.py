@@ -12,6 +12,8 @@ from pathlib import Path
 
 from sgold_shell import Console, EMU, ROOT, require, run
 from ramboot_test import boot
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'tools/emu'))
+import emu  # noqa: E402
 
 
 def main():
@@ -34,7 +36,7 @@ def main():
         boot(args.name, ROOT / 'build/sgold-132x176-ram/fw89-s66.bin', 921600,
              'fw89_main: ui 0|PANIC|Assertion failed', 180, errors)
         require(not errors, str(errors))
-        time.sleep(3)
+        emu.phone_sleep(args.name, 3)
         log = con.text()
         require(re.search(r'board=s65 hwid=323 cpu=\d+ os=nuttx ram-boot \(full', log),
                 'the S65 was not detected')
@@ -45,11 +47,11 @@ def main():
         require(not re.search(r'PANIC|Assertion failed', log), 'crash')
         # The bring-up watch (doc/hw/sgold-s66-card.md): the emulator's bridge never brings the
         # controller up, so no registers and the level high; at 20 s the card is probed again.
-        deadline = time.monotonic() + 120
+        deadline = emu.PhoneDeadline(args.name, 120)
         while 'storaged: probe again, detect ignored (20 s)' not in con.text():
-            require(time.monotonic() < deadline, 'no second probe from the card watch')
+            require(not deadline.expired(), 'no second probe from the card watch')
             time.sleep(0.5)
-        time.sleep(3)
+        emu.phone_sleep(args.name, 3)
         log = con.text()
         require('storaged: pins 1 none cd high' in log, 'missing storaged: pins 1')
         require(log.count('storaged: no card') >= 2, 'the card watch did not probe')

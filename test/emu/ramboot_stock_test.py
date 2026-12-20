@@ -197,7 +197,7 @@ def phase_write(a, name, payload, failures):
         mark = len(serial.read_text(errors='replace'))
         rt.emu_ok('serial', name, '--send', f'fw89 fs write {d}{CUT[0]} {CUT[1]} {CUT[2]}\\r',
                   '--expect', re.escape(CUT[0]), '--timeout', 10)
-        time.sleep(CUT_AFTER_S)
+        emu.phone_sleep(name, CUT_AFTER_S)
     finally:
         rt.emu_ok('stop', name)
     if re.search(rf'fs: write {d}{CUT[0]} \d+ ok', serial.read_text(errors='replace')[mark:]):

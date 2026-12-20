@@ -16,7 +16,7 @@
   emu.py shot NAME OUT.png [--compare GOLDEN.png [--mask MASK.png] [--tolerance N] [--diff D.png]]
   emu.py compare ACTUAL.png GOLDEN.png [--mask MASK.png] [--tolerance N] [--diff D.png]
   emu.py serial NAME [--send TEXT] [--expect REGEX] [--timeout S]
-  emu.py wait NAME (--seconds S | --serial REGEX [--timeout S])
+  emu.py wait NAME (--seconds S | --serial REGEX [--timeout S])   (S: the phone's seconds)
   emu.py script NAME FILE OUTDIR
   emu.py capture NAME --device D --flash FILE [start options] --script FILE --out DIR [-- QEMU ARGS]
   emu.py mon NAME MONITOR COMMAND...
@@ -242,6 +242,82 @@ def monitor(name, line, timeout=10.0):
     return buf.decode(errors='replace')
 
 
+# --- the phone's time ----------------------------------------------------------------------------
+# The emulator's clock runs by the instructions the phone executes (vcpu-timers): a loaded host
+# slows the phone and its clock alike, so a limit in the phone's time means the same work whatever
+# the load. doc/development.md, "Emulator tests in check.sh".
+
+STM_TIM0 = 0xF4B00010  # the STM's free-running 1 MHz counter (hal/src/stm/stm.c, the stock's too)
+# A limit in the phone's time also ends after this many times its length in the host's: only a
+# phone whose STM can't be read or doesn't run (stopped, not started) gets there.
+HOST_SLACK = 10
+
+
+def phone_us(name):
+    """The phone's STM counter in microseconds, or None (not running, no monitor)."""
+    try:
+        m = re.search(r':\s*0x([0-9a-f]+)', monitor(name, f'xp /1wx {STM_TIM0:#x}'))
+    except (EmuError, OSError):
+        return None
+    return int(m[1], 16) if m else None
+
+
+class PhoneClock:
+    """Seconds of the phone's time since it was made. The phone's clock never runs ahead of the
+    host's, so a step longer than the host's since the last reading is a reset or a new instance
+    (the counter started again): then the counter's value counts, up to the host's step."""
+
+    def __init__(self, name):
+        self.name, self.spent = name, 0.0
+        self.last, self.host = phone_us(name), time.monotonic()
+
+    def elapsed(self):
+        now, host = phone_us(self.name), time.monotonic()
+        if now is None:
+            return self.spent
+        if self.last is not None:
+            step, bound = ((now - self.last) & 0xFFFFFFFF) / 1e6, host - self.host + 1.0
+            self.spent += step if step <= bound else min(now / 1e6, bound)
+        self.last, self.host = now, host
+        return self.spent
+
+
+class PhoneDeadline:
+    """A limit of SECONDS of the phone's time from now. The STM is read when the deadline is made
+    and then only once the host's time could have reached the limit, so a wait that ends in time
+    costs one monitor command. After HOST_SLACK times SECONDS of the host's it expires anyway."""
+
+    def __init__(self, name, seconds, slack=HOST_SLACK):
+        self.seconds = seconds
+        self.clock = PhoneClock(name)
+        start = self.clock.host
+        self.check = start + seconds
+        self.cap = start + max(seconds * slack, seconds + 60)
+
+    def expired(self):
+        now = time.monotonic()
+        if now >= self.cap:
+            return True
+        if now < self.check:
+            return False
+        left = self.seconds - self.clock.elapsed()
+        if left <= 0:
+            return True
+        self.check = now + max(left, 0.2)
+        return False
+
+    def left(self):
+        """Host seconds until the limit can expire at the soonest (for a socket's timeout)."""
+        return max(0.0, min(self.check, self.cap) - time.monotonic())
+
+
+def phone_sleep(name, seconds, slack=HOST_SLACK):
+    """Sleeps SECONDS of the phone's time."""
+    deadline = PhoneDeadline(name, seconds, slack)
+    while not deadline.expired():
+        time.sleep(min(deadline.left(), 0.5) or 0.05)
+
+
 def sha256_file(path):
     h = hashlib.sha256()
     with open(path, 'rb') as f:
@@ -396,19 +472,21 @@ def serial_send(name, data):
 
 
 def serial_expect(name, regex, timeout, offset=0):
-    """Waits until REGEX matches serial.log from OFFSET on; returns the end offset of the match."""
+    """Waits until REGEX matches serial.log from OFFSET on, for TIMEOUT seconds of the phone's
+    time; returns the end offset of the match."""
     log = rundir(name) / 'serial.log'
     if not log.exists():
         raise EmuError(f'{name} was not started with --serial')
     pattern = re.compile(regex.encode())
-    deadline = time.monotonic() + timeout
+    deadline = PhoneDeadline(name, timeout)
     while True:
         m = pattern.search(log.read_bytes(), offset)
         if m:
             print(f'serial: {m.group(0).decode(errors="replace")!r}')
             return m.end()
-        if time.monotonic() > deadline:
-            raise EmuError(f'serial: no match for {regex!r} within {timeout} s (log: {log})')
+        if deadline.expired():
+            raise EmuError(f'serial: no match for {regex!r} within {timeout} s of the phone\'s '
+                           f'time (log: {log})')
         time.sleep(0.2)
 
 
@@ -649,7 +727,7 @@ def key(name, spec):
     k, _, hold = spec.partition(':')
     hold = int(hold or 120)
     monitor(name, f'sendkey {k} {hold}')
-    time.sleep(hold / 1000 + 0.5)
+    phone_sleep(name, hold / 1000 + 0.5)
 
 
 def ppm_to_png(src, dst):
@@ -715,7 +793,7 @@ def script(name, path, outdir):
         op, _, rest = line.partition(' ')
         rest = rest.strip()
         if op == 'sleep':
-            time.sleep(float(rest))
+            phone_sleep(name, float(rest))
         elif op == 'key':
             for k in rest.split():
                 key(name, k)
@@ -904,7 +982,7 @@ def main(argv=None):
                 serial_expect(a.name, a.expect, a.timeout, offset)
         elif a.cmd == 'wait':
             if a.seconds is not None:
-                time.sleep(a.seconds)
+                phone_sleep(a.name, a.seconds)
             else:
                 serial_expect(a.name, a.serial, a.timeout)
         elif a.cmd == 'script':

@@ -23,6 +23,8 @@ import time
 from sgold_shell import Console, EMU, ROOT, monitor, require, run, wait
 sys.path.insert(0, str(ROOT))
 from tools.sgold.full import package  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'tools/emu'))
+import emu  # noqa: E402
 
 SGOLD = ('s66', 's65')
 STAR_LOG = 'cpu: * held at power-on, 104 MHz this boot'
@@ -81,7 +83,7 @@ def main():
                 # Home → launcher → Settings (below Terminal) → Processor (row 7) → 208 MHz.
                 wait(con, 'input: END released')
                 cap_line(con, 104)
-                time.sleep(3)  # the boot picture gone (the S65 ends END's hold before "ui 0")
+                emu.phone_sleep(a.name, 3)  # the boot picture gone (the S65 ends END's hold before "ui 0")
                 before = len(con.text())
                 keys = ['kp_enter', 'down', 'down', 'kp_enter'] + ['down'] * 6
                 keys += ['kp_enter', 'up', 'kp_enter', 'f4']
@@ -91,7 +93,7 @@ def main():
                     wait(con, r'sgold: \w+ release', mark)
                     time.sleep(.5)
                 cap_line(con, 208, before)
-                time.sleep(2)  # the settings file written
+                emu.phone_sleep(a.name, 2)  # the settings file written
             else:
                 cap_line(con, 208)
             print('first boot: cap 208 MHz', flush=True)

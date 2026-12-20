@@ -43,6 +43,8 @@ import sys
 import tempfile
 import time
 from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'tools/emu'))
+import emu  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 PY = sys.executable
@@ -174,18 +176,20 @@ def main():
             return run([PY, 'tools/emu/emu.py', 'serial', name] + list(args)).returncode == 0
 
         serial('--expect', 'input: END released', '--timeout', '180')
-        time.sleep(3)
+        emu.phone_sleep(name, 3)
         serial('--send', r'fw89 test-cfg hold=1 noanim=1\n', '--timeout', '3')
         if a.settle > 0:
-            time.sleep(a.settle)
+            emu.phone_sleep(name, a.settle)
         start = log.stat().st_size
         target = a.jar.stem if a.jar else 'bench'
         serial('--send', f'fw89 j2me run {target}' + r'\n', '--timeout', '3')
         begin = time.monotonic()
-        deadline = begin + (a.shot_after if a.jar else 900)
+        # --profile holds the monitor, through which the phone's time is read: the host's then.
+        deadline = emu.PhoneDeadline(name, a.shot_after if a.jar else 900,
+                                     slack=1 if a.profile else emu.HOST_SLACK)
         shot_at = begin + 10
         n = 0
-        while time.monotonic() < deadline:
+        while not deadline.expired():
             text = ANSI.sub('', log.read_bytes()[start:].decode('utf-8', 'replace'))
             if 'Bench: total' in text or 'Bench: failed' in text:
                 break

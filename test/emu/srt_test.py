@@ -21,6 +21,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import data_image  # noqa: E402
 from settings_test import BOOTED, TRACE  # noqa: E402
 from uidemo import EMU, FW89IMG, ROOT, Phone, emu_ok, run, wait_registered  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'tools/emu'))
+import emu  # noqa: E402
 
 GAIN, MONO = 0x40, 0x42
 TICK_MS = 60 / 13
@@ -119,11 +121,11 @@ def check(a, base):
         if err := phone.console(['audio', 'srt', '1']):
             failures.append(err)
         # 2.2 s of the phone's time, ten notes, however slowly the host runs it.
-        deadline = time.monotonic() + 30
+        deadline = emu.PhoneDeadline(name, 30)
         while True:
             time.sleep(0.5)
             acc = pmic_writes(rundir, mark)
-            if not gain or len(notes_of(acc, gain)) >= 10 or time.monotonic() > deadline:
+            if not gain or len(notes_of(acc, gain)) >= 10 or deadline.expired():
                 break
         if err := phone.console(['audio', 'srt', 'stop']):
             failures.append(err)

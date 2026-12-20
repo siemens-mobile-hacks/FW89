@@ -52,6 +52,8 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'tools/emu'))
+import emu  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 EMU = [sys.executable, str(ROOT / 'tools/emu/emu.py')]
@@ -355,9 +357,9 @@ def trace_now(lines):
 
 def run_fallback(a, rundir):
     trace = rundir / 'trace.log'
-    end = time.monotonic() + FALLBACK_TIMEOUT_S
+    end = emu.PhoneDeadline(a.name, FALLBACK_TIMEOUT_S)
     pressed_at = None
-    while time.monotonic() < end:
+    while not end.expired():
         lines = read_lines(trace)
         ev = light_events(lines)
         offs = [t for t, k, _ in ev if k == 'off']
@@ -366,21 +368,21 @@ def run_fallback(a, rundir):
             subprocess.run(EMU + ['key', a.name, FALLBACK_KEY], cwd=ROOT, check=True)
         if pressed_at is not None and any(k == 'on' and t > offs[0] for t, k, _ in ev):
             break
-        time.sleep(2)
-    time.sleep(2)
+        emu.phone_sleep(a.name, 2)
+    emu.phone_sleep(a.name, 2)
     subprocess.run(EMU + ['shot', a.name, str(rundir / 'fallback.png')], cwd=ROOT)
     return check_fallback(read_lines(trace), pressed_at, BOARDS[a.board])
 
 
 def run_takeover(a, rundir):
     serial = rundir / 'serial.log'
-    end = time.monotonic() + TIMEOUT_S
+    end = emu.PhoneDeadline(a.name, TIMEOUT_S)
     text = ''
-    while time.monotonic() < end:
+    while not end.expired():
         text = serial.read_text(errors='replace') if serial.exists() else ''
         if 'fw89_main: ui' in text or re.search(r'imgcheck: [ab] stopped', text):
             break
-        time.sleep(2)
+        emu.phone_sleep(a.name, 2)
     problems = []
     if not re.search(rf'FW89 [0-9a-f]{{8}}(-dirty)? board={a.board} ', text):
         problems.append('no FW89 banner: the card boot didn\'t hand over')

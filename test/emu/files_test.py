@@ -49,6 +49,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(ROOT / 'test/fixtures/card'))
 import gen  # noqa: E402
 import uidemo  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'tools/emu'))
+import emu  # noqa: E402
 
 WALK = Path(__file__).resolve().parent / 'files.walk'
 CARD_MIB = 128
@@ -183,13 +185,13 @@ class Run:
         return False
 
     def library(self, songs, timeout=180):
-        deadline = time.monotonic() + timeout
-        while time.monotonic() < deadline:
+        deadline = emu.PhoneDeadline(self.name, timeout)
+        while not deadline.expired():
             out = self.cmd('media status', r'media: status [^\n]*\n', 15) or ''
             m = re.search(r'songs=(\d+) scanned=\d+ scanning=(\d)', out)
             if m and m.group(2) == '0' and int(m.group(1)) >= songs:
                 return int(m.group(1))
-            time.sleep(1)
+            emu.phone_sleep(self.name, 1)
         return None
 
     def tree(self, path):
@@ -221,7 +223,7 @@ class Run:
             line = rb'storaged: no card' if out else rb'storaged: mounted /card'
             if not self.phone.wait(re.compile(line), start, 30):
                 return self.fail(where, f'{op}: storaged did not notice')
-            time.sleep(1)  # the UI's card event
+            emu.phone_sleep(self.name, 1)  # the UI's card event
             return True
         if op == 'wait':
             path, timeout = arg.split()

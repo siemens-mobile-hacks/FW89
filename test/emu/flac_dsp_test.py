@@ -47,6 +47,7 @@ sys.path.insert(0, str(ROOT / 'tools/emu'))
 sys.path.insert(0, str(ROOT / 'test/fixtures/audio'))
 import audio  # noqa: E402
 import flac_pcm  # noqa: E402
+from emu import PhoneDeadline, phone_sleep  # noqa: E402
 
 EMU = [sys.executable, str(ROOT / 'tools/emu/emu.py')]
 HOST = ROOT / 'build/host'
@@ -182,11 +183,11 @@ class Phone:
         """Plays PATH with BACKEND preferred; returns (error or None, CPU load % mid-way)."""
         if self.cmd(f'fw89 play {path} --backend {backend}', r'play: -?\d+') != 'play: 0':
             return f'play {path} --backend {backend} failed', None
-        time.sleep(SINE_S / 2)
+        phone_sleep(self.name, SINE_S / 2)
         load = self.cmd('fw89 powerd load', r'powerd: load[^\r\n]*') or ''
         m = re.search(r'([\d.]+)%', load)
-        deadline = time.monotonic() + timeout
-        while time.monotonic() < deadline:
+        deadline = PhoneDeadline(self.name, timeout)
+        while not deadline.expired():
             if self.state() == 'stopped':
                 return None, float(m.group(1)) if m else None
             time.sleep(0.5)

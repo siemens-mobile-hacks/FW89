@@ -43,6 +43,7 @@ sys.path.insert(0, str(ROOT / 'tools/emu'))
 import uidemo  # noqa: E402
 import video_test  # noqa: E402
 from key_log import QEMU_KEYS, qemu_keys  # noqa: E402
+import emu  # noqa: E402
 
 IDLE_S, RUN_S, MENU_KEYS = 6, 6, 8
 PROTOS = ('dma2d', 'direct', 'area', 'yuv')
@@ -64,7 +65,7 @@ class Phone:
 
     def key(self, role, wait=0.4):
         uidemo.emu_ok('key', self.name, self.keys[role])
-        time.sleep(wait)
+        emu.phone_sleep(self.name, wait)
 
     def stats(self):
         out = self.cmd('gfx-stats', r'gfx-stats: done')
@@ -136,7 +137,7 @@ def main():
                              '--serial', '--sdcard', card):
             sys.exit('gfx_stats: the emulator did not start')
         uidemo.emu_ok('wait', name, '--serial', r'storaged: mounted /card', '--timeout', 240)
-        time.sleep(3)
+        emu.phone_sleep(name, 3)
         ph.cmd('test-cfg hold=1 noanim=1', r'\n', 5)
 
     def free():
@@ -158,7 +159,7 @@ def main():
         from PIL import Image
 
         def shot(tag):
-            time.sleep(4)  # the time over the picture hides 3 s after a change
+            emu.phone_sleep(name, 4)  # the time over the picture hides 3 s after a change
             path = out / f'yuvcmp-{tag}.png'
             uidemo.emu_ok('shot', name, path)
             return np.asarray(Image.open(path).convert('RGB'), dtype=np.int32)
@@ -207,7 +208,7 @@ def main():
                                    *shots], cwd=ROOT).returncode == 0
             record('-', 'argb', [f'gfx-stats: screenshots {"equal" if same else "DIFFER"}'])
             ph.cmd('ui-resume', r'\n', 5)
-            time.sleep(1)
+            emu.phone_sleep(name, 1)
         for i, setting in enumerate(a.protos.split(',')):
             if i or 'argb' in only:
                 boot()
@@ -217,7 +218,7 @@ def main():
             if 'idle' in only:
                 home('idle')
                 ph.cmd('gfx-stats reset', r'gfx-stats: reset')
-                time.sleep(IDLE_S)
+                emu.phone_sleep(name, IDLE_S)
                 record(setting, 'idle', ph.stats())
             if 'menu' in only:
                 home('menu')
@@ -239,7 +240,7 @@ def main():
                 if 'heap' in only:
                     record(setting, 'heap-idle', free())
                 ph.cmd(f'j2me run {jar}', r'\n', 10)
-                time.sleep(RUN_S)
+                emu.phone_sleep(name, RUN_S)
                 for role in filter(None, a.start_keys.split(',')):
                     ph.key(role, 2)
                 if 'heap' in only:
@@ -249,33 +250,33 @@ def main():
                         continue
                     if scenario == 'javapop':
                         ph.cmd('ui-alert low-battery 10', r'ui-alert: ')
-                        time.sleep(1)
+                        emu.phone_sleep(name, 1)
                     ph.cmd('gfx-stats reset', r'gfx-stats: reset')
-                    time.sleep(run_s)
+                    emu.phone_sleep(name, run_s)
                     record(setting, scenario, ph.stats())
                     uidemo.emu_ok('shot', name, out / f'{scenario}-{setting}.png')
                     if scenario == 'javapop':
                         ph.cmd('ui-alert none', r'ui-alert: ')
                 ph.cmd('java stop', r'java: stop', 30)
-                time.sleep(2)
+                emu.phone_sleep(name, 2)
                 if 'heap' in only:
                     # END alone minimises Java and leaves the last frame pinned.
                     if 'j2me/midlet' in ph.cmd('ui-state', r'ui-state: [^\n]*\n'):
                         ph.key('center', 1)
                     home('heap')
-                    time.sleep(2)
+                    emu.phone_sleep(name, 2)
                     record(setting, 'heap-after', free())
             if 'video' in only:
                 home('video')
                 ph.cmd('video open /card/Videos/view.mp4', r'\n', 30)
-                time.sleep(4)
+                emu.phone_sleep(name, 4)
                 ph.cmd('gfx-stats reset', r'gfx-stats: reset')
-                time.sleep(RUN_S)
+                emu.phone_sleep(name, RUN_S)
                 record(setting, 'video-view', ph.stats())
                 ph.cmd('video rotate', r'video rotate')
-                time.sleep(2)
+                emu.phone_sleep(name, 2)
                 ph.cmd('gfx-stats reset', r'gfx-stats: reset')
-                time.sleep(RUN_S)
+                emu.phone_sleep(name, RUN_S)
                 record(setting, 'video-full', ph.stats())
                 ph.cmd('video state', r'video: [^\n]*\n')
     finally:

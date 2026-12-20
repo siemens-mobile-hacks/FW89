@@ -22,6 +22,8 @@ import sys
 import tempfile
 import time
 from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'tools/emu'))
+import emu  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 PY = sys.executable
@@ -80,14 +82,14 @@ def main():
             return run([PY, 'tools/emu/emu.py', 'serial', name] + list(args)).returncode == 0
 
         serial('--expect', 'input: END released', '--timeout', '180')
-        time.sleep(3)
+        emu.phone_sleep(name, 3)
         serial('--send', r'fw89 test-cfg hold=1 noanim=1\n', '--timeout', '3')
         start = log.stat().st_size
         serial('--send', r'fw89 j2me run m3g\n', '--timeout', '3')
-        deadline = time.time() + 600
+        deadline = emu.PhoneDeadline(name, 600)
         shots = 0
         next_shot = time.time() + 20
-        while time.time() < deadline:
+        while not deadline.expired():
             text = ANSI.sub('', log.read_bytes()[start:].decode('utf-8', 'replace'))
             if 'M3G: done' in text:
                 break

@@ -23,6 +23,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import erase_drives_test as E  # noqa: E402
 from power_test import EMU, ROOT, Phone, emu_ok, run  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'tools/emu'))
+import emu  # noqa: E402
 
 STAMP = rb'\d{4}-\d\d-\d\d \d\d:\d\d:\d\d up=\d+\.\d{3} '
 
@@ -57,7 +59,7 @@ def session(board, flash, name, card, failures):
         if want not in flush:
             failures.append(f'{what}: "{flush.strip()}", not "{want}"')
         if card:
-            time.sleep(1)
+            emu.phone_sleep(name, 1)
             if not re.search(rb'logs: /data is not mounted: dmesg\.log goes to /card/fw89var/logs',
                              phone.log()):
                 failures.append('card: no "logs: /data is not mounted" line')
@@ -69,7 +71,7 @@ def session(board, flash, name, card, failures):
                 print(f'card: dmesg.log on the card, {len(text.splitlines())} lines', flush=True)
         start = len(phone.log())
         emu_ok('serial', name, '--send', 'fw89 dmesg\\r')
-        time.sleep(4)
+        emu.phone_sleep(name, 4)
         out = phone.log()[start:]
         lines = re.findall(STAMP + rb'[^\r\n]*', out)
         if not any(re.search(STAMP + rb'FW89 ', l) for l in lines):

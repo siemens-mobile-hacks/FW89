@@ -43,6 +43,7 @@ import dsp_bundle  # noqa: E402
 sys.path.insert(0, str(ROOT / 'test/emu'))
 import data_image  # noqa: E402
 from key_log import qemu_keys  # noqa: E402
+import emu  # noqa: E402
 
 EMU = [sys.executable, str(ROOT / 'tools/emu/emu.py')]
 FW89IMG = str(ROOT / 'tools/fw89img/fw89img')
@@ -197,23 +198,23 @@ def check_headset(a, out, flash, failures):
     start(name, flash, a.board, '--accessory', 'headset-stereo')
     try:
         # No console: dsp_init's last step, the PMIC audio supply (SUPPLY_ENABLE_1), shows it ran.
-        deadline = time.monotonic() + 90
-        while time.monotonic() < deadline:
+        deadline = emu.PhoneDeadline(name, 90)
+        while not deadline.expired():
             if any(reg == 0x06 for _, reg, _ in pmic_writes(rundir)):
                 break
-            time.sleep(1)
+            emu.phone_sleep(name, 1)
         else:
             failures.append('headset: no PMIC audio supply write (DSP not started?)')
             return
-        time.sleep(2)
+        emu.phone_sleep(name, 2)
         emu_ok('key', name, play_pause_key(a.board) + ':1000')
-        deadline = time.monotonic() + 30
-        while time.monotonic() < deadline:
+        deadline = emu.PhoneDeadline(name, 30)
+        while not deadline.expired():
             writes = pmic_writes(rundir)
             if any(reg == 0x55 and val == 0x0C for _, reg, val in writes) and \
                     writes[-1][1:] == (0x4D, 0x00):
                 break
-            time.sleep(1)
+            emu.phone_sleep(name, 1)
     finally:
         emu_ok('stop', name)
     check_order(pmic_writes(rundir), [(0x55, 0x0C), (0x43, 0x22),

@@ -50,6 +50,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from key_log import QEMU_KEYS  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'tools/emu'))
+import emu  # noqa: E402
 
 EMU = [sys.executable, str(ROOT / 'tools/emu/emu.py')]
 FW89 = [sys.executable, str(ROOT / 'tools/fw89.py')]
@@ -279,13 +281,13 @@ def switch_off(a, phone, failures):
     keys = tomllib.loads((ROOT / f'boards/{a.board}.toml').read_text())['keys']
     # The boot's END, held to switch on: until its release an END press only extends the hold.
     # Console lines only: the dmesg.log printed earlier holds the same lines with a time stamp.
-    deadline = time.monotonic() + 60
+    deadline = emu.PhoneDeadline(phone.name, 60)
     while True:
         log = phone.text(0)
         held = [m.end() for m in re.finditer(r'(?m)^input: END held at start', log)]
         if not held or re.search(r'(?m)^input: END released', log[held[-1]:]):
             break
-        if time.monotonic() > deadline:
+        if deadline.expired():
             failures.append('switch-off: no "input: END released"')
             return False
         time.sleep(0.5)

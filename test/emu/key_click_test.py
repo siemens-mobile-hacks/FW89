@@ -21,6 +21,8 @@ from settings_test import (BOOTED, OPEN_SETTINGS, SCRIPT_OPEN_SOUND, SCRIPT_SOUN
                            TRACE,  # noqa: E402
                            Phone, emu_ok, run, setup_ui)
 from uidemo import EMU, FW89IMG, ROOT, wait_registered  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'tools/emu'))
+import emu  # noqa: E402
 
 GAIN_2, TONE, MONO = 0x44, 0x46, 0x42
 KEY_CLICK_EN = 0x08
@@ -96,7 +98,7 @@ def check(a, base):
         for k in ('down', 'up', 'down'):
             press(phone, k, failures, 'click')
         import time
-        time.sleep(3)
+        emu.phone_sleep(name, 3)
         clicks = clicks_in(pmic_writes(rundir, mark))
         print(f'clicks after the keys: {len(clicks)}: ' +
               ' '.join(f'44={g:02X} 46={t:02X} 42={m:02X}' for g, t, m in clicks), flush=True)

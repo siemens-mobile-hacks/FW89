@@ -27,6 +27,8 @@ from pathlib import Path
 import numpy as np
 
 from flac_dsp_test import EMU, ROOT, Phone, audio, emu, run, sine_purity
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'tools/emu'))
+from emu import PhoneDeadline, phone_sleep  # noqa: E402
 
 MODEL = ROOT / 'build/mp3-model'
 FW = [sys.executable, ROOT / 'tools/fw89.py']
@@ -87,8 +89,8 @@ def play_volume(ph, path, eq):
             ph.cmd(f'fw89 audio play {path}', r'audio: play -?\d+') != 'audio: play 0':
         return f'play {path}', None
     direct = None
-    deadline = time.monotonic() + 30
-    while time.monotonic() < deadline:
+    deadline = PhoneDeadline(ph.name, 30)
+    while not deadline.expired():
         st = status(ph)
         pos = re.search(r'pos=(\d+)', st)
         direct = re.search(r'direct=(\d)', st) or direct
@@ -97,9 +99,9 @@ def play_volume(ph, path, eq):
         time.sleep(0.2)
     if ph.cmd(f'fw89 audio vol {VOL_LEVEL}', r'audio: vol -?\d+') != 'audio: vol 0':
         return f'vol {VOL_LEVEL}', None
-    deadline = time.monotonic() + 30
+    deadline = PhoneDeadline(ph.name, 30)
     while ph.state() != 'stopped':
-        if time.monotonic() > deadline:
+        if deadline.expired():
             return f'{path} did not end', None
         time.sleep(0.5)
     return None, direct and direct[1] == '1'
@@ -231,13 +233,13 @@ def check(a, base):
         # Before the volume plays: the S75's capture rises over its first 3 s or so.
         if ph.cmd('fw89 audio play /data/n22.mp3', r'audio: play -?\d+') != 'audio: play 0':
             return 'play n22.mp3'
-        time.sleep(1)
+        phone_sleep(ph.name, 1)
         st = status(ph)
         print(f'mp3 22.05 kHz: {st}', flush=True)
         if 'out_rate=22050 ' not in st or 'direct=1' not in st:
             return '22.05 kHz MP3 not played directly at 22.05 kHz'
-        deadline = time.monotonic() + 30
-        while ph.state() != 'stopped' and time.monotonic() < deadline:
+        deadline = PhoneDeadline(a.name, 30)
+        while ph.state() != 'stopped' and not deadline.expired():
             time.sleep(0.5)
         err, direct = play_volume(ph, '/data/vol.mp3', 'flat')
         gain = (counters(ph) or {}).get('gain', 0)

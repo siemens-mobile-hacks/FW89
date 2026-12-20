@@ -12,8 +12,9 @@
 # With the short jobs niced (CHECK_EMU_NICE) they start once every other job has started and
 # fewer than half the cores' worth of jobs run at normal priority.
 # CHECK_EMU_NICE=N: the niceness of the emulator jobs off the critical path, so that a loaded
-# host slows them and not the long ones (default 0: all at normal priority; 10 tried, see
-# doc/development.md, Priority: some tests still have limits in the host's time).
+# host slows them and not the long ones (default 10; 0 keeps every job at normal priority). The
+# tests' limits are in the phone's time (tools/emu/emu.py PhoneDeadline), so a slower phone
+# doesn't fail them (doc/development.md, Priority).
 # CHECK_BOARDS="el71 e71 s75 s68": the boards the build and emulator tiers cover (default all four).
 # Add e71 for the E71, s66 for SGOLD diagnostics.
 # CHECK_TESTS="NAME ...": only these emulator tests (the names of emu_tests below, for example
@@ -1104,13 +1105,13 @@ emu_label() {
 }
 
 # The queued jobs that are not on the run's critical path get niceness CHECK_EMU_NICE (default
-# 0: off), so that a host with more emulators than free cores slows them and not
+# 10; 0: off), so that a host with more emulators than free cores slows them and not
 # the long ones the run waits for. On the critical path: a job that has no time from an earlier
 # run, or whose last time is at least half the tier's expected length (the longest job's time or
 # the average lane's, the times summed over $EMU_JOBS lanes, whichever is longer). The --alone
 # jobs keep their priority: they run on a quiet host and some compare with its clock.
 nice_short_jobs() {
-	local level=${CHECK_EMU_NICE:-0} i t total=0 longest=0 bar critical=0
+	local level=${CHECK_EMU_NICE:-10} i t total=0 longest=0 bar critical=0
 	local -a times=()
 	[[ $level =~ ^[0-9]+$ ]] && ((level > 0 && ${#Q_LABEL[@]})) || return 0
 	for i in "${!Q_LABEL[@]}"; do

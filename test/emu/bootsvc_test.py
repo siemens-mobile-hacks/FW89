@@ -24,6 +24,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import data_image  # noqa: E402
 from uidemo import EMU, FW89IMG, ROOT, emu_ok, run  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'tools/emu'))
+import emu  # noqa: E402
 
 BOOT_SH = ROOT / 'third_party/bsp/boot.sh'
 # b . at the SDRAM the preloader maps: GO jumps there and nothing else runs.
@@ -62,8 +64,8 @@ def keyless_boot(name, flash, board):
                                      '--speed', '921600', '--write-addr', '0xB0000000',
                                      '--exec-addr', '0xB0000000', payload],
                                     cwd=ROOT, stdout=out, stderr=subprocess.STDOUT)
-            deadline = time.monotonic() + 60
-            while proc.poll() is None and time.monotonic() < deadline:
+            deadline = emu.PhoneDeadline(name, 60)
+            while proc.poll() is None and not deadline.expired():
                 if CUT in log.read_text(errors='replace'):
                     break
                 time.sleep(0.2)
@@ -108,8 +110,8 @@ def flash_start(name, flash, board, failures):
         return
     serial = ROOT / 'build/run' / name / 'serial.log'
     try:
-        deadline = time.monotonic() + 90
-        while time.monotonic() < deadline:
+        deadline = emu.PhoneDeadline(name, 90)
+        while not deadline.expired():
             text = serial.read_text(errors='replace') if serial.exists() else ''
             if re.search(rf'^FW89 \S+ board={board} ', text, re.M):
                 print(f'flash: {text.splitlines()[0] if text else ""}'.rstrip(), flush=True)

@@ -37,6 +37,8 @@ PY = sys.executable
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from key_log import QEMU_KEYS  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'tools/emu'))
+from emu import PhoneClock, PhoneDeadline, phone_sleep  # noqa: E402
 ANSI = re.compile(r'\x1b\[[0-9;]*m')
 HEAP = re.compile(r'fw89: free heap \d+ used \d+ free (\d+) largest \d+')
 PROGRAMS = ('hello', 'counter', 'fault', 'spin', 'huge', 'leak')
@@ -81,8 +83,8 @@ def main():
             'utf-8', 'replace')).splitlines() if line.strip()]
 
     def wait(regex, start, timeout=10):
-        end = time.monotonic() + timeout
-        while time.monotonic() < end:
+        end = PhoneDeadline(name, timeout)
+        while not end.expired():
             if any(re.search(regex, line) for line in since(start)):
                 return True
             time.sleep(0.2)
@@ -132,7 +134,7 @@ def main():
         emu('start', name, '--device', f'siemens-{board}', '--flash', flash, '--serial')
         try:
             emu('serial', name, '--expect', 'input: END released', '--timeout', '150')
-            time.sleep(3)
+            phone_sleep(name, 3)
             begin = mark()
             emu('serial', name, '--send', r'fw89 test-cfg hold=1 noanim=1\n', '--timeout', '3')
             check(send('fw89 terminal mirror', r'terminal: OK', 15), 'the terminal mirrors')
@@ -157,10 +159,10 @@ def main():
             term('cd /data', r'terminal\| ', 3)
 
             ok, start = term('/data/bin/spin.elf', r'terminal\| spin: spinning')
-            t0 = time.monotonic()
+            clock = PhoneClock(name)
             send('fw89 terminal ctrl-c', r'terminal: OK')
             ok = ok and wait(r'program: spin ended, status 130', start, 5)
-            check(ok and time.monotonic() - t0 < 3, 'Ctrl-C forces spin out of its loop')
+            check(ok and clock.elapsed() < 3, 'Ctrl-C forces spin out of its loop')
 
             for how, reason, sig in (('null', r'segmentation fault at 00000000', 139),
                                      ('stack', r'stack overflow', 139),
@@ -171,8 +173,10 @@ def main():
                 lines = since(start)
                 check(ok and not any('survived' in line for line in lines),
                       f'fault {how}: "{reason}", status {sig}')
-                ok, _ = term('/data/bin/hello.elf again', r'terminal\| hello, again')
+                ok, start = term('/data/bin/hello.elf again', r'terminal\| hello, again')
                 send('fw89 terminal ctrl-c', r'terminal: OK')
+                # Until hello has ended, the next line typed is its input.
+                wait(r'program: hello ended', start, 5)
                 check(ok, f'fault {how}: the terminal runs the next program')
 
             ok, _ = term('/data/bin/huge.elf', r'terminal\| Not enough memory to run huge')
@@ -181,7 +185,7 @@ def main():
             heap0 = heap_free()
             ok, start = term('/data/bin/leak.elf 16', r'terminal\| leak: 16 blocks')
             ok = ok and wait(r'program: leak ended', start, 5)
-            time.sleep(0.5)
+            phone_sleep(name, 0.5)
             heap1 = heap_free()
             # 1 MiB was allocated: the heap is back to where it was, give or take the services'.
             check(ok and heap1 >= heap0 - HEAP_SLACK,
@@ -199,7 +203,7 @@ def main():
                   'Files opens counter as an app')
             emu('key', name, keys['center'])
             emu('key', name, keys['center'])
-            time.sleep(1)
+            phone_sleep(name, 1)
             shot = out / 'counter.png'
             check(emu('shot', name, shot) and same_below_status(
                 shot, ROOT / f'test/emu/{board}/goldens/programs-counter.png'),
@@ -222,7 +226,7 @@ def main():
             check(send('fw89 files option /data/bin/hello.elf files.install_package',
                        r'files: OK', 5), 'Files offers Install on hello.elf')
             emu('key', name, keys['soft_right'])
-            time.sleep(0.5)
+            phone_sleep(name, 0.5)
 
             lines = since(begin)
             bad = [line for line in lines if re.search(

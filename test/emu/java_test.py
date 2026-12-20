@@ -63,6 +63,8 @@ PY = sys.executable
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from key_log import QEMU_KEYS, qemu_keys  # noqa: E402
 from uidemo import boot_screen_gone, wait_registered  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'tools/emu'))
+import emu  # noqa: E402
 
 GOLDENS = ROOT / 'test/emu'
 LONG_JAR = 'a-program-whose-name-is-too-long-for-java'  # 45 bytes with ".jar"
@@ -168,7 +170,7 @@ def main():
              flash_bin, '--serial', '--sdcard', card])
         try:
             serial('--expect', 'input: END released', '--timeout', '120')
-            time.sleep(3)
+            emu.phone_sleep(name, 3)
             serial('--send', r'fw89 test-cfg hold=1 noanim=1\n', '--timeout', '3')
             check(boot_screen_gone(name), 'java: boot screen gone, no "Battery low"')
 
@@ -256,12 +258,12 @@ def main():
                 keys = qemu_keys(board, roles)
                 for k in ('soft_right', 'down', 'center', 'center', 'down', 'down', 'down', 'center'):
                     run([PY, 'tools/emu/emu.py', 'key', name, keys[k]])
-                    time.sleep(1)
+                    emu.phone_sleep(name, 1)
                 got = serial('--expect', r'javad: /card/Games/hello-cldc.jar HelloCLDC exited 0 in ',
                              '--timeout', '60')
-                time.sleep(1)
+                emu.phone_sleep(name, 1)
                 run([PY, 'tools/emu/emu.py', 'key', name, keys['soft_right']])
-                time.sleep(1)
+                emu.phone_sleep(name, 1)
                 got = got and serial('--send', r'fw89 ui-state' + r'\n',
                                      '--expect', r'ui-state: files/', '--timeout', '5')
                 check(got, 'java: Files runs a jar on the card, Back returns to Files')
@@ -271,30 +273,30 @@ def main():
                 # runs from there as a CLDC program.
                 for k in ('up', 'up', 'center', 'soft_left'):
                     run([PY, 'tools/emu/emu.py', 'key', name, keys[k]])
-                    time.sleep(1)
+                    emu.phone_sleep(name, 1)
                 got = serial('--expect', rf'javad: /data/Java/FW89 HelloCLDC/{LONG_JAR[:INSTALLED_BASE]}\.jar HelloCLDC exited 0 in ',
                              '--timeout', '60')
                 run([PY, 'tools/emu/emu.py', 'key', name, keys['soft_right']])
-                time.sleep(1)
+                emu.phone_sleep(name, 1)
                 check(got, 'java: Files installs a jar whose name is too long, with its .jad, and runs it')
 
                 # A MIDlet left running (the switcher names it, END goes to the idle screen);
                 # another jar from Files asks to stop it, then runs.
                 got = serial('--send', r'fw89 j2me run game' + r'\n', '--expect', 'j2me: started',
                              '--timeout', '30')
-                time.sleep(3)
+                emu.phone_sleep(name, 3)
                 for k in ('app_switcher', 'left'):
                     run([PY, 'tools/emu/emu.py', 'key', name, keys[k]])
-                    time.sleep(1)
+                    emu.phone_sleep(name, 1)
                 tmp = work
                 check(shot(tmp / 'switcher.png'), 'java: screenshot of the switcher')
                 run([PY, 'tools/emu/emu.py', 'key', name, keys['end']])
-                time.sleep(1)
+                emu.phone_sleep(name, 1)
                 run([PY, 'tools/emu/emu.py', 'key', name, keys['soft_right']])
-                time.sleep(1)
+                emu.phone_sleep(name, 1)
                 for k in ('down', 'down', 'center'):
                     run([PY, 'tools/emu/emu.py', 'key', name, keys[k]])
-                    time.sleep(1)
+                    emu.phone_sleep(name, 1)
                 check(shot(tmp / 'stop-question.png'), 'java: screenshot of the stop question')
                 run([PY, 'tools/emu/emu.py', 'key', name, keys['soft_left']])
                 got = got and serial('--expect', r'javad: /data/Java/game\.jar MIDlet  exited',
@@ -303,7 +305,7 @@ def main():
                                      r'javad: /card/Games/hello-cldc\.jar HelloCLDC exited 0 in ',
                                      '--timeout', '60')
                 run([PY, 'tools/emu/emu.py', 'key', name, keys['soft_right']])
-                time.sleep(1)
+                emu.phone_sleep(name, 1)
                 check(got, 'java: another jar asks to stop the running MIDlet, then runs')
 
             def suite(jar):
@@ -349,7 +351,7 @@ def main():
             check(got, 'java: MIDlet started')
             check('HelloMIDlet: weak ok' in lines(ROOT / 'build/run' / name / 'serial.log', start),
                   'java: a repeated GC clears a weak reference on the MIDlet heap')
-            time.sleep(2.5)
+            emu.phone_sleep(name, 2.5)
             golden_dir = GOLDENS / board / 'goldens'
             tmp = work
             tmp.mkdir(parents=True, exist_ok=True)
@@ -365,7 +367,7 @@ def main():
                        golden_dir / 'java-hello.png']).returncode == 0,
                   'java: the MIDlet screen is golden/java-hello.png')
             run([PY, 'tools/emu/emu.py', 'key', name, '5'])
-            time.sleep(1)
+            emu.phone_sleep(name, 1)
             check(shot(tmp / 'hello-key.png'), 'java: screenshot after the key')
             check(run([PY, 'tools/emu/emu.py', 'compare', tmp / 'hello-key.png',
                        golden_dir / 'java-hello.png']).returncode != 0,
@@ -405,7 +407,7 @@ def main():
                 serial('--send', r'fw89 java stop' + r'\n', '--timeout', '3')
                 got = serial('--send', f'fw89 j2me run {jar}' + r'\n', '--expect', ready,
                              '--timeout', '60')
-                time.sleep(1.5)
+                emu.phone_sleep(name, 1.5)
                 for k in keys + [end]:
                     run([PY, 'tools/emu/emu.py', 'key', name, k])
                     time.sleep(0.6)
@@ -454,7 +456,7 @@ def main():
                 serial('--send', r'fw89 java stop' + r'\n', '--timeout', '3')
                 got = serial('--send', r'fw89 j2me run small' + r'\n',
                              '--expect', 'SmallMIDlet: painted', '--timeout', '60')
-                time.sleep(1.5)
+                emu.phone_sleep(name, 1.5)
                 got = got and shot(path)
                 return got, lines(ROOT / 'build/run' / name / 'serial.log', start)
 
@@ -502,7 +504,7 @@ def main():
                   placed(tmp / 'small.png', x, y, sw_, sh_, blue),
                   f'java: a 132x176 game that never asks for the size fills {x},{y} {sw_}x{sh_}')
             run([PY, 'tools/emu/emu.py', 'key', name, '5'])
-            time.sleep(1.5)
+            emu.phone_sleep(name, 1.5)
             check(shot(tmp / 'small-key.png') and placed(tmp / 'small-key.png', x, y, sw_, sh_, green),
                   'java: a key reaches the scaled game')
             got = serial('--send', r'fw89 j2me scale small off' + r'\n',
@@ -547,7 +549,7 @@ def main():
             start = mark()
             got = serial('--send', r'fw89 j2me run busy' + r'\n', '--expect', 'j2me: started',
                          '--timeout', '30')
-            time.sleep(13)
+            emu.phone_sleep(name, 13)
             got = got and serial('--send', r'fw89 java status' + r'\n',
                                  '--expect', r'java: status running', '--timeout', '5')
             got = got and serial('--send', r'fw89 ui-state' + r'\n',

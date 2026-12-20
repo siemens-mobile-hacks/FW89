@@ -27,6 +27,8 @@ from pathlib import Path
 
 from flac_dsp_test import EMU, ROOT, Phone, audio, emu, packet_channel_during, run, sine_purity
 from mp3_dsp_test import MODEL, counters, prepare, status, tones
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'tools/emu'))
+from emu import PhoneDeadline, phone_sleep  # noqa: E402
 
 FW = [sys.executable, ROOT / 'tools/fw89.py']
 INFO = re.compile(r'dsp-info: aac frames=(\d+) fallback=(\d+) errors=(\d+) slices=(\d+)')
@@ -134,14 +136,14 @@ def check_play(ph):
     if ph.cmd('fw89 audio eq flat', r'audio: eq -?\d+') != 'audio: eq 0' or \
             ph.cmd('fw89 audio play /data/play.m4a', r'audio: play -?\d+') != 'audio: play 0':
         return 'play play.m4a'
-    time.sleep(1)
+    phone_sleep(ph.name, 1)
     st = status(ph)
     print(f'aac play: {st}', flush=True)
     if 'direct=1' not in st:
         return 'flat-EQ AAC not played through direct output'
-    deadline = time.monotonic() + 30
+    deadline = PhoneDeadline(ph.name, 30)
     while ph.state() != 'stopped':
-        if time.monotonic() > deadline:
+        if deadline.expired():
             return 'play.m4a did not end'
         time.sleep(0.5)
     after = counters(ph)
@@ -175,8 +177,8 @@ def check_gprs(ph, streams):
     """Decodes until one ran during the packet channel and one after it."""
     path, backend, expected, jobs = streams[0]
     during = after = False
-    deadline = time.monotonic() + 600
-    while time.monotonic() < deadline and not (during and after):
+    deadline = PhoneDeadline(ph.name, 600)
+    while not deadline.expired() and not (during and after):
         cmd = f'fw89 decode {path} --backend {backend}'
         pcm, result = decode(ph, path, backend)
         busy = packet_channel_during(ph.text(), cmd)
@@ -190,16 +192,16 @@ def check_gprs(ph, streams):
             if pcm != expected or result['dsp_refused'] or result['dsp_frames'] != jobs:
                 return f'decode outside the packet channel differs or refused jobs {result}'
             after = during
-        time.sleep(1)
+        phone_sleep(ph.name, 1)
     if not during:
         return 'no decode during a packet channel (SKIP)'
     if not after:
         return 'no clean DSP decode after the packet channel'
     if ph.cmd('fw89 audio play /data/play.m4a', r'audio: play -?\d+') != 'audio: play 0':
         return 'play play.m4a under GPRS'
-    deadline = time.monotonic() + 60
+    deadline = PhoneDeadline(ph.name, 60)
     while ph.state() != 'stopped':
-        if time.monotonic() > deadline:
+        if deadline.expired():
             return 'play.m4a under GPRS did not end'
         time.sleep(0.5)
     print(f'aac gprs play: {ph.cmd("fw89 dsp-info", r"dsp-info: aac ")}', flush=True)

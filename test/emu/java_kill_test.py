@@ -37,6 +37,8 @@ PY = sys.executable
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from key_log import QEMU_KEYS, qemu_keys  # noqa: E402
 from uidemo import boot_screen_gone, wait_registered  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'tools/emu'))
+from emu import PhoneDeadline, phone_sleep  # noqa: E402
 
 CYCLES = 5
 STOP_MS = 1000 + 1000  # JAVA_MIDLET_STOP_MS (java/java.h) and the next time slices
@@ -76,8 +78,8 @@ def main():
     def wait(regex, start, timeout):
         # emu.py serial --expect without --send searches the whole log: a line of an earlier
         # cycle would match.
-        end = time.monotonic() + timeout
-        while time.monotonic() < end:
+        end = PhoneDeadline(name, timeout)
+        while not end.expired():
             if any(re.search(regex, line) for line in since(start)):
                 return True
             time.sleep(0.2)
@@ -132,7 +134,7 @@ def main():
         emu('start', name, '--device', f'siemens-{board}', '--flash', flash, '--serial')
         try:
             emu('serial', name, '--expect', 'input: END released', '--timeout', '150')
-            time.sleep(3)
+            phone_sleep(name, 3)
             emu('serial', name, '--send', r'fw89 test-cfg hold=1 noanim=1\n', '--timeout', '3')
             check(boot_screen_gone(name), 'java-kill: boot screen gone, no "Battery low"')
             # The registration on the emulator's cell allocates too (about 220 KB on the S68).
@@ -146,9 +148,9 @@ def main():
             for i in range(CYCLES + 1):
                 start = mark()
                 ok = send('fw89 j2me run spin', 'SpinMIDlet: spinning', 30)
-                time.sleep(SPIN_FIRST_S if i == 0 else 1)
+                phone_sleep(name, SPIN_FIRST_S if i == 0 else 1)
                 emu('key', name, switcher)
-                time.sleep(1)
+                phone_sleep(name, 1)
                 emu('key', name, left)
                 time.sleep(0.5)
                 emu('key', name, hash_key)
@@ -173,7 +175,7 @@ def main():
                                      f'(before the runs {midlet0})')
 
             ok = send('fw89 j2me run hello', 'HelloMIDlet: canvas', 30)
-            time.sleep(2.5)
+            phone_sleep(name, 2.5)
             check(ok, 'java-kill: hello starts after the kills')
             golden('after-kills')
             send('fw89 java stop', r'java: stop \d+ ms', 10)
@@ -182,9 +184,9 @@ def main():
             send('fw89 fs write /data/fw89var/java/hang 1 0', r'fs: write .* ok', 10)
             stuck = mark()
             ok = send('fw89 j2me run spin', 'SpinMIDlet: spinning', 30)
-            time.sleep(1)
+            phone_sleep(name, 1)
             emu('key', name, switcher)
-            time.sleep(1)
+            phone_sleep(name, 1)
             emu('key', name, left)
             time.sleep(0.5)
             emu('key', name, hash_key)
@@ -198,7 +200,7 @@ def main():
                   'java-kill: Java refuses to start another, and shows why')
             ok = wait(r'javad: /data/Java/spin\.jar MIDlet +failed', stuck, 30)
             ok = ok and send('fw89 j2me open /data/Java/hello.jar', 'HelloMIDlet: canvas', 30)
-            time.sleep(2.5)
+            phone_sleep(name, 2.5)
             check(ok, 'java-kill: hello starts once the stuck run has ended')
             golden('after-stuck')
             wdt = [line for line in since(0) if line.startswith('wdt:') and 'registered' not in line]

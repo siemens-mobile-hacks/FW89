@@ -41,6 +41,8 @@ FW89IMG = str(ROOT / 'tools/fw89img/fw89img')
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import camera_input  # noqa: E402
 import data_image  # noqa: E402
+sys.path.insert(0, str(ROOT / 'tools/emu'))
+import emu  # noqa: E402
 from key_log import QEMU_KEYS, qemu_keys  # noqa: E402
 
 SHORT_MS, LONG_MS = 120, 1500
@@ -88,8 +90,8 @@ def wait_registered(name, timeout=90):
     can fall back to searching without starting again (after a settings reset), and the meter
     dims with it. None, or what is missing."""
     log = ROOT / 'build/run' / name / 'serial.log'
-    deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
+    deadline = emu.PhoneDeadline(name, timeout)
+    while not deadline.expired():
         data = log.read_bytes() if log.exists() else b''
         start = data.rfind(b'telephony: start ')
         want = CAMPED if transmits(data) is False else REGISTERED
@@ -100,7 +102,7 @@ def wait_registered(name, timeout=90):
         if m and SHOWN.search(data, m.end()):
             return None
         if m and not SHOWN.search(data):
-            time.sleep(1)
+            emu.phone_sleep(name, 1)
             return None
         time.sleep(0.2)
     if transmits(data) is False:
@@ -116,8 +118,8 @@ def boot_screen_gone(name):
     up: the emulated battery is emu.py's BATTERY_MV, above every board's low level."""
     log = ROOT / 'build/run' / name / 'serial.log'
     state = re.compile(rb'ui-state: (\S+) keys \d+')
-    deadline = time.monotonic() + 30
-    while time.monotonic() < deadline:
+    deadline = emu.PhoneDeadline(name, 30)
+    while not deadline.expired():
         start = log.stat().st_size if log.exists() else 0
         emu_ok('serial', name, '--send', r'fw89 ui-state\r', '--expect',
                r'ui-state: \S+ keys \d+', '--timeout', 10)
@@ -149,8 +151,8 @@ class Phone:
 
     def wait(self, pattern, start, timeout=30):
         """The first match of pattern in the serial log after byte start (polled)."""
-        deadline = time.monotonic() + timeout
-        while time.monotonic() < deadline:
+        deadline = emu.PhoneDeadline(self.name, timeout)
+        while not deadline.expired():
             m = pattern.search(self.log.read_bytes(), start)
             if m:
                 return m
@@ -202,7 +204,7 @@ class Phone:
 
     def exists(self, folder, pattern, timeout=10):
         """A file in folder whose name matches pattern, by `fw89 card tree`, within timeout s."""
-        deadline = time.monotonic() + timeout
+        deadline = emu.PhoneDeadline(self.name, timeout)
         while True:
             start = self.size()
             if not emu_ok('serial', self.name, '--send', rf'fw89 card tree {folder}\r', '--expect',
@@ -212,9 +214,9 @@ class Phone:
             names = re.findall(r'card: tree \d+ [0-9A-Fa-f]{8} (.+?)\r?$', text, re.M)
             if any(re.search(pattern, n.split('/')[-1]) for n in names):
                 return None
-            if time.monotonic() > deadline:
+            if deadline.expired():
                 return f'no file like {pattern} in {folder}: {names}'
-            time.sleep(1)
+            emu.phone_sleep(self.name, 1)
 
     def await_path(self, path, start):
         m = self.wait(re.compile(rb'ui: shown %s keys \d+\r?\n' % re.escape(path.encode())),
@@ -229,11 +231,11 @@ def shot_settled(name, out, golden, update, timeout=20):
     """A screen that changes by itself for a while (the camera's first frames after it starts):
     it must come to equal the golden within timeout s; with update, the golden is the screen
     once two shots in a row are the same. None, or what failed."""
-    deadline = time.monotonic() + timeout
+    deadline = emu.PhoneDeadline(name, timeout)
     last = out.with_name(out.stem + '-last.png')
     diff = out.with_name(out.stem + '-diff.png')
     same = 0
-    while time.monotonic() < deadline:
+    while not deadline.expired():
         if update:
             if not emu_ok('shot', name, out):
                 return f'screenshot {out.name} failed'
@@ -327,7 +329,7 @@ def walk(phone, a, rundir, failures, path):
         elif op == 'exists':
             err = phone.exists(args[0], args[1])
         elif op == 'sleep':
-            time.sleep(float(args[0]))
+            emu.phone_sleep(phone.name, float(args[0]))
         else:
             err = f'unknown step {op}'
         if err:

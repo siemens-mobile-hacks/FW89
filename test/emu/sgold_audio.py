@@ -23,6 +23,8 @@ from sgold_shell import default_apps, Console, EMU, FAULT, ROOT, monitor, requir
 sys.path.insert(0, str(ROOT))
 from tools.sgold import audio  # noqa: E402
 from tools.sgold.full import package  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'tools/emu'))
+import emu  # noqa: E402
 
 
 def tones(tmp, base, low_rate=False):
@@ -174,9 +176,9 @@ def exercise(name, tmp, base, image, ram=None, boost=False, cap=104, board='s66'
             before = len(con.text())
             monitor(name, f'sendkey {key} 100')
             wait(con, r'sgold: \w+ release', before)
-            time.sleep(.5 if ram else .25)
-        deadline = time.monotonic() + 180
-        while time.monotonic() < deadline:
+            emu.phone_sleep(name, .5 if ram else .25)
+        deadline = emu.PhoneDeadline(name, 180)
+        while not deadline.expired():
             require(not re.search(FAULT, con.text()), 'firmware fault during playback')
             if sum(intervals(amplifier(trace))) >= 3 * len(TONES) - .15:
                 break

@@ -27,6 +27,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import data_image  # noqa: E402
 from powerd_test import EMU, FW89IMG, NL, ROOT, Phone, emu_ok, run  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'tools/emu'))
+import emu  # noqa: E402
 
 BATTERY = '/machine/peripheral/BATTERY'
 REST_MV = 3800  # tools/emu/emu.py's BATTERY_MV
@@ -48,7 +50,7 @@ def mon(name, line, tries=5):
         out = subprocess.run(EMU + ['mon', name, line], capture_output=True, text=True)
         if out.returncode == 0 and 'rror' not in out.stdout:
             return ''
-        time.sleep(1)
+        emu.phone_sleep(name, 1)
     return (out.stdout + out.stderr).strip() or f'exit {out.returncode}'
 
 
@@ -82,7 +84,7 @@ class Run:
             if now - t0 >= s:
                 return True
             self.battery(mv_at(now - t0))
-            time.sleep(1)
+            emu.phone_sleep(self.phone.name, 1)
 
 
 def levels(log):

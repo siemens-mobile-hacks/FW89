@@ -48,6 +48,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from key_log import QEMU_KEYS, qemu_keys  # noqa: E402
 sys.path.insert(0, str(ROOT / 'tools/emu'))
+import emu  # noqa: E402
 from emu import BATTERY_MV  # noqa: E402
 
 EMU = [sys.executable, str(ROOT / 'tools/emu/emu.py')]
@@ -118,8 +119,9 @@ class Phone:
         return p.read_bytes() if p.exists() else b''
 
     def wait(self, pattern, start, timeout=30):
-        deadline = time.monotonic() + timeout
-        while time.monotonic() < deadline:
+        """PATTERN in the console from START within TIMEOUT seconds of the phone's time."""
+        deadline = emu.PhoneDeadline(self.name, timeout)
+        while not deadline.expired():
             m = re.compile(pattern).search(self.log(), start)
             if m:
                 return m
@@ -350,7 +352,7 @@ def check_poweroff(phone, since, failures):
         at = m.end()
         if b'shutdown request' in pattern:
             phone.shot('shutdown')  # the UI drew its last frame before asking
-    time.sleep(3)
+    emu.phone_sleep(phone.name, 3)
     crash = CRASH.search(phone.log(), start)
     if crash:
         failures.append(f'poweroff: {crash.group(0).decode()} during the switch-off')
@@ -407,10 +409,10 @@ def check_hang(phone, failures):
     print(f'hang: {m.group(0).decode().strip()}', flush=True)
     toggles = phone.toggles(phone.trace()[-1])
     last = max(toggles) if toggles else t0
-    deadline = time.monotonic() + 120
+    deadline = emu.PhoneDeadline(phone.name, 120)
     now = t0
     off = False
-    while now < last + WINDOW_S[1] + 1 and time.monotonic() < deadline:
+    while now < last + WINDOW_S[1] + 1 and not deadline.expired():
         if not emu_running(phone.name):
             off = True
             break
