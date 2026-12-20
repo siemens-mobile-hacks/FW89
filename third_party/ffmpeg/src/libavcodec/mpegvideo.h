@@ -287,6 +287,18 @@ typedef struct MpegEncContext {
     ERContext er;
 } MpegEncContext;
 
+// FW89: h263_decode_block applies inverse quantization during entropy
+// decoding. AIC must still predict its coefficients before scaling.
+static inline int ff_mpv_h263_scaled(const MPVContext *s)
+{
+#if FW89_LAVC_8BIT
+    return (s->codec_id == AV_CODEC_ID_H263 || s->codec_id == AV_CODEC_ID_H263P) &&
+           !(s->mb_intra && s->h263_aic);
+#else
+    return 0;
+#endif
+}
+
 /**
  * Set the given MpegEncContext to common defaults (same for encoding
  * and decoding).  The changed fields will not depend upon the prior
