@@ -4,9 +4,9 @@
  * 2 320x240 (default), 3 160x120, 4 240x320) with the CIF's and the sensor's registers, to
  * /card/fw89var/camera/ (or /data/fw89var/camera/ without a card); third_party/siecamera's
  * tools/siecamera_raw.py renders it. Works while the Camera is open.
- * "fw89 camera-bench": encode time of every still size from a synthetic frame, and of a video GOP
- * (MPEG-4 Part 2 at 320x240 from a panning synthetic scene, D140) and of AAC-LC sound, no camera
- * needed.
+ * "fw89 camera-bench": encode time of every still size from a synthetic frame, of a video GOP
+ * (MPEG-4 Part 2 at 320x240 and 176x144, a still scene with a moving object and a
+ * panning one, D140) and of AAC-LC sound, no camera needed.
  */
 #include <errno.h>
 #include <stdbool.h>
@@ -19,6 +19,7 @@
 #include <unistd.h>
 
 #include <audiod/aacenc.h>
+#include <encode/encode.h>
 #include <siecamera.h>
 #include <platform/camera.h>
 #include <platform/paths.h>
@@ -139,21 +140,43 @@ static void scene(uint8_t *buf, unsigned w, unsigned h, int pan, int box_x) {
 	}
 }
 
-/* One GOP of 320x240 video at qp, I-VOP then P-VOPs: the whole scene panning 3 pels a frame
-   (pan), or a still scene with a box crossing it at 4 pels a frame. */
-static int bench_video(uint8_t *frame, unsigned qp, bool pan) {
-	const unsigned w = 320, h = 240, frames = 15;
-	size_t work_size = siecamera_m4v_work(w, h, w), cap = 64 * 1024;
+/* A siecamera picture of a format-2 frame as services/encode's picture source. */
+struct reader {
+	struct enc_picture p;
+	struct siecamera_image im;
+	uint8_t *work;
+};
+
+static void read_pair(void *ctx, unsigned p, uint8_t *y0, uint8_t *y1, uint8_t *cb, uint8_t *cr) {
+	struct reader *r = ctx;
+	siecamera_image_pair(&r->im, p, y0, y1, cb, cr, r->work);
+}
+
+static void reader_init(struct reader *r, const uint8_t *frame, unsigned fw, unsigned fh,
+        bool half, unsigned x, unsigned y, unsigned w, unsigned h, uint8_t *work) {
+	*r = (struct reader){{w, h, read_pair, r},
+	        {{frame, (uint16_t)fw, (uint16_t)fh, false}, half, (uint16_t)x, (uint16_t)y,
+	                (uint16_t)w, (uint16_t)h},
+	        work};
+}
+
+/* One 15-frame GOP of w x h video (176x144 is the 320x240 frame's centre), key frame then
+   predicted ones: the whole scene panning 3 pels a frame (pan), or a still scene with a box
+   crossing it at 4 pels a frame. */
+static int bench_video(uint8_t *frame, unsigned w, unsigned h, bool pan) {
+	const unsigned fw = 320, fh = 240, frames = 15;
+	size_t work_size = enc_m4v_work(w, h), cap = 64 * 1024;
 	void *work = malloc(work_size);
-	uint8_t *out = malloc(cap);
-	int ret = work && out ? siecamera_m4v_init(work, w, h, w) : -ENOMEM;
+	uint8_t *out = malloc(cap), *pair_work = malloc(SIECAMERA_IMAGE_WORK(fw));
+	int ret = !work || !out || !pair_work ? -ENOMEM : enc_m4v_init(work, w, h);
 	uint64_t key_us = 0, p_us = 0, p_worst = 0;
 	unsigned long key_bytes = 0, p_bytes = 0;
 	for (unsigned i = 0; !ret && i < frames; i++) {
-		scene(frame, w, h, pan ? 3 * (int)i : 0, pan ? -1 : 40 + 4 * (int)i);
-		struct siecamera_image im = {{frame, w, h, false}, false, 0, 0, w, h};
+		scene(frame, fw, fh, pan ? 3 * (int)i : 0, pan ? -1 : 40 + 4 * (int)i);
+		struct reader r;
+		reader_init(&r, frame, fw, fh, false, (fw - w) / 2, (fh - h) / 2, w, h, pair_work);
 		uint64_t start = now_us();
-		long n = siecamera_m4v_vop(work, &im, i * 1000 / 15, i == 0, qp, out, cap, NULL);
+		long n = enc_m4v_vop(work, &r.p, i * 1000 / 15, i == 0, 8, out, cap, NULL);
 		uint64_t t = now_us() - start;
 		if (n < 0) {
 			ret = (int)n;
@@ -169,13 +192,14 @@ static int bench_video(uint8_t *frame, unsigned qp, bool pan) {
 		}
 	}
 	if (!ret)
-		printf("camera-bench: video 320x240 %s qp %u: I-VOP %lu ms %lu bytes, P-VOP %lu ms "
-		       "(worst %lu) %lu bytes, work %lu\n",
-		        pan ? "pan" : "object", qp, (unsigned long)(key_us / 1000), key_bytes,
-		        (unsigned long)(p_us / 1000 / (frames - 1)), (unsigned long)(p_worst / 1000),
-		        p_bytes / (frames - 1), (unsigned long)work_size);
+		printf("camera-bench: video %ux%u MPEG-4 qp 8 %s: I %lu ms %lu bytes, P %lu ms (worst %lu) "
+		       "%lu bytes, work %lu\n",
+		        w, h, pan ? "pan" : "object", (unsigned long)(key_us / 1000),
+		        key_bytes, (unsigned long)(p_us / 1000 / (frames - 1)),
+		        (unsigned long)(p_worst / 1000), p_bytes / (frames - 1), (unsigned long)work_size);
 	free(work);
 	free(out);
+	free(pair_work);
 	return ret;
 }
 
@@ -228,14 +252,18 @@ static int bench_cmd(int argc, char *argv[]) {
 		struct siecamera_geometry g;
 		siecamera_geometry(&siecamera_modes[s->mode], 1280, 1024, &g);
 		synthetic(frame, g.width, g.height);
-		struct siecamera_image im = {
-		        {frame, g.width, g.height, false}, s->half, s->x, s->y, s->width, s->height};
-		size_t work_size = siecamera_jpeg_work(&im), bytes = 0;
+		uint8_t *pair_work = malloc(SIECAMERA_IMAGE_WORK(g.width));
+		struct reader r;
+		reader_init(&r, frame, g.width, g.height, s->half, s->x, s->y, s->width, s->height,
+		        pair_work);
+		const struct siecamera_image im = r.im;
+		size_t work_size = enc_jpeg_work(&r.p), bytes = 0;
 		void *work = malloc(work_size);
 		uint64_t start = now_us();
-		ret = work ? siecamera_jpeg(&im, 80, count, &bytes, work) : -ENOMEM;
+		ret = work && pair_work ? enc_jpeg(&r.p, 80, count, &bytes, work) : -ENOMEM;
 		uint64_t jpeg = now_us() - start;
 		free(work);
+		free(pair_work);
 		/* BMP: the same strip conversion, rows to BGR. */
 		uint8_t *rows = malloc(3u * s->width + SIECAMERA_IMAGE_WORK(g.width) + 6u * s->width);
 		start = now_us();
@@ -254,9 +282,10 @@ static int bench_cmd(int argc, char *argv[]) {
 		        (unsigned long)bytes, (unsigned long)work_size, (unsigned long)(bmp / 1000),
 		        (unsigned long)siecamera_frame_bytes(&g));
 	}
-	for (unsigned qp = 6; !ret && qp <= 12; qp += 6)
+	static const unsigned sizes[][2] = {{320, 240}, {176, 144}};
+	for (unsigned z = 0; !ret && z < 2; z++)
 		for (unsigned pan = 0; !ret && pan < 2; pan++)
-			ret = bench_video(frame, qp, pan);
+			ret = bench_video(frame, sizes[z][0], sizes[z][1], pan);
 	if (!ret)
 		ret = bench_audio(8000, 16000);
 	if (!ret)
