@@ -30,6 +30,7 @@ The PC is the one QEMU last stored, so it is resolved to functions only (doc/vid
 --el71-set converts the same HEVC input to 320x240 at several rates. Use with --full.
 --el71-hq compares H.263+ at 25 fps with and without pre-rotation, then at lower rates.
 --el71-h264 compares panel-oriented H.264 at 12, 25, 15, 10 and 8 fps. Use with --full.
+--clips ms-audio.mkv raises the MS Video 1 data rate after 61 seconds. Use --timeout 320.
 --direct enables the S75 player's experimental direct display for this session.
 --dsp-decoders N boots with `audio.dsp_decoders = N` (/data/fw89var/fw89-test.cfg): 0 keeps the
 soundtrack on the ARM, for the DSP's share of the busy time (D108, D122).
@@ -92,6 +93,7 @@ CLIPS = {
                              TONE, 32000, ['-c:a', 'aac', '-ac', '1', '-b:a', '48k']),
 }
 DURATION = 10
+MS_AUDIO = 'ms-audio.mkv'
 
 # Encode both sizes from the same moving crop, with the same sound and GOP.
 SPEED_CAM = (CAM.replace('{w}', '320').replace('{h}', '240')
@@ -137,6 +139,13 @@ CONVERTED = {**{name: ['el71', '--fps', str(rate)] for name, rate in EL71_CLIPS.
 
 
 def recipe(name):
+    if name == MS_AUDIO:
+        # The video queue holds less than an 8 KiB audio refill after the transition.
+        return ['-f', 'lavfi', '-i', 'testsrc2=size=320x240:rate=25:duration=76,'
+                r'noise=alls=45:allf=t:enable=gte(t\,61)',
+                '-f', 'lavfi', '-i', TONE.format(sr=32000, dur=76),
+                '-threads:v', '1', '-c:v', 'msvideo1', '-pix_fmt', 'rgb555le', '-g', '25',
+                '-c:a', 'aac', '-b:a', '48k']
     if name in CONVERTED:
         return ['tools/video/convert.py', '--preset', *CONVERTED[name],
                 'hevc320.mkv', name]
@@ -343,7 +352,7 @@ def main():
         clips = AVC_CLIPS
     names = a.clips.split(',') if a.clips else list(clips)
     for n in names:
-        if not any(n in table for table in (CLIPS, SPEED_CLIPS, PHONE_CLIPS, CONVERTED)):
+        if n != MS_AUDIO and not any(n in table for table in (CLIPS, SPEED_CLIPS, PHONE_CLIPS, CONVERTED)):
             p.error(f'unknown clip {n!r}')
     if a.list:
         for n in names:

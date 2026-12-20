@@ -519,6 +519,27 @@ class Engine(unittest.TestCase):
         self.assertEqual(kv['underruns'], '0', name)
         return kv, wav, frames, errs
 
+    def test_msvideo1_audio(self):
+        # At about 1.2 MB/s the video queue holds only 1.3 s of interleaved
+        # sound, less than the AAC reader's 8 KiB buffer at 48 kbit/s.
+        path = WORK / 'msvideo1-dense.mkv'
+        ffmpeg('-f', 'lavfi', '-i', 'testsrc2=size=320x240:rate=25:duration=6,noise=alls=45:allf=t',
+               '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=32000:duration=6',
+               '-threads:v', '1', '-c:v', 'msvideo1', '-pix_fmt', 'rgb555le', '-g', '25',
+               '-c:a', 'aac', '-b:a', '48k', str(path))
+        for delay in (0, 74):
+            with self.subTest(delay=delay):
+                kv, _, frames = self.play(path, '--delay', delay, '--limit', 9500,
+                                          name=f'msvideo1-dense-{delay}')
+                self.assertEqual(kv['sound_at_end'], '1')
+                self.assertEqual(kv['underruns'], '0')
+                rate = int(kv['out_rate'])
+                self.assertAlmostEqual(int(kv['out_frames']) / rate, 6, delta=0.12)
+                self.assertTrue(any(played and ms < 400 for _, ms, played, _ in frames))
+                self.assertGreater(len(frames), 12 if delay else 140)
+                if delay:
+                    self.assertGreater(int(kv['skipped']), 20)
+
     def test_el71_pacing(self):
         # Slow the decoder on either side of the 65% PCM pacing threshold.
         source = WORK / 'pace-el71-source.mkv'
@@ -672,7 +693,7 @@ class Engine(unittest.TestCase):
     def test_recover_after_stall(self):
         # Force keys-only playback after the decoder has measured an 800 ms
         # key interval. Twelve keys would outlast the rest of this clip.
-        for codec in ('mpeg4', 'h263'):
+        for codec in ('mpeg4', 'h263', 'msvideo1'):
             with self.subTest(codec=codec):
                 path = WORK / f'stall-{codec}.avi'
                 if not path.exists():

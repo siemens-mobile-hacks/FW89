@@ -2352,8 +2352,13 @@ For high-quality landscape playback, the opt-in `el71-hq` converter moves the
 quarter turn to the computer and encodes H.263+ with mono AAC. The resulting
 240 × 320 file uses native 4:2:0 row packing at full detail. Keep `--no-rotate`
 available for files shared with desktop players. For Microsoft Video 1 with
-locally decoded audio, limit PCM read-ahead on fast decodes while retaining
-the existing in-place decoder's frame recovery rules.
+locally decoded audio, limit PCM read-ahead on fast decodes. Allow clock
+recovery on sustained overload with frequent keys. Resume in-place updates
+at the first timely key after a stall. If the video queue fills before AAC
+startup, three complete access units framed by the player suffice to open
+the feed. A buffered audio read can return once the requested bytes arrive,
+even when the remaining read-ahead capacity is empty. See the
+[EL71 audio stall measurements](spikes/2026-12-20-video-audio.md).
 For H.264 without frame reordering, use up to three estimated decode
 intervals within the 500 ms cap after abandoning a prediction chain.
 Use any remaining wait before presenting the key to start its next

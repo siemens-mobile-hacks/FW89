@@ -4,8 +4,9 @@
 - Emulator `/workspace/pmb887x-emu-latest/build/pmb887x-emu`, checkout
   dd0ab6e4fe at the time of inspection
 - Found by video-h264, FW89 based on 25846650
-- Open. The shared emulator checkout changed from 902ba35e62 during
-  testing. It is unclear whether the executable and board files matched.
+- No longer reproduced after the update. The shared emulator checkout
+  changed from 902ba35e62 during testing. It is unclear whether the
+  executable and board files matched.
 
 ## What happens
 
@@ -40,3 +41,8 @@ python3 test/emu/video_bench.py --board s75 --name video-h264-s75final --no-buil
 The second EL71 timing pass and S75 playback checks could not start.
 The original EL71 comparisons completed. No emulator or board changes
 were made for this problem.
+
+On December 20, after merging the coordinator's update 18d13d31 and
+loading the GStreamer runtime for the updated emulator, both boards
+booted with dd0ab6e4fe. The EL71 H.264 preset and S75 decoder benchmarks
+ran to completion.
