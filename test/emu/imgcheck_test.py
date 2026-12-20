@@ -50,7 +50,7 @@ from emu import PhoneDeadline, phone_sleep  # noqa: E402
 
 EMU = [sys.executable, str(ROOT / 'tools/emu/emu.py')]
 BOOT_SH = ROOT / 'third_party/bsp/boot.sh'
-SPEED = 921600
+SPEED = 1625000  # as ramboot_test.SPEED['fw89']
 SDRAM = 0xA8000000
 DMA_AT, DMA_LEN = 0xA825B620, 512
 OK = r'imgcheck: {c} ok, (\d+) pages \((\d+) bytes\) in (\d+) us at (\d+) MHz'

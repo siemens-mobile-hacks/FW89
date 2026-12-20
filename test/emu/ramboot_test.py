@@ -10,7 +10,7 @@ or, for full images, the executable specified by FW89_RAM_LOADER:
   - bare (tools/fw89.py build --config bare --ram) at 115200 baud: the banner with
     "ram-boot (flash read-only)", "SDRAM OK", heartbeats HB 1-3 at the same rate, and after
     HB 20 the line saying PM_WADOG is no longer served (the emulator doesn't switch off);
-  - fw89 (tools/fw89.py build --ram --debug) at 921600 baud: the banner with "ram-boot (FFS
+  - fw89 (tools/fw89.py build --ram --debug) at 1625000 baud: the banner with "ram-boot (FFS
     read-write)", the phone's own FFS partitions read-write on /data, /cache and /config ("data:
     ... READ-WRITE"; a file written to /data and read back), the NOR driver refusing to program
     outside them ("fw89 flash-refuse", D38 amended 2026-12-11), the DSP booted from the
@@ -143,7 +143,9 @@ TIME_SPAN_S = 30  # between the two "fw89 time" lines
 GPTU_HZ = 26000000  # FPI2 on the oscillator, as the emulator models it
 BANNER = {'bare': r'FW89 [0-9a-f]{8}(-dirty)? board=BOARD hwid=\d+ cpu=208 .*ram-boot \(flash read-only\)',
           'fw89': r'FW89 [0-9a-f]{8}(-dirty)? board=BOARD hwid=\d+ cpu=208 .*ram-boot \(FFS read-write\)'}
-SPEED = {'bare': 115200, 'fw89': 921600}
+# 1625000: the PMB887x's exact rate (the owner's FT232R cable can't make it; 921600 on hardware),
+# 35 s less a RAM boot than 921600 in the emulator (owner, 2026-12-20).
+SPEED = {'bare': 115200, 'fw89': 1625000}
 KEYS = {b: [('up', 'NAV_UP'), ('2', 'NUM2')] for b in ('el71', 's75', 's68')}
 TONE_HZ = 440
 CARD_FILE, CARD_TEXT = 'ramboot.txt', b'FW89 RAM-boot card test\n' * 40

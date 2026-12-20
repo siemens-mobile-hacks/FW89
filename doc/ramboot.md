@@ -884,3 +884,11 @@ without, 1221 s with 1024 KiB, 614 s with 300 KiB; S68 `ramboot:push` with 1024 
 last few hundred KiB of a volume that the host filled, not the megabytes the phone's own FFS has
 free. The fill of the volume to its end stays in the steps (dropping it was declined the same
 day).
+
+## Emulator tests' speed
+
+The emulator tests load SGOLD2 RAM images (EL71, S75, S68) at 1625000 baud, the PMB887x's exact
+rate (`ramboot_test.SPEED`, also paging and imgcheck): about 35 s less a boot than 921600 (S75
+debug: 106.5 s to the UI against 141 s). The owner chose it on 2026-12-20 knowing that an FT232R
+cable can't make that rate, so on hardware the RAM boot stays at 921600 (above). The S66 tests
+stay at 921600.
