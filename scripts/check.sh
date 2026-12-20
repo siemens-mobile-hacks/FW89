@@ -273,7 +273,14 @@ emu_tests() {
 	emu_test features 'el71 s75' '^(ui-bench|FAIL|PASS)' test/emu/uidemo.py --no-build --walk test/emu/features.walk
 	emu_test t9 'el71 s75' '^(ui-bench|FAIL|PASS)' test/emu/uidemo.py --no-build --walk test/emu/t9.walk
 	emu_test organizer 'el71 s75' '^(ui-bench|FAIL|PASS)' test/emu/uidemo.py --no-build --walk test/emu/organizer.walk
-	emu_test camera el71 '^(ui-bench|FAIL|PASS)' test/emu/uidemo.py --no-build --walk test/emu/camera.walk
+	# The Camera with the emulated OV9650 seeing test/emu/camera_input.py's shapes: the viewfinder
+	# and the saved photos' screens against goldens, Settings, the Photo/Video switch
+	emu_test camera el71 '^(ui-bench|FAIL|PASS)' test/emu/uidemo.py --no-build --walk test/emu/camera.walk \
+		--camera image:shapes --device siemens-el71+ov9650
+	# The Camera's photos (D138) at every size, quality and format through the keys, pulled off the
+	# card: geometry, PSNR/SSIM and colour against what the sensor saw, the JPEG Exif
+	emu_test camera-photo 'el71 e71' '^(camera_photo_test: IMG|FAIL|PASS)' \
+		test/emu/camera_photo_test.py --no-build
 	emu_test camera-bridge s75 '^(ui-bench|FAIL|PASS)' test/emu/uidemo.py --no-build --walk test/emu/camera-bridge.walk
 	# The folder picker: Settings → Storage → Screenshots, a new folder on the phone chosen, and a
 	# screenshot (the switcher's *) that must land in it (fw89 card tree)
@@ -360,6 +367,11 @@ emu_tests() {
 	# Video recording (D140): fw89 camera-record from the test pattern with micfeed's tone at both
 	# sizes, FW89's video player playing it with sound, FFmpeg decoding both files on the host
 	emu_test camera-record el71 '^(record|camera-record|player|host|1|3|FAIL|PASS)' test/emu/camera_record_test.py --no-build
+	# The same from the emulated camera seeing test/emu/camera_input.py's clip: the pictures are the
+	# clip's frames in step with their times, both sizes the same field of view, the frame rate and
+	# each stage's cost, the sound
+	emu_test camera-record-cam 'el71 e71' '^(mp4|avi|camera |FAIL|PASS)' \
+		test/emu/camera_record_cam_test.py --no-build
 	# T5.4 player: every built-in sample from the idle screen against the host render, the Music
 	# walk against test/emu/<board>/goldens/player-*.png, a card's track
 	emu_test player 'el71 s75' '^(play|ui|card|lag|folder|open|0[1-6]-|FAIL|PASS)' test/emu/player_test.py --no-build

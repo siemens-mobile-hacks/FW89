@@ -97,6 +97,8 @@ added three.
 | [2026-12-18-s65-s66-stock-data-abort.md](2026-12-18-s65-s66-stock-data-abort.md) | s65, s66 | The S65 and S66 stocks stop with a data abort (A0825598 / A08255B4) about 10 s after start |
 | [2026-12-19-camera-cif.md](2026-12-19-camera-cif.md) | el71 | CIF ID reads zero and capture cannot start. **Closed 2026-12-20:** emulator `dd0ab6e4fe` models the CIF and an OV9650 (`--camera`) |
 | [2026-12-20-el71-no-camera-sensor.md](2026-12-20-el71-no-camera-sensor.md) | el71 | The EL71 board attaches no camera sensor (only the E71 board has the OV9650); `siemens-el71+ov9650` adds it |
+| [2026-12-20-s75-no-camera.md](2026-12-20-s75-no-camera.md) | s75 | No camera behind the (unmodelled) W2182; the S75 keeps its camera-bridge walk |
+| [2026-12-20-no-mt9m111.md](2026-12-20-no-mt9m111.md) | el71, e71 | Only the OV9650 is modelled; the owner's EL71 has the MT9M111 (sensor 10), whose probe, tables and frame timing only the handset covers |
 | [2026-12-19-builtin-cell-no-neighbours.md](2026-12-19-builtin-cell-no-neighbours.md) | all | The built-in cell's SI2 lists no neighbours, so the idle rotation's neighbour rounds never run |
 
 ## Fixed upstream
