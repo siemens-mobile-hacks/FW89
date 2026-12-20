@@ -424,6 +424,10 @@ int bus_recv(struct bus *b, struct bus_msg *msg, int timeout_ms) {
 	}
 }
 
+int bus_fd(const struct bus *b) {
+	return (int)b->rx_nb;
+}
+
 static int send_call(
         struct bus *b, unsigned dst, const struct bus_msg *m, size_t len, int64_t deadline) {
 	for (;;) {

@@ -9,6 +9,9 @@
 /* SieGSM's events to the status (siegsm_init()): before layer 1 starts. */
 int telephony_status_init(void);
 int telephony_status_start(bool radio_off);
+/* Something the status thread compares changed outside the stack's loop (a DSP restart, the
+   radio switched): it looks again now. Never blocks; safe from any thread. */
+void telephony_status_wake(void);
 /* GSM turned off by the user: the status is TELEPHONY_RADIO_OFF while it stays off. */
 void telephony_status_user_off(bool off);
 /* TELEPHONY_REQ_RADIO (telephony.c): keeps the choice and switches layer 1. 0 or -errno. */

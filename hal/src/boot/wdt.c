@@ -53,6 +53,7 @@ static uint32_t wadog_last_us HAL_SRAM_NOINIT;
 static uint32_t lease_until_us HAL_SRAM_NOINIT;
 static bool leased HAL_SRAM_NOINIT;
 static bool stopped HAL_SRAM_NOINIT;
+static bool served HAL_SRAM_NOINIT;
 
 /* Software-controlled output with bit 11 set, as the stock firmware drives it (fact 14). */
 #define WADOG_PIN_OUT (GPIO_PS_MANUAL | GPIO_DIR_OUT | BIT(11))
@@ -176,6 +177,7 @@ void hal_pmic_wdt_start(void) {
 	wadog_last_us = hal_stm_us();
 	leased = false;
 	stopped = false;
+	served = false;
 }
 
 /*
@@ -191,6 +193,7 @@ void hal_pmic_wdt_take_over(void) {
 	wadog_last_us = hal_stm_us();
 	leased = false;
 	stopped = false;
+	served = false;
 }
 
 static void toggle(uint32_t now) {
@@ -211,6 +214,26 @@ bool hal_pmic_wdt_poll(void) {
 	}
 	hal_irq_restore(irq);
 	return done;
+}
+
+bool hal_pmic_wdt_serve(void) {
+	hal_irqstate_t irq = hal_irq_save();
+	uint32_t now = hal_stm_us();
+	bool done = false;
+
+	served = true;
+	if (!stopped && leased && (int32_t)(now - lease_until_us) >= 0)
+		stopped = true;
+	if (!stopped && now - wadog_last_us >= HAL_PMIC_WDT_MIN_US) {
+		toggle(now);
+		done = true;
+	}
+	hal_irq_restore(irq);
+	return done;
+}
+
+bool hal_pmic_wdt_tick(void) {
+	return !served && hal_pmic_wdt_poll();
 }
 
 uint32_t hal_pmic_wdt_sleep_us(void) {

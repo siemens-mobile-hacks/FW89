@@ -6,12 +6,13 @@ against the stock firmware in the same run. No data cable (--accessory none) in 
   1. stock: the board's stock fullflash (a copy) with the SCCU and GPIO traced, STOCK_S of the
      phone's time after its first sleep: sleeps, the frames they asked and slept, the share of the
      time with the oscillator off, the PMIC watchdog's longest gap.
-  2. soak: FW89's debug flash, the GPIO traced. Once camped (registered; the S68 only receives)
-     and the screen off, "fw89 cpu-info reset", then SOAK_MS of the phone's own time (the trace's,
-     with the console quiet: its input ends sleeps). Then: at least SCCU_PCT % of it in the SCCU sleep, no abandoned sleep, layer 1 slept
-     once per paging period and decoded every own paging block (at least PAGING_PCT % of the
-     periods, none with a bad CRC or lost), layer 1's timing and AFC updates once per period, the PMIC
-     watchdog toggled within the emulator's window (372 ms to 2954 ms, doc/hw/watchdog.md) all
+  2. soak: FW89's debug flash, the GPIO traced. Once camped (registered; the S68 only receives),
+     two soaks, each from "fw89 cpu-info reset" over the phone's own time (the trace's, with the
+     console quiet: its input ends sleeps): "on", the screen on (powerd's backlight timeout at
+     600 s) for ON_MS (at most --soak-ms), then "off", the screen off, for SOAK_MS. Each: at
+     least SCCU_PCT % of it in the SCCU sleep, no abandoned sleep, layer 1 slept once per paging
+     period and decoded every own paging block (at least PAGING_PCT % of the periods, none with a
+     bad CRC or lost), layer 1's timing and AFC updates once per period, the PMIC watchdog toggled within the emulator's window (372 ms to 2954 ms, doc/hw/watchdog.md) all
      through, no restart, and the time kept: the RTC and the system clock moved alike (within
      TIME_SLACK_S), the STM's stops made up for (hal/stm.h).
   3. key: a key with the screen off ends a sleep and turns the screen on ("powerd: screen on").
@@ -40,6 +41,7 @@ FW89 = [sys.executable, str(ROOT / 'tools/fw89.py')]
 
 STOCK_S = 120
 SOAK_MS = 600000
+ON_MS = 300000
 SCCU_PCT = 50
 PAGING_PCT = 90
 TIME_SLACK_S = 2
@@ -194,6 +196,69 @@ def stock(a, base, name):
     return out
 
 
+def soak(c, trace, label, ms, st):
+    """One soak of ms phone time from now; the failures."""
+    failures = []
+    t0 = c.time()
+    before = c.sleep()
+    if t0 is None or before is None or c.send('fw89 cpu-info reset', r'cpu-info: reset\r?\n') is None:
+        return [f'{label}: no answer']
+    _, mark = trace_lines(trace)
+    since = trace_now(trace)
+    boots = c.log.read_bytes().count(b'fw89_main: start ')
+    # The phone's time from the trace, not the console: its input would wake the phone.
+    for _ in range(4 * ms // 1000):
+        if trace_now(trace) >= since + ms / 1000:
+            break
+        time.sleep(1)
+    i = c.cpu()
+    if i is None or i['ms'] < ms:
+        return [f'{label}: no cpu-info, or the phone stopped']
+    after, t1 = c.sleep(), c.time()
+    if after is None or t1 is None:
+        return [f'{label}: no sleep counts']
+    records, _ = trace_lines(trace, mark)
+    gaps = wadog_gaps(records, since)
+    n = after['sleeps']  # since the reset; layer 1's counts aren't reset
+    periods = i['ms'] / 1000 / (max(after['period'], 2) * 51 * FRAME_S)
+    decoded = after['decoded'] - before['decoded']
+    l1_sleeps = after['l1_sleeps'] - before['l1_sleeps']
+    drift = (t1[0] - t0[0]) - (t1[1] - t0[1])
+    print(f'soak {label}: ms={i["ms"]} sccu={i["pct"]}% sleeps={n} early={after["early"]} '
+          f'abandoned={after["abandoned"]} longest={after["longest"]} '
+          f'periods={periods:.0f} l1_sleeps={l1_sleeps} decoded={decoded} '
+          f'crc_bad={after["crc_bad"] - before["crc_bad"]} lost={after["lost"] - before["lost"]} '
+          f'timing_moves={after["moves"] - before["moves"]} '
+          f'timing_moved={after["moved"] - before["moved"]} afc_updates={after["afc"] - before["afc"]} '
+          f'early1={after["early1"] - before["early1"]} early2={after["early2"] - before["early2"]} '
+          f'wdog_toggles={len(gaps)} wdog_min={min(gaps, default=0):.3f}s '
+          f'wdog_max={max(gaps, default=0):.3f}s time_drift={drift}s', flush=True)
+    print(f'residency {label}: fw89 {i["pct"]}% stock {st["pct"]:.1f}%', flush=True)
+    if not after['drx'] or not after['plan']:
+        failures.append(f'{label}: layer 1 not in DRX')
+    if i['pct'] < SCCU_PCT:
+        failures.append(f'{label}: {i["pct"]} % in the SCCU sleep, expected at least {SCCU_PCT} %')
+    if after['abandoned']:
+        failures.append(f'{label}: an abandoned sleep')
+    if l1_sleeps < 0.9 * periods:
+        failures.append(f'{label}: {l1_sleeps} sleeps of layer 1 in {periods:.0f} paging periods')
+    if decoded < PAGING_PCT / 100 * periods:
+        failures.append(f'{label}: {decoded} own paging blocks decoded in {periods:.0f} periods')
+    afc = after['afc'] - before['afc']
+    if afc < 0.9 * periods:
+        failures.append(f'{label}: {afc} AFC and timing updates in {periods:.0f} paging periods')
+    missed = after['crc_bad'] - before['crc_bad'] + after['lost'] - before['lost']
+    if missed:
+        failures.append(f'{label}: {missed} own paging blocks with a bad CRC or no result')
+    if not gaps or min(gaps) < WDOG_MIN_S or max(gaps) > WDOG_MAX_S:
+        failures.append(f'{label}: the PMIC watchdog served outside its window')
+    if c.log.read_bytes().count(b'fw89_main: start ') != boots:
+        failures.append(f'{label}: the phone restarted')
+    if abs(drift) > TIME_SLACK_S:
+        failures.append(f'{label}: the system clock moved {drift} s apart from the RTC')
+    return failures
+
+
 def check(a, base):
     failures = []
     name = a.name or f'sccu-sleep-test-{a.board}'
@@ -224,65 +289,19 @@ def check(a, base):
             return failures + ['no answer to "fw89 sleep"']
         if 'sleep: on ' not in text:
             failures.append('the sleep is off at boot')
-        if not emu_ok('wait', name, '--serial', r'powerd: screen off', '--timeout', 300):
+        # The screen on (powerd's longest backlight timeout, 600 s), then off.
+        if c.send('fw89 powerd set backlight 600', r'powerd: set [^\r\n]*\r?\n') is None:
+            return failures + ['no answer to "powerd set backlight"']
+        time.sleep(3)
+        on_mark = c.log.stat().st_size
+        failures += soak(c, trace, 'on', min(a.soak_ms, ON_MS), st)
+        if b'powerd: screen off' in c.log.read_bytes()[on_mark:]:
+            failures.append('on: the screen went off')
+        if c.send('fw89 powerd set backlight 5', r'powerd: set [^\r\n]*\r?\n') is None:
+            return failures + ['no answer to "powerd set backlight"']
+        if not emu_ok('wait', name, '--serial', r'powerd: screen off', '--timeout', 120):
             return failures + ['the screen stays on']
-        t0 = c.time()
-        before = c.sleep()
-        if t0 is None or before is None or c.send('fw89 cpu-info reset', r'cpu-info: reset\r?\n') is None:
-            return failures + ['soak: no answer']
-        _, mark = trace_lines(trace)
-        since = trace_now(trace)
-        boots = c.log.read_bytes().count(b'fw89_main: start ')
-        # The phone's time from the trace, not the console: its input would wake the phone.
-        for _ in range(4 * a.soak_ms // 1000):
-            if trace_now(trace) >= since + a.soak_ms / 1000:
-                break
-            time.sleep(1)
-        i = c.cpu()
-        if i is None or i['ms'] < a.soak_ms:
-            return failures + ['soak: no cpu-info, or the phone stopped']
-        after, t1 = c.sleep(), c.time()
-        if after is None or t1 is None:
-            return failures + ['soak: no sleep counts']
-        records, _ = trace_lines(trace, mark)
-        gaps = wadog_gaps(records, since)
-        n = after['sleeps']  # since the reset; layer 1's counts aren't reset
-        periods = i['ms'] / 1000 / (max(after['period'], 2) * 51 * FRAME_S)
-        decoded = after['decoded'] - before['decoded']
-        l1_sleeps = after['l1_sleeps'] - before['l1_sleeps']
-        drift = (t1[0] - t0[0]) - (t1[1] - t0[1])
-        print(f'soak: ms={i["ms"]} sccu={i["pct"]}% sleeps={n} early={after["early"]} '
-              f'abandoned={after["abandoned"]} longest={after["longest"]} '
-              f'periods={periods:.0f} l1_sleeps={l1_sleeps} decoded={decoded} '
-              f'crc_bad={after["crc_bad"] - before["crc_bad"]} lost={after["lost"] - before["lost"]} '
-              f'timing_moves={after["moves"] - before["moves"]} '
-              f'timing_moved={after["moved"] - before["moved"]} afc_updates={after["afc"] - before["afc"]} '
-              f'early1={after["early1"] - before["early1"]} early2={after["early2"] - before["early2"]} '
-              f'wdog_toggles={len(gaps)} wdog_min={min(gaps, default=0):.3f}s '
-              f'wdog_max={max(gaps, default=0):.3f}s time_drift={drift}s', flush=True)
-        print(f'residency: fw89 {i["pct"]}% stock {st["pct"]:.1f}%', flush=True)
-        if not after['drx'] or not after['plan']:
-            failures.append('soak: layer 1 not in DRX')
-        if i['pct'] < SCCU_PCT:
-            failures.append(f'soak: {i["pct"]} % in the SCCU sleep, expected at least {SCCU_PCT} %')
-        if after['abandoned']:
-            failures.append('soak: an abandoned sleep')
-        if l1_sleeps < 0.9 * periods:
-            failures.append(f'soak: {l1_sleeps} sleeps of layer 1 in {periods:.0f} paging periods')
-        if decoded < PAGING_PCT / 100 * periods:
-            failures.append(f'soak: {decoded} own paging blocks decoded in {periods:.0f} periods')
-        afc = after['afc'] - before['afc']
-        if afc < 0.9 * periods:
-            failures.append(f'soak: {afc} AFC and timing updates in {periods:.0f} paging periods')
-        missed = after['crc_bad'] - before['crc_bad'] + after['lost'] - before['lost']
-        if missed:
-            failures.append(f'soak: {missed} own paging blocks with a bad CRC or no result')
-        if not gaps or min(gaps) < WDOG_MIN_S or max(gaps) > WDOG_MAX_S:
-            failures.append('soak: the PMIC watchdog served outside its window')
-        if c.log.read_bytes().count(b'fw89_main: start ') != boots:
-            failures.append('soak: the phone restarted')
-        if abs(drift) > TIME_SLACK_S:
-            failures.append(f'soak: the system clock moved {drift} s apart from the RTC')
+        failures += soak(c, trace, 'off', a.soak_ms, st)
 
         start = c.log.stat().st_size
         emu_ok('key', name, 'up')

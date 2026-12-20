@@ -40,7 +40,6 @@ static struct {
 	uint32_t (*frames)(void);
 	void (*slept)(uint32_t frames);
 	bool set_up;
-	bool defer;
 	enum { REF_NONE, REF_RUNNING, REF_VALID } ref;
 	struct cpu_sleep_stats stats;
 } g_sleep;
@@ -51,10 +50,6 @@ void cpu_sleep_client(uint32_t (*frames)(void), void (*slept)(uint32_t frames)) 
 	g_sleep.frames = frames && slept ? frames : NULL;
 	g_sleep.slept = slept;
 	hal_irq_restore(state);
-}
-
-void cpu_sleep_defer(bool on) {
-	g_sleep.defer = CPU_SLEEP_DEFER_OS_TIMERS && on;
 }
 
 void cpu_sleep_veto(enum cpu_sleep_veto veto, bool on) {
@@ -73,7 +68,6 @@ void cpu_sleep_stats(struct cpu_sleep_stats *out) {
 	*out = g_sleep.stats;
 	out->client = g_sleep.frames != NULL;
 	out->ref_valid = g_sleep.ref == REF_VALID;
-	out->defer = g_sleep.defer;
 	hal_irq_restore(state);
 }
 
@@ -154,11 +148,6 @@ static bool sleep_idle(void) {
 		return false;
 	uint32_t os = frames_in(hal_os_sleep_budget_us());
 	uint32_t wdt = frames_in(hal_pmic_wdt_sleep_us());
-	if (n > os && g_sleep.defer) {
-		count_os_limit();
-		g_sleep.stats.deferred++;
-		os = UINT32_MAX;
-	}
 	if (n > os) {
 		n = os;
 		count_os_limit();

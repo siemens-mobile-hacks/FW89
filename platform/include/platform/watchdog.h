@@ -2,7 +2,8 @@
 /*
  * FW89's watchdog policy (doc/hw/watchdog.md, "FW89's policy"). Threads whose hang should end in
  * a switch-off register with a timeout and beat at least that often. The watchdog thread calls
- * watchdog_check() every WATCHDOG_CHECK_MS; while every registered thread is alive, it lets the
+ * watchdog_check() every WATCHDOG_CHECK_MS;
+ * a client that waits for an event says so (watchdog_idle()) and is not checked meanwhile; while every registered thread is alive, it lets the
  * PMIC watchdog be served for WATCHDOG_LEASE_MS more. When one misses its heartbeat, it logs the
  * thread's name and stops serving: the PMIC switches the phone off within
  * HAL_PMIC_WDT_MAX_US. If the watchdog thread itself stops running, the lease runs out the same
@@ -13,8 +14,10 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-#define WATCHDOG_CHECK_MS 500u
-#define WATCHDOG_LEASE_MS 2000u
+/* The stock serves its PMIC watchdog every 2.2 s (doc/hw/watchdog.md fact 16): each check serves
+   it (hal_pmic_wdt_serve()) and wakes no more often; the lease outlasts two checks. */
+#define WATCHDOG_CHECK_MS 2200u
+#define WATCHDOG_LEASE_MS 5000u
 /* Until the watchdog thread runs, the boot gets this long. */
 #define WATCHDOG_BOOT_LEASE_MS 30000u
 #define WATCHDOG_MAX_CLIENTS   8
@@ -24,6 +27,9 @@ int watchdog_register(const char *name, uint32_t timeout_ms);
 void watchdog_unregister(int id);
 /* Safe from any thread; cheap. */
 void watchdog_beat(int id);
+/* The client waits for an event (a key, a message) with no timeout: it is not checked until
+   its next watchdog_beat(), which it gives when the wait ends. */
+void watchdog_idle(int id);
 
 /* Client i (0 .. WATCHDOG_MAX_CLIENTS - 1): false for a free slot. longest_ms is the longest gap
    between its heartbeats, the current one included, since it registered or since

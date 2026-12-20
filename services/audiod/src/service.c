@@ -130,6 +130,17 @@ static void poll_accessory(struct service *s) {
 	player_set_output(s->pl, (unsigned int)out);
 }
 
+/* Not polled while idle: two equal readings a moment apart, as the poll takes them, before a
+   request is handled. A character on AC_TX can spoil one reading (doc/hw/accessory.md). */
+static void accessory_now(struct service *s) {
+	for (int i = 0; i < 3 && s->cfg.accessory; i++) {
+		poll_accessory(s);
+		if (s->acc_last == s->acc_now)
+			break;
+		nanosleep(&(struct timespec){0, 2000000L}, NULL);
+	}
+}
+
 #define END(field) (offsetof(struct audiod_msg, u.field) + sizeof(((struct audiod_msg *)0)->u.field))
 
 /* The payload each request reads, indexed from AUDIOD_REQ_PATH; requests without one read
@@ -374,10 +385,19 @@ out:
 	unsigned int poll = s->cfg.accessory_poll_ms ? s->cfg.accessory_poll_ms : 250;
 	unsigned int save = s->cfg.save_ms ? s->cfg.save_ms : 30000;
 
+	/* A call starting or ending comes with telephony's events: the loop looks at the call then. */
+	bus_subscribe(s->bus, BUS_TOPIC_TELEPHONY);
 	s->last_state_ms = s->last_save_ms = s->last_poll_ms = now_ms();
 	while (!s->quit) {
 		struct bus_msg msg;
-		int n = bus_recv(s->bus, &msg, 100);
+		struct audiod_status now;
+
+		/* Playing or in a call, the accessory is polled and the state published; otherwise
+		   nothing changes until a message comes (audiod_stop() sends one too), and the
+		   accessory is read when a request comes (accessory_now()). */
+		player_status(s->pl, &now);
+		bool busy = now.state == AUDIOD_PLAYING || s->in_call;
+		int n = bus_recv(s->bus, &msg, busy ? 100 : BUS_FOREVER);
 		uint32_t t = now_ms();
 
 		bool connected = s->cfg.call_active && s->cfg.call_active();
@@ -393,6 +413,9 @@ out:
 		if (n >= 0 && (msg.h.kind == BUS_K_REQUEST || msg.h.kind == BUS_K_CALL ||
 		                      msg.h.kind == BUS_K_SEND)) {
 			struct audiod_status st;
+
+			if (!busy)
+				accessory_now(s);
 			bool with_status;
 			int status = handle(s, &msg, (size_t)n, &st, &with_status);
 
@@ -400,7 +423,7 @@ out:
 				bus_reply(s->bus, &msg, status, with_status ? &st : NULL,
 				        with_status ? sizeof(st) : 0);
 		}
-		if (t - s->last_poll_ms >= poll) {
+		if (busy && t - s->last_poll_ms >= poll) {
 			s->last_poll_ms = t;
 			poll_accessory(s);
 		}
@@ -468,6 +491,7 @@ void audiod_stop(void) {
 	if (!s)
 		return;
 	s->quit = true;
+	bus_send(s->bus, BUS_EP_AUDIOD, 0, NULL, 0);
 	pthread_join(s->thread, NULL);
 	player_destroy(s->pl);
 	if (s->set)

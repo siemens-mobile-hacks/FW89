@@ -492,10 +492,10 @@ static int radio_cmd(int argc, char *argv[]) {
 #ifdef CPU_SCCU_SLEEP
 /* sleep [on|off]: the SCCU sleep (D86, platform/cpu.h; off at boot) allowed or not, until the
    next start, and its counts since boot or the last cpu-info reset:
-   "sleep: <on|off> veto=<user,cable|-> client=<0|1> defer=<0|1: screen off> ref=<valid|-> refs=<n> ref_failed=<n>"
+   "sleep: <on|off> veto=<user,cable|-> client=<0|1> ref=<valid|-> refs=<n> ref_failed=<n>"
    "sleep: sleeps=<n> early=<n> abandoned=<n> missed=<n> dma=<n> frames=<n> longest=<frames> ms=<asleep>
-    stm_lost_ms=<n> short_os=<n> limited_os=<n> deferred=<n> short_wdt=<n>"
-   "sleep: os_limit <task, or timer function in hex>=<sleeps it refused, shortened or deferred> ..."
+    stm_lost_ms=<n> short_os=<n> limited_os=<n> short_wdt=<n>"
+   "sleep: os_limit <task, or timer function in hex>=<sleeps it refused or shortened> ..."
    "sleep: l1 drx=<0|1> plan=<0|1> period=<BS_PA_MFRMS of the plan|0> si3_period=<the cell's|0>
     block=<n> page_mode=<0-2> blocks=<n> decoded=<n> crc_bad=<n> lost=<n> bcch=<n> sleeps=<n> frames=<n>
    timing_moves=<n> timing_moved=<ticks> afc_updates=<n> early1=<n> early2=<n>" */
@@ -512,15 +512,15 @@ static int sleep_cmd(int argc, char *argv[]) {
 	}
 	cpu_sleep_stats(&z);
 	bool user = z.vetoes & (1u << CPU_SLEEP_VETO_USER), cable = z.vetoes & (1u << CPU_SLEEP_VETO_CABLE);
-	printf("sleep: %s veto=%s client=%d defer=%d ref=%s refs=%lu ref_failed=%lu\n", user ? "off" : "on",
-	        user && cable ? "user,cable" : user ? "user" : cable ? "cable" : "-", z.client, z.defer,
+	printf("sleep: %s veto=%s client=%d ref=%s refs=%lu ref_failed=%lu\n", user ? "off" : "on",
+	        user && cable ? "user,cable" : user ? "user" : cable ? "cable" : "-", z.client,
 	        z.ref_valid ? "valid" : "-", (unsigned long)z.refs, (unsigned long)z.ref_failed);
 	printf("sleep: sleeps=%lu early=%lu abandoned=%lu missed=%lu dma=%lu frames=%lu longest=%lu ms=%llu "
-	       "stm_lost_ms=%llu short_os=%lu limited_os=%lu deferred=%lu short_wdt=%lu\n",
+	       "stm_lost_ms=%llu short_os=%lu limited_os=%lu short_wdt=%lu\n",
 	        (unsigned long)z.sleeps, (unsigned long)z.early, (unsigned long)z.abandoned,
 	        (unsigned long)z.missed, (unsigned long)z.dma, (unsigned long)z.frames, (unsigned long)z.longest,
 	        (unsigned long long)(z.slept_us / 1000), (unsigned long long)(z.stm_lost_us / 1000),
-	        (unsigned long)z.short_os, (unsigned long)z.limited_os, (unsigned long)z.deferred,
+	        (unsigned long)z.short_os, (unsigned long)z.limited_os,
 	        (unsigned long)z.short_wdt);
 	printf("sleep: os_limit");
 	for (unsigned int i = 0; i < sizeof(z.os_limit) / sizeof(z.os_limit[0]); i++)
@@ -889,6 +889,7 @@ static const struct {
         {"power-info", power_info_cmd, false},
         {"power", power_cmd, false},
         {"cpu-info", cpu_info_cmd, false},
+        {"wakeups", wakeups_cmd, false},
         {"governor", governor_cmd, false},
         {"cpu", cpu_cmd, false},
         {"crash-beep", crash_beep_cmd, false},
@@ -1022,7 +1023,7 @@ static void *cmd_thread(void *arg) {
 	(void)arg;
 	platform_log_unlogged();
 #ifdef FW89_DEBUG
-	ui_console_register(console_at);
+	ui_console_register(console_at, obexd_wake);
 #endif
 	for (;;) {
 #ifdef FW89_DEBUG
@@ -1031,8 +1032,8 @@ static void *cmd_thread(void *arg) {
 			ui_console_done();
 		}
 #endif
-		/* Serve AT and OBEX between checks for a terminal request. */
-		int rc = obexd_readline(line, sizeof(line), 100);
+		/* Serves AT and OBEX until a line comes, or the UI's terminal queues one (obexd_wake()). */
+		int rc = obexd_readline(line, sizeof(line), -1);
 		if (rc < 0 && !fgets(line, sizeof(line), stdin))
 			break;
 		if (rc)

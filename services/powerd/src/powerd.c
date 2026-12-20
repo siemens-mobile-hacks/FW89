@@ -6,6 +6,7 @@
  */
 #include <errno.h>
 #include <fcntl.h>
+#include <poll.h>
 #include <bluetooth/service.h>
 #include <pthread.h>
 #include <stdarg.h>
@@ -36,9 +37,10 @@
 #define STACK_SIZE       16384 /* the switch-off's sync reaches sieffs, 7.7 KB seen on a phone */
 #define SAMPLER_STACK    4096
 #define IO_FLUSH_MS      2000u  /* the writer's queue before the switch-off's sync */
-#define SAMPLE_MS        2000u  /* battery readings */
+#define SAMPLE_MS        5000u  /* battery readings: the stock gauge's tick (battery.md fact 40) */
 #define PUBLISH_MS       60000u /* the battery state at least this often */
-#define LOOP_MS          500u   /* the charger queue and the watchdog */
+#define LOOP_MS          500u   /* while a charger is in: the charging checks */
+#define CHARGER_WAIT_MS  3600000u /* the charger events' forwarder, between empty waits */
 #define START_CONFIRM_MS 400u   /* between the readings of a low start */
 #define WDT_TIMEOUT_MS   10000u
 #define STOP_TIMEOUT     1000 /* audiod's stop at switch-off */
@@ -79,6 +81,8 @@ static struct {
 	bool playing;
 	bool dsp_busy_said; /* "dsp busy" once per screen-off, not at every retry */
 	uint32_t dsp_next;
+	bool dsp_armed;  /* something changed since the last try to idle the DSP */
+	int chg_fd[2];   /* charger events, from the forwarder thread (charger_forward()) */
 	uint32_t next_sample, last_publish;
 	int wdt;
 	uint32_t next_log;
@@ -571,12 +575,16 @@ static void charge_log_tick(uint32_t now) {
  * screen's off, then every DSP_RETRY_MS. That covers playback, a beep, layer 1 or a call that
  * ends after the screen went off, and anything that woke the DSP meanwhile.
  */
+/* Tries again DSP_RETRY_MS after a try, and only after something changed (dsp_armed): the DSP
+   is woken by a client, and each client's change wakes powerd (the bus). */
 static void dsp_idle(uint32_t now) {
 	struct dsp_info info;
 
-	if (P.playing || P.pol.screen != POWERD_SCREEN_OFF || (int32_t)(now - P.dsp_next) < 0)
+	if (P.playing || P.pol.screen != POWERD_SCREEN_OFF || !P.dsp_armed ||
+	        (int32_t)(now - P.dsp_next) < 0)
 		return;
 	P.dsp_next = now + DSP_RETRY_MS;
+	P.dsp_armed = false;
 	dsp_get_info(&info);
 	if (info.state < 0 || info.powered_down)
 		return; /* not booted (charge-only mode, a refused stream), or idle already */
@@ -602,9 +610,6 @@ static void apply(uint32_t act, uint32_t now) {
 		backlight(true, now);
 		say("screen %s level=%u", policy_screen_name(s.state), s.level);
 		publish(POWERD_EVT_SCREEN, &s, sizeof(s));
-#ifdef CPU_SCCU_SLEEP
-		cpu_sleep_defer(s.state == POWERD_SCREEN_OFF);
-#endif
 		if (s.state == POWERD_SCREEN_OFF) {
 			P.dsp_next = now;
 			P.dsp_busy_said = false;
@@ -863,42 +868,74 @@ static void message(const struct bus_msg *m, int len, uint32_t now) {
 
 /* --- The thread ----------------------------------------------------------------------------- */
 
-static void *thread(void *arg) {
+/* The charger's events from platform/power's queue to powerd's loop, which waits for the bus and
+   this pipe at once. */
+static void *charger_forward(void *arg) {
 	(void)arg;
 	for (;;) {
-		watchdog_beat(P.wdt);
-		uint32_t now = now_ms();
-		uint32_t wait = LOOP_MS, t = policy_wait_ms(&P.pol, now);
-		if (t < wait)
-			wait = t;
-		t = (int32_t)(P.next_sample - now) > 0 ? P.next_sample - now : 0;
-		if (t < wait)
-			wait = t;
-		t = charger_settle_wait_ms(&P.settle, now);
-		if (t < wait)
-			wait = t;
+		struct power_charger_event ev;
+		if (power_charger_wait(&ev, CHARGER_WAIT_MS))
+			(void)!write(P.chg_fd[1], &ev, sizeof(ev));
+	}
+	return NULL;
+}
 
-		struct bus_msg m;
-		int len = P.bus ? bus_recv(P.bus, &m, (int)wait) : -EAGAIN;
-		if (!P.bus)
-			usleep(wait * 1000u);
+static uint32_t sooner(uint32_t a, uint32_t b) {
+	return a < b ? a : b;
+}
+
+/* Waits for a message, a charger event or its next deadline (the screen's and alerts' timers,
+   the battery reading, the charger's settling, the DSP's next try); while a charger is in, its
+   checks run every LOOP_MS as before. */
+static void *thread(void *arg) {
+	(void)arg;
+	bool forward = pipe(P.chg_fd) == 0 &&
+	               powerd_thread("charger", POWERD_PRIORITY, SAMPLER_STACK, charger_forward) == 0;
+	if (forward)
+		fcntl(P.chg_fd[0], F_SETFL, O_NONBLOCK);
+	P.dsp_armed = true;
+	for (;;) {
+		uint32_t now = now_ms();
+		uint32_t wait = policy_wait_ms(&P.pol, now);
+		wait = sooner(wait, (int32_t)(P.next_sample - now) > 0 ? P.next_sample - now : 0);
+		wait = sooner(wait, charger_settle_wait_ms(&P.settle, now));
+		if (P.chg.present || charger_now() != POWER_CHARGER_NONE || !P.bus || !forward)
+			wait = sooner(wait, LOOP_MS);
+		if (P.dsp_armed && !P.playing && P.pol.screen == POWERD_SCREEN_OFF)
+			wait = sooner(wait, (int32_t)(P.dsp_next - now) > 0 ? P.dsp_next - now : 0);
+
+		struct pollfd pfd[2] = {{.fd = P.bus ? bus_fd(P.bus) : -1, .events = POLLIN},
+		                        {.fd = forward ? P.chg_fd[0] : -1, .events = POLLIN}};
+		watchdog_idle(P.wdt);
+		poll(pfd, 2, wait == UINT32_MAX ? -1 : wait > INT32_MAX ? INT32_MAX : (int)wait);
+		watchdog_beat(P.wdt);
 		now = now_ms();
-		if (len >= 0)
-			message(&m, len, now);
+		struct bus_msg m;
+		int len;
+		while (P.bus && (len = bus_recv(P.bus, &m, 0)) != -EAGAIN) {
+			if (len >= 0)
+				message(&m, len, now);
+			P.dsp_armed = true;
+		}
 
 		struct power_charger_event ev;
 		bool removed = false;
-		while (power_charger_wait(&ev, 0)) {
+		while (forward ? read(P.chg_fd[0], &ev, sizeof(ev)) == (ssize_t)sizeof(ev)
+		               : power_charger_wait(&ev, 0)) {
 			publish(POWERD_EVT_CHARGER, &ev, sizeof(ev));
 			removed |= (ev.events & POWER_CHARGER_EVT_REMOVED) != 0;
 			if (!P.fake_charger)
 				charge_events_in(ev.events);
+			P.dsp_armed = true;
 		}
 		charger_changed(now, removed);
 		if ((int32_t)(now - P.next_sample) >= 0)
 			sample(now);
 		charge_check(now);
-		apply(policy_tick(&P.pol, now), now);
+		uint32_t act = policy_tick(&P.pol, now);
+		if (act)
+			P.dsp_armed = true;
+		apply(act, now);
 		charge_log_tick(now);
 		dsp_idle(now);
 	}

@@ -509,10 +509,19 @@ static void *daemon_main(void *arg) {
 	d->save_ms = now_ms();
 	while (!d->quit) {
 		struct bus_msg m;
-		int wait = d->scanning ? 0 : 200;
+		/* Messages wake it (mediad_stop() too); the timeouts are its own: a scan's next step,
+		   the preload, and the position's save, every SAVE_EVERY_MS while playing. */
+		int wait = d->scanning ? 0 : BUS_FOREVER;
 		if (d->preload_set) {
 			int32_t left = (int32_t)(d->preload_ms - now_ms());
-			wait = left <= 0 ? 0 : left < wait ? left : wait;
+			wait = left <= 0 ? 0 : wait == BUS_FOREVER || left < wait ? left : wait;
+		}
+		if (d->dirty) {
+			int32_t left = d->astate != AUDIOD_PLAYING
+			                       ? 0
+			                       : (int32_t)(d->save_ms + SAVE_EVERY_MS - now_ms());
+			left = left < 0 ? 0 : left;
+			wait = wait == BUS_FOREVER || left < wait ? left : wait;
 		}
 		int n = bus_recv(d->bus, &m, wait);
 		if (n >= 0)
@@ -578,6 +587,7 @@ void mediad_stop(void) {
 	if (!d)
 		return;
 	d->quit = true;
+	bus_send(d->bus, BUS_EP_MEDIAD, 0, NULL, 0);
 	pthread_join(d->thread, NULL);
 	mediad_destroy(d->md);
 	if (d->set)

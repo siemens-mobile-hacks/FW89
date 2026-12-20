@@ -26,9 +26,12 @@ through `power_off()` (platform/power, the stock's sequence, [hw/pmic.md](hw/pmi
 
 `fw89_main` calls `powerd_start()` after the bus check and before the DSP and the UI. It opens
 `BUS_EP_POWERD`, reads its settings, takes the first battery reading, decides the start mode and
-starts one thread (watchdog client "powerd", 10 s). The thread wakes every 500 ms at
-most: bus requests, charger events, a battery reading every 2 s, a charging check every 5 s
-while a charger is in, the policy's timers.
+starts one thread (watchdog client "powerd", 10 s). The thread waits for bus requests, charger
+events (a `charger` thread forwards `power_charger_wait()`'s through a pipe), a battery reading
+every 5 s (the stock gauge's tick, [battery.md](hw/battery.md) fact 40) and the policy's timers;
+only while a charger is in does it also wake every 500 ms for the charging checks. Waiting, it is
+idle for the watchdog (`watchdog_idle()`), so an idle phone has no other powerd wake-up
+([power-wakeups.md](power-wakeups.md)).
 
 powerd's threads (`powerd`, `battery`) run at priority 215, above every FW89 thread but the
 watchdog's (220), so a busy thread cannot starve the heartbeat (D127). They touch no file: the
@@ -196,7 +199,7 @@ Not used, and why:
 - the battery type (the curves per type, fact 14): FW89 uses the curve the stock picked on each
   phone; identifying the type on real phones is an open question in battery.md;
 - the stock's measuring period (5 s below 11 %, else 60 s, fact 22, an inference): powerd reads
-  every 2 s, which the filter needs and the ADC allows.
+  every 5 s, the stock gauge's tick (fact 40), which the filter needs and the ADC allows.
 
 ## Alerts and switch-off
 

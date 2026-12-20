@@ -932,7 +932,9 @@ void ui_power_shutdown_shown(bool restart) {
 	ui_port_freeze();
 }
 
-void ui_layer_tick(void) {
+uint32_t ui_layer_tick(void) {
+	uint32_t next = UI_TICK_NONE;
+
 	/* The boot screen stays until the start is done (ui_core_started), and at least UI_BOOT_MS. */
 	if (L.modal == UI_SYS_BOOT && !ui_power.starting && expired(L.modal_next))
 		ui_boot_done();
@@ -978,6 +980,22 @@ void ui_layer_tick(void) {
 	}
 	if (L.lock_shown && expired(L.lock_until))
 		ui_lock_hint_close();
+
+	if (L.modal == UI_SYS_BOOT && !ui_power.starting)
+		next = ui_tick_min(next, ui_tick_until(L.modal_next));
+	if (L.modal == UI_SYS_SHUTDOWN && !L.off_sent)
+		next = UI_TICK_ACTIVE;
+	if (L.modal == UI_SYS_BATTERY_EMPTY || L.modal == UI_SYS_CHARGE_DIAG)
+		next = ui_tick_min(next, ui_tick_until(L.modal_next));
+	if (L.modal == UI_SYS_CHARGING && !ui_test.noanim && !ui_power.dark)
+		next = UI_TICK_ACTIVE;
+	if (L.toast_shown)
+		next = ui_tick_min(next, ui_tick_until(L.toast_until));
+	if (L.hud_shown)
+		next = ui_tick_min(next, ui_tick_until(L.hud_until));
+	if (L.lock_shown)
+		next = ui_tick_min(next, ui_tick_until(L.lock_until));
+	return next;
 }
 
 /* With hold=1 nothing times out; the next key closes what would have. */

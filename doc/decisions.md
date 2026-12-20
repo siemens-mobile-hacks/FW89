@@ -2747,15 +2747,11 @@ was built, and each place where it still differs from the stock, with the reason
 - **The set-up (differs from the text, now as the stock):** SCU_CLC = 0x200 and SCCU_SLPCTRL =
   HWACTDI first (clocks.md fact 42, which corrects fact 34); without them the reference never
   completes and the sleep starts at the frame's end with the frame interrupt pending (fact 43).
-- **Differs, temporarily: OS timers deferred with the screen off (a FW89-only workaround).**
-  FW89's services poll (the UI every 50 ms, the console 100 ms, audiod 100 ms, mediad 200 ms,
-  powerd, telephony's status), so the OS client alone kept every sleep under 8 frames (`fw89
-  sleep`'s `os_limit` names them); the stock's tasks don't. With the screen off (powerd,
-  `cpu_sleep_defer()`) the next OS timer no longer limits a sleep: the timers due run at layer
-  1's next wake-up, at most one paging period late. It sits behind one switch,
-  `CPU_SLEEP_DEFER_OS_TIMERS` (platform/cpu.h), and **goes away when the services wait for
-  events** (the owner's rework of 2026-12-19, branch fw89-services-events): the switch to 0, then
-  `cpu_sleep_defer()` deleted.
+- **The screen on or off, as the stock: nothing deferred.** Until the services waited for events
+  (fw89-services-events, main a78636b7) FW89 deferred the OS timers with the screen off, a
+  FW89-only workaround (`cpu_sleep_defer()`, `CPU_SLEEP_DEFER_OS_TIMERS`), as their polls kept
+  every sleep under 8 frames. Removed 2026-12-19: the next OS timer always bounds a sleep, and
+  the phone sleeps with the screen on as well.
 - **The OS timer client, as the stock's "NUS-Tick"** (fact 30): a sleep ends two of the stock's
   ticks (TDMA frames, 9.23 ms) before the first OS timer (`hal_os_sleep_budget_us()`; FW89 woke
   at the timer itself before), and at the wake-up the missed ticks run and the timers due expire
@@ -2782,22 +2778,23 @@ was built, and each place where it still differs from the stock, with the reason
 - **No stock counterpart, kept: NuttX's CPU-load count** (debug images), fed from the tick
   interrupt (`CONFIG_SCHED_CPULOAD_EXTCLK`) instead of its own timer, which forbade every sleep.
   The stock has no such count; this one only counts the sleep as idle time.
-- **No stock counterpart, kept: the PMIC watchdog's lease** (hal_pmic_wdt_lease(), 2 s, renewed
-  every 500 ms by a NuttX timer): FW89's hang protection (D34), which the stock doesn't have. A
-  lease that runs out stops the serving for good, and its renewal is an OS timer that runs only
-  after the wake-up, so a sleep ends 200 ms before the lease would run out
-  (HAL_PMIC_WDT_LEASE_MARGIN_US). The stock's own limits (450 ms, 2.2 s) apply as well.
+- **No stock counterpart, kept: the PMIC watchdog's lease** (hal_pmic_wdt_lease(), 5 s, renewed
+  by the watchdog check every 2.2 s): FW89's hang protection (D34), which the stock doesn't have.
+  A lease that runs out stops the serving for good, and its renewal runs only after the wake-up,
+  so a sleep ends 200 ms before the lease would run out (HAL_PMIC_WDT_LEASE_MARGIN_US). The
+  stock's own limits (450 ms, 2.2 s) apply as well.
 - **Item 2 decided (owner delegated, 2026-12-19): measure, don't assume.** The sleep measures the
   real time from the GSM timer (the frames slept, TDMOUT + 1, plus the TPU counter's difference,
   fact 43) and adds to the time (hal/stm.h) only what the STM didn't count. Reasons: the stock
   assumes the STM stops (fact 30), the emulator's does (fact 44), the phone's is unknown; this
   is right whether it stops or not, and the hardware test in the task file says which.
-- **Item 3 decided (owner delegated, 2026-12-19): the stock's watchdog client across sleeps,**
-  FW89's period awake. Before each sleep the watchdog is toggled if 450 ms have passed, and no
-  sleep goes past 2.2 s after the last toggle (`hal_pmic_wdt_sleep_us()`, fact 30); awake FW89
-  keeps its 1 s period and 500 ms renewal. Reasons: the stock's limits are verified on all three
-  phones (fact 45, 2.21 s at most, inside the emulator's 372–2954 ms window), and the 1 s
-  period would cap sleeps at about 200 frames for nothing gained.
+- **Item 3 decided (owner delegated, 2026-12-19): the PMIC watchdog as the stock serves it,
+  awake and across sleeps.** Before each sleep it is toggled if 450 ms have passed, and no sleep
+  goes past 2.2 s after the last toggle (`hal_pmic_wdt_sleep_us()`, fact 30). Awake, FW89's
+  watchdog check serves it every 2.2 s (`hal_pmic_wdt_serve()`, at least 450 ms after the last
+  toggle; watchdog.md facts 16–17), as the stock's 2.2 s service; the OS tick serves only until
+  the first check runs (the boot). Until 2026-12-19 the tick toggled every 1 s. Verified on all
+  three phones (fact 45, inside the emulator's 372–2954 ms window).
 - **Measured** (`test/emu/sccu_sleep_test.py`, the task file): FW89 sleeps once per paging
   period with the screen off; residency against the stock's in the same run.
 - **The timing across sleeps, as the stock.** Each sleep's length comes from the 32 kHz clock,

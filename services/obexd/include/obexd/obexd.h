@@ -18,6 +18,9 @@ int obexd_init(const char *board);
 /* The next console line that is not an AT command, without its line end; AT commands and OBEX
    sessions in between are served. Returns 1 for a line, 0 on timeout or -1 on failure. */
 int obexd_readline(char *buf, size_t size, int timeout_ms);
+/* Ends the reader's current wait at once (it returns 0, as at its timeout): another thread has
+   work for it (the UI's terminal queued a command). Never blocks. */
+void obexd_wake(void);
 
 /* Like obexd_readline(), but gives up after timeout_ms: 1 for a line, 0 for none. */
 int obexd_wait_line(int timeout_ms);

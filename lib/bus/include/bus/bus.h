@@ -131,6 +131,10 @@ static inline int bus_poll(struct bus *b, struct bus_msg *msg) {
 	return bus_recv(b, msg, 0);
 }
 
+/* The main queue as a descriptor for poll(): POLLIN while a message waits for bus_recv(). A
+   loop that waits for other descriptors too waits for the bus with them instead of polling it. */
+int bus_fd(const struct bus *b);
+
 void bus_get_stats(struct bus *b, struct bus_stats *out);
 
 /* Names from the registry, for logs; "?" when unknown. */

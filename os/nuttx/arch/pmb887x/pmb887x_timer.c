@@ -15,11 +15,16 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <string.h>
 #include <syslog.h>
 
 #include <nuttx/arch.h>
+#include <nuttx/clock.h>
 #include <nuttx/irq.h>
 #include <nuttx/sched.h>
+#ifdef CONFIG_SCHED_WORKQUEUE
+#include <nuttx/wqueue.h>
+#endif
 
 #include <hal/os.h>
 #include <hal/stm.h>
@@ -34,6 +39,9 @@
 #include "chip.h"
 #include "tick_math.h"
 #include "wdog/wdog.h"
+#ifdef CONFIG_SCHED_WORKQUEUE
+#include "wqueue/wqueue.h"
+#endif
 
 #define TICK_SRC   6
 #define TICK_IRQ   VIC_GPTU0_SRC6_IRQ
@@ -55,13 +63,101 @@ _Static_assert(CONFIG_USEC_PER_TICK * 2 < HAL_PMIC_WDT_MAX_US - HAL_PMIC_WDT_PER
 static uint64_t next_tick_us;
 static uint32_t tick_irqs, ticks, tick_reload;
 
+#define WAKE_OWNERS 48
+static struct {
+	struct hal_os_wake owner[WAKE_OWNERS];
+	uintptr_t key[WAKE_OWNERS];
+	size_t n;
+	uint32_t instants, other;
+	uint64_t since_us;
+} g_wake;
+
+static void wake_owner(const struct wdog_s *w, uintptr_t *key, char *name, size_t size) {
+	struct tcb_s *t = (struct tcb_s *)(uintptr_t)w->arg;
+#ifdef CONFIG_SCHED_WORKQUEUE
+	if (w->func == work_timer_expired) {
+		struct kwork_wqueue_s *wq = (struct kwork_wqueue_s *)(uintptr_t)w->arg;
+		uintptr_t worker = list_is_empty(&wq->pending)
+		        ? 0
+		        : (uintptr_t)list_first_entry(&wq->pending, struct work_s, node)->worker;
+		*key = worker | 1u;
+		snprintf(name, size, "w:%08lx", (unsigned long)worker);
+		return;
+	}
+#endif
+	if (t && &t->waitdog == w && (t->flags & TCB_FLAG_TTYPE_MASK) == TCB_FLAG_TTYPE_PTHREAD) {
+		*key = (uintptr_t)t | 2u;
+		snprintf(name, size, "%.10s:p:%08lx", get_task_name(t),
+		        (unsigned long)(uintptr_t)t->entry.pthread);
+	} else if (t && &t->waitdog == w) {
+		*key = (uintptr_t)t | 2u;
+		snprintf(name, size, "%s", get_task_name(t));
+	} else {
+		*key = (uintptr_t)w->func;
+		snprintf(name, size, "f:%08lx", (unsigned long)(uintptr_t)w->func);
+	}
+}
+
+/* Before the tick at `now` runs the timers: count those it will expire. */
+static void wake_count(clock_t now) {
+	bool any = false;
+	struct wdog_s *w;
+	list_for_every_entry(&g_wdactivelist, w, struct wdog_s, node) {
+		if (!clock_compare(w->expired, now))
+			break;
+		any = true;
+		uintptr_t key;
+		char name[sizeof(g_wake.owner[0].owner)];
+		wake_owner(w, &key, name, sizeof(name));
+		size_t i = 0;
+		while (i < g_wake.n && g_wake.key[i] != key)
+			i++;
+		if (i == g_wake.n) {
+			if (i == WAKE_OWNERS) {
+				g_wake.other++;
+				continue;
+			}
+			g_wake.key[i] = key;
+			memcpy(g_wake.owner[i].owner, name, sizeof(name));
+			g_wake.owner[i].count = 0;
+			g_wake.n++;
+		}
+		g_wake.owner[i].count++;
+	}
+	if (any)
+		g_wake.instants++;
+}
+
+size_t hal_os_wakeups(struct hal_os_wake *out, size_t max, uint32_t *instants, uint64_t *since_us) {
+	irqstate_t flags = up_irq_save();
+	size_t n = g_wake.n < max ? g_wake.n : max;
+	memcpy(out, g_wake.owner, n * sizeof(*out));
+	if (n < max && g_wake.other) {
+		snprintf(out[n].owner, sizeof(out[n].owner), "other");
+		out[n++].count = g_wake.other;
+	}
+	*instants = g_wake.instants;
+	*since_us = g_wake.since_us;
+	up_irq_restore(flags);
+	return n;
+}
+
+void hal_os_wakeups_reset(void) {
+	irqstate_t flags = up_irq_save();
+	g_wake.n = 0;
+	g_wake.instants = g_wake.other = 0;
+	g_wake.since_us = hal_time_us();
+	pmb887x_irq_counts_reset();
+	up_irq_restore(flags);
+}
+
 static int tick_isr(int irq, void *context, void *arg) {
 	UNUSED(irq);
 	UNUSED(context);
 	UNUSED(arg);
 
 	GPTU_SRC(GPTU0, TICK_SRC) = MOD_SRC_CLRR | MOD_SRC_SRE;
-	hal_pmic_wdt_poll();
+	hal_pmic_wdt_tick();
 	pmb887x_fiq_report();
 	tick_irqs++;
 	uint32_t due = tick_due(hal_stm_us64(), &next_tick_us, CONFIG_USEC_PER_TICK);
@@ -73,6 +169,7 @@ static int tick_isr(int irq, void *context, void *arg) {
 		nxsched_process_cpuload_ticks(due);
 #endif
 	for (; due > 0; due--) {
+		wake_count(clock_systime_ticks() + 1);
 		nxsched_process_timer();
 		if (++ticks == REPORT_TICKS)
 			syslog(LOG_INFO, "tick: %u ticks in %u GPTU0 interrupts\n", (unsigned int)ticks,

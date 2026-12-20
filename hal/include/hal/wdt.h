@@ -21,6 +21,15 @@
  */
 bool hal_pmic_wdt_poll(void);
 /*
+ * The stock's service (doc/hw/watchdog.md facts 16-17): called every HAL_PMIC_WDT_STOCK_PERIOD_US
+ * (FW89's watchdog check), toggles if HAL_PMIC_WDT_MIN_US have passed since the last toggle; the
+ * same lease rules as hal_pmic_wdt_poll(). From its first call on, hal_pmic_wdt_tick() does
+ * nothing: the OS tick serves only until the watchdog check runs.
+ */
+#define HAL_PMIC_WDT_STOCK_PERIOD_US 2200000u
+bool hal_pmic_wdt_serve(void);
+bool hal_pmic_wdt_tick(void);
+/*
  * The same from SRAM with interrupts masked, calling nothing in flash: for code that runs while
  * the flash partition FW89 runs from reads status (the crash writer, hal/cfi.h).
  */

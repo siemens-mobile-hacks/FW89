@@ -61,8 +61,15 @@ void ui_core_key(const struct fw89_key *k) {
 		releases++;
 }
 
-void ui_core_tick(void) {
-	ui_appmgr_tick();
+uint32_t ui_core_tick(void) {
+	return ui_appmgr_tick();
+}
+
+uint32_t ui_tick_until(uint32_t at) {
+	if (ui_test.hold)
+		return UI_TICK_NONE;
+	int32_t left = (int32_t)(at - ui_ms());
+	return left > 0 ? (uint32_t)left : 0;
 }
 
 /* Prints "ui: shown <path> keys <n>" once the screen shows the result of the last key. */

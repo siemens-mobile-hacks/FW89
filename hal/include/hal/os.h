@@ -47,6 +47,22 @@ void hal_os_sleep_enter(void);
 void hal_os_sleep_exit(void);
 
 /*
+ * Wake-up counts for doc/power-wakeups.md (`fw89 wakeups`): every OS timer that expired, by
+ * owner (a task's own timed wait or sleep: its name, a pthread's with ":p:" and its start
+ * routine's address; a delayed work item: "w:" and the worker's
+ * address; any other timer: "f:" and its function's address), the ticks in which at least one
+ * expired (each would end a sleep), and the interrupts per VIC source. Counted since boot or
+ * the last reset.
+ */
+struct hal_os_wake {
+	char owner[24];
+	uint32_t count;
+};
+size_t hal_os_wakeups(struct hal_os_wake *out, size_t max, uint32_t *instants, uint64_t *since_us);
+uint32_t hal_os_irq_count(unsigned int irq);
+void hal_os_wakeups_reset(void);
+
+/*
  * Locks with opaque storage. HAL_OS_OPAQUE_SIZE covers the OS's semaphore and mutex types in
  * every configuration S0.1 measured; the OS adapter checks it with static_assert.
  */

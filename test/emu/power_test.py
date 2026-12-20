@@ -68,7 +68,8 @@ PMIC_IRQ_MASK = {0x03: 0x0A, 0x04: 0x40}  # doc/hw/charging.md fact 5
 PMIC_CHARGE_CONTROL, CHARGE_BIT3 = 0x10, 0x08  # doc/hw/charging.md facts 1, 10-12
 PM_CHARGE_UC_REG, PM_CHARGE_UC_LOW = 0xF43000D0, 0x500  # GPIO 44, charging.md fact 18
 WINDOW_S = (0.45, 2.2)  # hal/include/hal/wdt.h
-LEASE_S = 2.0
+LEASE_S = 5.0  # platform/include/platform/watchdog.h
+CHECK_S = 2.2
 FORCE_OFF_S = 0.1125  # hal/include/hal/wdt.h, HAL_PMIC_WDT_FORCE_OFF_US
 SHORT_MS = 120
 BOOTED = re.compile(rb'fw89_main: dsp -?\d+\r?\n')
@@ -408,8 +409,10 @@ def check_hang(phone, failures):
     last = max(toggles) if toggles else t0
     deadline = time.monotonic() + 120
     now = t0
+    off = False
     while now < last + WINDOW_S[1] + 1 and time.monotonic() < deadline:
         if not emu_running(phone.name):
+            off = True
             break
         phone.command('time', rb'time: now=[^\r\n]*\r?\n')
         now = max(t for t, *_ in phone.trace()[-1])
@@ -418,9 +421,9 @@ def check_hang(phone, failures):
     after = [t for t in toggles if t > t0]
     print(f'hang: registered at about {t0:.3f} s, last toggle at {max(toggles):.3f} s, '
           f'trace runs to {now:.3f} s (trace time)', flush=True)
-    if now < max(toggles) + WINDOW_S[1]:
+    if not off and now < max(toggles) + WINDOW_S[1]:
         failures.append('hang: the guest time did not run on long enough to see the stop')
-    elif max(toggles) > t0 + 1.0 + 0.5 + LEASE_S + 1.0 + 0.2:
+    elif max(toggles) > t0 + 1.0 + CHECK_S + LEASE_S + 1.0 + 0.2:
         failures.append(f'hang: PM_WADOG kept toggling ({len(after)} toggles after the hang)')
     else:
         print(f'hang: {len(after)} PM_WADOG toggles after the hang began, then none', flush=True)

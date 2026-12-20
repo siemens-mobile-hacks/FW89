@@ -10,6 +10,7 @@
 #pragma once
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 /* The idle levels, lowest first (hal/clock.h's). */
@@ -110,7 +111,7 @@ void cpu_clocks(struct cpu_clocks *out);
  * oscillator and the PLL off, the CPU and the GSM timer stopped for whole TDMA frames, the OS tick
  * paused. It runs only while layer 1 is its client and gives frames, no client asks for more than
  * the lowest level, no veto holds, the 32 kHz reference was measured, and the OS's next timer
- * (unless deferred, cpu_sleep_defer()) and the PMIC watchdog leave at least HAL_SCCU_MIN_FRAMES.
+ * and the PMIC watchdog leave at least HAL_SCCU_MIN_FRAMES. The screen may be on.
  * Not on the SGOLD (no SCCU sleep there).
  */
 #if !defined(FW89_SGOLD_FULL) && !defined(FW89_S66_RAM_104) && !defined(FW89_SGOLD_ONLY)
@@ -128,16 +129,6 @@ enum cpu_sleep_veto {
 /* Any thread: CPU_SLEEP_VETO_USER. The idle thread checks CPU_SLEEP_VETO_CABLE itself. */
 void cpu_sleep_veto(enum cpu_sleep_veto veto, bool on);
 
-/*
- * FW89-ONLY WORKAROUND, not the stock's (D86): with the screen off (powerd) the OS's timers no
- * longer bound a sleep; the ones that came due run at layer 1's next wake, at most one paging
- * period late. The services' polls would otherwise keep every sleep below HAL_SCCU_MIN_FRAMES.
- * It goes away when the services wait for events (branch fw89-services-events): set
- * CPU_SLEEP_DEFER_OS_TIMERS to 0 then and delete it with cpu_sleep_defer().
- */
-#define CPU_SLEEP_DEFER_OS_TIMERS 1
-void cpu_sleep_defer(bool on);
-
 struct cpu_sleep_stats {
 	uint64_t slept_us;    /* real time asleep: from the consumed frame interrupt to the return */
 	uint64_t stm_lost_us; /* the part of it the STM didn't count, added to the time (hal/stm.h) */
@@ -151,7 +142,6 @@ struct cpu_sleep_stats {
 	uint32_t short_os;    /* refused: the OS's next timer too close */
 	uint32_t short_wdt;   /* refused: the PMIC watchdog's toggle too close */
 	uint32_t limited_os;  /* shortened by the OS's next timer */
-	uint32_t deferred;    /* went past the OS's next timer (cpu_sleep_defer()) */
 	/* The OS timers' owners (hal/os.h) that refused or shortened sleeps most, with their counts:
 	   what keeps the phone awake. */
 	struct {
@@ -162,7 +152,6 @@ struct cpu_sleep_stats {
 	uint32_t ref_failed;
 	uint8_t vetoes;       /* 1 << enum cpu_sleep_veto, now */
 	bool client;          /* layer 1 is the client */
-	bool defer;           /* cpu_sleep_defer() */
 	bool ref_valid;
 };
 void cpu_sleep_stats(struct cpu_sleep_stats *out);
@@ -171,3 +160,20 @@ void cpu_sleep_stats(struct cpu_sleep_stats *out);
 void cpu_idle(void);
 /* Microseconds since boot (the hardware timer), for timing below the system tick. */
 uint64_t cpu_time_us(void);
+
+/* The OS's wake-ups since boot or the last reset (doc/power-wakeups.md, `fw89 wakeups`): the
+   timers that expired by owner, the ticks in which any did, and the interrupts per source. */
+#define CPU_WAKE_MAX 48
+struct cpu_wake {
+	char owner[24];
+	uint32_t count;
+};
+struct cpu_wakeups {
+	uint64_t ms;
+	uint32_t instants;
+	size_t n;
+	struct cpu_wake wake[CPU_WAKE_MAX];
+};
+void cpu_wakeups(struct cpu_wakeups *out);
+void cpu_wakeups_reset(void);
+uint32_t cpu_irq_count(unsigned int irq);
