@@ -31,10 +31,11 @@ struct link {
 	struct avdtp_client client;
 	unsigned opening;
 	uint8_t control_reply[20], control_size;
-	uint8_t control_command[20], command_size;
+	uint8_t control_command[36], command_size;
+	unsigned attributes, push_channel;
 	bool pad_ready, wait_peer;
 	struct rfcomm *rf;
-	uint8_t sdp[256];
+	uint8_t sdp[MTU];
 	int reply;
 	struct bt_request *request;
 	enum phase phase;
@@ -123,7 +124,7 @@ static int transmit(struct link *l) {
 			len = l->command_size;
 			memcpy(l->tx + 4, l->control_command, len);
 			l->command_size = 0;
-		} else if (l->request->mode >= BT_AUDIO && l->channels[2].tx && l->channels[2].rx) {
+		} else if ((l->request->mode == BT_AUDIO || l->request->mode == BT_HEADPHONES) && l->channels[2].tx && l->channels[2].rx) {
 			cid = l->channels[2].remote;
 			len = avdtp_packet(l->tx + 4, l->channels[2].mtu);
 			if (len <= 0)
@@ -135,8 +136,9 @@ static int transmit(struct link *l) {
 			l->tx[4] = 0xa1;
 			len = 4;
 		} else if (l->rf) {
-			cid = l->channels[1].remote;
-			len = rfcomm_next(l->rf, l->tx + 4, l->channels[1].mtu);
+			unsigned i = l->request->mode == BT_PUSH ? 2 : 1;
+			cid = l->channels[i].remote;
+			len = rfcomm_next(l->rf, l->tx + 4, l->channels[i].mtu);
 			if (len <= 0)
 				return len;
 		} else if (l->pan) {
@@ -229,7 +231,7 @@ static int incoming(struct link *l, uint8_t code, uint8_t id, const uint8_t *p, 
 			}
 			return signal_send(l, 3, id, rsp, 8);
 		}
-		if (l->request->mode == BT_PAIR_ONLY) {
+		if (l->request->mode >= BT_PAIR_ONLY) {
 			put(rsp + 4, 3);
 			return signal_send(l, 3, id, rsp, 8);
 		}
@@ -280,7 +282,9 @@ static int incoming(struct link *l, uint8_t code, uint8_t id, const uint8_t *p, 
 	if (code == 6) {
 		if (n != 4 || get(p + 2) != c->remote)
 			return -EPROTO;
-		if (i && l->request->mode >= BT_AUDIO) {
+		if (l->request->mode == BT_PUSH && i == 2)
+			return -ECONNRESET;
+		if (i && (l->request->mode == BT_AUDIO || l->request->mode == BT_HEADPHONES)) {
 			avdtp_reset();
 			l->opening = l->command_size = l->client.expected = 0;
 			bt_link_update(BT_CONFIGURING, NULL);
@@ -289,7 +293,7 @@ static int incoming(struct link *l, uint8_t code, uint8_t id, const uint8_t *p, 
 		}
 		if (i && (l->pan || l->request->mode == BT_GAMEPAD))
 			return -ECONNRESET;
-		if (i) {
+		if (i && l->request->mode != BT_PUSH) {
 			rfcomm_close(l->rf);
 			l->rf = NULL;
 		} else {
@@ -322,13 +326,13 @@ static int incoming(struct link *l, uint8_t code, uint8_t id, const uint8_t *p, 
 	return 0;
 }
 
-static int open_audio(struct link *l, unsigned i) {
-	uint8_t channel[] = {0x19, 0, CID + i, 0};
+static int open_service(struct link *l, unsigned i) {
+	uint8_t channel[] = {l->request->mode == BT_HEADPHONES ? 0x19 : i == 1 ? 1 : 3, 0, CID + i, 0};
 	l->opening = i;
 	return signal_send(l, 2, 20 + i, channel, sizeof(channel));
 }
 
-static int accept_audio(struct link *l, unsigned id, const uint8_t *p, size_t n) {
+static int accept_service(struct link *l, unsigned id, const uint8_t *p, size_t n) {
 	unsigned i = l->opening;
 	if (!i || n != 8 || id != 20 + i || get(p + 2) != CID + i)
 		return -EPROTO;
@@ -346,8 +350,8 @@ static int accept_audio(struct link *l, unsigned id, const uint8_t *p, size_t n)
 
 static int signal_one(struct link *l, uint8_t code, uint8_t id, const uint8_t *p, size_t n) {
 	uint8_t r[12] = {0};
-	if (l->request->mode == BT_HEADPHONES && code == 3)
-		return accept_audio(l, id, p, n);
+	if ((l->request->mode == BT_HEADPHONES || l->request->mode == BT_PROFILES || l->request->mode == BT_PUSH) && code == 3)
+		return accept_service(l, id, p, n);
 	if (code == 2 || ((code == 4 || code == 5 || code == 6) &&
 	    (l->request->mode != BT_JOIN || (n >= 2 && get(p) == sdp_cid(l)))))
 		return incoming(l, code, id, p, n);
@@ -397,11 +401,64 @@ static int signal_one(struct link *l, uint8_t code, uint8_t id, const uint8_t *p
 	return signal_send(l, 1, id, r, 2);
 }
 
+static int query_services(struct link *l, const uint8_t *token, unsigned size) {
+	int len = bt_sdp_query(l->control_command, token, size);
+	if (len < 0)
+		return len;
+	l->command_size = len;
+	if (l->request->mode == BT_PUSH) {
+		/* Object Push UUID, ProtocolDescriptorList attribute. */
+		l->control_command[8] = 0x11;
+		l->control_command[9] = 5;
+		l->control_command[16] = 4;
+	}
+	return 0;
+}
+
 static int channel_data(struct link *l, uint16_t cid, const uint8_t *p, size_t n) {
 	if (cid == sdp_cid(l) || (l->request->mode != BT_JOIN && cid > CID && cid < CID + 3)) {
 		struct channel *c = &l->channels[cid - sdp_cid(l)];
 		if (!c->rx || !c->tx)
 			return -EPROTO;
+		if (l->request->mode == BT_PUSH && cid == CID + 2) {
+			if (!l->rf)
+				return -EPROTO;
+			int rc = rfcomm_receive(l->rf, p, n);
+			if (!rc) {
+				int progress = rfcomm_progress(l->rf);
+				l->request->served = progress == 100;
+				if (!l->request->served)
+					bt_push_progress(progress);
+				l->deadline = tick() + 90000;
+			}
+			return rc;
+		}
+		if (l->request->mode == BT_PROFILES || l->request->mode == BT_PUSH) {
+			if (cid != CID + 1 || l->push_channel || n < 8 || p[0] != 7 || p[1] || p[2] != 1 ||
+			    ((unsigned)p[3] << 8 | p[4]) != n - 5)
+				return -EPROTO;
+			unsigned count = (unsigned)p[5] << 8 | p[6];
+			if (!count || count > n - 8 || p[7 + count] != n - 8 - count ||
+			    count > sizeof(l->sdp) - l->attributes)
+				return -EPROTO;
+			memcpy(l->sdp + l->attributes, p + 7, count);
+			l->attributes += count;
+			if (p[7 + count])
+				return query_services(l, p + 8 + count, p[7 + count]);
+			if (l->request->mode == BT_PUSH) {
+				int channel = bt_sdp_push_channel(l->sdp, l->attributes);
+				if (channel < 0)
+					return channel;
+				l->push_channel = channel;
+				return open_service(l, 2);
+			}
+			int mask = bt_sdp_profiles(l->sdp, l->attributes);
+			if (mask < 0)
+				return mask;
+			l->request->profiles = mask;
+			l->request->served = true;
+			return 0;
+		}
 		if (cid != sdp_cid(l))
 			l->request->served = true;
 		if (cid == sdp_cid(l)) {
@@ -427,7 +484,7 @@ static int channel_data(struct link *l, uint16_t cid, const uint8_t *p, size_t n
 				if (len || !negotiating)
 					return 0;
 				if (!l->channels[2].remote)
-					return open_audio(l, 2);
+					return open_service(l, 2);
 				l->phase = ONLINE;
 				return 0;
 			}
@@ -498,8 +555,16 @@ static int channel_data(struct link *l, uint16_t cid, const uint8_t *p, size_t n
 		p += bytes + 4;
 	}
 	if (l->opening && l->channels[l->opening].rx && l->channels[l->opening].tx) {
-		l->command_size = l->opening == 1 ? avdtp_discover(&l->client, l->control_command)
-		                                  : avdtp_start(&l->client, l->control_command);
+		if (l->request->mode == BT_PROFILES || l->request->mode == BT_PUSH) {
+			unsigned i = l->opening;
+			l->opening = 0;
+			if (i == 1)
+				return query_services(l, NULL, 0);
+			l->deadline = tick() + 90000;
+			return rfcomm_push(&l->rf, l->push_channel, l->request->path);
+		} else
+			l->command_size = l->opening == 1 ? avdtp_discover(&l->client, l->control_command)
+			                                  : avdtp_start(&l->client, l->control_command);
 		l->opening = 0;
 	}
 	if (!l->pad_ready && l->request->mode == BT_GAMEPAD && l->channels[1].tx &&
@@ -628,8 +693,8 @@ static int event(struct link *l, uint8_t code, const uint8_t *p, size_t n) {
 		bt_link_update(BT_CONFIGURING, NULL);
 		l->phase = CHANNEL;
 		l->deadline = tick() + 15000;
-		if (req->mode == BT_HEADPHONES)
-			return open_audio(l, 1);
+		if (req->mode == BT_HEADPHONES || req->mode == BT_PROFILES || req->mode == BT_PUSH)
+			return open_service(l, 1);
 		put(r, BNEP);
 		put(r + 2, CID);
 		return signal_send(l, 2, 1, r, 4);
@@ -814,7 +879,7 @@ int bt_link_run(struct bt_request *req) {
 			rc = received;
 			break;
 		}
-		if (req->mode == BT_PAIR_ONLY && req->encrypted)
+		if ((req->mode == BT_PAIR_ONLY && req->encrypted) || ((req->mode == BT_PROFILES || req->mode == BT_PUSH) && req->served))
 			break;
 		if (l->phase != ONLINE && (int32_t)(tick() - l->deadline) >= 0) {
 			if (l->phase == AUTHENTICATE && l->wait_peer) {

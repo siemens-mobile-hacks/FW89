@@ -9,7 +9,8 @@ struct bt_request {
 	char pin[17];
 	uint8_t key[16];
 	bool bonded, incoming, unsolicited, encrypted, served;
-	unsigned mode;
+	unsigned mode, profiles;
+	char path[512];
 };
 
 /* Synchronous, only on the controller worker. */
@@ -20,3 +21,4 @@ bool bt_link_cancelled(void);
 void bt_link_update(enum bt_link link, const char *ip);
 bool bt_pad_next(uint8_t report[3]);
 void bt_pad_current(uint8_t report[3]);
+void bt_push_progress(int progress);

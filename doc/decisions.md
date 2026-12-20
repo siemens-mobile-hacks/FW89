@@ -5939,17 +5939,26 @@ The BRF6150 worker owns the single ACL, multiplexes SDP and profile channels,
 and requires an encrypted link before profile data. The phone authorizes a
 particular device for five minutes. A pairing or SDP connection may close before
 the service opens without extending that window. A bond identifies a peer.
-It grants no permanent file, network, HID or audio access. Keep 64 bonds,
-require explicit removal at capacity and store outgoing PAN autoconnect
-separately. The controller uses legacy PIN pairing.
+Keep 64 bonds, require explicit removal at capacity and store device
+preferences separately from the key records. The controller uses legacy PIN pairing.
 
 When idle, FW89 accepts an incoming ACL to meet the controller deadline. The
 system UI asks the owner to authorize that address and choose one service.
 The worker holds authentication and channel requests for up to 45 seconds.
 Reject, timeout and remote disconnect discard the offer. Pair only saves the
 bond after encryption and closes the link. A new connection can use the same
-key for a different service. A radio restart restores only the owner's last
-on/off choice and, when enabled, the existing outgoing PAN preference.
+key for a different service. A radio restart restores the owner's last on/off choice.
+Store the last successful role, profile history, advertised services, name
+and auto-connect preference per local and remote address. Prefer the most
+recent eligible device. Join network and Headphones initiate a connection.
+A saved Gamepad or PC audio host can initiate its previous service when
+auto-connect is enabled. Never grant file browsing or host a network solely
+because the peer is bonded. Explicit Disconnect suspends retries.
+
+Files sends one selected file to a bonded peer over encrypted Object Push.
+Discover the RFCOMM channel with SDP. Report completion only after the final
+PUT acknowledgement. The outgoing client shares the RFCOMM frame codec
+with the file server and does not grant access to a folder.
 
 Inquire for eight 1.28-second periods on the first search and sixteen on
 retries without a controller result limit. Stop on user cancellation or

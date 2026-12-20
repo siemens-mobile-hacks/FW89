@@ -129,12 +129,14 @@ class Nap:
     def __init__(self, sock, addr, pin):
         self.sock = sock
         self.mac = addr[::-1]
+        self.bonds = {}
         self.pin = pin.encode('ascii')
         if not 1 <= len(pin) <= 16 or not pin.isdecimal():
             raise ValueError('expected 1 to 16 PIN digits')
         self.reset()
 
     def reset(self):
+        self.new_bond = None
         self.handle = self.remote = None
         self.encrypted = self.active = False
         self.buffer = bytearray()
@@ -149,14 +151,22 @@ class Nap:
             self.reset()
             self.handle = int.from_bytes(data[1:3], 'little')
             log('ACL connected')
-        elif code == 0x17:  # No remembered link keys
-            self.command(0x040c, data[:6])
+        elif code == 0x17:
+            if data[:6] in self.bonds:
+                self.command(0x040b, data[:6] + self.bonds[data[:6]])
+            else:
+                self.command(0x040c, data[:6])
         elif code == 0x16:
+            if data[:6] in self.bonds:
+                raise RuntimeError('unexpected PIN on a bonded PAN connection')
             self.command(0x040d, data[:6] + bytes([len(self.pin)]) + self.pin.ljust(16, b'\0'))
         elif code == 0x18:
+            self.new_bond = data[:22]
             log('paired')
         elif code == 8:
             self.encrypted = data[0] == 0 and data[3] != 0
+            if self.encrypted and self.new_bond:
+                self.bonds[self.new_bond[:6]] = self.new_bond[6:]
             log(f'encryption {self.encrypted}')
         elif code == 5:
             self.reset()

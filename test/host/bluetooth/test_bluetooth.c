@@ -13,6 +13,9 @@
 #include <string.h>
 #include <time.h>
 #include "audio.h"
+#include "sdp.h"
+#include "rfcomm.h"
+#include <obex/packet.h>
 
 static const char *model = "s66";
 static atomic_int mode, closed, incoming, key_replies, pin_rejections;
@@ -36,7 +39,7 @@ int __wrap_clock_gettime(clockid_t clock, struct timespec *t) {
 
 enum {
 	REAUTH = 9, REAUTH_FAILED, REAUTH_WRONG_HANDLE, REAUTH_PIN, REAUTH_WRONG_PEER,
-	REMOTE_ENCRYPT, MANY_DEVICES, EARLY_KEY, PAN_DISCOVERY, LOST_KEY,
+	REMOTE_ENCRYPT, MANY_DEVICES, EARLY_KEY, PAN_DISCOVERY, LOST_KEY, MISSED_PAGE,
 };
 
 int platform_bt_set_baud(uint32_t rate) {
@@ -207,6 +210,10 @@ int platform_bt_write(const uint8_t *data, size_t size) {
 	case 0x0409:
 	case 0x0405: {
 		uint8_t complete[] = {0,1,0,10,20,30,40,50,60,1,0};
+		if (mode == MISSED_PAGE) {
+			complete[0] = 0x0b;
+			mode = 0;
+		}
 		if (mode != EARLY_KEY && mode != LOST_KEY)
 			event(3, complete, sizeof(complete));
 		if (data[1] == 9)
@@ -393,11 +400,100 @@ static unsigned offer(bool saved) {
 	return 0;
 }
 
+/* Exercise our RFCOMM initiator against an independent, small-MTU receiver. */
+static void remote_frame(struct rfcomm *r, uint8_t addr, uint8_t type, const uint8_t *data,
+                         unsigned size, int expected) {
+	uint8_t frame[32] = {addr, type, size * 2 + 1};
+	assert(size <= sizeof(frame) - 4);
+	if (size)
+		memcpy(frame + 3, data, size);
+	uint8_t crc = 0xff;
+	for (int i = 0; i < (type == 0xef ? 2 : 3); i++) {
+		crc ^= frame[i];
+		for (int j = 0; j < 8; j++)
+			crc = (crc >> 1) ^ (crc & 1 ? 0xe0 : 0);
+	}
+	frame[3 + size] = ~crc;
+	assert(rfcomm_receive(r, frame, size + 4) == expected);
+}
+
+static void push_test(bool decline) {
+	uint8_t attr[] = {0x35,24, 0x35,22, 9,0,4, 0x35,17, 0x35,3,0x19,1,0,
+	                  0x35,5,0x19,0,3,8,12, 0x35,3,0x19,0,8};
+	assert(bt_sdp_push_channel(attr, sizeof(attr)) == 12);
+	assert(bt_sdp_push_channel(attr, sizeof(attr) - 1) < 0);
+	assert(bt_sdp_push_channel((uint8_t[]){0x35,0}, 2) == -ENOTSUP);
+	const char *file = "./тест.txt";
+	uint8_t input[704], out[1050];
+	for (unsigned i = 0; i < sizeof(input); i++)
+		input[i] = i;
+	FILE *f = fopen(file, "wb");
+	assert(f && fwrite(input, 1, sizeof(input), f) == sizeof(input) && !fclose(f));
+	struct rfcomm *r;
+	assert(!rfcomm_push(&r, 12, file));
+	assert(!unlink(file));
+	assert(rfcomm_next(r, out, 1000) == 4 && out[0] == 3 && out[1] == 0x3f);
+	remote_frame(r, 3, 0x73, NULL, 0, 0);
+	assert(rfcomm_next(r, out, 1000) == 14 && out[3] == 0x83 && out[5] == 24);
+	uint8_t pn[] = {0x81,17,24,0xe0,7,0,0x80,2,0,7};
+	remote_frame(r, 1, 0xef, pn, sizeof(pn), 0);
+	assert(rfcomm_next(r, out, 1000) == 4 && out[0] == 99 && out[1] == 0x3f);
+	remote_frame(r, 99, 0x73, NULL, 0, 0);
+	assert(rfcomm_next(r, out, 1000) == 8 && out[3] == 0xe3);
+	assert(rfcomm_next(r, out, 1000) == 11 && out[3] == 0x80);
+	uint8_t reply[] = {0xa0,0,12,0x10,0,1,0,0xcb,0,0,0,42};
+	remote_frame(r, 97, 0xef, reply, 2, 0);
+	remote_frame(r, 97, 0xef, reply + 2, sizeof(reply) - 2, 0);
+	unsigned bytes = 0;
+	while (bytes < sizeof(input)) {
+		int n = rfcomm_next(r, out, 1000);
+		assert(n > 10 && out[0] == 99 && !(out[2] & 1));
+		const uint8_t *p = out + 4 + (out[1] == 0xff);
+		unsigned len = n - (p - out) - 1;
+		assert(len == obex_packet_length(p, len) && len <= 256);
+		assert(p[3] == 0xcb && p[7] == 42);
+		size_t off = 8;
+		struct obex_hdr h;
+		if (!bytes) {
+			char name[64];
+			assert(obex_hdr_next(p, len, &off, &h) == 1 && h.id == OBEX_HDR_NAME);
+			assert(obex_utf16_to_utf8(h.data, h.len, name, sizeof(name)) > 0);
+			assert(!strcmp(name, file + 2));
+			assert(obex_hdr_next(p, len, &off, &h) == 1 && h.id == OBEX_HDR_LENGTH && h.value == sizeof(input));
+		}
+		assert(obex_hdr_next(p, len, &off, &h) == 1 && h.len && bytes + h.len <= sizeof(input));
+		assert(!memcmp(input + bytes, h.data, h.len));
+		bytes += h.len;
+		bool last = bytes == sizeof(input);
+		assert(h.id == (last ? 0x49 : 0x48) && *p == (last ? 0x82 : 2));
+		assert(rfcomm_progress(r) < 100);
+		remote_frame(r, 97, 0xef, (uint8_t[]){decline ? 0xc3 : last ? 0xa0 : 0x90,0,3},
+		             3, decline ? -EPERM : 0);
+		if (decline)
+			break;
+	}
+	assert(rfcomm_progress(r) == (decline ? 0 : 100));
+	rfcomm_close(r);
+}
+
 int main(void) {
+	push_test(false);
+	push_test(true);
+	uint8_t query[36], token[16] = {4};
+	assert(bt_sdp_query(query, token, 16) == 34 && query[17] == 16 && query[18] == 4);
+	assert(bt_sdp_query(query, token, 17) == -EPROTO);
+	uint8_t attributes[] = {0x36,0,16, 0x35,14, 9,0,1, 0x35,9, 0x19,0x11,0x16,
+	                  0x19,0x11,0x0b, 0x19,0x11,0x15};
+	assert(bt_sdp_profiles(attributes, sizeof(attributes)) == (1 | (1 << BT_HEADPHONES) | (1 << BT_AUDIO) |
+	                                               (1 << BT_LOCAL) | (1 << BT_REVERSE)));
+	for (unsigned i = 0; i < sizeof(attributes); i++)
+		assert(bt_sdp_profiles(attributes, i) == -EPROTO);
+	assert(!bt_sdp_profiles((uint8_t[]){0x36,0,0}, 3));
 	test_sbc_packets();
 	setbuf(stdout, NULL);
 	unlink("test-pan.bin.keys");
 	unlink("test-pan.bin.enabled");
+	unlink("test-pan.bin.peers");
 	unlink("test-pan.bin");
 	assert(!fw89_bluetooth_supported() && fw89_bluetooth_enable(true) == -ENOTSUP);
 	model = "e71";
@@ -467,6 +563,31 @@ int main(void) {
 	assert(!strcmp(wait_link(FW89_BT_CONNECTED).peer, peer));
 	assert(!access("test-pan.bin", F_OK) && access("test-pan.bin.tmp", F_OK));
 	bluetooth_shutdown();
+	mode = MISSED_PAGE;
+	bluetooth_restore();
+	wait_for(FW89_BT_READY);
+	for (int i = 0; i < 100 && mode == MISSED_PAGE; i++)
+		nanosleep(&(struct timespec){.tv_nsec = 10000000}, NULL);
+	assert(mode == 0);
+	wait_link(FW89_BT_DISCONNECTED);
+	elapsed += 21;
+	wait_link(FW89_BT_CONNECTED);
+	unsigned last, used, reported;
+	char name[64];
+	assert(fw89_bluetooth_preferences(peer, -1, &last, &used, &reported, name, sizeof(name)) == 1);
+	assert(last == BT_JOIN && used == 1 && !reported && !strcmp(name, "test"));
+	assert(!fw89_bluetooth_preferences(peer, 0, NULL, NULL, NULL, NULL, 0));
+	bluetooth_shutdown();
+	bluetooth_restore();
+	wait_for(FW89_BT_READY);
+	elapsed += 60;
+	nanosleep(&(struct timespec){.tv_nsec = 100000000}, NULL);
+	assert(!fw89_bluetooth_preferences(peer, -1, NULL, NULL, NULL, NULL, 0));
+	assert(wait_for(FW89_BT_READY).link == FW89_BT_DISCONNECTED);
+	assert(fw89_bluetooth_preferences(peer, 1, NULL, NULL, NULL, NULL, 0) == 1);
+	elapsed += 4;
+	wait_link(FW89_BT_CONNECTED);
+	bluetooth_shutdown();
 	mode = 6;
 	bluetooth_restore();
 	wait_link(FW89_BT_LINK_ERROR);
@@ -494,6 +615,7 @@ int main(void) {
 	mode = 0;
 	assert(!fw89_bluetooth_bond(peer, true));
 	assert(fw89_bluetooth_bond(peer, false) == 0);
+	assert(fw89_bluetooth_preferences(peer, -1, NULL, NULL, NULL, NULL, 0) == -ENOENT);
 	assert(fw89_bluetooth_connect(peer, "") == -EINVAL);
 	FILE *file = fopen("test-pan.bin.keys", "wb");
 	assert(file);
@@ -523,7 +645,7 @@ int main(void) {
 	nanosleep(&(struct timespec){.tv_nsec = 100000000}, NULL);
 	assert(!fw89_bluetooth_enable(false));
 	assert(!wait_for(FW89_BT_OFF).address[0]);
-	assert(closed == 5);
+	assert(closed == 7);
 	bluetooth_restore();
 	assert(wait_for(FW89_BT_OFF).state == FW89_BT_OFF);
 	mode = 0;
@@ -596,10 +718,10 @@ int main(void) {
 		nanosleep(&(struct timespec){.tv_nsec = 10000000}, NULL);
 	assert(pad_class);
 	nanosleep(&(struct timespec){.tv_nsec = 100000000}, NULL);
-	elapsed = 290;
+	elapsed += 290;
 	nanosleep(&(struct timespec){.tv_nsec = 100000000}, NULL);
 	wait_link(FW89_BT_LISTENING);
-	elapsed = 301;
+	elapsed += 11;
 	wait_link(FW89_BT_DISCONNECTED);
 	for (int i = 0; i < 100 && pad_class; i++)
 		nanosleep(&(struct timespec){.tv_nsec = 10000000}, NULL);
@@ -622,6 +744,7 @@ int main(void) {
 	assert(!fw89_bluetooth_enable(false));
 	wait_for(FW89_BT_OFF);
 	unlink("test-pan.bin.enabled");
+	unlink("test-pan.bin.peers");
 	unlink("test-pan.bin.keys");
 	return 0;
 }

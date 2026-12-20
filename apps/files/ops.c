@@ -13,6 +13,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include <fw89/bluetooth.h>
 #include <fw89/system/store.h>
 
 #include "files.h"
@@ -775,6 +776,124 @@ static void edit(fw89_screen *s, struct files_entry *e) {
 	fw89_editor_push(fw89_screen_app(s), &def, NULL);
 }
 
+/* A single file, explicitly selected here, goes to one paired recipient. */
+struct send_file {
+	char path[FOP_PATH_MAX];
+	char peers[64][18], names[64][64];
+	bool push[64];
+	unsigned count, id;
+	int progress;
+	fw89_timer *poll;
+};
+
+static void recipient(fw89_screen *s, unsigned i, struct fw89_row *r) {
+	struct send_file *f = fw89_screen_ctx(s);
+	r->label = f->names[i][0] ? f->names[i] : fw89_tr("settings.bt_paired");
+	r->sub = f->push[i] && f->names[i][0] ? fw89_tr("files.push") : f->peers[i];
+	r->flags = FW89_ROW_DATA | FW89_ROW_DATA2;
+}
+
+static void send_poll(void *ctx) {
+	fw89_screen *s = ctx;
+	struct send_file *f = fw89_screen_ctx(s);
+	int result = fw89_bluetooth_transfer(f->id, false);
+	if (result >= 0 && result < 100) {
+		if (result != f->progress) {
+			f->progress = result;
+			fw89_screen_rebuild(s);
+		}
+		return;
+	}
+	f->id = 0;
+	fw89_screen_pop(s);
+	const char *msg = result == 100 ? "files.sent" : result == -ENOTSUP ? "files.no_push" :
+	                  result == -EPERM ? "files.declined" : "files.send_failed";
+	fw89_toast(fw89_tr(msg), result == 100 ? FW89_ICON_CHECK : FW89_ICON_WARNING);
+}
+
+static void send_build(fw89_screen *s) {
+	struct send_file *f = fw89_screen_ctx(s);
+	fw89_title(s, fw89_tr("files.send_bt"));
+	if (f->id) {
+		char percent[12];
+		snprintf(percent, sizeof(percent), "%d%%", f->progress);
+		fw89_el root = fw89_panel(s, FW89_GAP_M);
+		fw89_el_text(s, root, FW89_EL_WRAP | FW89_EL_DATA, FW89_TEXT_BODY, FW89_C_TEXT,
+		             strrchr(f->path, '/') + 1);
+		fw89_el_text(s, root, 0, FW89_TEXT_BODY, FW89_C_ACCENT,
+		             f->progress ? percent : fw89_tr("files.sending"));
+		fw89_softkeys(s, NULL, FW89_ICON_NONE, fw89_tr("ui.cancel"));
+	} else {
+		fw89_list(s, f->count, FW89_ROW_DOUBLE, recipient, 0);
+		fw89_softkeys(s, NULL, FW89_ICON_CHECK, fw89_tr("ui.back"));
+	}
+}
+
+static void send_activate(fw89_screen *s, unsigned row) {
+	struct send_file *f = fw89_screen_ctx(s);
+	if (f->id || row >= f->count)
+		return;
+	int rc = fw89_bluetooth_send(f->peers[row], f->path);
+	if (rc < 0) {
+		fw89_toast(fw89_tr(rc == -EBUSY ? "settings.bt_idle_hint" : "files.send_failed"),
+		           FW89_ICON_WARNING);
+		return;
+	}
+	f->id = rc;
+	f->poll = fw89_timer_start(fw89_screen_app(s), 250, true, send_poll, s);
+	if (!f->poll) {
+		fw89_screen_pop(s);
+		fw89_toast(fw89_tr("files.send_failed"), FW89_ICON_WARNING);
+		return;
+	}
+	fw89_screen_rebuild(s);
+}
+
+static void send_destroy(fw89_screen *s) {
+	struct send_file *f = fw89_screen_ctx(s);
+	fw89_timer_stop(f->poll);
+	if (f->id)
+		fw89_bluetooth_transfer(f->id, true);
+	free(f);
+}
+
+static const struct fw89_screen_def send_def = {
+	.id = "bt-send", .build = send_build, .activate = send_activate, .destroy = send_destroy};
+
+static void send_file(fw89_screen *s, const char *path) {
+	struct fw89_bluetooth_status st;
+	fw89_bluetooth_status(&st);
+	if (st.state != FW89_BT_READY || (st.link != FW89_BT_DISCONNECTED && st.link != FW89_BT_LINK_ERROR)) {
+		fw89_toast(fw89_tr(st.state == FW89_BT_OFF ? "files.enable_bt" : "settings.bt_idle_hint"),
+		           FW89_ICON_WARNING);
+		return;
+	}
+	struct send_file *f = calloc(1, sizeof(*f));
+	if (f) {
+		snprintf(f->path, sizeof(f->path), "%s", path);
+		unsigned n = fw89_bluetooth_bonds((char *)f->peers, sizeof(f->peers));
+		for (unsigned i = 0; i < n; i++) {
+			unsigned reported;
+			char *name = f->names[f->count];
+			if (fw89_bluetooth_preferences(f->peers[i], -1, NULL, NULL, &reported, name,
+			                               sizeof(f->names[0])) < 0 || (reported & FW89_BT_NO_PUSH))
+				continue;
+			if (i != f->count)
+				memcpy(f->peers[f->count], f->peers[i], 18);
+			f->push[f->count++] = reported & FW89_BT_HAS_PUSH;
+		}
+		if (n && !f->count) {
+			free(f);
+			fw89_toast(fw89_tr("files.no_receivers"), FW89_ICON_WARNING);
+			return;
+		}
+		if (f->count && fw89_screen_push(fw89_screen_app(s), &send_def, f))
+			return;
+	}
+	fw89_toast(fw89_tr(f && !f->count ? "files.pair_bt" : "files.send_failed"), FW89_ICON_WARNING);
+	free(f);
+}
+
 /* --- The options sheet ---------------------------------------------------------------------- */
 
 enum {
@@ -790,6 +909,7 @@ enum {
 	OPT_ZIP,
 	OPT_INFO,
 	OPT_NEW,
+	OPT_SEND,
 	OPT_COUNT
 };
 
@@ -807,6 +927,8 @@ static unsigned option_list(
 	int drive = files_drive_of(d->path);
 	bool readonly = files_drive_readonly(drive);
 	for (unsigned i = 0; i < OPT_COUNT; i++) {
+		if (i == OPT_SEND && (e->dir || !fw89_bluetooth_supported()))
+			continue;
 		if (i == OPT_INSTALL &&
 		        (e->dir || drive == DRIVE_APPS || !files_is_package(e->name) ||
 		                !fw89_store_available()))
@@ -870,6 +992,9 @@ static void option_chosen(fw89_screen *s, int index) {
 			fw89_app_start("documents", arg);
 			break;
 		}
+		case OPT_SEND:
+			send_file(s, path);
+			break;
 		case OPT_INFO:
 			files_push_info(s, path);
 			break;
@@ -881,7 +1006,7 @@ static void option_chosen(fw89_screen *s, int index) {
 
 static const char *const option_keys[OPT_COUNT] = {NULL, "files.install_package", "files.open_text",
 	        "files.open_hex", "files.copy", "files.move", "files.delete", "files.uninstall",
-	        "files.rename", "documents.zip", "files.info", "files.new_folder"};
+	        "files.rename", "documents.zip", "files.info", "files.new_folder", "files.send_bt"};
 
 #ifdef FW89_DEBUG
 int files_option(fw89_screen *s, const char *key) {

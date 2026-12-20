@@ -76,3 +76,19 @@ int fw89_bluetooth_gamepad(int x, int y, unsigned buttons);
 /* Return the number of saved addresses copied, each 18 bytes including NUL.
  * capacity is the total buffer size in bytes. */
 unsigned fw89_bluetooth_bonds(char *out, unsigned capacity);
+
+/* Additional reported capabilities outside the eight selectable profiles. */
+#define FW89_BT_HAS_PUSH (1u << 8)
+#define FW89_BT_NO_PUSH (1u << 9)
+
+/* Pass -1 to read, 0 to disable or 1 to enable automatic reconnection.
+ * Returns the switch state or negative errno. Optional masks use bit N for
+ * profile N, including bit zero for Join network. */
+int fw89_bluetooth_preferences(const char *address, int automatic_mode, unsigned *last, unsigned *used,
+                           unsigned *reported, char *name, unsigned size);
+int fw89_bluetooth_find_profiles(const char *address);
+
+/* Send one file to a paired Object Push receiver. Returns a positive
+ * transfer ID. Poll for acknowledged progress (0..100) or negative errno. */
+int fw89_bluetooth_send(const char *address, const char *path);
+int fw89_bluetooth_transfer(unsigned id, bool cancel);
