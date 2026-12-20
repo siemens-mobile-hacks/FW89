@@ -1,5 +1,7 @@
 # S66 UI speed
 
+For the EL71, see [el71-key-latency.md](el71-key-latency.md) (open).
+
 The owner's S66 (image d45b905a, 2026-12-17) answered a main-menu cursor move in about 1 s at
 26 MHz and was slow at 104 MHz too. Measured in the emulator with `test/emu/sgold_menu_bench.py`
 (pmb887x-emu 2f6ddc8e2e, `PMB887X_MEMORY_TIMING=1`, S66v34, the release image `sgold-132x176`),
