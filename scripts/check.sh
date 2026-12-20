@@ -84,9 +84,10 @@ declare -A DESCRIPTION=(
 #   - writes only files of its own: under build/run/<its --name>*, or named after its test;
 #   - judges time by the phone's clock or output, never by the host's: other jobs load the host.
 # Anything new a test needs built goes into emu_prepare. A test that must compare the phone with
-# the host's clock is marked "emu_test --alone ...": it starts only once every other test has
-# started and fewer than $ALONE_JOBS jobs run, so the host is quiet (CHECK_ALONE_JOBS=1: one at a
-# time). "--lock L" runs the tests of lock L one at a time (a fixed host port).
+# the host's clock is marked "emu_test --alone ...": it runs at normal priority while the short
+# jobs are niced and fewer than $QUIET_JOBS jobs run at it, so it has a core of its own (without
+# niceness: once every other test has started and fewer than $ALONE_JOBS jobs run; with
+# CHECK_ALONE_JOBS=1 one at a time after every other test). "--lock L" runs the tests of lock L one at a time (a fixed host port).
 # "--parts 'P1 P2 ...'": a test whose independent parts each start their own phone runs them as
 # separate jobs, SCRIPT ARGS... --part P --name <tree>-NAME-P-BOARD, logs
 # build/check-emu-BOARD-NAME-P.log; CHECK_TESTS=NAME selects them all.
@@ -769,18 +770,40 @@ save_times() {
 job_order() {
 	local i
 	((${#Q_LABEL[@]})) || return 0 # printf with no arguments still prints an empty line
-	# The --alone jobs last. With LIMIT 1 the queue's order, otherwise jobs without a time from an
+	# The --alone jobs last, unless the short jobs are niced (alone_early): then in their place
+	# among the others. With LIMIT 1 the queue's order, otherwise jobs without a time from an
 	# earlier run first, then the longest. A part without a time of its own takes its test's.
-	local label
+	local label early=0
+	! alone_early || early=1
 	for i in "${!Q_LABEL[@]}"; do
 		label=${Q_LABEL[$i]}
 		if [ "$1" -eq 1 ]; then
 			printf '%s 0 %s\n' "${Q_ALONE[$i]}" "$i"
 		else
-			printf '%s %s %s\n' "${Q_ALONE[$i]}" \
+			printf '%s %s %s\n' "$((early ? 0 : Q_ALONE[i]))" \
 				"${LAST_TIME[$label]:-${LAST_TIME[${label%:*}]:-999999}}" "$i"
 		fi
 	done | sort -k1,1n -k2,2nr -k3,3n | cut -d' ' -f3
+}
+
+# Whether an --alone job may start before every other job has started: when the short jobs run
+# niced (nice_short_jobs), so that the jobs at normal priority, QUIET_JOBS at most, keep a core
+# each. CHECK_ALONE_JOBS=1 keeps them one at a time after every other job.
+alone_early() {
+	((${#JOB_NICE[@]} && ALONE_JOBS > 1))
+}
+
+# can_start I LIMIT: whether queued job I may start now (run_jobs' counters).
+can_start() {
+	if ((Q_ALONE[$1])); then
+		if alone_early; then
+			((alone < ALONE_JOBS && running < $2 && normal < QUIET_JOBS))
+		else
+			((running < ALONE_JOBS))
+		fi
+	else
+		((running < $2))
+	fi
 }
 
 INTERRUPTED=0
@@ -788,8 +811,8 @@ INTERRUPTED=0
 run_jobs() {
 	local limit=${1:-$JOBS}
 	local -a order
-	local -A job_of=() started=()
-	local i pid next=0 running=0 done_pid st cmd alone=0 normal=0
+	local -A job_of=() started=() taken=()
+	local i k pid next=0 running=0 done_pid st cmd alone=0 normal=0
 	mapfile -t order < <(job_order "$limit")
 	mkdir -p build
 	INTERRUPTED=0
@@ -797,17 +820,19 @@ run_jobs() {
 	set -m
 	while ((next < ${#order[@]} || running > 0)); do
 		while ((INTERRUPTED == 0 && next < ${#order[@]})); do
-			i=${order[next]}
-			if ((Q_ALONE[i])); then
-				if ((${#JOB_NICE[@]} && ALONE_JOBS > 1)); then
-					((alone < ALONE_JOBS && running < limit && normal < QUIET_JOBS)) || break
-				else
-					((running < ALONE_JOBS)) || break
-				fi
-			else
-				((running < limit)) || break
-			fi
-			next=$((next + 1))
+			# The first job in order that may start; an --alone job that may not yet is passed
+			# over, any other one stops the search (no later one may start either).
+			for ((k = next; k < ${#order[@]}; k++)); do
+				[ -z "${taken[$k]:-}" ] || continue
+				i=${order[k]}
+				can_start "$i" "$limit" && break
+				((Q_ALONE[i])) || k=${#order[@]}
+			done
+			((k < ${#order[@]})) || break
+			taken[$k]=1
+			while ((next < ${#order[@]})) && [ -n "${taken[$next]:-}" ]; do
+				next=$((next + 1))
+			done
 			cmd=${Q_CMD[$i]}
 			[ -z "${JOB_NICE[${Q_LABEL[$i]}]:-}" ] || cmd="nice -n ${JOB_NICE[${Q_LABEL[$i]}]} $cmd"
 			(eval "$cmd") >"${Q_LOG[$i]}" 2>&1 </dev/null &
@@ -1142,9 +1167,15 @@ tier_emu() {
 	for a in "${Q_ALONE[@]}"; do
 		alone=$((alone + a))
 	done
-	echo "running ${#Q_LABEL[@]} jobs, up to $EMU_JOBS at once; $alone of them --alone, up to" \
-		"$ALONE_JOBS at once once fewer than $ALONE_JOBS jobs run"
 	nice_short_jobs
+	if alone_early; then
+		echo "running ${#Q_LABEL[@]} jobs, up to $EMU_JOBS at once; $alone of them --alone, up to" \
+			"$ALONE_JOBS at once, in their place by time, while fewer than $QUIET_JOBS run at" \
+			"normal priority"
+	else
+		echo "running ${#Q_LABEL[@]} jobs, up to $EMU_JOBS at once; $alone of them --alone, up to" \
+			"$ALONE_JOBS at once once fewer than $ALONE_JOBS jobs run"
+	fi
 	start=$SECONDS
 	export FW89_CHECK_PARALLEL=1
 	run_jobs "$EMU_JOBS" || status=$?

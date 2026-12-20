@@ -154,11 +154,12 @@ The emulator tier runs in two steps, each with up to `CHECK_JOBS` jobs at once (
    half the tier's expected length (the longest job's time, or the times summed over
    `CHECK_EMU_JOBS` lanes if that is longer); the tier prints how many. The niced jobs take
    what the others leave; they judge time by the phone, so they only get slower. The `--alone`
-   jobs keep normal priority, and with the others niced they need no near-empty host: each
-   starts once every other job has started, while fewer than `CHECK_ALONE_JOBS` of them run and
-   fewer than half the cores' worth of jobs run at normal priority (`CHECK_ALONE_JOBS=1` keeps
-   one at a time after every other test). Before, `reemit` (20 min) began only when fewer than
-   4 jobs were left and ran on after all of them (2026-12-19: minutes 80 to 101 of the tier).
+   jobs keep normal priority, and with the others niced they need no near-empty host: they take
+   their place in the longest-first order, and each starts while fewer than `CHECK_ALONE_JOBS`
+   of them run and fewer than half the cores' worth of jobs run at normal priority (one that
+   can't start yet is passed over, not waited for; `CHECK_ALONE_JOBS=1` keeps them one at a time
+   after every other test). Before, `reemit` (20 min) began only when fewer than 4 jobs were left
+   and ran on after all of them (2026-12-19: minutes 80 to 101 of the tier).
 
 **Adding a test** is one `emu_test` line. Because tests run at the same time, a test
 - builds nothing shared: it takes `--no-build` and uses what `emu_prepare` built (add anything
