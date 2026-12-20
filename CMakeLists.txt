@@ -249,6 +249,8 @@ add_subdirectory(third_party/tls)
 # The handshake's curve arithmetic: Thumb is half the speed of ARM code for it, on a phone that
 # waits for the handshake (tlsbench on a real EL71).
 list(APPEND FW89_ARM_CODE fw89_mbedtls)
+# The camera's picture and video encoders (services/encode, D140): ARM code, as the codecs.
+list(APPEND FW89_ARM_CODE fw89_encode)
 
 # FFmpeg's demuxers and decoders for the video player (D77, doc/video.md): LGPL-2.1-or-later,
 # vendored by tools/video/vendor_ffmpeg.py; ARM code, as the audio codecs.

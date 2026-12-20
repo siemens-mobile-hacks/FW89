@@ -199,7 +199,9 @@ constants are certain; the meaning of the unnamed parameter fields is marked as 
   creates it when missing.
 - **Format 4.** Its byte layout is still unknown: the CIF's consumer of format-4 frames in the
   recording path (`camdrv_start_recording`, `A051AD98`, and the frame callback it installs) was not
-  traced to its reader. FW89 records from format 2 instead (D140).
+  traced to its reader. FW89 records from format 2 instead (D140): MPEG-4 Part 2 at 176 × 144
+  (cropped from the 320 × 240 row) with AAC-LC 8 kHz in fragmented MP4, encoded on the ARM by
+  `services/encode`; the stock's H.263 + AMR 3GP is not reproduced.
 
 ### Flash output
 

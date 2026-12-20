@@ -81,7 +81,7 @@ void enc_m4v_reference(void *work, uint8_t **y, uint8_t **cb, uint8_t **cr);
 #define ENC_H264_CONFIG_MAX 112 /* the avcC record */
 
 /* Work memory of an H.264 Constrained Baseline encoder (minih264e) for width x height pictures
-   (multiples of 16); 0 for a size it can't code. About 210 KiB at 176 x 144, 590 at 320 x 240. */
+   (multiples of 16); 0 for a size it can't code. 153 KiB at 176 x 144, 432 at 320 x 240. */
 size_t enc_h264_work(unsigned width, unsigned height);
 int enc_h264_init(void *work, unsigned width, unsigned height);
 /* The AVCDecoderConfigurationRecord (an MP4's avcC) for the stream so far: 0 before the first
