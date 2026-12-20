@@ -20,6 +20,7 @@ struct audiod_capture {
 	unsigned int refs, rate, cap;
 	unsigned int rd, count;
 	uint32_t dropped;
+	bool held; /* the newest block waits for its successor's time */
 	bool ended;
 	int why;
 	struct block blocks[];
@@ -73,6 +74,15 @@ void audiod_capture_put(struct audiod_capture *c, const int16_t *pcm, size_t n, 
 	if (c->ended || c->count == c->cap) {
 		c->dropped++;
 	} else {
+		/* Each block is read after it is ready, so its successor's time less the successor's
+		   length bounds its own too: a single late read takes the earlier of the two. */
+		uint64_t d = (uint64_t)n * 1000000u / c->rate;
+		if (c->held && t_us >= d) {
+			struct block *p = &c->blocks[(c->rd + c->count - 1) % c->cap];
+			if (t_us - d < p->t_us)
+				p->t_us = t_us - d;
+		}
+		c->held = true;
 		struct block *b = &c->blocks[(c->rd + c->count) % c->cap];
 		b->t_us = t_us;
 		b->n = (uint16_t)n;
@@ -87,6 +97,7 @@ void audiod_capture_end(struct audiod_capture *c, int why) {
 	pthread_mutex_lock(&c->mu);
 	if (!c->ended) {
 		c->ended = true;
+		c->held = false;
 		c->why = why ? why : -EPIPE;
 	}
 	pthread_cond_broadcast(&c->cv);
@@ -108,7 +119,7 @@ long audiod_capture_read(
 	long ret = 0;
 	pthread_mutex_lock(&c->mu);
 	for (;;) {
-		if (c->count) {
+		if (c->count > (c->held ? 1u : 0u)) {
 			struct block *b = &c->blocks[c->rd];
 			size_t n = b->n < cap ? b->n : cap;
 			memcpy(pcm, b->pcm, n * sizeof(*pcm));
@@ -127,8 +138,8 @@ long audiod_capture_read(
 			break;
 		if (timeout_ms < 0)
 			pthread_cond_wait(&c->cv, &c->mu);
-		else if (pthread_cond_timedwait(&c->cv, &c->mu, &until) == ETIMEDOUT && !c->count &&
-		         !c->ended)
+		else if (pthread_cond_timedwait(&c->cv, &c->mu, &until) == ETIMEDOUT &&
+		         c->count <= (c->held ? 1u : 0u) && !c->ended)
 			break;
 	}
 	pthread_mutex_unlock(&c->mu);

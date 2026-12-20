@@ -11,6 +11,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 #include <platform/accessory.h>
 
@@ -176,8 +177,10 @@ int play_cmd(int argc, char *argv[]) {
    meanwhile must be refused (-EBUSY: the capture has the audio path). */
 int mic_cmd(int argc, char *argv[]) {
 	unsigned seconds = argc > 1 ? (unsigned)strtoul(argv[1], NULL, 0) : 3;
+	/* "stall": a reader that falls 300 ms behind a 4-block ring, whose lost blocks must show. */
+	bool stall = argc > 2 && !strcmp(argv[2], "stall");
 	struct bus *b = debug_audio_client();
-	struct audiod_capture *c = audiod_capture_create(8000, 50);
+	struct audiod_capture *c = audiod_capture_create(8000, stall ? 4 : 50);
 	if (!b || !c) {
 		audiod_capture_unref(c);
 		printf("mic: FAIL no bus or memory\n");
@@ -220,6 +223,8 @@ int mic_cmd(int argc, char *argv[]) {
 		samples += blocks >= 5 ? (unsigned long)n : 0;
 		if (++blocks == 25)
 			play = audiod_client_call(b, AUDIOD_REQ_PLAY, NULL, 0, NULL, TIMEOUT_MS);
+		if (stall && blocks == 100)
+			usleep(300000);
 	}
 	err = audiod_client_call(b, AUDIOD_REQ_CAPTURE_STOP, NULL, 0, NULL, TIMEOUT_MS);
 	long end = audiod_capture_read(c, pcm, AUDIOD_CAPTURE_BLOCK_MAX, NULL, 1000);

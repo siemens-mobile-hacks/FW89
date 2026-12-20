@@ -17,6 +17,7 @@
 #include <unistd.h>
 
 #include "../lib/check.h"
+#include "audiod/capture.h"
 #include "audiod/audiod.h"
 #include "audiod/feed.h"
 #include "audiod/pipeline.h"
@@ -1676,6 +1677,34 @@ static void test_service(void) {
 	}
 }
 
+/* The capture ring: a late read is put back at its successor's time, a lost block stays a gap. */
+static void test_capture(void) {
+	struct audiod_capture *c = audiod_capture_create(8000, 4);
+	int16_t pcm[160] = {0}, out[160];
+	uint64_t t;
+	audiod_capture_put(c, pcm, 160, 20000);
+	assert(audiod_capture_read(c, out, 160, &t, 0) == 0); /* held for the next block */
+	audiod_capture_put(c, pcm, 160, 60000);               /* read 20 ms late */
+	audiod_capture_put(c, pcm, 160, 60500);               /* its successor, on time */
+	assert(audiod_capture_read(c, out, 160, &t, 0) == 160 && t == 20000);
+	assert(audiod_capture_read(c, out, 160, &t, 0) == 160 && t == 40500);
+	audiod_capture_put(c, pcm, 160, 100500); /* one block lost */
+	audiod_capture_put(c, pcm, 160, 120500);
+	assert(audiod_capture_read(c, out, 160, &t, 0) == 160 && t == 60500);
+	assert(audiod_capture_read(c, out, 160, &t, 0) == 160 && t == 100500);
+	assert(audiod_capture_read(c, out, 160, &t, 0) == 0);
+	audiod_capture_end(c, 0);
+	assert(audiod_capture_read(c, out, 160, &t, 0) == 160 && t == 120500);
+	assert(audiod_capture_read(c, out, 160, &t, 0) == -EPIPE);
+	/* A full ring drops and counts the newest. */
+	audiod_capture_unref(c);
+	c = audiod_capture_create(8000, 2);
+	for (unsigned i = 0; i < 4; i++)
+		audiod_capture_put(c, pcm, 160, 20000u * (i + 1));
+	assert(audiod_capture_dropped(c) == 2);
+	audiod_capture_unref(c);
+}
+
 int main(int argc, char **argv) {
 	char prefix[32];
 
@@ -1688,6 +1717,7 @@ int main(int argc, char **argv) {
 	snprintf(prefix, sizeof(prefix), "/fw89ad%d.", (int)getpid());
 	CHECK_INT(bus_set_prefix(prefix), 0);
 
+	test_capture();
 	test_out_rate();
 	test_resampler();
 	test_fir();

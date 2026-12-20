@@ -30,7 +30,9 @@ void audiod_capture_unref(struct audiod_capture *c);
 unsigned int audiod_capture_rate(const struct audiod_capture *c);
 
 /* Writer, audiod: one block (n <= AUDIOD_CAPTURE_BLOCK_MAX samples) seen at t_us; dropped and
-   counted when the ring is full or the capture has ended. */
+   counted when the ring is full or the capture has ended. A block is readable once the next one
+   (or the end) comes: a block read late, whose successor came on time, gets the successor's time
+   less the successor's length, so a late read is no gap in the times while a lost block is. */
 void audiod_capture_put(struct audiod_capture *c, const int16_t *pcm, size_t n, uint64_t t_us);
 /* No more blocks: 0 when stopped by request, else why (-EINTR: a call took the audio path;
    another negative errno: the microphone failed). The reader reads the rest first. */
