@@ -490,9 +490,9 @@ static int radio_cmd(int argc, char *argv[]) {
 }
 
 #ifdef CPU_SCCU_SLEEP
-/* sleep [on|off]: the SCCU sleep (D86, platform/cpu.h; off at boot) allowed or not, until the
+/* sleep [on|off]: the SCCU sleep (D86, platform/cpu.h; on at boot) allowed or not, until the
    next start, and its counts since boot or the last cpu-info reset:
-   "sleep: <on|off> veto=<user,cable|-> client=<0|1> ref=<valid|-> refs=<n> ref_failed=<n>"
+   "sleep: <on|off> veto=<user,cable|-> client=<0|1> ref=<valid|-> refs=<n> ref_failed=<n> timer=<0|1> rtc_syncs=<n>"
    "sleep: sleeps=<n> early=<n> abandoned=<n> missed=<n> dma=<n> frames=<n> longest=<frames> ms=<asleep>
     stm_lost_ms=<n> short_os=<n> limited_os=<n> short_wdt=<n>"
    "sleep: os_limit <task, or timer function in hex>=<sleeps it refused or shortened> ..."
@@ -512,9 +512,11 @@ static int sleep_cmd(int argc, char *argv[]) {
 	}
 	cpu_sleep_stats(&z);
 	bool user = z.vetoes & (1u << CPU_SLEEP_VETO_USER), cable = z.vetoes & (1u << CPU_SLEEP_VETO_CABLE);
-	printf("sleep: %s veto=%s client=%d ref=%s refs=%lu ref_failed=%lu\n", user ? "off" : "on",
+	printf("sleep: %s veto=%s client=%d ref=%s refs=%lu ref_failed=%lu "
+	       "timer=%d rtc_syncs=%lu\n", user ? "off" : "on",
 	        user && cable ? "user,cable" : user ? "user" : cable ? "cable" : "-", z.client,
-	        z.ref_valid ? "valid" : "-", (unsigned long)z.refs, (unsigned long)z.ref_failed);
+	        z.ref_valid ? "valid" : "-", (unsigned long)z.refs, (unsigned long)z.ref_failed,
+	        z.timer, (unsigned long)z.rtc_syncs);
 	printf("sleep: sleeps=%lu early=%lu abandoned=%lu missed=%lu dma=%lu frames=%lu longest=%lu ms=%llu "
 	       "stm_lost_ms=%llu short_os=%lu limited_os=%lu short_wdt=%lu\n",
 	        (unsigned long)z.sleeps, (unsigned long)z.early, (unsigned long)z.abandoned,

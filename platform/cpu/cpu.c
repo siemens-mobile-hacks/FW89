@@ -11,8 +11,10 @@
 #ifdef CPU_SCCU_SLEEP
 #include <hal/sccu.h>
 #include <hal/stm.h>
+#include <hal/tpu.h>
 #include <hal/wdt.h>
 #include <platform/accessory.h>
+#include <platform/sleep_time.h>
 #endif
 
 #include "cpu_policy.h"
@@ -39,10 +41,61 @@ static void ready(void) {
 static struct {
 	uint32_t (*frames)(void);
 	void (*slept)(uint32_t frames);
-	bool set_up;
+	bool set_up, radio, timer, power_ready;
+	int temperature, ref_temperature;
+	uint64_t measured_us, synced_us;
+	uint32_t refout;
+	bool sync_due;
 	enum { REF_NONE, REF_RUNNING, REF_VALID } ref;
 	struct cpu_sleep_stats stats;
 } g_sleep;
+
+static void timer_stop(void) {
+	if (g_sleep.timer) {
+		hal_tpu_irq_enable(false);
+		hal_tpu_stop();
+		g_sleep.timer = false;
+	}
+}
+
+void cpu_sleep_radio(bool active) {
+	hal_irqstate_t state = hal_irq_save();
+
+	if (active)
+		timer_stop();
+	g_sleep.radio = active;
+	hal_irq_restore(state);
+}
+
+void cpu_sleep_temperature(int dk) {
+	hal_irqstate_t state = hal_irq_save();
+
+	g_sleep.power_ready = true;
+	if (dk > 0)
+		g_sleep.temperature = dk;
+	hal_irq_restore(state);
+}
+
+/* hal_tpu's dispatcher acknowledges INT0. No frame program or mid-frame work. */
+static void timer_frame(int irq, void *arg) {
+	(void)irq;
+	(void)arg;
+}
+
+static bool timer_start(void) {
+	if (g_sleep.timer)
+		return true;
+	hal_tpu_init(HAL_TPU_FRAME_TICKS);
+	hal_tpu_publish(0, NULL, 0, 0);
+	if (hal_tpu_irq_attach(timer_frame, NULL, 8) < 0) {
+		hal_tpu_stop();
+		return false;
+	}
+	hal_tpu_irq_enable(true);
+	hal_tpu_start();
+	g_sleep.timer = true;
+	return true;
+}
 
 void cpu_sleep_client(uint32_t (*frames)(void), void (*slept)(uint32_t frames)) {
 	hal_irqstate_t state = hal_irq_save();
@@ -67,6 +120,7 @@ void cpu_sleep_stats(struct cpu_sleep_stats *out) {
 
 	*out = g_sleep.stats;
 	out->client = g_sleep.frames != NULL;
+	out->timer = g_sleep.timer;
 	out->ref_valid = g_sleep.ref == REF_VALID;
 	hal_irq_restore(state);
 }
@@ -85,11 +139,16 @@ static uint32_t frames_in(uint32_t us) {
 	return f > 2 ? f - 2 : 0;
 }
 
-/* The reference measurement once, as the stock's mode 2 checks it (fact 41); a failed one again. */
+/* Fact 41. Never interrupt a running measurement to refresh it. */
 static bool ref_ready(void) {
-	if (g_sleep.ref == REF_VALID)
-		return true;
+	if (g_sleep.ref == REF_VALID) {
+		int delta = g_sleep.temperature - g_sleep.ref_temperature;
+		if (!sleep_ref_due(hal_stm_us64() - g_sleep.measured_us, delta))
+			return true;
+		g_sleep.ref = REF_NONE;
+	}
 	if (g_sleep.ref == REF_NONE) {
+		g_sleep.ref_temperature = g_sleep.temperature;
 		hal_sccu_ref_start();
 		g_sleep.stats.refs++;
 		g_sleep.ref = REF_RUNNING;
@@ -98,6 +157,9 @@ static bool ref_ready(void) {
 	switch (hal_sccu_ref_state()) {
 		case HAL_SCCU_REF_VALID:
 			g_sleep.ref = REF_VALID;
+			g_sleep.measured_us = hal_stm_us64();
+			g_sleep.refout = hal_sccu_ref_out();
+			g_sleep.sync_due = true;
 			return true;
 		case HAL_SCCU_REF_FAILED:
 			g_sleep.stats.ref_failed++;
@@ -129,17 +191,25 @@ static void count_os_limit(void) {
 
 /* With IRQ masked. False when no sleep was tried: the caller waits as before. */
 static bool sleep_idle(void) {
-	if (!g_sleep.frames || (g_sleep.stats.vetoes & (1u << CPU_SLEEP_VETO_USER)) || !g_policy.on ||
-	        cpu_policy_level(&g_policy) != CPU_LEVEL_6M5)
+	bool off = !g_sleep.radio && g_sleep.power_ready;
+	if ((g_sleep.stats.vetoes & (1u << CPU_SLEEP_VETO_USER)) || !g_policy.on) {
+		timer_stop();
 		return false;
-	uint32_t n = g_sleep.frames();
+	}
+	if ((!off && !g_sleep.frames) || cpu_policy_level(&g_policy) != CPU_LEVEL_6M5)
+		return false;
+	/* No paging deadline. The OS and the watchdog can only shorten this budget. */
+	uint32_t n = off ? 476u : g_sleep.frames();
 	if (n <= HAL_SCCU_MIN_FRAMES)
 		return false;
 	if (accessory_uart_peer()) {
+		timer_stop();
 		g_sleep.stats.vetoes |= 1u << CPU_SLEEP_VETO_CABLE;
 		return false;
 	}
 	g_sleep.stats.vetoes &= ~(1u << CPU_SLEEP_VETO_CABLE);
+	if (off && !timer_start())
+		return false;
 	if (!g_sleep.set_up) {
 		hal_sccu_init();
 		g_sleep.set_up = true;
@@ -178,7 +248,10 @@ static bool sleep_idle(void) {
 			hal_stm_add_us(r.real_us - r.stm_us);
 			g_sleep.stats.stm_lost_us += r.real_us - r.stm_us;
 		}
-		g_sleep.slept(r.frames);
+		if (!off)
+			g_sleep.slept(r.frames);
+		if (r.real_us >= 1000000u)
+			g_sleep.sync_due = true;
 		g_sleep.stats.slept_us += r.real_us;
 		g_sleep.stats.frames += r.frames;
 		if (r.frames > g_sleep.stats.longest)
@@ -413,6 +486,13 @@ void cpu_idle(void) {
 
 	ready();
 #ifdef CPU_SCCU_SLEEP
+	/* The first idle after wake follows the catch-up tick. */
+	if (g_sleep.refout && (g_sleep.sync_due || hal_stm_us64() - g_sleep.synced_us >= 120000000u)) {
+		if (hal_os_sleep_sync(g_sleep.refout))
+			g_sleep.stats.rtc_syncs++;
+		g_sleep.synced_us = hal_stm_us64();
+		g_sleep.sync_due = false;
+	}
 	if (sleep_idle())
 		return;
 #endif

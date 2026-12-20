@@ -229,6 +229,10 @@ static void sample(uint32_t now) {
 	int raw = 0;
 
 	P.next_sample = now + SAMPLE_MS;
+#ifdef CPU_SCCU_SLEEP
+	struct power_temperature t;
+	cpu_sleep_temperature(power_temperature_read(&t) == 0 ? t.dk : 0);
+#endif
 	if (gauge_reading(&raw) < 0)
 		raw = -1;
 	struct powerd_battery b = P.bat;

@@ -100,7 +100,27 @@ static void test_stopped_counter(void) {
 	CHECK_INT(now(), HAL_RTC_DEFAULT_TIME);
 }
 
+static void test_snapshot(void) {
+	uint64_t us;
+
+	fake_rtc_power_on_reset();
+	start();
+	CHECK_INT(rtc_write(SET_TIME), 0);
+	fake_rtc_half_second();
+	unsigned writes = fake_rtc_cnt_writes();
+	CHECK(hal_rtc_snapshot(&us));
+	CHECK(us == (uint64_t)SET_TIME * 1000000u + 500000u);
+	CHECK(fake_rtc_closed());
+	CHECK(fake_rtc_counting());
+	fake_rtc_supply_drop();
+	CHECK(!hal_rtc_snapshot(&us));
+	CHECK(fake_rtc_rtcbad());
+	CHECK_INT(fake_rtc_cnt_writes(), writes);
+	CHECK_INT(fake_rtc_alarm(), 0xffffad00);
+}
+
 int main(void) {
+	test_snapshot();
 	test_time_survives();
 	test_never_set();
 	test_rtcbad();

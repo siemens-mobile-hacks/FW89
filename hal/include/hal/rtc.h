@@ -33,5 +33,7 @@ enum hal_rtc_state {
 
 /* Reads the counter. Returns the state, or a negative errno if the RTC can't be accessed. */
 int hal_rtc_read(uint32_t *seconds);
+/* A running counter and its T14 fraction. Never restart an invalid clock. */
+bool hal_rtc_snapshot(uint64_t *us);
 /* Sets the counter and marks the time as set. Returns 0 or a negative errno. */
 int hal_rtc_write(uint32_t seconds);

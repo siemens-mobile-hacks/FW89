@@ -48,6 +48,7 @@ void hal_tpu_init(uint32_t ticks) {
 	TPU_OVERFLOW = ticks - 1u;
 	TPU_OFFSET = 0;
 	TPU_INT(0) = 0;
+	TPU_SRC(1) = MOD_SRC_CLRR;
 	TPU_SRC(0) = MOD_SRC_CLRR | MOD_SRC_SRE;
 }
 
