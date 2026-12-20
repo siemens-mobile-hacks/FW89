@@ -155,3 +155,27 @@ to release SAPI 3. The host test exposed a duplicate release there.
 transaction. After forwarding the request only local cleanup is needed.
 This is a Layer 23 integration issue. It occurs after the peer's CP-ACK
 and does not explain the missing RP acknowledgements during BTS restarts.
+
+### Interruption during a segmented delivery
+
+A local LAPDm release can leave a partial receive buffer. In gsm-next-sms3
+the BTS sent two 20-byte I frames before losing the link. On a fresh SAPI 3
+SABM the network retried with 20, 20 and 5 bytes. S75 sent CP-ACK and
+RP-ERROR cause 96. The MSC logged invalid mandatory information. The
+capture does not show the contents of the phone's reassembly buffer.
+
+SieGSM's `osmocom.lapd_suspend` test reproduces that sequence in the
+linked LAPD implementation. Before 55528a1, Layer 3 received the old
+prefix together with the retry. An accepted SABM now clears the partial
+message when it resets the sequence numbers. Ignored SABMs do not.
+The test checks the 45 delivered bytes after both a local release and a
+remote re-establishment. The existing suspension cases still check
+outstanding and fully acknowledged transmit buffers.
+
+For a two-way SMS test the MSC must mark the original database rows sent.
+After that, check that the most recent SAPI 3 link was released and normal
+service resumed before sending the reply. A retry may open a new link
+after an earlier idle indication. In gsm-next-sms5 the first delivery
+was acknowledged on retry, but the reverse send raced its release and
+failed with error 21. Both direct MM connection active to idle and wait
+for network command to idle occur in the captured serial logs.
