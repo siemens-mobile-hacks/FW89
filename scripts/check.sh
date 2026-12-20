@@ -325,6 +325,9 @@ emu_tests() {
 	# The microphone through audiod's capture (doc/audiod.md "Capture", D140): micfeed's 1 kHz tone,
 	# every 20 ms block for 10 s, the pitch and level, playback refused meanwhile
 	emu_test mic el71 '^(mic|FAIL|PASS)' test/emu/mic_test.py --no-build
+	# Video recording (D140): fw89 camera-record from the test pattern with micfeed's tone at both
+	# sizes, FW89's video player playing it with sound, FFmpeg decoding both files on the host
+	emu_test camera-record el71 '^(record|camera-record|player|host|1|3|FAIL|PASS)' test/emu/camera_record_test.py --no-build
 	# T5.4 player: every built-in sample from the idle screen against the host render, the Music
 	# walk against test/emu/<board>/goldens/player-*.png, a card's track
 	emu_test player 'el71 s75' '^(play|ui|card|lag|folder|open|0[1-6]-|FAIL|PASS)' test/emu/player_test.py --no-build

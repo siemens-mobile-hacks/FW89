@@ -1,0 +1,129 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+"""Video recording (D140) on the emulated EL71: `fw89 camera-record` records the Camera's
+pipeline (MPEG-4 Part 2 + AAC-LC in fragmented MP4 on the card) at 176x144 and 320x240 from the
+test pattern (the emulator has no camera: doc/emu-gaps/2026-12-19-camera-cif.md) with
+tools/emu/micfeed.py's 1 kHz tone as the microphone; FW89's video player then plays the first
+recording with its sound, and on the host FFmpeg decodes both files completely and finds the
+tone in their sound. Prints the frame rates and the recorder's CPU share in the emulator and
+estimated for the handset (the owner: the real ARM is 3 to 4 times slower)."""
+import argparse
+import os
+import re
+import shutil
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+import files_test
+import uidemo
+import video_test as v
+from flac_dsp_test import ROOT, run
+from mic_test import start_mic
+
+SECONDS = 6
+RECORD = re.compile(r'record: (\d+)x(\d+), (\d+) pictures \((\d+) key\) in (\d+) ms, busy (\d+) ms '
+                    r'\((\d+) %\), sound (-?\d+): (\d+) frames, silence (\d+), cut (\d+), '
+                    r'dropped (\d+); (\d+) bytes, (\d+) fragments: (-?\d+)')
+
+
+def host_check(path):
+    """FFmpeg decodes every frame of both tracks; the sound carries the 1 kHz tone."""
+    out = subprocess.run(['ffprobe', '-v', 'error', '-show_entries',
+                          'stream=codec_name,width,height,sample_rate,duration', '-of', 'csv=p=0',
+                          str(path)], check=True, capture_output=True, text=True).stdout.split()
+    subprocess.run(['ffmpeg', '-v', 'error', '-xerror', '-i', str(path), '-f', 'null', '-'],
+                   check=True, capture_output=True)
+    raw = subprocess.run(['ffmpeg', '-v', 'error', '-i', str(path), '-map', '0:a', '-f', 's16le',
+                          '-ac', '1', '-ar', '8000', '-'], check=True, capture_output=True).stdout
+    pcm = [int.from_bytes(raw[i:i + 2], 'little', signed=True) for i in range(0, len(raw), 2)]
+    body = pcm[len(pcm) // 4:len(pcm) * 3 // 4]
+    crossings = sum((a < 0) != (b < 0) for a, b in zip(body, body[1:]))
+    hz = crossings * 8000 / 2 / max(1, len(body))
+    print(f'host: {path.name}: {" ".join(out)}; sound {len(pcm) / 8000:.2f} s at {hz:.0f} Hz')
+    if not any(o.startswith('mpeg4') for o in out) or not any(o.startswith('aac') for o in out):
+        raise ValueError(f'{path.name}: streams {out}')
+    if abs(hz - 1000) > 30:
+        raise ValueError(f'{path.name}: the sound is not the 1 kHz tone ({hz:.0f} Hz)')
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    p.add_argument('--board', default='el71', choices=['el71'])
+    p.add_argument('--no-build', action='store_true')
+    p.add_argument('--name', default='camera-record')
+    a = p.parse_args()
+    base = os.getenv(f'FW89_FULLFLASH_{a.board.upper()}')
+    if not base or not shutil.which('ffmpeg'):
+        return 77
+    os.environ['PMB887X_MEMORY_TIMING'] = '1'
+    work = ROOT / f'build/{a.board}-debug' / Path(a.name).name
+    shutil.rmtree(work, ignore_errors=True)
+    (work / 'empty').mkdir(parents=True)
+    flash, card = work / 'flash.bin', work / 'card.img'
+    if not a.no_build:
+        run([sys.executable, ROOT / 'tools/fw89.py', 'build', '--board', a.board, '--debug'])
+    run([sys.executable, ROOT / 'tools/fw89.py', 'flash', '--debug', '--board', a.board,
+         '--base', Path(base).resolve(), '--out', flash])
+    v.make_card(card, work / 'empty')
+    log = ROOT / 'build/run' / a.name / 'serial.log'
+    feed = start_mic(a.name, a.board, flash, work / 'mic.wav', '--sdcard', card, '--wav')
+    played = None
+    try:
+        if not feed or not uidemo.emu_ok('wait', a.name, '--serial', r'fw89_main: ui -?\d+',
+                                         '--timeout', 240):
+            raise ValueError('boot failed')
+        if not uidemo.emu_ok('wait', a.name, '--serial', r'storaged: mounted /card', '--timeout',
+                             60) or not uidemo.boot_screen_gone(a.name):
+            raise ValueError('no card')
+        for size in (0, 1):
+            if not uidemo.emu_ok('serial', a.name, '--send',
+                                 f'fw89 camera-record {SECONDS} {size} test\r', '--expect',
+                                 r'camera-record: (PASS|FAIL)', '--timeout', 120):
+                raise ValueError(f'camera-record {size} did not finish')
+        player = v.Video(argparse.Namespace(board=a.board), a.name)
+        st = player.open('/card/Videos/VID_0001.mp4')
+        if st:
+            deadline = time.monotonic() + 30
+            while time.monotonic() < deadline and st and st['pos'] < 3000:
+                time.sleep(1)
+                st = player.state() or st
+            played = st
+        text = log.read_text(errors='replace')
+    finally:
+        uidemo.emu_ok('stop', a.name)
+        if feed:
+            feed.kill()
+    for line in text.splitlines():
+        if line.startswith(('record:', 'camera-record:')):
+            print(line.strip())
+    if 'camera-record: FAIL' in text or text.count('camera-record: PASS') != 2:
+        raise ValueError('a recording failed')
+    print(f'player: {played}')
+    if not played or played['err'] or not played['shown'] or not played['sound'] or \
+            played['pos'] < 3000:
+        raise ValueError('FW89 video player did not play the recording with sound')
+    for m in RECORD.finditer(text):
+        w, h, pics, _, ms, _, busy, sound, frames, silence, cut, dropped = map(int, m.groups()[:12])
+        fps = pics * 1000 / int(ms)
+        # The handset: busy time 3-4 times longer; frames/s follows until the 10 frames/s cap.
+        hand = [min(10.0, fps * 100 / max(1, busy * k)) if busy * k > 100 else fps for k in (4, 3)]
+        print(f'{w}x{h}: {fps:.1f} frames/s, recorder busy {busy} % of the emulator; handset '
+              f'(3-4x) about {hand[0]:.1f}-{hand[1]:.1f} frames/s; sound {sound}, '
+              f'{frames} AAC frames, silence {silence}, dropped {dropped}')
+        if sound or dropped or not frames:
+            raise ValueError(f'{w}x{h}: sound {sound}, dropped {dropped}')
+    out = work / 'card'
+    files_test.card_files(log.parent / 'sdcard.img', out)
+    for name in ('VID_0001.mp4', 'VID_0002.mp4'):
+        host_check(out / 'Videos' / name)
+    print('PASS')
+    return 0
+
+
+if __name__ == '__main__':
+    try:
+        sys.exit(main())
+    except (ValueError, KeyError, OSError, subprocess.CalledProcessError) as e:
+        sys.exit(f'FAIL {e}')

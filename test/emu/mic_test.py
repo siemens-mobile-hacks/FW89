@@ -15,14 +15,14 @@ import uidemo
 from flac_dsp_test import ROOT, run
 
 
-def start_mic(name, board, flash, mic):
+def start_mic(name, board, flash, mic, *extra):
     """Boots with the microphone fed from mic, which a micfeed process appends to; its Popen."""
     uidemo.emu_ok('stop', name)
     feed = subprocess.Popen([sys.executable, str(ROOT / 'tools/emu/micfeed.py'), str(mic),
                              '--rate', '8000', '--freq', '1000', '--level', '-12'],
                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     if not uidemo.emu_ok('start', name, '--device', f'siemens-{board}', '--flash', flash,
-                         '--serial', '--mic', mic):
+                         '--serial', '--mic', mic, *extra):
         feed.kill()
         return None
     return feed

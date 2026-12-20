@@ -41,5 +41,10 @@ int camera_picture(unsigned size, camera_picture_fn fn, void *ctx);
 /* One raw frame of camera_sizes[size]'s CIF mode with the register state (siecamera's
  * SCAMRAW1). Opens a session of its own if none is open. */
 int camera_dump(unsigned size, camera_write_fn write, void *ctx);
+/* A video frame: one preview frame (320x240, the CIF's format 2), lent to fn as its width x
+   height centre (both even, at most 320x240), then, if bgr is not NULL, converted to the preview
+   (as camera_frame). */
+int camera_video_frame(
+        unsigned width, unsigned height, camera_picture_fn fn, void *ctx, uint8_t *bgr);
 /* Ends the capture in progress and every later one with -ECANCELED until the last close. */
 void camera_abort(void);

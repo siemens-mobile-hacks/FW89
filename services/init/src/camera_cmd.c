@@ -24,6 +24,7 @@
 #include <siecamera.h>
 #include <platform/camera.h>
 #include <platform/paths.h>
+#include <fw89/system/camera.h>
 
 #include "debug_cmd.h"
 
@@ -321,7 +322,58 @@ static int bench_cmd(int argc, char *argv[]) {
 	return ret;
 }
 
+/* "fw89 camera-record SECONDS [SIZE] [test]": a recording to /card/Videos/VID_NNNN.mp4 (or
+   /data/Videos) through the Camera's pipeline, from the camera or the test pattern. */
+static int record_cmd(int argc, char *argv[]) {
+	unsigned seconds = argc > 1 ? (unsigned)strtoul(argv[1], NULL, 0) : 5;
+	unsigned size = argc > 2 ? (unsigned)strtoul(argv[2], NULL, 0) : 0;
+	bool test = argc > 3 && !strcmp(argv[3], "test");
+	char path[64];
+	int fd = -ENOENT;
+	static const char *const dirs[] = {"/card/Videos", "/data/Videos"};
+	for (unsigned d = 0; d < 2 && fd < 0; d++) {
+		mkdir(dirs[d], 0777);
+		for (unsigned i = 1; i < 10000; i++) {
+			snprintf(path, sizeof(path), "%s/VID_%04u.mp4", dirs[d], i);
+			fd = open(path, O_CREAT | O_EXCL | O_WRONLY, 0666);
+			if (fd >= 0 || errno != EEXIST)
+				break;
+		}
+		if (fd < 0)
+			fd = -errno;
+	}
+	if (fd < 0) {
+		printf("camera-record: FAIL %d creating a file\n", fd);
+		return fd;
+	}
+	bool camera = !test && !fw89_camera_open();
+	int ret = test || camera ? fw89_camera_record_start(size, fd, test ? FW89_RECORD_TEST : 0)
+	                         : -ENODEV;
+	uint64_t start = now_us();
+	while (!ret && now_us() - start < seconds * 1000000ull)
+		ret = fw89_camera_record_frame(NULL);
+	int sound = fw89_camera_record_sound();
+	uint32_t ms = 0, pictures = 0;
+	uint64_t bytes = 0;
+	fw89_camera_record_progress(&ms, &bytes, &pictures);
+	int stop = fw89_camera_record_stop();
+	if (!ret)
+		ret = stop;
+	if (camera)
+		fw89_camera_close();
+	if (close(fd) < 0 && !ret)
+		ret = -errno;
+	printf("camera-record: %s %u pictures in %lu ms (%lu.%lu frames/s), %lu bytes, sound %d\n",
+	        path, (unsigned)pictures, (unsigned long)ms,
+	        ms ? (unsigned long)(pictures * 1000ul / ms) : 0ul,
+	        ms ? (unsigned long)(pictures * 10000ul / ms % 10) : 0ul, (unsigned long)bytes, sound);
+	printf("camera-record: %s %d\n", ret ? "FAIL" : "PASS", ret);
+	return ret;
+}
+
 int camera_cmd(int argc, char *argv[]) {
+	if (argc >= 1 && !strcmp(argv[0], "camera-record"))
+		return record_cmd(argc, argv);
 	if (argc >= 1 && !strcmp(argv[0], "camera-dump"))
 		return dump_cmd(argc, argv);
 	return bench_cmd(argc, argv);

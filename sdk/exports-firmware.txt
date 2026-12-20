@@ -95,3 +95,9 @@ fw89_camera_size
 fw89_camera_still
 fw89_camera_abort
 fw89_camera_dump
+fw89_camera_video_size
+fw89_camera_record_start
+fw89_camera_record_frame
+fw89_camera_record_sound
+fw89_camera_record_progress
+fw89_camera_record_stop

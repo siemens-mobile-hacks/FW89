@@ -113,9 +113,19 @@ static void release(uint8_t *frame) {
 		hal_dma_free(frame);
 }
 
-int camera_frame(uint8_t *bgr) {
-	if (!bgr)
-		return -EINVAL;
+struct reader {
+	struct siecamera_image im;
+	uint8_t *work;
+};
+
+static void read_pair(void *ctx, unsigned p, uint8_t *y0, uint8_t *y1, uint8_t *cb, uint8_t *cr) {
+	struct reader *r = ctx;
+	siecamera_image_pair(&r->im, p, y0, y1, cb, cr, r->work);
+}
+
+/* The preview frame, then the part fn takes (if any), then the BGR preview (if bgr). */
+static int preview_frame(
+        unsigned width, unsigned height, camera_picture_fn fn, void *ctx, uint8_t *bgr) {
 	enter();
 	int ret = -EINVAL;
 	if (users) {
@@ -125,7 +135,16 @@ int camera_frame(uint8_t *bgr) {
 			preview = hal_dma_alloc(siecamera_frame_bytes(&g));
 		uint8_t *frame = preview;
 		ret = preview ? capture(&g, &frame) : -ENOMEM;
-		if (!ret) {
+		if (!ret && fn) {
+			struct reader r = {{{frame, g.width, g.height, camera->sensor->cr_first}, false,
+			                           (uint16_t)((g.width - width) / 2 & ~1u),
+			                           (uint16_t)((g.height - height) / 2 & ~1u), (uint16_t)width,
+			                           (uint16_t)height},
+			        malloc(SIECAMERA_IMAGE_WORK(g.width))};
+			ret = r.work ? fn(ctx, width, height, read_pair, &r) : -ENOMEM;
+			free(r.work);
+		}
+		if (!ret && bgr) {
 			struct siecamera_frame f = {frame, g.width, g.height, camera->sensor->cr_first};
 			uint8_t y0[CAMERA_WIDTH], y1[CAMERA_WIDTH], cb[CAMERA_WIDTH / 2], cr[CAMERA_WIDTH / 2];
 			for (unsigned p = 0; p < CAMERA_HEIGHT / 2; p++) {
@@ -140,14 +159,16 @@ int camera_frame(uint8_t *bgr) {
 	return ret;
 }
 
-struct reader {
-	struct siecamera_image im;
-	uint8_t *work;
-};
+int camera_frame(uint8_t *bgr) {
+	return bgr ? preview_frame(0, 0, NULL, NULL, bgr) : -EINVAL;
+}
 
-static void read_pair(void *ctx, unsigned p, uint8_t *y0, uint8_t *y1, uint8_t *cb, uint8_t *cr) {
-	struct reader *r = ctx;
-	siecamera_image_pair(&r->im, p, y0, y1, cb, cr, r->work);
+int camera_video_frame(
+        unsigned width, unsigned height, camera_picture_fn fn, void *ctx, uint8_t *bgr) {
+	if (!fn || !width || !height || width > CAMERA_WIDTH || height > CAMERA_HEIGHT || width % 2 ||
+	        height % 2)
+		return -EINVAL;
+	return preview_frame(width, height, fn, ctx, bgr);
 }
 
 int camera_picture(unsigned size, camera_picture_fn fn, void *ctx) {
