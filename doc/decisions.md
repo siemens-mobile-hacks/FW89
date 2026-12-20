@@ -5494,6 +5494,15 @@ word, the pill `T9Abc`. Where the stock is not known or FW89 already differs (ho
 Options, hold `1` to spell), FW89's keys stay. Where the stock and the owner's rules differ, the
 owner's win: the stock's short `#` cycles the case and T9 modes together.
 
+*Owner notes, 2026-12-19.* (1) Case change through hold `#` and its list: "Yes, as long as it
+matches stock". The list is now the stock guide's input variants in the order its short `#`
+steps through them, `abc`, `Abc`, `T9abc`, `T9Abc`, `123`, labelled as the pill shows them;
+choosing a T9 variant turns T9 on (and keeps it, as `#` does), a plain one turns it off, `123`
+leaves it. `ABC` left the list, as the stock has none; plain fields' multi-tap `#` keeps it.
+What the stock selects when the list opens is not known; FW89 selects the current variant
+(doc/ui/stock-t9.md). (2) The left softkey cycling the next-word suggestions: "Yes, cycle"
+(kept). (3) The Options T9 item setting the persistent switch: "Yes" (kept).
+
 ## D140. Video recording: MPEG-4 Part 2 and AAC-LC in fragmented MP4
 
 *Owner, 2026-12-19:* "Implement video recording too, analyze what stock does. And let's pick the best format"; "For container format use mp4 if feasible"; "Preferably do not use AMR for audio, it's low quality"; "uncompressed audio is not acceptable either". The stock's recorder ([camera hardware](hw/camera-stock.md), "Video recording") writes 3GP with H.263 at 176 × 144 and 15 frames/s and AMR-NB at 8 kHz, about 143 kbit/s together, through CamAE and the object server.

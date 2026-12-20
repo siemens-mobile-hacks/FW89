@@ -414,8 +414,11 @@ rules (D139, 2026-12-19): the left softkey changes the word and `#` turns T9 on 
   dictionary (also with learning off) and T9 goes on. Otherwise *Done* (*Cancel* in an empty
   editor). Centre always saves the text.
 - `#`: T9 on or off, kept for later editors. Without the language's dictionary it says
-  "Dictionary missing" and stays off. Hold `#`: the input modes (`Abc`, `abc`, `ABC`, `123`)
-  to choose from, as the stock lists them; this is where the case changes in a prose editor.
+  "Dictionary missing" and stays off. Hold `#`: the stock's input variants, `abc`, `Abc`,
+  `T9abc`, `T9Abc` and `123` (`абв`… in Russian), the current one selected; choosing one sets
+  the case and turns T9 on or off as its name says (`123` keeps T9 as it was). This is where the
+  case changes in a prose editor; it has no `ABC`, as the stock's list has none
+  ([stock-t9.md](stock-t9.md), "The input variants list").
 - `1`: space, which ends the word. At the end of the message, `>` marks a possible next word.
   Right accepts it with a space; *Next* shows the others. Typing a digit starts a fresh word.
   Try `4663` and *Next* for Good/Home, or `664237`, `1`, Right, Right in Russian for

@@ -499,33 +499,55 @@ static void set_prediction(struct ui_editor *e, bool on) {
 		ui_toast_show(ui_tr("t9.failed"), FW89_ICON_WARNING);
 }
 
+/* Hold #: the stock's input variants in the order its short # steps through them
+ * (doc/ui/stock-t9.md, fact 8). There is no ABC among them. */
+static const struct variant {
+	uint8_t mode; /* enum mt_mode */
+	bool t9;
+} variants[] = {
+        {MT_LOWER, false},
+        {MT_SENTENCE, false},
+        {MT_LOWER, true},
+        {MT_SENTENCE, true},
+        {MT_DIGITS, false},
+};
+#define VARIANTS (sizeof(variants) / sizeof(variants[0]))
+
 static void mode_chosen(fw89_screen *s, int choice) {
 	struct ui_editor *e = ed_of(s);
 	struct mt *m = &e->m;
-	if (choice < 0 || choice >= MT_MODE_COUNT || choice == m->mode)
+	if (choice < 0 || choice >= (int)VARIANTS)
 		return;
-	if (choice == MT_DIGITS)
+	const struct variant *v = &variants[choice];
+	if (v->mode != MT_DIGITS)
+		set_prediction(e, v->t9);
+	else if (m->mode != MT_DIGITS)
 		m->before_digits = m->mode;
-	m->mode = (uint8_t)choice;
+	m->mode = v->mode;
 	redraw(s);
 }
 
-/* Hold #: every input mode, as the stock lists them. */
 static void mode_menu(fw89_screen *s, struct ui_editor *e) {
-	const char *items[MT_MODE_COUNT];
-	uint8_t was = e->m.mode;
+	static char labels[VARIANTS][12];
+	const char *items[VARIANTS];
+	uint8_t was = e->m.mode, now = was == MT_UPPER ? MT_SENTENCE : was;
+	unsigned focus = 0;
 	mt_commit(&e->m);
 	if (HAS_T9 && e->t9) {
 		reset(e->t9);
 		e->t9->previous[0] = 0;
 	}
-	for (unsigned i = 0; i < MT_MODE_COUNT; i++) {
-		e->m.mode = (uint8_t)i;
-		items[i] = mt_mode_label(&e->m);
+	for (unsigned i = 0; i < VARIANTS; i++) {
+		e->m.mode = variants[i].mode;
+		snprintf(labels[i], sizeof(labels[i]), "%s%s", variants[i].t9 ? "T9" : "",
+		        mt_mode_label(&e->m));
+		items[i] = labels[i];
+		if (variants[i].mode == now && (now == MT_DIGITS || variants[i].t9 == (e->t9 != NULL)))
+			focus = i;
 	}
 	e->m.mode = was;
 	redraw(s);
-	fw89_sheet(s, ui_tr("edit.modes"), items, MT_MODE_COUNT, was, mode_chosen);
+	fw89_sheet(s, ui_tr("edit.modes"), items, VARIANTS, focus, mode_chosen);
 }
 
 enum {
