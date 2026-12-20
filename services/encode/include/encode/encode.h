@@ -2,7 +2,8 @@
 /*
  * FW89's picture and recording encoders (D138, D140): baseline JPEG, 24-bit BMP, MPEG-4 Part 2
  * Simple Profile, H.264 Constrained Baseline and fragmented MP4. No allocation, no static
- * state: the caller supplies the work memory. Pictures come from a source that hands out row
+ * state: the caller supplies the work memory (enc_m4v_init alone uses a static pointer while it
+ * runs, so two of them must not run at once). Pictures come from a source that hands out row
  * pairs, such as the camera's frames (platform/camera.h).
  */
 #pragma once
@@ -55,21 +56,24 @@ struct enc_m4v_stats {
 	bool key;
 };
 
-/* Work memory of an encoder for width x height pictures (multiples of 16): the state, two
-   pictures (the reference and the one being coded) and one macroblock row of the source;
-   2 x 115200 + about 20 KiB at 320 x 240. */
+/* Work memory of an encoder for width x height pictures (multiples of 16, at most CIF's 396
+   macroblocks): PacketVideo's encoder (third_party/codecs/pvm4venc) with its two padded pictures
+   and tables, and the picture being coded: 216 KiB at 176 x 144, 496 KiB at 320 x 240. */
 size_t enc_m4v_work(unsigned width, unsigned height);
+/* -EINVAL for a size it can't code, -ENOMEM if PacketVideo's setup fails. */
 int enc_m4v_init(void *work, unsigned width, unsigned height);
 /* The visual object sequence, visual object and video object layer headers (Simple Profile @
    Level 3, H.263 quantisation, no resync markers): the MP4's decoder configuration. Returns the
    length, at most ENC_M4V_CONFIG_MAX. */
 size_t enc_m4v_config(void *work, uint8_t *out);
 /*
- * Codes im (the encoder's size) as one VOP into out: an I-VOP when key or before the first, else
- * a P-VOP predicted from the last VOP coded. qp 1..31; time_ms is the picture's time (only its
- * second and millisecond go into the VOP). Returns the length, or -ENOSPC when it doesn't fit
- * in cap: the reference is unchanged then, so the picture can be coded again (with a larger qp
- * or as a key frame).
+ * Codes im (the encoder's size) as one VOP into out: an I-VOP when key, before the first or
+ * after -ENOSPC, else a P-VOP predicted from the last VOP coded. qp 1..31; time_ms is the
+ * picture's time (only its second and millisecond go into the VOP). A time closer to the last
+ * VOP's than a step of the encoder's frame-rate grid (9 ms at 176 x 144, 26 ms at 320 x 240, at
+ * most 34 ms) is moved up to that step. Returns the length, or -ENOSPC when it doesn't fit in
+ * cap: the picture can be coded again (with a larger qp), and that VOP is an I-VOP, so the
+ * stream stays decodable whatever was kept of the failed one.
  */
 long enc_m4v_vop(void *work, const struct enc_picture *im, uint32_t time_ms, bool key, unsigned qp,
         uint8_t *out, size_t cap, struct enc_m4v_stats *stats);
