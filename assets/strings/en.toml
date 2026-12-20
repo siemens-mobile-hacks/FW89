@@ -1230,3 +1230,26 @@ now = "Now"
 external = "External power"
 battery = "On battery"
 memory = "Not enough memory"
+
+[gallery]
+name = "Gallery"
+photos = "Photos"
+shots = "Screenshots"
+refresh = "Refresh"
+error = "Gallery unavailable"
+scan = "Finding images…"
+empty = "No images"
+open_failed = "Cannot open picture"
+
+[speeddial]
+name = "Speed dial"
+key = "Key"
+empty = "Unassigned"
+invalid = "Enter digits with an optional leading +."
+clear = "Clear assignment?"
+finish = "Finish editing first"
+
+[shot]
+saved = "Screenshot saved"
+failed = "Screenshot failed"
+hint = "Screenshot: switcher, then *"

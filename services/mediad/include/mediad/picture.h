@@ -25,6 +25,9 @@
 extern "C" {
 #endif
 
+/* Write packed top-down RGB565 rows as a lossless RGB PNG. The caller owns fd. */
+int pic_write_png(int fd, const uint16_t *pixels, unsigned w, unsigned h);
+
 enum pic_format {
 	PIC_UNKNOWN,
 	PIC_JPEG,
