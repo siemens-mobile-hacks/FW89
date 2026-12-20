@@ -119,10 +119,10 @@ def booted(phone, start, label):
 
 
 def full_path(board):
-    """Phone memory, Memory card (a phone with a slot: not the S68, whose bsp board has none, D69),
-    Rescan music, Erase drives."""
-    card = emu.sd_slot(f'siemens-{board}')
-    return ['center', 'hash', '6'] + ['down'] * (3 if card else 2) + ['center']
+    """Storage's last row: Up from the first, as the list wraps (ui/widgets/list.c), whatever rows
+    come before it (a card slot or not, D69; Screenshots, 97aac2fd). Erase drives is the last row
+    unless a cut format adds Finish format after it (apps/settings/settings.c, storage_rows)."""
+    return ['center', 'hash', '6', 'up', 'center']
 
 
 def open_erase(phone, keys):
