@@ -74,7 +74,7 @@ int main(int argc, char **argv) {
 	size_t asc_len = aacenc_config(e, asc);
 	struct enc_rec_config c = {.width = (uint16_t)w,
 	        .height = (uint16_t)h,
-	        .fps = 10,
+	        .fps = 15,
 	        .qp = 8,
 	        .key_ms = 2000,
 	        .rate = RATE,

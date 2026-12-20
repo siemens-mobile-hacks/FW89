@@ -142,6 +142,7 @@ static struct {
 	fw89_capture *mic;
 	struct aacenc *aac;
 	uint64_t next_us, last_us, start_us, busy_us;
+	uint64_t mic_first_us, mic_last_us, mic_samples; /* after the first block */
 	uint32_t fragments, frame;
 } rec;
 
@@ -167,6 +168,11 @@ static int drain_sound(void) {
 			rec.sound = (int)n;
 			break;
 		}
+		if (!rec.mic_first_us)
+			rec.mic_first_us = t;
+		else
+			rec.mic_samples += (uint64_t)n;
+		rec.mic_last_us = t;
 		int ret = enc_rec_sound(rec.r, pcm, (size_t)n, t);
 		if (ret)
 			return ret;
@@ -194,8 +200,8 @@ static int encode_frame(
 }
 
 /* The test pattern: a texture panning a pel a frame and a box crossing it. */
-static void test_pair(void *ctx, unsigned p, uint8_t *y0, uint8_t *y1, uint8_t *cb, uint8_t *cr) {
-	unsigned f = *(const unsigned *)ctx, w = video_sizes[rec.size][0];
+static void pattern_pair(unsigned f, unsigned w, unsigned p, uint8_t *y0, uint8_t *y1,
+        uint8_t *cb, uint8_t *cr) {
 	for (unsigned x = 0; x < w; x++) {
 		unsigned u = x + f, box = (f * 4) % w;
 		bool in = x >= box && x < box + 32 && p >= 20 && p < 36;
@@ -206,6 +212,15 @@ static void test_pair(void *ctx, unsigned p, uint8_t *y0, uint8_t *y1, uint8_t *
 		cb[x] = (uint8_t)(128 + (int)((x + f / 2) % 40) - 20);
 		cr[x] = (uint8_t)(128 + (int)(p % 32) - 16);
 	}
+}
+
+static void test_pair(void *ctx, unsigned p, uint8_t *y0, uint8_t *y1, uint8_t *cb, uint8_t *cr) {
+	pattern_pair(*(const unsigned *)ctx, video_sizes[rec.size][0], p, y0, y1, cb, cr);
+}
+
+static void test_preview_pair(
+        void *ctx, unsigned p, uint8_t *y0, uint8_t *y1, uint8_t *cb, uint8_t *cr) {
+	pattern_pair(*(const unsigned *)ctx, FW89_CAMERA_WIDTH, p, y0, y1, cb, cr);
 }
 
 int fw89_camera_video_size(unsigned index, unsigned *width, unsigned *height) {
@@ -296,7 +311,7 @@ int fw89_camera_record_frame(uint8_t *bgr) {
 		rec.last_us = mono_us();
 		ret = enc_rec_picture(rec.r, &im, rec.last_us);
 		if (!ret && bgr)
-			memset(bgr, 0x40, FW89_CAMERA_BYTES);
+			camera_bgr(test_preview_pair, &f, bgr);
 	} else {
 		ret = camera_video_frame(video_sizes[rec.size][0], video_sizes[rec.size][1],
 		        encode_frame, NULL, bgr);
@@ -344,13 +359,15 @@ int fw89_camera_record_stop(void) {
 	enc_rec_get_stats(rec.r, &st);
 	uint64_t span = mono_us() - rec.start_us;
 	printf("record: %ux%u, %lu pictures (%lu key) in %lu ms, busy %lu ms (%lu %%), sound %d: %lu "
-	       "frames, silence %lu, cut %lu, dropped %lu; %lu bytes, %lu fragments: %d\n",
+	       "frames, silence %lu, cut %lu, dropped %lu, mic %lu samples in %lu ms; %lu bytes, %lu "
+	       "fragments: %d\n",
 	        video_sizes[rec.size][0], video_sizes[rec.size][1], (unsigned long)st.pictures,
 	        (unsigned long)st.keys, (unsigned long)(span / 1000), (unsigned long)(rec.busy_us / 1000),
 	        (unsigned long)(span ? rec.busy_us * 100 / span : 0), rec.sound,
 	        (unsigned long)st.sound_frames, (unsigned long)st.silence, (unsigned long)st.cut,
 	        (unsigned long)(rec.mic ? fw89_audio_capture_dropped(rec.mic) : 0),
-	        (unsigned long)st.bytes, (unsigned long)st.fragments, ret);
+	        (unsigned long)rec.mic_samples,
+	        (unsigned long)((rec.mic_last_us - rec.mic_first_us) / 1000u), (unsigned long)st.bytes, (unsigned long)st.fragments, ret);
 	record_free();
 	return ret;
 }

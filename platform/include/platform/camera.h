@@ -42,6 +42,10 @@ int camera_picture(unsigned size, camera_picture_fn fn, void *ctx);
  * SCAMRAW1); size CAMERA_SIZES: the stock's recording row, 176x144 in the CIF's format 4 (its
  * layout unknown, doc/hw/camera-stock.md). Opens a session of its own if none is open. */
 int camera_dump(unsigned size, camera_write_fn write, void *ctx);
+/* The preview (camera_frame's BGR rows, bottom up) from CAMERA_WIDTH x CAMERA_HEIGHT row pairs:
+   the camera's own conversion, for a picture that does not come from it (a recording's test). */
+void camera_bgr(camera_pair_fn pair, void *ctx, uint8_t *bgr);
+
 /* A video frame: one preview frame (320x240, the CIF's format 2), lent to fn as its width x
    height centre (both even, at most 320x240), then, if bgr is not NULL, converted to the preview
    (as camera_frame). */
