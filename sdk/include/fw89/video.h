@@ -106,6 +106,10 @@ bool fw89_video_frame(fw89_video *v, uint16_t *px, int stride, uint32_t *seq);
  * Call it instead of fw89_video_frame only while the app draws nothing over the picture.
  */
 int fw89_video_frame_direct(fw89_video *v, fw89_screen *s, fw89_el el, int x, int y, uint32_t *seq);
+/* 0.56. Same contract, using ordinary RGB565 panel writes only. Does not
+   require or enable YUV conversion. Fall back to fw89_video_frame on -1. */
+int fw89_video_frame_rgb_direct(
+        fw89_video *v, fw89_screen *s, fw89_el el, int x, int y, uint32_t *seq);
 void fw89_video_stats(fw89_video *v, struct fw89_video_stats *out);
 
 /*

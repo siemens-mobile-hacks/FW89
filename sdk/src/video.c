@@ -164,23 +164,24 @@ struct direct_to {
 	fw89_screen *s;
 	fw89_el el;
 	int x, y;
-	bool direct;
+	enum sdk_video_path path;
 };
 
 static int send_direct(void *ctx, const void *px, int w, int h, bool vuy) {
 	struct direct_to *d = ctx;
-	return sdk_ui_direct_video(d->s, d->el, d->x, d->y, w, h, px, vuy, d->direct);
+	return sdk_ui_direct_video(d->s, d->el, d->x, d->y, w, h, px, vuy, d->path);
 }
 
-int fw89_video_frame_direct(
-        fw89_video *w, fw89_screen *s, fw89_el el, int x, int y, uint32_t *seq) {
-	struct direct_to d = {s, el, x, y, w->direct};
+static int frame_direct(fw89_video *w, fw89_screen *s, fw89_el el, int x, int y, uint32_t *seq,
+        enum sdk_video_path path) {
+	struct direct_to d = {s, el, x, y, path};
 	int vw, vh, r = -EPERM;
 
 	w->asked = true;
 	video_view_size(w->v, &vw, &vh);
-	bool ok = vw > 0 && sdk_ui_direct_video(s, el, x, y, vw, vh, NULL, true, w->direct) == 0;
-	video_set_vuy(w->v, ok);
+	bool yuv = path != SDK_VIDEO_RGB;
+	bool ok = vw > 0 && sdk_ui_direct_video(s, el, x, y, vw, vh, NULL, yuv, path) == 0;
+	video_set_vuy(w->v, ok && yuv);
 	if (ok)
 		r = video_frame_direct(w->v, seq, send_direct, &d);
 	if (r >= 0) {
@@ -192,6 +193,16 @@ int fw89_video_frame_direct(
 	if (w->stale)
 		*seq = ~*seq;
 	return -1;
+}
+
+int fw89_video_frame_direct(
+        fw89_video *w, fw89_screen *s, fw89_el el, int x, int y, uint32_t *seq) {
+	return frame_direct(w, s, el, x, y, seq, w->direct ? SDK_VIDEO_YUV : SDK_VIDEO_DEFAULT);
+}
+
+int fw89_video_frame_rgb_direct(
+        fw89_video *w, fw89_screen *s, fw89_el el, int x, int y, uint32_t *seq) {
+	return frame_direct(w, s, el, x, y, seq, SDK_VIDEO_RGB);
 }
 
 void fw89_video_stats(fw89_video *w, struct fw89_video_stats *out) {

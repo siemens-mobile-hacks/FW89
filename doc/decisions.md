@@ -2334,6 +2334,9 @@ changes. S75 also offers a session-only *Direct LCD (test)* switch with the exis
 visibility checks and software fallback. Leave it off by default pending physical panel
 checks. On slower phones, a session-only *Compact view* (key 0) limits the display work
 independently of decoder support. Preserve the default fitted view and the original file.
+In Compact view on S75, lend the engine's RGB565 buffer to the ordinary panel flush
+while unobscured. This uses the same visibility checks and fallback as direct YUV
+without enabling the experimental colour conversion.
 See [measurements and tradeoffs](spikes/2026-12-19-video-speed.md).
 
 **Memory** (owner, 2026-12-11: a tighter estimate, so that more videos open instead of "Video too

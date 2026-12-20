@@ -8,6 +8,7 @@ from pathlib import Path
 
 # Long side, frame rate, alignment, pixel format, encoder options.
 PRESETS = {
+    'lite': (96, 8, 4, 'rgb555le', ['msvideo1']),
     'phone': (128, 10, 4, 'rgb555le', ['msvideo1']),
     'mpeg4': (160, 25, 2, 'yuv420p', ['mpeg4', '-q:v', '5', '-bf', '0']),
     'h264': (160, 15, 2, 'yuv420p', ['libx264', '-profile:v', 'baseline', '-crf', '24',
@@ -17,8 +18,12 @@ PRESETS = {
 }
 
 
-def convert(source, output, preset):
+def convert(source, output, preset, audio=None):
     side, fps, align, pix, codec = PRESETS[preset]
+    if audio is None:
+        audio = 'ima' if preset == 'lite' else 'aac'
+    sound = ['aac', '-b:a', '48k'] if audio == 'aac' else ['adpcm_ima_wav']
+
     # Use display aspect after autorotation, including non-square source pixels.
     def dimension(ratio):
         return f"'max({align},round(min(1,{ratio})*{side // align})*{align})'"
@@ -28,7 +33,7 @@ def convert(source, output, preset):
     subprocess.run(['ffmpeg', '-nostdin', '-n', '-hide_banner', '-loglevel', 'error',
                     '-i', str(source.resolve()), '-map', '0:V:0', '-map', '0:a:0?',
                     '-vf', filters, '-threads:v', '1', '-c:v', *codec, '-g', str(fps),
-                    '-c:a', 'aac', '-ac', '1', '-ar', '32000', '-b:a', '48k',
+                    '-c:a', *sound, '-ac', '1', '-ar', '32000',
                     '-f', 'matroska', str(output.resolve())], check=True)
 
 
@@ -37,14 +42,16 @@ def main():
     parser.add_argument('source', type=Path)
     parser.add_argument('output', type=Path, help='new .mkv file')
     parser.add_argument('--preset', choices=PRESETS, default='mpeg4',
-                        help='phone targets slower ARM playback at 128 pixels and 10 fps')
+                        help='phone uses 128 pixels at 10 fps, lite uses 96 pixels at 8 fps')
+    parser.add_argument('--audio', choices=('aac', 'ima'),
+                        help='override mono audio (lite uses IMA ADPCM, others use AAC)')
     args = parser.parse_args()
     if args.output.suffix.lower() != '.mkv':
         parser.error('output must end in .mkv')
     if args.output.exists() or args.output.is_symlink():
         parser.error('output already exists')
     try:
-        convert(args.source, args.output, args.preset)
+        convert(args.source, args.output, args.preset, args.audio)
     except FileNotFoundError:
         parser.exit(1, 'ffmpeg is required on PATH\n')
     except subprocess.CalledProcessError:

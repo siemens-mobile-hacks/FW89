@@ -280,6 +280,78 @@ python3 test/emu/video_bench.py --board el71 --name phone-el71 --no-build --comp
 python3 test/emu/video_bench.py --board s75 --name phone-s75 --no-build --compact --direct --phone-set
 ```
 
+## Fourth round
+
+The S75 player in Compact view now lends an unobscured RGB565 frame to the normal
+panel flush. The SDK checks the image bounds, clipping, front screen, animations
+and covering elements. It rejects a queued VUY frame on this path. When the UI
+needs the picture again, it copies the newest pixels even if the sequence number
+did not change. In `video_test.py --only modes`, S75 displayed 83 frames directly
+and composed 36 frames with the controls visible. The global YUV switch stayed
+off and the RGB test recorded zero VUY frames.
+
+**Native Microsoft Video 1 conversion.** Read eight aligned RGB555 pixel pairs
+before expanding green and storing RGB565. The existing loop handles remaining
+pairs. Run the third-round instruction test with `rgb555` and equal source and
+destination widths against edbc8de9. The host test covers a 20-pixel row, including
+the tail, padding and a misaligned destination.
+
+| Native size | ARM instructions before | After | Change |
+|---|---:|---:|---:|
+| 128 × 96 | 93,551 | 59,855 | −36% |
+| 160 × 120 | 145,727 | 92,567 | −36% |
+| 320 × 240 | 579,407 | 362,687 | −37% |
+
+These figures cover conversion only. Trials with paired colour stores in the
+decoder itself and with skipping runs of unchanged blocks produced mixed results.
+The FFmpeg sources stay unchanged.
+
+**S75 codec comparison.** The same compact view and smooth preference on the
+previous debug flash (edbc8de9) and this build, in order, without the experimental
+display switch. Each cell gives UI presentations / busy CPU. The first four inputs
+have 200 pictures each and the last has 80. Small differences are subject to run
+variation. H.264 went from 16.55 to 20.00 displayed fps here but still used 93% CPU.
+
+| Source | Previous | Updated |
+|---|---:|---:|
+| MPEG-4 Part 2 320 × 240 | 185 / 95% | 193 / 88% |
+| MJPEG 320 × 240 | 193 / 87% | 196 / 80% |
+| VP8 160 × 120 | 194 / 91% | 194 / 86% |
+| H.264 Baseline 160 × 120 | 136 / 94% | 162 / 93% |
+| Microsoft Video 1 128 × 96 | 79 / 33% | 79 / 29% |
+
+**Converted files.** Convert the same eight-second `hevc320.mkv` with
+`tools/video/convert.py`. Play a warm-up clip first, then the outputs twice in
+Compact view with default panel settings. For the two 128 × 96 encodes play
+AAC, IMA, IMA, AAC in order. The 96 × 72 comparison used its own boot and
+warm-up. Both audio formats were mono at 32 kHz. Each cell gives the two
+whole-phone busy percentages. The smaller picture and lower rate together
+let lite reach the 25% target in these runs. The extra IMA audio bytes make
+its file larger than phone with AAC.
+
+| Converter options | Picture | File | EL71 | S75 |
+|---|---|---:|---:|---:|
+| `--preset phone` | 128 × 96 at 10 fps | 239 KiB | 28%, 28% | 29%, 30% |
+| `--preset phone --audio ima` | 128 × 96 at 10 fps | 317 KiB | 27%, 25% | 28%, 27% |
+| `--preset lite` | 96 × 72 at 8 fps | 252 KiB | 25%, 25% | 24%, 25% |
+
+The lite runs displayed 62 and 63 out of 64 frames on EL71 and 63 twice on S75.
+The converted clips reported zero DSP PCM underruns with continuous 440 Hz
+tone in 20 ms windows between onset and fade. The 128 × 96 AAC warm-up clip
+used 35–38% CPU. These short runs give no guarantee about cold starts, complex
+scenes or sustained playback on a physical phone.
+
+For a direct comparison using the benchmark's synthetic inputs, the updated
+`--phone-set` adds two IMA clips to the six AAC clips. To rerun the S75 codec
+comparison and a short phone preset comparison, use
+
+```sh
+python3 test/emu/video_bench.py --board s75 --name compact-codecs --no-build --compact --smooth \
+  --clips mp4v320.mkv,mjpeg320.mkv,vp8160.mkv,avc160.mkv,p128-10.mkv
+python3 test/emu/video_bench.py --board el71 --name compact-phone --no-build --compact \
+  --clips p128-12.mkv,p128-10.mkv,p128-10-ima.mkv,p96-8-ima.mkv
+```
+
 ## Reproduction
 
 All 80 original plays ended normally with zero reported DSP PCM underruns. The

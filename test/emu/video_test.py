@@ -348,7 +348,25 @@ class Video:
             return self.fail('mode: no direct VUY transfer')
         if self.a.board == 's75':
             mode(' direct off', 1, 0, 1)
-        mode(' smooth off', 0, 0, 0)
+        if not mode(' smooth off', 0, 0, 0) or self.a.board != 's75':
+            return
+
+        # The clock covers some compact frames at first. Once it hides, use
+        # normal RGB565 writes even for limited-range MPEG-4 with YUV off.
+        self.send('video cue /card/Videos/mode.mp4')
+        if not mode(' compact on', 0, 0, 0, 1):
+            return
+        self.send('video play')
+        if not uidemo.emu_ok('wait', self.name, '--serial',
+                             r'video summary: end [^\n]*vuy=0 rgb=[1-9][^\n]*\n', '--timeout', 90):
+            return self.fail('mode: no RGB-only presentation')
+        log = (ROOT / 'build/run' / self.name / 'serial.log').read_text(errors='replace')
+        summary = re.findall(r'video summary: end [^\n]*', log)[-1]
+        print(f'mode: {summary}', flush=True)
+        if not re.search(r'\bcopied=[1-9]', summary) or 'gfx-rgb: on' not in log:
+            return self.fail('mode: expected both composed and direct RGB frames')
+        if not self.run.cmd('gfx-proto', r'gfx-proto: [^\n]*\byuv=off\b', 10):
+            return self.fail('mode: RGB path changed the global YUV switch')
 
     def cardloss(self):
         """The S75 owner's card drop: a minute-long clip read from /card, then the card stops

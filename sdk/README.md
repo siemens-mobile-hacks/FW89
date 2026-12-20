@@ -266,6 +266,9 @@ something, the major; `sdk/README.md` lists what each version added.
 - **0.39** adds `fw89_has_card_slot()` for distinguishing an empty slot from a phone without one.
 - **0.53** adds the microphone: `fw89_audio_capture_start`, `_read`, `_dropped` and `_stop`
   (`fw89/audio.h`, doc/audiod.md "Capture").
+- **0.56** adds `fw89_video_frame_rgb_direct` in `fw89/video.h`. Send an unobscured
+  frame in the panel's normal RGB565 format without enabling YUV. The caller must
+  fall back to `fw89_video_frame` when the function returns −1.
 - **0.55** adds `fw89_video_open_ex` and `fw89_video_can_smooth` in `fw89/video.h`.
   `FW89_VIDEO_SMOOTH` allows a smaller decode size and `FW89_VIDEO_DIRECT` enables
   experimental direct display on S75 for this handle. The original open call uses zero flags.

@@ -635,8 +635,10 @@ static bool pic_alone(struct player *p) {
 
 static int pull(struct player *p) {
 	if (pic_alone(p)) {
-		int r = fw89_video_frame_direct(
-		        p->fv, p->s, p->img, (p->box_w - p->pw) / 2, (p->box_h - p->ph) / 2, &p->seq);
+		int x = (p->box_w - p->pw) / 2, y = (p->box_h - p->ph) / 2;
+		bool rgb = p->s75 && p->compact && !(p->flags & FW89_VIDEO_DIRECT);
+		int r = rgb ? fw89_video_frame_rgb_direct(p->fv, p->s, p->img, x, y, &p->seq)
+		            : fw89_video_frame_direct(p->fv, p->s, p->img, x, y, &p->seq);
 		if (r >= 0)
 			return r ? 2 : 0;
 	}

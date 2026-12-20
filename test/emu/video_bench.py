@@ -25,7 +25,7 @@ The PC is the one QEMU last stored, so it is resolved to functions only (doc/vid
 --full plays in full screen (# key: the picture turned a quarter on the EL71).
 --smooth requests lower-resolution decoding where possible.
 --speed-set uses the matched 320 and 160 wide clips from doc/spikes/2026-12-19-video-speed.md.
---phone-set compares six small Microsoft Video 1 encodes with mono AAC.
+--phone-set compares small Microsoft Video 1 encodes with mono AAC and IMA ADPCM.
 --direct enables the S75 player's experimental direct display for this session.
 --dsp-decoders N boots with `audio.dsp_decoders = N` (/data/fw89var/fw89-test.cfg): 0 keeps the
 soundtrack on the ARM, for the DSP's share of the busy time (D108, D122).
@@ -116,6 +116,10 @@ PHONE_CLIPS = {
                        TONE, 32000, ['-c:a', 'aac', '-ac', '1', '-b:a', '48k'])
     for w, fps in [(128, 12), (128, 10), (128, 8), (96, 10), (96, 8), (160, 12)]
 }
+for width, rate in [(128, 10), (96, 8)]:
+    size, fps, enc, tone, sr, _ = PHONE_CLIPS[f'p{width}-{rate}.mkv']
+    PHONE_CLIPS[f'p{width}-{rate}-ima.mkv'] = (
+        size, fps, enc, tone, sr, ['-c:a', 'adpcm_ima_wav', '-ac', '1'])
 
 
 def recipe(name):

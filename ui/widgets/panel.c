@@ -683,9 +683,10 @@ static bool direct(fw89_screen *s, struct ui_el *e, int y, int h) {
 /* The DIF takes RGB565 or converts VUY for an unobscured video rectangle. */
 static int direct_video(
         fw89_screen *s, struct ui_el *e, int x, int y, int w, int h, const void *px, bool vuy,
-        bool direct) {
+        enum sdk_video_path path) {
 	lv_area_t a;
-	const char *why = direct || gfx_proto_on(GFX_P_YUV) ? direct_fails(s, e, x, y, w, h, &a) : "off";
+	bool enabled = path != SDK_VIDEO_DEFAULT || gfx_proto_on(GFX_P_YUV);
+	const char *why = enabled ? direct_fails(s, e, x, y, w, h, &a) : "off";
 	uint32_t t0 = GFX_NOW();
 	if (!why && px) {
 		int r = vuy ? ui_port_direct_vuy(a.x1, a.y1, a.x2, a.y2, px)
@@ -694,11 +695,12 @@ static int direct_video(
 			why = "flush";
 	}
 #if FW89_DEBUG
-	static const char *said = "unreported";
-	if (why != said && (why || px))
-		printf("gfx-yuv: %s\n", why ? why : "on");
+	static const char *said[2] = {"unreported", "unreported"};
+	int rgb = path == SDK_VIDEO_RGB;
+	if (why != said[rgb] && (why || px))
+		printf("gfx-%s: %s\n", rgb ? "rgb" : "yuv", why ? why : "on");
 	if (why || px)
-		said = why;
+		said[rgb] = why;
 #endif
 	if (why)
 		return -EPERM;
@@ -708,16 +710,18 @@ static int direct_video(
 }
 #endif
 
-int sdk_ui_direct_video(
-        fw89_screen *s, fw89_el el, int x, int y, int w, int h, const void *px, bool vuy, bool direct) {
+int sdk_ui_direct_video(fw89_screen *s, fw89_el el, int x, int y, int w, int h, const void *px,
+        bool vuy, enum sdk_video_path path) {
+	/* A previous view can still have a VUY picture queued. */
+	if (vuy && path == SDK_VIDEO_RGB)
+		return -EAGAIN;
 	struct ui_el *e = el_get(s, el);
 	if (!e || e->kind != UI_EL_IMAGE || !e->obj || x < 0 || y < 0 || w <= 0 || h <= 0 ||
 	        x + w > e->w || y + h > e->h)
 		return -EINVAL;
 #ifdef __NuttX__
-	return direct_video(s, e, x, y, w, h, px, vuy, direct);
+	return direct_video(s, e, x, y, w, h, px, vuy, path);
 #else
-	(void)direct;
 	(void)px;
 	(void)vuy;
 	return -ENOTSUP;

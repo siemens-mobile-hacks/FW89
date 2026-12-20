@@ -22,8 +22,17 @@ rotation and leaves the decoder, sound and playback position alone.
 
 The phone preset uses Microsoft Video 1 with a 128-pixel long side and mono AAC.
 Expect visible 4 × 4 blocks and less fine detail. It targets the phone's slower ARM.
-The [CPU measurements](spikes/2026-12-19-video-speed.md#third-round) explain
-where even this preset may exceed the available time.
+For a lower CPU budget, try **lite** with Compact view. It uses a 96-pixel long
+side, 8 fps and 32 kHz mono IMA ADPCM. For 4:3 video this gives 96 × 72.
+
+```sh
+python3 tools/video/convert.py --preset lite input.mp4 lite.mkv
+```
+
+To keep the 128-pixel picture and try just the audio change, add `--audio ima`
+to the phone command. IMA ADPCM costs about 16 KiB/s for sound compared with
+about 6 KiB/s for AAC. The [CPU measurements](spikes/2026-12-19-video-speed.md#fourth-round)
+show the tradeoff on each board.
 
 Choose **Options → Smoother video** to trade picture detail for fewer missed frames.
 The player remembers this choice. **Full detail** restores the normal screen-based policy.
@@ -33,9 +42,12 @@ scales that picture to the same view. Info shows when reduction is active. Chang
 decode size keeps the view and play or pause state and can jump back to the previous
 keyframe. Changing the preference on a clip that cannot benefit leaves playback alone.
 
-On S75, **Direct LCD (test)** enables direct writes for unobscured frames until the
-player closes. Choose **Normal display** to turn it off. This is experimental pending
-physical panel checks. It leaves the global display settings alone.
+On S75, Compact view can send an unobscured RGB565 picture in one transfer using
+the panel's normal colour format. The player draws through the UI when a control
+or overlay covers the picture. **Direct LCD (test)** separately allows the display
+to convert YUV until the player closes. Choose **Normal display** to turn that
+experiment off. It leaves the global display settings alone. Physical panel checks
+are still pending.
 
 For H.264, HEVC and VP8 the decoder lacks this size control. To prepare a smaller
 file on a computer with FFmpeg installed, run
@@ -48,8 +60,9 @@ The default is MPEG-4 Part 2 at 25 fps with a 160-pixel long side. For H.264 use
 `--preset h264` (Baseline at 15 fps). Other options are `--preset mjpeg` (25 fps) or
 `--preset msvideo1` (320-pixel long side at 25 fps, fast to decode but much larger).
 The converter keeps the display aspect ratio within encoder alignment limits, takes
-the first video and optional first audio track, and encodes audio as mono 32 kHz AAC
-at 48 kbit/s. Give it a new .mkv path. It refuses to replace existing files.
+the first video and optional first audio track, and encodes mono 32 kHz audio.
+The default is 48 kbit/s AAC except for lite. Use `--audio aac` or `--audio ima`
+to override it. Give the converter a new .mkv path. It refuses to replace existing files.
 
 See the [EL71 and S75 measurements](spikes/2026-12-19-video-speed.md) for the source
 recipes, the H.264 compiler changes, VP8 SDRAM cost and RGB555 scaling results.

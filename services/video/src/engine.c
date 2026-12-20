@@ -2454,9 +2454,10 @@ int video_frame_direct(struct video *v, uint32_t *seq,
 		pthread_mutex_unlock(&v->mu);
 		return 0;
 	}
-	/* Full-range pictures already have a converted RGB565 buffer. Lend
-	   that frame directly, keeping its levels out of the DIF matrix. */
-	if (!v->ready.vuy && !v->ready.full_range && v->vc->codec_id != AV_CODEC_ID_MSVIDEO1 &&
+	/* An RGB-only caller can borrow any converted picture. While changing
+	   to VUY, composite the previous limited-range RGB frame as before. */
+	if (v->want_vuy && !v->ready.vuy && !v->ready.full_range &&
+	        v->vc->codec_id != AV_CODEC_ID_MSVIDEO1 &&
 	        v->vc->codec_id != AV_CODEC_ID_MJPEG) {
 		pthread_mutex_unlock(&v->mu);
 		return -EAGAIN;

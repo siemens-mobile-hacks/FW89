@@ -159,10 +159,23 @@ void vscale_rgb555(const struct vscale_map *m, const struct vscale_src *s, uint1
 		for (int y = 0; y < m->dh; y++) {
 			const pair *in = (const pair *)(src + y * s->y_stride);
 			pair *out = (pair *)(dst + y * stride);
-			for (int x = 0; x < m->dw / 2; x++) {
-				uint32_t c = in[x];
-				out[x] = rgb555_pair(c);
+			/* One 32-byte cache line. Load ahead of the shifts to keep
+			   the ARM926 busy while the next words arrive. */
+			int x = 0;
+			for (; x + 8 <= m->dw / 2; x += 8) {
+				uint32_t a = in[x], b = in[x + 1], c = in[x + 2], d = in[x + 3];
+				uint32_t e = in[x + 4], f = in[x + 5], g = in[x + 6], h = in[x + 7];
+				out[x] = rgb555_pair(a);
+				out[x + 1] = rgb555_pair(b);
+				out[x + 2] = rgb555_pair(c);
+				out[x + 3] = rgb555_pair(d);
+				out[x + 4] = rgb555_pair(e);
+				out[x + 5] = rgb555_pair(f);
+				out[x + 6] = rgb555_pair(g);
+				out[x + 7] = rgb555_pair(h);
 			}
+			for (; x < m->dw / 2; x++)
+				out[x] = rgb555_pair(in[x]);
 		}
 		return;
 	}
