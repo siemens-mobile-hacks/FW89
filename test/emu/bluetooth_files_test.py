@@ -9,6 +9,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 from bluetooth_test import check_screen
@@ -179,7 +180,8 @@ class PC(Nap):
             endpoint = '04' if audio == 'sbc' else '08'
             self.send(self.av, bytes.fromhex('1002' + endpoint))
             caps = self.recv(65)
-            config = '01000706000021150223' if audio == 'sbc' else '01000708000280010401f400'
+            # Like PipeWire, select 48 kHz SBC for the 44.1 kHz source file.
+            config = '01000706000011150223' if audio == 'sbc' else '01000708000280010401f400'
             assert caps[:8] == bytes.fromhex('1202' + config[:12])
             self.send(self.av, bytes.fromhex('2003' + endpoint + '0c' + config))
             assert self.recv(65) == bytes.fromhex('2203')
@@ -299,37 +301,55 @@ def name(value):
     return hdr(1, (value + '\0').encode('utf-16-be'))
 
 
-def listen(phone, pc, codec):
+def listen(phone, pc, codec, seconds, rate=44100):
+    offset = phone.size()
     assert emu_ok('serial', phone.name, '--send', 'fw89 audio play /data/tone.wav\r',
                   '--expect', 'audio: play 0', '--timeout', 10)
     data = bytearray()
     frame = bytearray()
     timestamp = seq = 0
-    while timestamp < 22050:
+    arrivals = []
+    while timestamp < seconds * rate:
         packet = pc.recv(66)
+        arrivals.append(time.monotonic())
         assert packet[0] == 128 and packet[1] & 127 == 96
         assert struct.unpack_from('>HI', packet, 2) == (seq, timestamp)
         seq += 1
         if codec == 'sbc':
-            assert packet[12:14] == bytes.fromhex('019c')
+            count = packet[12]
+            assert 1 <= count <= 3
+            size, remainder = divmod(len(packet) - 13, count)
+            assert not remainder and size > 0 and packet[13::size] == b'\x9c' * count
             data.extend(packet[13:])
-            timestamp += 128
+            timestamp += count * 128
         else:
             frame.extend(packet[12:])
             if packet[1] & 128:
                 data.extend(b'\x56' + be(0xe000 | len(frame)) + frame)
                 frame.clear()
                 timestamp += 1024
+    # Host scheduling affects arrival times. Check the phone's own counter.
+    gap = max(b - a for a, b in zip(arrivals, arrivals[1:]))
+    print(f'bluetooth: {seconds}s audio, largest host packet gap {gap * 1000:.1f} ms')
+    assert emu_ok('serial', phone.name, '--send', 'fw89 audio stats\r',
+                  '--expect', 'audio: stats 0', '--timeout', 10)
+    assert b'audio: stats underruns=0 ' in phone.log.read_bytes()[offset:]
     pcm = subprocess.run(['ffmpeg', '-v', 'error', '-f', 'sbc' if codec == 'sbc' else 'loas',
                           '-i', '-', '-ac', '1', '-f', 's16le', '-'], input=data,
                          stdout=subprocess.PIPE, check=True).stdout
-    samples = struct.unpack('<' + 'h' * (len(pcm)//2), pcm)[-13230:]
-    crossings = sum(a <= 0 < b for a, b in zip(samples, samples[1:]))
-    assert max(samples) > 50 and 125 <= crossings <= 139, (max(samples), crossings)
-    print(f'PASS {codec} A2DP {seq} RTP packets decoded, 440 Hz tone')
+    if codec == 'sbc':
+        assert len(pcm) == timestamp * 2 and seq < timestamp // 128
+    # Skip codec priming, then check every quarter second for missing audio.
+    assert len(pcm) >= seconds * rate * 2
+    window = rate // 4
+    for start in range(window, seconds * rate, window):
+        samples = struct.unpack_from(f'<{window}h', pcm, start * 2)
+        crossings = sum(a <= 0 < b for a, b in zip(samples, samples[1:]))
+        assert max(samples) > 50 and 107 <= crossings <= 113, (start, max(samples), crossings)
+    print(f'PASS {codec} A2DP {seq} RTP packets decoded at {rate} Hz, 440 Hz tone')
 
 
-def exercise(phone, sock, network, identity, reconnect, gamepad, audio, baud, readonly):
+def exercise(phone, sock, network, identity, reconnect, gamepad, audio, baud, readonly, seconds):
     if not phone.wait(re.compile(rb'fw89_main: ui 0\r?\n'), 0, 90):
         raise RuntimeError('UI failed to start')
     if b'input: END held at start' in phone.log.read_bytes():
@@ -364,13 +384,13 @@ def exercise(phone, sock, network, identity, reconnect, gamepad, audio, baud, re
     pc = PC(sock, bytes.fromhex('42000001aa00'), '1234')
     if mode == 7:
         pc.headphones(audio == 'headphones-sbc')
-        return listen(phone, pc, audio.split('-')[1])
+        return listen(phone, pc, audio.split('-')[1], seconds)
     assert emu_ok('serial', phone.name, '--send', 'fw89 bt status\r',
                   '--expect', 'link listening', '--timeout', 5)
     pc.connect(bytes.fromhex(ready[1].decode().replace(':', ''))[::-1], network, reconnect,
                gamepad, audio, during_pairing=readonly and not reconnect)
     if audio:
-        return listen(phone, pc, audio)
+        return listen(phone, pc, audio, seconds, 48000 if audio == 'sbc' else 44100)
     if gamepad:
         import time
         time.sleep(1)
@@ -444,9 +464,13 @@ def main():
     parser.add_argument('--no-build', action='store_true')
     parser.add_argument('--network', choices=['local', 'reverse'])
     parser.add_argument('--audio', choices=['sbc', 'aac', 'headphones-sbc', 'headphones-aac'])
+    parser.add_argument('--sustained', action='store_true', help='check a minute of A2DP audio')
     parser.add_argument('--gamepad', action='store_true')
     parser.add_argument('--reconnect', action='store_true')
     args = parser.parse_args()
+    if args.sustained and not args.audio:
+        parser.error('--sustained requires --audio')
+    seconds = 60 if args.sustained else 3
     fw = [sys.executable, ROOT / 'tools/fw89.py']
     if not args.no_build:
         run(fw + ['build', '--board', args.board, '--debug'])
@@ -460,7 +484,7 @@ def main():
         if args.audio:
             data.mkdir()
             subprocess.run(['ffmpeg', '-v', 'error', '-f', 'lavfi', '-i',
-                            'sine=frequency=440:duration=2', '-ac', '2', data / 'tone.wav'], check=True)
+                            f'sine=frequency=440:duration={seconds + 2}', '-ac', '2', data / 'tone.wav'], check=True)
         if args.network:
             subprocess.run(['ssh-keygen', '-q', '-t', 'ecdsa', '-b', '256', '-N', '',
                             '-f', identity], check=True)
@@ -473,7 +497,8 @@ def main():
             run(EMU + ['start', args.name, '--device', 'siemens-' + args.board, '--flash', flash,
                        '--serial', '--gsm', 'off', '--bt-socket', path])
             try:
-                exercise(Phone(args.name, args.board), sock, args.network, identity, args.reconnect, args.gamepad, args.audio, args.baud, args.readonly)
+                exercise(Phone(args.name, args.board), sock, args.network, identity, args.reconnect,
+                         args.gamepad, args.audio, args.baud, args.readonly, seconds)
             finally:
                 emu_ok('stop', args.name)
 

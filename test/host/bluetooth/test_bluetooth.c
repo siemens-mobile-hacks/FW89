@@ -12,6 +12,7 @@
 #include <stdatomic.h>
 #include <string.h>
 #include <time.h>
+#include "audio.h"
 
 static const char *model = "s66";
 static atomic_int mode, closed;
@@ -258,7 +259,38 @@ static struct fw89_bluetooth_status wait_link(enum fw89_bt_link link) {
 	return s;
 }
 
+static void test_sbc_packets(void) {
+	/* Stereo, 16 blocks, 8 subbands, bitpool 53 gives 118 bytes per frame. */
+	const uint8_t config[] = {0,3,4,8,1,0,7,6,0,0,0x22,0x15,53,53};
+	const int16_t pcm[1024] = {0};
+	uint8_t out[672];
+	assert(avdtp_command(config, sizeof(config), out, false) == 2);
+	assert(avdtp_command((uint8_t[]){0,6,4}, 3, out, false) == 2);
+	assert(avdtp_command((uint8_t[]){0,7,4}, 3, out, true) == 2);
+	assert(!bt_audio_write(pcm, 1024));
+	assert(avdtp_packet(out, 13 + 117) == -EMSGSIZE);
+	assert(avdtp_packet(out, 13 + 3 * 118 - 1) == 13 + 2 * 118);
+	assert(out[12] == 2 && out[3] == 0 && out[6] == 0 && out[7] == 0);
+	assert(avdtp_packet(out, 13 + 118) == 13 + 118);
+	assert(out[12] == 1 && out[3] == 1 && out[6] == 1 && out[7] == 0);
+	assert(avdtp_packet(out, sizeof(out)) == 13 + 118);
+	assert(out[12] == 1 && out[3] == 2 && out[6] == 1 && out[7] == 128);
+	assert(!avdtp_packet(out, sizeof(out)));
+	avdtp_reset();
+
+	const uint8_t joint[] = {0,3,4,8,1,0,7,6,0,0,0x11,0x15,2,53};
+	assert(avdtp_command(joint, sizeof(joint), out, false) == 2);
+	assert(avdtp_command((uint8_t[]){0,6,4}, 3, out, false) == 2);
+	assert(avdtp_command((uint8_t[]){0,7,4}, 3, out, true) == 2);
+	assert(bt_audio_block_words() == 768);
+	assert(!bt_audio_write(pcm, bt_audio_block_words()));
+	assert(avdtp_packet(out, sizeof(out)) == 13 + 3 * 107);
+	assert(out[12] == 3 && out[15] == 47);
+	avdtp_reset();
+}
+
 int main(void) {
+	test_sbc_packets();
 	setbuf(stdout, NULL);
 	unlink("test-pan.bin.keys");
 	assert(!fw89_bluetooth_supported() && fw89_bluetooth_enable(true) == -ENOTSUP);

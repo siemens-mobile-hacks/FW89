@@ -5651,6 +5651,13 @@ It grants no permanent file, network, HID or audio access. Keep 64 bonds,
 require explicit removal at capacity and store outgoing PAN autoconnect
 separately. The controller uses legacy PIN pairing.
 
+For SBC, target three frames per 339-byte ACL buffer. Limit the bitpool
+to 47 unless the peer requires a higher minimum. This keeps joint stereo
+at 321 kb/s at 48 kHz and leaves space for the packet headers. The media
+MTU can require fewer frames. Use a direct resampling table for 44.1 and
+48 kHz conversion so a sink choosing the other clock does not overload
+the decoder. See [audio](audiod.md#output-format-resampling-and-gapless).
+
 Use the stock 921600 baud target with reset fallback, and expose faster
 rates for debug measurement. Reuse the file server with restricted roots
 and keep the phone NAP role independent

@@ -202,6 +202,18 @@ prefixed `fw89_`) at quality 4. An own polyphase filter would have been smaller 
 host renders are within 0.05 % at every rate, and the emulator measures 1000.00 and 1500.00 Hz
 for 22.05 and 48 kHz tones.
 
+A Bluetooth sink can fix the output rate to 48 kHz for a 44.1 kHz track
+or the reverse. For these ratios SpeexDSP builds a direct filter table
+at track open. The 160 × 64 or 147 × 72 signed 16-bit coefficients take
+20,480 or 21,168 bytes per resampler. The direct filter avoids computing
+four dot products for each output sample. Other ratios retain the usual
+table size selection. The host test checks stereo pitch in both directions.
+
+For wireless files with at least a second of ring capacity, the player
+prefills 500 ms instead of 200 ms, or starts at EOF for shorter files.
+This gives the decoder time to reach its background priority before the
+Bluetooth worker starts sending. Video feeds keep their existing threshold.
+
 **Gapless:** `open` slot 1 (mediad's "next") opens the next track while the current one plays.
 The decoder continues into it without a gap; if the rate changes, the output drains and
 restarts at the new rate at the mark. The host test checks that the frames of two 44.1 kHz WAVs

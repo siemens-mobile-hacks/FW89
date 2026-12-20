@@ -24,3 +24,7 @@ FW89 also offers a per-stream callback for whole groups of two to six
 interpolation phases with 64 fixed-point taps. These integer ratios at
 quality 4 use 768 input samples per block. A short return leaves the
 remaining samples to the original direct filter. See doc/video-audio-dsp.md.
+
+For quality 4 and reduced ratios 147/160 or 160/147, FW89 selects the
+direct filter even though its table is larger. This keeps stereo A2DP
+conversion between 44.1 and 48 kHz within the playback budget.
