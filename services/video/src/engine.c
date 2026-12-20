@@ -1587,9 +1587,9 @@ static void present(struct video *v, AVFrame *f) {
 	v->key_pending = false;
 	pthread_mutex_lock(&v->mu);
 	v->stats.decoded++;
-	pthread_mutex_unlock(&v->mu);
 	if (ms < 0)
 		ms = v->pos_ms;
+	pthread_mutex_unlock(&v->mu);
 	if (v->cfg.decode_delay_ms) {
 		struct timespec d = {
 		        v->cfg.decode_delay_ms / 1000, (long)(v->cfg.decode_delay_ms % 1000) * 1000000L};
@@ -1642,7 +1642,9 @@ static void present(struct video *v, AVFrame *f) {
 	measure_timing(v, late);
 	v->stats.shown++;
 	v->stats.av_ms = (int32_t)(clock_now(v) - ms);
-	if (!pace_by_clock(v) || ms > v->pos_ms || v->preroll)
+	/* A mode change may reopen the file again before this frame finishes.
+	   Keep the newer seek target published by video_seek(). */
+	if (!v->seek_req && (!pace_by_clock(v) || ms > v->pos_ms || v->preroll))
 		v->pos_ms = (uint32_t)ms;
 	pthread_mutex_unlock(&v->mu);
 }
@@ -1710,7 +1712,7 @@ static void step(struct video *v) {
 			wait_ms(v, 50);
 			pthread_mutex_lock(&v->mu);
 			int64_t c = clock_now(v);
-			if (c > v->pos_ms)
+			if (!v->seek_req && c > v->pos_ms)
 				v->pos_ms = (uint32_t)c;
 			pthread_mutex_unlock(&v->mu);
 			return;
@@ -1887,7 +1889,8 @@ static void do_seek(struct video *v, uint32_t ms) {
 	v->late_ms = 0;
 	set_lag(v, 0);
 	pthread_mutex_lock(&v->mu);
-	v->pos_ms = ms;
+	if (!v->seek_req)
+		v->pos_ms = ms;
 	if (v->state == VIDEO_ENDED || v->state == VIDEO_FAILED)
 		v->state = v->playing ? VIDEO_PLAYING : VIDEO_PAUSED;
 	pthread_mutex_unlock(&v->mu);
@@ -1915,8 +1918,10 @@ static void *engine_main(void *arg) {
 	pthread_mutex_lock(&v->mu);
 	while (!v->quit && !v->view_w && !v->want_play && !v->seek_req)
 		pthread_cond_wait(&v->cv, &v->mu);
+	bool first = !v->quit && !v->seek_req;
 	pthread_mutex_unlock(&v->mu);
-	preroll(v);
+	if (first)
+		preroll(v);
 	for (;;) {
 		pthread_mutex_lock(&v->mu);
 		if (v->quit) {

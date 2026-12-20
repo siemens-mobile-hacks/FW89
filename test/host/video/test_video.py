@@ -964,7 +964,7 @@ class Engine(unittest.TestCase):
     def test_seek(self):
         path = make_clip('mp4-h264-baseline-aac', seconds=4, size='176x144', flashes=True)
         kv, wav, frames, errs = self.check_sync('seek', path, '--seek', '2000', flashes=2)
-        # The first picture before the seek (vidtool sets its view first), then the key frame
+        # Opening may show a picture before the seek is queued. Check the first key frame
         # at or before 2 s: one each second, or x264's scene cut at a flash.
         after = [f for f in frames if f[1] >= 1000]
         self.assertTrue(1000 <= after[0][1] <= 2000, after[0])
