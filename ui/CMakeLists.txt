@@ -66,6 +66,7 @@ if(FW89_CJK_PACKAGE)
 	set(dir "${FW89_OUT}/packages")
 	set(elf "${dir}/cjkfont.elf")
 	set(pkg "${FW89_PYTHON}" "${FW89_ROOT}/tools/sdk/fw89pkg.py")
+	fw89_package_title(cjkfont title)
 	add_library(fw89_cjkfont STATIC ${FW89_UI_CJK_FONTS})
 	target_compile_definitions(fw89_cjkfont PRIVATE LV_LVGL_H_INCLUDE_SIMPLE)
 	target_include_directories(fw89_cjkfont PRIVATE "${gen}")
@@ -84,7 +85,8 @@ if(FW89_CJK_PACKAGE)
 		COMMAND "${CMAKE_COMMAND}" -E make_directory "${dir}/obj/cjkfont"
 		COMMAND ${pkg} cc --sdk "${FW89_OUT}/sdk" -Wall -Werror -c "${dir}/obj/cjkfont/package.c"
 			-o "${dir}/obj/cjkfont/package.o"
-		COMMAND ${pkg} elf --sdk "${FW89_OUT}/sdk" --firmware -o "${elf}" "${dir}/obj/cjkfont/package.o"
+		COMMAND ${pkg} elf --sdk "${FW89_OUT}/sdk" --firmware ${title} -o "${elf}"
+			"${dir}/obj/cjkfont/package.o"
 			"$<TARGET_FILE:fw89_cjkfont>"
 		DEPENDS fw89_cjkfont "${dir}/obj/cjkfont/package.c" "${FW89_OUT}/sdk/include.stamp"
 			"${FW89_OUT}/sdk/exports.txt" "${FW89_OUT}/sdk/exports-firmware.txt"
@@ -106,12 +108,13 @@ if(FW89_T9_PACKAGES)
 		set(dir "${FW89_OUT}/packages/obj/${name}")
 		set(elf "${dir}/${name}.elf")
 		fw89_t9_generate("${dir}" ${lang})
+		fw89_package_title(${name} title)
 		file(GENERATE OUTPUT "${dir}/package.c" CONTENT
 			"/* Generated dictionary library. */\n#include <fw89/package.h>\n#include \"t9_dictionary.h\"\n#include \"${name}.inc\"\nFW89_LIBRARY(\"${name}\", \"1.0\");\nFW89_EXPORT(${name}_v1);\n")
 		add_custom_command(OUTPUT "${elf}"
 			COMMAND ${pkg} cc --sdk "${sdk}" -Wall -Werror "-I${FW89_UI_DIR}/textinput"
 				-c "${dir}/package.c" -o "${dir}/package.o"
-			COMMAND ${pkg} elf --sdk "${sdk}" --firmware -o "${elf}" "${dir}/package.o"
+			COMMAND ${pkg} elf --sdk "${sdk}" --firmware ${title} -o "${elf}" "${dir}/package.o"
 			DEPENDS "${dir}/package.c" "${dir}/${name}.inc" textinput/t9_dictionary.h
 				"${sdk}/include.stamp" "${sdk}/exports.txt" "${sdk}/exports-firmware.txt"
 				"${FW89_ROOT}/tools/sdk/fw89pkg.py" "${FW89_ROOT}/sdk/elf/module.ld"

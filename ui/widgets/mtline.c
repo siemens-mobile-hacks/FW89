@@ -167,7 +167,8 @@ lv_obj_t *ui_mtstrip_create(lv_obj_t *parent) {
    is one row or two even ones on both screens. */
 #define CELL_MIN ((UI_TYPE_BODY_SIZE * 19 + 10) / 20)
 
-void ui_mtstrip_update(lv_obj_t *below, const struct mt *m) {
+void ui_mtstrip_update(
+        lv_obj_t *below, const struct mt *m, const char *hash, const char *hold_hash) {
 	lv_obj_clean(below);
 	if (m->pend >= 0) {
 		lv_obj_set_flex_flow(below, LV_FLEX_FLOW_COLUMN);
@@ -215,8 +216,9 @@ void ui_mtstrip_update(lv_obj_t *below, const struct mt *m) {
 		return;
 	}
 	/* Key hints: two columns; an underlined key is held. */
-	const char *texts[] = {mt_mode_label(m), ui_tr("ui.symbols"), "123",
-	        mt_lang_label(m->lang == MT_RU ? MT_EN : MT_RU), ".,!?", ui_tr("ui.space")};
+	const char *texts[] = {hash ? hash : mt_mode_label(m), ui_tr("ui.symbols"),
+	        hold_hash ? hold_hash : "123", mt_lang_label(m->lang == MT_RU ? MT_EN : MT_RU), ".,!?",
+	        ui_tr("ui.space")};
 	static const char *const caps[] = {"#", "*", "#", "*", "0", "1"};
 	lv_obj_set_flex_flow(below, LV_FLEX_FLOW_ROW_WRAP);
 	lv_obj_set_style_pad_row(below, 1, 0);

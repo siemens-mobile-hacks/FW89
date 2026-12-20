@@ -639,7 +639,7 @@ static void package_chosen(fw89_screen *s, bool left) {
 
 void files_ask_install_package(fw89_screen *s, const char *path) {
 	struct files *f = files_of(s);
-	char meta[48], free_s[24], text[400];
+	char meta[48], free_s[24], text[400], title[96];
 	uint32_t free_bytes, total;
 	snprintf(f->install, sizeof(f->install), "%s", path);
 	fw89_store_space(&free_bytes, &total);
@@ -648,7 +648,7 @@ void files_ask_install_package(fw89_screen *s, const char *path) {
 	struct fw89_dialog d = {.icon = FW89_ICON_SQUARES_FOUR,
 	        .tone = FW89_TONE_ACCENT,
 	        .title = fw89_tr("files.install_package_title"),
-	        .name = fw89_path_name(path),
+	        .name = fw89_store_title(path, title, sizeof(title)) ? fw89_path_name(path) : title,
 	        .meta = meta,
 	        .text = store_text(text, sizeof(text), "files.install_package_text"),
 	        .left = fw89_tr("files.install"),
@@ -668,12 +668,12 @@ static void uninstall_done(fw89_screen *s, bool left) {
 		fw89_store_run(s, FW89_STORE_JOB_UNINSTALL, e->name, uninstalled);
 }
 
-static void ask_uninstall(fw89_screen *s, struct files_entry *e) {
-	char text[400];
+static void ask_uninstall(fw89_screen *s, struct files_entry *e, const char *path) {
+	char text[400], title[96];
 	struct fw89_dialog dlg = {.icon = FW89_ICON_TRASH,
 	        .tone = FW89_TONE_DANGER,
 	        .title = fw89_tr("files.uninstall_title"),
-	        .name = e->name,
+	        .name = fw89_store_title(path, title, sizeof(title)) ? e->name : title,
 	        .text = store_text(text, sizeof(text), "files.uninstall_text"),
 	        .left = fw89_tr("files.uninstall"),
 	        .right = fw89_tr("ui.cancel"),
@@ -859,7 +859,7 @@ static void option_chosen(fw89_screen *s, int index) {
 			files_ask_install_package(s, path);
 			break;
 		case OPT_UNINSTALL:
-			ask_uninstall(s, e);
+			ask_uninstall(s, e, path);
 			break;
 		case OPT_RENAME:
 			edit(s, e);
@@ -920,7 +920,7 @@ void files_options(fw89_screen *s) {
 
 /* --- Info ----------------------------------------------------------------------------------- */
 
-#define INFO_ROWS 7
+#define INFO_ROWS 8
 
 struct files_info {
 	unsigned n;
@@ -1011,6 +1011,9 @@ void files_push_info(fw89_screen *from, const char *path) {
 	if (dir && fop_scan(path, &scan) != 0)
 		memset(&scan, 0, sizeof(scan));
 	add(in, "files.name_label", fw89_path_name(path));
+	if ((dir ? fw89_path_within(path, "/app/share") : files_is_package(path)) &&
+	        !fw89_store_title(path, c, sizeof(c)))
+		add(in, "files.package", c);
 	file_type(c, sizeof(c), path, dir);
 	add(in, "files.type", c);
 	fw89_format_size(a, sizeof(a), scan.bytes);
