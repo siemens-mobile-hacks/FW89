@@ -270,3 +270,19 @@ const char *mt_lang_label(enum mt_lang lang) {
 	static const char *const labels[MT_LANG_COUNT] = {[MT_EN] = "EN", [MT_RU] = "RU"};
 	return labels[lang];
 }
+
+bool mt_replace_range(struct mt *m, unsigned first, unsigned last, const char *text) {
+	if (first > last || last > m->len || m->fat)
+		return false;
+	size_t start = mt_offset(m, first), end = mt_offset(m, last);
+	size_t bytes = strlen(text), chars = tx_utf8_length(text);
+	if (strlen(m->text) - (end - start) + bytes >= sizeof(m->text) ||
+	        m->len - (last - first) + chars > m->max)
+		return false;
+	mt_commit(m);
+	memmove(m->text + start + bytes, m->text + end, strlen(m->text + end) + 1);
+	memcpy(m->text + start, text, bytes);
+	m->len = m->len - (last - first) + chars;
+	m->cur = first + chars;
+	return true;
+}

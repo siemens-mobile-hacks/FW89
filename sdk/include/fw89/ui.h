@@ -239,6 +239,8 @@ enum fw89_icon_size {
 #define FW89_EL_DATA   0x040
 #define FW89_EL_WRAP   0x080
 #define FW89_EL_HIDDEN 0x100
+#define FW89_EL_ACTIVE 0x200 /* accent background on a selected card */
+#define FW89_EL_COMPACT 0x400 /* small keypad and calendar cells */
 
 /* Makes the body a panel: a column with the screen's padding and gap (enum fw89_gap) between its
    elements, which start at the left. Returns FW89_EL_ROOT. */
@@ -291,6 +293,9 @@ struct fw89_editor_def {
 
 /* The multi-tap editor as a screen of its own (doc/ui/README.md, "Multi-tap editor"). */
 fw89_screen *fw89_editor_push(fw89_app *app, const struct fw89_editor_def *def, void *ctx);
+
+/* Copy UTF-8 text to the volatile prose clipboard. */
+int fw89_copy_text(const char *text);
 
 /* Like fw89_editor_push, with optional prediction and learning for ordinary prose.
    Never use for secrets. Numeric fields, extensions and FAT names always use multi-tap. */

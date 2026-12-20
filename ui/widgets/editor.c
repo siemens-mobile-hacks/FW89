@@ -29,6 +29,8 @@ struct ui_editor {
 	int (*count)(const char *, unsigned *, unsigned *);
 	char *title, *ext;
 	unsigned ext_len;
+	bool prose, selecting;
+	unsigned anchor;
 	bool opened_empty;   /* the left softkey cancels while the field is empty */
 	struct ui_mtfield f; /* the field */
 	/* objects while in front */
@@ -116,10 +118,19 @@ static void redraw(fw89_screen *s) {
 	struct mt *m = &e->m;
 	if (!e->f.label)
 		return;
+	if (e->prose)
+		lv_label_set_recolor(e->f.label, !e->selecting);
 	ui_mtfield_draw(&e->f, m, NULL, UI_C_TEXT, e->ext);
+	if (e->prose) {
+		lv_obj_t *label = e->f.label;
+		lv_label_set_text_selection_start(
+		        label, e->selecting ? LV_MIN(m->cur, e->anchor) : LV_LABEL_TEXT_SELECTION_OFF);
+		lv_label_set_text_selection_end(
+		        label, e->selecting ? LV_MAX(m->cur, e->anchor) : LV_LABEL_TEXT_SELECTION_OFF);
+	}
 
 	char n[24];
-	lv_label_set_text(e->meta_l, mt_lang_label(m->lang));
+	lv_label_set_text(e->meta_l, e->selecting ? ui_tr("edit.mark") : mt_lang_label(m->lang));
 	unsigned used = m->len + e->ext_len, limit = m->max + e->ext_len;
 	if (e->count)
 		e->count(m->text, &used, &limit);
@@ -156,6 +167,10 @@ void ui_editor_build(fw89_screen *s) {
 	lv_obj_set_style_pad_ver(e->field, UI_SPACE_S, 0);
 	lv_obj_set_style_pad_hor(e->field, UI_SPACE_M, 0);
 	ui_mtfield_init(&e->f, e->field, 3);
+	if (e->prose) {
+		lv_obj_set_style_bg_color(e->f.label, ui_color(UI_C_ACCENT), LV_PART_SELECTED);
+		lv_obj_set_style_text_color(e->f.label, ui_color(UI_C_ON_ACCENT), LV_PART_SELECTED);
+	}
 
 	lv_obj_t *meta = ui_row(col, UI_SPACE_S);
 	lv_obj_set_width(meta, LV_PCT(100));
@@ -355,6 +370,115 @@ static bool prediction_key(struct ui_editor *e, const struct fw89_key *k, int d)
 	return false;
 }
 
+/* The clipboard owns its copy even when the source package is unloaded. */
+static char *clipboard;
+
+int fw89_copy_text(const char *text) {
+	if (!text || strlen(text) >= MT_TEXT_MAX || !tx_utf8_valid(text, strlen(text)))
+		return -1;
+	char *copy = ui_strdup(text);
+	if (!copy)
+		return -1;
+	lv_free(clipboard);
+	clipboard = copy;
+	return 0;
+}
+
+static void move_line(struct ui_editor *e, int step) {
+	struct mt *m = &e->m;
+	mt_commit(m);
+	lv_obj_t *label = e->f.label;
+	lv_label_set_recolor(label, false);
+	lv_label_set_text(label, m->text);
+	lv_obj_update_layout(label);
+	lv_point_t at;
+	lv_label_get_letter_pos(label, m->cur, &at);
+	int line = lv_font_get_line_height(lv_obj_get_style_text_font(label, 0)) +
+	           lv_obj_get_style_text_line_space(label, 0);
+	at.y += step * line + line / 2;
+	m->cur = at.y < 0 ? 0
+	         : at.y >= lv_obj_get_height(label)
+	                 ? m->len
+	                 : LV_MIN(m->len, lv_label_get_letter_on(label, &at, true));
+	lv_label_set_recolor(label, true);
+}
+
+enum {
+	MARK,
+	ALL,
+	COPY,
+	CUT,
+	PASTE,
+	NEWLINE,
+	PREDICT
+};
+
+static void edit_action(fw89_screen *s, int choice) {
+	struct ui_editor *e = ed_of(s);
+	struct mt *m = &e->m;
+	unsigned first = e->selecting ? LV_MIN(e->anchor, m->cur) : m->cur;
+	unsigned last = e->selecting ? LV_MAX(e->anchor, m->cur) : m->cur;
+	if (choice < 0)
+		return;
+	if (choice == MARK) {
+		e->selecting = !e->selecting;
+		e->anchor = m->cur;
+	} else if (choice == ALL) {
+		e->selecting = true;
+		e->anchor = 0;
+		m->cur = m->len;
+	} else if (choice == PREDICT) {
+		if (HAS_T9 && e->t9) {
+			t9_flush();
+			lv_free(e->t9);
+			e->t9 = NULL;
+		} else if (HAS_T9 && t9_available(m->lang == MT_RU)) {
+			e->t9 = lv_malloc_zeroed(sizeof(*e->t9));
+			sync_dictionary(e);
+		} else
+			ui_toast_show(ui_tr("edit.missing"), FW89_ICON_WARNING);
+	} else {
+		if ((choice == COPY || choice == CUT) && first == last) {
+			first = 0;
+			last = m->len;
+		}
+		size_t start = mt_offset(m, first), end = mt_offset(m, last);
+		if (choice == COPY || choice == CUT) {
+			char saved = m->text[end];
+			m->text[end] = 0;
+			int rc = fw89_copy_text(m->text + start);
+			m->text[end] = saved;
+			if (rc) {
+				ui_toast_show(ui_tr("tools.failed"), FW89_ICON_WARNING);
+				return;
+			}
+			ui_toast_show(ui_tr("tools.calc_copied"), FW89_ICON_CHECK);
+		}
+		if (choice != COPY) {
+			const char *insert = choice == CUT ? "" : choice == NEWLINE ? "\n" : clipboard;
+			if (!insert || !mt_replace_range(m, first, last, insert)) {
+				ui_toast_show(ui_tr(insert ? "edit.full" : "edit.empty"), FW89_ICON_WARNING);
+				return;
+			}
+		}
+		e->selecting = false;
+	}
+	redraw(s);
+}
+
+static void edit_menu(fw89_screen *s, struct ui_editor *e) {
+	mt_commit(&e->m);
+	if (HAS_T9 && e->t9) {
+		reset(e->t9);
+		e->t9->previous[0] = 0;
+	}
+	const char *items[] = {ui_tr(e->selecting ? "edit.unmark" : "edit.mark"), ui_tr("edit.all"),
+	        ui_tr("edit.copy"), ui_tr("edit.cut"), ui_tr("edit.paste"), ui_tr("edit.newline"),
+	        ui_tr(e->t9 ? "edit.off" : "edit.on")};
+	redraw(s);
+	fw89_sheet(s, ui_tr("ui.options"), items, HAS_T9 ? 7 : 6, 0, edit_action);
+}
+
 bool ui_editor_key(fw89_screen *s, const struct fw89_key *k) {
 	struct ui_editor *e = ed_of(s);
 	struct mt *m = &e->m;
@@ -362,6 +486,18 @@ bool ui_editor_key(fw89_screen *s, const struct fw89_key *k) {
 	bool press = k->type == FW89_KEY_PRESS, nav = press || k->type == FW89_KEY_REPEAT;
 
 	sync_dictionary(e);
+	if (e->prose && press && k->role == FW89_ROLE_SEND) {
+		edit_menu(s, e);
+		return true;
+	}
+	if (e->selecting && nav && k->role == FW89_ROLE_SOFT_RIGHT && m->cur != e->anchor) {
+		mt_replace_range(m, LV_MIN(m->cur, e->anchor), LV_MAX(m->cur, e->anchor), "");
+		e->selecting = false;
+		redraw(s);
+		return true;
+	}
+	if (press && (d >= 0 || k->code == FW89_KC_STAR || k->code == FW89_KC_HASH))
+		e->selecting = false;
 	if (HAS_T9 && e->t9 && e->t9->available && m->mode != MT_DIGITS && prediction_key(e, k, d)) {
 		redraw(s);
 		return true;
@@ -422,11 +558,15 @@ bool ui_editor_key(fw89_screen *s, const struct fw89_key *k) {
 				mt_right(m);
 			break;
 		case FW89_ROLE_UP:
-			if (press)
+			if (nav && e->prose)
+				move_line(e, -1);
+			else if (press)
 				mt_home(m);
 			break;
 		case FW89_ROLE_DOWN:
-			if (press)
+			if (nav && e->prose)
+				move_line(e, 1);
+			else if (press)
 				mt_end(m);
 			break;
 		case FW89_ROLE_SOFT_LEFT:
@@ -463,7 +603,8 @@ static fw89_screen *push(fw89_app *app, const struct fw89_editor_def *def, void 
 	        def->fat_name);
 	if (def->digits)
 		mt_toggle_digits(&e->m);
-	if (HAS_T9 && prose && !def->digits && !def->fat_name && !ext_len && enabled(FW89_SYS_T9))
+	e->prose = prose && !def->digits && !def->fat_name && !ext_len;
+	if (HAS_T9 && e->prose && enabled(FW89_SYS_T9))
 		e->t9 = lv_malloc_zeroed(sizeof(*e->t9));
 	e->count = def->count;
 	e->done = def->done;

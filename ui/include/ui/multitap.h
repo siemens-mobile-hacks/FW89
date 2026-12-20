@@ -71,3 +71,6 @@ extern const char *const mt_symbols[];
 extern const unsigned mt_symbol_count;
 /* False when the editor is a FAT name and the symbol holds a character FAT forbids. */
 bool mt_symbol_allowed(const struct mt *m, const char *sym);
+
+/* Replace a prose selection atomically. text is external UTF-8. */
+bool mt_replace_range(struct mt *m, unsigned first, unsigned last, const char *text);

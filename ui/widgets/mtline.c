@@ -119,7 +119,11 @@ void ui_mtfield_draw(struct ui_mtfield *f, const struct mt *m, const char *prefi
 		o = put(raw, o, sizeof(f->raw), suffix, strlen(suffix));
 		o = put_raw(raw, o, sizeof(f->raw), "#");
 	}
-	lv_label_set_text(f->label, raw);
+	if (!lv_label_get_recolor(f->label)) {
+		lv_label_set_text(f->label, m->text);
+		raw_cur = m->cur;
+	} else
+		lv_label_set_text(f->label, raw);
 	lv_obj_update_layout(f->label);
 
 	int32_t line = lv_font_get_line_height(lv_obj_get_style_text_font(f->label, 0));

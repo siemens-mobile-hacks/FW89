@@ -41,3 +41,6 @@ const struct fw89_app_def fw89_app_simmenu = {
 const struct fw89_app_def fw89_app_cellmon = {
         .id = "cellmon", .name = "cellmon.name", .icon = FW89_ICON_DEVICE_MOBILE,
         .create = probe_create, .menu_hidden = true};
+const struct fw89_app_def fw89_app_camera = {
+        .id = "camera", .name = "camera.name", .icon = FW89_ICON_FILE_IMAGE,
+        .create = probe_create};
