@@ -42,6 +42,7 @@
 
 #include <fw89/app.h>
 #include <fw89/program.h>
+#include <fw89/settings.h>
 #include <fw89/timer.h>
 #include <fw89/system/store.h>
 #include <fw89/version.h>
@@ -994,6 +995,34 @@ static bool flasher_only(uint32_t addr) {
 	return false;
 }
 
+/* The friendly name of a manifest (fw89/package.h) in the UI's language, else its "title", else
+ * NULL. MF is NUL-terminated records. */
+static const char *manifest_title(const char *mf, size_t len) {
+	int32_t lang = 0;
+	fw89_sys_get(FW89_SYS_LANGUAGE, &lang);
+	return appstore_title(mf, len, lang == 1 ? "ru" : "en");
+}
+
+static const char *module_title(const struct appstore_module *m) {
+	return manifest_title(m->manifest, m->manifest_len);
+}
+
+/* A package's friendly name: its first program's or app's, else its first module's with one. */
+static const char *package_title(const char *bundle) {
+	const char *any = NULL;
+	for (unsigned i = 0; i < appstore_count(&g_s); i++) {
+		const struct appstore_module *m = appstore_at(&g_s, i);
+		if (m->kind == FW89_STORE_FILES || strcmp(m->bundle, bundle))
+			continue;
+		const char *t = module_title(m);
+		if (m->kind != FW89_MODULE_LIBRARY)
+			return t;
+		if (!any)
+			any = t;
+	}
+	return any;
+}
+
 int fw89_store_item(int index, struct fw89_store_item *out) {
 	if (!enter())
 		return -ENOENT;
@@ -1001,6 +1030,7 @@ int fw89_store_item(int index, struct fw89_store_item *out) {
 	        mounted() && index >= 0 ? appstore_at(&g_s, (unsigned)index) : NULL;
 	if (m)
 		*out = (struct fw89_store_item){.name = m->name,
+		        .title = m->kind == FW89_STORE_FILES ? package_title(m->bundle) : module_title(m),
 		        .version = m->version,
 		        .bundle = m->bundle,
 		        .missing = m->missing,
@@ -1283,6 +1313,114 @@ static bool names_package(const char *arg, const char *name) {
 	if (n > 6 && !strcmp(arg + n - 6, ".pkg89"))
 		return true;
 	return !(n > 4 && !strcmp(arg + n - 4, ".elf")) && is_package(name);
+}
+
+/* Up to LEN bytes of the file at offset OFF into BUF: how many, or -1. */
+static ssize_t read_at(int fd, uint32_t off, void *buf, size_t len) {
+	if (lseek(fd, (off_t)off, SEEK_SET) != (off_t)off)
+		return -1;
+	size_t got = 0;
+	while (got < len) {
+		ssize_t r = read(fd, (uint8_t *)buf + got, len - got);
+		if (r <= 0)
+			break;
+		got += (size_t)r;
+	}
+	return (ssize_t)got;
+}
+
+/* A .pkg89's manifest (its first member, stored: fw89pkg.py pkg): its "title" lines. */
+static bool pkg_file_title(int fd, char *out, size_t len) {
+	static char buf[1024];
+	ssize_t n = read_at(fd, 0, buf, sizeof(buf) - 1);
+	if (n < 30 || rd32((uint8_t *)buf) != 0x04034b50 || rd16((uint8_t *)buf + 8) != 0)
+		return false;
+	uint32_t size = rd32((uint8_t *)buf + 18), nl = rd16((uint8_t *)buf + 26),
+	         xl = rd16((uint8_t *)buf + 28), at = 30 + nl + xl;
+	if (nl != 8 || memcmp(buf + 30, "manifest", 8) || at + size > (uint32_t)n)
+		return false;
+	/* Lines become records. */
+	char *mf = buf + at;
+	for (uint32_t i = 0; i < size; i++)
+		if (mf[i] == '\n' || mf[i] == '\r')
+			mf[i] = 0;
+	mf[size] = 0;
+	const char *t = manifest_title(mf, size + 1);
+	if (t)
+		snprintf(out, len, "%s", t);
+	return t != NULL;
+}
+
+/* An .elf module's .fw89.manifest section: its title records. */
+static bool elf_file_title(int fd, char *out, size_t len) {
+	uint8_t eh[52], sh[40];
+	if (read_at(fd, 0, eh, sizeof(eh)) != sizeof(eh) || memcmp(eh, "\177ELF\1\1", 6))
+		return false;
+	uint32_t shoff = rd32(eh + 32), shentsize = rd16(eh + 46), shnum = rd16(eh + 48),
+	         shstrndx = rd16(eh + 50);
+	if (shentsize != sizeof(sh) || shstrndx >= shnum ||
+	        read_at(fd, shoff + shstrndx * shentsize, sh, sizeof(sh)) != sizeof(sh))
+		return false;
+	uint32_t names = rd32(sh + 16), names_size = rd32(sh + 20);
+	for (uint32_t i = 1; i < shnum; i++) {
+		char name[16];
+		if (read_at(fd, shoff + i * shentsize, sh, sizeof(sh)) != sizeof(sh))
+			return false;
+		uint32_t at = rd32(sh + 0);
+		if (at >= names_size || read_at(fd, names + at, name, sizeof(name)) != sizeof(name) ||
+		        memcmp(name, ".fw89.manifest", 15))
+			continue;
+		uint32_t size = rd32(sh + 20);
+		char *mf = size && size <= 4096 ? malloc(size + 1) : NULL;
+		bool ok = mf && read_at(fd, rd32(sh + 16), mf, size) == (ssize_t)size;
+		const char *t = NULL;
+		if (ok) {
+			mf[size] = 0;
+			t = manifest_title(mf, size + 1);
+			if (t)
+				snprintf(out, len, "%s", t);
+		}
+		free(mf);
+		return t != NULL;
+	}
+	return false;
+}
+
+int fw89_store_title(const char *what, char *out, size_t len) {
+	char buf[APPSTORE_NAME_MAX + 1], bundle[APPSTORE_NAME_MAX + 1];
+	const char *t = NULL;
+	bool found = false;
+	if (strncmp(what, "/app/", 5) && strchr(what, '/')) {
+		int fd = open(what, O_RDONLY);
+		if (fd < 0)
+			return -ENOENT;
+		size_t n = strlen(what);
+		bool pkg = n > 6 && !strcmp(what + n - 6, ".pkg89");
+		found = pkg ? pkg_file_title(fd, out, len) : elf_file_title(fd, out, len);
+		close(fd);
+		return found ? 0 : -ENOENT;
+	}
+	if (!enter())
+		return -ENOENT;
+	if (mounted()) {
+		const struct appstore_module *m = NULL;
+		if (!strncmp(what, "/app/share/", 11)) {
+			t = package_title(what + 11);
+		} else if (!strncmp(what, "/app/", 5)) {
+			if (made_from(what + 5, &m, bundle))
+				t = m ? module_title(m) : package_title(bundle);
+		} else {
+			const char *name = bare_name(what, buf, sizeof(buf));
+			if (names_package(what, name))
+				t = package_title(name);
+			else if ((m = appstore_find(&g_s, name)))
+				t = module_title(m);
+		}
+		if (t)
+			snprintf(out, len, "%s", t);
+	}
+	unlock();
+	return t ? 0 : -ENOENT;
 }
 
 int fw89_store_uninstall(const char *arg, char *why, size_t len) {
@@ -1817,6 +1955,13 @@ int fw89_store_item(int index, struct fw89_store_item *out) {
 
 int fw89_store_find(const char *name) {
 	(void)name;
+	return -ENOENT;
+}
+
+int fw89_store_title(const char *what, char *out, size_t len) {
+	(void)what;
+	(void)out;
+	(void)len;
 	return -ENOENT;
 }
 

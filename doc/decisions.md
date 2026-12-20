@@ -3807,6 +3807,20 @@ and now takes 110 ms, and the CRC over the record (twice per install, and once p
 start) is by table instead of bit by bit. Not chosen: a bar per step (it restarts four times);
 linking once (the record's size depends on the relocations the first link counts).
 
+*Amendment, friendly names (owner 2026-12-19: "Let's also show packages friendly names in the
+app list").* A module's manifest may carry `title=` and `title.LANG=` records (`FW89_TITLE`,
+`FW89_TITLE_IN`, or `fw89pkg.py elf --title/--title-lang`), and a package's friendly name is its
+main module's: its first program or app, else its first module. `fw89pkg.py pkg --title` writes
+it into that module and copies it into the package manifest as `title=` lines; the store gives
+the lines back in `/app/packages/<name>.pkg89`. The records live in the store's copy of the
+manifest, so nothing new is stored, and firmware without them ignores them (SDK 0.53). Settings →
+Apps, the Apps menu, Files' install and uninstall confirmations and Files' Info show the name in
+the UI's language, else `title`, else the id (`fw89_store_title`); the id stays in the package's
+details, the terminal and the logs. The image's packages take theirs from assets/strings: an
+app's own `[app] name`, a library's `[packages]` entry. Not chosen: a separate resource in the
+package (the store keeps modules, not package manifests), titles in the zip manifest alone (lost
+at install).
+
 ## D112. The GSM/GPRS stack survives the heap running out: a reserve allocator, not per-site patches
 
 *2026-12-17, owner; implemented the same day (branch fw89-gsm-oom), emulator-tested

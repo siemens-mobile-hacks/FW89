@@ -89,7 +89,7 @@ console program uses POSIX and the C library from its own task and must not call
 
 ```sh
 tools/sdk/fw89pkg.py pkg -o shout.pkg89 --name shout --version 1.0 \
-	--res motd.txt=motd.txt textutil.elf shout.elf
+	--title Shout --title-lang ru=Крик --res motd.txt=motd.txt textutil.elf shout.elf
 ```
 
 A `.pkg89` is a zip: a `manifest` (`fw89-package=1`, the name, version, and an `elf=` line per
@@ -98,6 +98,17 @@ the resources are in `/app/share/<package>/`, programs in `/app/bin` as `<name>.
 terminal's PATH by bare name), libraries in `/app/lib` as `<name>.elf`, and the package itself in
 `/app/packages/<package>.pkg89`. Installing a package with a library its program needs installs
 both; uninstalling the program removes the library too, unless another package uses it.
+
+**Friendly names.** A name is an id (`a-z 0-9 . _ -`); the phone's lists can show a title
+instead: `FW89_TITLE("Counter")` and `FW89_TITLE_IN("ru", "Счётчик")` in the sources
+(`fw89/package.h`), or `--title TEXT` and `--title-lang LANG=TEXT` (a two-letter language) on
+`fw89pkg.py elf`. Settings → Apps, the Apps menu, Files' install and uninstall questions and its
+Info show the title in the phone's language, else `title`, else the id; the terminal, the logs and
+`/app` keep the ids. A title is one line of 1–95 bytes of UTF-8, and a title in another language
+needs `title` too. A package's title is its main module's (its first program or app, else its
+first module): `pkg --title` writes it there and into the package's `manifest` as `title=` and
+`title.LANG=` lines; without `--title`, `pkg` copies the main module's. A module or package
+without one shows its id, as before.
 
 ## Installing
 

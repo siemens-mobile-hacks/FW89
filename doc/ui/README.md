@@ -346,7 +346,7 @@ state follow as mediad's and audiod's events arrive.
 | `delete` | Delete confirmation: name, size (and file count for folders), "This can't be undone." | Left softkey: Delete. Right softkey: Cancel |
 | `rename`, `rename-latin`, `rename-empty`, `new-folder` | Multi-tap editor, see below (`rename-empty`: the field erased, so the right softkey reads Back) | see below |
 | `symbols` | Symbol table (7 columns) over the editor | Joystick (by rows of 7), centre/left softkey inserts, Back or `*` closes; hold `*`: the other alphabet |
-| `file-info` | Name, type, size (with bytes), length for audio, file count for folders, modified, location | scroll |
+| `file-info` | Name, the package's friendly name for an `.elf`, a `.pkg89` or a folder of `/app/share` (D111), type, size (with bytes), length for audio, file count for folders, modified, location | scroll |
 | `folder-empty`, `no-card` | Empty states: "Folder is empty / Options → New folder"; "No memory card / Insert a card to see its files" | – |
 | `toast` | Toast above the softkey bar | – |
 

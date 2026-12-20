@@ -238,6 +238,18 @@ const char *appstore_manifest(const struct appstore_module *m, const char *key, 
 	return NULL;
 }
 
+const char *appstore_title(const char *mf, size_t len, const char *lang) {
+	size_t ll = strlen(lang);
+	const char *plain = NULL;
+	for (const char *p = mf, *end = mf + len; p && p < end; p += strlen(p) + 1) {
+		if (!strncmp(p, "title.", 6) && !strncmp(p + 6, lang, ll) && p[6 + ll] == '=' && p[7 + ll])
+			return p + 7 + ll;
+		if (!strncmp(p, "title=", 6) && p[6])
+			plain = p + 6;
+	}
+	return plain;
+}
+
 static bool is_resources(const struct appstore_module *m) {
 	return (m->kind == APPSTORE_TOMBSTONE ? m->buried : m->kind) == APPSTORE_RESOURCES;
 }

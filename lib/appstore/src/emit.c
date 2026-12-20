@@ -617,13 +617,40 @@ static uint32_t member_count(const struct appstore_pkg *p) {
 
 static const struct appstore_module *res_of(const struct appstore *s, const struct appstore_pkg *p);
 
+/* The package's main module (fw89pkg.py pkg): its first program or app, else its first module. */
+static const struct appstore_module *main_module(
+        const struct appstore *s, const struct appstore_pkg *p) {
+	const struct appstore_module *first = NULL;
+	for (unsigned k = 0; k < p->nmod; k++) {
+		const struct appstore_module *m = appstore_find(s, p->mod[k]);
+		if (m && m->kind != APPSTORE_LIBRARY)
+			return m;
+		if (!first)
+			first = m;
+	}
+	return first;
+}
+
+/* Its I-th friendly name record ("title=..." or "title.ru=..."), or NULL past the last. */
+static const char *title_record(const struct appstore_module *m, unsigned i) {
+	if (!m)
+		return NULL;
+	for (const char *r = m->manifest, *end = r + m->manifest_len; r < end; r += strlen(r) + 1)
+		if ((!strncmp(r, "title=", 6) || !strncmp(r, "title.", 6)) && i-- == 0)
+			return r;
+	return NULL;
+}
+
 /* The package's manifest (fw89pkg.py pkg), a line at a time: its bytes that fall in [OFF,
  * OFF + LEN) of the file go to BUF (it starts at BASE), and its CRC to *CRC. Its length. */
 static uint32_t manifest_walk(const struct appstore *s, const struct appstore_pkg *p, uint32_t base,
         uint32_t off, uint32_t len, uint8_t *buf, uint32_t *crc) {
-	const struct appstore_module *res = res_of(s, p);
+	const struct appstore_module *res = res_of(s, p), *head = main_module(s, p);
+	unsigned titles = 0;
+	while (title_record(head, titles))
+		titles++;
 	uint32_t o = 0;
-	for (unsigned i = 0; i < 3 + p->nmod + p->nfile; i++) {
+	for (unsigned i = 0; i < 3 + titles + p->nmod + p->nfile; i++) {
 		char line[APPSTORE_NAME_MAX + 128];
 		int n;
 		if (i == 0)
@@ -632,12 +659,14 @@ static uint32_t manifest_walk(const struct appstore *s, const struct appstore_pk
 			n = snprintf(line, sizeof(line), "name=%s\n", p->bundle);
 		else if (i == 2)
 			n = snprintf(line, sizeof(line), "version=%s\n", p->version);
-		else if (i < 3 + p->nmod)
-			n = snprintf(line, sizeof(line), "elf=%s.elf\n", p->mod[i - 3]);
+		else if (i < 3 + titles)
+			n = snprintf(line, sizeof(line), "%s\n", title_record(head, i - 3));
+		else if (i < 3 + titles + p->nmod)
+			n = snprintf(line, sizeof(line), "elf=%s.elf\n", p->mod[i - 3 - titles]);
 		else {
 			const uint8_t *bytes;
 			uint32_t l;
-			const char *name = appstore_resource_at(s, res, i - 3 - p->nmod, &bytes, &l);
+			const char *name = appstore_resource_at(s, res, i - 3 - titles - p->nmod, &bytes, &l);
 			n = snprintf(line, sizeof(line), "res=%s\n", name ? name : "");
 		}
 		if (n < 0 || (size_t)n >= sizeof(line))
