@@ -9,6 +9,8 @@ enum key {
 	KEY_SIZE = 1,
 	KEY_QUALITY,
 	KEY_FORMAT,
+	KEY_VIDEO_SIZE,
+	KEY_VIDEO, /* the viewfinder's mode, not a row */
 };
 
 /* The still sizes fw89_camera_size() lists. Default: the stock's largest still (its own default
@@ -18,6 +20,8 @@ static const struct fw89_setting keys[] = {
         {KEY_SIZE, FW89_SETTING_INT, "size", 0, CAMERA_SIZE_ROWS - 1, 0, NULL},
         {KEY_QUALITY, FW89_SETTING_INT, "quality", 0, 2, 1, NULL},
         {KEY_FORMAT, FW89_SETTING_INT, "format", 0, 1, FW89_CAMERA_JPEG, NULL},
+        {KEY_VIDEO_SIZE, FW89_SETTING_INT, "video_size", 0, 1, 0, NULL},
+        {KEY_VIDEO, FW89_SETTING_INT, "video", 0, 1, 0, NULL},
 };
 static const struct fw89_settings_def def = {"camera", 1, keys, sizeof(keys) / sizeof(keys[0])};
 
@@ -25,12 +29,12 @@ static const unsigned qualities[] = {60, 80, 92};
 static const char *const quality_names[] = {"camera.low", "camera.normal", "camera.high"};
 static const char *const format_names[] = {"camera.jpeg", "camera.bmp"};
 
-#define ROWS 3
+#define ROWS 4
 
 struct prefs_screen {
 	fw89_settings *st;
 	enum key editing;
-	enum key first;
+	enum key first, last;
 };
 
 static struct prefs_screen screen;
@@ -48,6 +52,13 @@ void camera_prefs_get(fw89_settings *st, struct camera_prefs *p) {
 	p->size = get(st, KEY_SIZE);
 	p->quality = qualities[get(st, KEY_QUALITY)];
 	p->format = get(st, KEY_FORMAT);
+	p->video_size = get(st, KEY_VIDEO_SIZE);
+	p->video = get(st, KEY_VIDEO) != 0;
+}
+
+void camera_prefs_set_video(fw89_settings *st, bool video) {
+	if (st)
+		fw89_settings_set_int(st, KEY_VIDEO, video);
 }
 
 static const char *size_name(unsigned i, char *buf, size_t len) {
@@ -67,12 +78,19 @@ static unsigned choices(enum key k) {
 static const char *choice_name(enum key k, unsigned i, char *buf, size_t len) {
 	if (k == KEY_SIZE)
 		return size_name(i, buf, len);
+	if (k == KEY_VIDEO_SIZE) {
+		unsigned w = 0, h = 0;
+		fw89_camera_video_size(i, &w, &h);
+		snprintf(buf, len, "%u×%u", w, h);
+		return buf;
+	}
 	return fw89_tr(k == KEY_QUALITY ? quality_names[i] : format_names[i]);
 }
 
 static const char *const titles[] = {[KEY_SIZE] = "camera.resolution",
         [KEY_QUALITY] = "camera.quality",
-        [KEY_FORMAT] = "camera.format"};
+        [KEY_FORMAT] = "camera.format",
+        [KEY_VIDEO_SIZE] = "camera.video_size"};
 
 /* --- One setting's choices ------------------------------------------------------------------ */
 
@@ -113,7 +131,7 @@ static void prefs_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 
 static void prefs_build(fw89_screen *s) {
 	fw89_title(s, fw89_tr("camera.settings"));
-	fw89_list(s, KEY_FORMAT - screen.first + 1, FW89_ROW_SINGLE, prefs_row, 0);
+	fw89_list(s, screen.last - screen.first + 1, FW89_ROW_SINGLE, prefs_row, 0);
 	fw89_softkeys(s, NULL, FW89_ICON_CHECK, fw89_tr("ui.back"));
 }
 
@@ -129,5 +147,6 @@ void camera_prefs_push(fw89_app *app, fw89_settings *st) {
 	screen.st = st;
 	unsigned w, h;
 	screen.first = fw89_camera_size(0, &w, &h) ? KEY_QUALITY : KEY_SIZE;
+	screen.last = fw89_camera_video_size(0, &w, &h) ? KEY_FORMAT : KEY_VIDEO_SIZE;
 	fw89_screen_push(app, &prefs_def, NULL);
 }

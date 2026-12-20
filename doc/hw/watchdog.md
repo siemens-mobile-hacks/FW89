@@ -348,6 +348,21 @@ Who serves the PMIC watchdog, and what happens on a hang (T3.5; `platform/watchd
   16–17), but only while every registered client has beaten within its timeout. A client that
   waits for events calls `watchdog_idle()` before the wait (its beat, then idle): the check skips
   it until its next beat, so it need not wake to beat ([power-wakeups.md](../power-wakeups.md)).
+- **Idle clients** (D34, owner 2026-12-19): an idle client still hangs in its wait when a wake-up
+  is lost, an event source stops or a producer dies. It gives the watchdog its event source
+  (`watchdog_source()`: `pending()`, whether input waits for it, asked without `poll()`:
+  `bus_pending()` and `FIONREAD`, because the keys device has one poll slot, the UI's, and a
+  second poller took it; `ping()`, a wake through that source), and the 2.2 s check covers it two ways:
+  - **unanswered work:** input seen waiting at a check, with no beat since, for
+    `WATCHDOG_EVENT_MS` (10 s): `wdt: <name>: event not handled for <n> ms, switching off`;
+  - **liveness ping:** an idle client without a beat for `WATCHDOG_PING_MS` (3 min) gets a ping
+    from the check and must beat within the lease (5 s):
+    `wdt: <name>: no answer to ping for <n> ms, switching off`.
+  Both run in the check's own wake-up, so the producers are untouched and nothing else wakes;
+  the ping wakes only a client that has slept 3 min (the UI with the screen dark: 1 wake-up in
+  180 s; powerd beats every 5 s and is never pinged). Clients: the UI (keys, bus, wake pipe;
+  the ping is `ui_port_wake()`) and powerd (bus, charger pipe; the ping an empty charger record).
+  `fw89 wdt-hang event` and `fw89 wdt-hang ping` register an idle client that hangs each way.
 - **Clients:** a thread whose hang should end in a switch-off calls
   `watchdog_register(name, timeout_ms)` and `watchdog_beat()` in its loop. v1: the UI thread
   (20 s, `ui/port/port_nuttx.c`); powerd and the other services register when they exist.
@@ -361,8 +376,8 @@ Who serves the PMIC watchdog, and what happens on a hang (T3.5; `platform/watchd
   one before logs `wdt: lease renewed late, <n> ms after the last (lease 5000 ms)`: the warning
   a starved watchdog thread gives before a longer stall switches the phone off silently.
 - **Worst case** from a hang to the switch-off: timeout + 2.2 s check + 5 s lease + 1 s period +
-  the PMIC's maximum (≤ 3 s): about 31 s for the UI. A thread that hangs while idle (in its
-  wait) is not detected; one that hangs while running is.
+  the PMIC's maximum (≤ 3 s): about 31 s for the UI. Hung in its wait: 10 s + 2.2 s check + the
+  same tail with input waiting (about 21 s), or up to 3 min + 5 s + 2.2 s and the tail without.
 - **Switch-off on purpose** ([pmic.md](pmic.md), "Switching off"): POWEROFF, then (one toggle if
   450 ms have passed and) toggling every 112.5 ms (fact 18), the stock's fallback that both
   stock firmwares reached at switch-off in the emulator (pmic.md facts 10–14).

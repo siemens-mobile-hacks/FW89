@@ -15,6 +15,7 @@ add_library(fw89_encode STATIC
 	src/jpeg.c
 	src/m4v.c
 	src/mp4.c
+	src/rec.c
 )
 target_include_directories(fw89_encode PUBLIC include)
 target_link_libraries(fw89_encode PRIVATE fw89_codec_pvm4venc)

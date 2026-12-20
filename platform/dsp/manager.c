@@ -833,7 +833,7 @@ int dsp_power_down(void) {
 		} else {
 			if (pipe_send(DSP_PIPE_RESERVED, DSP_CMD_READ_DSP, params, 3, NULL, 0) == 0)
 				state = hal_dsp_shared_get(STAGING);
-			hal_log(HAL_LOG_INFO,
+			hal_log(HAL_LOG_DEBUG,
 			        "dsp: PW_DOWN refused (%d, D:%04X = 0x%04x), clock gated instead", ret,
 			        PW_DOWN_STATE, state);
 		}

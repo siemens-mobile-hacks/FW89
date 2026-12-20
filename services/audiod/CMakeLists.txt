@@ -17,6 +17,7 @@ add_library(fw89_audiod STATIC
 	src/cache.c
 	src/client.c
 	src/feed.c
+	src/capture.c
 	src/pipeline.c
 	src/player.c
 	src/service.c

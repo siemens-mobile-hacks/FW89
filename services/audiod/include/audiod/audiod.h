@@ -43,7 +43,10 @@ extern "C" {
  *   as the current track, doc/audiod.md "MIDI"), MIDI_LEVEL (value: 0-100, the current MIDI
  *   track's level), FEED (feed: a stream another service writes as the current track,
  *   audiod/feed.h; the reply carries the state, whose track is the feed's), SRT (value:
- *   AUDIOD_SRT(), one of the stock's SRT tones on the ringer, doc/hw/srt.md; 0 stops it).
+ *   AUDIOD_SRT(), one of the stock's SRT tones on the ringer, doc/hw/srt.md; 0 stops it),
+ *   CAPTURE (capture: the microphone into a struct audiod_capture, audiod/capture.h; playback
+ *   stops, and while it runs the requests that would play answer -EBUSY; -EBUSY in a call or
+ *   during another capture), CAPTURE_STOP (no payload).
  * Events: STATE (state: on every change and every second while playing), TRACK (track: opened
  * or started gaplessly), ERROR (error), END (end: a track played to its end).
  */
@@ -201,6 +204,11 @@ struct audiod_msg {
 			uint32_t start_ms; /* the media time of the stream's first sample */
 			uint8_t play;
 		} feed;
+		struct {
+			/* A struct audiod_capture in the sender's memory (one address space): audiod takes
+			 * a reference before it replies. */
+			uint64_t capture;
+		} capture;
 		struct audiod_status state;
 		struct {
 			uint32_t track;

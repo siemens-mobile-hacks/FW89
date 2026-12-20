@@ -85,6 +85,35 @@ modules. `fw89pkg.py info` shows what a module imports, from whom.
 The rules of sdk/README.md hold: `fw89_*` calls only on the UI thread (a UI app's callbacks); a
 console program uses POSIX and the C library from its own task and must not call the UI.
 
+## Recording sound
+
+The microphone is `fw89/audio.h`'s capture (SDK 0.53, doc/audiod.md "Capture"): 8 kHz mono
+16-bit PCM in 20 ms blocks, each with the `CLOCK_MONOTONIC` time the phone saw it, so a recorder
+can line the sound up with pictures or notice a lost block (a jump in the times). Capturing has
+the audio path to itself: it stops playback, playback and beeps are refused (-EBUSY) until it
+stops, and a call ends it (`read` returns -EINTR). The capture calls are the exception to the
+UI-thread rule above: `read` blocks, so a UI app reads on a thread of its own, and start and
+stop may come from that thread too.
+
+```c
+fw89_capture *mic;
+int16_t pcm[FW89_CAPTURE_BLOCK_MAX];
+uint64_t t_us;
+if (fw89_audio_capture_start(FW89_CAPTURE_RATE, 2000, &mic) == 0) { /* 2 s of buffer */
+	long n;
+	while ((n = fw89_audio_capture_read(mic, pcm, FW89_CAPTURE_BLOCK_MAX, &t_us, 500)) >= 0)
+		if (n > 0)
+			consume(pcm, (size_t)n, t_us); /* n samples ending at t_us */
+	/* n: -EPIPE once stopped, -EINTR when a call took the microphone */
+	fw89_audio_capture_stop(mic); /* always, after a successful start */
+}
+```
+
+A start fails with -EBUSY in a call or while another capture runs, -ENOTSUP for another rate or
+on a phone without the microphone path (the S66), and -ENOSYS without the audio service (host
+tests). `fw89_audio_capture_dropped()` counts the blocks lost because the reader fell more than
+its buffer behind.
+
 ## Packages
 
 ```sh

@@ -53,6 +53,8 @@ endif()
 set(FW89_UI_SOURCES
 	${FW89_UI_DIR}/appmgr/appmgr.c
 	${FW89_UI_DIR}/appmgr/call.c
+	${FW89_UI_DIR}/appmgr/screenshot.c
+	${FW89_UI_DIR}/sdk/speed.c
 	${FW89_UI_DIR}/appmgr/ussd.c
 	${FW89_UI_DIR}/appmgr/core.c
 	${FW89_UI_DIR}/appmgr/packaged.c

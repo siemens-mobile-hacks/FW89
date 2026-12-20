@@ -25,6 +25,16 @@ key star
 key 4
 expect calendar/calendar
 shot month
+# Restore the selection across a week and a month without leaving stale cells.
+key down
+max-pixels down 20000
+key right
+key left
+key up
+shot month
+key star
+key hash
+shot month
 key center
 expect calendar/agenda
 key soft_left

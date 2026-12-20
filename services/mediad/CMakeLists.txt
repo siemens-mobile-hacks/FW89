@@ -11,12 +11,13 @@ target_compile_definitions(fw89_lodepng PUBLIC
 	LODEPNG_NO_COMPILE_CPP LODEPNG_NO_COMPILE_ALLOCATORS)
 target_compile_options(fw89_lodepng PRIVATE -w)
 
+# tdefl compresses screenshots with its smaller work buffers.
 # tinfl decodes PNGs in Pictures and J2ME. Large sprite sheets benefit from
 # optimizing its Huffman loop even in debug builds.
 add_library(fw89_miniz STATIC "${FW89_ROOT}/third_party/miniz/miniz.c")
 target_include_directories(fw89_miniz PUBLIC "${FW89_ROOT}/third_party/miniz")
 target_compile_definitions(fw89_miniz PUBLIC MINIZ_NO_STDIO MINIZ_NO_ARCHIVE_APIS
-	MINIZ_NO_DEFLATE_APIS MINIZ_NO_ZLIB_APIS MINIZ_NO_TIME MINIZ_NO_MALLOC PRIVATE NDEBUG)
+	TDEFL_LESS_MEMORY=1 MINIZ_NO_ZLIB_APIS MINIZ_NO_TIME MINIZ_NO_MALLOC PRIVATE NDEBUG)
 target_compile_options(fw89_miniz PRIVATE -w ${FW89_CODEC_FLAGS})
 
 # Pictures (mediad/picture.h): libjpeg-turbo, stb_image, simplewebp and tinfl behind one call. The
@@ -26,6 +27,7 @@ add_library(fw89_picture STATIC
 	src/picture/jpeg.c
 	src/picture/picture.c
 	src/picture/png.c
+	src/picture/png_write.c
 	src/picture/probe.c
 	src/picture/small.c
 	src/picture/stb.c

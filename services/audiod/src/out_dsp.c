@@ -327,6 +327,42 @@ static int o_key_click(void *ctx) {
 	return audio_route_key_click();
 }
 
+/* --- The microphone (platform/dsp mic.c) ------------------------------------------------------ */
+
+static int o_capture_start(void *ctx, unsigned int rate) {
+	(void)ctx;
+	if (rate != DSP_MIC_RATE)
+		return -ENOTSUP;
+	cpu_request(CPU_CLIENT_AUDIO, CPU_LEVEL_52M);
+	int err = dsp_mic_start();
+	if (err)
+		cpu_request(CPU_CLIENT_AUDIO, CPU_LEVEL_6M5);
+	return err;
+}
+
+/* The block's time is when its read ended: the DSP's flag is polled every few ms and the read
+ * takes well under one, far below a video frame. */
+static int o_capture_read(
+        void *ctx, int16_t *pcm, size_t cap, uint64_t *t_us, unsigned int timeout_ms) {
+	(void)ctx;
+	if (cap < DSP_MIC_BLOCK)
+		return -EINVAL;
+	int n = dsp_mic_read(pcm, NULL, timeout_ms);
+	if (n > 0) {
+		struct timespec ts;
+		clock_gettime(CLOCK_MONOTONIC, &ts);
+		*t_us = (uint64_t)ts.tv_sec * 1000000u + (uint64_t)ts.tv_nsec / 1000u;
+	}
+	return n;
+}
+
+static int o_capture_stop(void *ctx) {
+	(void)ctx;
+	int err = dsp_mic_stop();
+	cpu_request(CPU_CLIENT_AUDIO, CPU_LEVEL_6M5);
+	return err;
+}
+
 static struct player_out_ops dsp_ops = {
         .voice = o_voice,
         .start = o_start,
@@ -340,6 +376,9 @@ static struct player_out_ops dsp_ops = {
         .midi_stop = o_midi_stop,
         .key_click = o_key_click,
         .srt = o_srt,
+        .capture_start = o_capture_start,
+        .capture_read = o_capture_read,
+        .capture_stop = o_capture_stop,
 };
 
 static int detect(void *ctx) {

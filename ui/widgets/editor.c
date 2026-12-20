@@ -130,22 +130,22 @@ static void redraw(fw89_screen *s) {
 	}
 
 	char n[24];
-	lv_label_set_text(e->meta_l, e->selecting ? ui_tr("edit.mark") : mt_lang_label(m->lang));
+	ui_label_update(e->meta_l, e->selecting ? ui_tr("edit.mark") : mt_lang_label(m->lang));
 	unsigned used = m->len + e->ext_len, limit = m->max + e->ext_len;
 	if (e->count)
 		e->count(m->text, &used, &limit);
 	snprintf(n, sizeof(n), "%u/%u", used, limit);
-	lv_label_set_text(e->meta_r, n);
+	ui_label_update(e->meta_r, n);
 	strip(e);
 
 	ui_strset(&s->pill, mode(e));
 	if (s->header)
-		lv_label_set_text(lv_obj_get_child(s->header, -1), s->pill);
+		ui_label_update(lv_obj_get_child(s->header, -1), s->pill);
 	bool cancel = e->opened_empty && m->len == 0;
 	ui_strset(&s->sk_left, ui_tr(cancel ? "ui.cancel" : "ui.done"));
 	s->sk_icon = cancel ? FW89_ICON_X : FW89_ICON_CHECK;
 	ui_strset(&s->sk_right, ui_tr(m->len ? "ui.clear" : "ui.back"));
-	ui_screen_refresh_chrome(s);
+	ui_screen_refresh_softkeys(s);
 	ui_changed();
 }
 

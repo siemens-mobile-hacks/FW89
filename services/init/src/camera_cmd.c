@@ -1,7 +1,8 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * "fw89 camera-dump [SIZE]": one raw frame of a still size's CIF mode (0 1280x1024, 1 640x480,
- * 2 320x240 (default), 3 160x120, 4 240x320) with the CIF's and the sensor's registers, to
+ * 2 320x240 (default), 3 240x320; 4: the stock's recording row, 176x144 in the CIF's format 4,
+ * whose layout is unknown) with the CIF's and the sensor's registers, to
  * /card/fw89var/camera/ (or /data/fw89var/camera/ without a card); third_party/siecamera's
  * tools/siecamera_raw.py renders it. Works while the Camera is open.
  * "fw89 camera-bench": encode time of every still size from a synthetic frame, of a video GOP
@@ -24,6 +25,7 @@
 #include <siecamera.h>
 #include <platform/camera.h>
 #include <platform/paths.h>
+#include <fw89/system/camera.h>
 
 #include "debug_cmd.h"
 
@@ -50,8 +52,11 @@ static int dump_create(unsigned size, char *path, size_t len) {
 		mkdir(roots[r], 0777);
 		mkdir(dir, 0777);
 		for (unsigned i = 1; i < 1000; i++) {
-			snprintf(path, len, "%s/dump-%03u-%ux%u.raw", dir, i, camera_sizes[size].width,
-			        camera_sizes[size].height);
+			if (size == CAMERA_SIZES)
+				snprintf(path, len, "%s/dump-%03u-176x144-f4.raw", dir, i);
+			else
+				snprintf(path, len, "%s/dump-%03u-%ux%u.raw", dir, i, camera_sizes[size].width,
+				        camera_sizes[size].height);
 			fd = open(path, O_CREAT | O_EXCL | O_WRONLY, 0666);
 			if (fd >= 0 || errno != EEXIST)
 				break;
@@ -64,8 +69,8 @@ static int dump_create(unsigned size, char *path, size_t len) {
 
 static int dump_cmd(int argc, char *argv[]) {
 	unsigned size = argc > 1 ? (unsigned)strtoul(argv[1], NULL, 0) : 2;
-	if (size >= CAMERA_SIZES) {
-		printf("camera-dump: FAIL size 0..%u\n", CAMERA_SIZES - 1);
+	if (size > CAMERA_SIZES) {
+		printf("camera-dump: FAIL size 0..%u\n", CAMERA_SIZES);
 		return -EINVAL;
 	}
 	char path[96];
@@ -321,7 +326,58 @@ static int bench_cmd(int argc, char *argv[]) {
 	return ret;
 }
 
+/* "fw89 camera-record SECONDS [SIZE] [test]": a recording to /card/Videos/VID_NNNN.mp4 (or
+   /data/Videos) through the Camera's pipeline, from the camera or the test pattern. */
+static int record_cmd(int argc, char *argv[]) {
+	unsigned seconds = argc > 1 ? (unsigned)strtoul(argv[1], NULL, 0) : 5;
+	unsigned size = argc > 2 ? (unsigned)strtoul(argv[2], NULL, 0) : 0;
+	bool test = argc > 3 && !strcmp(argv[3], "test");
+	char path[64];
+	int fd = -ENOENT;
+	static const char *const dirs[] = {"/card/Videos", "/data/Videos"};
+	for (unsigned d = 0; d < 2 && fd < 0; d++) {
+		mkdir(dirs[d], 0777);
+		for (unsigned i = 1; i < 10000; i++) {
+			snprintf(path, sizeof(path), "%s/VID_%04u.mp4", dirs[d], i);
+			fd = open(path, O_CREAT | O_EXCL | O_WRONLY, 0666);
+			if (fd >= 0 || errno != EEXIST)
+				break;
+		}
+		if (fd < 0)
+			fd = -errno;
+	}
+	if (fd < 0) {
+		printf("camera-record: FAIL %d creating a file\n", fd);
+		return fd;
+	}
+	bool camera = !test && !fw89_camera_open();
+	int ret = test || camera ? fw89_camera_record_start(size, fd, test ? FW89_RECORD_TEST : 0)
+	                         : -ENODEV;
+	uint64_t start = now_us();
+	while (!ret && now_us() - start < seconds * 1000000ull)
+		ret = fw89_camera_record_frame(NULL);
+	int sound = fw89_camera_record_sound();
+	uint32_t ms = 0, pictures = 0;
+	uint64_t bytes = 0;
+	fw89_camera_record_progress(&ms, &bytes, &pictures);
+	int stop = fw89_camera_record_stop();
+	if (!ret)
+		ret = stop;
+	if (camera)
+		fw89_camera_close();
+	if (close(fd) < 0 && !ret)
+		ret = -errno;
+	printf("camera-record: %s %u pictures in %lu ms (%lu.%lu frames/s), %lu bytes, sound %d\n",
+	        path, (unsigned)pictures, (unsigned long)ms,
+	        ms ? (unsigned long)(pictures * 1000ul / ms) : 0ul,
+	        ms ? (unsigned long)(pictures * 10000ul / ms % 10) : 0ul, (unsigned long)bytes, sound);
+	printf("camera-record: %s %d\n", ret ? "FAIL" : "PASS", ret);
+	return ret;
+}
+
 int camera_cmd(int argc, char *argv[]) {
+	if (argc >= 1 && !strcmp(argv[0], "camera-record"))
+		return record_cmd(argc, argv);
 	if (argc >= 1 && !strcmp(argv[0], "camera-dump"))
 		return dump_cmd(argc, argv);
 	return bench_cmd(argc, argv);

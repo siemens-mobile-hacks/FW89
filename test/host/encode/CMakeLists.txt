@@ -39,3 +39,13 @@ set_tests_properties(encode.m4v PROPERTIES SKIP_RETURN_CODE 77)
 add_test(NAME encode.h264 COMMAND "${FW89_PYTHON}" -I "${CMAKE_CURRENT_SOURCE_DIR}/check_h264.py"
 	$<TARGET_FILE:encode_m4venc> "${CMAKE_CURRENT_BINARY_DIR}/h264")
 set_tests_properties(encode.h264 PROPERTIES SKIP_RETURN_CODE 77)
+
+# A recording (enc_rec) with the real AAC encoder: A/V sync, a variable frame rate, a cut file.
+if(NOT TARGET fw89_aacenc)
+	add_subdirectory("${FW89_ROOT}/services/audiod/encoder" "${CMAKE_CURRENT_BINARY_DIR}/lib-aacenc")
+endif()
+fw89_encode_tool(encode_recmux recmux.c)
+target_link_libraries(encode_recmux PRIVATE fw89_aacenc m)
+add_test(NAME encode.rec COMMAND "${FW89_PYTHON}" -I "${CMAKE_CURRENT_SOURCE_DIR}/check_rec.py"
+	$<TARGET_FILE:encode_recmux> "${CMAKE_CURRENT_BINARY_DIR}/rec")
+set_tests_properties(encode.rec PROPERTIES SKIP_RETURN_CODE 77)

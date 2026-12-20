@@ -8,6 +8,7 @@
 #include <string.h>
 
 #include <audiod/audiod.h>
+#include <audiod/capture.h>
 #include <bus/bus.h>
 
 #include <fw89/audio.h>
@@ -139,4 +140,43 @@ void sdk_audio_set_tones(unsigned level) {
 
 void sdk_audio_click(void) {
 	fw89_audio_beep(FW89_BEEP_KEY);
+}
+
+_Static_assert(FW89_CAPTURE_BLOCK_MAX == AUDIOD_CAPTURE_BLOCK_MAX, "capture block");
+
+int fw89_audio_capture_start(unsigned rate, unsigned buffer_ms, fw89_capture **out) {
+	if (!out || rate != FW89_CAPTURE_RATE)
+		return rate == FW89_CAPTURE_RATE ? -EINVAL : -ENOTSUP;
+	unsigned blocks = (buffer_ms + 19) / 20;
+	struct audiod_capture *c = audiod_capture_create(rate, blocks < 2 ? 2 : blocks);
+	if (!c)
+		return -ENOMEM;
+	struct audiod_msg m = {.u.capture.capture = (uint64_t)(uintptr_t)c};
+	int err = sdk_audio_call(AUDIOD_REQ_CAPTURE, &m, sizeof(m.u.capture), NULL);
+	if (err) {
+		audiod_capture_unref(c);
+		return err;
+	}
+	*out = (fw89_capture *)c;
+	return 0;
+}
+
+long fw89_audio_capture_read(
+        fw89_capture *c, int16_t *pcm, size_t cap, uint64_t *t_us, int timeout_ms) {
+	if (!c || !pcm)
+		return -EINVAL;
+	return audiod_capture_read((struct audiod_capture *)c, pcm, cap, t_us, timeout_ms);
+}
+
+uint32_t fw89_audio_capture_dropped(fw89_capture *c) {
+	return c ? audiod_capture_dropped((struct audiod_capture *)c) : 0;
+}
+
+int fw89_audio_capture_stop(fw89_capture *c) {
+	if (!c)
+		return -EINVAL;
+	int err = sdk_audio_call(AUDIOD_REQ_CAPTURE_STOP, NULL, 0, NULL);
+	audiod_capture_end((struct audiod_capture *)c, 0);
+	audiod_capture_unref((struct audiod_capture *)c);
+	return err;
 }

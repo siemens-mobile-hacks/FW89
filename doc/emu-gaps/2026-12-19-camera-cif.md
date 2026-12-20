@@ -27,3 +27,12 @@ After enabling CIF_CLC the driver expects PMB8876 CIF_ID 0xF052C012 at
 The emulator walk checks entry, exit and reopening. It cannot exercise the sensor,
 frame DMA or completion events. The emulator register definitions alone provide
 no capture model. See [stock sequences](../hw/camera-stock.md).
+
+## Also blocks (2026-12-19, video recording, D140)
+
+The Camera's video mode cannot record in the emulator either: the viewfinder fails before a
+recording can start. `fw89 camera-record SECONDS SIZE test` exercises the same pipeline (encoder,
+microphone, MP4 on the card) from a test pattern instead (`test/emu/camera_record_test.py`); the
+camera's part of a recording (`camera_video_frame`, the preview while recording, the capture time
+per frame) is covered only by the host's fake CIF (`test/host/hal/fake/test_camera.c`) until the
+emulator models the CIF.

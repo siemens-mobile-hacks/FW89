@@ -15,6 +15,7 @@
 #include "audiod/aac_synth.h"
 #include "audiod/mp3_synth.h"
 #include "player.h"
+#include "audiod/capture.h"
 #include "thread.h"
 
 #define MARKS         8
@@ -124,6 +125,7 @@ struct player {
 	uint32_t pos_ms;
 	bool running;
 	bool voice_wanted;
+	struct audiod_capture *cap_wanted, *cap_on; /* each holds a reference */
 	unsigned int run_rate, run_output;
 	unsigned int output, level;
 	struct audiod_volume vol;
@@ -1040,6 +1042,59 @@ static void direct_step(struct player *p) {
 	deliver(p);
 }
 
+/* The capture's part of the output thread, with the lock held (dropped around the calls). */
+static void capture_end(struct player *p, int why) {
+	struct audiod_capture *c = p->cap_on;
+
+	p->cap_on = NULL;
+	if (p->cap_wanted == c) {
+		p->cap_wanted = NULL;
+		audiod_capture_unref(c);
+	}
+	pthread_mutex_unlock(&p->mu);
+	p->cfg.out->capture_stop(p->cfg.out_ctx);
+	audiod_capture_end(c, why);
+	audiod_capture_unref(c);
+	pthread_mutex_lock(&p->mu);
+}
+
+static void capture_begin(struct player *p) {
+	struct audiod_capture *c = p->cap_wanted;
+
+	audiod_capture_ref(c);
+	p->beep_req = -1;
+	pthread_mutex_unlock(&p->mu);
+	int err = p->cfg.out->capture_start(p->cfg.out_ctx, audiod_capture_rate(c));
+	pthread_mutex_lock(&p->mu);
+	if (!err) {
+		p->cap_on = c;
+		return;
+	}
+	printf("audiod: capture start %d\n", err);
+	if (p->cap_wanted == c) {
+		p->cap_wanted = NULL;
+		audiod_capture_unref(c);
+	}
+	audiod_capture_end(c, err);
+	audiod_capture_unref(c);
+}
+
+static void capture_block(struct player *p) {
+	int16_t pcm[AUDIOD_CAPTURE_BLOCK_MAX];
+	uint64_t t_us = 0;
+	struct audiod_capture *c = p->cap_on;
+
+	pthread_mutex_unlock(&p->mu);
+	int n = p->cfg.out->capture_read(p->cfg.out_ctx, pcm, AUDIOD_CAPTURE_BLOCK_MAX, &t_us, 100);
+	if (n > 0)
+		audiod_capture_put(c, pcm, (size_t)n, t_us);
+	pthread_mutex_lock(&p->mu);
+	if (n < 0 && n != -ETIMEDOUT && p->cap_on == c) {
+		printf("audiod: capture read %d\n", n);
+		capture_end(p, n);
+	}
+}
+
 static void *output_main(void *arg) {
 	struct player *p = arg;
 	bool voice = false;
@@ -1048,6 +1103,24 @@ static void *output_main(void *arg) {
 	while (!p->quit) {
 		/* The output thread alone owns DSP start/stop, including a call arriving while
 		 * a media operation has dropped the lock. Recheck after each transition. */
+		if (p->cap_on && (p->cap_wanted != p->cap_on || p->voice_wanted || p->quit)) {
+			capture_end(p, p->voice_wanted ? -EINTR : 0);
+			continue;
+		}
+		if (p->cap_wanted && !p->cap_on && !voice && !p->voice_wanted) {
+			if (out_stop(p) || srt_stop(p))
+				continue;
+			if (p->midi_on) {
+				midi_out_stop(p);
+				continue;
+			}
+			capture_begin(p);
+			continue;
+		}
+		if (p->cap_on) {
+			capture_block(p);
+			continue;
+		}
 		if (voice != p->voice_wanted) {
 			if (out_stop(p) || srt_stop(p))
 				continue;
@@ -1290,6 +1363,8 @@ static void *output_main(void *arg) {
 		}
 		deliver(p);
 	}
+	if (p->cap_on)
+		capture_end(p, 0);
 	out_stop(p);
 	midi_out_stop(p);
 	pthread_mutex_unlock(&p->mu);
@@ -1387,6 +1462,10 @@ void player_destroy(struct player *p) {
 		pthread_join(p->out_th, NULL);
 	if (p->bank_started)
 		pthread_join(p->bank_th, NULL);
+	if (p->cap_wanted) {
+		audiod_capture_end(p->cap_wanted, 0);
+		audiod_capture_unref(p->cap_wanted);
+	}
 	acache_destroy(p->cache);
 	pthread_mutex_destroy(&p->mu);
 	pthread_cond_destroy(&p->dec_cv);
@@ -1844,11 +1923,45 @@ int player_pause(struct player *p) {
 	return 0;
 }
 
+int player_capture(struct player *p, struct audiod_capture *c) {
+	int err = 0;
+
+	if (c && !p->cfg.out->capture_start)
+		return -ENOTSUP;
+	pthread_mutex_lock(&p->mu);
+	if (c && (p->cap_wanted || p->cap_on)) {
+		err = -EBUSY;
+	} else if (c) {
+		audiod_capture_ref(c);
+		p->cap_wanted = c;
+	} else if (p->cap_wanted) {
+		if (p->cap_wanted != p->cap_on)
+			audiod_capture_end(p->cap_wanted, 0);
+		audiod_capture_unref(p->cap_wanted);
+		p->cap_wanted = NULL;
+	}
+	pthread_cond_signal(&p->out_cv);
+	pthread_mutex_unlock(&p->mu);
+	return err;
+}
+
+bool player_capturing(struct player *p) {
+	pthread_mutex_lock(&p->mu);
+	bool on = p->cap_wanted || p->cap_on;
+	pthread_mutex_unlock(&p->mu);
+	return on;
+}
+
 void player_voice(struct player *p, bool active) {
 	pthread_mutex_lock(&p->mu);
 	if (active) {
 		p->beep_req = -1;
 		p->srt_pending = false;
+		if (p->cap_wanted && p->cap_wanted != p->cap_on) {
+			audiod_capture_end(p->cap_wanted, -EINTR);
+			audiod_capture_unref(p->cap_wanted);
+			p->cap_wanted = NULL;
+		}
 	}
 	p->voice_wanted = active && p->cfg.out->voice;
 	pthread_cond_signal(&p->out_cv);

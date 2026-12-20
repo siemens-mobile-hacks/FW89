@@ -360,14 +360,14 @@ lv_obj_t *ui_header_create(lv_obj_t *parent, const char *title, bool data, const
 }
 
 void ui_softkeys_set(lv_obj_t *bar, const char *left, uint16_t icon, const char *right) {
-	lv_label_set_text(lv_obj_get_child(bar, 0), left ? left : "");
+	ui_label_update(lv_obj_get_child(bar, 0), left ? left : "");
 	lv_obj_t *ic = lv_obj_get_child(bar, 1);
 	if (icon == FW89_ICON_NONE) {
-		lv_label_set_text(ic, "");
+		ui_label_update(ic, "");
 	} else {
 		ui_icon_set(ic, icon | FW89_ICON_FILL);
 	}
-	lv_label_set_text(lv_obj_get_child(bar, 2), right ? right : "");
+	ui_label_update(lv_obj_get_child(bar, 2), right ? right : "");
 }
 
 lv_obj_t *ui_softkeys_create(lv_obj_t *parent, const char *left, uint16_t icon, const char *right) {
