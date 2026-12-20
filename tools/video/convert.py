@@ -36,6 +36,11 @@ def convert(source, output, preset, audio=None, fps=None, no_rotate=False):
         audio = 'ima' if preset in ('lite', 'el71', 'el71-fast') else 'aac'
     sound = ['aac', '-b:a', '48k'] if audio == 'aac' else ['adpcm_ima_wav']
 
+    # Interleave IMA one picture earlier. This changes packet order only,
+    # giving the phone time to feed audio before reading a large picture.
+    if preset == 'el71-fast' and fps == 25 and audio == 'ima':
+        sound += ['-audio_preload', '40000']
+
     # Use display aspect after autorotation, including non-square source pixels.
     def dimension(limit, bound):
         return f"'max({align},round(min({limit},{bound})/{align})*{align})'"

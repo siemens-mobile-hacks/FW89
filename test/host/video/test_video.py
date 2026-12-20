@@ -554,6 +554,17 @@ class Engine(unittest.TestCase):
         self.assertEqual(kv['underruns'], '0', name)
         return kv, wav, frames, errs
 
+    def test_el71_fast_sync(self):
+        # Interleaving puts IMA ahead of the picture on disk. The timestamps
+        # must still line up at the output, including after a keyframe seek.
+        source = make_clip('mp4-h264-baseline-aac', seconds=4, size='320x240', flashes=True)
+        out = WORK / 'fast-sync.mkv'
+        out.unlink(missing_ok=True)
+        convert = Path(__file__).resolve().parents[3] / 'tools/video/convert.py'
+        subprocess.run([sys.executable, convert, '--preset', 'el71-fast', source, out], check=True)
+        self.check_sync('fast-start', out, flashes=4)
+        self.check_sync('fast-seek', out, '--seek', '2000', flashes=2)
+
     def test_msvideo1_blocks(self):
         # Cross block rows with long skips. A burst of detail forces a full
         # refresh between sparse updates to the two alternating buffers.
