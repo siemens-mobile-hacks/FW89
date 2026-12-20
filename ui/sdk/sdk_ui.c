@@ -843,7 +843,7 @@ void ui_sdk_bus_in(const struct bus_msg *m) {
 		if (telephony_in(m)) {
 			if (pin != (ui_status.registration == FW89_REG_PIN_REQUIRED))
 				ui_status_changed();
-			else
+			else if (m->h.type != TELEPHONY_EVT_CALL)
 				ui_status_bar_changed();
 			ui_sdk_status_events();
 		}
