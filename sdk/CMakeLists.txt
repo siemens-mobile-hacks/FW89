@@ -103,7 +103,7 @@ foreach(prog fault spin huge leak hot)
 endforeach()
 add_custom_command(OUTPUT "${examples}/shout.pkg89"
 	COMMAND ${fw89pkg} pkg -o "${examples}/shout.pkg89" --name shout --version 1.0
-		--title "Shout" --title-lang "ru=Крик"
+		--title "Shout"
 		--res "motd.txt=${templates}/package/motd.txt" "${examples}/textutil.elf"
 		"${examples}/shout.elf"
 	DEPENDS "${examples}/textutil.elf" "${examples}/shout.elf" "${templates}/package/motd.txt"
@@ -129,32 +129,23 @@ list(REMOVE_DUPLICATES FW89_PACKAGE_NOTICES)
 # The apps' packages are made in their own directories.
 set(FW89_PACKAGE_NOTICES "${FW89_PACKAGE_NOTICES}" CACHE INTERNAL "")
 
-# fw89pkg.py's --title options for package or module NAME of the image (sdk/guide.md, "Packages"):
-# its friendly names from assets/strings, an app's [NAME] name, else [packages] NAME. Sets OUT.
-set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
-	"${FW89_ROOT}/assets/strings/en.toml" "${FW89_ROOT}/assets/strings/ru.toml")
+# fw89pkg.py's --title option for package or module NAME of the image (sdk/guide.md, "Packages"):
+# its friendly name, English in every UI language (D111): an app's [NAME] name in
+# assets/strings/en.toml, else TEXT. Sets OUT.
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${FW89_ROOT}/assets/strings/en.toml")
 function(fw89_package_title name out)
-	set(args)
-	foreach(lang en ru)
-		file(READ "${FW89_ROOT}/assets/strings/${lang}.toml" toml)
-		set(text)
-		foreach(where "${name}|name" "packages|${name}")
-			string(REPLACE "|" ";" where "${where}")
-			list(GET where 0 section)
-			list(GET where 1 key)
-			if(NOT text AND toml MATCHES "\n\\[${section}\\]\n([^[]*)")
-				if(CMAKE_MATCH_1 MATCHES "(^|\n)${key} = \"([^\"\n]*)\"")
-					set(text "${CMAKE_MATCH_2}")
-				endif()
-			endif()
-		endforeach()
-		if(text AND lang STREQUAL "en")
-			list(APPEND args --title "${text}")
-		elseif(text AND args)
-			list(APPEND args --title-lang "${lang}=${text}")
+	set(text "${ARGN}")
+	file(READ "${FW89_ROOT}/assets/strings/en.toml" toml)
+	if(toml MATCHES "\n\\[${name}\\]\n([^[]*)")
+		if(CMAKE_MATCH_1 MATCHES "(^|\n)name = \"([^\"\n]*)\"")
+			set(text "${CMAKE_MATCH_2}")
 		endif()
-	endforeach()
-	set(${out} ${args} PARENT_SCOPE)
+	endif()
+	if(text)
+		set(${out} --title "${text}" PARENT_SCOPE)
+	else()
+		set(${out} "" PARENT_SCOPE)
+	endif()
 endfunction()
 
 # Finishes package NAME from its module ELF (VERSION): the .elf itself, or the .pkg89 with its
@@ -248,7 +239,7 @@ endfunction()
 if(FW89_VIDEO_FFMPEG_PACKAGE AND TARGET fw89_ffmpeg)
 	set(dir "${FW89_OUT}/packages")
 	set(elf "${dir}/obj/ffmpeg/ffmpeg.elf")
-	fw89_package_title(ffmpeg title)
+	fw89_package_title(ffmpeg title "FFmpeg video decoders")
 	add_custom_command(OUTPUT "${elf}"
 		COMMAND "${CMAKE_COMMAND}" -E make_directory "${dir}/obj/ffmpeg"
 		COMMAND ${fw89pkg} cc --sdk "${sdk_out}" -Wall -Werror
@@ -277,7 +268,7 @@ if(FW89_VIDEO_ENGINE_PACKAGE)
 	foreach(lib fw89_video fw89_video_names fw89_codec_tremor fw89_codec_opus)
 		target_compile_options(${lib} PRIVATE -marm)
 	endforeach()
-	fw89_package_title(videoengine title)
+	fw89_package_title(videoengine title "Video engine")
 	add_custom_command(OUTPUT "${elf}"
 		COMMAND "${CMAKE_COMMAND}" -E make_directory "${dir}/obj/video"
 		COMMAND ${fw89pkg} cc --sdk "${sdk_out}" -Wall -Werror ${engine_defs}
@@ -311,7 +302,7 @@ if(TARGET fw89_javavm)
 	foreach(lib fw89_lodepng fw89_miniz fw89_jpeg fw89_mbedtls)
 		target_compile_options(${lib} PRIVATE -marm)
 	endforeach()
-	fw89_package_title(javavm title)
+	fw89_package_title(javavm title "Java virtual machine")
 	add_custom_command(OUTPUT "${elf}"
 		COMMAND "${CMAKE_COMMAND}" -E make_directory "${dir}/obj/j2me"
 		COMMAND ${fw89pkg} cc --sdk "${sdk_out}" -Wall -Werror
@@ -340,7 +331,7 @@ if(TARGET fw89_audiod_codecs)
 	foreach(lib fw89_codec_tremor fw89_codec_amrwb)
 		target_compile_options(${lib} PRIVATE -marm)
 	endforeach()
-	fw89_package_title(codecs title)
+	fw89_package_title(codecs title "Ogg Vorbis and AMR-WB codecs")
 	add_custom_command(OUTPUT "${elf}"
 		COMMAND "${CMAKE_COMMAND}" -E make_directory "${dir}/obj/codecs"
 		COMMAND ${fw89pkg} cc --sdk "${sdk_out}" -Wall -Werror

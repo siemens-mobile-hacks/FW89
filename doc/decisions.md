@@ -3816,18 +3816,21 @@ start) is by table instead of bit by bit. Not chosen: a bar per step (it restart
 linking once (the record's size depends on the relocations the first link counts).
 
 *Amendment, friendly names (owner 2026-12-19: "Let's also show packages friendly names in the
-app list").* A module's manifest may carry `title=` and `title.LANG=` records (`FW89_TITLE`,
-`FW89_TITLE_IN`, or `fw89pkg.py elf --title/--title-lang`), and a package's friendly name is its
-main module's: its first program or app, else its first module. `fw89pkg.py pkg --title` writes
-it into that module and copies it into the package manifest as `title=` lines; the store gives
-the lines back in `/app/packages/<name>.pkg89`. The records live in the store's copy of the
-manifest, so nothing new is stored, and firmware without them ignores them (SDK 0.54). Settings →
-Apps, the Apps menu, Files' install and uninstall confirmations and Files' Info show the name in
-the UI's language, else `title`, else the id (`fw89_store_title`); the id stays in the package's
-details, the terminal and the logs. The image's packages take theirs from assets/strings: an
-app's own `[app] name`, a library's `[packages]` entry. Not chosen: a separate resource in the
-package (the store keeps modules, not package manifests), titles in the zip manifest alone (lost
-at install).
+app list").* A module's manifest may carry a `title=` record (`FW89_TITLE` or `fw89pkg.py elf
+--title`), and a package's friendly name is its main module's: its first program or app, else its
+first module. `fw89pkg.py pkg --title` writes it into that module and copies it into the package
+manifest as a `title=` line; the store gives the line back in `/app/packages/<name>.pkg89`. The
+record lives in the store's copy of the manifest, so nothing new is stored, and firmware without
+it ignores it (SDK 0.54). Settings → Apps, the Apps menu, Files' install and uninstall
+confirmations and Files' Info show the title, else the id (`fw89_store_title`); the id stays in
+the package's details, the terminal and the logs. The image's packages take theirs from their
+CMake rules (`fw89_package_title`): an app's English `[app] name` from assets/strings/en.toml, a
+library's text beside its rule. Titles are English only and shown in every UI language (owner
+2026-12-19: "Only English names for packages"); the first version's `title.LANG=` records,
+`FW89_TITLE_IN` and `--title-lang` were dropped before anyone used them, still SDK 0.54, and a
+`title.LANG=` record is now an unknown key the phone ignores. Not chosen: a separate resource in
+the package (the store keeps modules, not package manifests), titles in the zip manifest alone
+(lost at install), translated titles (the owner's choice).
 
 ## D112. The GSM/GPRS stack survives the heap running out: a reserve allocator, not per-site patches
 

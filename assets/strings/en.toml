@@ -1271,14 +1271,3 @@ finish = "Finish editing first"
 saved = "Screenshot saved"
 failed = "Screenshot failed"
 hint = "Screenshot: switcher, then *"
-
-# The friendly names of the image's library packages and modules (sdk/CMakeLists.txt,
-# fw89_package_title); an app package's is its own [app] name.
-[packages]
-t9en = "English T9 dictionary"
-t9ru = "Russian T9 dictionary"
-codecs = "Ogg Vorbis and AMR-WB codecs"
-ffmpeg = "FFmpeg video decoders"
-cjkfont = "Chinese, Japanese and Korean font"
-videoengine = "Video engine"
-javavm = "Java virtual machine"
