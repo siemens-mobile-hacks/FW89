@@ -5325,8 +5325,7 @@ Amended by D138 (2026-12-19): the buffer is not planar. The CIF writes the stock
   layer 1 loaded it and the 16 as it last wrote them, and it is read back after; on any
   mismatch nothing (more) is written and the failure is logged. BCORE and EELITE are never
   written. (The S75's SG layout was refused at first, its sums kept in RAM; since D132's amendment
-of 2026-12-19 the S75 writes them too.) The
-  receive-gain inputs (A8F1E764, A8F1E760) are mapped onto FW89's camp in fact 50; the stock
+  of 2026-12-19 the S75 writes them too.) The receive-gain inputs (A8F1E764, A8F1E760) are mapped onto FW89's camp in fact 50; the stock
   discards its fit, so the write never changes the start value, on either firmware.
   - *The drift predictor* is the stock's too (fact 51): its index is the uplink's lowest power
     control level (A8F1D6C6), its sign the state's class (S+0x50, negative in the channels' class).
@@ -5338,6 +5337,22 @@ of 2026-12-19 the S75 writes them too.) The
     the seven start was not established, so FW89 keeps 0x10 for every dedicated channel. The
     packet state 0x11 (callback A0BB3E52, the packet categories) was not reached in this round
     and stays held.
+- **Amended a fourth time 2026-12-19, task s75-eefull** (owner: "Yes, match stock for GSM"):
+  *the idle camp's monitors are the stock's rounds* (gsm-l1.md fact 30). Each round of 204 frames
+  measures up to six BA carriers once each, three a free frame, continuing the list's rotation, and
+  then the serving cell in every later monitor slot, the round's last neighbour frame's spare
+  slots too. The serving cell's monitor feeds RXLEV and the learning's level variability as
+  before (fact 50), now with neighbours as well. Before this, FW89 measured the serving cell only
+  without neighbours. *An access answered with a packet channel ends there*: the AFC state goes
+  back to the idle camp's 0x0D when the packet channel starts, as an access answered with a
+  dedicated channel ends at its DM_EST. Before, it stayed 0x0E after a GPRS attach until the next
+  DM_EST or release. In the emulator that held level_var at 900 and kept bit 7 clear: that was the
+  cause of fact 50's "no sample yet", since the built-in cell has no neighbours
+  (emu-gaps/2026-12-19-builtin-cell-no-neighbours.md). A test hook, `fw89 telephony afc learn`
+  (`gsm_l1_afc_learn()`), takes one sample at the next idle update without the hold-off and
+  conditions and writes it as every sample is written. The S75 emulator test uses it, because
+  the hold-off after the location update's SDCCH alone (0x2F9D, about 2000 updates) takes 16
+  minutes.
 
 ## D138. The camera driver is siecamera; stills are JPEG at the stock's sizes (amends D135)
 

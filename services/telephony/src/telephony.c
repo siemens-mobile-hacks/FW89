@@ -510,6 +510,10 @@ int telephony_subrange_step(int dir) {
 	return gsm_l1_subrange_step(dir);
 }
 
+int telephony_afc_learn(void) {
+	return gsm_l1_afc_learn();
+}
+
 int telephony_afc_trial(long offset) {
 	if (!l1_radio_on())
 		return -ENOTCONN;
