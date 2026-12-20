@@ -25,6 +25,7 @@ struct fakeout {
 	size_t budget; /* frames the DAC may still play */
 	pthread_cond_t clock_cv;
 	int fail_start; /* error start() returns, 0 */
+	int fail_write; /* error the next write returns, leaving the output open */
 	bool running;
 	unsigned int rate, output, step;
 	unsigned int starts, stops, volumes;

@@ -30,7 +30,7 @@ static int f_start(void *ctx, unsigned int rate, unsigned int output, unsigned i
 	int err;
 
 	pthread_mutex_lock(&f->mu);
-	err = f->fail_start;
+	err = f->running ? -EBUSY : f->fail_start;
 	if (!err) {
 		if (f->starts < FAKEOUT_STARTS) {
 			f->start_rate[f->starts] = rate;
@@ -56,6 +56,12 @@ static int f_write(void *ctx, const int16_t *s, size_t n) {
 	struct fakeout *f = ctx;
 
 	pthread_mutex_lock(&f->mu);
+	if (f->fail_write) {
+		int err = f->fail_write;
+		f->fail_write = 0;
+		pthread_mutex_unlock(&f->mu);
+		return err;
+	}
 	if (f->limited) {
 		size_t frames = n / 2;
 

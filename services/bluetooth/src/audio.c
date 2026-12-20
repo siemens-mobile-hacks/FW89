@@ -47,7 +47,7 @@ size_t bt_audio_block_words(void) {
 int bt_audio_write(const int16_t *samples, size_t words) {
 	if (words > QUEUE || words % 2)
 		return -EINVAL;
-	for (unsigned i = 0; i < 100; i++) {
+	for (unsigned i = 0;; i++) {
 		pthread_mutex_lock(&mu);
 		struct stream *s = stream;
 		if (!s || !s->playing) {
@@ -60,10 +60,18 @@ int bt_audio_write(const int16_t *samples, size_t words) {
 			pthread_mutex_unlock(&mu);
 			return 0;
 		}
+		if (i == 100) {
+			/* The player pauses on this error. Do not replay the old track
+			 * or leave the queue full for the next start on the same link. */
+			unsigned queued = (s->head - s->tail) / 2, submitted = s->head / 2;
+			s->tail = s->head;
+			pthread_mutex_unlock(&mu);
+			printf("bluetooth: A2DP queue timeout, queued=%u submitted=%u frames\n", queued, submitted);
+			return -ETIMEDOUT;
+		}
 		pthread_mutex_unlock(&mu);
 		nanosleep(&(struct timespec){.tv_nsec = 1000000}, NULL);
 	}
-	return -ETIMEDOUT;
 }
 
 void avdtp_reset(void) {

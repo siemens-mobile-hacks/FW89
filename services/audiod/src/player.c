@@ -1369,10 +1369,11 @@ static void *output_main(void *arg) {
 		p->st.output_frames += frames;
 		if (err) {
 			emit_error(p, err, AUDIOD_AT_OUTPUT, p->pi.id, AUDIOD_ERROR_OUTPUT);
-			p->running = false;
 			if (p->state == AUDIOD_PLAYING)
 				p->state = AUDIOD_PAUSED;
 			emit_state(p);
+			/* A failed write still owns the PCM route and the audio clock request. */
+			out_stop(p);
 		}
 		deliver(p);
 	}
