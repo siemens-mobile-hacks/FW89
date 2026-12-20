@@ -1097,7 +1097,11 @@ that there is no delay and it doesn't use up RAM?"; measured in [S9.2](spikes/S9
   over the first 2 minutes and after each settled screen/playback change is learned as an offset
   per load state. The voltage is smoothed over about 2 minutes and the shown level falls at most
   1 point a minute. FW89 measures no current, so the level may read a little high, and an
-  unrecognised load still counts as discharge.
+  unrecognised load still counts as discharge. *Amended by
+  [D141](#d141-the-battery-level-follows-the-battery-the-stocks-average-and-measurement-rested-readings-correct-the-offsets-amends-d45)
+  (2026-12-19): the drop at the learning's end, steps learned as load, rested readings correct the
+  offsets, the stock's average and measurement instead of the 2-minute smoothing and 1 point a
+  minute.*
 - Empty is by voltage only, never by level (owner, 2026-12-11; battery.md facts 20–21, 25–27).
   It is, held for 30 s, the reading without load at the idle cut-off, or the estimated rested
   voltage at the idle cut-off once the level has come down to 0; or, held for 10 s, the reading
@@ -5593,3 +5597,46 @@ Measured with PacketVideo's encoder and the 15 frames/s ceiling (`test/emu/camer
 | none | 12.6, busy 48 % | 6.5–8.7 | 7.7 | 2.0–2.6 |
 
 Every 4th instead of every 2nd gains about 10 % at 176 × 144 and 10–15 % at 320 × 240 in the emulator; on the handset, where 176 × 144 is no longer held back by the ceiling, about 30 % (3.3–4.5 to 4.2–6.0 frames/s). Three runs in a row at both sizes passed with the 1 kHz tone in every file. The camera's own capture time per frame is still not in these numbers (doc/emu-gaps/2026-12-19-camera-cif.md); the preview's cost on the handset, and the frame rates with it, only the handset can confirm.
+
+## D141. The battery level follows the battery: the stock's average and measurement, rested readings correct the offsets (amends D45)
+
+*2026-12-19, the fw89-battery-percent branch, an owner-approved bug task ("the shown percent
+follows the battery while discharging, smoothed like the stock's gauge if the stock smooths";
+"charging percent is reporting-only and only rises" stays). Not yet checked on a handset.*
+
+**Context:** on the owner's EL71 (image 7bcc2e0d debug) the level stayed at 52 % for 8 minutes of
+heavy use and the next start showed 24 %. The camera ran during the gauge's first 2 minutes; D45's
+learning kept the largest drop of those 2 minutes, the camera's, as the offset under load for the
+whole session, and learned the offset without load against the raised estimate at the next
+screen-off; the estimate stayed above the rested start, so no reading lowered the level
+([powerd.md](powerd.md), "Why the level now follows the battery"). Readings ran every 5 s
+throughout (the start's lines, and a change logged at 266 s in the next session): not the
+services rework's sampling.
+
+**Decision:**
+- a learning holds the estimate for its 2 minutes and keeps the drop at its end, not the largest;
+- a step of 30 mV in the median within 5 readings of one load opens a learning (a load that started
+  or ended), so the camera or a clock change is not discharge;
+- readings without load for a minute are the rested voltage, as the start's first one is: a
+  learning that ends there sets the offset without load to 0 and, if it began under load, lowers
+  the offset under load by what it held and restarts the average at the rested voltage;
+- the median takes only the current load's readings;
+- the estimate goes through the stock's class average without load (battery.md fact 38: a
+  slew-limited ring of 10 on the 5 s tick), and the capacity is measured every 60 s (5 s at 10 or
+  below), only lowering it, as the stock's (facts 17, 22, 40); D45's 2-minute exponential and its
+  1 point a minute are gone. With a charger the same average follows L; a fault starting or ending
+  with the cable in restarts the readings as a plug does;
+- one rate-limited line (at most every 10 minutes) when the level shown and the median reading's
+  level differ by more than 20 points: `powerd: gauge differs …`.
+
+**Alternatives:** keeping 1 point a minute (a 28-point error takes half an hour to show, and the
+stock has no such limit); dropping the offsets (the 2026-12-11 and 2026-12-12 sessions sagged
+150-500 mV under FW89's load then); a cap of the estimate at the last rested voltage alone (the
+offset stays wrong under load until the next rest).
+
+**Consequences:** the level can fall several points at one measurement, as the stock's does; a slow
+unclassified load is discharge at the stock's rate (up to about 40 mV a minute) instead of 1 point a
+minute; discharge during a learning shows at the next rested minute or the next start, so a phone
+kept lit with a heavy load at the end of its start's 2 minutes still reads high until it rests.
+Hardware has to confirm the screen's real sag on this image (under 20 mV in the owner's next start)
+and that a minute of screen-off is enough rest for the readings to stand for the rested voltage.
