@@ -1,8 +1,51 @@
 /* SPDX-License-Identifier: MIT */
 #include <assert.h>
+#include <stdio.h>
+#include <unistd.h>
 #include "history.h"
 
+static void reboot(void) {
+	char path[64], tmp[80];
+	snprintf(path, sizeof(path), "battery-test-%ld", (long)getpid());
+	snprintf(tmp, sizeof(tmp), "%s.tmp", path);
+	struct battery_log old = {0}, next = {0};
+	battery_step(&old, 0, BATTERY_SCREEN, 90, 3900, false);
+	battery_step(&old, 300000, BATTERY_SCREEN, 89, 3800, false);
+	battery_step(&old, 420000, BATTERY_SCREEN, 88, 3800, false);
+	old.data.idle_seconds = 230;
+	old.data.active_seconds = 190;
+	assert(old.data.remaining_seconds);
+	assert(battery_save(&old, path, 100000) == 0);
+	assert(battery_restore(&next, path, 100000, 20));
+	battery_step(&next, 20, BATTERY_AUDIO, 85, 3700, false);
+	assert(next.data.count == 2 && next.data.level[0] == 90 && next.data.level[1] == 85);
+	assert(next.data.drain[BATTERY_SCREEN] == 2 && !next.data.remaining_seconds);
+	assert(next.prior_idle == 230 && next.prior_active == 190);
+	assert(rename(path, tmp) == 0);
+	assert(battery_restore(&next, path, 100780, 0));
+	assert(access(tmp, F_OK) != 0);
+	battery_step(&next, 0, BATTERY_SCREEN, 95, 3900, true);
+	assert(next.data.count == 5 && next.data.level[1] == 88);
+	assert(next.data.level[2] == BATTERY_GAP && next.data.level[3] == BATTERY_GAP);
+	assert(next.data.level[4] == (95 | BATTERY_EXTERNAL));
+	assert(battery_restore(&next, path, 99900, 0));
+	battery_step(&next, 0, BATTERY_SCREEN, 88, 3800, false);
+	assert(next.data.count == 2 && next.point_ms == 120000);
+	assert(battery_restore(&next, path, 186400, 0));
+	battery_step(&next, 0, BATTERY_SCREEN, 50, 3700, false);
+	assert(next.data.count == 1 && next.data.drain[BATTERY_SCREEN] == 2);
+	FILE *f = fopen(path, "r+b");
+	assert(f && fputc(0, f) != EOF && fclose(f) == 0);
+	assert(!battery_restore(&next, path, 100000, 0));
+	assert(remove(path) == 0);
+	f = fopen(tmp, "wb");
+	assert(f && fputc(1, f) != EOF && fclose(f) == 0);
+	assert(!battery_restore(&next, path, 100000, 0));
+	assert(access(tmp, F_OK) != 0);
+}
+
 int main(void) {
+	reboot();
 	struct battery_log log = {0};
 	struct battery_history *h = &log.data;
 	uint32_t start = UINT32_MAX - 15000;

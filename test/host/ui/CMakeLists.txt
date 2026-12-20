@@ -402,6 +402,7 @@ add_test(NAME ui.test_t9_packages COMMAND test_t9_packages)
 
 add_executable(test_history test_history.c "${FW89_ROOT}/ui/sdk/history.c")
 target_include_directories(test_history PRIVATE "${FW89_ROOT}/ui/sdk" "${FW89_ROOT}/sdk/include")
+target_link_libraries(test_history PRIVATE fw89_safefile)
 target_compile_options(test_history PRIVATE ${UI_WARNINGS} ${UI_SANITIZE})
 target_link_options(test_history PRIVATE ${UI_SANITIZE})
 add_test(NAME ui.test_history COMMAND test_history)

@@ -683,7 +683,7 @@ full detection on a rising voltage, and a changing temperature
 ## Battery history
 
 Settings → About → Battery reads a RAM log owned by the UI. It follows powerd
-events and existing UI ticks without polling the ADC or writing flash. A ring
+events and existing UI ticks without polling the ADC. A ring
 holds 289 bytes of levels, each with an external power flag, covering up to
 24 hours at five-minute intervals including the live endpoint. Missing readings
 leave gaps. The graph refreshes every 30 seconds while open.
@@ -692,9 +692,17 @@ Details estimates time left from the average percentage drop over an uninterrupt
 discharge of at least two minutes and one percentage point. Connecting power,
 a missing reading or a rising level resets the estimate. CPU idle time sums
 the platform's wait counters across clock speeds. Active time is the rest
-of the interval covered by those counters.
+of the interval covered by those counters. Both totals include saved time from
+previous boots. A reboot starts a fresh discharge estimate.
 
-Usage shares cover all percentage points lost while discharging since boot.
+The UI saves a 352-byte snapshot under `/data/fw89var/logs/battery-v1` once
+an hour and at normal shutdown or restart. Sudden power loss can cost up to
+an hour of readings. The file uses safefile recovery and a checksum. If storage
+is unavailable, tracking continues in RAM. At startup, elapsed wall time advances
+the graph, leaving missed samples blank. After 24 hours off, only the totals
+remain. If the clock moved backwards, the graph resumes at the last saved point.
+
+Usage shares cover all percentage points lost while discharging across boots.
 Calls take precedence over audio playback, then the display state. An activity
 must account for at least 90% of a sampling window (roughly 30 seconds, or
 until the next drop). When no activity dominates or successive windows before
