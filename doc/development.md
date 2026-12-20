@@ -196,6 +196,19 @@ the phone with the host's clock: the NSH uptime ratio moved from 1.0000 ± 0.000
 1 % limit. That is why `nuttx-nsh` runs alone; alone it stayed within 0.9988–1.0014, while other
 checks ran on the machine.
 
+**2026-12-19** (4 boards, 283 emulator jobs, the machine shared with other agents, load 40–57).
+The run before took 2 h 21 min: build 8 min, host 6 min 35 s, emu 2 h 7 min, 13 jobs at once,
+the emulator tests one RAM-boot test each and erase-drives alone. With the RAM-boot and imgcheck
+tests in parts, 24 emulator jobs, the host tier during the build and the RAM payloads built with
+the other images: build 11 min (cold: every image's build folder new), host 5 min 20 s (alongside,
+so not in the total), emu 82 min (prepare 3 min 15 s, then 79 min for the tests). The S75
+`ramboot-mmc` took 90 min whole and 46–48 min in parts: without the fill before them, the big file
+and the push each write the volume's free space to reach its end, so the parts write about 3
+times what the whole test did, and the emulator's flash programs set the time
+(doc/emu-gaps/2026-12-18-flash-programs-slow.md; the EL71's `ramboot` `big` took 13 min alone and
+19 min among 24 jobs). Under 30 minutes needs the RAM-boot tests to write less, which changes what
+they check (the owner's decision).
+
 The measured values agree across the runs: 37 tests at 8 jobs three times and at 1, 4 and 16 once,
 47 tests at 8 jobs four times, at 12 once and at 1 once, 48 tests at 8 jobs three times and at 1
 once, and the old serial run. The values that differ between two runs vary in serial runs too, or
