@@ -287,6 +287,11 @@ emu_tests() {
 	# and the saved photos' screens against goldens, Settings, the Photo/Video switch
 	emu_test camera el71 '^(ui-bench|FAIL|PASS)' test/emu/uidemo.py --no-build --walk test/emu/camera.walk \
 		--camera image:shapes --device siemens-el71+ov9650
+	# The Camera's keys while the viewfinder streams, at about the handset's CPU speed (icount):
+	# scan to screen within a budget on the phone's clock, Settings, the video switch, recording
+	emu_test camera-latency el71 '^(latency|ui-bench|FAIL|PASS)' test/emu/uidemo.py --no-build \
+		--keys-only --walk test/emu/camera-latency.walk --camera image:shapes \
+		--device siemens-el71+ov9650 --icount shift=4,sleep=off
 	# The Camera's photos (D138) at every size, quality and format through the keys, pulled off the
 	# card: geometry, PSNR/SSIM and colour against what the sensor saw, the JPEG Exif
 	emu_test camera-photo 'el71 e71' '^(camera_photo_test: IMG|FAIL|PASS)' \
@@ -377,6 +382,10 @@ emu_tests() {
 	# Video recording (D140): fw89 camera-record from the test pattern with micfeed's tone at both
 	# sizes, FW89's video player playing it with sound, FFmpeg decoding both files on the host
 	emu_test camera-record el71 '^(record|camera-record|player|host|1|3|FAIL|PASS)' test/emu/camera_record_test.py --no-build
+	# Video sound (the owner, 2026-12-20): recorded AVI (IMA ADPCM) stopped mid-way, then MP4 (AAC),
+	# then the MP4 again after a DSP hang with GSM off: the 1 kHz tone in the WAV for each play
+	emu_test video-sound el71 '^(avi|mp4|restart|dsp: (hung|restarted)|audiod: output|FAIL|PASS)' \
+		test/emu/video_sound_test.py --no-build
 	# The same from the emulated camera seeing test/emu/camera_input.py's clip: the pictures are the
 	# clip's frames in step with their times, both sizes the same field of view, the frame rate and
 	# each stage's cost, the sound

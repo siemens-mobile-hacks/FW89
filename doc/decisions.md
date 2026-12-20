@@ -4531,6 +4531,9 @@ until the next start (host probe of `platform/dsp/manager.c` at d0a35062).
   (`dsp_codecs_sync()`; FLAC is loaded again then, not in the recovery, so no codec command runs
   during it). The PCM player sets itself up again in the writer's thread: ring empty, route
   closed and opened (the DSP's graph went with the restart), the next blocks prime and start it.
+  An output start whose route request timed out on the hung DSP is started again once after the
+  restart (audiod's `out_dsp.c`, 2026-12-20). Before that change, the track was paused, and a
+  video played on silent.
   A writer that waits a second for a block request pings the DSP (`dsp_check()`), which marks and
   restarts a hung one, so playback that sends no commands is noticed too. MP3's direct output
   answers -EIO (its FIFO is gone) and audiod goes on through the ring from the same position;
@@ -5814,6 +5817,23 @@ Measured (`test/emu/camera_record_cam_test.py`, same image, clip and microphone 
 | AVI 320 × 240 | 5.8 / 6.0 | 5.9 / 6.2 | 169.4 (6.9, 11.9, 141.0, 4.5, 0), 99 % | 1.5–2.1 |
 
 `fw89 camera-bench cif`: 15.0 frames/s at both sizes without encoding (12.3–12.4 before), the sensor's frame 66.3 ms measured, 66.5 ms by its registers. The 320 × 240 sizes are bound by the encoders. Emulator-verified: the OV9650's frame period, the switch for stills (photos unchanged at every size), the recordings. Register values only (host tests; the model has no exposure, doc/emu-gaps/2026-12-20-ov9650-no-exposure.md): the exposure and banding rescaling, night mode. Handset only: the OV9655, the MT9M111 (period, context, exposure after a switch), the dark-scene behaviour.
+
+*Amended 2026-12-20 (owner: "Camera crashes"; "camera app is very laggy at least on video tab, even settings take multiple [presses] to open, starting recording takes ~10 seconds sometimes. It's unusable"; the handset log of FW89 f1e97b12, EL71 with the MT9M111). Branch fw89-camera-drain, amends D135's "blocks reopening after a failed drain":*
+
+- **The CIF is stopped while the sensor still clocks it.** `siecamera_power_down` turned MCLK and the sensor's supply off first (the stock's shutdown order, `A051A644`) and then drained the CIF. With the stream running a frame is always in progress, and without the pixel clock the handset's CIF never ends it: CIF_STAT busy stayed set, the 500 ms drain timed out at every close (`camera: CIF drain timed out` 0.52 s after the stream's last line, twice) and every later open answered -EBUSY until a reboot. The stock never gets there: it stops and drains a stream on its cancel path (`A051AFC4`) or the still preparation (`A051AA98`) before the shutdown (doc/hw/camera-stock.md, CIF step 4). siecamera now stops the stream (or the pending frame) and drains first, then powers down in the stock's order. Every other stop (a still, a dump, a stream error, a new start) already ran with the sensor clocking.
+- **A stall ends at the next start.** No CIF reset is known (the stock has none: it reinitialises its descriptor ring in software after the drain), so a CIF that still will not stop keeps its buffer, which stays allocated as before, and the next `siecamera_power_up` (or detect) powers the sensor, programs it and drains again with the clock running; when the CIF stops, the stall is over (`camera: CIF stopped after the sensor clock returned`) and the camera opens on the buffers it kept. While it still will not stop, each open answers -EBUSY and tries again; a clocked drain at close also ends the stall. Checked only by the host fakes (siecamera's and `test/host/hal/fake/test_camera.c`, whose begun frame ends only with MCLK and the supply on): the emulator's CIF ends the frame anyway (doc/emu-gaps/2026-12-20-cif-stops-without-pixel-clock.md).
+- **The Camera's worker runs below the UI.** Every FW89 thread is SCHED_FIFO without time slices (D127), and the worker that takes, converts and shows the viewfinder's frames ran at the UI's 100. At the 15 frames/s video timing the handset's work per frame (about 95 ms: 200 of 268 frames taken in 19 s) is longer than the sensor's 66 ms, so a frame was always waiting and the worker never let the UI run: 7.4 s from the stream's start to the first viewfinder frame on screen, keys lost or seconds late. The worker now runs at 90; the viewfinder takes at most 8 frames a second (125 ms, the UI redraws every 80 ms) and none while Settings is open; Recording shows the moment its key is read (the worker opens the file and starts meanwhile; a second press before it started cancels it). Recording itself is unchanged (preview every 8th picture, the recorder's own pacing).
+- **Measured** (`test/emu/camera-latency.walk`, EL71 with the OV9650 seeing image:shapes; each key from its scan to its frame on screen, the new `queued` of `ui-stats` plus its total). With `--icount shift=4,sleep=off`, slower than the handset for this work (the 176 × 144 MP4 encode 8x the plain emulator's, the handset's 1.7x):
+
+| Key in the Camera | Before (queued) | Now (queued) | Plain emulator, before / now |
+|---|---|---|---|
+| right: Video | 1079 ms (945) | 70 ms (0.1) | 75 / 43 ms |
+| left soft key: Settings opens | 1160 ms (1039) | 121 ms (0.1) | 89 / 62 ms |
+| down in Settings | 289 ms (280) | 8 ms (0.1) | 4 / 4 ms |
+| right soft key: back to the viewfinder | 4611 ms (3402) | 63 ms (0.1) | 36 / 36 ms |
+| centre: start recording | no frame within 10 s | 56 ms (0.1) | (frame at the next timer) / 37 ms |
+
+  The plain emulator is fast enough that the worker waits for frames, which is why no test saw it. check.sh `camera-latency` runs the walk with icount and a 400 ms budget a key.
 
 ## D141. The battery level follows the battery: the stock's average and measurement, rested readings correct the offsets (amends D45)
 

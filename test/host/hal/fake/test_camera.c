@@ -28,6 +28,8 @@ static uint32_t regs[64], gpio[128], con3, osc;
 static uint64_t now;
 static int transfers, version, live;
 static bool busy, missing, frame_ready = true;
+/* A frame the CIF has begun: like the handset's, it ends only while the sensor clocks. */
+static bool frame_open;
 static char logs[4096];
 /* The scene the fake CIF writes: luma of the first row pair, of the rest, and the two chroma
    planes in the order the CIF writes them. */
@@ -134,7 +136,9 @@ void hal_irq_disable(int irq) {
 }
 void hal_msleep(uint32_t ms) {
 	now += ms * 1000;
-	regs[0x28 / 4] = busy ? BIT(16) : 0;
+	if ((con3 & CGU_CON3_CLKOUT2_EN) && (gpio[GPIO_CIF_PD] & GPIO_DATA_HIGH))
+		frame_open = false;
+	regs[0x28 / 4] = busy || frame_open ? BIT(16) : 0;
 	regs[0xa8 / 4] = frame_ready && (regs[0x20 / 4] & 6) == 2 ? 2 : regs[0xa8 / 4];
 	if (irq_on && (regs[0xa8 / 4] & 6))
 		cif_handler(VIC_CIF_FRAME_IRQ, cif_arg);
@@ -340,14 +344,30 @@ int main(void) {
 	assert(!irq_on);
 	assert(level == CPU_LEVEL_6M5);
 
-	/* A CIF that never stops keeps the buffer it was writing and the camera. */
+	/* Closed mid-frame while streaming (the handset's "CIF drain timed out"): the CIF is drained
+	   before the sensor's clock goes. */
+	assert(!camera_open() && !camera_frame(bgr) && hal_camera()->stream);
+	frame_open = true;
+	regs[0x28 / 4] = BIT(16);
+	assert(!camera_close() && !frame_open && !hal_camera()->stalled && level == CPU_LEVEL_6M5);
+	assert(!gpio[GPIO_CIF_PD] && !(con3 & CGU_CON3_CLKOUT2_EN) && live == 1);
+
+	/* A CIF that does not stop keeps the buffer it was writing until a start drains it. */
 	assert(!camera_open() && !camera_frame(bgr));
 	busy = true;
 	regs[0x28 / 4] = BIT(16);
 	/* The stream still hands out the frame that ended; the next one never comes. */
 	assert(!camera_frame(bgr) && camera_frame(bgr) == -ETIMEDOUT && hal_camera()->stalled);
 	assert(camera_close() == -ETIMEDOUT && level == CPU_LEVEL_52M && !gpio[113]);
-	assert(camera_open() == -EBUSY && live == 3);
+	assert(camera_open() == -EBUSY && live == 3 && !gpio[113]);
+	/* Once it stops with the sensor clocking the camera opens again, on the buffers it kept. */
+	busy = false;
+	frame_open = true;
+	regs[0x28 / 4] = BIT(16);
+	assert(!camera_open() && !hal_camera()->stalled && !frame_open);
+	assert(strstr(logs, "CIF stopped after the sensor clock returned"));
+	assert(!camera_frame(bgr) && live == 3);
+	assert(!camera_close() && level == CPU_LEVEL_6M5 && live == 1);
 	puts("camera tests passed");
 	return 0;
 }

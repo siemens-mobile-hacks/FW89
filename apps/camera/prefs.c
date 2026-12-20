@@ -41,6 +41,8 @@ struct prefs_screen {
 	enum key editing;
 	enum key rows[ROWS]; /* the rows shown */
 	unsigned count;
+	void (*closed)(void *ctx);
+	void *ctx;
 };
 
 static struct prefs_screen screen;
@@ -212,11 +214,22 @@ static void prefs_activate(fw89_screen *s, unsigned row) {
 		fw89_screen_push(fw89_screen_app(s), &choice_def, NULL);
 }
 
-static const struct fw89_screen_def prefs_def = {
-        .id = "settings", .build = prefs_build, .activate = prefs_activate};
+static void prefs_destroy(fw89_screen *s) {
+	(void)s;
+	if (screen.closed)
+		screen.closed(screen.ctx);
+}
 
-void camera_prefs_push(fw89_app *app, fw89_settings *st) {
+static const struct fw89_screen_def prefs_def = {.id = "settings",
+        .build = prefs_build,
+        .activate = prefs_activate,
+        .destroy = prefs_destroy};
+
+void camera_prefs_push(
+        fw89_app *app, fw89_settings *st, void (*closed)(void *ctx), void *ctx) {
 	screen.st = st;
+	screen.closed = closed;
+	screen.ctx = ctx;
 	unsigned w, h;
 	screen.count = 0;
 	if (!fw89_camera_size(0, &w, &h))

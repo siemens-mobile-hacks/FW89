@@ -13,7 +13,7 @@ static bool key(fw89_screen *s, const struct fw89_key *k) {
 	if (k->role != FW89_ROLE_SOFT_LEFT || k->type != FW89_KEY_PRESS)
 		return false;
 	fw89_app *app = fw89_screen_app(s);
-	camera_prefs_push(app, fw89_app_data(app));
+	camera_prefs_push(app, fw89_app_data(app), NULL, NULL);
 	return true;
 }
 static const struct fw89_screen_def def = {.id = "viewfinder", .build = build, .key = key};
