@@ -145,3 +145,64 @@ int enc_mp4_video(struct enc_mp4 *m, const void *data, size_t n, uint32_t durati
 int enc_mp4_audio(struct enc_mp4 *m, const void *data, size_t n, uint32_t duration);
 /* Writes the samples held as one moof + mdat (also at the end of a recording). */
 int enc_mp4_flush(struct enc_mp4 *m);
+
+/* --- Recordings ----------------------------------------------------------------------------- */
+
+/*
+ * A recording (D140): pictures through the MPEG-4 Part 2 encoder and sound through the caller's
+ * AAC encoder, muxed into fragmented MP4 as they come, with each picture lasting until the next
+ * one (a variable frame rate) and the sound lined up with the pictures by the times they were
+ * captured. Times are any one microsecond clock. The first picture starts the recording: sound
+ * from before it (less the sound codec's delay) is dropped, a gap in the sound (a lost block) is
+ * filled with silence, and sound that overlaps what was already taken is cut, so the sound never
+ * drifts from the pictures by more than ENC_REC_SLACK_US.
+ */
+#define ENC_REC_SLACK_US 10000
+#define ENC_REC_AAC_FRAME 1024
+
+struct enc_rec_config {
+	uint16_t width, height; /* multiples of 16 */
+	uint16_t fps;           /* the target, for the MP4's header */
+	unsigned qp;            /* 1..31 */
+	unsigned key_ms;        /* a key frame at least this often */
+	/* Sound: rate 0 for none. aac codes ENC_REC_AAC_FRAME samples into out (cap bytes) and returns
+	   the access unit's length, 0 while it fills its delay, or a negative errno. delay: samples
+	   from the sound given to the codec to the decoder's output of it; that much sound before the
+	   first picture goes in, so a decoder plays it in time with the pictures. */
+	unsigned rate, channels;
+	uint32_t audio_bitrate;
+	const uint8_t *audio_config;
+	size_t audio_config_len;
+	int delay;
+	long (*aac)(void *ctx, const int16_t *pcm, uint8_t *out, size_t cap);
+	void *aac_ctx;
+	enc_write_fn write;
+	void *ctx;
+};
+
+struct enc_rec_stats {
+	uint32_t pictures, keys, retries;
+	uint32_t sound_frames, silence, cut; /* AAC frames; samples filled in and cut */
+	uint64_t bytes;                      /* written so far */
+	uint32_t fragments;                  /* complete fragments written */
+	uint64_t duration_us;                /* of the pictures so far */
+};
+
+struct enc_rec;
+
+/* Work memory for a recording of width x height with a fragment buffer of fragment bytes (at
+   least ENC_MP4_HEADER_MAX + 4096: the MP4 writer's, which holds the samples of one
+   fragment). */
+size_t enc_rec_work(unsigned width, unsigned height, size_t fragment);
+/* Writes the MP4's header. *out points into work. */
+int enc_rec_begin(struct enc_rec **out, const struct enc_rec_config *c, void *work, size_t size,
+        size_t fragment);
+/* A picture captured at t_us. The previous picture goes into the file with its duration. */
+int enc_rec_picture(struct enc_rec *r, const struct enc_picture *im, uint64_t t_us);
+/* A block of n samples (channels interleaved) whose last sample was captured at t_us. Ignored
+   before the first picture's time is known only when it is too early to keep. */
+int enc_rec_sound(struct enc_rec *r, const int16_t *pcm, size_t n, uint64_t t_us);
+/* The last picture, lasting until t_us, the sound up to then and the last fragment. The file
+   is complete afterwards; the work memory is free. */
+int enc_rec_end(struct enc_rec *r, uint64_t t_us);
+void enc_rec_get_stats(const struct enc_rec *r, struct enc_rec_stats *out);

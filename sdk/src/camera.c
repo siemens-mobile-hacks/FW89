@@ -5,7 +5,12 @@
 #include <fw89/system/camera.h>
 #include <platform/camera.h>
 #ifdef FW89_DIRECT_CAMERA
+#include <stdio.h>
+#include <string.h>
+#include <time.h>
+#include <audiod/aacenc.h>
 #include <encode/encode.h>
+#include <fw89/audio.h>
 #endif
 
 _Static_assert(
@@ -116,3 +121,273 @@ int fw89_camera_dump(unsigned index, int fd) {
 	return -ENODEV;
 #endif
 }
+
+/* --- Video recording (D140) ------------------------------------------------------------------ */
+
+#ifdef FW89_DIRECT_CAMERA
+#define FRAGMENT     (128u * 1024u)
+#define SOUND_MS     3000u
+#define FRAME_US     (1000000u / FW89_RECORD_FPS)
+#define SOUND_RATE   FW89_CAPTURE_RATE
+#define SOUND_BITS   16000u
+
+static const uint16_t video_sizes[][3] = {{176, 144, 8}, {320, 240, 6}}; /* width, height, qp */
+
+static struct {
+	bool on, test;
+	int fd, error, sound;
+	unsigned size;
+	void *work;
+	struct enc_rec *r;
+	fw89_capture *mic;
+	struct aacenc *aac;
+	uint64_t next_us, last_us, start_us, busy_us;
+	uint32_t fragments, frame;
+} rec;
+
+static uint64_t mono_us(void) {
+	struct timespec ts;
+	clock_gettime(CLOCK_MONOTONIC, &ts);
+	return (uint64_t)ts.tv_sec * 1000000u + (uint64_t)ts.tv_nsec / 1000u;
+}
+
+static long aac_frame(void *ctx, const int16_t *pcm, uint8_t *out, size_t cap) {
+	return aacenc_frame(ctx, pcm, out, cap);
+}
+
+/* The sound captured since the last call. */
+static int drain_sound(void) {
+	int16_t pcm[FW89_CAPTURE_BLOCK_MAX];
+	while (rec.mic && !rec.sound) {
+		uint64_t t;
+		long n = fw89_audio_capture_read(rec.mic, pcm, FW89_CAPTURE_BLOCK_MAX, &t, 0);
+		if (n == 0)
+			break;
+		if (n < 0) {
+			rec.sound = (int)n;
+			break;
+		}
+		int ret = enc_rec_sound(rec.r, pcm, (size_t)n, t);
+		if (ret)
+			return ret;
+	}
+	return 0;
+}
+
+/* After a fragment is written: on the card, so a power cut keeps it. */
+static int sync_fragments(void) {
+	struct enc_rec_stats st;
+	enc_rec_get_stats(rec.r, &st);
+	if (st.fragments == rec.fragments)
+		return 0;
+	rec.fragments = st.fragments;
+	return fsync(rec.fd) < 0 ? -errno : 0;
+}
+
+static int encode_frame(
+        void *ctx, unsigned width, unsigned height, camera_pair_fn pair, void *pair_ctx) {
+	(void)ctx;
+	uint64_t t = mono_us();
+	struct enc_picture im = {width, height, pair, pair_ctx};
+	rec.last_us = t;
+	return enc_rec_picture(rec.r, &im, t);
+}
+
+/* The test pattern: a texture panning a pel a frame and a box crossing it. */
+static void test_pair(void *ctx, unsigned p, uint8_t *y0, uint8_t *y1, uint8_t *cb, uint8_t *cr) {
+	unsigned f = *(const unsigned *)ctx, w = video_sizes[rec.size][0];
+	for (unsigned x = 0; x < w; x++) {
+		unsigned u = x + f, box = (f * 4) % w;
+		bool in = x >= box && x < box + 32 && p >= 20 && p < 36;
+		y0[x] = (uint8_t)(in ? 220 : 60 + (u * 3 + p * 4) % 80 + ((u / 8 ^ p / 4) & 1) * 40);
+		y1[x] = (uint8_t)(in ? 220 : y0[x] + 6);
+	}
+	for (unsigned x = 0; x < w / 2; x++) {
+		cb[x] = (uint8_t)(128 + (int)((x + f / 2) % 40) - 20);
+		cr[x] = (uint8_t)(128 + (int)(p % 32) - 16);
+	}
+}
+
+int fw89_camera_video_size(unsigned index, unsigned *width, unsigned *height) {
+	if (index >= sizeof(video_sizes) / sizeof(video_sizes[0]) || !width || !height)
+		return -EINVAL;
+	*width = video_sizes[index][0];
+	*height = video_sizes[index][1];
+	return 0;
+}
+
+static void record_free(void) {
+	if (rec.mic)
+		fw89_audio_capture_stop(rec.mic);
+	aacenc_close(rec.aac);
+	free(rec.work);
+	memset(&rec, 0, sizeof(rec));
+}
+
+int fw89_camera_record_start(unsigned size, int fd, unsigned flags) {
+	if (rec.on)
+		return -EBUSY;
+	if (size >= sizeof(video_sizes) / sizeof(video_sizes[0]) || fd < 0)
+		return -EINVAL;
+	const unsigned w = video_sizes[size][0], h = video_sizes[size][1];
+	memset(&rec, 0, sizeof(rec));
+	rec.fd = fd;
+	rec.size = size;
+	rec.test = flags & FW89_RECORD_TEST;
+	size_t work_size = enc_rec_work(w, h, FRAGMENT);
+	rec.work = malloc(work_size);
+	if (!rec.work)
+		return -ENOMEM;
+	/* Sound first, so the first picture finds the sound from before it. */
+	rec.sound = fw89_audio_capture_start(SOUND_RATE, SOUND_MS, &rec.mic);
+	if (rec.sound) {
+		rec.mic = NULL;
+		rec.sound = -ENODEV;
+	} else if (!(rec.aac = aacenc_open(SOUND_RATE, 1, SOUND_BITS))) {
+		record_free();
+		return -ENOMEM;
+	}
+	uint8_t asc[2];
+	struct enc_rec_config c = {.width = (uint16_t)w,
+	        .height = (uint16_t)h,
+	        .fps = FW89_RECORD_FPS,
+	        .qp = video_sizes[size][2],
+	        .key_ms = FW89_RECORD_KEY_MS,
+	        .write = write_fd,
+	        .ctx = &rec.fd};
+	if (rec.mic) {
+		c.rate = SOUND_RATE;
+		c.channels = 1;
+		c.audio_bitrate = SOUND_BITS;
+		c.audio_config = asc;
+		c.audio_config_len = aacenc_config(rec.aac, asc);
+		c.delay = AACENC_DELAY;
+		c.aac = aac_frame;
+		c.aac_ctx = rec.aac;
+	}
+	int ret = enc_rec_begin(&rec.r, &c, rec.work, work_size, FRAGMENT);
+	if (ret) {
+		record_free();
+		return ret;
+	}
+	rec.on = true;
+	return 0;
+}
+
+int fw89_camera_record_frame(uint8_t *bgr) {
+	if (!rec.on)
+		return -EINVAL;
+	if (rec.error)
+		return rec.error;
+	/* Up to FW89_RECORD_FPS; a slower phone takes fewer pictures, each lasting longer. */
+	uint64_t now = mono_us();
+	if (rec.next_us > now) {
+		struct timespec ts = {0, (long)(rec.next_us - now) * 1000L};
+		nanosleep(&ts, NULL);
+	}
+	uint64_t begin = mono_us();
+	if (!rec.start_us)
+		rec.start_us = begin;
+	rec.next_us = begin + FRAME_US;
+	int ret;
+	if (rec.test) {
+		unsigned f = rec.frame;
+		struct enc_picture im = {video_sizes[rec.size][0], video_sizes[rec.size][1], test_pair, &f};
+		rec.last_us = mono_us();
+		ret = enc_rec_picture(rec.r, &im, rec.last_us);
+		if (!ret && bgr)
+			memset(bgr, 0x40, FW89_CAMERA_BYTES);
+	} else {
+		ret = camera_video_frame(video_sizes[rec.size][0], video_sizes[rec.size][1],
+		        encode_frame, NULL, bgr);
+	}
+	rec.frame++;
+	if (!ret)
+		ret = drain_sound();
+	if (!ret)
+		ret = sync_fragments();
+	rec.busy_us += mono_us() - begin;
+	rec.error = ret;
+	return ret;
+}
+
+int fw89_camera_record_sound(void) {
+	return rec.on ? rec.sound : -EINVAL;
+}
+
+void fw89_camera_record_progress(uint32_t *ms, uint64_t *bytes, uint32_t *pictures) {
+	struct enc_rec_stats st = {0};
+	if (rec.on)
+		enc_rec_get_stats(rec.r, &st);
+	if (ms)
+		*ms = rec.on && st.pictures ? (uint32_t)(st.duration_us / 1000u) +
+		                                      (uint32_t)((mono_us() - rec.last_us) / 1000u)
+		                            : 0;
+	if (bytes)
+		*bytes = st.bytes;
+	if (pictures)
+		*pictures = st.pictures;
+}
+
+int fw89_camera_record_stop(void) {
+	if (!rec.on)
+		return -EINVAL;
+	int ret = rec.error == -ECANCELED ? 0 : rec.error;
+	if (!ret)
+		ret = drain_sound();
+	int end = enc_rec_end(rec.r, mono_us());
+	if (!ret)
+		ret = end;
+	if (fsync(rec.fd) < 0 && !ret)
+		ret = -errno;
+	struct enc_rec_stats st;
+	enc_rec_get_stats(rec.r, &st);
+	uint64_t span = mono_us() - rec.start_us;
+	printf("record: %ux%u, %lu pictures (%lu key) in %lu ms, busy %lu ms (%lu %%), sound %d: %lu "
+	       "frames, silence %lu, cut %lu, dropped %lu; %lu bytes, %lu fragments: %d\n",
+	        video_sizes[rec.size][0], video_sizes[rec.size][1], (unsigned long)st.pictures,
+	        (unsigned long)st.keys, (unsigned long)(span / 1000), (unsigned long)(rec.busy_us / 1000),
+	        (unsigned long)(span ? rec.busy_us * 100 / span : 0), rec.sound,
+	        (unsigned long)st.sound_frames, (unsigned long)st.silence, (unsigned long)st.cut,
+	        (unsigned long)(rec.mic ? fw89_audio_capture_dropped(rec.mic) : 0),
+	        (unsigned long)st.bytes, (unsigned long)st.fragments, ret);
+	record_free();
+	return ret;
+}
+#else
+int fw89_camera_video_size(unsigned index, unsigned *width, unsigned *height) {
+	(void)index;
+	(void)width;
+	(void)height;
+	return -ENODEV;
+}
+
+int fw89_camera_record_start(unsigned size, int fd, unsigned flags) {
+	(void)size;
+	(void)fd;
+	(void)flags;
+	return -ENODEV;
+}
+
+int fw89_camera_record_frame(uint8_t *bgr) {
+	(void)bgr;
+	return -ENODEV;
+}
+
+int fw89_camera_record_sound(void) {
+	return -ENODEV;
+}
+
+void fw89_camera_record_progress(uint32_t *ms, uint64_t *bytes, uint32_t *pictures) {
+	if (ms)
+		*ms = 0;
+	if (bytes)
+		*bytes = 0;
+	if (pictures)
+		*pictures = 0;
+}
+
+int fw89_camera_record_stop(void) {
+	return -ENODEV;
+}
+#endif

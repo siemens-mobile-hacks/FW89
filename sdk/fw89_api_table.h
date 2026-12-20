@@ -10,7 +10,7 @@
 
 #include <fw89/fw89.h>
 
-#define FW89_API_COUNT 259
+#define FW89_API_COUNT 263
 
 struct fw89_api {
 	unsigned version; /* FW89_API_VERSION */
@@ -274,6 +274,10 @@ struct fw89_api {
 	int (*fw89_t9_delete)(const char *word);
 	fw89_screen *(*fw89_prose_push)(fw89_app *app, const struct fw89_editor_def *def, void *ctx);
 	int (*fw89_copy_text)(const char *text);
+	int (*fw89_audio_capture_start)(unsigned rate, unsigned buffer_ms, fw89_capture **out);
+	long (*fw89_audio_capture_read)(fw89_capture *c, int16_t *pcm, size_t cap, uint64_t *t_us, int timeout_ms);
+	uint32_t (*fw89_audio_capture_dropped)(fw89_capture *c);
+	int (*fw89_audio_capture_stop)(fw89_capture *c);
 };
 
 /* The firmware's table (sdk/src/api_table.c). */
@@ -540,4 +544,8 @@ struct fw89_api {
 		fw89_t9_delete, \
 		fw89_prose_push, \
 		fw89_copy_text, \
+		fw89_audio_capture_start, \
+		fw89_audio_capture_read, \
+		fw89_audio_capture_dropped, \
+		fw89_audio_capture_stop, \
 	}

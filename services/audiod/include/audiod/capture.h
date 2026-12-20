@@ -1,0 +1,53 @@
+/* SPDX-License-Identifier: MIT */
+/*
+ * A capture: the microphone's sound, which audiod writes and a client reads (AUDIOD_REQ_CAPTURE,
+ * doc/audiod.md "Capture"). Blocks of 16-bit mono PCM, each with the time (CLOCK_MONOTONIC, µs)
+ * the phone saw it, so a client can line the sound up with other captured media and find a lost
+ * block. The ring is in one address space and reference-counted like a feed (audiod/feed.h): the
+ * creator holds one reference and audiod one while it captures. When the reader falls behind, new
+ * blocks are dropped and counted; the timestamps show where. Thread-safe.
+ */
+#ifndef FW89_AUDIOD_CAPTURE_H
+#define FW89_AUDIOD_CAPTURE_H
+
+#include <stddef.h>
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+#define AUDIOD_CAPTURE_BLOCK_MAX 160 /* samples a block at most: 20 ms at 8 kHz */
+
+struct audiod_capture;
+
+/* A capture at rate Hz (8000 is the only rate the phone's microphone has) holding up to blocks
+   blocks; NULL without memory. The caller holds its one reference. */
+struct audiod_capture *audiod_capture_create(unsigned int rate, unsigned int blocks);
+void audiod_capture_ref(struct audiod_capture *c);
+/* Drops a reference; the last one frees the capture. c may be NULL. */
+void audiod_capture_unref(struct audiod_capture *c);
+unsigned int audiod_capture_rate(const struct audiod_capture *c);
+
+/* Writer, audiod: one block (n <= AUDIOD_CAPTURE_BLOCK_MAX samples) seen at t_us; dropped and
+   counted when the ring is full or the capture has ended. */
+void audiod_capture_put(struct audiod_capture *c, const int16_t *pcm, size_t n, uint64_t t_us);
+/* No more blocks: 0 when stopped by request, else why (-EINTR: a call took the audio path;
+   another negative errno: the microphone failed). The reader reads the rest first. */
+void audiod_capture_end(struct audiod_capture *c, int why);
+
+/*
+ * Reader: the next block into pcm (cap samples at least AUDIOD_CAPTURE_BLOCK_MAX) and its time;
+ * waits up to timeout_ms (negative: for ever). Returns the samples, 0 after the timeout, -EPIPE
+ * after a requested stop, or the end's error.
+ */
+long audiod_capture_read(
+        struct audiod_capture *c, int16_t *pcm, size_t cap, uint64_t *t_us, int timeout_ms);
+/* Blocks dropped because the ring was full. */
+uint32_t audiod_capture_dropped(struct audiod_capture *c);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif

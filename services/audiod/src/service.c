@@ -160,6 +160,7 @@ static const uint8_t min_size[] = {
         [AUDIOD_REQ_FEED - AUDIOD_REQ_PATH] = END(feed.play),
         [AUDIOD_REQ_CANCEL_NEXT - AUDIOD_REQ_PATH] = END(value),
         [AUDIOD_REQ_SRT - AUDIOD_REQ_PATH] = END(value),
+        [AUDIOD_REQ_CAPTURE - AUDIOD_REQ_PATH] = END(capture.capture),
 };
 
 static bool short_request(uint16_t type, size_t size) {
@@ -176,8 +177,9 @@ static int handle(struct service *s, const struct bus_msg *req, size_t size,
 	*with_status = false;
 	if (short_request(req->h.type, size))
 		return -EINVAL;
-	if (s->in_call) {
+	if (s->in_call || player_capturing(s->pl)) {
 		switch (req->h.type) {
+			case AUDIOD_REQ_CAPTURE:
 			case AUDIOD_REQ_PATH:
 			case AUDIOD_REQ_OPEN:
 			case AUDIOD_REQ_PLAY:
@@ -303,6 +305,13 @@ static int handle(struct service *s, const struct bus_msg *req, size_t size,
 			*with_status = true;
 			return r;
 		}
+		case AUDIOD_REQ_CAPTURE:
+			save_position(s, false);
+			player_stop(s->pl);
+			return player_capture(
+			        s->pl, (struct audiod_capture *)(uintptr_t)m->u.capture.capture);
+		case AUDIOD_REQ_CAPTURE_STOP:
+			return player_capture(s->pl, NULL);
 		case AUDIOD_REQ_MIDI_LEVEL:
 			return player_midi_level(s->pl, m->u.value);
 		case AUDIOD_REQ_STATUS:
@@ -396,7 +405,7 @@ out:
 		   nothing changes until a message comes (audiod_stop() sends one too), and the
 		   accessory is read when a request comes (accessory_now()). */
 		player_status(s->pl, &now);
-		bool busy = now.state == AUDIOD_PLAYING || s->in_call;
+		bool busy = now.state == AUDIOD_PLAYING || s->in_call || player_capturing(s->pl);
 		int n = bus_recv(s->bus, &msg, busy ? 100 : BUS_FOREVER);
 		uint32_t t = now_ms();
 

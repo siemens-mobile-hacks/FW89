@@ -12,6 +12,11 @@
 
 #define AACENC_FRAME     1024 /* samples a channel per frame */
 #define AACENC_FRAME_MAX 768  /* bytes an access unit a channel at most (6144 bits) */
+/* Samples from a sample given to aacenc_frame() to the same sample out of a decoder that plays
+   the access units from the first (the encoder's look-ahead and the decoder's priming), at
+   8 kHz mono, measured with FFmpeg's decoder (test/host/encode/check_rec.py). A recording starts
+   its sound this much before its first picture. */
+#define AACENC_DELAY 1760
 
 struct aacenc;
 
