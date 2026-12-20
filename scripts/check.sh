@@ -286,6 +286,11 @@ emu_tests() {
 	# and the saved photos' screens against goldens, Settings, the Photo/Video switch
 	emu_test camera el71 '^(ui-bench|FAIL|PASS)' test/emu/uidemo.py --no-build --walk test/emu/camera.walk \
 		--camera image:shapes --device siemens-el71+ov9650
+	# The Camera's keys while the viewfinder streams, at about the handset's CPU speed (icount):
+	# scan to screen within a budget on the phone's clock, Settings, the video switch, recording
+	emu_test camera-latency el71 '^(latency|ui-bench|FAIL|PASS)' test/emu/uidemo.py --no-build \
+		--keys-only --walk test/emu/camera-latency.walk --camera image:shapes \
+		--device siemens-el71+ov9650 --icount shift=4,sleep=off
 	# The Camera's photos (D138) at every size, quality and format through the keys, pulled off the
 	# card: geometry, PSNR/SSIM and colour against what the sensor saw, the JPEG Exif
 	emu_test camera-photo 'el71 e71' '^(camera_photo_test: IMG|FAIL|PASS)' \
