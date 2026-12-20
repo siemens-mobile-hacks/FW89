@@ -10,6 +10,7 @@ add_library(fw89_encode STATIC
 	src/jpeg.c
 	src/m4v.c
 	src/mp4.c
+	src/rec.c
 )
 target_include_directories(fw89_encode PUBLIC include)
 set_target_properties(fw89_encode PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
