@@ -212,8 +212,9 @@ Alternatively, leave FW89 idle with Bluetooth on and start pairing from KDE.
   on the phone. Use the D-pad for two axes and 1–8 for buttons. Back releases
   held controls.
 * **Headphones** makes FW89 initiate A2DP to the chosen sink. Put the
-  headset in pairing mode first. FW89 prefers compatible AAC-LC and keeps
-  an SBC fallback. For **PC audio**, have the computer configure and open
+  headset in pairing mode first. FW89 tries SBC first to reduce encoder work during
+  music playback. It can use AAC-LC if SBC is unavailable or rejected.
+  For **PC audio**, have the computer configure and open
   the stream. FW89 requests Start once the media channel is ready. It also
   accepts Start from the computer. Once connected start playback in Music. Supported settings
   are 44.1 or 48 kHz stereo, SBC (16 blocks, 8 subbands, loudness, stereo or
@@ -227,6 +228,10 @@ timestamp by 128 samples. A block of 384 stereo samples at bitpool 47
 fits a single controller buffer even in joint stereo. FW89 uses the
 nearest permitted bitpool when 47 falls outside the sink's range.
 AAC uses one timestamp for all fragments of the same access unit.
+The system log records the codec and sample rate at Start. On the phone,
+a steady supply of controller credits can keep the worker running without
+blocking. It yields after each complete media packet. If the queue stays
+busy for 50 ms, it sleeps briefly to give the background decoder time too.
 
 ## Linux file browsing
 
@@ -322,7 +327,7 @@ below in a separate run. Each invocation brings up its own isolated PC and radio
 | `--network local`, `--network reverse` | DHCP, routes, OpenSSH key login and shutdown. Reverse also uses simulated DNS and HTTP |
 | `--gamepad` | HID direction and button presses, releases on task switch, prompt-free host reconnect |
 | `--audio sbc`, `--audio aac` | PC initiates at 48 kHz SBC or 44.1 kHz AAC. Check RTP sequence, timestamps and decoded tone from a 44.1 kHz file and host reconnect |
-| `--audio headphones-aac`, `--audio headphones-sbc` | Phone-initiated playback with AAC acceptance or rejection and SBC fallback |
+| `--audio headphones-aac`, `--audio headphones-sbc` | Phone-initiated playback with SBC acceptance or rejection and AAC fallback |
 
 Run `python3 test/emu/bluetooth_test.py --no-build` for outgoing PAN and
 `python3 test/emu/bluetooth_speed_test.py --no-build` for the UART benchmark.
@@ -337,15 +342,28 @@ can still contain packets that arrived too late for live playback.
 
 The virtual endpoints do not exercise native KDE, macOS or a real radio. Check those separately before relying on interoperability.
 
-To exercise the music decoder with the EL71 camera running, use a test card
-image with at least a minute of stereo MP3 audio at `/concert.mp3`.
-The emulator copies the image. This test opens the OV9650 viewfinder after
-15 seconds of playback and checks the stream, underruns and watchdog response.
+Use a card image with `/concert.mp3` as the only visible root entry.
+Use at least 65 seconds of stereo music without silent passages. The
+emulator copies the image. The test opens the file from Files, checks
+that Music shows Now Playing, then verifies playback position, decoded
+audio, underruns and watchdog heartbeat gaps. With `--open-camera` it
+opens the OV9650 viewfinder after 15 seconds of playback.
 
 ```sh
 python3 test/emu/bluetooth_files_test.py --board el71 --no-build \
-    --audio headphones-aac --music-card /path/to/card.img --open-camera
+    --audio headphones-sbc --music-card /path/to/card.img --open-camera
 ```
 
-Repeat with `--audio headphones-sbc` for SBC fallback, or omit `--open-camera`
+Repeat with `--audio headphones-aac` for AAC fallback, or omit `--open-camera`
 for playback alone. Add `--sustained` for 60 seconds instead of 45.
+To exercise the decoder's overload handling, use `--cpu-max 52` without
+`--open-camera`. Run both headphone codecs.
+
+With the original Bluetooth code from f040ab99, AAC and the 52 MHz cap,
+the EL71 emulator (dd0ab6e4fe) sent 45 seconds of RTP audio while Now
+Playing stayed at 0:00 and console queries timed out. The same MP3 and
+clock cap with the worker yielding between packets gave 45 seconds of
+playback with zero decoder underruns on both codecs. The longest UI
+heartbeat gap was 595 ms with AAC and 606 ms with SBC. The clock cap is
+a stress test. The original handset log reported a watchdog power-off
+but did not record the negotiated codec or the stalled thread.

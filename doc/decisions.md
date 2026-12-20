@@ -5991,6 +5991,13 @@ advertise the Gamepad class while waiting for a HID host. Keep
 up to 32 distinct addresses in memory until power-off with the newest scan
 first. The new SDK lookup leaves the original eight-device status ABI intact.
 
+For outgoing headphone connections prefer SBC and fall back to AAC.
+This avoids running the software AAC encoder alongside the music decoder
+when the headset accepts SBC. PC audio still accepts either codec.
+The FIFO worker yields between media packets and briefly sleeps on a
+sustained backlog so the UI and background decoder both get CPU time.
+The watchdog deadlines stay unchanged.
+
 For SBC, target three frames per 339-byte ACL buffer. Limit the bitpool
 to 47 unless the peer requires a higher minimum. This keeps joint stereo
 at 321 kb/s at 48 kHz and leaves space for the packet headers. The media

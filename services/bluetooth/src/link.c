@@ -9,6 +9,7 @@
 #include <bluetooth/pan.h>
 #include <platform/bluetooth.h>
 #include <errno.h>
+#include <sched.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -43,6 +44,8 @@ struct link {
 	uint32_t deadline;
 	uint16_t handle, cid, mtu;
 	unsigned credits;
+	bool media_packet, audio_busy;
+	uint32_t audio_since;
 	bool rx_ready, tx_ready, pan, active, closing;
 	uint8_t rx[MTU + 4], tx[MTU + 4];
 	size_t got, needed, sent, total;
@@ -127,8 +130,15 @@ static int transmit(struct link *l) {
 		} else if ((l->request->mode == BT_AUDIO || l->request->mode == BT_HEADPHONES) && l->channels[2].tx && l->channels[2].rx) {
 			cid = l->channels[2].remote;
 			len = avdtp_packet(l->tx + 4, l->channels[2].mtu);
-			if (len <= 0)
+			if (len <= 0) {
+				l->audio_busy = false;
 				return len;
+			}
+			l->media_packet = true;
+			if (!l->audio_busy) {
+				l->audio_since = tick();
+				l->audio_busy = true;
+			}
 		} else if (l->pad_ready) {
 			cid = l->channels[2].remote;
 			if (!bt_pad_next(l->tx + 5))
@@ -163,7 +173,20 @@ static int transmit(struct link *l) {
 	memcpy(frame + 5, l->tx + l->sent, n);
 	l->credits--;
 	l->sent += n;
-	return platform_bt_write(frame, n + 5);
+	int rc = platform_bt_write(frame, n + 5);
+	if (!rc && l->media_packet && l->sent == l->total) {
+		l->media_packet = false;
+		/* No FIFO time slicing. With continuous credits even the RX wait
+		 * can return immediately. Let the UI run between packets, and the
+		 * lower-priority decoder refill if the queue never drains. */
+		if (tick() - l->audio_since >= 50) {
+			delay();
+			l->audio_busy = false;
+		} else {
+			sched_yield();
+		}
+	}
+	return rc;
 }
 
 static int configure(struct link *l, uint8_t id, const uint8_t *p, size_t n) {

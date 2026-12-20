@@ -353,6 +353,34 @@ static struct fw89_bluetooth_status wait_link(enum fw89_bt_link link) {
 	return s;
 }
 
+static void test_headphone_codecs(void) {
+	/* Try SBC immediately when it is first. On rejection, continue
+	 * discovery and use the 48 kHz AAC endpoint. */
+	struct avdtp_client client = {0};
+	uint8_t out[20];
+	const uint8_t caps[] = {0x22,2, 1,0,7,6,0,0,0xff,0xff,2,53};
+	uint8_t aac[] = {0x42,2, 1,0,7,8,0,2,0x80,0,0x84,3,0xe8,0};
+	assert(avdtp_discover(&client, out) == 2);
+	assert(avdtp_response(&client, (uint8_t[]){0x12,1,12,8,16,8}, 6, out) == 3);
+	assert(out[2] == 12);
+	assert(avdtp_response(&client, caps, sizeof(caps), out) == 14);
+	assert(out[2] == 12 && out[3] == 4 && out[10] == 0x21);
+	assert(avdtp_response(&client, (uint8_t[]){0x33,3,7,0x29}, 4, out) == 3);
+	assert(out[2] == 16);
+	assert(avdtp_response(&client, aac, sizeof(aac), out) == 16);
+	assert(out[2] == 16 && out[3] == 8 && !out[11] && out[12] == 0x84);
+	assert(avdtp_response(&client, (uint8_t[]){0x53,3,7,0x29}, 4, out) == -ENOTSUP);
+	avdtp_reset();
+
+	client = (struct avdtp_client){0};
+	assert(avdtp_discover(&client, out) == 2);
+	assert(avdtp_response(&client, (uint8_t[]){0x12,1,16,8}, 4, out) == 3);
+	aac[0] = 0x22;
+	assert(avdtp_response(&client, aac, sizeof(aac), out) == 16);
+	assert(out[2] == 16 && out[3] == 8);
+	avdtp_reset();
+}
+
 static void test_sbc_packets(void) {
 	/* Stereo, 16 blocks, 8 subbands, bitpool 53 gives 118 bytes per frame. */
 	const uint8_t config[] = {0,3,4,8,1,0,7,6,0,0,0x22,0x15,53,53};
@@ -489,6 +517,7 @@ int main(void) {
 	for (unsigned i = 0; i < sizeof(attributes); i++)
 		assert(bt_sdp_profiles(attributes, i) == -EPROTO);
 	assert(!bt_sdp_profiles((uint8_t[]){0x36,0,0}, 3));
+	test_headphone_codecs();
 	test_sbc_packets();
 	setbuf(stdout, NULL);
 	unlink("test-pan.bin.keys");

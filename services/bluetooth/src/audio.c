@@ -7,6 +7,7 @@
 #include <sbc.h>
 #include <errno.h>
 #include <pthread.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
@@ -122,6 +123,16 @@ fail:
 	return false;
 }
 
+static void set_playing(bool playing) {
+	pthread_mutex_lock(&mu);
+	stream->playing = playing;
+	stream->head = stream->tail = stream->offset = stream->length = 0;
+	pthread_mutex_unlock(&mu);
+	if (playing)
+		printf("bluetooth: A2DP started codec=%s rate=%u\n", stream->aac ? "AAC" : "SBC", stream->rate);
+	bt_link_update(playing ? BT_CONNECTED : BT_CONFIGURING, NULL);
+}
+
 int avdtp_command(const uint8_t *p, size_t n, uint8_t out[20], bool media) {
 	if (n < 2 || (p[0] & 15))
 		return -EPROTO;
@@ -153,11 +164,7 @@ int avdtp_command(const uint8_t *p, size_t n, uint8_t out[20], bool media) {
 				return 2;
 			}
 			if ((p[1] == 7 || p[1] == 9) && media && stream->open) {
-				pthread_mutex_lock(&mu);
-				stream->playing = p[1] == 7;
-				stream->head = stream->tail = stream->offset = stream->length = 0;
-				pthread_mutex_unlock(&mu);
-				bt_link_update(stream->playing ? BT_CONNECTED : BT_CONFIGURING, NULL);
+				set_playing(p[1] == 7);
 				return 2;
 			}
 			if (p[1] == 8 || p[1] == 10) {
@@ -261,8 +268,8 @@ int avdtp_packet(uint8_t *out, size_t mtu) {
 	return 13 + out[12] * bytes;
 }
 
-/* Source-initiated AVDTP for headphones. Search available audio sinks for AAC
- * and keep the first compatible SBC configuration as a fallback. */
+/* Prefer SBC so the ARM need not encode AAC while decoding the song.
+ * Keep the first compatible AAC sink in case SBC is unavailable or rejected. */
 static int command(struct avdtp_client *c, uint8_t *out, unsigned signal) {
 	c->expected = signal;
 	c->transaction += 16;
@@ -295,11 +302,11 @@ static int next_sink(struct avdtp_client *c, uint8_t *out) {
 		c->remote = c->seid[c->next++];
 		return command(c, out, 2);
 	}
-	if (!c->fallback_id)
+	if (!c->aac_id)
 		return -ENOTSUP;
-	c->remote = c->fallback_id;
-	c->fallback_id = 0;
-	return select_codec(c, out, SBC, c->fallback);
+	c->remote = c->aac_id;
+	c->aac_id = 0;
+	return select_codec(c, out, AAC, c->aac);
 }
 
 static int capabilities(struct avdtp_client *c, const uint8_t *p, size_t n, uint8_t *out) {
@@ -307,16 +314,17 @@ static int capabilities(struct avdtp_client *c, const uint8_t *p, size_t n, uint
 		size_t len = p[1] + 2;
 		if (len > n)
 			return -EPROTO;
-		if (p[0] == 7 && len == 8 && !p[2] && !p[3] && !c->fallback_id &&
+		if (p[0] == 7 && len == 8 && !p[2] && !p[3] &&
 		    (p[4] & 0x30) && (p[4] & 3) && (p[5] & 0x15) == 0x15 &&
 		    p[6] <= p[7] && p[6] <= 53 && p[7] >= 2) {
-			memcpy(c->fallback, caps[SBC], 10);
-			c->fallback[6] = (p[4] & 0x20 ? 0x20 : 0x10) | (p[4] & 1 ? 1 : 2);
-			c->fallback[8] = p[6] < 2 ? 2 : p[6];
-			c->fallback[9] = p[7] > 53 ? 53 : p[7];
-			c->fallback_id = c->remote;
+			uint8_t cfg[10];
+			memcpy(cfg, caps[SBC], sizeof(cfg));
+			cfg[6] = (p[4] & 0x20 ? 0x20 : 0x10) | (p[4] & 1 ? 1 : 2);
+			cfg[8] = p[6] < 2 ? 2 : p[6];
+			cfg[9] = p[7] > 53 ? 53 : p[7];
+			return select_codec(c, out, SBC, cfg);
 		}
-		if (p[0] == 7 && len == 10 && !p[2] && p[3] == 2 && (p[4] & 0x80) &&
+		if (p[0] == 7 && len == 10 && !p[2] && p[3] == 2 && !c->aac_id && (p[4] & 0x80) &&
 		    (p[6] & 4) && ((p[5] & 1) || (p[6] & 0x80))) {
 			unsigned max = ((p[7] & 127) << 16) | (p[8] << 8) | p[9];
 			uint8_t cfg[] = {1,0,7,8,0,2,0x80,1,4,1,0xf4,0};
@@ -324,8 +332,10 @@ static int capabilities(struct avdtp_client *c, const uint8_t *p, size_t n, uint
 				cfg[7] = 0;
 				cfg[8] = 0x84;
 			}
-			if ((!max || max >= 128000) && select_codec(c, out, AAC, cfg) > 0)
-				return 16;
+			if (!max || max >= 128000) {
+				memcpy(c->aac, cfg, sizeof(cfg));
+				c->aac_id = c->remote;
+			}
 		}
 		n -= len;
 		p += len;
@@ -370,10 +380,8 @@ int avdtp_response(struct avdtp_client *c, const uint8_t *p, size_t n, uint8_t *
 		if (!stream)
 			return -EPROTO;
 		c->expected = 0;
-		pthread_mutex_lock(&mu);
-		stream->playing = true;
-		pthread_mutex_unlock(&mu);
-		bt_link_update(BT_CONNECTED, NULL);
+		if (!stream->playing)
+			set_playing(true);
 		return 0;
 	default:
 		return -EPROTO;
