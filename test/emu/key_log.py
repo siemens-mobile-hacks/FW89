@@ -57,7 +57,9 @@ def emu_key_names(board):
     import tomllib
     from bsp import load_board
     name = tomllib.loads((ROOT / f'boards/{board}.toml').read_text())['bsp']
-    emu = Path(os.environ.get('PMB887X_EMU', '/workspace/pmb887x-emu/build-fresh/pmb887x-emu'))
+    sys.path.insert(0, str(ROOT / 'tools/emu'))
+    from emu import EMU as emu_bin
+    emu = Path(emu_bin)
     theirs_dir = emu.resolve().parent.parent / 'bsp/lib/data'
 
     def contacts(data_dir):
