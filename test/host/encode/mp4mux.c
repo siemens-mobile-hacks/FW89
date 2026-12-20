@@ -48,8 +48,8 @@ int main(int argc, char **argv) {
 	}
 	static const unsigned rates[] = {
 	        96000, 88200, 64000, 48000, 44100, 32000, 24000, 22050, 16000, 12000, 11025, 8000};
-	struct enc_mp4_config c = {(uint16_t)w, (uint16_t)h, (uint16_t)fps, 500000, v, first,
-	        a != NULL, a ? rates[(a[2] >> 2) & 15] : 0, 64000, 1, asc, 2};
+	struct enc_mp4_config c = {(uint16_t)w, (uint16_t)h, (uint16_t)fps, 500000, v, first, a != NULL,
+	        a ? rates[(a[2] >> 2) & 15] : 0, 64000, 1, asc, 2, false};
 	FILE *f = fopen(argv[1], "wb");
 	assert(f);
 	static struct enc_mp4 m;

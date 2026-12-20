@@ -30,14 +30,14 @@ struct still {
 	int fd;
 };
 
-static int encode_still(void *ctx, unsigned width, unsigned height, camera_pair_fn pair,
-        void *pair_ctx) {
+static int encode_still(
+        void *ctx, unsigned width, unsigned height, camera_pair_fn pair, void *pair_ctx) {
 	const struct still *s = ctx;
 	struct enc_picture im = {width, height, pair, pair_ctx};
 	bool bmp = s->format == FW89_CAMERA_BMP;
 	void *work = malloc(bmp ? enc_bmp_work(&im) : enc_jpeg_work(&im));
 	int fd = s->fd, ret = !work ? -ENOMEM
-	                     : bmp  ? enc_bmp(&im, write_fd, &fd, work)
+	                      : bmp ? enc_bmp(&im, write_fd, &fd, work)
 	                            : enc_jpeg(&im, s->quality, write_fd, &fd, work);
 	free(work);
 	return ret;

@@ -19,29 +19,29 @@ static const uint16_t inter_code[102] = {0x2, 0xf, 0x15, 0x17, 0x1f, 0x25, 0x24,
         0x22, 0x52, 0xb, 0xc, 0x53, 0x13, 0xb, 0x54, 0x12, 0xa, 0x11, 0x9, 0x10, 0x8, 0x16, 0x55,
         0x15, 0x14, 0x1c, 0x1b, 0x21, 0x20, 0x1f, 0x1e, 0x1d, 0x1c, 0x1b, 0x1a, 0x22, 0x23, 0x56,
         0x57, 0x7, 0x19, 0x5, 0xf, 0x4, 0xe, 0xd, 0xc, 0x13, 0x12, 0x11, 0x10, 0x1a, 0x19, 0x18,
-        0x17, 0x16, 0x15, 0x14, 0x13, 0x18, 0x17, 0x16, 0x15, 0x14, 0x13, 0x12, 0x11, 0x7, 0x6,
-        0x5, 0x4, 0x24, 0x25, 0x26, 0x27, 0x58, 0x59, 0x5a, 0x5b, 0x5c, 0x5d, 0x5e, 0x5f};
-static const uint8_t inter_len[102] = {2, 4, 6, 7, 8, 9, 9, 10, 10, 11, 11, 11, 3, 6, 8, 10, 11,
-        12, 4, 8, 10, 12, 5, 9, 10, 5, 9, 12, 5, 10, 12, 6, 10, 12, 6, 10, 6, 10, 6, 10, 7, 12, 7,
-        7, 8, 8, 9, 9, 9, 9, 9, 9, 9, 9, 11, 11, 12, 12, 4, 9, 11, 6, 11, 6, 6, 6, 7, 7, 7, 7, 8,
-        8, 8, 8, 8, 8, 8, 8, 9, 9, 9, 9, 9, 9, 9, 9, 10, 10, 10, 10, 11, 11, 11, 11, 12, 12, 12,
-        12, 12, 12, 12, 12};
+        0x17, 0x16, 0x15, 0x14, 0x13, 0x18, 0x17, 0x16, 0x15, 0x14, 0x13, 0x12, 0x11, 0x7, 0x6, 0x5,
+        0x4, 0x24, 0x25, 0x26, 0x27, 0x58, 0x59, 0x5a, 0x5b, 0x5c, 0x5d, 0x5e, 0x5f};
+static const uint8_t inter_len[102] = {2, 4, 6, 7, 8, 9, 9, 10, 10, 11, 11, 11, 3, 6, 8, 10, 11, 12,
+        4, 8, 10, 12, 5, 9, 10, 5, 9, 12, 5, 10, 12, 6, 10, 12, 6, 10, 6, 10, 6, 10, 7, 12, 7, 7, 8,
+        8, 9, 9, 9, 9, 9, 9, 9, 9, 11, 11, 12, 12, 4, 9, 11, 6, 11, 6, 6, 6, 7, 7, 7, 7, 8, 8, 8, 8,
+        8, 8, 8, 8, 9, 9, 9, 9, 9, 9, 9, 9, 10, 10, 10, 10, 11, 11, 11, 11, 12, 12, 12, 12, 12, 12,
+        12, 12};
 static const uint8_t inter_max0[27] = {
         12, 6, 4, 3, 3, 3, 3, 2, 2, 2, 2, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1};
-static const uint8_t inter_max1[41] = {3, 2, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
-        1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1};
+static const uint8_t inter_max1[41] = {3, 2, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+        1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1};
 static const uint16_t intra_code[102] = {0x2, 0x6, 0xf, 0xd, 0xc, 0x15, 0x13, 0x12, 0x17, 0x1f,
-        0x1e, 0x1d, 0x25, 0x24, 0x23, 0x21, 0x21, 0x20, 0xf, 0xe, 0x7, 0x6, 0x20, 0x21, 0x50,
-        0x51, 0x52, 0xe, 0x14, 0x16, 0x1c, 0x20, 0x1f, 0xd, 0x22, 0x53, 0x55, 0xb, 0x15, 0x1e,
-        0xc, 0x56, 0x11, 0x1b, 0x1d, 0xb, 0x10, 0x22, 0xa, 0xd, 0x1c, 0x8, 0x12, 0x1b, 0x54, 0x14,
-        0x1a, 0x57, 0x19, 0x9, 0x18, 0x23, 0x17, 0x19, 0x18, 0x7, 0x58, 0x7, 0xc, 0x16, 0x17, 0x6,
-        0x5, 0x4, 0x59, 0xf, 0x16, 0x5, 0xe, 0x4, 0x11, 0x24, 0x10, 0x25, 0x13, 0x5a, 0x15, 0x5b,
-        0x14, 0x13, 0x1a, 0x15, 0x14, 0x13, 0x12, 0x11, 0x26, 0x27, 0x5c, 0x5d, 0x5e, 0x5f};
+        0x1e, 0x1d, 0x25, 0x24, 0x23, 0x21, 0x21, 0x20, 0xf, 0xe, 0x7, 0x6, 0x20, 0x21, 0x50, 0x51,
+        0x52, 0xe, 0x14, 0x16, 0x1c, 0x20, 0x1f, 0xd, 0x22, 0x53, 0x55, 0xb, 0x15, 0x1e, 0xc, 0x56,
+        0x11, 0x1b, 0x1d, 0xb, 0x10, 0x22, 0xa, 0xd, 0x1c, 0x8, 0x12, 0x1b, 0x54, 0x14, 0x1a, 0x57,
+        0x19, 0x9, 0x18, 0x23, 0x17, 0x19, 0x18, 0x7, 0x58, 0x7, 0xc, 0x16, 0x17, 0x6, 0x5, 0x4,
+        0x59, 0xf, 0x16, 0x5, 0xe, 0x4, 0x11, 0x24, 0x10, 0x25, 0x13, 0x5a, 0x15, 0x5b, 0x14, 0x13,
+        0x1a, 0x15, 0x14, 0x13, 0x12, 0x11, 0x26, 0x27, 0x5c, 0x5d, 0x5e, 0x5f};
 static const uint8_t intra_len[102] = {2, 3, 4, 5, 5, 6, 6, 6, 7, 8, 8, 8, 9, 9, 9, 9, 10, 10, 10,
-        10, 11, 11, 11, 11, 12, 12, 12, 4, 6, 7, 8, 9, 9, 10, 11, 12, 12, 5, 7, 9, 10, 12, 6, 8,
-        9, 10, 6, 9, 10, 6, 9, 10, 7, 9, 12, 7, 9, 12, 8, 10, 8, 11, 8, 9, 9, 10, 12, 4, 6, 8, 9,
-        10, 11, 11, 12, 6, 9, 10, 6, 10, 7, 11, 7, 11, 7, 12, 8, 12, 8, 8, 8, 9, 9, 9, 9, 9, 11,
-        11, 12, 12, 12, 12};
+        10, 11, 11, 11, 11, 12, 12, 12, 4, 6, 7, 8, 9, 9, 10, 11, 12, 12, 5, 7, 9, 10, 12, 6, 8, 9,
+        10, 6, 9, 10, 6, 9, 10, 7, 9, 12, 7, 9, 12, 8, 10, 8, 11, 8, 9, 9, 10, 12, 4, 6, 8, 9, 10,
+        11, 11, 12, 6, 9, 10, 6, 10, 7, 11, 7, 11, 7, 12, 8, 12, 8, 8, 8, 9, 9, 9, 9, 9, 11, 11, 12,
+        12, 12, 12};
 static const uint8_t intra_max0[15] = {27, 10, 5, 4, 3, 3, 3, 3, 2, 2, 1, 1, 1, 1, 1};
 static const uint8_t intra_max1[21] = {
         8, 3, 2, 2, 2, 2, 2, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1};
@@ -56,8 +56,8 @@ static const uint8_t cbpy_vlc[16][2] = {{3, 4}, {5, 5}, {4, 5}, {9, 4}, {3, 5}, 
 /* motion vector data, B-12, by |MVD| in half pels (f_code 1, so no residual bits). */
 static const uint8_t mv_vlc[33][2] = {{1, 1}, {1, 2}, {1, 3}, {1, 4}, {3, 6}, {5, 7}, {4, 7},
         {3, 7}, {11, 9}, {10, 9}, {9, 9}, {17, 10}, {16, 10}, {15, 10}, {14, 10}, {13, 10},
-        {12, 10}, {11, 10}, {10, 10}, {9, 10}, {8, 10}, {7, 10}, {6, 10}, {5, 10}, {4, 10},
-        {7, 11}, {6, 11}, {5, 11}, {4, 11}, {3, 11}, {2, 11}, {3, 12}, {2, 12}};
+        {12, 10}, {11, 10}, {10, 10}, {9, 10}, {8, 10}, {7, 10}, {6, 10}, {5, 10}, {4, 10}, {7, 11},
+        {6, 11}, {5, 11}, {4, 11}, {3, 11}, {2, 11}, {3, 12}, {2, 12}};
 /* mcbpc, B-6 (I-VOP, type 3) and B-7 (P-VOP, types 0 and 3), by cbpc: {code, length}. */
 static const uint8_t mcbpc_i[4][2] = {{1, 1}, {1, 3}, {2, 3}, {3, 3}};
 static const uint8_t mcbpc_p_inter[4][2] = {{1, 1}, {3, 4}, {2, 4}, {5, 6}};
@@ -76,7 +76,7 @@ struct rl {
 
 /* --- State ---------------------------------------------------------------------------------- */
 
-#define MV_RANGE 15 /* whole pels either way, inside f_code 1's -16 .. 15.5 */
+#define MV_RANGE  15 /* whole pels either way, inside f_code 1's -16 .. 15.5 */
 #define NOT_INTRA 1024
 
 struct bw {
@@ -95,8 +95,8 @@ struct state {
 	struct rl intra, inter;
 	struct plane3 ref, cur;
 	uint8_t *ys, *cbs, *crs; /* one macroblock row of the source */
-	int16_t *dc_y, *dc_c[2];             /* reconstructed DC per block, NOT_INTRA otherwise */
-	int8_t (*mv)[2];                     /* per macroblock, half pels */
+	int16_t *dc_y, *dc_c[2]; /* reconstructed DC per block, NOT_INTRA otherwise */
+	int8_t (*mv)[2];         /* per macroblock, half pels */
 	bool have_ref;
 	uint32_t last_second;
 	unsigned qp, dc_scale[2];
@@ -131,8 +131,7 @@ size_t enc_m4v_work(unsigned width, unsigned height) {
 	unsigned mbw = width / 16, mbh = height / 16;
 	size_t frame = (size_t)width * height * 3 / 2;
 	return 8 + align8(sizeof(struct state)) + 2 * align8(frame) + align8(24u * width) +
-	       align8(2u * 4 * mbw * mbh) +
-	       2 * align8(2u * mbw * mbh) + align8(2u * mbw * mbh);
+	       align8(2u * 4 * mbw * mbh) + 2 * align8(2u * mbw * mbh) + align8(2u * mbw * mbh);
 }
 
 static struct state *get(void *work) {
@@ -168,7 +167,7 @@ int enc_m4v_init(void *work, unsigned width, unsigned height) {
 	p += align8(2u * 4 * s->mbw * s->mbh);
 	for (unsigned c = 0; c < 2; c++, p += align8(2u * s->mbw * s->mbh))
 		s->dc_c[c] = (int16_t *)p;
-	s->mv = (int8_t(*)[2])p;
+	s->mv = (int8_t (*)[2])p;
 	for (unsigned i = 0; i < 64; i++) {
 		uint64_t d = (uint64_t)enc_aan[i >> 3] * enc_aan[i & 7];
 		s->descale[i] = (uint32_t)(((1ull << 39) + d / 2) / d);
@@ -494,7 +493,7 @@ static void predict_mv(const struct state *s, unsigned mx, unsigned my, int p[2]
 			p[k] = mx ? s->mv[mx - 1][k] : 0;
 		return;
 	}
-	int8_t(*row)[2] = s->mv + my * s->mbw, (*up)[2] = row - s->mbw;
+	int8_t (*row)[2] = s->mv + my * s->mbw, (*up)[2] = row - s->mbw;
 	for (int k = 0; k < 2; k++) {
 		int a = mx ? row[mx - 1][k] : 0, b = up[mx][k];
 		int c = mx + 1 < s->mbw ? up[mx + 1][k] : 0;
@@ -508,7 +507,8 @@ static int wrap_mvd(int d) {
 
 /* --- Macroblocks ---------------------------------------------------------------------------- */
 
-static unsigned sad16(const uint8_t *a, unsigned as, const uint8_t *b, unsigned bs, unsigned limit) {
+static unsigned sad16(
+        const uint8_t *a, unsigned as, const uint8_t *b, unsigned bs, unsigned limit) {
 	unsigned sum = 0;
 	for (int y = 0; y < 16; y++, a += as, b += bs) {
 		for (int x = 0; x < 16; x++) {
@@ -571,8 +571,7 @@ static void gather(const struct state *s, unsigned mx, const uint8_t *py, const 
 		const uint8_t *src = (c ? s->crs : s->cbs) + mx * 8, *pr = c ? pcr : pcb;
 		for (unsigned y = 0; y < 8; y++)
 			for (unsigned x = 0; x < 8; x++)
-				pix[4 + c][y * 8 + x] =
-				        (int16_t)(src[y * (w / 2) + x] - (pr ? pr[y * 8 + x] : 0));
+				pix[4 + c][y * 8 + x] = (int16_t)(src[y * (w / 2) + x] - (pr ? pr[y * 8 + x] : 0));
 	}
 }
 
@@ -593,8 +592,8 @@ static void intra_mb(struct state *s, struct bw *b, unsigned mx, unsigned my, bo
 	put(b, cbpy_vlc[cbp >> 2][1], cbpy_vlc[cbp >> 2][0]);
 	for (unsigned k = 0; k < 6; k++) {
 		if (k < 4)
-			put_dc(b, s, s->dc_y, 2 * s->mbw, 2 * mx + (k & 1), 2 * my + (k >> 1),
-			        s->block[k][0], 0);
+			put_dc(b, s, s->dc_y, 2 * s->mbw, 2 * mx + (k & 1), 2 * my + (k >> 1), s->block[k][0],
+			        0);
 		else
 			put_dc(b, s, s->dc_c[k - 4], s->mbw, mx, my, s->block[k][0], 1);
 		if (cbp & (32u >> k))
@@ -626,6 +625,16 @@ static unsigned deviation(const struct state *s, unsigned mx) {
 	return dev;
 }
 
+/* A residual block whose absolute sum is below 8 qp has no DCT coefficient of 2 qp or more (each
+   is at most a quarter of that sum), and inter quantisation zeroes everything under 2.5 qp: its
+   transform can be skipped. Exact, not an approximation. */
+static bool quantises_to_zero(const struct state *s, const int16_t *pix) {
+	unsigned sum = 0, limit = 8u * s->qp;
+	for (int i = 0; i < 64 && sum < limit; i++)
+		sum += (unsigned)(pix[i] < 0 ? -pix[i] : pix[i]);
+	return sum < limit;
+}
+
 static void p_mb(struct state *s, struct bw *b, unsigned mx, unsigned my) {
 	unsigned w = s->w, cw = w / 2;
 	const uint8_t *cur = s->ys + mx * 16;
@@ -647,10 +656,10 @@ static void p_mb(struct state *s, struct bw *b, unsigned mx, unsigned my) {
 		if (csad < skip / 2) {
 			put(b, 1, 1); /* not_coded */
 			copy_block(ref, w, s->cur.y + my * 16 * w + mx * 16, w, 16);
-			copy_block(s->ref.cb + my * 8 * cw + mx * 8, cw, s->cur.cb + my * 8 * cw + mx * 8,
-			        cw, 8);
-			copy_block(s->ref.cr + my * 8 * cw + mx * 8, cw, s->cur.cr + my * 8 * cw + mx * 8,
-			        cw, 8);
+			copy_block(
+			        s->ref.cb + my * 8 * cw + mx * 8, cw, s->cur.cb + my * 8 * cw + mx * 8, cw, 8);
+			copy_block(
+			        s->ref.cr + my * 8 * cw + mx * 8, cw, s->cur.cr + my * 8 * cw + mx * 8, cw, 8);
 			s->mv[my * s->mbw + mx][0] = s->mv[my * s->mbw + mx][1] = 0;
 			s->stats.skipped++;
 			return;
@@ -701,7 +710,7 @@ static void p_mb(struct state *s, struct bw *b, unsigned mx, unsigned my) {
 	gather(s, mx, py, pcb, pcr, w, pix);
 	unsigned cbp = 0;
 	for (unsigned k = 0; k < 6; k++)
-		if (forward(s, pix[k], s->block[k], false, k >= 4))
+		if (!quantises_to_zero(s, pix[k]) && forward(s, pix[k], s->block[k], false, k >= 4))
 			cbp |= 32u >> k;
 	uint8_t *oy = s->cur.y + my * 16 * w + mx * 16;
 	if (!cbp && !mvx && !mvy) {
@@ -768,8 +777,8 @@ static void load_strip(struct state *s, const struct enc_picture *im, unsigned m
 	}
 }
 
-long enc_m4v_vop(void *work, const struct enc_picture *im, uint32_t time_ms, bool key,
-        unsigned qp, uint8_t *out, size_t cap, struct enc_m4v_stats *stats) {
+long enc_m4v_vop(void *work, const struct enc_picture *im, uint32_t time_ms, bool key, unsigned qp,
+        uint8_t *out, size_t cap, struct enc_m4v_stats *stats) {
 	struct state *s = get(work);
 	if (im->width != s->w || im->height != s->h || qp < 1 || qp > 31)
 		return -EINVAL;

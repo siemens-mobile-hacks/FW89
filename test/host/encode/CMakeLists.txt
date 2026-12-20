@@ -36,3 +36,6 @@ fw89_encode_tool(encode_m4venc m4venc.c)
 add_test(NAME encode.m4v COMMAND "${FW89_PYTHON}" -I "${CMAKE_CURRENT_SOURCE_DIR}/check_m4v.py"
 	$<TARGET_FILE:encode_m4venc> "${CMAKE_CURRENT_BINARY_DIR}/m4v")
 set_tests_properties(encode.m4v PROPERTIES SKIP_RETURN_CODE 77)
+add_test(NAME encode.h264 COMMAND "${FW89_PYTHON}" -I "${CMAKE_CURRENT_SOURCE_DIR}/check_h264.py"
+	$<TARGET_FILE:encode_m4venc> "${CMAKE_CURRENT_BINARY_DIR}/h264")
+set_tests_properties(encode.h264 PROPERTIES SKIP_RETURN_CODE 77)

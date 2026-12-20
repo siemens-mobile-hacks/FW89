@@ -164,8 +164,8 @@ int camera_picture(unsigned size, camera_picture_fn fn, void *ctx) {
 		ret = capture(&g, &frame);
 		uint64_t captured = hal_time_us();
 		if (!ret) {
-			struct reader r = {{{frame, g.width, g.height, camera->sensor->cr_first}, s->half,
-			                           s->x, s->y, s->width, s->height},
+			struct reader r = {{{frame, g.width, g.height, camera->sensor->cr_first}, s->half, s->x,
+			                           s->y, s->width, s->height},
 			        malloc(SIECAMERA_IMAGE_WORK(g.width))};
 			ret = r.work ? fn(ctx, s->width, s->height, read_pair, &r) : -ENOMEM;
 			free(r.work);

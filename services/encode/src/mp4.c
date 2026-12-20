@@ -146,7 +146,7 @@ static void track(struct box *b, const struct enc_mp4_config *c, bool video) {
 	t = open_full(b, "stsd", 0);
 	put32(b, 1);
 	if (video) {
-		size_t e = open_box(b, "mp4v");
+		size_t e = open_box(b, c->avc ? "avc1" : "mp4v");
 		zeros(b, 6);
 		put16(b, 1);
 		zeros(b, 16);
@@ -159,7 +159,13 @@ static void track(struct box *b, const struct enc_mp4_config *c, bool video) {
 		zeros(b, 32);
 		put16(b, 24);
 		put16(b, 0xffff);
-		esds(b, 0x20, 4, c->video_bitrate, c->video_config, c->video_config_len);
+		if (c->avc) {
+			size_t a = open_box(b, "avcC");
+			putn(b, c->video_config, c->video_config_len);
+			close_box(b, a);
+		} else {
+			esds(b, 0x20, 4, c->video_bitrate, c->video_config, c->video_config_len);
+		}
 		close_box(b, e);
 	} else {
 		size_t e = open_box(b, "mp4a");
@@ -190,9 +196,9 @@ static void track(struct box *b, const struct enc_mp4_config *c, bool video) {
 	close_box(b, trak);
 }
 
-int enc_mp4_begin(struct enc_mp4 *m, const struct enc_mp4_config *c,
-        enc_write_fn write, void *ctx, uint8_t *buf, size_t cap) {
-	if (!c->width || !c->height || !c->fps || c->video_config_len > 64 ||
+int enc_mp4_begin(struct enc_mp4 *m, const struct enc_mp4_config *c, enc_write_fn write, void *ctx,
+        uint8_t *buf, size_t cap) {
+	if (!c->width || !c->height || !c->fps || c->video_config_len > 112 ||
 	        (c->audio && (!c->sample_rate || !c->channels || c->audio_config_len > 16)) ||
 	        cap < ENC_MP4_HEADER_MAX + 4096)
 		return -EINVAL;
@@ -308,8 +314,8 @@ int enc_mp4_flush(struct enc_mp4 *m) {
 }
 
 /* Video data follows ENC_MP4_HEADER_MAX; the sound's area is the last audio_cap bytes. */
-static int add(struct enc_mp4 *m, unsigned k, const void *data, size_t n, uint32_t duration,
-        bool key) {
+static int add(
+        struct enc_mp4 *m, unsigned k, const void *data, size_t n, uint32_t duration, bool key) {
 	if (k == 0 && key && m->count[0]) {
 		int ret = enc_mp4_flush(m);
 		if (ret)
@@ -334,8 +340,7 @@ static int add(struct enc_mp4 *m, unsigned k, const void *data, size_t n, uint32
 	return 0;
 }
 
-int enc_mp4_video(
-        struct enc_mp4 *m, const void *data, size_t n, uint32_t duration, bool key) {
+int enc_mp4_video(struct enc_mp4 *m, const void *data, size_t n, uint32_t duration, bool key) {
 	if (!m->count[0] && !m->written_key && !key)
 		return -EINVAL;
 	m->written_key = true;

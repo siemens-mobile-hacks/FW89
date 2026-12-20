@@ -1,0 +1,15 @@
+minih264e, Lieff (a single-header H.264/SVC encoder: Constrained Baseline, CAVLC, plain C with
+optional SSE2 and NEON paths)
+
+Upstream:  https://github.com/lieff/minih264.git
+Revision:  5d2b0058143ae225a7eb9664bba1f7324ab4a098
+File:      minih264e.h, SHA-256 2e1741fd7eebd067d44410d089f7616f7283766fe79304d202a6ee94a4f7d365 (as fetched)
+Fetched:   2026-12-19
+License:   CC0-1.0; see LICENSE
+
+Local changes: none.
+
+FW89 compiles it in services/encode/src/h264.c only, with the SVC API and threads off and the plain C
+path. Its __arm__ code is ARMv6's (usad8, sadd16); the ARM926 is ARMv5TE, so h264.c includes the
+C library's headers first and then undefines __arm__ for minih264e, which then takes its
+portable C paths.

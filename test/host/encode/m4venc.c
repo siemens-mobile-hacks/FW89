@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT */
-/* Encodes raw I420 frames with enc_m4v into an MP4 with enc_mp4, for check_m4v.py; writes the
-   encoder's own reconstruction too:
-     m4venc IN.yuv W H FPS FRAMES QP GOP OUT.mp4 RECON.yuv [AUDIO.aac] */
+/* Encodes raw I420 frames with enc_m4v (or enc_h264 with --h264=SPEED, QP then H.264's) into an
+   MP4 with enc_mp4, for check_m4v.py; writes enc_m4v's own reconstruction too:
+     m4venc [--h264=SPEED] IN.yuv W H FPS FRAMES QP GOP OUT.mp4 RECON.yuv [AUDIO.aac] */
 #define _POSIX_C_SOURCE 200809L
 #include <assert.h>
 #include <stdbool.h>
@@ -43,6 +43,13 @@ static uint8_t *slurp(const char *path, size_t *n) {
 }
 
 int main(int argc, char **argv) {
+	int speed = -1;
+	if (argc > 1 && !strncmp(argv[1], "--h264=", 7)) {
+		speed = atoi(argv[1] + 7);
+		argv++;
+		argc--;
+	}
+	bool h264 = speed >= 0;
 	assert(argc == 10 || argc == 11);
 	unsigned w = (unsigned)atoi(argv[2]), h = (unsigned)atoi(argv[3]);
 	unsigned fps = (unsigned)atoi(argv[4]), frames = (unsigned)atoi(argv[5]);
@@ -53,13 +60,23 @@ int main(int argc, char **argv) {
 	uint8_t *a = argc == 11 ? slurp(argv[10], &an) : NULL;
 	size_t frame = (size_t)w * h * 3 / 2;
 	uint8_t *yuv = malloc(frame), *vop = malloc(256 * 1024);
-	void *work = malloc(enc_m4v_work(w, h));
+	void *work = malloc(h264 ? enc_h264_work(w, h) : enc_m4v_work(w, h));
 	assert(yuv && vop && work);
-	assert(!enc_m4v_init(work, w, h));
-	uint8_t config[ENC_M4V_CONFIG_MAX];
-	size_t config_len = enc_m4v_config(work, config);
+	assert(!(h264 ? enc_h264_init(work, w, h) : enc_m4v_init(work, w, h)));
+	uint8_t config[ENC_H264_CONFIG_MAX];
+	size_t config_len = 0;
+	long first = 0;
 	struct i420 src = {yuv, w, h};
 	struct enc_picture im = {w, h, i420_pair, &src};
+	if (h264) {
+		/* the avcC comes with the first frame: code it before the MP4's header */
+		assert(fread(yuv, 1, frame, in) == frame);
+		first = enc_h264_frame(work, &im, true, qp, (unsigned)speed, vop, 256 * 1024);
+		assert(first > 0);
+		config_len = enc_h264_config(work, config);
+	} else {
+		config_len = enc_m4v_config(work, config);
+	}
 	uint8_t asc[2] = {0};
 	static const unsigned rates[] = {
 	        96000, 88200, 64000, 48000, 44100, 32000, 24000, 22050, 16000, 12000, 11025, 8000};
@@ -69,8 +86,8 @@ int main(int argc, char **argv) {
 		asc[0] = (uint8_t)(profile << 3 | rate >> 1);
 		asc[1] = (uint8_t)((rate & 1) << 7 | ch << 3);
 	}
-	struct enc_mp4_config c = {(uint16_t)w, (uint16_t)h, (uint16_t)fps, 1000000, config,
-	        config_len, a != NULL, a ? rates[(a[2] >> 2) & 15] : 0, 32000, 1, asc, 2};
+	struct enc_mp4_config c = {(uint16_t)w, (uint16_t)h, (uint16_t)fps, 1000000, config, config_len,
+	        a != NULL, a ? rates[(a[2] >> 2) & 15] : 0, 32000, 1, asc, 2, h264};
 	static struct enc_mp4 m;
 	size_t cap = 512 * 1024;
 	uint8_t *buf = malloc(cap);
@@ -80,12 +97,15 @@ int main(int argc, char **argv) {
 	double ms = 0, worst = 0;
 	unsigned keys = 0, intra = 0, inter = 0, skipped = 0;
 	for (unsigned i = 0; i < frames; i++) {
-		assert(fread(yuv, 1, frame, in) == frame);
+		if (!h264 || i)
+			assert(fread(yuv, 1, frame, in) == frame);
 		bool key = (gop && i % gop == 0) || !i;
-		struct enc_m4v_stats st;
+		struct enc_m4v_stats st = {0, 0, 0, 0, 0, key};
 		struct timespec t0, t1;
 		clock_gettime(CLOCK_MONOTONIC, &t0);
-		long n = enc_m4v_vop(work, &im, i * 1000u / fps, key, qp, vop, 256 * 1024, &st);
+		long n = !h264 ? enc_m4v_vop(work, &im, i * 1000u / fps, key, qp, vop, 256 * 1024, &st)
+		         : i   ? enc_h264_frame(work, &im, key, qp, (unsigned)speed, vop, 256 * 1024)
+		               : first;
 		clock_gettime(CLOCK_MONOTONIC, &t1);
 		double d = (double)(t1.tv_sec - t0.tv_sec) * 1e3 + (double)(t1.tv_nsec - t0.tv_nsec) / 1e6;
 		ms += d;
@@ -97,11 +117,13 @@ int main(int argc, char **argv) {
 		inter += st.inter;
 		skipped += st.skipped;
 		assert(!enc_mp4_video(&m, vop, (size_t)n, ENC_MP4_VIDEO_TIMESCALE / fps, st.key));
-		uint8_t *ry, *rcb, *rcr;
-		enc_m4v_reference(work, &ry, &rcb, &rcr);
-		fwrite(ry, 1, (size_t)w * h, rec);
-		fwrite(rcb, 1, (size_t)w * h / 4, rec);
-		fwrite(rcr, 1, (size_t)w * h / 4, rec);
+		if (!h264) {
+			uint8_t *ry, *rcb, *rcr;
+			enc_m4v_reference(work, &ry, &rcb, &rcr);
+			fwrite(ry, 1, (size_t)w * h, rec);
+			fwrite(rcb, 1, (size_t)w * h / 4, rec);
+			fwrite(rcr, 1, (size_t)w * h / 4, rec);
+		}
 		uint64_t vt = (uint64_t)(i + 1) * ENC_MP4_VIDEO_TIMESCALE / fps;
 		while (a && ai + 7 <= an && at * ENC_MP4_VIDEO_TIMESCALE < vt * c.sample_rate) {
 			size_t len = (size_t)(a[ai + 3] & 3) << 11 | (size_t)a[ai + 4] << 3 | a[ai + 5] >> 5;

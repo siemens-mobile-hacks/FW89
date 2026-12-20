@@ -13,8 +13,8 @@ static uint8_t clamp(int v) {
 }
 
 /* Full-range BT.601, as JFIF. */
-static void bgr_row(const uint8_t *y, const uint8_t *cb, const uint8_t *cr, unsigned width,
-        uint8_t *bgr) {
+static void bgr_row(
+        const uint8_t *y, const uint8_t *cb, const uint8_t *cr, unsigned width, uint8_t *bgr) {
 	for (unsigned x = 0; x < width; x++) {
 		int u = cb[x / 2] - 128, v = cr[x / 2] - 128, l = y[x] * 256 + 128;
 		*bgr++ = clamp((l + 454 * u) >> 8);
@@ -36,8 +36,7 @@ size_t enc_bmp_size(const struct enc_picture *im) {
 	return ENC_BMP_HEADER + stride(im) * im->height;
 }
 
-int enc_bmp(
-        const struct enc_picture *im, enc_write_fn write, void *ctx, void *work) {
+int enc_bmp(const struct enc_picture *im, enc_write_fn write, void *ctx, void *work) {
 	if (!im->width || !im->height || im->width % 2 || im->height % 2)
 		return -EINVAL;
 	unsigned w = im->width;

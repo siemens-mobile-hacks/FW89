@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * FW89's picture and recording encoders (D138, D140): baseline JPEG, 24-bit BMP, MPEG-4 Part 2
- * Simple Profile and fragmented MP4. No allocation, no static
+ * Simple Profile, H.264 Constrained Baseline and fragmented MP4. No allocation, no static
  * state: the caller supplies the work memory. Pictures come from a source that hands out row
  * pairs, such as the camera's frames (platform/camera.h).
  */
@@ -28,8 +28,8 @@ typedef int (*enc_write_fn)(void *ctx, const void *data, size_t n);
 size_t enc_jpeg_work(const struct enc_picture *im);
 /* A baseline JFIF, 4:2:0, quality 1..100 (the IJG scale of the standard's tables), written
    through write in pieces of at most 1 KiB. The first error of write is returned. */
-int enc_jpeg(const struct enc_picture *im, unsigned quality, enc_write_fn write,
-        void *ctx, void *work);
+int enc_jpeg(
+        const struct enc_picture *im, unsigned quality, enc_write_fn write, void *ctx, void *work);
 
 /* --- BMP ------------------------------------------------------------------------------------ */
 
@@ -41,8 +41,7 @@ size_t enc_bmp_work(const struct enc_picture *im);
 size_t enc_bmp_size(const struct enc_picture *im);
 /* A 24-bit bottom-up BMP (BITMAPINFOHEADER, rows padded to 4 bytes), written through write: the
    header, then two rows at a time from the bottom. The first error of write is returned. */
-int enc_bmp(
-        const struct enc_picture *im, enc_write_fn write, void *ctx, void *work);
+int enc_bmp(const struct enc_picture *im, enc_write_fn write, void *ctx, void *work);
 
 /* --- MPEG-4 Part 2 video ------------------------------------------------------------------- */
 
@@ -72,10 +71,30 @@ size_t enc_m4v_config(void *work, uint8_t *out);
  * in cap: the reference is unchanged then, so the picture can be coded again (with a larger qp
  * or as a key frame).
  */
-long enc_m4v_vop(void *work, const struct enc_picture *im, uint32_t time_ms, bool key,
-        unsigned qp, uint8_t *out, size_t cap, struct enc_m4v_stats *stats);
+long enc_m4v_vop(void *work, const struct enc_picture *im, uint32_t time_ms, bool key, unsigned qp,
+        uint8_t *out, size_t cap, struct enc_m4v_stats *stats);
 /* The last VOP as the decoder reconstructs it: planar Y, Cb and Cr (for tests). */
 void enc_m4v_reference(void *work, uint8_t **y, uint8_t **cb, uint8_t **cr);
+
+/* --- H.264 video -------------------------------------------------------------------------- */
+
+#define ENC_H264_CONFIG_MAX 112 /* the avcC record */
+
+/* Work memory of an H.264 Constrained Baseline encoder (minih264e) for width x height pictures
+   (multiples of 16); 0 for a size it can't code. About 210 KiB at 176 x 144, 590 at 320 x 240. */
+size_t enc_h264_work(unsigned width, unsigned height);
+int enc_h264_init(void *work, unsigned width, unsigned height);
+/* The AVCDecoderConfigurationRecord (an MP4's avcC) for the stream so far: 0 before the first
+   frame. */
+size_t enc_h264_config(void *work, uint8_t *out);
+/*
+ * Codes im (the encoder's size) as one access unit of 4-byte length-prefixed NAL units: an IDR
+ * picture when key or before the first, else a P picture. qp 10..51; speed 0 (best) .. 10
+ * (fastest). Returns the length, or -ENOSPC when it doesn't fit in cap; the picture is lost
+ * then and the next one is coded as a key frame.
+ */
+long enc_h264_frame(void *work, const struct enc_picture *im, bool key, unsigned qp, unsigned speed,
+        uint8_t *out, size_t cap);
 
 /* --- Fragmented MP4 ------------------------------------------------------------------------- */
 
@@ -85,14 +104,16 @@ void enc_m4v_reference(void *work, uint8_t **y, uint8_t **cb, uint8_t **cr);
 
 struct enc_mp4_config {
 	uint16_t width, height, fps;
-	uint32_t video_bitrate;      /* bits a second, for esds */
-	const uint8_t *video_config; /* MPEG-4 Part 2: VOS, VO and VOL headers (at most 64 bytes) */
+	uint32_t video_bitrate; /* bits a second, for esds */
+	/* MPEG-4 Part 2: VOS, VO and VOL headers; H.264 (avc): the avcC record. At most 112 bytes. */
+	const uint8_t *video_config;
 	size_t video_config_len;
 	bool audio; /* an AAC track */
 	uint32_t sample_rate, audio_bitrate;
 	uint16_t channels;
 	const uint8_t *audio_config; /* AudioSpecificConfig (at most 16 bytes) */
 	size_t audio_config_len;
+	bool avc; /* the video is H.264 (avc1), else MPEG-4 Part 2 (mp4v) */
 };
 
 struct enc_mp4_sample {
@@ -115,12 +136,11 @@ struct enc_mp4 {
 
 /* Writes ftyp and moov. buf (cap bytes, at least ENC_MP4_HEADER_MAX + 4096) holds one
    fragment: the video's samples, an eighth of it the sound's. */
-int enc_mp4_begin(struct enc_mp4 *m, const struct enc_mp4_config *c,
-        enc_write_fn write, void *ctx, uint8_t *buf, size_t cap);
-/* A video sample (one VOP); duration in ENC_MP4_VIDEO_TIMESCALE units. A key frame starts a
-   new fragment; the first sample must be one. */
-int enc_mp4_video(
-        struct enc_mp4 *m, const void *data, size_t n, uint32_t duration, bool key);
+int enc_mp4_begin(struct enc_mp4 *m, const struct enc_mp4_config *c, enc_write_fn write, void *ctx,
+        uint8_t *buf, size_t cap);
+/* A video sample (one VOP or access unit); duration in ENC_MP4_VIDEO_TIMESCALE units. A key frame
+   starts a new fragment; the first sample must be one. */
+int enc_mp4_video(struct enc_mp4 *m, const void *data, size_t n, uint32_t duration, bool key);
 /* A sound sample (one raw AAC frame); duration in samples. */
 int enc_mp4_audio(struct enc_mp4 *m, const void *data, size_t n, uint32_t duration);
 /* Writes the samples held as one moof + mdat (also at the end of a recording). */

@@ -230,12 +230,11 @@ static unsigned padded(unsigned n) {
 }
 
 size_t enc_jpeg_work(const struct enc_picture *im) {
-	return sizeof(struct state) + 24u * padded(im->width) +
-	       8;
+	return sizeof(struct state) + 24u * padded(im->width) + 8;
 }
 
-int enc_jpeg(const struct enc_picture *im, unsigned quality, enc_write_fn write,
-        void *ctx, void *work) {
+int enc_jpeg(
+        const struct enc_picture *im, unsigned quality, enc_write_fn write, void *ctx, void *work) {
 	if (!im->width || !im->height || im->width % 2 || im->height % 2)
 		return -EINVAL;
 	struct state *s = (struct state *)(((uintptr_t)work + 7) & ~(uintptr_t)7);

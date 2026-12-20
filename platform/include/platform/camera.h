@@ -26,8 +26,8 @@ typedef void (*camera_pair_fn)(
         void *ctx, unsigned p, uint8_t *y0, uint8_t *y1, uint8_t *cb, uint8_t *cr);
 /* Reads a captured picture through pair(pair_ctx, ...), any row pair in any order, before it
    returns; its return value is camera_picture's. */
-typedef int (*camera_picture_fn)(void *ctx, unsigned width, unsigned height, camera_pair_fn pair,
-        void *pair_ctx);
+typedef int (*camera_picture_fn)(
+        void *ctx, unsigned width, unsigned height, camera_pair_fn pair, void *pair_ctx);
 
 /* Users share one session: the first open powers the camera up, the last close down. Close
  * after every successful open, even after a failed frame. Calls are serialised. */
@@ -35,8 +35,8 @@ int camera_open(void);
 int camera_close(void);
 /* CAMERA_BGR_BYTES of preview, bottom row first (24-bit BMP pixel order). */
 int camera_frame(uint8_t *bgr);
-/* Captures one picture of camera_sizes[size] and lends it to fn (the SDK encodes it, services/encode)
-   while the session is held. */
+/* Captures one picture of camera_sizes[size] and lends it to fn (the SDK encodes it,
+   services/encode) while the session is held. */
 int camera_picture(unsigned size, camera_picture_fn fn, void *ctx);
 /* One raw frame of camera_sizes[size]'s CIF mode with the register state (siecamera's
  * SCAMRAW1). Opens a session of its own if none is open. */
