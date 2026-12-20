@@ -307,6 +307,18 @@ static void test_txpwr(void) {
 	CHECK_INT(l1_txpwr_ramp(&tc, L1HW_RF_DCS1800, 5, &c, &r), 0);
 	CHECK_INT(r.profile, 3);
 
+	c.channel = l1_txpwr_channel(L1HW_RF_DCS1800, 511);
+	CHECK_INT(l1_txpwr_ramp(&tc, L1HW_RF_DCS1800, 5, &c, &r), -EINVAL);
+	c.channel = l1_txpwr_channel(L1HW_RF_DCS1800, 512);
+	c.temp = 3;
+	CHECK_INT(l1_txpwr_ramp(&tc, L1HW_RF_DCS1800, 5, &c, &r), -EINVAL);
+	c.temp = 1;
+	c.battery = 3;
+	CHECK_INT(l1_txpwr_ramp(&tc, L1HW_RF_DCS1800, 5, &c, &r), -EINVAL);
+	c.battery = 0;
+	put16(pcl2 + 0x200 + 2 * (32 + 5), 0x8fff);
+	CHECK_INT(l1_txpwr_ramp(&tc, L1HW_RF_DCS1800, 5, &c, &r), -EINVAL);
+
 	/* the battery monitor (fact 33): 3600-3900 step 50, so base 3300, width 300 */
 	const uint16_t thr[3] = {3600, 3900, 50};
 	const uint16_t bad_thr[3] = {3900, 3600, 50};
@@ -318,6 +330,48 @@ static void test_txpwr(void) {
 	CHECK_INT(l1_txpwr_monitor(1, 3600, thr), 1); /* within the hysteresis */
 	CHECK_INT(l1_txpwr_monitor(1, 3500, thr), 0); /* below 3550: (3500 - 3300 + 50) / 300 */
 	CHECK_INT(l1_txpwr_monitor(1, 3000, bad_thr), 1);
+}
+
+/* Synthesize quarter-dB monitor readings at the gain actually programmed on the
+ * preceding sample. Sweep in both directions without resetting the hysteresis. */
+static void sweep(const struct l1_txpwr_cal *tc, uint8_t band, uint16_t arfcn, unsigned index) {
+	const struct l1_agc_band *b = &cal.band[band];
+	uint16_t gain = L1HW_RF_GAIN(1, 15);
+	uint8_t current_pcl = band ? 15 : 19;
+	unsigned raw = 0, states = 0, ranges = 0;
+	struct l1_txpwr_cond c = {.channel = l1_txpwr_channel(band, arfcn), .battery = 1};
+
+	for (int i = 0; i <= 160; i++) {
+		int rise = i <= 80 ? i : 160 - i;
+		int dbm = -115 + rise;
+		int dk = 2530 + 12 * rise;
+		raw = l1_txpwr_monitor(raw, dk, tc->thresh);
+		c.temp = L1_TXPWR_STATE(raw);
+		states |= 1u << c.temp;
+		unsigned r = L1HW_RF_GAIN_RANGE(gain), step = L1HW_RF_GAIN_STEP(gain);
+		if (r >= L1_AGC_RANGES || step >= L1_AGC_STEPS) {
+			CHECK(0);
+			return;
+		}
+		ranges |= 1u << r;
+		int offset = b->band_offset + b->range_offset[r] + cal.corr[r][index] + cal.gain_x8[step];
+		int16_t level = cal.monitor_ref + (offset + dbm * 8) / 2;
+		int power = l1_agc_power_x8(&cal, band, index, gain, level);
+		CHECK(abs(power + dbm * 8) <= 1);
+		int expected = dbm < -110 ? 0 : dbm > -47 ? 63 : 110 + dbm;
+		CHECK(abs(l1_agc_rxlev(power) - expected) <= 1);
+		gain = l1_agc_next(&cal, band, index, gain, level);
+
+		/* Alternate network orders independently of the received signal. */
+		uint8_t target = (i / 20) % 2 ? (band ? 0 : 5) : (band ? 15 : 19);
+		uint8_t next = l1_txpwr_toward(band, current_pcl, target);
+		CHECK_INT(next, current_pcl + (target > current_pcl) - (target < current_pcl));
+		current_pcl = next;
+		struct l1_txpwr_ramp output;
+		CHECK_INT(l1_txpwr_ramp(tc, band, current_pcl, &c, &output), 0);
+	}
+	CHECK_INT(states, 7);
+	CHECK((ranges & (ranges - 1)) != 0);
 }
 
 static void test_fullflash(void) {
@@ -375,6 +429,9 @@ static void test_fullflash(void) {
 		struct l1_txpwr_cal tc;
 
 		CHECK_INT(l1_txpwr_parse(tx, &tc, &bad), 0);
+		sweep(&tc, L1HW_RF_GSM900, 30, 30);
+		sweep(&tc, L1HW_RF_DCS1800, 512, 174);
+		sweep(&tc, L1HW_RF_PCS1900, 512, 548);
 		for (uint8_t band = 0; band < 3; band++)
 			for (uint8_t p = 0; p < 32; p++)
 				for (unsigned int k = 0; k < 36u; k++) {

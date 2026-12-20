@@ -454,6 +454,9 @@ emu_tests() {
 	# GSM layer 1 (third_party/siegsm/platform/gsm-l1): the cell, BCCH/CCCH, RACH and the assignment, the SDCCH/4
 	# with SABM and UA; a HAL-test suite that builds its own image, named after the instance
 	emu_test gsm-l1 'el71 e71 s75' '^(PASS|FAIL|(el71|e71|s75): (FBSB|RACH|SDCCH))' third_party/siegsm/test/emu/gsm-l1/run.py
+	# Paired GSMTAP and RF captures at cold, nominal and hot board temperatures through DISC.
+	emu_test gsm-rf 'el71' '^(PASS|FAIL|DIFF|el71: skipped)' test/emu/gsm_rf_test.py --no-build
+	emu_test gsm-rf-900 's75' '^(PASS|FAIL|DIFF|s75: skipped)' test/emu/gsm_rf_test.py --no-build --arfcn 30
 	# G6 transmit power: the stock (the base flash) and the debug image to their first uplink
 	# burst on the built-in cell, DCS 512 and GSM 900 30: the RF init telegrams, the burst's R1, R3
 	# and R4 with their times, and the ramp RAM must be the stock's (all read from both traces), with
