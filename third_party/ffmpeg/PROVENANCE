@@ -100,4 +100,7 @@ llrintf, llrint, exp2 and hypot.
 
 The build (CMakeLists.txt) compiles the phone's set as ARM code at -Os with FFmpeg's ARMv5TE
 assembly (libavcodec/hevc/ at -O2: 20% fewer instructions for about 65 KB,
-vp8.c at -O2, msvideo1.c at -O3), and the host's in plain C for the tests (test/host/video).
+vp8.c, mpeg4videodec.c, h264_cabac.c, h264_cavlc.c and h264qpel.c at -O2,
+msvideo1.c at -O3), and the host's
+in plain C for the tests (test/host/video). The SGOLD2 package places two functions listed
+in package/vp8.hot in SDRAM while the library is open.

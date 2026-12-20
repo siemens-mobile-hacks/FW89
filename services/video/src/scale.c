@@ -166,6 +166,23 @@ void vscale_rgb555(const struct vscale_map *m, const struct vscale_src *s, uint1
 		}
 		return;
 	}
+	/* A scaled upright picture reads consecutive rows. Gather two mapped
+	   pixels before expanding green, even for odd heights and padded input. */
+	if (!m->turns && !((uintptr_t)dst & 3) && !((m->dw | stride) & 1)) {
+		for (int y = 0; y < m->dh; y++) {
+			const uint16_t *in = src + m->row_y[y];
+			pair *out = (pair *)(dst + y * stride);
+			if (y && m->row_y[y] == m->row_y[y - 1]) {
+				memcpy(out, out - stride / 2, (size_t)m->dw * sizeof(*dst));
+				continue;
+			}
+			for (int x = 0; x < m->dw; x += 2) {
+				uint32_t a = in[m->along_y[x]], b = in[m->along_y[x + 1]];
+				out[x / 2] = rgb555_pair(a | b << 16);
+			}
+		}
+		return;
+	}
 	/* Transpose pairs of rows in a strip one destination cache line wide. */
 	if (pairs && m->turns && m->dw == s->h && m->dh == s->w) {
 		for (int x = 0; x < m->dw; x += 16) {

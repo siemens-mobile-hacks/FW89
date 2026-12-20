@@ -53,8 +53,9 @@ dimension only if the result still covers the display's longer side.
 For a 320 × 240 file the candidate width is 160, below both 320 and 176.
 Changing the display size alone leaves the decoder doing all the work.
 
-For this experiment only, insert the following in the stream open path
-after the declaration of `lowres` and before its existing loop.
+The original experiment inserted the following in the stream open path
+at 3383e782 after the declaration of `lowres` and before its existing loop.
+With the updated player use the benchmark's `--smooth` flag instead.
 
 ```c
 if (vp->width == 320 && vp->height == 240 && vcodec->max_lowres > 0)
@@ -84,10 +85,9 @@ Each cell contains the two plays in order, again UI count / CPU busy %.
 MPEG-2 is the strongest candidate for an **opt-in smoother playback mode**.
 Both trials more than doubled the S75 presentation count. MPEG-4, H.263+
 and Motion JPEG mainly save CPU time when already close to 25 fps. Keep
-full quality as the default. If implemented, select the mode when opening
-a file, show it in Info and check picture quality, seek, rotation and memory
-estimates before shipping. Changing decoder resolution midstream would
-require reinitializing reference pictures.
+full quality as the default. Changing decoder resolution midstream requires
+reinitializing reference pictures. The player now reopens the file at a
+keyframe when the mode changes the decode size.
 
 ## Direct display at full decoder resolution
 
@@ -112,9 +112,8 @@ default. Check colours, overlays and restoration of normal UI colours.
 
 At 320 × 240 more frequent restarts help but cost space. Dropping to 15 fps
 alone still leaves most of the pictures unseen. With the smaller picture
-at 15 fps both boards delivered 119 of 120. If the original file must
-play unchanged, the next place to measure is H.264 motion compensation
-and entropy decoding. The player already sets `AV_CODEC_FLAG2_FAST` and
+at 15 fps both boards delivered 119 of 120. For unchanged files see the
+motion compensation and entropy results below. The player sets `AV_CODEC_FLAG2_FAST` and
 discards non-reference pictures and skips loop filtering when late.
 Skipping arbitrary reference pictures would break later predictions.
 
@@ -126,13 +125,74 @@ Skipping arbitrary reference pictures would break later predictions.
 | 320 × 240, 15 fps, 15 | 324 | 33 / 94 | 36 / 90 |
 | 160 × 120, 15 fps, 15 | 137 | 119 / 80 | 119 / 84 |
 
-For these additional runs use the avc recipe below with the indicated
+For these additional runs use the benchmark's avc recipe with the indicated
 `-g` and frame rate. Keep the source at 25 fps and append `fps={rate}`
 to the filter chain to keep the motion the same.
 
+## Implementation and second round
+
+The [player controls and conversion presets](../video.md#faster-playback)
+let users choose between smaller inputs and reduced decoding. To repeat
+the player tests, pass `--smooth` on EL71 and `--smooth --direct` on S75 to
+the benchmark using the commands below. Use `video_test.py --only modes`
+on each board to check a paused seek, rotation, a resolution change, direct
+VUY transfers and return to the default selections.
+
+The final debug builds produced the following **UI presentations / UI fps**
+in one eight-second run per clip. Each source has 200 frames. The first
+four rows use half-size decoding. S75 also uses the experimental direct
+display path, so the combined results do not isolate the display savings.
+
+| Clip | EL71 | S75 |
+|---|---:|---:|
+| MPEG-2 320 × 240 | 191 / 24.30 | 194 / 23.89 |
+| MPEG-4 Part 2 320 × 240 | 197 / 24.87 | 197 / 24.29 |
+| MJPEG 320 × 240 | 196 / 24.78 | 197 / 24.23 |
+| H.263+ 320 × 240 | 197 / 24.94 | 198 / 24.35 |
+| Microsoft Video 1 320 × 240 | 195 / 24.68 | 198 / 24.41 |
+| H.264 Baseline 320 × 240 | 26 / 3.30 | 27 / 3.33 |
+| VP8 320 × 240 | 171 / 21.59 | 171 / 21.03 |
+| VP8 160 × 120 | 189 / 23.89 | 193 / 23.83 |
+
+All 16 plays ended with zero reported DSP PCM underruns. The 440 Hz tone
+had no missing 20 ms windows between onset and fade in the captured audio.
+This test does not establish lip sync on physical hardware.
+
+**H.264.** Compile the ARM CAVLC, CABAC and quarter-pixel interpolation
+objects at `-O2`. In a standalone ARM926 QEMU run, a single decoder thread
+with the fast flag consumed the following guest instructions for the first
+12 packets including setup and drain. The clips used the 320 × 240 avc
+recipe in the benchmark with the indicated profiles. Visible YUV checksums agreed
+over 50 pictures per profile. The linked test executable gained 20,416
+bytes of text. The full player still drops most pictures at this size.
+
+| Profile | Original | Updated | Reduction |
+|---|---:|---:|---:|
+| Baseline | 46,782,467 | 45,023,766 | 3.8% |
+| Main | 51,308,192 | 50,017,835 | 2.5% |
+| High | 51,955,797 | 50,402,533 | 3.0% |
+
+**Microsoft Video 1.** For aligned upright RGB555 scaling, combine two
+mapped pixels per store and copy the previous output row when the source
+row repeats. An ARM926 test including startup and map creation fell from
+904,249 instructions to 718,972 for 320 × 240 to 240 × 180 and from
+419,953 to 363,727 for 320 × 240 to 132 × 99. Doubling 160 × 120 to
+320 × 240 fell from 1,425,695 to 747,646. These counts measure a single
+scaling operation with fixed overhead. The host test compares the output
+with scalar sampling including destination padding.
+
+**VP8.** Copying roughly 94 KiB of code for multiple codecs to SDRAM
+gave mixed results. The SGOLD2 FFmpeg package now puts only
+`vp8_decode_mb_row_no_filter` and `vp8_decode_block_coeffs_internal`
+there. This costs 30,692 bytes while the library is open for any codec.
+In paired runs with default display settings the 320 × 240 UI count rose
+from 136 to 149 on EL71 and 87 to 94 on S75. At 160 × 120 the changes
+were small and went in opposite directions (190 to 193 and 185 to 183).
+Keep these figures as single-run observations given the variation above.
+
 ## Reproduction
 
-All 80 plays ended normally with zero reported DSP PCM underruns. The
+All 80 original plays ended normally with zero reported DSP PCM underruns. The
 22 files had identical extracted AAC bytes. Using `video_test.tone_windows`
 at 440 Hz with 20 ms windows, splitting clips at four or more consecutive
 quiet windows, all 16 half-size plays had continuous tone between onset
@@ -141,35 +201,21 @@ fade. Six other plays had one or two below-threshold windows. These tests
 do not establish lip sync or audible quality.
 
 Use the debug builds with DSP audio, host FFmpeg 8.0.1 and emulator
-902ba35e62. Replace the benchmark recipes locally as follows, after
-`DURATION` in [video_bench.py](../../test/emu/video_bench.py). The original
-`recipe` supplies the 440 Hz tone, pixel format, bitexact flag and duration.
-Run the benchmark with `--board el71` and `--board s75` and unique `--name`
-values, setting the corresponding `FW89_FULLFLASH_*` variable. The first
-table used groups of files in this order, 320 then 160 for each encoder.
+902ba35e62. Use `--speed-set` in
+[video_bench.py](../../test/emu/video_bench.py) for all 18 matched clips.
+The first table used the following groups, with 320 then 160 for each encoder.
 
 - mp4v, h263p, avc, fast
 - mjpeg, msv1, mp2v
 - vp8, hevc
 
-```python
-DURATION = 8
-CAM = (CAM.replace('{w}', '320').replace('{h}', '240')
-       + ',scale={w}:{h}:flags=lanczos,setsar=1')
-CLIPS = {}
-for name, options in [
-    ('mp4v', 'mpeg4 -q:v 5 -bf 0'),
-    ('h263p', 'h263p -q:v 5'),
-    ('avc', 'libx264 -profile:v baseline -crf 24 -preset fast -sc_threshold 0'),
-    ('fast', 'libx264 -profile:v baseline -crf 24 -preset fast -sc_threshold 0 -tune fastdecode'),
-    ('mjpeg', 'mjpeg -strict:v unofficial -q:v 9'),
-    ('msv1', 'msvideo1 -pix_fmt rgb555le'),
-    ('mp2v', 'mpeg2video -q:v 5 -bf 0'),
-    ('vp8', 'libvpx -b:v 0 -crf 28 -auto-alt-ref 0'),
-    ('hevc', 'libx265 -preset fast -crf 26 -x265-params pools=none:log-level=error:bframes=0:scenecut=0'),
-]:
-    for w, h in [(320, 240), (160, 120)]:
-        CLIPS[f'{name}{w}.mkv'] = (
-            (w, h), 25, ['-c:v', *options.split(), '-g', '25'],
-            TONE, 32000, ['-c:a', 'aac', '-ac', '1', '-b:a', '48k'])
+Set the corresponding `FW89_FULLFLASH_*` variable and use a fresh instance
+name for each run. The following commands show the recipes and reproduce
+the final eight-clip runs after building both debug images.
+
+```sh
+python3 test/emu/video_bench.py --board el71 --speed-set --list
+clips=mp2v320.mkv,mp4v320.mkv,mjpeg320.mkv,h263p320.mkv,msv1320.mkv,avc320.mkv,vp8320.mkv,vp8160.mkv
+python3 test/emu/video_bench.py --board el71 --name speed-el71 --no-build --smooth --clips "$clips"
+python3 test/emu/video_bench.py --board s75 --name speed-s75 --no-build --smooth --direct --clips "$clips"
 ```
