@@ -39,6 +39,7 @@ added three.
 | File | Phones | Gap |
 |---|---|---|
 | [2026-12-19-btvirt-pairing.md](2026-12-19-btvirt-pairing.md) | el71 | The separate btvirt radio issues two PIN requests during simultaneous authentication with Linux |
+| [2026-12-19-s75-video-card-retry.md](2026-12-19-s75-video-card-retry.md) | s75 | Two-sector read retry during paused video mode changes, cause under investigation |
 | [2026-12-19-bluemoon-controller.md](2026-12-19-bluemoon-controller.md) | SGOLD BlueMoon boards | The PMB8761 HCI and PCM endpoint is absent |
 | [2026-12-19-irda-optical-link.md](2026-12-19-irda-optical-link.md) | s75, populated IrDA boards | USART1 SIR has no optical transceiver or peer endpoint |
 | [2026-12-18-bright-6pla-lna-code-1.md](2026-12-18-bright-6pla-lna-code-1.md) | e71 | The Bright 6PLA model gives gain code 1 the lowest gain, where the stock orders it between codes 2 and 0; FW89 never sends it |

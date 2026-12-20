@@ -3,7 +3,7 @@
  * The video engine (services/video) on the host, for test_video.py.
  *
  *   vidtool info FILE [SCREEN_W SCREEN_H]
- *   vidtool frames FILE OUT.raw [W H [TURNS]]
+ *   vidtool frames FILE OUT.raw [W H [TURNS]] [--smooth]
  *       every frame in turn, no clock and no drops, as RGB565 at the view W x H (default: the
  *       decoded size) into OUT.raw
  *   vidtool play FILE OUT.wav LOG [--box W H] [--delay MS] [--stall AT_MS FOR_MS] [--capture FILE]
@@ -13,7 +13,7 @@
  *       as the sound and the clock; OUT.wav gets what the output played, LOG one line per shown
  *       frame: "<host ms> <frame ms> <output frames played> <mean luma>"; --steal opens FILE
  *       in audiod at AT_MS, as another app would
- *   vidtool mem FILE [SCREEN_W SCREEN_H]
+ *   vidtool mem FILE [SCREEN_W SCREEN_H] [--smooth]
  *       every frame in turn as in frames, on a screen of SCREEN_W x SCREEN_H (default 240 x
  *       320), with the heap counted by ASan's allocator hooks: dec_peak, the most the
  *       decoder's own blocks held at once after the open (those allocated inside avcodec_*,
@@ -88,6 +88,7 @@ static void print_info(struct video *v) {
 	        in.container, in.video, in.audio, in.w, in.h, in.sar_num, in.sar_den, in.fps_x100,
 	        in.video_bps, in.audio_bps, in.duration_ms, in.audio_rate, in.audio_channels, in.sound,
 	        in.lowres, in.est_pictures, in.est_decoder, in.est_buffers);
+	printf("can_smooth=%d\n", in.can_smooth);
 	print_names(v);
 }
 
@@ -164,6 +165,12 @@ static int cmd_frames(int argc, char **argv) {
 	struct video_info in;
 	int w, h, turns = 0, err;
 
+	if (argc > 4 && !strcmp(argv[argc - 1], "--smooth")) {
+		cfg.smooth = true;
+		cfg.screen_w = 240;
+		cfg.screen_h = 320;
+		argc--;
+	}
 	cfg.every_frame = true;
 	cfg.on_frame = raw_frame;
 	if ((err = open_video(argv[2], &cfg, &v)))
@@ -462,6 +469,10 @@ static int cmd_mem(int argc, char **argv) {
 	struct video *v;
 	int w, h, err;
 
+	if (argc > 3 && !strcmp(argv[argc - 1], "--smooth")) {
+		cfg.smooth = true;
+		argc--;
+	}
 	if (argc >= 5) {
 		cfg.screen_w = atoi(argv[3]);
 		cfg.screen_h = atoi(argv[4]);

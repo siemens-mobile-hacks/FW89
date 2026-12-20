@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /* Panel writes are synchronous. */
 #include <errno.h>
+#include <string.h>
 #include <board.h>
 #include <hal/sgold.h>
 #include <hal/os.h>
@@ -142,6 +143,13 @@ int display_flush(int x1, int y1, int x2, int y2, const uint16_t *px) {
 		hal_log(HAL_LOG_INFO, "display: first frame at %lu ms",
 		        (unsigned long)(hal_time_us() / 1000u));
 	}
+	return ret;
+}
+
+int display_flush_copy(int x1, int y1, int x2, int y2, const uint16_t *px, uint16_t *copy) {
+	int ret = display_flush(x1, y1, x2, y2, px);
+	if (!ret && copy)
+		memcpy(copy, px, (size_t)(x2 - x1 + 1) * (y2 - y1 + 1) * sizeof(*copy));
 	return ret;
 }
 

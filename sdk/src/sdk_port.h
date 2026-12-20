@@ -19,8 +19,9 @@ typedef int fw89_el;
  * nothing is drawn over that part, else -EPERM without sending. With px NULL only the check.
  * -ENOTSUP outside the phones. UI thread.
  */
-int sdk_ui_direct_video(
-        fw89_screen *s, fw89_el el, int x, int y, int w, int h, const void *px, bool vuy);
+enum sdk_video_path { SDK_VIDEO_DEFAULT, SDK_VIDEO_YUV, SDK_VIDEO_RGB };
+int sdk_ui_direct_video(fw89_screen *s, fw89_el el, int x, int y, int w, int h, const void *px,
+        bool vuy, enum sdk_video_path path);
 
 /*
  * A frame (D88): pixels another thread writes, shown where they are by an image element of a

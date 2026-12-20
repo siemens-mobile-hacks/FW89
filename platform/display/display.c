@@ -262,11 +262,14 @@ static void blocking_done(int status, void *arg) {
 	hal_sem_post(&st.sem);
 }
 
-static int flush_blocking(int x1, int y1, int x2, int y2, const void *px, enum fmt fmt) {
+static int flush_blocking(int x1, int y1, int x2, int y2, const void *px, enum fmt fmt,
+        uint16_t *copy) {
 	int ret = flush_start(x1, y1, x2, y2, px, fmt, blocking_done, NULL);
 
 	if (ret < 0)
 		return ret;
+	if (copy)
+		memcpy(copy, px, (size_t)(x2 - x1 + 1) * (y2 - y1 + 1) * sizeof(*copy));
 	if (!hal_sem_timedwait(&st.sem, FLUSH_TIMEOUT_MS)) {
 		if (display_recover())
 			return -ETIMEDOUT;
@@ -277,15 +280,19 @@ static int flush_blocking(int x1, int y1, int x2, int y2, const void *px, enum f
 }
 
 int display_flush(int x1, int y1, int x2, int y2, const uint16_t *px) {
-	return flush_blocking(x1, y1, x2, y2, px, FMT_RGB565);
+	return flush_blocking(x1, y1, x2, y2, px, FMT_RGB565, NULL);
+}
+
+int display_flush_copy(int x1, int y1, int x2, int y2, const uint16_t *px, uint16_t *copy) {
+	return flush_blocking(x1, y1, x2, y2, px, FMT_RGB565, copy);
 }
 
 int display_flush_argb(int x1, int y1, int x2, int y2, const uint32_t *px) {
-	return flush_blocking(x1, y1, x2, y2, px, FMT_ARGB);
+	return flush_blocking(x1, y1, x2, y2, px, FMT_ARGB, NULL);
 }
 
 int display_flush_vuy(int x1, int y1, int x2, int y2, const uint32_t *px) {
-	return flush_blocking(x1, y1, x2, y2, px, FMT_VUY);
+	return flush_blocking(x1, y1, x2, y2, px, FMT_VUY, NULL);
 }
 
 uint32_t display_last_flush_us(void) {

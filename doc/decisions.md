@@ -2331,6 +2331,25 @@ the phone". Details: [video.md](video.md).
     safety margin. If a VUY frame allocation fails during playback, it retries with two-byte
     RGB565 pixels. Either fallback keeps VUY disabled for that open.
 
+**Playback speed** (2026-12-19). Keep the existing decode size by default. The player's
+*Smoother video* preference lets a decoder that supports it halve or quarter the picture
+down to a long side of at least 160 pixels. Select the size before estimating memory. Save
+the preference across files and reopen at the preceding keyframe only when the decode size
+changes. S75 also offers a session-only *Direct LCD (test)* switch with the existing
+visibility checks and software fallback. Leave it off by default pending physical panel
+checks. On slower phones, a session-only *Compact view* (key 0) limits the display work
+independently of decoder support. Preserve the default fitted view and the original file.
+In Compact view on S75, lend the engine's RGB565 buffer to the ordinary panel flush
+while unobscured. This uses the same visibility checks and fallback as direct YUV
+without enabling the experimental colour conversion.
+For native 320 × 240 playback on EL71, offer a saved *Start full screen*
+preference. Apply it before layout and playback when opening a file so the
+first picture already has the requested orientation. Keep # independent for
+changing the current view. For a full panel of RGB565 pixels, copy the frame
+into the UI cache while the LCD transfer runs. Both readers finish before the
+engine reuses the picture. Mark the cache stale if the transfer fails.
+See [measurements and tradeoffs](spikes/2026-12-19-video-speed.md).
+
 **Memory** (owner, 2026-12-11: a tighter estimate, so that more videos open instead of "Video too
 large"; the safety margin stays; owner, 2026-12-12: "the 1.5 MB reserve stays"). Details:
 [video.md](video.md), "Memory".
