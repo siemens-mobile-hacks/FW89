@@ -286,3 +286,26 @@ The phone did not log a CRC-clean UA. The last BTS shutdown followed
 belong to different streams. A BTS downlink trace alone cannot
 establish transmission to the handset. Keep both sides of the trace
 when reproducing this with gsmnet_call.py and the default emulator.
+
+## Release and SMS on 35599c2
+
+Use the same three commands with the [fresh debug images](../research/gsm-microsandbox.md#fresh-debug-builds-with-siegsm-35599c2).
+Capture GSMTAP on loopback UDP port 4729 and keep both BTS logs.
+
+* gsm-next-call4 had six skew shutdowns. GSMTAP shows RELEASE COMPLETE
+  from EL71 at FN 3640 and CHANNEL RELEASE from the BTS at 3674.
+  The phone missed the latter and repeated RELEASE COMPLETE. The BTS
+  reported a stale clock at 3697 (284126 us behind). The phone counted
+  its first bad block at 3669. The log order does not identify the cause
+  of the first bad block.
+* gsm-next-pair1 recorded 13 and 10 skew shutdowns before cleanup.
+  In pair2 there were four and nine. The receiving BTS reported stale
+  clocks at 3647 and 5267 during the originating call. The originating
+  BTS had no such entry between 448 and 6846. Its seven bad blocks at
+  teardown remain unexplained. Both harnesses received SIGTERM.
+* gsm-next-sms1 recorded four skew shutdowns per cell. On DCS 517 the
+  last SAPI 3 downlink segments were at 8998 and 14404. The BTS decoded
+  LAPDm RR at 9013 and 14419. Stale clocks at 9048 and 14434 (616274 and
+  289733 us behind) preceded the next scheduled uplink blocks at 9064
+  and 14470. Neither delivery produced a decoded uplink CP-ACK or
+  RP-ACK. The MSC retained SMS 1 with a null sent field.
