@@ -150,15 +150,37 @@ static void log_line(void *ctx, enum siecamera_log level, const char *fmt, ...) 
 	va_end(ap);
 }
 
-static const struct siecamera_port port = {NULL, rd, wr, pins, supply, mclk, i2c, lock, unlock,
-        irq_sync, clean, invalidate, dma_address, time_us, sleep_ms, log_line};
+static struct siecamera camera;
+
+/* FRAME and ERR (the bsp's CIF interrupt tests: IRQs 139 and 140); MBL stays off. */
+static void cif_irq(int irq, void *arg) {
+	(void)irq;
+	siecamera_stream_isr(arg);
+}
+
+static void irq(void *ctx, bool on) {
+	(void)ctx;
+	if (on) {
+		hal_irq_enable(VIC_CIF_FRAME_IRQ);
+		hal_irq_enable(VIC_CIF_ERR_IRQ);
+	} else {
+		hal_irq_disable(VIC_CIF_FRAME_IRQ);
+		hal_irq_disable(VIC_CIF_ERR_IRQ);
+	}
+}
+
+static struct siecamera_port port = {NULL, rd, wr, pins, supply, mclk, i2c, lock, unlock, irq_sync,
+        clean, invalidate, dma_address, time_us, sleep_ms, log_line, NULL};
 
 struct siecamera *hal_camera(void) {
-	static struct siecamera camera;
 	const struct siecamera_script *list = candidates();
 	if (!list)
 		return NULL;
 	if (!camera.port) {
+		/* Without interrupt dispatch the camera takes single frames only. */
+		if (!hal_irq_attach(VIC_CIF_FRAME_IRQ, cif_irq, &camera) &&
+		        !hal_irq_attach(VIC_CIF_ERR_IRQ, cif_irq, &camera))
+			port.irq = irq;
 		camera.port = &port;
 		camera.candidates = list;
 	}

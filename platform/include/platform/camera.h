@@ -46,10 +46,21 @@ int camera_dump(unsigned size, camera_write_fn write, void *ctx);
    the camera's own conversion, for a picture that does not come from it (a recording's test). */
 void camera_bgr(camera_pair_fn pair, void *ctx, uint8_t *bgr);
 
-/* A video frame: one preview frame (320x240, the CIF's format 2), lent to fn as its width x
-   height centre (both even, at most 320x240), then, if bgr is not NULL, converted to the preview
-   (as camera_frame). */
+/* A video frame: one preview frame (320x240, the CIF's format 2), lent to fn at width x height
+   (both even, at most 320x240): the centre at 4:3, else the preview's whole height at that
+   shape, scaled (176x144: the centre 293x240 at 3/5); then, if bgr is not NULL, converted to the
+   preview (as camera_frame). The CIF writes the next preview frame meanwhile. */
 int camera_video_frame(
         unsigned width, unsigned height, camera_picture_fn fn, void *ctx, uint8_t *bgr);
+/* The last preview or video frame's costs: waiting for the CIF, reading the picture's pairs
+   (inside fn's time), converting the preview; and how long before fn got it the CIF had ended
+   the frame. */
+struct camera_video_stats {
+	uint32_t capture_us, convert_us, preview_us, age_us;
+};
+void camera_video_stats(struct camera_video_stats *out);
+/* Inside camera_video_frame's fn: how long before the call the CIF had ended the frame, for the
+   picture's time. */
+uint32_t camera_frame_age_us(void);
 /* Ends the capture in progress and every later one with -ECANCELED until the last close. */
 void camera_abort(void);
