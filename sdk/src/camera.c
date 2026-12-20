@@ -1,13 +1,15 @@
 /* SPDX-License-Identifier: MIT */
 #include <errno.h>
 #include <unistd.h>
+#include <stdlib.h>
 #include <fw89/system/camera.h>
 #include <platform/camera.h>
+#ifdef FW89_DIRECT_CAMERA
+#include <encode/encode.h>
+#endif
 
 _Static_assert(
         FW89_CAMERA_WIDTH == CAMERA_WIDTH && FW89_CAMERA_HEIGHT == CAMERA_HEIGHT, "geometry");
-_Static_assert(
-        (int)FW89_CAMERA_JPEG == CAMERA_JPEG && (int)FW89_CAMERA_BMP == CAMERA_BMP, "format");
 
 #ifdef FW89_DIRECT_CAMERA
 static int write_fd(void *ctx, const void *data, size_t n) {
@@ -22,6 +24,25 @@ static int write_fd(void *ctx, const void *data, size_t n) {
 		n -= (size_t)done;
 	}
 	return 0;
+}
+
+struct still {
+	enum fw89_camera_format format;
+	unsigned quality;
+	int fd;
+};
+
+static int encode_still(
+        void *ctx, unsigned width, unsigned height, camera_pair_fn pair, void *pair_ctx) {
+	const struct still *s = ctx;
+	struct enc_picture im = {width, height, pair, pair_ctx};
+	bool bmp = s->format == FW89_CAMERA_BMP;
+	void *work = malloc(bmp ? enc_bmp_work(&im) : enc_jpeg_work(&im));
+	int fd = s->fd, ret = !work ? -ENOMEM
+	                      : bmp ? enc_bmp(&im, write_fd, &fd, work)
+	                            : enc_jpeg(&im, s->quality, write_fd, &fd, work);
+	free(work);
+	return ret;
 }
 #endif
 
@@ -67,7 +88,10 @@ int fw89_camera_size(unsigned index, unsigned *width, unsigned *height) {
 
 int fw89_camera_still(unsigned index, enum fw89_camera_format format, unsigned quality, int fd) {
 #ifdef FW89_DIRECT_CAMERA
-	return camera_still(index, (enum camera_format)format, quality, write_fd, &fd);
+	if (format > FW89_CAMERA_BMP || quality < 1 || quality > 100)
+		return -EINVAL;
+	struct still s = {format, quality, fd};
+	return camera_picture(index, encode_still, &s);
 #else
 	(void)index;
 	(void)format;

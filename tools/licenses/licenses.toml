@@ -127,6 +127,14 @@ license = "BSD-3-Clause"
 files = ["third_party/simplewebp/LICENSE"]
 
 [[component]]
+row = "minih264e"
+name = "minih264e"
+license = "CC0-1.0"
+files = ["third_party/minih264/LICENSE"]
+notice = false
+why = "CC0-1.0: no conditions"
+
+[[component]]
 row = "FFmpeg (libavformat, libavcodec, libavutil)"
 package = "ffmpeg"
 name = "FFmpeg"

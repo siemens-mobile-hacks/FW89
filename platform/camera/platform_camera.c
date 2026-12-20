@@ -140,9 +140,18 @@ int camera_frame(uint8_t *bgr) {
 	return ret;
 }
 
-int camera_still(unsigned size, enum camera_format format, unsigned quality, camera_write_fn write,
-        void *ctx) {
-	if (size >= CAMERA_SIZES || !write || quality < 1 || quality > 100)
+struct reader {
+	struct siecamera_image im;
+	uint8_t *work;
+};
+
+static void read_pair(void *ctx, unsigned p, uint8_t *y0, uint8_t *y1, uint8_t *cb, uint8_t *cr) {
+	struct reader *r = ctx;
+	siecamera_image_pair(&r->im, p, y0, y1, cb, cr, r->work);
+}
+
+int camera_picture(unsigned size, camera_picture_fn fn, void *ctx) {
+	if (size >= CAMERA_SIZES || !fn)
 		return -EINVAL;
 	const struct camera_size *s = &camera_sizes[size];
 	enter();
@@ -155,20 +164,13 @@ int camera_still(unsigned size, enum camera_format format, unsigned quality, cam
 		ret = capture(&g, &frame);
 		uint64_t captured = hal_time_us();
 		if (!ret) {
-			struct siecamera_image im = {{frame, g.width, g.height, camera->sensor->cr_first},
-			        s->half, s->x, s->y, s->width, s->height};
-			bool bmp = format == CAMERA_BMP;
-			void *work = malloc(bmp ? siecamera_bmp_work(&im) : siecamera_jpeg_work(&im));
-			if (!work)
-				ret = -ENOMEM;
-			else if (bmp)
-				ret = siecamera_bmp(&im, write, ctx, work);
-			else
-				ret = siecamera_jpeg(&im, quality, write, ctx, work);
-			free(work);
-			hal_log(HAL_LOG_INFO, "camera: still %ux%u %s q%u: capture %lu ms, encode %lu ms (%d)",
-			        s->width, s->height, format == CAMERA_BMP ? "BMP" : "JPEG", quality,
-			        (unsigned long)((captured - start) / 1000),
+			struct reader r = {{{frame, g.width, g.height, camera->sensor->cr_first}, s->half, s->x,
+			                           s->y, s->width, s->height},
+			        malloc(SIECAMERA_IMAGE_WORK(g.width))};
+			ret = r.work ? fn(ctx, s->width, s->height, read_pair, &r) : -ENOMEM;
+			free(r.work);
+			hal_log(HAL_LOG_INFO, "camera: picture %ux%u: capture %lu ms, use %lu ms (%d)",
+			        s->width, s->height, (unsigned long)((captured - start) / 1000),
 			        (unsigned long)((hal_time_us() - captured) / 1000), ret);
 		}
 		release(frame);

@@ -376,6 +376,7 @@ if(TARGET fw89_bluetooth)
 endif()
 
 target_sources(fw89_sdk_impl PRIVATE src/camera.c)
+target_link_libraries(fw89_sdk_impl PRIVATE fw89_encode)
 if(FW89_DIRECT_CAMERA)
 	target_compile_definitions(fw89_sdk_impl PRIVATE FW89_DIRECT_CAMERA)
 endif()
