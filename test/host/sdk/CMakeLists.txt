@@ -2,7 +2,7 @@
 #
 # The SDK outside the UI (sdk/src: settings, files, surfaces, sound, media, version) on the host, with
 # ASan and UBSan, and the function table's check (tools/sdk/gen_api_table.py). The UI calls are
-# tested by the walks in test/host/ui (test/ui/hello.walk), which also link the whole table.
+# tested by the walks in test/host/ui (test/ui/*.walk), which also link the whole table.
 enable_language(C)
 find_package(Threads REQUIRED)
 set(SDK_WARNINGS -Wall -Wextra -Wpedantic -Wshadow -Werror)

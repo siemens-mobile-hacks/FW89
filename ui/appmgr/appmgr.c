@@ -1131,8 +1131,7 @@ static void collect_other(void) {
 	nmenu = 0;
 	for (unsigned i = 0; i < nbuiltin; i++) {
 		const char *id = apps[i].def->id;
-		if ((apps[i].def->menu_hidden && strcmp(id, "about")) || in_grid(id) ||
-		        !strcmp(id, "hello") || !strcmp(id, "uidemo"))
+		if ((apps[i].def->menu_hidden && strcmp(id, "about")) || in_grid(id))
 			continue;
 		if (!strcmp(id, "simmenu")) {
 			struct fw89_sim_menu *m = NULL;

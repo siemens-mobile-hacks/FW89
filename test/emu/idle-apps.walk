@@ -29,15 +29,14 @@ expect menu
 # Every app from the menu, by digit or with the centre key, and back to the idle screen with END;
 # each keeps running.
 key 2
-key 3
-expect uidemo/index
+key 1
+expect cellmon/cellmon
 key end
 expect home
 key center
 expect menu
-key 2
-key 2
-expect hello/main
+key 5
+expect messages/messages
 key end
 expect home
 key center
@@ -59,8 +58,8 @@ expect home
 # returns to the menu, then to the idle screen.
 key center
 key 2
-key 3
-expect uidemo/index
+key 1
+expect cellmon/cellmon
 key soft_right
 expect developer/developer
 key soft_right

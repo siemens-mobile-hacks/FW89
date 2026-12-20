@@ -368,7 +368,7 @@ void ui_format_prompt(void);
 /* D125: Settings > Storage asks again about the drives whose format was cut. */
 void ui_cut_prompt(void);
 #endif
-/* "uidemo/folder+sheet", "home", "menu", "switcher+dialog". */
+/* "files/folder+sheet", "home", "menu", "switcher+dialog". */
 void ui_front_path(char *buf, size_t len);
 /* Rebuild everything (language, theme, status). */
 void ui_rebuild_all(void);

@@ -805,8 +805,7 @@ the default would link newlib's libm, whose header the userland can't see.
 - **App:** `apps/<name>/CMakeLists.txt` calling `fw89_app(<name> <sources>)`: a library that
   links `fw89_sdk` only, defining `const struct fw89_app_def fw89_app_<name>`
   (`sdk/include/fw89/app.h`). The top-level `CMakeLists.txt` writes the app table from every
-  `fw89_app()` call and links the apps into the UI; the host UI tests do the same. `apps/uidemo`
-  calls it in debug builds only.
+  `fw89_app()` call and links the apps into the UI; the host UI tests do the same.
 - **Third-party code:** `third_party/<name>/` with its own target (see `services/mediad` for
   lodepng, and `third_party/libjpeg-turbo/fw89_jpeg.cmake`, which two services include); for ARM
   code, add the target to `FW89_ARM_CODE`.
@@ -1430,20 +1429,23 @@ Noto range; `tools/fonts/check_glyphs.py` fails when a string uses a character t
 either density don't have, and the host test `ui.noblend.s75` (`test/host/ui/noblend.c`) when
 any S75 text or icon pixel is blended.
 
-The demo app `apps/uidemo` (debug builds) shows every widget and screen type. One walk,
-`test/ui/uidemo.walk`, drives both tests: `cfg`, `status` and `alert` lines are the commands
-above, `key ROLE[:long]` presses a key by role (or `0`–`9`, `star`, `hash`), `expect PATH` checks
-`ui-state`'s path and `shot NAME` compares the screen exactly.
-- **Host** (`ui.walk.el71`, `ui.walk.s75` in ctest): `test/host/ui/runner.c` renders off-screen
-  with a simulated clock and compares with `test/host/ui/goldens/<board>/NAME.png`. Rewrite the
-  goldens with `build/host/ui/ui_host_<board> --walk test/ui/uidemo.walk --out DIR --goldens
-  test/host/ui/goldens/<board> --update`.
+A walk file (`test/ui/<name>.walk`) drives both tests: `cfg`, `status` and `alert` lines are the
+commands above, `key ROLE[:long]` presses a key by role (or `0`–`9`, `star`, `hash`), `expect
+PATH` checks `ui-state`'s path and `shot NAME` compares the screen exactly. `test/ui/shell.walk`
+covers the shell around the apps (Developer and Messages): the switcher, the volume HUD, END in
+an app and on the idle screen, the power screens and the keypad lock.
+- **Host** (`ui.shell.el71`, `ui.shell.s75` in ctest): `test/host/ui/runner.c` renders off-screen
+  with a simulated clock and compares with `test/host/ui/goldens/<board>/<prefix>NAME.png`.
+  Rewrite the goldens with ctest's own command line (`ctest -V -R ui.shell` shows it) plus
+  `--update`, e.g. `build/host/ui/ui_host_<board> --walk test/ui/shell.walk --out DIR --prefix
+  shell- --goldens test/host/ui/goldens/<board> --update`.
 - **Emulator:** `test/emu/uidemo.py --board B [--no-build] [--update-goldens]` boots the debug
   image, waits for `input: END released`, sends the walk with `trace=1` and waits for each key's
   `ui: shown … keys <n>`; screenshots go to `build/run/<name>/` and are compared with
-  `test/emu/<board>/goldens/uidemo-NAME.png`. It ends with `ui-bench`. The emulator's screenshots
+  `test/emu/<board>/goldens/<walk>-NAME.png`. It ends with `ui-bench`. The emulator's screenshots
   equal the host's. A walk line `emu-only OP ARGS` runs only in the emulator (the host runner
-  skips it).
+  skips it), `host-only OP ARGS` only on the host (where most apps are stand-ins whose screen is
+  `probe`).
 - **Settings and About** (T6.3): `test/ui/settings.walk` runs on the host as `ui.settings.<board>`
   (a runner with only the settings and about apps; goldens `settings-*.png`) and in
   `test/emu/settings_test.py --board B [--no-build] [--update-goldens]`, which also changes every

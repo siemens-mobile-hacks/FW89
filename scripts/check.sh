@@ -237,10 +237,10 @@ emu_tests() {
 	# take-over after it, powerd's stack; flash: FW89 starts again
 	emu_test restart 'el71 s75 s68' '^(record|ram:|sequence|stock:|powerd|flash:|FAIL|PASS)' \
 		test/emu/restart_test.py --no-build
-	# T4.2 UI and T4.4 SDK: the uidemo, hello and messages walks against
-	# test/emu/<board>/goldens/{uidemo,hello,messages}-*.png, LVGL heap and list render time from ui-bench
-	emu_test uidemo 'el71 s75 s68' '^(ui-bench|FAIL|PASS)' \
-		test/emu/uidemo.py --no-build --walk test/ui/uidemo.walk --walk test/ui/hello.walk --walk test/emu/messages.walk
+	# T4.2 UI and T4.4 SDK: the shell and messages walks against
+	# test/emu/<board>/goldens/{shell,messages}-*.png, LVGL heap and list render time from ui-bench
+	emu_test shell 'el71 s75 s68' '^(ui-bench|FAIL|PASS)' \
+		test/emu/uidemo.py --no-build --walk test/ui/shell.walk --walk test/emu/messages.walk
 	emu_test history 'el71 s75' '^(ui-bench|FAIL|PASS)' test/emu/uidemo.py --no-build --walk test/emu/history.walk
 	emu_test features 'el71 s75' '^(ui-bench|FAIL|PASS)' test/emu/uidemo.py --no-build --walk test/emu/features.walk
 	emu_test t9 'el71 s75' '^(ui-bench|FAIL|PASS)' test/emu/uidemo.py --no-build --walk test/emu/t9.walk
