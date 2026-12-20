@@ -122,6 +122,11 @@ void cpu_clocks(struct cpu_clocks *out);
 #define CPU_SCCU_SLEEP 1
 #endif
 
+/* Reserve the TPU across layer 1 setup and teardown, including failed starts. */
+void cpu_sleep_radio(bool active);
+/* Powerd's board temperature in tenths of a kelvin, zero if unavailable. */
+void cpu_sleep_temperature(int dk);
+
 /* Layer 1's frames (gsm_l1_sleep_frames(), gsm_l1_slept() in siegsm/gsm_l1.h); NULLs end it. */
 void cpu_sleep_client(uint32_t (*frames)(void), void (*slept)(uint32_t frames));
 
@@ -157,6 +162,8 @@ struct cpu_sleep_stats {
 	uint8_t vetoes;       /* 1 << enum cpu_sleep_veto, now */
 	bool client;          /* layer 1 is the client */
 	bool ref_valid;
+	bool timer;           /* the TPU runs without layer 1 */
+	uint32_t rtc_syncs;
 };
 void cpu_sleep_stats(struct cpu_sleep_stats *out);
 

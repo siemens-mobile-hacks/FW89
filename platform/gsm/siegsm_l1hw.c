@@ -227,7 +227,15 @@ int l1hw_rf_board_init(void) {
 		       rf_detect_why_name(d.why), d.start, d.calibrated, d.low, d.high);
 	else
 		printf("telephony: rf hd155153np (%s)\n", rf_detect_why_name(d.why));
-	return hal_rf_board_init();
+#ifdef CPU_SCCU_SLEEP
+	cpu_sleep_radio(true);
+#endif
+	int ret = hal_rf_board_init();
+#ifdef CPU_SCCU_SLEEP
+	if (ret < 0)
+		cpu_sleep_radio(false);
+#endif
+	return ret;
 }
 
 void l1hw_rf_subrange_set(uint8_t subrange) {
@@ -236,6 +244,9 @@ void l1hw_rf_subrange_set(uint8_t subrange) {
 
 void l1hw_rf_board_stop(void) {
 	hal_rf_board_stop();
+#ifdef CPU_SCCU_SLEEP
+	cpu_sleep_radio(false);
+#endif
 }
 
 void l1hw_afc_init(void) {

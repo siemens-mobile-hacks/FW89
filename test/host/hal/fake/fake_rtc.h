@@ -14,6 +14,7 @@ void fake_rtc_power_on_reset(void);
 void fake_rtc_switched_off(uint32_t seconds);
 /* The supply dropped with the registers kept: RTCBAD set. */
 void fake_rtc_supply_drop(void);
+void fake_rtc_half_second(void);
 /* An earlier firmware left the oscillator on and the counter stopped. */
 void fake_rtc_counter_stopped(void);
 /* A new start: the interface is off and the counts below start again. */

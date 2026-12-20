@@ -149,6 +149,26 @@ int hal_rtc_read(uint32_t *seconds) {
 	return valid == 1 ? HAL_RTC_NOT_SET : HAL_RTC_OK;
 }
 
+bool hal_rtc_snapshot(uint64_t *us) {
+	hal_irqstate_t irq = hal_irq_save();
+	bool ok = false;
+
+	if (status() == STATUS_OK) {
+		if (open_access() == 0 && validate() <= 1) {
+			uint32_t sec = RTC_CNT;
+			uint32_t ticks = (RTC_T14 & RTC_T14_CNT) >> RTC_T14_CNT_SHIFT;
+
+			if (sec == RTC_CNT && ticks >= T14_RELOAD) {
+				*us = (uint64_t)sec * 1000000u + (ticks - T14_RELOAD) * 1000000u / 4096u;
+				ok = true;
+			}
+		}
+		close_access();
+	}
+	hal_irq_restore(irq);
+	return ok;
+}
+
 /* Stock A057BC9C. */
 int hal_rtc_write(uint32_t seconds) {
 	hal_irqstate_t irq = hal_irq_save();

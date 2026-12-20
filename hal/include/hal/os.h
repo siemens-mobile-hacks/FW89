@@ -45,6 +45,8 @@ uint32_t hal_os_sleep_budget_us(void);
 void hal_os_sleep_limit(char *out, size_t size);
 void hal_os_sleep_enter(void);
 void hal_os_sleep_exit(void);
+/* Re-anchor wall time only, after the periodic tick has caught up. */
+bool hal_os_sleep_sync(uint32_t refout);
 
 /*
  * Wake-up counts for doc/power-wakeups.md (`fw89 wakeups`): every OS timer that expired, by

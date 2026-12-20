@@ -99,6 +99,10 @@ void fake_rtc_switched_off(uint32_t seconds) {
 		CNT += seconds;
 }
 
+void fake_rtc_half_second(void) {
+	T14 = 0xf800f000;
+}
+
 void fake_rtc_supply_drop(void) {
 	rtcbad = true;
 	settle();

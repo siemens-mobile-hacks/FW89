@@ -5884,18 +5884,18 @@ kept lit with a heavy load at the end of its start's 2 minutes still reads high 
 Hardware has to confirm the screen's real sag on this image (under 20 mV in the owner's next start)
 and that a minute of screen-off is enough rest for the readings to stand for the rested voltage.
 
-## D-next. The SCCU sleep while layer 1 is off (proposed)
+## D-next. The SCCU sleep while layer 1 is off
 
 *Proposed by T4.3c, 2026-12-19, for the owner's "Also plan deep sleep while GSM is off, stock
-doesn't have it" (2026-12-19). Plan only: nothing of it is built. Facts: [hw/clocks.md](hw/clocks.md)
+doesn't have it" (2026-12-19). Implementation requested 2026-12-20. Facts: [hw/clocks.md](hw/clocks.md)
 "SCCU sleep" (facts 27–45), [hw/watchdog.md](hw/watchdog.md).*
 
-With the radio off, transmit off without a cell, no SIM or no network, layer 1 is not a client
-(`cpu_sleep_client(NULL, NULL)`), so D86 never sleeps: the phone stays in D70's 6.5 MHz wait. The
-plan: a second sleep client in platform/cpu that stands in for layer 1 when layer 1 is off.
+When layer 1 releases the TPU, platform/cpu runs a frame timer in its place. RF setup
+reserves the TPU before initializing the transceiver. During search or any other active
+layer-1 operation, only layer 1 may offer frames. A missing cell alone never overrides its veto.
 
-- **Wake sources:** the OS's next timer (the "NUS-Tick" client, with the screen-off deferral of
-  D86 capped at a fixed period instead of a paging period), the PMIC watchdog (the "WADO" client,
+- **Wake sources:** the OS's next timer (D86 as amended, no timer deferral, with a fixed
+  ceiling of 476 frames instead of a paging period), the PMIC watchdog (the "WADO" client,
   2.2 s), keys (HWWAKEUP KPD_EN), the RTC alarm (RTC_EN), the SIM (SIM_EN), and the charger and
   accessory interrupts through bit 16 (the emulator's ICU_EN) or the S75's EXT_EN.
 - **The frame count without a TPU schedule:** the SCCU counts TDMA frames on the 32 kHz crystal
@@ -5914,8 +5914,7 @@ plan: a second sleep client in platform/cpu that stands in for layer 1 when laye
   forbids.
 - **The stock never does this:** every step except the TPU running without layer 1 is the
   stock's (fact 31's routine, fact 33's way out, fact 30's clients). The stock's mode 5 (fact 27:
-  every TPU interrupt masked, a sleep of up to 0x2000 frames) is the nearest stock path and is
-  not traced; it is checked first.
+  every TPU interrupt masked, a sleep of up to 0x2000 frames) is a command path with a caller-supplied count (clocks.md fact 49).
 
 **The time across long sleeps** (owner, 2026-12-19: "Yes", to be built with this decision; the
 stock does none of it):
@@ -5929,15 +5928,24 @@ stock does none of it):
 3. **Recalibrate the 32 kHz reference every 15 minutes** and whenever the temperature moves by
    more than 5 °C (this replaces "when the temperature or the time asks" above).
 
-**Unproven, and how to prove it.** In the emulator: `fw89 radio off` (or `--sim none`) with the
-screen off; `fw89 sleep` counts sleeps, `--trace-io SCCU,TPU,GPIO` shows each sleep's TDMINI,
-UCSLP, the pre-wake-up and the TPU frame interrupt after it, the PM_WADOG gaps, and a key, an RTC
-alarm (the UI's alarm clock) and a charger plug (where the emulator models one, else an emu-gaps
-entry) each ending a sleep early (SLPSTP). The emulator's PMIC checks the watchdog window.
-Ghidra first: who sets the stock's modes 4 and 5, and with what frame counts. On the phone:
-battery current with the radio off (the stock doesn't sleep then, the owner says, so FW89's
-number stands alone), the RTC alarm and a charger plug waking the phone with the screen off, and
-no turn-off over an hour.
+**Implementation.** The first powerd sample enables the fallback. Powerd samples board
+temperature every five seconds. With the TPU running, the governor checks the reference before
+sleep. On a new valid measurement, every two minutes thereafter and after sleeps of at least
+one second, the next idle pass samples CNT and T14 and adjusts CLOCK_REALTIME alone. The
+SGOLD2 RTC has no documented continuous trim in FW89. Software accumulates the correction from
+REFOUT between samples (clocks.md facts 41 and 46). Setting the time resets that correction.
+The RTC alarm register retains its existing time-set marker (rtc.md). FW89 has no UI alarm
+scheduler in this tree. The hardware wake mask is unchanged.
+
+**Emulator checks.** `test/emu/sccu_off_test.py` switches GSM off on EL71, S75 and S68,
+checks the screen-off sleeps, PM_WADOG gaps, time, key and charger wake, and restarts GSM
+through DRX. `fw89 sleep` reports `client=0 timer=1` while the fallback owns the TPU and
+`client=1 timer=0` after the handoff. The RTC interrupt is enabled alongside SCCU_WAKE
+(clocks.md fact 50). The S68 alarm check used a temporary alarm in the emulator.
+
+**On a phone, still to check** with the owner present: radio-off current, the crystal correction
+over time and temperature, key, charger and RTC wake with the screen off, and an hour without
+a watchdog shutdown.
 
 ## D142. One selected Bluetooth peer and service per session (extends D94)
 

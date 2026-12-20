@@ -4,6 +4,7 @@
 
 #include "../lib/check.h"
 #include "cpu_policy.h"
+#include <platform/sleep_time.h>
 
 static void test_requests(void) {
 	struct cpu_policy p;
@@ -240,6 +241,14 @@ static void test_names(void) {
 }
 
 int main(void) {
+	CHECK(!sleep_ref_due(899999999u, 50));
+	CHECK(!sleep_ref_due(0, -50));
+	CHECK(sleep_ref_due(900000000u, 0));
+	CHECK(sleep_ref_due(0, 51));
+	CHECK(sleep_ref_due(0, -51));
+	CHECK_INT(sleep_rtc_adjust(120000000, 1504), 0);
+	CHECK_INT(sleep_rtc_adjust(120000000, 1512), -1001);
+	CHECK_INT(sleep_rtc_adjust(120000000, 1496), 1001);
 	test_requests();
 	test_switch();
 	test_max();

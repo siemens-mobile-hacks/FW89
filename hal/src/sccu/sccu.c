@@ -89,6 +89,14 @@ static void wake_irq(int irq, void *arg) {
 	SCCU_WAKE_SRC |= MOD_SRC_CLRR;
 }
 
+/* RTC_EN restarts the oscillator. The CPU also needs an interrupt to leave WFI.
+   Leave the alarm status and the retained time-set marker to the RTC owner. */
+static void rtc_wake_irq(int irq, void *arg) {
+	(void)irq;
+	(void)arg;
+	RTC_SRC = MOD_SRC_SRE | MOD_SRC_CLRR;
+}
+
 void hal_sccu_init(void) {
 	/* The SCCU's clock: FPI2 / 2, 13 MHz, which the reference measurement counts (SCU_CLC, the
 	   SCCU's CLC; fact 34). */
@@ -104,6 +112,10 @@ void hal_sccu_init(void) {
 	SCCU_WAKE_SRC = MOD_SRC_SRE | MOD_SRC_CLRR;
 	if (hal_irq_attach(VIC_SCCU_WAKE_IRQ, wake_irq, NULL) == 0)
 		hal_irq_enable(VIC_SCCU_WAKE_IRQ);
+	if (hal_irq_attach(VIC_RTC_IRQ, rtc_wake_irq, NULL) == 0) {
+		RTC_SRC = MOD_SRC_SRE | MOD_SRC_CLRR;
+		hal_irq_enable(VIC_RTC_IRQ);
+	}
 }
 
 /* Fact 28's restart (the stock's A054ED34): SLPRST, SLPSTP and REFEN cleared, then REFEN. */
@@ -112,6 +124,10 @@ void hal_sccu_ref_start(void) {
 	SCCU_SLPCTRL &= ~SCCU_SLPCTRL_SLPSTP;
 	SCCU_SLPCTRL &= ~SCCU_SLPCTRL_REFEN;
 	SCCU_SLPCTRL |= SCCU_SLPCTRL_REFEN;
+}
+
+uint32_t hal_sccu_ref_out(void) {
+	return SCCU_REF & SCCU_REF_REFOUT;
 }
 
 enum hal_sccu_ref hal_sccu_ref_state(void) {
@@ -360,12 +376,15 @@ void hal_sccu_sleep(uint32_t frames, struct hal_sccu_sleep *out) {
 	__asm__ volatile("mrs %0, cpsr" : "=r"(psr));
 	__asm__ volatile("msr cpsr_c, %0" : : "r"(psr | PSR_IF) : "memory");
 
-	mid_irq_off();
+	bool mid = (TPU_SRC(1) & MOD_SRC_SRE) != 0;
+	if (mid)
+		mid_irq_off();
 	hal_clock_wait(HAL_CLOCK_6M5, &w);
 	if (w.level != HAL_CLOCK_6M5 || !frame_pending()) {
 		if (w.level != HAL_CLOCK_6M5)
 			out->end = HAL_SCCU_DMA;
-		mid_irq_on();
+		if (mid)
+			mid_irq_on();
 		__asm__ volatile("msr cpsr_c, %0" : : "r"(psr) : "memory");
 		return;
 	}
@@ -381,7 +400,8 @@ void hal_sccu_sleep(uint32_t frames, struct hal_sccu_sleep *out) {
 	uint32_t s1 = STM_TIM0;
 	uint32_t c1 = tpu_now(&wrapped);
 	uint32_t slept = (SCCU_TDMOUT & SCCU_TDMOUT_TDMAOUT) + 1;
-	mid_irq_on();
+	if (mid)
+		mid_irq_on();
 	__asm__ volatile("msr cpsr_c, %0" : : "r"(psr) : "memory");
 
 	/* Facts 43-44: the GSM timer stood still for the frames slept, so from the consumed frame

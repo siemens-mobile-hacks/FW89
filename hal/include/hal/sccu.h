@@ -23,6 +23,7 @@ void hal_sccu_init(void);
  * layer 1 searches and synchronises, checked once before the first sleep.
  */
 void hal_sccu_ref_start(void);
+uint32_t hal_sccu_ref_out(void);
 enum hal_sccu_ref {
 	HAL_SCCU_REF_RUNNING,
 	HAL_SCCU_REF_VALID,
@@ -56,7 +57,7 @@ struct hal_sccu_sleep {
 /*
  * With IRQ and FIQ masked, from the idle thread: TPU INT1 off, one 6.5 MHz wait (hal_clock_wait),
  * and if it ended on the TPU's frame interrupt, that interrupt consumed and a sleep of `frames`
- * frames (HAL_SCCU_MIN_FRAMES .. HAL_SCCU_MAX_FRAMES, TDMINI + 1); TPU INT1 on again. The caller has
+ * frames (HAL_SCCU_MIN_FRAMES .. HAL_SCCU_MAX_FRAMES, TDMINI + 1); TPU INT1 restored. The caller has
  * checked that no DMA channel runs and that SDRAM may self-refresh. The frame interrupt that ends
  * the sleep is left pending for layer 1. *out says how it went.
  */
