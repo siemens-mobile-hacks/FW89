@@ -622,8 +622,10 @@ emu_prepare() {
 	# mksieffs, and each board's empty /data (tools/fw89.py empty_data_image): a test's flash
 	# carries it unless the test asks for an erased region (--blank-data), so that its first boot
 	# mounts instead of formatting.
-	needed mksieffs && prepare mksieffs python3 -c 'import sys; sys.path[:0] = ["tools"]; import fw89
-fw89.build_mksieffs()
+	# The host tools the tests build on first use (tools/hosttool.py), once before they start.
+	needed mksieffs && prepare mksieffs python3 -c 'import sys; sys.path[:0] = ["tools", "tools/appstore"]
+import fw89, appstore, eeprom
+fw89.build_mksieffs(); appstore.storetool(); eeprom.tool()
 for board in sys.argv[1:]:
     fw89.log(str(fw89.empty_data_image(board, True)))' $(for board in $EMU_BOARDS; do
 		[ "$board" = s66 ] || [ "$board" = s65 ] || echo "$board"; done)
