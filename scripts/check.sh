@@ -710,12 +710,15 @@ job_order() {
 	local i
 	((${#Q_LABEL[@]})) || return 0 # printf with no arguments still prints an empty line
 	# The --alone jobs last. With LIMIT 1 the queue's order, otherwise jobs without a time from an
-	# earlier run first, then the longest.
+	# earlier run first, then the longest. A part without a time of its own takes its test's.
+	local label
 	for i in "${!Q_LABEL[@]}"; do
+		label=${Q_LABEL[$i]}
 		if [ "$1" -eq 1 ]; then
 			printf '%s 0 %s\n' "${Q_ALONE[$i]}" "$i"
 		else
-			printf '%s %s %s\n' "${Q_ALONE[$i]}" "${LAST_TIME[${Q_LABEL[$i]}]:-999999}" "$i"
+			printf '%s %s %s\n' "${Q_ALONE[$i]}" \
+				"${LAST_TIME[$label]:-${LAST_TIME[${label%:*}]:-999999}}" "$i"
 		fi
 	done | sort -k1,1n -k2,2nr -k3,3n | cut -d' ' -f3
 }
