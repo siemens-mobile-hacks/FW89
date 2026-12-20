@@ -66,8 +66,9 @@ vscale_vuy_43_armv5te:
  * r0 = dst, r1 = stride in words, r2/r3 = first/second luma row.
  * Stack arguments are U, V, number of chroma samples, output step (2 or 3).
  */
-	.macro	vuy_rows step
+	.macro	vuy_rows step, count=1
 1:
+	.rept	\count
 	ldrb	r8, [r4], #1
 	ldrb	r11, [r5], #1
 	ldrb	r9, [r2], #2
@@ -85,7 +86,6 @@ vscale_vuy_43_armv5te:
 	.endif
 	orr	r9, r8, ip, lsl #16
 	orr	r10, r8, lr, lsl #16
-	subs	r6, r6, #1
 	.if	\step == 3
 	mov	r11, r10
 	stmia	r1!, {r9-r11}
@@ -93,6 +93,8 @@ vscale_vuy_43_armv5te:
 	.else
 	stmia	r1!, {r9-r10}
 	.endif
+	.endr
+	subs	r6, r6, #\count
 	bne	1b
 	pop	{r4-r11, pc}
 	.endm
@@ -108,6 +110,12 @@ vscale_vuy_420_armv5te:
 	add	r7, r0, r1, lsl #3
 	add	r1, r0, r1, lsl #2
 	beq	2f
+	@ Native widths divisible by eight (including both QVGA orientations):
+	@ four chroma pairs per branch, one cache line on each output row.
+	tst	r6, #3
+	bne	3f
+	vuy_rows 2, 4
+3:
 	vuy_rows 2
 2:
 	vuy_rows 3

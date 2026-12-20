@@ -2343,6 +2343,12 @@ first picture already has the requested orientation. Keep # independent for
 changing the current view. For a full panel of RGB565 pixels, copy the frame
 into the UI cache while the LCD transfer runs. Both readers finish before the
 engine reuses the picture. Mark the cache stale if the transfer fails.
+For high-quality landscape playback, the opt-in `el71-hq` converter moves the
+quarter turn to the computer and encodes H.263+ with mono AAC. The resulting
+240 × 320 file uses native 4:2:0 row packing at full detail. Keep `--no-rotate`
+available for files shared with desktop players. For Microsoft Video 1 with
+locally decoded audio, limit PCM read-ahead on fast decodes while retaining
+the existing in-place decoder's frame recovery rules.
 See [measurements and tradeoffs](spikes/2026-12-19-video-speed.md).
 
 **Memory** (owner, 2026-12-11: a tighter estimate, so that more videos open instead of "Video too
