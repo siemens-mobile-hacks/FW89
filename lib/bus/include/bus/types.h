@@ -89,6 +89,7 @@
 	X(MEDIAD_REQ_QUEUE_SAVE,   0x030F) \
 	X(MEDIAD_REQ_PLAY,         0x0310) /* resume the queue's track where it stopped */ \
 	X(MEDIAD_REQ_LEGACY,       0x0311) /* the legacy encoding setting (mediad/daemon.h) */ \
+	X(MEDIAD_REQ_STOP,         0x0312) /* stop where it is; MEDIAD_REQ_PLAY resumes there */ \
 	X(MEDIAD_EVT_LIBRARY,      0x0340) \
 	X(MEDIAD_EVT_NOW,          0x0341) \
 	X(AUDIOD_REQ_PATH,         0x0401) /* payloads: struct audiod_msg (audiod/audiod.h) */ \
