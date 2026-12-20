@@ -6,6 +6,7 @@
 #include <string.h>
 #include <stdlib.h>
 #include <sched.h>
+#include <signal.h>
 #include <nuttx/sched.h>
 #include <stdio.h>
 #include <sys/stat.h>
@@ -68,30 +69,30 @@ bool platform_ssh_running(void) {
 	return server > 0;
 }
 
-/* The port spawns NSH as a child task with a separate task group. Its
- * waiter belongs to the listener. Deleting only the listener leaves both. */
+/* The port spawns NSH as a child task with a separate task group. */
 static void find_shell(struct tcb_s *tcb, void *arg) {
 	if (tcb->group && tcb->group->tg_ppid == server && tcb->group->tg_pid == tcb->pid)
 		*(pid_t *)arg = tcb->pid;
 }
 
 void platform_ssh_stop(void) {
-	if (platform_ssh_running()) {
-		for (;;) {
-			pid_t child = -1;
-			sched_lock();
-			nxsched_foreach(find_shell, &child);
-			if (child < 0 || task_delete(child) < 0) {
-				task_delete(server);
-				sched_unlock();
-				break;
-			}
-			sched_unlock();
-			/* Let the session waiter reap the shell and notify Dropbear. */
-			usleep(20000);
+	/* Let select unwind before freeing its stack. A forced task_delete
+	 * leaves TCP poll callbacks pointing into the old listener task. */
+	while (platform_ssh_running()) {
+		pid_t child = -1;
+		sched_lock();
+		nxsched_foreach(find_shell, &child);
+		if (child > 0)
+			task_delete(child);
+		sched_unlock();
+		/* Retry if the server was between its stop check and accept,
+		 * or still starting up, when the signal arrived. */
+		if (kill(server, SIGTERM) < 0 && errno == ESRCH) {
+			waitpid(server, NULL, WNOHANG);
+			server = -1;
+			break;
 		}
-		waitpid(server, NULL, WNOHANG);
-		server = -1;
+		usleep(20000);
 	}
 	clear_keys();
 	unlink(CONFIG_FSUTILS_PASSWD_PATH);

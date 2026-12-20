@@ -49,7 +49,7 @@ def dhcp(pc, kind):
             return
 
 
-def ssh(pc, identity):
+def ssh(pc, identity, port, stop):
     with tempfile.TemporaryDirectory() as tmp, socket.socket() as listener:
         listener.bind(('127.0.0.1', 0))
         listener.listen(1)
@@ -61,18 +61,18 @@ def ssh(pc, identity):
         with subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as client:
             try:
                 with listener.accept()[0] as stream:
-                    relay(pc, stream, client)
+                    relay(pc, stream, client, port, stop)
             finally:
                 client.terminate()
 
 
-def relay(pc, stream, client):
+def relay(pc, stream, client, port, stop):
     # Minimal ordered TCP endpoint for the lossless test socket.
     seq, ack = 12345, 0
 
     def send(flags, payload=b''):
         nonlocal seq
-        tcp = struct.pack('!HHIIBBHHH', 40001, 2222, seq, ack, 0x50, flags, 8192, 0, 0) + payload
+        tcp = struct.pack('!HHIIBBHHH', port, 2222, seq, ack, 0x50, flags, 8192, 0, 0) + payload
         pseudo = PC + PHONE + struct.pack('!HH', 6, len(tcp))
         tcp = tcp[:16] + struct.pack('!H', check(pseudo + tcp)) + tcp[18:]
         pc.send(pc.remote, b'\x02\x08\x00' + ipv4(6, PHONE, tcp, PC))
@@ -81,8 +81,9 @@ def relay(pc, stream, client):
     send(2)
     output = b''
     sent = False
+    closing = False
     while True:
-        sources = [pc.sock, client.stdout] + ([stream] if ack else [])
+        sources = [pc.sock] if closing else [pc.sock, client.stdout] + ([stream] if ack else [])
         ready = select.select(sources, [], [], 45)[0]
         if not ready:
             raise RuntimeError('SSH timed out')
@@ -97,21 +98,29 @@ def relay(pc, stream, client):
                 client.stdin.flush()
             if sent and re.search(rb'\n/[^\r\n]*\r*\n', output):
                 print('PASS OpenSSH interactive NSH pwd')
-                return
-        if stream in ready:
+                stop()
+                closing = True
+        if not closing and stream in ready:
             chunk = stream.recv(512)
             if not chunk:
                 raise RuntimeError('SSH transport closed')
             send(0x18, chunk)
         if pc.sock in ready:
             ip = receive(pc)
-            if len(ip) < 40 or ip[9] != 6 or ip[20:24] != struct.pack('!HH', 2222, 40001):
+            if len(ip) < 40 or ip[9] != 6 or ip[20:24] != struct.pack('!HH', 2222, port):
                 continue
             tcp = ip[20:int.from_bytes(ip[2:4], 'big')]
             remote = int.from_bytes(tcp[4:8], 'big')
             data = tcp[(tcp[12] >> 4)*4:]
-            if tcp[13] & 5:
+            if closing and tcp[13] & 4:
+                return
+            if tcp[13] & 4 or (not closing and tcp[13] & 1):
                 raise RuntimeError('SSH peer disconnected')
+            if closing and tcp[13] & 1:
+                ack = (remote + len(data) + 1) & 0xffffffff
+                # The test client closes abortively after the server ends its shell.
+                send(0x14)
+                return
             if tcp[13] & 2:
                 ack = (remote + 1) & 0xffffffff
                 send(0x10)
@@ -135,12 +144,16 @@ def exercise_network(phone, pc, keys, mode, identity):
     print('PASS phone NAP DHCP and routes', mode)
     keys('down', 'down', 'down', 'center')
     assert phone.path == 'settings/bt-ssh'
-    keys('down', 'center', 'up', 'center')
-    assert phone.wait(re.compile(rb'dropbear: listening on port 192\.168\.89\.1:2222'), start, 45)
-    ssh(pc, identity)
-    keys('center', 'soft_right')
     from bluetooth_test import check_ssh_stopped
-    check_ssh_stopped(phone)
+    keys('down', 'center', 'up')
+    # Stop with a live shell, complete TCP close and reuse the listener.
+    for port in ([40001, 40002] if mode == 'local' else [40001]):
+        start = phone.size()
+        keys('center')
+        assert phone.wait(re.compile(rb'dropbear: listening on port 192\.168\.89\.1:2222'), start, 45)
+        ssh(pc, identity, port, lambda: keys('center'))
+        check_ssh_stopped(phone)
+    keys('soft_right')
     if mode == 'reverse':
         browse_via_pc(phone, pc)
 
