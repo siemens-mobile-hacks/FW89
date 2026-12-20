@@ -59,8 +59,10 @@ declare -A DESCRIPTION=(
 # the host's clock is marked "emu_test --alone ...": it runs after the others, one at a time.
 emu_tests() {
 	emu_test e71 e71 '^(e71:|FAIL|PASS)' test/emu/e71_test.py --no-build
-	# A sub-range move saved into EEFULL 5436 and taken at the next start (D130 amended 2026-12-18).
-	emu_test eefull e71 '^(e71:|FAIL|PASS)' test/emu/eefull_test.py --no-build
+	# E71: a sub-range move saved into EEFULL 5436 and taken at the next start (D130 amended
+	# 2026-12-18). S75 (SG layout) and EL71: a learning sample saved into EEFULL 5439 (D132 and
+	# D137 amended 2026-12-19).
+	emu_test eefull "e71 s75 el71" '^(e71:|s75:|el71:|FAIL|PASS)' test/emu/eefull_test.py --no-build
 	# Opt in with CHECK_BOARDS="s66 s75 s68" CHECK_TESTS="sgold-bare sgold-nsh sgold-shell".
 	# The full image on the S65 (CHECK_BOARDS=s65 CHECK_TESTS=sgold-s65-card-ram).
 	if [[ " $BOARDS " == *" s65 "* && " $TESTS " == *" sgold-s65-card-ram "* ]]; then

@@ -25,7 +25,11 @@
 static uint8_t flash[REGION], before[REGION];
 static unsigned violations, opens, closes, programs;
 static uint32_t win_rec, win_len, win_state;
+static struct eefull_range win[EEFULL_WINDOW_MAX];
+static unsigned nwin;
 static bool win_open;
+static bool sg;             /* the SG layout (S75): no A-half rule, 64-byte program pieces */
+static uint32_t region = REGION;
 static int fail_at = -1;
 static char order[64];
 
@@ -41,23 +45,30 @@ static void nor_program(uint32_t off, const uint8_t *src, uint32_t len) {
 		uint32_t a = off + i;
 		if ((src[i] & flash[a]) != src[i]) /* a bit that would have to go 0 -> 1 */
 			violations++;
-		if (a % 32 >= 16 && src[i] != 0xFF) /* B-half data: object mode */
+		if (!sg && a % 32 >= 16 && src[i] != 0xFF) /* B-half data: object mode */
 			violations++;
 		flash[a] &= src[i];
 	}
 }
 
 static bool in_window(uint32_t off, uint32_t len) {
-	return win_open &&
-	       ((off >= win_rec && off + len <= win_rec + win_len) || (off == win_state && len == 2));
+	for (unsigned i = 0; win_open && i < nwin; i++)
+		if (off >= win[i].off && off + len <= win[i].off + win[i].len)
+			return true;
+	return false;
 }
 
-static int op_open(void *ctx, uint32_t rec, uint32_t rec_len, uint32_t state) {
+/* ELKA: the record and the old state word; SG: the data, the entry and the old state word. */
+static int op_open(void *ctx, const struct eefull_range *r, unsigned n) {
 	(void)ctx;
 	opens++;
-	win_rec = rec;
-	win_len = rec_len;
-	win_state = state;
+	CHECK(n == (sg ? 3u : 2u));
+	nwin = n;
+	memcpy(win, r, n * sizeof(*r));
+	win_rec = r[0].off;
+	win_len = r[0].len;
+	win_state = r[n - 1].off;
+	CHECK_INT(r[n - 1].len, sg ? 4 : 2);
 	win_open = true;
 	return 0;
 }
@@ -88,12 +99,21 @@ static int op_word(void *ctx, uint32_t off, uint16_t v) {
 
 static int op_program(void *ctx, uint32_t off, const uint8_t *src, uint32_t len) {
 	(void)ctx;
-	CHECK(off % 2 == 0 && len % 2 == 0 && off / 16 == (off + len - 1) / 16);
+	uint32_t piece = sg ? 64 : 16;
+	CHECK(off % 2 == 0 && len % 2 == 0 && off / piece == (off + len - 1) / piece);
+	/* An SG state: the whole word at the entry or the old one, its high half FFFF. */
+	bool st = sg && len == 4 && (off == win[1].off || off == win[2].off);
+	CHECK(!st || (src[2] == 0xFF && src[3] == 0xFF));
 	CHECK(in_window(off, len));
 	if ((int)programs++ == fail_at)
 		return -77;
 	if (programs < sizeof(order))
-		order[programs - 1] = 'D';
+		order[programs - 1] = !st ? 'D'
+		                      : src[0] == 0xFC ? 'A'
+		                      : src[0] == 0xF0 ? 'W'
+		                      : src[0] == 0xC0 ? 'V'
+		                      : src[0] == 0x00 ? 'O'
+		                                       : '?';
 	nor_program(off, src, len);
 	return 0;
 }
@@ -223,12 +243,13 @@ static uint16_t read_start(void) {
 	return (uint16_t)(buf[0x12] | buf[0x13] << 8);
 }
 
-/* Every byte outside the window's record and the old entry's state word is as before. */
+/* Every byte outside the window's ranges is as before. */
 static void check_untouched(void) {
-	for (uint32_t a = 0; a < REGION; a++) {
-		bool rec = a >= win_rec && a < win_rec + win_len;
-		bool old = a >= win_state && a < win_state + 2;
-		if (!rec && !old && flash[a] != before[a]) {
+	for (uint32_t a = 0; a < region; a++) {
+		bool in = false;
+		for (unsigned i = 0; i < nwin; i++)
+			in |= a >= win[i].off && a < win[i].off + win[i].len;
+		if (!in && flash[a] != before[a]) {
 			CHECK(!"a byte outside the record changed");
 			printf("  at 0x%x\n", a);
 			return;
@@ -407,8 +428,11 @@ static void test_fullflash(void) {
 
 
 /* The AFC learning's write (D137, gsm-l1-rf.md fact 49): EEFULL 5439's 16 bytes at +0x34 on each
- * NSG phone's own region, the rest of the block as stored. */
-static void test_fullflash_learning(const char *var) {
+ * phone's own region (ELKA, or SG on the S75), the rest of the block as stored. The S75's
+ * record goes where the stock S75 writes its next one (eefull-write.md fact 15): partition 1, the
+ * fullest with room, its entry under the lowest and its data at the data end: entry 0x3EE30, data
+ * 0x1E7FD, where the stock's own first write of its boot went in the emulator. */
+static void test_fullflash_learning(const char *var, uint32_t at, uint32_t size) {
 	const char *path = getenv(var);
 	uint8_t old[0x5C], now[0x5C], sums[16], version;
 	uint32_t len;
@@ -422,23 +446,70 @@ static void test_fullflash_learning(const char *var) {
 	CHECK(f != NULL);
 	if (!f)
 		return;
-	CHECK_INT(fseek(f, 0x3F40000, SEEK_SET), 0);
-	CHECK_INT(fread(flash, 1, REGION, f), REGION);
+	memset(flash, 0xFF, sizeof(flash));
+	CHECK_INT(fseek(f, (long)at, SEEK_SET), 0);
+	CHECK_INT(fread(flash, 1, size, f), size);
 	fclose(f);
+	region = size;
+	sg = size == 2 * 0x20000u;
 	memcpy(before, flash, sizeof(flash));
-	CHECK_INT(eefull_read(flash, REGION, 5439, old, sizeof(old), &len, &version), 0);
+	CHECK_INT(eefull_read(flash, size, 5439, old, sizeof(old), &len, &version), 0);
 	CHECK_INT(len, sizeof(old));
 	CHECK_INT(version, 1);
 	for (unsigned i = 0; i < sizeof(sums); i++)
 		sums[i] = (uint8_t)(old[0x34 + i] + 1 + i);
 	reset_ops();
-	CHECK_INT(eefull_write(flash, REGION, 5439, 0x34, sums, sizeof(sums), &ops, &op_err), 0);
+	CHECK_INT(eefull_write(flash, size, 5439, 0x34, sums, sizeof(sums), &ops, &op_err), 0);
 	CHECK_INT(violations, 0);
-	CHECK_INT(eefull_read(flash, REGION, 5439, now, sizeof(now), &len, &version), 0);
+	CHECK_INT(eefull_read(flash, size, 5439, now, sizeof(now), &len, &version), 0);
 	CHECK(memcmp(now, old, 0x34) == 0);
 	CHECK(memcmp(now + 0x34, sums, sizeof(sums)) == 0);
 	CHECK(memcmp(now + 0x44, old + 0x44, sizeof(old) - 0x44) == 0);
 	check_untouched();
+	if (sg) {
+		/* The stock S75's order (fact 15): FC, the entry, F0, the data's 64-byte pieces, C0, 00;
+		 * the S75v40's partition 1: entry under the lowest (0x1EE30 then), data at its end. */
+		CHECK(strncmp(order, "ADW", 3) == 0 && strcmp(order + strlen(order) - 2, "VO") == 0);
+		CHECK_INT(win[1].off, 0x20000 + 0x1EE30);
+		CHECK_INT(win[0].off, 0x20000 + 0x1E7FC);
+		CHECK_INT(flash[win[1].off + 12] | flash[win[1].off + 13] << 8 | flash[win[1].off + 14] << 16,
+		        0x1E7FD);
+		/* Again: the next copy goes right below it, its data right after. */
+		uint32_t entry = win[1].off, data_end = win[0].off + win[0].len;
+		for (unsigned i = 0; i < sizeof(sums); i++)
+			sums[i]++;
+		reset_ops();
+		CHECK_INT(eefull_write(flash, size, 5439, 0x34, sums, sizeof(sums), &ops, &op_err), 0);
+		CHECK_INT(win[1].off, entry - 16);
+		CHECK_INT(win[2].off, entry);
+		CHECK(win[0].off == data_end || win[0].off == data_end - 2);
+		CHECK_INT(violations, 0);
+	}
+	sg = false;
+	region = REGION;
+}
+
+/* The S66 (SGOLD, the SG layout too) has no 5439, and FW89 writes nothing there (no telephony on
+ * the S66; its 5436 is another 561-byte block): the write finds no block and opens nothing. */
+static void test_fullflash_s66(void) {
+	const char *path = getenv("FW89_FULLFLASH_S66");
+	uint8_t sums[16] = {0};
+	int op_err = 0;
+
+	if (!path || !*path) {
+		printf("test_eefull_write: FW89_FULLFLASH_S66 not set, its check skipped\n");
+		return;
+	}
+	FILE *f = fopen(path, "rb");
+	CHECK(f != NULL);
+	if (!f)
+		return;
+	CHECK_INT(fseek(f, 0x220000, SEEK_SET), 0);
+	CHECK_INT(fread(flash, 1, 0x40000, f), 0x40000);
+	fclose(f);
+	reset_ops();
+	CHECK_INT(eefull_write(flash, 0x40000, 5439, 0x34, sums, sizeof(sums), &ops, &op_err), -ENOENT);
+	CHECK_INT(opens, 0);
 }
 
 int main(void) {
@@ -449,8 +520,10 @@ int main(void) {
 	test_refusals();
 	test_external_read();
 	test_fullflash();
-	test_fullflash_learning("FW89_FULLFLASH_EL71");
-	test_fullflash_learning("FW89_FULLFLASH_E71");
-	test_fullflash_learning("FW89_FULLFLASH_S68");
+	test_fullflash_learning("FW89_FULLFLASH_EL71", 0x3F40000, REGION);
+	test_fullflash_learning("FW89_FULLFLASH_E71", 0x3F40000, REGION);
+	test_fullflash_learning("FW89_FULLFLASH_S68", 0x3F40000, REGION);
+	test_fullflash_learning("FW89_FULLFLASH_S75", 0x3FA0000, 0x40000);
+	test_fullflash_s66();
 	return check_result("test_eefull_write");
 }
