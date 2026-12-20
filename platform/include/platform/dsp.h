@@ -110,6 +110,8 @@ void dsp_get_info(struct dsp_info *info);
  * the command completes.
  */
 int dsp_command(enum dsp_pipe pipe, uint16_t id, const uint16_t *params, size_t n);
+/* Layer 1 setup and shutdown, in a thread. IDLE shares the DSP with the PCM player. */
+int dsp_l1_command(enum dsp_pipe pipe, uint16_t id, const uint16_t *params, size_t n);
 /* The same, also copying back the first n_out parameter words (the reply data). */
 int dsp_command_reply(enum dsp_pipe pipe, uint16_t id, const uint16_t *params, size_t n,
         uint16_t *out, size_t n_out);

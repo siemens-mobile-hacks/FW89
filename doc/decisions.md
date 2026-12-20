@@ -4543,14 +4543,20 @@ until the next start (host probe of `platform/dsp/manager.c` at d0a35062).
   only), `DSP_EVENT_RESTARTED` after the boot in the thread that made it with no DSP lock held, and
   `DSP_EVENT_DEAD` when it failed. services/telephony subscribes, and its status thread restarts
   layer 1 as `fw89 radio off` and `on` do (`l1_radio()`), from FW89's side: SieGSM is unchanged.
-  Layer 1's set-up on the DSP (decoders, modulator, scaling) is sent again, it synchronises and
-  camps again; a call it carried drops, and the stop detaches from the network first (up to 3 s,
-  as GSM off). Lines: `telephony: dsp <hung|restarted> (<why>), layer 1 restarts` and `telephony:
-  layer 1 restarted after the DSP's: off <err> on <err>`.
-- **Tests:** test/host/platform/test_dsp.c runs the manager, FLAC, MP3 and FIR drivers over a fake
-  DSP that stops answering (the three detections, the PW_DOWN and wake-up cases, no false hang
-  with answers in between, the restart by reset and records, the latch cleared, a boot that
-  fails). `fw89 dsp-hang` (debug images) writes `dint; brr P:00C6` over the idle loop's first
+  Layer 1 sends its setup (decoders, modulator, scaling) again and camps again. A call it
+  carried drops. The stop first attempts a network detach for up to 3 s, as on GSM off.
+  The log shows `telephony: dsp <hung|restarted> (<why>), layer 1 restarts` and
+  `telephony: layer 1 restarted after the DSP's: off <err> on <err>`.
+- **PCM during the layer 1 restart** (2026-12-20). The new track may already be playing
+  when the radio worker sends IDLE on shutdown and twice during setup. The SieGSM port sends
+  its thread commands through `dsp_l1_command()`. For IDLE on pipe 0 the PCM lock covers
+  closing the route, sending IDLE, reopening the route and handing the shared block back
+  to the player. The ring and direct FIFO stay in place. If the DSP restarted in the
+  meantime the writer handles it as above. Frame interrupts never take this lock.
+- **Tests:** test/host/platform/test_dsp.c runs the manager, PCM, FLAC, MP3 and FIR over a fake
+  DSP (PCM order across accepted and rejected IDLE, a failed route resume, the three hang
+  detections, the PW_DOWN and wake-up cases, no false hang with answers in between, the
+  restart by reset and records, the latch cleared, a boot that fails). `fw89 dsp-hang` (debug images) writes `dint; brr P:00C6` over the idle loop's first
   words with WRITE_PROG, so the DSP serves no interrupt again: test/emu/dsp_hang_test.py plays a
   WAV, hangs the DSP, and checks the restart, the rest of the track, layer 1 back on the cell, and
   the lines in dmesg.log.

@@ -95,6 +95,15 @@ and nothing in them knows the difference.
   2026-12-20). `test/emu/video_sound_test.py` (check.sh `video-sound`) plays a recorded AVI
   (IMA ADPCM) stopped mid-way, then an MP4 (AAC), then the MP4 again after `fw89 dsp-hang` with
   GSM off, and checks the 1 kHz tone in the WAV capture of each.
+- **With GSM on**, the new track can start before layer 1 finishes restarting. On EL71 at
+  `21c8e876` the DSP sometimes stopped consuming PCM during that transition. In one traced
+  run it requested 126 blocks after the new start, then left flag 8 set for a second while still
+  answering READ_DSP. Layer 1 held neither XRAM nor staging at the hang. Reopening the route
+  after requests stopped failed to restore them. Pausing just the buffer command around IDLE
+  also failed. The PCM driver now closes the route before the radio worker sends IDLE and
+  reopens it immediately afterwards, preserving the queued samples (D123). The
+  `video-sound-gsm` test keeps the radio on, checks for both restarts and measures the 1 kHz
+  tone in the first and last three seconds of the longer MP4 playback.
 
 ## Capture
 

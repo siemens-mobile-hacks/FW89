@@ -281,7 +281,7 @@ int l1hw_dsp_init(void) {
 }
 
 int l1hw_dsp_command(enum l1hw_dsp_pipe pipe, uint16_t id, const uint16_t *params, size_t n) {
-	return dsp_command((enum dsp_pipe)pipe, id, params, n);
+	return dsp_l1_command((enum dsp_pipe)pipe, id, params, n);
 }
 
 int l1hw_dsp_irq_send(enum l1hw_dsp_pipe pipe, uint16_t id, const uint16_t *params, size_t n) {

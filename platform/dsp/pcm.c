@@ -86,12 +86,13 @@ static struct {
 	 * ho_rem, after the FIFO's last ho_rem words (ho_tail: that block is being asked for). */
 	volatile bool handover, ho_tail;
 	unsigned int ho_rem;
+	bool reopen; /* resuming the route after layer 1 IDLE failed */
 	uint32_t restarts; /* dsp_restart_count() when the player was set up */
 } pcm;
 
-/* The DSP was restarted (D123) since the player was set up: its player and graph are gone. */
+/* The graph needs setting up again (D123). */
 static bool lost(void) {
-	return pcm.running && pcm.restarts != dsp_restart_count();
+	return pcm.running && (pcm.reopen || pcm.restarts != dsp_restart_count());
 }
 
 static void direct_request(void);
@@ -299,6 +300,7 @@ static void ring_reset(void) {
 	pcm.handover = pcm.ho_tail = false;
 	pcm.level = pcm.asked = 0;
 	pcm.inflight = pcm.deferred = false;
+	pcm.reopen = false;
 	pcm.restarts = dsp_restart_count();
 	hal_sem_destroy(&pcm.free);
 	hal_sem_destroy(&pcm.tail);
@@ -312,12 +314,15 @@ static void ring_reset(void) {
  * FIFO went too: -EIO, and audiod goes on through the ring (doc/mp3-dsp.md).
  */
 static int relaunch_locked(void) {
+	bool restarted = pcm.restarts != dsp_restart_count();
+
 	if (pcm.direct)
 		return -EIO;
 	ring_reset();
 	audio_route_close(AUDIO_ROUTE_PCM);
 	int ret = configure();
-	hal_log(HAL_LOG_WARN, "dsp: PCM player set up again after the DSP's restart (%d)", ret);
+	hal_log(HAL_LOG_WARN, "dsp: PCM player set up again after %s (%d)",
+	        restarted ? "the DSP's restart" : "a failed route resume", ret);
 	return ret;
 }
 
@@ -609,6 +614,45 @@ static int not_initialized(void) {
 		hal_mutex_unlock(&pcm.lock);  \
 		return ret_;                  \
 	} while (0)
+
+/*
+ * During layer 1 recovery, IDLE (doc/hw/gsm-l1-dsp.md facts 2-3) can leave the
+ * running graph no longer taking flag 8. Even closing and reopening it afterwards
+ * doesn't restore requests. Take the route down first, keeping the ring or direct
+ * FIFO and the shared block. Only the thread commands come here, never a frame IRQ.
+ */
+int dsp_l1_command(enum dsp_pipe pipe, uint16_t id, const uint16_t *params, size_t n) {
+	if (pipe != DSP_PIPE_RESERVED || id != DSP_CMD_IDLE || !pcm.lock_ready)
+		return dsp_command(pipe, id, params, n);
+
+	hal_mutex_lock(&pcm.lock);
+	bool routed = pcm.running && !lost();
+	bool playing = pcm.started;
+
+	if (routed) {
+		pcm.started = false;
+		stop_sequence();
+	}
+	int ret = dsp_command(pipe, id, params, n);
+
+	if (routed && !lost()) {
+		int rc = configure();
+
+		if (!rc && !lost()) {
+			/* An outstanding direct fill sets the flag itself when it finishes. */
+			if (pcm.primed && !pcm.asked)
+				hal_dsp_flags_set(DSP_PCM_FLAG);
+			if (playing)
+				rc = start_player();
+		}
+		if (rc < 0) {
+			pcm.reopen = true;
+			hal_log(HAL_LOG_WARN, "dsp: PCM resume after layer 1 IDLE failed (%d)", rc);
+		}
+	}
+	hal_mutex_unlock(&pcm.lock);
+	return ret;
+}
 
 int dsp_pcm_start(const struct dsp_pcm_config *config) {
 	LOCKED(pcm.shut ? -ESHUTDOWN : start_locked(config));

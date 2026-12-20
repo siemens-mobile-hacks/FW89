@@ -11,6 +11,7 @@
 #include <hal/dsp.h>
 #include <hal/os.h>
 #include <hal/stm.h>
+#include <platform/audio_route.h>
 #include <platform/dsp.h>
 
 #include "../lib/check.h"
@@ -262,6 +263,8 @@ static struct {
 	bool boots;   /* the records and BRANCH make it answer again */
 	bool clock;
 	bool accept_any;
+	bool routed, playing, reject_idle, fail_open;
+	unsigned idles;
 	unsigned resets, records, branches, fasts, signals;
 	char log[512];
 	hal_irq_handler_t irq[HAL_DSP_IRQ_LINES];
@@ -418,7 +421,20 @@ void hal_dsp_signal(uint16_t lines) {
 		fake.signals++;
 		if (!fake.answers || !fake.clock)
 			continue;
-		shared[pipe_word[p]] = fake.rejects ? 0 : (uint16_t)-id;
+		bool reject = fake.rejects;
+		if (p == DSP_PIPE_RESERVED && id == DSP_CMD_IDLE) {
+			CHECK(!fake.routed && !fake.playing);
+			fake.idles++;
+			reject = fake.reject_idle;
+		}
+		if (p == DSP_PIPE_PCM && id == DSP_CMD_DCONF_PCMA) {
+			fake.playing = shared[pipe_word[p] + 3] != 0;
+			if (fake.playing)
+				CHECK(fake.routed && (flags & DSP_PCM_FLAG));
+			else
+				hal_dsp_flags_clear(DSP_PCM_FLAG);
+		}
+		shared[pipe_word[p]] = reject ? 0 : (uint16_t)-id;
 		flags &= (uint16_t)~(1u << p);
 		if (p == DSP_PIPE_CONFIG && !fake.rejects && (id == 53 || id == 54 || id == 57) &&
 		        fake.irq[2])
@@ -429,17 +445,32 @@ void hal_dsp_signal(uint16_t lines) {
 int audio_route_init(void) {
 	return 0;
 }
-int dsp_pcm_init(void) {
+int audio_route_open(enum audio_route_user user, const struct audio_route_config *config) {
+	(void)config;
+	CHECK(user == AUDIO_ROUTE_PCM && !fake.routed);
+	fake.routed = true;
+	return fake.fail_open ? -EIO : 0;
+}
+int audio_route_close(enum audio_route_user user) {
+	CHECK(user == AUDIO_ROUTE_PCM && !fake.playing);
+	fake.routed = false;
 	return 0;
 }
-bool dsp_pcm_running(void) {
+void audio_route_info(struct audio_route_info *info) {
+	*info = (struct audio_route_info){.users = fake.routed ? 1u << AUDIO_ROUTE_PCM : 0};
+}
+int audio_route_volume(enum audio_route_user user, unsigned int step) {
+	(void)user;
+	(void)step;
+	return 0;
+}
+void audio_route_poll(void) {
+}
+bool dsp_midi_request(void) {
 	return false;
 }
-bool dsp_pcm_direct_active(void) {
-	return false;
-}
-void dsp_pcm_stats(struct dsp_pcm_stats *s) {
-	memset(s, 0, sizeof(*s));
+int dsp_midi_shutdown(void) {
+	return 0;
 }
 int dsp_midi_init(void) {
 	return 0;
@@ -626,6 +657,47 @@ static void test_hang_dead(void) {
 	CHECK_INT(dsp_power_hold(), info().state);
 }
 
+/* An IDLE during playback must see the route down. Its success or failure leaves
+ * the shared block in place and the next request takes the next queued block. */
+static void test_pcm_idle(void) {
+	const struct dsp_pcm_config c = {
+	        .rate = 32000, .channels = 2, .output = AUDIO_SPEAKER, .volume = 8};
+	int16_t block[640] = {0};
+
+	CHECK_INT(dsp_pcm_start(&c), 0);
+	for (int i = 1; i <= 5; i++) {
+		block[0] = i;
+		CHECK_INT(dsp_pcm_write(block, 640), 0);
+	}
+	CHECK(fake.playing);
+	for (unsigned int i = 1; i <= 2; i++) {
+		fake.reject_idle = i == 2;
+		CHECK_INT(dsp_l1_command(DSP_PIPE_RESERVED, DSP_CMD_IDLE, NULL, 0),
+		        fake.reject_idle ? -EIO : 0);
+		CHECK_INT(fake.idles, i);
+		CHECK(fake.routed && fake.playing);
+		CHECK_INT(shared[DSP_PCM_BUFFER], i);
+		hal_dsp_flags_clear(DSP_PCM_FLAG);
+		fake.irq[DSP_PCM_IRQ_LINE](DSP_PCM_IRQ_LINE, NULL);
+		CHECK(flags & DSP_PCM_FLAG);
+		CHECK_INT(shared[DSP_PCM_BUFFER], i + 1);
+	}
+	fake.reject_idle = false;
+
+	/* A failed route resume belongs to the writer, not to the radio command. */
+	unsigned resets = fake.resets;
+	fake.fail_open = true;
+	CHECK_INT(dsp_l1_command(DSP_PIPE_RESERVED, DSP_CMD_IDLE, NULL, 0), 0);
+	CHECK(!fake.playing);
+	fake.fail_open = false;
+	for (int i = 0; i < 5; i++)
+		CHECK_INT(dsp_pcm_write(block, 640), 0);
+	CHECK(fake.routed && fake.playing);
+	CHECK_INT(fake.resets, resets);
+	CHECK_INT(dsp_pcm_stop(), 0);
+	CHECK(!fake.routed && !fake.playing);
+}
+
 static void test_hang(void) {
 	fake.accept_any = true;
 	CHECK_INT(dsp_init(), 0);
@@ -637,6 +709,7 @@ static void test_hang(void) {
 	test_hang_wake();
 	test_hang_irq();
 	test_hang_latches();
+	test_pcm_idle();
 	test_hang_dead();
 }
 

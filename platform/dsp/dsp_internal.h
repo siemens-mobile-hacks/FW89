@@ -14,6 +14,7 @@
 
 /* Command IDs: the bsp's names (commands.h, bsp rom/dsp/0801.md); 36, 49 and 50 by number. */
 enum {
+	DSP_CMD_IDLE = 14,
 	DSP_CMD_DCONF_AUX = 25,
 	DSP_CMD_MIDI_WAVES = 28, /* a chunk of the synth's wave data (doc/hw/dsp-midi.md fact 4) */
 	DSP_CMD_PW_DOWN = 31,
