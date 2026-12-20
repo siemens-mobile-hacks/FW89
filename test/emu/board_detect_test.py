@@ -126,7 +126,7 @@ def good(name, flash, device, board, failures):
     run(EMU + ['start', name, '--device', f'siemens-{device}', '--flash', flash, '--serial',
                *trace])
     try:
-        banner = wait(name, re.compile(rb'FW89 \S+ board=(\S+) hwid=(\d+)'), 30)
+        banner = wait(name, re.compile(rb'FW89 \S+ board=(\S+) hwid=(\d+) '), 30)
         got = banner and (banner.group(1).decode(), int(banner.group(2)))
         print(f'{label}: banner board={got[0]} hwid={got[1]}' if got else f'{label}: no banner',
               flush=True)
