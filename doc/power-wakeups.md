@@ -83,3 +83,6 @@ minute's redraw sent in DMA blocks (not traced block by block).
   "Idle clients"). Cost: a ping wakes only a client idle for 3 min, so the UI with the screen
   dark, 1/180 s = 0.006 wake-ups a second; lit, the clock's minute beats first, and powerd
   beats every 5 s. Worst case from a hang to the switch-off is about 31 s for the UI.
+  Emulated EL71, screen dark, 420 s: 0.66 timer wake-ups a second as before (the pings are
+  wake-pipe wake-ups of the UI, not timer expiries: two expected in that time, both answered, as the phone stayed on); then `fw89 wdt-hang ping` switched
+  off 6.6 s after its ping and `fw89 wdt-hang event` after 11 s (`tmp/wake/wdt-live-*.log`).
