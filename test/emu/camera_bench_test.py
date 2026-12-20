@@ -65,14 +65,15 @@ def main():
         fps = 15000 * cpu / gop_ms
         print(f'video {size} {codec} {scene}: GOP {gop_ms} ms, {fps:.1f} frames/s with sound '
               f'(handset at 3-4x: {fps / 4:.1f}-{fps / 3:.1f})')
+    sensor = next((float(m[1]) for m in (re.search(r'cif sensor frame ([\d.]+) ms', l)
+                                            for l in lines) if m), 66.5)
     for m in (re.search(r'cif (\d+x\d+)( with preview)?: .*?\((\d+) ms a picture\): capture '
                         r'wait (\d+) ms', l) for l in lines):
         if m:
-            # The handset: the ARM's part 3-4 times longer, the sensor's frame (80.5 ms at the
-            # stock's OV9650 timing) no shorter.
+            # The handset: the ARM's part 3-4 times longer, the sensor's frame no shorter.
             per, wait = int(m[3]), int(m[4])
             arm = per - wait
-            rates = [1000 / max(arm * k, 80.5) for k in (4, 3)]
+            rates = [1000 / max(arm * k, sensor) for k in (4, 3)]
             print(f'cif {m[1]}{m[2] or ""}: handset (3-4x) about {rates[0]:.1f}-{rates[1]:.1f} '
                   f'frames/s before encoding')
     print('PASS')

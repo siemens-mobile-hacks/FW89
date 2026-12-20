@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""Video recording (D140) from the emulated camera: `fw89 camera-record SECONDS SIZE camera 4
-FORMAT` with the OV9650 seeing test/emu/camera_input.py's clip (--camera video:clip, played in
+"""Video recording (D140) from the emulated camera: `fw89 camera-record SECONDS SIZE camera 8
+FORMAT` (the preview every 8th picture, as the Camera) with the OV9650 seeing test/emu/camera_input.py's clip (--camera video:clip, played in
 guest time) and tools/emu/micfeed.py's 1 kHz tone as the microphone, at 176x144 and 320x240, in
 MP4 (MPEG-4 Part 2, AAC-LC) and AVI (Motion JPEG, IMA ADPCM). On the host each file is decoded
 completely and
@@ -13,7 +13,9 @@ completely and
   recording's clock agree;
 - the colour-bar edges along the bottom must sit where the geometry puts them, within EDGE_PX,
   so 176x144 shows the field of view of 320x240 less only the sides (4:3 to 11:9);
-- the sound is micfeed's tone (camera_record_test.host_check) and none was dropped.
+- the sound is micfeed's tone (camera_record_test.host_check) and none was dropped;
+- the MP4 at 176x144 has at least MIN_FPS pictures a second by its timestamps: the sensor's
+  video timing (15 frames/s, siecamera_video_timing) and the recorder keep up.
 Prints the frame rates, the recorder's per-picture split and the handset estimate (the owner:
 the real ARM is 3 to 4 times slower).
 
@@ -38,6 +40,8 @@ from flac_dsp_test import ROOT, run
 from mic_test import start_mic
 
 SECONDS = 6
+PREVIEW = 8  # the Camera's: every 8th picture (D140)
+MIN_FPS = {('mp4', 176): 13.5}  # measured 14.7
 RUNS = (('mp4', 0), ('mp4', 1), ('avi', 0), ('avi', 1))
 DEVICE = {'el71': 'siemens-el71+ov9650', 'e71': 'siemens-e71'}
 PSNR_MIN = {'mp4': 26.0, 'avi': 28.0}
@@ -191,7 +195,7 @@ def main():
             raise ValueError('no card')
         for fmt, size in RUNS:
             if not uidemo.emu_ok('serial', a.name, '--send',
-                                 f'fw89 camera-record {SECONDS} {size} camera 4 {fmt}\r',
+                                 f'fw89 camera-record {SECONDS} {size} camera {PREVIEW} {fmt}\r',
                                  '--expect', r'camera-record: (PASS|FAIL)', '--timeout', 180):
                 raise ValueError(f'camera-record {fmt} {size} did not finish')
         text = log.read_text(errors='replace')
@@ -209,10 +213,10 @@ def main():
         pics, ms, busy, sound, dropped = (int(m.group(i)) for i in (4, 7, 9, 10, 14))
         fps = pics * 1000 / ms
         per, cap, conv, enc, wr, snd, prev, pace = map(float, split.groups())
-        # The handset: the ARM's work 3-4 times longer; the capture wait is the sensor's (80 ms
-        # frames with the stock's tables) and stays, but the work hides less of it.
+        # The handset: the ARM's work 3-4 times longer; the capture wait is the sensor's (66.5 ms
+        # frames at the video timing) and stays, but the work hides less of it.
         arm = per - cap - pace
-        hand = [1000 / max(arm * k, 1000 / 12.4) for k in (4, 3)]
+        hand = [1000 / max(arm * k, 66.5) for k in (4, 3)]
         print(f'{fmt} {w}x{h}: {fps:.1f} frames/s, {per:.1f} ms a picture (capture wait {cap}, '
               f'convert {conv}, encode {enc}, write {wr}, sound {snd}, preview {prev}, pacing '
               f'{pace}), busy {busy} %; handset (3-4x) about {hand[0]:.1f}-{hand[1]:.1f} frames/s')
@@ -225,7 +229,9 @@ def main():
     for fmt, size in RUNS:
         index[fmt] = index.get(fmt, 0) + 1
         w, h = (176, 144) if size == 0 else (320, 240)
-        check_file(out / 'Videos' / f'VID_{index[fmt]:04d}.{fmt}', fmt, w, h, refs)
+        fps = check_file(out / 'Videos' / f'VID_{index[fmt]:04d}.{fmt}', fmt, w, h, refs)
+        if fps < MIN_FPS.get((fmt, w), 0):
+            raise ValueError(f'{fmt} {w}x{h}: {fps:.1f} frames/s, want {MIN_FPS[(fmt, w)]}')
     shutil.rmtree(work, ignore_errors=True)
     print('PASS')
     return 0

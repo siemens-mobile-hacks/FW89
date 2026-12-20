@@ -379,7 +379,10 @@ int fw89_camera_record_frame(uint8_t *bgr) {
 	rec.t_wait += begin - now;
 	if (!rec.start_us)
 		rec.start_us = begin;
-	rec.next_us = begin + FRAME_US;
+	/* Slots on a fixed schedule: a wake-up late by up to an OS tick (10 ms) does not push the
+	   next slot back, or the rate would drop to a picture every FRAME_US plus the lateness. */
+	rec.next_us = rec.next_us && begin < rec.next_us + FRAME_US ? rec.next_us + FRAME_US
+	                                                            : begin + FRAME_US;
 	int ret;
 	if (rec.test) {
 		unsigned f = rec.frame;

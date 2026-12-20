@@ -9,7 +9,8 @@
  * (MPEG-4 Part 2 and H.264 at 320x240 and 176x144, a still scene with a moving object and a
  * panning one, D140) and of AAC-LC sound, no camera needed. "fw89 camera-bench SECTION..." runs
  * only the sections named: still, video320, video176, audio, and cif (only when named): the
- * camera's video path, its frame rate and the cost of each stage, at both video sizes.
+ * camera's video path, its frame rate and the cost of each stage, at both video sizes, and the
+ * sensor's frame period at the video timing (measured, and as its registers give it).
  */
 #include <errno.h>
 #include <stdbool.h>
@@ -307,6 +308,16 @@ static int bench_cif(void) {
 	}
 	if (!bgr || !row)
 		ret = -ENOMEM;
+	struct camera_video_stats st;
+	camera_video_stats(&st);
+	if (!ret && st.sensor_us)
+		printf("camera-bench: cif sensor frame %lu.%lu ms (%lu.%lu frames/s), its registers say "
+		       "%lu.%lu ms\n",
+		        (unsigned long)(st.sensor_us / 1000), (unsigned long)(st.sensor_us / 100 % 10),
+		        (unsigned long)(10000000ull / st.sensor_us / 10),
+		        (unsigned long)(10000000ull / st.sensor_us % 10),
+		        (unsigned long)(st.sensor_expected_us / 1000),
+		        (unsigned long)(st.sensor_expected_us / 100 % 10));
 	free(bgr);
 	free(row);
 	camera_close();

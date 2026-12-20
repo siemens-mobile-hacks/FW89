@@ -55,6 +55,7 @@ Step-by-step, where order matters.
 | `nor-flash.md` | T3.1 |
 | `display.md` | T3.2 |
 | `w2182.md` (the S75's W2182: power, host bus, GPIO set-up) | T3.2c |
+| `camera-stock.md`, `camera-sensors.md` (the sensors' frame timing for video, from datasheets) | D138, D140 |
 | `keypad.md` | T3.3 |
 | `mmci.md` | T3.4 |
 | `pmic.md`, `battery.md`, `rtc.md` | T3.5 |
