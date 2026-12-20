@@ -23,7 +23,7 @@ static enum bt_state show(void) {
 	struct bluetooth_status s;
 	bluetooth_status(&s);
 	printf("bt: state %s error %d link %s link_error %d devices %u\n", states[s.state], s.error,
-	       links[s.link], s.link_error, s.count);
+	       links[s.link], s.link_error, bluetooth_devices(NULL, BT_DEVICES));
 	return s.state;
 }
 

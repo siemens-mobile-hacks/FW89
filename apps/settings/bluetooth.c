@@ -19,7 +19,8 @@ struct bt_screen {
 	fw89_screen *screen;
 	char peer[18];
 	char saved[64 * 18];
-	unsigned saved_count;
+	unsigned saved_count, count;
+	struct fw89_bt_device devices[FW89_BT_DEVICES];
 	char pin[17];
 	unsigned used;
 };
@@ -316,26 +317,26 @@ static void bt_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	} else if (i == 1 || (i == 2 && st->link == FW89_BT_LINK_ERROR)) {
 		r->label = fw89_tr("settings.bt_search");
 		if (st->state == FW89_BT_SCANNING) {
+			r->label = fw89_tr("settings.bt_stop_search");
 			r->sub = bt_state(st->state);
-			r->flags = FW89_ROW_DIM;
 		} else if (st->error) {
 			r->sub = fw89_tr("settings.bt_failed");
-		} else if (bt->searched && !st->count) {
+		} else if (bt->searched && !bt->count) {
 			r->sub = fw89_tr("settings.bt_empty");
 		} else {
-			r->sub = fw89_tr(st->count ? "settings.bt_select" : "settings.bt_nearby");
+			r->sub = fw89_tr(bt->count ? "settings.bt_select" : "settings.bt_nearby");
 		}
 	} else if (i == 2) {
 		r->label = fw89_tr("settings.bt_address");
 		r->sub = st->address;
 		r->flags = FW89_ROW_DATA2;
-	} else if (i - 3 >= st->count) {
+	} else if (i - 3 >= bt->count) {
 		r->label = fw89_tr("settings.bt_paired");
-		r->sub = bt->saved + 18 * (i - 3 - st->count);
+		r->sub = bt->saved + 18 * (i - 3 - bt->count);
 		r->flags = FW89_ROW_DATA2;
 		r->tail = FW89_TAIL_NEXT;
 	} else {
-		const struct fw89_bt_device *d = &st->devices[i - 3];
+		const struct fw89_bt_device *d = &bt->devices[i - 3];
 		r->icon = FW89_ICON_DEVICE_MOBILE;
 		r->tail = FW89_TAIL_NEXT;
 		r->label = d->name[0] ? d->name : fw89_tr("settings.unknown");
@@ -349,6 +350,9 @@ static void bt_poll(void *ctx);
 static void bt_build(fw89_screen *s) {
 	struct bt_screen *bt = fw89_screen_ctx(s);
 	fw89_bluetooth_status(&bt->status);
+	bt->count = fw89_bluetooth_devices(bt->devices, FW89_BT_DEVICES);
+	if (bt->status.link == FW89_BT_CONNECTED)
+		bt->mode = fw89_bluetooth_profile();
 	enum fw89_bt_state state = bt->status.state;
 	if (state == FW89_BT_SCANNING)
 		bt->searched = true;
@@ -367,13 +371,13 @@ static void bt_build(fw89_screen *s) {
 		for (unsigned i = 0; i < n; i++) {
 			const char *peer = bt->saved + 18 * i;
 			unsigned j = 0;
-			while (j < bt->status.count && strcmp(peer, bt->status.devices[j].address))
+			while (j < bt->count && strcmp(peer, bt->devices[j].address))
 				j++;
-			if (j == bt->status.count)
+			if (j == bt->count)
 				memmove(bt->saved + 18 * bt->saved_count++, peer, 18);
 		}
 	}
-	unsigned count = active(&bt->status) ? 3u + (bt->status.ip[0] ? 1u + (bt->status.link == FW89_BT_CONNECTED) : 0) : 3u + bt->status.count + bt->saved_count;
+	unsigned count = active(&bt->status) ? 3u + (bt->status.ip[0] ? 1u + (bt->status.link == FW89_BT_CONNECTED) : 0) : 3u + bt->count + bt->saved_count;
 	fw89_list(s, on ? count : 1, FW89_ROW_DOUBLE, bt_row, 0);
 	fw89_softkeys(s, NULL, state == FW89_BT_STARTING || state == FW89_BT_STOPPING
 	                              ? FW89_ICON_NONE : FW89_ICON_CHECK, fw89_tr("ui.back"));
@@ -397,6 +401,10 @@ static void bt_poll(void *ctx) {
 static void bt_activate(fw89_screen *s, unsigned row) {
 	struct bt_screen *bt = fw89_screen_ctx(s);
 	enum fw89_bt_state state = bt->status.state;
+	if (state == FW89_BT_SCANNING && row == 1) {
+		fw89_bluetooth_stop_search();
+		return;
+	}
 	if (bt_busy(state) && !(row == 0 && state == FW89_BT_SCANNING)) {
 		if (!bt->poll)
 			fw89_screen_rebuild(s);
@@ -430,10 +438,10 @@ static void bt_activate(fw89_screen *s, unsigned row) {
 		bt->child = fw89_screen_push(fw89_screen_app(s), &ssh_def, bt);
 		return;
 	} else if (state == FW89_BT_READY && !active(&bt->status) && row >= 3 &&
-	           row - 3 < bt->status.count + bt->saved_count) {
+	           row - 3 < bt->count + bt->saved_count) {
 		unsigned i = row - 3;
-		pin_open(bt, i < bt->status.count ? bt->status.devices[i].address :
-		                                     bt->saved + 18 * (i - bt->status.count));
+		pin_open(bt, i < bt->count ? bt->devices[i].address :
+		                                     bt->saved + 18 * (i - bt->count));
 		return;
 	} else {
 		return;

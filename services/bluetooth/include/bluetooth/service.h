@@ -54,6 +54,15 @@ void bluetooth_status(struct bluetooth_status *out);
 int bluetooth_enable(bool on);
 int bluetooth_benchmark(unsigned baud);
 int bluetooth_discover(void);
+int bluetooth_stop_search(void);
+#define BT_DEVICES 32
+unsigned bluetooth_devices(void *out, unsigned capacity);
+unsigned bluetooth_profile(void);
+
+/* System UI only. A reply is valid for just one incoming connection. */
+#define BT_PAIR_ONLY 8
+unsigned bluetooth_offer(char address[18], bool *paired, bool *enabled);
+int bluetooth_answer(unsigned id, unsigned mode, const char *pin);
 int bluetooth_connect(const char *address, const char *pin);
 int bluetooth_share(const char *address, const char *pin, unsigned mode);
 int bluetooth_disconnect(void);

@@ -5916,11 +5916,26 @@ no turn-off over an hour.
 
 The BRF6150 worker owns the single ACL, multiplexes SDP and profile channels,
 and requires an encrypted link before profile data. The phone authorizes a
-particular PC for two minutes. A pairing or SDP connection may close before
+particular device for five minutes. A pairing or SDP connection may close before
 the service opens without extending that window. A bond identifies a peer.
 It grants no permanent file, network, HID or audio access. Keep 64 bonds,
 require explicit removal at capacity and store outgoing PAN autoconnect
 separately. The controller uses legacy PIN pairing.
+
+When idle, FW89 accepts an incoming ACL to meet the controller deadline. The
+system UI asks the owner to authorize that address and choose one service.
+The worker holds authentication and channel requests for up to 45 seconds.
+Reject, timeout and remote disconnect discard the offer. Pair only saves the
+bond after encryption and closes the link. A new connection can use the same
+key for a different service. A radio restart restores only the owner's last
+on/off choice and, when enabled, the existing outgoing PAN preference.
+
+Inquire for eight 1.28-second periods on the first search and sixteen on
+retries without a controller result limit. Stop on user cancellation or
+an incoming page. Listen for inquiries every 640 ms where supported and
+advertise the Gamepad class while waiting for a HID host. Keep
+up to 32 distinct addresses in memory until power-off with the newest scan
+first. The new SDK lookup leaves the original eight-device status ABI intact.
 
 For SBC, target three frames per 339-byte ACL buffer. Limit the bitpool
 to 47 unless the peer requires a higher minimum. This keeps joint stereo

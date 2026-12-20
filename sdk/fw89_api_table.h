@@ -10,7 +10,7 @@
 
 #include <fw89/fw89.h>
 
-#define FW89_API_COUNT 276
+#define FW89_API_COUNT 279
 
 struct fw89_api {
 	unsigned version; /* FW89_API_VERSION */
@@ -291,6 +291,9 @@ struct fw89_api {
 	int (*fw89_video_open_ex)(const char *path, unsigned flags, fw89_video **out);
 	bool (*fw89_video_can_smooth)(fw89_video *v);
 	int (*fw89_video_frame_rgb_direct)(fw89_video *v, fw89_screen *s, fw89_el el, int x, int y, uint32_t *seq);
+	unsigned (*fw89_bluetooth_devices)(struct fw89_bt_device *out, unsigned capacity);
+	unsigned (*fw89_bluetooth_profile)(void);
+	int (*fw89_bluetooth_stop_search)(void);
 };
 
 /* The firmware's table (sdk/src/api_table.c). */
@@ -574,4 +577,7 @@ struct fw89_api {
 		fw89_video_open_ex, \
 		fw89_video_can_smooth, \
 		fw89_video_frame_rgb_direct, \
+		fw89_bluetooth_devices, \
+		fw89_bluetooth_profile, \
+		fw89_bluetooth_stop_search, \
 	}

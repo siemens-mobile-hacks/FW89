@@ -55,9 +55,32 @@ Use a phone with legacy PIN support.
 
 ## Pair and select a service
 
+FW89 remembers the Bluetooth switch across restarts, even without a paired
+device. Switching it off clears recent scan results. Search runs a 10.24-second
+Bluetooth Classic inquiry followed by name lookups. Repeat searches allow
+20.48 seconds for inquiry. Press Center on **Stop search** to end either
+search early and keep the results. Put the other device in
+discoverable or pairing mode. BLE-only devices cannot appear. A new search
+moves current results to the top and keeps up to 32 distinct devices, so an
+older entry may be out of range. A device without a name can be selected by address.
+
+### Start from the PC
+
+With Bluetooth on and idle, connect from the other device. Check its address in
+the Bluetooth request on the phone. Reject with the right softkey or End.
+For a new pairing, enter the same numeric PIN on both devices. Leave **Pair
+only** selected to save the key and disconnect, or use Left and Right to
+select an incoming service before pressing Accept. A saved device still
+requires approval. The request expires after 45 seconds or when the peer
+disconnects. The phone handles one connection at a time. Disconnect any active service before starting a different one.
+An incoming page that reaches FW89 during Search interrupts the search.
+For the best chance of discovery, search from only one side at a time.
+
+### Start from the phone
+
 Open Settings → Bluetooth, turn the radio on, search and select a visible PC.
 Use Left and Right on the PIN screen to choose one service. Confirm with Center.
-For an incoming service, start the connection **from the PC** within two minutes.
+For an incoming service, start the connection **from the PC** within five minutes.
 Only the selected Bluetooth address can connect. Data requires successful link
 authentication and encryption. End access with Disconnect or switch Bluetooth off.
 
@@ -72,11 +95,30 @@ The [proposed Bluetooth roadmap](bluetooth-plan.md) lists the planned next steps
 The phone stores up to 64 link keys in `/data/fw89var/settings/pan.keys`,
 indexed by local and remote controller address. It saves no PIN. Previously
 paired addresses appear below the search results even when no longer visible.
-Select one and press Center with an empty PIN to reuse the key, or type a new
+To change the connection type, disconnect first, select the device, then
+choose another service with Left or Right. Press Center with an empty PIN
+to reuse the key, or type a new
 PIN to pair again. With the PIN empty, the left softkey forgets that device.
 At capacity forget a device before adding another. A separate saved outgoing
 PAN preference in `/data/fw89var/settings/pan` reconnects at boot. Disconnecting
 an outgoing PAN or turning Bluetooth off clears that preference and keeps the bonds.
+
+### Android as the gamepad host
+
+Select the Android device on FW89, choose Gamepad and confirm the PIN.
+While waiting, FW89 advertises the Bluetooth Peripheral / Gamepad class.
+On Android, open Pair new device and tap FW89. Enter the same PIN when
+prompted. Android starts the connection. For an existing pairing, leave
+the PIN blank on FW89 and reconnect on Android. If one side has lost its
+key, forget the old pairing on both devices before starting a new one.
+
+### Finding a Linux computer
+
+Check `bluetoothctl show` on the PC. If Discoverable is off, run
+`bluetoothctl discoverable on` and then start Search on FW89. BlueZ can
+[time out visibility](https://bluez.readthedocs.io/en/latest/adapter-api/)
+after three minutes. Restore the previous setting after pairing.
+Alternatively, leave FW89 idle with Bluetooth on and start pairing from KDE.
 
 ## PC services
 
@@ -201,6 +243,8 @@ below in a separate run. Each invocation brings up its own isolated PC and radio
 | --- | --- |
 | no option, or `--baud 3250000` | FTP browse, deny private data, Unicode filename, 32 KiB round trip, delete |
 | `--reconnect` | Separate SDP connection, bonded reconnect, header-first upload, abort and replace |
+| `--restart` | Check the on and off preferences across three boots of a disposable flash |
+| `--incoming` | Reject from idle, pair only, then select read-only sharing without another PIN |
 | `--readonly` | Request RFCOMM during PIN entry, check read-only listings, allow download and refuse changes |
 | `--network local`, `--network reverse` | DHCP, routes, OpenSSH key login and shutdown. Reverse also uses simulated DNS and HTTP |
 | `--gamepad` | HID direction and button presses and releases |

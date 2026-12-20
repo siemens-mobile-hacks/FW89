@@ -50,6 +50,34 @@ int fw89_bluetooth_discover(void) {
 #endif
 }
 
+int fw89_bluetooth_stop_search(void) {
+#ifdef FW89_SDK_BLUETOOTH
+	return bluetooth_stop_search();
+#else
+	return -ENOTSUP;
+#endif
+}
+
+unsigned fw89_bluetooth_devices(struct fw89_bt_device *out, unsigned capacity) {
+#ifdef FW89_SDK_BLUETOOTH
+	_Static_assert(sizeof(*out) == sizeof(struct bt_device) && FW89_BT_DEVICES == BT_DEVICES,
+	        "Bluetooth results layout");
+	return bluetooth_devices(out, capacity);
+#else
+	(void)out;
+	(void)capacity;
+	return 0;
+#endif
+}
+
+unsigned fw89_bluetooth_profile(void) {
+#ifdef FW89_SDK_BLUETOOTH
+	return bluetooth_profile();
+#else
+	return 0;
+#endif
+}
+
 int fw89_bluetooth_connect(const char *address, const char *pin) {
 #ifdef FW89_SDK_BLUETOOTH
 	return bluetooth_connect(address, pin);

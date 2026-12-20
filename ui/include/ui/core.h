@@ -416,6 +416,10 @@ void ui_ussd_close(void);
 fw89_screen *ui_ussd_screen(void);
 void ui_ussd_changed(uint32_t id);
 uint32_t ui_ussd_tick(void);
+#ifdef FW89_UI_BLUETOOTH
+fw89_screen *ui_bt_screen(void);
+uint32_t ui_bt_tick(void);
+#endif
 /* "ui-status call= number= cause= callms=". */
 int ui_call_status_set(const char *k, const char *v);
 /* The string key for a refused dial (fw89_telephony_dial()'s -errno) in the status's words: not
