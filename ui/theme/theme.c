@@ -143,15 +143,20 @@ void ui_label_wrap(lv_obj_t *label, int max_lines) {
 	}
 }
 
+void ui_label_update(lv_obj_t *label, const char *text) {
+	if (strcmp(lv_label_get_text(label), text))
+		lv_label_set_text(label, text);
+}
+
 void ui_icon_set(lv_obj_t *label, uint16_t icon) {
 	uint32_t cp = (icon & FW89_ICON_FILL ? 0xE100u : 0xE000u) + (icon & 0x3FFu);
 	char s[5] = {0};
 	if ((icon & 0x3FFu) >= FW89_ICON_COUNT) {
-		lv_label_set_text(label, "");
+		ui_label_update(label, "");
 		return;
 	}
 	tx_utf8_encode(cp, s);
-	lv_label_set_text(label, s);
+	ui_label_update(label, s);
 }
 
 lv_obj_t *ui_icon(lv_obj_t *parent, uint16_t icon, enum ui_icon_size size, enum ui_color c) {

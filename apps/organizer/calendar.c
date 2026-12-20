@@ -301,49 +301,80 @@ static void view_day(fw89_screen *s, unsigned i) {
 static const struct fw89_screen_def week = {
         .id = "week", .build = week_build, .activate = view_day};
 
+/* Keep the grid while browsing. Its element handles are renewed on every build. */
+static fw89_el cells[42], footer;
+static int start, end, first, painted_today;
+
+static int day_color(int value) {
+	if (value == day)
+		return FW89_C_ON_ACCENT;
+	if (value < start || value >= end)
+		return FW89_C_TEXT3;
+	if (on_day(value))
+		return FW89_C_ACCENT;
+	return value == painted_today || value % 7 >= 5 ? FW89_C_WARN : FW89_C_TEXT;
+}
+
+static void show_date(fw89_screen *s, int next) {
+	if (next < 0 || next >= year_start(2201))
+		return;
+	int old = day, now = today();
+	day = next;
+	if (day < start || day >= end || now != painted_today) {
+		int y, m, d;
+		pim_parts(day, &y, &m, &d);
+		start = day - d + 1;
+		end = start + month_days(y, m);
+		first = start - start % 7;
+		painted_today = now;
+		char title[48];
+		snprintf(title, sizeof(title), "%s %d", tr(months[m - 1]), y);
+		fw89_title(s, title);
+		for (int i = 0; i < 42; i++) {
+			int value = first + i;
+			char label[16] = " ";
+			if (value < year_start(2201)) {
+				pim_parts(value, &y, &m, &d);
+				snprintf(label, sizeof(label), "%d", d);
+			}
+			fw89_el_set_text(s, cells[i], label);
+			fw89_el_set_color(s, cells[i], day_color(value));
+		}
+	} else {
+		fw89_el_set_color(s, cells[old - first], day_color(old));
+		fw89_el_set_color(s, cells[day - first], FW89_C_ON_ACCENT);
+	}
+	char date[16], summary[48];
+	date_string(date, day);
+	snprintf(summary, sizeof(summary), "%s  ·  %u", date, on_day(day));
+	fw89_el_set_text(s, footer, summary);
+}
+
 static void month(fw89_screen *s) {
-	int y, m, d;
-	pim_parts(day, &y, &m, &d);
-	int start = day - d + 1, first = start - start % 7, now = today();
-	char title[48];
-	snprintf(title, sizeof(title), "%s %d", tr(months[m - 1]), y);
-	fw89_title(s, title);
 	fw89_softkeys(s, tr("ui.options"), FW89_ICON_CHECK, tr("ui.back"));
 	bool full = fw89_ui_size(FW89_SIZE_SCREEN_W) >= 240;
 	fw89_el root = fw89_panel(s, full ? FW89_GAP_S : FW89_GAP_XS);
+	unsigned flags = FW89_EL_GROW | FW89_EL_CENTER | FW89_EL_COMPACT;
 	for (int w = -1; w < 6; w++) {
 		fw89_el row = fw89_el_box(s, root, FW89_EL_ROW | FW89_EL_FILL, FW89_GAP_0);
 		for (int c = 0; c < 7; c++) {
-			int value = first + w * 7 + c;
-			bool active = w >= 0 && value == day;
-			unsigned flags = FW89_EL_GROW | FW89_EL_CENTER | FW89_EL_COMPACT;
-			if (active)
-				flags |= FW89_EL_CARD | FW89_EL_ACTIVE;
-			fw89_el cell = fw89_el_box(s, row, flags, FW89_GAP_0);
-			int color = c >= 5 ? FW89_C_WARN : FW89_C_TEXT;
-			char label[16] = " ";
 			if (w < 0) {
 				const char *name = tr(weekdays[(c + 1) % 7]);
+				char label[16];
 				snprintf(label, sizeof(label), "%.*s",
 				        full ? 12 : ((unsigned char)*name >= 128 ? 4 : 2), name);
-			} else if (value >= 0 && value < year_start(2201)) {
-				int cy, cm, cd;
-				pim_parts(value, &cy, &cm, &cd);
-				snprintf(label, sizeof(label), "%d", cd);
-				color = active          ? FW89_C_ON_ACCENT
-				        : cm != m       ? FW89_C_TEXT3
-				        : on_day(value) ? FW89_C_ACCENT
-				        : value == now  ? FW89_C_WARN
-				                        : color;
+				fw89_el_text(s, row, flags, FW89_TEXT_CAPTION,
+				        c >= 5 ? FW89_C_WARN : FW89_C_TEXT, label);
+			} else {
+				cells[w * 7 + c] = fw89_el_text(s, row, flags,
+				        full ? FW89_TEXT_BODY_STRONG : FW89_TEXT_CAPTION, FW89_C_TEXT, "");
 			}
-			fw89_el_text(s, cell, FW89_EL_CENTER,
-			        full && w >= 0 ? FW89_TEXT_BODY_STRONG : FW89_TEXT_CAPTION, color, label);
 		}
 	}
-	char date[16];
-	date_string(date, day);
-	snprintf(title, sizeof(title), "%s  ·  %u", date, on_day(day));
-	fw89_el_text(s, root, FW89_EL_CENTER | FW89_EL_FILL, FW89_TEXT_CAPTION, FW89_C_TEXT2, title);
+	footer = fw89_el_text(s, root, FW89_EL_CENTER | FW89_EL_FILL, FW89_TEXT_CAPTION,
+	        FW89_C_TEXT2, "");
+	end = 0;
+	show_date(s, day);
 }
 static void option(fw89_screen *s, int i) {
 	switch (i) {
@@ -354,9 +385,7 @@ static void option(fw89_screen *s, int i) {
 			fw89_screen_push(fw89_screen_app(s), &week, NULL);
 			return;
 		case 2:
-			if (today() >= 0)
-				day = today();
-			fw89_screen_rebuild(s);
+			show_date(s, today());
 			return;
 		case 3:
 			date_editor(s, 3, day);
@@ -397,10 +426,7 @@ static bool key(fw89_screen *s, const struct fw89_key *k) {
 			default:
 				return false;
 		}
-	if (next >= 0 && next < year_start(2201)) {
-		day = next;
-		fw89_screen_rebuild(s);
-	}
+	show_date(s, next);
 	return true;
 }
 static const struct fw89_screen_def def = {.id = "calendar", .build = month, .key = key};

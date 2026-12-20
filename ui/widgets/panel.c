@@ -253,6 +253,16 @@ static void make_box(fw89_screen *s, struct ui_el *e, lv_obj_t *parent, bool roo
 	e->obj = o;
 }
 
+/* Compact text doubles as a selectable tile without a flex box per cell. */
+static void tile(lv_obj_t *l, int color) {
+	if (color == FW89_C_ON_ACCENT) {
+		ui_set_bg(l, UI_C_ACCENT, LV_OPA_COVER);
+		lv_obj_set_style_radius(l, UI_RADIUS_L, 0);
+	} else {
+		lv_obj_set_style_bg_opa(l, LV_OPA_TRANSP, 0);
+	}
+}
+
 /* sized: the text's box has a width of its own. A box in a row that doesn't grow is as wide as
    what it holds, and a percentage of that would make the text as narrow as nothing (the field
    editors' columns of caret, value and caret). */
@@ -267,6 +277,12 @@ static void make_text(struct ui_el *e, lv_obj_t *parent, bool sized) {
 		        : e->flags & FW89_EL_END  ? LV_TEXT_ALIGN_RIGHT
 		                                  : LV_TEXT_ALIGN_LEFT,
 		        0);
+	}
+	if (e->flags & FW89_EL_COMPACT) {
+		lv_obj_set_style_pad_ver(l, 1, 0);
+		lv_obj_set_height(l, ui_line((enum ui_type)types[e->style]) + 2);
+		if (e->color == FW89_C_ON_ACCENT)
+			tile(l, e->color);
 	}
 	e->obj = l;
 }
@@ -446,6 +462,8 @@ void fw89_el_set_color(fw89_screen *s, fw89_el el, int color) {
 	e->color = (uint8_t)color;
 	if (!e->obj)
 		return;
+	if (e->kind == UI_EL_TEXT && (e->flags & FW89_EL_COMPACT))
+		tile(e->obj, color);
 	if (e->kind == UI_EL_TEXT || e->kind == UI_EL_ICON)
 		lv_obj_set_style_text_color(e->obj, ui_color(ui_sdk_color(color)), 0);
 	else if (e->kind == UI_EL_BAR)
