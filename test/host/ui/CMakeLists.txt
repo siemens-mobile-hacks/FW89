@@ -134,7 +134,7 @@ foreach(board el71 s75)
 	add_executable(${sname} runner.c ${FW89_UI_SOURCES} ${sdk_srcs}
 		"${FW89_ROOT}/apps/settings/settings.c" "${FW89_ROOT}/apps/settings/datetime.c"
 		"${FW89_ROOT}/apps/settings/bluetooth.c"
-		"${FW89_ROOT}/apps/about/about.c" "${lic}/fw89_licenses.c" ${ui_srcs_extra}
+		"${FW89_ROOT}/apps/about/about.c" "${FW89_ROOT}/apps/about/battery.c" "${lic}/fw89_licenses.c" ${ui_srcs_extra}
 		"${CMAKE_CURRENT_BINARY_DIR}/apps_table_settings.c" "${gen}/ui_tokens.h")
 	add_dependencies(${sname} fw89_build_info_${board})
 	set_target_properties(${sname} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
@@ -157,6 +157,11 @@ foreach(board el71 s75)
 		set_tests_properties(ui.bluetooth.${board} PROPERTIES ENVIRONMENT
 			"FW89_TEST_BT=1;ASAN_OPTIONS=detect_leaks=0:exitcode=99;UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1:exitcode=98")
 	endif()
+	add_test(NAME ui.history.${board} COMMAND ${sname} --walk "${FW89_ROOT}/test/ui/history.walk"
+		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix history-
+		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
+	set_tests_properties(ui.history.${board} PROPERTIES ENVIRONMENT
+		"ASAN_OPTIONS=detect_leaks=0:exitcode=99;UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1:exitcode=98")
 	add_test(NAME ui.settings.${board} COMMAND ${sname} --walk "${FW89_ROOT}/test/ui/settings.walk"
 		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix settings-
 		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
@@ -394,3 +399,10 @@ target_compile_options(test_t9_packages PRIVATE -g -O1 -UNDEBUG ${UI_WARNINGS} $
 target_link_options(test_t9_packages PRIVATE ${UI_SANITIZE})
 target_link_libraries(test_t9_packages PRIVATE fw89_text fw89_safefile Threads::Threads)
 add_test(NAME ui.test_t9_packages COMMAND test_t9_packages)
+
+add_executable(test_history test_history.c "${FW89_ROOT}/ui/sdk/history.c")
+target_include_directories(test_history PRIVATE "${FW89_ROOT}/ui/sdk" "${FW89_ROOT}/sdk/include")
+target_link_libraries(test_history PRIVATE fw89_safefile)
+target_compile_options(test_history PRIVATE ${UI_WARNINGS} ${UI_SANITIZE})
+target_link_options(test_history PRIVATE ${UI_SANITIZE})
+add_test(NAME ui.test_history COMMAND test_history)

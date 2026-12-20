@@ -70,6 +70,7 @@ set(FW89_UI_SOURCES
 	${FW89_UI_DIR}/widgets/mtline.c
 	${FW89_UI_DIR}/widgets/terminal.c
 	${FW89_UI_DIR}/sdk/sdk_ui.c
+	${FW89_UI_DIR}/sdk/history.c
 	${FW89_UI_DIR}/widgets/overlay.c
 	${FW89_UI_DIR}/widgets/panel.c
 	${FW89_UI_DIR}/widgets/row.c

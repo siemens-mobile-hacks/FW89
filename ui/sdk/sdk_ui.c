@@ -25,6 +25,8 @@
 #include <platform/lagtrace.h>
 #include <platform/logs.h>
 #include <platform/paths.h>
+#include <platform/power.h>
+#include <safefile/safefile.h>
 #include <platform/sgold_storage.h>
 #include <powerd/powerd.h>
 #include <settings/settings.h>
@@ -41,6 +43,7 @@
 
 #include "fw89_build.h"
 #include "sdk_port.h"
+#include "history.h"
 #include "ui/core.h"
 
 uint8_t ui_card_state = FW89_CARD_NONE;
@@ -374,8 +377,72 @@ static bool card_in(const struct bus_msg *m) {
 
 #define POWERD_TIMEOUT_MS 1000
 
+#define HISTORY_FILE FW89_VAR_LOGS "/battery-v1"
+static struct battery_log history;
+static uint32_t checkpoint_ms;
+static bool history_enabled;
+
+static void history_checkpoint(bool shutdown) {
+	if (!history_enabled || !history.data.count)
+		return;
+	uint32_t now = ui_ms();
+	if (!shutdown && now - checkpoint_ms < 3600000u)
+		return;
+	checkpoint_ms = now;
+	if (shutdown)
+		history_enabled = false;
+	battery_step(&history, now, history.activity, history.data.percent,
+	        history.data.valid ? history.data.mv : 0, history.data.external);
+	(void)fw89_battery_history();
+	int err = safefile_mkdirs(FW89_VAR_LOGS);
+	if (!err)
+		err = battery_save(&history, HISTORY_FILE, time(NULL));
+	if (err < 0)
+		printf("ui: battery history save failed %d\n", err);
+}
+
+static enum battery_activity activity(void) {
+	if (ui_call.st.state != FW89_CALL_NONE && ui_call.st.state != FW89_CALL_ENDED)
+		return BATTERY_CALL;
+	if (ui_status.playing > 0)
+		return BATTERY_AUDIO;
+	return ui_power.dark ? BATTERY_BACKGROUND : BATTERY_SCREEN;
+}
+
+/* Follow existing ticks and events. No timer to wake a sleeping handset. */
+void ui_history_tick(void) {
+	if (UI_SHELL_ONLY || !history.data.count)
+		return;
+	uint32_t now = ui_ms();
+	enum battery_activity mode = activity();
+	if (now - history.last_ms >= 30000 || history.activity != mode)
+		battery_step(&history, now, mode, history.data.percent,
+		        history.data.valid ? history.data.mv : 0, history.data.external);
+	history_checkpoint(false);
+}
+
+const struct battery_history *fw89_battery_history(void) {
+	if (!UI_SHELL_ONLY) {
+		struct cpu_snapshot cpu;
+		cpu_stats_snapshot(&cpu);
+		uint64_t idle = 0;
+		for (unsigned i = 0; i < CPU_LEVELS; i++)
+			idle += cpu.wait_us[i];
+		uint64_t total = cpu.now_us - cpu.since_us;
+		if (idle > total)
+			idle = total;
+		history.data.idle_seconds = history.prior_idle + idle / 1000000;
+		history.data.active_seconds = history.prior_active + (total - idle) / 1000000;
+	}
+	return &history.data;
+}
+
 /* notify: after start, with the screens built. */
 static void battery_in(const struct powerd_battery *b, bool notify) {
+	if (!UI_SHELL_ONLY)
+		battery_step(&history, ui_ms(), activity(), b->percent, b->mv,
+		        b->charging || b->charger == POWER_CHARGER_CHARGER ||
+		                b->charger == POWER_CHARGER_USB);
 	ui_power.mv = b->mv;
 	bool fault = b->charge == POWERD_CHARGE_FAULT && ui_power.charge != POWERD_CHARGE_FAULT;
 	bool charge_changed =
@@ -455,6 +522,7 @@ static bool powerd_in(const struct bus_msg *m) {
 		case POWERD_EVT_SHUTDOWN: {
 			struct powerd_shutdown sd;
 			memcpy(&sd, m->data, sizeof(sd));
+			history_checkpoint(true);
 			ui_power_shutdown_shown(sd.restart != 0);
 			return true;
 		}
@@ -548,12 +616,14 @@ int ui_power_charge_diag(struct powerd_charge_diag *d, struct powerd_charge_hist
 bool ui_power_off(void) {
 	if (!sdk_port_bus())
 		return false;
+	history_checkpoint(true);
 	return bus_send(sdk_port_bus(), BUS_EP_POWERD, POWERD_REQ_POWEROFF, NULL, 0) >= 0;
 }
 
 bool ui_power_restart(void) {
 	if (!sdk_port_bus())
 		return false;
+	history_checkpoint(true);
 	return bus_send(sdk_port_bus(), BUS_EP_POWERD, POWERD_REQ_RESTART, NULL, 0) >= 0;
 }
 
@@ -1326,6 +1396,15 @@ int ui_sys_command(int argc, char *argv[]) {
 
 void ui_sdk_start(struct bus *bus) {
 	sdk_port_init(bus);
+	if (!UI_SHELL_ONLY && bus) {
+		checkpoint_ms = ui_ms();
+		history_enabled = true;
+		if (battery_restore(&history, HISTORY_FILE, time(NULL), checkpoint_ms)) {
+#if FW89_DEBUG
+			printf("ui: battery history restored %u samples\n", history.data.count);
+#endif
+		}
+	}
 	if (bus) {
 		struct bus_msg reply;
 		if (bus_call(bus, BUS_EP_STORAGED, STORAGED_REQ_STATUS, NULL, 0, &reply, 2000) >= 0 &&
