@@ -14,6 +14,7 @@ PRESETS = {
     'el71-hq': (320, 25, 4, 'yuv420p', ['h263p', '-q:v', '4', '-bf', '0', '-mbd', 'rd',
                                       '-trellis', '1', '-cmp', 'satd', '-subcmp', 'satd',
                                       '-dia_size', '2']),
+    'el71-fast': (320, 25, 4, 'rgb555le', ['msvideo1']),
     'el71': (320, 8, 4, 'rgb555le', ['msvideo1']),
     'lite': (96, 8, 4, 'rgb555le', ['msvideo1']),
     'phone': (128, 10, 4, 'rgb555le', ['msvideo1']),
@@ -24,34 +25,35 @@ PRESETS = {
     'msvideo1': (320, 25, 4, 'rgb555le', ['msvideo1']),
 }
 
+PANEL_PRESETS = ('el71-hq', 'el71-h264', 'el71-fast')
+
 
 def convert(source, output, preset, audio=None, fps=None, no_rotate=False):
     side, default_fps, align, pix, codec = PRESETS[preset]
     if fps is None:
         fps = default_fps
     if audio is None:
-        audio = 'ima' if preset in ('lite', 'el71') else 'aac'
+        audio = 'ima' if preset in ('lite', 'el71', 'el71-fast') else 'aac'
     sound = ['aac', '-b:a', '48k'] if audio == 'aac' else ['adpcm_ima_wav']
 
     # Use display aspect after autorotation, including non-square source pixels.
     def dimension(limit, bound):
         return f"'max({align},round(min({limit},{bound})/{align})*{align})'"
 
-    panel = preset in ('el71-hq', 'el71-h264')
+    panel = preset in PANEL_PRESETS
     qvga = preset == 'el71' or panel
     height = 240 if qvga else side
     width_expr = dimension(side, f'{height}*dar')
     height_expr = dimension(height, f'{side}/dar')
     scale = f'scale={width_expr}:{height_expr}:flags=lanczos'
     pad = ',pad=320:240:(ow-iw)/2:(oh-ih)/2' if qvga else ''
-    # Match the player's counter-clockwise turn so the native 4:2:0 path
-    # can read consecutive rows and send them straight to the panel.
+    # Match the player's counter-clockwise turn so it can read consecutive rows.
     turn = ',transpose=cclock' if panel and not no_rotate else ''
     filters = f'fps={fps},{scale},setsar=1{pad}{turn},format={pix}'
     # At higher frame rates give the phone frequent clean restart points.
     # Keep one-second groups for the slower, less demanding encodes.
     gop = fps
-    if fps > 12 and panel:
+    if fps > 12 and preset in ('el71-hq', 'el71-h264'):
         gop = 8 if preset == 'el71-hq' else 5
     subprocess.run(['ffmpeg', '-nostdin', '-n', '-hide_banner', '-loglevel', 'error',
                     '-i', str(source.resolve()), '-map', '0:V:0', '-map', '0:a:0?',
@@ -66,15 +68,15 @@ def main():
     parser.add_argument('output', type=Path, help='new .mkv file')
     parser.add_argument('--preset', choices=PRESETS, default='mpeg4',
                         help='el71-h264 uses Baseline at 12 fps, el71-hq uses H.263+ at 25 fps, '
-                             'el71 uses MS Video 1 at 8 fps')
+                             'el71-fast uses MS Video 1 at 25 fps, el71 at 8 fps')
     parser.add_argument('--no-rotate', action='store_true',
-                        help='keep el71-hq or el71-h264 in landscape (320x240) for desktop viewing')
+                        help='keep panel presets in landscape (320x240) for desktop viewing')
     parser.add_argument('--fps', type=int, help='override output frame rate (1 to 30)')
     parser.add_argument('--audio', choices=('aac', 'ima'),
-                        help='override mono audio (lite and el71 use IMA ADPCM, others use AAC)')
+                        help='override mono audio (lite, el71 and el71-fast use IMA ADPCM, others use AAC)')
     args = parser.parse_args()
-    if args.no_rotate and args.preset not in ('el71-hq', 'el71-h264'):
-        parser.error('--no-rotate requires --preset el71-hq or el71-h264')
+    if args.no_rotate and args.preset not in PANEL_PRESETS:
+        parser.error('--no-rotate requires --preset el71-hq, el71-h264 or el71-fast')
     if args.fps is not None and not 1 <= args.fps <= 30:
         parser.error('fps must be between 1 and 30')
     if args.output.suffix.lower() != '.mkv':

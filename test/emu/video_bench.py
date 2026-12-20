@@ -3,7 +3,7 @@
 """Video playback benchmark in the emulator (doc/video.md, "Benchmark set").
 
   test/emu/video_bench.py --board el71|s75 [--name N] [--no-build] [--clips A,B,...]
-                          [--speed-set | --phone-set | --el71-set | --el71-hq | --el71-h264]
+                          [--speed-set | --phone-set | --el71-set | --el71-fast | --el71-hq | --el71-h264]
                           [--full] [--compact] [--smooth] [--direct] [--profile] [--interval S] [--top N] [--json OUT]
                           [--no-memory-timing] [--dsp-decoders N] [--list]
 
@@ -28,6 +28,7 @@ The PC is the one QEMU last stored, so it is resolved to functions only (doc/vid
 --speed-set uses the matched 320 and 160 wide clips from doc/spikes/2026-12-19-video-speed.md.
 --phone-set compares small Microsoft Video 1 encodes with mono AAC and IMA ADPCM.
 --el71-set converts the same HEVC input to 320x240 at several rates. Use with --full.
+--el71-fast compares native and phone-rotated MS Video 1 at 25 fps with IMA and AAC.
 --el71-hq compares H.263+ at 25 fps with and without pre-rotation, then at lower rates.
 --el71-h264 compares panel-oriented H.264 at 12, 25, 15, 10 and 8 fps. Use with --full.
 --clips ms-audio.mkv raises the MS Video 1 data rate after 61 seconds. Use --timeout 320.
@@ -129,11 +130,15 @@ for width, rate in [(128, 10), (96, 8)]:
 
 
 EL71_CLIPS = {f'el71-{rate}.mkv': rate for rate in (12, 10, 8, 6)}
+FAST_CLIPS = {'fast-ima.mkv': [], 'fast-ima-landscape.mkv': ['--no-rotate'],
+              'fast-aac.mkv': ['--audio', 'aac'],
+              'fast-aac-landscape.mkv': ['--audio', 'aac', '--no-rotate']}
 HQ_CLIPS = {'hq-landscape.mkv': ['--no-rotate'], 'hq-25.mkv': [],
             'hq-20.mkv': ['--fps', '20'], 'hq-15.mkv': ['--fps', '15']}
 AVC_CLIPS = {f'EL71-AVC-{rate}.mkv': [] if rate == 12 else ['--fps', str(rate)]
              for rate in (12, 25, 15, 10, 8)}
 CONVERTED = {**{name: ['el71', '--fps', str(rate)] for name, rate in EL71_CLIPS.items()},
+             **{name: ['el71-fast', *options] for name, options in FAST_CLIPS.items()},
              **{name: ['el71-hq', *options] for name, options in HQ_CLIPS.items()},
              **{name: ['el71-h264', *options] for name, options in AVC_CLIPS.items()}}
 
@@ -325,6 +330,7 @@ def main():
     group.add_argument('--speed-set', action='store_true', help='use matched clips at two resolutions')
     group.add_argument('--phone-set', action='store_true', help='compare small clips for slow phones')
     group.add_argument('--el71-set', action='store_true', help='compare 320x240 frame rates')
+    group.add_argument('--el71-fast', action='store_true', help='compare full-screen MS Video 1 encodes')
     group.add_argument('--el71-hq', action='store_true', help='compare full-screen H.263+ encodes')
     group.add_argument('--el71-h264', action='store_true', help='compare full-screen H.264 encodes')
     p.add_argument('--full', action='store_true', help='play in full screen')
@@ -346,6 +352,8 @@ def main():
     clips = PHONE_CLIPS if a.phone_set else SPEED_CLIPS if a.speed_set else CLIPS
     if a.el71_set:
         clips = EL71_CLIPS
+    if a.el71_fast:
+        clips = FAST_CLIPS
     if a.el71_hq:
         clips = HQ_CLIPS
     if a.el71_h264:

@@ -258,7 +258,7 @@ class Engine(unittest.TestCase):
                                   ('mjpeg', 90, 160, 25), ('msvideo1', 180, 320, 25),
                                   ('phone', 72, 128, 10), ('lite', 56, 96, 8),
                                   ('el71', 320, 240, 8), ('el71-hq', 240, 320, 25),
-                                  ('el71-h264', 240, 320, 12)]:
+                                  ('el71-fast', 240, 320, 25), ('el71-h264', 240, 320, 12)]:
             with self.subTest(preset=preset):
                 out = WORK / f'portrait-{preset}.mkv'
                 out.unlink(missing_ok=True)
@@ -289,26 +289,33 @@ class Engine(unittest.TestCase):
         _, full = self.frames(out, 240, 320, 1)
         np.testing.assert_array_equal(full, np.rot90(got, axes=(1, 2)))
 
+    def test_el71_fast(self):
+        self.check_landscape('el71-fast', 'MS Video 1')
+
     def test_el71_hq(self):
-        source = WORK / 'wide-hq.mkv'
+        self.check_landscape('el71-hq', 'H.263')
+
+    def check_landscape(self, preset, codec):
+        source = WORK / f'wide-{preset}.mkv'
         # A white left half becomes the bottom half when turned counter-clockwise.
         ffmpeg('-f', 'lavfi', '-i', 'color=black:size=320x180:rate=25:duration=1',
                '-vf', 'drawbox=0:0:160:180:white:fill', '-threads:v', '1', '-c:v', 'mpeg4',
                '-an', str(source))
         convert = Path(__file__).resolve().parents[3] / 'tools/video/convert.py'
         for turn in (True, False):
-            out = WORK / f'wide-hq-{turn}.mkv'
+            out = WORK / f'wide-{preset}-{turn}.mkv'
             out.unlink(missing_ok=True)
-            cmd = [sys.executable, convert, source, out, '--preset', 'el71-hq']
+            cmd = [sys.executable, convert, source, out, '--preset', preset]
             subprocess.run(cmd + ([] if turn else ['--no-rotate']), check=True)
             kv, got = self.frames(out)
-            self.assertEqual(kv['video'], 'H.263')
+            self.assertEqual(kv['video'], codec)
             self.assertEqual(got.shape, (25, 320, 240, 3) if turn else (25, 240, 320, 3))
-            probe = json.loads(subprocess.check_output([
-                'ffprobe', '-v', 'error', '-select_streams', 'v:0', '-of', 'json',
-                '-show_entries', 'frame=key_frame', out]))
-            self.assertEqual([i for i, f in enumerate(probe['frames']) if f['key_frame']],
-                             [0, 8, 16, 24])
+            if preset == 'el71-hq':
+                probe = json.loads(subprocess.check_output([
+                    'ffprobe', '-v', 'error', '-select_streams', 'v:0', '-of', 'json',
+                    '-show_entries', 'frame=key_frame', out]))
+                self.assertEqual([i for i, f in enumerate(probe['frames']) if f['key_frame']],
+                                 [0, 8, 16, 24])
             if not turn:
                 got = np.rot90(got, axes=(1, 2))
             self.assertLess(got[:, :, :28].max(), 15)
@@ -367,6 +374,7 @@ class Engine(unittest.TestCase):
         for preset, opt, codec in [('phone', None, 'AAC'), ('phone', 'ima', 'ADPCM'),
                                    ('lite', None, 'ADPCM'), ('lite', 'aac', 'AAC'),
                                    ('el71', None, 'ADPCM'), ('el71-hq', None, 'AAC'),
+                                   ('el71-fast', None, 'ADPCM'), ('el71-fast', 'aac', 'AAC'),
                                    ('el71-h264', None, 'AAC')]:
             with self.subTest(preset=preset, audio=opt):
                 out = WORK / f'{preset}-{opt}.mkv'
@@ -376,7 +384,7 @@ class Engine(unittest.TestCase):
                 kv, got = self.frames(out)
                 expected = {'lite': (8, 72, 96, 3), 'phone': (10, 96, 128, 3),
                             'el71': (8, 240, 320, 3), 'el71-hq': (25, 320, 240, 3),
-                            'el71-h264': (12, 320, 240, 3)}[preset]
+                            'el71-fast': (25, 320, 240, 3), 'el71-h264': (12, 320, 240, 3)}[preset]
                 self.assertEqual(got.shape, expected)
                 self.assertEqual(kv['sound'], '1')
                 self.assertEqual(kv['audio'], codec)
