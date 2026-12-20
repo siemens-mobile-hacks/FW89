@@ -73,7 +73,7 @@ key camera
 expect camera/viewfinder
 key soft_left
 expect camera/settings
-shot settings-640
+shot settings-kept
 key soft_right
 expect camera/viewfinder
 key soft_right
