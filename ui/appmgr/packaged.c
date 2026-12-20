@@ -43,3 +43,4 @@ STUB(date_calc, FW89_ICON_CALENDAR_BLANK, NULL, false, NULL);
 STUB(stopwatch, FW89_ICON_CLOCK, NULL, false, NULL);
 STUB(countdown, FW89_ICON_TIMER, NULL, false, NULL);
 STUB(world_time, FW89_ICON_GLOBE, NULL, false, NULL);
+STUB(gallery, FW89_ICON_FILE_IMAGE, NULL, false, NULL);

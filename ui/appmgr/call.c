@@ -13,6 +13,7 @@
 #include <string.h>
 
 #include <fw89/bus.h>
+#include <fw89/system/speed.h>
 
 #include "ui/core.h"
 
@@ -385,6 +386,22 @@ static bool dial_key(fw89_screen *s, const struct fw89_key *k) {
 	int d = fw89_key_digit(k);
 	size_t n = strlen(dial_number);
 
+	if (!UI_SHELL_ONLY && k->type == FW89_KEY_LONG && d > 0 && n == 1 && dial_number[0] == '0' + d) {
+		char number[FW89_NUMBER_MAX + 1];
+		if (speed_read(d, number)) {
+			ui_toast_show(ui_tr("tools.failed"), FW89_ICON_WARNING);
+		} else if (number[0]) {
+			strcpy(dial_number, number);
+			dial_typed();
+			dial_now();
+		} else {
+			char digit[] = {dial_number[0], 0};
+			dial_forget();
+			if (fw89_app_start("speeddial", digit))
+				ui_show_front();
+		}
+		return true;
+	}
 	if (k->type == FW89_KEY_LONG && d == 0) {
 		/* PRESS already entered 0, including when it opened the dialler. */
 		if (n == 1 && dial_number[0] == '0') {

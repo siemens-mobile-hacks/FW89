@@ -57,7 +57,7 @@ fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table.c" uidemo hello devel
 	browser messages terminal j2me music files settings about simmenu cellmon camera)
 fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_settings.c" settings about)
 fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_browser.c" browser)
-fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_pictures.c" pictures)
+fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_pictures.c" pictures speeddial)
 fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_video.c" video)
 fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_viewer.c" viewer)
 fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_terminal.c" terminal)
@@ -239,7 +239,7 @@ foreach(board el71 s75)
 	# The picture viewer (apps/pictures) on the pictures in test/ui/pictures ("{root}").
 	set(pname ui_pictures_${board})
 	add_executable(${pname} runner.c ${FW89_UI_SOURCES} ${sdk_srcs}
-		"${FW89_ROOT}/apps/pictures/pictures.c" ${ui_srcs_extra}
+		"${FW89_ROOT}/apps/pictures/pictures.c" "${FW89_ROOT}/apps/speeddial/speeddial.c" ${ui_srcs_extra}
 		"${CMAKE_CURRENT_BINARY_DIR}/apps_table_pictures.c" "${gen}/ui_tokens.h")
 	add_dependencies(${pname} fw89_build_info_${board})
 	set_target_properties(${pname} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
@@ -249,6 +249,10 @@ foreach(board el71 s75)
 	target_link_options(${pname} PRIVATE ${UI_SANITIZE})
 	target_link_libraries(${pname} PRIVATE ui_host_assets_${board} ui_host_lvgl ui_host_png
 		${ui_link})
+	add_test(NAME ui.speed.${board} COMMAND ${pname} --walk "${FW89_ROOT}/test/ui/speed.walk"
+		--out "${CMAKE_CURRENT_BINARY_DIR}/speed-${board}")
+	set_tests_properties(ui.speed.${board} PROPERTIES ENVIRONMENT
+		"ASAN_OPTIONS=detect_leaks=0:exitcode=99;UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1:exitcode=98")
 	add_test(NAME ui.pictures.${board} COMMAND ${pname} --walk "${FW89_ROOT}/test/ui/pictures.walk"
 		--root "${FW89_ROOT}" --out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix pictures-
 		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")

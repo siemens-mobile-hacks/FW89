@@ -220,6 +220,45 @@ On the S75, Camera opens from key 4 or the camera key. Capture is unavailable
 until FW89 supports the W2182 camera bridge. Quality and File format can be saved
 now. The S68 has no camera and leaves this position empty.
 
+### Speed dial
+
+Hold a digit from 1 to 9 on the idle screen or as the first digit of an empty
+dialler. An empty slot opens the number editor. Saving a number assigns the
+key without making a call. Holding an assigned key calls the number through
+the normal dialler. Holding 0 still enters +. A long press after another
+digit leaves the typed number alone.
+
+In Other → Speed dial, press a digit or choose its row to assign, edit or
+clear the number. Clearing requires confirmation. Slots accept digits and
+an optional leading +, up to 32 characters. Each slot has its own checked
+file in `/data/fw89var/apps/speeddial.N`.
+
+### Screenshots
+
+Open the task switcher and press * to save the screen you left. The shortcut
+also works with no running apps. It always captures the screen from before
+opening the switcher, regardless of the highlighted card. Back discards the
+temporary copy. System prompts and the keypad lock block the shortcut.
+
+The worker saves a full-resolution RGB565 BMP in `/card/Screenshots` when
+a card is mounted, otherwise in `/data/Screenshots`. The name includes the
+local date, minute and a sequence number. The file appears after the write
+finishes. A screenshot takes 153,666 bytes at 240×320 or 46,530 at 132×176.
+
+### Gallery
+
+Other → Gallery is a preinstalled, removable package. It searches Pictures,
+DCIM, Images and Screenshots on the phone and mounted card, including two
+levels of subfolders. The newest 512 pictures appear first, nine per page.
+A + after the total indicates a partial list. Options filters the list to
+Photos (Pictures and DCIM) or Screenshots. Choose Refresh to pick up new files.
+
+Use the arrow keys to browse and centre to open the selection in Pictures.
+Back returns to the same position. Removing Pictures leaves the thumbnail
+grid available. A diagonal mark indicates an unreadable image. Scanning
+and decoding run on a worker below the UI priority. The index and current
+page live in memory only.
+
 ### Organizer apps
 
 Open **Menu → Other**. Installed firmware includes eight independently removable
