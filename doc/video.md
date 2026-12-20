@@ -9,11 +9,12 @@ screens are in [ui/README.md](ui/README.md), "Video". The survey that chose FFmp
 
 ### Full resolution on EL71
 
-For a detailed landscape picture at 25 fps, start with **el71-hq**. On a
-computer with FFmpeg installed, run
+For a detailed landscape picture, use **el71-hq**. On a real EL71 start
+with a reduced frame rate and IMA ADPCM audio. On a computer with FFmpeg
+installed, run
 
 ```sh
-python3 tools/video/convert.py --preset el71-hq input.mp4 el71-hq.mkv
+python3 tools/video/convert.py --preset el71-hq --fps 10 --audio ima input.mp4 el71-hq.mkv
 ```
 
 The converter fits the picture into 320 × 240 with black borders as needed,
@@ -27,12 +28,42 @@ with the keypad on the left. Choose **Options → Start full screen** to do
 this automatically on later opens. Use Full detail, leave Compact view off
 and hide the technical overlay (`*`) for direct LCD transfers.
 
-The preset uses H.263+ with no B-frames and 48 kbit/s mono AAC. The encoder
+The preset defaults to H.263+ at 25 fps with no B-frames and 48 kbit/s
+mono AAC. Above 12 fps the converter now puts a key frame at least every
+eight pictures so a slow decoder can resume sooner. At 25 fps that gives
+a restart point every 320 ms. Reconvert older files to get the shorter
+interval. The [decoder improvements](spikes/2026-12-20-h263.md) also
+apply to existing files. The command above avoids AAC synthesis and gives the phone
+100 ms per picture. It still uses the phone's PCM output. The encoder
 spends extra time choosing motion vectors and quantizing detail on the
 computer. A source below 25 fps cannot gain new motion detail this way.
 The [emulator measurements](spikes/2026-12-19-video-speed.md#higher-quality-el71-playback)
-approach 25 fps but leave little spare CPU. Try `--fps 20`, `--fps 15` or
-`--fps 12` with a fresh output name if playback stutters on hardware.
+approach 25 fps but leave little spare CPU. The [EL71 handset log](spikes/2026-12-20-video-audio.md)
+showed 3.33 to 9.61 displayed fps at the default settings. The 10 fps
+command is a starting point for testing. Its sustained rate on the phone
+remains unverified.
+
+### Full-resolution H.264 on EL71
+
+For H.264 output use the panel layout above with the Baseline preset.
+
+```sh
+python3 tools/video/convert.py --preset el71-h264 input.mp4 el71-avc.mkv
+```
+
+The default is 12 fps. It uses a single reference, integer-pixel motion
+search, no B-frames and no in-loop deblocking. The encoder trades some
+compression efficiency and smoothness at block edges for less decoding
+work. Use `--no-rotate` for a landscape file shared with desktop players.
+The existing `h264` preset keeps its smaller 160-pixel long side.
+
+At 12 fps and below, keyframes are one second apart. Above 12 fps the
+converter inserts a key every five frames to shorten jumps when playback
+falls behind. On the EL71 emulator, `--fps 25` displayed about 13 fps,
+with uneven motion. The default displayed almost all frames. Try
+`--fps 10` or `--fps 8` on slower hardware. For the highest measured
+full-screen rate, keep using `el71-hq` with H.263+.
+See the [H.264 measurements](spikes/2026-12-19-h264-arm.md).
 
 ### Lower CPU use at full resolution
 
@@ -240,6 +271,11 @@ stereo or mono to more channels, then the file's default track.
   screen with `#`. At EOF, on failure or when leaving a playing clip (including
   short Left or Right), the serial console automatically prints one summary.
   It identifies the codec, dimensions and nominal frame rate without a filename.
+  The preceding `video timing` line includes `audio_underruns`. It counts
+  output blocks audiod could not fill on this track during playback,
+  sampled every 200 ms. A short gap after the last poll can go uncounted.
+  This counter measures the audio service's ring. The separate DSP PCM
+  counter covers a later stage.
   For example, an EL71 emulator run gave
 
   ```text
@@ -295,11 +331,13 @@ On the RAM-booted EL71 the owner saw several seconds of slow motion followed by 
 at about 3 displayed frames/s. With long or unknown intervals between key frames, the old
 player showed a decoded picture every 100 ms even if it was seconds behind the audio.
 H.264, HEVC, VP8 and MJPEG use these rules (D77). MPEG-4 Part 2,
-DivX 3, MS MPEG-4 v2, H.263, Sorenson and Theora switch to them when recovery
+DivX 3, MS MPEG-4 v2, H.263, Sorenson, Microsoft Video 1 and Theora switch to them when recovery
 requires it. The switch needs no reordered pictures, two consecutive
 pictures more than 120 ms late, and a measured average decode time longer than the
-frame interval. This keeps a brief stall in the UI from immediately changing how
-the decoder handles a clip. With no frame rate, the original policy stays active.
+frame interval. These conditions keep a brief UI stall from changing how the
+decoder handles a clip. Microsoft Video 1 must also have measured keys at
+most two seconds apart. Its first timely key restores normal in-place updates
+after a stall. With no frame rate, the original policy stays active.
 A seek clears the measurements and restores the starting policy.
 
 1. Past 20 ms late, ask FFmpeg to skip pictures that no later picture needs. A B-frame can
@@ -311,7 +349,11 @@ A seek clears the measurements and restores the starting policy.
    for the decoder's reorder depth. When already skipping the loop filter, it budgets another
    decode to avoid missing a key by starting the current packet. MJPEG needs just
    one decode per picture and can switch packets without flushing the decoder. The usual
-   lead cap is 500 ms. While waiting for a restart, heavily overloaded H.264
+   lead cap is 500 ms. Once a chain is abandoned, H.263 and H.264 without
+   reordering can start the next key up to three measured picture times
+   early within that cap. The player can decode the next reference during the wait for the
+   key's presentation time. While waiting for a restart, heavily overloaded
+   H.264 with a reorder depth of at least two
    can start up to 850 ms early with keys at least one second apart.
    The engine waits for presentation time before displaying an early picture.
    While skipping the loop filter it tries to keep 16 video packets queued within the

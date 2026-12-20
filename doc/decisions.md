@@ -2352,8 +2352,22 @@ For high-quality landscape playback, the opt-in `el71-hq` converter moves the
 quarter turn to the computer and encodes H.263+ with mono AAC. The resulting
 240 × 320 file uses native 4:2:0 row packing at full detail. Keep `--no-rotate`
 available for files shared with desktop players. For Microsoft Video 1 with
-locally decoded audio, limit PCM read-ahead on fast decodes while retaining
-the existing in-place decoder's frame recovery rules.
+locally decoded audio, limit PCM read-ahead on fast decodes. Allow clock
+recovery on sustained overload with frequent keys. Resume in-place updates
+at the first timely key after a stall. If the video queue fills before AAC
+startup, three complete access units framed by the player suffice to open
+the feed. A buffered audio read can return once the requested bytes arrive,
+even when the remaining read-ahead capacity is empty. See the
+[EL71 audio stall measurements](spikes/2026-12-20-video-audio.md).
+For H.263 and H.264 without frame reordering, use up to three estimated decode
+intervals within the 500 ms cap after abandoning a prediction chain.
+Use any remaining wait before presenting the key to start its next
+reference. At rates above 12 fps, `el71-hq` inserts a key at least every
+eight pictures. This trades some space for shorter interruptions when
+the phone falls behind. See [H.263 measurements](spikes/2026-12-20-h263.md).
+The optional `el71-h264` converter targets the full panel at
+12 fps, with short groups of pictures for higher rates.
+See [H.264 on ARM926](spikes/2026-12-19-h264-arm.md).
 See [measurements and tradeoffs](spikes/2026-12-19-video-speed.md).
 
 **Memory** (owner, 2026-12-11: a tighter estimate, so that more videos open instead of "Video too
@@ -5746,6 +5760,15 @@ Measured (`test/emu/camera_record_test.py`, test pattern, preview every 4th pict
 Motion JPEG costs more ARM time than PacketVideo's MPEG-4 on this scene (every picture is a full intra frame) and its files are 8–16 times larger. It is offered for compatibility (any player, frame-exact editing), not speed.
 
 - **Save location:** one folder for photos and videos, as the stock has one storage choice for both (doc/hw/camera-stock.md, "Video recording"). It is chosen in the folder picker (`fw89_folder_pick`, SDK 0.55, doc/ui/README.md "Folder picker"), which can make a new folder; *Default* keeps Pictures and Videos on the card while it is in, else on the phone. A chosen folder that is missing (deleted, or on the card while it is out) is not made again: the photo or video goes to the default folder and the Camera says *Folder missing*. Numbers go on per folder.
+
+*Amended 2026-12-20 (owner: "is there a better recording codec than MPEG-4 Part 2? Switch only if one clearly wins on the handset estimate").* **No: MPEG-4 Part 2 with PacketVideo's encoder stays,** and Motion JPEG in AVI stays the compatibility option. Nothing was added to the image. Full results: [doc/spikes/2026-12-20-recording-codecs.md](spikes/2026-12-20-recording-codecs.md); harness: `tools/video/reccodecs/`.
+
+- **Method:** seven 15 frames/s sequences (the test pattern, camera-bench's scenes, sensor noise on a still, Xiph's akiyo, foreman and mobile) at 176 × 144 and 320 × 240; bit rate at MPEG-4's PSNR and SSIM at the recorder's quantiser; ARM926 instructions per frame under qemu-arm, plus emulator times from `camera-bench` for PacketVideo's H.264.
+- **PacketVideo's H.264 encoder** (Apache-2.0, AOSP until 2017): files 14–19 % smaller for 2.6–2.9 times MPEG-4's encoder time (emulator, 176 × 144: P frames 77–81 ms against 26–33). In the recorder loop that is about 2.2–2.9 frames/s on the handset at 176 × 144 instead of 4.3–5.7. With quarter-pel it saves about a third, at 5 times the time. FW89's player shows H.264 at 320 × 240 at only about 3 frames/s.
+- **Intra-only H.264:** 5 times MPEG-4's bits and 4–8 times its work. **No motion search** (MPEG-4 or H.264): at most 10 % fewer instructions on still content, 2–17 times the bits on any pan.
+- **VP8** (libvpx, BSD): 3.3–3.7 times the work for equal files, 7–9 times for a third smaller files. It needs 1.3–2.9 MB of RAM and a WebM muxer. **minih264e:** about MPEG-4's file size on natural content at three times the work.
+- **No copyleft encoder** was proposed; the first amendment's finding on x264 and FFmpeg's encoders stands.
+- **Through the camera** (since emulator dd0ab6e4fe: `siemens-el71+ov9650`, `--camera video:` foreman and mobile, `tools/video/reccodecs/record_camera.py`): MPEG-4 records 4.2–4.6 frames/s at 176 × 144 and 2.5–3.0 at 320 × 240 in the emulator, busy 99 %, and Motion JPEG about the same. A picture costs about 160 ms more than from the test pattern, so the capture path, not the encoder (about 40 ms), sets the rate there. Whether the handset's capture costs the same is unknown; it is the place to look for a faster recorder.
 
 ## D141. The battery level follows the battery: the stock's average and measurement, rested readings correct the offsets (amends D45)
 

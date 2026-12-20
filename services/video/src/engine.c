@@ -110,7 +110,7 @@ struct measurement {
 	struct video_stats before, total;
 	int64_t start, ms;
 	uint32_t seq, final_seq, copied, vuy, rgb, segments;
-	uint32_t late, very_late;
+	uint32_t late, very_late, audio_underruns;
 	int64_t max_late, key_gap, decode_ms;
 	bool running;
 };
@@ -206,10 +206,11 @@ struct video {
 		bool have_start;  /* start_ms is the first sound's time */
 		int64_t start_ms;
 		uint8_t adts[7];
-		uint8_t flac_packets; /* up to three for startup, even during silence */
+		uint8_t startup_packets; /* complete FLAC frames or AAC access units, capped at three */
 		struct audiod_feed *feed;
 		bool started, failed, done;
 		uint32_t track;
+		uint32_t underruns; /* audiod's cumulative count at the previous status poll */
 		int64_t offset_ms; /* media ms = audiod's position + this (a start before 0) */
 		uint32_t rate;
 		uint8_t ch;
@@ -323,11 +324,11 @@ static void measure_finish(struct video *v) {
 	pthread_mutex_unlock(&bench_lock);
 #endif
 	printf("video timing: screen=%dx%d audio=%s hz=%u channels=%u key_ms=%lld "
-	       "decode_ms=%lld late=%u very_late=%u max_late_ms=%lld\n",
+	       "decode_ms=%lld late=%u very_late=%u max_late_ms=%lld audio_underruns=%u\n",
 	        v->cfg.screen_w, v->cfg.screen_h, v->info.audio[0] ? v->info.audio : "none",
 	        (unsigned)v->info.audio_rate, (unsigned)v->info.audio_channels,
 	        (long long)m->key_gap, (long long)m->decode_ms, (unsigned)m->late,
-	        (unsigned)m->very_late, (long long)m->max_late);
+	        (unsigned)m->very_late, (long long)m->max_late, (unsigned)m->audio_underruns);
 	printf("video summary: %s %s %dx%d@%u.%02u ms=%lld segments=%u decoded=%u shown=%u "
 	       "dropped=%u skipped=%u ui=%u copied=%u direct=%u vuy=%u rgb=%u "
 	       "shown_fps=%u.%02u ui_fps=%u.%02u direct_fps=%u.%02u\n",
@@ -903,8 +904,10 @@ static bool audio_accept(struct video *v, const AVPacket *p) {
 	if (!v->a.feed && !feed_open(v))
 		return false;
 	int r = audiod_feed_put(v->a.feed, h, hl, p->data, (size_t)p->size);
-	if (!r && v->a.kind == A_FLAC && v->a.flac_packets < 3)
-		v->a.flac_packets++;
+	/* Only count AAC packets that we framed ourselves. A packet from
+	   an existing ADTS stream need not contain a complete access unit. */
+	if (!r && (v->a.kind == A_FLAC || (v->a.kind == A_AAC && hl)) && v->a.startup_packets < 3)
+		v->a.startup_packets++;
 	return r != -EAGAIN;
 }
 
@@ -935,12 +938,21 @@ static void audio_flush(struct video *v) {
 	}
 }
 
+static bool video_queue_full(const struct video *v) {
+	return v->vq.bytes >= v->vq_max || v->vq.n >= Q_MAX_PKTS - 1;
+}
+
 /* Opens the feed's track in audiod once it holds enough to decode from. */
 static void audio_start(struct video *v) {
 	if (!v->a.feed || v->a.started || v->a.failed)
 		return;
-	if (!v->eof && v->a.flac_packets < 3 && audiod_feed_queued(v->a.feed) < FEED_TARGET / 2)
-		return;
+	if (!v->eof && audiod_feed_queued(v->a.feed) < FEED_TARGET / 2) {
+		/* The video queue can fill before we collect 16 KiB of sound.
+		   Starting late would let the picture run ahead, then
+		   freeze. AAC probes up to three complete access units. */
+		if (v->a.startup_packets < 3 || (v->a.kind != A_FLAC && !video_queue_full(v)))
+			return;
+	}
 	if (v->eof && !v->aq.n && !v->a.pend_len)
 		audiod_feed_end(v->a.feed);
 	struct audiod_msg m;
@@ -958,6 +970,7 @@ static void audio_start(struct video *v) {
 	}
 	v->a.started = true;
 	v->a.track = st.track;
+	v->a.underruns = st.underruns;
 	v->aclk_t = now_ms();
 	v->last_status_t = 0;
 }
@@ -974,7 +987,7 @@ static void audio_stop(struct video *v) {
 	audiod_feed_unref(v->a.feed);
 	v->a.feed = NULL;
 	v->a.started = v->a.done = v->a.have_start = false;
-	v->a.flac_packets = 0;
+	v->a.startup_packets = 0;
 	v->a.pcm_frames = 0;
 	v->a.pend_len = v->a.pend_at = 0;
 	v->aclk_valid = false;
@@ -1001,6 +1014,13 @@ static void audio_poll(struct video *v) {
 		clock_set_system(v, asked_at);
 		audio_fail(v);
 		return;
+	}
+	if (st.underruns != v->a.underruns) {
+		pthread_mutex_lock(&v->mu);
+		if (v->measure.running)
+			v->measure.audio_underruns += st.underruns - v->a.underruns;
+		pthread_mutex_unlock(&v->mu);
+		v->a.underruns = st.underruns;
 	}
 	if (st.state != AUDIOD_PLAYING) {
 		if (v->playing && v->eof && v->a.feed && !audiod_feed_queued(v->a.feed)) {
@@ -1033,6 +1053,7 @@ static bool adaptive_pacing(const struct video *v) {
 		case AV_CODEC_ID_H263:
 		case AV_CODEC_ID_FLV1:
 		case AV_CODEC_ID_THEORA:
+		case AV_CODEC_ID_MSVIDEO1:
 			return !v->vc->has_b_frames;
 		default:
 			return false;
@@ -1058,10 +1079,11 @@ static bool early_restart(const struct video *v) {
 	return v->lag == 3 && slow_h264_reorder(v);
 }
 
-/* Microsoft Video 1 also benefits from bounding the PCM read-ahead, but
-   keeps its ordinary frame recovery policy for in-place updates. */
-static bool pace_pcm_codec(const struct video *v) {
-	return adaptive_pacing(v) || (v->vc->codec_id == AV_CODEC_ID_MSVIDEO1 && v->a.kind == A_PCM);
+/* A key with no delayed output can be held while decoding its first
+   reference. Restrict this to codecs with verified restart points. */
+static bool direct_restart(const struct video *v) {
+	return !v->vc->has_b_frames &&
+	       (v->vc->codec_id == AV_CODEC_ID_H264 || v->vc->codec_id == AV_CODEC_ID_H263);
 }
 
 /* Video and local sound decoding share one thread. If video alone uses
@@ -1070,15 +1092,14 @@ static bool pace_pcm_codec(const struct video *v) {
 static bool pace_pcm(const struct video *v) {
 	return v->a.kind == A_PCM && v->a.started && v->a.rate && !v->a.failed &&
 	       !v->a.done && v->playing && !v->preroll && !v->cfg.every_frame &&
-	       !v->video_done && !v->overloaded && pace_pcm_codec(v) && v->info.fps_x100 &&
+	       !v->video_done && !v->overloaded && adaptive_pacing(v) && v->info.fps_x100 &&
 	       v->decode_ms * v->info.fps_x100 < 65000;
 }
 
 static bool want_more(struct video *v) {
 	if (v->eof)
 		return false;
-	if (v->vq.bytes >= v->vq_max || v->vq.n >= Q_MAX_PKTS - 1 || v->aq.bytes >= v->aq_max ||
-	        v->aq.n >= Q_MAX_PKTS - 1)
+	if (video_queue_full(v) || v->aq.bytes >= v->aq_max || v->aq.n >= Q_MAX_PKTS - 1)
 		return false;
 	if (v->vq.n < 2)
 		return true;
@@ -1280,6 +1301,7 @@ static void adjust_lag(struct video *v, int64_t late) {
 	/* Switch only if consecutive pictures arrive late and decoding alone
 	   exceeds the frame interval. fps_x100 is in hundredths of a frame/s. */
 	if (adaptive_pacing(v) && late > DROP_MS && v->late_ms > DROP_MS &&
+	        (v->vc->codec_id != AV_CODEC_ID_MSVIDEO1 || keys_often(v)) &&
 	        v->decode_ms * v->info.fps_x100 > 100000)
 		v->overloaded = true;
 	if (pace_by_clock(v)) {
@@ -1297,6 +1319,10 @@ static void adjust_lag(struct video *v, int64_t late) {
 	v->late_ms = late;
 	if (want > v->lag) {
 		set_lag(v, want);
+	} else if (v->lag == 3 && v->vc->codec_id == AV_CODEC_ID_MSVIDEO1 && late <= DROP_MS) {
+		/* The first timely key after a stall restores the whole picture.
+		   Resume in-place updates immediately, even at a sparse key rate. */
+		set_lag(v, 2);
 	} else if (late < 10 && v->lag > 0) {
 		/* With two B-frames between references, twelve on-time references
 		   would discard up to 24 more pictures after the stall has passed. */
@@ -1359,6 +1385,11 @@ static bool catch_up(struct video *v) {
 		   so we do not wait an extra frame for every jump. */
 		bool extra = v->lag == 2 && v->vc->codec_id != AV_CODEC_ID_MJPEG;
 		lead = v->decode_ms * (1 + v->vc->has_b_frames + extra);
+		/* Without reordering the estimate mostly measures predicted pictures.
+		   After abandoning the chain, budget two picture times for the
+		   more expensive key and one for its first reference. */
+		if (v->lag == 3 && direct_restart(v))
+			lead = 3 * v->decode_ms;
 		if (early_restart(v) && v->key_gap >= 2 * KEY_LEAD_MS)
 			lead = RESTART_MS;
 		else if (lead > KEY_LEAD_MS)
@@ -1452,7 +1483,7 @@ static int64_t frame_ms(struct video *v, const AVFrame *f) {
 	return ms - v->cal_off;
 }
 
-/* Use the wait before a restarted H.264 key to decode one more reference.
+/* Use the wait before a restarted key to decode one more reference.
  * FFmpeg keeps the next output until receive(). Release the previous
  * display picture first so the current picture takes its place in the
  * memory budget. A quickly discarded packet may leave time for another. */
@@ -1522,7 +1553,8 @@ static void present(struct video *v, AVFrame *f) {
 		int64_t ahead = ms - clock_now(v);
 		if (ahead <= 0 || commands_pending(v))
 			break;
-		if (restart && v->lag == 2 && slow_h264_reorder(v) && ahead >= v->decode_ms) {
+		if (restart && v->lag == 2 && ahead >= v->decode_ms &&
+		        (slow_h264_reorder(v) || direct_restart(v))) {
 			restart = predecode(v);
 			continue;
 		}
@@ -1659,7 +1691,7 @@ static void step(struct video *v) {
 	   ff_reget_buffer copy the whole picture first; present() takes it again. */
 	if (v->vc->codec_id == AV_CODEC_ID_MSVIDEO1)
 		av_frame_unref(v->last);
-	if (pace_by_clock(v) || pace_pcm_codec(v))
+	if (pace_by_clock(v) || adaptive_pacing(v))
 		v->decode_t = now_ms();
 	/* After catch_up no older picture remains. Release a delayed key if
 	   filling the reorder buffer would exceed the available lead or cost

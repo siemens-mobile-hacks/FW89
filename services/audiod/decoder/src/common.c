@@ -78,12 +78,15 @@ void dec_reader_mem(struct dec_mem_reader *mr, const void *data, size_t size) {
 	mr->pos = 0;
 }
 
-ssize_t dec_pread_some(const struct dec_reader *rd, void *buf, size_t n, uint64_t off) {
+/* A feed returns the available bytes, then blocks on the next read.
+ * Take the full buffer when possible but only wait for the required bytes. */
+static ssize_t read_at_least(const struct dec_reader *rd, void *buf, size_t n, size_t need,
+        uint64_t off) {
 	size_t done = 0;
 
 	if (rd->seek(rd->ctx, off) != 0)
 		return -1;
-	while (done < n) {
+	while (done < need) {
 		ssize_t r = rd->read(rd->ctx, (uint8_t *)buf + done, n - done);
 		if (r < 0)
 			return -1;
@@ -92,6 +95,10 @@ ssize_t dec_pread_some(const struct dec_reader *rd, void *buf, size_t n, uint64_
 		done += (size_t)r;
 	}
 	return (ssize_t)done;
+}
+
+ssize_t dec_pread_some(const struct dec_reader *rd, void *buf, size_t n, uint64_t off) {
+	return read_at_least(rd, buf, n, n, off);
 }
 
 bool dec_pread(const struct dec_reader *rd, void *buf, size_t n, uint64_t off) {
@@ -144,7 +151,7 @@ uint32_t din_need(struct dec_in *in, uint32_t n) {
 	if (want > in->end - (at + keep))
 		want = in->end - (at + keep);
 	if (want) {
-		ssize_t got = dec_pread_some(in->rd, in->buf + keep, (size_t)want, at + keep);
+		ssize_t got = read_at_least(in->rd, in->buf + keep, (size_t)want, n - keep, at + keep);
 		if (got < 0)
 			in->error = true;
 		else

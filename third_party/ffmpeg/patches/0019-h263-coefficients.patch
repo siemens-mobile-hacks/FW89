@@ -1,0 +1,109 @@
+diff --git a/libavcodec/ituh263dec.c b/libavcodec/ituh263dec.c
+--- a/libavcodec/ituh263dec.c
++++ b/libavcodec/ituh263dec.c
+@@ -534,4 +534,7 @@
+     const uint8_t *scan_table;
+     GetBitContext gb = h->gb;
++    // FW89: MPEG-4 already needs these tables for all 31 quantizers.
++    // Chroma may use a different quantizer with modified quantization.
++    int q = ff_mpv_h263_scaled(&h->c) ? (n < 4 ? h->c.qscale : h->c.chroma_qscale) : 0;
+
+     scan_table = h->c.intra_scantable.permutated;
+@@ -579,5 +582,5 @@
+                 level = 128;
+         }
+-        block[0] = level;
++        block[0] = q ? level * (n < 4 ? h->c.y_dc_scale : h->c.c_dc_scale) : level;
+         i = 1;
+     } else {
+@@ -590,9 +593,16 @@
+ retry:
+     {
++    const RL_VLC_ELEM *vlc = rl->rl_vlc[q];
+     OPEN_READER(re, &h->gb);
++    unsigned refill = 0;
+     i--; // offset by -1 to allow direct indexing of scan_table
+     for(;;) {
+-        UPDATE_CACHE(re, &h->gb);
+-        GET_RL_VLC(level, run, re, &h->gb, rl->rl_vlc[0], TEX_VLC_BITS, 2, 0);
++        // FW89: a regular H.263 code takes at most 12 bits plus sign.
++        // Keep the remaining bits until the next code may span the cache.
++        if (re_index >= refill) {
++            UPDATE_CACHE(re, &h->gb);
++            refill = (re_index & ~7U) + 32 - 12;
++        }
++        GET_RL_VLC(level, run, re, &h->gb, vlc, TEX_VLC_BITS, 2, 0);
+         if (run == 66) {
+             if (level){
+@@ -603,4 +613,6 @@
+             }
+             /* escape */
++            UPDATE_CACHE(re, &h->gb);
++            refill = 0;
+             if (CONFIG_FLV_DECODER && h->flv) {
+                 int is11 = SHOW_UBITS(re, &h->gb, 1);
+@@ -636,8 +648,12 @@
+                 }
+             }
++            if (q && level) {
++                int add = (q - 1) | 1;
++                level = level * (2 * q) + (level < 0 ? -add : add);
++            }
+         } else {
+             if (SHOW_UBITS(re, &h->gb, 1))
+                 level = -level;
+-            SKIP_COUNTER(re, &h->gb, 1);
++            SKIP_BITS(re, &h->gb, 1);
+         }
+         i += run;
+@@ -654,4 +670,5 @@
+                 //Looks like a hack but no, it's the way it is supposed to work ...
+                 rl = &ff_rl_intra_aic;
++                q = 0; // Alternative inter VLC only has an unscaled table.
+                 i = 0;
+                 h->gb = gb;
+@@ -672,4 +689,6 @@
+     }
+     h->c.block_last_index[n] = i;
++    if (!h->c.mb_intra && rl == &ff_rl_intra_aic && ff_mpv_h263_scaled(&h->c))
++        h->c.dct_unquantize_inter(&h->c, block, n, n < 4 ? h->c.qscale : h->c.chroma_qscale);
+     return 0;
+ }
+diff --git a/libavcodec/mpegvideo.h b/libavcodec/mpegvideo.h
+--- a/libavcodec/mpegvideo.h
++++ b/libavcodec/mpegvideo.h
+@@ -288,4 +288,16 @@
+ } MpegEncContext;
+
++// FW89: h263_decode_block applies inverse quantization during entropy
++// decoding. AIC must still predict its coefficients before scaling.
++static inline int ff_mpv_h263_scaled(const MPVContext *s)
++{
++#if FW89_LAVC_8BIT
++    return (s->codec_id == AV_CODEC_ID_H263 || s->codec_id == AV_CODEC_ID_H263P) &&
++           !(s->mb_intra && s->h263_aic);
++#else
++    return 0;
++#endif
++}
++
+ /**
+  * Set the given MpegEncContext to common defaults (same for encoding
+diff --git a/libavcodec/mpegvideo_dec.c b/libavcodec/mpegvideo_dec.c
+--- a/libavcodec/mpegvideo_dec.c
++++ b/libavcodec/mpegvideo_dec.c
+@@ -1005,5 +1005,6 @@
+
+         /* add dct residue */
+-        if (is_mpeg12 != DEFINITELY_MPEG12_H261 && s->dct_unquantize_inter) {
++        if (is_mpeg12 != DEFINITELY_MPEG12_H261 && s->dct_unquantize_inter &&
++            !ff_mpv_h263_scaled(s)) {
+             // H.263, H.263+, H.263I, FLV, RV10, RV20 and MPEG-4 with MPEG-2 quantization
+             add_dequant_dct(s, block, 0, dest_y                          , dct_linesize, s->qscale);
+@@ -1059,5 +1060,5 @@
+             ff_mpeg4_decode_studio(s, dest_y, dest_cb, dest_cr, block_size,
+                                     uvlinesize, dct_linesize, dct_offset);
+-        } else if (!IS_MPEG12_H261(s)) {
++        } else if (!IS_MPEG12_H261(s) && !ff_mpv_h263_scaled(s)) {
+             /* dct only in intra block */
+             put_dct(s, block[0], 0, dest_y                          , dct_linesize, s->qscale);
