@@ -5979,10 +5979,10 @@ A saved Gamepad or PC audio host can initiate its previous service when
 auto-connect is enabled. Never grant file browsing or host a network solely
 because the peer is bonded. Explicit Disconnect suspends retries.
 
-In a Files session the owner wants the PC to be able to fetch the system log
-(2026-12-20). Offer a read-only Logs folder for the current and rotated dmesg
-on the data drive. Keep the private directory and other logs out of the listing
-and deny direct requests for them even when the owner grants write access.
+The owner wants the system log folder to follow the selected Files mode
+(2026-12-20). Map Logs directly to the data drive's `fw89var/logs` directory.
+Allow changes only in write mode. Going up from Logs returns to the virtual
+root. Keep the rest of `fw89var` inaccessible.
 
 Files sends one selected file to a bonded peer over encrypted Object Push.
 Discover the RFCOMM channel with SDP. Report completion only after the final

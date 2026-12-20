@@ -1298,8 +1298,9 @@ System log page shows its newest lines (`fw89_system_log()`, SDK 0.45).
 Reading them: `cat /data/fw89var/logs/dmesg.log` (or `ls /data/fw89var/logs`,
 `cat /data/fw89var/logs/crash-1.log`) on the debug console; on a release image, which has no
 console, copy them from the data drive with Files or wired OBEX. In a Bluetooth
-Files session the top-level `Logs` folder gives read-only access to the data drive's
-`dmesg.log` and `dmesg.old.log`. An older `Data/logs` folder may hold stale logs.
+Files session the top-level `Logs` folder opens the data drive's `fw89var/logs`
+directory, including `dmesg.log` and `dmesg.old.log`. Choose read/write mode to
+change or delete files. An older `Data/logs` folder may hold stale logs.
 NSH's own `dmesg` command is not this file (NuttX's RAM log isn't built).
 
 Crashes: a panic (data abort, an assertion in an interrupt or kernel thread) stops the phone as

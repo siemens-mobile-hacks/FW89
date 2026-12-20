@@ -623,10 +623,27 @@ def exercise(phone, sock, network, identity, reconnect, gamepad, audio, baud, re
     assert emu_ok('serial', phone.name, '--send', r'fw89 logs flush\r', '--expect', 'logs: flush 0')
     assert pc.obex(0x85, b'\x02\0' + name('Logs'))[0] == 0xa0
     logs = pc.get(listing)
-    assert b'dmesg.log' in logs and not re.search(rb'-perm="[^"]*[WD]', logs)
-    assert pc.get(name('dmesg.log'))
+    assert b'dmesg.log' in logs and pc.get(name('dmesg.log'))
+    probe = name('TransferTest.log')
+    folder = name('TransferTest')
+    if readonly:
+        assert not re.search(rb'-perm="[^"]*[WD]', logs)
+        assert pc.obex(0x82, probe + hdr(0x49, b'test'))[0] == 0xc3
+        assert pc.obex(0x82, name('dmesg.log'))[0] == 0xc3
+        assert pc.obex(0x85, bytes(2) + folder)[0] != 0xa0
+    else:
+        assert re.search(rb'<folder name="Logs" [^>]*user-perm="W"', root)
+        for data in (b'test', b'replaced'):
+            assert pc.obex(0x82, probe + hdr(0x49, data))[0] == 0xa0
+            assert pc.get(probe) == data
+        assert pc.obex(0x82, probe)[0] == 0xa0
+        assert pc.obex(0x85, bytes(2) + folder)[0] == 0xa0
+        assert pc.obex(0x85, b'\x03\0')[0] == 0xa0
+        assert pc.obex(0x82, folder)[0] == 0xa0
+        assert b'TransferTest' not in pc.get(listing)
     assert pc.obex(0x85, b'\x03\0')[0] == 0xa0
-    print('PASS download current system log from read-only Logs')
+    assert pc.obex(0x85, b'\x02\0' + name('settings'))[0] != 0xa0
+    print('PASS Logs download, session permissions and parent isolation')
     assert pc.obex(0x85, b'\x02\0' + name('Data'))[0] == 0xa0
     contents = pc.get(listing)
     assert b'fw89var' not in contents.lower()

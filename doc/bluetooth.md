@@ -198,9 +198,9 @@ Alternatively, leave FW89 idle with Bluetooth on and start pairing from KDE.
 * **Share files** offers read-only and read/write modes. Use a Bluetooth File
   Transfer client to browse the phone. SDP advertises FTP (0x1106) on RFCOMM
   channel 1. Object Push alone cannot browse. Data and mounted MMCard are
-  available. A separate **Logs** folder exposes only `dmesg.log` and
-  `dmesg.old.log` from the data drive, read-only in both modes. Config and
-  the private fw89var tree remain hidden. Write mode
+  available. **Logs** opens the data drive's system log directory with the
+  same permissions as Data, including access to crash reports. Config and
+  the rest of fw89var remain hidden. Write mode
   permits creation, replacement and deletion. An interrupted upload leaves
   the original file in place. FW89 stages the upload in `FW89BT.TMP`.
   On a filesystem that refuses rename over an existing file, FW89 moves

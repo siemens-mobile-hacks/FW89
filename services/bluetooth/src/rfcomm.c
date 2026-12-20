@@ -54,11 +54,10 @@ static int space(void *ctx, const char *path, uint64_t *total, uint64_t *avail) 
 }
 
 struct rfcomm *rfcomm_open(bool writable) {
-	static const char *const logs[] = {"dmesg.log", "dmesg.old.log", NULL};
 	static const struct obex_root roots[] = {
-	        {"Data", "/data", "W", "", NULL},
-	        {"MMCard", "/card", "RW", "R", NULL},
-	        {"Logs", FW89_VAR_LOGS, "", "", logs},
+	        {"Data", "/data", "W", ""},
+	        {"MMCard", "/card", "RW", "R"},
+	        {"Logs", FW89_VAR_LOGS, "W", ""},
 	};
 	struct rfcomm *r = calloc(1, sizeof(*r));
 	if (r) {

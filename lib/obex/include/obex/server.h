@@ -22,7 +22,6 @@ struct obex_root {
 	const char *path;        /* where it is mounted, e.g. "/data" */
 	const char *group_perm;  /* the root folder's group-perm: "W", or "RW" for a memory card */
 	const char *file_group;  /* the group-perm of the files in it: "", or "R" on a memory card */
-	const char *const *read_files; /* optional flat read-only root, NULL-terminated list of names */
 };
 
 struct obex_server_ops {

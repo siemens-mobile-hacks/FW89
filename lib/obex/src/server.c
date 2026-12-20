@@ -188,15 +188,6 @@ static int allowed(const struct obex_server *s, const char *name) {
 	       !strchr(name, '~');
 }
 
-static int visible(const struct obex_root *root, const char *name) {
-	if (!root->read_files)
-		return 1;
-	for (const char *const *f = root->read_files; *f; f++)
-		if (!strcmp(name, *f))
-			return 1;
-	return 0;
-}
-
 static int decode_name(const struct obex_server *s, const struct req *r, char *out, size_t cap) {
 	return obex_utf16_to_utf8(r->name, r->name_len, out, cap) > 0 && valid_name(out) && allowed(s, out) ? 0 : -1;
 }
@@ -348,7 +339,7 @@ static size_t do_setpath(struct obex_server *s, const uint8_t *req, size_t n, ui
 		snprintf(s->cwd, sizeof(s->cwd), "%s", s->cfg.roots[i].path);
 		return simple(rsp, cap, OBEX_RSP_SUCCESS);
 	}
-	if (s->cfg.roots[s->root].read_files || join(path, sizeof(path), s->cwd, name))
+	if (join(path, sizeof(path), s->cwd, name))
 		return simple(rsp, cap, OBEX_RSP_NOT_FOUND);
 	if (stat(path, &st) == 0) {
 		if (!S_ISDIR(st.st_mode))
@@ -451,11 +442,8 @@ static int build_listing(struct obex_server *s, const char *dir, int root, struc
 		for (size_t i = 0; i < s->cfg.nroots; i++)
 			if (root_present(s, i, NULL, NULL))
 				put_entry(b, 1, s->cfg.roots[i].name, 0, ROOT_MODIFIED,
-				          readonly || s->cfg.roots[i].read_files ? "R" : "W",
-				          readonly ? "" : s->cfg.roots[i].group_perm);
+				          readonly ? "R" : "W", readonly ? "" : s->cfg.roots[i].group_perm);
 	} else {
-		const struct obex_root *folder = &s->cfg.roots[root];
-		readonly |= folder->read_files != NULL;
 		DIR *d = opendir(dir);
 		struct dirent *e;
 		char path[OBEX_PATH_MAX], modified[32];
@@ -464,10 +452,8 @@ static int build_listing(struct obex_server *s, const char *dir, int root, struc
 		if (!d)
 			return -errno;
 		while ((e = readdir(d)) != NULL && !b->failed) {
-			if (!allowed(s, e->d_name) || !visible(folder, e->d_name) ||
-			    !strcmp(e->d_name, ".") || !strcmp(e->d_name, "..") ||
-			    join(path, sizeof(path), dir, e->d_name) || stat(path, &st) != 0 ||
-			    (folder->read_files && !S_ISREG(st.st_mode)))
+			if (!allowed(s, e->d_name) || !strcmp(e->d_name, ".") || !strcmp(e->d_name, "..") || join(path, sizeof(path), dir, e->d_name) ||
+			    stat(path, &st) != 0)
 				continue;
 			format_time(st.st_mtime, modified);
 			if (S_ISDIR(st.st_mode))
@@ -609,7 +595,7 @@ static size_t do_get(struct obex_server *s, const uint8_t *req, size_t n, uint8_
 				if (root < 0 || !root_present(s, (size_t)root, NULL, NULL))
 					return simple(rsp, cap, OBEX_RSP_NOT_FOUND);
 				snprintf(path, sizeof(path), "%s", s->cfg.roots[root].path);
-			} else if (s->cfg.roots[root].read_files || join(path, sizeof(path), s->cwd, name))
+			} else if (join(path, sizeof(path), s->cwd, name))
 				return simple(rsp, cap, OBEX_RSP_NOT_FOUND);
 			dir = path;
 		}
@@ -633,9 +619,7 @@ static size_t do_get(struct obex_server *s, const uint8_t *req, size_t n, uint8_
 		return simple(rsp, cap, OBEX_RSP_NOT_FOUND);
 	if (s->root < 0)
 		return simple(rsp, cap, find_root(s, name) >= 0 ? OBEX_RSP_FORBIDDEN : OBEX_RSP_NOT_FOUND);
-	const struct obex_root *folder = &s->cfg.roots[s->root];
-	if (!visible(folder, name) || join(path, sizeof(path), s->cwd, name) ||
-	    stat(path, &st) != 0 || (folder->read_files && !S_ISREG(st.st_mode)))
+	if (join(path, sizeof(path), s->cwd, name) || stat(path, &st) != 0)
 		return simple(rsp, cap, OBEX_RSP_NOT_FOUND);
 	if (S_ISDIR(st.st_mode))
 		return simple(rsp, cap, OBEX_RSP_FORBIDDEN);
@@ -884,8 +868,7 @@ static size_t do_put(struct obex_server *s, const uint8_t *req, size_t n, uint8_
 		return put_body(s, &r, req, n, NULL, rsp, cap);
 	end_xfer(s);
 
-	if (s->cfg.read_only || (s->root >= 0 && s->cfg.roots[s->root].read_files) ||
-	    (s->cfg.file_browsing && r.params))
+	if (s->cfg.read_only || (s->cfg.file_browsing && r.params))
 		return simple(rsp, cap, OBEX_RSP_FORBIDDEN);
 	if ((v = find_tlv(r.params, r.params_len, TLV_OP, &len)) != NULL)
 		return do_move(s, &r, v, len, rsp, cap);

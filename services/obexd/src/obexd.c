@@ -47,11 +47,11 @@ static const uint32_t speed_list[] = {1200,    2400,    4800,    9600,    19200,
                                       1500000, 1625000, 2000000, 3000000, 3250000};
 
 static const struct obex_root roots[] = {
-        {"Data", "/data", "W", "", NULL},
-        {"Cache", "/cache", "W", "", NULL},
-        {"Config", "/config", "W", "", NULL},
-        {"MMCard", "/card", "RW", "R", NULL},
-        {"Apps", "/app", "R", "R", NULL}, /* the installed packages (D111), to read */
+        {"Data", "/data", "W", ""},
+        {"Cache", "/cache", "W", ""},
+        {"Config", "/config", "W", ""},
+        {"MMCard", "/card", "RW", "R"},
+        {"Apps", "/app", "R", "R"}, /* the installed packages (D111), to read */
 };
 
 /* The last request that failed on the file system; pending until it is printed, which waits for
