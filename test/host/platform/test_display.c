@@ -19,7 +19,8 @@ static hal_dif_done_fn callback;
 static void *callback_arg;
 static unsigned posts;
 static enum { STUCK, LATE, NORMAL } behavior;
-static uint32_t pixel;
+static uint32_t pixel = 0x1234abcdu, copy;
+static bool check_copy;
 static bool cd_high, fail_io;
 static unsigned light, prefill, cleared, events;
 static uint16_t trace[256];
@@ -99,6 +100,8 @@ void hal_sem_wait(hal_sem_t *s) {
 
 bool hal_sem_timedwait(hal_sem_t *s, uint32_t ms) {
 	(void)ms;
+	if (check_copy)
+		CHECK_INT(copy, pixel);
 	if (behavior == LATE)
 		complete(-EIO);
 	if (behavior != NORMAL)
@@ -165,6 +168,15 @@ void gfx_stat_add(enum gfx_stage stage, uint32_t us, uint32_t n) {
 }
 
 static int flush(int fmt) {
+	if (fmt == 3) {
+		copy = 0;
+		check_copy = true;
+		int ret = display_flush_copy(0, 0, 1, 0, (const uint16_t *)&pixel, (uint16_t *)&copy);
+		check_copy = false;
+		if (!ret)
+			CHECK_INT(copy, pixel);
+		return ret;
+	}
 	if (fmt == 0)
 		return display_flush(0, 0, 1, 0, (const uint16_t *)&pixel);
 	if (fmt == 1)
@@ -242,7 +254,7 @@ int main(int argc, char **argv) {
 	/* The emulator's reading: GPIO 108 low both times, no frame sync. Only the EL71 checks it. */
 	CHECK_INT(info.vd_loopback, fw89_board_is(FW89_PHONE_EL71) ? 0 : -1);
 	CHECK_STR(info.detected, fw89_board_is(FW89_PHONE_EL71) ? "jbt6k71" : "ssd1286");
-	for (int fmt = 0; fmt < 3; fmt++) {
+	for (int fmt = 0; fmt < 4; fmt++) {
 		behavior = STUCK;
 		CHECK_INT(flush(fmt), -ETIMEDOUT);
 		CHECK(!hal_dif_busy());
@@ -261,7 +273,7 @@ int main(int argc, char **argv) {
 		callback = NULL;
 	}
 	display_get_info(&info);
-	CHECK_INT(info.recoveries, 3);
+	CHECK_INT(info.recoveries, 4);
 	CHECK(!display_recover());
 	return check_result("display");
 }

@@ -18,11 +18,21 @@ static atomic_int mode, closed;
 static uint8_t buf[4096];
 static atomic_int online;
 static bool ssh;
+static size_t at, end;
+static unsigned baud;
+static atomic_int switches;
+
+int platform_bt_set_baud(uint32_t rate) {
+	assert(at == end && baud == 115200 && rate == 921600);
+	baud = rate;
+	switches++;
+	return mode == 7 ? -EIO : 0;
+}
 
 bool platform_ssh_running(void) { return ssh; }
 void platform_ssh_stop(void) { ssh = false; }
 int platform_ssh_start(const char *ip, const char *password) {
-	assert(!strcmp(ip, "192.168.44.2") && !strcmp(password, "Fw!123456789012"));
+	assert(!strcmp(ip, "192.168.44.2") && strlen(password) == 19 && !strncmp(password, "Fw!7", 4));
 	ssh = true;
 	return 0;
 }
@@ -32,6 +42,11 @@ int bt_pan_start(const uint8_t local[6], const uint8_t remote[6], uint16_t mtu) 
 	online = 1;
 	return 0;
 }
+int bt_pan_host(const uint8_t local[6], const uint8_t remote[6], uint16_t mtu, int reverse) {
+	(void)reverse;
+	return bt_pan_start(local, remote, mtu);
+}
+
 int bt_pan_next(uint8_t *out, size_t n) {
 	(void)out;
 	(void)n;
@@ -49,13 +64,18 @@ int bt_pan_receive(const uint8_t *sdu, size_t len) {
 	assert(len == 4 && sdu[0] == 0x11 && sdu[3] == 0x44);
 	return 0;
 }
-static size_t at, end;
 
 const char *platform_board_name(void) {
 	return model;
 }
 
+void platform_bt_wait(size_t count, unsigned ms) {
+	assert(count);
+	nanosleep(&(struct timespec){.tv_nsec = ms * 1000000L}, NULL);
+}
+
 int platform_bt_open(void) {
+	baud = 115200;
 	at = end = 0;
 	return 0;
 }
@@ -109,6 +129,14 @@ int platform_bt_write(const uint8_t *data, size_t size) {
 	uint8_t done[] = {1, data[1], data[2], 0, 1, 2, 3, 4, 5, 6};
 	uint8_t status[] = {0, 1, data[1], data[2]};
 	switch (data[1] | (data[2] << 8)) {
+	case 0xff36:
+		assert(size == 8 && !memcmp(data + 4, (uint8_t[]){0, 16, 14, 0}, 4));
+		assert(baud == 115200);
+		if (mode == 8)
+			event(15, status, sizeof(status));
+		else
+			event(14, done, 4);
+		break;
 	case 0x0405: {
 		uint8_t complete[] = {0,1,0,10,20,30,40,50,60,1,0};
 		event(3, complete, sizeof(complete));
@@ -138,6 +166,7 @@ int platform_bt_write(const uint8_t *data, size_t size) {
 		event(5, (uint8_t[]){0,1,0,0x13}, 4);
 		break;
 	case 0x1009:
+		assert(baud == ((mode == 7 || mode == 8) ? 115200u : 921600u));
 		event(14, done, sizeof(done));
 		break;
 	case 0x1001: {
@@ -211,6 +240,7 @@ static struct fw89_bluetooth_status wait_link(enum fw89_bt_link link) {
 
 int main(void) {
 	setbuf(stdout, NULL);
+	unlink("test-pan.bin.keys");
 	assert(!fw89_bluetooth_supported() && fw89_bluetooth_enable(true) == -ENOTSUP);
 	model = "e71";
 	assert(fw89_bluetooth_supported());
@@ -221,6 +251,17 @@ int main(void) {
 	model = "el71";
 	assert(fw89_bluetooth_supported());
 	assert(fw89_bluetooth_discover() == -EBUSY);
+	assert(bluetooth_benchmark(4000000) == -ERANGE);
+	for (int i = 7; i <= 8; i++) {
+		mode = i;
+		assert(!fw89_bluetooth_enable(true));
+		wait_for(FW89_BT_READY);
+		assert(switches == 1);
+		assert(!fw89_bluetooth_enable(false));
+		wait_for(FW89_BT_OFF);
+	}
+	assert(closed == 4);
+	closed = 0;
 	mode = 2;
 	assert(!fw89_bluetooth_enable(true));
 	assert(wait_for(FW89_BT_ERROR).error == -EIO);
@@ -250,7 +291,14 @@ int main(void) {
 	assert(!fw89_bluetooth_connect(peer, "0123"));
 	wait_link(FW89_BT_CONNECTED);
 	assert(fw89_bluetooth_ssh("123") == -EINVAL);
-	assert(!fw89_bluetooth_ssh("123456789012"));
+	char first[20], second[20];
+	assert(fw89_bluetooth_ssh_control(FW89_SSH_SHOW, first) == -ENOENT);
+	assert(!fw89_bluetooth_ssh_control(FW89_SSH_GENERATE, NULL));
+	assert(!fw89_bluetooth_ssh_control(FW89_SSH_SHOW, first));
+	assert(!fw89_bluetooth_ssh_control(FW89_SSH_GENERATE, NULL));
+	assert(!fw89_bluetooth_ssh_control(FW89_SSH_SHOW, second));
+	assert(strcmp(first, second));
+	assert(!fw89_bluetooth_ssh_control(FW89_SSH_START, NULL));
 	assert(wait_link(FW89_BT_CONNECTED).ssh);
 	bluetooth_shutdown();
 	assert(!ssh);
@@ -271,6 +319,35 @@ int main(void) {
 	assert(access("test-pan.bin", F_OK) != 0);
 	wait_link(FW89_BT_DISCONNECTED);
 	assert(!online);
+	assert(fw89_bluetooth_bond(peer, false) == 1);
+	assert(!fw89_bluetooth_connect(peer, ""));
+	wait_link(FW89_BT_CONNECTED);
+	assert(!fw89_bluetooth_disconnect());
+	wait_link(FW89_BT_DISCONNECTED);
+	assert(!fw89_bluetooth_bond(peer, true));
+	assert(fw89_bluetooth_bond(peer, false) == 0);
+	assert(fw89_bluetooth_connect(peer, "") == -EINVAL);
+	FILE *file = fopen("test-pan.bin.keys", "wb");
+	assert(file);
+	for (unsigned i = 0; i < 64; i++) {
+		uint8_t record[29] = {1,1,2,3,4,5,6,i,1,2,3,4,5,42};
+		assert(fwrite(record, 1, sizeof(record), file) == sizeof(record));
+	}
+	assert(!fclose(file));
+	bluetooth_restore();
+	char saved[64 * 18];
+	assert(fw89_bluetooth_bonds(saved, sizeof(saved)) == 64);
+	assert(fw89_bluetooth_bonds(saved, 17) == 0);
+	assert(fw89_bluetooth_connect(peer, "0123") == -ENOSPC);
+	assert(fw89_bluetooth_bond(saved + 63 * 18, false) == 1);
+	assert(!fw89_bluetooth_bond(saved + 63 * 18, true));
+	assert(fw89_bluetooth_bonds(saved, sizeof(saved)) == 63);
+	assert(!fw89_bluetooth_connect(peer, "0123"));
+	wait_link(FW89_BT_CONNECTED);
+	assert(!fw89_bluetooth_disconnect());
+	wait_link(FW89_BT_DISCONNECTED);
+	assert(fw89_bluetooth_bonds(saved, sizeof(saved)) == 64);
+	assert(!unlink("test-pan.bin.keys"));
 	mode = 1;
 	assert(!fw89_bluetooth_discover());
 	assert(fw89_bluetooth_discover() == -EBUSY);
@@ -278,6 +355,6 @@ int main(void) {
 	nanosleep(&(struct timespec){.tv_nsec = 100000000}, NULL);
 	assert(!fw89_bluetooth_enable(false));
 	assert(!wait_for(FW89_BT_OFF).address[0]);
-	assert(closed == 4);
+	assert(closed == 5);
 	return 0;
 }

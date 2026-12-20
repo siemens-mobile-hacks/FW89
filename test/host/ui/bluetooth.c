@@ -98,10 +98,16 @@ int __wrap_fw89_bluetooth_disconnect(void) {
 	return 0;
 }
 
-int __wrap_fw89_bluetooth_ssh(const char *password) {
-	if (radio.link != FW89_BT_CONNECTED ||
-	        (password && strcmp(password, "123456789012")))
+int __wrap_fw89_bluetooth_ssh_control(unsigned action, char out[20]) {
+	static bool keys_only;
+	if (radio.link != FW89_BT_CONNECTED)
 		abort();
-	radio.ssh = password != NULL;
+	switch (action) {
+	case FW89_SSH_START: radio.ssh = true; break;
+	case FW89_SSH_STOP: radio.ssh = false; break;
+	case FW89_SSH_SHOW: strcpy(out, "Fw!7ABCDEFGH2345678"); break;
+	case FW89_SSH_TOGGLE_PASSWORD: keys_only = !keys_only; break;
+	case FW89_SSH_KEYS_ONLY: return keys_only;
+	}
 	return 0;
 }

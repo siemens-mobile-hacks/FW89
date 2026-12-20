@@ -13,6 +13,9 @@ enum phase { DOWN, SETUP, DISCOVER, REQUEST, BOUND, RENEW };
 
 static struct {
 	enum phase state;
+	bool host, reverse;
+	uint8_t dhcp[343];
+	unsigned dhcp_len;
 	uint8_t mac[6], nap[6], frame[PAN_FRAME];
 	uint8_t reply[4];
 	unsigned reply_len, attempts;
@@ -76,6 +79,89 @@ int bt_pan_start(const uint8_t local[6], const uint8_t remote[6], uint16_t peer_
 	p.xid = (uint32_t)pan_net_time_ms() ^ get32(p.mac + 2) ^ 0x89be110f;
 	transition(SETUP);
 	return 0;
+}
+
+#define PHONE_IP 0xc0a85901u
+#define PC_IP    0xc0a85902u
+
+int bt_pan_host(const uint8_t local[6], const uint8_t remote[6], uint16_t mtu, int reverse) {
+	int rc = bt_pan_start(local, remote, mtu);
+	if (!rc) {
+		p.host = true;
+		p.reverse = reverse;
+		p.next = UINT64_MAX;
+	}
+	return rc;
+}
+
+/* One DHCP client on a point-to-point PAN. No gateway advertised to the PC. */
+static int serve_dhcp(const uint8_t *ip, size_t size) {
+	if (size < 28 || ip[0] != 0x45 || ip[9] != 17 || get16(ip + 20) != 68 ||
+	    get16(ip + 22) != 67)
+		return 0;
+	unsigned bytes = get16(ip + 24);
+	if (bytes < 248 || bytes > size - 20 || get16(ip + 2) != 20 + bytes ||
+	    (get16(ip + 6) & 0x3fff) || checksum(ip, 20, 0))
+		return 1;
+	const uint8_t *req = ip + 28;
+	if (req[0] != 1 || req[1] != 1 || req[2] != 6 || memcmp(req + 28, p.nap, 6) ||
+	    get32(req + 236) != 0x63825363)
+		return 1;
+	unsigned type = 0;
+	uint32_t requested = get32(req + 12);
+	for (unsigned at = 240; at < bytes - 8;) {
+		unsigned key = req[at++];
+		if (key == 255)
+			break;
+		if (!key)
+			continue;
+		if (at >= bytes - 8)
+			return 1;
+		unsigned len = req[at++];
+		if (len > bytes - 8 - at)
+			return 1;
+		if (key == 53 && len == 1)
+			type = req[at];
+		if (key == 50 && len == 4)
+			requested = get32(req + at);
+		if (key == 54 && len == 4 && get32(req + at) != PHONE_IP)
+			return 1;
+		at += len;
+	}
+	if (type != 1 && type != 3)
+		return 1;
+	bool nak = type == 3 && requested && requested != PC_IP;
+	uint8_t *out = p.dhcp, *reply = out + 15, *udp = reply + 20, *b = udp + 8;
+	memset(out, 0, sizeof(p.dhcp));
+	memset(out + 1, 255, 6);
+	memcpy(out + 7, p.mac, 6);
+	put16(out + 13, 0x0800);
+	reply[0] = 0x45;
+	put16(reply + 2, 328);
+	reply[8] = 64;
+	reply[9] = 17;
+	put32(reply + 12, PHONE_IP);
+	put32(reply + 16, UINT32_MAX);
+	put16(reply + 10, checksum(reply, 20, 0));
+	put16(udp, 67);
+	put16(udp + 2, 68);
+	put16(udp + 4, 308);
+	b[0] = 2;
+	b[1] = 1;
+	b[2] = 6;
+	memcpy(b + 4, req + 4, 4);
+	b[10] = 128;
+	if (!nak)
+		put32(b + 16, PC_IP);
+	memcpy(b + 28, p.nap, 6);
+	put32(b + 236, 0x63825363);
+	uint8_t options[] = {53,1,type == 1 ? 2 : nak ? 6 : 5,54,4,192,168,89,1,
+	                     51,4,0,0,14,16,1,4,255,255,255,0,255};
+	if (nak)
+		options[9] = 255;
+	memcpy(b + 240, options, sizeof(options));
+	p.dhcp_len = sizeof(p.dhcp);
+	return 1;
 }
 
 int bt_pan_ipv4(char out[16]) {
@@ -226,7 +312,24 @@ static int dhcp_rx(const uint8_t *ip, size_t n) {
 static int control(const uint8_t *b, size_t n) {
 	if (!n)
 		return -EPROTO;
-	if (*b == 2) {
+	if (p.host && *b == 1) {
+		if (p.state != SETUP || n != 6 || b[1] != 2 || get16(b + 2) != 0x1116 ||
+		    get16(b + 4) != 0x1115)
+			return -ECONNREFUSED;
+		p.lease = (struct pan_lease){.address = PHONE_IP, .mask = 0xffffff00u,
+		    .router = p.reverse ? PC_IP : 0, .dns = p.reverse ? PC_IP : 0};
+		int rc = pan_net_open(p.mac, &p.lease);
+		if (rc)
+			return rc;
+		transition(BOUND);
+		p.next = p.expires = UINT64_MAX;
+		p.reply[0] = 1;
+		p.reply[1] = 2;
+		p.reply[2] = p.reply[3] = 0;
+		p.reply_len = 4;
+		return 0;
+	}
+	if (*b == 2 && !p.host) {
 		if (p.state != SETUP || n < 3 || get16(b + 1))
 			return -ECONNREFUSED;
 		transition(DISCOVER);
@@ -292,6 +395,8 @@ int bt_pan_receive(const uint8_t *sdu, size_t len) {
 	}
 	if (p.state < BOUND || size < (proto == 0x0806 ? 28u : 20u))
 		return 0;
+	if (p.host && proto == 0x0800 && serve_dhcp(b, size))
+		return 0;
 	memcpy(p.frame + 14, b, size);
 	return pan_net_write(p.frame, size + 14);
 }
@@ -306,6 +411,11 @@ int bt_pan_next(uint8_t *out, size_t capacity) {
 		memcpy(out, p.reply, count);
 		p.reply_len = 0;
 		return (int)count;
+	}
+	if (p.dhcp_len) {
+		memcpy(out, p.dhcp, p.dhcp_len);
+		p.dhcp_len = 0;
+		return sizeof(p.dhcp);
 	}
 	uint64_t now = pan_net_time_ms();
 	if (p.state >= BOUND && now >= p.expires)

@@ -461,6 +461,11 @@ static void test_server(void) {
 	CHECK_INT(length, strlen(l));
 	CHECK(packets >= 3);
 	CHECK(!memcmp(back, l, strlen(l)));
+	s.cfg.read_only = 1;
+	l = list(&s);
+	CHECK(strstr(l, "user-perm=\"R\" group-perm=\"\"") != NULL);
+	CHECK(!strstr(l, "perm=\"W") && !strstr(l, "perm=\"RW"));
+	s.cfg.read_only = 0;
 	CHECK_INT(setpath(&s, 2, "Cache"), OBEX_RSP_NOT_FOUND);
 	CHECK_INT(setpath(&s, 0, "NewRoot"), OBEX_RSP_NOT_FOUND);
 	CHECK_INT(delete(&s, "Data"), OBEX_RSP_NOT_FOUND);
@@ -624,6 +629,9 @@ static void test_server(void) {
 	CHECK_INT(setpath(&s, 2, "MMCard"), OBEX_RSP_SUCCESS);
 	CHECK(strstr(list(&s), "<file name=\"big3.bin\" size=\"20000\" modified=\"") != NULL);
 	CHECK(strstr(listing, "user-perm=\"RWD\" group-perm=\"R\" />") != NULL);
+	s.cfg.read_only = 1;
+	CHECK(strstr(list(&s), "user-perm=\"R\" group-perm=\"\" />") != NULL);
+	s.cfg.read_only = 0;
 
 	/* ABORT in a GET: the next request starts afresh. */
 	CHECK_INT(setpath(&s, 2, ""), OBEX_RSP_SUCCESS);
@@ -1463,6 +1471,49 @@ static void rmtree(const char *dir) {
 		fprintf(stderr, "could not remove %s\n", dir);
 }
 
+static void test_bluetooth_files(void) {
+	static const uint8_t target[] = {0xf9,0xec,0x7b,0xc4,0x95,0x3c,0x11,0xd2,
+	                                  0x98,0x4e,0x52,0x54,0,0xdc,0x9e,9};
+	struct obex_server s;
+	struct obex_server_config cfg = server_cfg(512);
+	cfg.file_browsing = cfg.read_only = 1;
+	obex_server_init(&s, &cfg);
+	connect_flexmem(512);
+	CHECK_INT(code(&s), OBEX_RSP_FORBIDDEN);
+	begin(OBEX_OP_CONNECT);
+	obex_build_u16(&rb, 0x1000);
+	obex_build_u16(&rb, 512);
+	obex_build_hdr(&rb, OBEX_HDR_TARGET, target, sizeof(target));
+	finish();
+	CHECK_INT(code(&s), OBEX_RSP_SUCCESS);
+	CHECK_INT(setpath(&s, 2, "Data"), OBEX_RSP_SUCCESS);
+	CHECK(setpath(&s, 0, "readonly") != OBEX_RSP_SUCCESS);
+	CHECK_INT(put_file(&s, "doc", (const uint8_t *)"abc", 3, 3), OBEX_RSP_FORBIDDEN);
+	s.cfg.read_only = 0;
+	CHECK(setpath(&s, 0, "Fw89Var") != OBEX_RSP_SUCCESS);
+	CHECK(setpath(&s, 0, "fw89var.") != OBEX_RSP_SUCCESS);
+	CHECK(setpath(&s, 0, "..") != OBEX_RSP_SUCCESS);
+	CHECK_INT(put_file(&s, "doc", (const uint8_t *)"abc", 3, 3), OBEX_RSP_SUCCESS);
+	begin(OBEX_OP_PUT);
+	name_hdr("doc");
+	obex_build_hdr(&rb, OBEX_HDR_BODY, "partial", 7);
+	finish();
+	CHECK_INT(code(&s), OBEX_RSP_CONTINUE);
+	begin(OBEX_OP_ABORT);
+	finish();
+	CHECK_INT(code(&s), OBEX_RSP_SUCCESS);
+	uint8_t out[8];
+	uint32_t length;
+	int packets;
+	begin(OBEX_OP_GET | OBEX_FINAL);
+	name_hdr("doc");
+	finish();
+	CHECK_INT(get_all(&s, out, sizeof(out), &length, &packets), 3);
+	CHECK(!memcmp(out, "abc", 3));
+	CHECK_INT(delete(&s, "doc"), OBEX_RSP_SUCCESS);
+	obex_server_free(&s);
+}
+
 int main(int argc, char **argv) {
 	if (argc != 2) {
 		fprintf(stderr, "usage: test_obex WORKDIR\n");
@@ -1476,6 +1527,7 @@ int main(int argc, char **argv) {
 		perror(work);
 		return 2;
 	}
+	test_bluetooth_files();
 	test_packet();
 	test_bfb();
 	test_server();

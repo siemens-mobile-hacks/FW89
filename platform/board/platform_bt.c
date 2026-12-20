@@ -6,6 +6,10 @@ int platform_bt_open(void) {
 	return hal_bt_open();
 }
 
+int platform_bt_set_baud(uint32_t baud) {
+	return hal_bt_set_baud(baud);
+}
+
 void platform_bt_close(void) {
 	hal_bt_close();
 }
@@ -20,4 +24,8 @@ int platform_bt_read(uint8_t *data, size_t size) {
 
 void platform_bt_dump(const char *why) {
 	hal_bt_dump(why);
+}
+
+void platform_bt_wait(size_t count, unsigned timeout_ms) {
+	hal_bt_wait(count, timeout_ms);
 }

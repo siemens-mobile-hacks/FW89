@@ -59,4 +59,57 @@ vscale_vuy_43_armv5te:
 2:
 	pop	{r4-r11, pc}
 	.size	vscale_vuy_43_armv5te, . - vscale_vuy_43_armv5te
+
+/* Two 4:2:0 input rows at native size or 3:2 enlargement. The latter
+ * repeats the second column and second row. Byte loads work with cropped
+ * planes and avoid reading past either row. The destination is word aligned.
+ * r0 = dst, r1 = stride in words, r2/r3 = first/second luma row.
+ * Stack arguments are U, V, number of chroma samples, output step (2 or 3).
+ */
+	.macro	vuy_rows step
+1:
+	ldrb	r8, [r4], #1
+	ldrb	r11, [r5], #1
+	ldrb	r9, [r2], #2
+	ldrb	r10, [r2, #-1]
+	orr	r8, r11, r8, lsl #8
+	ldrb	ip, [r3], #2
+	ldrb	lr, [r3, #-1]
+	orr	r9, r8, r9, lsl #16
+	orr	r10, r8, r10, lsl #16
+	.if	\step == 3
+	mov	r11, r10
+	stmia	r0!, {r9-r11}
+	.else
+	stmia	r0!, {r9-r10}
+	.endif
+	orr	r9, r8, ip, lsl #16
+	orr	r10, r8, lr, lsl #16
+	subs	r6, r6, #1
+	.if	\step == 3
+	mov	r11, r10
+	stmia	r1!, {r9-r11}
+	stmia	r7!, {r9-r11}
+	.else
+	stmia	r1!, {r9-r10}
+	.endif
+	bne	1b
+	pop	{r4-r11, pc}
+	.endm
+
+	.align	2
+	.global	vscale_vuy_420_armv5te
+	.type	vscale_vuy_420_armv5te, %function
+vscale_vuy_420_armv5te:
+	push	{r4-r11, lr}
+	add	ip, sp, #36
+	ldmia	ip, {r4-r7}
+	cmp	r7, #3
+	add	r7, r0, r1, lsl #3
+	add	r1, r0, r1, lsl #2
+	beq	2f
+	vuy_rows 2
+2:
+	vuy_rows 3
+	.size	vscale_vuy_420_armv5te, . - vscale_vuy_420_armv5te
 	.section .note.GNU-stack, "", %progbits

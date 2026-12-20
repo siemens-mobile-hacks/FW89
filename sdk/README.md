@@ -254,7 +254,7 @@ something, the major; `sdk/README.md` lists what each version added.
   `fw89_el_refresh` and `fw89_java_frame` (the whole image).
 - **0.35** (YUV on the DIF, doc/spikes/S-display-path.md): `fw89_video_frame_direct`
   (`video.h`): the newest picture straight to the panel, its colours converted by the display;
-  with the debug prototype switch "yuv" off it always returns -1 (use `fw89_video_frame`).
+  use `fw89_video_frame` if the direct path is unavailable.
 - **0.36** (Archives) adds worker-thread listing, extraction and ZIP creation with `fw89_archive_read` and `fw89_archive_zip` (`archive.h`).
 - **0.37** (the MIDlet frame in ARGB8888, D88): `fw89_java_frame_el` and `fw89_java_frame_show`
   (`java.h`) replace `fw89_java_frame` and `fw89_java_frame_area`. The app no longer copies the
@@ -273,6 +273,13 @@ something, the major; `sdk/README.md` lists what each version added.
 - **0.55** adds the folder picker, `fw89_folder_pick` and `fw89_folder_display` (`ui.h`,
   doc/ui/README.md "Folder picker"), and the screenshot location, `fw89_screenshot_folder`,
   `_chosen` and `_set` (`fs.h`), which Settings → Storage chooses with it.
+- **0.56** adds the Bluetooth calls `fw89_bluetooth_share`, `fw89_bluetooth_ssh_control`,
+  `fw89_bluetooth_bond`, `fw89_bluetooth_gamepad` and `fw89_bluetooth_bonds` (`bluetooth.h`, D142).
+- **0.57** adds `fw89_video_open_ex` and `fw89_video_can_smooth` in `fw89/video.h`:
+  `FW89_VIDEO_SMOOTH` allows a smaller decode size and `FW89_VIDEO_DIRECT` enables
+  experimental direct display on S75 for this handle; the original open call uses zero flags.
+  It also adds `fw89_video_frame_rgb_direct`: an unobscured frame in the panel's normal RGB565
+  format without enabling YUV; the caller falls back to `fw89_video_frame` when it returns −1.
 - **0.52** adds `fw89_copy_text` for the volatile prose clipboard and the panel flags
   `FW89_EL_COMPACT` and `FW89_EL_ACTIVE` for small selectable cells.
 - **0.51** adds `fw89_prose_push` for non-sensitive text, T9 settings and the personal

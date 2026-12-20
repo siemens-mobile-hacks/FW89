@@ -1,6 +1,6 @@
 # Bluetooth on the EL71, E71, S75 and S68
 
-FW89 uses the BRF6150 and USART1 on these four boards. Physical operation is
+FW89 uses the BRF6150 and USART1 on these four boards. The original 115200 transport was
 verified on the owner's EL71 (2026-12-15). Physical FW89 testing on E71, S75
 and S68 is pending. The native pmb887x-emu at `902ba35e62` models the
 BRF6150 on all four and completes each stock startup. Stock EL71 and E71
@@ -51,52 +51,109 @@ Hotspot & tethering. Keep the phone visible while searching from FW89. Choose
 the Android device in Settings → Bluetooth. Enter the same temporary numeric
 PIN on both devices and approve network access if prompted. Verify the
 assigned address, DNS, an external web page, disconnect and reconnection.
-Use a phone with legacy PIN support. FW89 keeps one bond: when a paired PAN
-link connects, the peer's address and link key are saved to
-`/data/fw89var/settings/pan`. At the next start Bluetooth switches itself on and
-reconnects to that peer without a PIN. Disconnect or switching Bluetooth off
-in Settings deletes the bond (switching the phone off keeps it). A peer that
-remembers an earlier, deleted bond may need to forget it before pairing again.
-Without a saved bond Bluetooth starts off. It remains discoverable when on and
-does not accept unsolicited connections.
+Use a phone with legacy PIN support.
 
-The controller worker handles discovery and one outgoing link. The link
-requires successful authentication and encryption before opening L2CAP PSM
-0x000f. FW89 acts as PAN User and requests Network Access Point service.
-BNEP carries Ethernet packets. DHCP installs the IPv4 address, gateway and DNS
-on a TAP interface. Closing the session removes its routes and restores
-the previous resolver when it still owns the slot. See [the hardware
-notes](hw/bluetooth.md) for the controller transport.
+## Pair and select a service
 
-## File sharing options
+Open Settings → Bluetooth, turn the radio on, search and select a visible PC.
+Use Left and Right on the PIN screen to choose one service. Confirm with Center.
+For an incoming service, start the connection **from the PC** within two minutes.
+Only the selected Bluetooth address can connect. Data requires successful link
+authentication and encryption. End access with Disconnect or switch Bluetooth off.
 
-The [proposed Bluetooth roadmap](bluetooth-plan.md) prioritizes browsing
-from KDE, macOS and web-tools through OBEX File Transfer. The following
-options cover other workflows.
+The BRF6150 uses legacy pairing. It cannot do Secure Simple Pairing or numeric
+comparison. The first connection requires matching 1–16 digit PINs, including
+any leading zeroes. The phone displays the digits in clear text. Use a fresh,
+unpredictable PIN somewhere private. A PC that only supports modern pairing
+cannot establish the first bond this way.
 
-1. **Bluetooth Object Push (OPP)** gives Android's Share → Bluetooth workflow
-   without tethering or another app. Implement SDP service discovery, an
-   RFCOMM channel and OBEX PUT. Reuse packet helpers from `lib/obex`. The
-   cable [FlexMem](obex.md) service has broader filesystem access than OPP
-   needs. Add Send via Bluetooth in Files for one file with peer confirmation,
-   progress and cancellation. For reception, open a temporary listening
-   window and require per-file acceptance. Show the peer, filename and size.
-   Store a completed upload under a unique name in Received. Discard partial
-   files and refuse paths, deletion and browsing.
-2. **Browser transfer over PAN** can use a temporary local HTTP endpoint on
-   FW89 with a one-time code and confirmation for each transfer. Bind to
-   the PAN address only. Check that the Android device can reach its tethered
-   client before relying on this workflow. HTTP relies on the encrypted
-   Bluetooth link for transport privacy.
-3. **LocalSend over PAN** can use the Android LocalSend app and an FW89
-   implementation of its HTTPS API. Test peer reachability, certificate
-   handling and direct IP discovery first. Multicast discovery may be
-   unavailable across the tethering boundary. Measure peak TLS memory
-   during a streamed transfer.
+The [proposed Bluetooth roadmap](bluetooth-plan.md) lists the planned next steps.
 
-These file-sharing choices remain proposals. References include
-[Android tethering](https://support.google.com/android/answer/9059108?hl=en),
-[Android profiles](https://source.android.com/docs/core/connect/bluetooth/services),
-[Bluetooth PAN](https://www.bluetooth.com/wp-content/uploads/Files/Specification/HTML/pan_v1-0_1767016641/PAN_v1.0/out/en/index-en.html),
-[Object Push](https://www.bluetooth.com/wp-content/uploads/Files/Specification/HTML/OPP_v1.2.1/out/en/index-en.html)
-and [LocalSend protocol v2](https://github.com/localsend/protocol/blob/main/README.md).
+The phone stores up to 64 link keys in `/data/fw89var/settings/pan.keys`,
+indexed by local and remote controller address. It saves no PIN. Previously
+paired addresses appear below the search results even when no longer visible.
+Select one and press Center with an empty PIN to reuse the key, or type a new
+PIN to pair again. With the PIN empty, the left softkey forgets that device.
+At capacity forget a device before adding another. A separate saved outgoing
+PAN preference in `/data/fw89var/settings/pan` reconnects at boot. Disconnecting
+an outgoing PAN or turning Bluetooth off clears that preference and keeps the bonds.
+
+## PC services
+
+* **Share files** offers read-only and read/write modes. Use a Bluetooth File
+  Transfer client to browse the phone. SDP advertises FTP (0x1106) on RFCOMM
+  channel 1. Object Push alone cannot browse. Data and mounted MMCard are
+  available. Config and the private fw89var tree are excluded. Write mode
+  permits creation, replacement and deletion. An interrupted upload leaves
+  the original file in place. FW89 stages the upload in `FW89BT.TMP`.
+  On a filesystem that refuses rename over an existing file, FW89 moves
+  the original to `FW89BT.BAK` before installing the complete upload and
+  restores it if installation fails. This two-step rename is not atomic
+  across power loss. Both names are private to the transfer.
+* **Local PC network** and **Internet via PC** make the phone a NAP.
+  Join from the PC as PANU and use DHCP. See [SSH and routing](pan-ssh.md).
+  **Join network** keeps the outgoing PANU path for Android tethering.
+* **Gamepad** exposes a Classic HID gamepad. Once connected open Gamepad
+  on the phone. Use the D-pad for two axes and 1–8 for buttons. Back releases
+  held controls.
+* **Headphones** makes FW89 initiate A2DP to the chosen sink. Put the
+  headset in pairing mode first. FW89 prefers compatible AAC-LC and keeps
+  an SBC fallback. For **PC audio**, have the computer initiate configuration,
+  open and start instead. Once connected start playback in Music. Supported settings
+  are 44.1 or 48 kHz stereo, SBC (16 blocks, 8 subbands, loudness, stereo or
+  joint stereo, bitpool 2–53) or MPEG-2 AAC-LC (64–131 kb/s). Stop the track
+  before switching routes. Remote media controls, calls and MIDI are outside
+  this playback path.
+
+## Linux file browsing
+
+Select the PC on the phone and use Left or Right to choose file sharing.
+The outlined PIN field accepts 1–16 digits, including leading zeroes.
+Clear erases one digit. Confirm with Center. For a saved bond, leave the
+field empty and press Center.
+
+Start `obexctl` in the user session with a Bluetooth pairing agent running.
+In BlueZ 5.85, substitute the phone address shown in Settings and a writable
+local destination. The colon marks the **local** file.
+
+```text
+connect 00:AA:01:01:00:42 ftp
+ls
+cd Data
+ls
+cp known.txt :/home/test/known.txt
+disconnect
+```
+
+Wait for each operation to complete. On the first connection, enter the
+same digits in the PC's pairing prompt. SDP can finish while that prompt
+is open. FW89 replies to an early RFCOMM channel request with L2CAP
+Authentication Pending and completes it after encryption starts.
+In read/write mode, `cp :/home/test/known.txt copy.txt` uploads a file.
+
+Close the first client and authorize a new session on the phone before
+switching clients. KDE's BlueDevil FTP worker accepts addresses with
+hyphens. With the BlueDevil module loaded in kded6, use
+`kioclient ls obexftp://00-aa-01-01-00-42/Data/` and
+`kioclient copy obexftp://00-aa-01-01-00-42/Data/known.txt file:///home/test/copied.txt`.
+Check the command's exit status and compare the downloaded bytes.
+
+## Emulator checks
+
+With the debug build and environment above, run
+`python3 test/emu/bluetooth_files_test.py --no-build`. Repeat with each option
+below in a separate run. Each invocation brings up its own isolated PC and radio.
+
+| Option | Check |
+| --- | --- |
+| no option, or `--baud 3250000` | FTP browse, deny private data, Unicode filename, 32 KiB round trip, delete |
+| `--reconnect` | Separate SDP connection, bonded reconnect, header-first upload, abort and replace |
+| `--readonly` | Request RFCOMM during PIN entry, check read-only listings, allow download and refuse changes |
+| `--network local`, `--network reverse` | DHCP, routes, OpenSSH key login and shutdown. Reverse also uses simulated DNS and HTTP |
+| `--gamepad` | HID direction and button presses and releases |
+| `--audio sbc`, `--audio aac` | RTP sequence and timestamps, FFmpeg decode and tone check |
+| `--audio headphones-aac`, `--audio headphones-sbc` | Phone-initiated playback with AAC acceptance or rejection and SBC fallback |
+
+Run `python3 test/emu/bluetooth_test.py --no-build` for outgoing PAN and
+`python3 test/emu/bluetooth_speed_test.py --no-build` for the UART benchmark.
+The virtual endpoints do not exercise native KDE, macOS or a real radio. Check those separately before relying on interoperability.

@@ -47,6 +47,8 @@ static uint32_t saved[sizeof(pins)];
 static bool active, clk32_held;
 static uint8_t rx[RX_SIZE];
 static unsigned head, tail;
+static hal_sem_t wake;
+static volatile unsigned wanted;
 static int fault;
 static uint32_t received, sent, fault_con;
 
@@ -106,19 +108,65 @@ static void receive_irq(int irq, void *arg) {
 	(void)arg;
 	USART_ICR(USART1) = USART_ICR_RX;
 	drain();
+	if (wanted && (fault || head - tail >= wanted)) {
+		wanted = 0;
+		hal_sem_post(&wake);
+	}
+}
+
+void hal_bt_wait(size_t count, unsigned timeout_ms) {
+	if (!active || !count)
+		return;
+	hal_irqstate_t flags = hal_irq_save();
+	if (count > RX_SIZE)
+		count = RX_SIZE;
+	bool wait = !fault && head - tail < count;
+	if (wait)
+		wanted = count;
+	hal_irq_restore(flags);
+	if (wait) {
+		hal_sem_timedwait(&wake, timeout_ms);
+		flags = hal_irq_save();
+		wanted = 0;
+		hal_irq_restore(flags);
+	}
+}
+
+static void divider(uint32_t rate, uint32_t baud) {
+	uint32_t div = rate / baud;
+	uint32_t fdv = (uint32_t)(((uint64_t)baud * div * 512 + rate / 2) / rate);
+	USART_BG(USART1) = div - 1;
+	USART_FDV(USART1) = fdv & 511u;
+}
+
+int hal_bt_set_baud(uint32_t baud) {
+	if (!active)
+		return -ENODEV;
+	uint32_t rate = hal_clock_fpi1_hz() / 16;
+	if (baud < BT_BAUD || baud > rate)
+		return -ERANGE;
+	hal_irqstate_t flags = hal_irq_save();
+	uint32_t con = USART_CON(USART1);
+	int rc = fault;
+	if (!rc && (head != tail || (USART_FSTAT(USART1) & (USART_FSTAT_RXFFL | USART_FSTAT_TXFFL))))
+		rc = -EBUSY;
+	if (!rc) {
+		USART_CON(USART1) = con & ~USART_CON_CON_R;
+		divider(rate, baud);
+		USART_CON(USART1) = con;
+	}
+	hal_irq_restore(flags);
+	return rc;
 }
 
 static void setup(uint32_t rate) {
-	uint32_t div = rate / BT_BAUD;
-	uint32_t fdv = (uint32_t)(((uint64_t)BT_BAUD * div * 512 + rate / 2) / rate);
 
 	USART_CLC(USART1) = 1u << MOD_CLC_RMC_SHIFT;
 	USART_IMSC(USART1) = 0;
 	USART_CON(USART1) = 0;
 	USART_WHBABCON(USART1) = USART_WHBABCON_CLRABEN;
 	USART_ABCON(USART1) = 0;
-	USART_BG(USART1) = div - 1;
-	USART_FDV(USART1) = fdv & 511u;
+	divider(rate, BT_BAUD);
 	USART_RXFCON(USART1) = USART_RXFCON_RXFEN | USART_RXFCON_RXFFLU |
 	                       (1u << USART_RXFCON_RXFITL_SHIFT);
 	USART_TXFCON(USART1) = USART_TXFCON_TXFEN | USART_TXFCON_TXFFLU;
@@ -148,6 +196,7 @@ void hal_bt_close(void) {
 	USART_CLC(USART1) = 0;
 	for (unsigned i = 0; i < sizeof(pins); i++)
 		GPIO_PIN(pins[i]) = saved[i];
+	hal_sem_destroy(&wake);
 	active = false;
 }
 
@@ -195,6 +244,8 @@ int hal_bt_open(void) {
 	head = tail = 0;
 	fault = 0;
 	fault_con = received = sent = 0;
+	hal_sem_init(&wake, 0);
+	wanted = 0;
 	active = true;
 	uint32_t cts_low = USART_FCSTAT(USART1);
 	ret = hal_pmic_write(D1094XX_OUTPORT_CONTROL, RESET_HIGH);
@@ -267,6 +318,16 @@ int hal_bt_read(uint8_t *data, size_t size) {
 }
 
 #else
+void hal_bt_wait(size_t count, unsigned timeout_ms) {
+	(void)count;
+	(void)timeout_ms;
+}
+
+int hal_bt_set_baud(uint32_t baud) {
+	(void)baud;
+	return -ENODEV;
+}
+
 void hal_bt_dump(const char *why) {
 	(void)why;
 }

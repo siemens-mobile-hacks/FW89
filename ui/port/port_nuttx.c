@@ -347,6 +347,16 @@ static void flush_wait_cb(lv_display_t *disp) {
 
 int ui_port_direct(int x1, int y1, int x2, int y2, const uint16_t *px) {
 	flush_wait_cb(NULL);
+	/* Full-screen RGB video has no row gaps. Update the screenshot and
+	   switcher cache during the panel DMA, keeping the source lent until done. */
+	if (fc.px && !x1 && !y1 && x2 == UI_SCREEN_W - 1 && y2 == UI_SCREEN_H - 1) {
+		int ret = display_flush_copy(x1, y1, x2, y2, px, fc.px);
+		if (ret < 0)
+			frame_stale();
+		else
+			fc.stale_rows = 0;
+		return ret;
+	}
 	frame_copy(x1, y1, x2, y2, px);
 	return display_flush(x1, y1, x2, y2, px);
 }

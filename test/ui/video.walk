@@ -38,7 +38,23 @@ ui video settle
 key soft_left                                      # Options
 expect video/video+sheet
 shot options
-key soft_right
+key down
+key down
+key center                                         # prefer smooth playback, QCIF stays native
+ui video settle
+shot seek
+key soft_left
+key down
+key down
+key center                                         # restore detail
+ui video settle
+shot seek
+key 0                                              # compact view, still paused
+ui video settle
+shot compact
+key 0
+ui video settle
+shot seek
 key 5                                              # Info
 expect video/video-info
 shot info

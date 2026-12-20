@@ -52,6 +52,10 @@ int display_flush_async(
         int x1, int y1, int x2, int y2, const uint16_t *px, display_done_fn done, void *arg);
 /* The same, returning when the pixels have been sent. */
 int display_flush(int x1, int y1, int x2, int y2, const uint16_t *px);
+/* As display_flush, also copying the contiguous RGB565 rectangle into a
+   separate buffer of the same size while the panel reads px. On error
+   discard the copy. */
+int display_flush_copy(int x1, int y1, int x2, int y2, const uint16_t *px, uint16_t *copy);
 /*
  * The same from ARGB8888 words (0xAARRGGBB, alpha ignored): the DIF's bit map makes the RGB565
  * (hal_dif_write_argb_async; EL71 hardware and all three emulators, doc/spikes/S-display-path.md).

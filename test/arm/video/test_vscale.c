@@ -2,8 +2,11 @@
 /* The scaler's ARMv5TE row loops against the map they shortcut: vscale_run_vuy's every word
  * equals luma along_y/row_y and chroma along_c/row_c, for 4:3 reductions of 4:2:0 and 4:2:2
  * rows, aligned (the assembly) and not (the C loop), with widths that leave a tail, and
- * nothing written past the row.
- * "bench aligned|unaligned N" scales one 320 x 240 picture to 240 x 180 N times (icount.py). */
+ * nothing written past the row. Native and 3:2 tests also cover odd chroma widths
+ * and unaligned planes in the shared 4:2:0 assembly loop.
+ * "bench aligned|unaligned N" scales one 320 x 240 picture to 240 x 180 N times (icount.py).
+ * "bench vuy|rgb555 N SW DW" chooses the source and destination widths for 4:3 pictures.
+ * "bench vuy|rgb555 N turn" turns 320 x 240 to 240 x 320 (native EL71 full screen). */
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -26,8 +29,8 @@ static uint32_t rnd(void) {
 	return s;
 }
 
-static int check(int sw, int sh, int cy, int skew) {
-	int dw = sw * 3 / 4, dh = sh * 3 / 4;
+static int check(int sw, int sh, int cy, int skew, int quarters) {
+	int dw = sw * quarters / 4, dh = sh * quarters / 4;
 	int ys = (sw + 15) & ~15, cs = ys / 2;
 	struct vscale_src s = {g_y + skew, g_u + skew, g_v + skew, ys, cs, sw, sh, 1, cy, false};
 	struct vscale_map m = {0};
@@ -61,15 +64,28 @@ static int check(int sw, int sh, int cy, int skew) {
 }
 
 int main(int argc, char **argv) {
-	if (argc == 4 && !strcmp(argv[1], "bench")) {
-		int skew = strcmp(argv[2], "aligned") ? 1 : 0, n = atoi(argv[3]);
-		struct vscale_src s = {g_y + skew, g_u + skew, g_v + skew, 320, 160, 320, 240, 1, 1, false};
-		struct vscale_map m = {0};
-		if (!vscale_map(&m, &s, 240, 180, 0))
+	bool turn = argc == 5 && !strcmp(argv[4], "turn");
+	if ((argc == 4 || argc == 6 || turn) && !strcmp(argv[1], "bench")) {
+		static _Alignas(4) uint16_t rgb_in[320 * 240], rgb_out[320 * 240];
+		int sw = argc == 6 ? atoi(argv[4]) : 320, dw = argc == 6 ? atoi(argv[5]) : 240;
+		int skew = !strcmp(argv[2], "unaligned"), n = atoi(argv[3]);
+		bool rgb = !strcmp(argv[2], "rgb555");
+		if (sw < 4 || sw > 320 || dw < 4 || dw > 320 || ((sw | dw) & 3) || n < 1 ||
+		        (!rgb && !skew && strcmp(argv[2], "aligned") && strcmp(argv[2], "vuy")))
 			return 1;
-		for (int i = 0; i < n; i++)
-			vscale_run_vuy(&m, &s, g_out, 240);
-		printf("%08lx\n", (unsigned long)g_out[n % 240]);
+		struct vscale_src s = {rgb ? (const uint8_t *)rgb_in : g_y + skew, g_u + skew,
+		        g_v + skew, sw, sw / 2, sw, sw * 3 / 4, 1, 1, false};
+		struct vscale_map m = {0};
+		if (!vscale_map(&m, &s, dw, turn ? 320 : dw * 3 / 4, turn))
+			return 1;
+		for (int i = 0; i < n; i++) {
+			if (rgb)
+				vscale_rgb555(&m, &s, rgb_out, dw);
+			else
+				vscale_run_vuy(&m, &s, g_out, dw);
+		}
+		printf("%08lx\n", (unsigned long)(rgb ? rgb_out[n % dw] : g_out[n % dw]));
+		vscale_free(&m);
 		return 0;
 	}
 	static const int sizes[][2] = {
@@ -78,9 +94,16 @@ int main(int argc, char **argv) {
 	for (size_t i = 0; i < sizeof(sizes) / sizeof(sizes[0]); i++)
 		for (int cy = 0; cy < 2; cy++)
 			for (int skew = 0; skew < 4; skew++) {
-				fails += check(sizes[i][0], sizes[i][1], cy, skew);
+				fails += check(sizes[i][0], sizes[i][1], cy, skew, 3);
 				n++;
 			}
-	printf("%s vscale 4:3 VUY: %d of %d cases\n", fails ? "FAIL" : "PASS", n - fails, n);
+	static const int widths[] = {2, 6, 128, 160, 176, 320};
+	for (size_t i = 0; i < sizeof(widths) / sizeof(widths[0]); i++)
+		for (int quarters = 4; quarters <= 6; quarters += 2)
+			for (int skew = 0; skew < 4; skew++) {
+				fails += check(widths[i], 90, 1, skew, quarters);
+				n++;
+			}
+	printf("%s vscale VUY: %d of %d cases\n", fails ? "FAIL" : "PASS", n - fails, n);
 	return fails != 0;
 }

@@ -8,6 +8,7 @@
 #include <string.h>
 #include <unistd.h>
 
+#include <fw89/device.h>
 #include <fw89/ui.h>
 #include <fw89/video.h>
 #include <video/video.h>
@@ -28,6 +29,7 @@ struct fw89_video {
 	struct video *v;
 	bool asked; /* fw89_video_frame_direct was the last call before fw89_video_frame */
 	bool stale; /* the last picture went to the panel only, not into the app's pixels */
+	bool direct;
 };
 
 static bool open_one;
@@ -48,11 +50,15 @@ bool fw89_video_probe(const char *path) {
 }
 
 int fw89_video_open(const char *path, fw89_video **out) {
+	return fw89_video_open_ex(path, 0, out);
+}
+
+int fw89_video_open_ex(const char *path, unsigned flags, fw89_video **out) {
 	struct video_config cfg = {0};
 	int err;
 
 	*out = NULL;
-	if (!path || !*path)
+	if (!path || !*path || (flags & ~(FW89_VIDEO_SMOOTH | FW89_VIDEO_DIRECT)))
 		return -EINVAL;
 	if (open_one)
 		return -EBUSY;
@@ -60,6 +66,12 @@ int fw89_video_open(const char *path, fw89_video **out) {
 	if (!w)
 		return -ENOMEM;
 	cfg.bus = sdk_port_bus();
+	cfg.smooth = (flags & FW89_VIDEO_SMOOTH) != 0;
+	if (flags & FW89_VIDEO_DIRECT) {
+		struct fw89_device dev;
+		fw89_device_info(&dev);
+		w->direct = cfg.direct = !strcmp(dev.model, "S75");
+	}
 	cfg.screen_w = fw89_ui_size(FW89_SIZE_SCREEN_W);
 	cfg.screen_h = fw89_ui_size(FW89_SIZE_SCREEN_H);
 	err = video_open(path, &cfg, &w->v);
@@ -70,6 +82,12 @@ int fw89_video_open(const char *path, fw89_video **out) {
 	open_one = true;
 	*out = w;
 	return 0;
+}
+
+bool fw89_video_can_smooth(fw89_video *w) {
+	struct video_info info = {0};
+	video_get_info(w->v, &info);
+	return info.can_smooth;
 }
 
 void fw89_video_close(fw89_video *w) {
@@ -146,22 +164,24 @@ struct direct_to {
 	fw89_screen *s;
 	fw89_el el;
 	int x, y;
+	enum sdk_video_path path;
 };
 
 static int send_direct(void *ctx, const void *px, int w, int h, bool vuy) {
 	struct direct_to *d = ctx;
-	return sdk_ui_direct_video(d->s, d->el, d->x, d->y, w, h, px, vuy);
+	return sdk_ui_direct_video(d->s, d->el, d->x, d->y, w, h, px, vuy, d->path);
 }
 
-int fw89_video_frame_direct(
-        fw89_video *w, fw89_screen *s, fw89_el el, int x, int y, uint32_t *seq) {
-	struct direct_to d = {s, el, x, y};
+static int frame_direct(fw89_video *w, fw89_screen *s, fw89_el el, int x, int y, uint32_t *seq,
+        enum sdk_video_path path) {
+	struct direct_to d = {s, el, x, y, path};
 	int vw, vh, r = -EPERM;
 
 	w->asked = true;
 	video_view_size(w->v, &vw, &vh);
-	bool ok = vw > 0 && sdk_ui_direct_video(s, el, x, y, vw, vh, NULL, true) == 0;
-	video_set_vuy(w->v, ok);
+	bool yuv = path != SDK_VIDEO_RGB;
+	bool ok = vw > 0 && sdk_ui_direct_video(s, el, x, y, vw, vh, NULL, yuv, path) == 0;
+	video_set_vuy(w->v, ok && yuv);
 	if (ok)
 		r = video_frame_direct(w->v, seq, send_direct, &d);
 	if (r >= 0) {
@@ -173,6 +193,16 @@ int fw89_video_frame_direct(
 	if (w->stale)
 		*seq = ~*seq;
 	return -1;
+}
+
+int fw89_video_frame_direct(
+        fw89_video *w, fw89_screen *s, fw89_el el, int x, int y, uint32_t *seq) {
+	return frame_direct(w, s, el, x, y, seq, w->direct ? SDK_VIDEO_YUV : SDK_VIDEO_DEFAULT);
+}
+
+int fw89_video_frame_rgb_direct(
+        fw89_video *w, fw89_screen *s, fw89_el el, int x, int y, uint32_t *seq) {
+	return frame_direct(w, s, el, x, y, seq, SDK_VIDEO_RGB);
 }
 
 void fw89_video_stats(fw89_video *w, struct fw89_video_stats *out) {

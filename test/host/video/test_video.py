@@ -22,6 +22,7 @@ import os
 import random
 import shutil
 import subprocess
+import sys
 import unittest
 import wave
 from pathlib import Path
@@ -247,6 +248,94 @@ class Engine(unittest.TestCase):
                 # differences add a little.
                 self.assertLess(d.mean(), 2.5, name)
                 self.assertLess(np.percentile(d, 99.9), 24, name)
+
+    def test_convert_presets(self):
+        source = WORK / 'portrait.mkv'
+        ffmpeg('-f', 'lavfi', '-i', 'testsrc2=size=180x320:rate=25:duration=1',
+               '-threads:v', '1', '-c:v', 'mpeg4', '-an', str(source))
+        convert = Path(__file__).resolve().parents[3] / 'tools/video/convert.py'
+        for preset, w, h, fps in [('mpeg4', 90, 160, 25), ('h264', 90, 160, 15),
+                                  ('mjpeg', 90, 160, 25), ('msvideo1', 180, 320, 25),
+                                  ('phone', 72, 128, 10), ('lite', 56, 96, 8),
+                                  ('el71', 320, 240, 8)]:
+            with self.subTest(preset=preset):
+                out = WORK / f'portrait-{preset}.mkv'
+                out.unlink(missing_ok=True)
+                cmd = [sys.executable, convert, source, out, '--preset', preset]
+                subprocess.run(cmd, check=True)
+                kv, got = self.frames(out)
+                self.assertEqual(got.shape, (fps, h, w, 3))
+                self.assertEqual(kv['sound'], '0')
+                original = out.read_bytes()
+                self.assertNotEqual(subprocess.run(cmd, capture_output=True).returncode, 0)
+                self.assertEqual(out.read_bytes(), original)
+
+    def test_el71(self):
+        source = WORK / 'wide.mkv'
+        ffmpeg('-f', 'lavfi', '-i', 'color=white:size=320x180:rate=25:duration=1',
+               '-threads:v', '1', '-c:v', 'mpeg4', '-an', str(source))
+        convert = Path(__file__).resolve().parents[3] / 'tools/video/convert.py'
+        out = WORK / 'wide-el71.mkv'
+        out.unlink(missing_ok=True)
+        cmd = [sys.executable, convert, source, out, '--preset', 'el71', '--fps']
+        self.assertNotEqual(subprocess.run(cmd + ['0'], capture_output=True).returncode, 0)
+        subprocess.run(cmd + ['6'], check=True)
+        _, got = self.frames(out)
+        self.assertEqual(got.shape, (6, 240, 320, 3))
+        self.assertLess(got[:, :28].max(), 10)
+        self.assertLess(got[:, 212:].max(), 10)
+        self.assertGreater(got[:, 32:208].min(), 240)
+        _, full = self.frames(out, 240, 320, 1)
+        np.testing.assert_array_equal(full, np.rot90(got, axes=(1, 2)))
+
+    def test_phone_audio(self):
+        source = WORK / 'soundtrack.mkv'
+        ffmpeg('-f', 'lavfi', '-i', 'testsrc2=size=320x240:rate=25:duration=1',
+               '-f', 'lavfi', '-i', 'sine=frequency=440:duration=1',
+               '-threads:v', '1', '-c:v', 'mpeg4', '-c:a', 'pcm_s16le', str(source))
+        convert = Path(__file__).resolve().parents[3] / 'tools/video/convert.py'
+        for preset, opt, codec in [('phone', None, 'AAC'), ('phone', 'ima', 'ADPCM'),
+                                   ('lite', None, 'ADPCM'), ('lite', 'aac', 'AAC'),
+                                   ('el71', None, 'ADPCM')]:
+            with self.subTest(preset=preset, audio=opt):
+                out = WORK / f'{preset}-{opt}.mkv'
+                out.unlink(missing_ok=True)
+                cmd = [sys.executable, convert, source, out, '--preset', preset]
+                subprocess.run(cmd + (['--audio', opt] if opt else []), check=True)
+                kv, got = self.frames(out)
+                expected = {'lite': (8, 72, 96, 3), 'phone': (10, 96, 128, 3),
+                            'el71': (8, 240, 320, 3)}[preset]
+                self.assertEqual(got.shape, expected)
+                self.assertEqual(kv['sound'], '1')
+                self.assertEqual(kv['audio'], codec)
+                self.assertEqual((kv['audio_rate'], kv['audio_channels']), ('32000', '1'))
+
+    def test_smooth(self):
+        for codec, size, shift in (
+                ('mpeg4', '320x240', 1), ('mpeg2video', '320x240', 1),
+                ('h263p', '320x240', 1), ('mjpeg', '320x180', 1),
+                ('mpeg4', '240x320', 1), ('mpeg4', '640x480', 2),
+                ('mpeg4', '176x144', 0), ('libx264', '320x240', 0),
+                ('libvpx', '320x240', 0), ('msvideo1', '320x240', 0)):
+            with self.subTest(codec=codec, size=size):
+                path = WORK / f'{codec}-{size}.mkv'
+                ffmpeg('-f', 'lavfi', '-i', f'testsrc2=size={size}:rate=10:duration=1',
+                       '-threads:v', '1', '-c:v', codec, '-an', str(path))
+                w, h = (int(n) >> shift for n in size.split('x'))
+                kv, got = self.frames(path, '--smooth')
+                self.assertEqual(int(kv['lowres']), shift)
+                self.assertEqual(int(kv['can_smooth']), int(shift != 0))
+                self.assertEqual(got.shape, (10, h, w, 3))
+                if not shift:
+                    _, normal = self.frames(path)
+                    np.testing.assert_array_equal(got, normal)
+                else:
+                    _, turned = self.frames(path, h, w, 1, '--smooth')
+                    np.testing.assert_array_equal(turned, np.rot90(got, axes=(1, 2)))
+                    r, mem = run('mem', path, 132, 176, '--smooth')
+                    self.assertEqual(r.returncode, 0, r.stderr)
+                    self.assertEqual(int(mem['lowres']), shift)
+                    self.assertLessEqual(int(mem['dec_peak_heap']), int(mem['est_decoder']))
 
     def test_scaled_and_turned(self):
         path = make_clip('mp4-h264-baseline-aac')

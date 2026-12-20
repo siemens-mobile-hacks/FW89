@@ -230,7 +230,13 @@ static void make_box(fw89_screen *s, struct ui_el *e, lv_obj_t *parent, bool roo
 		cross = LV_FLEX_ALIGN_END;
 	}
 	lv_obj_set_flex_align(o, main, cross, cross);
-	if (e->flags & FW89_EL_CARD) {
+	if (e->flags & FW89_EL_FIELD) {
+		ui_set_bg(o, UI_C_SURFACE, LV_OPA_COVER);
+		lv_obj_set_style_border_color(o, ui_color(UI_C_ACCENT), 0);
+		lv_obj_set_style_border_width(o, 1, 0);
+		lv_obj_set_style_radius(o, UI_RADIUS_S, 0);
+		lv_obj_set_style_pad_all(o, UI_SPACE_S, 0);
+	} else if (e->flags & FW89_EL_CARD) {
 		ui_set_bg(o, e->flags & FW89_EL_ACTIVE ? UI_C_ACCENT : UI_C_SURFACE,
 		        s->wall ? 224 : LV_OPA_COVER);
 		lv_obj_set_style_radius(o, UI_RADIUS_L, 0);
@@ -682,9 +688,11 @@ static bool direct(fw89_screen *s, struct ui_el *e, int y, int h) {
 #ifdef __NuttX__
 /* The DIF takes RGB565 or converts VUY for an unobscured video rectangle. */
 static int direct_video(
-        fw89_screen *s, struct ui_el *e, int x, int y, int w, int h, const void *px, bool vuy) {
+        fw89_screen *s, struct ui_el *e, int x, int y, int w, int h, const void *px, bool vuy,
+        enum sdk_video_path path) {
 	lv_area_t a;
-	const char *why = !gfx_proto_on(GFX_P_YUV) ? "off" : direct_fails(s, e, x, y, w, h, &a);
+	bool enabled = path != SDK_VIDEO_DEFAULT || gfx_proto_on(GFX_P_YUV);
+	const char *why = enabled ? direct_fails(s, e, x, y, w, h, &a) : "off";
 	uint32_t t0 = GFX_NOW();
 	if (!why && px) {
 		int r = vuy ? ui_port_direct_vuy(a.x1, a.y1, a.x2, a.y2, px)
@@ -693,11 +701,12 @@ static int direct_video(
 			why = "flush";
 	}
 #if FW89_DEBUG
-	static const char *said = "unreported";
-	if (why != said && (why || px))
-		printf("gfx-yuv: %s\n", why ? why : "on");
+	static const char *said[2] = {"unreported", "unreported"};
+	int rgb = path == SDK_VIDEO_RGB;
+	if (why != said[rgb] && (why || px))
+		printf("gfx-%s: %s\n", rgb ? "rgb" : "yuv", why ? why : "on");
 	if (why || px)
-		said = why;
+		said[rgb] = why;
 #endif
 	if (why)
 		return -EPERM;
@@ -707,14 +716,17 @@ static int direct_video(
 }
 #endif
 
-int sdk_ui_direct_video(
-        fw89_screen *s, fw89_el el, int x, int y, int w, int h, const void *px, bool vuy) {
+int sdk_ui_direct_video(fw89_screen *s, fw89_el el, int x, int y, int w, int h, const void *px,
+        bool vuy, enum sdk_video_path path) {
+	/* A previous view can still have a VUY picture queued. */
+	if (vuy && path == SDK_VIDEO_RGB)
+		return -EAGAIN;
 	struct ui_el *e = el_get(s, el);
 	if (!e || e->kind != UI_EL_IMAGE || !e->obj || x < 0 || y < 0 || w <= 0 || h <= 0 ||
 	        x + w > e->w || y + h > e->h)
 		return -EINVAL;
 #ifdef __NuttX__
-	return direct_video(s, e, x, y, w, h, px, vuy);
+	return direct_video(s, e, x, y, w, h, px, vuy, path);
 #else
 	(void)px;
 	(void)vuy;

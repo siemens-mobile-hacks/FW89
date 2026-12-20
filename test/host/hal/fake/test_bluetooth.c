@@ -39,6 +39,26 @@ volatile uint32_t *fake_mmio32(uint32_t addr) {
 	return &uart[(addr - USART1) / 4];
 }
 
+void hal_sem_init(hal_sem_t *s, unsigned value) {
+	s->opaque[0] = value;
+}
+
+void hal_sem_destroy(hal_sem_t *s) {
+	(void)s;
+}
+
+void hal_sem_post(hal_sem_t *s) {
+	s->opaque[0]++;
+}
+
+bool hal_sem_timedwait(hal_sem_t *s, uint32_t ms) {
+	if (!s->opaque[0])
+		hal_msleep(ms);
+	else
+		s->opaque[0]--;
+	return false;
+}
+
 void hal_log(enum hal_log_level level, const char *fmt, ...) {
 	(void)level;
 	(void)fmt;
@@ -163,6 +183,13 @@ int main(void) {
 	assert(cgu_con2 & CGU_CON2_CLK32K_EN);
 	assert(GPIO_PIN(GPIO_DSPIN0) == HAL_GPIO_OUT_ALT(1));
 	assert(platform_bt_open() == -EBUSY);
+	assert(platform_bt_set_baud(0) == -ERANGE);
+	assert(platform_bt_set_baud(3250001) == -ERANGE);
+	assert(platform_bt_set_baud(921600) == 0);
+	assert(USART_BG(USART1) == 2 && USART_FDV(USART1) == 436);
+	assert(platform_bt_set_baud(3250000) == 0);
+	assert(USART_BG(USART1) == 0 && USART_FDV(USART1) == 0);
+	assert(USART_CON(USART1) & USART_CON_CON_R);
 	assert(GPIO_PIN(17) == 17 && (GPIO_PIN(110) & GPIO_OS_ALT2) == GPIO_OS_ALT2);
 	assert(USART_FCCON(USART1) & USART_FCCON_RTSEN);
 	assert(USART_FCCON(USART1) & USART_FCCON_CTSEN);
@@ -171,6 +198,7 @@ int main(void) {
 	assert(platform_bt_write(NULL, 1) == -EINVAL);
 	assert(platform_bt_write((const uint8_t *)"ABC", 3) == 0 && USART_TXB(USART1) == 'C');
 	receive(6);
+	assert(platform_bt_set_baud(921600) == -EBUSY);
 	assert(platform_bt_read(b, 2) == 2 && b[0] == 1 && b[1] == 2);
 	assert(platform_bt_read(b, sizeof(b)) == 4 && b[0] == 3 && b[3] == 6);
 	for (int i = 0; i < 128; ++i)
@@ -190,6 +218,7 @@ int main(void) {
 	assert(cgu_con2 & CGU_CON2_CLK32K_EN);
 	assert(platform_bt_open() == 0);
 	USART_FSTAT(USART1) = 8u << USART_FSTAT_TXFFL_SHIFT;
+	assert(platform_bt_set_baud(921600) == -EBUSY);
 	assert(platform_bt_write(b, 1) == -ETIMEDOUT);
 	platform_bt_close();
 	platform_bt_close();
