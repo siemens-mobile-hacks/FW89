@@ -62,3 +62,13 @@ target_link_libraries(test_documents PRIVATE fw89_archive fw89_lodepng fw89_medi
 add_test(NAME apps.documents COMMAND "${FW89_PYTHON}" "${CMAKE_CURRENT_SOURCE_DIR}/documents.py"
 	$<TARGET_FILE:test_documents>)
 set_tests_properties(apps.documents PROPERTIES TIMEOUT 120)
+
+add_executable(test_calculator test_calculator.c "${FW89_ROOT}/apps/organizer/engine.c")
+target_link_libraries(test_calculator PRIVATE m)
+add_executable(test_calendar test_calendar.c)
+foreach(app calculator calendar)
+	target_include_directories(test_${app} PRIVATE "${FW89_ROOT}/apps/organizer")
+	target_compile_options(test_${app} PRIVATE -Wall -Wextra -Werror ${APPS_SANITIZE})
+	target_link_options(test_${app} PRIVATE ${APPS_SANITIZE})
+	add_test(NAME apps.${app} COMMAND test_${app})
+endforeach()

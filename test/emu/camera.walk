@@ -4,7 +4,8 @@
 cfg noanim=1 hold=1 clock=14:41 date=2026-12-06 lang=en theme=dark
 status batt=76 card=0 play=none charging=0 locked=0
 expect home
-key camera
+key center
+key 4
 expect camera/viewfinder
 key center
 key soft_left
@@ -31,6 +32,8 @@ key soft_right
 expect camera/settings
 key soft_right
 expect camera/viewfinder
+key soft_right
+expect menu
 key soft_right
 expect home
 key camera

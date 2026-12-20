@@ -34,7 +34,7 @@
 #include <platform/paths.h>
 
 /* The built-in apps and the apps from files running at the same time. */
-#define APP_MAX 28
+#define APP_MAX 36
 
 #if defined(FW89_SGOLD_FULL) && defined(FW89_RAMBOOT)
 #define S66_RAM_UI 1
@@ -1065,7 +1065,7 @@ bool ui_static_launcher(const fw89_screen *s) {
 
 static const char *const grid[12] = {
         "apps", "developer", "browser",
-        NULL, "messages", "terminal",
+        "camera", "messages", "terminal",
         "j2me", "music", NULL,
         NULL, "files", "settings",
 };
@@ -1930,6 +1930,13 @@ void ui_appmgr_init(void) {
 	napps = 0;
 	nmenu = 0;
 	for (unsigned i = 0; fw89_app_table[i] && napps < APP_MAX; i++) {
+		/* S68 shares the S75 image but has no camera. */
+		if (!strcmp(fw89_app_table[i]->id, "camera")) {
+			struct platform_board_device device;
+			platform_board_device(&device);
+			if (!strcmp(device.model, "S68"))
+				continue;
+		}
 		if (!fw89_app_table[i]->menu_hidden)
 			menu_apps[nmenu++] = napps;
 		apps[napps++].def = fw89_app_table[i];

@@ -30,6 +30,7 @@ static const char *const format_names[] = {"camera.jpeg", "camera.bmp"};
 struct prefs_screen {
 	fw89_settings *st;
 	enum key editing;
+	enum key first;
 };
 
 static struct prefs_screen screen;
@@ -104,7 +105,7 @@ static const struct fw89_screen_def choice_def = {
 static void prefs_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	static char value[ROWS][48];
 	(void)s;
-	enum key k = (enum key)(i + 1);
+	enum key k = (enum key)(i + screen.first);
 	r->tail = FW89_TAIL_VALUE;
 	r->label = fw89_tr(titles[k]);
 	r->value = choice_name(k, get(screen.st, k), value[i], sizeof(value[i]));
@@ -112,12 +113,12 @@ static void prefs_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 
 static void prefs_build(fw89_screen *s) {
 	fw89_title(s, fw89_tr("camera.settings"));
-	fw89_list(s, ROWS, FW89_ROW_SINGLE, prefs_row, 0);
+	fw89_list(s, KEY_FORMAT - screen.first + 1, FW89_ROW_SINGLE, prefs_row, 0);
 	fw89_softkeys(s, NULL, FW89_ICON_CHECK, fw89_tr("ui.back"));
 }
 
 static void prefs_activate(fw89_screen *s, unsigned row) {
-	screen.editing = (enum key)(row + 1);
+	screen.editing = (enum key)(row + screen.first);
 	fw89_screen_push(fw89_screen_app(s), &choice_def, NULL);
 }
 
@@ -126,5 +127,7 @@ static const struct fw89_screen_def prefs_def = {
 
 void camera_prefs_push(fw89_app *app, fw89_settings *st) {
 	screen.st = st;
+	unsigned w, h;
+	screen.first = fw89_camera_size(0, &w, &h) ? KEY_QUALITY : KEY_SIZE;
 	fw89_screen_push(app, &prefs_def, NULL);
 }

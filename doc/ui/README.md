@@ -198,8 +198,8 @@ corresponding keypad key. Empty positions do nothing.
 
 | Left | Middle | Right |
 |---|---|---|
-| 1 — | 2 Developer | 3 Browser |
-| 4 — | 5 Messages | 6 Terminal |
+| 1 Apps | 2 Developer | 3 Browser |
+| 4 Camera (where available) | 5 Messages | 6 Terminal |
 | 7 Java | 8 Mediaplayer | 9 — |
 | * Other | 0 File Explorer | # Settings |
 
@@ -215,6 +215,41 @@ change from what this session does asks *Restart now?* (Restart / Later). Golden
 Other lists remaining launchable apps, including About and the SIM menu when available.
 File viewers open from Files. The signal bars or airplane icon sit at the far left of
 the status bar. The Bluetooth symbol uses the accent colour when PAN is connected.
+
+On the S75, Camera opens from key 4 or the camera key. Capture is unavailable
+until FW89 supports the W2182 camera bridge. Quality and File format can be saved
+now. The S68 has no camera and leaves this position empty.
+
+### Organizer apps
+
+Open **Menu → Other**. Installed firmware includes eight independently removable
+packages. The SIM menu stays separate.
+
+| Package | Controls |
+|---|---|
+| Calculator (`calculator`) | Enter numbers with the keypad, `*` for decimal and `#` for sign. Select an operation with the arrows and Centre. Options switches to the extended keypad, manages memory, copies the current value or opens it in Notes. |
+| Calendar (`calendar`) | Left/Right moves a day, Up/Down a week and `*`/`#` a month. Centre lists the selected day's events. Options opens a week, jumps to a date or adds an event. The number below the grid counts events on the selected date. |
+| Notes (`notes`) | New opens a multiline note. Centre on an existing note offers Edit and Delete. The first line supplies its list title. |
+| Unit converter (`converter`) | Choose a category, source, target and amount. Swap reverses the conversion. Centre on the result copies the number. |
+| Date calculator (`date_calc`) | Choose the difference between two dates or a date plus a signed day offset. Centre on the result copies it. |
+| Stopwatch (`stopwatch`) | Centre starts or pauses. Options records a lap, lists up to 40 laps or resets. |
+| Countdown (`countdown`) | Set HHMMSS in Options, then Centre starts or pauses. The finish message requires the app to remain running. |
+| World time (`world_time`) | Cities selects the displayed clocks. Keep at least one. The package includes time zone transitions for 22 cities from 1970 through 2100. |
+
+Notes holds 128 local UTF-8 files of up to 1023 bytes each. Calendar holds 64
+events with titles up to 96 UTF-8 bytes. Use YYYYMMDD for dates and HHMM for
+times. Events may be all-day, timed or recurring. Editing or deleting a repeating
+event changes the whole series. There are no background event alerts or locked
+notes. Calendar and the date calculator cover 1900 through 2200.
+
+In Notes, event titles and message bodies, press **Send** to open editing tools.
+Choose Select text and move with the arrows, or choose Select all. Copy and Cut
+use the selection, or the whole field if there is no selection. Clear deletes a
+selection. Paste replaces it if the new text fits. Up and Down move between
+display lines. The same menu inserts a new line and toggles T9 for this editor.
+The clipboard is shared in memory and clears on reboot. Filenames and number
+fields retain the ordinary editor.
+
 
 ### Terminal
 
