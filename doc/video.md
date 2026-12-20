@@ -7,6 +7,31 @@ screens are in [ui/README.md](ui/README.md), "Video". The survey that chose FFmp
 
 ## Faster playback
 
+### Full resolution on EL71
+
+For a 320 × 240 picture with sound, start with 8 fps. On a computer with
+FFmpeg installed, run
+
+```sh
+python3 tools/video/convert.py --preset el71 input.mp4 el71.mkv
+```
+
+Copy the MKV to the card, open it in Files and press **#** to turn a
+landscape video onto the 240 × 320 panel. Leave Compact view off and use
+Full detail. Keep the technical overlay (`*`) off for direct LCD transfers.
+Choose **Options → Start full screen** once to start future files this way
+from the first frame. **Start with bars** restores upright startup.
+The **#** key still switches the current view independently.
+
+The preset uses Microsoft Video 1 and 32 kHz mono IMA ADPCM. It fits the
+display aspect into 320 × 240, rounds the picture to 4-pixel blocks and
+adds black borders where needed. Expect large files and some block artifacts.
+If frames drop, try `--fps 6`. If playback is steady, try `--fps 10` with a
+new output name. Both keep 320 × 240. The preset frame rate is a starting point for
+[testing on hardware](spikes/2026-12-19-video-speed.md#el71-at-320--240).
+
+### Smaller pictures
+
 For a slower phone, start with a **128 × 96, 10 fps** copy of a 4:3 video.
 On a computer with FFmpeg installed, run
 
@@ -92,7 +117,8 @@ stereo or mono to more channels, then the file's default track.
   `fw89_video_open` waits for the open's result on the caller's thread but runs none of it
   there: probing opens decoders, which can build tables on the stack,
   which overflowed the UI thread's 16 KB on the phone (round 3, below). The app's timer
-  (normally 20 ms, 40 ms for compact playback at up to 12 fps without the technical overlay)
+  (normally 20 ms, 40 ms for compact or full-screen playback at up to 12 fps
+  without the technical overlay)
   copies the newest picture straight into its image element (`fw89_video_frame`).
 - **The sound goes through audiod as a feed** ([audiod.md](audiod.md), "Feeds"): the engine
   writes the sound packets into a ring, framed as the files audiod already plays (ADTS, MP3

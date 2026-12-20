@@ -27,8 +27,11 @@
    (the S75's and S68's 132 at scale 1 take 128). */
 #define OV_MAX_W 116
 
-static const struct fw89_setting smooth = {1, FW89_SETTING_BOOL, "smooth", 0, 1, 0, NULL};
-static const struct fw89_settings_def prefs = {"video", 1, &smooth, 1};
+enum { SMOOTH = 1, START_FULL };
+static const struct fw89_setting settings[] = {
+        {SMOOTH, FW89_SETTING_BOOL, "smooth", 0, 1, 0, NULL},
+        {START_FULL, FW89_SETTING_BOOL, "start_full", 0, 1, 0, NULL}};
+static const struct fw89_settings_def prefs = {"video", 1, settings, 2};
 
 struct player {
 	fw89_app *app;
@@ -38,6 +41,7 @@ struct player {
 	unsigned flags;
 	bool s75;
 	bool compact;
+	bool start_full;
 	fw89_timer *tick;
 	unsigned tick_ms;
 	char path[PATH_LEN * 2], dir[PATH_LEN];
@@ -671,7 +675,7 @@ static void ticking(struct player *p, bool on) {
 	            p->pw * p->ph > 16 * 1024 && clock_in_border(p);
 	unsigned ms = fast ? TICK_MS / 2 : TICK_MS;
 	/* Even at 12 fps this checks for a new picture twice per frame. */
-	if (p->compact && p->state == FW89_VIDEO_PLAYING && !p->ov.on &&
+	if ((p->compact || p->fullscreen) && p->state == FW89_VIDEO_PLAYING && !p->ov.on &&
 	        p->info.fps_x100 && p->info.fps_x100 <= 1200)
 		ms = 2 * TICK_MS;
 	if (p->tick && p->tick_ms == ms)
@@ -1080,7 +1084,7 @@ static void change_mode(struct player *p, unsigned flags) {
 		return;
 	p->flags = flags;
 	if ((changed & FW89_VIDEO_SMOOTH) && p->settings)
-		fw89_settings_set_bool(p->settings, smooth.id, flags & FW89_VIDEO_SMOOTH);
+		fw89_settings_set_bool(p->settings, SMOOTH, flags & FW89_VIDEO_SMOOTH);
 	if (!p->fv || p->state == FW89_VIDEO_FAILED ||
 	        (changed == FW89_VIDEO_SMOOTH && !fw89_video_can_smooth(p->fv)))
 		return;
@@ -1097,6 +1101,12 @@ static void compact_view(struct player *p, bool compact) {
 		fw89_screen_rebuild(p->s);
 }
 
+static void start_full(struct player *p, bool on) {
+	p->start_full = on;
+	if (p->settings)
+		fw89_settings_set_bool(p->settings, START_FULL, on);
+}
+
 static void option_chosen(fw89_screen *s, int i) {
 	struct player *p = player_of(fw89_screen_app(s));
 	if (i == 0)
@@ -1107,7 +1117,9 @@ static void option_chosen(fw89_screen *s, int i) {
 		change_mode(p, p->flags ^ FW89_VIDEO_SMOOTH);
 	else if (i == 3)
 		compact_view(p, !p->compact);
-	else if (i == 4 && p->s75)
+	else if (i == 4)
+		start_full(p, !p->start_full);
+	else if (i == 5 && p->s75)
 		change_mode(p, p->flags ^ FW89_VIDEO_DIRECT);
 }
 
@@ -1115,8 +1127,9 @@ static void options(struct player *p) {
 	const char *items[] = {fw89_tr("video.rotate"), fw89_tr("video.info"),
 	        fw89_tr(p->flags & FW89_VIDEO_SMOOTH ? "video.detail" : "video.smooth"),
 	        fw89_tr(p->compact ? "video.fit" : "video.compact"),
+	        fw89_tr(p->start_full ? "video.start_normal" : "video.start_full"),
 	        fw89_tr(p->flags & FW89_VIDEO_DIRECT ? "video.normal_lcd" : "video.direct_lcd")};
-	fw89_sheet(p->s, NULL, items, p->s75 ? 5 : 4, 0, option_chosen);
+	fw89_sheet(p->s, NULL, items, p->s75 ? 6 : 5, 0, option_chosen);
 }
 
 static bool view_key(fw89_screen *s, const struct fw89_key *k) {
@@ -1223,8 +1236,9 @@ static int video_create(fw89_app *app) {
 	fw89_device_info(&dev);
 	p->s75 = !strcmp(dev.model, "S75");
 	p->settings = fw89_settings_open(&prefs);
-	if (p->settings && fw89_settings_get_bool(p->settings, smooth.id))
+	if (p->settings && fw89_settings_get_bool(p->settings, SMOOTH))
 		p->flags = FW89_VIDEO_SMOOTH;
+	p->start_full = p->settings && fw89_settings_get_bool(p->settings, START_FULL);
 	p->osd_drawn = VIEW_NONE;
 	p->in_front = true;
 	fw89_app_set_data(app, p);
@@ -1239,7 +1253,8 @@ static void open_path(fw89_app *app, const char *arg, bool play) {
 		return;
 	if (p->info_s)
 		fw89_screen_pop(p->info_s);
-	p->fullscreen = false;
+	p->fullscreen = p->start_full;
+	p->osd_until = fw89_ms();
 	p->turns = 0;
 	load_folder(p, arg);
 	snprintf(p->path, sizeof(p->path), "%s", arg);
@@ -1320,6 +1335,8 @@ static int video_command(fw89_app *app, int argc, char *argv[]) {
 				return -EINVAL;
 			if (!strcmp(argv[1], "compact")) {
 				compact_view(p, on);
+			} else if (!strcmp(argv[1], "full")) {
+				start_full(p, on);
 			} else {
 				unsigned flag = !strcmp(argv[1], "smooth") ? FW89_VIDEO_SMOOTH
 				        : p->s75 && !strcmp(argv[1], "direct") ? FW89_VIDEO_DIRECT : 0;
@@ -1330,9 +1347,9 @@ static int video_command(fw89_app *app, int argc, char *argv[]) {
 		} else if (argc != 1) {
 			return -EINVAL;
 		}
-		printf("video mode: smooth=%d direct=%d reduced=%d compact=%d\n",
+		printf("video mode: smooth=%d direct=%d reduced=%d compact=%d full=%d\n",
 		        !!(p->flags & FW89_VIDEO_SMOOTH), !!(p->flags & FW89_VIDEO_DIRECT),
-		        p->fv && p->info.reduced, p->compact);
+		        p->fv && p->info.reduced, p->compact, p->start_full);
 		return 0;
 	}
 	if (argc == 2 && (!strcmp(argv[0], "open") || !strcmp(argv[0], "cue"))) {

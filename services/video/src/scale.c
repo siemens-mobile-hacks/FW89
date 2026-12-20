@@ -151,6 +151,21 @@ static inline uint32_t rgb555_pair(uint32_t c) {
 	return ((c & 0x7fe07fe0) << 1) | ((c >> 4) & 0x00200020) | (c & 0x001f001f);
 }
 
+/* Two rows at a time, a cache line across. A fixed count for complete
+   strips lets the compiler schedule the strided loads ahead of the shifts. */
+static inline void turn_rgb555(const uint16_t *src, int pitch, uint16_t *dst,
+        int stride, int width, int count) {
+	for (int y = 0; y < width; y += 2) {
+		pair *out = (pair *)(dst + y * stride);
+		const pair *in = (const pair *)(src + width - y - 2);
+		for (int i = 0; i < count; i++) {
+			uint32_t a = in[i * pitch], b = in[i * pitch + pitch / 2];
+			out[i] = rgb555_pair((a >> 16) | (b & 0xffff0000));
+			out[i + stride / 2] = rgb555_pair((a & 65535) | (b << 16));
+		}
+	}
+}
+
 void vscale_rgb555(const struct vscale_map *m, const struct vscale_src *s, uint16_t *dst, int stride) {
 	const uint16_t *src = (const uint16_t *)s->y;
 	bool pairs = !(((uintptr_t)dst | (uintptr_t)src) & 3) &&
@@ -219,20 +234,13 @@ void vscale_rgb555(const struct vscale_map *m, const struct vscale_src *s, uint1
 		}
 		return;
 	}
-	/* Transpose pairs of rows in a strip one destination cache line wide. */
 	if (pairs && m->turns && m->dw == s->h && m->dh == s->w) {
-		for (int x = 0; x < m->dw; x += 16) {
-			int end = x + 16 < m->dw ? x + 16 : m->dw;
-			for (int y = 0; y < m->dh; y += 2) {
-				pair *out = (pair *)(dst + y * stride);
-				for (int i = x; i < end; i += 2) {
-					const uint16_t *in = src + i * s->y_stride + s->w - y - 2;
-					uint32_t a = *(const pair *)in, b = *(const pair *)(in + s->y_stride);
-					out[i / 2] = rgb555_pair((a >> 16) | (b & 0xffff0000));
-					out[(i + stride) / 2] = rgb555_pair((a & 65535) | (b << 16));
-				}
-			}
-		}
+		int x = 0;
+		for (; x + 16 <= m->dw; x += 16)
+			turn_rgb555(src + x * s->y_stride, s->y_stride, dst + x, stride, s->w, 8);
+		if (x < m->dw)
+			turn_rgb555(src + x * s->y_stride, s->y_stride, dst + x, stride, s->w,
+			        (m->dw - x) / 2);
 		return;
 	}
 	for (int x = 0; x < m->dw; x += 16) {
@@ -259,41 +267,49 @@ static inline uint32_t rgb565(int l, const uint16_t *r, const uint16_t *g, const
 	return r[l] | g[l] | b[l];
 }
 
-static inline void turn_strip(
-        const struct vscale_src *restrict s, void *restrict dst, int stride, bool vuy) {
+static inline void turn_columns(const struct vscale_src *restrict s, void *restrict dst,
+        int stride, bool vuy, int x0, int count) {
 	const struct ctab *c = &tabs[s->full_range ? 1 : 0];
-	for (int x0 = 0; x0 < s->h; x0 += 16) {
-		int end = x0 + 16 < s->h ? x0 + 16 : s->h;
-		for (int y = 0; y < s->w; y += 2) {
-			int col = s->w - 2 - y;
-			size_t row = (size_t)y * stride;
-			for (int i = x0 / 2; i < end / 2; i++) {
-				int x = 2 * i;
-				const uint8_t *a = s->y + x * s->y_stride + col;
-				const uint8_t *b = a + s->y_stride;
-				int ci = i * s->c_stride + col / 2;
-				unsigned u = s->u[ci], v = s->v[ci];
-				/* The right column becomes the top row after the turn. */
-				if (vuy) {
-					uint32_t uv = u << 8 | v;
-					uint32_t *o = (uint32_t *)dst + row + x;
-					o[0] = a[1] << 16 | uv;
-					o[1] = b[1] << 16 | uv;
-					o[stride] = a[0] << 16 | uv;
-					o[stride + 1] = b[0] << 16 | uv;
-				} else {
-					const uint16_t *red = clamp_r + CLAMP_OFF + c->vr[v];
-					const uint16_t *green = clamp_g + CLAMP_OFF - c->ug[u] - c->vg[v];
-					const uint16_t *blue = clamp_b + CLAMP_OFF + c->ub[u];
-					uint16_t *o = (uint16_t *)dst + row + x;
-					*(pair *)(void *)o = rgb565(c->y[a[1]], red, green, blue) |
-					                       rgb565(c->y[b[1]], red, green, blue) << 16;
-					*(pair *)(void *)(o + stride) = rgb565(c->y[a[0]], red, green, blue) |
-					                                rgb565(c->y[b[0]], red, green, blue) << 16;
-				}
+	for (int y = 0; y < s->w; y += 2) {
+		int col = s->w - 2 - y;
+		size_t row = (size_t)y * stride + x0;
+		const uint8_t *py = s->y + x0 * s->y_stride + col;
+		int base = x0 / 2 * s->c_stride + col / 2;
+		for (int i = 0; i < count; i++) {
+			int x = 2 * i;
+			const uint8_t *a = py + x * s->y_stride;
+			const uint8_t *b = a + s->y_stride;
+			int ci = base + i * s->c_stride;
+			unsigned u = s->u[ci], v = s->v[ci];
+			/* The right column becomes the top row after the turn. */
+			if (vuy) {
+				uint32_t uv = u << 8 | v;
+				uint32_t *o = (uint32_t *)dst + row + x;
+				o[0] = a[1] << 16 | uv;
+				o[1] = b[1] << 16 | uv;
+				o[stride] = a[0] << 16 | uv;
+				o[stride + 1] = b[0] << 16 | uv;
+			} else {
+				const uint16_t *red = clamp_r + CLAMP_OFF + c->vr[v];
+				const uint16_t *green = clamp_g + CLAMP_OFF - c->ug[u] - c->vg[v];
+				const uint16_t *blue = clamp_b + CLAMP_OFF + c->ub[u];
+				uint16_t *o = (uint16_t *)dst + row + x;
+				*(pair *)(void *)o = rgb565(c->y[a[1]], red, green, blue) |
+				                       rgb565(c->y[b[1]], red, green, blue) << 16;
+				*(pair *)(void *)(o + stride) = rgb565(c->y[a[0]], red, green, blue) |
+				                                rgb565(c->y[b[0]], red, green, blue) << 16;
 			}
 		}
 	}
+}
+
+static inline void turn_strip(
+        const struct vscale_src *restrict s, void *restrict dst, int stride, bool vuy) {
+	int x = 0;
+	for (; x + 16 <= s->h; x += 16)
+		turn_columns(s, dst, stride, vuy, x, 8);
+	if (x < s->h)
+		turn_columns(s, dst, stride, vuy, x, (s->h - x) / 2);
 }
 
 /* At exactly 2x the centred nearest-neighbour map repeats each pixel twice

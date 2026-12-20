@@ -327,7 +327,8 @@ class Video:
             return
         if not mode(' compact off', 1, 0, 1):
             return
-        if not settled(1) or not mode(' smooth off', 0, 0, 0) or not settled(1):
+        native = (240, 320) if self.a.board == 'el71' else (132, 176)
+        if not settled(1) or not mode(' smooth off', 0, 0, 0) or not settled(1, native):
             return
         if not mode(' smooth on', 1, 0, 1):
             return
@@ -348,7 +349,25 @@ class Video:
             return self.fail('mode: no direct VUY transfer')
         if self.a.board == 's75':
             mode(' direct off', 1, 0, 1)
-        if not mode(' smooth off', 0, 0, 0) or self.a.board != 's75':
+        if not mode(' smooth off', 0, 0, 0):
+            return
+
+        if self.a.board == 'el71':
+            if not self.run.cmd('video mode full on', r'video mode: .*full=1', 30):
+                return self.fail('mode: could not enable full screen on open')
+            st = self.open('/card/Videos/native.mkv')
+            print(f'native: {st}', flush=True)
+            if not (st and st['turns'] == 1 and st['view'] == native and st['sound']
+                    and not st['osd']):
+                return self.fail('mode: expected unobscured native EL71 picture with sound')
+            if not uidemo.emu_ok('wait', self.name, '--serial',
+                                 r'video summary: end MS Video 1 320x240@8\.00 [^\n]*'
+                                 r'vuy=0 rgb=[1-9][^\n]*\n', '--timeout', 90):
+                return self.fail('mode: missing direct RGB playback at 320x240')
+            if not self.run.cmd('video mode full off', r'video mode: .*full=0', 30):
+                return self.fail('mode: could not restore normal startup')
+            return
+        if self.a.board != 's75':
             return
 
         # The clock covers some compact frames at first. Once it hides, use
@@ -1070,6 +1089,9 @@ def main():
            '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=32000:duration=8',
            '-c:v', 'mpeg4', '-threads:v', '1', '-g', '15', '-bf', '0', '-q:v', '5',
            '-c:a', 'aac', '-b:a', '48k', work / 'clips' / 'mode.mp4')
+        if a.board == 'el71':
+            subprocess.run([sys.executable, ROOT / 'tools/video/convert.py', '--preset', 'el71',
+                            work / 'clips' / 'mode.mp4', work / 'clips' / 'native.mkv'], check=True)
     elif a.only in ('aac', 'fir'):
         rate = 44100 if a.only == 'aac' else 22050
         ff('-f', 'lavfi', '-i', 'testsrc2=size=240x176:rate=15:duration=10',

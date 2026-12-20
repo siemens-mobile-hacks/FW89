@@ -5,7 +5,8 @@
  * nothing written past the row. Native and 3:2 tests also cover odd chroma widths
  * and unaligned planes in the shared 4:2:0 assembly loop.
  * "bench aligned|unaligned N" scales one 320 x 240 picture to 240 x 180 N times (icount.py).
- * "bench vuy|rgb555 N SW DW" chooses the source and destination widths for 4:3 pictures. */
+ * "bench vuy|rgb555 N SW DW" chooses the source and destination widths for 4:3 pictures.
+ * "bench vuy|rgb555 N turn" turns 320 x 240 to 240 x 320 (native EL71 full screen). */
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -63,8 +64,9 @@ static int check(int sw, int sh, int cy, int skew, int quarters) {
 }
 
 int main(int argc, char **argv) {
-	if ((argc == 4 || argc == 6) && !strcmp(argv[1], "bench")) {
-		static uint16_t rgb_in[320 * 240], rgb_out[320 * 240];
+	bool turn = argc == 5 && !strcmp(argv[4], "turn");
+	if ((argc == 4 || argc == 6 || turn) && !strcmp(argv[1], "bench")) {
+		static _Alignas(4) uint16_t rgb_in[320 * 240], rgb_out[320 * 240];
 		int sw = argc == 6 ? atoi(argv[4]) : 320, dw = argc == 6 ? atoi(argv[5]) : 240;
 		int skew = !strcmp(argv[2], "unaligned"), n = atoi(argv[3]);
 		bool rgb = !strcmp(argv[2], "rgb555");
@@ -74,7 +76,7 @@ int main(int argc, char **argv) {
 		struct vscale_src s = {rgb ? (const uint8_t *)rgb_in : g_y + skew, g_u + skew,
 		        g_v + skew, sw, sw / 2, sw, sw * 3 / 4, 1, 1, false};
 		struct vscale_map m = {0};
-		if (!vscale_map(&m, &s, dw, dw * 3 / 4, 0))
+		if (!vscale_map(&m, &s, dw, turn ? 320 : dw * 3 / 4, turn))
 			return 1;
 		for (int i = 0; i < n; i++) {
 			if (rgb)

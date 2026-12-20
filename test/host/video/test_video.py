@@ -256,7 +256,8 @@ class Engine(unittest.TestCase):
         convert = Path(__file__).resolve().parents[3] / 'tools/video/convert.py'
         for preset, w, h, fps in [('mpeg4', 90, 160, 25), ('h264', 90, 160, 15),
                                   ('mjpeg', 90, 160, 25), ('msvideo1', 180, 320, 25),
-                                  ('phone', 72, 128, 10), ('lite', 56, 96, 8)]:
+                                  ('phone', 72, 128, 10), ('lite', 56, 96, 8),
+                                  ('el71', 320, 240, 8)]:
             with self.subTest(preset=preset):
                 out = WORK / f'portrait-{preset}.mkv'
                 out.unlink(missing_ok=True)
@@ -269,6 +270,24 @@ class Engine(unittest.TestCase):
                 self.assertNotEqual(subprocess.run(cmd, capture_output=True).returncode, 0)
                 self.assertEqual(out.read_bytes(), original)
 
+    def test_el71(self):
+        source = WORK / 'wide.mkv'
+        ffmpeg('-f', 'lavfi', '-i', 'color=white:size=320x180:rate=25:duration=1',
+               '-threads:v', '1', '-c:v', 'mpeg4', '-an', str(source))
+        convert = Path(__file__).resolve().parents[3] / 'tools/video/convert.py'
+        out = WORK / 'wide-el71.mkv'
+        out.unlink(missing_ok=True)
+        cmd = [sys.executable, convert, source, out, '--preset', 'el71', '--fps']
+        self.assertNotEqual(subprocess.run(cmd + ['0'], capture_output=True).returncode, 0)
+        subprocess.run(cmd + ['6'], check=True)
+        _, got = self.frames(out)
+        self.assertEqual(got.shape, (6, 240, 320, 3))
+        self.assertLess(got[:, :28].max(), 10)
+        self.assertLess(got[:, 212:].max(), 10)
+        self.assertGreater(got[:, 32:208].min(), 240)
+        _, full = self.frames(out, 240, 320, 1)
+        np.testing.assert_array_equal(full, np.rot90(got, axes=(1, 2)))
+
     def test_phone_audio(self):
         source = WORK / 'soundtrack.mkv'
         ffmpeg('-f', 'lavfi', '-i', 'testsrc2=size=320x240:rate=25:duration=1',
@@ -276,14 +295,16 @@ class Engine(unittest.TestCase):
                '-threads:v', '1', '-c:v', 'mpeg4', '-c:a', 'pcm_s16le', str(source))
         convert = Path(__file__).resolve().parents[3] / 'tools/video/convert.py'
         for preset, opt, codec in [('phone', None, 'AAC'), ('phone', 'ima', 'ADPCM'),
-                                   ('lite', None, 'ADPCM'), ('lite', 'aac', 'AAC')]:
+                                   ('lite', None, 'ADPCM'), ('lite', 'aac', 'AAC'),
+                                   ('el71', None, 'ADPCM')]:
             with self.subTest(preset=preset, audio=opt):
                 out = WORK / f'{preset}-{opt}.mkv'
                 out.unlink(missing_ok=True)
                 cmd = [sys.executable, convert, source, out, '--preset', preset]
                 subprocess.run(cmd + (['--audio', opt] if opt else []), check=True)
                 kv, got = self.frames(out)
-                expected = (8, 72, 96, 3) if preset == 'lite' else (10, 96, 128, 3)
+                expected = {'lite': (8, 72, 96, 3), 'phone': (10, 96, 128, 3),
+                            'el71': (8, 240, 320, 3)}[preset]
                 self.assertEqual(got.shape, expected)
                 self.assertEqual(kv['sound'], '1')
                 self.assertEqual(kv['audio'], codec)

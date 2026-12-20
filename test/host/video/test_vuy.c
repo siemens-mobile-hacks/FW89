@@ -271,16 +271,18 @@ static void test_rgb555(int turns, int rgb_offset, int zoom) {
 	vscale_free(&m);
 }
 
-static void test_rgb555_scaled(int sw, int sh, int width, int height) {
-	enum { W = 320, H = 240, PITCH = W + 1, STRIDE = 244 };
-	static _Alignas(4) uint16_t src[PITCH * H], got[STRIDE * H], ref[STRIDE * H + 1];
+static void test_rgb555_scaled(int sw, int sh, int width, int height, int turns) {
+	enum { W = 320, H = 240, PITCH = W + 2, STRIDE = 244 };
+	static _Alignas(4) uint16_t src[PITCH * H], got[STRIDE * W], ref[STRIDE * W + 1];
 	struct vscale_src s = {.w = sw, .h = sh, .y = (uint8_t *)src, .y_stride = PITCH};
 	struct vscale_map m = {0};
 	for (int i = 0; i < PITCH * H; i++)
 		src[i] = (uint16_t)(i * 173);
 	memset(got, 0xa5, sizeof(got));
 	memset(ref, 0xa5, sizeof(ref));
-	CHECK(vscale_map(&m, &s, width, height, 0), "scaled RGB555 map");
+	if (!turns)
+		s.y_stride--; /* also cover an odd source pitch when scaling */
+	CHECK(vscale_map(&m, &s, width, height, turns), "scaled RGB555 map");
 	vscale_rgb555(&m, &s, got, STRIDE);
 	vscale_rgb555(&m, &s, ref + 1, STRIDE);
 	CHECK(!memcmp(got, ref + 1, sizeof(got)), "scaled RGB555 %dx%d", width, height);
@@ -288,10 +290,11 @@ static void test_rgb555_scaled(int sw, int sh, int width, int height) {
 }
 
 int main(void) {
-	test_rgb555_scaled(320, 240, 240, 180);
-	test_rgb555_scaled(160, 120, 240, 180);
-	test_rgb555_scaled(320, 240, 132, 99);
-	test_rgb555_scaled(128, 96, 132, 99);
+	test_rgb555_scaled(320, 240, 240, 320, 1);
+	test_rgb555_scaled(320, 240, 240, 180, 0);
+	test_rgb555_scaled(160, 120, 240, 180, 0);
+	test_rgb555_scaled(320, 240, 132, 99, 0);
+	test_rgb555_scaled(128, 96, 132, 99, 0);
 	for (int turns = 0; turns <= 1; turns++) {
 		test_rgb555(turns, 0, 1);
 		test_rgb555(turns, 1, 1);
@@ -312,6 +315,8 @@ int main(void) {
 	test_packing(320, 240, 1, 240, 180, 0); /* 4:3 reduction on EL71 */
 	test_packing(176, 144, 0, 132, 183, 0); /* 4:3 reduction with repeated rows */
 	test_packing(640, 480, 1, 240, 180, 0); /* down */
+	test_packing(320, 240, 1, 240, 320, 1); /* native EL71 full screen */
+	test_packing(320, 180, 1, 180, 320, 1); /* short final strip */
 	test_packing(240, 180, 1, 240, 320, 1); /* full screen, turned */
 	test_packing(176, 144, 0, 132, 108, 1); /* 4:2:2 */
 	test_packing(175, 143, 1, 131, 107, 0); /* odd sizes */

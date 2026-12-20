@@ -2337,6 +2337,12 @@ independently of decoder support. Preserve the default fitted view and the origi
 In Compact view on S75, lend the engine's RGB565 buffer to the ordinary panel flush
 while unobscured. This uses the same visibility checks and fallback as direct YUV
 without enabling the experimental colour conversion.
+For native 320 × 240 playback on EL71, offer a saved *Start full screen*
+preference. Apply it before layout and playback when opening a file so the
+first picture already has the requested orientation. Keep # independent for
+changing the current view. For a full panel of RGB565 pixels, copy the frame
+into the UI cache while the LCD transfer runs. Both readers finish before the
+engine reuses the picture. Mark the cache stale if the transfer fails.
 See [measurements and tradeoffs](spikes/2026-12-19-video-speed.md).
 
 **Memory** (owner, 2026-12-11: a tighter estimate, so that more videos open instead of "Video too

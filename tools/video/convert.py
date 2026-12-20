@@ -8,6 +8,7 @@ from pathlib import Path
 
 # Long side, frame rate, alignment, pixel format, encoder options.
 PRESETS = {
+    'el71': (320, 8, 4, 'rgb555le', ['msvideo1']),
     'lite': (96, 8, 4, 'rgb555le', ['msvideo1']),
     'phone': (128, 10, 4, 'rgb555le', ['msvideo1']),
     'mpeg4': (160, 25, 2, 'yuv420p', ['mpeg4', '-q:v', '5', '-bf', '0']),
@@ -18,18 +19,24 @@ PRESETS = {
 }
 
 
-def convert(source, output, preset, audio=None):
-    side, fps, align, pix, codec = PRESETS[preset]
+def convert(source, output, preset, audio=None, fps=None):
+    side, default_fps, align, pix, codec = PRESETS[preset]
+    if fps is None:
+        fps = default_fps
     if audio is None:
-        audio = 'ima' if preset == 'lite' else 'aac'
+        audio = 'ima' if preset in ('lite', 'el71') else 'aac'
     sound = ['aac', '-b:a', '48k'] if audio == 'aac' else ['adpcm_ima_wav']
 
     # Use display aspect after autorotation, including non-square source pixels.
-    def dimension(ratio):
-        return f"'max({align},round(min(1,{ratio})*{side // align})*{align})'"
+    def dimension(limit, bound):
+        return f"'max({align},round(min({limit},{bound})/{align})*{align})'"
 
-    scale = f'scale={dimension("dar")}:{dimension("1/dar")}:flags=lanczos'
-    filters = f'fps={fps},{scale},setsar=1,format={pix}'
+    height = 240 if preset == 'el71' else side
+    width_expr = dimension(side, f'{height}*dar')
+    height_expr = dimension(height, f'{side}/dar')
+    scale = f'scale={width_expr}:{height_expr}:flags=lanczos'
+    pad = ',pad=320:240:(ow-iw)/2:(oh-ih)/2' if preset == 'el71' else ''
+    filters = f'fps={fps},{scale},setsar=1{pad},format={pix}'
     subprocess.run(['ffmpeg', '-nostdin', '-n', '-hide_banner', '-loglevel', 'error',
                     '-i', str(source.resolve()), '-map', '0:V:0', '-map', '0:a:0?',
                     '-vf', filters, '-threads:v', '1', '-c:v', *codec, '-g', str(fps),
@@ -42,16 +49,19 @@ def main():
     parser.add_argument('source', type=Path)
     parser.add_argument('output', type=Path, help='new .mkv file')
     parser.add_argument('--preset', choices=PRESETS, default='mpeg4',
-                        help='phone uses 128 pixels at 10 fps, lite uses 96 pixels at 8 fps')
+                        help='el71 fits 320x240 at 8 fps, phone uses 128 pixels, lite uses 96')
+    parser.add_argument('--fps', type=int, help='override output frame rate (1 to 30)')
     parser.add_argument('--audio', choices=('aac', 'ima'),
-                        help='override mono audio (lite uses IMA ADPCM, others use AAC)')
+                        help='override mono audio (lite and el71 use IMA ADPCM, others use AAC)')
     args = parser.parse_args()
+    if args.fps is not None and not 1 <= args.fps <= 30:
+        parser.error('fps must be between 1 and 30')
     if args.output.suffix.lower() != '.mkv':
         parser.error('output must end in .mkv')
     if args.output.exists() or args.output.is_symlink():
         parser.error('output already exists')
     try:
-        convert(args.source, args.output, args.preset, args.audio)
+        convert(args.source, args.output, args.preset, args.audio, args.fps)
     except FileNotFoundError:
         parser.exit(1, 'ffmpeg is required on PATH\n')
     except subprocess.CalledProcessError:

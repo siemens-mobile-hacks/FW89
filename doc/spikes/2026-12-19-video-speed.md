@@ -352,6 +352,61 @@ python3 test/emu/video_bench.py --board el71 --name compact-phone --no-build --c
   --clips p128-12.mkv,p128-10.mkv,p128-10-ima.mkv,p96-8-ima.mkv
 ```
 
+## EL71 at 320 × 240
+
+The EL71 preset keeps the landscape frame at 320 × 240. With Start full screen
+enabled, the first view is already 240 × 320, turned counter-clockwise with
+no scaling or time overlay. The player checks for frames every 40 ms at up
+to 12 fps in full screen with the technical overlay off.
+
+**Rotation cost.** For an exact turn, process a complete 16-column strip
+with a fixed loop count and handle any short strip separately. Using the
+third-round ARM926 procedure with `bench rgb555 N turn` and `bench vuy N turn`,
+subtract the one-frame count from the two-frame count. The same driver was
+used with the scaler from 89fa0c53 and the updated scaler.
+
+| 320 × 240 → 240 × 320 | ARM instructions before | After | Change |
+|---|---:|---:|---:|
+| RGB555 → RGB565 | 729,870 | 471,050 | −35% |
+| 4:2:0 → VUY | 473,223 | 439,541 | −7% |
+
+The counts cover rotation and colour conversion only. Full-screen RGB565
+also copies 153,600 bytes into the UI frame cache in one pass while the
+panel DMA reads the same picture. In matched EL71 10 fps runs with a
+manual turn after open, average direct transfer time fell from 21,062 µs
+to 15,611 µs. Whole-phone CPU stayed at 34% and UI presentations went
+from 75 to 76 out of 80.
+
+**Playback with sound.** Two EL71 debug boots with memory timing enabled,
+the eight-second `hevc320.mkv` moving crop converted to Microsoft Video 1
+with 32 kHz mono IMA ADPCM, no compact view or decoder reduction. Every UI
+presentation used direct RGB. The first run starts cold at 12 fps. The
+second plays a warm-up clip first. Times use the player's measured interval,
+so UI fps can differ slightly from presentations divided by eight.
+
+| Encoded fps | UI frames / input | UI fps, runs 1 and 2 | Busy CPU, runs 1 and 2 |
+|---:|---:|---:|---:|
+| 6 | 46, 46 / 48 | 5.94, 5.94 | 28%, 29% |
+| 8 | 61, 61 / 64 | 7.83, 7.82 | 32%, 32% |
+| 10 | 75, 76 / 80 | 9.59, 9.72 | 34%, 35% |
+| 12 | 91, 91 / 96 | 11.61, 11.61 | 42%, 37% |
+
+The 440 Hz tone had no gaps in 20 ms windows between onset and fade, and
+the DSP reported zero PCM underruns. At 8 fps the sample is 676 KiB. This
+rate fits the rough 3× budget on a warm run. Playing it first on another
+boot took 37% CPU for the same 61 presentations. The separate EL71 modes
+test converted an eight-second MPEG-4 test pattern with the default preset
+and presented all 63 decoded frames through direct RGB. Even 6 fps exceeds
+the 25% target for 4×. Test on the phone before assuming any sustained rate.
+The 4 × 4 block encoding sacrifices
+detail, and card bandwidth depends on motion.
+
+```sh
+python3 test/emu/video_bench.py --board el71 --name speed-native --no-build --full --el71-set
+python3 test/emu/video_bench.py --board el71 --name speed-repeat --no-build --full \
+  --clips p128-10.mkv,el71-8.mkv,el71-10.mkv,el71-6.mkv,el71-12.mkv
+```
+
 ## Reproduction
 
 All 80 original plays ended normally with zero reported DSP PCM underruns. The
