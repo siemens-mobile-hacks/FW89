@@ -23,6 +23,7 @@
 
 #include "config.h"
 #include "libavutil/attributes.h"
+#include "libavutil/intreadwrite.h"
 #include "libavutil/arm/cpu.h"
 #include "libavcodec/h264qpel.h"
 
@@ -94,11 +95,56 @@ void ff_avg_h264_qpel8_mc13_neon(uint8_t *dst, const uint8_t *src, ptrdiff_t str
 void ff_avg_h264_qpel8_mc23_neon(uint8_t *dst, const uint8_t *src, ptrdiff_t stride);
 void ff_avg_h264_qpel8_mc33_neon(uint8_t *dst, const uint8_t *src, ptrdiff_t stride);
 
+#if HAVE_ARMV5TE_INLINE && !HAVE_ARMV6_INLINE && !HAVE_BIGENDIAN
+/* FW89: the ARM926 cannot load an unaligned word. Keep the middle of
+ * each row word-aligned and assemble only its ends from smaller loads.
+ * Never read before or after the motion-compensated rectangle. */
+static av_always_inline void copy_16x16(uint8_t *dst, const uint8_t *src,
+                                        ptrdiff_t stride, int off)
+{
+    for (int y = 0; y < 16; y++, dst += stride, src += stride) {
+        if (!off) {
+            for (int x = 0; x < 16; x += 4)
+                AV_WN32A(dst + x, AV_RN32A(src + x));
+        } else {
+            unsigned shift = 8 * off;
+            uint32_t head = off == 1 ? src[0] | (AV_RN16A(src + 1) << 8) :
+                            off == 2 ? AV_RN16A(src) : src[0];
+            for (int x = 0; x < 12; x += 4) {
+                uint32_t next = AV_RN32A(src + x + 4 - off);
+                AV_WN32A(dst + x, head | (next << (32 - shift)));
+                head = next >> shift;
+            }
+            const uint8_t *end = src + 16;
+            uint32_t tail = off == 1 ? end[-1] : off == 2 ? AV_RN16A(end - 2) :
+                            AV_RN16A(end - 3) | (end[-1] << 16);
+            AV_WN32A(dst + 12, head | (tail << (32 - shift)));
+        }
+    }
+}
+
+static void put_16_arm926(uint8_t *dst, const uint8_t *src, ptrdiff_t stride)
+{
+    /* FFmpeg's full-pel destinations and strides are word-aligned. */
+    switch ((uintptr_t)src & 3) {
+    case 0: copy_16x16(dst, src, stride, 0); break;
+    case 1: copy_16x16(dst, src, stride, 1); break;
+    case 2: copy_16x16(dst, src, stride, 2); break;
+    case 3: copy_16x16(dst, src, stride, 3); break;
+    }
+}
+#endif
+
+
 av_cold void ff_h264qpel_init_arm(H264QpelContext *c, int bit_depth)
 {
     const int high_bit_depth = bit_depth > 8;
     int cpu_flags = av_get_cpu_flags();
 
+#if HAVE_ARMV5TE_INLINE && !HAVE_ARMV6_INLINE && !HAVE_BIGENDIAN
+    if (bit_depth == 8)
+        c->put_h264_qpel_pixels_tab[0][0] = put_16_arm926;
+#endif
     if (have_neon(cpu_flags) && !high_bit_depth) {
         c->put_h264_qpel_pixels_tab[0][ 0] = ff_put_h264_qpel16_mc00_neon;
         c->put_h264_qpel_pixels_tab[0][ 1] = ff_put_h264_qpel16_mc10_neon;

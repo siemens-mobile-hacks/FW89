@@ -1,0 +1,348 @@
+SPDX-License-Identifier: MIT
+camera-bench rows for PacketVideo's H.264 encoder (measurement only, not part of FW89):
+  cp -r WORK/dl/pvavc/media/libstagefright/codecs/avc/enc/src third_party/codecs/pvavcenc/encsrc
+  cp -r WORK/dl/pvavc/media/libstagefright/codecs/avc/common/src third_party/codecs/pvavcenc/commonsrc
+  cp -r WORK/dl/pvavc/media/libstagefright/codecs/avc/common/include third_party/codecs/pvavcenc/include
+  cp WORK/dl/pvavc/media/libstagefright/codecs/avc/enc/NOTICE third_party/codecs/pvavcenc/LICENSE
+  git apply tools/video/reccodecs/emu-bench-pvavc.patch
+then test/emu/camera_bench_test.py --sections 'video176 video320'. Revert all of it afterwards.
+
+diff --git a/services/encode/CMakeLists.txt b/services/encode/CMakeLists.txt
+index f1b7b1c7..fbedd9e6 100644
+--- a/services/encode/CMakeLists.txt
++++ b/services/encode/CMakeLists.txt
+@@ -9,6 +9,7 @@ if(NOT TARGET fw89_codec_pvm4venc)
+ 	add_subdirectory("${_root}/third_party/codecs" "${CMAKE_CURRENT_BINARY_DIR}/codecs")
+ endif()
+ add_library(fw89_encode STATIC
++	src/avc.c
+ 	src/avi.c
+ 	src/bmp.c
+ 	src/dct.c
+@@ -21,7 +22,7 @@ add_library(fw89_encode STATIC
+ 	src/rec.c
+ )
+ target_include_directories(fw89_encode PUBLIC include)
+-target_link_libraries(fw89_encode PRIVATE fw89_codec_pvm4venc)
++target_link_libraries(fw89_encode PRIVATE fw89_codec_pvm4venc fw89_codec_pvavcenc)
+ # m4v.c reads PacketVideo's encoder state, so it alone sees its internal headers (src/ has a
+ # dct.h of its own too). PacketVideo's malloc and free are enc_m4v_pv_malloc and enc_m4v_pv_free
+ # there.
+@@ -32,3 +33,4 @@ set_target_properties(fw89_encode PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED O
+ # minih264e (CC0, third_party/minih264) is compiled inside h264.c.
+ target_include_directories(fw89_encode PRIVATE "${FW89_ROOT}/third_party/minih264")
+ set_source_files_properties(src/h264.c PROPERTIES COMPILE_OPTIONS "-Wno-unused-function;-Wno-sign-compare;-Wno-unused-parameter;-Wno-pedantic;-Wno-shadow")
++set_source_files_properties(src/avc.c PROPERTIES COMPILE_OPTIONS "-Wno-pedantic;-Wno-unused-parameter")
+diff --git a/services/encode/src/avc.c b/services/encode/src/avc.c
+new file mode 100644
+index 00000000..3abb0a0d
+--- /dev/null
++++ b/services/encode/src/avc.c
+@@ -0,0 +1,162 @@
++/* SPDX-License-Identifier: MIT */
++/* camera-bench only (not committed unless PV AVC is adopted): PacketVideo's H.264 encoder,
++   Baseline, constant QP, full-pel search (Android's settings) or quarter-pel. */
++#include <errno.h>
++#include <stdbool.h>
++#include <stdint.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++#include <encode/encode.h>
++
++#include "avcenc_api.h"
++
++struct enc_avc {
++	AVCHandle hd;
++	AVCEncParams p;
++	uint8_t *dpb[32];
++	size_t dpb_size;
++	uint8_t *frame;
++	unsigned w, h, n;
++};
++
++static void *pv_malloc(void *u, int32 size, int attr) {
++	(void)u;
++	(void)attr;
++	return calloc(1, (size_t)size);
++}
++
++static void pv_free(void *u, void *p) {
++	(void)u;
++	free(p);
++}
++
++static int pv_dpb_alloc(void *u, uint mbs, uint n) {
++	struct enc_avc *e = u;
++	e->dpb_size = (size_t)mbs * 384;
++	return n <= 32;
++}
++
++static int pv_bind(void *u, int i, uint8 **yuv) {
++	struct enc_avc *e = u;
++	if (!e->dpb[i] && !(e->dpb[i] = malloc(e->dpb_size + 4096)))
++		return 0;
++	*yuv = e->dpb[i];
++	printf("avc: bind %d %p size %lu\n", i, (void *)e->dpb[i], (unsigned long)e->dpb_size);
++	return 1;
++}
++
++static void pv_unbind(void *u, int i) {
++	(void)u;
++	(void)i;
++}
++
++struct enc_avc *enc_avc_open(unsigned w, unsigned h, unsigned qp, bool qpel, uint8_t *hdr,
++        size_t *hdr_len);
++long enc_avc_frame(struct enc_avc *e, const struct enc_picture *im, uint8_t *out, size_t cap,
++        bool *key);
++void enc_avc_close(struct enc_avc *e);
++
++struct enc_avc *enc_avc_open(unsigned w, unsigned h, unsigned qp, bool qpel, uint8_t *hdr,
++        size_t *hdr_len) {
++	struct enc_avc *e = calloc(1, sizeof(*e));
++	if (!e || !(e->frame = malloc((size_t)w * h * 3 / 2))) {
++		free(e);
++		return NULL;
++	}
++	e->w = w;
++	e->h = h;
++	e->hd.userData = e;
++	e->hd.CBAVC_DPBAlloc = pv_dpb_alloc;
++	e->hd.CBAVC_FrameBind = pv_bind;
++	e->hd.CBAVC_FrameUnbind = pv_unbind;
++	e->hd.CBAVC_Malloc = pv_malloc;
++	e->hd.CBAVC_Free = pv_free;
++	AVCEncParams *p = &e->p;
++	p->profile = AVC_BASELINE;
++	p->level = w * h > 176 * 144 ? AVC_LEVEL2 : AVC_LEVEL1_2;
++	p->width = (int)w;
++	p->height = (int)h;
++	p->poc_type = 2;
++	p->log2_max_poc_lsb_minus_4 = 12;
++	p->num_ref_frame = 1;
++	p->num_slice_group = 1;
++	p->db_filter = AVC_ON;
++	p->auto_scd = AVC_OFF;
++	p->idr_period = -1;
++	p->search_range = 16;
++	p->sub_pel = qpel ? AVC_ON : AVC_OFF;
++	p->rate_control = AVC_OFF;
++	p->initQP = (int)qp;
++	p->bitrate = 384000;
++	p->CPB_size = 384000;
++	p->init_CBP_removal_delay = 1600;
++	p->frame_rate = 15000;
++	p->out_of_band_param_set = AVC_ON;
++	if (PVAVCEncInitialize(&e->hd, p, NULL, NULL) != AVCENC_SUCCESS) {
++		enc_avc_close(e);
++		return NULL;
++	}
++	size_t used = 0;
++	for (;;) {
++		uint n = (uint)(256 - used - 4);
++		int type;
++		memcpy(hdr + used, "\0\0\0\1", 4);
++		if (PVAVCEncodeNAL(&e->hd, hdr + used + 4, &n, &type) != AVCENC_SUCCESS)
++			break;
++		used += 4 + n;
++	}
++	*hdr_len = used;
++	return e;
++}
++
++long enc_avc_frame(struct enc_avc *e, const struct enc_picture *im, uint8_t *out, size_t cap,
++        bool *key) {
++	unsigned w = e->w, h = e->h;
++	uint8_t *y = e->frame, *cb = y + w * h, *cr = cb + w * h / 4;
++	for (unsigned p = 0; p < h / 2; p++)
++		im->pair(im->ctx, p, y + 2 * p * w, y + (2 * p + 1) * w, cb + p * (w / 2),
++		        cr + p * (w / 2));
++	AVCFrameIO io;
++	memset(&io, 0, sizeof(io));
++	io.YCbCr[0] = y;
++	io.YCbCr[1] = cb;
++	io.YCbCr[2] = cr;
++	io.pitch = (int)w;
++	io.height = (int)h;
++	io.coding_timestamp = e->n * 1000 / 15;
++	io.disp_order = e->n;
++	int st = PVAVCEncSetInput(&e->hd, &io);
++	if (st != AVCENC_SUCCESS && st != AVCENC_NEW_IDR)
++		return -EIO;
++	*key = st == AVCENC_NEW_IDR || !e->n;
++	e->n++;
++	size_t used = 0;
++	for (;;) {
++		if (cap - used < 64)
++			return -ENOSPC;
++		uint n = (uint)(cap - used - 4);
++		int type;
++		memcpy(out + used, "\0\0\0\1", 4);
++		st = PVAVCEncodeNAL(&e->hd, out + used + 4, &n, &type);
++		if (st != AVCENC_SUCCESS && st != AVCENC_PICTURE_READY)
++			return -EIO;
++		used += 4 + n;
++		if (st == AVCENC_PICTURE_READY)
++			break;
++	}
++	AVCFrameIO rec;
++	if (PVAVCEncGetRecon(&e->hd, &rec) == AVCENC_SUCCESS)
++		PVAVCEncReleaseRecon(&e->hd, &rec);
++	return (long)used;
++}
++
++void enc_avc_close(struct enc_avc *e) {
++	if (!e)
++		return;
++	PVAVCCleanUpEncoder(&e->hd);
++	for (unsigned i = 0; i < 32; i++)
++		free(e->dpb[i]);
++	free(e->frame);
++	free(e);
++}
+diff --git a/services/init/src/camera_cmd.c b/services/init/src/camera_cmd.c
+index 54e9c31c..3a59b0ae 100644
+--- a/services/init/src/camera_cmd.c
++++ b/services/init/src/camera_cmd.c
+@@ -11,6 +11,7 @@
+  * only the sections named: still, video320, video176, audio.
+  */
+ #include <errno.h>
++#include <malloc.h>
+ #include <stdbool.h>
+ #include <fcntl.h>
+ #include <stdio.h>
+@@ -169,22 +170,42 @@ static void reader_init(struct reader *r, const uint8_t *frame, unsigned fw, uns
+ enum codec {
+ 	M4V,
+ 	H264_FAST,
+-	H264_BALANCED
++	H264_BALANCED,
++	PVAVC,
++	PVAVC_QPEL
+ };
+ 
++struct enc_avc;
++struct enc_avc *enc_avc_open(unsigned w, unsigned h, unsigned qp, bool qpel, uint8_t *hdr,
++        size_t *hdr_len);
++long enc_avc_frame(struct enc_avc *e, const struct enc_picture *im, uint8_t *out, size_t cap,
++        bool *key);
++void enc_avc_close(struct enc_avc *e);
++
+ /* One 15-frame GOP of w x h video (176x144 is the 320x240 frame's centre), key frame then
+    predicted ones: the whole scene panning 3 pels a frame (pan), or a still scene with a box
+    crossing it at 4 pels a frame. */
+ static int bench_video(uint8_t *frame, enum codec codec, unsigned w, unsigned h, bool pan) {
+ 	const unsigned fw = 320, fh = 240, frames = 15;
+-	static const char *const names[] = {
+-	        "MPEG-4 qp 8", "H.264 qp 30 speed 10", "H.264 qp 30 speed 5"};
+-	size_t work_size = codec == M4V ? enc_m4v_work(w, h) : enc_h264_work(w, h), cap = 64 * 1024;
++	static const char *const names[] = {"MPEG-4 qp 8", "H.264 qp 30 speed 10",
++	        "H.264 qp 30 speed 5", "PV-AVC qp 30", "PV-AVC qp 30 qpel"};
++	bool pv = codec >= PVAVC;
++	size_t work_size = pv            ? 16
++	                   : codec == M4V ? enc_m4v_work(w, h)
++	                                  : enc_h264_work(w, h),
++	       cap = 64 * 1024;
+ 	void *work = malloc(work_size);
+ 	uint8_t *out = malloc(cap), *pair_work = malloc(SIECAMERA_IMAGE_WORK(fw));
+-	int ret = !work || !out || !pair_work ? -ENOMEM
+-	          : codec == M4V              ? enc_m4v_init(work, w, h)
+-	                                      : enc_h264_init(work, w, h);
++	struct mallinfo m0 = mallinfo();
++	struct enc_avc *avc = NULL;
++	uint8_t hdr[256];
++	size_t hdr_len;
++	if (pv)
++		avc = enc_avc_open(w, h, 30, codec == PVAVC_QPEL, hdr, &hdr_len);
++	int ret = !work || !out || !pair_work || (pv && !avc) ? -ENOMEM
++	          : pv                                         ? 0
++	          : codec == M4V                               ? enc_m4v_init(work, w, h)
++	                                                       : enc_h264_init(work, w, h);
+ 	uint64_t key_us = 0, p_us = 0, p_worst = 0;
+ 	unsigned long key_bytes = 0, p_bytes = 0;
+ 	for (unsigned i = 0; !ret && i < frames; i++) {
+@@ -192,9 +213,12 @@ static int bench_video(uint8_t *frame, enum codec codec, unsigned w, unsigned h,
+ 		struct reader r;
+ 		reader_init(&r, frame, fw, fh, false, (fw - w) / 2, (fh - h) / 2, w, h, pair_work);
+ 		uint64_t start = now_us();
+-		long n = codec == M4V ? enc_m4v_vop(work, &r.p, i * 1000 / 15, i == 0, 8, out, cap, NULL)
+-		                      : enc_h264_frame(work, &r.p, i == 0, 30, codec == H264_FAST ? 10 : 5,
+-		                                out, cap);
++		bool key;
++		long n = pv ? enc_avc_frame(avc, &r.p, out, cap, &key)
++		         : codec == M4V
++		                 ? enc_m4v_vop(work, &r.p, i * 1000 / 15, i == 0, 8, out, cap, NULL)
++		                 : enc_h264_frame(work, &r.p, i == 0, 30, codec == H264_FAST ? 10 : 5, out,
++		                           cap);
+ 		uint64_t t = now_us() - start;
+ 		if (n < 0) {
+ 			ret = (int)n;
+@@ -214,7 +238,9 @@ static int bench_video(uint8_t *frame, enum codec codec, unsigned w, unsigned h,
+ 		       "%lu bytes, work %lu\n",
+ 		        w, h, names[codec], pan ? "pan" : "object", (unsigned long)(key_us / 1000),
+ 		        key_bytes, (unsigned long)(p_us / 1000 / (frames - 1)),
+-		        (unsigned long)(p_worst / 1000), p_bytes / (frames - 1), (unsigned long)work_size);
++		        (unsigned long)(p_worst / 1000), p_bytes / (frames - 1),
++		        pv ? (unsigned long)(mallinfo().uordblks - m0.uordblks) : (unsigned long)work_size);
++	enc_avc_close(avc);
+ 	free(work);
+ 	free(out);
+ 	free(pair_work);
+@@ -325,7 +351,8 @@ static int bench_cmd(int argc, char *argv[]) {
+ 	for (unsigned z = 0; !ret && z < 2; z++) {
+ 		if (!section(argc, argv, video[z]))
+ 			continue;
+-		for (unsigned c = M4V; !ret && c <= H264_BALANCED; c++)
++		for (unsigned c = M4V; !ret && c <= PVAVC_QPEL; c++)
++			if (c != H264_FAST && c != H264_BALANCED)
+ 			for (unsigned pan = 0; !ret && pan < 2; pan++)
+ 				ret = bench_video(frame, (enum codec)c, sizes[z][0], sizes[z][1], pan);
+ 	}
+diff --git a/third_party/codecs/CMakeLists.txt b/third_party/codecs/CMakeLists.txt
+index 8c07954a..f8e4d3f7 100644
+--- a/third_party/codecs/CMakeLists.txt
++++ b/third_party/codecs/CMakeLists.txt
+@@ -222,3 +222,15 @@ fw89_codec_target(fw89_codec_pvm4venc)
+ if(FW89_CODEC_SANITIZE)
+ 	target_compile_options(fw89_codec_pvm4venc PRIVATE -fno-sanitize=shift-exponent)
+ endif()
++
++# --- LOCAL BENCH ONLY: PacketVideo's H.264 encoder (AOSP, Apache-2.0) ---
++set(_d "${FW89_CODECS_DIR}/pvavcenc")
++file(GLOB _pvavcenc_src CONFIGURE_DEPENDS "${_d}/encsrc/*.cpp" "${_d}/commonsrc/*.cpp")
++add_library(fw89_codec_pvavcenc STATIC ${_pvavcenc_src})
++target_include_directories(fw89_codec_pvavcenc PUBLIC "${_d}/include" "${_d}/encsrc")
++target_compile_definitions(fw89_codec_pvavcenc PUBLIC OSCL_IMPORT_REF= OSCL_EXPORT_REF=)
++target_compile_options(fw89_codec_pvavcenc PRIVATE -include "${_d}/pvdefs.h" -Dsimd_sad_mb=avc_simd_sad_mb)
++target_compile_options(fw89_codec_pvavcenc PRIVATE
++	$<$<COMPILE_LANGUAGE:CXX>:-fno-exceptions -fno-rtti -fno-threadsafe-statics>)
++set_target_properties(fw89_codec_pvavcenc PROPERTIES CXX_STANDARD 17 CXX_EXTENSIONS ON)
++fw89_codec_target(fw89_codec_pvavcenc)
+diff --git a/third_party/codecs/pvavcenc/pvdefs.h b/third_party/codecs/pvavcenc/pvdefs.h
+new file mode 100644
+index 00000000..ba1d93da
+--- /dev/null
++++ b/third_party/codecs/pvavcenc/pvdefs.h
+@@ -0,0 +1,3 @@
++#define OSCL_IMPORT_REF
++#define OSCL_EXPORT_REF
++#define OSCL_UNUSED_ARG(x) (void)(x)
+diff --git a/tools/licenses/licenses.toml b/tools/licenses/licenses.toml
+index c20decbf..d2a1ee3f 100644
+--- a/tools/licenses/licenses.toml
++++ b/tools/licenses/licenses.toml
+@@ -202,6 +202,12 @@ name = "PacketVideo MPEG-4 encoder"
+ license = "Apache-2.0"
+ files = ["third_party/codecs/pvm4venc/LICENSE"]
+ 
++[[component]]
++row = "PacketVideo MPEG-4 / H.263 encoder (AOSP `m4v_h263/enc`)"
++name = "PacketVideo H.264 encoder"
++license = "Apache-2.0"
++files = ["third_party/codecs/pvavcenc/LICENSE"]
++
+ [[component]]
+ row = "opencore-amr"
+ name = "opencore-amr"

@@ -38,6 +38,7 @@ added three.
 
 | File | Phones | Gap |
 |---|---|---|
+| [2026-12-19-video-rf-gpio.md](2026-12-19-video-rf-gpio.md) | el71, s75 | Missing RF3EN or RF2EN during emulator update. Both boards booted after the update. |
 | [2026-12-19-btvirt-pairing.md](2026-12-19-btvirt-pairing.md) | el71 | The separate btvirt radio issues two PIN requests during simultaneous authentication with Linux |
 | [2026-12-19-s75-video-card-retry.md](2026-12-19-s75-video-card-retry.md) | s75 | Two-sector read retry during paused video mode changes, cause under investigation |
 | [2026-12-19-bluemoon-controller.md](2026-12-19-bluemoon-controller.md) | SGOLD BlueMoon boards | The PMB8761 HCI and PCM endpoint is absent |
@@ -95,7 +96,8 @@ added three.
 | [2026-12-18-host-serial-speed-not-modelled.md](2026-12-18-host-serial-speed-not-modelled.md) | all | The host side of the serial port has no speed: a host and phone at different speeds still talk, and autobauding always finds 115200 |
 | [2026-12-18-usart-rx-request-only-on-arrival.md](2026-12-18-usart-rx-request-only-on-arrival.md) | cx70 (SGOLD stocks) | RX requests come only when a byte arrives; the stock's one-byte handler, taken late, leaves bytes in the FIFO and its answers lag a line at fixed speeds |
 | [2026-12-18-s65-s66-stock-data-abort.md](2026-12-18-s65-s66-stock-data-abort.md) | s65, s66 | The S65 and S66 stocks stop with a data abort (A0825598 / A08255B4) about 10 s after start |
-| [2026-12-19-camera-cif.md](2026-12-19-camera-cif.md) | el71 | CIF ID reads zero and capture cannot start |
+| [2026-12-19-camera-cif.md](2026-12-19-camera-cif.md) | el71 | CIF ID reads zero and capture cannot start. **Closed 2026-12-20:** emulator `dd0ab6e4fe` models the CIF and an OV9650 (`--camera`) |
+| [2026-12-20-el71-no-camera-sensor.md](2026-12-20-el71-no-camera-sensor.md) | el71 | The EL71 board attaches no camera sensor (only the E71 board has the OV9650); `siemens-el71+ov9650` adds it |
 | [2026-12-19-builtin-cell-no-neighbours.md](2026-12-19-builtin-cell-no-neighbours.md) | all | The built-in cell's SI2 lists no neighbours, so the idle rotation's neighbour rounds never run |
 
 ## Fixed upstream

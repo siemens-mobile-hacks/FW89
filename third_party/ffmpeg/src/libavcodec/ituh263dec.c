@@ -533,6 +533,9 @@ static int h263_decode_block(H263DecContext *const h, int16_t block[64],
     const RLTable *rl = &ff_h263_rl_inter;
     const uint8_t *scan_table;
     GetBitContext gb = h->gb;
+    // FW89: MPEG-4 already needs these tables for all 31 quantizers.
+    // Chroma may use a different quantizer with modified quantization.
+    int q = ff_mpv_h263_scaled(&h->c) ? (n < 4 ? h->c.qscale : h->c.chroma_qscale) : 0;
 
     scan_table = h->c.intra_scantable.permutated;
     if (h->c.h263_aic && h->c.mb_intra) {
@@ -578,7 +581,7 @@ static int h263_decode_block(H263DecContext *const h, int16_t block[64],
             if (level == 255)
                 level = 128;
         }
-        block[0] = level;
+        block[0] = q ? level * (n < 4 ? h->c.y_dc_scale : h->c.c_dc_scale) : level;
         i = 1;
     } else {
         i = 0;
@@ -589,11 +592,18 @@ static int h263_decode_block(H263DecContext *const h, int16_t block[64],
     }
 retry:
     {
+    const RL_VLC_ELEM *vlc = rl->rl_vlc[q];
     OPEN_READER(re, &h->gb);
+    unsigned refill = 0;
     i--; // offset by -1 to allow direct indexing of scan_table
     for(;;) {
-        UPDATE_CACHE(re, &h->gb);
-        GET_RL_VLC(level, run, re, &h->gb, rl->rl_vlc[0], TEX_VLC_BITS, 2, 0);
+        // FW89: a regular H.263 code takes at most 12 bits plus sign.
+        // Keep the remaining bits until the next code may span the cache.
+        if (re_index >= refill) {
+            UPDATE_CACHE(re, &h->gb);
+            refill = (re_index & ~7U) + 32 - 12;
+        }
+        GET_RL_VLC(level, run, re, &h->gb, vlc, TEX_VLC_BITS, 2, 0);
         if (run == 66) {
             if (level){
                 CLOSE_READER(re, &h->gb);
@@ -602,6 +612,8 @@ retry:
                 return -1;
             }
             /* escape */
+            UPDATE_CACHE(re, &h->gb);
+            refill = 0;
             if (CONFIG_FLV_DECODER && h->flv) {
                 int is11 = SHOW_UBITS(re, &h->gb, 1);
                 SKIP_CACHE(re, &h->gb, 1);
@@ -635,10 +647,14 @@ retry:
                     }
                 }
             }
+            if (q && level) {
+                int add = (q - 1) | 1;
+                level = level * (2 * q) + (level < 0 ? -add : add);
+            }
         } else {
             if (SHOW_UBITS(re, &h->gb, 1))
                 level = -level;
-            SKIP_COUNTER(re, &h->gb, 1);
+            SKIP_BITS(re, &h->gb, 1);
         }
         i += run;
         if (i >= 64){
@@ -653,6 +669,7 @@ retry:
             if(h->alt_inter_vlc && rl == &ff_h263_rl_inter && !h->c.mb_intra){
                 //Looks like a hack but no, it's the way it is supposed to work ...
                 rl = &ff_rl_intra_aic;
+                q = 0; // Alternative inter VLC only has an unscaled table.
                 i = 0;
                 h->gb = gb;
                 h->c.bdsp.clear_block(block);
@@ -671,6 +688,8 @@ not_coded:
         h263_pred_acdc(&h->c, block, n);
     }
     h->c.block_last_index[n] = i;
+    if (!h->c.mb_intra && rl == &ff_rl_intra_aic && ff_mpv_h263_scaled(&h->c))
+        h->c.dct_unquantize_inter(&h->c, block, n, n < 4 ? h->c.qscale : h->c.chroma_qscale);
     return 0;
 }
 
