@@ -665,6 +665,22 @@ static void test_player_basic(void) {
 	size_t n;
 
 	make_wav("a44.wav", 1.5, 44100, 2);
+
+	/* A timed-out PCM write still owns the device until stop. A new track must play. */
+	fakeout_init(&fo, 640, false);
+	fo.fail_write = -ETIMEDOUT;
+	p = make_player(&fo, &ev, true, 0);
+	CHECK_INT(player_open(p, 0, wpath("a44.wav"), 0, true), 0);
+	WAIT_UNTIL((player_status(p, &st), st.state == AUDIOD_PAUSED));
+	CHECK(st.state == AUDIOD_PAUSED);
+	CHECK_INT(player_open(p, 0, wpath("a44.wav"), 0, true), 0);
+	CHECK_INT(player_wait_idle(p, 5000), 0);
+	player_status(p, &st);
+	CHECK(st.state == AUDIOD_STOPPED && st.position_ms == 1500);
+	player_destroy(p);
+	CHECK(fo.starts == 2 && fo.stops == 2 && !fo.running);
+	fakeout_free(&fo);
+
 	fakeout_init(&fo, 640, false);
 	p = make_player(&fo, &ev, true, 0);
 	player_status(p, &st);
