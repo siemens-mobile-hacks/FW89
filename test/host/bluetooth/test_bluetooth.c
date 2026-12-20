@@ -15,7 +15,7 @@
 #include "audio.h"
 
 static const char *model = "s66";
-static atomic_int mode, closed, incoming, key_replies;
+static atomic_int mode, closed, incoming, key_replies, pin_rejections;
 static uint8_t buf[4096];
 static atomic_int online;
 static bool ssh;
@@ -36,7 +36,7 @@ int __wrap_clock_gettime(clockid_t clock, struct timespec *t) {
 
 enum {
 	REAUTH = 9, REAUTH_FAILED, REAUTH_WRONG_HANDLE, REAUTH_PIN, REAUTH_WRONG_PEER,
-	REMOTE_ENCRYPT, MANY_DEVICES,
+	REMOTE_ENCRYPT, MANY_DEVICES, EARLY_KEY, PAN_DISCOVERY, LOST_KEY,
 };
 
 int platform_bt_set_baud(uint32_t rate) {
@@ -128,11 +128,30 @@ static void acl(const uint8_t *bytes, size_t size, uint8_t flags) {
 	end += size;
 }
 
+static void pan_configure(void) {
+	uint8_t config[] = {24,0,1,0, 3,1,8,0, 65,0,64,0,0,0,0,0,
+	                    4,8,8,0, 64,0,0,0,1,2,155,6};
+	acl(config, 12, 0x20);
+	acl(config + 12, sizeof(config) - 12, 0x10);
+}
+
 int platform_bt_write(const uint8_t *data, size_t size) {
 	if (data[0] == 2) {
+		if (mode == PAN_DISCOVERY && size >= 10 && data[7] == 66) {
+			/* Public browse lists exactly one record, the PANU role. */
+			uint8_t reply[] = {7,0,1,0,15,0,12, 0x35,10,0x35,8,9,0,1,0x35,3,0x19,0x11,0x15,0};
+			assert(size == 9 + sizeof(reply) && !memcmp(data + 9, reply, sizeof(reply)));
+			pan_configure();
+			return 0;
+		}
 		assert(size >= 13 && data[7] == 1);
 		if (data[9] == 2) {
 			assert(data[13] == 15);
+			if (mode == PAN_DISCOVERY) {
+				uint8_t open[] = {8,0,1,0, 2,9,4,0, 1,0,66,0};
+				acl(open, sizeof(open), 0x20);
+				return 0;
+			}
 			if (mode >= REAUTH && mode <= REAUTH_WRONG_PEER) {
 				/* Linux requests authentication again while accepting BNEP. */
 				uint8_t pending[] = {12,0,1,0, 3,1,8,0, 65,0,64,0,1,0,1,0};
@@ -149,10 +168,12 @@ int platform_bt_write(const uint8_t *data, size_t size) {
 				if (mode != REAUTH)
 					return 0;
 			}
-			uint8_t config[] = {24,0,1,0, 3,1,8,0, 65,0,64,0,0,0,0,0,
-			                    4,8,8,0, 64,0,0,0,1,2,155,6};
-			acl(config, 12, 0x20);
-			acl(config + 12, sizeof(config) - 12, 0x10);
+			pan_configure();
+		} else if (mode == PAN_DISCOVERY && data[9] == 4 && data[10] == 10) {
+			uint8_t config[] = {18,0,1,0, 4,3,4,0,65,0,0,0, 5,10,6,0,65,0,0,0,0,0};
+			uint8_t browse[] = {18,0,65,0, 6,0,1,0,13, 0x35,3,0x19,0x10,2, 0xff,0xff,0x35,3,9,0,1,0};
+			acl(config, sizeof(config), 0x20);
+			acl(browse, sizeof(browse), 0x20);
 		} else if (data[9] == 4) {
 			uint8_t done[] = {10,0,1,0, 5,2,6,0, 64,0,0,0,0,0};
 			acl(done, sizeof(done), 0x20);
@@ -186,9 +207,10 @@ int platform_bt_write(const uint8_t *data, size_t size) {
 	case 0x0409:
 	case 0x0405: {
 		uint8_t complete[] = {0,1,0,10,20,30,40,50,60,1,0};
-		event(3, complete, sizeof(complete));
+		if (mode != EARLY_KEY && mode != LOST_KEY)
+			event(3, complete, sizeof(complete));
 		if (data[1] == 9)
-			event(23, complete + 3, 6);
+			event(mode == LOST_KEY ? 22 : 23, complete + 3, 6);
 		break;
 	}
 	case 0x0411:
@@ -198,10 +220,17 @@ int platform_bt_write(const uint8_t *data, size_t size) {
 		key_replies++;
 		event(22, data + 4, 6);
 		break;
+	case 0x040e:
+		assert((mode == EARLY_KEY || mode == LOST_KEY) && size == 10 && data[4] == 10);
+		pin_rejections++;
+		event(3, (uint8_t[]){5,0,0,10,20,30,40,50,60,1,0}, 11);
+		break;
 	case 0x040b:
 		key_replies++;
 		assert(data[3] == 22 && data[10] == 42);
-		if (mode == REMOTE_ENCRYPT)
+		if (mode == EARLY_KEY)
+			event(3, (uint8_t[]){0,1,0,10,20,30,40,50,60,1,0}, 11);
+		else if (mode == REMOTE_ENCRYPT)
 			event(8, (uint8_t[]){0,1,0,1}, 4);
 		else
 			event(6, (uint8_t[]){mode == 6 ? 5 : 0,1,0}, 3);
@@ -209,9 +238,13 @@ int platform_bt_write(const uint8_t *data, size_t size) {
 	case 0x040d:
 		event(24, (uint8_t[23]){10,20,30,40,50,60,42}, 23);
 		assert(data[10] == 4 && !memcmp(data + 11, "0123", 4));
-		event(6, (uint8_t[]){mode == 3 ? 5 : 0,1,0}, 3);
+		if (mode == EARLY_KEY)
+			event(3, (uint8_t[]){0,1,0,10,20,30,40,50,60,1,0}, 11);
+		else
+			event(6, (uint8_t[]){mode == 3 ? 5 : 0,1,0}, 3);
 		break;
 	case 0x0413:
+		assert(data[4] == 1 && !data[5] && data[6] == 1);
 		event(8, (uint8_t[]){0,1,0,1}, 4);
 		break;
 	case 0x0406:
@@ -451,11 +484,13 @@ int main(void) {
 		assert(wait_link(FW89_BT_LINK_ERROR).link_error == -EACCES);
 		assert(!online);
 	}
-	mode = REAUTH;
-	assert(!fw89_bluetooth_connect(peer, ""));
-	wait_link(FW89_BT_CONNECTED);
-	assert(!fw89_bluetooth_disconnect());
-	wait_link(FW89_BT_DISCONNECTED);
+	for (int i = 0; i < 2; i++) {
+		mode = i ? PAN_DISCOVERY : REAUTH;
+		assert(!fw89_bluetooth_connect(peer, ""));
+		wait_link(FW89_BT_CONNECTED);
+		assert(!fw89_bluetooth_disconnect());
+		wait_link(FW89_BT_DISCONNECTED);
+	}
 	mode = 0;
 	assert(!fw89_bluetooth_bond(peer, true));
 	assert(fw89_bluetooth_bond(peer, false) == 0);
@@ -518,6 +553,31 @@ int main(void) {
 	assert(fw89_bluetooth_profile() == BT_BROWSE && key_replies == 2);
 	assert(!fw89_bluetooth_disconnect());
 	wait_link(FW89_BT_DISCONNECTED);
+	/* Legacy bonding can ask for a key before assigning a handle. */
+	mode = EARLY_KEY;
+	assert(!fw89_bluetooth_bond(peer, true));
+	id = offer(false);
+	assert(key_replies == 2);
+	assert(!bluetooth_answer(id, 0, NULL));
+	wait_link(FW89_BT_DISCONNECTED);
+	assert(pin_rejections == 1 && !fw89_bluetooth_bond(peer, false));
+	assert(key_replies == 3);
+	id = offer(false);
+	assert(!bluetooth_answer(id, BT_PAIR_ONLY, "0123"));
+	wait_link(FW89_BT_DISCONNECTED);
+	assert(fw89_bluetooth_bond(peer, false) == 1 && key_replies == 4);
+	id = offer(true);
+	assert(key_replies == 4);
+	assert(!bluetooth_answer(id, BT_BROWSE, ""));
+	wait_link(FW89_BT_CONNECTED);
+	assert(key_replies == 5);
+	assert(!fw89_bluetooth_disconnect());
+	wait_link(FW89_BT_DISCONNECTED);
+	mode = LOST_KEY;
+	id = offer(true);
+	assert(!bluetooth_answer(id, BT_BROWSE, ""));
+	assert(wait_link(FW89_BT_LINK_ERROR).link_error == -EACCES);
+	assert(pin_rejections == 2 && key_replies == 5);
 	mode = MANY_DEVICES;
 	assert(!fw89_bluetooth_discover());
 	assert(wait_for(FW89_BT_READY).count == 8);

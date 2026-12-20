@@ -55,9 +55,9 @@ def mgmt(name, *args):
 
 
 @contextlib.contextmanager
-def real_radio():
+def real_radio(duration='20m'):
     name, port = adapter()
-    print(f'Connected to pipod. Reserving {name} (USB {port}) for FW89.', flush=True)
+    print(f'Reserving {name} (USB {port}) for FW89.', flush=True)
     info = mgmt(name, 'info')
     settings = re.search(r'current settings:([^\n]*)', info)
     if not settings:
@@ -73,7 +73,7 @@ def real_radio():
             # Only packaged BlueZ tools run as root. The socket is inside a
             # private directory since btproxy itself makes it world writable.
             with subprocess.Popen(['/usr/bin/sudo', '/usr/bin/timeout', '--foreground',
-                                   '20m', PROXY, '-i', name, f'--unix={path}']) as proc:
+                                   duration, PROXY, '-i', name, f'--unix={path}']) as proc:
                 try:
                     for _ in range(100):
                         if proc.poll() is not None:
@@ -133,18 +133,53 @@ def relay(tls, local):
             (local if src is tls else tls).sendall(data)
 
 
-def serve(controller):
+def reset_controller(tls):
+    """Finish a previous guest's ACL before attaching another BRF6150."""
+    deadline = time.monotonic() + 6
+
+    def read(size):
+        data = bytearray()
+        while len(data) < size:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise TimeoutError('Controller reset timed out')
+            tls.settimeout(remaining)
+            chunk = tls.recv(size - len(data))
+            if not chunk:
+                raise ConnectionError('Radio closed during reset')
+            data.extend(chunk)
+        return data
+
+    tls.sendall(bytes.fromhex('01 03 0c 00'))
+    while True:
+        kind = read(1)[0]
+        if kind == 4:
+            event, size = read(2)
+            data = read(size)
+            if event == 14 and data[1:3] == b'\x03\x0c':
+                if data[3:] != b'\0':
+                    raise RuntimeError('Controller rejected reset')
+                return
+        elif kind == 2:
+            read(int.from_bytes(read(4)[2:], 'little'))
+        elif kind == 3:
+            read(read(3)[2])
+        else:
+            raise RuntimeError('Invalid H4 frame while resetting controller')
+
+
+def serve(controller, wait=180):
     key = secrets.token_bytes(32)
     ctx = tls_context(key, True)
     with socket.socket() as listener:
         listener.bind(('127.0.0.1', 0))
         listener.listen(1)
-        listener.settimeout(180)
+        listener.settimeout(wait)
         port = listener.getsockname()[1]
         with tempfile.NamedTemporaryFile(dir=TMP, delete=False) as f:
             f.write(f'{port} {key.hex()}\n'.encode())
         Path(f.name).replace(SESSION)
-        print('Waiting for pipod on localhost (up to 3 minutes)...', flush=True)
+        print(f'Waiting for pipod on localhost (up to {wait // 60} minutes)...', flush=True)
         try:
             conn, _ = listener.accept()
             with conn:
@@ -195,6 +230,7 @@ def guest(host='host.docker.internal', flash=None, name=None):
             tls.settimeout(90)
             if tls.recv(1) != b'O' or tls.recv(1) != b'K':
                 raise RuntimeError('Manjaro could not attach the controller')
+            reset_controller(tls)
             with socket.socket(socket.AF_UNIX) as listener:
                 listener.bind(str(SOCKET))
                 try:
@@ -214,13 +250,35 @@ def stop(signum, frame):
     raise KeyboardInterrupt
 
 
+def reserve(hours):
+    """Keep the same HCI user channel between emulator runs."""
+    signal.signal(signal.SIGALRM, stop)
+    signal.alarm(hours * 3600)
+    try:
+        with real_radio(f'{hours}h') as radio:
+            print(f'Reserved for up to {hours} hours. Ctrl+C releases it early.', flush=True)
+            while True:
+                try:
+                    serve(lambda: contextlib.nullcontext(radio), hours * 3600)
+                except (ConnectionError, ssl.SSLEOFError):
+                    print('Guest disconnected.', flush=True)
+                if select.select([radio], [], [], 0)[0] and not radio.recv(1, socket.MSG_PEEK):
+                    raise RuntimeError('Controller disconnected')
+    finally:
+        signal.alarm(0)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('side', choices=['guest', 'host'])
     parser.add_argument('--flash', type=Path, help='guest: launch the EL71 with this debug flash')
     parser.add_argument('--name', default='bt-incoming-real', help='guest: fresh emulator run name')
     parser.add_argument('--background', action='store_true', help='guest: run independently of the terminal')
+    parser.add_argument('--hours', type=int, choices=range(1, 13),
+                        help='host: keep the radio across guest restarts for this many hours')
     args = parser.parse_args()
+    if args.hours and args.side != 'host':
+        parser.error('--hours applies to the host')
     if args.side == 'host' and (args.flash or args.background):
         parser.error('--flash and --background apply to the guest')
     if args.flash and not args.flash.is_file():
@@ -257,6 +315,8 @@ def main():
     subprocess.run(['/usr/bin/sudo', '-v'], check=True)
     with (TMP / 'bt-radio-host.lock').open('a') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        if args.hours:
+            return reserve(args.hours)
         serve(real_radio)
 
 

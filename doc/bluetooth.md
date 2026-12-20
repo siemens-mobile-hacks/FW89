@@ -84,6 +84,12 @@ Stop with `python3 tools/emu/emu.py stop el71-radio` in Pipod or Ctrl-C
 on the desktop. The host attempts to restore the previous power state.
 To cancel a guest still waiting for the host, send SIGTERM to its printed PID.
 
+For repeated tests run `python3 -I tools/emu/bt_radio.py host --hours 12`
+on the desktop. This reserves the controller across guest restarts for up to
+12 hours. Each guest gets a fresh TLS handshake. The adapter remains unavailable
+to desktop Bluetooth until the timer expires or you press Ctrl-C. The helper
+does not change the desktop sudo timeout. Restoring power may require sudo again.
+
 ## Android test plan
 
 On an Android device that supports Bluetooth tethering, turn it on under
@@ -303,3 +309,16 @@ packet interval uses host time and is diagnostic. A complete recording
 can still contain packets that arrived too late for live playback.
 
 The virtual endpoints do not exercise native KDE, macOS or a real radio. Check those separately before relying on interoperability.
+
+To exercise the music decoder with the EL71 camera running, use a test card
+image with at least a minute of stereo MP3 audio at `/concert.mp3`.
+The emulator copies the image. This test opens the OV9650 viewfinder after
+15 seconds of playback and checks the stream, underruns and watchdog response.
+
+```sh
+python3 test/emu/bluetooth_files_test.py --board el71 --no-build \
+    --audio headphones-aac --music-card /path/to/card.img --open-camera
+```
+
+Repeat with `--audio headphones-sbc` for SBC fallback, or omit `--open-camera`
+for playback alone. Add `--sustained` for 60 seconds instead of 45.

@@ -307,15 +307,20 @@ def name(value):
     return hdr(1, (value + '\0').encode('utf-16-be'))
 
 
-def listen(phone, pc, codec, seconds, rate=44100):
+def listen(phone, pc, codec, seconds, rate=44100, music=False, camera=False):
     offset = phone.size()
-    assert emu_ok('serial', phone.name, '--send', 'fw89 audio play /data/tone.wav\r',
+    track = '/card/concert.mp3' if music else '/data/tone.wav'
+    assert emu_ok('serial', phone.name, '--send', f'fw89 audio play {track}\r',
                   '--expect', 'audio: play 0', '--timeout', 10)
     data = bytearray()
     frame = bytearray()
     timestamp = seq = 0
     arrivals = []
+    opened = False
     while timestamp < seconds * rate:
+        if camera and not opened and timestamp >= 15 * rate:
+            assert emu_ok('key', phone.name, phone.keys['camera'])
+            opened = True
         packet = pc.recv(66)
         arrivals.append(time.monotonic())
         assert packet[0] == 128 and packet[1] & 127 == 96
@@ -345,8 +350,19 @@ def listen(phone, pc, codec, seconds, rate=44100):
                          stdout=subprocess.PIPE, check=True).stdout
     if codec == 'sbc':
         assert len(pcm) == timestamp * 2 and seq < timestamp // 128
-    # Skip codec priming, then check every quarter second for missing audio.
     assert len(pcm) >= seconds * rate * 2
+    if music:
+        assert any(pcm)
+        assert emu_ok('serial', phone.name, '--send', 'fw89 wdt\r', '--expect', 'wdt: done')
+        log = phone.log.read_bytes()[offset:]
+        if camera:
+            assert opened and b'camera: viewfinder ready' in log
+        for line in log.splitlines():
+            if line.startswith(b'wdt: '):
+                print(line.decode())
+        print(f'PASS {codec} A2DP {seq} packets of MP3 playback, camera={camera}')
+        return
+    # Skip codec priming, then check every quarter second for missing audio.
     window = rate // 4
     for start in range(window, seconds * rate, window):
         samples = struct.unpack_from(f'<{window}h', pcm, start * 2)
@@ -407,7 +423,8 @@ def incoming_pair(phone, keys, pc, address):
     print('PASS switch from pairing to read-only files without another PIN')
 
 
-def exercise(phone, sock, network, identity, reconnect, gamepad, audio, baud, readonly, seconds, incoming):
+def exercise(phone, sock, network, identity, reconnect, gamepad, audio, baud, readonly, seconds, incoming,
+             music=False, camera=False):
     if not phone.wait(re.compile(rb'fw89_main: ui 0\r?\n'), 0, 90):
         raise RuntimeError('UI failed to start')
     if b'input: END held at start' in phone.log.read_bytes():
@@ -451,7 +468,7 @@ def exercise(phone, sock, network, identity, reconnect, gamepad, audio, baud, re
         keys('down', 'down', 'center', *(['right'] * mode), *'1234', 'center')
         if mode == 7:
             pc.headphones(audio == 'headphones-sbc')
-            return listen(phone, pc, audio.split('-')[1], seconds)
+            return listen(phone, pc, audio.split('-')[1], seconds, music=music, camera=camera)
         assert emu_ok('serial', phone.name, '--send', 'fw89 bt status\r',
                       '--expect', 'link listening', '--timeout', 5)
         pc.connect(bytes.fromhex(ready[1].decode().replace(':', ''))[::-1], network, reconnect,
@@ -557,6 +574,8 @@ def main():
     parser.add_argument('--network', choices=['local', 'reverse'])
     parser.add_argument('--audio', choices=['sbc', 'aac', 'headphones-sbc', 'headphones-aac'])
     parser.add_argument('--sustained', action='store_true', help='check a minute of A2DP audio')
+    parser.add_argument('--music-card', type=Path, help='headphones: card image containing /concert.mp3')
+    parser.add_argument('--open-camera', action='store_true', help='open the viewfinder during MP3 playback')
     parser.add_argument('--gamepad', action='store_true')
     parser.add_argument('--reconnect', action='store_true')
     args = parser.parse_args()
@@ -564,7 +583,13 @@ def main():
         args.readonly = True
     if args.sustained and not args.audio:
         parser.error('--sustained requires --audio')
+    if args.music_card and not (args.audio or '').startswith('headphones-'):
+        parser.error('--music-card requires a headphones audio test')
+    if args.open_camera and (not args.music_card or args.board != 'el71'):
+        parser.error('--open-camera requires --music-card and the EL71')
     seconds = 60 if args.sustained else 3
+    if args.music_card and not args.sustained:
+        seconds = 45
     fw = [sys.executable, ROOT / 'tools/fw89.py']
     if not args.no_build:
         run(fw + ['build', '--board', args.board, '--debug'])
@@ -575,7 +600,7 @@ def main():
         if args.readonly:
             data.mkdir()
             (data / 'ReadOnly.txt').write_bytes(b'unchanged')
-        if args.audio:
+        if args.audio and not args.music_card:
             data.mkdir()
             subprocess.run(['ffmpeg', '-v', 'error', '-f', 'lavfi', '-i',
                             f'sine=frequency=440:duration={seconds + 2}', '-ac', '2', data / 'tone.wav'], check=True)
@@ -590,11 +615,14 @@ def main():
         if args.restart:
             return restart(args, flash)
         with peer(Path(tmp) / 'net', expose_socket=True) as (path, sock):
-            run(EMU + ['start', args.name, '--device', 'siemens-' + args.board, '--flash', flash,
-                       '--serial', '--gsm', 'off', '--bt-socket', path])
+            device = 'siemens-' + args.board + ('+ov9650' if args.open_camera else '')
+            card = ['--sdcard', args.music_card.resolve()] if args.music_card else []
+            run(EMU + ['start', args.name, '--device', device, '--flash', flash,
+                       '--serial', '--gsm', 'off', '--bt-socket', path, *card])
             try:
                 exercise(Phone(args.name, args.board), sock, args.network, identity, args.reconnect,
-                         args.gamepad, args.audio, args.baud, args.readonly, seconds, args.incoming)
+                         args.gamepad, args.audio, args.baud, args.readonly, seconds, args.incoming,
+                         bool(args.music_card), args.open_camera)
             finally:
                 emu_ok('stop', args.name)
 
