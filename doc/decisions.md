@@ -6029,6 +6029,10 @@ config where present) and one for the card slot on phones with a slot.
 An empty slot reports no medium. Each disk returns to the phone on eject,
 or on disconnect if the host did not eject it.
 
+- Keep the PLL running through enumeration and disk access. The USB worker
+  vetoes SCCU sleep (D86) for the session. USB IRQ 25 wakes the worker for
+  endpoint zero and bus events. Handle SET_ADDRESS in thread context since
+  the BSP waits up to 50 ms for the status stage.
 - Unmount a card for direct sector reads and writes. Leave it visible with
   write protection if unmount still fails after retrying busy files for half
   a second or the pager is executing from it (D89).

@@ -128,16 +128,34 @@ def write_file(host, lun, name, eject=True):
 
 def run(a, flash, card):
     phone = Phone(a, flash)
+    connector = 'qom-set /machine/peripheral/IO_CONNECTOR accessory '
+    # The S75 report showed power without Linux detection. No USB/IP
+    # backend here: the backend itself enumerates before a client imports.
+    if a.board == 's75':
+        try:
+            emu.start(a.name, 'siemens-s75', flash, serial=True, sdcard=card,
+                      accessory='usb-cable')
+            phone.wait(0, 'usb: waiting reset=0 setup=0 addr=0 serial=0')
+            emu.monitor(a.name, connector + 'data-cable')
+            phone.wait(0, 'usb: detached')
+            assert 'usb: host configured' not in phone.serial()
+            print('usb: cable power without a host, no disks claimed')
+        finally:
+            emu.stop(a.name, quiet=True)
     try:
         emu.start(a.name, 'siemens-' + a.board, flash, serial=True, sdcard=card,
                   accessory='data-cable', usb_ip='127.0.0.1:0')
         log = (emu.rundir(a.name) / 'emu.log').read_text(errors='replace')
         port = int(re.search(r'USB/IP listening on 127\.0\.0\.1:(\d+)', log)[1])
         phone.wait(0, 'fw89_main: ui 0')
-        connector = 'qom-set /machine/peripheral/IO_CONNECTOR accessory '
         emu.monitor(a.name, connector + 'usb-cable')
+        # Even after enumeration, wait for SET_CONFIGURATION to take storage.
+        phone.wait(0, r'usb: D\+ enabled')
+        phone.wait(0, 'usb: waiting reset=')
+        assert 'usb: host configured' not in phone.serial()
         host = Host(port)
         try:
+            phone.wait(0, 'usb: host configured')
             internal = int(card is not None)
             assert host.max_lun == internal
             if card:

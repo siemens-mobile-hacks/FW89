@@ -3,8 +3,8 @@
 #include <stdio.h>
 #include <string.h>
 #include <sys/statfs.h>
-#include <time.h>
 #include <platform/board.h>
+#include <platform/cpu.h>
 #include <platform/usb.h>
 #include "storaged/storaged.h"
 #include "usb_disk.h"
@@ -40,11 +40,12 @@ static void session(unsigned id) {
 		printf("usb: start failed (%u disks)\n", n);
 		return;
 	}
-	printf("usb: attached %u disks\n", n);
+	printf("usb: D+ enabled, waiting for host\n");
 	bool opened = false;
 	while (connected(id)) {
 		if (usb_configured()) {
 			if (!opened) {
+				printf("usb: host configured %u disks\n", n);
 				if (dev.has_card)
 					usb_card_open(disks);
 				for (unsigned i = dev.has_card; i < n; ++i)
@@ -61,7 +62,7 @@ static void session(unsigned id) {
 			if (usb_msc_poll(disks, n))
 				continue;
 		}
-		nanosleep(&(struct timespec){.tv_nsec = 1000000}, NULL);
+		usb_wait();
 	}
 	usb_stop();
 	for (unsigned i = 0; i < n; ++i) {
@@ -81,7 +82,13 @@ static void *worker(void *arg) {
 	while (present) {
 		unsigned id = generation;
 		pthread_mutex_unlock(&lock);
+#ifdef CPU_SCCU_SLEEP
+		cpu_sleep_veto(CPU_SLEEP_VETO_USB, true);
+#endif
 		session(id);
+#ifdef CPU_SCCU_SLEEP
+		cpu_sleep_veto(CPU_SLEEP_VETO_USB, false);
+#endif
 		pthread_mutex_lock(&lock);
 		if (generation == id)
 			break;

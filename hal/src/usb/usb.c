@@ -23,6 +23,23 @@ typedef uint32_t stopwatch_t;
 static uint32_t saved_pin, saved_clock, saved_div;
 static uint32_t session;
 static bool halted;
+static hal_sem_t control;
+static uint32_t started;
+static bool reported, saw_reset, saw_setup;
+
+/* The BSP waits for the SET_ADDRESS status stage. Run it in the worker,
+ * never in an ISR. The controller latches events until usb_cdc_poll(). */
+static void control_irq(int irq, void *arg) {
+	(void)arg;
+	hal_irq_disable(irq);
+	hal_sem_post(&control);
+}
+
+void usb_wait(void) {
+	hal_irq_enable(VIC_USB_IRQ);
+	hal_sem_timedwait(&control, 10);
+	hal_irq_disable(VIC_USB_IRQ);
+}
 
 bool usb_device_init(void) {
 	SCU_RST_REQ |= SCU_RST_REQ_USB;
@@ -30,26 +47,35 @@ bool usb_device_init(void) {
 	USB_CLC = 1 << MOD_CLC_RMC_SHIFT;
 	USB_CONTROL = 0;
 	USB_CFG = USB_CFG_DRIVE_ENABLE;
+	/* USB_MODE pulls D+ up independently of the controller on the S75. */
+	hal_gpio_config(FW89_GPIO_SERIAL_EN, HAL_GPIO_MANUAL | HAL_GPIO_OUTPUT);
+	if (hal_pmic_usb(false) < 0) {
+		hal_log(HAL_LOG_ERR, "usb: regulator setup failed");
+		return false;
+	}
 	hal_msleep(90);
 	USB_CONTROL = USB_CONTROL_ENABLE;
 	return true;
 }
 
 bool usb_device_attach(void) {
-	if (hal_pmic_usb(true) < 0)
-		return false;
-	hal_gpio_config(FW89_GPIO_SERIAL_EN, HAL_GPIO_MANUAL | HAL_GPIO_OUTPUT);
 	USB_CFG = USB_CFG_PHY_ENABLE | USB_CFG_DRIVE_ENABLE;
+	if (hal_pmic_usb(true) < 0) {
+		hal_log(HAL_LOG_ERR, "usb: D+ pull-up failed");
+		return false;
+	}
 	return true;
 }
 
 void usb_stop(void) {
+	hal_irq_disable(VIC_USB_IRQ);
+	hal_sem_destroy(&control);
 	USB_GLOBAL_INT_ENABLE = 0;
+	if (hal_pmic_usb(false) < 0)
+		hal_log(HAL_LOG_ERR, "usb: D+ disconnect failed");
 	USB_CFG = 0;
 	USB_CONTROL = 0;
 	hal_gpio_config(FW89_GPIO_SERIAL_EN, saved_pin);
-	if (hal_pmic_usb(false) < 0)
-		hal_log(HAL_LOG_ERR, "usb: failed to restore supply");
 	hal_irqstate_t s = hal_irq_save();
 	CGU_CON2 = (CGU_CON2 & ~CGU_CON2_CLK48M_CLKSEL) | saved_clock;
 	CGU_CON3 = (CGU_CON3 & ~CGU_CON3_CLK48M_CLKDIV) | saved_div;
@@ -61,24 +87,45 @@ void usb_stop(void) {
 
 bool usb_start(unsigned units) {
 	static const struct usb_identity identity = {.manufacturer = "FW89", .product = "FW89 Storage"};
+	hal_irq_disable(VIC_USB_IRQ);
+	if (hal_irq_attach(VIC_USB_IRQ, control_irq, NULL) < 0)
+		return false;
+	hal_irq_set_prio(VIC_USB_IRQ, HAL_IRQ_PRIO_DEFAULT);
+	hal_sem_init(&control, 0);
 	saved_pin = hal_gpio_get_config(FW89_GPIO_SERIAL_EN);
 	hal_irqstate_t s = hal_irq_save();
 	saved_clock = CGU_CON2 & CGU_CON2_CLK48M_CLKSEL;
 	saved_div = CGU_CON3 & CGU_CON3_CLK48M_CLKDIV;
 	CGU_OSC |= CGU_OSC_PHASE4_POWER_UP | CGU_OSC_PHASE4_BYPASS_N;
+	hal_irq_restore(s);
+	hal_msleep(1);
+	s = hal_irq_save();
 	CGU_CON3 = (CGU_CON3 & ~CGU_CON3_CLK48M_CLKDIV) | CGU_CON3_CLK48M_CLKDIV_DIV2;
 	CGU_CON2 = (CGU_CON2 & ~CGU_CON2_CLK48M_CLKSEL) | CGU_CON2_CLK48M_CLKSEL_PHASE4;
 	hal_irq_restore(s);
-	hal_msleep(1);
 	usb_set_identity(&identity);
-	if (usb_msc_start(units - 1))
+	if (usb_msc_start(units - 1)) {
+		started = hal_stm_us();
+		reported = saw_reset = saw_setup = false;
 		return true;
+	}
 	usb_stop();
 	return false;
 }
 
 bool usb_configured(void) {
+	uint32_t events = USB_EVENT_INT_STATUS;
+	saw_reset |= (events & USB_EVENT_INT_STATUS_RESET) != 0;
+	saw_setup |= (USB_GLOBAL_INT_STATUS & USB_GLOBAL_INT_STATUS_EP0_OUT) != 0;
 	struct usb_cdc_status state = usb_cdc_poll();
+	if (!reported && !state.configured && hal_stm_us() - started >= 3000000) {
+		reported = true;
+		hal_log(HAL_LOG_WARN, "usb: waiting reset=%d setup=%d addr=%u serial=%d", saw_reset,
+		        saw_setup, (unsigned)(USB_DEVICE_ADDRESS & USB_DEVICE_ADDRESS_ADDRESS),
+		        hal_gpio_read(FW89_GPIO_SERIAL_EN));
+	}
+	if (state.configured)
+		reported = true;
 	if (session != state.generation) {
 		session = state.generation;
 		halted = false;

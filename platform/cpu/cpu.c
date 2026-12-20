@@ -192,7 +192,8 @@ static void count_os_limit(void) {
 /* With IRQ masked. False when no sleep was tried: the caller waits as before. */
 static bool sleep_idle(void) {
 	bool off = !g_sleep.radio && g_sleep.power_ready;
-	if ((g_sleep.stats.vetoes & (1u << CPU_SLEEP_VETO_USER)) || !g_policy.on) {
+	if ((g_sleep.stats.vetoes & ((1u << CPU_SLEEP_VETO_USER) | (1u << CPU_SLEEP_VETO_USB))) ||
+	        !g_policy.on) {
 		timer_stop();
 		return false;
 	}

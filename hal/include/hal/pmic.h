@@ -47,7 +47,7 @@ int hal_pmic_read(uint8_t reg, uint8_t *value);
 int hal_pmic_write(uint8_t reg, uint8_t value);
 /* reg = (reg & ~mask) | (bits & mask), read and written under the lock. */
 int hal_pmic_update(uint8_t reg, uint8_t mask, uint8_t bits);
-/* Retain USBHS1 across backlight sequences, restore it on release. */
+/* Keep VREGUSB on and control the external D+ pull-up. Check the readback. */
 int hal_pmic_usb(bool attach);
 /* Writes {register, value} pairs in order, without another user's access in between. */
 int hal_pmic_write_seq(const uint8_t (*regs)[2], size_t n);

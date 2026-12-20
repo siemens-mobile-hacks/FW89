@@ -512,9 +512,11 @@ static int sleep_cmd(int argc, char *argv[]) {
 	}
 	cpu_sleep_stats(&z);
 	bool user = z.vetoes & (1u << CPU_SLEEP_VETO_USER), cable = z.vetoes & (1u << CPU_SLEEP_VETO_CABLE);
-	printf("sleep: %s veto=%s client=%d ref=%s refs=%lu ref_failed=%lu "
+	bool usb = z.vetoes & (1u << CPU_SLEEP_VETO_USB);
+	printf("sleep: %s veto=%s%s client=%d ref=%s refs=%lu ref_failed=%lu "
 	       "timer=%d rtc_syncs=%lu\n", user ? "off" : "on",
-	        user && cable ? "user,cable" : user ? "user" : cable ? "cable" : "-", z.client,
+	        user && cable ? "user,cable" : user ? "user" : cable ? "cable" : usb ? "" : "-",
+	        usb ? (user || cable ? ",usb" : "usb") : "", z.client,
 	        z.ref_valid ? "valid" : "-", (unsigned long)z.refs, (unsigned long)z.ref_failed,
 	        z.timer, (unsigned long)z.rtc_syncs);
 	printf("sleep: sleeps=%lu early=%lu abandoned=%lu missed=%lu dma=%lu frames=%lu longest=%lu ms=%llu "

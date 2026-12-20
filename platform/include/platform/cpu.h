@@ -133,9 +133,10 @@ void cpu_sleep_client(uint32_t (*frames)(void), void (*slept)(uint32_t frames));
 enum cpu_sleep_veto {
 	CPU_SLEEP_VETO_USER,  /* fw89 sleep off */
 	CPU_SLEEP_VETO_CABLE, /* a UART peer on the connector (accessory_uart_peer()), as the stock */
+	CPU_SLEEP_VETO_USB,   /* USB needs the PLL even while waiting for a bus reset */
 	CPU_SLEEP_VETOES
 };
-/* Any thread: CPU_SLEEP_VETO_USER. The idle thread checks CPU_SLEEP_VETO_CABLE itself. */
+/* Threads set USER and USB. The idle thread checks CABLE itself. */
 void cpu_sleep_veto(enum cpu_sleep_veto veto, bool on);
 
 struct cpu_sleep_stats {
