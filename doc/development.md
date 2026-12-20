@@ -147,6 +147,25 @@ The emulator tier runs in two steps, each with up to `CHECK_JOBS` jobs at once (
    tests (`gsmnet_test`), whose ports are fixed. The run ends with a summary of each tier's
    time, the emulator tier's prepare and test time, and the longest jobs.
 
+   **Priority.** A loaded host slows every emulator alike, and the run waits for its longest
+   jobs: the RAM-boot parts took 3 times as long in the full check (S75 `ramboot:push` 2023 s)
+   as alone (662 s). `CHECK_EMU_NICE=10` runs the jobs off the critical path at `nice` 10 (the
+   default, 0, keeps every job at normal priority): on it are the jobs without a time yet and
+   those whose last time is at least half the tier's expected length (the longest job's time,
+   or the times summed over `CHECK_EMU_JOBS` lanes if that is longer); the tier prints how many.
+   The niced jobs take what the others leave, so they get slower by the host's clock, and many
+   tests still have limits in it (66 of the scripts under `test/emu` and `tools/emu`): in the
+   2026-12-20 run with `nice` 10 and the RAM-boot ballast (emulator tier 33.5 min; 101 min on
+   2026-12-19 with neither) S75 `haltest` took 123 s of its 120 s and a 10 s wait of S75 `programs`
+   ran out; both pass alone. Hence off by default until those limits are in the phone's time.
+   The `--alone`
+   jobs keep normal priority, and with the others niced they need no near-empty host: they take
+   their place in the longest-first order, and each starts while fewer than `CHECK_ALONE_JOBS`
+   of them run and fewer than half the cores' worth of jobs run at normal priority (one that
+   can't start yet is passed over, not waited for; `CHECK_ALONE_JOBS=1` keeps them one at a time
+   after every other test). Before, `reemit` (20 min) began only when fewer than 4 jobs were left
+   and ran on after all of them (2026-12-19: minutes 80 to 101 of the tier).
+
 **Adding a test** is one `emu_test` line. Because tests run at the same time, a test
 - builds nothing shared: it takes `--no-build` and uses what `emu_prepare` built (add anything
   new it needs there). While the tests run, check.sh sets `FW89_CHECK_PARALLEL=1`, and
@@ -642,7 +661,11 @@ python3 tools/fw89.py clean [--board el71] [--debug|--release]
 `build` prints only its steps, the `size` line and a summary (image bytes and share of the fw
 region, static SDRAM and SRAM); NuttX's output goes to `build/<board>/nuttx-<config>.log`
 (`-v` shows everything). `--fresh` makes the NuttX tree and the CMake directory afresh; `-j N`
-sets the parallelism (default: all CPUs). `run` names its emulator instance `<tree>-run-<board>`
+sets the parallelism (default: all CPUs). With `ccache` installed (`scripts/setup-toolchain.sh`)
+the compilers of NuttX, phoneME and the userland run through it (`FW89_CCACHE=0` turns it off):
+a fresh NuttX tree, which any change to a defconfig, Kconfig or NuttX patch makes, rebuilds every
+object of every image, and then most come out of the cache (EL71 RAM payload with `--fresh` at
+`-j 8` on a busy host: 155 s without, 118 s with the cache warm; 4129 of 4131 compiles hit). `run` names its emulator instance `<tree>-run-<board>`
 (`--name` to change it), passes arguments after `--` to QEMU, stops the instance at Ctrl-C or
 after `--seconds` (`--keep` leaves it running), and takes `--no-build`. `flash` and `run` take
 `--base FILE` instead of the environment variable, and `--debug` and `--config` like `build`.
