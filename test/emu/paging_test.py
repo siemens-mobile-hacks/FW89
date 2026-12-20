@@ -120,7 +120,9 @@ class Phone:
 
     def stats(self, drop=False):
         out = self.cmd('paging drop' if drop else 'paging', r'irq-off \d+ pc \w+\n')
-        m = STATS.search(out)
+        # Other threads' log lines (telephony, the governor) can come between the answer's lines.
+        m = STATS.search('\n'.join(line for line in out.splitlines()
+                                   if line.startswith('fw89: paging')))
         if not m:
             raise Failure(f'fw89 paging: unexpected output {out[-300:]!r}')
         s = dict(zip(FIELDS, m.groups()))

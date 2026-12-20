@@ -77,7 +77,8 @@ CHIP_CSRCS += cpu.c
 endif
 CHIP_CSRCS += shell.c
 CHIP_CSRCS += pmb887x_rtc.c rtc_time.c
-CHIP_CSRCS += imei.c imei_decode.c
+# The IMEI's EEPROM fallback reads the stock EEPROM in RAM images too.
+CHIP_CSRCS += imei.c imei_decode.c eelite.c sieeeprom.c
 # The system log's ring (platform/logring.h, D101; on SGOLD since D113).
 CHIP_CSRCS += logring.c
 # The shared phoneME interpreter references the ARM handlers even in software mode.
@@ -87,7 +88,7 @@ CHIP_CSRCS += dsp.c sgold_dsp.c sgold_ima.c sgold_midi.c stream.c sha256.c sgold
 # The card behind the S1D13716 (hal/src/mmci/s1d13716_mmc.c, doc/hw/sgold-s66-card.md).
 CHIP_CSRCS += s1d13716_mmc.c sd.c sd_regs.c
 ifneq ($(CONFIG_FW89_RAMBOOT),y)
-CHIP_CSRCS += sgold_adc.c sgold_battery.c eelite.c sieeeprom.c
+CHIP_CSRCS += sgold_adc.c sgold_battery.c
 # Charging on the boards with charge_enabled (doc/hw/sgold-s66-charging.md, D120).
 CHIP_CSRCS += sgold_pmic.c pmic_charger.c pmic_charge_tick.c charger.c charger_eval.c temperature.c
 endif

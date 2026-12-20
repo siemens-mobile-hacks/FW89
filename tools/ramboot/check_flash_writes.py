@@ -7,7 +7,7 @@
 --sgold-flash rejects all writers in the diagnostic. --s66-full checks the
 stock-boot S66 application and uses its explicit FFS bounds predicate.
 --s66-ram checks the S66 RAM-boot application against the same predicate and
-requires that hal_cfi_s66_pool stores nothing: the pool's sectors hold the
+requires that hal_cfi_sgold_disk stores nothing: FW89's disk runs hold the
 running stock firmware.
 
 A RAM-boot image programs and erases the phone's own FFS volumes and nothing else (doc/ramboot.md,
@@ -458,9 +458,9 @@ def check(elf, *, sgold_flash=False, s66_full=False, s66_ram=False):
         if not references(funcs.get(GUARD[1], []), (bounds, addresses.get(bounds, -1))):
             errors.append(f'{GUARD[1]}: does not ask {bounds}() for the stock FFS volumes')
         if s66_ram:
-            pool = funcs.get('hal_cfi_s66_pool')
-            if pool is None or any(re.search(r'\tstr', line) for line in pool):
-                errors.append('hal_cfi_s66_pool: must store nothing in a RAM-boot image')
+            disk = funcs.get('hal_cfi_sgold_disk')
+            if disk is None or any(re.search(r'\tstr', line) for line in disk):
+                errors.append('hal_cfi_sgold_disk: must store nothing in a RAM-boot image')
         if s66_full or s66_ram:
             start = addresses.get('_sramfunc', 0)
             end = addresses.get('_eramfunc', 0)

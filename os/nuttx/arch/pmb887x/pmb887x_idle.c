@@ -87,6 +87,10 @@ void cpu_request(enum cpu_client client, enum cpu_level min) {
 	(void)client;
 	(void)min;
 }
+
+uint64_t cpu_time_us(void) {
+	return hal_time_us();
+}
 #endif
 
 void up_idle(void) {

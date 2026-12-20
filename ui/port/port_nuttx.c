@@ -521,10 +521,11 @@ static void *ui_thread(void *arg) {
 		watchdog_source(wdt, &wdt_source);
 	for (;;) {
 		watchdog_beat(wdt);
-		atomic_store(&wake_pending, false);
+		/* Drained before the flag clears (as telephony's status thread). */
 		char drain[16];
 		while (wake_fd[0] >= 0 && read(wake_fd[0], drain, sizeof(drain)) > 0)
 			;
+		atomic_store(&wake_pending, false);
 #ifdef FW89_CJK_PACKAGE
 		ui_cjk_busy(true);
 #endif

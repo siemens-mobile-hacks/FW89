@@ -148,13 +148,20 @@ def main():
         return r.returncode == 0, (r.stdout + r.stderr).strip()
 
     def close(module):
-        """Back out of an app until its module is unloaded."""
+        """Back out of an app until its module is unloaded, else stop it in the switcher (#):
+        the right soft key isn't Back in every app (Calculator's deletes)."""
         start = mark()
         for _ in range(4):
             key('soft_right', 1)
             if wait(rf'program: {module} unloaded', start, 2):
                 return True
-        return False
+        # From the idle screen the switcher focuses the app last in front.
+        key('end', 1)
+        key('app_switcher', 1)
+        key('hash', 1)
+        found = wait(rf'program: {module} unloaded', start, 5)
+        key('soft_right', 1)
+        return bool(found)
 
     # The S66 image is a release build (no debug commands): there the Apps folder is read over
     # OBEX only (Files can't be driven, and the clean S66's /data has under 0.5 MB free).
@@ -215,7 +222,8 @@ def main():
     pkgs = sorted(f for f in packages.iterdir() if f.suffix in ('.elf', '.pkg89'))
     roles = tomllib.loads((ROOT / f'boards/{board}.toml').read_text())['keys'] if debug else {}
     keys = {role: QEMU_KEYS[roles[role]] for role in roles if role in ('center', 'soft_left',
-                                                                      'soft_right')}
+                                                                      'soft_right', 'app_switcher', 'end')}
+    keys['hash'] = QEMU_KEYS['HASH']
     data = Path(tempfile.mkdtemp(prefix='reemit-data-', dir=ROOT / 'tmp'))
     for cmd in (['-f', 'lavfi', '-i', 'testsrc2=size=176x144:rate=15:duration=2', '-c:v',
                  'libx264', '-profile:v', 'baseline', '-pix_fmt', 'yuv420p', data / 'clip.mp4'],
