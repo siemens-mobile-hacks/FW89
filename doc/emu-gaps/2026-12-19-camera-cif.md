@@ -3,7 +3,8 @@
 - Phone EL71
 - Emulator `/workspace/pmb887x-emu-latest/build/pmb887x-emu`, commit `902ba35e62`
 - Found during camera bring-up
-- Status open
+- Status closed 2026-12-20: emulator `dd0ab6e4fe` models the CIF and an OV9650 (`--camera`);
+  the EL71 board still lacks the sensor, [2026-12-20-el71-no-camera-sensor.md](2026-12-20-el71-no-camera-sensor.md)
 
 ## Reproducer
 
