@@ -243,6 +243,7 @@ def config_inputs(cfg):
     # NuttX does not track changes to per-object compiler flags in Make.defs.
     files += sorted((ROOT / 'os/nuttx').rglob('Make.defs'))
     files += nuttx_patches()
+    files += sorted((ROOT / 'os/nuttx/apps-patches').glob('*.patch'))
     return files
 
 
@@ -378,6 +379,10 @@ def prepare_tree(tree, cfg, gen, fresh, logfile):
         archive(ROOT / 'third_party/nuttx', tree / 'nuttx', stamp['nuttx'])
         archive(ROOT / 'third_party/nuttx-apps', tree / 'apps', stamp['nuttx-apps'])
         apply_patches(tree / 'nuttx')
+        patches = ROOT / 'os/nuttx/apps-patches'
+        run(['patch', '-p1', '--fuzz=0', '-i', patches / 'dropbear.patch'], cwd=tree / 'apps')
+        shutil.copyfile(patches / 'fw89-keys.patch',
+                        tree / 'apps/netutils/dropbear/patch/fw89-keys.patch')
         # FW89's patch 0005 makes fs/sieffs compile the driver from fs/sieffs/sieffs.
         archive(ROOT / 'third_party/sieffs', tree / 'nuttx/fs/sieffs/sieffs', stamp['sieffs'])
         # tools/version.sh reads "git describe"; the archive has no .git.

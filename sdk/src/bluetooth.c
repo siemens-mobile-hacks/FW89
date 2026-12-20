@@ -5,6 +5,9 @@
 
 #ifdef FW89_SDK_BLUETOOTH
 #include <bluetooth/service.h>
+
+_Static_assert((int)FW89_BT_HEADPHONES == (int)BT_HEADPHONES, "Bluetooth profiles");
+_Static_assert((int)FW89_SSH_KEYS_ONLY == (int)BT_SSH_KEYS_ONLY, "SSH actions");
 #endif
 
 bool fw89_bluetooth_supported(void) {
@@ -71,5 +74,57 @@ int fw89_bluetooth_ssh(const char *password) {
 #else
 	(void)password;
 	return -ENOTSUP;
+#endif
+}
+
+int fw89_bluetooth_share(const char *address, const char *pin, unsigned mode) {
+#ifdef FW89_SDK_BLUETOOTH
+	return bluetooth_share(address, pin, mode);
+#else
+	(void)address;
+	(void)pin;
+	(void)mode;
+	return -ENOTSUP;
+#endif
+}
+
+int fw89_bluetooth_ssh_control(unsigned action, char out[20]) {
+#ifdef FW89_SDK_BLUETOOTH
+	return bluetooth_ssh_control(action, out);
+#else
+	(void)action;
+	(void)out;
+	return -ENOTSUP;
+#endif
+}
+
+int fw89_bluetooth_bond(const char *address, bool remove) {
+#ifdef FW89_SDK_BLUETOOTH
+	return bluetooth_bond(address, remove);
+#else
+	(void)address;
+	(void)remove;
+	return -ENOTSUP;
+#endif
+}
+
+int fw89_bluetooth_gamepad(int x, int y, unsigned buttons) {
+#ifdef FW89_SDK_BLUETOOTH
+	return bluetooth_gamepad(x, y, buttons);
+#else
+	(void)x;
+	(void)y;
+	(void)buttons;
+	return -ENOTSUP;
+#endif
+}
+
+unsigned fw89_bluetooth_bonds(char *out, unsigned capacity) {
+#ifdef FW89_SDK_BLUETOOTH
+	return bluetooth_bonds(out, capacity);
+#else
+	(void)out;
+	(void)capacity;
+	return 0;
 #endif
 }

@@ -327,6 +327,12 @@ license = "MIT, BSD, public domain"
 files = ["tools/licenses/Dropbear.LICENSE"]
 
 [[component]]
+row = "Google libsbc"
+name = "Google libsbc"
+license = "Apache-2.0"
+files = ["third_party/libsbc/LICENSE"]
+
+[[component]]
 row = "7cmOS predictive input and dictionaries"
 name = "T9 dictionaries"
 package = ["t9en", "t9ru"]

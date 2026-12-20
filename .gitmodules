@@ -34,3 +34,6 @@
 [submodule "third_party/siecamera"]
 	path = third_party/siecamera
 	url = ../siecamera
+[submodule "third_party/libsbc"]
+	path = third_party/libsbc
+	url = https://github.com/google/libsbc.git

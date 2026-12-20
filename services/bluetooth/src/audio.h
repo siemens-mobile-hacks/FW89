@@ -1,0 +1,19 @@
+/* SPDX-License-Identifier: MIT */
+#pragma once
+#include <bluetooth/audio.h>
+#include <stdbool.h>
+
+int avdtp_command(const uint8_t *in, size_t n, uint8_t out[20], bool media);
+bool avdtp_open(void);
+int avdtp_packet(uint8_t *out, size_t mtu);
+void avdtp_reset(void);
+
+struct avdtp_client {
+	uint8_t seid[62], count, next, transaction, expected;
+	uint8_t fallback[10], fallback_id, remote;
+};
+
+int avdtp_discover(struct avdtp_client *client, uint8_t *out);
+int avdtp_start(struct avdtp_client *client, uint8_t *out);
+/* A zero-length response means open media if requested, otherwise streaming. */
+int avdtp_response(struct avdtp_client *client, const uint8_t *p, size_t n, uint8_t *out);

@@ -242,6 +242,7 @@ enum fw89_icon_size {
 #define FW89_EL_ACTIVE 0x200 /* accent background on a selected card */
 /* Small keypad and calendar cells. Compact text gets an accent background with FW89_C_ON_ACCENT. */
 #define FW89_EL_COMPACT 0x400
+#define FW89_EL_FIELD   0x800 /* boxes: focused input surface with an accent outline */
 
 /* Makes the body a panel: a column with the screen's padding and gap (enum fw89_gap) between its
    elements, which start at the left. Returns FW89_EL_ROOT. */

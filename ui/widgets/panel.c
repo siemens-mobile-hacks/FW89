@@ -230,7 +230,13 @@ static void make_box(fw89_screen *s, struct ui_el *e, lv_obj_t *parent, bool roo
 		cross = LV_FLEX_ALIGN_END;
 	}
 	lv_obj_set_flex_align(o, main, cross, cross);
-	if (e->flags & FW89_EL_CARD) {
+	if (e->flags & FW89_EL_FIELD) {
+		ui_set_bg(o, UI_C_SURFACE, LV_OPA_COVER);
+		lv_obj_set_style_border_color(o, ui_color(UI_C_ACCENT), 0);
+		lv_obj_set_style_border_width(o, 1, 0);
+		lv_obj_set_style_radius(o, UI_RADIUS_S, 0);
+		lv_obj_set_style_pad_all(o, UI_SPACE_S, 0);
+	} else if (e->flags & FW89_EL_CARD) {
 		ui_set_bg(o, e->flags & FW89_EL_ACTIVE ? UI_C_ACCENT : UI_C_SURFACE,
 		        s->wall ? 224 : LV_OPA_COVER);
 		lv_obj_set_style_radius(o, UI_RADIUS_L, 0);

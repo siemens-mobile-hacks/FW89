@@ -458,6 +458,30 @@ emu_tests() {
 	emu_test gauge-follow 'el71 s75 s68' '^(load|fall|dark|session|next start|agree|FAIL|PASS)' \
 		test/emu/gauge_follow_test.py --no-build
 	# Virtual BR/EDR network requires a native emulator with --bt-socket and BlueZ btvirt.
+	if [[ -n "${BTVIRT:-}" || " $TESTS " == *" bluetooth-local "* || " $TESTS " == *" bluetooth-reverse "* ]]; then
+		for mode in local reverse; do
+			emu_test "bluetooth-$mode" el71 "^(bluetooth:|PASS|FAIL)" test/emu/bluetooth_files_test.py --no-build --network "$mode"
+		done
+	fi
+	if [[ -n "${BTVIRT:-}" || " $TESTS " == *" bluetooth-fast "* ]]; then
+		emu_test bluetooth-fast el71 "^(bluetooth:|PASS|FAIL)" test/emu/bluetooth_files_test.py --no-build --baud 3250000
+	fi
+	for mode in sbc aac headphones-sbc headphones-aac; do
+		if [[ -n "${BTVIRT:-}" || " $TESTS " == *" bluetooth-$mode "* ]]; then
+			emu_test "bluetooth-$mode" el71 "^(bluetooth:|PASS|FAIL)" test/emu/bluetooth_files_test.py --no-build --audio "$mode"
+		fi
+	done
+	for mode in reconnect readonly gamepad; do
+		if [[ -n "${BTVIRT:-}" || " $TESTS " == *" bluetooth-$mode "* ]]; then
+			emu_test "bluetooth-$mode" el71 "^(bluetooth:|PASS|FAIL)" test/emu/bluetooth_files_test.py --no-build "--$mode"
+		fi
+	done
+	if [[ -n "${BTVIRT:-}" || " $TESTS " == *" bluetooth-files "* ]]; then
+		emu_test bluetooth-files el71 "^(bluetooth:|PASS|FAIL)" test/emu/bluetooth_files_test.py --no-build
+	fi
+	if [[ -n "${BTVIRT:-}" || " $TESTS " == *" bluetooth-speed "* ]]; then
+		emu_test bluetooth-speed "el71 e71 s75 s68" "^(bluetooth:|PASS|FAIL)" test/emu/bluetooth_speed_test.py --no-build
+	fi
 	if [[ -n "${BTVIRT:-}" || " $TESTS " == *" bluetooth "* ]]; then
 		emu_test bluetooth el71 '^(bluetooth:|PASS|FAIL)' test/emu/bluetooth_test.py --no-build
 	fi

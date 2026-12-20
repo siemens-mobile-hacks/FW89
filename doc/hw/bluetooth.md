@@ -39,7 +39,7 @@ The S75 trace keeps optical shutdown GPIO 55 high while Bluetooth owns the
 shared USART1 path. The S68 and S75 use the same controller and UART route as
 the EL71. See [the stock startup trace and Ghidra references](bluetooth-stock.md#brf6150-boot-run-and-sleep).
 
-FW89 currently uses plain H4 at 115200 and its own startup on both boards.
+FW89 starts plain H4 at 115200 on both boards and then requests 921600.
 Physical operation remains unverified for FW89 on these phones. The local names
 are `FW89 S75` and `FW89 S68`. The RAM-boot PMIC filter originally learned
 OUTPORT `0x02` from an idle trace. Stock activation supplies the missing
@@ -56,8 +56,7 @@ like the stock's clock-manager clients (inference): the driver's first open take
 W2182's bypass then no longer clears the bit. The driver holds reset low for 10 ms, selects 115200 baud 8N1 with hardware
 RTS/CTS and releases reset. After 80 ms it waits for active CTS, with a
 250 ms deadline measured from release. The BRF6150 model at QEMU 650b85d36e
-takes 72.5 ms to boot and defaults to plain H4 with sleep disabled. No
-vendor patch or baud change is sent. Closing disables RX interrupts, holds
+takes 72.5 ms to boot and defaults to plain H4 with sleep disabled. FW89 sends the baud command without a vendor patch. Closing disables RX interrupts, holds
 reset low, stops USART1 and restores all four pins. Startup failures after
 pin reconfiguration follow that same cleanup path.
 
@@ -110,8 +109,7 @@ Emulator trace of unmodified EL71v45 (`--trace-io USART1,PMIC,GPIO,SCU,CGU`,
 
 The EL71 stock USART1 driver at 0xA0533BEC–0xA0535500 has handlers for RX,
 autobaud start and autobaud detection. FW89's divider (CLC RMC 1, BG 27,
-FDV 0x1FC) gives the same 115200 baud. FW89 sends HCI Reset first and stays at
-115200.
+FDV 0x1FC) gives the same 115200 baud. FW89 sends HCI Reset first, then changes baud with 0xFF36.
 
 On the phone, FW89 9915e5ad without CLK32 released reset and saw CTS after
 130 ms. It sent HCI Reset (4 bytes left the FIFO) and received nothing in 2.5 s:
@@ -122,3 +120,35 @@ FW89 badc9a8b, with CLK32 enabled before reset, on the same EL71
 (2026-12-13): CTS after 90 ms, HCI Reset and setup succeeded, the service
 reached Ready, and PAN to an Android phone worked. `CGU_CON2` read 21002023
 and GPIO 61 read 0x220 (ALT1 output, CLK32).
+
+## UART speed checks
+
+After the vendor command completes, FW89 changes the divider with the FIFO
+empty and verifies communication by reading the controller address. If normal
+startup fails, it resets the controller and retries at 115200. At FPI1 = 52 MHz
+the divider input is 3.25 MHz. BG = 0 and FDV = 0 (unity) reach that ceiling.
+Use `fw89 bt bench BAUD` with Bluetooth off in a debug build. Turn it off
+between rates. The benchmark writes and reads back 32 full 248-byte local
+names and restores the board name. Guest elapsed milliseconds for 15,872
+verified payload bytes in the emulator were as follows.
+
+| Board | 115200 | 921600 | 3250000 |
+| --- | ---: | ---: | ---: |
+| EL71 | 1550 | 280 | 70 |
+| E71 | 1590 | 220 | 80 |
+| S75 | 1580 | 240 | 80 |
+| S68 | 1590 | 230 | 90 |
+
+The same sweep passed at 1.5, 1.625, 2 and 3 Mbaud. HCI timings measure the
+controller transport. File transfers also include radio scheduling, RFCOMM,
+OBEX request latency and flash operations. The emulator does not establish
+electrical margins or the physical controller's supported rates. Keep 921600
+as the startup target pending sustained handset trials.
+
+One encrypted EL71 emulator run used 32 KiB in each direction. At 921600
+the PUT took 530 ms across 16 requests and GET took 430 ms across nine.
+At 3250000 the same request sequences took 410 ms and 220 ms respectively.
+These are guest-clock intervals from receiving the first complete OBEX
+request to preparing the last response, excluding the first inbound and
+last outbound transmission. They vary with the scheduling of the host peer.
+The test compares the entire downloaded file with the upload.

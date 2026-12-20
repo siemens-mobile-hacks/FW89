@@ -1,11 +1,47 @@
 # SSH over Bluetooth PAN
 
-Enable Bluetooth tethering on Android. On FW89, open Settings with # from
-the main menu. Pair in Bluetooth, wait for the PAN address and select SSH
-server. Enter a fresh sequence of 12 to 16 random digits. At the PC password prompt type
-`Fw!` immediately followed by those digits, without spaces. This enables full
-NSH access for the current connection. Turning the switch off or disconnecting
-PAN ends access. Re-enable it to choose a new password.
+## Direct PC connection
+
+In [Bluetooth Settings](bluetooth.md) choose **Local PC network** or
+**Internet via PC**. Initiate the network connection on the computer as
+PANU. FW89 is the NAP at 192.168.89.1/24 and offers one DHCP lease at
+192.168.89.2. A static .2 address on the PC also works. Leave the PC's
+default route on its existing uplink.
+
+Local mode leaves the phone's default route and DNS alone. Internet via PC
+sets both to 192.168.89.2 for this session. The computer must provide IPv4
+forwarding, NAT or an upstream return route, and a DNS resolver on .2.
+Permit forwarding from this PAN to the intended uplink only. The NAP role
+determines who accepts the Bluetooth network connection. Either side can
+provide Internet routing.
+
+## Server controls
+
+After an address appears, open SSH server and switch it on. Use
+`ssh -p 2222 fw89@192.168.89.1` from the directly connected PC, or substitute
+the phone's assigned IP for an outgoing PAN. The login provides full NSH
+access. Check the host key and stop the server when finished.
+
+The phone generates a password automatically on first start. **Show** reveals
+the current password and **Hide** clears the display. Enter it only at the PC's
+SSH prompt. Stop the server to generate a replacement or turn password
+authentication off. The generated password lasts until rotation, a change
+of login mode or PAN disconnect. The key-only preference persists across boots.
+
+For public key login generate a dedicated ECDSA P-256 key on the PC.
+
+```sh
+ssh-keygen -t ecdsa -b 256 -f ~/.ssh/fw89
+ssh -i ~/.ssh/fw89 -p 2222 fw89@192.168.89.1
+```
+
+Before using the second command, install the **public** line from
+`~/.ssh/fw89.pub` in `/data/fw89var/settings/authorized_keys` over the trusted
+cable or when preparing the flash. Keep the private file on the PC. Use one
+OpenSSH public key per line, 16 KiB total at most. The listener reads a snapshot
+on startup. Restart it after editing. Key-only mode requires a key file.
+
+## Android tethering
 
 If the PC can reach FW89 directly, use `ssh -p 2222 fw89@PHONE_IP`. If
 Android separates Wi-Fi and tethered devices, run the supplied relay on

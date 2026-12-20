@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * fw89 bt [status|on|off|dump]: the Bluetooth service from the console, the same calls as
+ * fw89 bt [status|on|off|dump|bench BAUD]: the Bluetooth service from the console, the same calls as
  * Settings → Bluetooth. "on" waits up to 5 s for Ready or Error. "dump" logs the transport
  * counters and the USART1, pin and PMIC OUTPORT registers.
  *   bt: state NAME error N link NAME link_error N devices N
@@ -9,6 +9,7 @@
 #include <bluetooth/service.h>
 #include <platform/bluetooth.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <time.h>
 
@@ -16,7 +17,7 @@
 
 static const char *const states[] = {"off", "starting", "ready", "scanning", "stopping", "error"};
 static const char *const links[] = {"disconnected", "connecting",    "pairing", "configuring",
-                                    "connected",    "disconnecting", "error"};
+                                    "connected",    "disconnecting", "error", "listening"};
 
 static enum bt_state show(void) {
 	struct bluetooth_status s;
@@ -36,22 +37,27 @@ int bt_cmd(int argc, char *argv[]) {
 		show();
 	} else if (!strcmp(sub, "dump")) {
 		platform_bt_dump("console");
-	} else if (!strcmp(sub, "on") || !strcmp(sub, "off")) {
-		bool on = !strcmp(sub, "on");
-		int rc = bluetooth_enable(on);
+	} else if (!strcmp(sub, "on") || !strcmp(sub, "off") || (!strcmp(sub, "bench") && argc == 3)) {
+		bool on = strcmp(sub, "off") != 0;
+		int rc = !strcmp(sub, "bench") ? bluetooth_benchmark(strtoul(argv[2], NULL, 10))
+		                               : bluetooth_enable(on);
 		if (rc) {
 			printf("bt: FAIL enable %d\n", rc);
 			return 1;
 		}
 		struct timespec step = {.tv_nsec = 100000000L};
-		for (int i = 0; i < 50; i++) {
+		for (int i = 0; ; i++) {
 			enum bt_state s = show();
-			if (on ? s == BT_READY || s == BT_ERROR : s == BT_OFF)
+			if (s == BT_ERROR || i == 80) {
+				printf("bt: FAIL state %s\n", states[s]);
+				return 1;
+			}
+			if (on ? s == BT_READY : s == BT_OFF)
 				break;
 			nanosleep(&step, NULL);
 		}
 	} else {
-		printf("bt: FAIL usage: bt [status|on|off|dump]\n");
+		printf("bt: FAIL usage: bt [status|on|off|dump|bench BAUD]\n");
 		return 1;
 	}
 	printf("bt: OK\n");
