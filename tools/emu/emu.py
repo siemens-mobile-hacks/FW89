@@ -248,8 +248,7 @@ def monitor(name, line, timeout=10.0):
 # the load. doc/development.md, "Emulator tests in check.sh".
 
 STM_TIM0 = 0xF4B00010  # the STM's free-running 1 MHz counter (hal/src/stm/stm.c, the stock's too)
-# A limit in the phone's time also ends after this many times its length in the host's: only a
-# phone whose STM can't be read or doesn't run (stopped, not started) gets there.
+# A limit in the phone's time also ends after this many times its length in the host's.
 HOST_SLACK = 10
 
 
@@ -265,7 +264,9 @@ def phone_us(name):
 class PhoneClock:
     """Seconds of the phone's time since it was made. The phone's clock never runs ahead of the
     host's, so a step longer than the host's since the last reading is a reset or a new instance
-    (the counter started again): then the counter's value counts, up to the host's step."""
+    (the counter started again): then the counter's value counts, up to the host's step. While
+    the counter can't be read (no instance, the monitor held elsewhere) or doesn't move (the
+    emulator paused: gdb, a stopped VM) the host's time counts, as a running phone's always moves."""
 
     def __init__(self, name):
         self.name, self.spent = name, 0.0
@@ -273,11 +274,12 @@ class PhoneClock:
 
     def elapsed(self):
         now, host = phone_us(self.name), time.monotonic()
-        if now is None:
-            return self.spent
-        if self.last is not None:
-            step, bound = ((now - self.last) & 0xFFFFFFFF) / 1e6, host - self.host + 1.0
-            self.spent += step if step <= bound else min(now / 1e6, bound)
+        span = host - self.host
+        if now is None or self.last is None or now == self.last:
+            self.spent += span
+        else:
+            step = ((now - self.last) & 0xFFFFFFFF) / 1e6
+            self.spent += step if step <= span + 1.0 else min(now / 1e6, span + 1.0)
         self.last, self.host = now, host
         return self.spent
 
