@@ -240,10 +240,10 @@ also works with no running apps. It always captures the screen from before
 opening the switcher, regardless of the highlighted card. Back discards the
 temporary copy. System prompts and the keypad lock block the shortcut.
 
-The worker saves a full-resolution RGB565 BMP in `/card/Screenshots` when
+The worker saves a full-resolution lossless PNG in `/card/Screenshots` when
 a card is mounted, otherwise in `/data/Screenshots`. The name includes the
 local date, minute and a sequence number. The file appears after the write
-finishes. A screenshot takes 153,666 bytes at 240×320 or 46,530 at 132×176.
+finishes. The encoder compresses one row at a time. File size depends on the screen content.
 
 ### Gallery
 

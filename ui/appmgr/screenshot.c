@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT */
-/* Adapted from 7cmOS os/linux/screenshot.c. FW89's RGB565 frame is already
- * a BMP payload after reversing its rows. Only keep it while choosing or saving. */
+/* Adapted from 7cmOS os/linux/screenshot.c. Only keep the captured frame
+ * while choosing or saving. The worker compresses it one row at a time. */
 #include <errno.h>
 #include <fcntl.h>
 #include <pthread.h>
@@ -11,6 +11,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 #include <fw89/fs.h>
+#include <mediad/picture.h>
 #include "ui/core.h"
 #include "ui/port.h"
 #include "screenshot.h"
@@ -18,8 +19,6 @@
 enum {
 	BYTES = UI_SCREEN_W * UI_SCREEN_H * 2
 };
-_Static_assert(UI_SCREEN_W % 2 == 0, "BMP scanlines must be word aligned");
-
 struct shot {
 	char folder[40], stamp[32];
 	uint16_t pixels[UI_SCREEN_H * UI_SCREEN_W];
@@ -65,39 +64,12 @@ void screenshot_prepare(lv_obj_t *screen) {
 	        (unsigned)m % 100);
 }
 
-static void put32(uint8_t *p, uint32_t n) {
-	for (int i = 0; i < 4; i++, n >>= 8)
-		p[i] = n;
-}
-
-static bool write_all(int fd, const void *src, size_t n) {
-	const uint8_t *p = src;
-	while (n) {
-		ssize_t k = write(fd, p, n);
-		if (k < 0 && errno == EINTR)
-			continue;
-		if (k <= 0)
-			return false;
-		n -= (size_t)k;
-		p += k;
-	}
-	return true;
-}
-
 static bool save(const struct shot *s) {
 	if (mkdir(s->folder, 0777) && errno != EEXIST)
 		return false;
-	uint8_t header[66] = {'B', 'M', [10] = 66, [14] = 40, [26] = 1, [28] = 16, [30] = 3};
-	put32(header + 2, BYTES + sizeof(header));
-	put32(header + 18, UI_SCREEN_W);
-	put32(header + 22, UI_SCREEN_H);
-	put32(header + 34, BYTES);
-	put32(header + 54, 0xf800);
-	put32(header + 58, 0x07e0);
-	put32(header + 62, 0x001f);
 	char tmp[96], path[96];
 	for (unsigned i = 0; i < 1000; i++) {
-		snprintf(path, sizeof(path), "%s/Shot-%s-%03u.bmp", s->folder, s->stamp, i);
+		snprintf(path, sizeof(path), "%s/Shot-%s-%03u.png", s->folder, s->stamp, i);
 		if (!access(path, F_OK))
 			continue;
 		if (errno != ENOENT)
@@ -109,8 +81,7 @@ static bool save(const struct shot *s) {
 				continue;
 			return false;
 		}
-		bool ok = write_all(fd, header, sizeof(header)) && write_all(fd, s->pixels, BYTES) &&
-		          !fsync(fd);
+		bool ok = !pic_write_png(fd, s->pixels, UI_SCREEN_W, UI_SCREEN_H) && !fsync(fd);
 		if (close(fd) || !ok || rename(tmp, path)) {
 			unlink(tmp);
 			return false;
@@ -123,14 +94,6 @@ static bool save(const struct shot *s) {
 
 static void *writer(void *arg) {
 	struct shot *s = arg;
-	uint16_t row[UI_SCREEN_W];
-	for (int y = 0; y < UI_SCREEN_H / 2; y++) {
-		uint16_t *a = s->pixels + y * UI_SCREEN_W;
-		uint16_t *b = s->pixels + (UI_SCREEN_H - 1 - y) * UI_SCREEN_W;
-		memcpy(row, a, sizeof(row));
-		memcpy(a, b, sizeof(row));
-		memcpy(b, row, sizeof(row));
-	}
 	bool ok = save(s);
 	free(arg);
 	atomic_store(&result, ok ? SAVED : FAILED);
