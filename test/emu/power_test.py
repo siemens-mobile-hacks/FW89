@@ -240,15 +240,18 @@ def check_charger_setup(phone, failures):
 
 
 def check_time(phone, expect, label, failures, tolerance=10):
+    """EXPECT is a time or a (first, last) range of times, TOLERANCE seconds either side."""
     text = phone.command('time', rb'time: now=[^\r\n]*\r?\n')
     if text is None:
         failures.append(f'{label}: no answer to "fw89 time"')
         return None
     now, rtc = int(field(text, 'now')), int(field(text, 'rtc'))
-    print(f'{label}: CLOCK_REALTIME {now}, RTC {rtc}, expected {expect}, state '
+    lo, hi = expect if isinstance(expect, tuple) else (expect, expect)
+    shown = f'{lo}..{hi}' if lo != hi else f'{lo}'
+    print(f'{label}: CLOCK_REALTIME {now}, RTC {rtc}, expected {shown}, state '
           f'{field(text, "state")}', flush=True)
-    if abs(now - expect) > tolerance:
-        failures.append(f'{label}: CLOCK_REALTIME {now}, expected {expect} +-{tolerance} s')
+    if not lo - tolerance <= now <= hi + tolerance:
+        failures.append(f'{label}: CLOCK_REALTIME {now}, expected {shown} +-{tolerance} s')
     if abs(now - rtc) > 2:
         failures.append(f'{label}: CLOCK_REALTIME {now} and RTC {rtc} differ')
     return now
@@ -465,6 +468,7 @@ def main():
     failures = []
     start = EMU + ['start', name, '--device', f'siemens-{a.board}', '--flash', flash, '--serial',
                    '--trace-io', 'PMIC,GPIO,RTC,LCD0', '--trace-time']
+    started = int(time.time())
     run(start)
     try:
         if phone.wait(rb'ui: shown home\+boot', 0, 120):
@@ -480,7 +484,10 @@ def main():
             failures.append('boot: no "pmic: id ... last turn-off" line')
         check_info(phone, BATTERY_MV, failures)
         check_charger_setup(phone, failures)
-        check_time(phone, int(time.time()), 'start', failures)
+        # The emulator seeds the RTC with the host's clock when it starts, then counts the
+        # guest's virtual time, which falls behind the host's under load: any time from the
+        # start to now is right.
+        check_time(phone, (started, int(time.time())), 'start', failures, 3)
         target = int(time.time()) + 30 * 86400
         if phone.command(f'time set {target}', rb'time: set \d+ 0\r?\n') is None:
             failures.append('time set: failed')
