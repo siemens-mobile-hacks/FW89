@@ -72,7 +72,14 @@ the instance is stopped the copy differs from the original only inside those vol
 the emulated chips (FLASH0 on CS0, FLASH1 on CS2) with their sizes. Every instance is stopped.
 
   test/emu/ramboot_test.py --board el71|s75|s68 [--payload bare|fw89] [--card dir|mmc] [--name N]
-                           [--stock-data] [--device D] [--no-build]
+                           [--stock-data] [--device D] [--part P] [--no-build]
+
+--part runs one part on a boot of its own, as scripts/check.sh does to run them at the same time:
+bare (the bare payload), main (the fw89 payload with every step but the three on a full /data, the
+radio and WAV checks included), or one of those three, fill (64 KiB files until ENOSPC), big (the
+file refused part-way) and push (the OBEX push refused part-way), each on a fresh copy and
+checked against /data's used space at its own start; the trace, PMIC, flash and card checks after
+the stop run for every part. Without --part both payloads run, the steps one after the other.
 """
 import argparse
 import hashlib
@@ -216,11 +223,28 @@ def stock_writes(board):
     return allowed
 
 
+_IO_TAGS = ('[PMIC]', '[GPIO]', '[MMICIF]')
+_io_cache = {}
+
+
+def io_lines(rundir):
+    """The trace's PMIC, GPIO and MMICIF lines, read once: a fill's trace holds gigabytes of
+    FLASH lines that none of the checks on these channels needs."""
+    path = rundir / 'trace.log'
+    st = path.stat()
+    key = (str(path), st.st_size, st.st_mtime_ns)
+    if key not in _io_cache:
+        _io_cache.clear()
+        with open(path, errors='replace') as f:
+            _io_cache[key] = [line.rstrip('\n') for line in f
+                              if '[FLASH' not in line and any(t in line for t in _IO_TAGS)]
+    return _io_cache[key]
+
+
 def check_pmic(rundir, board, failures):
     allowed = stock_writes(board)
     writes = [(float(m.group(1)), int(m.group(2), 16), int(m.group(3), 16))
-              for m in map(PMIC_WRITE.match,
-                           (rundir / 'trace.log').read_text(errors='replace').splitlines()) if m]
+              for m in map(PMIC_WRITE.match, io_lines(rundir)) if m]
     bad = sorted({(r, v) for _, r, v in writes if v not in allowed.get(r, ())})
     charge = [t for t, r, _ in writes if r == CHARGE_CONTROL]
     print(f'pmic: {len(writes)} writes, {len({(r, v) for _, r, v in writes})} distinct, '
@@ -239,9 +263,8 @@ def check_supply_control(rundir, board, serial, failures):
     start on the S75 and S68, never written on the EL71 with the emulator's 0x85 (type 2; types 0
     and 1 get 0xB7, fact 25); no SUPPLY_ENABLE_1 write without VREG1_EN."""
     writes = [(int(m.group(2), 16), int(m.group(3), 16))
-              for m in map(PMIC_WRITE.match,
-                           (rundir / 'trace.log').read_text(errors='replace').splitlines()) if m]
-    control = [v for r, v in writes if r == SUPPLY_CONTROL_1]
+              for m in map(PMIC_WRITE.match, io_lines(rundir)) if m]
+    control =[v for r, v in writes if r == SUPPLY_CONTROL_1]
     want = [] if board == 'el71' else [0xFF]
     if control != want:
         failures.append(f'SUPPLY_CONTROL_1 writes {[hex(v) for v in control]}, the stock '
@@ -259,7 +282,7 @@ def check_rest_before_boost(rundir, board, failures):
     """EL71, S68: the LED switches on VBOOST are at rest before the boost first starts."""
     tag = board.upper()
     state, boost_at = {}, None
-    for line in (rundir / 'trace.log').read_text(errors='replace').splitlines():
+    for line in io_lines(rundir):
         m = GPIO_WRITE.match(line)
         if m:
             state[int(m.group(3))] = int(m.group(2), 16)
@@ -281,8 +304,7 @@ def check_rest_before_boost(rundir, board, failures):
 
 def check_flash_pins(rundir, board, failures):
     """The flash LED's control pins (doc/hw/board-s75.md facts 45-47, board-el71.md fact 52)."""
-    lines = (rundir / 'trace.log').read_text(errors='replace').splitlines()
-    high = [(m.group(1), m.group(2)) for m in map(FLASH_PIN_HIGH.match, lines)
+    high = [(m.group(1), m.group(2)) for m in map(FLASH_PIN_HIGH.match, io_lines(rundir))
             if m and m.group(2) in FLASH_PINS[board]]
     print(f'flash LED pins: {len(high)} high writes to GPIO {"/".join(FLASH_PINS[board])}',
           flush=True)
@@ -501,7 +523,7 @@ def boost_gate(lines):
 def check_w2182(rundir, payload_kind, failures):
     """S75: the boost gate over the whole trace; in the emulator (no W2182) no boost at all and
     the chip powered down again."""
-    lines = (rundir / 'trace.log').read_text(errors='replace').splitlines()
+    lines = io_lines(rundir)
     boosts, held_reads, problems = boost_gate(lines)
     mm_en = [int(m.group(2), 16) for m in map(GPIO_WRITE.match, lines)
              if m and int(m.group(3)) == MM_EN]
@@ -685,8 +707,11 @@ def check_card_after(card, before, mmc, failures):
         failures.append(f'card: {card.relative_to(ROOT)} files differ after the run')
 
 
-def check_fw89(name, board, rundir, failures, mmc=False):
+def check_fw89(name, board, rundir, failures, mmc=False, part=None):
     serial = rundir / 'serial.log'
+    if part in FULL_STEPS:
+        check_full(name, serial, failures, (part,))
+        return
     if board in NO_CARD:
         if not re.search(r'card: none, the phone has no slot', serial.read_text(errors='replace')):
             failures.append('card: no "card: none, the phone has no slot" line')
@@ -704,7 +729,7 @@ def check_fw89(name, board, rundir, failures, mmc=False):
     else:
         check_display(name, board, rundir, serial, failures)
     check_midlet(name, board, serial, failures)
-    check_rest(name, board, rundir, serial, failures)
+    check_rest(name, board, rundir, serial, failures, () if part == 'main' else FULL_STEPS)
 
 
 def check_midlet(name, board, serial, failures):
@@ -767,46 +792,64 @@ def stray(start, end):
     return max(0, end[0] - start[0] - (-(-grown // 1024) + (1 if grown else 0)))
 
 
-def check_full(name, serial, failures):
+# The steps of check_full, which --part runs one per boot.
+FULL_STEPS = ('fill', 'big', 'push')
+# KiB past df's free space that a step run without the fill adds to the large file's size: more
+# than sieffs's reserve, which df leaves out (about 1.2 MiB on the S75's FFS_0).
+RESERVE_KIB = 2048
+
+
+def check_full(name, serial, failures, steps=FULL_STEPS):
     """Last but the power-off. 64 KiB files into /data until it refuses one, as an owner's copies
     would. The refusal is ENOSPC (the volume is full), not EIO or ENOMEM, and the phone goes on;
     prints how much fitted. Then a new file larger than what
     /data takes, as an owner's OBEX push. A write refused part-way leaves its file listed with
     what the flash took, or, when its close cannot list it, nothing at all (sieffs 17ef7ff;
     before, those records stayed with no name until the next start). So once the files are
-    removed, /data's used space is where it was before them."""
-    start = df_data(name, serial, failures)
-    mark = len(serial.read_text(errors='replace'))
-    if not expect_phone(name, serial, f'fw89 fs fill /data/fw89-full {FULL_FILES} 65536',
-                        r'fs: (fill [^\r\n]*|FAIL fill -?\d+)\r?\n', failures, FILL_TIMEOUT):
-        return
-    expect(name, 'fw89 fs tree /data/fw89-full', r'fs: (tree done[^\r\n]*|FAIL[^\r\n]*)\r?\n',
-           failures)
-    text = serial.read_text(errors='replace')[mark:]
-    err = re.search(r'fs: FAIL fill (-?\d+)', text)
-    done = re.search(r'fs: tree done files (\d+) bytes (\d+)', text)
-    why = ('nothing refused' if not err else
-           {28: 'ENOSPC, volume full'}.get(abs(int(err[1])), f'errno {abs(int(err[1]))}'))
-    print(f'full: {int(done[2]) // 1024 if done else "?"} KiB copied to /data, then {why}',
-          flush=True)
-    if not err:
-        failures.append(f'full: /data took {FULL_FILES} files of 64 KiB')
-    elif abs(int(err[1])) != 28:
-        failures.append(f'full: /data refused a write with errno {abs(int(err[1]))}, not ENOSPC')
-    if expect(name, 'fw89 fs rm /data/fw89-full', r'fs: (rm [^\r\n]*|FAIL[^\r\n]*)\r?\n', failures):
-        end = df_data(name, serial, failures)
-        print(f'full: the files removed: used {start and start[0]} -> {end and end[0]}, avail '
-              f'{start and start[1]} -> {end and end[1]}', flush=True)
-        if stray(start, end):
-            failures.append(f'full: {stray(start, end)} KiB stay used after the files were removed')
-    # Past what /data takes, also on a volume left as the phone has it (the S68's). df is the
-    # stock firmware's free space (sieffs F13), less its reserve, into which sieffs still writes:
-    # about 1.2 MiB on the S75's FFS_0. So the size is also past what the files above filled.
-    avail = df_data(name, serial, failures)
-    filled = int(done[2]) // 1024 if done else 0
-    big = max(BIG_FILE, (max(avail[1] if avail else 0, filled) + 1024) * 1024)
-    check_big(name, serial, big, failures)
-    check_push(name, serial, big, failures)
+    removed, /data's used space is where it was before them. STEPS: those of FULL_STEPS to run;
+    each checks /data's used space against its own start, so each can run on a boot of its own."""
+    done = None
+    if 'fill' in steps:
+        start = df_data(name, serial, failures)
+        mark = len(serial.read_text(errors='replace'))
+        if not expect_phone(name, serial, f'fw89 fs fill /data/fw89-full {FULL_FILES} 65536',
+                            r'fs: (fill [^\r\n]*|FAIL fill -?\d+)\r?\n', failures, FILL_TIMEOUT):
+            return
+        expect(name, 'fw89 fs tree /data/fw89-full', r'fs: (tree done[^\r\n]*|FAIL[^\r\n]*)\r?\n',
+               failures)
+        text = serial.read_text(errors='replace')[mark:]
+        err = re.search(r'fs: FAIL fill (-?\d+)', text)
+        done = re.search(r'fs: tree done files (\d+) bytes (\d+)', text)
+        why = ('nothing refused' if not err else
+               {28: 'ENOSPC, volume full'}.get(abs(int(err[1])), f'errno {abs(int(err[1]))}'))
+        print(f'full: {int(done[2]) // 1024 if done else "?"} KiB copied to /data, then {why}',
+              flush=True)
+        if not err:
+            failures.append(f'full: /data took {FULL_FILES} files of 64 KiB')
+        elif abs(int(err[1])) != 28:
+            failures.append(f'full: /data refused a write with errno {abs(int(err[1]))}, '
+                            'not ENOSPC')
+        if expect(name, 'fw89 fs rm /data/fw89-full', r'fs: (rm [^\r\n]*|FAIL[^\r\n]*)\r?\n',
+                  failures):
+            end = df_data(name, serial, failures)
+            print(f'full: the files removed: used {start and start[0]} -> {end and end[0]}, avail '
+                  f'{start and start[1]} -> {end and end[1]}', flush=True)
+            if stray(start, end):
+                failures.append(f'full: {stray(start, end)} KiB stay used after the files were '
+                                'removed')
+    if 'big' in steps or 'push' in steps:
+        # Past what /data takes, also on a volume left as the phone has it (the S68's). df is the
+        # stock firmware's free space (sieffs F13), less its reserve, into which sieffs still
+        # writes: about 1.2 MiB on the S75's FFS_0. So the size is also past what the files above
+        # filled, or without them past df by more than the reserve.
+        avail = df_data(name, serial, failures)
+        free = avail[1] if avail else 0
+        filled = int(done[2]) // 1024 if done else (0 if 'fill' in steps else free + RESERVE_KIB)
+        big = max(BIG_FILE, (max(free, filled) + 1024) * 1024)
+        if 'big' in steps:
+            check_big(name, serial, big, failures)
+        if 'push' in steps:
+            check_push(name, serial, big, failures)
     expect(name, 'fw89 heap', r'fw89: heap [^\r\n]*\r?\n', failures)
     check_stacks(name, serial, failures)
 
@@ -1016,7 +1059,7 @@ def check_tick(name, serial, start, failures):
         failures.append(f'tick: 100 ticks not in about 100 interrupts ({m and m.group(0)!r})')
 
 
-def check_rest(name, board, rundir, serial, failures):
+def check_rest(name, board, rundir, serial, failures, full_steps=FULL_STEPS):
     first = read_time(name, serial)
     start = (time.monotonic(), *first) if first else None
     if expect(name, 'fw89 key-log', r'key-log: on', failures):
@@ -1055,7 +1098,7 @@ def check_rest(name, board, rundir, serial, failures):
     tx = check_radio(name, serial, failures)
     if board in ('el71', 's68') and not tx:
         check_dial(name, board, serial, failures)
-    check_full(name, serial, failures)
+    check_full(name, serial, failures, full_steps)
     if board in ('el71', 's68'):
         check_poweroff(name, rundir, failures)
 
@@ -1426,14 +1469,15 @@ def run_payload(a, payload_kind, failures):
                     failures.append(f'fw89 boot: no {pattern!r}')
             if re.search(r'data: FFS_\w+ shares a flash partition', text):
                 failures.append('fw89 boot: an FFS volume shares a partition with the stock code')
-            check_fw89(name, a.board, rundir, failures, mmc)
+            check_fw89(name, a.board, rundir, failures, mmc, a.part)
         check_imgcheck(payload_kind, text, failures)
     finally:
         emu_ok('stop', name)
         if tap:
             tap.stop()
     serial = (rundir / 'serial.log').read_text(errors='replace')
-    if tap:
+    whole = a.part in (None, 'main')
+    if tap and whole:
         check_air(tap, sim_state, sim_before, transmits(serial), failures)
     if 'pmic: refused' in serial:
         failures += [f'refused: {line.strip()}' for line in serial.splitlines()
@@ -1448,7 +1492,7 @@ def run_payload(a, payload_kind, failures):
         check_w2182(rundir, payload_kind, failures)
     if a.board in REST_PINS and payload_kind == 'fw89':
         check_rest_before_boost(rundir, a.board, failures)
-    if payload_kind == 'fw89' and (rundir / 'audio.wav').exists():
+    if payload_kind == 'fw89' and whole and (rundir / 'audio.wav').exists():
         check_tone(rundir, a.board, failures)
     if payload_kind == 'fw89' and a.board not in NO_CARD:
         check_card_after(card, card_before, mmc, failures)
@@ -1523,6 +1567,10 @@ def main():
     p.add_argument('--name', help='instance name prefix (default: ramboot-<board>)')
     p.add_argument('--device', help='emulator board (default: siemens-<board>), for example a '
                    'two-die S68 model (doc/emu-gaps/2026-12-10-s68-flash-second-die.md)')
+    p.add_argument('--part', choices=('bare', 'main') + FULL_STEPS,
+                   help='one independent part on a boot of its own (check.sh runs them in '
+                        'parallel): bare, the fw89 payload without the full-/data steps (main), or '
+                        'one of those steps')
     p.add_argument('--no-build', action='store_true')
     a = p.parse_args()
     a.device = a.device or f'siemens-{a.board}'
@@ -1537,6 +1585,8 @@ def main():
     a.base = str(Path(a.base).resolve())
     a.name = a.name or f'ramboot-{a.board}'
     kinds = a.payload or ['bare', 'fw89']
+    if a.part:
+        kinds = ['bare' if a.part == 'bare' else 'fw89']
     if not a.no_build:
         if 'bare' in kinds:
             run([sys.executable, 'tools/fw89.py', 'build', '--board', a.board, '--config', 'bare',
