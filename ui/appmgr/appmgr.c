@@ -1255,12 +1255,41 @@ static const char *app_where(struct fw89_app *a) {
 	return t->title ? t->title : "";
 }
 
+/* The key hints: # stops the focused app, * saves a screenshot of the screen under the switcher
+   (sw_key). */
+static lv_obj_t *sw_hints(lv_obj_t *parent, bool stop) {
+	if (!stop && UI_SHELL_ONLY)
+		return NULL;
+	/* Both hints fit the compact screen's width only with the narrow gap. */
+	lv_obj_t *h = ui_row(parent, UI_DENSITY_COMPACT ? UI_SPACE_XS : UI_SPACE_S);
+	if (stop) {
+		ui_keycap(h, "#", false);
+		ui_label(h, UI_T_CAPTION, UI_C_TEXT2, ui_tr("ui.switcher_stop_hint"));
+	}
+	if (!UI_SHELL_ONLY) {
+		lv_obj_t *k = ui_keycap(h, "*", false);
+		if (stop)
+			lv_obj_set_style_margin_left(k, UI_SPACE_S, 0);
+		ui_label(h, UI_T_CAPTION, UI_C_TEXT2, ui_tr("shot.switcher_hint"));
+	}
+	return h;
+}
+
+static void sw_hints_bottom(lv_obj_t *body, bool stop) {
+	lv_obj_t *h = sw_hints(body, stop);
+	if (!h)
+		return;
+	lv_obj_set_ignore_layout(h, true);
+	lv_obj_align(h, LV_ALIGN_BOTTOM_MID, 0, -UI_SPACE_XS);
+}
+
 static void sw_body(fw89_screen *s, lv_obj_t *body) {
 	struct fw89_app *run[APP_MAX + 1];
 	unsigned n = running(run);
 	char buf[16];
 	if (!n) {
 		ui_empty_build(body, FW89_ICON_CARDS, ui_tr("ui.no_apps"), ui_tr("ui.no_apps_hint"));
+		sw_hints_bottom(body, false);
 		return;
 	}
 	if (sw_focus >= n)
@@ -1308,15 +1337,11 @@ static void sw_body(fw89_screen *s, lv_obj_t *body) {
 		lv_obj_set_style_max_width(w, LV_PCT(100), 0);
 		lv_label_set_long_mode(w, LV_LABEL_LONG_MODE_DOTS);
 	}
-	if (run[sw_focus] == &idle_card)
-		return;
-	lv_obj_t *h = ui_row(UI_DENSITY_COMPACT ? nm : body, UI_SPACE_S);
-	ui_keycap(h, "#", false);
-	ui_label(h, UI_T_CAPTION, UI_C_TEXT2, ui_tr("ui.switcher_stop_hint"));
-	if (!UI_DENSITY_COMPACT) {
-		lv_obj_set_ignore_layout(h, true);
-		lv_obj_align(h, LV_ALIGN_BOTTOM_MID, 0, -UI_SPACE_XS);
-	}
+	bool stop = run[sw_focus] != &idle_card;
+	if (UI_DENSITY_COMPACT)
+		sw_hints(nm, stop);
+	else
+		sw_hints_bottom(body, stop);
 }
 
 static void sw_build(fw89_screen *s) {

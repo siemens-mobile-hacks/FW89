@@ -146,6 +146,11 @@ The three v1 apps are Music, Files and Settings. The idle screen and the main me
     screen's card can't be closed (`#` does nothing there). A line with `#` boxed, as in the
     editor's key hints, says "to stop" (on the S75 in place of the app's current screen); the
     idle screen's card has none.
+  - `*`: a screenshot of the screen the switcher was opened over, saved and the switcher closed
+    (owner, 2026-12-19: the switcher says so). The hint line has `*` boxed and "screenshot"
+    ("снимок") after the `#` hint, on every card and under "No apps running" (on the compact
+    screens with the narrow gap, so both fit 132 px); the SGOLD shell, without screenshots,
+    has none.
   - Right softkey, or END held: back. A short END does nothing.
   - With no app running, it shows "No apps running" (no lone idle card).
 - **Matches XTask:** the order, the idle card, the cursor, the switcher key again and the red
