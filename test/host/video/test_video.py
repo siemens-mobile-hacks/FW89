@@ -546,6 +546,30 @@ class Engine(unittest.TestCase):
         self.assertEqual(kv['underruns'], '0', name)
         return kv, wav, frames, errs
 
+    def test_msvideo1_blocks(self):
+        # Cross block rows with long skips. A burst of detail forces a full
+        # refresh between sparse updates to the two alternating buffers.
+        for w, h in [(320, 240), (240, 320), (132, 100)]:
+            with self.subTest(size=(w, h)):
+                path = WORK / f'blocks-{w}.mkv'
+                ffmpeg('-f', 'lavfi', '-i', f'testsrc2=size={w}x{h}:rate=25:duration=2,'
+                       r'noise=alls=45:allf=t:enable=between(n\,14\,17)',
+                       '-threads:v', '1', '-c:v', 'msvideo1', '-pix_fmt', 'rgb555le',
+                       '-g', '25', '-an', str(path))
+                raw = subprocess.check_output([FFMPEG, '-loglevel', 'error', '-i', str(path),
+                                               '-pix_fmt', 'rgb555le', '-f', 'rawvideo', '-'])
+                src = np.frombuffer(raw, '<u2').reshape(-1, h, w)
+                expect = ((src & 0x7fe0) << 1) | ((src >> 4) & 32) | (src & 31)
+                for turn in (0, 1):
+                    dw, dh = (h, w) if turn else (w, h)
+                    out = WORK / f'blocks-{w}-{turn}.raw'
+                    r, kv = run('frames', path, out, dw, dh, turn)
+                    self.assert_clean(r)
+                    self.assertEqual(r.returncode, 0, r.stdout + r.stderr[-2000:])
+                    self.assertEqual(kv['view'], f'{dw}x{dh}')
+                    got = np.fromfile(out, '<u2').reshape(-1, dh, dw)
+                    np.testing.assert_array_equal(got, np.rot90(expect, turn, axes=(1, 2)))
+
     def test_msvideo1_audio(self):
         # At about 1.2 MB/s the video queue holds only 1.3 s of interleaved
         # sound, less than the AAC reader's 8 KiB buffer at 48 kbit/s.

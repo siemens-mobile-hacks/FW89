@@ -166,6 +166,36 @@ static inline void turn_rgb555(const uint16_t *src, int pitch, uint16_t *dst,
 	}
 }
 
+void vscale_blocks(const struct vscale_src *s, uint16_t *dst, int stride, int turns,
+        const struct vscale_blocks *now, const struct vscale_blocks *prev) {
+	const uint16_t *src = (const uint16_t *)s->y;
+	for (int y = 0; y < s->h; y += 4) {
+		for (int col = 0; col * 128 < s->w; col++) {
+			uint32_t dirty = now->row[y / 4][col] | prev->row[y / 4][col];
+			while (dirty) {
+				/* Remove a contiguous run, including one ending at bit 31. */
+				int bit = __builtin_ctz(dirty);
+				int x = col * 128 + bit * 4;
+				uint32_t run = dirty >> bit;
+				int n = run == UINT32_MAX ? 32 : __builtin_ctz(~run);
+				int w = n * 4;
+				dirty &= dirty + (1u << bit);
+				const uint16_t *p = src + y * s->y_stride + x;
+				if (turns) {
+					turn_rgb555(p, s->y_stride, dst + y + (s->w - x - w) * stride, stride, w, 2);
+				} else {
+					for (int i = 0; i < 4; i++) {
+						const pair *in = (const pair *)(p + i * s->y_stride);
+						pair *out = (pair *)(dst + (y + i) * stride + x);
+						for (int j = 0; j < w / 2; j++)
+							out[j] = rgb555_pair(in[j]);
+					}
+				}
+			}
+		}
+	}
+}
+
 void vscale_rgb555(const struct vscale_map *m, const struct vscale_src *s, uint16_t *dst, int stride) {
 	const uint16_t *src = (const uint16_t *)s->y;
 	bool pairs = !(((uintptr_t)dst | (uintptr_t)src) & 3) &&
