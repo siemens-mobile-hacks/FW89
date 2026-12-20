@@ -18,6 +18,7 @@
 #include <hal/gpio.h>
 #include <hal/rf.h>
 #include <hal/tpu.h>
+#include <platform/cpu.h>
 #include <platform/dsp.h>
 #include <platform/flashmap.h>
 #include <platform/power.h>
@@ -65,6 +66,15 @@ _Static_assert(SAME(L1HW_DSP_PIPE_RESERVED, DSP_PIPE_RESERVED) &&
 _Static_assert(L1HW_CAL_INLINE_MAX == EELITE_INLINE_MAX, "EELITE inline blocks");
 
 /* ---- TPU ---- */
+
+void l1hw_sleep_client(uint32_t (*frames)(void), void (*slept)(uint32_t frames)) {
+#ifdef CPU_SCCU_SLEEP
+	cpu_sleep_client(frames, slept);
+#else
+	(void)frames;
+	(void)slept;
+#endif
+}
 
 void l1hw_tpu_init(uint32_t ticks) {
 	hal_tpu_init(ticks);

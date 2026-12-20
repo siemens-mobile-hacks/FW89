@@ -23,33 +23,34 @@ enum {
 struct code {
 	uint8_t rx, cts, rts, dcd;
 	uint8_t kind;
+	bool uart; /* a UART peer: platform/accessory.h's accessory_uart_peer() */
 };
 
 static const struct code codes_s75[] = {
-        {L0, L1, L1, L1, ACCESSORY_NONE},
-        {L1, L0, L0, L0, ACCESSORY_OTHER},   /* data cable */
-        {L0, L0, L0, L0, ACCESSORY_OTHER},   /* USB cable */
-        {L1, L1, L1, L1, ACCESSORY_OTHER},   /* boot box */
-        {L0, L1, L0, TX, ACCESSORY_OTHER},   /* desktop charger */
-        {L0, TX, L1, L0, ACCESSORY_OTHER},   /* TTY */
-        {TX, L1, L0, L0, ACCESSORY_OTHER},   /* TTY (x55) */
-        {L0, L1, L1, L0, ACCESSORY_OTHER},   /* music set */
-        {TX, L0, TX, L0, ACCESSORY_HEADSET}, /* mono headset */
-        {TX, L1, L0, TX, ACCESSORY_HEADSET}, /* stereo headset */
-        {L1, L1, L1, L0, ACCESSORY_OTHER},   /* ATC device */
-        {L0, L1, L0, L1, ACCESSORY_OTHER},   /* A2I device */
+        {L0, L1, L1, L1, ACCESSORY_NONE, false},
+        {L1, L0, L0, L0, ACCESSORY_OTHER, true}, /* data cable */
+        {L0, L0, L0, L0, ACCESSORY_OTHER, true}, /* USB cable */
+        {L1, L1, L1, L1, ACCESSORY_OTHER, true}, /* boot box */
+        {L0, L1, L0, TX, ACCESSORY_OTHER, false},   /* desktop charger */
+        {L0, TX, L1, L0, ACCESSORY_OTHER, false},   /* TTY */
+        {TX, L1, L0, L0, ACCESSORY_OTHER, false},   /* TTY (x55) */
+        {L0, L1, L1, L0, ACCESSORY_OTHER, false},   /* music set */
+        {TX, L0, TX, L0, ACCESSORY_HEADSET, false}, /* mono headset */
+        {TX, L1, L0, TX, ACCESSORY_HEADSET, false}, /* stereo headset */
+        {L1, L1, L1, L0, ACCESSORY_OTHER, false},   /* ATC device */
+        {L0, L1, L0, L1, ACCESSORY_OTHER, false},   /* A2I device */
 };
 
 static const struct code codes_other[] = {
-        {L0, L0, L1, L1, ACCESSORY_NONE},
-        {L1, L0, L0, L0, ACCESSORY_OTHER},   /* data cable */
-        {TX, L0, L0, L0, ACCESSORY_OTHER},   /* USB cable */
-        {L1, L0, L1, L1, ACCESSORY_OTHER},   /* boot box */
-        {L0, L0, L0, TX, ACCESSORY_OTHER},   /* TTY */
-        {TX, TX, L0, TX, ACCESSORY_HEADSET}, /* music cable */
-        {TX, TX, L0, L1, ACCESSORY_HEADSET}, /* mono headset */
-        {L0, TX, L0, L1, ACCESSORY_HEADSET}, /* stereo headset */
-        {L1, L1, L1, L0, ACCESSORY_OTHER},   /* ATC device */
+        {L0, L0, L1, L1, ACCESSORY_NONE, false},
+        {L1, L0, L0, L0, ACCESSORY_OTHER, true}, /* data cable */
+        {TX, L0, L0, L0, ACCESSORY_OTHER, true}, /* USB cable */
+        {L1, L0, L1, L1, ACCESSORY_OTHER, true}, /* boot box */
+        {L0, L0, L0, TX, ACCESSORY_OTHER, false},   /* TTY */
+        {TX, TX, L0, TX, ACCESSORY_HEADSET, false}, /* music cable */
+        {TX, TX, L0, L1, ACCESSORY_HEADSET, false}, /* mono headset */
+        {L0, TX, L0, L1, ACCESSORY_HEADSET, false}, /* stereo headset */
+        {L1, L1, L1, L0, ACCESSORY_OTHER, false},   /* ATC device */
 };
 
 void accessory_init(void) {
@@ -70,9 +71,28 @@ static bool level(uint8_t want, bool tx) {
 	return want == TX ? tx : want == L1;
 }
 
+static bool matches(const struct code *c, uint32_t l) {
+	bool tx = l & ACCESSORY_TX;
+
+	return level(c->rx, tx) == !!(l & ACCESSORY_RX) && level(c->cts, tx) == !!(l & ACCESSORY_CTS) &&
+	       level(c->rts, tx) == !!(l & ACCESSORY_RTS) && level(c->dcd, tx) == !!(l & ACCESSORY_DCD);
+}
+
+bool accessory_uart_peer(void) {
+	uint32_t l = accessory_lines();
+	const bool s75 = fw89_board_is(FW89_PHONE_S75);
+	const struct code *codes = s75 ? codes_s75 : codes_other;
+	const size_t n = s75 ? sizeof(codes_s75) / sizeof(codes_s75[0])
+	                     : sizeof(codes_other) / sizeof(codes_other[0]);
+
+	for (size_t i = 0; i < n; i++)
+		if (codes[i].uart && matches(&codes[i], l))
+			return true;
+	return false;
+}
+
 enum accessory_kind accessory_detect(void) {
 	uint32_t l = accessory_lines();
-	bool tx = l & ACCESSORY_TX;
 	int kind = -1;
 
 	const bool s75 = fw89_board_is(FW89_PHONE_S75);
@@ -83,10 +103,7 @@ enum accessory_kind accessory_detect(void) {
 	for (size_t i = 0; i < n; i++) {
 		const struct code *c = &codes[i];
 
-		if (level(c->rx, tx) != !!(l & ACCESSORY_RX) ||
-		        level(c->cts, tx) != !!(l & ACCESSORY_CTS) ||
-		        level(c->rts, tx) != !!(l & ACCESSORY_RTS) ||
-		        level(c->dcd, tx) != !!(l & ACCESSORY_DCD))
+		if (!matches(c, l))
 			continue;
 		if (kind >= 0 && kind != c->kind)
 			return ACCESSORY_OTHER;

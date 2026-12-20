@@ -9,7 +9,7 @@
 #include <platform/watchdog.h>
 
 static uint64_t now;
-static int beat = -1, stops, renewals;
+static int beat = -1, stops, renewals, serves;
 static char logged[160];
 
 hal_irqstate_t hal_irq_save(void) {
@@ -38,6 +38,11 @@ bool hal_pmic_wdt_lease(uint32_t us) {
 
 void hal_pmic_wdt_stop(void) {
 	stops++;
+}
+
+bool hal_pmic_wdt_serve(void) {
+	serves++;
+	return true;
 }
 
 void hal_log(enum hal_log_level level, const char *fmt, ...) {
@@ -172,7 +177,7 @@ int main(int argc, char **argv) {
 		return watchdog_check() || stops != 1 || renewals != 1;
 	}
 	now = (race ? now : 0) + (uint64_t)ms * 1000;
-	if (!watchdog_check() || renewals != 2 || stops != 0)
+	if (!watchdog_check() || renewals != 2 || serves != 2 || stops != 0)
 		return 1;
 	now++;
 	if (watchdog_check() || watchdog_check() || renewals != 2 || stops != 1)

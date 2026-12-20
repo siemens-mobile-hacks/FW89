@@ -170,5 +170,7 @@ bool watchdog_check(void) {
 		hal_log(HAL_LOG_WARN, "wdt: lease renewed late, %u ms after the last (lease %u ms)",
 		        (unsigned int)((now - renewed_us) / 1000), (unsigned int)WATCHDOG_LEASE_MS);
 	renewed_us = now;
+	/* The pin is served here, at the stock's period, not by the OS tick. */
+	hal_pmic_wdt_serve();
 	return true;
 }

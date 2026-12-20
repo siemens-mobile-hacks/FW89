@@ -14,9 +14,11 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-/* The stock serves its PMIC watchdog every 2.2 s (doc/hw/watchdog.md fact 16): the check wakes
-   no more often; the lease outlasts two checks. */
-#define WATCHDOG_CHECK_MS 2200u
+/* The stock serves its PMIC watchdog every 2.2 s (doc/hw/watchdog.md fact 16): each check serves
+   it (hal_pmic_wdt_serve()), at deadlines 2.18 s apart so that a toggle comes at most 2.2 s
+   (HAL_PMIC_WDT_MAX_US) after the last with up to two ticks of wake-up latency; the lease
+   outlasts two checks. */
+#define WATCHDOG_CHECK_MS 2180u
 #define WATCHDOG_LEASE_MS 5000u
 /* Until the watchdog thread runs, the boot gets this long. */
 #define WATCHDOG_BOOT_LEASE_MS 30000u

@@ -70,13 +70,13 @@ minute's redraw sent in DMA blocks (not traced block by block).
 
 ## Owner decisions
 
-- The tick interrupt toggles the PMIC watchdog every 1 s while a lease runs; the stock toggles
-  every 2.2 s. It costs no wake-up while the 10 ms tick runs, but a tickless idle would need it
-  moved to the 2.2 s check.
+- The PMIC watchdog is toggled by the 2.2 s check, as the stock (fw89-sccu-sleep, D86); the
+  tick toggles it only during the boot, before the check's first toggle.
 - The 10 ms tick and layer 1's per-frame interrupts are the sleep branch's (D86, fw89-sccu-sleep).
-  Its screen-off deferral (`cpu_sleep_defer` in that branch's `platform/cpu.c`) was there because
-  the services woke the CPU 37 times a second; with this branch only the watchdog's check (0.46/s)
-  and the battery reading (0.2/s) are left, both the stock's own, so the deferral can go.
+  Its screen-off deferral (`cpu_sleep_defer`) was there because the services woke the CPU 37
+  times a second; with this branch only the watchdog's check (0.46/s) and the battery reading
+  (0.2/s) are left, both the stock's own, and the deferral is gone: the phone sleeps with the
+  screen on or off.
 - *Owner, 2026-12-19 ("Cover 1 and 2", D34):* a thread hung inside its event wait is caught too:
   input left waiting 10 s ("event not handled") or a 3 min liveness ping unanswered within the
   5 s lease ("no answer to ping"), both from the 2.2 s check ([hw/watchdog.md](hw/watchdog.md),
