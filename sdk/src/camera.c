@@ -2,9 +2,11 @@
 #include <errno.h>
 #include <unistd.h>
 #include <stdlib.h>
-#include <encode/encode.h>
 #include <fw89/system/camera.h>
 #include <platform/camera.h>
+#ifdef FW89_DIRECT_CAMERA
+#include <encode/encode.h>
+#endif
 
 _Static_assert(
         FW89_CAMERA_WIDTH == CAMERA_WIDTH && FW89_CAMERA_HEIGHT == CAMERA_HEIGHT, "geometry");
