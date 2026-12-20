@@ -62,6 +62,7 @@ void ui_core_key(const struct fw89_key *k) {
 }
 
 uint32_t ui_core_tick(void) {
+	ui_history_tick();
 	return ui_appmgr_tick();
 }
 

@@ -359,6 +359,7 @@ void ui_appmgr_init(void);
 void ui_appmgr_key(const struct fw89_key *k);
 /* Called every loop round: timers of overlays and the clock. */
 uint32_t ui_appmgr_tick(void);
+void ui_history_tick(void);
 /* The screen in front (system or app). */
 fw89_screen *ui_front(void);
 #ifdef FW89_ERASE_DRIVES

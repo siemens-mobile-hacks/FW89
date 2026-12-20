@@ -101,6 +101,8 @@ def restart(phone):
               'restart: no "power: restart: SCU reset ..." line').end()
     booted(phone, at, 'restart')
     need(phone, rb'fw89_main: start ', at, 'restart: FW89 did not start again')
+    need(phone, rb'ui: battery history restored [1-9][0-9]* samples', at,
+         'restart: battery history was not restored')
     need(phone, rb'telephony: l1 start 0, radio off\r?\n', at,
          'restart: layer 1 started although GSM is off')
     need(phone, rb'telephony: gsm off - signal 0', at, 'restart: the status is not "gsm off"')

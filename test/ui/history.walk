@@ -1,0 +1,63 @@
+# SPDX-License-Identifier: MIT
+cfg noanim=1 hold=1 clock=14:41 date=2026-12-06 lang=en theme=dark build=fixed
+status card=1 play=none locked=0
+cpu 25 52
+powerd battery 88 none
+key center
+key hash
+key 9
+expect about/about
+key up
+key up
+key up
+key center
+expect about/battery-history
+key center
+expect about/power-statistics
+shot collecting
+key soft_right
+# Five-minute samples. Changing activity between drops should produce mixed usage.
+elapse 300000
+powerd battery 80 none
+elapse 300000
+powerd battery 67 none
+elapse 300000
+powerd battery 64 none
+status play=playing
+elapse 1
+elapse 149999
+status play=none
+elapse 1
+elapse 149999
+powerd battery 62 none
+elapse 300000
+powerd battery 52 none
+elapse 300000
+powerd battery 49 none
+elapse 300000
+powerd battery 48 none
+key right
+shot hour
+key soft_left
+expect about/power-statistics
+shot details
+key up
+shot drain
+key soft_right
+powerd battery 48 none charging
+elapse 300000
+powerd battery 55 none charging
+elapse 300000
+powerd battery 66 none charging
+elapse 300000
+powerd battery 78 none charging
+cfg lang=ru
+key left
+key right
+shot charging
+key center
+key soft_left
+shot russian
+key soft_right
+key soft_right
+expect about/about

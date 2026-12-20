@@ -833,6 +833,10 @@ int main(int argc, char *argv[]) {
 				fake_cpu.pct = pct;
 				fake_cpu.level = (enum cpu_level)level;
 			}
+		} else if (!strcmp(av[0], "elapse") && ac == 2) {
+			/* Jump the monotonic clock between samples without playing hours of frames. */
+			now_ms += (uint32_t)strtoul(av[1], NULL, 10);
+			ui_core_tick();
 		} else if (!strcmp(av[0], "wait") && ac == 2) {
 			uint32_t ms = (uint32_t)strtoul(av[1], NULL, 10);
 			advance(ms);

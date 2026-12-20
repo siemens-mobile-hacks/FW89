@@ -15,6 +15,7 @@
 #include <fw89/fw89.h>
 
 #include "fw89_licenses.h"
+#include "battery.h"
 
 static const char *subst(char *buf, size_t len, const char *key, const char *v) {
 	const char *t = fw89_tr(key), *at = strstr(t, "{v}");
@@ -327,6 +328,7 @@ static void about_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 			free_text(b, n, FW89_DIR_CARD);
 			break;
 		case A_BATTERY:
+			r->tail = FW89_TAIL_NEXT;
 			fw89_status_get(&st);
 			if (st.battery_mv)
 				snprintf(b, n, "%u%s%02u V · %u %%", st.battery_mv / 1000,
@@ -350,6 +352,8 @@ static void about_build(fw89_screen *s) {
 }
 
 static void about_activate(fw89_screen *s, unsigned row) {
+	if (row == A_BATTERY)
+		battery_open(fw89_screen_app(s));
 	if (row == A_LICENSES)
 		fw89_screen_push(fw89_screen_app(s), &licenses_def, NULL);
 }
