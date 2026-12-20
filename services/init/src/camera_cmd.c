@@ -268,6 +268,18 @@ static int bench_cmd(int argc, char *argv[]) {
 		return -ENOMEM;
 	}
 	int ret = 0;
+	static const struct enc_exif exif = {
+	        "Siemens", "EL71", "FW89 camera-bench", 2026, 12, 19, 12, 0, 0, true, 0};
+	if (section(argc, argv, "still")) {
+		uint8_t seg[ENC_EXIF_MAX];
+		size_t n = 0;
+		uint64_t start = now_us();
+		for (unsigned i = 0; i < 1000; i++)
+			n = enc_exif(&exif, 1280, 1024, seg, sizeof(seg));
+		uint64_t ns = now_us() - start;
+		printf("camera-bench: Exif %lu bytes, %lu.%03lu us each (1000 runs)\n", (unsigned long)n,
+		        (unsigned long)(ns / 1000), (unsigned long)(ns % 1000));
+	}
 	for (unsigned i = 0; !ret && section(argc, argv, "still") && i < CAMERA_SIZES; i++) {
 		const struct camera_size *s = &camera_sizes[i];
 		struct siecamera_geometry g;
@@ -281,7 +293,7 @@ static int bench_cmd(int argc, char *argv[]) {
 		size_t work_size = enc_jpeg_work(&r.p), bytes = 0;
 		void *work = malloc(work_size);
 		uint64_t start = now_us();
-		ret = work && pair_work ? enc_jpeg(&r.p, 80, count, &bytes, work) : -ENOMEM;
+		ret = work && pair_work ? enc_jpeg_exif(&r.p, 80, &exif, count, &bytes, work) : -ENOMEM;
 		uint64_t jpeg = now_us() - start;
 		free(work);
 		free(pair_work);
