@@ -1997,6 +1997,10 @@ static struct iowin *io_window(struct video *v) {
 
 static int io_read(void *o, uint8_t *buf, int n) {
 	struct video *v = o;
+	/* Looking up the byte after the last partial window seeks backwards
+	   to the cluster boundary. FAT can walk the entire file again. */
+	if (v->size > 0 && v->io_pos >= v->size)
+		return AVERROR_EOF;
 	struct iowin *w = io_window(v);
 
 	if (!w)
