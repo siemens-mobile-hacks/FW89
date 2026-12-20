@@ -620,6 +620,13 @@ def exercise(phone, sock, network, identity, reconnect, gamepad, audio, baud, re
     listing = hdr(0x42, b'x-obex/folder-listing\0')
     root = pc.get(listing)
     assert b'Data' in root and b'Config' not in root
+    assert emu_ok('serial', phone.name, '--send', r'fw89 logs flush\r', '--expect', 'logs: flush 0')
+    assert pc.obex(0x85, b'\x02\0' + name('Logs'))[0] == 0xa0
+    logs = pc.get(listing)
+    assert b'dmesg.log' in logs and not re.search(rb'-perm="[^"]*[WD]', logs)
+    assert pc.get(name('dmesg.log'))
+    assert pc.obex(0x85, b'\x03\0')[0] == 0xa0
+    print('PASS download current system log from read-only Logs')
     assert pc.obex(0x85, b'\x02\0' + name('Data'))[0] == 0xa0
     contents = pc.get(listing)
     assert b'fw89var' not in contents.lower()

@@ -47,9 +47,9 @@ static int space(void *ctx, const char *path, uint64_t *total, uint64_t *avail) 
 }
 
 static const struct obex_root roots[] = {
-        {"Data", data_dir, "W", ""},
-        {"Cache", "/nonexistent-cache", "W", ""},
-        {"MMCard", card_dir, "RW", "R"},
+        {"Data", data_dir, "W", "", NULL},
+        {"Cache", "/nonexistent-cache", "W", "", NULL},
+        {"MMCard", card_dir, "RW", "R", NULL},
 };
 
 static struct obex_server_config server_cfg(uint16_t max) {
@@ -705,9 +705,9 @@ static int dev_space(void *ctx, const char *path, uint64_t *total, uint64_t *ava
 
 static void test_server_failures(void) {
 	const struct obex_root froots[] = {
-	        {"Data", data_dir, "W", ""},
-	        {"MMCard", card_dir, "RW", "R"},
-	        {"Dev", "/dev", "W", ""},
+	        {"Data", data_dir, "W", "", NULL},
+	        {"MMCard", card_dir, "RW", "R", NULL},
+	        {"Dev", "/dev", "W", "", NULL},
 	};
 	struct obex_server_config cfg = server_cfg(0x200B);
 	struct obex_server s;
@@ -1476,6 +1476,10 @@ static void test_bluetooth_files(void) {
 	                                  0x98,0x4e,0x52,0x54,0,0xdc,0x9e,9};
 	struct obex_server s;
 	struct obex_server_config cfg = server_cfg(512);
+	static const char *const logs[] = {"dmesg.log", "dmesg.old.log", NULL};
+	const struct obex_root folders[] = {roots[0], {"Logs", card_dir, "", "", logs}};
+	cfg.roots = folders;
+	cfg.nroots = 2;
 	cfg.file_browsing = cfg.read_only = 1;
 	obex_server_init(&s, &cfg);
 	connect_flexmem(512);
@@ -1513,6 +1517,42 @@ static void test_bluetooth_files(void) {
 	CHECK_INT(packets, 1);
 	CHECK(!memcmp(out, "abc", 3));
 	CHECK_INT(delete(&s, "doc"), OBEX_RSP_SUCCESS);
+
+	const char *files[] = {"dmesg.log", "dmesg.old.log", "other.log"};
+	char path[400];
+	for (size_t i = 0; i < 3; i++) {
+		snprintf(path, sizeof(path), "%s/%s", card_dir, files[i]);
+		FILE *fp = fopen(path, "wb");
+		CHECK(fp && fwrite("log", 1, 3, fp) == 3);
+		if (fp)
+			fclose(fp);
+	}
+	for (int mode = 0; mode <= 1; mode++) {
+		s.cfg.read_only = mode;
+		CHECK_INT(setpath(&s, 3, NULL), OBEX_RSP_SUCCESS);
+		CHECK(strstr(list(&s), "name=\"Logs\" modified=\"19970101T000000\" user-perm=\"R\"") != NULL);
+		CHECK_INT(setpath(&s, 2, "Logs"), OBEX_RSP_SUCCESS);
+		CHECK(strstr(list(&s), "dmesg.log") && strstr(listing, "dmesg.old.log"));
+		CHECK(!strstr(listing, "other.log") && !strstr(listing, "RWD"));
+		begin(OBEX_OP_GET | OBEX_FINAL);
+		name_hdr("other.log");
+		finish();
+		CHECK_INT(code(&s), OBEX_RSP_NOT_FOUND);
+		CHECK_INT(setpath(&s, 0, "new"), OBEX_RSP_NOT_FOUND);
+		CHECK_INT(put_file(&s, "dmesg.log", (const uint8_t *)"bad", 3, 3), OBEX_RSP_FORBIDDEN);
+		CHECK_INT(delete(&s, "dmesg.old.log"), OBEX_RSP_FORBIDDEN);
+		for (size_t i = 0; i < 2; i++) {
+			begin(OBEX_OP_GET | OBEX_FINAL);
+			name_hdr(files[i]);
+			finish();
+			CHECK_INT(get_all(&s, out, sizeof(out), &length, &packets), 3);
+			CHECK(!memcmp(out, "log", 3));
+		}
+	}
+	for (size_t i = 0; i < 3; i++) {
+		snprintf(path, sizeof(path), "%s/%s", card_dir, files[i]);
+		CHECK_INT(unlink(path), 0);
+	}
 	obex_server_free(&s);
 }
 

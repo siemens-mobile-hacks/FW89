@@ -2,6 +2,7 @@
 /* One RFCOMM stream, for incoming FTP or outgoing Object Push. */
 #include "rfcomm.h"
 #include <obex/server.h>
+#include <platform/paths.h>
 #include <obex/packet.h>
 #include <sys/stat.h>
 #include <errno.h>
@@ -43,8 +44,9 @@ struct rfcomm {
 
 static int space(void *ctx, const char *path, uint64_t *total, uint64_t *avail) {
 	struct statfs st;
+	struct stat dir;
 	(void)ctx;
-	if (statfs(path, &st) || !st.f_blocks)
+	if (statfs(path, &st) || !st.f_blocks || stat(path, &dir) || !S_ISDIR(dir.st_mode))
 		return -1;
 	*total = (uint64_t)st.f_blocks * st.f_bsize;
 	*avail = (uint64_t)st.f_bavail * st.f_bsize;
@@ -52,12 +54,18 @@ static int space(void *ctx, const char *path, uint64_t *total, uint64_t *avail) 
 }
 
 struct rfcomm *rfcomm_open(bool writable) {
-	static const struct obex_root roots[] = {{"Data", "/data", "W", ""}, {"MMCard", "/card", "RW", "R"}};
+	static const char *const logs[] = {"dmesg.log", "dmesg.old.log", NULL};
+	static const struct obex_root roots[] = {
+	        {"Data", "/data", "W", "", NULL},
+	        {"MMCard", "/card", "RW", "R", NULL},
+	        {"Logs", FW89_VAR_LOGS, "", "", logs},
+	};
 	struct rfcomm *r = calloc(1, sizeof(*r));
 	if (r) {
 		r->frame = 127;
 		obex_server_init(&r->obex, &(struct obex_server_config){
-		    .roots = roots, .nroots = 2, .max_packet = MAX_PACKET, .body_chunk = MAX_PACKET - 32,
+		    .roots = roots, .nroots = sizeof(roots) / sizeof(roots[0]),
+		    .max_packet = MAX_PACKET, .body_chunk = MAX_PACKET - 32,
 		    .listing_max = 128 * 1024, .ops.space = space, .file_browsing = 1,
 		    .read_only = !writable});
 	}
