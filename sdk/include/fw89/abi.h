@@ -12,7 +12,7 @@
 #define FW89_STR_(x) #x
 #define FW89_STR(x)  FW89_STR_(x)
 
-#define FW89_ABI_COUNT 35
+#define FW89_ABI_COUNT 36
 #define FW89_ABI_STRUCTS \
 	"fw89_app_def:" FW89_STR(FW89_STRUCT_V_APP_DEF) "," \
 	"fw89_screen_def:" FW89_STR(FW89_STRUCT_V_SCREEN_DEF) "," \
@@ -44,6 +44,7 @@
 	"fw89_datetime:" FW89_STR(FW89_STRUCT_V_DATETIME) "," \
 	"fw89_row:" FW89_STR(FW89_STRUCT_V_ROW) "," \
 	"fw89_editor_def:" FW89_STR(FW89_STRUCT_V_EDITOR_DEF) "," \
+	"fw89_folder_pick:" FW89_STR(FW89_STRUCT_V_FOLDER_PICK) "," \
 	"fw89_term_def:" FW89_STR(FW89_STRUCT_V_TERM_DEF) "," \
 	"fw89_dialog:" FW89_STR(FW89_STRUCT_V_DIALOG) "," \
 	"fw89_ussd:" FW89_STR(FW89_STRUCT_V_USSD) "," \

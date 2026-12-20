@@ -20,7 +20,8 @@ enum {
 	BYTES = UI_SCREEN_W * UI_SCREEN_H * 2
 };
 struct shot {
-	char folder[40], stamp[32];
+	char folder[256], stamp[32];
+	bool fallback; /* the chosen folder is missing: the default instead */
 	uint16_t pixels[UI_SCREEN_H * UI_SCREEN_W];
 };
 static struct shot *pending;
@@ -29,6 +30,7 @@ enum {
 	IDLE,
 	WRITING,
 	SAVED,
+	SAVED_DEFAULT,
 	FAILED
 };
 
@@ -67,7 +69,7 @@ void screenshot_prepare(lv_obj_t *screen) {
 static bool save(const struct shot *s) {
 	if (mkdir(s->folder, 0777) && errno != EEXIST)
 		return false;
-	char tmp[96], path[96];
+	char tmp[320], path[320];
 	for (unsigned i = 0; i < 1000; i++) {
 		snprintf(path, sizeof(path), "%s/Shot-%s-%03u.png", s->folder, s->stamp, i);
 		if (!access(path, F_OK))
@@ -94,9 +96,9 @@ static bool save(const struct shot *s) {
 
 static void *writer(void *arg) {
 	struct shot *s = arg;
-	bool ok = save(s);
+	bool ok = save(s), fallback = s->fallback;
 	free(arg);
-	atomic_store(&result, ok ? SAVED : FAILED);
+	atomic_store(&result, !ok ? FAILED : fallback ? SAVED_DEFAULT : SAVED);
 	return NULL;
 }
 
@@ -104,10 +106,8 @@ void screenshot_save(void) {
 	if (pending && atomic_load(&result) == IDLE) {
 		struct shot *s = pending;
 		pending = NULL;
-		struct fw89_status st;
-		fw89_status_get(&st);
-		strcpy(s->folder, st.card == FW89_CARD_MOUNTED ? FW89_DIR_CARD "/Screenshots"
-		                                               : FW89_DIR_DATA "/Screenshots");
+		/* Settings → Storage → Screenshot location, or Screenshots on the card or the phone. */
+		s->fallback = fw89_screenshot_folder(s->folder, sizeof(s->folder)) < 0;
 		pthread_attr_t attr;
 		pthread_attr_init(&attr);
 		pthread_attr_setstacksize(&attr, 16384);
@@ -130,8 +130,10 @@ bool screenshot_tick(void) {
 		return true;
 	if (r != IDLE) {
 		atomic_store(&result, IDLE);
-		ui_toast_show(ui_tr(r == SAVED ? "shot.saved" : "shot.failed"),
-		        r == SAVED ? FW89_ICON_CHECK : FW89_ICON_WARNING);
+		ui_toast_show(ui_tr(r == SAVED           ? "shot.saved"
+		                    : r == SAVED_DEFAULT ? "shot.saved_default"
+		                                         : "shot.failed"),
+		        r == FAILED ? FW89_ICON_WARNING : FW89_ICON_CHECK);
 	}
 	return false;
 }

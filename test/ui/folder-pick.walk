@@ -1,0 +1,59 @@
+# SPDX-License-Identifier: MIT
+# The folder picker (ui/sdk/folder_pick.c; doc/ui/README.md, "Folder picker") through Settings →
+# Storage → Screenshots, shared by the host golden test (ctest ui.folder_pick.<board>, goldens
+# folder-pick-*) and the emulator (test/emu/uidemo.py --walk, check.sh "folder-pick"). The host
+# has no /data or /card, so its picker stays at the drives; in the emulator the walk makes a
+# folder on the phone, chooses it and takes a screenshot (the switcher's *), which must land there.
+cfg noanim=1 hold=1 clock=14:41 date=2026-12-06 lang=en theme=dark build=fixed
+status batt=76 card=0 play=none charging=0 locked=0
+expect home
+key center
+expect menu
+key hash
+expect settings/settings
+key 6
+expect settings/storage
+key down
+key down
+key down                        # Screenshots, below Rescan music
+shot storage
+key center
+expect settings/folder-pick
+host-only shot drives
+host-only key down              # Phone: no /data on the host, so the drives again
+host-only key center
+host-only expect settings/folder-pick
+host-only key center            # Default
+emu-only shot data              # /data, as Screenshots isn't there yet
+emu-only key down               # New folder
+emu-only key center
+emu-only expect settings/editor
+emu-only shot new-folder
+emu-only key 2                  # "A"
+emu-only key center
+emu-only expect settings/folder-pick+toast
+emu-only shot created
+emu-only key soft_left          # Select
+expect settings/storage
+shot chosen
+emu-only key app_switcher
+emu-only key star
+emu-only exists /data/A ^Shot-.*\.png$
+# Russian: the row and the picker.
+cfg lang=ru
+key soft_right
+key 6
+key down
+key down
+key down
+shot storage-ru
+key center
+shot pick-ru
+key soft_right
+expect settings/storage
+key soft_right
+expect settings/settings
+key soft_right
+expect menu
+key soft_right
+expect home
