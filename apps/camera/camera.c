@@ -16,6 +16,7 @@
 #define H 156
 /* A recording stops, complete, below this much free space (D140). */
 #define MIN_FREE (1024u * 1024u)
+#define PREVIEW_EVERY 4u
 /* powerd's "Battery low" (POWERD_ALERT_LOW). */
 #define LOW_BATTERY 10
 
@@ -120,8 +121,9 @@ static enum notice record(struct viewfinder *v, uint8_t *pixels, bool card, unsi
 		pthread_mutex_unlock(&v->lock);
 		if (end || notice)
 			break;
-		/* The preview every other picture: its conversion costs a third of a picture's coding. */
-		bool show = frame % 2 == 0;
+		/* The preview every fourth picture (the owner, D140): its conversion costs about as
+		   much as coding a 176x144 picture. */
+		bool show = frame % PREVIEW_EVERY == 0;
 		err = fw89_camera_record_frame(show ? pixels : NULL);
 		if (err) {
 			notice = err == -ECANCELED ? NOTICE_NONE

@@ -326,12 +326,19 @@ static int bench_cmd(int argc, char *argv[]) {
 	return ret;
 }
 
-/* "fw89 camera-record SECONDS [SIZE] [test]": a recording to /card/Videos/VID_NNNN.mp4 (or
-   /data/Videos) through the Camera's pipeline, from the camera or the test pattern. */
+/* "fw89 camera-record SECONDS [SIZE] [test|camera] [PREVIEW]": a recording to
+   /card/Videos/VID_NNNN.mp4 (or /data/Videos) through the Camera's pipeline, from the camera or
+   the test pattern, with the BGR preview every PREVIEW-th picture (0, the default: none). */
 static int record_cmd(int argc, char *argv[]) {
 	unsigned seconds = argc > 1 ? (unsigned)strtoul(argv[1], NULL, 0) : 5;
 	unsigned size = argc > 2 ? (unsigned)strtoul(argv[2], NULL, 0) : 0;
 	bool test = argc > 3 && !strcmp(argv[3], "test");
+	unsigned every = argc > 4 ? (unsigned)strtoul(argv[4], NULL, 0) : 0;
+	uint8_t *bgr = every ? malloc(FW89_CAMERA_BYTES) : NULL;
+	if (every && !bgr) {
+		printf("camera-record: FAIL no memory\n");
+		return -ENOMEM;
+	}
 	char path[64];
 	int fd = -ENOENT;
 	static const char *const dirs[] = {"/card/Videos", "/data/Videos"};
@@ -347,6 +354,7 @@ static int record_cmd(int argc, char *argv[]) {
 			fd = -errno;
 	}
 	if (fd < 0) {
+		free(bgr);
 		printf("camera-record: FAIL %d creating a file\n", fd);
 		return fd;
 	}
@@ -354,8 +362,9 @@ static int record_cmd(int argc, char *argv[]) {
 	int ret = test || camera ? fw89_camera_record_start(size, fd, test ? FW89_RECORD_TEST : 0)
 	                         : -ENODEV;
 	uint64_t start = now_us();
-	while (!ret && now_us() - start < seconds * 1000000ull)
-		ret = fw89_camera_record_frame(NULL);
+	for (unsigned frame = 0; !ret && now_us() - start < seconds * 1000000ull; frame++)
+		ret = fw89_camera_record_frame(every && frame % every == 0 ? bgr : NULL);
+	free(bgr);
 	int sound = fw89_camera_record_sound();
 	uint32_t ms = 0, pictures = 0;
 	uint64_t bytes = 0;

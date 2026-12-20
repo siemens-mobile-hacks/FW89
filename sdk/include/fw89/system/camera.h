@@ -37,7 +37,7 @@ int fw89_camera_dump(unsigned index, int fd);
  * recording at a time, inside a camera session (FW89_RECORD_TEST needs none: a moving test
  * pattern instead of the camera, for tests).
  */
-#define FW89_RECORD_FPS    10
+#define FW89_RECORD_FPS    15
 #define FW89_RECORD_KEY_MS 2000
 #define FW89_RECORD_TEST   1u /* flags: the test pattern */
 /* The video sizes in order: 0 176x144 (the default), 1 320x240; -EINVAL past the last. */
