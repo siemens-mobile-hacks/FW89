@@ -3815,6 +3815,20 @@ and now takes 110 ms, and the CRC over the record (twice per install, and once p
 start) is by table instead of bit by bit. Not chosen: a bar per step (it restarts four times);
 linking once (the record's size depends on the relocations the first link counts).
 
+*Amendment, friendly names (owner 2026-12-19: "Let's also show packages friendly names in the
+app list").* A module's manifest may carry `title=` and `title.LANG=` records (`FW89_TITLE`,
+`FW89_TITLE_IN`, or `fw89pkg.py elf --title/--title-lang`), and a package's friendly name is its
+main module's: its first program or app, else its first module. `fw89pkg.py pkg --title` writes
+it into that module and copies it into the package manifest as `title=` lines; the store gives
+the lines back in `/app/packages/<name>.pkg89`. The records live in the store's copy of the
+manifest, so nothing new is stored, and firmware without them ignores them (SDK 0.54). Settings →
+Apps, the Apps menu, Files' install and uninstall confirmations and Files' Info show the name in
+the UI's language, else `title`, else the id (`fw89_store_title`); the id stays in the package's
+details, the terminal and the logs. The image's packages take theirs from assets/strings: an
+app's own `[app] name`, a library's `[packages]` entry. Not chosen: a separate resource in the
+package (the store keeps modules, not package manifests), titles in the zip manifest alone (lost
+at install).
+
 ## D112. The GSM/GPRS stack survives the heap running out: a reserve allocator, not per-site patches
 
 *2026-12-17, owner; implemented the same day (branch fw89-gsm-oom), emulator-tested
@@ -5465,6 +5479,17 @@ then recency, preferring exact words to prefixes. Evict the oldest automatic ent
 first and keep manual additions. Save occupied entries to `FW89_VAR_SETTINGS/t9-v1`
 through safefile (D28) on editor close and after manual changes. A power loss during
 editing can lose the latest learning. Prediction works without writable history storage.
+
+**Keys as the stock's (the owner, 2026-12-19).** "For shortcuts in T9 change them to match
+siemens stock. Left soft key to change word. # to switch between enabled/disable." The left
+softkey shows the next candidate (labelled *Next* while there are others; *Spell* when the keys
+have one word, *Save* after spelling, as the stock's); `#` turns T9 on and off and sets the same
+switch as Settings and Options, so later editors start that way; hold `#` lists the input modes,
+as the stock's does, and is where a prose editor changes case. The rest follows the stock x75
+editor where it is known (doc/ui/stock-t9.md): `1` space, Clear one key back, Right ends the
+word, the pill `T9Abc`. Where the stock is not known or FW89 already differs (hold `*`, Send for
+Options, hold `1` to spell), FW89's keys stay. Where the stock and the owner's rules differ, the
+owner's win: the stock's short `#` cycles the case and T9 modes together.
 
 ## D140. Video recording: MPEG-4 Part 2 and AAC-LC in fragmented MP4
 

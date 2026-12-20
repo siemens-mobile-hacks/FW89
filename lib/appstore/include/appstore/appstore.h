@@ -221,6 +221,9 @@ const struct appstore_module *appstore_find(const struct appstore *s, const char
 unsigned appstore_running(
         const struct appstore *s, const struct appstore_module **out, unsigned max);
 const char *appstore_manifest(const struct appstore_module *m, const char *key, unsigned index);
+/* The friendly name of manifest MF (LEN bytes of NUL-terminated records, fw89/package.h
+ * FW89_TITLE): its "title.LANG", else its "title", else NULL. */
+const char *appstore_title(const char *mf, size_t len, const char *lang);
 /* A library's export, as its users are linked to it: 0 or -ENOENT. */
 int appstore_export(const struct appstore *s, const struct appstore_module *m, const char *name,
         uint32_t *addr);

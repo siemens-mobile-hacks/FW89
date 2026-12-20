@@ -1,5 +1,8 @@
 # GSM registration and power comparison, 2026-12-19
 
+For external BTS captures and power orders see the
+[Osmocom comparison](gsm-osmocom-comparison.md).
+
 The built-in cell of pmb887x-emu 902ba35e62 runs against disposable images
 with the same virtual SIM and the same underlying phone calibration. The
 debug firmware and stock each boot at three VCXO_TEMP settings. The resistance

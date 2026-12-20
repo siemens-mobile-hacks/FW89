@@ -2,7 +2,7 @@
 /*
  * Apps (D111): the installed UI apps, from the menu's key 1, and with "manage" (Settings → Apps)
  * every installed package: name, version, sizes, hot code and RAM in use, state, dependencies,
- * and Uninstall.
+ * and Uninstall. Rows show the friendly name in the UI's language (FW89_TITLE), else the name.
  */
 #include <errno.h>
 #include <stdio.h>
@@ -57,6 +57,7 @@ static const char *state_text(const struct fw89_store_item *it, char *buf, size_
 
 struct detail {
 	char name[48];
+	char title[96];  /* the friendly name, "" for none */
 	char bundle[48]; /* its package's name */
 	char target[56]; /* what Uninstall removes: "NAME.elf" or "BUNDLE.pkg89" */
 	unsigned n;
@@ -85,6 +86,9 @@ static void fill(struct detail *d) {
 			return;
 	}
 	snprintf(d->bundle, sizeof(d->bundle), "%s", it.bundle);
+	snprintf(d->title, sizeof(d->title), "%s", it.title ? it.title : "");
+	if (it.title)
+		add(d, "apps.id", it.name);
 	if (it.kind != FW89_STORE_FILES)
 		add(d, "apps.version", it.version);
 	add(d, "apps.kind", fw89_tr(kind_key(it.kind)));
@@ -124,7 +128,7 @@ static void detail_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 static void detail_build(fw89_screen *s) {
 	struct detail *d = fw89_screen_ctx(s);
 	fill(d);
-	fw89_title(s, d->name);
+	fw89_title(s, d->title[0] ? d->title : d->name);
 	fw89_list(s, d->n, FW89_ROW_DOUBLE, detail_row, 0);
 	fw89_softkeys(s, fw89_tr("apps.uninstall"), FW89_ICON_NONE, fw89_tr("ui.back"));
 }
@@ -143,14 +147,16 @@ static void uninstall_done(fw89_screen *s, bool left) {
 
 static void ask_uninstall(fw89_screen *s) {
 	struct detail *d = fw89_screen_ctx(s);
-	char text[400];
+	char text[400], title[96];
+	if (fw89_store_title(d->target, title, sizeof(title)))
+		snprintf(title, sizeof(title), "%s", d->target);
 	fw89_store_close_note(text, sizeof(text));
 	size_t n = strlen(text);
 	snprintf(text + n, sizeof(text) - n, "\n%s", fw89_tr("files.uninstall_text"));
 	struct fw89_dialog dlg = {.icon = FW89_ICON_TRASH,
 	        .tone = FW89_TONE_DANGER,
 	        .title = fw89_tr("files.uninstall_title"),
-	        .name = d->target,
+	        .name = title,
 	        .text = text,
 	        .left = fw89_tr("apps.uninstall"),
 	        .right = fw89_tr("ui.cancel"),
@@ -212,13 +218,14 @@ static void list_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	        : it.kind == FW89_MODULE_CONSOLE   ? FW89_ICON_CARET_RIGHT
 	        : it.kind == FW89_MODULE_LIBRARY   ? FW89_ICON_CARDS
 	                                           : FW89_ICON_FOLDER_SIMPLE;
-	r->label = it.name;
+	r->label = it.title ? it.title : it.name;
 	if (it.state != FW89_STORE_READY) {
 		r->sub = state_text(&it, sub, sizeof(sub));
 	} else {
 		char size[24];
 		fw89_format_size(size, sizeof(size), it.size);
-		snprintf(sub, sizeof(sub), "%s · %s", it.kind == FW89_STORE_FILES ? "" : it.version, size);
+		snprintf(sub, sizeof(sub), "%s · %s",
+		        it.kind == FW89_STORE_FILES ? fw89_tr("apps.kind_files") : it.version, size);
 		r->sub = sub;
 	}
 }

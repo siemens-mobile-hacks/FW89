@@ -5,6 +5,7 @@
  * length line, and below them the candidate strip while a letter is pending or the key hints
  * otherwise. Word lookup and text editing are in ui/textinput/.
  */
+#include <errno.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -68,17 +69,34 @@ static bool sync_dictionary(struct ui_editor *e) {
 	return true;
 }
 
-static const char *mode(struct ui_editor *e) {
-	return e->t9 && e->t9->available && !e->t9->spelling && e->m.mode != MT_DIGITS
-	               ? "T9"
-	               : mt_mode_label(&e->m);
+static bool predicting(const struct ui_editor *e) {
+	return e->t9 && e->t9->available && e->m.mode != MT_DIGITS;
+}
+
+static const char *mode(struct ui_editor *e, char *buf, size_t size) {
+	if (!predicting(e) || e->t9->spelling)
+		return mt_mode_label(&e->m);
+	snprintf(buf, size, "T9%s", mt_mode_label(&e->m));
+	return buf;
+}
+
+/* In a prose editor # turns prediction on and off and hold # lists the input modes (D139). */
+static bool hash_toggles(const struct ui_editor *e) {
+	return HAS_T9 && e->prose;
+}
+
+static void legend(struct ui_editor *e) {
+	if (hash_toggles(e))
+		ui_mtstrip_update(e->below, &e->m, ui_tr(e->t9 ? "t9.off" : "t9.on"), ui_tr("edit.modes"));
+	else
+		ui_mtstrip_update(e->below, &e->m, NULL, NULL);
 }
 
 static void strip(struct ui_editor *e) {
 	struct prediction *t = e->t9;
 	struct mt *m = &e->m;
-	if (!t || !t->available || m->mode == MT_DIGITS || m->pend >= 0) {
-		ui_mtstrip_update(e->below, m);
+	if (!predicting(e) || m->pend >= 0 || (!t->matches.count && !t->spelling)) {
+		legend(e);
 		return;
 	}
 	lv_obj_clean(e->below);
@@ -86,13 +104,12 @@ static void strip(struct ui_editor *e) {
 	lv_obj_set_style_pad_column(e->below, UI_SPACE_S, 0);
 	char label[64];
 	if (!t->matches.count) {
-		snprintf(label, sizeof(label), "%s  %s", mt_mode_label(m),
-		        ui_tr(t->spelling ? "t9.resume" : "t9.spell"));
+		snprintf(label, sizeof(label), "%s  %s", mt_mode_label(m), ui_tr("t9.resume"));
 		lv_obj_t *hint = ui_label(e->below, UI_T_CAPTION, UI_C_TEXT2, label);
 		lv_obj_set_width(hint, LV_PCT(100));
 		return;
 	}
-	snprintf(label, sizeof(label), "%s#%u/%u", t->next ? "> " : "", t->candidate + 1,
+	snprintf(label, sizeof(label), "%s%u/%u", t->next ? "> " : "", t->candidate + 1,
 	        t->matches.count);
 	ui_label(e->below, UI_T_CAPTION, UI_C_TEXT2, label);
 	lv_point_t size;
@@ -111,6 +128,25 @@ static void strip(struct ui_editor *e) {
 			lv_obj_set_width(word, room);
 		room -= size.x + UI_SPACE_S;
 	}
+}
+
+/* The left softkey in a predictive editor, as in the stock's T9 editor (doc/ui/stock-t9.md). */
+enum left {
+	LEFT_DONE,
+	LEFT_NEXT,  /* the next candidate word */
+	LEFT_SPELL, /* the typed keys have no other word: spell it by multi-tap */
+	LEFT_SAVE   /* the spelled word goes to My dictionary */
+};
+
+static enum left left_action(const struct ui_editor *e) {
+	const struct prediction *t = e->t9;
+	if (!predicting(e))
+		return LEFT_DONE;
+	if (t->spelling)
+		return t->typed && e->m.cur > t->start ? LEFT_SAVE : LEFT_DONE;
+	if (t->matches.count > 1)
+		return LEFT_NEXT;
+	return *t->digits ? LEFT_SPELL : LEFT_DONE;
 }
 
 static void redraw(fw89_screen *s) {
@@ -138,11 +174,17 @@ static void redraw(fw89_screen *s) {
 	ui_label_update(e->meta_r, n);
 	strip(e);
 
-	ui_strset(&s->pill, mode(e));
+	char pill[16];
+	ui_strset(&s->pill, mode(e, pill, sizeof(pill)));
 	if (s->header)
 		ui_label_update(lv_obj_get_child(s->header, -1), s->pill);
+	static const char *const keys[] = {
+	        [LEFT_NEXT] = "t9.cycle", [LEFT_SPELL] = "t9.spell", [LEFT_SAVE] = "t9.save"};
+	enum left left = left_action(e);
 	bool cancel = e->opened_empty && m->len == 0;
-	ui_strset(&s->sk_left, ui_tr(cancel ? "ui.cancel" : "ui.done"));
+	ui_strset(&s->sk_left, ui_tr(left != LEFT_DONE ? keys[left]
+	                               : cancel        ? "ui.cancel"
+	                                               : "ui.done"));
 	s->sk_icon = cancel ? FW89_ICON_X : FW89_ICON_CHECK;
 	ui_strset(&s->sk_right, ui_tr(m->len ? "ui.clear" : "ui.back"));
 	ui_screen_refresh_softkeys(s);
@@ -291,6 +333,32 @@ static void predict(struct ui_editor *e) {
 	t->suggested = strlen(t->digits);
 }
 
+/* Drop the suggested word and enter it again letter by letter. */
+static void spell(struct ui_editor *e) {
+	struct prediction *t = e->t9;
+	mt_replace_word(&e->m, t->suggested, "");
+	reset(t);
+	t->spelling = true;
+}
+
+/* The stock's Save after Spell: the word joins My dictionary, also with learning off. */
+static void save_word(struct ui_editor *e) {
+	struct mt *m = &e->m;
+	struct prediction *t = e->t9;
+	mt_commit(m);
+	size_t a = mt_offset(m, t->start), b = mt_offset(m, m->cur);
+	char word[T9_BYTES];
+	if (b - a < sizeof(word)) {
+		memcpy(word, m->text + a, b - a);
+		word[b - a] = 0;
+		int rc = fw89_t9_add(word);
+		if (rc)
+			ui_toast_show(ui_tr(rc == -EINVAL ? "t9.invalid" : "t9.failed"), FW89_ICON_WARNING);
+	} else
+		ui_toast_show(ui_tr("t9.invalid"), FW89_ICON_WARNING);
+	finish(e, false);
+}
+
 /* Return false to continue with the standard multi-tap and navigation handlers. */
 static bool prediction_key(struct ui_editor *e, const struct fw89_key *k, int d) {
 	struct prediction *t = e->t9;
@@ -302,20 +370,28 @@ static bool prediction_key(struct ui_editor *e, const struct fw89_key *k, int d)
 		else if (t->space_down && k->type == FW89_KEY_LONG) {
 			if (t->spelling)
 				finish(e, false);
-			else {
-				mt_replace_word(m, t->suggested, "");
-				reset(t);
-				t->spelling = true;
-			}
+			else
+				spell(e);
 		} else if (t->space_down && k->type == FW89_KEY_RELEASE)
 			finish(e, true);
 		return true;
 	}
-	if (press && k->code == FW89_KC_HASH && t->matches.count) {
-		t->candidate = (t->candidate + 1) % t->matches.count;
-		if (!t->next)
-			mt_replace_word(m, t->suggested, t->matches.word[t->candidate]);
-		return true;
+	if (press && k->role == FW89_ROLE_SOFT_LEFT) {
+		switch (left_action(e)) {
+			case LEFT_NEXT:
+				t->candidate = (t->candidate + 1) % t->matches.count;
+				if (!t->next)
+					mt_replace_word(m, t->suggested, t->matches.word[t->candidate]);
+				return true;
+			case LEFT_SPELL:
+				spell(e);
+				return true;
+			case LEFT_SAVE:
+				save_word(e);
+				return true;
+			case LEFT_DONE:
+				break;
+		}
 	}
 	if (t->next && k->role == FW89_ROLE_RIGHT && nav) {
 		const char *word = t->matches.word[t->candidate];
@@ -360,10 +436,9 @@ static bool prediction_key(struct ui_editor *e, const struct fw89_key *k, int d)
 	}
 	if (press && (d == 0 || k->role == FW89_ROLE_CENTER || k->role == FW89_ROLE_SOFT_LEFT))
 		finish(e, false);
-	else if ((nav && (k->role == FW89_ROLE_SOFT_RIGHT || k->role == FW89_ROLE_LEFT ||
-	                         k->role == FW89_ROLE_RIGHT || k->role == FW89_ROLE_UP ||
-	                         k->role == FW89_ROLE_DOWN || k->code == FW89_KC_STAR)) ||
-	         (k->code == FW89_KC_HASH && k->type == FW89_KEY_LONG)) {
+	else if (nav && (k->role == FW89_ROLE_SOFT_RIGHT || k->role == FW89_ROLE_LEFT ||
+	                        k->role == FW89_ROLE_RIGHT || k->role == FW89_ROLE_UP ||
+	                        k->role == FW89_ROLE_DOWN || k->code == FW89_KC_STAR)) {
 		reset(t);
 		t->previous[0] = 0;
 	}
@@ -403,6 +478,56 @@ static void move_line(struct ui_editor *e, int step) {
 	lv_label_set_recolor(label, true);
 }
 
+/* # and Options turn prediction on or off here and for later editors, as the Settings switch. */
+static void set_prediction(struct ui_editor *e, bool on) {
+	if (!HAS_T9 || on == (e->t9 != NULL))
+		return;
+	mt_commit(&e->m);
+	if (on && !t9_available(e->m.lang == MT_RU)) {
+		ui_toast_show(ui_tr("edit.missing"), FW89_ICON_WARNING);
+		return;
+	}
+	if (on) {
+		e->t9 = lv_malloc_zeroed(sizeof(*e->t9));
+		sync_dictionary(e);
+	} else {
+		t9_flush();
+		lv_free(e->t9);
+		e->t9 = NULL;
+	}
+	if (fw89_sys_set(FW89_SYS_T9, on))
+		ui_toast_show(ui_tr("t9.failed"), FW89_ICON_WARNING);
+}
+
+static void mode_chosen(fw89_screen *s, int choice) {
+	struct ui_editor *e = ed_of(s);
+	struct mt *m = &e->m;
+	if (choice < 0 || choice >= MT_MODE_COUNT || choice == m->mode)
+		return;
+	if (choice == MT_DIGITS)
+		m->before_digits = m->mode;
+	m->mode = (uint8_t)choice;
+	redraw(s);
+}
+
+/* Hold #: every input mode, as the stock lists them. */
+static void mode_menu(fw89_screen *s, struct ui_editor *e) {
+	const char *items[MT_MODE_COUNT];
+	uint8_t was = e->m.mode;
+	mt_commit(&e->m);
+	if (HAS_T9 && e->t9) {
+		reset(e->t9);
+		e->t9->previous[0] = 0;
+	}
+	for (unsigned i = 0; i < MT_MODE_COUNT; i++) {
+		e->m.mode = (uint8_t)i;
+		items[i] = mt_mode_label(&e->m);
+	}
+	e->m.mode = was;
+	redraw(s);
+	fw89_sheet(s, ui_tr("edit.modes"), items, MT_MODE_COUNT, was, mode_chosen);
+}
+
 enum {
 	MARK,
 	ALL,
@@ -428,15 +553,7 @@ static void edit_action(fw89_screen *s, int choice) {
 		e->anchor = 0;
 		m->cur = m->len;
 	} else if (choice == PREDICT) {
-		if (HAS_T9 && e->t9) {
-			t9_flush();
-			lv_free(e->t9);
-			e->t9 = NULL;
-		} else if (HAS_T9 && t9_available(m->lang == MT_RU)) {
-			e->t9 = lv_malloc_zeroed(sizeof(*e->t9));
-			sync_dictionary(e);
-		} else
-			ui_toast_show(ui_tr("edit.missing"), FW89_ICON_WARNING);
+		set_prediction(e, !e->t9);
 	} else {
 		if ((choice == COPY || choice == CUT) && first == last) {
 			first = 0;
@@ -498,6 +615,14 @@ bool ui_editor_key(fw89_screen *s, const struct fw89_key *k) {
 	}
 	if (press && (d >= 0 || k->code == FW89_KC_STAR || k->code == FW89_KC_HASH))
 		e->selecting = false;
+	if (hash_toggles(e) && k->code == FW89_KC_HASH) {
+		if (press) {
+			set_prediction(e, !e->t9);
+			redraw(s);
+		} else if (k->type == FW89_KEY_LONG)
+			mode_menu(s, e);
+		return true;
+	}
 	if (HAS_T9 && e->t9 && e->t9->available && m->mode != MT_DIGITS && prediction_key(e, k, d)) {
 		redraw(s);
 		return true;
@@ -585,7 +710,8 @@ static void editor_build(fw89_screen *s) {
 	struct ui_editor *e = ed_of(s);
 	sync_dictionary(e);
 	fw89_title(s, e->title);
-	fw89_title_pill(s, mode(e));
+	char pill[16];
+	fw89_title_pill(s, mode(e, pill, sizeof(pill)));
 	bool cancel = e->opened_empty && e->m.len == 0;
 	fw89_softkeys(s, ui_tr(cancel ? "ui.cancel" : "ui.done"),
 	        cancel ? FW89_ICON_X : FW89_ICON_CHECK, ui_tr(e->m.len ? "ui.clear" : "ui.back"));
