@@ -175,7 +175,7 @@ static void draw_line(fw89_screen *s) {
 	if (s->header)
 		fw89_title_pill(s, mt_mode_label(&t->m));
 	ui_strset(&s->sk_right, ui_tr(t->m.len ? "ui.clear" : "ui.back"));
-	ui_screen_refresh_chrome(s);
+	ui_screen_refresh_softkeys(s);
 	place(s);
 	ui_changed();
 }

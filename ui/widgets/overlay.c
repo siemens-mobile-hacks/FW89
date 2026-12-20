@@ -436,7 +436,7 @@ static void open_overlay(fw89_screen *s, enum ui_overlay ov) {
 	if (!s->obj)
 		return;
 	ui_overlay_build(s);
-	ui_screen_refresh_chrome(s);
+	ui_screen_refresh_softkeys(s);
 }
 
 /* --- fw89/ui.h ------------------------------------------------------------------------------ */

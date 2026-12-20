@@ -512,15 +512,17 @@ void ui_status_changed(void) {
 		ui_screen_unbuild(built);
 		ui_screen_build(built);
 	} else if (built) {
-		ui_screen_refresh_chrome(built);
+		ui_screen_refresh_softkeys(built);
+		if (built->status)
+			ui_statusbar_update(built->status);
 	}
 	ui_layer_status();
 	ui_changed();
 }
 
 void ui_status_bar_changed(void) {
-	if (built)
-		ui_screen_refresh_chrome(built);
+	if (built && built->status)
+		ui_statusbar_update(built->status);
 	ui_layer_status();
 	ui_changed();
 }
