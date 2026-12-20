@@ -22,6 +22,53 @@ the host scheduler or Osmocom. [Possible downlink buffer reuse](#downlink-timing
 remains a hypothesis. Some failed decodes preceded shutdown and
 others occurred in runs with no clock-skew shutdown.
 
+## Stock call comparison on 2026-12-20
+
+**Stock firmware also reproduces TRX clock-skew shutdowns and intermittent
+call setup failure.** One stock call remained active at the five-second
+check. Neither run demonstrated a drop during established speech.
+The failure can occur without FW89 running on either phone. This does
+not identify which component causes clock drift or explain every FW89
+decode error.
+
+From FW89 main 17c79354 with SieGSM tools 3947f8e, use the same default
+emulator dd0ab6e4fe and external Osmocom setup as pair14 below. Set
+`FW89_FULLFLASH_EL71` to stock EL71 v45 and `FW89_FULLFLASH_S75` to
+stock S75 v40lg1. The runner uses disposable copies. Start with the
+network stopped. Use a fresh name for each run.
+
+```sh
+export PMB887X_BTS=/workspace/pmb887x-emu-latest/bts
+net=third_party/siegsm/tools/gsmnet
+name=stock1
+python3 "$net/gsmnet.py" start --cells 2 --codecs fr
+python3 "$net/stock_check.py" --prefix "$name" --out "tmp/$name" --skip sms,gprs --call-seconds 5
+grep -c 'reason: TRX clock skew too high' build/gsmnet/logs/bts*.log
+cp -r build/gsmnet/logs "tmp/$name/"
+python3 "$net/gsmnet.py" stop
+```
+
+Both phones registered in both runs. Counts are cumulative by BTS
+(0 / 1) when the runner printed each result. They exclude PC clock
+skew, missing clock and PCU restarts. See the [filtered AT responses,
+BSC channels and clock events](2026-12-16-gsm-trx-clock-skew.assets/stock-calls.txt).
+
+| Run | Dial accepted | Last call check | Before network stop |
+|---|---|---|---|
+| stock1 | 5 / 6 | 5 / 6 at active check | 5 / 7 |
+| stock2 | 7 / 7 | 9 / 7 at ringing timeout | 9 / 7 |
+
+In stock1 S75 rang and answered. The BSC reported two established
+SPEECH_V1 channels and EL71 reported an active call via AT+CLCC.
+The final additional TRX shutdown occurred after the active check.
+In stock2 EL71 accepted ATD but subsequently reported NO DIALTONE.
+S75 did not ring within 90 seconds. The two additional BTS 0 shutdowns
+during that wait accompanied stale indications at FN 10559 and 11733.
+One PC clock-skew shutdown also occurred on BTS 1 during the wait.
+The stock test uses the AT interface and a host-time hold. It does
+not check DTMF, decoded frame counts, normal clearing or reverse
+calling as the FW89 keypad test does.
+
 ## Reproduction
 
 The original paired run used emulator 9c9b5764b5 and SieGSM e6d5dbd.

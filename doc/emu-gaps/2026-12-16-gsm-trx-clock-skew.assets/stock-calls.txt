@@ -1,0 +1,110 @@
+Elapsed host seconds and cumulative TRX skew shutdowns [BTS 0, BTS 1].
+Each serial and BTS excerpt is in its own log order.
+
+stock1 milestones
+30.3 [4, 6] PASS  a registered: +CREG: 0,1
+30.5 [4, 6] PASS  a operator: +COPS: 0,0,"CC 001 NC 01 "
+41.3 [5, 6] PASS  b registered: +CREG: 0,1
+41.5 [5, 6] PASS  b operator: +COPS: 0,0,"CC 001 NC 01 "
+44.9 [5, 6] PASS  a dials b: OK
+62.0 [5, 6] PASS  b rings: RING
+63.6 [5, 6] PASS  b answers: OK
+68.9 [5, 6] PASS  speech channel: SPEECH_V1
+69.1 [5, 6] PASS  call active: +CLCC: 1,0,0,0,0,"1001",129
+
+a serial
+ATD1001;
++CLCC: 1,0,0,0,0,"1001",129
+ATH
+
+b serial
+RING
+ATA
+NO CARRIER
+
+BSC
+Connection: 1, State: ESTABLISHED
+Channel Mode / Codec: SPEECH_V1
+Connection: 1, State: ESTABLISHED
+Channel Mode / Codec: SPEECH_V1
+
+BTS 0
+Stale CLCK.ind: fn=641 is 935029 us behind
+Shutting down BTS, exit 1, reason: TRX clock skew too high
+Stale CLCK.ind: fn=1032 is 323740 us behind
+Shutting down BTS, exit 1, reason: TRX clock skew too high
+Stale CLCK.ind: fn=1331 is 396900 us behind
+Shutting down BTS, exit 1, reason: TRX clock skew too high
+Stale CLCK.ind: fn=1445 is 258514 us behind
+Shutting down BTS, exit 1, reason: TRX clock skew too high
+Stale CLCK.ind: fn=4871 is 883087 us behind
+Shutting down BTS, exit 1, reason: TRX clock skew too high
+Shutting down BTS, exit 1, reason: PC clock skew too high
+
+BTS 1
+Stale CLCK.ind: fn=931 is 900040 us behind
+Shutting down BTS, exit 1, reason: TRX clock skew too high
+Stale CLCK.ind: fn=1389 is 970064 us behind
+Shutting down BTS, exit 1, reason: TRX clock skew too high
+Stale CLCK.ind: fn=1889 is 348197 us behind
+Shutting down BTS, exit 1, reason: TRX clock skew too high
+Stale CLCK.ind: fn=2210 is 823402 us behind
+Shutting down BTS, exit 1, reason: TRX clock skew too high
+Stale CLCK.ind: fn=3035 is 262018 us behind
+Shutting down BTS, exit 1, reason: TRX clock skew too high
+Stale CLCK.ind: fn=3376 is 264022 us behind
+Shutting down BTS, exit 1, reason: TRX clock skew too high
+Stale CLCK.ind: fn=11798 is 546049 us behind
+Shutting down BTS, exit 1, reason: TRX clock skew too high
+
+stock2 milestones
+28.5 [5, 6] PASS  a registered: +CREG: 0,1
+28.7 [5, 6] PASS  a operator: +COPS: 0,0,"CC 001 NC 01 "
+60.6 [7, 7] PASS  b registered: +CREG: 0,1
+60.7 [7, 7] PASS  b operator: +COPS: 0,0,"CC 001 NC 01 "
+60.8 [7, 7] PASS  a dials b: OK
+150.9 [9, 7] FAIL  b rings: serial: no match for 'RING' within 90 s
+
+a serial
+ATD1001;
+NO DIALTONE
+ATH
+
+b serial
+
+BTS 0
+Stale CLCK.ind: fn=802 is 422421 us behind
+Shutting down BTS, exit 1, reason: TRX clock skew too high
+Stale CLCK.ind: fn=1103 is 371769 us behind
+Shutting down BTS, exit 1, reason: TRX clock skew too high
+Stale CLCK.ind: fn=1182 is 275309 us behind
+Shutting down BTS, exit 1, reason: TRX clock skew too high
+Stale CLCK.ind: fn=1419 is 325356 us behind
+Shutting down BTS, exit 1, reason: TRX clock skew too high
+Stale CLCK.ind: fn=1806 is 360030 us behind
+Shutting down BTS, exit 1, reason: TRX clock skew too high
+Stale CLCK.ind: fn=4879 is 1504913 us behind
+Shutting down BTS, exit 1, reason: TRX clock skew too high
+Stale CLCK.ind: fn=5309 is 2806852 us behind
+Shutting down BTS, exit 1, reason: TRX clock skew too high
+Stale CLCK.ind: fn=10559 is 251729 us behind
+Shutting down BTS, exit 1, reason: TRX clock skew too high
+Stale CLCK.ind: fn=11733 is 333866 us behind
+Shutting down BTS, exit 1, reason: TRX clock skew too high
+
+BTS 1
+Stale CLCK.ind: fn=692 is 1150951 us behind
+Shutting down BTS, exit 1, reason: TRX clock skew too high
+Stale CLCK.ind: fn=1087 is 891120 us behind
+Shutting down BTS, exit 1, reason: TRX clock skew too high
+Stale CLCK.ind: fn=1181 is 944822 us behind
+Shutting down BTS, exit 1, reason: TRX clock skew too high
+Stale CLCK.ind: fn=1580 is 360486 us behind
+Shutting down BTS, exit 1, reason: TRX clock skew too high
+Stale CLCK.ind: fn=1906 is 404967 us behind
+Shutting down BTS, exit 1, reason: TRX clock skew too high
+Stale CLCK.ind: fn=2032 is 404104 us behind
+Shutting down BTS, exit 1, reason: TRX clock skew too high
+Stale CLCK.ind: fn=4392 is 2989414 us behind
+Shutting down BTS, exit 1, reason: TRX clock skew too high
+Shutting down BTS, exit 1, reason: PC clock skew too high
