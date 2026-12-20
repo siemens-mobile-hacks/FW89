@@ -15,6 +15,9 @@ ARCHCPUFLAGS += -mcpu=arm926ej-s -mfloat-abi=soft
 # hal/ and platform/ don't include NuttX headers; RAM-boot images tell them with defines.
 ifeq ($(CONFIG_FW89_RAMBOOT),y)
 ARCHDEFINES += -DFW89_RAMBOOT=1
+ifeq ($(CONFIG_DEBUG_FEATURES),y)
+ARCHDEFINES += -DFW89_RAMBOOT_DEBUG=1
+endif
 endif
 
 ifeq ($(CONFIG_PMB887X_SGOLD_DIAG),y)

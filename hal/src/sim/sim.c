@@ -25,10 +25,10 @@
 /* A power of two; more than the longest answer (256 data bytes, the status, procedure bytes). */
 #define RX_SIZE 512u
 
-/* doc/hw/sim.md fact 1: the card's regulator (the bsp calls it audio regulator A) and its mode
- * bit for the stock's voltage code 10. */
-#define SUPPLY_ON D1094XX_SUPPLY_ENABLE_1_VAUDREGA_EN
-#define SUPPLY_MODE_ON D1094XX_SUPPLY_MODE_VAUDREGA_MODE
+/* doc/hw/sim.md fact 1: the card's regulator (SIM regulator A; the bsp before dcbb44a called it
+ * audio regulator A) and its voltage bit for the stock's voltage code 10. */
+#define SUPPLY_ON D1094XX_SUPPLY_ENABLE_1_VSIMREGA_EN
+#define SUPPLY_MODE_ON D1094XX_SUPPLY_VOLTAGE_2_VSIMREGA
 /* RAM boot writes only the stock's whole values for the PMIC type (pmic-stock-writes.md; pmic.md
  * fact 28): card on, card off. */
 #define SUPPLIES_CARD_ON  (hal_pmic_stock()->supplies_card_on)
@@ -158,7 +158,7 @@ static int supply(bool on) {
 	int ret = hal_pmic_init();
 
 	if (ret == 0 && on)
-		ret = hal_pmic_update(D1094XX_SUPPLY_MODE, SUPPLY_MODE_ON, SUPPLY_MODE_ON);
+		ret = hal_pmic_update(D1094XX_SUPPLY_VOLTAGE_2, SUPPLY_MODE_ON, SUPPLY_MODE_ON);
 	if (ret != 0)
 		return ret;
 #ifdef FW89_RAMBOOT
@@ -192,7 +192,7 @@ int hal_sim_activate(void) {
 	hal_udelay(CLOCK_TO_UART_US);
 	SIM_CON |= SIM_CON_UARTON;
 	diag.supply = read_back(D1094XX_SUPPLY_ENABLE_1);
-	diag.mode = read_back(D1094XX_SUPPLY_MODE);
+	diag.mode = read_back(D1094XX_SUPPLY_VOLTAGE_2);
 	hal_msleep(RESET_LOW_MS);
 	/* Whatever the receiver took in while the card was held in reset is counted and dropped. */
 	hal_irqstate_t state = hal_irq_save();

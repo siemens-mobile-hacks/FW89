@@ -1,7 +1,11 @@
 /* SPDX-License-Identifier: MIT */
 #include <errno.h>
+#include <stdio.h>
+#include <time.h>
 #include <unistd.h>
 #include <stdlib.h>
+#include <fw89/device.h>
+#include <fw89/settings.h>
 #include <fw89/system/camera.h>
 #include <platform/camera.h>
 #ifdef FW89_DIRECT_CAMERA
@@ -31,11 +35,53 @@ static int write_fd(void *ctx, const void *data, size_t n) {
 	return 0;
 }
 
+static int pwrite_fd(void *ctx, const void *data, size_t n, uint64_t offset) {
+	int fd = *(int *)ctx;
+	for (const char *p = data; n;) {
+		ssize_t done = pwrite(fd, p, n, (off_t)offset);
+		if (done < 0 && errno == EINTR)
+			continue;
+		if (done <= 0)
+			return done < 0 ? -errno : -EIO;
+		p += done;
+		n -= (size_t)done;
+		offset += (uint64_t)done;
+	}
+	return 0;
+}
+
 struct still {
 	enum fw89_camera_format format;
 	unsigned quality;
 	int fd;
+	struct enc_exif exif;
+	char model[8], software[48];
 };
+
+/* The phone, FW89's version and the time of the shot, in the time zone the phone shows
+   (D138 amended: Exif). */
+static void still_exif(struct still *s) {
+	struct fw89_device d;
+	fw89_device_info(&d);
+	snprintf(s->model, sizeof(s->model), "%s", d.model);
+	snprintf(s->software, sizeof(s->software), "FW89 %s %s", d.version, d.commit);
+	int32_t tz = 0;
+	bool zone = fw89_sys_get(FW89_SYS_TIMEZONE_MIN, &tz) == 0;
+	time_t t = time(NULL) + (time_t)tz * 60;
+	struct tm tm;
+	gmtime_r(&t, &tm);
+	s->exif = (struct enc_exif){.make = "Siemens", .model = s->model, .software = s->software};
+	if (tm.tm_year + 1900 >= 2001) {
+		s->exif.year = (uint16_t)(tm.tm_year + 1900);
+		s->exif.month = (uint8_t)(tm.tm_mon + 1);
+		s->exif.day = (uint8_t)tm.tm_mday;
+		s->exif.hour = (uint8_t)tm.tm_hour;
+		s->exif.minute = (uint8_t)tm.tm_min;
+		s->exif.second = (uint8_t)tm.tm_sec;
+		s->exif.has_offset = zone;
+		s->exif.offset_min = (int16_t)tz;
+	}
+}
 
 static int encode_still(
         void *ctx, unsigned width, unsigned height, camera_pair_fn pair, void *pair_ctx) {
@@ -45,7 +91,7 @@ static int encode_still(
 	void *work = malloc(bmp ? enc_bmp_work(&im) : enc_jpeg_work(&im));
 	int fd = s->fd, ret = !work ? -ENOMEM
 	                      : bmp ? enc_bmp(&im, write_fd, &fd, work)
-	                            : enc_jpeg(&im, s->quality, write_fd, &fd, work);
+	                            : enc_jpeg_exif(&im, s->quality, &s->exif, write_fd, &fd, work);
 	free(work);
 	return ret;
 }
@@ -95,7 +141,9 @@ int fw89_camera_still(unsigned index, enum fw89_camera_format format, unsigned q
 #ifdef FW89_DIRECT_CAMERA
 	if (format > FW89_CAMERA_BMP || quality < 1 || quality > 100)
 		return -EINVAL;
-	struct still s = {format, quality, fd};
+	struct still s = {.format = format, .quality = quality, .fd = fd};
+	if (format == FW89_CAMERA_JPEG)
+		still_exif(&s);
 	return camera_picture(index, encode_still, &s);
 #else
 	(void)index;
@@ -131,10 +179,11 @@ int fw89_camera_dump(unsigned index, int fd) {
 #define SOUND_RATE   FW89_CAPTURE_RATE
 #define SOUND_BITS   16000u
 
-static const uint16_t video_sizes[][3] = {{176, 144, 8}, {320, 240, 6}}; /* width, height, qp */
+/* width, height, MPEG-4 qp, Motion JPEG quality */
+static const uint16_t video_sizes[][4] = {{176, 144, 8, 80}, {320, 240, 6, 80}};
 
 static struct {
-	bool on, test;
+	bool on, test, avi;
 	int fd, error, sound;
 	unsigned size;
 	void *work;
@@ -249,7 +298,18 @@ int fw89_camera_record_start(unsigned size, int fd, unsigned flags) {
 	rec.fd = fd;
 	rec.size = size;
 	rec.test = flags & FW89_RECORD_TEST;
-	size_t work_size = enc_rec_work(w, h, FRAGMENT);
+	rec.avi = flags & FW89_RECORD_AVI;
+	struct enc_rec_config c = {.format = rec.avi ? ENC_REC_AVI : ENC_REC_MP4,
+	        .width = (uint16_t)w,
+	        .height = (uint16_t)h,
+	        .fps = FW89_RECORD_FPS,
+	        .qp = video_sizes[size][2],
+	        .quality = video_sizes[size][3],
+	        .key_ms = FW89_RECORD_KEY_MS,
+	        .write = write_fd,
+	        .pwrite = pwrite_fd,
+	        .ctx = &rec.fd};
+	size_t work_size = enc_rec_work(&c, FRAGMENT);
 	rec.work = malloc(work_size);
 	if (!rec.work)
 		return -ENOMEM;
@@ -258,21 +318,16 @@ int fw89_camera_record_start(unsigned size, int fd, unsigned flags) {
 	if (rec.sound) {
 		rec.mic = NULL;
 		rec.sound = -ENODEV;
-	} else if (!(rec.aac = aacenc_open(SOUND_RATE, 1, SOUND_BITS))) {
+	} else if (!rec.avi && !(rec.aac = aacenc_open(SOUND_RATE, 1, SOUND_BITS))) {
 		record_free();
 		return -ENOMEM;
 	}
 	uint8_t asc[2];
-	struct enc_rec_config c = {.width = (uint16_t)w,
-	        .height = (uint16_t)h,
-	        .fps = FW89_RECORD_FPS,
-	        .qp = video_sizes[size][2],
-	        .key_ms = FW89_RECORD_KEY_MS,
-	        .write = write_fd,
-	        .ctx = &rec.fd};
 	if (rec.mic) {
 		c.rate = SOUND_RATE;
 		c.channels = 1;
+	}
+	if (rec.mic && !rec.avi) {
 		c.audio_bitrate = SOUND_BITS;
 		c.audio_config = asc;
 		c.audio_config_len = aacenc_config(rec.aac, asc);
@@ -358,16 +413,18 @@ int fw89_camera_record_stop(void) {
 	struct enc_rec_stats st;
 	enc_rec_get_stats(rec.r, &st);
 	uint64_t span = mono_us() - rec.start_us;
-	printf("record: %ux%u, %lu pictures (%lu key) in %lu ms, busy %lu ms (%lu %%), sound %d: %lu "
-	       "frames, silence %lu, cut %lu, dropped %lu, mic %lu samples in %lu ms; %lu bytes, %lu "
-	       "fragments: %d\n",
-	        video_sizes[rec.size][0], video_sizes[rec.size][1], (unsigned long)st.pictures,
-	        (unsigned long)st.keys, (unsigned long)(span / 1000), (unsigned long)(rec.busy_us / 1000),
+	printf("record: %s %ux%u, %lu pictures (%lu key, %lu skipped) in %lu ms, busy %lu ms (%lu %%), "
+	       "sound %d: %lu frames, silence %lu, cut %lu, dropped %lu, mic %lu samples in %lu ms; "
+	       "%lu bytes, %lu fragments: %d\n",
+	        rec.avi ? "avi" : "mp4", video_sizes[rec.size][0], video_sizes[rec.size][1],
+	        (unsigned long)st.pictures, (unsigned long)st.keys, (unsigned long)st.dropped,
+	        (unsigned long)(span / 1000), (unsigned long)(rec.busy_us / 1000),
 	        (unsigned long)(span ? rec.busy_us * 100 / span : 0), rec.sound,
 	        (unsigned long)st.sound_frames, (unsigned long)st.silence, (unsigned long)st.cut,
 	        (unsigned long)(rec.mic ? fw89_audio_capture_dropped(rec.mic) : 0),
 	        (unsigned long)rec.mic_samples,
-	        (unsigned long)((rec.mic_last_us - rec.mic_first_us) / 1000u), (unsigned long)st.bytes, (unsigned long)st.fragments, ret);
+	        (unsigned long)((rec.mic_last_us - rec.mic_first_us) / 1000u), (unsigned long)st.bytes,
+	        (unsigned long)st.fragments, ret);
 	record_free();
 	return ret;
 }

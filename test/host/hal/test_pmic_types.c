@@ -158,8 +158,8 @@ static void run(uint8_t id) {
 
 	memset(regs, 0, sizeof(regs));
 	regs[D1094XX_IDENTIFICATION] = id;
-	regs[D1094XX_SUPPLY_MODE] = 0x04; /* the emulator's reset value: the stock writes 0x06 */
-	regs[D1094XX_SUPPLY_CONTROL_1] = 0x7F;
+	regs[D1094XX_SUPPLY_VOLTAGE_2] = 0x04; /* the emulator's reset value: the stock writes 0x06 */
+	regs[D1094XX_SUPPLY_VOLTAGE_1] = 0x7F;
 	nlog = 0;
 
 	EXPECT(hal_pmic_type() == HAL_PMIC_TYPE_NONE, "type before the read");
@@ -173,7 +173,7 @@ static void run(uint8_t id) {
 		EXPECT(ret == -ENOTSUP && nlog == 0, "id 0x%02x: SUPPLY_CONTROL_1 written", id);
 	} else {
 		EXPECT(ret == 0 && before == 0x7F, "SUPPLY_CONTROL_1 init %d", ret);
-		EXPECT(nlog == 1 && log_[0].reg == D1094XX_SUPPLY_CONTROL_1 &&
+		EXPECT(nlog == 1 && log_[0].reg == D1094XX_SUPPLY_VOLTAGE_1 &&
 		               log_[0].value == e->supply_control,
 		        "id 0x%02x: SUPPLY_CONTROL_1 0x%02x", id, log_[0].value);
 	}
@@ -181,8 +181,8 @@ static void run(uint8_t id) {
 	unsigned int at = nlog;
 	EXPECT(hal_pmic_rf_supplies_on() == 0, "rf");
 	EXPECT(nlog - at == 4, "rf: %u writes", nlog - at);
-	const uint8_t rf[4][2] = {{D1094XX_RF_VOLTAGE, e->rf1}, {D1094XX_RF_ENABLE, 0x01},
-	        {D1094XX_RF_VOLTAGE, e->rf2}, {D1094XX_RF_ENABLE, 0x03}};
+	const uint8_t rf[4][2] = {{D1094XX_SUPPLY_VOLTAGE_3, e->rf1}, {D1094XX_SUPPLY_ENABLE_3, 0x01},
+	        {D1094XX_SUPPLY_VOLTAGE_3, e->rf2}, {D1094XX_SUPPLY_ENABLE_3, 0x03}};
 	for (unsigned int i = 0; i < 4 && at + i < nlog; i++)
 		EXPECT(log_[at + i].reg == rf[i][0] && log_[at + i].value == rf[i][1],
 		        "id 0x%02x: rf write %u is 0x%02x = 0x%02x", id, i, log_[at + i].reg,
@@ -198,7 +198,7 @@ static void run(uint8_t id) {
 	at = nlog;
 	EXPECT(hal_pmic_audio_init() == 0, "audio init");
 	EXPECT(logged(at, D1094XX_SUPPLY_ENABLE_1, e->card_on), "id 0x%02x: SUPPLY_ENABLE_1 on", id);
-	EXPECT(logged(at, D1094XX_SUPPLY_MODE, 0x06), "SUPPLY_MODE");
+	EXPECT(logged(at, D1094XX_SUPPLY_VOLTAGE_2, 0x06), "SUPPLY_MODE");
 	/* A stock loudspeaker step of each board (pmic-stock-writes.md, AMPLIFIER_GAIN_4_5). */
 #if FW89_IMAGE_HAS_S75
 	const uint8_t step = 0x0F;
@@ -245,11 +245,11 @@ static void run(uint8_t id) {
 		bool rfv = v == e->rf1 || v == e->rf2;
 		bool card = v == e->card_off || v == e->card_on;
 
-		EXPECT(hal_pmic_allowed(id, D1094XX_SUPPLY_CONTROL_1, (uint8_t)v) == sc,
+		EXPECT(hal_pmic_allowed(id, D1094XX_SUPPLY_VOLTAGE_1, (uint8_t)v) == sc,
 		        "id 0x%02x: SUPPLY_CONTROL_1 0x%02x", id, v);
 		EXPECT(hal_pmic_allowed(id, D1094XX_LIGHT_CONTROL, (uint8_t)v) == light,
 		        "id 0x%02x: LIGHT_CONTROL 0x%02x", id, v);
-		EXPECT(hal_pmic_allowed(id, D1094XX_RF_VOLTAGE, (uint8_t)v) == rfv,
+		EXPECT(hal_pmic_allowed(id, D1094XX_SUPPLY_VOLTAGE_3, (uint8_t)v) == rfv,
 		        "id 0x%02x: RF_VOLTAGE 0x%02x", id, v);
 		EXPECT(hal_pmic_allowed(id, D1094XX_SUPPLY_ENABLE_1, (uint8_t)v) == card,
 		        "id 0x%02x: SUPPLY_ENABLE_1 0x%02x", id, v);

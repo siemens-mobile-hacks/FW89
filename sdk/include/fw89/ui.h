@@ -302,6 +302,32 @@ int fw89_copy_text(const char *text);
    Never use for secrets. Numeric fields, extensions and FAT names always use multi-tap. */
 fw89_screen *fw89_prose_push(fw89_app *app, const struct fw89_editor_def *def, void *ctx);
 
+/* --- Folder picker (SDK 0.55) ------------------------------------------------------------- */
+
+/*
+ * A screen that chooses a folder (doc/ui/README.md, "Folder picker"): the drives (the phone, and
+ * the card while it is in), then folders. Centre or Right opens a folder, Left or "Up one level"
+ * goes up, the left softkey chooses the folder shown, the right softkey cancels. A folder has a
+ * "New folder" row when new_folder is set (the multi-tap editor; the new folder opens).
+ */
+#define FW89_STRUCT_V_FOLDER_PICK 1
+struct fw89_folder_pick {
+	const char *title;  /* the header */
+	const char *start;  /* the folder shown first (a missing one: its drive); NULL: the drives */
+	const char *select; /* the left softkey in a folder; NULL for "Select" */
+	/* A first row above the drives ("Default"); NULL for none. Its value line is reset_sub. */
+	const char *reset, *reset_sub;
+	bool new_folder;
+	/* The folder chosen, or NULL for the reset row. Return true to close the picker, false to
+	   stay (after a toast or dialog of the app's). */
+	bool (*done)(fw89_screen *s, const char *path, void *ctx);
+};
+
+/* Pushes the picker onto app; ctx goes to done. NULL when out of memory. */
+fw89_screen *fw89_folder_pick(fw89_app *app, const struct fw89_folder_pick *def, void *ctx);
+/* "Memory card/Pictures" for "/card/Pictures": a path as the picker and Files show it. */
+void fw89_folder_display(char *buf, size_t len, const char *path);
+
 /* --- Terminal ----------------------------------------------------------------------------- */
 
 /*

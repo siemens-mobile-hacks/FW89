@@ -9,9 +9,12 @@ if(NOT TARGET fw89_codec_pvm4venc)
 	add_subdirectory("${_root}/third_party/codecs" "${CMAKE_CURRENT_BINARY_DIR}/codecs")
 endif()
 add_library(fw89_encode STATIC
+	src/avi.c
 	src/bmp.c
 	src/dct.c
+	src/exif.c
 	src/h264.c
+	src/ima.c
 	src/jpeg.c
 	src/m4v.c
 	src/mp4.c

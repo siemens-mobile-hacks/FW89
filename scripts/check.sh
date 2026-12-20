@@ -275,6 +275,9 @@ emu_tests() {
 	emu_test organizer 'el71 s75' '^(ui-bench|FAIL|PASS)' test/emu/uidemo.py --no-build --walk test/emu/organizer.walk
 	emu_test camera el71 '^(ui-bench|FAIL|PASS)' test/emu/uidemo.py --no-build --walk test/emu/camera.walk
 	emu_test camera-bridge s75 '^(ui-bench|FAIL|PASS)' test/emu/uidemo.py --no-build --walk test/emu/camera-bridge.walk
+	# The folder picker: Settings → Storage → Screenshots, a new folder on the phone chosen, and a
+	# screenshot (the switcher's *) that must land in it (fw89 card tree)
+	emu_test folder-pick 'el71 s75' '^(ui-bench|FAIL|PASS)' test/emu/uidemo.py --no-build --walk test/ui/folder-pick.walk
 	emu_test terminal 'el71 s75 s68' '^(ui-bench|FAIL|PASS)' \
 		test/emu/uidemo.py --no-build --walk test/ui/terminal.walk
 	# T4.4 SVC: NuttX's own SVCs (context switches) work, a foreign "svc #0x8001" panics in
@@ -371,6 +374,10 @@ emu_tests() {
 	# D70 CPU clock governor: 6.5 MHz residency on the idle screen, governor off/on, audiod's request
 	# while a sample plays (no underrun)
 	emu_test cpu 'el71 s75 s68' '^(idle|off|on|audio|FAIL|PASS)' test/emu/cpu_test.py --no-build
+	# D86 SCCU sleep, no data cable: the stock's sleeps traced, then FW89 camped, 5 min with the screen on
+	# and 10 min off, of phone time (residency, a sleep per paging period, own paging blocks, PMIC
+	# watchdog window, RTC against the system clock), a key ending a sleep
+	emu_test sccu-sleep 'el71 s75 s68' '^(stock|soak|residency|key|FAIL|PASS)' test/emu/sccu_sleep_test.py --no-build
 	# doc/power-wakeups.md: an idle, camped phone's timer wake-ups per owner over 60 s, screen on
 	# and off; only the stock's periodic work (the watchdog's check, the battery reading)
 	emu_test wakeups 'el71 s75 s68' '^(on|off|FAIL|PASS)' test/emu/wakeups_test.py --no-build --strict

@@ -334,8 +334,10 @@ Checks H1's fix (D47; [hw/timers.md](hw/timers.md) facts 9–11). Use kit step `
 
 1. `fw89 key-log`, then press every key once, END for 1.5 s and one key for about a second.
    Lines: `key-log: <ms> <type> <key> <role>` and `key-log: <ms> repeat <key> <role> <n>`
-   (`services/init/src/key_log.c:51-56`). The EL71 prints the bsp's names: `MUSIC` for the DIRECT
-   LINE key, `PTT` for the play/pause side key ([emu-gaps/2026-12-06-el71-board-names.md](emu-gaps/README.md#fixed-upstream)).
+   (`services/init/src/key_log.c:51-56`). The EL71 prints the bsp's names (since bsp ed6d39f,
+   [emu-gaps/2026-12-06-el71-board-names.md](emu-gaps/README.md#fixed-upstream)): `BROWSER
+   app_switcher` for the DIRECT LINE key, `MUSIC play_pause` for the front play/pause key and
+   `PLAY_PAUSE music` for the side push-to-talk key (D20, amended 2026-12-19).
    Check each role against the printed key labels (D20, D27).
 2. EL71 slider, with the log on: open it, then close it. Each move prints
    `key-log: <ms> slider <xx>` (`key_log.c:48`), the raw levels of pins 99 and 39. The emulator

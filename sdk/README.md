@@ -270,6 +270,9 @@ something, the major; `sdk/README.md` lists what each version added.
   manifest's `title=` record (also `fw89pkg.py elf` and `pkg --title`), an English name shown in
   every UI language in the phone's lists of apps and packages. Modules without one show their
   names.
+- **0.55** adds the folder picker, `fw89_folder_pick` and `fw89_folder_display` (`ui.h`,
+  doc/ui/README.md "Folder picker"), and the screenshot location, `fw89_screenshot_folder`,
+  `_chosen` and `_set` (`fs.h`), which Settings → Storage chooses with it.
 - **0.52** adds `fw89_copy_text` for the volatile prose clipboard and the panel flags
   `FW89_EL_COMPACT` and `FW89_EL_ACTIVE` for small selectable cells.
 - **0.51** adds `fw89_prose_push` for non-sensitive text, T9 settings and the personal

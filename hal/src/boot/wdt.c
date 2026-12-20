@@ -53,6 +53,7 @@ static uint32_t wadog_last_us HAL_SRAM_NOINIT;
 static uint32_t lease_until_us HAL_SRAM_NOINIT;
 static bool leased HAL_SRAM_NOINIT;
 static bool stopped HAL_SRAM_NOINIT;
+static bool served HAL_SRAM_NOINIT;
 
 /* Software-controlled output with bit 11 set, as the stock firmware drives it (fact 14). */
 #define WADOG_PIN_OUT (GPIO_PS_MANUAL | GPIO_DIR_OUT | BIT(11))
@@ -176,6 +177,7 @@ void hal_pmic_wdt_start(void) {
 	wadog_last_us = hal_stm_us();
 	leased = false;
 	stopped = false;
+	served = false;
 }
 
 /*
@@ -191,6 +193,7 @@ void hal_pmic_wdt_take_over(void) {
 	wadog_last_us = hal_stm_us();
 	leased = false;
 	stopped = false;
+	served = false;
 }
 
 static void toggle(uint32_t now) {
@@ -213,8 +216,46 @@ bool hal_pmic_wdt_poll(void) {
 	return done;
 }
 
+bool hal_pmic_wdt_serve(void) {
+	hal_irqstate_t irq = hal_irq_save();
+	uint32_t now = hal_stm_us();
+	bool done = false;
+
+	if (!stopped && leased && (int32_t)(now - lease_until_us) >= 0)
+		stopped = true;
+	if (!stopped && now - wadog_last_us >= HAL_PMIC_WDT_MIN_US) {
+		toggle(now);
+		served = done = true;
+	}
+	hal_irq_restore(irq);
+	return done;
+}
+
+bool hal_pmic_wdt_tick(void) {
+	return !served && hal_pmic_wdt_poll();
+}
+
+uint32_t hal_pmic_wdt_sleep_us(void) {
+	hal_irqstate_t irq = hal_irq_save();
+	uint32_t now = hal_stm_us();
+
+	if (!stopped && leased && (int32_t)(now - lease_until_us) >= 0)
+		stopped = true;
+	if (!stopped && now - wadog_last_us >= HAL_PMIC_WDT_MIN_US)
+		toggle(now);
+	uint32_t since = now - wadog_last_us;
+	int32_t lease = leased ? (int32_t)(lease_until_us - now) - (int32_t)HAL_PMIC_WDT_LEASE_MARGIN_US : INT32_MAX;
+	hal_irq_restore(irq);
+	if (stopped)
+		return UINT32_MAX;
+	uint32_t us = since < HAL_PMIC_WDT_MAX_US ? HAL_PMIC_WDT_MAX_US - since : 0;
+	if (lease <= 0)
+		return 0;
+	return (uint32_t)lease < us ? (uint32_t)lease : us;
+}
+
 HAL_RAMFUNC bool hal_pmic_wdt_poll_sram(void) {
-	uint32_t now = STM_TIM0;
+	uint32_t now = STM_TIM0 + hal_stm_offset_lo;
 
 	if (!stopped && leased && (int32_t)(now - lease_until_us) >= 0)
 		stopped = true;

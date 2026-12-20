@@ -301,7 +301,11 @@ and 2026-12-11:*
   the same key at [1,6], labelled DIRECT LINE, with the same stock key code (0x11; T3.3,
   `doc/hw/keypad.md`), so it is the switcher there too. Roles follow the stock key codes, so each
   role is the same key on both phones: MUSIC is [2,6], and play/pause is the side key that sends
-  the S75's play/pause code (the bsp's EL71 "PTT").
+  the S75's play/pause code (the bsp's EL71 "PTT"). *Amended by the owner, 2026-12-19:* "On EL71
+  swap Play Pause and push to talk key functions." On the EL71 the front key labelled
+  play/pause, [2,6] (the bsp's MUSIC, schematic MUSIC), now plays and pauses, and the side
+  push-to-talk key [2,10] (the bsp's PLAY_PAUSE, formerly PTT) is the music key; the S75, E71
+  and S68 are unchanged (`boards/el71.toml`; doc/hw/keypad.md fact 19).
 - **CJK text:** the owner can't judge its legibility. Keep the CJK fallback at the largest size
   that fits, and treat legibility as unverified.
 - **No `C` key:** Siemens phones have none. In text input the right softkey erases the character
@@ -464,7 +468,8 @@ from `doc/ui/tokens.json` so that a rework stays cheap.
 - **Delivery:** `/dev/keys` returns whole `struct input_event` records (time, type, key, role,
   value); each open file has its own 32-entry queue that drops its oldest event when full.
 - **Roles over names:** each board overlay maps roles to keys by the stock key codes, so a role
-  is the same physical key on both phones (D20).
+  is the same physical key on both phones (D20), except the EL71's play/pause and music keys,
+  swapped at the owner's request (D20, 2026-12-19).
 - **Slider:** reported as the raw levels of its two switches until it's known which level means
   open (T7.4 checks on hardware).
 
@@ -2697,11 +2702,14 @@ replace with our own code later".* An exception under D1, like the DSP stream (D
   hal_pmic_audio sequences are gone; the S75 headset curve is the S75 script's
   (audio-scripts.md, "FW89").
 
-## D86. The SCCU sleep as the stock does it: a new idle level, entered only with a frame count from every client (proposed)
+## D86. The SCCU sleep as the stock does it: a new idle level, entered only with a frame count from every client
 
 *Proposed by T4.3c, 2026-12-12, implementing the brief ([tasks/T4.3c-sccu-deep-sleep.md](tasks/T4.3c-sccu-deep-sleep.md));
-not accepted yet. Facts: [hw/clocks.md](hw/clocks.md), "SCCU sleep", facts 27–37. **Nothing of
-it is built:** T4.3c stopped at the camped case; resuming it is the owner's decision.*
+**accepted by the owner 2026-12-19: "On D86 match stock in everything".** Facts:
+[hw/clocks.md](hw/clocks.md), "SCCU sleep", facts 27–47. **Built 2026-12-19 (stage 2)** with the
+emulator that freezes the GSM timer (pmb887x-emu 902ba35e62): EL71, S75 and S68 sleep while
+camped, `test/emu/sccu_sleep_test.py`. The amendment below says what was built and what still
+differs from the stock, each with its reason.*
 
 - **A new idle level beside D70's,** below 6.5 MHz: `hal_clock_wait()`'s caller (platform/cpu)
   asks for it only when the policy allows the 6.5 MHz level, no DMA channel runs, and every
@@ -2743,6 +2751,91 @@ it is built:** T4.3c stopped at the camped case; resuming it is the owner's deci
      500 ms (watchdog.md), the stock serves every 2.2 s. The 500 ms renewal caps a sleep at about
      108 frames, still more than the 102-frame paging period, so nothing is lost while camped;
      only an idle phone without a cell would sleep longer with the stock's periods.
+
+**Amendment, 2026-12-19 (T4.3c stage 2; accepted with D86, "match stock in everything").** What
+was built, and each place where it still differs from the stock, with the reason:
+
+- **Built as above:** `hal_sccu_init()`, `hal_sccu_ref_start()`/`hal_sccu_ref_state()` and
+  `hal_sccu_sleep()` (hal/src/sccu, the routine in SRAM, one asm block with the stock's values),
+  the idle level in platform/cpu (`CPU_SCCU_SLEEP`, not on the SGOLD), layer 1 as the client
+  (siegsm's `gsm_l1_sleep_frames()`/`gsm_l1_slept()` through `l1hw_sleep_client()`), the tick
+  paused (os/: GPTU0's T2A stopped, started again with a whole period and its interrupt raised,
+  the missed ticks run by `tick_isr()`), `fw89 sleep [on|off]` and `cpu-info`'s `level=sccu`.
+- **The set-up (differs from the text, now as the stock):** SCU_CLC = 0x200 and SCCU_SLPCTRL =
+  HWACTDI first (clocks.md fact 42, which corrects fact 34); without them the reference never
+  completes and the sleep starts at the frame's end with the frame interrupt pending (fact 43).
+- **The screen on or off, as the stock: nothing deferred.** Until the services waited for events
+  (fw89-services-events, main a78636b7) FW89 deferred the OS timers with the screen off, a
+  FW89-only workaround (`cpu_sleep_defer()`, `CPU_SLEEP_DEFER_OS_TIMERS`), as their polls kept
+  every sleep under 8 frames. Removed 2026-12-19: the next OS timer always bounds a sleep, and
+  the phone sleeps with the screen on as well. A sleep that an OS timer ends a few frames before
+  the own paging block no longer sleeps over it (siegsm 9a6892d: the block closer than the
+  wake-up is received awake).
+- **The OS timer client, as the stock's "NUS-Tick"** (fact 30): a sleep ends two of the stock's
+  ticks (TDMA frames, 9.23 ms) before the first OS timer (`hal_os_sleep_budget_us()`; FW89 woke
+  at the timer itself before), and at the wake-up the missed ticks run and the timers due expire
+  (the stock adds the frames to its tick count).
+- **The paging and BCCH blocks in DRX, as the stock:** after the block's first burst and again
+  after its second, layer 1 asks the DSP whether it has decoded the block already, reads it then
+  and leaves the other bursts to the air; otherwise it receives all four (gsm-l1-dsp.md fact 61,
+  EL71 FUN_a0a6f770/FUN_a0a6f78a). The wake-up is the stock's: an empty frame, the RF
+  initialisation, then the block.
+  In the emulator FW89's DSP reports the block busy (status nibble 6) after the first burst
+  where the stock's has it decoded (4), and decoded after the second (8): FW89 receives two
+  bursts of each block, the stock one. Why is FW89's receive path (its camp gain and DSP words
+  0x88/0x89 differ from the stock's, gsm-l1.md fact 27), not the sleep.
+- **Differs: after the block** the stock sends BB_OFF and IDLE before it sleeps and measures the
+  neighbours at every other wake-up (fact 39, gsm-l1-dsp.md fact 61's trace); FW89 measures in the
+  three frames after every block and leaves the DSP in its receive state. Not yet changed: the
+  stock's order of the monitors and the BB_OFF in a wake-up that measures is not traced.
+- **Not in RAM-booted debug images** (`CPU_SCCU_SLEEP`, 2026-12-19): the EL71's has no SRAM left
+  for the sleep routine (24 bytes short of its boot stack with main of 2026-12-19). A RAM boot
+  comes over the boot box or a cable, with which the stock doesn't sleep either (fact 48); the
+  flash images and the RAM-booted release images sleep.
+- **The cable veto, as the stock:** no sleep while a data cable, a USB cable or a boot box is on
+  the connector (`accessory_uart_peer()`); the stock EL71 didn't sleep once in 160 s with any of
+  the three and slept 191 times without (clocks.md fact 48). The link needs nothing more then.
+- **The paging plan** also stands with AGCH-reserved blocks (BS_AG_BLKS_RES ≠ 0, TS 45.002) and in
+  limited service, where siegsm's plan had none: as the stock, whose S68 sleeps on the same
+  forbidden network in the emulator (89.9 % of 120 s).
+- **No stock counterpart, kept: NuttX's CPU-load count** (debug images), fed from the tick
+  interrupt (`CONFIG_SCHED_CPULOAD_EXTCLK`) instead of its own timer, which forbade every sleep.
+  The stock has no such count; this one only counts the sleep as idle time.
+- **No stock counterpart, kept: the PMIC watchdog's lease** (hal_pmic_wdt_lease(), 5 s, renewed
+  by the watchdog check every 2.2 s): FW89's hang protection (D34), which the stock doesn't have.
+  A lease that runs out stops the serving for good, and its renewal runs only after the wake-up,
+  so a sleep ends 200 ms before the lease would run out (HAL_PMIC_WDT_LEASE_MARGIN_US). The
+  stock's own limits (450 ms, 2.2 s) apply as well.
+- **Item 2 decided (owner delegated, 2026-12-19): measure, don't assume.** The sleep measures the
+  real time from the GSM timer (the frames slept, TDMOUT + 1, plus the TPU counter's difference,
+  fact 43) and adds to the time (hal/stm.h) only what the STM didn't count. Reasons: the stock
+  assumes the STM stops (fact 30), the emulator's does (fact 44), the phone's is unknown; this
+  is right whether it stops or not, and the hardware test in the task file says which.
+- **Item 3 decided (owner delegated, 2026-12-19): the PMIC watchdog as the stock serves it,
+  awake and across sleeps.** Before each sleep it is toggled if 450 ms have passed, and no sleep
+  goes past 2.2 s after the last toggle (`hal_pmic_wdt_sleep_us()`, fact 30). Awake, FW89's
+  watchdog check serves it every 2.18 s, at fixed deadlines, so that a toggle comes within 2.2 s
+  of the last with the wake-up's latency (`hal_pmic_wdt_serve()`, at least 450 ms after the last
+  toggle; watchdog.md facts 16–17), as the stock's 2.2 s service; the OS tick serves only until
+  the check's first toggle (the boot). Until 2026-12-19 the tick toggled every 1 s. Verified on all
+  three phones (fact 45, inside the emulator's 372–2954 ms window).
+- **Measured** (`test/emu/sccu_sleep_test.py`, the task file): FW89 sleeps once per paging
+  period with the screen off; residency against the stock's in the same run.
+- **The timing across sleeps, as the stock.** Each sleep's length comes from the 32 kHz clock,
+  so the phone's frame grid drifts from the cell's (clocks.md fact 46). The stock corrects it with
+  its downlink timing tracking, once per paging period from the block it reads (gsm-l1.md fact
+  26, clocks.md fact 47: FUN_a0a78b74, FUN_a0a78b9c, FUN_a0984810, A098489C); nothing of it is
+  specific to the sleep. FW89 uses siegsm's tracker of D137's line and counts the frames a sleep
+  skips towards its update (and the AFC loop's), so both still update once per paging period.
+  Without it every own paging block failed after about 840 sleeps; with it none fails in 30
+  minutes (EL71, S75, S68).
+- **On at boot** (decided 2026-12-19, owner: "do what is best"): the timing was the only reason to
+  keep it off. `fw89 sleep off` turns it off for a test or a hardware session. On a phone the
+  current and the STM are the owner's tests (the task file); a phone that turns off with the
+  screen off (the PMIC watchdog) would be the sign to turn it off again.
+
+Open for the owner: the hardware tests of the task file (current, and the STM across a sleep).
+The services' rework into event-driven ones (owner, 2026-12-19) is its own task.
 
 ## D87. Documents in Files (proposed)
 
@@ -5274,6 +5367,8 @@ display bridges and cannot use the direct CIF driver. See [camera hardware](hw/c
 
 Amended by D138 (2026-12-19): the buffer is not planar. The CIF writes the stock's format 2, 4:2:0 multiplexed by row pairs, and FW89 decodes it in software, full range, Cr first only for the OV9655. Stills no longer share the preview's buffer: each size has a buffer of its own while it is taken, and photos are JPEG at the size chosen in Settings. The driver moved to `third_party/siecamera`.
 
+Amended 2026-12-19 (the owner, with D138's amendment of that date): format 2 carries 8 Cb and 8 Cr per 16 pixels, not alternating 16-byte planes; the stripes of the first 1280 × 1024 stills came from reading it the other way. JPEG stills have Exif.
+
 ## D136. Flash map 5: no stock or crashlog region, one apps run per phone (amends D101, D111, D114, D124)
 
 *2026-12-19, owner: "Do it. Forget migration, we'll just reflash everything." Not yet on hardware.*
@@ -5452,6 +5547,11 @@ The stock's 160 × 120 is not offered (the owner, 2026-12-19). The preview stays
 
 *Amended 2026-12-19 (the owner: "siecamera should be limited to the driver, the codecs should be in fw89"):* siecamera keeps the CIF and sensor sessions, the geometry, the format-2 layout and its de-interleave into planar row pairs (`siecamera_image_pair`), the BGR preview rows and the raw dumps. The JPEG and BMP writers, the video encoders and the MP4 writer are FW89's, in `services/encode` (a library compiled as ARM code; a services library rather than lib/ because it also compiles minih264e, third-party code). The platform no longer encodes: `camera_picture` captures and lends the picture to a callback as row pairs, and the SDK's `fw89_camera_still` encodes it.
 
+*Amended 2026-12-19 (the owner: "Camera images look better but still have stripes now ... Also add EXIF to JPG"; "make sure we're using the registers from the latest pmb887x-dev bsp"):*
+
+- **Format, corrected.** Each 16-byte chroma burst is not one plane: per 16 pixels of a pair's second row the CIF writes 16 luma, then 8 Cb and 8 Cr. Reading a burst as 16 samples of one plane put Cb and Cr side by side in 16-column blocks, the green and magenta stripes of the 1280 × 1024 stills. The owner's pictures and the bsp's own CIF probes (`MBL420`, commit `dcbb44a`) agree ([camera hardware](hw/camera-stock.md), "What the CIF writes"). The MT9M111 sends Cb first (confirmed from the stills). siecamera's `siecamera_frame_pair` reads the corrected layout; the register values were right and are unchanged. siecamera names the CIF's registers as the bsp does (`src/cif_regs.h`), and the bsp submodule is at `dcbb44a`.
+- **Exif.** JPEG stills carry an APP1 Exif segment right after SOI, before the JFIF APP0 (Exif readers find it first; JFIF readers still find APP0): Make "Siemens", Model (the phone, "EL71"), Software "FW89 <version> <commit>", Orientation 1, 72 dpi, YCbCrPositioning centred, DateTime, DateTimeOriginal and DateTimeDigitized from the clock in the phone's time zone with OffsetTime, OffsetTimeOriginal and OffsetTimeDigitized from the time-zone setting, ExifVersion 0232, ComponentsConfiguration, FlashpixVersion, ColorSpace sRGB, PixelX/YDimension. The dates are left out while the clock is before 2001 (never set). No exposure, ISO, aperture or focal length (FW89 doesn't know them for these sensors), no GPS, no thumbnail. FW89's own writer (`services/encode/src/exif.c`, `enc_exif`, `enc_jpeg_exif`; `enc_jpeg` is unchanged and writes none) builds about 420 bytes in the encoder's output buffer, so no extra memory, in 90 µs on the emulated EL71 (`fw89 camera-bench still`; about 0.3-0.4 ms on the phone), against 180 ms for the smallest still's JPEG. BMPs carry no metadata.
+
 ## D139. Optional predictive input for prose
 
 FW89 uses the MIT editor and lookup logic from 7cmOS with independently licensed
@@ -5601,6 +5701,27 @@ Measured with PacketVideo's encoder and the 15 frames/s ceiling (`test/emu/camer
 
 Every 4th instead of every 2nd gains about 10 % at 176 × 144 and 10–15 % at 320 × 240 in the emulator; on the handset, where 176 × 144 is no longer held back by the ceiling, about 30 % (3.3–4.5 to 4.2–6.0 frames/s). Three runs in a row at both sizes passed with the 1 kHz tone in every file. The camera's own capture time per frame is still not in these numbers (doc/emu-gaps/2026-12-19-camera-cif.md); the preview's cost on the handset, and the frame rates with it, only the handset can confirm.
 
+*Amended 2026-12-19 (owner: "Let's offer MJPG in AVI as an option in Camera settings. Also in settings add save location which opens a directory picker.")* Camera → Settings has *Video format*, MPEG-4 (MP4) by default or Motion JPEG (AVI), and *Save location*.
+
+- **Container: AVI with the OpenDML index only** (`services/encode/src/avi.c`, MIT). Each stream has an `indx` super index (512 entries) and standard index chunks (`ix00`, `ix01`) of 1024 entries, reserved at full size at the start of each segment (900 video frames, 60 s) and filled in place at every sync point. The RIFF headers, `avih`, `strh` lengths, `dmlh` and the super indexes are rewritten at every sync point too (every 2 s, `FW89_RECORD_KEY_MS`), through the descriptor's `pwrite`; the header lives in RAM and only its changed fields are written. Past 1000 MiB the file goes on in `RIFF AVIX` parts, up to 4000 MiB (then `-EFBIG`). There is no `idx1`: it would have to be written at the end (lost on a crash) or reserved for an unknown length. Players without OpenDML support (AVI 1.0 only) lose the index of such a file; FFmpeg, VLC, Windows Media Player and mplayer read OpenDML.
+- **Pictures:** baseline JPEG 4:2:0 at quality 80 from `enc_jpeg`, with its own DHT in every frame and no Exif (`enc_jpeg` is unchanged). A frame that does not fit the coded-picture buffer is coded again at half the quality, down to 10.
+- **Sound: IMA ADPCM** (WAVE_FORMAT 0x0011), mono 8 kHz, 256-byte blocks of 505 samples, one block a chunk (32 kbit/s), from `services/encode/src/ima.c` (MIT). The owner ruled out AMR and uncompressed PCM. IMA ADPCM is decoded by every AVI player (Windows' own ACM codec included), costs almost nothing to encode and needs no library. AAC in AVI is not universally supported, and MP3 would need an encoder library (the permissive ones, Shine and the like, are slow fixed-point code), so neither was taken. **Owner decision:** IMA ADPCM, not AAC, is the sound of AVI recordings.
+- **Variable frame rate:** AVI has one constant frame rate, 15 frames/s (`FW89_RECORD_FPS`). A picture goes into the slot its start time rounds to; empty `00dc` chunks (size 0, not a key frame: "repeat the last picture") fill the slots up to the next one. A picture whose start and end round to the same slot is left out (`dropped` in the recorder's statistics). Picture and sound stay within half a frame (33 ms); the host test measures +3 to −31 ms.
+- **Crash safety:** a file cut anywhere holds valid headers and indexes up to the last sync point. FFmpeg (`check_rec.py`, cuts at 25 to 95 % and in 75 s files with several RIFF parts) plays every cut file to within about 2 s of the cut; it reports `overread` for a half-written last JPEG and goes on. VLC was not available here: from its documentation, it uses the OpenDML index when it is valid and offers to build an index by scanning when the file is broken (its "Damaged or incomplete AVI file" setting), so such a file plays up to the cut either way, not checked.
+- **RAM and image size:** the writer's state is 35 KB of the recorder's work memory and the JPEG coder a few KB, where PacketVideo's MPEG-4 coder takes 216 / 496 KB. FFmpeg in the image already had the AVI demuxer, the MJPEG decoder and parser and the IMA ADPCM decoder: the player needs nothing more, and its size does not change.
+- **Recordings** go to `VID_NNNN.avi`, numbered with the `.mp4` files of the same folder.
+
+Measured (`test/emu/camera_record_test.py`, test pattern, preview every 4th picture, debug EL71 image; handset 3–4 times slower, from the recorder's busy share):
+
+| Format | 176 × 144 emulator | 176 × 144 handset | 320 × 240 emulator | 320 × 240 handset | 6 s file, 176 × 144 / 320 × 240 |
+|---|---|---|---|---|---|
+| MPEG-4 (MP4) | 11.4 frames/s, busy 66 % | 4.3–5.7 | 6.6, busy 99 % | 1.7–2.2 | 32 / 62 KB |
+| Motion JPEG (AVI) | 10.6, busy 98 % | 2.7–3.6 | 4.0, busy 99 % | 1.0–1.3 | 503 / 552 KB |
+
+Motion JPEG costs more ARM time than PacketVideo's MPEG-4 on this scene (every picture is a full intra frame) and its files are 8–16 times larger. It is offered for compatibility (any player, frame-exact editing), not speed.
+
+- **Save location:** one folder for photos and videos, as the stock has one storage choice for both (doc/hw/camera-stock.md, "Video recording"). It is chosen in the folder picker (`fw89_folder_pick`, SDK 0.55, doc/ui/README.md "Folder picker"), which can make a new folder; *Default* keeps Pictures and Videos on the card while it is in, else on the phone. A chosen folder that is missing (deleted, or on the card while it is out) is not made again: the photo or video goes to the default folder and the Camera says *Folder missing*. Numbers go on per folder.
+
 ## D141. The battery level follows the battery: the stock's average and measurement, rested readings correct the offsets (amends D45)
 
 *2026-12-19, the fw89-battery-percent branch, an owner-approved bug task ("the shown percent
@@ -5643,3 +5764,59 @@ minute; discharge during a learning shows at the next rested minute or the next 
 kept lit with a heavy load at the end of its start's 2 minutes still reads high until it rests.
 Hardware has to confirm the screen's real sag on this image (under 20 mV in the owner's next start)
 and that a minute of screen-off is enough rest for the readings to stand for the rested voltage.
+
+## D-next. The SCCU sleep while layer 1 is off (proposed)
+
+*Proposed by T4.3c, 2026-12-19, for the owner's "Also plan deep sleep while GSM is off, stock
+doesn't have it" (2026-12-19). Plan only: nothing of it is built. Facts: [hw/clocks.md](hw/clocks.md)
+"SCCU sleep" (facts 27–45), [hw/watchdog.md](hw/watchdog.md).*
+
+With the radio off, transmit off without a cell, no SIM or no network, layer 1 is not a client
+(`cpu_sleep_client(NULL, NULL)`), so D86 never sleeps: the phone stays in D70's 6.5 MHz wait. The
+plan: a second sleep client in platform/cpu that stands in for layer 1 when layer 1 is off.
+
+- **Wake sources:** the OS's next timer (the "NUS-Tick" client, with the screen-off deferral of
+  D86 capped at a fixed period instead of a paging period), the PMIC watchdog (the "WADO" client,
+  2.2 s), keys (HWWAKEUP KPD_EN), the RTC alarm (RTC_EN), the SIM (SIM_EN), and the charger and
+  accessory interrupts through bit 16 (the emulator's ICU_EN) or the S75's EXT_EN.
+- **The frame count without a TPU schedule:** the SCCU counts TDMA frames on the 32 kHz crystal
+  (NQTZ, fact 34) and needs no layer-1 event, but fact 29's alignment (a 6.5 MHz wait ended by
+  TPU INT0) and fact 33's way out (the pre-wake-up, then a WFI for the TPU's frame interrupt)
+  need the TPU's frame interrupt. So the TPU's frame counter runs (as `hal_tpu` starts it for
+  layer 1) with no frame program and no RF: INT0 every frame, nothing else. The GSM clock then
+  runs between sleeps; during them HWACTDI stops it (fact 43).
+- **The 32 kHz reference** (fact 41) is measured against the GSM clock: once at boot with the TPU
+  started, and again when the temperature or the time since the last measurement asks (the stock
+  measures only while layer 1 synchronises; how often a phone needs it is unknown).
+- **How long one sleep can be:** the watchdog's 2.2 s (476 frames) bounds it, below the stock's
+  0x21D (fact 29) and far below the 0x2000 of the stock's mode 5 (fact 27). Longer would need the
+  PMIC watchdog's period changed (the emulator's PMIC doubles 2954 ms per step of POWER.WDT_TIME;
+  the stock never writes it, watchdog.md fact 12) or the watchdog off, which D34's hang protection
+  forbids.
+- **The stock never does this:** every step except the TPU running without layer 1 is the
+  stock's (fact 31's routine, fact 33's way out, fact 30's clients). The stock's mode 5 (fact 27:
+  every TPU interrupt masked, a sleep of up to 0x2000 frames) is the nearest stock path and is
+  not traced; it is checked first.
+
+**The time across long sleeps** (owner, 2026-12-19: "Yes", to be built with this decision; the
+stock does none of it):
+
+1. **Re-anchor the system time to the PMIC RTC regularly:** at most every few minutes, and at every
+   wake-up from a sleep longer than a set limit, so FW89's time can't drift further than the
+   RTC's own.
+2. **Correct the RTC itself:** estimate the 32 kHz crystal's error from the 26 MHz measurements
+   (the reference measurement of fact 41) and trim the RTC with the PMIC's calibration register if
+   it has one (not yet looked for); else apply the correction in software when re-anchoring.
+3. **Recalibrate the 32 kHz reference every 15 minutes** and whenever the temperature moves by
+   more than 5 °C (this replaces "when the temperature or the time asks" above).
+
+**Unproven, and how to prove it.** In the emulator: `fw89 radio off` (or `--sim none`) with the
+screen off; `fw89 sleep` counts sleeps, `--trace-io SCCU,TPU,GPIO` shows each sleep's TDMINI,
+UCSLP, the pre-wake-up and the TPU frame interrupt after it, the PM_WADOG gaps, and a key, an RTC
+alarm (the UI's alarm clock) and a charger plug (where the emulator models one, else an emu-gaps
+entry) each ending a sleep early (SLPSTP). The emulator's PMIC checks the watchdog window.
+Ghidra first: who sets the stock's modes 4 and 5, and with what frame counts. On the phone:
+battery current with the radio off (the stock doesn't sleep then, the owner says, so FW89's
+number stands alone), the RTC alarm and a charger plug waking the phone with the screen off, and
+no turn-off over an hour.
+

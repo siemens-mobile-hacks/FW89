@@ -165,6 +165,10 @@ foreach(board el71 s75)
 	add_test(NAME ui.settings.${board} COMMAND ${sname} --walk "${FW89_ROOT}/test/ui/settings.walk"
 		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix settings-
 		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
+	# The folder picker through Settings → Storage → Screenshots (test/ui/folder-pick.walk).
+	add_test(NAME ui.folder_pick.${board} COMMAND ${sname} --walk "${FW89_ROOT}/test/ui/folder-pick.walk"
+		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix folder-pick-
+		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
 	# *#06# in the dialler opens About with the IMEI (the runner's "imei" lines): host only.
 	add_test(NAME ui.imei.${board} COMMAND ${sname} --walk "${FW89_ROOT}/test/ui/imei.walk"
 		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix imei-
@@ -323,7 +327,7 @@ foreach(board el71 s75)
 		--root "${FW89_ROOT}" --out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix j2me-
 		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
 	set_tests_properties(ui.shell.${board} ui.idle.${board} ui.calls.${board}
-	                     ui.settings.${board} ui.cpu.${board} ui.browser.${board}
+	                     ui.settings.${board} ui.folder_pick.${board} ui.cpu.${board} ui.browser.${board}
 	                     ui.browser_https.${board} ui.browser_clock.${board} ui.pictures.${board}
 	                     ui.j2me.${board} ui.viewer.${board} ui.terminal.${board} ui.terminal_paths.${board}
 		PROPERTIES ENVIRONMENT
@@ -373,7 +377,8 @@ add_test(NAME ui.pixel_icons_check COMMAND "${FW89_PYTHON}" "${FW89_ROOT}/tools/
 add_test(NAME ui.glyphs_check COMMAND "${FW89_PYTHON}" "${FW89_ROOT}/tools/fonts/check_glyphs.py")
 
 add_executable(test_camera_photo test_camera_photo.c "${FW89_ROOT}/apps/camera/photo.c")
-target_include_directories(test_camera_photo PRIVATE "${FW89_ROOT}/apps/camera")
+target_include_directories(test_camera_photo PRIVATE "${FW89_ROOT}/apps/camera"
+	"${FW89_ROOT}/sdk/include")
 target_compile_options(test_camera_photo PRIVATE ${UI_WARNINGS} -UNDEBUG ${UI_SANITIZE})
 target_link_options(test_camera_photo PRIVATE ${UI_SANITIZE})
 add_test(NAME ui.camera_photo COMMAND test_camera_photo)

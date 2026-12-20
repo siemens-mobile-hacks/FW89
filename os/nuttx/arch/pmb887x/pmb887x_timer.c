@@ -22,7 +22,9 @@
 #include <nuttx/clock.h>
 #include <nuttx/irq.h>
 #include <nuttx/sched.h>
+#ifdef CONFIG_SCHED_WORKQUEUE
 #include <nuttx/wqueue.h>
+#endif
 
 #include <hal/os.h>
 #include <hal/stm.h>
@@ -37,7 +39,9 @@
 #include "chip.h"
 #include "tick_math.h"
 #include "wdog/wdog.h"
+#ifdef CONFIG_SCHED_WORKQUEUE
 #include "wqueue/wqueue.h"
+#endif
 
 #define TICK_SRC   6
 #define TICK_IRQ   VIC_GPTU0_SRC6_IRQ
@@ -57,7 +61,7 @@ _Static_assert(CONFIG_USEC_PER_TICK * 2 < HAL_PMIC_WDT_MAX_US - HAL_PMIC_WDT_PER
         "the tick must serve the PMIC watchdog often enough");
 
 static uint64_t next_tick_us;
-static uint32_t tick_irqs, ticks;
+static uint32_t tick_irqs, ticks, tick_reload;
 
 #define WAKE_OWNERS 48
 static struct {
@@ -70,6 +74,7 @@ static struct {
 
 static void wake_owner(const struct wdog_s *w, uintptr_t *key, char *name, size_t size) {
 	struct tcb_s *t = (struct tcb_s *)(uintptr_t)w->arg;
+#ifdef CONFIG_SCHED_WORKQUEUE
 	if (w->func == work_timer_expired) {
 		struct kwork_wqueue_s *wq = (struct kwork_wqueue_s *)(uintptr_t)w->arg;
 		uintptr_t worker = list_is_empty(&wq->pending)
@@ -77,7 +82,10 @@ static void wake_owner(const struct wdog_s *w, uintptr_t *key, char *name, size_
 		        : (uintptr_t)list_first_entry(&wq->pending, struct work_s, node)->worker;
 		*key = worker | 1u;
 		snprintf(name, size, "w:%08lx", (unsigned long)worker);
-	} else if (t && &t->waitdog == w && (t->flags & TCB_FLAG_TTYPE_MASK) == TCB_FLAG_TTYPE_PTHREAD) {
+		return;
+	}
+#endif
+	if (t && &t->waitdog == w && (t->flags & TCB_FLAG_TTYPE_MASK) == TCB_FLAG_TTYPE_PTHREAD) {
 		*key = (uintptr_t)t | 2u;
 		snprintf(name, size, "%.10s:p:%08lx", get_task_name(t),
 		        (unsigned long)(uintptr_t)t->entry.pthread);
@@ -149,7 +157,7 @@ static int tick_isr(int irq, void *context, void *arg) {
 	UNUSED(arg);
 
 	GPTU_SRC(GPTU0, TICK_SRC) = MOD_SRC_CLRR | MOD_SRC_SRE;
-	hal_pmic_wdt_poll();
+	hal_pmic_wdt_tick();
 	pmb887x_fiq_report();
 	tick_irqs++;
 	uint32_t due = tick_due(hal_stm_us64(), &next_tick_us, CONFIG_USEC_PER_TICK);
@@ -224,6 +232,7 @@ void up_timer_initialize(void) {
 		syslog(LOG_INFO, "tick: GPTU0 %u Hz against the STM\n", (unsigned int)hz);
 	}
 	uint32_t reload = 0u - tick_counts(hz, CONFIG_USEC_PER_TICK);
+	tick_reload = reload;
 
 	GPTU_T012RUN(GPTU0) = GPTU_T012RUN_T2ACLRR | GPTU_T012RUN_T2BCLRR;
 	GPTU_T012RUN(GPTU0) = 0;
@@ -241,6 +250,57 @@ void up_timer_initialize(void) {
 #ifdef CONFIG_FW89_WATCHDOG
 	hal_pmic_wdt_lease(WATCHDOG_BOOT_LEASE_MS * 1000u);
 #endif
+}
+
+/* The NuttX timers are wdogs, ordered by the tick they expire at; the tick that runs them is due
+   at next_tick_us, the ones after it a tick period apart. */
+#define OS_SLEEP_MARGIN_US (2u * 4615u)
+
+uint32_t hal_os_sleep_budget_us(void) {
+	if (list_is_empty(&g_wdactivelist))
+		return UINT32_MAX;
+	int64_t ahead = (int64_t)(wd_next_expire() - clock_systime_ticks());
+	if (ahead <= 0)
+		return 0;
+	uint64_t due = next_tick_us + (uint64_t)(ahead - 1) * CONFIG_USEC_PER_TICK;
+	uint64_t now = hal_stm_us64();
+	/* The stock's "NUS-Tick" client ends a sleep two of its ticks, TDMA frames, before the first
+	   OS timer (doc/hw/clocks.md fact 30). */
+	if (due <= now + OS_SLEEP_MARGIN_US)
+		return 0;
+	due -= OS_SLEEP_MARGIN_US;
+	return due - now > UINT32_MAX ? UINT32_MAX : (uint32_t)(due - now);
+}
+
+/* A task's own timeout (a sleep, a timed wait) is the wdog in its TCB, with the TCB as the
+   argument: the task's name, a pthread's (which carry their task's) with its start routine. */
+void hal_os_sleep_limit(char *out, size_t size) {
+	if (list_is_empty(&g_wdactivelist)) {
+		snprintf(out, size, "-");
+		return;
+	}
+	struct wdog_s *w = list_first_entry(&g_wdactivelist, struct wdog_s, node);
+	struct tcb_s *t = (struct tcb_s *)(uintptr_t)w->arg;
+	if (t && &t->waitdog == w && (t->flags & TCB_FLAG_TTYPE_MASK) == TCB_FLAG_TTYPE_PTHREAD)
+		snprintf(out, size, "%.6s:%lx", get_task_name(t), (unsigned long)(uintptr_t)t->entry.pthread);
+	else if (t && &t->waitdog == w)
+		snprintf(out, size, "%s", get_task_name(t));
+	else
+		snprintf(out, size, "%lx", (unsigned long)(uintptr_t)w->func);
+}
+
+/* The tick paused across the sleep (D86, the owner's choice of 2026-12-12): its interrupt would
+   end the sleep early. */
+void hal_os_sleep_enter(void) {
+	GPTU_T012RUN(GPTU0) = GPTU_T012RUN_T2ACLRR;
+}
+
+/* Started again with a whole period, and its interrupt raised now: the time jumped by the sleep
+   (hal/stm.h), so tick_isr() runs every tick that came due. */
+void hal_os_sleep_exit(void) {
+	GPTU_T2(GPTU0) = tick_reload;
+	GPTU_T012RUN(GPTU0) = GPTU_T012RUN_T2ASETR;
+	GPTU_SRC(GPTU0, TICK_SRC) = MOD_SRC_SETR | MOD_SRC_SRE;
 }
 
 void up_udelay(useconds_t microseconds) {

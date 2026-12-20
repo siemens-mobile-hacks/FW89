@@ -106,6 +106,9 @@ bool cpu_load(const struct cpu_snapshot *a, const struct cpu_snapshot *b, struct
 		waiting += w;
 		khz_us += w * level_khz[i];
 	}
+	if (b->sleep_us < a->sleep_us)
+		return false;
+	waiting += b->sleep_us - a->sleep_us;
 	if (waiting > elapsed)
 		waiting = elapsed;
 	uint64_t running = elapsed - waiting;

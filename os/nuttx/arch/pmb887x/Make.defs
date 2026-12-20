@@ -33,7 +33,7 @@ VPATH += $(FW89_SRC)/hal/src/dma
 VPATH += $(FW89_SRC)/hal/src/gpio $(FW89_SRC)/hal/src/keypad $(FW89_SRC)/hal/src/cfi
 VPATH += $(FW89_SRC)/hal/src/dsp $(FW89_SRC)/hal/src/pmic $(FW89_SRC)/hal/src/mmci
 VPATH += $(FW89_SRC)/hal/src/rtc $(FW89_SRC)/hal/src/adc $(FW89_SRC)/hal/src/w2182
-VPATH += $(FW89_SRC)/hal/src/tpu $(FW89_SRC)/hal/src/rf $(FW89_SRC)/hal/src/afc
+VPATH += $(FW89_SRC)/hal/src/tpu $(FW89_SRC)/hal/src/rf $(FW89_SRC)/hal/src/afc $(FW89_SRC)/hal/src/sccu
 VPATH += $(FW89_SRC)/hal/src/sim $(FW89_SRC)/hal/src/jazelle $(FW89_SRC)/siegsm/platform/sim
 VPATH += $(FW89_SRC)/platform/display $(FW89_SRC)/platform/input $(FW89_SRC)/platform/flashmap
 VPATH += $(FW89_SRC)/platform/dsp $(FW89_SRC)/platform/pmic $(FW89_SRC)/platform/sd
@@ -129,7 +129,7 @@ CHIP_CSRCS += ssh.c
 endif
 endif
 HAL_CSRCS += dsp.c pmic_audio.c mmci.c pmic.c pmic_charger.c rtc.c adc.c w2182_chip.c w2182_seq.c
-HAL_CSRCS += tpu.c rf.c rf_bright.c afc.c sim.c jazelle.c jazelle_vm.c jazelle_selftest.c
+HAL_CSRCS += tpu.c sccu.c rf.c rf_bright.c afc.c sim.c jazelle.c jazelle_vm.c jazelle_selftest.c
 HAL_CSRCS += pmic_type.c pmic_crash_beep.c pmic_ringin.c pmic_charge_tick.c dma.c
 CHIP_CSRCS += $(HAL_CSRCS)
 # The SIM card's protocol on hal/sim's line (platform/sim), and SieGSM's port for it and for

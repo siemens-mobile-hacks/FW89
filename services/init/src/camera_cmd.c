@@ -273,6 +273,18 @@ static int bench_cmd(int argc, char *argv[]) {
 		return -ENOMEM;
 	}
 	int ret = 0;
+	static const struct enc_exif exif = {
+	        "Siemens", "EL71", "FW89 camera-bench", 2026, 12, 19, 12, 0, 0, true, 0};
+	if (section(argc, argv, "still")) {
+		uint8_t seg[ENC_EXIF_MAX];
+		size_t n = 0;
+		uint64_t start = now_us();
+		for (unsigned i = 0; i < 1000; i++)
+			n = enc_exif(&exif, 1280, 1024, seg, sizeof(seg));
+		uint64_t ns = now_us() - start;
+		printf("camera-bench: Exif %lu bytes, %lu.%03lu us each (1000 runs)\n", (unsigned long)n,
+		        (unsigned long)(ns / 1000), (unsigned long)(ns % 1000));
+	}
 	for (unsigned i = 0; !ret && section(argc, argv, "still") && i < CAMERA_SIZES; i++) {
 		const struct camera_size *s = &camera_sizes[i];
 		struct siecamera_geometry g;
@@ -286,7 +298,7 @@ static int bench_cmd(int argc, char *argv[]) {
 		size_t work_size = enc_jpeg_work(&r.p), bytes = 0;
 		void *work = malloc(work_size);
 		uint64_t start = now_us();
-		ret = work && pair_work ? enc_jpeg(&r.p, 80, count, &bytes, work) : -ENOMEM;
+		ret = work && pair_work ? enc_jpeg_exif(&r.p, 80, &exif, count, &bytes, work) : -ENOMEM;
 		uint64_t jpeg = now_us() - start;
 		free(work);
 		free(pair_work);
@@ -326,14 +338,16 @@ static int bench_cmd(int argc, char *argv[]) {
 	return ret;
 }
 
-/* "fw89 camera-record SECONDS [SIZE] [test|camera] [PREVIEW]": a recording to
-   /card/Videos/VID_NNNN.mp4 (or /data/Videos) through the Camera's pipeline, from the camera or
-   the test pattern, with the BGR preview every PREVIEW-th picture (0, the default: none). */
+/* "fw89 camera-record SECONDS [SIZE] [test|camera] [PREVIEW] [mp4|avi]": a recording to
+   /card/Videos/VID_NNNN.mp4 or .avi (or /data/Videos) through the Camera's pipeline, from the
+   camera or the test pattern, with the BGR preview every PREVIEW-th picture (0, the default:
+   none); avi: Motion JPEG and IMA ADPCM (FW89_RECORD_AVI). */
 static int record_cmd(int argc, char *argv[]) {
 	unsigned seconds = argc > 1 ? (unsigned)strtoul(argv[1], NULL, 0) : 5;
 	unsigned size = argc > 2 ? (unsigned)strtoul(argv[2], NULL, 0) : 0;
 	bool test = argc > 3 && !strcmp(argv[3], "test");
 	unsigned every = argc > 4 ? (unsigned)strtoul(argv[4], NULL, 0) : 0;
+	bool avi = argc > 5 && !strcmp(argv[5], "avi");
 	uint8_t *bgr = every ? malloc(FW89_CAMERA_BYTES) : NULL;
 	if (every && !bgr) {
 		printf("camera-record: FAIL no memory\n");
@@ -345,7 +359,7 @@ static int record_cmd(int argc, char *argv[]) {
 	for (unsigned d = 0; d < 2 && fd < 0; d++) {
 		mkdir(dirs[d], 0777);
 		for (unsigned i = 1; i < 10000; i++) {
-			snprintf(path, sizeof(path), "%s/VID_%04u.mp4", dirs[d], i);
+			snprintf(path, sizeof(path), "%s/VID_%04u.%s", dirs[d], i, avi ? "avi" : "mp4");
 			fd = open(path, O_CREAT | O_EXCL | O_WRONLY, 0666);
 			if (fd >= 0 || errno != EEXIST)
 				break;
@@ -359,8 +373,8 @@ static int record_cmd(int argc, char *argv[]) {
 		return fd;
 	}
 	bool camera = !test && !fw89_camera_open();
-	int ret = test || camera ? fw89_camera_record_start(size, fd, test ? FW89_RECORD_TEST : 0)
-	                         : -ENODEV;
+	unsigned flags = (test ? FW89_RECORD_TEST : 0) | (avi ? FW89_RECORD_AVI : 0);
+	int ret = test || camera ? fw89_camera_record_start(size, fd, flags) : -ENODEV;
 	uint64_t start = now_us();
 	for (unsigned frame = 0; !ret && now_us() - start < seconds * 1000000ull; frame++)
 		ret = fw89_camera_record_frame(every && frame % every == 0 ? bgr : NULL);

@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /* services/encode's JPEG and BMP writers on camera frames (siecamera's format 2 through
    siecamera_image_pair), for check_jpeg.py; enc_m4v_work's estimate of PacketVideo's heap. */
+#define _GNU_SOURCE /* memmem */
 #include <assert.h>
 #include <errno.h>
 #include <stdio.h>
@@ -33,15 +34,16 @@ static void write_format2(uint8_t *out, unsigned w, unsigned h, bool cr_first) {
 		for (unsigned x = 0; x < w; x++)
 			o[x] = scene_y(x, 2 * p, w, h);
 		o += w;
-		for (unsigned x = 0; x < w; x += 32, o += 64)
-			for (unsigned i = 0; i < 16; i++) {
+		for (unsigned x = 0; x < w; x += 16, o += 32) {
+			for (unsigned i = 0; i < 16; i++)
+				o[i] = scene_y(x + i, 2 * p + 1, w, h);
+			for (unsigned i = 0; i < 8; i++) {
 				uint8_t cb = scene_cb(x + 2 * i, 2 * p + 1, w, h);
 				uint8_t cr = scene_cr(x + 2 * i, 2 * p + 1, w, h);
-				o[i] = scene_y(x + i, 2 * p + 1, w, h);
 				o[16 + i] = cr_first ? cr : cb;
-				o[32 + i] = scene_y(x + 16 + i, 2 * p + 1, w, h);
-				o[48 + i] = cr_first ? cb : cr;
+				o[24 + i] = cr_first ? cb : cr;
 			}
+		}
 	}
 }
 
@@ -98,6 +100,71 @@ static void write_reference(const char *path, const struct siecamera_image *im) 
 	fclose(f);
 }
 
+struct mem {
+	uint8_t *data;
+	size_t len, cap;
+	unsigned writes;
+};
+
+static int mem_write(void *ctx, const void *data, size_t n) {
+	struct mem *m = ctx;
+	assert(n && m->len + n <= m->cap);
+	memcpy(m->data + m->len, data, n);
+	m->len += n;
+	m->writes++;
+	return 0;
+}
+
+static const struct enc_exif exif_example = {
+        "Siemens", "EL71", "FW89 0.1.0-dev 0000000", 2026, 12, 19, 21, 7, 5, true, -360};
+
+/* The segment's framing and what is left out; the fields themselves are checked by check_jpeg.py
+   (Pillow, exiftool) on exif-*.jpg. */
+static void test_exif(const char *dir) {
+	uint8_t seg[ENC_EXIF_MAX];
+	size_t n = enc_exif(&exif_example, 1280, 1024, seg, sizeof(seg));
+	assert(n > 200 && n <= sizeof(seg) && seg[0] == 0xff && seg[1] == 0xe1);
+	assert((size_t)(seg[2] << 8 | seg[3]) == n - 2 && !memcmp(seg + 4, "Exif\0\0II*\0", 10));
+	assert(!enc_exif(&exif_example, 1280, 1024, seg, n - 1));
+	assert(!enc_exif(&exif_example, 1280, 1024, seg, 10));
+	struct enc_exif bare = {NULL, "", NULL, 0, 0, 0, 0, 0, 0, true, 60};
+	size_t m = enc_exif(&bare, 2, 2, seg, sizeof(seg));
+	assert(m && m < n && !memmem(seg, m, "0000:", 5) && !memmem(seg, m, "+01:00", 6));
+	char longest[41];
+	memset(longest, 'x', 40);
+	longest[40] = '\0';
+	struct enc_exif big = exif_example;
+	big.make = big.model = big.software = longest;
+	assert(enc_exif(&big, 1280, 1024, seg, ENC_EXIF_MAX));
+	char huge[300];
+	memset(huge, 'x', sizeof(huge) - 1);
+	huge[sizeof(huge) - 1] = '\0';
+	big.make = big.model = huge;
+
+	uint8_t *buf = malloc(320 * 240 * 3 / 2);
+	write_format2(buf, 320, 240, false);
+	struct siecamera_image im = {{buf, 320, 240, false}, false, 0, 0, 320, 240};
+	struct pic pic = picture(&im);
+	pic.p.ctx = &pic;
+	void *work = malloc(enc_jpeg_work(&pic.p));
+	struct mem plain = {malloc(1 << 20), 0, 1 << 20, 0}, with = {malloc(1 << 20), 0, 1 << 20, 0};
+	assert(!enc_jpeg(&pic.p, 90, mem_write, &plain, work));
+	assert(!enc_jpeg_exif(&pic.p, 90, &exif_example, mem_write, &with, work));
+	assert(enc_jpeg_exif(&pic.p, 90, &big, mem_write, &with, work) == -EINVAL);
+	n = enc_exif(&exif_example, 320, 240, seg, sizeof(seg));
+	/* SOI, APP1, then the same stream as without it. */
+	assert(with.len == plain.len + n && !memcmp(with.data + 2, seg, n));
+	assert(!memcmp(with.data + 2 + n, plain.data + 2, plain.len - 2));
+	char path[512];
+	snprintf(path, sizeof(path), "%s/exif-320x240.jpg", dir);
+	FILE *f = fopen(path, "wb");
+	assert(f && fwrite(with.data, 1, with.len, f) == with.len);
+	fclose(f);
+	snprintf(path, sizeof(path), "%s/exif-320x240.ppm", dir);
+	write_reference(path, &im);
+	free(plain.data), free(with.data), free(work), free(buf);
+}
+
 static void test_jpeg(const char *dir) {
 	static const struct {
 		const char *name;
@@ -134,21 +201,6 @@ static void test_jpeg(const char *dir) {
 		free(work);
 		free(buf);
 	}
-}
-
-struct mem {
-	uint8_t *data;
-	size_t len, cap;
-	unsigned writes;
-};
-
-static int mem_write(void *ctx, const void *data, size_t n) {
-	struct mem *m = ctx;
-	assert(n && m->len + n <= m->cap);
-	memcpy(m->data + m->len, data, n);
-	m->len += n;
-	m->writes++;
-	return 0;
 }
 
 static uint32_t get32(const uint8_t *p) {
@@ -260,6 +312,7 @@ int main(int argc, char **argv) {
 	assert(argc > 1);
 	test_m4v_sizes();
 	test_jpeg(argv[1]);
+	test_exif(argv[1]);
 	test_bmp(argv[1]);
 	printf("encode tests passed\n");
 	return 0;

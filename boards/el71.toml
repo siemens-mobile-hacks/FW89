@@ -168,12 +168,14 @@ left = "NAV_LEFT"
 right = "NAV_RIGHT"
 end = "END_CALL"
 send = "SEND"
-# Roles follow the stock codes, so both phones use the same key for each (D20; doc/hw/keypad.md
-# facts 17-19): the DIRECT LINE key [1,6] (the bsp's BROWSER, stock code 0x11, the S75's
-# OPERATOR/BROWSER key), MUSIC [2,6], and the side key [2,10] with the S75's play/pause code.
+# The app switcher follows the stock codes (D20; doc/hw/keypad.md facts 17-19): the DIRECT LINE
+# key [1,6] (the bsp's BROWSER, stock code 0x11, the S75's OPERATOR/BROWSER key). Play/pause and
+# music are swapped against the stock codes (D20, owner 2026-12-19): the front play/pause key
+# [2,6] (the bsp's MUSIC) plays and pauses, the side push-to-talk key [2,10] (the bsp's
+# PLAY_PAUSE, formerly PTT, the S75's play/pause code) is the music key.
 app_switcher = "BROWSER"
-music = "MUSIC"
-play_pause = "PLAY_PAUSE"
+music = "PLAY_PAUSE"
+play_pause = "MUSIC"
 volume_up = "VOLUME_UP"
 volume_down = "VOLUME_DOWN"
 camera = "CAMERA"

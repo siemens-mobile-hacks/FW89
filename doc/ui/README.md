@@ -83,11 +83,13 @@ tokens (the scaled CJK caption face is generated from it).
 - **No `C` key (D20):** Siemens phones have none, so nothing in the UI depends on one.
 - **Running apps (D20):** see [Running apps and the switcher](#running-apps-and-the-switcher).
   BROWSER (S75) and PTT (EL71) open the switcher in the page. On the phones the switcher is key
-  [1,6] on both (DIRECT LINE on the EL71) and the EL71's side key "PTT" is play/pause (D20,
-  amended after T3.3); the firmware maps roles from `boards/<board>.toml`.
+  [1,6] on both (DIRECT LINE on the EL71). On the EL71 the front play/pause key [2,6] is
+  PLAY_PAUSE and the side push-to-talk key [2,10] is MUSIC (D20, amended 2026-12-19; until then
+  the other way round, by the stock codes); the firmware maps roles from `boards/<board>.toml`.
 - **Media keys work everywhere,** also while the keypad is locked: volume (with an overlay),
   PLAY_PAUSE and the headset button (short: play/pause, hold: next track). Outside the player a
-  toast confirms play/pause. MUSIC (both phones) opens Now playing in the Music app and goes
+  toast confirms play/pause. MUSIC (both phones; the push-to-talk key on the EL71) opens Now
+  playing in the Music app and goes
   back on the second press. CAMERA does nothing in v1. **Send** opens the dialler on the idle
   screen and answers an incoming call ([Calls](#calls)).
 - **Keypad lock:** hold `#` on the idle screen, or auto-lock after the set time (off by default;
@@ -144,6 +146,11 @@ The three v1 apps are Music, Files and Settings. The idle screen and the main me
     screen's card can't be closed (`#` does nothing there). A line with `#` boxed, as in the
     editor's key hints, says "to stop" (on the S75 in place of the app's current screen); the
     idle screen's card has none.
+  - `*`: a screenshot of the screen the switcher was opened over, saved and the switcher closed
+    (owner, 2026-12-19: the switcher says so). The hint line has `*` boxed and "screenshot"
+    ("снимок") after the `#` hint, on every card and under "No apps running" (on the compact
+    screens with the narrow gap, so both fit 132 px); the SGOLD shell, without screenshots,
+    has none.
   - Right softkey, or END held: back. A short END does nothing.
   - With no app running, it shows "No apps running" (no lone idle card).
 - **Matches XTask:** the order, the idle card, the cursor, the switcher key again and the red
@@ -215,9 +222,18 @@ Other lists remaining launchable apps, including About and the SIM menu when ava
 File viewers open from Files. The signal bars or airplane icon sit at the far left of
 the status bar. The Bluetooth symbol uses the accent colour when PAN is connected.
 
+Camera → Settings (left softkey): Resolution, Quality, File format, Video size and Video format
+(MPEG-4 (MP4), the default, or Motion JPEG (AVI); D140) where video is available, and Save
+location: *Default* (Pictures and Videos on the card while it is in, else on the phone) or a
+folder chosen in the [folder picker](#folder-picker), which can make one. Photos and videos go to
+the same folder. A chosen folder that is missing: the default, and *Folder missing* after the
+photo or the recording.
+
 On the S75, Camera opens from key 4 or the camera key. Capture is unavailable
-until FW89 supports the W2182 camera bridge. Quality and File format can be saved
-now. The S68 has no camera and leaves this position empty.
+until FW89 supports the W2182 camera bridge. Quality, File format and Save location can be saved
+now. The S68 has no camera and leaves this position empty. On the EL71 and E71 a JPEG photo
+records in its Exif the phone ("Siemens EL71"), FW89's version and when it was taken, in the
+phone's time zone (D138); a BMP records nothing.
 
 ### Speed dial
 
@@ -239,8 +255,10 @@ also works with no running apps. It always captures the screen from before
 opening the switcher, regardless of the highlighted card. Back discards the
 temporary copy. System prompts and the keypad lock block the shortcut.
 
-The worker saves a full-resolution lossless PNG in `/card/Screenshots` when
-a card is mounted, otherwise in `/data/Screenshots`. The name includes the
+The worker saves a full-resolution lossless PNG in the folder chosen in Settings → Storage →
+Screenshots (`fw89_screenshot_folder`), by default `/card/Screenshots` when
+a card is mounted, otherwise `/data/Screenshots`. A chosen folder that is missing: the default,
+and the toast says so (*Folder missing: saved to Screenshots*). The name includes the
 local date, minute and a sequence number. The file appears after the write
 finishes. The encoder compresses one row at a time. File size depends on the screen content.
 
@@ -248,9 +266,10 @@ finishes. The encoder compresses one row at a time. File size depends on the scr
 
 Other → Gallery is a preinstalled, removable package. It searches Pictures,
 DCIM, Images and Screenshots on the phone and mounted card, including two
-levels of subfolders. The newest 512 pictures appear first, nine per page.
+levels of subfolders, and the screenshot folder chosen in Settings. The newest 512 pictures appear
+first, nine per page.
 A + after the total indicates a partial list. Options filters the list to
-Photos (Pictures and DCIM) or Screenshots. Choose Refresh to pick up new files.
+Photos (Pictures and DCIM) or Screenshots (Screenshots and the chosen screenshot folder). Choose Refresh to pick up new files.
 
 Use the arrow keys to browse and centre to open the selection in Pictures.
 Back returns to the same position. Removing Pictures leaves the thumbnail
@@ -494,6 +513,20 @@ EL71's, as facts from its firmware (the addresses are below, under *Letters*).
   (`\ / : * ? " < > |`). Saving refuses an empty name and a name already in the folder,
   ignoring case.
 
+### Folder picker
+
+`fw89_folder_pick` (`ui/sdk/folder_pick.c`, SDK 0.55) is the SDK's screen for choosing a folder,
+for any app: Settings → Storage → Screenshots and the Camera's *Save location* use it. Files'
+own copy-to picker stays as it is (it walks Cache, Config and the read-only volumes' rules too).
+
+| Id | Screen | Keys |
+|---|---|---|
+| `folder-pick` | The caller's title; the path line (*Choose a drive*, or the folder as *Phone/A/B*). Drives: an optional reset row (*Default*, with what it means below it), Phone with its free space, Memory card while one is in. A folder: *Up one level*, *New folder* (if the caller offers it), its sub-folders by name (hidden ones left out). It opens in the folder in use; one that is missing opens at what is left of it | Centre/Right: open; Left: up. Left softkey (in a folder): *Select*, this folder. Right softkey: Cancel. *New folder* opens the multi-tap editor (FAT names; the phone's name limit); the new folder opens, ready to be chosen. A card taken out or a folder removed meanwhile: the picker goes back to the drives or the nearest folder left |
+
+`fw89_folder_display` gives a path as the picker shows it (*Phone/A*, *Memory card/DCIM*).
+Goldens `folder-pick-*` (`test/ui/folder-pick.walk`, host and emulator; in the emulator it makes
+a folder, chooses it for screenshots and takes one).
+
 ### Pictures
 
 The viewer Files opens pictures in (`apps/pictures`, D76; not in the main menu): JPEG, PNG,
@@ -607,7 +640,7 @@ The MIDlet suites and CLDC programs (`apps/j2me`, D61; doc/java.md). The walk is
 | `date`, `time` | Field editors: the focused field is in the accent colour with carets above and below; the weekday follows the date | Up/Down change, Left/Right move between fields, digits type a field; the right softkey is *Clear* while digits are being typed (erases the last one) and *Back* otherwise; left softkey or centre sets |
 | `language` | Interface: English, Русский (switches at once). Tags without encoding: Latin-1 or Windows-1251 (mediad's legacy-encoding setting) | centre chooses |
 | `keypad-lock` | Lock automatically: Never, after 30 s, 1, 2 or 5 min; EL71 only: "Lock on close" for the slider | centre chooses |
-| `storage` | Phone memory and Memory card (phones with a slot): free space with a usage bar; Rescan music (mediad); Erase drives on installed images (D96): a full-screen question, Next, then # erases. While it erases, formats and checks: *Erasing storage. Keep power connected.*, a progress bar, *Erasing 12 of 157 blocks* and, once three blocks have been timed, the time left from their average (*About 3 min left*, *Less than a minute left*), then *Formatting…* and *Checking…*, updated every 250 ms (`ui/port/sgold_format.c`, `erase_eta.c`); the screen stays lit at the normal level meanwhile (powerd's inhibit), and the done or failed screen times out as usual. The S66's setup at start uses the same screens. While a drive's last format was interrupted (D125), a *Finish format* row asks about it again: the same full-screen question the UI shows once a boot when it is up, *The last format of drive /cache was interrupted, e.g. by a power loss. It is read-only for now. Formatting makes it usable but erases whatever it holds.*, Format or Not now; Format shows *Formatting…*, then *Drive /cache is formatted and ready to use.* (or that it could not) and OK | centre on Rescan, Erase drives or Finish format |
+| `storage` | Phone memory and Memory card (phones with a slot): free space with a usage bar; Rescan music (mediad); Screenshots: where screenshots go, *Default* or the folder, chosen in the [folder picker](#folder-picker) (*Default* there: Screenshots on the card or the phone); Erase drives on installed images (D96): a full-screen question, Next, then # erases. While it erases, formats and checks: *Erasing storage. Keep power connected.*, a progress bar, *Erasing 12 of 157 blocks* and, once three blocks have been timed, the time left from their average (*About 3 min left*, *Less than a minute left*), then *Formatting…* and *Checking…*, updated every 250 ms (`ui/port/sgold_format.c`, `erase_eta.c`); the screen stays lit at the normal level meanwhile (powerd's inhibit), and the done or failed screen times out as usual. The S66's setup at start uses the same screens. While a drive's last format was interrupted (D125), a *Finish format* row asks about it again: the same full-screen question the UI shows once a boot when it is up, *The last format of drive /cache was interrupted, e.g. by a power loss. It is read-only for now. Formatting makes it usable but erases whatever it holds.*, Format or Not now; Format shows *Formatting…*, then *Drive /cache is formatted and ready to use.* (or that it could not) and OK | centre on Rescan, Screenshots, Erase drives or Finish format |
 | `processor` | Top speed: 208 MHz "Fastest (default)", 104 MHz "Saves battery" or 52 MHz "Saves the most" (D65: the running clock's cap, `FW89_SYS_CPU_MAX_MHZ`; applied at once and at every start); the list row shows "Up to N MHz". SGOLD phones (flash and RAM boot) list 208 "Fastest", 104 "Default", 52 "Saves battery" and 26 MHz "Saves the most", 104 being the default; 208 is an entry like the others, with no warning. On S66 RAM, Processor is row 4 and the choice lasts until power-off. Holding `*` while switching on starts that one boot at 104 MHz on every phone (`cpu: * held at power-on, 104 MHz this boot`); the saved choice stays and applies again at the next start, and the held `*` is no key press until released | centre chooses |
 | `reset` | Settings' dialog: every setting back to its default; files, music and the time stay. A toast confirms | left softkey resets |
 | `about` | Logo, version; device (EL71 or S75, PMB8876), hardware ID, build (date and commit), free space on both drives, Battery › (voltage and level), Licenses ›. An app of its own (`apps/about`), opened from Settings | scroll |
