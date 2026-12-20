@@ -188,3 +188,37 @@ if(FW89_CODECS_ARM)
 endif()
 set_target_properties(fw89_codec_voaacenc PROPERTIES C_STANDARD 99 C_EXTENSIONS ON)
 fw89_codec_target(fw89_codec_voaacenc)
+
+# --- PacketVideo MPEG-4 Part 2 / H.263 encoder (the Camera's recordings, D140) -----------------
+# C++ as upstream (Android.bp: BX_RC); ARM builds take its ARMv5E inline assembly as the PV
+# decoders do (PV_ARM_GCC_V5). Its malloc and free (and calloc, which GCC makes of a malloc and
+# a memset) become services/encode's, which hand out the caller's work memory: the archive's
+# references are renamed after the build (objcopy), so the sources and the C++ library headers
+# stay as they are. The API header has C linkage.
+set(_d "${FW89_CODECS_DIR}/pvm4venc")
+file(GLOB _pvm4venc_src CONFIGURE_DEPENDS "${_d}/src/*.cpp")
+add_library(fw89_codec_pvm4venc STATIC ${_pvm4venc_src})
+target_include_directories(fw89_codec_pvm4venc PUBLIC "${_d}/include" PRIVATE "${_d}/src")
+target_compile_definitions(fw89_codec_pvm4venc PRIVATE BX_RC)
+find_program(FW89_OBJCOPY NAMES ${CMAKE_OBJCOPY} objcopy REQUIRED)
+add_custom_command(TARGET fw89_codec_pvm4venc POST_BUILD
+	COMMAND "${FW89_OBJCOPY}" --redefine-sym malloc=enc_m4v_pv_malloc
+		--redefine-sym free=enc_m4v_pv_free --redefine-sym calloc=enc_m4v_pv_calloc
+		$<TARGET_FILE:fw89_codec_pvm4venc>
+	VERBATIM)
+target_compile_options(fw89_codec_pvm4venc PRIVATE
+	$<$<COMPILE_LANGUAGE:CXX>:-fno-exceptions -fno-rtti -fno-threadsafe-statics>)
+if(FW89_CODECS_ARM)
+	target_compile_definitions(fw89_codec_pvm4venc PRIVATE PV_ARM_GCC_V5)
+endif()
+# log, sqrt and pow in its rate control and fast matching statistics.
+if(NOT FW89_CODECS_ARM)
+	target_link_libraries(fw89_codec_pvm4venc PUBLIC m)
+endif()
+set_target_properties(fw89_codec_pvm4venc PROPERTIES CXX_STANDARD 17 CXX_EXTENSIONS ON)
+fw89_codec_target(fw89_codec_pvm4venc)
+# BitstreamSavePartial shifts its word by 32 when the stream is byte aligned (0 on ARM; the
+# saved word is not used then), as PV AAC does elsewhere.
+if(FW89_CODEC_SANITIZE)
+	target_compile_options(fw89_codec_pvm4venc PRIVATE -fno-sanitize=shift-exponent)
+endif()

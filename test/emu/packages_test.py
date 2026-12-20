@@ -36,7 +36,9 @@ First, with the SDK's examples in /data/pkg (--rw, so what the phone writes stay
 Second, a new core: the flash is made again with counter.elf, shout.pkg89 and hot.elf put in by
 the kit's tool linked against another core (every export moved, another core id), as a core
 update leaves them. The phone relinks them on its first start (each runs) and Settings → Apps
-uninstalls counter while it runs (closing it first; its confirmation: apps-uninstall.png). Last the kit's packages for this core, in flash the phone writes only with
+lists them by their friendly names, else their names (goldens/packages-apps-list.png), and
+uninstalls counter while it runs (closing it first; its confirmation, which names it "Counter":
+goldens/packages-apps-uninstall.png). Last the kit's packages for this core, in flash the phone writes only with
 the flasher on the EL71: the terminal uninstalls them (tombstones). No assertion and no unclaimed fault in any boot; each boot's serial log is
 kept as build/check/packages-<board>/serial-{first,cut,new-core}.log.
 
@@ -86,13 +88,21 @@ def same_below_status(shot, golden):
         return a.convert('RGB').crop(box).tobytes() == b.convert('RGB').crop(box).tobytes()
 
 
+def golden_ok(emu, name, shot, golden, update):
+    """Screenshot SHOT, written to GOLDEN with UPDATE, the same below the status bar."""
+    shot_ok = emu('shot', name, shot)
+    if shot_ok and update:
+        shutil.copyfile(shot, golden)
+    return shot_ok and same_below_status(shot, golden)
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument('--board', required=True, choices=('el71', 's75', 's68'))
     p.add_argument('--name', help='emulator instance (default: packages-<board>)')
     p.add_argument('--no-build', action='store_true', help='use the existing image')
     p.add_argument('--update-goldens', action='store_true',
-                   help='write the install screen\'s screenshot as its golden')
+                   help='write the screenshots compared below as their goldens')
     a = p.parse_args()
     board, name = a.board, a.name or f'packages-{a.board}'
     out = ROOT / 'build/check' / f'packages-{board}'
@@ -487,9 +497,18 @@ def main():
             check(send('fw89 apps manage', r'apps: OK', 5) and
                   send('fw89 ui-state', r'ui-state: .*apps/packages', 5),
                   'Settings → Apps lists the packages')
+            check(golden_ok(emu, name, out / 'apps-list.png',
+                            ROOT / f'test/emu/{board}/goldens/packages-apps-list.png',
+                            a.update_goldens),
+                  'Settings → Apps shows the friendly names (Counter, Shout), else the name '
+                  '(goldens/packages-apps-list.png, below the status bar)')
             send('fw89 apps show counter', r'apps: OK', 5)
             key('soft_left', 1)
-            emu('shot', name, out / 'apps-uninstall.png')
+            check(golden_ok(emu, name, out / 'apps-uninstall.png',
+                            ROOT / f'test/emu/{board}/goldens/packages-apps-uninstall.png',
+                            a.update_goldens),
+                  'the confirmation names the package by its friendly name '
+                  '(goldens/packages-apps-uninstall.png, below the status bar)')
             key('soft_left', 2)
             check(wait(r'store: counter uninstalled', start, 15) and
                   wait(r'ui: closing counter for the store', start, 1),

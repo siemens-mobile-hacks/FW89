@@ -6,10 +6,11 @@
   fw89pkg.py cc --sdk DIR [GCC ARGS...]      arm-none-eabi-gcc with those flags
   fw89pkg.py elf --sdk DIR -o OUT.elf [--name N --version V --kind console|ui|library
                  --entry SYM --stack BYTES --requires P[>=V] --lib LIB.elf --hot LIST --thumb
-                 --firmware] INPUTS...
+                 --firmware --title TEXT --title-lang LANG=TEXT] INPUTS...
                                              a relocatable module (ld -r) from objects and
                                              archives, with its manifest and imports
-  fw89pkg.py pkg -o OUT.pkg89 --name N --version V [--res NAME=FILE] ELF...
+  fw89pkg.py pkg -o OUT.pkg89 --name N --version V [--res NAME=FILE] [--title TEXT
+                 --title-lang LANG=TEXT] ELF...
                                              a package: a zip of modules and resources
   fw89pkg.py info FILE                       a module's or package's manifest, imports, exports
   fw89pkg.py hot --samples FILE --elf ELF [--budget BYTES] [--module M.elf] [-o LIST]
@@ -24,6 +25,11 @@ fw89/package.h), .fw89.exports (a library's exports) and .fw89.imports (for each
 imports, the name and its provider: "core" or a library). Only the entry point and the exports
 stay global. The manifest comes from the sources (FW89_CONSOLE, FW89_UI_APP, FW89_LIBRARY) or,
 for sources without one, from the options.
+
+A module or package may have a friendly name for the phone's lists: "title" and one "title.LANG"
+per other language (FW89_TITLE, FW89_TITLE_IN, or --title and --title-lang). The phone shows the
+one of its language, else "title", else the name. A package's is its main module's (its first
+program or app, else its first module): pkg --title puts it there and into the package manifest.
 """
 import argparse
 import fnmatch
@@ -52,6 +58,8 @@ KINDS = ('console', 'ui', 'library')
 RELOCS = {'NONE', 'ABS32', 'TARGET1', 'REL32', 'PC24', 'CALL', 'JUMP24', 'THM_CALL', 'V4BX'}
 STACK_MIN, STACK_MAX, STACK_DEFAULT = 4096, 1 << 20, 16384
 PACKAGE_FORMAT = '1'
+TITLE_KEY = re.compile(r'^title(\.[a-z]{2})?$')
+TITLE_MAX = 95  # bytes of UTF-8: about 45 Cyrillic letters
 
 
 class Error(Exception):
@@ -111,12 +119,42 @@ def manifest_of(module):
     return elf32.records(sec.data) if sec else []
 
 
+def check_title(key, value, where):
+    if not TITLE_KEY.match(key):
+        raise Error(f'{where}: "{key}" is not title or title.LANG (two letters, a-z)')
+    if not value or len(value.encode()) > TITLE_MAX or any(ord(c) < 32 for c in value) or \
+            value != value.strip():
+        raise Error(f'{where}: {key} "{value}" must be 1-{TITLE_MAX} bytes of text on one line')
+
+
+def title_records(title, langs, where):
+    """The records of --title and --title-lang LANG=TEXT."""
+    recs = [('title', title)] if title is not None else []
+    for spec in langs:
+        lang, sep, text = spec.partition('=')
+        if not sep:
+            raise Error(f'--title-lang "{spec}": LANG=TEXT')
+        recs.append((f'title.{lang}', text))
+    if recs and title is None:
+        raise Error('--title-lang goes with --title, the name in any other language')
+    for key, value in recs:
+        check_title(key, value, where)
+    return recs
+
+
+def titles_of(man):
+    return sorted(((k, v) for k, v in man.items() if k.startswith('title')),
+                  key=lambda kv: (kv[0] != 'title', kv[0]))
+
+
 def check_manifest(recs, where):
     """The manifest as a dict (requires as a list); raises Error for a bad one."""
     out = {'requires': []}
     for key, value in recs:
         if key == 'requires':
             out['requires'].append(parse_requires(value))
+        elif key.startswith('title') and key in out:
+            raise Error(f'{where}: manifest has "{key}" twice (FW89_TITLE or --title once)')
         elif key in out:
             raise Error(f'{where}: manifest has "{key}" twice (one FW89_CONSOLE, FW89_UI_APP or '
                         'FW89_LIBRARY per module)')
@@ -139,6 +177,10 @@ def check_manifest(recs, where):
                 not STACK_MIN <= int(out['stack']) <= STACK_MAX:
             raise Error(f'{where}: stack "{out["stack"]}" must be a console program\'s, '
                         f'{STACK_MIN}-{STACK_MAX} bytes')
+    for key, value in titles_of(out):
+        check_title(key, value, where)
+    if any(k != 'title' for k, _ in titles_of(out)) and 'title' not in out:
+        raise Error(f'{where}: a title in another language needs "title" too')
     for item in out.get('abi', '').split(',') if out.get('abi') else []:
         name, sep, version = item.partition(':')
         if not sep or not name.startswith('fw89_') or not version.isdigit():
@@ -341,6 +383,7 @@ def build_elf(args):
                  if (p, v) not in man['requires']]
         if args.firmware:
             extra.append(('firmware', '1'))
+        extra += title_records(args.title, args.title_lang, 'module')
         extra_bin = b''.join(f'{k}={v}\0'.encode() for k, v in extra)
         sec = module.section('.fw89.manifest')
         (tmp / 'manifest.bin').write_bytes(sec.data + extra_bin)
@@ -389,22 +432,47 @@ def package_manifest(data):
     return out
 
 
+def retitle(data, titles):
+    """The module DATA with TITLES in place of its own title records."""
+    recs = [(k, v) for k, v in manifest_of(elf32.Elf(data)) if not k.startswith('title')]
+    with tempfile.TemporaryDirectory() as t:
+        tmp = Path(t)
+        (tmp / 'in.elf').write_bytes(data)
+        (tmp / 'manifest.bin').write_bytes(b''.join(f'{k}={v}\0'.encode()
+                                                    for k, v in recs + titles))
+        run(tool('objcopy'), '--update-section', f'.fw89.manifest={tmp / "manifest.bin"}',
+            tmp / 'in.elf', tmp / 'out.elf')
+        out = (tmp / 'out.elf').read_bytes()
+    check_manifest(manifest_of(elf32.Elf(out)), 'module')
+    return out
+
+
 def build_pkg(args):
     if not NAME.match(args.name):
         raise Error(f'package name "{args.name}" must be 1-31 of a-z 0-9 . _ -')
     parse_version(args.version)
+    titles = title_records(args.title, args.title_lang, 'package')
     lines = [f'fw89-package={PACKAGE_FORMAT}', f'name={args.name}', f'version={args.version}']
-    members = []
+    modules = []
     names = set()
     for path in args.elfs:
-        module = elf32.Elf(Path(path).read_bytes())
-        man, _, _ = describe(module)
+        data = Path(path).read_bytes()
+        man, _, _ = describe(elf32.Elf(data))
         if man['name'] in names:
             raise Error(f'two modules named {man["name"]}')
         names.add(man['name'])
+        modules.append([man, data])
+    main = next((m for m in modules if m[0]['kind'] != 'library'), modules[0] if modules else None)
+    if main and titles:
+        main[1] = retitle(main[1], titles)
+    elif main:
+        titles = titles_of(main[0])
+    lines += [f'{k}={v}' for k, v in titles]
+    members = []
+    for man, data in modules:
         member = f'{man["name"]}.elf'
         lines.append(f'elf={member}')
-        members.append((member, Path(path).read_bytes()))
+        members.append((member, data))
     for spec in args.res:
         name, sep, src = spec.partition('=')
         if not sep or name.startswith('/') or '..' in name.split('/') or not name:
@@ -428,6 +496,8 @@ def info(args):
         with zipfile.ZipFile(io.BytesIO(data)) as z:
             man = package_manifest(z.read('manifest'))
             print(f'package {man["name"]} {man["version"]}')
+            for key, value in titles_of(man):
+                print(f'  {key}: {value}')
             for member in man['elf']:
                 print(f'  {member}:')
                 show(elf32.Elf(z.read(member)), '    ')
@@ -442,6 +512,8 @@ def show(module, indent):
     for key in ('name', 'version', 'kind', 'entry', 'stack', 'sdk'):
         if key in man:
             print(f'{indent}{key}: {man[key]}')
+    for key, value in titles_of(man):
+        print(f'{indent}{key}: {value}')
     for p, v in man['requires']:
         print(f'{indent}requires: {p}' + (f' >= {v}' if v else ''))
     by = {}
@@ -557,12 +629,17 @@ def main(argv=None):
     sp.add_argument('--firmware', action='store_true',
                     help="FW89's own package: may import the firmware-only names (D131)")
     sp.add_argument('--no-reloc-check', action='store_true', help=argparse.SUPPRESS)
+    sp.add_argument('--title', help='the friendly name shown on the phone')
+    sp.add_argument('--title-lang', action='append', default=[], metavar='LANG=TEXT',
+                    help='the friendly name in language LANG (ru)')
     sp.add_argument('inputs', nargs='+', type=Path)
     sp = sub.add_parser('pkg')
     sp.add_argument('-o', '--output', required=True)
     sp.add_argument('--name', required=True)
     sp.add_argument('--version', required=True)
     sp.add_argument('--res', action='append', default=[])
+    sp.add_argument('--title', help="the friendly name, into the main module's manifest")
+    sp.add_argument('--title-lang', action='append', default=[], metavar='LANG=TEXT')
     sp.add_argument('elfs', nargs='+')
     sp = sub.add_parser('info')
     sp.add_argument('file')

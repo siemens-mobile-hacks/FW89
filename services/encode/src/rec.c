@@ -112,10 +112,11 @@ int enc_rec_picture(struct enc_rec *r, const struct enc_picture *im, uint64_t t_
 	bool key = !r->st.pictures || t_us - r->last_key >= (uint64_t)r->c.key_ms * 1000u;
 	int slot = r->pending == 0 ? 1 : 0;
 	unsigned qp = r->c.qp;
+	struct enc_m4v_stats vs;
 	long n;
 	for (;;) {
 		n = enc_m4v_vop(r->m4v, im, (uint32_t)((t_us - r->t0) / 1000u), key, qp,
-		        r->vop[slot], r->vop_cap, NULL);
+		        r->vop[slot], r->vop_cap, &vs);
 		if (n != -ENOSPC || qp == 31)
 			break;
 		r->st.retries++;
@@ -123,6 +124,7 @@ int enc_rec_picture(struct enc_rec *r, const struct enc_picture *im, uint64_t t_
 	}
 	if (n < 0)
 		return (int)n;
+	key = vs.key; /* a VOP coded again after -ENOSPC is an I-VOP */
 	uint64_t now = ticks(r, t_us);
 	int ret = write_pending(r, now);
 	if (ret)
