@@ -185,6 +185,16 @@ static void jpeg_size(unsigned *w, unsigned *h) {
 
 static uint8_t bgr[CAMERA_BGR_BYTES];
 
+static int lend_video(
+        void *ctx, unsigned width, unsigned height, camera_pair_fn pair, void *pair_ctx) {
+	uint8_t y0[176], y1[176], cb[88], cr[88];
+	for (unsigned p = 0; p < height / 2; p++)
+		pair(pair_ctx, p, y0, y1, cb, cr);
+	((unsigned *)ctx)[0] = width;
+	((unsigned *)ctx)[1] = height;
+	return 0;
+}
+
 int main(void) {
 	board.phone = FW89_PHONE_S75;
 	assert(camera_open() == -ENODEV && !con3);
@@ -255,6 +265,17 @@ int main(void) {
 	assert(!camera_dump(2, collect, NULL));
 	assert(!memcmp(file, SIECAMERA_DUMP_MAGIC, 8) && file[8] == 0x40 && file[9] == 1);
 	assert(file[13] == 9 && file_size > 115200 && live == 1);
+	/* The stock's recording row, raw in format 4. */
+	file_size = 0;
+	assert(!camera_dump(CAMERA_SIZES, collect, NULL) && file[12] == 4 && live == 1);
+	assert(file_size > 176 * 144 * 3 / 2 && file_size < 115200);
+	assert(camera_dump(CAMERA_SIZES + 1, collect, NULL) == -EINVAL);
+
+	/* A video frame: the preview's centre lent at the recording's size, and the preview. */
+	unsigned lent[2] = {0, 0};
+	assert(!camera_video_frame(176, 144, lend_video, lent, bgr) && lent[0] == 176 &&
+	        lent[1] == 144);
+	assert(camera_video_frame(176, 145, lend_video, lent, bgr) == -EINVAL);
 
 	/* The CIF's error, a frame that never comes, an abort. */
 	frame_ready = false;

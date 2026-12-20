@@ -1,7 +1,8 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * "fw89 camera-dump [SIZE]": one raw frame of a still size's CIF mode (0 1280x1024, 1 640x480,
- * 2 320x240 (default), 3 160x120, 4 240x320) with the CIF's and the sensor's registers, to
+ * 2 320x240 (default), 3 240x320; 4: the stock's recording row, 176x144 in the CIF's format 4,
+ * whose layout is unknown) with the CIF's and the sensor's registers, to
  * /card/fw89var/camera/ (or /data/fw89var/camera/ without a card); third_party/siecamera's
  * tools/siecamera_raw.py renders it. Works while the Camera is open.
  * "fw89 camera-bench": encode time of every still size from a synthetic frame, of a video GOP
@@ -51,8 +52,11 @@ static int dump_create(unsigned size, char *path, size_t len) {
 		mkdir(roots[r], 0777);
 		mkdir(dir, 0777);
 		for (unsigned i = 1; i < 1000; i++) {
-			snprintf(path, len, "%s/dump-%03u-%ux%u.raw", dir, i, camera_sizes[size].width,
-			        camera_sizes[size].height);
+			if (size == CAMERA_SIZES)
+				snprintf(path, len, "%s/dump-%03u-176x144-f4.raw", dir, i);
+			else
+				snprintf(path, len, "%s/dump-%03u-%ux%u.raw", dir, i, camera_sizes[size].width,
+				        camera_sizes[size].height);
 			fd = open(path, O_CREAT | O_EXCL | O_WRONLY, 0666);
 			if (fd >= 0 || errno != EEXIST)
 				break;
@@ -65,8 +69,8 @@ static int dump_create(unsigned size, char *path, size_t len) {
 
 static int dump_cmd(int argc, char *argv[]) {
 	unsigned size = argc > 1 ? (unsigned)strtoul(argv[1], NULL, 0) : 2;
-	if (size >= CAMERA_SIZES) {
-		printf("camera-dump: FAIL size 0..%u\n", CAMERA_SIZES - 1);
+	if (size > CAMERA_SIZES) {
+		printf("camera-dump: FAIL size 0..%u\n", CAMERA_SIZES);
 		return -EINVAL;
 	}
 	char path[96];

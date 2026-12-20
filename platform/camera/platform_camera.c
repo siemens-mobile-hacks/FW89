@@ -201,14 +201,16 @@ int camera_picture(unsigned size, camera_picture_fn fn, void *ctx) {
 }
 
 int camera_dump(unsigned size, camera_write_fn write, void *ctx) {
-	if (size >= CAMERA_SIZES || !write)
+	if (size > CAMERA_SIZES || !write)
 		return -EINVAL;
+	/* Past the still sizes: the stock's recording row, format 4. */
+	unsigned mode = size == CAMERA_SIZES ? 3 : camera_sizes[size].mode;
 	enter();
 	bool own = !users;
 	int ret = own ? session_up() : 0;
 	if (!ret) {
 		struct siecamera_geometry g;
-		mode_geometry(camera_sizes[size].mode, &g);
+		mode_geometry(mode, &g);
 		uint8_t *frame = NULL;
 		ret = capture(&g, &frame);
 		if (!ret) {

@@ -24,7 +24,8 @@ int fw89_camera_size(unsigned index, unsigned *width, unsigned *height);
 int fw89_camera_still(unsigned index, enum fw89_camera_format format, unsigned quality, int fd);
 /* Ends the frame or still in progress with -ECANCELED, and later ones until the close. */
 void fw89_camera_abort(void);
-/* A raw frame of size index's CIF mode with the register state (siecamera SCAMRAW1). */
+/* A raw frame of size index's CIF mode with the register state (siecamera SCAMRAW1); index 4:
+   the stock's recording row, 176x144 in the CIF's format 4 (layout unknown). */
 int fw89_camera_dump(unsigned index, int fd);
 
 /*
