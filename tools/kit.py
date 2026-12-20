@@ -48,9 +48,9 @@ sys.path.insert(0, str(ROOT / 'tools'))
 import apps_image  # noqa: E402
 BOARDS = ('el71', 'e71', 's75', 's68', 's66')
 CARD_BOARDS = ('el71', 's75')
-RAM_TEST_BOARDS = ('el71', 's75', 's68')
-# The E71 is flashed, never RAM booted (the owner, 2026-12-18): no RAM payload for it.
-RAM_BOARDS = ('el71', 's75', 's68', 's66')
+# E71 is flash-only. S66 has a RAM payload but uses its own launcher.
+RAM89_BOARDS = ('el71', 's75', 's68')
+RAM_BOARDS = (*RAM89_BOARDS, 's66')
 # The flash installs: each image, its phones (the first one's base is --base, the rest --also).
 FLASH_IMAGES = {'sgold2-240x320': ('e71', 'el71'), 'sgold2-132x176': ('s75', 's68'),
                 'sgold-132x176': ('s66',)}
@@ -234,7 +234,7 @@ def tests(board, kit, out, env, sdcard=True):
         return [('s66-full', [py, 'test/emu/sgold_full.py', '--board', board,
                               '--no-build', '--name', 'kit-s66-full'])]
     t = [(f'{board}-ram', [py, 'test/emu/ramboot_test.py', '--board', board, '--payload', 'fw89',
-                           '--no-build', '--name', f'kit-{board}-ram'])] if board in RAM_TEST_BOARDS else []
+                           '--no-build', '--name', f'kit-{board}-ram'])] if board in RAM89_BOARDS else []
     if sdcard and board in CARD_BOARDS:
         flash = out / f'{board}-card-base.bin'
         if not flash.exists():
@@ -302,7 +302,7 @@ def build_loader(kit, out, logs, env):
 
 def install_loader(kit, loader, boards):
     """Only switch the current full FW89 payloads, keeping the kit's port and speed options."""
-    boards = [b for b in boards if b != 's66' and (kit / f'{b}.sh').is_file()]
+    boards = [b for b in boards if b in RAM89_BOARDS and (kit / f'{b}.sh').is_file()]
     if not boards:
         return
     scripts = {}
@@ -454,9 +454,12 @@ def main():
             base(env, b)
 
     loader = None
-    if not (a.emu_only or a.flasher_only) and any(b != 's66' for b in boards):
+    if not (a.emu_only or a.flasher_only) and any(b in RAM89_BOARDS for b in boards):
         loader = build_loader(kit, out, logs, env)
     if a.loader_only:
+        if not loader:
+            say('no selected board uses ram89, images unchanged')
+            return 0
         install_loader(kit, loader, boards)
         say('installed ram89 only, images unchanged')
         return 0

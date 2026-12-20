@@ -12,6 +12,21 @@ import kit  # noqa: E402
 
 
 class HardwareKit(unittest.TestCase):
+    def test_loader_skips_flash_only_e71_and_s66(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            loader = root / 'ram89.mjs'
+            loader.touch()
+            loader.with_suffix('.bin').touch()
+            (root / 'e71.sh').write_text('flash|read) flash89 "$@" ;;\n')
+            (root / 's66.sh').write_text('fw89) payload=fw89-s66.bin ;;\n')
+            (root / 'el71.sh').write_text('boot="$here/bsp/boot.sh"\n'
+                                          'fw89) check && exec "$boot" -d "$dev" ;;\n')
+            kit.install_loader(root, loader, kit.BOARDS)
+            self.assertIn('exec "$ramboot" -d "$dev"', (root / 'el71.sh').read_text())
+            self.assertEqual((root / 'e71.sh').read_text(), 'flash|read) flash89 "$@" ;;\n')
+            self.assertEqual((root / 's66.sh').read_text(), 'fw89) payload=fw89-s66.bin ;;\n')
+
     def test_early_flash(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
@@ -85,23 +100,32 @@ class HardwareKit(unittest.TestCase):
         (root / 'vkp/build.py').touch()
         with patch.object(sys, 'argv', ['kit.py', '--kit', str(root), '--quick', *args]), \
                 patch.multiple(kit, ROOT=root, commit=lambda: 'test', say=lambda msg: None,
-                               base=lambda *args, **kwargs: root, build_loader=lambda *args: None,
+                               base=lambda *args, **kwargs: root,
                                install_flash=lambda *args: None), \
+                patch.object(kit, 'build_loader', return_value=None) as loader, \
                 patch.object(kit, 'run', return_value=0) as run, \
                 patch.object(kit, 'build_flash', return_value={}) as flash, \
                 patch.object(kit, 'install') as install:
             self.assertEqual(kit.main(), 0)
+        self.loader_built = loader.called
         self.commands = [call.args[0][2:] for call in run.call_args_list]
         self.debug_flash = {c.args[0]: c.args[-1] is not None for c in flash.call_args_list}
         self.files = {p for call in install.call_args_list for p in call.args[1]}
 
     def test_default(self):
         self.plan()
+        self.assertTrue(self.loader_built)
         self.assertEqual(self.debug_flash, {'sgold2-240x320': True, 'sgold2-132x176': True,
                                             'sgold-132x176': False})
         self.assertEqual(len(self.commands), 10)  # two shared builds, four RAM (no E71), four emulator
         self.assertIn(['build', '--board', 'sgold-132x176', '--ram'], self.commands)
         self.assertFalse(any(p.startswith('sdcard/') for p in self.files))
+
+    def test_e71_skips_loader(self):
+        self.plan('--board', 'e71')
+        self.assertFalse(self.loader_built)
+        self.assertEqual(self.files, {'emu/fw89-e71-emu.bin'})
+        self.assertEqual(self.debug_flash, {'sgold2-240x320': True})
 
     def test_ram_card(self):
         self.plan('--board', 's68', '--ram-only', '--sdcard')
