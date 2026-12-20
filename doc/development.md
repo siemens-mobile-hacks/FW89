@@ -109,8 +109,8 @@ wall-clock time. The script exits non-zero if any tier fails.
 | Tier | What | State |
 |---|---|---|
 | `lint` | `scripts/lint.py` over the repository, then its self-tests | implemented |
-| `build` | both board images, release and debug | for each board: the bare-metal image (`os/bare/build.sh`, T1.3), the NSH image (`fw89.py build --config nsh`) and FW89's image in release and debug (`fw89.py build [--debug]`, every feature in both: D66), all eight at the same time (with `CHECK_TESTS`, those the tests need); logs in `build/check-build-<board>-<what>.log`. Skipped without `arm-none-eabi-gcc` or fw89img's dependencies |
-| `host` | host tests, ctest over `test/host/` (`cmake -S test/host -B build/host`, `cmake --build build/host`, then `ctest -j`) | implemented: `test/host/tools/` (T0.2), `test/host/fw89img/` (T1.1), `test/host/boardgen/` (T1.2), `test/host/lib/` (T4.1), `test/host/media/` (T5.3), `test/host/flashmap/` (T3.1); more from T4.x, T5.x. After ctest, `scripts/coverage.py` reports the line coverage of `lib/` (gcov; target 80 %) |
+| `build` | both board images, release and debug | for each board: the bare-metal image (`os/bare/build.sh`, T1.3), the NSH image (`fw89.py build --config nsh`), FW89's image in release and debug (`fw89.py build [--debug]`, every feature in both: D66) and the RAM-boot payloads (`--ram`, bare and debug), all at the same time (with `CHECK_TESTS`, those the tests need); logs in `build/check-build-<board>-<what>.log`. Skipped without `arm-none-eabi-gcc` or fw89img's dependencies |
+| `host` | host tests, ctest over `test/host/` (`cmake -S test/host -B build/host`, `cmake --build build/host`, then `ctest -j`); in a run of every tier it runs alongside the build tier (its output, `build/check-host.log`, follows the build's) | implemented: `test/host/tools/` (T0.2), `test/host/fw89img/` (T1.1), `test/host/boardgen/` (T1.2), `test/host/lib/` (T4.1), `test/host/media/` (T5.3), `test/host/flashmap/` (T3.1); more from T4.x, T5.x. After ctest, `scripts/coverage.py` reports the line coverage of `lib/` (gcov; target 80 %) |
 | `emu` | emulator tests, when `FW89_FULLFLASH_EL71` / `FW89_FULLFLASH_S75` are set | on each board whose fullflash is set, every test of the table `emu_tests` in `scripts/check.sh`, in parallel after a preparation step ([Emulator tests in check.sh](#emulator-tests-in-checksh)); logs in `build/check-emu-<board>-<name>.log` |
 
 ### Emulator tests in check.sh
@@ -118,7 +118,7 @@ wall-clock time. The script exits non-zero if any tier fails.
 The emulator tier runs in two steps, each with up to `CHECK_JOBS` jobs at once (default: half the cores):
 
 1. **Prepare** (`emu_prepare`): everything the tests share is built first: the images of the
-   build tier (skipped when that tier passed in the same run), the RAM-boot payloads, the ESN
+   build tier, the RAM-boot payloads among them (skipped when that tier passed in the same run), the ESN
    sidecar cache of each fullflash (`emu.py esn`), test/host's `audiod_render`, `amrtool` and
    `pcmdec`, `build/tools/mksieffs` with each board's empty `/data`
    (`build/data-empty/`, which a test's flash carries unless it asks for an erased region), the
@@ -126,15 +126,26 @@ The emulator tier runs in two steps, each with up to `CHECK_JOBS` jobs at once (
    what those tests need is made (`NEEDED_BY` in check.sh), in the build tier too.
 2. **Tests** (`emu_tests`): one line per test,
    ```sh
-   emu_test [--alone] NAME BOARDS PATTERN SCRIPT [ARGS...]
+   emu_test [--alone] [--lock L] [--parts 'P1 P2 ...'] NAME BOARDS PATTERN SCRIPT [ARGS...]
    ```
    run on each board of `BOARDS` (`'el71 s75'` or one) whose fullflash is set as
    `python3 SCRIPT ARGS... --board <b> --name <tree>-NAME-<b>`, output in
-   `build/check-emu-<b>-NAME.log`. When all have finished, each test's result and time and its
+   `build/check-emu-<b>-NAME.log`. A test with `--parts` runs each part as a job of its own,
+   `SCRIPT ARGS... --part P --name <tree>-NAME-P-<b>`, log `build/check-emu-<b>-NAME-P.log`
+   (`CHECK_TESTS=NAME` runs every part): the parts are independent, each on a phone of its own,
+   such as `ramboot`'s bare payload, its fw89 payload without the steps on a full `/data`, and
+   each of those steps. When all have finished, each test's (each part's) result and time and its
    log's lines matching `PATTERN` (`grep -E`) are printed in the table's order; the tier fails if
-   any test failed or did not run (a test's own skip, exit 77, is printed as SKIP). Jobs start longest first, by the times of the last run in
-   `build/check-times.txt` (`CHECK_JOBS=1` keeps the table's order); the `--alone` tests come
-   last.
+   any test failed or did not run (a test's own skip, exit 77, is printed as SKIP). Jobs start
+   longest first, by the times of the last run in `build/check-times.txt`, which every run
+   updates, so the order follows the tests' own times (`CHECK_JOBS=1` keeps the table's order);
+   jobs without a time yet start first. The `--alone` jobs come last: each starts only once every
+   other job has started and fewer than `CHECK_ALONE_JOBS` jobs (default: an eighth of the
+   cores) still run, so that they share a quiet host with the last long tests instead of waiting
+   for them; `CHECK_ALONE_JOBS=1` runs them one at a time after every other test. `--lock L` runs
+   the tests of the lock `L` one at a time (`flock build/check-lock-L`): the Osmocom network
+   tests (`gsmnet_test`), whose ports are fixed. The run ends with a summary of each tier's
+   time, the emulator tier's prepare and test time, and the longest jobs.
 
 **Adding a test** is one `emu_test` line. Because tests run at the same time, a test
 - builds nothing shared: it takes `--no-build` and uses what `emu_prepare` built (add anything
@@ -145,9 +156,14 @@ The emulator tier runs in two steps, each with up to `CHECK_JOBS` jobs at once (
   after its test, never `build/<board>/flash.bin` and the like (`fw89.py flash --out FILE` names
   the flash, its data image and staging directory);
 - judges time by the phone (its clock, its trace times, its console output), not by the host's
-  clock: other jobs load the host. A test that has to compare the phone with the host's clock is
-  written `emu_test --alone ...`: it runs after the parallel tests, one at a time. Only
-  `nuttx-nsh` is (its uptime check, below).
+  clock: other jobs load the host. Pauses between keys, too, are the phone's time
+  (`erase_drives_test.py`'s `phone_sleep`, the STM read through the monitor). A test that has to
+  compare the phone with the host's clock is written `emu_test --alone ...`: it runs at the end,
+  on a quiet host (above): `nuttx-nsh` (its uptime check, below), the OBEX tests (`obex`,
+  `obex-speed`, `reemit`: the "+++" guards and sieobex's timeouts), `power` (the start's
+  `CLOCK_REALTIME` against the host's) and `cut-format` (host-time pauses between its keys);
+- runs its long, independent stages as parts (`--parts`, an argument `--part P`), so that the
+  longest job, which bounds the run, stays short.
 
 Ctrl-C (or SIGTERM) stops every running test: SIGINT to each job's process group, SIGTERM after
 10 s, SIGKILL after 5 s more, then `emu.py stop` on every instance of the job that still runs.
@@ -179,6 +195,19 @@ parallel tests, with the load under 8). At 16 jobs the host's latency showed in 
 the phone with the host's clock: the NSH uptime ratio moved from 1.0000 ± 0.0004 to 1.006, against a
 1 % limit. That is why `nuttx-nsh` runs alone; alone it stayed within 0.9988–1.0014, while other
 checks ran on the machine.
+
+**2026-12-19** (4 boards, 283 emulator jobs, the machine shared with other agents, load 40–57).
+The run before took 2 h 21 min: build 8 min, host 6 min 35 s, emu 2 h 7 min, 13 jobs at once,
+the emulator tests one RAM-boot test each and erase-drives alone. With the RAM-boot and imgcheck
+tests in parts, 24 emulator jobs, the host tier during the build and the RAM payloads built with
+the other images: build 11 min (cold: every image's build folder new), host 5 min 20 s (alongside,
+so not in the total), emu 82 min (prepare 3 min 15 s, then 79 min for the tests). The S75
+`ramboot-mmc` took 90 min whole and 46–48 min in parts: without the fill before them, the big file
+and the push each write the volume's free space to reach its end, so the parts write about 3
+times what the whole test did, and the emulator's flash programs set the time
+(doc/emu-gaps/2026-12-18-flash-programs-slow.md; the EL71's `ramboot` `big` took 13 min alone and
+19 min among 24 jobs). Under 30 minutes needs the RAM-boot tests to write less, which changes what
+they check (the owner's decision).
 
 The measured values agree across the runs: 37 tests at 8 jobs three times and at 1, 4 and 16 once,
 47 tests at 8 jobs four times, at 12 once and at 1 once, 48 tests at 8 jobs three times and at 1
@@ -805,8 +834,7 @@ the default would link newlib's libm, whose header the userland can't see.
 - **App:** `apps/<name>/CMakeLists.txt` calling `fw89_app(<name> <sources>)`: a library that
   links `fw89_sdk` only, defining `const struct fw89_app_def fw89_app_<name>`
   (`sdk/include/fw89/app.h`). The top-level `CMakeLists.txt` writes the app table from every
-  `fw89_app()` call and links the apps into the UI; the host UI tests do the same. `apps/uidemo`
-  calls it in debug builds only.
+  `fw89_app()` call and links the apps into the UI; the host UI tests do the same.
 - **Third-party code:** `third_party/<name>/` with its own target (see `services/mediad` for
   lodepng, and `third_party/libjpeg-turbo/fw89_jpeg.cmake`, which two services include); for ARM
   code, add the target to `FW89_ARM_CODE`.
@@ -1430,20 +1458,23 @@ Noto range; `tools/fonts/check_glyphs.py` fails when a string uses a character t
 either density don't have, and the host test `ui.noblend.s75` (`test/host/ui/noblend.c`) when
 any S75 text or icon pixel is blended.
 
-The demo app `apps/uidemo` (debug builds) shows every widget and screen type. One walk,
-`test/ui/uidemo.walk`, drives both tests: `cfg`, `status` and `alert` lines are the commands
-above, `key ROLE[:long]` presses a key by role (or `0`–`9`, `star`, `hash`), `expect PATH` checks
-`ui-state`'s path and `shot NAME` compares the screen exactly.
-- **Host** (`ui.walk.el71`, `ui.walk.s75` in ctest): `test/host/ui/runner.c` renders off-screen
-  with a simulated clock and compares with `test/host/ui/goldens/<board>/NAME.png`. Rewrite the
-  goldens with `build/host/ui/ui_host_<board> --walk test/ui/uidemo.walk --out DIR --goldens
-  test/host/ui/goldens/<board> --update`.
+A walk file (`test/ui/<name>.walk`) drives both tests: `cfg`, `status` and `alert` lines are the
+commands above, `key ROLE[:long]` presses a key by role (or `0`–`9`, `star`, `hash`), `expect
+PATH` checks `ui-state`'s path and `shot NAME` compares the screen exactly. `test/ui/shell.walk`
+covers the shell around the apps (Developer and Messages): the switcher, the volume HUD, END in
+an app and on the idle screen, the power screens and the keypad lock.
+- **Host** (`ui.shell.el71`, `ui.shell.s75` in ctest): `test/host/ui/runner.c` renders off-screen
+  with a simulated clock and compares with `test/host/ui/goldens/<board>/<prefix>NAME.png`.
+  Rewrite the goldens with ctest's own command line (`ctest -V -R ui.shell` shows it) plus
+  `--update`, e.g. `build/host/ui/ui_host_<board> --walk test/ui/shell.walk --out DIR --prefix
+  shell- --goldens test/host/ui/goldens/<board> --update`.
 - **Emulator:** `test/emu/uidemo.py --board B [--no-build] [--update-goldens]` boots the debug
   image, waits for `input: END released`, sends the walk with `trace=1` and waits for each key's
   `ui: shown … keys <n>`; screenshots go to `build/run/<name>/` and are compared with
-  `test/emu/<board>/goldens/uidemo-NAME.png`. It ends with `ui-bench`. The emulator's screenshots
+  `test/emu/<board>/goldens/<walk>-NAME.png`. It ends with `ui-bench`. The emulator's screenshots
   equal the host's. A walk line `emu-only OP ARGS` runs only in the emulator (the host runner
-  skips it).
+  skips it), `host-only OP ARGS` only on the host (where most apps are stand-ins whose screen is
+  `probe`).
 - **Settings and About** (T6.3): `test/ui/settings.walk` runs on the host as `ui.settings.<board>`
   (a runner with only the settings and about apps; goldens `settings-*.png`) and in
   `test/emu/settings_test.py --board B [--no-build] [--update-goldens]`, which also changes every

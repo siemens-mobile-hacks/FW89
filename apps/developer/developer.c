@@ -5,7 +5,7 @@
 
 #include <fw89/fw89.h>
 
-static const struct fw89_app_def *entries[3];
+static const struct fw89_app_def *entries[1];
 static unsigned count;
 /* GSM transmit, the owner's switch (decisions D38): read at every build; no row without telephony.
    Its line says both the kept setting and this session ("On after restart", "Refused: ..."). */
@@ -126,7 +126,7 @@ static const struct fw89_screen_def developer_def = {
         .id = "developer", .build = developer_build, .activate = developer_activate};
 
 static int developer_create(fw89_app *app) {
-	static const char *const ids[] = {"cellmon", "hello", "uidemo"};
+	static const char *const ids[] = {"cellmon"};
 	count = 0;
 	for (unsigned i = 0; i < sizeof(ids) / sizeof(ids[0]); i++) {
 		for (unsigned j = 0; j < fw89_app_count(); j++) {

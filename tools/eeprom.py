@@ -5,7 +5,11 @@ record form the stock writes in the SG and the NSG layout, and the copy the stoc
 Used at build time (tools/imei_cipher.py) and by the tests; the values it returns are each
 phone's and are never committed."""
 import subprocess
+import sys
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import hosttool  # noqa: E402
 
 LIB = Path(__file__).resolve().parent.parent / 'third_party' / 'sieeeprom'
 TOOL = LIB / 'build' / 'sieeeprom'
@@ -15,12 +19,13 @@ VALID, OBSOLETE = 0xFFFFFFC0, 0xFFFFFF00
 
 
 def tool():
-    """The host tool, built when missing or older than the library's sources."""
+    """The host tool, built when missing or older than the library's sources, as the library's
+    Makefile builds build/sieeeprom (hosttool: at once with other builds, never in place)."""
+    src = [LIB / 'src' / f for f in ('sieeeprom.c', 'sieeeprom_check.c', 'sieeeprom_write.c')]
     sources = [*(LIB / 'src').iterdir(), LIB / 'include' / 'sieeeprom.h', LIB / 'tools' / 'sieeeprom.c']
-    if not TOOL.exists() or TOOL.stat().st_mtime < max(s.stat().st_mtime for s in sources):
-        subprocess.run(['make', '-s', '-C', str(LIB), 'build/sieeeprom'], check=True,
-                       stdout=subprocess.DEVNULL)
-    return TOOL
+    return hosttool.build(TOOL, sources, ['cc', '-std=c17', '-O2', '-g', '-Wall', '-Wextra',
+                                          '-Werror', '-Wshadow', f'-I{LIB / "include"}',
+                                          '-D_DEFAULT_SOURCE', *src, LIB / 'tools' / 'sieeeprom.c'])
 
 
 def find(region, bid, full=None):

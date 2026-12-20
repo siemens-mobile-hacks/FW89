@@ -1,14 +1,15 @@
 # SPDX-License-Identifier: MIT
 #
-# The UI on the host (T4.2, T4.4, T6.1): per board, ui_host_<board> renders test/ui/uidemo.walk,
-# test/ui/hello.walk (the SDK's sample app; its shots are prefixed "hello-") and test/ui/idle.walk
-# (the idle screen, menu and keypad lock; "idle-") off-screen and
-# compares each screenshot with test/host/ui/goldens/<board>/ exactly; the multi-tap logic has a
-# unit test; the generators' --check modes run; on the S75, ui_noblend_s75 checks that no text or
-# icon pixel is blended (D35). Built with ASan and UBSan (LVGL without), with
-# sdk/src and the lib/ libraries it uses.
-#   build/host/ui/ui_host_<board> --walk test/ui/uidemo.walk --out DIR --goldens DIR --update
-# rewrites the goldens (add --prefix hello- for hello.walk).
+# The UI on the host (T4.2, T4.4, T6.1): per board, ui_host_<board> renders test/ui/shell.walk
+# (the shell around Developer and a stand-in Messages: the switcher, the HUD, END, the power
+# screens; "shell-") and test/ui/idle.walk (the idle screen, menu and keypad lock; "idle-")
+# off-screen and compares each screenshot with test/host/ui/goldens/<board>/ exactly; the
+# multi-tap logic has a unit test; the generators' --check modes run; on the S75, ui_noblend_s75
+# checks that no text or icon pixel is blended (D35). Built with ASan and UBSan (LVGL without),
+# with sdk/src and the lib/ libraries it uses.
+#   build/host/ui/ui_host_<board> --walk test/ui/shell.walk --out DIR --prefix shell- --goldens DIR
+#   --update
+# rewrites the goldens (each test's own --prefix, as ctest -V shows it).
 # test/ui/calls.walk (the dialler and the call screens, "call-") runs with a stand-in for
 # services/telephony on the host bus ("svc telephony", "saw" in runner.c); so does
 # test/ui/power-menu.walk (the idle screen's END menu, GSM off and on, END held: "power-") and
@@ -53,8 +54,8 @@ set(ui_srcs_extra "${FW89_ROOT}/services/init/src/httpd.c"
 	# The CPU widget's load from platform/cpu's counters (the runner stands in for the counters).
 	"${FW89_ROOT}/platform/cpu/cpu_policy.c")
 
-fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table.c" uidemo hello developer
-	browser messages terminal j2me music files settings about simmenu cellmon camera)
+fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table.c" developer browser messages
+	terminal j2me music files settings about simmenu cellmon camera)
 fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_settings.c" settings about)
 fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_browser.c" browser)
 fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_pictures.c" pictures speeddial)
@@ -80,8 +81,7 @@ foreach(board el71 s75)
 
 	set(name ui_host_${board})
 	add_executable(${name} runner.c launcher.c "${FW89_ROOT}/apps/developer/developer.c" ${FW89_UI_SOURCES} ${sdk_srcs}
-		"${FW89_ROOT}/apps/uidemo/uidemo.c" "${FW89_ROOT}/apps/hello/hello.c" ${ui_srcs_extra}
-		"${CMAKE_CURRENT_BINARY_DIR}/apps_table.c" "${gen}/ui_tokens.h")
+		${ui_srcs_extra} "${CMAKE_CURRENT_BINARY_DIR}/apps_table.c" "${gen}/ui_tokens.h")
 	set_target_properties(${name} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
 	target_include_directories(${name} PRIVATE "${FW89_ROOT}/ui/include" "${FW89_ROOT}/sdk/include"
 		"${FW89_ROOT}/sdk" "${FW89_ROOT}/sdk/src" "${FW89_ROOT}/services/storaged/include" "${gen}"
@@ -175,11 +175,8 @@ foreach(board el71 s75)
 		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
 	add_test(NAME ui.launcher.${board} COMMAND ${name} --walk "${FW89_ROOT}/test/ui/launcher.walk"
 		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}")
-	add_test(NAME ui.walk.${board} COMMAND ${name} --walk "${FW89_ROOT}/test/ui/uidemo.walk"
-		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}"
-		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
-	add_test(NAME ui.hello.${board} COMMAND ${name} --walk "${FW89_ROOT}/test/ui/hello.walk"
-		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix hello-
+	add_test(NAME ui.shell.${board} COMMAND ${name} --walk "${FW89_ROOT}/test/ui/shell.walk"
+		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix shell-
 		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
 	add_test(NAME ui.idle.${board} COMMAND ${name} --walk "${FW89_ROOT}/test/ui/idle.walk"
 		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix idle-
@@ -325,7 +322,7 @@ foreach(board el71 s75)
 	add_test(NAME ui.j2me.${board} COMMAND ${jname} --walk "${FW89_ROOT}/test/ui/j2me.walk"
 		--root "${FW89_ROOT}" --out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix j2me-
 		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
-	set_tests_properties(ui.walk.${board} ui.hello.${board} ui.idle.${board} ui.calls.${board}
+	set_tests_properties(ui.shell.${board} ui.idle.${board} ui.calls.${board}
 	                     ui.settings.${board} ui.cpu.${board} ui.browser.${board}
 	                     ui.browser_https.${board} ui.browser_clock.${board} ui.pictures.${board}
 	                     ui.j2me.${board} ui.viewer.${board} ui.terminal.${board} ui.terminal_paths.${board}

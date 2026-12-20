@@ -81,11 +81,10 @@ def sieffsimg():
     out = ROOT / 'build/tools/sieffsimg'
     src = ROOT / 'third_party/sieffs'
     sources = [src / 'tools/sieffsimg.c', *sorted((src / 'src').glob('*.c'))]
-    if not out.exists() or any(s.stat().st_mtime > out.stat().st_mtime for s in sources):
-        out.parent.mkdir(parents=True, exist_ok=True)
-        run('cc', '-O2', '-std=c17', '-D_DEFAULT_SOURCE', f'-I{src}/include',
-            f'-I{src}/src', *sources, '-o', out)
-    return out
+    sys.path.insert(0, str(ROOT / 'tools'))
+    import hosttool
+    return hosttool.build(out, sources, ['cc', '-O2', '-std=c17', '-D_DEFAULT_SOURCE',
+                                         f'-I{src}/include', f'-I{src}/src', *sources])
 
 
 def s66_flash(base, image, tmp):

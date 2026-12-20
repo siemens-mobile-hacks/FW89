@@ -467,41 +467,44 @@ class AppStore(unittest.TestCase):
         return run(sys.executable, FW89PKG, *args, check=check)
 
     def test_titles(self):
-        """Friendly names (FW89_TITLE, --title): checked by fw89pkg.py, the main module's in a
-        package's manifest, kept by the store, in the UI's language or else "title", and in the
-        .pkg89 the store gives back."""
+        """Friendly names (FW89_TITLE, --title), English only: checked by fw89pkg.py, the main
+        module's in a package's manifest, kept by the store, and in the .pkg89 the store gives
+        back. A "title.LANG" record is an unknown key: nothing shows or copies it."""
         textlib = self.build('textlib', 'textlib.c')
         app = self.build('titled', 'bundled.c', defines=['-DNAME="titled"'],
-                         opts=['--lib', textlib, '--title', 'Bundled app',
-                               '--title-lang', 'ru=Приложение'])
-        info = self.fw89pkg('info', app).stdout
-        self.assertIn('title: Bundled app\ntitle.ru: Приложение', info)
+                         opts=['--lib', textlib, '--title', 'Bundled app'])
+        self.assertIn('title: Bundled app\n', self.fw89pkg('info', app).stdout)
         # Sources with FW89_TITLE; options may add none twice.
         src = self.tmp / 'macro.c'
         src.write_text('#include <fw89/package.h>\nFW89_CONSOLE("macro", "1.0");\n'
-                       'FW89_TITLE("Macro tool");\nFW89_TITLE_IN("ru", "Макро");\n'
+                       'FW89_TITLE("Macro tool");\nFW89_MANIFEST_RECORD("title.ru=Макро\\0");\n'
                        'int main(void) { return 0; }\n')
         obj = self.tmp / 'macro.o'
         self.fw89pkg('cc', '--sdk', self.sdk, '-c', src, '-o', obj)
         macro = self.tmp / 'macro.elf'
         self.fw89pkg('elf', '--sdk', self.sdk, '-o', macro, obj)
-        self.assertIn('title: Macro tool\ntitle.ru: Макро', self.fw89pkg('info', macro).stdout)
+        info = self.fw89pkg('info', macro).stdout
+        self.assertIn('title: Macro tool\n', info)
+        self.assertNotIn('Макро', info)
         for opts, why in ((['--title', 'Again'], '"title" twice'),
-                          (['--title-lang', 'de=Ohne'], 'goes with --title'),
-                          (['--title', 'x', '--title-lang', 'rus=y'], 'title or title.LANG'),
+                          (['--title', 'x', '--title-lang', 'ru=y'], 'unrecognized arguments'),
                           (['--title', 'x' * 96], '1-95 bytes'),
                           (['--title', 'two\nlines'], 'on one line')):
             p = self.fw89pkg('elf', '--sdk', self.sdk, '-o', self.tmp / 'bad.elf', *opts, obj,
                              check=False)
             self.assertNotEqual(p.returncode, 0, opts)
             self.assertIn(why, p.stderr)
-        # A package takes its main module's (the app, not the library), or sets it there.
+        # A package takes its main module's (the program, not the library), or sets it there.
         pkg = self.tmp / 'titled.pkg89'
         self.fw89pkg('pkg', '-o', pkg, '--name', 'titled', '--version', '1.0', textlib, app)
         with zipfile.ZipFile(pkg) as z:
             self.assertEqual(z.read('manifest').decode(), 'fw89-package=1\nname=titled\n'
-                             'version=1.0\ntitle=Bundled app\ntitle.ru=Приложение\n'
-                             'elf=textlib.elf\nelf=titled.elf\n')
+                             'version=1.0\ntitle=Bundled app\nelf=textlib.elf\nelf=titled.elf\n')
+        mpkg = self.tmp / 'macro.pkg89'
+        self.fw89pkg('pkg', '-o', mpkg, '--name', 'macro', '--version', '1.0', macro)
+        with zipfile.ZipFile(mpkg) as z:
+            self.assertEqual(z.read('manifest').decode(), 'fw89-package=1\nname=macro\n'
+                             'version=1.0\ntitle=Macro tool\nelf=macro.elf\n')
         renamed = self.tmp / 'renamed.pkg89'
         self.fw89pkg('pkg', '-o', renamed, '--name', 'titled', '--version', '1.0',
                      '--title', 'Renamed', textlib, app)
@@ -509,26 +512,27 @@ class AppStore(unittest.TestCase):
             self.assertIn('\ntitle=Renamed\nelf=', z.read('manifest').decode())
             (self.tmp / 'renamed-app.elf').write_bytes(z.read('titled.elf'))
         info = self.fw89pkg('info', self.tmp / 'renamed-app.elf').stdout
-        self.assertIn('title: Renamed', info)
-        self.assertNotIn('title.ru', info)
+        self.assertIn('title: Renamed\n', info)
+        self.assertNotIn('Bundled app', info)
         # Untitled: no lines (backward compatible).
         plain = self.tmp / 'plain.pkg89'
         self.fw89pkg('pkg', '-o', plain, '--name', 'textlib', '--version', '1.0', textlib)
         with zipfile.ZipFile(plain) as z:
             self.assertNotIn('title', z.read('manifest').decode())
-        # The store keeps them; the language falls back to "title".
+        # The store keeps them and gives the English one only.
         img = self.image('titles')
         out = self.ok(img, 'install', textlib, 'titled', ',', 'install', app, 'titled', ',',
-                      'title', 'titled', 'ru', ',', 'title', 'titled', 'en', ',', 'title',
-                      'textlib', 'ru', ',', 'emit', 'titled', self.tmp / 'e-titled.pkg89',
-                      host=True)
-        self.assertIn('title titled ru: Приложение\ntitle titled en: Bundled app\n'
-                      'title textlib ru: (none)\n', out)
+                      'install', macro, ',', 'title', 'titled', ',', 'title', 'macro', ',',
+                      'title', 'textlib', ',', 'emit', 'titled', self.tmp / 'e-titled.pkg89', ',',
+                      'emit', 'macro', self.tmp / 'e-macro.pkg89', host=True)
+        self.assertIn('title titled: Bundled app\ntitle macro: Macro tool\n'
+                      'title textlib: (none)\n', out)
         with zipfile.ZipFile(self.tmp / 'e-titled.pkg89') as z:
             self.assertEqual(z.testzip(), None)
             self.assertEqual(z.read('manifest').decode(), 'fw89-package=1\nname=titled\n'
-                             'version=1.0\ntitle=Bundled app\ntitle.ru=Приложение\n'
-                             'elf=textlib.elf\nelf=titled.elf\n')
+                             'version=1.0\ntitle=Bundled app\nelf=textlib.elf\nelf=titled.elf\n')
+        with zipfile.ZipFile(self.tmp / 'e-macro.pkg89') as z:
+            self.assertIn('\ntitle=Macro tool\nelf=macro.elf\n', z.read('manifest').decode())
 
     def test_reemit_after_move_and_relink(self):
         """A module's .elf is the same after compaction moved its record and after a new core

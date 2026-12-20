@@ -68,7 +68,12 @@ _Static_assert(L1HW_CAL_INLINE_MAX == EELITE_INLINE_MAX, "EELITE inline blocks")
 /* ---- TPU ---- */
 
 void l1hw_sleep_client(uint32_t (*frames)(void), void (*slept)(uint32_t frames)) {
+#ifdef CPU_SCCU_SLEEP
 	cpu_sleep_client(frames, slept);
+#else
+	(void)frames;
+	(void)slept;
+#endif
 }
 
 void l1hw_tpu_init(uint32_t ticks) {

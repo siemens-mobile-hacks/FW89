@@ -103,19 +103,29 @@ FW89's DSP decoders' XRAM, so the capture claims it (`dsp_xram_claim()`).
   wants buffered (the SDK: `buffer_ms`), and reads blocks from it, blocking or not. A reader
   that falls behind loses the newest blocks: they are counted (`audiod_capture_dropped()`) and
   show as a jump in the times, so a recorder fills the gap with silence and stays in sync.
+- **Times.** Each block is read some time after it is ready, never before: by a poll's 10 ms
+  tick or two, more when the output thread is held up. The ring therefore times a block by its
+  place in the stream (the samples put so far, dropped ones too) on a clock set by the least
+  lag of the last eight blocks' read times (160 ms). Late reads leave no step in the times; a
+  dropped block leaves exactly its length; a block the DSP overwrote before it was read shows as
+  a step once the blocks read before the loss have left the window; a microphone whose samples
+  come slower than the timer's time shows as steps too (the emulator under host load,
+  [emu-gaps/2026-12-19-mic-clock-under-load.md](emu-gaps/2026-12-19-mic-clock-under-load.md)).
+  The owner (2026-12-19, D140): "Tolerate" a late read; only a lost block is a gap.
 - **Rules.** Capture has the audio path to itself, like a call: the request stops playback,
   and while it runs `PATH`, `OPEN`, `PLAY`, `BEEP`, `TONE`, `MIDI`, `FEED`, `SRT` and another
   `CAPTURE` answer -EBUSY (the PMIC key click still sounds). A connected call ends it: the
   reader gets -EINTR. A DSP restart (D123) or another microphone error ends it with that error.
 - **Threads.** The output thread runs the capture (it owns the DSP's start and stop): it polls
-  the flag every 4 ms, so a block's time is at most about 5 ms after its last sample; one
-  READ_DSP of a block takes under 0.1 ms in the emulator.
+  the flag every 4 ms, which the 10 ms tick makes every 10-20 ms (see Times); one READ_DSP of a
+  block takes under 0.1 ms in the emulator.
 - **SDK.** `fw89_audio_capture_start/read/dropped/stop` (fw89/audio.h, sdk/guide.md).
 - **Phones.** EL71, E71 and S68 (and the S75's DSP code, whose emulator has no microphone);
   not the S66, whose output has no capture (-ENOTSUP).
 - **Test.** `fw89 mic SECONDS` and `test/emu/mic_test.py` (check.sh `mic`): micfeed's 1 kHz
   tone, 500 of 500 blocks in 10 s with no step over 30 ms, 1000 Hz, and a play request refused
-  meanwhile.
+  meanwhile; then `fw89 mic 4 stall` (a reader 300 ms behind a 4-block ring) must show its
+  dropped blocks as a gap. Host: `test_capture` in `test/host/audio/test_audiod.c`.
 
 ## Threads and buffering
 

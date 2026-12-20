@@ -3,7 +3,7 @@
 that turn white and sound that beeps at the same capture times, with an irregular frame rate,
 late sound timestamps, a lost sound block and sound from before the first picture. FFmpeg must
 decode both tracks completely; at every event the white picture and the beep's onset must be
-within one frame at 10 frames/s (100 ms) of each other and of the event; the picture times must
+within one frame at 15 frames/s (67 ms) of each other and of the event; the picture times must
 be the capture times (a variable frame rate); and the file cut at 60 % (a power cut) must still
 decode up to its last complete fragment.
 
@@ -16,7 +16,7 @@ import sys
 from pathlib import Path
 
 RATE = 8000
-FRAME_S = 0.1
+FRAME_S = 1 / 15
 DELAY = 1760  # recmux's DELAY: the codec's delay in samples (AACENC_DELAY)
 
 

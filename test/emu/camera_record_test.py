@@ -8,6 +8,7 @@ recording with its sound, and on the host FFmpeg decodes both files completely a
 tone in their sound. Prints the frame rates and the recorder's CPU share in the emulator and
 estimated for the handset (the owner: the real ARM is 3 to 4 times slower)."""
 import argparse
+import math
 import os
 import re
 import shutil
@@ -25,7 +26,8 @@ from mic_test import start_mic
 SECONDS = 6
 RECORD = re.compile(r'record: (\d+)x(\d+), (\d+) pictures \((\d+) key\) in (\d+) ms, busy (\d+) ms '
                     r'\((\d+) %\), sound (-?\d+): (\d+) frames, silence (\d+), cut (\d+), '
-                    r'dropped (\d+); (\d+) bytes, (\d+) fragments: (-?\d+)')
+                    r'dropped (\d+), mic (\d+) samples in (\d+) ms; (\d+) bytes, (\d+) fragments: '
+                    r'(-?\d+)')
 
 
 def host_check(path):
@@ -38,9 +40,16 @@ def host_check(path):
     raw = subprocess.run(['ffmpeg', '-v', 'error', '-i', str(path), '-map', '0:a', '-f', 's16le',
                           '-ac', '1', '-ar', '8000', '-'], check=True, capture_output=True).stdout
     pcm = [int.from_bytes(raw[i:i + 2], 'little', signed=True) for i in range(0, len(raw), 2)]
+    # The strongest tone from 300 to 2000 Hz (Goertzel, 5 Hz steps): a gap in the emulator's
+    # microphone feed under load lowers the level, not the pitch.
     body = pcm[len(pcm) // 4:len(pcm) * 3 // 4]
-    crossings = sum((a < 0) != (b < 0) for a, b in zip(body, body[1:]))
-    hz = crossings * 8000 / 2 / max(1, len(body))
+    def power(f):
+        k = 2 * math.cos(2 * math.pi * f / 8000)
+        s1 = s2 = 0.0
+        for x in body:
+            s1, s2 = x + k * s1 - s2, s1
+        return s1 * s1 + s2 * s2 - k * s1 * s2
+    hz = max(range(300, 2001, 5), key=power)
     print(f'host: {path.name}: {" ".join(out)}; sound {len(pcm) / 8000:.2f} s at {hz:.0f} Hz')
     if not any(o.startswith('mpeg4') for o in out) or not any(o.startswith('aac') for o in out):
         raise ValueError(f'{path.name}: streams {out}')
@@ -53,6 +62,8 @@ def main():
     p.add_argument('--board', default='el71', choices=['el71'])
     p.add_argument('--no-build', action='store_true')
     p.add_argument('--name', default='camera-record')
+    p.add_argument('--preview', type=int, default=4,
+                   help="the BGR preview every Nth picture, as the Camera (0: none)")
     a = p.parse_args()
     base = os.getenv(f'FW89_FULLFLASH_{a.board.upper()}')
     if not base or not shutil.which('ffmpeg'):
@@ -79,7 +90,7 @@ def main():
             raise ValueError('no card')
         for size in (0, 1):
             if not uidemo.emu_ok('serial', a.name, '--send',
-                                 f'fw89 camera-record {SECONDS} {size} test\r', '--expect',
+                                 f'fw89 camera-record {SECONDS} {size} test {a.preview}\r', '--expect',
                                  r'camera-record: (PASS|FAIL)', '--timeout', 120):
                 raise ValueError(f'camera-record {size} did not finish')
         player = v.Video(argparse.Namespace(board=a.board), a.name)
@@ -105,15 +116,22 @@ def main():
             played['pos'] < 3000:
         raise ValueError('FW89 video player did not play the recording with sound')
     for m in RECORD.finditer(text):
-        w, h, pics, _, ms, _, busy, sound, frames, silence, cut, dropped = map(int, m.groups()[:12])
+        w, h, pics, _, ms, _, busy, sound, frames, silence, cut, dropped, got, span = \
+            map(int, m.groups()[:14])
         fps = pics * 1000 / int(ms)
-        # The handset: busy time 3-4 times longer; frames/s follows until the 10 frames/s cap.
-        hand = [min(10.0, fps * 100 / max(1, busy * k)) if busy * k > 100 else fps for k in (4, 3)]
+        # The handset: busy time 3-4 times longer; frames/s follows until the 15 frames/s cap.
+        hand = [min(15.0, fps * 100 / max(1, busy * k)) if busy * k > 100 else fps for k in (4, 3)]
         print(f'{w}x{h}: {fps:.1f} frames/s, recorder busy {busy} % of the emulator; handset '
               f'(3-4x) about {hand[0]:.1f}-{hand[1]:.1f} frames/s; sound {sound}, '
-              f'{frames} AAC frames, silence {silence}, dropped {dropped}')
+              f'{frames} AAC frames, silence {silence}, dropped {dropped}, mic {got} samples in {span} ms')
         if sound or dropped or not frames:
             raise ValueError(f'{w}x{h}: sound {sound}, dropped {dropped}')
+        # Late reads are no gaps (audiod's capture clock): silence only for the time the
+        # microphone gave no samples (the emulated DSP falls behind under host load,
+        # doc/emu-gaps/2026-12-19-mic-clock-under-load.md), and two blocks more at most.
+        missing = max(0, span * 8 - got)
+        if silence > missing + 320:
+            raise ValueError(f'{w}x{h}: {silence} samples of silence, {missing} missing')
     out = work / 'card'
     files_test.card_files(log.parent / 'sdcard.img', out)
     for name in ('VID_0001.mp4', 'VID_0002.mp4'):

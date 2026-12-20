@@ -123,6 +123,20 @@ static void read_pair(void *ctx, unsigned p, uint8_t *y0, uint8_t *y1, uint8_t *
 	siecamera_image_pair(&r->im, p, y0, y1, cb, cr, r->work);
 }
 
+static void frame_pair(void *ctx, unsigned p, uint8_t *y0, uint8_t *y1, uint8_t *cb, uint8_t *cr) {
+	siecamera_frame_pair(ctx, p, y0, y1, cb, cr);
+}
+
+void camera_bgr(camera_pair_fn pair, void *ctx, uint8_t *bgr) {
+	uint8_t y0[CAMERA_WIDTH], y1[CAMERA_WIDTH], cb[CAMERA_WIDTH / 2], cr[CAMERA_WIDTH / 2];
+	for (unsigned p = 0; p < CAMERA_HEIGHT / 2; p++) {
+		pair(ctx, p, y0, y1, cb, cr);
+		uint8_t *out = bgr + (CAMERA_HEIGHT - 1 - 2 * p) * CAMERA_WIDTH * 3;
+		siecamera_bgr_row(y0, cb, cr, CAMERA_WIDTH, out);
+		siecamera_bgr_row(y1, cb, cr, CAMERA_WIDTH, out - CAMERA_WIDTH * 3);
+	}
+}
+
 /* The preview frame, then the part fn takes (if any), then the BGR preview (if bgr). */
 static int preview_frame(
         unsigned width, unsigned height, camera_picture_fn fn, void *ctx, uint8_t *bgr) {
@@ -146,13 +160,7 @@ static int preview_frame(
 		}
 		if (!ret && bgr) {
 			struct siecamera_frame f = {frame, g.width, g.height, camera->sensor->cr_first};
-			uint8_t y0[CAMERA_WIDTH], y1[CAMERA_WIDTH], cb[CAMERA_WIDTH / 2], cr[CAMERA_WIDTH / 2];
-			for (unsigned p = 0; p < CAMERA_HEIGHT / 2; p++) {
-				siecamera_frame_pair(&f, p, y0, y1, cb, cr);
-				uint8_t *out = bgr + (CAMERA_HEIGHT - 1 - 2 * p) * CAMERA_WIDTH * 3;
-				siecamera_bgr_row(y0, cb, cr, CAMERA_WIDTH, out);
-				siecamera_bgr_row(y1, cb, cr, CAMERA_WIDTH, out - CAMERA_WIDTH * 3);
-			}
+			camera_bgr(frame_pair, &f, bgr);
 		}
 	}
 	hal_mutex_unlock(&lock);

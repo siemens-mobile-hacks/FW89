@@ -2,7 +2,7 @@
 /*
  * Apps (D111): the installed UI apps, from the menu's key 1, and with "manage" (Settings → Apps)
  * every installed package: name, version, sizes, hot code and RAM in use, state, dependencies,
- * and Uninstall. Rows show the friendly name in the UI's language (FW89_TITLE), else the name.
+ * and Uninstall. Rows show the friendly name (FW89_TITLE, English), else the name.
  */
 #include <errno.h>
 #include <stdio.h>

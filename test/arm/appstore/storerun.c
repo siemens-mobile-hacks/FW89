@@ -6,7 +6,7 @@
  *   storerun [--core-id N] [--core VERSION] [--cut N] [--relink] [--readonly K] [--head N] IMAGE
  *            COMMAND [, COMMAND]... | @FILE
  *     install FILE.elf [BUNDLE] | res BUNDLE NAME=FILE... | uninstall NAME | list | relink
- *     | compact | space | run NAME [ARGS...] | title NAME LANG
+ *     | compact | space | run NAME [ARGS...] | title NAME
  *
  * The area is two spans (256 KiB and 128 KiB, 64 KiB blocks), mounted at each start. Built for
  * the phone's CPU and run under qemu-arm with newlib's semihosting, the area, the data window and
@@ -448,10 +448,10 @@ static int command(struct appstore *s, int argc, char **argv) {
 		printf("\n");
 	} else if (!strcmp(cmd, "list")) {
 		list(s);
-	} else if (!strcmp(cmd, "title") && argc == 3) {
+	} else if (!strcmp(cmd, "title") && argc == 2) {
 		const struct appstore_module *m = appstore_find(s, argv[1]);
-		const char *t = m ? appstore_title(m->manifest, m->manifest_len, argv[2]) : NULL;
-		printf("title %s %s: %s\n", argv[1], argv[2], t ? t : "(none)");
+		const char *t = m ? appstore_title(m->manifest, m->manifest_len) : NULL;
+		printf("title %s: %s\n", argv[1], t ? t : "(none)");
 	} else if (!strcmp(cmd, "emit") && argc == 3) {
 		ret = emit(s, argv[1], argv[2]);
 	} else if (!strcmp(cmd, "relink")) {

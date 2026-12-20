@@ -52,10 +52,9 @@ app and adds it to the menu (the top-level `FW89_APP_ORDER` puts named apps firs
 must be `fw89_app_<id>`. Strings normally come from `assets/strings/<lang>.toml` through
 `fw89_tr("app.key")`; the example uses literals to stay short.
 
-`apps/hello` is the complete sample (debug builds only): a panel with text, icons, a surface and a
-bar, battery and card lines that follow bus events, a timer and a list. `test/ui/hello.walk`
-runs it on the host (`ctest -R ui.hello`) and in the emulator (`test/emu/uidemo.py --walk
-test/ui/hello.walk`), against screenshot goldens.
+A counter like it, built outside the firmware as a package, is the SDK's `ui-app` template
+(`sdk/templates/ui-app/counter.c`, sdk/guide.md). The firmware's own apps are fuller examples;
+`apps/notes` is a small one.
 
 An app may also have a console command of its own for debug builds, `command` in
 `struct fw89_app_def`: "fw89 <id> ARGS..." reaches it on the UI thread with the running app
@@ -267,10 +266,10 @@ something, the major; `sdk/README.md` lists what each version added.
 - **0.39** adds `fw89_has_card_slot()` for distinguishing an empty slot from a phone without one.
 - **0.53** adds the microphone: `fw89_audio_capture_start`, `_read`, `_dropped` and `_stop`
   (`fw89/audio.h`, doc/audiod.md "Capture").
-- **0.54** (friendly names, D111 amended 2026-12-19): `FW89_TITLE` and `FW89_TITLE_IN` in
-  `fw89/package.h`, the manifest's `title=` and `title.LANG=` records (also `fw89pkg.py elf` and
-  `pkg --title` and `--title-lang`), shown in the phone's lists of apps and packages. Modules
-  without them show their names.
+- **0.54** (friendly names, D111 amended 2026-12-19): `FW89_TITLE` in `fw89/package.h`, the
+  manifest's `title=` record (also `fw89pkg.py elf` and `pkg --title`), an English name shown in
+  every UI language in the phone's lists of apps and packages. Modules without one show their
+  names.
 - **0.52** adds `fw89_copy_text` for the volatile prose clipboard and the panel flags
   `FW89_EL_COMPACT` and `FW89_EL_ACTIVE` for small selectable cells.
 - **0.51** adds `fw89_prose_push` for non-sensitive text, T9 settings and the personal
@@ -348,4 +347,4 @@ public function must be implemented to link.
 - `ui/`: the UI calls (`ui/appmgr`, `ui/widgets/panel.c`, `ui/sdk/sdk_ui.c`: timers, events,
   status, the phone's settings).
 - Tests: `test/host/sdk` (sdk/src on the host), `test/host/ui` and `test/emu/uidemo.py` (the
-  walks), `test/host/tools/test_check_includes.py` (the include rule on `apps/hello`).
+  walks), `test/host/tools/test_check_includes.py` (the include rule on `apps/notes`).

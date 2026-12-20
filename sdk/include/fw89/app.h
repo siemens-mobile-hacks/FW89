@@ -28,7 +28,7 @@ typedef struct fw89_screen fw89_screen;
 
 #define FW89_STRUCT_V_APP_DEF 1
 struct fw89_app_def {
-	const char *id;     /* short, unique: "uidemo" */
+	const char *id;     /* short, unique: "notes" */
 	const char *name;   /* string key (fw89_tr) of the name shown in the menu and the switcher */
 	const char *status; /* string key of the line under the name in the main menu, or NULL */
 	uint16_t icon;      /* enum fw89_icon (fill weight in the menu tile and the switcher) */

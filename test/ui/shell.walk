@@ -1,0 +1,129 @@
+# SPDX-License-Identifier: MIT
+#
+# The shell around the apps, with Developer and Messages as the running apps: the idle screen, the
+# menu, the switcher, the volume HUD, END in an app and on the idle screen, the power screens and
+# the keypad lock. Shared by the host golden test (test/host/ui/runner.c, ctest ui.shell.<board>)
+# and the emulator test (test/emu/uidemo.py). "shot NAME" compares the screen with
+# goldens/<board>/shell-NAME.png (host) or test/emu/<board>/goldens/shell-NAME.png (emulator);
+# "expect PATH" checks the screen in front (fw89 ui-state). On the host Messages is a stand-in
+# (test/host/ui/launcher.c) whose screen is "probe".
+cfg noanim=1 hold=1 clock=14:41 date=2026-12-06 lang=en theme=dark build=fixed
+status batt=76 card=1 play=playing charging=0 locked=0
+expect home
+shot home
+key center
+expect menu
+shot menu
+key 2
+expect developer/developer
+shot developer
+key end
+expect home
+# The switcher (doc/ui/README.md, "Running apps and the switcher", as XTask): most recent first,
+# the idle screen a card of its own; it opens on the card after the one in front; the switcher
+# key again switches; # closes an app but not the idle screen. A short END leaves an app where it
+# was; a held one goes back.
+key center
+key 5
+host-only expect messages/probe
+emu-only expect messages/messages
+key end
+expect home
+key center
+key 2
+expect developer/developer    # resumed
+key app_switcher
+expect switcher
+shot switcher-front           # Developer, Idle screen (focused, 2/3), Messages
+key end                       # short: nothing
+expect switcher
+key right
+shot switcher-next            # Messages, 3/3
+key hash                      # closes it
+key hash                      # the idle screen's card: nothing
+shot switcher-idle-card       # Developer and the idle screen, focused
+key app_switcher              # switches: the idle screen
+expect home
+key app_switcher
+expect switcher
+shot switcher-idle            # Idle screen, Developer (focused, the most recent app)
+key end:long                  # held: closes the switcher
+expect home
+key app_switcher
+key app_switcher
+expect developer/developer
+key volume_up
+expect developer/developer+hud
+shot volume
+key 2                         # the system log (the key also closes the HUD, hold=1)
+expect developer/developer-log
+key end:2500                  # held in an app: back one screen
+expect developer/developer
+key end                       # short: the idle screen, the app kept
+expect home
+key end                       # on the idle screen: the END menu (test/ui/power-menu.walk)
+expect home+sheet
+key end                       # END closes it
+expect home
+key end
+key center                    # Switch off, no question
+expect home+shutdown
+shot shutdown
+alert shutdown 1               # the first step while audiod stops (T6.4)
+expect home+shutdown
+shot shutdown-audio
+alert none
+alert charging
+status batt=64
+expect home+charging
+shot charging
+status batt=100                # updated in place: "Charged"
+expect home+charging
+shot charged
+key end:long
+expect home+boot
+shot boot
+alert none
+status batt=76
+key hash:long
+key 1
+expect home+lock
+shot locked
+key hash:long
+expect home+toast
+key end # on the idle screen it opens the END menu; END again closes it
+key end
+alert low-battery 8
+expect home+lowbattery
+shot low-battery
+key soft_left
+alert battery-empty 9
+expect home+batteryempty
+shot battery-empty
+status charging=1
+expect home+toast
+shot charger-in
+status charging=0
+key end # on the idle screen it opens the END menu; END again closes it
+key end
+cfg lang=ru
+key hash:long
+key 1
+expect home+lock
+shot locked-ru
+key hash:long
+expect home+toast
+key app_switcher              # on the idle screen: Developer, the card after Idle
+key center
+expect developer/developer    # back where it was left
+shot developer-ru
+key end                       # a short END in an app: the idle screen, the app kept as it was
+expect home
+key app_switcher
+key app_switcher              # the key again switches, as Centre
+expect developer/developer
+cfg lang=en theme=light
+shot developer-light
+cfg theme=dark
+key end:long                  # held: back, out of Developer's first screen (closes it)
+expect home

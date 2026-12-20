@@ -1097,7 +1097,11 @@ that there is no delay and it doesn't use up RAM?"; measured in [S9.2](spikes/S9
   over the first 2 minutes and after each settled screen/playback change is learned as an offset
   per load state. The voltage is smoothed over about 2 minutes and the shown level falls at most
   1 point a minute. FW89 measures no current, so the level may read a little high, and an
-  unrecognised load still counts as discharge.
+  unrecognised load still counts as discharge. *Amended by
+  [D141](#d141-the-battery-level-follows-the-battery-the-stocks-average-and-measurement-rested-readings-correct-the-offsets-amends-d45)
+  (2026-12-19): the drop at the learning's end, steps learned as load, rested readings correct the
+  offsets, the stock's average and measurement instead of the 2-minute smoothing and 1 point a
+  minute.*
 - Empty is by voltage only, never by level (owner, 2026-12-11; battery.md facts 20–21, 25–27).
   It is, held for 30 s, the reading without load at the idle cut-off, or the estimated rested
   voltage at the idle cut-off once the level has come down to 0; or, held for 10 s, the reading
@@ -2779,6 +2783,10 @@ was built, and each place where it still differs from the stock, with the reason
   neighbours at every other wake-up (fact 39, gsm-l1-dsp.md fact 61's trace); FW89 measures in the
   three frames after every block and leaves the DSP in its receive state. Not yet changed: the
   stock's order of the monitors and the BB_OFF in a wake-up that measures is not traced.
+- **Not in RAM-booted debug images** (`CPU_SCCU_SLEEP`, 2026-12-19): the EL71's has no SRAM left
+  for the sleep routine (24 bytes short of its boot stack with main of 2026-12-19). A RAM boot
+  comes over the boot box or a cable, with which the stock doesn't sleep either (fact 48); the
+  flash images and the RAM-booted release images sleep.
 - **The cable veto, as the stock:** no sleep while a data cable, a USB cable or a boot box is on
   the connector (`accessory_uart_peer()`); the stock EL71 didn't sleep once in 160 s with any of
   the three and slept 191 times without (clocks.md fact 48). The link needs nothing more then.
@@ -3900,18 +3908,21 @@ start) is by table instead of bit by bit. Not chosen: a bar per step (it restart
 linking once (the record's size depends on the relocations the first link counts).
 
 *Amendment, friendly names (owner 2026-12-19: "Let's also show packages friendly names in the
-app list").* A module's manifest may carry `title=` and `title.LANG=` records (`FW89_TITLE`,
-`FW89_TITLE_IN`, or `fw89pkg.py elf --title/--title-lang`), and a package's friendly name is its
-main module's: its first program or app, else its first module. `fw89pkg.py pkg --title` writes
-it into that module and copies it into the package manifest as `title=` lines; the store gives
-the lines back in `/app/packages/<name>.pkg89`. The records live in the store's copy of the
-manifest, so nothing new is stored, and firmware without them ignores them (SDK 0.54). Settings →
-Apps, the Apps menu, Files' install and uninstall confirmations and Files' Info show the name in
-the UI's language, else `title`, else the id (`fw89_store_title`); the id stays in the package's
-details, the terminal and the logs. The image's packages take theirs from assets/strings: an
-app's own `[app] name`, a library's `[packages]` entry. Not chosen: a separate resource in the
-package (the store keeps modules, not package manifests), titles in the zip manifest alone (lost
-at install).
+app list").* A module's manifest may carry a `title=` record (`FW89_TITLE` or `fw89pkg.py elf
+--title`), and a package's friendly name is its main module's: its first program or app, else its
+first module. `fw89pkg.py pkg --title` writes it into that module and copies it into the package
+manifest as a `title=` line; the store gives the line back in `/app/packages/<name>.pkg89`. The
+record lives in the store's copy of the manifest, so nothing new is stored, and firmware without
+it ignores it (SDK 0.54). Settings → Apps, the Apps menu, Files' install and uninstall
+confirmations and Files' Info show the title, else the id (`fw89_store_title`); the id stays in
+the package's details, the terminal and the logs. The image's packages take theirs from their
+CMake rules (`fw89_package_title`): an app's English `[app] name` from assets/strings/en.toml, a
+library's text beside its rule. Titles are English only and shown in every UI language (owner
+2026-12-19: "Only English names for packages"); the first version's `title.LANG=` records,
+`FW89_TITLE_IN` and `--title-lang` were dropped before anyone used them, still SDK 0.54, and a
+`title.LANG=` record is now an unknown key the phone ignores. Not chosen: a separate resource in
+the package (the store keeps modules, not package manifests), titles in the zip manifest alone
+(lost at install), translated titles (the owner's choice).
 
 ## D112. The GSM/GPRS stack survives the heap running out: a reserve allocator, not per-site patches
 
@@ -5077,6 +5088,9 @@ record).
   both kept. CJK text in names, messages and files is the font's.
 - **Demos.** uidemo and hello are debug-only test fixtures that most emulator suites drive.
   Release images have neither.
+  *Owner, 2026-12-19: "remove ui.hello and the toolkit demo apps, they are no longer needed".*
+  Both apps are gone (fw89-drop-demos); the tests that drove them use Developer, Cell monitor and
+  Messages instead (test/ui/shell.walk, test/emu/idle-apps.walk).
 - **cellmon** is the telephony diagnostic and stays with telephony.
 
 ## D132. The stock EEPROM through the sieeeprom library
@@ -5575,6 +5589,15 @@ word, the pill `T9Abc`. Where the stock is not known or FW89 already differs (ho
 Options, hold `1` to spell), FW89's keys stay. Where the stock and the owner's rules differ, the
 owner's win: the stock's short `#` cycles the case and T9 modes together.
 
+*Owner notes, 2026-12-19.* (1) Case change through hold `#` and its list: "Yes, as long as it
+matches stock". The list is now the stock guide's input variants in the order its short `#`
+steps through them, `abc`, `Abc`, `T9abc`, `T9Abc`, `123`, labelled as the pill shows them;
+choosing a T9 variant turns T9 on (and keeps it, as `#` does), a plain one turns it off, `123`
+leaves it. `ABC` left the list, as the stock has none; plain fields' multi-tap `#` keeps it.
+What the stock selects when the list opens is not known; FW89 selects the current variant
+(doc/ui/stock-t9.md). (2) The left softkey cycling the next-word suggestions: "Yes, cycle"
+(kept). (3) The Options T9 item setting the persistent switch: "Yes" (kept).
+
 ## D140. Video recording: MPEG-4 Part 2 and AAC-LC in fragmented MP4
 
 *Owner, 2026-12-19:* "Implement video recording too, analyze what stock does. And let's pick the best format"; "For container format use mp4 if feasible"; "Preferably do not use AMR for audio, it's low quality"; "uncompressed audio is not acceptable either". The stock's recorder ([camera hardware](hw/camera-stock.md), "Video recording") writes 3GP with H.263 at 176 × 144 and 15 frames/s and AMR-NB at 8 kHz, about 143 kbit/s together, through CamAE and the object server.
@@ -5615,9 +5638,9 @@ Host CPU time without SIMD for the 450-frame 320×240 pan (a proxy only; the ARM
 *Amended 2026-12-19 (recording built).* The owner: "Let's support mpeg4 part2": MPEG-4 Part 2 is the recording codec; H.264 stays in `services/encode`, unused by the recorder. Implemented as proposed above, with these details:
 
 - **Microphone.** audiod's capture (doc/audiod.md "Capture"): the stock sound recorder's routing request and the mask ROM's voice memo recorder, whose 8 kHz uplink block FW89 reads from D:3C0E every 20 ms (doc/hw/dsp-audio-el71.md fact 58). Capture has the audio path to itself as a call does: playback stops and is refused meanwhile, and a call ends it. Any client may use it: `AUDIOD_REQ_CAPTURE` and the SDK's `fw89_audio_capture_*` (0.53). In the emulator (`test/emu/mic_test.py`): 500 of 500 blocks in 10 s, micfeed's 1 kHz tone at 1000 Hz.
-- **Pipeline.** `enc_rec` (`services/encode`, encoder-agnostic above `enc_m4v`) times and muxes; the SDK's `fw89_camera_record_*` (fw89/system/camera.h) drive it from the Camera's worker thread: a preview frame (the CIF's 320 × 240 format 2), its centre at the recording size lent to the encoder, the sound captured since the last picture through AAC-LC, and `fsync` after each complete fragment, so a power cut keeps everything up to the last fragment. Pictures come at most every 100 ms (10 frames/s) and as fast as the phone codes them otherwise: each keeps its own duration (the capture times), so a slow phone records fewer frames, never a late or broken file. The sound is lined up with the pictures by the capture times: it starts `AACENC_DELAY` (1760 samples, the encoder's look-ahead and the decoder's priming, measured with FFmpeg) before the first picture, a lost block is filled with silence and an overlap cut, so it stays within 10 ms of where it belongs; the host test (`test/host/encode/check_rec.py`) finds the sound 18–20 ms before the picture at every event, within a frame. RAM while recording: 176 × 144 about 290 KB, 320 × 240 about 470 KB (the encoder's work, a 128 KB fragment, two coded-picture buffers), the 115 KB preview frame and 3 s of sound (48 KB).
+- **Pipeline.** `enc_rec` (`services/encode`, encoder-agnostic above `enc_m4v`) times and muxes; the SDK's `fw89_camera_record_*` (fw89/system/camera.h) drive it from the Camera's worker thread: a preview frame (the CIF's 320 × 240 format 2), its centre at the recording size lent to the encoder, the sound captured since the last picture through AAC-LC, and `fsync` after each complete fragment, so a power cut keeps everything up to the last fragment. Pictures come at most every 100 ms (10 frames/s; 15 since the owner notes below) and as fast as the phone codes them otherwise: each keeps its own duration (the capture times), so a slow phone records fewer frames, never a late or broken file. The sound is lined up with the pictures by the capture times: it starts `AACENC_DELAY` (1760 samples, the encoder's look-ahead and the decoder's priming, measured with FFmpeg) before the first picture, a lost block is filled with silence and an overlap cut, so it stays within 10 ms of where it belongs; the host test (`test/host/encode/check_rec.py`) finds the sound 18–20 ms before the picture at every event, within a frame. RAM while recording: 176 × 144 about 290 KB, 320 × 240 about 470 KB (the encoder's work, a 128 KB fragment, two coded-picture buffers), the 115 KB preview frame and 3 s of sound (48 KB).
 - **Measured** (`test/emu/camera_record_test.py`, the test pattern panning a pel a frame with a moving box, micfeed's tone, debug EL71 image, the emulator's memory timing): 176 × 144 9.1 frames/s with the recorder busy 52 % of the time; 320 × 240 5.1 frames/s, busy 99 %. On the handset (3–4 times slower) about 4–6 frames/s at 176 × 144 and 1–2 at 320 × 240, before the faster MPEG-4 encoder in progress (branch fw89-mpeg4-speed); the recorder needs no change for it. The camera's capture time itself is not in these numbers (the emulator has no CIF, doc/emu-gaps/2026-12-19-camera-cif.md); on the handset a preview frame takes a sensor frame period on top.
-- **Camera app.** The joystick switches the viewfinder between Photo and Video (the title says which; kept in Settings' namespace for the next start). In Video, the centre or camera key starts and stops a recording; the caption shows a red ● and the time (and "no sound" when the microphone was busy), and Stop replaces Back. Settings → Video size: 176 × 144 (default) or 320 × 240. The preview is refreshed every other picture while recording (its conversion costs a third of a 176 × 144 picture's coding). Stops, each leaving a complete file and saying why under the preview: below 1 MB free on the recording's volume, at powerd's low-battery level (10 %, not charging), when the card goes, when a call takes the microphone, and when the Camera is left (the incoming call's screen pauses it).
+- **Camera app.** The joystick switches the viewfinder between Photo and Video (the title says which; kept in Settings' namespace for the next start). In Video, the centre or camera key starts and stops a recording; the caption shows a red ● and the time (and "no sound" when the microphone was busy), and Stop replaces Back. Settings → Video size: 176 × 144 (default) or 320 × 240. The preview is refreshed every other picture while recording (every fourth since the owner notes below). Stops, each leaving a complete file and saying why under the preview: below 1 MB free on the recording's volume, at powerd's low-battery level (10 %, not charging), when the card goes, when a call takes the microphone, and when the Camera is left (the incoming call's screen pauses it).
 - **Format 4.** `fw89 camera-dump 4` captures the stock's recording row (176 × 144, crop 1252 × 1024 at x 14) raw in the CIF's format 4 (siecamera bd3d875), so the owner can capture one; FW89 still records from format 2.
 - **Status.** Implemented and tested in the emulator from the test pattern (`fw89 camera-record`, which FW89's video player plays with sound) and on the host. Only the handset can confirm: the camera path while recording (capture time per frame, the preview's cost), the frame rates, the microphone's level and the AAC delay with the phone's own decoder.
 
@@ -5647,6 +5670,67 @@ FW89's own encoder could not be made fast enough. -O2 saves about 20 %, but its 
   It uses soft-float in its fast-matching statistics and rate set-up, which is not significant in the profile.
 - **Recorder** (`test/emu/camera_record_test.py`, same image and scene as "Measured" above): 176 × 144 records 9.1 frames/s (the recorder's 10 frames/s ceiling) with the recorder busy 35 % of the time instead of 52 %. 320 × 240 records 7.8–7.9 frames/s instead of 5.1, still busy 98–99 %. On the handset (3–4 times slower) that is about 6.5–8.6 frames/s at 176 × 144 and 2–2.7 at 320 × 240. The stock gets 15 frames/s at 176 × 144 from the same encoder on the handset, so the 3–4 factor may be pessimistic for this code. Only `fw89 camera-bench video176` and a recording on the handset can confirm.
 - **Not done:** H.263 short-header output (the stock's mode; PacketVideo has it, but it would change the MP4 sample entry), and a cheaper format-2 read (about 0.2 M instructions a 176 × 144 picture, in siecamera).
+
+*Amended 2026-12-19 (owner notes on the recorder).* The owner's answers after the recorder was built, and what they changed:
+
+- **"Keep"**: 320 × 240 stays offered on the handset as it is.
+- **"Tolerate"**: a single late microphone read is no gap. audiod's capture ring times each block by its place in the stream on the clock of the recent read times (the least lag of the last 160 ms, doc/audiod.md "Capture", "Times"); a dropped block is still a gap of exactly its length, and one the DSP overwrote shows within 160 ms. This also removed the recorder's silence and cuts from ordinary read jitter: the NuttX tick is 10 ms, so the "4 ms" poll reads every 10–20 ms, beyond the recorder's 10 ms slack. Before it, `camera_record_test.py` inserted up to 2880 samples of silence under host load; after it, a recording's silence is 0 unless the emulated microphone itself delivered fewer samples than the time span (doc/emu-gaps/2026-12-19-mic-clock-under-load.md), which the test now allows for and checks against.
+- **"Show preview but it can update even every 4th frame to save time"**: the Camera's preview is refreshed every fourth recorded picture at both sizes. Its conversion (the CIF frame to the 320 × 240 BGR preview) costs about 50 ms of the emulator a time, about as much as coding a 176 × 144 picture.
+- **"Yes"** to a higher ceiling: the recorder takes up to 15 frames/s (the stock's rate, `FW89_RECORD_FPS`), still adapting to the measured coding time. The owner also accepted the PacketVideo encoder's extra RAM and code and the -ENOSPC key-frame change above. The host sync test now requires sound and picture within a 15 frames/s frame (67 ms); it measures 18–20 ms.
+
+Measured with PacketVideo's encoder and the 15 frames/s ceiling (`test/emu/camera_record_test.py --preview N`, the test pattern, whose test mode now renders the real BGR preview conversion from it; debug EL71 image, memory timing; host load average 30–45; handset 3–4 times slower, from the recorder's busy share):
+
+| Preview while recording | 176 × 144 emulator | 176 × 144 handset | 320 × 240 emulator | 320 × 240 handset |
+|---|---|---|---|---|
+| every picture | 8.8 frames/s (10 frames/s ceiling) | 2.2–3.0 | 4.7 | 1.2–1.6 |
+| every 2nd (before) | 10.4, busy 78 % | 3.3–4.5 | 6.0, busy 99 % | 1.5–2.0 |
+| **every 4th (now)** | **11.3–11.4, busy 63–67 %** | **4.2–6.0** | **6.5–6.9, busy 99 %** | **1.6–2.3** |
+| none | 12.6, busy 48 % | 6.5–8.7 | 7.7 | 2.0–2.6 |
+
+Every 4th instead of every 2nd gains about 10 % at 176 × 144 and 10–15 % at 320 × 240 in the emulator; on the handset, where 176 × 144 is no longer held back by the ceiling, about 30 % (3.3–4.5 to 4.2–6.0 frames/s). Three runs in a row at both sizes passed with the 1 kHz tone in every file. The camera's own capture time per frame is still not in these numbers (doc/emu-gaps/2026-12-19-camera-cif.md); the preview's cost on the handset, and the frame rates with it, only the handset can confirm.
+
+## D141. The battery level follows the battery: the stock's average and measurement, rested readings correct the offsets (amends D45)
+
+*2026-12-19, the fw89-battery-percent branch, an owner-approved bug task ("the shown percent
+follows the battery while discharging, smoothed like the stock's gauge if the stock smooths";
+"charging percent is reporting-only and only rises" stays). Not yet checked on a handset.*
+
+**Context:** on the owner's EL71 (image 7bcc2e0d debug) the level stayed at 52 % for 8 minutes of
+heavy use and the next start showed 24 %. The camera ran during the gauge's first 2 minutes; D45's
+learning kept the largest drop of those 2 minutes, the camera's, as the offset under load for the
+whole session, and learned the offset without load against the raised estimate at the next
+screen-off; the estimate stayed above the rested start, so no reading lowered the level
+([powerd.md](powerd.md), "Why the level now follows the battery"). Readings ran every 5 s
+throughout (the start's lines, and a change logged at 266 s in the next session): not the
+services rework's sampling.
+
+**Decision:**
+- a learning holds the estimate for its 2 minutes and keeps the drop at its end, not the largest;
+- a step of 30 mV in the median within 5 readings of one load opens a learning (a load that started
+  or ended), so the camera or a clock change is not discharge;
+- readings without load for a minute are the rested voltage, as the start's first one is: a
+  learning that ends there sets the offset without load to 0 and, if it began under load, lowers
+  the offset under load by what it held and restarts the average at the rested voltage;
+- the median takes only the current load's readings;
+- the estimate goes through the stock's class average without load (battery.md fact 38: a
+  slew-limited ring of 10 on the 5 s tick), and the capacity is measured every 60 s (5 s at 10 or
+  below), only lowering it, as the stock's (facts 17, 22, 40); D45's 2-minute exponential and its
+  1 point a minute are gone. With a charger the same average follows L; a fault starting or ending
+  with the cable in restarts the readings as a plug does;
+- one rate-limited line (at most every 10 minutes) when the level shown and the median reading's
+  level differ by more than 20 points: `powerd: gauge differs …`.
+
+**Alternatives:** keeping 1 point a minute (a 28-point error takes half an hour to show, and the
+stock has no such limit); dropping the offsets (the 2026-12-11 and 2026-12-12 sessions sagged
+150-500 mV under FW89's load then); a cap of the estimate at the last rested voltage alone (the
+offset stays wrong under load until the next rest).
+
+**Consequences:** the level can fall several points at one measurement, as the stock's does; a slow
+unclassified load is discharge at the stock's rate (up to about 40 mV a minute) instead of 1 point a
+minute; discharge during a learning shows at the next rested minute or the next start, so a phone
+kept lit with a heavy load at the end of its start's 2 minutes still reads high until it rests.
+Hardware has to confirm the screen's real sag on this image (under 20 mV in the owner's next start)
+and that a minute of screen-off is enough rest for the readings to stand for the rested voltage.
 
 ## D-next. The SCCU sleep while layer 1 is off (proposed)
 
