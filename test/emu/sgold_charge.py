@@ -26,6 +26,8 @@ from sgold_shell import Console, EMU, FAULT, ROOT, monitor, require, run, wait
 
 sys.path.insert(0, str(ROOT))
 from tools.sgold.full import package  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'tools/emu'))
+import emu  # noqa: E402
 
 PMIC = re.compile(r'\[\s*([\d.]+)\] \[PMIC\] (WRITE|READ)\[1\] ([0-9A-F]{2}): ([0-9A-F]{2})')
 UC = re.compile(r'^\[\s*([0-9.]+)\]\s+\[GPIO\]\s+WRITE\[\d\]\s+\S+\s+\S+\s+\(GPIO_PIN44_\w*\):'
@@ -39,7 +41,7 @@ TEMP = '/machine/peripheral/VCXO_TEMP'
 
 
 def trace(path):
-    time.sleep(1)
+    emu.phone_sleep(path.name, 1)
     p = path / 'trace.log'
     return p.read_text(errors='replace') if p.exists() else ''
 
@@ -58,26 +60,26 @@ def uc_edges(text):
 
 def checks(con, start, n, timeout):
     """The next n charge lines after start."""
-    deadline = time.monotonic() + timeout
+    deadline = emu.PhoneDeadline(con.name, timeout)
     while True:
         log = con.text()[start:]
         require(not re.search(FAULT, log), f'guest fault: {log[-320:]}')
         lines = re.findall(CHARGE + r" high", log)
         if len(lines) >= n:
             return lines
-        require(time.monotonic() < deadline, f'{len(lines)} charge lines, expected {n}: {log[-400:]}')
+        require(not deadline.expired(), f'{len(lines)} charge lines, expected {n}: {log[-400:]}')
         time.sleep(.2)
 
 
 def until(con, start, what, timeout, pred):
-    deadline = time.monotonic() + timeout
+    deadline = emu.PhoneDeadline(con.name, timeout)
     while True:
         log = con.text()[start:]
         require(not re.search(FAULT, log), f'guest fault: {log[-320:]}')
         for line in re.findall(CHARGE + r" high", log):
             if pred(line):
                 return line
-        require(time.monotonic() < deadline, f'waiting for {what}: {log[-400:]}')
+        require(not deadline.expired(), f'waiting for {what}: {log[-400:]}')
         time.sleep(.2)
 
 
@@ -127,7 +129,7 @@ def exercise(name, flash, phone):
         hot = until(con, start, 'the temperature pause', 30,
                     lambda x: x[0] == 'inhibited' and x[1] == 'temperature')
         require(hot[3] == '0', f'hot: {hot}')
-        time.sleep(2)
+        emu.phone_sleep(name, 2)
         require([lv for _, lv in uc_edges(trace(path))][-1:] == ['LOW'], 'hot: GPIO 44 high')
         start = len(con.text())
         monitor(name, f'qom-set {TEMP} temperature 25')
@@ -139,7 +141,7 @@ def exercise(name, flash, phone):
         monitor(name, f'qom-set {BATTERY} voltage 4350')
         full = until(con, start, 'full', 150, lambda x: x[0] == 'full')
         require(full[3] == '0', f'full: {full}')
-        time.sleep(2)
+        emu.phone_sleep(name, 2)
         require([lv for _, lv in uc_edges(trace(path))][-1:] == ['LOW'], 'full: GPIO 44 high')
         print(f'full: {full[0]} reason={full[1]} mv={full[2]}', flush=True)
 

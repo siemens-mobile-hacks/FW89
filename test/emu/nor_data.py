@@ -49,6 +49,8 @@ FW89 = [sys.executable, str(ROOT / 'tools/fw89.py')]
 FW89IMG = str(ROOT / 'tools/fw89img/fw89img')
 sys.path.insert(0, str(ROOT / 'tools'))
 import apps_image  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'tools/emu'))
+from emu import phone_sleep  # noqa: E402
 STEPS = ('preload', 'persist', 'overhead', 'rww', 'powercut', 'verify')
 EXTRA_STEPS = ('rate',)
 STRESS_FILES = 8
@@ -248,7 +250,7 @@ class Board:
             start = len(self.serial())
             emu('serial', self.name, '--send', f'fw89 fs stress {STRESS_FILES}\\r', '--expect',
                 r'fs: stress start \d+\r?\n', '--timeout', 60)
-            time.sleep(rng.uniform(0.3, 4.0))
+            phone_sleep(self.name, rng.uniform(0.3, 4.0))
             flash = self.stop(cut=True)
             done = [int(i) for i in re.findall(r'fs: stress (\d+)\n', self.serial()[start:])]
             begun = int(re.search(r'fs: stress start (\d+)', self.serial()[start:]).group(1))

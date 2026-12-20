@@ -11,6 +11,8 @@ import time
 
 from obex_test import names, sieobex
 from sgold_full import Console, EMU, FAULT, ROOT, package, require, run, wait
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'tools/emu'))
+import emu  # noqa: E402
 
 VOLUMES = ('Data', 'Cache', 'Config')
 RANGES = ((0x260000, 0x2e0000), (0x2e0000, 0x4e0000), (0x4e0000, 0x800000),
@@ -35,7 +37,7 @@ def exercise(name, flash, directory, phase, *, pooled=False, ram=None):
             errors = []
             boot(name, ram, 921600, 'fw89_main: ui 0|PANIC|Assertion failed', 180, errors)
             require(not errors, str(errors))
-            time.sleep(2)
+            emu.phone_sleep(name, 2)
         else:
             wait(con, 'fw89_main: ui 0')
             wait(con, 'input: END released')
@@ -63,7 +65,7 @@ def exercise(name, flash, directory, phase, *, pooled=False, ram=None):
             client('disconnect', ok=None)
         # OBEX mutes serial logs. Stop the emulator after the session has
         # closed to test cold-start persistence without relying on UI sync.
-        time.sleep(2)
+        emu.phone_sleep(name, 2)
         require(not re.search(FAULT + '|sgold: CFI ', con.text()), 'fault in serial log')
     finally:
         run(*EMU, 'stop', name)

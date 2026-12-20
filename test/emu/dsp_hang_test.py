@@ -43,6 +43,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'tools/emu'))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import audio  # noqa: E402
+import emu  # noqa: E402
 
 EMU = [sys.executable, str(ROOT / 'tools/emu/emu.py')]
 NL = rb'\r?\n'
@@ -76,8 +77,8 @@ class Phone:
         return p.read_bytes() if p.exists() else b''
 
     def wait(self, pattern, start, timeout=30):
-        deadline = time.monotonic() + timeout
-        while time.monotonic() < deadline:
+        deadline = emu.PhoneDeadline(self.name, timeout)
+        while not deadline.expired():
             m = re.compile(pattern).search(self.log(), start)
             if m:
                 return m
@@ -132,13 +133,13 @@ def playing(ph):
     m = ph.command('audio play /data/hang.wav', rb'audio: play (-?\d+)' + NL)
     if not m or m.group(1) != b'0':
         raise Failed(f'playing: "fw89 audio play" answered {m and m.group(1).decode()}')
-    deadline = time.monotonic() + 60
-    while time.monotonic() < deadline:
+    deadline = emu.PhoneDeadline(ph.name, 60)
+    while not deadline.expired():
         state, pos = ph.status()
         if state == 'playing' and pos >= 2000:
             print(f'playing: at {pos} ms', flush=True)
             return pos
-        time.sleep(1)
+        emu.phone_sleep(ph.name, 1)
     raise Failed('playing: audiod did not reach 2 s of the track')
 
 
@@ -159,14 +160,14 @@ def hang(ph):
 def audio_back(ph, at, frames, pos_before):
     ph.need(rb"dsp: PCM player set up again after the DSP's restart \(0\)" + NL, at - 200,
             'audio: the PCM player was not set up again', 30)
-    deadline = time.monotonic() + 120
+    deadline = emu.PhoneDeadline(ph.name, 120)
     state, pos, seen = None, None, []
-    while time.monotonic() < deadline:
+    while not deadline.expired():
         state, pos = ph.status()
         seen.append((state, pos))
         if state == 'stopped':
             break
-        time.sleep(2)
+        emu.phone_sleep(ph.name, 2)
     moving = [p for s, p in seen if s == 'playing' and p is not None and p > pos_before + 3000]
     if not moving:
         raise Failed(f'audio: the position did not go on after the restart ({seen[:4]})')
@@ -189,9 +190,9 @@ def gsm_back(ph, start, before):
     print(f'gsm: {m.group(0).decode().strip()}', flush=True)
     if m.group(2) != b'0':
         raise Failed('gsm: layer 1 did not start again')
-    deadline = time.monotonic() + 240
+    deadline = emu.PhoneDeadline(ph.name, 240)
     first = None
-    while time.monotonic() < deadline:
+    while not deadline.expired():
         now = ph.indications()
         if now and now.get('fbsb', 0) > before.get('fbsb', 0):
             if first is None:
@@ -200,7 +201,7 @@ def gsm_back(ph, start, before):
                 print(f'gsm: fbsb {before.get("fbsb")} -> {now.get("fbsb")}, data_ind '
                       f'{first.get("data_ind")} -> {now.get("data_ind")}', flush=True)
                 return
-        time.sleep(5)
+        emu.phone_sleep(ph.name, 5)
     raise Failed(f'gsm: layer 1 did not find the cell again and camp ({before} -> {first})')
 
 

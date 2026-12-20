@@ -21,7 +21,7 @@ from sgold_nsh import require
 from key_log import board_keys, QEMU_KEYS
 
 sys.path.insert(0, str(ROOT / 'tools/emu'))
-from emu import monitor  # noqa: E402
+from emu import PhoneDeadline, monitor  # noqa: E402
 
 sys.path.insert(0, str(ROOT / 'tools/re'))
 import stock_light  # noqa: E402
@@ -100,14 +100,14 @@ def compare(name, path, screen, profile):
 
 
 def wait(con, pattern, offset=0, timeout=20):
-    deadline = time.monotonic() + timeout
+    deadline = PhoneDeadline(con.name, timeout)
     while True:
         log = con.text()[offset:]
         require(not re.search(FAULT, log), f'guest fault: {log[-320:]}')
         match = re.search(pattern, log)
         if match:
             return match
-        require(time.monotonic() < deadline, f'waiting for {pattern}: {log[-320:]}')
+        require(not deadline.expired(), f'waiting for {pattern}: {log[-320:]}')
         time.sleep(0.025)
 
 

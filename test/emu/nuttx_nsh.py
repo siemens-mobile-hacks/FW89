@@ -168,7 +168,8 @@ def check_fw89(con, a, failures):
             'wait', con.name, '--serial', r'dsp: booted [^\r\n]*\r?\n', '--timeout', 30):
         failures.append('no "dsp: booted"')
     if a.idle:
-        before = len(con.text())
+        # From the last whole line: the console may be inside one.
+        before = con.text().rfind('\n') + 1
         emu_ok('wait', con.name, '--seconds', a.idle)
         # The telephony stack (every FW89 image, D66) logs and reports while the rest is idle:
         # its own lines, "telephony: ..." and Osmocom's "<00xx> file:line ..." or "DMM INFO ...",

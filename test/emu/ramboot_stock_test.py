@@ -35,6 +35,7 @@ import re
 import shutil
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -196,7 +197,7 @@ def phase_write(a, name, payload, failures):
         mark = len(serial.read_text(errors='replace'))
         rt.emu_ok('serial', name, '--send', f'fw89 fs write {d}{CUT[0]} {CUT[1]} {CUT[2]}\\r',
                   '--expect', re.escape(CUT[0]), '--timeout', 10)
-        time.sleep(CUT_AFTER_S)
+        emu.phone_sleep(name, CUT_AFTER_S)
     finally:
         rt.emu_ok('stop', name)
     if re.search(rf'fs: write {d}{CUT[0]} \d+ ok', serial.read_text(errors='replace')[mark:]):
@@ -232,8 +233,7 @@ def phase_again(a, name, flash, payload, failures):
     return rundir / 'flash.bin'
 
 
-def phase_stock(a, flash, failures):
-    png = ready_screen(a.board, a.base)
+def phase_stock(a, flash, png, failures):
     work = ROOT / 'build/run' / f'{a.name}-stock'
     shutil.rmtree(work, ignore_errors=True)
     work.mkdir(parents=True)
@@ -293,6 +293,17 @@ def main():
         rt.run([sys.executable, 'tools/fw89.py', 'build', '--board', a.board, '--ram', '--debug'])
     payload = ROOT / f'build/{a.board}-ram-debug/fw89-{a.board}.bin'
 
+    # The stock's idle screen, captured once per fullflash, while the RAM boots run.
+    ready = {}
+
+    def capture():
+        try:
+            ready['png'] = ready_screen(a.board, a.base)
+        except SystemExit as e:
+            ready['error'] = str(e)
+    capturing = threading.Thread(target=capture, daemon=True)
+    capturing.start()
+
     failures = []
     w = a
     if a.ballast is not None:
@@ -302,7 +313,10 @@ def main():
         w.base = rt.fill_ffs(a, f'{a.name}-w', a.ballast)
     flash = phase_write(w, f'{a.name}-w', payload, failures)
     flash = phase_again(a, f'{a.name}-r', flash, payload, failures)
-    phase_stock(a, flash, failures)
+    capturing.join()
+    if 'error' in ready:
+        sys.exit(ready['error'])
+    phase_stock(a, flash, ready['png'], failures)
     for f in failures:
         print(f'FAIL {f}', flush=True)
     print('PASS' if not failures else f'FAIL ({len(failures)})', flush=True)

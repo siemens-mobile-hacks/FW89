@@ -28,6 +28,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from uidemo import wait_registered  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'tools/emu'))
+import emu  # noqa: E402
 
 EMU = [sys.executable, str(ROOT / 'tools/emu/emu.py')]
 FW89 = [sys.executable, str(ROOT / 'tools/fw89.py')]
@@ -91,7 +93,7 @@ class Console:
         if text is None:
             return None
         # The command prints its lines at once; give the rest a moment to reach the log.
-        time.sleep(1)
+        emu.phone_sleep(self.name, 1)
         text = self.log.read_bytes()[-20000:].decode(errors='replace')
         h = None
         for h in HEAD.finditer(text):
@@ -108,12 +110,12 @@ class Console:
     def after(self, ms):
         """The counts once they span ms of the phone's time, asking rarely (asking wakes too)."""
         for _ in range(200):
-            time.sleep(max(2.0, ms / 1000 / 4))
+            emu.phone_sleep(self.name, max(2.0, ms / 1000 / 4))
             w = self.wakeups()
             if w is None or w['ms'] >= ms:
                 return w
             ms_left = ms - w['ms']
-            time.sleep(ms_left / 1000)
+            emu.phone_sleep(self.name, ms_left / 1000)
             w = self.wakeups()
             if w is None or w['ms'] >= ms:
                 return w
@@ -189,7 +191,7 @@ def check(a, base):
             return failures + ['no answer to "powerd set backlight"'], result
         if not emu_ok('wait', name, '--serial', r'powerd: screen off', '--timeout', 120):
             return failures + ['the screen stays on'], result
-        time.sleep(3)
+        emu.phone_sleep(name, 3)
         r, f = phase('off', c, syms, a.soak_ms, a.max_rate, a.strict)
         failures += f
         result['off'] = r

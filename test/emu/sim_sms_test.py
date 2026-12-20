@@ -12,6 +12,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'third_party/siegsm/test/emu'))
 from gsmnet_pair import Phone, Failure, check, emu, flash_for  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'tools/emu'))
+from emu import PhoneDeadline, phone_sleep  # noqa: E402
 
 SMS = '3F00/7F10/6F3C'
 
@@ -39,15 +41,15 @@ def copy_text(phone, multipart):
     text = first + tail
     send = 'send2' if multipart else 'send'
     command(f'{send} 1001 {text}', 'send 0 id=')
-    deadline = time.monotonic() + 90
-    while time.monotonic() < deadline:
+    deadline = PhoneDeadline(phone.name, 90)
+    while not deadline.expired():
         pos = phone.log.stat().st_size
         command('get 0', 'id=')
         line = phone.log.read_bytes()[pos:].decode(errors='replace')
         match = re.search(r'sms: id=(\d+) state=([23]) error=(-?\d+) unread=0 number=1001 text=' + text, line)
         if match:
             break
-        time.sleep(1)
+        phone_sleep(phone.name, 1)
     else:
         raise Failure('outgoing SMS did not settle')
     phone.pos = phone.log.stat().st_size
@@ -59,7 +61,7 @@ def copy_text(phone, multipart):
         phone.press('kp_enter:180', 'down:180', 'down:180', 'kp_enter:180')
         phone.shot(phone.log.parent, 'confirm')
         phone.press(key + ':180')
-        time.sleep(1)
+        phone_sleep(phone.name, 1)
         phone.shot(phone.log.parent, key)
         if key == 'f2':
             command('sim 2', 'get -2')
@@ -136,10 +138,10 @@ def exercise(args, storage):
             phone.await_line('ui: key release down', timeout=10)
             phone.press('kp_enter:180')
             phone.await_line('ui: shown messages/sim_messages keys', timeout=12)
-            time.sleep(2)
+            phone_sleep(phone.name, 2)
             phone.shot(phone.log.parent, 'first')
             phone.press('kp_enter:180')
-            time.sleep(1)
+            phone_sleep(phone.name, 1)
             phone.shot(phone.log.parent, 'last')
             phone.pos = phone.log.stat().st_size
             phone.press('f2:180')

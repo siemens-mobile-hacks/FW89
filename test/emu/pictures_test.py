@@ -35,6 +35,8 @@ sys.path.insert(0, str(ROOT / 'test/host/media'))
 import files_test  # noqa: E402
 import gen  # noqa: E402
 import uidemo  # noqa: E402
+sys.path.insert(0, str(ROOT / 'tools/emu'))
+import emu  # noqa: E402
 
 WALK = Path(__file__).resolve().parent / 'pictures.walk'
 PICTURES = ROOT / 'test/ui/pictures'
@@ -120,12 +122,12 @@ class Run(files_test.Run):
             return True
         if op == 'settled':
             wait = int(arg) if arg else 60
-            deadline = time.monotonic() + wait
-            while time.monotonic() < deadline:
+            deadline = emu.PhoneDeadline(self.name, wait)
+            while not deadline.expired():
                 # An animation's job runs on (" busy") once its first frame is shown.
                 line = self.state()
                 if line and (' busy' not in line or ' copy 0x0 ' not in line):
-                    time.sleep(1)  # the UI's next frame
+                    emu.phone_sleep(self.name, 1)  # the UI's next frame
                     return True
                 time.sleep(0.5)
             return self.fail(where, f'the decode did not end within {wait} s')

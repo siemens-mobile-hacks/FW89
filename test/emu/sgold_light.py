@@ -16,6 +16,8 @@ from sgold_shell import Console, EMU, FAULT, ROOT, monitor, require, run, wait
 
 sys.path.insert(0, str(ROOT))
 from tools.sgold.full import package  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'tools/emu'))
+import emu  # noqa: E402
 
 # display.c's levels 1..5 (backlight_pwm.h): the stocks' 0x50 scale, 0x40 at the top.
 PWM = {1: 0x08, 2: 0x10, 3: 0x1C, 4: 0x28, 5: 0x40}
@@ -47,7 +49,7 @@ def exercise(name, flash, phone):
     try:
         wait(con, 'input: END released', timeout=120)
         wait(con, 'light: read 07=0d 12=40 13=40 14=20', timeout=60)
-        time.sleep(4)
+        emu.phone_sleep(name, 4)
         require('powerd: screen on level=5' in con.text(), 'not lit at the default level')
         # Menu, Settings (the grid's last cell), Display; the brightness slider has the focus.
         press('kp_enter')
@@ -69,7 +71,7 @@ def exercise(name, flash, phone):
         before = len(con.text())
         wait(con, 'powerd: screen dim', before, timeout=90)
         wait(con, 'powerd: screen off level=0', before, timeout=30)
-        time.sleep(1)
+        emu.phone_sleep(name, 1)
         fade = [(r, v) for _, r, v in pmic(path)]
         fade = fade[len(fade) - fade[::-1].index((0x12, 8)) - 1:]
         pwm = [v for r, v in fade if r == 0x12]

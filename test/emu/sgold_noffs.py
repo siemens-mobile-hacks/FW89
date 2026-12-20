@@ -29,6 +29,8 @@ sys.path.insert(0, str(ROOT / 'tools/re'))
 from boardgen import boardgen  # noqa: E402
 from tools.sgold import full  # noqa: E402
 import stock_volumes  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'tools/emu'))
+import emu  # noqa: E402
 
 BOOTCORE_AT = 0x870
 MODEL_AT = 0x210
@@ -99,12 +101,12 @@ def main():
         run(*EMU, 'start', args.name, '--device', f'siemens-{model.lower()}', '--flash', flash,
             '--rw', '--serial', '--sim', 'none', '--trace', 'FLASH*', '--trace-time')
         try:
-            deadline = time.monotonic() + 240
+            deadline = emu.PhoneDeadline(args.name, 240)
             while not re.search(r'^fw89_main: (ui|setup UI) ', con.text(), re.M):
                 require(not re.search(FAULT, con.text()), f'guest fault: {con.text()[-400:]}')
-                require(time.monotonic() < deadline, f'no UI: {con.text()[-400:]}')
+                require(not deadline.expired(), f'no UI: {con.text()[-400:]}')
                 time.sleep(0.5)
-            time.sleep(3)
+            emu.phone_sleep(args.name, 3)
         finally:
             run(*EMU, 'stop', args.name)
         log = con.text()

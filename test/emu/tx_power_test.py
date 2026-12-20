@@ -133,13 +133,13 @@ def trace(inst, flash, device, arfcn, timeout):
 	if r.returncode != 0:
 		return None, f"{inst}: the emulator didn't start: {r.stdout.strip()[-200:]}"
 	b = Burst()
-	end = time.monotonic() + timeout
+	end = emu_driver.PhoneDeadline(inst, timeout)
 	try:
-		while not log.exists() and time.monotonic() < end:
+		while not log.exists() and not end.expired():
 			time.sleep(0.5)
 		with open(log, errors="replace") as f:
 			rest = ""
-			while not b.done() and time.monotonic() < end:
+			while not b.done() and not end.expired():
 				chunk = f.read(1 << 22)
 				if not chunk:
 					time.sleep(0.5)

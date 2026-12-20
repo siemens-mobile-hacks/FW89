@@ -31,6 +31,8 @@ PY = sys.executable
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from key_log import QEMU_KEYS  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'tools/emu'))
+from emu import PhoneDeadline, phone_sleep  # noqa: E402
 
 ANSI = re.compile(r'\x1b\[[0-9;]*m')
 GEN = {'el71': 'sgold2-240x320', 's75': 'sgold2-132x176'}
@@ -65,8 +67,8 @@ def main():
             'utf-8', 'replace')).splitlines() if line.strip()]
 
     def wait(regex, start, timeout=10):
-        end = time.monotonic() + timeout
-        while time.monotonic() < end:
+        end = PhoneDeadline(name, timeout)
+        while not end.expired():
             for line in since(start):
                 m = re.search(regex, line)
                 if m:
@@ -109,7 +111,7 @@ def main():
         try:
             check(emu('serial', name, '--expect', 'input: END released', '--timeout', '150'),
                   'boots')
-            time.sleep(3)
+            phone_sleep(name, 3)
             emu('serial', name, '--send', r'fw89 test-cfg hold=1 noanim=1\n', '--timeout', '3')
             check(bool(wait(r'ui: CJK font open', 0, 30)), 'the store opens the package')
             font = state('show')
@@ -124,8 +126,8 @@ def main():
             start = mark()
             term('install /data/pkg/documents.pkg89', r'terminal: OK', 5)
             during = None
-            end = time.monotonic() + 60
-            while time.monotonic() < end and not wait(r'documents installed', start, 0.1):
+            end = PhoneDeadline(name, 60)
+            while not end.expired() and not wait(r'documents installed', start, 0.1):
                 s = state()
                 check(s is not None, 'write: the UI answers during the install')
                 if s and s[0] == 'boxes':

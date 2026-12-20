@@ -28,6 +28,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import obex_test  # noqa: E402
 import ramboot_test as rt  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'tools/emu'))
+import emu  # noqa: E402
 
 ROOT = rt.ROOT
 EMU = rt.EMU
@@ -50,8 +52,8 @@ def log_of(name):
 
 
 def wait_log(name, pattern, start, timeout):
-    deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
+    deadline = emu.PhoneDeadline(name, timeout)
+    while not deadline.expired():
         m = re.search(pattern, log_of(name)[start:])
         if m:
             return m
@@ -143,9 +145,9 @@ def push(name, failures):
             if last != 0x90:
                 break
         port.obex(obex_test.packet(0x81))
-        time.sleep(2.5)
+        emu.phone_sleep(name, 2.5)
         port.write(b'+++')
-        time.sleep(2.5)
+        emu.phone_sleep(name, 2.5)
         port.at('AT')
     except obex_test.Failure as e:
         failures.append(f'push: {e}')
@@ -169,7 +171,7 @@ def sgold(a, base, name, failures):
             if not wait_log(name, rb'fw89_main: ui 0', 0, 240):
                 failures.append('the UI did not start')
                 return
-            time.sleep(5)
+            emu.phone_sleep(name, 5)
             sent, last = push(name, failures)
             what = f'refused with {last:#04x}' if last is not None else 'not answered'
             print(f'push: {what} after {sent} bytes', flush=True)
@@ -177,7 +179,7 @@ def sgold(a, base, name, failures):
                 failures.append(f'push: {PUSH_BYTES} bytes were not refused')
             # A press can go unseen while the refused file's records are still being written.
             for _ in range(3):
-                time.sleep(5)
+                emu.phone_sleep(name, 5)
                 start = len(log_of(name))
                 monitor(name, 'sendkey down 100')
                 if wait_log(name, rb'sgold: \w+ release', start, 20):

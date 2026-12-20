@@ -55,6 +55,8 @@ SKIP = 77
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from uidemo import Phone, boot_screen_gone, emu_ok, run, wait_registered  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'tools/emu'))
+import emu  # noqa: E402
 
 LOADED = re.compile(rb'browser: (loaded|failed) [^\r\n]*\r?\n')
 
@@ -157,7 +159,7 @@ def tun_up(phone, tries=12):
             m = phone.wait(re.compile(rb'net: if fw89tun0 (\S+) (\S+) mtu'), start, timeout=5)
             if m and m.group(2) == b'RUNNING' and m.group(1) != b'0.0.0.0/0':
                 return True
-        time.sleep(5)
+        emu.phone_sleep(phone.name, 5)
     return False
 
 

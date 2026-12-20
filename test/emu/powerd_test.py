@@ -62,6 +62,8 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import data_image  # noqa: E402
 from key_log import QEMU_KEYS  # noqa: E402
+sys.path.insert(0, str(ROOT / 'tools/emu'))
+import emu  # noqa: E402
 
 EMU = [sys.executable, str(ROOT / 'tools/emu/emu.py')]
 FW89IMG = str(ROOT / 'tools/fw89img/fw89img')
@@ -136,9 +138,9 @@ class Phone:
         return p.read_bytes() if p.exists() else b''
 
     def wait(self, pattern, start, timeout=30):
-        deadline = time.monotonic() + timeout
+        deadline = emu.PhoneDeadline(self.name, timeout)
         rx = re.compile(pattern)
-        while time.monotonic() < deadline:
+        while not deadline.expired():
             m = rx.search(self.log(), start)
             if m:
                 return m
@@ -350,10 +352,10 @@ def light_state(writes, until=float('inf')):
 
 def trace_until(phone, done, timeout=10):
     """The PMIC writes once DONE(writes) is true, or after TIMEOUT seconds."""
-    deadline = time.monotonic() + timeout
+    deadline = emu.PhoneDeadline(phone.name, timeout)
     while True:
         writes = phone.pmic_writes()
-        if done(writes) or time.monotonic() > deadline:
+        if done(writes) or deadline.expired():
             return writes
         time.sleep(0.2)
 
@@ -500,7 +502,7 @@ def check_low_empty(phone, gauge, failures):
     for pattern, what, timeout in steps:
         if not expect(phone, pattern, start, failures, f'empty: {what}', timeout):
             return
-    time.sleep(2)  # the trace file is written behind the console
+    emu.phone_sleep(phone.name, 2)  # the trace file is written behind the console
     w = phone.pmic_writes()
     sup = [t for t, reg, v in w if reg == PMIC_SUPPLY_ENABLE_1 and v == SWITCH_OFF_SUPPLIES]
     dark = [t for t, reg, v in w if reg == LIGHT_PWM1 and v == 0]
@@ -527,7 +529,7 @@ def check_low_during_boot(phone, gauge, low_mv, failures):
     phone.command(f'powerd fake-mv {low_mv}', rb'powerd: fake-mv -?\d+' + NL)
     alert = expect(phone, rb'powerd: alert low', start, failures, 'boot: no second low alert')
     if alert:
-        time.sleep(2)
+        emu.phone_sleep(phone.name, 2)
         if b'+lowbattery' in phone.log()[start:]:
             failures.append('boot: the low-battery dialog came over the boot screen')
     phone.key('down', 120)
@@ -610,7 +612,7 @@ def check_charge_mode(phone, failures):
             return
         at = m.end()
     phone.shot('switched-on')
-    time.sleep(2)  # the trace file is written behind the console
+    emu.phone_sleep(phone.name, 2)  # the trace file is written behind the console
     sup = [v for t, reg, v in phone.pmic_writes() if reg == PMIC_SUPPLY_ENABLE_1]
     if SUPPLIES_AUDIO not in sup or sup.index(SUPPLIES_AUDIO) < sup.index(SWITCH_OFF_SUPPLIES):
         failures.append(f'switch on: SUPPLY_ENABLE_1 not 0x1D after 0x0D: {sup}')
@@ -622,7 +624,7 @@ def check_charge_power(phone, failures):
                'charge: no "power: charge-only" line', 10)
     if m and (m.group(1), m.group(2)) != (b'0', b'0'):
         failures.append(f'charge: {m.group(0).decode()}')
-    time.sleep(2)  # the trace file is written behind the console
+    emu.phone_sleep(phone.name, 2)  # the trace file is written behind the console
     sup = [v for t, reg, v in phone.pmic_writes() if reg == PMIC_SUPPLY_ENABLE_1]
     print(f'charge: SUPPLY_ENABLE_1 writes {[hex(v) for v in sup]}', flush=True)
     if sup != [SWITCH_OFF_SUPPLIES]:
@@ -650,9 +652,9 @@ def check_removed_at_boot(phone, flash, failures):
         failures.append('early removal: no power-off')
         return
     # IRQs can be masked before the last UART line drains. Check the PMIC itself.
-    deadline = time.monotonic() + 5
+    deadline = emu.PhoneDeadline(phone.name, 5)
     while not any(reg == PMIC_POWER and val & POWEROFF for _, reg, val in phone.pmic_writes()):
-        if time.monotonic() >= deadline:
+        if deadline.expired():
             failures.append('early removal: missing PMIC power-off request')
             break
         time.sleep(0.1)
@@ -684,9 +686,9 @@ def check_charger_removed(phone, failures):
         if not expect(phone, pattern, start, failures, f'removed: {what}', 20):
             return
     # switch_off() doesn't drain the console, so "power: off" may be cut: check the PMIC itself.
-    deadline = time.monotonic() + 5
+    deadline = emu.PhoneDeadline(phone.name, 5)
     while not any(reg == PMIC_POWER and val & POWEROFF for _, reg, val in phone.pmic_writes()):
-        if time.monotonic() >= deadline:
+        if deadline.expired():
             failures.append('removed: missing PMIC power-off request')
             break
         time.sleep(0.1)

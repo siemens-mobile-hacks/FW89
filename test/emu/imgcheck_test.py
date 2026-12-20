@@ -45,6 +45,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'tools/ramboot'))
 import imgcrc  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'tools/emu'))
+from emu import PhoneDeadline, phone_sleep  # noqa: E402
 
 EMU = [sys.executable, str(ROOT / 'tools/emu/emu.py')]
 BOOT_SH = ROOT / 'third_party/bsp/boot.sh'
@@ -75,9 +77,9 @@ def free_port():
 
 def wait_for(path, pattern, timeout, proc=None):
     """The text of `path` once `pattern` is in it (or at the timeout, or when proc ended)."""
-    deadline = time.monotonic() + timeout
+    deadline = PhoneDeadline(path.parent.name, timeout)
     text = ''
-    while time.monotonic() < deadline:
+    while not deadline.expired():
         text = path.read_text(errors='replace') if path.exists() else ''
         if re.search(pattern, text):
             break
@@ -237,7 +239,7 @@ def cable_case(a, case, payload, elf, failures):
             try:
                 text = wait_for(log, until, TIMEOUT_S, proc)
                 if case != 'good':
-                    time.sleep(1)
+                    phone_sleep(name, 1)
             finally:
                 proc.terminate()
                 proc.wait()
@@ -275,7 +277,7 @@ def card_case(a, case, payload, failures):
     try:
         until = 'fw89_main: ui' if case == 'good' else STOPPED.format(c='[ab]')
         text = wait_for(rundir / 'serial.log', until, TIMEOUT_S)
-        time.sleep(1)
+        phone_sleep(name, 1)
     finally:
         emu('stop', name)
     text = (rundir / 'serial.log').read_text(errors='replace')

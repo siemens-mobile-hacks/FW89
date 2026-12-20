@@ -37,6 +37,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'tools/emu'))
 import audio  # noqa: E402
 from uidemo import (EMU, FW89IMG, ROOT, Phone, boot_screen_gone, emu_ok, run,  # noqa: E402
                     wait_registered, walk)
+import emu  # noqa: E402
 
 TRACE = re.compile(r'^\[\s*([0-9.]+)\]\s+\[(\w+)\]\s+(READ|WRITE)\[\d\]\s+([0-9A-Fa-f]+):\s+'
                    r'([0-9A-Fa-f]+)')
@@ -150,12 +151,12 @@ def beep_db(phone, rundir, failures, label):
             return None
         time.sleep(0.4)
     # The capture grows only while the DSP plays: wait until it stops growing.
-    size, still = wav_size(wav), time.monotonic()
-    deadline = time.monotonic() + 30
-    while time.monotonic() < deadline and time.monotonic() - still < 2:
+    size, still = wav_size(wav), emu.PhoneClock(phone.name)
+    deadline = emu.PhoneDeadline(phone.name, 30)
+    while not deadline.expired() and still.elapsed() < 2:
         time.sleep(0.2)
         if wav_size(wav) != size:
-            size, still = wav_size(wav), time.monotonic()
+            size, still = wav_size(wav), emu.PhoneClock(phone.name)
     rate, x = audio.read_wav(wav)
     y = audio.mono(x)[first:]
     if len(y) < rate // 10:

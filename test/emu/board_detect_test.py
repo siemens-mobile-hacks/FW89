@@ -30,6 +30,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import data_image  # noqa: E402
 from uidemo import EMU, FW89IMG, ROOT, emu_ok, run  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'tools/emu'))
+import emu  # noqa: E402
 
 IMAGE = 'sgold2-132x176'
 # What each emulated phone's detection finds (the emulator's boards and fullflashes).
@@ -72,8 +74,8 @@ def log_of(name):
 
 
 def wait(name, pattern, timeout):
-    deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
+    deadline = emu.PhoneDeadline(name, timeout)
+    while not deadline.expired():
         path = log_of(name)
         m = pattern.search(path.read_bytes()) if path.exists() else None
         if m:
@@ -124,7 +126,7 @@ def good(name, flash, device, board, failures):
     run(EMU + ['start', name, '--device', f'siemens-{device}', '--flash', flash, '--serial',
                *trace])
     try:
-        banner = wait(name, re.compile(rb'FW89 \S+ board=(\S+) hwid=(\d+)'), 30)
+        banner = wait(name, re.compile(rb'FW89 \S+ board=(\S+) hwid=(\d+) '), 30)
         got = banner and (banner.group(1).decode(), int(banner.group(2)))
         print(f'{label}: banner board={got[0]} hwid={got[1]}' if got else f'{label}: no banner',
               flush=True)

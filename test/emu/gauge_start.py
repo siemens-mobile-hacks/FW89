@@ -32,6 +32,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import data_image  # noqa: E402
 from powerd_test import EMU, FW89IMG, NL, ROOT, Phone, emu_ok, run  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'tools/emu'))
+import emu  # noqa: E402
 
 BATTERY = '/machine/peripheral/BATTERY'
 PMIC = '/machine/peripheral/PMIC'
@@ -56,11 +58,11 @@ def check(phone, failures):
         failures.append('FW89 did not start')
         return
     phone.release_end(0)
-    deadline, best = time.monotonic() + 30, None
-    while time.monotonic() < deadline:
+    deadline, best = emu.PhoneDeadline(phone.name, 30), None
+    while not deadline.expired():
         for x in re.finditer(LINE, phone.log()):
             best = x
-        time.sleep(1)
+        emu.phone_sleep(phone.name, 1)
     log = phone.log()
     for bad in (rb'powerd: alert (low|empty)', rb'powerd: shutdown'):
         if re.search(bad, log):
@@ -76,7 +78,7 @@ def check(phone, failures):
             mon(phone.name, f'qom-set {PMIC} charger false')):
         failures.append('blip: the emulator has no charger (qom-set PMIC charger)')
         return
-    time.sleep(3)
+    emu.phone_sleep(phone.name, 3)
     log = phone.log()[start:]
     seen = re.findall(rb'charger: (\w+), events', log)
     print(f'blip: platform saw {[s.decode() for s in seen]}', flush=True)

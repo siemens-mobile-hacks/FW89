@@ -60,6 +60,8 @@ SLOT = '/machine/peripheral/SD_SLOT'
 
 sys.path.insert(0, str(ROOT / 'test/fixtures/card'))
 import gen  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'tools/emu'))
+from emu import PhoneDeadline  # noqa: E402
 
 
 class Failure(Exception):
@@ -94,12 +96,12 @@ class Phone:
 
     def wait(self, pos, pattern, timeout=120):
         """Waits for pattern in the console output after pos; returns the match."""
-        end = time.monotonic() + timeout
+        end = PhoneDeadline(self.name, timeout)
         while True:
             m = re.search(pattern, self.serial()[pos:])
             if m:
                 return m
-            if time.monotonic() > end:
+            if end.expired():
                 raise Failure(f'no {pattern!r} within {timeout} s')
             time.sleep(0.2)
 

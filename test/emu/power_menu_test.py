@@ -33,6 +33,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from power_test import EMU, ROOT, Phone, emu_ok, run  # noqa: E402
+import emu  # noqa: E402  (tools/emu, on the path through power_test)
 
 SHORT_MS = 120
 IDLE = rb'ui: shown home keys'
@@ -80,8 +81,8 @@ def gsm_off(phone):
     if not phone.command('telephony report 10', rb'telephony: report every 10 0\r?\n'):
         raise Failed('gsm off: no answer to "fw89 telephony report 10"')
     reports = []
-    deadline = time.monotonic() + 90
-    while len(reports) < 2 and time.monotonic() < deadline:
+    deadline = emu.PhoneDeadline(phone.name, 90)
+    while len(reports) < 2 and not deadline.expired():
         reports = REPORT.findall(phone.log(), off.end())
         time.sleep(1)
     phone.command('telephony report off', rb'telephony: report off 0\r?\n')

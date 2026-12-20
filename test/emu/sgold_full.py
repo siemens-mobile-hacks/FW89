@@ -24,6 +24,8 @@ from tools.sgold.flasher import prepare  # noqa: E402
 from tools.sgold.layout_plan import MAX_RANGES, PARTS, SECTOR, blocks  # noqa: E402
 from tools.fw89 import build_mksieffs  # noqa: E402
 from tools.sgold.full import package, validate  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'tools/emu'))
+import emu  # noqa: E402
 
 # Hashes only. Never publish the control or images of its contents.
 SCREENS = {
@@ -109,8 +111,8 @@ def check_ram_clock(log, trace):
 def switched_off(name, timeout=20):
     """The emulated D1094 cuts the power at POWER.POWEROFF, before FW89 can log it."""
     pid = int((ROOT / 'build/run' / name / 'pid').read_text())
-    deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
+    deadline = emu.PhoneDeadline(name, timeout)
+    while not deadline.expired():
         try:
             os.kill(pid, 0)
         except ProcessLookupError:
@@ -130,15 +132,15 @@ def exercise(name, flash, ram=None):
     def powered_off():
         # The PMIC cuts the power on the request, before the line after it leaves the UART.
         wait(con, 'power: off')
-        deadline = time.monotonic() + 10
+        deadline = emu.PhoneDeadline(name, 10)
         while not re.search(r'\(PMIC_POWER\): .*POWEROFF', (path / 'trace.log').read_text(errors='replace')):
-            require(time.monotonic() < deadline, 'no PMIC power-off request')
+            require(not deadline.expired(), 'no PMIC power-off request')
             time.sleep(.2)
         require('switch-off request failed' not in con.text(), 'PMIC switch-off request failed')
 
     def screen(label):
         out = path / (label + '.png')
-        deadline = time.monotonic() + (90 if label == 'midlet' else 12)
+        deadline = emu.PhoneDeadline(name, (90 if label == 'midlet' else 12))
         while True:
             require(not re.search(FAULT, con.text()), con.text()[-400:])
             subprocess.run([*EMU, 'shot', name, out], check=True, stdout=subprocess.DEVNULL)
@@ -148,13 +150,13 @@ def exercise(name, flash, ram=None):
             digest = hashlib.sha256(region.tobytes()).hexdigest()
             if digest == screens[label]:
                 return
-            if RECORD and time.monotonic() >= deadline:
+            if RECORD and deadline.expired():
                 # --record: the screen is kept as <label>-<n>.png with its digest, to review.
                 n = len(list(path.glob(f'{label}-*.png')))
                 shutil.copyfile(out, path / f'{label}-{n}.png')
                 print(f'record {label} {digest} {label}-{n}.png', flush=True)
                 return
-            require(time.monotonic() < deadline, f'{label}: got {digest}, see {out}')
+            require(not deadline.expired(), f'{label}: got {digest}, see {out}')
             time.sleep(.4)
 
     def press(key, count=1, ms=100):
@@ -162,7 +164,7 @@ def exercise(name, flash, ram=None):
             before = len(con.text())
             monitor(name, f'sendkey {key} {ms}')
             wait(con, r'sgold: \w+ release', before)
-            time.sleep(.35 if ram else .2)
+            emu.phone_sleep(name, .35 if ram else .2)
 
     def files():
         press('kp_enter')
@@ -186,7 +188,7 @@ def exercise(name, flash, ram=None):
         screen('archive')
         press('f1')  # Extract into a new .out folder
         press('f1')
-        time.sleep(1)
+        emu.phone_sleep(name, 1)
         press('f2', 2)
         press('up')
         press('kp_enter', 2)
@@ -201,7 +203,7 @@ def exercise(name, flash, ram=None):
             errors = []
             boot(name, ram, 921600, 'fw89_main: ui 0|PANIC|Assertion failed', 180, errors)
             require(not errors, str(errors))
-            time.sleep(2)
+            emu.phone_sleep(name, 2)
             require(not re.search(r'fw89_main: (powerd|telephony) ', con.text()),
                     'unexpected hardware service')
         else:

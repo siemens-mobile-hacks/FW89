@@ -23,6 +23,8 @@ import sys
 import tempfile
 import time
 from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'tools/emu'))
+from emu import PhoneDeadline, phone_sleep  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 PY = sys.executable
@@ -63,8 +65,8 @@ def main():
     def term(line, expect, timeout=60):
         emu('serial', name, '--send', f'fw89 terminal type {line}\\n', '--expect',
             r'terminal: (OK|FAIL)', '--timeout', '10')
-        end = time.monotonic() + timeout
-        while time.monotonic() < end:
+        end = PhoneDeadline(name, timeout)
+        while not end.expired():
             if any(re.search(expect, x) for x in lines()):
                 return True
             time.sleep(0.5)
@@ -89,7 +91,7 @@ def main():
         try:
             emu('start', name, '--device', f'siemens-{board}', '--flash', flash, '--serial', '--rw')
             ok = emu('serial', name, '--expect', 'input: END released', '--timeout', '150')
-            time.sleep(3)
+            phone_sleep(name, 3)
             emu('serial', name, '--send', r'fw89 test-cfg hold=1 noanim=1\n', '--timeout', '3')
             check(ok and emu('serial', name, '--send', r'fw89 terminal mirror\n', '--expect',
                              'terminal: OK', '--timeout', '15'), 'boots')

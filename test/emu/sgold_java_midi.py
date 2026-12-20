@@ -34,6 +34,7 @@ from tools.sgold import audio as resources  # noqa: E402
 from tools.sgold.full import package  # noqa: E402
 sys.path.insert(0, str(ROOT / 'tools/emu'))
 import audio  # noqa: E402
+import emu  # noqa: E402
 
 SOUND_DB = -75.0  # midi_test.py's
 RUN_S = (15.0, 21.5)
@@ -78,14 +79,14 @@ def main():
         try:
             wait(con, 'fw89_main: ui 0', timeout=120)
             wait(con, 'input: END released')
-            time.sleep(3)
+            emu.phone_sleep(a.name, 3)
             require('fw89_main: audiod 0' in con.text(), 'audio service unavailable')
             # Launcher → Java (7 in its grid) → the one jar.
             for key in ['kp_enter', '7', 'kp_enter']:
                 mark = len(con.text())
                 monitor(a.name, f'sendkey {key} 100')
                 wait(con, r'sgold: \w+ release', mark)
-                time.sleep(1.5)
+                emu.phone_sleep(a.name, 1.5)
             wait(con, r'midi\.jar MIDlet +exited', timeout=180)
         finally:
             run(*EMU, 'stop', a.name)

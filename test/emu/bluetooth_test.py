@@ -22,6 +22,7 @@ from uidemo import EMU, ROOT, Phone, emu_ok, run
 sys.path.insert(0, str(ROOT / 'tools/emu'))
 from bt_nap import BODY  # noqa: E402
 from bt_peer import inquire, peer  # noqa: E402
+import emu  # noqa: E402
 
 
 def check_screen(phone, state, label=None):
@@ -30,14 +31,14 @@ def check_screen(phone, state, label=None):
     out = phone.log.parent / f'bluetooth-{label or state}.png'
     with Image.open(ROOT / f'test/emu/el71/goldens/bluetooth-{state}.png') as golden:
         expected = golden.tobytes()
-    deadline = time.monotonic() + 45
+    deadline = emu.PhoneDeadline(phone.name, 45)
     while True:
         if not emu_ok('shot', phone.name, out):
             raise RuntimeError('screenshot failed')
         with Image.open(out) as screen:
             if screen.size == (240, 320) and screen.crop((0, 20, 240, 320)).convert('RGB').tobytes() == expected:
                 return
-        if time.monotonic() >= deadline:
+        if deadline.expired():
             raise RuntimeError(f'expected {state}, see {out}')
         time.sleep(.25)
 

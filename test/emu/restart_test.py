@@ -41,6 +41,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from power_test import EMU, PMIC_POWER, POWEROFF, ROOT, Phone, emu_ok, run  # noqa: E402
 from ramboot_test import SPEED, UI_UP, boot  # noqa: E402
+import emu  # noqa: E402  (tools/emu, on the path through power_test)
 
 SHORT_MS = 120
 IDLE = rb'ui: shown home keys'
@@ -186,9 +187,9 @@ def check_service(after, wadog):
 
 def check_stock_started(phone, failures, timeout=60):
     """Require boot ROM, stock takeover and (EL71 and S68) continuing service."""
-    deadline = time.monotonic() + timeout
+    deadline = emu.PhoneDeadline(phone.name, timeout)
     progress = None
-    while time.monotonic() < deadline:
+    while not deadline.expired():
         _, after = split_at_reset(phone)
         boot_rom = any(ch == 'SCU' and op == 'WRITE' and a == SCU_BOOT_FLAG and v == 1
                        for _, ch, op, a, v in after)
@@ -196,7 +197,7 @@ def check_stock_started(phone, failures, timeout=60):
                  and a == PM_WADOG]
         if boot_rom and [v for _, v in wadog[:2]] == STOCK_TAKE_OVER:
             if phone.board == 's75':
-                time.sleep(10)
+                emu.phone_sleep(phone.name, 10)
                 _, after = split_at_reset(phone)
                 count = sum(ch == 'GPIO' and op == 'WRITE' and addr == PM_WADOG
                             for _, ch, op, addr, _ in after)
@@ -204,7 +205,7 @@ def check_stock_started(phone, failures, timeout=60):
                       f'{count - 2} toggles after (trace time {after[-1][0]:.1f} s)', flush=True)
                 return
             if progress is None:
-                deadline = time.monotonic() + timeout
+                deadline = emu.PhoneDeadline(phone.name, timeout)
             progress = check_service(after, wadog)
             if progress >= SERVICE_SECONDS:
                 print(f'stock: boot ROM ran, PM_WADOG serviced for {progress:.3f} s '

@@ -64,6 +64,7 @@ import audio  # noqa: E402
 import audiod_test as at  # noqa: E402
 import files_test  # noqa: E402
 import uidemo  # noqa: E402
+import emu  # noqa: E402
 
 HOST = ROOT / 'build/host'
 RENDER = HOST / 'audio/audiod_render'
@@ -241,8 +242,8 @@ class Phone(at.Phone):
         return (int(m.group(1)), m.group(2) == '1') if m else None
 
     def wait_library(self, songs, timeout=120):
-        deadline = time.monotonic() + timeout
-        while time.monotonic() < deadline:
+        deadline = emu.PhoneDeadline(self.name, timeout)
+        while not deadline.expired():
             st = self.media_status()
             if st and not st[1] and st[0] >= songs:
                 return st[0]
@@ -252,8 +253,8 @@ class Phone(at.Phone):
     def play_queue(self, timeout):
         """Polls audiod until it stops; returns the tracks it played, in order, as
         dicts of format, rate, dur and the last position seen."""
-        seen, deadline = [], time.monotonic() + timeout
-        while time.monotonic() < deadline:
+        seen, deadline = [], emu.PhoneDeadline(self.name, timeout)
+        while not deadline.expired():
             st = self.status()
             if st and (seen or st['state'] == 'playing'):
                 if not seen or seen[-1]['track'] != st['track']:
@@ -329,7 +330,7 @@ def play_run(a, flash, refs, failures):
             return
         if a.board == 'el71':
             ph.plug('headset-stereo')
-            time.sleep(1)
+            emu.phone_sleep(name, 1)
         ph.audio('vol 20')
         ph.cmd('fw89 media all 0', r'media: all 0', 15)
         total = sum(ms for _, ms in refs.values()) / 1000
@@ -376,7 +377,7 @@ def ui_run(a, flash, card, refs, failures):
             return
         if a.board == 'el71':
             ph.plug('headset-stereo')
-            time.sleep(1)
+            emu.phone_sleep(name, 1)
         ph.key('center')
         played = ph.play_queue(refs[CARD_TONE][1] / 1000 + 30)
     finally:
@@ -416,13 +417,13 @@ def lag_run(a, flash, failures):
             return
         for role in ('soft_left', 'center', 'center'):  # Music, Songs, the first song
             ph.key(role)
-            time.sleep(1.5)
-        time.sleep(2)
+            emu.phone_sleep(name, 1.5)
+        emu.phone_sleep(name, 2)
         for i in range(LAG_PRESSES):
             mark = len(log.read_bytes())
             ph.key('right')
-            deadline, text = time.monotonic() + 30, ''
-            while time.monotonic() < deadline and not LAG_LINE.search(text):
+            deadline, text = emu.PhoneDeadline(name, 30), ''
+            while not deadline.expired() and not LAG_LINE.search(text):
                 time.sleep(0.2)
                 text = log.read_bytes()[mark:].decode(errors='replace')
             steps, rebuilds = lag_steps(text)
@@ -445,7 +446,7 @@ def lag_run(a, flash, failures):
                                 f'(full at {ring}, shown at {flushed} ms)')
             if rebuilds > 1:
                 failures.append(f'lag: press {i + 1}: {rebuilds} rebuilds of Now playing')
-            time.sleep(2)
+            emu.phone_sleep(name, 2)
     finally:
         at.emu('stop', name)
 
@@ -463,16 +464,16 @@ def seek_run(a, flash, failures):
             return
         for role in ('soft_left', 'center', 'center'):  # Music, Songs, the first song
             ph.key(role)
-            time.sleep(1.5)
-        time.sleep(2)
+            emu.phone_sleep(name, 1.5)
+        emu.phone_sleep(name, 2)
 
         def settled(ok):
             """The status once OK(status) holds, or the last one after SEEK_WAIT_S: audiod applies a
             seek in its own time, and a loaded host stretches it past SEEK_SETTLE_S."""
-            time.sleep(SEEK_SETTLE_S)
-            deadline = time.monotonic() + SEEK_WAIT_S
+            emu.phone_sleep(name, SEEK_SETTLE_S)
+            deadline = emu.PhoneDeadline(name, SEEK_WAIT_S)
             st = ph.status()
-            while st and not ok(st) and time.monotonic() < deadline:
+            while st and not ok(st) and not deadline.expired():
                 time.sleep(0.5)
                 st = ph.status()
             return st
@@ -534,8 +535,8 @@ class FolderRun(files_test.Run):
     def action(self, where, op, arg):
         if op == 'played':
             want = [int(d) for d in arg.split()]
-            seen, deadline, stopped = [], time.monotonic() + sum(want) / 1000 + 30, None
-            while time.monotonic() < deadline:
+            seen, deadline, stopped = [], emu.PhoneDeadline(self.name, sum(want) / 1000 + 30), None
+            while not deadline.expired():
                 st = self.status()
                 if st and (seen or st[0] == 'playing'):
                     if not seen or seen[-1][3] != st[3]:
@@ -546,8 +547,8 @@ class FolderRun(files_test.Run):
                     if st[0] != 'stopped':
                         stopped = None
                     elif stopped is None:
-                        stopped = time.monotonic()
-                    elif time.monotonic() - stopped > FOLDER_NEXT_S:
+                        stopped = emu.PhoneClock(self.name)
+                    elif stopped.elapsed() > FOLDER_NEXT_S:
                         break
                 time.sleep(0.3)
             print(f'player_test: folder played {seen}')
@@ -559,8 +560,8 @@ class FolderRun(files_test.Run):
                 return self.fail(where, f'the last did not stop at its end ({seen[-1]})')
             return True
         if op == 'track':
-            want, deadline, st = int(arg), time.monotonic() + 10, None
-            while time.monotonic() < deadline:
+            want, deadline, st = int(arg), emu.PhoneDeadline(self.name, 10), None
+            while not deadline.expired():
                 st = self.status()
                 if st and st[0] == 'playing' and abs(st[2] - want) < 100:
                     print(f'player_test: folder at the track of {want} ms ({st})')

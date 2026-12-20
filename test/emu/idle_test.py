@@ -41,6 +41,7 @@ import audio  # noqa: E402
 import audiod_test as at  # noqa: E402
 import player_test as pt  # noqa: E402
 import uidemo  # noqa: E402
+import emu  # noqa: E402
 
 SHARED_WALK = ROOT / 'test/ui/idle.walk'
 APPS_WALK = Path(__file__).resolve().parent / 'idle-apps.walk'
@@ -110,7 +111,7 @@ def lock_check(walker, ph, failures):
         key('play_pause', 'home+toast')
         if LOCKED_LINE.search(log_since(walker, start)):
             failures.append('lock: play_pause was blocked')
-        time.sleep(1)
+        emu.phone_sleep(ph.name, 1)
         st = ph.status()
         if not st or st['state'] != want:
             failures.append(f'lock: play_pause left audiod {st and st["state"]}, want {want}')
@@ -154,7 +155,7 @@ def widget_check(walker, ph, board, failures):
 
     check_up()
     ph.cmd('fw89 media all 0', r'media: all 0', 15)
-    time.sleep(1)
+    emu.phone_sleep(ph.name, 1)
     check_up()
     ph.audio('pause')
     check_up()
@@ -163,7 +164,7 @@ def widget_check(walker, ph, board, failures):
     before = st['track']
     if not press('right'):
         return
-    time.sleep(1.5)
+    emu.phone_sleep(ph.name, 1.5)
     st = state()
     print(f'widget: Right: track {before} -> {st["track"]}, {st["state"]}', flush=True)
     if st['track'] == before or st['state'] != 'playing':

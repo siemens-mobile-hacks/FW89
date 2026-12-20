@@ -23,6 +23,8 @@ import time
 from sgold_shell import Console, EMU, ROOT, monitor, require, run, wait
 sys.path.insert(0, str(ROOT))
 from tools.sgold.full import package  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'tools/emu'))
+import emu  # noqa: E402
 
 TIME = r'\[\s*([0-9.]+)\] '
 DIF_TB = re.compile(TIME + r'\[DIF\] WRITE\[\d\] F1B00020: ([0-9A-F]+) ')
@@ -123,15 +125,15 @@ def main():
             con = Console(a.name)
             wait(con, 'fw89_main: ui 0', timeout=240)
             wait(con, 'input: END released', timeout=60)
-            time.sleep(3)
+            emu.phone_sleep(a.name, 3)
             # Menu, Settings (#), Sound, Key clicks on.
             for k in ('kp_enter', 'kp_divide', 'kp_enter', 'down', 'down', 'kp_enter'):
                 press(a.name, con, k)
-            time.sleep(1)
+            emu.phone_sleep(a.name, 1)
             mark = trace.stat().st_size
             for k in ('down', 'up', 'down'):
                 press(a.name, con, k)
-            time.sleep(2)
+            emu.phone_sleep(a.name, 2)
             got = clicks(trace, mark)
             print(f'clicks: {len(got)}: ' + ' '.join(f'44={g:02X} 46={t:02X} 42={m:02X}'
                                                     for g, t, m in got), flush=True)
@@ -140,13 +142,13 @@ def main():
             require('audiod: key click' not in con.text(), 'key click error')
             # Home, End's menu, Switch off.
             press(a.name, con, 'f4')
-            time.sleep(1)
+            emu.phone_sleep(a.name, 1)
             press(a.name, con, 'f4')
             press(a.name, con, 'kp_enter')
             wait(con, 'power: off', timeout=60)
             pid = int((trace.parent / 'pid').read_text())
-            deadline = time.monotonic() + 30
-            while time.monotonic() < deadline:
+            deadline = emu.PhoneDeadline(a.name, 30)
+            while not deadline.expired():
                 try:
                     os.kill(pid, 0)
                 except ProcessLookupError:

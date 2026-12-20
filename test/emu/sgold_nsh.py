@@ -19,6 +19,8 @@ from key_log import QEMU_KEYS
 
 from nuttx_nsh import Console, EMU, PROMPT, ROOT, WINDOW_S, check_nsh, wadog_intervals
 from ramboot_test import boot
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'tools/emu'))
+import emu  # noqa: E402
 
 PULSE = os.environ.get('FW89_S66_PULSE') == '1'
 BUILD = ROOT / 'build' / ('s66-ram-pulse' if PULSE else 's66-ram-nsh')
@@ -83,9 +85,9 @@ def check_keys(con, name):
     start = len(con.text())
     for key in keys:
         subprocess.run([*EMU, 'key', name, QEMU_KEYS[key] + ':1100'], check=True)
-        deadline = time.monotonic() + 12
+        deadline = emu.PhoneDeadline(con.name, 12)
         while f'sgold: {key} release' not in con.text()[start:]:
-            require(time.monotonic() < deadline, f'missing {key} release')
+            require(not deadline.expired(), f'missing {key} release')
             time.sleep(0.1)
     events = re.findall(r'sgold: (\w+) (press|long|repeat|release)', con.text()[start:])
     expected = [(key, action) for key in keys for action in ('press', 'long', 'release')]

@@ -20,6 +20,8 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'third_party/siegsm/test/emu'))
 import gsmnet_audio as audio  # noqa: E402
 from gsmnet_pair import Failure, Phone, SKIP, check, emu, flash_for, read, sustain  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'tools/emu'))
+from emu import PhoneDeadline  # noqa: E402
 
 
 def free_port():

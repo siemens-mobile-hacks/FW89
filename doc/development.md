@@ -149,15 +149,16 @@ The emulator tier runs in two steps, each with up to `CHECK_JOBS` jobs at once (
 
    **Priority.** A loaded host slows every emulator alike, and the run waits for its longest
    jobs: the RAM-boot parts took 3 times as long in the full check (S75 `ramboot:push` 2023 s)
-   as alone (662 s). `CHECK_EMU_NICE=10` runs the jobs off the critical path at `nice` 10 (the
-   default, 0, keeps every job at normal priority): on it are the jobs without a time yet and
-   those whose last time is at least half the tier's expected length (the longest job's time,
-   or the times summed over `CHECK_EMU_JOBS` lanes if that is longer); the tier prints how many.
-   The niced jobs take what the others leave, so they get slower by the host's clock, and many
-   tests still have limits in it (66 of the scripts under `test/emu` and `tools/emu`): in the
-   2026-12-20 run with `nice` 10 and the RAM-boot ballast (emulator tier 33.5 min; 101 min on
-   2026-12-19 with neither) S75 `haltest` took 123 s of its 120 s and a 10 s wait of S75 `programs`
-   ran out; both pass alone. Hence off by default until those limits are in the phone's time.
+   as alone (662 s). So the jobs off the critical path run at `nice` `CHECK_EMU_NICE` (default
+   10; 0 keeps every job at normal priority): on it are the jobs without a time yet and those
+   whose last time is at least half the tier's expected length (the longest job's time, or the
+   times summed over `CHECK_EMU_JOBS` lanes if that is longer); the tier prints how many. The
+   niced jobs take what the others leave, so their phones run slower than the host's clock, and
+   their limits are in the phone's time (below): before 2026-12-20 66 scripts had limits in the
+   host's, and with `nice` 10 S75 `haltest` took 123 s of its 120 s and a 10 s wait of S75
+   `programs` ran out. With their emulators stopped two thirds of the time
+   (`tools/emu/starve.py PREFIX`, a harsher slowdown than `nice` gave), both fail with the old
+   limits and pass with the new ones.
    The `--alone`
    jobs keep normal priority, and with the others niced they need no near-empty host: they take
    their place in the longest-first order, and each starts while fewer than `CHECK_ALONE_JOBS`
@@ -175,8 +176,17 @@ The emulator tier runs in two steps, each with up to `CHECK_JOBS` jobs at once (
   after its test, never `build/<board>/flash.bin` and the like (`fw89.py flash --out FILE` names
   the flash, its data image and staging directory);
 - judges time by the phone (its clock, its trace times, its console output), not by the host's
-  clock: other jobs load the host. Pauses between keys, too, are the phone's time
-  (`erase_drives_test.py`'s `phone_sleep`, the STM read through the monitor). A test that has to
+  clock: other jobs load the host. `tools/emu/emu.py` has the helpers, the STM's 1 MHz counter
+  read through the monitor: `PhoneDeadline(name, s)` (a limit of s seconds of the phone's time:
+  `while not d.expired()`), `phone_sleep(name, s)` (pauses between keys, a wait for the UI) and
+  `PhoneClock(name)` (`elapsed()`, a span measured on the phone). The emulator's clock follows
+  the instructions the phone runs (its `vcpu-timers`), so a starved phone's clock is slow too,
+  and never ahead of the host's: a phone-time limit is never shorter than the same host limit.
+  `emu.py serial --expect`, `emu.py wait`, `emu.py key`'s pause and a key script's `sleep` are
+  in the phone's time. While the STM can't be read (no instance yet, the monitor held by a
+  bench) or doesn't move (the emulator paused: gdb, `stop`) the host's time counts; a running
+  phone's STM always moves, even in WFI. A wait gives up anyway after 10 times its length of the
+  host's. Polling intervals stay host sleeps. A test that has to
   compare the phone with the host's clock is written `emu_test --alone ...`: it runs at the end,
   on a quiet host (above): `nuttx-nsh` (its uptime check, below), the OBEX tests (`obex`,
   `obex-speed`, `reemit`: the "+++" guards and sieobex's timeouts), `power` (the start's
@@ -225,8 +235,8 @@ so not in the total), emu 82 min (prepare 3 min 15 s, then 79 min for the tests)
 and the push each write the volume's free space to reach its end, so the parts write about 3
 times what the whole test did, and the emulator's flash programs set the time
 (doc/emu-gaps/2026-12-18-flash-programs-slow.md; the EL71's `ramboot` `big` took 13 min alone and
-19 min among 24 jobs). Under 30 minutes needs the RAM-boot tests to write less, which changes what
-they check (the owner's decision).
+19 min among 24 jobs). Since 2026-12-20 the steps on a full `/data` start from the ballast
+(doc/ramboot.md "Ballast", the owner's "Yes" to its coverage); the fill to the volume's end stays.
 
 The measured values agree across the runs: 37 tests at 8 jobs three times and at 1, 4 and 16 once,
 47 tests at 8 jobs four times, at 12 once and at 1 once, 48 tests at 8 jobs three times and at 1

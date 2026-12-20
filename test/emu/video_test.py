@@ -88,6 +88,7 @@ import gen  # noqa: E402
 import uidemo  # noqa: E402
 import video_craft  # noqa: E402
 from key_log import QEMU_KEYS  # noqa: E402
+import emu  # noqa: E402
 
 CARD_MIB = 128
 STATE = re.compile(r'video: (.+?) (\w+) pos (\d+) dur (\d+) shown (\d+) dropped (\d+) av (-?\d+) '
@@ -268,8 +269,8 @@ class Video:
         before = self.heap()
         if not uidemo.emu_ok('key', self.name, f'{QEMU_KEYS["END_CALL"]}:150'):
             return self.fail('hide: END key failed')
-        deadline = time.monotonic() + 20
-        while time.monotonic() < deadline:
+        deadline = emu.PhoneDeadline(self.name, 20)
+        while not deadline.expired():
             out = self.run.cmd('ui-state', r'ui-state: [^\n]*\n', 10) or ''
             if 'ui-state: home ' in out:
                 break
@@ -290,8 +291,8 @@ class Video:
         self.heap()
         uidemo.emu_ok('serial', self.name, '--send', f'fw89 video open {path}\\r', '--expect',
                       r'\n', '--timeout', 30)
-        deadline = time.monotonic() + wait
-        while time.monotonic() < deadline:
+        deadline = emu.PhoneDeadline(self.name, wait)
+        while not deadline.expired():
             st = self.state()
             if st and st['name'] == Path(path).name and st['state'] == 'playing' and st['shown']:
                 return st
@@ -395,7 +396,7 @@ class Video:
         st = self.open('/card/Videos/long.mp4')
         if not st:
             return self.fail('cardloss: long.mp4 did not start')
-        time.sleep(20)
+        emu.phone_sleep(self.name, 20)
         before = log.read_bytes().decode(errors='replace')
         bad = re.findall(r'^(?:sd: |storaged: (?:removed|card stopped))[^\n]*', before, re.M)
         if bad:
@@ -403,12 +404,12 @@ class Video:
         start = len(before)
         if not self.run.cmd('card fault 4', r'card: fault 4\n', 10):
             return self.fail('cardloss: no "card: fault"')
-        deadline = time.monotonic() + 60
+        deadline = emu.PhoneDeadline(self.name, 60)
         want = [r'sd: card stopped answering after read \d+\+\d+',
                 r'storaged: card stopped answering \(cd low\)',
                 r'storaged: removed /card \(card stopped answering\)',
                 r'storaged: mounted /card']
-        while time.monotonic() < deadline:
+        while not deadline.expired():
             after = log.read_bytes().decode(errors='replace')[start:]
             if all(re.search(w, after) for w in want):
                 break
@@ -469,13 +470,13 @@ class Video:
     def pause(self):
         self.send('video pause')
         # Paused by the phone's account, however long the command took to land on a busy host.
-        deadline = time.monotonic() + 10
+        deadline = emu.PhoneDeadline(self.name, 10)
         a = self.state()
-        while a and a['state'] == 'playing' and time.monotonic() < deadline:
+        while a and a['state'] == 'playing' and not deadline.expired():
             time.sleep(0.3)
             a = self.state()
         self.marks['pause'] = self.wav_seconds()
-        time.sleep(2)
+        emu.phone_sleep(self.name, 2)
         b = self.state()
         self.marks['resume'] = self.wav_seconds()
         if not a or not b:
@@ -489,7 +490,7 @@ class Video:
         # Judged while still paused (from pause()): a loaded host answers the state query late,
         # and a playing video would be past the mark by then.
         self.send(f'video seek {SEEK_MS}')
-        time.sleep(1.0)
+        emu.phone_sleep(self.name, 1.0)
         st = self.state()
         if not st:
             return self.fail('seek: no state')
@@ -498,12 +499,12 @@ class Video:
         if not SEEK_MS - 1000 <= st['pos'] <= SEEK_MS + 1000 or st['state'] != 'paused':
             ok = self.fail(f'seek: {st["state"]} at {st["pos"]} after seeking to {SEEK_MS}')
         self.send('video play')
-        deadline = time.monotonic() + 15
-        while time.monotonic() < deadline:
+        deadline = emu.PhoneDeadline(self.name, 15)
+        while not deadline.expired():
             st = self.state()
             if st and st['state'] == 'ended':
                 break
-            time.sleep(1)
+            emu.phone_sleep(self.name, 1)
         self.marks['ended'] = self.wav_seconds()
         if not st or st['state'] != 'ended':
             ok = self.fail(f'seek: not ended ({st and st["state"]})')
@@ -514,9 +515,9 @@ class Video:
         st = self.open('/card/Videos/stereo.mp4')
         if not st:
             return self.fail('aac: video failed to start')
-        deadline = time.monotonic() + 60
-        while st['state'] == 'playing' and time.monotonic() < deadline:
-            time.sleep(1)
+        deadline = emu.PhoneDeadline(self.name, 60)
+        while st['state'] == 'playing' and not deadline.expired():
+            emu.phone_sleep(self.name, 1)
             st = self.state() or st
         print(f'aac: {st}', flush=True)
         if st['state'] != 'ended' or st['err'] or not st['shown'] or not st['sound']:
@@ -595,13 +596,13 @@ class Video:
         if not st:
             return self.fail('drops: heavy.mp4 did not start playing')
         self.marks['heavy'] = self.wav_seconds()
-        deadline = time.monotonic() + 30
-        while time.monotonic() < deadline:
-            time.sleep(1)
+        deadline = emu.PhoneDeadline(self.name, 30)
+        while not deadline.expired():
+            emu.phone_sleep(self.name, 1)
             st = self.state() or st
             if st['state'] != 'playing':
                 break
-        time.sleep(1)
+        emu.phone_sleep(self.name, 1)
         self.marks['heavy_end'] = self.wav_seconds()
         print(f'drops: {st["state"]} pos {st["pos"]} shown {st["shown"]} '
               f'dropped {st["dropped"]} av {st["av"]}', flush=True)
@@ -617,7 +618,7 @@ class Video:
         if not st:
             return self.fail(f'{part}: {part}.mp4 did not start playing ({self.state()})')
         p0 = st['pos']
-        time.sleep(6)
+        emu.phone_sleep(self.name, 6)
         st = self.state() or st
         print(f'{part}: {st["state"]} pos {p0} -> {st["pos"]} shown {st["shown"]} '
               f'dropped {st["dropped"]} err {st["err"]}', flush=True)
@@ -636,8 +637,8 @@ class Video:
         self.heap()
         uidemo.emu_ok('serial', self.name, '--send', 'fw89 video open /card/Videos/huge.mp4\\r',
                       '--expect', r'\n', '--timeout', 30)
-        deadline, st = time.monotonic() + 30, None
-        while time.monotonic() < deadline:
+        deadline, st = emu.PhoneDeadline(self.name, 30), None
+        while not deadline.expired():
             st = self.state()
             if st and st['name'] == 'huge.mp4' and st['state'] == 'closed':
                 break
@@ -660,7 +661,7 @@ class Video:
             t0, w0 = time.monotonic(), self.wav_seconds()
             first = last = None
             while time.monotonic() - t0 < seconds:
-                time.sleep(1)
+                emu.phone_sleep(self.name, 1)
                 st = self.state()
                 if st and st['name'] == name:
                     last = st
@@ -706,7 +707,7 @@ class Video:
                 ok = self.fail(f'codecs: {name} did not start playing ({self.state()})')
                 continue
             p0 = st['pos']
-            time.sleep(4)
+            emu.phone_sleep(self.name, 4)
             st = self.state() or st
             w1 = self.wav_seconds()
             self.send('video pause')
@@ -737,12 +738,12 @@ class Video:
         if not self.open('/card/Videos/first.mp4'):
             return self.fail('summary: first clip failed')
         self.send('video rotate')
-        time.sleep(1)
+        emu.phone_sleep(self.name, 1)
         if not uidemo.emu_ok('key', self.name, f'{QEMU_KEYS["NAV_RIGHT"]}:120'):
             return self.fail('summary: short Right failed')
         if not uidemo.emu_ok('wait', self.name, '--serial', 'video summary: stop ', '--timeout', 20):
             return self.fail('summary: no stop report')
-        time.sleep(1)
+        emu.phone_sleep(self.name, 1)
         self.send('video seek 3000')
         if not uidemo.emu_ok('wait', self.name, '--serial', 'video summary: end ', '--timeout', 45):
             return self.fail('summary: no EOF report')
@@ -775,12 +776,12 @@ class Video:
         if not st:
             return self.fail('fullscreen: opus.mkv did not start playing')
         self.send('video rotate')
-        time.sleep(1)
+        emu.phone_sleep(self.name, 1)
         a = self.state()
         self.send('video seek 1000')
         time.sleep(0.5)
         b = self.state()
-        time.sleep(2.5)
+        emu.phone_sleep(self.name, 2.5)
         c = self.state()
         self.send('video rotate')
         self.send('video pause')
@@ -806,8 +807,8 @@ class Video:
         call) says the overlay is on or off. Never "video settle" while paused: it holds the UI
         thread for its whole 5 s waiting for a picture."""
         uidemo.emu_ok('key', self.name, f'{QEMU_KEYS["STAR"]}:150')
-        deadline = time.monotonic() + 10
-        while time.monotonic() < deadline:
+        deadline = emu.PhoneDeadline(self.name, 10)
+        while not deadline.expired():
             lines = self.overlay_lines()
             if lines is not None and bool(lines) == on:
                 return True
@@ -815,8 +816,8 @@ class Video:
         return self.fail(f'overlay: not {"on" if on else "off"} after *')
 
     def paused(self):
-        deadline = time.monotonic() + 10
-        while time.monotonic() < deadline:
+        deadline = emu.PhoneDeadline(self.name, 10)
+        while not deadline.expired():
             st = self.state()
             if st and st['state'] == 'paused':
                 return
@@ -886,7 +887,7 @@ class Video:
             if turned:
                 self.send('video rotate')
             self.star(True)
-            time.sleep(2)
+            emu.phone_sleep(self.name, 2)
             lines, st = self.overlay_lines(), self.state()
             print(f'overlay: {what}: {lines}', flush=True)
             if not lines or not st:
@@ -968,8 +969,8 @@ class Video:
             self.send('video pause')
         uidemo.emu_ok('serial', self.name, '--send', 'fw89 video open /card/Videos/deep.mp4\\r',
                       '--expect', r'\n', '--timeout', 30)
-        deadline, st = time.monotonic() + 30, None
-        while time.monotonic() < deadline:
+        deadline, st = emu.PhoneDeadline(self.name, 30), None
+        while not deadline.expired():
             st = self.state()
             if st and st['name'] == 'deep.mp4' and st['state'] == 'closed':
                 break

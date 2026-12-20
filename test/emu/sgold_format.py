@@ -16,6 +16,8 @@ from sgold_full import (Console, EMU, REGIONS, ROOT, SCREENS, monitor, package, 
                         switched_off, wait)
 from sgold_storage import RANGES, exercise
 from tools.sgold.layout_plan import MAX_BLOCKS
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'tools/emu'))
+import emu  # noqa: E402
 
 PROMPT = 'ui: storage settings.drive_'
 
@@ -70,14 +72,14 @@ def via_settings(name, flash):
     with boot(name, flash) as (con, key):
         wait(con, 'fw89_main: ui 0')
         home = con.log.parent / 'home.png'
-        end = time.monotonic() + 15
+        end = emu.PhoneDeadline(name, 15)
         while True:
             run(*EMU, 'shot', name, home)
             with Image.open(home) as shot:
                 pixels = shot.convert('RGB').crop(REGIONS['home'])
             if hashlib.sha256(pixels.tobytes()).hexdigest() == SCREENS['home']:
                 break
-            require(time.monotonic() < end, f'Home not ready, see {home}')
+            require(not end.expired(), f'Home not ready, see {home}')
             time.sleep(.3)
         for code in (['kp_enter'] + ['down'] * 5 + ['kp_enter'] + ['down'] * 5 +
                      ['kp_enter'] + ['down'] * 2 + ['kp_enter']):

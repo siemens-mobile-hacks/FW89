@@ -22,6 +22,8 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'tools/emu'))
+import emu  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 PY = sys.executable
@@ -130,7 +132,7 @@ def main():
          flash_bin, '--serial'])
     try:
         serial('--expect', 'input: END released', '--timeout', '120')
-        time.sleep(3)
+        emu.phone_sleep(name, 3)
         for mode, touch in (('compiler', None), ('interpreter', 'touch')):
             if touch:
                 serial('--send', r'fw89 fs touch /data/fw89var/java/nojit\n', '--expect',

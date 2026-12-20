@@ -48,55 +48,26 @@ TIMING = (rb'storage: erase timing blocks=(\d+) erased=(\d+) kib=\d+ erase_ms=\d
           rb'min_ms=\d+ max_ms=\d+ format_ms=\d+ check_ms=\d+ delay_ms=\d+ result=(-?\d+)')
 STORE = rb'store: (\d+) modules, (\d+) of (\d+) KiB free'
 CRASH = re.compile(rb'up_assert|PANIC|ui: FAIL|Assertion failed|data: erase FAIL')
-STM_TIM0 = 0xF4B00010  # the STM's free-running 1 MHz counter (hal/src/stm/stm.c)
-HOST_CAP = 3600  # host seconds after which a phone-time wait gives up: only a stopped phone
 
 
 class Failed(Exception):
     pass
 
 
-def phone_us(name):
-    """The phone's STM counter in microseconds, or None."""
-    try:
-        m = re.search(r':\s*0x([0-9a-f]+)', emu.monitor(name, f'xp /1wx {STM_TIM0:#x}'))
-    except (emu.EmuError, OSError):
-        return None
-    return int(m[1], 16) if m else None
-
-
-class PhoneClock:
-    """Seconds of the phone's time since it was made, across the STM's wrap and a restart (the
-    counter starting again from 0 counts as the time since the restart)."""
-
-    def __init__(self, name):
-        self.name, self.last, self.spent = name, phone_us(name), 0.0
-
-    def elapsed(self):
-        now = phone_us(self.name)
-        if now is not None and self.last is not None:
-            d = (now - self.last) & 0xFFFFFFFF
-            self.spent += (now if d > 600_000_000 else d) / 1e6
-        self.last = now if now is not None else self.last
-        return self.spent
-
-
 def need(phone, pattern, start, what, timeout=60):
     """PATTERN in the console from START within TIMEOUT seconds of the phone's time."""
-    clock, deadline = PhoneClock(phone.name), time.monotonic() + HOST_CAP
+    deadline = emu.PhoneDeadline(phone.name, timeout)
     while True:
         m = re.compile(pattern).search(phone.log(), start)
         if m:
             return m
-        if clock.elapsed() > timeout or time.monotonic() > deadline:
+        if deadline.expired():
             raise Failed(what)
         time.sleep(0.2)
 
 
 def phone_sleep(phone, seconds):
-    clock, deadline = PhoneClock(phone.name), time.monotonic() + HOST_CAP
-    while clock.elapsed() < seconds and time.monotonic() < deadline:
-        time.sleep(0.1)
+    emu.phone_sleep(phone.name, seconds)
 
 
 def press(phone, key, pause=0.6):

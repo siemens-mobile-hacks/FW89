@@ -38,6 +38,8 @@ sys.path.insert(0, str(ROOT / 'test/emu'))
 import audio_scripts as A  # noqa: E402
 from midi_test import test_mid  # noqa: E402
 from key_log import qemu_keys  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'tools/emu'))
+import emu  # noqa: E402
 
 PY = sys.executable
 EMU = [PY, str(ROOT / 'tools/emu/emu.py')]
@@ -206,9 +208,9 @@ def midi(board, ses, oracle, check):
     out = serial(ses.name, 'fw89 audio play /data/route_test.mid', r'audio: play -?\d+\r?\n')
     check(out is not None and 'audio: play 0' in out, 'midi: play')
     step = None
-    end = time.monotonic() + 20
+    end = emu.PhoneDeadline(ses.name, 20)
     state = 'playing'
-    while time.monotonic() < end and state != 'stopped':
+    while not end.expired() and state != 'stopped':
         time.sleep(0.5)
         st = serial(ses.name, 'fw89 audio status', r'audio: status [^\r\n]*\r?\n', 15) or ''
         m = re.search(r'state=(\w+).*? volume=(\d+)', st)
@@ -228,14 +230,14 @@ def headset(board, flash, base_name, oracle, check):
                '--accessory', 'headset-stereo', '--trace-io', 'DSP,PMIC', '--trace-time'])
     try:
         # No console: wait for the boot's PMIC audio set-up, then a quiet second.
-        end = time.monotonic() + 120
-        while time.monotonic() < end and not (ses.trace.exists() and
+        end = emu.PhoneDeadline(name, 120)
+        while not end.expired() and not (ses.trace.exists() and
                                               b'WRITE[1] 5A: 03' in ses.trace.read_bytes()):
-            time.sleep(1)
-        time.sleep(15)
+            emu.phone_sleep(name, 1)
+        emu.phone_sleep(name, 15)
         t0 = ses.mark()
         subprocess.run(EMU + ['key', name, play_pause_key(board) + ':1000'], cwd=ROOT)
-        time.sleep(8)
+        emu.phone_sleep(name, 8)
         # The debug build's headset tone: 440 Hz, 3 s, 44.1 kHz mono at the start step.
         step = 10
         sel = oracle.sel(FORMAT_PCM0, 44100, 1, step, True)
@@ -286,7 +288,7 @@ def main():
             if subprocess.run(EMU + ['wait', name, '--serial', r'fw89_main: ui -?\d+', '--timeout',
                                      '180'], cwd=ROOT).returncode != 0:
                 sys.exit(f'FAIL {board}: audio-route: no boot')
-            time.sleep(3)
+            emu.phone_sleep(name, 3)
             if a.only in (None, 'tones'):
                 tones(board, ses, oracle, check)
             if a.only in (None, 'midi'):
