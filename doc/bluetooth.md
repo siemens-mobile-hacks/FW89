@@ -44,6 +44,52 @@ destination. No real Internet traffic or physical Bluetooth adapter is required.
 Return to Bluetooth to disconnect or switch the radio off. Stop the test with
 `python3 tools/emu/emu.py stop el71-pan` and stop the peer with Ctrl-C.
 
+## Use a physical Bluetooth adapter from Pipod
+
+Use a trusted worktree shared with the Linux desktop, Python 3.13 or newer
+with OpenSSL PSK support on both sides, and a pmb887x-emu build with
+`brf6150.external-radio` support (tested at `dd0ab6e4fe`). The desktop
+needs BlueZ `btmgmt` and `btproxy` in `/usr/bin` and exactly one Realtek
+`0bda:8771` USB adapter. FW89 takes exclusive use of that adapter for up
+to 20 minutes. Its desktop connections will drop. Use a wired keyboard.
+
+In Pipod, build the debug flash as above, then start the guest with a fresh
+run name. It prints the relay PID and logs to `tmp/bt-radio-guest.log`.
+
+```sh
+python3 -I tools/emu/bt_radio.py guest --background \
+    --flash build/el71-debug/flash.bin --name el71-radio
+```
+
+On the desktop, run this from the same worktree as your regular user.
+Keep the terminal open. The helper uses sudo for the BlueZ commands.
+
+```sh
+python3 -I tools/emu/bt_radio.py host
+```
+
+The host listens on loopback for three minutes. Pipod connects through
+`host.docker.internal` using TLS 1.3 and a one-time key in
+`tmp/bt-radio.session`. The helper removes the file after the handshake.
+The emulator starts when the controller is ready. Enable Bluetooth in FW89.
+Peers see the adapter's real address and may remember its desktop icon.
+Pairing can replace an existing desktop bond. The emulator uses a disposable
+flash copy, so a new run may require pairing again.
+
+For Android testing, if the desktop already has an authorized USB debugging
+connection, check it from Pipod with `adb -H host.docker.internal -P 5037 -d get-state`.
+The desktop ADB server can stay on loopback.
+
+Stop with `python3 tools/emu/emu.py stop el71-radio` in Pipod or Ctrl-C
+on the desktop. The host attempts to restore the previous power state.
+To cancel a guest still waiting for the host, send SIGTERM to its printed PID.
+
+For repeated tests run `python3 -I tools/emu/bt_radio.py host --hours 12`
+on the desktop. This reserves the controller across guest restarts for up to
+12 hours. Each guest gets a fresh TLS handshake. The adapter remains unavailable
+to desktop Bluetooth until the timer expires or you press Ctrl-C. The helper
+does not change the desktop sudo timeout. Restoring power may require sudo again.
+
 ## Android test plan
 
 On an Android device that supports Bluetooth tethering, turn it on under
@@ -263,3 +309,16 @@ packet interval uses host time and is diagnostic. A complete recording
 can still contain packets that arrived too late for live playback.
 
 The virtual endpoints do not exercise native KDE, macOS or a real radio. Check those separately before relying on interoperability.
+
+To exercise the music decoder with the EL71 camera running, use a test card
+image with at least a minute of stereo MP3 audio at `/concert.mp3`.
+The emulator copies the image. This test opens the OV9650 viewfinder after
+15 seconds of playback and checks the stream, underruns and watchdog response.
+
+```sh
+python3 test/emu/bluetooth_files_test.py --board el71 --no-build \
+    --audio headphones-aac --music-card /path/to/card.img --open-camera
+```
+
+Repeat with `--audio headphones-sbc` for SBC fallback, or omit `--open-camera`
+for playback alone. Add `--sustained` for 60 seconds instead of 45.

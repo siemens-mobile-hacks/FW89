@@ -3,6 +3,9 @@
 # Both limits include the Ethernet header on a TAP (1500 + 14).
 CONFIG_NET_ETHERNET=y
 CONFIG_NET_ARP=y
+# The first packet after a Bluetooth idle interval can take over 750 ms.
+# Keep the five ARP attempts, allowing two seconds for the gateway to reply.
+CONFIG_ARP_SEND_DELAYMSEC=400
 CONFIG_NET_ETH_PKTSIZE=1514
 CONFIG_TUN_NINTERFACES=2
 CONFIG_NET_TUN_PKTSIZE=1514

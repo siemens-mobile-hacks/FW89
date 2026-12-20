@@ -18,7 +18,7 @@ enum {
 	MTU = 1691, CID = 0x40, BNEP = 15, SIGNAL = 1,
 	ACL_SIZE = 339, CREDITS = 6, NO_HANDLE = 0xffff,
 	CREATE = 0x405, DISCONNECT = 0x406, CANCEL = 0x408, REJECT = 0x40a,
-	KEY_REPLY = 0x40b, KEY_NEG = 0x40c, PIN = 0x40d, AUTH = 0x411, ENCRYPT = 0x413,
+	KEY_REPLY = 0x40b, KEY_NEG = 0x40c, PIN = 0x40d, PIN_NEG = 0x40e, AUTH = 0x411, ENCRYPT = 0x413,
 };
 enum phase { PAGE, AUTHENTICATE, SECURE, CHANNEL, CONFIG, NETWORK, ONLINE, AUTHORIZE };
 struct channel {
@@ -204,6 +204,12 @@ static int accept_channel(struct link *l, unsigned i, uint8_t id) {
 	return signal_send(l, 4, 10 + i, cfg, sizeof(cfg));
 }
 
+/* Outgoing PAN already uses CID for BNEP. A peer may open SDP on the
+ * same ACL while checking the services of a newly paired device. */
+static unsigned sdp_cid(const struct link *l) {
+	return l->request->mode == BT_JOIN ? CID + 1 : CID;
+}
+
 static int incoming(struct link *l, uint8_t code, uint8_t id, const uint8_t *p, size_t n) {
 	uint8_t rsp[10] = {0};
 	if (n < 4)
@@ -235,7 +241,7 @@ static int incoming(struct link *l, uint8_t code, uint8_t id, const uint8_t *p, 
 			i = 2;
 		struct channel *c = &l->channels[i];
 		unsigned service = audio ? 0x19 : pad ? 0x11 : l->request->mode >= BT_LOCAL ? BNEP : 3;
-		if (i == 1 && psm != service) {
+		if (i == 1 && (l->request->mode == BT_JOIN || psm != service)) {
 			put(rsp + 4, 2);
 			return signal_send(l, 3, id, rsp, 8);
 		}
@@ -251,7 +257,7 @@ static int incoming(struct link *l, uint8_t code, uint8_t id, const uint8_t *p, 
 			put(rsp + 4, 3);
 			return signal_send(l, 3, id, rsp, 8);
 		}
-		*c = (struct channel){.local = CID + i, .remote = get(p + 2), .mtu = 672};
+		*c = (struct channel){.local = sdp_cid(l) + i, .remote = get(p + 2), .mtu = 672};
 		/* BlueZ as a sink opens the transport and waits for the source
 		 * to start. Send Start once both media directions are configured. */
 		if (i == 2 && l->request->mode == BT_AUDIO)
@@ -265,9 +271,9 @@ static int incoming(struct link *l, uint8_t code, uint8_t id, const uint8_t *p, 
 		put(rsp + 6, 1); /* Authentication pending */
 		return signal_send(l, 3, id, rsp, 8);
 	}
-	if (get(p) < CID || get(p) >= CID + 3)
+	if (get(p) < sdp_cid(l) || get(p) >= sdp_cid(l) + 3)
 		return -EPROTO;
-	unsigned i = get(p) - CID;
+	unsigned i = get(p) - sdp_cid(l);
 	struct channel *c = &l->channels[i];
 	if (!c->remote || (c->pending_id && code != 6))
 		return -EPROTO;
@@ -342,17 +348,12 @@ static int signal_one(struct link *l, uint8_t code, uint8_t id, const uint8_t *p
 	uint8_t r[12] = {0};
 	if (l->request->mode == BT_HEADPHONES && code == 3)
 		return accept_audio(l, id, p, n);
-	if ((l->request->incoming || l->request->mode == BT_HEADPHONES) && (code == 2 || code == 4 || code == 5 || code == 6))
+	if (code == 2 || ((code == 4 || code == 5 || code == 6) &&
+	    (l->request->mode != BT_JOIN || (n >= 2 && get(p) == sdp_cid(l)))))
 		return incoming(l, code, id, p, n);
 	switch (code) {
 	case 1:
 		return -EPROTONOSUPPORT;
-	case 2: /* Outgoing PANU only. */
-		if (n != 4)
-			return -EPROTO;
-		put(r + 2, get(p + 2));
-		put(r + 4, 2);
-		return signal_send(l, 3, id, r, 8);
 	case 3:
 		if (n != 8 || id != 1 || l->phase != CHANNEL || get(p + 2) != CID)
 			return -EPROTO;
@@ -397,13 +398,13 @@ static int signal_one(struct link *l, uint8_t code, uint8_t id, const uint8_t *p
 }
 
 static int channel_data(struct link *l, uint16_t cid, const uint8_t *p, size_t n) {
-	if ((l->request->incoming || l->request->mode == BT_HEADPHONES) && cid >= CID && cid < CID + 3) {
-		struct channel *c = &l->channels[cid - CID];
+	if (cid == sdp_cid(l) || (l->request->mode != BT_JOIN && cid > CID && cid < CID + 3)) {
+		struct channel *c = &l->channels[cid - sdp_cid(l)];
 		if (!c->rx || !c->tx)
 			return -EPROTO;
-		if (cid != CID)
+		if (cid != sdp_cid(l))
 			l->request->served = true;
-		if (cid == CID) {
+		if (cid == sdp_cid(l)) {
 			if (l->reply)
 				return -EBUSY;
 			int len = bt_sdp(p, n, l->sdp, c->mtu, l->request->mode);
@@ -553,9 +554,12 @@ static int event(struct link *l, uint8_t code, const uint8_t *p, size_t n) {
 		return -EACCES;
 	switch (code) {
 	case 3: /* Connection Complete */
-		if (n != 11 || p[0] || memcmp(p + 3, req->remote, 6) || p[9] != 1 || l->phase != PAGE)
+		if (n != 11 || p[0] || memcmp(p + 3, req->remote, 6) || p[9] != 1 ||
+		    (l->phase != PAGE && !(l->phase == AUTHORIZE && l->handle == NO_HANDLE)))
 			return -ECONNREFUSED;
 		l->handle = get(p + 1);
+		if (l->phase == AUTHORIZE)
+			return 0;
 		l->phase = AUTHENTICATE;
 		l->deadline = tick() + 60000;
 		bt_link_update(BT_PAIRING, NULL);
@@ -565,6 +569,8 @@ static int event(struct link *l, uint8_t code, const uint8_t *p, size_t n) {
 			bt_prompt_start();
 			return 0;
 		}
+		if (l->deferred_auth && req->bonded)
+			return encrypt_link(l);
 		if (req->incoming) {
 			/* A host paging a pre-authorized device can initiate pairing
 			 * itself. Let it start first to avoid competing PIN exchanges. */
@@ -661,8 +667,20 @@ static int event(struct link *l, uint8_t code, const uint8_t *p, size_t n) {
 		break;
 	case 22: /* PIN Code Request */
 	case 23: /* Link Key Request */
-		if (n != 6 || memcmp(p, req->remote, 6) || l->phase == PAGE)
+		if (n != 6 || memcmp(p, req->remote, 6))
 			return -EACCES;
+		/* Legacy bonding may ask for the key before Connection Complete.
+		 * Authorize the address first and wait for a handle to encrypt. */
+		if (l->phase == PAGE) {
+			l->deferred_auth = code;
+			l->deadline = tick() + 60000;
+			bt_link_update(BT_PAIRING, NULL);
+			if (req->unsolicited) {
+				l->phase = AUTHORIZE;
+				l->deadline = tick() + 45000;
+				bt_prompt_start();
+			}
+		}
 		if (l->phase == AUTHORIZE) {
 			l->deferred_auth = code;
 			return 0;
@@ -674,7 +692,7 @@ static int event(struct link *l, uint8_t code, const uint8_t *p, size_t n) {
 		}
 		/* Reauthentication may request the saved key again. Never pair
 		 * with a PIN or fall back to pairing on an established link. */
-		if (l->phase != AUTHENTICATE && (code != 23 || !req->bonded))
+		if (l->phase != AUTHENTICATE && l->phase != PAGE && (code != 23 || !req->bonded))
 			return -EACCES;
 		if (code == 23) {
 			if (!req->bonded)
@@ -687,8 +705,10 @@ static int event(struct link *l, uint8_t code, const uint8_t *p, size_t n) {
 		}
 		memcpy(r, p, 6);
 		r[6] = strlen(req->pin);
-		if (!r[6])
+		if (!r[6]) {
+			send_cmd(PIN_NEG, p, 6);
 			return -EACCES;
+		}
 		memcpy(r + 7, req->pin, r[6]);
 		erase_pin(req->pin, sizeof(req->pin));
 		int rc = send_cmd(PIN, r, sizeof(r));
@@ -699,7 +719,7 @@ static int event(struct link *l, uint8_t code, const uint8_t *p, size_t n) {
 }
 
 static int authorize(struct link *l) {
-	l->phase = AUTHENTICATE;
+	l->phase = l->handle == NO_HANDLE ? PAGE : AUTHENTICATE;
 	l->deadline = tick() + 60000;
 	if (l->deferred_id) {
 		int rc = incoming(l, 2, l->deferred_id, l->deferred_channel, 4);
@@ -742,6 +762,9 @@ static int read_frame(struct link *l) {
 		}
 	}
 	if (l->closing) {
+		if (hdr == 3 && frame[1] == 22 && frame[2] == 6 &&
+		    !memcmp(frame + 3, l->request->remote, 6))
+			send_cmd(PIN_NEG, l->request->remote, 6);
 		if (hdr == 3 && frame[1] == 5 && frame[2] == 4 && get(frame + 4) == l->handle)
 			l->active = false;
 		if (hdr == 3 && frame[1] == 3 && frame[2] == 11 &&
@@ -836,7 +859,9 @@ int bt_link_run(struct bt_request *req) {
 			uint8_t disc[] = {0, 0, 0x13};
 			put(disc, l->handle);
 			send_cmd(DISCONNECT, disc, sizeof(disc));
-		} else {
+		} else if (l->phase == AUTHORIZE && l->deferred_auth) {
+			send_cmd(l->deferred_auth == 23 ? KEY_NEG : PIN_NEG, req->remote, 6);
+		} else if (!req->incoming) {
 			send_cmd(CANCEL, req->remote, 6);
 		}
 		uint32_t deadline = tick() + 500;
