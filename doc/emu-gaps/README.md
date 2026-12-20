@@ -38,6 +38,7 @@ added three.
 
 | File | Phones | Gap |
 |---|---|---|
+| [2026-12-19-video-rf-gpio.md](2026-12-19-video-rf-gpio.md) | el71, s75 | Board creation failed on missing RF3EN or RF2EN input during emulator update |
 | [2026-12-19-btvirt-pairing.md](2026-12-19-btvirt-pairing.md) | el71 | The separate btvirt radio issues two PIN requests during simultaneous authentication with Linux |
 | [2026-12-19-s75-video-card-retry.md](2026-12-19-s75-video-card-retry.md) | s75 | Two-sector read retry during paused video mode changes, cause under investigation |
 | [2026-12-19-bluemoon-controller.md](2026-12-19-bluemoon-controller.md) | SGOLD BlueMoon boards | The PMB8761 HCI and PCM endpoint is absent |

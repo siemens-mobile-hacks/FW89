@@ -1359,6 +1359,11 @@ static bool catch_up(struct video *v) {
 		   so we do not wait an extra frame for every jump. */
 		bool extra = v->lag == 2 && v->vc->codec_id != AV_CODEC_ID_MJPEG;
 		lead = v->decode_ms * (1 + v->vc->has_b_frames + extra);
+		/* Without reordering the estimate mostly measures predicted pictures.
+		   After abandoning the chain, budget two picture times for the
+		   more expensive H.264 key and one for its first reference. */
+		if (v->lag == 3 && v->vc->codec_id == AV_CODEC_ID_H264 && !v->vc->has_b_frames)
+			lead = 3 * v->decode_ms;
 		if (early_restart(v) && v->key_gap >= 2 * KEY_LEAD_MS)
 			lead = RESTART_MS;
 		else if (lead > KEY_LEAD_MS)
@@ -1522,7 +1527,9 @@ static void present(struct video *v, AVFrame *f) {
 		int64_t ahead = ms - clock_now(v);
 		if (ahead <= 0 || commands_pending(v))
 			break;
-		if (restart && v->lag == 2 && slow_h264_reorder(v) && ahead >= v->decode_ms) {
+		if (restart && v->lag == 2 && ahead >= v->decode_ms &&
+		        (slow_h264_reorder(v) ||
+		         (v->vc->codec_id == AV_CODEC_ID_H264 && !v->vc->has_b_frames))) {
 			restart = predecode(v);
 			continue;
 		}

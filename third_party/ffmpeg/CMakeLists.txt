@@ -36,7 +36,10 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
 	set_source_files_properties(${_ff_o2} src/libavcodec/vp8.c src/libavcodec/mpeg4videodec.c
 		src/libavcodec/h264_cavlc.c src/libavcodec/h264_cabac.c src/libavcodec/h264qpel.c
 		PROPERTIES COMPILE_OPTIONS -O2)
-	set_source_files_properties(src/libavcodec/msvideo1.c PROPERTIES COMPILE_OPTIONS -O3)
+	# Specialize H.264 full-pel copies by source alignment and inline the
+	# macroblock filter helpers. Keep the pixel filters in h264dsp.c at -Os.
+	set_source_files_properties(src/libavcodec/msvideo1.c src/libavcodec/arm/h264qpel_init_arm.c
+		src/libavcodec/h264_loopfilter.c PROPERTIES COMPILE_OPTIONS -O3)
 	target_compile_options(fw89_ffmpeg PRIVATE -marm -mcpu=arm926ej-s
 		$<$<COMPILE_LANGUAGE:ASM>:-DHAVE_AV_CONFIG_H>)
 endif()

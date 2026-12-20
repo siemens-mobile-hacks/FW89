@@ -34,6 +34,28 @@ The [emulator measurements](spikes/2026-12-19-video-speed.md#higher-quality-el71
 approach 25 fps but leave little spare CPU. Try `--fps 20`, `--fps 15` or
 `--fps 12` with a fresh output name if playback stutters on hardware.
 
+### Full-resolution H.264 on EL71
+
+For H.264 output use the panel layout above with the Baseline preset.
+
+```sh
+python3 tools/video/convert.py --preset el71-h264 input.mp4 el71-avc.mkv
+```
+
+The default is 12 fps. It uses a single reference, integer-pixel motion
+search, no B-frames and no in-loop deblocking. The encoder trades some
+compression efficiency and smoothness at block edges for less decoding
+work. Use `--no-rotate` for a landscape file shared with desktop players.
+The existing `h264` preset keeps its smaller 160-pixel long side.
+
+At 12 fps and below, keyframes are one second apart. Above 12 fps the
+converter inserts a key every five frames to shorten jumps when playback
+falls behind. On the EL71 emulator, `--fps 25` displayed about 13 fps,
+with uneven motion. The default displayed almost all frames. Try
+`--fps 10` or `--fps 8` on slower hardware. For the highest measured
+full-screen rate, keep using `el71-hq` with H.263+.
+See the [H.264 measurements](spikes/2026-12-19-h264-arm.md).
+
 ### Lower CPU use at full resolution
 
 For a 320 × 240 picture with a lower decoding cost, try 8 fps.
@@ -311,7 +333,11 @@ A seek clears the measurements and restores the starting policy.
    for the decoder's reorder depth. When already skipping the loop filter, it budgets another
    decode to avoid missing a key by starting the current packet. MJPEG needs just
    one decode per picture and can switch packets without flushing the decoder. The usual
-   lead cap is 500 ms. While waiting for a restart, heavily overloaded H.264
+   lead cap is 500 ms. Once a chain is abandoned, H.264 without reordering
+   can start the next key up to three measured picture times early within
+   that cap. It can decode the next reference during the wait for the
+   key's presentation time. While waiting for a restart, heavily overloaded
+   H.264 with a reorder depth of at least two
    can start up to 850 ms early with keys at least one second apart.
    The engine waits for presentation time before displaying an early picture.
    While skipping the loop filter it tries to keep 16 video packets queued within the

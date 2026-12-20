@@ -2354,6 +2354,12 @@ quarter turn to the computer and encodes H.263+ with mono AAC. The resulting
 available for files shared with desktop players. For Microsoft Video 1 with
 locally decoded audio, limit PCM read-ahead on fast decodes while retaining
 the existing in-place decoder's frame recovery rules.
+For H.264 without frame reordering, use up to three estimated decode
+intervals within the 500 ms cap after abandoning a prediction chain.
+Use any remaining wait before presenting the key to start its next
+reference. The optional `el71-h264` converter targets the full panel at
+12 fps, with short groups of pictures for higher rates.
+See [H.264 on ARM926](spikes/2026-12-19-h264-arm.md).
 See [measurements and tradeoffs](spikes/2026-12-19-video-speed.md).
 
 **Memory** (owner, 2026-12-11: a tighter estimate, so that more videos open instead of "Video too

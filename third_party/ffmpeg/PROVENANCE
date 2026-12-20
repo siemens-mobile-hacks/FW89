@@ -94,6 +94,9 @@ Local changes (patches/, applied by the script; the files they touch are marked 
   avg_pixels_tab[0..1][0..2] (whole, x2 and y2 half-pel, 16 and 8 wide, the
   MPEG-4 B-frame blend) in assembly (libavcodec/arm/hpeldsp_armv5te.S,
   FW89's, MIT), with results identical to hpeldsp.c's.
+- 0018-h264-arm-prediction.patch: on ARMv5TE, assemble unaligned whole-pixel
+  H.264 16x16 predictions from aligned loads. Apply 4x4 DC corrections to
+  four bytes at a time and clear aligned 4x4 coefficient blocks inline.
 
 nuttx_math.c (FW89's, MIT) adds the C99 math FFmpeg calls and NuttX's libm lacks: lrintf, lrint,
 llrintf, llrint, exp2 and hypot.
@@ -101,6 +104,6 @@ llrintf, llrint, exp2 and hypot.
 The build (CMakeLists.txt) compiles the phone's set as ARM code at -Os with FFmpeg's ARMv5TE
 assembly (libavcodec/hevc/ at -O2: 20% fewer instructions for about 65 KB,
 vp8.c, mpeg4videodec.c, h264_cabac.c, h264_cavlc.c and h264qpel.c at -O2,
-msvideo1.c at -O3), and the host's
+msvideo1.c, h264_loopfilter.c and arm/h264qpel_init_arm.c at -O3), and the host's
 in plain C for the tests (test/host/video). The SGOLD2 package places two functions listed
 in package/vp8.hot in SDRAM while the library is open.

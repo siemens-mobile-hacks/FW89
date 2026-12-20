@@ -3,7 +3,7 @@
 """Video playback benchmark in the emulator (doc/video.md, "Benchmark set").
 
   test/emu/video_bench.py --board el71|s75 [--name N] [--no-build] [--clips A,B,...]
-                          [--speed-set | --phone-set | --el71-set | --el71-hq]
+                          [--speed-set | --phone-set | --el71-set | --el71-hq | --el71-h264]
                           [--full] [--compact] [--smooth] [--direct] [--profile] [--interval S] [--top N] [--json OUT]
                           [--no-memory-timing] [--dsp-decoders N] [--list]
 
@@ -29,6 +29,7 @@ The PC is the one QEMU last stored, so it is resolved to functions only (doc/vid
 --phone-set compares small Microsoft Video 1 encodes with mono AAC and IMA ADPCM.
 --el71-set converts the same HEVC input to 320x240 at several rates. Use with --full.
 --el71-hq compares H.263+ at 25 fps with and without pre-rotation, then at lower rates.
+--el71-h264 compares panel-oriented H.264 at 12, 25, 15, 10 and 8 fps. Use with --full.
 --direct enables the S75 player's experimental direct display for this session.
 --dsp-decoders N boots with `audio.dsp_decoders = N` (/data/fw89var/fw89-test.cfg): 0 keeps the
 soundtrack on the ARM, for the DSP's share of the busy time (D108, D122).
@@ -128,14 +129,16 @@ for width, rate in [(128, 10), (96, 8)]:
 EL71_CLIPS = {f'el71-{rate}.mkv': rate for rate in (12, 10, 8, 6)}
 HQ_CLIPS = {'hq-landscape.mkv': ['--no-rotate'], 'hq-25.mkv': [],
             'hq-20.mkv': ['--fps', '20'], 'hq-15.mkv': ['--fps', '15']}
+AVC_CLIPS = {f'EL71-AVC-{rate}.mkv': [] if rate == 12 else ['--fps', str(rate)]
+             for rate in (12, 25, 15, 10, 8)}
+CONVERTED = {**{name: ['el71', '--fps', str(rate)] for name, rate in EL71_CLIPS.items()},
+             **{name: ['el71-hq', *options] for name, options in HQ_CLIPS.items()},
+             **{name: ['el71-h264', *options] for name, options in AVC_CLIPS.items()}}
 
 
 def recipe(name):
-    if name in HQ_CLIPS:
-        return ['tools/video/convert.py', '--preset', 'el71-hq', *HQ_CLIPS[name],
-                'hevc320.mkv', name]
-    if name in EL71_CLIPS:
-        return ['tools/video/convert.py', '--preset', 'el71', '--fps', str(EL71_CLIPS[name]),
+    if name in CONVERTED:
+        return ['tools/video/convert.py', '--preset', *CONVERTED[name],
                 'hevc320.mkv', name]
     if name in PHONE_CLIPS:
         clips, cam, dur = PHONE_CLIPS, SPEED_CAM, 8
@@ -154,7 +157,7 @@ def recipe(name):
 def make_clips(names):
     CLIP_DIR.mkdir(parents=True, exist_ok=True)
     for name in names:
-        if name in EL71_CLIPS or name in HQ_CLIPS:
+        if name in CONVERTED:
             make_clips(['hevc320.mkv'])
             continue
         args = recipe(name)
@@ -314,6 +317,7 @@ def main():
     group.add_argument('--phone-set', action='store_true', help='compare small clips for slow phones')
     group.add_argument('--el71-set', action='store_true', help='compare 320x240 frame rates')
     group.add_argument('--el71-hq', action='store_true', help='compare full-screen H.263+ encodes')
+    group.add_argument('--el71-h264', action='store_true', help='compare full-screen H.264 encodes')
     p.add_argument('--full', action='store_true', help='play in full screen')
     p.add_argument('--smooth', action='store_true', help='prefer smoother playback')
     p.add_argument('--compact', action='store_true', help='cap the view at 160 pixels per side')
@@ -335,9 +339,11 @@ def main():
         clips = EL71_CLIPS
     if a.el71_hq:
         clips = HQ_CLIPS
+    if a.el71_h264:
+        clips = AVC_CLIPS
     names = a.clips.split(',') if a.clips else list(clips)
     for n in names:
-        if not any(n in table for table in (CLIPS, SPEED_CLIPS, PHONE_CLIPS, EL71_CLIPS, HQ_CLIPS)):
+        if not any(n in table for table in (CLIPS, SPEED_CLIPS, PHONE_CLIPS, CONVERTED)):
             p.error(f'unknown clip {n!r}')
     if a.list:
         for n in names:
@@ -358,7 +364,7 @@ def main():
     for f in (work / 'clips').iterdir():
         f.unlink()
     for n in names:
-        if n in EL71_CLIPS or n in HQ_CLIPS:
+        if n in CONVERTED:
             # Run the current converter in this instance's private clip directory.
             tool, *options, source, out = recipe(n)
             subprocess.run([sys.executable, ROOT / tool, *options, CLIP_DIR / source,
