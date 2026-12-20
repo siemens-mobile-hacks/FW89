@@ -109,7 +109,7 @@ int main(int argc, char **argv) {
 				fails += check(sizes[i][0], sizes[i][1], cy, skew, 3, false, false);
 				n++;
 			}
-	static const int widths[] = {2, 6, 8, 10, 128, 160, 176, 240, 320};
+	static const int widths[] = {2, 6, 8, 10, 16, 24, 40, 128, 160, 176, 240, 320};
 	for (size_t i = 0; i < sizeof(widths) / sizeof(widths[0]); i++)
 		for (int quarters = 4; quarters <= 6; quarters += 2)
 			for (int skew = 0; skew < 4; skew++) {

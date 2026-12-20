@@ -66,9 +66,36 @@ vscale_vuy_43_armv5te:
  * r0 = dst, r1 = stride in words, r2/r3 = first/second luma row.
  * Stack arguments are U, V, number of chroma samples, output step (2 or 3).
  */
-	.macro	vuy_rows step, count=1
+/* Two chroma pairs, four pixels at a time on each output row. */
+	.macro	vuy_group
+	ldrb	r7, [r4], #2
+	ldrb	r8, [r5], #2
+	ldrb	r9, [r4, #-1]
+	ldrb	r10, [r5, #-1]
+	orr	r7, r8, r7, lsl #8
+	ldrb	r11, [r2, #2]
+	orr	r8, r10, r9, lsl #8
+	ldrb	r9, [r2], #4
+	ldrb	r10, [r2, #-3]
+	ldrb	ip, [r2, #-1]
+	orr	r9, r7, r9, lsl #16
+	orr	r10, r7, r10, lsl #16
+	orr	r11, r8, r11, lsl #16
+	orr	ip, r8, ip, lsl #16
+	stmia	r0!, {r9-ip}
+	ldrb	r9, [r3], #4
+	ldrb	r10, [r3, #-3]
+	ldrb	r11, [r3, #-2]
+	ldrb	ip, [r3, #-1]
+	orr	r9, r7, r9, lsl #16
+	orr	r10, r7, r10, lsl #16
+	orr	r11, r8, r11, lsl #16
+	orr	ip, r8, ip, lsl #16
+	stmia	r1!, {r9-ip}
+	.endm
+
+	.macro	vuy_rows step
 1:
-	.rept	\count
 	ldrb	r8, [r4], #1
 	ldrb	r11, [r5], #1
 	ldrb	r9, [r2], #2
@@ -93,8 +120,7 @@ vscale_vuy_43_armv5te:
 	.else
 	stmia	r1!, {r9-r10}
 	.endif
-	.endr
-	subs	r6, r6, #\count
+	subs	r6, r6, #1
 	bne	1b
 	pop	{r4-r11, pc}
 	.endm
@@ -110,11 +136,22 @@ vscale_vuy_420_armv5te:
 	add	r7, r0, r1, lsl #3
 	add	r1, r0, r1, lsl #2
 	beq	2f
-	@ Native widths divisible by eight (including both QVGA orientations):
-	@ four chroma pairs per branch, one cache line on each output row.
+	@ Four groups cover 16 luma pixels per row. For a width of
+	@ 8 modulo 16 enter halfway through the first iteration.
 	tst	r6, #3
 	bne	3f
-	vuy_rows 2, 4
+	tst	r6, #7
+	addne	r6, r6, #4
+	bne	5f
+4:
+	vuy_group
+	vuy_group
+5:
+	vuy_group
+	vuy_group
+	subs	r6, r6, #8
+	bne	4b
+	pop	{r4-r11, pc}
 3:
 	vuy_rows 2
 2:
