@@ -331,3 +331,67 @@ bidirectional SMS are possible in this guest. Clock loss is intermittent.
   and timed out in the 160-second observation window. The wrapper
   received SIGTERM but the isolated runner recorded the failure.
   No call was placed. This does not test speech during data service.
+
+## Paired calls with subscriber checks
+
+Run from FW89 with the [external network](../research/gsm-microsandbox.md#osmocom-retest-after-merging-fw89-5b62c9f3)
+and both debug images. Use a fresh test name for each invocation.
+
+```sh
+python3 third_party/siegsm/test/emu/gsmnet_pair.py --no-build --name gsm-next-pair7 --dtmf reject
+python3 third_party/siegsm/test/emu/gsmnet_pair.py --no-build --name gsm-next-pair8
+```
+
+Before the single LOCI write and telephony wake changes, pair5 had a
+location update accept on S75 at FN 2215 on 517. The phone logged
+TMSI reallocation complete but the capture lacked its uplink. BTS 1
+reported a stale clock at FN 2271, 526788 us late. In pair6 the MSC
+could find only EL71, whose last displayed state was unregistered.
+The test timed out before dialling.
+
+Both paired runs below used FW89 7307415d images, SieGSM 5e6d475
+and the additional test diagnostics in 7223f85. Both phones were
+registered on the MSC and S75 rang in both runs.
+
+* In pair7 both phones reached active on TN2. S75 on 512 returned
+  14 SACCH reports through FN 5342. After its initial invalid sample
+  all 13 were valid. The phone decoded downlink through FN 5420,
+  then lost 32 consecutive blocks starting at FN 5524. The BTS
+  declared radio link failure. EL71 on 517 still decoded downlink.
+  S75 also reported six bad FACCH decodes at FN 4830 through 4852.
+  After release it logged handset audio off -110 and a DSP hang
+  on pipe 0, command 14. The only stale clock was at FN 622 before
+  registration. Neither a clock shutdown nor the later DSP diagnostic
+  establishes why this link failed.
+* In pair8 S75 on 517 saw incoming call state. BTS 1 reported a
+  stale clock at FN 10806, 302411 us late, and restarted. EL71 on
+  512 received release complete at FN 10897 and reported cause 18.
+  Neither phone reached active.
+
+### Merged build fae58ee2
+
+Rebuilt both boards after merging FW89 main 25846650. SieGSM was
+7223f85. Use the first paired command above with a new name, or
+`python3 third_party/siegsm/test/emu/gsmnet_call.py --no-build --name gsm-next-call8`
+for a single EL71.
+
+* Pair9 recovered from limited service on S75, rang and reached active
+  with both handset audio routes on. S75 decoded SACCH at FN 13220.
+  Its BTS on 517 shut down at stale FN 13250 (477340 us late).
+  S75 failed to decode FN 13324 onward. EL71 on 512 cleared with
+  cause 47 and logged zero failed FACCH decodes. Neither expected
+  DTMF rejection arrived before release.
+* Call8 reached active, turned audio on and off, cleared with cause 16
+  and logged FACCH 10/10. It failed the zero-error check at FN 3162
+  (62 errors), between ALERTING and CONNECT. No BTS clock shutdown
+  occurred. A clean network clock alone does not guarantee a pass.
+* Call9 reached active and lost the link. The first failed decode
+  was at FN 3201. The BTS reported stale FN 3223 (263028 us late)
+  and five shutdowns in total. The phone reported cause 16 but the
+  test did not confirm both MNCC release and return to service.
+* Pair10 was a separate reverse probe using the same pair runner
+  with only `call(phones[1], phones[0], folder, 5, dtmf="reject")`.
+  Both MSC records were confirmed. S75 dialled 1000, received
+  RR_REL_IND while waiting for the RR connection, and cleared with
+  cause 16 before EL71 rang. The outer shell was interrupted, but
+  the isolated runner completed and saved the failure and both logs.

@@ -216,3 +216,28 @@ the first sender lost SAPI 3. Sms7 failed before launch because the
 supervisor recreates its run directory, which was a mount point in
 that experiment. Sms8 was interrupted. These runs are excluded from
 the successful results.
+
+## Paired call registration and status wakeups
+
+SieGSM 7f65cfd queues one SIM LOCI write after processing the optional
+identity in LOCATION UPDATING ACCEPT. Previously it could queue a write
+with the old identity followed by a second write. The MM host test
+records the identity at the time of the write, the write count and the
+order relative to RR completion for TMSI, IMSI and absent identity.
+A handset accepting the allocation does not establish that the MSC
+received the completion.
+
+FW89 7307415d keeps notifications coalesced while draining the status
+pipe and rearms them before reading registration and call state.
+Previously a concurrent notification could leave the pipe empty and
+the pending flag set, suppressing later wakes. The host test injects
+a notification during the read and verifies the next wake with poll.
+Both regression tests failed before the respective fixes.
+
+SieGSM 7223f85 includes the paired test changes. Before entering digits
+and again before pressing Call, it checks current service and nonzero
+signal on both handsets and verifies both subscriber records on the
+MSC. It reports changes for each phone and catches caller release
+while waiting for ringing. The test still requires both call directions,
+sustained downlink, normal release, zero bad FACCH decodes and audio
+shutdown. See the [paired run details](../emu-gaps/2026-12-16-gsm-trx-clock-skew.md#paired-calls-with-subscriber-checks).
