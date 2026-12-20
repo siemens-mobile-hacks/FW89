@@ -63,6 +63,16 @@ void FUNCC(ff_h264_idct_add)(uint8_t *_dst, int16_t *_block, ptrdiff_t stride)
         dst[i + 3*stride]= av_clip_pixel(dst[i + 3*stride] + ((int)(z0 - z3) >> 6));
     }
 
+#if FW89_LAVC_8BIT && HAVE_ARMV5TE_INLINE && !HAVE_ARMV6_INLINE && BIT_DEPTH == 8
+    /* FW89: avoid a library call after each 4x4 transform. */
+    if (!((uintptr_t)block & 3)) {
+        AV_ZERO32(block +  0); AV_ZERO32(block +  2);
+        AV_ZERO32(block +  4); AV_ZERO32(block +  6);
+        AV_ZERO32(block +  8); AV_ZERO32(block + 10);
+        AV_ZERO32(block + 12); AV_ZERO32(block + 14);
+        return;
+    }
+#endif
     memset(block, 0, 16 * sizeof(dctcoef));
 }
 
@@ -150,6 +160,26 @@ void FUNCC(ff_h264_idct_dc_add)(uint8_t *_dst, int16_t *_block, ptrdiff_t stride
     int dc = (block[0] + 32) >> 6;
     stride /= sizeof(pixel);
     block[0] = 0;
+#if FW89_LAVC_8BIT && HAVE_ARMV5TE_INLINE && !HAVE_ARMV6_INLINE && BIT_DEPTH == 8
+    /* FW89: 4:2:0 residuals often have DC only. For small offsets each
+     * byte's low seven bits plus |dc| fit in one byte. Saturate when
+     * both high bits are set. Complementing first handles subtraction. */
+    if (dc == 0)
+        return;
+    if (dc > -128 && dc < 128 && !(((uintptr_t)dst | stride) & 3)) {
+        const uint32_t sign = dc < 0 ? UINT32_MAX : 0;
+        const uint32_t add = FFABS(dc) * 0x01010101U;
+        for (j = 0; j < 4; j++, dst += stride) {
+            uint32_t p = AV_RN32A(dst) ^ sign;
+            uint32_t high = p & 0x80808080U;
+            uint32_t sum = (p ^ high) + add;
+            uint32_t overflow = high & sum;
+            uint32_t mask = (overflow << 1) - (overflow >> 7);
+            AV_WN32A(dst, ((sum ^ high) | mask) ^ sign);
+        }
+        return;
+    }
+#endif
     for( j = 0; j < 4; j++ )
     {
         for( i = 0; i < 4; i++ )

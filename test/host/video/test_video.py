@@ -257,7 +257,8 @@ class Engine(unittest.TestCase):
         for preset, w, h, fps in [('mpeg4', 90, 160, 25), ('h264', 90, 160, 15),
                                   ('mjpeg', 90, 160, 25), ('msvideo1', 180, 320, 25),
                                   ('phone', 72, 128, 10), ('lite', 56, 96, 8),
-                                  ('el71', 320, 240, 8), ('el71-hq', 240, 320, 25)]:
+                                  ('el71', 320, 240, 8), ('el71-hq', 240, 320, 25),
+                                  ('el71-h264', 240, 320, 12)]:
             with self.subTest(preset=preset):
                 out = WORK / f'portrait-{preset}.mkv'
                 out.unlink(missing_ok=True)
@@ -303,12 +304,59 @@ class Engine(unittest.TestCase):
             kv, got = self.frames(out)
             self.assertEqual(kv['video'], 'H.263')
             self.assertEqual(got.shape, (25, 320, 240, 3) if turn else (25, 240, 320, 3))
+            probe = json.loads(subprocess.check_output([
+                'ffprobe', '-v', 'error', '-select_streams', 'v:0', '-of', 'json',
+                '-show_entries', 'frame=key_frame', out]))
+            self.assertEqual([i for i, f in enumerate(probe['frames']) if f['key_frame']],
+                             [0, 8, 16, 24])
             if not turn:
                 got = np.rot90(got, axes=(1, 2))
             self.assertLess(got[:, :, :28].max(), 15)
             self.assertLess(got[:, :, 212:].max(), 15)
             self.assertLess(got[:, :156].max(), 15)
             self.assertGreater(got[:, 164:, 34:206].min(), 235)
+
+    def test_el71_hq_overload(self):
+        # At twice the frame budget the old one-second groups left most
+        # of each second frozen. Verify sync and every reference after skips.
+        source = WORK / 'hq-overload-source.mkv'
+        ffmpeg('-f', 'lavfi', '-i', 'testsrc2=size=320x240:rate=25:duration=4',
+               '-f', 'lavfi', '-i', 'sine=sample_rate=32000:duration=4',
+               '-threads:v', '1', '-c:v', 'mpeg4', '-c:a', 'pcm_s16le', str(source))
+        path = WORK / 'hq-overload.mkv'
+        path.unlink(missing_ok=True)
+        convert = Path(__file__).resolve().parents[3] / 'tools/video/convert.py'
+        subprocess.run([sys.executable, convert, source, path, '--preset', 'el71-hq'], check=True)
+        _, ref = self.frames(path)
+        raw = WORK / 'hq-overload-play.raw'
+        kv, _, frames = self.play(path, '--box', 240, 320, '--capture', raw, '--delay', 80)
+        self.assertEqual(kv['underruns'], '0')
+        self.assertEqual(kv['sound_at_end'], '1')
+        self.assertGreater(int(kv['skipped']), 0)
+        self.assertGreater(len(frames), 24)
+        indices = [round(ms / 40) for _, ms, _, _ in frames]
+        self.assertEqual(indices, sorted(set(indices)))
+        np.testing.assert_array_equal(rgb565(raw.read_bytes(), 240, 320), ref[indices])
+
+    def test_el71_h264(self):
+        source = WORK / 'h264-landscape.mkv'
+        ffmpeg('-f', 'lavfi', '-i', 'testsrc2=size=320x240:rate=25:duration=1',
+               '-threads:v', '1', '-c:v', 'mpeg4', '-an', str(source))
+        out = WORK / 'h264-gop.mkv'
+        out.unlink(missing_ok=True)
+        convert = Path(__file__).resolve().parents[3] / 'tools/video/convert.py'
+        subprocess.run([sys.executable, convert, source, out, '--preset', 'el71-h264',
+                        '--fps', '25', '--no-rotate'], check=True)
+        kv, got = self.frames(out)
+        self.assertEqual(kv['video'], 'H.264')
+        self.assertEqual(got.shape, (25, 240, 320, 3))
+        probe = json.loads(subprocess.check_output([
+            'ffprobe', '-v', 'error', '-select_streams', 'v:0', '-of', 'json',
+            '-show_entries', 'stream=profile,has_b_frames:frame=key_frame', out]))
+        self.assertEqual(probe['streams'][0]['profile'], 'Constrained Baseline')
+        self.assertEqual(probe['streams'][0]['has_b_frames'], 0)
+        self.assertEqual([i for i, f in enumerate(probe['frames']) if f['key_frame']],
+                         [0, 5, 10, 15, 20])
 
     def test_phone_audio(self):
         source = WORK / 'soundtrack.mkv'
@@ -318,7 +366,8 @@ class Engine(unittest.TestCase):
         convert = Path(__file__).resolve().parents[3] / 'tools/video/convert.py'
         for preset, opt, codec in [('phone', None, 'AAC'), ('phone', 'ima', 'ADPCM'),
                                    ('lite', None, 'ADPCM'), ('lite', 'aac', 'AAC'),
-                                   ('el71', None, 'ADPCM'), ('el71-hq', None, 'AAC')]:
+                                   ('el71', None, 'ADPCM'), ('el71-hq', None, 'AAC'),
+                                   ('el71-h264', None, 'AAC')]:
             with self.subTest(preset=preset, audio=opt):
                 out = WORK / f'{preset}-{opt}.mkv'
                 out.unlink(missing_ok=True)
@@ -326,7 +375,8 @@ class Engine(unittest.TestCase):
                 subprocess.run(cmd + (['--audio', opt] if opt else []), check=True)
                 kv, got = self.frames(out)
                 expected = {'lite': (8, 72, 96, 3), 'phone': (10, 96, 128, 3),
-                            'el71': (8, 240, 320, 3), 'el71-hq': (25, 320, 240, 3)}[preset]
+                            'el71': (8, 240, 320, 3), 'el71-hq': (25, 320, 240, 3),
+                            'el71-h264': (12, 320, 240, 3)}[preset]
                 self.assertEqual(got.shape, expected)
                 self.assertEqual(kv['sound'], '1')
                 self.assertEqual(kv['audio'], codec)
@@ -496,6 +546,27 @@ class Engine(unittest.TestCase):
         self.assertEqual(kv['underruns'], '0', name)
         return kv, wav, frames, errs
 
+    def test_msvideo1_audio(self):
+        # At about 1.2 MB/s the video queue holds only 1.3 s of interleaved
+        # sound, less than the AAC reader's 8 KiB buffer at 48 kbit/s.
+        path = WORK / 'msvideo1-dense.mkv'
+        ffmpeg('-f', 'lavfi', '-i', 'testsrc2=size=320x240:rate=25:duration=6,noise=alls=45:allf=t',
+               '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=32000:duration=6',
+               '-threads:v', '1', '-c:v', 'msvideo1', '-pix_fmt', 'rgb555le', '-g', '25',
+               '-c:a', 'aac', '-b:a', '48k', str(path))
+        for delay in (0, 74):
+            with self.subTest(delay=delay):
+                kv, _, frames = self.play(path, '--delay', delay, '--limit', 9500,
+                                          name=f'msvideo1-dense-{delay}')
+                self.assertEqual(kv['sound_at_end'], '1')
+                self.assertEqual(kv['underruns'], '0')
+                rate = int(kv['out_rate'])
+                self.assertAlmostEqual(int(kv['out_frames']) / rate, 6, delta=0.12)
+                self.assertTrue(any(played and ms < 400 for _, ms, played, _ in frames))
+                self.assertGreater(len(frames), 12 if delay else 140)
+                if delay:
+                    self.assertGreater(int(kv['skipped']), 20)
+
     def test_el71_pacing(self):
         # Slow the decoder on either side of the 65% PCM pacing threshold.
         source = WORK / 'pace-el71-source.mkv'
@@ -649,7 +720,7 @@ class Engine(unittest.TestCase):
     def test_recover_after_stall(self):
         # Force keys-only playback after the decoder has measured an 800 ms
         # key interval. Twelve keys would outlast the rest of this clip.
-        for codec in ('mpeg4', 'h263'):
+        for codec in ('mpeg4', 'h263', 'msvideo1'):
             with self.subTest(codec=codec):
                 path = WORK / f'stall-{codec}.avi'
                 if not path.exists():
@@ -661,6 +732,23 @@ class Engine(unittest.TestCase):
                 self.assertTrue(all(a < b for a, b in zip(shown, shown[1:])), shown)
                 self.assertGreater(max(b - a for a, b in zip(shown, shown[1:])), 1000)
                 self.assertGreater(sum(ms >= 3500 for ms in shown), 24)
+
+    def test_h263_coefficients(self):
+        # Exercise both VLC tables, escapes, sign changes and changing
+        # quantizers. Compare every decoded frame with the system decoder.
+        for case, args in [('detail', ['-q:v', '2']),
+                           ('aic', ['-flags', '+aic+mv4', '-aiv', '1', '-mbd', 'rd', '-q:v', '5']),
+                           ('slices', ['-structured_slices', '1', '-slices', '3', '-b:v', '220k'])]:
+            with self.subTest(case=case):
+                path = WORK / f'h263-coeff-{case}.mkv'
+                ffmpeg('-f', 'lavfi', '-i', 'testsrc2=size=240x320:rate=25:duration=1',
+                       '-threads:v', '1', '-c:v', 'h263p', '-g', '8', *args, str(path))
+                _, got = self.frames(path)
+                ref = reference(path, 240, 320)
+                self.assertEqual(len(got), 25)
+                d = np.abs(got - ref)
+                self.assertLess(d.mean(), 2.5)
+                self.assertLess(np.percentile(d, 99.9), 24)
 
     def test_h263_recovery_pixels(self):
         # A stale reference after skipping packets can leave corrupted blocks
@@ -745,10 +833,10 @@ class Engine(unittest.TestCase):
         # Reordered pictures cover a short stall, a reorder delay beyond the
         # allowed lead, and a three-second gap with no safe restart point.
         # The slowest long-GOP case can drain delayed pictures on overload.
-        for gop, bframes, delay in ((10, 0, 280), (25, 3, 130), (25, 3, 210),
+        for gop, bframes, delay in ((10, 0, 280), (25, 0, 90), (25, 3, 130), (25, 3, 210),
                                     (75, 3, 130), (75, 3, 210)):
             with self.subTest(gop=gop, delay=delay):
-                path = WORK / f'pace-{gop}.mp4'
+                path = WORK / f'pace-{gop}-{bframes}.mp4'
                 if not path.exists():
                     ffmpeg('-f', 'lavfi', '-i', 'testsrc2=size=320x240:rate=25:duration=6',
                            '-f', 'lavfi', '-i', 'sine=duration=6', '-c:v', 'libx264',
@@ -768,7 +856,10 @@ class Engine(unittest.TestCase):
                 keys = range(0, 6000, gop * 40)
                 self.assertGreaterEqual(len(set(shown).intersection(keys)), max(2, len(keys) - 2),
                                         shown)
-                if gop == 25 and delay == 210:
+                if gop == 25 and not bframes:
+                    # Restarting early must leave time for predicted pictures.
+                    self.assertGreaterEqual(len(shown), 3 * len(keys), shown)
+                elif gop == 25 and delay == 210:
                     # Two decodes fit the 500 ms lead, three do not. Keep useful
                     # references between keys without filling the reorder buffer.
                     self.assertGreaterEqual(len(shown), len(keys) + 2, shown)
