@@ -241,3 +241,23 @@ MSC. It reports changes for each phone and catches caller release
 while waiting for ringing. The test still requires both call directions,
 sustained downlink, normal release, zero bad FACCH decodes and audio
 shutdown. See the [paired run details](../emu-gaps/2026-12-16-gsm-trx-clock-skew.md#paired-calls-with-subscriber-checks).
+
+## Live call screen refresh
+
+FW89 56ae52b1 updates call labels and softkeys in place. An incoming
+call still opens the call screen. A call event alone no longer rebuilds
+the signal and battery bar. Registration and PIN events still update it.
+
+The host UI runner counts the pixels flushed between a status command
+and the next `px partial` assertion in `test/ui/calls.walk`. Each of the
+four transitions previously flushed the whole screen. The same walk
+and screenshot references on the new code gave these counts.
+
+| Board | Full screen | Alerting | Active | Held | Ended |
+|---|---:|---:|---:|---:|---:|
+| EL71 | 76800 | 17556 | 20100 | 19908 | 23928 |
+| S75 | 23232 | 5838 | 6766 | 6640 | 8416 |
+
+The runner injects status commands. The comparison isolates UI work,
+without measuring DSP or network latency. The [live retest](../emu-gaps/2026-12-16-gsm-trx-clock-skew.md#retest-after-reducing-call-screen-redraws)
+still showed clock failures with packet capture off.

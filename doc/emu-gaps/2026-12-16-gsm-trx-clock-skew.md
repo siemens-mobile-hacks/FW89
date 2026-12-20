@@ -472,3 +472,37 @@ answer. GSMTAP recorded EL71's CM SERVICE REQUEST at FN 11206 on
 512. BTS 0 reported stale FN 11215 (272194 us late). EL71 received
 RR_REL_IND and ended with cause 16. This capture dropped packets at
 the kernel, so missing packets cannot establish what the MSC saw.
+
+## Retest after reducing call-screen redraws
+
+FW89 56ae52b1 includes main 42e03ca9 and uses SieGSM 3947f8e. Both
+debug images ran on the default dd0ab6e4fe emulator. For pair14 and
+call13 use the bundled BTS project without the extra GSMTAP settings
+or tcpdump. Run the tests separately and save the logs in between.
+
+```sh
+export PMB887X_BTS=/workspace/pmb887x-emu-latest/bts
+python3 third_party/siegsm/test/emu/gsmnet_pair.py --no-build --name gsm-next-pair14 --dtmf reject
+python3 third_party/siegsm/test/emu/gsmnet_call.py --no-build --name gsm-next-call13
+```
+
+* Pair14 confirmed both MSC records and both PDP activations. S75 on
+  512 rang and sent CONNECT. It never reached active. Its first failed
+  decode was at FN 12435. BTS 0 reported stale FN 12443 (289306 us
+  late). S75 repeated CONNECT, lost the link and ended with cause 16.
+  EL71 on 517 received CONNECT at FN 12604 and turned on handset
+  audio. Its three bad FACCH results were at FN 12621 through 12630.
+  It received RELEASE at 12704 and turned audio off. This did not
+  exercise DTMF or the return call.
+* Call13 on EL71 reached CONNECT at FN 3179. The phone logged the
+  uplink CONNECT ACK and handset audio on. The BTS reported stale
+  FN 3217 (277323 us late). The first missing SACCH was at FN 3236.
+  The MNCC endpoint did not see the acknowledgment and the test
+  could not confirm normal clearing.
+* Earlier, pair13 used the in-place call refresh before the separate
+  status-bar optimization. It used the standalone mux and loopback
+  capture. S75 received LOCATION UPDATING ACCEPT on 512 at FN 2215
+  and logged TMSI REALLOCATION COMPLETE. BTS 0 reported stale FN 2239.
+  The MSC could find EL71 but had no subscriber for S75. The readiness
+  check timed out without dialling. Pair12 stopped before boot because
+  the capture wrapper expected an unbuffered PCAP header.
