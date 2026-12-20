@@ -38,6 +38,7 @@ enum notice {
 	NOTICE_CARD_REMOVED,
 	NOTICE_CALL,
 	NOTICE_FAILED,
+	NOTICE_DEFAULT, /* the save location is missing: saved to the default */
 };
 
 static const char *const labels[] = {[OPENING] = "camera.opening",
@@ -50,7 +51,8 @@ static const char *const notices[] = {[NOTICE_CARD_FULL] = "camera.stop_card_ful
         [NOTICE_BATTERY] = "camera.stop_battery",
         [NOTICE_CARD_REMOVED] = "camera.stop_card",
         [NOTICE_CALL] = "camera.stop_call",
-        [NOTICE_FAILED] = "camera.failed_record"};
+        [NOTICE_FAILED] = "camera.failed_record",
+        [NOTICE_DEFAULT] = "camera.location_missing"};
 
 static bool idle(enum state state) {
 	return state == READY || state == SAVED || state == SAVE_FAILED;
@@ -66,6 +68,7 @@ struct viewfinder {
 	pthread_mutex_t lock;
 	pthread_t worker;
 	bool started, stop, shutter, card, fresh, record, finish, mute;
+	bool rec_card; /* the recording in progress is on the card */
 	enum notice halt, notice, shown_notice;
 	bool video, shown_video, shown_mute;
 	enum state state, shown;
@@ -84,22 +87,31 @@ static void preview(uint16_t *out, const uint8_t *pixels) {
 	}
 }
 
-static const char *folder(bool card, const char *name, char *buf, size_t len) {
-	snprintf(buf, len, "%s/%s", card ? FW89_DIR_CARD : FW89_DIR_DATA, name);
+static const char *folder(const struct camera_prefs *p, bool card, const char *name, char *buf,
+        size_t len, bool *fallback) {
+	*fallback = photo_folder(p->location, card, name, buf, len) < 0;
 	return buf;
 }
 
-static bool space_low(bool card) {
+static bool space_low(const char *dir) {
 	struct statvfs st;
-	return !statvfs(card ? FW89_DIR_CARD : FW89_DIR_DATA, &st) &&
-	       (uint64_t)st.f_bavail * st.f_frsize < MIN_FREE;
+	return !statvfs(dir, &st) && (uint64_t)st.f_bavail * st.f_frsize < MIN_FREE;
 }
 
 /* A recording from start to stop: the worker's loop while it runs. Returns the notice. */
-static enum notice record(struct viewfinder *v, uint8_t *pixels, bool card, unsigned size) {
-	char dir[48], path[PHOTO_PATH_SIZE];
-	int fd = photo_create(folder(card, "Videos", dir, sizeof(dir)), "VID", "mp4", path);
-	int err = fd < 0 ? fd : fw89_camera_record_start(size, fd, 0);
+static enum notice record(
+        struct viewfinder *v, uint8_t *pixels, bool card, const struct camera_prefs *shot) {
+	char dir[CAMERA_LOCATION_SIZE], path[PHOTO_PATH_SIZE];
+	bool fallback, avi = shot->video_format == 1;
+	folder(shot, card, "Videos", dir, sizeof(dir), &fallback);
+	/* What the battery and card checks watch: the card while the recording is on it. */
+	card = photo_on_card(dir);
+	pthread_mutex_lock(&v->lock);
+	v->rec_card = card;
+	pthread_mutex_unlock(&v->lock);
+	int fd = photo_create(dir, "VID", avi ? "avi" : "mp4", path);
+	int err = fd < 0 ? fd
+	                 : fw89_camera_record_start(shot->video_size, fd, avi ? FW89_RECORD_AVI : 0);
 	if (err) {
 		printf("camera: recording failed to start %d\n", err);
 		if (fd >= 0)
@@ -141,7 +153,7 @@ static enum notice record(struct viewfinder *v, uint8_t *pixels, bool card, unsi
 		fw89_camera_record_progress(&ms, NULL, NULL);
 		if (ms / 1000 != checked) {
 			checked = ms / 1000;
-			if (space_low(card)) {
+			if (space_low(dir)) {
 				notice = NOTICE_CARD_FULL;
 				break;
 			}
@@ -161,6 +173,8 @@ static enum notice record(struct viewfinder *v, uint8_t *pixels, bool card, unsi
 		err = stop;
 	if (err && !notice)
 		notice = NOTICE_FAILED;
+	if (!notice && fallback)
+		notice = NOTICE_DEFAULT;
 	printf("camera: recording %s ended (%d, notice %d)\n", path, err, notice);
 	pthread_mutex_lock(&v->lock);
 	strcpy(v->path, path);
@@ -184,18 +198,19 @@ static void *capture(void *arg) {
 			if (stop)
 				break;
 			if (rec) {
-				enum notice n = record(v, pixels, card, shot.video_size);
+				enum notice n = record(v, pixels, card, &shot);
 				pthread_mutex_lock(&v->lock);
 				v->notice = n;
 				v->state = n == NOTICE_FAILED ? SAVE_FAILED : SAVED;
 				pthread_mutex_unlock(&v->lock);
 				continue;
 			}
-			char path[PHOTO_PATH_SIZE], dir[48];
+			char path[PHOTO_PATH_SIZE], dir[CAMERA_LOCATION_SIZE];
 			int err = 0;
+			bool fallback = false;
 			if (shoot) {
-				int fd = photo_create(folder(card, "Pictures", dir, sizeof(dir)), "IMG",
-				        shot.format == FW89_CAMERA_BMP ? "bmp" : "jpg", path);
+				int fd = photo_create(folder(&shot, card, "Pictures", dir, sizeof(dir), &fallback),
+				        "IMG", shot.format == FW89_CAMERA_BMP ? "bmp" : "jpg", path);
 				err = fd < 0 ? fd
 				             : photo_finish(fd, path,
 				                       fw89_camera_still(shot.size,
@@ -212,7 +227,7 @@ static void *capture(void *arg) {
 			v->fresh = true;
 			if (shoot) {
 				v->state = err ? SAVE_FAILED : SAVED;
-				v->notice = NOTICE_NONE;
+				v->notice = !err && fallback ? NOTICE_DEFAULT : NOTICE_NONE;
 				if (!err)
 					strcpy(v->path, path);
 			} else if (v->state == OPENING) {
@@ -244,7 +259,7 @@ static void watch(struct viewfinder *v) {
 	enum notice n = NOTICE_NONE;
 	if (status.battery_mv && !status.charging && status.battery <= LOW_BATTERY)
 		n = NOTICE_BATTERY;
-	else if (v->card && status.card != FW89_CARD_MOUNTED)
+	else if (v->rec_card && status.card != FW89_CARD_MOUNTED)
 		n = NOTICE_CARD_REMOVED;
 	if (n && !v->halt)
 		v->halt = n;

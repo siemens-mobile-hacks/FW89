@@ -5601,6 +5601,27 @@ Measured with PacketVideo's encoder and the 15 frames/s ceiling (`test/emu/camer
 
 Every 4th instead of every 2nd gains about 10 % at 176 × 144 and 10–15 % at 320 × 240 in the emulator; on the handset, where 176 × 144 is no longer held back by the ceiling, about 30 % (3.3–4.5 to 4.2–6.0 frames/s). Three runs in a row at both sizes passed with the 1 kHz tone in every file. The camera's own capture time per frame is still not in these numbers (doc/emu-gaps/2026-12-19-camera-cif.md); the preview's cost on the handset, and the frame rates with it, only the handset can confirm.
 
+*Amended 2026-12-19 (owner: "Let's offer MJPG in AVI as an option in Camera settings. Also in settings add save location which opens a directory picker.")* Camera → Settings has *Video format*, MPEG-4 (MP4) by default or Motion JPEG (AVI), and *Save location*.
+
+- **Container: AVI with the OpenDML index only** (`services/encode/src/avi.c`, MIT). Each stream has an `indx` super index (512 entries) and standard index chunks (`ix00`, `ix01`) of 1024 entries, reserved at full size at the start of each segment (900 video frames, 60 s) and filled in place at every sync point. The RIFF headers, `avih`, `strh` lengths, `dmlh` and the super indexes are rewritten at every sync point too (every 2 s, `FW89_RECORD_KEY_MS`), through the descriptor's `pwrite`; the header lives in RAM and only its changed fields are written. Past 1000 MiB the file goes on in `RIFF AVIX` parts, up to 4000 MiB (then `-EFBIG`). There is no `idx1`: it would have to be written at the end (lost on a crash) or reserved for an unknown length. Players without OpenDML support (AVI 1.0 only) lose the index of such a file; FFmpeg, VLC, Windows Media Player and mplayer read OpenDML.
+- **Pictures:** baseline JPEG 4:2:0 at quality 80 from `enc_jpeg`, with its own DHT in every frame and no Exif (`enc_jpeg` is unchanged). A frame that does not fit the coded-picture buffer is coded again at half the quality, down to 10.
+- **Sound: IMA ADPCM** (WAVE_FORMAT 0x0011), mono 8 kHz, 256-byte blocks of 505 samples, one block a chunk (32 kbit/s), from `services/encode/src/ima.c` (MIT). The owner ruled out AMR and uncompressed PCM. IMA ADPCM is decoded by every AVI player (Windows' own ACM codec included), costs almost nothing to encode and needs no library. AAC in AVI is not universally supported, and MP3 would need an encoder library (the permissive ones, Shine and the like, are slow fixed-point code), so neither was taken. **Owner decision:** IMA ADPCM, not AAC, is the sound of AVI recordings.
+- **Variable frame rate:** AVI has one constant frame rate, 15 frames/s (`FW89_RECORD_FPS`). A picture goes into the slot its start time rounds to; empty `00dc` chunks (size 0, not a key frame: "repeat the last picture") fill the slots up to the next one. A picture whose start and end round to the same slot is left out (`dropped` in the recorder's statistics). Picture and sound stay within half a frame (33 ms); the host test measures +3 to −31 ms.
+- **Crash safety:** a file cut anywhere holds valid headers and indexes up to the last sync point. FFmpeg (`check_rec.py`, cuts at 25 to 95 % and in 75 s files with several RIFF parts) plays every cut file to within about 2 s of the cut; it reports `overread` for a half-written last JPEG and goes on. VLC was not available here: from its documentation, it uses the OpenDML index when it is valid and offers to build an index by scanning when the file is broken (its "Damaged or incomplete AVI file" setting), so such a file plays up to the cut either way, not checked.
+- **RAM and image size:** the writer's state is 35 KB of the recorder's work memory and the JPEG coder a few KB, where PacketVideo's MPEG-4 coder takes 216 / 496 KB. FFmpeg in the image already had the AVI demuxer, the MJPEG decoder and parser and the IMA ADPCM decoder: the player needs nothing more, and its size does not change.
+- **Recordings** go to `VID_NNNN.avi`, numbered with the `.mp4` files of the same folder.
+
+Measured (`test/emu/camera_record_test.py`, test pattern, preview every 4th picture, debug EL71 image; handset 3–4 times slower, from the recorder's busy share):
+
+| Format | 176 × 144 emulator | 176 × 144 handset | 320 × 240 emulator | 320 × 240 handset | 6 s file, 176 × 144 / 320 × 240 |
+|---|---|---|---|---|---|
+| MPEG-4 (MP4) | 11.4 frames/s, busy 66 % | 4.3–5.7 | 6.6, busy 99 % | 1.7–2.2 | 32 / 62 KB |
+| Motion JPEG (AVI) | 10.6, busy 98 % | 2.7–3.6 | 4.0, busy 99 % | 1.0–1.3 | 503 / 552 KB |
+
+Motion JPEG costs more ARM time than PacketVideo's MPEG-4 on this scene (every picture is a full intra frame) and its files are 8–16 times larger. It is offered for compatibility (any player, frame-exact editing), not speed.
+
+- **Save location:** one folder for photos and videos, as the stock has one storage choice for both (doc/hw/camera-stock.md, "Video recording"). It is chosen in the folder picker (`fw89_folder_pick`, SDK 0.55, doc/ui/README.md "Folder picker"), which can make a new folder; *Default* keeps Pictures and Videos on the card while it is in, else on the phone. A chosen folder that is missing (deleted, or on the card while it is out) is not made again: the photo or video goes to the default folder and the Camera says *Folder missing*. Numbers go on per folder.
+
 ## D141. The battery level follows the battery: the stock's average and measurement, rested readings correct the offsets (amends D45)
 
 *2026-12-19, the fw89-battery-percent branch, an owner-approved bug task ("the shown percent
