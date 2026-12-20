@@ -1,0 +1,428 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+"""A PC initiates an encrypted OBEX FTP session over the private virtual radio."""
+
+import argparse
+import os
+import re
+import struct
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+from bluetooth_test import check_screen
+from uidemo import EMU, ROOT, Phone, emu_ok, run
+
+sys.path.insert(0, str(ROOT / 'tools/emu'))
+from bt_nap import Nap  # noqa: E402
+from bt_peer import peer, read  # noqa: E402
+
+
+def words(*values):
+    return struct.pack('<' + 'H' * len(values), *values)
+
+
+def be(value):
+    return struct.pack('>H', value)
+
+
+def frame(addr, kind, data=b''):
+    length = bytes([len(data)*2+1]) if len(data) < 128 else words(len(data)*2)
+    header = bytes([addr, kind]) + length
+    crc = 255
+    for b in header[:2] if kind & 0xef == 0xef else header:
+        crc ^= b
+        for _ in range(8):
+            crc = (crc >> 1) ^ (0xe0 if crc & 1 else 0)
+    return header + data + bytes([255 - crc])
+
+
+class PC(Nap):
+    key = None
+    disconnecting = False
+    reuse = False
+
+    def event(self, code, data):
+        if code == 0x18:
+            self.key = data[6:22]
+        if self.reuse:
+            assert code != 0x16, 'unexpected PIN request on bonded reconnect'
+            if code == 0x17:
+                self.command(0x040b, data[:6] + self.key)
+                return
+        super().event(code, data)
+
+    def pump(self):
+        kind = read(self.sock, 1)[0]
+        if kind == 4:
+            code, n = read(self.sock, 2)
+            data = read(self.sock, n)
+            if code in (3, 5, 8) and (data[0] or (code == 5 and not self.disconnecting)):
+                raise RuntimeError(f'HCI event {code}: {data.hex()}')
+            self.event(code, data)
+        elif kind == 2:
+            flags, n = struct.unpack('<HH', read(self.sock, 4))
+            part = read(self.sock, n)
+            if flags & 0xfff != self.handle:
+                raise RuntimeError('wrong ACL handle')
+            self.buffer.extend(part)
+            if len(self.buffer) >= 4:
+                length, cid = struct.unpack_from('<HH', self.buffer)
+                if len(self.buffer) == 4 + length:
+                    payload = bytes(self.buffer[4:])
+                    self.buffer.clear()
+                    return cid, payload
+        else:
+            raise RuntimeError(f'unknown H4 type {kind}')
+
+    def recv(self, cid):
+        while True:
+            packet = self.pump()
+            if packet:
+                assert packet[0] == cid, packet
+                return packet[1]
+
+    def channel(self, psm, local):
+        self.signal(2, 1, words(psm, local))
+        remote = None
+        done = set()
+        while len(done) < 2:
+            packet = self.recv(1)
+            while packet:
+                code, ident, size = struct.unpack_from('<BBH', packet)
+                data, packet = packet[4:4+size], packet[4+size:]
+                if code == 3:
+                    remote, source, result, _ = struct.unpack('<HHHH', data)
+                    assert result == 0 and source == local
+                    self.signal(4, 2, words(remote, 0, 0x0201, 1691))
+                elif code == 4:
+                    self.signal(5, ident, words(remote, 0, 0))
+                    done.add(4)
+                elif code == 5:
+                    assert data == words(local, 0, 0)
+                    done.add(5)
+                else:
+                    raise RuntimeError(f'L2CAP signal {code}')
+        return remote
+
+    def accept_audio(self, local):
+        req = self.recv(1)
+        assert req[0] == 2 and req[4:] == words(25, local)
+        self.signal(3, req[1], words(local, local, 0, 0))
+        self.signal(4, 30, words(local, 0, 0x0201, 672))
+        cfg = self.recv(1)
+        assert cfg[0] == 4
+        self.signal(5, cfg[1], words(local, 0, 0))
+        assert self.recv(1)[0] == 5
+
+    def headphones(self, fallback):
+        self.sock.settimeout(30)
+        while not self.encrypted:
+            self.pump()
+        self.accept_audio(65)
+
+        def answer(signal, response='', rejected=False):
+            req = self.recv(65)
+            assert req[1:] == bytes.fromhex(signal), req
+            self.send(65, bytes([req[0] | (3 if rejected else 2), req[1]]) + bytes.fromhex(response))
+
+        answer('01', '0c08 1008')
+        answer('02 0c', '010007060000ffff0235')
+        answer('02 10', '01000708000280018403e800')
+        answer('03 10 08 01000708000280010401f400', '0729' if fallback else '', fallback)
+        if fallback:
+            answer('03 0c 04 01000706000021150235')
+        endpoint = '0c' if fallback else '10'
+        answer('06' + endpoint)
+        self.accept_audio(66)
+        answer('07' + endpoint)
+        print('PASS headset negotiation', 'SBC fallback' if fallback else 'AAC')
+
+    def connect(self, address, network=False, web=False, gamepad=False, audio=None):
+        self.sock.settimeout(20)
+        self.command(0x0405, address + bytes.fromhex('18cc0100000001'))
+        while not self.encrypted:
+            self.pump()
+        sdp = self.channel(1, 64)
+        if audio:
+            self.send(sdp, bytes.fromhex('060001000f 350319110a ffff 35050a0000ffff 00'))
+            assert bytes.fromhex('190019090102') in self.recv(64)
+            self.av = self.channel(25, 65)
+            self.send(self.av, bytes.fromhex('0001'))
+            assert self.recv(65) == bytes.fromhex('020104000800')
+            endpoint = '04' if audio == 'sbc' else '08'
+            self.send(self.av, bytes.fromhex('1002' + endpoint))
+            caps = self.recv(65)
+            config = '01000706000021150223' if audio == 'sbc' else '01000708000280010401f400'
+            assert caps[:8] == bytes.fromhex('1202' + config[:12])
+            self.send(self.av, bytes.fromhex('2003' + endpoint + '04' + config))
+            assert self.recv(65) == bytes.fromhex('2203')
+            self.send(self.av, bytes.fromhex('3006' + endpoint))
+            assert self.recv(65) == bytes.fromhex('3206')
+            self.channel(25, 66)
+            self.send(self.av, bytes.fromhex('4007' + endpoint))
+            assert self.recv(65) == bytes.fromhex('4207')
+            return
+        if gamepad:
+            self.send(sdp, bytes.fromhex('060001000f 3503191124 ffff 35050a0000ffff 00'))
+            assert bytes.fromhex('190011') in self.recv(64)
+            self.channel(17, 65)
+            self.channel(19, 66)
+            assert self.recv(66) == bytes.fromhex('a1000000')
+            return
+        if network:
+            self.send(sdp, bytes.fromhex('060001000f 3503191116 ffff 35050a0000ffff 00'))
+            assert bytes.fromhex('19000f090100') in self.recv(64)
+            self.remote = self.channel(15, 65)
+            self.send(self.remote, bytes.fromhex('01010211161115'))
+            assert self.recv(65) == bytes.fromhex('01020000')
+            return
+        service = bytes.fromhex('19 1106')
+        dlci = 2
+        if web:
+            service = bytes.fromhex('1c c7d06c274ba145839e4d950b16d6ba41')
+            dlci = 4
+        info = bytes([0x35, len(service)]) + service + bytes.fromhex('ffff 35050a0000ffff 00')
+        self.send(sdp, bytes.fromhex('060001') + be(len(info)) + info)
+        response = self.recv(64)
+        assert response[:3] == bytes.fromhex('070001')
+        assert bytes.fromhex('19000308') + bytes([dlci // 2]) in response
+        if web:
+            assert self.key
+            self.disconnecting = True
+            self.command(0x0406, words(self.handle) + b'\x13')
+            while self.handle is not None:
+                self.pump()
+            self.disconnecting = False
+            self.reuse = True
+            self.command(0x0405, address + bytes.fromhex('18cc0100000001'))
+            while not self.encrypted:
+                self.pump()
+            print('PASS separate SDP connection and bonded reconnect')
+        self.addr = (dlci << 2) | 3
+        self.rf = self.channel(3, 65)
+        self.send(self.rf, frame(3, 0x3f))
+        assert self.recv(65) == frame(3, 0x73)
+        self.send(self.rf, frame(3, 0xef, bytes([0x83, 17, dlci]) + bytes.fromhex('f00700bc020007')))
+        pn = self.recv(65)
+        assert pn[3:7] == bytes([0x81, 17, dlci, 0xe0]), pn
+        self.credit = pn[-2]
+        self.send(self.rf, frame(self.addr, 0x3f))
+        assert self.recv(65) == frame(self.addr, 0x73)
+        assert self.recv(65)[3] == 0xe3
+        self.send(self.rf, frame(3, 0xef, bytes([0xe1, 5, self.addr, 0x8d])))
+
+    def receive_rf(self):
+        packet = self.recv(65)
+        assert packet[0] == self.addr - 2 and packet[1] in (0xef, 0xff)
+        pos = 3 if packet[2] & 1 else 4
+        if packet[1] == 0xff:
+            self.credit += packet[pos]
+            pos += 1
+        return packet[pos:-1]
+
+    def obex(self, op, data=b''):
+        request = bytes([op]) + be(3 + len(data)) + data
+        for i in range(0, len(request), 700):
+            if not self.credit:
+                assert not self.receive_rf()
+            self.send(self.rf, frame(self.addr, 0xef, request[i:i+700]))
+            self.credit -= 1
+        response = bytearray()
+        while len(response) < 3 or len(response) < int.from_bytes(response[1:3], 'big'):
+            part = self.receive_rf()
+            if part:
+                response.extend(part)
+                header = frame(self.addr, 0xff)
+                self.send(self.rf, header[:-1] + b'\x01' + header[-1:])
+        return response
+
+    def get(self, headers):
+        data = bytearray()
+        while True:
+            response = self.obex(0x83, headers)
+            assert response[0] in (0x90, 0xa0), response[:10]
+            body = response[3:]
+            while body:
+                kind = body[0]
+                size = 5 if kind >= 192 else int.from_bytes(body[1:3], 'big')
+                assert 3 <= size <= len(body)
+                if kind in (0x48, 0x49):
+                    data.extend(body[3:size])
+                body = body[size:]
+            if response[0] == 0xa0:
+                return data
+            headers = b''
+
+
+def hdr(kind, value):
+    return bytes([kind]) + be(len(value)+3) + value
+
+
+def name(value):
+    return hdr(1, (value + '\0').encode('utf-16-be'))
+
+
+def listen(phone, pc, codec):
+    assert emu_ok('serial', phone.name, '--send', 'fw89 audio play /data/tone.wav\r',
+                  '--expect', 'audio: play 0', '--timeout', 10)
+    data = bytearray()
+    frame = bytearray()
+    timestamp = seq = 0
+    while timestamp < 22050:
+        packet = pc.recv(66)
+        assert packet[0] == 128 and packet[1] & 127 == 96
+        assert struct.unpack_from('>HI', packet, 2) == (seq, timestamp)
+        seq += 1
+        if codec == 'sbc':
+            assert packet[12:14] == bytes.fromhex('019c')
+            data.extend(packet[13:])
+            timestamp += 128
+        else:
+            frame.extend(packet[12:])
+            if packet[1] & 128:
+                data.extend(b'\x56' + be(0xe000 | len(frame)) + frame)
+                frame.clear()
+                timestamp += 1024
+    pcm = subprocess.run(['ffmpeg', '-v', 'error', '-f', 'sbc' if codec == 'sbc' else 'loas',
+                          '-i', '-', '-ac', '1', '-f', 's16le', '-'], input=data,
+                         stdout=subprocess.PIPE, check=True).stdout
+    samples = struct.unpack('<' + 'h' * (len(pcm)//2), pcm)[-13230:]
+    crossings = sum(a <= 0 < b for a, b in zip(samples, samples[1:]))
+    assert max(samples) > 50 and 125 <= crossings <= 139, (max(samples), crossings)
+    print(f'PASS {codec} A2DP {seq} RTP packets decoded, 440 Hz tone')
+
+
+def exercise(phone, sock, network, identity, web, gamepad, audio, baud, readonly):
+    if not phone.wait(re.compile(rb'fw89_main: ui 0\r?\n'), 0, 90):
+        raise RuntimeError('UI failed to start')
+    if b'input: END held at start' in phone.log.read_bytes():
+        assert phone.wait(re.compile(rb'input: END released'), 0, 60)
+    if err := phone.command('test-cfg trace=1 hold=1 noanim=1 lang=en theme=dark'):
+        raise RuntimeError(err)
+
+    def keys(*sequence):
+        for key in sequence:
+            if err := phone.key(key):
+                raise RuntimeError(err)
+
+    if baud:
+        assert emu_ok('serial', phone.name, '--send', f'fw89 bt bench {baud}\r',
+                      '--expect', 'bt: OK', '--timeout', 30)
+    keys('center', 'hash', 'up', 'center')
+    if not baud:
+        keys('center')
+    ready = phone.wait(re.compile(rb'controller ready .*bdaddr=([0-9A-F:]+)'), 0)
+    assert ready
+    check_screen(phone, 'on')
+    keys('down', 'center')
+    check_screen(phone, 'found')
+    mode = {'local': 3, 'reverse': 4}.get(network, 2)
+    if readonly:
+        mode = 1
+    if gamepad:
+        mode = 5
+    if audio:
+        mode = 7 if audio.startswith('headphones') else 6
+    keys('down', 'down', 'center', *(['right'] * mode), *'1234', 'center')
+    pc = PC(sock, bytes.fromhex('42000001aa00'), '1234')
+    if mode == 7:
+        pc.headphones(audio == 'headphones-sbc')
+        return listen(phone, pc, audio.split('-')[1])
+    assert emu_ok('serial', phone.name, '--send', 'fw89 bt status\r',
+                  '--expect', 'link listening', '--timeout', 5)
+    pc.connect(bytes.fromhex(ready[1].decode().replace(':', ''))[::-1], network, web, gamepad, audio)
+    if audio:
+        return listen(phone, pc, audio)
+    if gamepad:
+        import time
+        time.sleep(1)
+        keys('down', 'center', 'right', '1')
+        for report in ['a1010000', 'a1000000', 'a1000001', 'a1000000']:
+            assert pc.recv(66) == bytes.fromhex(report)
+        print('PASS HID gamepad direction, button and releases')
+        return
+    if network:
+        from bluetooth_pc import exercise_network
+        exercise_network(phone, pc, keys, network, identity)
+        return
+    target = bytes.fromhex('f9ec7bc4953c11d2984e525400dc9e09')
+    assert pc.obex(0x80, b'\x10\x00\x10\x00' + hdr(0x46, target))[0] == 0xa0
+    listing = hdr(0x42, b'x-obex/folder-listing\0')
+    root = pc.get(listing)
+    assert b'Data' in root and b'Config' not in root
+    assert pc.obex(0x85, b'\x02\0' + name('Data'))[0] == 0xa0
+    assert b'fw89var' not in pc.get(listing).lower()
+    assert pc.obex(0x85, b'\x02\0' + name('fw89var'))[0] != 0xa0
+    if readonly:
+        known = name('ReadOnly.txt')
+        assert pc.get(known) == b'unchanged'
+        assert pc.obex(0x82, known + hdr(0x49, b'changed'))[0] == 0xc3
+        assert pc.obex(0x82, known)[0] == 0xc3
+        assert pc.obex(0x85, bytes(2) + name('new-folder'))[0] != 0xa0
+        assert pc.get(known) == b'unchanged'
+        print('PASS read-only browse, upload, delete and folder creation denied')
+        return
+    filename = name('Bluetooth-ё.bin')
+    data = bytes(range(256)) * 128
+    if web:
+        assert pc.obex(2, filename + b'\xc3' + struct.pack('>I', len(data)))[0] == 0x90
+    for i in range(0, len(data), 2048):
+        final = i + 2048 == len(data)
+        payload = (filename if not i and not web else b'') + hdr(0x49 if final else 0x48, data[i:i+2048])
+        answer = pc.obex(0x82 if final else 2, payload)
+        assert answer[0] == (0xa0 if final else 0x90), answer
+    assert pc.get(filename) == data
+    assert pc.obex(0x82, filename)[0] == 0xa0
+    assert pc.obex(0x81)[0] == 0xa0
+    for timing in re.findall(rb'bluetooth: OBEX [^\r\n]+', phone.log.read_bytes()):
+        print(timing.decode())
+    print('PASS Bluetooth FTP encrypted browse, private directory denial, 32 KiB round trip and delete')
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--readonly', action='store_true')
+    parser.add_argument('--baud', type=int)
+    parser.add_argument('--board', default='el71')
+    parser.add_argument('--name', default='bt-next-files')
+    parser.add_argument('--no-build', action='store_true')
+    parser.add_argument('--network', choices=['local', 'reverse'])
+    parser.add_argument('--audio', choices=['sbc', 'aac', 'headphones-sbc', 'headphones-aac'])
+    parser.add_argument('--gamepad', action='store_true')
+    parser.add_argument('--web', action='store_true')
+    args = parser.parse_args()
+    fw = [sys.executable, ROOT / 'tools/fw89.py']
+    if not args.no_build:
+        run(fw + ['build', '--board', args.board, '--debug'])
+    with tempfile.TemporaryDirectory(prefix='bt-ftp-') as tmp:
+        flash = Path(tmp) / 'flash.bin'
+        identity = Path(tmp) / 'test_key'
+        data = Path(tmp) / 'data'
+        if args.readonly:
+            data.mkdir()
+            (data / 'ReadOnly.txt').write_bytes(b'unchanged')
+        if args.audio:
+            data.mkdir()
+            subprocess.run(['ffmpeg', '-v', 'error', '-f', 'lavfi', '-i',
+                            'sine=frequency=440:duration=2', '-ac', '2', data / 'tone.wav'], check=True)
+        if args.network:
+            subprocess.run(['ssh-keygen', '-q', '-t', 'ecdsa', '-b', '256', '-N', '',
+                            '-f', identity], check=True)
+            folder = data / 'fw89var/settings'
+            folder.mkdir(parents=True)
+            (folder / 'authorized_keys').write_bytes(identity.with_suffix('.pub').read_bytes())
+        run(fw + ['flash', '--board', args.board, '--debug', '--base',
+                  os.environ['FW89_FULLFLASH_' + args.board.upper()], '--out', flash] + (['--data-dir', data] if data.exists() else []))
+        with peer(Path(tmp) / 'net', expose_socket=True) as (path, sock):
+            run(EMU + ['start', args.name, '--device', 'siemens-' + args.board, '--flash', flash,
+                       '--serial', '--gsm', 'off', '--bt-socket', path])
+            try:
+                exercise(Phone(args.name, args.board), sock, args.network, identity, args.web, args.gamepad, args.audio, args.baud, args.readonly)
+            finally:
+                emu_ok('stop', args.name)
+
+
+if __name__ == '__main__':
+    main()

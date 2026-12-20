@@ -1,0 +1,21 @@
+# SPDX-License-Identifier: MIT
+--- a/src/svr-authpubkey.c
++++ b/src/svr-authpubkey.c
+@@ -500,4 +500,11 @@
+ 	}
+ #endif
++#ifdef __NuttX__
++	/* Single-user NuttX has no Unix mode bits. Use the private snapshot
++	 * approved at service start and keep Dropbear's key and signature checks. */
++	extern FILE *fw89_ssh_authorized_keys(void);
++	filename = m_strdup("authorized_keys");
++	authfile = fw89_ssh_authorized_keys();
++#else
+ 	/* check file permissions, also whether file exists */
+ 	if (checkpubkeyperms() == DROPBEAR_FAILURE) {
+@@ -520,4 +527,5 @@
+ 		}
+ 	}
++#endif
+ #if DROPBEAR_SVR_MULTIUSER
+ 	if ((seteuid(origuid)) < 0 ||

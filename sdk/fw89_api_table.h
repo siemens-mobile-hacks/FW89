@@ -10,7 +10,7 @@
 
 #include <fw89/fw89.h>
 
-#define FW89_API_COUNT 263
+#define FW89_API_COUNT 268
 
 struct fw89_api {
 	unsigned version; /* FW89_API_VERSION */
@@ -278,6 +278,11 @@ struct fw89_api {
 	long (*fw89_audio_capture_read)(fw89_capture *c, int16_t *pcm, size_t cap, uint64_t *t_us, int timeout_ms);
 	uint32_t (*fw89_audio_capture_dropped)(fw89_capture *c);
 	int (*fw89_audio_capture_stop)(fw89_capture *c);
+	int (*fw89_bluetooth_share)(const char *address, const char *pin, unsigned mode);
+	int (*fw89_bluetooth_ssh_control)(unsigned action, char out[20]);
+	int (*fw89_bluetooth_bond)(const char *address, bool remove);
+	int (*fw89_bluetooth_gamepad)(int x, int y, unsigned buttons);
+	unsigned (*fw89_bluetooth_bonds)(char *out, unsigned capacity);
 };
 
 /* The firmware's table (sdk/src/api_table.c). */
@@ -548,4 +553,9 @@ struct fw89_api {
 		fw89_audio_capture_read, \
 		fw89_audio_capture_dropped, \
 		fw89_audio_capture_stop, \
+		fw89_bluetooth_share, \
+		fw89_bluetooth_ssh_control, \
+		fw89_bluetooth_bond, \
+		fw89_bluetooth_gamepad, \
+		fw89_bluetooth_bonds, \
 	}

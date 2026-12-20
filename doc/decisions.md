@@ -5640,3 +5640,20 @@ minute; discharge during a learning shows at the next rested minute or the next 
 kept lit with a heavy load at the end of its start's 2 minutes still reads high until it rests.
 Hardware has to confirm the screen's real sag on this image (under 20 mV in the owner's next start)
 and that a minute of screen-off is enough rest for the readings to stand for the rested voltage.
+
+## D142. One selected Bluetooth peer and service per session (extends D94)
+
+The BRF6150 worker owns the single ACL, multiplexes SDP and profile channels,
+and requires an encrypted link before profile data. The phone authorizes a
+particular PC for two minutes. A pairing or SDP connection may close before
+the service opens without extending that window. A bond identifies a peer.
+It grants no permanent file, network, HID or audio access. Keep 64 bonds,
+require explicit removal at capacity and store outgoing PAN autoconnect
+separately. The controller uses legacy PIN pairing.
+
+Use the stock 921600 baud target with reset fallback, and expose faster
+rates for debug measurement. Reuse the file server with restricted roots,
+support a separate Web Serial UUID, and keep the phone NAP role independent
+of routing direction. SSH is opt-in per PAN session with phone-generated
+credentials and optional key-only authentication. See [Bluetooth](bluetooth.md)
+and [SSH](pan-ssh.md) for behavior and limits.

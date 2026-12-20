@@ -1,0 +1,56 @@
+# SPDX-License-Identifier: MIT
+--- a/netutils/dropbear/port/localoptions.h
++++ b/netutils/dropbear/port/localoptions.h
+@@ -33,5 +33,5 @@
+ 
+ #define DROPBEAR_SVR_PASSWORD_AUTH 1
+-#define DROPBEAR_SVR_PUBKEY_AUTH 0
++#define DROPBEAR_SVR_PUBKEY_AUTH 1
+ #define DROPBEAR_SVR_PUBKEY_OPTIONS 0
+ 
+--- a/netutils/dropbear/port/nuttx_auth.c
++++ b/netutils/dropbear/port/nuttx_auth.c
+@@ -60,5 +60,5 @@
+ FAR struct passwd *dropbear_getpwnam(FAR const char *name)
+ {
+-  if (name == NULL || name[0] == '\0')
++  if (name == NULL || strcmp(name, "fw89") != 0)
+     {
+       return NULL;
+--- a/netutils/dropbear/dropbear_main.c
++++ b/netutils/dropbear/dropbear_main.c
+@@ -126,5 +126,5 @@
+ }
+ 
+-static void dropbear_setup(FAR const char *port)
++static void dropbear_setup(FAR const char *port, bool keys_only)
+ {
+   /* Load the host key with -r so it lives in the persistent (epoch 0)
+@@ -150,4 +150,5 @@
+   disallow_core();
+   svr_getopts(6, argv);
++  svr_opts.noauthpass = keys_only;
+   seedrandom();
+   crypto_init();
+@@ -292,5 +293,5 @@
+     }
+ 
+-  dropbear_setup(port);
++  dropbear_setup(port, argc > 2 && strcmp(argv[2], "-s") == 0);
+ 
+   dropbear_wait_listen_sockets(listensocks, MAX_LISTEN_ADDR, &maxfd);
+--- a/netutils/dropbear/Makefile
++++ b/netutils/dropbear/Makefile
+@@ -108,4 +108,6 @@
+ 	dropbear/src/svr-kex.c \
+ 	dropbear/src/svr-auth.c \
++	dropbear/src/svr-authpubkey.c \
++	dropbear/src/svr-authpubkeyoptions.c \
+ 	dropbear/src/svr-authpasswd.c \
+ 	dropbear/src/svr-session.c \
+@@ -184,4 +186,5 @@
+ 	$(Q) $(PATCH) -s -N -l -p1 -d $(DROPBEAR_UNPACKNAME) -i $(APPDIR)$(DELIM)netutils$(DELIM)dropbear$(DELIM)patch$(DELIM)0003-allow-localoptions-to-override-tracking-malloc.patch; true
+ 	$(Q) $(PATCH) -s -N -l -p1 -d $(DROPBEAR_UNPACKNAME) -i $(APPDIR)$(DELIM)netutils$(DELIM)dropbear$(DELIM)patch$(DELIM)0004-use-nuttx-unused-macro.patch; true
++	$(Q) $(PATCH) -s -N -l -p1 -d $(DROPBEAR_UNPACKNAME) -i $(APPDIR)/netutils/dropbear/patch/fw89-keys.patch
+ 	@echo "Generating default_options_guard.h"
+ 	$(Q) sh $(DROPBEAR_UNPACKNAME)$(DELIM)src$(DELIM)ifndef_wrapper.sh \

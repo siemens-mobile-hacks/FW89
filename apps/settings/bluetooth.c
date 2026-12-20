@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: MIT */
-/* Controller discovery and Bluetooth internet access via a nearby phone. */
+/* Bluetooth discovery, pairing and single-peer services. */
 #include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -12,9 +12,14 @@
 struct bt_screen {
 	struct fw89_bluetooth_status status;
 	fw89_timer *poll;
-	bool searched, ssh;
+	bool searched, keys_only, paired;
+	char secret[20];
+	unsigned mode, held;
+	fw89_screen *child;
 	fw89_screen *screen;
 	char peer[18];
+	char saved[64 * 18];
+	unsigned saved_count;
 	char pin[17];
 	unsigned used;
 };
@@ -27,18 +32,22 @@ static void clear_pin(struct bt_screen *bt) {
 	bt->used = 0;
 }
 
+static const char *const modes[] = {
+	"settings.bt_android", "settings.bt_browse", "settings.bt_write", "settings.bt_local",
+	"settings.bt_reverse", "settings.bt_pad_mode", "settings.bt_audio", "settings.bt_headphones"
+};
+
 static void pin_build(fw89_screen *s) {
 	struct bt_screen *bt = fw89_screen_ctx(s);
-	fw89_title(s, fw89_tr(bt->ssh ? "settings.ssh" : "settings.bt_pin"));
+	fw89_title(s, fw89_tr("settings.bt_pin"));
 	fw89_el root = fw89_panel(s, FW89_GAP_M);
 	fw89_el_text(s, root, FW89_EL_CENTER | FW89_EL_DATA, FW89_TEXT_BODY, FW89_C_TEXT, bt->peer);
-	fw89_el_text(s, root, FW89_EL_WRAP, FW89_TEXT_BODY, FW89_C_TEXT2, fw89_tr(bt->ssh ? "settings.ssh_info" : "settings.bt_android"));
-	fw89_el_text(s, root, FW89_EL_WRAP, FW89_TEXT_BODY, FW89_C_TEXT, fw89_tr(bt->ssh ? "settings.ssh_code" : "settings.bt_code"));
-	const char *mask = "****************";
+	fw89_el_text(s, root, FW89_EL_WRAP, FW89_TEXT_BODY, FW89_C_TEXT2, fw89_tr(modes[bt->mode]));
+	fw89_el_text(s, root, FW89_EL_WRAP, FW89_TEXT_BODY, FW89_C_TEXT, fw89_tr(bt->paired ? "settings.bt_saved" : "settings.bt_code"));
 	fw89_el_text(s, root, FW89_EL_CENTER, FW89_TEXT_BODY, FW89_C_TEXT,
-	        bt->used ? mask + 16 - bt->used : fw89_tr("settings.bt_digits"));
-	fw89_softkeys(s, bt->used ? fw89_tr(bt->ssh ? "ui.ok" : "settings.bt_connect") : NULL,
-	        bt->used ? FW89_ICON_CHECK : FW89_ICON_NONE,
+	        bt->used ? bt->pin : fw89_tr("settings.bt_digits"));
+	fw89_softkeys(s, bt->used ? fw89_tr("settings.bt_connect") : bt->paired ? fw89_tr("settings.bt_forget") : NULL,
+	        bt->used || bt->paired ? FW89_ICON_CHECK : FW89_ICON_NONE,
 	        fw89_tr(bt->used ? "ui.clear" : "ui.cancel"));
 }
 
@@ -47,22 +56,35 @@ static bool pin_key(fw89_screen *s, const struct fw89_key *key) {
 		return false;
 	struct bt_screen *bt = fw89_screen_ctx(s);
 	int digit = fw89_key_digit(key);
-	if (digit >= 0) {
+	if (key->role == FW89_ROLE_LEFT || key->role == FW89_ROLE_RIGHT) {
+		unsigned count = sizeof(modes) / sizeof(*modes);
+		bt->mode = (bt->mode + (key->role == FW89_ROLE_RIGHT ? 1 : count - 1)) % count;
+	} else if (digit >= 0) {
 		if (bt->used < sizeof(bt->pin) - 1)
 			bt->pin[bt->used++] = (char)('0' + digit);
 	} else if (key->role == FW89_ROLE_SOFT_RIGHT && bt->used) {
 		bt->pin[--bt->used] = 0;
 	} else if (key->role == FW89_ROLE_CENTER || key->role == FW89_ROLE_SOFT_LEFT) {
-		if (!bt->used)
-			return true;
-		int ret = bt->ssh ? fw89_bluetooth_ssh(bt->pin)
-		                  : fw89_bluetooth_connect(bt->peer, bt->pin);
-		if (ret < 0) {
+		if (!bt->used && bt->paired && key->role == FW89_ROLE_SOFT_LEFT) {
+			if (!fw89_bluetooth_bond(bt->peer, true)) {
+				fw89_screen_pop(s);
+				fw89_screen_rebuild(bt->screen);
+				return true;
+			}
 			fw89_toast(fw89_tr("settings.bt_failed"), FW89_ICON_WARNING);
+			fw89_screen_rebuild(s);
+			return true;
+		}
+		if (!bt->used && !bt->paired)
+			return true;
+		int ret = bt->mode ? fw89_bluetooth_share(bt->peer, bt->pin, bt->mode)
+		                             : fw89_bluetooth_connect(bt->peer, bt->pin);
+		if (ret < 0) {
+			fw89_toast(fw89_tr(ret == -ENOSPC ? "settings.bt_full" : "settings.bt_failed"), FW89_ICON_WARNING);
 			return true;
 		}
 		fw89_screen_pop(s);
-		fw89_list_set_focus(bt->screen, bt->ssh ? 4 : 1);
+		fw89_list_set_focus(bt->screen, 1);
 		return true;
 	} else {
 		return false;
@@ -79,10 +101,130 @@ static const struct fw89_screen_def pin_def = {
         .id = "bt-pin", .build = pin_build, .key = pin_key, .destroy = pin_destroy};
 
 static void pin_open(struct bt_screen *bt, const char *peer) {
-	bt->ssh = false;
+	bt->mode = 0;
+	bt->paired = fw89_bluetooth_bond(peer, false) == 1;
 	snprintf(bt->peer, sizeof(bt->peer), "%s", peer);
 	fw89_screen_push(fw89_screen_app(bt->screen), &pin_def, bt);
 }
+
+static void hide_password(struct bt_screen *bt) {
+	volatile char *p = bt->secret;
+	for (unsigned i = 0; i < sizeof(bt->secret); i++)
+		p[i] = 0;
+}
+
+static void pad_build(fw89_screen *s) {
+	fw89_title(s, fw89_tr("settings.bt_pad"));
+	fw89_el root = fw89_panel(s, FW89_GAP_M);
+	fw89_el_text(s, root, FW89_EL_WRAP, FW89_TEXT_BODY, FW89_C_TEXT, fw89_tr("settings.bt_pad_help"));
+	fw89_softkeys(s, NULL, FW89_ICON_NONE, fw89_tr("ui.back"));
+}
+
+static bool pad_key(fw89_screen *s, const struct fw89_key *key) {
+	struct bt_screen *bt = fw89_screen_ctx(s);
+	int digit = fw89_key_digit(key);
+	unsigned mask;
+	switch (key->role) {
+	case FW89_ROLE_LEFT: mask = 256; break;
+	case FW89_ROLE_RIGHT: mask = 512; break;
+	case FW89_ROLE_UP: mask = 1024; break;
+	case FW89_ROLE_DOWN: mask = 2048; break;
+	default:
+		if (digit < 1 || digit > 8)
+			return false;
+		mask = 1u << (digit - 1);
+	}
+	if (key->type == FW89_KEY_PRESS)
+		bt->held |= mask;
+	else if (key->type == FW89_KEY_RELEASE)
+		bt->held &= ~mask;
+	else
+		return true;
+	int x = !!(bt->held & 512) - !!(bt->held & 256);
+	int y = !!(bt->held & 2048) - !!(bt->held & 1024);
+	fw89_bluetooth_gamepad(x, y, bt->held & 255);
+	return true;
+}
+
+static void pad_destroy(fw89_screen *s) {
+	struct bt_screen *bt = fw89_screen_ctx(s);
+	bt->held = 0;
+	bt->child = NULL;
+	fw89_bluetooth_gamepad(0, 0, 0);
+}
+
+static const struct fw89_screen_def pad_def = {
+	.id = "bt-pad", .build = pad_build, .key = pad_key, .destroy = pad_destroy};
+
+static void ssh_row(fw89_screen *s, unsigned row, struct fw89_row *r) {
+	struct bt_screen *bt = fw89_screen_ctx(s);
+	if (!row) {
+		r->label = fw89_tr("settings.ssh");
+		r->tail = FW89_TAIL_TOGGLE;
+		r->on = bt->status.ssh;
+		r->sub = fw89_tr(bt->status.ssh ? "settings.ssh_running" : "settings.ssh_info");
+	} else if (row == 1) {
+		r->label = fw89_tr("settings.ssh_password");
+		r->on = !bt->keys_only;
+		r->tail = FW89_TAIL_TOGGLE;
+		r->sub = fw89_tr(bt->keys_only ? "settings.ssh_keys" : "settings.ssh_both");
+		if (bt->status.ssh)
+			r->flags = FW89_ROW_DIM;
+	} else if (row == 2) {
+		r->label = fw89_tr(bt->secret[0] ? "settings.ssh_hide" : "settings.ssh_show");
+		r->sub = bt->secret[0] ? bt->secret : NULL;
+		r->flags = FW89_ROW_DATA2;
+	} else {
+		r->label = fw89_tr("settings.ssh_generate");
+		if (bt->status.ssh)
+			r->flags = FW89_ROW_DIM;
+	}
+}
+
+static void ssh_build(fw89_screen *s) {
+	struct bt_screen *bt = fw89_screen_ctx(s);
+	fw89_bluetooth_status(&bt->status);
+	bt->keys_only = fw89_bluetooth_ssh_control(FW89_SSH_KEYS_ONLY, NULL) == 1;
+	fw89_title(s, fw89_tr("settings.ssh"));
+	fw89_list(s, bt->keys_only ? 2 : 4, FW89_ROW_DOUBLE, ssh_row, 0);
+	fw89_softkeys(s, NULL, FW89_ICON_CHECK, fw89_tr("ui.back"));
+}
+
+static void ssh_activate(fw89_screen *s, unsigned row) {
+	struct bt_screen *bt = fw89_screen_ctx(s);
+	bool visible = bt->secret[0];
+	hide_password(bt);
+	int rc = 0;
+	if (row == 0) {
+		rc = fw89_bluetooth_ssh_control(bt->status.ssh ? FW89_SSH_STOP : FW89_SSH_START, NULL);
+	} else if (row == 2) {
+		if (!visible)
+			rc = fw89_bluetooth_ssh_control(FW89_SSH_SHOW, bt->secret);
+	} else if (bt->status.ssh) {
+		fw89_toast(fw89_tr("settings.ssh_stop"), FW89_ICON_WARNING);
+	} else if (row == 1) {
+		rc = fw89_bluetooth_ssh_control(FW89_SSH_TOGGLE_PASSWORD, NULL);
+	} else {
+		rc = fw89_bluetooth_ssh_control(FW89_SSH_GENERATE, NULL);
+		if (!rc)
+			rc = fw89_bluetooth_ssh_control(FW89_SSH_SHOW, bt->secret);
+	}
+	if (rc < 0) {
+		const char *msg = rc == -ENOENT && row == 2 ? "settings.ssh_empty" :
+		                  bt->keys_only ? "settings.ssh_no_keys" : "settings.bt_failed";
+		fw89_toast(fw89_tr(msg), FW89_ICON_WARNING);
+	}
+	fw89_screen_rebuild(s);
+}
+
+static void ssh_destroy(fw89_screen *s) {
+	struct bt_screen *bt = fw89_screen_ctx(s);
+	bt->child = NULL;
+	hide_password(bt);
+}
+
+static const struct fw89_screen_def ssh_def = {
+	.id = "bt-ssh", .build = ssh_build, .activate = ssh_activate, .destroy = ssh_destroy};
 
 static bool active(const struct fw89_bluetooth_status *st) {
 	return st->state == FW89_BT_READY && st->link != FW89_BT_DISCONNECTED &&
@@ -91,6 +233,8 @@ static bool active(const struct fw89_bluetooth_status *st) {
 
 static const char *link_text(const struct fw89_bluetooth_status *st) {
 	switch (st->link) {
+		case FW89_BT_LISTENING:
+			return fw89_tr("settings.bt_listening");
 		case FW89_BT_CONNECTING:
 			return fw89_tr("settings.bt_connecting");
 		case FW89_BT_PAIRING:
@@ -98,7 +242,7 @@ static const char *link_text(const struct fw89_bluetooth_status *st) {
 		case FW89_BT_CONFIGURING:
 			return fw89_tr("settings.bt_configuring");
 		case FW89_BT_CONNECTED:
-			return fw89_tr("settings.bt_connected");
+			return fw89_tr(st->ip[0] ? "settings.bt_connected" : "settings.bt_link_up");
 		case FW89_BT_DISCONNECTING:
 			return fw89_tr("settings.bt_disconnecting");
 		default:
@@ -151,11 +295,15 @@ static void bt_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 		else
 			r->sub = fw89_tr(st->link == FW89_BT_CONNECTED ? "settings.bt_disconnect"
 			                                                : "ui.cancel");
+	} else if (i == 2 && st->link == FW89_BT_CONNECTED && !st->ip[0] && bt->mode == FW89_BT_GAMEPAD) {
+		r->label = fw89_tr("settings.bt_pad");
+		r->tail = FW89_TAIL_NEXT;
+		r->sub = st->peer;
 	} else if (i == 4 && st->link == FW89_BT_CONNECTED) {
 		r->label = fw89_tr("settings.ssh");
 		r->tail = FW89_TAIL_TOGGLE;
 		r->on = st->ssh;
-		r->sub = fw89_tr(st->ssh ? "settings.ssh_running" : "settings.ssh_code");
+		r->sub = fw89_tr(st->ssh ? "settings.ssh_running" : "settings.ssh_manage");
 	} else if (active(st)) {
 		r->label = fw89_tr(i == 2 ? "settings.bt_peer" : "settings.bt_ip");
 		r->sub = i == 2 ? st->peer : st->ip;
@@ -176,6 +324,11 @@ static void bt_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 		r->label = fw89_tr("settings.bt_address");
 		r->sub = st->address;
 		r->flags = FW89_ROW_DATA2;
+	} else if (i - 3 >= st->count) {
+		r->label = fw89_tr("settings.bt_paired");
+		r->sub = bt->saved + 18 * (i - 3 - st->count);
+		r->flags = FW89_ROW_DATA2;
+		r->tail = FW89_TAIL_NEXT;
 	} else {
 		const struct fw89_bt_device *d = &st->devices[i - 3];
 		r->icon = FW89_ICON_DEVICE_MOBILE;
@@ -203,7 +356,19 @@ static void bt_build(fw89_screen *s) {
 	}
 	bool on = state == FW89_BT_READY || state == FW89_BT_SCANNING;
 	fw89_title(s, fw89_tr("settings.bluetooth"));
-	unsigned count = active(&bt->status) ? 3u + (bt->status.ip[0] != 0) + (bt->status.link == FW89_BT_CONNECTED) : 3u + bt->status.count;
+	bt->saved_count = 0;
+	if (!active(&bt->status) && state == FW89_BT_READY) {
+		unsigned n = fw89_bluetooth_bonds(bt->saved, sizeof(bt->saved));
+		for (unsigned i = 0; i < n; i++) {
+			const char *peer = bt->saved + 18 * i;
+			unsigned j = 0;
+			while (j < bt->status.count && strcmp(peer, bt->status.devices[j].address))
+				j++;
+			if (j == bt->status.count)
+				memmove(bt->saved + 18 * bt->saved_count++, peer, 18);
+		}
+	}
+	unsigned count = active(&bt->status) ? 3u + (bt->status.ip[0] ? 1u + (bt->status.link == FW89_BT_CONNECTED) : 0) : 3u + bt->status.count + bt->saved_count;
 	fw89_list(s, on ? count : 1, FW89_ROW_DOUBLE, bt_row, 0);
 	fw89_softkeys(s, NULL, state == FW89_BT_STARTING || state == FW89_BT_STOPPING
 	                              ? FW89_ICON_NONE : FW89_ICON_CHECK, fw89_tr("ui.back"));
@@ -218,6 +383,8 @@ static void bt_poll(void *ctx) {
 		fw89_timer_stop(bt->poll);
 		bt->poll = NULL;
 	}
+	if (next.link != FW89_BT_CONNECTED && bt->child)
+		fw89_screen_pop(bt->child);
 	if (memcmp(&bt->status, &next, sizeof(next)))
 		fw89_screen_rebuild(s);
 }
@@ -250,17 +417,18 @@ static void bt_activate(fw89_screen *s, unsigned row) {
 		ret = fw89_bluetooth_discover();
 		if (!ret)
 			bt->searched = true;
+	} else if (row == 2 && bt->status.link == FW89_BT_CONNECTED && !bt->status.ip[0] &&
+	           bt->mode == FW89_BT_GAMEPAD) {
+		bt->child = fw89_screen_push(fw89_screen_app(s), &pad_def, bt);
+		return;
 	} else if (row == 4 && bt->status.link == FW89_BT_CONNECTED) {
-		if (!bt->status.ssh) {
-			bt->ssh = true;
-			snprintf(bt->peer, sizeof(bt->peer), "%s", bt->status.ip);
-			fw89_screen_push(fw89_screen_app(s), &pin_def, bt);
-			return;
-		}
-		ret = fw89_bluetooth_ssh(NULL);
+		bt->child = fw89_screen_push(fw89_screen_app(s), &ssh_def, bt);
+		return;
 	} else if (state == FW89_BT_READY && !active(&bt->status) && row >= 3 &&
-	           row - 3 < bt->status.count) {
-		pin_open(bt, bt->status.devices[row - 3].address);
+	           row - 3 < bt->status.count + bt->saved_count) {
+		unsigned i = row - 3;
+		pin_open(bt, i < bt->status.count ? bt->status.devices[i].address :
+		                                     bt->saved + 18 * (i - bt->status.count));
 		return;
 	} else {
 		return;
@@ -294,6 +462,11 @@ void bt_pause(fw89_app *app) {
 	struct bt_screen *bt = fw89_app_data(app);
 	if (bt) {
 		clear_pin(bt);
+		hide_password(bt);
+		if (bt->held) {
+			bt->held = 0;
+			fw89_bluetooth_gamepad(0, 0, 0);
+		}
 		fw89_timer_stop(bt->poll);
 		bt->poll = NULL;
 	}

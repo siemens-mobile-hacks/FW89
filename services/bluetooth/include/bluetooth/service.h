@@ -17,6 +17,14 @@ struct bt_device {
 	char name[64];
 };
 
+enum bt_profile {
+	BT_JOIN, BT_BROWSE, BT_WRITE, BT_LOCAL, BT_REVERSE, BT_GAMEPAD, BT_AUDIO, BT_HEADPHONES
+};
+
+enum bt_ssh_action {
+	BT_SSH_STOP, BT_SSH_START, BT_SSH_SHOW, BT_SSH_GENERATE, BT_SSH_TOGGLE_PASSWORD, BT_SSH_KEYS_ONLY
+};
+
 enum bt_link {
 	BT_DISCONNECTED,
 	BT_CONNECTING,
@@ -25,6 +33,7 @@ enum bt_link {
 	BT_CONNECTED,
 	BT_DISCONNECTING,
 	BT_LINK_ERROR,
+	BT_LISTENING,
 };
 
 struct bluetooth_status {
@@ -43,11 +52,19 @@ struct bluetooth_status {
 bool bluetooth_supported(void);
 void bluetooth_status(struct bluetooth_status *out);
 int bluetooth_enable(bool on);
+int bluetooth_benchmark(unsigned baud);
 int bluetooth_discover(void);
 int bluetooth_connect(const char *address, const char *pin);
+int bluetooth_share(const char *address, const char *pin, unsigned mode);
 int bluetooth_disconnect(void);
 void bluetooth_restore(void);
 void bluetooth_shutdown(void);
 
 /* NULL stops the server. */
 int bluetooth_ssh(const char *password);
+int bluetooth_ssh_control(unsigned action, char out[20]);
+int bluetooth_bond(const char *address, bool remove);
+int bluetooth_gamepad(int x, int y, unsigned buttons);
+/* Return the number of saved addresses copied, each 18 bytes including NUL.
+ * capacity is the total buffer size in bytes. */
+unsigned bluetooth_bonds(char *out, unsigned capacity);
