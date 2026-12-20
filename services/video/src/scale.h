@@ -40,6 +40,15 @@ bool vscale_matches(const struct vscale_map *m, const struct vscale_src *s);
 void vscale_run(const struct vscale_map *m, const struct vscale_src *s, uint16_t *dst, int stride);
 /* MS Video 1: y holds RGB555 with y_stride measured in pixels. */
 void vscale_rgb555(const struct vscale_map *m, const struct vscale_src *s, uint16_t *dst, int stride);
+/* One bit per 4x4 MS Video 1 block, at most 320 pixels on either axis. */
+struct vscale_blocks {
+	uint32_t row[80][3];
+};
+
+/* Native size, aligned pairs, complete blocks only. The destination holds
+   the picture from two frames ago, so include both sets of changes. */
+void vscale_blocks(const struct vscale_src *s, uint16_t *dst, int stride, int turns,
+        const struct vscale_blocks *now, const struct vscale_blocks *prev);
 /* The same scaling into words 0x00YYUUVV, the chroma of the nearest sample, no conversion: what
    the DIF's colour matrix takes (hal_dif_write_vuy_async). The source must have video levels. */
 void vscale_run_vuy(

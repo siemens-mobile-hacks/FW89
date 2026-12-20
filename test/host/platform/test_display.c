@@ -20,7 +20,8 @@ static void *callback_arg;
 static unsigned posts;
 static enum { STUCK, LATE, NORMAL } behavior;
 static uint32_t pixel = 0x1234abcdu, copy;
-static bool check_copy;
+static bool check_copy, fail_blit;
+static unsigned blits;
 static bool cd_high, fail_io;
 static unsigned light, prefill, cleared, events;
 static uint16_t trace[256];
@@ -154,6 +155,18 @@ int hal_light_display(unsigned int pwm) { light = pwm; return 0; }
 int hal_light_init(void) { return 0; }
 int hal_light_boost_off(void) { return 0; }
 int blit_init(void) { return 0; }
+int blit_copy16(uint16_t *dst, int dst_stride, const uint16_t *src, int src_stride, int w, int h) {
+	CHECK(check_copy && hal_dif_busy());
+	CHECK_INT(w, 2);
+	CHECK_INT(h, 1);
+	CHECK_INT(dst_stride, w);
+	CHECK_INT(src_stride, w);
+	blits++;
+	if (fail_blit)
+		return -ENODEV;
+	memcpy(dst, src, sizeof(pixel));
+	return 0;
+}
 void hal_mutex_init(hal_mutex_t *m) { (void)m; }
 void hal_mutex_lock(hal_mutex_t *m) { (void)m; }
 void hal_mutex_unlock(hal_mutex_t *m) { (void)m; }
@@ -168,11 +181,14 @@ void gfx_stat_add(enum gfx_stage stage, uint32_t us, uint32_t n) {
 }
 
 static int flush(int fmt) {
-	if (fmt == 3) {
+	if (fmt >= 3) {
+		fail_blit = fmt == 4;
+		unsigned before = blits;
 		copy = 0;
 		check_copy = true;
 		int ret = display_flush_copy(0, 0, 1, 0, (const uint16_t *)&pixel, (uint16_t *)&copy);
 		check_copy = false;
+		CHECK_INT(blits, before + 1);
 		if (!ret)
 			CHECK_INT(copy, pixel);
 		return ret;
@@ -254,7 +270,7 @@ int main(int argc, char **argv) {
 	/* The emulator's reading: GPIO 108 low both times, no frame sync. Only the EL71 checks it. */
 	CHECK_INT(info.vd_loopback, fw89_board_is(FW89_PHONE_EL71) ? 0 : -1);
 	CHECK_STR(info.detected, fw89_board_is(FW89_PHONE_EL71) ? "jbt6k71" : "ssd1286");
-	for (int fmt = 0; fmt < 4; fmt++) {
+	for (int fmt = 0; fmt < 5; fmt++) {
 		behavior = STUCK;
 		CHECK_INT(flush(fmt), -ETIMEDOUT);
 		CHECK(!hal_dif_busy());
@@ -273,7 +289,7 @@ int main(int argc, char **argv) {
 		callback = NULL;
 	}
 	display_get_info(&info);
-	CHECK_INT(info.recoveries, 4);
+	CHECK_INT(info.recoveries, 5);
 	CHECK(!display_recover());
 	return check_result("display");
 }

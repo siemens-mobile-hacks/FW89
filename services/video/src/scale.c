@@ -166,11 +166,52 @@ static inline void turn_rgb555(const uint16_t *src, int pitch, uint16_t *dst,
 	}
 }
 
+void vscale_blocks(const struct vscale_src *s, uint16_t *dst, int stride, int turns,
+        const struct vscale_blocks *now, const struct vscale_blocks *prev) {
+	const uint16_t *src = (const uint16_t *)s->y;
+	for (int y = 0; y < s->h; y += 4) {
+		for (int col = 0; col * 128 < s->w; col++) {
+			uint32_t dirty = now->row[y / 4][col] | prev->row[y / 4][col];
+			while (dirty) {
+				/* Remove a contiguous run, including one ending at bit 31. */
+				int bit = __builtin_ctz(dirty);
+				int x = col * 128 + bit * 4;
+				uint32_t run = dirty >> bit;
+				int n = run == UINT32_MAX ? 32 : __builtin_ctz(~run);
+				int w = n * 4;
+				dirty &= dirty + (1u << bit);
+				const uint16_t *p = src + y * s->y_stride + x;
+				if (turns) {
+					turn_rgb555(p, s->y_stride, dst + y + (s->w - x - w) * stride, stride, w, 2);
+				} else {
+					for (int i = 0; i < 4; i++) {
+						const pair *in = (const pair *)(p + i * s->y_stride);
+						pair *out = (pair *)(dst + (y + i) * stride + x);
+						for (int j = 0; j < w / 2; j++)
+							out[j] = rgb555_pair(in[j]);
+					}
+				}
+			}
+		}
+	}
+}
+
+#if FW89_VSCALE_ARM
+void vscale_rgb555_armv5te(uint16_t *dst, const uint16_t *src, int width);
+#endif
+
 void vscale_rgb555(const struct vscale_map *m, const struct vscale_src *s, uint16_t *dst, int stride) {
 	const uint16_t *src = (const uint16_t *)s->y;
 	bool pairs = !(((uintptr_t)dst | (uintptr_t)src) & 3) &&
 	             !((m->dw | m->dh | stride | s->y_stride) & 1);
 	if (pairs && !m->turns && m->dw == s->w && m->dh == s->h) {
+#if FW89_VSCALE_ARM
+		if (m->dw > 0 && m->dw % 24 == 0) {
+			for (int y = 0; y < m->dh; y++)
+				vscale_rgb555_armv5te(dst + y * stride, src + y * s->y_stride, m->dw);
+			return;
+		}
+#endif
 		for (int y = 0; y < m->dh; y++) {
 			const pair *in = (const pair *)(src + y * s->y_stride);
 			pair *out = (pair *)(dst + y * stride);
@@ -303,9 +344,24 @@ static inline void turn_columns(const struct vscale_src *restrict s, void *restr
 	}
 }
 
+#if FW89_VSCALE_ARM
+void vscale_turn_420_armv5te(uint32_t *dst, int stride, const uint8_t *y, const uint8_t *u,
+        const uint8_t *v, int ys, int cs, int pairs);
+#endif
+
 static inline void turn_strip(
         const struct vscale_src *restrict s, void *restrict dst, int stride, bool vuy) {
 	int x = 0;
+#if FW89_VSCALE_ARM
+	if (vuy) {
+		for (; x + 16 <= s->h; x += 16) {
+			int c = x / 2 * s->c_stride + s->w / 2 - 1;
+			vscale_turn_420_armv5te((uint32_t *)dst + x, stride,
+			        s->y + x * s->y_stride + s->w - 2, s->u + c, s->v + c,
+			        s->y_stride, s->c_stride, s->w / 2);
+		}
+	}
+#endif
 	for (; x + 16 <= s->h; x += 16)
 		turn_columns(s, dst, stride, vuy, x, 8);
 	if (x < s->h)

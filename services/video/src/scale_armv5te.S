@@ -66,9 +66,36 @@ vscale_vuy_43_armv5te:
  * r0 = dst, r1 = stride in words, r2/r3 = first/second luma row.
  * Stack arguments are U, V, number of chroma samples, output step (2 or 3).
  */
-	.macro	vuy_rows step, count=1
+/* Two chroma pairs, four pixels at a time on each output row. */
+	.macro	vuy_group
+	ldrb	r7, [r4], #2
+	ldrb	r8, [r5], #2
+	ldrb	r9, [r4, #-1]
+	ldrb	r10, [r5, #-1]
+	orr	r7, r8, r7, lsl #8
+	ldrb	r11, [r2, #2]
+	orr	r8, r10, r9, lsl #8
+	ldrb	r9, [r2], #4
+	ldrb	r10, [r2, #-3]
+	ldrb	ip, [r2, #-1]
+	orr	r9, r7, r9, lsl #16
+	orr	r10, r7, r10, lsl #16
+	orr	r11, r8, r11, lsl #16
+	orr	ip, r8, ip, lsl #16
+	stmia	r0!, {r9-ip}
+	ldrb	r9, [r3], #4
+	ldrb	r10, [r3, #-3]
+	ldrb	r11, [r3, #-2]
+	ldrb	ip, [r3, #-1]
+	orr	r9, r7, r9, lsl #16
+	orr	r10, r7, r10, lsl #16
+	orr	r11, r8, r11, lsl #16
+	orr	ip, r8, ip, lsl #16
+	stmia	r1!, {r9-ip}
+	.endm
+
+	.macro	vuy_rows step
 1:
-	.rept	\count
 	ldrb	r8, [r4], #1
 	ldrb	r11, [r5], #1
 	ldrb	r9, [r2], #2
@@ -93,8 +120,7 @@ vscale_vuy_43_armv5te:
 	.else
 	stmia	r1!, {r9-r10}
 	.endif
-	.endr
-	subs	r6, r6, #\count
+	subs	r6, r6, #1
 	bne	1b
 	pop	{r4-r11, pc}
 	.endm
@@ -110,14 +136,102 @@ vscale_vuy_420_armv5te:
 	add	r7, r0, r1, lsl #3
 	add	r1, r0, r1, lsl #2
 	beq	2f
-	@ Native widths divisible by eight (including both QVGA orientations):
-	@ four chroma pairs per branch, one cache line on each output row.
+	@ Four groups cover 16 luma pixels per row. For a width of
+	@ 8 modulo 16 enter halfway through the first iteration.
 	tst	r6, #3
 	bne	3f
-	vuy_rows 2, 4
+	tst	r6, #7
+	addne	r6, r6, #4
+	bne	5f
+4:
+	vuy_group
+	vuy_group
+5:
+	vuy_group
+	vuy_group
+	subs	r6, r6, #8
+	bne	4b
+	pop	{r4-r11, pc}
 3:
 	vuy_rows 2
 2:
 	vuy_rows 3
 	.size	vscale_vuy_420_armv5te, . - vscale_vuy_420_armv5te
+
+/* Native quarter-turn of 16 source rows. Each column pair of the source becomes two
+ * consecutive output rows. Read a strip from right to left, using byte
+ * loads for cropped planes and for either sign of the input strides.
+ * r0 = dst, r1 = output stride in words, r2/r3 = Y/U at the rightmost pair.
+ * Stack arguments are V, luma and chroma strides, number of column pairs. */
+	.align	2
+	.global	vscale_turn_420_armv5te
+	.type	vscale_turn_420_armv5te, %function
+vscale_turn_420_armv5te:
+	push	{r4-r11, lr}
+	add	ip, sp, #36
+	ldmia	ip, {r4-r7}
+	add	ip, r0, r1, lsl #2
+	lsl	r1, r1, #3
+	sub	r1, r1, #64
+	push	{r1}
+	mov	r1, ip
+1:
+	.rept	8
+	ldrb	r8, [r3], r6
+	ldrb	r9, [r4], r6
+	ldrb	r10, [r2, #1]
+	ldrb	r11, [r2], r5
+	orr	r8, r9, r8, lsl #8
+	ldrb	ip, [r2, #1]
+	ldrb	lr, [r2], r5
+	orr	r9, r8, r10, lsl #16
+	orr	r11, r8, r11, lsl #16
+	orr	r10, r8, ip, lsl #16
+	orr	ip, r8, lr, lsl #16
+	stmia	r0!, {r9-r10}
+	stmia	r1!, {r11-ip}
+	.endr
+	ldr	ip, [sp]
+	sub	r2, r2, r5, lsl #4
+	sub	r3, r3, r6, lsl #3
+	sub	r4, r4, r6, lsl #3
+	sub	r2, r2, #2
+	sub	r3, r3, #1
+	sub	r4, r4, #1
+	add	r0, r0, ip
+	add	r1, r1, ip
+	subs	r7, r7, #1
+	bne	1b
+	add	sp, sp, #4
+	pop	{r4-r11, pc}
+	.size	vscale_turn_420_armv5te, . - vscale_turn_420_armv5te
+
+	@ One native RGB555 row, width a positive multiple of 24 pixels.
+	@ Two pixels per register. Discard both flag bits and duplicate
+	@ each high green bit into the extra green bit in RGB565.
+	.align	5
+	.global	vscale_rgb555_armv5te
+	.type	vscale_rgb555_armv5te, %function
+vscale_rgb555_armv5te:
+	push	{r4-r11, lr}
+	ldr	r9, =0x7fe07fe0
+	ldr	r10, =0x001f001f
+	ldr	r11, =0x00200020
+1:
+	.rept	2
+	ldmia	r1!, {r3-r8}
+	.irp	reg, r3, r4, r5, r6, r7, r8
+	and	ip, \reg, r9
+	and	lr, \reg, r10
+	and	\reg, r11, \reg, lsr #4
+	orr	\reg, \reg, ip, lsl #1
+	orr	\reg, \reg, lr
+	.endr
+	stmia	r0!, {r3-r8}
+	.endr
+	subs	r2, r2, #24
+	bne	1b
+	pop	{r4-r11, pc}
+	.size	vscale_rgb555_armv5te, . - vscale_rgb555_armv5te
+	.ltorg
 	.section .note.GNU-stack, "", %progbits

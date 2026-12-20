@@ -258,7 +258,7 @@ class Engine(unittest.TestCase):
                                   ('mjpeg', 90, 160, 25), ('msvideo1', 180, 320, 25),
                                   ('phone', 72, 128, 10), ('lite', 56, 96, 8),
                                   ('el71', 320, 240, 8), ('el71-hq', 240, 320, 25),
-                                  ('el71-h264', 240, 320, 12)]:
+                                  ('el71-fast', 240, 320, 25), ('el71-h264', 240, 320, 12)]:
             with self.subTest(preset=preset):
                 out = WORK / f'portrait-{preset}.mkv'
                 out.unlink(missing_ok=True)
@@ -289,26 +289,33 @@ class Engine(unittest.TestCase):
         _, full = self.frames(out, 240, 320, 1)
         np.testing.assert_array_equal(full, np.rot90(got, axes=(1, 2)))
 
+    def test_el71_fast(self):
+        self.check_landscape('el71-fast', 'MS Video 1')
+
     def test_el71_hq(self):
-        source = WORK / 'wide-hq.mkv'
+        self.check_landscape('el71-hq', 'H.263')
+
+    def check_landscape(self, preset, codec):
+        source = WORK / f'wide-{preset}.mkv'
         # A white left half becomes the bottom half when turned counter-clockwise.
         ffmpeg('-f', 'lavfi', '-i', 'color=black:size=320x180:rate=25:duration=1',
                '-vf', 'drawbox=0:0:160:180:white:fill', '-threads:v', '1', '-c:v', 'mpeg4',
                '-an', str(source))
         convert = Path(__file__).resolve().parents[3] / 'tools/video/convert.py'
         for turn in (True, False):
-            out = WORK / f'wide-hq-{turn}.mkv'
+            out = WORK / f'wide-{preset}-{turn}.mkv'
             out.unlink(missing_ok=True)
-            cmd = [sys.executable, convert, source, out, '--preset', 'el71-hq']
+            cmd = [sys.executable, convert, source, out, '--preset', preset]
             subprocess.run(cmd + ([] if turn else ['--no-rotate']), check=True)
             kv, got = self.frames(out)
-            self.assertEqual(kv['video'], 'H.263')
+            self.assertEqual(kv['video'], codec)
             self.assertEqual(got.shape, (25, 320, 240, 3) if turn else (25, 240, 320, 3))
-            probe = json.loads(subprocess.check_output([
-                'ffprobe', '-v', 'error', '-select_streams', 'v:0', '-of', 'json',
-                '-show_entries', 'frame=key_frame', out]))
-            self.assertEqual([i for i, f in enumerate(probe['frames']) if f['key_frame']],
-                             [0, 8, 16, 24])
+            if preset == 'el71-hq':
+                probe = json.loads(subprocess.check_output([
+                    'ffprobe', '-v', 'error', '-select_streams', 'v:0', '-of', 'json',
+                    '-show_entries', 'frame=key_frame', out]))
+                self.assertEqual([i for i, f in enumerate(probe['frames']) if f['key_frame']],
+                                 [0, 8, 16, 24])
             if not turn:
                 got = np.rot90(got, axes=(1, 2))
             self.assertLess(got[:, :, :28].max(), 15)
@@ -367,6 +374,7 @@ class Engine(unittest.TestCase):
         for preset, opt, codec in [('phone', None, 'AAC'), ('phone', 'ima', 'ADPCM'),
                                    ('lite', None, 'ADPCM'), ('lite', 'aac', 'AAC'),
                                    ('el71', None, 'ADPCM'), ('el71-hq', None, 'AAC'),
+                                   ('el71-fast', None, 'ADPCM'), ('el71-fast', 'aac', 'AAC'),
                                    ('el71-h264', None, 'AAC')]:
             with self.subTest(preset=preset, audio=opt):
                 out = WORK / f'{preset}-{opt}.mkv'
@@ -376,7 +384,7 @@ class Engine(unittest.TestCase):
                 kv, got = self.frames(out)
                 expected = {'lite': (8, 72, 96, 3), 'phone': (10, 96, 128, 3),
                             'el71': (8, 240, 320, 3), 'el71-hq': (25, 320, 240, 3),
-                            'el71-h264': (12, 320, 240, 3)}[preset]
+                            'el71-fast': (25, 320, 240, 3), 'el71-h264': (12, 320, 240, 3)}[preset]
                 self.assertEqual(got.shape, expected)
                 self.assertEqual(kv['sound'], '1')
                 self.assertEqual(kv['audio'], codec)
@@ -545,6 +553,41 @@ class Engine(unittest.TestCase):
         self.assertTrue(all(abs(e) <= 100 for e in errs), f'{name}: {errs}')
         self.assertEqual(kv['underruns'], '0', name)
         return kv, wav, frames, errs
+
+    def test_el71_fast_sync(self):
+        # Interleaving puts IMA ahead of the picture on disk. The timestamps
+        # must still line up at the output, including after a keyframe seek.
+        source = make_clip('mp4-h264-baseline-aac', seconds=4, size='320x240', flashes=True)
+        out = WORK / 'fast-sync.mkv'
+        out.unlink(missing_ok=True)
+        convert = Path(__file__).resolve().parents[3] / 'tools/video/convert.py'
+        subprocess.run([sys.executable, convert, '--preset', 'el71-fast', source, out], check=True)
+        self.check_sync('fast-start', out, flashes=4)
+        self.check_sync('fast-seek', out, '--seek', '2000', flashes=2)
+
+    def test_msvideo1_blocks(self):
+        # Cross block rows with long skips. A burst of detail forces a full
+        # refresh between sparse updates to the two alternating buffers.
+        for w, h in [(320, 240), (240, 320), (132, 100)]:
+            with self.subTest(size=(w, h)):
+                path = WORK / f'blocks-{w}.mkv'
+                ffmpeg('-f', 'lavfi', '-i', f'testsrc2=size={w}x{h}:rate=25:duration=2,'
+                       r'noise=alls=45:allf=t:enable=between(n\,14\,17)',
+                       '-threads:v', '1', '-c:v', 'msvideo1', '-pix_fmt', 'rgb555le',
+                       '-g', '25', '-an', str(path))
+                raw = subprocess.check_output([FFMPEG, '-loglevel', 'error', '-i', str(path),
+                                               '-pix_fmt', 'rgb555le', '-f', 'rawvideo', '-'])
+                src = np.frombuffer(raw, '<u2').reshape(-1, h, w)
+                expect = ((src & 0x7fe0) << 1) | ((src >> 4) & 32) | (src & 31)
+                for turn in (0, 1):
+                    dw, dh = (h, w) if turn else (w, h)
+                    out = WORK / f'blocks-{w}-{turn}.raw'
+                    r, kv = run('frames', path, out, dw, dh, turn)
+                    self.assert_clean(r)
+                    self.assertEqual(r.returncode, 0, r.stdout + r.stderr[-2000:])
+                    self.assertEqual(kv['view'], f'{dw}x{dh}')
+                    got = np.fromfile(out, '<u2').reshape(-1, dh, dw)
+                    np.testing.assert_array_equal(got, np.rot90(expect, turn, axes=(1, 2)))
 
     def test_msvideo1_audio(self):
         # At about 1.2 MB/s the video queue holds only 1.3 s of interleaved
@@ -932,7 +975,7 @@ class Engine(unittest.TestCase):
     def test_seek(self):
         path = make_clip('mp4-h264-baseline-aac', seconds=4, size='176x144', flashes=True)
         kv, wav, frames, errs = self.check_sync('seek', path, '--seek', '2000', flashes=2)
-        # The first picture before the seek (vidtool sets its view first), then the key frame
+        # Opening may show a picture before the seek is queued. Check the first key frame
         # at or before 2 s: one each second, or x264's scene cut at a flash.
         after = [f for f in frames if f[1] >= 1000]
         self.assertTrue(1000 <= after[0][1] <= 2000, after[0])

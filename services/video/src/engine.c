@@ -21,6 +21,7 @@
 #include <libavcodec/avcodec.h>
 #include <libavformat/avformat.h>
 #include <libavutil/pixdesc.h>
+#include <libavutil/video_hint.h>
 
 #include "audiod/audiod.h"
 #include "audiod/feed.h"
@@ -61,6 +62,7 @@
 #define FEED_TARGET   (32 * 1024) /* bytes kept queued in the feed (decoders read 8 KB ahead) */
 #define STATUS_MS     200
 #define PCM_AHEAD_MS  150 /* locally decoded audio kept ahead on fast video */
+#define MSVIDEO1_AHEAD_MS 100 /* avoid large batches of interleaved packets at 25 fps */
 #define PCM_UPSAMPLE_MS 300 /* retain the DSP filter's 200 ms reserve between packets */
 #define DROP_MS       120 /* a frame this late is not shown ... */
 #define SHOW_EVERY_MS 500 /* ... unless none was shown for this long */
@@ -173,6 +175,8 @@ struct video {
 	unsigned int back_gen;
 	unsigned int last_gen; /* the view the last frame was shown in */
 	struct vscale_map map;
+	struct vscale_blocks *changes; /* two alternating MS Video 1 change maps */
+	unsigned int history; /* consecutive native pictures, reset on discontinuities */
 	int64_t floor_ms; /* after a start or seek: the first video packet's time; -1 unknown */
 	int64_t last_show_t;
 	uint32_t errors, pk_sent;
@@ -1116,6 +1120,9 @@ static bool want_more(struct video *v) {
 		   At low rates leave time to upsample between picture decodes.
 		   See doc/video-audio-dsp.md for the 24 kHz comparison. */
 		int ahead = v->a.rate <= 22050 ? PCM_UPSAMPLE_MS : PCM_AHEAD_MS;
+		if (v->vc->codec_id == AV_CODEC_ID_MSVIDEO1 && v->info.fps_x100 >= 2500 &&
+		        v->a.rate == 32000)
+			ahead = MSVIDEO1_AHEAD_MS;
 		int64_t target = clock_now(v) - v->a.start_ms + ahead;
 		if (target < 200)
 			target = 200;
@@ -1213,10 +1220,72 @@ static bool frame_src(const AVFrame *f, struct vscale_src *s) {
 	return true;
 }
 
+/* Only the MS Video 1 decoder supplies these rectangles. An older FFmpeg
+   package, a dense frame or missing storage leaves the full scaler in use. */
+static bool changed_blocks(struct vscale_blocks *map, const AVFrame *f, bool turned) {
+	const AVVideoHint *hint = NULL;
+	for (int i = 0; i < f->nb_side_data; i++) {
+		const AVFrameSideData *sd = f->side_data[i];
+		if (sd->type == AV_FRAME_DATA_VIDEO_HINT) {
+			hint = (const AVVideoHint *)sd->data;
+			break;
+		}
+	}
+	if (!hint || hint->type != AV_VIDEO_HINT_TYPE_CHANGED)
+		return false;
+	/* Straight rows are cheap to stream. Above 20% coverage, two
+	   pictures of scattered updates usually cost more than a full pass. */
+	unsigned pixels = 0;
+	memset(map, 0, sizeof(*map));
+	for (size_t i = 0; i < hint->nb_rects; i++) {
+		const AVVideoRect *r = av_video_hint_get_rect(hint, i);
+		if (((r->x | r->y | r->width) & 3) || r->height != 4 ||
+		        r->y >= (unsigned)f->height || r->x >= (unsigned)f->width ||
+		        r->width > (unsigned)f->width - r->x)
+			return false;
+		pixels += r->width * 4;
+		if (!turned && pixels > (unsigned)(f->width * f->height) / 5)
+			return false;
+		unsigned x = r->x / 4, n = r->width / 4;
+		while (n) {
+			unsigned k = 32 - x % 32;
+			if (k > n)
+				k = n;
+			map->row[r->y / 4][x / 32] |= (UINT32_MAX >> (32 - k)) << (x % 32);
+			x += k;
+			n -= k;
+		}
+	}
+	return true;
+}
+
+static void show_rgb(struct video *v, const AVFrame *f, const struct vscale_src *s,
+        unsigned history) {
+	const struct vscale_map *m = &v->map;
+	if (v->changes && s->w <= 320 && s->h <= 320 && !((s->w | s->h) & 3) &&
+	        !((uintptr_t)s->y & 3) && !(s->y_stride & 1) &&
+	        m->dw == (m->turns ? s->h : s->w) && m->dh == (m->turns ? s->w : s->h)) {
+		unsigned current = history & 1;
+		struct vscale_blocks *now = &v->changes[current];
+		if (history && changed_blocks(now, f, m->turns)) {
+			v->history = history + 1;
+			if (history >= 2) {
+				vscale_blocks(s, v->back.px, m->dw, m->turns, now, &v->changes[1 - current]);
+				return;
+			}
+		} else {
+			v->history = 1;
+		}
+	}
+	vscale_rgb555(m, s, v->back.px, m->dw);
+}
+
 /* Converts f into the back buffer at the view's size and makes it the shown frame. */
 static void show(struct video *v, const AVFrame *f, uint32_t ms) {
 	struct vscale_src s;
 
+	unsigned history = v->history;
+	v->history = 0;
 	bool rgb = f->format == AV_PIX_FMT_RGB555;
 	if (rgb)
 		s = (struct vscale_src){.y = f->data[0], .w = f->width, .h = f->height,
@@ -1256,10 +1325,11 @@ static void show(struct video *v, const AVFrame *f, uint32_t ms) {
 		if (!vscale_map(&v->map, &s, w, h, turns))
 			return;
 		v->back_gen = gen;
+		history = 0;
 	}
 	uint32_t t0 = GFX_NOW();
 	if (rgb)
-		vscale_rgb555(&v->map, &s, v->back.px, w);
+		show_rgb(v, f, &s, history);
 	else if (vuy)
 		vscale_run_vuy(&v->map, &s, v->back.px, w);
 	else
@@ -1273,6 +1343,8 @@ static void show(struct video *v, const AVFrame *f, uint32_t ms) {
 		v->ready = v->back;
 		v->back = t;
 		v->seq++;
+	} else {
+		v->history = 0;
 	}
 	pthread_mutex_unlock(&v->mu);
 }
@@ -1429,6 +1501,7 @@ static bool catch_up(struct video *v) {
 	if (paced && v->vc->codec_id != AV_CODEC_ID_MJPEG) {
 		/* Discard the old GOP's reordered output. Resume references at this key,
 		   without waiting for twelve on-time key frames to leave keys-only mode. */
+		v->history = 0;
 		avcodec_flush_buffers(v->vc);
 		v->key_pending = true;
 		set_lag(v, 2);
@@ -1514,9 +1587,9 @@ static void present(struct video *v, AVFrame *f) {
 	v->key_pending = false;
 	pthread_mutex_lock(&v->mu);
 	v->stats.decoded++;
-	pthread_mutex_unlock(&v->mu);
 	if (ms < 0)
 		ms = v->pos_ms;
+	pthread_mutex_unlock(&v->mu);
 	if (v->cfg.decode_delay_ms) {
 		struct timespec d = {
 		        v->cfg.decode_delay_ms / 1000, (long)(v->cfg.decode_delay_ms % 1000) * 1000000L};
@@ -1542,6 +1615,7 @@ static void present(struct video *v, AVFrame *f) {
 		pthread_mutex_lock(&v->mu);
 		measure_timing(v, late);
 		v->stats.dropped++;
+		v->history = 0;
 		v->stats.av_ms = (int32_t)late;
 		pthread_mutex_unlock(&v->mu);
 		return;
@@ -1568,7 +1642,9 @@ static void present(struct video *v, AVFrame *f) {
 	measure_timing(v, late);
 	v->stats.shown++;
 	v->stats.av_ms = (int32_t)(clock_now(v) - ms);
-	if (!pace_by_clock(v) || ms > v->pos_ms || v->preroll)
+	/* A mode change may reopen the file again before this frame finishes.
+	   Keep the newer seek target published by video_seek(). */
+	if (!v->seek_req && (!pace_by_clock(v) || ms > v->pos_ms || v->preroll))
 		v->pos_ms = (uint32_t)ms;
 	pthread_mutex_unlock(&v->mu);
 }
@@ -1636,7 +1712,7 @@ static void step(struct video *v) {
 			wait_ms(v, 50);
 			pthread_mutex_lock(&v->mu);
 			int64_t c = clock_now(v);
-			if (c > v->pos_ms)
+			if (!v->seek_req && c > v->pos_ms)
 				v->pos_ms = (uint32_t)c;
 			pthread_mutex_unlock(&v->mu);
 			return;
@@ -1718,6 +1794,7 @@ static void step(struct video *v) {
 	av_packet_free(&p);
 	v->pk_sent++;
 	if (r < 0 && r != AVERROR(EAGAIN)) {
+		v->history = 0;
 		if (++v->errors > 50)
 			set_state(v, VIDEO_FAILED);
 		return;
@@ -1738,6 +1815,7 @@ static void step(struct video *v) {
 	} else if ((finish || stalled || (drain_key && v->key_pending)) &&
 	           avcodec_send_packet(v->vc, NULL) >= 0) {
 		receive(v);
+		v->history = 0;
 		avcodec_flush_buffers(v->vc);
 		v->drained = false;
 		v->key_pending = false;
@@ -1794,6 +1872,7 @@ static void do_seek(struct video *v, uint32_t ms) {
 	int64_t ts = (int64_t)ms * 1000 + v->start_us;
 	if (avformat_seek_file(v->ic, -1, INT64_MIN, ts, ts, 0) < 0)
 		avformat_seek_file(v->ic, -1, INT64_MIN, ts, INT64_MAX, 0);
+	v->history = 0;
 	avcodec_flush_buffers(v->vc);
 	v->eof = v->drained = v->video_done = false;
 	v->a.failed = v->a.kind == A_NONE || !v->info.sound;
@@ -1810,7 +1889,8 @@ static void do_seek(struct video *v, uint32_t ms) {
 	v->late_ms = 0;
 	set_lag(v, 0);
 	pthread_mutex_lock(&v->mu);
-	v->pos_ms = ms;
+	if (!v->seek_req)
+		v->pos_ms = ms;
 	if (v->state == VIDEO_ENDED || v->state == VIDEO_FAILED)
 		v->state = v->playing ? VIDEO_PLAYING : VIDEO_PAUSED;
 	pthread_mutex_unlock(&v->mu);
@@ -1838,8 +1918,10 @@ static void *engine_main(void *arg) {
 	pthread_mutex_lock(&v->mu);
 	while (!v->quit && !v->view_w && !v->want_play && !v->seek_req)
 		pthread_cond_wait(&v->cv, &v->mu);
+	bool first = !v->quit && !v->seek_req;
 	pthread_mutex_unlock(&v->mu);
-	preroll(v);
+	if (first)
+		preroll(v);
 	for (;;) {
 		pthread_mutex_lock(&v->mu);
 		if (v->quit) {
@@ -1920,6 +2002,10 @@ static struct iowin *io_window(struct video *v) {
 
 static int io_read(void *o, uint8_t *buf, int n) {
 	struct video *v = o;
+	/* Looking up the byte after the last partial window seeks backwards
+	   to the cluster boundary. FAT can walk the entire file again. */
+	if (v->size > 0 && v->io_pos >= v->size)
+		return AVERROR_EOF;
 	struct iowin *w = io_window(v);
 
 	if (!w)
@@ -2233,6 +2319,8 @@ static int open_streams(struct video *v, const char *path) {
 		v->vc->pkt_timebase = v->ic->streams[v->vs]->time_base;
 		v->vc->lowres = lowres;
 		v->vc->thread_count = 1;
+		if (vp->codec_id == AV_CODEC_ID_MSVIDEO1 && vp->width <= 320 && vp->height <= 320)
+			v->changes = malloc(2 * sizeof(*v->changes));
 		v->vc->flags2 |= AV_CODEC_FLAG2_FAST;
 		r = avcodec_open2(v->vc, vcodec, NULL);
 		if (r < 0)
@@ -2268,6 +2356,7 @@ static void release(struct video *v) {
 	av_frame_free(&v->frame);
 	av_frame_free(&v->last);
 	vscale_free(&v->map);
+	free(v->changes);
 	free(v->back.px);
 	free(v->ready.px);
 	free(v->a.pend);

@@ -103,6 +103,10 @@ Local changes (patches/, applied by the script; the files they touch are marked 
 - 0020-arm-simple-idct.patch: the ARMv5TE simple IDCT skips empty rows,
   shares column sums and uses signed multiply-accumulates. For put and add,
   transform only the active axis of a one-dimensional block (including H.263).
+- 0021-msvideo1-blocks.patch: skip runs in one step, expand solid and
+  two-colour blocks in pairs and report sparse changes as AVVideoHint
+  rectangles on the output frame for the native-size scaler. Merge gaps
+  of up to three blocks, retaining a full refresh for dense pictures.
 
 nuttx_math.c (FW89's, MIT) adds the C99 math FFmpeg calls and NuttX's libm lacks: lrintf, lrint,
 llrintf, llrint, exp2 and hypot.
@@ -110,7 +114,7 @@ llrintf, llrint, exp2 and hypot.
 The build (CMakeLists.txt) compiles the phone's set as ARM code at -Os with FFmpeg's ARMv5TE
 assembly (libavcodec/hevc/ at -O2: 20% fewer instructions for about 65 KB,
 vp8.c, mpeg4videodec.c, h264_cabac.c, h264_cavlc.c and h264qpel.c at -O2,
-msvideo1.c, ituh263dec.c, h264_loopfilter.c, arm/idctdsp_init_armv5te.c and
+msvideo1.c at -O3 -fno-schedule-insns, ituh263dec.c, h264_loopfilter.c, arm/idctdsp_init_armv5te.c and
 arm/h264qpel_init_arm.c at -O3), and the host's
 in plain C for the tests (test/host/video). The SGOLD2 package places two functions listed
 in package/vp8.hot in SDRAM while the library is open.

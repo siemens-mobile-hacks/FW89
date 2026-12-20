@@ -144,7 +144,7 @@ if(FW89_ARM_GCC AND FW89_QEMU_ARM)
 	set(_sources "${FW89_ROOT}/test/arm/video/test_vscale.c" "${_video}/scale.c"
 		"${_video}/scale_armv5te.S")
 	add_custom_command(OUTPUT "${_vscale}"
-		COMMAND "${FW89_ARM_GCC}" -mcpu=arm926ej-s -marm -O2 -std=gnu17 --specs=rdimon.specs
+		COMMAND "${FW89_ARM_GCC}" -mcpu=arm926ej-s -marm -O3 -std=gnu17 --specs=rdimon.specs
 			-Wl,-Ttext-segment=0x100000 "-I${_video}" -DFW89_VSCALE_ARM=1 ${_sources}
 			-o "${_vscale}"
 		DEPENDS ${_sources} "${_video}/scale.h"

@@ -268,8 +268,13 @@ static int flush_blocking(int x1, int y1, int x2, int y2, const void *px, enum f
 
 	if (ret < 0)
 		return ret;
-	if (copy)
-		memcpy(copy, px, (size_t)(x2 - x1 + 1) * (y2 - y1 + 1) * sizeof(*copy));
+	if (copy) {
+		/* The LCD and the screenshot cache read the same lent frame.
+		   PL080 channel 2 yields to the display and card channels. */
+		int w = x2 - x1 + 1, h = y2 - y1 + 1;
+		if (blit_copy16(copy, w, px, w, w, h) < 0)
+			memcpy(copy, px, (size_t)w * h * sizeof(*copy));
+	}
 	if (!hal_sem_timedwait(&st.sem, FLUSH_TIMEOUT_MS)) {
 		if (display_recover())
 			return -ETIMEDOUT;

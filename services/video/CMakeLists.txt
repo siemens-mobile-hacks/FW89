@@ -33,6 +33,8 @@ if(CMAKE_SYSTEM_PROCESSOR MATCHES "^arm" OR CMAKE_SYSTEM_NAME STREQUAL "Generic"
 endif()
 # The scaler's ARMv5TE row loops (test/arm/video/test_vscale.c): the firmware only.
 if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
+	# Unroll the native 4x4 RGB555 updates, including a quarter turn.
+	set_source_files_properties(src/scale.c PROPERTIES COMPILE_OPTIONS -O3)
 	target_sources(fw89_video PRIVATE src/scale_armv5te.S)
 	target_compile_definitions(fw89_video PRIVATE FW89_VSCALE_ARM=1)
 endif()
