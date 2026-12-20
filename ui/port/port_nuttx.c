@@ -14,6 +14,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/ioctl.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -476,6 +477,28 @@ static struct {
 	int ret;
 } start;
 
+
+/* Bytes waiting in fd (FIONREAD), 0 for none or an error. */
+static int readable(int fd) {
+	int n = 0;
+	return fd >= 0 && ioctl(fd, FIONREAD, (unsigned long)&n) == 0 ? n : 0;
+}
+
+/* The watchdog's view of the loop's wait (platform/watchdog.h): a key, a message or a wake
+   waiting is work; a ping is a wake. Asked without poll(): the keys device has one poll slot,
+   the UI's own. */
+static bool wdt_pending(void *ctx) {
+	(void)ctx;
+	return readable(keys_fd) > 0 || (bus && bus_pending(bus) > 0) || readable(wake_fd[0]) > 0;
+}
+
+static void wdt_ping(void *ctx) {
+	(void)ctx;
+	ui_port_wake();
+}
+
+static const struct watchdog_source wdt_source = {wdt_pending, wdt_ping, NULL};
+
 static void *ui_thread(void *arg) {
 	(void)arg;
 	start.ret = setup();
@@ -483,6 +506,8 @@ static void *ui_thread(void *arg) {
 	if (start.ret < 0)
 		return NULL;
 	int wdt = watchdog_register("ui", WDT_TIMEOUT_MS);
+	if (wake_fd[0] >= 0)
+		watchdog_source(wdt, &wdt_source);
 	for (;;) {
 		watchdog_beat(wdt);
 		atomic_store(&wake_pending, false);

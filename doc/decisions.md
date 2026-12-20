@@ -649,6 +649,14 @@ See [the implementation and checks](telephony-plan.md#4-phases).
   has checked in within its timeout; a missed check-in is logged by name, then serving stops for
   good and the PMIC switches the phone off at its maximum window. The UI thread is the first
   client (20 s).
+  *Owner, 2026-12-19 ("Rework services that sleep now"):* the check runs every 2.2 s with a 5 s
+  lease (the stock's period); a client waiting for events calls `watchdog_idle()` and is not
+  checked meanwhile ([power-wakeups.md](power-wakeups.md)).
+  *Owner, 2026-12-19 ("Cover 1 and 2"):* an idle client is still caught when it hangs in its
+  wait: input left waiting 10 s with no beat ("event not handled"), or a liveness ping every
+  3 min (`WATCHDOG_PING_MS`) to an idle client unanswered within the 5 s lease ("no answer to
+  ping"). Both from the 2.2 s check through the client's `watchdog_source()`; no other wake-up
+  ([hw/watchdog.md](hw/watchdog.md), "Idle clients").
 - **Time:** the RTC holds Unix seconds in UTC and drives NuttX's clock; after power loss the
   default is 2026-12-06. FW89 never writes the counter at start.
 - **Battery:** read with the phone's own calibration from EELITE block 67 (read only), the

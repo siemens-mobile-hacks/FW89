@@ -134,6 +134,9 @@ static inline int bus_poll(struct bus *b, struct bus_msg *msg) {
 /* The main queue as a descriptor for poll(): POLLIN while a message waits for bus_recv(). A
    loop that waits for other descriptors too waits for the bus with them instead of polling it. */
 int bus_fd(const struct bus *b);
+/* Messages waiting in the main queue, from any thread, without receiving or polling (a poll
+   from another thread can take a driver's one waiter slot): the watchdog's look at a client. */
+int bus_pending(const struct bus *b);
 
 void bus_get_stats(struct bus *b, struct bus_stats *out);
 

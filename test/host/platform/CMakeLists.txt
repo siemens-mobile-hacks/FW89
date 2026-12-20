@@ -312,6 +312,8 @@ add_test(NAME platform.watchdog_race COMMAND test_watchdog race)
 add_test(NAME platform.watchdog_shutdown COMMAND test_watchdog shutdown)
 add_test(NAME platform.watchdog_long COMMAND test_watchdog long)
 add_test(NAME platform.watchdog_idle COMMAND test_watchdog idle)
+add_test(NAME platform.watchdog_event COMMAND test_watchdog event)
+add_test(NAME platform.watchdog_ping COMMAND test_watchdog ping)
 
 add_executable(test_blit test_blit.c "${FW89_ROOT}/platform/display/blit.c")
 set_target_properties(test_blit PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
