@@ -6,6 +6,7 @@
   emu.py start NAME --device D --flash FILE [--rw] [--otp1 HEX] [--serial [--wait-serial]] [--wav]
                 [--sdcard DIR|IMG] [--accessory A] [--startup S] [--gdb] [--trace CH] [--trace-io CH]
                 [--trace-log CH] [--trace-time] [--bt-socket PATH|HOST:PORT] [--battery MV] [--mic WAV]
+                [--camera image:PNG|video:FILE|webcam]
                 [--gsm cell|off|trxmux[:HOST:PORT]|osmotrx:HOST:PORT] [--gsm-arfcn N]
                 [--gsm-pcs1900] [--gsm-gsmtap HOST] [--sim virtual|none] [--sim-imsi IMSI]
                 [--sim-operator MCCMNC] [--sim-ki HEX] [--sim-pin1 PIN] [--sim-storage FILE]
@@ -138,9 +139,10 @@ def board_file(device, d, battery=0):
     if not variant and not battery:
         return device
     intel_pair = device == 'siemens-s68+intel-pair'
+    ov9650 = variant == 'ov9650'
     pmic = PMIC_VARIANT_RE.fullmatch(variant)
     swap = FLASH_SWAP_RE.fullmatch(variant)
-    if (variant and not intel_pair and not swap and variant not in FLASH_VARIANTS and
+    if (variant and not intel_pair and not ov9650 and not swap and variant not in FLASH_VARIANTS and
             not (pmic and pmic.group(1) in PMIC_REVISIONS)):
         raise EmuError(f'unknown variant {variant!r}: {", ".join(FLASH_VARIANTS)}, '
                        + ', '.join(f'pmic-{r}' for r in PMIC_REVISIONS))
@@ -154,6 +156,12 @@ def board_file(device, d, battery=0):
         lines += ['', '[peripheral.BATTERY]', f'voltage = {int(battery)}']
     if pmic:
         lines += ['', '[peripheral.PMIC]', f'revision = 0x{pmic.group(1).upper()}']
+    if ov9650:
+        # The EL71's first sensor candidate (doc/hw/camera-stock.md), wired as the emulator's E71
+        # board has it; its EL71 board has no sensor (doc/emu-gaps/2026-12-19-camera-cif.md).
+        lines += ['', '[peripheral.CAMERA]', 'type = "ov9650"', 'bus = "I2C"', 'addr = 0x30',
+                  'port = { VIDEO = "CIF:CAMERA" }', 'in = { DVDD = "CIF_PD" }',
+                  'clock = { XCLK = "CGU:CLKOUT2" }']
     if intel_pair:
         # S68 stock v31/v52, doc/hw/board-s68.md. The default S68 has no FLASH1.
         lines += ['', '[peripheral.FLASH0]', 'flash = { vid = 0x0089, pid = 0x880D }',
@@ -166,7 +174,7 @@ def board_file(device, d, battery=0):
                       f'flash = {{ {flash_part(*swap.group(3, 4))} }}']
         elif 'FLASH1' in flash_peripherals(base_file):
             raise EmuError(f'{base} has a second flash: give both IDs')
-    for name in flash_peripherals(base_file) if variant and not (pmic or intel_pair or swap) else ():
+    for name in flash_peripherals(base_file) if variant and not (pmic or intel_pair or ov9650 or swap) else ():
         lines += ['', f'[peripheral.{name}]', f'flash = {{ {FLASH_VARIANTS[variant]} }}']
     out = d / 'board.toml'
     out.write_text('\n'.join(lines) + '\n')
@@ -451,7 +459,7 @@ def sim_args(sim=None, imsi=None, operator=None, ki=None, pin1=None, storage=Non
 def start(name, device, flash, serial=False, wav=False, sdcard=None, accessory=None,
         startup=None, gdb=False, trace=None, trace_io=None, trace_log=None, trace_time=False,
         rw=False, gsm=(), sim=(), qemu=(), wait_serial=False, icount=None, imei=None, esn=None,
-        bt_socket=None, battery=BATTERY_MV, otp1=None, mic=None):
+        bt_socket=None, battery=BATTERY_MV, otp1=None, mic=None, camera=None):
     d = rundir(name)
     stop(name, quiet=True)
     shutil.rmtree(d, ignore_errors=True)
@@ -528,6 +536,11 @@ def start(name, device, flash, serial=False, wav=False, sdcard=None, accessory=N
     # loads a program over the serial line (the bsp's boot.sh, doc/research/emulator.md).
     if wait_serial:
         args.append('--wait-for-serial')
+    # What the camera's lens sees: image:PNG, video:FILE (looped in guest time) or webcam; dark
+    # without it.
+    if camera:
+        kind, _, path = camera.partition(':')
+        args += ['--camera', f'{kind}:{Path(path).resolve()}' if path else camera]
     extra = []
     if wav or mic:
         # The microphone reads what is appended to MIC after capture starts (tools/emu/micfeed.py),
@@ -743,6 +756,8 @@ def add_start_options(p):
     p.add_argument('--mic', metavar='WAV',
                    help='microphone input: the samples appended to this 16-bit PCM WAV while the '
                    'phone records (EL71, E71, S68)')
+    p.add_argument('--camera', metavar='image:PNG|video:FILE|webcam',
+                   help="what the camera sees (dark without it; EL71, E71, S75, S68)")
     p.add_argument('--sdcard', metavar='DIR|IMG', help='memory card (an image is copied first)')
     p.add_argument('--bt-socket', metavar='PATH|HOST:PORT',
                    help='Bluetooth H4 server, e.g. the private bt-server-bredr from bt_peer.py')
@@ -778,7 +793,7 @@ def start_kwargs(a, qemu):
         gsm=gsm_args(a.gsm, a.gsm_arfcn, a.gsm_pcs1900, a.gsm_gsmtap),
         sim=sim_args(a.sim, a.sim_imsi, a.sim_operator, a.sim_ki, a.sim_pin1, a.sim_storage),
         qemu=qemu, wait_serial=a.wait_serial, icount=a.icount, imei=a.siemens_imei,
-        esn=a.siemens_esn, bt_socket=a.bt_socket, battery=a.battery, otp1=a.otp1, mic=a.mic)
+        esn=a.siemens_esn, bt_socket=a.bt_socket, battery=a.battery, otp1=a.otp1, mic=a.mic, camera=a.camera)
 
 
 def decode_text(text):

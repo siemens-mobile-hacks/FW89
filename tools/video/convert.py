@@ -8,6 +8,9 @@ from pathlib import Path
 
 # Long side, frame rate, alignment, pixel format, encoder options.
 PRESETS = {
+    'el71-hq': (320, 25, 4, 'yuv420p', ['h263p', '-q:v', '4', '-bf', '0', '-mbd', 'rd',
+                                      '-trellis', '1', '-cmp', 'satd', '-subcmp', 'satd',
+                                      '-dia_size', '2']),
     'el71': (320, 8, 4, 'rgb555le', ['msvideo1']),
     'lite': (96, 8, 4, 'rgb555le', ['msvideo1']),
     'phone': (128, 10, 4, 'rgb555le', ['msvideo1']),
@@ -19,7 +22,7 @@ PRESETS = {
 }
 
 
-def convert(source, output, preset, audio=None, fps=None):
+def convert(source, output, preset, audio=None, fps=None, no_rotate=False):
     side, default_fps, align, pix, codec = PRESETS[preset]
     if fps is None:
         fps = default_fps
@@ -31,12 +34,16 @@ def convert(source, output, preset, audio=None, fps=None):
     def dimension(limit, bound):
         return f"'max({align},round(min({limit},{bound})/{align})*{align})'"
 
-    height = 240 if preset == 'el71' else side
+    qvga = preset in ('el71', 'el71-hq')
+    height = 240 if qvga else side
     width_expr = dimension(side, f'{height}*dar')
     height_expr = dimension(height, f'{side}/dar')
     scale = f'scale={width_expr}:{height_expr}:flags=lanczos'
-    pad = ',pad=320:240:(ow-iw)/2:(oh-ih)/2' if preset == 'el71' else ''
-    filters = f'fps={fps},{scale},setsar=1{pad},format={pix}'
+    pad = ',pad=320:240:(ow-iw)/2:(oh-ih)/2' if qvga else ''
+    # Match the player's counter-clockwise turn so the native 4:2:0 path
+    # can read consecutive rows and send them straight to the panel.
+    turn = ',transpose=cclock' if preset == 'el71-hq' and not no_rotate else ''
+    filters = f'fps={fps},{scale},setsar=1{pad}{turn},format={pix}'
     subprocess.run(['ffmpeg', '-nostdin', '-n', '-hide_banner', '-loglevel', 'error',
                     '-i', str(source.resolve()), '-map', '0:V:0', '-map', '0:a:0?',
                     '-vf', filters, '-threads:v', '1', '-c:v', *codec, '-g', str(fps),
@@ -49,11 +56,16 @@ def main():
     parser.add_argument('source', type=Path)
     parser.add_argument('output', type=Path, help='new .mkv file')
     parser.add_argument('--preset', choices=PRESETS, default='mpeg4',
-                        help='el71 fits 320x240 at 8 fps, phone uses 128 pixels, lite uses 96')
+                        help='el71-hq uses H.263+ at 25 fps for the 240x320 panel, '
+                             'el71 uses MS Video 1 at 8 fps')
+    parser.add_argument('--no-rotate', action='store_true',
+                        help='keep el71-hq in landscape (320x240) for desktop viewing')
     parser.add_argument('--fps', type=int, help='override output frame rate (1 to 30)')
     parser.add_argument('--audio', choices=('aac', 'ima'),
                         help='override mono audio (lite and el71 use IMA ADPCM, others use AAC)')
     args = parser.parse_args()
+    if args.no_rotate and args.preset != 'el71-hq':
+        parser.error('--no-rotate requires --preset el71-hq')
     if args.fps is not None and not 1 <= args.fps <= 30:
         parser.error('fps must be between 1 and 30')
     if args.output.suffix.lower() != '.mkv':
@@ -61,7 +73,7 @@ def main():
     if args.output.exists() or args.output.is_symlink():
         parser.error('output already exists')
     try:
-        convert(args.source, args.output, args.preset, args.audio, args.fps)
+        convert(args.source, args.output, args.preset, args.audio, args.fps, args.no_rotate)
     except FileNotFoundError:
         parser.exit(1, 'ffmpeg is required on PATH\n')
     except subprocess.CalledProcessError:

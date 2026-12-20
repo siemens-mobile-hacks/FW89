@@ -257,7 +257,7 @@ class Engine(unittest.TestCase):
         for preset, w, h, fps in [('mpeg4', 90, 160, 25), ('h264', 90, 160, 15),
                                   ('mjpeg', 90, 160, 25), ('msvideo1', 180, 320, 25),
                                   ('phone', 72, 128, 10), ('lite', 56, 96, 8),
-                                  ('el71', 320, 240, 8)]:
+                                  ('el71', 320, 240, 8), ('el71-hq', 240, 320, 25)]:
             with self.subTest(preset=preset):
                 out = WORK / f'portrait-{preset}.mkv'
                 out.unlink(missing_ok=True)
@@ -288,6 +288,28 @@ class Engine(unittest.TestCase):
         _, full = self.frames(out, 240, 320, 1)
         np.testing.assert_array_equal(full, np.rot90(got, axes=(1, 2)))
 
+    def test_el71_hq(self):
+        source = WORK / 'wide-hq.mkv'
+        # A white left half becomes the bottom half when turned counter-clockwise.
+        ffmpeg('-f', 'lavfi', '-i', 'color=black:size=320x180:rate=25:duration=1',
+               '-vf', 'drawbox=0:0:160:180:white:fill', '-threads:v', '1', '-c:v', 'mpeg4',
+               '-an', str(source))
+        convert = Path(__file__).resolve().parents[3] / 'tools/video/convert.py'
+        for turn in (True, False):
+            out = WORK / f'wide-hq-{turn}.mkv'
+            out.unlink(missing_ok=True)
+            cmd = [sys.executable, convert, source, out, '--preset', 'el71-hq']
+            subprocess.run(cmd + ([] if turn else ['--no-rotate']), check=True)
+            kv, got = self.frames(out)
+            self.assertEqual(kv['video'], 'H.263')
+            self.assertEqual(got.shape, (25, 320, 240, 3) if turn else (25, 240, 320, 3))
+            if not turn:
+                got = np.rot90(got, axes=(1, 2))
+            self.assertLess(got[:, :, :28].max(), 15)
+            self.assertLess(got[:, :, 212:].max(), 15)
+            self.assertLess(got[:, :156].max(), 15)
+            self.assertGreater(got[:, 164:, 34:206].min(), 235)
+
     def test_phone_audio(self):
         source = WORK / 'soundtrack.mkv'
         ffmpeg('-f', 'lavfi', '-i', 'testsrc2=size=320x240:rate=25:duration=1',
@@ -296,7 +318,7 @@ class Engine(unittest.TestCase):
         convert = Path(__file__).resolve().parents[3] / 'tools/video/convert.py'
         for preset, opt, codec in [('phone', None, 'AAC'), ('phone', 'ima', 'ADPCM'),
                                    ('lite', None, 'ADPCM'), ('lite', 'aac', 'AAC'),
-                                   ('el71', None, 'ADPCM')]:
+                                   ('el71', None, 'ADPCM'), ('el71-hq', None, 'AAC')]:
             with self.subTest(preset=preset, audio=opt):
                 out = WORK / f'{preset}-{opt}.mkv'
                 out.unlink(missing_ok=True)
@@ -304,7 +326,7 @@ class Engine(unittest.TestCase):
                 subprocess.run(cmd + (['--audio', opt] if opt else []), check=True)
                 kv, got = self.frames(out)
                 expected = {'lite': (8, 72, 96, 3), 'phone': (10, 96, 128, 3),
-                            'el71': (8, 240, 320, 3)}[preset]
+                            'el71': (8, 240, 320, 3), 'el71-hq': (25, 320, 240, 3)}[preset]
                 self.assertEqual(got.shape, expected)
                 self.assertEqual(kv['sound'], '1')
                 self.assertEqual(kv['audio'], codec)
@@ -473,6 +495,28 @@ class Engine(unittest.TestCase):
         self.assertTrue(all(abs(e) <= 100 for e in errs), f'{name}: {errs}')
         self.assertEqual(kv['underruns'], '0', name)
         return kv, wav, frames, errs
+
+    def test_el71_pacing(self):
+        # Slow the decoder on either side of the 65% PCM pacing threshold.
+        source = WORK / 'pace-el71-source.mkv'
+        ffmpeg('-f', 'lavfi', '-i', 'testsrc2=size=320x240:rate=25:duration=3',
+               '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=32000:duration=3',
+               '-threads:v', '1', '-c:v', 'mpeg4', '-c:a', 'pcm_s16le', str(source))
+        convert = Path(__file__).resolve().parents[3] / 'tools/video/convert.py'
+        out = WORK / 'pace-el71.mkv'
+        out.unlink(missing_ok=True)
+        subprocess.run([sys.executable, convert, source, out, '--preset', 'el71'], check=True)
+        for delay in (30, 90):
+            with self.subTest(delay=delay):
+                kv, _, frames = self.play(out, '--box', 320, 240, '--delay', delay,
+                                          name=f'pace-el71-{delay}')
+                self.assertEqual(kv['sound_at_end'], '1')
+                self.assertEqual(kv['underruns'], '0')
+                rate = int(kv['out_rate'])
+                self.assertAlmostEqual(int(kv['out_frames']) / rate, 3, delta=0.1)
+                self.assertGreaterEqual(len(frames), 23)
+                late = [played * 1000 / rate - ms for _, ms, played, _ in frames]
+                self.assertLess(float(np.median(np.abs(late))), 80)
 
     def test_sync_each_sound(self):
         for name in ('mp4-h264-baseline-aac', 'avi-xvid-mp3', 'avi-mjpeg-pcm',

@@ -3,7 +3,7 @@
 """Video playback benchmark in the emulator (doc/video.md, "Benchmark set").
 
   test/emu/video_bench.py --board el71|s75 [--name N] [--no-build] [--clips A,B,...]
-                          [--speed-set | --phone-set | --el71-set]
+                          [--speed-set | --phone-set | --el71-set | --el71-hq]
                           [--full] [--compact] [--smooth] [--direct] [--profile] [--interval S] [--top N] [--json OUT]
                           [--no-memory-timing] [--dsp-decoders N] [--list]
 
@@ -28,6 +28,7 @@ The PC is the one QEMU last stored, so it is resolved to functions only (doc/vid
 --speed-set uses the matched 320 and 160 wide clips from doc/spikes/2026-12-19-video-speed.md.
 --phone-set compares small Microsoft Video 1 encodes with mono AAC and IMA ADPCM.
 --el71-set converts the same HEVC input to 320x240 at several rates. Use with --full.
+--el71-hq compares H.263+ at 25 fps with and without pre-rotation, then at lower rates.
 --direct enables the S75 player's experimental direct display for this session.
 --dsp-decoders N boots with `audio.dsp_decoders = N` (/data/fw89var/fw89-test.cfg): 0 keeps the
 soundtrack on the ARM, for the DSP's share of the busy time (D108, D122).
@@ -125,9 +126,14 @@ for width, rate in [(128, 10), (96, 8)]:
 
 
 EL71_CLIPS = {f'el71-{rate}.mkv': rate for rate in (12, 10, 8, 6)}
+HQ_CLIPS = {'hq-landscape.mkv': ['--no-rotate'], 'hq-25.mkv': [],
+            'hq-20.mkv': ['--fps', '20'], 'hq-15.mkv': ['--fps', '15']}
 
 
 def recipe(name):
+    if name in HQ_CLIPS:
+        return ['tools/video/convert.py', '--preset', 'el71-hq', *HQ_CLIPS[name],
+                'hevc320.mkv', name]
     if name in EL71_CLIPS:
         return ['tools/video/convert.py', '--preset', 'el71', '--fps', str(EL71_CLIPS[name]),
                 'hevc320.mkv', name]
@@ -148,7 +154,7 @@ def recipe(name):
 def make_clips(names):
     CLIP_DIR.mkdir(parents=True, exist_ok=True)
     for name in names:
-        if name in EL71_CLIPS:
+        if name in EL71_CLIPS or name in HQ_CLIPS:
             make_clips(['hevc320.mkv'])
             continue
         args = recipe(name)
@@ -307,6 +313,7 @@ def main():
     group.add_argument('--speed-set', action='store_true', help='use matched clips at two resolutions')
     group.add_argument('--phone-set', action='store_true', help='compare small clips for slow phones')
     group.add_argument('--el71-set', action='store_true', help='compare 320x240 frame rates')
+    group.add_argument('--el71-hq', action='store_true', help='compare full-screen H.263+ encodes')
     p.add_argument('--full', action='store_true', help='play in full screen')
     p.add_argument('--smooth', action='store_true', help='prefer smoother playback')
     p.add_argument('--compact', action='store_true', help='cap the view at 160 pixels per side')
@@ -326,9 +333,11 @@ def main():
     clips = PHONE_CLIPS if a.phone_set else SPEED_CLIPS if a.speed_set else CLIPS
     if a.el71_set:
         clips = EL71_CLIPS
+    if a.el71_hq:
+        clips = HQ_CLIPS
     names = a.clips.split(',') if a.clips else list(clips)
     for n in names:
-        if n not in CLIPS and n not in SPEED_CLIPS and n not in PHONE_CLIPS and n not in EL71_CLIPS:
+        if not any(n in table for table in (CLIPS, SPEED_CLIPS, PHONE_CLIPS, EL71_CLIPS, HQ_CLIPS)):
             p.error(f'unknown clip {n!r}')
     if a.list:
         for n in names:
@@ -349,7 +358,7 @@ def main():
     for f in (work / 'clips').iterdir():
         f.unlink()
     for n in names:
-        if n in EL71_CLIPS:
+        if n in EL71_CLIPS or n in HQ_CLIPS:
             # Run the current converter in this instance's private clip directory.
             tool, *options, source, out = recipe(n)
             subprocess.run([sys.executable, ROOT / tool, *options, CLIP_DIR / source,
