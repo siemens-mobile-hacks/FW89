@@ -3,7 +3,8 @@
  * equals luma along_y/row_y and chroma along_c/row_c, for 4:3 reductions of 4:2:0 and 4:2:2
  * rows, aligned (the assembly) and not (the C loop), with widths that leave a tail, and
  * nothing written past the row. Native and 3:2 tests also cover odd chroma widths
- * and unaligned planes in the shared 4:2:0 assembly loop.
+ * and unaligned planes in the shared 4:2:0 assembly loop. The native turn
+ * covers complete and partial strips, including bottom-up source planes.
  * "bench aligned|unaligned N" scales one 320 x 240 picture to 240 x 180 N times (icount.py).
  * "bench vuy|rgb555 N SW DW" chooses the source and destination widths for 4:3 pictures.
  * "bench vuy|rgb555 N turn" turns 320 x 240 to 240 x 320 (native EL71 full screen). */
@@ -29,8 +30,12 @@ static uint32_t rnd(void) {
 	return s;
 }
 
-static int check(int sw, int sh, int cy, int skew, int quarters) {
+static int check(int sw, int sh, int cy, int skew, int quarters, bool turn, bool bottom_up) {
 	int dw = sw * quarters / 4, dh = sh * quarters / 4;
+	if (turn) {
+		dw = sh;
+		dh = sw;
+	}
 	int ys = (sw + 15) & ~15, cs = ys / 2;
 	struct vscale_src s = {g_y + skew, g_u + skew, g_v + skew, ys, cs, sw, sh, 1, cy, false};
 	struct vscale_map m = {0};
@@ -41,7 +46,14 @@ static int check(int sw, int sh, int cy, int skew, int quarters) {
 		g_u[i] = (uint8_t)rnd();
 		g_v[i] = (uint8_t)rnd();
 	}
-	if (!vscale_map(&m, &s, dw, dh, 0)) {
+	if (bottom_up) {
+		s.y += (sh - 1) * ys;
+		s.u += (sh / 2 - 1) * cs;
+		s.v += (sh / 2 - 1) * cs;
+		s.y_stride = -ys;
+		s.c_stride = -cs;
+	}
+	if (!vscale_map(&m, &s, dw, dh, turn)) {
 		printf("FAIL map %dx%d\n", sw, sh);
 		return 1;
 	}
@@ -94,14 +106,22 @@ int main(int argc, char **argv) {
 	for (size_t i = 0; i < sizeof(sizes) / sizeof(sizes[0]); i++)
 		for (int cy = 0; cy < 2; cy++)
 			for (int skew = 0; skew < 4; skew++) {
-				fails += check(sizes[i][0], sizes[i][1], cy, skew, 3);
+				fails += check(sizes[i][0], sizes[i][1], cy, skew, 3, false, false);
 				n++;
 			}
 	static const int widths[] = {2, 6, 8, 10, 128, 160, 176, 240, 320};
 	for (size_t i = 0; i < sizeof(widths) / sizeof(widths[0]); i++)
 		for (int quarters = 4; quarters <= 6; quarters += 2)
 			for (int skew = 0; skew < 4; skew++) {
-				fails += check(widths[i], 90, 1, skew, quarters);
+				fails += check(widths[i], 90, 1, skew, quarters, false, false);
+				n++;
+			}
+	static const int turned[][2] = {
+	        {320, 240}, {240, 320}, {176, 144}, {2, 16}, {6, 18}, {34, 30}, {18, 14}};
+	for (size_t i = 0; i < sizeof(turned) / sizeof(turned[0]); i++)
+		for (int skew = 0; skew < 4; skew++)
+			for (int flip = 0; flip <= 1; flip++) {
+				fails += check(turned[i][0], turned[i][1], 1, skew, 4, true, flip);
 				n++;
 			}
 	printf("%s vscale VUY: %d of %d cases\n", fails ? "FAIL" : "PASS", n - fails, n);

@@ -120,4 +120,52 @@ vscale_vuy_420_armv5te:
 2:
 	vuy_rows 3
 	.size	vscale_vuy_420_armv5te, . - vscale_vuy_420_armv5te
+
+/* Native quarter-turn of 16 source rows. Each column pair of the source becomes two
+ * consecutive output rows. Read a strip from right to left, using byte
+ * loads for cropped planes and for either sign of the input strides.
+ * r0 = dst, r1 = output stride in words, r2/r3 = Y/U at the rightmost pair.
+ * Stack arguments are V, luma and chroma strides, number of column pairs. */
+	.align	2
+	.global	vscale_turn_420_armv5te
+	.type	vscale_turn_420_armv5te, %function
+vscale_turn_420_armv5te:
+	push	{r4-r11, lr}
+	add	ip, sp, #36
+	ldmia	ip, {r4-r7}
+	add	ip, r0, r1, lsl #2
+	lsl	r1, r1, #3
+	sub	r1, r1, #64
+	push	{r1}
+	mov	r1, ip
+1:
+	.rept	8
+	ldrb	r8, [r3], r6
+	ldrb	r9, [r4], r6
+	ldrb	r10, [r2, #1]
+	ldrb	r11, [r2], r5
+	orr	r8, r9, r8, lsl #8
+	ldrb	ip, [r2, #1]
+	ldrb	lr, [r2], r5
+	orr	r9, r8, r10, lsl #16
+	orr	r11, r8, r11, lsl #16
+	orr	r10, r8, ip, lsl #16
+	orr	ip, r8, lr, lsl #16
+	stmia	r0!, {r9-r10}
+	stmia	r1!, {r11-ip}
+	.endr
+	ldr	ip, [sp]
+	sub	r2, r2, r5, lsl #4
+	sub	r3, r3, r6, lsl #3
+	sub	r4, r4, r6, lsl #3
+	sub	r2, r2, #2
+	sub	r3, r3, #1
+	sub	r4, r4, #1
+	add	r0, r0, ip
+	add	r1, r1, ip
+	subs	r7, r7, #1
+	bne	1b
+	add	sp, sp, #4
+	pop	{r4-r11, pc}
+	.size	vscale_turn_420_armv5te, . - vscale_turn_420_armv5te
 	.section .note.GNU-stack, "", %progbits

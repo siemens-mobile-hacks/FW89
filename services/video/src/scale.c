@@ -303,9 +303,24 @@ static inline void turn_columns(const struct vscale_src *restrict s, void *restr
 	}
 }
 
+#if FW89_VSCALE_ARM
+void vscale_turn_420_armv5te(uint32_t *dst, int stride, const uint8_t *y, const uint8_t *u,
+        const uint8_t *v, int ys, int cs, int pairs);
+#endif
+
 static inline void turn_strip(
         const struct vscale_src *restrict s, void *restrict dst, int stride, bool vuy) {
 	int x = 0;
+#if FW89_VSCALE_ARM
+	if (vuy) {
+		for (; x + 16 <= s->h; x += 16) {
+			int c = x / 2 * s->c_stride + s->w / 2 - 1;
+			vscale_turn_420_armv5te((uint32_t *)dst + x, stride,
+			        s->y + x * s->y_stride + s->w - 2, s->u + c, s->v + c,
+			        s->y_stride, s->c_stride, s->w / 2);
+		}
+	}
+#endif
 	for (; x + 16 <= s->h; x += 16)
 		turn_columns(s, dst, stride, vuy, x, 8);
 	if (x < s->h)
