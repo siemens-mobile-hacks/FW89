@@ -395,3 +395,80 @@ for a single EL71.
   RR_REL_IND while waiting for the RR connection, and cleared with
   cause 16 before EL71 rang. The outer shell was interrupted, but
   the isolated runner completed and saved the failure and both logs.
+
+## Downlink timing on dd0ab6e4fe
+
+On 2026-12-20 the default emulator was dd0ab6e4fe (QEMU 0831352cbc,
+BSP 911eaba592). The unchanged fae58ee2 EL71 and S75 debug images
+were tested on the external network. To capture only the virtual
+radio timing on a private test network, start this in another terminal
+before starting the test, then interrupt tcpdump after the test exits.
+Use a separate file for each run. Port 5750 carries the mux protocol.
+The capture also contains the simulated call traffic.
+
+```sh
+sudo tcpdump -i lo -s0 -U -w tmp/mux.pcap 'udp and host 127.0.0.1 and port 5750'
+```
+
+```sh
+python3 third_party/siegsm/test/emu/gsmnet_call.py --no-build --name timing
+python3 third_party/siegsm/tools/gsmnet/gsmtap.py mux tmp/mux.pcap --tn 2 >tmp/mux.csv
+grep -aE 'tch (tn|periods|end)|call outgoing' build/run/timing/serial.log
+```
+
+Use the reported TN if different. For the paired test use the command
+for pair7 above with a fresh name. Match the client port to the cell
+through `build/gsmnet/logs/trxmux.log`, then to the phone by its
+serving ARFCN. Check the rows within the traffic channel's lifetime.
+A CSV row records two mux downlinks for the same client and timeslot,
+64 frames apart. When the second was sent, the last emulator uplink
+completion report still preceded the first frame. The next report
+and the gap in host milliseconds bracket that send. The tool excludes
+the tail after the last completion. No packet loss was reported by
+tcpdump in the four runs below.
+
+QEMU's `hw/gsm/gsm-osmotrx.c` stores these two bursts at the same
+index in a 64-frame array. The read checks the exact frame number.
+If the second write precedes the first read, the first burst will
+be unavailable. The socket capture cannot see when QEMU handles the
+datagrams or when the receiver reads the slot. The completion report
+is for uplink. These are candidates for early reuse, not observed
+overwrites. No firmware timeout, error threshold or emulator setting
+was changed.
+
+| EL71 single call | Earlier TN2 frames in candidate pairs during TCH | FACCH result |
+|---|---|---|
+| call10 | 3150–3156 | 10/10, zero bad, passed |
+| call11 | 3272–3293 | 10/10, three bad, first 3283 last 3292, failed |
+| call12 | 3151–3153 | 10/10, zero bad, passed |
+
+All three reached active, cleared normally and had zero clock-skew
+shutdowns. Call11 had already decoded RELEASE at 3266. The interval
+between completions 3271 and 3272 was 46.328 ms. During it the mux
+sent 3336–3344, sharing slots with 3272–3280. A further 13 candidate
+pairs followed. This timing coincides with all three errors. The
+shorter intervals in the successful calls show why a candidate alone
+cannot diagnose a failure. A trace of the emulator's actual slot
+writes and failed reads would discriminate between buffer reuse and
+a later decode error.
+
+Pair11 reached ringing. S75 on 512 decoded UA at 4206 and the BTS
+saw assignment complete at 4212. Candidate earlier frames ran from
+4216 to 4229. BTS 0 reported stale FN 4225 (247723 us late). S75's
+first failed SACCH was at 4276. EL71 on 517 received RELEASE at
+4353 and cleared with cause 18. The paired test now reports this
+cause while waiting for active state.
+
+A separate run with FW89 ba264efc tooling and the same images used
+`python3 third_party/siegsm/test/emu/gsmnet_release.py --no-build --name gsm-next-release1`.
+EL71 dialled S75, S75 rejected and EL71 saw cause 17. Both returned
+home. The UI checks passed, but S75 lost the link. It logged its first
+bad decode at 4085, BTS 1 reported a stale clock at 4097, and S75
+eventually reached ACCH loss counter zero with 518 bad FACCH decodes.
+S75 then dialled EL71, EL71 rang, S75 cancelled and both saw cause 16
+and returned home with zero bad FACCH decodes on each side.
+The third dial failed before the Centre
+answer. GSMTAP recorded EL71's CM SERVICE REQUEST at FN 11206 on
+512. BTS 0 reported stale FN 11215 (272194 us late). EL71 received
+RR_REL_IND and ended with cause 16. This capture dropped packets at
+the kernel, so missing packets cannot establish what the MSC saw.
