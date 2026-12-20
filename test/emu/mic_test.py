@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""The microphone through audiod's capture (doc/audiod.md "Capture") on the emulated EL71:
+"""The microphone through audiod's capture (doc/audiod.md "Capture") on the emulated EL71 or E71:
 tools/emu/micfeed.py feeds a 1 kHz tone at -12 dBFS, `fw89 mic SECONDS` captures it. Passes when
 every 20 ms block arrived (no time step over 30 ms, none dropped), the pitch is 1 kHz, the level
 is the tone's, a play request meanwhile was refused (-EBUSY) and the stop ended the capture."""
@@ -30,7 +30,7 @@ def start_mic(name, board, flash, mic, *extra):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    p.add_argument('--board', default='el71', choices=['el71'])
+    p.add_argument('--board', default='el71', choices=['el71', 'e71'])
     p.add_argument('--no-build', action='store_true')
     p.add_argument('--name', default='mic')
     p.add_argument('--seconds', type=int, default=10)
