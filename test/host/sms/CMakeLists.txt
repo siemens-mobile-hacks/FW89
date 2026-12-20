@@ -43,3 +43,9 @@ target_compile_options(test_telephony_diag PRIVATE -g -Wall -Wextra -Wpedantic -
 	-fsanitize=address,undefined -fno-sanitize-recover=all)
 target_link_options(test_telephony_diag PRIVATE -fsanitize=address,undefined)
 add_test(NAME telephony.diag COMMAND test_telephony_diag)
+
+add_executable(test_status_wake test_status_wake.c)
+target_include_directories(test_status_wake PRIVATE "${FW89_ROOT}/services/telephony/src")
+target_compile_options(test_status_wake PRIVATE -Wall -Wextra -Werror -UNDEBUG)
+target_link_options(test_status_wake PRIVATE -Wl,--wrap=read)
+add_test(NAME telephony.status_wake COMMAND test_status_wake)
