@@ -45,7 +45,7 @@ struct link {
 	uint16_t handle, cid, mtu;
 	unsigned credits;
 	bool media_packet, audio_busy;
-	uint32_t audio_since;
+	uint32_t audio_since, credit_warning;
 	bool rx_ready, tx_ready, pan, active, closing;
 	uint8_t rx[MTU + 4], tx[MTU + 4];
 	size_t got, needed, sent, total;
@@ -103,8 +103,13 @@ static int signal_send(struct link *l, unsigned code, unsigned id, const uint8_t
 }
 
 static int transmit(struct link *l) {
-	if (!l->credits)
+	if (!l->credits) {
+		if (l->credit_warning && (int32_t)(tick() - l->credit_warning) >= 0) {
+			l->credit_warning = 0;
+			printf("bluetooth: A2DP waiting 500 ms for ACL credits\n");
+		}
 		return 0;
+	}
 	if (l->sent == l->total) {
 		uint16_t cid = SIGNAL;
 		int len;
@@ -172,6 +177,8 @@ static int transmit(struct link *l) {
 	put(frame + 3, n);
 	memcpy(frame + 5, l->tx + l->sent, n);
 	l->credits--;
+	if (!l->credits && l->media_packet)
+		l->credit_warning = tick() + 500;
 	l->sent += n;
 	int rc = platform_bt_write(frame, n + 5);
 	if (!rc && l->media_packet && l->sent == l->total) {
@@ -738,6 +745,8 @@ static int event(struct link *l, uint8_t code, const uint8_t *p, size_t n) {
 		for (unsigned i = 1; i < n; i += 4) {
 			if (get(p + i) == l->handle) {
 				l->credits += get(p + i + 2);
+				if (l->credits)
+					l->credit_warning = 0;
 				if (l->credits > CREDITS)
 					l->credits = CREDITS;
 			}

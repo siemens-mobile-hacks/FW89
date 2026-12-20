@@ -408,6 +408,14 @@ static void test_sbc_packets(void) {
 	assert(!bt_audio_write(pcm, bt_audio_block_words()));
 	assert(avdtp_packet(out, sizeof(out)) == 13 + 3 * 107);
 	assert(out[12] == 3 && out[15] == 47);
+	/* Stop draining the queue, as when the controller stops returning credits. */
+	for (unsigned i = 0; i < 8; i++)
+		assert(!bt_audio_write(pcm, 1024));
+	assert(bt_audio_write(pcm, 768) == -ETIMEDOUT);
+	assert(!avdtp_packet(out, sizeof(out)));
+	assert(!bt_audio_write(pcm, 768));
+	assert(avdtp_packet(out, sizeof(out)) == 13 + 3 * 107);
+	assert(!avdtp_packet(out, sizeof(out)));
 	avdtp_reset();
 }
 

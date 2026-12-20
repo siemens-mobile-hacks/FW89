@@ -230,6 +230,12 @@ prefills 500 ms instead of 200 ms, or starts at EOF for shorter files.
 This gives the decoder time to reach its background priority before the
 Bluetooth worker starts sending. Video feeds keep their existing threshold.
 
+An output write error pauses playback and closes the output. A failed PCM write
+can still hold the DSP route, which would make the next start fail with EBUSY.
+If the Bluetooth queue times out, discard its unencoded samples before another
+track can start. The system log records queued and submitted stereo frames at
+timeout and reports a wait of 500 ms for the controller to return ACL credits.
+
 **Gapless:** `open` slot 1 (mediad's "next") opens the next track while the current one plays.
 The decoder continues into it without a gap; if the rate changes, the output drains and
 restarts at the new rate at the mark. The host test checks that the frames of two 44.1 kHz WAVs
