@@ -506,3 +506,13 @@ python3 third_party/siegsm/test/emu/gsmnet_call.py --no-build --name gsm-next-ca
   The MSC could find EL71 but had no subscriber for S75. The readiness
   check timed out without dialling. Pair12 stopped before boot because
   the capture wrapper expected an unbuffered PCAP header.
+* Release2 ran `gsmnet_release.py --no-build` with the bundled BTS
+  and no capture. Both MSC records were present. S75's BTS 0 on 512
+  reported stale FN 3827 (243461 us late). EL71 on 517 continued to
+  decode SACCH through a T3190 expiry, received RELEASE at 5809
+  and cleared with cause 27 before S75 rang. The reject and cancel
+  actions were never reached.
+* Voice2 used the separate two-phone probe that waits up to 160 s per
+  handset for Activate PDP Context Accept before dialling. EL71 saw
+  the accept. S75 did not. Its phone log showed registration, but
+  the MSC query found no S75 record. No call was placed.
