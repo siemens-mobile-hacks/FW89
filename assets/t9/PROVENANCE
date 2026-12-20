@@ -1,0 +1,25 @@
+ru.txt — University of Leeds Russian Internet Corpus, edited by hingston.
+https://github.com/hingston/russian/blob/b144235f90fc720ef310f304e31acc3825d62a1b/50000-russian-words-cyrillic-only.txt
+CC BY 2.5 https://creativecommons.org/licenses/by/2.5/
+en.txt — Google Books Ngrams 20120701 (1950–2012), compiled by david47k.
+https://github.com/david47k/top-english-wordlists/blob/b7585f32cee8e140001054ad5b0bbf373245c360/top_english_words_lower_50000.txt
+CC BY 3.0 https://creativecommons.org/licenses/by/3.0/
+Local changes: lowercase, deduplicate, keep alphabetic words of up to 24 letters.
+Preserve frequency order. At build time prepend 7cmOS conversational vocabulary
+and index by keypad digits. No upstream software is linked.
+
+ru.forms — Russian morphological dictionary by OpenCorpora contributors.
+https://opencorpora.org/dict.php
+https://pypi.org/project/pymorphy3-dicts-ru/2.4.417150.4580142/
+The adapted data and its generated stem, ending and inflection tables are
+distributed under CC BY-SA 3.0 https://creativecommons.org/licenses/by-sa/3.0/
+Selection and order use the Leeds frequency list credited above and chat.txt.
+Changes: select known common noun, adjective and verb paradigms, filter forms
+by alphabet, length and grammatical tag, split into stems and ending groups.
+Rebuild with Python, pymorphy3==2.0.6, dawg2-python==0.9.0 and
+pymorphy3-dicts-ru==2.4.417150.4580142 via python3 assets/t9/morph.py.
+next.txt — original 7cmOS conversational word pairs (MIT).
+
+FW89 uses the 7cmOS snapshot dd5e4e3 (MIT for code and chat vocabulary).
+Only the Siemens layout is indexed. Russian letters are packed at build time.
+The OpenCorpora tables remain separate and licensed under CC BY-SA 3.0.

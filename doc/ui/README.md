@@ -198,8 +198,8 @@ corresponding keypad key. Empty positions do nothing.
 
 | Left | Middle | Right |
 |---|---|---|
-| 1 — | 2 Developer | 3 Browser |
-| 4 — | 5 Messages | 6 Terminal |
+| 1 Apps | 2 Developer | 3 Browser |
+| 4 Camera (where available) | 5 Messages | 6 Terminal |
 | 7 Java | 8 Mediaplayer | 9 — |
 | * Other | 0 File Explorer | # Settings |
 
@@ -215,6 +215,41 @@ change from what this session does asks *Restart now?* (Restart / Later). Golden
 Other lists remaining launchable apps, including About and the SIM menu when available.
 File viewers open from Files. The signal bars or airplane icon sit at the far left of
 the status bar. The Bluetooth symbol uses the accent colour when PAN is connected.
+
+On the S75, Camera opens from key 4 or the camera key. Capture is unavailable
+until FW89 supports the W2182 camera bridge. Quality and File format can be saved
+now. The S68 has no camera and leaves this position empty.
+
+### Organizer apps
+
+Open **Menu → Other**. Installed firmware includes eight independently removable
+packages. The SIM menu stays separate.
+
+| Package | Controls |
+|---|---|
+| Calculator (`calculator`) | Enter numbers with the keypad, `*` for decimal and `#` for sign. Select an operation with the arrows and Centre. Options switches to the extended keypad, manages memory, copies the current value or opens it in Notes. |
+| Calendar (`calendar`) | Left/Right moves a day, Up/Down a week and `*`/`#` a month. Centre lists the selected day's events. Options opens a week, jumps to a date or adds an event. The number below the grid counts events on the selected date. |
+| Notes (`notes`) | New opens a multiline note. Centre on an existing note offers Edit and Delete. The first line supplies its list title. |
+| Unit converter (`converter`) | Choose a category, source, target and amount. Swap reverses the conversion. Centre on the result copies the number. |
+| Date calculator (`date_calc`) | Choose the difference between two dates or a date plus a signed day offset. Centre on the result copies it. |
+| Stopwatch (`stopwatch`) | Centre starts or pauses. Options records a lap, lists up to 40 laps or resets. |
+| Countdown (`countdown`) | Set HHMMSS in Options, then Centre starts or pauses. The finish message requires the app to remain running. |
+| World time (`world_time`) | Cities selects the displayed clocks. Keep at least one. The package includes time zone transitions for 22 cities from 1970 through 2100. |
+
+Notes holds 128 local UTF-8 files of up to 1023 bytes each. Calendar holds 64
+events with titles up to 96 UTF-8 bytes. Use YYYYMMDD for dates and HHMM for
+times. Events may be all-day, timed or recurring. Editing or deleting a repeating
+event changes the whole series. There are no background event alerts or locked
+notes. Calendar and the date calculator cover 1900 through 2200.
+
+In Notes, event titles and message bodies, press **Send** to open editing tools.
+Choose Select text and move with the arrows, or choose Select all. Copy and Cut
+use the selection, or the whole field if there is no selection. Clear deletes a
+selection. Paste replaces it if the new text fits. Up and Down move between
+display lines. The same menu inserts a new line and toggles T9 for this editor.
+The clipboard is shared in memory and clears on reboot. Filenames and number
+fields retain the ordinary editor.
+
 
 ### Terminal
 
@@ -303,7 +338,7 @@ state follow as mediad's and audiod's events arrive.
 
 | Id | Screen | Keys |
 |---|---|---|
-| `files` | Drives: Phone and Memory card with free space and a usage bar; "Not inserted" when the card is out. While the phone's own FFS is mounted (installed over the stock layout, or a RAM boot) also Cache (`/cache`) and Config (`/config`, gear icon), the same way; a volume mounted read-only says "Read-only" in place of its free space and offers no Move, Delete, Rename, Create ZIP or New folder. Apps (`/app`, read-only, D111) holds the installed packages: `bin` and `lib` show each as the `.elf` or `.pkg89` it installs from, which Copy takes to the phone or the card as a file that installs again (on this phone or another); their options add Uninstall. The copy-to picker keeps to Phone and Memory card | Centre opens |
+| `files` | Drives: Phone and Memory card with free space and a usage bar; "Not inserted" when the card is out. While the phone's own FFS is mounted (installed over the stock layout, or a RAM boot) also Cache (`/cache`) and Config (`/config`, gear icon), the same way; a volume mounted read-only says "Read-only" in place of its free space and offers no Move, Delete, Rename, Create ZIP or New folder. Apps (`/app`, read-only, D111) holds the installed packages: `bin` the programs and `lib` the libraries, each as its `.elf` (centre runs a program; Uninstall in their options), `packages` every package as the `.pkg89` it installs from (package icon; centre shows its Info), which Copy takes to the phone or the card as a file that installs again (on this phone or another), and `share` the packages' files. The copy-to picker keeps to Phone and Memory card | Centre opens |
 | `folder` | Folders first (accent folder icon, item count), then files (type icon: Play for videos; size), sorted by name with numbers in order. Shows Latin, Cyrillic and CJK names | Centre: open folder; play audio (the folder becomes the queue, Now playing opens in Music and Back returns here; a file the library hasn't indexed plays alone, its folder following it); run a `.jar` in Java (Back returns here); play a video in Video, by its extension or its first bytes (Back returns here); show a picture in Pictures, by its extension or its first bytes (Back returns here); open PDFs and archives in [Documents](#documents); other files open in the [Viewer](#viewer), as text or as hex rows (Back returns here). Left softkey: options. Back: up one level |
 | `file-options` | Play/Open, Open as text and Open as hex (files only, known types too: the [Viewer](#viewer)), Copy, Move, Delete, Rename, Create ZIP, Info, New folder (only New folder in an empty folder) | as options sheets |
 | `copy-to` | Destination picker: path line, "Up one level", sub-folders only; at the top level the two drives | Centre/Right: open folder. Left: up. Left softkey: Copy here / Move here. Right softkey: Cancel |
@@ -314,6 +349,30 @@ state follow as mediad's and audiod's events arrive.
 | `file-info` | Name, type, size (with bytes), length for audio, file count for folders, modified, location | scroll |
 | `folder-empty`, `no-card` | Empty states: "Folder is empty / Options → New folder"; "No memory card / Insert a card to see its files" | – |
 | `toast` | Toast above the softkey bar | – |
+
+<a id="predictive-text-t9"></a>
+
+**Predictive text (T9)** is optional for message bodies. In Settings → Language → Text
+input, turn on T9 prediction before opening the editor. Learning and next-word suggestions
+have separate switches, both on by default.
+
+Flash builds include the English (`t9en.pkg89`) and Russian (`t9ru.pkg89`) dictionaries
+by default. You can remove either package independently. The editor uses multi-tap
+for that language until you reinstall its package. Your personal words and pairs
+survive removal.
+
+- Press 2–9 once per letter. The strip shows the candidate number and alternatives. An
+  ellipsis marks a prefix and stays out of the text. Press `#` to cycle, or to change case
+  when there are no candidates. Clear backs up one digit and searches again.
+- Press `1` for space. At the end of the message, `>` marks a possible next word. Right
+  accepts it with a space. Typing a digit starts a fresh word. Try `4663` and `#` for
+  Good/Home, or `664237`, `1`, Right, Right in Russian for «Привет как дела».
+- Hold `1` to spell the current word from scratch by multi-tap. If a lookup fails, the
+  editor keeps the visible prefix for manual completion. Press `1` to return to T9.
+  The usual punctuation, symbol, numeric and alphabet keys still work.
+- Learning remembers confirmed words and adjacent pairs locally, even if the message
+  is never sent. Turning learning off keeps earlier entries. My dictionary lets you
+  add and delete words or clear all words and pairs. Reset settings keeps the dictionary.
 
 **Multi-tap editor** (rename, new folder, the browser's address): the keys are the stock
 EL71's, as facts from its firmware (the addresses are below, under *Letters*).

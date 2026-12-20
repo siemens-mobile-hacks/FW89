@@ -311,7 +311,11 @@ void files_open_file(fw89_screen *s, const char *p) {
 			fw89_toast(fw89_tr("files.library"), FW89_ICON_INFO);
 		}
 	} else if (!strcasecmp(fw89_path_ext(name), "pkg89")) {
-		files_ask_install_package(s, p);
+		/* One in /app/packages is installed already: its details, to copy it from there. */
+		if (fw89_path_within(p, "/app"))
+			files_push_info(s, p);
+		else
+			files_ask_install_package(s, p);
 	} else if (!strcasecmp(fw89_path_ext(name), "jad")) {
 		/* Java runs the jar it names; Back from its screen returns here. */
 		fw89_app_start("j2me", p);

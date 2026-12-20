@@ -95,3 +95,30 @@ if(FW89_CJK_PACKAGE)
 	add_dependencies(fw89_package_cjkfont fw89_sdk_dir)
 	add_dependencies(fw89_packages fw89_package_cjkfont)
 endif()
+
+# Data-only libraries, independently removable. RAM boot links the same tables directly.
+if(FW89_T9_PACKAGES)
+	target_compile_definitions(fw89_ui PRIVATE FW89_T9_PACKAGES)
+	set(pkg "${FW89_PYTHON}" "${FW89_ROOT}/tools/sdk/fw89pkg.py")
+	set(sdk "${FW89_OUT}/sdk")
+	foreach(lang en ru)
+		set(name t9${lang})
+		set(dir "${FW89_OUT}/packages/obj/${name}")
+		set(elf "${dir}/${name}.elf")
+		fw89_t9_generate("${dir}" ${lang})
+		file(GENERATE OUTPUT "${dir}/package.c" CONTENT
+			"/* Generated dictionary library. */\n#include <fw89/package.h>\n#include \"t9_dictionary.h\"\n#include \"${name}.inc\"\nFW89_LIBRARY(\"${name}\", \"1.0\");\nFW89_EXPORT(${name}_v1);\n")
+		add_custom_command(OUTPUT "${elf}"
+			COMMAND ${pkg} cc --sdk "${sdk}" -Wall -Werror "-I${FW89_UI_DIR}/textinput"
+				-c "${dir}/package.c" -o "${dir}/package.o"
+			COMMAND ${pkg} elf --sdk "${sdk}" --firmware -o "${elf}" "${dir}/package.o"
+			DEPENDS "${dir}/package.c" "${dir}/${name}.inc" textinput/t9_dictionary.h
+				"${sdk}/include.stamp" "${sdk}/exports.txt" "${sdk}/exports-firmware.txt"
+				"${FW89_ROOT}/tools/sdk/fw89pkg.py" "${FW89_ROOT}/sdk/elf/module.ld"
+			COMMENT "Package ${name}" VERBATIM)
+		fw89_package_finish(${name} "${elf}" 1.0 final)
+		add_custom_target(fw89_package_${name} DEPENDS "${final}")
+		add_dependencies(fw89_package_${name} fw89_sdk_dir)
+		add_dependencies(fw89_packages fw89_package_${name})
+	endforeach()
+endif()

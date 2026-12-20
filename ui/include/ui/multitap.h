@@ -46,6 +46,8 @@ void mt_toggle_digits(struct mt *m);
 void mt_next_lang(struct mt *m);
 /* Inserts a string (from the symbol table) at the cursor; false if refused (FAT, length). */
 bool mt_insert(struct mt *m, const char *s);
+/* Replace previous characters with a normalized English or Russian candidate. */
+bool mt_replace_word(struct mt *m, unsigned previous, const char *word);
 /* Right softkey: erases the character before the cursor. False if nothing was erased. */
 bool mt_erase(struct mt *m);
 void mt_left(struct mt *m);
@@ -69,3 +71,6 @@ extern const char *const mt_symbols[];
 extern const unsigned mt_symbol_count;
 /* False when the editor is a FAT name and the symbol holds a character FAT forbids. */
 bool mt_symbol_allowed(const struct mt *m, const char *sym);
+
+/* Replace a prose selection atomically. text is external UTF-8. */
+bool mt_replace_range(struct mt *m, unsigned first, unsigned last, const char *text);

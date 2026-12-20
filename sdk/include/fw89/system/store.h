@@ -47,7 +47,7 @@ int fw89_store_start(void);
  * closes it; after the write it opens it again. changed runs with the store held, on the thread
  * that writes: it must not call the store. pin stays valid. 0, or -ENOSPC past FW89_STORE_PINS.
  */
-#define FW89_STORE_PINS 2
+#define FW89_STORE_PINS 3 /* cjkfont, t9en, t9ru */
 struct fw89_store_pin {
 	const char *library;
 	const char *const *names;
@@ -71,15 +71,28 @@ void fw89_store_space(uint32_t *free_bytes, uint32_t *total);
 /* Installs an .elf (one module) or a .pkg89 (a zip of modules and share/ files, one bundle named
  * after the file). 0 or a negative errno, with a line for the user in WHY either way. */
 int fw89_store_install(const char *path, char *why, size_t len);
-/* Uninstalls NAME (and its bundle's libraries nothing else uses), or a bundle's files. */
+/* Uninstalls package NAME ("NAME.pkg89", or a bare NAME a package has: its modules, its libraries
+ * no other package uses, its files), else module NAME ("NAME.elf": with an app or a program go
+ * its bundle's libraries nothing else uses). */
 int fw89_store_uninstall(const char *name, char *why, size_t len);
 
 /*
  * The two calls above keep the store, in the caller's thread, for as long as the flash takes:
- * about a second per erase block on the phone. The UI runs them as a job instead, on a thread of
- * its own below the UI's and the services' priority, and shows its progress. While a job runs,
- * the other calls answer at once as if nothing were installed (count 0, -ENOENT, -EBUSY for a
- * program or /app), so that no thread waits for the flash.
+ * about a second per erase block on the phone, and refuse while any installed module is open
+ * ("Close X first"): a write may move any module's code. The UI runs them as a job instead, on a
+ * thread of its own below the UI's and the services' priority, and shows its progress. While a
+ * job runs, the other calls answer at once as if nothing were installed (count 0, -ENOENT, -EBUSY
+ * for a program or /app), so that no thread waits for the flash.
+ *
+ * A job first closes every installed app and program that runs (D111, owner 2026-12-19): an app
+ * as the switcher closes it, a console program as Ctrl-C stops it, then it waits up to 10 s for
+ * them to be unloaded ("Couldn't close X" and nothing written if one isn't). FW89's own apps are
+ * not installed and are never closed. Then what in the image still holds an installed library is
+ * stopped (owner, the same day): music through the codecs package where it is (mediad keeps the
+ * queue and the position), a MIDlet; one that doesn't let go in 10 s is reported as an app is.
+ * Not closed: an app that started the job with fw89_store_run and that the job removes or
+ * replaces ("Close X first"). A confirmation of a write says so with fw89_store_close_note; the
+ * terminal names what it closed and stopped (fw89_store_job_closed).
  */
 enum fw89_store_job_kind { FW89_STORE_JOB_INSTALL, FW89_STORE_JOB_UNINSTALL, FW89_STORE_JOB_RELINK };
 /* Starts a job on PATH (an install) or NAME (an uninstall): 0, -EBUSY while another runs, or
@@ -90,6 +103,13 @@ int fw89_store_job_start(int kind, const char *arg);
 int fw89_store_job_get(char *name, size_t nlen, unsigned *percent, const char **step);
 /* Collects an ended job: its result, and the line for the user in WHY. -EBUSY while it runs. */
 int fw89_store_job_end(int *ret, char *why, size_t len);
+/* After fw89_store_job_end: the line naming the apps and programs the job closed and what it
+ * stopped ("Closed X, Y; stopped music"), "" for none; how many. */
+unsigned fw89_store_job_closed(char *line, size_t len);
+/* The line for a confirmation of an install or uninstall: the installed apps and programs that run
+ * now, by name, and what holds an installed library (music), which it will close or stop, or a
+ * general line while none runs; how many. */
+unsigned fw89_store_close_note(char *text, size_t len);
 /* Runs a job with a progress dialog on S: the package's name and a bar. Then DONE(S, ret, why),
  * or only a toast if the user closed the dialog meanwhile. Call from the UI thread. 0, or why it
  * didn't start (a toast says it). */

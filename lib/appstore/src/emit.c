@@ -585,13 +585,29 @@ static const struct appstore_module *head_of(const struct appstore *s, const cha
 	return first;
 }
 
-bool appstore_pkg_head(const struct appstore *s, const struct appstore_module *m) {
-	if (m->kind == APPSTORE_RESOURCES || head_of(s, m->bundle) != m)
-		return false;
-	unsigned n = 0;
-	for (unsigned i = 0; i < appstore_count(s); i++)
-		n += same_bundle(appstore_at(s, i), m->bundle);
-	return n > 1;
+/* Whether live record I is its package's first (the lowest sequence number of the bundle). */
+static bool package_first(const struct appstore *s, unsigned i) {
+	for (unsigned j = 0; j < s->n; j++)
+		if (s->live[j] && s->rec[j].seq < s->rec[i].seq &&
+		        !strcmp(s->rec[j].bundle, s->rec[i].bundle))
+			return false;
+	return true;
+}
+
+const char *appstore_package_at(const struct appstore *s, unsigned index) {
+	bool first[APPSTORE_MAX];
+	for (unsigned i = 0; i < s->n; i++)
+		first[i] = s->live[i] && package_first(s, i);
+	for (unsigned i = 0; i < s->n; i++) {
+		if (!first[i])
+			continue;
+		unsigned before = 0;
+		for (unsigned j = 0; j < s->n; j++)
+			before += first[j] && s->rec[j].seq < s->rec[i].seq;
+		if (before == index)
+			return s->rec[i].bundle;
+	}
+	return NULL;
 }
 
 /* The zip's members: 0 the manifest, 1..nmod the modules, then the files. */
@@ -660,10 +676,15 @@ static uint32_t member(const struct appstore *s, const struct appstore_pkg *p, u
 	return len;
 }
 
-int appstore_pkg_open(const struct appstore *s, const struct appstore_module *m,
-        struct appstore_pkg *p) {
+int appstore_pkg_open(const struct appstore *s, const char *bundle, struct appstore_pkg *p) {
 	memset(p, 0, sizeof(*p));
-	snprintf(p->bundle, sizeof(p->bundle), "%s", m->bundle);
+	const struct appstore_module *m = head_of(s, bundle);
+	for (unsigned i = 0; i < appstore_count(s) && !m; i++)
+		if (appstore_at(s, i)->kind == APPSTORE_RESOURCES && same_bundle(appstore_at(s, i), bundle))
+			m = appstore_at(s, i);
+	if (!m)
+		return -ENOENT;
+	snprintf(p->bundle, sizeof(p->bundle), "%s", bundle);
 	snprintf(p->version, sizeof(p->version), "%s", m->version);
 	for (unsigned i = 0; i < appstore_count(s); i++) {
 		const struct appstore_module *r = appstore_at(s, i);

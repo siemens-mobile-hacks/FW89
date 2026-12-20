@@ -4,9 +4,12 @@
  * 2 320x240 (default), 3 160x120, 4 240x320) with the CIF's and the sensor's registers, to
  * /card/fw89var/camera/ (or /data/fw89var/camera/ without a card); third_party/siecamera's
  * tools/siecamera_raw.py renders it. Works while the Camera is open.
- * "fw89 camera-bench": encode time of every still size from a synthetic frame, no camera needed.
+ * "fw89 camera-bench": encode time of every still size from a synthetic frame, and of a video GOP
+ * (MPEG-4 Part 2 at 320x240 from a panning synthetic scene, D140) and of AAC-LC sound, no camera
+ * needed.
  */
 #include <errno.h>
+#include <stdbool.h>
 #include <fcntl.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -15,6 +18,7 @@
 #include <time.h>
 #include <unistd.h>
 
+#include <audiod/aacenc.h>
 #include <siecamera.h>
 #include <platform/camera.h>
 #include <platform/paths.h>
@@ -104,6 +108,112 @@ static void synthetic(uint8_t *buf, unsigned w, unsigned h) {
 	}
 }
 
+/* A textured scene at (x, y): luma, and chroma (c 0 Cb, 1 Cr) at half resolution. A box moves
+   over it when box_x is not negative. */
+static uint8_t scene_luma(int x, int y, int box_x) {
+	if (box_x >= 0 && x >= box_x && x < box_x + 64 && y >= 88 && y < 152)
+		return (uint8_t)(200 - ((x - box_x) ^ (y - 88)) % 48);
+	return (uint8_t)(64 + (x * 3 + y * 2) % 96 + ((x / 8 ^ y / 8) & 1) * 40);
+}
+
+static uint8_t scene_chroma(int x, int y, unsigned c) {
+	return (uint8_t)(c ? 128 + (y % 64) - 32 : 128 + (x % 80) - 40);
+}
+
+/* The scene in the CIF's format 2, panned by pan pels, with the box at box_x. */
+static void scene(uint8_t *buf, unsigned w, unsigned h, int pan, int box_x) {
+	for (unsigned p = 0; p < h / 2; p++) {
+		uint8_t *row = buf + (size_t)p * 3 * w;
+		int y = 2 * (int)p;
+		for (unsigned x = 0; x < w; x++)
+			row[x] = scene_luma((int)x + pan, y, box_x);
+		for (unsigned x = 0; x < w; x += 32) {
+			uint8_t *g = row + w + 2 * x;
+			for (unsigned i = 0; i < 16; i++) {
+				g[i] = scene_luma((int)(x + i) + pan, y + 1, box_x);
+				g[16 + i] = scene_chroma((int)(x / 2 + i) + pan / 2, (int)p, 0);
+				g[32 + i] = scene_luma((int)(x + 16 + i) + pan, y + 1, box_x);
+				g[48 + i] = scene_chroma((int)(x / 2 + i) + pan / 2, (int)p, 1);
+			}
+		}
+	}
+}
+
+/* One GOP of 320x240 video at qp, I-VOP then P-VOPs: the whole scene panning 3 pels a frame
+   (pan), or a still scene with a box crossing it at 4 pels a frame. */
+static int bench_video(uint8_t *frame, unsigned qp, bool pan) {
+	const unsigned w = 320, h = 240, frames = 15;
+	size_t work_size = siecamera_m4v_work(w, h, w), cap = 64 * 1024;
+	void *work = malloc(work_size);
+	uint8_t *out = malloc(cap);
+	int ret = work && out ? siecamera_m4v_init(work, w, h, w) : -ENOMEM;
+	uint64_t key_us = 0, p_us = 0, p_worst = 0;
+	unsigned long key_bytes = 0, p_bytes = 0;
+	for (unsigned i = 0; !ret && i < frames; i++) {
+		scene(frame, w, h, pan ? 3 * (int)i : 0, pan ? -1 : 40 + 4 * (int)i);
+		struct siecamera_image im = {{frame, w, h, false}, false, 0, 0, w, h};
+		uint64_t start = now_us();
+		long n = siecamera_m4v_vop(work, &im, i * 1000 / 15, i == 0, qp, out, cap, NULL);
+		uint64_t t = now_us() - start;
+		if (n < 0) {
+			ret = (int)n;
+			break;
+		}
+		if (i == 0) {
+			key_us = t;
+			key_bytes = (unsigned long)n;
+		} else {
+			p_us += t;
+			p_bytes += (unsigned long)n;
+			p_worst = t > p_worst ? t : p_worst;
+		}
+	}
+	if (!ret)
+		printf("camera-bench: video 320x240 %s qp %u: I-VOP %lu ms %lu bytes, P-VOP %lu ms "
+		       "(worst %lu) %lu bytes, work %lu\n",
+		        pan ? "pan" : "object", qp, (unsigned long)(key_us / 1000), key_bytes,
+		        (unsigned long)(p_us / 1000 / (frames - 1)), (unsigned long)(p_worst / 1000),
+		        p_bytes / (frames - 1), (unsigned long)work_size);
+	free(work);
+	free(out);
+	return ret;
+}
+
+/* Two seconds of a 1 kHz tone at rate, mono, as AAC-LC at bitrate. */
+static int bench_audio(unsigned rate, unsigned bitrate) {
+	struct aacenc *e = aacenc_open(rate, 1, bitrate);
+	int16_t *pcm = malloc(2 * AACENC_FRAME);
+	uint8_t *out = malloc(AACENC_FRAME_MAX);
+	int ret = e && pcm && out ? 0 : -ENOMEM;
+	unsigned frames = 2 * rate / AACENC_FRAME, phase = 0;
+	unsigned long bytes = 0;
+	uint64_t us = 0;
+	static const int16_t sine8[8] = {0, 5792, 8191, 5792, 0, -5792, -8191, -5792};
+	for (unsigned f = 0; !ret && f < frames; f++) {
+		for (unsigned i = 0; i < AACENC_FRAME; i++, phase += 8000)
+			pcm[i] = sine8[(phase / rate) & 7];
+		uint64_t start = now_us();
+		long n = aacenc_frame(e, pcm, out, AACENC_FRAME_MAX);
+		us += now_us() - start;
+		if (n < 0)
+			ret = (int)n;
+		else
+			bytes += (unsigned long)n;
+	}
+	if (!ret) {
+		unsigned long frame_ms = AACENC_FRAME * 1000ul / rate;
+		printf("camera-bench: AAC-LC %u Hz mono %u bit/s: %lu.%lu ms a %lu ms frame (%lu %% CPU), "
+		       "%lu bytes/s\n",
+		        rate, bitrate, (unsigned long)(us / frames / 1000),
+		        (unsigned long)(us / frames % 1000 / 100), frame_ms,
+		        (unsigned long)(us / frames / 10 / frame_ms), bytes * rate / AACENC_FRAME / frames);
+	}
+	aacenc_close(e);
+	free(pcm);
+	free(out);
+	return ret;
+}
+
 static int bench_cmd(int argc, char *argv[]) {
 	(void)argc;
 	(void)argv;
@@ -144,6 +254,13 @@ static int bench_cmd(int argc, char *argv[]) {
 		        (unsigned long)bytes, (unsigned long)work_size, (unsigned long)(bmp / 1000),
 		        (unsigned long)siecamera_frame_bytes(&g));
 	}
+	for (unsigned qp = 6; !ret && qp <= 12; qp += 6)
+		for (unsigned pan = 0; !ret && pan < 2; pan++)
+			ret = bench_video(frame, qp, pan);
+	if (!ret)
+		ret = bench_audio(8000, 16000);
+	if (!ret)
+		ret = bench_audio(16000, 24000);
 	free(frame);
 	printf("camera-bench: %s\n", ret ? "FAIL" : "PASS");
 	return ret;

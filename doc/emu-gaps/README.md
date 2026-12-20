@@ -38,6 +38,7 @@ added three.
 
 | File | Phones | Gap |
 |---|---|---|
+| [2026-12-19-bluemoon-controller.md](2026-12-19-bluemoon-controller.md) | SGOLD BlueMoon boards | The PMB8761 HCI and PCM endpoint is absent |
 | [2026-12-19-irda-optical-link.md](2026-12-19-irda-optical-link.md) | s75, populated IrDA boards | USART1 SIR has no optical transceiver or peer endpoint |
 | [2026-12-18-bright-6pla-lna-code-1.md](2026-12-18-bright-6pla-lna-code-1.md) | e71 | The Bright 6PLA model gives gain code 1 the lowest gain, where the stock orders it between codes 2 and 0; FW89 never sends it |
 | [2026-12-17-nor-wait-states-not-modelled.md](2026-12-17-nor-wait-states-not-modelled.md) | s66, all | Memory timing charges a flash line fill the same on the slowest asynchronous alias as in burst mode: a NOR timing problem can't be seen or its fix measured |
@@ -88,12 +89,12 @@ added three.
 | [2026-12-10-s68-flash-second-die.md](2026-12-10-s68-flash-second-die.md) | s68 | The S68 is modelled with one 64 MiB flash chip on CS0; the owner's S68 has two 32 MiB dies, CS0 and CS2 (confirmed on hardware) |
 | [2026-12-14-el71-flash-chip-intel.md](2026-12-14-el71-flash-chip-intel.md) | el71 | The emulated EL71 always has the ST 0020:8819 flash; the owner's has the Intel 0089:887E, which no emulated run covers |
 | [2026-12-14-m18-rewrite-of-programmed-a-half.md](2026-12-14-m18-rewrite-of-programmed-a-half.md) | e71, el71, s68 | A buffered program over an A half that already holds data completes at once; on the tester's E71 it timed out and left FFS_0 read only |
-| [2026-12-15-s75-s68-no-brf6150.md](2026-12-15-s75-s68-no-brf6150.md) | s75, s68 | The S75 and S68 stocks never start Bluetooth in the emulator, so there is no stock start to trace (both boards have the BRF6150 since 2026-12-14) |
 | [2026-12-17-sgold-s29ws256n-autoselect.md](2026-12-17-sgold-s29ws256n-autoselect.md) | s66 | S66v34 stops at its AMD autoselect with the S29WS256N, where the C75 stock runs (maybe the stock)|
 | [2026-12-18-host-serial-speed-not-modelled.md](2026-12-18-host-serial-speed-not-modelled.md) | all | The host side of the serial port has no speed: a host and phone at different speeds still talk, and autobauding always finds 115200 |
 | [2026-12-18-usart-rx-request-only-on-arrival.md](2026-12-18-usart-rx-request-only-on-arrival.md) | cx70 (SGOLD stocks) | RX requests come only when a byte arrives; the stock's one-byte handler, taken late, leaves bytes in the FIFO and its answers lag a line at fixed speeds |
 | [2026-12-18-s65-s66-stock-data-abort.md](2026-12-18-s65-s66-stock-data-abort.md) | s65, s66 | The S65 and S66 stocks stop with a data abort (A0825598 / A08255B4) about 10 s after start |
 | [2026-12-19-camera-cif.md](2026-12-19-camera-cif.md) | el71 | CIF ID reads zero and capture cannot start |
+| [2026-12-19-builtin-cell-no-neighbours.md](2026-12-19-builtin-cell-no-neighbours.md) | all | The built-in cell's SI2 lists no neighbours, so the idle rotation's neighbour rounds never run |
 
 ## Fixed upstream
 
@@ -113,6 +114,7 @@ pmb887x-emu one that first carries the fix, with the qemu or bsp commit in brack
 - `2026-12-06-builtin-cell-large-llc-frames.md`: the built-in cell dropped uplink LLC frames over 251 bytes and accepted N201-U 1520; afab95887a (qemu 1ca9080373)
 - `2026-12-11-cell-uplink-assignment-to-unassigned-tfi.md`: the built-in cell addressed an uplink assignment by an unconfirmed downlink TFI; afab95887a (qemu 1ca9080373)
 - `2026-12-10-cell-pacch-assignment-after-ccch-access.md`: the built-in cell sent a downlink assignment on the PACCH after a CCCH access; afab95887a (qemu 1ca9080373)
+- [2026-12-15-s75-s68-no-brf6150.md](2026-12-15-s75-s68-no-brf6150.md) — BRF6150 board connections fixed in 85fefaa169 (BSP 82abae2). Stock menu activation and SDP verified on 902ba35e62.
 - `2026-12-15-e71-no-brf6150.md`: `siemens-e71` had no BRF6150; 85fefaa169 (bsp 82abae2)
 - `2026-12-06-battery-adc-fixed.md`: the battery and analog inputs couldn't change while the phone ran; 2f6ddc8e2e (qemu 8f5e126e3e, bsp 43e8e23)
 - `2026-12-06-el71-board-names.md`: EL71 slider switch and key names swapped, DIF_HD without EXTI7; 93f5cf02ef and bc725c42ac (bsp 8bf8f31, ed6d39f, 7500e76)

@@ -187,6 +187,31 @@ void mt_next_lang(struct mt *m) {
 	m->before_digits = MT_SENTENCE;
 }
 
+bool mt_replace_word(struct mt *m, unsigned previous, const char *word) {
+	if (previous > m->cur)
+		return false;
+	unsigned len = tx_utf8_length(word);
+	size_t at = mt_offset(m, m->cur - previous), end = mt_offset(m, m->cur);
+	size_t suffix = strlen(m->text + end);
+	if (m->len - previous + len > m->max || at + strlen(word) + suffix >= sizeof(m->text))
+		return false;
+	mt_commit(m);
+	m->cur -= previous;
+	bool first = m->mode == MT_SENTENCE && sentence_start(m);
+	memmove(m->text + at + strlen(word), m->text + end, suffix + 1);
+	/* RU/EN uppercase code points have the same encoded length. */
+	while (*word) {
+		uint32_t cp = tx_utf8_next(&word);
+		if (first || m->mode == MT_UPPER)
+			cp = mt_upper(cp);
+		at += tx_utf8_encode(cp, m->text + at);
+		first = false;
+	}
+	m->cur += len;
+	m->len = m->len - previous + len;
+	return true;
+}
+
 bool mt_insert(struct mt *m, const char *s) {
 	mt_commit(m);
 	unsigned len = m->len;
@@ -244,4 +269,20 @@ const char *mt_mode_label(const struct mt *m) {
 const char *mt_lang_label(enum mt_lang lang) {
 	static const char *const labels[MT_LANG_COUNT] = {[MT_EN] = "EN", [MT_RU] = "RU"};
 	return labels[lang];
+}
+
+bool mt_replace_range(struct mt *m, unsigned first, unsigned last, const char *text) {
+	if (first > last || last > m->len || m->fat)
+		return false;
+	size_t start = mt_offset(m, first), end = mt_offset(m, last);
+	size_t bytes = strlen(text), chars = tx_utf8_length(text);
+	if (strlen(m->text) - (end - start) + bytes >= sizeof(m->text) ||
+	        m->len - (last - first) + chars > m->max)
+		return false;
+	mt_commit(m);
+	memmove(m->text + start + bytes, m->text + end, strlen(m->text + end) + 1);
+	memcpy(m->text + start, text, bytes);
+	m->len = m->len - (last - first) + chars;
+	m->cur = first + chars;
+	return true;
 }

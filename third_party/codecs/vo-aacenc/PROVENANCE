@@ -1,0 +1,14 @@
+vo-aacenc: the VisualOn AAC-LC encoder, fixed point (from Android's stagefright codecs)
+
+Upstream:  https://github.com/mstorsjo/vo-aacenc
+Revision:  commit a277487e051e92e99a532294eed3c673f4d879f2 (v0.1.3 and 11 commits)
+License:   Apache-2.0 (LICENSE is upstream's COPYING); NOTICE as upstream
+
+Imported:  COPYING (as LICENSE), NOTICE, README, ChangeLog, common/include/, common/cmnMemory.c,
+           aacenc/basic_op/, aacenc/inc/, aacenc/src/ with asm/ARMV5E/
+Left out:  aacenc/src/asm/ARMV7/ (NEON), the aac-enc example and its WAV reader, autotools
+           files, common/Android.mk and Config.mk.
+Changes:   none.
+
+Build:     third_party/codecs/CMakeLists.txt (fw89_codec_voaacenc), upstream's Makefile.am file
+           list; on ARM with ARMV5E ARM_INASM ARMV5_INASM and the ARMv5E assembly.

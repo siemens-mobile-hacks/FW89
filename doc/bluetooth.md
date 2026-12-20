@@ -1,17 +1,16 @@
 # Bluetooth on the EL71, E71, S75 and S68
 
-Since 2026-12-15 the service also runs on the S75 and S68, which have the EL71's BRF6150 and
-wiring ([hw/bluetooth.md](hw/bluetooth.md), "The S75 and S68"); there it is unverified: the
-emulator has no controller for them, their stock's start was never traced, and no hardware run
-was made. The native pmb887x-emu has an EL71 BRF6150 model. Use the native emulator at
-`b843c39334` (QEMU `650b85d36e`) or a compatible newer version. The web
-emulator at `21350ae` lacks that model. Physical operation is verified on
-the owner's EL71 (2026-12-15). The E71 has the same controller and wiring
-([hw/board-e71.md](hw/board-e71.md#bluetooth)) and shows the same controls
-since 2026-12-15; it is unverified on hardware, and the emulator's E71 board
-has no controller model. Each start logs `bluetooth: controller ready …` or
-`bluetooth: start failed … step=… error=…` in `dmesg.log`
-([hw/bluetooth.md](hw/bluetooth.md#diagnostics)).
+FW89 uses the BRF6150 and USART1 on these four boards. Physical operation is
+verified on the owner's EL71 (2026-12-15). Physical FW89 testing on E71, S75
+and S68 is pending. The native pmb887x-emu at `902ba35e62` models the
+BRF6150 on all four and completes each stock startup. Stock EL71 and E71
+start during boot. S75 and S68 start when enabled from Connectivity.
+Each FW89 start logs `bluetooth: controller ready …` or `bluetooth: start
+failed … step=… error=…` in `dmesg.log`.
+
+See [the stock Bluetooth guide](hw/bluetooth-stock.md) for controller setup,
+power management, board differences, and the live SDP comparison. See
+[the FW89 UART driver notes](hw/bluetooth.md) for the current implementation.
 
 ## Reproduce with virtual devices
 

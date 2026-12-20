@@ -8,8 +8,9 @@
  * The store mounts at the first call (fw89_store_start at the UI's start): a core whose exports
  * moved (core_id) relinks every module then, before anything runs.
  *
- * Writing the apps area busies a read-while-write partition: nothing installed may run from it
- * meanwhile, so the store writes only while no installed module is open.
+ * Writing the apps area busies a read-while-write partition, and a write may move any record:
+ * nothing installed may run from it meanwhile, so the store writes only while no installed module
+ * is open. A job closes every installed app and program that runs first (D111, owner 2026-12-19).
  *
  * The UI installs and uninstalls as jobs (fw89_store_job_start): a thread at JOB_PRIORITY, below
  * the UI and powerd, does the work while the store's other calls answer "busy" at once. On the
@@ -46,6 +47,19 @@
 #include <fw89/version.h>
 
 #include "module.h"
+#include "sdk_port.h"
+
+/* The app that started the store job (fw89_store_run): refused, not closed, when the job removes
+ * or replaces it. */
+static char g_keep[32];
+
+/* fw89_store_run's job (below): its screen, NULL once the user closed the dialog or its app went. */
+static struct {
+	fw89_screen *s;
+	fw89_timer *poll;
+	unsigned shown;
+	void (*done)(fw89_screen *s, int ret, const char *why);
+} g_run;
 
 #ifdef __NuttX__
 #include <malloc.h>
@@ -55,11 +69,38 @@
 #include <platform/cpu.h>
 #include <platform/memprot.h>
 
+#include <fw89/audio.h>
+#include <fw89/java.h>
+
 #include "appstore/appstore.h"
 #include "audiod/decoder.h"
+#include "bus/bus.h"
+#include "mediad/msg.h"
 #include "java/java.h"
 #include "exports.h"
 #include "video/video.h"
+
+/* For the user: an installed app's own title (fw89_app_at), else NAME. UI thread. */
+static const char *shown_name(const char *name) {
+	const struct fw89_app_def *def;
+	for (unsigned i = 0; (def = fw89_app_at(i)) != NULL; i++)
+		if (def->id && def->name && !strcmp(def->id, name))
+			return fw89_tr(def->name);
+	return name;
+}
+
+/* NAMES (N of them, each SIZE bytes apart) as "A, B, C" in OUT, each as shown_name has it if
+ * SHOWN. UI thread. */
+static void name_list(const char *names, unsigned n, size_t size, bool shown, char *out, size_t len) {
+	size_t o = 0;
+	if (len)
+		out[0] = 0;
+	for (unsigned i = 0; i < n && o + 1 < len; i++) {
+		const char *name = names + i * size;
+		int w = snprintf(out + o, len - o, "%s%s", i ? ", " : "", shown ? shown_name(name) : name);
+		o += w > 0 ? (size_t)w : 0;
+	}
+}
 
 #define WINDOW_HALF ((MEMPROT_WINDOW_END - MEMPROT_WINDOW_START) / 2)
 #define MAPS        32
@@ -474,7 +515,7 @@ static bool listed_in(const struct appstore_module *m, const char *dir) {
 	return false;
 }
 
-/* A package as /app gives it to read (appstore_elf_open): a module's .elf, a bundle's .pkg89. */
+/* A file /app makes when it is read: a module's .elf (appstore_elf_open) or a package's .pkg89. */
 struct made {
 	bool pkg;
 	uint32_t size;
@@ -486,14 +527,14 @@ struct made {
 
 static struct made g_made; /* for the sizes /app lists, the store held */
 
-static int made_open(const struct appstore_module *m, bool pkg, struct made *d) {
-	d->pkg = pkg;
-	int ret = pkg ? appstore_pkg_open(&g_s, m, &d->u.p) : appstore_elf_open(&g_s, m, &d->u.e);
-	d->size = ret ? 0 : pkg ? d->u.p.size : d->u.e.size;
+static int made_open(const struct appstore_module *m, const char *bundle, struct made *d) {
+	d->pkg = !m;
+	int ret = m ? appstore_elf_open(&g_s, m, &d->u.e) : appstore_pkg_open(&g_s, bundle, &d->u.p);
+	d->size = ret ? 0 : d->pkg ? d->u.p.size : d->u.e.size;
 	return ret;
 }
 
-/* Up to the extension of NAME ("music.elf"): NAME itself when it has neither. */
+/* Up to the extension of NAME ("music.elf", "video.pkg89"): NAME itself when it has neither. */
 static const char *bare_name(const char *name, char *buf, size_t len) {
 	const char *dot = strrchr(name, '.');
 	if (!dot || (strcmp(dot, ".elf") && strcmp(dot, ".pkg89")) || (size_t)(dot - name) >= len)
@@ -503,17 +544,29 @@ static const char *bare_name(const char *name, char *buf, size_t len) {
 	return buf;
 }
 
-/* The module FILE ("music.elf", "video.pkg89") is made from, *PKG whether it is a .pkg89. */
-static const struct appstore_module *made_module(const char *file, bool *pkg) {
-	char buf[APPSTORE_NAME_MAX + 1];
-	const char *name = bare_name(file, buf, sizeof(buf));
-	if (name == file)
-		return NULL;
-	const struct appstore_module *m = appstore_find(&g_s, name);
-	*pkg = !strcmp(strrchr(file, '.'), ".pkg89");
-	if (!m || m->kind == FW89_STORE_FILES || appstore_pkg_head(&g_s, m) != *pkg)
-		return NULL;
-	return m;
+/* What the file at PATH ("bin/music.elf", "packages/video.pkg89") is made from: a module
+ * (*M) or a package (*M NULL, its name in BUNDLE). */
+static bool made_from(const char *path, const struct appstore_module **m, char *bundle) {
+	const char *slash = strchr(path, '/'), *dot = strrchr(path, '.');
+	if (!slash || !dot || dot < slash || strchr(slash + 1, '/') ||
+	        (size_t)(dot - slash - 1) > APPSTORE_NAME_MAX)
+		return false;
+	memcpy(bundle, slash + 1, (size_t)(dot - slash - 1));
+	bundle[dot - slash - 1] = 0;
+	*m = NULL;
+	if (!strncmp(path, "packages/", 9) && !strcmp(dot, ".pkg89")) {
+		for (unsigned i = 0; i < g_s.n; i++)
+			if (g_s.live[i] && !strcmp(g_s.rec[i].bundle, bundle))
+				return true;
+		return false;
+	}
+	char dir[4];
+	if (slash - path != 3 || strcmp(dot, ".elf"))
+		return false;
+	memcpy(dir, path, 3);
+	dir[3] = 0;
+	*m = appstore_find(&g_s, bundle);
+	return *m && listed_in(*m, dir);
 }
 
 static int fs_list(const char *dir, unsigned index, struct appfs_entry *out) {
@@ -537,6 +590,14 @@ static int fs_list(const char *dir, unsigned index, struct appfs_entry *out) {
 		out->data = bytes;
 		return 0;
 	}
+	if (!strcmp(dir, "packages")) {
+		const char *bundle = appstore_package_at(&g_s, index);
+		if (!bundle)
+			return -ENOENT;
+		snprintf(out->name, sizeof(out->name), "%s.pkg89", bundle);
+		out->size = made_open(NULL, bundle, &g_made) ? 0 : g_made.size;
+		return 0;
+	}
 	unsigned k = 0;
 	for (unsigned i = 0; i < appstore_count(&g_s); i++) {
 		const struct appstore_module *m = appstore_at(&g_s, i);
@@ -546,9 +607,8 @@ static int fs_list(const char *dir, unsigned index, struct appfs_entry *out) {
 		if (out->dir) {
 			snprintf(out->name, sizeof(out->name), "%s", m->name);
 		} else {
-			bool pkg = appstore_pkg_head(&g_s, m);
-			snprintf(out->name, sizeof(out->name), "%s%s", m->name, pkg ? ".pkg89" : ".elf");
-			out->size = made_open(m, pkg, &g_made) ? 0 : g_made.size;
+			snprintf(out->name, sizeof(out->name), "%s.elf", m->name);
+			out->size = made_open(m, NULL, &g_made) ? 0 : g_made.size;
 		}
 		return 0;
 	}
@@ -575,20 +635,12 @@ static int fs_lookup(const char *path, struct appfs_entry *out) {
 		out->data = bytes;
 		return 0;
 	}
-	const char *slash = strchr(path, '/');
-	if (!slash)
+	const struct appstore_module *m;
+	char bundle[APPSTORE_NAME_MAX + 1];
+	if (!made_from(path, &m, bundle))
 		return -ENOENT;
-	char dir[8];
-	if ((size_t)(slash - path) >= sizeof(dir))
-		return -ENOENT;
-	memcpy(dir, path, (size_t)(slash - path));
-	dir[slash - path] = 0;
-	bool pkg;
-	const struct appstore_module *m = made_module(slash + 1, &pkg);
-	if (!m || !listed_in(m, dir))
-		return -ENOENT;
-	snprintf(out->name, sizeof(out->name), "%s", slash + 1);
-	out->size = made_open(m, pkg, &g_made) ? 0 : g_made.size;
+	snprintf(out->name, sizeof(out->name), "%s", strrchr(path, '/') + 1);
+	out->size = made_open(m, bundle, &g_made) ? 0 : g_made.size;
 	return 0;
 }
 
@@ -596,23 +648,23 @@ static int fs_lookup(const char *path, struct appfs_entry *out) {
  * file is made again (it must come out the same size) when its records have moved meanwhile. A
  * .pkg89's CRCs are summed first, a part at a time. */
 static int fs_read(const char *path, void **state, uint32_t off, void *buf, uint32_t len) {
-	const char *file = strrchr(path, '/');
 	struct made *d = *state;
 	if (!d && !(d = *state = calloc(1, sizeof(*d))))
 		return -ENOMEM;
 	for (;;) {
 		if (!enter())
 			return -EBUSY;
-		bool pkg;
-		const struct appstore_module *m = g_ok ? made_module(file ? file + 1 : path, &pkg) : NULL;
-		if (!m || (d->size && d->pkg != pkg)) {
+		const struct appstore_module *m;
+		char bundle[APPSTORE_NAME_MAX + 1];
+		if (!g_ok || !made_from(path, &m, bundle) || (d->size && d->pkg != !m)) {
 			unlock();
 			return -EIO;
 		}
+		bool pkg = !m;
 		if (!d->size || !(pkg ? appstore_pkg_check(&g_s, &d->u.p)
 		                      : appstore_elf_check(&g_s, &d->u.e, m->name))) {
 			uint32_t was = d->size;
-			int ret = made_open(m, pkg, d);
+			int ret = made_open(m, bundle, d);
 			if (ret || (was && d->size != was)) {
 				d->size = 0;
 				unlock();
@@ -811,9 +863,29 @@ static bool mounted(void) {
 	return true;
 }
 
+/* Installed libraries the image itself holds (core_library_open), by what holds them: a store
+ * job stops that after closing the apps (D111, owner 2026-12-19: "just stop the music"). */
+enum { HOLD_AUDIO, HOLD_VIDEO, HOLD_JAVA, HOLDS };
+static const char *const g_hold_keys[HOLDS] = {"store.stop_audio", "store.stop_video",
+        "store.stop_java"};
+#define HELD_MAX 8
+static struct {
+	const void *m;
+	int by;
+} g_held[HELD_MAX];
+
+/* What holds an installed library now: a mask of 1 << HOLD_*. Store held. */
+static unsigned held_by(void) {
+	unsigned mask = 0;
+	for (unsigned i = 0; i < HELD_MAX; i++)
+		if (g_held[i].m)
+			mask |= 1u << g_held[i].by;
+	return mask;
+}
+
 /* A library the core itself calls (the video engine's FFmpeg, D111): opened as for a program,
  * which keeps the store from writing while it is in use, and its exports looked up by name. */
-static int core_library_open(const char *name, const char *const *names, unsigned n,
+static int core_library_open(int by, const char *name, const char *const *names, unsigned n,
         void **addrs, const void **handle) {
 	if (!enter())
 		return -EBUSY;
@@ -831,21 +903,48 @@ static int core_library_open(const char *name, const char *const *names, unsigne
 		} else
 			addrs[i] = (void *)(uintptr_t)addr;
 	}
-	if (!ret)
+	if (!ret) {
 		*handle = m;
+		for (unsigned i = 0; i < HELD_MAX; i++)
+			if (!g_held[i].m) {
+				g_held[i].m = m;
+				g_held[i].by = by;
+				break;
+			}
+	}
 	unlock();
 	return ret;
 }
 
 static void core_library_close(const void *handle) {
 	lock();
+	for (unsigned i = 0; i < HELD_MAX; i++)
+		if (g_held[i].m == handle) {
+			g_held[i].m = NULL;
+			break;
+		}
 	appstore_close(&g_s, handle);
 	unlock();
 }
 
-static const struct video_library_ops g_video_libs = {core_library_open, core_library_close};
-static const struct dec_library_ops g_dec_libs = {core_library_open, core_library_close};
-static const struct java_library_ops g_java_libs = {core_library_open, core_library_close};
+static int audio_library_open(const char *name, const char *const *names, unsigned n,
+        void **addrs, const void **handle) {
+	return core_library_open(HOLD_AUDIO, name, names, n, addrs, handle);
+}
+
+static int video_library_open(const char *name, const char *const *names, unsigned n,
+        void **addrs, const void **handle) {
+	return core_library_open(HOLD_VIDEO, name, names, n, addrs, handle);
+}
+
+static int java_library_open(const char *name, const char *const *names, unsigned n,
+        void **addrs, const void **handle) {
+	return core_library_open(HOLD_JAVA, name, names, n, addrs, handle);
+}
+
+static const struct video_library_ops g_video_libs = {video_library_open, core_library_close};
+static const struct dec_library_ops g_dec_libs = {audio_library_open, core_library_close};
+static const struct java_library_ops g_java_libs = {java_library_open, core_library_close};
 
 int fw89_store_start(void) {
 	uint32_t bytes;
@@ -1170,19 +1269,44 @@ int fw89_store_install(const char *path, char *why, size_t len) {
 	return ret;
 }
 
-int fw89_store_uninstall(const char *name, char *why, size_t len) {
+/* Whether some record is of package NAME. */
+static bool is_package(const char *name) {
+	for (unsigned i = 0; i < g_s.n; i++)
+		if (g_s.live[i] && !strcmp(g_s.rec[i].bundle, name))
+			return true;
+	return false;
+}
+
+/* ARG names a package ("NAME.pkg89", or a bare NAME that a package has) or else a module. */
+static bool names_package(const char *arg, const char *name) {
+	size_t n = strlen(arg);
+	if (n > 6 && !strcmp(arg + n - 6, ".pkg89"))
+		return true;
+	return !(n > 4 && !strcmp(arg + n - 4, ".elf")) && is_package(name);
+}
+
+int fw89_store_uninstall(const char *arg, char *why, size_t len) {
+	char buf[APPSTORE_NAME_MAX + 1];
+	const char *name = bare_name(arg, buf, sizeof(buf));
 	lock();
 	progress_start(0);
 	step_to(ST_REMOVE);
 	int ret = -EBUSY;
 	if (!refuse_writes(why, len)) {
 		char msg[160] = "";
-		ret = appstore_uninstall(&g_s, name, msg, sizeof(msg));
-		const char *key = !ret              ? "store.uninstalled"
-		                : ret == -ENOENT    ? "store.not_installed"
-		                : ret == -EBUSY     ? "store.lib_in_use"
-		                                    : "store.failed";
-		module_say(why, len, key, name, 0, msg);
+		bool pkg = names_package(arg, name);
+		ret = pkg ? appstore_uninstall_package(&g_s, name, msg, sizeof(msg))
+		          : appstore_uninstall(&g_s, name, msg, sizeof(msg));
+		const char *kept = pkg && !ret ? strstr(msg, ", but ") : NULL;
+		char lib[APPSTORE_NAME_MAX + 1] = "";
+		if (kept)
+			sscanf(kept + 6, "%31s", lib);
+		const char *key = kept && *lib     ? "store.uninstalled_kept"
+		                  : !ret           ? "store.uninstalled"
+		                  : ret == -ENOENT ? "store.not_installed"
+		                  : ret == -EBUSY  ? "store.lib_in_use"
+		                                   : "store.failed";
+		module_say(why, len, key, name, 0, kept && *lib ? lib : msg);
 		syslog(ret ? LOG_WARNING : LOG_INFO, "store: %s (%d)\n", why, ret);
 	}
 	step_to(-1);
@@ -1215,12 +1339,231 @@ static int relink_job(char *why, size_t len) {
 	return waiting ? -ENOEXEC : 0;
 }
 
+/* --- Closing what runs before a job writes (D111, owner 2026-12-19: "Do not refuse, just close
+ * it", then: close every running app, the install screen warns) ------------------------------- */
+
+#define CLOSE_MAX     16
+#define CLOSE_WAIT_MS 10000
+
+static struct {
+	char name[CLOSE_MAX][APPSTORE_NAME_MAX + 1];
+	unsigned n;
+	/* 1: the UI thread is to close them (fw89_store_job_get), 2: it did; 3: it is to stop what
+	 * holds a library (stop), 4: it did */
+	atomic_int phase;
+	char closed[CLOSE_MAX][48]; /* the last job's, as shown, for fw89_store_job_closed */
+	unsigned nclosed;
+	unsigned stop, stopped; /* masks of 1 << HOLD_*: to stop, and the last job stopped */
+} g_close;
+
+static void close_add(const char *name, size_t n) {
+	if (g_close.n == CLOSE_MAX || n > APPSTORE_NAME_MAX)
+		return;
+	snprintf(g_close.name[g_close.n++], APPSTORE_NAME_MAX + 1, "%.*s", (int)n, name);
+}
+
+/* The modules an install of PATH replaces: an .elf's manifest name, a .pkg89's .elf members. */
+static void close_install_names(const char *path) {
+	size_t len, n = strlen(path);
+	int err = 0;
+	uint8_t *f = read_file(path, PKG_MAX, &len, &err);
+	if (!f)
+		return;
+	if (n > 6 && !strcmp(path + n - 6, ".pkg89")) {
+		uint32_t eocd = 0;
+		for (size_t i = len >= 22 ? len - 22 : 0; i && i + 65558 >= len; i--)
+			if (rd32(f + i) == 0x06054b50) {
+				eocd = (uint32_t)i;
+				break;
+			}
+		uint32_t at = eocd ? rd32(f + eocd + 16) : 0, count = eocd ? rd16(f + eocd + 10) : 0;
+		for (uint32_t k = 0; k < count && at + 46 <= len; k++) {
+			uint32_t nl = rd16(f + at + 28), skip = 46 + nl + rd16(f + at + 30) + rd16(f + at + 32);
+			const char *nm = (const char *)f + at + 46;
+			if (at + 46 + nl <= len && nl > 4 && !memcmp(nm + nl - 4, ".elf", 4) &&
+			        !memchr(nm, '/', nl))
+				close_add(nm, nl - 4);
+			at += skip;
+		}
+	} else {
+		struct elfload *m = malloc(sizeof(*m));
+		const char *name =
+		        m && elfload_parse(m, f, len) >= 0 ? elfload_manifest(m, "name", 0) : NULL;
+		if (name)
+			close_add(name, strlen(name));
+		free(m);
+	}
+	free(f);
+}
+
+/* Whether the job removes or replaces module NAME. */
+static bool job_targets(const char *name) {
+	g_close.n = 0;
+	if (g_job.kind == FW89_STORE_JOB_UNINSTALL) {
+		char buf[APPSTORE_NAME_MAX + 1];
+		const char *arg = bare_name(g_job.arg, buf, sizeof(buf));
+		lock();
+		if (names_package(g_job.arg, arg)) {
+			for (unsigned i = 0; i < g_s.n; i++)
+				if (g_s.live[i] && g_s.rec[i].kind != FW89_STORE_FILES &&
+				        !strcmp(g_s.rec[i].bundle, arg))
+					close_add(g_s.rec[i].name, strlen(g_s.rec[i].name));
+		} else {
+			close_add(arg, strlen(arg));
+		}
+		unlock();
+	} else {
+		close_install_names(g_job.arg);
+	}
+	for (unsigned i = 0; i < g_close.n; i++)
+		if (!strcmp(g_close.name[i], name))
+			return true;
+	return false;
+}
+
+/* The apps and programs that run now, into g_close: how many. */
+static unsigned close_collect(void) {
+	const struct appstore_module *r[CLOSE_MAX];
+	g_close.n = 0;
+	lock();
+	unsigned n = mounted() ? appstore_running(&g_s, r, CLOSE_MAX) : 0;
+	for (unsigned i = 0; i < n && i < CLOSE_MAX; i++)
+		close_add(r[i]->name, strlen(r[i]->name));
+	unlock();
+	return g_close.n;
+}
+
+/* The open ones among them: the name of one, or NULL. */
+static const char *close_open(void) {
+	const char *open = NULL;
+	lock();
+	for (unsigned i = 0; i < g_close.n && !open; i++) {
+		const struct appstore_module *m = appstore_find(&g_s, g_close.name[i]);
+		if (m && m->opened > 0)
+			open = g_close.name[i];
+	}
+	unlock();
+	return open;
+}
+
+static unsigned holders(void) {
+	lock();
+	unsigned mask = held_by();
+	unlock();
+	return mask;
+}
+
+/* Has the UI thread stop what in the image still holds an installed library, and waits for it
+ * to let go: 0, or -EBUSY with why. */
+static int stop_holders(char *why, size_t len) {
+	unsigned mask = holders();
+	if (!mask)
+		return 0;
+	g_close.stop = mask;
+	syslog(LOG_INFO, "store: stopping %x for the job\n", mask);
+	atomic_store(&g_close.phase, 3);
+	uint32_t t0 = now_ms();
+	while ((mask = holders()) != 0 && now_ms() - t0 < CLOSE_WAIT_MS)
+		usleep(50 * 1000);
+	atomic_store(&g_close.phase, 0);
+	if (!mask)
+		return 0;
+	g_close.stopped &= ~mask;
+	unsigned k = 0;
+	while (!(mask & 1u << k))
+		k++;
+	module_say(why, len, "store.cant_close", fw89_tr(g_hold_keys[k]), 0, NULL);
+	syslog(LOG_WARNING, "store: %s\n", why);
+	return -EBUSY;
+}
+
+/* Has the UI thread close every installed app and program that runs, then stop what in the image
+ * still holds an installed library (playback, a MIDlet), and waits until they are unloaded: 0, or
+ * -EBUSY with why when one doesn't go in time, or the app that asked is one that the job removes
+ * or replaces. */
+static int close_targets(char *why, size_t len) {
+	g_close.nclosed = 0;
+	g_close.stopped = 0;
+	bool keep_runs = false;
+	if (g_keep[0]) {
+		lock();
+		const struct appstore_module *m = mounted() ? appstore_find(&g_s, g_keep) : NULL;
+		keep_runs = m && m->opened > 0;
+		unlock();
+	}
+	if (keep_runs && job_targets(g_keep)) {
+		module_say(why, len, "store.close_first", g_keep, 0, NULL);
+		return -EBUSY;
+	}
+	if (!close_collect())
+		return stop_holders(why, len);
+	syslog(LOG_INFO, "store: closing %u running for the job\n", g_close.n);
+	atomic_store(&g_close.phase, 1);
+	const char *open = close_open();
+	uint32_t t0 = now_ms();
+	while (open && now_ms() - t0 < CLOSE_WAIT_MS) {
+		usleep(50 * 1000);
+		open = atomic_load(&g_close.phase) == 2 ? close_open() : open;
+	}
+	atomic_store(&g_close.phase, 0);
+	if (open) {
+		unsigned k = 0;
+		lock();
+		for (unsigned i = 0; i < g_close.nclosed; i++) {
+			const struct appstore_module *m = appstore_find(&g_s, g_close.name[i]);
+			if (!m || m->opened <= 0)
+				memmove(g_close.closed[k++], g_close.closed[i], sizeof(g_close.closed[0]));
+		}
+		unlock();
+		g_close.nclosed = k;
+		module_say(why, len, "store.cant_close", open, 0, NULL);
+		syslog(LOG_WARNING, "store: %s\n", why);
+		return -EBUSY;
+	}
+	return stop_holders(why, len);
+}
+
+/* On the UI thread, from fw89_store_job_get: the closes close_targets asked for. The dialog of
+ * an app closed here goes with it: its job's result is then a toast. */
+static void close_now(void) {
+	if (atomic_load(&g_close.phase) == 3) {
+		if (g_close.stop & 1u << HOLD_AUDIO) {
+			struct fw89_playback p;
+			sdk_media_call(MEDIAD_REQ_STOP, NULL, NULL);
+			if (!fw89_audio_state(&p) && p.state != FW89_PLAY_STOPPED)
+				fw89_audio_stop();
+		}
+		if (g_close.stop & 1u << HOLD_JAVA)
+			fw89_java_stop();
+		g_close.stopped = g_close.stop;
+		atomic_store(&g_close.phase, 4);
+		return;
+	}
+	if (atomic_load(&g_close.phase) != 1)
+		return;
+	for (unsigned i = 0; i < g_close.n; i++) {
+		snprintf(g_close.closed[i], sizeof(g_close.closed[i]), "%s", shown_name(g_close.name[i]));
+		fw89_app *app = g_run.s ? fw89_screen_app(g_run.s) : NULL;
+		const struct fw89_app_def *def = app ? fw89_app_def(app) : NULL;
+		if (def && def->id && !strcmp(def->id, g_close.name[i]))
+			g_run.s = NULL;
+		sdk_ui_close_module(g_close.name[i]);
+		module_stop_named(g_close.name[i]);
+	}
+	g_close.nclosed = g_close.n;
+	atomic_store(&g_close.phase, 2);
+}
+
 static void *job_main(void *arg) {
 	(void)arg;
-	g_job.ret = g_job.kind == FW89_STORE_JOB_RELINK ? relink_job(g_job.why, sizeof(g_job.why))
-	            : g_job.kind == FW89_STORE_JOB_INSTALL
-	                    ? fw89_store_install(g_job.arg, g_job.why, sizeof(g_job.why))
-	                    : fw89_store_uninstall(g_job.arg, g_job.why, sizeof(g_job.why));
+	g_job.ret =
+	        g_job.kind == FW89_STORE_JOB_RELINK ? 0 : close_targets(g_job.why, sizeof(g_job.why));
+	if (!g_job.ret)
+		g_job.ret = g_job.kind == FW89_STORE_JOB_RELINK ? relink_job(g_job.why, sizeof(g_job.why))
+		            : g_job.kind == FW89_STORE_JOB_INSTALL
+		                    ? fw89_store_install(g_job.arg, g_job.why, sizeof(g_job.why))
+		                    : fw89_store_uninstall(g_job.arg, g_job.why, sizeof(g_job.why));
+	g_keep[0] = 0;
 	atomic_store(&g_job.ended, true);
 	atomic_store(&g_job_running, false);
 	return NULL;
@@ -1235,14 +1578,14 @@ int fw89_store_job_start(int kind, const char *arg) {
 	g_job.kind = kind;
 	g_job.ret = 0;
 	g_job.why[0] = 0;
+	g_close.nclosed = 0;
+	g_close.stopped = 0;
 	char buf[APPSTORE_NAME_MAX + 1];
-	if (kind == FW89_STORE_JOB_UNINSTALL)
-		arg = bare_name(arg, buf, sizeof(buf));
 	snprintf(g_job.arg, sizeof(g_job.arg), "%s", arg);
 	if (kind == FW89_STORE_JOB_INSTALL)
 		stem(arg, g_job.name, sizeof(g_job.name));
 	else
-		snprintf(g_job.name, sizeof(g_job.name), "%s", arg);
+		snprintf(g_job.name, sizeof(g_job.name), "%s", bare_name(arg, buf, sizeof(buf)));
 	atomic_store(&g_pr.step, -1);
 	atomic_store(&g_job.ended, false);
 	atomic_store(&g_job_running, true);
@@ -1267,6 +1610,7 @@ int fw89_store_job_start(int kind, const char *arg) {
 int fw89_store_job_get(char *name, size_t nlen, unsigned *percent, const char **step) {
 	if (!g_job.started)
 		return -ENOENT;
+	close_now();
 	if (g_job.kind == FW89_STORE_JOB_RELINK) {
 		unsigned done = atomic_load(&g_relink_done), total = atomic_load(&g_relink_total);
 		uint32_t bytes = atomic_load(&g_relink_bytes), programmed = atomic_load(&g_pr.programmed);
@@ -1296,6 +1640,62 @@ int fw89_store_job_end(int *ret, char *why, size_t len) {
 	*ret = g_job.ret;
 	snprintf(why, len, "%s", g_job.why);
 	return 0;
+}
+
+/* The labels of the holders in MASK (1 << HOLD_*), "A, B" in OUT: how many. */
+static unsigned hold_list(unsigned mask, char *out, size_t len) {
+	unsigned n = 0;
+	size_t o = 0;
+	if (len)
+		out[0] = 0;
+	for (unsigned k = 0; k < HOLDS && o + 1 < len; k++)
+		if (mask & 1u << k) {
+			int w = snprintf(out + o, len - o, "%s%s", n++ ? ", " : "", fw89_tr(g_hold_keys[k]));
+			o += w > 0 ? (size_t)w : 0;
+		}
+	return n;
+}
+
+unsigned fw89_store_job_closed(char *line, size_t len) {
+	char names[160], stops[80];
+	if (len)
+		line[0] = 0;
+	name_list(g_close.closed[0], g_close.nclosed, sizeof(g_close.closed[0]), false, names,
+	        sizeof(names));
+	unsigned nstops = hold_list(g_close.stopped, stops, sizeof(stops));
+	if (g_close.nclosed && nstops)
+		module_say(line, len, "store.closed_stopped", names, 0, stops);
+	else if (g_close.nclosed)
+		module_say(line, len, "store.closed", names, 0, NULL);
+	else if (nstops)
+		module_say(line, len, "store.stopped", stops, 0, NULL);
+	return g_close.nclosed + nstops;
+}
+
+unsigned fw89_store_close_note(char *text, size_t len) {
+	char names[256];
+	const struct appstore_module *r[CLOSE_MAX];
+	char found[CLOSE_MAX][APPSTORE_NAME_MAX + 1];
+	unsigned n = 0, mask = 0;
+	if (enter()) {
+		n = mounted() ? appstore_running(&g_s, r, CLOSE_MAX) : 0;
+		n = n < CLOSE_MAX ? n : CLOSE_MAX;
+		for (unsigned i = 0; i < n; i++)
+			snprintf(found[i], sizeof(found[i]), "%s", r[i]->name);
+		mask = held_by();
+		unlock();
+	}
+	/* A video plays only in an installed app, which goes with the apps. */
+	if (n)
+		mask &= ~(1u << HOLD_VIDEO);
+	char apps[160], stops[80];
+	name_list(found[0], n, sizeof(found[0]), true, apps, sizeof(apps));
+	unsigned nstops = hold_list(mask, stops, sizeof(stops));
+	snprintf(names, sizeof(names), "%s%s%s", apps, n && nstops ? ", " : "", stops);
+	module_say(text, len,
+	        nstops ? "store.stops_these" : n ? "store.closes_these" : "store.closes_all", names, 0,
+	        NULL);
+	return n + nstops;
 }
 
 /* --- Running (program.c) ----------------------------------------------------------------------- */
@@ -1457,6 +1857,17 @@ int fw89_store_job_end(int *ret, char *why, size_t len) {
 	return -ENOENT;
 }
 
+unsigned fw89_store_job_closed(char *line, size_t len) {
+	if (len)
+		line[0] = 0;
+	return 0;
+}
+
+unsigned fw89_store_close_note(char *text, size_t len) {
+	module_say(text, len, "store.closes_all", "", 0, NULL);
+	return 0;
+}
+
 int store_open(const char *name, int kind, struct store_run *run, char *why, size_t len) {
 	(void)kind, (void)run;
 	module_say(why, len, "program.cant_read", name, 0, NULL);
@@ -1482,13 +1893,6 @@ int store_relink_prepare(void) {
 #endif
 
 /* --- A job with a progress dialog -------------------------------------------------------------- */
-
-static struct {
-	fw89_screen *s; /* NULL once the user closed the dialog */
-	fw89_timer *poll;
-	unsigned shown;
-	void (*done)(fw89_screen *s, int ret, const char *why);
-} g_run;
 
 static void run_closed(fw89_screen *s) {
 	(void)s;
@@ -1527,6 +1931,9 @@ int fw89_store_run(fw89_screen *s, int kind, const char *arg,
         void (*done)(fw89_screen *s, int ret, const char *why)) {
 	char why[160], name[48];
 	unsigned pct;
+	fw89_app *app = s ? fw89_screen_app(s) : NULL;
+	const struct fw89_app_def *def = app ? fw89_app_def(app) : NULL;
+	snprintf(g_keep, sizeof(g_keep), "%s", def && def->id ? def->id : "");
 	/* Not the app's timer: the job is collected even if the app ends meanwhile. */
 	fw89_timer *poll = g_run.poll ? NULL : fw89_timer_start(NULL, 100, true, run_poll, NULL);
 	int ret = g_run.poll ? -EBUSY : !poll ? -ENOMEM : fw89_store_job_start(kind, arg);

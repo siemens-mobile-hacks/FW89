@@ -353,7 +353,7 @@ static void hold(bool on) {
 }
 
 /* The one write into a kept region (D130 amended 2026-12-18): EEFULL through the EEPROM window,
- * exactly the two ranges opened, under the hold; nothing after the window closes. */
+ * exactly the ranges opened, under the hold; nothing after the window closes. */
 static void test_eeprom(void) {
 	const struct fw89_board_region *ee = NULL;
 	for (unsigned i = 0; i < fw89_board()->region_count; i++)
@@ -368,9 +368,12 @@ static void test_eeprom(void) {
 	CHECK(flashmap_eeprom_hold(true) == FLASHMAP_ERR_REFUSED, "a hold without the hook");
 	flashmap_set_hold(hold);
 	CHECK(flashmap_eeprom_hold(true) == 0 && holds == 1, "hold");
-	CHECK(flashmap_eeprom_open(fw89_board()->data_start, 0x60, state) == HAL_CFI_ERR_PARAM,
-	        "a record outside EEFULL");
-	CHECK(flashmap_eeprom_open(rec, 0x60, state) == 0, "open");
+	const struct flashmap_range outside[] = {{fw89_board()->data_start, 0x60}, {state, 2}},
+	                            odd[] = {{rec + 1, 0x10}, {state, 2}}, win[] = {{rec, 0x60}, {state, 2}};
+	CHECK(flashmap_eeprom_open(outside, 2) == HAL_CFI_ERR_PARAM, "a record outside EEFULL");
+	CHECK(flashmap_eeprom_open(odd, 2) == HAL_CFI_ERR_PARAM, "an odd range");
+	CHECK(flashmap_eeprom_open(win, HAL_CFI_EEPROM_RANGES + 1) == HAL_CFI_ERR_PARAM, "too many");
+	CHECK(flashmap_eeprom_open(win, 2) == 0, "open");
 	CHECK(fake_unlocked_now == 2, "both blocks unlocked");
 	CHECK(flashmap_eeprom_program(rec + 0x50, zero, 16) == 0, "a program in the record");
 	CHECK(fake_flash[rec + 0x50 - FW89_FLASH_BASE] == 0, "programmed");
@@ -382,10 +385,21 @@ static void test_eeprom(void) {
 	CHECK(flashmap_eeprom_close() == 0 && fake_unlocked_now == 0, "close locks both blocks");
 	CHECK(flashmap_eeprom_program(rec, zero, 2) == HAL_CFI_ERR_REFUSED, "closed");
 	CHECK(c && hal_cfi_unlock(c, rec) == HAL_CFI_ERR_REFUSED, "no unlock once closed");
+	/* The SG form: the data, the entry and the state word. */
+	const struct flashmap_range sg[] = {{rec, 0x20}, {rec + 0x400, 16}, {state, 4}};
+	CHECK(flashmap_eeprom_open(sg, 3) == 0, "open three ranges");
+	CHECK(flashmap_eeprom_program(rec, zero, 16) == 0, "the data");
+	CHECK(flashmap_eeprom_program(rec + 0x400, zero, 16) == 0, "the entry");
+	CHECK(flashmap_eeprom_program(state, zero, 4) == 0, "the state word");
+	CHECK(flashmap_eeprom_program(rec + 0x20, zero, 2) == HAL_CFI_ERR_REFUSED, "between");
+	CHECK(flashmap_eeprom_program(state + 4, zero, 2) == HAL_CFI_ERR_REFUSED, "past the state");
+	CHECK(flashmap_eeprom_close() == 0 && fake_unlocked_now == 0, "close locks the blocks");
+	CHECK(flashmap_eeprom_program(rec + 0x400, zero, 2) == HAL_CFI_ERR_REFUSED, "closed again");
 	flashmap_eeprom_hold(false);
 	CHECK(holds == 0, "the hold given back");
 	memset(fake_flash + (rec - FW89_FLASH_BASE), 0xFF, 0x60);
-	memset(fake_flash + (state - FW89_FLASH_BASE), 0xFF, 2);
+	memset(fake_flash + (rec + 0x400 - FW89_FLASH_BASE), 0xFF, 16);
+	memset(fake_flash + (state - FW89_FLASH_BASE), 0xFF, 4);
 }
 
 /* Power-off: once frozen, no erase or program reaches the chip. */

@@ -94,17 +94,33 @@ tools/sdk/fw89pkg.py pkg -o shout.pkg89 --name shout --version 1.0 \
 
 A `.pkg89` is a zip: a `manifest` (`fw89-package=1`, the name, version, and an `elf=` line per
 module and a `res=` line per resource), the modules, and the resources under `share/`. Installed,
-the resources are in `/app/share/<package>/`, programs in `/app/bin` (on the terminal's PATH),
-libraries in `/app/lib`. Installing a package with a library its program needs installs both;
-uninstalling the program removes the library too, unless another package uses it.
+the resources are in `/app/share/<package>/`, programs in `/app/bin` as `<name>.elf` (on the
+terminal's PATH by bare name), libraries in `/app/lib` as `<name>.elf`, and the package itself in
+`/app/packages/<package>.pkg89`. Installing a package with a library its program needs installs
+both; uninstalling the program removes the library too, unless another package uses it.
 
 ## Installing
 
-On the phone, Files offers **Install** on an `.elf` or `.pkg89` (and opening a `.pkg89` asks to
-install it); the terminal has `install FILE`, `uninstall NAME` and `packages`. Installed modules
-show in Files under `/app`, UI apps in the Apps menu (key 1), and everything in Settings → Apps,
-where each can be uninstalled. The store refuses to write while an installed module runs
-("Close X first"), a library others use, and a package that doesn't fit. A module whose
+On the phone, opening an `.elf` runs it, wherever it is: in Files a UI app opens and a console
+program runs in the terminal; in the terminal a path (`/data/x.elf`, `x.elf`, `./x.elf`) runs it,
+and an installed program or app runs by its bare name, with or without `.elf`. Installing is
+asked for: Files offers **Install** in the options of an `.elf` or `.pkg89` outside `/app` (and
+opening a `.pkg89` asks to install it, except one in `/app/packages`, which shows its details);
+the terminal has `install FILE`, `uninstall NAME` and `packages`. Installed modules show in Files
+under `/app` (programs in `bin`, libraries in `lib`, packages in `packages`, Uninstall in their
+options: on a `.pkg89` the whole package, on an `.elf` that module),
+UI apps in the Apps menu (key 1), and everything in Settings → Apps, where each can be
+uninstalled. Every installed package, a lone `.elf` too, is also `/app/packages/<name>.pkg89`:
+copied to the phone, the card or over the cable (the OBEX folder Apps), it installs again on this
+phone or another. `uninstall NAME` in the terminal removes package NAME if there is one, else
+module NAME (`NAME.pkg89` and `NAME.elf` say which). Uninstalling a package removes its modules
+and files, but keeps a library another package still uses. Every install, update and uninstall
+closes every installed app and program that runs first, since a write may move any module's code
+(if one doesn't close within 10 s, nothing changes); the confirmation in Files and Settings →
+Apps says which ones it closes, and the terminal prints what it closed. FW89's own apps are never
+closed, but what the firmware itself does with an installed library is stopped too: music
+playing through the codecs package stops where it is (Play resumes it), a running MIDlet ends.
+The store refuses a library others use and a package that doesn't fit. A module whose
 provider is missing installs and waits for it; one whose import the firmware no longer has
 "needs a rebuild". After a firmware update every installed module is relinked at the first
 start: nothing needs reinstalling. For the emulator, `tools/fw89.py flash --package FILE` puts

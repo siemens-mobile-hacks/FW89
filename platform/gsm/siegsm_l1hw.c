@@ -353,9 +353,15 @@ int l1hw_cal_eefull(uint32_t id, uint8_t *buf, uint32_t max, uint32_t *len, uint
 	return eefull_read((const uint8_t *)(uintptr_t)r->start, r->size, id, buf, max, len, version);
 }
 
-static int ee_open(void *ctx, uint32_t rec, uint32_t rec_len, uint32_t state) {
+static int ee_open(void *ctx, const struct eefull_range *r, unsigned n) {
 	uint32_t start = *(const uint32_t *)ctx;
-	return flashmap_eeprom_open(start + rec, rec_len, start + state);
+	struct flashmap_range fr[EEFULL_WINDOW_MAX];
+
+	if (n > EEFULL_WINDOW_MAX)
+		return HAL_CFI_ERR_PARAM;
+	for (unsigned i = 0; i < n; i++)
+		fr[i] = (struct flashmap_range){start + r[i].off, r[i].len};
+	return flashmap_eeprom_open(fr, n);
 }
 
 static int ee_word(void *ctx, uint32_t off, uint16_t value) {
@@ -377,14 +383,18 @@ static int ee_errno(int err) {
 
 /*
  * A new copy of an EEFULL block the stock's way (D130, amended 2026-12-18; eefull_write.h): only
- * 5436's sub-range is allowed. Planned and written with the data region held (EEFULL shares its
+ * 5436's sub-range and 5439's learning sums (D137, the owner's "1. Yes" of 2026-12-19) are
+ * allowed, in the ELKA layout and (the owner, 2026-12-19) the S75's SG layout. Planned and written with the data region held (EEFULL shares its
  * read-while-write partition), then read back. The HAL's window refuses any byte outside the new
  * record and the old copy's state word.
  */
 int l1hw_cal_eefull_write(uint32_t id, uint32_t offset, const uint8_t *data, uint32_t len) {
 	const struct fw89_board_region *r = region("EEFULL");
 
-	if (id != 5436u || offset != 0x12u || len != 2)
+	bool subrange = id == 5436u && offset == 0x12u && len == 2;
+	bool learning = id == 5439u && offset == 0x34u && len == 16;
+
+	if (!subrange && !learning)
 		return -EINVAL;
 	if (!r)
 		return -ENOENT;
@@ -392,6 +402,16 @@ int l1hw_cal_eefull_write(uint32_t id, uint32_t offset, const uint8_t *data, uin
 	int err = flashmap_eeprom_hold(true);
 	if (err)
 		return ee_errno(err);
+	/* Only the blocks as the stocks that write them have them: 5436 version 1 of 20 bytes (the
+	 * E71's Bright 6PLA), 5439 version 1 of 0x5C (every board); the S66's 5436 is another block. */
+	uint8_t buf[0x5C], version;
+	uint32_t n;
+	if (eefull_read((const uint8_t *)(uintptr_t)start, r->size, id, buf, sizeof(buf), &n,
+	            &version) != 0 ||
+	        version != 1 || n != (subrange ? 20u : 0x5Cu)) {
+		flashmap_eeprom_hold(false);
+		return -EINVAL;
+	}
 	struct eefull_ops ops = {ee_open, ee_word, ee_program, ee_close, &start};
 	int op_err = 0;
 	int ret = eefull_write(

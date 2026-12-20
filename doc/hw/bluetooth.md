@@ -8,6 +8,9 @@ built into both SGOLD2 images (`FW89_IMAGE_HAS_EL71 || FW89_IMAGE_HAS_S75`). One
 from `platform_bt_open()` through `platform_bt_close()`. H4 framing and
 the initial HCI Reset command belong to that thread.
 
+> For the stock controller sequences, model coverage, Ghidra references and live SDP
+> results, see [Stock Bluetooth on SGOLD and SGOLD2](bluetooth-stock.md).
+
 ## Connections
 
 The EL71 board notes [identify the PMIC reset and pin assignments](board-el71.md);
@@ -27,37 +30,20 @@ D1094XX OUTPORT drives NSHUT_DOWN. The EL71 [stock PMIC trace](pmic-stock-writes
 shows writes of 0x02 and 0x06 to register 0x58. The RAM write filter
 permits those two values for this controller on EL71 and E71.
 
-## The S75 and S68 (2026-12-15)
+## The S75 and S68
 
-The chip and its nets are the EL71's; the BSP's `siemens-sg2-x75.toml` names the same pins
-(GPIO 16, 110, 18, 19, CLK32 on DSPIN0, PCM on I2S1_CLK0/RX/TX/WA0). Two things differ from the
-EL71:
+The stock S75v52 and S68v52 start their BRF6150 when the user enables Bluetooth
+under **Settings → Connectivity**. In pmb887x-emu `902ba35e62` both switch from
+115200 to 921600, execute the factory setup and negotiate HCILL sleep and wake.
+The S75 trace keeps optical shutdown GPIO 55 high while Bluetooth owns the
+shared USART1 path. The S68 and S75 use the same controller and UART route as
+the EL71. See [the stock startup trace and Ghidra references](bluetooth-stock.md#brf6150-boot-run-and-sleep).
 
-- The S75's IrDA transceiver shares USART1's receive line (board-s75.md fact 40); its shutdown
-  is `IR_SEL` (T_OUT12, GPIO 55). The stock S75v52's start-up table drives GPIO 55 high (0x700,
-  output), as FW89's table does; FW89 never writes it again.
-- **The stock carries the EL71's start code.** S75v47 has the EL71's USART1 Bluetooth driver
-  (EL71 A0533BEC–A0535500; S75v47 A021E160, 3054 of 3210 halfwords; S68v52 A01E66D8, 3054), the
-  function that sends the vendor init (`bt_uart_start`, EL71 A0534810 → S75v47 A021ED84, S68v52
-  A01E73E8; the vendor-command sender 129 of 130), the BT pin set-up (EL71 A04D1884, S75v47
-  A01CD6C0, S68v52 A018DF34: 62 of 62) and the USART1 115200 init (EL71 A04C351C, S75v47
-  A01BE974, S68v52 A017FB74: 240 of 242) (`tools/re/locate.py` against `/es89/EL71`). So the
-  sequence of the table below is in their code, instruction for instruction as far as those
-  functions go; what is not known is what calls it.
-- **The stock's own start is not known.** In the emulator the stock S75v52 (40 s, `--gsm off`)
-  and S68v52 (12 s off, 25 s on the default cell), nor S75v52 on a cell with the emulator's desktop
-charger and keys pressed from 30 s to 80 s (2026-12-15 evening; no CHARGE_CONTROL write beyond
-the boot's 00, 08, 00 either), never start Bluetooth: PMIC 0x58 is written
-  02 once, in `pasic_init`'s burst over the shadow (S75 0.188 s, S68 0.267 s), `CLK32K_EN` is
-  never set, the BT pins keep the start-up table's values and USART1 is only initialised idle
-  ([emu gap](../emu-gaps/2026-12-15-s75-s68-no-brf6150.md)). The table of "Stock EL71 v45 start"
-  below is therefore the EL71's and the E71's, not theirs.
-
-FW89 drives the S75 and S68 with the EL71's sequence unchanged. It is unverified: the emulator
-has no controller for them (the start fails at `step=transport`), and no hardware run was made.
-The local name is `FW89 S75` / `FW89 S68`. In a RAM boot the PMIC allow-list has no OUTPORT
-value for these two phones (the stock there writes only 02, at its start), so the start fails at
-the reset write; only flash images start Bluetooth on them.
+FW89 currently uses plain H4 at 115200 and its own startup on both boards.
+Physical operation remains unverified for FW89 on these phones. The local names
+are `FW89 S75` and `FW89 S68`. The RAM-boot PMIC filter originally learned
+OUTPORT `0x02` from an idle trace. Stock activation supplies the missing
+`0x06` release evidence for a future RAM whitelist update.
 
 ## Operation and limits
 
@@ -86,10 +72,9 @@ The tests `hal.test_bluetooth_uart_sgold2-240x320` and
 registers, on every board of each image. The emulator returned a Bluetooth address through
 the integrated service. A physical EL71 reached Ready and PAN with the CLK32
 setup below, and the owner confirmed Bluetooth working on their EL71
-(2026-12-15). On the E71 it is unverified on hardware: the emulator's
-`siemens-e71` has no BRF6150 ([emu gap](../emu-gaps/README.md#fixed-upstream)).
-Vendor initialization, controller sleep and Bluetooth voice routing remain
-unverified.
+(2026-12-15). FW89 on the E71 remains unverified on hardware. The current emulator
+BRF6150 model completed the E71 stock initialization and live SDP query. Vendor
+initialization, controller sleep and Bluetooth voice routing remain open for FW89.
 
 ## Diagnostics
 
@@ -123,7 +108,7 @@ Emulator trace of unmodified EL71v45 (`--trace-io USART1,PMIC,GPIO,SCU,CGU`,
 | 2.2766 | CTS active; first command `01 36 FF 04 00 10 0E 00` (vendor 0xFF36, 921600 baud) | 0xA05348FC |
 | 2.2779 | Switch to BG = 0, FDV = 0x122 (921600), then vendor commands 0xFE37, 0xFE42 | 0xA04C3524 |
 
-The USART1 driver at 0xA0533BEC–0xA0535500 is USART1-only, with handlers for RX,
+The EL71 stock USART1 driver at 0xA0533BEC–0xA0535500 has handlers for RX,
 autobaud start and autobaud detection. FW89's divider (CLC RMC 1, BG 27,
 FDV 0x1FC) gives the same 115200 baud. FW89 sends HCI Reset first and stays at
 115200.

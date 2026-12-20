@@ -28,6 +28,7 @@ set(FW89_AUDIOD_HOST ON)
 # Helix for mp3-dsp, which pcmdec -M registers; not chosen automatically.
 set(FW89_DEC_HELIX ON)
 set(FW89_AUDIOD_FLAGS -g -O1 ${FW89_SANITIZE} ${FW89_AUDIO_WARNINGS})
+set(FW89_AACENC_FLAGS ${FW89_AUDIOD_FLAGS})
 add_subdirectory("${FW89_ROOT}/services/audiod" "${CMAKE_CURRENT_BINARY_DIR}/audiod")
 
 set(FW89_MEMCOUNT_WRAP -Wl,--wrap=malloc,--wrap=calloc,--wrap=realloc,--wrap=free)
@@ -109,3 +110,14 @@ set_tests_properties(audiod.render PROPERTIES ENVIRONMENT "${FW89_AUDIO_ENV}" TI
 
 add_test(NAME audiod.unit COMMAND test_audiod "${CMAKE_BINARY_DIR}/audiod-work")
 set_tests_properties(audiod.unit PROPERTIES ENVIRONMENT "${FW89_AUDIO_ENV}" TIMEOUT 300)
+
+# The recordings' AAC-LC encoder (services/audiod/encoder over vo-aacenc, D140) against FFmpeg's
+# decode; audiod's CMakeLists (above) built it with FW89_AACENC_FLAGS.
+add_executable(aacenc_tool aacenc_tool.c memcount.c)
+set_target_properties(aacenc_tool PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+target_compile_options(aacenc_tool PRIVATE -g -O1 ${FW89_AUDIO_WARNINGS} ${FW89_SANITIZE})
+target_link_options(aacenc_tool PRIVATE ${FW89_SANITIZE} ${FW89_MEMCOUNT_WRAP})
+target_link_libraries(aacenc_tool PRIVATE fw89_aacenc)
+add_test(NAME audio.aacenc COMMAND "${FW89_PYTHON}" -B "${CMAKE_CURRENT_SOURCE_DIR}/test_aacenc.py"
+	$<TARGET_FILE:aacenc_tool> "${CMAKE_BINARY_DIR}/aacenc-work")
+set_tests_properties(audio.aacenc PROPERTIES SKIP_RETURN_CODE 77 ENVIRONMENT "${FW89_AUDIO_ENV}")

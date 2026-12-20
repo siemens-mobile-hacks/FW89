@@ -3,13 +3,17 @@
 """/app's files are packages again (D111, "Reading /app"), in the emulator.
 
 Builds build/<board>-debug/ (unless --no-build) and boots it with its default packages, a clip
-and a sound in /data. For every default package (build/<gen>-debug/packages):
-  sum:      "fw89 card sum" of /app/bin/<name> or /app/lib/<name> (.elf or .pkg89, as built);
+and a sound in /data. For every default package (build/<gen>-debug/packages), its file in /app is
+/app/packages/<name>.pkg89 for a .pkg89 as built, /app/bin/<name>.elf or /app/lib/<name>.elf
+for an .elf:
+  sum:      "fw89 card sum" of it, and /app/packages/<name>.pkg89 is there for every package;
   files:    Files copies it to the phone (Copy, the Phone drive, Copy here): the copy's sum is
             the same;
   obex:     sieobex pulls it from the Apps folder: the same bytes, and its modules' regions,
-            manifest, imports and exports are the build output's (test_appstore.py's check);
-  again:    Files uninstalls it (from /app) and installs the copy (from /data);
+            manifest, imports and exports are the build output's (test_appstore.py's check); an
+            .elf's /app/packages/<name>.pkg89 holds the same module;
+  again:    Files uninstalls it (its head's program or library in /app) and installs the copy
+            (from /data);
   runs:     an app opens from /app ("ui: <id> loaded") and closes; codecs decodes the Vorbis
             sound (audiod's Tremor) to the PCM it gave before; ffmpeg and the video engine play the clip;
             the Java VM runs HelloCLDC to its end; the CJK font opens again.
@@ -60,6 +64,18 @@ def modules(path):
 def kind(elf):
     man = elf32.Elf(elf).section('.fw89.manifest')
     return dict(x.split('=', 1) for x in man.data.decode().split('\0') if '=' in x).get('kind')
+
+
+def head_dir(path):
+    """Where in /app the package's head (its module named as the package, else its first) is."""
+    mods = dict(modules(path))
+    elf = mods.get(path.stem, next(iter(mods.values())))
+    return 'lib' if kind(elf) == 'library' else 'bin'
+
+
+def home(path):
+    """The folder of /app that gives the package file PATH back as built."""
+    return 'packages' if path.suffix == '.pkg89' else head_dir(path)
 
 
 def main():
@@ -176,6 +192,17 @@ def main():
                     check(True, f'obex: {f.name} has the build\'s modules and files')
                 except (AssertionError, ValueError, zipfile.BadZipFile) as e:
                     check(False, f'obex: {f.name} is the build\'s: {str(e)[:300]}')
+                if f.suffix != '.elf':
+                    continue
+                pkg = pulled / f'{f.stem}.pkg89'
+                ok, said = sieobex('pull', f'/Apps/packages/{pkg.name}', pkg)
+                try:
+                    check(ok, f'obex: /Apps/packages/{pkg.name} pulled {said[-120:] if not ok else ""}')
+                    (n, again), = modules(pkg)
+                    tc.same_module(f.read_bytes(), again)
+                    check(n == f.stem, f'obex: /Apps/packages/{pkg.name} holds {f.name}')
+                except (AssertionError, ValueError, zipfile.BadZipFile) as e:
+                    check(False, f'obex: /Apps/packages/{pkg.name} holds {f.name}: {str(e)[:300]}')
         finally:
             sieobex('disconnect')
         time.sleep(1)
@@ -213,7 +240,7 @@ def main():
             where, sums = {}, {}
             if not debug:
                 for f in pkgs:
-                    where[f.name] = 'lib' if kind(modules(f)[0][1]) == 'library' else 'bin'
+                    where[f.name] = home(f)
                     sums[f.name] = None
                 obex(pkgs, where, sums)
             else:
@@ -227,12 +254,13 @@ def main():
                       f'codecs decodes the sounds ({pcm})')
 
                 for f in pkgs:
-                    for d in ('bin', 'lib'):
-                        s = card_sum(f'/app/{d}/{f.name}', 120)
-                        if s:
-                            where[f.name], sums[f.name] = d, s
-                            break
-                    check(f.name in where, f'sum: /app has {f.name} {sums.get(f.name)}')
+                    s = card_sum(f'/app/{home(f)}/{f.name}', 120)
+                    if s:
+                        where[f.name], sums[f.name] = home(f), s
+                    check(f.name in where, f'sum: /app/{home(f)} has {f.name} {s}')
+                    if f.suffix == '.elf':
+                        check(card_sum(f'/app/packages/{f.stem}.pkg89', 120) is not None,
+                              f'sum: /app/packages has {f.stem}.pkg89')
 
                 # Files copies each to the phone.
                 for f in pkgs:
@@ -261,7 +289,7 @@ def main():
                         continue
                     head = f.stem
                     start = mark()
-                    send(f'fw89 files option /app/{where[f.name]}/{f.name} files.uninstall',
+                    send(f'fw89 files option /app/{head_dir(f)}/{head}.elf files.uninstall',
                          r'files: (OK|FAIL)')
                     key('soft_left', 2)
                     check(bool(wait(rf'store: {head} uninstalled', start, 60)),
@@ -280,7 +308,7 @@ def main():
                     kinds = {n: kind(e) for n, e in modules(f)}
                     if kinds.get(head) == 'ui':
                         start = mark()
-                        send(f'fw89 files open /app/bin/{f.name}', r'files: OK', 10)
+                        send(f'fw89 files open /app/bin/{head}.elf', r'files: OK', 10)
                         check(bool(wait(r'ui: \S+ loaded in', start, 60)), f'runs: {head} opens')
                         emu('shot', name, out / f'runs-{head}.png')
                         check(close(head), f'runs: {head} closes')

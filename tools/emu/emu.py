@@ -5,7 +5,7 @@
 
   emu.py start NAME --device D --flash FILE [--rw] [--otp1 HEX] [--serial [--wait-serial]] [--wav]
                 [--sdcard DIR|IMG] [--accessory A] [--startup S] [--gdb] [--trace CH] [--trace-io CH]
-                [--trace-log CH] [--trace-time] [--bt-socket PATH|HOST:PORT] [--battery MV]
+                [--trace-log CH] [--trace-time] [--bt-socket PATH|HOST:PORT] [--battery MV] [--mic WAV]
                 [--gsm cell|off|trxmux[:HOST:PORT]|osmotrx:HOST:PORT] [--gsm-arfcn N]
                 [--gsm-pcs1900] [--gsm-gsmtap HOST] [--sim virtual|none] [--sim-imsi IMSI]
                 [--sim-operator MCCMNC] [--sim-ki HEX] [--sim-pin1 PIN] [--sim-storage FILE]
@@ -451,7 +451,7 @@ def sim_args(sim=None, imsi=None, operator=None, ki=None, pin1=None, storage=Non
 def start(name, device, flash, serial=False, wav=False, sdcard=None, accessory=None,
         startup=None, gdb=False, trace=None, trace_io=None, trace_log=None, trace_time=False,
         rw=False, gsm=(), sim=(), qemu=(), wait_serial=False, icount=None, imei=None, esn=None,
-        bt_socket=None, battery=BATTERY_MV, otp1=None):
+        bt_socket=None, battery=BATTERY_MV, otp1=None, mic=None):
     d = rundir(name)
     stop(name, quiet=True)
     shutil.rmtree(d, ignore_errors=True)
@@ -529,8 +529,13 @@ def start(name, device, flash, serial=False, wav=False, sdcard=None, accessory=N
     if wait_serial:
         args.append('--wait-for-serial')
     extra = []
-    if wav:
-        extra += ['-audio', f'driver=wav,path={d / "audio.wav"},out.frequency={AUDIO_RATE}']
+    if wav or mic:
+        # The microphone reads what is appended to MIC after capture starts (tools/emu/micfeed.py),
+        # silence while nothing is.
+        audio = f'driver=wav,path={d / "audio.wav"},out.frequency={AUDIO_RATE}'
+        if mic:
+            audio += f',in-path={Path(mic).resolve()}'
+        extra += ['-audio', audio]
     if trace or trace_io or trace_log:
         extra += ['-D', str(d / 'trace.log')]
     extra += list(qemu)
@@ -735,6 +740,9 @@ def add_start_options(p):
     p.add_argument('--wait-serial', action='store_true',
                    help='serial-boot mode: wait for the first serial byte, then the boot ROM')
     p.add_argument('--wav', action='store_true', help='record audio to build/run/NAME/audio.wav')
+    p.add_argument('--mic', metavar='WAV',
+                   help='microphone input: the samples appended to this 16-bit PCM WAV while the '
+                   'phone records (EL71, E71, S68)')
     p.add_argument('--sdcard', metavar='DIR|IMG', help='memory card (an image is copied first)')
     p.add_argument('--bt-socket', metavar='PATH|HOST:PORT',
                    help='Bluetooth H4 server, e.g. the private bt-server-bredr from bt_peer.py')
@@ -770,7 +778,7 @@ def start_kwargs(a, qemu):
         gsm=gsm_args(a.gsm, a.gsm_arfcn, a.gsm_pcs1900, a.gsm_gsmtap),
         sim=sim_args(a.sim, a.sim_imsi, a.sim_operator, a.sim_ki, a.sim_pin1, a.sim_storage),
         qemu=qemu, wait_serial=a.wait_serial, icount=a.icount, imei=a.siemens_imei,
-        esn=a.siemens_esn, bt_socket=a.bt_socket, battery=a.battery, otp1=a.otp1)
+        esn=a.siemens_esn, bt_socket=a.bt_socket, battery=a.battery, otp1=a.otp1, mic=a.mic)
 
 
 def decode_text(text):

@@ -223,6 +223,12 @@ license = "BSD-3-Clause"
 files = ["third_party/codecs/speexdsp/LICENSE"]
 
 [[component]]
+row = "vo-aacenc (VisualOn AAC encoder)"
+name = "vo-aacenc"
+license = "Apache-2.0"
+files = ["third_party/codecs/vo-aacenc/LICENSE", "third_party/codecs/vo-aacenc/NOTICE"]
+
+[[component]]
 row = "Noto fonts: Noto Sans (with its condensed width), Noto Sans Hebrew, Noto Sans Arabic, Noto Sans JP, Noto Sans KR"
 name = "Noto fonts"
 license = "OFL-1.1"
@@ -305,3 +311,10 @@ row = "Dropbear"
 name = "Dropbear"
 license = "MIT, BSD, public domain"
 files = ["tools/licenses/Dropbear.LICENSE"]
+
+[[component]]
+row = "7cmOS predictive input and dictionaries"
+name = "T9 dictionaries"
+package = ["t9en", "t9ru"]
+license = "MIT, CC BY 2.5/3.0, CC BY-SA 3.0"
+files = ["assets/t9/PROVENANCE", "assets/t9/LICENSE.en", "assets/t9/LICENSE.ru"]

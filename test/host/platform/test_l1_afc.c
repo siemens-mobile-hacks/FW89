@@ -486,6 +486,43 @@ static void test_track_channel(void) {
 	CHECK_INT(t.index, 2);
 }
 
+/* The start value's learning (l1_afc_track.c, gsm-l1-rf.md fact 47), worked by hand. */
+static void test_start(void) {
+	struct l1_afc_start s;
+
+	l1_afc_start_init(&s, 1000);
+	for (int i = 0; i < 40; i++)
+		CHECK_INT(l1_afc_start_search(&s, 0), 1000);
+	/* The 41st search: 1/16 toward the model, the counter back by 4; then every 5th. */
+	CHECK_INT(l1_afc_start_search(&s, 0), 1000 - 62);
+	for (int i = 0; i < 4; i++)
+		CHECK_INT(l1_afc_start_search(&s, 0), 938);
+	CHECK_INT(l1_afc_start_search(&s, 0), 938 - 58);
+	CHECK_INT(s.moves, 2);
+	/* The camp: 30 updates of one high-quality block each move it a quarter toward their mean. */
+	for (int i = 0; i < 29; i++)
+		l1_afc_start_learn(&s, L1_AFC_TRACK_IDLE, 1, 1, 2000);
+	CHECK_INT(s.f, 880);
+	l1_afc_start_learn(&s, L1_AFC_TRACK_IDLE, 1, 1, 2000);
+	CHECK_INT(s.f, 880 + 280);
+	CHECK_INT(s.calls, 0);
+	/* Two blocks, or one of low quality, start the 30 over. */
+	for (int i = 0; i < 29; i++)
+		l1_afc_start_learn(&s, L1_AFC_TRACK_ACCESS, 1, 1, 0);
+	l1_afc_start_learn(&s, L1_AFC_TRACK_IDLE, 2, 2, 0);
+	l1_afc_start_learn(&s, L1_AFC_TRACK_IDLE, 1, 1, 0);
+	CHECK_INT(s.f, 1160);
+	CHECK_INT(s.n, 1);
+	/* A dedicated channel: three high-quality blocks, 1/16 toward the correction, truncated. */
+	l1_afc_start_learn(&s, L1_AFC_TRACK_DEDICATED, 4, 2, 1320);
+	CHECK_INT(s.f, 1160);
+	l1_afc_start_learn(&s, L1_AFC_TRACK_DEDICATED, 4, 3, 1320);
+	CHECK_INT(s.f, 1170);
+	l1_afc_start_init(&s, 0);
+	l1_afc_start_learn(&s, L1_AFC_TRACK_DEDICATED, 3, 3, -17);
+	CHECK_INT(s.f, -1);
+}
+
 /* The idle downlink timing tracking (l1_timing.c, gsm-l1.md fact 26). */
 static void test_timing(void) {
 	struct l1_timing_track t;
@@ -728,12 +765,225 @@ out:
 }
 #endif
 
+
+/* The learning (l1_afc_learn.c, gsm-l1-rf.md facts 48-49): the rings, the flags, the level
+ * variability, a sample's sums worked by hand, and the write with a fake EEPROM. */
+static uint8_t fake_ee[L1_AFC_MODEL_SIZE];
+static uint8_t fake_version = 1;
+static uint32_t fake_size = L1_AFC_MODEL_SIZE;
+static int fake_writes, fake_write_err;
+static bool fake_corrupt;
+
+static int fake_read(uint32_t id, uint8_t *buf, uint32_t max, uint32_t *len, uint8_t *version) {
+	if (id != L1_AFC_MODEL_ID || max < fake_size)
+		return -ENOENT;
+	memcpy(buf, fake_ee, fake_size);
+	*len = fake_size;
+	*version = fake_version;
+	return 0;
+}
+
+static int fake_write(uint32_t id, uint32_t offset, const uint8_t *data, uint32_t len) {
+	fake_writes++;
+	if (fake_write_err)
+		return fake_write_err;
+	if (id != L1_AFC_MODEL_ID || offset + len > sizeof(fake_ee))
+		return -EINVAL;
+	memcpy(fake_ee + offset, data, len);
+	if (fake_corrupt)
+		fake_ee[0x50] ^= 1;
+	return 0;
+}
+
+static void steady_rings(struct l1_afc_learn *l, int32_t f) {
+	for (int i = 0; i < 64; i++)
+		l1_afc_learn_after(l, f);
+}
+
+static void test_learn(void) {
+	struct l1_afc_learn l;
+
+	build();
+	put16(model + 0x46, 230);
+	model[0x35] = 3;
+	put16(model + 0x44, 7);
+	l1_afc_learn_init(&l, 250, model, sizeof(model));
+	CHECK_INT(l.last_dc, 230);
+	CHECK_INT(l.var, 900);
+
+	/* The model's flags: bit 0 for 0xA7-0x1A7, bit 2 beyond 7 from the last sample's dc. */
+	l1_afc_learn_model(&l, 237, -500);
+	CHECK_INT(l.flags & 7, 1);
+	l1_afc_learn_model(&l, 238, -500);
+	CHECK_INT(l.flags & 7, 5);
+	l1_afc_learn_model(&l, 0xA6, -500);
+	CHECK_INT(l.flags & 7, 4);
+	l1_afc_learn_model(&l, 0x1A7, -500);
+	CHECK_INT(l.flags & 7, 5);
+
+	/* State entries. */
+	l1_afc_learn_enter(&l, L1_AFC_TRACK_SEARCH);
+	CHECK_INT(l.holdoff, 0xB34);
+	CHECK_INT(l.flags & 0x200, 0);
+	l.holdoff = 0x100;
+	l1_afc_learn_enter(&l, L1_AFC_TRACK_IDLE);
+	CHECK_INT(l.flags & 0x200, 0x200);
+	CHECK_INT(l.steady, 4);
+	CHECK_INT(l.holdoff, 0xB34);
+	l1_afc_learn_enter(&l, L1_AFC_TRACK_DEDICATED);
+	CHECK_INT(l.flags & 0x200, 0);
+	CHECK_INT(l.holdoff, 0x2F9D);
+	l1_afc_learn_enter(&l, L1_AFC_TRACK_IDLE);
+	CHECK_INT(l.holdoff, 0x2F9D);
+
+	/* The rings: c = (F + 8) >> 4, d = |F 4 updates ago - F|; full after 16 updates. */
+	l1_afc_learn_enter(&l, L1_AFC_TRACK_SEARCH);
+	l1_afc_learn_enter(&l, L1_AFC_TRACK_IDLE);
+	l1_afc_learn_after(&l, -824);
+	CHECK_INT(l.c_sum, -51);
+	CHECK_INT(l.d_sum, 824);
+	for (int i = 0; i < 14; i++)
+		l1_afc_learn_after(&l, -824);
+	CHECK_INT(l.flags & 0x400, 0);
+	l1_afc_learn_after(&l, -824);
+	CHECK_INT(l.flags & 0x400, 0x400);
+	CHECK_INT(l.c_sum, -204);
+	CHECK_INT(l.d_sum, 824 * 4); /* the first 4 against the cleared F slots */
+	l1_afc_learn_after(&l, 200000); /* clamped to 8000 */
+	CHECK_INT(l.c[(l.c_i + 3) & 3], 8000);
+	steady_rings(&l, -824);
+	CHECK_INT(l.d_sum, 0);
+	CHECK_INT(l.c_sum, -204);
+	CHECK_INT(l.steady, 0);
+
+	/* The level variability: 1/32 down to 200 when steady, 1/4 up after a jump. */
+	l1_afc_learn_agc_enter(&l);
+	for (int i = 0; i < 60; i++)
+		l1_afc_learn_level(&l, 960);
+	CHECK_INT(l.var, 200);
+	l1_afc_learn_level(&l, 973); /* 16 x 13 > 200 */
+	CHECK_INT(l.var, 250);
+	l1_afc_learn_level(&l, 985); /* 16 x 12 <= 250 */
+	CHECK_INT(l.var, 243);
+
+	/* A sample: every condition held, the hold-off spent. */
+	l.var = 200;
+	l.holdoff = 0x56;
+	CHECK(!l1_afc_learn_update(&l, 0, 0x56 * 16));
+	CHECK_INT(l.holdoff, 0);
+	l1_afc_learn_model(&l, 300, -500);
+	CHECK(!l1_afc_learn_update(&l, 26, 102));
+	CHECK_INT(l.cond, 0x7BD);
+	l.failed = 0xFFFF;
+	CHECK(!l1_afc_learn_update(&l, 0, 102));
+	CHECK_INT(l.cond, 0x6FD);
+	l.failed = 0;
+	CHECK(l1_afc_learn_update(&l, -25, 102));
+	/* dt = 300 - 250 = 50, dev = (-204 / 4) x 16 - (-500) = -316 */
+	CHECK_INT(l.rec[1], 4);
+	CHECK_INT(l.rec[2] | l.rec[3] << 8, 50);
+	CHECK_INT((int32_t)(l.rec[4] | l.rec[5] << 8 | l.rec[6] << 16 | (uint32_t)l.rec[7] << 24), -316);
+	CHECK_INT((int32_t)(l.rec[8] | l.rec[9] << 8 | l.rec[10] << 16 | (uint32_t)l.rec[11] << 24), 2500);
+	CHECK_INT((int32_t)(l.rec[12] | l.rec[13] << 8 | l.rec[14] << 16 | (uint32_t)l.rec[15] << 24),
+	        -15800);
+	CHECK_INT(l.rec[0x12] | l.rec[0x13] << 8, 300);
+	CHECK_INT(l.last_dc, 300);
+	CHECK_INT(l.flags & 4, 0);
+	CHECK(!l1_afc_learn_update(&l, 0, 102)); /* the same dc: bit 2 clear */
+	/* The 16th sample: the sums cleared, the fit counted. */
+	for (int i = 0; i < 12; i++) {
+		l1_afc_learn_model(&l, (int16_t)(l.last_dc + (i & 1 ? 8 : -8)), -500);
+		CHECK(l1_afc_learn_update(&l, 0, 102));
+	}
+	CHECK_INT(l.rec[1], 0);
+	CHECK_INT(l.rec[2] | l.rec[3] << 8, 0);
+	CHECK_INT(l.rec[0x10] | l.rec[0x11] << 8, 8);
+	CHECK_INT(l.samples, 13);
+
+	/* The write: the stored block checked, 16 bytes written, read back. */
+	static const struct l1_afc_learn_io io = {fake_read, fake_write};
+	uint8_t prev[L1_AFC_LEARN_LEN], rec[L1_AFC_LEARN_LEN];
+
+	memcpy(fake_ee, model, sizeof(model));
+	memcpy(prev, model + L1_AFC_LEARN_AT, sizeof(prev));
+	memcpy(rec, l.rec, sizeof(rec));
+	fake_writes = 0;
+	CHECK_INT(l1_afc_learn_save(&io, model, prev, rec), 0);
+	CHECK_INT(fake_writes, 1);
+	CHECK(memcmp(fake_ee + L1_AFC_LEARN_AT, rec, sizeof(rec)) == 0);
+	CHECK(memcmp(fake_ee, model, L1_AFC_LEARN_AT) == 0);
+	CHECK(memcmp(fake_ee + 0x44, model + 0x44, L1_AFC_MODEL_SIZE - 0x44) == 0);
+	/* Stored sums other than the last written ones: refused, nothing written. */
+	rec[0] ^= 0x10;
+	CHECK_INT(l1_afc_learn_save(&io, model, prev, rec), -EINVAL);
+	CHECK_INT(fake_writes, 1);
+	memcpy(prev, fake_ee + L1_AFC_LEARN_AT, sizeof(prev));
+	/* Another byte of the block changed (a coefficient): refused. */
+	fake_ee[0x24] ^= 1;
+	CHECK_INT(l1_afc_learn_save(&io, model, prev, rec), -EINVAL);
+	fake_ee[0x24] ^= 1;
+	fake_version = 2;
+	CHECK_INT(l1_afc_learn_save(&io, model, prev, rec), -EINVAL);
+	fake_version = 1;
+	fake_size = 0x50;
+	CHECK_INT(l1_afc_learn_save(&io, model, prev, rec), -EINVAL);
+	fake_size = L1_AFC_MODEL_SIZE;
+	CHECK_INT(fake_writes, 1);
+	fake_write_err = -ENOSPC;
+	CHECK_INT(l1_afc_learn_save(&io, model, prev, rec), -ENOSPC);
+	fake_write_err = 0;
+	fake_corrupt = true;
+	CHECK_INT(l1_afc_learn_save(&io, model, prev, rec), -EIO);
+	fake_corrupt = false;
+	/* After a write that didn't read back, the block no longer matches: every save refused. */
+	memcpy(prev, rec, sizeof(prev));
+	CHECK_INT(l1_afc_learn_save(&io, model, prev, rec), -EINVAL);
+}
+
+
+/* The drift predictor (fact 51): the model's slope and q's steps, worked by hand. */
+static void test_predict(void) {
+	struct l1_afc_cal cal;
+	struct l1_afc_track t;
+
+	build();
+	CHECK_INT(parse(&cal), L1_AFC_OK);
+	CHECK_INT(l1_afc_slope(&cal, 250), -199);
+	CHECK_INT(l1_afc_slope(&cal, -255), 395);
+
+	memset(&t, 0, sizeof(t));
+	l1_afc_track_reset(&t, 0);
+	l1_afc_track_enter(&t, L1_AFC_TRACK_IDLE, 0, 2, false);
+	t.slope = 10;
+	t.pcl = 0x20; /* none: the default factor 5 */
+	l1_afc_track_update(&t, 102, 102);
+	CHECK_INT(t.q, 199); /* 102 x 5 x 5 x 10 / 128, step {4, 1, 5} */
+	for (int i = 0; i < 3; i++)
+		l1_afc_track_update(&t, 102, 102);
+	CHECK_INT(t.q_step, 1);
+	CHECK_INT(t.q, 3718); /* + (102 x 5 x 270 x 10 / 128 - 199) / 3 */
+	memset(&t, 0, sizeof(t));
+	l1_afc_track_reset(&t, 0);
+	l1_afc_track_enter(&t, L1_AFC_TRACK_IDLE, 0, 2, false);
+	t.slope = 10;
+	t.pcl = 0; /* the strongest level: factor 0x66 */
+	l1_afc_track_update(&t, 102, 102);
+	CHECK_INT(t.q, 4064);
+	/* A channel's state doesn't run it, and a change of class clears it. */
+	l1_afc_track_enter(&t, L1_AFC_TRACK_DEDICATED, 0, 2, false);
+	CHECK_INT(t.q, 0);
+	CHECK_INT(t.q_step, 0);
+}
+
 int main(void) {
 	test_synthetic();
 	test_fullflash();
 	test_track_arith();
 	test_track_channel();
 	test_timing();
+	test_start();
+	test_learn();
+	test_predict();
 	test_track_converge();
 #ifdef PHONE_VAR
 	test_track_phone();

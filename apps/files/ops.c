@@ -619,6 +619,14 @@ static void ask_delete(fw89_screen *s, struct files_entry *e) {
 
 /* --- Packages (D111) ----------------------------------------------------------------------- */
 
+/* A store write's confirmation: what it closes first (D111), then the text KEY. */
+static const char *store_text(char *buf, size_t len, const char *key) {
+	fw89_store_close_note(buf, len);
+	size_t n = strlen(buf);
+	snprintf(buf + n, len - n, "\n%s", fw89_tr(key));
+	return buf;
+}
+
 static void package_done(fw89_screen *s, int ret, const char *why) {
 	fw89_toast(why, ret ? FW89_ICON_WARNING | FW89_ICON_FILL : FW89_ICON_CHECK);
 	files_refresh(files_of(s));
@@ -631,7 +639,7 @@ static void package_chosen(fw89_screen *s, bool left) {
 
 void files_ask_install_package(fw89_screen *s, const char *path) {
 	struct files *f = files_of(s);
-	char meta[48], free_s[24];
+	char meta[48], free_s[24], text[400];
 	uint32_t free_bytes, total;
 	snprintf(f->install, sizeof(f->install), "%s", path);
 	fw89_store_space(&free_bytes, &total);
@@ -642,7 +650,7 @@ void files_ask_install_package(fw89_screen *s, const char *path) {
 	        .title = fw89_tr("files.install_package_title"),
 	        .name = fw89_path_name(path),
 	        .meta = meta,
-	        .text = fw89_tr("files.install_package_text"),
+	        .text = store_text(text, sizeof(text), "files.install_package_text"),
 	        .left = fw89_tr("files.install"),
 	        .right = fw89_tr("ui.cancel"),
 	        .done = package_chosen};
@@ -661,11 +669,12 @@ static void uninstall_done(fw89_screen *s, bool left) {
 }
 
 static void ask_uninstall(fw89_screen *s, struct files_entry *e) {
+	char text[400];
 	struct fw89_dialog dlg = {.icon = FW89_ICON_TRASH,
 	        .tone = FW89_TONE_DANGER,
 	        .title = fw89_tr("files.uninstall_title"),
 	        .name = e->name,
-	        .text = fw89_tr("files.uninstall_text"),
+	        .text = store_text(text, sizeof(text), "files.uninstall_text"),
 	        .left = fw89_tr("files.uninstall"),
 	        .right = fw89_tr("ui.cancel"),
 	        .done = uninstall_done};
@@ -786,7 +795,8 @@ enum {
 
 /* A folder of /app whose entries can be uninstalled. */
 static bool app_folder(const char *path) {
-	return !strcmp(path, "/app/bin") || !strcmp(path, "/app/lib") || !strcmp(path, "/app/share");
+	return !strcmp(path, "/app/bin") || !strcmp(path, "/app/lib") ||
+	       !strcmp(path, "/app/packages") || !strcmp(path, "/app/share");
 }
 
 /* The sheet's options for e: Open as text and as hex only for files; Install for packages

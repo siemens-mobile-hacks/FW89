@@ -52,9 +52,14 @@ registers. `apps/` sees only `sdk/include/fw89` and POSIX. The full table is in
 
 - The stock bootcore is never rewritten.
 - **Kept regions:** BCORE (the bootcore), EELITE and EEFULL (EEPROM) are never written. The image tool checks that
-  they are byte-identical to the base fullflash and refuses to write otherwise. The one exception
-  (the owner, 2026-12-18): the E71's AFC sub-range, EEFULL 5436 +0x12, saved the stock's way at
-  run time ([D130](doc/decisions.md#d130-the-rf-transceiver-is-chosen-from-the-phones-calibration-not-its-model), doc/hw/eefull-write.md).
+  they are byte-identical to the base fullflash and refuses to write otherwise. The two exceptions,
+  both saved the stock's way at run time: the E71's AFC sub-range, EEFULL 5436 +0x12 (the owner,
+  2026-12-18, [D130](doc/decisions.md#d130-the-rf-transceiver-is-chosen-from-the-phones-calibration-not-its-model)),
+  and the AFC learning's sums, EEFULL 5439 +0x34, 16 bytes (the owner, 2026-12-19,
+  [D137](doc/decisions.md#d137-the-afc-loop-is-the-stocks-in-the-search-and-the-idle-camp)), in
+  the NSG layout (EL71, E71, S68) and the S75's SG layout (the owner, 2026-12-19,
+  [D132](doc/decisions.md#d132-the-stock-eeprom-through-the-sieeeprom-library) amended), never on
+  the S66; doc/hw/eefull-write.md.
 - **The rest of the flash is FW89's,** laid out by the board overlays. The stock partition layout
   is not followed ([D8](doc/decisions.md#d8-flash-layout-fw89s-own-map-data-and-the-card)).
 - Real hardware is touched only by the owner or with the owner present. Every task is done and

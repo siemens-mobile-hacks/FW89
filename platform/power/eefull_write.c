@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /* FW89's EEFULL write over sieeeprom (eefull_write.h, D130 amended). */
 #include <errno.h>
+#include <stdbool.h>
 #include <string.h>
 
 #include "eefull_write.h"
@@ -17,7 +18,7 @@ static int rd(void *c, uint32_t off, void *buf, uint32_t len) {
 	return 0;
 }
 
-/* The library programs a state word as 2 bytes; everything else in one A half here. */
+/* The library programs an ELKA state word as 2 bytes; everything else with a buffered program. */
 static int prog(void *c, uint32_t off, const void *src, uint32_t len) {
 	struct ctx *x = c;
 	const uint8_t *s = src;
@@ -58,11 +59,13 @@ int eefull_write(const uint8_t *region, uint32_t size, uint32_t id, uint32_t off
 	if ((ret = sieeeprom_open(&ee, &fl, SIEEEPROM_EEFULL)) < 0)
 		return errno_of(ret);
 	ee.work = NULL;
-	if (ee.layout != SIEEEPROM_NSG)
+	if (ee.layout != SIEEEPROM_NSG && ee.layout != SIEEEPROM_SG)
 		return -EINVAL;
+	bool sg = ee.layout == SIEEEPROM_SG;
 	if ((ret = sieeeprom_plan_update(&ee, id, offset, src, len, &p)) != 0)
 		return ret == 1 ? 1 : errno_of(ret);
-	if (p.head_units != 0 || p.old_entry == SIEEEPROM_NO_ENTRY || p.data_len > sizeof(want))
+	if ((!sg && p.head_units != 0) || p.old_entry == SIEEEPROM_NO_ENTRY || p.size > sizeof(want) ||
+	        p.data_len > sizeof(want))
 		return -EINVAL;
 	if ((ret = sieeeprom_find(&ee, id, &r)) < 0 ||
 	        (ret = sieeeprom_read(&ee, &r, 0, want, r.data_len)) < 0)
@@ -71,7 +74,19 @@ int eefull_write(const uint8_t *region, uint32_t size, uint32_t id, uint32_t off
 	uint8_t version = r.version;
 	memcpy(want + offset, src, len);
 
-	int err = ops->open(ops->ctx, p.fit_lo, p.entry + 32 - p.fit_lo, p.old_entry);
+	struct eefull_range win[EEFULL_WINDOW_MAX];
+	unsigned nwin = 0;
+	if (sg) {
+		/* The data's half-words (a neighbour byte programmed as it is), the entry, the state. */
+		uint32_t lo = p.head_off & ~1u, hi = (p.head_off + p.head_len + 1) & ~1u;
+		win[nwin++] = (struct eefull_range){lo, hi - lo};
+		win[nwin++] = (struct eefull_range){p.entry, 16};
+		win[nwin++] = (struct eefull_range){p.old_entry, 4};
+	} else {
+		win[nwin++] = (struct eefull_range){p.fit_lo, p.entry + 32 - p.fit_lo};
+		win[nwin++] = (struct eefull_range){p.old_entry, 2};
+	}
+	int err = ops->open(ops->ctx, win, nwin);
 	if (err) {
 		*op_err = err;
 		return -EIO;

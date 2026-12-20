@@ -3638,13 +3638,93 @@ and D114–D116.*
 
 **What the user sees**
 - `/app` read-only: `/app/bin` (programs, flat, names from the manifest; a clash loses to a
-  built-in command), `/app/lib` (libraries), `/app/share/<package>/` (resources), shown in Files
-  and, over the data cable, as the OBEX root folder Apps (doc/obex.md). `/app/bin` is on the
-  terminal's PATH, by bare name.
+  built-in command), `/app/lib` (libraries), `/app/packages` (the packages, see below),
+  `/app/share/<package>/` (resources), shown in Files and, over the data cable, as the OBEX root
+  folder Apps (doc/obex.md). `/app/bin` is on the terminal's PATH, by bare name.
+- **bin is for what runs, packages for what installs** (owner, 2026-12-19; before, a bundle's
+  head was `/app/bin/<name>.pkg89`, so bin looked like a folder of installer archives): "/app/bin
+  shows only the program (<name>.elf, or the bare name), and the installable bundles appear
+  separately, for example as /app/packages/<name>.pkg89. That keeps bin purely for things you
+  run." And "show the packages for everything". `/app/bin/<name>.elf` is every program module
+  (console or UI), a bundle's head and its other programs alike; `/app/lib/<name>.elf` every
+  library. `/app/packages/<package>.pkg89` is every installed package without exception: a
+  bundle, a lone program or library (a .pkg89 of its one module), one whose head is a library
+  (codecs), a resources-only one, the image's default packages; listed in the order of their
+  first record's install. The .elf extension stays (Files runs an `.elf`, and the terminal's
+  PATH and `fw89_program_start` take the bare name as before). Opening a `.pkg89` in
+  `/app/packages` shows its details (it is installed already; owner: accepted).
+- **A whole package uninstalls at once** (owner, 2026-12-19, "Yes"):
+  `appstore_uninstall_package` removes the package's programs and apps, then its libraries no
+  other package uses, then its files once nothing of it is left; a library another package
+  uses stays (and the package's files with it), and the message names it. Uninstall is offered on
+  `/app/packages/<package>.pkg89` in Files (on `bin`, `lib` and `share` as before), in Settings →
+  Apps (a module whose package has another name asks "Only this module" or "The whole
+  package"; otherwise the whole package goes) and in the terminal: `uninstall NAME.pkg89` is the
+  package, `uninstall NAME.elf` the module alone, and a bare `uninstall NAME` the package when
+  one has that name (a clash with a module's name goes to the package, which holds that module
+  in every package FW89 builds), else the module.
+- **Running modules are closed, not refused** (owner, 2026-12-19: "Do not refuse, just close
+  it"). Before an uninstall, or an install that replaces modules (an update), the store job
+  finds which of the modules it removes or replaces are running, has the UI thread close them
+  (a UI app as the switcher closes it, a console program stopped as Ctrl-C stops it) and waits
+  up to 10 s for them to be unloaded; one that isn't is reported ("Couldn't close X: not
+  uninstalled or replaced") and nothing is written. Any other running installed module still
+  blocks every write ("Close X first"): a write may move any record. The app that asked (an
+  installed app calling `fw89_store_run` on itself) is not closed under its own feet: it is
+  refused as before. Files, Settings → Apps and the terminal are built in, and a console
+  program can't type into the terminal that runs it, so none of them is ever the one closed.
+  *Amended by the owner the same day, next entry.*
+- **Every write closes every running installed app** (owner, 2026-12-19: "Yes" to closing the
+  others too, and "let's add a warning to install screen that it will close all
+  applications"). Every store job (an install, an update, an uninstall; from Files, Settings →
+  Apps or the terminal; OBEX's Apps folder is read-only and writes nothing) first closes every
+  installed UI app and console program that runs (`appstore_running`), the same way and with the
+  same 10 s wait as above ("Couldn't close X: nothing was changed" if one doesn't go), then
+  writes. FW89's own apps are not installed modules and are never closed (the image's packaged
+  apps, such as Music, are installed and are). Still refused with "Close X first": an app that
+  started the job with `fw89_store_run` and that the job removes or replaces (no installed module
+  can call the store today: store.h isn't exported). *Amended the same day (next entry): what
+  in the image holds an installed library is stopped too, not refused.* An app that asks for an
+  install of something else (none can today; the path is the same for a built-in app opening
+  Files over a running installed one) is closed with the rest: the job's poll timer belongs to
+  no app, so the write completes, and its result comes as a toast when the dialog's screen went
+  with the app. Files' install and uninstall confirmations and Settings → Apps' uninstall one
+  say it first: "Closes running apps first: Counter, Music." (the installed apps and programs
+  running now, by title), or "Closes all running apps first." while none runs
+  (`fw89_store_close_note`); the terminal's `install` and `uninstall` print "Closed Counter"
+  before the result (`fw89_store_job_closed`). To fit the S75's dialog, the install
+  confirmation's text lost its first sentence ("It goes into the phone's apps area…"; the
+  free space line says as much).
+- **A write stops what holds an installed library** (owner, 2026-12-19: "No need to refuse, just
+  stop the music"). After the apps are closed, a store job stops what in the image itself still
+  holds an installed library, then writes. The store knows the holders by the ops it gives each
+  service (`core_library_open`): audiod's decoders (the codecs package: Ogg Vorbis, AMR-WB) are
+  stopped by mediad's new `MEDIAD_REQ_STOP`, which stops playback where it is and keeps the queue,
+  its track and the position for `MEDIAD_REQ_PLAY` (Play on the idle screen, the media key,
+  Music), then audiod's stop for any other client's stream; javad's VM by `JAVA_REQ_STOP`; a video
+  plays only in an installed app, so it goes with that app. The same 10 s wait follows; a holder
+  that doesn't let go is reported as an app is ("Couldn't close music: nothing was changed").
+  Playback that holds no package (MP3, AAC, FLAC, the image's decoders) goes on through a write.
+  The confirmations name the holders after the apps: "Closes apps and stops playback first:
+  Counter, music." (labels: music, video, Java app); the terminal prints "Closed Counter;
+  stopped music" (or "Stopped music"). The self-removal refusal stays. To fit the S75's dialog
+  with that line, the install text is now "Install only packages you trust." and the uninstall
+  text "Libraries that nothing else uses go with it."
+- **An .elf runs, installing is asked for** (owner, 2026-12-19: ".elf files when used from Files
+  app and terminal run by default, and in Files install is an option"). Files opens any .elf
+  (/app/bin, the card, /data, anywhere) by running it: a UI app opens, a console program runs in
+  the terminal, a library says so. Install is in an .elf's and a .pkg89's options outside
+  `/app` (opening a .pkg89 there still asks to install it); in `/app` nothing offers Install, and
+  `/app/bin/<name>.elf` runs the installed module. The terminal runs a path to an .elf
+  (absolute, `x.elf` or `./x.elf` from its working directory, where a file hides an installed
+  program of the same name) and an installed program or UI app by its bare name, with or
+  without `.elf` (a built-in command wins); a UI app opens on its own. Installing stays the
+  explicit `install FILE`.
 - **Reading /app gives the package back** (owner, 2026-12-18; before, a file read as its raw
   record, which installed nowhere). A module is `/app/bin/<name>.elf` (`/app/lib/` for a
-  library); a bundle's head (the module named like the bundle, else its first) is
-  `<name>.pkg89` with the bundle's modules, its `share/` files and LICENSES.txt. The file is made
+  library); a package is `/app/packages/<name>.pkg89` with its modules, its `share/` files and
+  LICENSES.txt (amended 2026-12-19 above: before, a bundle's head was `<name>.pkg89` in bin or
+  lib in place of its .elf). The file is made
   from the records as it is read (`lib/appstore/src/emit.c`): its size is known at once (stat,
   seek), any range is made on its own, the store is held for one piece of at most 16 KiB at a
   time, and nothing is built in RAM (the .pkg89's CRCs are summed first, a part at a time,
@@ -4022,7 +4102,7 @@ and ASan, `test/host/tools/test_appstore.py`).
   records out of the window of whole blocks with the least live data and erases it, when an
   install doesn't fit otherwise.
 - The store writes only while no installed module is open (read-while-write: the code runs from
-  the partition being written); otherwise "Close X first". Hot code is copied to SDRAM when the
+  the partition being written); a store job closes the running ones first (2026-12-19, above). Hot code is copied to SDRAM when the
   module opens, or mapped from flash when memory is short (no eviction in v1). A second instance
   of an open module is refused.
 - Nothing of the store is on a disk: its state is the records in NOR. Per-package files, when
@@ -4048,7 +4128,7 @@ and ASan, `test/host/tools/test_appstore.py`).
   `.pkg89`'s bundle is its manifest's name;
   every `.elf` in it is installed, then its `share/` files as one resources record.
 - `/app` is a read-only NuttX file system over the store (`fw89_appfs.c`, NuttX patch 0012):
-  `/app/bin` (programs and UI apps, flat), `/app/lib`, `/app/share/<bundle>/`. The terminal finds
+  `/app/bin` (programs and UI apps, flat), `/app/lib`, `/app/packages`, `/app/share/<bundle>/`. The terminal finds
   `/app/bin` programs after its built-in commands. Files shows `/app` as a drive with the free
   space, offers Install on `.elf` and `.pkg89` files and Uninstall in `/app`.
 - Apps (menu key 1) lists the installed UI apps; Settings → Apps opens the same app with
@@ -5011,7 +5091,8 @@ It also implements the stock's mount check, its repairs after a power cut, and i
 
 **What stays:**
 - D124: EEPROM reads at run time.
-- The only write is EEFULL 5436 +0x12 (D130 amended).
+- The only write is EEFULL 5436 +0x12 (D130 amended); since 2026-12-19 also 5439 +0x34, 16 bytes
+  (D137, third amendment).
 - The HAL's EEPROM window opens on the new record and the old copy's state word only.
 - The /data lock is held around the write.
 
@@ -5023,6 +5104,19 @@ byte for byte. Running it from FW89 would widen D130's exception from programs t
 `sieeeprom_reclaim` or `sieeeprom_repair`: a save that needs room fails with `-ENOSPC` until the
 stock reclaims at its next boot. FW89 is to support the clean-up later; turning it on will be its
 own amendment of this decision.
+
+**Amended 2026-12-19, task s75-eefull** (owner: "Do not refuse write on S75, study layout and
+also implement it"): **the two writes are allowed in the S75's SG layout too.** The stock S75v40
+writes EEFULL blocks as the NSG phones do, a new copy and the old one obsoleted, but with whole
+state words and the packed data in 64-byte pieces (doc/hw/eefull-write.md facts 14–18); the
+library's SG writer now gives the stock's programs exactly (sieeeprom `doc/format.md` W3: the 15
+records of a stock trace, 178 programs, byte for byte). `eefull_write()` takes the SG layout with
+the same checks as the NSG path; the EEPROM window has three ranges there (the data, the entry and
+the old state word, HAL_CFI_EEPROM_RANGES 3). On the S75 only 5439 +0x34 is ever written: it has
+no 5436. **The S66** has the same layout but writes a record's version byte first (fact 19), has
+no 5439, a different 5436, and no telephony: FW89 writes nothing there, and
+`l1hw_cal_eefull_write()` now refuses a block that isn't 5436 version 1 of 20 bytes or 5439
+version 1 of 0x5C bytes. Still never a reclaim or a repair; BCORE and EELITE never written.
 
 **IMEI cipher.** The cipher (EELITE 76 / EEFULL 5009) stays in FW89 (`tools/imei_cipher.py`,
 `platform/imei`). The tables and keys are Siemens data that FW89 bundles at build time. Its
@@ -5329,6 +5423,57 @@ Amended by D138 (2026-12-19): the buffer is not planar. The CIF writes the stock
     uninitialised bytes, and a real EL71 sent `ra 01` on all 24 attempts.
   - *L1CTL's frequency error* is Hz (OsmocomBB's ANGLE_TO_FREQ); the ×10 in `src/l1.c` and the
     SDK's /10 are gone (gsm-l1-rf.md fact 24).
+- **Amended again 2026-12-19, task afc-dedicated, second round** (owner, through the coordinator:
+  "1. Yes" to the start value's learning with its EEFULL 5439 +0x34 write, and "Yes" to the packet
+  state, 0x0F's fast step, the drift predictor, R+4's timer and the timing variant):
+  - *Done:* the start value is the stock's A8F1D658, moved only by the learning's RAM moves
+    (1/16 toward the model before a search past 40, a quarter toward 30 camp corrections, 1/16 in
+    0x0F–0x11), searches start from it, and the idle camp's K is the stock's frames to the next
+    paging read (51 n − 3). gsm-l1-rf.md fact 47.
+  - *Approved but not implemented*, each blocked by stock inputs not yet identified (fact 47
+    lists them): the learning's sums and their EEFULL write (six of the sample's conditions; the
+    stock discards the fit, so the write never changes its start value), the drift predictor,
+    0x0F (its L1 primitive), the packet state 0x11 and the timing variant's modes. The EEFULL
+    write would be a further exception to D130/D132, recorded with it when it is implemented;
+    until then 5436 +0x12 stays the only write.
+- **Amended a third time 2026-12-19, task afc-dedicated** (owner: "1. Yes", the learning with its
+  write): *the learning's sums are the stock's and are written back*, gsm-l1-rf.md facts 48–50.
+  This is **a second exception to D130 and D132's "only 5436 +0x12"**: **EEFULL 5439 +0x34, 16
+  bytes** (the sample count and the four sums), written as the stock's FUN_a0b218ce writes them
+  (the 16 bytes into the stored block, the rest as stored) after each sample, through sieeeprom
+  with D132's write (a new copy, the stock's order, never a reclaim or repair), from layer 1's
+  thread. Around it: the stored block must be version 1 and 0x5C bytes, every other byte as
+  layer 1 loaded it and the 16 as it last wrote them, and it is read back after; on any
+  mismatch nothing (more) is written and the failure is logged. BCORE and EELITE are never
+  written. (The S75's SG layout was refused at first, its sums kept in RAM; since D132's amendment
+  of 2026-12-19 the S75 writes them too.) The receive-gain inputs (A8F1E764, A8F1E760) are mapped onto FW89's camp in fact 50; the stock
+  discards its fit, so the write never changes the start value, on either firmware.
+  - *The drift predictor* is the stock's too (fact 51): its index is the uplink's lowest power
+    control level (A8F1D6C6), its sign the state's class (S+0x50, negative in the channels' class).
+    It runs in 0x0D, 0x0F and 0x11 and stands in for the integral without a measurement; in the
+    states FW89 runs it changes nothing yet.
+  - *Still not followed:* 0x0F with its fast step and the dedicated/packet timing variant. The
+    stock starts them from per-channel frame schedules, not from one L1 primitive (fact 52): 0x0F
+    with timing mode (1, 1) in seven schedules, 0x10 with (9, 2) in the SDCCH's. Which channels
+    the seven start was not established, so FW89 keeps 0x10 for every dedicated channel. The
+    packet state 0x11 (callback A0BB3E52, the packet categories) was not reached in this round
+    and stays held.
+- **Amended a fourth time 2026-12-19, task s75-eefull** (owner: "Yes, match stock for GSM"):
+  *the idle camp's monitors are the stock's rounds* (gsm-l1.md fact 30). Each round of 204 frames
+  measures up to six BA carriers once each, three a free frame, continuing the list's rotation, and
+  then the serving cell in every later monitor slot, the round's last neighbour frame's spare
+  slots too. The serving cell's monitor feeds RXLEV and the learning's level variability as
+  before (fact 50), now with neighbours as well. Before this, FW89 measured the serving cell only
+  without neighbours. *An access answered with a packet channel ends there*: the AFC state goes
+  back to the idle camp's 0x0D when the packet channel starts, as an access answered with a
+  dedicated channel ends at its DM_EST. Before, it stayed 0x0E after a GPRS attach until the next
+  DM_EST or release. In the emulator that held level_var at 900 and kept bit 7 clear: that was the
+  cause of fact 50's "no sample yet", since the built-in cell has no neighbours
+  (emu-gaps/2026-12-19-builtin-cell-no-neighbours.md). A test hook, `fw89 telephony afc learn`
+  (`gsm_l1_afc_learn()`), takes one sample at the next idle update without the hold-off and
+  conditions and writes it as every sample is written. The S75 emulator test uses it, because
+  the hold-off after the location update's SDCCH alone (0x2F9D, about 2000 updates) takes 16
+  minutes.
 
 ## D138. The camera driver is siecamera; stills are JPEG at the stock's sizes (amends D135)
 
@@ -5336,27 +5481,81 @@ The EL71/E71 CIF and sensor code moved from hal/src/camera to `third_party/sieca
 
 **Format.** The handset's frames show the CIF's format 2 is 4:2:0 multiplexed by row pairs: a luma row, then luma and chroma in alternating 16-byte bursts, the chroma bursts alternating between the planes ([camera hardware](hw/camera-stock.md), "What the CIF writes"). FW89 programs the same registers as the stock and decodes this layout. The stock's OmniVision tables set full-range output, so the conversion is full-range BT.601 (JFIF). The OV9655 is set to send Cr first; the MT9M111 keeps its default, Cb first. Both need a dump from hardware to confirm.
 
-**Sizes.** The stock's five CamAE sizes, largest first; the default is 1280 × 1024 because the stock's own default was not found:
+**Sizes.** Four of the stock's five CamAE sizes, largest first; the default is 1280 × 1024, chosen because the stock's own default was not found and accepted by the owner (2026-12-19):
 
 | Size | CIF | Frame buffer | JPEG work memory |
 |---|---|---|---|
 | 1280 × 1024 | 1280 × 1024, row 0 | 1966080 bytes | 43448 bytes |
 | 640 × 480 | 1280 × 960 (row 1), halved | 1843200 bytes | 28088 bytes |
 | 320 × 240 | 320 × 240 (row 2, the CIF scales) | 115200 bytes | 14648 bytes |
-| 160 × 120 | 320 × 240, halved | 115200 bytes | 10808 bytes |
 | 240 × 320 (wallpaper) | 1280 × 960, halved, then cropped at 200,80 | 1843200 bytes | 18488 bytes |
 
-The stock takes 160 × 120 from its 176 × 144 recording row in format 4, whose layout is unknown, so FW89 halves the 320 × 240 frame instead. The preview stays 320 × 240 in its own 115200-byte buffer for the session. A still's buffer is allocated with hal_dma_alloc for the capture and freed afterwards with the new hal_dma_free (the bare-metal pool keeps it). A CIF that would not stop keeps its buffer for good, as before. The largest still needs about 2 MB of heap while it is taken, the preview another 115 KB.
+The stock's 160 × 120 is not offered (the owner, 2026-12-19). The preview stays 320 × 240 in its own 115200-byte buffer for the session. A still's buffer is allocated with hal_dma_alloc for the capture and freed afterwards with the new hal_dma_free (the bare-metal pool keeps it). A CIF that would not stop keeps its buffer for good, as before. The largest still needs about 2 MB of heap while it is taken, the preview another 115 KB.
 
 **JPEG.** The stock encodes in software on the ARM with IJG libjpeg 6b; the CIF has no encoder and no DSP role was found. FW89's tree has only libjpeg-turbo's decoder, so siecamera has its own baseline encoder: 4:2:0, the standard's Annex K tables scaled by the IJG quality formula, a fixed-point AAN DCT, written through a callback while it reads the frame 16 rows at a time, with no RGB copy. Settings offers quality Low 60, Normal 80 (default) and High 92. Host tests decode every size with Pillow at 45 to 53 dB against the 4:2:0 reference.
 
-**BMP** stays for debugging, in debug builds only (the Settings row is not built otherwise), bottom-up 24-bit, written in strips from the same frame.
+**BMP** is offered on every build (the owner, 2026-12-19): Settings → File format chooses JPEG (the default) or BMP. siecamera writes it (`siecamera_bmp`): 24-bit, bottom-up, the header and then two rows at a time from the same frame, so no RGB copy of the picture is made; its work memory is two BGR rows and one row pair's samples, 19200 bytes at 1280 × 1024 (the JPEG's is 43448), beside the frame buffer. A 1280 × 1024 BMP is 3932214 bytes. The Pictures viewer and Files open it like any BMP. Host tests write one at every size and check the header, the length, rows from both ends and the middle, and Pillow's decode.
 
-**Settings.** The Camera's left soft key opens Settings: Resolution, Quality and, in debug builds, File format, each a list of choices, kept in the "camera" namespace (`/data/fw89var/settings/app-camera`).
+**Settings.** The Camera's left soft key opens Settings: Resolution, Quality and File format, each a list of choices, kept in the "camera" namespace (`/data/fw89var/settings/app-camera`).
 
 **Close.** Leaving the Camera aborts the frame in progress (`fw89_camera_abort`) instead of waiting for it: the handset's 245 ms close was the worker waiting for a dark frame.
 
 **Debug.** `fw89 camera-dump [SIZE]` writes one raw frame with the CIF's and the sensor's registers (siecamera's SCAMRAW1) to /card/fw89var/camera, and `fw89 camera-bench` times every size's encode from a synthetic frame. siecamera's `tools/siecamera_raw.py` renders a dump, a raw file or an old FW89 BMP under every plausible format.
+
+## D139. Optional predictive input for prose
+
+FW89 uses the MIT editor and lookup logic from 7cmOS with independently licensed
+English and Russian lists (see `assets/t9/PROVENANCE`). No proprietary T9 engine or
+phone dictionary is used. The SMS body opts in through `fw89_prose_push`. Prediction
+starts off. The ordinary editor, including file names, URLs and numbers, keeps its
+existing behaviour. See [the controls](ui/README.md#predictive-text-t9).
+
+**Language packages.** Flash builds install English (`t9en`) and Russian (`t9ru`)
+by default. Each package exports its own versioned dictionary. Store pins keep the
+data mapped while installed. A mutex protects lookups while the store replaces or
+removes a dictionary. The editor falls back to multi-tap for a missing language.
+Personal history is independent of both packages. RAM builds without an app
+partition link the same compressed tables directly. The S66 shell and 8 MiB S66
+RAM build have no Messages and retain multi-tap alone.
+
+**Space and latency.** The offline generator groups words by their first four
+keys. For those keys the index already identifies the key, so a letter needs only
+2 or 3 bits for its position on that key. Later letters use 5 bits in English and
+6 in Russian. Russian stems use a 10-bit index into shared sets of endings.
+The editor reads matching buckets in flash and expands candidates into UTF-8
+without unpacking a whole dictionary into RAM. The two ARM modules occupy
+717,496 bytes combined, down from 1,960,810 bytes of tables before packing.
+These figures exclude package metadata, license notices and flash alignment.
+
+**Personal data.** Learning and next-word suggestions have independent switches.
+Only whole words typed and confirmed in a predictive editor can be learned. The
+editor never scans existing messages. Confirming a word can teach the dictionary
+even if the message is later discarded. Clearing history removes words and pairs.
+Disabling learning leaves the dictionary intact.
+
+The UI thread keeps up to 128 personal words and 128 pairs in a lazily allocated
+cache. This bounds memory without adding SQLite to the firmware. Rank by frequency
+then recency, preferring exact words to prefixes. Evict the oldest automatic entry
+first and keep manual additions. Save occupied entries to `FW89_VAR_SETTINGS/t9-v1`
+through safefile (D28) on editor close and after manual changes. A power loss during
+editing can lose the latest learning. Prediction works without writable history storage.
+
+## D140. Video recording: MPEG-4 Part 2 and AAC-LC in fragmented MP4, from format 2 (proposed)
+
+*Owner, 2026-12-19:* "Implement video recording too, analyze what stock does. And let's pick the best format"; "For container format use mp4 if feasible"; "Preferably do not use AMR for audio, it's low quality"; "uncompressed audio is not acceptable either". The stock's recorder ([camera hardware](hw/camera-stock.md), "Video recording") writes 3GP with H.263 at 176 × 144 and 15 frames/s and AMR-NB at 8 kHz, about 143 kbit/s together, through CamAE and the object server.
+
+- **Container: MP4 (ISO BMFF), fragmented.** `siecamera_mp4` writes `ftyp` (`iso5`, compatible `iso6`, `mp41`) and a `moov` with empty sample tables and `mvex` at the start, then a `moof` + `mdat` per fragment. Each fragment starts at a key frame, one a second, and holds at most 64 samples a track; the writer keeps one fragment in RAM (the caller's buffer, 256 KB in the tests) and writes it whole. A recording cut by a power cut or a full card keeps every complete fragment: the host test cuts a 4-second file at 60 % and FFmpeg still decodes 38 of its 60 frames. Fragmented MP4 is what browsers, Android's and Apple's players and FFmpeg (FW89's player, D77) read; nothing has to be rewritten at the end, so stopping is instant and needs no second pass over the card.
+- **Video: MPEG-4 Part 2 Simple Profile** (`mp4v`, object type 0x20), I-VOPs once a second and P-VOPs with skipped macroblocks and small motion between them. Compared:
+  - *MJPEG in MP4* reuses siecamera's JPEG encoder unchanged, but every frame is a key frame (about 5 to 10 times the bits of MPEG-4 P frames at the same quality on a still scene, so the card's write rate and space, not the CPU, limit it), and MP4 players outside FFmpeg mostly refuse MJPEG (`jpeg`/`mjpa` sample entries are QuickTime's; Android's and the browsers' players do not decode it).
+  - *H.263 baseline* (the stock's) allows only the fixed sizes (128 × 96, 176 × 144, 352 × 288 …), not the camera's 320 × 240, and is MPEG-4 Part 2's short-header subset anyway.
+  - *MPEG-4 Part 2 SP* has the same 8 × 8 DCT, quantiser and zig-zag as siecamera's JPEG path (the costly part of an I frame costs the same as the JPEG of that size), takes any size in multiples of 16, and plays in FW89's player, VLC/FFmpeg, Windows' Media Foundation, macOS/iOS and Android's software decoder.
+  - *H.264* needs an encoder an order of magnitude heavier (CABAC/CAVLC, intra prediction, 4 × 4 transforms, deblocking) for the ARM926 at 208 MHz, and the permissive encoders (OpenH264 is BSD but needs ARMv7 NEON for speed) do not fit.
+  The encoder is FW89's own (MIT, in siecamera), written from ISO/IEC 14496-2's tables.
+  Measured (`fw89 camera-bench`, debug EL71 image in the emulator, phone's clock, 2026-12-19): a 320 × 240 frame costs 80 ms and 26456 bytes as a q80 JPEG (the format-2 read, 4:2:0 DCT, quantiser and Huffman coding), 20 ms as BGR rows; 640 × 480 370 ms, 1280 × 1024 1280 ms. So MJPEG at 320 × 240 stops at about 12 frames/s on the CPU alone and needs about 3.2 Mbit/s at 15 frames/s. An MPEG-4 I-VOP costs about what the JPEG does (same transform and quantiser; its VLCs are table look-ups like Huffman's), once a second; a P-VOP codes only the macroblocks that changed (a sum of absolute differences per macroblock decides), so a still scene costs a fraction of that and a moving one up to an I-VOP's. That fits 15 frames/s at 320 × 240 with sound when much of the picture is still, and degrades to fewer frames (MP4 keeps each frame's own duration), never to a broken file. These are emulator times: the handset's need checking with the same command.
+  Measured with the encoders (`test/emu/camera_bench_test.py`, debug EL71 image, the emulator's memory timing, 2026-12-19; the JPEG line reads 110 ms there): siecamera's MPEG-4 encoder at 320 × 240 costs 190–250 ms an I-VOP, 67–89 ms a P-VOP over a still scene with a moving object and 167–176 ms a P-VOP when the whole picture pans 3 pels a frame (qp 6–12; P-VOPs 190–1830 bytes, I-VOPs 6–13 KB; 246 KB of work memory). vo-aacenc costs 3 % of the CPU at 8 kHz mono, 16 kbit/s and 7 % at 16 kHz, 24 kbit/s, so AAC-LC stays and IMA-ADPCM is not needed. A 15-frame GOP is then 1.3 s (still scene) to 2.7 s (panning) of encoding: 15 frames/s at 320 × 240 is not reachable in the emulator; about 10 frames/s over a mostly still scene and 5 when panning are. -O2 made the JPEG slower (160 ms) and the MPEG-4 encoder no faster, so the encoders stay at the image's -Os.
+- **Size and rate:** 320 × 240 at 15 frames/s, the stock's rate, from the CIF's format 2 path that FW89 already decodes (the 320 × 240 row, 115200-byte frames). The stock's own recording row (176 × 144, format 4) is not used: format 4's layout is unknown and can't be captured in the emulator (doc/emu-gaps/2026-12-19-camera-cif.md); `fw89 camera-dump` will offer a raw format-4 dump so the owner can capture one. Settings offers the size (320 × 240 default, 176 × 144 cropped and scaled from it) and quality (the quantiser).
+- **Sound: AAC-LC, mono, 16 kHz, 32 kbit/s** (`mp4a`, object type 0x40), encoded on the ARM with VisualOn's fixed-point encoder (`vo-aacenc`, Apache-2.0, as in Android). AMR-NB is what the stock uses but is speech-band (8 kHz, 12.2 kbit/s at most); PCM is uncompressed; IMA-ADPCM has no MP4 sample entry that players outside FFmpeg accept. AAC-LC plays everywhere MP4 does, and FW89's player hands it to audiod's decoder (D106). Its cost on the ARM926 is not measured yet: it is measured together with the video encoder at 15 frames/s once vo-aacenc is vendored; if it cannot keep up, IMA-ADPCM in MP4 is the fallback, at the price of playback outside FFmpeg (most MP4 players reject it). The stock offers no AAC or MP3 encoding to reuse: its recorder's conversions take only `audio/amr` as sound (`A0FEC6D0`), the image's AAC strings are PacketVideo's decoder's (`x-pvmf/audio/aac`, `A00B03D0`), and no AAC or MP3 encoder string was found in the ARM image (the DSP streams themselves were not disassembled). FW89 has no microphone capture path yet: until audiod gains one (the AFE's uplink ring, which the EL71/E71 emulator now feeds from a WAV, doc/emu-gaps/2026-12-06-microphone-input-silent.md), recordings have no sound track and the "Sound" row is not offered.
+- **Where:** `Videos/VID_NNNN.mp4` on the card, `/data/Videos` without one, named like the photos. Recording stops cleanly (the fragment in RAM written, then the file closed) when the card has less than 1 MB left, on the low-battery warning, on an incoming call and when the Camera is left.
 
 ## D-next. The SCCU sleep while layer 1 is off (proposed)
 

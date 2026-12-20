@@ -7,13 +7,26 @@ Builds build/<board>-debug/ and boots it twice.
 First, with the SDK's examples in /data/pkg (--rw, so what the phone writes stays):
   - the store mounts an empty apps area, cut into writable and flasher-only pieces;
   - the terminal installs shout.pkg89 (the textutil library, shout, and its share/ file) and
-    runs shout from the PATH, which reads /app/share/shout/motd.txt; installs hot.elf and runs
+    runs shout from the PATH (also as shout.elf), which reads /app/share/shout/motd.txt; installs hot.elf and runs
     its hot function from the hot window; installs the documents app, built from apps/documents
     with the SDK as an outside developer would, opens it, closes it and uninstalls it;
+  - /app/bin lists the programs (shout.elf, hot.elf), /app/lib textutil.elf, /app/packages a
+    .pkg89 per package (shout.pkg89 with textutil in it, hot.pkg89);
   - Files installs counter.elf (Install, then the dialog's left key), Files shows it in /app/bin
-    and opens it as an app; a second install while it runs is refused ("Close counter first");
+    and opens it as an app; the terminal's install of hot while it runs closes it first and says
+    "Closed Counter" (every write closes every running installed app, D111); Files offers no
+    Install on /app/bin/counter.elf, and the terminal opens it by its bare name;
+  - an install of counter over the running counter closes it and replaces it; Files uninstalls
+    spin while it runs in the terminal, which stops it first (files-uninstall.png);
+  - with counter running, Files' install screen for docs.elf says it closes Counter
+    (goldens/packages-install-warning.png, below the status bar); the install closes it, and
+    Files stays in front with the result's toast;
+  - with codecs.pkg89 installed and mediad playing /data/music/tone.ogg (Vorbis, through the
+    package) with no app open, Files' install screen says it stops the music
+    (goldens/packages-install-stops.png); the install stops it where it was and succeeds, the
+    queue resumes from there, and the terminal's uninstall says "Stopped music";
   - the terminal refuses to uninstall textutil (shout uses it) and uninstalls hot; Files
-    uninstalls shout, and textutil, of its bundle, goes along;
+    uninstalls the package shout from /app/packages, textutil with it;
   - Files's install and the power cut run with the emulator's NOR times (the chip's):
     the UI answers during the install (its progress dialog: files-installing.png), no heartbeat
     lapses (D111: an install in the UI thread starved powerd on the phone);
@@ -23,23 +36,28 @@ First, with the SDK's examples in /data/pkg (--rw, so what the phone writes stay
 Second, a new core: the flash is made again with counter.elf, shout.pkg89 and hot.elf put in by
 the kit's tool linked against another core (every export moved, another core id), as a core
 update leaves them. The phone relinks them on its first start (each runs) and Settings → Apps
-uninstalls counter. Last the kit's packages for this core, in flash the phone writes only with
+uninstalls counter while it runs (closing it first; its confirmation: apps-uninstall.png). Last the kit's packages for this core, in flash the phone writes only with
 the flasher on the EL71: the terminal uninstalls them (tombstones). No assertion and no unclaimed fault in any boot; each boot's serial log is
 kept as build/check/packages-<board>/serial-{first,cut,new-core}.log.
 
-  test/emu/packages_test.py --board el71|s75 [--name NAME] [--no-build]
+  test/emu/packages_test.py --board el71|s75 [--name NAME] [--no-build] [--update-goldens]
 """
 
 import argparse
+import math
 import random
 import re
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
 import time
 import tomllib
+import wave
 from pathlib import Path
+
+from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[2]
 PY = sys.executable
@@ -54,11 +72,27 @@ BAD = re.compile(r'assert|unclaimed|PANIC|up_assert|did not reach its own code|'
 SHIFT = 0x40
 
 
+STATUS_BAR = {320: 22, 176: 14}  # by screen height (EL71, S75/S68)
+
+
+def same_below_status(shot, golden):
+    """The status bar shows the clock: the rest of the screen must be the golden's exactly."""
+    if not golden.exists():
+        return False
+    with Image.open(shot) as a, Image.open(golden) as b:
+        if a.size != b.size:
+            return False
+        box = (0, STATUS_BAR[a.size[1]], a.size[0], a.size[1])
+        return a.convert('RGB').crop(box).tobytes() == b.convert('RGB').crop(box).tobytes()
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument('--board', required=True, choices=('el71', 's75', 's68'))
     p.add_argument('--name', help='emulator instance (default: packages-<board>)')
     p.add_argument('--no-build', action='store_true', help='use the existing image')
+    p.add_argument('--update-goldens', action='store_true',
+                   help='write the install screen\'s screenshot as its golden')
     a = p.parse_args()
     board, name = a.board, a.name or f'packages-{a.board}'
     out = ROOT / 'build/check' / f'packages-{board}'
@@ -104,9 +138,27 @@ def main():
         send(f'fw89 terminal type {line}', r'terminal: (OK|FAIL)')
         return wait(expect, start, timeout)
 
+    def ls(path):
+        """The names the terminal's "ls PATH" prints."""
+        start = mark()
+        term(f'ls {path}', r'terminal\| ', 5)
+        time.sleep(1)
+        return {x.split('terminal| ', 1)[1].strip() for x in since(start) if 'terminal| ' in x}
+
     def key(role, settle=0.5):
         emu('key', name, keys[role])
         time.sleep(settle)
+
+    def no_toast():
+        """Lets the toast that test-cfg hold=1 keeps go, for a screenshot."""
+        send('fw89 test-cfg hold=0', r'test-cfg: OK', 3)
+        for _ in range(20):
+            start = mark()
+            send('fw89 ui-state', r'ui-state: ', 2)
+            if not any('ui-state: ' in x and '+toast' in x for x in since(start)):
+                break
+            time.sleep(0.5)
+        send('fw89 test-cfg hold=1', r'test-cfg: OK', 3)
 
     def boot(flash, what):
         emu('start', name, '--device', f'siemens-{board}', '--flash', flash, '--serial', '--rw')
@@ -130,7 +182,7 @@ def main():
     examples = ROOT / f'build/{GEN[board]}-debug/sdk/examples'
     roles = tomllib.loads((ROOT / f'boards/{board}.toml').read_text())['keys']
     keys = {role: QEMU_KEYS[roles[role]] for role in ('center', 'soft_left', 'soft_right')}
-    pkgs = {n: examples / n for n in ('shout.pkg89', 'hot.elf', 'counter.elf')}
+    pkgs = {n: examples / n for n in ('shout.pkg89', 'hot.elf', 'counter.elf', 'spin.elf')}
     for f in pkgs.values():
         if not f.exists():
             sys.exit(f'FAIL {board}: packages: no {f}')
@@ -152,6 +204,19 @@ def main():
             sys.exit(f'FAIL {board}: packages: the documents module does not link')
         # The image's own documents package carries its components' licence texts (D131).
         pkgs['documents.pkg89'] = ROOT / f'build/{GEN[board]}-debug/packages/documents.pkg89'
+        # The codecs package (Vorbis) and a minute of Ogg for mediad: playback that holds it.
+        pkgs['codecs.pkg89'] = ROOT / f'build/{GEN[board]}-debug/packages/codecs.pkg89'
+        (data / 'music').mkdir()
+        tone = data / 'tone.wav'
+        with wave.open(str(tone), 'wb') as w:
+            w.setnchannels(1)
+            w.setsampwidth(2)
+            w.setframerate(8000)
+            w.writeframes(b''.join(struct.pack('<h', int(8000 * math.sin(i * 0.3)))
+                                   for i in range(8000 * 60)))
+        if run(['oggenc', '-Q', '-q', '0', tone, '-o', data / 'music/tone.ogg']).returncode:
+            sys.exit(f'FAIL {board}: packages: oggenc failed')
+        tone.unlink()
         # hot with 1.5 MiB of incompressible data: its write takes seconds on the chip's times,
         # so the power cut can fall inside it.
         filler = data / 'filler.bin'
@@ -185,6 +250,8 @@ def main():
             ok = term('shout hi there', r'terminal\| EREHT')
             check(ok and wait(r'terminal\| Shout is a sample package', 0, 5),
                   'shout runs from the PATH with textutil and reads /app/share/shout')
+            check(term('shout.elf ok', r'terminal\| KO'),
+                  'shout.elf, the bare name with .elf, runs from the PATH')
             check(term('install /data/pkg/hot.elf', r'terminal\| hot installed'),
                   'the terminal installs hot.elf')
             check(term('hot 100', r'terminal\| hot: sum 5050 calls 1 at 0x9f[89a-f]'),
@@ -212,8 +279,15 @@ def main():
             key('soft_right', 1)
             check(term('uninstall documents', r'terminal\| documents uninstalled'),
                   'and it uninstalls')
-            check(term('ls /app/bin', r'terminal\| .*shout'), 'ls /app/bin lists shout')
-            check(term('ls /app/lib', r'terminal\| .*textutil'), 'ls /app/lib lists textutil')
+            names = ls('/app/bin')
+            check({'shout.elf', 'hot.elf'} <= names and not any(n.endswith('.pkg89') for n in names),
+                  f'/app/bin has the programs shout.elf and hot.elf, and no .pkg89 ({names})')
+            names = ls('/app/lib')
+            check('textutil.elf' in names, f'/app/lib has textutil.elf ({names})')
+            names = ls('/app/packages')
+            check({'shout.pkg89', 'hot.pkg89'} <= names and 'textutil.pkg89' not in names,
+                  f'/app/packages has a .pkg89 per package, a bundle\'s and a lone module\'s '
+                  f'({names})')
 
             # The UI answers and shows the install's progress while the flash is busy.
             start = mark()
@@ -226,11 +300,116 @@ def main():
             check(send('fw89 files open /app/bin/counter.elf', r'files: OK', 5) and
                   send('fw89 ui-state', r'ui-state: counter/main', 5),
                   'Files opens the installed counter as an app')
-            check(term('install /data/pkg/hot.elf', r'terminal\| Close counter first'),
-                  'the store refuses writes while an installed app runs')
+            # Every write closes every installed app that runs first, counter for hot here (D111,
+            # owner 2026-12-19), and the terminal names it.
             start = mark()
-            key('soft_right', 1)
-            check(wait(r'program: counter unloaded', start, 10), 'counter is unloaded when closed')
+            check(term('install /data/pkg/hot.elf', r'terminal\| hot installed', 60) and
+                  wait(r'terminal\| Closed Counter$', start, 1) and
+                  wait(r'ui: closing counter for the store', start, 1) and
+                  wait(r'program: counter unloaded', start, 1),
+                  'installing hot closes the running counter first, and the terminal says so')
+            check(send('fw89 files option /app/bin/counter.elf files.install_package',
+                       r'files: FAIL no option', 5), 'Files offers no Install in /app/bin')
+            # An install over a running app closes it first, then replaces it.
+            check(send('fw89 files open /app/bin/counter.elf', r'files: OK', 5) and
+                  send('fw89 ui-state', r'ui-state: counter/main', 5), 'counter runs again')
+            start = mark()
+            check(term('install /data/pkg/counter.elf', r'terminal\| counter installed', 60) and
+                  wait(r'ui: closing counter for the store', start, 1) and
+                  wait(r'program: counter unloaded', start, 1),
+                  'installing counter over the running counter closes it, then replaces it')
+            # An uninstall of a running console program stops it first.
+            check(term('install /data/pkg/spin.elf', r'terminal\| spin installed', 60),
+                  'the terminal installs spin.elf')
+            start = mark()
+            send('fw89 terminal type spin', r'terminal: (OK|FAIL)')
+            check(wait(r'terminal\| spin: spinning', start, 10), 'spin runs from the PATH')
+            start = mark()
+            send('fw89 files option /app/bin/spin.elf files.uninstall', r'files: (OK|FAIL)')
+            time.sleep(1)
+            emu('shot', name, out / 'files-uninstall.png')
+            key('soft_left', 2)
+            check(wait(r'store: spin uninstalled', start, 30) and
+                  wait(r'program: spin ended', start, 1),
+                  'Files uninstalls the running spin: it is stopped first')
+            start = mark()
+            send('fw89 terminal type counter', r'terminal: (OK|FAIL)')
+            check(send('fw89 ui-state', r'ui-state: counter/main', 5),
+                  'the terminal opens the installed counter by its bare name')
+            # Files' install screen says which running apps it closes (counter), and the install
+            # closes it; the result's toast stays on Files. Spin's toast goes first (hold=0).
+            no_toast()
+            start = mark()
+            send('fw89 files option /data/pkg/docs.elf files.install_package', r'files: (OK|FAIL)')
+            time.sleep(1)
+            shot = out / 'install-warning.png'
+            golden = ROOT / f'test/emu/{board}/goldens/packages-install-warning.png'
+            shot_ok = emu('shot', name, shot)
+            if shot_ok and a.update_goldens:
+                shutil.copyfile(shot, golden)
+            check(shot_ok and same_below_status(shot, golden),
+                  'Files\' install screen warns that it closes the running Counter '
+                  '(goldens/packages-install-warning.png, below the status bar)')
+            key('soft_left', 0.3)
+            check(wait(r'store: docs installed', start, 60) and
+                  wait(r'ui: closing counter for the store', start, 1) and
+                  wait(r'program: counter unloaded', start, 1),
+                  'Files installs docs and closes the running counter first')
+            check(send('fw89 ui-state', r'ui-state: files/.*\+toast', 5),
+                  'Files stays in front with the result\'s toast')
+            check(term('uninstall docs', r'terminal\| docs uninstalled'), 'docs uninstalls again')
+
+            # Music playing in the background (no app open) holds the codecs package: a write
+            # stops it where it is (owner 2026-12-19: "just stop the music"), the install goes
+            # ahead, and the queue resumes from there.
+            check(term('install /data/pkg/codecs.pkg89', r'terminal\| codecs installed', 60),
+                  'the terminal installs codecs.pkg89')
+
+            def media_now():
+                start = mark()
+                send('fw89 media now', r'media: now -?\d+', 5)
+                for x in since(start):
+                    m = re.search(r'media: now track=\S+ .*state=(\w+) position=(\d+)', x)
+                    if m:
+                        return m.group(1), int(m.group(2))
+                return None, 0
+
+            send('fw89 media all 0', r'media: all', 5)
+            state = None
+            for _ in range(30):
+                state, pos = media_now()
+                if state == 'playing' and pos >= 2000:
+                    break
+                time.sleep(0.5)
+            check(state == 'playing', f'mediad plays tone.ogg in the background ({state})')
+            no_toast()
+            start = mark()
+            send('fw89 files option /data/pkg/docs.elf files.install_package', r'files: (OK|FAIL)')
+            time.sleep(1)
+            shot = out / 'install-stops.png'
+            golden = ROOT / f'test/emu/{board}/goldens/packages-install-stops.png'
+            shot_ok = emu('shot', name, shot)
+            if shot_ok and a.update_goldens:
+                shutil.copyfile(shot, golden)
+            check(shot_ok and same_below_status(shot, golden),
+                  'Files\' install screen says it stops the music '
+                  '(goldens/packages-install-stops.png, below the status bar)')
+            key('soft_left', 0.3)
+            check(wait(r'store: docs installed', start, 60) and
+                  wait(r'store: stopping 1 for the job', start, 1),
+                  'Files installs docs: the music is stopped first')
+            state, stopped_at = media_now()
+            check(state == 'stopped' and stopped_at >= 2000,
+                  f'the queue stopped where it was ({state} at {stopped_at} ms)')
+            send('fw89 media resume', r'media: resume', 5)
+            time.sleep(1)
+            state, pos = media_now()
+            check(state == 'playing' and pos >= stopped_at,
+                  f'and resumes from there ({state} at {pos} ms)')
+            start = mark()
+            check(term('uninstall docs', r'terminal\| docs uninstalled', 60) and
+                  wait(r'terminal\| Stopped music$', start, 1),
+                  'the terminal\'s uninstall stops the music too, and says so')
 
             check(term('uninstall textutil', r'terminal\| textutil is a library other packages'),
                   'the terminal refuses to uninstall a library in use')
@@ -238,9 +417,10 @@ def main():
                   'the terminal uninstalls hot')
             check(term('hot', r'terminal\| .*unknown command'), 'hot is gone')
             start = mark()
-            send('fw89 files option /app/bin/shout.pkg89 files.uninstall', r'files: (OK|FAIL)')
+            send('fw89 files option /app/packages/shout.pkg89 files.uninstall', r'files: (OK|FAIL)')
             key('soft_left', 2)
-            check(wait(r'store: shout uninstalled', start, 15), 'Files uninstalls shout')
+            check(wait(r'store: shout uninstalled', start, 15),
+                  'Files uninstalls the package shout from /app/packages')
             start = mark()
             check(term('ls /app/lib', r'terminal\| ', 5) and
                   not any('textutil' in x for x in since(start) if 'terminal|' in x),
@@ -301,19 +481,19 @@ def main():
             check(send('fw89 files open /app/bin/counter.elf', r'files: OK', 5) and
                   send('fw89 ui-state', r'ui-state: counter/main', 5),
                   'the relinked counter opens')
-            start = mark()
-            key('soft_right', 1)
-            wait(r'program: counter unloaded', start, 10)
 
+            # counter still runs: Settings → Apps closes it, then uninstalls its package.
             start = mark()
             check(send('fw89 apps manage', r'apps: OK', 5) and
                   send('fw89 ui-state', r'ui-state: .*apps/packages', 5),
                   'Settings → Apps lists the packages')
             send('fw89 apps show counter', r'apps: OK', 5)
             key('soft_left', 1)
+            emu('shot', name, out / 'apps-uninstall.png')
             key('soft_left', 2)
-            check(wait(r'store: counter uninstalled', start, 15),
-                  'Settings → Apps uninstalls counter')
+            check(wait(r'store: counter uninstalled', start, 15) and
+                  wait(r'ui: closing counter for the store', start, 1),
+                  'Settings → Apps closes the running counter and uninstalls it')
             check(not term('packages', r'terminal\| counter ', 5), 'counter is gone')
             clean(begin, 'new core')
         finally:

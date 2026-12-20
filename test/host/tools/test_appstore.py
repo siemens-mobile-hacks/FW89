@@ -357,10 +357,52 @@ class AppStore(unittest.TestCase):
         out = self.ok(img, 'uninstall', 'app2', ',', 'uninstall', 'textlib', ',', 'list')
         self.assertEqual(modules(out), [])
 
+    def test_running(self):
+        """What a store write closes first (D111, owner 2026-12-19): every program and app open,
+        and not the libraries open for them or for the core, which close with their users."""
+        img = self.image('running')
+        textlib = self.build('textlib', 'textlib.c')
+        app1 = self.build('app1', 'bundled.c', defines=['-DNAME="app1"'], opts=['--lib', textlib])
+        app2 = self.build('app2', 'bundled.c', defines=['-DNAME="app2"'], opts=['--lib', textlib])
+        out = self.ok(img, 'install', textlib, 'one', ',', 'install', app1, 'one', ',', 'install',
+                      app2, 'two', ',', 'running', ',', 'open', 'app1', ',', 'running', ',',
+                      'open', 'app2', ',', 'running', ',', 'close', 'app1', ',', 'close', 'app2',
+                      ',', 'running', ',', 'open', 'textlib', ',', 'running')
+        self.assertEqual(re.findall(r'running \d+:.*', out),
+                         ['running 0:', 'running 1: app1', 'running 2: app1 app2', 'running 0:',
+                          'running 0:'])
+
+    def test_uninstall_package(self):
+        """A whole package goes at once: its programs, its libraries no other package uses and
+        its files; a library another package uses stays, with the files, until that one goes."""
+        img = self.image('unpkg')
+        textlib = self.build('textlib', 'textlib.c')
+        app1 = self.build('app1', 'bundled.c', defines=['-DNAME="app1"'], opts=['--lib', textlib])
+        app3 = self.build('app3', 'bundled.c', defines=['-DNAME="app3"'], opts=['--lib', textlib])
+        app2 = self.build('app2', 'bundled.c', defines=['-DNAME="app2"'], opts=['--lib', textlib])
+        motd = self.tmp / 'unpkg-motd.txt'
+        motd.write_text('hello from the bundle\n')
+        out = self.ok(img, 'install', textlib, 'one', ',', 'install', app1, 'one', ',', 'install',
+                      app3, 'one', ',', 'res', 'one', f'motd.txt={motd}', ',', 'install', app2,
+                      'two', ',', 'uninstall-package', 'one', ',', 'list')
+        self.assertIn('uninstall-package 0: one uninstalled, but textlib stays: another package '
+                      'uses it', out)
+        self.assertEqual(modules(out), [('app2', '1.0', 'ready'), ('one', '1', 'ready'),
+                                        ('textlib', '1.0', 'ready')])
+        out = self.ok(img, 'uninstall-package', 'two', ',', 'list')
+        self.assertIn('uninstall-package 0: two uninstalled', out)
+        self.assertEqual(modules(out), [('one', '1', 'ready'), ('textlib', '1.0', 'ready')])
+        out = self.ok(img, 'uninstall-package', 'one', ',', 'list', ',', 'uninstall-package',
+                      'one')
+        self.assertIn('uninstall-package 0: one uninstalled\n', out)
+        self.assertIn('uninstall-package -2: one is not installed', out)
+        self.assertEqual(modules(out), [])
+
     def test_reemit(self):
-        """/app's files (D111): a record gives back its .elf, a bundle its .pkg89. Their regions'
-        bytes, manifest, imports and exports are the original's byte for byte; they install
-        anywhere and run as the original; and what they install gives back the same files."""
+        """/app's files (D111): a module gives back its .elf (a bundle's head too), every package
+        its .pkg89 (a lone module's too). Their regions' bytes, manifest, imports and exports are
+        the original's byte for byte; they install anywhere and run as the original; and what
+        they install gives back the same files."""
         img = self.image('emit')
         textlib = self.build('textlib', 'textlib.c')
         app1 = self.build('app1', 'bundled.c', defines=['-DNAME="app1"'], opts=['--lib', textlib])
@@ -371,10 +413,22 @@ class AppStore(unittest.TestCase):
                       'app1', ',', 'install', app1, 'app1', ',', 'res', 'app1', f'motd.txt={motd}',
                       ',', 'emit', 'relocs', self.tmp / 'e-relocs.elf', ',', 'emit', 'hotprog',
                       self.tmp / 'e-hot.elf', ',', 'emit', 'app1', self.tmp / 'e-app1.pkg89',
-                      ',', 'emit', 'textlib', self.tmp / 'e-textlib.elf', host=True)
+                      ',', 'emit', 'textlib', self.tmp / 'e-textlib.elf', ',', 'emit', 'app1',
+                      self.tmp / 'e-app1-head.elf', ',', 'emit', 'hotprog',
+                      self.tmp / 'e-hot.pkg89', ',', 'emit', 'textlib',
+                      self.tmp / 'e-nosuch.pkg89', host=True)
         self.assertIn('emit 0: relocs elf', out)
         self.assertIn('emit 0: app1 pkg89', out)
         self.assertIn('emit 0: textlib elf', out)
+        self.assertIn('emit 0: app1 elf', out)
+        self.assertIn('emit 0: hotprog pkg89', out)
+        self.assertIn('emit -2: textlib pkg89', out)  # of app1's package, not one of its own
+        with zipfile.ZipFile(self.tmp / 'e-hot.pkg89') as z:
+            self.assertEqual(z.testzip(), None)
+            self.assertEqual(z.namelist(), ['manifest', 'hotprog.elf'])
+            self.assertEqual(z.read('manifest').decode(), 'fw89-package=1\nname=hotprog\n'
+                             'version=1.0\nelf=hotprog.elf\n')
+            self.assertEqual(z.read('hotprog.elf'), (self.tmp / 'e-hot.elf').read_bytes())
         for orig, again in ((self.relocs(), 'e-relocs.elf'), (hot, 'e-hot.elf'),
                             (textlib, 'e-textlib.elf')):
             self.same_module(orig.read_bytes(), (self.tmp / again).read_bytes())
@@ -387,6 +441,7 @@ class AppStore(unittest.TestCase):
             self.assertEqual(z.read('share/motd.txt'), motd.read_bytes())
             self.same_module(app1.read_bytes(), z.read('app1.elf'))
             self.same_module(textlib.read_bytes(), z.read('textlib.elf'))
+            self.assertEqual(z.read('app1.elf'), (self.tmp / 'e-app1-head.elf').read_bytes())
             (self.tmp / 'e-app1.elf').write_bytes(z.read('app1.elf'))
             (self.tmp / 'e-textlib-pkg.elf').write_bytes(z.read('textlib.elf'))
         # Into another area, at other places (a pad first): they run as the originals did.

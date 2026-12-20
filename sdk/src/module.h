@@ -46,6 +46,8 @@ struct elfload_abi;
 int module_resolve_core(const char *name, bool console, bool firmware, struct elfload_symbol *out);
 /* The firmware's structure versions, for the linker. */
 unsigned module_abi(struct elfload_abi *out, unsigned max);
+/* Stops the console programs that run module NAME, as Ctrl-C does: how many. */
+unsigned module_stop_named(const char *name);
 #endif
 
 /* An installed module opened for running (sdk/src/store.c). */
