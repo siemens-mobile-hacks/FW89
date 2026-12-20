@@ -22,9 +22,30 @@ in [README.md](README.md#predictive-text-t9) and D139.
 | 10 | Whether editors start in T9 is a setting ("T9 preferred"), with the T9 language and the T9 database's import and export next to it. | language pack `0xa15c1327`, `0xa15d3101`, `0xa15e835f` |
 | 11 | In multi-tap `1` is space and a second `1` a line break. | S75 guide (doc/ui/README.md, "Keys", has the stock tables) |
 
+## The input variants list
+
+The stock's held `#` list as far as the sources show it, and what FW89 does (D139, owner note of
+2026-12-19: "Yes, as long as it matches stock"):
+
+| What | Stock | FW89 |
+|---|---|---|
+| Entries | "all input variants" (S75 guide, fact 8): the variants the short `#` steps through | abc, Abc, T9abc, T9Abc, 123 |
+| Order | the short `#` cycle's: abc, Abc, T9abc, T9Abc, 123 (S75 guide) | the same |
+| Labels | the top line's mode names, `T9Abc` (S75 guide) | the pill's: the case label with `T9` in front, `абв`/`Абв` in Russian |
+| Selected | not found | the current variant (an `ABC` field selects `Abc` or `T9Abc`) |
+| On select | the editor continues in that variant (guide; not traced in code) | sets the case and turns T9 on or off (kept for later editors, as `#`); `123` keeps T9 as it was |
+
+The guides name no `ABC` variant in the x75 editor, so the list has none. The English language
+pack (Ghidra `/EL71`, the EL71 v45 program, read only) has no strings for the list: the mode names are not text there (the `abc`, `Abc`, `ALPHA`
+strings near `0xa15e05a5` are the browser's input labels, and `0xa15f4fd8` onward lists the
+Chinese input methods, T9 Pinyin to T9 English). Two strings, "T9 off ... T9" and
+"T9 ... T9 off" (`0xa15c1506`, `0xa15c1514`), may belong to a T9 switch but were not traced.
+
 ## Not found
 
 - The stock code that handles the editor's keys was not traced, so the side of the next-word key
   (fact 4), the behaviour when no word matches, and what the left key shows between words are
   not confirmed from code. The glyphs U+E418 and U+E406 were not mapped to pictures.
 - Whether the stock ever offers next-word suggestions: FW89's are its own (D139).
+- Which entry the held `#` list selects when it opens, and whether the stock draws its entries as
+  text or icons: the list's code was not traced and the guides show no picture of it.

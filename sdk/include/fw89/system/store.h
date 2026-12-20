@@ -25,7 +25,7 @@ enum fw89_store_state {
 
 struct fw89_store_item {
 	const char *name, *version, *bundle, *missing;
-	const char *title; /* friendly name in the UI's language (files: their package's), or NULL */
+	const char *title; /* friendly name, English (files: their package's), or NULL */
 	int kind, state;
 	uint32_t size;      /* in the apps area */
 	uint32_t code_size; /* code and read-only data */
@@ -62,7 +62,7 @@ bool fw89_store_available(void);
 /* Installed packages, libraries and bundles' files, by name. */
 int fw89_store_count(void);
 int fw89_store_item(int index, struct fw89_store_item *out);
-/* The friendly name (fw89/package.h FW89_TITLE) in the UI's language, into OUT: of a package or
+/* The friendly name (fw89/package.h FW89_TITLE, English), into OUT: of a package or
  * module as fw89_store_uninstall names it, of an installed file under /app, or of an .elf or a
  * .pkg89 elsewhere (read from the file). 0, or -ENOENT for none: show the name then. */
 int fw89_store_title(const char *what, char *out, size_t len);

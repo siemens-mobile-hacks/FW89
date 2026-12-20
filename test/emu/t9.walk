@@ -82,7 +82,6 @@ shot modes
 key down
 key center
 expect messages/editor
-key hash
 shot on
 key hash
 key center

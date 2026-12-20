@@ -42,7 +42,6 @@
 
 #include <fw89/app.h>
 #include <fw89/program.h>
-#include <fw89/settings.h>
 #include <fw89/timer.h>
 #include <fw89/system/store.h>
 #include <fw89/version.h>
@@ -995,12 +994,10 @@ static bool flasher_only(uint32_t addr) {
 	return false;
 }
 
-/* The friendly name of a manifest (fw89/package.h) in the UI's language, else its "title", else
- * NULL. MF is NUL-terminated records. */
+/* The friendly name of a manifest (fw89/package.h), English in every language, or NULL. MF is
+ * NUL-terminated records. */
 static const char *manifest_title(const char *mf, size_t len) {
-	int32_t lang = 0;
-	fw89_sys_get(FW89_SYS_LANGUAGE, &lang);
-	return appstore_title(mf, len, lang == 1 ? "ru" : "en");
+	return appstore_title(mf, len);
 }
 
 static const char *module_title(const struct appstore_module *m) {
