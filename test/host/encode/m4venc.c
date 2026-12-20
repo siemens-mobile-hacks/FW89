@@ -1,9 +1,12 @@
 /* SPDX-License-Identifier: MIT */
 /* Encodes raw I420 frames with enc_m4v (or enc_h264 with --h264=SPEED, QP then H.264's) into an
    MP4 with enc_mp4, for check_m4v.py; writes enc_m4v's own reconstruction too:
-     m4venc [--h264=SPEED] IN.yuv W H FPS FRAMES QP GOP OUT.mp4 RECON.yuv [AUDIO.aac] */
+     m4venc [--h264=SPEED] [--cap=BYTES] IN.yuv W H FPS FRAMES QP GOP OUT.mp4 RECON.yuv [AUDIO.aac]
+   --cap limits each VOP as the recorder's buffers do: a VOP that doesn't fit is coded again with
+   twice the quantiser, as services/encode's recorder does. */
 #define _POSIX_C_SOURCE 200809L
 #include <assert.h>
+#include <errno.h>
 #include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -46,6 +49,12 @@ int main(int argc, char **argv) {
 	int speed = -1;
 	if (argc > 1 && !strncmp(argv[1], "--h264=", 7)) {
 		speed = atoi(argv[1] + 7);
+		argv++;
+		argc--;
+	}
+	size_t vop_cap = 256 * 1024;
+	if (argc > 1 && !strncmp(argv[1], "--cap=", 6)) {
+		vop_cap = (size_t)atol(argv[1] + 6);
 		argv++;
 		argc--;
 	}
@@ -95,7 +104,7 @@ int main(int argc, char **argv) {
 	size_t ai = 0, total = 0;
 	uint64_t at = 0;
 	double ms = 0, worst = 0;
-	unsigned keys = 0, intra = 0, inter = 0, skipped = 0;
+	unsigned keys = 0, intra = 0, inter = 0, skipped = 0, retries = 0;
 	for (unsigned i = 0; i < frames; i++) {
 		if (!h264 || i)
 			assert(fread(yuv, 1, frame, in) == frame);
@@ -103,9 +112,16 @@ int main(int argc, char **argv) {
 		struct enc_m4v_stats st = {0, 0, 0, 0, 0, key};
 		struct timespec t0, t1;
 		clock_gettime(CLOCK_MONOTONIC, &t0);
-		long n = !h264 ? enc_m4v_vop(work, &im, i * 1000u / fps, key, qp, vop, 256 * 1024, &st)
-		         : i   ? enc_h264_frame(work, &im, key, qp, (unsigned)speed, vop, 256 * 1024)
-		               : first;
+		long n;
+		if (!h264) {
+			for (unsigned q = qp;; q = q * 2 > 31 ? 31 : q * 2, retries++) {
+				n = enc_m4v_vop(work, &im, i * 1000u / fps, key, q, vop, vop_cap, &st);
+				if (n != -ENOSPC || q == 31)
+					break;
+			}
+		} else {
+			n = i ? enc_h264_frame(work, &im, key, qp, (unsigned)speed, vop, 256 * 1024) : first;
+		}
 		clock_gettime(CLOCK_MONOTONIC, &t1);
 		double d = (double)(t1.tv_sec - t0.tv_sec) * 1e3 + (double)(t1.tv_nsec - t0.tv_nsec) / 1e6;
 		ms += d;
@@ -139,8 +155,8 @@ int main(int argc, char **argv) {
 	fclose(rec);
 	fclose(in);
 	printf("m4venc: %u frames, %u key, %zu bytes (%.0f kbit/s), macroblocks %u intra %u inter %u "
-	       "skipped, %.2f ms a frame (worst %.2f)\n",
-	        frames, keys, total, total * 8.0 * fps / frames / 1000, intra, inter, skipped,
+	       "skipped, %u retries, %.2f ms a frame (worst %.2f)\n",
+	        frames, keys, total, total * 8.0 * fps / frames / 1000, intra, inter, skipped, retries,
 	        ms / frames, worst);
 	free(yuv);
 	free(vop);

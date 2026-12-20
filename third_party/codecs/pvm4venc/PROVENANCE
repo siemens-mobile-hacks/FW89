@@ -1,0 +1,18 @@
+PacketVideo MPEG-4 Part 2 / H.263 encoder ("libstagefright_m4vh263enc")
+
+Upstream:  https://android.googlesource.com/platform/frameworks/av
+Path:      media/module/codecs/m4v_h263/enc
+Revision:  main, commit e2f098935447ca4945946de5cb69db843fe3f003 (2025-03-26)
+License:   Apache-2.0 (LICENSE is upstream's NOTICE file)
+
+Imported:  include/, src/, NOTICE (as LICENSE).
+Left out:  Android.bp, MODULE_LICENSE_APACHE2, test/ (Android build and test harness).
+
+Build:     as C++ (upstream's language), see third_party/codecs/CMakeLists.txt, with BX_RC as
+           upstream's Android.bp; on ARM PV_ARM_GCC_V5 selects the inline ARMv5E helpers
+           (DCT, quantiser, SAD and VLC helpers). The archive's references to malloc,
+           calloc and free are renamed to enc_m4v_pv_malloc, enc_m4v_pv_calloc and
+           enc_m4v_pv_free after the build (objcopy --redefine-sym): services/encode/src/m4v.c serves them from the caller's
+           work memory while PVInitVideoEncoder runs and refuses them afterwards.
+
+Local changes: none.

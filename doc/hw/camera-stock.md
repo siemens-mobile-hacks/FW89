@@ -176,10 +176,44 @@ constants are certain; the meaning of the unnamed parameter fields is marked as 
 - **Input picture format.** `A067C74C` (CamAE_VideoObsSetup) picks the camera's picture object by
   flag bits of the word at `A8E37694` (CamAE's state `+0x14C`): bit 11 `OBJECT_ID_PICTURE_H263`,
   else bit 10 `OBJECT_ID_PICTURE_MJPEG`, else `OBJECT_ID_PICTURE_YUV420`. The H.263 picture object
-  means the pictures arrive encoded at the Obs; no H.263 *encoder* is named in the ARM image (the
-  only H.263 code named is PacketVideo's decoder, `PVMFVideoDecNode`, `A11B9EF4`, and the
-  `dequant_h263_*` symbols at `A2C93F88`). Where the encoding runs (ARM library without strings or
-  DSP) was not found.
+  means the pictures arrive encoded at the Obs. The encoder has no symbol names, but it is
+  found (next item). The `dequant_h263_*` and Xvid-like strings at `A2C93F88` and around
+  `A2C9xxxx` lie in the filesystem region, not in the stock's code.
+- **The H.263 encoder is PacketVideo's M4V/H.263 encoder, as ARM code in the main image.** It is
+  the same lineage as AOSP's Apache-2.0 `m4v_h263/enc`. Its structure, constants and tables match
+  that source, and no DSP stream or hardware block is involved. Addresses (unnamed in the
+  project), with what each matches:
+  - Obs converter wrapper `A0D68C6C`, with the string "Converter_INIT encoder object %p,
+    FormatType %d" at `A0D68FD4`. It checks for 0x80000 + 0x3B800 bytes of free RAM (about
+    750 KB), then sets the encoder up through `A0CD8E60`, `A0CD26B8`, `A0CD3F4C`, `A0CD3464`,
+    `A0CD4C28` and `A0CD8E28`. `A0D69B04` is Converter_CONVERT.
+  - Encoder set-up `A11CE57C`. It maps the converter's parameters onto PacketVideo's options
+    through `A11F3560` (PVGetDefaultEncOption). That copies a default table at `A12C17B4` holding
+    176 × 144, 15 and 30 frames/s, 64 and 128 kbit/s, and I and P quantisers 10 and 12.
+    `A11F42D0` (PVInitVideoEncoder) follows: it allocates 0x185C and 0x150 bytes, sets
+    half-pel search on (`encParams + 0x114` = 1) and switches on the encoding mode (0 to 6).
+    The rate-control type comes from the parameter byte `+0x3D` (0, 1 or 2: constant Q, CBR,
+    VBR in PacketVideo's enum, inferred). The search range comes from parameter word 0x17, and
+    4-MV from word 0x18. The values CamAE passes for these were not traced.
+  - Bitstream: `A1210128` is BitstreamPutBits. `A12322F4` is PutCoeff_Inter, using the H.263
+    TCOEF code tables at `A12C705C` and `A12C711C` through the literal pool `A1232B04`–`A1232B58`.
+  - Motion estimation:
+    - `A1228FB4` is MotionEstimation, with HTFM statistics (`A1228CD0`, `A1228F08`, floating
+      point) and a checkerboard first pass for scene detection.
+    - It calls the integer search `A1227ED0` (MBMotionSearch, with the exclusion table at
+      `A12C342C`) and the half-pel refinement `A122FAD0` (FindHalfPel, gated on the half-pel
+      flag, with its distance table at `A12C655C`).
+    - `A122FE0C` is the 8 × 8 (4-MV) search, run when the gain passes 0x81. The zero vector
+      gets the 0x81 bias back (PREF_NULL_VEC 129).
+  - Quantisers `A1239DDC` and `A123A790`, reached through function pointers. They use the
+    ARMv5TE multiplies SMLABB (`A1239F04`) and SMULBB (`A1239F18`, `A123A8DC`), PacketVideo's
+    `PV_ARM_GCC_V5`-style fast quantiser. No other SMLAxy was found in `A11F0000`–`A1250000`,
+    and the DCT was not located.
+  - So the stock's 15 frames/s at 176 × 144 is PacketVideo's fast search (HTFM, candidate
+    vectors, zero-vector bias, skipped half-pel and 4-MV when the gain is small) with its partial
+    DCTs, on the ARM926 alone. PacketVideo's rate control can also skip frames; whether CamAE uses
+    a skipping mode was not traced. FW89 uses the same encoder (`third_party/codecs/pvm4venc`,
+    D140).
 - **Parameters.** `A067C5EC` (CamAE_VideoDataSetup) fills a parameter block: width and height from
   the size table at `A06757EC` (u16 pairs, 0x3C bytes per row, selected by CamAE `+0x139` and
   `+0x13B` through `A06765EC`/`A0676628`), **15** (`+0x10`, the frame rate, inferred), 0x80
@@ -201,7 +235,8 @@ constants are certain; the meaning of the unnamed parameter fields is marked as 
   recording path (`camdrv_start_recording`, `A051AD98`, and the frame callback it installs) was not
   traced to its reader. FW89 records from format 2 instead (D140): MPEG-4 Part 2 at 176 × 144
   (cropped from the 320 × 240 row) with AAC-LC 8 kHz in fragmented MP4, encoded on the ARM by
-  `services/encode`; the stock's H.263 + AMR 3GP is not reproduced.
+  `services/encode` with PacketVideo's encoder (MPEG-4 mode rather than the stock's H.263 short
+  header); the stock's H.263 + AMR 3GP is not reproduced.
 
 ### Flash output
 

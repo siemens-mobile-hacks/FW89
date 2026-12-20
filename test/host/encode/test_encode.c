@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 /* services/encode's JPEG and BMP writers on camera frames (siecamera's format 2 through
-   siecamera_image_pair), for check_jpeg.py. */
+   siecamera_image_pair), for check_jpeg.py; enc_m4v_work's estimate of PacketVideo's heap. */
 #include <assert.h>
 #include <errno.h>
 #include <stdio.h>
@@ -240,8 +240,25 @@ static void test_bmp(const char *dir) {
 	}
 }
 
+/* enc_m4v_work must cover what PacketVideo allocates at any size (host pointers are wider than
+   the phone's, so the phone needs less). */
+static void test_m4v_sizes(void) {
+	static const unsigned sizes[][2] = {
+	        {16, 16}, {128, 96}, {176, 144}, {320, 240}, {352, 288}, {1024, 64}};
+	for (unsigned i = 0; i < sizeof(sizes) / sizeof(sizes[0]); i++) {
+		void *work = malloc(enc_m4v_work(sizes[i][0], sizes[i][1]));
+		assert(work && !enc_m4v_init(work, sizes[i][0], sizes[i][1]));
+		free(work);
+	}
+	void *work = malloc(enc_m4v_work(176, 144));
+	assert(work && enc_m4v_init(work, 176, 140) == -EINVAL);
+	assert(enc_m4v_init(work, 368, 288) == -EINVAL); /* more than CIF's 396 macroblocks */
+	free(work);
+}
+
 int main(int argc, char **argv) {
 	assert(argc > 1);
+	test_m4v_sizes();
 	test_jpeg(argv[1]);
 	test_bmp(argv[1]);
 	printf("encode tests passed\n");

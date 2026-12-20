@@ -2,7 +2,9 @@
 """enc_m4v (services/encode) against FFmpeg: test scenes made by the host's ffmpeg are encoded by
 test/host/encode/m4venc.c and muxed with enc_mp4. FFmpeg must
 decode every frame without an error, the decoded frames must match the encoder's own
-reconstruction (no drift) and the source, and a cut file must still play up to the cut.
+reconstruction (no drift) and the source, and a cut file must still play up to the cut. With a
+small VOP limit, VOPs that don't fit are coded again at a higher quantiser (as the recorder does):
+the stream must still decode without drift.
 
 python3 test/host/encode/check_m4v.py M4VENC DIR    (needs ffmpeg and ffprobe; exits 77 without them)
 """
@@ -46,9 +48,9 @@ def scene(name, source, folder):
     return yuv
 
 
-def case(tool, folder, name, yuv, qp, gop, aac=None, min_src=30.0):
+def case(tool, folder, name, yuv, qp, gop, aac=None, min_src=30.0, cap=None):
     mp4, rec, dec = folder / f'{name}.mp4', folder / f'{name}-rec.yuv', folder / f'{name}-dec.yuv'
-    out = run(tool, str(yuv), str(W), str(H), str(FPS), str(FRAMES), str(qp), str(gop), str(mp4),
+    out = run(tool, *([f'--cap={cap}'] if cap else []), str(yuv), str(W), str(H), str(FPS), str(FRAMES), str(qp), str(gop), str(mp4),
               str(rec), *([str(aac)] if aac else [])).decode().strip()
     info = json.loads(run('ffprobe', '-v', 'error', '-show_streams', '-show_format',
                           '-count_frames', '-of', 'json', str(mp4)))
@@ -63,6 +65,8 @@ def case(tool, folder, name, yuv, qp, gop, aac=None, min_src=30.0):
     source = psnr(dec, yuv, folder)
     assert drift >= 45, f'{name}: decoder and encoder differ, {drift:.1f} dB'
     assert min(source) >= min_src, f'{name}: {min(source):.1f} dB against the source'
+    if cap:
+        assert int(re.search(r'(\d+) retries', out).group(1)) > 0, out
     print(f'check_m4v: {name} qp {qp} gop {gop}: {out.split(": ", 1)[1]}; '
           f'decoded vs encoder {drift:.1f} dB, vs source {min(source):.1f}..{max(source):.1f} dB')
     return mp4
@@ -84,6 +88,7 @@ def main():
     case(tool, folder, 'q2', moving, 2, FPS, min_src=40)   # large levels: escape codes
     case(tool, folder, 'q31', moving, 31, FPS, min_src=22)
     case(tool, folder, 'one-key', moving, 8, 0)            # only the first VOP is an I-VOP
+    case(tool, folder, 'capped', moving, 6, 0, min_src=28, cap=5000)  # P-VOPs recoded as I-VOPs
     mp4 = case(tool, folder, 'still', still, 6, FPS)
     cut = folder / 'q6-cut.mp4'
     data = (folder / 'q6.mp4').read_bytes()
