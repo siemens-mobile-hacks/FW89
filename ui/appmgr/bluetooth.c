@@ -22,12 +22,14 @@ static void build(fw89_screen *s) {
 	fw89_el root = fw89_panel(s, FW89_GAP_S);
 	fw89_el_text(s, root, FW89_EL_DATA, FW89_TEXT_CAPTION, FW89_C_TEXT2, prompt.peer);
 	fw89_el_text(s, root, FW89_EL_WRAP, FW89_TEXT_BODY, FW89_C_TEXT, ui_tr(modes[prompt.mode]));
-	fw89_el field = fw89_el_box(s, root, FW89_EL_ROW | FW89_EL_FILL | FW89_EL_FIELD, FW89_GAP_0);
-	if (prompt.used)
-		fw89_el_text(s, field, 0, FW89_TEXT_BODY_STRONG, FW89_C_TEXT, prompt.pin);
-	fw89_el_text(s, field, 0, FW89_TEXT_BODY, FW89_C_ACCENT, "|");
-	if (!prompt.used)
-		fw89_el_text(s, field, 0, FW89_TEXT_BODY, FW89_C_TEXT2, ui_tr("settings.bt_pin"));
+	if (!prompt.paired) {
+		fw89_el field = fw89_el_box(s, root, FW89_EL_ROW | FW89_EL_FILL | FW89_EL_FIELD, FW89_GAP_0);
+		if (prompt.used)
+			fw89_el_text(s, field, 0, FW89_TEXT_BODY_STRONG, FW89_C_TEXT, prompt.pin);
+		fw89_el_text(s, field, 0, FW89_TEXT_BODY, FW89_C_ACCENT, "|");
+		if (!prompt.used)
+			fw89_el_text(s, field, 0, FW89_TEXT_BODY, FW89_C_TEXT2, ui_tr("settings.bt_pin"));
+	}
 	fw89_el_text(s, root, FW89_EL_WRAP, FW89_TEXT_CAPTION, FW89_C_TEXT2,
 	        ui_tr(prompt.paired ? "settings.bt_saved" : "settings.bt_code"));
 	fw89_softkeys(s, ui_tr("ui.bt_accept"), FW89_ICON_CHECK,
@@ -41,7 +43,7 @@ static bool key(fw89_screen *s, const struct fw89_key *k) {
 	if (k->role == FW89_ROLE_LEFT || k->role == FW89_ROLE_RIGHT) {
 		unsigned count = sizeof(modes) / sizeof(*modes);
 		prompt.mode = (prompt.mode + (k->role == FW89_ROLE_RIGHT ? 1 : count - 1)) % count;
-	} else if (digit >= 0) {
+	} else if (digit >= 0 && !prompt.paired) {
 		if (prompt.used < sizeof(prompt.pin) - 1)
 			prompt.pin[prompt.used++] = '0' + digit;
 	} else if (k->role == FW89_ROLE_SOFT_RIGHT && prompt.used) {

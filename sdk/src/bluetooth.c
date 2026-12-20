@@ -156,3 +156,48 @@ unsigned fw89_bluetooth_bonds(char *out, unsigned capacity) {
 	return 0;
 #endif
 }
+
+int fw89_bluetooth_preferences(const char *address, int automatic_mode, unsigned *last, unsigned *used,
+                               unsigned *reported, char *name, unsigned size) {
+#ifdef FW89_SDK_BLUETOOTH
+	return bluetooth_preferences(address, automatic_mode, last, used, reported, name, size);
+#else
+	(void)address;
+	(void)automatic_mode;
+	(void)last;
+	(void)used;
+	(void)reported;
+	(void)name;
+	(void)size;
+	return -ENOTSUP;
+#endif
+}
+
+int fw89_bluetooth_find_profiles(const char *address) {
+#ifdef FW89_SDK_BLUETOOTH
+	return bluetooth_find_profiles(address);
+#else
+	(void)address;
+	return -ENOTSUP;
+#endif
+}
+
+int fw89_bluetooth_send(const char *address, const char *path) {
+#ifdef FW89_SDK_BLUETOOTH
+	return bluetooth_send(address, path);
+#else
+	(void)address;
+	(void)path;
+	return -ENOTSUP;
+#endif
+}
+
+int fw89_bluetooth_transfer(unsigned id, bool cancel) {
+#ifdef FW89_SDK_BLUETOOTH
+	return bluetooth_transfer(id, cancel);
+#else
+	(void)id;
+	(void)cancel;
+	return -ENOTSUP;
+#endif
+}

@@ -13,6 +13,8 @@ static uint32_t started;
 static unsigned starts, searches, attempts;
 
 static unsigned offer = 1;
+static const char peer[] = "02:00:00:00:00:02";
+static bool automatic = true;
 
 unsigned bluetooth_offer(char address[18], bool *paired, bool *enabled) {
 	*enabled = getenv("FW89_TEST_OFFER") != NULL;
@@ -43,6 +45,8 @@ bool __wrap_fw89_bluetooth_supported(void) {
 }
 
 void __wrap_fw89_bluetooth_status(struct fw89_bluetooth_status *out) {
+	if (getenv("FW89_TEST_PAIRED"))
+		radio.state = FW89_BT_READY;
 	uint32_t elapsed = fw89_ms() - started;
 	if (radio.link == FW89_BT_CONNECTING && elapsed >= 1000)
 		radio.link = FW89_BT_PAIRING;
@@ -143,5 +147,38 @@ int __wrap_fw89_bluetooth_ssh_control(unsigned action, char out[20]) {
 	case FW89_SSH_TOGGLE_PASSWORD: keys_only = !keys_only; break;
 	case FW89_SSH_KEYS_ONLY: return keys_only;
 	}
+	return 0;
+}
+
+unsigned __wrap_fw89_bluetooth_bonds(char *out, unsigned size) {
+	if (!getenv("FW89_TEST_PAIRED") || size < sizeof(peer))
+		return 0;
+	memcpy(out, peer, sizeof(peer));
+	return 1;
+}
+
+int __wrap_fw89_bluetooth_preferences(const char *address, int change, unsigned *last, unsigned *used,
+                                     unsigned *reported, char *name, unsigned size) {
+	if (!getenv("FW89_TEST_PAIRED") || strcmp(address, peer))
+		return -ENOENT;
+	if (change >= 0)
+		automatic = change;
+	if (last)
+		*last = 0;
+	if (used)
+		*used = 1;
+	if (reported)
+		*reported = 1u << FW89_BT_HEADPHONES;
+	if (name && size >= sizeof("FW89-peer"))
+		strcpy(name, "FW89-peer");
+	return automatic;
+}
+
+int __wrap_fw89_bluetooth_share(const char *address, const char *pin, unsigned mode) {
+	if (strcmp(address, peer) || !pin || *pin || mode != FW89_BT_HEADPHONES || automatic)
+		abort();
+	strcpy(radio.peer, peer);
+	radio.link = FW89_BT_CONNECTING;
+	started = fw89_ms();
 	return 0;
 }

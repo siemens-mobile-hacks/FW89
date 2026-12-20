@@ -1,7 +1,9 @@
 /* SPDX-License-Identifier: MIT */
-/* RFCOMM responder. One OBEX stream on server channel 1. */
+/* One RFCOMM stream, for incoming FTP or outgoing Object Push. */
 #include "rfcomm.h"
 #include <obex/server.h>
+#include <obex/packet.h>
+#include <sys/stat.h>
 #include <errno.h>
 #include <stdlib.h>
 #include <stdio.h>
@@ -18,6 +20,13 @@ enum { SABM = 0x3f, UA = 0x73, DISC = 0x53, UIH = 0xef, PF = 0x10,
 
 struct rfcomm {
 	struct obex_server obex;
+	FILE *file;
+	const char *name;
+	enum { CONNECT, HEADERS, BODY, FINAL, DONE } stage;
+	uint32_t length, offset, acknowledged;
+	unsigned limit;
+	bool has_id;
+	uint32_t id;
 	bool control, open, flow;
 	uint8_t dlci;
 	unsigned frame, credits, granted;
@@ -56,7 +65,9 @@ struct rfcomm *rfcomm_open(bool writable) {
 }
 
 void rfcomm_close(struct rfcomm *r) {
-	if (r)
+	if (r && r->file)
+		fclose(r->file);
+	else if (r)
 		obex_server_free(&r->obex);
 	free(r);
 }
@@ -95,13 +106,116 @@ static int queue(struct rfcomm *r, uint8_t addr, uint8_t type, const uint8_t *da
 	return 0;
 }
 
+int rfcomm_push(struct rfcomm **out, unsigned channel, const char *path) {
+	const char *base = strrchr(path, '/');
+	if (!base || !base[1] || !channel || channel > 30)
+		return -EINVAL;
+	FILE *file = fopen(path, "rb");
+	if (!file)
+		return -errno;
+	struct stat st;
+	if (fstat(fileno(file), &st) || !S_ISREG(st.st_mode) || (uint64_t)st.st_size > UINT32_MAX) {
+		fclose(file);
+		return -EINVAL;
+	}
+	struct rfcomm *r = calloc(1, sizeof(*r));
+	if (!r) {
+		fclose(file);
+		return -ENOMEM;
+	}
+	r->file = file;
+	r->name = base + 1;
+	r->length = st.st_size;
+	r->dlci = channel << 1;
+	*out = r;
+	return queue(r, 3, SABM, NULL, 0);
+}
+
+int rfcomm_progress(const struct rfcomm *r) {
+	if (r->stage == DONE)
+		return 100;
+	return r->length ? (uint64_t)r->acknowledged * 99 / r->length : 0;
+}
+
+static int client_reply(struct rfcomm *r, size_t len) {
+	if (r->input[0] == OBEX_RSP_FORBIDDEN)
+		return -EPERM;
+	bool success = r->stage == CONNECT || r->stage == FINAL;
+	if (r->input[0] != (success ? OBEX_RSP_SUCCESS : OBEX_RSP_CONTINUE) || len != r->received)
+		return -EPROTO;
+	r->acknowledged = r->offset;
+	if (r->stage == FINAL) {
+		r->stage = DONE;
+		return 0;
+	}
+	if (r->stage == CONNECT) {
+		if (len < 7)
+			return -EPROTO;
+		r->limit = (r->input[5] << 8) | r->input[6];
+		if (r->limit < OBEX_MIN_PACKET)
+			return -EPROTO;
+		if (r->limit > MAX_PACKET)
+			r->limit = MAX_PACKET;
+		struct obex_hdr h;
+		size_t at = 7;
+		int rc;
+		while ((rc = obex_hdr_next(r->input, len, &at, &h)) > 0)
+			if (h.id == OBEX_HDR_CONN_ID) {
+				r->has_id = true;
+				r->id = h.value;
+			}
+		if (rc < 0)
+			return -EPROTO;
+		r->stage = HEADERS;
+	}
+	struct obex_builder b;
+	obex_build_start(&b, r->output, r->limit, OBEX_OP_PUT);
+	if (r->has_id)
+		obex_build_hdr_u32(&b, OBEX_HDR_CONN_ID, r->id);
+	if (r->stage == HEADERS) {
+		int n = obex_utf8_to_utf16(r->name, r->input, sizeof(r->input) - 2);
+		if (n < 0)
+			return -EINVAL;
+		r->input[n] = r->input[n + 1] = 0;
+		obex_build_hdr(&b, OBEX_HDR_NAME, r->input, n + 2);
+		obex_build_hdr_u32(&b, OBEX_HDR_LENGTH, r->length);
+		r->stage = BODY;
+	}
+	if (!b.overflow && b.len + 3 < r->limit) {
+		size_t n = r->limit - b.len - 3;
+		if (n >= r->length - r->offset) {
+			n = r->length - r->offset;
+			r->output[0] |= OBEX_FINAL;
+			r->stage = FINAL;
+		}
+		if (n && fread(r->input, 1, n, r->file) != n)
+			return -EIO;
+		obex_build_hdr(&b, r->stage == FINAL ? OBEX_HDR_END_BODY : OBEX_HDR_BODY, r->input, n);
+		r->offset += n;
+	}
+	r->received = r->sent = 0;
+	r->total = obex_build_end(&b);
+	return r->total ? 0 : -EMSGSIZE;
+}
+
 static int mcc(struct rfcomm *r, const uint8_t *p, size_t n) {
 	if (n < 2 || !(p[1] & 1) || n != 2u + (p[1] >> 1))
 		return -EPROTO;
+	if (r->file && p[0] == (PN & ~2)) {
+		if (n != 10 || p[2] != r->dlci || r->frame)
+			return -EPROTO;
+		r->frame = p[6] | (p[7] << 8);
+		if (r->frame < 23 || r->frame > MAX_FRAME)
+			return -EPROTO;
+		r->flow = p[3] == 0xe0;
+		r->credits = r->flow ? p[9] : 0;
+		r->granted = r->flow ? 7 : 0;
+		return queue(r, (r->dlci << 2) | 3, SABM, NULL, 0);
+	}
 	if (!(p[0] & 2))
 		return 0;
 	uint8_t reply[10];
-	if (p[0] == PN && n == 10 && !r->open && p[2] == 2) {
+	if (!r->file && p[0] == PN && n == 10 && !r->open && p[2] == 2) {
 		unsigned size = p[6] | (p[7] << 8);
 		if (size < 23)
 			return -EPROTO;
@@ -119,10 +233,10 @@ static int mcc(struct rfcomm *r, const uint8_t *p, size_t n) {
 		memcpy(reply, p, n);
 	} else {
 		uint8_t unsupported[] = {0x11, 3, p[0]};
-		return queue(r, 1, UIH, unsupported, sizeof(unsupported));
+		return queue(r, r->file ? 3 : 1, UIH, unsupported, sizeof(unsupported));
 	}
 	reply[0] &= ~2;
-	return queue(r, 1, UIH, reply, n);
+	return queue(r, r->file ? 3 : 1, UIH, reply, n);
 }
 
 static uint32_t milliseconds(void) {
@@ -139,6 +253,8 @@ static int dispatch(struct rfcomm *r) {
 		return -EMSGSIZE;
 	if (len > r->received)
 		return 0;
+	if (r->file)
+		return client_reply(r, len);
 	unsigned op = r->input[0] & 127;
 	if (r->op != op || !r->packets) {
 		r->start = milliseconds();
@@ -169,6 +285,23 @@ int rfcomm_receive(struct rfcomm *r, const uint8_t *p, size_t n) {
 	size_t len = (p[2] >> 1) + (h == 4 ? p[3] << 7 : 0);
 	if (n != h + credit + len + 1 || p[n-1] != fcs(p, uih ? 2 : 3))
 		return -EPROTO;
+	if (r->file && !uih) {
+		if (type != UA || len)
+			return -ECONNRESET;
+		if (!dlci && !r->control) {
+			r->control = true;
+			uint8_t pn[] = {PN,17,r->dlci,0xf0,7,0,MAX_FRAME & 255,MAX_FRAME >> 8,0,7};
+			return queue(r, 3, UIH, pn, sizeof(pn));
+		}
+		if (dlci != r->dlci || !r->frame || r->open)
+			return -EPROTO;
+		r->open = true;
+		uint8_t msc[] = {MSC,5,(dlci << 2) | 3,0x8d};
+		uint8_t connect[] = {OBEX_OP_CONNECT,0,7,0x10,0,MAX_PACKET >> 8,MAX_PACKET & 255};
+		memcpy(r->output, connect, sizeof(connect));
+		r->total = sizeof(connect);
+		return queue(r, 3, UIH, msc, sizeof(msc));
+	}
 	if (type == SABM && !len) {
 		if (!dlci)
 			r->control = true;
@@ -181,7 +314,7 @@ int rfcomm_receive(struct rfcomm *r, const uint8_t *p, size_t n) {
 		if (rc || !dlci)
 			return rc;
 		uint8_t msc[] = {MSC, 5, (dlci << 2) | 3, 0x8d};
-		return queue(r, 1, UIH, msc, sizeof(msc));
+		return queue(r, r->file ? 3 : 1, UIH, msc, sizeof(msc));
 	}
 	if (type == DISC && !len) {
 		obex_server_reset(&r->obex);
@@ -240,7 +373,7 @@ int rfcomm_next(struct rfcomm *r, uint8_t *out, size_t mtu) {
 		n = 0;
 	if (!n && !grant)
 		return 0;
-	size_t size = frame(out, (r->dlci << 2) | 1, UIH, r->output + r->sent, n, grant);
+	size_t size = frame(out, (r->dlci << 2) | (r->file ? 3 : 1), UIH, r->output + r->sent, n, grant);
 	r->granted += grant;
 	if (r->flow && n)
 		r->credits--;

@@ -13,6 +13,7 @@
 #include <string.h>
 #include <unistd.h>
 
+#include <bluetooth/audio.h>
 #include <platform/accessory.h>
 
 #include "audiod/audiod.h"
@@ -46,7 +47,8 @@ static int print_status(struct bus *b) {
 	       "out_rate=%lu output=%s volume=%u eq=%s next=%u underruns=%lu direct=%u\n",
 	        state_name(st.state), (unsigned long)st.position_ms, (unsigned long)st.duration_ms,
 	        (unsigned long)st.track, st.format, (unsigned long)st.sample_rate, st.channels,
-	        (unsigned long)st.out_rate, st.output == AUDIOD_OUT_HEADSET ? "headset" : "speaker",
+	        (unsigned long)st.out_rate, bt_audio_rate() ? "bluetooth" :
+	        st.output == AUDIOD_OUT_HEADSET ? "headset" : "speaker",
 	        st.volume, audiod_eq_name(st.eq), st.has_next, (unsigned long)st.underruns,
 	        (st.flags & AUDIOD_FLAG_DIRECT) != 0);
 	return 0;

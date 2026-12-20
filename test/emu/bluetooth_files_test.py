@@ -48,6 +48,8 @@ class PC(Nap):
     pin_request = None
 
     def event(self, code, data):
+        if code in (3, 5, 6, 8, 15, 22, 23):
+            print(f'peer: HCI event {code:#04x} at {time.monotonic():.3f}', flush=True)
         if code == 0x16 and self.defer_pin:
             self.pin_request = data
             return
@@ -65,6 +67,9 @@ class PC(Nap):
         if kind == 4:
             code, n = read(self.sock, 2)
             data = read(self.sock, n)
+            if code == 15 and len(data) == 4 and data[0]:
+                opcode = int.from_bytes(data[2:], 'little')
+                raise RuntimeError(f'HCI command {opcode:#06x} failed with status {data[0]:#04x}')
             if code in (3, 5, 8) and (data[0] or (code == 5 and not self.disconnecting)):
                 raise RuntimeError(f'HCI event {code}: {data.hex()}')
             self.event(code, data)
@@ -124,9 +129,9 @@ class PC(Nap):
                     raise RuntimeError(f'L2CAP signal {code}')
         return remote
 
-    def accept_audio(self, local):
+    def accept_channel(self, psm, local):
         req = self.recv(1)
-        assert req[0] == 2 and req[4:] == words(25, local)
+        assert req[0] == 2 and req[4:] == words(psm, local)
         self.signal(3, req[1], words(local, local, 0, 0))
         self.signal(4, 30, words(local, 0, 0x0201, 672))
         cfg = self.recv(1)
@@ -134,11 +139,40 @@ class PC(Nap):
         self.signal(5, cfg[1], words(local, 0, 0))
         assert self.recv(1)[0] == 5
 
+    def receive_file(self):
+        while not self.encrypted:
+            self.pump()
+        self.accept_channel(1, 65)
+        query = self.recv(65)
+        assert query == bytes.fromhex('060001000d 3503191105 ffff 3503090004 00'), query
+        # Exercise a continued ProtocolDescriptorList, with a non-default RFCOMM channel.
+        record = bytes.fromhex('3518 3516 090004 3511 3503190100 3505190003080c 3503190008')
+        for data, token in ((record[:9], b'xx'), (record[9:], b'')):
+            body = be(len(data)) + data + bytes([len(token)]) + token
+            self.send(65, b'\x07' + query[1:3] + be(len(body)) + body)
+            if token:
+                assert self.recv(65)[5:] == query[5:-1] + b'\x02xx'
+        self.accept_channel(3, 66)
+        assert self.recv(66) == frame(3, 0x3f)
+        self.send(66, frame(3, 0x73))
+        pn = self.recv(66)
+        assert pn[3:7] == bytes([0x83, 17, 24, 0xf0])
+        self.send(66, frame(1, 0xef, bytes.fromhex('811118e0070000020007')))
+        assert self.recv(66) == frame(99, 0x3f)
+        self.send(66, frame(99, 0x73))
+        assert self.recv(66)[3:7] == bytes.fromhex('e305638d')
+        self.send(66, frame(1, 0xef, bytes.fromhex('e105638d')))
+        assert self.recv(66) == frame(99, 0xef, bytes.fromhex('80000710001000'))
+        self.send(66, frame(97, 0xef, bytes.fromhex('a0000710000200')))
+        body = name('ReadOnly.txt') + b'\xc3' + struct.pack('>I', 9) + hdr(0x49, b'unchanged')
+        assert self.recv(66) == frame(99, 0xef, b'\x82' + be(3 + len(body)) + body)
+        self.send(66, frame(97, 0xef, bytes.fromhex('a00003')))
+
     def headphones(self, fallback):
         self.sock.settimeout(30)
         while not self.encrypted:
             self.pump()
-        self.accept_audio(65)
+        self.accept_channel(25, 65)
 
         def answer(signal, response='', rejected=False):
             req = self.recv(65)
@@ -160,9 +194,17 @@ class PC(Nap):
             answer('03 0c 04 01000706000021150235')
         endpoint = '0c' if fallback else '10'
         answer('06' + endpoint)
-        self.accept_audio(66)
+        self.accept_channel(25, 66)
         answer('07' + endpoint)
         print('PASS headset negotiation', 'SBC fallback' if fallback else 'AAC')
+
+    def drop_link(self):
+        self.disconnecting = True
+        self.command(0x0406, words(self.handle) + b'\x13')
+        while self.handle is not None:
+            self.pump()
+        self.disconnecting = False
+        self.reuse = True
 
     def connect(self, address, network=False, reconnect=False, gamepad=False, audio=None,
                 during_pairing=False):
@@ -229,12 +271,7 @@ class PC(Nap):
         assert bytes.fromhex('19000308') + bytes([dlci // 2]) in response
         if reconnect:
             assert self.key
-            self.disconnecting = True
-            self.command(0x0406, words(self.handle) + b'\x13')
-            while self.handle is not None:
-                self.pump()
-            self.disconnecting = False
-            self.reuse = True
+            self.drop_link()
             self.command(0x0405, address + bytes.fromhex('18cc0100000001'))
             while not self.encrypted:
                 self.pump()
@@ -345,6 +382,8 @@ def listen(phone, pc, codec, seconds, rate=44100, music=False, camera=False):
     assert emu_ok('serial', phone.name, '--send', 'fw89 audio stats\r',
                   '--expect', 'audio: stats 0', '--timeout', 10)
     assert b'audio: stats underruns=0 ' in phone.log.read_bytes()[offset:]
+    assert emu_ok('serial', phone.name, '--send', 'fw89 audio status\r',
+                  '--expect', 'output=bluetooth ', '--timeout', 15)
     pcm = subprocess.run(['ffmpeg', '-v', 'error', '-f', 'sbc' if codec == 'sbc' else 'loas',
                           '-i', '-', '-ac', '1', '-f', 's16le', '-'], input=data,
                          stdout=subprocess.PIPE, check=True).stdout
@@ -379,7 +418,7 @@ def incoming_pair(phone, keys, pc, address):
         pc.command(0x0405, address + bytes.fromhex('18cc0100000001'))
         while pc.handle is None:
             pc.pump()
-        assert phone.wait(re.compile(rb'ui: shown bt-incoming keys '), start)
+        assert phone.wait(re.compile(rb'ui: shown bt-incoming(?:\+toast)? keys '), start)
         assert not pc.encrypted
 
     def closed():
@@ -414,6 +453,37 @@ def incoming_pair(phone, keys, pc, address):
     assert pc.key
     print('PASS pair only from idle without search')
     pc.reuse = True
+    keys('center', 'center', 'up', 'center')
+    assert phone.path == 'settings/bt-device', phone.path
+    keys('down', 'center')
+    while not pc.encrypted:
+        pc.pump()
+    pc.accept_channel(1, 65)
+    assert pc.recv(65) == bytes.fromhex('060001000d 3503191002 ffff 3503090001 00')
+    records = bytes.fromhex('3514 3508 090001 3503191116 3508 090001 3503191105')
+    pc.send(65, bytes.fromhex('070001') + be(len(records) + 3) + be(len(records)) + records + bytes(1))
+    closed()
+    assert emu_ok('serial', phone.name, '--send', r'fw89 bt status\r',
+                  '--expect', 'link disconnected link_error 0', '--timeout', 10)
+    keys('down')
+    assert phone.path == 'settings/bt-device'
+    assert emu_ok('shot', phone.name, phone.log.parent / 'reported-profiles.png')
+    keys('end')
+    print('PASS encrypted discovery of a saved peer without a second pairing')
+    start = phone.size()
+    assert emu_ok('serial', phone.name, '--send', r'fw89 files option /data/ReadOnly.txt files.info\r',
+                  '--expect', 'files: OK', '--timeout', 20)
+    assert phone.wait(re.compile(rb'ui: shown files/file-info keys '), start)
+    keys('soft_right', 'soft_left', 'up')
+    assert emu_ok('shot', phone.name, phone.log.parent / 'send-option.png')
+    keys('center')
+    assert phone.path == 'files/bt-send', phone.path
+    keys('center')
+    pc.receive_file()
+    closed()
+    assert phone.wait(re.compile(rb'ui: shown files/folder'), start)
+    print('PASS Files to encrypted Object Push on the saved bond')
+    keys('end')
     request()
     keys('right')
     assert emu_ok('shot', phone.name, phone.log.parent / 'incoming-saved.png')
@@ -473,8 +543,20 @@ def exercise(phone, sock, network, identity, reconnect, gamepad, audio, baud, re
                       '--expect', 'link listening', '--timeout', 5)
         pc.connect(bytes.fromhex(ready[1].decode().replace(':', ''))[::-1], network, reconnect,
                    gamepad, audio, during_pairing=readonly and not reconnect)
+
+    def auto_reconnect():
+        start = phone.size()
+        assert pc.key
+        pc.drop_link()
+        address = bytes.fromhex(ready[1].decode().replace(':', ''))[::-1]
+        pc.connect(address, gamepad=gamepad, audio=audio)
+        assert pc.encrypted and b'ui: shown bt-incoming' not in phone.log.read_bytes()[start:]
+        print('PASS host reconnect without another prompt', audio or 'gamepad')
+
     if audio:
-        return listen(phone, pc, audio, seconds, 48000 if audio == 'sbc' else 44100)
+        listen(phone, pc, audio, seconds, 48000 if audio == 'sbc' else 44100)
+        auto_reconnect()
+        return
     if gamepad:
         import time
         time.sleep(1)
@@ -488,6 +570,7 @@ def exercise(phone, sock, network, identity, reconnect, gamepad, audio, baud, re
         assert pc.recv(66) == bytes.fromhex('a1000002')
         assert pc.recv(66) == bytes.fromhex('a1000000')
         print('PASS HID gamepad direction, buttons and release on entering the switcher')
+        auto_reconnect()
         return
     if network:
         from bluetooth_pc import exercise_network
@@ -623,6 +706,10 @@ def main():
                 exercise(Phone(args.name, args.board), sock, args.network, identity, args.reconnect,
                          args.gamepad, args.audio, args.baud, args.readonly, seconds, args.incoming,
                          bool(args.music_card), args.open_camera)
+            except TimeoutError:
+                emu_ok('serial', args.name, '--send', r'fw89 bt status\rfw89 bt dump\r',
+                       '--expect', 'bt: usart1', '--timeout', 10)
+                raise
             finally:
                 emu_ok('stop', args.name)
 

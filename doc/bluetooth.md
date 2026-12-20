@@ -50,7 +50,7 @@ Use a trusted worktree shared with the Linux desktop, Python 3.13 or newer
 with OpenSSL PSK support on both sides, and a pmb887x-emu build with
 `brf6150.external-radio` support (tested at `dd0ab6e4fe`). The desktop
 needs BlueZ `btmgmt` and `btproxy` in `/usr/bin` and exactly one Realtek
-`0bda:8771` USB adapter. FW89 takes exclusive use of that adapter for up
+`0bda:8771` USB adapter. By default FW89 takes exclusive use of that adapter for up
 to 20 minutes. Its desktop connections will drop. Use a wired keyboard.
 
 In Pipod, build the debug flash as above, then start the guest with a fresh
@@ -68,7 +68,7 @@ Keep the terminal open. The helper uses sudo for the BlueZ commands.
 python3 -I tools/emu/bt_radio.py host
 ```
 
-The host listens on loopback for three minutes. Pipod connects through
+In the default single-run mode the host listens on loopback for three minutes. Pipod connects through
 `host.docker.internal` using TLS 1.3 and a one-time key in
 `tmp/bt-radio.session`. The helper removes the file after the handshake.
 The emulator starts when the controller is ready. Enable Bluetooth in FW89.
@@ -116,8 +116,7 @@ With Bluetooth on and idle, connect from the other device. Check its address in
 the Bluetooth request on the phone. Reject with the right softkey or End.
 For a new pairing, enter the same numeric PIN on both devices. Leave **Pair
 only** selected to save the key and disconnect, or use Left and Right to
-select an incoming service before pressing Accept. A saved device still
-requires approval. The request expires after 45 seconds or when the peer
+select an incoming service before pressing Accept. Saved devices use their stored key. File and network sharing still require approval. The request expires after 45 seconds or when the peer
 disconnects. The phone handles one connection at a time. Disconnect any active service before starting a different one.
 An incoming page that reaches FW89 during Search interrupts the search.
 For the best chance of discovery, search from only one side at a time.
@@ -141,21 +140,49 @@ The [proposed Bluetooth roadmap](bluetooth-plan.md) lists the planned next steps
 The phone stores up to 64 link keys in `/data/fw89var/settings/pan.keys`,
 indexed by local and remote controller address. It saves no PIN. Previously
 paired addresses appear below the search results even when no longer visible.
-To change the connection type, disconnect first, select the device, then
-choose another service with Left or Right. Press Center with an empty PIN
-to reuse the key, or type a new
-PIN to pair again. With the PIN empty, the left softkey forgets that device.
-At capacity forget a device before adding another. A separate saved outgoing
-PAN preference in `/data/fw89var/settings/pan` reconnects at boot. Disconnecting
-an outgoing PAN or turning Bluetooth off clears that preference and keeps the bonds.
+Select a paired device to see its settings. **Connect** repeats the last
+service without a PIN. To change the connection type, disconnect, select
+the device and choose a different profile. **Pair again** explicitly starts
+new pairing. **Forget** removes the key and preferences. At capacity forget
+a device before adding another.
+
+**Find profiles** asks a disconnected peer for its public service classes.
+**Advertised by device** indicates a compatible service class. For example,
+a PAN client may have no route to the Internet. **Previously used**
+means a service worked with this device before. Some clients (including
+file browsers and HID hosts) do not advertise a service. **Other modes**
+reveals these unconfirmed options. Device settings are also accessible
+from the Remote device row while connected, or below the Gamepad controls.
+
+**Auto-connect** is on by default for each device. The phone remembers the
+last working service. For Join network and Headphones it tries known addresses
+on startup, after a dropped link or when rediscovered. A failed page can
+be retried after 20 seconds. Devices need not stay discoverable. Gamepad
+and PC audio wait for the host to connect and reuse the saved authorization.
+File sharing and hosting networks always need a fresh choice. A manual
+Disconnect pauses automatic reconnection to that peer until the radio is
+restarted or the user reconnects. Turning off Auto-connect persists across
+restarts. Preferences live in `/data/fw89var/settings/pan.peers`. Older
+outgoing PAN settings migrate the first time the phone restores them.
+
+### Send a file
+
+With Bluetooth on and the link idle, select a file in Files, choose
+**Options → Send via Bluetooth** and select a paired recipient. Pair new
+recipients in Settings first. The phone looks up the Object Push service
+and sends only the selected file. Accept the transfer on the receiver if
+it asks. Cancel stops the transfer. A receiver can decline the file or
+lack Object Push support. A confirmed unsupported recipient stays hidden
+until another successful profile search. A successful send requires the final OBEX
+response. The file browser on the phone is never opened to the receiver.
 
 ### Android as the gamepad host
 
 Select the Android device on FW89, choose Gamepad and confirm the PIN.
 While waiting, FW89 advertises the Bluetooth Peripheral / Gamepad class.
 On Android, open Pair new device and tap FW89. Enter the same PIN when
-prompted. Android starts the connection. For an existing pairing, leave
-the PIN blank on FW89 and reconnect on Android. If one side has lost its
+prompted. Android starts the connection. For an existing pairing, select
+Gamepad on FW89 and reconnect on Android. If one side has lost its
 key, forget the old pairing on both devices before starting a new one.
 
 ### Finding a Linux computer
@@ -290,11 +317,11 @@ below in a separate run. Each invocation brings up its own isolated PC and radio
 | no option, or `--baud 3250000` | FTP browse, deny private data, Unicode filename, 32 KiB round trip, delete |
 | `--reconnect` | Separate SDP connection, bonded reconnect, header-first upload, abort and replace |
 | `--restart` | Check the on and off preferences across three boots of a disposable flash |
-| `--incoming` | Reject from idle, pair only, then select read-only sharing without another PIN |
+| `--incoming` | Reject from idle, pair only, discover profiles, send from Files and accept read-only sharing on the same bond |
 | `--readonly` | Request RFCOMM during PIN entry, check read-only listings, allow download and refuse changes |
 | `--network local`, `--network reverse` | DHCP, routes, OpenSSH key login and shutdown. Reverse also uses simulated DNS and HTTP |
-| `--gamepad` | HID direction and button presses and releases |
-| `--audio sbc`, `--audio aac` | PC initiates at 48 kHz SBC or 44.1 kHz AAC. Check RTP sequence, timestamps and three seconds of decoded tone from a 44.1 kHz file |
+| `--gamepad` | HID direction and button presses, releases on task switch, prompt-free host reconnect |
+| `--audio sbc`, `--audio aac` | PC initiates at 48 kHz SBC or 44.1 kHz AAC. Check RTP sequence, timestamps and decoded tone from a 44.1 kHz file and host reconnect |
 | `--audio headphones-aac`, `--audio headphones-sbc` | Phone-initiated playback with AAC acceptance or rejection and SBC fallback |
 
 Run `python3 test/emu/bluetooth_test.py --no-build` for outgoing PAN and

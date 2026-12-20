@@ -1,5 +1,5 @@
 <!-- SPDX-License-Identifier: MIT -->
-# FW89 SDK v0.52
+# FW89 SDK v0.59
 
 The SDK is everything an app in `apps/` may use: the headers in `sdk/include/fw89` and POSIX.
 The build rejects any other include from an app (`tools/check_includes.py`, layer `apps`), so an
@@ -275,6 +275,9 @@ something, the major; `sdk/README.md` lists what each version added.
   `_chosen` and `_set` (`fs.h`), which Settings → Storage chooses with it.
 - **0.56** adds the Bluetooth calls `fw89_bluetooth_share`, `fw89_bluetooth_ssh_control`,
   `fw89_bluetooth_bond`, `fw89_bluetooth_gamepad` and `fw89_bluetooth_bonds` (`bluetooth.h`, D142).
+- **0.59** adds `fw89_bluetooth_preferences` and `fw89_bluetooth_find_profiles`
+  for saved devices, plus `fw89_bluetooth_send` and `fw89_bluetooth_transfer` for
+  outgoing Object Push and progress or cancellation by transfer ID.
 - **0.58** adds `fw89_bluetooth_devices` (up to 32 entries, capacity in devices)
   and `fw89_bluetooth_profile` (active service), plus `fw89_bluetooth_stop_search`. The original status still returns
   the first eight entries.

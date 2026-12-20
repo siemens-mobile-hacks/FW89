@@ -240,3 +240,85 @@ fail:
 	store(out + 5, error);
 	return 7;
 }
+
+int bt_sdp_query(uint8_t out[36], const uint8_t *continuation, unsigned len) {
+	static const uint8_t query[] = {6,0,1,0,13, 0x35,3,0x19,0x10,2, 0xff,0xff,0x35,3,9,0,1,0};
+	if (len > 16)
+		return -EPROTO;
+	memcpy(out, query, sizeof(query));
+	out[4] += len;
+	out[17] = len;
+	if (len)
+		memcpy(out + 18, continuation, len);
+	return 18 + len;
+}
+
+int bt_sdp_profiles(const uint8_t *attributes, unsigned len) {
+	struct bytes input = {attributes, len}, records;
+	if ((len == 2 && attributes[0] == 0x35 && !attributes[1]) ||
+	    (len == 3 && attributes[0] == 0x36 && !be(attributes + 1)))
+		return 0;
+	if (!sequence(&input, &records) || input.len)
+		return -EPROTO;
+	unsigned mask = 0;
+	while (records.len) {
+		struct bytes record, classes;
+		if (!sequence(&records, &record) || record.len < 3 || record.p[0] != 9 || be(record.p + 1) != 1)
+			return -EPROTO;
+		record.p += 3;
+		record.len -= 3;
+		if (!sequence(&record, &classes) || record.len)
+			return -EPROTO;
+		while (classes.len) {
+			const uint8_t *p = classes.p;
+			unsigned size = *p == 0x19 ? 2 : *p == 0x1a ? 4 : *p == 0x1c ? 16 : 0;
+			if (!size || classes.len <= size)
+				return -EPROTO;
+			classes.p += size + 1;
+			classes.len -= size + 1;
+			static const uint8_t base[] = {0,0,0x10,0,0x80,0,0,0x80,0x5f,0x9b,0x34,0xfb};
+			if ((size == 16 && memcmp(p + 5, base, 12)) || (size > 2 && be(p + 1)))
+				continue;
+			switch (be(p + (size == 2 ? 1 : 3))) {
+			case 0x1105: mask |= BT_HAS_PUSH; break;
+			case 0x1116: mask |= 1u << BT_JOIN; break;
+			case 0x1115: mask |= (1u << BT_LOCAL) | (1u << BT_REVERSE); break;
+			case 0x110b: mask |= (1u << BT_HEADPHONES) | (1u << BT_AUDIO); break;
+			}
+		}
+	}
+	return mask;
+}
+
+/* ProtocolDescriptorList in the Object Push service record. */
+int bt_sdp_push_channel(const uint8_t *attributes, unsigned len) {
+	struct bytes input = {attributes, len}, records;
+	if ((len == 2 && attributes[0] == 0x35 && !attributes[1]) ||
+	    (len == 3 && attributes[0] == 0x36 && !be(attributes + 1)))
+		return -ENOTSUP;
+	if (!sequence(&input, &records) || input.len)
+		return -EPROTO;
+	while (records.len) {
+		struct bytes record, protocols;
+		if (!sequence(&records, &record) || record.len < 3 || record.p[0] != 9 || be(record.p + 1) != 4)
+			return -EPROTO;
+		record.p += 3;
+		record.len -= 3;
+		if (!sequence(&record, &protocols) || record.len)
+			return -EPROTO;
+		unsigned channel = 0;
+		bool obex = false;
+		while (protocols.len) {
+			struct bytes proto;
+			if (!sequence(&protocols, &proto))
+				return -EPROTO;
+			if (proto.len == 5 && !memcmp(proto.p, (uint8_t[]){0x19,0,3,8}, 4))
+				channel = proto.p[4];
+			if (proto.len >= 3 && !memcmp(proto.p, (uint8_t[]){0x19,0,8}, 3))
+				obex = true;
+		}
+		if (obex && channel && channel <= 30)
+			return channel;
+	}
+	return -ENOTSUP;
+}
