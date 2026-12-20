@@ -22,6 +22,10 @@ static size_t at, end;
 static unsigned baud;
 static atomic_int switches;
 
+enum {
+	REAUTH = 9, REAUTH_FAILED, REAUTH_WRONG_HANDLE, REAUTH_PIN, REAUTH_WRONG_PEER,
+};
+
 int platform_bt_set_baud(uint32_t rate) {
 	assert(at == end && baud == 115200 && rate == 921600);
 	baud = rate;
@@ -113,6 +117,22 @@ int platform_bt_write(const uint8_t *data, size_t size) {
 		assert(size >= 13 && data[7] == 1);
 		if (data[9] == 2) {
 			assert(data[13] == 15);
+			if (mode >= REAUTH && mode <= REAUTH_WRONG_PEER) {
+				/* Linux requests authentication again while accepting BNEP. */
+				uint8_t pending[] = {12,0,1,0, 3,1,8,0, 65,0,64,0,1,0,1,0};
+				acl(pending, sizeof(pending), 0x20);
+				if (mode == REAUTH_FAILED || mode == REAUTH_WRONG_HANDLE) {
+					event(6, (uint8_t[]){mode == REAUTH_FAILED ? 5 : 0,
+					                     mode == REAUTH_WRONG_HANDLE ? 2 : 1, 0}, 3);
+					return 0;
+				}
+				uint8_t addr[] = {10,20,30,40,50,60};
+				if (mode == REAUTH_WRONG_PEER)
+					addr[0]++;
+				event(mode == REAUTH_PIN ? 22 : 23, addr, sizeof(addr));
+				if (mode != REAUTH)
+					return 0;
+			}
 			uint8_t config[] = {24,0,1,0, 3,1,8,0, 65,0,64,0,0,0,0,0,
 			                    4,8,8,0, 64,0,0,0,1,2,155,6};
 			acl(config, 12, 0x20);
@@ -320,10 +340,18 @@ int main(void) {
 	wait_link(FW89_BT_DISCONNECTED);
 	assert(!online);
 	assert(fw89_bluetooth_bond(peer, false) == 1);
+	for (int i = REAUTH_FAILED; i <= REAUTH_WRONG_PEER; i++) {
+		mode = i;
+		assert(!fw89_bluetooth_connect(peer, ""));
+		assert(wait_link(FW89_BT_LINK_ERROR).link_error == -EACCES);
+		assert(!online);
+	}
+	mode = REAUTH;
 	assert(!fw89_bluetooth_connect(peer, ""));
 	wait_link(FW89_BT_CONNECTED);
 	assert(!fw89_bluetooth_disconnect());
 	wait_link(FW89_BT_DISCONNECTED);
+	mode = 0;
 	assert(!fw89_bluetooth_bond(peer, true));
 	assert(fw89_bluetooth_bond(peer, false) == 0);
 	assert(fw89_bluetooth_connect(peer, "") == -EINVAL);

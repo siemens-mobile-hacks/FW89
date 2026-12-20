@@ -141,6 +141,13 @@ class PC(Nap):
         def answer(signal, response='', rejected=False):
             req = self.recv(65)
             assert req[1:] == bytes.fromhex(signal), req
+            if signal.startswith('03 '):
+                # BlueZ also discovers our endpoints before answering SetConfiguration.
+                self.send(65, bytes.fromhex('0001'))
+                endpoints = self.recv(65)
+                assert endpoints[:2] == bytes.fromhex('0201') and len(endpoints) == 6
+                self.send(65, bytes.fromhex('100204'))
+                assert self.recv(65)[:4] == bytes.fromhex('12020100')
             self.send(65, bytes([req[0] | (3 if rejected else 2), req[1]]) + bytes.fromhex(response))
 
         answer('01', '0c08 1008')
@@ -174,13 +181,19 @@ class PC(Nap):
             caps = self.recv(65)
             config = '01000706000021150223' if audio == 'sbc' else '01000708000280010401f400'
             assert caps[:8] == bytes.fromhex('1202' + config[:12])
-            self.send(self.av, bytes.fromhex('2003' + endpoint + '04' + config))
+            self.send(self.av, bytes.fromhex('2003' + endpoint + '0c' + config))
             assert self.recv(65) == bytes.fromhex('2203')
             self.send(self.av, bytes.fromhex('3006' + endpoint))
             assert self.recv(65) == bytes.fromhex('3206')
             self.channel(25, 66)
-            self.send(self.av, bytes.fromhex('4007' + endpoint))
-            assert self.recv(65) == bytes.fromhex('4207')
+            if audio == 'aac':
+                self.send(self.av, bytes.fromhex('4007' + endpoint))
+            assert self.recv(65) == bytes.fromhex('10070c')
+            if audio == 'aac':
+                assert self.recv(65) == bytes.fromhex('4207')
+                self.send(self.av, bytes.fromhex('13070c31'))
+            else:
+                self.send(self.av, bytes.fromhex('1207'))
             return
         if gamepad:
             self.send(sdp, bytes.fromhex('060001000f 3503191124 ffff 35050a0000ffff 00'))
@@ -364,7 +377,13 @@ def exercise(phone, sock, network, identity, reconnect, gamepad, audio, baud, re
         keys('down', 'center', 'right', '1')
         for report in ['a1010000', 'a1000000', 'a1000001', 'a1000000']:
             assert pc.recv(66) == bytes.fromhex(report)
-        print('PASS HID gamepad direction, button and releases')
+        chord = phone.keys['2'] + '-' + phone.keys['app_switcher']
+        start = phone.size()
+        assert emu_ok('mon', phone.name, 'sendkey', chord, '1500')
+        assert phone.wait(re.compile(rb'ui: shown switcher keys '), start)
+        assert pc.recv(66) == bytes.fromhex('a1000002')
+        assert pc.recv(66) == bytes.fromhex('a1000000')
+        print('PASS HID gamepad direction, buttons and release on entering the switcher')
         return
     if network:
         from bluetooth_pc import exercise_network

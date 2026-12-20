@@ -131,7 +131,7 @@ int avdtp_command(const uint8_t *p, size_t n, uint8_t out[20], bool media) {
 			return id == AAC ? 14 : 12;
 		}
 		error = 0x31;
-		if (p[1] == 3 && !stream && n >= 4) {
+		if (p[1] == 3 && !stream && n >= 4 && p[3] >= 4 && p[3] < 252 && !(p[3] & 3)) {
 			if (configure(id, p + 4, n - 4))
 				return 2;
 			error = 0x29;
@@ -312,6 +312,13 @@ static int capabilities(struct avdtp_client *c, const uint8_t *p, size_t n, uint
 int avdtp_response(struct avdtp_client *c, const uint8_t *p, size_t n, uint8_t *out) {
 	if (n < 2 || (p[0] & 0xfc) != c->transaction || p[1] != c->expected)
 		return -EPROTO;
+	/* Both sides can send Start at once. If we already accepted theirs,
+	 * a Bad State response to ours leaves that stream running. */
+	if (c->expected == 7 && (p[0] & 3) == 3 && n == 4 && p[2] == c->remote &&
+	    p[3] == 0x31 && stream && stream->playing) {
+		c->expected = 0;
+		return 0;
+	}
 	if ((p[0] & 3) != 2) {
 		if (c->expected == 2 || c->expected == 3) {
 			avdtp_reset();
