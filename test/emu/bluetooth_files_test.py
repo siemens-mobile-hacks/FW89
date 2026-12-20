@@ -371,7 +371,9 @@ def listen(phone, pc, codec, seconds, rate=44100, music=False, camera=False):
     opened = False
     while timestamp < seconds * rate:
         if camera and not opened and timestamp >= 15 * rate:
-            assert emu_ok('key', phone.name, phone.keys['camera'])
+            # emu.key() sleeps through the press and another 500 ms. Drain
+            # RTP throughout and check viewfinder readiness in the log below.
+            emu.monitor(phone.name, f"sendkey {phone.keys['camera']} 120")
             opened = True
         packet = pc.recv(66)
         arrivals.append(time.monotonic())
