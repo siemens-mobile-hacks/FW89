@@ -847,7 +847,7 @@ command or unprovable store there.
 volumes as the installed S66 image does, mounted at `/data`, `/cache` and `/config`. The owner
 holds two matching 32 MiB reads of this handset. Its guards:
 - The NOR driver checks every store against `hal_cfi_s66_ffs()`, which covers only A0260000–A0800000
-  and A1800000–A2000000. In a RAM boot `hal_cfi_s66_pool()` stores nothing (the audit's
+  and A1800000–A2000000. In a RAM boot `hal_cfi_sgold_disk()` stores nothing (the audit's
   `--s66-ram` mode checks this), so the installed image's pool sectors stay out of reach.
   Those sectors hold the running stock firmware.
 - The MMU maps everything outside those two ranges read-only, so a stray store faults.
