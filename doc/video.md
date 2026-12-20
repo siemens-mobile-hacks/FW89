@@ -7,7 +7,38 @@ screens are in [ui/README.md](ui/README.md), "Video". The survey that chose FFmp
 
 ## Faster playback
 
-### Full resolution on EL71
+### Targeting 25 fps on EL71
+
+For full-size 320 × 240 playback with less decoding work, try **el71-fast**.
+With FFmpeg installed, run
+
+```sh
+python3 tools/video/convert.py --preset el71-fast input.mp4 el71-fast.mkv
+```
+
+Copy the MKV to the card. Open it in Files, press **#** for full screen
+and hold the phone with the keypad on the left. Use Full detail, leave
+Compact view off and hide the technical overlay with `*` if visible.
+**Options → Start full screen** saves this choice for future opens.
+
+The preset fits the source into 320 × 240 with borders as needed, then
+turns it counter-clockwise into the panel's 240 × 320 layout. A desktop
+player will show it sideways. Add `--no-rotate` to keep the landscape
+orientation and have FW89 do the turn. Both layouts keep the full
+resolution. Existing Microsoft Video 1 files benefit from the decoder
+and display changes without reconversion.
+
+Microsoft Video 1 encodes 4 × 4 blocks. Fine textures can look blocky
+and detailed scenes can require much more card bandwidth. The preset
+uses mono IMA ADPCM at 32 kHz when the source has sound. Use
+`--audio aac` to save space at a higher playback cost. The
+[two-minute test](spikes/2026-12-20-el71-25fps.md) reached 25.00
+displayed fps at 39% emulator CPU. The emulator completes the display
+cache copy by DMA without charging bus time. The physical EL71 may
+need a lower rate, particularly on high-motion material. Try `--fps 15`,
+`--fps 12` or the existing `el71` preset at 8 fps if playback falls behind.
+
+### Detailed H.263+ playback on EL71
 
 For a detailed landscape picture, use **el71-hq**. On a real EL71 start
 with a reduced frame rate and IMA ADPCM audio. On a computer with FFmpeg
@@ -61,8 +92,8 @@ At 12 fps and below, keyframes are one second apart. Above 12 fps the
 converter inserts a key every five frames to shorten jumps when playback
 falls behind. On the EL71 emulator, `--fps 25` displayed about 13 fps,
 with uneven motion. The default displayed almost all frames. Try
-`--fps 10` or `--fps 8` on slower hardware. For the highest measured
-full-screen rate, keep using `el71-hq` with H.263+.
+`--fps 10` or `--fps 8` on slower hardware. For faster full-screen playback,
+try `el71-fast` or `el71-hq` above.
 See the [H.264 measurements](spikes/2026-12-19-h264-arm.md).
 
 ### Lower CPU use at full resolution
@@ -2383,7 +2414,12 @@ even if the engine reports no dropped pictures.
 
 FFmpeg decodes to RGB555. The scaler expands green to six bits and discards the
 high flag bit. At native size it converts pairs together, transposing two rows
-at a time for a quarter turn. With the same display checks as the EL71 direct
+at a time for a quarter turn. For aligned native widths divisible by
+24, the ARM926 expands twelve pairs per loop. At native size up to
+320 pixels on each axis, two change maps let the player update just the
+blocks that changed since the destination buffer was last used. Dense
+pictures, a missing map or a break in the sequence use a full conversion.
+With the same display checks as the EL71 direct
 VUY path, the engine lends the converted frame to the panel until the transfer
 finishes. If a popup or animation covers the image, or the controls are visible,
 the normal UI draws a copy. The direct gate is on by default on EL71 and off

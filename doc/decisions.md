@@ -2351,6 +2351,16 @@ first picture already has the requested orientation. Keep # independent for
 changing the current view. For a full panel of RGB565 pixels, copy the frame
 into the UI cache while the LCD transfer runs. Both readers finish before the
 engine reuses the picture. Mark the cache stale if the transfer fails.
+Use the existing blitter for the cache copy, with a CPU copy on failure.
+For Microsoft Video 1 at native size, the decoder can report the changed
+blocks. Each display buffer is two frames old on reuse. Repaint the union
+of both frames' changes and fall back to a full pass when that history is
+unavailable or too dense. Keep the opt-in `el71-fast` preset at 25 fps
+with panel rotation on the computer and mono IMA ADPCM. Keep `el71`
+at 8 fps for slower playback budgets. For fast Microsoft Video 1 with
+32 kHz local PCM output at 25 fps or above, read 100 ms ahead after
+prefill to limit bursts of card reads. See the
+[EL71 playback measurements](spikes/2026-12-20-el71-25fps.md).
 For high-quality landscape playback, the opt-in `el71-hq` converter moves the
 quarter turn to the computer and encodes H.263+ with mono AAC. The resulting
 240 × 320 file uses native 4:2:0 row packing at full detail. Keep `--no-rotate`
