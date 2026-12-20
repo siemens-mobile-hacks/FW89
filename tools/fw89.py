@@ -975,14 +975,11 @@ def data_geometry(board, debug):
 
 def build_mksieffs():
     """Builds tools/mksieffs: the sieffs driver's image tool (third_party/sieffs/tools)."""
-    if MKSIEFFS.exists() and all(MKSIEFFS.stat().st_mtime >= s.stat().st_mtime
-                                 for s in MKSIEFFS_DEPS):
-        return MKSIEFFS
-    MKSIEFFS.parent.mkdir(parents=True, exist_ok=True)
-    run(['cc', '-std=c17', '-O2', '-Wall', '-Wextra', '-Wno-unused-parameter', '-D_DEFAULT_SOURCE',
-         '-I', ROOT / 'third_party/sieffs/include', '-I', ROOT / 'third_party/sieffs/src',
-         *MKSIEFFS_SRC, '-o', MKSIEFFS])
-    return MKSIEFFS
+    import hosttool
+    return hosttool.build(MKSIEFFS, MKSIEFFS_DEPS, [
+        'cc', '-std=c17', '-O2', '-Wall', '-Wextra', '-Wno-unused-parameter', '-D_DEFAULT_SOURCE',
+        '-I', ROOT / 'third_party/sieffs/include', '-I', ROOT / 'third_party/sieffs/src',
+        *MKSIEFFS_SRC])
 
 
 def make_data_image(board, debug, src, dest):

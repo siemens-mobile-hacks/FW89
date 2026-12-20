@@ -5,6 +5,10 @@
 # Usage: scripts/check.sh [lint] [build] [host] [emu]   (no arguments: all tiers)
 # CHECK_JOBS=N: how many builds, host tests and emulator tests run at once (default: half the
 # cores; 1 runs them one after another, in table order).
+# CHECK_EMU_JOBS=N: how many emulator tests run at once (default: CHECK_JOBS if set, else three
+# quarters of the cores: an emulator test keeps about half a core busy on average).
+# CHECK_ALONE_JOBS=N: how many --alone tests run at once, and how few jobs must still run before
+# they start (default: an eighth of the cores; 1 runs them one at a time after every other test).
 # CHECK_BOARDS="el71 e71 s75 s68": the boards the build and emulator tiers cover (default all four).
 # Add e71 for the E71, s66 for SGOLD diagnostics.
 # CHECK_TESTS="NAME ...": only these emulator tests (the names of emu_tests below, for example
@@ -23,6 +27,22 @@ if ! [[ $JOBS =~ ^[1-9][0-9]*$ ]]; then
 	echo "check.sh: CHECK_JOBS must be a positive number, not '$JOBS'" >&2
 	exit 2
 fi
+EMU_JOBS=${CHECK_EMU_JOBS:-${CHECK_JOBS:-$(( $(nproc) * 3 / 4 > 0 ? $(nproc) * 3 / 4 : 1 ))}}
+if ! [[ $EMU_JOBS =~ ^[1-9][0-9]*$ ]]; then
+	echo "check.sh: CHECK_EMU_JOBS must be a positive number, not '$EMU_JOBS'" >&2
+	exit 2
+fi
+readonly EMU_JOBS
+if ((EMU_JOBS == 1)); then
+	ALONE_JOBS=1
+else
+	ALONE_JOBS=${CHECK_ALONE_JOBS:-$(( $(nproc) / 8 > 0 ? $(nproc) / 8 : 1 ))}
+fi
+readonly ALONE_JOBS
+if ! [[ $ALONE_JOBS =~ ^[1-9][0-9]*$ ]]; then
+	echo "check.sh: CHECK_ALONE_JOBS must be a positive number, not '$ALONE_JOBS'" >&2
+	exit 2
+fi
 readonly BOARDS=${CHECK_BOARDS:-el71 e71 s75 s68}
 for b in $BOARDS; do
 	if [ "$b" != el71 ] && [ "$b" != e71 ] && [ "$b" != s75 ] && [ "$b" != s68 ] && [ "$b" != s66 ] && [ "$b" != s65 ]; then
@@ -33,8 +53,9 @@ done
 TESTS=${CHECK_TESTS:-}
 readonly TESTS=${TESTS//,/ }
 TREE=$(basename "$PWD")
-# make -j for each build, so that $JOBS builds at once use about every core.
-BUILD_J=$(( ($(nproc) + JOBS - 1) / JOBS ))
+# make -j for each build: twice the cores' share of $JOBS builds at once, since the builds that
+# wait for a shared image's lock or run serial steps (phoneME, the link) leave cores free.
+BUILD_J=$(( (2 * $(nproc) + JOBS - 1) / JOBS ))
 TIMES=build/check-times.txt
 
 declare -A DESCRIPTION=(
@@ -56,7 +77,12 @@ declare -A DESCRIPTION=(
 #   - writes only files of its own: under build/run/<its --name>*, or named after its test;
 #   - judges time by the phone's clock or output, never by the host's: other jobs load the host.
 # Anything new a test needs built goes into emu_prepare. A test that must compare the phone with
-# the host's clock is marked "emu_test --alone ...": it runs after the others, one at a time.
+# the host's clock is marked "emu_test --alone ...": it starts only once every other test has
+# started and fewer than $ALONE_JOBS jobs run, so the host is quiet (CHECK_ALONE_JOBS=1: one at a
+# time). "--lock L" runs the tests of lock L one at a time (a fixed host port).
+# "--parts 'P1 P2 ...'": a test whose independent parts each start their own phone runs them as
+# separate jobs, SCRIPT ARGS... --part P --name <tree>-NAME-P-BOARD, logs
+# build/check-emu-BOARD-NAME-P.log; CHECK_TESTS=NAME selects them all.
 emu_tests() {
 	emu_test e71 e71 '^(e71:|FAIL|PASS)' test/emu/e71_test.py --no-build
 	# E71: a sub-range move saved into EEFULL 5436 and taken at the next start (D130 amended
@@ -141,7 +167,8 @@ emu_tests() {
 		# The crash writer on SGOLD (D117): the crash log sector, faults put in through gdb's fixed
 		# port 1234, so one at a time.
 		if [[ " $TESTS " == *" sgold-logs "* ]]; then
-			emu_test --alone sgold-logs 's66 s65' '^(logs|FAIL|PASS)' test/emu/logs_test.py --no-build
+			emu_test --alone --lock gdb sgold-logs 's66 s65' '^(logs|FAIL|PASS)' \
+				test/emu/logs_test.py --no-build
 		fi
 		# The time set in Settings survives a reset (doc/hw/rtc.md)
 		if [[ " $TESTS " == *" sgold-rtc "* ]]; then
@@ -219,8 +246,9 @@ emu_tests() {
 	emu_test dsp-hang 'el71 s75 s68' '^(camped|playing|hang|audio|gsm|info|logged|FAIL|PASS)' \
 		test/emu/dsp_hang_test.py --no-build
 	# T3.5 power: PMIC, battery within 2 %, RTC and CLOCK_REALTIME across a reset, the UI's
-	# switch-off on the PMIC trace, the watchdog hang test
-	emu_test power 'el71 s75' \
+	# switch-off on the PMIC trace, the watchdog hang test. Alone: the start's CLOCK_REALTIME is
+	# compared with the host's clock (+-10 s; 18 s behind with 24 jobs, 2026-12-19)
+	emu_test --alone power 'el71 s75' \
 		'^(boot|power-info: battery|start|after reset|rtc|poweroff|hang|PM_WADOG|FAIL|PASS)' \
 		test/emu/power_test.py --no-build
 	# The idle screen's END menu: GSM off stops layer 1 and stays off over a restart (the
@@ -386,13 +414,15 @@ emu_tests() {
 	# the fw89 payload with an MMC card (the owner's S75 RS-MMC step), on the stock FFS as it is
 	emu_test paging 'el71 s75 s68' '^(paging|FAIL|PASS)' \
 		test/emu/paging_test.py --no-build
-	emu_test ramboot 'el71 s75 s68' '^(==|pmic|tone|card|player|midlet|full|flash|stacks|FAIL|PASS)' \
+	emu_test --parts 'bare main fill big push' ramboot 'el71 s75 s68' \
+		'^(==|pmic|tone|card|player|midlet|full|flash|stacks|FAIL|PASS)' \
 		test/emu/ramboot_test.py --no-build
-	emu_test ramboot-mmc 'el71 s75' '^(==|pmic|card|flash|FAIL|PASS)' \
+	emu_test --parts 'main fill big push' ramboot-mmc 'el71 s75' '^(==|pmic|card|flash|FAIL|PASS)' \
 		test/emu/ramboot_test.py --no-build --payload fw89 --card mmc --stock-data
 	# The image check (doc/ramboot.md "Image check"): the page CRCs at start, a good payload, a
 	# page zeroed, a page swapped for another and a write between the two checks, each reported
-	emu_test imgcheck 'el71 s75 s68' '^((el71|s75|s68) cable|zeros|copy|dma|FAIL|PASS)' \
+	emu_test --parts 'good zeros copy dma' imgcheck 'el71 s75 s68' \
+		'^((el71|s75|s68) cable|zeros|copy|dma|FAIL|PASS)' \
 		test/emu/imgcheck_test.py --no-build
 	# D38 amended 2026-12-11: what a RAM boot writes to /data (files, a directory, a rename, a
 	# delete, a full disk, a power cut mid-write), the stock firmware finds over OBEX
@@ -433,8 +463,9 @@ emu_tests() {
 	# stock's note lengths (doc/hw/srt.md), from the tone table the image takes from the base
 	emu_test srt el71 '^(srt|FAIL|PASS)' test/emu/srt_test.py --no-build
 	# Settings > Storage > Erase drives on the release image installed as the flasher kit does: the
-	# stock FFS, then one FW89 volume, each erased and mounted after a restart (key pauses: alone)
-	emu_test --alone erase-drives 'el71 s75 s68' '^(stock|packages|cancel|erase|again|FAIL|PASS)' \
+	# stock FFS, then one FW89 volume, each erased and mounted after a restart (waits and key
+	# pauses in the phone's time)
+	emu_test erase-drives 'el71 s75 s68' '^(stock|packages|cancel|erase|again|FAIL|PASS)' \
 		test/emu/erase_drives_test.py --no-build
 	# D125: the stock /cache's format cut: the question once the UI is up (golden), Not now, the
 	# Settings > Storage row asking again, Format (golden), and /cache formatted after a reset
@@ -505,85 +536,86 @@ emu_tests() {
 	# The traffic channel (third_party/siegsm/platform/gsm-l1 l1_tch.c): the Osmocom network assigns a TCH/F and the
 	# image establishes it (ASSIGNMENT COMPLETE on FACCH, the SACCH both ways) and is released. The
 	# network's ports are fixed: alone, after the others.
-	emu_test --alone gsmnet-call 'el71' '^(PASS|FAIL|SKIP|el71: |gsmnet: |skipped)' \
+	gsmnet_test gsmnet-call 'el71' '^(PASS|FAIL|SKIP|el71: |gsmnet: |skipped)' \
 		third_party/siegsm/test/emu/gsmnet_call.py --no-build
 	# The cell monitor (apps/cellmon, doc/gsm-cell-monitor.md): the Osmocom network with two cells; the
 	# console's "fw89 cellmon" must name the serving cell (ARFCN 512, BSIC, PLMN, LAC, CI, a receive
 	# level) and the second cell as a neighbour. The network's ports are fixed: alone.
-	emu_test --alone cellmon 'el71 s75' '^(PASS|FAIL|SKIP|(el71|s75): |cellmon: |gsmnet: |skipped)' \
+	gsmnet_test cellmon 'el71 s75' '^(PASS|FAIL|SKIP|(el71|s75): |cellmon: |gsmnet: |skipped)' \
 		test/emu/cellmon_test.py --no-build
 	# Native web fork and local relay, enabled with FW89_GSM_RELAY (doc/development.md).
-	emu_test --alone gsm-relay 'el71 s75' '^(PASS|FAIL|SKIP|el71|s75|skipped)' \
+	gsmnet_test gsm-relay 'el71 s75' '^(PASS|FAIL|SKIP|el71|s75|skipped)' \
 		test/emu/gsm_relay_test.py --no-build
 	# Both roles on both devices, once. EL71 is the label of the paired run.
 	if [[ " $EMU_BOARDS " == *" s75 "* ]]; then
-		emu_test --alone gsmnet-pair 'el71' '^(PASS|FAIL|SKIP|el71|s75|gsmnet: |skipped)' \
+		gsmnet_test gsmnet-pair 'el71' '^(PASS|FAIL|SKIP|el71|s75|gsmnet: |skipped)' \
 			third_party/siegsm/test/emu/gsmnet_pair.py --no-build --dtmf reject
-		emu_test --alone gsmnet-services 'el71' '^(PASS|FAIL|SKIP|el71|s75|gsmnet: |skipped)' \
+		gsmnet_test gsmnet-services 'el71' '^(PASS|FAIL|SKIP|el71|s75|gsmnet: |skipped)' \
 			third_party/siegsm/test/emu/gsmnet_services.py --no-build
-		emu_test --alone gsmnet-waiting 'el71' '^(PASS|FAIL|SKIP|el71|s75|gsmnet: |skipped)' \
+		gsmnet_test gsmnet-waiting 'el71' '^(PASS|FAIL|SKIP|el71|s75|gsmnet: |skipped)' \
 			third_party/siegsm/test/emu/gsmnet_services.py --no-build --waiting
-		emu_test --alone gsmnet-conference 'el71' '^(PASS|FAIL|SKIP|el71|s75|gsmnet: |skipped)' \
+		gsmnet_test gsmnet-conference 'el71' '^(PASS|FAIL|SKIP|el71|s75|gsmnet: |skipped)' \
 			third_party/siegsm/test/emu/gsmnet_services.py --no-build --conference
-		emu_test --alone gsmnet-release 'el71' '^(PASS|FAIL|SKIP|el71|s75|gsmnet: |skipped)' \
+		gsmnet_test gsmnet-release 'el71' '^(PASS|FAIL|SKIP|el71|s75|gsmnet: |skipped)' \
 			third_party/siegsm/test/emu/gsmnet_release.py --no-build
-		emu_test --alone gsmnet-detach 'el71' '^(PASS|FAIL|SKIP|el71|s75|gsmnet: |skipped)' \
+		gsmnet_test gsmnet-detach 'el71' '^(PASS|FAIL|SKIP|el71|s75|gsmnet: |skipped)' \
 			third_party/siegsm/test/emu/gsmnet_detach.py --no-build
-		emu_test --alone gsmnet-sms 'el71' '^(PASS|FAIL|SKIP|el71|s75|gsmnet: |skipped)' \
+		gsmnet_test gsmnet-sms 'el71' '^(PASS|FAIL|SKIP|el71|s75|gsmnet: |skipped)' \
 			third_party/siegsm/test/emu/gsmnet_sms.py --no-build
-		emu_test --alone gsmnet-cbch-loaded-tn1 'el71' '^(PASS|FAIL|SKIP|el71|s75|gsmnet: |skipped)' \
+		gsmnet_test gsmnet-cbch-loaded-tn1 'el71' '^(PASS|FAIL|SKIP|el71|s75|gsmnet: |skipped)' \
 			third_party/siegsm/test/emu/gsmnet_cbch.py --no-build --sdcch8 1 --loaded
-		emu_test --alone gsmnet-cbch-loaded-tn2 'el71' '^(PASS|FAIL|SKIP|el71|s75|gsmnet: |skipped)' \
+		gsmnet_test gsmnet-cbch-loaded-tn2 'el71' '^(PASS|FAIL|SKIP|el71|s75|gsmnet: |skipped)' \
 			third_party/siegsm/test/emu/gsmnet_cbch.py --no-build --sdcch8 2 --loaded
-		emu_test --alone gsmnet-cbch-loaded-tn3 'el71' '^(PASS|FAIL|SKIP|el71|s75|gsmnet: |skipped)' \
+		gsmnet_test gsmnet-cbch-loaded-tn3 'el71' '^(PASS|FAIL|SKIP|el71|s75|gsmnet: |skipped)' \
 			third_party/siegsm/test/emu/gsmnet_cbch.py --no-build --sdcch8 3 --loaded
-		emu_test --alone gsmnet-cbch-unreserved 'el71' '^(PASS|FAIL|SKIP|el71|s75|gsmnet: |skipped)' \
+		gsmnet_test gsmnet-cbch-unreserved 'el71' '^(PASS|FAIL|SKIP|el71|s75|gsmnet: |skipped)' \
 			third_party/siegsm/test/emu/gsmnet_cbch.py --no-build --sdcch8 --unreserved
-		emu_test --alone gsmnet-cbch-unreserved-tn2 'el71' '^(PASS|FAIL|SKIP|el71|s75|gsmnet: |skipped)' \
+		gsmnet_test gsmnet-cbch-unreserved-tn2 'el71' '^(PASS|FAIL|SKIP|el71|s75|gsmnet: |skipped)' \
 			third_party/siegsm/test/emu/gsmnet_cbch.py --no-build --sdcch8 2 --unreserved
-		emu_test --alone gsmnet-cbch-unreserved-tn3 'el71' '^(PASS|FAIL|SKIP|el71|s75|gsmnet: |skipped)' \
+		gsmnet_test gsmnet-cbch-unreserved-tn3 'el71' '^(PASS|FAIL|SKIP|el71|s75|gsmnet: |skipped)' \
 			third_party/siegsm/test/emu/gsmnet_cbch.py --no-build --sdcch8 3 --unreserved
-		emu_test --alone gsmnet-cbch-multipage 'el71' '^(PASS|FAIL|SKIP|el71|s75|gsmnet: |skipped)' \
+		gsmnet_test gsmnet-cbch-multipage 'el71' '^(PASS|FAIL|SKIP|el71|s75|gsmnet: |skipped)' \
 			third_party/siegsm/test/emu/gsmnet_cbch.py --no-build --multipage
-		emu_test --alone gsmnet-cbch 'el71' '^(PASS|FAIL|SKIP|el71|s75|gsmnet: |skipped)' \
+		gsmnet_test gsmnet-cbch 'el71' '^(PASS|FAIL|SKIP|el71|s75|gsmnet: |skipped)' \
 			third_party/siegsm/test/emu/gsmnet_cbch.py --no-build
-		emu_test --alone gsmnet-cbch8 'el71' '^(PASS|FAIL|SKIP|el71|s75|gsmnet: |skipped)' \
+		gsmnet_test gsmnet-cbch8 'el71' '^(PASS|FAIL|SKIP|el71|s75|gsmnet: |skipped)' \
 			third_party/siegsm/test/emu/gsmnet_cbch.py --no-build --sdcch8
-		emu_test --alone gsmnet-cbch8-tn3 'el71' '^(PASS|FAIL|SKIP|el71|s75|gsmnet: |skipped)' \
+		gsmnet_test gsmnet-cbch8-tn3 'el71' '^(PASS|FAIL|SKIP|el71|s75|gsmnet: |skipped)' \
 			third_party/siegsm/test/emu/gsmnet_cbch.py --no-build --sdcch8 3
-		emu_test --alone gsmnet-reassign 'el71' '^(PASS|FAIL|SKIP|el71|s75|gsmnet: |skipped)' \
+		gsmnet_test gsmnet-reassign 'el71' '^(PASS|FAIL|SKIP|el71|s75|gsmnet: |skipped)' \
 			third_party/siegsm/test/emu/gsmnet_reassign.py --no-build
-		emu_test --alone gsmnet-hr 'el71' '^(PASS|FAIL|SKIP|el71|s75|gsmnet: |skipped)' \
+		gsmnet_test gsmnet-hr 'el71' '^(PASS|FAIL|SKIP|el71|s75|gsmnet: |skipped)' \
 			third_party/siegsm/test/emu/gsmnet_pair.py --no-build --codecs hr --trace-meas
-		emu_test --alone gsmnet-hr1 'el71' '^(PASS|FAIL|SKIP|el71|s75|gsmnet: |skipped)' \
+		gsmnet_test gsmnet-hr1 'el71' '^(PASS|FAIL|SKIP|el71|s75|gsmnet: |skipped)' \
 			third_party/siegsm/test/emu/gsmnet_pair.py --no-build --codecs hr --trace-meas --hr-subslot 1
-		emu_test --alone gsmnet-sms-incall 'el71' '^(PASS|FAIL|SKIP|el71|s75|gsmnet: |skipped)' \
+		gsmnet_test gsmnet-sms-incall 'el71' '^(PASS|FAIL|SKIP|el71|s75|gsmnet: |skipped)' \
 			third_party/siegsm/test/emu/gsmnet_sms.py --no-build --in-call --trace-meas
-		emu_test --alone gsmnet-access 'el71' '^(PASS|FAIL|SKIP|el71|s75|gsmnet: |skipped)' \
+		gsmnet_test gsmnet-access 'el71' '^(PASS|FAIL|SKIP|el71|s75|gsmnet: |skipped)' \
 			third_party/siegsm/test/emu/gsmnet_access.py --no-build
-		emu_test --alone gsmnet-pacch-el71 'el71' '^(PASS|FAIL|SKIP|el71|s75|gsmnet: |skipped)' \
+		gsmnet_test gsmnet-pacch-el71 'el71' '^(PASS|FAIL|SKIP|el71|s75|gsmnet: |skipped)' \
 			third_party/siegsm/test/emu/gsmnet_access.py --no-build --page el71
-		emu_test --alone gsmnet-pacch-s75 'el71' '^(PASS|FAIL|SKIP|el71|s75|gsmnet: |skipped)' \
+		gsmnet_test gsmnet-pacch-s75 'el71' '^(PASS|FAIL|SKIP|el71|s75|gsmnet: |skipped)' \
 			third_party/siegsm/test/emu/gsmnet_access.py --no-build --page s75
-		emu_test --alone gsmnet-one-phase 'el71' '^(PASS|FAIL|SKIP|el71|s75|gsmnet: |skipped)' \
+		gsmnet_test gsmnet-one-phase 'el71' '^(PASS|FAIL|SKIP|el71|s75|gsmnet: |skipped)' \
 			third_party/siegsm/test/emu/gsmnet_access.py --no-build --one-phase
-		emu_test --alone gsmnet-sms-report 'el71' '^(PASS|FAIL|SKIP|el71|s75|gsmnet: |skipped)' \
+		gsmnet_test gsmnet-sms-report 'el71' '^(PASS|FAIL|SKIP|el71|s75|gsmnet: |skipped)' \
 			third_party/siegsm/test/emu/gsmnet_sms.py --no-build --report
-		emu_test --alone gsmnet-sms-named 'el71' '^(PASS|FAIL|SKIP|el71|s75|gsmnet: |skipped)' \
+		gsmnet_test gsmnet-sms-named 'el71' '^(PASS|FAIL|SKIP|el71|s75|gsmnet: |skipped)' \
 			third_party/siegsm/test/emu/gsmnet_sms.py --no-build --named
-		emu_test --alone gsmnet-sms-multipart 'el71' '^(PASS|FAIL|SKIP|el71|s75|gsmnet: |skipped)' \
+		gsmnet_test gsmnet-sms-multipart 'el71' '^(PASS|FAIL|SKIP|el71|s75|gsmnet: |skipped)' \
 			third_party/siegsm/test/emu/gsmnet_sms.py --no-build --multipart
 		# Authentication and ciphering (third_party/siegsm/src/l1.c L1CTL_CRYPTO_REQ, the CIPH_KEY
 		# command): on an A5/1 network both phones authenticate, register and attach to GPRS.
 		# Exercise both EFR call directions. Add --packet to check IP allocation on a host with TUN.
-		emu_test --alone gsmnet-cipher 'el71' '^(PASS|FAIL|SKIP|el71|s75|gsmnet: |skipped)' \
+		gsmnet_test gsmnet-cipher 'el71' '^(PASS|FAIL|SKIP|el71|s75|gsmnet: |skipped)' \
 			third_party/siegsm/test/emu/gsmnet_cipher.py --no-build --calls --codecs efr,fr
 	fi
 }
 
 # What the emulator tests share, built before they run, at the same time (for the boards in
 # $EMU_BOARDS): prepare WHAT COMMAND... logs to build/check-emu-prepare-WHAT.log. The images of
-# the build tier are skipped when that tier passed in this run.
+# the build tier are skipped when that tier ran in this run (an image it failed to build fails
+# the tests that need it, not the others).
 emu_prepare() {
 	local board
 	if [[ " $TESTS " == *" uart-probe "* ]]; then
@@ -593,14 +625,9 @@ emu_prepare() {
 		prepare sgold-cable env FW89_BARE_HEARTBEATS=0 os/bare/build.sh --ram s66
 	fi
 	for board in $EMU_BOARDS; do
-		if [ "${RESULT[build]:-}" != PASS ]; then
+		if [ -z "${RESULT[build]:-}" ]; then
 			queue_images "$board" emu-prepare
 		fi
-		[ "$board" = s66 ] || [ "$board" = s65 ] && continue
-		needed ram-bare && prepare "$board ram-bare" python3 tools/fw89.py build --board "$board" \
-			--config bare --ram
-		needed ram-debug && prepare "$board ram-debug" python3 tools/fw89.py build --board "$board" \
-			--ram --debug -j "$BUILD_J"
 	done
 	needed mp3-model && prepare mp3-model python3 test/emu/mp3_dsp_test.py --prepare
 	needed host-tools && prepare host-tools sh -c 'cmake -S test/host -B build/host >/dev/null &&
@@ -608,8 +635,10 @@ emu_prepare() {
 	# mksieffs, and each board's empty /data (tools/fw89.py empty_data_image): a test's flash
 	# carries it unless the test asks for an erased region (--blank-data), so that its first boot
 	# mounts instead of formatting.
-	needed mksieffs && prepare mksieffs python3 -c 'import sys; sys.path[:0] = ["tools"]; import fw89
-fw89.build_mksieffs()
+	# The host tools the tests build on first use (tools/hosttool.py), once before they start.
+	needed mksieffs && prepare mksieffs python3 -c 'import sys; sys.path[:0] = ["tools", "tools/appstore"]
+import fw89, appstore, eeprom
+fw89.build_mksieffs(); appstore.storetool(); eeprom.tool()
 for board in sys.argv[1:]:
     fw89.log(str(fw89.empty_data_image(board, True)))' $(for board in $EMU_BOARDS; do
 		[ "$board" = s66 ] || [ "$board" = s65 ] || echo "$board"; done)
@@ -655,9 +684,11 @@ prepare() {
 # queue_job LABEL LOG COMMAND... queues a command; run_jobs [LIMIT] runs the queue with up to
 # LIMIT (default $JOBS) at once, each in its own process group with its output in LOG, longest
 # first by the times of the last run ($TIMES) unless LIMIT is 1, and sets JOB_STATUS[LABEL] (exit status) and
-# JOB_TIME[LABEL] (seconds). After each job, JOB_CLEANUP[LABEL], if set, is evaluated. Ctrl-C or
+# JOB_TIME[LABEL] (seconds). A job queued with Q_ALONE set (queue_job, then Q_ALONE[-1]=1) comes
+# after every other job and starts only while fewer than $ALONE_JOBS jobs run. After each job,
+# JOB_CLEANUP[LABEL], if set, is evaluated. Ctrl-C or
 # TERM interrupts every running job, cleans up after it and makes run_jobs return 130.
-declare -a Q_LABEL=() Q_LOG=() Q_CMD=()
+declare -a Q_LABEL=() Q_LOG=() Q_CMD=() Q_ALONE=()
 declare -A JOB_STATUS=() JOB_TIME=() JOB_CLEANUP=() LAST_TIME=()
 
 queue_job() {
@@ -666,6 +697,7 @@ queue_job() {
 	Q_LABEL+=("$label")
 	Q_LOG+=("$log")
 	Q_CMD+=("$(printf '%q ' "$@")")
+	Q_ALONE+=(0)
 }
 
 load_times() {
@@ -689,14 +721,18 @@ save_times() {
 job_order() {
 	local i
 	((${#Q_LABEL[@]})) || return 0 # printf with no arguments still prints an empty line
-	if [ "$1" -eq 1 ]; then
-		printf '%s\n' "${!Q_LABEL[@]}"
-		return
-	fi
-	# Jobs without a time from an earlier run first, then the longest.
+	# The --alone jobs last. With LIMIT 1 the queue's order, otherwise jobs without a time from an
+	# earlier run first, then the longest. A part without a time of its own takes its test's.
+	local label
 	for i in "${!Q_LABEL[@]}"; do
-		printf '%s %s\n' "${LAST_TIME[${Q_LABEL[$i]}]:-999999}" "$i"
-	done | sort -k1,1nr -k2,2n | cut -d' ' -f2
+		label=${Q_LABEL[$i]}
+		if [ "$1" -eq 1 ]; then
+			printf '%s 0 %s\n' "${Q_ALONE[$i]}" "$i"
+		else
+			printf '%s %s %s\n' "${Q_ALONE[$i]}" \
+				"${LAST_TIME[$label]:-${LAST_TIME[${label%:*}]:-999999}}" "$i"
+		fi
+	done | sort -k1,1n -k2,2nr -k3,3n | cut -d' ' -f3
 }
 
 INTERRUPTED=0
@@ -712,8 +748,9 @@ run_jobs() {
 	trap 'INTERRUPTED=1' INT TERM
 	set -m
 	while ((next < ${#order[@]} || running > 0)); do
-		while ((INTERRUPTED == 0 && next < ${#order[@]} && running < limit)); do
+		while ((INTERRUPTED == 0 && next < ${#order[@]})); do
 			i=${order[next]}
+			((running < (Q_ALONE[i] ? ALONE_JOBS : limit))) || break
 			next=$((next + 1))
 			(eval "${Q_CMD[$i]}") >"${Q_LOG[$i]}" 2>&1 </dev/null &
 			pid=$!
@@ -743,7 +780,7 @@ run_jobs() {
 	done
 	set +m
 	trap - INT TERM
-	Q_LABEL=() Q_LOG=() Q_CMD=()
+	Q_LABEL=() Q_LOG=() Q_CMD=() Q_ALONE=()
 	if ((INTERRUPTED)); then
 		echo "interrupted: every job stopped"
 		return 130
@@ -806,10 +843,10 @@ tier_lint() {
 }
 
 # queue_images BOARD TIER: the images of the build tier for BOARD: the bare-metal image of T1.3
-# (os/bare/build.sh), NuttX's NSH image for bring-up and FW89's image in release and debug
-# (tools/fw89.py build; every feature in both, D66), those CHECK_TESTS needs (NEEDED_BY). Logs:
-# build/check-TIER-BOARD-WHAT.log.
-IMAGES=(bare nsh release debug)
+# (os/bare/build.sh), NuttX's NSH image for bring-up, FW89's image in release and debug
+# (tools/fw89.py build; every feature in both, D66) and the RAM-boot payloads (bare and debug,
+# --ram), those CHECK_TESTS needs (NEEDED_BY). Logs: build/check-TIER-BOARD-WHAT.log.
+IMAGES=(ram-debug bare nsh release debug ram-bare)
 queue_images() {
 	local board=$1 tier=$2 what
 	if [ "$board" = s65 ]; then
@@ -848,6 +885,8 @@ queue_images() {
 			bare) set -- os/bare/build.sh "$board" ;;
 			nsh) set -- "$@" --config nsh ;;
 			debug) set -- "$@" --debug ;;
+			ram-bare) set -- python3 tools/fw89.py build --board "$board" --config bare --ram ;;
+			ram-debug) set -- "$@" --ram --debug ;;
 		esac
 		queue_job "$tier $board $what" "build/check-$tier-$board-$what.log" "$@"
 	done
@@ -911,32 +950,57 @@ tier_host() {
 	return "$status"
 }
 
-# emu_test [--alone] NAME BOARDS PATTERN SCRIPT [ARGS...]: see emu_tests above. emu_tests is
-# called twice: EMU_ALONE=0 records every test and queues the parallel ones, EMU_ALONE=1 queues
-# the --alone ones.
-EMU_NAMES=() EMU_BOARDS_OF=() EMU_PATTERN=()
+# emu_test [--alone] [--lock L] [--parts 'P ...'] NAME BOARDS PATTERN SCRIPT [ARGS...]: see
+# emu_tests above. Records the test and queues a job for each board and part.
+EMU_NAMES=() EMU_BOARDS_OF=() EMU_PATTERN=() EMU_PARTS=()
 emu_test() {
-	local alone=0
-	if [ "$1" = --alone ]; then
-		alone=1
-		shift
-	fi
-	local name=$1 boards=$2 pattern=$3 board
+	local alone=0 lock='' parts=-
+	while :; do
+		case $1 in
+			--alone) alone=1; shift ;;
+			--lock) lock=$2; shift 2 ;;
+			--parts) parts=$2; shift 2 ;;
+			*) break ;;
+		esac
+	done
+	local name=$1 boards=$2 pattern=$3 board part
 	shift 3
 	[ -z "$TESTS" ] || [[ " $TESTS " == *" $name "* ]] || return 0
-	if ((EMU_ALONE == 0)); then
-		EMU_NAMES+=("$name")
-		EMU_BOARDS_OF+=("$boards")
-		EMU_PATTERN+=("$pattern")
-	fi
-	((alone == EMU_ALONE)) || return 0
+	EMU_NAMES+=("$name")
+	EMU_BOARDS_OF+=("$boards")
+	EMU_PATTERN+=("$pattern")
+	EMU_PARTS+=("$parts")
 	for board in $boards; do
 		[[ " $EMU_BOARDS " == *" $board "* ]] || continue
-		local instance="$TREE-$name-$board" label="emu $board $name"
-		queue_job "$label" "build/check-emu-$board-$name.log" \
-			python3 "$@" --board "$board" --name "$instance"
-		JOB_CLEANUP[$label]="stop_instances $(printf '%q' "$instance")"
+		for part in $parts; do
+			local id=$name args=()
+			if [ "$part" != - ]; then
+				id=$name-$part
+				args=(--part "$part")
+			fi
+			local instance="$TREE-$id-$board" label
+			label=$(emu_label "$board" "$name" "$part")
+			local cmd=(python3 "$@" "${args[@]}" --board "$board" --name "$instance")
+			[ -z "$lock" ] || cmd=(flock "build/check-lock-$lock" "${cmd[@]}")
+			queue_job "$label" "build/check-emu-$board-$id.log" "${cmd[@]}"
+			Q_ALONE[-1]=$alone
+			JOB_CLEANUP[$label]="stop_instances $(printf '%q' "$instance")"
+		done
 	done
+}
+
+# The Osmocom network tests: their network's ports are fixed, so one at a time, and alone.
+gsmnet_test() {
+	emu_test --alone --lock gsmnet "$@"
+}
+
+# emu_label BOARD NAME PART: the job's label ("-": a test without parts).
+emu_label() {
+	if [ "$3" = - ]; then
+		echo "emu $1 $2"
+	else
+		echo "emu $1 $2:$3"
+	fi
 }
 
 # On each board whose fullflash is named: emu_prepare, then the tests of emu_tests, in parallel.
@@ -955,7 +1019,7 @@ tier_emu() {
 	[ -n "$EMU_BOARDS" ] || return "$SKIP"
 	EMU_BOARDS+=" "
 
-	local start=$SECONDS
+	local start=$SECONDS images_failed=0
 	emu_prepare
 	local n=${#Q_LABEL[@]}
 	run_jobs || status=$?
@@ -965,35 +1029,48 @@ tier_emu() {
 		if [ "${JOB_STATUS[$label]}" -ne 0 ]; then
 			echo "$label: FAIL"
 			tail -n 40 "build/check-${label// /-}.log"
-			status=1
+			# A board image fails only the tests that need it; anything else every test.
+			if [[ " ${IMAGES[*]} " == *" ${label##* } "* ]] && [[ $label == "emu-prepare "*" "* ]]; then
+				images_failed=1
+			else
+				status=1
+			fi
 		fi
 	done
-	echo "prepare: $n jobs $( ((status)) && echo FAIL || echo PASS) in $((SECONDS - start)) s" \
-		"(logs build/check-emu-prepare-*.log)"
+	EMU_PREPARE_TIME=$((SECONDS - start))
+	echo "prepare: $n jobs $( ((status || images_failed)) && echo FAIL || echo PASS) in" \
+		"$EMU_PREPARE_TIME s (logs build/check-emu-prepare-*.log)"
 	[ "$status" -eq 0 ] || return 1
+	status=$images_failed
 
-	EMU_NAMES=() EMU_BOARDS_OF=() EMU_PATTERN=()
-	EMU_ALONE=0
+	EMU_NAMES=() EMU_BOARDS_OF=() EMU_PATTERN=() EMU_PARTS=()
 	emu_tests
-	echo "running ${#Q_LABEL[@]} tests, up to $JOBS at once"
+	local alone=0 a part id
+	for a in "${Q_ALONE[@]}"; do
+		alone=$((alone + a))
+	done
+	echo "running ${#Q_LABEL[@]} jobs, up to $EMU_JOBS at once; $alone of them --alone, up to" \
+		"$ALONE_JOBS at once once fewer than $ALONE_JOBS jobs run"
+	start=$SECONDS
 	export FW89_CHECK_PARALLEL=1
-	run_jobs || status=$?
-	if [ "$status" -ne 130 ]; then
-		EMU_ALONE=1
-		emu_tests
-		echo "running ${#Q_LABEL[@]} tests alone (--alone), one at a time"
-		run_jobs 1 || status=$?
-	fi
+	run_jobs "$EMU_JOBS" || status=$?
 	unset FW89_CHECK_PARALLEL
+	EMU_TESTS_TIME=$((SECONDS - start))
 	[ "$status" -ne 130 ] || return 1
 	for board in $EMU_BOARDS; do
 		for i in "${!EMU_NAMES[@]}"; do
 			[[ " ${EMU_BOARDS_OF[$i]} " == *" $board "* ]] || continue
-			label="emu $board ${EMU_NAMES[$i]}"
-			log=build/check-emu-$board-${EMU_NAMES[$i]}.log
-			echo "-- $board ${EMU_NAMES[$i]}: $(job_result "$label") (${JOB_TIME[$label]:-?} s, $log)"
-			[ "${JOB_STATUS[$label]:-1}" -eq 0 ] || [ "${JOB_STATUS[$label]:-1}" -eq "$SKIP" ] || status=1
-			grep -E "${EMU_PATTERN[$i]}" "$log"
+			for part in ${EMU_PARTS[$i]}; do
+				label=$(emu_label "$board" "${EMU_NAMES[$i]}" "$part")
+				id=${EMU_NAMES[$i]}
+				[ "$part" = - ] || id+=-$part
+				log=build/check-emu-$board-$id.log
+				echo "-- $board ${label#"emu $board "}: $(job_result "$label")" \
+					"(${JOB_TIME[$label]:-?} s, $log)"
+				[ "${JOB_STATUS[$label]:-1}" -eq 0 ] || [ "${JOB_STATUS[$label]:-1}" -eq "$SKIP" ] ||
+					status=1
+				grep -E "${EMU_PATTERN[$i]}" "$log"
+			done
 		done
 	done
 	return "$status"
@@ -1010,26 +1087,85 @@ for tier in "${tiers[@]}"; do
 	fi
 done
 
+# The host tier runs alongside the build tier when it comes right after it (the default order):
+# neither needs the other's output, and the builds' serial steps (phoneME, the links) leave cores
+# free. Its output is printed after the build tier's.
+HOST_PID=
+start_host() {
+	mkdir -p build
+	rm -f build/check-host.status
+	set -m
+	(
+		start=$SECONDS
+		tier_host
+		echo "$? $((SECONDS - start))" >build/check-host.status
+	) >build/check-host.log 2>&1 </dev/null &
+	HOST_PID=$!
+	set +m
+}
+
+finish_host() {
+	local st=1 t=0
+	wait "$HOST_PID" 2>/dev/null # run_jobs may have reaped it already
+	while kill -0 "$HOST_PID" 2>/dev/null; do
+		sleep 1
+	done
+	cat build/check-host.log
+	[ -f build/check-host.status ] && read -r st t <build/check-host.status
+	HOST_PID=
+	TIER_TIME[host]=$t
+	return "$st"
+}
+
 load_times
 declare -A RESULT TIER_TIME
 failed=0
-for tier in "${tiers[@]}"; do
-	echo "== $tier: ${DESCRIPTION[$tier]}"
+run_start=$SECONDS
+for i in "${!tiers[@]}"; do
+	tier=${tiers[$i]}
 	start=$SECONDS
-	"tier_$tier"
+	if [ "$tier" = host ] && [ -n "$HOST_PID" ]; then
+		echo "== host: ${DESCRIPTION[host]} (alongside the build)"
+		finish_host
+	else
+		echo "== $tier: ${DESCRIPTION[$tier]}"
+		if [ "$tier" = build ] && [ "${tiers[i + 1]:-}" = host ]; then
+			start_host
+		fi
+		"tier_$tier"
+	fi
 	case $? in
 		0) RESULT[$tier]=PASS ;;
 		"$SKIP") RESULT[$tier]=SKIP ;;
 		*) RESULT[$tier]=FAIL; failed=1 ;;
 	esac
-	TIER_TIME[$tier]=$((SECONDS - start))
+	[ "$tier" = host ] && [ -n "${TIER_TIME[host]:-}" ] || TIER_TIME[$tier]=$((SECONDS - start))
 	((INTERRUPTED == 0)) || break
 done
+if [ -n "$HOST_PID" ]; then
+	stop_jobs "$HOST_PID"
+fi
 
-echo "== summary (CHECK_JOBS=$JOBS)"
+mins() {
+	echo "$(($1 / 60)) min $(($1 % 60)) s"
+}
+
+echo "== summary (CHECK_JOBS=$JOBS, CHECK_EMU_JOBS=$EMU_JOBS, CHECK_ALONE_JOBS=$ALONE_JOBS)"
 for tier in "${tiers[@]}"; do
 	printf '%-6s %-7s %s\n' "$tier" "${RESULT[$tier]:-NOT RUN}" \
-		"${TIER_TIME[$tier]+$((TIER_TIME[$tier] / 60)) min $((TIER_TIME[$tier] % 60)) s}"
+		"${TIER_TIME[$tier]+$(mins "${TIER_TIME[$tier]}")}"
 done
+if [ -n "${EMU_TESTS_TIME:-}" ]; then
+	echo "emu: prepare $(mins "$EMU_PREPARE_TIME"), tests $(mins "$EMU_TESTS_TIME")"
+fi
+echo "whole run: $(mins $((SECONDS - run_start)))"
+if ((${#JOB_TIME[@]})); then
+	echo "longest jobs (their times order the next run, $TIMES):"
+	for label in "${!JOB_TIME[@]}"; do
+		echo "${JOB_TIME[$label]} $label"
+	done | sort -k1,1nr | head -n 12 | while read -r t label; do
+		printf '  %-34s %s\n' "$label" "$(mins "$t")"
+	done
+fi
 ((INTERRUPTED == 0)) || exit 130
 exit $failed

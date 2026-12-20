@@ -21,6 +21,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'tools/sdk'))
+sys.path.insert(0, str(ROOT / 'tools'))
 import elf32  # noqa: E402
 
 SOURCES = [ROOT / 'tools/appstore/storetool.c', ROOT / 'lib/appstore/src/appstore.c',
@@ -38,14 +39,12 @@ WINDOW_START, WINDOW_END = 0x9F000000, 0xA0000000
 
 def storetool(build_dir=None):
     """The tool, built if its sources are newer."""
+    import hosttool  # noqa: E402
     out = Path(build_dir or ROOT / 'build/tools') / 'storetool'
-    if not out.exists() or any(p.stat().st_mtime > out.stat().st_mtime for p in SOURCES + HEADERS):
-        out.parent.mkdir(parents=True, exist_ok=True)
-        subprocess.run([os.environ.get('CC', 'cc'), '-std=c17', '-D_POSIX_C_SOURCE=200809L', '-O1',
-                        '-Wall', '-Wextra', '-Werror', f'-I{ROOT}/lib/appstore/include',
-                        f'-I{ROOT}/lib/elfload/include', '-o', str(out), *map(str, SOURCES)],
-                       check=True)
-    return out
+    return hosttool.build(out, SOURCES + HEADERS, [
+        os.environ.get('CC', 'cc'), '-std=c17', '-D_POSIX_C_SOURCE=200809L', '-O1', '-Wall',
+        '-Wextra', '-Werror', f'-I{ROOT}/lib/appstore/include', f'-I{ROOT}/lib/elfload/include',
+        *SOURCES])
 
 
 def _reader(elf):

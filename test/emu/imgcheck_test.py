@@ -324,7 +324,9 @@ def check_placement(elf, failures):
 def main():
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument('--board', required=True, choices=('el71', 's75', 's68'))
-    p.add_argument('--case', choices=('good', 'zeros', 'copy', 'dma'), action='append')
+    p.add_argument('--case', '--part', dest='case', choices=('good', 'zeros', 'copy', 'dma'),
+                   action='append', help='repeatable (default: all); --part as check.sh runs '
+                   'each case as a job of its own')
     p.add_argument('--card', help='a stock fullflash with the card-boot patch: boot from the card')
     p.add_argument('--base', help='fullflash for the cable cases (default: $FW89_FULLFLASH_<BOARD>)')
     p.add_argument('--name', help='instance name prefix (default: ck-<board>-ic)')
