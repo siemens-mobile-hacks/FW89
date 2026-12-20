@@ -1004,7 +1004,8 @@ python3 tools/fw89.py run --board el71 --debug --seconds 45   # registers on the
   <n> tch_mode <n>` when the assignment reaches the layer, in debug images `telephony: tch ul|dl
   facch|sacch: …` for each block, and at the release `telephony: tch end facch=<sent>/<received>
   sacch=<sent>/<received> bad=<n> ta=<n> fn=<n>`. `third_party/siegsm/test/emu/gsmnet_call.py` (the `gsmnet-call` row,
-  alone: it starts the Osmocom network) makes such a call. `--debug` images answer `fw89 call dial
+  alone) starts Osmocom with MNCC v8 and answers 1001 locally. It requires libgsm.so.1,
+  MSC assignment completion, CONNECT ACK and a fresh registration indication after TCH teardown. `--debug` images answer `fw89 call dial
   N` on the serial console; the keys of a locked keypad do not.
   Run `CHECK_BOARDS="el71 s75" CHECK_TESTS=gsmnet-pair scripts/check.sh emu` for both keypad
   directions with two provisioned subscribers on the local network. With both debug builds ready,

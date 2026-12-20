@@ -275,3 +275,14 @@ python3 third_party/siegsm/test/emu/gsmnet_pair.py --no-build --name gsm-vm-pair
 python3 third_party/siegsm/test/emu/gsmnet_call.py --no-build --name gsm-vm-call
 python3 third_party/siegsm/test/emu/gsmnet_sms.py --no-build --name gsm-vm-sms --trace-meas
 ```
+
+## Single-cell FACCH capture
+
+With the one-cell command above, test e6c5465 and EL71 firmware
+424f5ba, gsm-next-call3 reached TCH/F. Loopback GSMTAP shows uplink
+SABM (01 3f 01) at FN 4623 and downlink UA (01 73 01) at FN 4779.
+The phone did not log a CRC-clean UA. The last BTS shutdown followed
+`Stale CLCK.ind: fn=4659 is 498714 us behind`. The frame numbers
+belong to different streams. A BTS downlink trace alone cannot
+establish transmission to the handset. Keep both sides of the trace
+when reproducing this with gsmnet_call.py and the default emulator.

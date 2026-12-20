@@ -104,3 +104,19 @@ emulator default. Acquisition gain varied across boots of each image.
   RACH at 14297 and an initial SDCCH SACCH report at 14439 with PCL 10
   and RXLEV 0 marked invalid. Demodulation held R2 at 0x14 and monitors
   used 0x2d. The replay uses the hot3 command above with --name vm89-hot6.
+
+## Single-handset call
+
+On OsmoMSC 1.16.0 the earlier gsm-vm-call log says that 1001 was
+unknown. The old positive check also matched the error
+`Assignment done in unexpected CC state`. The revised one-cell test
+provisions the caller and answers 1001 through a local MNCC v8 endpoint.
+It waits for the MGW address after assignment, sends alert and answer,
+then requires CONNECT ACK and active state on the phone before hangup.
+It checks the MSC's `Assignment Complete: RAN:` entry after dialling,
+cause 16, MNCC release and a registration indication after TCH teardown.
+The endpoint discards speech. This test covers signalling only.
+
+The diagnostic gsm-next-call3 used the earlier 424f5ba image and
+e6c5465 test. The BTS decoded a FACCH SABM and logged a downlink UA.
+The phone missed the UA during a [clock-skew shutdown](../emu-gaps/2026-12-16-gsm-trx-clock-skew.md#single-cell-facch-capture).
