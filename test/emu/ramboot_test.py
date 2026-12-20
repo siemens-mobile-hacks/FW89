@@ -109,6 +109,7 @@ import numpy as np  # noqa: E402
 
 EMU = [sys.executable, str(ROOT / 'tools/emu/emu.py')]
 BOOT_SH = ROOT / 'third_party/bsp/boot.sh'
+ACK_TIMEOUT = 'Timeout, ACK not received.'
 STOCK_WRITES = ROOT / 'doc/hw/pmic-stock-writes.md'
 PMIC_WRITE = re.compile(r'^\[\s*([0-9.]+)\]\s+\[PMIC\] WRITE\[1\] ([0-9A-F]{2}): ([0-9A-F]{2})')
 CHARGE_CONTROL = 0x10
@@ -1466,9 +1467,10 @@ def run_payload(a, payload_kind, failures):
         tap = Gsmtap(name)
         sim_state.unlink(missing_ok=True)
         radio_args = ['--gsm-gsmtap', tap.host, '--sim-storage', sim_state]
-    run(EMU + ['start', name, '--device', a.device, '--flash', base, '--rw',
-               '--serial', '--wait-serial', '--trace-io', channels, '--trace', 'FLASH*',
-               '--trace-time'] + radio_args + card_args)
+    start = EMU + ['start', name, '--device', a.device, '--flash', base, '--rw', '--serial',
+                   '--wait-serial', '--trace-io', channels, '--trace', 'FLASH*',
+                   '--trace-time'] + radio_args + card_args
+    run(start)
     before = sha256(base)
     sim_before = sha256(sim_state) if sim_state.exists() else None
     text = ''
@@ -1483,6 +1485,16 @@ def run_payload(a, payload_kind, failures):
                 failures.append('bare: PM_WADOG not given up after HB 20')
         else:
             text = boot(name, payload, SPEED['fw89'], UI_UP[a.board], 240, failures)
+            if (ACK_TIMEOUT in text and 'Preloader ready' not in text and failures
+                    and repr(UI_UP[a.board]) in failures[-1]):
+                # The loader waits 2 s of the host's time for the boot ROM's ACK (@sie-js/serial
+                # BSL.js), which a busy host misses; the phone has run nothing yet (--wait-serial).
+                print('boot: the loader missed the boot ROM\'s ACK, once more on a new start',
+                      flush=True)
+                del failures[-1]
+                run(EMU + ['stop', name])
+                run(start)
+                text = boot(name, payload, SPEED['fw89'], UI_UP[a.board], 240, failures)
             for pattern in (banner, r"data: /data /cache /config the phone's FFS, READ-WRITE",
                             r'fw89_main: midp \d+ KiB in /rom',
                             r'dsp: booted mask 0x0801'):
