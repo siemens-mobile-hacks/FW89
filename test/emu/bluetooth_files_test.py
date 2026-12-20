@@ -3,8 +3,10 @@
 """A PC initiates an encrypted OBEX FTP session over the private virtual radio."""
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import os
 import re
+import select
 import shutil
 import struct
 import subprocess
@@ -379,6 +381,18 @@ def listen(phone, pc, codec, seconds, rate=44100, music=False, camera=False):
     # Host scheduling affects arrival times. Check the phone's own counter.
     gap = max(b - a for a, b in zip(arrivals, arrivals[1:]))
     print(f'bluetooth: {seconds}s audio, largest host packet gap {gap * 1000:.1f} ms')
+    # The source keeps playing during serial queries and decoding. Keep servicing
+    # the virtual peer so queued audio cannot crowd out Disconnect Complete.
+    with ThreadPoolExecutor(1) as pool:
+        result = pool.submit(check_playback, phone, codec, seconds, rate, music, camera, opened,
+                             offset, data, timestamp, seq)
+        while not result.done():
+            if select.select([pc.sock], [], [], .05)[0]:
+                pc.pump()
+        result.result()
+
+
+def check_playback(phone, codec, seconds, rate, music, camera, opened, offset, data, timestamp, seq):
     assert emu_ok('serial', phone.name, '--send', 'fw89 audio stats\r',
                   '--expect', 'audio: stats 0', '--timeout', 10)
     assert b'audio: stats underruns=0 ' in phone.log.read_bytes()[offset:]
