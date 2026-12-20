@@ -231,9 +231,14 @@ static void make_box(fw89_screen *s, struct ui_el *e, lv_obj_t *parent, bool roo
 	}
 	lv_obj_set_flex_align(o, main, cross, cross);
 	if (e->flags & FW89_EL_CARD) {
-		ui_set_bg(o, UI_C_SURFACE, s->wall ? 224 : LV_OPA_COVER);
+		ui_set_bg(o, e->flags & FW89_EL_ACTIVE ? UI_C_ACCENT : UI_C_SURFACE,
+		        s->wall ? 224 : LV_OPA_COVER);
 		lv_obj_set_style_radius(o, UI_RADIUS_L, 0);
 		lv_obj_set_style_pad_all(o, UI_SPACE_M, 0);
+	}
+	if (e->flags & FW89_EL_COMPACT) {
+		lv_obj_set_style_pad_hor(o, 0, 0);
+		lv_obj_set_style_pad_ver(o, 1, 0);
 	}
 	if (root) {
 		lv_obj_set_size(o, UI_SCREEN_W, LV_PCT(100));

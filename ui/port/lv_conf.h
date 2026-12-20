@@ -149,7 +149,7 @@
 #define LV_USE_IMAGEBUTTON 0
 #define LV_USE_KEYBOARD    0
 #define LV_USE_LABEL       1
-#define LV_LABEL_TEXT_SELECTION 0
+#define LV_LABEL_TEXT_SELECTION 1
 #define LV_LABEL_LONG_TXT_HINT 1
 #define LV_USE_LED         0
 #define LV_USE_LINE        1

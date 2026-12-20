@@ -21,6 +21,10 @@ First, with the SDK's examples in /data/pkg (--rw, so what the phone writes stay
   - with counter running, Files' install screen for docs.elf says it closes Counter
     (goldens/packages-install-warning.png, below the status bar); the install closes it, and
     Files stays in front with the result's toast;
+  - with codecs.pkg89 installed and mediad playing /data/music/tone.ogg (Vorbis, through the
+    package) with no app open, Files' install screen says it stops the music
+    (goldens/packages-install-stops.png); the install stops it where it was and succeeds, the
+    queue resumes from there, and the terminal's uninstall says "Stopped music";
   - the terminal refuses to uninstall textutil (shout uses it) and uninstalls hot; Files
     uninstalls the package shout from /app/packages, textutil with it;
   - Files's install and the power cut run with the emulator's NOR times (the chip's):
@@ -40,14 +44,17 @@ kept as build/check/packages-<board>/serial-{first,cut,new-core}.log.
 """
 
 import argparse
+import math
 import random
 import re
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
 import time
 import tomllib
+import wave
 from pathlib import Path
 
 from PIL import Image
@@ -142,6 +149,17 @@ def main():
         emu('key', name, keys[role])
         time.sleep(settle)
 
+    def no_toast():
+        """Lets the toast that test-cfg hold=1 keeps go, for a screenshot."""
+        send('fw89 test-cfg hold=0', r'test-cfg: OK', 3)
+        for _ in range(20):
+            start = mark()
+            send('fw89 ui-state', r'ui-state: ', 2)
+            if not any('ui-state: ' in x and '+toast' in x for x in since(start)):
+                break
+            time.sleep(0.5)
+        send('fw89 test-cfg hold=1', r'test-cfg: OK', 3)
+
     def boot(flash, what):
         emu('start', name, '--device', f'siemens-{board}', '--flash', flash, '--serial', '--rw')
         ok = emu('serial', name, '--expect', 'input: END released', '--timeout', '150')
@@ -186,6 +204,19 @@ def main():
             sys.exit(f'FAIL {board}: packages: the documents module does not link')
         # The image's own documents package carries its components' licence texts (D131).
         pkgs['documents.pkg89'] = ROOT / f'build/{GEN[board]}-debug/packages/documents.pkg89'
+        # The codecs package (Vorbis) and a minute of Ogg for mediad: playback that holds it.
+        pkgs['codecs.pkg89'] = ROOT / f'build/{GEN[board]}-debug/packages/codecs.pkg89'
+        (data / 'music').mkdir()
+        tone = data / 'tone.wav'
+        with wave.open(str(tone), 'wb') as w:
+            w.setnchannels(1)
+            w.setsampwidth(2)
+            w.setframerate(8000)
+            w.writeframes(b''.join(struct.pack('<h', int(8000 * math.sin(i * 0.3)))
+                                   for i in range(8000 * 60)))
+        if run(['oggenc', '-Q', '-q', '0', tone, '-o', data / 'music/tone.ogg']).returncode:
+            sys.exit(f'FAIL {board}: packages: oggenc failed')
+        tone.unlink()
         # hot with 1.5 MiB of incompressible data: its write takes seconds on the chip's times,
         # so the power cut can fall inside it.
         filler = data / 'filler.bin'
@@ -307,14 +338,7 @@ def main():
                   'the terminal opens the installed counter by its bare name')
             # Files' install screen says which running apps it closes (counter), and the install
             # closes it; the result's toast stays on Files. Spin's toast goes first (hold=0).
-            send('fw89 test-cfg hold=0', r'test-cfg: OK', 3)
-            for _ in range(20):
-                start = mark()
-                send('fw89 ui-state', r'ui-state: ', 2)
-                if not any('ui-state: ' in x and '+toast' in x for x in since(start)):
-                    break
-                time.sleep(0.5)
-            send('fw89 test-cfg hold=1', r'test-cfg: OK', 3)
+            no_toast()
             start = mark()
             send('fw89 files option /data/pkg/docs.elf files.install_package', r'files: (OK|FAIL)')
             time.sleep(1)
@@ -334,6 +358,58 @@ def main():
             check(send('fw89 ui-state', r'ui-state: files/.*\+toast', 5),
                   'Files stays in front with the result\'s toast')
             check(term('uninstall docs', r'terminal\| docs uninstalled'), 'docs uninstalls again')
+
+            # Music playing in the background (no app open) holds the codecs package: a write
+            # stops it where it is (owner 2026-12-19: "just stop the music"), the install goes
+            # ahead, and the queue resumes from there.
+            check(term('install /data/pkg/codecs.pkg89', r'terminal\| codecs installed', 60),
+                  'the terminal installs codecs.pkg89')
+
+            def media_now():
+                start = mark()
+                send('fw89 media now', r'media: now -?\d+', 5)
+                for x in since(start):
+                    m = re.search(r'media: now track=\S+ .*state=(\w+) position=(\d+)', x)
+                    if m:
+                        return m.group(1), int(m.group(2))
+                return None, 0
+
+            send('fw89 media all 0', r'media: all', 5)
+            state = None
+            for _ in range(30):
+                state, pos = media_now()
+                if state == 'playing' and pos >= 2000:
+                    break
+                time.sleep(0.5)
+            check(state == 'playing', f'mediad plays tone.ogg in the background ({state})')
+            no_toast()
+            start = mark()
+            send('fw89 files option /data/pkg/docs.elf files.install_package', r'files: (OK|FAIL)')
+            time.sleep(1)
+            shot = out / 'install-stops.png'
+            golden = ROOT / f'test/emu/{board}/goldens/packages-install-stops.png'
+            shot_ok = emu('shot', name, shot)
+            if shot_ok and a.update_goldens:
+                shutil.copyfile(shot, golden)
+            check(shot_ok and same_below_status(shot, golden),
+                  'Files\' install screen says it stops the music '
+                  '(goldens/packages-install-stops.png, below the status bar)')
+            key('soft_left', 0.3)
+            check(wait(r'store: docs installed', start, 60) and
+                  wait(r'store: stopping 1 for the job', start, 1),
+                  'Files installs docs: the music is stopped first')
+            state, stopped_at = media_now()
+            check(state == 'stopped' and stopped_at >= 2000,
+                  f'the queue stopped where it was ({state} at {stopped_at} ms)')
+            send('fw89 media resume', r'media: resume', 5)
+            time.sleep(1)
+            state, pos = media_now()
+            check(state == 'playing' and pos >= stopped_at,
+                  f'and resumes from there ({state} at {pos} ms)')
+            start = mark()
+            check(term('uninstall docs', r'terminal\| docs uninstalled', 60) and
+                  wait(r'terminal\| Stopped music$', start, 1),
+                  'the terminal\'s uninstall stops the music too, and says so')
 
             check(term('uninstall textutil', r'terminal\| textutil is a library other packages'),
                   'the terminal refuses to uninstall a library in use')

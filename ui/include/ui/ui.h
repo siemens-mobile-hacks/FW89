@@ -34,7 +34,7 @@ void ui_command_help(void);
 const char *ui_command_at(unsigned index);
 #ifdef FW89_DEBUG
 /* Single consumer on the debug command thread. */
-void ui_console_register(const char *(*at)(unsigned));
+void ui_console_register(const char *(*at)(unsigned), void (*wake)(void));
 int ui_console_take(char *line, size_t size);
 void ui_console_done(void);
 #endif

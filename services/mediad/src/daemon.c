@@ -356,6 +356,26 @@ static int16_t set_legacy(struct daemon *d, uint8_t legacy) {
 	return MEDIAD_EOK;
 }
 
+/* MEDIAD_REQ_STOP: playback stops where it is, the queue keeps the track and the position
+ * (MEDIAD_REQ_PLAY resumes there; a store write, D111). audiod's stop forgets the position, so it
+ * is read first, and the stop's own state event is not taken for one. */
+static int16_t stop_here(struct daemon *d) {
+	if (!d->atrack)
+		return MEDIAD_EOK;
+	struct audiod_status st;
+	uint32_t pos = 0;
+	if (audiod_client_call(d->bus, AUDIOD_REQ_STATUS, NULL, 0, &st, CALL_MS) == 0 &&
+	        st.track == d->atrack)
+		pos = st.position_ms;
+	d->preload_set = false;
+	d->atrack = 0;
+	d->astate = AUDIOD_STOPPED;
+	int err = audiod_client_call(d->bus, AUDIOD_REQ_STOP, NULL, 0, NULL, CALL_MS);
+	mediad_player_event(d->md, MEDIAD_PE_STOPPED, pos);
+	save(d);
+	return err ? MEDIAD_EIO : MEDIAD_EOK;
+}
+
 static bool mutates(uint16_t type) {
 	switch (type) {
 		case MEDIAD_REQ_QUEUE_SET:
@@ -386,6 +406,10 @@ static void request_in(struct daemon *d, const struct bus_msg *m) {
 		scan_start(d);
 		memset(&reply, 0, sizeof(reply));
 		reply.type = req.type;
+	} else if (req.type == MEDIAD_REQ_STOP) {
+		memset(&reply, 0, sizeof(reply));
+		reply.type = req.type;
+		reply.status = stop_here(d);
 	} else if (req.type == MEDIAD_REQ_LEGACY) {
 		memset(&reply, 0, sizeof(reply));
 		reply.type = req.type;
@@ -485,10 +509,19 @@ static void *daemon_main(void *arg) {
 	d->save_ms = now_ms();
 	while (!d->quit) {
 		struct bus_msg m;
-		int wait = d->scanning ? 0 : 200;
+		/* Messages wake it (mediad_stop() too); the timeouts are its own: a scan's next step,
+		   the preload, and the position's save, every SAVE_EVERY_MS while playing. */
+		int wait = d->scanning ? 0 : BUS_FOREVER;
 		if (d->preload_set) {
 			int32_t left = (int32_t)(d->preload_ms - now_ms());
-			wait = left <= 0 ? 0 : left < wait ? left : wait;
+			wait = left <= 0 ? 0 : wait == BUS_FOREVER || left < wait ? left : wait;
+		}
+		if (d->dirty) {
+			int32_t left = d->astate != AUDIOD_PLAYING
+			                       ? 0
+			                       : (int32_t)(d->save_ms + SAVE_EVERY_MS - now_ms());
+			left = left < 0 ? 0 : left;
+			wait = wait == BUS_FOREVER || left < wait ? left : wait;
 		}
 		int n = bus_recv(d->bus, &m, wait);
 		if (n >= 0)
@@ -554,6 +587,7 @@ void mediad_stop(void) {
 	if (!d)
 		return;
 	d->quit = true;
+	bus_send(d->bus, BUS_EP_MEDIAD, 0, NULL, 0);
 	pthread_join(d->thread, NULL);
 	mediad_destroy(d->md);
 	if (d->set)

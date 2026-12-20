@@ -149,7 +149,21 @@ int ui_test_set(int argc, char *argv[], const char **bad);
 int ui_status_set(int argc, char *argv[], const char **bad);
 /* The time shown by the UI. */
 void ui_now(int *hour, int *min, int *wday, int *mday, int *mon, int *year);
+/* Until the wall clock's next minute (the clock shown changes), UI_TICK_NONE for a test's
+   fixed clock. */
+uint32_t ui_next_minute_ms(void);
 uint32_t ui_ms(void);
+/* The UI's ticks (ui_core_tick() and the ones below it) return the milliseconds until they need
+   to run again: UI_TICK_NONE when only an event (a key, a message, a command) changes what they
+   show, UI_TICK_ACTIVE while something on the screen polls or moves. An idle screen doesn't
+   tick (doc/power-wakeups.md). */
+#define UI_TICK_NONE   UINT32_MAX
+#define UI_TICK_ACTIVE 50u
+static inline uint32_t ui_tick_min(uint32_t a, uint32_t b) {
+	return a < b ? a : b;
+}
+/* Until ui_ms() reaches at: 0 once it has; UI_TICK_NONE while ui_test.hold stops timeouts. */
+uint32_t ui_tick_until(uint32_t at);
 /* Microseconds, for ui-bench (ui/port). */
 uint32_t ui_port_us(void);
 /* Has powerd switch the phone off (it syncs the files), or does it itself without powerd; the
@@ -344,7 +358,7 @@ void ui_appmgr_init(void);
 /* One key event from platform/input. */
 void ui_appmgr_key(const struct fw89_key *k);
 /* Called every loop round: timers of overlays and the clock. */
-void ui_appmgr_tick(void);
+uint32_t ui_appmgr_tick(void);
 /* The screen in front (system or app). */
 fw89_screen *ui_front(void);
 #ifdef FW89_ERASE_DRIVES
@@ -392,12 +406,12 @@ fw89_screen *ui_dial_screen(void);
  * ui_call_key() passes them. */
 bool ui_call_takes_keys(void);
 void ui_call_key(const struct fw89_key *k);
-void ui_call_tick(void);
+uint32_t ui_call_tick(void);
 void ui_ussd_start(const char *code);
 void ui_ussd_close(void);
 fw89_screen *ui_ussd_screen(void);
 void ui_ussd_changed(uint32_t id);
-void ui_ussd_tick(void);
+uint32_t ui_ussd_tick(void);
 /* "ui-status call= number= cause= callms=". */
 int ui_call_status_set(const char *k, const char *v);
 /* The string key for a refused dial (fw89_telephony_dial()'s -errno) in the status's words: not
@@ -447,7 +461,7 @@ lv_obj_t *ui_statusbar_create(lv_obj_t *parent, bool clock);
 void ui_statusbar_update(lv_obj_t *bar);
 size_t ui_heap_free(void);
 /* Sample the enabled status bar widgets at most once a second while the screen is lit. */
-void ui_stats_tick(void);
+uint32_t ui_stats_tick(void);
 lv_obj_t *ui_header_create(
         lv_obj_t *parent, const char *title, bool data, const char *pill, lv_obj_t **counter);
 lv_obj_t *ui_softkeys_create(lv_obj_t *parent, const char *left, uint16_t icon, const char *right);
@@ -570,7 +584,7 @@ enum ui_sysmodal ui_sysmodal_get(void);
 void ui_pin_required(bool required);
 bool ui_pin_key(const struct fw89_key *k);
 void ui_pin_result(uint8_t result, uint8_t tries);
-void ui_layer_tick(void);
+uint32_t ui_layer_tick(void);
 void ui_layer_close_transient(void);
 bool ui_layer_transient(void);
 void ui_layer_rebuild(void);

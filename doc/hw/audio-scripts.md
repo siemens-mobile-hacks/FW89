@@ -161,6 +161,7 @@ Selectors not listed are 0.
 | 50 | Gains the scripts give for PCM0 44.1 kHz, Volume 1–15 (not traced unless a row above says so): S75 loudspeaker A3…87 and S68 loudspeaker A0, 9E, …, 84 agree with `platform/pmic/route.c`. EL71 and S68 headset AD…91 agree too. **The S75 headset (HsetSt and HsetMono, register 53) is B3, B2, B0, AE, …, 98**, so the gain field runs 33, 32, 30, …, 18. route.c assumed 2D…11 for it. The stock S75 writes the script's values (fact 55). | el71, s75, s68 | simulation; T-S75-HS (S75 headset) | simulated; S75 headset verified (emulated) |
 | 60 | S75v40 handset, a short incoming call. The stock call path starts when answering and unwinds about 100 ms later. Comparing on and off together with Format Call (1), SMVoice Freq08 (0), Volume 12, other selectors zero, gives 47/47 DSP commands and 26/26 PMIC writes. PMIC 4D = 40 at 30.10633 s and 30.20704 s, then 00 at 30.20725 s. This instance agrees with the script. The longer call in fact 49 remains unexplained. | s75 | Stock EL71v45 calling S75v40, local trxmux, two FR cells, 2026-12-13, DSP/PMIC trace 30.1054–30.208 s, `tools/audio_scripts.py check` | verified (emulated) |
 | 61 | DSP command words at F6001042 (pipe 1) and F600107A (pipe 2), signalled at F600001C. S75v40 writes pipe 1 IDs 25, 28, 29, 2A, 2B and 2C (hex) at PCs A09A3062, A09A3154, A09A319E, A09A31C4, A09A322A and A09A3262. Pipe 2 IDs 19, 2D, 31 and 32 at A09A3440. | s75 | Fact 60, DSP writes by PC | verified (emulated) |
+| 62 | EL71 stock sound recorder start (Format AMR, Action Record, SMVoice Freq08, Volume Step1): **all 11 records match** — 41 `2000 2000`, 44 `0004 0000 0004 0000 00A0 00A0 00A0 0960 0000 0000 0006 0000 0006 0000`, 43 `0001 0000`, 43 `0002 0164 0001`, 43 `0005 2011 0080 7F80 1000 7FFF`, 43 `0003 405E FFFF 0005`, 44 `0004 003E 0004 8008 …`, AFE profile 37 `0060 8004 0000 0023 4000 0042 1C30 0…` (20 words), 37 `0000 4000 0…` (11 words), 40 `4000 3000 0006 0002`, 42 `0000`. Volume Step0 gives 40 `0000 4000 0006 0001`, Step2 `4000 1C97 0006 0003`. The recording itself is VM_CMD 25 ([dsp-audio-el71.md](dsp-audio-el71.md) fact 56). | el71 | trace 47.806733–47.807040 s, `tools/audio_scripts.py trace` and `sim` | verified (simulated vs traced) |
 
 ## Sequence
 
@@ -178,7 +179,7 @@ One request, as the stock runs it:
 - Fact 49: why the S75 keeps 4D bit 6 set at the end of a call. The EL71 clears it, and so does
   the S75 at the end of the boot melody. The supply may have another user during the call
   teardown, or the S75's PASIC layer may handle supply 12 differently.
-- Fact 16's device byte values 7 and 8 (recording kinds) weren't traced.
+- Fact 16's device byte values 7 and 8 (recording kinds) weren't traced; the sound recorder's start is fact 62.
 - Bluetooth, car kit, TTY, recording, video and the AMR/voice recorder scenarios were not traced,
   only simulated.
 - What the stored words of opcodes 21 and 23 are used for.

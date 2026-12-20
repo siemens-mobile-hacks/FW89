@@ -46,6 +46,21 @@ void hal_log(enum hal_log_level level, const char *fmt, ...) {
 int main(int argc, char **argv) {
 	if (argc != 2)
 		return 2;
+	if (strcmp(argv[1], "idle") == 0) {
+		/* An idle client isn't checked; its next beat ends that, and the gap isn't counted. */
+		int id = watchdog_register("waiter", 1000u);
+		const char *name;
+		uint32_t timeout, longest;
+		watchdog_idle(id);
+		now = 60000000u;
+		if (!watchdog_check() || stops != 0)
+			return 1;
+		if (!watchdog_client(id, &name, &timeout, &longest) || longest != 0)
+			return 1;
+		watchdog_beat(id);
+		now += 1001000u;
+		return watchdog_check() || stops != 1;
+	}
 	bool race = strcmp(argv[1], "race") == 0;
 	uint32_t ms = race ? 1000u : 4294968u;
 	int id = watchdog_register("tester", ms);

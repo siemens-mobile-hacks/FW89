@@ -223,6 +223,14 @@ int ui_status_set(int argc, char *argv[], const char **bad) {
 	return apply(argc, argv, bad, set_status);
 }
 
+uint32_t ui_next_minute_ms(void) {
+	if (ui_test.clock_min >= 0)
+		return UI_TICK_NONE;
+	struct timespec ts;
+	clock_gettime(CLOCK_REALTIME, &ts);
+	return 60000u - (uint32_t)(ts.tv_sec % 60) * 1000u - (uint32_t)(ts.tv_nsec / 1000000);
+}
+
 void ui_now(int *hour, int *min, int *wday, int *mday, int *mon, int *year) {
 	time_t t = time(NULL) + (time_t)ui_status.tz_min * 60;
 	struct tm tm;

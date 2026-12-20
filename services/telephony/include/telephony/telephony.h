@@ -70,6 +70,10 @@ int telephony_report_every(unsigned seconds);
  * watch does, saved into EEFULL 5436 and taken at the next radio start (D130, amended
  * 2026-12-18). 0, -ERANGE at the range's end, -ENODEV without the sub-range. */
 int telephony_subrange_step(int dir);
+/* fw89 telephony afc learn: the AFC learning takes a sample at the next idle camp update without
+ * its hold-off and conditions, written into EEFULL 5439 +0x34 as a sample is (D132): a test of that
+ * write. 0, -ENODEV when the learning didn't load 5439. */
+int telephony_afc_learn(void);
 /* An offset added to the AFC's correction for the cell searches from now on, 0 to end it: a
    hardware test of the receiver's frequency (gsm_l1_afc_trial). 0, or -ENOTCONN without layer 1. */
 int telephony_afc_trial(long offset);

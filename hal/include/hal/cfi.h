@@ -167,12 +167,13 @@ HAL_CFI_FN int hal_cfi_apps_open(uint32_t start, uint32_t size);
 /* Whether [addr, addr + len) may be programmed, erased or (un)locked. */
 HAL_CFI_FN bool hal_cfi_writable(uint32_t addr, uint32_t len);
 /*
- * The EEPROM window (D130, amended 2026-12-18): the two ranges of one new EEFULL block copy
- * (platform/flashmap flashmap_eefull_write(): the record and the old copy's state word) are
- * writable while it is open, every image; size 0 closes a range. Nothing else of BCORE, EELITE or
- * EEFULL ever is. The erase of a block is refused inside it whatever the window says.
+ * The EEPROM window (D130, amended 2026-12-18): the ranges of one new EEFULL block copy
+ * (platform/flashmap flashmap_eeprom_open(): ELKA the record and the old copy's state word, SG the
+ * data, the entry and the old copy's state word) are writable while it is open, every image; size
+ * 0 closes a range. Nothing else of BCORE, EELITE or EEFULL ever is. The erase of a block is
+ * refused inside it whatever the window says.
  */
-#define HAL_CFI_EEPROM_RANGES 2
+#define HAL_CFI_EEPROM_RANGES 3
 HAL_CFI_FN void hal_cfi_eeprom_window(unsigned i, uint32_t start, uint32_t size);
 /* Writes one word to the flash with its window's write protection lifted for it: the driver's
  * only write. A command that changes the chip outside hal_cfi_writable() panics, and on an AMD

@@ -85,8 +85,10 @@ declare -A DESCRIPTION=(
 # build/check-emu-BOARD-NAME-P.log; CHECK_TESTS=NAME selects them all.
 emu_tests() {
 	emu_test e71 e71 '^(e71:|FAIL|PASS)' test/emu/e71_test.py --no-build
-	# A sub-range move saved into EEFULL 5436 and taken at the next start (D130 amended 2026-12-18).
-	emu_test eefull e71 '^(e71:|FAIL|PASS)' test/emu/eefull_test.py --no-build
+	# E71: a sub-range move saved into EEFULL 5436 and taken at the next start (D130 amended
+	# 2026-12-18). S75 (SG layout) and EL71: a learning sample saved into EEFULL 5439 (D132 and
+	# D137 amended 2026-12-19).
+	emu_test eefull "e71 s75 el71" '^(e71:|s75:|el71:|FAIL|PASS)' test/emu/eefull_test.py --no-build
 	# Opt in with CHECK_BOARDS="s66 s75 s68" CHECK_TESTS="sgold-bare sgold-nsh sgold-shell".
 	# The full image on the S65 (CHECK_BOARDS=s65 CHECK_TESTS=sgold-s65-card-ram).
 	if [[ " $BOARDS " == *" s65 "* && " $TESTS " == *" sgold-s65-card-ram "* ]]; then
@@ -267,7 +269,9 @@ emu_tests() {
 	emu_test uidemo 'el71 s75 s68' '^(ui-bench|FAIL|PASS)' \
 		test/emu/uidemo.py --no-build --walk test/ui/uidemo.walk --walk test/ui/hello.walk --walk test/emu/messages.walk
 	emu_test t9 'el71 s75' '^(ui-bench|FAIL|PASS)' test/emu/uidemo.py --no-build --walk test/emu/t9.walk
+	emu_test organizer 'el71 s75' '^(ui-bench|FAIL|PASS)' test/emu/uidemo.py --no-build --walk test/emu/organizer.walk
 	emu_test camera el71 '^(ui-bench|FAIL|PASS)' test/emu/uidemo.py --no-build --walk test/emu/camera.walk
+	emu_test camera-bridge s75 '^(ui-bench|FAIL|PASS)' test/emu/uidemo.py --no-build --walk test/emu/camera-bridge.walk
 	emu_test terminal 'el71 s75 s68' '^(ui-bench|FAIL|PASS)' \
 		test/emu/uidemo.py --no-build --walk test/ui/terminal.walk
 	# T4.4 SVC: NuttX's own SVCs (context switches) work, a foreign "svc #0x8001" panics in
@@ -358,6 +362,9 @@ emu_tests() {
 	# D70 CPU clock governor: 6.5 MHz residency on the idle screen, governor off/on, audiod's request
 	# while a sample plays (no underrun)
 	emu_test cpu 'el71 s75 s68' '^(idle|off|on|audio|FAIL|PASS)' test/emu/cpu_test.py --no-build
+	# doc/power-wakeups.md: an idle, camped phone's timer wake-ups per owner over 60 s, screen on
+	# and off; only the stock's periodic work (the watchdog's check, the battery reading)
+	emu_test wakeups 'el71 s75 s68' '^(on|off|FAIL|PASS)' test/emu/wakeups_test.py --no-build --strict
 	# T6.2 files: test/emu/files.walk against test/emu/<board>/goldens/files-*.png (copy, move,
 	# delete, rename, new folder, Unicode names, the card pulled mid-copy), /data checked with
 	# "fw89 card tree", the card image on the host and with fsck.vfat -n

@@ -63,6 +63,7 @@ int net_cmd(int argc, char *argv[]);
 int bt_cmd(int argc, char *argv[]);
 int httpd_cmd(int argc, char *argv[]);
 int cpu_info_cmd(int argc, char *argv[]);
+int wakeups_cmd(int argc, char *argv[]);
 int cpu_cmd(int argc, char *argv[]);
 int governor_cmd(int argc, char *argv[]);
 

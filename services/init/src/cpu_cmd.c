@@ -114,3 +114,29 @@ int governor_cmd(int argc, char *argv[]) {
 	printf("governor: %s\n", cpu_governor_on() ? "on" : "off");
 	return 0;
 }
+
+/*
+ * fw89 wakeups [reset]: the OS's wake-ups since boot or the last reset (doc/power-wakeups.md).
+ *   wakeups: ms=<n> instants=<ticks in which a timer expired>
+ *   wakeups: timer <owner>=<count>   (a task's name, w:<worker address>, f:<timer function>)
+ *   wakeups: irq <VIC source>=<count>
+ */
+int wakeups_cmd(int argc, char *argv[]) {
+	static struct cpu_wakeups w;
+
+	if (argc == 2 && strcmp(argv[1], "reset") == 0) {
+		cpu_wakeups_reset();
+		printf("wakeups: reset\n");
+		return 0;
+	}
+	cpu_wakeups(&w);
+	printf("wakeups: ms=%llu instants=%lu\n", (unsigned long long)w.ms, (unsigned long)w.instants);
+	for (size_t i = 0; i < w.n; i++)
+		printf("wakeups: timer %s=%lu\n", w.wake[i].owner, (unsigned long)w.wake[i].count);
+	for (unsigned int irq = 1; irq < 256; irq++) {
+		uint32_t n = cpu_irq_count(irq);
+		if (n)
+			printf("wakeups: irq %u=%lu\n", irq, (unsigned long)n);
+	}
+	return 0;
+}

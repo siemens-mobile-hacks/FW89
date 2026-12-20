@@ -175,13 +175,17 @@ function(fw89_app_package name)
 	endforeach()
 	foreach(src IN LISTS P_UNPARSED_ARGUMENTS)
 		get_filename_component(stem "${src}" NAME_WE)
+		get_source_file_property(generated "${src}" OBJECT_DEPENDS)
+		if(NOT generated)
+			set(generated)
+		endif()
 		set(obj "${dir}/obj/${name}/${stem}.o")
 		add_custom_command(OUTPUT "${obj}"
 			COMMAND "${CMAKE_COMMAND}" -E make_directory "${dir}/obj/${name}"
 			COMMAND ${FW89_PYTHON} "${FW89_ROOT}/tools/sdk/fw89pkg.py" cc --sdk "${FW89_OUT}/sdk"
-				-Wall -Wextra -Werror ${debug_defs} -MD -MF "${obj}.d" -c "${CMAKE_CURRENT_SOURCE_DIR}/${src}"
+				-Wall -Wextra -Werror ${debug_defs} "-I${CMAKE_CURRENT_BINARY_DIR}" -MD -MF "${obj}.d" -c "${CMAKE_CURRENT_SOURCE_DIR}/${src}"
 				-o "${obj}"
-			DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/${src}" "${FW89_OUT}/sdk/include.stamp"
+			DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/${src}" ${generated} "${FW89_OUT}/sdk/include.stamp"
 				"${FW89_ROOT}/tools/sdk/fw89pkg.py"
 			DEPFILE "${obj}.d"
 			COMMENT "Package ${name}: ${src}" VERBATIM)

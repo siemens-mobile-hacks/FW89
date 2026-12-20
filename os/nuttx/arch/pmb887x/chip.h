@@ -51,6 +51,8 @@ void pmb887x_code_sync(uintptr_t start, uintptr_t end);
 /* FIQ: installed, but every source routed to it is masked and logged from the timer tick. */
 void pmb887x_fiq_init(void);
 void pmb887x_fiq_report(void);
+/* The interrupt counts behind hal_os_irq_count(). */
+void pmb887x_irq_counts_reset(void);
 #ifdef CONFIG_PMB887X_FIQ_SELFTEST
 void pmb887x_fiq_selftest(void);
 #endif

@@ -344,8 +344,10 @@ Who serves the PMIC watchdog, and what happens on a hang (T3.5; `platform/watchd
 - **It toggles only under a lease.** `hal_pmic_wdt_lease(us)` lets it serve for that long.
   `up_timer_initialize()` gives the start-up 30 s (`WATCHDOG_BOOT_LEASE_MS`). After that the
   **watchdog thread** (priority 220, above every FW89 thread; `pmb887x_power.c`) renews it for
-  2 s (`WATCHDOG_LEASE_MS`) every 500 ms (`WATCHDOG_CHECK_MS`), but only while every registered
-  client has beaten within its timeout.
+  5 s (`WATCHDOG_LEASE_MS`) every 2.2 s (`WATCHDOG_CHECK_MS`, the stock's serving period, facts
+  16–17), but only while every registered client has beaten within its timeout. A client that
+  waits for events calls `watchdog_idle()` before the wait (its beat, then idle): the check skips
+  it until its next beat, so it need not wake to beat ([power-wakeups.md](../power-wakeups.md)).
 - **Clients:** a thread whose hang should end in a switch-off calls
   `watchdog_register(name, timeout_ms)` and `watchdog_beat()` in its loop. v1: the UI thread
   (20 s, `ui/port/port_nuttx.c`); powerd and the other services register when they exist.
@@ -355,11 +357,12 @@ Who serves the PMIC watchdog, and what happens on a hang (T3.5; `platform/watchd
   maximum time (≤ 3 s, fact 21): turn-off reason 8 (TURNOFF_REASON bit 1, 0x02, [pmic.md](pmic.md) fact 20) at the next start, shown by `fw89 power-info`
   and the start log. If the watchdog thread itself can't run (a higher-priority thread or the
   kernel stuck, interrupts off for good), the lease runs out and the same happens without the log
-  line ("wdt: lease ran out" if it runs late). A renewal more than half a lease (1 s) after the
-  one before logs `wdt: lease renewed late, <n> ms after the last (lease 2000 ms)`: the warning
+  line ("wdt: lease ran out" if it runs late). A renewal more than half a lease (2.5 s) after the
+  one before logs `wdt: lease renewed late, <n> ms after the last (lease 5000 ms)`: the warning
   a starved watchdog thread gives before a longer stall switches the phone off silently.
-- **Worst case** from a hang to the switch-off: timeout + 0.5 s check + 2 s lease + 1 s period +
-  the PMIC's maximum (≤ 3 s): about 27 s for the UI.
+- **Worst case** from a hang to the switch-off: timeout + 2.2 s check + 5 s lease + 1 s period +
+  the PMIC's maximum (≤ 3 s): about 31 s for the UI. A thread that hangs while idle (in its
+  wait) is not detected; one that hangs while running is.
 - **Switch-off on purpose** ([pmic.md](pmic.md), "Switching off"): POWEROFF, then (one toggle if
   450 ms have passed and) toggling every 112.5 ms (fact 18), the stock's fallback that both
   stock firmwares reached at switch-off in the emulator (pmic.md facts 10–14).

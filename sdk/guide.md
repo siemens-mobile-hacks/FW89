@@ -118,8 +118,9 @@ and files, but keeps a library another package still uses. Every install, update
 closes every installed app and program that runs first, since a write may move any module's code
 (if one doesn't close within 10 s, nothing changes); the confirmation in Files and Settings →
 Apps says which ones it closes, and the terminal prints what it closed. FW89's own apps are never
-closed. The store refuses a library others use, a package that doesn't fit, and any write while
-the firmware itself still holds an installed library ("Close X first"). A module whose
+closed, but what the firmware itself does with an installed library is stopped too: music
+playing through the codecs package stops where it is (Play resumes it), a running MIDlet ends.
+The store refuses a library others use and a package that doesn't fit. A module whose
 provider is missing installs and waits for it; one whose import the firmware no longer has
 "needs a rebuild". After a firmware update every installed module is relinked at the first
 start: nothing needs reinstalling. For the emulator, `tools/fw89.py flash --package FILE` puts

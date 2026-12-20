@@ -208,7 +208,7 @@ int fw89_main(int argc, char *argv[]) {
 		printf("fw89_main: setup UI %d\n", ui_start());
 		fflush(stdout);
 		for (;;)
-			sleep(60);
+			pause();
 	}
 #endif
 #ifdef FW89_JAVA
@@ -266,6 +266,6 @@ int fw89_main(int argc, char *argv[]) {
 		obexd_start_thread();
 #endif
 	for (;;)
-		sleep(60);
+		pause();
 	return 0;
 }

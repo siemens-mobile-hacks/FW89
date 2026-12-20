@@ -3,6 +3,8 @@ cfg noanim=1 hold=1 clock=14:41 date=2026-12-06 lang=en theme=dark
 key center
 key 1
 key 4
+expect camera/probe
+key soft_right
 key 9
 expect menu
 key 2

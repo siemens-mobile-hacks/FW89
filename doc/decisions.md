@@ -3599,9 +3599,8 @@ and D114–D116.*
   writes. FW89's own apps are not installed modules and are never closed (the image's packaged
   apps, such as Music, are installed and are). Still refused with "Close X first": an app that
   started the job with `fw89_store_run` and that the job removes or replaces (no installed module
-  can call the store today: store.h isn't exported), and an installed library the image itself
-  still holds once the apps are closed (services/video's engine, audiod's codecs, the Java VM,
-  while in use), which no app close releases. An app that asks for an
+  can call the store today: store.h isn't exported). *Amended the same day (next entry): what
+  in the image holds an installed library is stopped too, not refused.* An app that asks for an
   install of something else (none can today; the path is the same for a built-in app opening
   Files over a running installed one) is closed with the rest: the job's poll timer belongs to
   no app, so the write completes, and its result comes as a toast when the dialog's screen went
@@ -3612,6 +3611,21 @@ and D114–D116.*
   before the result (`fw89_store_job_closed`). To fit the S75's dialog, the install
   confirmation's text lost its first sentence ("It goes into the phone's apps area…"; the
   free space line says as much).
+- **A write stops what holds an installed library** (owner, 2026-12-19: "No need to refuse, just
+  stop the music"). After the apps are closed, a store job stops what in the image itself still
+  holds an installed library, then writes. The store knows the holders by the ops it gives each
+  service (`core_library_open`): audiod's decoders (the codecs package: Ogg Vorbis, AMR-WB) are
+  stopped by mediad's new `MEDIAD_REQ_STOP`, which stops playback where it is and keeps the queue,
+  its track and the position for `MEDIAD_REQ_PLAY` (Play on the idle screen, the media key,
+  Music), then audiod's stop for any other client's stream; javad's VM by `JAVA_REQ_STOP`; a video
+  plays only in an installed app, so it goes with that app. The same 10 s wait follows; a holder
+  that doesn't let go is reported as an app is ("Couldn't close music: nothing was changed").
+  Playback that holds no package (MP3, AAC, FLAC, the image's decoders) goes on through a write.
+  The confirmations name the holders after the apps: "Closes apps and stops playback first:
+  Counter, music." (labels: music, video, Java app); the terminal prints "Closed Counter;
+  stopped music" (or "Stopped music"). The self-removal refusal stays. To fit the S75's dialog
+  with that line, the install text is now "Install only packages you trust." and the uninstall
+  text "Libraries that nothing else uses go with it."
 - **An .elf runs, installing is asked for** (owner, 2026-12-19: ".elf files when used from Files
   app and terminal run by default, and in Files install is an option"). Files opens any .elf
   (/app/bin, the card, /data, anywhere) by running it: a UI app opens, a console program runs in
@@ -5007,6 +5021,19 @@ byte for byte. Running it from FW89 would widen D130's exception from programs t
 stock reclaims at its next boot. FW89 is to support the clean-up later; turning it on will be its
 own amendment of this decision.
 
+**Amended 2026-12-19, task s75-eefull** (owner: "Do not refuse write on S75, study layout and
+also implement it"): **the two writes are allowed in the S75's SG layout too.** The stock S75v40
+writes EEFULL blocks as the NSG phones do, a new copy and the old one obsoleted, but with whole
+state words and the packed data in 64-byte pieces (doc/hw/eefull-write.md facts 14–18); the
+library's SG writer now gives the stock's programs exactly (sieeeprom `doc/format.md` W3: the 15
+records of a stock trace, 178 programs, byte for byte). `eefull_write()` takes the SG layout with
+the same checks as the NSG path; the EEPROM window has three ranges there (the data, the entry and
+the old state word, HAL_CFI_EEPROM_RANGES 3). On the S75 only 5439 +0x34 is ever written: it has
+no 5436. **The S66** has the same layout but writes a record's version byte first (fact 19), has
+no 5439, a different 5436, and no telephony: FW89 writes nothing there, and
+`l1hw_cal_eefull_write()` now refuses a block that isn't 5436 version 1 of 20 bytes or 5439
+version 1 of 0x5C bytes. Still never a reclaim or a repair; BCORE and EELITE never written.
+
 **IMEI cipher.** The cipher (EELITE 76 / EEFULL 5009) stays in FW89 (`tools/imei_cipher.py`,
 `platform/imei`). The tables and keys are Siemens data that FW89 bundles at build time. Its
 decryption isn't part of the EEPROM format, and moving it would not fix anything.
@@ -5334,8 +5361,8 @@ Amended by D138 (2026-12-19): the buffer is not planar. The CIF writes the stock
   thread. Around it: the stored block must be version 1 and 0x5C bytes, every other byte as
   layer 1 loaded it and the 16 as it last wrote them, and it is read back after; on any
   mismatch nothing (more) is written and the failure is logged. BCORE and EELITE are never
-  written. The S75's SG layout is refused by FW89's writer, so there the sums stay in RAM. The
-  receive-gain inputs (A8F1E764, A8F1E760) are mapped onto FW89's camp in fact 50; the stock
+  written. (The S75's SG layout was refused at first, its sums kept in RAM; since D132's amendment
+  of 2026-12-19 the S75 writes them too.) The receive-gain inputs (A8F1E764, A8F1E760) are mapped onto FW89's camp in fact 50; the stock
   discards its fit, so the write never changes the start value, on either firmware.
   - *The drift predictor* is the stock's too (fact 51): its index is the uplink's lowest power
     control level (A8F1D6C6), its sign the state's class (S+0x50, negative in the channels' class).
@@ -5347,6 +5374,22 @@ Amended by D138 (2026-12-19): the buffer is not planar. The CIF writes the stock
     the seven start was not established, so FW89 keeps 0x10 for every dedicated channel. The
     packet state 0x11 (callback A0BB3E52, the packet categories) was not reached in this round
     and stays held.
+- **Amended a fourth time 2026-12-19, task s75-eefull** (owner: "Yes, match stock for GSM"):
+  *the idle camp's monitors are the stock's rounds* (gsm-l1.md fact 30). Each round of 204 frames
+  measures up to six BA carriers once each, three a free frame, continuing the list's rotation, and
+  then the serving cell in every later monitor slot, the round's last neighbour frame's spare
+  slots too. The serving cell's monitor feeds RXLEV and the learning's level variability as
+  before (fact 50), now with neighbours as well. Before this, FW89 measured the serving cell only
+  without neighbours. *An access answered with a packet channel ends there*: the AFC state goes
+  back to the idle camp's 0x0D when the packet channel starts, as an access answered with a
+  dedicated channel ends at its DM_EST. Before, it stayed 0x0E after a GPRS attach until the next
+  DM_EST or release. In the emulator that held level_var at 900 and kept bit 7 clear: that was the
+  cause of fact 50's "no sample yet", since the built-in cell has no neighbours
+  (emu-gaps/2026-12-19-builtin-cell-no-neighbours.md). A test hook, `fw89 telephony afc learn`
+  (`gsm_l1_afc_learn()`), takes one sample at the next idle update without the hold-off and
+  conditions and writes it as every sample is written. The S75 emulator test uses it, because
+  the hold-off after the location update's SDCCH alone (0x2F9D, about 2000 updates) takes 16
+  minutes.
 
 ## D138. The camera driver is siecamera; stills are JPEG at the stock's sizes (amends D135)
 
@@ -5363,7 +5406,7 @@ The EL71/E71 CIF and sensor code moved from hal/src/camera to `third_party/sieca
 | 320 × 240 | 320 × 240 (row 2, the CIF scales) | 115200 bytes | 14648 bytes |
 | 240 × 320 (wallpaper) | 1280 × 960, halved, then cropped at 200,80 | 1843200 bytes | 18488 bytes |
 
-The stock's 160 × 120 is not offered (the owner, 2026-12-19): a stored 160 × 120 choice ("size" 3 in the camera namespace) falls back to the default, and the wallpaper keeps its stored value 4. The preview stays 320 × 240 in its own 115200-byte buffer for the session. A still's buffer is allocated with hal_dma_alloc for the capture and freed afterwards with the new hal_dma_free (the bare-metal pool keeps it). A CIF that would not stop keeps its buffer for good, as before. The largest still needs about 2 MB of heap while it is taken, the preview another 115 KB.
+The stock's 160 × 120 is not offered (the owner, 2026-12-19). The preview stays 320 × 240 in its own 115200-byte buffer for the session. A still's buffer is allocated with hal_dma_alloc for the capture and freed afterwards with the new hal_dma_free (the bare-metal pool keeps it). A CIF that would not stop keeps its buffer for good, as before. The largest still needs about 2 MB of heap while it is taken, the preview another 115 KB.
 
 **JPEG.** The stock encodes in software on the ARM with IJG libjpeg 6b; the CIF has no encoder and no DSP role was found. FW89's tree has only libjpeg-turbo's decoder, so siecamera has its own baseline encoder: 4:2:0, the standard's Annex K tables scaled by the IJG quality formula, a fixed-point AAN DCT, written through a callback while it reads the frame 16 rows at a time, with no RGB copy. Settings offers quality Low 60, Normal 80 (default) and High 92. Host tests decode every size with Pillow at 45 to 53 dB against the 4:2:0 reference.
 
@@ -5426,6 +5469,7 @@ editing can lose the latest learning. Prediction works without writable history 
   - *H.264* needs an encoder an order of magnitude heavier (CABAC/CAVLC, intra prediction, 4 × 4 transforms, deblocking) for the ARM926 at 208 MHz, and the permissive encoders (OpenH264 is BSD but needs ARMv7 NEON for speed) do not fit.
   The encoder is FW89's own (MIT, in siecamera), written from ISO/IEC 14496-2's tables.
   Measured (`fw89 camera-bench`, debug EL71 image in the emulator, phone's clock, 2026-12-19): a 320 × 240 frame costs 80 ms and 26456 bytes as a q80 JPEG (the format-2 read, 4:2:0 DCT, quantiser and Huffman coding), 20 ms as BGR rows; 640 × 480 370 ms, 1280 × 1024 1280 ms. So MJPEG at 320 × 240 stops at about 12 frames/s on the CPU alone and needs about 3.2 Mbit/s at 15 frames/s. An MPEG-4 I-VOP costs about what the JPEG does (same transform and quantiser; its VLCs are table look-ups like Huffman's), once a second; a P-VOP codes only the macroblocks that changed (a sum of absolute differences per macroblock decides), so a still scene costs a fraction of that and a moving one up to an I-VOP's. That fits 15 frames/s at 320 × 240 with sound when much of the picture is still, and degrades to fewer frames (MP4 keeps each frame's own duration), never to a broken file. These are emulator times: the handset's need checking with the same command.
+  Measured with the encoders (`test/emu/camera_bench_test.py`, debug EL71 image, the emulator's memory timing, 2026-12-19; the JPEG line reads 110 ms there): siecamera's MPEG-4 encoder at 320 × 240 costs 190–250 ms an I-VOP, 67–89 ms a P-VOP over a still scene with a moving object and 167–176 ms a P-VOP when the whole picture pans 3 pels a frame (qp 6–12; P-VOPs 190–1830 bytes, I-VOPs 6–13 KB; 246 KB of work memory). vo-aacenc costs 3 % of the CPU at 8 kHz mono, 16 kbit/s and 7 % at 16 kHz, 24 kbit/s, so AAC-LC stays and IMA-ADPCM is not needed. A 15-frame GOP is then 1.3 s (still scene) to 2.7 s (panning) of encoding: 15 frames/s at 320 × 240 is not reachable in the emulator; about 10 frames/s over a mostly still scene and 5 when panning are. -O2 made the JPEG slower (160 ms) and the MPEG-4 encoder no faster, so the encoders stay at the image's -Os.
 - **Size and rate:** 320 × 240 at 15 frames/s, the stock's rate, from the CIF's format 2 path that FW89 already decodes (the 320 × 240 row, 115200-byte frames). The stock's own recording row (176 × 144, format 4) is not used: format 4's layout is unknown and can't be captured in the emulator (doc/emu-gaps/2026-12-19-camera-cif.md); `fw89 camera-dump` will offer a raw format-4 dump so the owner can capture one. Settings offers the size (320 × 240 default, 176 × 144 cropped and scaled from it) and quality (the quantiser).
 - **Sound: AAC-LC, mono, 16 kHz, 32 kbit/s** (`mp4a`, object type 0x40), encoded on the ARM with VisualOn's fixed-point encoder (`vo-aacenc`, Apache-2.0, as in Android). AMR-NB is what the stock uses but is speech-band (8 kHz, 12.2 kbit/s at most); PCM is uncompressed; IMA-ADPCM has no MP4 sample entry that players outside FFmpeg accept. AAC-LC plays everywhere MP4 does, and FW89's player hands it to audiod's decoder (D106). Its cost on the ARM926 is not measured yet: it is measured together with the video encoder at 15 frames/s once vo-aacenc is vendored; if it cannot keep up, IMA-ADPCM in MP4 is the fallback, at the price of playback outside FFmpeg (most MP4 players reject it). The stock offers no AAC or MP3 encoding to reuse: its recorder's conversions take only `audio/amr` as sound (`A0FEC6D0`), the image's AAC strings are PacketVideo's decoder's (`x-pvmf/audio/aac`, `A00B03D0`), and no AAC or MP3 encoder string was found in the ARM image (the DSP streams themselves were not disassembled). FW89 has no microphone capture path yet: until audiod gains one (the AFE's uplink ring, which the EL71/E71 emulator now feeds from a WAV, doc/emu-gaps/2026-12-06-microphone-input-silent.md), recordings have no sound track and the "Sound" row is not offered.
 - **Where:** `Videos/VID_NNNN.mp4` on the card, `/data/Videos` without one, named like the photos. Recording stops cleanly (the fragment in RAM written, then the file closed) when the card has less than 1 MB left, on the low-battery warning, on an incoming call and when the Camera is left.

@@ -178,12 +178,16 @@ static int32_t stats_width(lv_obj_t *bar, int32_t used) {
 
 static unsigned bt_icon;
 
-static void bluetooth_tick(void) {
+/* Polled while Bluetooth is on and the screen lit: the service publishes no events. Off, it
+   changes only from the UI (Settings), which is awake then. */
+static uint32_t bluetooth_tick(void) {
 	static uint32_t last;
-	if (UI_SHELL_ONLY || ui_power.dark || ui_ms() - last < 500)
-		return;
-	last = ui_ms();
 	static struct fw89_bluetooth_status bt;
+	if (UI_SHELL_ONLY || ui_power.dark)
+		return UI_TICK_NONE;
+	if (ui_ms() - last < 500)
+		return bt.state == FW89_BT_OFF ? UI_TICK_NONE : 500u - (ui_ms() - last);
+	last = ui_ms();
 	fw89_bluetooth_status(&bt);
 	unsigned icon = bt.state == FW89_BT_READY || bt.state == FW89_BT_SCANNING
 	                        ? 1u + (bt.link == FW89_BT_CONNECTED) : 0;
@@ -191,6 +195,7 @@ static void bluetooth_tick(void) {
 		bt_icon = icon;
 		ui_status_changed();
 	}
+	return bt.state == FW89_BT_OFF ? UI_TICK_NONE : 500u;
 }
 
 static void bluetooth_symbol(lv_obj_t *bar, int32_t px) {
@@ -205,21 +210,22 @@ static void bluetooth_symbol(lv_obj_t *bar, int32_t px) {
 	lv_obj_center(line);
 }
 
-void ui_stats_tick(void) {
-	bluetooth_tick();
+uint32_t ui_stats_tick(void) {
+	uint32_t next = bluetooth_tick();
 	if (!ui_status.ram)
 		stats.ram_valid = false;
 	if (!ui_status.cpu)
 		stats.have = stats.shown = false;
 	if (!ui_status.cpu && !ui_status.ram) {
 		stats.sampled = false;
-		return;
+		return next;
 	}
 	if (ui_power.dark)
-		return;
+		return next;
 	uint32_t now = ui_ms();
 	if (stats.sampled && now - stats.last_ms < 1000)
-		return;
+		return ui_tick_min(next, 1000u - (now - stats.last_ms));
+	next = ui_tick_min(next, 1000u);
 	if (!UI_SHELL_ONLY && ui_status.cpu) {
 		struct cpu_snapshot s;
 		cpu_stats_snapshot(&s);
@@ -235,6 +241,7 @@ void ui_stats_tick(void) {
 	stats.last_ms = now;
 	stats.sampled = true;
 	stats_show();
+	return next;
 }
 
 void ui_statusbar_update(lv_obj_t *bar) {

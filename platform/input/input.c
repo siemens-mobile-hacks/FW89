@@ -341,7 +341,8 @@ static void drain(uint64_t now) {
 }
 
 bool input_wait(struct input_event *ev, uint32_t timeout_ms) {
-	uint64_t end = hal_time_us() + (uint64_t)timeout_ms * 1000u;
+	uint64_t end = timeout_ms == INPUT_WAIT_FOREVER ? NEVER
+	                                               : hal_time_us() + (uint64_t)timeout_ms * 1000u;
 
 	for (;;) {
 		uint64_t now = hal_time_us();
@@ -367,8 +368,13 @@ bool input_wait(struct input_event *ev, uint32_t timeout_ms) {
 			due = slider;
 		if (end < due)
 			due = end;
+		if (due == NEVER) {
+			hal_sem_wait(&wake);
+			continue;
+		}
 		uint64_t wait_us = due > now ? due - now : 0;
-		hal_sem_timedwait(&wake, (uint32_t)((wait_us + 999u) / 1000u));
+		uint64_t wait_ms = (wait_us + 999u) / 1000u;
+		hal_sem_timedwait(&wake, wait_ms > UINT32_MAX - 1 ? UINT32_MAX - 1 : (uint32_t)wait_ms);
 	}
 }
 

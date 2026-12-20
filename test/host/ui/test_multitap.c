@@ -270,7 +270,19 @@ static void test_limits_and_fat(void) {
 	CHECK(!strcmp(m.text, "http://a.b/"));
 }
 
+static void test_selection(void) {
+	struct mt m;
+	mt_init(&m, "Я#abc", MT_RU, 6, false);
+	CHECK(mt_replace_range(&m,1,3,"ёж\n"));
+	CHECK(!strcmp(m.text,"Яёж\nbc") && m.cur==4 && m.len==6);
+	CHECK(!mt_replace_range(&m,0,0,"x"));
+	CHECK(!mt_replace_range(&m,2,8,""));
+	CHECK(!strcmp(m.text,"Яёж\nbc"));
+	CHECK(mt_replace_range(&m,0,6,"") && !m.len && !m.cur);
+}
+
 int main(void) {
+	test_selection();
 	test_cycle_and_commit();
 	test_stock_cycles();
 	test_sentence_case();

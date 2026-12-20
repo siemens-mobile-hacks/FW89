@@ -11,6 +11,7 @@
 #include <errno.h>
 #include <stdbool.h>
 #include <stdint.h>
+#include <string.h>
 #include <syslog.h>
 
 #include <nuttx/arch.h>
@@ -60,6 +61,16 @@ void up_irqinitialize(void) {
 static uint32_t g_spurious_run;
 #endif
 
+static uint32_t g_irq_count[NR_IRQS];
+
+uint32_t hal_os_irq_count(unsigned int irq) {
+	return irq < NR_IRQS ? g_irq_count[irq] : 0;
+}
+
+void pmb887x_irq_counts_reset(void) {
+	memset(g_irq_count, 0, sizeof(g_irq_count));
+}
+
 uint32_t *arm_decodeirq(uint32_t *regs) {
 	uint32_t irq = VIC_IRQ_CURRENT & VIC_IRQ_CURRENT_NUM;
 
@@ -74,8 +85,10 @@ uint32_t *arm_decodeirq(uint32_t *regs) {
 #ifdef CONFIG_DEBUG_FEATURES
 	g_spurious_run = 0;
 #endif
-	if (irq < NR_IRQS)
+	if (irq < NR_IRQS) {
+		g_irq_count[irq]++;
 		regs = arm_doirq((int)irq, regs);
+	}
 	VIC_IRQ_ACK = 1;
 	return regs;
 }
