@@ -31,6 +31,26 @@ void watchdog_beat(int id);
    its next watchdog_beat(), which it gives when the wait ends. */
 void watchdog_idle(int id);
 
+/* A client that waits with watchdog_idle() is still caught when it hangs in its wait
+   (doc/hw/watchdog.md, "Idle clients"), given its event source:
+   - pending(ctx): whether input waits for the thread, asked without taking it and without
+     poll() (a driver may have one poll slot, the client's own): bus_pending(), FIONREAD.
+     Input seen at a check and still unanswered (no beat since) WATCHDOG_EVENT_MS later is a
+     hang: "event not handled".
+   - ping(ctx): wakes the thread through that source (as a producer would). A client idle and
+     without a beat for WATCHDOG_PING_MS gets one at a check, and must beat within
+     WATCHDOG_LEASE_MS: else "no answer to ping".
+   Both run on the watchdog thread, must not block, and must be safe while the client runs. */
+#define WATCHDOG_EVENT_MS 10000u
+#define WATCHDOG_PING_MS  180000u
+struct watchdog_source {
+	bool (*pending)(void *ctx);
+	void (*ping)(void *ctx);
+	void *ctx;
+};
+/* Before the client's first watchdog_idle(); src stays valid until watchdog_unregister(). */
+void watchdog_source(int id, const struct watchdog_source *src);
+
 /* Client i (0 .. WATCHDOG_MAX_CLIENTS - 1): false for a free slot. longest_ms is the longest gap
    between its heartbeats, the current one included, since it registered or since
    watchdog_reset_longest() (fw89 wdt). */

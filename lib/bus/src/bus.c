@@ -428,6 +428,12 @@ int bus_fd(const struct bus *b) {
 	return (int)b->rx_nb;
 }
 
+int bus_pending(const struct bus *b) {
+	struct mq_attr attr;
+
+	return mq_getattr(b->rx_nb, &attr) < 0 ? 0 : (int)attr.mq_curmsgs;
+}
+
 static int send_call(
         struct bus *b, unsigned dst, const struct bus_msg *m, size_t len, int64_t deadline) {
 	for (;;) {
