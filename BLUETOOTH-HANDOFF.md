@@ -174,8 +174,7 @@ git worktree add /workspace/FW89-wt/bt-next fw89-bt-next
   hardware still need verification. The isolated PC implements a small subset
   of each protocol. Its success does not establish desktop compatibility.
 * Docker lacked `/dev/vhci` and `/dev/net/tun`. The following Linux adapter
-  procedure is a **proposed VM test**, still unverified. macOS requires a
-  separate compatible host and Bluetooth path.
+  procedure is a **proposed VM test**, still unverified.
 
 ## Prepare the Linux VM
 

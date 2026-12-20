@@ -342,7 +342,7 @@ after priming. The phone must report zero output underruns. The largest
 packet interval uses host time and is diagnostic. A complete recording
 can still contain packets that arrived too late for live playback.
 
-The virtual endpoints do not exercise native KDE, macOS or a real radio. Check those separately before relying on interoperability.
+The virtual endpoints do not exercise native desktop clients or a real radio. Check those separately before relying on interoperability.
 
 Use a card image with `/concert.mp3` as the only visible root entry.
 Use at least 65 seconds of stereo music without silent passages. The
