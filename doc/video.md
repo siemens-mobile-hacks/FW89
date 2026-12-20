@@ -9,8 +9,34 @@ screens are in [ui/README.md](ui/README.md), "Video". The survey that chose FFmp
 
 ### Full resolution on EL71
 
-For a 320 × 240 picture with sound, start with 8 fps. On a computer with
-FFmpeg installed, run
+For a detailed landscape picture at 25 fps, start with **el71-hq**. On a
+computer with FFmpeg installed, run
+
+```sh
+python3 tools/video/convert.py --preset el71-hq input.mp4 el71-hq.mkv
+```
+
+The converter fits the picture into 320 × 240 with black borders as needed,
+then turns it counter-clockwise into the panel's native **240 × 320** layout.
+The file looks sideways on a computer. The phone can read rows in order
+and send them to the LCD without scaling or rotating. For a conventional
+320 × 240 file, add `--no-rotate`. The player then does the turn itself.
+
+Open the MKV in Files, press **#** for full screen and hold the phone sideways
+with the keypad on the left. Choose **Options → Start full screen** to do
+this automatically on later opens. Use Full detail, leave Compact view off
+and hide the technical overlay (`*`) for direct LCD transfers.
+
+The preset uses H.263+ with no B-frames and 48 kbit/s mono AAC. The encoder
+spends extra time choosing motion vectors and quantizing detail on the
+computer. A source below 25 fps cannot gain new motion detail this way.
+The [emulator measurements](spikes/2026-12-19-video-speed.md#higher-quality-el71-playback)
+approach 25 fps but leave little spare CPU. Try `--fps 20`, `--fps 15` or
+`--fps 12` with a fresh output name if playback stutters on hardware.
+
+### Lower CPU use at full resolution
+
+For a 320 × 240 picture with a lower decoding cost, try 8 fps.
 
 ```sh
 python3 tools/video/convert.py --preset el71 input.mp4 el71.mkv
@@ -86,7 +112,7 @@ The default is MPEG-4 Part 2 at 25 fps with a 160-pixel long side. For H.264 use
 `--preset msvideo1` (320-pixel long side at 25 fps, fast to decode but much larger).
 The converter keeps the display aspect ratio within encoder alignment limits, takes
 the first video and optional first audio track, and encodes mono 32 kHz audio.
-The default is 48 kbit/s AAC except for lite. Use `--audio aac` or `--audio ima`
+The default is 48 kbit/s AAC except for lite and el71. Use `--audio aac` or `--audio ima`
 to override it. Give the converter a new .mkv path. It refuses to replace existing files.
 
 See the [EL71 and S75 measurements](spikes/2026-12-19-video-speed.md) for the source
@@ -1770,12 +1796,13 @@ then starved the output even with decoded sound waiting in the feed.
 Audiod now excludes the time blocked on the writer from the load
 estimate. The test still charges the time spent decoding and resampling.
 
-For fast, non-reordered decoders with adaptive pacing, the worker counts
+For fast, non-reordered decoders with adaptive pacing and for Microsoft
+Video 1 with locally decoded sound, the worker counts
 samples since the last seek, including those already moved to audiod.
 Allow at least 200 ms for startup and keep at least two video packets.
 The PCM lead target is 300 ms through 22.05 kHz and 150 ms at higher rates.
 The longer lead lets audiod keep its [DSP filter reserve](video-audio-dsp.md#low-rate-pcm-lead)
-while decoding the next pictures. If pictures are already late
+while decoding the next pictures. For adaptive decoders, if pictures are already late
 enough to drop, a key due within one decode can resume the sequence
 before the ordinary 300 ms recovery threshold. When the measured
 picture decode uses 65% or more of the frame budget, keep the deeper
@@ -2268,7 +2295,9 @@ and MJPEG, which decode at a reduced size):
 
 ### Native 25 fps on EL71
 
-Use 16-bit Microsoft Video 1 in Matroska with mono AAC. Open the MKV in Files and
+For higher picture quality use the [H.263+ preset](#full-resolution-on-el71).
+The earlier tests below used 16-bit Microsoft Video 1 in Matroska with mono AAC.
+Open the MKV in Files and
 press `#` while playing. Leave the technical overlay (`*`) off for maximum speed.
 The picture fits upright for portrait and turns counter-clockwise for landscape.
 A 16:9 source fills 320 × 180, leaving black bars. For a 4:3 source change the
