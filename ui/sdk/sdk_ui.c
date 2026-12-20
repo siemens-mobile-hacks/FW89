@@ -41,6 +41,8 @@
 
 #include "fw89_build.h"
 #include "sdk_port.h"
+#include "history.h"
+#include <platform/power.h>
 #include "ui/core.h"
 
 uint8_t ui_card_state = FW89_CARD_NONE;
@@ -374,8 +376,49 @@ static bool card_in(const struct bus_msg *m) {
 
 #define POWERD_TIMEOUT_MS 1000
 
+static struct battery_log history;
+
+static enum battery_activity activity(void) {
+	if (ui_call.st.state != FW89_CALL_NONE && ui_call.st.state != FW89_CALL_ENDED)
+		return BATTERY_CALL;
+	if (ui_status.playing > 0)
+		return BATTERY_AUDIO;
+	return ui_power.dark ? BATTERY_BACKGROUND : BATTERY_SCREEN;
+}
+
+/* Follow existing ticks and events. No timer to wake a sleeping handset. */
+void ui_history_tick(void) {
+	if (UI_SHELL_ONLY || !history.data.count)
+		return;
+	uint32_t now = ui_ms();
+	enum battery_activity mode = activity();
+	if (now - history.last_ms >= 30000 || history.activity != mode)
+		battery_step(&history, now, mode, history.data.percent,
+		        history.data.valid ? history.data.mv : 0, history.data.external);
+}
+
+const struct battery_history *fw89_battery_history(void) {
+	if (!UI_SHELL_ONLY) {
+		struct cpu_snapshot cpu;
+		cpu_stats_snapshot(&cpu);
+		uint64_t idle = 0;
+		for (unsigned i = 0; i < CPU_LEVELS; i++)
+			idle += cpu.wait_us[i];
+		uint64_t total = cpu.now_us - cpu.since_us;
+		if (idle > total)
+			idle = total;
+		history.data.idle_seconds = idle / 1000000;
+		history.data.active_seconds = (total - idle) / 1000000;
+	}
+	return &history.data;
+}
+
 /* notify: after start, with the screens built. */
 static void battery_in(const struct powerd_battery *b, bool notify) {
+	if (!UI_SHELL_ONLY)
+		battery_step(&history, ui_ms(), activity(), b->percent, b->mv,
+		        b->charging || b->charger == POWER_CHARGER_CHARGER ||
+		                b->charger == POWER_CHARGER_USB);
 	ui_power.mv = b->mv;
 	bool fault = b->charge == POWERD_CHARGE_FAULT && ui_power.charge != POWERD_CHARGE_FAULT;
 	bool charge_changed =

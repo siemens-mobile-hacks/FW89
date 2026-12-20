@@ -239,6 +239,7 @@ emu_tests() {
 	# test/emu/<board>/goldens/{uidemo,hello,messages}-*.png, LVGL heap and list render time from ui-bench
 	emu_test uidemo 'el71 s75 s68' '^(ui-bench|FAIL|PASS)' \
 		test/emu/uidemo.py --no-build --walk test/ui/uidemo.walk --walk test/ui/hello.walk --walk test/emu/messages.walk
+	emu_test history 'el71 s75' '^(ui-bench|FAIL|PASS)' test/emu/uidemo.py --no-build --walk test/emu/history.walk
 	emu_test t9 'el71 s75' '^(ui-bench|FAIL|PASS)' test/emu/uidemo.py --no-build --walk test/emu/t9.walk
 	emu_test camera el71 '^(ui-bench|FAIL|PASS)' test/emu/uidemo.py --no-build --walk test/emu/camera.walk
 	emu_test terminal 'el71 s75 s68' '^(ui-bench|FAIL|PASS)' \

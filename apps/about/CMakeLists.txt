@@ -38,6 +38,6 @@ add_custom_target(fw89_licenses
 	BYPRODUCTS "${gen}/fw89_licenses.c" "${gen}/fw89_licenses.h"
 	COMMAND "${FW89_PYTHON}" "${FW89_ROOT}/tools/licenses/gen_licenses.py" ${args}
 	COMMENT "Licences (${density})" VERBATIM)
-fw89_app(about about.c "${gen}/fw89_licenses.c")
+fw89_app(about about.c battery.c "${gen}/fw89_licenses.c")
 add_dependencies(fw89_app_about fw89_licenses)
 target_include_directories(fw89_app_about PRIVATE "${gen}")

@@ -679,3 +679,24 @@ platform layer. Hardware tests are still required to verify
 charger events, real discharge, the charger start reason, charge regulation, band and
 full detection on a rising voltage, and a changing temperature
 ([emu-gaps/2026-12-14-charging-supervision.md](emu-gaps/2026-12-14-charging-supervision.md)).
+
+## Battery history
+
+Settings → About → Battery reads a RAM log owned by the UI. It follows powerd
+events and existing UI ticks without polling the ADC or writing flash. A ring
+holds 289 bytes of levels, each with an external power flag, covering up to
+24 hours at five-minute intervals including the live endpoint. Missing readings
+leave gaps. The graph refreshes every 30 seconds while open.
+
+Details estimates time left from the average percentage drop over an uninterrupted
+discharge of at least two minutes and one percentage point. Connecting power,
+a missing reading or a rising level resets the estimate. CPU idle time sums
+the platform's wait counters across clock speeds. Active time is the rest
+of the interval covered by those counters.
+
+Usage shares cover all percentage points lost while discharging since boot.
+Calls take precedence over audio playback, then the display state. An activity
+must account for at least 90% of a sampling window (roughly 30 seconds, or
+until the next drop). When no activity dominates or successive windows before
+a drop disagree, the drop counts as mixed. These shares describe what the
+phone was doing while the level fell. They cannot isolate component current.
