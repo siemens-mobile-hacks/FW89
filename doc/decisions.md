@@ -301,7 +301,11 @@ and 2026-12-11:*
   the same key at [1,6], labelled DIRECT LINE, with the same stock key code (0x11; T3.3,
   `doc/hw/keypad.md`), so it is the switcher there too. Roles follow the stock key codes, so each
   role is the same key on both phones: MUSIC is [2,6], and play/pause is the side key that sends
-  the S75's play/pause code (the bsp's EL71 "PTT").
+  the S75's play/pause code (the bsp's EL71 "PTT"). *Amended by the owner, 2026-12-19:* "On EL71
+  swap Play Pause and push to talk key functions." On the EL71 the front key labelled
+  play/pause, [2,6] (the bsp's MUSIC, schematic MUSIC), now plays and pauses, and the side
+  push-to-talk key [2,10] (the bsp's PLAY_PAUSE, formerly PTT) is the music key; the S75, E71
+  and S68 are unchanged (`boards/el71.toml`; doc/hw/keypad.md fact 19).
 - **CJK text:** the owner can't judge its legibility. Keep the CJK fallback at the largest size
   that fits, and treat legibility as unverified.
 - **No `C` key:** Siemens phones have none. In text input the right softkey erases the character
@@ -464,7 +468,8 @@ from `doc/ui/tokens.json` so that a rework stays cheap.
 - **Delivery:** `/dev/keys` returns whole `struct input_event` records (time, type, key, role,
   value); each open file has its own 32-entry queue that drops its oldest event when full.
 - **Roles over names:** each board overlay maps roles to keys by the stock key codes, so a role
-  is the same physical key on both phones (D20).
+  is the same physical key on both phones (D20), except the EL71's play/pause and music keys,
+  swapped at the owner's request (D20, 2026-12-19).
 - **Slider:** reported as the raw levels of its two switches until it's known which level means
   open (T7.4 checks on hardware).
 

@@ -8,9 +8,10 @@ For one board: builds FW89's debug image, makes a flash from the user's fullflas
     errors. EL71 only: two more tones at steps 8 and 10, whose levels must differ by the
     documented 3 dB per step (6 dB) within 1 dB, and the loudspeaker route in the PMIC trace;
   - headset (EL71): boots with --accessory headset-stereo, which takes the serial console, and
-    holds the play/pause key (PTT on the EL71, F7): the debug build then plays the tone on the
-    headset. The PMIC trace must show SWITCH_MUX_5 = 0x0C, STEREO_CONTROL = 0x22 and
-    GAIN_7_8 = 0x80 | gain of the default step, and the WAV the 3 s tone;
+    holds the play/pause key (on the EL71 the front key [2,6], the bsp's MUSIC, F5): the debug
+    build then plays the tone on the headset. The PMIC trace must show SWITCH_MUX_5 = 0x0C,
+    STEREO_CONTROL = 0x22 and GAIN_7_8 = 0x80 | gain of the default step, and the WAV the 3 s
+    tone;
   - corrupted: one byte of the image's own DSP stream changed in a copy of the flash (the image's
     SHA-256 resealed): the boot log must refuse it ("dsp: refused: stream sha256 ... is not
     accepted"), and the debug console must still answer (dsp-info with the error, tone failing
