@@ -44,6 +44,14 @@ nuttx = true
 lib = "libapps.a"
 
 [[component]]
+row = "FatFs (ChaN)"
+name = "FatFs"
+license = "BSD-1-Clause"
+files = ["third_party/fatfs/LICENSE.txt"]
+notice = false
+why = "its one condition covers source redistributions only; binaries need no notice (LICENSE.txt)"
+
+[[component]]
 row = "pmb887x bsp"
 name = "pmb887x bsp"
 license = "MIT"
