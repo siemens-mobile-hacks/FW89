@@ -48,8 +48,14 @@ bool fw89_bluetooth_supported(void);
 void fw89_bluetooth_status(struct fw89_bluetooth_status *out);
 int fw89_bluetooth_enable(bool on);
 int fw89_bluetooth_discover(void);
+int fw89_bluetooth_stop_search(void);
+/* Newest scan first. The original status keeps its eight-device ABI. */
+#define FW89_BT_DEVICES 32
+unsigned fw89_bluetooth_devices(struct fw89_bt_device *out, unsigned capacity);
+/* Selected service for the current link, zero for Join network or no link. */
+unsigned fw89_bluetooth_profile(void);
 int fw89_bluetooth_connect(const char *address, const char *pin);
-/* Authorize a PC for 120 seconds, or initiate an outgoing headset connection. */
+/* Authorize a device for five minutes, or initiate an outgoing headset connection. */
 enum fw89_bt_share {
 	FW89_BT_BROWSE = 1, FW89_BT_WRITE, FW89_BT_LOCAL, FW89_BT_REVERSE, FW89_BT_GAMEPAD, FW89_BT_AUDIO,
 	FW89_BT_HEADPHONES

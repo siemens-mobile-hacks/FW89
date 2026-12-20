@@ -15,16 +15,28 @@
 #include "audio.h"
 
 static const char *model = "s66";
-static atomic_int mode, closed;
+static atomic_int mode, closed, incoming, key_replies;
 static uint8_t buf[4096];
 static atomic_int online;
 static bool ssh;
 static size_t at, end;
 static unsigned baud;
-static atomic_int switches;
+static atomic_int switches, pad_class, cancelled;
+static bool scanned;
+static atomic_int elapsed;
+
+int __real_clock_gettime(clockid_t clock, struct timespec *t);
+
+int __wrap_clock_gettime(clockid_t clock, struct timespec *t) {
+	int rc = __real_clock_gettime(clock, t);
+	if (!rc && clock == CLOCK_MONOTONIC)
+		t->tv_sec += elapsed;
+	return rc;
+}
 
 enum {
 	REAUTH = 9, REAUTH_FAILED, REAUTH_WRONG_HANDLE, REAUTH_PIN, REAUTH_WRONG_PEER,
+	REMOTE_ENCRYPT, MANY_DEVICES,
 };
 
 int platform_bt_set_baud(uint32_t rate) {
@@ -82,6 +94,7 @@ void platform_bt_wait(size_t count, unsigned ms) {
 int platform_bt_open(void) {
 	baud = 115200;
 	at = end = 0;
+	scanned = false;
 	return 0;
 }
 
@@ -94,6 +107,8 @@ void platform_bt_close(void) {
 }
 
 static void event(uint8_t type, const uint8_t *data, size_t len) {
+	if (at == end)
+		at = end = 0;
 	assert(end + 3 + len <= sizeof(buf));
 	buf[end++] = 4;
 	buf[end++] = type;
@@ -150,6 +165,16 @@ int platform_bt_write(const uint8_t *data, size_t size) {
 	uint8_t done[] = {1, data[1], data[2], 0, 1, 2, 3, 4, 5, 6};
 	uint8_t status[] = {0, 1, data[1], data[2]};
 	switch (data[1] | (data[2] << 8)) {
+	case 0x0c1e:
+		assert(size == 8 && !memcmp(data + 4, (uint8_t[]){0,4,18,0}, 4));
+		event(14, done, 4);
+		break;
+	case 0x0c24:
+		assert(size == 7 && !data[6]);
+		pad_class = data[4] == 8 && data[5] == 5;
+		assert(pad_class || (data[4] == 4 && data[5] == 2));
+		event(14, done, 4);
+		break;
 	case 0xff36:
 		assert(size == 8 && !memcmp(data + 4, (uint8_t[]){0, 16, 14, 0}, 4));
 		assert(baud == 115200);
@@ -158,20 +183,28 @@ int platform_bt_write(const uint8_t *data, size_t size) {
 		else
 			event(14, done, 4);
 		break;
+	case 0x0409:
 	case 0x0405: {
 		uint8_t complete[] = {0,1,0,10,20,30,40,50,60,1,0};
 		event(3, complete, sizeof(complete));
+		if (data[1] == 9)
+			event(23, complete + 3, 6);
 		break;
 	}
 	case 0x0411:
 		event(23, (uint8_t[]){10,20,30,40,50,60}, 6);
 		break;
 	case 0x040c:
+		key_replies++;
 		event(22, data + 4, 6);
 		break;
 	case 0x040b:
+		key_replies++;
 		assert(data[3] == 22 && data[10] == 42);
-		event(6, (uint8_t[]){mode == 6 ? 5 : 0,1,0}, 3);
+		if (mode == REMOTE_ENCRYPT)
+			event(8, (uint8_t[]){0,1,0,1}, 4);
+		else
+			event(6, (uint8_t[]){mode == 6 ? 5 : 0,1,0}, 3);
 		break;
 	case 0x040d:
 		event(24, (uint8_t[23]){10,20,30,40,50,60,42}, 23);
@@ -196,20 +229,38 @@ int platform_bt_write(const uint8_t *data, size_t size) {
 		break;
 	}
 	case 0x0401: {
+		assert(data[7] == (scanned ? 16 : 8) && !data[8]);
+		scanned = true;
 		event(15, status, sizeof(status));
 		if (mode == 1)
 			break;
 		uint8_t result[15] = {1, 10, 20, 30, 40, 50, 60, 1};
+		if (mode == MANY_DEVICES) {
+			for (int i = 11; i < 44; i++) {
+				result[1] = i;
+				event(2, result, sizeof(result));
+			}
+		}
 		event(2, result, 5);
 		event(2, result, sizeof(result));
 		event(2, result, sizeof(result));
 		event(1, (uint8_t[]){0}, 1);
 		break;
 	}
+	case 0x0402:
+		cancelled++;
+		event(14, done, 4);
+		break;
 	case 0x0419: {
-		assert(size == 14 && data[4] == 10);
+		assert(size == 14);
+		if (data[4] == 11) {
+			status[0] = 0x0c;
+			event(15, status, sizeof(status));
+			break;
+		}
 		event(15, status, sizeof(status));
 		uint8_t name[255] = {0, 10, 20, 30, 40, 50, 60, 't', 'e', 's', 't'};
+		name[1] = data[4];
 		event(7, name, sizeof(name));
 		break;
 	}
@@ -224,7 +275,10 @@ int platform_bt_write(const uint8_t *data, size_t size) {
 int platform_bt_read(uint8_t *out, size_t size) {
 	assert(size);
 	if (at == end) {
-		if (online && mode == 5) {
+		at = end = 0;
+		if (atomic_exchange(&incoming, 0)) {
+			event(4, (uint8_t[]){10,20,30,40,50,60,0,0,0,1}, 10);
+		} else if (online && mode == 5) {
 			mode = 0;
 			event(8, (uint8_t[]){0,1,0,0}, 4);
 		} else
@@ -289,10 +343,29 @@ static void test_sbc_packets(void) {
 	avdtp_reset();
 }
 
+static unsigned offer(bool saved) {
+	char address[18];
+	bool paired, enabled;
+	incoming = 1;
+	wait_link(FW89_BT_PAIRING);
+	for (int i = 0; i < 300; i++) {
+		unsigned id = bluetooth_offer(address, &paired, &enabled);
+		if (id) {
+			assert(enabled && paired == saved && !strcmp(address, "3C:32:28:1E:14:0A"));
+			return id;
+		}
+		nanosleep(&(struct timespec){.tv_nsec = 10000000}, NULL);
+	}
+	assert(0);
+	return 0;
+}
+
 int main(void) {
 	test_sbc_packets();
 	setbuf(stdout, NULL);
 	unlink("test-pan.bin.keys");
+	unlink("test-pan.bin.enabled");
+	unlink("test-pan.bin");
 	assert(!fw89_bluetooth_supported() && fw89_bluetooth_enable(true) == -ENOTSUP);
 	model = "e71";
 	assert(fw89_bluetooth_supported());
@@ -411,10 +484,84 @@ int main(void) {
 	mode = 1;
 	assert(!fw89_bluetooth_discover());
 	assert(fw89_bluetooth_discover() == -EBUSY);
-	assert(!wait_for(FW89_BT_SCANNING).count);
+	assert(wait_for(FW89_BT_SCANNING).count == 1);
 	nanosleep(&(struct timespec){.tv_nsec = 100000000}, NULL);
 	assert(!fw89_bluetooth_enable(false));
 	assert(!wait_for(FW89_BT_OFF).address[0]);
 	assert(closed == 5);
+	bluetooth_restore();
+	assert(wait_for(FW89_BT_OFF).state == FW89_BT_OFF);
+	mode = 0;
+	assert(!fw89_bluetooth_enable(true));
+	wait_for(FW89_BT_READY);
+	bluetooth_shutdown();
+	assert(!rename("test-pan.bin.enabled", "test-pan.bin.enabled.tmp"));
+	bluetooth_restore();
+	assert(!wait_for(FW89_BT_READY).count);
+	assert(!fw89_bluetooth_bonds(saved, sizeof(saved)));
+	key_replies = 0;
+	unsigned first_id = offer(false);
+	assert(bluetooth_answer(first_id, BT_JOIN, "0123") == -EINVAL);
+	assert(bluetooth_answer(first_id, BT_BROWSE, "") == -EINVAL);
+	assert(!bluetooth_answer(first_id, 0, NULL));
+	wait_link(FW89_BT_DISCONNECTED);
+	unsigned id = offer(false);
+	assert(bluetooth_answer(first_id, BT_WRITE, "0123") == -ENOENT);
+	assert(!key_replies);
+	assert(!bluetooth_answer(id, BT_PAIR_ONLY, "0123"));
+	wait_link(FW89_BT_DISCONNECTED);
+	assert(fw89_bluetooth_bond(peer, false) == 1 && key_replies == 1);
+	mode = REMOTE_ENCRYPT;
+	id = offer(true);
+	assert(!bluetooth_answer(id, BT_BROWSE, ""));
+	wait_link(FW89_BT_CONNECTED);
+	assert(fw89_bluetooth_profile() == BT_BROWSE && key_replies == 2);
+	assert(!fw89_bluetooth_disconnect());
+	wait_link(FW89_BT_DISCONNECTED);
+	mode = MANY_DEVICES;
+	assert(!fw89_bluetooth_discover());
+	assert(wait_for(FW89_BT_READY).count == 8);
+	struct fw89_bt_device list[FW89_BT_DEVICES];
+	assert(fw89_bluetooth_devices(list, FW89_BT_DEVICES) == 32);
+	assert(!strcmp(list[0].address, "3C:32:28:1E:14:0B"));
+	assert(!list[0].name[0] && !strcmp(list[1].name, "test"));
+	mode = 0;
+	assert(!fw89_bluetooth_discover());
+	wait_for(FW89_BT_READY);
+	assert(fw89_bluetooth_devices(list, FW89_BT_DEVICES) == 32);
+	assert(!strcmp(list[0].address, peer));
+	assert(!strcmp(list[1].address, "3C:32:28:1E:14:0B"));
+	assert(!fw89_bluetooth_share(list[31].address, "0123", BT_GAMEPAD));
+	for (int i = 0; i < 100 && !pad_class; i++)
+		nanosleep(&(struct timespec){.tv_nsec = 10000000}, NULL);
+	assert(pad_class);
+	nanosleep(&(struct timespec){.tv_nsec = 100000000}, NULL);
+	elapsed = 290;
+	nanosleep(&(struct timespec){.tv_nsec = 100000000}, NULL);
+	wait_link(FW89_BT_LISTENING);
+	elapsed = 301;
+	wait_link(FW89_BT_DISCONNECTED);
+	for (int i = 0; i < 100 && pad_class; i++)
+		nanosleep(&(struct timespec){.tv_nsec = 10000000}, NULL);
+	assert(!pad_class);
+	mode = 1;
+	cancelled = 0;
+	assert(!fw89_bluetooth_discover());
+	wait_for(FW89_BT_SCANNING);
+	assert(!fw89_bluetooth_stop_search());
+	wait_for(FW89_BT_READY);
+	assert(cancelled == 1 && fw89_bluetooth_devices(list, FW89_BT_DEVICES) == 32);
+	assert(!fw89_bluetooth_discover());
+	wait_for(FW89_BT_SCANNING);
+	nanosleep(&(struct timespec){.tv_nsec = 100000000}, NULL);
+	id = offer(true);
+	assert(cancelled == 2);
+	elapsed += 46;
+	wait_link(FW89_BT_DISCONNECTED);
+	assert(bluetooth_answer(id, BT_WRITE, "") == -ENOENT);
+	assert(!fw89_bluetooth_enable(false));
+	wait_for(FW89_BT_OFF);
+	unlink("test-pan.bin.enabled");
+	unlink("test-pan.bin.keys");
 	return 0;
 }

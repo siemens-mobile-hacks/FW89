@@ -385,7 +385,8 @@ static void key_in(const struct input_event *ev) {
 	if (ui_test.trace) {
 		char path[96];
 		ui_front_path(path, sizeof(path));
-		if (strncmp(path, "settings/bt-pin", sizeof("settings/bt-pin") - 1))
+		if (strncmp(path, "settings/bt-pin", sizeof("settings/bt-pin") - 1) &&
+		    strncmp(path, "bt-incoming", sizeof("bt-incoming") - 1))
 			printf("ui: key %s %s\n", input_type_name(ev->type),
 			        ev->role ? input_role_name(ev->role) : input_key_name(ev->key));
 	}
@@ -520,10 +521,11 @@ static void *ui_thread(void *arg) {
 		watchdog_source(wdt, &wdt_source);
 	for (;;) {
 		watchdog_beat(wdt);
-		atomic_store(&wake_pending, false);
+		/* Drained before the flag clears (as telephony's status thread). */
 		char drain[16];
 		while (wake_fd[0] >= 0 && read(wake_fd[0], drain, sizeof(drain)) > 0)
 			;
+		atomic_store(&wake_pending, false);
 #ifdef FW89_CJK_PACKAGE
 		ui_cjk_busy(true);
 #endif

@@ -46,8 +46,7 @@ sys.path.insert(0, str(ROOT / 'tools/emu'))
 import emu  # noqa: E402
 
 NSF = Path(os.environ.get('NODE_SIE_FFS', '/workspace/node-sie-ffs'))
-STOCK_EMU = os.environ.get('SIE_FFS_E2E_EMU', os.environ.get(
-    'PMB887X_EMU', '/workspace/pmb887x-emu/build-fresh/pmb887x-emu'))
+STOCK_EMU = os.environ.get('SIE_FFS_E2E_EMU', emu.EMU)
 READY_CACHE = ROOT / 'build/cache/stock-ready'
 ESN_CACHE = ROOT / 'build/cache/esn'
 DIR = '/fw89-stock'

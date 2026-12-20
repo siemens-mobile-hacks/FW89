@@ -20,7 +20,7 @@ enum {
 	CREATE = 0x405, DISCONNECT = 0x406, CANCEL = 0x408, REJECT = 0x40a,
 	KEY_REPLY = 0x40b, KEY_NEG = 0x40c, PIN = 0x40d, AUTH = 0x411, ENCRYPT = 0x413,
 };
-enum phase { PAGE, AUTHENTICATE, SECURE, CHANNEL, CONFIG, NETWORK, ONLINE };
+enum phase { PAGE, AUTHENTICATE, SECURE, CHANNEL, CONFIG, NETWORK, ONLINE, AUTHORIZE };
 struct channel {
 	uint16_t local, remote, mtu;
 	uint8_t pending_id;
@@ -32,12 +32,13 @@ struct link {
 	unsigned opening;
 	uint8_t control_reply[20], control_size;
 	uint8_t control_command[20], command_size;
-	bool pad_ready;
+	bool pad_ready, wait_peer;
 	struct rfcomm *rf;
 	uint8_t sdp[256];
 	int reply;
 	struct bt_request *request;
 	enum phase phase;
+	uint8_t deferred_auth, deferred_id, deferred_channel[4];
 	uint32_t deadline;
 	uint16_t handle, cid, mtu;
 	unsigned credits;
@@ -210,6 +211,22 @@ static int incoming(struct link *l, uint8_t code, uint8_t id, const uint8_t *p, 
 	if (code == 2) {
 		if (n != 4 || get(p + 2) < CID)
 			return -EPROTO;
+		put(rsp + 2, get(p + 2));
+		if (l->phase == AUTHORIZE) {
+			if (!l->deferred_id) {
+				l->deferred_id = id;
+				memcpy(l->deferred_channel, p, 4);
+				put(rsp + 4, 1);
+				put(rsp + 6, 2); /* Authorization pending */
+			} else {
+				put(rsp + 4, 4);
+			}
+			return signal_send(l, 3, id, rsp, 8);
+		}
+		if (l->request->mode == BT_PAIR_ONLY) {
+			put(rsp + 4, 3);
+			return signal_send(l, 3, id, rsp, 8);
+		}
 		unsigned psm = get(p);
 		bool pad = l->request->mode == BT_GAMEPAD;
 		bool audio = l->request->mode >= BT_AUDIO;
@@ -217,7 +234,6 @@ static int incoming(struct link *l, uint8_t code, uint8_t id, const uint8_t *p, 
 		if (audio && psm == 0x19 && avdtp_open())
 			i = 2;
 		struct channel *c = &l->channels[i];
-		put(rsp + 2, get(p + 2));
 		unsigned service = audio ? 0x19 : pad ? 0x11 : l->request->mode >= BT_LOCAL ? BNEP : 3;
 		if (i == 1 && psm != service) {
 			put(rsp + 4, 2);
@@ -522,9 +538,19 @@ static int fragment(struct link *l, uint16_t flags, const uint8_t *p, size_t n) 
 	return channel_data(l, get(l->rx + 2), l->rx + 4, l->needed - 4);
 }
 
+static int encrypt_link(struct link *l) {
+	uint8_t params[] = {0, 0, 1};
+	l->wait_peer = false;
+	l->phase = SECURE;
+	put(params, l->handle);
+	return send_cmd(ENCRYPT, params, sizeof(params));
+}
+
 static int event(struct link *l, uint8_t code, const uint8_t *p, size_t n) {
 	struct bt_request *req = l->request;
 	uint8_t r[23] = {0};
+	if (l->phase == AUTHORIZE && (code == 6 || code == 8 || code == 24))
+		return -EACCES;
 	switch (code) {
 	case 3: /* Connection Complete */
 		if (n != 11 || p[0] || memcmp(p + 3, req->remote, 6) || p[9] != 1 || l->phase != PAGE)
@@ -533,6 +559,19 @@ static int event(struct link *l, uint8_t code, const uint8_t *p, size_t n) {
 		l->phase = AUTHENTICATE;
 		l->deadline = tick() + 60000;
 		bt_link_update(BT_PAIRING, NULL);
+		if (req->unsolicited) {
+			l->phase = AUTHORIZE;
+			l->deadline = tick() + 45000;
+			bt_prompt_start();
+			return 0;
+		}
+		if (req->incoming) {
+			/* A host paging a pre-authorized device can initiate pairing
+			 * itself. Let it start first to avoid competing PIN exchanges. */
+			l->wait_peer = true;
+			l->deadline = tick() + 1200;
+			return 0;
+		}
 		put(r, l->handle);
 		return send_cmd(AUTH, r, 2);
 	case 4:
@@ -549,20 +588,22 @@ static int event(struct link *l, uint8_t code, const uint8_t *p, size_t n) {
 		}
 		break;
 	case 6: /* Authentication Complete */
+		if (n == 3 && p[0])
+			printf("bluetooth: authentication status %02x\n", p[0]);
 		if (n != 3 || p[0] || get(p + 1) != l->handle || l->phase == PAGE)
 			return -EACCES;
 		/* The peer may authenticate again when accepting a profile. Leave
 		 * encryption and channel setup in progress on the same link. */
 		if (l->phase != AUTHENTICATE)
 			break;
-		l->phase = SECURE;
-		put(r, l->handle);
-		r[2] = 1;
-		return send_cmd(ENCRYPT, r, 3);
+		return encrypt_link(l);
 	case 8: /* Encryption Change */
 		if (n != 4 || p[0] || !p[3] || get(p + 1) != l->handle)
 			return -EACCES;
-		if (l->phase != SECURE)
+		/* When the peer requested authentication it may also initiate
+		 * encryption without a local Authentication Complete event. */
+		if (l->phase != SECURE && !(l->phase == AUTHENTICATE && l->deferred_auth &&
+		                           req->incoming && req->bonded))
 			break;
 		if (req->incoming) {
 			l->phase = ONLINE;
@@ -589,6 +630,9 @@ static int event(struct link *l, uint8_t code, const uint8_t *p, size_t n) {
 	case 14:
 		if (n >= 4 && p[3] && get(p + 1) != REJECT)
 			return -EIO;
+		if (n == 10 && get(p + 1) == KEY_REPLY && l->phase == AUTHENTICATE &&
+		    l->deferred_auth && req->bonded && !memcmp(p + 4, req->remote, 6))
+			return encrypt_link(l);
 		break;
 	case 15:
 		if (n >= 4 && p[0] && get(p + 2) != REJECT)
@@ -610,11 +654,24 @@ static int event(struct link *l, uint8_t code, const uint8_t *p, size_t n) {
 			return -EACCES;
 		memcpy(req->key, p + 6, 16);
 		req->bonded = true;
+		/* Authentication Complete answers a local AUTH command. On a
+		 * peer-initiated exchange, request encryption once we have the key. */
+		if (l->phase == AUTHENTICATE && l->deferred_auth)
+			return encrypt_link(l);
 		break;
 	case 22: /* PIN Code Request */
 	case 23: /* Link Key Request */
 		if (n != 6 || memcmp(p, req->remote, 6) || l->phase == PAGE)
 			return -EACCES;
+		if (l->phase == AUTHORIZE) {
+			l->deferred_auth = code;
+			return 0;
+		}
+		if (l->wait_peer) {
+			l->deferred_auth = code;
+			l->wait_peer = false;
+			l->deadline = tick() + 60000;
+		}
 		/* Reauthentication may request the saved key again. Never pair
 		 * with a PIN or fall back to pairing on an established link. */
 		if (l->phase != AUTHENTICATE && (code != 23 || !req->bonded))
@@ -639,6 +696,21 @@ static int event(struct link *l, uint8_t code, const uint8_t *p, size_t n) {
 		return rc;
 	}
 	return 0;
+}
+
+static int authorize(struct link *l) {
+	l->phase = AUTHENTICATE;
+	l->deadline = tick() + 60000;
+	if (l->deferred_id) {
+		int rc = incoming(l, 2, l->deferred_id, l->deferred_channel, 4);
+		if (rc)
+			return rc;
+	}
+	if (l->deferred_auth)
+		return event(l, l->deferred_auth, l->request->remote, 6);
+	uint8_t handle[2];
+	put(handle, l->handle);
+	return send_cmd(AUTH, handle, 2);
 }
 
 /* Read a whole H4 frame once a type byte is available. */
@@ -719,9 +791,21 @@ int bt_link_run(struct bt_request *req) {
 			rc = received;
 			break;
 		}
+		if (req->mode == BT_PAIR_ONLY && req->encrypted)
+			break;
 		if (l->phase != ONLINE && (int32_t)(tick() - l->deadline) >= 0) {
+			if (l->phase == AUTHENTICATE && l->wait_peer) {
+				l->wait_peer = false;
+				rc = authorize(l);
+				continue;
+			}
 			rc = -ETIMEDOUT;
 			break;
+		}
+		if (l->phase == AUTHORIZE && bt_prompt_take()) {
+			rc = authorize(l);
+			if (rc)
+				break;
 		}
 		if (l->phase == NETWORK) {
 			char ip[16];
