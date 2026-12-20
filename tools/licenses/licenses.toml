@@ -197,6 +197,12 @@ license = "Apache-2.0"
 files = ["third_party/codecs/pvaac/LICENSE"]
 
 [[component]]
+row = "PacketVideo MPEG-4 / H.263 encoder (AOSP `m4v_h263/enc`)"
+name = "PacketVideo MPEG-4 encoder"
+license = "Apache-2.0"
+files = ["third_party/codecs/pvm4venc/LICENSE"]
+
+[[component]]
 row = "opencore-amr"
 name = "opencore-amr"
 license = "Apache-2.0"
