@@ -104,6 +104,13 @@ an outgoing PAN or turning Bluetooth off clears that preference and keeps the bo
   before switching routes. Remote media controls, calls and MIDI are outside
   this playback path.
 
+SBC packets carry up to three complete frames, bounded by the peer's
+media MTU and the PCM already queued. Each frame advances the RTP
+timestamp by 128 samples. A block of 384 stereo samples at bitpool 47
+fits a single controller buffer even in joint stereo. FW89 uses the
+nearest permitted bitpool when 47 falls outside the sink's range.
+AAC uses one timestamp for all fragments of the same access unit.
+
 ## Linux file browsing
 
 Select the PC on the phone and use Left or Right to choose file sharing.
@@ -139,12 +146,14 @@ Check the command's exit status and compare the downloaded bytes.
 
 If the copy appears stuck, monitor the user session with
 `gdbus monitor --session --dest org.bluez.obex` before starting the copy.
-Follow the transfer object for the destination filename. A headless
-BlueDevil 6.6.7 run with BlueZ 5.85 copied 22 bytes correctly but
-`kioclient` was still waiting after the transfer object disappeared.
-BlueZ reported the size, transferred byte count and `complete` status in
-one PropertiesChanged signal. A 64 KiB copy exited normally. Use
-`obexctl` to check the same file independently.
+Follow the transfer object for the destination filename. With BlueDevil
+6.6.7 and BlueZ 5.85, a 64 KiB copy exited normally. For 0, 1 and 22 bytes
+the files matched, but `kioclient` could still be waiting after BlueZ
+reported `complete` and removed the object. Sending the length separately
+did not resolve this. BlueDevil queues its status listener after requesting
+the download, so it can miss a fast completion. For small files, close the
+KDE session, authorize the PC again and use the `obexctl` sequence above.
+All three sizes completed there with matching SHA-256 sums.
 
 ## Linux network, gamepad and audio
 
@@ -193,9 +202,18 @@ below in a separate run. Each invocation brings up its own isolated PC and radio
 | `--readonly` | Request RFCOMM during PIN entry, check read-only listings, allow download and refuse changes |
 | `--network local`, `--network reverse` | DHCP, routes, OpenSSH key login and shutdown. Reverse also uses simulated DNS and HTTP |
 | `--gamepad` | HID direction and button presses and releases |
-| `--audio sbc`, `--audio aac` | RTP sequence and timestamps, FFmpeg decode and tone check |
+| `--audio sbc`, `--audio aac` | PC initiates at 48 kHz SBC or 44.1 kHz AAC. Check RTP sequence, timestamps and three seconds of decoded tone from a 44.1 kHz file |
 | `--audio headphones-aac`, `--audio headphones-sbc` | Phone-initiated playback with AAC acceptance or rejection and SBC fallback |
 
 Run `python3 test/emu/bluetooth_test.py --no-build` for outgoing PAN and
 `python3 test/emu/bluetooth_speed_test.py --no-build` for the UART benchmark.
+For a minute of playback, add `--sustained` to any `--audio` case. For
+example, after building the debug firmware, run
+`python3 test/emu/bluetooth_files_test.py --board el71 --no-build --audio sbc --sustained`.
+The receiver checks the RTP sequence and timestamps, decodes the stream
+with FFmpeg and counts positive zero crossings in each quarter second
+after priming. The phone must report zero output underruns. The largest
+packet interval uses host time and is diagnostic. A complete recording
+can still contain packets that arrived too late for live playback.
+
 The virtual endpoints do not exercise native KDE, macOS or a real radio. Check those separately before relying on interoperability.

@@ -46,10 +46,22 @@ for connection commands. The devices used a private virtual radio.
   SBC stream to a virtual speaker in both connection directions. A
   monitor capture of a 440 Hz tone showed about 442 positive crossings
   per second in steady intervals, silence during pause and output after
-  resume. Other intervals had dropouts and FW89 reported decoder
-  overload. The private peer decoded 440 Hz for both SBC and AAC in
-  each direction. Native AAC and sustained glitch-free playback remain
-  unverified. The headless guest's bluetoothd exited during some profile
+  resume. On the 48 kHz PC route, a 15 s stereo 44.1 kHz WAV used
+  about 21 s of decode time before the direct filter and 7.5 s after.
+  The phone no longer reported decoder overload. With three frames per
+  packet the native trace showed 1,875 packets at 48 kHz and 1,723 at
+  44.1 kHz, with continuous RTP sequence numbers and sample timestamps.
+  Across eight plays the phone recorded zero underruns. Two speaker
+  captures had no gap over 20 ms. Others had intermittent pauses of up
+  to 191 ms. Increasing the guest's audio buffer did not resolve these.
+  Profiling late packets on the independent receiver found the phone
+  [programming flash](doc/emu-gaps/2026-12-18-flash-programs-slow.md#real-time-bluetooth-playback-on-el71-2026-12-20).
+  The private peer decoded 440 Hz for both SBC and AAC in each direction.
+  On the shared default build at `dd0ab6e4fe`, `--sustained` passed for
+  PC-initiated 48 kHz SBC (7,500 packets) and 44.1 kHz AAC (2,584 packets).
+  Each minute had continuous timestamps and zero phone underruns.
+  This PipeWire installation had no AAC plugin.
+  The headless guest's bluetoothd exited during some profile
   transitions. A fresh daemon with the same bond allowed the next test.
 
 The explicit desktop pairing issue below remains open. No physical
@@ -91,7 +103,10 @@ phone emulator. No physical adapter was used.
   but the client was still waiting after 12 seconds. On repeat, BlueZ
   reported all 22 bytes transferred and complete in one D-Bus signal,
   then removed the object. The bytes matched and kioclient still needed
-  a timeout. The full graphical desktop remains untested.
+  a timeout. Sending length before body in a separate response also
+  timed out for 0, 1 and 22 bytes, so the server keeps the single
+  response. All three completed in obexctl with exact hashes. The full
+  graphical desktop remains untested.
 * Pairing through FTP produced a nonpersistent Linux key. The storage
   result differed when FW89 initiated PAN as described above.
 

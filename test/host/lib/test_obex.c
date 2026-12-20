@@ -1509,6 +1509,8 @@ static void test_bluetooth_files(void) {
 	name_hdr("doc");
 	finish();
 	CHECK_INT(get_all(&s, out, sizeof(out), &length, &packets), 3);
+	CHECK_INT(length, 3);
+	CHECK_INT(packets, 1);
 	CHECK(!memcmp(out, "abc", 3));
 	CHECK_INT(delete(&s, "doc"), OBEX_RSP_SUCCESS);
 	obex_server_free(&s);
