@@ -40,12 +40,17 @@ static const char *const modes[] = {
 static void pin_build(fw89_screen *s) {
 	struct bt_screen *bt = fw89_screen_ctx(s);
 	fw89_title(s, fw89_tr("settings.bt_pin"));
-	fw89_el root = fw89_panel(s, FW89_GAP_M);
-	fw89_el_text(s, root, FW89_EL_CENTER | FW89_EL_DATA, FW89_TEXT_BODY, FW89_C_TEXT, bt->peer);
-	fw89_el_text(s, root, FW89_EL_WRAP, FW89_TEXT_BODY, FW89_C_TEXT2, fw89_tr(modes[bt->mode]));
-	fw89_el_text(s, root, FW89_EL_WRAP, FW89_TEXT_BODY, FW89_C_TEXT, fw89_tr(bt->paired ? "settings.bt_saved" : "settings.bt_code"));
-	fw89_el_text(s, root, FW89_EL_CENTER, FW89_TEXT_BODY, FW89_C_TEXT,
-	        bt->used ? bt->pin : fw89_tr("settings.bt_digits"));
+	fw89_el root = fw89_panel(s, FW89_GAP_S);
+	fw89_el_text(s, root, FW89_EL_DATA, FW89_TEXT_CAPTION, FW89_C_TEXT2, bt->peer);
+	fw89_el_text(s, root, FW89_EL_WRAP, FW89_TEXT_BODY, FW89_C_TEXT, fw89_tr(modes[bt->mode]));
+	fw89_el field = fw89_el_box(s, root, FW89_EL_ROW | FW89_EL_FILL | FW89_EL_FIELD, FW89_GAP_0);
+	if (bt->used)
+		fw89_el_text(s, field, 0, FW89_TEXT_BODY_STRONG, FW89_C_TEXT, bt->pin);
+	fw89_el_text(s, field, 0, FW89_TEXT_BODY, FW89_C_ACCENT, "|");
+	if (!bt->used)
+		fw89_el_text(s, field, 0, FW89_TEXT_BODY, FW89_C_TEXT2, fw89_tr("settings.bt_digits"));
+	fw89_el_text(s, root, FW89_EL_WRAP, FW89_TEXT_CAPTION, FW89_C_TEXT2,
+	        fw89_tr(bt->paired ? "settings.bt_saved" : "settings.bt_code"));
 	fw89_softkeys(s, bt->used ? fw89_tr("settings.bt_connect") : bt->paired ? fw89_tr("settings.bt_forget") : NULL,
 	        bt->used || bt->paired ? FW89_ICON_CHECK : FW89_ICON_NONE,
 	        fw89_tr(bt->used ? "ui.clear" : "ui.cancel"));
