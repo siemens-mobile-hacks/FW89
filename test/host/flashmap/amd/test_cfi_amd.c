@@ -264,6 +264,22 @@ static void test_failures(void) {
 	CHECK(hal_cfi_erase(&c, s) == 0 && hal_cfi_program(&c, s, buf, sizeof(buf)) == 0,
 	        "works again");
 
+	uint8_t padded[3 * AMD_PAGE];
+	memset(padded, 0xff, sizeof(padded));
+	padded[2 * AMD_PAGE - 1] = 0x42;
+	unsigned before = amd_buffer_programs;
+	CHECK(hal_cfi_program(&c, s + AMD_PAGE, padded, sizeof(padded)) == 0,
+	        "program last byte in middle page");
+	CHECK(amd_buffer_programs == before + 1 &&
+	                !memcmp(amd_mem(s + AMD_PAGE), padded, sizeof(padded)),
+	        "only the changed page programmed");
+	amd_log_clear();
+	CHECK(hal_cfi_program(&c, s + AMD_PAGE, padded, sizeof(padded)) == 0 && !amd_nlog,
+	        "matching pages need no command");
+	padded[2 * AMD_PAGE - 1] = 0xff;
+	CHECK(hal_cfi_program(&c, s + AMD_PAGE, padded, sizeof(padded)) == HAL_CFI_ERR_VERIFY,
+	        "FF padding over programmed data must still fail verification");
+
 	CHECK(hal_cfi_erase(&c, s) == 0, "erase before the held-off program");
 	amd_inject_next = AMD_STUCK;
 	g_held_off_at = s;

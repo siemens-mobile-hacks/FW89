@@ -179,3 +179,18 @@ after an earlier idle indication. In gsm-next-sms5 the first delivery
 was acknowledged on retry, but the reverse send raced its release and
 failed with error 21. Both direct MM connection active to idle and wait
 for network command to idle occur in the captured serial logs.
+
+### Cost of committing incoming text
+
+The receive callback keeps the complete 17,802-byte safefile replacement
+before RP-ACK. Empty slots can span whole NOR write buffers. After the
+existing range and permission checks, the buffered program path compares
+the requested words to the chip and omits the command if all match.
+Changed buffers keep their original geometry and readback verification.
+This does not authorize skipping an erase based on an FF read.
+
+The AMD bus model writes one changed byte at the end of the middle of
+three pages. It requires one buffered command, no commands on a repeat,
+and a verification failure if FF is then requested over programmed data.
+The live runs used the emulator and disposable flash copies. The
+measurements do not establish latency on a physical handset.
