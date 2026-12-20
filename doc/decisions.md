@@ -1477,8 +1477,8 @@ works with real stacks (the gap report), so these are the emulator's limits, not
   every four frames and FW89 does not (the network decodes FW89's FACCH); the status words' bit 1
   is taken as the CRC flag by inference.
 - **The test is the Osmocom network**, SieGSM's `test/emu/gsmnet_call.py`, alone in check.sh: the built-in
-  cell takes no calls. Its MSC releases a call to its own subscriber at once, so the test shows a
-  channel established and released within seconds, not a connected call.
+  cell takes no calls. A local MNCC endpoint answers 1001 after assignment. The test waits for
+  CONNECT ACK and active call state before hanging up. Two-handset tests cover speech.
 
 *Why:* layer 1 follows the stock where the stock is traced; a call's radio channel is the part
 every later feature (speech, handover, ciphering) stands on.

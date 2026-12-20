@@ -1,7 +1,14 @@
 # The paired network delivers one downlink per phone
 
-- Emulator: /workspace/pmb887x-emu-latest, commit 902ba35e62 (qemu f0a9edbadf, bsp cc9194c),
-  rechecked 2026-12-19: not rerun (needs the two-cell Osmocom network); can't tell.
+- Phones: EL71 and S75
+- Status: open. Source rechecked 2026-12-20 on pmb887x-emu dd0ab6e4fe
+  (QEMU 0831352cbc, BTS 721aa69). The neighbour test was not rerun.
+
+In `bts/trxmux/trxmux.py`, `attach` assigns a client one cell and
+`read_downlink` forwards each cell's bursts only to its client.
+In `qemu/hw/gsm/gsm-osmotrx.c`, `gsm_osmotrx_downlink_burst` rejects
+an ARFCN different from the configured downlink. The two phones can
+call through Osmocom, but neither receives both carriers for comparison.
 
 ## Reproduction
 

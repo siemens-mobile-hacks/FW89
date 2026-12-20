@@ -119,7 +119,8 @@ HAL_CFI_FN int hal_cfi_lock(const struct hal_cfi_chip *chip, uint32_t addr);
 
 /*
  * Programs len bytes from src at addr (both even) with buffered programs that never cross a
- * write-buffer boundary, then compares the result. src may be anywhere except this chip.
+ * write-buffer boundary. A buffer that already matches is skipped. Changed buffers are
+ * compared after programming. src may be anywhere except this chip.
  */
 HAL_CFI_FN int hal_cfi_program(
         const struct hal_cfi_chip *chip, uint32_t addr, const void *src, size_t len);

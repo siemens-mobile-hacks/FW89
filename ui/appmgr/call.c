@@ -136,11 +136,12 @@ static void call_refresh(void) {
 
 	if (!call_s->obj)
 		return;
-	lv_label_set_text(call_w.state, state_text());
-	lv_label_set_text(call_w.number, number_text());
-	lv_label_set_text(call_w.cause, cause_text());
+	ui_label_update(call_w.state, state_text());
+	ui_label_update(call_w.number, number_text());
+	ui_label_update(call_w.cause, cause_text());
 	time_text(buf, sizeof(buf));
-	lv_label_set_text(call_w.time, buf);
+	ui_label_update(call_w.time, buf);
+	call_w.last_s = call_ms() / 1000;
 	ui_changed();
 }
 
@@ -166,8 +167,7 @@ static void call_body(fw89_screen *s, lv_obj_t *body) {
 	call_w.last_s = call_ms() / 1000;
 }
 
-static void call_build(fw89_screen *s) {
-	s->body = UI_BODY_CUSTOM;
+static void call_softkeys(fw89_screen *s) {
 	if (call_incoming())
 		fw89_softkeys(s, ui_tr("ui.call_answer"), FW89_ICON_CHECK | FW89_ICON_FILL,
 		        ui_tr("ui.call_reject"));
@@ -182,6 +182,11 @@ static void call_build(fw89_screen *s) {
 		        "ui.call_resume"), FW89_ICON_X, ui_tr("ui.call_end"));
 	else
 		fw89_softkeys(s, NULL, FW89_ICON_X, ui_tr("ui.call_end"));
+}
+
+static void call_build(fw89_screen *s) {
+	s->body = UI_BODY_CUSTOM;
+	call_softkeys(s);
 }
 
 /* A call that is over does not lead back into the dialler with its number. */
@@ -554,10 +559,9 @@ void ui_call_state(const struct fw89_call *c) {
 		}
 	}
 	if (ui_call_shown) {
-		if (before == c->state)
-			call_refresh();
-		else
-			ui_rebuild_all();
+		if (before != c->state && call_s->obj)
+			call_softkeys(call_s);
+		call_refresh();
 	} else {
 		ui_call_shown = true;
 		ui_show_front();
@@ -582,7 +586,7 @@ uint32_t ui_call_tick(void) {
 		return next;
 	call_w.last_s = s;
 	time_text(buf, sizeof(buf));
-	lv_label_set_text(call_w.time, buf);
+	ui_label_update(call_w.time, buf);
 	ui_changed();
 	return next;
 }
@@ -603,7 +607,7 @@ int ui_call_status_set(const char *k, const char *v) {
 		ui_call.frozen = true;
 		ui_call.frozen_ms = (uint32_t)ms;
 		if (ui_call_shown)
-			ui_rebuild_all();
+			call_refresh();
 		return true;
 	}
 
@@ -626,13 +630,15 @@ int ui_call_status_set(const char *k, const char *v) {
 			return false;
 		snprintf(ui_call.st.number, sizeof(ui_call.st.number), "%s", v);
 		if (ui_call_shown)
-			ui_rebuild_all();
+			call_refresh();
 		return true;
 	}
 	if (!strcmp(k, "cause")) {
 		char *end;
 
 		ui_call.st.cause = (uint8_t)strtoul(v, &end, 10);
+		if (ui_call_shown && call_over())
+			call_refresh();
 		return *end == '\0';
 	}
 	return false;

@@ -942,8 +942,18 @@ It uses that location's network identity even if cell selection clears
 its current cell. Limited service, PIN and SIM checks still apply.
 This lets the SMS service request a second MM connection during speech.
 
+After the initial report, L1 signals each complete TCH measurement
+period to layer23 at the RXQUAL boundary, every 104 frames (480 ms).
+This leaves eleven frames before the next SACCH write. The event carries
+the channel number so RR can discard it after release or a channel change.
+RR refreshes the measurements on its own thread and restarts the existing
+one-second timer as a fallback. SDCCH keeps its timer. See
+[gsm-l1-dsp.md](hw/gsm-l1-dsp.md) facts 36 and 57.
+
 SACCH keeps a second block when layer23 supplies SAPI 3 signalling
-behind a queued measurement report. Before a TCH/F block enters the
+behind a queued measurement report. A newer report replaces an unsent
+one. Signalling may displace a queued report. Neither operation changes
+a block already written to the DSP. Before a TCH/F block enters the
 DSP, the driver writes the applied power level and timing advance to
 its [two-byte header](hw/gsm-call.md#traffic-channel-sacch-header-and-sapi-3).
 The host test exercises both writes 104 frames apart with different

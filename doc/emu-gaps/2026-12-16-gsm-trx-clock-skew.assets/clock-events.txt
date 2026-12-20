@@ -1,0 +1,39 @@
+[call13 logs/bts0.log]
+<0006> scheduler_trx.c:602 Stale CLCK.ind: fn=3217 is 277323 us behind
+<0001> bts_shutdown_fsm.c:268 BTS_SHUTDOWN(bts0){NONE}: Shutting down BTS, exit 1, reason: TRX clock skew too high
+[gsm-next-call13.serial]
+telephony: call outgoing dialing 1001
+telephony: tch tn 2 tsc 0 tch_mode 1
+telephony: call outgoing alerting 1001
+telephony: tch dl facch fn 3179 crc 0: 03 24 09 83 07 2b
+telephony: call outgoing active 1001
+telephony: tch dl sacch fn 3236 crc 1: 00 00 00 00 00 00
+
+[pair14 logs/bts0.log]
+<0006> scheduler_trx.c:602 Stale CLCK.ind: fn=12443 is 289306 us behind
+<0001> bts_shutdown_fsm.c:268 BTS_SHUTDOWN(bts0){NONE}: Shutting down BTS, exit 1, reason: TRX clock skew too high
+[gsm-next-pair14-el71.serial]
+telephony: call outgoing dialing 1001
+telephony: tch tn 2 tsc 0 tch_mode 1
+telephony: call outgoing alerting 1001
+telephony: tch dl facch fn 12604 crc 0: 03 22 1d 83 07 4c
+telephony: call outgoing active 1001
+telephony: call ended (cause 47) 1001
+telephony: tch periods=7 quality=99 first_bad=12621 errors=68 last_bad=12630
+telephony: tch end facch=9/9 sacch=7/6 bad=3 ta=0 fn=12013
+[gsm-next-pair14-s75.serial]
+telephony: call incoming incoming 1000
+telephony: tch tn 2 tsc 0 tch_mode 1
+telephony: tch periods=31 quality=119 first_bad=12435 errors=71 last_bad=15715
+telephony: tch end facch=18/2 sacch=32/0 bad=746 ta=0 fn=12319
+telephony: call ended (cause 16) 1000
+
+[release2 logs/bts0.log]
+<0006> scheduler_trx.c:602 Stale CLCK.ind: fn=3827 is 243461 us behind
+<0001> bts_shutdown_fsm.c:268 BTS_SHUTDOWN(bts0){NONE}: Shutting down BTS, exit 1, reason: TRX clock skew too high
+[gsm-next-release2-el71.serial]
+telephony: call outgoing dialing 1001
+telephony: tch tn 2 tsc 0 tch_mode 1
+telephony: tch dl facch fn 5809 crc 0: 03 20 19 83 2d 08
+telephony: call ended (cause 27) 1001
+[gsm-next-release2-s75.serial]

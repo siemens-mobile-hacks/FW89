@@ -743,6 +743,11 @@ HAL_RAMFUNC static int program_chunk(
 	uint32_t words = len / 2;
 	uint16_t sr = 0;
 
+	/* Empty SMS.dat slots and other FF padding can fill whole buffers.
+	 * Only omit a program if every word already has the requested value. */
+	if (!verify(addr, src, words))
+		return 0;
+
 	busy_begin();
 	if (amd(chip)) {
 		uint32_t start, size;
