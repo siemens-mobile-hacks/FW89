@@ -166,3 +166,53 @@ The capture measures header contents. It cannot establish radiated
 power, ramp shape or gain accuracy. Compare with the [earlier stock
 and FW89 runs](gsm-osmocom-comparison.md). The earlier two empty
 blocks did not recur here. The two-cell call remains unverified.
+
+## Osmocom retest after merging FW89 5b62c9f3
+
+FW89 bfa6c08f contains the tested code. SieGSM eb6ddab includes main's
+241916d sleep changes. The ARM images were built at the 55528a1 pin.
+The only changes from 55528a1 to eb6ddab are two Python test files.
+The guest used the default 902ba35e62 emulator, patched SGSN and a
+guest-local tmpfs for the disposable build/run directory. Osmocom kept
+its regular build/gsmnet directory. No BTS timeout or acceptance limits
+changed. The following commands ran sequentially.
+
+```sh
+python3 third_party/siegsm/test/emu/gsmnet_sms.py --no-build --name gsm-next-sms9
+python3 third_party/siegsm/test/emu/gsmnet_call.py --no-build --name gsm-next-call7
+python3 third_party/siegsm/test/emu/gsmnet_pair.py --no-build --name gsm-next-pair4 --dtmf reject
+```
+
+* **sms9 passed.** EL71 sent `Hello^[]{}~` to S75 and S75 replied
+  `Привет`. Both database rows had sent timestamps. Uplink RP-ACKs
+  occurred at FN 12430 on 517 and 14317 on 512. The test booted both
+  phones with their saved flashes and checked both inboxes and Sent.
+  There were seven and five clock-skew shutdowns. The first row had
+  three delivery attempts. S75 displayed incoming ID 1 during the
+  exchange and incoming ID 2 after reboot, with outgoing ID 3.
+  The repeated deliveries had different service-centre timestamps.
+  The test does not establish exactly-once delivery. Discarding text
+  solely on a sender and body match could lose an intentional repeat.
+* **call7 passed.** EL71 reached active state and CONNECT ACK,
+  cleared with cause 16 and returned to service. The DSP counted
+  FACCH 11/11, SACCH 4/3 and zero bad blocks. The one skew shutdown
+  at FN 2606 preceded assignment. This is a one-handset signalling test.
+* **pair4 failed.** Both phones registered. EL71 dialled but S75 did
+  not ring. See [remaining failures](../emu-gaps/2026-12-16-gsm-trx-clock-skew.md#retest-with-the-lapd-receive-fix).
+
+The [SMS store notes](../sms-dat.md#interruption-during-a-segmented-delivery)
+describe the LAPD regression, release race and buffered flash change.
+Before the flash change, one pair of SMS requests in sms3 was observed
+1.06 s apart. In sms5 the intervals were about 0.28 and 0.26 s. These
+are samples of serial output under different loads. Only the bus-model
+test isolates the reduction in program commands.
+
+Other runs are retained with the captures. Call5 passed on the prior
+35599c2 image with zero bad blocks. Sms2 timed out on a valid direct
+return to idle and the database still showed an unacknowledged message.
+Sms3 included RP-ERROR 96. Sms4 got network cause 38. Sms5 reached
+RP-ACK on retry but the reverse send failed with error 21. In sms6
+the first sender lost SAPI 3. Sms7 failed before launch because the
+supervisor recreates its run directory, which was a mount point in
+that experiment. Sms8 was interrupted. These runs are excluded from
+the successful results.

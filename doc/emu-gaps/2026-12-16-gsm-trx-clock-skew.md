@@ -309,3 +309,25 @@ Capture GSMTAP on loopback UDP port 4729 and keep both BTS logs.
   289733 us behind) preceded the next scheduled uplink blocks at 9064
   and 14470. Neither delivery produced a decoded uplink CP-ACK or
   RP-ACK. The MSC retained SMS 1 with a null sent field.
+
+## Retest with the LAPD receive fix
+
+Use the [same images and standalone commands](../research/gsm-microsandbox.md#osmocom-retest-after-merging-fw89-5b62c9f3).
+The emulator and BSP have no local changes. A clean one-cell call and
+bidirectional SMS are possible in this guest. Clock loss is intermittent.
+
+* In call6 the MSC reported assignment complete and EL71 received
+  FACCH UA at FN 3448. The BTS reported a stale clock at FN 3507,
+  337368 us behind. The phone reported a bad SACCH at FN 3548.
+  CONNECT ACK and normal teardown were missing. Call7 passed.
+* In pair3 EL71 ended with cause 18 and in pair4 with cause 16.
+  Neither S75 log reached incoming call state. The cells recorded
+  five and four skew shutdowns in pair3 and two each in pair4.
+  The latter included stale clocks at 3479 on the caller's ARFCN
+  517 and 3807 on the receiver's ARFCN 512. These counts do not
+  isolate a cause for the failed calls.
+* A separate voice1 probe required Activate PDP Context Accept on both
+  phones before calling. S75 received it. EL71 retried after T3380
+  and timed out in the 160-second observation window. The wrapper
+  received SIGTERM but the isolated runner recorded the failure.
+  No call was placed. This does not test speech during data service.
