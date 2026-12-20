@@ -96,8 +96,9 @@ an outgoing PAN or turning Bluetooth off clears that preference and keeps the bo
   held controls.
 * **Headphones** makes FW89 initiate A2DP to the chosen sink. Put the
   headset in pairing mode first. FW89 prefers compatible AAC-LC and keeps
-  an SBC fallback. For **PC audio**, have the computer initiate configuration,
-  open and start instead. Once connected start playback in Music. Supported settings
+  an SBC fallback. For **PC audio**, have the computer configure and open
+  the stream. FW89 requests Start once the media channel is ready. It also
+  accepts Start from the computer. Once connected start playback in Music. Supported settings
   are 44.1 or 48 kHz stereo, SBC (16 blocks, 8 subbands, loudness, stereo or
   joint stereo, bitpool 2–53) or MPEG-2 AAC-LC (64–131 kb/s). Stop the track
   before switching routes. Remote media controls, calls and MIDI are outside
@@ -135,6 +136,49 @@ hyphens. With the BlueDevil module loaded in kded6, use
 `kioclient ls obexftp://00-aa-01-01-00-42/Data/` and
 `kioclient copy obexftp://00-aa-01-01-00-42/Data/known.txt file:///home/test/copied.txt`.
 Check the command's exit status and compare the downloaded bytes.
+
+If the copy appears stuck, monitor the user session with
+`gdbus monitor --session --dest org.bluez.obex` before starting the copy.
+Follow the transfer object for the destination filename. A headless
+BlueDevil 6.6.7 run with BlueZ 5.85 copied 22 bytes correctly but
+`kioclient` was still waiting after the transfer object disappeared.
+BlueZ reported the size, transferred byte count and `complete` status in
+one PropertiesChanged signal. A 64 KiB copy exited normally. Use
+`obexctl` to check the same file independently.
+
+## Linux network, gamepad and audio
+
+Select the intended mode on the phone before connecting. With a saved
+bond on both sides, leave the PIN field blank and press Center. Check
+`bluetoothctl info 00:AA:01:01:00:42` for **Bonded: yes**. For Linux
+BlueZ 5.85 use the full service UUID in the interactive bluetoothctl
+prompt. Replace the example address with the phone's address.
+
+| Phone mode | bluetoothctl command |
+| --- | --- |
+| Local PC network or Internet via PC | `connect 00:AA:01:01:00:42 00001116-0000-1000-8000-00805f9b34fb` |
+| Gamepad | `connect 00:AA:01:01:00:42 00001124-0000-1000-8000-00805f9b34fb` |
+| PC audio | `connect 00:AA:01:01:00:42 0000110a-0000-1000-8000-00805f9b34fb` |
+
+The PC can cache services from an earlier mode. A generic connect may
+then try the wrong one. Use `sdptool browse 00:AA:01:01:00:42` to see
+the current record. For PAN, if Network1 is registered and bluetoothctl
+reports busy after disconnect, check the interface state before retrying.
+On an isolated guest with adapter hci0 and no network manager, this
+request returned `bnep0`.
+
+```sh
+gdbus call --system --dest org.bluez \
+  --object-path /org/bluez/hci0/dev_00_AA_01_01_00_42 \
+  --method org.bluez.Network1.Connect nap
+```
+
+Request DHCP on the new interface without replacing the PC's default
+route. See [PAN and SSH](pan-ssh.md). For Gamepad, open the Gamepad row
+on the phone, then use `evtest` on the FW89 input device. Check that
+opening Running apps releases a held button. For PC audio, select an
+output on the PC before connecting. Check `wpctl status` for the phone
+stream and its output. The sink can suspend if no output is available.
 
 ## Emulator checks
 

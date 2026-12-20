@@ -1,4 +1,59 @@
-# FW89 Bluetooth VM handoff
+# FW89 Bluetooth VM test record
+
+## Linux profile results
+
+The latest EL71 rerun used upstream master `dd0ab6e4fe`, BSP
+`911eaba592` and QEMU `0831352cbc`. Relative to the Linux guest run
+on `f279b37cfa`, only the emergency startup keys in the ELKA board
+file changed. The launcher and QEMU were identical. The private build
+at the default path used the updated board tree. Discovery, wrong PIN,
+retry, PAN DNS/HTTP, disconnect, power-off, local DHCP and two successive
+interactive SSH logins passed on the updated revision. Gamepad release
+on entering the switcher and headset SBC fallback also passed.
+
+The native results below use the Linux guest described in the FTP section.
+See [Linux profiles](doc/bluetooth.md#linux-network-gamepad-and-audio)
+for connection commands. The devices used a private virtual radio.
+
+* **Bonds**. Join network from FW89 to a BlueZ NAP with a DHCP server
+  on its bridge. Linux reported Bonded yes. Booting a copy of the saved
+  data with the updated firmware restored the connection and obtained
+  another lease without a new PIN request. Enable `emu.py start --rw`
+  on the disposable image and reuse the run directory's `flash.bin`
+  after stop. Forget on FW89 and remove in BlueZ cleared both records.
+  The phone still required a new PIN after reboot.
+* **PAN**. With Linux as NAP, FW89 obtained 192.168.71.4. With FW89 as
+  NAP, Linux obtained 192.168.89.2 via DHCP and pinged 192.168.89.1 in
+  both modes. Local mode left routes and DNS alone. Internet via PC set
+  both via .2. The guest answered DNS for fw89.test and served a 72-byte
+  page on 192.0.2.1. FW89 loaded it with HTTP 200 and restored the prior
+  routes and DNS on disconnect. No public uplink or NAT was used.
+* **SSH**. OpenSSH reached NSH using a phone-generated password. Show,
+  Hide and rotation worked. Stopping with an active shell and restarting
+  exposed two crashes. Dropbear now exits its socket wait before teardown
+  and clears stale options before reloading host keys. Key-only mode
+  persisted, declined password login and accepted a dedicated ECDSA
+  P-256 key. Disconnecting PAN stopped the phone's server and removed
+  the interface. A client can still wait for its own TCP timeout. The
+  private radio restart test uses a client reset after server close.
+  An orderly simulated FIN exchange left the port busy on immediate
+  rebind. The native Linux restart succeeded.
+* **Gamepad**. Linux evtest received axis and button presses, holds and
+  releases. Opening Running apps with button 2 held originally left it
+  pressed. After the fix evtest received BTN_EAST value 0. Disconnect
+  removed the input device.
+* **Audio**. PipeWire 1.6.2 and WirePlumber 0.5.13 routed the phone's
+  SBC stream to a virtual speaker in both connection directions. A
+  monitor capture of a 440 Hz tone showed about 442 positive crossings
+  per second in steady intervals, silence during pause and output after
+  resume. Other intervals had dropouts and FW89 reported decoder
+  overload. The private peer decoded 440 Hz for both SBC and AAC in
+  each direction. Native AAC and sustained glitch-free playback remain
+  unverified. The headless guest's bluetoothd exited during some profile
+  transitions. A fresh daemon with the same bond allowed the next test.
+
+The explicit desktop pairing issue below remains open. No physical
+headset, handset, Android tether or full graphical KDE session was tested.
 
 ## Native FTP update
 
@@ -33,11 +88,12 @@ phone emulator. No physical adapter was used.
 * Disconnect obexctl and authorize the PC again on FW89 before using
   KDE. BlueDevil 6.6.7 with kioclient 6.6.4 browsed the folder and copied
   64 KiB byte for byte with exit status 0. A 22-byte copy matched on disk
-  but the client was still waiting after 12 seconds. Investigate KIO
-  transfer completion on a full desktop. The GUI remains untested.
-* The virtual controller reported a nonpersistent Linux key. Verify
-  explicit pairing, reboot persistence and forgetting on a second setup.
-  The PAN, SSH, audio and HID desktop follow-ups below remain open.
+  but the client was still waiting after 12 seconds. On repeat, BlueZ
+  reported all 22 bytes transferred and complete in one D-Bus signal,
+  then removed the object. The bytes matched and kioclient still needed
+  a timeout. The full graphical desktop remains untested.
+* Pairing through FTP produced a nonpersistent Linux key. The storage
+  result differed when FW89 initiated PAN as described above.
 
 One 64 KiB PUT and GET per rate on `f279b37cfa`, measured in the guest
 from submitting each obexctl command to seeing transfer completion, took
