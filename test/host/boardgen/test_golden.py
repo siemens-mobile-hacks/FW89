@@ -229,9 +229,9 @@ class Golden(unittest.TestCase):
             _, _, header = bsp_gpios(bsp_name)
             d = self.dumps[board]
             driver = EXPECTED[board]['panel'][0]
-            self.assertIn(f'BOARD_HAS_LCD0_{driver.upper()}', header)
+            self.assertIn(f'BOARD_LCD0_TYPE_{driver.upper()}', header)
             self.assertEqual(d['panel'], [overlay.PANELS[driver], *EXPECTED[board]['panel'][1:]])
-            self.assertEqual(d['card'], int('BOARD_HAS_SD_SLOT_SD_SLOT' in header and
+            self.assertEqual(d['card'], int('BOARD_SD_SLOT_TYPE_SD_SLOT' in header and
                                             EXPECTED[board]['card'] is not None))
             self.assertIn('PMB8876', header)
 

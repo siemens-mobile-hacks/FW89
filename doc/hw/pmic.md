@@ -107,6 +107,13 @@ fact 63, [gsm-l1-rf.md](gsm-l1-rf.md) facts 2–3, [clocks.md](clocks.md) fact 1
 backlight timed out; 2026-12-11) and, for RAM boot, from the code (`hal/pmic_audio`). Loads from
 the schematic ([board-el71.md](board-el71.md)).
 
+The names here are the bsp's before commit `dcbb44a`. Since then (FW89 follows it from
+2026-12-19) RF_ENABLE (0x08) is SUPPLY_ENABLE_3, SUPPLY_CONTROL_1 (0x09) SUPPLY_VOLTAGE_1,
+SUPPLY_MODE (0x0A) SUPPLY_VOLTAGE_2, whose bits 1 and 2 (the old VAUDREGA/B modes) are the SIM
+regulators' voltages VSIMREGA/B, and RF_VOLTAGE (0x0B) SUPPLY_VOLTAGE_3; in SUPPLY_ENABLE_1 bit 4,
+which FW89 switches for the SIM (doc/hw/sim.md fact 1), is VSIMREGA_EN, and VAUDREGA_EN is bit 6.
+Values and FW89's writes are unchanged.
+
 | What | Feeds | Stock idle | FW89 idle | Note |
 |---|---|---|---|---|
 | SUPPLY_ENABLE_1 (0x06) | VREG1 2.9 V, VSIM A/B, VAUDREGA (headset amp) | 0x1D | RAM boot 0x1D; flashed 0x3F | flashed builds add audio by read-modify-write from the reset value 0x2F, keeping VREG2B and VAUDREGB on; both have no load (board-el71.md fact 65) |

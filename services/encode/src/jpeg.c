@@ -1,8 +1,8 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * A baseline JPEG encoder: JFIF, 4:2:0, the example tables of ITU-T T.81
- * Annex K scaled by the IJG quality formula, a fixed-point AAN forward DCT whose output scale is
- * folded into the quantizer, and 16-row strips read from the picture source.
+ * A baseline JPEG encoder: JFIF (with an Exif segment if asked, exif.c), 4:2:0, the example tables
+ * of ITU-T T.81 Annex K scaled by the IJG quality formula, a fixed-point AAN forward DCT whose
+ * output scale is folded into the quantizer, and 16-row strips read from the picture source.
  */
 #include <errno.h>
 #include <string.h>
@@ -186,9 +186,14 @@ static void block(struct state *s, const uint8_t *p, unsigned stride, int c) {
 		emit(s, &s->ac_huff[t], 0);
 }
 
-static void headers(struct state *s, unsigned w, unsigned h) {
+/* SOI, the Exif APP1 (s->out holds it, after SOI), then JFIF's APP0: Exif readers find their
+   segment first, and JFIF readers find APP0 among the application segments. */
+static void headers(struct state *s, unsigned w, unsigned h, size_t exif) {
 	static const uint8_t jfif[] = {
-	        0xff, 0xd8, 0xff, 0xe0, 0, 16, 'J', 'F', 'I', 'F', 0, 1, 1, 0, 0, 1, 0, 1, 0, 0};
+	        0xff, 0xe0, 0, 16, 'J', 'F', 'I', 'F', 0, 1, 1, 0, 0, 1, 0, 1, 0, 0};
+	s->out[0] = 0xff;
+	s->out[1] = 0xd8;
+	s->used = 2 + (unsigned)exif;
 	for (size_t i = 0; i < sizeof(jfif); i++)
 		put(s, jfif[i]);
 	put16(s, 0xffdb);
@@ -235,16 +240,25 @@ size_t enc_jpeg_work(const struct enc_picture *im) {
 
 int enc_jpeg(
         const struct enc_picture *im, unsigned quality, enc_write_fn write, void *ctx, void *work) {
+	return enc_jpeg_exif(im, quality, NULL, write, ctx, work);
+}
+
+int enc_jpeg_exif(const struct enc_picture *im, unsigned quality, const struct enc_exif *exif,
+        enc_write_fn write, void *ctx, void *work) {
+	_Static_assert(ENC_EXIF_MAX + 2 + 20 <= sizeof(((struct state *)0)->out), "Exif buffer");
 	if (!im->width || !im->height || im->width % 2 || im->height % 2)
 		return -EINVAL;
 	struct state *s = (struct state *)(((uintptr_t)work + 7) & ~(uintptr_t)7);
 	memset(s, 0, sizeof(*s));
+	size_t app1 = exif ? enc_exif(exif, im->width, im->height, s->out + 2, ENC_EXIF_MAX) : 0;
+	if (exif && !app1)
+		return -EINVAL;
 	s->write = write;
 	s->ctx = ctx;
 	tables(s, quality);
 	unsigned w = im->width, h = im->height, pw = padded(w);
 	uint8_t *ys = (uint8_t *)(s + 1), *cbs = ys + 16 * pw, *crs = cbs + 8 * (pw / 2);
-	headers(s, w, h);
+	headers(s, w, h, app1);
 	for (unsigned top = 0; top < h; top += 16) {
 		for (unsigned k = 0; k < 8; k++) {
 			uint8_t *y0 = ys + 2 * k * pw, *y1 = y0 + pw;

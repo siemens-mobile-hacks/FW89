@@ -33,6 +33,31 @@ size_t enc_jpeg_work(const struct enc_picture *im);
 int enc_jpeg(
         const struct enc_picture *im, unsigned quality, enc_write_fn write, void *ctx, void *work);
 
+/* --- Exif ----------------------------------------------------------------------------------- */
+
+/* What a still's Exif says besides its size. A NULL or empty string, year 0 (date unknown) or
+   has_offset false leaves the field out. */
+struct enc_exif {
+	const char *make, *model, *software;
+	uint16_t year;
+	uint8_t month, day, hour, minute, second; /* local time */
+	bool has_offset;
+	int16_t offset_min; /* local time minus UTC */
+};
+
+#define ENC_EXIF_MAX 512 /* the APP1 segment with strings of up to 40 characters each */
+
+/* The APP1 Exif segment (marker included) of a width x height picture: IFD0 with Make, Model,
+   Orientation 1, the resolution, Software and DateTime; the Exif IFD with the versions, the
+   dates, OffsetTime*, ColorSpace sRGB and PixelX/YDimension. No thumbnail, no GPS. Returns its
+   length, or 0 when it doesn't fit in cap. */
+size_t enc_exif(
+        const struct enc_exif *e, unsigned width, unsigned height, uint8_t *out, size_t cap);
+/* enc_jpeg with exif (if not NULL) as an APP1 segment right after SOI, before the JFIF APP0.
+   work as enc_jpeg_work. -EINVAL if the segment doesn't fit in ENC_EXIF_MAX. */
+int enc_jpeg_exif(const struct enc_picture *im, unsigned quality, const struct enc_exif *exif,
+        enc_write_fn write, void *ctx, void *work);
+
 /* --- BMP ------------------------------------------------------------------------------------ */
 
 #define ENC_BMP_HEADER 54

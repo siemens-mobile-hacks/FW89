@@ -45,16 +45,16 @@ HALTEST_SUITE(pmic) {
 	tap_eq_u32("the type's values", (uint32_t)(uintptr_t)hal_pmic_stock_for(type),
 	        (uint32_t)(uintptr_t)stock);
 	tap_eq_u32("radio rails on", 0, (uint32_t)hal_pmic_rf_supplies_on());
-	hal_pmic_read(D1094XX_RF_VOLTAGE, &v);
+	hal_pmic_read(D1094XX_SUPPLY_VOLTAGE_3, &v);
 	tap_eq_u32("RF_VOLTAGE the type's", stock->rf_voltage[1], v);
-	hal_pmic_read(D1094XX_RF_ENABLE, &v);
+	hal_pmic_read(D1094XX_SUPPLY_ENABLE_3, &v);
 	tap_eq_u32("RF_ENABLE VRF1 and VRF2", 0x03, v);
 	uint8_t before = 0;
 	int ret = hal_pmic_supply_control_init(&before);
 	tap_eq_u32("SUPPLY_CONTROL_1 as the stock", stock->supply_control_set ? 0 : (uint32_t)-ENOTSUP,
 	        (uint32_t)ret);
 	if (ret == 0) {
-		hal_pmic_read(D1094XX_SUPPLY_CONTROL_1, &v);
+		hal_pmic_read(D1094XX_SUPPLY_VOLTAGE_1, &v);
 		tap_eq_u32("SUPPLY_CONTROL_1 the type's", stock->supply_control, v);
 	}
 

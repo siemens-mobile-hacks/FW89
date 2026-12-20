@@ -12,6 +12,7 @@ add_library(fw89_encode STATIC
 	src/avi.c
 	src/bmp.c
 	src/dct.c
+	src/exif.c
 	src/h264.c
 	src/ima.c
 	src/jpeg.c

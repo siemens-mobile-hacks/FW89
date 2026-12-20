@@ -231,7 +231,9 @@ photo or the recording.
 
 On the S75, Camera opens from key 4 or the camera key. Capture is unavailable
 until FW89 supports the W2182 camera bridge. Quality, File format and Save location can be saved
-now. The S68 has no camera and leaves this position empty.
+now. The S68 has no camera and leaves this position empty. On the EL71 and E71 a JPEG photo
+records in its Exif the phone ("Siemens EL71"), FW89's version and when it was taken, in the
+phone's time zone (D138); a BMP records nothing.
 
 ### Speed dial
 

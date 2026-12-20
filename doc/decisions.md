@@ -5279,6 +5279,8 @@ display bridges and cannot use the direct CIF driver. See [camera hardware](hw/c
 
 Amended by D138 (2026-12-19): the buffer is not planar. The CIF writes the stock's format 2, 4:2:0 multiplexed by row pairs, and FW89 decodes it in software, full range, Cr first only for the OV9655. Stills no longer share the preview's buffer: each size has a buffer of its own while it is taken, and photos are JPEG at the size chosen in Settings. The driver moved to `third_party/siecamera`.
 
+Amended 2026-12-19 (the owner, with D138's amendment of that date): format 2 carries 8 Cb and 8 Cr per 16 pixels, not alternating 16-byte planes; the stripes of the first 1280 × 1024 stills came from reading it the other way. JPEG stills have Exif.
+
 ## D136. Flash map 5: no stock or crashlog region, one apps run per phone (amends D101, D111, D114, D124)
 
 *2026-12-19, owner: "Do it. Forget migration, we'll just reflash everything." Not yet on hardware.*
@@ -5456,6 +5458,11 @@ The stock's 160 × 120 is not offered (the owner, 2026-12-19). The preview stays
 **Debug.** `fw89 camera-dump [SIZE]` writes one raw frame with the CIF's and the sensor's registers (siecamera's SCAMRAW1) to /card/fw89var/camera, and `fw89 camera-bench` times every size's encode from a synthetic frame. siecamera's `tools/siecamera_raw.py` renders a dump, a raw file or an old FW89 BMP under every plausible format.
 
 *Amended 2026-12-19 (the owner: "siecamera should be limited to the driver, the codecs should be in fw89"):* siecamera keeps the CIF and sensor sessions, the geometry, the format-2 layout and its de-interleave into planar row pairs (`siecamera_image_pair`), the BGR preview rows and the raw dumps. The JPEG and BMP writers, the video encoders and the MP4 writer are FW89's, in `services/encode` (a library compiled as ARM code; a services library rather than lib/ because it also compiles minih264e, third-party code). The platform no longer encodes: `camera_picture` captures and lends the picture to a callback as row pairs, and the SDK's `fw89_camera_still` encodes it.
+
+*Amended 2026-12-19 (the owner: "Camera images look better but still have stripes now ... Also add EXIF to JPG"; "make sure we're using the registers from the latest pmb887x-dev bsp"):*
+
+- **Format, corrected.** Each 16-byte chroma burst is not one plane: per 16 pixels of a pair's second row the CIF writes 16 luma, then 8 Cb and 8 Cr. Reading a burst as 16 samples of one plane put Cb and Cr side by side in 16-column blocks, the green and magenta stripes of the 1280 × 1024 stills. The owner's pictures and the bsp's own CIF probes (`MBL420`, commit `dcbb44a`) agree ([camera hardware](hw/camera-stock.md), "What the CIF writes"). The MT9M111 sends Cb first (confirmed from the stills). siecamera's `siecamera_frame_pair` reads the corrected layout; the register values were right and are unchanged. siecamera names the CIF's registers as the bsp does (`src/cif_regs.h`), and the bsp submodule is at `dcbb44a`.
+- **Exif.** JPEG stills carry an APP1 Exif segment right after SOI, before the JFIF APP0 (Exif readers find it first; JFIF readers still find APP0): Make "Siemens", Model (the phone, "EL71"), Software "FW89 <version> <commit>", Orientation 1, 72 dpi, YCbCrPositioning centred, DateTime, DateTimeOriginal and DateTimeDigitized from the clock in the phone's time zone with OffsetTime, OffsetTimeOriginal and OffsetTimeDigitized from the time-zone setting, ExifVersion 0232, ComponentsConfiguration, FlashpixVersion, ColorSpace sRGB, PixelX/YDimension. The dates are left out while the clock is before 2001 (never set). No exposure, ISO, aperture or focal length (FW89 doesn't know them for these sensors), no GPS, no thumbnail. FW89's own writer (`services/encode/src/exif.c`, `enc_exif`, `enc_jpeg_exif`; `enc_jpeg` is unchanged and writes none) builds about 420 bytes in the encoder's output buffer, so no extra memory, in 90 µs on the emulated EL71 (`fw89 camera-bench still`; about 0.3-0.4 ms on the phone), against 180 ms for the smallest still's JPEG. BMPs carry no metadata.
 
 ## D139. Optional predictive input for prose
 

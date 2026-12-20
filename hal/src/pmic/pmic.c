@@ -76,10 +76,11 @@ int hal_pmic_inhibit_sim(void) {
 	return 0;
 }
 
-/* Called under lock. The BSP calls the SIM supply audio A (doc/hw/sim.md fact 1). */
+/* Called under lock. The SIM supply, bit 4 (doc/hw/sim.md fact 1; "audio A" in the bsp before
+ * dcbb44a). */
 static int write_locked(uint8_t reg, uint8_t value) {
 	if (sim_inhibited && reg == D1094XX_SUPPLY_ENABLE_1 &&
-	        (value & D1094XX_SUPPLY_ENABLE_1_VAUDREGA_EN))
+	        (value & D1094XX_SUPPLY_ENABLE_1_VSIMREGA_EN))
 		return -EPERM;
 	return hal_i2c_write_reg(PMIC, reg, value);
 }
@@ -168,17 +169,17 @@ int hal_pmic_supply_control_init(uint8_t *before) {
 
 	if (!stock->supply_control_set)
 		return -ENOTSUP;
-	int ret = hal_pmic_read(D1094XX_SUPPLY_CONTROL_1, before);
-	return ret < 0 ? ret : hal_pmic_write(D1094XX_SUPPLY_CONTROL_1, stock->supply_control);
+	int ret = hal_pmic_read(D1094XX_SUPPLY_VOLTAGE_1, before);
+	return ret < 0 ? ret : hal_pmic_write(D1094XX_SUPPLY_VOLTAGE_1, stock->supply_control);
 }
 
 int hal_pmic_rf_supplies_on(void) {
 	const struct fw89_board_pmic_stock *stock = hal_pmic_stock();
 	const uint8_t seq[][2] = {
-	        {D1094XX_RF_VOLTAGE, stock->rf_voltage[0]},
-	        {D1094XX_RF_ENABLE, D1094XX_RF_ENABLE_VRF1_EN},
-	        {D1094XX_RF_VOLTAGE, stock->rf_voltage[1]},
-	        {D1094XX_RF_ENABLE, D1094XX_RF_ENABLE_VRF1_EN | D1094XX_RF_ENABLE_VRF2_EN},
+	        {D1094XX_SUPPLY_VOLTAGE_3, stock->rf_voltage[0]},
+	        {D1094XX_SUPPLY_ENABLE_3, D1094XX_SUPPLY_ENABLE_3_VRF1_EN},
+	        {D1094XX_SUPPLY_VOLTAGE_3, stock->rf_voltage[1]},
+	        {D1094XX_SUPPLY_ENABLE_3, D1094XX_SUPPLY_ENABLE_3_VRF1_EN | D1094XX_SUPPLY_ENABLE_3_VRF2_EN},
 	};
 
 	return hal_pmic_write_seq(seq, sizeof(seq) / sizeof(seq[0]));
