@@ -98,6 +98,7 @@ enum hal_rf_tx_layout {
 	HAL_RF_TX_EL71,
 	HAL_RF_TX_S75,
 	HAL_RF_TX_E71,
+	HAL_RF_TX_S68, /* EL71 events, S68 MODU_INIT */
 };
 enum hal_rf_tx_layout hal_rf_tx_layout(void);
 #define HAL_RF_GAIN_RANGE(g) (((g) >> 6) & 3u)

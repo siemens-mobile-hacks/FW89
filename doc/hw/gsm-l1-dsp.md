@@ -43,7 +43,7 @@ Trace names are defined in [gsm-l1.md](gsm-l1.md#summary).
 | 14 | **Power monitors**: word 191 is the index of the next result slot. The ARM sets it to 4 for a scan frame, and the DSP writes results to words 192 + index onwards (196–199 for four monitors). After reading, the ARM writes the word back with bit 15 set (stock A0A7456A; FW89 writes 0xFFFF). During idle the neighbour monitors use words 192–194: EL71 `l1_read_and_mark_monitor` at A0B2074A reads at A0B20754 and writes the original word with bit 15 set at A0B20770. The return value preserves the high bit for an already marked word, maps 0xFF80 to zero and shifts a fresh sample right by two. A0B1DB2A (`l1_collect_three_monitor_results`) calls it for slots 0–2 and checks bit 15 through A0B20726 (`l1_monitor_result_is_fresh`) before conversion. A0B1D8B0 consumes all eight slots and calls A0B2072E (`l1_reset_monitor_index`) to zero word 191. A0B1D99A reads an individual slot and queries word 191 via A0B20738 (`l1_get_monitor_index`). FW89 averages only fresh positive idle samples. Value encoding: [gsm-l1-rf.md](gsm-l1-rf.md) fact 12. | el71, s75 | T-EL71-IDLE; gsm-sync | verified |
 | 15 | **Per-frame status block**: words 0x87–0xBE are copied from the DSP every frame in the TPU interrupt (`copy_from_gsm_ram` A0A766F4, LR A0984ED5). Word 0x8A is the received-burst level: 0xFF80 = invalid, otherwise value >> 2 keeping the sign: A0A75982 returns (v & 0x8000) | v >> 2 of the per-frame copy (0xA8EF4A22) and sets bit 15 of another word (0x62 past the address at A0A75BDC), not of 0x8A; corrected 2026-12-11, FW89 had read the earlier wording as 0x8A's own read mark and lost the negative levels. Word 0x90 is written by A0A75A26 with (value & 0x3FFF) + 0x4000. | el71 | T-EL71-IDLE (`tmp/ranges.py`) | verified |
 | 16 | **Downlink block**: word 0xDA holds the status. Bit 1 = bad block (CRC); the low nibble 4 or 8 is the block type, gated by COM_STATUS bit 5. The ARM rewrites the low nibble and keeps bits 7:4. Words 0xDB–0xE6 hold the decoded 23-byte block (12 words), read by A062C688 (LR A058C087). Word 0xD9 is read by A0A75AB2/A0A75ADA. | el71 | T-EL71-IDLE | verified |
-| 17 | **Uplink block**: words 0xCD–0xD8, 12 words (23 bytes), copied in by A058C087 before CCH_TX. **RACH**: at 8.0813 s, words 0xC8–0xCC are written by A0A74F44 (called from A0BAE8EC, LR A0BAE955): 0xCB = 0x000D, 0xCC = 0, 0xC9 = 0, 0xCA = 0, 0xC8 = 1. The caller's state picks 0xC8 = 1 or 2 and 0xC9 = 0, 1 or 2 (inference: burst type and the training sequence of the access burst), and 0xCB = the access byte. | el71 | T-EL71-IDLE; Ghidra A0BAE8EC | from stock code |
+| 17 | **Uplink block**: words 0xCD–0xD8, 12 words (23 bytes), copied in by A058C087 before CCH_TX. **RACH**: at 8.0813 s, words 0xC8–0xCC are written by A0A74F44 (called from A0BAE8EC, LR A0BAE955): 0xCB = 0x000D, 0xCC = 0, 0xC9 = 0, 0xCA = 0, 0xC8 = 1. For an eight-bit access, A0BAE92E–A0BAE950 loads the serving cell through A8EF4440 (literal A0BAE9E4), passes its byte +4 in r1, the low access byte in r0, type 1 in r2 and selector 0 in r3. A0A74F44 writes r0 to 0xCB, r1 to 0xCC, r3 to 0xC9, zero to 0xCA, then r2 to 0xC8. The other cases pass type 2 and selector 0, 1 or 2. The serving byte is the BSIC (see the nonzero-cell test below). Using 0xC9 for BSIC instead of 0xCC went unnoticed on the BSIC-zero test cell. | el71 | T-EL71-IDLE; Ghidra A0BAE8EC | from stock code |
 | 18 | Word 0x57A holds an optional signed 14-bit receiver gain reference. A0A75F66 writes 0x4000 on overflow when enabled. A0A75FB4 disables it with 0xC000 before IDLE. See gsm-l1-calibration.md facts 44–46 for the gain callback and selection. | el71 | T-EL71-IDLE and Ghidra A0B2318A, A0A75F66 | verified |
 | 19 | Words 0x57B–0x5DA are the audio player's PCM buffer (A06DFxxx), not layer 1. | el71 | T-EL71-IDLE | verified |
 | 20 | In the emulator, the FCCH frequency result varies between runs within about ±15 (EL71 7 and 15, S75 −15 and 10 at AFC 0x4800). So does the SCH equalizer position (EL71 22–36, S75 20). One FC_INIT and one SCH attempt suffice. The SCH is decoded 46 ms after the FCCH search starts. | el71, s75 | gsm-sync | verified |
@@ -268,3 +268,38 @@ S75 logged PDP Context Accept. The two-phase `selected2-packet` run
 never reached dynamic data on either phone. Both reported zero data
 candidates, and the two base stations logged 15 and 16 PC clock
 skew events respectively.
+
+## Eight-bit RACH on a cell with nonzero BSIC, 2026-12-20
+
+For fact 17, the EL71 v45 eight-bit case at A0BAE92E and the E71 v45
+case at A0BA0142 pass the same four values. The E71 call at A0BA0164
+goes to A0A6B198. Its stores at A0A6B1A2–A0A6B1AE match the EL71's
+A0A74F4E–A0A74F5A. The shared words, in write order, are as follows.
+
+| Word | Eight-bit access |
+| --- | --- |
+| 0xCB | request byte |
+| 0xCC | serving cell byte at offset 4, BSIC |
+| 0xC9 | sequence selector 0 |
+| 0xCA | 0 |
+| 0xC8 | request type 1, written last |
+
+The cell was an isolated OsmoBTS-TRX on DCS 512, with the default
+pmb887x-emu, trxmux and an OsmoMSC external call endpoint. FW89
+2329610d on EL71 registered with BSIC 0. With BSIC 47 it logged 19
+RACH confirmations, no circuit assignment and no access burst on
+the TRXD link. With the corrected layout the EL71 synchronized to
+BSIC 47, received grants matching the location update and outgoing
+call, and reached an active full-rate traffic channel. For each
+captured access burst, libosmocoding gsm0503_rach_decode_ber on the
+36 coded bits following the eight initial bits and 41 sync bits
+returned the requested byte with zero errors using BSIC 47. This
+also held for all 19 E71 bursts, including packet requests. The
+arrival time is a separate measurement.
+
+The original handset logs did not retain the decoded BSIC. They
+establish the absence of matching grants in the trace. The nonzero
+BSIC failure was reproduced independently. The new trace includes
+the serving BSIC and request references. The platform test exercises
+all 64 BSICs and 256 access bytes. The single-phone Osmocom call
+test requests BSIC 47 so that neither the NCC nor the BCC is zero.

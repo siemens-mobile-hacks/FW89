@@ -46,7 +46,7 @@ static void test_synthetic(void) {
 	for (unsigned int band = 0; band < 6u; band++) {
 		unsigned int pair = band < 3u ? band + 1u : 0u; /* w[2..3] is band 0's pair, w[0..1] the default */
 
-		l1_modu_params(b, band, false, params);
+		l1_modu_params(b, band, false, L1HW_RF_TX_EL71, params);
 		CHECK_INT((int16_t)params[0], w[2u * pair]);
 		CHECK_INT((int16_t)params[1], w[2u * pair + 1u]);
 		CHECK_INT(params[2], 220);
@@ -56,14 +56,28 @@ static void test_synthetic(void) {
 		CHECK_INT(params[6], 0);
 		CHECK_INT(params[7], 8);
 		CHECK_INT(params[8], 8);
-		l1_modu_params(b, band, true, params);
+		l1_modu_params(b, band, true, L1HW_RF_TX_EL71, params);
 		CHECK_INT(params[6], 1);
+		CHECK_INT((int16_t)params[0], w[2u * pair]);
+		for (unsigned int iq = 0; iq < 2; iq++) {
+			l1_modu_params(b, band, iq, L1HW_RF_TX_E71, params);
+			CHECK_INT(params[5], 24);
+			CHECK_INT(params[6], iq);
+			CHECK_INT(params[7], 8);
+			CHECK_INT(params[8], 10);
+			l1_modu_params(b, band, iq, L1HW_RF_TX_S75, params);
+			CHECK_INT(params[5], 21);
+			CHECK_INT(params[8], 10);
+			l1_modu_params(b, band, iq, L1HW_RF_TX_S68, params);
+			CHECK_INT(params[5], 21);
+			CHECK_INT(params[8], 10);
+		}
 		CHECK_INT((int16_t)params[0], w[2u * pair]);
 	}
 	/* signed offsets keep their sign through the negative range */
 	put16(b + 4, -32768);
 	put16(b + 6, 32767);
-	l1_modu_params(b, 0u, true, params);
+	l1_modu_params(b, 0u, true, L1HW_RF_TX_EL71, params);
 	CHECK_INT((int16_t)params[0], -32768);
 	CHECK_INT((int16_t)params[1], 32767);
 }
@@ -117,7 +131,10 @@ static void test_fullflash(void) {
 	CHECK_INT(l1_modu_check(&src), 0);
 	uint16_t params[L1_MODU_WORDS];
 
-	l1_modu_params(e.data, 0u, true, params);
+	bool s75 = fw89_board_is(FW89_PHONE_S75);
+	l1_modu_params(e.data, 0u, true, s75 ? L1HW_RF_TX_S75 : L1HW_RF_TX_EL71, params);
+	CHECK_INT(params[5], 21);
+	CHECK_INT(params[8], s75 ? 10 : 8);
 	CHECK(params[2] > 0 && params[2] <= 0x7FFF); /* the amplitudes: positive */
 	CHECK_INT(params[3], params[2]);            /* IAMP = QAMP */
 	CHECK_INT(e.data[20] | e.data[21] << 8, 0); /* GMSK_FREQ 0 */
