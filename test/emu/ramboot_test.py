@@ -376,9 +376,23 @@ def check_flash_ids(rundir, payload_kind, text, ffs, failures):
     chips = set()
     dyb = None
     allowed = set(s75_dyb_sectors(ffs)) if payload_kind == 'fw89' else set()
+    inside = (0, 0)
     with open(rundir / 'trace.log', errors='replace') as f:
         for line in f:
             if '[FLASH' not in line:
+                continue
+            # Most of a fill's trace: "<n> program word [k]: VALUE to OFFSET", FLASH_WRITE's
+            # plainest case, without its regex.
+            if '> program word [' in line:
+                tail = line.rstrip()
+                lo = int(tail[-8:], 16)
+                writes += 1
+                if not inside[0] <= lo < inside[1]:
+                    hit = next(((o, o + n) for _, o, n in ffs if o <= lo < o + n), None)
+                    if hit:
+                        inside = hit
+                    else:
+                        outside.append(f'{tail.split("> ", 1)[1][:-9]} {lo:08X}')
                 continue
             m = FLASH_MODEL.search(line)
             if m:
