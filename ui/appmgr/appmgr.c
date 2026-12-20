@@ -455,6 +455,9 @@ void ui_show_front(void) {
 }
 
 static bool new_front;
+/* The switcher covers an app without pausing it. Remember the physical
+ * presses sent to this screen so controls cannot stay down behind it. */
+static uint8_t pressed_role[FW89_KC_HASH + 1];
 
 bool ui_core_new_front(void) {
 	bool was = new_front;
@@ -468,6 +471,7 @@ static void show_front(void) {
 		screenshot_discard();
 	if (built == f && f->obj)
 		return;
+	memset(pressed_role, 0, sizeof(pressed_role));
 	if (built) {
 		if (built->app && built == built->app->top)
 			snapshot(built->app, built);
@@ -1357,6 +1361,13 @@ static void sw_redraw(void) {
 }
 
 static void sw_open_now(void) {
+	for (unsigned code = 0; code < sizeof(pressed_role); code++) {
+		if (!pressed_role[code])
+			continue;
+		struct fw89_key up = {.type = FW89_KEY_RELEASE, .code = code, .role = pressed_role[code] - 1};
+		pressed_role[code] = 0;
+		ui_screen_key(ui_front(), &up);
+	}
 	struct fw89_app *run[APP_MAX + 1];
 	unsigned n = running(run);
 	fw89_screen *f = ui_front();
@@ -1700,6 +1711,8 @@ static void dispatch(const struct fw89_key *k) {
 			return;
 		}
 	}
+	if (k->type == FW89_KEY_PRESS && k->code < sizeof(pressed_role))
+		pressed_role[k->code] = k->role + 1;
 	ui_screen_key(ui_front(), k);
 	show_front();
 }
@@ -1740,6 +1753,9 @@ void ui_appmgr_key(const struct fw89_key *raw) {
 		}
 	}
 	dispatch(&k);
+	/* A deferred short press is dispatched on its physical release. */
+	if (raw->type == FW89_KEY_RELEASE && raw->code < sizeof(pressed_role))
+		pressed_role[raw->code] = 0;
 }
 
 /* --- Ticks, alerts, setup ------------------------------------------------------------------- */

@@ -71,7 +71,7 @@ static int o_start(void *ctx, unsigned int rate, unsigned int output, unsigned i
 
 static size_t o_block(void *ctx) {
 	(void)ctx;
-	return wireless ? 1024 : dsp_pcm_block_words();
+	return wireless ? bt_audio_block_words() : dsp_pcm_block_words();
 }
 
 static int o_write(void *ctx, const int16_t *s, size_t n) {

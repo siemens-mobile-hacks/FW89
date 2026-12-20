@@ -43,6 +43,26 @@ bluetoothctl use `scan bredr`, `scan off`, then `pair 00:AA:01:01:00:42`
 (substitute the address shown by FW89). Watch for the two events on
 the same handle before entering the PIN on Linux.
 
+## Legacy key type and storage
+
+There is a separate discrepancy in the same radio model with EL71 on
+`f279b37cfa`, QEMU `0831352cbc`. Start with a fresh virtual adapter and
+initiate FTP from Linux through `obexctl` instead of explicit pairing.
+Answer the PIN prompt. On Linux, btmon shows a PIN Code Request followed
+by a Link Key Notification of type 0x04 (unauthenticated combination key
+from P-192). A legacy PIN exchange should produce type 0x00 (combination
+key). In btvirt's `emulator/btdev.c`, `cmd_pin_code_reply_complete` calls
+`link_key_notify` for each end. `get_link_key_type` checks the reporting
+controller's simple pairing mode even for this PIN exchange.
+
+With BlueZ 5.85 the Linux management event had Store hint No for this
+FTP connection. `bluetoothctl info` showed Paired yes and Bonded no,
+then Paired no after disconnect. When the phone initiated Join network
+to a Linux NAP on a fresh adapter, the type was also 0x04 but the store
+hint was Yes and Linux retained the bond. Check Bonded on the PC before
+testing reconnect. The effect of the key type on storage has not been
+isolated. Neither trace establishes what a physical controller reports.
+
 ## Effect on FW89
 
 Explicit desktop pairing and persistence of its bond across reboots remain
