@@ -251,6 +251,25 @@ bool dsp_pcm_running(void);
 unsigned int dsp_pcm_step(void);
 
 /*
+ * The microphone (platform/dsp/mic.c): 8 kHz mono PCM in blocks of 20 ms from the stock's voice
+ * memo recorder (doc/hw/dsp-audio-el71.md facts 56-58). One user at a time (-EBUSY); the routing
+ * script's record request, so not during a call (-EBUSY). dsp_mic_read() waits up to timeout_ms
+ * for the next block: DSP_MIC_BLOCK samples (the count is returned) and the time (hal_time_us)
+ * the block was seen; -EIO after a DSP restart (D123), -ECANCELED once stopped. A block the
+ * reader is more than 20 ms late for is lost.
+ */
+#define DSP_MIC_RATE  8000u
+#define DSP_MIC_BLOCK 160u
+struct dsp_mic_stats {
+	uint32_t starts, blocks, timeouts;
+	uint32_t max_read_us; /* longest READ_DSP of a block */
+};
+int dsp_mic_start(void);
+int dsp_mic_read(int16_t *pcm, uint64_t *t_us, unsigned int timeout_ms);
+int dsp_mic_stop(void);
+void dsp_mic_get_stats(struct dsp_mic_stats *out);
+
+/*
  * MIDI on the DSP's wavetable synth, as the stock plays it (doc/hw/dsp-midi.md). The instrument
  * bank is in the flash: the stock firmware's when RAM-booted, found by content, or the stock
  * region's `midi-bank` entry. lib/midi turns files into frames; this sends them. MIDI and PCM

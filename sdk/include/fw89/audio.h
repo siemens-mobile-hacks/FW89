@@ -11,6 +11,7 @@
 #pragma once
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 #define FW89_VOLUME_MAX 15 /* the UI's volume steps (doc/ui/README.md, "Sound") */
@@ -70,3 +71,25 @@ unsigned fw89_audio_volume(void);
 int fw89_audio_set_eq(int eq);
 /* A system sound; mixed over playback. Sent without waiting for audiod: 0, or -ERANGE. */
 int fw89_audio_beep(int beep);
+
+/*
+ * The microphone (doc/audiod.md "Capture"): 16-bit mono PCM at FW89_CAPTURE_RATE in blocks of
+ * 20 ms, each with the time the phone saw it (CLOCK_MONOTONIC, µs). Capturing stops playback,
+ * and nothing plays until it stops. start: -EBUSY in a call or while another capture runs,
+ * -ENOTSUP on a phone without a microphone path, -ENOSYS without the audio service. The ring
+ * holds buffer_ms of sound; a reader that falls further behind loses the newest blocks (counted
+ * by dropped, visible as a jump in the times).
+ *
+ * read waits up to timeout_ms (negative: for ever) for the next block, at most cap samples
+ * (FW89_CAPTURE_BLOCK_MAX fits any): the samples, 0 after the timeout, -EPIPE once stopped,
+ * -EINTR when a call took the audio path, another negative errno when the microphone failed.
+ * stop ends the capture and frees it; call it after every successful start.
+ */
+#define FW89_CAPTURE_RATE      8000
+#define FW89_CAPTURE_BLOCK_MAX 160
+typedef struct fw89_capture fw89_capture;
+int fw89_audio_capture_start(unsigned rate, unsigned buffer_ms, fw89_capture **out);
+long fw89_audio_capture_read(
+        fw89_capture *c, int16_t *pcm, size_t cap, uint64_t *t_us, int timeout_ms);
+uint32_t fw89_audio_capture_dropped(fw89_capture *c);
+int fw89_audio_capture_stop(fw89_capture *c);

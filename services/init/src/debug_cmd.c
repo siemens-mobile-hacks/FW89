@@ -829,6 +829,7 @@ static const struct {
 #endif
         {"dsp-mem", dsp_mem_cmd, false},
         {"audio", audio_cmd, false},
+        {"mic", mic_cmd, false},
         {"play", play_cmd, false},
         {"decode", decode_cmd, false},
         {"media", media_cmd, false},

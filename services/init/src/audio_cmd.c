@@ -17,6 +17,7 @@
 #include "audiod/audiod.h"
 #include "audiod/decoder.h"
 #include "audiod/service.h"
+#include "audiod/capture.h"
 #include "bus/bus.h"
 #include "debug_cmd.h"
 
@@ -169,4 +170,69 @@ int play_cmd(int argc, char *argv[]) {
 	err = audiod_client_open(b, argv[1], 0, 0, true, TIMEOUT_MS);
 	printf("play: %d\n", err);
 	return err;
+}
+
+/* The capture's blocks for SECONDS: a time step over 30 ms is a lost block. A play request
+   meanwhile must be refused (-EBUSY: the capture has the audio path). */
+int mic_cmd(int argc, char *argv[]) {
+	unsigned seconds = argc > 1 ? (unsigned)strtoul(argv[1], NULL, 0) : 3;
+	struct bus *b = debug_audio_client();
+	struct audiod_capture *c = audiod_capture_create(8000, 50);
+	if (!b || !c) {
+		audiod_capture_unref(c);
+		printf("mic: FAIL no bus or memory\n");
+		return -ENOMEM;
+	}
+	struct audiod_msg m = {.u.capture.capture = (uint64_t)(uintptr_t)c};
+	int err = audiod_client_call(b, AUDIOD_REQ_CAPTURE, &m, sizeof(m.u.capture), NULL, TIMEOUT_MS);
+	if (err) {
+		audiod_capture_unref(c);
+		printf("mic: FAIL capture %d\n", err);
+		return err;
+	}
+	int16_t pcm[AUDIOD_CAPTURE_BLOCK_MAX];
+	uint64_t first = 0, last = 0, sq = 0;
+	unsigned long samples = 0, crossings = 0;
+	unsigned blocks = 0, gaps = 0, max_gap = 0;
+	int peak = 0, prev = 0, play = 1;
+	long n = 0;
+	while (blocks < seconds * 50) {
+		uint64_t t;
+		n = audiod_capture_read(c, pcm, AUDIOD_CAPTURE_BLOCK_MAX, &t, 500);
+		if (n <= 0)
+			break;
+		if (blocks) {
+			unsigned gap = (unsigned)((t - last) / 1000);
+			gaps += gap > 30;
+			max_gap = gap > max_gap ? gap : max_gap;
+		} else {
+			first = t;
+		}
+		last = t;
+		/* The first blocks hold the uplink's start-up, not the microphone. */
+		for (long i = 0; blocks >= 5 && i < n; i++) {
+			int v = pcm[i];
+			sq += (uint64_t)((int64_t)v * v);
+			peak = abs(v) > peak ? abs(v) : peak;
+			crossings += (prev < 0) != (v < 0);
+			prev = v;
+		}
+		samples += blocks >= 5 ? (unsigned long)n : 0;
+		if (++blocks == 25)
+			play = audiod_client_call(b, AUDIOD_REQ_PLAY, NULL, 0, NULL, TIMEOUT_MS);
+	}
+	err = audiod_client_call(b, AUDIOD_REQ_CAPTURE_STOP, NULL, 0, NULL, TIMEOUT_MS);
+	long end = audiod_capture_read(c, pcm, AUDIOD_CAPTURE_BLOCK_MAX, NULL, 1000);
+	while (end > 0)
+		end = audiod_capture_read(c, pcm, AUDIOD_CAPTURE_BLOCK_MAX, NULL, 1000);
+	uint32_t dropped = audiod_capture_dropped(c);
+	audiod_capture_unref(c);
+	double rms = samples ? __builtin_sqrt((double)sq / (double)samples) : 0;
+	printf("mic: %u blocks over %lu ms, gaps %u (max %u ms), dropped %lu, peak %d, rms %d, "
+	       "%lu Hz, play during capture %d, stop %d, end %ld\n",
+	        blocks, (unsigned long)((last - first) / 1000), gaps, max_gap, (unsigned long)dropped,
+	        peak, (int)rms, samples ? crossings * 4000ul / samples : 0ul, play, err, end);
+	bool ok = n > 0 && !err && end == -EPIPE && play == -EBUSY;
+	printf("mic: %s\n", ok ? "PASS" : "FAIL");
+	return ok ? 0 : -EIO;
 }
