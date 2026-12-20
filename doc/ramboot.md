@@ -879,3 +879,8 @@ on the S75: a nearly full SGOLD2 volume costs most per byte, so a larger margin 
 cheap part's time to it (S75 `ramboot-mmc:push`, measured side by side on 2026-12-20: 2171 s
 without, 1221 s with 1024 KiB, 614 s with 300 KiB; S68 `ramboot:push` with 1024 KiB: 760 s).
 `ramboot-mmc:main` keeps the FFS as it is.
+
+*Owner, 2026-12-20: "Yes"* to what the ballast covers: the steps on a full `/data` write the
+last few hundred KiB of a volume that the host filled, not the megabytes the phone's own FFS has
+free. The fill of the volume to its end stays in the steps (dropping it was declined the same
+day).
