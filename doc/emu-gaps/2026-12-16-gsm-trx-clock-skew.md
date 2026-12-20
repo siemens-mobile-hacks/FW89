@@ -1,13 +1,31 @@
 # TRX clock skew can stop an active GSM cell
 
-- Emulator: /workspace/pmb887x-emu-latest, commit 902ba35e62 (qemu f0a9edbadf, bsp cc9194c),
-  rechecked 2026-12-19 on two external Osmocom cells. Still reproducible.
+- Phones: EL71 and S75, debug
+- Status: open. Reproduced 2026-12-20 with external Osmocom and
+  `/workspace/pmb887x-emu-latest/build/pmb887x-emu` at dd0ab6e4fe
+  (QEMU 0831352cbc, BTS 721aa69), FW89 56ae52b1, SieGSM 3947f8e.
 
-- Boards tested together were EL71 and S75, debug, siegsm e6d5dbd.
-- The emulator was pmb887x-emu/build-fresh/pmb887x-emu with checkout 9c9b5764b5.
-- The failure is intermittent. The source of the clock drift remains open.
+## Confirmed failure and scope
+
+External `osmo-bts-trx` reports a stale clock indication and shuts
+down the cell for excessive TRX clock skew. The cell should remain
+available through call setup, speech and release. The failure occurs
+intermittently with one or two phones, including with packet capture
+disabled. See the [BTS and handset excerpts](2026-12-16-gsm-trx-clock-skew.assets/clock-events.txt)
+and the [single-phone and paired commands](#retest-after-reducing-call-screen-redraws).
+The excerpts group each log separately and omit terminal colours and
+process addresses. Frame numbers belong to their respective cells.
+
+The clock shutdown is confirmed at the virtual radio interface.
+The logs do not isolate the source of the drift to QEMU, the mux,
+the host scheduler or Osmocom. [Possible downlink buffer reuse](#downlink-timing-on-dd0ab6e4fe)
+remains a hypothesis. Some failed decodes preceded shutdown and
+others occurred in runs with no clock-skew shutdown.
 
 ## Reproduction
+
+The original paired run used emulator 9c9b5764b5 and SieGSM e6d5dbd.
+The failure was also reproduced on 902ba35e62 on 2026-12-19.
 
 Use the [two-cell network setup](../research/emulator-gsm.md), with the two
 fullflash environment variables set, both debug images built and the network

@@ -38,6 +38,9 @@ added three.
 
 | File | Phones | Gap |
 |---|---|---|
+| [2026-12-19-gsm-signal-level.md](2026-12-19-gsm-signal-level.md) | el71, s75 | Fixed virtual input level and uplink RSSI prevent testing signal-level changes |
+| [2026-12-16-gsm-neighbour-downlink.md](2026-12-16-gsm-neighbour-downlink.md) | el71, s75 | Each virtual phone receives only its assigned cell, preventing live neighbour measurements and handover |
+| [2026-12-16-gsm-trx-clock-skew.md](2026-12-16-gsm-trx-clock-skew.md) | el71, s75 | External osmo-bts-trx shuts down on stale clock indications during calls. The source of the drift is unresolved. |
 | [2026-12-19-video-rf-gpio.md](2026-12-19-video-rf-gpio.md) | el71, s75 | Missing RF3EN or RF2EN during emulator update. Both boards booted after the update. |
 | [2026-12-19-btvirt-pairing.md](2026-12-19-btvirt-pairing.md) | el71 | The separate btvirt radio issues two PIN requests during simultaneous authentication with Linux |
 | [2026-12-19-s75-video-card-retry.md](2026-12-19-s75-video-card-retry.md) | s75 | Two-sector read retry during paused video mode changes, cause under investigation |
