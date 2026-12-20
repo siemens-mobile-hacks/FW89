@@ -103,6 +103,7 @@ added three.
 | [2026-12-20-el71-no-camera-sensor.md](2026-12-20-el71-no-camera-sensor.md) | el71 | The EL71 board attaches no camera sensor (only the E71 board has the OV9650); `siemens-el71+ov9650` adds it |
 | [2026-12-20-s75-no-camera.md](2026-12-20-s75-no-camera.md) | s75 | No camera behind the (unmodelled) W2182; the S75 keeps its camera-bridge walk |
 | [2026-12-20-no-mt9m111.md](2026-12-20-no-mt9m111.md) | el71, e71 | Only the OV9650 is modelled; the owner's EL71 has the MT9M111 (sensor 10), whose probe, tables and frame timing only the handset covers |
+| [2026-12-20-ov9650-no-exposure.md](2026-12-20-ov9650-no-exposure.md) | el71, e71 | The OV9650 model has frame timing but no exposure, gain, banding or night mode; the video timing's rescaling is checked only as register values |
 | [2026-12-19-builtin-cell-no-neighbours.md](2026-12-19-builtin-cell-no-neighbours.md) | all | The built-in cell's SI2 lists no neighbours, so the idle rotation's neighbour rounds never run |
 
 ## Fixed upstream

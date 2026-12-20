@@ -1488,7 +1488,8 @@ an app and on the idle screen, the power screens and the keypad lock.
   photos at every size, quality and format against the input; `test/emu/camera_record_cam_test.py
   --board el71|e71` records from the camera seeing the clip and prints the frame rate and the
   per-picture split (`record: per picture`); `test/emu/camera_bench_test.py --sections cif`
-  times the camera path alone.
+  times the camera path alone and prints the sensor's frame period (measured, and as its
+  registers give it; doc/hw/camera-sensors.md).
 - **Settings and About** (T6.3): `test/ui/settings.walk` runs on the host as `ui.settings.<board>`
   (a runner with only the settings and about apps; goldens `settings-*.png`) and in
   `test/emu/settings_test.py --board B [--no-build] [--update-goldens]`, which also changes every

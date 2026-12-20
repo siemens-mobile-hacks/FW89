@@ -271,6 +271,8 @@ int main(void) {
 	struct camera_video_stats vs;
 	camera_video_stats(&vs);
 	assert(vs.preview_us == 0 && vs.age_us == camera_frame_age_us());
+	/* At the sensor's video timing while previewing, the stock's for stills. */
+	assert(hal_camera()->video && strstr(logs, "OV9650 video timing on") && vs.sensor_expected_us);
 
 	/* Stills: every size's JPEG and BMP, a write error. */
 	static const unsigned sizes[][2] = {{1280, 1024}, {640, 480}, {320, 240}, {240, 320}};
@@ -282,6 +284,8 @@ int main(void) {
 		assert(w == sizes[i][0] && h == sizes[i][1] && live == 3);
 	}
 	assert(strstr(logs, "camera: picture 1280x1024: capture"));
+	assert(!hal_camera()->video && strstr(logs, "OV9650 video timing off"));
+	assert(!camera_frame(bgr) && hal_camera()->video);
 	assert(strstr(logs, "CIF crop 0,0 1280x1024 -> 1280x1024 format 2"));
 	for (unsigned i = 0; i < CAMERA_SIZES; i++) {
 		unsigned w = sizes[i][0], h = sizes[i][1];

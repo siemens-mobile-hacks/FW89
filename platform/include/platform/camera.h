@@ -54,9 +54,11 @@ int camera_video_frame(
         unsigned width, unsigned height, camera_picture_fn fn, void *ctx, uint8_t *bgr);
 /* The last preview or video frame's costs: waiting for the CIF, reading the picture's pairs
    (inside fn's time), converting the preview; and how long before fn got it the CIF had ended
-   the frame. */
+   the frame; the sensor's frame period, measured (the shortest time between two frames of the
+   stream so far, 0 before two) and as its registers give it (0: unknown). */
 struct camera_video_stats {
 	uint32_t capture_us, convert_us, preview_us, age_us;
+	uint32_t sensor_us, sensor_expected_us;
 };
 void camera_video_stats(struct camera_video_stats *out);
 /* Inside camera_video_frame's fn: how long before the call the CIF had ended the frame, for the

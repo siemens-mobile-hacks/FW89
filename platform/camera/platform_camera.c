@@ -95,7 +95,7 @@ static void mode_geometry(unsigned mode, struct siecamera_geometry *g) {
 }
 
 /* Captures into a DMA buffer of its own (freed by release), or preview's. */
-static int capture(const struct siecamera_geometry *g, uint8_t **frame) {
+static int capture(const struct siecamera_geometry *g, uint8_t **frame, bool skip) {
 	size_t size = siecamera_frame_bytes(g);
 	uint8_t *buf = *frame;
 	if (!buf)
@@ -107,7 +107,9 @@ static int capture(const struct siecamera_geometry *g, uint8_t **frame) {
 			hal_dma_free(buf);
 		return -ENOMEM;
 	}
-	int ret = siecamera_capture(camera, g, buf, &aborted);
+	int ret = skip ? siecamera_capture(camera, g, buf, &aborted) : 0;
+	if (!ret)
+		ret = siecamera_capture(camera, g, buf, &aborted);
 	/* A CIF that would not stop may still write the buffer: it is never freed. */
 	if (camera->stalled) {
 		*frame = NULL;
@@ -115,6 +117,20 @@ static int capture(const struct siecamera_geometry *g, uint8_t **frame) {
 	}
 	*frame = buf;
 	return ret;
+}
+
+/* Stills and dumps at the stock's sensor timing (siecamera_video_timing): 1 when it changed, so
+   the next frame, partly in the old timing, is skipped. */
+static int still_timing(void) {
+	int ret = siecamera_capture_cancel(camera);
+	if (!ret)
+		ret = siecamera_stream_stop(camera);
+	if (ret)
+		return ret;
+	int changed = siecamera_video_timing(camera, false);
+	if (changed < 0)
+		hal_log(HAL_LOG_WARN, "camera: stock timing failed %d", changed);
+	return changed > 0;
 }
 
 static void release(uint8_t *frame) {
@@ -169,6 +185,14 @@ void camera_bgr(camera_pair_fn pair, void *ctx, uint8_t *bgr) {
 /* The next preview frame and when the CIF ended it: from the stream, or the single frame the CIF
    has been writing since the last call (then the next one starts in the other buffer). */
 static int preview_capture(const struct siecamera_geometry *g, uint8_t **frame, uint64_t *ended) {
+	/* The preview and video at the sensor's video timing; the frame after the change is mixed. */
+	bool mixed = false;
+	if (!camera->video) {
+		int changed = siecamera_video_timing(camera, true);
+		if (changed < 0)
+			hal_log(HAL_LOG_WARN, "camera: video timing failed %d", changed);
+		mixed = changed > 0;
+	}
 	if (!camera->stream && preview_more[1]) {
 		uint8_t *const bufs[SIECAMERA_STREAM_BUFFERS] = {preview, preview_more[0], preview_more[1]};
 		int ret = siecamera_stream_start(camera, &stream, g, bufs);
@@ -177,6 +201,8 @@ static int preview_capture(const struct siecamera_geometry *g, uint8_t **frame, 
 	}
 	if (camera->stream) {
 		int ret = siecamera_stream_take(camera, &aborted, frame, ended);
+		if (!ret && mixed)
+			ret = siecamera_stream_take(camera, &aborted, frame, ended);
 		/* After an error or an abort the next call starts again. */
 		if (ret)
 			siecamera_stream_stop(camera);
@@ -190,7 +216,7 @@ static int preview_capture(const struct siecamera_geometry *g, uint8_t **frame, 
 			*frame = NULL;
 	} else {
 		*frame = preview;
-		ret = capture(g, frame);
+		ret = capture(g, frame, mixed);
 	}
 	*ended = hal_time_us();
 	if (!ret && preview_more[0])
@@ -216,8 +242,9 @@ static int preview_frame(
 		uint64_t start = hal_time_us(), ended = 0;
 		ret = preview ? preview_capture(&g, &frame, &ended) : -ENOMEM;
 		uint64_t captured = hal_time_us();
-		stats = (struct camera_video_stats){
-		        (uint32_t)(captured - start), 0, 0, (uint32_t)(captured - ended)};
+		stats = (struct camera_video_stats){(uint32_t)(captured - start), 0, 0,
+		        (uint32_t)(captured - ended), camera->stream ? stream.shortest_us : 0,
+		        camera->frame_us};
 		if (!ret && fn) {
 			struct siecamera_frame f = {frame, g.width, g.height, camera->sensor->cr_first};
 			struct timed t = {frame_pair, &f, 0};
@@ -285,9 +312,9 @@ int camera_picture(unsigned size, camera_picture_fn fn, void *ctx) {
 		mode_geometry(s->mode, &g);
 		uint8_t *frame = NULL;
 		uint64_t start = hal_time_us();
-		ret = siecamera_capture_cancel(camera);
-		if (!ret)
-			ret = capture(&g, &frame);
+		ret = still_timing();
+		if (ret >= 0)
+			ret = capture(&g, &frame, ret);
 		uint64_t captured = hal_time_us();
 		if (!ret) {
 			struct reader r = {{{frame, g.width, g.height, camera->sensor->cr_first}, s->half, s->x,
@@ -317,9 +344,9 @@ int camera_dump(unsigned size, camera_write_fn write, void *ctx) {
 		struct siecamera_geometry g;
 		mode_geometry(mode, &g);
 		uint8_t *frame = NULL;
-		ret = siecamera_capture_cancel(camera);
-		if (!ret)
-			ret = capture(&g, &frame);
+		ret = still_timing();
+		if (ret >= 0)
+			ret = capture(&g, &frame, ret);
 		if (!ret) {
 			uint8_t header[SIECAMERA_DUMP_HEADER_MAX];
 			size_t n = siecamera_dump_header(camera, &g, header);
