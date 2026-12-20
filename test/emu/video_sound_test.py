@@ -36,6 +36,7 @@ from mic_test import start_mic
 
 sys.path.insert(0, str(ROOT / 'tools/emu'))
 import audio  # noqa: E402
+import emu  # noqa: E402
 
 RECORD_S = 5
 PLAY_MS = 3000
@@ -54,8 +55,8 @@ def play(player, path, ms=PLAY_MS):
     """Opens path and lets it play ms; the WAV capture's seconds before and after."""
     w0 = player.wav_seconds()
     st = player.open(path)
-    deadline = time.monotonic() + 30
-    while st and st['state'] == 'playing' and st['pos'] < ms and time.monotonic() < deadline:
+    deadline = emu.PhoneDeadline(player.name, 30)
+    while st and st['state'] == 'playing' and st['pos'] < ms and not deadline.expired():
         time.sleep(0.5)
         st = player.state() or st
     w1 = player.wav_seconds()

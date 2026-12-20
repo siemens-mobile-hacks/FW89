@@ -24,6 +24,9 @@ import video_test as v
 from flac_dsp_test import ROOT, run
 from mic_test import start_mic
 
+sys.path.insert(0, str(ROOT / 'tools/emu'))
+import emu  # noqa: E402
+
 SECONDS = 6
 FORMATS = ('mp4', 'avi')
 CODECS = {'mp4': ('mpeg4', 'aac'), 'avi': ('mjpeg', 'adpcm_ima_wav')}
@@ -104,8 +107,8 @@ def main():
         for fmt in FORMATS:
             st = player.open(f'/card/Videos/VID_0001.{fmt}')
             if st:
-                deadline = time.monotonic() + 30
-                while time.monotonic() < deadline and st and st['pos'] < 3000:
+                deadline = emu.PhoneDeadline(a.name, 30)
+                while not deadline.expired() and st and st['pos'] < 3000:
                     time.sleep(1)
                     st = player.state() or st
             played[fmt] = st
