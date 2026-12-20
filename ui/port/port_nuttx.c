@@ -532,6 +532,10 @@ static void *ui_thread(void *arg) {
 			ui_core_trace();
 		}
 		ui_panel_frame_unhold();
+		/* Keys, messages, commands and the ticks above may have started timers or invalidated
+		   the screen since LVGL last said when it next needs the thread. */
+		if (!ui_core_paused() && !frozen)
+			next = lv_timer_handler();
 #ifdef FW89_CJK_PACKAGE
 		ui_cjk_busy(false);
 #endif
