@@ -7,6 +7,24 @@ screens are in [ui/README.md](ui/README.md), "Video". The survey that chose FFmp
 
 ## Faster playback
 
+For a slower phone, start with a **128 × 96, 10 fps** copy of a 4:3 video.
+On a computer with FFmpeg installed, run
+
+```sh
+python3 tools/video/convert.py --preset phone input.mp4 phone.mkv
+```
+
+Open the result in Files. Press **0** or choose **Options → Compact view** to
+center a smaller picture and save conversion and display work. Press **0** again
+to fit the screen. The choice lasts until the player closes. It caps each side
+at 160 pixels or the source's long side, whichever is smaller. It works with
+rotation and leaves the decoder, sound and playback position alone.
+
+The phone preset uses Microsoft Video 1 with a 128-pixel long side and mono AAC.
+Expect visible 4 × 4 blocks and less fine detail. It targets the phone's slower ARM.
+The [CPU measurements](spikes/2026-12-19-video-speed.md#third-round) explain
+where even this preset may exceed the available time.
+
 Choose **Options → Smoother video** to trade picture detail for fewer missed frames.
 The player remembers this choice. **Full detail** restores the normal screen-based policy.
 For MPEG-2, MPEG-4 Part 2, H.263+ and MJPEG at 320 × 240 the decoder can produce
@@ -60,7 +78,8 @@ stereo or mono to more channels, then the file's default track.
   reads it through libavformat, decodes the picture with libavcodec and scales it into a view.
   `fw89_video_open` waits for the open's result on the caller's thread but runs none of it
   there: probing opens decoders, which can build tables on the stack,
-  which overflowed the UI thread's 16 KB on the phone (round 3, below). The app's 20 ms timer
+  which overflowed the UI thread's 16 KB on the phone (round 3, below). The app's timer
+  (normally 20 ms, 40 ms for compact playback at up to 12 fps without the technical overlay)
   copies the newest picture straight into its image element (`fw89_video_frame`).
 - **The sound goes through audiod as a feed** ([audiod.md](audiod.md), "Feeds"): the engine
   writes the sound packets into a ring, framed as the files audiod already plays (ADTS, MP3

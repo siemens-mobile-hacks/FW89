@@ -190,6 +190,96 @@ from 136 to 149 on EL71 and 87 to 94 on S75. At 160 × 120 the changes
 were small and went in opposite directions (190 to 193 and 185 to 183).
 Keep these figures as single-run observations given the variation above.
 
+## Third round
+
+For the owner's estimate of a phone ARM 3–4 times slower, use 25–33% busy
+CPU as a screening target. This is a rough budget. The counter includes
+background work, and the DSP, panel and card have their own timings. Frame
+counts in the emulator alone cannot predict a handset's playback rate.
+
+**Per-frame work.** The ARM926 loop for direct 4:2:0 pictures loads each
+chroma pair once per 2 × 2 square and stores a row of two or three words at
+a time. At 3:2 it repeats the right column and bottom row. The RGB555 path
+for Microsoft Video 1 uses the fixed sampling patterns at 3:2 and 3:4 to
+read and write pixel pairs without looking up horizontal coordinates.
+Odd input strides can alternate aligned and unaligned rows. Unaligned rows
+keep the mapped path.
+
+| Conversion and size | ARM instructions before | After | Change |
+|---|---:|---:|---:|
+| VUY 160 × 120 → 160 × 120 | 92,728 | 74,229 | −20% |
+| VUY 160 × 120 → 240 × 180 | 141,195 | 88,611 | −37% |
+| RGB555 320 × 240 → 240 × 180 | 457,614 | 236,218 | −48% |
+| RGB555 160 × 120 → 240 × 180 | 328,014 | 189,658 | −42% |
+| RGB555 160 × 120 → 132 × 99 | 139,444 | 140,141 | +0.5% |
+
+These are scaler instructions only. Use the current ARM test driver with
+`scale.c` and `scale_armv5te.S` from eec6b7e6 and then from this round.
+Build as for `video_arm_vscale` and compare the counts for three frames
+minus one frame, divided by two. This removes startup and map creation.
+Change `vuy 160 240` to the format and source and destination widths of
+interest, keeping the frame count between the format and widths.
+
+```sh
+for n in 1 3
+do
+  qemu-arm -cpu arm926 -d in_asm,exec,nochain -D "tmp/scale-$n.trace" \
+    build/host/video/test_vscale.elf bench vuy "$n" 160 240
+  python3 test/arm/audio/icount.py "tmp/scale-$n.trace"
+done
+```
+
+**Compact view.** The player can now keep smaller clips close to their
+decoded size. This also works on codecs without a reduced-resolution
+decoder. On EL71, 128 × 96 Microsoft Video 1 at 12 fps with 16 kHz PCM
+took 3,151 µs per conversion and 12,545 µs per direct transfer at fitted
+size. At 128 × 96 the same averages were 1,205 µs and 3,705 µs. The
+whole-phone busy fraction moved only from 34% to 33%. At that size and
+frame rate a silent control used 21% on each board. The audio tests gave
+no consistent advantage to lowering AAC to 8 kHz or using PCM. Keep
+32 kHz mono AAC and the original display defaults.
+
+**Phone preset.** The converter's `--preset phone` produces Microsoft
+Video 1 with a 128-pixel long side at 10 fps. A 4:3 source becomes 128 × 96.
+In compact view at up to 12 fps the player polls every 40 ms while playing
+without the technical overlay. In the six-clip test busy CPU stayed level
+or fell by up to four percentage points on each clip. The new build showed
+at least as many pictures in each comparison. These are single runs.
+
+Each cell below gives UI pictures / busy CPU. The 12 fps source has 96
+frames, 10 fps has 80 and 8 fps has 64. The first 128 × 96 clip was played
+immediately after boot, and its CPU cost was higher than in the later
+comparison. S75 used the experimental direct display for the six-clip set.
+
+| Microsoft Video 1 | EL71 | S75 |
+|---|---:|---:|
+| 128 × 96 at 12 fps | 94 / 37% | 95 / 38% |
+| 128 × 96 at 10 fps | 78 / 29% | 79 / 28% |
+| 128 × 96 at 8 fps | 63 / 27% | 63 / 29% |
+| 96 × 72 at 10 fps | 79 / 27% | 79 / 26% |
+| 96 × 72 at 8 fps | 63 / 28% | 63 / 26% |
+| 160 × 120 at 12 fps | 93 / 30% | 95 / 29% |
+
+Repeating the 128 × 96, 10 fps clip after MPEG-4 with default display
+settings gave 78 / 28% on EL71 and 79 / 35% on S75. The stricter 25%
+target remains unmet. Across the six-clip set and two further runs with
+four and five clips per board, all 30 plays finished with zero reported
+DSP PCM underruns. The phone clips had continuous tones. The first MPEG-4
+clip on EL71 had one or two 20 ms windows below threshold in each of the
+two further runs. A physical phone still needs a listening and sync check.
+
+For an end-to-end check, convert the benchmark's `hevc320.mkv` with
+`tools/video/convert.py --preset phone`. The host decoder showed all 80
+frames with sound. After a warm-up clip, the converted file in compact
+view with default display settings reached 9.95 fps at 28% busy on EL71
+and 9.79 fps at 35% on S75. These figures include playback of the AAC
+track. They measure the converted file. HEVC decoding itself is unchanged.
+
+```sh
+python3 test/emu/video_bench.py --board el71 --name phone-el71 --no-build --compact --phone-set
+python3 test/emu/video_bench.py --board s75 --name phone-s75 --no-build --compact --direct --phone-set
+```
+
 ## Reproduction
 
 All 80 original plays ended normally with zero reported DSP PCM underruns. The

@@ -169,11 +169,34 @@ void vscale_rgb555(const struct vscale_map *m, const struct vscale_src *s, uint1
 	/* A scaled upright picture reads consecutive rows. Gather two mapped
 	   pixels before expanding green, even for odd heights and padded input. */
 	if (!m->turns && !((uintptr_t)dst & 3) && !((m->dw | stride) & 1)) {
+		bool enlarge = 2 * m->dw == 3 * s->w;
+		bool reduce = 4 * m->dw == 3 * s->w;
 		for (int y = 0; y < m->dh; y++) {
 			const uint16_t *in = src + m->row_y[y];
 			pair *out = (pair *)(dst + y * stride);
 			if (y && m->row_y[y] == m->row_y[y - 1]) {
 				memcpy(out, out - stride / 2, (size_t)m->dw * sizeof(*dst));
+				continue;
+			}
+			/* EL71 upright. At 3:2 the map selects 0,1,1,2,3,3. At
+			   3:4 it selects 0,2,3,4,6,7. Both write three pairs. */
+			if (enlarge && !((uintptr_t)in & 3)) {
+				const pair *p = (const pair *)in;
+				for (int x = 0; x < m->dw; x += 6, p += 2, out += 3) {
+					uint32_t a = rgb555_pair(p[0]), b = rgb555_pair(p[1]);
+					out[0] = a;
+					out[1] = (a >> 16) | (b << 16);
+					out[2] = (b >> 16) | (b & 0xffff0000);
+				}
+				continue;
+			}
+			if (reduce && !((uintptr_t)in & 3)) {
+				const pair *p = (const pair *)in;
+				for (int x = 0; x < m->dw; x += 6, p += 4, out += 3) {
+					out[0] = rgb555_pair((p[0] & 65535) | (p[1] << 16));
+					out[1] = rgb555_pair((p[1] >> 16) | (p[2] << 16));
+					out[2] = rgb555_pair(p[3]);
+				}
 				continue;
 			}
 			for (int x = 0; x < m->dw; x += 2) {
@@ -307,6 +330,11 @@ static bool native_420(const struct vscale_map *m) {
 	       m->dh == m->sh && !((m->sw | m->sh) & 1);
 }
 
+#if FW89_VSCALE_ARM
+void vscale_vuy_420_armv5te(uint32_t *dst, int stride, const uint8_t *a, const uint8_t *b,
+        const uint8_t *u, const uint8_t *v, int pairs, int step);
+#endif
+
 /* One chroma pair per 2 x 2 source square. At native size write its
  * four pixels directly. For 3:2 repeat the right column and bottom row. */
 static inline void square_420(const struct vscale_src *restrict s,
@@ -317,6 +345,13 @@ static inline void square_420(const struct vscale_src *restrict s,
 		const uint8_t *b = a + s->y_stride;
 		const uint8_t *pu = s->u + y * s->c_stride;
 		const uint8_t *pv = s->v + y * s->c_stride;
+#if FW89_VSCALE_ARM
+		if (vuy && s->w >= 2) {
+			vscale_vuy_420_armv5te((uint32_t *)dst + (size_t)y * stride * step,
+			        stride, a, b, pu, pv, s->w / 2, step);
+			continue;
+		}
+#endif
 		for (int i = 0; i < s->w / 2; i++) {
 			size_t j = step * ((size_t)y * stride + i);
 			unsigned u = pu[i], v = pv[i];

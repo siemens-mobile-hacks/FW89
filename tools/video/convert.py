@@ -8,6 +8,7 @@ from pathlib import Path
 
 # Long side, frame rate, alignment, pixel format, encoder options.
 PRESETS = {
+    'phone': (128, 10, 4, 'rgb555le', ['msvideo1']),
     'mpeg4': (160, 25, 2, 'yuv420p', ['mpeg4', '-q:v', '5', '-bf', '0']),
     'h264': (160, 15, 2, 'yuv420p', ['libx264', '-profile:v', 'baseline', '-crf', '24',
                                     '-preset', 'fast', '-sc_threshold', '0']),
@@ -35,7 +36,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('source', type=Path)
     parser.add_argument('output', type=Path, help='new .mkv file')
-    parser.add_argument('--preset', choices=PRESETS, default='mpeg4')
+    parser.add_argument('--preset', choices=PRESETS, default='mpeg4',
+                        help='phone targets slower ARM playback at 128 pixels and 10 fps')
     args = parser.parse_args()
     if args.output.suffix.lower() != '.mkv':
         parser.error('output must end in .mkv')

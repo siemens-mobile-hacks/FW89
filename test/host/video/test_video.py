@@ -254,15 +254,16 @@ class Engine(unittest.TestCase):
         ffmpeg('-f', 'lavfi', '-i', 'testsrc2=size=180x320:rate=25:duration=1',
                '-threads:v', '1', '-c:v', 'mpeg4', '-an', str(source))
         convert = Path(__file__).resolve().parents[3] / 'tools/video/convert.py'
-        for preset in ('mpeg4', 'h264', 'mjpeg', 'msvideo1'):
+        for preset, w, h, fps in [('mpeg4', 90, 160, 25), ('h264', 90, 160, 15),
+                                  ('mjpeg', 90, 160, 25), ('msvideo1', 180, 320, 25),
+                                  ('phone', 72, 128, 10)]:
             with self.subTest(preset=preset):
                 out = WORK / f'portrait-{preset}.mkv'
                 out.unlink(missing_ok=True)
                 cmd = [sys.executable, convert, source, out, '--preset', preset]
                 subprocess.run(cmd, check=True)
                 kv, got = self.frames(out)
-                w, h = (180, 320) if preset == 'msvideo1' else (90, 160)
-                self.assertEqual(got.shape, (15 if preset == 'h264' else 25, h, w, 3))
+                self.assertEqual(got.shape, (fps, h, w, 3))
                 self.assertEqual(kv['sound'], '0')
                 original = out.read_bytes()
                 self.assertNotEqual(subprocess.run(cmd, capture_output=True).returncode, 0)

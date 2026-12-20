@@ -2332,7 +2332,9 @@ down to a long side of at least 160 pixels. Select the size before estimating me
 the preference across files and reopen at the preceding keyframe only when the decode size
 changes. S75 also offers a session-only *Direct LCD (test)* switch with the existing
 visibility checks and software fallback. Leave it off by default pending physical panel
-checks. See [measurements and tradeoffs](spikes/2026-12-19-video-speed.md).
+checks. On slower phones, a session-only *Compact view* (key 0) limits the display work
+independently of decoder support. Preserve the default fitted view and the original file.
+See [measurements and tradeoffs](spikes/2026-12-19-video-speed.md).
 
 **Memory** (owner, 2026-12-11: a tighter estimate, so that more videos open instead of "Video too
 large"; the safety margin stays; owner, 2026-12-12: "the 1.5 MB reserve stays"). Details:

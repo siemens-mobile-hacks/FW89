@@ -248,7 +248,7 @@ class Video:
         g = m.groups()
         return {'name': g[0], 'state': g[1], 'pos': int(g[2]), 'dur': int(g[3]),
                 'shown': int(g[4]), 'dropped': int(g[5]), 'av': int(g[6]), 'turns': int(g[9]),
-                'err': int(g[10]),
+                'view': (int(g[7]), int(g[8])), 'err': int(g[10]),
                 'decoded': int(g[11] or 0), 'sound': g[12] == '1', 'osd': g[13] == '1'}
 
     def send(self, text):
@@ -300,17 +300,18 @@ class Video:
 
     def modes(self):
         """Change decoding and output at a paused keyframe, then play the same file."""
-        def mode(args, smooth, direct, reduced):
-            line = f'video mode: smooth={smooth} direct={direct} reduced={reduced}'
+        def mode(args, smooth, direct, reduced, compact=0):
+            line = f'video mode: smooth={smooth} direct={direct} reduced={reduced} compact={compact}'
             if not self.run.cmd(f'video mode{args}', line, 30):
                 return self.fail(f'mode{args}: expected {line}')
             return True
 
-        def settled(turns):
+        def settled(turns, view=None):
             self.send('video settle')
             st = self.state()
             print(f'mode: {st}', flush=True)
             if not (st and st['state'] == 'paused' and st['turns'] == turns and
+                    (view is None or st['view'] == view) and
                     st['sound'] and abs(st['pos'] - 2000) < 150):
                 return self.fail('mode: wrong position, orientation or sound after reopen')
             return True
@@ -322,6 +323,10 @@ class Video:
         if not settled(0) or not mode(' smooth on', 1, 0, 1) or not settled(0):
             return
         self.send('video rotate')
+        if not mode(' compact on', 1, 0, 1, 1) or not settled(1, (120, 160)):
+            return
+        if not mode(' compact off', 1, 0, 1):
+            return
         if not settled(1) or not mode(' smooth off', 0, 0, 0) or not settled(1):
             return
         if not mode(' smooth on', 1, 0, 1):
@@ -332,7 +337,9 @@ class Video:
             if not self.run.cmd('gfx-proto', r'gfx-proto: [^\n]*\byuv=off\b', 10):
                 return self.fail('mode: global YUV switch changed')
         self.send('video play')
-        if not uidemo.emu_ok('wait', self.name, '--serial', 'video summary: end ', '--timeout', 90):
+        # The emulator can flush the serial line in the middle of the counters.
+        if not uidemo.emu_ok('wait', self.name, '--serial', r'video summary: end [^\n]*\n',
+                             '--timeout', 90):
             return self.fail('mode: did not finish')
         log = (ROOT / 'build/run' / self.name / 'serial.log').read_text(errors='replace')
         summary = re.findall(r'video summary: end [^\n]*', log)[-1]

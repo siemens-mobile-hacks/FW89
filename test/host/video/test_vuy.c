@@ -271,10 +271,10 @@ static void test_rgb555(int turns, int rgb_offset, int zoom) {
 	vscale_free(&m);
 }
 
-static void test_rgb555_scaled(int width, int height) {
+static void test_rgb555_scaled(int sw, int sh, int width, int height) {
 	enum { W = 320, H = 240, PITCH = W + 1, STRIDE = 244 };
 	static _Alignas(4) uint16_t src[PITCH * H], got[STRIDE * H], ref[STRIDE * H + 1];
-	struct vscale_src s = {.w = W, .h = H, .y = (uint8_t *)src, .y_stride = PITCH};
+	struct vscale_src s = {.w = sw, .h = sh, .y = (uint8_t *)src, .y_stride = PITCH};
 	struct vscale_map m = {0};
 	for (int i = 0; i < PITCH * H; i++)
 		src[i] = (uint16_t)(i * 173);
@@ -288,8 +288,10 @@ static void test_rgb555_scaled(int width, int height) {
 }
 
 int main(void) {
-	test_rgb555_scaled(240, 180);
-	test_rgb555_scaled(132, 99);
+	test_rgb555_scaled(320, 240, 240, 180);
+	test_rgb555_scaled(160, 120, 240, 180);
+	test_rgb555_scaled(320, 240, 132, 99);
+	test_rgb555_scaled(128, 96, 132, 99);
 	for (int turns = 0; turns <= 1; turns++) {
 		test_rgb555(turns, 0, 1);
 		test_rgb555(turns, 1, 1);

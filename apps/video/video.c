@@ -37,6 +37,7 @@ struct player {
 	fw89_settings *settings;
 	unsigned flags;
 	bool s75;
+	bool compact;
 	fw89_timer *tick;
 	unsigned tick_ms;
 	char path[PATH_LEN * 2], dir[PATH_LEN];
@@ -588,6 +589,16 @@ static void layout(struct player *p) {
 	if (!p->fv)
 		return;
 	int pw, ph;
+	/* A smaller destination saves both conversion work and panel traffic. */
+	if (p->compact) {
+		int side = p->info.w > p->info.h ? p->info.w : p->info.h;
+		if (side > 160)
+			side = 160;
+		if (w > side)
+			w = side;
+		if (h > side)
+			h = side;
+	}
 	fw89_video_view(p->fv, w, h, p->turns, &pw, &ph);
 	p->pw = pw > 0 && pw <= w ? pw : 0;
 	p->ph = ph > 0 && ph <= h ? ph : 0;
@@ -657,6 +668,10 @@ static void ticking(struct player *p, bool on) {
 	            !p->turns && !p->ov.on && p->pw >= p->info.w &&
 	            p->pw * p->ph > 16 * 1024 && clock_in_border(p);
 	unsigned ms = fast ? TICK_MS / 2 : TICK_MS;
+	/* Even at 12 fps this checks for a new picture twice per frame. */
+	if (p->compact && p->state == FW89_VIDEO_PLAYING && !p->ov.on &&
+	        p->info.fps_x100 && p->info.fps_x100 <= 1200)
+		ms = 2 * TICK_MS;
 	if (p->tick && p->tick_ms == ms)
 		return;
 	fw89_timer *t = fw89_timer_start(p->app, ms, true, tick, p);
@@ -1072,6 +1087,14 @@ static void change_mode(struct player *p, unsigned flags) {
 	open_current(p, playing, pos);
 }
 
+static void compact_view(struct player *p, bool compact) {
+	if (p->compact == compact)
+		return;
+	p->compact = compact;
+	if (p->s)
+		fw89_screen_rebuild(p->s);
+}
+
 static void option_chosen(fw89_screen *s, int i) {
 	struct player *p = player_of(fw89_screen_app(s));
 	if (i == 0)
@@ -1080,15 +1103,18 @@ static void option_chosen(fw89_screen *s, int i) {
 		push_info(p);
 	else if (i == 2)
 		change_mode(p, p->flags ^ FW89_VIDEO_SMOOTH);
-	else if (i == 3 && p->s75)
+	else if (i == 3)
+		compact_view(p, !p->compact);
+	else if (i == 4 && p->s75)
 		change_mode(p, p->flags ^ FW89_VIDEO_DIRECT);
 }
 
 static void options(struct player *p) {
 	const char *items[] = {fw89_tr("video.rotate"), fw89_tr("video.info"),
 	        fw89_tr(p->flags & FW89_VIDEO_SMOOTH ? "video.detail" : "video.smooth"),
+	        fw89_tr(p->compact ? "video.fit" : "video.compact"),
 	        fw89_tr(p->flags & FW89_VIDEO_DIRECT ? "video.normal_lcd" : "video.direct_lcd")};
-	fw89_sheet(p->s, NULL, items, p->s75 ? 4 : 3, 0, option_chosen);
+	fw89_sheet(p->s, NULL, items, p->s75 ? 5 : 4, 0, option_chosen);
 }
 
 static bool view_key(fw89_screen *s, const struct fw89_key *k) {
@@ -1143,6 +1169,9 @@ static bool view_key(fw89_screen *s, const struct fw89_key *k) {
 		return true;
 	}
 	switch (fw89_key_digit(k)) {
+		case 0:
+			compact_view(p, !p->compact);
+			return true;
 		case 5:
 			push_info(p);
 			return true;
@@ -1284,16 +1313,24 @@ static int video_command(fw89_app *app, int argc, char *argv[]) {
 	struct player *p = player_of(app);
 	if (argc && !strcmp(argv[0], "mode")) {
 		if (argc == 3) {
-			unsigned flag = !strcmp(argv[1], "smooth") ? FW89_VIDEO_SMOOTH
-			        : p->s75 && !strcmp(argv[1], "direct") ? FW89_VIDEO_DIRECT : 0;
-			if (!flag || (strcmp(argv[2], "on") && strcmp(argv[2], "off")))
+			bool on = !strcmp(argv[2], "on");
+			if (!on && strcmp(argv[2], "off"))
 				return -EINVAL;
-			change_mode(p, !strcmp(argv[2], "on") ? p->flags | flag : p->flags & ~flag);
+			if (!strcmp(argv[1], "compact")) {
+				compact_view(p, on);
+			} else {
+				unsigned flag = !strcmp(argv[1], "smooth") ? FW89_VIDEO_SMOOTH
+				        : p->s75 && !strcmp(argv[1], "direct") ? FW89_VIDEO_DIRECT : 0;
+				if (!flag)
+					return -EINVAL;
+				change_mode(p, on ? p->flags | flag : p->flags & ~flag);
+			}
 		} else if (argc != 1) {
 			return -EINVAL;
 		}
-		printf("video mode: smooth=%d direct=%d reduced=%d\n", !!(p->flags & FW89_VIDEO_SMOOTH),
-		        !!(p->flags & FW89_VIDEO_DIRECT), p->fv && p->info.reduced);
+		printf("video mode: smooth=%d direct=%d reduced=%d compact=%d\n",
+		        !!(p->flags & FW89_VIDEO_SMOOTH), !!(p->flags & FW89_VIDEO_DIRECT),
+		        p->fv && p->info.reduced, p->compact);
 		return 0;
 	}
 	if (argc == 2 && (!strcmp(argv[0], "open") || !strcmp(argv[0], "cue"))) {

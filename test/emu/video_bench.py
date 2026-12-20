@@ -3,7 +3,7 @@
 """Video playback benchmark in the emulator (doc/video.md, "Benchmark set").
 
   test/emu/video_bench.py --board el71|s75 [--name N] [--no-build] [--clips A,B,...]
-                          [--full] [--smooth] [--direct] [--profile] [--interval S] [--top N] [--json OUT]
+                          [--full] [--compact] [--smooth] [--direct] [--profile] [--interval S] [--top N] [--json OUT]
                           [--no-memory-timing] [--dsp-decoders N] [--list]
 
 Makes the benchmark clips with the host's ffmpeg (synthetic sources only, cached in
@@ -16,8 +16,8 @@ PMB887X_MEMORY_TIMING=1 and plays each clip to its end. For each clip it prints 
 
 ui, decoded, dropped, skipped and ms are the engine's own "video summary" (doc/video.md,
 "Playback measurement"); busy_ms is "fw89 cpu-info" over the same play. Every time is the phone's
-clock, so host load does not change them, but the emulator's ARM is 2-3 times faster than the
-phone's: compare builds by busy time and profiles, not by frame rate alone.
+clock. For a phone ARM running 3-4 times slower, aim for 25-33% busy as a first estimate.
+Panel transfer time, DSP work and scheduling make this an approximation.
 
 --profile samples the guest PC through the QEMU monitor every --interval seconds of host time
 while each clip plays and prints the hottest functions of the debug ELF (`prof: CLIP pct name`).
@@ -25,6 +25,7 @@ The PC is the one QEMU last stored, so it is resolved to functions only (doc/vid
 --full plays in full screen (# key: the picture turned a quarter on the EL71).
 --smooth requests lower-resolution decoding where possible.
 --speed-set uses the matched 320 and 160 wide clips from doc/spikes/2026-12-19-video-speed.md.
+--phone-set compares six small Microsoft Video 1 encodes with mono AAC.
 --direct enables the S75 player's experimental direct display for this session.
 --dsp-decoders N boots with `audio.dsp_decoders = N` (/data/fw89var/fw89-test.cfg): 0 keeps the
 soundtrack on the ARM, for the DSP's share of the busy time (D108, D122).
@@ -109,8 +110,21 @@ for encoder, options in [
             TONE, 32000, ['-c:a', 'aac', '-ac', '1', '-b:a', '48k'])
 
 
+PHONE_CLIPS = {
+    f'p{w}-{fps}.mkv': ((w, w * 3 // 4), fps, ['-c:v', 'msvideo1', '-pix_fmt', 'rgb555le',
+                                             '-g', str(fps)],
+                       TONE, 32000, ['-c:a', 'aac', '-ac', '1', '-b:a', '48k'])
+    for w, fps in [(128, 12), (128, 10), (128, 8), (96, 10), (96, 8), (160, 12)]
+}
+
+
 def recipe(name):
-    clips, cam, dur = (SPEED_CLIPS, SPEED_CAM, 8) if name in SPEED_CLIPS else (CLIPS, CAM, DURATION)
+    if name in PHONE_CLIPS:
+        clips, cam, dur = PHONE_CLIPS, SPEED_CAM, 8
+    elif name in SPEED_CLIPS:
+        clips, cam, dur = SPEED_CLIPS, SPEED_CAM, 8
+    else:
+        clips, cam, dur = CLIPS, CAM, DURATION
     (w, h), rate, vopts, snd, sr, aopts = clips[name]
     pix = [] if '-pix_fmt' in vopts else ['-pix_fmt', 'yuv420p']
     return ['-f', 'lavfi', '-i', cam.format(rate=rate, dur=dur + 1, w=w, h=h),
@@ -274,9 +288,12 @@ def main():
     p.add_argument('--name', help='emulator instance (default: video-bench-<board>)')
     p.add_argument('--no-build', action='store_true')
     p.add_argument('--clips', help='comma-separated clip names (default: all)')
-    p.add_argument('--speed-set', action='store_true', help='use matched clips at two resolutions')
+    group = p.add_mutually_exclusive_group()
+    group.add_argument('--speed-set', action='store_true', help='use matched clips at two resolutions')
+    group.add_argument('--phone-set', action='store_true', help='compare small clips for slow phones')
     p.add_argument('--full', action='store_true', help='play in full screen')
     p.add_argument('--smooth', action='store_true', help='prefer smoother playback')
+    p.add_argument('--compact', action='store_true', help='cap the view at 160 pixels per side')
     p.add_argument('--direct', action='store_true', help='opt into direct display on S75')
     p.add_argument('--profile', action='store_true', help='sample the guest PC')
     p.add_argument('--interval', type=float, default=0.003, help='host seconds between samples')
@@ -290,9 +307,10 @@ def main():
     a = p.parse_args()
     if a.direct and (a.board != 's75' or a.yuv):
         p.error('--direct is for S75 without a global --yuv override')
-    names = a.clips.split(',') if a.clips else list(SPEED_CLIPS if a.speed_set else CLIPS)
+    clips = PHONE_CLIPS if a.phone_set else SPEED_CLIPS if a.speed_set else CLIPS
+    names = a.clips.split(',') if a.clips else list(clips)
     for n in names:
-        if n not in CLIPS and n not in SPEED_CLIPS:
+        if n not in CLIPS and n not in SPEED_CLIPS and n not in PHONE_CLIPS:
             p.error(f'unknown clip {n!r}')
     if a.list:
         for n in names:
@@ -341,9 +359,9 @@ def main():
             return 1
         if yuv:
             v.run.cmd(f'gfx-proto yuv {yuv}', r'gfx-proto: [^\n]*\n', 10)
-        if a.smooth or a.direct:
+        if a.smooth or a.direct or a.compact:
             v.send(f'video cue /card/Videos/{names[0]}')
-            for mode in ('smooth', 'direct'):
+            for mode in ('smooth', 'direct', 'compact'):
                 if getattr(a, mode) and not v.run.cmd(f'video mode {mode} on',
                                                        rf'video mode: .*{mode}=1[^\n]*\n', 30):
                     print(f'FAIL {a.board}: video-bench: could not enable {mode}')
