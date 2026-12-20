@@ -11,6 +11,7 @@
 #include <string.h>
 #include <sys/mount.h>
 #include <sys/stat.h>
+#include <time.h>
 #include <unistd.h>
 
 #include <platform/board.h>
@@ -18,6 +19,7 @@
 #include <platform/sd.h>
 
 #include "storaged/storaged.h"
+#include "usb_disk.h"
 
 #define STACK_SIZE 8192
 
@@ -51,6 +53,18 @@ static void fail(int err) {
 	publish(STORAGED_EVT_FAILED);
 }
 
+static void mount_card(void) {
+	if (mount(STORAGED_DEVICE, STORAGED_MOUNTPOINT, "vfat", 0, NULL) < 0) {
+		int ret = -errno;
+		say("mount failed %d", ret);
+		fail(ret);
+		return;
+	}
+	g_card.state = STORAGED_MOUNTED;
+	say("mounted " STORAGED_MOUNTPOINT);
+	publish(STORAGED_EVT_MOUNTED);
+}
+
 /* Probes and mounts; g_lock held. forced: commands even with the detect saying empty. */
 static void attach_probe(bool forced) {
 	struct sd_info info;
@@ -80,16 +94,7 @@ static void attach_probe(bool forced) {
 	        info.cid.pnm, level());
 	publish(STORAGED_EVT_INSERTED);
 
-	ret = mount(STORAGED_DEVICE, STORAGED_MOUNTPOINT, "vfat", 0, NULL);
-	if (ret < 0) {
-		ret = -errno;
-		say("mount failed %d", ret);
-		fail(ret);
-		return;
-	}
-	g_card.state = STORAGED_MOUNTED;
-	say("mounted " STORAGED_MOUNTPOINT);
-	publish(STORAGED_EVT_MOUNTED);
+	mount_card();
 }
 
 static void attach(void) {
@@ -107,6 +112,76 @@ static void tell_paging(void) {
 	storaged_get(&card);
 	paging_card_attach(card.state == STORAGED_MOUNTED ? STORAGED_MOUNTPOINT "/fw89.img" : NULL);
 }
+
+#ifndef FW89_SGOLD_FULL
+static uint32_t usb_generation;
+
+bool usb_card_changed(void) {
+	pthread_mutex_lock(&g_lock);
+	bool changed = g_card.generation != usb_generation;
+	pthread_mutex_unlock(&g_lock);
+	return changed;
+}
+
+static bool card_transfer(void *ctx, bool write, uint32_t lba, unsigned count, void *data) {
+	(void)ctx;
+	pthread_mutex_lock(&g_lock);
+	bool ok = g_card.generation == usb_generation && (!write || g_card.state == STORAGED_USB);
+	if (ok)
+		ok = (write ? sd_write(lba, data, count) : sd_read(lba, data, count)) == 0;
+	pthread_mutex_unlock(&g_lock);
+	return ok;
+}
+
+static void card_release(void *ctx) {
+	(void)ctx;
+	pthread_mutex_lock(&g_lock);
+	bool mount_again = g_card.generation == usb_generation && g_card.state == STORAGED_USB;
+	if (mount_again)
+		mount_card();
+	pthread_mutex_unlock(&g_lock);
+	if (mount_again)
+		tell_paging();
+}
+
+void usb_card_open(struct usb_disk *disk) {
+	pthread_mutex_lock(&g_lock);
+	usb_generation = g_card.generation;
+	disk->sectors = g_card.blocks;
+	disk->transfer = card_transfer;
+	disk->release = card_release;
+	if (g_card.blocks) {
+		struct paging_stats stats;
+		paging_get_stats(&stats);
+		if (stats.state == PAGING_CARD) {
+			say("USB card read-only: paging");
+		} else {
+			/* A scanner or player may still be closing its last file.
+			 * Never force an unmount here: FAT would discard dirty buffers. */
+			for (unsigned attempt = 0; g_card.state == STORAGED_MOUNTED; attempt++) {
+				if (umount2(STORAGED_MOUNTPOINT, 0) == 0)
+					break;
+				if (errno != EBUSY || attempt == 20) {
+					say("USB card read-only: unmount %d", -errno);
+					pthread_mutex_unlock(&g_lock);
+					return;
+				}
+				pthread_mutex_unlock(&g_lock);
+				nanosleep(&(struct timespec){.tv_nsec = 25000000}, NULL);
+				pthread_mutex_lock(&g_lock);
+				if (g_card.generation != usb_generation) {
+					pthread_mutex_unlock(&g_lock);
+					return;
+				}
+			}
+			g_card.state = STORAGED_USB;
+			disk->writable = true;
+			publish(STORAGED_EVT_REMOVED);
+		}
+	}
+	pthread_mutex_unlock(&g_lock);
+}
+#endif
 
 /* g_lock held. why: the reason, for the log line. */
 static void detach(const char *why) {

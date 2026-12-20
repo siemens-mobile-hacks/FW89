@@ -539,7 +539,7 @@ def sim_args(sim=None, imsi=None, operator=None, ki=None, pin1=None, storage=Non
 def start(name, device, flash, serial=False, wav=False, sdcard=None, accessory=None,
         startup=None, gdb=False, trace=None, trace_io=None, trace_log=None, trace_time=False,
         rw=False, gsm=(), sim=(), qemu=(), wait_serial=False, icount=None, imei=None, esn=None,
-        bt_socket=None, battery=BATTERY_MV, otp1=None, mic=None, camera=None):
+        bt_socket=None, battery=BATTERY_MV, otp1=None, mic=None, camera=None, usb_ip=None):
     d = rundir(name)
     stop(name, quiet=True)
     shutil.rmtree(d, ignore_errors=True)
@@ -581,6 +581,8 @@ def start(name, device, flash, serial=False, wav=False, sdcard=None, accessory=N
         esn_note = 'none: the emulator searches for it'
     if bt_socket:
         args += ['--bt-socket', bt_socket if ':' in bt_socket else str(Path(bt_socket).resolve())]
+    if usb_ip:
+        args += ['--usb-ip', usb_ip, '--no-usb-auto-attach']
     if accessory:
         args += ['--accessory', accessory]
     if startup:

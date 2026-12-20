@@ -37,3 +37,6 @@
 [submodule "third_party/libsbc"]
 	path = third_party/libsbc
 	url = https://github.com/google/libsbc.git
+[submodule "third_party/fatfs"]
+	path = third_party/fatfs
+	url = https://github.com/abbrev/fatfs.git

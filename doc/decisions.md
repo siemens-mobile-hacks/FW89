@@ -2937,7 +2937,7 @@ the demand-paging task. Design, risks and measurements:
 - **The card while paging:** `fw89.img` is held open and pinned: it can't be opened for writing,
   written or truncated (`EBUSY`); deleting it keeps its clusters until FW89 stops. Removing the
   card is fatal at the next fill (`PANIC paging: … can't be loaded`), said on the console when
-  it happens. FW89 has no USB mass storage.
+  it happens. During USB mass storage this card is visible read-only (D-next).
 - **Emulator results, 2026-12-13.** With a 1 MiB pool, idle free heap increased by 4,288,544
   bytes on EL71 and 3,615,712 bytes on S75. Both booted with zero card fills after the initial
   copy. The S68 stayed resident. On EL71 a redraw after card removal can require a glyph
@@ -5971,3 +5971,33 @@ and keep the phone NAP role independent
 of routing direction. SSH is opt-in per PAN session with phone-generated
 credentials and optional key-only authentication. See [Bluetooth](bluetooth.md)
 and [SSH](pan-ssh.md) for behavior and limits.
+
+## D-next. USB mass storage on SGOLD2 (proposed)
+
+*2026-12-20. The owner asks for automatic detection, every disk visible,
+exclusive write access in normal use and a specific reason for any read-only disk.*
+
+On USB power, start the [PMB8876 device controller](hw/usb.md). Wait for the
+host to select a configuration before taking storage away from the phone.
+Announce one removable logical unit per internal sieffs mount (data, cache,
+config where present) and one for the card slot on phones with a slot.
+An empty slot reports no medium. Each disk returns to the phone on eject,
+or on disconnect if the host did not eject it.
+
+- Unmount a card for direct sector reads and writes. Leave it visible with
+  write protection if unmount still fails after retrying busy files for half
+  a second or the pager is executing from it (D89).
+  Changing those sectors could replace code under the running firmware.
+- For each internal disk, claim the mount for the USB worker, keeping local
+  readers from doing I/O during the session. Retry a busy claim for half a
+  second. An outstanding writer or read-only mount forces write protection
+  for that disk. Log the reason. The remaining disks keep their own access mode.
+- A PC cannot mount sieffs directly. Build a sparse FAT16 view, reading
+  unchanged sectors from the phone's files. Skip and log dangling entries
+  and names FAT cannot represent. Leave them on the phone. Cache changes in
+  RAM and spill large transfers to a temporary file on the same volume. On
+  synchronize, eject or disconnect, check cluster chains, stage changed
+  files and apply renames and deletions. The host never gets raw internal flash access.
+  Free space is approximate. Staging needs extra room and replacing several
+  files is not atomic. Eject before unplugging so the PC flushes its own
+  writes and can report errors. Reformatting these virtual disks is unsupported.

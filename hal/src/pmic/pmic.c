@@ -27,6 +27,8 @@
 #define IRQ_MASK_2_START 0x40u
 static hal_mutex_t lock;
 static bool initialized, id_read, sim_inhibited;
+static bool usb_active;
+static uint8_t saved_usb;
 static uint8_t id;
 
 int hal_pmic_init(void) {
@@ -79,10 +81,34 @@ int hal_pmic_inhibit_sim(void) {
 /* Called under lock. The SIM supply, bit 4 (doc/hw/sim.md fact 1; "audio A" in the bsp before
  * dcbb44a). */
 static int write_locked(uint8_t reg, uint8_t value) {
+	if (usb_active && reg == D1094XX_SUPPLY_ENABLE_2)
+		value |= D1094XX_SUPPLY_ENABLE_2_USBHS1_EN;
 	if (sim_inhibited && reg == D1094XX_SUPPLY_ENABLE_1 &&
 	        (value & D1094XX_SUPPLY_ENABLE_1_VSIMREGA_EN))
 		return -EPERM;
 	return hal_i2c_write_reg(PMIC, reg, value);
+}
+
+int hal_pmic_usb(bool attach) {
+	if (!initialized)
+		return -EINVAL;
+	hal_mutex_lock(&lock);
+	int ret = 0;
+	if (usb_active != attach) {
+		uint8_t supply;
+		ret = hal_i2c_read_reg(PMIC, D1094XX_SUPPLY_ENABLE_2, &supply, 1);
+		if (ret == 0) {
+			const uint8_t bit = D1094XX_SUPPLY_ENABLE_2_USBHS1_EN;
+			if (attach)
+				saved_usb = supply & bit;
+			supply = (supply & ~bit) | (attach ? bit : saved_usb);
+			ret = hal_i2c_write_reg(PMIC, D1094XX_SUPPLY_ENABLE_2, supply);
+		}
+		if (!ret)
+			usb_active = attach;
+	}
+	hal_mutex_unlock(&lock);
+	return ret;
 }
 
 int hal_pmic_write(uint8_t reg, uint8_t value) {

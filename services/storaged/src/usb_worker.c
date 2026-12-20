@@ -1,0 +1,114 @@
+/* SPDX-License-Identifier: MIT */
+#include <pthread.h>
+#include <stdio.h>
+#include <string.h>
+#include <sys/statfs.h>
+#include <time.h>
+#include <platform/board.h>
+#include <platform/usb.h>
+#include "storaged/storaged.h"
+#include "usb_disk.h"
+
+static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
+static bool running, present;
+static unsigned generation;
+
+static bool connected(unsigned id) {
+	pthread_mutex_lock(&lock);
+	bool active = present && generation == id;
+	pthread_mutex_unlock(&lock);
+	return active;
+}
+
+static void session(unsigned id) {
+	static const char *const paths[] = {"/data", "/cache", "/config"};
+	const char *mounts[4];
+	struct usb_disk disks[4] = {0};
+	struct platform_board_device dev;
+	platform_board_device(&dev);
+	unsigned n = dev.has_card;
+	if (dev.has_card)
+		disks[0].label = "SDCARD";
+	for (unsigned i = 0; i < 3; ++i) {
+		struct statfs st;
+		if (!statfs(paths[i], &st) && st.f_type == 0x53494546) {
+			mounts[n] = paths[i];
+			disks[n++].label = paths[i] + 1;
+		}
+	}
+	if (!n || !usb_start(n)) {
+		printf("usb: start failed (%u disks)\n", n);
+		return;
+	}
+	printf("usb: attached %u disks\n", n);
+	bool opened = false;
+	while (connected(id)) {
+		if (usb_configured()) {
+			if (!opened) {
+				if (dev.has_card)
+					usb_card_open(disks);
+				for (unsigned i = dev.has_card; i < n; ++i)
+					usb_files_open(&disks[i], mounts[i]);
+				for (unsigned i = 0; i < n; ++i)
+					printf("usb: %s %lu sectors %s\n", disks[i].label,
+					        (unsigned long)disks[i].sectors, disks[i].writable ? "rw" : "ro");
+				opened = true;
+			}
+			if (dev.has_card && usb_card_changed()) {
+				disks[0] = (struct usb_disk){.label = "SDCARD", .sense = 0x062800};
+				usb_card_open(disks);
+			}
+			if (usb_msc_poll(disks, n))
+				continue;
+		}
+		nanosleep(&(struct timespec){.tv_nsec = 1000000}, NULL);
+	}
+	usb_stop();
+	for (unsigned i = 0; i < n; ++i) {
+		struct usb_disk *d = &disks[i];
+		if (!d->ejected && d->release) {
+			if (d->sync && !d->sync(d->ctx))
+				printf("usb: %s sync failed on unplug\n", d->label);
+			d->release(d->ctx);
+		}
+	}
+	printf("usb: detached\n");
+}
+
+static void *worker(void *arg) {
+	(void)arg;
+	pthread_mutex_lock(&lock);
+	while (present) {
+		unsigned id = generation;
+		pthread_mutex_unlock(&lock);
+		session(id);
+		pthread_mutex_lock(&lock);
+		if (generation == id)
+			break;
+	}
+	running = false;
+	pthread_mutex_unlock(&lock);
+	return NULL;
+}
+
+void storaged_usb(bool attached) {
+	pthread_mutex_lock(&lock);
+	if (present != attached)
+		generation++;
+	present = attached;
+	if (present && !running) {
+		pthread_attr_t attr;
+		pthread_t thread;
+		pthread_attr_init(&attr);
+		pthread_attr_setstacksize(&attr, 24576);
+		int ret = pthread_create(&thread, &attr, worker, NULL);
+		pthread_attr_destroy(&attr);
+		if (!ret) {
+			running = true;
+			pthread_detach(thread);
+		} else {
+			printf("usb: thread failed %d\n", ret);
+		}
+	}
+	pthread_mutex_unlock(&lock);
+}

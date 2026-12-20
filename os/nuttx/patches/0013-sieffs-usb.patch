@@ -1,0 +1,202 @@
+SPDX-License-Identifier: MIT
+FW89 patch for NuttX 13.1.1, applied after the sieffs patches 0005 and 0010.
+Keep a claimed mount in place. Refuse a claim while a writer is open and
+pause access by other threads until the USB worker releases the volume.
+
+diff --git a/fs/sieffs/sieffs_vfs.c b/fs/sieffs/sieffs_vfs.c
+--- a/fs/sieffs/sieffs_vfs.c
++++ b/fs/sieffs/sieffs_vfs.c
+@@ -68,6 +68,8 @@
+
+ #include <nuttx/fs/fs.h>
+ #include "fs_heap.h"
++#include "inode/inode.h"
++#include <nuttx/sched.h>
+ #include <nuttx/mtd/mtd.h>
+ #include <nuttx/mutex.h>
+
+@@ -131,6 +133,8 @@
+   uint32_t              slots;     /* record index slots, 0: from the block count */
+   uint32_t              base;      /* where the volume's blocks start in the MTD */
+   uint32_t              nblocks;   /* how many, 0: all the MTD's */
++  unsigned int          writers;
++  pid_t                 usb_owner;
+   unsigned int          opened;    /* files and directories open */
+   bool                  nospc;     /* the MTD refused with ENOSPC: no room for a
+                                     * change */
+@@ -485,6 +489,69 @@
+     sieffs_time(time);
+ }
+
++/* A USB writer needs the whole volume between building the FAT view
++ * and importing it. Keep the mount in place so no pseudo-files can be
++ * created at its path. Existing readers are paused until release.
++ */
++
++int usb_volume_claim(FAR const char *path, bool claim)
++{
++  struct inode_search_s desc;
++  FAR struct sieffs_mountpt_s *fs;
++  pid_t self = nxsched_gettid();
++  int ret;
++
++  SETUP_SEARCH(&desc, path, false);
++  ret = inode_find(&desc);
++  if (ret >= 0)
++    {
++      inode_lock();
++      ret = -ENODEV;
++      if (INODE_IS_MOUNTPT(desc.node) &&
++          desc.node->u.i_mops == &g_sieffs_operations)
++        {
++          fs = desc.node->i_private;
++          ret = nxmutex_lock(&fs->lock);
++          if (ret >= 0)
++            {
++              if (claim && fs->vol.readonly)
++                {
++                  ret = -EROFS;
++                }
++              else if (claim ? (fs->writers || fs->usb_owner) :
++                       fs->usb_owner != self)
++                {
++                  ret = -EBUSY;
++                }
++              else
++                {
++                  fs->usb_owner = claim ? self : 0;
++                }
++
++              nxmutex_unlock(&fs->lock);
++            }
++        }
++
++      inode_unlock();
++      inode_release(desc.node);
++    }
++
++  RELEASE_SEARCH(&desc);
++  return ret;
++}
++
++static int sieffs_access(FAR struct sieffs_mountpt_s *fs)
++{
++  int ret = nxmutex_lock(&fs->lock);
++  if (ret >= 0 && fs->usb_owner && fs->usb_owner != nxsched_gettid())
++    {
++      nxmutex_unlock(&fs->lock);
++      return -EBUSY;
++    }
++
++  return ret;
++}
++
+ /****************************************************************************
+  * Name: sieffs_vfs_open
+  ****************************************************************************/
+@@ -537,7 +604,7 @@
+     }
+
+   sieffs_path(path, relpath);
+-  ret = nxmutex_lock(&fs->lock);
++  ret = sieffs_access(fs);
+   if (ret < 0)
+     {
+       fs_heap_free(sf->piece);
+@@ -550,6 +617,7 @@
+   if (ret == OK)
+     {
+       fs->opened++;
++      fs->writers += sf->piece != NULL;
+       sf->refs = 1;
+       filep->f_priv = sf;
+       if ((oflags & O_APPEND) != 0)
+@@ -590,6 +658,7 @@
+   if (last)
+     {
+       ret = sieffs_errno(fs, sieffs_close(&sf->file));
++      fs->writers -= sf->piece != NULL;
+       fs->opened--;
+     }
+
+@@ -615,7 +684,7 @@
+   FAR struct sieffs_file_s *sf = filep->f_priv;
+   ssize_t ret;
+
+-  ret = nxmutex_lock(&fs->lock);
++  ret = sieffs_access(fs);
+   if (ret < 0)
+     {
+       return ret;
+@@ -678,7 +747,7 @@
+   FAR struct sieffs_file_s *sf = filep->f_priv;
+   int ret;
+
+-  ret = nxmutex_lock(&fs->lock);
++  ret = sieffs_access(fs);
+   if (ret < 0)
+     {
+       return ret;
+@@ -810,7 +879,7 @@
+     }
+
+   sieffs_path(sd->path, relpath);
+-  ret = nxmutex_lock(&fs->lock);
++  ret = sieffs_access(fs);
+   if (ret < 0)
+     {
+       fs_heap_free(sd);
+@@ -868,7 +937,7 @@
+   sieffs_dirent_t de;
+   int ret;
+
+-  ret = nxmutex_lock(&fs->lock);
++  ret = sieffs_access(fs);
+   if (ret < 0)
+     {
+       return ret;
+@@ -907,7 +976,7 @@
+   sieffs_dir_t again;
+   int ret;
+
+-  ret = nxmutex_lock(&fs->lock);
++  ret = sieffs_access(fs);
+   if (ret < 0)
+     {
+       return ret;
+@@ -1287,7 +1356,7 @@
+       return ret;
+     }
+
+-  opened = fs->opened;
++  opened = fs->opened + (fs->usb_owner != 0);
+   nxmutex_unlock(&fs->lock);
+   if (opened > 0)
+     {
+@@ -1361,7 +1430,7 @@
+   int ret;
+
+   sieffs_path(path, relpath);
+-  ret = nxmutex_lock(&fs->lock);
++  ret = sieffs_access(fs);
+   if (ret < 0)
+     {
+       return ret;
+@@ -1404,7 +1473,7 @@
+
+   sieffs_path(old, oldrelpath);
+   sieffs_path(new, newrelpath);
+-  ret = nxmutex_lock(&fs->lock);
++  ret = sieffs_access(fs);
+   if (ret < 0)
+     {
+       return ret;
+@@ -1473,7 +1542,7 @@
+     }
+
+   sieffs_path(path, relpath);
+-  ret = nxmutex_lock(&fs->lock);
++  ret = sieffs_access(fs);
+   if (ret < 0)
+     {
+       return ret;

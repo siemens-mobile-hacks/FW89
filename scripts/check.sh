@@ -94,6 +94,7 @@ declare -A DESCRIPTION=(
 # separate jobs, SCRIPT ARGS... --part P --name <tree>-NAME-P-BOARD, logs
 # build/check-emu-BOARD-NAME-P.log; CHECK_TESTS=NAME selects them all.
 emu_tests() {
+	emu_test usb "el71 e71 s75 s68" '^(usb:|FAIL|PASS)' test/emu/usb_test.py --no-build
 	emu_test e71 e71 '^(e71:|FAIL|PASS)' test/emu/e71_test.py --no-build
 	# E71: a sub-range move saved into EEFULL 5436 and taken at the next start (D130 amended
 	# 2026-12-18). S75 (SG layout) and EL71: a learning sample saved into EEFULL 5439 (D132 and
