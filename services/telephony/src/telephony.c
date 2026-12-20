@@ -775,7 +775,8 @@ void telephony_radio_timing(void) {
 }
 
 /* Noted from any context (also the frame interrupt at a hang); the status thread acts at the
-   stack's next turn (layer 1 still reports every paging block without the DSP). */
+   stack's next turn, or at once after a restart, which comes in a thread (platform/dsp.h): the
+   status thread waits for events, and a hang may leave the stack's loop still. */
 static volatile int dsp_event = -1;
 static volatile enum dsp_restart_reason dsp_why;
 
@@ -785,6 +786,8 @@ static void dsp_restarted(void *ctx, enum dsp_restart_event event, enum dsp_rest
 		return;
 	dsp_why = why;
 	dsp_event = event;
+	if (event == DSP_EVENT_RESTARTED)
+		telephony_status_wake();
 }
 
 void telephony_dsp_poll(void) {
