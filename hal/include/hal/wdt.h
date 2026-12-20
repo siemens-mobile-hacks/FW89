@@ -23,8 +23,8 @@ bool hal_pmic_wdt_poll(void);
 /*
  * The stock's service (doc/hw/watchdog.md facts 16-17): called every HAL_PMIC_WDT_STOCK_PERIOD_US
  * (FW89's watchdog check), toggles if HAL_PMIC_WDT_MIN_US have passed since the last toggle; the
- * same lease rules as hal_pmic_wdt_poll(). From its first call on, hal_pmic_wdt_tick() does
- * nothing: the OS tick serves only until the watchdog check runs.
+ * same lease rules as hal_pmic_wdt_poll(). From its first toggle on, hal_pmic_wdt_tick() does
+ * nothing: the OS tick serves only until the watchdog check has served once.
  */
 #define HAL_PMIC_WDT_STOCK_PERIOD_US 2200000u
 bool hal_pmic_wdt_serve(void);

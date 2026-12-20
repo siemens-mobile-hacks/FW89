@@ -2751,7 +2751,9 @@ was built, and each place where it still differs from the stock, with the reason
   (fw89-services-events, main a78636b7) FW89 deferred the OS timers with the screen off, a
   FW89-only workaround (`cpu_sleep_defer()`, `CPU_SLEEP_DEFER_OS_TIMERS`), as their polls kept
   every sleep under 8 frames. Removed 2026-12-19: the next OS timer always bounds a sleep, and
-  the phone sleeps with the screen on as well.
+  the phone sleeps with the screen on as well. A sleep that an OS timer ends a few frames before
+  the own paging block no longer sleeps over it (siegsm 9a6892d: the block closer than the
+  wake-up is received awake).
 - **The OS timer client, as the stock's "NUS-Tick"** (fact 30): a sleep ends two of the stock's
   ticks (TDMA frames, 9.23 ms) before the first OS timer (`hal_os_sleep_budget_us()`; FW89 woke
   at the timer itself before), and at the wake-up the missed ticks run and the timers due expire
@@ -2791,9 +2793,10 @@ was built, and each place where it still differs from the stock, with the reason
 - **Item 3 decided (owner delegated, 2026-12-19): the PMIC watchdog as the stock serves it,
   awake and across sleeps.** Before each sleep it is toggled if 450 ms have passed, and no sleep
   goes past 2.2 s after the last toggle (`hal_pmic_wdt_sleep_us()`, fact 30). Awake, FW89's
-  watchdog check serves it every 2.2 s (`hal_pmic_wdt_serve()`, at least 450 ms after the last
+  watchdog check serves it every 2.18 s, at fixed deadlines, so that a toggle comes within 2.2 s
+  of the last with the wake-up's latency (`hal_pmic_wdt_serve()`, at least 450 ms after the last
   toggle; watchdog.md facts 16–17), as the stock's 2.2 s service; the OS tick serves only until
-  the first check runs (the boot). Until 2026-12-19 the tick toggled every 1 s. Verified on all
+  the check's first toggle (the boot). Until 2026-12-19 the tick toggled every 1 s. Verified on all
   three phones (fact 45, inside the emulator's 372–2954 ms window).
 - **Measured** (`test/emu/sccu_sleep_test.py`, the task file): FW89 sleeps once per paging
   period with the screen off; residency against the stock's in the same run.

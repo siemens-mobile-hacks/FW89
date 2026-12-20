@@ -338,17 +338,18 @@ In the emulator the GPIO trace shows intervals of 1.000–1.007 s on both phones
 Who serves the PMIC watchdog, and what happens on a hang (T3.5; `platform/watchdog.h`,
 `hal/wdt.h`, `CONFIG_FW89_WATCHDOG`, on in the FW89 configurations):
 
-- **The pin is toggled at the stock's period:** the watchdog thread's check every 2.2 s
-  (`hal_pmic_wdt_serve()`: a toggle if 450 ms have passed since the last, facts 16–17), and
+- **The pin is toggled at the stock's period:** the watchdog thread's check, at deadlines 2.18 s
+  apart so that the wake-up's latency keeps the gap within 2.2 s (`hal_pmic_wdt_serve()`: a toggle
+  if 450 ms have passed since the last, facts 16–17), and
   before an SCCU sleep as the stock's watchdog client ([clocks.md](clocks.md) fact 30). Until the
-  first check, during the boot, the NuttX tick interrupt polls it (`hal_pmic_wdt_tick()`, a toggle
+  check's first toggle, during the boot, the NuttX tick interrupt polls it (`hal_pmic_wdt_tick()`, a toggle
   when 1 s has passed). Busy-waits with interrupts off poll it too (`hal_pmic_wdt_poll()`, the RTC's
   700 ms oscillator start, [rtc.md](rtc.md)).
 - **It toggles only under a lease.** `hal_pmic_wdt_lease(us)` lets it serve for that long.
   `up_timer_initialize()` gives the start-up 30 s (`WATCHDOG_BOOT_LEASE_MS`). After that the
   **watchdog thread** (priority 220, above every FW89 thread; `pmb887x_power.c`) renews it for
-  5 s (`WATCHDOG_LEASE_MS`) every 2.2 s (`WATCHDOG_CHECK_MS`, the stock's serving period, facts
-  16–17), but only while every registered client has beaten within its timeout. A client that
+  5 s (`WATCHDOG_LEASE_MS`) every 2.18 s (`WATCHDOG_CHECK_MS`, the stock's serving period, facts
+  16–17, less the wake-up's latency), but only while every registered client has beaten within its timeout. A client that
   waits for events calls `watchdog_idle()` before the wait (its beat, then idle): the check skips
   it until its next beat, so it need not wake to beat ([power-wakeups.md](../power-wakeups.md)).
 - **Clients:** a thread whose hang should end in a switch-off calls
@@ -374,8 +375,9 @@ Who serves the PMIC watchdog, and what happens on a hang (T3.5; `platform/watchd
   the CPU busy for seconds at a time and would otherwise switch the phone off.
 - **Not a reset.** The D1094 switches the phone off; it does not restart it. The user presses END.
 
-Checked in the emulator on both phones (`test/emu/power_test.py`): intervals 1.000–1.010 s while
-served; `fw89 wdt-hang 1000` names the client and the last toggle comes 0.8–0.9 s (trace time) after
+Checked in the emulator on both phones (`test/emu/power_test.py`): intervals 1.000–1.007 s while
+the tick serves at the boot; awake after it, the check's 0.58–2.18 s (EL71, `fw89 sleep off`, 60 s),
+and 0.45–0.92 s while the phone sleeps (`test/emu/sccu_sleep_test.py`, before each sleep); `fw89 wdt-hang 1000` names the client and the last toggle comes 0.8–0.9 s (trace time) after
 the registration; after the switch-off request the toggles come every 112.5 ms. The emulator doesn't
 switch off in either case ([../emu-gaps/2026-12-06-pmic-d1094xx.md](../emu-gaps/2026-12-06-pmic-d1094xx.md)).
 

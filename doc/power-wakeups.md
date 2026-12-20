@@ -69,7 +69,7 @@ minute's redraw sent in DMA blocks (not traced block by block).
 ## Owner decisions
 
 - The PMIC watchdog is toggled by the 2.2 s check, as the stock (fw89-sccu-sleep, D86); the
-  tick toggles it only during the boot, before the first check.
+  tick toggles it only during the boot, before the check's first toggle.
 - The 10 ms tick and layer 1's per-frame interrupts are the sleep branch's (D86, fw89-sccu-sleep).
   Its screen-off deferral (`cpu_sleep_defer`) was there because the services woke the CPU 37
   times a second; with this branch only the watchdog's check (0.46/s) and the battery reading

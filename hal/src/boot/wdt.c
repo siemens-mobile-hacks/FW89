@@ -221,12 +221,11 @@ bool hal_pmic_wdt_serve(void) {
 	uint32_t now = hal_stm_us();
 	bool done = false;
 
-	served = true;
 	if (!stopped && leased && (int32_t)(now - lease_until_us) >= 0)
 		stopped = true;
 	if (!stopped && now - wadog_last_us >= HAL_PMIC_WDT_MIN_US) {
 		toggle(now);
-		done = true;
+		served = done = true;
 	}
 	hal_irq_restore(irq);
 	return done;

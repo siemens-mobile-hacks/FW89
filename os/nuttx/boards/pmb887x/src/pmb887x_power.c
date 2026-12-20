@@ -6,7 +6,7 @@
 #include <nuttx/config.h>
 
 #include <syslog.h>
-#include <unistd.h>
+#include <time.h>
 
 #include <nuttx/kthread.h>
 
@@ -39,8 +39,22 @@ static int charger_thread(int argc, char *argv[]) {
 static int watchdog_thread(int argc, char *argv[]) {
 	UNUSED(argc);
 	UNUSED(argv);
-	while (watchdog_check())
-		usleep(WATCHDOG_CHECK_MS * 1000u);
+	/* Absolute deadlines: the wake-up's latency doesn't add up from check to check. */
+	struct timespec next;
+	clock_gettime(CLOCK_MONOTONIC, &next);
+	while (watchdog_check()) {
+		struct timespec now;
+		next.tv_sec += WATCHDOG_CHECK_MS / 1000u;
+		next.tv_nsec += (long)(WATCHDOG_CHECK_MS % 1000u) * 1000000L;
+		if (next.tv_nsec >= 1000000000L) {
+			next.tv_sec++;
+			next.tv_nsec -= 1000000000L;
+		}
+		clock_gettime(CLOCK_MONOTONIC, &now);
+		if (now.tv_sec > next.tv_sec || (now.tv_sec == next.tv_sec && now.tv_nsec > next.tv_nsec))
+			next = now; /* a stall: no burst of checks to catch up */
+		clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &next, NULL);
+	}
 	return 0;
 }
 #endif
