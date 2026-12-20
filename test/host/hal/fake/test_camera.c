@@ -102,12 +102,11 @@ void hal_dcache_invalidate(void *p, size_t n) {
 	for (size_t pair = 0; pair < n / (3 * w); pair++) {
 		uint8_t y = pair ? luma : luma_top;
 		memset(out, y, w);
-		for (unsigned x = 0; x < w / 32; x++) {
-			uint8_t *b = out + w + 64 * x;
+		for (unsigned x = 0; x < w / 16; x++) {
+			uint8_t *b = out + w + 32 * x;
 			memset(b, y, 16);
-			memset(b + 16, first, 16);
-			memset(b + 32, y, 16);
-			memset(b + 48, second, 16);
+			memset(b + 16, first, 8);
+			memset(b + 24, second, 8);
 		}
 		out += 3 * w;
 	}

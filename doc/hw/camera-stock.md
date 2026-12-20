@@ -120,18 +120,36 @@ The register mask literals are at `A0603734..A060374C`. The firmware ISR at `A06
 
 Stock viewfinder and recording both start CIF mode 3, after queue setup and a successful crop/format write (`A051A890` for viewfinder, `A051AD98` for recording). Recording first selects sensor mode 6 through vtable +0x20. The still preparation at `A051AA98` stops the stream, changes sensor mode to 3, 4 or 5 according to request flags, configures the crop and one still buffer, clears the callbacks, then selects CIF mode 2. The actual trigger at `A051AD50` installs the frame callback and writes CIF mode 1 with the queued addresses. The cancel/reset path at `A051AFC4` stops, drains and restores sensor mode 0. These are distinct transitions, so mode 2 is a preparation state, while mode 1 takes the single frame.
 
-For a 320 × 240 still, A0819A74 has 1280 × 1024 input and a centered 1280 × 960 crop (Y=32). A051A14C normalizes **before** calling camdrv_configure_cif A0519EEC, so format 4 has already become 2. After crop programming, slot +0x2C returns 2 for all three sensors (A06E9360/A06E9C1C/A06EA5B4), passed to A0603350 (+0x24 bits 8:7). A06031FC writes 2 for format 4 or **1 otherwise** to +0x20 bits 11:10, then A060326C clears bit 9. The queued addresses come from camdrv_queue_planar_buffer A0519C78 and camdrv_frame_bytes A0519C3C. FW89's 320 × 240 setup writes the same values to every register as this path (checked through A0519EEC → A0603CE8, A0603350(2), A06031FC(1), A060326C(0), and A060397C/A0602AC8 loading +0x2C..+0x38 from the A06038EC descriptor). The stock frame consumer behind the completion callback was not found (frames go to CamAE through MOPI; the display merge client uses format 7 through A051DD28), so how the stock reads format 2 is not established from code. The layout below is from hardware.
+For a 320 × 240 still, A0819A74 has 1280 × 1024 input and a centered 1280 × 960 crop (Y=32). A051A14C normalizes **before** calling camdrv_configure_cif A0519EEC, so format 4 has already become 2. After crop programming, slot +0x2C returns 2 for all three sensors (A06E9360/A06E9C1C/A06EA5B4), passed to A0603350 (+0x24 bits 8:7). A06031FC writes 2 for format 4 or **1 otherwise** to +0x20 bits 11:10, then A060326C clears bit 9. The queued addresses come from camdrv_queue_planar_buffer A0519C78 and camdrv_frame_bytes A0519C3C. FW89's 320 × 240 setup writes the same values to every register as this path (checked through A0519EEC → A0603CE8, A0603350(2), A06031FC(1), A060326C(0), and A060397C/A0602AC8 loading +0x2C..+0x38 from the A06038EC descriptor). The stock frame consumer behind the completion callback was not found (frames go to CamAE through MOPI; the display merge client uses format 7 through A051DD28), so how the stock reads format 2 is not established from code. The still trigger `A051AD50` (called from `A04B95A8` and `A04B9FAC`) installs the CIF completion callback `A0519E38` (literal at `A051A138`) and stores the client's handler at context +0x58; for completion code 2 `A0519E38` copies the 0x18-byte frame descriptor (`A058C0B4`) and calls that handler, which is `A04B9520` (literal at `A04B9BC4`): it posts the 0x20-byte descriptor as MOPI message 0x3402 and does not touch the pixels (read 2026-12-19, Ghidra /EL71, read only). The layout below is from hardware.
 
 The stock geometry table is `A0819A34` with 0x20-byte stride (`A051AFB8` and the loaded pointer at `A8F5918C`). Input width and height are LE32 at +8/+0xC. The stock default requested format is 4 (`A051A14C`), with the large-area fallback in `A0603B40`. The callbacks installed by `A0603E34/A0603E44/A0603E50` carry the frame completion, buffer-pressure and error contexts respectively. Sensor-mode transitions are exposed by relative vtable slot +0x20 (`A06E91C0` for OV9650, `A06E9A7C` for OV9655, `A06EA3F0` for MT9M111).
 
 ### What the CIF writes (format 2)
 
-An EL71 with sensor 10 captured 320 × 240 frames with exactly the stock's register values above (owner's handset, 2026-12-19: two BMPs that FW89 saved by reading the frames as I420, and the dmesg). Inverting FW89's conversion recovers the 115200 bytes the CIF wrote. They are not planar. Per pair of rows, 3W bytes (W = 320):
+The bsp names CTRL bits 7:5 = 2 `MBL420` (lib/data/modules/CIF.cfg, commit `dcbb44a`). An EL71 with sensor 10 captured frames with exactly the stock's register values above (owner's handset, 2026-12-19: 320 × 240 BMPs that FW89 saved by reading the frames as I420, then 1280 × 1024 stills read with the first version of the layout below). Per pair of rows, 3W bytes:
 
 - bytes 0 .. W-1: the first row's luma;
-- bytes W .. 3W-1: W/32 groups of 64 bytes, each 16 luma of the second row, 16 bytes of one chroma plane, 16 luma, 16 bytes of the other chroma plane.
+- bytes W .. 3W-1: W/16 groups of 32 bytes, one per 16 pixels of the second row: their 16 luma samples, 8 Cb, 8 Cr (for the stock's setup of the MT9M111; the first 8 are the chroma the sensor sends first).
 
-Evidence: autocorrelation 0.995 at a lag of 960 bytes and about 0.12 at 320 and 640; the luma bursts match the luma row above to 0.1 of a level; in the coloured scene alternate chroma bursts differ in mean (132.1 against 128.6) and correlate more at a lag of 32 bytes (0.84) than of 16 (0.45), so the bursts alternate between the two planes; the pattern holds over all 120 periods, so the write is linear from +0x2C and +0x30/+0x34 are unused. Decoded this way, the white wall is uniform with smooth vignetting and the basement shows its stairs and handrail. The frame is 4:2:0: the first row of each pair carries no chroma. siecamera (`third_party/siecamera`, `doc/format.md`) decodes it; `tools/siecamera_raw.py render IMG.bmp --from-bmp` reproduces the decode from such BMPs.
+This is also the bsp's reading, from its hardware probes on an OV9650 (unit/cif/input.c `mbl420_chroma`, commit `dcbb44a`: "per line pair the even luma line, then per 16 pixels 16 odd-line luma, 8 Cb and 8 Cr bytes").
+
+Evidence: in the 320 × 240 frames, autocorrelation 0.995 at a lag of 960 bytes and about 0.12 at 320 and 640; the luma bursts match the luma row above to 0.1 of a level; the pattern holds over all 120 periods, so the write is linear from +0x2C and +0x30/+0x34 are unused. Inside each 16-byte chroma burst the two halves are the two planes: over every group, the 8-sample means of the first halves of neighbouring bursts correlate 0.77 to 0.93 and the two halves of one burst -0.13 to -0.90 (five pictures; doc/format.md in siecamera has the table). The first version of the decoder (2026-12-19) read each burst as 16 samples of one plane: in its 1280 × 1024 stills Cb and Cr were equal to within 0.5 of a level in every 16-column block while neighbouring blocks differed by 3 to 8 levels (green and magenta stripes); read as halves, the steps fall to 0.2 to 0.4 levels. A fingertip in one still comes out with Cb 121, Cr 131 (skin) with Cb first, teal with Cr first. The frame is 4:2:0: the first row of each pair carries no chroma. siecamera (`third_party/siecamera`, `doc/format.md`) decodes it; `tools/siecamera_raw.py render IMG.bmp --from-bmp` reproduces the decode from the I420 BMPs and `unstripe` repairs the striped stills.
+
+### Register names and the bsp's probes
+
+The bsp (commit `dcbb44a`, unit/cif/*.c, run on a PMB8876 board with an OV9650) names the registers FW89 writes; the stock's values above in those names:
+
+| Register | Stock / FW89 value | Fields |
+|---|---|---|
+| CTRL (0x20) | 0x540 (1280 × 1024 and 640 × 480), 0x550 (320 × 240) | WIN_EN, FORMAT = MBL420, PLANES = ONE; SCALE_EN for the reduced output; MODE (bits 2:1) STOP 0, SINGLE 1, PREPARE 2, CONTINUOUS 3 |
+| INPUT_CONFIG (0x24) | 0x511 | EN, UNK4, MODE = YUV (2), SYNC_PCLK; ORDER = YCBYCR (0), CBCR_FIRST 0, CHROMA_FLT 0, HREF_POL high, VSYNC_POL low |
+| STAT (0x28) | | LINE (15:0, input lines since VSYNC), BUSY (16) |
+| BUF_Y/CB/CR, BUF_SIZE (0x2C..0x38) | | writes stop at BUF_SIZE |
+| OUT_WIDTH0/1 (0x48, 0x7C), HSCALE/VSCALE (0x70, 0x74), WIN_X/Y/W/H (0x80..0x8C) | | an OUT_WIDTH below the scaled width raises OVERRUN |
+| ERRIRQSM/SS/SC (0x90..0x98) | SM = 6 | INPUT_END (0), OVERRUN (1), UNK2 (2) |
+| RIS/IMSC/MIS/ICR/ISR (0xA0..0xB0) | IMSC = 7 | MBL (each 16 output lines), FRAME, ERR |
+
+What the probes established that bears on format 2 (unit/cif/format.c, input.c): MBL420 writes W × H × 3/2 bytes into one buffer and raises MBL every 16 lines; with Y_ONLY it keeps the 3W stride per pair and leaves the pair's last W bytes unwritten; FORMAT 4 (PLANAR420) writes three planes with PLANES = THREE; ORDER = YCRYCB swaps Cb and Cr, ORDER = CBYCRY and CBCR_FIRST shift the byte phase (luma taken from chroma positions), ORDER 3 behaves as YCBYCR; CHROMA_FLT filters chroma horizontally (changes it at colour edges only); INPUT_CONFIG MODE 3 and 0 write nothing. FW89's values match the stock's in every field; no register mismatch explains the stripes, which came from the decoder. siecamera mirrors these names in `src/cif_regs.h`.
 
 Chroma order, from the stock's tables (the images cannot tell Cb from Cr):
 
@@ -139,9 +157,9 @@ Chroma order, from the stock's tables (the images cannot tell Cb from Cr):
 |---|---|---|
 | 9 OV9650 (EL71 `A12EC84C`, E71 `A12E0064`) | TSLB 0x3A = 0x0D, COM13 0x3D = 0x92, COM15 0x40 = 0xC1 | UYVY: Cb first, full range (COM15 bits 7:6 = 11) |
 | 8 OV9655 (E71 `A12E014C`) | TSLB 0x3A = 0x8C, COM13 0x3D = 0x99, COM15 0x40 = 0xC0 | Cr first (TSLB bit 3 with COM13 bit 0), full range. Needs one hardware dump. |
-| 10 MT9M111/AU70C | the startup tables never write page 1 0x08, 0x3A or 0x9B | the reset default, Cb first (as Linux's mt9m111 driver documents it). Needs one hardware dump. |
+| 10 MT9M111/AU70C | the startup tables never write page 1 0x08, 0x3A or 0x9B | the reset default, Cb first (as Linux's mt9m111 driver documents it); confirmed by the 2026-12-19 stills (a fingertip has skin chroma only with Cb first). |
 
-The CIF's phase (chroma burst after the luma burst) matches a sensor sending chroma first. FW89 converts as full-range BT.601 (JFIF).
+With INPUT_CONFIG ORDER = YCBYCR the first half of each chroma burst is the sensor's first chroma byte. The 1280 × 1024 stills of 2026-12-19 confirm Cb first for sensor 10 (skin tones). FW89 converts as full-range BT.601 (JFIF).
 
 ### Still sizes
 

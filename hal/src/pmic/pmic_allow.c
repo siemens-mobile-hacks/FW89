@@ -47,7 +47,7 @@ static const struct allow allowed[] = {
         /* Charger interrupt masks at start (charging.md fact 5). */
         ONE(D1094XX_IRQ_MASK_1, 0x0A),
         ONE(D1094XX_IRQ_MASK_2, 0x40),
-        ONE(D1094XX_SUPPLY_MODE, 0x06),
+        ONE(D1094XX_SUPPLY_VOLTAGE_2, 0x06),
         /* The S75's and S68's rest of their boot image near the supplies, only on `fw89 sim
          * pmic-stock` (sim.md fact 20; the same image for every type, pmic.md fact 36). */
         ONE_ON(S75_S68, D1094XX_SUPPLY_ENABLE_2, 0x09),
@@ -61,8 +61,8 @@ static const struct allow allowed[] = {
          * on a network start and with no network, pmic-stock-writes.md S-RF): VRF1, then VRF2.
          * RF_VOLTAGE's values depend on the type.
          */
-        ONE(D1094XX_RF_ENABLE, 0x01),
-        ONE(D1094XX_RF_ENABLE, 0x03),
+        ONE(D1094XX_SUPPLY_ENABLE_3, 0x01),
+        ONE(D1094XX_SUPPLY_ENABLE_3, 0x03),
         /*
          * Backlight (display.md facts 33-35): every PWM value of the stock's fade. The boost
          * values on the S75 only through boost_allowed().
@@ -157,9 +157,9 @@ static bool type_allowed(const struct fw89_board_pmic_stock *stock, uint8_t reg,
 	switch (reg) {
 		case D1094XX_SUPPLY_ENABLE_1:
 			return value == stock->supplies_card_off || value == stock->supplies_card_on;
-		case D1094XX_SUPPLY_CONTROL_1:
+		case D1094XX_SUPPLY_VOLTAGE_1:
 			return stock->supply_control_set && value == stock->supply_control;
-		case D1094XX_RF_VOLTAGE:
+		case D1094XX_SUPPLY_VOLTAGE_3:
 			return value == stock->rf_voltage[0] || value == stock->rf_voltage[1];
 		case D1094XX_LIGHT_CONTROL:
 			return value == stock->light_idle;

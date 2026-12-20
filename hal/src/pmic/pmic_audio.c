@@ -15,7 +15,9 @@
 
 #define N(a) (sizeof(a) / sizeof((a)[0]))
 
-#define AUDIO_MODES (D1094XX_SUPPLY_MODE_VAUDREGA_MODE | D1094XX_SUPPLY_MODE_VAUDREGB_MODE)
+/* Register 0x0A bits 1 and 2, as the stock sets them before audio (doc/hw/pmic.md); the bsp named
+   them audio regulator modes before dcbb44a and SIM regulator voltages since. */
+#define AUDIO_MODES (D1094XX_SUPPLY_VOLTAGE_2_VSIMREGA | D1094XX_SUPPLY_VOLTAGE_2_VSIMREGB)
 
 int hal_pmic_audio_init(void) {
 	static const uint8_t muted[][2] = {
@@ -34,7 +36,7 @@ int hal_pmic_audio_init(void) {
 	if (ret == 0)
 		ret = hal_pmic_write_seq(muted, N(muted));
 	if (ret == 0)
-		ret = hal_pmic_update(D1094XX_SUPPLY_MODE, AUDIO_MODES, AUDIO_MODES);
+		ret = hal_pmic_update(D1094XX_SUPPLY_VOLTAGE_2, AUDIO_MODES, AUDIO_MODES);
 	/*
 	 * The stock's whole SUPPLY_ENABLE_1 with bit 4 on (0x1D, doc/hw/pmic.md facts 4, 28), in RAM
 	 * boot and flash builds alike (D42): a read-modify-write would keep the regulators the stock

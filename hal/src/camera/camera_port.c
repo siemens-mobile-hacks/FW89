@@ -13,7 +13,30 @@
 #include "fw89_camera.h"
 #endif
 
-static uint32_t saved[14];
+/* A08719CC, in the stock's order: D0-D7 input and output alternate 0, PCLK/HSYNC/VSYNC input
+ * alternate 0, the sensor clock (the bsp's GPIO_CAM_CLKOUT on the EL71) output alternate 0, GPIO90
+ * and the supply gate manual outputs. */
+static const struct {
+	uint8_t pin;
+	uint16_t mode;
+} cam_pins[] = {
+        {GPIO_CIF_D0, GPIO_IS_ALT0 | GPIO_OS_ALT0},
+        {GPIO_CIF_D1, GPIO_IS_ALT0 | GPIO_OS_ALT0},
+        {GPIO_CIF_D2, GPIO_IS_ALT0 | GPIO_OS_ALT0},
+        {GPIO_CIF_D3, GPIO_IS_ALT0 | GPIO_OS_ALT0},
+        {GPIO_CIF_D4, GPIO_IS_ALT0 | GPIO_OS_ALT0},
+        {GPIO_CIF_D5, GPIO_IS_ALT0 | GPIO_OS_ALT0},
+        {GPIO_CIF_D6, GPIO_IS_ALT0 | GPIO_OS_ALT0},
+        {GPIO_CIF_D7, GPIO_IS_ALT0 | GPIO_OS_ALT0},
+        {GPIO_CIF_PCLK, GPIO_IS_ALT0},
+        {GPIO_CIF_HSYNC, GPIO_IS_ALT0},
+        {GPIO_CIF_VSYNC, GPIO_IS_ALT0},
+        {GPIO_CLKOUT2, GPIO_OS_ALT0 | GPIO_PS_ALT},
+        {GPIO_CIF_RESET, GPIO_PS_MANUAL | GPIO_DIR_OUT},
+        {GPIO_CIF_PD, GPIO_PS_MANUAL | GPIO_DIR_OUT},
+};
+
+static uint32_t saved[sizeof(cam_pins) / sizeof(cam_pins[0])];
 
 static const struct siecamera_script *candidates(void) {
 #ifdef CAMERA_EL71
@@ -37,15 +60,14 @@ static void wr(void *ctx, unsigned off, uint32_t v) {
 	MMIO32(CIF_BASE + off) = v;
 }
 
-/* A08719CC: D0-D7 0x11, PCLK/HSYNC/VSYNC 0x1, MCLK 0x10, GPIO90 and the supply gate 0x500. */
 static void pins(void *ctx, bool acquire) {
 	(void)ctx;
-	for (unsigned i = 0; i < 14; i++) {
-		unsigned pin = i == 13 ? GPIO_CIF_PD : GPIO_CIF_D0 + i;
+	for (unsigned i = 0; i < sizeof(cam_pins) / sizeof(cam_pins[0]); i++) {
+		unsigned pin = cam_pins[i].pin;
 		if (acquire)
 			saved[i] = GPIO_PIN(pin);
 		GPIO_PIN(pin) |= GPIO_ENAQ_ON;
-		GPIO_PIN(pin) = acquire ? (i < 8 ? 0x11 : i < 11 ? 1 : i == 11 ? 0x10 : 0x500) : saved[i];
+		GPIO_PIN(pin) = acquire ? cam_pins[i].mode : saved[i];
 	}
 }
 
