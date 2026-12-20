@@ -278,6 +278,11 @@ static void update(void *ctx) {
 	bool changed = v->shown != v->state || strcmp(v->path, v->shown_path) ||
 	               v->shown_s != v->rec_s || v->shown_notice != v->notice ||
 	               v->shown_video != v->video || v->shown_mute != v->mute;
+	/* What the screen shows from now on, for tests: the keys act on it. */
+	if (v->shown == OPENING && v->state == READY)
+		printf("camera: viewfinder ready\n");
+	else if (v->shown != SAVED && v->state == SAVED && v->path[0] && !v->video)
+		printf("camera: saved %s\n", v->path);
 	v->shown = v->state;
 	v->shown_s = v->rec_s;
 	v->shown_notice = v->notice;

@@ -1476,6 +1476,19 @@ an app and on the idle screen, the power screens and the keypad lock.
   equal the host's. A walk line `emu-only OP ARGS` runs only in the emulator (the host runner
   skips it), `host-only OP ARGS` only on the host (where most apps are stand-ins whose screen is
   `probe`).
+- **Camera** (D138, D140): the emulator's CIF and OV9650 see a picture or a clip
+  (`--camera image:PNG|video:FILE`; never `webcam` in tests). `test/emu/camera_input.py` generates
+  the inputs (no files in the tree): `image:bars`, `image:shapes` and `video:clip` given to
+  `uidemo.py --camera` (or `emu.py --camera`) name them, and its references model the sensor's
+  fill and YCbCr. The EL71 needs `--device siemens-el71+ov9650`, the E71 has the sensor. Walk
+  steps for a live picture: `log REGEX` waits for a serial line after the last key (the Camera
+  logs `camera: viewfinder ready` and `camera: saved PATH` as the screen shows them),
+  `shot-settled NAME` retries the comparison until the picture matches (with `--update-goldens`:
+  three equal screenshots in a row). `test/emu/camera_photo_test.py --board el71|e71` checks
+  photos at every size, quality and format against the input; `test/emu/camera_record_cam_test.py
+  --board el71|e71` records from the camera seeing the clip and prints the frame rate and the
+  per-picture split (`record: per picture`); `test/emu/camera_bench_test.py --sections cif`
+  times the camera path alone.
 - **Settings and About** (T6.3): `test/ui/settings.walk` runs on the host as `ui.settings.<board>`
   (a runner with only the settings and about apps; goldens `settings-*.png`) and in
   `test/emu/settings_test.py --board B [--no-build] [--update-goldens]`, which also changes every

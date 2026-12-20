@@ -9,7 +9,10 @@ press keys through the board's role table (boards/<board>.toml [keys]); after ea
 waits for the phone's "ui: shown <path> keys <n>" line, which the UI prints once the screen shows
 the result of the n-th released key. "expect" checks that path; "await PATH" waits up to 10 s
 for a "ui: shown PATH" line (a timer); "shot NAME" compares the screen with
-test/emu/<board>/goldens/<walk>-NAME.png exactly (--update-goldens writes them). "max-pixels KEY N"
+test/emu/<board>/goldens/<walk>-NAME.png exactly (--update-goldens writes them); "shot-settled
+NAME" does so for a screen that changes by itself for a while (the camera's first frames): it
+must come to equal the golden within 20 s (updating: three shots alike); "log REGEX" waits up to
+60 s for REGEX in the serial log after the last key. "max-pixels KEY N"
 checks the last press against the debug image's ui-stats pixel count. Other steps are
 emulator-only (test/emu/player.walk, test/emu/idle-apps.walk): "fw89 CMD SUB [ARGS]" runs an
 audio or media console command and wants "CMD: SUB 0" back, "ui CMD [ARGS]" a UI command
@@ -36,6 +39,7 @@ EMU = [sys.executable, str(ROOT / 'tools/emu/emu.py')]
 FW89IMG = str(ROOT / 'tools/fw89img/fw89img')
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import camera_input  # noqa: E402
 import data_image  # noqa: E402
 from key_log import QEMU_KEYS, qemu_keys  # noqa: E402
 
@@ -221,6 +225,31 @@ class Phone:
         return None
 
 
+def shot_settled(name, out, golden, update, timeout=20):
+    """A screen that changes by itself for a while (the camera's first frames after it starts):
+    it must come to equal the golden within timeout s; with update, the golden is the screen
+    once two shots in a row are the same. None, or what failed."""
+    deadline = time.monotonic() + timeout
+    last = out.with_name(out.stem + '-last.png')
+    diff = out.with_name(out.stem + '-diff.png')
+    same = 0
+    while time.monotonic() < deadline:
+        if update:
+            if not emu_ok('shot', name, out):
+                return f'screenshot {out.name} failed'
+            same = same + 1 if last.exists() and emu_ok('compare', out, last) else 0
+            if same == 2:
+                golden.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(out, golden)
+                last.unlink()
+                return None
+            shutil.copyfile(out, last)
+        elif emu_ok('shot', name, out, '--compare', golden, '--diff', diff):
+            return None
+        time.sleep(0.5)
+    return f'{out.name} did not settle on {golden.relative_to(ROOT)} in {timeout} s (diff: {diff})'
+
+
 def walk(phone, a, rundir, failures, path):
     prefix = path.stem
     # The UI counts key releases from its start, those before the walk too: the count goes on from
@@ -264,13 +293,15 @@ def walk(phone, a, rundir, failures, path):
         elif op == 'expect':
             if phone.path != args[0]:
                 err = f'front is {phone.path}, expected {args[0]}'
-        elif op == 'shot':
+        elif op in ('shot', 'shot-settled'):
             if getattr(a, 'keys_only', False):
                 continue
             out = rundir / f'{prefix}-{args[0]}.png'
             golden = ROOT / 'test/emu' / a.board / 'goldens' / f'{prefix}-{args[0]}.png'
             if err := wait_registered(phone.name):
                 pass
+            elif op == 'shot-settled':
+                err = shot_settled(phone.name, out, golden, a.update_goldens)
             elif a.update_goldens:
                 if emu_ok('shot', phone.name, out):
                     golden.parent.mkdir(parents=True, exist_ok=True)
@@ -283,6 +314,9 @@ def walk(phone, a, rundir, failures, path):
                     err = f'{out.name} differs from {golden.relative_to(ROOT)} (diff: {diff})'
         elif op == 'wait':
             pass  # host-only: the emulator's own time passes anyway
+        elif op == 'log':
+            if not phone.wait(re.compile(' '.join(args).encode()), mark, 60):
+                err = f'no "{" ".join(args)}" in the serial log after the last key'
         elif op == 'saw' and args == ['screen', 'off']:
             if not phone.wait(re.compile(rb'powerd: screen off'), mark, 10):
                 err = 'powerd did not turn the screen off'
@@ -314,8 +348,9 @@ def check(a, base):
         data_image.args(a.board, out / 'gen/flashmap.json'))
     data_image.install_default_packages(a.board, flash, out / 'gen/flashmap.json')
     rundir = ROOT / 'build/run' / name
+    camera = a.camera and camera_input.resolve(a.camera, out / f'camera-{Path(name).name}')
     run(EMU + ['start', name, '--device', a.device or f'siemens-{a.board}', '--flash', flash, '--serial']
-        + (['--camera', a.camera] if a.camera else []))
+        + (['--camera', camera] if camera else []))
     try:
         if not emu_ok('wait', name, '--serial', r'fw89_main: bus OK', '--timeout', 90):
             return ['no "fw89_main: bus OK"']
@@ -354,7 +389,8 @@ def main():
                    help='walk file, may be repeated (default: test/ui/shell.walk)')
     p.add_argument('--name', help='emulator instance (default: ui-uidemo-<board>)')
     p.add_argument('--no-build', action='store_true', help='use the existing image')
-    p.add_argument('--camera', help='what the camera sees: image:PNG, video:FILE or webcam')
+    p.add_argument('--camera', help='what the camera sees: image:PNG, video:FILE or webcam; '
+                   'image:bars, image:shapes and video:clip are made by test/emu/camera_input.py')
     p.add_argument('--device', help="emulator board (default siemens-BOARD), e.g. siemens-el71+ov9650")
     shots = p.add_mutually_exclusive_group()
     shots.add_argument('--keys-only', action='store_true',

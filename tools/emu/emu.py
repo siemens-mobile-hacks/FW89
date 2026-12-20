@@ -158,7 +158,7 @@ def board_file(device, d, battery=0):
         lines += ['', '[peripheral.PMIC]', f'revision = 0x{pmic.group(1).upper()}']
     if ov9650:
         # The EL71's first sensor candidate (doc/hw/camera-stock.md), wired as the emulator's E71
-        # board has it; its EL71 board has no sensor (doc/emu-gaps/2026-12-19-camera-cif.md).
+        # board has it; its EL71 board has no sensor (doc/emu-gaps/2026-12-20-el71-no-camera-sensor.md).
         lines += ['', '[peripheral.CAMERA]', 'type = "ov9650"', 'bus = "I2C"', 'addr = 0x30',
                   'port = { VIDEO = "CIF:CAMERA" }', 'in = { DVDD = "CIF_PD" }',
                   'clock = { XCLK = "CGU:CLKOUT2" }']
@@ -757,7 +757,8 @@ def add_start_options(p):
                    help='microphone input: the samples appended to this 16-bit PCM WAV while the '
                    'phone records (EL71, E71, S68)')
     p.add_argument('--camera', metavar='image:PNG|video:FILE|webcam',
-                   help="what the camera sees (dark without it; EL71, E71, S75, S68)")
+                   help="what the camera sees (dark without it): the E71, the EL71 as "
+                        "siemens-el71+ov9650; the S75 and S68 have no camera here")
     p.add_argument('--sdcard', metavar='DIR|IMG', help='memory card (an image is copied first)')
     p.add_argument('--bt-socket', metavar='PATH|HOST:PORT',
                    help='Bluetooth H4 server, e.g. the private bt-server-bredr from bt_peer.py')
