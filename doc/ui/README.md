@@ -83,11 +83,13 @@ tokens (the scaled CJK caption face is generated from it).
 - **No `C` key (D20):** Siemens phones have none, so nothing in the UI depends on one.
 - **Running apps (D20):** see [Running apps and the switcher](#running-apps-and-the-switcher).
   BROWSER (S75) and PTT (EL71) open the switcher in the page. On the phones the switcher is key
-  [1,6] on both (DIRECT LINE on the EL71) and the EL71's side key "PTT" is play/pause (D20,
-  amended after T3.3); the firmware maps roles from `boards/<board>.toml`.
+  [1,6] on both (DIRECT LINE on the EL71). On the EL71 the front play/pause key [2,6] is
+  PLAY_PAUSE and the side push-to-talk key [2,10] is MUSIC (D20, amended 2026-12-19; until then
+  the other way round, by the stock codes); the firmware maps roles from `boards/<board>.toml`.
 - **Media keys work everywhere,** also while the keypad is locked: volume (with an overlay),
   PLAY_PAUSE and the headset button (short: play/pause, hold: next track). Outside the player a
-  toast confirms play/pause. MUSIC (both phones) opens Now playing in the Music app and goes
+  toast confirms play/pause. MUSIC (both phones; the push-to-talk key on the EL71) opens Now
+  playing in the Music app and goes
   back on the second press. CAMERA does nothing in v1. **Send** opens the dialler on the idle
   screen and answers an incoming call ([Calls](#calls)).
 - **Keypad lock:** hold `#` on the idle screen, or auto-lock after the set time (off by default;

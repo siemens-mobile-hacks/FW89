@@ -189,6 +189,8 @@ Other board data:
   ed6d39f the names agree too (fact 6): [1,6] `BROWSER` (the DIRECT LINE key, the app switcher),
   [2,6] `MUSIC`, [2,10] `PLAY_PAUSE`; before, the bsp called them MUSIC, PLAY_PAUSE and PTT.
   The side keys [1..4,10] are named from the stock key codes in [keypad.md](keypad.md) fact 19.
+  FW89 gives play/pause to [2,6] and the music role to the push-to-talk key [2,10] (D20, owner
+  2026-12-19), the other way round from the bsp's names.
 - **END:** `FW89_BOARD_END_GPIO 0` (KP_IN0 via the PMIC's ON_OFF_OUT) agrees (fact 5).
 - **Slider:** `fw89_board_slider_gpio` = {99, 39} (SW1, SW2) lists both pins, so the old name swap
   didn't change FW89's behaviour; only pin 99 is driven by the slider board's hall switch (facts
