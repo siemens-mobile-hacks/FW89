@@ -1,16 +1,24 @@
 # SPDX-License-Identifier: MIT
-# The emulator has no CIF (doc/emu-gaps/2026-12-19-camera-cif.md): the viewfinder fails to open,
-# and the walk covers entry, exit, reopening and Settings, whose choice survives the reopen, and the
-# Photo/Video switch (the joystick), which is kept for the next start. The video format
-# becomes Motion JPEG (AVI) and the save location a new folder on the phone, made in the folder
-# picker (/data/Pictures isn't there yet, so it opens at /data).
+# The Camera with the emulator's OV9650 seeing test/emu/camera_input.py's shapes picture
+# (--camera image:shapes, board siemens-el71+ov9650): the viewfinder shows it (the sensor fills
+# 5:4 from the 4:3 picture, the preview is the 1280x960 window's 320x240), a photo is saved at the
+# default 1280x1024 to /data/Pictures, Settings' choices survive the reopen, the Photo/Video
+# switch (the joystick) is kept for the next start, the video format becomes Motion JPEG (AVI) and
+# the save location a new folder on the phone, made in the folder picker (/data/Pictures exists
+# by then), where the next photo, now 640x480, goes. The viewfinder shots wait for the preview to
+# settle: the sensor's first frame after power-up is dark.
 cfg noanim=1 hold=1 clock=14:41 date=2026-12-06 lang=en theme=dark
 status batt=76 card=0 play=none charging=0 locked=0
 expect home
 key center
 key 4
 expect camera/viewfinder
-key center
+log camera: viewfinder ready
+shot-settled viewfinder
+key center                      # a photo
+log camera: saved /data/Pictures/IMG_0001\.jpg
+shot-settled saved              # "/data/Pictures/IMG_0001.jpg" under the preview
+exists /data/Pictures IMG_0001\.jpg
 key soft_left
 expect camera/settings
 shot settings
@@ -65,6 +73,10 @@ expect camera/settings
 shot settings-location
 key soft_right
 expect camera/viewfinder
+key center                      # a 640x480 photo into the new folder
+log camera: saved /data/Pictures/A/IMG_0001\.jpg
+shot-settled saved-location
+exists /data/Pictures/A IMG_0001\.jpg
 key soft_right
 expect menu
 key soft_right
@@ -73,21 +85,23 @@ key camera
 expect camera/viewfinder
 key soft_left
 expect camera/settings
-shot settings-kept
+shot settings-reopen             # 640x480, AVI and folder A kept
 key soft_right
 expect camera/viewfinder
 key soft_right
 expect home
 key camera
 expect camera/viewfinder
+log camera: viewfinder ready
 key right
-shot viewfinder-video
+shot-settled viewfinder-video
 key soft_right
 expect home
 key camera
 expect camera/viewfinder
-shot viewfinder-video-kept
+log camera: viewfinder ready
+shot-settled viewfinder-video-kept
 key left
-shot viewfinder-photo
+shot-settled viewfinder-photo
 key soft_right
 expect home

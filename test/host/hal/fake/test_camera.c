@@ -114,10 +114,30 @@ void hal_dcache_invalidate(void *p, size_t n) {
 uint64_t hal_time_us(void) {
 	return now;
 }
+/* The CIF's FRAME and ERR lines: delivered at the next sleep, as a frame ends meanwhile. */
+static hal_irq_handler_t cif_handler;
+static void *cif_arg;
+static bool irq_on;
+int hal_irq_attach(int irq, hal_irq_handler_t handler, void *arg) {
+	assert(irq == VIC_CIF_FRAME_IRQ || irq == VIC_CIF_ERR_IRQ);
+	cif_handler = handler;
+	cif_arg = arg;
+	return 0;
+}
+void hal_irq_enable(int irq) {
+	(void)irq;
+	irq_on = true;
+}
+void hal_irq_disable(int irq) {
+	(void)irq;
+	irq_on = false;
+}
 void hal_msleep(uint32_t ms) {
 	now += ms * 1000;
 	regs[0x28 / 4] = busy ? BIT(16) : 0;
 	regs[0xa8 / 4] = frame_ready && (regs[0x20 / 4] & 6) == 2 ? 2 : regs[0xa8 / 4];
+	if (irq_on && (regs[0xa8 / 4] & 6))
+		cif_handler(VIC_CIF_FRAME_IRQ, cif_arg);
 }
 int camera_transfer(uint8_t addr, uint8_t reg, bool read, uint8_t *data, size_t n) {
 	assert(n == (addr == 0x30 ? 1 : 2));
@@ -194,6 +214,17 @@ static int lend_video(
 	return 0;
 }
 
+static int lend_video_320(
+        void *ctx, unsigned width, unsigned height, camera_pair_fn pair, void *pair_ctx) {
+	uint8_t y0[320], y1[320], cb[160], cr[160];
+	for (unsigned p = 0; p < height / 2; p++) {
+		pair(pair_ctx, p, y0, y1, cb, cr);
+		assert(y0[0] == (p ? luma : luma_top) && cb[0] == first && cr[159] == second);
+	}
+	((unsigned *)ctx)[0] = width;
+	return 0;
+}
+
 int main(void) {
 	board.phone = FW89_PHONE_S75;
 	assert(camera_open() == -ENODEV && !con3);
@@ -232,6 +263,16 @@ int main(void) {
 	assert(!camera_open());
 	assert(!camera_frame(bgr) && bgr[0] < 40 && bgr[2] > 230);
 	assert(camera_frame(NULL) == -EINVAL);
+	/* The preview streams: three buffers, the CIF restarted from its interrupt into another
+	   one than the frame just taken. */
+	assert(irq_on && hal_camera()->stream && live == 3);
+	uint32_t taken = regs[0x2c / 4];
+	assert(!camera_frame(bgr) && regs[0x2c / 4] != taken && hal_camera()->stream->frames >= 2);
+	struct camera_video_stats vs;
+	camera_video_stats(&vs);
+	assert(vs.preview_us == 0 && vs.age_us == camera_frame_age_us());
+	/* At the sensor's video timing while previewing, the stock's for stills. */
+	assert(hal_camera()->video && strstr(logs, "OV9650 video timing on") && vs.sensor_expected_us);
 
 	/* Stills: every size's JPEG and BMP, a write error. */
 	static const unsigned sizes[][2] = {{1280, 1024}, {640, 480}, {320, 240}, {240, 320}};
@@ -240,14 +281,16 @@ int main(void) {
 		file_size = 0;
 		assert(!still(i, false, 80, collect));
 		jpeg_size(&w, &h);
-		assert(w == sizes[i][0] && h == sizes[i][1] && live == 1);
+		assert(w == sizes[i][0] && h == sizes[i][1] && live == 3);
 	}
 	assert(strstr(logs, "camera: picture 1280x1024: capture"));
+	assert(!hal_camera()->video && strstr(logs, "OV9650 video timing off"));
+	assert(!camera_frame(bgr) && hal_camera()->video);
 	assert(strstr(logs, "CIF crop 0,0 1280x1024 -> 1280x1024 format 2"));
 	for (unsigned i = 0; i < CAMERA_SIZES; i++) {
 		unsigned w = sizes[i][0], h = sizes[i][1];
 		file_size = 0;
-		assert(!still(i, true, 80, collect) && live == 1);
+		assert(!still(i, true, 80, collect) && live == 3);
 		assert(file_size == 54 + w * h * 3 && file[0] == 'B' && file[1] == 'M' && file[28] == 24);
 		assert((unsigned)(file[18] | file[19] << 8) == w &&
 		        (unsigned)(file[22] | file[23] << 8) == h);
@@ -255,7 +298,7 @@ int main(void) {
 		assert(file[54] < 40 && file[56] > 230 && file[file_size - 1] > 230);
 		assert(i == 3 ? file[file_size - 2] == file[55] : file[file_size - 2] > file[55] + 30);
 	}
-	assert(still(2, false, 80, full) == -ENOSPC && live == 1);
+	assert(still(2, false, 80, full) == -ENOSPC && live == 3);
 	assert(still(4, false, 80, collect) == -EINVAL);
 	assert(camera_picture(2, NULL, NULL) == -EINVAL);
 
@@ -263,10 +306,10 @@ int main(void) {
 	file_size = 0;
 	assert(!camera_dump(2, collect, NULL));
 	assert(!memcmp(file, SIECAMERA_DUMP_MAGIC, 8) && file[8] == 0x40 && file[9] == 1);
-	assert(file[13] == 9 && file_size > 115200 && live == 1);
+	assert(file[13] == 9 && file_size > 115200 && live == 3);
 	/* The stock's recording row, raw in format 4. */
 	file_size = 0;
-	assert(!camera_dump(CAMERA_SIZES, collect, NULL) && file[12] == 4 && live == 1);
+	assert(!camera_dump(CAMERA_SIZES, collect, NULL) && file[12] == 4 && live == 3);
 	assert(file_size > 176 * 144 * 3 / 2 && file_size < 115200);
 	assert(camera_dump(CAMERA_SIZES + 1, collect, NULL) == -EINVAL);
 
@@ -274,6 +317,7 @@ int main(void) {
 	unsigned lent[2] = {0, 0};
 	assert(!camera_video_frame(176, 144, lend_video, lent, bgr) && lent[0] == 176 &&
 	        lent[1] == 144);
+	assert(!camera_video_frame(320, 240, lend_video_320, lent, NULL) && lent[0] == 320);
 	assert(camera_video_frame(176, 145, lend_video, lent, bgr) == -EINVAL);
 
 	/* The CIF's error, a frame that never comes, an abort. */
@@ -293,15 +337,17 @@ int main(void) {
 	frame_ready = true;
 	file_size = 0;
 	assert(!camera_dump(1, collect, NULL) && file_size > 1843200 && live == 1 && !gpio[113]);
+	assert(!irq_on);
 	assert(level == CPU_LEVEL_6M5);
 
 	/* A CIF that never stops keeps the buffer it was writing and the camera. */
 	assert(!camera_open() && !camera_frame(bgr));
 	busy = true;
 	regs[0x28 / 4] = BIT(16);
-	assert(camera_frame(bgr) == -ETIMEDOUT);
+	/* The stream still hands out the frame that ended; the next one never comes. */
+	assert(!camera_frame(bgr) && camera_frame(bgr) == -ETIMEDOUT && hal_camera()->stalled);
 	assert(camera_close() == -ETIMEDOUT && level == CPU_LEVEL_52M && !gpio[113]);
-	assert(camera_open() == -EBUSY && live == 1);
+	assert(camera_open() == -EBUSY && live == 3);
 	puts("camera tests passed");
 	return 0;
 }

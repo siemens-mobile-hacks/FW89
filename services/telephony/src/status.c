@@ -1,8 +1,8 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * The registration and the call as the UI shows them (telephony/telephony.h): layer23's state
- * (osmo_l23_status(), osmo_l23_call_status()) twice a second, published on the bus whenever it
- * changes; the PIN and call requests are answered as they come, in between.
+ * (osmo_l23_status(), osmo_l23_call_status()) after each stack wakeup,
+ * published on the bus whenever it changes. PIN and call requests are answered as they arrive.
  *
  * Normal dialling requires registration. Emergency setup also allows limited service.
  * Return -ENOTCONN before startup and -ENETUNREACH without a network. With layer 1 down (radio_off: it refused to start, or
@@ -35,6 +35,7 @@
 #include <siegsm/siegsm.h>
 #include "diag.h"
 #include "status.h"
+#include "status_wake.h"
 #include "sms_internal.h"
 #include "ussd_internal.h"
 
@@ -56,8 +57,7 @@ static int wake_fd[2] = {-1, -1};
 static atomic_bool wake_pending;
 
 void telephony_status_wake(void) {
-	if (wake_fd[1] >= 0 && !atomic_exchange(&wake_pending, true))
-		(void)!write(wake_fd[1], "", 1);
+	status_notify(wake_fd[1], &wake_pending);
 }
 
 static void on_radio(void *ctx, bool on) {
@@ -387,14 +387,9 @@ static void *status_thread(void *arg) {
 		struct telephony_status now;
 		struct telephony_call call;
 		struct bus_msg msg;
-		char drain[16];
 		int wait = -1;
 
-		/* Drained before the flag clears: a wake between the two is this turn's, and a byte
-		   drained after it cleared would leave the flag set and every later wake unwritten. */
-		while (wake_fd[0] >= 0 && read(wake_fd[0], drain, sizeof(drain)) > 0)
-			;
-		atomic_store(&wake_pending, false);
+		status_drain(wake_fd[0], &wake_pending);
 		telephony_dsp_poll();
 		telephony_diag_poll();
 		telephony_sms_publish(bus);

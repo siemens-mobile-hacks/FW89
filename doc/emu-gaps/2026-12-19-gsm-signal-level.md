@@ -3,7 +3,11 @@
 - Phones tested include EL71 and S75
 - Emulator is /workspace/pmb887x-emu-latest at 902ba35e62, build/pmb887x-emu
 - Found during the stock RF comparison on 2026-12-19
-- Status open
+- Status open. Source rechecked 2026-12-20 on pmb887x-emu dd0ab6e4fe
+  (QEMU 0831352cbc). The HD15515x input remains fixed at −60 dBm.
+  The external Osmocom path still sets the uplink RSSI field to 60
+  in units of negative dBm (`GSM_OSMOTRX_UPLINK_RSSI_MINUS_DBM`).
+  This prevents a controlled sweep of received signal strength.
 
 ## What happens
 

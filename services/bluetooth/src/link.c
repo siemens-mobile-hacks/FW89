@@ -31,6 +31,7 @@ struct link {
 	struct avdtp_client client;
 	unsigned opening;
 	uint8_t control_reply[20], control_size;
+	uint8_t control_command[20], command_size;
 	bool pad_ready;
 	struct rfcomm *rf;
 	uint8_t sdp[256];
@@ -116,6 +117,11 @@ static int transmit(struct link *l) {
 			len = l->control_size;
 			memcpy(l->tx + 4, l->control_reply, len);
 			l->control_size = 0;
+		} else if (l->command_size) {
+			cid = l->channels[1].remote;
+			len = l->command_size;
+			memcpy(l->tx + 4, l->control_command, len);
+			l->command_size = 0;
 		} else if (l->request->mode >= BT_AUDIO && l->channels[2].tx && l->channels[2].rx) {
 			cid = l->channels[2].remote;
 			len = avdtp_packet(l->tx + 4, l->channels[2].mtu);
@@ -230,6 +236,10 @@ static int incoming(struct link *l, uint8_t code, uint8_t id, const uint8_t *p, 
 			return signal_send(l, 3, id, rsp, 8);
 		}
 		*c = (struct channel){.local = CID + i, .remote = get(p + 2), .mtu = 672};
+		/* BlueZ as a sink opens the transport and waits for the source
+		 * to start. Send Start once both media directions are configured. */
+		if (i == 2 && l->request->mode == BT_AUDIO)
+			l->opening = i;
 		if (!pending)
 			return accept_channel(l, i, id);
 		/* BlueZ can finish SDP and request RFCOMM while the PIN dialog is open. */
@@ -250,6 +260,7 @@ static int incoming(struct link *l, uint8_t code, uint8_t id, const uint8_t *p, 
 			return -EPROTO;
 		if (i && l->request->mode >= BT_AUDIO) {
 			avdtp_reset();
+			l->opening = l->command_size = l->client.expected = 0;
 			bt_link_update(BT_CONFIGURING, NULL);
 			if (i == 1)
 				l->control_size = 0;
@@ -386,24 +397,33 @@ static int channel_data(struct link *l, uint16_t cid, const uint8_t *p, size_t n
 			return 0;
 		}
 		if (l->request->mode >= BT_AUDIO) {
-			if (cid == CID + 1 && l->request->mode == BT_HEADPHONES && l->phase == CHANNEL &&
-			    n && (p[0] & 3)) {
-				int len = avdtp_response(&l->client, p, n, l->control_reply);
+			if (cid != CID + 1 || n < 2)
+				return -EPROTO;
+			bool negotiating = l->request->mode == BT_HEADPHONES && l->phase == CHANNEL;
+			if ((negotiating || l->client.expected) && (p[0] & 3)) {
+				if (l->command_size)
+					return -EPROTO;
+				int len = avdtp_response(&l->client, p, n, l->control_command);
 				if (len < 0)
 					return len;
-				l->control_size = len;
-				if (len)
+				l->command_size = len;
+				if (len || !negotiating)
 					return 0;
 				if (!l->channels[2].remote)
 					return open_audio(l, 2);
 				l->phase = ONLINE;
 				return 0;
 			}
-			if (cid != CID + 1 || l->control_size || l->phase != ONLINE)
+			/* A sink can discover our endpoints while our own transaction
+			 * is outstanding. Only allow queries until setup completes. */
+			bool query = p[1] == 1 || p[1] == 2 || p[1] == 12;
+			if (l->control_size || (l->phase != ONLINE && !(negotiating && query)))
 				return -EPROTO;
 			int len = avdtp_command(p, n, l->control_reply, l->channels[2].tx && l->channels[2].rx);
 			if (len < 0)
 				return len;
+			if (p[1] == 3 && len == 2)
+				l->client.remote = p[3];
 			l->control_size = len;
 			return 0;
 		}
@@ -461,8 +481,8 @@ static int channel_data(struct link *l, uint16_t cid, const uint8_t *p, size_t n
 		p += bytes + 4;
 	}
 	if (l->opening && l->channels[l->opening].rx && l->channels[l->opening].tx) {
-		l->control_size = l->opening == 1 ? avdtp_discover(&l->client, l->control_reply)
-		                                  : avdtp_start(&l->client, l->control_reply);
+		l->command_size = l->opening == 1 ? avdtp_discover(&l->client, l->control_command)
+		                                  : avdtp_start(&l->client, l->control_command);
 		l->opening = 0;
 	}
 	if (!l->pad_ready && l->request->mode == BT_GAMEPAD && l->channels[1].tx &&
@@ -529,8 +549,12 @@ static int event(struct link *l, uint8_t code, const uint8_t *p, size_t n) {
 		}
 		break;
 	case 6: /* Authentication Complete */
-		if (n != 3 || p[0] || get(p + 1) != l->handle || l->phase != AUTHENTICATE)
+		if (n != 3 || p[0] || get(p + 1) != l->handle || l->phase == PAGE)
 			return -EACCES;
+		/* The peer may authenticate again when accepting a profile. Leave
+		 * encryption and channel setup in progress on the same link. */
+		if (l->phase != AUTHENTICATE)
+			break;
 		l->phase = SECURE;
 		put(r, l->handle);
 		r[2] = 1;
@@ -589,7 +613,11 @@ static int event(struct link *l, uint8_t code, const uint8_t *p, size_t n) {
 		break;
 	case 22: /* PIN Code Request */
 	case 23: /* Link Key Request */
-		if (n != 6 || memcmp(p, req->remote, 6) || l->phase != AUTHENTICATE)
+		if (n != 6 || memcmp(p, req->remote, 6) || l->phase == PAGE)
+			return -EACCES;
+		/* Reauthentication may request the saved key again. Never pair
+		 * with a PIN or fall back to pairing on an established link. */
+		if (l->phase != AUTHENTICATE && (code != 23 || !req->bonded))
 			return -EACCES;
 		if (code == 23) {
 			if (!req->bonded)

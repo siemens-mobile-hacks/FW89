@@ -1477,8 +1477,8 @@ works with real stacks (the gap report), so these are the emulator's limits, not
   every four frames and FW89 does not (the network decodes FW89's FACCH); the status words' bit 1
   is taken as the CRC flag by inference.
 - **The test is the Osmocom network**, SieGSM's `test/emu/gsmnet_call.py`, alone in check.sh: the built-in
-  cell takes no calls. Its MSC releases a call to its own subscriber at once, so the test shows a
-  channel established and released within seconds, not a connected call.
+  cell takes no calls. A local MNCC endpoint answers 1001 after assignment. The test waits for
+  CONNECT ACK and active call state before hanging up. Two-handset tests cover speech.
 
 *Why:* layer 1 follows the stock where the stock is traced; a call's radio channel is the part
 every later feature (speech, handover, ciphering) stands on.
@@ -1800,7 +1800,9 @@ block it fits, B1, and keeps the stock firmware's room rule, W6).
   45,000 records on the S75, 300 KiB free; `test/emu/sieffs_fill.c`, built at test time), checks
   that MIDP is on `/rom`, runs a MIDlet of the phone's own `/data/Games` on it (`fw89 java
   midlet PATH`), and last fills `/data` until a write is refused with `ENOSPC`, printing how much
-  fitted. `--stock-data` leaves the FFS as it is.
+  fitted. `--stock-data` leaves the FFS as it is; with `--ballast KIB` (2026-12-20, check.sh's
+  S68 and `--stock-data` runs) the steps on a full `/data` start from the phone's files plus 64
+  KiB files added on the host until KIB are free ([ramboot.md](ramboot.md#ballast)).
 
 ## D69. The S68 is the third board
 
@@ -5591,6 +5593,8 @@ The stock's 160 × 120 is not offered (the owner, 2026-12-19). The preview stays
 - **Format, corrected.** Each 16-byte chroma burst is not one plane: per 16 pixels of a pair's second row the CIF writes 16 luma, then 8 Cb and 8 Cr. Reading a burst as 16 samples of one plane put Cb and Cr side by side in 16-column blocks, the green and magenta stripes of the 1280 × 1024 stills. The owner's pictures and the bsp's own CIF probes (`MBL420`, commit `dcbb44a`) agree ([camera hardware](hw/camera-stock.md), "What the CIF writes"). The MT9M111 sends Cb first (confirmed from the stills). siecamera's `siecamera_frame_pair` reads the corrected layout; the register values were right and are unchanged. siecamera names the CIF's registers as the bsp does (`src/cif_regs.h`), and the bsp submodule is at `dcbb44a`.
 - **Exif.** JPEG stills carry an APP1 Exif segment right after SOI, before the JFIF APP0 (Exif readers find it first; JFIF readers still find APP0): Make "Siemens", Model (the phone, "EL71"), Software "FW89 <version> <commit>", Orientation 1, 72 dpi, YCbCrPositioning centred, DateTime, DateTimeOriginal and DateTimeDigitized from the clock in the phone's time zone with OffsetTime, OffsetTimeOriginal and OffsetTimeDigitized from the time-zone setting, ExifVersion 0232, ComponentsConfiguration, FlashpixVersion, ColorSpace sRGB, PixelX/YDimension. The dates are left out while the clock is before 2001 (never set). No exposure, ISO, aperture or focal length (FW89 doesn't know them for these sensors), no GPS, no thumbnail. FW89's own writer (`services/encode/src/exif.c`, `enc_exif`, `enc_jpeg_exif`; `enc_jpeg` is unchanged and writes none) builds about 420 bytes in the encoder's output buffer, so no extra memory, in 90 µs on the emulated EL71 (`fw89 camera-bench still`; about 0.3-0.4 ms on the phone), against 180 ms for the smallest still's JPEG. BMPs carry no metadata.
 
+*Amended 2026-12-20 (the camera tests on the emulator's CIF and OV9650, emulator `dd0ab6e4fe`; the EL71 with `siemens-el71+ov9650`, doc/emu-gaps/2026-12-20-el71-no-camera-sensor.md):* `test/emu/camera_photo_test.py` takes a photo at every size, quality and format through the Camera's keys, EL71 and E71, and compares each with what the sensor saw (test/emu/camera_input.py's shapes): size, no shift, Y PSNR 35/39/45 dB for JPEG Low/Normal/High and 50 dB for BMP (measured 38.5/42.1/48.1/53.1 at worst), SSIM, the colour of flat areas, larger files at higher quality, and the Exif (Make, Model, Software, Orientation, the pixel dimensions, the date; exiftool's validation). The 320 × 240 reference is every 4th sample of the 1280 × 960 window: the emulator's CIF reduces without a filter, the handset's may not. `test/emu/camera.walk` shows the real viewfinder and the saved photos against goldens. The Camera app logs `camera: viewfinder ready` and `camera: saved PATH` when the screen shows them, for the walks. Stills: 1280 × 1024 takes about 200 ms to capture and 1.0 s (JPEG) to 2.3 s (BMP) to encode and write in the emulator; the owner's handset took 130 ms and 2.2 s. The S75's camera (behind the W2182) and the MT9M111 are not modelled (doc/emu-gaps/2026-12-20-s75-no-camera.md, 2026-12-20-no-mt9m111.md); the S68 has no camera.
+
 ## D139. Optional predictive input for prose
 
 FW89 uses the MIT editor and lookup logic from 7cmOS with independently licensed
@@ -5770,6 +5774,46 @@ Motion JPEG costs more ARM time than PacketVideo's MPEG-4 on this scene (every p
 - **No copyleft encoder** was proposed; the first amendment's finding on x264 and FFmpeg's encoders stands.
 - **Through the camera** (since emulator dd0ab6e4fe: `siemens-el71+ov9650`, `--camera video:` foreman and mobile, `tools/video/reccodecs/record_camera.py`): MPEG-4 records 4.2–4.6 frames/s at 176 × 144 and 2.5–3.0 at 320 × 240 in the emulator, busy 99 %, and Motion JPEG about the same. A picture costs about 160 ms more than from the test pattern, so the capture path, not the encoder (about 40 ms), sets the rate there. Whether the handset's capture costs the same is unknown; it is the place to look for a faster recorder.
 
+*Amended 2026-12-20 (owner: 176 × 144 is a centre cut of the 320 × 240 preview, not scaled; "the fps is also really low", the stock records 176 × 144 at 15; the camera tests move to the emulator's camera model, emulator `dd0ab6e4fe`):*
+
+- **Continuous capture from the FRAME interrupt.** The recorder waited for each picture: one CIF single-frame capture, polled with the 10 ms OS tick, then the conversion and the encoding. The CIF only starts at a frame start and the OV9650's blanking between frames is about 1 ms, so a capture started after the last one ended had missed the next frame: every other sensor frame was lost and the wait was 120–150 ms a picture. siecamera now streams (`siecamera_stream_*`): three DMA buffers, the CIF re-armed for the next frame from its FRAME interrupt (VIC 139, ERR 140; the bsp's validated CIF tests, commit `dcbb44a`: "a buffer set after FRAME takes the next frame"), into a buffer that is neither the reader's nor the newest frame's. `camera_video_frame` takes the newest frame and the CIF writes the next meanwhile. The preview and the viewfinder use the same stream; a still stops it. The extra two preview buffers cost 230 KB of DMA memory while the camera is open. Without the interrupt (a port without `irq`) the platform falls back to single frames, overlapped (the next started before the current one is read).
+- **A picture's time** is the end of its CIF frame (`camera_frame_age_us`), not when the recorder took it.
+- **176 × 144 has the field of view of 320 × 240** less the sides: the preview's whole height at 11:9, its centre 293 × 240, scaled by 3/5 to the nearest sample straight from the CIF's format 2 (`siecamera_scale_pair`, per-column offsets, no unpacking). The stock's own 176 × 144 row (format 4) stays unused: its layout is unknown.
+- **Frame rate ceiling.** The stock's OV9650 tables (CLKRC 0x80, PCLK 48 MHz from the 12 MHz clock, 320 dummy pixels a line from EXHCH/EXHCL, 1050 lines) give 80.5 ms a frame, 12.4 frames/s: the sensor, not FW89, caps a recording below 15 frames/s. The stock's recording mode (sensor mode 6, table 15) writes only 0x3F = 0xF0 (edge enhancement), no timing, so no stock sensor mode is faster; the MT9M111 (sensor 10, the owner's handset) has its own timing, which only the handset shows.
+- **Where the time goes.** The recorder prints a second line at the end: `record: per picture X ms: capture X, convert X, encode X, write X, sound X, preview X, pacing X` (capture: waiting for the frame; convert: reading the picture's pairs; encode: the codec, less the writes; sound: draining the microphone; preview: the BGR preview, every PREVIEW-th picture; pacing: the sleep to the 15 frames/s slot). "busy" in the first line is everything but pacing, so it includes the capture wait: the handset's busy 96–98 % before this change was mostly waiting for the CIF. "cut" counts microphone samples older than their place in the codec's input, dropped: at the start, the audio from before the first picture's time (MP4 also the AAC encoder's 1760-sample priming delay), about 3200 samples in MP4 and 1300–1600 in AVI here; the owner's 2720 and 800/1120 are this start trim, no loss within the recording. `fw89 camera-bench cif` times the camera path alone (frame rate, wait, conversion, preview at both sizes) for the handset.
+
+Measured (`test/emu/camera_record_cam_test.py`: the emulated OV9650 seeing test/emu/camera_input.py's clip, micfeed's tone, preview every 4th picture, debug EL71 image with `siemens-el71+ov9650`, memory timing; ms a picture):
+
+| Recording | Before: frames/s, ms (capture wait, convert, encode) | After: frames/s, ms (capture wait, convert, encode, preview, pacing), busy |
+|---|---|---|
+| MP4 176 × 144 | 5.4, 187 (128, 8.2 cut, 31) | 11.9, 84 (24, 2.7 scaled, 17, 8.7, 27), 67 % |
+| MP4 320 × 240 | 3.4, 292 (145, 16.8, 106) | 9.5, 105 (3.7, 12.7, 71, 9.2, 1), 98 % |
+| AVI 176 × 144 | 5.3, 187 (118, 9.0, 48) | 11.8, 85 (4.3, 2.7, 47, 8.1, 20), 75 % |
+| AVI 320 × 240 | 3.1, 326 (151, 16.7, 137) | 5.8, 172 (5.2, 11.8, 140, 8.0, 0), 99 % |
+
+The files' own frame rates (from their timestamps) are 12.4, 9.9, 12.2 and 6.0 frames/s. `fw89 camera-bench cif`: 12.3–12.4 frames/s at both sizes with no encoding; conversion 10.9 ms at 320 × 240 and 2.7 ms at 176 × 144; the BGR preview 33–34 ms each time it is made. The E71 gives the same within 3 %.
+
+The handset: the owner's recordings before this change took 262, 173, 162 and 236 ms a picture (MP4 320 × 240, MP4 176 × 144, AVI 176 × 144, AVI 320 × 240), within 10–20 % of the emulator's "before" column, where the capture wait (sensor time, not ARM time) was half or more. With the ARM's part 3–4 times longer and at least one sensor frame a picture, the "after" column is about 7.7–10.3 frames/s (MP4 176 × 144), 2.5–3.3 (MP4 320 × 240), 4.1–5.5 (AVI 176 × 144) and 1.5–2.0 (AVI 320 × 240); the "before" handset numbers suggest the factor is nearer 1–2 for this code, which would put 176 × 144 near the sensor's limit. Emulator-verified: the stream, the interrupt handling, the geometry and scaling, the timing, all with the OV9650 model. Handset only: the MT9M111's frame period, its behaviour under continuous capture, and the real costs (doc/emu-gaps/2026-12-20-no-mt9m111.md). The 15 frames/s target needs a faster sensor timing than the stock's tables give; no table change was made.
+
+*Amended 2026-12-20 (owner's answers: the sensor timing for at least 15 frames/s from the public datasheets, for video only, stills at the stock's; 230 KB of extra DMA memory and nearest-sample 176 × 144 accepted; "Yes" to the preview every 8th picture):*
+
+- **Sensor timing for video** (doc/hw/camera-sensors.md, facts with sources). The stock's tables run the OV9650 and OV9655 with 320 dummy pixels a line (80.5 ms a frame, 12.4 frames/s) and the MT9M111 at 69.0 ms (14.5 frames/s). `siecamera_video_timing` switches the viewfinder and recordings to the datasheets' own SXGA timing at the same 1280 × 1024 read-out, so geometry, field of view and conversion are unchanged: OmniVision without dummy pixels (66.5 ms, 15.04 frames/s), MT9M111 with the least full-power horizontal blanking (202) and 22 rows of vertical blanking (65.4 ms, 15.3 frames/s). A VGA or skipped read-out (30 frames/s) was not chosen: it changes the CIF geometry and the field of view, and the emulator's model reads out only SXGA. Stills and raw dumps restore the stock's values first and skip the next frame. Exposure (rows) and the flicker filter's step (rows) are rescaled at each switch so they keep their time.
+- **Dark scenes.** A shorter frame shortens the longest exposure at full rate (OV9650 −17 %, MT9M111 −5 %). The OmniVision sensors get night mode (COM11[7], at most half the rate) for video: in low light they drop to about 7.5 frames/s with up to twice the exposure, where the stock stays at 12.4 frames/s with 80.5 ms. The MT9M111 keeps the stock's own AE zone limit, which already lets its rate halve in the dark. Recordings carry each picture's time, so a lower rate plays correctly.
+- **Recorder pacing** on a fixed schedule: the sleep to the next 15 frames/s slot wakes up to an OS tick (10 ms) late, and the next slot was counted from the late wake-up, so a picture took 80–83 ms even when the sensor and the work allowed 66.7. Now a late wake-up does not move the following slots.
+- **The preview while recording every 8th picture** (the owner, 2026-12-20, amending "it can update even every 4th frame"): it costs 32–34 ms each time in the emulator.
+- **Handset checks.** `fw89 camera-bench cif` prints the sensor's frame period measured between the CIF's frame interrupts and the one its registers give; every stream's end logs `camera: stream N frames, X ms apart (shortest Y)`, and each switch logs the timing registers (on the MT9M111 also the GCCR read back, which the public documents do not settle).
+
+Measured (`test/emu/camera_record_cam_test.py`, same image, clip and microphone as the amendment above, preview every 8th picture; frames/s by the recorder's count, then by the file's timestamps):
+
+| Recording | Before (12.4 frames/s sensor, preview every 4th) | Now (15.04 frames/s sensor, fixed pacing, preview every 8th) | Now: ms a picture (capture wait, convert, encode, preview, pacing), busy | Handset (3–4x) |
+|---|---|---|---|---|
+| MP4 176 × 144 | 11.9 / 12.4 | **14.1 / 14.7** | 70.8 (3.1, 2.8, 17.8, 4.3, 39.6), 43 % | 8.9–11.9 |
+| MP4 320 × 240 | 9.5 / 9.9 | **11.2 / 11.7** | 89.4 (4.1, 12.2, 61.4, 4.6, 0.5), 98 % | 2.9–3.9 |
+| AVI 176 × 144 | 11.8 / 12.2 | **13.7 / 14.3** | 73.2 (5.1, 2.8, 48.0, 4.2, 9.7), 85 % | 4.3–5.7 |
+| AVI 320 × 240 | 5.8 / 6.0 | 5.9 / 6.2 | 169.4 (6.9, 11.9, 141.0, 4.5, 0), 99 % | 1.5–2.1 |
+
+`fw89 camera-bench cif`: 15.0 frames/s at both sizes without encoding (12.3–12.4 before), the sensor's frame 66.3 ms measured, 66.5 ms by its registers. The 320 × 240 sizes are bound by the encoders. Emulator-verified: the OV9650's frame period, the switch for stills (photos unchanged at every size), the recordings. Register values only (host tests; the model has no exposure, doc/emu-gaps/2026-12-20-ov9650-no-exposure.md): the exposure and banding rescaling, night mode. Handset only: the OV9655, the MT9M111 (period, context, exposure after a switch), the dark-scene behaviour.
+
 ## D141. The battery level follows the battery: the stock's average and measurement, rested readings correct the offsets (amends D45)
 
 *2026-12-19, the fw89-battery-percent branch, an owner-approved bug task ("the shown percent
@@ -5877,6 +5921,13 @@ the service opens without extending that window. A bond identifies a peer.
 It grants no permanent file, network, HID or audio access. Keep 64 bonds,
 require explicit removal at capacity and store outgoing PAN autoconnect
 separately. The controller uses legacy PIN pairing.
+
+For SBC, target three frames per 339-byte ACL buffer. Limit the bitpool
+to 47 unless the peer requires a higher minimum. This keeps joint stereo
+at 321 kb/s at 48 kHz and leaves space for the packet headers. The media
+MTU can require fewer frames. Use a direct resampling table for 44.1 and
+48 kHz conversion so a sink choosing the other clock does not overload
+the decoder. See [audio](audiod.md#output-format-resampling-and-gapless).
 
 Use the stock 921600 baud target with reset fallback, and expose faster
 rates for debug measurement. Reuse the file server with restricted roots

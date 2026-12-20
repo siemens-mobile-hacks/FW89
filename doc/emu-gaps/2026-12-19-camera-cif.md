@@ -37,3 +37,10 @@ microphone, MP4 on the card) from a test pattern instead (`test/emu/camera_recor
 camera's part of a recording (`camera_video_frame`, the preview while recording, the capture time
 per frame) is covered only by the host's fake CIF (`test/host/hal/fake/test_camera.c`) until the
 emulator models the CIF.
+
+**Unblocked 2026-12-20** with the emulator's CIF and OV9650: `test/emu/camera_record_cam_test.py`
+records from the camera seeing a generated clip (EL71 with `siemens-el71+ov9650`, E71), checks
+the pictures against the clip, the field of view of both sizes and the frame rate;
+`test/emu/camera_photo_test.py` checks the photos at every size, quality and format;
+`test/emu/camera.walk` shows the real viewfinder. What still needs the handset:
+[2026-12-20-no-mt9m111.md](2026-12-20-no-mt9m111.md).

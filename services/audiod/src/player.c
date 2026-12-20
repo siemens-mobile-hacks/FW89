@@ -1255,9 +1255,17 @@ static void *output_main(void *arg) {
 		if (direct && p->eq.active && leave_direct(p, false))
 			continue;
 
-		if (play && !p->running && p->wr - p->rd < (uint64_t)rate * PREFILL_MS / 1000 && !p->eos) {
-			timed_wait(&p->out_cv, &p->mu, 20);
-			continue;
+		if (play && !p->running && !p->eos) {
+			unsigned prefill = PREFILL_MS;
+			/* The wireless encoder runs below the decoder. Let decoding
+			 * reach background priority before starting its output clock. */
+			if (p->cur && !p->cur->feed && p->cfg.out->preferred_rate &&
+			    p->cfg.out->preferred_rate() && p->ring_frames >= (uint64_t)rate)
+				prefill += FILL_MS;
+			if (p->wr - p->rd < (uint64_t)rate * prefill / 1000) {
+				timed_wait(&p->out_cv, &p->mu, 20);
+				continue;
+			}
 		}
 		if (p->running && p->run_direct && !direct && p->run_rate == rate &&
 		        p->run_output == p->output && p->cfg.out->direct_end) {

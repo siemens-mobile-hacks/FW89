@@ -19,26 +19,93 @@
        return NULL;
 --- a/netutils/dropbear/dropbear_main.c
 +++ b/netutils/dropbear/dropbear_main.c
-@@ -126,5 +126,5 @@
+@@ -52,4 +52,12 @@
+ static jmp_buf g_session_exit_jmp;
+ static int g_session_exitcode;
++static volatile sig_atomic_t g_stopping;
++
++static void dropbear_stop(int signo)
++{
++  (void)signo;
++  g_stopping = 1;
++  ses.exitflag = 1;
++}
+ 
+ /****************************************************************************
+@@ -126,5 +134,5 @@
  }
  
 -static void dropbear_setup(FAR const char *port)
 +static void dropbear_setup(FAR const char *port, bool keys_only)
  {
    /* Load the host key with -r so it lives in the persistent (epoch 0)
-@@ -150,4 +150,5 @@
+@@ -150,4 +158,5 @@
    disallow_core();
    svr_getopts(6, argv);
 +  svr_opts.noauthpass = keys_only;
    seedrandom();
    crypto_init();
-@@ -292,5 +293,5 @@
+@@ -243,5 +252,5 @@
+   int retry_delay = 1;
+ 
+-  while (1)
++  while (!g_stopping)
+     {
+       size_t count;
+@@ -275,4 +284,6 @@
+         }
+     }
++
++  return 0;
+ }
+ 
+@@ -287,4 +298,20 @@
+   int maxfd = -1;
+ 
++  struct sigaction action = {0};
++  action.sa_handler = dropbear_stop;
++  sigemptyset(&action.sa_mask);
++  /* NuttX tasks share globals. In particular, load_all_hostkeys frees
++   * the file names but leaves num_hostkey_files set after the first run.
++   */
++
++  memset(&svr_opts, 0, sizeof(svr_opts));
++  memset(&opts, 0, sizeof(opts));
++  memset(&ses, 0, sizeof(ses));
++  g_stopping = 0;
++  if (sigaction(SIGTERM, &action, NULL) < 0)
++    {
++      return EXIT_FAILURE;
++    }
++
+   if (argc > 1)
+     {
+@@ -292,11 +319,15 @@
      }
  
 -  dropbear_setup(port);
+-
+-  dropbear_wait_listen_sockets(listensocks, MAX_LISTEN_ADDR, &maxfd);
 +  dropbear_setup(port, argc > 2 && strcmp(argv[2], "-s") == 0);
++
++  if (!dropbear_wait_listen_sockets(listensocks, MAX_LISTEN_ADDR, &maxfd))
++    {
++      m_malloc_free_epoch(0, 1);
++      return EXIT_FAILURE;
++    }
  
-   dropbear_wait_listen_sockets(listensocks, MAX_LISTEN_ADDR, &maxfd);
+   printf("dropbear: listening on port %s\n", port);
+ 
+-  while (1)
++  while (!g_stopping)
+     {
+       struct sockaddr_storage remoteaddr;
+@@ -326,4 +357,5 @@
+     }
+ 
++  m_malloc_free_epoch(0, 1);
+   return EXIT_SUCCESS;
+ }
 --- a/netutils/dropbear/Makefile
 +++ b/netutils/dropbear/Makefile
 @@ -108,4 +108,6 @@

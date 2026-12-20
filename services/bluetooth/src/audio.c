@@ -36,6 +36,13 @@ unsigned bt_audio_rate(void) {
 	return rate;
 }
 
+size_t bt_audio_block_words(void) {
+	pthread_mutex_lock(&mu);
+	size_t words = stream && !stream->aac ? 3 * 128 * 2 : 1024;
+	pthread_mutex_unlock(&mu);
+	return words;
+}
+
 int bt_audio_write(const int16_t *samples, size_t words) {
 	if (words > QUEUE || words % 2)
 		return -EINVAL;
@@ -90,6 +97,11 @@ static bool configure(unsigned id, const uint8_t *cfg, size_t n) {
 			.freq = rate == 1 ? SBC_FREQ_48K : SBC_FREQ_44K1,
 			.mode = mode == 1 ? SBC_MODE_JOINT_STEREO : SBC_MODE_STEREO,
 			.bam = SBC_BAM_LOUDNESS, .nblocks = 16, .nsubbands = 8, .bitpool = cfg[9]};
+		/* Three joint stereo frames at bitpool 47 take 321 bytes.
+		 * With RTP, SBC and L2CAP headers this fits one 339-byte ACL
+		 * buffer. Respect sinks requiring a higher minimum. */
+		if (cfg[9] > 47)
+			s->frame.bitpool = cfg[8] > 47 ? cfg[8] : 47;
 		sbc_reset(&s->sbc);
 	} else {
 		unsigned bitrate = (cfg[9] << 16) | (cfg[10] << 8) | cfg[11];
@@ -131,7 +143,7 @@ int avdtp_command(const uint8_t *p, size_t n, uint8_t out[20], bool media) {
 			return id == AAC ? 14 : 12;
 		}
 		error = 0x31;
-		if (p[1] == 3 && !stream && n >= 4) {
+		if (p[1] == 3 && !stream && n >= 4 && p[3] >= 4 && p[3] < 252 && !(p[3] & 3)) {
 			if (configure(id, p + 4, n - 4))
 				return 2;
 			error = 0x29;
@@ -196,11 +208,22 @@ int avdtp_packet(uint8_t *out, size_t mtu) {
 	if (!s || !s->playing || mtu < 48)
 		return 0;
 	unsigned frames = s->aac ? 1024 : 128;
+	unsigned bytes = s->aac ? 0 : sbc_get_frame_size(&s->frame);
+	if (!s->aac && (!bytes || bytes + 13 > mtu))
+		return -EMSGSIZE;
 	if (!s->length) {
 		pthread_mutex_lock(&mu);
-		if (s->head - s->tail < frames * 2) {
+		unsigned available = (s->head - s->tail) / 2;
+		if (available < frames) {
 			pthread_mutex_unlock(&mu);
 			return 0;
+		}
+		/* Pack up to one output block without waiting for extra samples.
+		 * SBC carries a count of complete frames after the RTP header. */
+		if (!s->aac) {
+			while (frames < 384 && frames + 128 <= available &&
+			       13 + (frames / 128 + 1) * bytes <= mtu)
+				frames += 128;
 		}
 		for (unsigned i = 0; i < frames * 2; i++)
 			s->pcm[i] = s->queue[s->tail++ % QUEUE];
@@ -228,13 +251,14 @@ int avdtp_packet(uint8_t *out, size_t mtu) {
 		}
 		return 12 + n;
 	}
-	unsigned bytes = sbc_get_frame_size(&s->frame);
-	if (bytes + 13 > mtu || sbc_encode(&s->sbc, s->pcm, 2, s->pcm + 1, 2,
-	                                  &s->frame, out + 13, mtu - 13))
-		return -EMSGSIZE;
-	out[12] = 1;
+	out[12] = frames / 128;
+	for (unsigned i = 0; i < out[12]; i++) {
+		int16_t *pcm = s->pcm + i * 256;
+		if (sbc_encode(&s->sbc, pcm, 2, pcm + 1, 2, &s->frame, out + 13 + i * bytes, bytes))
+			return -EMSGSIZE;
+	}
 	s->timestamp += frames;
-	return 13 + bytes;
+	return 13 + out[12] * bytes;
 }
 
 /* Source-initiated AVDTP for headphones. Search available audio sinks for AAC
@@ -312,6 +336,13 @@ static int capabilities(struct avdtp_client *c, const uint8_t *p, size_t n, uint
 int avdtp_response(struct avdtp_client *c, const uint8_t *p, size_t n, uint8_t *out) {
 	if (n < 2 || (p[0] & 0xfc) != c->transaction || p[1] != c->expected)
 		return -EPROTO;
+	/* Both sides can send Start at once. If we already accepted theirs,
+	 * a Bad State response to ours leaves that stream running. */
+	if (c->expected == 7 && (p[0] & 3) == 3 && n == 4 && p[2] == c->remote &&
+	    p[3] == 0x31 && stream && stream->playing) {
+		c->expected = 0;
+		return 0;
+	}
 	if ((p[0] & 3) != 2) {
 		if (c->expected == 2 || c->expected == 3) {
 			avdtp_reset();

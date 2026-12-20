@@ -38,15 +38,14 @@
 #define W57 (W5 | (W7 << 16))
 
 function idct_row_armv5te
-        str             lr, [sp, #-4]!
-
-        ldrd            v1, v2, [a1, #8]
-        ldrd            a3, a4, [a1]          /* a3 = row[1:0], a4 = row[3:2] */
+        /* FW89: load the whole row and leave empty rows untouched. */
+        ldmia           a1, {a3, a4, v1, v2}
         orrs            v1, v1, v2
         itt             eq
         cmpeq           v1, a4
         cmpeq           v1, a3, lsr #16
         beq             row_dc_only
+        str             lr, [sp, #-4]!
 
         mov             v1, #(1<<(ROW_SHIFT-1))
         mov             ip, #16384
@@ -134,14 +133,14 @@ function idct_row_armv5te
         ldr             pc, [sp], #4
 
 row_dc_only:
-        orr             a3, a3, a3, lsl #16
-        bic             a3, a3, #0xe000
-        mov             a3, a3, lsl #3
+        cmp             a3, #0
+        bxeq            lr
+        mov             a3, a3, lsl #19
+        orr             a3, a3, a3, lsr #16
         mov             a4, a3
         strd            a3, a4, [a1]
         strd            a3, a4, [a1, #8]
-
-        ldr             pc, [sp], #4
+        bx              lr
 endfunc
 
         .macro idct_col
@@ -159,42 +158,35 @@ endfunc
         smulbb          lr, ip, a4
         smulbt          a3, ip, a4
         sub             v3, v1, lr
-        sub             v5, v1, lr
-        add             v7, v1, lr
         add             v1, v1, lr
         sub             v4, v2, a3
-        sub             v6, v2, a3
-        add             fp, v2, a3
         ldr             ip, =W26
         ldr             a4, [a1, #(16*2)]
         add             v2, v2, a3
 
+        /* FW89: share the even sums, then accumulate signed weights. */
         smulbb          lr, ip, a4
         smultb          a3, ip, a4
+        sub             v7, v1, lr
         add             v1, v1, lr
-        sub             v7, v7, lr
+        sub             v5, v3, a3
         add             v3, v3, a3
-        sub             v5, v5, a3
         smulbt          lr, ip, a4
         smultt          a3, ip, a4
+        sub             fp, v2, lr
         add             v2, v2, lr
-        sub             fp, fp, lr
+        sub             v6, v4, a3
         add             v4, v4, a3
         ldr             a4, [a1, #(16*6)]
-        sub             v6, v6, a3
-
-        smultb          lr, ip, a4
-        smulbb          a3, ip, a4
-        add             v1, v1, lr
-        sub             v7, v7, lr
-        sub             v3, v3, a3
-        add             v5, v5, a3
-        smultt          lr, ip, a4
-        smulbt          a3, ip, a4
-        add             v2, v2, lr
-        sub             fp, fp, lr
-        sub             v4, v4, a3
-        add             v6, v6, a3
+        ldr             lr, =((-W2 & 0xffff) | (-W6 << 16))
+        smlatb          v1, ip, a4, v1
+        smlatb          v7, lr, a4, v7
+        smlabb          v3, lr, a4, v3
+        smlabb          v5, ip, a4, v5
+        smlatt          v2, ip, a4, v2
+        smlatt          fp, lr, a4, fp
+        smlabt          v4, lr, a4, v4
+        smlabt          v6, ip, a4, v6
 
         stmfd           sp!, {v1, v2, v3, v4, v5, v6, v7, fp}
 
@@ -213,19 +205,16 @@ endfunc
         ldr             a4, [a1, #(16*3)]
         rsb             v3, v3, #0
 
+        ldr             a2, =((-W1 & 0xffff) | (-W5 << 16))
         smlatb          v1, ip, a4, v1
         smlatb          v3, lr, a4, v3
-        smulbb          a3, ip, a4
-        smulbb          a2, lr, a4
-        sub             v5, v5, a3
-        sub             v7, v7, a2
+        smlabb          v5, a2, a4, v5
+        smlatb          v7, a2, a4, v7
         smlatt          v2, ip, a4, v2
         smlatt          v4, lr, a4, v4
-        smulbt          a3, ip, a4
-        smulbt          a2, lr, a4
-        sub             v6, v6, a3
+        smlabt          v6, a2, a4, v6
+        smlatt          fp, a2, a4, fp
         ldr             a4, [a1, #(16*5)]
-        sub             fp, fp, a2
 
         smlabb          v1, lr, a4, v1
         smlabb          v3, ip, a4, v3
@@ -240,13 +229,11 @@ endfunc
         smlatb          v1, lr, a3, v1
         smlabb          v3, lr, a3, v3
         smlatb          v5, ip, a3, v5
-        smulbb          a4, ip, a3
+        smlabb          v7, a2, a3, v7
         smlatt          v2, lr, a3, v2
-        sub             v7, v7, a4
         smlabt          v4, lr, a3, v4
-        smulbt          a4, ip, a3
         smlatt          v6, ip, a3, v6
-        sub             fp, fp, a4
+        smlabt          fp, a2, a3, fp
         .endm
 
 function idct_col_armv5te
@@ -508,6 +495,54 @@ function idct_col_add_armv5te
         strh            a2, [v2]
 
         ldr             pc, [sp], #4
+endfunc
+
+/* FW89: classify and transform a block with at most one active axis.
+ * Return 0 for the full transform, 1 for DC, 2 for column or 3 for row.
+ * Return vertical samples in column zero or row intermediates in row zero. */
+function ff_simple_idct_axis_armv5te, export=1
+        push            {r4-r6, lr}
+        mov             r1, r0
+        ldmia           r1!, {r3-r6}
+        orr             ip, r4, r5
+        orr             ip, ip, r6
+        orr             ip, ip, r3, lsr #16    /* horizontal AC */
+        mov             r2, #0
+        .rept 7
+        ldmia           r1!, {r3-r6}
+        orrs            r4, r4, r5
+        orrseq          r4, r4, r6
+        orrseq          r4, r4, r3, lsr #16
+        bne             1f
+        orr             r2, r2, r3             /* vertical AC */
+        .endr
+        cmp             ip, #0
+        beq             2f
+        cmp             r2, #0
+        beq             3f
+1:      mov             r0, #0
+        pop             {r4-r6, pc}
+
+2:      cmp             r2, #0
+        moveq           r0, #1
+        popeq           {r4-r6, pc}
+        /* Each row is DC only. Match its 16-bit wrap before column IDCT. */
+        mov             r1, r0
+        .rept 8
+        ldrh            r2, [r1]
+        mov             r2, r2, lsl #3
+        strh            r2, [r1], #16
+        .endr
+        push            {r7-r11}
+        bl              idct_col_armv5te
+        mov             r0, #2
+        b               4f
+
+3:      push            {r7-r11}
+        bl              idct_row_armv5te
+        mov             r0, #3
+4:      pop             {r7-r11}
+        pop             {r4-r6, pc}
 endfunc
 
 function ff_simple_idct_armv5te, export=1

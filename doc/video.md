@@ -2487,6 +2487,9 @@ windows (128 KB) and the views; "Memory" above.
 
 ## Tests
 
+- **ARM simple IDCT** (`ctest -R video.arm_simple_idct`) checks the ARM926
+  transform and both pixel output modes against a fixed-point cosine matrix.
+  See [H.263 transform measurements](spikes/2026-12-20-h263.md#armv5te-inverse-transform-follow-up).
 - **Host** (`ctest video.engine`, test/host/video/test_video.py; ASan, and UBSan for FW89's
   code): 25 pairs of containers and codecs decoded frame by frame against the system's ffmpeg
   (mean difference under 1, the RGB565 rounding), scaled and turned views, Info, *Video too

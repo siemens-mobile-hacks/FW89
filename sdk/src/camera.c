@@ -193,12 +193,28 @@ static struct {
 	uint64_t next_us, last_us, start_us, busy_us;
 	uint64_t mic_first_us, mic_last_us, mic_samples; /* after the first block */
 	uint32_t fragments, frame;
+	/* Where each picture's time went (the "record: per picture" line). */
+	uint64_t t_wait, t_capture, t_convert, t_encode, t_write, t_sound, t_preview;
 } rec;
 
 static uint64_t mono_us(void) {
 	struct timespec ts;
 	clock_gettime(CLOCK_MONOTONIC, &ts);
 	return (uint64_t)ts.tv_sec * 1000000u + (uint64_t)ts.tv_nsec / 1000u;
+}
+
+static int rec_write(void *ctx, const void *data, size_t n) {
+	uint64_t start = mono_us();
+	int ret = write_fd(ctx, data, n);
+	rec.t_write += mono_us() - start;
+	return ret;
+}
+
+static int rec_pwrite(void *ctx, const void *data, size_t n, uint64_t offset) {
+	uint64_t start = mono_us();
+	int ret = pwrite_fd(ctx, data, n, offset);
+	rec.t_write += mono_us() - start;
+	return ret;
 }
 
 static long aac_frame(void *ctx, const int16_t *pcm, uint8_t *out, size_t cap) {
@@ -236,13 +252,17 @@ static int sync_fragments(void) {
 	if (st.fragments == rec.fragments)
 		return 0;
 	rec.fragments = st.fragments;
-	return fsync(rec.fd) < 0 ? -errno : 0;
+	uint64_t start = mono_us();
+	int ret = fsync(rec.fd) < 0 ? -errno : 0;
+	rec.t_write += mono_us() - start;
+	return ret;
 }
 
 static int encode_frame(
         void *ctx, unsigned width, unsigned height, camera_pair_fn pair, void *pair_ctx) {
 	(void)ctx;
-	uint64_t t = mono_us();
+	/* The picture's time is when the CIF ended it (the camera writes ahead of the coding). */
+	uint64_t t = mono_us() - camera_frame_age_us();
 	struct enc_picture im = {width, height, pair, pair_ctx};
 	rec.last_us = t;
 	return enc_rec_picture(rec.r, &im, t);
@@ -306,8 +326,8 @@ int fw89_camera_record_start(unsigned size, int fd, unsigned flags) {
 	        .qp = video_sizes[size][2],
 	        .quality = video_sizes[size][3],
 	        .key_ms = FW89_RECORD_KEY_MS,
-	        .write = write_fd,
-	        .pwrite = pwrite_fd,
+	        .write = rec_write,
+	        .pwrite = rec_pwrite,
 	        .ctx = &rec.fd};
 	size_t work_size = enc_rec_work(&c, FRAGMENT);
 	rec.work = malloc(work_size);
@@ -355,10 +375,14 @@ int fw89_camera_record_frame(uint8_t *bgr) {
 		struct timespec ts = {0, (long)(rec.next_us - now) * 1000L};
 		nanosleep(&ts, NULL);
 	}
-	uint64_t begin = mono_us();
+	uint64_t begin = mono_us(), written = rec.t_write;
+	rec.t_wait += begin - now;
 	if (!rec.start_us)
 		rec.start_us = begin;
-	rec.next_us = begin + FRAME_US;
+	/* Slots on a fixed schedule: a wake-up late by up to an OS tick (10 ms) does not push the
+	   next slot back, or the rate would drop to a picture every FRAME_US plus the lateness. */
+	rec.next_us = rec.next_us && begin < rec.next_us + FRAME_US ? rec.next_us + FRAME_US
+	                                                            : begin + FRAME_US;
 	int ret;
 	if (rec.test) {
 		unsigned f = rec.frame;
@@ -370,10 +394,20 @@ int fw89_camera_record_frame(uint8_t *bgr) {
 	} else {
 		ret = camera_video_frame(video_sizes[rec.size][0], video_sizes[rec.size][1],
 		        encode_frame, NULL, bgr);
+		struct camera_video_stats vs;
+		camera_video_stats(&vs);
+		rec.t_capture += vs.capture_us;
+		rec.t_convert += vs.convert_us;
+		rec.t_preview += vs.preview_us;
+		rec.t_encode -= vs.capture_us + vs.convert_us + vs.preview_us;
 	}
+	uint64_t coded = mono_us();
+	rec.t_encode += coded - begin - (rec.t_write - written);
 	rec.frame++;
+	written = rec.t_write;
 	if (!ret)
 		ret = drain_sound();
+	rec.t_sound += mono_us() - coded - (rec.t_write - written);
 	if (!ret)
 		ret = sync_fragments();
 	rec.busy_us += mono_us() - begin;
@@ -425,6 +459,19 @@ int fw89_camera_record_stop(void) {
 	        (unsigned long)rec.mic_samples,
 	        (unsigned long)((rec.mic_last_us - rec.mic_first_us) / 1000u), (unsigned long)st.bytes,
 	        (unsigned long)st.fragments, ret);
+	unsigned long n = st.pictures ? st.pictures : 1;
+	printf("record: per picture %lu.%lu ms: capture %lu.%lu, convert %lu.%lu, encode %lu.%lu, "
+	       "write %lu.%lu, sound %lu.%lu, preview %lu.%lu, pacing %lu.%lu\n",
+	        (unsigned long)(span / n / 1000), (unsigned long)(span / n / 100 % 10),
+	        (unsigned long)(rec.t_capture / n / 1000),
+	        (unsigned long)(rec.t_capture / n / 100 % 10),
+	        (unsigned long)(rec.t_convert / n / 1000),
+	        (unsigned long)(rec.t_convert / n / 100 % 10), (unsigned long)(rec.t_encode / n / 1000),
+	        (unsigned long)(rec.t_encode / n / 100 % 10), (unsigned long)(rec.t_write / n / 1000),
+	        (unsigned long)(rec.t_write / n / 100 % 10), (unsigned long)(rec.t_sound / n / 1000),
+	        (unsigned long)(rec.t_sound / n / 100 % 10), (unsigned long)(rec.t_preview / n / 1000),
+	        (unsigned long)(rec.t_preview / n / 100 % 10), (unsigned long)(rec.t_wait / n / 1000),
+	        (unsigned long)(rec.t_wait / n / 100 % 10));
 	record_free();
 	return ret;
 }

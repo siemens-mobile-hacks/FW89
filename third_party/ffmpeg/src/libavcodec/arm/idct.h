@@ -26,6 +26,7 @@ void ff_j_rev_dct_arm(int16_t *data);
 
 void ff_simple_idct_arm(int16_t *data);
 
+int ff_simple_idct_axis_armv5te(int16_t *block);
 void ff_simple_idct_armv5te(int16_t *data);
 void ff_simple_idct_put_armv5te(uint8_t *dest, ptrdiff_t line_size, int16_t *data);
 void ff_simple_idct_add_armv5te(uint8_t *dest, ptrdiff_t line_size, int16_t *data);

@@ -21,7 +21,8 @@ written):
 The stock idle screen the boot waits for is captured once per fullflash on a scratch copy
 (build/cache/stock-ready/, never committed: it is the phone's own picture).
 
-  test/emu/ramboot_stock_test.py --board el71|s75|s68 [--device D] [--name N] [--no-build]
+  test/emu/ramboot_stock_test.py --board el71|s75|s68 [--device D] [--name N] [--ballast KIB]
+                                 [--no-build]
 
 --device is the emulator board for every phase, the stock's too, for example
 siemens-s75+spansion (tools/emu/emu.py, an S75 with the Spansion S29WS256N).
@@ -268,6 +269,10 @@ def main():
     p.add_argument('--base', help='fullflash (default: $FW89_FULLFLASH_<BOARD>)')
     p.add_argument('--name', help='instance name prefix (default: rbstock-<board>)')
     p.add_argument('--device', help='emulator board (default: siemens-<board>)')
+    p.add_argument('--ballast', type=int, metavar='KIB',
+                   help='first fill the copy\'s FFS_0 with 64 KiB files under /fw89-fill until KIB '
+                        'are free (ramboot_test.py --ballast), so that the fill writes only that '
+                        'much less the files written before it')
     p.add_argument('--no-build', action='store_true')
     a = p.parse_args()
     global DEVICE, STOCK_DEVICE, FILL_TIMEOUT
@@ -289,7 +294,13 @@ def main():
     payload = ROOT / f'build/{a.board}-ram-debug/fw89-{a.board}.bin'
 
     failures = []
-    flash = phase_write(a, f'{a.name}-w', payload, failures)
+    w = a
+    if a.ballast is not None:
+        # phase_write starts from the copy; phase_stock still takes its idle screen and ESN from
+        # the original.
+        w = argparse.Namespace(**vars(a))
+        w.base = rt.fill_ffs(a, f'{a.name}-w', a.ballast)
+    flash = phase_write(w, f'{a.name}-w', payload, failures)
     flash = phase_again(a, f'{a.name}-r', flash, payload, failures)
     phase_stock(a, flash, failures)
     for f in failures:

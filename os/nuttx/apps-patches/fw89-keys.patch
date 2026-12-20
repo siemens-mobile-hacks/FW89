@@ -19,3 +19,12 @@
 +#endif
  #if DROPBEAR_SVR_MULTIUSER
  	if ((seteuid(origuid)) < 0 ||
+--- a/src/common-session.c
++++ b/src/common-session.c
+@@ -441,5 +441,5 @@
+ 	
+ 	/* leave space to null-terminate */
+-	while (pos < count-1) {
++	while (pos < count-1 && !ses.exitflag) {
+ 
+ 		FD_SET(fd, &fds);

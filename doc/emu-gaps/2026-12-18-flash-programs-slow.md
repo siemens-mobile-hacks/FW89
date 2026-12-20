@@ -13,6 +13,35 @@
 - Status: open; the cause is not established. FW89's tests no longer depend on it: the fills and
   the large write wait by phone time (2026-12-18, below)
 
+## Real-time Bluetooth playback on EL71, 2026-12-20
+
+On master `dd0ab6e4fe` with QEMU `0831352cbc` and BSP `911eaba592`,
+a remote sink can run out of sound while the phone reports no underruns.
+With the EL71 debug build and private btvirt configured as in
+[Bluetooth](../bluetooth.md), run
+
+```sh
+python test/emu/bluetooth_files_test.py --board el71 --no-build --name bt-sustained --audio sbc --sustained
+```
+
+The receiver prints the largest host-time interval between packets.
+The 60 s 48 kHz stream contained 7,500 packets with continuous RTP
+timestamps, 2,880,000 decoded samples per channel and a 440 Hz tone.
+In one run the host received them in 60.01 s, with a 22.9 ms 99th
+percentile interval and individual gaps of 160, 187 and 188 ms. The
+emulated CPU thread used 159, 186 and 179 ms of host CPU time during
+those gaps. It spent less than 1 ms waiting in the host run queue.
+
+In repeat runs, sampling `info registers` on the QEMU monitor when no
+packet arrived for 40 ms and mapping R15 with the EL71 ELF showed
+`hal_cfi_put`, `program_chunk` and other NOR program functions.
+The stacks included sieffs directory updates and the log writer's
+`flush_locked`. Long intervals occurred around 30 and 60 s after boot
+as well as during log writes. A separate BlueZ 5.85 / PipeWire 1.6.2
+guest recorded audible gaps at the speaker with continuous RTP counters.
+The evidence links the host delays to flash programming. It does not
+establish their cost on a handset. The storage path is unchanged.
+
 ## What happens
 `test/emu/ramboot_test.py --board el71 --no-build` alone on an otherwise idle host. Up to the
 `fw89 fs fill /data/fw89-full 400 65536` command, the phone runs at about 0.8 times real time:

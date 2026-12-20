@@ -1024,11 +1024,11 @@ class Video:
         return True
 
 
-def start(name, board, flash, card, icount=False):
+def start(name, board, flash, card, icount=False, extra=()):
     uidemo.emu_ok('stop', name)
     if not uidemo.emu_ok('start', name, '--device', f'siemens-{board}', '--flash', flash,
                          '--serial', '--sdcard', card, '--wav',
-                         *(('--icount', 'shift=3,sleep=off') if icount else ())):
+                         *(('--icount', 'shift=3,sleep=off') if icount else ()), *extra):
         return False
     if not uidemo.emu_ok('wait', name, '--serial', r'fw89_main: ui -?\d+', '--timeout', 240):
         return False

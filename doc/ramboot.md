@@ -857,3 +857,25 @@ end-to-end harness): every file with its size and, up to 64 KiB, its bytes; the 
 under its new name only, the removed one gone, the cut one gone or shorter, nothing else. The
 stock idle screen is captured once per fullflash on a scratch copy into `build/cache/stock-ready/`
 (the phone's own picture, never committed).
+
+### Ballast
+
+Filling `/data` through the phone costs host time by the megabyte: the emulator takes the
+chips' program times, and the payload writes about 10 KB a second of phone time. The phone's own
+FFS_0 has 10-14 MB free (S75 9.7 MB, S68 14 MB), so before 2026-12-20 every step that fills it
+(`ramboot`'s `fill`, `big` and `push` on the S68, the same three parts of `ramboot-mmc`, and
+`ramboot-stock`'s full disk) wrote that much, and those jobs took 35 to 72 min of the full check.
+The EL71 and S75 `ramboot` parts were never affected: their FFS_0 is filled on the host first
+(`sieffs_fill`, D68).
+
+`--ballast KIB` (`ramboot_test.py` before the steps on a full `/data`, not `--part main`;
+`ramboot_stock_test.py` before its first boot) does the same with the phone's files left as they
+are: `test/emu/sieffs_fill.c` adds 64 KiB files under `/fw89-fill` on the host, in about 2 s,
+until KIB are free. The phone then writes that much and sieffs's reserve; the steps and their
+checks are unchanged (`ENOSPC`, the refused file and push, the space back, the flash trace and
+the flash copy). `check.sh` uses 300 KiB, about what the D68 fill leaves, and 2048 KiB for
+`ramboot-stock`, whose own files take about 1.6 MB before its full disk. 300 is better than more
+on the S75: a nearly full SGOLD2 volume costs most per byte, so a larger margin only adds the
+cheap part's time to it (S75 `ramboot-mmc:push`, measured side by side on 2026-12-20: 2171 s
+without, 1221 s with 1024 KiB, 614 s with 300 KiB; S68 `ramboot:push` with 1024 KiB: 760 s).
+`ramboot-mmc:main` keeps the FFS as it is.

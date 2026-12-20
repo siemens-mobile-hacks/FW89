@@ -21,8 +21,10 @@ expect call
 status call=dialing number=8916
 shot dialing
 status call=alerting number=8916 callms=0
+px partial
 shot alerting
 status call=active callms=5000
+px partial
 expect call
 shot active
 key 2
@@ -34,6 +36,7 @@ saw dtmf #
 key soft_left
 saw hold
 status call=held callms=65000
+px partial
 expect call
 shot held
 key 3
@@ -56,6 +59,7 @@ expect call
 key soft_right                # End
 saw hangup
 status call=ended cause=17 callms=12000
+px partial
 expect call
 shot ended
 key soft_right                # Done

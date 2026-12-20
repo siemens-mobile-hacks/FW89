@@ -1,13 +1,31 @@
 # TRX clock skew can stop an active GSM cell
 
-- Emulator: /workspace/pmb887x-emu-latest, commit 902ba35e62 (qemu f0a9edbadf, bsp cc9194c),
-  rechecked 2026-12-19 on two external Osmocom cells. Still reproducible.
+- Phones: EL71 and S75, debug
+- Status: open. Reproduced 2026-12-20 with external Osmocom and
+  `/workspace/pmb887x-emu-latest/build/pmb887x-emu` at dd0ab6e4fe
+  (QEMU 0831352cbc, BTS 721aa69), FW89 56ae52b1, SieGSM 3947f8e.
 
-- Boards tested together were EL71 and S75, debug, siegsm e6d5dbd.
-- The emulator was pmb887x-emu/build-fresh/pmb887x-emu with checkout 9c9b5764b5.
-- The failure is intermittent. The source of the clock drift remains open.
+## Confirmed failure and scope
+
+External `osmo-bts-trx` reports a stale clock indication and shuts
+down the cell for excessive TRX clock skew. The cell should remain
+available through call setup, speech and release. The failure occurs
+intermittently with one or two phones, including with packet capture
+disabled. See the [BTS and handset excerpts](2026-12-16-gsm-trx-clock-skew.assets/clock-events.txt)
+and the [single-phone and paired commands](#retest-after-reducing-call-screen-redraws).
+The excerpts group each log separately and omit terminal colours and
+process addresses. Frame numbers belong to their respective cells.
+
+The clock shutdown is confirmed at the virtual radio interface.
+The logs do not isolate the source of the drift to QEMU, the mux,
+the host scheduler or Osmocom. [Possible downlink buffer reuse](#downlink-timing-on-dd0ab6e4fe)
+remains a hypothesis. Some failed decodes preceded shutdown and
+others occurred in runs with no clock-skew shutdown.
 
 ## Reproduction
+
+The original paired run used emulator 9c9b5764b5 and SieGSM e6d5dbd.
+The failure was also reproduced on 902ba35e62 on 2026-12-19.
 
 Use the [two-cell network setup](../research/emulator-gsm.md), with the two
 fullflash environment variables set, both debug images built and the network
@@ -275,3 +293,244 @@ python3 third_party/siegsm/test/emu/gsmnet_pair.py --no-build --name gsm-vm-pair
 python3 third_party/siegsm/test/emu/gsmnet_call.py --no-build --name gsm-vm-call
 python3 third_party/siegsm/test/emu/gsmnet_sms.py --no-build --name gsm-vm-sms --trace-meas
 ```
+
+## Single-cell FACCH capture
+
+With the one-cell command above, test e6c5465 and EL71 firmware
+424f5ba, gsm-next-call3 reached TCH/F. Loopback GSMTAP shows uplink
+SABM (01 3f 01) at FN 4623 and downlink UA (01 73 01) at FN 4779.
+The phone did not log a CRC-clean UA. The last BTS shutdown followed
+`Stale CLCK.ind: fn=4659 is 498714 us behind`. The frame numbers
+belong to different streams. A BTS downlink trace alone cannot
+establish transmission to the handset. Keep both sides of the trace
+when reproducing this with gsmnet_call.py and the default emulator.
+
+## Release and SMS on 35599c2
+
+Use the same three commands with the [fresh debug images](../research/gsm-microsandbox.md#fresh-debug-builds-with-siegsm-35599c2).
+Capture GSMTAP on loopback UDP port 4729 and keep both BTS logs.
+
+* gsm-next-call4 had six skew shutdowns. GSMTAP shows RELEASE COMPLETE
+  from EL71 at FN 3640 and CHANNEL RELEASE from the BTS at 3674.
+  The phone missed the latter and repeated RELEASE COMPLETE. The BTS
+  reported a stale clock at 3697 (284126 us behind). The phone counted
+  its first bad block at 3669. The log order does not identify the cause
+  of the first bad block.
+* gsm-next-pair1 recorded 13 and 10 skew shutdowns before cleanup.
+  In pair2 there were four and nine. The receiving BTS reported stale
+  clocks at 3647 and 5267 during the originating call. The originating
+  BTS had no such entry between 448 and 6846. Its seven bad blocks at
+  teardown remain unexplained. Both harnesses received SIGTERM.
+* gsm-next-sms1 recorded four skew shutdowns per cell. On DCS 517 the
+  last SAPI 3 downlink segments were at 8998 and 14404. The BTS decoded
+  LAPDm RR at 9013 and 14419. Stale clocks at 9048 and 14434 (616274 and
+  289733 us behind) preceded the next scheduled uplink blocks at 9064
+  and 14470. Neither delivery produced a decoded uplink CP-ACK or
+  RP-ACK. The MSC retained SMS 1 with a null sent field.
+
+## Retest with the LAPD receive fix
+
+Use the [same images and standalone commands](../research/gsm-microsandbox.md#osmocom-retest-after-merging-fw89-5b62c9f3).
+The emulator and BSP have no local changes. A clean one-cell call and
+bidirectional SMS are possible in this guest. Clock loss is intermittent.
+
+* In call6 the MSC reported assignment complete and EL71 received
+  FACCH UA at FN 3448. The BTS reported a stale clock at FN 3507,
+  337368 us behind. The phone reported a bad SACCH at FN 3548.
+  CONNECT ACK and normal teardown were missing. Call7 passed.
+* In pair3 EL71 ended with cause 18 and in pair4 with cause 16.
+  Neither S75 log reached incoming call state. The cells recorded
+  five and four skew shutdowns in pair3 and two each in pair4.
+  The latter included stale clocks at 3479 on the caller's ARFCN
+  517 and 3807 on the receiver's ARFCN 512. These counts do not
+  isolate a cause for the failed calls.
+* A separate voice1 probe required Activate PDP Context Accept on both
+  phones before calling. S75 received it. EL71 retried after T3380
+  and timed out in the 160-second observation window. The wrapper
+  received SIGTERM but the isolated runner recorded the failure.
+  No call was placed. This does not test speech during data service.
+
+## Paired calls with subscriber checks
+
+Run from FW89 with the [external network](../research/gsm-microsandbox.md#osmocom-retest-after-merging-fw89-5b62c9f3)
+and both debug images. Use a fresh test name for each invocation.
+
+```sh
+python3 third_party/siegsm/test/emu/gsmnet_pair.py --no-build --name gsm-next-pair7 --dtmf reject
+python3 third_party/siegsm/test/emu/gsmnet_pair.py --no-build --name gsm-next-pair8
+```
+
+Before the single LOCI write and telephony wake changes, pair5 had a
+location update accept on S75 at FN 2215 on 517. The phone logged
+TMSI reallocation complete but the capture lacked its uplink. BTS 1
+reported a stale clock at FN 2271, 526788 us late. In pair6 the MSC
+could find only EL71, whose last displayed state was unregistered.
+The test timed out before dialling.
+
+Both paired runs below used FW89 7307415d images, SieGSM 5e6d475
+and the additional test diagnostics in 7223f85. Both phones were
+registered on the MSC and S75 rang in both runs.
+
+* In pair7 both phones reached active on TN2. S75 on 512 returned
+  14 SACCH reports through FN 5342. After its initial invalid sample
+  all 13 were valid. The phone decoded downlink through FN 5420,
+  then lost 32 consecutive blocks starting at FN 5524. The BTS
+  declared radio link failure. EL71 on 517 still decoded downlink.
+  S75 also reported six bad FACCH decodes at FN 4830 through 4852.
+  After release it logged handset audio off -110 and a DSP hang
+  on pipe 0, command 14. The only stale clock was at FN 622 before
+  registration. Neither a clock shutdown nor the later DSP diagnostic
+  establishes why this link failed.
+* In pair8 S75 on 517 saw incoming call state. BTS 1 reported a
+  stale clock at FN 10806, 302411 us late, and restarted. EL71 on
+  512 received release complete at FN 10897 and reported cause 18.
+  Neither phone reached active.
+
+### Merged build fae58ee2
+
+Rebuilt both boards after merging FW89 main 25846650. SieGSM was
+7223f85. Use the first paired command above with a new name, or
+`python3 third_party/siegsm/test/emu/gsmnet_call.py --no-build --name gsm-next-call8`
+for a single EL71.
+
+* Pair9 recovered from limited service on S75, rang and reached active
+  with both handset audio routes on. S75 decoded SACCH at FN 13220.
+  Its BTS on 517 shut down at stale FN 13250 (477340 us late).
+  S75 failed to decode FN 13324 onward. EL71 on 512 cleared with
+  cause 47 and logged zero failed FACCH decodes. Neither expected
+  DTMF rejection arrived before release.
+* Call8 reached active, turned audio on and off, cleared with cause 16
+  and logged FACCH 10/10. It failed the zero-error check at FN 3162
+  (62 errors), between ALERTING and CONNECT. No BTS clock shutdown
+  occurred. A clean network clock alone does not guarantee a pass.
+* Call9 reached active and lost the link. The first failed decode
+  was at FN 3201. The BTS reported stale FN 3223 (263028 us late)
+  and five shutdowns in total. The phone reported cause 16 but the
+  test did not confirm both MNCC release and return to service.
+* Pair10 was a separate reverse probe using the same pair runner
+  with only `call(phones[1], phones[0], folder, 5, dtmf="reject")`.
+  Both MSC records were confirmed. S75 dialled 1000, received
+  RR_REL_IND while waiting for the RR connection, and cleared with
+  cause 16 before EL71 rang. The outer shell was interrupted, but
+  the isolated runner completed and saved the failure and both logs.
+
+## Downlink timing on dd0ab6e4fe
+
+On 2026-12-20 the default emulator was dd0ab6e4fe (QEMU 0831352cbc,
+BSP 911eaba592). The unchanged fae58ee2 EL71 and S75 debug images
+were tested on the external network. To capture only the virtual
+radio timing on a private test network, start this in another terminal
+before starting the test, then interrupt tcpdump after the test exits.
+Use a separate file for each run. Port 5750 carries the mux protocol.
+The capture also contains the simulated call traffic.
+
+```sh
+sudo tcpdump -i lo -s0 -U -w tmp/mux.pcap 'udp and host 127.0.0.1 and port 5750'
+```
+
+```sh
+python3 third_party/siegsm/test/emu/gsmnet_call.py --no-build --name timing
+python3 third_party/siegsm/tools/gsmnet/gsmtap.py mux tmp/mux.pcap --tn 2 >tmp/mux.csv
+grep -aE 'tch (tn|periods|end)|call outgoing' build/run/timing/serial.log
+```
+
+Use the reported TN if different. For the paired test use the command
+for pair7 above with a fresh name. Match the client port to the cell
+through `build/gsmnet/logs/trxmux.log`, then to the phone by its
+serving ARFCN. Check the rows within the traffic channel's lifetime.
+A CSV row records two mux downlinks for the same client and timeslot,
+64 frames apart. When the second was sent, the last emulator uplink
+completion report still preceded the first frame. The next report
+and the gap in host milliseconds bracket that send. The tool excludes
+the tail after the last completion. No packet loss was reported by
+tcpdump in the four runs below.
+
+QEMU's `hw/gsm/gsm-osmotrx.c` stores these two bursts at the same
+index in a 64-frame array. The read checks the exact frame number.
+If the second write precedes the first read, the first burst will
+be unavailable. The socket capture cannot see when QEMU handles the
+datagrams or when the receiver reads the slot. The completion report
+is for uplink. These are candidates for early reuse, not observed
+overwrites. No firmware timeout, error threshold or emulator setting
+was changed.
+
+| EL71 single call | Earlier TN2 frames in candidate pairs during TCH | FACCH result |
+|---|---|---|
+| call10 | 3150–3156 | 10/10, zero bad, passed |
+| call11 | 3272–3293 | 10/10, three bad, first 3283 last 3292, failed |
+| call12 | 3151–3153 | 10/10, zero bad, passed |
+
+All three reached active, cleared normally and had zero clock-skew
+shutdowns. Call11 had already decoded RELEASE at 3266. The interval
+between completions 3271 and 3272 was 46.328 ms. During it the mux
+sent 3336–3344, sharing slots with 3272–3280. A further 13 candidate
+pairs followed. This timing coincides with all three errors. The
+shorter intervals in the successful calls show why a candidate alone
+cannot diagnose a failure. A trace of the emulator's actual slot
+writes and failed reads would discriminate between buffer reuse and
+a later decode error.
+
+Pair11 reached ringing. S75 on 512 decoded UA at 4206 and the BTS
+saw assignment complete at 4212. Candidate earlier frames ran from
+4216 to 4229. BTS 0 reported stale FN 4225 (247723 us late). S75's
+first failed SACCH was at 4276. EL71 on 517 received RELEASE at
+4353 and cleared with cause 18. The paired test now reports this
+cause while waiting for active state.
+
+A separate run with FW89 ba264efc tooling and the same images used
+`python3 third_party/siegsm/test/emu/gsmnet_release.py --no-build --name gsm-next-release1`.
+EL71 dialled S75, S75 rejected and EL71 saw cause 17. Both returned
+home. The UI checks passed, but S75 lost the link. It logged its first
+bad decode at 4085, BTS 1 reported a stale clock at 4097, and S75
+eventually reached ACCH loss counter zero with 518 bad FACCH decodes.
+S75 then dialled EL71, EL71 rang, S75 cancelled and both saw cause 16
+and returned home with zero bad FACCH decodes on each side.
+The third dial failed before the Centre
+answer. GSMTAP recorded EL71's CM SERVICE REQUEST at FN 11206 on
+512. BTS 0 reported stale FN 11215 (272194 us late). EL71 received
+RR_REL_IND and ended with cause 16. This capture dropped packets at
+the kernel, so missing packets cannot establish what the MSC saw.
+
+## Retest after reducing call-screen redraws
+
+FW89 56ae52b1 includes main 42e03ca9 and uses SieGSM 3947f8e. Both
+debug images ran on the default dd0ab6e4fe emulator. For pair14 and
+call13 use the bundled BTS project without the extra GSMTAP settings
+or tcpdump. Run the tests separately and save the logs in between.
+
+```sh
+export PMB887X_BTS=/workspace/pmb887x-emu-latest/bts
+python3 third_party/siegsm/test/emu/gsmnet_pair.py --no-build --name gsm-next-pair14 --dtmf reject
+python3 third_party/siegsm/test/emu/gsmnet_call.py --no-build --name gsm-next-call13
+```
+
+* Pair14 confirmed both MSC records and both PDP activations. S75 on
+  512 rang and sent CONNECT. It never reached active. Its first failed
+  decode was at FN 12435. BTS 0 reported stale FN 12443 (289306 us
+  late). S75 repeated CONNECT, lost the link and ended with cause 16.
+  EL71 on 517 received CONNECT at FN 12604 and turned on handset
+  audio. Its three bad FACCH results were at FN 12621 through 12630.
+  It received RELEASE at 12704 and turned audio off. This did not
+  exercise DTMF or the return call.
+* Call13 on EL71 reached CONNECT at FN 3179. The phone logged the
+  uplink CONNECT ACK and handset audio on. The BTS reported stale
+  FN 3217 (277323 us late). The first missing SACCH was at FN 3236.
+  The MNCC endpoint did not see the acknowledgment and the test
+  could not confirm normal clearing.
+* Earlier, pair13 used the in-place call refresh before the separate
+  status-bar optimization. It used the standalone mux and loopback
+  capture. S75 received LOCATION UPDATING ACCEPT on 512 at FN 2215
+  and logged TMSI REALLOCATION COMPLETE. BTS 0 reported stale FN 2239.
+  The MSC could find EL71 but had no subscriber for S75. The readiness
+  check timed out without dialling. Pair12 stopped before boot because
+  the capture wrapper expected an unbuffered PCAP header.
+* Release2 ran `gsmnet_release.py --no-build` with the bundled BTS
+  and no capture. Both MSC records were present. S75's BTS 0 on 512
+  reported stale FN 3827 (243461 us late). EL71 on 517 continued to
+  decode SACCH through a T3190 expiry, received RELEASE at 5809
+  and cleared with cause 27 before S75 rang. The reject and cancel
+  actions were never reached.
+* Voice2 used the separate two-phone probe that waits up to 160 s per
+  handset for Activate PDP Context Accept before dialling. EL71 saw
+  the accept. S75 did not. Its phone log showed registration, but
+  the MSC query found no S75 record. No call was placed.

@@ -104,3 +104,160 @@ emulator default. Acquisition gain varied across boots of each image.
   RACH at 14297 and an initial SDCCH SACCH report at 14439 with PCL 10
   and RXLEV 0 marked invalid. Demodulation held R2 at 0x14 and monitors
   used 0x2d. The replay uses the hot3 command above with --name vm89-hot6.
+
+## Single-handset call
+
+On OsmoMSC 1.16.0 the earlier gsm-vm-call log says that 1001 was
+unknown. The old positive check also matched the error
+`Assignment done in unexpected CC state`. The revised one-cell test
+provisions the caller and answers 1001 through a local MNCC v8 endpoint.
+It waits for the MGW address after assignment, sends alert and answer,
+then requires CONNECT ACK and active state on the phone before hangup.
+It checks the MSC's `Assignment Complete: RAN:` entry after dialling,
+cause 16, MNCC release and a registration indication after TCH teardown.
+The endpoint discards speech. This test covers signalling only.
+
+The diagnostic gsm-next-call3 used the earlier 424f5ba image and
+e6c5465 test. The BTS decoded a FACCH SABM and logged a downlink UA.
+The phone missed the UA during a [clock-skew shutdown](../emu-gaps/2026-12-16-gsm-trx-clock-skew.md#single-cell-facch-capture).
+
+## Fresh debug builds with SieGSM 35599c2
+
+The base was FW89 b793e2aa. Both debug builds used the matching
+prebuilt phoneME and ran its i386 preverifier with qemu-i386 in the
+guest. Both ARM ELFs contained gsm48_rr_tch_period. The phone emulator,
+BSP, calibration tables and power steps were unchanged. Use the
+[three commands](../emu-gaps/2026-12-16-gsm-trx-clock-skew.md#microsandbox-repeat-with-sctp-and-tun)
+with distinct names, the patched SGSN and GSMTAP on loopback.
+
+* gsm-next-call4 reached FACCH UA, MSC assignment completion, active
+  state, CONNECT ACK, local hangup, cause 16 and registration after
+  teardown. The strict test failed with 714 DSP errors. The BTS decoded
+  two reports at 3366 and 3470. RXLEV changed from invalid 0 to valid 63.
+* gsm-next-pair1 and pair2 were interrupted by SIGTERM before a final
+  verdict. Only S75 printed registration in pair1. In pair2 both
+  registered. EL71 reached TCH/F on TN 2 and ended with cause 27 before
+  S75 rang. EL71 counted 21 SACCH writes and 20 successful receives.
+  Seven bad blocks fell between FN 5623 and 5649. It subsequently
+  decoded CHANNEL RELEASE and UA.
+* gsm-next-sms1 delivered `Hello^[]{}~` to the S75 inbox. The MSC row
+  remained unsent after two deliveries. The test failed before the
+  reverse message or reboot checks.
+
+### Reporting cadence and power orders
+
+In pair2 the BTS decoded 18 consecutive uplink measurement reports on
+DCS 512, FN 3678 through 5446 inclusive, exactly 104 frames apart.
+There were no all-zero blocks in that sequence. The first reported
+invalid RXLEV 0, the remaining 17 valid RXLEV 63. TA stayed zero.
+
+| PCL | First BTS downlink FN | First phone decode FN | First BTS uplink FN |
+| --- | --- | --- | --- |
+| 8 | 3990 | 4068 | 4198 |
+| 9 | 4406 | 4484 | 4614 |
+| 10 | 4822 | 4900 | 5030 |
+| 11 | 5238 | 5316 | 5446 |
+
+The initial PCL was 7. For each change the next phone uplink log
+showed the new level. The first matching uplink GSMTAP block was
+208 frames after the first downlink order. L1 snapshots the applied
+level before stepping toward the target (see [the schedule](../hw/gsm-l1.md#sacch-power-and-timing-orders-on-el71)).
+The capture measures header contents. It cannot establish radiated
+power, ramp shape or gain accuracy. Compare with the [earlier stock
+and FW89 runs](gsm-osmocom-comparison.md). The earlier two empty
+blocks did not recur here. The two-cell call remains unverified.
+
+## Osmocom retest after merging FW89 5b62c9f3
+
+FW89 bfa6c08f contains the tested code. SieGSM eb6ddab includes main's
+241916d sleep changes. The ARM images were built at the 55528a1 pin.
+The only changes from 55528a1 to eb6ddab are two Python test files.
+The guest used the default 902ba35e62 emulator, patched SGSN and a
+guest-local tmpfs for the disposable build/run directory. Osmocom kept
+its regular build/gsmnet directory. No BTS timeout or acceptance limits
+changed. The following commands ran sequentially.
+
+```sh
+python3 third_party/siegsm/test/emu/gsmnet_sms.py --no-build --name gsm-next-sms9
+python3 third_party/siegsm/test/emu/gsmnet_call.py --no-build --name gsm-next-call7
+python3 third_party/siegsm/test/emu/gsmnet_pair.py --no-build --name gsm-next-pair4 --dtmf reject
+```
+
+* **sms9 passed.** EL71 sent `Hello^[]{}~` to S75 and S75 replied
+  `Привет`. Both database rows had sent timestamps. Uplink RP-ACKs
+  occurred at FN 12430 on 517 and 14317 on 512. The test booted both
+  phones with their saved flashes and checked both inboxes and Sent.
+  There were seven and five clock-skew shutdowns. The first row had
+  three delivery attempts. S75 displayed incoming ID 1 during the
+  exchange and incoming ID 2 after reboot, with outgoing ID 3.
+  The repeated deliveries had different service-centre timestamps.
+  The test does not establish exactly-once delivery. Discarding text
+  solely on a sender and body match could lose an intentional repeat.
+* **call7 passed.** EL71 reached active state and CONNECT ACK,
+  cleared with cause 16 and returned to service. The DSP counted
+  FACCH 11/11, SACCH 4/3 and zero bad blocks. The one skew shutdown
+  at FN 2606 preceded assignment. This is a one-handset signalling test.
+* **pair4 failed.** Both phones registered. EL71 dialled but S75 did
+  not ring. See [remaining failures](../emu-gaps/2026-12-16-gsm-trx-clock-skew.md#retest-with-the-lapd-receive-fix).
+
+The [SMS store notes](../sms-dat.md#interruption-during-a-segmented-delivery)
+describe the LAPD regression, release race and buffered flash change.
+Before the flash change, one pair of SMS requests in sms3 was observed
+1.06 s apart. In sms5 the intervals were about 0.28 and 0.26 s. These
+are samples of serial output under different loads. Only the bus-model
+test isolates the reduction in program commands.
+
+Other runs are retained with the captures. Call5 passed on the prior
+35599c2 image with zero bad blocks. Sms2 timed out on a valid direct
+return to idle and the database still showed an unacknowledged message.
+Sms3 included RP-ERROR 96. Sms4 got network cause 38. Sms5 reached
+RP-ACK on retry but the reverse send failed with error 21. In sms6
+the first sender lost SAPI 3. Sms7 failed before launch because the
+supervisor recreates its run directory, which was a mount point in
+that experiment. Sms8 was interrupted. These runs are excluded from
+the successful results.
+
+## Paired call registration and status wakeups
+
+SieGSM 7f65cfd queues one SIM LOCI write after processing the optional
+identity in LOCATION UPDATING ACCEPT. Previously it could queue a write
+with the old identity followed by a second write. The MM host test
+records the identity at the time of the write, the write count and the
+order relative to RR completion for TMSI, IMSI and absent identity.
+A handset accepting the allocation does not establish that the MSC
+received the completion.
+
+FW89 7307415d keeps notifications coalesced while draining the status
+pipe and rearms them before reading registration and call state.
+Previously a concurrent notification could leave the pipe empty and
+the pending flag set, suppressing later wakes. The host test injects
+a notification during the read and verifies the next wake with poll.
+Both regression tests failed before the respective fixes.
+
+SieGSM 7223f85 includes the paired test changes. Before entering digits
+and again before pressing Call, it checks current service and nonzero
+signal on both handsets and verifies both subscriber records on the
+MSC. It reports changes for each phone and catches caller release
+while waiting for ringing. The test still requires both call directions,
+sustained downlink, normal release, zero bad FACCH decodes and audio
+shutdown. See the [paired run details](../emu-gaps/2026-12-16-gsm-trx-clock-skew.md#paired-calls-with-subscriber-checks).
+
+## Live call screen refresh
+
+FW89 56ae52b1 updates call labels and softkeys in place. An incoming
+call still opens the call screen. A call event alone no longer rebuilds
+the signal and battery bar. Registration and PIN events still update it.
+
+The host UI runner counts the pixels flushed between a status command
+and the next `px partial` assertion in `test/ui/calls.walk`. Each of the
+four transitions previously flushed the whole screen. The same walk
+and screenshot references on the new code gave these counts.
+
+| Board | Full screen | Alerting | Active | Held | Ended |
+|---|---:|---:|---:|---:|---:|
+| EL71 | 76800 | 17556 | 20100 | 19908 | 23928 |
+| S75 | 23232 | 5838 | 6766 | 6640 | 8416 |
+
+The runner injects status commands. The comparison isolates UI work,
+without measuring DSP or network latency. The [live retest](../emu-gaps/2026-12-16-gsm-trx-clock-skew.md#retest-after-reducing-call-screen-redraws)
+still showed clock failures with packet capture off.

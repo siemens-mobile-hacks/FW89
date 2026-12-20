@@ -18,6 +18,7 @@
  * Walk file lines (# comments):
  *   cfg KEY=VALUE...     fw89 test-cfg
  *   status KEY=VALUE...  fw89 ui-status
+ *   px N|partial         since the last key or status, flush at most N pixels or less than a screen
  *   alert ARGS...        fw89 ui-alert
  *   key NAME[:long|:MS]  a role (soft_left, center, up, end, app_switcher, volume_up, ...) or
  *                        0-9, star, hash; held 120 ms, 1500 ms with :long or MS ms, as the
@@ -413,10 +414,16 @@ static uint32_t tick(void) {
 	return now_ms;
 }
 
-/* Pixels and areas flushed since the last key's press (the "px" step and --px). */
+/* Pixels and areas flushed since the last key or status update (the "px" step and --px). */
 static uint32_t key_px, key_changed;
 static unsigned key_areas;
 static char key_list[512];
+
+static void reset_pixels(void) {
+	key_px = key_changed = 0;
+	key_areas = 0;
+	key_list[0] = 0;
+}
 
 static void flush(lv_display_t *d, const lv_area_t *a, uint8_t *px) {
 	const uint16_t *p = (const uint16_t *)px;
@@ -484,9 +491,7 @@ static void press(uint8_t role, uint8_t code, uint32_t hold) {
 	uint32_t t = 0;
 	uint8_t count = 0;
 	bool long_sent = false;
-	key_px = key_changed = 0;
-	key_areas = 0;
-	key_list[0] = 0;
+	reset_pixels();
 	key_event(FW89_KEY_PRESS, role, code, 0);
 	while (t + 10 <= hold) {
 		advance(10);
@@ -659,6 +664,8 @@ int main(int argc, char *argv[]) {
 			continue;
 		}
 		if (!strcmp(av[0], "cfg") || !strcmp(av[0], "status") || !strcmp(av[0], "alert")) {
+			if (!strcmp(av[0], "status"))
+				reset_pixels();
 			av[0] = !strcmp(av[0], "cfg")      ? "test-cfg"
 			        : !strcmp(av[0], "status") ? "ui-status"
 			                                   : "ui-alert";
@@ -687,10 +694,10 @@ int main(int argc, char *argv[]) {
 				        path, (unsigned long)key_px, (unsigned long)key_changed, key_areas, key_list);
 			}
 		} else if (!strcmp(av[0], "px") && ac == 2) {
-			/* The last key's redraw is at most this many pixels. */
-			unsigned long max = strtoul(av[1], NULL, 10);
+			unsigned long max = !strcmp(av[1], "partial") ? UI_SCREEN_W * UI_SCREEN_H - 1
+			                                             : strtoul(av[1], NULL, 10);
 			if (key_px > max) {
-				snprintf(msg, sizeof(msg), "the key redrew %lu pixels in %u areas, more than %lu",
+				snprintf(msg, sizeof(msg), "redrew %lu pixels in %u areas, more than %lu",
 				        (unsigned long)key_px, key_areas, max);
 				fail(walk, lineno, msg);
 			}

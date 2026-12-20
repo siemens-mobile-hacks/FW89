@@ -214,7 +214,7 @@ the assignment on the FACCH, carries the SACCH both ways and takes the release b
 
 | Part | State |
 |---|---|
-| Assignment to TCH/F answered (SABM and UA on FACCH), I-frames and RR frames both ways, CHANNEL RELEASE, back to camp | verified in the emulator against Osmocom's BSC and MSC (`Assignment done`) |
+| Assignment to TCH/F answered (SABM and UA on FACCH), I-frames and RR frames both ways, CHANNEL RELEASE, back to camp | historical emulator runs against Osmocom. The [revised test](research/gsm-microsandbox.md#single-handset-call) requires a positive MSC assignment log and CONNECT ACK |
 | SACCH: measurement reports up (layer23's block with its L1 header), SI5/SI6 and the timing advance down | verified in the emulator (1-6 blocks a way in calls of 0.2-3 s) |
 | Timing advance other than 0, transmit power changes | the window moves by the TA (the HAL's rule of eight ticks a bit), the level steps 2 dB every 13 frames from the next reporting period; not seen: the emulator's cell gives TA 0 and a fixed level 5 (emu-gaps/2026-12-11-no-power-control-orders.md) |
 | A channel asked for again (channel mode modify: the command once more) and a reassignment to another timeslot (back to timeslot 0, then the new channel) | written, not exercised: the network's calls end before |

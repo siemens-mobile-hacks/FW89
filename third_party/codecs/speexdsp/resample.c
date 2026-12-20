@@ -699,6 +699,12 @@ static int update_filter(SpeexResamplerState *st)
    /* Choose the resampling type that requires the least amount of memory */
    use_direct = st->filt_len*st->den_rate <= st->filt_len*st->oversample+8
                 && INT_MAX/sizeof(spx_word16_t)/st->den_rate >= st->filt_len;
+   /* FW89: A2DP can fix the output clock to the other rate family.
+      Avoid four interpolated dot products per sample for 44.1 <-> 48 kHz.
+      At quality 4 the two direct tables need 160*64 or 147*72 words. */
+   if (st->quality == 4 && ((st->num_rate == 147 && st->den_rate == 160) ||
+                           (st->num_rate == 160 && st->den_rate == 147)))
+      use_direct = 1;
 #endif
    if (use_direct)
    {

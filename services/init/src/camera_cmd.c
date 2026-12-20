@@ -8,7 +8,9 @@
  * "fw89 camera-bench": encode time of every still size from a synthetic frame, of a video GOP
  * (MPEG-4 Part 2 and H.264 at 320x240 and 176x144, a still scene with a moving object and a
  * panning one, D140) and of AAC-LC sound, no camera needed. "fw89 camera-bench SECTION..." runs
- * only the sections named: still, video320, video176, audio.
+ * only the sections named: still, video320, video176, audio, and cif (only when named): the
+ * camera's video path, its frame rate and the cost of each stage, at both video sizes, and the
+ * sensor's frame period at the video timing (measured, and as its registers give it).
  */
 #include <errno.h>
 #include <stdbool.h>
@@ -256,7 +258,74 @@ static int bench_audio(unsigned rate, unsigned bitrate) {
 	return ret;
 }
 
-/* Sections: still, video320, video176, audio; all without an argument. */
+static int pull_pairs(void *ctx, unsigned w, unsigned h, camera_pair_fn pair, void *pair_ctx) {
+	uint8_t *row = ctx;
+	for (unsigned p = 0; p < h / 2; p++)
+		pair(pair_ctx, p, row, row + w, row + 2 * w, row + 2 * w + w / 2);
+	return 0;
+}
+
+/* The camera's video path, as a recording takes it: a picture at each size straight after the
+   last, with and without the preview, timed by stage (camera_video_stats). The frame rate is the
+   sensor's when the wait is not zero. */
+#define CIF_FRAMES 24
+static int bench_cif(void) {
+	int ret = camera_open();
+	if (ret) {
+		printf("camera-bench: cif: no camera (%d)\n", ret);
+		return ret;
+	}
+	uint8_t *bgr = malloc(CAMERA_BGR_BYTES), *row = malloc(3 * 320);
+	static const unsigned sizes[][2] = {{320, 240}, {176, 144}};
+	for (unsigned z = 0; bgr && row && !ret && z < 4; z++) {
+		unsigned w = sizes[z / 2][0], h = sizes[z / 2][1];
+		uint64_t capture = 0, convert = 0, preview = 0, start = 0;
+		for (unsigned i = 0; !ret && i <= CIF_FRAMES; i++) {
+			/* The first frame starts the stream and is not counted. */
+			ret = camera_video_frame(w, h, pull_pairs, row, z % 2 ? bgr : NULL);
+			struct camera_video_stats st;
+			camera_video_stats(&st);
+			if (!i) {
+				start = now_us();
+				continue;
+			}
+			capture += st.capture_us;
+			convert += st.convert_us;
+			preview += st.preview_us;
+		}
+		uint64_t us = now_us() - start;
+		if (!ret)
+			printf("camera-bench: cif %ux%u%s: %u.%u frames/s (%lu ms a picture): capture wait "
+			       "%lu ms, convert %lu.%lu ms, preview %lu.%lu ms\n",
+			        w, h, z % 2 ? " with preview" : "", (unsigned)(CIF_FRAMES * 1000000ull / us),
+			        (unsigned)(CIF_FRAMES * 10000000ull / us % 10),
+			        (unsigned long)(us / CIF_FRAMES / 1000),
+			        (unsigned long)(capture / CIF_FRAMES / 1000),
+			        (unsigned long)(convert / CIF_FRAMES / 1000),
+			        (unsigned long)(convert / CIF_FRAMES / 100 % 10),
+			        (unsigned long)(preview / CIF_FRAMES / 1000),
+			        (unsigned long)(preview / CIF_FRAMES / 100 % 10));
+	}
+	if (!bgr || !row)
+		ret = -ENOMEM;
+	struct camera_video_stats st;
+	camera_video_stats(&st);
+	if (!ret && st.sensor_us)
+		printf("camera-bench: cif sensor frame %lu.%lu ms (%lu.%lu frames/s), its registers say "
+		       "%lu.%lu ms\n",
+		        (unsigned long)(st.sensor_us / 1000), (unsigned long)(st.sensor_us / 100 % 10),
+		        (unsigned long)(10000000ull / st.sensor_us / 10),
+		        (unsigned long)(10000000ull / st.sensor_us % 10),
+		        (unsigned long)(st.sensor_expected_us / 1000),
+		        (unsigned long)(st.sensor_expected_us / 100 % 10));
+	free(bgr);
+	free(row);
+	camera_close();
+	return ret;
+}
+
+/* Sections: still, video320, video176, audio; all without an argument. cif (the camera's video
+   path) only when named: it needs the camera. */
 static bool section(int argc, char *argv[], const char *name) {
 	if (argc < 2)
 		return true;
@@ -329,6 +398,9 @@ static int bench_cmd(int argc, char *argv[]) {
 			for (unsigned pan = 0; !ret && pan < 2; pan++)
 				ret = bench_video(frame, (enum codec)c, sizes[z][0], sizes[z][1], pan);
 	}
+	for (int i = 1; !ret && i < argc; i++)
+		if (!strcmp(argv[i], "cif"))
+			ret = bench_cif();
 	if (!ret && section(argc, argv, "audio"))
 		ret = bench_audio(8000, 16000);
 	if (!ret && section(argc, argv, "audio"))

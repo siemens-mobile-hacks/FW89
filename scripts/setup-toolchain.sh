@@ -21,6 +21,8 @@ readonly APT_PACKAGES=(
 	"pkg-config:command pkg-config"
 	"zlib1g-dev:file /usr/include/zlib.h" # JNI bridge for the M3G host test
 	"ninja-build:command ninja"
+	# tools/fw89.py compiles through it when present: a fresh NuttX tree rebuilds every object.
+	"ccache:command ccache"
 	"genromfs:command genromfs"
 	# NuttX apps unpacks and patches the pinned Dropbear archive.
 	"curl:command curl"
