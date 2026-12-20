@@ -45,6 +45,7 @@ struct gallery {
 	int cell;
 	fw89_timer *timer;
 	fw89_screen *screen;
+	char shots[PATH_BYTES]; /* Settings' screenshot location, "" for the default */
 };
 static struct gallery g;
 
@@ -114,16 +115,23 @@ static void *load(void *arg) {
 	(void)arg;
 	if (g.scan) {
 		const char *roots[] = {FW89_DIR_DATA, FW89_DIR_CARD};
+		const char *folders[] = {"Pictures", "DCIM", "Screenshots", "Images"};
+		/* Settings' screenshot location, unless a folder scanned here holds it. */
+		bool own = g.shots[0] && g.album != PHOTOS;
 		for (int i = 0; i <= (int)g.mounted; i++) {
-			const char *folders[] = {"Pictures", "DCIM", "Screenshots", "Images"};
 			for (int j = 0; j < 4 && !atomic_load(&g.cancel); j++) {
 				if ((g.album == PHOTOS && j > 1) || (g.album == SHOTS && j != 2))
 					continue;
 				char dir[64];
-				if (!fw89_path_join(dir, sizeof(dir), roots[i], folders[j]))
-					collect(dir, 2);
+				if (fw89_path_join(dir, sizeof(dir), roots[i], folders[j]))
+					continue;
+				if (own && fw89_path_within(g.shots, dir))
+					own = false;
+				collect(dir, 2);
 			}
 		}
+		if (own && !atomic_load(&g.cancel))
+			collect(g.shots, 2);
 	} else {
 		for (unsigned i = 0; i < PAGE && g.page + i < g.count && !atomic_load(&g.cancel); i++) {
 			const char *path = g.items[g.page + i].path;
@@ -183,6 +191,8 @@ static void start(bool scan) {
 		return;
 	}
 	g.scan = scan;
+	if (scan)
+		fw89_screenshot_folder_chosen(g.shots, sizeof(g.shots));
 	g.page = g.at / PAGE * PAGE;
 	atomic_store(&g.cancel, false);
 	atomic_store(&g.done, false);

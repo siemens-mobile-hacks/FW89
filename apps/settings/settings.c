@@ -594,6 +594,7 @@ enum {
 	M_PHONE,
 	M_CARD,
 	M_RESCAN,
+	M_SHOTS,
 #ifdef FW89_ERASE_DRIVES
 	M_ERASE,
 	/* Only while a drive's format was cut (D125). */
@@ -637,6 +638,22 @@ static void storage_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 		r->label = fw89_tr("settings.rescan");
 		return;
 	}
+	if (i == M_SHOTS) {
+		static char where[256];
+		char chosen[256];
+		fw89_screenshot_folder_chosen(chosen, sizeof(chosen));
+		if (chosen[0])
+			fw89_folder_display(where, sizeof(where), chosen);
+		else
+			snprintf(where, sizeof(where), "%s", fw89_tr("settings.default_location"));
+		r->kind = FW89_ROW_DOUBLE;
+		r->icon = FW89_ICON_FOLDER_SIMPLE;
+		r->flags = FW89_ROW_DATA2;
+		r->label = fw89_tr("settings.shots");
+		r->sub = where;
+		r->tail = FW89_TAIL_NEXT;
+		return;
+	}
 	const char *dir = i == M_CARD ? FW89_DIR_CARD : FW89_DIR_DATA;
 	uint64_t avail, total;
 	r->kind = FW89_ROW_DOUBLE;
@@ -655,10 +672,36 @@ static void storage_build(fw89_screen *s) {
 	back_softkeys(s, false);
 }
 
+static bool shots_chosen(fw89_screen *s, const char *path, void *ctx) {
+	(void)s;
+	(void)ctx;
+	if (fw89_screenshot_folder_set(path)) {
+		fw89_toast(fw89_tr("settings.shots_failed"), FW89_ICON_WARNING | FW89_ICON_FILL);
+		return false;
+	}
+	return true;
+}
+
+/* Screenshot location (fw89_screenshot_folder): the folder picker, from the folder in use. */
+static void shots_pick(fw89_screen *s) {
+	char at[256];
+	fw89_screenshot_folder(at, sizeof(at));
+	struct fw89_folder_pick def = {.title = fw89_tr("settings.shots"),
+	        .start = at,
+	        .reset = fw89_tr("settings.default_location"),
+	        .reset_sub = fw89_tr("settings.shots_default"),
+	        .new_folder = true,
+	        .done = shots_chosen};
+	fw89_folder_pick(fw89_screen_app(s), &def, NULL);
+}
+
 static void storage_activate(fw89_screen *s, unsigned row) {
 	if (row >= M_CARD && !fw89_has_card_slot())
 		row++;
-	(void)s;
+	if (row == M_SHOTS) {
+		shots_pick(s);
+		return;
+	}
 #ifdef FW89_ERASE_DRIVES
 	if (row == M_ERASE) {
 		fw89_app_start("storage-setup", NULL);

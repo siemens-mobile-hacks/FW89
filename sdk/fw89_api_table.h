@@ -10,7 +10,7 @@
 
 #include <fw89/fw89.h>
 
-#define FW89_API_COUNT 263
+#define FW89_API_COUNT 268
 
 struct fw89_api {
 	unsigned version; /* FW89_API_VERSION */
@@ -278,6 +278,11 @@ struct fw89_api {
 	long (*fw89_audio_capture_read)(fw89_capture *c, int16_t *pcm, size_t cap, uint64_t *t_us, int timeout_ms);
 	uint32_t (*fw89_audio_capture_dropped)(fw89_capture *c);
 	int (*fw89_audio_capture_stop)(fw89_capture *c);
+	int (*fw89_screenshot_folder)(char *buf, size_t len);
+	void (*fw89_screenshot_folder_chosen)(char *buf, size_t len);
+	int (*fw89_screenshot_folder_set)(const char *path);
+	fw89_screen *(*fw89_folder_pick)(fw89_app *app, const struct fw89_folder_pick *def, void *ctx);
+	void (*fw89_folder_display)(char *buf, size_t len, const char *path);
 };
 
 /* The firmware's table (sdk/src/api_table.c). */
@@ -548,4 +553,9 @@ struct fw89_api {
 		fw89_audio_capture_read, \
 		fw89_audio_capture_dropped, \
 		fw89_audio_capture_stop, \
+		fw89_screenshot_folder, \
+		fw89_screenshot_folder_chosen, \
+		fw89_screenshot_folder_set, \
+		fw89_folder_pick, \
+		fw89_folder_display, \
 	}

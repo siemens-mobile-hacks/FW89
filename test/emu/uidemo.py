@@ -196,6 +196,22 @@ class Phone:
                       self.log.read_bytes()[start:])
         return None if m and m.group(1) == b'0' else f'"{line}" failed'
 
+    def exists(self, folder, pattern, timeout=10):
+        """A file in folder whose name matches pattern, by `fw89 card tree`, within timeout s."""
+        deadline = time.monotonic() + timeout
+        while True:
+            start = self.size()
+            if not emu_ok('serial', self.name, '--send', rf'fw89 card tree {folder}\r', '--expect',
+                          r'card: (tree done \d+|FAIL[^\r\n]*)\r?\n', '--timeout', 30):
+                return f'no answer to "fw89 card tree {folder}"'
+            text = self.log.read_bytes()[start:].decode(errors='replace')
+            names = re.findall(r'card: tree \d+ [0-9A-Fa-f]{8} (.+?)\r?$', text, re.M)
+            if any(re.search(pattern, n.split('/')[-1]) for n in names):
+                return None
+            if time.monotonic() > deadline:
+                return f'no file like {pattern} in {folder}: {names}'
+            time.sleep(1)
+
     def await_path(self, path, start):
         m = self.wait(re.compile(rb'ui: shown %s keys \d+\r?\n' % re.escape(path.encode())),
                       start, timeout=10)
@@ -274,6 +290,8 @@ def walk(phone, a, rundir, failures, path):
             err = phone.console(args)
         elif op == 'ui':
             err = phone.command(' '.join(args))
+        elif op == 'exists':
+            err = phone.exists(args[0], args[1])
         elif op == 'sleep':
             time.sleep(float(args[0]))
         else:
