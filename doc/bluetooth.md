@@ -70,6 +70,10 @@ notes](hw/bluetooth.md) for the controller transport.
 
 ## File sharing options
 
+The [proposed Bluetooth roadmap](bluetooth-plan.md) prioritizes browsing
+from KDE, macOS and web-tools through OBEX File Transfer. The following
+options cover other workflows.
+
 1. **Bluetooth Object Push (OPP)** gives Android's Share → Bluetooth workflow
    without tethering or another app. Implement SDP service discovery, an
    RFCOMM channel and OBEX PUT. Reuse packet helpers from `lib/obex`. The
