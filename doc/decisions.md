@@ -5519,8 +5519,8 @@ services rework's sampling.
 - a step of 30 mV in the median within 5 readings of one load opens a learning (a load that started
   or ended), so the camera or a clock change is not discharge;
 - readings without load for a minute are the rested voltage, as the start's first one is: a
-  learning that ends there sets the offset without load to 0 and lowers the offset under load by
-  what it held;
+  learning that ends there sets the offset without load to 0 and, if it began under load, lowers
+  the offset under load by what it held and restarts the average at the rested voltage;
 - the median takes only the current load's readings;
 - the estimate goes through the stock's class average without load (battery.md fact 38: a
   slew-limited ring of 10 on the 5 s tick), and the capacity is measured every 60 s (5 s at 10 or

@@ -71,7 +71,8 @@ From the calibrated battery voltage (`power_battery_read()`, T3.5). The method i
      load comes back), the offset without load becomes 0, and, if the learning began from an
      estimate under load or saw the load, the offset under load is lowered by what the one without
      load still held: that part of the learned drop was discharge or a heavier load, not the
-     load's sag. Without load the readings count as they are.
+     load's sag; the average then restarts at the rested voltage when that is below it (a
+     correction, not a reading to smooth). Without load the readings count as they are.
    - Falls that are slower than a step, under a load whose offset is learned, are discharge.
    - The estimate goes through the stock's class average without load (fact 38): a ring of 10
      entries, one per 5 s tick, each the average plus the reading's difference, slew-limited

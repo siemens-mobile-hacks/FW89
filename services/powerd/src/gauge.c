@@ -128,12 +128,19 @@ static void learn(struct gauge *g, int ref, bool via_load, uint32_t now_ms) {
 /* GAUGE_RELAX_MS without load: the readings are the rested voltage. A drop the offset without
    load still held is one the battery doesn't have, so the offset under load was that much too
    large too (a drop learned under a heavier load, or discharge learned as load), if the learning
-   had it in its reference. */
+   had it in its reference; the average then restarts at the rested voltage below it: a
+   correction of the estimate, not a reading to smooth (as the stock restarts its averages, fact
+   38). A step of the rested voltage itself goes through the average. */
 static void rested(struct gauge *g) {
-	g->ref -= g->offset[0];
-	if (g->offset[0] > 0 && g->via_load)
-		g->offset[1] = clamp(g->offset[1] - g->offset[0], 0, GAUGE_SAG_MAX_MV);
+	int drop = g->offset[0];
+
+	g->ref -= drop;
 	g->offset[0] = 0;
+	if (drop <= 0 || !g->via_load)
+		return;
+	g->offset[1] = clamp(g->offset[1] - drop, 0, GAUGE_SAG_MAX_MV);
+	if (g->ref < g->avg)
+		avg_restart(g, g->ref);
 }
 
 static void learn_end(struct gauge *g) {
