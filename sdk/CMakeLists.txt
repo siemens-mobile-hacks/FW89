@@ -103,6 +103,7 @@ foreach(prog fault spin huge leak hot)
 endforeach()
 add_custom_command(OUTPUT "${examples}/shout.pkg89"
 	COMMAND ${fw89pkg} pkg -o "${examples}/shout.pkg89" --name shout --version 1.0
+		--title "Shout" --title-lang "ru=Крик"
 		--res "motd.txt=${templates}/package/motd.txt" "${examples}/textutil.elf"
 		"${examples}/shout.elf"
 	DEPENDS "${examples}/textutil.elf" "${examples}/shout.elf" "${templates}/package/motd.txt"
@@ -127,6 +128,34 @@ endforeach()
 list(REMOVE_DUPLICATES FW89_PACKAGE_NOTICES)
 # The apps' packages are made in their own directories.
 set(FW89_PACKAGE_NOTICES "${FW89_PACKAGE_NOTICES}" CACHE INTERNAL "")
+
+# fw89pkg.py's --title options for package or module NAME of the image (sdk/guide.md, "Packages"):
+# its friendly names from assets/strings, an app's [NAME] name, else [packages] NAME. Sets OUT.
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+	"${FW89_ROOT}/assets/strings/en.toml" "${FW89_ROOT}/assets/strings/ru.toml")
+function(fw89_package_title name out)
+	set(args)
+	foreach(lang en ru)
+		file(READ "${FW89_ROOT}/assets/strings/${lang}.toml" toml)
+		set(text)
+		foreach(where "${name}|name" "packages|${name}")
+			string(REPLACE "|" ";" where "${where}")
+			list(GET where 0 section)
+			list(GET where 1 key)
+			if(NOT text AND toml MATCHES "\n\\[${section}\\]\n([^[]*)")
+				if(CMAKE_MATCH_1 MATCHES "(^|\n)${key} = \"([^\"\n]*)\"")
+					set(text "${CMAKE_MATCH_2}")
+				endif()
+			endif()
+		endforeach()
+		if(text AND lang STREQUAL "en")
+			list(APPEND args --title "${text}")
+		elseif(text AND args)
+			list(APPEND args --title-lang "${lang}=${text}")
+		endif()
+	endforeach()
+	set(${out} ${args} PARENT_SCOPE)
+endfunction()
 
 # Finishes package NAME from its module ELF (VERSION): the .elf itself, or the .pkg89 with its
 # licence texts. Sets OUT to what the image's default packages take.
@@ -196,10 +225,11 @@ function(fw89_app_package name)
 	if(name IN_LIST FW89_PACKAGE_NOTICES OR extra)
 		set(elf "${dir}/obj/${name}/${name}.elf")
 	endif()
+	fw89_package_title(${name} title)
 	add_custom_command(OUTPUT "${elf}"
 		COMMAND ${FW89_PYTHON} "${FW89_ROOT}/tools/sdk/fw89pkg.py" elf --sdk "${FW89_OUT}/sdk"
-			--name ${name} --version 1.0 --kind ui --entry fw89_app_${name} --firmware -o "${elf}"
-			${objs} ${lib_objs}
+			--name ${name} --version 1.0 --kind ui --entry fw89_app_${name} --firmware ${title}
+			-o "${elf}" ${objs} ${lib_objs}
 		COMMAND_EXPAND_LISTS
 		DEPENDS ${objs} ${P_LIBS} "${FW89_OUT}/sdk/exports.txt" "${FW89_OUT}/sdk/exports-firmware.txt"
 			"${FW89_ROOT}/sdk/elf/module.ld"
@@ -218,11 +248,12 @@ endfunction()
 if(FW89_VIDEO_FFMPEG_PACKAGE AND TARGET fw89_ffmpeg)
 	set(dir "${FW89_OUT}/packages")
 	set(elf "${dir}/obj/ffmpeg/ffmpeg.elf")
+	fw89_package_title(ffmpeg title)
 	add_custom_command(OUTPUT "${elf}"
 		COMMAND "${CMAKE_COMMAND}" -E make_directory "${dir}/obj/ffmpeg"
 		COMMAND ${fw89pkg} cc --sdk "${sdk_out}" -Wall -Werror
 			-c "${FW89_ROOT}/third_party/ffmpeg/package/package.c" -o "${dir}/obj/ffmpeg/package.o"
-		COMMAND ${fw89pkg} elf --sdk "${sdk_out}" -o "${elf}"
+		COMMAND ${fw89pkg} elf --sdk "${sdk_out}" ${title} -o "${elf}"
 			"${dir}/obj/ffmpeg/package.o" "$<TARGET_OBJECTS:fw89_ffmpeg>"
 		COMMAND_EXPAND_LISTS
 		DEPENDS fw89_ffmpeg "${FW89_ROOT}/third_party/ffmpeg/package/package.c"
@@ -246,11 +277,13 @@ if(FW89_VIDEO_ENGINE_PACKAGE)
 	foreach(lib fw89_video fw89_video_names fw89_codec_tremor fw89_codec_opus)
 		target_compile_options(${lib} PRIVATE -marm)
 	endforeach()
+	fw89_package_title(videoengine title)
 	add_custom_command(OUTPUT "${elf}"
 		COMMAND "${CMAKE_COMMAND}" -E make_directory "${dir}/obj/video"
 		COMMAND ${fw89pkg} cc --sdk "${sdk_out}" -Wall -Werror ${engine_defs}
 			-c "${FW89_ROOT}/services/video/src/package.c" -o "${dir}/obj/video/package.o"
-		COMMAND ${fw89pkg} elf --sdk "${sdk_out}" --firmware --hot "${FW89_ROOT}/services/video/videoengine.hot"
+		COMMAND ${fw89pkg} elf --sdk "${sdk_out}" --firmware ${title}
+			--hot "${FW89_ROOT}/services/video/videoengine.hot"
 			-o "${elf}" "${dir}/obj/video/package.o"
 			"$<TARGET_FILE:fw89_video>" "$<TARGET_FILE:fw89_video_names>"
 			"$<TARGET_FILE:fw89_codec_tremor>" "$<TARGET_FILE:fw89_codec_opus>"
@@ -278,11 +311,13 @@ if(TARGET fw89_javavm)
 	foreach(lib fw89_lodepng fw89_miniz fw89_jpeg fw89_mbedtls)
 		target_compile_options(${lib} PRIVATE -marm)
 	endforeach()
+	fw89_package_title(javavm title)
 	add_custom_command(OUTPUT "${elf}"
 		COMMAND "${CMAKE_COMMAND}" -E make_directory "${dir}/obj/j2me"
 		COMMAND ${fw89pkg} cc --sdk "${sdk_out}" -Wall -Werror
 			-c "${FW89_ROOT}/services/java/src/package.c" -o "${dir}/obj/j2me/package.o"
-		COMMAND ${fw89pkg} elf --sdk "${sdk_out}" --firmware --hot "${FW89_ROOT}/services/java/javavm.hot"
+		COMMAND ${fw89pkg} elf --sdk "${sdk_out}" --firmware ${title}
+			--hot "${FW89_ROOT}/services/java/javavm.hot"
 			-o "${elf}" "${dir}/obj/j2me/package.o"
 			"$<TARGET_FILE:fw89_javavm>" ${phoneme} "$<TARGET_FILE:fw89_lodepng>"
 			"$<TARGET_FILE:fw89_miniz>" "$<TARGET_FILE:fw89_jpeg>" "$<TARGET_FILE:fw89_mbedtls>"
@@ -305,11 +340,12 @@ if(TARGET fw89_audiod_codecs)
 	foreach(lib fw89_codec_tremor fw89_codec_amrwb)
 		target_compile_options(${lib} PRIVATE -marm)
 	endforeach()
+	fw89_package_title(codecs title)
 	add_custom_command(OUTPUT "${elf}"
 		COMMAND "${CMAKE_COMMAND}" -E make_directory "${dir}/obj/codecs"
 		COMMAND ${fw89pkg} cc --sdk "${sdk_out}" -Wall -Werror
 			-c "${FW89_ROOT}/services/audiod/decoder/src/package.c" -o "${dir}/obj/codecs/package.o"
-		COMMAND ${fw89pkg} elf --sdk "${sdk_out}" --firmware
+		COMMAND ${fw89pkg} elf --sdk "${sdk_out}" --firmware ${title}
 			--hot "${FW89_ROOT}/services/audiod/decoder/codecs.hot" -o "${elf}" "${dir}/obj/codecs/package.o"
 			"$<TARGET_FILE:fw89_audiod_codecs>" "$<TARGET_FILE:fw89_codec_tremor>"
 			"$<TARGET_FILE:fw89_codec_amrwb>"
@@ -376,6 +412,8 @@ if(TARGET fw89_bluetooth)
 endif()
 
 target_sources(fw89_sdk_impl PRIVATE src/camera.c)
+target_link_libraries(fw89_sdk_impl PRIVATE fw89_encode)
 if(FW89_DIRECT_CAMERA)
 	target_compile_definitions(fw89_sdk_impl PRIVATE FW89_DIRECT_CAMERA)
+	target_link_libraries(fw89_sdk_impl PRIVATE fw89_aacenc)
 endif()

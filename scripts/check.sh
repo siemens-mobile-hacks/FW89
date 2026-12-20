@@ -242,6 +242,7 @@ emu_tests() {
 	emu_test uidemo 'el71 s75 s68' '^(ui-bench|FAIL|PASS)' \
 		test/emu/uidemo.py --no-build --walk test/ui/uidemo.walk --walk test/ui/hello.walk --walk test/emu/messages.walk
 	emu_test history 'el71 s75' '^(ui-bench|FAIL|PASS)' test/emu/uidemo.py --no-build --walk test/emu/history.walk
+	emu_test features 'el71 s75' '^(ui-bench|FAIL|PASS)' test/emu/uidemo.py --no-build --walk test/emu/features.walk
 	emu_test t9 'el71 s75' '^(ui-bench|FAIL|PASS)' test/emu/uidemo.py --no-build --walk test/emu/t9.walk
 	emu_test organizer 'el71 s75' '^(ui-bench|FAIL|PASS)' test/emu/uidemo.py --no-build --walk test/emu/organizer.walk
 	emu_test camera el71 '^(ui-bench|FAIL|PASS)' test/emu/uidemo.py --no-build --walk test/emu/camera.walk
@@ -322,6 +323,12 @@ emu_tests() {
 	# the host, a 44.1 kHz sine without dropouts, tone and volume afterwards, and the ARM decoder
 	# alone with audio.dsp_decoders = 0
 	emu_test flac-dsp el71 '^(time|sine|tone|vol|FAIL|PASS)' test/emu/flac_dsp_test.py --no-build
+	# The microphone through audiod's capture (doc/audiod.md "Capture", D140): micfeed's 1 kHz tone,
+	# every 20 ms block for 10 s, the pitch and level, playback refused meanwhile
+	emu_test mic el71 '^(mic|FAIL|PASS)' test/emu/mic_test.py --no-build
+	# Video recording (D140): fw89 camera-record from the test pattern with micfeed's tone at both
+	# sizes, FW89's video player playing it with sound, FFmpeg decoding both files on the host
+	emu_test camera-record el71 '^(record|camera-record|player|host|1|3|FAIL|PASS)' test/emu/camera_record_test.py --no-build
 	# T5.4 player: every built-in sample from the idle screen against the host render, the Music
 	# walk against test/emu/<board>/goldens/player-*.png, a card's track
 	emu_test player 'el71 s75' '^(play|ui|card|lag|folder|open|0[1-6]-|FAIL|PASS)' test/emu/player_test.py --no-build
@@ -458,6 +465,9 @@ emu_tests() {
 	# GSM layer 1 (third_party/siegsm/platform/gsm-l1): the cell, BCCH/CCCH, RACH and the assignment, the SDCCH/4
 	# with SABM and UA; a HAL-test suite that builds its own image, named after the instance
 	emu_test gsm-l1 'el71 e71 s75' '^(PASS|FAIL|(el71|e71|s75): (FBSB|RACH|SDCCH))' third_party/siegsm/test/emu/gsm-l1/run.py
+	# Paired GSMTAP and RF captures at cold, nominal and hot board temperatures through DISC.
+	emu_test gsm-rf 'el71' '^(PASS|FAIL|DIFF|el71: skipped)' test/emu/gsm_rf_test.py --no-build
+	emu_test gsm-rf-900 's75' '^(PASS|FAIL|DIFF|s75: skipped)' test/emu/gsm_rf_test.py --no-build --arfcn 30
 	# G6 transmit power: the stock (the base flash) and the debug image to their first uplink
 	# burst on the built-in cell, DCS 512 and GSM 900 30: the RF init telegrams, the burst's R1, R3
 	# and R4 with their times, and the ramp RAM must be the stock's (all read from both traces), with

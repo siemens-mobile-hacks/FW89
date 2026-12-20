@@ -30,6 +30,7 @@
  *   ui CMD ARGS...       a UI console command, on the UI thread ("ui browser fetch URL")
  *   until CMD ARGS...    time passes until the UI console command returns 0 ("until pictures
  *                        idle": an app's threads are done), at most 10 s
+ *   svc speed            start with empty key 7 in the test output directory
  *   svc telephony        a stand-in for services/telephony on the host bus: it answers the PIN,
  *                        call and radio requests with 0 and queues what it got ("radio off");
  *                        and one for powerd, which queues "screen off" (POWERD_REQ_SCREEN_OFF)
@@ -80,6 +81,7 @@
 #include "powerd/powerd.h"
 #include "ui/core.h"
 #include <fw89/ussd.h>
+#include <fw89/system/speed.h>
 #include "ui/port.h"
 #include "ui_assert.h"
 #include "httpd.h"
@@ -645,6 +647,12 @@ int main(int argc, char *argv[]) {
 		int ac = split(line, av, 16);
 		if (!ac)
 			continue;
+		if (!strcmp(av[0], "svc") && ac == 2 && !strcmp(av[1], "speed")) {
+			sdk_port_set_dirs(out, out);
+			if (speed_write(7, ""))
+				fail(walk, lineno, "could not reset test speed dial");
+			continue;
+		}
 		if (!strcmp(av[0], "cfg") || !strcmp(av[0], "status") || !strcmp(av[0], "alert")) {
 			av[0] = !strcmp(av[0], "cfg")      ? "test-cfg"
 			        : !strcmp(av[0], "status") ? "ui-status"

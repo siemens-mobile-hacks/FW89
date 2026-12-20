@@ -113,9 +113,19 @@ static void release(uint8_t *frame) {
 		hal_dma_free(frame);
 }
 
-int camera_frame(uint8_t *bgr) {
-	if (!bgr)
-		return -EINVAL;
+struct reader {
+	struct siecamera_image im;
+	uint8_t *work;
+};
+
+static void read_pair(void *ctx, unsigned p, uint8_t *y0, uint8_t *y1, uint8_t *cb, uint8_t *cr) {
+	struct reader *r = ctx;
+	siecamera_image_pair(&r->im, p, y0, y1, cb, cr, r->work);
+}
+
+/* The preview frame, then the part fn takes (if any), then the BGR preview (if bgr). */
+static int preview_frame(
+        unsigned width, unsigned height, camera_picture_fn fn, void *ctx, uint8_t *bgr) {
 	enter();
 	int ret = -EINVAL;
 	if (users) {
@@ -125,7 +135,16 @@ int camera_frame(uint8_t *bgr) {
 			preview = hal_dma_alloc(siecamera_frame_bytes(&g));
 		uint8_t *frame = preview;
 		ret = preview ? capture(&g, &frame) : -ENOMEM;
-		if (!ret) {
+		if (!ret && fn) {
+			struct reader r = {{{frame, g.width, g.height, camera->sensor->cr_first}, false,
+			                           (uint16_t)((g.width - width) / 2 & ~1u),
+			                           (uint16_t)((g.height - height) / 2 & ~1u), (uint16_t)width,
+			                           (uint16_t)height},
+			        malloc(SIECAMERA_IMAGE_WORK(g.width))};
+			ret = r.work ? fn(ctx, width, height, read_pair, &r) : -ENOMEM;
+			free(r.work);
+		}
+		if (!ret && bgr) {
 			struct siecamera_frame f = {frame, g.width, g.height, camera->sensor->cr_first};
 			uint8_t y0[CAMERA_WIDTH], y1[CAMERA_WIDTH], cb[CAMERA_WIDTH / 2], cr[CAMERA_WIDTH / 2];
 			for (unsigned p = 0; p < CAMERA_HEIGHT / 2; p++) {
@@ -140,9 +159,20 @@ int camera_frame(uint8_t *bgr) {
 	return ret;
 }
 
-int camera_still(unsigned size, enum camera_format format, unsigned quality, camera_write_fn write,
-        void *ctx) {
-	if (size >= CAMERA_SIZES || !write || quality < 1 || quality > 100)
+int camera_frame(uint8_t *bgr) {
+	return bgr ? preview_frame(0, 0, NULL, NULL, bgr) : -EINVAL;
+}
+
+int camera_video_frame(
+        unsigned width, unsigned height, camera_picture_fn fn, void *ctx, uint8_t *bgr) {
+	if (!fn || !width || !height || width > CAMERA_WIDTH || height > CAMERA_HEIGHT || width % 2 ||
+	        height % 2)
+		return -EINVAL;
+	return preview_frame(width, height, fn, ctx, bgr);
+}
+
+int camera_picture(unsigned size, camera_picture_fn fn, void *ctx) {
+	if (size >= CAMERA_SIZES || !fn)
 		return -EINVAL;
 	const struct camera_size *s = &camera_sizes[size];
 	enter();
@@ -155,20 +185,13 @@ int camera_still(unsigned size, enum camera_format format, unsigned quality, cam
 		ret = capture(&g, &frame);
 		uint64_t captured = hal_time_us();
 		if (!ret) {
-			struct siecamera_image im = {{frame, g.width, g.height, camera->sensor->cr_first},
-			        s->half, s->x, s->y, s->width, s->height};
-			bool bmp = format == CAMERA_BMP;
-			void *work = malloc(bmp ? siecamera_bmp_work(&im) : siecamera_jpeg_work(&im));
-			if (!work)
-				ret = -ENOMEM;
-			else if (bmp)
-				ret = siecamera_bmp(&im, write, ctx, work);
-			else
-				ret = siecamera_jpeg(&im, quality, write, ctx, work);
-			free(work);
-			hal_log(HAL_LOG_INFO, "camera: still %ux%u %s q%u: capture %lu ms, encode %lu ms (%d)",
-			        s->width, s->height, format == CAMERA_BMP ? "BMP" : "JPEG", quality,
-			        (unsigned long)((captured - start) / 1000),
+			struct reader r = {{{frame, g.width, g.height, camera->sensor->cr_first}, s->half, s->x,
+			                           s->y, s->width, s->height},
+			        malloc(SIECAMERA_IMAGE_WORK(g.width))};
+			ret = r.work ? fn(ctx, s->width, s->height, read_pair, &r) : -ENOMEM;
+			free(r.work);
+			hal_log(HAL_LOG_INFO, "camera: picture %ux%u: capture %lu ms, use %lu ms (%d)",
+			        s->width, s->height, (unsigned long)((captured - start) / 1000),
 			        (unsigned long)((hal_time_us() - captured) / 1000), ret);
 		}
 		release(frame);
@@ -178,14 +201,16 @@ int camera_still(unsigned size, enum camera_format format, unsigned quality, cam
 }
 
 int camera_dump(unsigned size, camera_write_fn write, void *ctx) {
-	if (size >= CAMERA_SIZES || !write)
+	if (size > CAMERA_SIZES || !write)
 		return -EINVAL;
+	/* Past the still sizes: the stock's recording row, format 4. */
+	unsigned mode = size == CAMERA_SIZES ? 3 : camera_sizes[size].mode;
 	enter();
 	bool own = !users;
 	int ret = own ? session_up() : 0;
 	if (!ret) {
 		struct siecamera_geometry g;
-		mode_geometry(camera_sizes[size].mode, &g);
+		mode_geometry(mode, &g);
 		uint8_t *frame = NULL;
 		ret = capture(&g, &frame);
 		if (!ret) {

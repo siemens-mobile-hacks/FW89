@@ -20,6 +20,8 @@ char *ui_strdup(const char *s) {
 }
 
 void ui_strset(char **dst, const char *s) {
+	if (*dst == s || (*dst && s && !strcmp(*dst, s)))
+		return;
 	char *n = ui_strdup(s);
 	lv_free(*dst);
 	*dst = n;
@@ -58,7 +60,7 @@ static void clear_record(fw89_screen *s) {
 	ui_panel_free(s);
 }
 
-void ui_screen_refresh_chrome(fw89_screen *s) {
+void ui_screen_refresh_softkeys(fw89_screen *s) {
 	if (!s->obj)
 		return;
 	/* A full-screen body has no bars, but an overlay on it needs its softkeys. */
@@ -77,8 +79,6 @@ void ui_screen_refresh_chrome(fw89_screen *s) {
 	}
 	if (s->softkeys)
 		ui_softkeys_set(s->softkeys, l, ic, r);
-	if (s->status)
-		ui_statusbar_update(s->status);
 }
 
 void ui_screen_build(fw89_screen *s) {
@@ -87,6 +87,10 @@ void ui_screen_build(fw89_screen *s) {
 	s->def->build(s);
 	s->building = false;
 
+	/* This opaque screen replaces every pixel. Avoid tracking the intermediate
+	   bounds of each widget while the tree is built and laid out. */
+	lv_display_t *display = lv_obj_get_display(ui_root());
+	lv_display_enable_invalidation(display, false);
 	s->obj = ui_box(ui_root());
 	lv_obj_set_size(s->obj, UI_SCREEN_W, UI_SCREEN_H);
 	ui_set_bg(s->obj, UI_C_BG, LV_OPA_COVER);
@@ -133,7 +137,10 @@ void ui_screen_build(fw89_screen *s) {
 	s->sheet.rows = NULL;
 	if (s->ov != UI_OV_NONE)
 		ui_overlay_build(s);
-	ui_screen_refresh_chrome(s);
+	ui_screen_refresh_softkeys(s);
+	lv_obj_update_layout(s->obj);
+	lv_display_enable_invalidation(display, true);
+	lv_obj_invalidate(s->obj);
 }
 
 void ui_screen_unbuild(fw89_screen *s) {
@@ -173,7 +180,7 @@ void ui_screen_overlay_close(fw89_screen *s) {
 	s->sheet.rows = NULL;
 	s->ov = UI_OV_NONE;
 	free_overlay(s);
-	ui_screen_refresh_chrome(s);
+	ui_screen_refresh_softkeys(s);
 	ui_changed();
 }
 
@@ -256,7 +263,7 @@ void fw89_softkeys(fw89_screen *s, const char *left, uint16_t centre, const char
 	ui_strset(&s->sk_right, right);
 	s->sk_icon = centre;
 	if (!s->building)
-		ui_screen_refresh_chrome(s);
+		ui_screen_refresh_softkeys(s);
 }
 
 void fw89_list(fw89_screen *s, unsigned count, int kind, fw89_row_fn row, unsigned focus) {

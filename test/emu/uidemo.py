@@ -10,7 +10,8 @@ press keys through the board's role table (boards/<board>.toml [keys]); after ea
 waits for the phone's "ui: shown <path> keys <n>" line, which the UI prints once the screen shows
 the result of the n-th released key. "expect" checks that path; "await PATH" waits up to 10 s
 for a "ui: shown PATH" line (a timer); "shot NAME" compares the screen with
-test/emu/<board>/goldens/<walk>-NAME.png exactly (--update-goldens writes them). Three steps are
+test/emu/<board>/goldens/<walk>-NAME.png exactly (--update-goldens writes them). "max-pixels KEY N"
+checks the last press against the debug image's ui-stats pixel count. Other steps are
 emulator-only (test/emu/player.walk, test/emu/idle-apps.walk): "fw89 CMD SUB [ARGS]" runs an
 audio or media console command and wants "CMD: SUB 0" back, "ui CMD [ARGS]" a UI command
 (ui/appmgr/core.c) that answers "CMD: OK", and "sleep S" waits S seconds. "saw screen off"
@@ -229,6 +230,14 @@ def walk(phone, a, rundir, failures, path):
         elif op == 'key':
             mark = phone.size()
             err = phone.key(args[0])
+        elif op == 'max-pixels':
+            key, limit = args
+            frame = re.compile(rb'ui-stats: key (\S+) [^\r\n]* ms px (\d+) ').search(
+                phone.log.read_bytes(), mark)
+            if not frame or frame[1].decode() != key:
+                err = f'no ui-stats frame for {key}'
+            elif int(frame[2]) > int(limit):
+                err = f'{key} sent {int(frame[2])} pixels, expected at most {limit}'
         elif op == 'type':
             for d in args[0]:
                 err = err or phone.key(d)

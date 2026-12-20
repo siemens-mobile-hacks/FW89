@@ -82,6 +82,7 @@ lv_obj_t *ui_label(lv_obj_t *parent, enum ui_type t, enum ui_color c, const char
 /* Makes it wrap, to at most max_lines lines (ellipsis), 0 for any number. Set the width first. */
 void ui_label_wrap(lv_obj_t *label, int max_lines);
 lv_obj_t *ui_icon(lv_obj_t *parent, uint16_t icon, enum ui_icon_size size, enum ui_color c);
+void ui_label_update(lv_obj_t *label, const char *text);
 void ui_icon_set(lv_obj_t *label, uint16_t icon);
 void ui_set_text_color(lv_obj_t *obj, enum ui_color c, lv_opa_t opa);
 void ui_set_bg(lv_obj_t *obj, enum ui_color c, lv_opa_t opa);
@@ -253,7 +254,9 @@ void ui_mtfield_draw(
         const char *suffix);
 /* The strip under an input: the key's letters while one is pending, the key hints otherwise. */
 lv_obj_t *ui_mtstrip_create(lv_obj_t *parent);
-void ui_mtstrip_update(lv_obj_t *strip, const struct mt *m);
+/* The key legend; hash and hold_hash replace the # and hold # hints when not NULL. */
+void ui_mtstrip_update(
+        lv_obj_t *strip, const struct mt *m, const char *hash, const char *hold_hash);
 
 /* A panel element (fw89/ui.h, ui/widgets/panel.c); element 0 is the panel's root column. */
 enum ui_el_kind {
@@ -448,7 +451,7 @@ void ui_back(fw89_screen *s);
 void ui_screen_build(fw89_screen *s);
 void ui_screen_unbuild(fw89_screen *s);
 void ui_screen_free(fw89_screen *s);
-void ui_screen_refresh_chrome(fw89_screen *s);
+void ui_screen_refresh_softkeys(fw89_screen *s);
 int32_t ui_body_top(const fw89_screen *s);
 int32_t ui_body_height(const fw89_screen *s);
 bool ui_screen_key(fw89_screen *s, const struct fw89_key *k);

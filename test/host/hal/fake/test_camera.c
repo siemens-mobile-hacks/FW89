@@ -12,6 +12,7 @@
 #include <platform/camera.h>
 #include <platform/cpu.h>
 #include <pmb887x.h>
+#include <encode/encode.h>
 #include <siecamera.h>
 #include "camera_bus.h"
 #include "fw89_camera.h"
@@ -147,6 +148,28 @@ static int full(void *ctx, const void *data, size_t n) {
 	return -ENOSPC;
 }
 
+struct still {
+	bool bmp;
+	unsigned quality;
+	enc_write_fn write;
+};
+
+/* What the SDK's fw89_camera_still does with the lent picture (sdk/src/camera.c). */
+static int encode(void *ctx, unsigned w, unsigned h, camera_pair_fn pair, void *pair_ctx) {
+	const struct still *s = ctx;
+	struct enc_picture im = {w, h, pair, pair_ctx};
+	void *work = malloc(s->bmp ? enc_bmp_work(&im) : enc_jpeg_work(&im));
+	int ret = s->bmp ? enc_bmp(&im, s->write, NULL, work)
+	                 : enc_jpeg(&im, s->quality, s->write, NULL, work);
+	free(work);
+	return ret;
+}
+
+static int still(unsigned size, bool bmp, unsigned quality, enc_write_fn write) {
+	struct still s = {bmp, quality, write};
+	return camera_picture(size, encode, &s);
+}
+
 /* The SOF0's height and width. */
 static void jpeg_size(unsigned *w, unsigned *h) {
 	assert(file[0] == 0xff && file[1] == 0xd8);
@@ -161,6 +184,16 @@ static void jpeg_size(unsigned *w, unsigned *h) {
 }
 
 static uint8_t bgr[CAMERA_BGR_BYTES];
+
+static int lend_video(
+        void *ctx, unsigned width, unsigned height, camera_pair_fn pair, void *pair_ctx) {
+	uint8_t y0[176], y1[176], cb[88], cr[88];
+	for (unsigned p = 0; p < height / 2; p++)
+		pair(pair_ctx, p, y0, y1, cb, cr);
+	((unsigned *)ctx)[0] = width;
+	((unsigned *)ctx)[1] = height;
+	return 0;
+}
 
 int main(void) {
 	board.phone = FW89_PHONE_S75;
@@ -206,16 +239,16 @@ int main(void) {
 	for (unsigned i = 0; i < CAMERA_SIZES; i++) {
 		unsigned w = 0, h = 0;
 		file_size = 0;
-		assert(!camera_still(i, CAMERA_JPEG, 80, collect, NULL));
+		assert(!still(i, false, 80, collect));
 		jpeg_size(&w, &h);
 		assert(w == sizes[i][0] && h == sizes[i][1] && live == 1);
 	}
-	assert(strstr(logs, "camera: still 1280x1024 JPEG q80"));
+	assert(strstr(logs, "camera: picture 1280x1024: capture"));
 	assert(strstr(logs, "CIF crop 0,0 1280x1024 -> 1280x1024 format 2"));
 	for (unsigned i = 0; i < CAMERA_SIZES; i++) {
 		unsigned w = sizes[i][0], h = sizes[i][1];
 		file_size = 0;
-		assert(!camera_still(i, CAMERA_BMP, 80, collect, NULL) && live == 1);
+		assert(!still(i, true, 80, collect) && live == 1);
 		assert(file_size == 54 + w * h * 3 && file[0] == 'B' && file[1] == 'M' && file[28] == 24);
 		assert((unsigned)(file[18] | file[19] << 8) == w &&
 		        (unsigned)(file[22] | file[23] << 8) == h);
@@ -223,16 +256,26 @@ int main(void) {
 		assert(file[54] < 40 && file[56] > 230 && file[file_size - 1] > 230);
 		assert(i == 3 ? file[file_size - 2] == file[55] : file[file_size - 2] > file[55] + 30);
 	}
-	assert(strstr(logs, "camera: still 1280x1024 BMP"));
-	assert(camera_still(2, CAMERA_JPEG, 80, full, NULL) == -ENOSPC && live == 1);
-	assert(camera_still(4, CAMERA_JPEG, 80, collect, NULL) == -EINVAL);
-	assert(camera_still(2, CAMERA_JPEG, 0, collect, NULL) == -EINVAL);
+	assert(still(2, false, 80, full) == -ENOSPC && live == 1);
+	assert(still(4, false, 80, collect) == -EINVAL);
+	assert(camera_picture(2, NULL, NULL) == -EINVAL);
 
 	/* A dump while open, then one with a session of its own. */
 	file_size = 0;
 	assert(!camera_dump(2, collect, NULL));
 	assert(!memcmp(file, SIECAMERA_DUMP_MAGIC, 8) && file[8] == 0x40 && file[9] == 1);
 	assert(file[13] == 9 && file_size > 115200 && live == 1);
+	/* The stock's recording row, raw in format 4. */
+	file_size = 0;
+	assert(!camera_dump(CAMERA_SIZES, collect, NULL) && file[12] == 4 && live == 1);
+	assert(file_size > 176 * 144 * 3 / 2 && file_size < 115200);
+	assert(camera_dump(CAMERA_SIZES + 1, collect, NULL) == -EINVAL);
+
+	/* A video frame: the preview's centre lent at the recording's size, and the preview. */
+	unsigned lent[2] = {0, 0};
+	assert(!camera_video_frame(176, 144, lend_video, lent, bgr) && lent[0] == 176 &&
+	        lent[1] == 144);
+	assert(camera_video_frame(176, 145, lend_video, lent, bgr) == -EINVAL);
 
 	/* The CIF's error, a frame that never comes, an abort. */
 	frame_ready = false;

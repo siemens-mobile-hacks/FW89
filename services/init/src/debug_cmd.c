@@ -873,6 +873,7 @@ static const struct {
 #if defined(FW89_DEBUG) && defined(FW89_DIRECT_CAMERA)
         {"camera-dump", camera_cmd, false},
         {"camera-bench", camera_cmd, false},
+        {"camera-record", camera_cmd, false},
 #endif
         {"ffbench", ff_bench_cmd, false},
         {"dsp-info", dsp_info_cmd, false},
@@ -882,6 +883,7 @@ static const struct {
 #endif
         {"dsp-mem", dsp_mem_cmd, false},
         {"audio", audio_cmd, false},
+        {"mic", mic_cmd, false},
         {"play", play_cmd, false},
         {"decode", decode_cmd, false},
         {"media", media_cmd, false},

@@ -34,6 +34,7 @@ enum audio_route_user {
 	AUDIO_ROUTE_PCM,  /* platform/dsp pcm.c, the PCM player */
 	AUDIO_ROUTE_MIDI, /* platform/dsp midi.c, the wavetable synth */
 	AUDIO_ROUTE_CALL, /* exclusive handset route, managed by audio_route_call() */
+	AUDIO_ROUTE_RECORD, /* platform/dsp mic.c, the microphone (the stock's sound recorder) */
 	AUDIO_ROUTE_USERS,
 };
 

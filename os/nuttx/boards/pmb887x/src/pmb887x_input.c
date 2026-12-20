@@ -16,6 +16,7 @@
 #include <syslog.h>
 
 #include <nuttx/fs/fs.h>
+#include <nuttx/fs/ioctl.h>
 #include <nuttx/kthread.h>
 #include <nuttx/mutex.h>
 #include <nuttx/semaphore.h>
@@ -159,10 +160,24 @@ static int keys_poll(struct file *filep, struct pollfd *fds, bool setup) {
 	return OK;
 }
 
+/* FIONREAD: the bytes queued, without taking the reader's one poll slot (the watchdog asks while
+   the UI waits, platform/watchdog.h). */
+static int keys_ioctl(struct file *filep, int cmd, unsigned long arg) {
+	struct keys_reader *r = filep->f_priv;
+
+	if (cmd != FIONREAD || !arg)
+		return -ENOTTY;
+	nxmutex_lock(&g_lock);
+	*(int *)arg = (int)(r->count * sizeof(struct input_event));
+	nxmutex_unlock(&g_lock);
+	return OK;
+}
+
 static const struct file_operations g_keys_fops = {
         .open = keys_open,
         .close = keys_close,
         .read = keys_read,
+        .ioctl = keys_ioctl,
         .poll = keys_poll,
 };
 

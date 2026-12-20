@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: MIT
-# Enable prediction in Language, then compose without sending.
+# Enable prediction in Language, then compose without sending; # turns it off again, which
+# Language shows.
 cfg noanim=1 hold=1 clock=14:41 date=2026-12-06 lang=en theme=dark
 status batt=76 card=1 play=none charging=0 locked=0
 expect home
@@ -44,7 +45,7 @@ key center
 expect messages/editor
 type 4663
 shot good
-key hash
+key soft_left
 shot home
 key soft_right
 key 3
@@ -60,13 +61,39 @@ shot next
 key right
 key right
 shot phrase
+type 7343755254
+shot spell
+key soft_left
+shot spelling
+key 1:long
 key star:long
 key 1:long
 type 99997799
+shot spelled
+key soft_left
 key 1
 type 979
 shot learned
+key hash
+shot off
+key hash:long
+expect messages/editor+sheet
+shot modes
+key down
+key center
+expect messages/editor
+key hash
+shot on
+key hash
 key center
 expect messages/compose
+key end
+expect home
+key center
+key hash
+expect settings/dictionary
+key soft_right
+expect settings/language
+shot persisted
 key end
 expect home

@@ -85,11 +85,40 @@ modules. `fw89pkg.py info` shows what a module imports, from whom.
 The rules of sdk/README.md hold: `fw89_*` calls only on the UI thread (a UI app's callbacks); a
 console program uses POSIX and the C library from its own task and must not call the UI.
 
+## Recording sound
+
+The microphone is `fw89/audio.h`'s capture (SDK 0.53, doc/audiod.md "Capture"): 8 kHz mono
+16-bit PCM in 20 ms blocks, each with the `CLOCK_MONOTONIC` time the phone saw it, so a recorder
+can line the sound up with pictures or notice a lost block (a jump in the times). Capturing has
+the audio path to itself: it stops playback, playback and beeps are refused (-EBUSY) until it
+stops, and a call ends it (`read` returns -EINTR). The capture calls are the exception to the
+UI-thread rule above: `read` blocks, so a UI app reads on a thread of its own, and start and
+stop may come from that thread too.
+
+```c
+fw89_capture *mic;
+int16_t pcm[FW89_CAPTURE_BLOCK_MAX];
+uint64_t t_us;
+if (fw89_audio_capture_start(FW89_CAPTURE_RATE, 2000, &mic) == 0) { /* 2 s of buffer */
+	long n;
+	while ((n = fw89_audio_capture_read(mic, pcm, FW89_CAPTURE_BLOCK_MAX, &t_us, 500)) >= 0)
+		if (n > 0)
+			consume(pcm, (size_t)n, t_us); /* n samples ending at t_us */
+	/* n: -EPIPE once stopped, -EINTR when a call took the microphone */
+	fw89_audio_capture_stop(mic); /* always, after a successful start */
+}
+```
+
+A start fails with -EBUSY in a call or while another capture runs, -ENOTSUP for another rate or
+on a phone without the microphone path (the S66), and -ENOSYS without the audio service (host
+tests). `fw89_audio_capture_dropped()` counts the blocks lost because the reader fell more than
+its buffer behind.
+
 ## Packages
 
 ```sh
 tools/sdk/fw89pkg.py pkg -o shout.pkg89 --name shout --version 1.0 \
-	--res motd.txt=motd.txt textutil.elf shout.elf
+	--title Shout --title-lang ru=Крик --res motd.txt=motd.txt textutil.elf shout.elf
 ```
 
 A `.pkg89` is a zip: a `manifest` (`fw89-package=1`, the name, version, and an `elf=` line per
@@ -98,6 +127,17 @@ the resources are in `/app/share/<package>/`, programs in `/app/bin` as `<name>.
 terminal's PATH by bare name), libraries in `/app/lib` as `<name>.elf`, and the package itself in
 `/app/packages/<package>.pkg89`. Installing a package with a library its program needs installs
 both; uninstalling the program removes the library too, unless another package uses it.
+
+**Friendly names.** A name is an id (`a-z 0-9 . _ -`); the phone's lists can show a title
+instead: `FW89_TITLE("Counter")` and `FW89_TITLE_IN("ru", "Счётчик")` in the sources
+(`fw89/package.h`), or `--title TEXT` and `--title-lang LANG=TEXT` (a two-letter language) on
+`fw89pkg.py elf`. Settings → Apps, the Apps menu, Files' install and uninstall questions and its
+Info show the title in the phone's language, else `title`, else the id; the terminal, the logs and
+`/app` keep the ids. A title is one line of 1–95 bytes of UTF-8, and a title in another language
+needs `title` too. A package's title is its main module's (its first program or app, else its
+first module): `pkg --title` writes it there and into the package's `manifest` as `title=` and
+`title.LANG=` lines; without `--title`, `pkg` copies the main module's. A module or package
+without one shows its id, as before.
 
 ## Installing
 

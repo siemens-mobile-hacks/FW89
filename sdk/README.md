@@ -70,7 +70,8 @@ An app may also have a console command of its own for debug builds, `command` in
   timers and event handlers. Nothing here is thread-safe; an app that needs a thread hands
   results back through a timer. The TLS calls (`tls.h`) are the exception, made for an app's
   thread of its own: a session belongs to the thread that opened it, and the calls may block
-  that thread for as long as the socket does.
+  that thread for as long as the socket does. So are the microphone's capture calls
+  (`fw89_audio_capture_*`, sdk/guide.md "Recording sound"): one thread reads a capture.
 - **Screens are rebuilt, not kept.** Only the front screen exists. `build()` runs again whenever
   the screen comes back to the front, the language or theme changes, or the app calls
   `fw89_screen_rebuild`. Keep state in the app's data (`fw89_app_set_data`) or the screen's
@@ -264,6 +265,12 @@ something, the major; `sdk/README.md` lists what each version added.
 - **0.38** adds `FW89_SYS_RAM_WIDGET` (`settings.h`). Set it to 1 to show free RAM in the
   status bar or 0 to hide it (the default).
 - **0.39** adds `fw89_has_card_slot()` for distinguishing an empty slot from a phone without one.
+- **0.53** adds the microphone: `fw89_audio_capture_start`, `_read`, `_dropped` and `_stop`
+  (`fw89/audio.h`, doc/audiod.md "Capture").
+- **0.54** (friendly names, D111 amended 2026-12-19): `FW89_TITLE` and `FW89_TITLE_IN` in
+  `fw89/package.h`, the manifest's `title=` and `title.LANG=` records (also `fw89pkg.py elf` and
+  `pkg --title` and `--title-lang`), shown in the phone's lists of apps and packages. Modules
+  without them show their names.
 - **0.52** adds `fw89_copy_text` for the volatile prose clipboard and the panel flags
   `FW89_EL_COMPACT` and `FW89_EL_ACTIVE` for small selectable cells.
 - **0.51** adds `fw89_prose_push` for non-sensitive text, T9 settings and the personal

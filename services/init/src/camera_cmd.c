@@ -1,12 +1,14 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * "fw89 camera-dump [SIZE]": one raw frame of a still size's CIF mode (0 1280x1024, 1 640x480,
- * 2 320x240 (default), 3 160x120, 4 240x320) with the CIF's and the sensor's registers, to
+ * 2 320x240 (default), 3 240x320; 4: the stock's recording row, 176x144 in the CIF's format 4,
+ * whose layout is unknown) with the CIF's and the sensor's registers, to
  * /card/fw89var/camera/ (or /data/fw89var/camera/ without a card); third_party/siecamera's
  * tools/siecamera_raw.py renders it. Works while the Camera is open.
- * "fw89 camera-bench": encode time of every still size from a synthetic frame, and of a video GOP
- * (MPEG-4 Part 2 at 320x240 from a panning synthetic scene, D140) and of AAC-LC sound, no camera
- * needed.
+ * "fw89 camera-bench": encode time of every still size from a synthetic frame, of a video GOP
+ * (MPEG-4 Part 2 and H.264 at 320x240 and 176x144, a still scene with a moving object and a
+ * panning one, D140) and of AAC-LC sound, no camera needed. "fw89 camera-bench SECTION..." runs
+ * only the sections named: still, video320, video176, audio.
  */
 #include <errno.h>
 #include <stdbool.h>
@@ -19,9 +21,11 @@
 #include <unistd.h>
 
 #include <audiod/aacenc.h>
+#include <encode/encode.h>
 #include <siecamera.h>
 #include <platform/camera.h>
 #include <platform/paths.h>
+#include <fw89/system/camera.h>
 
 #include "debug_cmd.h"
 
@@ -48,8 +52,11 @@ static int dump_create(unsigned size, char *path, size_t len) {
 		mkdir(roots[r], 0777);
 		mkdir(dir, 0777);
 		for (unsigned i = 1; i < 1000; i++) {
-			snprintf(path, len, "%s/dump-%03u-%ux%u.raw", dir, i, camera_sizes[size].width,
-			        camera_sizes[size].height);
+			if (size == CAMERA_SIZES)
+				snprintf(path, len, "%s/dump-%03u-176x144-f4.raw", dir, i);
+			else
+				snprintf(path, len, "%s/dump-%03u-%ux%u.raw", dir, i, camera_sizes[size].width,
+				        camera_sizes[size].height);
 			fd = open(path, O_CREAT | O_EXCL | O_WRONLY, 0666);
 			if (fd >= 0 || errno != EEXIST)
 				break;
@@ -62,8 +69,8 @@ static int dump_create(unsigned size, char *path, size_t len) {
 
 static int dump_cmd(int argc, char *argv[]) {
 	unsigned size = argc > 1 ? (unsigned)strtoul(argv[1], NULL, 0) : 2;
-	if (size >= CAMERA_SIZES) {
-		printf("camera-dump: FAIL size 0..%u\n", CAMERA_SIZES - 1);
+	if (size > CAMERA_SIZES) {
+		printf("camera-dump: FAIL size 0..%u\n", CAMERA_SIZES);
 		return -EINVAL;
 	}
 	char path[96];
@@ -139,21 +146,55 @@ static void scene(uint8_t *buf, unsigned w, unsigned h, int pan, int box_x) {
 	}
 }
 
-/* One GOP of 320x240 video at qp, I-VOP then P-VOPs: the whole scene panning 3 pels a frame
-   (pan), or a still scene with a box crossing it at 4 pels a frame. */
-static int bench_video(uint8_t *frame, unsigned qp, bool pan) {
-	const unsigned w = 320, h = 240, frames = 15;
-	size_t work_size = siecamera_m4v_work(w, h, w), cap = 64 * 1024;
+/* A siecamera picture of a format-2 frame as services/encode's picture source. */
+struct reader {
+	struct enc_picture p;
+	struct siecamera_image im;
+	uint8_t *work;
+};
+
+static void read_pair(void *ctx, unsigned p, uint8_t *y0, uint8_t *y1, uint8_t *cb, uint8_t *cr) {
+	struct reader *r = ctx;
+	siecamera_image_pair(&r->im, p, y0, y1, cb, cr, r->work);
+}
+
+static void reader_init(struct reader *r, const uint8_t *frame, unsigned fw, unsigned fh, bool half,
+        unsigned x, unsigned y, unsigned w, unsigned h, uint8_t *work) {
+	*r = (struct reader){{w, h, read_pair, r},
+	        {{frame, (uint16_t)fw, (uint16_t)fh, false}, half, (uint16_t)x, (uint16_t)y,
+	                (uint16_t)w, (uint16_t)h},
+	        work};
+}
+
+enum codec {
+	M4V,
+	H264_FAST,
+	H264_BALANCED
+};
+
+/* One 15-frame GOP of w x h video (176x144 is the 320x240 frame's centre), key frame then
+   predicted ones: the whole scene panning 3 pels a frame (pan), or a still scene with a box
+   crossing it at 4 pels a frame. */
+static int bench_video(uint8_t *frame, enum codec codec, unsigned w, unsigned h, bool pan) {
+	const unsigned fw = 320, fh = 240, frames = 15;
+	static const char *const names[] = {
+	        "MPEG-4 qp 8", "H.264 qp 30 speed 10", "H.264 qp 30 speed 5"};
+	size_t work_size = codec == M4V ? enc_m4v_work(w, h) : enc_h264_work(w, h), cap = 64 * 1024;
 	void *work = malloc(work_size);
-	uint8_t *out = malloc(cap);
-	int ret = work && out ? siecamera_m4v_init(work, w, h, w) : -ENOMEM;
+	uint8_t *out = malloc(cap), *pair_work = malloc(SIECAMERA_IMAGE_WORK(fw));
+	int ret = !work || !out || !pair_work ? -ENOMEM
+	          : codec == M4V              ? enc_m4v_init(work, w, h)
+	                                      : enc_h264_init(work, w, h);
 	uint64_t key_us = 0, p_us = 0, p_worst = 0;
 	unsigned long key_bytes = 0, p_bytes = 0;
 	for (unsigned i = 0; !ret && i < frames; i++) {
-		scene(frame, w, h, pan ? 3 * (int)i : 0, pan ? -1 : 40 + 4 * (int)i);
-		struct siecamera_image im = {{frame, w, h, false}, false, 0, 0, w, h};
+		scene(frame, fw, fh, pan ? 3 * (int)i : 0, pan ? -1 : 40 + 4 * (int)i);
+		struct reader r;
+		reader_init(&r, frame, fw, fh, false, (fw - w) / 2, (fh - h) / 2, w, h, pair_work);
 		uint64_t start = now_us();
-		long n = siecamera_m4v_vop(work, &im, i * 1000 / 15, i == 0, qp, out, cap, NULL);
+		long n = codec == M4V ? enc_m4v_vop(work, &r.p, i * 1000 / 15, i == 0, 8, out, cap, NULL)
+		                      : enc_h264_frame(work, &r.p, i == 0, 30, codec == H264_FAST ? 10 : 5,
+		                                out, cap);
 		uint64_t t = now_us() - start;
 		if (n < 0) {
 			ret = (int)n;
@@ -169,13 +210,14 @@ static int bench_video(uint8_t *frame, unsigned qp, bool pan) {
 		}
 	}
 	if (!ret)
-		printf("camera-bench: video 320x240 %s qp %u: I-VOP %lu ms %lu bytes, P-VOP %lu ms "
-		       "(worst %lu) %lu bytes, work %lu\n",
-		        pan ? "pan" : "object", qp, (unsigned long)(key_us / 1000), key_bytes,
-		        (unsigned long)(p_us / 1000 / (frames - 1)), (unsigned long)(p_worst / 1000),
-		        p_bytes / (frames - 1), (unsigned long)work_size);
+		printf("camera-bench: video %ux%u %s %s: I %lu ms %lu bytes, P %lu ms (worst %lu) "
+		       "%lu bytes, work %lu\n",
+		        w, h, names[codec], pan ? "pan" : "object", (unsigned long)(key_us / 1000),
+		        key_bytes, (unsigned long)(p_us / 1000 / (frames - 1)),
+		        (unsigned long)(p_worst / 1000), p_bytes / (frames - 1), (unsigned long)work_size);
 	free(work);
 	free(out);
+	free(pair_work);
 	return ret;
 }
 
@@ -214,28 +256,40 @@ static int bench_audio(unsigned rate, unsigned bitrate) {
 	return ret;
 }
 
+/* Sections: still, video320, video176, audio; all without an argument. */
+static bool section(int argc, char *argv[], const char *name) {
+	if (argc < 2)
+		return true;
+	for (int i = 1; i < argc; i++)
+		if (!strcmp(argv[i], name))
+			return true;
+	return false;
+}
+
 static int bench_cmd(int argc, char *argv[]) {
-	(void)argc;
-	(void)argv;
 	uint8_t *frame = malloc(1280 * 1024 * 3 / 2);
 	if (!frame) {
 		printf("camera-bench: FAIL no memory for a 1280x1024 frame\n");
 		return -ENOMEM;
 	}
 	int ret = 0;
-	for (unsigned i = 0; !ret && i < CAMERA_SIZES; i++) {
+	for (unsigned i = 0; !ret && section(argc, argv, "still") && i < CAMERA_SIZES; i++) {
 		const struct camera_size *s = &camera_sizes[i];
 		struct siecamera_geometry g;
 		siecamera_geometry(&siecamera_modes[s->mode], 1280, 1024, &g);
 		synthetic(frame, g.width, g.height);
-		struct siecamera_image im = {
-		        {frame, g.width, g.height, false}, s->half, s->x, s->y, s->width, s->height};
-		size_t work_size = siecamera_jpeg_work(&im), bytes = 0;
+		uint8_t *pair_work = malloc(SIECAMERA_IMAGE_WORK(g.width));
+		struct reader r;
+		reader_init(
+		        &r, frame, g.width, g.height, s->half, s->x, s->y, s->width, s->height, pair_work);
+		const struct siecamera_image im = r.im;
+		size_t work_size = enc_jpeg_work(&r.p), bytes = 0;
 		void *work = malloc(work_size);
 		uint64_t start = now_us();
-		ret = work ? siecamera_jpeg(&im, 80, count, &bytes, work) : -ENOMEM;
+		ret = work && pair_work ? enc_jpeg(&r.p, 80, count, &bytes, work) : -ENOMEM;
 		uint64_t jpeg = now_us() - start;
 		free(work);
+		free(pair_work);
 		/* BMP: the same strip conversion, rows to BGR. */
 		uint8_t *rows = malloc(3u * s->width + SIECAMERA_IMAGE_WORK(g.width) + 6u * s->width);
 		start = now_us();
@@ -254,19 +308,76 @@ static int bench_cmd(int argc, char *argv[]) {
 		        (unsigned long)bytes, (unsigned long)work_size, (unsigned long)(bmp / 1000),
 		        (unsigned long)siecamera_frame_bytes(&g));
 	}
-	for (unsigned qp = 6; !ret && qp <= 12; qp += 6)
-		for (unsigned pan = 0; !ret && pan < 2; pan++)
-			ret = bench_video(frame, qp, pan);
-	if (!ret)
+	static const unsigned sizes[][2] = {{320, 240}, {176, 144}};
+	static const char *const video[] = {"video320", "video176"};
+	for (unsigned z = 0; !ret && z < 2; z++) {
+		if (!section(argc, argv, video[z]))
+			continue;
+		for (unsigned c = M4V; !ret && c <= H264_BALANCED; c++)
+			for (unsigned pan = 0; !ret && pan < 2; pan++)
+				ret = bench_video(frame, (enum codec)c, sizes[z][0], sizes[z][1], pan);
+	}
+	if (!ret && section(argc, argv, "audio"))
 		ret = bench_audio(8000, 16000);
-	if (!ret)
+	if (!ret && section(argc, argv, "audio"))
 		ret = bench_audio(16000, 24000);
 	free(frame);
 	printf("camera-bench: %s\n", ret ? "FAIL" : "PASS");
 	return ret;
 }
 
+/* "fw89 camera-record SECONDS [SIZE] [test]": a recording to /card/Videos/VID_NNNN.mp4 (or
+   /data/Videos) through the Camera's pipeline, from the camera or the test pattern. */
+static int record_cmd(int argc, char *argv[]) {
+	unsigned seconds = argc > 1 ? (unsigned)strtoul(argv[1], NULL, 0) : 5;
+	unsigned size = argc > 2 ? (unsigned)strtoul(argv[2], NULL, 0) : 0;
+	bool test = argc > 3 && !strcmp(argv[3], "test");
+	char path[64];
+	int fd = -ENOENT;
+	static const char *const dirs[] = {"/card/Videos", "/data/Videos"};
+	for (unsigned d = 0; d < 2 && fd < 0; d++) {
+		mkdir(dirs[d], 0777);
+		for (unsigned i = 1; i < 10000; i++) {
+			snprintf(path, sizeof(path), "%s/VID_%04u.mp4", dirs[d], i);
+			fd = open(path, O_CREAT | O_EXCL | O_WRONLY, 0666);
+			if (fd >= 0 || errno != EEXIST)
+				break;
+		}
+		if (fd < 0)
+			fd = -errno;
+	}
+	if (fd < 0) {
+		printf("camera-record: FAIL %d creating a file\n", fd);
+		return fd;
+	}
+	bool camera = !test && !fw89_camera_open();
+	int ret = test || camera ? fw89_camera_record_start(size, fd, test ? FW89_RECORD_TEST : 0)
+	                         : -ENODEV;
+	uint64_t start = now_us();
+	while (!ret && now_us() - start < seconds * 1000000ull)
+		ret = fw89_camera_record_frame(NULL);
+	int sound = fw89_camera_record_sound();
+	uint32_t ms = 0, pictures = 0;
+	uint64_t bytes = 0;
+	fw89_camera_record_progress(&ms, &bytes, &pictures);
+	int stop = fw89_camera_record_stop();
+	if (!ret)
+		ret = stop;
+	if (camera)
+		fw89_camera_close();
+	if (close(fd) < 0 && !ret)
+		ret = -errno;
+	printf("camera-record: %s %u pictures in %lu ms (%lu.%lu frames/s), %lu bytes, sound %d\n",
+	        path, (unsigned)pictures, (unsigned long)ms,
+	        ms ? (unsigned long)(pictures * 1000ul / ms) : 0ul,
+	        ms ? (unsigned long)(pictures * 10000ul / ms % 10) : 0ul, (unsigned long)bytes, sound);
+	printf("camera-record: %s %d\n", ret ? "FAIL" : "PASS", ret);
+	return ret;
+}
+
 int camera_cmd(int argc, char *argv[]) {
+	if (argc >= 1 && !strcmp(argv[0], "camera-record"))
+		return record_cmd(argc, argv);
 	if (argc >= 1 && !strcmp(argv[0], "camera-dump"))
 		return dump_cmd(argc, argv);
 	return bench_cmd(argc, argv);

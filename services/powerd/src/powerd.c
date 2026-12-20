@@ -13,6 +13,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/ioctl.h>
 #include <sys/stat.h>
 #include <termios.h>
 #include <time.h>
@@ -880,6 +881,23 @@ static void *charger_forward(void *arg) {
 	return NULL;
 }
 
+/* The watchdog's view of the loop's wait (platform/watchdog.h), asked without poll(): a message
+   or a charger record waiting is work; a ping is an empty record in the pipe. */
+static bool wdt_pending(void *ctx) {
+	(void)ctx;
+	int n = 0;
+	return (P.bus && bus_pending(P.bus) > 0) ||
+	       (ioctl(P.chg_fd[0], FIONREAD, (unsigned long)&n) == 0 && n > 0);
+}
+
+static void wdt_ping(void *ctx) {
+	(void)ctx;
+	const struct power_charger_event ping = {0};
+	(void)!write(P.chg_fd[1], &ping, sizeof(ping));
+}
+
+static const struct watchdog_source wdt_source = {wdt_pending, wdt_ping, NULL};
+
 static uint32_t sooner(uint32_t a, uint32_t b) {
 	return a < b ? a : b;
 }
@@ -891,8 +909,11 @@ static void *thread(void *arg) {
 	(void)arg;
 	bool forward = pipe(P.chg_fd) == 0 &&
 	               powerd_thread("charger", POWERD_PRIORITY, SAMPLER_STACK, charger_forward) == 0;
-	if (forward)
+	if (forward) {
 		fcntl(P.chg_fd[0], F_SETFL, O_NONBLOCK);
+		fcntl(P.chg_fd[1], F_SETFL, O_NONBLOCK);
+		watchdog_source(P.wdt, &wdt_source);
+	}
 	P.dsp_armed = true;
 	for (;;) {
 		uint32_t now = now_ms();
@@ -922,6 +943,8 @@ static void *thread(void *arg) {
 		bool removed = false;
 		while (forward ? read(P.chg_fd[0], &ev, sizeof(ev)) == (ssize_t)sizeof(ev)
 		               : power_charger_wait(&ev, 0)) {
+			if (!ev.events)
+				continue; /* the watchdog's ping */
 			publish(POWERD_EVT_CHARGER, &ev, sizeof(ev));
 			removed |= (ev.events & POWER_CHARGER_EVT_REMOVED) != 0;
 			if (!P.fake_charger)

@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 /* Exercise heartbeat races and long registration timeouts with a deterministic clock. */
+#include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -9,6 +10,7 @@
 
 static uint64_t now;
 static int beat = -1, stops, renewals, serves;
+static char logged[160];
 
 hal_irqstate_t hal_irq_save(void) {
 	return 0;
@@ -44,13 +46,104 @@ bool hal_pmic_wdt_serve(void) {
 }
 
 void hal_log(enum hal_log_level level, const char *fmt, ...) {
+	va_list ap;
 	(void)level;
-	(void)fmt;
+	va_start(ap, fmt);
+	vsnprintf(logged, sizeof(logged), fmt, ap);
+	va_end(ap);
+}
+
+/* An idle client's event source: input waiting, and the pings it was sent. */
+static bool input;
+static int pings;
+
+static bool src_pending(void *ctx) {
+	(void)ctx;
+	return input;
+}
+
+static void src_ping(void *ctx) {
+	(void)ctx;
+	pings++;
+}
+
+static const struct watchdog_source src = {src_pending, src_ping, NULL};
+
+/* Checks every WATCHDOG_CHECK_MS for ms; false once one stops serving. */
+static bool run_for(uint32_t ms) {
+	for (uint32_t t = 0; t < ms; t += WATCHDOG_CHECK_MS) {
+		now += WATCHDOG_CHECK_MS * 1000u;
+		if (!watchdog_check())
+			return false;
+	}
+	return true;
+}
+
+/* A thread that misses an event is caught; one that handles its events, or has none, isn't. */
+static int test_event(void) {
+	int id = watchdog_register("waiter", 1000u);
+	watchdog_source(id, &src);
+	watchdog_idle(id);
+	if (!run_for(WATCHDOG_PING_MS - 10000u) || stops)
+		return 1;
+	/* Input seen at a check and handled at once (the thread beats and waits again). */
+	for (int i = 0; i < 10; i++) {
+		input = true;
+		now += WATCHDOG_CHECK_MS * 1000u;
+		if (!watchdog_check())
+			return 1;
+		input = false;
+		watchdog_idle(id);
+	}
+	/* Input that arrives often while the thread handles each in turn. */
+	for (int i = 0; i < 20; i++) {
+		input = true;
+		if (!run_for(WATCHDOG_CHECK_MS))
+			return 1;
+		watchdog_idle(id);
+	}
+	input = false;
+	watchdog_idle(id);
+	if (stops)
+		return 1;
+	/* Input the thread never takes. */
+	input = true;
+	if (run_for(WATCHDOG_EVENT_MS + 2 * WATCHDOG_CHECK_MS) || stops != 1)
+		return 1;
+	return strstr(logged, "waiter: event not handled") ? 0 : 1;
+}
+
+/* An idle thread is pinged after WATCHDOG_PING_MS without a beat, once; one that answers is
+   pinged again only after as long; one that ignores it is caught within the lease and a check. */
+static int test_ping(void) {
+	int id = watchdog_register("sleeper", 1000u);
+	watchdog_source(id, &src);
+	watchdog_idle(id);
+	if (!run_for(WATCHDOG_PING_MS - WATCHDOG_CHECK_MS) || pings != 0)
+		return 1;
+	if (!run_for(2 * WATCHDOG_CHECK_MS) || pings != 1)
+		return 1;
+	watchdog_idle(id); /* the answer */
+	if (!run_for(WATCHDOG_PING_MS - WATCHDOG_CHECK_MS) || pings != 1 || stops)
+		return 1;
+	/* A beat of its own (an event) puts the next ping off. */
+	watchdog_idle(id);
+	if (!run_for(WATCHDOG_PING_MS - WATCHDOG_CHECK_MS) || pings != 1)
+		return 1;
+	if (!run_for(2 * WATCHDOG_CHECK_MS) || pings != 2)
+		return 1;
+	if (run_for(WATCHDOG_LEASE_MS + WATCHDOG_CHECK_MS) || stops != 1)
+		return 1;
+	return strstr(logged, "sleeper: no answer to ping") ? 0 : 1;
 }
 
 int main(int argc, char **argv) {
 	if (argc != 2)
 		return 2;
+	if (strcmp(argv[1], "event") == 0)
+		return test_event();
+	if (strcmp(argv[1], "ping") == 0)
+		return test_ping();
 	if (strcmp(argv[1], "idle") == 0) {
 		/* An idle client isn't checked; its next beat ends that, and the gap isn't counted. */
 		int id = watchdog_register("waiter", 1000u);
@@ -64,7 +157,7 @@ int main(int argc, char **argv) {
 			return 1;
 		watchdog_beat(id);
 		now += 1001000u;
-		return watchdog_check() || stops != 1;
+		return watchdog_check() || stops != 1 || !strstr(logged, "waiter missed its heartbeat");
 	}
 	bool race = strcmp(argv[1], "race") == 0;
 	uint32_t ms = race ? 1000u : 4294968u;

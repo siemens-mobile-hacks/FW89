@@ -170,12 +170,12 @@ static void draw_line(fw89_screen *s) {
 	lv_obj_set_height(t->inbox, lines * line);
 	lv_obj_set_hidden(t->strip, t->m.pend < 0);
 	if (t->m.pend >= 0)
-		ui_mtstrip_update(t->strip, &t->m);
+		ui_mtstrip_update(t->strip, &t->m, NULL, NULL);
 
 	if (s->header)
 		fw89_title_pill(s, mt_mode_label(&t->m));
 	ui_strset(&s->sk_right, ui_tr(t->m.len ? "ui.clear" : "ui.back"));
-	ui_screen_refresh_chrome(s);
+	ui_screen_refresh_softkeys(s);
 	place(s);
 	ui_changed();
 }

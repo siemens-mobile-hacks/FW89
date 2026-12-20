@@ -1,4 +1,4 @@
-# No cell orders a power change: the transmit power's steps can't be run
+# The built-in cell holds transmit power constant
 
 - Phone(s): el71, s75
 - Emulator: /workspace/pmb887x-emu-latest, commit 902ba35e62 (qemu f0a9edbadf, bsp cc9194c),
@@ -6,6 +6,16 @@
   /workspace/pmb887x-emu, commit ef7555cf19, binary /workspace/pmb887x-emu/build-fresh/pmb887x-emu
 - Found by: task G6 (transmit power the stock's way)
 - Status: reproduced on the built-in cell. The two-cell Osmocom network now issues orders.
+
+## External network on 2026-12-19
+
+External registration runs on EL71 received PCL 7 and 10 in separate
+runs. Stock and FW89 programmed identical ramps at each order. During a
+two-phone FW89 call the EL71's downlink SACCH at FN 4718 ordered 8,
+and the uplink reported 7 at 4718 and 8 at 4822. A BTS clock shutdown
+at 5199 cut the trace short. The [external comparison](../research/gsm-osmocom-comparison.md)
+includes the stock call and the distinction between power commands
+and measured output.
 
 ## Updated 2026-12-16
 

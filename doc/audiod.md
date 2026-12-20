@@ -30,6 +30,8 @@ Endpoint `BUS_EP_AUDIOD`; messages `struct audiod_msg` (`include/audiod/audiod.h
 | `AUDIOD_REQ_MIDI` | 0x040E | SMF bytes in the sender's memory (copied before the reply), plays (-1 for ever), level 0-100, play, start ms: the current track ("MIDI" below; Java's sounds) |
 | `AUDIOD_REQ_MIDI_LEVEL` | 0x040F | the current MIDI track's level 0-100 |
 | `AUDIOD_REQ_SRT` | 0x0412 | one of the stock's SRT tones (`AUDIOD_SRT()`: its number in the stock's table from 1, the target 1 DSP, 2 DSP and ringer, 3 ringer; 0 stops it), played by `lib/srt` as the stock's player does ([hw/srt.md](hw/srt.md), D105), alone: over the player, the synth or a beep the request is left unanswered until they end, and a beep or a play stops the tone first |
+| `AUDIOD_REQ_CAPTURE` | 0x0413 | the microphone into a `struct audiod_capture` (`audiod/capture.h`, by address in `capture.capture`; audiod takes a reference): see "Capture". -EBUSY in a call or during another capture, -ENOTSUP without a microphone path |
+| `AUDIOD_REQ_CAPTURE_STOP` | 0x0414 | ends the capture; its reader gets -EPIPE after the blocks still queued |
 | `AUDIOD_REQ_FEED` | 0x0410 | a feed (`audiod/feed.h`) in the sender's memory, start ms, play: the current track ("Feeds" below; the video player's sound). The reply carries the state, so the writer learns the feed's track number |
 
 Events on `BUS_TOPIC_PLAYBACK`: `AUDIOD_EVT_STATE` (0x0440: state, position, duration, format,
@@ -86,6 +88,34 @@ and nothing in them knows the difference.
   feed track is refused); `open_next` for gapless replaces it.
 - **The clock:** the writer asks STATUS for its track's position every 200 ms and smooths it
   between the replies.
+
+## Capture
+
+The microphone, for any client (the Camera's recordings, D140): 16-bit mono PCM at 8 kHz in
+blocks of 20 ms (160 samples), each with the time the phone saw it (`CLOCK_MONOTONIC`, µs). The
+stock's sound recorder path supplies it: the routing script's request with Format AMR and Action
+Record, then the mask ROM's voice memo recorder (VM_CMD), whose 20 ms uplink block the output
+thread reads from the DSP on COM flag 0x4000 (`platform/dsp/mic.c`,
+[hw/dsp-audio-el71.md](hw/dsp-audio-el71.md) facts 56-58). The recorder's work memory overlaps
+FW89's DSP decoders' XRAM, so the capture claims it (`dsp_xram_claim()`).
+
+- **Ring.** The client creates the `struct audiod_capture` with room for as many blocks as it
+  wants buffered (the SDK: `buffer_ms`), and reads blocks from it, blocking or not. A reader
+  that falls behind loses the newest blocks: they are counted (`audiod_capture_dropped()`) and
+  show as a jump in the times, so a recorder fills the gap with silence and stays in sync.
+- **Rules.** Capture has the audio path to itself, like a call: the request stops playback,
+  and while it runs `PATH`, `OPEN`, `PLAY`, `BEEP`, `TONE`, `MIDI`, `FEED`, `SRT` and another
+  `CAPTURE` answer -EBUSY (the PMIC key click still sounds). A connected call ends it: the
+  reader gets -EINTR. A DSP restart (D123) or another microphone error ends it with that error.
+- **Threads.** The output thread runs the capture (it owns the DSP's start and stop): it polls
+  the flag every 4 ms, so a block's time is at most about 5 ms after its last sample; one
+  READ_DSP of a block takes under 0.1 ms in the emulator.
+- **SDK.** `fw89_audio_capture_start/read/dropped/stop` (fw89/audio.h, sdk/guide.md).
+- **Phones.** EL71, E71 and S68 (and the S75's DSP code, whose emulator has no microphone);
+  not the S66, whose output has no capture (-ENOTSUP).
+- **Test.** `fw89 mic SECONDS` and `test/emu/mic_test.py` (check.sh `mic`): micfeed's 1 kHz
+  tone, 500 of 500 blocks in 10 s with no step over 30 ms, 1000 Hz, and a play request refused
+  meanwhile.
 
 ## Threads and buffering
 

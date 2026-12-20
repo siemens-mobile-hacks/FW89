@@ -27,6 +27,7 @@
 #include "ui/core.h"
 #include "ui/t9.h"
 #include "ui/port.h"
+#include "screenshot.h"
 #include "fw89_build.h"
 #include "module.h"
 #include "sdk_port.h"
@@ -463,6 +464,8 @@ bool ui_core_new_front(void) {
 
 static void show_front(void) {
 	fw89_screen *f = ui_front();
+	if (!UI_SHELL_ONLY && built == sw_s && f != sw_s)
+		screenshot_discard();
 	if (built == f && f->obj)
 		return;
 	if (built) {
@@ -509,15 +512,17 @@ void ui_status_changed(void) {
 		ui_screen_unbuild(built);
 		ui_screen_build(built);
 	} else if (built) {
-		ui_screen_refresh_chrome(built);
+		ui_screen_refresh_softkeys(built);
+		if (built->status)
+			ui_statusbar_update(built->status);
 	}
 	ui_layer_status();
 	ui_changed();
 }
 
 void ui_status_bar_changed(void) {
-	if (built)
-		ui_screen_refresh_chrome(built);
+	if (built && built->status)
+		ui_statusbar_update(built->status);
 	ui_layer_status();
 	ui_changed();
 }
@@ -1331,6 +1336,8 @@ static void sw_open_now(void) {
 	struct fw89_app *run[APP_MAX + 1];
 	unsigned n = running(run);
 	fw89_screen *f = ui_front();
+	if (!UI_SHELL_ONLY)
+		screenshot_prepare(f->obj);
 	if (f->ov == UI_OV_SHEET || f->ov == UI_OV_SYMBOLS) {
 		struct fw89_key end = {.type = FW89_KEY_PRESS, .role = FW89_ROLE_END};
 		ui_overlay_key(f, &end);
@@ -1348,6 +1355,12 @@ static bool sw_key(const struct fw89_key *k) {
 	bool press = k->type == FW89_KEY_PRESS;
 	if (!press && k->type != FW89_KEY_REPEAT)
 		return true;
+	if (!UI_SHELL_ONLY && press && k->code == FW89_KC_STAR) {
+		screenshot_save();
+		sw_open = false;
+		show_front();
+		return true;
+	}
 	if (press && k->role == FW89_ROLE_SOFT_RIGHT) {
 		sw_open = false;
 		show_front();
@@ -1875,7 +1888,7 @@ static void bench_trigger(void) {
 
 uint32_t ui_appmgr_tick(void) {
 	int h, m, wd, md, mo, y;
-	uint32_t next = UI_TICK_NONE;
+	uint32_t next = !UI_SHELL_ONLY && screenshot_tick() ? 100 : UI_TICK_NONE;
 	unload_closed();
 	static uint32_t trigger_at;
 	if (!trigger_at)

@@ -39,8 +39,8 @@ after: this branch. Screen on and off gave the same counts within one expiry, ex
 | input | 0.02 | 0 | a 60 s timeout | no timeout: key interrupts, and a held key's deadlines |
 | **instants** | **37.5** | **0.75 / 0.67** | | |
 
-S75: 0.75 / 0.69 instants a second after, the same owners and counts (`tmp/wake/after-s75.log`).
-S68: 0.72 / 0.70 (`tmp/wake/after-s68.log`): the same, but the UI thread expired twice in the
+S75: 0.75 / 0.69 instants a second after, the same owners and counts.
+S68: 0.72 / 0.70: the same, but the UI thread expired twice in the
 dark minute. Its loop has no tick while dark, so these are inferred to be LVGL's refresh after
 a status event (the signal level, which moves on the S68's cell); the UI still renders while
 dark (a follow-up: skip rendering until lit and redraw all then).
@@ -63,6 +63,8 @@ minute's redraw sent in DMA blocks (not traced block by block).
 - **The clock's minute, screen lit**: the UI wakes once a minute to redraw the clock (and LVGL's
   refresh for it); dark, it does not. Toasts, modals, a call's timer and the charging animation
   add their own deadlines only while shown.
+- **The watchdog's liveness ping**, every 3 min to an idle client that has not beaten since:
+  only the UI with the screen dark (0.006/s).
 - **The log batch**: the writer wakes only when lines are pending, then at most every 30 s.
 - **Telephony's summaries** at 1, 5 and 30 s after the start, once.
 
@@ -75,5 +77,12 @@ minute's redraw sent in DMA blocks (not traced block by block).
   times a second; with this branch only the watchdog's check (0.46/s) and the battery reading
   (0.2/s) are left, both the stock's own, and the deferral is gone: the phone sleeps with the
   screen on or off.
-- A thread that hangs inside its event wait is not caught by the watchdog (it is idle); one that
-  hangs while running is. Worst case from a hang to the switch-off is now about 31 s for the UI.
+- *Owner, 2026-12-19 ("Cover 1 and 2", D34):* a thread hung inside its event wait is caught too:
+  input left waiting 10 s ("event not handled") or a 3 min liveness ping unanswered within the
+  5 s lease ("no answer to ping"), both from the 2.2 s check ([hw/watchdog.md](hw/watchdog.md),
+  "Idle clients"). Cost: a ping wakes only a client idle for 3 min, so the UI with the screen
+  dark, 1/180 s = 0.006 wake-ups a second; lit, the clock's minute beats first, and powerd
+  beats every 5 s. Worst case from a hang to the switch-off is about 31 s for the UI.
+  Emulated EL71, screen dark, 420 s: 0.66 timer wake-ups a second as before (the pings are
+  wake-pipe wake-ups of the UI, not timer expiries: two expected in that time, both answered, as the phone stayed on); then `fw89 wdt-hang ping` switched
+  off 6.6 s after its ping and `fw89 wdt-hang event` after 11 s.

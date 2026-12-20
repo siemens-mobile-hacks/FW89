@@ -38,11 +38,13 @@ SETTLE_MS, SOAK_MS = 15000, 60000
 # reading every 5 s, the clock's minute while the screen is lit (and LVGL's redraw for it), the
 # log's batch of the test's own console lines, telephony's one summary 30 s after its start.
 # Dark, the UI's few are LVGL's refresh after an event (S68: 2 a minute, inferred to be the
-# status bar's signal level; doc/power-wakeups.md), not a tick.
+# status bar's signal level; doc/power-wakeups.md), not a tick, and at most one for the
+# watchdog's liveness ping (every 3 min to an idle client, so 0.006/s).
 ALLOWED = {
     'watchdog': {'on': 30, 'off': 30},
     'powerd:thread': {'on': 14, 'off': 14},
-    'ui:ui_thread': {'on': 4, 'off': 3},
+    # Lit: the minute's tick and LVGL's refresh for it; a 61 s phase can hold two minutes.
+    'ui:ui_thread': {'on': 6, 'off': 3},
     'logs': {'on': 2, 'off': 2},
     'fw89_main:report_thread': {'on': 1, 'off': 1},
 }

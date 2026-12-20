@@ -136,7 +136,7 @@ endif()
 
 # Registry order for the SDK and Other. Keypad positions live in ui/appmgr/appmgr.c.
 set(FW89_APP_ORDER uidemo hello music files apps browser j2me terminal messages simmenu developer settings about pictures video viewer
-	calculator calendar notes converter date_calc stopwatch countdown world_time)
+	calculator calendar notes converter date_calc stopwatch countdown speeddial gallery world_time)
 set_property(GLOBAL PROPERTY FW89_APPS)
 if(FW89_BOARD MATCHES "^(sgold2-240x320|el71|e71)$")
 	set(FW89_DIRECT_CAMERA ON)
@@ -176,7 +176,7 @@ endif()
 if(FW89_PACKAGED_APPS STREQUAL "default")
 	# Images with an apps area; RAM-boot payloads and the S66 shell have none.
 	if(NOT FW89_RAMBOOT AND NOT FW89_SGOLD_SHELL)
-		set(FW89_PACKAGED music browser j2me pictures video viewer documents camera calculator calendar notes converter date_calc stopwatch countdown world_time)
+		set(FW89_PACKAGED music browser j2me pictures video viewer documents camera calculator calendar notes converter date_calc stopwatch countdown gallery world_time)
 	else()
 		set(FW89_PACKAGED)
 	endif()
@@ -250,6 +250,8 @@ add_subdirectory(third_party/tls)
 # The handshake's curve arithmetic: Thumb is half the speed of ARM code for it, on a phone that
 # waits for the handshake (tlsbench on a real EL71).
 list(APPEND FW89_ARM_CODE fw89_mbedtls)
+# The camera's picture and video encoders (services/encode, D140): ARM code, as the codecs.
+list(APPEND FW89_ARM_CODE fw89_encode)
 
 # FFmpeg's demuxers and decoders for the video player (D77, doc/video.md): LGPL-2.1-or-later,
 # vendored by tools/video/vendor_ffmpeg.py; ARM code, as the audio codecs.
@@ -272,11 +274,11 @@ fw89_add_layer_dirs("apps/*" apps)
 get_property(found GLOBAL PROPERTY FW89_APPS)
 if(FW89_SGOLD_FULL)
 	# Installed and cable S66 builds have no telephony service.
-	list(REMOVE_ITEM found messages simmenu)
+	list(REMOVE_ITEM found messages simmenu speeddial)
 endif()
 if(FW89_SGOLD_FULL AND FW89_RAMBOOT)
 	# Keep room for Music and phoneME on the 8 MiB cable target.
-	list(REMOVE_ITEM found terminal video browser calculator calendar notes converter date_calc stopwatch countdown world_time)
+	list(REMOVE_ITEM found terminal video browser calculator calendar notes converter date_calc stopwatch countdown gallery world_time)
 endif()
 list(SORT found)
 set(apps)

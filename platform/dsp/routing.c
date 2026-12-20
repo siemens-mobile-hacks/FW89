@@ -232,7 +232,11 @@ static int fill(enum audio_route_user user, const struct audio_route_config *c,
 	sel[RS_SEL_FORMAT - 1] = user == AUDIO_ROUTE_MIDI ? RS_FORMAT_SSE160 : RS_FORMAT_PCM0;
 	if (user == AUDIO_ROUTE_CALL)
 		sel[RS_SEL_FORMAT - 1] = RS_FORMAT_CALL;
-	if (c->output == AUDIO_HEADSET) {
+	/* The stock sound recorder's request (doc/hw/audio-scripts.md fact 62). */
+	if (user == AUDIO_ROUTE_RECORD) {
+		sel[RS_SEL_FORMAT - 1] = RS_FORMAT_AMR;
+		sel[RS_SEL_ACTION - 1] = RS_ACTION_RECORD;
+	} else if (c->output == AUDIO_HEADSET) {
 		sel[RS_SEL_ACTION - 1] = RS_ACTION_WIRED;
 		sel[RS_SEL_WIRED_ACC - 1] = RS_WIRED_HSET_ST;
 	} else {

@@ -59,6 +59,13 @@ struct player_out_ops {
 	 * moves the running stream to write() without stopping it (dsp_pcm_direct_end()). */
 	bool (*direct_ready)(void *ctx);
 	int (*direct_end)(void *ctx);
+	/* The microphone (NULL: none): capture_start() at rate gives the samples a block,
+	 * capture_read() waits up to timeout_ms for one block and its time (CLOCK_MONOTONIC µs;
+	 * -ETIMEDOUT), capture_stop() ends it. The output thread calls them, without the lock, while
+	 * nothing plays. */
+	int (*capture_start)(void *ctx, unsigned int rate);
+	int (*capture_read)(void *ctx, int16_t *pcm, size_t cap, uint64_t *t_us, unsigned int timeout_ms);
+	int (*capture_stop)(void *ctx);
 	unsigned int fixed_rate; /* 0 selects the closest supported output rate. */
 	bool mono; /* Mix before resampling when the output cannot use stereo. */
 };
@@ -111,6 +118,12 @@ int player_play(struct player *p);
 int player_pause(struct player *p);
 int player_stop(struct player *p);
 void player_voice(struct player *p, bool active);
+/* Captures the microphone into c (audiod/capture.h; the player holds a reference) while
+ * nothing plays: -EBUSY while a capture runs, -ENOTSUP without a microphone. NULL stops it; the
+ * capture ends with 0 then, or -EINTR when a call (player_voice()) takes the path. */
+struct audiod_capture;
+int player_capture(struct player *p, struct audiod_capture *c);
+bool player_capturing(struct player *p);
 /* Cancel the successor only if track is still the one being heard. */
 int player_cancel_next(struct player *p, uint32_t track);
 int player_seek(struct player *p, uint32_t ms);

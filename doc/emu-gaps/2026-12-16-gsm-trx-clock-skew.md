@@ -1,7 +1,7 @@
 # TRX clock skew can stop an active GSM cell
 
 - Emulator: /workspace/pmb887x-emu-latest, commit 902ba35e62 (qemu f0a9edbadf, bsp cc9194c),
-  rechecked 2026-12-19: not rerun (needs the two-cell Osmocom network); can't tell.
+  rechecked 2026-12-19 on two external Osmocom cells. Still reproducible.
 
 - Boards tested together were EL71 and S75, debug, siegsm e6d5dbd.
 - The emulator was pmb887x-emu/build-fresh/pmb887x-emu with checkout 9c9b5764b5.
@@ -233,3 +233,22 @@ the first failed block.
 The reassignment test established both TN2 links. BTS 0 stopped at a
 stale FN 6157, 672291 µs late. S75 recorded cause 47 and neither phone
 logged a new slot. This run did not exercise the switch itself.
+
+## External network rerun on 2026-12-19
+
+On the default emulator and OsmoBTS-TRX 1.12, the two-cell EL71 v45
+and S75 v40 stock run recorded 18 and 7 explicit clock-skew shutdowns.
+Both phones registered and the MSC recorded SMS delivery. A subsequent
+dial returned NO DIALTONE. With FW89 debug and SieGSM 8154e58,
+`gsmnet_pair.py --no-build --seconds 3 --trace-meas` recorded 4 and 8
+such shutdowns. GSMTAP shows EL71 initiating a service request on
+SDCCH before the call failed. The cell logged a stale clock indication
+at FN 19298 (304073 µs late) during establishment. There was no CC SETUP
+or paging for this call.
+
+On a single GSM 900 cell the room-temperature stock S75 RF trace
+contained two access attempts 220 frames apart. The second reached
+OsmoBTS at FN 2275. The first maps to FN 2055, where OsmoBTS logged
+a clock indication 299619 µs late and shut down. Both bursts matched
+the expected stock timing and ramp. See the
+[external comparison](../research/gsm-osmocom-comparison.md).

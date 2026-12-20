@@ -220,6 +220,45 @@ On the S75, Camera opens from key 4 or the camera key. Capture is unavailable
 until FW89 supports the W2182 camera bridge. Quality and File format can be saved
 now. The S68 has no camera and leaves this position empty.
 
+### Speed dial
+
+Hold a digit from 1 to 9 on the idle screen or as the first digit of an empty
+dialler. An empty slot opens the number editor. Saving a number assigns the
+key without making a call. Holding an assigned key calls the number through
+the normal dialler. Holding 0 still enters +. A long press after another
+digit leaves the typed number alone.
+
+In Other → Speed dial, press a digit or choose its row to assign, edit or
+clear the number. Clearing requires confirmation. Slots accept digits and
+an optional leading +, up to 32 characters. Each slot has its own checked
+file in `/data/fw89var/apps/speeddial.N`.
+
+### Screenshots
+
+Open the task switcher and press * to save the screen you left. The shortcut
+also works with no running apps. It always captures the screen from before
+opening the switcher, regardless of the highlighted card. Back discards the
+temporary copy. System prompts and the keypad lock block the shortcut.
+
+The worker saves a full-resolution lossless PNG in `/card/Screenshots` when
+a card is mounted, otherwise in `/data/Screenshots`. The name includes the
+local date, minute and a sequence number. The file appears after the write
+finishes. The encoder compresses one row at a time. File size depends on the screen content.
+
+### Gallery
+
+Other → Gallery is a preinstalled, removable package. It searches Pictures,
+DCIM, Images and Screenshots on the phone and mounted card, including two
+levels of subfolders. The newest 512 pictures appear first, nine per page.
+A + after the total indicates a partial list. Options filters the list to
+Photos (Pictures and DCIM) or Screenshots. Choose Refresh to pick up new files.
+
+Use the arrow keys to browse and centre to open the selection in Pictures.
+Back returns to the same position. Removing Pictures leaves the thumbnail
+grid available. A diagonal mark indicates an unreadable image. Scanning
+and decoding run on a worker below the UI priority. The index and current
+page live in memory only.
+
 ### Organizer apps
 
 Open **Menu → Other**. Installed firmware includes eight independently removable
@@ -346,30 +385,50 @@ state follow as mediad's and audiod's events arrive.
 | `delete` | Delete confirmation: name, size (and file count for folders), "This can't be undone." | Left softkey: Delete. Right softkey: Cancel |
 | `rename`, `rename-latin`, `rename-empty`, `new-folder` | Multi-tap editor, see below (`rename-empty`: the field erased, so the right softkey reads Back) | see below |
 | `symbols` | Symbol table (7 columns) over the editor | Joystick (by rows of 7), centre/left softkey inserts, Back or `*` closes; hold `*`: the other alphabet |
-| `file-info` | Name, type, size (with bytes), length for audio, file count for folders, modified, location | scroll |
+| `file-info` | Name, the package's friendly name for an `.elf`, a `.pkg89` or a folder of `/app/share` (D111), type, size (with bytes), length for audio, file count for folders, modified, location | scroll |
 | `folder-empty`, `no-card` | Empty states: "Folder is empty / Options → New folder"; "No memory card / Insert a card to see its files" | – |
 | `toast` | Toast above the softkey bar | – |
 
 <a id="predictive-text-t9"></a>
 
-**Predictive text (T9)** is optional for message bodies. In Settings → Language → Text
-input, turn on T9 prediction before opening the editor. Learning and next-word suggestions
-have separate switches, both on by default.
+**Predictive text (T9)** is optional for message bodies and the other prose editors (Notes,
+Calendar). In Settings → Language → Text input, turn on T9 prediction, or press `#` in the
+editor: both set the same switch, which later editors start with. Learning and next-word
+suggestions have separate switches, both on by default.
 
 Flash builds include the English (`t9en.pkg89`) and Russian (`t9ru.pkg89`) dictionaries
 by default. You can remove either package independently. The editor uses multi-tap
 for that language until you reinstall its package. Your personal words and pairs
 survive removal.
 
-- Press 2–9 once per letter. The strip shows the candidate number and alternatives. An
-  ellipsis marks a prefix and stays out of the text. Press `#` to cycle, or to change case
-  when there are no candidates. Clear backs up one digit and searches again.
-- Press `1` for space. At the end of the message, `>` marks a possible next word. Right
-  accepts it with a space. Typing a digit starts a fresh word. Try `4663` and `#` for
-  Good/Home, or `664237`, `1`, Right, Right in Russian for «Привет как дела».
-- Hold `1` to spell the current word from scratch by multi-tap. If a lookup fails, the
-  editor keeps the visible prefix for manual completion. Press `1` to return to T9.
-  The usual punctuation, symbol, numeric and alphabet keys still work.
+The keys follow the stock x75 T9 editor (facts: [stock-t9.md](stock-t9.md)), with the owner's two
+rules (D139, 2026-12-19): the left softkey changes the word and `#` turns T9 on and off.
+
+- *Header:* the pill shows `T9` before the case while T9 predicts (`T9Abc`, `T9абв`), as the
+  stock's top line does, and the case alone (`Abc`) with T9 off or while spelling.
+- 2–9: press once per letter. The strip shows the candidate number (`2/12`) and alternatives. An
+  ellipsis marks a prefix and stays out of the text.
+- Left softkey: *Next* while the keys typed have more than one word, or while next-word
+  suggestions show: the next candidate, round to the first again. *Spell* when the keys have one
+  word only: erase it and spell it by multi-tap. *Save* while spelling: the word goes to My
+  dictionary (also with learning off) and T9 goes on. Otherwise *Done* (*Cancel* in an empty
+  editor). Centre always saves the text.
+- `#`: T9 on or off, kept for later editors. Without the language's dictionary it says
+  "Dictionary missing" and stays off. Hold `#`: the input modes (`Abc`, `abc`, `ABC`, `123`)
+  to choose from, as the stock lists them; this is where the case changes in a prose editor.
+- `1`: space, which ends the word. At the end of the message, `>` marks a possible next word.
+  Right accepts it with a space; *Next* shows the others. Typing a digit starts a fresh word.
+  Try `4663` and *Next* for Good/Home, or `664237`, `1`, Right, Right in Russian for
+  «Привет как дела».
+- Hold `1` to spell the current word from scratch by multi-tap, as *Spell* does. If a lookup
+  fails, the editor keeps the visible prefix for manual completion. Press `1` (space) or
+  *Save* to return to T9.
+- Clear backs up one digit and searches again; with no digits left it erases as in multi-tap.
+- `0`, `*`, hold `*`, Left/Right, Up/Down and Send (Options) work as in multi-tap; Options has
+  Enable/Disable T9 too, which sets the same switch as `#`.
+- Not as the stock: hold `*` changes the alphabet (the stock's opens its input menu; FW89's
+  Options are on Send), `0` inside a word doesn't stand for an apostrophe, and Clear held keeps
+  erasing a character at a time.
 - Learning remembers confirmed words and adjacent pairs locally, even if the message
   is never sent. Turning learning off keeps earlier entries. My dictionary lets you
   add and delete words or clear all words and pairs. Reset settings keeps the dictionary.
@@ -386,7 +445,8 @@ EL71's, as facts from its firmware (the addresses are below, under *Letters*).
   highlighted: one row, or two even ones when they don't fit (key 0's fifteen on both screens).
   Otherwise a key legend in two columns: `#` with the current mode (`Abc`), `*` Symbols, `0`
   `.,!?`, `1` Space, and the holds with an underlined key: hold `#` `123`, hold `*` the code of
-  the other alphabet (`RU` or `EN`).
+  the other alphabet (`RU` or `EN`). In a prose editor (above) `#` reads *T9 on* or *T9 off* and
+  hold `#` *Modes*.
 - *Softkeys:* Done, the check icon, and on the right *Clear* while the field has text or *Back*
   when it is empty (D20).
 - *Keys:*

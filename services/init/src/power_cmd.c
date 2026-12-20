@@ -255,14 +255,34 @@ int dmesg_cmd(int argc, char *argv[]) {
 	return ret < 0 ? ret : 0;
 }
 
+/* "wdt-hang event": an idle client whose input waits and is never taken. "wdt-hang ping": an
+   idle client that never answers the watchdog's ping. */
+static bool hang_pending(void *ctx) {
+	return *(const bool *)ctx;
+}
+
+static void hang_ping(void *ctx) {
+	(void)ctx;
+}
+
 int wdt_hang_cmd(int argc, char *argv[]) {
-	uint32_t ms = argc >= 2 ? (uint32_t)strtoul(argv[1], NULL, 0) : 1000u;
+	static bool input;
+	static const struct watchdog_source event = {hang_pending, NULL, &input};
+	static const struct watchdog_source ping = {NULL, hang_ping, NULL};
+	bool idle = argc >= 2 && (!strcmp(argv[1], "event") || !strcmp(argv[1], "ping"));
+	uint32_t ms = argc >= 2 && !idle ? (uint32_t)strtoul(argv[1], NULL, 0) : 1000u;
 
 	if (ms < WATCHDOG_CHECK_MS)
 		ms = WATCHDOG_CHECK_MS;
 
 	int id = watchdog_register("wdt-hang", ms);
-	printf("wdt-hang: registered %d timeout=%lu\n", id, (unsigned long)ms);
+	if (id >= 0 && idle) {
+		input = argv[1][0] == 'e';
+		watchdog_source(id, input ? &event : &ping);
+		watchdog_idle(id);
+	}
+	printf("wdt-hang: registered %d timeout=%lu%s%s\n", id, (unsigned long)ms, idle ? " " : "",
+	        idle ? argv[1] : "");
 	return id < 0 ? id : 0;
 }
 

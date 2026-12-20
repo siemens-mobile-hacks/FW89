@@ -4,6 +4,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/statvfs.h>
+#include <unistd.h>
 
 #include <fw89/fw89.h>
 #include <fw89/system/camera.h>
@@ -12,6 +14,10 @@
 
 #define W 208
 #define H 156
+/* A recording stops, complete, below this much free space (D140). */
+#define MIN_FREE (1024u * 1024u)
+/* powerd's "Battery low" (POWERD_ALERT_LOW). */
+#define LOW_BATTERY 10
 
 enum state {
 	OPENING,
@@ -19,7 +25,18 @@ enum state {
 	SAVING,
 	SAVED,
 	SAVE_FAILED,
+	RECORDING,
 	FAILED
+};
+
+/* Why a recording ended other than by its stop key: the caption afterwards. */
+enum notice {
+	NOTICE_NONE,
+	NOTICE_CARD_FULL,
+	NOTICE_BATTERY,
+	NOTICE_CARD_REMOVED,
+	NOTICE_CALL,
+	NOTICE_FAILED,
 };
 
 static const char *const labels[] = {[OPENING] = "camera.opening",
@@ -28,7 +45,13 @@ static const char *const labels[] = {[OPENING] = "camera.opening",
         [SAVE_FAILED] = "camera.failed_save",
         [FAILED] = "camera.failed"};
 
-static bool can_shoot(enum state state) {
+static const char *const notices[] = {[NOTICE_CARD_FULL] = "camera.stop_card_full",
+        [NOTICE_BATTERY] = "camera.stop_battery",
+        [NOTICE_CARD_REMOVED] = "camera.stop_card",
+        [NOTICE_CALL] = "camera.stop_call",
+        [NOTICE_FAILED] = "camera.failed_record"};
+
+static bool idle(enum state state) {
 	return state == READY || state == SAVED || state == SAVE_FAILED;
 }
 
@@ -41,8 +64,11 @@ struct viewfinder {
 	uint16_t display[W * H];
 	pthread_mutex_t lock;
 	pthread_t worker;
-	bool started, stop, shutter, card, fresh;
+	bool started, stop, shutter, card, fresh, record, finish, mute;
+	enum notice halt, notice, shown_notice;
+	bool video, shown_video, shown_mute;
 	enum state state, shown;
+	uint32_t rec_s, shown_s;
 	char path[PHOTO_PATH_SIZE], shown_path[PHOTO_PATH_SIZE];
 	uint16_t preview[W * H];
 };
@@ -57,6 +83,91 @@ static void preview(uint16_t *out, const uint8_t *pixels) {
 	}
 }
 
+static const char *folder(bool card, const char *name, char *buf, size_t len) {
+	snprintf(buf, len, "%s/%s", card ? FW89_DIR_CARD : FW89_DIR_DATA, name);
+	return buf;
+}
+
+static bool space_low(bool card) {
+	struct statvfs st;
+	return !statvfs(card ? FW89_DIR_CARD : FW89_DIR_DATA, &st) &&
+	       (uint64_t)st.f_bavail * st.f_frsize < MIN_FREE;
+}
+
+/* A recording from start to stop: the worker's loop while it runs. Returns the notice. */
+static enum notice record(struct viewfinder *v, uint8_t *pixels, bool card, unsigned size) {
+	char dir[48], path[PHOTO_PATH_SIZE];
+	int fd = photo_create(folder(card, "Videos", dir, sizeof(dir)), "VID", "mp4", path);
+	int err = fd < 0 ? fd : fw89_camera_record_start(size, fd, 0);
+	if (err) {
+		printf("camera: recording failed to start %d\n", err);
+		if (fd >= 0)
+			photo_finish(fd, path, err);
+		return NOTICE_FAILED;
+	}
+	pthread_mutex_lock(&v->lock);
+	v->state = RECORDING;
+	v->rec_s = 0;
+	v->mute = fw89_camera_record_sound() != 0;
+	pthread_mutex_unlock(&v->lock);
+	enum notice notice = NOTICE_NONE;
+	uint32_t checked = 0;
+	for (unsigned frame = 0;; frame++) {
+		pthread_mutex_lock(&v->lock);
+		bool end = v->stop || v->finish;
+		if (!notice)
+			notice = v->halt;
+		pthread_mutex_unlock(&v->lock);
+		if (end || notice)
+			break;
+		/* The preview every other picture: its conversion costs a third of a picture's coding. */
+		bool show = frame % 2 == 0;
+		err = fw89_camera_record_frame(show ? pixels : NULL);
+		if (err) {
+			notice = err == -ECANCELED ? NOTICE_NONE
+			         : err == -ENOSPC  ? NOTICE_CARD_FULL
+			         : card && (err == -EIO || err == -ENODEV || err == -ENOENT)
+			                 ? NOTICE_CARD_REMOVED
+			                 : NOTICE_FAILED;
+			break;
+		}
+		if (fw89_camera_record_sound() == -EINTR) {
+			notice = NOTICE_CALL;
+			break;
+		}
+		uint32_t ms;
+		fw89_camera_record_progress(&ms, NULL, NULL);
+		if (ms / 1000 != checked) {
+			checked = ms / 1000;
+			if (space_low(card)) {
+				notice = NOTICE_CARD_FULL;
+				break;
+			}
+		}
+		pthread_mutex_lock(&v->lock);
+		if (show) {
+			preview(v->preview, pixels);
+			v->fresh = true;
+		}
+		v->rec_s = ms / 1000;
+		pthread_mutex_unlock(&v->lock);
+	}
+	/* A recording cut short keeps what it has: every complete fragment plays. */
+	int stop = fw89_camera_record_stop();
+	err = photo_finish(fd, path, 0);
+	if (!err)
+		err = stop;
+	if (err && !notice)
+		notice = NOTICE_FAILED;
+	printf("camera: recording %s ended (%d, notice %d)\n", path, err, notice);
+	pthread_mutex_lock(&v->lock);
+	strcpy(v->path, path);
+	v->halt = NOTICE_NONE;
+	v->finish = false;
+	pthread_mutex_unlock(&v->lock);
+	return notice;
+}
+
 static void *capture(void *arg) {
 	struct viewfinder *v = arg;
 	uint8_t *pixels = malloc(FW89_CAMERA_BYTES);
@@ -64,16 +175,24 @@ static void *capture(void *arg) {
 	if (!ret) {
 		for (;;) {
 			pthread_mutex_lock(&v->lock);
-			bool stop = v->stop, shoot = v->shutter, card = v->card;
+			bool stop = v->stop, shoot = v->shutter, card = v->card, rec = v->record;
 			struct camera_prefs shot = v->shot;
-			v->shutter = false;
+			v->shutter = v->record = false;
 			pthread_mutex_unlock(&v->lock);
 			if (stop)
 				break;
-			char path[PHOTO_PATH_SIZE];
+			if (rec) {
+				enum notice n = record(v, pixels, card, shot.video_size);
+				pthread_mutex_lock(&v->lock);
+				v->notice = n;
+				v->state = n == NOTICE_FAILED ? SAVE_FAILED : SAVED;
+				pthread_mutex_unlock(&v->lock);
+				continue;
+			}
+			char path[PHOTO_PATH_SIZE], dir[48];
 			int err = 0;
 			if (shoot) {
-				int fd = photo_create(card ? FW89_DIR_CARD "/Pictures" : FW89_DIR_DATA "/Pictures",
+				int fd = photo_create(folder(card, "Pictures", dir, sizeof(dir)), "IMG",
 				        shot.format == FW89_CAMERA_BMP ? "bmp" : "jpg", path);
 				err = fd < 0 ? fd
 				             : photo_finish(fd, path,
@@ -91,6 +210,7 @@ static void *capture(void *arg) {
 			v->fresh = true;
 			if (shoot) {
 				v->state = err ? SAVE_FAILED : SAVED;
+				v->notice = NOTICE_NONE;
 				if (!err)
 					strcpy(v->path, path);
 			} else if (v->state == OPENING) {
@@ -115,6 +235,19 @@ static void *capture(void *arg) {
 	return NULL;
 }
 
+/* The UI thread's checks while recording: the battery and the card (D140). */
+static void watch(struct viewfinder *v) {
+	struct fw89_status status;
+	fw89_status_get(&status);
+	enum notice n = NOTICE_NONE;
+	if (status.battery_mv && !status.charging && status.battery <= LOW_BATTERY)
+		n = NOTICE_BATTERY;
+	else if (v->card && status.card != FW89_CARD_MOUNTED)
+		n = NOTICE_CARD_REMOVED;
+	if (n && !v->halt)
+		v->halt = n;
+}
+
 static void update(void *ctx) {
 	struct viewfinder *v = ctx;
 	pthread_mutex_lock(&v->lock);
@@ -123,8 +256,16 @@ static void update(void *ctx) {
 		memcpy(v->display, v->preview, sizeof(v->display));
 		v->fresh = false;
 	}
-	bool changed = v->shown != v->state || strcmp(v->path, v->shown_path);
+	if (v->state == RECORDING)
+		watch(v);
+	bool changed = v->shown != v->state || strcmp(v->path, v->shown_path) ||
+	               v->shown_s != v->rec_s || v->shown_notice != v->notice ||
+	               v->shown_video != v->video || v->shown_mute != v->mute;
 	v->shown = v->state;
+	v->shown_s = v->rec_s;
+	v->shown_notice = v->notice;
+	v->shown_video = v->video;
+	v->shown_mute = v->mute;
 	strcpy(v->shown_path, v->path);
 	pthread_mutex_unlock(&v->lock);
 	if (changed) {
@@ -136,7 +277,8 @@ static void update(void *ctx) {
 
 static void build(fw89_screen *s) {
 	struct viewfinder *v = fw89_screen_ctx(s);
-	fw89_title(s, fw89_tr("camera.name"));
+	bool recording = v->shown == RECORDING;
+	fw89_title(s, fw89_tr(v->shown_video ? "camera.video" : "camera.photo"));
 	if (v->shown == OPENING || v->shown == FAILED) {
 		fw89_empty(s, v->shown == OPENING ? FW89_ICON_FILE_IMAGE : FW89_ICON_WARNING,
 		        fw89_tr(labels[v->shown]), "");
@@ -145,37 +287,99 @@ static void build(fw89_screen *s) {
 		fw89_el root = fw89_panel(s, FW89_GAP_S);
 		fw89_el box = fw89_el_box(s, root, FW89_EL_CENTER | FW89_EL_FILL, FW89_GAP_S);
 		v->image = fw89_el_image(s, box, 0, v->display, W, H, W);
-		if (v->shown != READY)
-			fw89_el_text(s, box, FW89_EL_WRAP, FW89_TEXT_CAPTION, FW89_C_TEXT,
-			        v->shown == SAVED ? v->shown_path : fw89_tr(labels[v->shown]));
+		char line[PHOTO_PATH_SIZE + 32];
+		const char *text = NULL;
+		enum fw89_color color = FW89_C_TEXT;
+		if (recording) {
+			snprintf(line, sizeof(line), "\xe2\x97\x8f %u:%02u%s%s", (unsigned)(v->shown_s / 60),
+			        (unsigned)(v->shown_s % 60), v->shown_mute ? "  " : "",
+			        v->shown_mute ? fw89_tr("camera.no_sound") : "");
+			text = line;
+			color = FW89_C_DANGER;
+		} else if (v->shown == SAVED && v->shown_notice) {
+			snprintf(line, sizeof(line), "%s: %s", fw89_tr(notices[v->shown_notice]),
+			        v->shown_path);
+			text = line;
+		} else if (v->shown == SAVED) {
+			text = v->shown_path;
+		} else if (v->shown == SAVE_FAILED && v->shown_notice) {
+			text = fw89_tr(notices[v->shown_notice]);
+		} else if (v->shown != READY) {
+			text = fw89_tr(labels[v->shown]);
+		} else if (v->shown_video) {
+			text = fw89_tr("camera.ready_video");
+		}
+		if (text)
+			fw89_el_text(s, box, FW89_EL_WRAP, FW89_TEXT_CAPTION, color, text);
 	}
-	bool ready = can_shoot(v->shown);
-	fw89_softkeys(s, v->shown == SAVING ? NULL : fw89_tr("camera.settings"),
-	        ready ? FW89_ICON_CIRCLE : FW89_ICON_NONE, fw89_tr("ui.back"));
+	bool ready = idle(v->shown);
+	fw89_softkeys(s, v->shown == SAVING || recording ? NULL : fw89_tr("camera.settings"),
+	        recording ? FW89_ICON_CHECK_CIRCLE : ready ? FW89_ICON_CIRCLE : FW89_ICON_NONE,
+	        fw89_tr(recording ? "camera.stop" : "ui.back"));
 }
 
 static bool key(fw89_screen *s, const struct fw89_key *k) {
 	struct viewfinder *v = fw89_screen_ctx(s);
-	if (k->role == FW89_ROLE_SOFT_LEFT) {
-		if (k->type == FW89_KEY_PRESS && v->shown != SAVING)
-			camera_prefs_push(fw89_screen_app(s), v->settings);
-		return true;
+	if (k->type != FW89_KEY_PRESS)
+		return k->role == FW89_ROLE_SOFT_LEFT || k->role == FW89_ROLE_CAMERA ||
+		       k->role == FW89_ROLE_CENTER || k->role == FW89_ROLE_LEFT ||
+		       k->role == FW89_ROLE_RIGHT || (v->shown == RECORDING && k->role == FW89_ROLE_SOFT_RIGHT);
+	pthread_mutex_lock(&v->lock);
+	bool handled = true, rebuild = false;
+	bool can = idle(v->shown) && idle(v->state);
+	switch (k->role) {
+		case FW89_ROLE_SOFT_LEFT:
+			if (v->shown != SAVING && v->shown != RECORDING && v->state != RECORDING &&
+			        !v->record) {
+				pthread_mutex_unlock(&v->lock);
+				camera_prefs_push(fw89_screen_app(s), v->settings);
+				return true;
+			}
+			break;
+		case FW89_ROLE_LEFT:
+		case FW89_ROLE_RIGHT:
+			/* Photo and video: the joystick switches, kept for the next start. */
+			if (can || v->state == FAILED) {
+				v->video = !v->video;
+				camera_prefs_set_video(v->settings, v->video);
+				if (v->state != FAILED)
+					v->state = READY;
+				v->notice = NOTICE_NONE;
+				v->path[0] = '\0';
+				rebuild = true;
+			}
+			break;
+		case FW89_ROLE_SOFT_RIGHT:
+			if (v->state == RECORDING)
+				v->finish = true;
+			else
+				handled = false;
+			break;
+		case FW89_ROLE_CAMERA:
+		case FW89_ROLE_CENTER:
+			if (v->state == RECORDING) {
+				v->finish = true;
+			} else if (can) {
+				struct fw89_status status;
+				fw89_status_get(&status);
+				camera_prefs_get(v->settings, &v->shot);
+				v->card = status.card == FW89_CARD_MOUNTED;
+				if (v->video) {
+					v->record = true;
+					v->halt = NOTICE_NONE;
+				} else {
+					v->state = SAVING;
+					v->shutter = true;
+				}
+			}
+			break;
+		default:
+			handled = false;
 	}
-	if (k->role != FW89_ROLE_CAMERA && k->role != FW89_ROLE_CENTER)
-		return false;
-	if (k->type == FW89_KEY_PRESS) {
-		struct fw89_status status;
-		fw89_status_get(&status);
-		pthread_mutex_lock(&v->lock);
-		if (can_shoot(v->shown) && can_shoot(v->state)) {
-			v->state = SAVING;
-			v->shutter = true;
-			camera_prefs_get(v->settings, &v->shot);
-			v->card = status.card == FW89_CARD_MOUNTED;
-		}
-		pthread_mutex_unlock(&v->lock);
-	}
-	return true;
+	pthread_mutex_unlock(&v->lock);
+	if (rebuild)
+		update(v);
+	return handled;
 }
 
 static void start(fw89_app *app) {
@@ -183,7 +387,8 @@ static void start(fw89_app *app) {
 	if (v->started)
 		return;
 	v->shown = v->state = OPENING;
-	v->stop = v->shutter = v->fresh = false;
+	v->stop = v->shutter = v->fresh = v->record = v->finish = false;
+	v->halt = NOTICE_NONE;
 	v->timer = fw89_timer_start(app, 80, true, update, v);
 	pthread_attr_t attr;
 	pthread_attr_init(&attr);
@@ -207,7 +412,8 @@ static void pause_camera(fw89_app *app) {
 		pthread_mutex_lock(&v->lock);
 		v->stop = true;
 		pthread_mutex_unlock(&v->lock);
-		/* Without it the join waits for the frame in progress, long in the dark (245 ms). */
+		/* Without it the join waits for the frame in progress, long in the dark (245 ms). A
+		   recording ends with the pictures it has, complete. */
 		fw89_camera_abort();
 		pthread_join(v->worker, NULL);
 		v->started = false;
@@ -221,6 +427,9 @@ static int create(fw89_app *app) {
 		return -ENOMEM;
 	pthread_mutex_init(&v->lock, NULL);
 	v->settings = camera_prefs_open();
+	struct camera_prefs p;
+	camera_prefs_get(v->settings, &p);
+	v->video = v->shown_video = p.video;
 	fw89_app_set_data(app, v);
 	v->screen = fw89_screen_push(app, &screen, v);
 	if (!v->screen) {

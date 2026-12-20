@@ -127,6 +127,14 @@ license = "BSD-3-Clause"
 files = ["third_party/simplewebp/LICENSE"]
 
 [[component]]
+row = "minih264e"
+name = "minih264e"
+license = "CC0-1.0"
+files = ["third_party/minih264/LICENSE"]
+notice = false
+why = "CC0-1.0: no conditions"
+
+[[component]]
 row = "FFmpeg (libavformat, libavcodec, libavutil)"
 package = "ffmpeg"
 name = "FFmpeg"
@@ -187,6 +195,12 @@ row = "PacketVideo AAC decoder (AOSP/OpenCORE `aacdec`)"
 name = "PacketVideo AAC"
 license = "Apache-2.0"
 files = ["third_party/codecs/pvaac/LICENSE"]
+
+[[component]]
+row = "PacketVideo MPEG-4 / H.263 encoder (AOSP `m4v_h263/enc`)"
+name = "PacketVideo MPEG-4 encoder"
+license = "Apache-2.0"
+files = ["third_party/codecs/pvm4venc/LICENSE"]
 
 [[component]]
 row = "opencore-amr"
