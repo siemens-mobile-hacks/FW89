@@ -1677,31 +1677,45 @@ static void test_service(void) {
 	}
 }
 
-/* The capture ring: a late read is put back at its successor's time, a lost block stays a gap. */
+/* The capture ring's clock: late reads leave no steps, lost blocks do. */
 static void test_capture(void) {
-	struct audiod_capture *c = audiod_capture_create(8000, 4);
+	struct audiod_capture *c = audiod_capture_create(8000, 64);
 	int16_t pcm[160] = {0}, out[160];
 	uint64_t t;
-	audiod_capture_put(c, pcm, 160, 20000);
-	assert(audiod_capture_read(c, out, 160, &t, 0) == 0); /* held for the next block */
-	audiod_capture_put(c, pcm, 160, 60000);               /* read 20 ms late */
-	audiod_capture_put(c, pcm, 160, 60500);               /* its successor, on time */
-	assert(audiod_capture_read(c, out, 160, &t, 0) == 160 && t == 20000);
-	assert(audiod_capture_read(c, out, 160, &t, 0) == 160 && t == 40500);
-	audiod_capture_put(c, pcm, 160, 100500); /* one block lost */
-	audiod_capture_put(c, pcm, 160, 120500);
-	assert(audiod_capture_read(c, out, 160, &t, 0) == 160 && t == 60500);
-	assert(audiod_capture_read(c, out, 160, &t, 0) == 160 && t == 100500);
-	assert(audiod_capture_read(c, out, 160, &t, 0) == 0);
-	audiod_capture_end(c, 0);
-	assert(audiod_capture_read(c, out, 160, &t, 0) == 160 && t == 120500);
-	assert(audiod_capture_read(c, out, 160, &t, 0) == -EPIPE);
-	/* A full ring drops and counts the newest. */
+	/* Reads 0-20 ms late (a 10 ms tick), one 35 ms late: every step is 20 ms. */
+	static const unsigned late[12] = {3, 12, 19, 5, 35, 0, 14, 8, 20, 2, 11, 6};
+	for (unsigned i = 0; i < 12; i++)
+		audiod_capture_put(c, pcm, 160, 20000u * (i + 1) + late[i] * 1000u);
+	for (unsigned i = 0; i < 12; i++) {
+		assert(audiod_capture_read(c, out, 160, &t, 0) == 160);
+		assert(t <= 20000u * (i + 1) + late[i] * 1000u && t == 20000u * (i + 1) + 3000u * (i < 5));
+	}
 	audiod_capture_unref(c);
+	/* A block lost before the ring: once the window has passed, the times step by its length. */
+	c = audiod_capture_create(8000, 64);
+	for (unsigned i = 0; i < 30; i++)
+		audiod_capture_put(c, pcm, 160, 20000u * (i + 1 + (i >= 10)) + 4000u);
+	uint64_t prev = 0;
+	unsigned steps = 0;
+	for (unsigned i = 0; i < 30; i++) {
+		assert(audiod_capture_read(c, out, 160, &t, 0) == 160);
+		if (prev && t - prev != 20000)
+			steps++, assert(t - prev == 40000 && i == 17);
+		prev = t;
+	}
+	assert(steps == 1 && t == 31u * 20000u + 4000u);
+	audiod_capture_end(c, 0);
+	assert(audiod_capture_read(c, out, 160, &t, 0) == -EPIPE);
+	audiod_capture_unref(c);
+	/* A full ring drops the newest, and the next block is placed after them. */
 	c = audiod_capture_create(8000, 2);
 	for (unsigned i = 0; i < 4; i++)
 		audiod_capture_put(c, pcm, 160, 20000u * (i + 1));
 	assert(audiod_capture_dropped(c) == 2);
+	assert(audiod_capture_read(c, out, 160, &t, 0) == 160 && t == 20000);
+	assert(audiod_capture_read(c, out, 160, &t, 0) == 160 && t == 40000);
+	audiod_capture_put(c, pcm, 160, 100000);
+	assert(audiod_capture_read(c, out, 160, &t, 0) == 160 && t == 100000);
 	audiod_capture_unref(c);
 }
 

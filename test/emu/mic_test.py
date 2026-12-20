@@ -3,7 +3,10 @@
 """The microphone through audiod's capture (doc/audiod.md "Capture") on the emulated EL71 or E71:
 tools/emu/micfeed.py feeds a 1 kHz tone at -12 dBFS, `fw89 mic SECONDS` captures it. Passes when
 every 20 ms block arrived (no time step over 30 ms, none dropped), the pitch is 1 kHz, the level
-is the tone's, a play request meanwhile was refused (-EBUSY) and the stop ended the capture."""
+is the tone's, a play request meanwhile was refused (-EBUSY) and the stop ended the capture. A single
+late read is no gap (audiod's ring times it by its successor); `fw89 mic 4 stall` then loses
+blocks on purpose (a reader 300 ms behind a 4-block ring), which must show as dropped and as a
+gap."""
 import argparse
 import os
 import re
@@ -54,6 +57,9 @@ def main():
         if not uidemo.emu_ok('serial', a.name, '--send', f'fw89 mic {a.seconds}\r', '--expect',
                              r'mic: (PASS|FAIL)', '--timeout', 60 + 3 * a.seconds):
             raise ValueError('fw89 mic did not finish')
+        if not uidemo.emu_ok('serial', a.name, '--send', 'fw89 mic 4 stall\r', '--expect',
+                             r'mic: (PASS|FAIL)', '--timeout', 60):
+            raise ValueError('fw89 mic stall did not finish')
         text = log.read_text(errors='replace')
     finally:
         uidemo.emu_ok('stop', a.name)
@@ -62,11 +68,14 @@ def main():
     lines = [l.strip() for l in text.splitlines() if l.startswith('mic: ')]
     for line in lines:
         print(line)
-    m = next((re.search(r'(\d+) blocks over (\d+) ms, gaps (\d+) \(max (\d+) ms\), dropped (\d+),'
-                        r' peak (\d+), rms (\d+), (\d+) Hz', l) for l in lines if 'blocks' in l),
-             None)
-    if not m or 'mic: PASS' not in lines:
+    runs = [re.search(r'(\d+) blocks over (\d+) ms, gaps (\d+) \(max (\d+) ms\), dropped (\d+),'
+                      r' peak (\d+), rms (\d+), (\d+) Hz', l) for l in lines if 'blocks' in l]
+    if len(runs) != 2 or not all(runs) or lines.count('mic: PASS') != 2:
         raise ValueError('capture failed')
+    m, stalled = runs
+    _, _, gaps, max_gap, dropped = map(int, stalled.groups()[:5])
+    if not dropped or not gaps or max_gap < 40:
+        raise ValueError(f'stall: {dropped} dropped, {gaps} gaps (max {max_gap} ms): loss unseen')
     blocks, span, gaps, _, dropped, _, rms, hz = map(int, m.groups())
     if blocks != a.seconds * 50 or gaps or dropped:
         raise ValueError(f'{blocks} blocks, {gaps} gaps, {dropped} dropped: not continuous')
