@@ -43,6 +43,19 @@ static uint64_t now_ns(void) {
 	return (uint64_t)t.tv_sec * 1000000000 + t.tv_nsec;
 }
 
+/*
+ * A DSP that hangs while the route opens fails the start with a timeout, and the manager restarts
+ * it (D123). Without a second try the player would pause the track, and a video's sound would stay
+ * off for the rest of the file. The start runs again once when the DSP is up, restarted if it had
+ * to be.
+ */
+static bool start_again(int err) {
+	if ((err != -ETIMEDOUT && err != -EIO) || dsp_wake() < 0)
+		return false;
+	printf("audiod: output start failed %d, again\n", err);
+	return true;
+}
+
 static int o_start(void *ctx, unsigned int rate, unsigned int output, unsigned int step) {
 	struct dsp_pcm_config c = {
 	        .rate = rate,
@@ -64,6 +77,8 @@ static int o_start(void *ctx, unsigned int rate, unsigned int output, unsigned i
 		return -EINVAL;
 	}
 	int err = dsp_pcm_start(&c);
+	if (err && start_again(err))
+		err = dsp_pcm_start(&c);
 	if (err)
 		cpu_request(CPU_CLIENT_AUDIO, CPU_LEVEL_6M5);
 	return err;

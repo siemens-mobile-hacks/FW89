@@ -4530,6 +4530,9 @@ until the next start (host probe of `platform/dsp/manager.c` at d0a35062).
   (`dsp_codecs_sync()`; FLAC is loaded again then, not in the recovery, so no codec command runs
   during it). The PCM player sets itself up again in the writer's thread: ring empty, route
   closed and opened (the DSP's graph went with the restart), the next blocks prime and start it.
+  An output start whose route request timed out on the hung DSP is started again once after the
+  restart (audiod's `out_dsp.c`, 2026-12-20). Before that change, the track was paused, and a
+  video played on silent.
   A writer that waits a second for a block request pings the DSP (`dsp_check()`), which marks and
   restarts a hung one, so playback that sends no commands is noticed too. MP3's direct output
   answers -EIO (its FIFO is gone) and audiod goes on through the ring from the same position;
