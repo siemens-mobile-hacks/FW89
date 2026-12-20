@@ -220,3 +220,44 @@ Receive calibration, as the bsp applies it:
 2. MODU_INIT's I/Q offsets: answered (facts 40–43: EELITE 65). Open in them: what UNK8 and IQ_SETUP do in the DSP, and which callback A0BADABA is (no static caller: it is reached through a table).
 3. Whether the stock compares the OTP's IMEI with the bootcore and EEPROM copies (fact 9).
 4. The SIM supply voltage (1.8/3 V class selection) and its PMIC register.
+
+### MODU_INIT constants by transmitter, 2026-12-20
+
+Fact 41 describes EL71 v45. The sixth and ninth parameters are
+immediate constants in the stock MODU_INIT writer, independent of
+EELITE 65 and the selected band. The two addresses below load the
+values stored at command offsets +12 and +18 respectively.
+
+| Model | Sixth parameter | Ninth parameter |
+| --- | --- | --- |
+| EL71 v45 | 21 at A0A74D26 | 8 at A0A74D36 |
+| E71 v45 | 24 at A0A6AF7A | 10 at A0A6AF8A |
+| S75 v40 | 21 at A0A5AEBE | 10 at A0A5AECE |
+| S75 v47 | 21 at A0A5ABE2 | 10 at A0A5ABF2 |
+| S75 v52 | 21 at A0A5B7E6 | 10 at A0A5B7F6 |
+| S68 v52 | 21 at A0B58E22 | 10 at A0B58E32 |
+
+Select both values with the transmitter layout at startup and on
+rearm. S68 uses EL71 window events but its own ninth parameter.
+The eighth parameter remains the last word of EELITE 65.
+
+### E71 access timing comparison
+
+DCS 512, BSIC 47, OsmoBTS-TRX, the same stock E71 v45 donor and
+pmb887x-emu dd0ab6e4fe. TRXD arrival times are signed units of
+1/256 symbol. Each run used the same E71 TPU events, including
+CODON at 0x0FE4. The FW89 rows both include the corrected eight-bit
+RACH layout from [DSP fact 17](gsm-l1-dsp.md).
+
+| E71 run | Access bursts | Arrival time | Outcome |
+| --- | ---: | ---: | --- |
+| Stock v45 | 1 | −128 | Registered, AT+CREG? returned 0,1 |
+| FW89 with EL71 parameters | 19 | −832 | No grant despite valid access bytes and BSIC |
+| FW89 with E71 parameters | 5 | −64 | Registered, full-rate call, normal release, GPRS attach |
+
+The two parameter changes together moved the access burst by three
+symbols. The traces do not isolate the effect of the ninth parameter.
+No extra offset was added for the remaining quarter-symbol difference.
+The corrected E71 call reached MNCC CONNECT ACK, returned to idle
+with cause 16 and reported zero bad traffic blocks. This comparison
+tests the virtual air interface, not a physical RF path.

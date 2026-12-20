@@ -534,3 +534,18 @@ python3 third_party/siegsm/test/emu/gsmnet_call.py --no-build --name gsm-next-ca
   handset for Activate PDP Context Accept before dialling. EL71 saw
   the accept. S75 did not. Its phone log showed registration, but
   the MSC query found no S75 record. No call was placed.
+
+### BSIC 47, 2026-12-20
+
+Isolated OsmoBTS-TRX on DCS 512, pmb887x-emu dd0ab6e4fe, EL71
+debug, outgoing full-rate call to the local MNCC answering endpoint.
+The SCTP services ran in a User-Mode Linux guest with trxmux exposed
+on the local loopback link. In one run the BTS stopped at FN 3972
+(264788 us behind) just after the handset sent CONNECT ACK. In a
+repeat with no concurrent builds, the MSC confirmed connection, but
+the BTS stopped at FN 4036 (300580 us behind). The last good FACCH
+was at FN 4002 and the first failed SACCH at FN 4068. The phone later
+attached to GPRS after the BTS restarted. A separate EL71 run cleared
+normally and returned to idle but had three bad blocks, including
+SACCH FN 4276. No clock shutdown during that call was established.
+E71 on the same cell passed the complete call with zero bad blocks.
