@@ -231,6 +231,17 @@ constants are certain; the meaning of the unnamed parameter fields is marked as 
 - **Storage.** CamAE_Video_Initialise checks the target folder on the card
   (`CAM_AE_STORAGE_MEDIUM_MMC`, `A0854AA4`) through CamAE_Video_CheckPath (`A067B9B4`), which
   creates it when missing.
+- **Where photos and videos go (2026-12-19, read only).** The stock has one choice for both, a
+  storage medium, not a folder. The medium names are the strings `CAM_AE_STORAGE_MEDIUM_MMC` and
+  `CAM_AE_STORAGE_MEDIUM_FFS` (`A087935C`, `A0879376`); the medium table at `A0854832` has 3-byte
+  entries, medium 0 the phone's FFS and 1 the card. `A067B148` probes each medium's availability
+  into the byte array at `A8E376C0`. `A067B0E4` gives the medium in use: the saved choice (byte
+  `+0x143` of the settings block at `A8E37548`) when the extended camera state is set and that
+  medium is available, else the first available one, 3 for none; the initialiser `A05C81D4` sets
+  the current medium (`A8E376C8`) to 3. The folders themselves are fixed, from the well-known
+  folder table around `A083263E` (`0:\Pictures`, `0:\Videos`, the same names on the card). FW89's
+  Camera has one *Save location* for photos and videos alike, a folder rather than a medium
+  (D140, amended 2026-12-19).
 - **Format 4.** Its byte layout is still unknown: the CIF's consumer of format-4 frames in the
   recording path (`camdrv_start_recording`, `A051AD98`, and the frame callback it installs) was not
   traced to its reader. FW89 records from format 2 instead (D140): MPEG-4 Part 2 at 176 × 144

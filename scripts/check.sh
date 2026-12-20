@@ -275,6 +275,9 @@ emu_tests() {
 	emu_test organizer 'el71 s75' '^(ui-bench|FAIL|PASS)' test/emu/uidemo.py --no-build --walk test/emu/organizer.walk
 	emu_test camera el71 '^(ui-bench|FAIL|PASS)' test/emu/uidemo.py --no-build --walk test/emu/camera.walk
 	emu_test camera-bridge s75 '^(ui-bench|FAIL|PASS)' test/emu/uidemo.py --no-build --walk test/emu/camera-bridge.walk
+	# The folder picker: Settings → Storage → Screenshots, a new folder on the phone chosen, and a
+	# screenshot (the switcher's *) that must land in it (fw89 card tree)
+	emu_test folder-pick 'el71 s75' '^(ui-bench|FAIL|PASS)' test/emu/uidemo.py --no-build --walk test/ui/folder-pick.walk
 	emu_test terminal 'el71 s75 s68' '^(ui-bench|FAIL|PASS)' \
 		test/emu/uidemo.py --no-build --walk test/ui/terminal.walk
 	# T4.4 SVC: NuttX's own SVCs (context switches) work, a foreign "svc #0x8001" panics in

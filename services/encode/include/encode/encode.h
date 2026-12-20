@@ -1,7 +1,8 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * FW89's picture and recording encoders (D138, D140): baseline JPEG, 24-bit BMP, MPEG-4 Part 2
- * Simple Profile, H.264 Constrained Baseline and fragmented MP4. No allocation, no static
+ * Simple Profile, H.264 Constrained Baseline, IMA ADPCM, fragmented MP4 and AVI. No allocation,
+ * no static
  * state: the caller supplies the work memory (enc_m4v_init alone uses a static pointer while it
  * runs, so two of them must not run at once). Pictures come from a source that hands out row
  * pairs, such as the camera's frames (platform/camera.h).
@@ -150,29 +151,132 @@ int enc_mp4_audio(struct enc_mp4 *m, const void *data, size_t n, uint32_t durati
 /* Writes the samples held as one moof + mdat (also at the end of a recording). */
 int enc_mp4_flush(struct enc_mp4 *m);
 
+/* --- IMA ADPCM ------------------------------------------------------------------------------ */
+
+/* Mono blocks of WAVE_FORMAT_IMA_ADPCM (0x0011, "DVI ADPCM"): a 4-byte header (the first
+   sample and the step index) and 504 more samples as 4-bit codes, 4:1. */
+#define ENC_IMA_BLOCK         256
+#define ENC_IMA_BLOCK_SAMPLES 505
+
+struct enc_ima {
+	int index; /* the step index, carried from block to block */
+};
+
+/* Codes ENC_IMA_BLOCK_SAMPLES samples into out (ENC_IMA_BLOCK bytes). */
+void enc_ima_block(struct enc_ima *s, const int16_t *pcm, uint8_t *out);
+
+/* --- AVI ------------------------------------------------------------------------------------ */
+
+/*
+ * An AVI writer for recordings (D140, amended 2026-12-19): Motion JPEG video (MJPG, every frame
+ * a baseline JPEG) and optionally IMA ADPCM sound, at a constant frame rate. OpenDML (AVI 2.0)
+ * indexes: a super index (indx) per stream in the header, and a standard index chunk (ix00,
+ * ix01) at the start of each segment of up to ENC_AVI_SEGMENT_FRAMES frames or ENC_AVI_IX
+ * chunks, reserved at its full size; RIFF AVIX extensions past ENC_AVI_RIFF_MAX, so a file can
+ * pass 1 GiB. No idx1. The chunks go out through a buffer; at every sync point the buffer is
+ * written, then the open segments' new index entries, the header's sizes and counts are
+ * rewritten in place, so a file cut short plays, indexed, up to its last sync point.
+ *
+ * Variable frame rate: each picture comes with its duration and goes into the frame slot of its
+ * start time (rounded) at the constant rate, so it is shown within half a frame of its time;
+ * empty 00dc chunks (repeat the last picture) fill the slots up to its end's. A picture whose
+ * start and end round to the same slot (shown for less than about half a frame) is dropped.
+ */
+#define ENC_AVI_SUPER          512  /* super index entries a stream: segments */
+#define ENC_AVI_IX             1024 /* index entries a stream held in RAM */
+#define ENC_AVI_SEGMENT_FRAMES 900  /* an index chunk at least every minute at 15 frames/s */
+#define ENC_AVI_RIFF_MAX       (1000u * 1024u * 1024u)
+#define ENC_AVI_FILE_MAX       (4000ull * 1024u * 1024u) /* FAT's 4 GiB, less a margin */
+
+/* Rewrites n bytes at offset (the header); a negative errno stops the writer. */
+typedef int (*enc_pwrite_fn)(void *ctx, const void *data, size_t n, uint64_t offset);
+
+struct enc_avi_config {
+	uint16_t width, height;
+	uint16_t fps;      /* the constant rate */
+	unsigned rate;     /* sound: IMA ADPCM mono at this rate; 0 for none */
+	uint32_t riff_max; /* 0: ENC_AVI_RIFF_MAX (tests use less) */
+};
+
+struct enc_avi_index {
+	bool open;
+	uint32_t n, synced; /* entries; of them in the file */
+	uint64_t at, base;  /* the index chunk; the offsets' base */
+	/* The chunks' data: offset from base, size (bit 31: not a key frame). */
+	uint32_t entry[ENC_AVI_IX][2];
+};
+
+struct enc_avi {
+	struct enc_avi_config c;
+	enc_write_fn write;
+	enc_pwrite_fn pwrite;
+	void *ctx;
+	uint8_t *buf;
+	size_t cap, used;
+	uint64_t pos;   /* of the next byte, buffered ones included */
+	uint64_t riff;  /* offset of the current RIFF chunk */
+	uint64_t movi;  /* offset of the current movi list */
+	uint64_t t;     /* the next picture's start, in ENC_MP4_VIDEO_TIMESCALE units */
+	uint32_t slots; /* video frames (pictures and empty chunks) written */
+	uint32_t first_riff_slots, blocks, pictures, dropped, syncs, max_chunk;
+	unsigned streams;
+	bool extended; /* in a RIFF AVIX */
+	struct enc_avi_index ix[2];
+	uint32_t supers[2];
+	uint32_t field[16]; /* offsets of the header's fields that change */
+	size_t header_len;
+	uint8_t header[2048 + 2 * 16 * ENC_AVI_SUPER];
+};
+
+/* Writes the header. buf (cap bytes, at least 64 KiB) holds the chunks between writes. */
+int enc_avi_begin(struct enc_avi *a, const struct enc_avi_config *c, enc_write_fn write,
+        enc_pwrite_fn pwrite, void *ctx, uint8_t *buf, size_t cap);
+/* A picture (one JPEG) lasting duration (ENC_MP4_VIDEO_TIMESCALE units). sync: a sync point
+   comes first (the pictures before it are in the file then). -EFBIG past ENC_AVI_FILE_MAX or
+   the super index's segments. */
+int enc_avi_video(struct enc_avi *a, const void *data, size_t n, uint32_t duration, bool sync);
+/* One ENC_IMA_BLOCK block of sound. */
+int enc_avi_audio(struct enc_avi *a, const void *data, size_t n);
+/* A sync point: the buffer written, the header up to date. */
+int enc_avi_sync(struct enc_avi *a);
+/* The empty slots up to the last picture's end, the last index chunks, a sync point. */
+int enc_avi_end(struct enc_avi *a);
+
 /* --- Recordings ----------------------------------------------------------------------------- */
 
 /*
- * A recording (D140): pictures through the MPEG-4 Part 2 encoder and sound through the caller's
- * AAC encoder, muxed into fragmented MP4 as they come, with each picture lasting until the next
- * one (a variable frame rate) and the sound lined up with the pictures by the times they were
- * captured. Times are any one microsecond clock. The first picture starts the recording: sound
- * from before it (less the sound codec's delay) is dropped, a gap in the sound (a lost block) is
- * filled with silence, and sound that overlaps what was already taken is cut, so the sound never
- * drifts from the pictures by more than ENC_REC_SLACK_US.
+ * A recording (D140): pictures and sound muxed as they come, with each picture lasting until the
+ * next one (a variable frame rate) and the sound lined up with the pictures by the times they
+ * were captured. Two formats:
+ *   ENC_REC_MP4: MPEG-4 Part 2 pictures and the caller's AAC encoder in fragmented MP4;
+ *   ENC_REC_AVI: Motion JPEG pictures (enc_jpeg, no Exif) and IMA ADPCM sound (enc_ima) in AVI
+ *                (enc_avi), at a constant fps with empty frames between the pictures.
+ * Times are any one microsecond clock. The first picture starts the recording: sound from before
+ * it (less the sound codec's delay) is dropped, a gap in the sound (a lost block) is filled with
+ * silence, and sound that overlaps what was already taken is cut, so the sound never drifts from
+ * the pictures by more than ENC_REC_SLACK_US. A key frame (MP4) or a sync point (AVI) at least
+ * every key_ms ends a fragment: the stats' fragments count up, and the caller syncs the file.
  */
 #define ENC_REC_SLACK_US 10000
 #define ENC_REC_AAC_FRAME 1024
 
+enum enc_rec_format {
+	ENC_REC_MP4,
+	ENC_REC_AVI,
+};
+
 struct enc_rec_config {
+	uint8_t format;         /* enum enc_rec_format */
 	uint16_t width, height; /* multiples of 16 */
-	uint16_t fps;           /* the target, for the MP4's header */
-	unsigned qp;            /* 1..31 */
-	unsigned key_ms;        /* a key frame at least this often */
-	/* Sound: rate 0 for none. aac codes ENC_REC_AAC_FRAME samples into out (cap bytes) and returns
-	   the access unit's length, 0 while it fills its delay, or a negative errno. delay: samples
-	   from the sound given to the codec to the decoder's output of it; that much sound before the
-	   first picture goes in, so a decoder plays it in time with the pictures. */
+	uint16_t fps;           /* MP4: the target, for the header; AVI: the constant rate */
+	unsigned qp;            /* MP4: 1..31 */
+	unsigned quality;       /* AVI: JPEG quality 1..100 */
+	unsigned key_ms;        /* a key frame or sync point at least this often */
+	/* Sound: rate 0 for none. MP4: aac codes ENC_REC_AAC_FRAME samples into out (cap bytes) and
+	   returns the access unit's length, 0 while it fills its delay, or a negative errno. delay:
+	   samples from the sound given to the codec to the decoder's output of it; that much sound
+	   before the first picture goes in, so a decoder plays it in time with the pictures. AVI:
+	   mono IMA ADPCM; the AAC fields are not used. */
 	unsigned rate, channels;
 	uint32_t audio_bitrate;
 	const uint8_t *audio_config;
@@ -181,11 +285,14 @@ struct enc_rec_config {
 	long (*aac)(void *ctx, const int16_t *pcm, uint8_t *out, size_t cap);
 	void *aac_ctx;
 	enc_write_fn write;
+	enc_pwrite_fn pwrite; /* AVI: rewrites the header */
 	void *ctx;
+	uint32_t riff_max; /* AVI: 0, or a smaller RIFF size for tests */
 };
 
 struct enc_rec_stats {
 	uint32_t pictures, keys, retries;
+	uint32_t dropped; /* AVI: pictures shown too briefly for a frame slot */
 	uint32_t sound_frames, silence, cut; /* AAC frames; samples filled in and cut */
 	uint64_t bytes;                      /* written so far */
 	uint32_t fragments;                  /* complete fragments written */
@@ -194,11 +301,11 @@ struct enc_rec_stats {
 
 struct enc_rec;
 
-/* Work memory for a recording of width x height with a fragment buffer of fragment bytes (at
-   least ENC_MP4_HEADER_MAX + 4096: the MP4 writer's, which holds the samples of one
-   fragment). */
-size_t enc_rec_work(unsigned width, unsigned height, size_t fragment);
-/* Writes the MP4's header. *out points into work. */
+/* Work memory for a recording of c's format and size with a fragment buffer of fragment bytes
+   (MP4: at least ENC_MP4_HEADER_MAX + 4096, the writer's, which holds the samples of one
+   fragment; AVI: at least 64 KiB, the chunks between writes). */
+size_t enc_rec_work(const struct enc_rec_config *c, size_t fragment);
+/* Writes the file's header. *out points into work. */
 int enc_rec_begin(struct enc_rec **out, const struct enc_rec_config *c, void *work, size_t size,
         size_t fragment);
 /* A picture captured at t_us. The previous picture goes into the file with its duration. */

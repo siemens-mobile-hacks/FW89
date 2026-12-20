@@ -1,0 +1,106 @@
+# External GSM in Microsandbox, 2026-12-19
+
+The restarted x86-64 krun guest (Linux 6.12.118) accepted SCTP sockets and a
+temporary TUNSETIFF interface. After `bash scripts/setup-gsmnet.sh`, the
+two-cell network brought up apn0 at 172.16.32.1/24. The SGSN process used
+`build/gsmnet-sgsn/osmo-sgsn` (1.13.2 with the LLC patch). The phones used
+the default emulator 902ba35e62 and disposable copies of the stock flashes.
+
+## S75 at the hot setting
+
+These comparisons used FW89 5d173a36 and SieGSM f899b04. Follow the
+[external RF setup](gsm-osmocom-comparison.md) with the packet service off,
+GSM900, ARFCN 30, a 23 dBm BSC limit (PCL 10) and M_0 at 3000 ohms (66 °C
+setting). The loopback capture was restarted with each private network.
+
+| Run | Observation |
+| --- | --- |
+| vm89-hot1 | Stock completed the exchange with 37 bursts. FW89 timed out. The BTS log contains seven clock-skew shutdowns across the two boots. |
+| vm89-hot2 | FW89 registered after RACHs at 3287, 9847 and 14804. Repeated location updates fail the strict sequence check. Four clock-skew shutdowns occurred. |
+| vm89-hot3 | On a fresh cell FW89 used one RACH at 14702. The comparison with hot1 stock passed for all 25 FW89 bursts, including TX commands, timing, ramp words and frame accounting. |
+
+For hot2, the three SABMs decoded at 3352, 9931 and 14878 agree with the
+first four-burst groups after the respective access attempts. In the final
+attempt the subsequent RF groups began at 14980, 15031, 15133, 15153 and
+15184. The group at 15153 falls in the SACCH slot (FN modulo 102 equals 57)
+and has no corresponding BTS decode. These observations cannot identify
+the payload of frames 10390–10393 in the earlier osmo-s75-23 failure.
+
+Extract the vm89 archive into a fresh checkout for replay. The hot3 stock
+files duplicate the hot1 reference. The second command should still fail.
+
+```sh
+python3 test/emu/gsm_rf_test.py --replay --osmocom tmp/cell.pcap --board s75 --name vm89-hot3 --arfcn 30 --pcl 10 --ohm 3000
+python3 test/emu/gsm_rf_test.py --replay --osmocom tmp/cell.pcap --board s75 --name osmo-s75-23 --arfcn 30 --pcl 10 --ohm 3000
+```
+
+No FW89 uplink SACCH report decoded in hot3. Stock reported an invalid
+RXLEV of 51. FW89 held R2 at 0x15 for demodulation and 0x2d for monitors.
+Stock used 0x12, 0x14 and 0x15 for demodulation and 0x14 and 0x15 for
+monitors. This run cannot establish closed-loop power tracking, AGC
+response to fades or physical output power.
+
+## Initial measurement report
+
+In the earlier fw-retry EL71 serial log, the initial traffic SACCH request
+comes between DM release and establishment. At this point l1_queue_data
+rejects the request because the dedicated channel is inactive.
+Establishment also clears both queues. The capture contains zero uplink
+blocks at FN 4406 and 4510. The first usable report is at 4614.
+
+SieGSM 424f5ba queues the initial measurement after establishment and cipher
+setup. The host regression exercises the real Layer 23 and LAPDm queue for
+fixed and hopping traffic channels and SDCCH. It failed on the original
+request order. All 50 host tests passed with the change.
+
+The live test used 5d173a36 debug build objects. Relinking the original
+objects reproduced both cached ELFs and both images byte for byte. The test
+images replace only the patched gsm48_rr.c object and set the modified
+image flag. In gsm-vm-pair both phones sent well-formed initial SDCCH
+reports, on ARFCN 512 at 2199 and 517 at 3015. Both reports carry PCL 7,
+TA 0 and the invalid-measurement bit. These are initial reports before
+samples exist. Exclude them from receiver calibration.
+
+The [clock-skew report](../emu-gaps/2026-12-16-gsm-trx-clock-skew.md)
+records both call failures. Neither test verified uplink SACCH/F startup
+or sustained speech. The one-second Layer 23 reporting timer is unchanged.
+
+## Packet service
+
+The one-cell packet tests used DCS 1800 with the original GPRS templates,
+GSMTAP and `--no-gprs-ciphering`. On stock EL71, AT+CGACT=1,1 returned OK,
+CGATT returned 1, CGREG returned 0,1 and CGPADDR returned 172.16.32.2.
+On baseline FW89 S75 a separate network issued PDP Accept and the phone
+reported fw89tun0 at 172.16.32.2/30 RUNNING. The HTTP harness was interrupted
+after the command was accepted. A second S75 boot timed out before PDP
+activation. The patched S75 also received PDP Accept during the pair run.
+
+In the SMS run, EL71 registered and S75 received PDP Accept. S75 did not
+complete circuit-switched registration within the test window. No SMS
+was sent. Each cell logged 17 clock-skew shutdowns.
+
+In vm89-data3 the patched EL71 booted with the emulator default ESN and
+a virtual test SIM. It received PDP Accept and reported fw89tun0 RUNNING
+at 172.16.32.2/30. A local HTTP server bound to apn0 on 172.16.32.1:18098
+served a 77-byte page. After repeated SYN and SYN-ACK packets the server
+logged GET / HTTP/1.1 from 172.16.32.2 with status 200. The phone logged
+`browser: loaded http://172.16.32.1:18098/ status=200 bytes=77 links=0`.
+This verifies bidirectional local IP through the external GGSN. Internet
+routing, HTTPS and S75 HTTP were not verified.
+
+## Patched S75 repeat
+
+The patched S75 used the same M_0 setting, carrier, power limit and hot1
+stock capture. All kept regions were byte-identical to the stock base.
+The baseline flash had an ESN sidecar and the patched flash used the
+emulator default. Acquisition gain varied across boots of each image.
+
+* vm89-hot4 completed after multiple location updates. The strict check
+  rejected the sequence. All 119 bursts matched at least one stock TX
+  template in a separate programming-only comparison.
+* vm89-hot5 timed out before the required accepted update and DISC.
+* vm89-hot6 passed the strict comparison. All 29 bursts matched the
+  applicable stock TX templates and frame accounting. The BTS decoded
+  RACH at 14297 and an initial SDCCH SACCH report at 14439 with PCL 10
+  and RXLEV 0 marked invalid. Demodulation held R2 at 0x14 and monitors
+  used 0x2d. The replay uses the hot3 command above with --name vm89-hot6.

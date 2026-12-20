@@ -64,6 +64,16 @@ int fw89_fs_open(const char *path, bool (*valid)(const char *tmp, void *ctx), vo
    half the total is free, whatever the volume holds (screenshots of free space). */
 bool fw89_fs_space(const char *dir, uint64_t *avail, uint64_t *total, uint64_t *unit);
 
+/* Where screenshots go (Settings → Storage → Screenshot location; SDK 0.55): the folder chosen
+   with fw89_screenshot_folder_set while it is a folder, else "Screenshots" on the card while it
+   is in, else on the phone (/data). Returns 1 for the chosen folder, 0 for the default, -1 for
+   the default because the chosen folder is missing (card out, folder deleted). */
+int fw89_screenshot_folder(char *buf, size_t len);
+/* The folder chosen, "" for the default (whether it is there or not). */
+void fw89_screenshot_folder_chosen(char *buf, size_t len);
+/* path: a folder, or NULL or "" for the default. 0, or the error of the save. */
+int fw89_screenshot_folder_set(const char *path);
+
 /* Path strings (lib/path): pure string work, no file system access. */
 /* Joins base and rel into dst and normalises the result ("." and ".." resolved). */
 int fw89_path_join(char *dst, size_t cap, const char *base, const char *rel);

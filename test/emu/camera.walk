@@ -1,7 +1,9 @@
 # SPDX-License-Identifier: MIT
 # The emulator has no CIF (doc/emu-gaps/2026-12-19-camera-cif.md): the viewfinder fails to open,
 # and the walk covers entry, exit, reopening and Settings, whose choice survives the reopen, and the
-# Photo/Video switch (the joystick), which is kept for the next start.
+# Photo/Video switch (the joystick), which is kept for the next start. The video format
+# becomes Motion JPEG (AVI) and the save location a new folder on the phone, made in the folder
+# picker (/data/Pictures isn't there yet, so it opens at /data).
 cfg noanim=1 hold=1 clock=14:41 date=2026-12-06 lang=en theme=dark
 status batt=76 card=0 play=none charging=0 locked=0
 expect home
@@ -39,6 +41,28 @@ key down
 key center
 expect camera/settings
 shot settings-video
+key down
+key center
+expect camera/choice
+shot video-format
+key down
+key center                      # Motion JPEG (AVI)
+expect camera/settings
+shot settings-avi
+key down
+key center
+expect camera/folder-pick
+shot location
+key down                        # New folder
+key center
+expect camera/editor
+key 2                           # "A"
+key center
+expect camera/folder-pick+toast
+shot location-new
+key soft_left                   # Select
+expect camera/settings
+shot settings-location
 key soft_right
 expect camera/viewfinder
 key soft_right

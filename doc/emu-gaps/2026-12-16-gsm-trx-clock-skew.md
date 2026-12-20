@@ -252,3 +252,26 @@ OsmoBTS at FN 2275. The first maps to FN 2055, where OsmoBTS logged
 a clock indication 299619 µs late and shut down. Both bursts matched
 the expected stock timing and ramp. See the
 [external comparison](../research/gsm-osmocom-comparison.md).
+
+## Microsandbox repeat with SCTP and TUN
+
+In the restarted krun guest, the [hot S75 comparison and patched debug
+runs](../research/gsm-microsandbox.md) used the same default emulator.
+Both phones registered in the two-cell call test. EL71 dialled 1001 and
+ended with cause 16 before S75 reported an incoming call. The BTS logs
+contain 18 and 8 clock-skew shutdowns. The independent EL71 test ended
+with cause 18. Its BTS recorded five clock-skew shutdowns. GSMTAP shows
+downlink SACCH/F orders starting at FN 3262 but no uplink SACCH/F. The
+phone never logged a traffic-channel assignment. No assignment completion
+was logged at the MSC. The shutdown counts cover whole runs and do not
+establish the cause of either call failure.
+
+Run the tests sequentially on the external network with the two debug
+images and the patched SGSN first on PATH. Save build/gsmnet/logs before
+starting the next command.
+
+```sh
+python3 third_party/siegsm/test/emu/gsmnet_pair.py --no-build --name gsm-vm-pair --trace-meas
+python3 third_party/siegsm/test/emu/gsmnet_call.py --no-build --name gsm-vm-call
+python3 third_party/siegsm/test/emu/gsmnet_sms.py --no-build --name gsm-vm-sms --trace-meas
+```

@@ -3,9 +3,12 @@
  * enc_rec (services/encode, D140) on the host: a recording whose pictures turn white and whose
  * sound beeps at the same capture times (the events), with an irregular frame rate, sound blocks
  * timestamped late by up to 4 ms, one lost block and sound that starts before the first picture,
- * coded with the real AAC encoder. check_rec.py decodes it with FFmpeg.
+ * coded with the real AAC encoder (MP4) or as MJPEG and IMA ADPCM (AVI). check_rec.py decodes it
+ * with FFmpeg.
  *
- *   recmux OUT.mp4 WIDTH HEIGHT SECONDS DELAY
+ *   recmux OUT.mp4|OUT.avi WIDTH HEIGHT SECONDS DELAY [RIFF_MAX]
+ *
+ * RIFF_MAX: an AVI's RIFF size, smaller than 1000 MiB to test RIFF AVIX extensions.
  */
 #include <errno.h>
 #include <math.h>
@@ -43,6 +46,12 @@ static int write_file(void *ctx, const void *data, size_t n) {
 	return fwrite(data, 1, n, ctx) == n ? 0 : -EIO;
 }
 
+static int rewrite_file(void *ctx, const void *data, size_t n, uint64_t offset) {
+	FILE *f = ctx;
+	int ret = fseek(f, (long)offset, SEEK_SET) || fwrite(data, 1, n, f) != n ? -EIO : 0;
+	return fseek(f, 0, SEEK_END) ? -EIO : ret;
+}
+
 static long aac(void *ctx, const int16_t *pcm, uint8_t *out, size_t cap) {
 	return aacenc_frame(ctx, pcm, out, cap);
 }
@@ -58,21 +67,24 @@ static int16_t sample(uint64_t t_us, unsigned *seed) {
 }
 
 int main(int argc, char **argv) {
-	if (argc != 6) {
-		fprintf(stderr, "usage: recmux OUT.mp4 WIDTH HEIGHT SECONDS DELAY\n");
+	if (argc != 6 && argc != 7) {
+		fprintf(stderr, "usage: recmux OUT.mp4|OUT.avi WIDTH HEIGHT SECONDS DELAY [RIFF_MAX]\n");
 		return 2;
 	}
+	size_t len = strlen(argv[1]);
+	bool avi = len > 4 && !strcmp(argv[1] + len - 4, ".avi");
 	unsigned w = (unsigned)atoi(argv[2]), h = (unsigned)atoi(argv[3]);
 	uint64_t end = T0 + (uint64_t)(atof(argv[4]) * 1e6);
-	FILE *f = fopen(argv[1], "wb");
+	FILE *f = fopen(argv[1], "w+b");
 	struct aacenc *e = aacenc_open(RATE, 1, 16000);
-	size_t fragment = 256 * 1024, size = enc_rec_work(w, h, fragment);
-	void *work = malloc(size);
-	if (!f || !e || !work)
+	if (!f || !e)
 		return 1;
 	uint8_t asc[2];
 	size_t asc_len = aacenc_config(e, asc);
-	struct enc_rec_config c = {.width = (uint16_t)w,
+	struct enc_rec_config c = {.format = avi ? ENC_REC_AVI : ENC_REC_MP4,
+	        .quality = 80,
+	        .pwrite = rewrite_file,
+	        .width = (uint16_t)w,
 	        .height = (uint16_t)h,
 	        .fps = 15,
 	        .qp = 8,
@@ -86,7 +98,12 @@ int main(int argc, char **argv) {
 	        .aac = aac,
 	        .aac_ctx = e,
 	        .write = write_file,
-	        .ctx = f};
+	        .ctx = f,
+	        .riff_max = argc == 7 ? (uint32_t)atol(argv[6]) : 0};
+	size_t fragment = 256 * 1024, size = enc_rec_work(&c, fragment);
+	void *work = malloc(size);
+	if (!work)
+		return 1;
 	struct enc_rec *r;
 	int ret = enc_rec_begin(&r, &c, work, size, fragment);
 	/* Sound from 0.5 s before the first picture; block 120 is lost. */
@@ -120,9 +137,9 @@ int main(int argc, char **argv) {
 		ret = enc_rec_end(r, t);
 	struct enc_rec_stats st;
 	enc_rec_get_stats(r, &st);
-	printf("recmux: %u pictures (%u key, %u retries), %u sound frames, silence %u, cut %u, "
-	       "%llu bytes, %u fragments, %llu ms: %d\n",
-	        st.pictures, st.keys, st.retries, st.sound_frames, st.silence, st.cut,
+	printf("recmux: %u pictures (%u key, %u retries, %u dropped), %u sound frames, silence %u, "
+	       "cut %u, %llu bytes, %u fragments, %llu ms: %d\n",
+	        st.pictures, st.keys, st.retries, st.dropped, st.sound_frames, st.silence, st.cut,
 	        (unsigned long long)st.bytes, st.fragments,
 	        (unsigned long long)(st.duration_us / 1000), ret);
 	for (unsigned k = 0; k < EVENTS; k++)
