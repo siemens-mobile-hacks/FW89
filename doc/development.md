@@ -183,8 +183,10 @@ The emulator tier runs in two steps, each with up to `CHECK_JOBS` jobs at once (
   the instructions the phone runs (its `vcpu-timers`), so a starved phone's clock is slow too,
   and never ahead of the host's: a phone-time limit is never shorter than the same host limit.
   `emu.py serial --expect`, `emu.py wait`, `emu.py key`'s pause and a key script's `sleep` are
-  in the phone's time. A wait gives up anyway after 10 times its length of the host's (a phone
-  whose STM can't be read: stopped, not started). Polling intervals stay host sleeps. A test that has to
+  in the phone's time. While the STM can't be read (no instance yet, the monitor held by a
+  bench) or doesn't move (the emulator paused: gdb, `stop`) the host's time counts; a running
+  phone's STM always moves, even in WFI. A wait gives up anyway after 10 times its length of the
+  host's. Polling intervals stay host sleeps. A test that has to
   compare the phone with the host's clock is written `emu_test --alone ...`: it runs at the end,
   on a quiet host (above): `nuttx-nsh` (its uptime check, below), the OBEX tests (`obex`,
   `obex-speed`, `reemit`: the "+++" guards and sieobex's timeouts), `power` (the start's
