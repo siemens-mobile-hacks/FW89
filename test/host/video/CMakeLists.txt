@@ -112,6 +112,20 @@ if(FW89_ARM_GCC AND FW89_QEMU_ARM)
 	add_custom_target(video_arm_xvid_idct ALL DEPENDS "${_xvid}")
 	add_test(NAME video.arm_xvid_idct COMMAND "${FW89_QEMU_ARM}" -cpu arm926 "${_xvid}")
 
+	set(_simple "${CMAKE_CURRENT_BINARY_DIR}/test_simple_idct.elf")
+	set(_sources "${FW89_ROOT}/test/arm/video/test_simple_idct.c"
+		"${_ff}/src/libavcodec/arm/idctdsp_init_armv5te.c"
+		"${_ff}/src/libavcodec/arm/simple_idct_armv5te.S")
+	add_custom_command(OUTPUT "${_simple}"
+		COMMAND "${FW89_ARM_GCC}" -mcpu=arm926ej-s -marm -O3 -std=gnu17 --specs=rdimon.specs
+			-Wl,-Ttext-segment=0x100000 "-I${_ff}/src" "-I${_ff}/gen-arm"
+			-DHAVE_AV_CONFIG_H -DFW89_LAVC_8BIT=1 ${_sources} -o "${_simple}"
+		DEPENDS ${_sources} "${_ff}/gen-arm/config.h" "${_ff}/src/libavcodec/arm/idct.h"
+			"${_ff}/src/libavcodec/arm/idctdsp_arm.h" "${_ff}/src/libavcodec/idctdsp.h"
+		VERBATIM)
+	add_custom_target(video_arm_simple_idct ALL DEPENDS "${_simple}")
+	add_test(NAME video.arm_simple_idct COMMAND "${FW89_QEMU_ARM}" -cpu arm926 "${_simple}")
+
 	set(_hpel "${CMAKE_CURRENT_BINARY_DIR}/test_hpel_avg.elf")
 	set(_sources "${FW89_ROOT}/test/arm/video/test_hpel_avg.c"
 		"${_ff}/src/libavcodec/hpeldsp.c" "${_ff}/src/libavcodec/arm/hpeldsp_init_arm.c"

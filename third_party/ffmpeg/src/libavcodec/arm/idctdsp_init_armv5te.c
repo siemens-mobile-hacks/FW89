@@ -27,44 +27,61 @@
 #include "idct.h"
 #include "idctdsp_arm.h"
 
-/* Reject textured blocks cheaply, then verify the remaining AC coefficients. */
-static inline int get_dc(const int16_t *block, int *value)
+/* FW89: match idct_col's W4 and rounding for a DC-only column. */
+static inline int col_dc(int row)
 {
-    if (((uintptr_t)block & 3) || block[1] || AV_RN32A(block + 2) || AV_RN32A(block + 8))
-        return 0;
-    uint32_t ac = 0;
-    for (int i = 4; i < 64; i += 4)
-        ac |= AV_RN32A(block + i) | AV_RN32A(block + i + 2);
-    if (ac)
-        return 0;
-    /* Match the 16-bit result of row_dc_only, then idct_col's W4 and rounding. */
-    int row = (int16_t)(block[0] * 8);
-    *value = (row + 32) * 16383 >> 20;
-    return 1;
+    return (row + 32) * 16383 >> 20;
 }
+
+enum { AXIS_FULL, AXIS_DC, AXIS_COL, AXIS_ROW };
 
 static void put_block(uint8_t *dst, ptrdiff_t stride, int16_t *block)
 {
-    int value;
-    if (!(((uintptr_t)dst | stride) & 3) && get_dc(block, &value)) {
-        uint32_t fill = av_clip_uint8(value) * 0x01010101U;
-        for (int i = 0; i < 8; i++, dst += stride) {
-            AV_WN32A(dst, fill);
-            AV_WN32A(dst + 4, fill);
+    if (!(((uintptr_t)dst | (uintptr_t)block | stride) & 3)) {
+        int axis = ff_simple_idct_axis_armv5te(block);
+        if (axis == AXIS_ROW) {
+            for (int x = 0; x < 8; x++)
+                dst[x] = av_clip_uint8(col_dc(block[x]));
+            uint32_t left = AV_RN32A(dst), right = AV_RN32A(dst + 4);
+            for (int i = 1; i < 8; i++) {
+                AV_WN32A(dst + i * stride, left);
+                AV_WN32A(dst + i * stride + 4, right);
+            }
+            return;
         }
-        return;
+        if (axis != AXIS_FULL) {
+            int dc = col_dc((int16_t)(block[0] * 8));
+            for (int i = 0; i < 8; i++, dst += stride) {
+                int value = axis == AXIS_DC ? dc : block[8 * i];
+                uint32_t fill = av_clip_uint8(value) * 0x01010101U;
+                AV_WN32A(dst, fill);
+                AV_WN32A(dst + 4, fill);
+            }
+            return;
+        }
     }
     ff_simple_idct_put_armv5te(dst, stride, block);
 }
 
 static void add_block(uint8_t *dst, ptrdiff_t stride, int16_t *block)
 {
-    int value;
-    if (get_dc(block, &value)) {
-        if (value)
-            for (int i = 0; i < 8; i++, dst += stride)
-                for (int j = 0; j < 8; j++)
-                    dst[j] = av_clip_uint8(dst[j] + value);
+    int axis = ff_simple_idct_axis_armv5te(block);
+    if (axis == AXIS_ROW) {
+        for (int x = 0; x < 8; x++) {
+            int value = col_dc(block[x]);
+            for (int y = 0; y < 8; y++)
+                dst[y * stride + x] = av_clip_uint8(dst[y * stride + x] + value);
+        }
+        return;
+    }
+    if (axis != AXIS_FULL) {
+        int dc = col_dc((int16_t)(block[0] * 8));
+        for (int i = 0; i < 8; i++, dst += stride) {
+            int value = axis == AXIS_DC ? dc : block[8 * i];
+            if (value)
+                for (int x = 0; x < 8; x++)
+                    dst[x] = av_clip_uint8(dst[x] + value);
+        }
         return;
     }
     ff_simple_idct_add_armv5te(dst, stride, block);
