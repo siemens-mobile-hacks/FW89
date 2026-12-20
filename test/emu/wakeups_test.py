@@ -9,7 +9,8 @@ SETTLE_MS later:
      interrupts, per second.
   2. off: the backlight timeout at its shortest, the screen off, the same.
 Each phase fails if the timers woke the phone more than --max-rate times a second (the ticks in
-which any timer expired), or if an owner not in ALLOWED expired at all (--strict). Owners are
+which any timer expired), or (--strict) if an owner not in ALLOWED expired, or one in it more
+often than its period allows. Owners are
 named by task, or by function from the image's ELF. The instance is always stopped.
 
   test/emu/wakeups_test.py --board el71|s75|s68 [--name N] [--no-build] [--soak-ms MS]
@@ -32,8 +33,19 @@ EMU = [sys.executable, str(ROOT / 'tools/emu/emu.py')]
 FW89 = [sys.executable, str(ROOT / 'tools/fw89.py')]
 
 SETTLE_MS, SOAK_MS = 15000, 60000
-# The periodic wake-ups the stock has too (doc/power-wakeups.md, "What stays periodic").
-ALLOWED = {'watchdog'}
+# The periodic wake-ups the stock has too (doc/power-wakeups.md, "What stays periodic"): owner to
+# the most expiries a minute in each phase. The watchdog's check every 2.2 s, the battery
+# reading every 5 s, the clock's minute while the screen is lit (and LVGL's redraw for it), the
+# log's batch of the test's own console lines, telephony's one summary 30 s after its start.
+# Dark, the UI's few are LVGL's refresh after an event (S68: 2 a minute, inferred to be the
+# status bar's signal level; doc/power-wakeups.md), not a tick.
+ALLOWED = {
+    'watchdog': {'on': 30, 'off': 30},
+    'powerd:thread': {'on': 14, 'off': 14},
+    'ui:ui_thread': {'on': 4, 'off': 3},
+    'logs': {'on': 2, 'off': 2},
+    'fw89_main:report_thread': {'on': 1, 'off': 1},
+}
 
 HEAD = re.compile(r'wakeups: ms=(\d+) instants=(\d+)')
 TIMER = re.compile(r'wakeups: timer (\S+)=(\d+)')
@@ -137,9 +149,10 @@ def phase(tag, c, syms, soak_ms, max_rate, strict):
     if max_rate is not None and rate > max_rate:
         failures.append(f'{tag}: {rate:.2f} timer wake-ups a second, at most {max_rate}')
     if strict:
-        extra = sorted(n for n in timers if n not in ALLOWED)
-        if extra:
-            failures.append(f'{tag}: timers beyond the stock\'s: {" ".join(extra)}')
+        for name, n in sorted(timers.items()):
+            most = ALLOWED.get(name, {}).get(tag, 0) * s / 60
+            if n > most:
+                failures.append(f'{tag}: timer {name} expired {n} times, at most {most:.0f}')
     return {'ms': w['ms'], 'instants': w['instants'], 'timers': timers,
             'irqs': w['irqs']}, failures
 

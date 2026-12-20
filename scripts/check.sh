@@ -330,6 +330,9 @@ emu_tests() {
 	# D70 CPU clock governor: 6.5 MHz residency on the idle screen, governor off/on, audiod's request
 	# while a sample plays (no underrun)
 	emu_test cpu 'el71 s75 s68' '^(idle|off|on|audio|FAIL|PASS)' test/emu/cpu_test.py --no-build
+	# doc/power-wakeups.md: an idle, camped phone's timer wake-ups per owner over 60 s, screen on
+	# and off; only the stock's periodic work (the watchdog's check, the battery reading)
+	emu_test wakeups 'el71 s75 s68' '^(on|off|FAIL|PASS)' test/emu/wakeups_test.py --no-build --strict
 	# T6.2 files: test/emu/files.walk against test/emu/<board>/goldens/files-*.png (copy, move,
 	# delete, rename, new folder, Unicode names, the card pulled mid-copy), /data checked with
 	# "fw89 card tree", the card image on the host and with fsck.vfat -n
