@@ -42,8 +42,13 @@ class PC(Nap):
     key = None
     disconnecting = False
     reuse = False
+    defer_pin = False
+    pin_request = None
 
     def event(self, code, data):
+        if code == 0x16 and self.defer_pin:
+            self.pin_request = data
+            return
         if code == 0x18:
             self.key = data[6:22]
         if self.reuse:
@@ -83,9 +88,17 @@ class PC(Nap):
                 assert packet[0] == cid, packet
                 return packet[1]
 
-    def channel(self, psm, local):
-        self.signal(2, 1, words(psm, local))
+    def channel(self, psm, local, during_pairing=False):
+        request_id = 37 if during_pairing else 1
+        self.signal(2, request_id, words(psm, local))
         remote = None
+        if during_pairing:
+            pending = self.recv(1)
+            remote = struct.unpack_from('<H', pending, 4)[0]
+            assert pending == bytes([3, request_id]) + words(8, remote, local, 1, 1), pending
+            assert not self.encrypted and self.pin_request
+            self.defer_pin = False
+            self.event(0x16, self.pin_request)
         done = set()
         while len(done) < 2:
             packet = self.recv(1)
@@ -93,8 +106,11 @@ class PC(Nap):
                 code, ident, size = struct.unpack_from('<BBH', packet)
                 data, packet = packet[4:4+size], packet[4+size:]
                 if code == 3:
-                    remote, source, result, _ = struct.unpack('<HHHH', data)
-                    assert result == 0 and source == local
+                    dest, source, result, status = struct.unpack('<HHHH', data)
+                    assert result == status == 0 and source == local and ident == request_id
+                    if during_pairing:
+                        assert self.encrypted and remote == dest
+                    remote = dest
                     self.signal(4, 2, words(remote, 0, 0x0201, 1691))
                 elif code == 4:
                     self.signal(5, ident, words(remote, 0, 0))
@@ -139,10 +155,12 @@ class PC(Nap):
         answer('07' + endpoint)
         print('PASS headset negotiation', 'SBC fallback' if fallback else 'AAC')
 
-    def connect(self, address, network=False, reconnect=False, gamepad=False, audio=None):
+    def connect(self, address, network=False, reconnect=False, gamepad=False, audio=None,
+                during_pairing=False):
         self.sock.settimeout(20)
+        self.defer_pin = during_pairing
         self.command(0x0405, address + bytes.fromhex('18cc0100000001'))
-        while not self.encrypted:
+        while not self.encrypted and not self.pin_request:
             self.pump()
         sdp = self.channel(1, 64)
         if audio:
@@ -201,7 +219,9 @@ class PC(Nap):
                 self.pump()
             print('PASS separate SDP connection and bonded reconnect')
         self.addr = (dlci << 2) | 3
-        self.rf = self.channel(3, 65)
+        self.rf = self.channel(3, 65, during_pairing)
+        if during_pairing:
+            print('PASS RFCOMM pending during PIN entry, accepted after encryption')
         self.send(self.rf, frame(3, 0x3f))
         assert self.recv(65) == frame(3, 0x73)
         self.send(self.rf, frame(0x13, 0x3f))
@@ -334,7 +354,8 @@ def exercise(phone, sock, network, identity, reconnect, gamepad, audio, baud, re
         return listen(phone, pc, audio.split('-')[1])
     assert emu_ok('serial', phone.name, '--send', 'fw89 bt status\r',
                   '--expect', 'link listening', '--timeout', 5)
-    pc.connect(bytes.fromhex(ready[1].decode().replace(':', ''))[::-1], network, reconnect, gamepad, audio)
+    pc.connect(bytes.fromhex(ready[1].decode().replace(':', ''))[::-1], network, reconnect,
+               gamepad, audio, during_pairing=readonly and not reconnect)
     if audio:
         return listen(phone, pc, audio)
     if gamepad:
@@ -355,9 +376,12 @@ def exercise(phone, sock, network, identity, reconnect, gamepad, audio, baud, re
     root = pc.get(listing)
     assert b'Data' in root and b'Config' not in root
     assert pc.obex(0x85, b'\x02\0' + name('Data'))[0] == 0xa0
-    assert b'fw89var' not in pc.get(listing).lower()
+    contents = pc.get(listing)
+    assert b'fw89var' not in contents.lower()
     assert pc.obex(0x85, b'\x02\0' + name('fw89var'))[0] != 0xa0
     if readonly:
+        for xml in (root, contents):
+            assert b'user-perm="R"' in xml and not re.search(rb'-perm="[^"]*[WD]', xml)
         known = name('ReadOnly.txt')
         assert pc.get(known) == b'unchanged'
         assert pc.obex(0x82, known + hdr(0x49, b'changed'))[0] == 0xc3
@@ -376,6 +400,15 @@ def exercise(phone, sock, network, identity, reconnect, gamepad, audio, baud, re
         answer = pc.obex(0x82 if final else 2, payload)
         assert answer[0] == (0xa0 if final else 0x90), answer
     assert pc.get(filename) == data
+    if reconnect:
+        assert pc.obex(2, filename + hdr(0x48, b'partial'))[0] == 0x90
+        assert pc.obex(0xff)[0] == 0xa0
+        assert pc.get(filename) == data
+        replacement = b'complete replacement'
+        assert pc.obex(0x82, filename + hdr(0x49, replacement))[0] == 0xa0
+        assert pc.get(filename) == replacement
+        assert b'fw89bt.' not in pc.get(listing).lower()
+        print('PASS aborted PUT preserves the original and a completed PUT replaces it')
     assert pc.obex(0x82, filename)[0] == 0xa0
     assert pc.obex(0x81)[0] == 0xa0
     for timing in re.findall(rb'bluetooth: OBEX [^\r\n]+', phone.log.read_bytes()):

@@ -461,6 +461,11 @@ static void test_server(void) {
 	CHECK_INT(length, strlen(l));
 	CHECK(packets >= 3);
 	CHECK(!memcmp(back, l, strlen(l)));
+	s.cfg.read_only = 1;
+	l = list(&s);
+	CHECK(strstr(l, "user-perm=\"R\" group-perm=\"\"") != NULL);
+	CHECK(!strstr(l, "perm=\"W") && !strstr(l, "perm=\"RW"));
+	s.cfg.read_only = 0;
 	CHECK_INT(setpath(&s, 2, "Cache"), OBEX_RSP_NOT_FOUND);
 	CHECK_INT(setpath(&s, 0, "NewRoot"), OBEX_RSP_NOT_FOUND);
 	CHECK_INT(delete(&s, "Data"), OBEX_RSP_NOT_FOUND);
@@ -624,6 +629,9 @@ static void test_server(void) {
 	CHECK_INT(setpath(&s, 2, "MMCard"), OBEX_RSP_SUCCESS);
 	CHECK(strstr(list(&s), "<file name=\"big3.bin\" size=\"20000\" modified=\"") != NULL);
 	CHECK(strstr(listing, "user-perm=\"RWD\" group-perm=\"R\" />") != NULL);
+	s.cfg.read_only = 1;
+	CHECK(strstr(list(&s), "user-perm=\"R\" group-perm=\"\" />") != NULL);
+	s.cfg.read_only = 0;
 
 	/* ABORT in a GET: the next request starts afresh. */
 	CHECK_INT(setpath(&s, 2, ""), OBEX_RSP_SUCCESS);

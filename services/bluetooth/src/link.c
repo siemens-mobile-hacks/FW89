@@ -23,6 +23,7 @@ enum {
 enum phase { PAGE, AUTHENTICATE, SECURE, CHANNEL, CONFIG, NETWORK, ONLINE };
 struct channel {
 	uint16_t local, remote, mtu;
+	uint8_t pending_id;
 	bool rx, tx;
 };
 struct link {
@@ -181,6 +182,21 @@ static int configure(struct link *l, uint8_t id, const uint8_t *p, size_t n) {
 	return signal_send(l, 5, id, rsp, 6);
 }
 
+static int accept_channel(struct link *l, unsigned i, uint8_t id) {
+	struct channel *c = &l->channels[i];
+	uint8_t rsp[8] = {0};
+	put(rsp, c->local);
+	put(rsp + 2, c->remote);
+	int rc = signal_send(l, 3, id, rsp, sizeof(rsp));
+	if (rc)
+		return rc;
+	c->pending_id = 0;
+	uint8_t cfg[] = {0, 0, 0, 0, 1, 2, 0, 0};
+	put(cfg, c->remote);
+	put(cfg + 6, MTU);
+	return signal_send(l, 4, 10 + i, cfg, sizeof(cfg));
+}
+
 static int incoming(struct link *l, uint8_t code, uint8_t id, const uint8_t *p, size_t n) {
 	uint8_t rsp[10] = {0};
 	if (n < 4)
@@ -207,25 +223,27 @@ static int incoming(struct link *l, uint8_t code, uint8_t id, const uint8_t *p, 
 				return signal_send(l, 3, id, rsp, 8);
 			}
 		}
-		if (i && l->phase != ONLINE) {
+		bool pending = i && l->request->incoming &&
+		               (l->phase == AUTHENTICATE || l->phase == SECURE);
+		if (i && !pending && l->phase != ONLINE) {
 			put(rsp + 4, 3);
 			return signal_send(l, 3, id, rsp, 8);
 		}
 		*c = (struct channel){.local = CID + i, .remote = get(p + 2), .mtu = 672};
+		if (!pending)
+			return accept_channel(l, i, id);
+		/* BlueZ can finish SDP and request RFCOMM while the PIN dialog is open. */
+		c->pending_id = id;
 		put(rsp, c->local);
-		int rc = signal_send(l, 3, id, rsp, 8);
-		if (rc)
-			return rc;
-		uint8_t cfg[] = {0,0,0,0,1,2,0,0};
-		put(cfg, c->remote);
-		put(cfg + 6, MTU);
-		return signal_send(l, 4, 10 + i, cfg, sizeof(cfg));
+		put(rsp + 4, 1); /* Pending */
+		put(rsp + 6, 1); /* Authentication pending */
+		return signal_send(l, 3, id, rsp, 8);
 	}
 	if (get(p) < CID || get(p) >= CID + 3)
 		return -EPROTO;
 	unsigned i = get(p) - CID;
 	struct channel *c = &l->channels[i];
-	if (!c->remote)
+	if (!c->remote || (c->pending_id && code != 6))
 		return -EPROTO;
 	if (code == 6) {
 		if (n != 4 || get(p + 2) != c->remote)
@@ -526,6 +544,14 @@ static int event(struct link *l, uint8_t code, const uint8_t *p, size_t n) {
 			l->phase = ONLINE;
 			req->encrypted = true;
 			bt_link_update(req->mode <= BT_WRITE ? BT_CONNECTED : BT_CONFIGURING, NULL);
+			for (unsigned i = 1; i < 3; i++) {
+				uint8_t id = l->channels[i].pending_id;
+				if (id) {
+					int rc = accept_channel(l, i, id);
+					if (rc)
+						return rc;
+				}
+			}
 			break;
 		}
 		bt_link_update(BT_CONFIGURING, NULL);

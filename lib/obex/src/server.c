@@ -434,13 +434,15 @@ static void format_time(time_t t, char out[32]) {
 
 /* The listing of dir (NULL: the virtual root), or -errno / -ENOMEM. */
 static int build_listing(struct obex_server *s, const char *dir, int root, struct buf *b) {
+	int readonly = s->cfg.read_only;
 	puts_(b, "<?xml version=\"1.0\"?>\r\n"
 	         "<!DOCTYPE folder-listing SYSTEM \"obex-folder-listing.dtd\">\r\n"
 	         "<folder-listing version=\"1.0\">\r\n");
 	if (!dir) {
 		for (size_t i = 0; i < s->cfg.nroots; i++)
 			if (root_present(s, i, NULL, NULL))
-				put_entry(b, 1, s->cfg.roots[i].name, 0, ROOT_MODIFIED, "W", s->cfg.roots[i].group_perm);
+				put_entry(b, 1, s->cfg.roots[i].name, 0, ROOT_MODIFIED,
+				          readonly ? "R" : "W", readonly ? "" : s->cfg.roots[i].group_perm);
 	} else {
 		DIR *d = opendir(dir);
 		struct dirent *e;
@@ -455,10 +457,11 @@ static int build_listing(struct obex_server *s, const char *dir, int root, struc
 				continue;
 			format_time(st.st_mtime, modified);
 			if (S_ISDIR(st.st_mode))
-				put_entry(b, 1, e->d_name, 0, modified, "RWD", "");
+				put_entry(b, 1, e->d_name, 0, modified, readonly ? "R" : "RWD", "");
 			else
 				put_entry(b, 0, e->d_name, (unsigned long long)st.st_size, modified,
-				          st.st_mode & S_IWUSR ? "RWD" : "RD", s->cfg.roots[root].file_group);
+				          readonly ? "R" : (st.st_mode & S_IWUSR ? "RWD" : "RD"),
+				          readonly ? "" : s->cfg.roots[root].file_group);
 		}
 		closedir(d);
 	}
@@ -759,6 +762,33 @@ static int write_all(int fd, const uint8_t *p, size_t n) {
 	return 0;
 }
 
+/* NuttX leaves an existing destination intact and returns EEXIST. Keep that
+   version until the complete upload has its final name. Both staging names
+   are reserved by allowed(), and neither may overwrite a leftover file. */
+static int install_upload(struct obex_server *s) {
+	if (!rename(s->temporary, s->path))
+		return 0;
+	if (errno != EEXIST)
+		return errno;
+	struct stat st;
+	if (stat(s->path, &st))
+		return errno;
+	if (!S_ISREG(st.st_mode))
+		return EACCES;
+	char backup[OBEX_PATH_MAX];
+	if (join(backup, sizeof(backup), s->cwd, "FW89BT.BAK"))
+		return ENAMETOOLONG;
+	if (rename(s->path, backup))
+		return errno;
+	if (rename(s->temporary, s->path)) {
+		int err = errno;
+		if (rename(backup, s->path))
+			return errno;
+		return err;
+	}
+	return unlink(backup) ? errno : 0;
+}
+
 static size_t put_body(struct obex_server *s, const struct req *r, const uint8_t *req, size_t n,
                        const char *path, uint8_t *rsp, size_t cap) {
 	int final = req[0] & OBEX_FINAL, err = 0;
@@ -806,8 +836,8 @@ static size_t put_body(struct obex_server *s, const struct req *r, const uint8_t
 		s->xfer = OBEX_XFER_NONE;
 		/* A PUT that failed leaves nothing that looks like a whole file (an ABORT keeps it). */
 		if (s->temporary[0]) {
-			if (!err && !bad_size && rename(s->temporary, s->path) < 0)
-				err = errno;
+			if (!err && !bad_size)
+				err = install_upload(s);
 			if (err || bad_size)
 				unlink(s->temporary);
 			s->temporary[0] = 0;
