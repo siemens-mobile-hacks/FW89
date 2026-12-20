@@ -19,8 +19,8 @@ wait 1600
 shot on
 key down
 key center
-key center                   # no concurrent inquiry
 shot scanning
+key center                   # stop the current inquiry
 wait 1600
 shot empty
 key center

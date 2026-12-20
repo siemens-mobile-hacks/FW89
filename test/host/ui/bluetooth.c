@@ -6,10 +6,37 @@
 
 #include <fw89/bluetooth.h>
 #include <fw89/timer.h>
+#include <bluetooth/service.h>
 
 static struct fw89_bluetooth_status radio;
 static uint32_t started;
 static unsigned starts, searches, attempts;
+
+static unsigned offer = 1;
+
+unsigned bluetooth_offer(char address[18], bool *paired, bool *enabled) {
+	*enabled = getenv("FW89_TEST_OFFER") != NULL;
+	if (!*enabled || offer > 3)
+		return 0;
+	strcpy(address, "02:00:00:00:00:02");
+	*paired = offer == 3;
+	return offer;
+}
+
+int bluetooth_answer(unsigned id, unsigned mode, const char *pin) {
+	if (id != offer || (id == 1 && pin) ||
+	    (id == 2 && (mode != BT_PAIR_ONLY || !pin || strcmp(pin, "0123"))) ||
+	    (id == 3 && (mode != BT_BROWSE || !pin || *pin)))
+		abort();
+	offer++;
+	return 0;
+}
+
+unsigned __wrap_fw89_bluetooth_devices(struct fw89_bt_device *out, unsigned capacity) {
+	unsigned n = radio.count < capacity ? radio.count : capacity;
+	memcpy(out, radio.devices, n * sizeof(*out));
+	return n;
+}
 
 bool __wrap_fw89_bluetooth_supported(void) {
 	return getenv("FW89_TEST_BT") != NULL;
@@ -65,6 +92,13 @@ int __wrap_fw89_bluetooth_enable(bool on) {
 		radio.state = FW89_BT_STOPPING;
 	}
 	started = fw89_ms();
+	return 0;
+}
+
+int __wrap_fw89_bluetooth_stop_search(void) {
+	if (radio.state != FW89_BT_SCANNING)
+		abort();
+	radio.state = FW89_BT_READY;
 	return 0;
 }
 

@@ -443,6 +443,10 @@ fw89_screen *ui_front(void) {
 	/* A call is in front of any app; the dialler only comes from the idle screen. */
 	if (ui_call_shown)
 		return ui_call_screen();
+#ifdef FW89_UI_BLUETOOTH
+	if (ui_bt_screen())
+		return ui_bt_screen();
+#endif
 	if (fg && fg->top)
 		return fg->top;
 	if (ui_dial_shown)
@@ -1681,6 +1685,12 @@ static void dispatch(const struct fw89_key *k) {
 			printf("ui: locked, key %u blocked\n", k->code);
 		return;
 	}
+#ifdef FW89_UI_BLUETOOTH
+	if (ui_sysmodal_get() == UI_SYS_NONE && ui_bt_screen() && ui_front() == ui_bt_screen()) {
+		ui_screen_key(ui_front(), k);
+		return;
+	}
+#endif
 	if (k->role == FW89_ROLE_END) {
 		end_key(k);
 		return;
@@ -1966,6 +1976,9 @@ uint32_t ui_appmgr_tick(void) {
 	}
 	next = ui_tick_min(next, ui_call_tick());
 	next = ui_tick_min(next, ui_ussd_tick());
+#ifdef FW89_UI_BLUETOOTH
+	next = ui_tick_min(next, ui_bt_tick());
+#endif
 	if (built && built->body == UI_BODY_TERMINAL) {
 		ui_term_tick(built);
 		next = UI_TICK_ACTIVE;

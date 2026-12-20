@@ -275,6 +275,9 @@ something, the major; `sdk/README.md` lists what each version added.
   `_chosen` and `_set` (`fs.h`), which Settings → Storage chooses with it.
 - **0.56** adds the Bluetooth calls `fw89_bluetooth_share`, `fw89_bluetooth_ssh_control`,
   `fw89_bluetooth_bond`, `fw89_bluetooth_gamepad` and `fw89_bluetooth_bonds` (`bluetooth.h`, D142).
+- **0.58** adds `fw89_bluetooth_devices` (up to 32 entries, capacity in devices)
+  and `fw89_bluetooth_profile` (active service), plus `fw89_bluetooth_stop_search`. The original status still returns
+  the first eight entries.
 - **0.57** adds `fw89_video_open_ex` and `fw89_video_can_smooth` in `fw89/video.h`:
   `FW89_VIDEO_SMOOTH` allows a smaller decode size and `FW89_VIDEO_DIRECT` enables
   experimental direct display on S75 for this handle; the original open call uses zero flags.

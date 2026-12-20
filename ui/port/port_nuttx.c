@@ -385,7 +385,8 @@ static void key_in(const struct input_event *ev) {
 	if (ui_test.trace) {
 		char path[96];
 		ui_front_path(path, sizeof(path));
-		if (strncmp(path, "settings/bt-pin", sizeof("settings/bt-pin") - 1))
+		if (strncmp(path, "settings/bt-pin", sizeof("settings/bt-pin") - 1) &&
+		    strncmp(path, "bt-incoming", sizeof("bt-incoming") - 1))
 			printf("ui: key %s %s\n", input_type_name(ev->type),
 			        ev->role ? input_role_name(ev->role) : input_key_name(ev->key));
 	}
