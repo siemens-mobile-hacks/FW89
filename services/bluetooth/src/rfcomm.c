@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: MIT */
-/* RFCOMM responder. One OBEX stream on either advertised server channel. */
+/* RFCOMM responder. One OBEX stream on server channel 1. */
 #include "rfcomm.h"
 #include <obex/server.h>
 #include <errno.h>
@@ -101,7 +101,7 @@ static int mcc(struct rfcomm *r, const uint8_t *p, size_t n) {
 	if (!(p[0] & 2))
 		return 0;
 	uint8_t reply[10];
-	if (p[0] == PN && n == 10 && !r->open && (p[2] == 2 || p[2] == 4)) {
+	if (p[0] == PN && n == 10 && !r->open && p[2] == 2) {
 		unsigned size = p[6] | (p[7] << 8);
 		if (size < 23)
 			return -EPROTO;
@@ -172,7 +172,7 @@ int rfcomm_receive(struct rfcomm *r, const uint8_t *p, size_t n) {
 	if (type == SABM && !len) {
 		if (!dlci)
 			r->control = true;
-		else if (r->control && (dlci == 2 || dlci == 4) && (!r->dlci || r->dlci == dlci)) {
+		else if (r->control && dlci == 2 && (!r->dlci || r->dlci == dlci)) {
 			r->open = true;
 			r->dlci = dlci;
 		} else

@@ -15,9 +15,6 @@ static void store(uint8_t *p, unsigned v) {
 	p[1] = v;
 }
 
-static const uint8_t web[] = {0xc7,0xd0,0x6c,0x27,0x4b,0xa1,0x45,0x83,
-                              0x9e,0x4d,0x95,0x0b,0x16,0xd6,0xba,0x41};
-
 struct bytes {
 	const uint8_t *p;
 	size_t len;
@@ -39,7 +36,7 @@ static bool sequence(struct bytes *in, struct bytes *seq) {
 }
 
 static int matches(struct bytes uuids) {
-	int mask = 31;
+	int mask = 1 | 4 | 8 | 16;
 	static const uint8_t base[12] = {0,0,0x10,0,0x80,0,0,0x80,0x5f,0x9b,0x34,0xfb};
 	while (uuids.len) {
 		const uint8_t *p = uuids.p;
@@ -47,9 +44,7 @@ static int matches(struct bytes uuids) {
 		if (!n || uuids.len <= n)
 			return -1;
 		p++;
-		if (n == 16 && !memcmp(p, web, 16))
-			mask &= 2;
-		else if ((n == 16 && memcmp(p + 4, base, 12)) || (n > 2 && be(p)))
+		if ((n == 16 && memcmp(p + 4, base, 12)) || (n > 2 && be(p)))
 			mask = 0;
 		else {
 			unsigned id = be(p + (n == 2 ? 0 : 2));
@@ -60,7 +55,7 @@ static int matches(struct bytes uuids) {
 			else if (id == 0x1116 || id == 0x000f)
 				mask &= 4;
 			else if (id == 0x1106 || id == 3 || id == 8)
-				mask &= id == 0x1106 ? 1 : 3;
+				mask &= 1;
 			else if (id != 0x1002 && id != 0x100)
 				mask = 0;
 		}
@@ -87,8 +82,6 @@ static int requested(struct bytes attrs, unsigned id) {
 static size_t record(uint8_t *out, unsigned channel, struct bytes attrs) {
 	uint8_t handle[] = {10,0,1,0,channel};
 	uint8_t standard[] = {0x35,3,0x19,0x11,6};
-	uint8_t custom[19] = {0x35,17,0x1c};
-	memcpy(custom + 3, web, sizeof(web));
 	uint8_t protocol[] = {0x35,17,0x35,3,0x19,1,0,0x35,5,0x19,0,3,8,channel,0x35,3,0x19,0,8};
 	uint8_t browse[] = {0x35,3,0x19,0x10,2};
 	uint8_t profile[] = {0x35,8,0x35,6,0x19,0x11,6,9,1,0};
@@ -130,9 +123,9 @@ static size_t record(uint8_t *out, unsigned channel, struct bytes attrs) {
 		size_t len;
 	} table[] = {
 		{0,handle,sizeof(handle)},
-		{1,channel != 2 ? standard : custom,channel != 2 ? sizeof(standard) : sizeof(custom)},
+		{1,standard,sizeof(standard)},
 		{4,channel == 5 ? audio : pad ? hid : channel == 3 ? network : protocol,channel == 5 ? sizeof(audio) : pad ? sizeof(hid) : channel == 3 ? sizeof(network) : sizeof(protocol)}, {5,browse,sizeof(browse)},
-		{9,profile,channel != 2 ? sizeof(profile) : 0}, {0x0d,interrupt,pad ? sizeof(interrupt) : 0},
+		{9,profile,sizeof(profile)}, {0x0d,interrupt,pad ? sizeof(interrupt) : 0},
 		{0x100,name,sizeof(name)-1},
 		{0x201,version,pad ? 3 : 0}, {0x202,subclass,pad ? 2 : 0}, {0x203,country,pad ? 2 : 0},
 		{0x204,yes,pad ? 2 : 0}, {0x205,no,pad ? 2 : 0},
@@ -165,7 +158,7 @@ int bt_sdp(const uint8_t *p, size_t n, uint8_t *out, size_t mtu, int mode) {
 	int error = 3, mask;
 	struct bytes in = {p + 5, n - 5}, seq, attrs = {0};
 	unsigned op = *p;
-	int enabled = mode >= BT_AUDIO ? 16 : mode == BT_GAMEPAD ? 8 : mode >= BT_LOCAL ? 4 : 3;
+	int enabled = mode >= BT_AUDIO ? 16 : mode == BT_GAMEPAD ? 8 : mode >= BT_LOCAL ? 4 : 1;
 	if (be(p + 3) != n - 5) {
 		error = 4;
 		goto fail;

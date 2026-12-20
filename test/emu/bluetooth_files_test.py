@@ -139,7 +139,7 @@ class PC(Nap):
         answer('07' + endpoint)
         print('PASS headset negotiation', 'SBC fallback' if fallback else 'AAC')
 
-    def connect(self, address, network=False, web=False, gamepad=False, audio=None):
+    def connect(self, address, network=False, reconnect=False, gamepad=False, audio=None):
         self.sock.settimeout(20)
         self.command(0x0405, address + bytes.fromhex('18cc0100000001'))
         while not self.encrypted:
@@ -178,17 +178,17 @@ class PC(Nap):
             self.send(self.remote, bytes.fromhex('01010211161115'))
             assert self.recv(65) == bytes.fromhex('01020000')
             return
+        # Public Browse Group exposes just the standard File Transfer record.
+        self.send(sdp, bytes.fromhex('0200020008 3503191002 ffff 00'))
+        assert self.recv(64) == bytes.fromhex('0300020009 0001 0001 00010001 00')
         service = bytes.fromhex('19 1106')
         dlci = 2
-        if web:
-            service = bytes.fromhex('1c c7d06c274ba145839e4d950b16d6ba41')
-            dlci = 4
         info = bytes([0x35, len(service)]) + service + bytes.fromhex('ffff 35050a0000ffff 00')
         self.send(sdp, bytes.fromhex('060001') + be(len(info)) + info)
         response = self.recv(64)
         assert response[:3] == bytes.fromhex('070001')
         assert bytes.fromhex('19000308') + bytes([dlci // 2]) in response
-        if web:
+        if reconnect:
             assert self.key
             self.disconnecting = True
             self.command(0x0406, words(self.handle) + b'\x13')
@@ -204,6 +204,8 @@ class PC(Nap):
         self.rf = self.channel(3, 65)
         self.send(self.rf, frame(3, 0x3f))
         assert self.recv(65) == frame(3, 0x73)
+        self.send(self.rf, frame(0x13, 0x3f))
+        assert self.recv(65) == frame(0x13, 0x1f)
         self.send(self.rf, frame(3, 0xef, bytes([0x83, 17, dlci]) + bytes.fromhex('f00700bc020007')))
         pn = self.recv(65)
         assert pn[3:7] == bytes([0x81, 17, dlci, 0xe0]), pn
@@ -294,7 +296,7 @@ def listen(phone, pc, codec):
     print(f'PASS {codec} A2DP {seq} RTP packets decoded, 440 Hz tone')
 
 
-def exercise(phone, sock, network, identity, web, gamepad, audio, baud, readonly):
+def exercise(phone, sock, network, identity, reconnect, gamepad, audio, baud, readonly):
     if not phone.wait(re.compile(rb'fw89_main: ui 0\r?\n'), 0, 90):
         raise RuntimeError('UI failed to start')
     if b'input: END held at start' in phone.log.read_bytes():
@@ -332,7 +334,7 @@ def exercise(phone, sock, network, identity, web, gamepad, audio, baud, readonly
         return listen(phone, pc, audio.split('-')[1])
     assert emu_ok('serial', phone.name, '--send', 'fw89 bt status\r',
                   '--expect', 'link listening', '--timeout', 5)
-    pc.connect(bytes.fromhex(ready[1].decode().replace(':', ''))[::-1], network, web, gamepad, audio)
+    pc.connect(bytes.fromhex(ready[1].decode().replace(':', ''))[::-1], network, reconnect, gamepad, audio)
     if audio:
         return listen(phone, pc, audio)
     if gamepad:
@@ -366,11 +368,11 @@ def exercise(phone, sock, network, identity, web, gamepad, audio, baud, readonly
         return
     filename = name('Bluetooth-ё.bin')
     data = bytes(range(256)) * 128
-    if web:
+    if reconnect:
         assert pc.obex(2, filename + b'\xc3' + struct.pack('>I', len(data)))[0] == 0x90
     for i in range(0, len(data), 2048):
         final = i + 2048 == len(data)
-        payload = (filename if not i and not web else b'') + hdr(0x49 if final else 0x48, data[i:i+2048])
+        payload = (filename if not i and not reconnect else b'') + hdr(0x49 if final else 0x48, data[i:i+2048])
         answer = pc.obex(0x82 if final else 2, payload)
         assert answer[0] == (0xa0 if final else 0x90), answer
     assert pc.get(filename) == data
@@ -391,7 +393,7 @@ def main():
     parser.add_argument('--network', choices=['local', 'reverse'])
     parser.add_argument('--audio', choices=['sbc', 'aac', 'headphones-sbc', 'headphones-aac'])
     parser.add_argument('--gamepad', action='store_true')
-    parser.add_argument('--web', action='store_true')
+    parser.add_argument('--reconnect', action='store_true')
     args = parser.parse_args()
     fw = [sys.executable, ROOT / 'tools/fw89.py']
     if not args.no_build:
@@ -419,7 +421,7 @@ def main():
             run(EMU + ['start', args.name, '--device', 'siemens-' + args.board, '--flash', flash,
                        '--serial', '--gsm', 'off', '--bt-socket', path])
             try:
-                exercise(Phone(args.name, args.board), sock, args.network, identity, args.web, args.gamepad, args.audio, args.baud, args.readonly)
+                exercise(Phone(args.name, args.board), sock, args.network, identity, args.reconnect, args.gamepad, args.audio, args.baud, args.readonly)
             finally:
                 emu_ok('stop', args.name)
 

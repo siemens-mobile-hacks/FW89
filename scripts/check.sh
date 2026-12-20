@@ -464,7 +464,7 @@ emu_tests() {
 			emu_test "bluetooth-$mode" el71 "^(bluetooth:|PASS|FAIL)" test/emu/bluetooth_files_test.py --no-build --audio "$mode"
 		fi
 	done
-	for mode in web readonly gamepad; do
+	for mode in reconnect readonly gamepad; do
 		if [[ -n "${BTVIRT:-}" || " $TESTS " == *" bluetooth-$mode "* ]]; then
 			emu_test "bluetooth-$mode" el71 "^(bluetooth:|PASS|FAIL)" test/emu/bluetooth_files_test.py --no-build "--$mode"
 		fi

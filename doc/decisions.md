@@ -5652,8 +5652,8 @@ require explicit removal at capacity and store outgoing PAN autoconnect
 separately. The controller uses legacy PIN pairing.
 
 Use the stock 921600 baud target with reset fallback, and expose faster
-rates for debug measurement. Reuse the file server with restricted roots,
-support a separate Web Serial UUID, and keep the phone NAP role independent
+rates for debug measurement. Reuse the file server with restricted roots
+and keep the phone NAP role independent
 of routing direction. SSH is opt-in per PAN session with phone-generated
 credentials and optional key-only authentication. See [Bluetooth](bluetooth.md)
 and [SSH](pan-ssh.md) for behavior and limits.

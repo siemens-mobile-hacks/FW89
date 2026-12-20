@@ -83,11 +83,6 @@ an outgoing PAN or turning Bluetooth off clears that preference and keeps the bo
   channel 1. Object Push alone cannot browse. Data and mounted MMCard are
   available. Config and the private fw89var tree are excluded. Write mode
   permits creation, replacement and deletion. Uploads use a temporary file.
-* **Web-tools** uses the same two sharing modes. In File Explorer choose
-  **Connect FW89 via Bluetooth** and select the paired port. The browser
-  needs Web Serial with Bluetooth Classic RFCOMM support. Channel 2 uses
-  service UUID `c7d06c27-4ba1-4583-9e4d-950b16d6ba41` and the same OBEX
-  folder browsing target. Renaming is unavailable over this transport.
 * **Local PC network** and **Internet via PC** make the phone a NAP.
   Join from the PC as PANU and use DHCP. See [SSH and routing](pan-ssh.md).
   **Join network** keeps the outgoing PANU path for Android tethering.
@@ -112,7 +107,7 @@ below in a separate run. Each invocation brings up its own isolated PC and radio
 | Option | Check |
 | --- | --- |
 | no option, or `--baud 3250000` | FTP browse, deny private data, Unicode filename, 32 KiB round trip, delete |
-| `--web` | Custom service, separate SDP connection, bonded reconnect, header-first upload and download |
+| `--reconnect` | Standard FTP, separate SDP connection, bonded reconnect, header-first upload and download |
 | `--readonly` | Allow download and refuse overwrite, deletion and directory creation |
 | `--network local`, `--network reverse` | DHCP, routes, OpenSSH key login and shutdown. Reverse also uses simulated DNS and HTTP |
 | `--gamepad` | HID direction and button presses and releases |
@@ -121,5 +116,4 @@ below in a separate run. Each invocation brings up its own isolated PC and radio
 
 Run `python3 test/emu/bluetooth_test.py --no-build` for outgoing PAN and
 `python3 test/emu/bluetooth_speed_test.py --no-build` for the UART benchmark.
-The virtual endpoints do not exercise native KDE, macOS, browser serial
-selection or a real radio. Check those separately before relying on interoperability.
+The virtual endpoints do not exercise native KDE, macOS or a real radio. Check those separately before relying on interoperability.
