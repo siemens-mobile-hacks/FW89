@@ -5,6 +5,37 @@ The video player (D77): `apps/video` on the SDK's `fw89/video.h` (0.22; 0.26 for
 screens are in [ui/README.md](ui/README.md), "Video". The survey that chose FFmpeg is
 [spikes/S-video-decoders.md](spikes/S-video-decoders.md).
 
+## Faster playback
+
+Choose **Options → Smoother video** to trade picture detail for fewer missed frames.
+The player remembers this choice. **Full detail** restores the normal screen-based policy.
+For MPEG-2, MPEG-4 Part 2, H.263+ and MJPEG at 320 × 240 the decoder can produce
+160 × 120 directly. At 640 × 480 it can use a quarter size when supported. The player
+scales that picture to the same view. Info shows when reduction is active. Changing the
+decode size keeps the view and play or pause state and can jump back to the previous
+keyframe. Changing the preference on a clip that cannot benefit leaves playback alone.
+
+On S75, **Direct LCD (test)** enables direct writes for unobscured frames until the
+player closes. Choose **Normal display** to turn it off. This is experimental pending
+physical panel checks. It leaves the global display settings alone.
+
+For H.264, HEVC and VP8 the decoder lacks this size control. To prepare a smaller
+file on a computer with FFmpeg installed, run
+
+```sh
+python3 tools/video/convert.py input.mp4 phone.mkv
+```
+
+The default is MPEG-4 Part 2 at 25 fps with a 160-pixel long side. For H.264 use
+`--preset h264` (Baseline at 15 fps). Other options are `--preset mjpeg` (25 fps) or
+`--preset msvideo1` (320-pixel long side at 25 fps, fast to decode but much larger).
+The converter keeps the display aspect ratio within encoder alignment limits, takes
+the first video and optional first audio track, and encodes audio as mono 32 kHz AAC
+at 48 kbit/s. Give it a new .mkv path. It refuses to replace existing files.
+
+See the [EL71 and S75 measurements](spikes/2026-12-19-video-speed.md) for the source
+recipes, the H.264 compiler changes, VP8 SDRAM cost and RGB555 scaling results.
+
 ## What plays
 
 | | |

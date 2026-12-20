@@ -10,7 +10,7 @@
 
 #include <fw89/fw89.h>
 
-#define FW89_API_COUNT 263
+#define FW89_API_COUNT 265
 
 struct fw89_api {
 	unsigned version; /* FW89_API_VERSION */
@@ -278,6 +278,8 @@ struct fw89_api {
 	long (*fw89_audio_capture_read)(fw89_capture *c, int16_t *pcm, size_t cap, uint64_t *t_us, int timeout_ms);
 	uint32_t (*fw89_audio_capture_dropped)(fw89_capture *c);
 	int (*fw89_audio_capture_stop)(fw89_capture *c);
+	int (*fw89_video_open_ex)(const char *path, unsigned flags, fw89_video **out);
+	bool (*fw89_video_can_smooth)(fw89_video *v);
 };
 
 /* The firmware's table (sdk/src/api_table.c). */
@@ -548,4 +550,6 @@ struct fw89_api {
 		fw89_audio_capture_read, \
 		fw89_audio_capture_dropped, \
 		fw89_audio_capture_stop, \
+		fw89_video_open_ex, \
+		fw89_video_can_smooth, \
 	}

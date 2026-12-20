@@ -50,6 +50,7 @@ struct video_info {
 	uint32_t audio_rate;
 	uint8_t audio_channels;
 	bool sound; /* the sound plays (false: none, or a codec FW89 doesn't decode) */
+	bool can_smooth; /* the two playback modes select different decoder sizes */
 	int lowres; /* the decoder's size reduction: 0 full, 1 half, 2 quarter */
 	/* The memory estimate the open checked (doc/video.md, "Memory"): the pictures the decoder
 	   and the engine hold at most, the decoder's bytes, and the read-ahead, sound feed, views
@@ -77,6 +78,8 @@ struct video_config {
 	/* Tests and tools (test/host/video): every frame shown in turn, without the clock and
 	   without drops; a pause after each decoded frame, to fall behind; each shown frame. */
 	bool every_frame;
+	bool smooth;     /* allow a smaller reconstruction than the display */
+	bool direct;     /* reserve room for opt-in VUY display too */
 	unsigned int decode_delay_ms;
 	void (*on_frame)(void *ctx, const uint16_t *px, int w, int h, uint32_t ms);
 	void *on_frame_ctx;

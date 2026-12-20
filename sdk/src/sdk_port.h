@@ -20,7 +20,7 @@ typedef int fw89_el;
  * -ENOTSUP outside the phones. UI thread.
  */
 int sdk_ui_direct_video(
-        fw89_screen *s, fw89_el el, int x, int y, int w, int h, const void *px, bool vuy);
+        fw89_screen *s, fw89_el el, int x, int y, int w, int h, const void *px, bool vuy, bool direct);
 
 /*
  * A frame (D88): pixels another thread writes, shown where they are by an image element of a

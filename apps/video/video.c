@@ -27,10 +27,16 @@
    (the S75's and S68's 132 at scale 1 take 128). */
 #define OV_MAX_W 116
 
+static const struct fw89_setting smooth = {1, FW89_SETTING_BOOL, "smooth", 0, 1, 0, NULL};
+static const struct fw89_settings_def prefs = {"video", 1, &smooth, 1};
+
 struct player {
 	fw89_app *app;
 	fw89_screen *s, *info_s;
 	fw89_video *fv;
+	fw89_settings *settings;
+	unsigned flags;
+	bool s75;
 	fw89_timer *tick;
 	unsigned tick_ms;
 	char path[PATH_LEN * 2], dir[PATH_LEN];
@@ -707,7 +713,7 @@ static void close_video(struct player *p) {
 	p->seq = 0;
 }
 
-static void open_current(struct player *p, bool play) {
+static void open_current(struct player *p, bool play, uint32_t start_ms) {
 	close_video(p);
 	if (p->n)
 		snprintf(p->path, sizeof(p->path), "%s%s%s", p->dir,
@@ -717,7 +723,7 @@ static void open_current(struct player *p, bool play) {
 	   temporary buffers so it doesn't split the space they return to Java. */
 	if (!p->box)
 		layout(p);
-	p->err = fw89_video_open(p->path, &p->fv);
+	p->err = fw89_video_open_ex(p->path, p->flags, &p->fv);
 	if (p->err) {
 		p->fv = NULL;
 	} else {
@@ -729,6 +735,8 @@ static void open_current(struct player *p, bool play) {
 		}
 		ov_reset(p);
 		layout(p);
+		if (start_ms)
+			fw89_video_seek(p->fv, start_ms);
 		if (play && fw89_video_play(p->fv) == 0)
 			p->state = FW89_VIDEO_PLAYING;
 		fw89_app_keep_screen_on(p->app, p->state == FW89_VIDEO_PLAYING);
@@ -789,7 +797,7 @@ static void step(struct player *p, bool forward) {
 	if (p->n < 2)
 		return;
 	p->at = (p->at + (forward ? 1 : p->n - 1)) % p->n;
-	open_current(p, true);
+	open_current(p, true, 0);
 }
 
 /* --- Info ------------------------------------------------------------------------------------- */
@@ -1049,7 +1057,20 @@ static void volume_step(int d) {
 	fw89_hud(v, FW89_VOLUME_MAX);
 }
 
-static const char *const option_keys[] = {"video.rotate", "video.info"};
+static void change_mode(struct player *p, unsigned flags) {
+	unsigned changed = flags ^ p->flags;
+	if (!changed)
+		return;
+	p->flags = flags;
+	if ((changed & FW89_VIDEO_SMOOTH) && p->settings)
+		fw89_settings_set_bool(p->settings, smooth.id, flags & FW89_VIDEO_SMOOTH);
+	if (!p->fv || p->state == FW89_VIDEO_FAILED ||
+	        (changed == FW89_VIDEO_SMOOTH && !fw89_video_can_smooth(p->fv)))
+		return;
+	bool playing = p->state == FW89_VIDEO_PLAYING;
+	uint32_t pos = p->state == FW89_VIDEO_ENDED ? 0 : fw89_video_position(p->fv);
+	open_current(p, playing, pos);
+}
 
 static void option_chosen(fw89_screen *s, int i) {
 	struct player *p = player_of(fw89_screen_app(s));
@@ -1057,13 +1078,17 @@ static void option_chosen(fw89_screen *s, int i) {
 		rotate(p);
 	else if (i == 1)
 		push_info(p);
+	else if (i == 2)
+		change_mode(p, p->flags ^ FW89_VIDEO_SMOOTH);
+	else if (i == 3 && p->s75)
+		change_mode(p, p->flags ^ FW89_VIDEO_DIRECT);
 }
 
 static void options(struct player *p) {
-	const char *items[2];
-	for (size_t i = 0; i < 2; i++)
-		items[i] = fw89_tr(option_keys[i]);
-	fw89_sheet(p->s, NULL, items, 2, 0, option_chosen);
+	const char *items[] = {fw89_tr("video.rotate"), fw89_tr("video.info"),
+	        fw89_tr(p->flags & FW89_VIDEO_SMOOTH ? "video.detail" : "video.smooth"),
+	        fw89_tr(p->flags & FW89_VIDEO_DIRECT ? "video.normal_lcd" : "video.direct_lcd")};
+	fw89_sheet(p->s, NULL, items, p->s75 ? 4 : 3, 0, option_chosen);
 }
 
 static bool view_key(fw89_screen *s, const struct fw89_key *k) {
@@ -1163,6 +1188,12 @@ static int video_create(fw89_app *app) {
 	if (!p)
 		return -ENOMEM;
 	p->app = app;
+	struct fw89_device dev;
+	fw89_device_info(&dev);
+	p->s75 = !strcmp(dev.model, "S75");
+	p->settings = fw89_settings_open(&prefs);
+	if (p->settings && fw89_settings_get_bool(p->settings, smooth.id))
+		p->flags = FW89_VIDEO_SMOOTH;
 	p->osd_drawn = VIEW_NONE;
 	p->in_front = true;
 	fw89_app_set_data(app, p);
@@ -1181,7 +1212,7 @@ static void open_path(fw89_app *app, const char *arg, bool play) {
 	p->turns = 0;
 	load_folder(p, arg);
 	snprintf(p->path, sizeof(p->path), "%s", arg);
-	open_current(p, play);
+	open_current(p, play, 0);
 }
 
 static void video_open_arg(fw89_app *app, const char *arg) {
@@ -1193,6 +1224,8 @@ static void video_destroy(fw89_app *app) {
 	if (!p)
 		return;
 	close_video(p);
+	if (p->settings)
+		fw89_settings_close(p->settings);
 	free_names(p);
 	free(p->box);
 	free(p->ov.mask);
@@ -1217,9 +1250,7 @@ static void video_resume(fw89_app *app) {
 	if (!p->suspended)
 		return;
 	p->suspended = false;
-	open_current(p, false);
-	if (p->fv && p->resume_ms)
-		fw89_video_seek(p->fv, p->resume_ms);
+	open_current(p, false, p->resume_ms);
 }
 
 /* Waits, on the UI thread, until the engine has shown a picture and then none for 300 ms (5 s at
@@ -1251,6 +1282,20 @@ static void settle(struct player *p) {
    still frames); play, pause, seek MS, rotate, info, settle; state; overlay (its lines). */
 static int video_command(fw89_app *app, int argc, char *argv[]) {
 	struct player *p = player_of(app);
+	if (argc && !strcmp(argv[0], "mode")) {
+		if (argc == 3) {
+			unsigned flag = !strcmp(argv[1], "smooth") ? FW89_VIDEO_SMOOTH
+			        : p->s75 && !strcmp(argv[1], "direct") ? FW89_VIDEO_DIRECT : 0;
+			if (!flag || (strcmp(argv[2], "on") && strcmp(argv[2], "off")))
+				return -EINVAL;
+			change_mode(p, !strcmp(argv[2], "on") ? p->flags | flag : p->flags & ~flag);
+		} else if (argc != 1) {
+			return -EINVAL;
+		}
+		printf("video mode: smooth=%d direct=%d reduced=%d\n", !!(p->flags & FW89_VIDEO_SMOOTH),
+		        !!(p->flags & FW89_VIDEO_DIRECT), p->fv && p->info.reduced);
+		return 0;
+	}
 	if (argc == 2 && (!strcmp(argv[0], "open") || !strcmp(argv[0], "cue"))) {
 		open_path(app, argv[1], argv[0][0] == 'o');
 		return 0;

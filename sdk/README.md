@@ -254,7 +254,7 @@ something, the major; `sdk/README.md` lists what each version added.
   `fw89_el_refresh` and `fw89_java_frame` (the whole image).
 - **0.35** (YUV on the DIF, doc/spikes/S-display-path.md): `fw89_video_frame_direct`
   (`video.h`): the newest picture straight to the panel, its colours converted by the display;
-  with the debug prototype switch "yuv" off it always returns -1 (use `fw89_video_frame`).
+  use `fw89_video_frame` if the direct path is unavailable.
 - **0.36** (Archives) adds worker-thread listing, extraction and ZIP creation with `fw89_archive_read` and `fw89_archive_zip` (`archive.h`).
 - **0.37** (the MIDlet frame in ARGB8888, D88): `fw89_java_frame_el` and `fw89_java_frame_show`
   (`java.h`) replace `fw89_java_frame` and `fw89_java_frame_area`. The app no longer copies the
@@ -266,6 +266,9 @@ something, the major; `sdk/README.md` lists what each version added.
 - **0.39** adds `fw89_has_card_slot()` for distinguishing an empty slot from a phone without one.
 - **0.53** adds the microphone: `fw89_audio_capture_start`, `_read`, `_dropped` and `_stop`
   (`fw89/audio.h`, doc/audiod.md "Capture").
+- **0.55** adds `fw89_video_open_ex` and `fw89_video_can_smooth` in `fw89/video.h`.
+  `FW89_VIDEO_SMOOTH` allows a smaller decode size and `FW89_VIDEO_DIRECT` enables
+  experimental direct display on S75 for this handle. The original open call uses zero flags.
 - **0.54** (friendly names, D111 amended 2026-12-19): `FW89_TITLE` in `fw89/package.h`, the
   manifest's `title=` record (also `fw89pkg.py elf` and `pkg --title`), an English name shown in
   every UI language in the phone's lists of apps and packages. Modules without one show their

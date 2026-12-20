@@ -3,7 +3,7 @@
 """Video playback benchmark in the emulator (doc/video.md, "Benchmark set").
 
   test/emu/video_bench.py --board el71|s75 [--name N] [--no-build] [--clips A,B,...]
-                          [--full] [--profile] [--interval S] [--top N] [--json OUT]
+                          [--full] [--smooth] [--direct] [--profile] [--interval S] [--top N] [--json OUT]
                           [--no-memory-timing] [--dsp-decoders N] [--list]
 
 Makes the benchmark clips with the host's ffmpeg (synthetic sources only, cached in
@@ -23,6 +23,9 @@ phone's: compare builds by busy time and profiles, not by frame rate alone.
 while each clip plays and prints the hottest functions of the debug ELF (`prof: CLIP pct name`).
 The PC is the one QEMU last stored, so it is resolved to functions only (doc/video.md).
 --full plays in full screen (# key: the picture turned a quarter on the EL71).
+--smooth requests lower-resolution decoding where possible.
+--speed-set uses the matched 320 and 160 wide clips from doc/spikes/2026-12-19-video-speed.md.
+--direct enables the S75 player's experimental direct display for this session.
 --dsp-decoders N boots with `audio.dsp_decoders = N` (/data/fw89var/fw89-test.cfg): 0 keeps the
 soundtrack on the ARM, for the DSP's share of the busy time (D108, D122).
 """
@@ -85,13 +88,34 @@ CLIPS = {
 }
 DURATION = 10
 
+# Encode both sizes from the same moving crop, with the same sound and GOP.
+SPEED_CAM = (CAM.replace('{w}', '320').replace('{h}', '240')
+             + ',scale={w}:{h}:flags=lanczos,setsar=1')
+SPEED_CLIPS = {}
+for encoder, options in [
+    ('mp4v', 'mpeg4 -q:v 5 -bf 0'),
+    ('h263p', 'h263p -q:v 5'),
+    ('avc', 'libx264 -profile:v baseline -crf 24 -preset fast -sc_threshold 0'),
+    ('fast', 'libx264 -profile:v baseline -crf 24 -preset fast -sc_threshold 0 -tune fastdecode'),
+    ('mjpeg', 'mjpeg -strict:v unofficial -q:v 9'),
+    ('msv1', 'msvideo1 -pix_fmt rgb555le'),
+    ('mp2v', 'mpeg2video -q:v 5 -bf 0'),
+    ('vp8', 'libvpx -b:v 0 -crf 28 -auto-alt-ref 0'),
+    ('hevc', 'libx265 -preset fast -crf 26 -x265-params pools=none:log-level=error:bframes=0:scenecut=0'),
+]:
+    for width, height in [(320, 240), (160, 120)]:
+        SPEED_CLIPS[f'{encoder}{width}.mkv'] = (
+            (width, height), 25, ['-c:v', *options.split(), '-g', '25'],
+            TONE, 32000, ['-c:a', 'aac', '-ac', '1', '-b:a', '48k'])
+
 
 def recipe(name):
-    (w, h), rate, vopts, snd, sr, aopts = CLIPS[name]
+    clips, cam, dur = (SPEED_CLIPS, SPEED_CAM, 8) if name in SPEED_CLIPS else (CLIPS, CAM, DURATION)
+    (w, h), rate, vopts, snd, sr, aopts = clips[name]
     pix = [] if '-pix_fmt' in vopts else ['-pix_fmt', 'yuv420p']
-    return ['-f', 'lavfi', '-i', CAM.format(rate=rate, dur=DURATION + 1, w=w, h=h),
-            '-f', 'lavfi', '-i', snd.format(sr=sr, dur=DURATION),
-            '-t', str(DURATION), '-threads:v', '1', *vopts, *pix, '-flags:v', '+bitexact',
+    return ['-f', 'lavfi', '-i', cam.format(rate=rate, dur=dur + 1, w=w, h=h),
+            '-f', 'lavfi', '-i', snd.format(sr=sr, dur=dur),
+            '-t', str(dur), '-threads:v', '1', *vopts, *pix, '-flags:v', '+bitexact',
             *aopts, '-shortest']
 
 
@@ -250,7 +274,10 @@ def main():
     p.add_argument('--name', help='emulator instance (default: video-bench-<board>)')
     p.add_argument('--no-build', action='store_true')
     p.add_argument('--clips', help='comma-separated clip names (default: all)')
+    p.add_argument('--speed-set', action='store_true', help='use matched clips at two resolutions')
     p.add_argument('--full', action='store_true', help='play in full screen')
+    p.add_argument('--smooth', action='store_true', help='prefer smoother playback')
+    p.add_argument('--direct', action='store_true', help='opt into direct display on S75')
     p.add_argument('--profile', action='store_true', help='sample the guest PC')
     p.add_argument('--interval', type=float, default=0.003, help='host seconds between samples')
     p.add_argument('--top', type=int, default=25)
@@ -261,7 +288,12 @@ def main():
     p.add_argument('--yuv', choices=['on', 'off'], help='override the board default')
     p.add_argument('--list', action='store_true', help='print the clips and their recipes')
     a = p.parse_args()
-    names = a.clips.split(',') if a.clips else list(CLIPS)
+    if a.direct and (a.board != 's75' or a.yuv):
+        p.error('--direct is for S75 without a global --yuv override')
+    names = a.clips.split(',') if a.clips else list(SPEED_CLIPS if a.speed_set else CLIPS)
+    for n in names:
+        if n not in CLIPS and n not in SPEED_CLIPS:
+            p.error(f'unknown clip {n!r}')
     if a.list:
         for n in names:
             print(n, ' '.join(recipe(n)))
@@ -309,6 +341,13 @@ def main():
             return 1
         if yuv:
             v.run.cmd(f'gfx-proto yuv {yuv}', r'gfx-proto: [^\n]*\n', 10)
+        if a.smooth or a.direct:
+            v.send(f'video cue /card/Videos/{names[0]}')
+            for mode in ('smooth', 'direct'):
+                if getattr(a, mode) and not v.run.cmd(f'video mode {mode} on',
+                                                       rf'video mode: .*{mode}=1[^\n]*\n', 30):
+                    print(f'FAIL {a.board}: video-bench: could not enable {mode}')
+                    return 1
         for n in names:
             # The system log holds its flash writes while a video plays and makes them when it
             # stops (fw89_logs.c): done here, not during the next clip.

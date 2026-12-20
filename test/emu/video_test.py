@@ -15,6 +15,8 @@ open PATH", as Files opens it; "state" prints its position, frames and A/V offse
   - drops: heavy.mp4 (H.264 480 x 360 at 30 frames/s, detail everywhere: too much for the
     emulated phone) drops frames (dropped > 0) while its 440 Hz tone plays without a gap in the
     capture.
+  - --only modes checks switching resolution while paused, rotation, direct display and
+    the global display setting on EL71 and S75.
   - --only aac: stereo AAC at 44.1 kHz plays to its end with the tones in the capture, its
     frames synthesized by aac-dsp's DSP jobs.
   - --only fir: default stereo AAC at 22.05 kHz uses the DSP for interpolation.
@@ -295,6 +297,51 @@ class Video:
                 return st
             time.sleep(0.5)
         return None
+
+    def modes(self):
+        """Change decoding and output at a paused keyframe, then play the same file."""
+        def mode(args, smooth, direct, reduced):
+            line = f'video mode: smooth={smooth} direct={direct} reduced={reduced}'
+            if not self.run.cmd(f'video mode{args}', line, 30):
+                return self.fail(f'mode{args}: expected {line}')
+            return True
+
+        def settled(turns):
+            self.send('video settle')
+            st = self.state()
+            print(f'mode: {st}', flush=True)
+            if not (st and st['state'] == 'paused' and st['turns'] == turns and
+                    st['sound'] and abs(st['pos'] - 2000) < 150):
+                return self.fail('mode: wrong position, orientation or sound after reopen')
+            return True
+
+        self.send('video cue /card/Videos/mode.mp4')
+        if not mode('', 0, 0, 0):
+            return
+        self.send('video seek 2000')
+        if not settled(0) or not mode(' smooth on', 1, 0, 1) or not settled(0):
+            return
+        self.send('video rotate')
+        if not settled(1) or not mode(' smooth off', 0, 0, 0) or not settled(1):
+            return
+        if not mode(' smooth on', 1, 0, 1):
+            return
+        if self.a.board == 's75':
+            if not mode(' direct on', 1, 1, 1) or not settled(1):
+                return
+            if not self.run.cmd('gfx-proto', r'gfx-proto: [^\n]*\byuv=off\b', 10):
+                return self.fail('mode: global YUV switch changed')
+        self.send('video play')
+        if not uidemo.emu_ok('wait', self.name, '--serial', 'video summary: end ', '--timeout', 90):
+            return self.fail('mode: did not finish')
+        log = (ROOT / 'build/run' / self.name / 'serial.log').read_text(errors='replace')
+        summary = re.findall(r'video summary: end [^\n]*', log)[-1]
+        print(f'mode: {summary}', flush=True)
+        if not re.search(r'\bvuy=[1-9]', summary):
+            return self.fail('mode: no direct VUY transfer')
+        if self.a.board == 's75':
+            mode(' direct off', 1, 0, 1)
+        mode(' smooth off', 0, 0, 0)
 
     def cardloss(self):
         """The S75 owner's card drop: a minute-long clip read from /card, then the card stops
@@ -960,7 +1007,7 @@ def main():
     p.add_argument('--name', help='emulator instance (default: video-<board>)')
     p.add_argument('--no-build', action='store_true', help='use the existing image')
     p.add_argument('--only', choices=['drops', 'aac', 'fir', 'opus', 'large', 'codecs', 'overlay', 'summary',
-                                      'cardloss'],
+                                      'cardloss', 'modes'],
                    help='only that part (large: and wide and huge)')
     p.add_argument('--files', type=Path,
                    help='instead of the test: play each video in this folder (never committed) '
@@ -976,7 +1023,7 @@ def main():
         sys.exit(f'video_test: set FW89_FULLFLASH_{a.board.upper()} or --base')
     out = ROOT / 'build' / f'{a.board}-debug'
     work = out / ('video-test-yuv' if a.yuv else 'video-test')
-    if a.only in ('aac', 'fir', 'opus'):
+    if a.only in ('aac', 'fir', 'opus', 'modes'):
         work = out / f'video-test-{a.only}-{Path(name).name}'
     if not a.no_build:
         uidemo.run([sys.executable, ROOT / 'tools/fw89.py', 'build', '--board', a.board,
@@ -993,6 +1040,11 @@ def main():
             except OSError:
                 shutil.copyfile(f, work / 'clips' / short)
             survey.append((short, f.name))
+    elif a.only == 'modes':
+        ff('-f', 'lavfi', '-i', 'testsrc2=size=320x240:rate=15:duration=8',
+           '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=32000:duration=8',
+           '-c:v', 'mpeg4', '-threads:v', '1', '-g', '15', '-bf', '0', '-q:v', '5',
+           '-c:a', 'aac', '-b:a', '48k', work / 'clips' / 'mode.mp4')
     elif a.only in ('aac', 'fir'):
         rate = 44100 if a.only == 'aac' else 22050
         ff('-f', 'lavfi', '-i', 'testsrc2=size=240x176:rate=15:duration=10',
@@ -1025,7 +1077,7 @@ def main():
     make_card(card, work / 'clips')
     v = Video(a, name)
     default = 'on' if a.board == 'el71' else 'off'
-    wanted = 'on' if a.yuv else 'off'
+    wanted = default if a.only == 'modes' else 'on' if a.yuv else 'off'
     try:
         if not start(name, a.board, flash, card, a.icount):
             v.fail('start: no "fw89_main: ui" or no card at boot')
@@ -1036,6 +1088,8 @@ def main():
             v.fail(f'yuv: failed to switch to yuv={wanted}')
         elif survey:
             v.survey(survey, a.seconds)
+        elif a.only == 'modes':
+            v.modes()
         elif a.only in ('aac', 'fir'):
             v.aac()
         elif a.only == 'opus':
@@ -1084,7 +1138,7 @@ def main():
             v.fail(f'card: errors during playback: {lost[:3]}')
         if a.yuv and 'on' not in said:
             v.fail('yuv: the DIF conversion never engaged')
-        if not a.yuv and ('off' not in said or 'on' in said):
+        if a.only != 'modes' and not a.yuv and ('off' not in said or 'on' in said):
             v.fail('rgb: expected the DIF conversion to stay off')
     (ROOT / 'build/run' / name / 'sdcard.img').unlink(missing_ok=True)
     shutil.rmtree(work, ignore_errors=True)

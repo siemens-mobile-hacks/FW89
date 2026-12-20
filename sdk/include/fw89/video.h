@@ -45,7 +45,7 @@ struct fw89_video_info {
 	uint32_t audio_rate;
 	uint8_t audio_channels;
 	bool sound;   /* the sound plays (false: none, or a codec not decoded) */
-	bool reduced; /* decoded at half or a quarter size: larger than the screen shows */
+	bool reduced; /* decoded at half or a quarter size */
 	/* 0.33, each "" when unknown. The picture's may be known only once its first frame is
 	   decoded: call fw89_video_info again for them. */
 	char profile[24];       /* the picture's: "High", "Advanced Simple", "Main 10", ... */
@@ -72,6 +72,16 @@ bool fw89_video_probe(const char *path);
 /* Opens a file, paused at its start. -ENOPKG (since 0.47): the phone plays videos only with the
    "ffmpeg" library package installed (the S66), and it isn't. */
 int fw89_video_open(const char *path, fw89_video **out);
+/* 0.55. Flags for one open. SMOOTH permits half/quarter decoding down to a
+   160-pixel long side when supported. DIRECT opts an S75 into experimental
+   direct display. The app still calls fw89_video_frame_direct for each frame. */
+enum fw89_video_flags {
+	FW89_VIDEO_SMOOTH = 1,
+	FW89_VIDEO_DIRECT = 2
+};
+int fw89_video_open_ex(const char *path, unsigned flags, fw89_video **out);
+/* Whether changing FW89_VIDEO_SMOOTH would change the current decode size. */
+bool fw89_video_can_smooth(fw89_video *v);
 void fw89_video_close(fw89_video *v);
 void fw89_video_info(fw89_video *v, struct fw89_video_info *out);
 /* The box the picture fits into and turns (0, or 1: a quarter clockwise); *w and *h get the
@@ -92,7 +102,7 @@ bool fw89_video_frame(fw89_video *v, uint16_t *px, int stride, uint32_t *seq);
  * the image element el, when nothing is drawn over that part of it. EL71 enables this by
  * default for VUY, full-range RGB565, Motion JPEG and Microsoft Video 1. 1: shown, *seq updated, the
  * element's own pixels left as they were; 0: nothing new; -1: not possible now (always so
- * without the switch), take the picture with fw89_video_frame and redraw the element as usual.
+ * without the switch or S75 opt-in), take the picture with fw89_video_frame and redraw as usual.
  * Call it instead of fw89_video_frame only while the app draws nothing over the picture.
  */
 int fw89_video_frame_direct(fw89_video *v, fw89_screen *s, fw89_el el, int x, int y, uint32_t *seq);

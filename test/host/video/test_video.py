@@ -22,6 +22,7 @@ import os
 import random
 import shutil
 import subprocess
+import sys
 import unittest
 import wave
 from pathlib import Path
@@ -247,6 +248,52 @@ class Engine(unittest.TestCase):
                 # differences add a little.
                 self.assertLess(d.mean(), 2.5, name)
                 self.assertLess(np.percentile(d, 99.9), 24, name)
+
+    def test_convert_presets(self):
+        source = WORK / 'portrait.mkv'
+        ffmpeg('-f', 'lavfi', '-i', 'testsrc2=size=180x320:rate=25:duration=1',
+               '-threads:v', '1', '-c:v', 'mpeg4', '-an', str(source))
+        convert = Path(__file__).resolve().parents[3] / 'tools/video/convert.py'
+        for preset in ('mpeg4', 'h264', 'mjpeg', 'msvideo1'):
+            with self.subTest(preset=preset):
+                out = WORK / f'portrait-{preset}.mkv'
+                out.unlink(missing_ok=True)
+                cmd = [sys.executable, convert, source, out, '--preset', preset]
+                subprocess.run(cmd, check=True)
+                kv, got = self.frames(out)
+                w, h = (180, 320) if preset == 'msvideo1' else (90, 160)
+                self.assertEqual(got.shape, (15 if preset == 'h264' else 25, h, w, 3))
+                self.assertEqual(kv['sound'], '0')
+                original = out.read_bytes()
+                self.assertNotEqual(subprocess.run(cmd, capture_output=True).returncode, 0)
+                self.assertEqual(out.read_bytes(), original)
+
+    def test_smooth(self):
+        for codec, size, shift in (
+                ('mpeg4', '320x240', 1), ('mpeg2video', '320x240', 1),
+                ('h263p', '320x240', 1), ('mjpeg', '320x180', 1),
+                ('mpeg4', '240x320', 1), ('mpeg4', '640x480', 2),
+                ('mpeg4', '176x144', 0), ('libx264', '320x240', 0),
+                ('libvpx', '320x240', 0), ('msvideo1', '320x240', 0)):
+            with self.subTest(codec=codec, size=size):
+                path = WORK / f'{codec}-{size}.mkv'
+                ffmpeg('-f', 'lavfi', '-i', f'testsrc2=size={size}:rate=10:duration=1',
+                       '-threads:v', '1', '-c:v', codec, '-an', str(path))
+                w, h = (int(n) >> shift for n in size.split('x'))
+                kv, got = self.frames(path, '--smooth')
+                self.assertEqual(int(kv['lowres']), shift)
+                self.assertEqual(int(kv['can_smooth']), int(shift != 0))
+                self.assertEqual(got.shape, (10, h, w, 3))
+                if not shift:
+                    _, normal = self.frames(path)
+                    np.testing.assert_array_equal(got, normal)
+                else:
+                    _, turned = self.frames(path, h, w, 1, '--smooth')
+                    np.testing.assert_array_equal(turned, np.rot90(got, axes=(1, 2)))
+                    r, mem = run('mem', path, 132, 176, '--smooth')
+                    self.assertEqual(r.returncode, 0, r.stderr)
+                    self.assertEqual(int(mem['lowres']), shift)
+                    self.assertLessEqual(int(mem['dec_peak_heap']), int(mem['est_decoder']))
 
     def test_scaled_and_turned(self):
         path = make_clip('mp4-h264-baseline-aac')
