@@ -205,4 +205,33 @@ vscale_turn_420_armv5te:
 	add	sp, sp, #4
 	pop	{r4-r11, pc}
 	.size	vscale_turn_420_armv5te, . - vscale_turn_420_armv5te
+
+	@ One native RGB555 row, width a positive multiple of 24 pixels.
+	@ Two pixels per register. Discard both flag bits and duplicate
+	@ each high green bit into the extra green bit in RGB565.
+	.align	5
+	.global	vscale_rgb555_armv5te
+	.type	vscale_rgb555_armv5te, %function
+vscale_rgb555_armv5te:
+	push	{r4-r11, lr}
+	ldr	r9, =0x7fe07fe0
+	ldr	r10, =0x001f001f
+	ldr	r11, =0x00200020
+1:
+	.rept	2
+	ldmia	r1!, {r3-r8}
+	.irp	reg, r3, r4, r5, r6, r7, r8
+	and	ip, \reg, r9
+	and	lr, \reg, r10
+	and	\reg, r11, \reg, lsr #4
+	orr	\reg, \reg, ip, lsl #1
+	orr	\reg, \reg, lr
+	.endr
+	stmia	r0!, {r3-r8}
+	.endr
+	subs	r2, r2, #24
+	bne	1b
+	pop	{r4-r11, pc}
+	.size	vscale_rgb555_armv5te, . - vscale_rgb555_armv5te
+	.ltorg
 	.section .note.GNU-stack, "", %progbits
