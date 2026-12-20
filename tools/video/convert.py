@@ -48,9 +48,11 @@ def convert(source, output, preset, audio=None, fps=None, no_rotate=False):
     # can read consecutive rows and send them straight to the panel.
     turn = ',transpose=cclock' if panel and not no_rotate else ''
     filters = f'fps={fps},{scale},setsar=1{pad}{turn},format={pix}'
-    # Above the measured full-resolution H.264 decode rate, give the
-    # player frequent clean restart points when it falls behind.
-    gop = 5 if preset == 'el71-h264' and fps > 12 else fps
+    # At higher frame rates give the phone frequent clean restart points.
+    # Keep one-second groups for the slower, less demanding encodes.
+    gop = fps
+    if fps > 12 and panel:
+        gop = 8 if preset == 'el71-hq' else 5
     subprocess.run(['ffmpeg', '-nostdin', '-n', '-hide_banner', '-loglevel', 'error',
                     '-i', str(source.resolve()), '-map', '0:V:0', '-map', '0:a:0?',
                     '-vf', filters, '-threads:v', '1', '-c:v', *codec, '-g', str(gop),

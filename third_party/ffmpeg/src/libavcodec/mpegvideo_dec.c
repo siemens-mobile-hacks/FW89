@@ -1004,7 +1004,8 @@ void mpv_reconstruct_mb_internal(MpegEncContext *s, int16_t block[12][64],
         }
 
         /* add dct residue */
-        if (is_mpeg12 != DEFINITELY_MPEG12_H261 && s->dct_unquantize_inter) {
+        if (is_mpeg12 != DEFINITELY_MPEG12_H261 && s->dct_unquantize_inter &&
+            !ff_mpv_h263_scaled(s)) {
             // H.263, H.263+, H.263I, FLV, RV10, RV20 and MPEG-4 with MPEG-2 quantization
             add_dequant_dct(s, block, 0, dest_y                          , dct_linesize, s->qscale);
             add_dequant_dct(s, block, 1, dest_y              + block_size, dct_linesize, s->qscale);
@@ -1058,7 +1059,7 @@ void mpv_reconstruct_mb_internal(MpegEncContext *s, int16_t block[12][64],
             s->avctx->bits_per_raw_sample > 8) {
             ff_mpeg4_decode_studio(s, dest_y, dest_cb, dest_cr, block_size,
                                     uvlinesize, dct_linesize, dct_offset);
-        } else if (!IS_MPEG12_H261(s)) {
+        } else if (!IS_MPEG12_H261(s) && !ff_mpv_h263_scaled(s)) {
             /* dct only in intra block */
             put_dct(s, block[0], 0, dest_y                          , dct_linesize, s->qscale);
             put_dct(s, block[1], 1, dest_y              + block_size, dct_linesize, s->qscale);

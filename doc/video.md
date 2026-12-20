@@ -29,7 +29,11 @@ this automatically on later opens. Use Full detail, leave Compact view off
 and hide the technical overlay (`*`) for direct LCD transfers.
 
 The preset defaults to H.263+ at 25 fps with no B-frames and 48 kbit/s
-mono AAC. The command above avoids AAC synthesis and gives the phone
+mono AAC. Above 12 fps the converter now puts a key frame at least every
+eight pictures so a slow decoder can resume sooner. At 25 fps that gives
+a restart point every 320 ms. Reconvert older files to get the shorter
+interval. The [decoder improvements](spikes/2026-12-20-h263.md) also
+apply to existing files. The command above avoids AAC synthesis and gives the phone
 100 ms per picture. It still uses the phone's PCM output. The encoder
 spends extra time choosing motion vectors and quantizing detail on the
 computer. A source below 25 fps cannot gain new motion detail this way.
@@ -345,9 +349,9 @@ A seek clears the measurements and restores the starting policy.
    for the decoder's reorder depth. When already skipping the loop filter, it budgets another
    decode to avoid missing a key by starting the current packet. MJPEG needs just
    one decode per picture and can switch packets without flushing the decoder. The usual
-   lead cap is 500 ms. Once a chain is abandoned, H.264 without reordering
-   can start the next key up to three measured picture times early within
-   that cap. It can decode the next reference during the wait for the
+   lead cap is 500 ms. Once a chain is abandoned, H.263 and H.264 without
+   reordering can start the next key up to three measured picture times
+   early within that cap. The player can decode the next reference during the wait for the
    key's presentation time. While waiting for a restart, heavily overloaded
    H.264 with a reorder depth of at least two
    can start up to 850 ms early with keys at least one second apart.

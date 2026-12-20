@@ -2359,10 +2359,13 @@ startup, three complete access units framed by the player suffice to open
 the feed. A buffered audio read can return once the requested bytes arrive,
 even when the remaining read-ahead capacity is empty. See the
 [EL71 audio stall measurements](spikes/2026-12-20-video-audio.md).
-For H.264 without frame reordering, use up to three estimated decode
+For H.263 and H.264 without frame reordering, use up to three estimated decode
 intervals within the 500 ms cap after abandoning a prediction chain.
 Use any remaining wait before presenting the key to start its next
-reference. The optional `el71-h264` converter targets the full panel at
+reference. At rates above 12 fps, `el71-hq` inserts a key at least every
+eight pictures. This trades some space for shorter interruptions when
+the phone falls behind. See [H.263 measurements](spikes/2026-12-20-h263.md).
+The optional `el71-h264` converter targets the full panel at
 12 fps, with short groups of pictures for higher rates.
 See [H.264 on ARM926](spikes/2026-12-19-h264-arm.md).
 See [measurements and tradeoffs](spikes/2026-12-19-video-speed.md).

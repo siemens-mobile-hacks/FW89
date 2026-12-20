@@ -1079,6 +1079,13 @@ static bool early_restart(const struct video *v) {
 	return v->lag == 3 && slow_h264_reorder(v);
 }
 
+/* A key with no delayed output can be held while decoding its first
+   reference. Restrict this to codecs with verified restart points. */
+static bool direct_restart(const struct video *v) {
+	return !v->vc->has_b_frames &&
+	       (v->vc->codec_id == AV_CODEC_ID_H264 || v->vc->codec_id == AV_CODEC_ID_H263);
+}
+
 /* Video and local sound decoding share one thread. If video alone uses
    65% of the frame period or more, keep the ordinary deeper audio reserve
    and clock recovery. fps_x100 is in hundredths of a frame per second. */
@@ -1380,8 +1387,8 @@ static bool catch_up(struct video *v) {
 		lead = v->decode_ms * (1 + v->vc->has_b_frames + extra);
 		/* Without reordering the estimate mostly measures predicted pictures.
 		   After abandoning the chain, budget two picture times for the
-		   more expensive H.264 key and one for its first reference. */
-		if (v->lag == 3 && v->vc->codec_id == AV_CODEC_ID_H264 && !v->vc->has_b_frames)
+		   more expensive key and one for its first reference. */
+		if (v->lag == 3 && direct_restart(v))
 			lead = 3 * v->decode_ms;
 		if (early_restart(v) && v->key_gap >= 2 * KEY_LEAD_MS)
 			lead = RESTART_MS;
@@ -1476,7 +1483,7 @@ static int64_t frame_ms(struct video *v, const AVFrame *f) {
 	return ms - v->cal_off;
 }
 
-/* Use the wait before a restarted H.264 key to decode one more reference.
+/* Use the wait before a restarted key to decode one more reference.
  * FFmpeg keeps the next output until receive(). Release the previous
  * display picture first so the current picture takes its place in the
  * memory budget. A quickly discarded packet may leave time for another. */
@@ -1547,8 +1554,7 @@ static void present(struct video *v, AVFrame *f) {
 		if (ahead <= 0 || commands_pending(v))
 			break;
 		if (restart && v->lag == 2 && ahead >= v->decode_ms &&
-		        (slow_h264_reorder(v) ||
-		         (v->vc->codec_id == AV_CODEC_ID_H264 && !v->vc->has_b_frames))) {
+		        (slow_h264_reorder(v) || direct_restart(v))) {
 			restart = predecode(v);
 			continue;
 		}

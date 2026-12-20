@@ -304,12 +304,39 @@ class Engine(unittest.TestCase):
             kv, got = self.frames(out)
             self.assertEqual(kv['video'], 'H.263')
             self.assertEqual(got.shape, (25, 320, 240, 3) if turn else (25, 240, 320, 3))
+            probe = json.loads(subprocess.check_output([
+                'ffprobe', '-v', 'error', '-select_streams', 'v:0', '-of', 'json',
+                '-show_entries', 'frame=key_frame', out]))
+            self.assertEqual([i for i, f in enumerate(probe['frames']) if f['key_frame']],
+                             [0, 8, 16, 24])
             if not turn:
                 got = np.rot90(got, axes=(1, 2))
             self.assertLess(got[:, :, :28].max(), 15)
             self.assertLess(got[:, :, 212:].max(), 15)
             self.assertLess(got[:, :156].max(), 15)
             self.assertGreater(got[:, 164:, 34:206].min(), 235)
+
+    def test_el71_hq_overload(self):
+        # At twice the frame budget the old one-second groups left most
+        # of each second frozen. Verify sync and every reference after skips.
+        source = WORK / 'hq-overload-source.mkv'
+        ffmpeg('-f', 'lavfi', '-i', 'testsrc2=size=320x240:rate=25:duration=4',
+               '-f', 'lavfi', '-i', 'sine=sample_rate=32000:duration=4',
+               '-threads:v', '1', '-c:v', 'mpeg4', '-c:a', 'pcm_s16le', str(source))
+        path = WORK / 'hq-overload.mkv'
+        path.unlink(missing_ok=True)
+        convert = Path(__file__).resolve().parents[3] / 'tools/video/convert.py'
+        subprocess.run([sys.executable, convert, source, path, '--preset', 'el71-hq'], check=True)
+        _, ref = self.frames(path)
+        raw = WORK / 'hq-overload-play.raw'
+        kv, _, frames = self.play(path, '--box', 240, 320, '--capture', raw, '--delay', 80)
+        self.assertEqual(kv['underruns'], '0')
+        self.assertEqual(kv['sound_at_end'], '1')
+        self.assertGreater(int(kv['skipped']), 0)
+        self.assertGreater(len(frames), 24)
+        indices = [round(ms / 40) for _, ms, _, _ in frames]
+        self.assertEqual(indices, sorted(set(indices)))
+        np.testing.assert_array_equal(rgb565(raw.read_bytes(), 240, 320), ref[indices])
 
     def test_el71_h264(self):
         source = WORK / 'h264-landscape.mkv'
@@ -705,6 +732,23 @@ class Engine(unittest.TestCase):
                 self.assertTrue(all(a < b for a, b in zip(shown, shown[1:])), shown)
                 self.assertGreater(max(b - a for a, b in zip(shown, shown[1:])), 1000)
                 self.assertGreater(sum(ms >= 3500 for ms in shown), 24)
+
+    def test_h263_coefficients(self):
+        # Exercise both VLC tables, escapes, sign changes and changing
+        # quantizers. Compare every decoded frame with the system decoder.
+        for case, args in [('detail', ['-q:v', '2']),
+                           ('aic', ['-flags', '+aic+mv4', '-aiv', '1', '-mbd', 'rd', '-q:v', '5']),
+                           ('slices', ['-structured_slices', '1', '-slices', '3', '-b:v', '220k'])]:
+            with self.subTest(case=case):
+                path = WORK / f'h263-coeff-{case}.mkv'
+                ffmpeg('-f', 'lavfi', '-i', 'testsrc2=size=240x320:rate=25:duration=1',
+                       '-threads:v', '1', '-c:v', 'h263p', '-g', '8', *args, str(path))
+                _, got = self.frames(path)
+                ref = reference(path, 240, 320)
+                self.assertEqual(len(got), 25)
+                d = np.abs(got - ref)
+                self.assertLess(d.mean(), 2.5)
+                self.assertLess(np.percentile(d, 99.9), 24)
 
     def test_h263_recovery_pixels(self):
         # A stale reference after skipping packets can leave corrupted blocks
