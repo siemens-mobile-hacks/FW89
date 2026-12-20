@@ -407,6 +407,7 @@ emu_tests() {
 	# Video audio with the default DSP interpolation and forced AAC decoder.
 	emu_test dsp-bench 'el71 s75' '^(FAIL|PASS)' test/emu/dsp_bench_test.py --no-build
 	emu_test video-fir 'el71 s75' '^(aac|fir|FAIL|PASS)' test/emu/video_test.py --no-build --only fir
+	emu_test video-modes 'el71 s75' '^(mode|FAIL|PASS)' test/emu/video_test.py --no-build --only modes
 	emu_test video-aac 'el71 s75' '^(aac|FAIL|PASS)' test/emu/video_test.py --no-build --only aac
 	# The same with the display-path prototype "yuv" on (doc/spikes/S-display-path.md): pictures
 	# nothing covers go to the panel as VUY words converted by the DIF; it must have engaged
@@ -458,6 +459,30 @@ emu_tests() {
 	emu_test gauge-follow 'el71 s75 s68' '^(load|fall|dark|session|next start|agree|FAIL|PASS)' \
 		test/emu/gauge_follow_test.py --no-build
 	# Virtual BR/EDR network requires a native emulator with --bt-socket and BlueZ btvirt.
+	if [[ -n "${BTVIRT:-}" || " $TESTS " == *" bluetooth-local "* || " $TESTS " == *" bluetooth-reverse "* ]]; then
+		for mode in local reverse; do
+			emu_test "bluetooth-$mode" el71 "^(bluetooth:|PASS|FAIL)" test/emu/bluetooth_files_test.py --no-build --network "$mode"
+		done
+	fi
+	if [[ -n "${BTVIRT:-}" || " $TESTS " == *" bluetooth-fast "* ]]; then
+		emu_test bluetooth-fast el71 "^(bluetooth:|PASS|FAIL)" test/emu/bluetooth_files_test.py --no-build --baud 3250000
+	fi
+	for mode in sbc aac headphones-sbc headphones-aac; do
+		if [[ -n "${BTVIRT:-}" || " $TESTS " == *" bluetooth-$mode "* ]]; then
+			emu_test "bluetooth-$mode" el71 "^(bluetooth:|PASS|FAIL)" test/emu/bluetooth_files_test.py --no-build --audio "$mode"
+		fi
+	done
+	for mode in reconnect readonly gamepad; do
+		if [[ -n "${BTVIRT:-}" || " $TESTS " == *" bluetooth-$mode "* ]]; then
+			emu_test "bluetooth-$mode" el71 "^(bluetooth:|PASS|FAIL)" test/emu/bluetooth_files_test.py --no-build "--$mode"
+		fi
+	done
+	if [[ -n "${BTVIRT:-}" || " $TESTS " == *" bluetooth-files "* ]]; then
+		emu_test bluetooth-files el71 "^(bluetooth:|PASS|FAIL)" test/emu/bluetooth_files_test.py --no-build
+	fi
+	if [[ -n "${BTVIRT:-}" || " $TESTS " == *" bluetooth-speed "* ]]; then
+		emu_test bluetooth-speed "el71 e71 s75 s68" "^(bluetooth:|PASS|FAIL)" test/emu/bluetooth_speed_test.py --no-build
+	fi
 	if [[ -n "${BTVIRT:-}" || " $TESTS " == *" bluetooth "* ]]; then
 		emu_test bluetooth el71 '^(bluetooth:|PASS|FAIL)' test/emu/bluetooth_test.py --no-build
 	fi

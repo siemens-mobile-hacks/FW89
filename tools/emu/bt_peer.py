@@ -108,7 +108,7 @@ def inquire(path):
 
 
 @contextmanager
-def peer(directory, name='FW89-peer', btvirt=None, nap_pin=None):
+def peer(directory, name='FW89-peer', btvirt=None, nap_pin=None, expose_socket=False):
     """Start a private BR/EDR network. Yield its H4 socket and the peer address."""
     exe = btvirt or os.environ.get('BTVIRT') or (BUNDLED if BUNDLED.is_file() else 'btvirt')
     name = name.encode()
@@ -134,7 +134,7 @@ def peer(directory, name='FW89-peer', btvirt=None, nap_pin=None):
                     command(sock, 0x0c24, bytes.fromhex('0c0100'))  # Laptop
                     command(sock, 0x0c1a, b'\x03')  # Inquiry and page scan
                     with serve_nap(sock, addr, nap_pin, read) if nap_pin else nullcontext():
-                        yield path, addr[::-1].hex(':')
+                        yield path, sock if expose_socket else addr[::-1].hex(':')
             finally:
                 proc.terminate()
     finally:

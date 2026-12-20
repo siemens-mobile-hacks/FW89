@@ -5,6 +5,119 @@ The video player (D77): `apps/video` on the SDK's `fw89/video.h` (0.22; 0.26 for
 screens are in [ui/README.md](ui/README.md), "Video". The survey that chose FFmpeg is
 [spikes/S-video-decoders.md](spikes/S-video-decoders.md).
 
+## Faster playback
+
+### Full resolution on EL71
+
+For a detailed landscape picture at 25 fps, start with **el71-hq**. On a
+computer with FFmpeg installed, run
+
+```sh
+python3 tools/video/convert.py --preset el71-hq input.mp4 el71-hq.mkv
+```
+
+The converter fits the picture into 320 × 240 with black borders as needed,
+then turns it counter-clockwise into the panel's native **240 × 320** layout.
+The file looks sideways on a computer. The phone can read rows in order
+and send them to the LCD without scaling or rotating. For a conventional
+320 × 240 file, add `--no-rotate`. The player then does the turn itself.
+
+Open the MKV in Files, press **#** for full screen and hold the phone sideways
+with the keypad on the left. Choose **Options → Start full screen** to do
+this automatically on later opens. Use Full detail, leave Compact view off
+and hide the technical overlay (`*`) for direct LCD transfers.
+
+The preset uses H.263+ with no B-frames and 48 kbit/s mono AAC. The encoder
+spends extra time choosing motion vectors and quantizing detail on the
+computer. A source below 25 fps cannot gain new motion detail this way.
+The [emulator measurements](spikes/2026-12-19-video-speed.md#higher-quality-el71-playback)
+approach 25 fps but leave little spare CPU. Try `--fps 20`, `--fps 15` or
+`--fps 12` with a fresh output name if playback stutters on hardware.
+
+### Lower CPU use at full resolution
+
+For a 320 × 240 picture with a lower decoding cost, try 8 fps.
+
+```sh
+python3 tools/video/convert.py --preset el71 input.mp4 el71.mkv
+```
+
+Copy the MKV to the card, open it in Files and press **#** to turn a
+landscape video onto the 240 × 320 panel. Leave Compact view off and use
+Full detail. Keep the technical overlay (`*`) off for direct LCD transfers.
+Choose **Options → Start full screen** once to start future files this way
+from the first frame. **Start with bars** restores upright startup.
+The **#** key still switches the current view independently.
+
+The preset uses Microsoft Video 1 and 32 kHz mono IMA ADPCM. It fits the
+display aspect into 320 × 240, rounds the picture to 4-pixel blocks and
+adds black borders where needed. Expect large files and some block artifacts.
+If frames drop, try `--fps 6`. If playback is steady, try `--fps 10` with a
+new output name. Both keep 320 × 240. The preset frame rate is a starting point for
+[testing on hardware](spikes/2026-12-19-video-speed.md#el71-at-320--240).
+
+### Smaller pictures
+
+For a slower phone, start with a **128 × 96, 10 fps** copy of a 4:3 video.
+On a computer with FFmpeg installed, run
+
+```sh
+python3 tools/video/convert.py --preset phone input.mp4 phone.mkv
+```
+
+Open the result in Files. Press **0** or choose **Options → Compact view** to
+center a smaller picture and save conversion and display work. Press **0** again
+to fit the screen. The choice lasts until the player closes. It caps each side
+at 160 pixels or the source's long side, whichever is smaller. It works with
+rotation and leaves the decoder, sound and playback position alone.
+
+The phone preset uses Microsoft Video 1 with a 128-pixel long side and mono AAC.
+Expect visible 4 × 4 blocks and less fine detail. It targets the phone's slower ARM.
+For a lower CPU budget, try **lite** with Compact view. It uses a 96-pixel long
+side, 8 fps and 32 kHz mono IMA ADPCM. For 4:3 video this gives 96 × 72.
+
+```sh
+python3 tools/video/convert.py --preset lite input.mp4 lite.mkv
+```
+
+To keep the 128-pixel picture and try just the audio change, add `--audio ima`
+to the phone command. IMA ADPCM costs about 16 KiB/s for sound compared with
+about 6 KiB/s for AAC. The [CPU measurements](spikes/2026-12-19-video-speed.md#fourth-round)
+show the tradeoff on each board.
+
+Choose **Options → Smoother video** to trade picture detail for fewer missed frames.
+The player remembers this choice. **Full detail** restores the normal screen-based policy.
+For MPEG-2, MPEG-4 Part 2, H.263+ and MJPEG at 320 × 240 the decoder can produce
+160 × 120 directly. At 640 × 480 it can use a quarter size when supported. The player
+scales that picture to the same view. Info shows when reduction is active. Changing the
+decode size keeps the view and play or pause state and can jump back to the previous
+keyframe. Changing the preference on a clip that cannot benefit leaves playback alone.
+
+On S75, Compact view can send an unobscured RGB565 picture in one transfer using
+the panel's normal colour format. The player draws through the UI when a control
+or overlay covers the picture. **Direct LCD (test)** separately allows the display
+to convert YUV until the player closes. Choose **Normal display** to turn that
+experiment off. It leaves the global display settings alone. Physical panel checks
+are still pending.
+
+For H.264, HEVC and VP8 the decoder lacks this size control. To prepare a smaller
+file on a computer with FFmpeg installed, run
+
+```sh
+python3 tools/video/convert.py input.mp4 phone.mkv
+```
+
+The default is MPEG-4 Part 2 at 25 fps with a 160-pixel long side. For H.264 use
+`--preset h264` (Baseline at 15 fps). Other options are `--preset mjpeg` (25 fps) or
+`--preset msvideo1` (320-pixel long side at 25 fps, fast to decode but much larger).
+The converter keeps the display aspect ratio within encoder alignment limits, takes
+the first video and optional first audio track, and encodes mono 32 kHz audio.
+The default is 48 kbit/s AAC except for lite and el71. Use `--audio aac` or `--audio ima`
+to override it. Give the converter a new .mkv path. It refuses to replace existing files.
+
+See the [EL71 and S75 measurements](spikes/2026-12-19-video-speed.md) for the source
+recipes, the H.264 compiler changes, VP8 SDRAM cost and RGB555 scaling results.
+
 ## What plays
 
 | | |
@@ -29,7 +142,9 @@ stereo or mono to more channels, then the file's default track.
   reads it through libavformat, decodes the picture with libavcodec and scales it into a view.
   `fw89_video_open` waits for the open's result on the caller's thread but runs none of it
   there: probing opens decoders, which can build tables on the stack,
-  which overflowed the UI thread's 16 KB on the phone (round 3, below). The app's 20 ms timer
+  which overflowed the UI thread's 16 KB on the phone (round 3, below). The app's timer
+  (normally 20 ms, 40 ms for compact or full-screen playback at up to 12 fps
+  without the technical overlay)
   copies the newest picture straight into its image element (`fw89_video_frame`).
 - **The sound goes through audiod as a feed** ([audiod.md](audiod.md), "Feeds"): the engine
   writes the sound packets into a ring, framed as the files audiod already plays (ADTS, MP3
@@ -1681,12 +1796,13 @@ then starved the output even with decoded sound waiting in the feed.
 Audiod now excludes the time blocked on the writer from the load
 estimate. The test still charges the time spent decoding and resampling.
 
-For fast, non-reordered decoders with adaptive pacing, the worker counts
+For fast, non-reordered decoders with adaptive pacing and for Microsoft
+Video 1 with locally decoded sound, the worker counts
 samples since the last seek, including those already moved to audiod.
 Allow at least 200 ms for startup and keep at least two video packets.
 The PCM lead target is 300 ms through 22.05 kHz and 150 ms at higher rates.
 The longer lead lets audiod keep its [DSP filter reserve](video-audio-dsp.md#low-rate-pcm-lead)
-while decoding the next pictures. If pictures are already late
+while decoding the next pictures. For adaptive decoders, if pictures are already late
 enough to drop, a key due within one decode can resume the sequence
 before the ordinary 300 ms recovery threshold. When the measured
 picture decode uses 65% or more of the frame budget, keep the deeper
@@ -2179,7 +2295,9 @@ and MJPEG, which decode at a reduced size):
 
 ### Native 25 fps on EL71
 
-Use 16-bit Microsoft Video 1 in Matroska with mono AAC. Open the MKV in Files and
+For higher picture quality use the [H.263+ preset](#full-resolution-on-el71).
+The earlier tests below used 16-bit Microsoft Video 1 in Matroska with mono AAC.
+Open the MKV in Files and
 press `#` while playing. Leave the technical overlay (`*`) off for maximum speed.
 The picture fits upright for portrait and turns counter-clockwise for landscape.
 A 16:9 source fills 320 × 180, leaving black bars. For a 4:3 source change the

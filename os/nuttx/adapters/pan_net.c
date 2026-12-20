@@ -117,13 +117,15 @@ int pan_net_open(const uint8_t mac[6], const struct pan_lease *lease) {
 	if ((rc = configure(SIOCSIFHWADDR, &req)) < 0 ||
 	    (rc = assign(SIOCSIFADDR, lease->address)) < 0 ||
 	    (rc = assign(SIOCSIFNETMASK, lease->mask)) < 0 ||
-	    (rc = assign(SIOCSIFDSTADDR, lease->router)) < 0)
+	    (lease->router && (rc = assign(SIOCSIFDSTADDR, lease->router)) < 0))
 		goto fail;
 	req.ifr_flags = IFF_UP;
 	if ((rc = configure(SIOCSIFFLAGS, &req)) < 0)
 		goto fail;
 	up = true;
 	gateway = lease->router;
+	if (!gateway)
+		return 0;
 	for (; routes < 2; routes++) {
 		rc = route(routes, true);
 		if (rc < 0)

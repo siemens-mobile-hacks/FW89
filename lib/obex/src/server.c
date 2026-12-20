@@ -178,8 +178,18 @@ static int valid_name(const char *name) {
 }
 
 /* A NAME header's value as a valid name; -1 when it is not one. */
-static int decode_name(const struct req *r, char *out, size_t cap) {
-	return obex_utf16_to_utf8(r->name, r->name_len, out, cap) > 0 && valid_name(out) ? 0 : -1;
+static int allowed(const struct obex_server *s, const char *name) {
+	if (!s->cfg.file_browsing)
+		return 1;
+	/* Include FAT short names and names normalized by the filesystem. */
+	size_t len = strlen(name);
+	return len && name[len - 1] != '.' && name[len - 1] != ' ' &&
+	       strncasecmp(name, "fw89var", 7) && strncasecmp(name, "fw89bt", 6) &&
+	       !strchr(name, '~');
+}
+
+static int decode_name(const struct obex_server *s, const struct req *r, char *out, size_t cap) {
+	return obex_utf16_to_utf8(r->name, r->name_len, out, cap) > 0 && valid_name(out) && allowed(s, out) ? 0 : -1;
 }
 
 static int join(char *dst, size_t cap, const char *dir, const char *name) {
@@ -216,6 +226,10 @@ static void end_xfer(struct obex_server *s) {
 	if (s->fd >= 0)
 		close(s->fd);
 	s->fd = -1;
+	if (s->temporary[0]) {
+		unlink(s->temporary);
+		s->temporary[0] = 0;
+	}
 	free(s->listing);
 	s->listing = NULL;
 	s->listing_len = s->listing_off = 0;
@@ -260,7 +274,7 @@ static size_t do_connect(struct obex_server *s, const uint8_t *req, size_t n, ui
 	known = !r.target ||
 	        (r.target_len == 16 && (!memcmp(r.target, uuid_flexmem, 16) || !memcmp(r.target, uuid_fbs, 16))) ||
 	        (r.target_len == sizeof(irmc_sync) - 1 && !memcmp(r.target, irmc_sync, r.target_len));
-	if (!known)
+	if (!known || (s->cfg.file_browsing && (r.target_len != 16 || memcmp(r.target, uuid_fbs, 16))))
 		return simple(rsp, cap, OBEX_RSP_FORBIDDEN);
 	end_xfer(s);
 	peer = (uint16_t)(req[5] << 8 | req[6]);
@@ -315,7 +329,7 @@ static size_t do_setpath(struct obex_server *s, const uint8_t *req, size_t n, ui
 		s->cwd[0] = 0;
 		return simple(rsp, cap, OBEX_RSP_SUCCESS);
 	}
-	if (decode_name(&r, name, sizeof(name)))
+	if (decode_name(s, &r, name, sizeof(name)))
 		return simple(rsp, cap, OBEX_RSP_NOT_FOUND);
 	if (s->root < 0) {
 		int i = find_root(s, name);
@@ -330,7 +344,7 @@ static size_t do_setpath(struct obex_server *s, const uint8_t *req, size_t n, ui
 	if (stat(path, &st) == 0) {
 		if (!S_ISDIR(st.st_mode))
 			return simple(rsp, cap, OBEX_RSP_NOT_FOUND);
-	} else if (errno != ENOENT || (flags & 0x02))
+	} else if (errno != ENOENT || (flags & 0x02) || s->cfg.read_only)
 		return errno == ENOENT ? simple(rsp, cap, OBEX_RSP_NOT_FOUND)
 		                       : fail(s, "SETPATH", path, errno, rsp, cap);
 	else if (mkdir(path, 0777) != 0)
@@ -420,13 +434,15 @@ static void format_time(time_t t, char out[32]) {
 
 /* The listing of dir (NULL: the virtual root), or -errno / -ENOMEM. */
 static int build_listing(struct obex_server *s, const char *dir, int root, struct buf *b) {
+	int readonly = s->cfg.read_only;
 	puts_(b, "<?xml version=\"1.0\"?>\r\n"
 	         "<!DOCTYPE folder-listing SYSTEM \"obex-folder-listing.dtd\">\r\n"
 	         "<folder-listing version=\"1.0\">\r\n");
 	if (!dir) {
 		for (size_t i = 0; i < s->cfg.nroots; i++)
 			if (root_present(s, i, NULL, NULL))
-				put_entry(b, 1, s->cfg.roots[i].name, 0, ROOT_MODIFIED, "W", s->cfg.roots[i].group_perm);
+				put_entry(b, 1, s->cfg.roots[i].name, 0, ROOT_MODIFIED,
+				          readonly ? "R" : "W", readonly ? "" : s->cfg.roots[i].group_perm);
 	} else {
 		DIR *d = opendir(dir);
 		struct dirent *e;
@@ -436,15 +452,16 @@ static int build_listing(struct obex_server *s, const char *dir, int root, struc
 		if (!d)
 			return -errno;
 		while ((e = readdir(d)) != NULL && !b->failed) {
-			if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, "..") || join(path, sizeof(path), dir, e->d_name) ||
+			if (!allowed(s, e->d_name) || !strcmp(e->d_name, ".") || !strcmp(e->d_name, "..") || join(path, sizeof(path), dir, e->d_name) ||
 			    stat(path, &st) != 0)
 				continue;
 			format_time(st.st_mtime, modified);
 			if (S_ISDIR(st.st_mode))
-				put_entry(b, 1, e->d_name, 0, modified, "RWD", "");
+				put_entry(b, 1, e->d_name, 0, modified, readonly ? "R" : "RWD", "");
 			else
 				put_entry(b, 0, e->d_name, (unsigned long long)st.st_size, modified,
-				          st.st_mode & S_IWUSR ? "RWD" : "RD", s->cfg.roots[root].file_group);
+				          readonly ? "R" : (st.st_mode & S_IWUSR ? "RWD" : "RD"),
+				          readonly ? "" : s->cfg.roots[root].file_group);
 		}
 		closedir(d);
 	}
@@ -571,7 +588,7 @@ static size_t do_get(struct obex_server *s, const uint8_t *req, size_t n, uint8_
 		if (r.type_len != sizeof(LISTING_TYPE) || memcmp(r.type, LISTING_TYPE, sizeof(LISTING_TYPE)))
 			return simple(rsp, cap, OBEX_RSP_FORBIDDEN);
 		if (r.name && r.name_len) {
-			if (decode_name(&r, name, sizeof(name)))
+			if (decode_name(s, &r, name, sizeof(name)))
 				return simple(rsp, cap, OBEX_RSP_NOT_FOUND);
 			if (root < 0) {
 				root = find_root(s, name);
@@ -594,11 +611,11 @@ static size_t do_get(struct obex_server *s, const uint8_t *req, size_t n, uint8_
 		s->xfer = OBEX_XFER_GET_LISTING;
 		return get_next(s, rsp, cap, 1);
 	}
-	if (r.params && !r.name)
+	if (r.params && !r.name && !s->cfg.file_browsing)
 		return do_info(s, &r, rsp, cap);
 	if (!r.name)
 		return simple(rsp, cap, OBEX_RSP_SUCCESS);
-	if (decode_name(&r, name, sizeof(name)))
+	if (decode_name(s, &r, name, sizeof(name)))
 		return simple(rsp, cap, OBEX_RSP_NOT_FOUND);
 	if (s->root < 0)
 		return simple(rsp, cap, find_root(s, name) >= 0 ? OBEX_RSP_FORBIDDEN : OBEX_RSP_NOT_FOUND);
@@ -745,6 +762,33 @@ static int write_all(int fd, const uint8_t *p, size_t n) {
 	return 0;
 }
 
+/* NuttX leaves an existing destination intact and returns EEXIST. Keep that
+   version until the complete upload has its final name. Both staging names
+   are reserved by allowed(), and neither may overwrite a leftover file. */
+static int install_upload(struct obex_server *s) {
+	if (!rename(s->temporary, s->path))
+		return 0;
+	if (errno != EEXIST)
+		return errno;
+	struct stat st;
+	if (stat(s->path, &st))
+		return errno;
+	if (!S_ISREG(st.st_mode))
+		return EACCES;
+	char backup[OBEX_PATH_MAX];
+	if (join(backup, sizeof(backup), s->cwd, "FW89BT.BAK"))
+		return ENAMETOOLONG;
+	if (rename(s->path, backup))
+		return errno;
+	if (rename(s->temporary, s->path)) {
+		int err = errno;
+		if (rename(backup, s->path))
+			return errno;
+		return err;
+	}
+	return unlink(backup) ? errno : 0;
+}
+
 static size_t put_body(struct obex_server *s, const struct req *r, const uint8_t *req, size_t n,
                        const char *path, uint8_t *rsp, size_t cap) {
 	int final = req[0] & OBEX_FINAL, err = 0;
@@ -762,8 +806,19 @@ static size_t put_body(struct obex_server *s, const struct req *r, const uint8_t
 	if (path) {
 		if (bad_size)
 			return simple(rsp, cap, OBEX_RSP_BAD_REQUEST);
-		if ((s->fd = open(path, O_WRONLY | O_CREAT | O_TRUNC, 0666)) < 0)
+		if (s->cfg.file_browsing) {
+			if (join(s->temporary, sizeof(s->temporary), s->cwd, "FW89BT.TMP")) {
+				s->temporary[0] = 0;
+				return simple(rsp, cap, OBEX_RSP_FORBIDDEN);
+			}
+			s->fd = open(s->temporary, O_WRONLY | O_CREAT | O_EXCL, 0600);
+		} else {
+			s->fd = open(path, O_WRONLY | O_CREAT | O_TRUNC, 0666);
+		}
+		if (s->fd < 0) {
+			s->temporary[0] = 0;
 			return fail_write(s, "PUT", path, errno, rsp, cap);
+		}
 		snprintf(s->path, sizeof(s->path), "%s", path);
 		s->xfer = OBEX_XFER_PUT;
 	}
@@ -780,7 +835,13 @@ static size_t put_body(struct obex_server *s, const struct req *r, const uint8_t
 		s->fd = -1;
 		s->xfer = OBEX_XFER_NONE;
 		/* A PUT that failed leaves nothing that looks like a whole file (an ABORT keeps it). */
-		if ((err || bad_size) && regular)
+		if (s->temporary[0]) {
+			if (!err && !bad_size)
+				err = install_upload(s);
+			if (err || bad_size)
+				unlink(s->temporary);
+			s->temporary[0] = 0;
+		} else if ((err || bad_size) && regular)
 			unlink(s->path);
 	}
 	if (bad_size)
@@ -807,11 +868,13 @@ static size_t do_put(struct obex_server *s, const uint8_t *req, size_t n, uint8_
 		return put_body(s, &r, req, n, NULL, rsp, cap);
 	end_xfer(s);
 
+	if (s->cfg.read_only || (s->cfg.file_browsing && r.params))
+		return simple(rsp, cap, OBEX_RSP_FORBIDDEN);
 	if ((v = find_tlv(r.params, r.params_len, TLV_OP, &len)) != NULL)
 		return do_move(s, &r, v, len, rsp, cap);
 	if (!r.name)
 		return simple(rsp, cap, OBEX_RSP_FORBIDDEN);
-	if (decode_name(&r, name, sizeof(name)))
+	if (decode_name(s, &r, name, sizeof(name)))
 		return simple(rsp, cap, OBEX_RSP_NOT_FOUND);
 	/* Nothing is created or deleted beside the partitions' folders. */
 	if (s->root < 0)

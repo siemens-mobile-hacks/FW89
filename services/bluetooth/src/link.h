@@ -8,10 +8,13 @@ struct bt_request {
 	uint8_t local[6], remote[6];
 	char pin[17];
 	uint8_t key[16];
-	bool bonded;
+	bool bonded, incoming, encrypted, served;
+	unsigned mode;
 };
 
 /* Synchronous, only on the controller worker. */
 int bt_link_run(struct bt_request *request);
 bool bt_link_cancelled(void);
 void bt_link_update(enum bt_link link, const char *ip);
+bool bt_pad_next(uint8_t report[3]);
+void bt_pad_current(uint8_t report[3]);

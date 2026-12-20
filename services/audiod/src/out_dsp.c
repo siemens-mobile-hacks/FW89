@@ -14,6 +14,7 @@
 #include <time.h>
 #include <string.h>
 
+#include <bluetooth/audio.h>
 #include <platform/accessory.h>
 #include <platform/audio_route.h>
 #include <platform/cpu.h>
@@ -32,6 +33,16 @@ static enum audio_output route(unsigned int output) {
 	return output == AUDIOD_OUT_HEADSET ? AUDIO_HEADSET : AUDIO_SPEAKER;
 }
 
+/* Only the output thread accesses this clock. */
+static unsigned wireless;
+static uint64_t next_sample;
+
+static uint64_t now_ns(void) {
+	struct timespec t;
+	clock_gettime(CLOCK_MONOTONIC, &t);
+	return (uint64_t)t.tv_sec * 1000000000 + t.tv_nsec;
+}
+
 static int o_start(void *ctx, unsigned int rate, unsigned int output, unsigned int step) {
 	struct dsp_pcm_config c = {
 	        .rate = rate,
@@ -43,6 +54,15 @@ static int o_start(void *ctx, unsigned int rate, unsigned int output, unsigned i
 	(void)ctx;
 	/* While the DSP plays, idle keeps SDRAM and the PLL clocks (D70). */
 	cpu_request(CPU_CLIENT_AUDIO, CPU_LEVEL_52M);
+	wireless = bt_audio_rate();
+	if (wireless) {
+		next_sample = now_ns();
+		if (rate == wireless)
+			return 0;
+		wireless = 0;
+		cpu_request(CPU_CLIENT_AUDIO, CPU_LEVEL_6M5);
+		return -EINVAL;
+	}
 	int err = dsp_pcm_start(&c);
 	if (err)
 		cpu_request(CPU_CLIENT_AUDIO, CPU_LEVEL_6M5);
@@ -51,16 +71,29 @@ static int o_start(void *ctx, unsigned int rate, unsigned int output, unsigned i
 
 static size_t o_block(void *ctx) {
 	(void)ctx;
-	return dsp_pcm_block_words();
+	return wireless ? 1024 : dsp_pcm_block_words();
 }
 
 static int o_write(void *ctx, const int16_t *s, size_t n) {
 	(void)ctx;
-	return dsp_pcm_write(s, n);
+	if (!wireless)
+		return dsp_pcm_write(s, n);
+	if (wireless != bt_audio_rate())
+		return -ENOTCONN;
+	int rc = bt_audio_write(s, n);
+	next_sample += (uint64_t)n * 500000000 / wireless;
+	uint64_t now = now_ns();
+	if (next_sample > now)
+		nanosleep(&(struct timespec){.tv_nsec = next_sample - now}, NULL);
+	else if (now - next_sample > 100000000)
+		next_sample = now;
+	return rc;
 }
 
 static int o_volume(void *ctx, unsigned int step) {
 	(void)ctx;
+	if (wireless)
+		return 0;
 	return dsp_midi_running() ? dsp_midi_volume(step) : dsp_pcm_volume(step);
 }
 
@@ -90,7 +123,7 @@ static int o_direct_end(void *ctx) {
 
 static bool o_direct_ready(void *ctx) {
 	(void)ctx;
-	return dsp_pcm_direct_ready();
+	return !bt_audio_rate() && dsp_pcm_direct_ready();
 }
 
 static int o_direct_gain(void *ctx, uint16_t gain) {
@@ -100,7 +133,8 @@ static int o_direct_gain(void *ctx, uint16_t gain) {
 
 static int o_stop(void *ctx) {
 	(void)ctx;
-	int err = dsp_pcm_stop();
+	int err = wireless ? 0 : dsp_pcm_stop();
+	wireless = 0;
 	cpu_request(CPU_CLIENT_AUDIO, CPU_LEVEL_6M5);
 	return err;
 }
@@ -367,6 +401,7 @@ static struct player_out_ops dsp_ops = {
         .voice = o_voice,
         .start = o_start,
         .block = o_block,
+        .preferred_rate = bt_audio_rate,
         .write = o_write,
         .volume = o_volume,
         .stop = o_stop,

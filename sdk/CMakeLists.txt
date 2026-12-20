@@ -240,14 +240,21 @@ if(FW89_VIDEO_FFMPEG_PACKAGE AND TARGET fw89_ffmpeg)
 	set(dir "${FW89_OUT}/packages")
 	set(elf "${dir}/obj/ffmpeg/ffmpeg.elf")
 	fw89_package_title(ffmpeg title "FFmpeg video decoders")
+	# About 30 KiB of SDRAM while the library is open on SGOLD2. See doc/video.md.
+	set(ffmpeg_hot)
+	set(ffmpeg_hot_args)
+	if(FW89_BOARD MATCHES "^sgold2-")
+		set(ffmpeg_hot "${FW89_ROOT}/third_party/ffmpeg/package/vp8.hot")
+		set(ffmpeg_hot_args --hot "${ffmpeg_hot}")
+	endif()
 	add_custom_command(OUTPUT "${elf}"
 		COMMAND "${CMAKE_COMMAND}" -E make_directory "${dir}/obj/ffmpeg"
 		COMMAND ${fw89pkg} cc --sdk "${sdk_out}" -Wall -Werror
 			-c "${FW89_ROOT}/third_party/ffmpeg/package/package.c" -o "${dir}/obj/ffmpeg/package.o"
-		COMMAND ${fw89pkg} elf --sdk "${sdk_out}" ${title} -o "${elf}"
+		COMMAND ${fw89pkg} elf --sdk "${sdk_out}" ${title} ${ffmpeg_hot_args} -o "${elf}"
 			"${dir}/obj/ffmpeg/package.o" "$<TARGET_OBJECTS:fw89_ffmpeg>"
 		COMMAND_EXPAND_LISTS
-		DEPENDS fw89_ffmpeg "${FW89_ROOT}/third_party/ffmpeg/package/package.c"
+		DEPENDS fw89_ffmpeg ${ffmpeg_hot} "${FW89_ROOT}/third_party/ffmpeg/package/package.c"
 			"${sdk_out}/include.stamp" "${sdk_out}/exports.txt" "${FW89_ROOT}/tools/sdk/fw89pkg.py"
 		COMMENT "Package ffmpeg.elf" VERBATIM)
 	fw89_package_finish(ffmpeg "${elf}" 9.1 final)

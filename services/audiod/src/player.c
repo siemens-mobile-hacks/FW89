@@ -381,6 +381,13 @@ static void jq_pop(struct player *p, const struct jq_entry *e) {
 	p->jq_rd += (sizeof(*e) + (e->job ? e->words * 2u : 0u) + 3u) & ~(size_t)3;
 }
 
+static unsigned output_rate(struct player *p, unsigned input) {
+	unsigned rate = p->cfg.out->preferred_rate ? p->cfg.out->preferred_rate() : 0;
+	if (rate)
+		return rate;
+	return p->cfg.out->fixed_rate ? p->cfg.out->fixed_rate : audiod_out_rate(input);
+}
+
 static bool native_rate(unsigned int rate) {
 	return rate == 16000 || rate == 22050 || rate == 24000 || rate == 32000 || rate == 44100 ||
 	       rate == 48000;
@@ -596,8 +603,7 @@ static int track_open(struct player *p, struct track *t, unsigned int slot, cons
 		t->info.seekable = false;
 		t->info.duration_ms = 0;
 	}
-	t->out_rate = p->cfg.out->fixed_rate ?
-	        p->cfg.out->fixed_rate : audiod_out_rate(t->info.sample_rate);
+	t->out_rate = output_rate(p, t->info.sample_rate);
 	pthread_mutex_lock(&p->mu);
 	bool direct = !feed && p->jq && t->info.seekable && native_rate(t->info.sample_rate) &&
 	        direct_wanted(p);
@@ -814,8 +820,7 @@ static bool leave_direct(struct player *p, bool error) {
 	dec_set_direct(t->dec, NULL, NULL);
 	t->direct = false;
 	audiod_resampler_free(&t->rs);
-	t->out_rate = p->cfg.out->fixed_rate ? p->cfg.out->fixed_rate
-	                                     : audiod_out_rate(t->info.sample_rate);
+	t->out_rate = output_rate(p, t->info.sample_rate);
 	unsigned int channels = p->cfg.out->mono && t->info.channels == 2 ? 1 : t->info.channels;
 	int err = audiod_resampler_init(&t->rs, t->info.sample_rate, channels, t->out_rate);
 

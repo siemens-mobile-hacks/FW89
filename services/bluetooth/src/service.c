@@ -23,6 +23,7 @@
 enum {
 	INQUIRY = 0x0401, REMOTE_NAME = 0x0419,
 	RESET = 0x0c03, WRITE_NAME = 0x0c13, WRITE_SCAN = 0x0c1a, WRITE_CLASS = 0x0c24,
+	UPDATE_BAUD = 0xff36, READ_NAME = 0x0c14,
 	READ_VERSION = 0x1001, READ_ADDRESS = 0x1009,
 	INQUIRY_DONE = 1, RESULT = 2, CONNECTION_REQUEST = 4, NAME_DONE = 7, COMPLETE = 14, STATUS = 15,
 	RESULT_RSSI = 0x22, EXTENDED_RESULT = 0x2f,
@@ -37,8 +38,72 @@ struct bond {
 
 static struct bond saved;
 static bool restore;
+static char password[20];
+static bool keys_only;
+#define SSH_KEY_MODE FW89_VAR_SETTINGS "/ssh-key-only"
 
-static void forget(void) {
+static void clear_password(void) {
+	volatile char *p = password;
+	for (unsigned i = 0; i < sizeof(password); i++)
+		p[i] = 0;
+}
+static struct {
+	uint8_t reports[16][3], current[3];
+	unsigned head, tail;
+} pad;
+static unsigned benchmark_baud;
+static uint32_t listen_until;
+
+#define BONDS_FILE PAN_FILE ".keys"
+enum { MAX_BONDS = 64 };
+static struct bond bonds[MAX_BONDS];
+
+static bool valid_bonds(const char *path, void *ctx) {
+	(void)ctx;
+	struct stat st;
+	return stat(path, &st) == 0 && st.st_size == sizeof(bonds);
+}
+
+static void load_bonds(void) {
+	safefile_recover(BONDS_FILE, valid_bonds, NULL);
+	if (!valid_bonds(BONDS_FILE, NULL))
+		return;
+	int fd = open(BONDS_FILE, O_RDONLY);
+	if (fd < 0)
+		return;
+	if (read(fd, bonds, sizeof(bonds)) != sizeof(bonds))
+		memset(bonds, 0, sizeof(bonds));
+	close(fd);
+}
+
+static struct bond *find_bond(const uint8_t *remote, bool allocate) {
+	struct bond *free_slot = NULL;
+	for (unsigned i = 0; i < MAX_BONDS; i++) {
+		struct bond *b = bonds + i;
+		if (!b->version && !free_slot)
+			free_slot = b;
+		if (b->version == 1 && !memcmp(b->local, request.local, 6) &&
+		    !memcmp(b->remote, remote, 6))
+			return b;
+	}
+	return allocate ? free_slot : NULL;
+}
+
+static int save_bond(struct bond *slot, const struct bond *value) {
+	if (!slot)
+		return -ENOSPC;
+	if (!memcmp(slot, value, sizeof(*slot)))
+		return 0;
+	struct bond previous = *slot;
+	*slot = *value;
+	safefile_mkdirs(FW89_VAR_SETTINGS);
+	int rc = safefile_replace(BONDS_FILE, bonds, sizeof(bonds));
+	if (rc)
+		*slot = previous;
+	return rc;
+}
+
+static void clear_autoconnect(void) {
 	restore = false;
 	memset(&saved, 0, sizeof(saved));
 	if (unlink(PAN_FILE) && errno != ENOENT)
@@ -52,6 +117,11 @@ static void remember(void) {
 	memcpy(b.local, request.local, 6);
 	memcpy(b.remote, request.remote, 6);
 	memcpy(b.key, request.key, 16);
+	if (save_bond(find_bond(b.remote, true), &b))
+		puts("bluetooth: cannot save bond");
+	if (request.mode && (!saved.version || memcmp(saved.local, b.local, 6) ||
+	                         memcmp(saved.remote, b.remote, 6)))
+		return;
 	if (!memcmp(&b, &saved, sizeof(b)))
 		return;
 	safefile_mkdirs(FW89_VAR_SETTINGS);
@@ -73,7 +143,7 @@ bool bt_link_cancelled(void) {
 void bt_link_update(enum bt_link link, const char *ip) {
 	pthread_mutex_lock(&lock);
 	if (snapshot.link != BT_DISCONNECTING && snapshot.state != BT_STOPPING) {
-		if (link == BT_CONNECTED)
+		if (link == BT_CONNECTED || (request.incoming && request.encrypted))
 			remember();
 		snapshot.link = link;
 		if (ip)
@@ -147,7 +217,7 @@ static int read_bytes(uint8_t *p, size_t size, uint32_t deadline, bool closing) 
 		if (n < 0)
 			return n;
 		if (!n) {
-			pause_ms(1);
+			platform_bt_wait(size, 20);
 			continue;
 		}
 		size -= n;
@@ -156,8 +226,28 @@ static int read_bytes(uint8_t *p, size_t size, uint32_t deadline, bool closing) 
 	return 0;
 }
 
-/* Page scan permits remote name requests. Refuse all incoming links until
- * FW89 has an explicit authorization flow. Only the worker reads events. */
+/* An incoming session is a one-shot grant to the selected device. */
+static bool accept_peer(const uint8_t *address) {
+	pthread_mutex_lock(&lock);
+	bool accept = snapshot.state == BT_READY && snapshot.link == BT_LISTENING &&
+	              (int32_t)(listen_until - now()) > 0 && !memcmp(address, request.remote, 6);
+	if (accept)
+		snapshot.link = BT_CONNECTING;
+	pthread_mutex_unlock(&lock);
+	return accept;
+}
+
+static void expire_listener(void) {
+	pthread_mutex_lock(&lock);
+	if (snapshot.link == BT_LISTENING && (int32_t)(now() - listen_until) >= 0) {
+		memset(request.pin, 0, sizeof(request.pin));
+		request.incoming = false;
+		request.bonded = false;
+		memset(request.key, 0, sizeof(request.key));
+		snapshot.link = BT_DISCONNECTED;
+	}
+	pthread_mutex_unlock(&lock);
+}
 static int receive(struct packet *p, uint32_t deadline, bool closing, bool idle) {
 	uint8_t h[3];
 	int rc;
@@ -182,6 +272,8 @@ static int receive(struct packet *p, uint32_t deadline, bool closing, bool idle)
 	p->len = h[2];
 	rc = read_bytes(p->data, p->len, deadline, closing);
 	if (!rc && p->event == CONNECTION_REQUEST && p->len == 10) {
+		if (idle && p->data[9] == 1 && accept_peer(p->data))
+			return 0;
 		uint8_t reject[] = {1, 0x0a, 0x04, 7, 0, 0, 0, 0, 0, 0, 0x0f};
 		memcpy(reject + 4, p->data, 6);
 		rc = platform_bt_write(reject, sizeof(reject));
@@ -243,7 +335,37 @@ static const char *local_name(const char *board) {
 }
 
 /* Logs one line with the result, for the release image's dmesg.log. */
-static int setup(void) {
+static int switch_baud(unsigned baud) {
+	struct packet p;
+	uint8_t rate[] = {baud, baud >> 8, baud >> 16, baud >> 24};
+	int rc = command(UPDATE_BAUD, rate, sizeof(rate), &p);
+	if (rc)
+		return rc;
+	if (p.event != COMPLETE || p.len != 4)
+		return -EPROTO;
+	return platform_bt_set_baud(baud);
+}
+
+static int benchmark(unsigned baud) {
+	struct packet p;
+	uint8_t pattern[248];
+	unsigned start = now();
+	for (unsigned i = 0; i < 32; i++) {
+		for (unsigned j = 0; j < sizeof(pattern); j++)
+			pattern[j] = 'A' + (i + j) % 26;
+		int rc = command(WRITE_NAME, pattern, sizeof(pattern), &p);
+		if (!rc)
+			rc = command(READ_NAME, NULL, 0, &p);
+		if (rc)
+			return rc;
+		if (p.event != COMPLETE || p.len != 252 || memcmp(p.data + 4, pattern, sizeof(pattern)))
+			return -EPROTO;
+	}
+	printf("bluetooth: benchmark baud=%u bytes=%u ms=%u\n", baud, 32u * 2 * 248, (unsigned)(now() - start));
+	return 0;
+}
+
+static int setup(unsigned baud, bool probe) {
 	struct packet p;
 	static uint8_t name[248];
 	static const uint8_t phone[] = {4, 2, 0};
@@ -253,6 +375,14 @@ static int setup(void) {
 	snprintf((char *)name, sizeof(name), "FW89 %s", local_name(platform_board_name()));
 	int rc = command(RESET, NULL, 0, &p);
 	printf("bluetooth: hci reset %d\n", rc);
+	if (!rc && baud != 115200) {
+		step = "baud";
+		rc = switch_baud(baud);
+	}
+	if (!rc && probe) {
+		step = "benchmark";
+		rc = benchmark(baud);
+	}
 	if (!rc) {
 		version(ver, sizeof(ver));
 		step = "read-address";
@@ -283,7 +413,7 @@ static int setup(void) {
 	if (rc)
 		printf("bluetooth: start failed board=%s step=%s error=%d\n", platform_board_name(), step, rc);
 	else
-		printf("bluetooth: controller ready board=%s bdaddr=%s %s\n", platform_board_name(), addr, ver);
+		printf("bluetooth: controller ready board=%s bdaddr=%s %s baud=%u\n", platform_board_name(), addr, ver, baud);
 	return rc;
 }
 
@@ -376,15 +506,25 @@ static void *worker(void *arg) {
 	printf("bluetooth: transport open %d\n", rc);
 	if (rc)
 		printf("bluetooth: start failed board=%s step=transport error=%d\n", platform_board_name(), rc);
-	else
-		rc = setup();
+	else {
+		rc = setup(benchmark_baud ? benchmark_baud : 921600, benchmark_baud != 0);
+		if (rc && !benchmark_baud && state() != BT_STOPPING) {
+			printf("bluetooth: retry after reset at 115200\n");
+			platform_bt_close();
+			rc = platform_bt_open();
+			if (!rc)
+				rc = setup(115200, false);
+		}
+	}
 	while (!rc) {
 		pthread_mutex_lock(&lock);
 		if (snapshot.state != BT_STOPPING) {
 			if (restore && !memcmp(saved.local, request.local, 6)) {
+				save_bond(find_bond(saved.remote, true), &saved);
 				memcpy(request.remote, saved.remote, 6);
 				memcpy(request.key, saved.key, 16);
 				request.bonded = true;
+				request.mode = BT_JOIN;
 				address(snapshot.peer, request.remote);
 				/* Retry in Settings works even before the first discovery. */
 				memcpy(detected[0], request.remote, 6);
@@ -397,10 +537,27 @@ static void *worker(void *arg) {
 		}
 		pthread_mutex_unlock(&lock);
 		while (state() == BT_READY) {
+			expire_listener();
 			if (pending()) {
+				request.encrypted = request.served = false;
 				int result = bt_link_run(&request);
 				pthread_mutex_lock(&lock);
 				platform_ssh_stop();
+				clear_password();
+				if (request.incoming && result == -ECONNRESET) {
+					/* Desktop pairing and SDP may use a separate ACL. Never
+					 * extend the window or reuse a PIN on reconnection. */
+					if (request.encrypted && request.bonded && !request.served &&
+					    snapshot.link != BT_DISCONNECTING && snapshot.state == BT_READY &&
+					    (int32_t)(listen_until - now()) > 0) {
+						memset(request.pin, 0, sizeof(request.pin));
+						snapshot.link = BT_LISTENING;
+						pthread_mutex_unlock(&lock);
+						continue;
+					}
+					result = 0;
+				}
+				request.incoming = false;
 				request.bonded = false;
 				memset(request.key, 0, sizeof(request.key));
 				memset(request.pin, 0, sizeof(request.pin));
@@ -418,7 +575,7 @@ static void *worker(void *arg) {
 			rc = receive(&p, now() + 500, false, true);
 			if (rc == -EAGAIN) {
 				rc = 0;
-				pause_ms(50);
+				platform_bt_wait(1, 50);
 			} else if (rc) {
 				break;
 			}
@@ -439,6 +596,9 @@ static void *worker(void *arg) {
 	platform_bt_close();
 	pthread_mutex_lock(&lock);
 	memset(request.pin, 0, sizeof(request.pin));
+	request.incoming = false;
+	request.bonded = false;
+	memset(request.key, 0, sizeof(request.key));
 	if (snapshot.state == BT_STOPPING)
 		snapshot = (struct bluetooth_status){0};
 	else {
@@ -449,21 +609,23 @@ static void *worker(void *arg) {
 	return NULL;
 }
 
-static int enable(bool on, bool shutdown) {
+static int enable(bool on, bool shutdown, unsigned probe) {
 	if (!bluetooth_supported())
 		return -ENOTSUP;
 	pthread_mutex_lock(&lock);
 	int err = 0;
 	if (!on && !shutdown)
-		forget();
+		clear_autoconnect();
 	if (snapshot.state == BT_OFF || snapshot.state == BT_ERROR) {
 		snapshot = (struct bluetooth_status){0};
 		if (on) {
+			keys_only = access(SSH_KEY_MODE, F_OK) == 0;
+			benchmark_baud = probe;
 			snapshot.state = BT_STARTING;
 			pthread_t thread;
 			pthread_attr_t attr;
 			pthread_attr_init(&attr);
-			pthread_attr_setstacksize(&attr, 16384);
+			pthread_attr_setstacksize(&attr, 32768);
 			err = pthread_create(&thread, &attr, worker, NULL);
 			pthread_attr_destroy(&attr);
 			if (err) {
@@ -475,7 +637,7 @@ static int enable(bool on, bool shutdown) {
 		}
 	} else if (!on) {
 		snapshot.state = BT_STOPPING;
-	} else if (snapshot.state == BT_STOPPING) {
+	} else if (probe || snapshot.state == BT_STOPPING) {
 		err = EBUSY;
 	}
 	pthread_mutex_unlock(&lock);
@@ -501,6 +663,7 @@ void bluetooth_restore(void) {
 	if (!bluetooth_supported())
 		return;
 	struct bond b;
+	load_bonds();
 	if (safefile_recover(PAN_FILE, bond_valid, NULL) < 0)
 		return;
 	if (read_bond(PAN_FILE, &b)) {
@@ -508,12 +671,18 @@ void bluetooth_restore(void) {
 		saved = b;
 		restore = snapshot.state == BT_OFF;
 		pthread_mutex_unlock(&lock);
-		enable(true, false);
+		enable(true, false, 0);
 	}
 }
 
 int bluetooth_enable(bool on) {
-	return enable(on, false);
+	return enable(on, false, 0);
+}
+
+int bluetooth_benchmark(unsigned baud) {
+	if (baud < 115200 || baud > 3250000)
+		return -ERANGE;
+	return enable(true, false, baud);
 }
 
 int bluetooth_discover(void) {
@@ -536,60 +705,210 @@ int bluetooth_discover(void) {
 	return err;
 }
 
-int bluetooth_connect(const char *addr, const char *pin) {
+/* Caller holds lock. A paired device need not be discoverable again. */
+static const uint8_t *lookup_peer(const char *addr) {
+	for (unsigned i = 0; i < snapshot.count; i++)
+		if (!strcmp(addr, snapshot.devices[i].address))
+			return detected[i];
+	for (unsigned i = 0; i < MAX_BONDS; i++) {
+		char name[18];
+		if (bonds[i].version != 1 || memcmp(bonds[i].local, request.local, 6))
+			continue;
+		address(name, bonds[i].remote);
+		if (!strcmp(addr, name))
+			return bonds[i].remote;
+	}
+	return NULL;
+}
+
+unsigned bluetooth_bonds(char *out, unsigned capacity) {
+	unsigned count = 0;
+	pthread_mutex_lock(&lock);
+	if (snapshot.state == BT_READY && out) {
+		for (unsigned i = 0; i < MAX_BONDS && count < capacity / 18; i++)
+			if (bonds[i].version == 1 && !memcmp(bonds[i].local, request.local, 6))
+				address(out + 18 * count++, bonds[i].remote);
+	}
+	pthread_mutex_unlock(&lock);
+	return count;
+}
+
+static bool idle(void) {
+	return snapshot.state == BT_READY &&
+	       (snapshot.link == BT_DISCONNECTED || snapshot.link == BT_LINK_ERROR);
+}
+
+static int connect_peer(const char *addr, const char *pin, bool incoming, unsigned mode) {
 	if (!bluetooth_supported())
 		return -ENOTSUP;
-	if (!addr || !pin || !*pin || strlen(pin) > 16 || strspn(pin, "0123456789") != strlen(pin))
+	if (!addr || !pin || strlen(pin) > 16 || strspn(pin, "0123456789") != strlen(pin))
 		return -EINVAL;
 	pthread_mutex_lock(&lock);
 	int rc = -EBUSY;
-	if (snapshot.state == BT_READY &&
-	    (snapshot.link == BT_DISCONNECTED || snapshot.link == BT_LINK_ERROR)) {
-		rc = -ENOENT;
-		for (unsigned i = 0; i < snapshot.count; i++) {
-			if (strcmp(addr, snapshot.devices[i].address))
-				continue;
-			memcpy(request.remote, detected[i], 6);
+	if (idle()) {
+		const uint8_t *remote = lookup_peer(addr);
+		struct bond *b = remote ? find_bond(remote, false) : NULL;
+		if (!remote)
+			rc = -ENOENT;
+		else if (!b && !*pin)
+			rc = -EINVAL;
+		else if (!b && !find_bond(remote, true))
+			rc = -ENOSPC;
+		else {
+			request.bonded = b && !*pin;
+			if (request.bonded)
+				memcpy(request.key, b->key, sizeof(request.key));
+			memcpy(request.remote, remote, 6);
 			memcpy(request.pin, pin, strlen(pin) + 1);
-			memcpy(snapshot.peer, snapshot.devices[i].address, sizeof(snapshot.peer));
-			snapshot.link = BT_CONNECTING;
+			address(snapshot.peer, remote);
+			request.incoming = incoming;
+			request.mode = mode;
+			memset(&pad, 0, sizeof(pad));
+			pad.head = 1;
+			listen_until = now() + 120000;
+			snapshot.link = incoming ? BT_LISTENING : BT_CONNECTING;
 			snapshot.link_error = 0;
 			rc = 0;
-			break;
 		}
 	}
 	pthread_mutex_unlock(&lock);
 	return rc;
 }
 
-int bluetooth_ssh(const char *password) {
-	if (password && (strlen(password) < 12 || strlen(password) > 16 ||
-	        strspn(password, "0123456789") != strlen(password)))
+int bluetooth_bond(const char *addr, bool remove) {
+	if (!addr)
 		return -EINVAL;
 	pthread_mutex_lock(&lock);
-	int rc = 0;
-	if (!password)
-		platform_ssh_stop();
-	else if (snapshot.state != BT_READY || snapshot.link != BT_CONNECTED || !snapshot.ip[0])
-		rc = -ENOTCONN;
-	else {
-		/* NuttX requires both cases and punctuation. The keypad supplies the digits. */
-		char full[20];
-		snprintf(full, sizeof(full), "Fw!%s", password);
-		rc = platform_ssh_start(snapshot.ip, full);
-		volatile char *p = full;
-		for (size_t i = 0; i < sizeof(full); i++)
-			p[i] = 0;
+	int result = -EBUSY;
+	if (idle()) {
+		const uint8_t *remote = lookup_peer(addr);
+		struct bond *b = remote ? find_bond(remote, false) : NULL;
+		result = b != NULL;
+		if (b && remove) {
+			bool preferred = !memcmp(saved.remote, b->remote, 6);
+			result = save_bond(b, &(struct bond){0});
+			if (!result && preferred)
+				clear_autoconnect();
+		}
+	}
+	pthread_mutex_unlock(&lock);
+	return result;
+}
+
+int bluetooth_connect(const char *addr, const char *pin) {
+	return connect_peer(addr, pin, false, BT_JOIN);
+}
+
+int bluetooth_share(const char *addr, const char *pin, unsigned mode) {
+	if (mode < BT_BROWSE || mode > BT_HEADPHONES)
+		return -EINVAL;
+	return connect_peer(addr, pin, mode != BT_HEADPHONES, mode);
+}
+
+int bluetooth_gamepad(int x, int y, unsigned buttons) {
+	if (x < -1 || x > 1 || y < -1 || y > 1 || buttons > 255)
+		return -EINVAL;
+	pthread_mutex_lock(&lock);
+	int rc = -ENOTCONN;
+	if (snapshot.link == BT_CONNECTED && request.mode == BT_GAMEPAD) {
+		pad.current[0] = x;
+		pad.current[1] = y;
+		pad.current[2] = buttons;
+		if (pad.head - pad.tail == 16)
+			pad.tail++;
+		memcpy(pad.reports[pad.head++ % 16], pad.current, 3);
+		rc = 0;
 	}
 	pthread_mutex_unlock(&lock);
 	return rc;
+}
+
+bool bt_pad_next(uint8_t report[3]) {
+	pthread_mutex_lock(&lock);
+	bool have = pad.tail != pad.head;
+	if (have)
+		memcpy(report, pad.reports[pad.tail++ % 16], 3);
+	pthread_mutex_unlock(&lock);
+	return have;
+}
+
+void bt_pad_current(uint8_t report[3]) {
+	pthread_mutex_lock(&lock);
+	memcpy(report, pad.current, 3);
+	pthread_mutex_unlock(&lock);
+}
+
+static int generate_password(void) {
+	static const char alphabet[] = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+	uint8_t random[16];
+	int fd = open("/dev/urandom", O_RDONLY);
+	if (fd < 0)
+		return -errno;
+	ssize_t n = read(fd, random, sizeof(random));
+	close(fd);
+	if (n != sizeof(random))
+		return -EIO;
+	memcpy(password, "Fw!7", 4);
+	for (size_t i = 0; i < sizeof(random) - 1; i++)
+		password[i + 4] = alphabet[random[i] & 31];
+	password[19] = 0;
+	memset(random, 0, sizeof(random));
+	return 0;
+}
+
+int bluetooth_ssh_control(unsigned action, char out[20]) {
+	pthread_mutex_lock(&lock);
+	int rc = 0;
+	if (action == BT_SSH_STOP) {
+		platform_ssh_stop();
+	} else if (snapshot.state != BT_READY || snapshot.link != BT_CONNECTED || !snapshot.ip[0]) {
+		rc = -ENOTCONN;
+	} else if (action == BT_SSH_KEYS_ONLY) {
+		rc = keys_only;
+	} else if (action == BT_SSH_SHOW) {
+		if (!out || keys_only || !password[0])
+			rc = -ENOENT;
+		else
+			memcpy(out, password, sizeof(password));
+	} else if (platform_ssh_running()) {
+		rc = -EBUSY;
+	} else if (action == BT_SSH_TOGGLE_PASSWORD) {
+		if (keys_only) {
+			if (unlink(SSH_KEY_MODE) && errno != ENOENT)
+				rc = -errno;
+		} else {
+			safefile_mkdirs(FW89_VAR_SETTINGS);
+			rc = safefile_replace(SSH_KEY_MODE, "1", 1);
+		}
+		if (!rc) {
+			keys_only = !keys_only;
+			clear_password();
+		}
+	} else if (action == BT_SSH_GENERATE && !keys_only) {
+		rc = generate_password();
+	} else if (action == BT_SSH_START) {
+		if (!keys_only && !password[0])
+			rc = generate_password();
+		if (!rc)
+			rc = platform_ssh_start(snapshot.ip, keys_only ? NULL : password);
+	} else {
+		rc = -EINVAL;
+	}
+	pthread_mutex_unlock(&lock);
+	return rc;
+}
+
+/* Keep the existing SDK slot. Credentials are now generated on the phone. */
+int bluetooth_ssh(const char *legacy) {
+	return legacy ? -EINVAL : bluetooth_ssh_control(BT_SSH_STOP, NULL);
 }
 
 int bluetooth_disconnect(void) {
 	if (!bluetooth_supported())
 		return -ENOTSUP;
 	pthread_mutex_lock(&lock);
-	forget();
+	if (!request.mode)
+		clear_autoconnect();
 	if (snapshot.link == BT_LINK_ERROR) {
 		snapshot.link = BT_DISCONNECTED;
 		snapshot.link_error = 0;
@@ -601,7 +920,7 @@ int bluetooth_disconnect(void) {
 }
 
 void bluetooth_shutdown(void) {
-	if (enable(false, true) == 0) {
+	if (enable(false, true, 0) == 0) {
 		for (unsigned i = 0; i < 100 && state() == BT_STOPPING; i++)
 			pause_ms(10);
 	}

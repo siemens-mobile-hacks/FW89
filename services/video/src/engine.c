@@ -1058,13 +1058,19 @@ static bool early_restart(const struct video *v) {
 	return v->lag == 3 && slow_h264_reorder(v);
 }
 
+/* Microsoft Video 1 also benefits from bounding the PCM read-ahead, but
+   keeps its ordinary frame recovery policy for in-place updates. */
+static bool pace_pcm_codec(const struct video *v) {
+	return adaptive_pacing(v) || (v->vc->codec_id == AV_CODEC_ID_MSVIDEO1 && v->a.kind == A_PCM);
+}
+
 /* Video and local sound decoding share one thread. If video alone uses
    65% of the frame period or more, keep the ordinary deeper audio reserve
    and clock recovery. fps_x100 is in hundredths of a frame per second. */
 static bool pace_pcm(const struct video *v) {
 	return v->a.kind == A_PCM && v->a.started && v->a.rate && !v->a.failed &&
 	       !v->a.done && v->playing && !v->preroll && !v->cfg.every_frame &&
-	       !v->video_done && !v->overloaded && adaptive_pacing(v) && v->info.fps_x100 &&
+	       !v->video_done && !v->overloaded && pace_pcm_codec(v) && v->info.fps_x100 &&
 	       v->decode_ms * v->info.fps_x100 < 65000;
 }
 
@@ -1341,7 +1347,8 @@ static bool catch_up(struct video *v) {
 	bool due = early && v->lag >= 2 && v->vc->codec_id == AV_CODEC_ID_H263 &&
 	           !v->vc->has_b_frames && !v->cfg.every_frame &&
 	           v->a.kind != A_PCM && v->a.started && !v->a.failed && !v->a.done;
-	if (early && (v->late_ms < DROP_MS || (!due && !pace_pcm(v)) || !keys_often(v)))
+	if (early && (v->late_ms < DROP_MS || !adaptive_pacing(v) ||
+	        (!due && !pace_pcm(v)) || !keys_often(v)))
 		return true;
 	int64_t now = clock_now(v);
 	int64_t lead = due ? 0 : (early ? v->decode_ms : CATCH_UP_AHEAD_MS);
@@ -1652,7 +1659,7 @@ static void step(struct video *v) {
 	   ff_reget_buffer copy the whole picture first; present() takes it again. */
 	if (v->vc->codec_id == AV_CODEC_ID_MSVIDEO1)
 		av_frame_unref(v->last);
-	if (pace_by_clock(v) || adaptive_pacing(v))
+	if (pace_by_clock(v) || pace_pcm_codec(v))
 		v->decode_t = now_ms();
 	/* After catch_up no older picture remains. Release a delayed key if
 	   filling the reorder buffer would exceed the available lead or cost
@@ -2106,12 +2113,18 @@ static int open_streams(struct video *v, const char *path) {
 		if ((int)i != v->vs && (int)i != v->as)
 			v->ic->streams[i]->discard = AVDISCARD_ALL;
 
-	/* Decoding at half or a quarter of the size when the screen shows no more. */
+	/* Keep the normal screen-sized decode unless smooth playback permits
+	   another reduction. Stop at a 160-pixel long side to leave QCIF alone. */
 	int big = v->cfg.screen_w > v->cfg.screen_h ? v->cfg.screen_w : v->cfg.screen_h;
 	int lowres = 0, long_side = vp->width > vp->height ? vp->width : vp->height;
-	while (big > 0 && lowres < vcodec->max_lowres && lowres < 2 &&
-	        (long_side >> (lowres + 1)) >= big)
-		lowres++;
+	int smooth = 0;
+	for (int shift = 1; big > 0 && shift <= vcodec->max_lowres && shift <= 2; shift++) {
+		int side = long_side >> shift;
+		if (side >= big)
+			lowres = shift;
+		if (side >= big || side >= 160)
+			smooth = shift;
+	}
 	if ((int64_t)vp->width * vp->height > MAX_PIXELS)
 		return -EFBIG;
 
@@ -2124,6 +2137,9 @@ static int open_streams(struct video *v, const char *path) {
 			found = -EFBIG;
 	}
 	info_from_streams(v, path);
+	v->info.can_smooth = smooth != lowres;
+	if (v->cfg.smooth)
+		lowres = smooth;
 	v->info.lowres = lowres;
 	audio_setup(v);
 	v->a.failed = v->a.kind == A_NONE;
@@ -2151,7 +2167,7 @@ static int open_streams(struct video *v, const char *path) {
 	        .sound = v->info.sound,
 	        .screen_w = v->cfg.screen_w,
 	        .screen_h = v->cfg.screen_h,
-	        .vuy = VUY_PROTO() && vp->codec_id != AV_CODEC_ID_MSVIDEO1};
+	        .vuy = (VUY_PROTO() || v->cfg.direct) && vp->codec_id != AV_CODEC_ID_MSVIDEO1};
 	struct vmem m;
 	vmem_estimate(&es, FEED_CAP, &m);
 	bool fits = found != -EFBIG && room_for(&m, HELD_AT_CHECK);
@@ -2445,9 +2461,10 @@ int video_frame_direct(struct video *v, uint32_t *seq,
 		pthread_mutex_unlock(&v->mu);
 		return 0;
 	}
-	/* Full-range pictures already have a converted RGB565 buffer. Lend
-	   that frame directly, keeping its levels out of the DIF matrix. */
-	if (!v->ready.vuy && !v->ready.full_range && v->vc->codec_id != AV_CODEC_ID_MSVIDEO1 &&
+	/* An RGB-only caller can borrow any converted picture. While changing
+	   to VUY, composite the previous limited-range RGB frame as before. */
+	if (v->want_vuy && !v->ready.vuy && !v->ready.full_range &&
+	        v->vc->codec_id != AV_CODEC_ID_MSVIDEO1 &&
 	        v->vc->codec_id != AV_CODEC_ID_MJPEG) {
 		pthread_mutex_unlock(&v->mu);
 		return -EAGAIN;

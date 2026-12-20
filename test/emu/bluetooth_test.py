@@ -9,7 +9,6 @@ See tools/emu/bt_peer.py for btvirt. No physical Bluetooth interface is used.
 import argparse
 import os
 import re
-import secrets
 import subprocess
 import sys
 import tempfile
@@ -130,11 +129,11 @@ def walk(phone, path, addr):
     keys(*'1234', 'center')
     check_screen(phone, 'connected')
     network(phone, True)
-    keys('up', 'up', 'center', expected='settings/bt-pin')
+    keys('up', 'up', 'center', expected='settings/bt-ssh')
     start = phone.size()
-    keys(*[secrets.choice('0123456789') for _ in range(12)], 'center')
+    keys('center', expected='settings/bt-ssh')
     check_ssh(phone, start)
-    keys('center')
+    keys('center', 'soft_right')
     check_ssh_stopped(phone)
     keys('down', 'down')
     browse(phone)
