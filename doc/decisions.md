@@ -1800,7 +1800,9 @@ block it fits, B1, and keeps the stock firmware's room rule, W6).
   45,000 records on the S75, 300 KiB free; `test/emu/sieffs_fill.c`, built at test time), checks
   that MIDP is on `/rom`, runs a MIDlet of the phone's own `/data/Games` on it (`fw89 java
   midlet PATH`), and last fills `/data` until a write is refused with `ENOSPC`, printing how much
-  fitted. `--stock-data` leaves the FFS as it is.
+  fitted. `--stock-data` leaves the FFS as it is; with `--ballast KIB` (2026-12-20, check.sh's
+  S68 and `--stock-data` runs) the steps on a full `/data` start from the phone's files plus 64
+  KiB files added on the host until KIB are free ([ramboot.md](ramboot.md#ballast)).
 
 ## D69. The S68 is the third board
 

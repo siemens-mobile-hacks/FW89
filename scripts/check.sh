@@ -9,6 +9,10 @@
 # quarters of the cores: an emulator test keeps about half a core busy on average).
 # CHECK_ALONE_JOBS=N: how many --alone tests run at once, and how few jobs must still run before
 # they start (default: an eighth of the cores; 1 runs them one at a time after every other test).
+# With the short jobs niced (CHECK_EMU_NICE) they start once every other job has started and
+# fewer than half the cores' worth of jobs run at normal priority.
+# CHECK_EMU_NICE=N: the niceness of the emulator jobs off the critical path (default 10; 0: all
+# at normal priority), so that a loaded host slows them and not the long ones.
 # CHECK_BOARDS="el71 e71 s75 s68": the boards the build and emulator tiers cover (default all four).
 # Add e71 for the E71, s66 for SGOLD diagnostics.
 # CHECK_TESTS="NAME ...": only these emulator tests (the names of emu_tests below, for example
@@ -39,6 +43,9 @@ else
 	ALONE_JOBS=${CHECK_ALONE_JOBS:-$(( $(nproc) / 8 > 0 ? $(nproc) / 8 : 1 ))}
 fi
 readonly ALONE_JOBS
+# With the short emulator jobs niced (nice_short_jobs), the jobs at normal priority that may run
+# while an --alone job starts: half the cores, so each still has a core of its own.
+readonly QUIET_JOBS=$(( $(nproc) / 2 > 0 ? $(nproc) / 2 : 1 ))
 if ! [[ $ALONE_JOBS =~ ^[1-9][0-9]*$ ]]; then
 	echo "check.sh: CHECK_ALONE_JOBS must be a positive number, not '$ALONE_JOBS'" >&2
 	exit 2
@@ -419,14 +426,18 @@ emu_tests() {
 	# stock PMIC writes only, flash-refuse, and the flash changed only in the stock FFS volumes
 	# (bare: byte-identical); on a nearly full FFS_0: the start, MIDP on /rom, a stock MIDlet,
 	# /data filled until ENOSPC and its space back once removed, every thread's stack. T3.4b:
-	# the fw89 payload with an MMC card (the owner's S75 RS-MMC step), on the stock FFS as it is
+	# the fw89 payload with an MMC card (the owner's S75 RS-MMC step), on the stock FFS as it is.
+	# Where FFS_0 isn't filled (the S68, --stock-data), --ballast: before fill, big and push the
+	# phone's files stay and 64 KiB files are added on the host until 300 KiB are free, so the
+	# phone writes about that much and sieffs's reserve, not the 10-14 MB the volumes have free
+	# (S75 ramboot-mmc:push 614 s against 2171 s; doc/ramboot.md "Ballast")
 	emu_test paging 'el71 s75 s68' '^(paging|FAIL|PASS)' \
 		test/emu/paging_test.py --no-build
 	emu_test --parts 'bare main fill big push' ramboot 'el71 s75 s68' \
 		'^(==|pmic|tone|card|player|midlet|full|flash|stacks|FAIL|PASS)' \
-		test/emu/ramboot_test.py --no-build
+		test/emu/ramboot_test.py --no-build --ballast 300
 	emu_test --parts 'main fill big push' ramboot-mmc 'el71 s75' '^(==|pmic|card|flash|FAIL|PASS)' \
-		test/emu/ramboot_test.py --no-build --payload fw89 --card mmc --stock-data
+		test/emu/ramboot_test.py --no-build --payload fw89 --card mmc --stock-data --ballast 300
 	# The image check (doc/ramboot.md "Image check"): the page CRCs at start, a good payload, a
 	# page zeroed, a page swapped for another and a write between the two checks, each reported
 	emu_test --parts 'good zeros copy dma' imgcheck 'el71 s75 s68' \
@@ -434,9 +445,10 @@ emu_tests() {
 		test/emu/imgcheck_test.py --no-build
 	# D38 amended 2026-12-11: what a RAM boot writes to /data (files, a directory, a rename, a
 	# delete, a full disk, a power cut mid-write), the stock firmware finds over OBEX
-	# (node-sie-ffs's harness; 77 is its skip without it)
+	# (node-sie-ffs's harness; 77 is its skip without it). --ballast: room for the files and
+	# about 400 KiB more for the full disk.
 	emu_test ramboot-stock 'el71 s75 s68' '^(full|power cut|after the cut|stock|SKIP|FAIL|PASS)' \
-		test/emu/ramboot_stock_test.py --no-build
+		test/emu/ramboot_stock_test.py --no-build --ballast 2048
 	# T4.3 powerd: the gauge for the emulated voltage, backlight timeout and keypad lock on the PMIC
 	# trace, settings kept, faked charger, low and empty battery to the switch-off, charge-only mode
 	# and switching on with END (screenshots in tmp/powerd-shots); the light registers after a
@@ -722,10 +734,10 @@ prepare() {
 # first by the times of the last run ($TIMES) unless LIMIT is 1, and sets JOB_STATUS[LABEL] (exit status) and
 # JOB_TIME[LABEL] (seconds). A job queued with Q_ALONE set (queue_job, then Q_ALONE[-1]=1) comes
 # after every other job and starts only while fewer than $ALONE_JOBS jobs run. After each job,
-# JOB_CLEANUP[LABEL], if set, is evaluated. Ctrl-C or
-# TERM interrupts every running job, cleans up after it and makes run_jobs return 130.
+# JOB_CLEANUP[LABEL], if set, is evaluated. A job with JOB_NICE[LABEL] set runs at that niceness.
+# Ctrl-C or TERM interrupts every running job, cleans up after it and makes run_jobs return 130.
 declare -a Q_LABEL=() Q_LOG=() Q_CMD=() Q_ALONE=()
-declare -A JOB_STATUS=() JOB_TIME=() JOB_CLEANUP=() LAST_TIME=()
+declare -A JOB_STATUS=() JOB_TIME=() JOB_CLEANUP=() JOB_NICE=() LAST_TIME=()
 
 queue_job() {
 	local label=$1 log=$2
@@ -777,7 +789,7 @@ run_jobs() {
 	local limit=${1:-$JOBS}
 	local -a order
 	local -A job_of=() started=()
-	local i pid next=0 running=0 done_pid st
+	local i pid next=0 running=0 done_pid st cmd alone=0 normal=0
 	mapfile -t order < <(job_order "$limit")
 	mkdir -p build
 	INTERRUPTED=0
@@ -786,13 +798,25 @@ run_jobs() {
 	while ((next < ${#order[@]} || running > 0)); do
 		while ((INTERRUPTED == 0 && next < ${#order[@]})); do
 			i=${order[next]}
-			((running < (Q_ALONE[i] ? ALONE_JOBS : limit))) || break
+			if ((Q_ALONE[i])); then
+				if ((${#JOB_NICE[@]} && ALONE_JOBS > 1)); then
+					((alone < ALONE_JOBS && running < limit && normal < QUIET_JOBS)) || break
+				else
+					((running < ALONE_JOBS)) || break
+				fi
+			else
+				((running < limit)) || break
+			fi
 			next=$((next + 1))
-			(eval "${Q_CMD[$i]}") >"${Q_LOG[$i]}" 2>&1 </dev/null &
+			cmd=${Q_CMD[$i]}
+			[ -z "${JOB_NICE[${Q_LABEL[$i]}]:-}" ] || cmd="nice -n ${JOB_NICE[${Q_LABEL[$i]}]} $cmd"
+			(eval "$cmd") >"${Q_LOG[$i]}" 2>&1 </dev/null &
 			pid=$!
 			job_of[$pid]=$i
 			started[$i]=$SECONDS
 			running=$((running + 1))
+			alone=$((alone + Q_ALONE[i]))
+			[ -n "${JOB_NICE[${Q_LABEL[$i]}]:-}" ] || normal=$((normal + 1))
 		done
 		if ((INTERRUPTED)); then
 			stop_jobs "${!job_of[@]}"
@@ -810,6 +834,8 @@ run_jobs() {
 		i=${job_of[$done_pid]}
 		unset "job_of[$done_pid]"
 		running=$((running - 1))
+		alone=$((alone - Q_ALONE[i]))
+		[ -n "${JOB_NICE[${Q_LABEL[$i]}]:-}" ] || normal=$((normal - 1))
 		JOB_STATUS[${Q_LABEL[$i]}]=$st
 		JOB_TIME[${Q_LABEL[$i]}]=$((SECONDS - started[$i]))
 		[ -z "${JOB_CLEANUP[${Q_LABEL[$i]}]:-}" ] || eval "${JOB_CLEANUP[${Q_LABEL[$i]}]}"
@@ -1039,6 +1065,37 @@ emu_label() {
 	fi
 }
 
+# The queued jobs that are not on the run's critical path get niceness CHECK_EMU_NICE (default
+# 10; 0 turns this off), so that a host with more emulators than free cores slows them and not
+# the long ones the run waits for. On the critical path: a job that has no time from an earlier
+# run, or whose last time is at least half the tier's expected length (the longest job's time or
+# the average lane's, the times summed over $EMU_JOBS lanes, whichever is longer). The --alone
+# jobs keep their priority: they run on a quiet host and some compare with its clock.
+nice_short_jobs() {
+	local level=${CHECK_EMU_NICE:-10} i t total=0 longest=0 bar critical=0
+	local -a times=()
+	[[ $level =~ ^[0-9]+$ ]] && ((level > 0 && ${#Q_LABEL[@]})) || return 0
+	for i in "${!Q_LABEL[@]}"; do
+		t=${LAST_TIME[${Q_LABEL[$i]}]:-${LAST_TIME[${Q_LABEL[$i]%:*}]:-}}
+		times[i]=$t
+		total=$((total + ${t:-0}))
+		((${t:-0} <= longest)) || longest=$t
+	done
+	bar=$(( (total / EMU_JOBS > longest ? total / EMU_JOBS : longest) / 2 ))
+	for i in "${!Q_LABEL[@]}"; do
+		t=${times[i]}
+		if ((Q_ALONE[i])); then
+			continue
+		elif [ -z "$t" ] || ((t >= bar)); then
+			critical=$((critical + 1))
+		else
+			JOB_NICE[${Q_LABEL[$i]}]=$level
+		fi
+	done
+	echo "critical path: $critical jobs at normal priority (a last time of $bar s or more, or" \
+		"none), the others at nice $level"
+}
+
 # On each board whose fullflash is named: emu_prepare, then the tests of emu_tests, in parallel.
 # Instance names start with the tree's directory name, as BRIEF.md asks.
 tier_emu() {
@@ -1087,6 +1144,7 @@ tier_emu() {
 	done
 	echo "running ${#Q_LABEL[@]} jobs, up to $EMU_JOBS at once; $alone of them --alone, up to" \
 		"$ALONE_JOBS at once once fewer than $ALONE_JOBS jobs run"
+	nice_short_jobs
 	start=$SECONDS
 	export FW89_CHECK_PARALLEL=1
 	run_jobs "$EMU_JOBS" || status=$?

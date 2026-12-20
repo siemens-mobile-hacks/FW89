@@ -72,7 +72,7 @@ the instance is stopped the copy differs from the original only inside those vol
 the emulated chips (FLASH0 on CS0, FLASH1 on CS2) with their sizes. Every instance is stopped.
 
   test/emu/ramboot_test.py --board el71|s75|s68 [--payload bare|fw89] [--card dir|mmc] [--name N]
-                           [--stock-data] [--device D] [--part P] [--no-build]
+                           [--stock-data] [--ballast KIB] [--device D] [--part P] [--no-build]
 
 --part runs one part on a boot of its own, as scripts/check.sh does to run them at the same time:
 bare (the bare payload), main (the fw89 payload with every step but the three on a full /data, the
@@ -157,9 +157,13 @@ GSMTAP_UPLINK = 0x4000
 # The phone's FFS_0 in its fullflash (os/nuttx/boards/pmb887x/src/fw89_data.c's table): offset,
 # block size, blocks, layout, name, ids, the block its table lists first; then the fill
 # (test/emu/sieffs_fill.c): records and KiB left free. The S75's is about the owner's (45,281
-# records, D68); the EL71's FFS_0 has a third of the room. The S68 is left as it is.
+# records, D68); the EL71's FFS_0 has a third of the room. The S68 is left as it is but for
+# --ballast (doc/ramboot.md "Ballast").
 FFS0 = {'s75': ('0x1C00000', '0x20000', '222', 'SGOLD2', 'FFS_0', '0xFFFA', '32', '45200', '300'),
         'el71': ('0x2840000', '0x40000', '71', 'ELKA', 'FFS_0', '0xC400', '0', '20000', '300')}
+# --ballast's volumes: FFS0's, and the S68's (boards/s68.toml [[stock_ffs]]).
+BALLAST_FFS0 = {**{b: v[:7] for b, v in FFS0.items()},
+                's68': ('0x21C0000', '0x40000', '107', 'ELKA', 'FFS_0', '0xFFFA', '0')}
 FILL_SEED = 7
 # A MIDlet suite the stock firmware ships on /data (skipped when the fullflash has none).
 STOCK_MIDLET = {'s75': '/data/Games/Logic/MinesS55.jar',
@@ -979,9 +983,10 @@ def check_big(name, serial, size, failures):
         failures.append(f'full: the refused file left {stray(start, end)} KiB used')
 
 
-def fill_ffs(a, name):
+def fill_ffs(a, name, ballast=None):
     """A copy of the fullflash whose FFS_0 is nearly full (test/emu/sieffs_fill.c), in the
-    test's own directory; the original is not touched."""
+    test's own directory; the original is not touched. With BALLAST (KiB) the phone's own files
+    stay as they are and only 64 KiB files under /fw89-fill are added, until BALLAST KiB are free."""
     work = ROOT / 'build/run' / f'{name}-full'
     if work.exists():
         shutil.rmtree(work)
@@ -991,7 +996,8 @@ def fill_ffs(a, name):
          '-I', ROOT / 'third_party/sieffs/src', ROOT / 'test/emu/sieffs_fill.c',
          *sorted((ROOT / 'third_party/sieffs/src').glob('*.c')), '-o', tool])
     shutil.copyfile(a.base, copy)
-    run([tool, copy, *FFS0[a.board], str(FILL_SEED)])
+    fill = FFS0[a.board] if ballast is None else (*BALLAST_FFS0[a.board], '0', str(ballast))
+    run([tool, copy, *fill, str(FILL_SEED)])
     return str(copy)
 
 
@@ -1474,6 +1480,8 @@ def run_payload(a, payload_kind, failures):
     base = a.base
     if payload_kind == 'fw89' and a.board in FFS0 and not a.stock_data:
         base = fill_ffs(a, name)
+    elif payload_kind == 'fw89' and a.ballast is not None and a.part != 'main':
+        base = fill_ffs(a, name, a.ballast)
     if payload_kind == 'fw89':
         base = strip_streams(a, base, name)
     radio_args, tap, sim_state = [], None, rundir.with_name(name + '-sim.bin')
@@ -1611,6 +1619,11 @@ def main():
     p.add_argument('--stock-data', action='store_true',
                    help="fw89 payload: the phone's FFS as the fullflash has it (default: its "
                         'FFS_0 filled nearly full first, on the EL71 and the S75)')
+    p.add_argument('--ballast', type=int, metavar='KIB',
+                   help='fw89 payload, where FFS_0 is not filled (--stock-data, the S68): before '
+                        'the steps on a full /data (not --part main), 64 KiB files under '
+                        '/fw89-fill until KIB are free, so that the phone writes only that much '
+                        'and sieffs\'s reserve to fill it')
     p.add_argument('--name', help='instance name prefix (default: ramboot-<board>)')
     p.add_argument('--device', help='emulator board (default: siemens-<board>), for example a '
                    'two-die S68 model (doc/emu-gaps/2026-12-10-s68-flash-second-die.md)')

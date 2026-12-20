@@ -439,10 +439,36 @@ def prepare_tree(tree, cfg, gen, fresh, logfile):
     return configure
 
 
+def ccache():
+    """ccache's path, or None without it or with FW89_CCACHE=0. A fresh NuttX tree, a new
+    export or a reconfigured CMake rebuilds every object of an image; most come out of the cache."""
+    return None if os.environ.get('FW89_CCACHE') == '0' else shutil.which('ccache')
+
+
+def ccache_bin():
+    """A directory whose cross compilers are ccache (its masquerade mode), for NuttX's and
+    phoneME's makefiles, which call them by name; or None."""
+    tool = ccache()
+    if not tool:
+        return None
+    d = ROOT / 'build/ccache-bin'
+    d.mkdir(parents=True, exist_ok=True)
+    for name in ('gcc', 'g++'):
+        link = d / (CROSS + name)
+        if not link.is_symlink():
+            try:
+                link.symlink_to(tool)
+            except FileExistsError:
+                pass
+    return d
+
+
 def nuttx_env():
     env = dict(os.environ)
     # kconfiglib (olddefconfig and friends) comes from the venv.
     env['PATH'] = f'{ROOT / ".venv/bin"}{os.pathsep}{env["PATH"]}'
+    if (d := ccache_bin()):
+        env['PATH'] = f'{d}{os.pathsep}{env["PATH"]}'
     return env
 
 
@@ -713,6 +739,8 @@ def build_fw89(board, debug, fresh, jobs):
                  f'-DNUTTX_HEAD_OBJ={head}', f'-DFW89_LDSCRIPT={ldscript}',
                  f'-DFW89_PYTHON={sys.executable}', f'-DFW89_TELEPHONY={"ON" if TELEPHONY and not (shell or full) else "OFF"}',
                  f'-DFW89_OSMOCOM_SRC={OSMOCOM_SRC}', f'-DFW89_RAMBOOT={"ON" if RAM else "OFF"}'] + java_args
+    launcher = ccache() or ''
+    configure += [f'-DCMAKE_C_COMPILER_LAUNCHER={launcher}', f'-DCMAKE_CXX_COMPILER_LAUNCHER={launcher}']
     # Ninja tracks CMake files and CONFIGURE_DEPENDS globs. The command line is ours.
     stamp = cmake_dir / 'fw89-config.json'
     cache = cmake_dir / 'CMakeCache.txt'
