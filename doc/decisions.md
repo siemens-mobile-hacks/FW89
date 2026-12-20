@@ -5458,6 +5458,17 @@ first and keep manual additions. Save occupied entries to `FW89_VAR_SETTINGS/t9-
 through safefile (D28) on editor close and after manual changes. A power loss during
 editing can lose the latest learning. Prediction works without writable history storage.
 
+**Keys as the stock's (the owner, 2026-12-19).** "For shortcuts in T9 change them to match
+siemens stock. Left soft key to change word. # to switch between enabled/disable." The left
+softkey shows the next candidate (labelled *Next* while there are others; *Spell* when the keys
+have one word, *Save* after spelling, as the stock's); `#` turns T9 on and off and sets the same
+switch as Settings and Options, so later editors start that way; hold `#` lists the input modes,
+as the stock's does, and is where a prose editor changes case. The rest follows the stock x75
+editor where it is known (doc/ui/stock-t9.md): `1` space, Clear one key back, Right ends the
+word, the pill `T9Abc`. Where the stock is not known or FW89 already differs (hold `*`, Send for
+Options, hold `1` to spell), FW89's keys stay. Where the stock and the owner's rules differ, the
+owner's win: the stock's short `#` cycles the case and T9 modes together.
+
 ## D140. Video recording: MPEG-4 Part 2 and AAC-LC in fragmented MP4 (encoders accepted, recorder proposed)
 
 *Owner, 2026-12-19:* "Implement video recording too, analyze what stock does. And let's pick the best format"; "For container format use mp4 if feasible"; "Preferably do not use AMR for audio, it's low quality"; "uncompressed audio is not acceptable either". The stock's recorder ([camera hardware](hw/camera-stock.md), "Video recording") writes 3GP with H.263 at 176 × 144 and 15 frames/s and AMR-NB at 8 kHz, about 143 kbit/s together, through CamAE and the object server.

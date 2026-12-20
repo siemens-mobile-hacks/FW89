@@ -253,7 +253,9 @@ void ui_mtfield_draw(
         const char *suffix);
 /* The strip under an input: the key's letters while one is pending, the key hints otherwise. */
 lv_obj_t *ui_mtstrip_create(lv_obj_t *parent);
-void ui_mtstrip_update(lv_obj_t *strip, const struct mt *m);
+/* The key legend; hash and hold_hash replace the # and hold # hints when not NULL. */
+void ui_mtstrip_update(
+        lv_obj_t *strip, const struct mt *m, const char *hash, const char *hold_hash);
 
 /* A panel element (fw89/ui.h, ui/widgets/panel.c); element 0 is the panel's root column. */
 enum ui_el_kind {
