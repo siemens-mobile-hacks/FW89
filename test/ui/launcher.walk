@@ -10,8 +10,6 @@ expect menu
 key 2
 expect developer/developer
 key down
-key down
-key down
 key center
 expect developer/developer-log  # the system log's lines (fw89_system_log)
 key soft_right

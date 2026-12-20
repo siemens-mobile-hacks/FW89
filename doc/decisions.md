@@ -5000,6 +5000,9 @@ record).
   both kept. CJK text in names, messages and files is the font's.
 - **Demos.** uidemo and hello are debug-only test fixtures that most emulator suites drive.
   Release images have neither.
+  *Owner, 2026-12-19: "remove ui.hello and the toolkit demo apps, they are no longer needed".*
+  Both apps are gone (fw89-drop-demos); the tests that drove them use Developer, Cell monitor and
+  Messages instead (test/ui/shell.walk, test/emu/idle-apps.walk).
 - **cellmon** is the telephony diagnostic and stays with telephony.
 
 ## D132. The stock EEPROM through the sieeeprom library

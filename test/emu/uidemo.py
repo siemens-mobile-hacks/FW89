@@ -2,10 +2,9 @@
 # SPDX-License-Identifier: MIT
 """UI walks (test/ui/*.walk) in the emulator, with screenshot goldens (T4.2, T4.4).
 
-Builds FW89's debug image (with apps/uidemo and apps/hello), makes a flash from the user's
-fullflash, boots it with the serial console and runs the walks one after the other (default
-test/ui/uidemo.walk): "cfg", "status" and "alert" become the console
-commands fw89 test-cfg / ui-status / ui-alert (the first cfg also turns on trace=1); "key" lines
+Builds FW89's debug image, makes a flash from the user's fullflash, boots it with the serial
+console and runs the walks one after the other (default test/ui/shell.walk): "cfg", "status"
+and "alert" become the console commands fw89 test-cfg / ui-status / ui-alert (the first cfg also turns on trace=1); "key" lines
 press keys through the board's role table (boards/<board>.toml [keys]); after each key the test
 waits for the phone's "ui: shown <path> keys <n>" line, which the UI prints once the screen shows
 the result of the n-th released key. "expect" checks that path; "await PATH" waits up to 10 s
@@ -15,7 +14,8 @@ checks the last press against the debug image's ui-stats pixel count. Other step
 emulator-only (test/emu/player.walk, test/emu/idle-apps.walk): "fw89 CMD SUB [ARGS]" runs an
 audio or media console command and wants "CMD: SUB 0" back, "ui CMD [ARGS]" a UI command
 (ui/appmgr/core.c) that answers "CMD: OK", and "sleep S" waits S seconds. "saw screen off"
-waits for powerd's "powerd: screen off" after the last key (the host walk's stand-in event). Also prints
+waits for powerd's "powerd: screen off" after the last key (the host walk's stand-in event).
+"emu-only LINE" runs LINE; "host-only LINE" is skipped (the host runner's only). Also prints
 the LVGL heap and the list render time from "fw89 ui-bench" at the end.
 The instance is always stopped. Screenshots: build/run/<name>/<walk>-NAME.png.
 
@@ -217,6 +217,8 @@ def walk(phone, a, rundir, failures, path):
         if not line or line.startswith('#'):
             continue
         op, *args = line.split()
+        if op == 'host-only':
+            continue
         if op == 'emu-only':
             op, *args = args
         where = f'{path.name}:{lineno}'
@@ -330,7 +332,7 @@ def main():
     p.add_argument('--board', required=True, choices=['el71', 's75', 's68'])
     p.add_argument('--base', help='fullflash (default: $FW89_FULLFLASH_<BOARD>)')
     p.add_argument('--walk', action='append', type=lambda s: Path(s).resolve(),
-                   help='walk file, may be repeated (default: test/ui/uidemo.walk)')
+                   help='walk file, may be repeated (default: test/ui/shell.walk)')
     p.add_argument('--name', help='emulator instance (default: ui-uidemo-<board>)')
     p.add_argument('--no-build', action='store_true', help='use the existing image')
     shots = p.add_mutually_exclusive_group()
@@ -339,7 +341,7 @@ def main():
     shots.add_argument('--update-goldens', action='store_true',
                        help='write the screenshots to the goldens instead of comparing')
     a = p.parse_args()
-    a.walk = a.walk or [ROOT / 'test/ui/uidemo.walk']
+    a.walk = a.walk or [ROOT / 'test/ui/shell.walk']
     base = a.base or os.environ.get(f'FW89_FULLFLASH_{a.board.upper()}')
     if not base:
         sys.exit(f'uidemo: set FW89_FULLFLASH_{a.board.upper()} or --base')

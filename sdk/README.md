@@ -52,10 +52,9 @@ app and adds it to the menu (the top-level `FW89_APP_ORDER` puts named apps firs
 must be `fw89_app_<id>`. Strings normally come from `assets/strings/<lang>.toml` through
 `fw89_tr("app.key")`; the example uses literals to stay short.
 
-`apps/hello` is the complete sample (debug builds only): a panel with text, icons, a surface and a
-bar, battery and card lines that follow bus events, a timer and a list. `test/ui/hello.walk`
-runs it on the host (`ctest -R ui.hello`) and in the emulator (`test/emu/uidemo.py --walk
-test/ui/hello.walk`), against screenshot goldens.
+A counter like it, built outside the firmware as a package, is the SDK's `ui-app` template
+(`sdk/templates/ui-app/counter.c`, sdk/guide.md). The firmware's own apps are fuller examples;
+`apps/notes` is a small one.
 
 An app may also have a console command of its own for debug builds, `command` in
 `struct fw89_app_def`: "fw89 <id> ARGS..." reaches it on the UI thread with the running app
@@ -348,4 +347,4 @@ public function must be implemented to link.
 - `ui/`: the UI calls (`ui/appmgr`, `ui/widgets/panel.c`, `ui/sdk/sdk_ui.c`: timers, events,
   status, the phone's settings).
 - Tests: `test/host/sdk` (sdk/src on the host), `test/host/ui` and `test/emu/uidemo.py` (the
-  walks), `test/host/tools/test_check_includes.py` (the include rule on `apps/hello`).
+  walks), `test/host/tools/test_check_includes.py` (the include rule on `apps/notes`).

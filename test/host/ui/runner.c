@@ -50,6 +50,7 @@
  *                        waits the rest at LEVEL (6.5, 52, 104 or 208 MHz)
  *   imei DIGITS|unknown  the IMEI platform/imei.h gives from now on (at first the emulator's
  *                        default test one, 490154203237518)
+ *   host-only LINE       LINE here only (the emulator skips it); emu-only LINE is skipped here
  * The screen is written to OUT/<P>NAME.png either way. Exit status 1 on any mismatch.
  * Every SDK function is linked in through the API table (sdk/fw89_api_table.h).
  */
@@ -645,6 +646,10 @@ int main(int argc, char *argv[]) {
 			}
 		}
 		int ac = split(line, av, 16);
+		if (ac > 1 && !strcmp(av[0], "host-only")) {
+			memmove(av, av + 1, (size_t)(ac - 1) * sizeof(av[0]));
+			ac--;
+		}
 		if (!ac)
 			continue;
 		if (!strcmp(av[0], "svc") && ac == 2 && !strcmp(av[1], "speed")) {

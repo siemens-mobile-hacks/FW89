@@ -203,10 +203,9 @@ corresponding keypad key. Empty positions do nothing.
 | 7 Java | 8 Mediaplayer | 9 — |
 | * Other | 0 File Explorer | # Settings |
 
-Developer contains Cell monitor and the debug apps Hello and Toolkit demo when installed, then
-System log: the newest lines of the system log's RAM ring (`fw89_system_log()`, D113's amendment),
-then GSM transmit when the image has telephony: the owner's transmit switch (D38), kept for the
-next start. Its line says the setting and this session together: *On*, *Off*, *On after
+Developer contains Cell monitor, then System log: the newest lines of the system log's RAM ring
+(`fw89_system_log()`, D113's amendment), then GSM transmit when the image has telephony: the
+owner's transmit switch (D38), kept for the next start. Its line says the setting and this session together: *On*, *Off*, *On after
 restart*, *Off after restart*, or why this start refused it: *Refused: no calibration*,
 *Refused: IMEI not read* (the narrow S75 and S68 screens: *No calibration*, *IMEI not read*).
 Centre switches it. A refused "on" opens *Can't turn on* with the reason and changes nothing; a
