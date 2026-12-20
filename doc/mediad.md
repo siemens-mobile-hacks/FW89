@@ -410,6 +410,10 @@ after audiod, at priority 90 (below the UI's 100), with a 16 KiB stack.
   - Play/pause from the UI goes to audiod directly; mediad follows audiod's events.
   - `MEDIAD_REQ_PLAY` resumes the queue's current track where it stopped. Up on the idle screen
     and the media key use it.
+  - `MEDIAD_REQ_STOP` stops playback where it is: the glue reads the position from audiod
+    first (audiod's stop forgets it), stops audiod, and the queue keeps the track and that
+    position for `MEDIAD_REQ_PLAY`. A store write uses it to release the codecs package
+    (D111, owner 2026-12-19).
 - **Opening a track:** mediad answers nothing while audiod opens a file: its calls to audiod
   wait for the reply. So a request that sets the queue is answered first, and its opens run
   after the reply.

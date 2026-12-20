@@ -69,8 +69,13 @@ static struct {
 #include <platform/cpu.h>
 #include <platform/memprot.h>
 
+#include <fw89/audio.h>
+#include <fw89/java.h>
+
 #include "appstore/appstore.h"
 #include "audiod/decoder.h"
+#include "bus/bus.h"
+#include "mediad/msg.h"
 #include "java/java.h"
 #include "exports.h"
 #include "video/video.h"
@@ -858,9 +863,29 @@ static bool mounted(void) {
 	return true;
 }
 
+/* Installed libraries the image itself holds (core_library_open), by what holds them: a store
+ * job stops that after closing the apps (D111, owner 2026-12-19: "just stop the music"). */
+enum { HOLD_AUDIO, HOLD_VIDEO, HOLD_JAVA, HOLDS };
+static const char *const g_hold_keys[HOLDS] = {"store.stop_audio", "store.stop_video",
+        "store.stop_java"};
+#define HELD_MAX 8
+static struct {
+	const void *m;
+	int by;
+} g_held[HELD_MAX];
+
+/* What holds an installed library now: a mask of 1 << HOLD_*. Store held. */
+static unsigned held_by(void) {
+	unsigned mask = 0;
+	for (unsigned i = 0; i < HELD_MAX; i++)
+		if (g_held[i].m)
+			mask |= 1u << g_held[i].by;
+	return mask;
+}
+
 /* A library the core itself calls (the video engine's FFmpeg, D111): opened as for a program,
  * which keeps the store from writing while it is in use, and its exports looked up by name. */
-static int core_library_open(const char *name, const char *const *names, unsigned n,
+static int core_library_open(int by, const char *name, const char *const *names, unsigned n,
         void **addrs, const void **handle) {
 	if (!enter())
 		return -EBUSY;
@@ -878,21 +903,48 @@ static int core_library_open(const char *name, const char *const *names, unsigne
 		} else
 			addrs[i] = (void *)(uintptr_t)addr;
 	}
-	if (!ret)
+	if (!ret) {
 		*handle = m;
+		for (unsigned i = 0; i < HELD_MAX; i++)
+			if (!g_held[i].m) {
+				g_held[i].m = m;
+				g_held[i].by = by;
+				break;
+			}
+	}
 	unlock();
 	return ret;
 }
 
 static void core_library_close(const void *handle) {
 	lock();
+	for (unsigned i = 0; i < HELD_MAX; i++)
+		if (g_held[i].m == handle) {
+			g_held[i].m = NULL;
+			break;
+		}
 	appstore_close(&g_s, handle);
 	unlock();
 }
 
-static const struct video_library_ops g_video_libs = {core_library_open, core_library_close};
-static const struct dec_library_ops g_dec_libs = {core_library_open, core_library_close};
-static const struct java_library_ops g_java_libs = {core_library_open, core_library_close};
+static int audio_library_open(const char *name, const char *const *names, unsigned n,
+        void **addrs, const void **handle) {
+	return core_library_open(HOLD_AUDIO, name, names, n, addrs, handle);
+}
+
+static int video_library_open(const char *name, const char *const *names, unsigned n,
+        void **addrs, const void **handle) {
+	return core_library_open(HOLD_VIDEO, name, names, n, addrs, handle);
+}
+
+static int java_library_open(const char *name, const char *const *names, unsigned n,
+        void **addrs, const void **handle) {
+	return core_library_open(HOLD_JAVA, name, names, n, addrs, handle);
+}
+
+static const struct video_library_ops g_video_libs = {video_library_open, core_library_close};
+static const struct dec_library_ops g_dec_libs = {audio_library_open, core_library_close};
+static const struct java_library_ops g_java_libs = {java_library_open, core_library_close};
 
 int fw89_store_start(void) {
 	uint32_t bytes;
@@ -1296,9 +1348,12 @@ static int relink_job(char *why, size_t len) {
 static struct {
 	char name[CLOSE_MAX][APPSTORE_NAME_MAX + 1];
 	unsigned n;
-	atomic_int phase; /* 1: the UI thread is to close them (fw89_store_job_get), 2: it did */
+	/* 1: the UI thread is to close them (fw89_store_job_get), 2: it did; 3: it is to stop what
+	 * holds a library (stop), 4: it did */
+	atomic_int phase;
 	char closed[CLOSE_MAX][48]; /* the last job's, as shown, for fw89_store_job_closed */
 	unsigned nclosed;
+	unsigned stop, stopped; /* masks of 1 << HOLD_*: to stop, and the last job stopped */
 } g_close;
 
 static void close_add(const char *name, size_t n) {
@@ -1391,12 +1446,44 @@ static const char *close_open(void) {
 	return open;
 }
 
-/* Has the UI thread close every installed app and program that runs, and waits until they are
- * unloaded: 0, or -EBUSY with why when one doesn't close in time, or the app that asked is one
- * that the job removes or replaces. An installed library the image itself still holds afterwards
- * (services/video's engine, audiod's codecs) refuses the write in refuse_writes ("Close X first"). */
+static unsigned holders(void) {
+	lock();
+	unsigned mask = held_by();
+	unlock();
+	return mask;
+}
+
+/* Has the UI thread stop what in the image still holds an installed library, and waits for it
+ * to let go: 0, or -EBUSY with why. */
+static int stop_holders(char *why, size_t len) {
+	unsigned mask = holders();
+	if (!mask)
+		return 0;
+	g_close.stop = mask;
+	syslog(LOG_INFO, "store: stopping %x for the job\n", mask);
+	atomic_store(&g_close.phase, 3);
+	uint32_t t0 = now_ms();
+	while ((mask = holders()) != 0 && now_ms() - t0 < CLOSE_WAIT_MS)
+		usleep(50 * 1000);
+	atomic_store(&g_close.phase, 0);
+	if (!mask)
+		return 0;
+	g_close.stopped &= ~mask;
+	unsigned k = 0;
+	while (!(mask & 1u << k))
+		k++;
+	module_say(why, len, "store.cant_close", fw89_tr(g_hold_keys[k]), 0, NULL);
+	syslog(LOG_WARNING, "store: %s\n", why);
+	return -EBUSY;
+}
+
+/* Has the UI thread close every installed app and program that runs, then stop what in the image
+ * still holds an installed library (playback, a MIDlet), and waits until they are unloaded: 0, or
+ * -EBUSY with why when one doesn't go in time, or the app that asked is one that the job removes
+ * or replaces. */
 static int close_targets(char *why, size_t len) {
 	g_close.nclosed = 0;
+	g_close.stopped = 0;
 	bool keep_runs = false;
 	if (g_keep[0]) {
 		lock();
@@ -1409,7 +1496,7 @@ static int close_targets(char *why, size_t len) {
 		return -EBUSY;
 	}
 	if (!close_collect())
-		return 0;
+		return stop_holders(why, len);
 	syslog(LOG_INFO, "store: closing %u running for the job\n", g_close.n);
 	atomic_store(&g_close.phase, 1);
 	const char *open = close_open();
@@ -1433,12 +1520,25 @@ static int close_targets(char *why, size_t len) {
 		syslog(LOG_WARNING, "store: %s\n", why);
 		return -EBUSY;
 	}
-	return 0;
+	return stop_holders(why, len);
 }
 
 /* On the UI thread, from fw89_store_job_get: the closes close_targets asked for. The dialog of
  * an app closed here goes with it: its job's result is then a toast. */
 static void close_now(void) {
+	if (atomic_load(&g_close.phase) == 3) {
+		if (g_close.stop & 1u << HOLD_AUDIO) {
+			struct fw89_playback p;
+			sdk_media_call(MEDIAD_REQ_STOP, NULL, NULL);
+			if (!fw89_audio_state(&p) && p.state != FW89_PLAY_STOPPED)
+				fw89_audio_stop();
+		}
+		if (g_close.stop & 1u << HOLD_JAVA)
+			fw89_java_stop();
+		g_close.stopped = g_close.stop;
+		atomic_store(&g_close.phase, 4);
+		return;
+	}
 	if (atomic_load(&g_close.phase) != 1)
 		return;
 	for (unsigned i = 0; i < g_close.n; i++) {
@@ -1479,6 +1579,7 @@ int fw89_store_job_start(int kind, const char *arg) {
 	g_job.ret = 0;
 	g_job.why[0] = 0;
 	g_close.nclosed = 0;
+	g_close.stopped = 0;
 	char buf[APPSTORE_NAME_MAX + 1];
 	snprintf(g_job.arg, sizeof(g_job.arg), "%s", arg);
 	if (kind == FW89_STORE_JOB_INSTALL)
@@ -1541,33 +1642,60 @@ int fw89_store_job_end(int *ret, char *why, size_t len) {
 	return 0;
 }
 
+/* The labels of the holders in MASK (1 << HOLD_*), "A, B" in OUT: how many. */
+static unsigned hold_list(unsigned mask, char *out, size_t len) {
+	unsigned n = 0;
+	size_t o = 0;
+	if (len)
+		out[0] = 0;
+	for (unsigned k = 0; k < HOLDS && o + 1 < len; k++)
+		if (mask & 1u << k) {
+			int w = snprintf(out + o, len - o, "%s%s", n++ ? ", " : "", fw89_tr(g_hold_keys[k]));
+			o += w > 0 ? (size_t)w : 0;
+		}
+	return n;
+}
+
 unsigned fw89_store_job_closed(char *line, size_t len) {
-	char names[160];
+	char names[160], stops[80];
 	if (len)
 		line[0] = 0;
-	if (!g_close.nclosed)
-		return 0;
 	name_list(g_close.closed[0], g_close.nclosed, sizeof(g_close.closed[0]), false, names,
 	        sizeof(names));
-	module_say(line, len, "store.closed", names, 0, NULL);
-	return g_close.nclosed;
+	unsigned nstops = hold_list(g_close.stopped, stops, sizeof(stops));
+	if (g_close.nclosed && nstops)
+		module_say(line, len, "store.closed_stopped", names, 0, stops);
+	else if (g_close.nclosed)
+		module_say(line, len, "store.closed", names, 0, NULL);
+	else if (nstops)
+		module_say(line, len, "store.stopped", stops, 0, NULL);
+	return g_close.nclosed + nstops;
 }
 
 unsigned fw89_store_close_note(char *text, size_t len) {
-	char names[160];
+	char names[256];
 	const struct appstore_module *r[CLOSE_MAX];
 	char found[CLOSE_MAX][APPSTORE_NAME_MAX + 1];
-	unsigned n = 0;
+	unsigned n = 0, mask = 0;
 	if (enter()) {
 		n = mounted() ? appstore_running(&g_s, r, CLOSE_MAX) : 0;
 		n = n < CLOSE_MAX ? n : CLOSE_MAX;
 		for (unsigned i = 0; i < n; i++)
 			snprintf(found[i], sizeof(found[i]), "%s", r[i]->name);
+		mask = held_by();
 		unlock();
 	}
-	name_list(found[0], n, sizeof(found[0]), true, names, sizeof(names));
-	module_say(text, len, n ? "store.closes_these" : "store.closes_all", names, 0, NULL);
-	return n;
+	/* A video plays only in an installed app, which goes with the apps. */
+	if (n)
+		mask &= ~(1u << HOLD_VIDEO);
+	char apps[160], stops[80];
+	name_list(found[0], n, sizeof(found[0]), true, apps, sizeof(apps));
+	unsigned nstops = hold_list(mask, stops, sizeof(stops));
+	snprintf(names, sizeof(names), "%s%s%s", apps, n && nstops ? ", " : "", stops);
+	module_say(text, len,
+	        nstops ? "store.stops_these" : n ? "store.closes_these" : "store.closes_all", names, 0,
+	        NULL);
+	return n + nstops;
 }
 
 /* --- Running (program.c) ----------------------------------------------------------------------- */

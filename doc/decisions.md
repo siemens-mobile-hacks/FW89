@@ -3599,9 +3599,8 @@ and D114–D116.*
   writes. FW89's own apps are not installed modules and are never closed (the image's packaged
   apps, such as Music, are installed and are). Still refused with "Close X first": an app that
   started the job with `fw89_store_run` and that the job removes or replaces (no installed module
-  can call the store today: store.h isn't exported), and an installed library the image itself
-  still holds once the apps are closed (services/video's engine, audiod's codecs, the Java VM,
-  while in use), which no app close releases. An app that asks for an
+  can call the store today: store.h isn't exported). *Amended the same day (next entry): what
+  in the image holds an installed library is stopped too, not refused.* An app that asks for an
   install of something else (none can today; the path is the same for a built-in app opening
   Files over a running installed one) is closed with the rest: the job's poll timer belongs to
   no app, so the write completes, and its result comes as a toast when the dialog's screen went
@@ -3612,6 +3611,21 @@ and D114–D116.*
   before the result (`fw89_store_job_closed`). To fit the S75's dialog, the install
   confirmation's text lost its first sentence ("It goes into the phone's apps area…"; the
   free space line says as much).
+- **A write stops what holds an installed library** (owner, 2026-12-19: "No need to refuse, just
+  stop the music"). After the apps are closed, a store job stops what in the image itself still
+  holds an installed library, then writes. The store knows the holders by the ops it gives each
+  service (`core_library_open`): audiod's decoders (the codecs package: Ogg Vorbis, AMR-WB) are
+  stopped by mediad's new `MEDIAD_REQ_STOP`, which stops playback where it is and keeps the queue,
+  its track and the position for `MEDIAD_REQ_PLAY` (Play on the idle screen, the media key,
+  Music), then audiod's stop for any other client's stream; javad's VM by `JAVA_REQ_STOP`; a video
+  plays only in an installed app, so it goes with that app. The same 10 s wait follows; a holder
+  that doesn't let go is reported as an app is ("Couldn't close music: nothing was changed").
+  Playback that holds no package (MP3, AAC, FLAC, the image's decoders) goes on through a write.
+  The confirmations name the holders after the apps: "Closes apps and stops playback first:
+  Counter, music." (labels: music, video, Java app); the terminal prints "Closed Counter;
+  stopped music" (or "Stopped music"). The self-removal refusal stays. To fit the S75's dialog
+  with that line, the install text is now "Install only packages you trust." and the uninstall
+  text "Libraries that nothing else uses go with it."
 - **An .elf runs, installing is asked for** (owner, 2026-12-19: ".elf files when used from Files
   app and terminal run by default, and in Files install is an option"). Files opens any .elf
   (/app/bin, the card, /data, anywhere) by running it: a UI app opens, a console program runs in

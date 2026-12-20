@@ -7,7 +7,7 @@
  *   fw89 media now        the queue: track, position in it, length, state, shuffle, repeat
  *   fw89 media rescan     scans /card and /data/music again
  *   fw89 media all N      plays All songs from song N (0 is the first)
- *   fw89 media next|prev|resume
+ *   fw89 media next|prev|resume|stop   (stop: where it is, resume goes on from there)
  *
  * Each prints its result and then "media: <sub> <error>".
  */
@@ -79,8 +79,10 @@ int media_cmd(int argc, char *argv[]) {
 		err = call(MEDIAD_REQ_PREV, &m);
 	} else if (!strcmp(sub, "resume")) {
 		err = call(MEDIAD_REQ_PLAY, &m);
+	} else if (!strcmp(sub, "stop")) {
+		err = call(MEDIAD_REQ_STOP, &m);
 	} else {
-		printf("usage: fw89 media status|now|rescan|all N|next|prev|resume\n");
+		printf("usage: fw89 media status|now|rescan|all N|next|prev|resume|stop\n");
 		return 1;
 	}
 	printf("media: %s %d\n", sub, err);

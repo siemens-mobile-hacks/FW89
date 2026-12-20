@@ -87,12 +87,12 @@ int fw89_store_uninstall(const char *name, char *why, size_t len);
  * A job first closes every installed app and program that runs (D111, owner 2026-12-19): an app
  * as the switcher closes it, a console program as Ctrl-C stops it, then it waits up to 10 s for
  * them to be unloaded ("Couldn't close X" and nothing written if one isn't). FW89's own apps are
- * not installed and are never closed. Not closed either: an app that started the job with
- * fw89_store_run and that the job removes or replaces ("Close X first"), and an installed library
- * the image itself still holds (services/video's engine, audiod's codecs while in use), which
- * refuses the write as above. A confirmation of a
- * write says so with fw89_store_close_note; the terminal names what it closed
- * (fw89_store_job_closed).
+ * not installed and are never closed. Then what in the image still holds an installed library is
+ * stopped (owner, the same day): music through the codecs package where it is (mediad keeps the
+ * queue and the position), a MIDlet; one that doesn't let go in 10 s is reported as an app is.
+ * Not closed: an app that started the job with fw89_store_run and that the job removes or
+ * replaces ("Close X first"). A confirmation of a write says so with fw89_store_close_note; the
+ * terminal names what it closed and stopped (fw89_store_job_closed).
  */
 enum fw89_store_job_kind { FW89_STORE_JOB_INSTALL, FW89_STORE_JOB_UNINSTALL, FW89_STORE_JOB_RELINK };
 /* Starts a job on PATH (an install) or NAME (an uninstall): 0, -EBUSY while another runs, or
@@ -103,11 +103,12 @@ int fw89_store_job_start(int kind, const char *arg);
 int fw89_store_job_get(char *name, size_t nlen, unsigned *percent, const char **step);
 /* Collects an ended job: its result, and the line for the user in WHY. -EBUSY while it runs. */
 int fw89_store_job_end(int *ret, char *why, size_t len);
-/* After fw89_store_job_end: the line naming the apps and programs the job closed ("Closed X, Y"),
- * "" for none; how many. */
+/* After fw89_store_job_end: the line naming the apps and programs the job closed and what it
+ * stopped ("Closed X, Y; stopped music"), "" for none; how many. */
 unsigned fw89_store_job_closed(char *line, size_t len);
 /* The line for a confirmation of an install or uninstall: the installed apps and programs that run
- * now, by name, which it will close, or a general line while none runs; how many. */
+ * now, by name, and what holds an installed library (music), which it will close or stop, or a
+ * general line while none runs; how many. */
 unsigned fw89_store_close_note(char *text, size_t len);
 /* Runs a job with a progress dialog on S: the package's name and a bar. Then DONE(S, ret, why),
  * or only a toast if the user closed the dialog meanwhile. Call from the UI thread. 0, or why it
