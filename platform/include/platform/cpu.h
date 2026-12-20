@@ -10,6 +10,7 @@
 #pragma once
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 /* The idle levels, lowest first (hal/clock.h's). */
@@ -108,3 +109,20 @@ void cpu_clocks(struct cpu_clocks *out);
 void cpu_idle(void);
 /* Microseconds since boot (the hardware timer), for timing below the system tick. */
 uint64_t cpu_time_us(void);
+
+/* The OS's wake-ups since boot or the last reset (doc/power-wakeups.md, `fw89 wakeups`): the
+   timers that expired by owner, the ticks in which any did, and the interrupts per source. */
+#define CPU_WAKE_MAX 48
+struct cpu_wake {
+	char owner[24];
+	uint32_t count;
+};
+struct cpu_wakeups {
+	uint64_t ms;
+	uint32_t instants;
+	size_t n;
+	struct cpu_wake wake[CPU_WAKE_MAX];
+};
+void cpu_wakeups(struct cpu_wakeups *out);
+void cpu_wakeups_reset(void);
+uint32_t cpu_irq_count(unsigned int irq);

@@ -547,20 +547,27 @@ void ui_call_state(const struct fw89_call *c) {
 	}
 }
 
-void ui_call_tick(void) {
+uint32_t ui_call_tick(void) {
 	char buf[16];
-	uint32_t s = call_ms() / 1000;
+	uint32_t ms = call_ms(), s = ms / 1000;
 
 	if (ui_call_shown && ui_call.waiting && ui_ms() - ui_call.dialled_ms >= CALL_CONFIRM_MS) {
 		call_abandon(true);
-		return;
+		return UI_TICK_ACTIVE;
 	}
-	if (!ui_call_shown || !call_s->obj || s == call_w.last_s)
-		return;
+	if (!ui_call_shown)
+		return UI_TICK_NONE;
+	uint32_t next = ui_call.waiting ? ui_tick_until(ui_call.dialled_ms + CALL_CONFIRM_MS)
+	                                : UI_TICK_NONE;
+	if (ui_call.connected && !ui_call.frozen)
+		next = ui_tick_min(next, 1000u - ms % 1000u);
+	if (!call_s->obj || s == call_w.last_s)
+		return next;
 	call_w.last_s = s;
 	time_text(buf, sizeof(buf));
 	lv_label_set_text(call_w.time, buf);
 	ui_changed();
+	return next;
 }
 
 /* "ui-status call=none|dialing|alerting|incoming|active|held|ended number=N cause=N

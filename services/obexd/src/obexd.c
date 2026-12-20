@@ -10,6 +10,7 @@
 #include <fcntl.h>
 #include <poll.h>
 #include <pthread.h>
+#include <stdatomic.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
@@ -79,7 +80,9 @@ static struct {
 	size_t nspeeds;
 	uint32_t cable_ms;
 	int cable_gone;
-} g = {.fd = -1};
+	int wake[2]; /* obexd_wake() */
+	atomic_bool wake_pending;
+} g = {.fd = -1, .wake = {-1, -1}};
 
 static uint32_t now_ms(void) {
 	struct timespec ts;
@@ -345,6 +348,10 @@ int obexd_init(const char *board) {
 		g.fd = -1;
 		return -ENOMEM;
 	}
+	if (pipe(g.wake) == 0) {
+		fcntl(g.wake[0], F_SETFL, O_NONBLOCK);
+		fcntl(g.wake[1], F_SETFL, O_NONBLOCK);
+	}
 	g.ready = 1;
 	return 0;
 }
@@ -357,7 +364,8 @@ static int serve(int timeout_ms) {
 	if (!g.ready)
 		return -1;
 	for (;;) {
-		struct pollfd pfd = {.fd = g.fd, .events = POLLIN};
+		struct pollfd pfd[2] = {{.fd = g.fd, .events = POLLIN},
+		                        {.fd = g.wake[0], .events = POLLIN}};
 		uint32_t now = now_ms();
 		int wait, ret;
 
@@ -394,7 +402,7 @@ static int serve(int timeout_ms) {
 				return 0;
 			wait = wait < 0 || left < wait ? left : wait;
 		}
-		ret = poll(&pfd, 1, wait);
+		ret = poll(pfd, 2, wait);
 		if (ret < 0) {
 			if (errno == EINTR)
 				continue;
@@ -402,6 +410,13 @@ static int serve(int timeout_ms) {
 		}
 		if (ret == 0)
 			continue;
+		if (pfd[1].revents) {
+			char drain[16];
+			atomic_store(&g.wake_pending, false);
+			while (read(g.wake[0], drain, sizeof(drain)) > 0)
+				;
+			return 0;
+		}
 		ssize_t n = read(g.fd, g.buf, sizeof(g.buf));
 		if (n < 0) {
 			if (errno == EINTR || errno == EAGAIN)
@@ -411,6 +426,11 @@ static int serve(int timeout_ms) {
 		g.off = 0;
 		g.len = (size_t)n;
 	}
+}
+
+void obexd_wake(void) {
+	if (g.wake[1] >= 0 && !atomic_exchange(&g.wake_pending, true))
+		(void)!write(g.wake[1], "", 1);
 }
 
 int obexd_readline(char *buf, size_t size, int timeout_ms) {

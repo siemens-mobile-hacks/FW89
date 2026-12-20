@@ -17,6 +17,10 @@
 #include "ui/ui.h"
 #include "ui_assert.h"
 
+/* The loop below looks every 50 ms: nothing to wake. */
+void ui_port_wake(void) {
+}
+
 static uint16_t pixels[UI_SCREEN_W * UI_SCREEN_H];
 static int error;
 

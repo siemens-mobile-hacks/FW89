@@ -836,6 +836,7 @@ static const struct {
         {"power-info", power_info_cmd, false},
         {"power", power_cmd, false},
         {"cpu-info", cpu_info_cmd, false},
+        {"wakeups", wakeups_cmd, false},
         {"governor", governor_cmd, false},
         {"cpu", cpu_cmd, false},
         {"crash-beep", crash_beep_cmd, false},
@@ -966,7 +967,7 @@ static void *cmd_thread(void *arg) {
 	(void)arg;
 	platform_log_unlogged();
 #ifdef FW89_DEBUG
-	ui_console_register(console_at);
+	ui_console_register(console_at, obexd_wake);
 #endif
 	for (;;) {
 #ifdef FW89_DEBUG
@@ -975,8 +976,8 @@ static void *cmd_thread(void *arg) {
 			ui_console_done();
 		}
 #endif
-		/* Serve AT and OBEX between checks for a terminal request. */
-		int rc = obexd_readline(line, sizeof(line), 100);
+		/* Serves AT and OBEX until a line comes, or the UI's terminal queues one (obexd_wake()). */
+		int rc = obexd_readline(line, sizeof(line), -1);
 		if (rc < 0 && !fgets(line, sizeof(line), stdin))
 			break;
 		if (rc)

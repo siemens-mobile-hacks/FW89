@@ -42,7 +42,7 @@
 #else
 #define THREAD_STACK 2048
 #endif
-#define WAIT_FOREVER 60000
+#define WAIT_FOREVER INPUT_WAIT_FOREVER
 
 struct keys_reader {
 	bool used;

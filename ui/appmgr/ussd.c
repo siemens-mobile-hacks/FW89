@@ -168,10 +168,13 @@ void ui_ussd_changed(uint32_t id) {
 	}
 }
 
-void ui_ussd_tick(void) {
+uint32_t ui_ussd_tick(void) {
 	/* Recover a dropped bus notification from the service's retained result. */
-	if (session.id && live() && ui_ms() - session.polled >= 1000) {
+	if (!session.id || !live())
+		return UI_TICK_NONE;
+	if (ui_ms() - session.polled >= 1000) {
 		session.polled = ui_ms();
 		ui_ussd_changed(session.id);
 	}
+	return session.id && live() ? 1000u - (ui_ms() - session.polled) : UI_TICK_NONE;
 }

@@ -59,7 +59,7 @@ CHIP_CSRCS_S66 = platform_board.c display_sgold.c ssd1286.c input.c input_core.c
 HAL_CSRCS += sgold_display.c sgold_light.c
 HAL_CSRCS += gpio.c keypad.c sgold.c imgcheck.c imgcheck_core.c rtc.c
 CHIP_CSRCS = pmb887x_start.c pmb887x_mmu.c pmb887x_irq.c pmb887x_timer.c pmb887x_serial.c
-CHIP_CSRCS += pmb887x_idle.c pmb887x_cache.c pmb887x_stack.c hal_os.c board.c $(HAL_CSRCS) $(CHIP_CSRCS_S66)
+CHIP_CSRCS += pmb887x_idle.c wakeups.c pmb887x_cache.c pmb887x_stack.c hal_os.c board.c $(HAL_CSRCS) $(CHIP_CSRCS_S66)
 CHIP_CSRCS += $(CHIP_CSRCS_PROGRAM)
 CHIP_ASRCS += flash_id.S flash_otp.S
 # The bootcore's service hook at 0xA0080100 (platform/power/bootsvc.c, the link script).
@@ -108,7 +108,7 @@ else
 # Jazelle: the probe (hal/jazelle.h) and the VM's handlers (hal/jazelle_vm.h).
 CHIP_ASRCS += jazelle_entry.S jazelle_handlers.S jazelle_call.S
 CHIP_CSRCS = pmb887x_start.c pmb887x_mmu.c pmb887x_irq.c pmb887x_timer.c pmb887x_serial.c
-CHIP_CSRCS += pmb887x_idle.c pmb887x_cache.c pmb887x_rtc.c pmb887x_stack.c
+CHIP_CSRCS += pmb887x_idle.c wakeups.c pmb887x_cache.c pmb887x_rtc.c pmb887x_stack.c
 CHIP_CSRCS += $(CHIP_CSRCS_PROGRAM)
 # Demand paging of RAM-boot images (D89); flash images get its no-op API.
 CHIP_CSRCS += pmb887x_paging.c
