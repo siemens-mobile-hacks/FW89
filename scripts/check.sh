@@ -381,6 +381,10 @@ emu_tests() {
 	# Video recording (D140): fw89 camera-record from the test pattern with micfeed's tone at both
 	# sizes, FW89's video player playing it with sound, FFmpeg decoding both files on the host
 	emu_test camera-record el71 '^(record|camera-record|player|host|1|3|FAIL|PASS)' test/emu/camera_record_test.py --no-build
+	# Video sound (the owner, 2026-12-20): recorded AVI (IMA ADPCM) stopped mid-way, then MP4 (AAC),
+	# then the MP4 again after a DSP hang with GSM off: the 1 kHz tone in the WAV for each play
+	emu_test video-sound el71 '^(avi|mp4|restart|dsp: (hung|restarted)|audiod: output|FAIL|PASS)' \
+		test/emu/video_sound_test.py --no-build
 	# The same from the emulated camera seeing test/emu/camera_input.py's clip: the pictures are the
 	# clip's frames in step with their times, both sizes the same field of view, the frame rate and
 	# each stage's cost, the sound

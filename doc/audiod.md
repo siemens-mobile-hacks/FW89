@@ -88,6 +88,13 @@ and nothing in them knows the difference.
   feed track is refused); `open_next` for gapless replaces it.
 - **The clock:** the writer asks STATUS for its track's position every 200 ms and smooths it
   between the replies.
+- **A DSP restart** (D123) while a track starts: the route request times out on the hung DSP and
+  the manager restarts it. `out_dsp.c` then starts the output again, once, on the restarted DSP
+  (`audiod: output start failed -110, again`). Before this, the player paused the track on the
+  output error, and a video went on without its sound to the end of the file (the owner's EL71,
+  2026-12-20). `test/emu/video_sound_test.py` (check.sh `video-sound`) plays a recorded AVI
+  (IMA ADPCM) stopped mid-way, then an MP4 (AAC), then the MP4 again after `fw89 dsp-hang` with
+  GSM off, and checks the 1 kHz tone in the WAV capture of each.
 
 ## Capture
 
