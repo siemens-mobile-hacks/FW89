@@ -409,6 +409,10 @@ emu_tests() {
 	# raises no alert, a charger that holds for milliseconds isn't reported
 	emu_test gauge-start 'el71' '^(first|start|blip|held|low|FAIL|PASS)' \
 		test/emu/gauge_start.py --no-build
+	# D141: the level follows a discharge driven through QOM (a load in the start's learning, a
+	# lit fall, a rest) and agrees within 10 points with the next start after "fw89 restart"
+	emu_test gauge-follow 'el71 s75 s68' '^(load|fall|dark|session|next start|agree|FAIL|PASS)' \
+		test/emu/gauge_follow_test.py --no-build
 	# Virtual BR/EDR network requires a native emulator with --bt-socket and BlueZ btvirt.
 	if [[ -n "${BTVIRT:-}" || " $TESTS " == *" bluetooth "* ]]; then
 		emu_test bluetooth el71 '^(bluetooth:|PASS|FAIL)' test/emu/bluetooth_test.py --no-build

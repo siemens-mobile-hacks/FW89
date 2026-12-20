@@ -56,20 +56,32 @@ From the calibrated battery voltage (`power_battery_read()`, T3.5). The method i
    battery, but powerd reads it under load, and the drop under load (current × the cell's
    internal resistance) grows a lot as a cell ages. The first reading, taken before the DSP,
    the radio and the UI start, is the anchor.
-   - The median of the last 5 readings removes peaks; each reading is marked loaded (screen lit
-     or dimmed, or playback) or not, and an offset for its class is added to it.
-   - For 2 minutes after the first reading, the largest drop below it is learned as the offset
-     (the services starting, the screen lighting). After a load that lasted at least 2 minutes
-     ends, or begins, the offset of the new class is learned for 2 minutes against the estimate
-     before the change: the largest drop under load, the smallest offset while the battery
-     recovers without it. Shorter loads (a key every minute) reuse the learned offsets, so they
-     open no new learning. Offsets are at most ±300 mV. Readings that fall after the learning are
-     a discharge.
-   - The estimate is smoothed over minutes (exponential, time constant 2 minutes, by the time
-     between readings).
-5. **Rate:** without a charger the capacity only falls (fact 17), and by at most 1 point a
-   minute (full to empty in 100 minutes, faster than any FW89 load without transmitting is
-   expected to drain a phone). It is 0 once the battery is empty (fact 20).
+   - The median of the last 5 readings of the current load removes peaks (right after a change
+     of load, only the readings since); each reading is marked loaded (screen lit or dimmed, or
+     playback) or not, and an offset for its class is added to it.
+   - **Learning** holds the estimate at the rested voltage before it for 2 minutes; the offset
+     kept is the drop at the end of the 2 minutes, not the largest one (2026-12-19, below). It
+     runs from the first reading (the services starting, the screen lighting), after a load that
+     lasted at least 2 minutes ends or begins, and after a **step**: the median moving 30 mV or
+     more within 5 readings of one load (the camera, a CPU clock change; discharge is far
+     slower). Shorter loads (a key every minute) reuse the learned offsets. Offsets are at most
+     300 mV.
+   - **Rested readings:** readings without load for at least 1 minute are the rested voltage,
+     as the first one is. When such a stretch ends a learning (its 2 minutes are over, or the
+     load comes back), the offset without load becomes 0, and, if the learning began from an
+     estimate under load or saw the load, the offset under load is lowered by what the one without
+     load still held: that part of the learned drop was discharge or a heavier load, not the
+     load's sag. Without load the readings count as they are.
+   - Falls that are slower than a step, under a load whose offset is learned, are discharge.
+   - The estimate goes through the stock's class average without load (fact 38): a ring of 10
+     entries, one per 5 s tick, each the average plus the reading's difference, slew-limited
+     (falls of more than 10 mV count 10 %, at most 100 mV; rises beyond 20 mV 20 %, at most 50).
+     A sustained drop moves it about 2 mV a tick at first, up to 4 later (40 mV a minute); a
+     60 mV step is reached in about 2 minutes.
+5. **Measurement and rate** (facts 17, 22, 40): without a charger, every 60 s (every 5 s at
+   capacity 10 or below) the capacity at the estimate is measured and kept if lower, as the
+   stock's; it never rises. It is 0 once the battery is empty (fact 20). There is no other limit
+   on the rate: the stock's average sets it.
 6. **Empty** (D45 amendment accepted 2026-12-13). Without a charger, either condition below
    triggers the empty alert.
    - for 30 s (`GAUGE_EMPTY_HOLD_MS`): the median reading **without load** at or below the idle
@@ -121,11 +133,36 @@ reading, the idle curve) followed them from 69 to 16 % in 2.5 minutes. The phone
 warm, so the current was modest and the drop was the cell's sag, not charge: 2.5 minutes at even
 0.5 A take about 3 % of a 700 mAh cell. The idle curve is steep there (3787 → 598 ‰, 3867 → 399
 ‰ used): 150 mV of sag is 45 capacity points. With the estimate the same readings stay at 69 %
-(offset 157 mV); `test/host/powerd` replays them (`test_owner_log`), a key every minute during a
-slow discharge (`test_toggles`), an unexplained lasting drop (`test_fall_rate`), a discharge
+(offset 157 mV, learned as the drop at the start's 2 minutes); `test/host/powerd` replays them
+(`test_owner_log`, which then rests the battery: the rested 3830 mV moves the level and corrects
+the offset), a key every minute during a slow discharge (`test_toggles`), an unexplained lasting
+drop (`test_fall_rate`: under load a load, without load the rested voltage), a discharge
 even in charge over 4 hours with its alerts (`test_discharge`), and the empty rule's cases
 (`test_owner_2026_12_12`, `test_empty_at_rest`, `test_empty_estimate`, the floor in
 `test_filter` and `test_floor_hold`).
+
+**Why the level now follows the battery** (2026-12-19, the owner's EL71, image 7bcc2e0d debug,
+D141). The start read 3794 mV rested (51 %) and 3797 mV with the screen lit (52 %); the camera
+opened at 8 s and the next three readings, 3713, 3707 and 3728 mV, fell inside the start's
+2-minute learning, followed by three 1280x1024 pictures, organizer apps, music and many keys. The
+old rule kept the largest drop of the learning, the camera's (about 85 mV or more), as the offset
+under load for the whole session, although the screen alone sags under 20 mV on this image
+(the next start: 3736 mV rested, 3739-3742 mV lit). Every later reading under load was raised by
+it, so the estimate sat above the rested start and the real discharge never brought it down; at
+the screen-off (335-448 s) the offset without load was learned against that raised estimate too.
+No battery line came for the 8 minutes; the next start showed 24 %. The host test
+`test_owner_2026_12_19` replays the session (as logged, and lit throughout): the old gauge stays
+at 51 % with offsets of 85/98 mV and an estimate of 3835 mV; now the level falls to 31-32 % in 5
+or 6 logged steps, within 10 points of the next start. The emulator's `gauge_follow_test.py` does
+the same with the battery driven through QOM. What changed: the drop at the learning's end, not
+the largest; steps within one load learned as load; rested readings correcting both offsets; the
+stock's average and measurement in place of FW89's 2-minute exponential and 1 point a minute.
+
+**Diagnostics:** without a supply, once the start's readings are in, a line when the level shown
+and the level of the median reading without an offset are more than 20 points apart, at most
+every 10 minutes: `powerd: gauge differs shown=<%> volt=<%> est=<%> mv=<estimate>
+median=<mV> load=<0|1> offset=<without>/<under load> capacity=<n>`. Under a heavy load it is
+expected (the offset at work); in a rested phone it shows the gauge and the battery disagreeing.
 
 **Why the empty rule changed** (2026-12-12, the owner's EL71, [hw/battery.md](hw/battery.md)
 fact 39): with the screen on, playback tries and the receiver scanning, the readings under load
@@ -180,11 +217,14 @@ voltage's level before the plug, and at least at the gauge's plug-in value. Acro
 gauge starts again from the first readings (no state is kept); see D126 for a proposal.
 
 **Limits:** the anchor is a reading under the boot's own load (the CPU, the display), so the
-level can be a little high; real discharge during a 2-minute learning is counted only after it,
-through the readings that follow; a load FW89 doesn't classify (a dedicated GSM channel, which
-FW89 doesn't open in receive-only, G6) shows as discharge, at most 1 point a minute. The
-console line `powerd: battery mv=<estimate> raw=<reading> offset=<mV> load=<0|1> ...` shows the
-offset in use.
+level can be a little high; discharge during a 2-minute learning goes into the offset under load
+and shows at the next rested minute (the screen off) or the next start; a load FW89 doesn't
+classify that comes on slower than a step (a dedicated GSM channel, which FW89 doesn't open in
+receive-only, G6) shows as discharge, at the stock's average's rate; a lasting step under load is
+taken as load until the next rest, at most 300 mV. A phone used without a screen-off minute for a
+long time keeps the offset learned at its start, so a heavy load running at the end of those 2
+minutes keeps the level high until the next rest. The console line `powerd: battery
+mv=<estimate> raw=<reading> offset=<mV> load=<0|1> ...` shows the offset in use.
 
 In the emulator, at the bsp's 3700 mV ([emu-gaps/2026-12-06-battery-adc-fixed.md](emu-gaps/README.md#fixed-upstream)):
 EL71 3715 mV → capacity 16 → 19 %; S75 3686 mV → capacity 11 → 13 %; S68 3631 mV → capacity 3 →
@@ -198,8 +238,8 @@ Not used, and why:
   default loaded cut-off, for the empty test under load;
 - the battery type (the curves per type, fact 14): FW89 uses the curve the stock picked on each
   phone; identifying the type on real phones is an open question in battery.md;
-- the stock's measuring period (5 s below 11 %, else 60 s, fact 22, an inference): powerd reads
-  every 5 s, the stock gauge's tick (fact 40), which the filter needs and the ADC allows.
+- the stock's two class averages: FW89 keeps one, of the estimate (step 4), with the limits of
+  the stock's class without load, which is what the estimate stands for.
 
 ## Alerts and switch-off
 
@@ -629,7 +669,12 @@ Debug builds only:
   D126: a low first reading (2729, 3211, 3600 mV) then 3800 mV raises the capacity and raises no
   alert, a start's sag is still learned, a really low battery still alerts after the window
   (`test_start_outlier`); a held 100 at a re-plug starts from the voltage's level
-  (`test_replug_display`).
+  (`test_replug_display`). D141: the owner's 2026-12-19 session as logged and lit throughout
+  (`test_owner_2026_12_19`), the diagnostic's threshold and rate limit (`test_diag`).
+- `test/emu/gauge_follow_test.py` (three boards, in `scripts/check.sh` as `gauge-follow`): the
+  emulator's battery driven through QOM on the phone's clock: an 85 mV load for 40 s in the
+  start's learning, 60 mV of discharge over 3 minutes lit, 90 s dark, 60 s lit, then `fw89
+  restart`; the level must fall, never rise, and end within 10 points of the next start's.
 - `test/host/powerd/test_charge.c`: the stock's state machine:
   - the three paths: their steps, ceilings, the pulse timing and full;
   - the start, the restart, the temperature window with its hysteresis and start margin, and

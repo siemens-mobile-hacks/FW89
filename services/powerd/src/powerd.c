@@ -57,6 +57,7 @@ static struct {
 	pthread_cond_t mode_cv;
 	struct bus *bus;
 	struct gauge gauge;
+	struct gauge_diag diag;
 	struct charge_display disp;
 	struct charger_settle settle;
 	uint8_t start_reads;
@@ -237,6 +238,14 @@ static void sample(uint32_t now) {
 	b.fake = P.fake_mv || P.fake_charger || P.fake_temp;
 	if (raw >= 0)
 		b.percent = (uint8_t)shown_percent(&b, now);
+	if (raw >= 0 && P.charger == POWER_CHARGER_NONE && !gauge_seeding(&P.gauge)) {
+		int volt = curve_percent(P.gauge.median);
+		if (gauge_diag_due(&P.diag, b.percent, volt, now))
+			say("gauge differs shown=%u volt=%d est=%d mv=%u median=%u load=%u offset=%d/%d "
+			    "capacity=%u",
+			        b.percent, volt, curve_percent(b.mv), b.mv, P.gauge.median, b.loaded,
+			        P.gauge.offset[0], P.gauge.offset[1], b.capacity);
+	}
 
 	pthread_mutex_lock(&P.lock);
 	bool changed = b.percent != P.bat.percent || b.charging != P.bat.charging ||
