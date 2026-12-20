@@ -314,7 +314,8 @@ def check(a, base):
         data_image.args(a.board, out / 'gen/flashmap.json'))
     data_image.install_default_packages(a.board, flash, out / 'gen/flashmap.json')
     rundir = ROOT / 'build/run' / name
-    run(EMU + ['start', name, '--device', f'siemens-{a.board}', '--flash', flash, '--serial'])
+    run(EMU + ['start', name, '--device', a.device or f'siemens-{a.board}', '--flash', flash, '--serial']
+        + (['--camera', a.camera] if a.camera else []))
     try:
         if not emu_ok('wait', name, '--serial', r'fw89_main: bus OK', '--timeout', 90):
             return ['no "fw89_main: bus OK"']
@@ -353,6 +354,8 @@ def main():
                    help='walk file, may be repeated (default: test/ui/shell.walk)')
     p.add_argument('--name', help='emulator instance (default: ui-uidemo-<board>)')
     p.add_argument('--no-build', action='store_true', help='use the existing image')
+    p.add_argument('--camera', help='what the camera sees: image:PNG, video:FILE or webcam')
+    p.add_argument('--device', help="emulator board (default siemens-BOARD), e.g. siemens-el71+ov9650")
     shots = p.add_mutually_exclusive_group()
     shots.add_argument('--keys-only', action='store_true',
                        help='check keys and screen transitions without taking screenshots')

@@ -72,7 +72,7 @@ registers. `apps/` sees only `sdk/include/fw89` and POSIX. The full table is in
 - One image per screen size and build type, with every feature: no build variants (D66, D84). A test runs
   on the debug image unless it is about the release one.
 - **One emulator for everything:** `/workspace/pmb887x-emu-latest/build` (upstream master,
-  902ba35e62 on 2026-12-18; the coordinator updates it from git), the default of
+  dd0ab6e4fe on 2026-12-20, with the camera input; the coordinator updates it from git), the default of
   `tools/emu/emu.py`. Don't set `PMB887X_EMU` to another build to make a test pass. A difference
   between emulator builds is an emulator gap, not a reason to rerun elsewhere.
 - Iterate quickly: build the board you changed and run the tests that cover the change. No run

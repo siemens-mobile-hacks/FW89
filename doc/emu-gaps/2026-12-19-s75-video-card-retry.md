@@ -19,7 +19,13 @@ sd: read 4168+2 failed (-5), retrying
 ```
 
 Other runs reported sectors 4924, 4860 and 4922. Some retries occurred
-when enabling direct YUV. The EL71 tests showed no card errors.
+when enabling direct YUV. The S75 modes test reproduced the retry at
+sector 4660 during the EL71 high-quality video work.
+
+Two EL71 runs with an experimental second DMA transfer saw similar
+two-sector retries at sectors 7224 and 9190. The experiment was discarded.
+The EL71 modes test and ten high-quality plays on the final build showed
+no card errors. These observations do not establish a link to DMA.
 
 ## What should happen
 

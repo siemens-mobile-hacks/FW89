@@ -407,6 +407,88 @@ python3 test/emu/video_bench.py --board el71 --name speed-repeat --no-build --fu
   --clips p128-10.mkv,el71-8.mkv,el71-10.mkv,el71-6.mkv,el71-12.mkv
 ```
 
+## Higher quality EL71 playback
+
+Use `tools/video/convert.py --preset el71-hq` for H.263+ at 25 fps and
+32 kHz mono AAC. The preset fits 320 × 240 and rotates it to 240 × 320
+before encoding. The phone's direct 4:2:0 path can then process adjacent
+rows. This keeps the original pixel count. The resulting picture is
+sideways in desktop players unless they turn it back.
+
+**Codec selection.** Compare the eight-second `hevc320.mkv` source at
+25 fps with each decoded file in landscape orientation. With FFmpeg's
+SSIM filter in 4:2:0, the pre-rotated H.263+ encode scored 0.9922, MPEG-4
+Part 2 0.9916, Motion JPEG 0.9923 and Microsoft Video 1 0.9893. These are
+whole-frame averages on one moving test pattern. They can understate the
+visibility of MS Video 1's block edges. Use the same source for every
+encode. Set the encoders to quantizer 4, no B-frames and one thread.
+H.263+ and MPEG-4 also used rate-distortion macroblock selection, trellis
+quantization and SATD motion search. MS Video 1 used the regular 25 fps
+recipe. Compare the turned file against the source with
+
+```sh
+ffmpeg -i hevc320.mkv -i el71-hq.mkv -filter_complex \
+  '[0:v]setpts=N/25/TB[a];[1:v]transpose=clock,format=yuv420p,setpts=N/25/TB[b];[a][b]ssim' \
+  -an -f null -
+```
+
+In exploratory warm plays with AAC the H.263+ and MPEG-4 files each
+reached 197 direct presentations at 24.87 fps, using 82% and 86% CPU
+respectively. Motion JPEG reached 195 at 24.65 fps and 87% CPU. Lowering
+the H.263+ quantizer to 3 raised SSIM to 0.9941 but cost five dropped
+frames in that comparison. Keep 4. Compiling the H.263 block decoder
+at `-O2` gave mixed results, so its build flags are unchanged.
+
+**ARM work.** Native 4:2:0 rows divisible by eight pixels now pack four
+chroma pairs per iteration, writing a cache line to each output row.
+The ARM926 trace for `bench vuy N 320 320`, two frames minus one, fell
+from 292,391 to 263,831 instructions per picture. Enlarge-by-3:2 and
+short rows keep the single-pair loop. The ARM test checks both against
+the sampling map with padding and unaligned inputs.
+
+**Final EL71 runs.** With full detail, full screen and direct LCD transfers,
+the following rates count pictures delivered by the UI. The player can
+replace a pending frame before it reaches the screen, even with zero
+decoder drops. The first play in a fresh instance is marked cold. The
+eight-second tests ran in both orders shown below.
+
+| Input fps | Turn picture on | Start | UI frames | UI fps | Busy | Conversion ms | Dropped / skipped |
+| ---: | --- | --- | ---: | ---: | ---: | ---: | ---: |
+| 25 | phone | cold | 173 | 21.57 | 98% | 8.66 | 16 / 5 |
+| 25 | phone | warm | 187 | 23.58 | 90% | 7.99 | 9 / 0 |
+| 25 | computer | cold | 189 | 23.71 | 93% | 4.82 | 5 / 0 |
+| 25 | computer | warm | 195 | 24.65 | 84% | 4.28 | 0 / 0 |
+| 20 | computer | warm | 158–159 | 20.00–20.15 | 72–75% | 4.25 | 0 / 0 |
+| 15 | computer | warm | 119 | 15.08–15.10 | 62–64% | 4.17–4.41 | 0 / 0 |
+| 12 | computer | warm | 95 | 12.06 | 55% | 4.18 | 0 / 0 |
+
+For a longer cold run, repeat the source video to 30 seconds and add a
+continuous 440 Hz tone at 32 kHz before conversion. With the default HQ
+preset the UI delivered 695 frames in 29.91 seconds, **23.24 fps** at
+92% busy. The engine dropped 33 frames and skipped six. The captured
+tone lasted 30 seconds without any quiet 20 ms windows. All ten plays
+reported zero DSP underruns. Only the cold phone-rotated file had a
+below-threshold window in the recording.
+
+This is emulator timing. None of the rates meets a conservative 25–33%
+busy target if the phone needs three to four times as much CPU time.
+The busy figure includes work that may scale differently on hardware.
+Measure on the handset before relying on a particular frame rate.
+
+To compare with and without the turn on the computer, use
+
+```sh
+python3 test/emu/video_bench.py --board el71 --name speed-hq --no-build --full --el71-hq
+python3 test/emu/video_bench.py --board el71 --name speed-hq-first --no-build --full \
+  --clips hq-25.mkv,hq-15.mkv,hq-20.mkv,hq-landscape.mkv
+```
+
+**Separate low-rate improvement.** Bounding PCM read-ahead on Microsoft
+Video 1 with local audio brought late drops down from 3, 2, 1, 0 at 12,
+10, 8 and 6 fps to zero on the same four files. The original audio
+reserve remains available when decoding consumes 65% of the frame budget.
+This change does not affect AAC.
+
 ## Reproduction
 
 All 80 original plays ended normally with zero reported DSP PCM underruns. The
