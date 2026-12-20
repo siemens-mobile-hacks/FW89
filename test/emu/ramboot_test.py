@@ -176,10 +176,10 @@ FILL_TIMEOUT = 240
 HOST_CAP = 3600
 # The STM's free-running 1 MHz counter (hal/src/stm/stm.c).
 STM_TIM0 = 0xF4B00010
-# Host seconds the OBEX client waits for each reply: a stopped instance's cap, not a phone
-# requirement. A reply waits on sieffs's writes, which the emulator runs at a few percent of host
-# speed (doc/emu-gaps/2026-12-18-flash-programs-slow.md), and an AMD device's also on its block
-# copies and 1 s erases.
+# Seconds of phone time the OBEX client waits for each reply (PhonePort). A reply waits on
+# sieffs's writes, which the emulator runs at a few percent of host speed and slower on a busy host
+# (doc/emu-gaps/2026-12-18-flash-programs-slow.md), and an AMD device's also on its block copies
+# and 1 s erases.
 OBEX_REPLY = 120
 BIG_FILE = 8000000  # bytes, at least: more than a nearly full FFS_0 holds
 PUSH_NAME = 'fw89-push.bin'
@@ -867,12 +867,33 @@ def check_stacks(name, serial, failures):
           f'{", ".join(near) or "none"}', flush=True)
 
 
+class PhonePort(obex_test.Port):
+    """obex_test.Port whose OBEX replies are waited for OBEX_REPLY seconds of the phone's time:
+    a write near the end of /data's space waits on sieffs's compaction, whose flash programs take
+    the emulator longer the busier the host is (doc/emu-gaps/2026-12-18-flash-programs-slow.md)."""
+
+    def __init__(self, path, name):
+        super().__init__(path, OBEX_REPLY)
+        self.name = name
+
+    def read(self, seconds, until=None):
+        if seconds != OBEX_REPLY:
+            return super().read(seconds, until)
+        out, start, deadline = b'', phone_us(self.name), time.monotonic() + HOST_CAP
+        while not (until and until(out)) and time.monotonic() < deadline:
+            out += super().read(1, until and (lambda b: until(out + b)))
+            now = phone_us(self.name)
+            if start is None or now is None or ((now - start) & 0xFFFFFFFF) / 1e6 > seconds:
+                break
+        return out
+
+
 def check_push(name, serial, size, failures):
     """An OBEX push larger than /data takes, with no Length for the server to refuse it by first,
     as the owner's 3.5 MB push: refused part-way, it leaves no file (lib/obex removes what a
     failed PUT wrote) and /data's used space where it was."""
     start = df_data(name, serial, failures)
-    port = obex_test.Port(ROOT / 'build/run' / name / 'serial.pty', reply=OBEX_REPLY)
+    port = PhonePort(ROOT / 'build/run' / name / 'serial.pty', name)
     sent, last = 0, None
     try:
         if b'OK' not in port.at('AT^SQWE=3'):

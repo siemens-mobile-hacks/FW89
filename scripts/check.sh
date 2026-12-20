@@ -246,8 +246,9 @@ emu_tests() {
 	emu_test dsp-hang 'el71 s75 s68' '^(camped|playing|hang|audio|gsm|info|logged|FAIL|PASS)' \
 		test/emu/dsp_hang_test.py --no-build
 	# T3.5 power: PMIC, battery within 2 %, RTC and CLOCK_REALTIME across a reset, the UI's
-	# switch-off on the PMIC trace, the watchdog hang test
-	emu_test power 'el71 s75' \
+	# switch-off on the PMIC trace, the watchdog hang test. Alone: the start's CLOCK_REALTIME is
+	# compared with the host's clock (+-10 s; 18 s behind with 24 jobs, 2026-12-19)
+	emu_test --alone power 'el71 s75' \
 		'^(boot|power-info: battery|start|after reset|rtc|poweroff|hang|PM_WADOG|FAIL|PASS)' \
 		test/emu/power_test.py --no-build
 	# The idle screen's END menu: GSM off stops layer 1 and stays off over a restart (the

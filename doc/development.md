@@ -160,8 +160,8 @@ The emulator tier runs in two steps, each with up to `CHECK_JOBS` jobs at once (
   (`erase_drives_test.py`'s `phone_sleep`, the STM read through the monitor). A test that has to
   compare the phone with the host's clock is written `emu_test --alone ...`: it runs at the end,
   on a quiet host (above): `nuttx-nsh` (its uptime check, below), the OBEX tests (`obex`,
-  `obex-speed`, `reemit`: the "+++" guards and sieobex's timeouts) and `cut-format` (host-time
-  pauses between its keys);
+  `obex-speed`, `reemit`: the "+++" guards and sieobex's timeouts), `power` (the start's
+  `CLOCK_REALTIME` against the host's) and `cut-format` (host-time pauses between its keys);
 - runs its long, independent stages as parts (`--parts`, an argument `--part P`), so that the
   longest job, which bounds the run, stays short.
 
