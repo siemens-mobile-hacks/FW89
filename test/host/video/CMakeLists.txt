@@ -48,10 +48,21 @@ target_link_options(test_vuy PRIVATE ${FW89_SANITIZE})
 target_include_directories(test_vuy PRIVATE "${FW89_ROOT}/services/video/src")
 add_test(NAME video.vuy COMMAND test_vuy)
 
-add_test(NAME video.engine
-	COMMAND "${FW89_PYTHON}" -B -m unittest -v test_video
-	WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
-set_tests_properties(video.engine PROPERTIES ENVIRONMENT "${FW89_VIDEO_ENV}" TIMEOUT 1200)
+# One ctest test per test method, so that ctest runs them at the same time (longest first, by
+# its recorded costs), each with clips of its own.
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+	"${CMAKE_CURRENT_SOURCE_DIR}/test_video.py")
+file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/test_video.py" _video_tests REGEX "^    def test_")
+foreach(_line ${_video_tests})
+	string(REGEX REPLACE "^    def (test_[a-z0-9_]+).*" "\\1" _t "${_line}")
+	add_test(NAME video.engine.${_t}
+		COMMAND "${FW89_PYTHON}" -B -m unittest -v test_video.Engine.${_t}
+		WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
+	set(_env ${FW89_VIDEO_ENV})
+	list(FILTER _env EXCLUDE REGEX "^FW89_VIDEO_WORK=")
+	list(APPEND _env "FW89_VIDEO_WORK=${CMAKE_BINARY_DIR}/video-work/${_t}")
+	set_tests_properties(video.engine.${_t} PROPERTIES ENVIRONMENT "${_env}" TIMEOUT 1200)
+endforeach()
 
 add_test(NAME video.memory
 	COMMAND "${FW89_PYTHON}" -B -m unittest -v test_memory
