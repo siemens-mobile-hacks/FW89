@@ -188,9 +188,9 @@ def fw89_temperature(inst, flash, device, state, dk_range, timeout):
 	return failures, m.group(0)
 
 
-def compare(stock, fw):
+def compare(stock, fw, *, check_init=True):
 	failures = []
-	if stock.init != fw.init:
+	if check_init and stock.init != fw.init:
 		failures.append("RF init telegrams differ: stock " +
 		                " ".join(f"R{r}={v:06X}" for r, v in stock.init) + "; FW89 " +
 		                " ".join(f"R{r}={v:06X}" for r, v in fw.init))
