@@ -2685,11 +2685,14 @@ replace with our own code later".* An exception under D1, like the DSP stream (D
   hal_pmic_audio sequences are gone; the S75 headset curve is the S75 script's
   (audio-scripts.md, "FW89").
 
-## D86. The SCCU sleep as the stock does it: a new idle level, entered only with a frame count from every client (proposed)
+## D86. The SCCU sleep as the stock does it: a new idle level, entered only with a frame count from every client
 
 *Proposed by T4.3c, 2026-12-12, implementing the brief ([tasks/T4.3c-sccu-deep-sleep.md](tasks/T4.3c-sccu-deep-sleep.md));
-not accepted yet. Facts: [hw/clocks.md](hw/clocks.md), "SCCU sleep", facts 27–37. **Nothing of
-it is built:** T4.3c stopped at the camped case; resuming it is the owner's decision.*
+**accepted by the owner 2026-12-19: "On D86 match stock in everything".** Facts:
+[hw/clocks.md](hw/clocks.md), "SCCU sleep", facts 27–47. **Built 2026-12-19 (stage 2)** with the
+emulator that freezes the GSM timer (pmb887x-emu 902ba35e62): EL71, S75 and S68 sleep while
+camped, `test/emu/sccu_sleep_test.py`. The amendment below says what was built and what still
+differs from the stock, each with its reason.*
 
 - **A new idle level beside D70's,** below 6.5 MHz: `hal_clock_wait()`'s caller (platform/cpu)
   asks for it only when the policy allows the 6.5 MHz level, no DMA channel runs, and every
@@ -2731,6 +2734,87 @@ it is built:** T4.3c stopped at the camped case; resuming it is the owner's deci
      500 ms (watchdog.md), the stock serves every 2.2 s. The 500 ms renewal caps a sleep at about
      108 frames, still more than the 102-frame paging period, so nothing is lost while camped;
      only an idle phone without a cell would sleep longer with the stock's periods.
+
+**Amendment, 2026-12-19 (T4.3c stage 2; accepted with D86, "match stock in everything").** What
+was built, and each place where it still differs from the stock, with the reason:
+
+- **Built as above:** `hal_sccu_init()`, `hal_sccu_ref_start()`/`hal_sccu_ref_state()` and
+  `hal_sccu_sleep()` (hal/src/sccu, the routine in SRAM, one asm block with the stock's values),
+  the idle level in platform/cpu (`CPU_SCCU_SLEEP`, not on the SGOLD), layer 1 as the client
+  (siegsm's `gsm_l1_sleep_frames()`/`gsm_l1_slept()` through `l1hw_sleep_client()`), the tick
+  paused (os/: GPTU0's T2A stopped, started again with a whole period and its interrupt raised,
+  the missed ticks run by `tick_isr()`), `fw89 sleep [on|off]` and `cpu-info`'s `level=sccu`.
+- **The set-up (differs from the text, now as the stock):** SCU_CLC = 0x200 and SCCU_SLPCTRL =
+  HWACTDI first (clocks.md fact 42, which corrects fact 34); without them the reference never
+  completes and the sleep starts at the frame's end with the frame interrupt pending (fact 43).
+- **Differs, temporarily: OS timers deferred with the screen off (a FW89-only workaround).**
+  FW89's services poll (the UI every 50 ms, the console 100 ms, audiod 100 ms, mediad 200 ms,
+  powerd, telephony's status), so the OS client alone kept every sleep under 8 frames (`fw89
+  sleep`'s `os_limit` names them); the stock's tasks don't. With the screen off (powerd,
+  `cpu_sleep_defer()`) the next OS timer no longer limits a sleep: the timers due run at layer
+  1's next wake-up, at most one paging period late. It sits behind one switch,
+  `CPU_SLEEP_DEFER_OS_TIMERS` (platform/cpu.h), and **goes away when the services wait for
+  events** (the owner's rework of 2026-12-19, branch fw89-services-events): the switch to 0, then
+  `cpu_sleep_defer()` deleted.
+- **The OS timer client, as the stock's "NUS-Tick"** (fact 30): a sleep ends two of the stock's
+  ticks (TDMA frames, 9.23 ms) before the first OS timer (`hal_os_sleep_budget_us()`; FW89 woke
+  at the timer itself before), and at the wake-up the missed ticks run and the timers due expire
+  (the stock adds the frames to its tick count).
+- **The paging and BCCH blocks in DRX, as the stock:** after the block's first burst and again
+  after its second, layer 1 asks the DSP whether it has decoded the block already, reads it then
+  and leaves the other bursts to the air; otherwise it receives all four (gsm-l1-dsp.md fact 61,
+  EL71 FUN_a0a6f770/FUN_a0a6f78a). The wake-up is the stock's: an empty frame, the RF
+  initialisation, then the block.
+  In the emulator FW89's DSP reports the block busy (status nibble 6) after the first burst
+  where the stock's has it decoded (4), and decoded after the second (8): FW89 receives two
+  bursts of each block, the stock one. Why is FW89's receive path (its camp gain and DSP words
+  0x88/0x89 differ from the stock's, gsm-l1.md fact 27), not the sleep.
+- **Differs: after the block** the stock sends BB_OFF and IDLE before it sleeps and measures the
+  neighbours at every other wake-up (fact 39, gsm-l1-dsp.md fact 61's trace); FW89 measures in the
+  three frames after every block and leaves the DSP in its receive state. Not yet changed: the
+  stock's order of the monitors and the BB_OFF in a wake-up that measures is not traced.
+- **The cable veto, as the stock:** no sleep while a data cable, a USB cable or a boot box is on
+  the connector (`accessory_uart_peer()`); the stock EL71 didn't sleep once in 160 s with any of
+  the three and slept 191 times without (clocks.md fact 48). The link needs nothing more then.
+- **The paging plan** also stands with AGCH-reserved blocks (BS_AG_BLKS_RES ≠ 0, TS 45.002) and in
+  limited service, where siegsm's plan had none: as the stock, whose S68 sleeps on the same
+  forbidden network in the emulator (89.9 % of 120 s).
+- **No stock counterpart, kept: NuttX's CPU-load count** (debug images), fed from the tick
+  interrupt (`CONFIG_SCHED_CPULOAD_EXTCLK`) instead of its own timer, which forbade every sleep.
+  The stock has no such count; this one only counts the sleep as idle time.
+- **No stock counterpart, kept: the PMIC watchdog's lease** (hal_pmic_wdt_lease(), 2 s, renewed
+  every 500 ms by a NuttX timer): FW89's hang protection (D34), which the stock doesn't have. A
+  lease that runs out stops the serving for good, and its renewal is an OS timer that runs only
+  after the wake-up, so a sleep ends 200 ms before the lease would run out
+  (HAL_PMIC_WDT_LEASE_MARGIN_US). The stock's own limits (450 ms, 2.2 s) apply as well.
+- **Item 2 decided (owner delegated, 2026-12-19): measure, don't assume.** The sleep measures the
+  real time from the GSM timer (the frames slept, TDMOUT + 1, plus the TPU counter's difference,
+  fact 43) and adds to the time (hal/stm.h) only what the STM didn't count. Reasons: the stock
+  assumes the STM stops (fact 30), the emulator's does (fact 44), the phone's is unknown; this
+  is right whether it stops or not, and the hardware test in the task file says which.
+- **Item 3 decided (owner delegated, 2026-12-19): the stock's watchdog client across sleeps,**
+  FW89's period awake. Before each sleep the watchdog is toggled if 450 ms have passed, and no
+  sleep goes past 2.2 s after the last toggle (`hal_pmic_wdt_sleep_us()`, fact 30); awake FW89
+  keeps its 1 s period and 500 ms renewal. Reasons: the stock's limits are verified on all three
+  phones (fact 45, 2.21 s at most, inside the emulator's 372–2954 ms window), and the 1 s
+  period would cap sleeps at about 200 frames for nothing gained.
+- **Measured** (`test/emu/sccu_sleep_test.py`, the task file): FW89 sleeps once per paging
+  period with the screen off; residency against the stock's in the same run.
+- **The timing across sleeps, as the stock.** Each sleep's length comes from the 32 kHz clock,
+  so the phone's frame grid drifts from the cell's (clocks.md fact 46). The stock corrects it with
+  its downlink timing tracking, once per paging period from the block it reads (gsm-l1.md fact
+  26, clocks.md fact 47: FUN_a0a78b74, FUN_a0a78b9c, FUN_a0984810, A098489C); nothing of it is
+  specific to the sleep. FW89 uses siegsm's tracker of D137's line and counts the frames a sleep
+  skips towards its update (and the AFC loop's), so both still update once per paging period.
+  Without it every own paging block failed after about 840 sleeps; with it none fails in 30
+  minutes (EL71, S75, S68).
+- **On at boot** (decided 2026-12-19, owner: "do what is best"): the timing was the only reason to
+  keep it off. `fw89 sleep off` turns it off for a test or a hardware session. On a phone the
+  current and the STM are the owner's tests (the task file); a phone that turns off with the
+  screen off (the PMIC watchdog) would be the sign to turn it off again.
+
+Open for the owner: the hardware tests of the task file (current, and the STM across a sleep).
+The services' rework into event-driven ones (owner, 2026-12-19) is its own task.
 
 ## D87. Documents in Files (proposed)
 
@@ -5273,4 +5357,59 @@ The stock takes 160 × 120 from its 176 × 144 recording row in format 4, whose 
 **Close.** Leaving the Camera aborts the frame in progress (`fw89_camera_abort`) instead of waiting for it: the handset's 245 ms close was the worker waiting for a dark frame.
 
 **Debug.** `fw89 camera-dump [SIZE]` writes one raw frame with the CIF's and the sensor's registers (siecamera's SCAMRAW1) to /card/fw89var/camera, and `fw89 camera-bench` times every size's encode from a synthetic frame. siecamera's `tools/siecamera_raw.py` renders a dump, a raw file or an old FW89 BMP under every plausible format.
+
+## D-next. The SCCU sleep while layer 1 is off (proposed)
+
+*Proposed by T4.3c, 2026-12-19, for the owner's "Also plan deep sleep while GSM is off, stock
+doesn't have it" (2026-12-19). Plan only: nothing of it is built. Facts: [hw/clocks.md](hw/clocks.md)
+"SCCU sleep" (facts 27–45), [hw/watchdog.md](hw/watchdog.md).*
+
+With the radio off, transmit off without a cell, no SIM or no network, layer 1 is not a client
+(`cpu_sleep_client(NULL, NULL)`), so D86 never sleeps: the phone stays in D70's 6.5 MHz wait. The
+plan: a second sleep client in platform/cpu that stands in for layer 1 when layer 1 is off.
+
+- **Wake sources:** the OS's next timer (the "NUS-Tick" client, with the screen-off deferral of
+  D86 capped at a fixed period instead of a paging period), the PMIC watchdog (the "WADO" client,
+  2.2 s), keys (HWWAKEUP KPD_EN), the RTC alarm (RTC_EN), the SIM (SIM_EN), and the charger and
+  accessory interrupts through bit 16 (the emulator's ICU_EN) or the S75's EXT_EN.
+- **The frame count without a TPU schedule:** the SCCU counts TDMA frames on the 32 kHz crystal
+  (NQTZ, fact 34) and needs no layer-1 event, but fact 29's alignment (a 6.5 MHz wait ended by
+  TPU INT0) and fact 33's way out (the pre-wake-up, then a WFI for the TPU's frame interrupt)
+  need the TPU's frame interrupt. So the TPU's frame counter runs (as `hal_tpu` starts it for
+  layer 1) with no frame program and no RF: INT0 every frame, nothing else. The GSM clock then
+  runs between sleeps; during them HWACTDI stops it (fact 43).
+- **The 32 kHz reference** (fact 41) is measured against the GSM clock: once at boot with the TPU
+  started, and again when the temperature or the time since the last measurement asks (the stock
+  measures only while layer 1 synchronises; how often a phone needs it is unknown).
+- **How long one sleep can be:** the watchdog's 2.2 s (476 frames) bounds it, below the stock's
+  0x21D (fact 29) and far below the 0x2000 of the stock's mode 5 (fact 27). Longer would need the
+  PMIC watchdog's period changed (the emulator's PMIC doubles 2954 ms per step of POWER.WDT_TIME;
+  the stock never writes it, watchdog.md fact 12) or the watchdog off, which D34's hang protection
+  forbids.
+- **The stock never does this:** every step except the TPU running without layer 1 is the
+  stock's (fact 31's routine, fact 33's way out, fact 30's clients). The stock's mode 5 (fact 27:
+  every TPU interrupt masked, a sleep of up to 0x2000 frames) is the nearest stock path and is
+  not traced; it is checked first.
+
+**The time across long sleeps** (owner, 2026-12-19: "Yes", to be built with this decision; the
+stock does none of it):
+
+1. **Re-anchor the system time to the PMIC RTC regularly:** at most every few minutes, and at every
+   wake-up from a sleep longer than a set limit, so FW89's time can't drift further than the
+   RTC's own.
+2. **Correct the RTC itself:** estimate the 32 kHz crystal's error from the 26 MHz measurements
+   (the reference measurement of fact 41) and trim the RTC with the PMIC's calibration register if
+   it has one (not yet looked for); else apply the correction in software when re-anchoring.
+3. **Recalibrate the 32 kHz reference every 15 minutes** and whenever the temperature moves by
+   more than 5 °C (this replaces "when the temperature or the time asks" above).
+
+**Unproven, and how to prove it.** In the emulator: `fw89 radio off` (or `--sim none`) with the
+screen off; `fw89 sleep` counts sleeps, `--trace-io SCCU,TPU,GPIO` shows each sleep's TDMINI,
+UCSLP, the pre-wake-up and the TPU frame interrupt after it, the PM_WADOG gaps, and a key, an RTC
+alarm (the UI's alarm clock) and a charger plug (where the emulator models one, else an emu-gaps
+entry) each ending a sleep early (SLPSTP). The emulator's PMIC checks the watchdog window.
+Ghidra first: who sets the stock's modes 4 and 5, and with what frame counts. On the phone:
+battery current with the radio off (the stock doesn't sleep then, the owner says, so FW89's
+number stands alone), the RTC alarm and a charger plug waking the phone with the screen off, and
+no turn-off over an hour.
 

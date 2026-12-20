@@ -213,8 +213,27 @@ bool hal_pmic_wdt_poll(void) {
 	return done;
 }
 
+uint32_t hal_pmic_wdt_sleep_us(void) {
+	hal_irqstate_t irq = hal_irq_save();
+	uint32_t now = hal_stm_us();
+
+	if (!stopped && leased && (int32_t)(now - lease_until_us) >= 0)
+		stopped = true;
+	if (!stopped && now - wadog_last_us >= HAL_PMIC_WDT_MIN_US)
+		toggle(now);
+	uint32_t since = now - wadog_last_us;
+	int32_t lease = leased ? (int32_t)(lease_until_us - now) - (int32_t)HAL_PMIC_WDT_LEASE_MARGIN_US : INT32_MAX;
+	hal_irq_restore(irq);
+	if (stopped)
+		return UINT32_MAX;
+	uint32_t us = since < HAL_PMIC_WDT_MAX_US ? HAL_PMIC_WDT_MAX_US - since : 0;
+	if (lease <= 0)
+		return 0;
+	return (uint32_t)lease < us ? (uint32_t)lease : us;
+}
+
 HAL_RAMFUNC bool hal_pmic_wdt_poll_sram(void) {
-	uint32_t now = STM_TIM0;
+	uint32_t now = STM_TIM0 + hal_stm_offset_lo;
 
 	if (!stopped && leased && (int32_t)(now - lease_until_us) >= 0)
 		stopped = true;

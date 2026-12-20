@@ -9,6 +9,7 @@
  */
 #pragma once
 
+#include <stdbool.h>
 #include <stdint.h>
 
 enum accessory_kind {
@@ -28,3 +29,7 @@ void accessory_init(void);
 /* The line levels, ACCESSORY_* bits. */
 uint32_t accessory_lines(void);
 enum accessory_kind accessory_detect(void);
+/* Whether the lines match a code whose accessory talks on the UART: the data cable, the USB
+   cable, the boot box. The SCCU sleep waits while one is plugged in, as the stock's does
+   (doc/hw/clocks.md fact 38; platform/cpu.h). */
+bool accessory_uart_peer(void);

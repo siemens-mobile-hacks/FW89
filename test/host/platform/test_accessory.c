@@ -36,6 +36,15 @@ static void check(const char *code, bool tx, enum accessory_kind want, const cha
 	}
 }
 
+/* The SCCU sleep's cable veto (D86): the UART peers only. */
+static void check_uart(const char *code, bool tx, enum accessory_kind kind, bool want, const char *what) {
+	check(code, tx, kind, what);
+	if (accessory_uart_peer() != want) {
+		fprintf(stderr, "%s (%s, TX %d): UART peer %d, expected %d\n", what, code, tx, !want, want);
+		failures++;
+	}
+}
+
 int main(void) {
 	accessory_init();
 #if FW89_IMAGE_HAS_S75
@@ -45,6 +54,11 @@ int main(void) {
 	check("T0T0", true, ACCESSORY_HEADSET, "mono headset");
 	check("1000", true, ACCESSORY_OTHER, "data cable");
 	check("010T", true, ACCESSORY_OTHER, "desktop charger");
+	check_uart("0111", true, ACCESSORY_NONE, false, "none");
+	check_uart("1000", true, ACCESSORY_OTHER, true, "data cable");
+	check_uart("0000", true, ACCESSORY_OTHER, true, "USB cable");
+	check_uart("1111", true, ACCESSORY_OTHER, true, "boot box");
+	check_uart("010T", true, ACCESSORY_OTHER, false, "desktop charger");
 	/* With TX low the headsets read as the charger and the USB cable. */
 	check("T10T", false, ACCESSORY_OTHER, "stereo headset");
 	check("T0T0", false, ACCESSORY_OTHER, "mono headset");
@@ -60,7 +74,14 @@ int main(void) {
 	check("1000", false, ACCESSORY_OTHER, "data cable");
 	check("000T", true, ACCESSORY_OTHER, "TTY");
 	check("1110", true, ACCESSORY_OTHER, "ATC device");
+	check_uart("0011", true, ACCESSORY_NONE, false, "none");
+	check_uart("1000", true, ACCESSORY_OTHER, true, "data cable");
+	check_uart("T000", true, ACCESSORY_OTHER, true, "USB cable");
+	check_uart("1011", true, ACCESSORY_OTHER, true, "boot box");
+	check_uart("000T", true, ACCESSORY_OTHER, false, "TTY");
+	check_uart("1110", true, ACCESSORY_OTHER, false, "ATC device");
 #endif
+
 	if (failures)
 		fprintf(stderr, "test_accessory: %d check(s) failed\n", failures);
 	else

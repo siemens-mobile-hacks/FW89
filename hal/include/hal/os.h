@@ -35,6 +35,18 @@ void hal_msleep(uint32_t ms);
 uint64_t hal_time_us(void);
 
 /*
+ * The SCCU sleep (hal/sccu.h, D86), IRQ masked, from the idle thread: microseconds until the OS's
+ * next timer is due (UINT32_MAX: none); that timer's owner for the console, what keeps the
+ * sleeps short (the waiting task's name, or the timer function's address); and the OS tick stopped
+ * before the sleep and started again after it, the timers that came due meanwhile run by the next
+ * tick interrupt.
+ */
+uint32_t hal_os_sleep_budget_us(void);
+void hal_os_sleep_limit(char *out, size_t size);
+void hal_os_sleep_enter(void);
+void hal_os_sleep_exit(void);
+
+/*
  * Locks with opaque storage. HAL_OS_OPAQUE_SIZE covers the OS's semaphore and mutex types in
  * every configuration S0.1 measured; the OS adapter checks it with static_assert.
  */

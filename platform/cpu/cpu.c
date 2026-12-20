@@ -2,11 +2,18 @@
 /* The governor on hal/clock (D70). */
 #include <errno.h>
 #include <stdio.h>
+#include <string.h>
 
 #include <hal/boot.h>
 #include <hal/clock.h>
 #include <hal/os.h>
 #include <platform/cpu.h>
+#ifdef CPU_SCCU_SLEEP
+#include <hal/sccu.h>
+#include <hal/stm.h>
+#include <hal/wdt.h>
+#include <platform/accessory.h>
+#endif
 
 #include "cpu_policy.h"
 
@@ -27,6 +34,177 @@ static void ready(void) {
 		g_ready = true;
 	}
 }
+
+#ifdef CPU_SCCU_SLEEP
+static struct {
+	uint32_t (*frames)(void);
+	void (*slept)(uint32_t frames);
+	bool set_up;
+	bool defer;
+	enum { REF_NONE, REF_RUNNING, REF_VALID } ref;
+	struct cpu_sleep_stats stats;
+} g_sleep;
+
+void cpu_sleep_client(uint32_t (*frames)(void), void (*slept)(uint32_t frames)) {
+	hal_irqstate_t state = hal_irq_save();
+
+	g_sleep.frames = frames && slept ? frames : NULL;
+	g_sleep.slept = slept;
+	hal_irq_restore(state);
+}
+
+void cpu_sleep_defer(bool on) {
+	g_sleep.defer = CPU_SLEEP_DEFER_OS_TIMERS && on;
+}
+
+void cpu_sleep_veto(enum cpu_sleep_veto veto, bool on) {
+	hal_irqstate_t state = hal_irq_save();
+
+	if (on)
+		g_sleep.stats.vetoes |= 1u << veto;
+	else
+		g_sleep.stats.vetoes &= ~(1u << veto);
+	hal_irq_restore(state);
+}
+
+void cpu_sleep_stats(struct cpu_sleep_stats *out) {
+	hal_irqstate_t state = hal_irq_save();
+
+	*out = g_sleep.stats;
+	out->client = g_sleep.frames != NULL;
+	out->ref_valid = g_sleep.ref == REF_VALID;
+	out->defer = g_sleep.defer;
+	hal_irq_restore(state);
+}
+
+static void sleep_stats_reset(void) {
+	uint8_t vetoes = g_sleep.stats.vetoes;
+
+	g_sleep.stats = (struct cpu_sleep_stats){.vetoes = vetoes};
+}
+
+/* The frames a time leaves: the wait for the frame interrupt (up to one) and the rounding of the
+   wake (one) come off. */
+static uint32_t frames_in(uint32_t us) {
+	uint32_t f = (uint32_t)((uint64_t)us * 1000u / HAL_SCCU_FRAME_NS);
+
+	return f > 2 ? f - 2 : 0;
+}
+
+/* The reference measurement once, as the stock's mode 2 checks it (fact 41); a failed one again. */
+static bool ref_ready(void) {
+	if (g_sleep.ref == REF_VALID)
+		return true;
+	if (g_sleep.ref == REF_NONE) {
+		hal_sccu_ref_start();
+		g_sleep.stats.refs++;
+		g_sleep.ref = REF_RUNNING;
+		return false;
+	}
+	switch (hal_sccu_ref_state()) {
+		case HAL_SCCU_REF_VALID:
+			g_sleep.ref = REF_VALID;
+			return true;
+		case HAL_SCCU_REF_FAILED:
+			g_sleep.stats.ref_failed++;
+			g_sleep.ref = REF_NONE;
+			return false;
+		default:
+			return false;
+	}
+}
+
+/* The OS timer that refused or shortened a sleep, counted by owner; a new one takes the least
+   counted place. */
+static void count_os_limit(void) {
+	char who[sizeof(g_sleep.stats.os_limit[0].who)];
+	unsigned int least = 0;
+
+	hal_os_sleep_limit(who, sizeof(who));
+	for (unsigned int i = 0; i < sizeof(g_sleep.stats.os_limit) / sizeof(g_sleep.stats.os_limit[0]); i++) {
+		if (strcmp(g_sleep.stats.os_limit[i].who, who) == 0) {
+			g_sleep.stats.os_limit[i].n++;
+			return;
+		}
+		if (g_sleep.stats.os_limit[i].n < g_sleep.stats.os_limit[least].n)
+			least = i;
+	}
+	strcpy(g_sleep.stats.os_limit[least].who, who);
+	g_sleep.stats.os_limit[least].n = 1;
+}
+
+/* With IRQ masked. False when no sleep was tried: the caller waits as before. */
+static bool sleep_idle(void) {
+	if (!g_sleep.frames || (g_sleep.stats.vetoes & (1u << CPU_SLEEP_VETO_USER)) || !g_policy.on ||
+	        cpu_policy_level(&g_policy) != CPU_LEVEL_6M5)
+		return false;
+	uint32_t n = g_sleep.frames();
+	if (n <= HAL_SCCU_MIN_FRAMES)
+		return false;
+	if (accessory_uart_peer()) {
+		g_sleep.stats.vetoes |= 1u << CPU_SLEEP_VETO_CABLE;
+		return false;
+	}
+	g_sleep.stats.vetoes &= ~(1u << CPU_SLEEP_VETO_CABLE);
+	if (!g_sleep.set_up) {
+		hal_sccu_init();
+		g_sleep.set_up = true;
+	}
+	if (!ref_ready())
+		return false;
+	uint32_t os = frames_in(hal_os_sleep_budget_us());
+	uint32_t wdt = frames_in(hal_pmic_wdt_sleep_us());
+	if (n > os && g_sleep.defer) {
+		count_os_limit();
+		g_sleep.stats.deferred++;
+		os = UINT32_MAX;
+	}
+	if (n > os) {
+		n = os;
+		count_os_limit();
+		if (os > HAL_SCCU_MIN_FRAMES)
+			g_sleep.stats.limited_os++;
+	}
+	if (n > wdt)
+		n = wdt;
+	if (n <= HAL_SCCU_MIN_FRAMES) {
+		if (os <= HAL_SCCU_MIN_FRAMES)
+			g_sleep.stats.short_os++;
+		else
+			g_sleep.stats.short_wdt++;
+		return false;
+	}
+	if (n > HAL_SCCU_MAX_FRAMES + 1u)
+		n = HAL_SCCU_MAX_FRAMES + 1u;
+
+	struct hal_sccu_sleep r;
+	hal_os_sleep_enter();
+	hal_sccu_sleep(n - 1u, &r);
+	if (r.end == HAL_SCCU_NOT_ALIGNED) {
+		g_sleep.stats.missed++;
+	} else if (r.end == HAL_SCCU_DMA) {
+		g_sleep.stats.dma++;
+	} else {
+		if (r.real_us > r.stm_us) {
+			hal_stm_add_us(r.real_us - r.stm_us);
+			g_sleep.stats.stm_lost_us += r.real_us - r.stm_us;
+		}
+		g_sleep.slept(r.frames);
+		g_sleep.stats.slept_us += r.real_us;
+		g_sleep.stats.frames += r.frames;
+		if (r.frames > g_sleep.stats.longest)
+			g_sleep.stats.longest = r.frames;
+		if (r.end == HAL_SCCU_FULL)
+			g_sleep.stats.sleeps++;
+		else if (r.end == HAL_SCCU_EARLY)
+			g_sleep.stats.early++;
+		else
+			g_sleep.stats.abandoned++;
+	}
+	hal_os_sleep_exit();
+	return true;
+}
+#endif
 
 /* The running clock and the waits' level, to log what a change moved. */
 struct clocks {
@@ -212,6 +390,9 @@ void cpu_stats_snapshot(struct cpu_snapshot *out) {
 	out->since_us = g_policy.stats.since_us;
 	for (int i = 0; i < CPU_LEVELS; i++)
 		out->wait_us[i] = g_policy.stats.level[i].wait_us;
+#ifdef CPU_SCCU_SLEEP
+	out->sleep_us = g_sleep.stats.slept_us;
+#endif
 	out->max = g_policy.run;
 	out->now_us = hal_time_us();
 	hal_irq_restore(state);
@@ -222,6 +403,9 @@ void cpu_stats_reset(void) {
 
 	ready();
 	cpu_policy_reset(&g_policy, hal_time_us());
+#ifdef CPU_SCCU_SLEEP
+	sleep_stats_reset();
+#endif
 	hal_irq_restore(state);
 }
 
@@ -239,6 +423,10 @@ void cpu_idle(void) {
 	struct hal_clock_wait w;
 
 	ready();
+#ifdef CPU_SCCU_SLEEP
+	if (sleep_idle())
+		return;
+#endif
 	hal_clock_wait((enum hal_clock_level)cpu_policy_level(&g_policy), &w);
 	cpu_policy_account(&g_policy, (enum cpu_level)w.level, w.down_us, w.wait_us, w.up_us);
 }

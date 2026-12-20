@@ -83,6 +83,7 @@ struct cpu_snapshot {
 	uint64_t since_us; /* the counts' start: a reset in between changes it */
 	uint64_t now_us;
 	uint64_t wait_us[CPU_LEVELS];
+	uint64_t sleep_us; /* in the SCCU sleep: the CPU stopped */
 	uint8_t max; /* the running clock at the snapshot: the cap, or the SIM's lift */
 };
 
@@ -103,6 +104,68 @@ struct cpu_clocks {
 	uint32_t cpu_hz, ahb_hz, fpi1_hz;
 };
 void cpu_clocks(struct cpu_clocks *out);
+
+/*
+ * The SCCU sleep (D86, doc/hw/clocks.md "SCCU sleep"), the idle thread's deepest wait: the
+ * oscillator and the PLL off, the CPU and the GSM timer stopped for whole TDMA frames, the OS tick
+ * paused. It runs only while layer 1 is its client and gives frames, no client asks for more than
+ * the lowest level, no veto holds, the 32 kHz reference was measured, and the OS's next timer
+ * (unless deferred, cpu_sleep_defer()) and the PMIC watchdog leave at least HAL_SCCU_MIN_FRAMES.
+ * Not on the SGOLD (no SCCU sleep there).
+ */
+#if !defined(FW89_SGOLD_FULL) && !defined(FW89_S66_RAM_104) && !defined(FW89_SGOLD_ONLY)
+#define CPU_SCCU_SLEEP 1
+#endif
+
+/* Layer 1's frames (gsm_l1_sleep_frames(), gsm_l1_slept() in siegsm/gsm_l1.h); NULLs end it. */
+void cpu_sleep_client(uint32_t (*frames)(void), void (*slept)(uint32_t frames));
+
+enum cpu_sleep_veto {
+	CPU_SLEEP_VETO_USER,  /* fw89 sleep off */
+	CPU_SLEEP_VETO_CABLE, /* a UART peer on the connector (accessory_uart_peer()), as the stock */
+	CPU_SLEEP_VETOES
+};
+/* Any thread: CPU_SLEEP_VETO_USER. The idle thread checks CPU_SLEEP_VETO_CABLE itself. */
+void cpu_sleep_veto(enum cpu_sleep_veto veto, bool on);
+
+/*
+ * FW89-ONLY WORKAROUND, not the stock's (D86): with the screen off (powerd) the OS's timers no
+ * longer bound a sleep; the ones that came due run at layer 1's next wake, at most one paging
+ * period late. The services' polls would otherwise keep every sleep below HAL_SCCU_MIN_FRAMES.
+ * It goes away when the services wait for events (branch fw89-services-events): set
+ * CPU_SLEEP_DEFER_OS_TIMERS to 0 then and delete it with cpu_sleep_defer().
+ */
+#define CPU_SLEEP_DEFER_OS_TIMERS 1
+void cpu_sleep_defer(bool on);
+
+struct cpu_sleep_stats {
+	uint64_t slept_us;    /* real time asleep: from the consumed frame interrupt to the return */
+	uint64_t stm_lost_us; /* the part of it the STM didn't count, added to the time (hal/stm.h) */
+	uint32_t sleeps;      /* ended by the SCCU (full) */
+	uint32_t early;       /* ended early by another interrupt */
+	uint32_t abandoned;   /* the CPU clock didn't stop */
+	uint32_t missed;      /* no frame interrupt ended the wait before it */
+	uint32_t dma;         /* a DMA channel ran in the wait before it */
+	uint32_t frames;      /* frame interrupts skipped */
+	uint32_t longest;     /* frames, one sleep */
+	uint32_t short_os;    /* refused: the OS's next timer too close */
+	uint32_t short_wdt;   /* refused: the PMIC watchdog's toggle too close */
+	uint32_t limited_os;  /* shortened by the OS's next timer */
+	uint32_t deferred;    /* went past the OS's next timer (cpu_sleep_defer()) */
+	/* The OS timers' owners (hal/os.h) that refused or shortened sleeps most, with their counts:
+	   what keeps the phone awake. */
+	struct {
+		char who[16];
+		uint32_t n;
+	} os_limit[6];
+	uint32_t refs;        /* reference measurements started */
+	uint32_t ref_failed;
+	uint8_t vetoes;       /* 1 << enum cpu_sleep_veto, now */
+	bool client;          /* layer 1 is the client */
+	bool defer;           /* cpu_sleep_defer() */
+	bool ref_valid;
+};
+void cpu_sleep_stats(struct cpu_sleep_stats *out);
 
 /* The idle thread's body, from os/, with IRQ masked. */
 void cpu_idle(void);

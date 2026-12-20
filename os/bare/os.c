@@ -165,6 +165,22 @@ uint64_t hal_time_us(void) {
 	return hal_stm_us64();
 }
 
+/* No SCCU sleep: os/bare has no layer 1 to give it frames, and no timer list to tell its budget. */
+uint32_t hal_os_sleep_budget_us(void) {
+	return 0;
+}
+
+void hal_os_sleep_limit(char *out, size_t size) {
+	if (size)
+		out[0] = '\0';
+}
+
+void hal_os_sleep_enter(void) {
+}
+
+void hal_os_sleep_exit(void) {
+}
+
 void hal_mutex_init(hal_mutex_t *m) {
 	(void)m;
 }

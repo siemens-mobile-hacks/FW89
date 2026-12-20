@@ -28,6 +28,8 @@
 #include <telephony/telephony.h>
 #include <telephony/sms.h>
 #include <telephony/broadcast.h>
+#include <platform/cpu.h>
+#include <siegsm/gsm_l1.h>
 #endif
 #include <obexd/obexd.h>
 #include <platform/paging.h>
@@ -487,6 +489,57 @@ static int radio_cmd(int argc, char *argv[]) {
 	return ret;
 }
 
+#ifdef CPU_SCCU_SLEEP
+/* sleep [on|off]: the SCCU sleep (D86, platform/cpu.h; off at boot) allowed or not, until the
+   next start, and its counts since boot or the last cpu-info reset:
+   "sleep: <on|off> veto=<user,cable|-> client=<0|1> defer=<0|1: screen off> ref=<valid|-> refs=<n> ref_failed=<n>"
+   "sleep: sleeps=<n> early=<n> abandoned=<n> missed=<n> dma=<n> frames=<n> longest=<frames> ms=<asleep>
+    stm_lost_ms=<n> short_os=<n> limited_os=<n> deferred=<n> short_wdt=<n>"
+   "sleep: os_limit <task, or timer function in hex>=<sleeps it refused, shortened or deferred> ..."
+   "sleep: l1 drx=<0|1> plan=<0|1> period=<BS_PA_MFRMS of the plan|0> si3_period=<the cell's|0>
+    block=<n> page_mode=<0-2> blocks=<n> decoded=<n> crc_bad=<n> lost=<n> bcch=<n> sleeps=<n> frames=<n>
+   timing_moves=<n> timing_moved=<ticks> afc_updates=<n> early1=<n> early2=<n>" */
+static int sleep_cmd(int argc, char *argv[]) {
+	struct cpu_sleep_stats z;
+	struct gsm_l1_sleep_info l1;
+	struct gsm_l1_afc_track_info afc;
+
+	if (argc == 2 && (strcmp(argv[1], "on") == 0 || strcmp(argv[1], "off") == 0))
+		cpu_sleep_veto(CPU_SLEEP_VETO_USER, strcmp(argv[1], "off") == 0);
+	else if (argc != 1) {
+		printf("sleep: usage sleep [on|off]\n");
+		return -1;
+	}
+	cpu_sleep_stats(&z);
+	bool user = z.vetoes & (1u << CPU_SLEEP_VETO_USER), cable = z.vetoes & (1u << CPU_SLEEP_VETO_CABLE);
+	printf("sleep: %s veto=%s client=%d defer=%d ref=%s refs=%lu ref_failed=%lu\n", user ? "off" : "on",
+	        user && cable ? "user,cable" : user ? "user" : cable ? "cable" : "-", z.client, z.defer,
+	        z.ref_valid ? "valid" : "-", (unsigned long)z.refs, (unsigned long)z.ref_failed);
+	printf("sleep: sleeps=%lu early=%lu abandoned=%lu missed=%lu dma=%lu frames=%lu longest=%lu ms=%llu "
+	       "stm_lost_ms=%llu short_os=%lu limited_os=%lu deferred=%lu short_wdt=%lu\n",
+	        (unsigned long)z.sleeps, (unsigned long)z.early, (unsigned long)z.abandoned,
+	        (unsigned long)z.missed, (unsigned long)z.dma, (unsigned long)z.frames, (unsigned long)z.longest,
+	        (unsigned long long)(z.slept_us / 1000), (unsigned long long)(z.stm_lost_us / 1000),
+	        (unsigned long)z.short_os, (unsigned long)z.limited_os, (unsigned long)z.deferred,
+	        (unsigned long)z.short_wdt);
+	printf("sleep: os_limit");
+	for (unsigned int i = 0; i < sizeof(z.os_limit) / sizeof(z.os_limit[0]); i++)
+		if (z.os_limit[i].n)
+			printf(" %s=%lu", z.os_limit[i].who, (unsigned long)z.os_limit[i].n);
+	printf("\n");
+	gsm_l1_sleep_info(&l1);
+	gsm_l1_afc_track(&afc);
+	printf("sleep: l1 drx=%d plan=%d period=%u si3_period=%u block=%u page_mode=%u blocks=%lu "
+	       "decoded=%lu crc_bad=%lu lost=%lu bcch=%lu sleeps=%lu frames=%lu "
+	       "timing_moves=%lu timing_moved=%ld afc_updates=%lu early1=%lu early2=%lu\n",
+	        l1.drx, l1.plan, l1.period, l1.si3_period, l1.block, l1.page_mode, (unsigned long)l1.blocks,
+	        (unsigned long)l1.decoded, (unsigned long)l1.crc_bad, (unsigned long)l1.lost, (unsigned long)l1.bcch, (unsigned long)l1.sleeps, (unsigned long)l1.frames,
+	        (unsigned long)afc.timing_moves, (long)afc.timing_moved, (unsigned long)afc.updates,
+	        (unsigned long)l1.early[0], (unsigned long)l1.early[1]);
+	return 0;
+}
+#endif
+
 /* telephony report [SECONDS|off]: services/telephony's report now ("telephony: heap ..." to
    "telephony: l1ctl ..."), or every SECONDS from now on, or no more:
    "telephony: report every <seconds> <0|-errno>", "telephony: report off <0|-errno>".
@@ -857,6 +910,9 @@ static const struct {
         {"sms", sms_cmd, false},
         {"cbch", cbch_cmd, false},
         {"radio", radio_cmd, false},
+#ifdef CPU_SCCU_SLEEP
+        {"sleep", sleep_cmd, false},
+#endif
         {"sim", sim_cmd, false},
         {"telephony", telephony_cmd, false},
 #endif

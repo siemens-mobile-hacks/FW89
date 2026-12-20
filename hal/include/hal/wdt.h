@@ -30,6 +30,17 @@ __attribute__((long_call))
 bool hal_pmic_wdt_poll_sram(void);
 
 /*
+ * Before a sleep that stops the CPU and the tick (hal/sccu.h), with IRQ masked: the stock's
+ * watchdog client (doc/hw/clocks.md fact 30, A04D1EE4): toggles now if HAL_PMIC_WDT_MIN_US have
+ * passed since the last toggle, and returns how long the sleep may last so that the next toggle
+ * is still due within HAL_PMIC_WDT_MAX_US, and so that the lease (hal_pmic_wdt_lease()) has
+ * HAL_PMIC_WDT_LEASE_MARGIN_US left at the wake-up for its renewal, which the sleep may have
+ * deferred. UINT32_MAX once serving has stopped.
+ */
+#define HAL_PMIC_WDT_LEASE_MARGIN_US 200000u
+uint32_t hal_pmic_wdt_sleep_us(void);
+
+/*
  * Lets hal_pmic_wdt_poll() serve for the next us microseconds (the watchdog policy in
  * doc/hw/watchdog.md, "FW89's policy"). Without any lease it serves forever, as os/bare does.
  * Returns false if serving has already stopped.

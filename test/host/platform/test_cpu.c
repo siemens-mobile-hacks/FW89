@@ -198,6 +198,13 @@ static void test_load(void) {
 	CHECK(cpu_load(&a, &b, &l));
 	CHECK_INT(l.pct, 0);
 	CHECK_INT(l.khz, 208000);
+	/* The SCCU sleep (D86) waits at no clock: 3 % running at 208, 87 % asleep, 10 % at 6.5. */
+	snap(&b, 2000000, 500 + 100000, 0, 0, 0);
+	b.sleep_us = 870000;
+	CHECK(cpu_load(&a, &b, &l));
+	CHECK_INT(l.pct, 3);
+	CHECK_INT(l.khz, 6890);
+	b.sleep_us = 0;
 
 	/* No time, time backwards, a reset in between: nothing. */
 	snap(&b, 1000000, 500, 0, 0, 0);

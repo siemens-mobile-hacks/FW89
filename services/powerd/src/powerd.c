@@ -602,6 +602,9 @@ static void apply(uint32_t act, uint32_t now) {
 		backlight(true, now);
 		say("screen %s level=%u", policy_screen_name(s.state), s.level);
 		publish(POWERD_EVT_SCREEN, &s, sizeof(s));
+#ifdef CPU_SCCU_SLEEP
+		cpu_sleep_defer(s.state == POWERD_SCREEN_OFF);
+#endif
 		if (s.state == POWERD_SCREEN_OFF) {
 			P.dsp_next = now;
 			P.dsp_busy_said = false;
