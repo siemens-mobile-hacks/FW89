@@ -602,7 +602,8 @@ emu_tests() {
 
 # What the emulator tests share, built before they run, at the same time (for the boards in
 # $EMU_BOARDS): prepare WHAT COMMAND... logs to build/check-emu-prepare-WHAT.log. The images of
-# the build tier are skipped when that tier passed in this run.
+# the build tier are skipped when that tier ran in this run (an image it failed to build fails
+# the tests that need it, not the others).
 emu_prepare() {
 	local board
 	if [[ " $TESTS " == *" uart-probe "* ]]; then
@@ -612,7 +613,7 @@ emu_prepare() {
 		prepare sgold-cable env FW89_BARE_HEARTBEATS=0 os/bare/build.sh --ram s66
 	fi
 	for board in $EMU_BOARDS; do
-		if [ "${RESULT[build]:-}" != PASS ]; then
+		if [ -z "${RESULT[build]:-}" ]; then
 			queue_images "$board" emu-prepare
 		fi
 	done
@@ -1003,7 +1004,7 @@ tier_emu() {
 	[ -n "$EMU_BOARDS" ] || return "$SKIP"
 	EMU_BOARDS+=" "
 
-	local start=$SECONDS
+	local start=$SECONDS images_failed=0
 	emu_prepare
 	local n=${#Q_LABEL[@]}
 	run_jobs || status=$?
@@ -1013,13 +1014,19 @@ tier_emu() {
 		if [ "${JOB_STATUS[$label]}" -ne 0 ]; then
 			echo "$label: FAIL"
 			tail -n 40 "build/check-${label// /-}.log"
-			status=1
+			# A board image fails only the tests that need it; anything else every test.
+			if [[ " ${IMAGES[*]} " == *" ${label##* } "* ]] && [[ $label == "emu-prepare "*" "* ]]; then
+				images_failed=1
+			else
+				status=1
+			fi
 		fi
 	done
 	EMU_PREPARE_TIME=$((SECONDS - start))
-	echo "prepare: $n jobs $( ((status)) && echo FAIL || echo PASS) in $EMU_PREPARE_TIME s" \
-		"(logs build/check-emu-prepare-*.log)"
+	echo "prepare: $n jobs $( ((status || images_failed)) && echo FAIL || echo PASS) in" \
+		"$EMU_PREPARE_TIME s (logs build/check-emu-prepare-*.log)"
 	[ "$status" -eq 0 ] || return 1
+	status=$images_failed
 
 	EMU_NAMES=() EMU_BOARDS_OF=() EMU_PATTERN=() EMU_PARTS=()
 	emu_tests
