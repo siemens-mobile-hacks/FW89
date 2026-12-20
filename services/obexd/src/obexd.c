@@ -412,9 +412,10 @@ static int serve(int timeout_ms) {
 			continue;
 		if (pfd[1].revents) {
 			char drain[16];
-			atomic_store(&g.wake_pending, false);
+			/* Drained before the flag clears (as telephony's status thread). */
 			while (read(g.wake[0], drain, sizeof(drain)) > 0)
 				;
+			atomic_store(&g.wake_pending, false);
 			return 0;
 		}
 		ssize_t n = read(g.fd, g.buf, sizeof(g.buf));

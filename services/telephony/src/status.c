@@ -390,9 +390,11 @@ static void *status_thread(void *arg) {
 		char drain[16];
 		int wait = -1;
 
-		atomic_store(&wake_pending, false);
+		/* Drained before the flag clears: a wake between the two is this turn's, and a byte
+		   drained after it cleared would leave the flag set and every later wake unwritten. */
 		while (wake_fd[0] >= 0 && read(wake_fd[0], drain, sizeof(drain)) > 0)
 			;
+		atomic_store(&wake_pending, false);
 		telephony_dsp_poll();
 		telephony_diag_poll();
 		telephony_sms_publish(bus);
