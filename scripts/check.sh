@@ -385,6 +385,9 @@ emu_tests() {
 	# then the MP4 again after a DSP hang with GSM off: the 1 kHz tone in the WAV for each play
 	emu_test video-sound el71 '^(avi|mp4|restart|dsp: (hung|restarted)|audiod: output|FAIL|PASS)' \
 		test/emu/video_sound_test.py --no-build
+	# Keep GSM on across the hang to exercise the concurrent layer 1 restart.
+	emu_test video-sound-gsm el71 '^(avi|mp4|restart|late|dsp: (hung|restarted)|audiod: output|FAIL|PASS)' \
+		test/emu/video_sound_test.py --no-build --gsm-on
 	# The same from the emulated camera seeing test/emu/camera_input.py's clip: the pictures are the
 	# clip's frames in step with their times, both sizes the same field of view, the frame rate and
 	# each stage's cost, the sound

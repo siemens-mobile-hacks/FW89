@@ -14,9 +14,11 @@ capture must hold the tone in each play:
            restarted ("dsp: restarted after hang") and the MP4 must still play with its sound:
            before the fix, audiod paused its track on the output error ("audio: error -110
            source=5 where=3") and the picture went on silent.
+           With --gsm-on the MP4 is longer. Check the tone at both ends of the play, since
+           requests can stop during layer 1's shutdown or setup after audio has started.
 The instance is stopped; on a failure its log stays in build/run/<name>/serial.log.
 
-  test/emu/video_sound_test.py [--board el71] [--name N] [--no-build]
+  test/emu/video_sound_test.py [--board el71] [--name N] [--no-build] [--gsm-on]
 """
 import argparse
 import os
@@ -38,14 +40,17 @@ sys.path.insert(0, str(ROOT / 'tools/emu'))
 import audio  # noqa: E402
 
 RECORD_S = 5
+GSM_RECORD_S = 9
+GSM_PLAY_MS = 7000
 PLAY_MS = 3000
 FREQ = 1000.0
 WINDOW_S = 0.1
 MIN_TONE_S = 2.0
+L1_RESTART = r"layer 1 restarted after the DSP's: off 0 on 0"
 
 
-def record(name, fmt):
-    if not uidemo.emu_ok('serial', name, '--send', f'fw89 camera-record {RECORD_S} 1 test 4 {fmt}\\r',
+def record(name, fmt, seconds):
+    if not uidemo.emu_ok('serial', name, '--send', f'fw89 camera-record {seconds} 1 test 4 {fmt}\\r',
                          '--expect', r'camera-record: (PASS|FAIL)', '--timeout', 120):
         raise ValueError(f'camera-record {fmt} did not finish')
 
@@ -84,6 +89,7 @@ def main():
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument('--board', default='el71', choices=['el71'])
     p.add_argument('--no-build', action='store_true')
+    p.add_argument('--gsm-on', action='store_true', help='keep layer 1 active across the hang')
     p.add_argument('--name', default='video-sound')
     a = p.parse_args()
     base = os.getenv(f'FW89_FULLFLASH_{a.board.upper()}')
@@ -108,28 +114,42 @@ def main():
         if not uidemo.emu_ok('wait', a.name, '--serial', r'storaged: mounted /card', '--timeout',
                              60) or not uidemo.boot_screen_gone(a.name):
             raise ValueError('no card')
-        for fmt in ('avi', 'mp4'):
-            record(a.name, fmt)
+        record(a.name, 'avi', RECORD_S)
+        record(a.name, 'mp4', GSM_RECORD_S if a.gsm_on else RECORD_S)
         player = v.Video(argparse.Namespace(board=a.board), a.name)
         plays['avi'] = play(player, '/card/Videos/VID_0001.avi')
         player.send('video pause')
         plays['mp4'] = play(player, '/card/Videos/VID_0001.mp4')
         player.send('video pause')
-        player.send('radio off')
-        if not uidemo.emu_ok('wait', a.name, '--serial', r'radio: off', '--timeout', 60):
-            raise ValueError('radio off did not finish')
+        if not a.gsm_on:
+            player.send('radio off')
+            if not uidemo.emu_ok('wait', a.name, '--serial', r'radio: off', '--timeout', 60):
+                raise ValueError('radio off did not finish')
+        offset = (rundir / 'serial.log').stat().st_size
         player.send('dsp-hang')
-        plays['restart'] = play(player, '/card/Videos/VID_0001.mp4')
+        ms = GSM_PLAY_MS if a.gsm_on else PLAY_MS
+        w0, w1 = play(player, '/card/Videos/VID_0001.mp4', ms)
+        if a.gsm_on:
+            if w1 - w0 < 6:
+                raise ValueError('short capture across layer 1 restart')
+            plays['restart'] = w0, w0 + 3
+            plays['late'] = w1 - 3, w1
+        else:
+            plays['restart'] = w0, w1
     finally:
         uidemo.emu_ok('stop', a.name)
         if feed:
             feed.kill()
-    text = (rundir / 'serial.log').read_text(errors='replace')
+    log = (rundir / 'serial.log').read_bytes()
+    text = log.decode(errors='replace')
     for line in text.splitlines():
         if re.match(r'(dsp: (hung|restarted)|audio: (error|routing)|audiod: output)', line):
             print(line.strip())
-    if 'dsp: restarted after hang' not in text:
+    restart = log[offset:].decode(errors='replace')
+    if 'dsp: restarted after hang' not in restart:
         raise ValueError('the DSP was not restarted after the hang')
+    if a.gsm_on and not re.search(L1_RESTART, restart):
+        raise ValueError('layer 1 did not restart after the hang')
     if re.search(r'audio: error -?\d+ source=5', text):
         raise ValueError('audiod reported an output error')
     rate, x = audio.read_wav(rundir / 'audio.wav')
