@@ -24,6 +24,7 @@
 #define FW89_STORAGED_STORAGED_H
 
 #include <assert.h>
+#include <stdbool.h>
 #include <stdint.h>
 
 #include "bus/bus.h"
@@ -35,6 +36,7 @@ enum storaged_state {
 	STORAGED_NONE,    /* no card */
 	STORAGED_MOUNTED, /* /card is there */
 	STORAGED_FAILED,  /* a card is in, but unusable or not mountable */
+	STORAGED_USB,     /* the host owns the card */
 };
 
 struct storaged_card {
@@ -58,5 +60,8 @@ int storaged_start(void);
 
 /* The current state, for the debug commands. */
 void storaged_get(struct storaged_card *card);
+
+/* Called by powerd with the settled USB supply state, also at startup. */
+void storaged_usb(bool attached);
 
 #endif

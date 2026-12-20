@@ -90,7 +90,8 @@ static void mclk(void *ctx, uint32_t hz) {
 		CGU_CON3 = clock | div | CGU_CON3_CLKOUT2_EN;
 	} else {
 		CGU_CON3 = clock;
-		if ((clock & CGU_CON3_MMCI_CLKSEL) == CGU_CON3_MMCI_CLKSEL_DISABLE)
+		if ((clock & CGU_CON3_MMCI_CLKSEL) == CGU_CON3_MMCI_CLKSEL_DISABLE &&
+		        (CGU_CON2 & CGU_CON2_CLK48M_CLKSEL) != CGU_CON2_CLK48M_CLKSEL_PHASE4)
 			CGU_OSC &= ~(CGU_OSC_PHASE4_POWER_UP | CGU_OSC_PHASE4_BYPASS_N);
 	}
 	hal_irq_restore(irq);

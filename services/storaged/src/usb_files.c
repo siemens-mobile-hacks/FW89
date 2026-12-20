@@ -1,0 +1,609 @@
+/* SPDX-License-Identifier: MIT */
+/* A sparse FAT16 disk per mounted sieffs volume. Unchanged data comes
+ * straight from the original files. Large writes spill to the same volume.
+ * One worker switches the FatFs drive between LUNs at mount boundaries. */
+#include <dirent.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <sys/statfs.h>
+#include <time.h>
+#include <unistd.h>
+
+#include <platform/usb.h>
+#include "usb_disk.h"
+#include "usb_fat.h"
+#define DIR FAT_DIR
+#include <ff.h>
+#undef DIR
+#include <diskio.h>
+
+#define SECTOR      512
+#define PATH_SIZE   512
+#define MAX_DEPTH   32
+#define PAGE        128
+#define RAM_SECTORS 4096
+
+struct block {
+	uint8_t *bytes;
+	uint32_t slot; /* 1-based sector in the temporary file, zero if absent */
+};
+
+struct extent {
+	struct extent *next;
+	uint32_t first, count, offset;
+};
+
+struct entry {
+	struct entry *next;
+	struct extent *runs;
+	uint32_t size;
+	bool directory, staged;
+	char path[];
+};
+
+struct volume {
+	const char *root;
+	struct entry *files;
+	struct block **pages;
+	uint32_t sectors, first_data, slots, spilled;
+	int fd;
+	char scratch[40];
+	bool claimed, dirty, failed;
+	uint8_t boot[SECTOR];
+};
+
+static struct volume *active;
+static unsigned resident;
+static FATFS fs;
+static FIL file;
+static FILINFO info;
+static char path[PATH_SIZE];
+static uint8_t work[4096];
+
+DSTATUS disk_status(BYTE drive) {
+	return drive || !active ? STA_NOINIT : 0;
+}
+
+DSTATUS disk_initialize(BYTE drive) {
+	return disk_status(drive);
+}
+
+DRESULT disk_ioctl(BYTE drive, BYTE cmd, void *data) {
+	if (disk_status(drive))
+		return RES_NOTRDY;
+	switch (cmd) {
+		case CTRL_SYNC:
+			return RES_OK;
+		case GET_SECTOR_COUNT:
+			*(LBA_t *)data = active->sectors;
+			return RES_OK;
+		case GET_BLOCK_SIZE:
+			*(DWORD *)data = 1;
+			return RES_OK;
+		default:
+			return RES_PARERR;
+	}
+}
+
+static struct block *cached(uint32_t sector) {
+	struct block *page = active->pages[sector / PAGE];
+	if (!page)
+		return NULL;
+	struct block *b = &page[sector % PAGE];
+	return b->bytes || b->slot ? b : NULL;
+}
+
+static void drop(struct volume *v, struct block *b) {
+	if (b->bytes) {
+		free(b->bytes);
+		resident--;
+	} else if (b->slot)
+		v->spilled--;
+	*b = (struct block){0};
+}
+
+static void discard_scratch(struct volume *v) {
+	if (v->fd >= 0) {
+		close(v->fd);
+		unlink(v->scratch);
+		v->fd = -1;
+		v->slots = 0;
+	}
+}
+
+static bool store(struct block *b, const uint8_t *src, uint32_t sector) {
+	/* Keep the boot record, FATs and root directly addressable during import. */
+	if (!b->bytes && !b->slot && (sector < active->first_data || resident < RAM_SECTORS)) {
+		b->bytes = malloc(SECTOR);
+		if (!b->bytes)
+			return false;
+		resident++;
+	}
+	if (b->bytes) {
+		memcpy(b->bytes, src, SECTOR);
+		return true;
+	}
+	if (active->fd < 0) {
+		if (!active->claimed)
+			return false;
+		snprintf(active->scratch, sizeof(active->scratch), "%s/.fw89-%lx.usb", active->root,
+		        (unsigned long)active);
+		active->fd = open(active->scratch, O_RDWR | O_CREAT | O_EXCL, 0600);
+		if (active->fd < 0)
+			return false;
+	}
+	if (!b->slot) {
+		b->slot = ++active->slots;
+		active->spilled++;
+	}
+	off_t pos = (b->slot - 1) * SECTOR;
+	return lseek(active->fd, pos, SEEK_SET) == pos && write(active->fd, src, SECTOR) == SECTOR;
+}
+
+static bool read_sector(uint32_t sector, uint8_t *data) {
+	struct block *block = cached(sector);
+	if (block) {
+		if (block->slot) {
+			off_t pos = (block->slot - 1) * SECTOR;
+			return lseek(active->fd, pos, SEEK_SET) == pos &&
+			       read(active->fd, data, SECTOR) == SECTOR;
+		}
+		memcpy(data, block->bytes, SECTOR);
+		return true;
+	}
+	memset(data, 0, SECTOR);
+	for (struct entry *e = active->files; e; e = e->next) {
+		for (struct extent *r = e->runs; r; r = r->next) {
+			if (sector - r->first >= r->count)
+				continue;
+			uint32_t offset = (sector - r->first + r->offset) * SECTOR;
+			if (offset >= e->size)
+				return true;
+			int fd = open(e->path, O_RDONLY);
+			if (fd < 0)
+				return false;
+			int n = e->size - offset < SECTOR ? e->size - offset : SECTOR;
+			bool ok = lseek(fd, offset, SEEK_SET) == (off_t)offset && read(fd, data, n) == n;
+			close(fd);
+			return ok;
+		}
+	}
+	return true;
+}
+
+DRESULT disk_read(BYTE drive, BYTE *dst, LBA_t sector, UINT count) {
+	if (disk_status(drive) || sector >= active->sectors || count > active->sectors - sector)
+		return RES_PARERR;
+	while (count--) {
+		if (!read_sector(sector++, dst))
+			return RES_ERROR;
+		dst += SECTOR;
+	}
+	return RES_OK;
+}
+
+DRESULT disk_write(BYTE drive, const BYTE *src, LBA_t sector, UINT count) {
+	if (disk_status(drive) || sector >= active->sectors || count > active->sectors - sector)
+		return RES_PARERR;
+	while (count--) {
+		struct block **page = &active->pages[sector / PAGE];
+		if (!*page && !(*page = calloc(PAGE, sizeof(struct block))))
+			return RES_ERROR;
+		if (!store(&(*page)[sector % PAGE], src, sector))
+			return RES_ERROR;
+		src += SECTOR;
+		sector++;
+	}
+	return RES_OK;
+}
+
+static bool transfer(void *ctx, bool write, uint32_t lba, unsigned count, void *data) {
+	active = ctx;
+	if (!write)
+		return disk_read(0, data, lba, count) == RES_OK;
+	if (!active->claimed || active->failed)
+		return false;
+	active->dirty = true;
+	active->failed = disk_write(0, data, lba, count) != RES_OK;
+	return !active->failed;
+}
+
+static void free_entries(struct entry *e) {
+	while (e) {
+		struct entry *next = e->next;
+		while (e->runs) {
+			struct extent *r = e->runs;
+			e->runs = r->next;
+			free(r);
+		}
+		free(e);
+		e = next;
+	}
+}
+
+static struct entry *add(struct entry **list, bool dir, uint32_t size) {
+	struct entry *e = calloc(1, sizeof(*e) + strlen(path) + 1);
+	if (e) {
+		strcpy(e->path, path);
+		e->directory = dir;
+		e->size = size;
+		e->next = *list;
+		*list = e;
+	}
+	return e;
+}
+
+static bool extent(struct entry *e, uint32_t cluster, uint32_t count, uint32_t offset) {
+	uint32_t first = fs.database + (cluster - 2) * fs.csize;
+	if (e->runs && e->runs->first + e->runs->count == first) {
+		e->runs->count += count;
+		return true;
+	}
+	struct extent *r = malloc(sizeof(*r));
+	if (!r)
+		return false;
+	*r = (struct extent){e->runs, first, count, offset};
+	e->runs = r;
+	return true;
+}
+
+static const char *relative(const char *p) {
+	return p + strlen(active->root);
+}
+
+static bool append(size_t end, const char *name) {
+	size_t n = strlen(name);
+	if (!n || end + n + 2 > sizeof(path) || strpbrk(name, "/\\:\"*?<>|") || name[n - 1] == '.' ||
+	        name[n - 1] == ' ')
+		return false;
+	path[end] = '/';
+	strcpy(path + end + 1, name);
+	return true;
+}
+
+static bool export_tree(unsigned depth) {
+	if (depth > MAX_DEPTH)
+		return false;
+	DIR *dir = opendir(path);
+	if (!dir)
+		return false;
+	size_t end = strlen(path);
+	bool ok = true;
+	struct dirent *de;
+	for (;;) {
+		errno = 0;
+		de = readdir(dir);
+		if (!de) {
+			ok = !errno || errno == ENOENT;
+			break;
+		}
+		if (!strcmp(de->d_name, ".") || !strcmp(de->d_name, ".."))
+			continue;
+		struct stat st;
+		if (!append(end, de->d_name)) {
+			printf("usb: cannot represent %s/%s\n", path, de->d_name);
+			continue;
+		}
+		if (stat(path, &st) < 0) {
+			/* Stock directories can list stale records that no longer
+			 * resolve. Never include these in the deletion set. */
+			if (errno == ENOENT) {
+				printf("usb: missing %s\n", path);
+				path[end] = 0;
+				continue;
+			}
+			ok = false;
+			break;
+		}
+		bool isdir = S_ISDIR(st.st_mode);
+		const char *name = relative(path);
+		FRESULT result = isdir ? f_mkdir(name) : f_open(&file, name, FA_WRITE | FA_CREATE_NEW);
+		if (result == FR_INVALID_NAME || result == FR_EXIST) {
+			printf("usb: cannot represent %s\n", path);
+			path[end] = 0;
+			continue;
+		}
+		if (result != FR_OK) {
+			ok = false;
+			break;
+		}
+		struct entry *e = add(&active->files, isdir, st.st_size);
+		ok = e != NULL;
+		if (isdir)
+			ok = ok && export_tree(depth + 1);
+		else {
+			if (ok && e->size)
+				ok = f_expand(&file, e->size, 1) == FR_OK &&
+				     extent(e, file.obj.sclust, (e->size + SECTOR - 1) / SECTOR, 0);
+			if (f_close(&file) != FR_OK)
+				ok = false;
+		}
+		if (!ok)
+			break;
+		path[end] = 0;
+	}
+	closedir(dir);
+	return ok;
+}
+
+static struct entry *lookup(struct entry *list, const char *name) {
+	for (; list; list = list->next)
+		if (!strcmp(list->path, name))
+			return list;
+	return NULL;
+}
+
+/* Reject cycles, shared clusters and chains inconsistent with the length.
+ * Validate directories before asking FatFs to iterate them. */
+static bool map_chain(struct entry *e, uint32_t cluster, uint8_t *used) {
+	uint32_t remaining = (e->size + SECTOR - 1) / SECTOR;
+	uint32_t offset = 0;
+	if (!e->directory && !e->size)
+		return !cluster;
+	while (cluster >= 2 && cluster < fs.n_fatent && !used[cluster]) {
+		used[cluster] = 1;
+		if (!e->directory) {
+			uint32_t n = remaining < fs.csize ? remaining : fs.csize;
+			if (!n || !extent(e, cluster, n, offset))
+				return false;
+			remaining -= n;
+			offset += n;
+		}
+		struct block *block = cached(fs.fatbase + cluster / 256);
+		if (!block || !block->bytes)
+			return false;
+		uint8_t *fat = block->bytes + 2 * (cluster % 256);
+		cluster = fat[0] | (fat[1] << 8);
+		if (cluster >= 0xfff8)
+			return e->directory || !remaining;
+	}
+	return false;
+}
+
+static bool scan(struct entry **tree, uint8_t *used, unsigned depth) {
+	FAT_DIR dir;
+	if (depth > MAX_DEPTH || f_opendir(&dir, relative(path)) != FR_OK)
+		return false;
+	size_t end = strlen(path);
+	bool ok = true;
+	while (ok) {
+		if (f_readdir(&dir, &info) != FR_OK) {
+			ok = false;
+			break;
+		}
+		if (!info.fname[0])
+			break;
+		if (!append(end, info.fname) || lookup(*tree, path) ||
+		        info.fsize > active->sectors * SECTOR) {
+			ok = false;
+			break;
+		}
+		bool isdir = info.fattrib & AM_DIR;
+		struct entry *e = add(tree, isdir, info.fsize);
+		struct entry *old = lookup(active->files, path);
+		if (!e || (old && old->directory != isdir))
+			ok = false;
+		else if (isdir) {
+			FAT_DIR child;
+			ok = f_opendir(&child, relative(path)) == FR_OK;
+			if (ok) {
+				ok = map_chain(e, child.obj.sclust, used);
+				f_closedir(&child);
+				ok = ok && scan(tree, used, depth + 1);
+			}
+		} else {
+			ok = f_open(&file, relative(path), FA_READ) == FR_OK;
+			if (ok) {
+				ok = map_chain(e, file.obj.sclust, used);
+				f_close(&file);
+			}
+		}
+		path[end] = 0;
+	}
+	f_closedir(&dir);
+	return ok;
+}
+
+static bool unchanged(struct entry *e, struct entry *old) {
+	if (!old || old->size != e->size)
+		return false;
+	for (struct extent *r = e->runs; r; r = r->next) {
+		for (unsigned i = 0; i < r->count; ++i) {
+			uint32_t sector = r->first + i;
+			if (cached(sector))
+				return false;
+			struct extent *p = old->runs;
+			while (p && sector - p->first >= p->count)
+				p = p->next;
+			if (!p || p->offset + sector - p->first != r->offset + i)
+				return false;
+		}
+	}
+	return true;
+}
+
+static void temporary(char *out, struct entry *e, char suffix) {
+	snprintf(out, 40, "%s/.fw89-%lx.%c", active->root, (unsigned long)e, suffix);
+}
+
+/* Stage all changed data before touching an original: a rename or moved
+ * chain can still be reading the old file through read_sector(). */
+static bool stage(struct entry *e) {
+	char temp[40];
+	temporary(temp, e, 't');
+	int fd = open(temp, O_CREAT | O_EXCL | O_WRONLY, 0666);
+	if (fd < 0)
+		return false;
+	e->staged = true;
+	bool ok = f_open(&file, relative(e->path), FA_READ) == FR_OK;
+	if (ok) {
+		for (uint32_t left = e->size; left;) {
+			unsigned n = left < sizeof(work) ? left : sizeof(work), got;
+			if (f_read(&file, work, n, &got) != FR_OK || got != n ||
+			        write(fd, work, n) != (ssize_t)n) {
+				ok = false;
+				break;
+			}
+			left -= n;
+		}
+		f_close(&file);
+	}
+	return close(fd) == 0 && ok;
+}
+
+static bool install(struct entry *tree) {
+	for (struct entry *e = tree; e; e = e->next) {
+		struct entry *old = lookup(active->files, e->path);
+		if (!e->directory && !unchanged(e, old) && !stage(e))
+			return false;
+	}
+	/* Children precede parents in the list. Make the full path for each. */
+	for (struct entry *e = tree; e; e = e->next) {
+		if (!e->directory || lookup(active->files, e->path))
+			continue;
+		strcpy(path, e->path);
+		for (char *p = path + strlen(active->root) + 1;; p++) {
+			if (*p && *p != '/')
+				continue;
+			char c = *p;
+			*p = 0;
+			if (mkdir(path, 0777) < 0 && errno != EEXIST)
+				return false;
+			if (!c)
+				break;
+			*p = c;
+		}
+	}
+	for (struct entry *e = tree; e; e = e->next) {
+		if (!e->staged)
+			continue;
+		char temp[40], backup[40];
+		temporary(temp, e, 't');
+		temporary(backup, e, 'b');
+		bool replace = lookup(active->files, e->path) != NULL;
+		if (replace && rename(e->path, backup) < 0)
+			return false;
+		if (rename(temp, e->path) < 0) {
+			if (replace)
+				rename(backup, e->path);
+			return false;
+		}
+		e->staged = false;
+		if (replace && unlink(backup) < 0)
+			return false;
+	}
+	for (struct entry *e = active->files; e; e = e->next) {
+		if (!lookup(tree, e->path) && (e->directory ? rmdir(e->path) : unlink(e->path)) < 0)
+			return false;
+	}
+	return true;
+}
+
+static bool sync_volume(void *ctx) {
+	active = ctx;
+	if (!active->dirty)
+		return true;
+	uint8_t *boot = cached(0)->bytes;
+	if (active->failed || memcmp(boot, active->boot, 36) || boot[510] != 0x55 || boot[511] != 0xaa)
+		return false;
+	struct entry *tree = NULL;
+	strcpy(path, active->root);
+	bool ok = f_mount(&fs, "", 1) == FR_OK && fs.fs_type == FS_FAT16;
+	uint8_t *used = ok ? calloc(fs.n_fatent, 1) : NULL;
+	ok = used && scan(&tree, used, 0) && install(tree);
+	free(used);
+	f_mount(NULL, "", 0);
+	for (struct entry *e = tree; e; e = e->next) {
+		if (e->staged) {
+			char tmp[40];
+			temporary(tmp, e, 't');
+			unlink(tmp);
+		}
+		if (ok) {
+			for (struct extent *r = e->runs; r; r = r->next) {
+				for (unsigned i = 0; i < r->count; ++i) {
+					unsigned s = r->first + i;
+					if (cached(s))
+						drop(active, cached(s));
+				}
+			}
+		}
+	}
+	if (ok) {
+		if (!active->spilled)
+			discard_scratch(active);
+		free_entries(active->files);
+		active->files = tree;
+		active->dirty = false;
+	} else
+		free_entries(tree);
+	return ok;
+}
+
+static void release(void *ctx) {
+	struct volume *v = ctx;
+	discard_scratch(v);
+	if (v->claimed)
+		usb_volume_claim(v->root, false);
+	free_entries(v->files);
+	for (unsigned i = 0; v->pages && i < (v->sectors + PAGE - 1) / PAGE; i++) {
+		if (v->pages[i]) {
+			for (unsigned j = 0; j < PAGE; j++)
+				drop(v, &v->pages[i][j]);
+			free(v->pages[i]);
+		}
+	}
+	free(v->pages);
+	free(v);
+	active = NULL;
+}
+
+void usb_files_open(struct usb_disk *disk, const char *root) {
+	struct statfs st;
+	if (statfs(root, &st) < 0)
+		return;
+	active = calloc(1, sizeof(*active));
+	if (!active)
+		return;
+	active->root = root;
+	active->fd = -1;
+	/* A log append or an index update can still be closing at plug-in. */
+	int ret;
+	for (unsigned attempt = 0;; attempt++) {
+		ret = usb_volume_claim(root, true);
+		if (ret != -EBUSY || attempt == 20)
+			break;
+		nanosleep(&(struct timespec){.tv_nsec = 25000000}, NULL);
+	}
+	active->claimed = ret == 0;
+	if (ret)
+		printf("usb: %s read-only: claim %d\n", root, ret);
+	uint32_t sectors = st.f_blocks * (st.f_bsize / SECTOR);
+	active->sectors = sectors < 8192 ? 8192 : sectors;
+	active->first_data = active->sectors;
+	active->pages = calloc((active->sectors + PAGE - 1) / PAGE, sizeof(*active->pages));
+	MKFS_PARM cfg = {
+	        .fmt = FM_SFD | FM_FAT, .n_fat = 2, .au_size = active->sectors > 60000 ? 1024 : 512};
+	strcpy(path, root);
+	bool ok = active->pages && f_mkfs("", &cfg, work, sizeof(work)) == FR_OK &&
+	          f_mount(&fs, "", 1) == FR_OK && fs.fs_type == FS_FAT16 &&
+	          f_setlabel(root + 1) == FR_OK && export_tree(0);
+	f_mount(NULL, "", 0);
+	if (!ok) {
+		printf("usb: export %s failed at %s\n", root, path);
+		release(active);
+		return;
+	}
+	active->first_data = fs.database;
+	memcpy(active->boot, cached(0)->bytes, SECTOR);
+	disk->ctx = active;
+	disk->sectors = active->sectors;
+	disk->writable = active->claimed;
+	disk->transfer = transfer;
+	disk->sync = sync_volume;
+	disk->release = release;
+}

@@ -48,12 +48,14 @@ static const struct allow allowed[] = {
         ONE(D1094XX_IRQ_MASK_1, 0x0A),
         ONE(D1094XX_IRQ_MASK_2, 0x40),
         ONE(D1094XX_SUPPLY_VOLTAGE_2, 0x06),
+        /* USBHS1, independent of the E71's VBOOST (doc/hw/usb.md). */
+        ONE(D1094XX_SUPPLY_ENABLE_2, 0x09),
+        ONE(D1094XX_SUPPLY_ENABLE_2, 0x0B),
+        /* E71 backlight step-up, VBOOST_EN (board-e71.md fact 2). */
+        ONE_ON(PHONE(E71), D1094XX_SUPPLY_ENABLE_2, 0x0D),
+        ONE_ON(PHONE(E71), D1094XX_SUPPLY_ENABLE_2, 0x0F),
         /* The S75's and S68's rest of their boot image near the supplies, only on `fw89 sim
          * pmic-stock` (sim.md fact 20; the same image for every type, pmic.md fact 36). */
-        ONE_ON(S75_S68, D1094XX_SUPPLY_ENABLE_2, 0x09),
-        /* E71 backlight step-up, VBOOST_EN (board-e71.md fact 2). */
-        ONE_ON(PHONE(E71), D1094XX_SUPPLY_ENABLE_2, 0x09),
-        ONE_ON(PHONE(E71), D1094XX_SUPPLY_ENABLE_2, 0x0D),
         ONE_ON(S75_S68, 0x0D, 0x00),
         ONE_ON(S75_S68, D1094XX_POWER, 0x10),
         /*

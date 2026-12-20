@@ -227,6 +227,15 @@ static void run(uint8_t id) {
 	EXPECT(hal_pmic_update(on[0][0], 0x10, 0x10) == -EPERM, "card update blocked");
 	EXPECT(hal_pmic_write_seq(on, 1) == -EPERM, "card sequence blocked");
 	EXPECT(nlog == script_at, "inhibited card enables reached the bus");
+	regs[D1094XX_SUPPLY_ENABLE_2] = 0x09;
+	EXPECT(!hal_pmic_usb(true) && regs[D1094XX_SUPPLY_ENABLE_2] == 0x0B, "USB attached");
+	if (fw89_board_is(FW89_PHONE_E71)) {
+		EXPECT(!hal_pmic_write(D1094XX_SUPPLY_ENABLE_2, 0x0D) &&
+		                regs[D1094XX_SUPPLY_ENABLE_2] == 0x0F, "boost retained USB");
+		EXPECT(!hal_pmic_usb(false) && regs[D1094XX_SUPPLY_ENABLE_2] == 0x0D,
+		        "USB detach retained boost");
+	} else
+		EXPECT(!hal_pmic_usb(false) && regs[D1094XX_SUPPLY_ENABLE_2] == 0x09, "USB detached");
 	EXPECT(hal_pmic_switch_off_supplies() == 0, "switch-off");
 	EXPECT(log_[nlog - 1].reg == D1094XX_SUPPLY_ENABLE_1 && log_[nlog - 1].value == e->card_off,
 	        "id 0x%02x: switch-off 0x%02x", id, log_[nlog - 1].value);

@@ -386,6 +386,7 @@ only and sets the flag under the PMIC lock for its one write; SWITCH_MUX_5 keeps
 | 0x06 SUPPLY_ENABLE_1 | 0D, 1D (EL71 unknown type: 00, 10) | boot (0D, then 1D with audio), switch-off 0D, both |
 | 0x09 SUPPLY_CONTROL_1 | S75, S68 FF; EL71 types 0, 1 B7, other types none | start ([hw/pmic.md](hw/pmic.md) facts 23, 25, 36) |
 | 0x0A SUPPLY_MODE | 06 | boot, both |
+| 0x07 SUPPLY_ENABLE_2 | 09, 0B | USBHS1 off and on ([USB traces](hw/usb.md)) |
 | 0x07 SUPPLY_ENABLE_2, 0x0D, 0x0E POWER | S75, S68: 09, 00, 10 | their boot image; written only by `fw89 sim pmic-stock` ([hw/sim.md](hw/sim.md) fact 20) |
 | 0x08 RF_ENABLE | 01, 03 | the radio's start, all three phones (VRF1, then VRF1 and VRF2; pmic-stock-writes S-RF) |
 | 0x0B RF_VOLTAGE | 12, 1A (EL71 types 0, 1 and unknown: 00, 08) | the radio's start, all three phones (VRF1, then VRF2 too, at 2.85 V; VRF3 level 1) |

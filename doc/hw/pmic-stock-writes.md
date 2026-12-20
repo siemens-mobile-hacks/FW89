@@ -54,7 +54,7 @@ for every second one, `—` for none.
 | 0x03 | IRQ_MASK_1 | 0A | 0A | 0A | boot; S-S75, S-EL71 |
 | 0x04 | IRQ_MASK_2 | 40 | 40 | 40 | boot |
 | 0x06 | SUPPLY_ENABLE_1 | 0D, 1D | 0D, 1D | 0D, 1D | boot 0D, then 1D at the SIM's activation (bit 4 is the card's supply, [sim.md](sim.md)), 0D at its deactivation and at switch-off |
-| 0x07 | — | 09 | 09 | 09 | boot |
+| 0x07 | SUPPLY_ENABLE_2 | 09, 0B | 09, 0B | 09, 0B | boot and [USB](usb.md) |
 | 0x08 | RF_ENABLE | 00, 01, 03 | 01, 03 | 00, 01, 03 | boot: S75, S68 00; the radio's start 01 (VRF1) then 03 (VRF1, VRF2), with or without a network (S-RF) |
 | 0x09 | — | FF | — | FF | boot |
 | 0x0A | SUPPLY_MODE | 06 | 06 | 06 | boot |

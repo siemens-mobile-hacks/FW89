@@ -1,0 +1,196 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+"""USB/IP host for FW89's bulk-only disks. No kernel USB/IP client or host mounts."""
+import argparse
+import os
+import re
+import socket
+import struct
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+import data_image
+from card_test import Phone, ROOT, FW89IMG, FW89
+
+sys.path.insert(0, str(ROOT / 'tools/emu'))
+import emu  # noqa: E402
+
+
+class Host:
+    def __init__(self, port):
+        self.seq = 0
+        deadline = time.monotonic() + 60
+        while True:
+            self.sock = socket.create_connection(('127.0.0.1', port), timeout=30)
+            self.sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+            self.sock.sendall(struct.pack('!HHI32s', 0x111, 0x8003, 0, b'1-1'))
+            version, reply, status = struct.unpack('!HHI', self.read(8))
+            assert (version, reply) == (0x111, 3)
+            if not status:
+                break
+            self.sock.close()
+            if time.monotonic() > deadline:
+                raise TimeoutError('USB device did not enumerate')
+            time.sleep(0.1)
+        dev = self.read(312)
+        bus, num = struct.unpack_from('!II', dev, 288)
+        self.device = (bus << 16) | num
+        self.transfer(0, b'', struct.pack('<BBHHH', 0, 9, 1, 0, 0))
+        self.max_lun = self.transfer(0, 1, struct.pack('<BBHHH', 0xa1, 0xfe, 0, 0, 1))[0]
+
+    def read(self, n):
+        data = self.sock.recv(n, socket.MSG_WAITALL)
+        assert len(data) == n, 'short USB/IP reply'
+        return data
+
+    def transfer(self, ep, data, setup=b''):
+        self.seq += 1
+        incoming = isinstance(data, int)
+        n = data if incoming else len(data)
+        header = struct.pack('!10I8s', 1, self.seq, self.device, incoming, ep, 0, n, 0, 0, 0, setup)
+        self.sock.sendall(header if incoming else header + data)
+        response = self.read(48)
+        assert struct.unpack_from('!II', response) == (3, self.seq)
+        status, length = struct.unpack_from('!iI', response, 20)
+        assert (status, length) == (0, n), (ep, status, length, n)
+        return self.read(n) if incoming else None
+
+    def command(self, lun, cdb, data=0):
+        incoming = isinstance(data, int)
+        n = data if incoming else len(data)
+        tag = self.seq
+        self.transfer(4, struct.pack('<IIIBBB16s', 0x43425355, tag, n,
+                                     0x80 if incoming and n else 0, lun, len(cdb), cdb))
+        result = self.transfer(3 if incoming else 4, data) if n else None
+        status = self.transfer(3, 13)
+        assert struct.unpack('<IIIB', status) == (0x53425355, tag, 0, 0), (lun, cdb, status)
+        return result
+
+
+def write_file(host, lun, name, eject=True):
+    def read(lba, blocks=1):
+        return bytearray(host.command(lun, struct.pack('>BBIBHB', 0x28, 0, lba, 0, blocks, 0),
+                                      512 * blocks))
+
+    def write(lba, data):
+        host.command(lun, struct.pack('>BBIBHB', 0x2a, 0, lba, 0, len(data) // 512, 0), data)
+
+    inquiry = host.command(lun, bytes.fromhex('120000002400'), 36)
+    assert inquiry[16:32].rstrip() == name
+    mode = host.command(lun, bytes.fromhex('1a003f000400'), 4)
+    assert not mode[2] & 128, f'{name!r} is write protected'
+    size = host.command(lun, bytes.fromhex('25000000000000000000'), 8)
+    last, block = struct.unpack('>II', size)
+    assert block == 512 and last >= 8191
+    boot = read(0)
+    assert boot[510:] == b'\x55\xaa'
+    bps, cluster, reserved, copies, entries = struct.unpack_from('<HBHBH', boot, 11)
+    fat_size, = struct.unpack_from('<H', boot, 22)
+    root = reserved + copies * fat_size
+    first = root + (entries * 32 + 511) // 512
+    assert bps == 512 and 4085 <= (last + 1 - first) // cluster < 65525
+    # Cross the transport buffer boundary and compare the same FAT sectors
+    # in one long read and in separate commands.
+    assert read(reserved, 16) == b''.join(read(reserved + i) for i in range(16))
+    # Use one free FAT16 cluster, preserving the rest of each sector.
+    for sector in range(fat_size):
+        fat = read(reserved + sector)
+        index = next((i for i in range(256) if fat[i * 2:i * 2 + 2] == bytes(2)), None)
+        if index is not None:
+            break
+    assert index is not None
+    number = sector * 256 + index
+    lba = first + (number - 2) * cluster
+    content = b'usb write test\n'
+    write(lba, content.ljust(512, b'\0'))
+    fat[2 * index:2 * index + 2] = b'\xff\xff'
+    for copy in range(copies):
+        write(reserved + copy * fat_size + sector, fat)
+    for offset in range(0, entries // 16, 2):
+        directory = read(root + offset, 2)
+        slot = next((i for i in range(0, len(directory), 32) if directory[i] in (0, 0xe5)), None)
+        if slot is not None:
+            break
+    assert slot is not None
+    filename = b'USBTEST TXT' if eject else b'UNPLUG  TXT'
+    struct.pack_into('<11sB14xHI', directory, slot, filename, 32, number, len(content))
+    write(root + offset, directory)
+    if not eject:
+        return
+    host.command(lun, bytes.fromhex('35000000000000000000'))
+    assert read(lba).startswith(content)
+    host.command(lun, bytes.fromhex('1b0000000200'))
+    print(f'usb: {name.decode()} {last + 1} sectors, write, sync, read and eject passed')
+
+
+def run(a, flash, card):
+    phone = Phone(a, flash)
+    try:
+        emu.start(a.name, 'siemens-' + a.board, flash, serial=True, sdcard=card,
+                  accessory='data-cable', usb_ip='127.0.0.1:0')
+        log = (emu.rundir(a.name) / 'emu.log').read_text(errors='replace')
+        port = int(re.search(r'USB/IP listening on 127\.0\.0\.1:(\d+)', log)[1])
+        phone.wait(0, 'fw89_main: ui 0')
+        connector = 'qom-set /machine/peripheral/IO_CONNECTOR accessory '
+        emu.monitor(a.name, connector + 'usb-cable')
+        host = Host(port)
+        try:
+            internal = int(card is not None)
+            assert host.max_lun == internal
+            if card:
+                write_file(host, 0, b'SDCARD')
+            write_file(host, internal, b'data')
+        finally:
+            host.sock.close()
+        emu.monitor(a.name, connector + 'data-cable')
+        phone.wait(0, 'usb: detached')
+        for path in (('/card', '/data') if card else ('/data',)):
+            files = {k.lower(): v for k, v in phone.ls(path).items()}
+            assert files.get('usbtest.txt') == 15, (path, files)
+        # A second cable insertion must start a new session. Unplug while
+        # the FAT changes are still buffered, without a SCSI cache flush.
+        pos = len(phone.serial())
+        emu.monitor(a.name, connector + 'usb-cable')
+        host = Host(port)
+        try:
+            write_file(host, internal, b'data', eject=False)
+            emu.monitor(a.name, connector + 'data-cable')
+        finally:
+            host.sock.close()
+        phone.wait(pos, 'usb: detached')
+        files = {k.lower(): v for k, v in phone.ls('/data').items()}
+        assert files.get('unplug.txt') == 15 and files.get('usbtest.txt') == 15
+        print('usb: reconnect and unplug without eject passed')
+    finally:
+        emu.stop(a.name, quiet=True)
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--board', required=True)
+    parser.add_argument('--name', required=True)
+    parser.add_argument('--no-build', action='store_true')
+    a = parser.parse_args()
+    if not a.no_build:
+        subprocess.run(FW89 + ['build', '--board', a.board, '--debug'], check=True)
+    out = ROOT / 'build' / f'{a.board}-debug'
+    fmap = out / 'gen/flashmap.json'
+    with tempfile.TemporaryDirectory(prefix=a.name, dir=ROOT / 'build') as work:
+        flash = Path(work) / 'flash.bin'
+        card = None
+        if a.board != 's68':
+            card = Path(work) / 'card.img'
+            subprocess.run(['mkfs.fat', '-F', '16', '-C', card, '16384'], check=True)
+        subprocess.run([FW89IMG, 'build-flash', '--flashmap', fmap, '--base',
+                        os.environ['FW89_FULLFLASH_' + a.board.upper()],
+                        '--image', out / f'fw89-{a.board}.img', '--out', flash,
+                        *data_image.args(a.board, fmap)], check=True)
+        run(a, flash, card)
+    print(f'PASS {a.board}: USB storage')
+
+
+if __name__ == '__main__':
+    main()
