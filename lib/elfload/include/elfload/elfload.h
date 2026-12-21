@@ -110,6 +110,9 @@ struct elfload {
  * the file must stay in place while the struct is used. */
 int elfload_parse(struct elfload *m, const void *elf, size_t len);
 
+/* Exact structure name in the manifest's comma-separated abi value, or -1. */
+long elfload_abi_version(const char *abi, const char *name);
+
 /* The value of manifest record KEY (the INDEXth of that key, from 0), NUL-terminated in the file;
  * NULL if there is none. */
 const char *elfload_manifest(const struct elfload *m, const char *key, unsigned index);

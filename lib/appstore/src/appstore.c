@@ -1049,9 +1049,7 @@ static int rewrite(struct appstore *s, unsigned i, uint32_t avoid_from, uint32_t
 				continue;
 			/* The module's manifest lists the versions it was built with. */
 			const char *abi = appstore_manifest(m, "abi", 0);
-			const char *at_name = abi ? strstr(abi, s->e.abi[bit].name) : NULL;
-			long v = at_name ? strtol(strchr(at_name, ':') ? strchr(at_name, ':') + 1 : "-1", NULL, 10)
-			                 : -1;
+			long v = elfload_abi_version(abi, s->e.abi[bit].name);
 			if (v < s->e.abi[bit].min || v > s->e.abi[bit].version) {
 				m->state = APPSTORE_REBUILD;
 				m->broken = true;

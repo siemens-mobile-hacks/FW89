@@ -294,8 +294,7 @@ int elfload_requires(struct elfload *m, const char *(*version_of)(void *ctx, con
 }
 
 /* The version of structure NAME the module was built with, -1 if its manifest doesn't list it. */
-static long abi_version(const struct elfload *m, const char *name) {
-	const char *abi = elfload_manifest(m, "abi", 0);
+long elfload_abi_version(const char *abi, const char *name) {
 	size_t n = strlen(name);
 	for (const char *p = abi; p && *p;) {
 		const char *colon = strchr(p, ':');
@@ -336,7 +335,7 @@ static int resolve_imports(struct state *st) {
 			if (b >= l->abi_count)
 				return fail(m, -EPROTO, "%s: unknown structure %u", name, b);
 			const struct elfload_abi *a = &l->abi[b];
-			long v = abi_version(m, a->name);
+			long v = elfload_abi_version(elfload_manifest(m, "abi", 0), a->name);
 			if (v < a->min || v > a->version)
 				return fail(m, -EPROTO, "%s: built with struct %s v%ld, firmware takes v%u-%u",
 				        name, a->name, v, a->min, a->version);
