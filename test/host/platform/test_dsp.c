@@ -640,6 +640,11 @@ static void test_hang_latches(void) {
 	before = fake.signals;
 	CHECK(dsp_sbc_analyze(pcm, bands));
 	CHECK(fake.signals - before > hot);
+	struct dsp_sbc_stats stats;
+	dsp_sbc_get_stats(&stats);
+	CHECK_INT(stats.frames, 3);
+	CHECK_INT(stats.errors, 0);
+	CHECK_INT(stats.fallback, 0);
 	CHECK_INT(dsp_fir_upsample(taps, 2, in, 4, out, 1), 4);
 	fake.answers = false;
 	CHECK_INT(dsp_fir_upsample(taps, 2, in, 4, out, 1), 0); /* FIR disabled after -110 */

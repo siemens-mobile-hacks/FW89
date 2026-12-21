@@ -39,6 +39,7 @@ static struct {
  * The codec lock serializes both loaders and all users of the staging area. */
 static bool sbc_loaded, sbc_failed;
 static uint32_t sbc_epoch;
+static struct dsp_sbc_stats sbc_stats;
 
 _Static_assert(FW89_DSP_SBC_ANALYSIS_END <= 0x1eb1 && FW89_DSP_SBC_CODE >= 0x1e5c,
         "SBC between AAC and the synthesis worker");
@@ -192,6 +193,7 @@ static int prepare_sbc(uint32_t epoch) {
 bool dsp_sbc_analyze(const int16_t *pcm, int16_t *bands) {
 	if (!dsp_codecs_ready())
 		return false;
+	uint64_t start = hal_time_us();
 	hal_mutex_lock(&dsp_codec_lock);
 	dsp_codecs_sync();
 	bool claimed;
@@ -217,12 +219,31 @@ bool dsp_sbc_analyze(const int16_t *pcm, int16_t *bands) {
 		}
 		if (ret < 0 && ret != -ENOTSUP && ret != -EBUSY) {
 			sbc_failed = true;
+			sbc_stats.errors++;
 			hal_log(HAL_LOG_WARN, "dsp: SBC disabled after error %d", ret);
 		}
 		dsp_power_release();
 	}
+	if (ret)
+		sbc_stats.fallback++;
+	else
+		sbc_stats.frames++;
+	uint32_t elapsed = hal_time_us() - start;
+	sbc_stats.elapsed_us += elapsed;
+	if (elapsed > sbc_stats.max_us)
+		sbc_stats.max_us = elapsed;
 	hal_mutex_unlock(&dsp_codec_lock);
 	return !ret;
+}
+
+void dsp_sbc_get_stats(struct dsp_sbc_stats *out) {
+	if (!dsp_codecs_ready()) {
+		memset(out, 0, sizeof(*out));
+		return;
+	}
+	hal_mutex_lock(&dsp_codec_lock);
+	*out = sbc_stats;
+	hal_mutex_unlock(&dsp_codec_lock);
 }
 
 void dsp_fir_get_stats(struct dsp_fir_stats *out) {

@@ -372,7 +372,7 @@ def listen(phone, pc, codec, seconds, rate=44100, music=False, camera=False):
     offset = phone.size()
     if music:
         # Exercise the foreground player's progress updates too. The test card
-        # has just one visible entry at its root, concert.mp3.
+        # has just one visible music file at its root.
         for key in ('end', 'center', '0', 'down', 'center'):
             if err := phone.key(key):
                 raise RuntimeError(err)
@@ -473,6 +473,13 @@ def check_playback(phone, codec, seconds, rate, music, camera, opened, offset, d
                          stdout=subprocess.PIPE, check=True).stdout
     if codec == 'sbc':
         assert len(pcm) == timestamp * 2 and seq < timestamp // 128
+        start = phone.size()
+        assert emu_ok('serial', phone.name, '--send', 'fw89 dsp-info\r',
+                      '--expect', 'dsp-info: sbc ', '--timeout', 15)
+        stats = phone.wait(re.compile(rb'dsp-info: sbc frames=(\d+) fallback=(\d+) errors=(\d+) '
+                                      rb'elapsed_us=(\d+) max_us=(\d+)\r?\n'), start)
+        assert stats and int(stats[1]) > 0 and int(stats[3]) == 0, stats
+        print(stats[0].decode().strip())
     assert len(pcm) >= seconds * rate * 2
     if music:
         for sec in range(1, seconds):
@@ -495,7 +502,7 @@ def check_playback(phone, codec, seconds, rate, music, camera, opened, offset, d
             beat = re.search(rb'wdt: ' + client + rb' longest (\d+) of (\d+)', watchdog)
             assert beat and int(beat[1]) < 2000, beat
             print(beat[0].decode())
-        print(f'PASS {codec} A2DP {seq} packets of MP3 playback, camera={camera}')
+        print(f'PASS {codec} A2DP {seq} packets of music playback, camera={camera}')
         return
     # Skip codec priming, then check every quarter second for missing audio.
     window = rate // 4
@@ -1101,7 +1108,7 @@ def main():
     parser.add_argument('--network', choices=['local', 'reverse'])
     parser.add_argument('--audio', choices=['sbc', 'aac', 'headphones-sbc', 'headphones-aac'])
     parser.add_argument('--sustained', action='store_true', help='check a minute of A2DP audio')
-    parser.add_argument('--music-card', type=Path, help='headphones: card image containing /concert.mp3')
+    parser.add_argument('--music-card', type=Path, help='headphones: card image with one music file at root')
     parser.add_argument('--arm', action='store_true', help='exercise MP3 playback with the DSP decoders off')
     parser.add_argument('--cpu-max', type=int, choices=[52, 104, 208],
                         help='cap the phone clock in MHz during MP3 playback')

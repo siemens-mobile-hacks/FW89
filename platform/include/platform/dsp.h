@@ -375,3 +375,10 @@ struct dsp_fir_stats {
 unsigned dsp_fir_upsample(const int16_t *taps, unsigned phases, const int16_t *in,
         unsigned count, int16_t *out, unsigned stride);
 void dsp_fir_get_stats(struct dsp_fir_stats *out);
+
+/* End-to-end analysis latency, including waiting for decoder jobs. */
+struct dsp_sbc_stats {
+	uint32_t frames, fallback, errors, max_us;
+	uint64_t elapsed_us;
+};
+void dsp_sbc_get_stats(struct dsp_sbc_stats *out);

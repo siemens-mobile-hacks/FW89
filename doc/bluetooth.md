@@ -426,7 +426,11 @@ can still contain packets that arrived too late for live playback.
 
 The virtual endpoints do not exercise native desktop clients or a real radio. Check those separately before relying on interoperability.
 
-Use a card image with `/concert.mp3` as the only visible root entry.
+Use a card image with one visible root entry, for example `/concert.mp3`,
+`/concert.m4a` or `/concert.flac`. For SBC the test also checks that
+`fw89 dsp-info` reports offloaded frames and no DSP command errors.
+The SBC elapsed and maximum times include contention and transfers.
+They measure latency, not ARM CPU use.
 Use at least 65 seconds of stereo music without silent passages. The
 emulator copies the image. The test opens the file from Files, checks
 that Music shows Now Playing, then verifies playback position, decoded
