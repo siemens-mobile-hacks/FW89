@@ -320,6 +320,9 @@ static int copy_file(fop *op, const char *from, const char *to, const struct sta
 		test_pause(op);
 	}
 	close(in);
+	/* A cross-volume move will unlink the source after this copy. */
+	if (!err && op->kind == FOP_MOVE && fsync(out) < 0)
+		err = -errno;
 	if (close(out) != 0 && !err)
 		err = -errno;
 	return err;

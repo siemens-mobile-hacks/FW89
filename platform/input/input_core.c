@@ -164,7 +164,10 @@ void input_core_tick(struct input_core *c, uint64_t now_us) {
 		} else {
 			if (next->repeats < UINT8_MAX)
 				next->repeats++;
-			next->next_repeat_us += MS(c->timing.repeat_interval_ms);
+			/* Catch up short scheduling delays, but never flood the queue
+			 * after a stalled reader or crowd out long presses and releases. */
+			uint64_t interval = MS(c->timing.repeat_interval_ms);
+			next->next_repeat_us = now_us - due >= 3 * interval ? now_us + interval : due + interval;
 			push(c, INPUT_REPEAT, next->key, next->repeats, due);
 		}
 	}

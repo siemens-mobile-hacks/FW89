@@ -182,7 +182,11 @@ static const struct file_operations g_keys_fops = {
 };
 
 static void deliver(const struct input_event *ev) {
-#ifdef CONFIG_PMB887X_SGOLD_DIAG
+#ifdef CONFIG_PMB887X_SGOLD_FULL
+	/* Synchronize the release-only test interface without recording typed digits. */
+	if (ev->type == INPUT_RELEASE)
+		syslog(LOG_INFO, "sgold: key release\n");
+#elif defined(CONFIG_PMB887X_SGOLD_DIAG)
 	syslog(LOG_INFO, "sgold: %s %s\n", input_key_name(ev->key), input_type_name(ev->type));
 #endif
 	nxmutex_lock(&g_lock);

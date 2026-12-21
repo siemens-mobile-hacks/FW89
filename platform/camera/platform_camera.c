@@ -96,6 +96,9 @@ static void mode_geometry(unsigned mode, struct siecamera_geometry *g) {
 
 /* Captures into a DMA buffer of its own (freed by release), or preview's. */
 static int capture(const struct siecamera_geometry *g, uint8_t **frame, bool skip) {
+	/* Only the buffer in use when the CIF stalled may still be written. */
+	if (camera->stalled)
+		return -ETIMEDOUT;
 	size_t size = siecamera_frame_bytes(g);
 	uint8_t *buf = *frame;
 	if (!buf)
