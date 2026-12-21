@@ -43,6 +43,15 @@ int main(void) {
 	assert(!fw89_t9_delete(NULL));
 	assert(!fw89_t9_add("home"));
 	check(false, false);
+	struct t9_dictionary damaged = t9en_v1;
+	*pins[0]->addrs = &damaged;
+	damaged.width[2] = 32;
+	pins[0]->changed(true);
+	check(false, false);
+	damaged = t9en_v1;
+	damaged.alphabet[0] = 0xffff;
+	pins[0]->changed(true);
+	check(false, false);
 	install(false);
 	check(true, false);
 	install(true);
