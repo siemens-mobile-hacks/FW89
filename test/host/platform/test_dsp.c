@@ -301,6 +301,12 @@ void hal_mutex_destroy(hal_mutex_t *m) {
 void hal_mutex_lock(hal_mutex_t *m) {
 	(void)m;
 }
+static bool codec_busy;
+bool hal_mutex_timedlock(hal_mutex_t *m, uint32_t timeout_ms) {
+	(void)m;
+	CHECK_INT(timeout_ms, 0);
+	return !codec_busy;
+}
 void hal_mutex_unlock(hal_mutex_t *m) {
 	(void)m;
 }
@@ -626,25 +632,38 @@ static void test_hang_irq(void) {
 static void test_hang_latches(void) {
 	static int16_t taps[64 * 2], in[64 + 4], out[8];
 	static int16_t pcm[400], bands[256];
+	unsigned cookie = 0;
 
 	if (!dsp_codecs_ready())
 		return;
 	/* Both kernels use command 57. A hot call skips loading, but a
 	 * switch in either direction must replace the previous kernel. */
-	CHECK(dsp_sbc_analyze(pcm, bands));
+	CHECK(dsp_sbc_analyze(pcm, bands, &cookie));
 	unsigned before = fake.signals;
-	CHECK(dsp_sbc_analyze(pcm, bands));
+	CHECK(dsp_sbc_analyze(pcm, bands, &cookie));
 	unsigned hot = fake.signals - before;
 	CHECK(hot > 0);
 	CHECK_INT(dsp_fir_upsample(taps, 2, in, 4, out, 1), 4);
 	before = fake.signals;
-	CHECK(dsp_sbc_analyze(pcm, bands));
+	CHECK(dsp_sbc_analyze(pcm, bands, &cookie));
 	CHECK(fake.signals - before > hot);
 	struct dsp_sbc_stats stats;
 	dsp_sbc_get_stats(&stats);
 	CHECK_INT(stats.frames, 3);
+	CHECK_INT(stats.reused, 1); /* FIR replaced the second frame's tail */
 	CHECK_INT(stats.errors, 0);
 	CHECK_INT(stats.fallback, 0);
+	codec_busy = true;
+	before = fake.signals;
+	CHECK(!dsp_sbc_analyze(pcm, bands, &cookie));
+	CHECK_INT(cookie, 0);
+	CHECK_INT(fake.signals, before);
+	codec_busy = false;
+	CHECK(dsp_sbc_analyze(pcm, bands, &cookie));
+	dsp_sbc_get_stats(&stats);
+	CHECK_INT(stats.busy, 1);
+	CHECK_INT(stats.fallback, 1);
+	CHECK_INT(stats.reused, 1); /* The first job after fallback must reseed. */
 	CHECK_INT(dsp_fir_upsample(taps, 2, in, 4, out, 1), 4);
 	fake.answers = false;
 	CHECK_INT(dsp_fir_upsample(taps, 2, in, 4, out, 1), 0); /* FIR disabled after -110 */
@@ -658,7 +677,7 @@ static void test_hang_latches(void) {
 		dsp_command(DSP_PIPE_CONFIG, 33, read_word, 3);
 	CHECK_INT(dsp_command(DSP_PIPE_CONFIG, 33, read_word, 3), 0);
 	CHECK_INT(dsp_fir_upsample(taps, 2, in, 4, out, 1), 4);
-	CHECK(dsp_sbc_analyze(pcm, bands));
+	CHECK(dsp_sbc_analyze(pcm, bands, &cookie));
 	CHECK(dsp_flac_available() == flac);
 }
 

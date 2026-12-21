@@ -8,10 +8,19 @@
 .equ OFFSET F400
 .equ WINDOW F410
 .equ MATRIX F460
+.equ HISTORY F4A0
 .equ Y D510
 .equ TOMCU DE10
 segment p {CODE}
 analysis:
+	// First half restores the preceding tail. Second half saves the
+	// new tail before the in-place transform reaches its last block.
+	mov [r0++] r1
+	mov [r0++] r4
+	bkrep 0x0047u8 0x0000${copy_end}
+	mov [r1++] a0l
+copy_end:
+	mov a0l [r4++]
 	push cfgi
 	mov [r0] r0
 	mov r0 r3

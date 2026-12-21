@@ -22,13 +22,16 @@ static int run(TeakraContext *t, const uint16_t *program, const int16_t *input, 
 		program += 3 + program[2];
 	}
 	for (unsigned i = 0; i < HISTORY + SAMPLES; i++)
-		Teakra_DataWrite(t, INPUT + i, input[i], true);
+		Teakra_DataWrite(t, i < HISTORY ? 0xf4a0 + i : INPUT + i, input[i], true);
 	Teakra_DataWrite(t, DONE, 0, true);
 	int steps = 0;
 	while (!Teakra_DataRead(t, DONE, true) && steps < 20000) {
 		Teakra_Run(t, 10);
 		steps += 10;
 	}
+	for (unsigned i = 0; i < HISTORY; i++)
+		if ((int16_t)Teakra_DataRead(t, 0xf4a0 + i, true) != input[SAMPLES + i])
+			return -1;
 	if (steps >= 20000)
 		return -1;
 	for (unsigned i = 0; i < SAMPLES; i++)
@@ -39,7 +42,8 @@ static int run(TeakraContext *t, const uint16_t *program, const int16_t *input, 
 static int16_t alignas(sizeof(int)) bands[2][SBC_MAX_SAMPLES];
 static bool use_dsp;
 
-bool dsp_sbc_analyze(const int16_t *pcm, int16_t *out) {
+bool dsp_sbc_analyze(const int16_t *pcm, int16_t *out, unsigned *cookie) {
+	(void)cookie;
 	(void)pcm;
 	if (use_dsp)
 		memcpy(out, bands, sizeof(bands));

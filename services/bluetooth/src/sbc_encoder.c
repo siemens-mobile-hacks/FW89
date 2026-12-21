@@ -20,7 +20,7 @@ int bt_sbc_encode(struct bt_sbc *s, const int16_t *pcm, const struct sbc_frame *
 			x[72 + i] = pcm[2 * i + c];
 	}
 	int16_t alignas(sizeof(int)) bands[2][SBC_MAX_SAMPLES];
-	if (!dsp_sbc_analyze(s->pcm, bands[0])) {
+	if (!dsp_sbc_analyze(s->pcm, bands[0], &s->cookie)) {
 		if (s->dsp) {
 			/* Reconstruct the nine preceding blocks, including the delayed
 			 * half of the final window, only on a route transition. */

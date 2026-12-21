@@ -361,13 +361,14 @@ bool dsp_aac_available(void);
 int dsp_aac_frame(uint16_t *job, size_t words, int16_t *pcm, size_t samples, unsigned *cookie);
 void dsp_aac_get_stats(struct dsp_synth_stats *out, bool reset);
 
+/* Two planar channels of 72 history + 128 current PCM words each.
+ * Initialize cookie to zero for a new stream or discontinuity.
+ * Returns false for ARM fallback. Output is two planes of 128 subbands. */
+bool dsp_sbc_analyze(const int16_t *pcm, int16_t *bands, unsigned *cookie);
+
 /* Per-channel upsampling, 2..6 phases of 64 taps. in includes 63 samples
  * of history before count new samples. Return the input count completed,
  * so the caller can resume on the ARM at the next whole phase group. */
-/* Two planar channels of 72 history + 128 current PCM words each.
- * Returns false for ARM fallback. Output is two planes of 128 subbands. */
-bool dsp_sbc_analyze(const int16_t *pcm, int16_t *bands);
-
 struct dsp_fir_stats {
 	uint32_t samples, fallback, errors, slices;
 	uint64_t busy_us;
@@ -376,9 +377,9 @@ unsigned dsp_fir_upsample(const int16_t *taps, unsigned phases, const int16_t *i
         unsigned count, int16_t *out, unsigned stride);
 void dsp_fir_get_stats(struct dsp_fir_stats *out);
 
-/* End-to-end analysis latency, including waiting for decoder jobs. */
+/* Elapsed time for admitted jobs. Busy counts immediate ARM fallbacks. */
 struct dsp_sbc_stats {
-	uint32_t frames, fallback, errors, max_us;
+	uint32_t frames, fallback, errors, max_us, reused, busy;
 	uint64_t elapsed_us;
 };
 void dsp_sbc_get_stats(struct dsp_sbc_stats *out);

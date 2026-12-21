@@ -477,8 +477,9 @@ def check_playback(phone, codec, seconds, rate, music, camera, opened, offset, d
         assert emu_ok('serial', phone.name, '--send', 'fw89 dsp-info\r',
                       '--expect', 'dsp-info: sbc ', '--timeout', 15)
         stats = phone.wait(re.compile(rb'dsp-info: sbc frames=(\d+) fallback=(\d+) errors=(\d+) '
-                                      rb'elapsed_us=(\d+) max_us=(\d+)\r?\n'), start)
-        assert stats and int(stats[1]) > 0 and int(stats[3]) == 0, stats
+                                      rb'elapsed_us=(\d+) max_us=(\d+) reused=(\d+) busy=(\d+)\r?\n'), start)
+        assert stats and 0 < int(stats[6]) < int(stats[1]) and int(stats[3]) == 0, stats
+        assert int(stats[7]) <= int(stats[2]), stats
         print(stats[0].decode().strip())
     assert len(pcm) >= seconds * rate * 2
     if music:

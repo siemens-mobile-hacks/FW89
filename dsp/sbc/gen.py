@@ -49,7 +49,7 @@ def main():
         print(error, file=sys.stderr)
         return 77 if args.check and 'not found' in str(error) else 1
     records.append(dspstream.Record(1, names['OFFSET'], [v & 65535 for v in taps()]))
-    symbols = {k: names[k] for k in ('CODE', 'analysis_end', 'SHARED', 'OFFSET', 'Y')}
+    symbols = {k: names[k] for k in ('CODE', 'analysis_end', 'SHARED', 'OFFSET', 'Y', 'HISTORY')}
     text = dspstream.header('fw89_dsp_sbc', records, symbols)
     target = ROOT / 'platform/dsp/dsp_sbc_code.h'
     if args.check:

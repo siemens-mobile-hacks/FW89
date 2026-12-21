@@ -328,9 +328,11 @@ int dsp_info_cmd(int argc, char *argv[]) {
 	        (unsigned long)fir.slices, (unsigned long long)fir.busy_us);
 	struct dsp_sbc_stats sbc;
 	dsp_sbc_get_stats(&sbc);
-	printf("dsp-info: sbc frames=%lu fallback=%lu errors=%lu elapsed_us=%llu max_us=%lu\n",
+	printf("dsp-info: sbc frames=%lu fallback=%lu errors=%lu elapsed_us=%llu max_us=%lu "
+	       "reused=%lu busy=%lu\n",
 	        (unsigned long)sbc.frames, (unsigned long)sbc.fallback, (unsigned long)sbc.errors,
-	        (unsigned long long)sbc.elapsed_us, (unsigned long)sbc.max_us);
+	        (unsigned long long)sbc.elapsed_us, (unsigned long)sbc.max_us,
+	        (unsigned long)sbc.reused, (unsigned long)sbc.busy);
 	struct dsp_synth_stats ms;
 	dsp_mp3_get_stats(&ms, false);
 	printf("dsp-info: mp3 granules=%lu fallback=%lu errors=%lu slices=%lu busy_us=%llu "

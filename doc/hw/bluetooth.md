@@ -132,9 +132,14 @@ through shared memory.
 The eight-band SBC analysis filter runs on the DSP when available. Each
 channel has 72 history samples and 128 new samples. Four eight-block
 jobs overwrite the consumed input with 256 subband values in total.
+Each channel saves its last 72 samples in DSP memory at D:F4A0 or
+D:F4E8. A consecutive frame uploads only 256 new words instead of 400.
+The ARM keeps a matching history for recovery. A new stream, DSP reset,
+FIR load, XRAM epoch change or ARM frame forces a full upload.
 Command 57 and its coefficients are shared with the FIR resampler under
 the codec lock. The ARM handles joint stereo, bit allocation, packing
-and CRC. If the DSP is busy or fails, the first ARM frame rebuilds its
+and CRC. The Bluetooth worker tries the lock without waiting so decoder
+jobs cannot hold up controller traffic. On fallback the first ARM frame rebuilds its
 filter state from the history. The Teakra test compares subbands and
 complete frames across those transitions. The disconnect log counts
 frames by processor.

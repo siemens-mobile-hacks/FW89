@@ -429,8 +429,10 @@ The virtual endpoints do not exercise native desktop clients or a real radio. Ch
 Use a card image with one visible root entry, for example `/concert.mp3`,
 `/concert.m4a` or `/concert.flac`. For SBC the test also checks that
 `fw89 dsp-info` reports offloaded frames and no DSP command errors.
-The SBC elapsed and maximum times include contention and transfers.
-They measure latency, not ARM CPU use.
+The SBC elapsed and maximum times include transfers for admitted jobs.
+`busy` counts frames diverted to ARM because another job held the lock.
+`reused` counts frames that used the DSP's saved filter history. Use
+these times to assess latency. ARM CPU usage needs a separate measurement.
 Use at least 65 seconds of stereo music without silent passages. The
 emulator copies the image. The test opens the file from Files, checks
 that Music shows Now Playing, then verifies playback position, decoded
