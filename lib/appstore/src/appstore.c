@@ -1212,10 +1212,22 @@ static int say(char *why, size_t len, int err, const char *fmt, ...) {
 	return err;
 }
 
-static void retire_superseded(struct appstore *s, int fresh) {
-	for (unsigned i = 0; i < s->n; i++)
-		if ((int)i != fresh && s->live[i] && same_identity(&s->rec[i], &s->rec[fresh]))
-			retire(s, i);
+static int retire_superseded(struct appstore *s, int fresh) {
+	for (unsigned i = 0; i < s->n; i++) {
+		if ((int)i == fresh || !s->live[i] || !same_identity(&s->rec[i], &s->rec[fresh]))
+			continue;
+		int ret = retire(s, i);
+		if (ret) {
+			/* A program error can be reported after the dead word changed.
+			 * Roll back only if the old record is still intact. */
+			if (dead(s, s->rec[i].addr))
+				s->live[i] = 0;
+			else
+				retire(s, fresh);
+			return ret;
+		}
+	}
+	return 0;
 }
 
 int appstore_install(struct appstore *s, const void *elf, size_t len, const char *bundle,
@@ -1461,8 +1473,12 @@ int appstore_install(struct appstore *s, const void *elf, size_t len, const char
 		ret = say(why, why_len, fresh, "%s", s->error);
 		goto out;
 	}
-	retire_superseded(s, fresh);
+	ret = retire_superseded(s, fresh);
 	compute_states(s);
+	if (ret) {
+		ret = say(why, why_len, ret, "%s", s->error);
+		goto out;
+	}
 	/* Modules waiting for this one, and users of the copy it replaced. */
 	appstore_relink(s);
 	const struct appstore_module *now = appstore_find(s, name);
@@ -1539,7 +1555,9 @@ int appstore_install_resources(struct appstore *s, const char *bundle, unsigned 
 	int fresh = add_record(s, addr);
 	if (fresh < 0)
 		return say(why, why_len, fresh, "%s", s->error);
-	retire_superseded(s, fresh);
+	ret = retire_superseded(s, fresh);
+	if (ret)
+		return say(why, why_len, ret, "%s", s->error);
 	return say(why, why_len, 0, "%s's files installed", bundle);
 }
 
@@ -1584,12 +1602,12 @@ static int remove_record(struct appstore *s, unsigned i) {
 	int t = add_record(s, addr);
 	if (t < 0)
 		return t;
-	for (unsigned j = 0; j < s->n; j++)
-		if ((int)j != t && s->live[j] && same_identity(&s->rec[j], &s->rec[t]))
-			retire(s, j);
+	ret = retire_superseded(s, t);
+	if (!s->live[t])
+		return ret;
 	s->live[t] = 0;
 	s->tomb[t] = 1;
-	return 0;
+	return ret;
 }
 
 static bool used_by_others(struct appstore *s, const struct appstore_module *lib,
