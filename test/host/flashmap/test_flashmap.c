@@ -407,7 +407,10 @@ static void test_freeze(void) {
 	unsigned erases = fake_erases, programs = fake_programs;
 	const uint16_t word = 0x1234;
 
+	CHECK(flashmap_apps_hold(true), "apps block before the freeze");
+	CHECK(flashmap_apps_hold(false), "release the apps block");
 	CHECK(flashmap_freeze(1000) >= 0, "freeze");
+	CHECK(!flashmap_apps_hold(true), "apps block after the freeze");
 	CHECK(flashmap_erase(0) == FLASHMAP_ERR_REFUSED, "erase after the freeze");
 	CHECK(flashmap_program(0, &word, 2) == FLASHMAP_ERR_REFUSED, "program after the freeze");
 	CHECK(fake_erases == erases && fake_programs == programs, "the chip untouched");

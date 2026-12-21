@@ -449,6 +449,18 @@ static int each_block(uint32_t addr, uint32_t len, const uint8_t *src, bool eras
 	return err;
 }
 
+bool flashmap_apps_hold(bool on) {
+	if (!g_op_lock_ready)
+		return false;
+	if (on) {
+		hal_mutex_lock(&g_op_lock);
+		if (!g_frozen)
+			return true;
+	}
+	hal_mutex_unlock(&g_op_lock);
+	return !on;
+}
+
 int flashmap_freeze(uint32_t timeout_ms) {
 	if (!g_op_lock_ready) {
 		g_frozen = true;
