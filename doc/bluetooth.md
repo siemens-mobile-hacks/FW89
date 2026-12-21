@@ -13,6 +13,16 @@ See [the stock Bluetooth guide](hw/bluetooth-stock.md) for controller setup,
 power management, board differences, and the live SDP comparison. See
 [the FW89 UART driver notes](hw/bluetooth.md) for the current implementation.
 
+## Try a faster controller link
+
+With Bluetooth on and idle, open **Bluetooth → My device → UART speed**.
+The row shows the active rate. Try 1625000 first, wait for verification,
+then reconnect and transfer the same file. This changes the internal serial
+link between the phone and controller. The radio and peer can still limit
+throughput. Turning Bluetooth off and on or restarting the phone restores
+normal startup. Check the rate with `fw89 bt status` or in the controller
+ready log. Multi-request OBEX transfers log payload bytes and elapsed ms.
+
 ## Reproduce with virtual devices
 
 Use a matching EL71 backup and a BlueZ `btvirt` with private socket support
@@ -353,6 +363,7 @@ below in a separate run. Each invocation brings up its own isolated PC and radio
 | Option | Check |
 | --- | --- |
 | no option, or `--baud 3250000` | FTP browse, Data/fw89var access, Unicode filename, 32 KiB round trip, delete |
+| `--trial 1625000` | Select the rate in Settings, verify the active rate, then exercise FTP |
 | `--reconnect` | Separate SDP connection, bonded reconnect, header-first upload, abort and replace |
 | `--restart` | Check the on and off preferences across three boots of a disposable flash |
 | `--incoming` | Reject from idle, pair only, discover profiles, send from Files and accept read-only sharing on the same bond |

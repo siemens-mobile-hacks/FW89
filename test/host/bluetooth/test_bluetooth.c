@@ -26,7 +26,8 @@ static uint8_t buf[4096];
 static atomic_int online;
 static bool ssh;
 static size_t at, end;
-static unsigned baud;
+static unsigned baud, requested_baud;
+static uint8_t controller_name[248];
 static atomic_int switches, pad_class, cancelled;
 static bool scanned;
 static _Atomic unsigned scan_enable;
@@ -47,7 +48,7 @@ enum {
 };
 
 int platform_bt_set_baud(uint32_t rate) {
-	assert(at == end && baud == 115200 && rate == 921600);
+	assert(at == end && baud == 115200 && rate == requested_baud);
 	baud = rate;
 	switches++;
 	return mode == 7 ? -EIO : 0;
@@ -212,6 +213,20 @@ int platform_bt_write(const uint8_t *data, size_t size) {
 	uint8_t done[] = {1, data[1], data[2], 0, 1, 2, 3, 4, 5, 6};
 	uint8_t status[] = {0, 1, data[1], data[2]};
 	switch (data[1] | (data[2] << 8)) {
+	case 0x0c13:
+		assert(size == 4 + sizeof(controller_name));
+		memcpy(controller_name, data + 4, sizeof(controller_name));
+		event(14, done, 4);
+		break;
+	case 0x0c14: {
+		uint8_t reply[252];
+		memcpy(reply, done, 4);
+		memcpy(reply + 4, controller_name, sizeof(controller_name));
+		if (baud == 3250000)
+			reply[250] ^= 1;
+		event(14, reply, sizeof(reply));
+		break;
+	}
 	case 0x0c1e:
 		assert(size == 8 && !memcmp(data + 4, (uint8_t[]){0,4,18,0}, 4));
 		event(14, done, 4);
@@ -223,7 +238,9 @@ int platform_bt_write(const uint8_t *data, size_t size) {
 		event(14, done, 4);
 		break;
 	case 0xff36:
-		assert(size == 8 && !memcmp(data + 4, (uint8_t[]){0, 16, 14, 0}, 4));
+		assert(size == 8 && !data[7]);
+		requested_baud = data[4] | data[5] << 8 | data[6] << 16;
+		assert(requested_baud == 921600 || requested_baud == 1625000 || requested_baud == 3250000);
 		assert(baud == 115200);
 		if (mode == 8)
 			event(15, status, sizeof(status));
@@ -283,7 +300,7 @@ int platform_bt_write(const uint8_t *data, size_t size) {
 		event(5, (uint8_t[]){0,1,0,0x13}, 4);
 		break;
 	case 0x1009:
-		assert(baud == ((mode == 7 || mode == 8) ? 115200u : 921600u));
+		assert(baud == ((mode == 7 || mode == 8) ? 115200u : requested_baud));
 		event(14, done, sizeof(done));
 		break;
 	case 0x1001: {
@@ -928,8 +945,23 @@ int main(void) {
 	assert(!bluetooth_answer(id, BT_PAIR_ONLY, "0123"));
 	wait_link(FW89_BT_CONNECTED);
 	assert(!incoming_during_probe && fw89_bluetooth_profile() == BT_BROWSE);
+	assert(fw89_bluetooth_speed(1625000) == -EBUSY);
 	assert(!fw89_bluetooth_disconnect());
 	wait_link(FW89_BT_DISCONNECTED);
+	assert(fw89_bluetooth_speed(0) == 921600);
+	assert(fw89_bluetooth_speed(4000000) == -ERANGE);
+	assert(!fw89_bluetooth_speed(3250000));
+	wait_for(FW89_BT_READY);
+	assert(fw89_bluetooth_speed(0) == 921600);
+	assert(!fw89_bluetooth_speed(1625000));
+	wait_for(FW89_BT_READY);
+	assert(fw89_bluetooth_speed(0) == 1625000);
+	assert(fw89_bluetooth_bond(peer, false) == 1);
+	bluetooth_shutdown();
+	assert(!fw89_bluetooth_speed(0));
+	bluetooth_restore();
+	wait_for(FW89_BT_READY);
+	assert(fw89_bluetooth_speed(0) == 921600);
 	assert(!fw89_bluetooth_enable(false));
 	wait_for(FW89_BT_OFF);
 	unlink("test-pan.bin.enabled");

@@ -578,7 +578,7 @@ def incoming_pair(phone, keys, pc, address):
 
 
 def exercise(phone, sock, network, identity, reconnect, gamepad, audio, baud, readonly, seconds, incoming,
-             music=False, camera=False, cpu_max=None, lang='en'):
+             music=False, camera=False, cpu_max=None, lang='en', trial=None):
     if not phone.wait(re.compile(rb'fw89_main: ui 0\r?\n'), 0, 90):
         raise RuntimeError('UI failed to start')
     if b'input: END held at start' in phone.log.read_bytes():
@@ -600,6 +600,25 @@ def exercise(phone, sock, network, identity, reconnect, gamepad, audio, baud, re
     ready = phone.wait(re.compile(rb'controller ready .*bdaddr=([0-9A-F:]+)'), 0)
     assert ready
     check_screen(phone, 'on')
+    if trial:
+        keys('down', 'down', 'center')
+        assert emu_ok('shot', phone.name, phone.log.parent / 'uart.png')
+        keys('up', 'center')
+        rates = [921600, 1500000, 1625000, 2000000, 3000000, 3250000]
+        keys(*(['down'] * rates.index(trial)))
+        assert emu_ok('shot', phone.name, phone.log.parent / 'speed.png')
+        mark = phone.size()
+        keys('center')
+        assert phone.wait(re.compile(rb'benchmark baud=%d bytes=15872' % trial), mark, 15)
+        assert phone.wait(re.compile(rb'controller ready .*baud=%d' % trial), mark, 10)
+        assert emu_ok('serial', phone.name, '--send', r'fw89 bt status\r',
+                      '--expect', f'bt: baud={trial}', '--timeout', 5)
+        emu.phone_sleep(phone.name, 1)
+        assert emu_ok('shot', phone.name, phone.log.parent / 'verified.png')
+        keys('soft_right')
+        assert emu_ok('shot', phone.name, phone.log.parent / 'active-rate.png')
+        keys('soft_right', 'up', 'up')
+        print('PASS session UART trial', trial)
     pc = PC(sock, bytes.fromhex('42000001aa00'), '1234')
     if incoming:
         incoming_pair(phone, keys, pc, bytes.fromhex(ready[1].decode().replace(':', ''))[::-1])
@@ -852,6 +871,9 @@ def exercise(phone, sock, network, identity, reconnect, gamepad, audio, baud, re
     assert pc.obex(0x81)[0] == 0xa0
     for timing in re.findall(rb'bluetooth: OBEX [^\r\n]+', phone.log.read_bytes()):
         print(timing.decode())
+    for op in (b'PUT', b'GET'):
+        assert re.search(rb'bluetooth: OBEX ' + op + rb' requests=\d+ ms=\d+ bytes=32768\r?\n',
+                         phone.log.read_bytes())
     print('PASS Bluetooth FTP encrypted browse, Data/fw89var access, 32 KiB round trip and delete')
 
 
@@ -931,6 +953,7 @@ def main():
     parser.add_argument('--restart', action='store_true')
     parser.add_argument('--incoming', action='store_true')
     parser.add_argument('--lang', choices=['en', 'ru'], default='en')
+    parser.add_argument('--trial', type=int, choices=[1500000, 1625000, 2000000, 3000000, 3250000])
     parser.add_argument('--readonly', action='store_true')
     parser.add_argument('--baud', type=int)
     parser.add_argument('--board', default='el71')
@@ -993,7 +1016,7 @@ def main():
             try:
                 exercise(Phone(args.name, args.board), sock, args.network, identity, args.reconnect,
                          args.gamepad, args.audio, args.baud, args.readonly, seconds, args.incoming,
-                         bool(args.music_card), args.open_camera, args.cpu_max, args.lang)
+                         bool(args.music_card), args.open_camera, args.cpu_max, args.lang, args.trial)
             except TimeoutError:
                 emu_ok('serial', args.name, '--send', r'fw89 bt status\rfw89 bt dump\r',
                        '--expect', 'bt: usart1', '--timeout', 10)

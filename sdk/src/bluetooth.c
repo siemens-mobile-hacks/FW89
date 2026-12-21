@@ -257,3 +257,12 @@ int fw89_bluetooth_mode(const char *address, int mode) {
 	return -ENOTSUP;
 #endif
 }
+
+int fw89_bluetooth_speed(unsigned baud) {
+#ifdef FW89_SDK_BLUETOOTH
+	return bluetooth_speed(baud);
+#else
+	(void)baud;
+	return -ENOTSUP;
+#endif
+}

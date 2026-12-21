@@ -145,6 +145,13 @@ OBEX request latency and flash operations. The emulator does not establish
 electrical margins or the physical controller's supported rates. Keep 921600
 as the startup target pending sustained handset trials.
 
+The Settings trial resets the idle controller and runs the same 15,872-byte
+readback before enabling scans. A failed trial resets both ends and retries
+at 921600, then 115200 if needed. No rate override is saved. Seven EL71
+controller starts in the 2026-12-21 handset logs reported 921600. Faster
+rates have only been verified in the emulator. The 1625000 option divides
+the 3.25 MHz input by two without fractional rounding.
+
 One encrypted EL71 emulator run used 32 KiB in each direction. At 921600
 the PUT took 530 ms across 16 requests and GET took 430 ms across nine.
 At 3250000 the same request sequences took 410 ms and 220 ms respectively.

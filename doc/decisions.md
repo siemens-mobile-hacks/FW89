@@ -6029,8 +6029,10 @@ MTU can require fewer frames. Use a direct resampling table for 44.1 and
 48 kHz conversion so a sink choosing the other clock does not overload
 the decoder. See [audio](audiod.md#output-format-resampling-and-gapless).
 
-Use the stock 921600 baud target with reset fallback, and expose faster
-rates for debug measurement. Reuse the file server with restricted roots
+Use the stock 921600 baud target with reset fallback. Allow faster UART
+rates for one Bluetooth session after controller readback verification.
+This keeps an unreliable rate from surviving restart while allowing file
+and audio tests on a handset. Reuse the file server with restricted roots
 and keep the phone NAP role independent
 of routing direction. SSH is opt-in per PAN session with phone-generated
 credentials and optional key-only authentication. See [Bluetooth](bluetooth.md)

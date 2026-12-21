@@ -22,6 +22,7 @@ static const char *const links[] = {"disconnected", "connecting",    "pairing", 
 static enum bt_state show(void) {
 	struct bluetooth_status s;
 	bluetooth_status(&s);
+	printf("bt: baud=%d\n", bluetooth_speed(0));
 	if (s.link == BT_CONNECTED) {
 		struct bluetooth_details d;
 		bluetooth_details(&d);

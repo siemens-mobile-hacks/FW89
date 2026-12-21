@@ -65,7 +65,8 @@ static struct {
 	uint8_t reports[16][3], current[3];
 	unsigned head, tail;
 } pad;
-static unsigned benchmark_baud;
+enum { DEFAULT_BAUD = 921600, RESET_BAUD = 115200 };
+static unsigned benchmark_baud, active_baud, trial_baud;
 static uint32_t listen_until;
 
 #define BONDS_FILE PAN_FILE ".keys"
@@ -820,7 +821,7 @@ static int setup(unsigned baud, bool probe) {
 	pthread_mutex_unlock(&lock);
 	int rc = command(RESET, NULL, 0, &p);
 	printf("bluetooth: hci reset %d\n", rc);
-	if (!rc && baud != 115200) {
+	if (!rc && baud != RESET_BAUD) {
 		step = "baud";
 		rc = switch_baud(baud);
 	}
@@ -866,8 +867,12 @@ static int setup(unsigned baud, bool probe) {
 	printf("bluetooth: setup %d\n", rc);
 	if (rc)
 		printf("bluetooth: start failed board=%s step=%s error=%d\n", platform_board_name(), step, rc);
-	else
+	else {
+		pthread_mutex_lock(&lock);
+		active_baud = baud;
+		pthread_mutex_unlock(&lock);
 		printf("bluetooth: controller ready board=%s bdaddr=%s %s baud=%u\n", platform_board_name(), addr, ver, baud);
+	}
 	return rc;
 }
 
@@ -1102,24 +1107,39 @@ static void reconnect(void) {
 	pthread_mutex_unlock(&lock);
 }
 
+/* A failed rate switch can leave the two UARTs out of sync. Reset
+ * both ends before falling back. Trials never change the boot rate. */
+static int open_transport(unsigned baud, bool verify) {
+	int rc = platform_bt_open();
+	if (rc) {
+		printf("bluetooth: start failed board=%s step=transport error=%d\n", platform_board_name(), rc);
+		return rc;
+	}
+	return setup(baud, verify);
+}
+
+static int start_transport(unsigned trial) {
+	if (trial) {
+		int rc = open_transport(trial, true);
+		if (!rc || state() == BT_STOPPING)
+			return rc;
+		printf("bluetooth: trial baud=%u failed, restoring default\n", trial);
+		platform_bt_close();
+	}
+	int rc = open_transport(DEFAULT_BAUD, false);
+	if (rc && state() != BT_STOPPING) {
+		puts("bluetooth: retry after reset at 115200");
+		platform_bt_close();
+		rc = open_transport(RESET_BAUD, false);
+	}
+	return rc;
+}
+
 static void *worker(void *arg) {
 	(void)arg;
 	printf("bluetooth: power on\n");
 	bool gamepad = false;
-	int rc = platform_bt_open();
-	printf("bluetooth: transport open %d\n", rc);
-	if (rc)
-		printf("bluetooth: start failed board=%s step=transport error=%d\n", platform_board_name(), rc);
-	else {
-		rc = setup(benchmark_baud ? benchmark_baud : 921600, benchmark_baud != 0);
-		if (rc && !benchmark_baud && state() != BT_STOPPING) {
-			printf("bluetooth: retry after reset at 115200\n");
-			platform_bt_close();
-			rc = platform_bt_open();
-			if (!rc)
-				rc = setup(115200, false);
-		}
-	}
+	int rc = benchmark_baud ? open_transport(benchmark_baud, true) : start_transport(0);
 	while (!rc) {
 		pthread_mutex_lock(&lock);
 		if (snapshot.state != BT_STOPPING) {
@@ -1274,7 +1294,16 @@ static void *worker(void *arg) {
 		}
 		if (rc || state() == BT_STOPPING)
 			break;
-		rc = discover();
+		pthread_mutex_lock(&lock);
+		unsigned trial = trial_baud;
+		trial_baud = 0;
+		pthread_mutex_unlock(&lock);
+		if (trial) {
+			gamepad = false;
+			platform_bt_close();
+			rc = start_transport(trial);
+		} else if (state() == BT_SCANNING)
+			rc = discover();
 	}
 	if (rc && rc != -ECANCELED) {
 		printf("bluetooth: stopped with error %d\n", rc);
@@ -1287,6 +1316,7 @@ static void *worker(void *arg) {
 	}
 	platform_bt_close();
 	pthread_mutex_lock(&lock);
+	active_baud = trial_baud = 0;
 	device_count = 0;
 	paired_peer[0] = 0;
 	memset(category, 0, sizeof(category));
@@ -1406,6 +1436,26 @@ void bluetooth_restore(void) {
 
 int bluetooth_enable(bool on) {
 	return enable(on, false, 0, true);
+}
+
+int bluetooth_speed(unsigned baud) {
+	if (baud && (baud < DEFAULT_BAUD || baud > 3250000))
+		return -ERANGE;
+	pthread_mutex_lock(&lock);
+	int rc = 0;
+	if (!baud)
+		rc = snapshot.state == BT_READY || snapshot.state == BT_SCANNING ? active_baud : 0;
+	else if (!idle() || probing || benchmark_baud || next_service.pending)
+		rc = -EBUSY;
+	else if (baud != active_baud) {
+		trial_baud = baud;
+		snapshot.state = BT_STARTING;
+		snapshot.link = BT_DISCONNECTED;
+		snapshot.link_error = 0;
+		snapshot.peer[0] = 0;
+	}
+	pthread_mutex_unlock(&lock);
+	return rc;
 }
 
 int bluetooth_benchmark(unsigned baud) {
