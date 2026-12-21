@@ -244,8 +244,9 @@ static int fd_open(void *state, const struct dec_reader *rd, const struct dec_pr
 		return DEC_ERR_FORMAT;
 	off += 4;
 	bool last = false, have_info = false;
-	while (!last) {
-		if (!dec_pread(rd, h, 4, off))
+	/* Match the metadata walk limit in lib/tags. */
+	for (unsigned blocks = 0; !last; blocks++) {
+		if (blocks >= 256 || !dec_pread(rd, h, 4, off))
 			return DEC_ERR_CORRUPT;
 		last = h[0] & 0x80;
 		uint32_t blen = (uint32_t)h[1] << 16 | (uint32_t)h[2] << 8 | h[3];
