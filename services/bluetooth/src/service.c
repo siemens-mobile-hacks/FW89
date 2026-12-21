@@ -797,6 +797,58 @@ static int setup(unsigned baud, bool probe) {
 	return rc;
 }
 
+static int cancel_search(const uint8_t *addr) {
+	struct packet p;
+	int rc = command(addr ? CANCEL_NAME : CANCEL_INQUIRY, addr, addr ? 6 : 0, &p);
+	/* The controller may have finished just before our cancel. */
+	return rc == -EIO ? 0 : rc;
+}
+
+/* Called with lock held. A failed or blank reply must not erase a usable name. */
+static void save_name(const uint8_t *remote, const uint8_t *data, size_t len) {
+	char name[sizeof(devices[0].name)] = {0};
+	size_t n = 0;
+	while (n < sizeof(name) - 1 && n < len && data[n]) {
+		uint8_t c = data[n];
+		name[n++] = c < 32 || c == 127 ? ' ' : (char)c;
+	}
+	/* Back up to the start of a UTF-8 character cut by the byte limit. */
+	while (n && n < len && (data[n] & 0xc0) == 0x80)
+		n--;
+	while (n && name[n - 1] == ' ')
+		n--;
+	if (!n)
+		return;
+	memset(name + n, 0, sizeof(name) - n);
+	for (unsigned j = 0; j < device_count; j++)
+		if (!memcmp(detected[j], remote, 6))
+			memcpy(devices[j].name, name, sizeof(name));
+	struct bond *b = find_bond(remote, false);
+	if (b) {
+		struct preference p = preference(b - bonds);
+		memcpy(p.name, name, sizeof(name));
+		if (store_pref(b - bonds, &p))
+			puts("bluetooth: cannot save device name");
+	}
+}
+
+bool bt_name_missing(void) {
+	pthread_mutex_lock(&lock);
+	struct bond *b = find_bond(request.remote, false);
+	bool missing = !b || !prefs[b - bonds].name[0];
+	for (unsigned i = 0; missing && i < device_count; i++)
+		if (!memcmp(detected[i], request.remote, 6) && devices[i].name[0])
+			missing = false;
+	pthread_mutex_unlock(&lock);
+	return missing;
+}
+
+void bt_name_received(const uint8_t *name, size_t len) {
+	pthread_mutex_lock(&lock);
+	save_name(request.remote, name, len);
+	pthread_mutex_unlock(&lock);
+}
+
 static void found(struct peer *peers, const struct packet *p) {
 	/* Standard results have three repetition/reserved bytes. RSSI replaces one. */
 	unsigned stride = p->event == EXTENDED_RESULT ? 254 : 14;
@@ -833,18 +885,23 @@ static void found(struct peer *peers, const struct packet *p) {
 			address(devices[n].address, r);
 			memcpy(detected[n], r, 6);
 		}
+		/* Extended inquiry results can include a complete local name,
+		 * even in a later report for an already listed address. */
+		if (p->event == EXTENDED_RESULT && j < device_count) {
+			for (unsigned off = 14; off < stride && r[off]; off += 1u + r[off]) {
+				if (off + r[off] >= stride)
+					break;
+				if (r[off + 1] == 0x09) {
+					save_name(r, r + off + 2, r[off] - 1);
+					break;
+				}
+			}
+		}
 		pthread_mutex_unlock(&lock);
 	}
 }
 
-static int cancel_search(const uint8_t *addr) {
-	struct packet p;
-	int rc = command(addr ? CANCEL_NAME : CANCEL_INQUIRY, addr, addr ? 6 : 0, &p);
-	/* The controller may have finished just before our cancel. */
-	return rc == -EIO ? 0 : rc;
-}
-
-static int resolve(unsigned i, const struct peer *peer, uint32_t until) {
+static int resolve(const struct peer *peer, uint32_t until) {
 	uint8_t req[10];
 	memcpy(req, peer->addr, 6);
 	req[6] = peer->repetition;
@@ -868,13 +925,7 @@ static int resolve(unsigned i, const struct peer *peer, uint32_t until) {
 		if (p.data[0])
 			return 0;
 		pthread_mutex_lock(&lock);
-		char *s = devices[i].name;
-		size_t n = 0;
-		while (n < 63 && n + 7 < p.len && p.data[n + 7]) {
-			uint8_t c = p.data[n + 7];
-			s[n++] = c < 32 || c == 127 ? ' ' : (char)c;
-		}
-		s[n] = 0;
+		save_name(peer->addr, p.data + 7, p.len - 7);
 		pthread_mutex_unlock(&lock);
 		break;
 	}
@@ -915,7 +966,7 @@ static int discover(void) {
 					break;
 				if (devices[i].name[0])
 					continue;
-				rc = resolve(i, peers + i, until);
+				rc = resolve(peers + i, until);
 				if (rc)
 					break;
 			}

@@ -133,6 +133,11 @@ Open Settings → Bluetooth → Add device. Select the device, confirm pairing
 and enter digits only if asked. Recognized headphones connect automatically.
 For other devices, select a service after pairing.
 
+If a device still shows its address, FW89 tries to read its name on
+the encrypted connection and saves it with the paired device. A device
+that declines or skips the name request can still pair. Reconnecting or
+finding it in a later search can fill in the name without pairing again.
+
 | Select on FW89 | Where to start the connection |
 | --- | --- |
 | Share files → Read only or Read and write | Browse the phone from the computer's Bluetooth file browser. |

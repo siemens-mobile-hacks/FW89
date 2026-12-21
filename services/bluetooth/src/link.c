@@ -20,6 +20,7 @@ enum {
 	ACL_SIZE = 339, CREDITS = 6, NO_HANDLE = 0xffff,
 	CREATE = 0x405, DISCONNECT = 0x406, CANCEL = 0x408, REJECT = 0x40a,
 	KEY_REPLY = 0x40b, KEY_NEG = 0x40c, PIN = 0x40d, PIN_NEG = 0x40e, AUTH = 0x411, ENCRYPT = 0x413,
+	REMOTE_NAME = 0x419,
 };
 enum phase { PAGE, AUTHENTICATE, SECURE, CHANNEL, CONFIG, NETWORK, ONLINE, AUTHORIZE };
 struct channel {
@@ -34,7 +35,8 @@ struct link {
 	uint8_t control_reply[20], control_size;
 	uint8_t control_command[36], command_size;
 	unsigned attributes, push_channel;
-	bool pad_ready, wait_peer;
+	bool pad_ready, wait_peer, naming;
+	uint32_t name_deadline;
 	struct rfcomm *rf;
 	uint8_t sdp[MTU];
 	int reply;
@@ -699,6 +701,13 @@ static int event(struct link *l, uint8_t code, const uint8_t *p, size_t n) {
 		if (l->phase != AUTHENTICATE)
 			break;
 		return encrypt_link(l);
+	case 7: /* Remote Name Request Complete */
+		if (l->naming && n >= 7 && !memcmp(p + 1, req->remote, 6)) {
+			l->naming = false;
+			if (!p[0])
+				bt_name_received(p + 7, n - 7);
+		}
+		break;
 	case 8: /* Encryption Change */
 		if (n != 4 || p[0] || !p[3] || get(p + 1) != l->handle)
 			return -EACCES;
@@ -707,6 +716,15 @@ static int event(struct link *l, uint8_t code, const uint8_t *p, size_t n) {
 		if (l->phase != SECURE && !(l->phase == AUTHENTICATE && l->deferred_auth &&
 		                           req->incoming && req->bonded))
 			break;
+		/* Incoming and early-selected peers can bypass inquiry name resolution.
+		 * Use the existing ACL and let profile setup continue in parallel. */
+		if (bt_name_missing()) {
+			memcpy(r, req->remote, 6);
+			r[6] = 1;
+			l->naming = !send_cmd(REMOTE_NAME, r, 10);
+			l->name_deadline = tick() + 1500;
+			memset(r, 0, sizeof(r));
+		}
 		if (req->incoming || req->mode == BT_PAIR_ONLY) {
 			l->phase = ONLINE;
 			req->encrypted = true;
@@ -730,6 +748,10 @@ static int event(struct link *l, uint8_t code, const uint8_t *p, size_t n) {
 		put(r + 2, CID);
 		return signal_send(l, 2, 1, r, 4);
 	case 14:
+		if (n >= 4 && get(p + 1) == REMOTE_NAME) {
+			l->naming = false;
+			break;
+		}
 		if (n >= 4 && p[3] && get(p + 1) != REJECT)
 			return -EIO;
 		if (n == 10 && get(p + 1) == KEY_REPLY && l->phase == AUTHENTICATE &&
@@ -737,6 +759,11 @@ static int event(struct link *l, uint8_t code, const uint8_t *p, size_t n) {
 			return encrypt_link(l);
 		break;
 	case 15:
+		if (n >= 4 && get(p + 2) == REMOTE_NAME) {
+			if (p[0])
+				l->naming = false;
+			break;
+		}
 		if (n >= 4 && p[0] && get(p + 2) != REJECT)
 			return -EIO;
 		break;
@@ -921,10 +948,17 @@ int bt_link_run(struct bt_request *req) {
 	while (!rc && !bt_link_cancelled()) {
 		int received = read_frame(l);
 		if (received < 0) {
+			/* The key exchange already succeeded. A desktop may close
+			 * this ACL before its optional name reply arrives. */
+			if (received == -ECONNRESET && req->mode == BT_PAIR_ONLY && req->encrypted)
+				break;
 			rc = received;
 			break;
 		}
-		if ((req->mode == BT_PAIR_ONLY && req->encrypted) || ((req->mode == BT_PROFILES || req->mode == BT_PUSH) && req->served))
+		if (req->mode == BT_PAIR_ONLY && req->encrypted &&
+		    (!l->naming || (int32_t)(tick() - l->name_deadline) >= 0))
+			break;
+		if ((req->mode == BT_PROFILES || req->mode == BT_PUSH) && req->served)
 			break;
 		if (l->phase != ONLINE && (int32_t)(tick() - l->deadline) >= 0) {
 			if (l->phase == AUTHENTICATE && l->wait_peer) {

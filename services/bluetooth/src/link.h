@@ -2,6 +2,7 @@
 #pragma once
 
 #include <bluetooth/service.h>
+#include <stddef.h>
 #include <stdint.h>
 
 struct bt_request {
@@ -18,6 +19,8 @@ int bt_link_run(struct bt_request *request);
 void bt_prompt_start(void);
 bool bt_prompt_take(void);
 bool bt_link_cancelled(void);
+bool bt_name_missing(void);
+void bt_name_received(const uint8_t *name, size_t len);
 void bt_link_update(enum bt_link link, const char *ip);
 bool bt_pad_next(uint8_t report[3]);
 void bt_pad_current(uint8_t report[3]);
