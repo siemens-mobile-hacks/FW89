@@ -356,6 +356,18 @@ set_tests_properties(dsp.mp3_code_check PROPERTIES SKIP_RETURN_CODE 77)
 set(_teakra "${FW89_ROOT}/build/teakra")
 if(EXISTS "${_teakra}/cmake/src/libteakra.a" AND EXISTS "${_teakra}/src/src/teakra_c.cpp")
 	enable_language(CXX)
+	set(_sbc "${FW89_ROOT}/third_party/libsbc")
+	add_executable(test_sbc_teakra test_sbc_teakra.c "${_sbc}/src/bits.c" "${_teakra}/src/src/teakra_c.cpp")
+	set_target_properties(test_sbc_teakra PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON
+		CXX_STANDARD 17 LINKER_LANGUAGE CXX)
+	target_include_directories(test_sbc_teakra PRIVATE "${FW89_ROOT}/services/bluetooth/src"
+		"${FW89_ROOT}/platform/include" "${_teakra}/src/include" "${_sbc}/include" "${_sbc}/src")
+	target_compile_options(test_sbc_teakra PRIVATE -O2)
+	target_link_libraries(test_sbc_teakra PRIVATE "${_teakra}/cmake/src/libteakra.a")
+	add_test(NAME dsp.sbc_teakra COMMAND sh -c
+		"\"$1\" \"$2\" --check --container \"$3\" && \"$4\" \"$3\"" sh "${FW89_PYTHON}"
+		"${FW89_ROOT}/dsp/sbc/gen.py" "${CMAKE_CURRENT_BINARY_DIR}/sbc-dsp.bin"
+		$<TARGET_FILE:test_sbc_teakra>)
 	add_executable(test_mp3_teakra test_mp3_teakra.c
 		"${FW89_ROOT}/services/audiod/decoder/src/mp3_synth.c" "${_teakra}/src/src/teakra_c.cpp")
 	set_target_properties(test_mp3_teakra PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON

@@ -121,7 +121,7 @@ FW89 badc9a8b, with CLK32 enabled before reset, on the same EL71
 reached Ready, and PAN to an Android phone worked. `CGU_CON2` read 21002023
 and GPIO 61 read 0x220 (ALT1 output, CLK32).
 
-## Proposed DSP path for headset playback
+## DSP path for headset playback
 
 Today `o_direct_ready()` in `services/audiod/src/out_dsp.c` excludes Bluetooth.
 The ARM feeds stereo PCM to `bt_audio_write()` and `avdtp_packet()` encodes
@@ -129,9 +129,19 @@ it on the Bluetooth worker. The existing MP3 and AAC-LC direct jobs already
 produce DSP-resident PCM. FLAC's `run()` in `platform/dsp` reads PCM back
 through shared memory.
 
-1. Measure the SBC analysis filter against the rest of the encoder. Model
-   a fixed-point DSP version and compare its subband samples and encoded
-   frames with the ARM reference. Measure execution time including transfers.
+The eight-band SBC analysis filter runs on the DSP when available. Each
+channel has 72 history samples and 128 new samples. Four eight-block
+jobs overwrite the consumed input with 256 subband values in total.
+Command 57 and its coefficients are shared with the FIR resampler under
+the codec lock. The ARM handles joint stereo, bit allocation, packing
+and CRC. If the DSP is busy or fails, the first ARM frame rebuilds its
+filter state from the history. The Teakra test compares subbands and
+complete frames across those transitions. The disconnect log counts
+frames by processor.
+
+Remaining work for a direct path:
+
+1. Measure execution time including transfers on the phone.
 2. Fit SBC alongside the active synthesis overlay, preserving decoder history
    and the SBC filter state. Initially require matching sample rates, stereo
    and flat EQ. Accumulate 128 stereo sample pairs per SBC frame across

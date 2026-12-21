@@ -4,7 +4,7 @@
 #include "audio.h"
 #include "link.h"
 #include <audiod/aacenc.h>
-#include <sbc.h>
+#include "sbc_encoder.h"
 #include <errno.h>
 #include <pthread.h>
 #include <stdio.h>
@@ -22,7 +22,7 @@ struct stream {
 	unsigned head, tail, rate, endpoint, seq, timestamp;
 	bool open, playing;
 	struct sbc_frame frame;
-	sbc_t sbc;
+	struct bt_sbc sbc;
 	struct aacenc *aac;
 	uint8_t raw[1536], latm[1552];
 	size_t offset, length;
@@ -90,6 +90,8 @@ void avdtp_reset(void) {
 	stream = NULL;
 	pthread_mutex_unlock(&mu);
 	if (s) {
+		if (s->sbc.offloaded || s->sbc.fallback)
+			printf("bluetooth: SBC frames DSP=%u ARM=%u\n", s->sbc.offloaded, s->sbc.fallback);
 		aacenc_close(s->aac);
 		free(s);
 	}
@@ -121,7 +123,7 @@ static bool configure(unsigned id, const uint8_t *cfg, size_t n) {
 		 * buffer. Respect sinks requiring a higher minimum. */
 		if (cfg[9] > 47)
 			s->frame.bitpool = cfg[8] > 47 ? cfg[8] : 47;
-		sbc_reset(&s->sbc);
+		sbc_reset(&s->sbc.arm);
 	} else {
 		unsigned bitrate = (cfg[9] << 16) | (cfg[10] << 8) | cfg[11];
 		if (cfg[6] != 0x80 || !((cfg[7] == 1 && cfg[8] == 4) ||
@@ -290,7 +292,7 @@ int avdtp_packet(uint8_t *out, size_t mtu) {
 	out[12] = frames / 128;
 	for (unsigned i = 0; i < out[12]; i++) {
 		int16_t *pcm = s->pcm + i * 256;
-		if (sbc_encode(&s->sbc, pcm, 2, pcm + 1, 2, &s->frame, out + 13 + i * bytes, bytes))
+		if (bt_sbc_encode(&s->sbc, pcm, &s->frame, out + 13 + i * bytes, bytes))
 			return -EMSGSIZE;
 	}
 	s->timestamp += frames;

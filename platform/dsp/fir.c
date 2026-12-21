@@ -8,6 +8,7 @@
 #include <platform/dsp.h>
 
 #include "dsp_fir_code.h"
+#include "dsp_sbc_code.h"
 #include "dsp_internal.h"
 #include "dsp_profile.h"
 
@@ -34,7 +35,21 @@ static struct {
 	struct dsp_fir_stats stats;
 } fir;
 
+/* FIR and SBC share command 57, its trampoline and the coefficient RAM.
+ * The codec lock serializes both loaders and all users of the staging area. */
+static bool sbc_loaded, sbc_failed;
+static uint32_t sbc_epoch;
+
+_Static_assert(FW89_DSP_SBC_ANALYSIS_END <= 0x1eb1 && FW89_DSP_SBC_CODE >= 0x1e5c,
+        "SBC between AAC and the synthesis worker");
+_Static_assert(FW89_DSP_SBC_SHARED == FW89_DSP_FIR_SHARED &&
+               FW89_DSP_SBC_Y == FW89_DSP_SBC_SHARED + 400 &&
+               FW89_DSP_SBC_Y + 8 <= HAL_DSP_SHARED_DSP + 0x560, "SBC staging");
+_Static_assert(FW89_DSP_SBC_OFFSET == FW89_DSP_FIR_COEFF &&
+               FW89_DSP_SBC_OFFSET + 160 <= 0xf580, "SBC coefficients");
+
 void dsp_fir_reset(void) {
+	sbc_loaded = sbc_failed = false;
 	fir.loaded = fir.failed = false;
 	fir.phases = 0;
 }
@@ -46,6 +61,7 @@ static bool available(uint32_t epoch) {
 
 static int prepare(const int16_t *taps, unsigned phases, uint32_t epoch) {
 	if (!fir.loaded) {
+		sbc_loaded = false;
 		for (unsigned i = 0; i < FW89_DSP_FIR_RECORDS; i++) {
 			const struct fw89_dsp_record *r = &fw89_dsp_fir_records[i];
 			int ret = dsp_write_prog(r->address, r->data, r->words);
@@ -145,6 +161,68 @@ unsigned dsp_fir_upsample(const int16_t *taps, unsigned phases, const int16_t *i
 	fir.stats.busy_us += hal_time_us() - start;
 	hal_mutex_unlock(&dsp_codec_lock);
 	return done;
+}
+
+static int prepare_sbc(uint32_t epoch) {
+	if (sbc_loaded && sbc_epoch == epoch)
+		return 0;
+	fir.loaded = sbc_loaded = false;
+	fir.phases = 0;
+	for (unsigned i = 0; i < FW89_DSP_SBC_RECORDS; i++) {
+		const struct fw89_dsp_record *r = &fw89_dsp_sbc_records[i];
+		int ret;
+		if (!r->kind) {
+			ret = dsp_write_prog(r->address, r->data, r->words);
+		} else {
+			if (!available(epoch) || !dsp_staging_enter())
+				return -ENOTSUP;
+			const uint16_t params[] = {SHARED, r->address, r->words};
+			hal_dsp_shared_write(SHARED, r->data, r->words);
+			ret = dsp_pipe_command(DSP_PIPE_CONFIG, DSP_CMD_WRITE_DSP, params, 3, NULL, 0, NULL);
+			dsp_staging_leave();
+		}
+		if (ret < 0)
+			return ret;
+	}
+	sbc_epoch = epoch;
+	sbc_loaded = true;
+	return 0;
+}
+
+bool dsp_sbc_analyze(const int16_t *pcm, int16_t *bands) {
+	if (!dsp_codecs_ready())
+		return false;
+	hal_mutex_lock(&dsp_codec_lock);
+	dsp_codecs_sync();
+	bool claimed;
+	uint32_t epoch = dsp_xram_epoch(&claimed);
+	int ret = claimed || sbc_failed ? -ENOTSUP : dsp_power_hold();
+	if (!ret) {
+		dsp_codecs_sync();
+		ret = prepare_sbc(epoch);
+		if (!ret && (!available(epoch) || !dsp_staging_enter()))
+			ret = -ENOTSUP;
+		if (!ret) {
+			const uint16_t base = FW89_DSP_SBC_SHARED;
+			const uint16_t params[] = {base, base + 64, base + 200, base + 264};
+			hal_dsp_shared_write(SHARED, (const uint16_t *)pcm, 400);
+			ret = dsp_codec_group(DSP_CMD_FIR, params, 1, 4);
+			if (!ret) {
+				hal_dsp_shared_read(SHARED, (uint16_t *)bands, 128);
+				hal_dsp_shared_read(SHARED + 200, (uint16_t *)(bands + 128), 128);
+			}
+			dsp_staging_leave();
+			if (!available(epoch))
+				ret = -ENOTSUP;
+		}
+		if (ret < 0 && ret != -ENOTSUP && ret != -EBUSY) {
+			sbc_failed = true;
+			hal_log(HAL_LOG_WARN, "dsp: SBC disabled after error %d", ret);
+		}
+		dsp_power_release();
+	}
+	hal_mutex_unlock(&dsp_codec_lock);
+	return !ret;
 }
 
 void dsp_fir_get_stats(struct dsp_fir_stats *out) {

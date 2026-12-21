@@ -18,6 +18,12 @@
 #include <obex/packet.h>
 
 static const char *model = "s66";
+bool dsp_sbc_analyze(const int16_t *pcm, int16_t *bands) {
+	(void)pcm;
+	(void)bands;
+	return false;
+}
+
 static atomic_int mode, closed, incoming, key_replies, pin_rejections;
 static atomic_bool refuse_name;
 static atomic_bool rx_fault;

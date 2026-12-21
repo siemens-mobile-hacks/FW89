@@ -625,9 +625,21 @@ static void test_hang_irq(void) {
 /* The FIR runs on the DSP again after a restart. */
 static void test_hang_latches(void) {
 	static int16_t taps[64 * 2], in[64 + 4], out[8];
+	static int16_t pcm[400], bands[256];
 
 	if (!dsp_codecs_ready())
 		return;
+	/* Both kernels use command 57. A hot call skips loading, but a
+	 * switch in either direction must replace the previous kernel. */
+	CHECK(dsp_sbc_analyze(pcm, bands));
+	unsigned before = fake.signals;
+	CHECK(dsp_sbc_analyze(pcm, bands));
+	unsigned hot = fake.signals - before;
+	CHECK(hot > 0);
+	CHECK_INT(dsp_fir_upsample(taps, 2, in, 4, out, 1), 4);
+	before = fake.signals;
+	CHECK(dsp_sbc_analyze(pcm, bands));
+	CHECK(fake.signals - before > hot);
 	CHECK_INT(dsp_fir_upsample(taps, 2, in, 4, out, 1), 4);
 	fake.answers = false;
 	CHECK_INT(dsp_fir_upsample(taps, 2, in, 4, out, 1), 0); /* FIR disabled after -110 */
@@ -641,6 +653,7 @@ static void test_hang_latches(void) {
 		dsp_command(DSP_PIPE_CONFIG, 33, read_word, 3);
 	CHECK_INT(dsp_command(DSP_PIPE_CONFIG, 33, read_word, 3), 0);
 	CHECK_INT(dsp_fir_upsample(taps, 2, in, 4, out, 1), 4);
+	CHECK(dsp_sbc_analyze(pcm, bands));
 	CHECK(dsp_flac_available() == flac);
 }
 

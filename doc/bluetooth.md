@@ -411,7 +411,8 @@ confirming a service switch.
 
 Run `python3 test/emu/bluetooth_test.py --no-build` for outgoing PAN and
 `python3 test/emu/bluetooth_speed_test.py --no-build` for the UART benchmark.
-For a minute of playback, add `--sustained` to any `--audio` case. For
+For a minute of playback, add `--sustained` to any `--audio` case.
+Use `--play-seconds 155` to cross the reported two-minute dropout. For
 example, after building the debug firmware, run
 `python3 test/emu/bluetooth_files_test.py --board el71 --no-build --audio sbc --sustained`.
 The receiver checks the RTP sequence and timestamps, decodes the stream

@@ -824,12 +824,14 @@ def exercise(phone, sock, network, identity, reconnect, gamepad, audio, baud, re
             listen(phone, pc, audio.split('-')[1], seconds, music=music, camera=camera)
             if not music and audio == 'headphones-sbc':
                 start = phone.size()
-                keys('center')
-                assert emu_ok('shot', phone.name, phone.log.parent / 'headset.png')
-                keys('down', 'down', 'down', 'center', 'down', 'down')
-                assert emu_ok('shot', phone.name, phone.log.parent / 'codecs.png')
-                keys('center')
-                pc.wait_disconnect()
+                with ThreadPoolExecutor(max_workers=1) as rx:
+                    disconnect = rx.submit(pc.wait_disconnect)
+                    keys('center')
+                    assert emu_ok('shot', phone.name, phone.log.parent / 'headset.png')
+                    keys('down', 'down', 'down', 'center', 'down', 'down')
+                    assert emu_ok('shot', phone.name, phone.log.parent / 'codecs.png')
+                    keys('center')
+                    disconnect.result()
                 pc.headphones(False, preferred=True)
                 assert emu_ok('serial', phone.name, '--send', r'fw89 bt status\r',
                               '--expect', 'bt: codec=AAC rate=44100')
@@ -1106,7 +1108,12 @@ def main():
     parser.add_argument('--open-camera', action='store_true', help='open the viewfinder during MP3 playback')
     parser.add_argument('--gamepad', action='store_true')
     parser.add_argument('--reconnect', action='store_true')
+    parser.add_argument('--play-seconds', type=int, help='Sustained audio duration, e.g. 155 for dropout testing')
     args = parser.parse_args()
+    if args.play_seconds is not None:
+        if args.play_seconds < 3:
+            parser.error('--play-seconds requires at least 3 seconds')
+        args.sustained = True
     if args.incoming:
         args.readonly = True
     if args.sustained and not args.audio:
@@ -1119,7 +1126,7 @@ def main():
         parser.error('--cpu-max requires --music-card')
     if args.open_camera and (not args.music_card or args.board != 'el71'):
         parser.error('--open-camera requires --music-card and the EL71')
-    seconds = 60 if args.sustained else 3
+    seconds = args.play_seconds or (60 if args.sustained else 3)
     if args.music_card and not args.sustained:
         seconds = 45
     fw = [sys.executable, ROOT / 'tools/fw89.py']
@@ -1137,7 +1144,7 @@ def main():
             (data / 'fw89var/fw89-test.cfg').write_text('audio.dsp_decoders = 0\n')
         if args.audio and not args.music_card:
             subprocess.run(['ffmpeg', '-v', 'error', '-f', 'lavfi', '-i',
-                            f'sine=frequency=440:duration={seconds + 2}', '-ac', '2', data / 'tone.wav'], check=True)
+                            f'sine=frequency=440:duration={seconds + (30 if args.sustained else 3)}', '-ac', '2', data / 'tone.wav'], check=True)
         if args.network:
             subprocess.run(['ssh-keygen', '-q', '-t', 'ecdsa', '-b', '256', '-N', '',
                             '-f', identity], check=True)

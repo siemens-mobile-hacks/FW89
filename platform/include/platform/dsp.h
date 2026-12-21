@@ -364,6 +364,10 @@ void dsp_aac_get_stats(struct dsp_synth_stats *out, bool reset);
 /* Per-channel upsampling, 2..6 phases of 64 taps. in includes 63 samples
  * of history before count new samples. Return the input count completed,
  * so the caller can resume on the ARM at the next whole phase group. */
+/* Two planar channels of 72 history + 128 current PCM words each.
+ * Returns false for ARM fallback. Output is two planes of 128 subbands. */
+bool dsp_sbc_analyze(const int16_t *pcm, int16_t *bands);
+
 struct dsp_fir_stats {
 	uint32_t samples, fallback, errors, slices;
 	uint64_t busy_us;
