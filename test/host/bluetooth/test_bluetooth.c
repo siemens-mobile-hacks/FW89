@@ -263,17 +263,21 @@ int platform_bt_write(const uint8_t *data, size_t size) {
 	case 0x0411:
 		event(23, (uint8_t[]){10,20,30,40,50,60}, 6);
 		break;
-	case 0x040c:
-		key_replies++;
-		event(22, data + 4, 6);
-		break;
 	case 0x040e:
 		assert((mode == EARLY_KEY || mode == LOST_KEY) && size == 10 && data[4] == 10);
 		pin_rejections++;
 		event(3, (uint8_t[]){5,0,0,10,20,30,40,50,60,1,0}, 11);
 		break;
-	case 0x040b:
+	case 0x040c:
+	case 0x040b: {
+		struct fw89_bluetooth_status status;
+		fw89_bluetooth_status(&status);
+		assert(status.link != FW89_BT_PAIRING);
 		key_replies++;
+		if (data[1] == 0x0c) {
+			event(22, data + 4, 6);
+			break;
+		}
 		assert(data[3] == 22 && data[10] == 42);
 		if (mode == EARLY_KEY)
 			event(3, (uint8_t[]){0,1,0,10,20,30,40,50,60,1,0}, 11);
@@ -282,7 +286,11 @@ int platform_bt_write(const uint8_t *data, size_t size) {
 		else
 			event(6, (uint8_t[]){mode == 6 ? 5 : 0,1,0}, 3);
 		break;
-	case 0x040d:
+	}
+	case 0x040d: {
+		struct fw89_bluetooth_status status;
+		fw89_bluetooth_status(&status);
+		assert(status.link == FW89_BT_PAIRING);
 		event(24, (uint8_t[23]){10,20,30,40,50,60,42}, 23);
 		assert(data[10] == 4 && !memcmp(data + 11, "0123", 4));
 		if (mode == EARLY_KEY)
@@ -290,6 +298,7 @@ int platform_bt_write(const uint8_t *data, size_t size) {
 		else
 			event(6, (uint8_t[]){mode == 3 ? 5 : 0,1,0}, 3);
 		break;
+	}
 	case 0x0413:
 		assert(data[4] == 1 && !data[5] && data[6] == 1);
 		event(8, (uint8_t[]){0,1,0,1}, 4);
@@ -485,10 +494,10 @@ static void test_sbc_packets(void) {
 static unsigned wait_offer(bool saved) {
 	char address[18];
 	bool paired, enabled;
-	wait_link(FW89_BT_PAIRING);
 	for (int i = 0; i < 300; i++) {
 		unsigned id = bluetooth_offer(address, &paired, &enabled);
 		if (id) {
+			wait_link(bluetooth_needs_pin(id) ? FW89_BT_PAIRING : FW89_BT_CONNECTING);
 			assert(enabled && paired == saved && !strcmp(address, "3C:32:28:1E:14:0A"));
 			return id;
 		}

@@ -506,9 +506,15 @@ bool bt_defer_page(const uint8_t *addr) {
 	return defer;
 }
 
+/* Caller holds lock. Choosing an incoming service precedes any PIN
+ * exchange and can also happen on a connection with a saved key. */
+static bool prompt_allowed(void) {
+	return snapshot.state == BT_READY && (snapshot.link == BT_CONNECTING || snapshot.link == BT_PAIRING);
+}
+
 static void prompt_start(bool pin) {
 	pthread_mutex_lock(&lock);
-	if (snapshot.state == BT_READY && snapshot.link == BT_PAIRING) {
+	if (prompt_allowed()) {
 		if (!++generation)
 			generation++;
 		offer_id = generation;
@@ -535,7 +541,7 @@ bool bluetooth_needs_pin(unsigned id) {
 unsigned bluetooth_offer(char addr[18], bool *paired, bool *enabled) {
 	pthread_mutex_lock(&lock);
 	*enabled = snapshot.state == BT_READY || snapshot.state == BT_SCANNING || snapshot.state == BT_STARTING;
-	unsigned id = snapshot.state == BT_READY && snapshot.link == BT_PAIRING ? offer_id : 0;
+	unsigned id = prompt_allowed() ? offer_id : 0;
 	if (id) {
 		memcpy(addr, snapshot.peer, 18);
 		*paired = find_bond(request.remote, false) != NULL;
@@ -551,7 +557,7 @@ static bool valid_pin(const char *pin) {
 int bluetooth_answer(unsigned id, unsigned mode, const char *pin) {
 	pthread_mutex_lock(&lock);
 	int rc = 0;
-	if (!id || id != offer_id || snapshot.state != BT_READY || snapshot.link != BT_PAIRING)
+	if (!id || id != offer_id || !prompt_allowed())
 		rc = -ENOENT;
 	else if (!pin) {
 		clear_offer();
@@ -584,7 +590,7 @@ static void prepare_service(unsigned mode, const char *pin, const struct bond *b
 
 bool bt_prompt_take(void) {
 	pthread_mutex_lock(&lock);
-	bool ready = approved && snapshot.state == BT_READY && snapshot.link == BT_PAIRING;
+	bool ready = approved && prompt_allowed();
 	if (ready) {
 		if (pin_request)
 			memcpy(request.pin, offer_pin, sizeof(request.pin));

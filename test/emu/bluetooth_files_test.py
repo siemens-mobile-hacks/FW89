@@ -717,6 +717,7 @@ def exercise(phone, sock, network, identity, reconnect, gamepad, audio, baud, re
             index = 2 if network == 'reverse' else 1 if network else 4 if gamepad else 5 if audio else 0
             keys(*(['down'] * index), 'center')
             if mode == 1:
+                assert emu_ok('shot', phone.name, phone.log.parent / 'permissions.png')
                 if not readonly:
                     keys('down')
                 keys('center')
@@ -761,6 +762,9 @@ def exercise(phone, sock, network, identity, reconnect, gamepad, audio, baud, re
             assert emu_ok('serial', phone.name, '--send', r'fw89 bt status\r',
                           '--expect', 'link connected', '--timeout', 5)
         if not (audio or network or gamepad or readonly or reconnect):
+            keys('soft_left', 'down', 'center')
+            assert emu_ok('shot', phone.name, phone.log.parent / 'selected-share.png')
+            keys('soft_right', 'soft_right')
             keys('soft_left', 'down', 'down', 'center')
             assert emu_ok('shot', phone.name, phone.log.parent / 'files-auto-off.png')
             keys('center', 'soft_right')

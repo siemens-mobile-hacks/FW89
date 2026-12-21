@@ -688,7 +688,6 @@ static int event(struct link *l, uint8_t code, const uint8_t *p, size_t n) {
 			return 0;
 		l->phase = AUTHENTICATE;
 		l->deadline = tick() + 60000;
-		bt_link_update(BT_PAIRING, NULL);
 		if (req->unsolicited) {
 			l->phase = AUTHORIZE;
 			l->deadline = tick() + 45000;
@@ -829,7 +828,6 @@ static int event(struct link *l, uint8_t code, const uint8_t *p, size_t n) {
 		if (l->phase == PAGE) {
 			l->deferred_auth = code;
 			l->deadline = tick() + 60000;
-			bt_link_update(BT_PAIRING, NULL);
 			if (req->unsolicited) {
 				l->phase = AUTHORIZE;
 				l->deadline = tick() + 45000;
@@ -858,6 +856,10 @@ static int event(struct link *l, uint8_t code, const uint8_t *p, size_t n) {
 			erase_pin(r, sizeof(r));
 			return result;
 		}
+		/* Looking up a saved key is part of connecting. Only a PIN
+		 * request for a new bond starts a pairing exchange. */
+		if (!req->bonded)
+			bt_link_update(BT_PAIRING, NULL);
 		if (!req->bonded && !req->pin[0]) {
 			/* Ask only when the controller needs a PIN. Keep the pending
 			 * channel and the selected service while the user types. */

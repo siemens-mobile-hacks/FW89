@@ -207,10 +207,13 @@ static void device_row(fw89_screen *s, unsigned row, struct fw89_row *r) {
 		bool files = mode == FW89_BT_BROWSE && bt->page != PERMISSIONS;
 		r->label = files ? mode_label(mode) : profile(mode);
 		r->sub = fw89_tr(mode == FW89_BT_BROWSE && !files ? "settings.bt_access_read" : hints[mode]);
-		r->tail = FW89_TAIL_RADIO;
-		r->on = bt->selected_mode == mode || (files && bt->selected_mode == FW89_BT_WRITE);
-		if (files && r->on)
-			r->sub = profile(bt->selected_mode);
+		if (files) {
+			if (bt->selected_mode == FW89_BT_BROWSE || bt->selected_mode == FW89_BT_WRITE)
+				r->sub = profile(bt->selected_mode);
+		} else {
+			r->tail = FW89_TAIL_RADIO;
+			r->on = bt->selected_mode == mode;
+		}
 	}
 }
 
