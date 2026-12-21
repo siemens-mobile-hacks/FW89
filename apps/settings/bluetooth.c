@@ -12,11 +12,13 @@
 struct bt_screen {
 	struct fw89_bluetooth_status status;
 	struct fw89_bluetooth_details details;
-	bool paired, pairing;
+	bool pairing, adding, visible;
+	unsigned options, selected;
+	char local[64];
 	unsigned page, pending, replace;
 	char codec[40];
 	fw89_timer *poll;
-	bool searched, keys_only, automatic, more, querying;
+	bool keys_only, automatic, more, querying;
 	unsigned last, history, reported;
 	uint8_t actions[14];
 	char name[64];
@@ -51,8 +53,8 @@ static const char *profile(unsigned mode) {
 	return fw89_tr(mode <= FW89_BT_PUSH ? profiles[mode] : "settings.bluetooth");
 }
 
-enum { AUTOMATIC, REFRESH, MORE, RENEW, FORGET, OPTIONS, STOP, PROFILE };
-enum { SERVICES, PERMISSIONS, NETWORK, TETHER, PREFS };
+enum { AUTOMATIC, REFRESH, MORE, RENEW, FORGET, OPTIONS, STOP, CODEC, AUTO, SBC, AAC, PROFILE };
+enum { SERVICES, PERMISSIONS, NETWORK, TETHER, PREFS, CODECS, LOCAL };
 
 static unsigned device_actions(struct bt_screen *bt) {
 	static const unsigned order[] = {FW89_BT_BROWSE, FW89_BT_LOCAL, FW89_BT_JOIN, FW89_BT_GAMEPAD,
@@ -63,17 +65,28 @@ static unsigned device_actions(struct bt_screen *bt) {
 		bt->actions[n++] = PROFILE + (bt->page == PERMISSIONS ? FW89_BT_WRITE : FW89_BT_REVERSE);
 		return n;
 	}
-	if (bt->page == PREFS) {
-		bt->actions[n++] = AUTOMATIC;
-		bt->actions[n++] = REFRESH;
-		bt->actions[n++] = RENEW;
-		bt->actions[n++] = FORGET;
+	if (bt->page == CODECS) {
+		bt->actions[n++] = AUTO;
+		if (bt->options & 1)
+			bt->actions[n++] = SBC;
+		if (bt->options & 2)
+			bt->actions[n++] = AAC;
 		return n;
 	}
-	if (!bt->paired)
-		bt->actions[n++] = PROFILE + FW89_BT_PAIR_ONLY;
-	if (active(&bt->status) && !strcmp(bt->peer, bt->status.peer))
+	if (bt->page == PREFS) {
+		bt->actions[n++] = REFRESH;
+		bt->actions[n++] = RENEW;
+		return n;
+	}
+	bool connected = active(&bt->status) && !strcmp(bt->peer, bt->status.peer);
+	if (connected)
 		bt->actions[n++] = STOP;
+	/* Older bonds have a service history but no device class or codec data. */
+	if ((bt->options >> 4) == 4 || (!bt->options && known == (1u << FW89_BT_HEADPHONES))) {
+		if (!connected || bt->details.mode != FW89_BT_HEADPHONES)
+			bt->actions[n++] = PROFILE + FW89_BT_HEADPHONES;
+		goto settings;
+	}
 	if (known & (1u << FW89_BT_WRITE))
 		known |= 1u << FW89_BT_BROWSE;
 	if (known & (1u << FW89_BT_REVERSE))
@@ -89,8 +102,12 @@ static unsigned device_actions(struct bt_screen *bt) {
 	}
 	if (hidden)
 		bt->actions[n++] = MORE;
-	if (bt->paired)
-		bt->actions[n++] = OPTIONS;
+settings:
+	if (bt->options & 3)
+		bt->actions[n++] = CODEC;
+	bt->actions[n++] = AUTOMATIC;
+	bt->actions[n++] = OPTIONS;
+	bt->actions[n++] = FORGET;
 	return n;
 }
 
@@ -98,7 +115,18 @@ static void device_row(fw89_screen *s, unsigned row, struct fw89_row *r) {
 	struct bt_screen *bt = fw89_screen_ctx(s);
 	unsigned id = bt->actions[row];
 	r->tail = FW89_TAIL_NEXT;
-	if (id == AUTOMATIC) {
+	if (id == CODEC || (id >= AUTO && id <= AAC)) {
+		unsigned current = (bt->options >> 2) & 3;
+		unsigned choice = id == CODEC ? current : id - AUTO;
+		const char *label = choice == 1 ? "SBC" : choice == 2 ? "AAC" : fw89_tr("settings.bt_default");
+		r->label = id == CODEC ? fw89_tr("settings.bt_codec") : label;
+		r->sub = id == CODEC ? label : fw89_tr(choice == 2 ? "settings.bt_cpu" :
+		         choice == 1 ? "settings.bt_light" : "settings.bt_recommended");
+		if (id != CODEC) {
+			r->tail = FW89_TAIL_TOGGLE;
+			r->on = choice == current;
+		}
+	} else if (id == AUTOMATIC) {
 		r->label = fw89_tr("settings.bt_auto");
 		r->tail = FW89_TAIL_TOGGLE;
 		r->on = bt->automatic;
@@ -108,13 +136,13 @@ static void device_row(fw89_screen *s, unsigned row, struct fw89_row *r) {
 		                 "settings.bt_auto_host" : "settings.bt_auto_range");
 	} else if (id == OPTIONS) {
 		r->label = fw89_tr("settings.bt_device");
-		r->sub = fw89_tr("settings.bt_auto_settings");
+		r->sub = bt->peer;
 	} else if (id == MORE) {
 		r->label = fw89_tr(bt->more ? "settings.bt_less" : "settings.bt_more");
 		r->sub = fw89_tr("settings.bt_unconfirmed");
 	} else if (id == STOP) {
 		r->label = fw89_tr(bt->status.link == FW89_BT_CONNECTED ? "settings.bt_disconnect" : "ui.cancel");
-		r->sub = profile(bt->details.mode);
+		r->sub = bt->details.rate ? bt->codec : profile(bt->details.mode);
 	} else if (id == REFRESH) {
 		r->label = fw89_tr(bt->querying ? "settings.bt_scanning" : "settings.bt_profiles");
 		r->sub = fw89_tr("settings.bt_refresh");
@@ -131,14 +159,55 @@ static void device_row(fw89_screen *s, unsigned row, struct fw89_row *r) {
 		bool files = mode == FW89_BT_BROWSE;
 		r->label = files && bt->page == SERVICES ? fw89_tr("settings.bt_share_files") : profile(mode);
 		r->sub = fw89_tr(files && bt->page == PERMISSIONS ? "settings.bt_access_read" : hints[mode]);
+		if (mode == FW89_BT_HEADPHONES && (bt->options >> 4) == 4) {
+			r->label = fw89_tr("settings.bt_connect");
+			r->sub = profile(mode);
+		}
 	}
+}
+
+static void local_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
+	struct bt_screen *bt = fw89_screen_ctx(s);
+	static const char *const labels[] = {"settings.bt_name", "settings.bt_address",
+	                                    "settings.bt_visible", "settings.bt_reset"};
+	r->label = fw89_tr(labels[i]);
+	if (i == 0) {
+		r->sub = bt->local;
+		r->tail = FW89_TAIL_NEXT;
+	} else if (i == 1)
+		r->sub = bt->status.address;
+	else if (i == 2) {
+		r->tail = FW89_TAIL_TOGGLE;
+		r->on = bt->visible;
+	}
+}
+
+static bool rename_done(fw89_screen *s, const char *text, const char **why) {
+	(void)s;
+	if (!*text || fw89_bluetooth_local(NULL, text, -1) < 0) {
+		*why = fw89_tr("settings.bt_bad_name");
+		return false;
+	}
+	return true;
 }
 
 static void device_build(fw89_screen *s) {
 	struct bt_screen *bt = fw89_screen_ctx(s);
 	fw89_bluetooth_status(&bt->status);
 	fw89_bluetooth_details(&bt->details);
-	bt->paired = preferences(bt, -1) >= 0;
+	if (bt->page == LOCAL) {
+		bt->visible = fw89_bluetooth_local(bt->local, NULL, -1) == 1;
+		fw89_title(s, fw89_tr("settings.bt_my"));
+		fw89_list(s, 4, FW89_ROW_DOUBLE, local_row, 0);
+		fw89_softkeys(s, NULL, FW89_ICON_CHECK, fw89_tr("ui.back"));
+		return;
+	}
+	int options = fw89_bluetooth_options(bt->peer, -1);
+	bt->options = options < 0 ? 0 : (unsigned)options;
+	preferences(bt, -1);
+	if (bt->details.rate)
+		snprintf(bt->codec, sizeof(bt->codec), "%s / %s kHz", bt->details.aac ? "AAC" : "SBC",
+		         bt->details.rate == 44100 ? "44.1" : "48");
 	const char *peer = bt->name[0] ? bt->name : bt->peer;
 	if (bt->page == TETHER) {
 		fw89_title(s, profile(FW89_BT_JOIN));
@@ -150,6 +219,7 @@ static void device_build(fw89_screen *s) {
 	}
 	fw89_title(s, bt->page == PERMISSIONS ? fw89_tr("settings.bt_share_files") :
 	              bt->page == NETWORK ? profile(FW89_BT_LOCAL) :
+	              bt->page == CODECS ? fw89_tr("settings.bt_codec") :
 	              bt->page == PREFS ? fw89_tr("settings.bt_device") : peer);
 	fw89_list(s, device_actions(bt), FW89_ROW_DOUBLE, device_row, 0);
 	fw89_softkeys(s, NULL, FW89_ICON_CHECK, fw89_tr("ui.back"));
@@ -178,6 +248,8 @@ static void change_service(fw89_screen *s, bool accept) {
 		return;
 	}
 	bt->pairing = bt->pending == FW89_BT_PAIR_ONLY;
+	if (!bt->pairing)
+		bt->adding = false;
 	fw89_screen_pop(s);
 	fw89_screen_rebuild(bt->screen);
 	fw89_list_set_focus(bt->screen, 1);
@@ -202,7 +274,7 @@ static bool device_key(fw89_screen *s, const struct fw89_key *key) {
 	if (key->type != FW89_KEY_PRESS)
 		return false;
 	struct bt_screen *bt = fw89_screen_ctx(s);
-	if (key->role == FW89_ROLE_SOFT_RIGHT && bt->page != SERVICES) {
+	if (key->role == FW89_ROLE_SOFT_RIGHT && bt->page != SERVICES && bt->page != LOCAL) {
 		page(s, SERVICES);
 		return true;
 	}
@@ -213,9 +285,61 @@ static bool device_key(fw89_screen *s, const struct fw89_key *key) {
 	return false;
 }
 
+static void forget_done(fw89_screen *s, bool yes) {
+	if (!yes)
+		return;
+	struct bt_screen *bt = fw89_screen_ctx(s);
+	if (fw89_bluetooth_bond(bt->peer, true) < 0) {
+		fw89_toast(fw89_tr("settings.bt_idle_hint"), FW89_ICON_WARNING);
+		return;
+	}
+	bt->adding = false;
+	fw89_screen_pop(s);
+	fw89_screen_rebuild(bt->screen);
+}
+
 static void device_activate(fw89_screen *s, unsigned row) {
 	struct bt_screen *bt = fw89_screen_ctx(s);
+	if (bt->page == LOCAL) {
+		if (!row) {
+			struct fw89_editor_def def = {.title = fw89_tr("settings.bt_name"), .text = bt->local,
+			                              .max = 63, .done = rename_done};
+			fw89_editor_push(fw89_screen_app(s), &def, NULL);
+		} else if (row >= 2) {
+			if (fw89_bluetooth_local(NULL, row == 3 ? "" : NULL, row == 2 ? !bt->visible : -1) < 0)
+				fw89_toast(fw89_tr("settings.bt_failed"), FW89_ICON_WARNING);
+			fw89_screen_rebuild(s);
+		}
+		return;
+	}
 	unsigned id = bt->actions[row];
+	if (id == FORGET) {
+		struct fw89_dialog d = {.icon = FW89_ICON_WARNING, .title = fw89_tr("settings.bt_unpair"),
+		        .name = bt->name[0] ? bt->name : bt->peer, .left = fw89_tr("settings.bt_forget"),
+		        .right = fw89_tr("ui.cancel"), .done = forget_done};
+		fw89_dialog_show(s, &d);
+		return;
+	}
+	if (id == CODEC) {
+		page(s, CODECS);
+		return;
+	}
+	if (id >= AUTO && id <= AAC) {
+		unsigned choice = id - AUTO;
+		bool changed = choice != ((bt->options >> 2) & 3);
+		if (changed && fw89_bluetooth_options(bt->peer, choice) < 0) {
+			fw89_toast(fw89_tr("settings.bt_failed"), FW89_ICON_WARNING);
+			return;
+		}
+		page(s, SERVICES);
+		if (changed && bt->status.link == FW89_BT_CONNECTED && bt->details.mode == FW89_BT_HEADPHONES &&
+		    !strcmp(bt->peer, bt->status.peer)) {
+			bt->replace = bt->details.session;
+			bt->pending = FW89_BT_HEADPHONES;
+			change_service(s, true);
+		}
+		return;
+	}
 	if (id == OPTIONS || id == MORE) {
 		if (id == OPTIONS)
 			page(s, PREFS);
@@ -239,10 +363,10 @@ static void device_activate(fw89_screen *s, unsigned row) {
 		return;
 	}
 	int rc = id == AUTOMATIC ? preferences(bt, !bt->automatic) :
-	         id == STOP ? fw89_bluetooth_disconnect() : fw89_bluetooth_bond(bt->peer, true);
+	         fw89_bluetooth_disconnect();
 	if (rc < 0)
 		fw89_toast(fw89_tr(rc == -EBUSY ? "settings.bt_idle_hint" : "settings.bt_failed"), FW89_ICON_WARNING);
-	else if (id == STOP || id == FORGET) {
+	else if (id == STOP) {
 		fw89_screen_pop(s);
 		fw89_screen_rebuild(bt->screen);
 		return;
@@ -261,12 +385,12 @@ static const struct fw89_screen_def device_def = {
 	.activate = device_activate, .destroy = device_destroy};
 
 static void device_open(struct bt_screen *bt, const char *peer) {
-	bt->page = SERVICES;
+	bt->page = peer ? SERVICES : LOCAL;
 	bt->last = bt->history = bt->reported = 0;
 	bt->name[0] = 0;
-	snprintf(bt->peer, sizeof(bt->peer), "%s", peer);
+	snprintf(bt->peer, sizeof(bt->peer), "%s", peer ? peer : "");
 	for (unsigned i = 0; i < bt->count; i++)
-		if (!strcmp(bt->devices[i].address, peer))
+		if (peer && !strcmp(bt->devices[i].address, peer))
 			memcpy(bt->name, bt->devices[i].name, sizeof(bt->name));
 	bt->detail = fw89_screen_push(fw89_screen_app(bt->screen), &device_def, bt);
 }
@@ -448,8 +572,6 @@ static unsigned row_id(const struct bt_screen *bt, unsigned row) {
 		static const uint8_t network[] = {2, 1, 3, 4, 5, 0, 6};
 		return network[row];
 	}
-	if (bt->saved_count && !bt->count && row && bt->status.link == FW89_BT_DISCONNECTED)
-		return row <= bt->saved_count ? row + 2 : row - bt->saved_count;
 	return row;
 }
 
@@ -498,36 +620,47 @@ static void bt_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 		r->label = fw89_tr(bt->details.rate ? "settings.bt_codec" : files ? "settings.bt_access" : "settings.bt_active");
 		r->sub = bt->details.rate ? bt->codec : profile(bt->mode);
 		r->tail = FW89_TAIL_NEXT;
-	} else if (i == 1 || (i == 2 && st->link == FW89_BT_LINK_ERROR)) {
-		r->label = fw89_tr("settings.bt_search");
-		if (st->state == FW89_BT_SCANNING) {
-			r->label = fw89_tr("settings.bt_stop_search");
-			r->sub = bt_state(st->state);
-		} else if (st->error) {
-			r->sub = fw89_tr("settings.bt_failed");
-		} else if (bt->searched && !bt->count) {
-			r->sub = fw89_tr("settings.bt_empty");
-		} else {
-			r->sub = fw89_tr(bt->count ? "settings.bt_select" : "settings.bt_nearby");
-		}
-	} else if (i == 2) {
-		r->label = fw89_tr("settings.bt_address");
-		r->sub = st->address;
-		r->flags = FW89_ROW_DATA2;
-	} else if (i - 3 >= bt->count) {
-		unsigned index = i - 3 - bt->count;
-		r->label = bt->saved_names[index][0] ? bt->saved_names[index] : fw89_tr("settings.bt_paired");
-		r->sub = bt->saved_names[index][0] ? fw89_tr("settings.bt_paired") : bt->saved + 18 * index;
-		r->flags = FW89_ROW_DATA2;
-		r->tail = FW89_TAIL_NEXT;
-	} else {
-		const struct fw89_bt_device *d = &bt->devices[i - 3];
-		r->icon = FW89_ICON_DEVICE_MOBILE;
-		r->tail = FW89_TAIL_NEXT;
-		r->label = d->name[0] ? d->name : fw89_tr("settings.unknown");
-		r->sub = d->address;
-		r->flags = FW89_ROW_DATA | FW89_ROW_DATA2;
 	}
+}
+
+static void saved_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
+	struct bt_screen *bt = fw89_screen_ctx(s);
+	if (i == 0) {
+		bt_row(s, i, r);
+		return;
+	}
+	r->tail = FW89_TAIL_NEXT;
+	if (i == 1) {
+		r->label = fw89_tr("settings.bt_add_device");
+		r->sub = fw89_tr("settings.bt_nearby");
+	} else if (i == bt->saved_count + 2) {
+		r->label = fw89_tr("settings.bt_my");
+		r->sub = bt->local;
+	} else {
+		unsigned j = i - 2;
+		const char *addr = bt->saved + 18 * j;
+		r->label = bt->saved_names[j][0] ? bt->saved_names[j] : addr;
+		r->sub = fw89_tr("settings.bt_paired");
+		r->icon = fw89_bluetooth_options(addr, -1) >> 4 == 4 ? FW89_ICON_HEADPHONES : FW89_ICON_DEVICE_MOBILE;
+	}
+}
+
+static void nearby_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
+	struct bt_screen *bt = fw89_screen_ctx(s);
+	if (!i) {
+		bool running = bt->status.state == FW89_BT_SCANNING;
+		r->label = fw89_tr(running ? "settings.bt_scanning" : "settings.bt_again");
+		r->sub = fw89_tr(running ? "settings.bt_stop_search" : bt->count ?
+		                 "settings.bt_select" : "settings.bt_empty");
+		return;
+	}
+	const struct fw89_bt_device *d = &bt->devices[i - 1];
+	int type = fw89_bluetooth_options(d->address, -1) >> 4;
+	r->icon = type == 4 ? FW89_ICON_HEADPHONES : FW89_ICON_DEVICE_MOBILE;
+	r->label = d->name[0] ? d->name : d->address;
+	r->sub = type == 4 ? profile(FW89_BT_HEADPHONES) : type == 1 ? fw89_tr("settings.bt_computer") :
+	         type == 2 ? fw89_tr("settings.bt_mobile") : d->address;
+	r->tail = FW89_TAIL_NEXT;
 }
 
 static void bt_poll(void *ctx);
@@ -542,8 +675,6 @@ static void bt_build(fw89_screen *s) {
 		snprintf(bt->codec, sizeof(bt->codec), "%s / %s kHz", bt->details.aac ? "AAC" : "SBC",
 		         bt->details.rate == 44100 ? "44.1" : "48");
 	enum fw89_bt_state state = bt->status.state;
-	if (state == FW89_BT_SCANNING)
-		bt->searched = true;
 	if (bt_busy(state) || state == FW89_BT_READY) {
 		if (!bt->poll)
 			bt->poll = fw89_timer_start(fw89_screen_app(s), 400, true, bt_poll, s);
@@ -555,21 +686,34 @@ static void bt_build(fw89_screen *s) {
 	bool sharing = bt->mode == FW89_BT_BROWSE || bt->mode == FW89_BT_WRITE;
 	const char *title = sharing ? fw89_tr("settings.bt_share_files") : profile(bt->mode);
 	fw89_title(s, bt->status.link == FW89_BT_CONNECTED ? title : fw89_tr("settings.bluetooth"));
-	bt->saved_count = 0;
-	if (!active(&bt->status) && state == FW89_BT_READY) {
-		unsigned n = fw89_bluetooth_bonds(bt->saved, sizeof(bt->saved));
-		for (unsigned i = 0; i < n; i++) {
-			const char *peer = bt->saved + 18 * i;
-			unsigned j = 0;
-			while (j < bt->count && strcmp(peer, bt->devices[j].address))
-				j++;
-			if (j == bt->count) {
-				char *name = bt->saved_names[bt->saved_count];
-				name[0] = 0;
-				fw89_bluetooth_preferences(peer, -1, NULL, NULL, NULL, name, sizeof(bt->saved_names[0]));
-				memmove(bt->saved + 18 * bt->saved_count++, peer, 18);
+	if (!active(&bt->status)) {
+		bt->saved_count = on ? fw89_bluetooth_bonds(bt->saved, sizeof(bt->saved)) : 0;
+		if (bt->adding && on) {
+			unsigned n = 0;
+			for (unsigned i = 0; i < bt->count; i++) {
+				unsigned j = 0;
+				while (j < bt->saved_count && strcmp(bt->saved + 18 * j, bt->devices[i].address))
+					j++;
+				if (j == bt->saved_count)
+					bt->devices[n++] = bt->devices[i];
 			}
+			bt->count = n;
+			fw89_title(s, fw89_tr("settings.bt_add_device"));
+			fw89_list(s, n + 1, FW89_ROW_DOUBLE, nearby_row, 0);
+			fw89_softkeys(s, fw89_tr(state == FW89_BT_SCANNING ? "settings.bt_stop" :
+			              "settings.bt_again"), FW89_ICON_CHECK, fw89_tr("ui.back"));
+		} else {
+			bt->adding = false;
+			fw89_bluetooth_local(bt->local, NULL, -1);
+			for (unsigned i = 0; i < bt->saved_count; i++) {
+				bt->saved_names[i][0] = 0;
+				fw89_bluetooth_preferences(bt->saved + 18 * i, -1, NULL, NULL, NULL,
+				                            bt->saved_names[i], sizeof(bt->saved_names[i]));
+			}
+			fw89_list(s, on ? bt->saved_count + 3 : 1, FW89_ROW_DOUBLE, saved_row, 0);
+			fw89_softkeys(s, NULL, bt_busy(state) ? FW89_ICON_NONE : FW89_ICON_CHECK, fw89_tr("ui.back"));
 		}
+		return;
 	}
 	if (bt->status.link == FW89_BT_LISTENING && state == FW89_BT_READY) {
 		const char *hint = sharing ? "settings.bt_wait_files" :
@@ -588,17 +732,12 @@ static void bt_build(fw89_screen *s) {
 		fw89_softkeys(s, NULL, FW89_ICON_NONE, fw89_tr("ui.cancel"));
 		return;
 	}
-	unsigned count = 3u + bt->count + bt->saved_count;
-	if (active(&bt->status)) {
-		count = 4;
-		if (bt->status.ip[0])
-			count = 6 + (bt->details.peer_ip[0] && bt->details.gateway[0] &&
-			             strcmp(bt->details.peer_ip, bt->details.gateway));
-	}
-	fw89_list(s, on ? count : 1, FW89_ROW_DOUBLE, bt_row, 0);
-	const char *left = bt->status.link == FW89_BT_CONNECTED ? fw89_tr("settings.bt_services") :
-	                   bt->saved_count && !bt->count && bt->status.link == FW89_BT_DISCONNECTED ?
-	                   fw89_tr("settings.bt_add") : NULL;
+	unsigned count = 4;
+	if (bt->status.ip[0])
+		count = 6 + (bt->details.peer_ip[0] && bt->details.gateway[0] &&
+		             strcmp(bt->details.peer_ip, bt->details.gateway));
+	fw89_list(s, count, FW89_ROW_DOUBLE, bt_row, 0);
+	const char *left = bt->status.link == FW89_BT_CONNECTED ? fw89_tr("settings.bt_services") : NULL;
 	fw89_softkeys(s, left, state == FW89_BT_STARTING || state == FW89_BT_STOPPING
 	                       ? FW89_ICON_NONE : FW89_ICON_CHECK, fw89_tr("ui.back"));
 }
@@ -610,10 +749,29 @@ static void bt_poll(void *ctx) {
 	struct fw89_bluetooth_details details;
 	fw89_bluetooth_status(&next);
 	fw89_bluetooth_details(&details);
-	if (bt->pairing && !active(&next)) {
+	if (!bt->pairing && next.link == FW89_BT_LINK_ERROR && bt->status.link != FW89_BT_LINK_ERROR &&
+	    !bt->querying)
+		fw89_toast(link_text(&next), FW89_ICON_WARNING);
+	if (bt->pairing && !active(&next) && next.state == FW89_BT_READY) {
 		bt->pairing = false;
-		if (next.link == FW89_BT_DISCONNECTED && fw89_bluetooth_bond(bt->peer, false) == 1)
+		fw89_screen_rebuild(s);
+		fw89_list_set_focus(s, bt->selected > bt->count ? bt->count : bt->selected);
+		if (next.link == FW89_BT_DISCONNECTED && fw89_bluetooth_bond(bt->peer, false) == 1) {
+			if (fw89_bluetooth_options(bt->peer, -1) >> 4 == 4 &&
+			    !fw89_bluetooth_start(bt->peer, FW89_BT_HEADPHONES, NULL, 0)) {
+				bt->adding = false;
+				fw89_screen_rebuild(s);
+				fw89_list_set_focus(s, 1);
+			} else {
+				char address[18];
+				memcpy(address, bt->peer, sizeof(address));
+				device_open(bt, address);
+			}
 			fw89_toast(fw89_tr("settings.bt_paired_now"), FW89_ICON_CHECK);
+		} else
+			fw89_toast(fw89_tr(next.link_error == -EACCES ? "settings.bt_rejected" :
+			                   "settings.bt_failed"), FW89_ICON_WARNING);
+		return;
 	}
 	if (!bt_busy(next.state) && next.state != FW89_BT_READY) {
 		fw89_timer_stop(bt->poll);
@@ -633,39 +791,61 @@ static void bt_poll(void *ctx) {
 	}
 }
 
+static void pair_done(fw89_screen *s, bool yes) {
+	struct bt_screen *bt = fw89_screen_ctx(s);
+	if (!yes)
+		return;
+	if (fw89_bluetooth_start(bt->peer, FW89_BT_PAIR_ONLY, NULL, 0) < 0) {
+		fw89_toast(fw89_tr("settings.bt_failed"), FW89_ICON_WARNING);
+		return;
+	}
+	bt->pairing = true;
+	fw89_screen_rebuild(s);
+	fw89_list_set_focus(s, 1);
+}
+
 static void bt_activate(fw89_screen *s, unsigned row) {
 	struct bt_screen *bt = fw89_screen_ctx(s);
 	enum fw89_bt_state state = bt->status.state;
+	int ret = 0;
+	if (bt->adding && !active(&bt->status)) {
+		if (!row) {
+			if (state == FW89_BT_SCANNING)
+				fw89_bluetooth_stop_search();
+			else
+				fw89_bluetooth_discover();
+			fw89_screen_rebuild(s);
+			return;
+		}
+		if (row > bt->count || bt->pairing)
+			return;
+		struct fw89_bt_device *device = &bt->devices[row - 1];
+		bt->selected = row;
+		memcpy(bt->peer, device->address, sizeof(bt->peer));
+		struct fw89_dialog d = {.title = fw89_tr("settings.bt_pair_question"),
+		        .name = device->name[0] ? device->name : NULL, .text = bt->peer,
+		        .left = fw89_tr("settings.bt_pair"), .right = fw89_tr("ui.cancel"), .done = pair_done};
+		fw89_dialog_show(s, &d);
+		return;
+	}
 	row = row_id(bt, row);
-	if (state == FW89_BT_SCANNING && row == 1) {
-		fw89_bluetooth_stop_search();
-		return;
-	}
-	if (bt_busy(state) && !(row == 0 && state == FW89_BT_SCANNING)) {
-		if (!bt->poll)
-			fw89_screen_rebuild(s);
-		return;
-	}
-	int ret;
-	if (row == 0) {
+	if (!row) {
 		ret = fw89_bluetooth_enable(state == FW89_BT_OFF || state == FW89_BT_ERROR);
-		if (!ret)
-			bt->searched = false;
-	} else if (state == FW89_BT_READY &&
-	           (row == 1 || (row == 2 && bt->status.link == FW89_BT_LINK_ERROR))) {
-		if (row == 1 && bt->status.link == FW89_BT_LINK_ERROR && bt->status.peer[0]) {
-			device_open(bt, bt->status.peer);
+	} else if (!active(&bt->status)) {
+		if (row == 1) {
+			ret = state == FW89_BT_SCANNING ? 0 : fw89_bluetooth_discover();
+			if (!ret) {
+				bt->adding = true;
+				fw89_screen_rebuild(s);
+				fw89_list_set_focus(s, 0);
+				return;
+			}
+		} else {
+			device_open(bt, row == bt->saved_count + 2 ? NULL : bt->saved + 18 * (row - 2));
 			return;
 		}
-		if (active(&bt->status)) {
-			if (bt->status.link != FW89_BT_DISCONNECTING && fw89_bluetooth_disconnect() < 0)
-				fw89_toast(fw89_tr("settings.bt_failed"), FW89_ICON_WARNING);
-			fw89_screen_rebuild(s);
-			return;
-		}
-		ret = fw89_bluetooth_discover();
-		if (!ret)
-			bt->searched = true;
+	} else if (row == 1) {
+		ret = fw89_bluetooth_disconnect();
 	} else if (row == 2 && bt->status.link == FW89_BT_CONNECTED && !bt->status.ip[0] &&
 	           bt->mode == FW89_BT_GAMEPAD) {
 		bt->child = fw89_screen_push(fw89_screen_app(s), &pad_def, bt);
@@ -675,12 +855,6 @@ static void bt_activate(fw89_screen *s, unsigned row) {
 		return;
 	} else if (bt->status.link == FW89_BT_CONNECTED && (row == 2 || (row == 3 && !bt->status.ip[0]))) {
 		device_open(bt, bt->status.peer);
-		return;
-	} else if (state == FW89_BT_READY && !active(&bt->status) && row >= 3 &&
-	           row - 3 < bt->count + bt->saved_count) {
-		unsigned i = row - 3;
-		device_open(bt, i < bt->count ? bt->devices[i].address :
-		                                  bt->saved + 18 * (i - bt->count));
 		return;
 	} else {
 		return;
@@ -692,6 +866,8 @@ static void bt_activate(fw89_screen *s, unsigned row) {
 
 static void bt_destroy(fw89_screen *s) {
 	struct bt_screen *bt = fw89_screen_ctx(s);
+	if (bt->adding)
+		fw89_bluetooth_stop_search();
 	fw89_timer_stop(bt->poll);
 	fw89_app_set_data(fw89_screen_app(s), NULL);
 	free(bt);
@@ -701,13 +877,21 @@ static bool bt_key(fw89_screen *s, const struct fw89_key *key) {
 	struct bt_screen *bt = fw89_screen_ctx(s);
 	if (key->type != FW89_KEY_PRESS)
 		return false;
-	if (key->role == FW89_ROLE_SOFT_LEFT) {
-		if (bt->status.link == FW89_BT_CONNECTED)
-			device_open(bt, bt->status.peer);
-		else if (bt->saved_count && !bt->count && bt->status.link == FW89_BT_DISCONNECTED)
-			bt_activate(s, bt->saved_count + 1);
-		else
-			return false;
+	if (bt->adding && !active(&bt->status)) {
+		if (key->role == FW89_ROLE_SOFT_RIGHT) {
+			fw89_bluetooth_stop_search();
+			bt->adding = false;
+			fw89_screen_rebuild(s);
+			fw89_list_set_focus(s, 1);
+			return true;
+		}
+		if (key->role == FW89_ROLE_SOFT_LEFT) {
+			bt_activate(s, 0);
+			return true;
+		}
+	}
+	if (key->role == FW89_ROLE_SOFT_LEFT && bt->status.link == FW89_BT_CONNECTED) {
+		device_open(bt, bt->status.peer);
 		return true;
 	}
 	if (bt->status.link != FW89_BT_LISTENING || key->role != FW89_ROLE_SOFT_RIGHT)
@@ -741,4 +925,17 @@ void bt_pause(fw89_app *app) {
 		fw89_timer_stop(bt->poll);
 		bt->poll = NULL;
 	}
+}
+
+void bt_open(fw89_app *app, const char *arg) {
+	if (strncmp(arg, "bt:", 3) || strlen(arg) != 20 || fw89_bluetooth_bond(arg + 3, false) != 1)
+		return;
+	if (!fw89_app_data(app))
+		bt_push(app);
+	struct bt_screen *bt = fw89_app_data(app);
+	if (!bt)
+		return;
+	if (bt->detail)
+		fw89_screen_pop(bt->detail);
+	device_open(bt, arg + 3);
 }

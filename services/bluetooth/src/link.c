@@ -508,6 +508,7 @@ static int channel_data(struct link *l, uint16_t cid, const uint8_t *p, size_t n
 				if (l->command_size)
 					return -EPROTO;
 				int len = avdtp_response(&l->client, p, n, l->control_command);
+				l->request->codecs = l->client.supported;
 				if (len < 0)
 					return len;
 				l->command_size = len;
@@ -899,6 +900,8 @@ int bt_link_run(struct bt_request *req) {
 	if (!l)
 		return -ENOMEM;
 	l->request = req;
+	l->client.preferred = req->preferred;
+	req->codecs = 0;
 	l->handle = NO_HANDLE;
 	l->credits = CREDITS;
 	l->deadline = tick() + 15000;

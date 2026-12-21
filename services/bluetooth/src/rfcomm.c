@@ -2,7 +2,6 @@
 /* One RFCOMM stream, for incoming FTP or outgoing Object Push. */
 #include "rfcomm.h"
 #include <obex/server.h>
-#include <platform/paths.h>
 #include <obex/packet.h>
 #include <sys/stat.h>
 #include <errno.h>
@@ -57,7 +56,6 @@ struct rfcomm *rfcomm_open(bool writable) {
 	static const struct obex_root roots[] = {
 	        {"Data", "/data", "W", ""},
 	        {"MMCard", "/card", "RW", "R"},
-	        {"Logs", FW89_VAR_LOGS, "W", ""},
 	};
 	struct rfcomm *r = calloc(1, sizeof(*r));
 	if (r) {

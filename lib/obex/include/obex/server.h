@@ -42,7 +42,7 @@ struct obex_server_config {
 	uint16_t body_chunk;      /* bytes of a file or listing per GET response, at most */
 	size_t listing_max;       /* the largest folder listing built, in bytes */
 	struct obex_server_ops ops;
-	int file_browsing; /* Only FBS. Hide private folders and disable FlexMem extensions. */
+	int file_browsing; /* Only FBS. Reserve upload paths and disable FlexMem extensions. */
 	int read_only;
 };
 

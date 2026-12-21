@@ -226,3 +226,24 @@ int fw89_bluetooth_start(const char *address, unsigned mode, const char *path, u
 	return -ENOTSUP;
 #endif
 }
+
+int fw89_bluetooth_local(char name[64], const char *set, int visible) {
+#ifdef FW89_SDK_BLUETOOTH
+	return bluetooth_local(name, set, visible);
+#else
+	(void)name;
+	(void)set;
+	(void)visible;
+	return -ENOTSUP;
+#endif
+}
+
+int fw89_bluetooth_options(const char *address, int codec) {
+#ifdef FW89_SDK_BLUETOOTH
+	return bluetooth_options(address, codec);
+#else
+	(void)address;
+	(void)codec;
+	return -ENOTSUP;
+#endif
+}

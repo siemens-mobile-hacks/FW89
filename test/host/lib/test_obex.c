@@ -1496,7 +1496,9 @@ static void test_bluetooth_files(void) {
 	CHECK(setpath(&s, 0, "readonly") != OBEX_RSP_SUCCESS);
 	CHECK_INT(put_file(&s, "doc", (const uint8_t *)"abc", 3, 3), OBEX_RSP_FORBIDDEN);
 	s.cfg.read_only = 0;
-	CHECK(setpath(&s, 0, "Fw89Var") != OBEX_RSP_SUCCESS);
+	CHECK_INT(setpath(&s, 0, "fw89var"), OBEX_RSP_SUCCESS);
+	CHECK_INT(put_file(&s, "probe", (const uint8_t *)"abc", 3, 3), OBEX_RSP_SUCCESS);
+	CHECK_INT(setpath(&s, 3, NULL), OBEX_RSP_SUCCESS);
 	CHECK(setpath(&s, 0, "fw89var.") != OBEX_RSP_SUCCESS);
 	CHECK(setpath(&s, 0, "..") != OBEX_RSP_SUCCESS);
 	char stale[1024];

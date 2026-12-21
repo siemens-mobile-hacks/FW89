@@ -38,9 +38,9 @@ python3 tools/emu/emu.py start el71-pan --device siemens-el71 \
     --bt-socket /tmp/fw89-private-pan/bt-server-bredr
 ```
 
-Open Settings → Bluetooth. Switch it on, start a search and choose
-`FW89-peer` → Use tethering → Connect. Enter the test PIN when asked,
-confirm with the center key and wait for an IPv4 address.
+Open Settings → Bluetooth → Add device, select FW89-peer and confirm.
+Enter the test PIN when asked. After pairing, choose Use tethering →
+Connect and wait for an IPv4 address.
 Open `http://fw89.test/` in Browser. The peer supplies a simulated Internet
 destination. No real Internet traffic or physical Bluetooth adapter is required.
 Return to Bluetooth to disconnect or switch the radio off. Stop the test with
@@ -103,31 +103,35 @@ Use a phone with legacy PIN support.
 
 ## Pair and select a service
 
-FW89 remembers the Bluetooth switch across restarts, even without a paired
-device. Switching it off clears recent scan results. Search runs a 10.24-second
-Bluetooth Classic inquiry followed by name lookups. Repeat searches allow
-20.48 seconds for inquiry. Press Center on **Stop search** to end either
-search early and keep the results. Put the other device in
-discoverable or pairing mode. BLE-only devices cannot appear. A new search
-moves current results to the top and keeps up to 32 distinct devices, so an
-older entry may be out of range. A device without a name can be selected by address.
+The Bluetooth screen lists saved devices and remembers the radio switch
+across restarts. Open **My device** to edit the advertised name (up to
+63 UTF-8 bytes), restore the default name, see the Bluetooth address or
+change visibility. Hidden devices can still accept a connection from
+someone who knows the address. These settings persist across restarts.
+
+**Add device** starts a fresh Bluetooth Classic inquiry and excludes saved
+devices. The first inquiry lasts 10.24 seconds, subsequent ones 20.48 seconds,
+followed by name lookups. BLE-only devices cannot appear. Select a result
+without waiting for the search to finish. Cancel returns to the same results.
+**Search again** replaces the list. Back out of Add device to discard it.
 
 ### Start from the PC
 
 With Bluetooth on and idle, connect from the other device. Check its address in
 the Bluetooth request on the phone. Reject with the right softkey or End.
-Use Left and Right to choose what to allow, then press Accept. **Pair only**
-saves the key and closes the connection. Approving file or network access
-applies to this session. If asked for a PIN, follow the instructions below.
-The request expires after 45 seconds or when the peer disconnects.
+For an unknown device, approve pairing first. After success, **Services**
+opens the device menu and **Close** returns to the previous app. Pairing
+alone grants no file or network access. A paired device goes straight to
+service selection. Use Left and Right to change the service from **Files
+(read only)**, then select **Accept** to grant access for this session.
 An incoming page that reaches FW89 during Search interrupts the search.
 For the best chance of discovery, search from only one side at a time.
 
 ### Start from the phone
 
-Open Settings → Bluetooth, turn the radio on, choose **Find devices** and
-select the other device. **Pair only** lets you save a new device before
-choosing a service. You can also select a service immediately.
+Open Settings → Bluetooth → Add device. Select the device, confirm pairing
+and enter digits only if asked. Recognized headphones connect automatically.
+For other devices, select a service after pairing.
 
 | Select on FW89 | Where to start the connection |
 | --- | --- |
@@ -157,11 +161,10 @@ cannot establish the first bond this way.
 The [proposed Bluetooth roadmap](bluetooth-plan.md) lists the planned next steps.
 
 The phone stores up to 64 link keys in `/data/fw89var/settings/pan.keys`,
-indexed by local and remote controller address. It saves no PIN. Previously
-paired addresses appear below the search results even when no longer visible.
-Open a saved device and select **Device settings** for Auto-connect,
-Find profiles, Pair again and Forget. Forget removes its key and preferences.
-At capacity forget a device before adding another.
+indexed by local and remote controller address. It saves no PIN. Saved devices appear on the main screen.
+Open the device for **Auto-connect** and **Forget**. Forget asks before
+removing the bond and preferences. **Device settings** contains Find
+profiles and Pair again. At capacity forget a device before adding another.
 
 **Find profiles** queries the peer's public service classes. The device
 menu prioritizes advertised and previously used services. **Other modes**
@@ -214,9 +217,9 @@ Alternatively, leave FW89 idle with Bluetooth on and start pairing from KDE.
 * **Share files** offers read-only and read/write modes. Use a Bluetooth File
   Transfer client to browse the phone. SDP advertises FTP (0x1106) on RFCOMM
   channel 1. Object Push alone cannot browse. Data and mounted MMCard are
-  available. **Logs** opens the data drive's system log directory with the
-  same permissions as Data, including access to crash reports. Config and
-  the rest of fw89var remain hidden. Write mode
+  available. **Data/fw89var** follows the selected access mode, including
+  settings, Bluetooth keys, and crash reports under **Data/fw89var/logs**.
+  Only grant access to trusted peers. Write mode
   permits creation, replacement and deletion. An interrupted upload leaves
   the original file in place. FW89 stages the upload in `FW89BT.TMP`.
   On a filesystem that refuses rename over an existing file, FW89 moves
@@ -232,6 +235,10 @@ Alternatively, leave FW89 idle with Bluetooth on and start pairing from KDE.
 * **Headphones** makes FW89 initiate A2DP to the chosen sink. Put the
   headset in pairing mode first. FW89 tries SBC first to reduce encoder work during
   music playback. It can use AAC-LC if SBC is unavailable or rejected.
+  After negotiation the device menu offers **Audio codec**. Automatic
+  prefers SBC. The other choices reflect compatible endpoints. Changing
+  the preference reconnects a live headset and saves the preference per
+  bond. A rejected codec can fall back to the other supported format.
   The connected screen shows the negotiated codec and sample rate.
   For **Play audio on PC**, have the computer configure and open
   the stream. FW89 requests Start once the media channel is ready. It also
@@ -341,7 +348,7 @@ below in a separate run. Each invocation brings up its own isolated PC and radio
 | `--reconnect` | Separate SDP connection, bonded reconnect, header-first upload, abort and replace |
 | `--restart` | Check the on and off preferences across three boots of a disposable flash |
 | `--incoming` | Reject from idle, pair only, discover profiles, send from Files and accept read-only sharing on the same bond |
-| `--readonly` | Request RFCOMM during PIN entry, check read-only listings, allow download and refuse changes |
+| `--readonly` | Check read-only listings, allow downloads and refuse changes before switching to write access |
 | `--network local`, `--network reverse` | DHCP, routes, OpenSSH key login and shutdown. Reverse also uses simulated DNS and HTTP |
 | `--gamepad` | HID direction and button presses, releases on task switch, prompt-free host reconnect |
 | `--audio sbc`, `--audio aac` | PC initiates at 48 kHz SBC or 44.1 kHz AAC. Check RTP sequence, timestamps and decoded tone from a 44.1 kHz file and host reconnect |

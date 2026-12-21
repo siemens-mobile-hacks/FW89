@@ -34,3 +34,5 @@ struct fw89_bluetooth_status;
 void bt_push(fw89_app *app);
 void bt_pause(fw89_app *app);
 const char *bt_summary(const struct fw89_bluetooth_status *st);
+
+void bt_open(fw89_app *app, const char *arg);

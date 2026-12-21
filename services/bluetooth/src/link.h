@@ -9,7 +9,7 @@ struct bt_request {
 	char pin[17];
 	uint8_t key[16];
 	bool bonded, incoming, unsolicited, encrypted, served;
-	unsigned mode, profiles;
+	unsigned mode, profiles, preferred, codecs;
 	char path[512];
 };
 
