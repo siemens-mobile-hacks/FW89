@@ -13,26 +13,22 @@ int bt_sbc_encode(struct bt_sbc *s, const int16_t *pcm, const struct sbc_frame *
 	if (frame->nblocks != 16 || frame->nsubbands != 8 || frame->mode == SBC_MODE_MONO ||
 	    size != sbc_get_frame_size(frame))
 		return -1;
-	for (unsigned c = 0; c < 2; c++) {
-		int16_t *x = s->pcm + c * 200;
-		memmove(x, x + 128, 72 * sizeof(*x));
-		for (unsigned i = 0; i < 128; i++)
-			x[72 + i] = pcm[2 * i + c];
-	}
 	int16_t alignas(sizeof(int)) bands[2][SBC_MAX_SAMPLES];
-	if (!dsp_sbc_analyze(s->pcm, bands[0], &s->cookie)) {
+	if (!dsp_sbc_analyze(pcm, s->history, bands[0], &s->cookie)) {
 		if (s->dsp) {
 			/* Reconstruct the nine preceding blocks, including the delayed
 			 * half of the final window, only on a route transition. */
 			sbc_reset(&s->arm);
 			for (unsigned c = 0; c < 2; c++)
 				for (unsigned i = 0; i < 72; i += 8)
-					analyze_8(s->arm.estates + c, s->pcm + c * 200 + i, 1, bands[c]);
+					analyze_8(s->arm.estates + c, s->history + 2 * i + c, 2, bands[c]);
 		}
+		memcpy(s->history, pcm + 112, sizeof(s->history));
 		s->dsp = false;
 		s->fallback++;
 		return sbc_encode(&s->arm, pcm, 2, pcm + 1, 2, frame, out, size);
 	}
+	memcpy(s->history, pcm + 112, sizeof(s->history));
 	s->dsp = true;
 	s->offloaded++;
 	sbc_bits_t bits;

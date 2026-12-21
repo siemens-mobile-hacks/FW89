@@ -638,14 +638,14 @@ static void test_hang_latches(void) {
 		return;
 	/* Both kernels use command 57. A hot call skips loading, but a
 	 * switch in either direction must replace the previous kernel. */
-	CHECK(dsp_sbc_analyze(pcm, bands, &cookie));
+	CHECK(dsp_sbc_analyze(pcm, pcm + 256, bands, &cookie));
 	unsigned before = fake.signals;
-	CHECK(dsp_sbc_analyze(pcm, bands, &cookie));
+	CHECK(dsp_sbc_analyze(pcm, pcm + 256, bands, &cookie));
 	unsigned hot = fake.signals - before;
 	CHECK(hot > 0);
 	CHECK_INT(dsp_fir_upsample(taps, 2, in, 4, out, 1), 4);
 	before = fake.signals;
-	CHECK(dsp_sbc_analyze(pcm, bands, &cookie));
+	CHECK(dsp_sbc_analyze(pcm, pcm + 256, bands, &cookie));
 	CHECK(fake.signals - before > hot);
 	struct dsp_sbc_stats stats;
 	dsp_sbc_get_stats(&stats);
@@ -655,11 +655,11 @@ static void test_hang_latches(void) {
 	CHECK_INT(stats.fallback, 0);
 	codec_busy = true;
 	before = fake.signals;
-	CHECK(!dsp_sbc_analyze(pcm, bands, &cookie));
+	CHECK(!dsp_sbc_analyze(pcm, pcm + 256, bands, &cookie));
 	CHECK_INT(cookie, 0);
 	CHECK_INT(fake.signals, before);
 	codec_busy = false;
-	CHECK(dsp_sbc_analyze(pcm, bands, &cookie));
+	CHECK(dsp_sbc_analyze(pcm, pcm + 256, bands, &cookie));
 	dsp_sbc_get_stats(&stats);
 	CHECK_INT(stats.busy, 1);
 	CHECK_INT(stats.fallback, 1);
@@ -677,7 +677,7 @@ static void test_hang_latches(void) {
 		dsp_command(DSP_PIPE_CONFIG, 33, read_word, 3);
 	CHECK_INT(dsp_command(DSP_PIPE_CONFIG, 33, read_word, 3), 0);
 	CHECK_INT(dsp_fir_upsample(taps, 2, in, 4, out, 1), 4);
-	CHECK(dsp_sbc_analyze(pcm, bands, &cookie));
+	CHECK(dsp_sbc_analyze(pcm, pcm + 256, bands, &cookie));
 	CHECK(dsp_flac_available() == flac);
 }
 

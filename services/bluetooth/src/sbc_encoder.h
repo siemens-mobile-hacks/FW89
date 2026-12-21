@@ -5,7 +5,7 @@
 
 struct bt_sbc {
 	sbc_t arm;
-	int16_t pcm[400];
+	int16_t history[144];
 	bool dsp;
 	unsigned cookie;
 	unsigned offloaded, fallback;

@@ -129,9 +129,12 @@ it on the Bluetooth worker. The existing MP3 and AAC-LC direct jobs already
 produce DSP-resident PCM. FLAC's `run()` in `platform/dsp` reads PCM back
 through shared memory.
 
-The eight-band SBC analysis filter runs on the DSP when available. Each
-channel has 72 history samples and 128 new samples. Four eight-block
-jobs overwrite the consumed input with 256 subband values in total.
+The eight-band SBC analysis filter runs on the DSP when available. Four
+eight-block jobs take alternate words of interleaved PCM and produce
+256 contiguous subband values. The right channel reuses the left
+channel's scratch after its history has been saved. The Teakra test
+checks both the overlapping staging layout and interleaved input at the
+MP3/AAC job address. Firmware still stages the PCM from the ARM queue.
 Each channel saves its last 72 samples in DSP memory at D:F4A0 or
 D:F4E8. A consecutive frame uploads only 256 new words instead of 400.
 The ARM keeps a matching history for recovery. A new stream, DSP reset,

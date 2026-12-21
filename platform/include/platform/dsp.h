@@ -361,10 +361,11 @@ bool dsp_aac_available(void);
 int dsp_aac_frame(uint16_t *job, size_t words, int16_t *pcm, size_t samples, unsigned *cookie);
 void dsp_aac_get_stats(struct dsp_synth_stats *out, bool reset);
 
-/* Two planar channels of 72 history + 128 current PCM words each.
+/* Interleaved stereo: 128 new sample pairs and the preceding 72 pairs.
  * Initialize cookie to zero for a new stream or discontinuity.
  * Returns false for ARM fallback. Output is two planes of 128 subbands. */
-bool dsp_sbc_analyze(const int16_t *pcm, int16_t *bands, unsigned *cookie);
+bool dsp_sbc_analyze(const int16_t *pcm, const int16_t *history,
+                     int16_t *bands, unsigned *cookie);
 
 /* Per-channel upsampling, 2..6 phases of 64 taps. in includes 63 samples
  * of history before count new samples. Return the input count completed,

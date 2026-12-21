@@ -46,7 +46,8 @@ static uint32_t sbc_busy;
 _Static_assert(FW89_DSP_SBC_ANALYSIS_END <= 0x1eb1 && FW89_DSP_SBC_CODE >= 0x1e5c,
         "SBC between AAC and the synthesis worker");
 _Static_assert(FW89_DSP_SBC_SHARED == FW89_DSP_FIR_SHARED &&
-               FW89_DSP_SBC_Y == FW89_DSP_SBC_SHARED + 400 &&
+               FW89_DSP_SBC_INPUT >= FW89_DSP_SBC_SHARED + 200 &&
+               FW89_DSP_SBC_Y == FW89_DSP_SBC_INPUT + 256 &&
                FW89_DSP_SBC_Y + 8 <= HAL_DSP_SHARED_DSP + 0x560, "SBC staging");
 _Static_assert(FW89_DSP_SBC_OFFSET == FW89_DSP_FIR_COEFF &&
                FW89_DSP_SBC_OFFSET + 160 == FW89_DSP_SBC_HISTORY &&
@@ -195,7 +196,8 @@ static int prepare_sbc(uint32_t epoch) {
 	return 0;
 }
 
-bool dsp_sbc_analyze(const int16_t *pcm, int16_t *bands, unsigned *cookie) {
+bool dsp_sbc_analyze(const int16_t *pcm, const int16_t *history,
+                     int16_t *bands, unsigned *cookie) {
 	unsigned previous = *cookie;
 	*cookie = 0;
 	if (!dsp_codecs_ready())
@@ -223,22 +225,29 @@ bool dsp_sbc_analyze(const int16_t *pcm, int16_t *bands, unsigned *cookie) {
 			const uint16_t tail = FW89_DSP_SBC_HISTORY;
 			bool resume = previous && previous == sbc_owner;
 			sbc_owner = 0;
+			const uint16_t src = FW89_DSP_SBC_INPUT;
+			/* The left channel finishes before the right overwrites its
+			 * saved tail. The right input is consumed ahead of each store:
+			 * destination base+200, source base+217 with stride two. */
 			const uint16_t params[] = {
-			        resume ? tail : base, base, base,
-			        base + 128, tail, base + 64,
-			        resume ? tail + 72 : base + 200, base + 200, base + 200,
-			        base + 328, tail + 72, base + 264};
+			        src, base + 72, resume ? tail : base, base, base,
+			        src + 128, base + 136, base + 128, tail, base + 64,
+			        src + 1, base + 200, resume ? tail + 72 : base + 128, base + 128, base + 128,
+			        src + 129, base + 264, base + 256, tail + 72, base + 192};
+			hal_dsp_shared_write(src - HAL_DSP_SHARED_DSP, (const uint16_t *)pcm, 256);
 			if (resume) {
-				hal_dsp_shared_write(SHARED + 72, (const uint16_t *)pcm + 72, 128);
-				hal_dsp_shared_write(SHARED + 272, (const uint16_t *)pcm + 272, 128);
+				ret = dsp_codec_group(DSP_CMD_FIR, params, 5, 4);
 			} else {
-				hal_dsp_shared_write(SHARED, (const uint16_t *)pcm, 400);
+				for (unsigned c = 0; c < 2 && !ret; c++) {
+					uint16_t seed[72];
+					for (unsigned i = 0; i < 72; i++)
+						seed[i] = history[2 * i + c];
+					hal_dsp_shared_write(SHARED + 128 * c, seed, 72);
+					ret = dsp_codec_group(DSP_CMD_FIR, params + 10 * c, 5, 2);
+				}
 			}
-			ret = dsp_codec_group(DSP_CMD_FIR, params, 3, 4);
-			if (!ret) {
-				hal_dsp_shared_read(SHARED, (uint16_t *)bands, 128);
-				hal_dsp_shared_read(SHARED + 200, (uint16_t *)(bands + 128), 128);
-			}
+			if (!ret)
+				hal_dsp_shared_read(SHARED, (uint16_t *)bands, 256);
 			dsp_staging_leave();
 			if (!available(epoch))
 				ret = -ENOTSUP;

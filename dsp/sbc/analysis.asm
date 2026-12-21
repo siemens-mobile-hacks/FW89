@@ -9,10 +9,19 @@
 .equ WINDOW F410
 .equ MATRIX F460
 .equ HISTORY F4A0
-.equ Y D510
+.equ INPUT D458
+.equ Y D558
 .equ TOMCU DE10
 segment p {CODE}
 analysis:
+	// Pick one channel directly from 64 interleaved stereo sample pairs.
+	mov [r0++] r1
+	mov [r0++] r4
+	bkrep 0x003fu8 0x0000${split_end}
+	mov [r1++] a0l
+	modr [r1++]
+split_end:
+	mov a0l [r4++]
 	// First half restores the preceding tail. Second half saves the
 	// new tail before the in-place transform reaches its last block.
 	mov [r0++] r1

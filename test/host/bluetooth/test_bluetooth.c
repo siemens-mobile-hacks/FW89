@@ -18,7 +18,9 @@
 #include <obex/packet.h>
 
 static const char *model = "s66";
-bool dsp_sbc_analyze(const int16_t *pcm, int16_t *bands, unsigned *cookie) {
+bool dsp_sbc_analyze(const int16_t *pcm, const int16_t *history,
+                     int16_t *bands, unsigned *cookie) {
+	(void)history;
 	(void)cookie;
 	(void)pcm;
 	(void)bands;
