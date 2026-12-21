@@ -652,6 +652,8 @@ static int event(struct link *l, uint8_t code, const uint8_t *p, size_t n) {
 		return -EACCES;
 	switch (code) {
 	case 3: /* Connection Complete */
+		if (n == 11 && p[0] == 0x04)
+			return -ETIMEDOUT;
 		if (n != 11 || p[0] || memcmp(p + 3, req->remote, 6) || p[9] != 1 ||
 		    (l->phase != PAGE && !(l->phase == AUTHORIZE && l->handle == NO_HANDLE)))
 			return -ECONNREFUSED;
@@ -682,6 +684,8 @@ static int event(struct link *l, uint8_t code, const uint8_t *p, size_t n) {
 		if (n != 10)
 			return -EPROTO;
 		memcpy(r, p, 6);
+		if (bt_defer_page(p))
+			return 0;
 		r[6] = 0x0f;
 		return send_cmd(REJECT, r, 7);
 	case 5:
@@ -956,8 +960,14 @@ int bt_link_run(struct bt_request *req) {
 			break;
 		}
 		if (req->mode == BT_PAIR_ONLY && req->encrypted &&
-		    (!l->naming || (int32_t)(tick() - l->name_deadline) >= 0))
-			break;
+		    (!l->naming || (int32_t)(tick() - l->name_deadline) >= 0)) {
+			if (!bt_begin_probe())
+				break;
+			l->phase = CHANNEL;
+			l->deadline = tick() + 5000;
+			rc = open_service(l, 1);
+			continue;
+		}
 		if ((req->mode == BT_PROFILES || req->mode == BT_PUSH) && req->served)
 			break;
 		if (l->phase != ONLINE && (int32_t)(tick() - l->deadline) >= 0) {
@@ -966,7 +976,7 @@ int bt_link_run(struct bt_request *req) {
 				rc = authorize(l);
 				continue;
 			}
-			rc = -ETIMEDOUT;
+			rc = l->phase == NETWORK ? -EADDRNOTAVAIL : -ETIMEDOUT;
 			break;
 		}
 		if (l->phase == AUTHORIZE && bt_prompt_take()) {

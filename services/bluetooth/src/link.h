@@ -20,6 +20,8 @@ void bt_prompt_start(void);
 bool bt_prompt_take(void);
 bool bt_link_cancelled(void);
 bool bt_name_missing(void);
+bool bt_begin_probe(void);
+bool bt_defer_page(const uint8_t *addr);
 void bt_name_received(const uint8_t *name, size_t len);
 void bt_link_update(enum bt_link link, const char *ip);
 bool bt_pad_next(uint8_t report[3]);

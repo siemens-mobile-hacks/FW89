@@ -21,6 +21,7 @@ static const char *model = "s66";
 static atomic_int mode, closed, incoming, key_replies, pin_rejections;
 static atomic_bool refuse_name;
 static atomic_bool disconnect_on_name;
+static atomic_bool incoming_during_probe;
 static uint8_t buf[4096];
 static atomic_int online;
 static bool ssh;
@@ -160,6 +161,17 @@ int platform_bt_write(const uint8_t *data, size_t size) {
 		}
 		assert(size >= 13 && data[7] == 1);
 		if (data[9] == 2) {
+			if (data[13] == 1) {
+				/* Refusing the automatic SDP channel must leave the bond intact. */
+				assert(data[10] == 21 && data[15] == 65);
+				if (atomic_exchange(&incoming_during_probe, false)) {
+					incoming = 1;
+					return 0;
+				}
+				uint8_t reject[] = {12,0,1,0, 3,21,8,0, 0,0,65,0,2,0,0,0};
+				acl(reject, sizeof(reject), 0x20);
+				return 0;
+			}
 			assert(data[13] == 15);
 			if (mode == PAN_DISCOVERY) {
 				uint8_t open[] = {8,0,1,0, 2,9,4,0, 1,0,66,0};
@@ -757,6 +769,13 @@ int main(void) {
 	assert(!wait_for(FW89_BT_READY).count);
 	assert(fw89_bluetooth_preferences(peer, -1, NULL, NULL, NULL, name, sizeof(name)) >= 0);
 	assert(!strcmp(name, "test"));
+	/* A new bond without a mode still needs a service choice. */
+	assert(fw89_bluetooth_mode(peer, -1) == FW89_BT_PAIR_ONLY);
+	assert(fw89_bluetooth_mode(peer, BT_PAIR_ONLY) == -EINVAL);
+	id = offer(true);
+	elapsed += 46;
+	wait_link(FW89_BT_DISCONNECTED);
+	assert(bluetooth_answer(id, BT_WRITE, "") == -ENOENT);
 	mode = REMOTE_ENCRYPT;
 	id = offer(true);
 	assert(!bluetooth_answer(id, BT_BROWSE, ""));
@@ -801,6 +820,7 @@ int main(void) {
 	assert(!bluetooth_answer(id, BT_BROWSE, ""));
 	wait_link(FW89_BT_CONNECTED);
 	assert(key_replies == 5);
+	assert(fw89_bluetooth_mode(peer, -1) == BT_BROWSE);
 	for (int i = 0; i < 100; i++) {
 		fw89_bluetooth_details(&d);
 		if (d.name[0])
@@ -811,8 +831,7 @@ int main(void) {
 	assert(!fw89_bluetooth_disconnect());
 	wait_link(FW89_BT_DISCONNECTED);
 	mode = LOST_KEY;
-	id = offer(true);
-	assert(!bluetooth_answer(id, BT_BROWSE, ""));
+	incoming = 1;
 	assert(wait_link(FW89_BT_LINK_ERROR).link_error == -EACCES);
 	assert(pin_rejections == 2 && key_replies == 5);
 	mode = MANY_DEVICES;
@@ -854,14 +873,30 @@ int main(void) {
 	assert(cancelled == 2);
 	assert(!fw89_bluetooth_disconnect());
 	wait_link(FW89_BT_DISCONNECTED);
+	/* Outgoing reconnect preferences don't block the host's selected mode. */
+	assert(fw89_bluetooth_mode(peer, BT_WRITE) == BT_WRITE);
+	wait_link(FW89_BT_DISCONNECTED);
+	assert(!fw89_bluetooth_preferences(peer, 0, NULL, NULL, NULL, NULL, 0));
+	bluetooth_shutdown();
+	bluetooth_restore();
+	wait_for(FW89_BT_READY);
+	assert(fw89_bluetooth_mode(peer, -1) == BT_WRITE);
+	incoming = 1;
+	wait_link(FW89_BT_CONNECTED);
+	assert(fw89_bluetooth_profile() == BT_WRITE);
+	assert(!fw89_bluetooth_disconnect());
+	wait_link(FW89_BT_DISCONNECTED);
+	assert(fw89_bluetooth_mode(peer, BT_GAMEPAD) == BT_GAMEPAD);
 	assert(!fw89_bluetooth_discover());
 	wait_for(FW89_BT_SCANNING);
 	nanosleep(&(struct timespec){.tv_nsec = 100000000}, NULL);
-	id = offer(true);
+	incoming = 1;
+	wait_link(FW89_BT_CONFIGURING);
+	fw89_bluetooth_details(&d);
+	assert(d.mode == BT_GAMEPAD);
 	assert(cancelled == 3);
-	elapsed += 46;
+	assert(!fw89_bluetooth_disconnect());
 	wait_link(FW89_BT_DISCONNECTED);
-	assert(bluetooth_answer(id, BT_WRITE, "") == -ENOENT);
 	/* A PC can close the pairing link before answering the name request. */
 	mode = 0;
 	assert(!fw89_bluetooth_bond(peer, true));
@@ -884,6 +919,17 @@ int main(void) {
 	assert(!wait_for(FW89_BT_READY).count);
 	assert(fw89_bluetooth_preferences(peer, -1, NULL, NULL, NULL, name, sizeof(name)) >= 0);
 	assert(!strcmp(name, "test"));
+	/* A new incoming page takes priority over an unanswered SDP query. */
+	assert(fw89_bluetooth_mode(peer, BT_BROWSE) == BT_BROWSE);
+	incoming_during_probe = true;
+	assert(!fw89_bluetooth_start(peer, FW89_BT_PAIR_ONLY, NULL, 0));
+	id = wait_offer(true);
+	assert(bluetooth_needs_pin(id));
+	assert(!bluetooth_answer(id, BT_PAIR_ONLY, "0123"));
+	wait_link(FW89_BT_CONNECTED);
+	assert(!incoming_during_probe && fw89_bluetooth_profile() == BT_BROWSE);
+	assert(!fw89_bluetooth_disconnect());
+	wait_link(FW89_BT_DISCONNECTED);
 	assert(!fw89_bluetooth_enable(false));
 	wait_for(FW89_BT_OFF);
 	unlink("test-pan.bin.enabled");

@@ -247,3 +247,13 @@ int fw89_bluetooth_options(const char *address, int codec) {
 	return -ENOTSUP;
 #endif
 }
+
+int fw89_bluetooth_mode(const char *address, int mode) {
+#ifdef FW89_SDK_BLUETOOTH
+	return bluetooth_mode(address, mode);
+#else
+	(void)address;
+	(void)mode;
+	return -ENOTSUP;
+#endif
+}
