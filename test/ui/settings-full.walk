@@ -1,0 +1,14 @@
+# SPDX-License-Identifier: MIT
+cfg noanim=1 hold=0 clock=14:41 date=2026-12-06 lang=en theme=dark build=fixed
+status batt=76 card=1 play=none charging=0 locked=0
+expect home
+key center
+expect menu
+key hash
+expect settings/settings
+key center
+expect settings/sound
+key left
+expect settings/sound+toast
+wait 4000
+shot sound

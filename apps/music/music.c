@@ -324,6 +324,7 @@ static void options_chosen(fw89_screen *s, int index) {
 			options(s, 3);
 			break;
 		case 4:
+			m->eq_before = m->play.eq;
 			fw89_screen_push(app, &eq_def, NULL);
 			break;
 		case 5:

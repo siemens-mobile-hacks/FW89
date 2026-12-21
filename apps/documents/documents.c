@@ -32,7 +32,7 @@ struct documents {
 	bool busy;
 	enum action action;
 	int err, index;
-	char path[256], dest[256], at[256];
+	char path[512], dest[512], at[512];
 	char **dirs;
 	unsigned ndirs;
 	struct member *members;
@@ -286,7 +286,7 @@ static void pick_build(fw89_screen *s) {
 		return;
 	}
 	struct dirent *e;
-	char path[288];
+	char path[sizeof(d->at) + 32];
 	while ((e = readdir(dir))) {
 		struct stat st;
 		const char *n = e->d_name;
@@ -473,7 +473,7 @@ static void open_document(fw89_app *app, const char *path) {
 	bool pack = path && !strncmp(path, "zip:", 4);
 	if (pack)
 		path += 4;
-	if (!path || path[0] != '/' || strlen(path) >= sizeof(d->path))
+	if (!path || path[0] != '/' || strlen(path) >= sizeof(d->path) - (pack ? 4 : 0))
 		return;
 	clear(d);
 	strcpy(d->path, path);

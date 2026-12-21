@@ -63,7 +63,7 @@ static int load(const char *path, struct telephony_sms *out) {
 	if (n != sizeof(r) || r.version != 1 || !r.msg.id || digest(&r) != r.checksum ||
 	        r.msg.state > TELEPHONY_SMS_FAILED || r.msg.number[sizeof(r.msg.number) - 1] ||
 	        r.msg.text[sizeof(r.msg.text) - 1])
-		return -EIO;
+		return -EBADMSG;
 	*out = r.msg;
 	return 0;
 }
@@ -106,6 +106,9 @@ static int init(void) {
 			return rc;
 		struct telephony_sms msg;
 		rc = load(path, &msg);
+		/* New messages use SMS.dat. Preserve an invalid legacy file for recovery. */
+		if (rc == -EBADMSG)
+			continue;
 		if (rc < 0)
 			return rc;
 		ids[slot] = msg.id;

@@ -50,7 +50,11 @@ int platform_bt_set_baud(uint32_t rate) {
 }
 
 bool platform_ssh_running(void) { return ssh; }
-void platform_ssh_stop(void) { ssh = false; }
+void platform_ssh_stop(void) {
+	struct bluetooth_status current;
+	bluetooth_status(&current);
+	ssh = false;
+}
 int platform_ssh_start(const char *ip, const char *password) {
 	assert(!strcmp(ip, "192.168.44.2") && strlen(password) == 19 && !strncmp(password, "Fw!7", 4));
 	ssh = true;

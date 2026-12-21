@@ -807,11 +807,20 @@ static size_t put_body(struct obex_server *s, const struct req *r, const uint8_t
 		if (bad_size)
 			return simple(rsp, cap, OBEX_RSP_BAD_REQUEST);
 		if (s->cfg.file_browsing) {
-			if (join(s->temporary, sizeof(s->temporary), s->cwd, "FW89BT.TMP")) {
-				s->temporary[0] = 0;
-				return simple(rsp, cap, OBEX_RSP_FORBIDDEN);
+			/* Another transfer or a power loss may have left the usual name
+			   occupied. Only remove a file we created ourselves. */
+			for (unsigned i = 0; i < 100; i++) {
+				char name[13] = "FW89BT.TMP";
+				if (i)
+					snprintf(name, sizeof(name), "FW89BT%02u.TMP", i);
+				if (join(s->temporary, sizeof(s->temporary), s->cwd, name)) {
+					s->temporary[0] = 0;
+					return simple(rsp, cap, OBEX_RSP_FORBIDDEN);
+				}
+				s->fd = open(s->temporary, O_WRONLY | O_CREAT | O_EXCL, 0600);
+				if (s->fd >= 0 || errno != EEXIST)
+					break;
 			}
-			s->fd = open(s->temporary, O_WRONLY | O_CREAT | O_EXCL, 0600);
 		} else {
 			s->fd = open(path, O_WRONLY | O_CREAT | O_TRUNC, 0666);
 		}

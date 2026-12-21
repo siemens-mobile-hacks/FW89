@@ -87,9 +87,12 @@ static void test_loss(void) {
 	char out[4096], line[32];
 
 	logring_init(&r, buf, sizeof(buf));
+	CHECK(logring_tail(&r, 64) == 0);
 	for (int i = 0; i < 40; i++) {
 		int n = snprintf(line, sizeof(line), "line %02d\n", i);
 		logring_put(&r, line, (size_t)n, (uint32_t)i, 0);
+		if (!i)
+			CHECK(logring_tail(&r, 64) == 0);
 	}
 	CHECK(r.head == 40u * (LOGRING_STAMP + 8u));
 	drain(&r, &pos, &f, out, sizeof(out), 64, &lost);
@@ -102,9 +105,10 @@ static void test_loss(void) {
 	/* Nothing new: nothing read, no loss. */
 	CHECK(drain(&r, &pos, &f, out, sizeof(out), 64, &lost) == 0);
 	/* The head wraps through 2^32. */
-	r.head = 0xFFFFFFF0u;
+	r.head = 0xFFFFFFFEu;
 	pos = r.head;
 	logring_put(&r, "wrap\n", 5, 7, 0);
+	CHECK(logring_tail(&r, 64) == r.head - 64);
 	lost = 0;
 	drain(&r, &pos, &f, out, sizeof(out), 3, &lost);
 	CHECK(lost == 0 && strstr(out, "up=0.007 wrap\n") != NULL);

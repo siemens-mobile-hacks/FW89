@@ -968,14 +968,19 @@ const struct hal_cfi_chip *fw89_sgold_chip(void) {
 #endif
 }
 
-void fw89_sgold_hold(bool on) {
+bool flashmap_apps_hold(bool on) {
 #ifdef STOCK_WRITE
-	if (on)
-		(void)nxmutex_lock(&bus_lock);
-	else
-		(void)nxmutex_unlock(&bus_lock);
+	if (on) {
+		if (bus_take() < 0)
+			return false;
+		if (!frozen)
+			return true;
+	}
+	bus_give();
+	return !on;
 #else
 	(void)on;
+	return false;
 #endif
 }
 

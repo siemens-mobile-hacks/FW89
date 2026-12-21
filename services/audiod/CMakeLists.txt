@@ -28,7 +28,7 @@ target_link_libraries(fw89_audiod PUBLIC fw89_audiod_decoder fw89_bus fw89_setti
 	PRIVATE fw89_codec_speexdsp)
 set_target_properties(fw89_audiod PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON
 	C_EXTENSIONS OFF)
-target_compile_definitions(fw89_audiod PRIVATE _POSIX_C_SOURCE=200809L)
+target_compile_definitions(fw89_audiod PRIVATE _POSIX_C_SOURCE=200809L FW89_AUDIOD_FEEDS)
 target_compile_options(fw89_audiod PRIVATE ${FW89_AUDIOD_FLAGS})
 if(CMAKE_SYSTEM_PROCESSOR MATCHES "^arm")
 	target_compile_options(fw89_audiod PRIVATE -marm)

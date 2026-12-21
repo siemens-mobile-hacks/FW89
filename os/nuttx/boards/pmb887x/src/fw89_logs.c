@@ -401,7 +401,7 @@ static void crash_fill(const struct panic_notifier_s *p, bool fatal) {
 		memcpy(g_crash.stack, (const void *)(uintptr_t)(g_crash.sp & ~3u),
 		        g_crash.stack_words * 4u);
 	}
-	uint32_t pos = g_ring.head - CRASH_BEFORE, lost;
+	uint32_t pos = logring_tail(&g_ring, CRASH_BEFORE), lost;
 	g_crash.mark = g_ring.head;
 	g_crash.before_len = (uint32_t)logring_read(&g_ring, &pos, g_crash.before, CRASH_BEFORE, &lost);
 	crash_seal();

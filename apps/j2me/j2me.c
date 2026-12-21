@@ -76,7 +76,9 @@ static void describe(struct jar *j, const char *jad) {
 	   class of MIDlet-1 is shown for a MIDlet suite. */
 	char main_class[FW89_JAVA_MAIN_MAX + 1] = "";
 	char midlet_class[FW89_JAVA_MAIN_MAX + 1] = "";
-	while (f && fgets(line, sizeof(line), f)) {
+	/* Bound the synchronous list scan even for a descriptor with no newlines
+	   or with embedded NULs. Each read consumes at most sizeof(line) - 1. */
+	for (unsigned i = 0; f && i < 256 && fgets(line, sizeof(line), f); i++) {
 		char *value = strchr(line, ':');
 		if (!value)
 			continue;

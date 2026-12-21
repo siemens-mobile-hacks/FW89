@@ -541,9 +541,14 @@ int mdt_open(struct mdt *t, const char *path) {
 	memset(t, 0, sizeof(*t));
 	t->fd = open(path, O_RDONLY);
 	if (t->fd < 0)
-		return MDT_OK;
-	if (fstat(t->fd, &st) != 0 || pread(t->fd, &h, sizeof(h), 0) != (ssize_t)sizeof(h) ||
-	        memcmp(h.magic, MDT_MAGIC, sizeof(MDT_MAGIC)) != 0 || h.version != MDT_VERSION) {
+		return errno == ENOENT ? MDT_OK : MDT_ERR_IO;
+	if (fstat(t->fd, &st) != 0 || (st.st_size >= (off_t)sizeof(h) &&
+	        pread(t->fd, &h, sizeof(h), 0) != (ssize_t)sizeof(h))) {
+		mdt_close(t);
+		return MDT_ERR_IO;
+	}
+	if (st.st_size < (off_t)sizeof(h) || memcmp(h.magic, MDT_MAGIC, sizeof(MDT_MAGIC)) != 0 ||
+	        h.version != MDT_VERSION) {
 		mdt_close(t);
 		return MDT_ERR_FORMAT;
 	}
@@ -551,8 +556,11 @@ int mdt_open(struct mdt *t, const char *path) {
 	t->file_size = (uint64_t)st.st_size;
 	for (pos = sizeof(h); pos + sizeof(struct mdt_record) <= t->file_size;) {
 		struct mdt_record r;
-		if (pread(t->fd, &r, sizeof(r), (off_t)pos) != (ssize_t)sizeof(r) ||
-		        r.magic != MDT_RECORD_MAGIC || r.key == 0 || r.mask >= (1u << MDT_SIZES))
+		if (pread(t->fd, &r, sizeof(r), (off_t)pos) != (ssize_t)sizeof(r)) {
+			mdt_close(t);
+			return MDT_ERR_IO;
+		}
+		if (r.magic != MDT_RECORD_MAGIC || r.key == 0 || r.mask >= (1u << MDT_SIZES))
 			break;
 		uint64_t next = pos + sizeof(r) + record_pixels(t->sizes, r.mask) * 2;
 		if (next > t->file_size || pos > UINT32_MAX)
@@ -734,19 +742,46 @@ int mdt_compact(const char *path, const uint32_t *keep, uint32_t n) {
 	return safefile_commit(&f) == 0 ? MDT_OK : MDT_ERR_IO;
 }
 
+static uint64_t valid_bytes(const struct mdt *t) {
+	uint64_t end = sizeof(struct mdt_file_header);
+	for (uint32_t i = 0; i < t->n; i++)
+		end += sizeof(struct mdt_record) + record_pixels(t->sizes, t->e[i].mask) * 2;
+	return end;
+}
+
 bool mdt_complete(const char *path) {
 	struct mdt t;
-	uint64_t end = sizeof(struct mdt_file_header);
-
 	if (mdt_open(&t, path) != MDT_OK || t.fd < 0)
 		return false;
-	for (uint32_t i = 0; i < t.n; i++) {
-		uint64_t e =
-		        t.e[i].off + sizeof(struct mdt_record) + record_pixels(t.sizes, t.e[i].mask) * 2;
-		if (e > end)
-			end = e;
-	}
-	bool ok = end == t.file_size;
+	bool ok = valid_bytes(&t) == t.file_size;
 	mdt_close(&t);
 	return ok;
+}
+
+/* Called by the sole writer before a scan. A reader stops at the first torn
+ * record, so appending after one would hide all the following covers. */
+bool mdt_prepare_append(struct mdt *t, const char *path) {
+	struct stat st;
+	if (stat(path, &st) != 0) {
+		if (errno != ENOENT)
+			return false;
+		mdt_close(t);
+		return true;
+	}
+	if (t->fd < 0 || (uint64_t)st.st_size != t->file_size) {
+		mdt_close(t);
+		if (mdt_open(t, path) != MDT_OK || t->fd < 0)
+			return false;
+	}
+	uint64_t end = valid_bytes(t);
+	if (end == t->file_size)
+		return true;
+	int fd = open(path, O_WRONLY);
+	if (fd < 0)
+		return false;
+	bool ok = ftruncate(fd, (off_t)end) == 0;
+	if (close(fd) || !ok)
+		return false;
+	t->file_size = end;
+	return true;
 }

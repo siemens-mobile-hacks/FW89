@@ -1597,6 +1597,11 @@ static void test_service(void) {
 	CHECK_INT(call(ui, AUDIOD_REQ_MIDI, &m, sizeof(m.u.midi) - 1, NULL), -EINVAL);
 	CHECK_INT(call(ui, AUDIOD_REQ_FEED, &m, offsetof(struct audiod_msg, u.feed.play), NULL),
 	        -EINVAL);
+	/* An expired FEED on the bus cannot refer to the former writer. */
+	struct bus_msg late;
+	m.u.feed.feed = UINT64_MAX;
+	CHECK(bus_call(ui, BUS_EP_AUDIOD, AUDIOD_REQ_FEED, &m, sizeof(m.u.feed), &late, 5000) >= 0);
+	CHECK_INT(late.h.status, -ECANCELED);
 
 	/* Unplugging the headset pauses (the default) and moves to the loudspeaker. */
 	set_accessory(AUDIOD_OUT_SPEAKER);

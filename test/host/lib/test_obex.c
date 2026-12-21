@@ -1493,6 +1493,12 @@ static void test_bluetooth_files(void) {
 	CHECK(setpath(&s, 0, "Fw89Var") != OBEX_RSP_SUCCESS);
 	CHECK(setpath(&s, 0, "fw89var.") != OBEX_RSP_SUCCESS);
 	CHECK(setpath(&s, 0, "..") != OBEX_RSP_SUCCESS);
+	char stale[1024];
+	snprintf(stale, sizeof(stale), "%s/FW89BT.TMP", data_dir);
+	int fd = open(stale, O_WRONLY | O_CREAT | O_EXCL, 0600);
+	CHECK(fd >= 0);
+	CHECK_INT(write(fd, "old", 3), 3);
+	CHECK_INT(close(fd), 0);
 	CHECK_INT(put_file(&s, "doc", (const uint8_t *)"abc", 3, 3), OBEX_RSP_SUCCESS);
 	begin(OBEX_OP_PUT);
 	name_hdr("doc");
@@ -1512,6 +1518,12 @@ static void test_bluetooth_files(void) {
 	CHECK_INT(length, 3);
 	CHECK_INT(packets, 1);
 	CHECK(!memcmp(out, "abc", 3));
+	fd = open(stale, O_RDONLY);
+	CHECK(fd >= 0);
+	CHECK_INT(read(fd, out, sizeof(out)), 3);
+	CHECK(!memcmp(out, "old", 3));
+	CHECK_INT(close(fd), 0);
+	CHECK_INT(unlink(stale), 0);
 	CHECK_INT(delete(&s, "doc"), OBEX_RSP_SUCCESS);
 	obex_server_free(&s);
 }

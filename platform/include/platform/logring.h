@@ -21,9 +21,16 @@ struct logring {
 	uint32_t size; /* a power of two */
 	uint32_t head; /* bytes ever written; wraps */
 	bool mid_line;
+	bool full;
 };
 
 void logring_init(struct logring *r, uint8_t *buf, uint32_t size);
+
+/* Starting cursor of the last count bytes, clipped to data actually written. */
+static inline uint32_t logring_tail(const struct logring *r, uint32_t count) {
+	uint32_t available = r->full ? r->size : r->head;
+	return r->head - (count < available ? count : available);
+}
 
 /* Appends text: CR dropped, control characters but LF and TAB (and the mark) made '.', a stamp
    before the first byte of each line. */

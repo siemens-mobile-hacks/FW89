@@ -10,6 +10,7 @@
 #include "bus/bus.h"
 #include "platform/paths.h"
 #include "player.h"
+#include "feed_request.h"
 #include "settings/settings.h"
 #include "thread.h"
 
@@ -299,8 +300,11 @@ static int handle(struct service *s, const struct bus_msg *req, size_t size,
 		case AUDIOD_REQ_FEED: {
 			/* The reply's state names the feed's track, which the writer stops later only
 			   if it is still the current one. */
-			int r = player_open_feed(s->pl, (struct audiod_feed *)(uintptr_t)m->u.feed.feed,
-			        m->u.feed.start_ms, m->u.feed.play != 0);
+			struct audiod_feed *feed = audiod_claim_feed(m->u.feed.feed);
+			if (!feed)
+				return -ECANCELED;
+			int r = player_open_feed(s->pl, feed, m->u.feed.start_ms, m->u.feed.play != 0);
+			audiod_feed_unref(feed);
 			player_status(s->pl, reply);
 			*with_status = true;
 			return r;

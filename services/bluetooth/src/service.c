@@ -40,7 +40,20 @@ struct bond {
 static struct bond saved;
 static bool restore;
 static char password[20];
-static bool keys_only;
+static bool keys_only, ssh_stopping;
+
+/* Called with lock held. The SSH task must leave select before its stack can
+ * be freed. Keep status available while waiting, serializing all SSH calls. */
+static void stop_ssh(void) {
+	if (ssh_stopping)
+		return;
+	ssh_stopping = true;
+	pthread_mutex_unlock(&lock);
+	platform_ssh_stop();
+	pthread_mutex_lock(&lock);
+	ssh_stopping = false;
+}
+
 #define SSH_KEY_MODE FW89_VAR_SETTINGS "/ssh-key-only"
 
 static void clear_password(void) {
@@ -71,6 +84,7 @@ struct preference {
 };
 static struct preference prefs[MAX_BONDS];
 static uint32_t order, retry_at[MAX_BONDS];
+static uint8_t misses[MAX_BONDS];
 static bool paused[MAX_BONDS], automatic;
 static unsigned transfer_id;
 static int transfer_result;
@@ -291,7 +305,8 @@ bool bluetooth_supported(void) {
 
 void bluetooth_status(struct bluetooth_status *out) {
 	pthread_mutex_lock(&lock);
-	snapshot.ssh = platform_ssh_running();
+	if (!ssh_stopping)
+		snapshot.ssh = platform_ssh_running();
 	*out = snapshot;
 	unsigned capacity = sizeof(out->devices) / sizeof(out->devices[0]);
 	out->count = device_count < capacity ? device_count : capacity;
@@ -922,8 +937,10 @@ static void *worker(void *arg) {
 			if (snapshot.state == BT_SCANNING)
 				for (unsigned i = 0; i < seen; i++) {
 					struct bond *b = find_bond(detected[i], false);
-					if (b)
+					if (b) {
 						retry_at[b - bonds] = 0;
+						misses[b - bonds] = 0;
+					}
 				}
 			restore = false;
 			snapshot.state = BT_READY;
@@ -936,7 +953,7 @@ static void *worker(void *arg) {
 				request.encrypted = request.served = false;
 				int result = bt_link_run(&request);
 				pthread_mutex_lock(&lock);
-				platform_ssh_stop();
+				stop_ssh();
 				clear_password();
 				clear_offer();
 				if (request.unsolicited) {
@@ -979,7 +996,14 @@ static void *worker(void *arg) {
 					unsigned i = b - bonds;
 					if (result == -EACCES || (!automatic && result && snapshot.link != BT_CONNECTED))
 						paused[i] = true;
-					retry_at[i] = now() + (snapshot.link == BT_CONNECTED ? 3000 : 20000);
+					/* Leave the single slot free longer after repeated misses.
+					 * An established link still gets a quick retry. */
+					bool connected = snapshot.link == BT_CONNECTED;
+					if (connected || !automatic)
+						misses[i] = 0;
+					retry_at[i] = now() + (connected ? 3000u : 20000u << misses[i]);
+					if (automatic && !connected && misses[i] < 4)
+						misses[i]++;
 				}
 				/* Absence is routine during a background reconnect. */
 				if (automatic && result != -EACCES)
@@ -1066,6 +1090,7 @@ static int enable(bool on, bool shutdown, unsigned probe, bool user) {
 			automatic = false;
 			memset(paused, 0, sizeof(paused));
 			memset(retry_at, 0, sizeof(retry_at));
+			memset(misses, 0, sizeof(misses));
 			snapshot.state = BT_STARTING;
 			pthread_t thread;
 			pthread_attr_t attr;
@@ -1294,6 +1319,7 @@ int bluetooth_bond(const char *addr, bool remove) {
 				result = save_bond(b, &(struct bond){0});
 			paused[i] = false;
 			retry_at[i] = 0;
+			misses[i] = 0;
 			if (!result && preferred)
 				clear_autoconnect();
 		}
@@ -1331,6 +1357,7 @@ int bluetooth_preferences(const char *addr, int automatic_mode, unsigned *last, 
 				clear_autoconnect();
 			if (!rc && automatic_mode) {
 				paused[i] = false;
+				misses[i] = 0;
 				retry_at[i] = now() + 3000;
 			}
 		}
@@ -1408,8 +1435,10 @@ static int generate_password(void) {
 int bluetooth_ssh_control(unsigned action, char out[20]) {
 	pthread_mutex_lock(&lock);
 	int rc = 0;
-	if (action == BT_SSH_STOP) {
-		platform_ssh_stop();
+	if (ssh_stopping) {
+		rc = -EBUSY;
+	} else if (action == BT_SSH_STOP) {
+		stop_ssh();
 	} else if (snapshot.state != BT_READY || snapshot.link != BT_CONNECTED || !snapshot.ip[0]) {
 		rc = -ENOTCONN;
 	} else if (action == BT_SSH_KEYS_ONLY) {

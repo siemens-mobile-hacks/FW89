@@ -1,10 +1,11 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * An app's settings (fw89/settings.h) on lib/settings: each app table is turned into a
- * lib/settings namespace "app-<name>" (SETTINGS_NS_UI) once, and kept, so that every open of the
- * same table shares one namespace. A handle is lib/settings' own.
+ * lib/settings namespace "app-<name>" (SETTINGS_NS_UI) while open. The last close releases all
+ * pointers into the app before its module can be unloaded.
  */
 #include <errno.h>
+#include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -18,7 +19,10 @@
 #define NS_MAX       16
 #define NAME_MAX_LEN 20
 
+static pthread_mutex_t conv_lock = PTHREAD_MUTEX_INITIALIZER;
+
 static struct conv {
+	unsigned refs;
 	const struct fw89_settings_def *def;
 	struct settings_ns ns;
 	struct settings_key *keys;
@@ -36,11 +40,11 @@ static bool name_ok(const char *n) {
 	return true;
 }
 
-static const struct settings_ns *convert(const struct fw89_settings_def *def) {
+static struct conv *convert(const struct fw89_settings_def *def) {
 	struct conv *free_slot = NULL;
 	for (unsigned i = 0; i < NS_MAX; i++) {
 		if (convs[i].def == def)
-			return &convs[i].ns;
+			return &convs[i];
 		if (!convs[i].def && !free_slot)
 			free_slot = &convs[i];
 	}
@@ -88,47 +92,81 @@ static const struct settings_ns *convert(const struct fw89_settings_def *def) {
 	        .version = def->version,
 	        .keys = keys,
 	        .n_keys = def->count};
-	return &free_slot->ns;
+	return free_slot;
+}
+
+struct fw89_settings {
+	struct conv *table;
+	struct settings *handle;
+};
+
+static void release(struct conv *table) {
+	pthread_mutex_lock(&conv_lock);
+	if (!--table->refs) {
+		free(table->keys);
+		memset(table, 0, sizeof(*table));
+	}
+	pthread_mutex_unlock(&conv_lock);
 }
 
 fw89_settings *fw89_settings_open(const struct fw89_settings_def *def) {
-	const struct settings_ns *ns = def ? convert(def) : NULL;
-	if (!def)
+	if (!def) {
 		errno = EINVAL;
-	if (!ns)
 		return NULL;
-	return (fw89_settings *)settings_open(ns, sdk_port_settings_dir(), sdk_port_bus());
+	}
+	fw89_settings *st = malloc(sizeof(*st));
+	if (!st)
+		return NULL;
+	pthread_mutex_lock(&conv_lock);
+	st->table = convert(def);
+	if (st->table)
+		st->table->refs++;
+	pthread_mutex_unlock(&conv_lock);
+	if (!st->table) {
+		free(st);
+		return NULL;
+	}
+	st->handle = settings_open(&st->table->ns, sdk_port_settings_dir(), sdk_port_bus());
+	if (!st->handle) {
+		release(st->table);
+		free(st);
+		return NULL;
+	}
+	return st;
 }
 
 void fw89_settings_close(fw89_settings *st) {
-	if (st)
-		settings_close((struct settings *)st);
+	if (st) {
+		settings_close(st->handle);
+		release(st->table);
+		free(st);
+	}
 }
 
 int32_t fw89_settings_get_int(fw89_settings *st, uint16_t id) {
-	return settings_get_int((struct settings *)st, id);
+	return settings_get_int(st ? st->handle : NULL, id);
 }
 
 bool fw89_settings_get_bool(fw89_settings *st, uint16_t id) {
-	return settings_get_bool((struct settings *)st, id);
+	return settings_get_bool(st ? st->handle : NULL, id);
 }
 
 size_t fw89_settings_get_str(fw89_settings *st, uint16_t id, char *buf, size_t len) {
-	return settings_get_str((struct settings *)st, id, buf, len);
+	return settings_get_str(st ? st->handle : NULL, id, buf, len);
 }
 
 int fw89_settings_set_int(fw89_settings *st, uint16_t id, int32_t value) {
-	return settings_set_int((struct settings *)st, id, value);
+	return settings_set_int(st ? st->handle : NULL, id, value);
 }
 
 int fw89_settings_set_bool(fw89_settings *st, uint16_t id, bool value) {
-	return settings_set_bool((struct settings *)st, id, value);
+	return settings_set_bool(st ? st->handle : NULL, id, value);
 }
 
 int fw89_settings_set_str(fw89_settings *st, uint16_t id, const char *value) {
-	return settings_set_str((struct settings *)st, id, value);
+	return settings_set_str(st ? st->handle : NULL, id, value);
 }
 
 int fw89_settings_reset(fw89_settings *st) {
-	return settings_reset((struct settings *)st);
+	return settings_reset(st ? st->handle : NULL);
 }

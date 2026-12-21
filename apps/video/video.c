@@ -20,7 +20,7 @@
 #define TICK_MS   20
 #define OSD_MS    3000
 #define FULL_OSD_MS 2000 /* full screen: the time only around a scrub, seek, play or pause */
-#define PATH_LEN  256
+#define PATH_LEN  512
 #define VIEW_NONE 0xffffffffu
 #define OV_LINES  4
 /* The overlay's lines at most, in font pixels: the EL71's 240 at scale 2, less the padding
