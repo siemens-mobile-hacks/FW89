@@ -38,6 +38,8 @@ size_t hal_sgold_generic_text(char *buf, size_t size);
 void hal_s66_bridge_lock(void);
 void hal_s66_bridge_unlock(void);
 bool hal_s66_bridge_begin(void);
+/* Yield between polls or blocks. Even on failure the caller still owes one end. */
+bool hal_s66_bridge_yield(uint32_t ms);
 void hal_s66_bridge_end(void);
 bool hal_s66_bridge_read(uint16_t addr, uint16_t *value);
 bool hal_s66_bridge_write(uint16_t addr, uint16_t value);

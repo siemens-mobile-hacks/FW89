@@ -142,9 +142,8 @@ static int wait_reg(uint16_t reg, uint16_t mask, uint16_t want, uint32_t timeout
 			return done ? 0 : -ETIMEDOUT;
 		}
 		if (now - held > HOLD_US) {
-			hal_s66_bridge_end();
-			hal_msleep(1);
-			hal_s66_bridge_begin();
+			if (!hal_s66_bridge_yield(1))
+				return -EIO;
 			held = hal_time_us();
 		}
 	}
@@ -277,19 +276,19 @@ static void log_regs(const char *when, const uint16_t *regs, unsigned int n) {
  * (60 k typical) works against its 10 k pull-up to MMC_VCC, so it reads high only with the card
  * supply on. Done before the init clocks, while SDCMD is an input; 6002 goes back to 00E2.
  */
-static void vcc_probe(void) {
+static bool vcc_probe(void) {
 	uint16_t pins = 0;
 
 	if (!hal_s66_bridge_write(S1D_CARD_POWER, 0x00EA))
-		return;
-	hal_s66_bridge_end();
-	hal_msleep(SETTLE_MS);
-	hal_s66_bridge_begin();
+		return false;
+	if (!hal_s66_bridge_yield(SETTLE_MS))
+		return false;
 	bool ok = rd(S1D_CARD_PINS, &pins);
 	hal_s66_bridge_write(S1D_CARD_POWER, 0x00E2);
 	const char *what = pins & 8 ? "high: MMC_VCC up" : "low: MMC_VCC off";
 	hal_log(HAL_LOG_INFO, "s66 card: MMC_VCC probe, 6002=00EA: 6004=%04x, SDCMD %s", pins,
 	        ok ? what : "unread");
+	return true;
 }
 
 /*
@@ -445,11 +444,13 @@ void hal_mmci_power_on(void) {
 	log_regs("pins, card off", pin_regs, sizeof(pin_regs) / sizeof(pin_regs[0]));
 	bool ok = wr(S1D_CARD_POWER, 0x00E2) && set_bits(S1D_MODE, 0, 0x40);
 	log_regs("pins, card on", pin_regs, sizeof(pin_regs) / sizeof(pin_regs[0]));
-	hal_s66_bridge_end();
-	hal_msleep(30u * TICK_US / 1000u + 1u);
-	hal_s66_bridge_begin();
+	if (!hal_s66_bridge_yield(30u * TICK_US / 1000u + 1u)) {
+		hal_s66_bridge_end();
+		tracing = false;
+		return;
+	}
 	log_regs("pins, 30 ticks on", pin_regs, sizeof(pin_regs) / sizeof(pin_regs[0]));
-	vcc_probe();
+	ok = vcc_probe() && ok;
 	ok = ok && wr(S1D_START, S1D_START_RESET) &&
 	     wait_reg(S1D_START, S1D_START_RESET, 0, RESET_MS) == 0 &&
 	     wr(S1D_START, S1D_START_INIT) && wait_reg(S1D_START, S1D_START_INIT, 0, CMD_MS) == 0;
@@ -596,8 +597,8 @@ int hal_mmci_read(unsigned int index, uint32_t arg, void *buf, unsigned int bloc
 		if (ret == 0 && b == 0 && response(false, bytes) < 0)
 			ret = -EIO;
 		/* Each block in a session of its own, so the display gets the bridge between them. */
-		hal_s66_bridge_end();
-		hal_s66_bridge_begin();
+		if (!ret && !hal_s66_bridge_yield(0))
+			ret = -EIO;
 	}
 	hal_s66_bridge_end();
 	uint32_t r[4] = {0};
@@ -666,8 +667,8 @@ int hal_mmci_write(
 		ret = -EIO;
 	for (unsigned int b = 0; ret == 0 && b < blocks; b++) {
 		ret = write_block((const uint8_t *)buf + b * HAL_MMCI_BLOCK);
-		hal_s66_bridge_end();
-		hal_s66_bridge_begin();
+		if (!ret && !hal_s66_bridge_yield(0))
+			ret = -EIO;
 	}
 	/* The last block's programming. */
 	if (ret == 0)
