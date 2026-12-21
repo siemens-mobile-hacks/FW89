@@ -95,7 +95,8 @@ static void success_build(fw89_screen *s) {
 	fw89_el root = fw89_panel(s, FW89_GAP_S);
 	fw89_el_text(s, root, FW89_EL_DATA, FW89_TEXT_BODY_STRONG, FW89_C_TEXT,
 	             completed_name[0] ? completed_name : completed);
-	fw89_softkeys(s, ui_tr("settings.bt_connect"), FW89_ICON_CHECK, ui_tr("settings.bt_close"));
+	fw89_softkeys(s, ui_tr(UI_SCREEN_W < 176 ? "settings.bt_connect_short" : "settings.bt_connect"),
+	              FW89_ICON_CHECK, ui_tr("settings.bt_close"));
 }
 
 static bool success_key(fw89_screen *s, const struct fw89_key *k) {

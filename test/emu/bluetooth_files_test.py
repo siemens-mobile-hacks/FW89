@@ -579,7 +579,7 @@ def incoming_pair(phone, keys, pc, address, connect):
     assert emu_ok('shot', phone.name, phone.log.parent / 'incoming-pin.png')
     keys('center')
     records = bytes.fromhex('3514 3508 090001 3503191116 3508 090001 3503191105')
-    if connect:
+    if connect == 'connect':
         # Multiple supported modes make Connect open the picker.
         records = bytes.fromhex('351e 3508 090001 350319110b') + records[2:]
     pc.profiles(records)
@@ -589,7 +589,13 @@ def incoming_pair(phone, keys, pc, address, connect):
     pc.reuse = True
     assert phone.wait(re.compile(rb'ui: shown bt-paired'), 0)
     assert emu_ok('shot', phone.name, phone.log.parent / 'paired.png')
-    if connect:
+    if connect == 'direct':
+        keys('soft_left')
+        req = pc.recv(1)
+        assert pc.encrypted and req[0] == 2 and req[4:] == words(15, 64), req
+        print('PASS incoming Connect starts the detected network mode')
+        return
+    if connect == 'connect':
         keys('soft_left')
         assert phone.path == 'settings/bt-device', phone.path
         assert emu_ok('shot', phone.name, phone.log.parent / 'connect-picker.png')
@@ -680,8 +686,8 @@ def exercise(phone, sock, network, identity, reconnect, gamepad, audio, baud, re
     pc = PC(sock, bytes.fromhex('42000001aa00'), '1234')
     if incoming:
         incoming_pair(phone, keys, pc, bytes.fromhex(ready[1].decode().replace(':', ''))[::-1],
-                      incoming == 'connect')
-        if incoming == 'connect':
+                      incoming)
+        if incoming in ('connect', 'direct'):
             return
     else:
         keys('down', 'center')
@@ -1062,6 +1068,7 @@ def main():
     parser.add_argument('--restart', action='store_true')
     parser.add_argument('--incoming', action='store_true')
     parser.add_argument('--incoming-connect', dest='incoming', action='store_const', const='connect')
+    parser.add_argument('--incoming-direct', dest='incoming', action='store_const', const='direct')
     parser.add_argument('--lang', choices=['en', 'ru'], default='en')
     parser.add_argument('--trial', type=int, choices=[1500000, 1625000, 2000000, 3000000, 3250000])
     parser.add_argument('--readonly', action='store_true')
