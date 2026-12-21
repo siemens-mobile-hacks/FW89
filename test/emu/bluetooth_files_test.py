@@ -734,12 +734,36 @@ def exercise(phone, sock, network, identity, reconnect, gamepad, audio, baud, re
             assert b'ui: shown bt-incoming' not in phone.log.read_bytes()[start:]
             assert emu_ok('shot', phone.name, phone.log.parent / 'waiting.png')
         if mode == 6:
+            emu.phone_sleep(phone.name, 0.6)
+            assert emu_ok('shot', phone.name, phone.log.parent / 'connecting.png')
             pc.headphones(audio == 'headphones-aac')
         else:
             pc.connect(address, network, reconnect, gamepad, audio)
         assert b'ui: shown bt-incoming' not in phone.log.read_bytes()[start:]
         emu.phone_sleep(phone.name, 1)
         assert emu_ok('shot', phone.name, phone.log.parent / 'active.png')
+        if mode == 6:
+            keys('down', 'down', 'down')
+            assert emu_ok('shot', phone.name, phone.log.parent / 'my-device-row.png')
+            start = phone.size()
+            keys('center')
+            assert phone.wait(re.compile(rb'ui: shown settings/bt-device'), start)
+            assert emu_ok('shot', phone.name, phone.log.parent / 'connected-local.png')
+            keys('soft_right')
+            keys('down')
+            assert emu_ok('shot', phone.name, phone.log.parent / 'connected-known.png')
+            start = phone.size()
+            keys('center')
+            assert phone.wait(re.compile(rb'ui: shown settings/bt-device'), start)
+            keys('down', 'down')
+            assert emu_ok('shot', phone.name, phone.log.parent / 'connected-auto.png')
+            keys('soft_right')
+            assert emu_ok('serial', phone.name, '--send', r'fw89 bt status\r',
+                          '--expect', 'link connected', '--timeout', 5)
+        if not (audio or network or gamepad or readonly or reconnect):
+            keys('soft_left', 'down', 'down', 'center')
+            assert emu_ok('shot', phone.name, phone.log.parent / 'files-auto-off.png')
+            keys('center', 'soft_right')
         if audio:
             codec = audio.split('-')[-1].upper()
             rate = 48000 if audio == 'sbc' else 44100

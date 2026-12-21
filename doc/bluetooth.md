@@ -141,6 +141,12 @@ For the best chance of discovery, search from only one side at a time.
 
 Open Settings → Bluetooth → Add device. Select the device, confirm pairing
 and enter digits only if asked. Recognized headphones connect automatically.
+While connecting or connected, the peer row shows the name above the
+Bluetooth address. An unknown peer shows its address until the name arrives.
+During a connection, scroll past the link details to **My device** and
+**Known devices**. The active peer is marked **Connected**. Opening a
+saved device leaves the current link in place.
+
 Open a device under **Known devices**. **Mode** saves your selection
 without starting a connection. Choose **Connect** to use it. If you
 haven’t chosen a mode, **Connect** asks which one to start. For file
@@ -192,7 +198,9 @@ appear first. **Other modes** lists the remaining options. When there is no
 profile information the picker shows all candidates. File browsers and HID
 hosts may not advertise a service. A shared network may lack Internet access.
 
-**Auto-connect** applies to Use tethering and Headphones. It is on by
+Every saved device has an **Auto-connect** switch. It controls outgoing
+connections in Use tethering and Headphones. Incoming connections from
+paired devices are handled independently. The switch is on by
 default. FW89 tries saved devices on startup, after a dropped link or
 when rediscovered. A failed page can be retried after 20 seconds. A manual
 Disconnect pauses automatic reconnection to that peer until the radio is
