@@ -66,6 +66,7 @@ int md_thumb_decode(const struct md_thumb_cfg *cfg, int mime, size_t size, md_re
         void *ctx, uint16_t *out);
 size_t md_thumb_pixels(const struct md_thumb_cfg *cfg);
 
+bool mdt_prepare_append(struct mdt *t, const char *path);
 int mdt_append(const char *path, const uint16_t sizes[MDT_SIZES], uint32_t key,
         const uint16_t *pixels, size_t n_pixels);
 /* Rewrites the pack keeping only the given keys (sorted). */

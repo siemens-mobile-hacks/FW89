@@ -104,7 +104,7 @@ struct mediad *mediad_create(const struct mediad_config *cfg) {
 	if (mdx_open(&md->idx, md->idx_path) == MDX_OK)
 		md->generation = md->idx.h.generation;
 	/* A pack made for other sizes (another density) is dropped. */
-	if (mdt_open(&md->thumbs, md->pack_path) != MDT_OK ||
+	if (mdt_open(&md->thumbs, md->pack_path) == MDT_ERR_FORMAT ||
 	        (md->thumbs.fd >= 0 && memcmp(md->thumbs.sizes, md->tc.sizes, sizeof(md->tc.sizes)))) {
 		mdt_close(&md->thumbs);
 		remove(md->pack_path);
