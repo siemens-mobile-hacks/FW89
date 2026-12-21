@@ -157,21 +157,27 @@ function cmdBuildFlash(values: Values, io: Io, board: Board): void {
 	const imagePath = need(values, 'image');
 	const dataPath = values['data-image'];
 	const out = values.out;
-	if (out !== undefined)
-		guardOut(out, { base: basePath, image: imagePath, 'data image': dataPath });
 
 	const installOut = values['install-out'];
-	const alsoPaths: Record<string, string> = {};
-	const also = (values.also ?? []).map((arg) => {
+	const inputs: Record<string, string | undefined> = {
+		base: basePath, image: imagePath, 'data image': dataPath, 'base sidecar': `${basePath}.esn`,
+	};
+	const also = (values.also ?? []).map((arg, i) => {
 		const eq = arg.indexOf('=');
 		if (eq <= 0)
 			throw new UsageError(`--also takes BOARD=FULLFLASH, not ${arg}`);
 		const name = arg.slice(0, eq);
-		alsoPaths[`${name} base`] = arg.slice(eq + 1);
+		inputs[`${name} base #${i + 1}`] = arg.slice(eq + 1);
 		return { board: loadBoard(name, values.boards ?? DEFAULT_BOARDS), base: read(arg.slice(eq + 1), `${name} base`) };
 	});
 	if (installOut !== undefined)
-		guardOut(installOut, { base: basePath, image: imagePath, 'data image': dataPath, ...alsoPaths });
+		guardOut(installOut, inputs);
+	if (out !== undefined) {
+		guardOut(out, inputs);
+		guardOut(`${out}.esn`, { ...inputs, 'flash output': out, 'install output': installOut });
+		if (installOut !== undefined && sameFile(out, installOut))
+			fail('--out and --install-out must be different files');
+	}
 
 	const base = read(basePath, 'base');
 	const image = read(imagePath, 'image');
