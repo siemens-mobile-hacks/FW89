@@ -38,7 +38,7 @@ added three.
 
 | File | Phones | Gap |
 |---|---|---|
-| [2026-12-20-dsp-jobs-time-out-on-handset.md](2026-12-20-dsp-jobs-time-out-on-handset.md) | el71 | FW89's MP3/AAC synthesis jobs and FIR time out on the handset and hang the DSP; the emulator runs them. Cause unknown |
+| [2026-12-20-dsp-jobs-time-out-on-handset.md](2026-12-20-dsp-jobs-time-out-on-handset.md) | el71 | Open. MP3/AAC synthesis and FIR time out only on the handset. The Dec 21 log shows 55 DSP restarts during video testing. FW89 limits synthesis retries in 35ad8768. |
 | [2026-12-19-gsm-signal-level.md](2026-12-19-gsm-signal-level.md) | el71, s75 | Fixed virtual input level and uplink RSSI prevent testing signal-level changes |
 | [2026-12-16-gsm-neighbour-downlink.md](2026-12-16-gsm-neighbour-downlink.md) | el71, s75 | Each virtual phone receives only its assigned cell, preventing live neighbour measurements and handover |
 | [2026-12-16-gsm-trx-clock-skew.md](2026-12-16-gsm-trx-clock-skew.md) | el71, s75 | External osmo-bts-trx shuts down on stale clock indications during calls. The source of the drift is unresolved. |

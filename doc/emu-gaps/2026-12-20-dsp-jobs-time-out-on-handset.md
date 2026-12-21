@@ -38,19 +38,29 @@ DSP code depends on something only the emulator provides.
 
 ## Minimal reproducer
 
-On the handset: a debug image, `/card/fw89-test.cfg` with `audio.dsp_decoders = 0` (FW89's DSP
-codecs and the FIR off, the ARM decodes), reboot, play an MP3 and a recorded video. Sound then
-places the fault in FW89's DSP code on the handset. `fw89 dsp-info` before and after shows the
-pipes' timeouts and the codecs' counters.
+1. Boot an EL71 debug image with the default DSP decoders enabled. Confirm
+   that the startup line `audiod: dsp decoders` lists `aac-dsp`.
+2. Capture `fw89 dsp-info`, play MS Video 1 or H.263 with 32 kHz mono AAC
+   for at least 30 seconds, then capture `fw89 dsp-info` again. Compare
+   synthesis errors, command timeouts and restarts with the playback log.
+   In the December 21 log, 52 of 55 hangs ended with command 33 on pipe 0
+   waiting for its flag to clear. That identifies the last unanswered
+   command, not necessarily the one that caused the hang.
+3. For a control, set `audio.dsp_decoders = 0` in `/card/fw89-test.cfg`,
+   reboot and replay the same file. This disables FW89's DSP codecs and FIR
+   while keeping PCM output on the DSP. Remove the override after testing.
 
-In the emulator nothing fails: `test/emu/video_sound_test.py` plays the same kind of recordings.
+On firmware `35ad8768`, both EL71 emulator tests passed with
+`CHECK_BOARDS=el71 CHECK_TESTS="video-sound video-sound-gsm" scripts/check.sh build emu`.
+These tests play AVI and MP4 fixtures and deliberately inject a DSP hang.
+Both captured the test tone after recovery. The injected hang tests
+recovery only. Neither run reproduced the spontaneous AAC timeout.
 
 ## Effect on FW89
 
-Not worked around. audiod now starts the output again when the route request timed out on a DSP
-that hung and was restarted (services/audiod/src/out_dsp.c). Before that change, the video after
-such a restart stayed silent to its end. The hang itself, and whatever silences the PCM path on
-the handset, need the handset check above.
+After a DSP restart during route setup, audiod retries output startup
+(`services/audiod/src/out_dsp.c`). Commit `35ad8768` also limits repeated
+synthesis retries for each codec. The original handset timeout remains open.
 
 ## 2026-12-21 EL71 playback
 
