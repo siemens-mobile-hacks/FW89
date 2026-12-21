@@ -706,6 +706,20 @@ def exercise(phone, sock, network, identity, reconnect, gamepad, audio, baud, re
                           '--timeout', 5)
         else:
             check_screen(phone, 'found')
+            if readonly:
+                mark = phone.size()
+                assert phone.wait(re.compile(rb'bluetooth: inquiry found 1'), mark, 45)
+                assert emu_ok('serial', phone.name, '--send', r'fw89 bt status\r',
+                              '--expect', 'state scanning error 0 link disconnected link_error 0 devices 1',
+                              '--timeout', 5)
+                assert emu_ok('shot', phone.name, phone.log.parent / 'second-inquiry.png')
+                keys('soft_right')
+                assert emu_ok('serial', phone.name, '--send', r'fw89 bt status\r',
+                              '--expect', 'state ready', '--timeout', 10)
+                mark = phone.size()
+                keys('center')
+                assert phone.wait(re.compile(rb'bluetooth: inquiry found 1'), mark, 45)
+                print('PASS repeated search, stable result count and Back stops inquiry')
         address = bytes.fromhex(ready[1].decode().replace(':', ''))[::-1]
         mode = 2 if network else 4 if gamepad else 1
         if audio:
@@ -758,6 +772,9 @@ def exercise(phone, sock, network, identity, reconnect, gamepad, audio, baud, re
         if mode == 6:
             emu.phone_sleep(phone.name, 0.6)
             assert emu_ok('shot', phone.name, phone.log.parent / 'connecting.png')
+            keys('down', 'down', 'down', 'down')
+            assert emu_ok('shot', phone.name, phone.log.parent / 'connecting-known.png')
+            keys('up', 'up', 'up', 'up')
             pc.headphones(audio == 'headphones-aac')
         else:
             pc.connect(address, network, reconnect, gamepad, audio)

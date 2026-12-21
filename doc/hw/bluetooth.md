@@ -121,9 +121,45 @@ FW89 badc9a8b, with CLK32 enabled before reset, on the same EL71
 reached Ready, and PAN to an Android phone worked. `CGU_CON2` read 21002023
 and GPIO 61 read 0x220 (ALT1 output, CLK32).
 
+## Proposed DSP path for headset playback
+
+Today `o_direct_ready()` in `services/audiod/src/out_dsp.c` excludes Bluetooth.
+The ARM feeds stereo PCM to `bt_audio_write()` and `avdtp_packet()` encodes
+it on the Bluetooth worker. The existing MP3 and AAC-LC direct jobs already
+produce DSP-resident PCM. FLAC's `run()` in `platform/dsp` reads PCM back
+through shared memory.
+
+1. Measure the SBC analysis filter against the rest of the encoder. Model
+   a fixed-point DSP version and compare its subband samples and encoded
+   frames with the ARM reference. Measure execution time including transfers.
+2. Fit SBC alongside the active synthesis overlay, preserving decoder history
+   and the SBC filter state. Initially require matching sample rates, stereo
+   and flat EQ. Accumulate 128 stereo sample pairs per SBC frame across
+   decoder boundaries, preserving gapless trims and volume. MP3 granules
+   of 576 samples leave 64 for the next granule. AAC-LC blocks of 1024
+   produce eight frames. Route FLAC's variable blocks through the same
+   accumulator before PCM readback once its overlay is compatible.
+3. Return complete SBC frames in a bounded queue. Keep RTP timestamps,
+   packet assembly and controller credits on the ARM. Flush the queue on
+   seek, route change and disconnect. Retain the ARM encoder for unsupported
+   paths. Verify underruns, drift, control latency and CPU time on the S75.
+
+Proposed joint-stereo presets at 44.1 kHz, 16 blocks and 8 subbands use
+bitpools 35, 47 and 53 (about 229, 295 and 328 kbit/s). Respect the
+sink's negotiated limits. Bitpool 53 needs smaller packet groups to
+stay within a single 339-byte ACL buffer. Lower bitpool alone leaves
+the analysis filter work unchanged. AAC encoding needs a separate
+implementation and memory budget.
+
 ## UART speed checks
 
-For H4 writes longer than the eight-byte FIFO, the writer fills the FIFO
+RFCOMM file transfers use polling for ACL writes. In three encrypted
+256 KiB EL71 emulator transfers at 921600 baud, median upload throughput
+was 62.4 KiB/s before the speed selector, 59.4 with interrupt refills
+and 62.4 with polling restored. This measures guest time. It cannot
+rule out a physical framing fault.
+
+For other H4 writes longer than the eight-byte FIFO, the writer fills the FIFO
 then sleeps. USART1 TX IRQ 26 refills it when two or fewer bytes remain.
 Completion means the last byte entered the FIFO. The synchronous writer
 keeps the buffer alive until then. RX backpressure masks only RX. If a

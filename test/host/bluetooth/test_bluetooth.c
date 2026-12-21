@@ -390,6 +390,10 @@ int platform_bt_write(const uint8_t *data, size_t size) {
 	return 0;
 }
 
+int platform_bt_write_polled(const uint8_t *data, size_t size) {
+	return platform_bt_write(data, size);
+}
+
 int platform_bt_read(uint8_t *out, size_t size) {
 	assert(size);
 	if (atomic_exchange(&rx_fault, false))

@@ -121,7 +121,9 @@ someone who knows the address. These settings persist across restarts.
 
 **Add device** starts a fresh Bluetooth Classic inquiry and excludes saved
 devices. The first inquiry lasts 10.24 seconds, subsequent ones 20.48 seconds,
-followed by name lookups. BLE-only devices cannot appear. Select a result
+followed by name lookups. While Add device is open, FW89 repeats inquiry,
+keeps the results in order and retries missing names. Stop pauses discovery
+and keeps the list. BLE-only devices cannot appear. Select a result
 without waiting for the search to finish. Cancel returns to the same results.
 **Search again** replaces the list. Back out of Add device to discard it.
 
@@ -129,6 +131,8 @@ without waiting for the search to finish. Cancel returns to the same results.
 
 With Bluetooth on and idle, connect from the other device. Check its address in
 the Bluetooth request on the phone. Reject with the right softkey or End.
+Reject or Disconnect blocks incoming attempts from that address for five
+minutes. Starting a connection to it on the phone clears the block early.
 For an unknown device, approve pairing first. After success, **Connect**
 uses the saved mode or opens the mode picker. Center opens the device
 menu and **Close** returns to the previous app.

@@ -189,7 +189,9 @@ static int transmit(struct link *l) {
 	if (!l->credits && l->media_packet)
 		l->credit_warning = tick() + 500;
 	l->sent += n;
-	int rc = platform_bt_write(frame, n + 5);
+	/* Keep the synchronous FIFO loop for RFCOMM request/response traffic.
+	 * Streaming audio needs interrupt refills to leave CPU time for decoding. */
+	int rc = l->rf ? platform_bt_write_polled(frame, n + 5) : platform_bt_write(frame, n + 5);
 	if (!rc && l->media_packet && l->sent == l->total) {
 		l->media_packet = false;
 		/* No FIFO time slicing. With continuous credits even the RX wait
@@ -332,6 +334,7 @@ static int incoming(struct link *l, uint8_t code, uint8_t id, const uint8_t *p, 
 		if (l->request->mode == BT_PUSH && i == 2)
 			return -ECONNRESET;
 		if (i && (l->request->mode == BT_AUDIO || l->request->mode == BT_HEADPHONES)) {
+			printf("bluetooth: peer closed audio channel %u\n", i);
 			avdtp_reset();
 			l->opening = l->command_size = l->client.expected = 0;
 			bt_link_update(BT_CONFIGURING, NULL);
@@ -715,6 +718,8 @@ static int event(struct link *l, uint8_t code, const uint8_t *p, size_t n) {
 		return send_cmd(REJECT, r, 7);
 	case 5:
 		if (n == 4 && get(p + 1) == l->handle) {
+			printf("bluetooth: disconnect status=%02x reason=%02x local=%u phase=%u credits=%u\n",
+			       p[0], p[3], (unsigned)l->closing, (unsigned)l->phase, (unsigned)l->credits);
 			l->handle = NO_HANDLE;
 			l->active = false;
 			return -ECONNRESET;

@@ -316,13 +316,13 @@ int hal_bt_open(void) {
 	return 0;
 }
 
-int hal_bt_write(const uint8_t *data, size_t size) {
+int hal_bt_write(const uint8_t *data, size_t size, bool use_irq) {
 	if (!active)
 		return -ENODEV;
 	if (!data && size)
 		return -EINVAL;
 	size_t i = 0;
-	if (size > FIFO_SIZE && tx_irq_ok) {
+	if (use_irq && size > FIFO_SIZE && tx_irq_ok) {
 		hal_irqstate_t flags = hal_irq_save();
 		tx_data = data;
 		tx_left = size;
@@ -406,7 +406,8 @@ int hal_bt_open(void) {
 void hal_bt_close(void) {
 }
 
-int hal_bt_write(const uint8_t *data, size_t size) {
+int hal_bt_write(const uint8_t *data, size_t size, bool use_irq) {
+	(void)use_irq;
 	(void)data;
 	(void)size;
 	return -ENODEV;

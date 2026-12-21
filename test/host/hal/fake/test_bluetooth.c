@@ -219,6 +219,8 @@ int main(void) {
 	assert(platform_bt_read(NULL, 1) == -EINVAL);
 	assert(platform_bt_write(NULL, 1) == -EINVAL);
 	assert(platform_bt_write((const uint8_t *)"ABC", 3) == 0 && USART_TXB(USART1) == 'C');
+	assert(platform_bt_write_polled((const uint8_t *)"ABCDEFGHIJKLMNOPQ", 17) == 0);
+	assert(!tx_irqs && USART_TXB(USART1) == 'Q');
 	assert(platform_bt_write((const uint8_t *)"ABCDEFGHIJKLMNOPQ", 17) == 0);
 	assert(tx_irqs == 2 && USART_TXB(USART1) == 'Q' && USART_IMSC(USART1) == USART_IMSC_RX);
 	receive(6);
