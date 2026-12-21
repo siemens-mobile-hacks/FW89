@@ -622,7 +622,7 @@ static void test_hang_irq(void) {
 	dsp_power_release();
 }
 
-/* The codecs' failure latches go with the restart: the FIR runs on the DSP again. */
+/* The FIR runs on the DSP again after a restart. */
 static void test_hang_latches(void) {
 	static int16_t taps[64 * 2], in[64 + 4], out[8];
 
@@ -642,6 +642,33 @@ static void test_hang_latches(void) {
 	CHECK_INT(dsp_command(DSP_PIPE_CONFIG, 33, read_word, 3), 0);
 	CHECK_INT(dsp_fir_upsample(taps, 2, in, 4, out, 1), 4);
 	CHECK(dsp_flac_available() == flac);
+}
+
+static void test_synth_restart_loop(void) {
+	uint16_t job[8] = {0};
+	int16_t pcm[8];
+	unsigned cookie = 0;
+
+	if (!dsp_codecs_ready())
+		return;
+	for (unsigned i = 0; i < 2; i++) {
+		CHECK(dsp_synth_available(DSP_SYNTH_AAC));
+		fake.answers = false;
+		CHECK_INT(dsp_aac_frame(job, 8, pcm, 8, &cookie), -ETIMEDOUT);
+		CHECK(!dsp_synth_available(DSP_SYNTH_AAC));
+		while (!info().hung)
+			dsp_command(DSP_PIPE_CONFIG, 33, read_word, 3);
+		CHECK_INT(dsp_command(DSP_PIPE_CONFIG, 33, read_word, 3), 0);
+	}
+	CHECK(!dsp_synth_available(DSP_SYNTH_AAC));
+	CHECK(dsp_synth_available(DSP_SYNTH_MP3));
+	/* The decoder probes before sending a batch. Check again after codec sync. */
+	CHECK_INT(dsp_aac_frame(NULL, 0, NULL, 0, &cookie), -ENOTSUP);
+	dsp_codecs_sync();
+	CHECK_INT(dsp_aac_frame(NULL, 0, NULL, 0, &cookie), -ENOTSUP);
+	unsigned signals = fake.signals;
+	CHECK_INT(dsp_aac_frame(job, 8, pcm, 8, &cookie), -ENOTSUP);
+	CHECK_INT(fake.signals, signals);
 }
 
 /* A DSP the boot can't bring back stays off, as one refused at start. */
@@ -709,6 +736,7 @@ static void test_hang(void) {
 	test_hang_wake();
 	test_hang_irq();
 	test_hang_latches();
+	test_synth_restart_loop();
 	test_pcm_idle();
 	test_hang_dead();
 }

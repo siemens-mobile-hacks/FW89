@@ -4539,7 +4539,11 @@ until the next start (host probe of `platform/dsp/manager.c` at d0a35062).
   state): `dsp_restart_count()` goes up and the users compare. FW89's codecs forget their code,
   tables, overlay and failure latches at their next use, under the codec lock
   (`dsp_codecs_sync()`; FLAC is loaded again then, not in the recovery, so no codec command runs
-  during it). The PCM player sets itself up again in the writer's thread: ring empty, route
+  during it). Since 2026-12-21, MP3 and AAC each retain a timeout count across DSP restarts.
+  After two synthesis timeouts without a successful synthesis job for that codec, it stays on
+  the ARM until the phone reboots. This allows one recovery attempt while bounding the
+  [repeated interruptions to PCM playback](emu-gaps/2026-12-20-dsp-jobs-time-out-on-handset.md).
+  The PCM player sets itself up again in the writer's thread: ring empty, route
   closed and opened (the DSP's graph went with the restart), the next blocks prime and start it.
   An output start whose route request timed out on the hung DSP is started again once after the
   restart (audiod's `out_dsp.c`, 2026-12-20). Before that change, the track was paused, and a
