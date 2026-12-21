@@ -173,13 +173,11 @@ class Phone:
         return out
 
     def release_end(self, since):
-        """The emulator holds END at power-on (its ONLINE start-up); FW89 ignores END until it is
-        released. Releases it with a short press if it is still held."""
-        log = self.log()[since:]
-        if b'END held at start' in log and b'END released' not in log:
-            start = len(self.log())
-            self.key('end', 120)
-            self.wait(rb'input: END released', start, 20)
+        """ONLINE releases END automatically. A synthetic press can race that release
+        and open the power menu before the test sends its intended key."""
+        if b'input: END held at start' not in self.log()[since:]:
+            return True
+        return self.wait(rb'input: END released', since, 20) is not None
 
 
 def field(text, key):
@@ -326,7 +324,9 @@ def check_poweroff(phone, since, failures):
     if not phone.command('test-cfg trace=1 noanim=1', rb'test-cfg: (OK|FAIL)[^\r\n]*\r?\n'):
         failures.append('poweroff: no answer to test-cfg')
         return
-    phone.release_end(since)
+    if not phone.release_end(since):
+        failures.append('poweroff: END was not released after reset')
+        return
     # The switch-off during playback (after a hardware crash: PCM stopped while audiod wrote).
     play = phone.command(f'audio play {SONG}', rb'audio: play -?\d+\r?\n')
     phone.command(f'audio next {NEXT}', rb'audio: next -?\d+\r?\n')
