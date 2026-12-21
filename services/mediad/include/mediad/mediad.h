@@ -111,7 +111,7 @@ void mediad_set_legacy(struct mediad *md, uint8_t legacy, bool reparse);
 /* Scanning runs in steps, so that the service can answer requests between them and run the
  * scan at a low priority. */
 int mediad_scan_start(struct mediad *md);
-/* Handles up to budget files; > 0 while there is more to do, 0 when the new index is in place,
+/* Handles up to budget scan steps (roots, directory entries and ends); > 0 while there is more to do, 0 when the new index is in place,
  * < 0 on failure (the old index stays). */
 int mediad_scan_step(struct mediad *md, unsigned budget);
 void mediad_scan_stats(const struct mediad *md, struct mediad_scan_stats *out);

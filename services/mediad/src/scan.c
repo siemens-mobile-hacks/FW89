@@ -314,7 +314,8 @@ static bool reuse(struct mediad *md, struct scan *s, const char *name, const str
 
 	if (s->reparse || !mdx_is_open(x) || mdx_find_path(x, s->path, &id) != MDX_OK ||
 	        mdx_track(x, id, &t) != MDX_OK || t.size != (uint32_t)st->st_size ||
-	        t.mtime != (uint32_t)st->st_mtime)
+	        t.mtime != (uint32_t)st->st_mtime ||
+	        ((t.flags & MDX_TF_COVER_EMBEDDED) && !key_known(md, s, t.cover)))
 		return false;
 	if (mdx_artist(x, t.artist, &ar) || mdx_album(x, t.album, &al) || mdx_genre(x, t.genre, &g))
 		return false;
@@ -516,6 +517,7 @@ int md_scan_step(struct mediad *md, unsigned budget) {
 	if (!s)
 		return 0;
 	while (budget > 0) {
+		budget--;
 		if (s->depth < 0) {
 			if (s->root >= md->n_roots)
 				return finish(md);
@@ -551,7 +553,6 @@ int md_scan_step(struct mediad *md, unsigned budget) {
 		}
 		if (S_ISREG(st.st_mode)) {
 			md->stats.files++;
-			budget--;
 			bool audio = false;
 			for (size_t i = 0; i < sizeof(audio_ext) / sizeof(audio_ext[0]); i++)
 				audio |= ext_is(name, audio_ext[i]);

@@ -268,6 +268,12 @@ class Covers(unittest.TestCase):
                     self.assertTrue(close(got, want, 24), f"{got} vs {want}")
                 checked += 1
         self.assertGreaterEqual(checked, 10)
+        (cache / "thumbs.pack").unlink()
+        rebuilt = run_tool("scan", cache, tags)
+        self.assertGreater(rebuilt["covers_new"], 0)
+        for t in by_name.values():
+            if t["flags"] & TF_COVER_EMBEDDED:
+                self.assertTrue(run_tool("thumb", cache, t["cover"])["sizes"])
 
 
 class Fit(unittest.TestCase):
