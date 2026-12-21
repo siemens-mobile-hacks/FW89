@@ -876,7 +876,7 @@ run_jobs() {
 			for pid in "${!job_of[@]}"; do
 				i=${job_of[$pid]}
 				JOB_STATUS[${Q_LABEL[$i]}]=130
-				[ -z "${JOB_CLEANUP[${Q_LABEL[$i]}]:-}" ] || eval "${JOB_CLEANUP[${Q_LABEL[$i]}]}"
+				[ -z "${JOB_CLEANUP[${Q_LABEL[$i]}]:-}" ] || eval "${JOB_CLEANUP[${Q_LABEL[$i]}]} ${JOB_STATUS[${Q_LABEL[$i]}]}"
 			done
 			break
 		fi
@@ -891,7 +891,7 @@ run_jobs() {
 		[ -n "${JOB_NICE[${Q_LABEL[$i]}]:-}" ] || normal=$((normal - 1))
 		JOB_STATUS[${Q_LABEL[$i]}]=$st
 		JOB_TIME[${Q_LABEL[$i]}]=$((SECONDS - started[$i]))
-		[ -z "${JOB_CLEANUP[${Q_LABEL[$i]}]:-}" ] || eval "${JOB_CLEANUP[${Q_LABEL[$i]}]}"
+		[ -z "${JOB_CLEANUP[${Q_LABEL[$i]}]:-}" ] || eval "${JOB_CLEANUP[${Q_LABEL[$i]}]} ${JOB_STATUS[${Q_LABEL[$i]}]}"
 	done
 	set +m
 	trap - INT TERM
@@ -923,12 +923,16 @@ stop_jobs() {
 	done
 }
 
-# Stops every instance named PREFIX or PREFIX-* that still runs.
+# Keep failed runs for diagnosis. A matching name alone does not identify our files.
 stop_instances() {
 	local d
 	for d in "build/run/$1" "build/run/$1"-*; do
+		[[ ! -L $d && -f $d/.check-run && $(<"$d/.check-run") == "$2" ]] || continue
 		if [ -f "$d/pid" ] || [ -f "$d/bridge.pid" ]; then
-			python3 tools/emu/emu.py stop "${d#build/run/}"
+			python3 tools/emu/emu.py stop "${d#build/run/}" || continue
+		fi
+		if [[ $3 == 0 ]]; then
+			rm -rf -- "$d"
 		fi
 	done
 }
@@ -1095,11 +1099,12 @@ emu_test() {
 			fi
 			local instance="$TREE-$id-$board" label
 			label=$(emu_label "$board" "$name" "$part")
-			local cmd=(python3 "$@" "${args[@]}" --board "$board" --name "$instance")
+			local owner="$BASHPID-$RANDOM-$RANDOM"
+			local cmd=(env "FW89_CHECK_RUN=$owner" python3 "$@" "${args[@]}" --board "$board" --name "$instance")
 			[ -z "$lock" ] || cmd=(flock "build/check-lock-$lock" "${cmd[@]}")
 			queue_job "$label" "build/check-emu-$board-$id.log" "${cmd[@]}"
 			Q_ALONE[-1]=$alone
-			JOB_CLEANUP[$label]="stop_instances $(printf '%q' "$instance")"
+			JOB_CLEANUP[$label]="stop_instances $(printf '%q' "$instance") $owner"
 		done
 	done
 }

@@ -547,6 +547,8 @@ def start(name, device, flash, serial=False, wav=False, sdcard=None, accessory=N
     stop(name, quiet=True)
     shutil.rmtree(d, ignore_errors=True)
     d.mkdir(parents=True)
+    if owner := os.environ.get('FW89_CHECK_RUN'):
+        (d / '.check-run').write_text(owner)
     copy = d / 'flash.bin'
     shutil.copyfile(flash, copy)
 
