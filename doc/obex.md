@@ -39,7 +39,9 @@ The UART is shared by the debug console, the system's log and a PC tool:
     services/init/src/debug_cmd.c) or is dropped (release builds, obexd's own thread).
 - **The log is muted** from the first AT command until 10 s after the last one, and for the whole
   of an OBEX session; a console line unmutes it at once. The mute starts as soon as a line is
-  known to be an AT command (`obex_link_at_coming()`), before its echo: muted only after the
+  known to be an AT command (`obex_link_at_coming()`), before its echo. If a UART read ends
+  after the initial `A`, the log is muted provisionally for up to 100 ms. A following `T`
+  confirms the command and any other letter cancels the provisional mute. Muted only after the
   answer, the first command's echo and answer had the log between them (the Osmocom stack's
   layer23 lines at start, which go to stderr, so through the gate, from a thread above obexd's
   priority). A tool's dialogue therefore sees only its

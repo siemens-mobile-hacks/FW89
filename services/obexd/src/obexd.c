@@ -32,6 +32,8 @@
 #define PORT "/dev/ttyS0"
 /* After the last AT command the log stays muted this long: a PC tool's dialogue goes on. */
 #define AT_QUIET_MS 10000
+/* Allow for a UART read ending at the first A without silencing a human typing a. */
+#define AT_PREFIX_MS 100
 /* The stock switches about 44 ms after its answer to AT+IPR has left (doc/hw/usart-speed.md). */
 #define SWITCH_DELAY_MS 40
 /* At a speed other than the start one, how often the cable is looked for. */
@@ -71,7 +73,7 @@ static struct {
 	char model[8];
 	struct obex_server server;
 	struct obex_link link;
-	int ready, held_cr, muted;
+	int ready, held_cr, muted, prefix;
 	uint32_t last_at_ms, at_count;
 	char line[OBEX_LINE_MAX + 1];
 	uint8_t buf[256]; /* read from the port, from off to len not yet given to the link */
@@ -271,19 +273,26 @@ static void set_mute(int on) {
 		g.muted = on;
 		platform_console_mute(on);
 	}
-	if (!on)
+	if (!on) {
+		g.prefix = 0;
 		print_failure();
+	}
+}
+
+static uint32_t quiet_ms(void) {
+	return g.prefix ? AT_PREFIX_MS : AT_QUIET_MS;
 }
 
 static void update_mute(uint32_t now) {
 	if (g.link.at_count != g.at_count) {
 		g.at_count = g.link.at_count;
+		g.prefix = 0;
 		g.last_at_ms = now;
 		set_mute(1);
 	}
 	if (g.link.mode != OBEX_LINK_AT)
 		set_mute(1);
-	else if (g.muted && now - g.last_at_ms >= AT_QUIET_MS)
+	else if (g.muted && now - g.last_at_ms >= quiet_ms())
 		set_mute(0);
 }
 
@@ -373,10 +382,13 @@ static int serve(int timeout_ms) {
 			const char *line;
 			/* Muted before the link echoes and answers: a log line written between them
 			   would break the tool's dialogue. */
-			if (obex_link_at_coming(&g.link, g.buf + g.off, g.len - g.off)) {
+			enum obex_at_preview at = obex_link_at_coming(&g.link, g.buf + g.off, g.len - g.off);
+			if (at == OBEX_AT_COMMAND || (at == OBEX_AT_PREFIX && !g.muted)) {
+				g.prefix = at == OBEX_AT_PREFIX;
 				g.last_at_ms = now_ms();
 				set_mute(1);
-			}
+			} else if (g.prefix && at == OBEX_AT_NONE)
+				set_mute(0);
 			g.off += obex_link_input(&g.link, g.buf + g.off, g.len - g.off, now_ms(), &line);
 			flush_cr();
 			if (line) {
@@ -393,7 +405,7 @@ static int serve(int timeout_ms) {
 		}
 		update_mute(now);
 		if (g.muted && g.link.mode == OBEX_LINK_AT) {
-			int left = (int)(AT_QUIET_MS - (now - g.last_at_ms));
+			int left = (int)(quiet_ms() - (now - g.last_at_ms));
 			wait = wait < 0 || left < wait ? left : wait;
 		}
 		if (timeout_ms >= 0) {

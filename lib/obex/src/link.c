@@ -336,20 +336,25 @@ static void at_line(struct obex_link *l, const char *cmd) {
 
 /* The start of an AT command in a line: after any bytes that are not letters or digits, such as
    the "+++" or the binary probes a PC tool leaves before its first command. */
-static const char *at_start(const char *line) {
+static const char *after_noise(const char *line) {
 	while (*line && !isalnum((unsigned char)*line))
 		line++;
+	return line;
+}
+
+static const char *at_start(const char *line) {
+	line = after_noise(line);
 	return (line[0] == 'A' || line[0] == 'a') && (line[1] == 'T' || line[1] == 't') ? line : NULL;
 }
 
-int obex_link_at_coming(const struct obex_link *l, const uint8_t *p, size_t n) {
+enum obex_at_preview obex_link_at_coming(const struct obex_link *l, const uint8_t *p, size_t n) {
 	char line[OBEX_LINE_MAX + 1];
-	size_t len = l->line_len;
+	size_t len = l->line_len, i;
 
 	if (l->mode != OBEX_LINK_AT || l->line_over)
-		return 0;
+		return OBEX_AT_NONE;
 	memcpy(line, l->line, len);
-	for (size_t i = 0; i < n; i++) {
+	for (i = 0; i < n; i++) {
 		uint8_t c = p[i];
 		if (c == '\r' || c == '\n')
 			break;
@@ -361,7 +366,12 @@ int obex_link_at_coming(const struct obex_link *l, const uint8_t *p, size_t n) {
 		}
 	}
 	line[len] = 0;
-	return at_start(line) != NULL;
+	if (at_start(line))
+		return OBEX_AT_COMMAND;
+	const char *start = after_noise(line);
+	if (n && i == n && (*start == 'A' || *start == 'a') && !start[1])
+		return OBEX_AT_PREFIX;
+	return OBEX_AT_NONE;
 }
 
 /* Erases the typed line on the terminal and puts text in its place. */

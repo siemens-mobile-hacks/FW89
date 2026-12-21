@@ -1076,22 +1076,28 @@ static void test_link_at(void) {
 		CHECK_STR(feed(&l, lng, sizeof(lng), 0), "");
 		port_len = 0;
 	}
-	/* Known to be an AT command before anything is echoed, typed in one go or a byte at a time. */
+	/* The console must be quiet before the A is echoed, even on a split read. */
 	{
 #define COMING(s) obex_link_at_coming(&l, (const uint8_t *)(s), sizeof(s) - 1)
-		CHECK(COMING("AT\r"));
-		CHECK(COMING("\xFF\x00\x08\xCB" "ATZ\r"));
-		CHECK(COMING("+++at"));
-		CHECK(!COMING("A"));
-		CHECK(!COMING("fw89 fs ls\r"));
-		CHECK(!COMING("help\rAT\r"));
-		CHECK(COMING("AX\bT"));
+		CHECK_INT(COMING("AT\r"), OBEX_AT_COMMAND);
+		CHECK_INT(COMING("\xFF\x00\x08\xCB" "ATZ\r"), OBEX_AT_COMMAND);
+		CHECK_INT(COMING("+++at"), OBEX_AT_COMMAND);
+		CHECK_INT(COMING("A"), OBEX_AT_PREFIX);
+		CHECK_INT(COMING("+++a"), OBEX_AT_PREFIX);
+		CHECK_INT(COMING("A\r"), OBEX_AT_NONE);
+		CHECK_INT(COMING("fw89 fs ls\r"), OBEX_AT_NONE);
+		CHECK_INT(COMING("help\rAT\r"), OBEX_AT_NONE);
+		CHECK_INT(COMING("AX\bT"), OBEX_AT_COMMAND);
 		feeds(&l, "A", 0);
-		CHECK(!COMING(""));
-		CHECK(COMING("T"));
-		CHECK(!COMING("\b"));
+		CHECK_INT(COMING(""), OBEX_AT_NONE);
+		CHECK_INT(COMING("T"), OBEX_AT_COMMAND);
+		CHECK_INT(COMING("\b"), OBEX_AT_NONE);
 		feeds(&l, "T\r", 0);
-		port_len = 0;
+		CHECK(port_is("AT\r\r\nOK\r\n"));
+		feeds(&l, "a", 0);
+		CHECK_INT(COMING("p"), OBEX_AT_NONE);
+		CHECK_STR(feeds(&l, "pps\r", 0), "apps");
+		CHECK(port_is("apps\r\n"));
 #undef COMING
 	}
 	CHECK_INT(l.mode, OBEX_LINK_AT);
