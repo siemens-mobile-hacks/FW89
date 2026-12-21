@@ -199,6 +199,7 @@ void m3g_clear(const struct m3g_target *t, int x0, int y0, int x1, int y1, uint3
 void m3g_background(const struct m3g_target *t, const int32_t *st, const uint32_t *img);
 void m3g_sprite(const struct m3g_target *t, const uint32_t *img, const int32_t *st);
 void m3g_morph(int32_t *out, const void *src, int type, int n, int32_t w, bool first);
+/* wsum holds two int32_t words per vertex. */
 void m3g_skin(int32_t *pos, int32_t *nrm, const void *src_pos, int pos_type, const void *src_nrm,
         int nrm_type, int n, const float *mats, const int32_t *ranges, int bones, int32_t *wsum);
 

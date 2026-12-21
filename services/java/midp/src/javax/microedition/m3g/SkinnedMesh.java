@@ -105,7 +105,7 @@ public class SkinnedMesh extends Mesh {
 			throw new NullPointerException();
 		if (!inSkeleton(bone) || weight <= 0 || numVertices <= 0)
 			throw new IllegalArgumentException();
-		if (firstVertex < 0 || firstVertex + numVertices > 65535)
+		if (firstVertex < 0 || firstVertex > 65535 - numVertices)
 			throw new IndexOutOfBoundsException();
 		Transform t = new Transform();
 		bone.getTransformTo(this, t);
@@ -158,8 +158,8 @@ public class SkinnedMesh extends Mesh {
 		if (!inSkeleton(bone))
 			throw new IllegalArgumentException();
 		int n = vertices.getVertexCount();
-		int[] total = new int[n];
-		int[] mine = new int[n];
+		long[] total = new long[n];
+		long[] mine = new long[n];
 		for (int i = 0; i < bones.size(); i++) {
 			Bone b = (Bone) bones.elementAt(i);
 			for (int v = b.first; v < b.first + b.count && v < n; v++) {
@@ -289,7 +289,7 @@ public class SkinnedMesh extends Mesh {
 		int n = g.count;
 		int[] pos = new int[n * 3];
 		int[] nrm = g.nrm != null ? new int[n * 3] : null;
-		Render.skin(pos, nrm, g.pos, g.posType, g.nrm, g.nrmType, n, mats, ranges, nb, new int[n]);
+		Render.skin(pos, nrm, g.pos, g.posType, g.nrm, g.nrmType, n, mats, ranges, nb, new int[2 * n]);
 		g.pos = pos;
 		g.posType = 4;
 		g.posScale = sc / 256f;

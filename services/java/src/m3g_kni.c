@@ -328,7 +328,7 @@ void Java_fw89_m3g_Render_skin(void) {
 	const int32_t *r = typed(ranges, "[I", &rlen);
 	int32_t *w = typed(wsum, "[I", &wlen);
 	bool ok = p && m && r && w && n > 0 && n <= 65536 && bones >= 0 && bones <= 65536 &&
-	          (int64_t)n * 3 <= plen && n <= wlen && (int64_t)(bones + 1) * 12 <= mlen &&
+	          (int64_t)n * 3 <= plen && 2 * n <= wlen && (int64_t)(bones + 1) * 12 <= mlen &&
 	          (int64_t)bones * 3 <= rlen && attr(spos, ptype, 3, n, &sp) && !(ptype & 16);
 	if (ok && q)
 		ok = (int64_t)n * 3 <= nlen && attr(snrm, ntype, 3, n, &sn) && !(ntype & 16);
