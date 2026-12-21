@@ -24,6 +24,9 @@
 #define STACK_SIZE 8192
 
 static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
+/* Acquire under g_lock. Only the slow paging switch keeps this after releasing
+ * g_lock, so status requests stay responsive while the payload is checked. */
+static pthread_mutex_t g_paging = PTHREAD_MUTEX_INITIALIZER;
 static struct storaged_card g_card;
 static struct bus *g_bus;
 
@@ -103,14 +106,15 @@ static void attach(void) {
 
 /*
  * A RAM-boot image pages its big libraries from the payload on the card once it finds it there
- * (platform/paging.h, D89); every image calls this, flash images do nothing. Without g_lock: the
- * switch takes a second or two.
+ * (platform/paging.h, D89). Serialize the switch with detach and USB takeover.
  */
 static void tell_paging(void) {
-	struct storaged_card card;
-
-	storaged_get(&card);
-	paging_card_attach(card.state == STORAGED_MOUNTED ? STORAGED_MOUNTPOINT "/fw89.img" : NULL);
+	pthread_mutex_lock(&g_lock);
+	pthread_mutex_lock(&g_paging);
+	bool mounted = g_card.state == STORAGED_MOUNTED;
+	pthread_mutex_unlock(&g_lock);
+	paging_card_attach(mounted ? STORAGED_MOUNTPOINT "/fw89.img" : NULL);
+	pthread_mutex_unlock(&g_paging);
 }
 
 #ifndef FW89_SGOLD_FULL
@@ -144,6 +148,15 @@ static void card_release(void *ctx) {
 		tell_paging();
 }
 
+/* g_lock held. Wait for any switch already in progress before deciding on USB writes. */
+static bool paging_uses_card(void) {
+	struct paging_stats stats;
+	pthread_mutex_lock(&g_paging);
+	paging_get_stats(&stats);
+	pthread_mutex_unlock(&g_paging);
+	return stats.state == PAGING_CARD;
+}
+
 void usb_card_open(struct usb_disk *disk) {
 	pthread_mutex_lock(&g_lock);
 	usb_generation = g_card.generation;
@@ -151,9 +164,7 @@ void usb_card_open(struct usb_disk *disk) {
 	disk->transfer = card_transfer;
 	disk->release = card_release;
 	if (g_card.blocks) {
-		struct paging_stats stats;
-		paging_get_stats(&stats);
-		if (stats.state == PAGING_CARD) {
+		if (paging_uses_card()) {
 			say("USB card read-only: paging");
 		} else {
 			/* A scanner or player may still be closing its last file.
@@ -169,7 +180,7 @@ void usb_card_open(struct usb_disk *disk) {
 				pthread_mutex_unlock(&g_lock);
 				nanosleep(&(struct timespec){.tv_nsec = 25000000}, NULL);
 				pthread_mutex_lock(&g_lock);
-				if (g_card.generation != usb_generation) {
+				if (g_card.generation != usb_generation || paging_uses_card()) {
 					pthread_mutex_unlock(&g_lock);
 					return;
 				}
@@ -185,7 +196,9 @@ void usb_card_open(struct usb_disk *disk) {
 
 /* g_lock held. why: the reason, for the log line. */
 static void detach(const char *why) {
+	pthread_mutex_lock(&g_paging);
 	paging_card_detach();
+	pthread_mutex_unlock(&g_paging);
 	if (g_card.state == STORAGED_MOUNTED) {
 		if (umount2(STORAGED_MOUNTPOINT, MNT_FORCE) < 0)
 			say("umount failed %d", -errno);

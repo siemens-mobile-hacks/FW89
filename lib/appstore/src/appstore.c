@@ -861,8 +861,9 @@ static uint32_t allocate(struct appstore *s, uint32_t size, int except) {
 					if ((!s->live[i] && !s->tomb[i]) || m->addr >= w + wsize ||
 					        m->addr + m->size <= w)
 						continue;
+					/* Moving relinks imports, so a missing provider pins the record. */
 					if (s->tomb[i] || (int)i == except || (s->e.in_use && s->e.in_use(s->e.ctx, m)) ||
-					        m->state == APPSTORE_REBUILD)
+					        m->state == APPSTORE_REBUILD || m->state == APPSTORE_WAITING)
 						movable = false;
 					live += m->size;
 				}
