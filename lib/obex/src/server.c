@@ -184,7 +184,7 @@ static int allowed(const struct obex_server *s, const char *name) {
 	/* Include FAT short names and names normalized by the filesystem. */
 	size_t len = strlen(name);
 	return len && name[len - 1] != '.' && name[len - 1] != ' ' &&
-	       strncasecmp(name, "fw89var", 7) && strncasecmp(name, "fw89bt", 6) &&
+	       strncasecmp(name, "fw89bt", 6) &&
 	       !strchr(name, '~');
 }
 

@@ -110,3 +110,12 @@ int bluetooth_start(const char *address, unsigned mode, const char *path, unsign
 
 bool bluetooth_needs_pin(unsigned id);
 int bluetooth_generate_pin(char pin[17]);
+
+/* NULL leaves the name unchanged, "" restores the default. Visibility
+ * -1 reads, 0 hides discovery, 1 enables it. Returns visibility or errno. */
+int bluetooth_local(char name[64], const char *set, int visible);
+/* Compatible codec mask in bits 0..1, preference in bits 2..3 (0 Auto,
+ * 1 SBC, 2 AAC), Classic device category in bits 4..7. -1 reads. */
+int bluetooth_options(const char *address, int codec);
+
+bool bluetooth_paired_event(char peer[18]);

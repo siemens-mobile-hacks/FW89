@@ -29,7 +29,7 @@ def check_screen(phone, state, label=None):
     # Ignore the clock and signal. Inspect every row, including the local and
     # remote addresses, the peer name, the selected action and the softkeys.
     out = phone.log.parent / f'bluetooth-{label or state}.png'
-    if phone.board == 's75':
+    if phone.board == 's75' or state in ('found', 'on', 'rejected'):
         if state == 'found':
             assert phone.wait(re.compile(rb'bluetooth: inquiry found 1'), 0, 45)
         if state != 'page':
@@ -49,7 +49,7 @@ def check_screen(phone, state, label=None):
         emu.phone_sleep(phone.name, 1)
         assert emu_ok('shot', phone.name, out)
         with Image.open(out) as screen:
-            assert screen.size == (132, 176)
+            assert screen.size == ((132, 176) if phone.board == 's75' else (240, 320))
         return
     # The connected screen now shows the peer name and two addresses.
     # Keep Disconnect pixel-exact, excluding the scrollbar.
@@ -148,24 +148,40 @@ def walk(phone, path, addr):
     visible(only_peer)
     keys('center')
     check_screen(phone, 'on')
-    keys('down', 'center')
+    keys('down', 'down', 'center', expected='settings/bt-device')
+    assert emu_ok('shot', phone.name, phone.log.parent / 'my-device.png')
+    keys('center', '2', expected=None)
+    assert emu_ok('shot', phone.name, phone.log.parent / 'rename.png')
+    keys('center', expected='settings/bt-device')
+    emu.phone_sleep(phone.name, 1)
+    changed = set(inquire(path))
+    assert only_peer < changed and changed != both and len(changed) == 2, changed
+    keys('up', 'center', expected='settings/bt-device')
+    emu.phone_sleep(phone.name, 1)
+    visible(both)
+    print('PASS rename and restore default name over HCI')
+    keys('soft_right', 'up', 'center')
     check_screen(phone, 'found')
     visible(both)
 
-    def join(pin):
+    def pair(pin):
         start = phone.size()
-        keys('down', 'down', 'down', 'center', expected='settings/bt-device')
-        assert emu_ok('shot', phone.name, phone.log.parent / 'tether.png')
         keys('center', expected=None)
+        assert emu_ok('shot', phone.name, phone.log.parent / 'pair.png')
+        keys('soft_left', expected=None)
         assert phone.wait(re.compile(rb'ui: shown bt-incoming'), start)
         keys(*pin, 'center', expected=None)
+        return start
 
-    keys('down', 'down', 'center', expected='settings/bt-device')
-    join('3509')
+    keys('down')
+    pair('3509')
     check_screen(phone, 'rejected')
     network(phone, False)
-    keys('center', expected='settings/bt-device')
-    join('1234')
+    start = pair('1234')
+    assert phone.wait(re.compile(rb'ui: shown settings/bt-device'), start)
+    keys('down', 'down', 'center', expected=None)
+    assert emu_ok('shot', phone.name, phone.log.parent / 'tether.png')
+    keys('center', expected=None)
     check_screen(phone, 'connected')
     network(phone, True)
     keys('down', 'down', 'down', 'center', expected='settings/bt-ssh')
@@ -182,11 +198,11 @@ def walk(phone, path, addr):
     keys('center')
     check_screen(phone, 'found', 'disconnected')
     network(phone, False)
-    keys('down', 'down', 'center', expected='settings/bt-device')
+    keys('down', 'center', expected='settings/bt-device')
     assert emu_ok('shot', phone.name, phone.log.parent / 'saved-device.png')
-    keys('up', 'center', 'center', expected='settings/bt-device')
+    keys('down', 'down', 'center', expected='settings/bt-device')
     assert emu_ok('shot', phone.name, phone.log.parent / 'auto-off.png')
-    keys('soft_right', 'center', expected='settings/bt-device')
+    keys('up', 'up', 'center', expected='settings/bt-device')
     keys('center')
     check_screen(phone, 'connected', 'reconnected')
     network(phone, True)

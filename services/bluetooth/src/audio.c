@@ -310,6 +310,11 @@ static int next_sink(struct avdtp_client *c, uint8_t *out) {
 		c->remote = c->seid[c->next++];
 		return command(c, out, 2);
 	}
+	if (c->sbc_id && (!c->aac_id || c->preferred != 2)) {
+		c->remote = c->sbc_id;
+		c->sbc_id = 0;
+		return select_codec(c, out, SBC, c->sbc);
+	}
 	if (!c->aac_id)
 		return -ENOTSUP;
 	c->remote = c->aac_id;
@@ -330,7 +335,11 @@ static int capabilities(struct avdtp_client *c, const uint8_t *p, size_t n, uint
 			cfg[6] = (p[4] & 0x20 ? 0x20 : 0x10) | (p[4] & 1 ? 1 : 2);
 			cfg[8] = p[6] < 2 ? 2 : p[6];
 			cfg[9] = p[7] > 53 ? 53 : p[7];
-			return select_codec(c, out, SBC, cfg);
+			if (!c->sbc_id) {
+				memcpy(c->sbc, cfg, sizeof(cfg));
+				c->sbc_id = c->remote;
+				c->supported |= 1;
+			}
 		}
 		if (p[0] == 7 && len == 10 && !p[2] && p[3] == 2 && !c->aac_id && (p[4] & 0x80) &&
 		    (p[6] & 4) && ((p[5] & 1) || (p[6] & 0x80))) {
@@ -343,6 +352,7 @@ static int capabilities(struct avdtp_client *c, const uint8_t *p, size_t n, uint
 			if (!max || max >= 128000) {
 				memcpy(c->aac, cfg, sizeof(cfg));
 				c->aac_id = c->remote;
+				c->supported |= 2;
 			}
 		}
 		n -= len;

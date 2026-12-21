@@ -5985,10 +5985,9 @@ A saved Gamepad or PC audio host can initiate its previous service when
 auto-connect is enabled. Never grant file browsing or host a network solely
 because the peer is bonded. Explicit Disconnect suspends retries.
 
-The owner wants the system log folder to follow the selected Files mode
-(2026-12-20). Map Logs directly to the data drive's `fw89var/logs` directory.
-Allow changes only in write mode. Going up from Logs returns to the virtual
-root. Keep the rest of `fw89var` inaccessible.
+On 2026-12-21 the owner replaced the Logs drive with normal access to
+Data/fw89var. Its contents, including logs, settings and keys, follow the
+same read-only or read/write permission as Data.
 
 Files sends one selected file to a bonded peer over encrypted Object Push.
 With an active service, ask once before switching. Match confirmation
@@ -6004,10 +6003,13 @@ Inquire for eight 1.28-second periods on the first search and sixteen on
 retries without a controller result limit. Stop on user cancellation or
 an incoming page. Listen for inquiries every 640 ms where supported and
 advertise the Gamepad class while waiting for a HID host. Keep
-up to 32 distinct addresses in memory until power-off with the newest scan
-first. The new SDK lookup leaves the original eight-device status ABI intact.
+up to 32 distinct results for each Add device search. Separate saved bonds
+from discovery. Selecting a device can stop an active inquiry and queue
+pairing on the controller worker. Only a saved device offers services.
+My device stores a UTF-8 name and discoverability independently of bonds. The new SDK lookup leaves the original eight-device status ABI intact.
 
-For outgoing headphone connections prefer SBC and fall back to AAC.
+For outgoing headphone connections inspect the supported endpoints and
+remember a codec preference per bond. Automatic prefers SBC and falls back to AAC.
 This avoids running the software AAC encoder alongside the music decoder
 when the headset accepts SBC. PC audio still accepts either codec.
 The FIFO worker yields between media packets and briefly sleeps on a

@@ -10,7 +10,7 @@ void avdtp_reset(void);
 
 struct avdtp_client {
 	uint8_t seid[62], count, next, transaction, expected;
-	uint8_t aac[12], aac_id, remote;
+	uint8_t aac[12], sbc[10], aac_id, sbc_id, remote, preferred, supported;
 };
 
 int avdtp_discover(struct avdtp_client *client, uint8_t *out);

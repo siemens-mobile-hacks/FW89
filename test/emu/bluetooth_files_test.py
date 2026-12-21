@@ -171,7 +171,7 @@ class PC(Nap):
         assert self.recv(66) == frame(99, 0xef, b'\x82' + be(3 + len(body)) + body)
         self.send(66, frame(97, 0xef, bytes.fromhex('a00003')))
 
-    def headphones(self, fallback):
+    def headphones(self, fallback, preferred=False):
         self.sock.settimeout(30)
         while not self.encrypted:
             self.pump()
@@ -193,14 +193,15 @@ class PC(Nap):
         answer('01', '1008 0c08')
         answer('02 10', '01000708000280018403e800')
         answer('02 0c', '010007060000ffff0235')
-        answer('03 0c 04 01000706000021150235', '0729' if fallback else '', fallback)
-        if fallback:
+        if not preferred:
+            answer('03 0c 04 01000706000021150235', '0729' if fallback else '', fallback)
+        if fallback or preferred:
             answer('03 10 08 01000708000280010401f400')
-        endpoint = '10' if fallback else '0c'
+        endpoint = '10' if fallback or preferred else '0c'
         answer('06' + endpoint)
         self.accept_channel(25, 66)
         answer('07' + endpoint)
-        print('PASS headset negotiation', 'AAC fallback' if fallback else 'SBC')
+        print('PASS headset negotiation', 'AAC preference' if preferred else 'AAC fallback' if fallback else 'SBC')
 
     def wait_disconnect(self):
         self.disconnecting = True
@@ -526,9 +527,11 @@ def incoming_pair(phone, keys, pc, address):
     assert pc.key
     print('PASS pair only from idle without search')
     pc.reuse = True
-    keys('center', 'center', 'down', 'center')
+    assert phone.wait(re.compile(rb'ui: shown bt-paired'), 0)
+    assert emu_ok('shot', phone.name, phone.log.parent / 'paired.png')
+    keys('center')
     assert phone.path == 'settings/bt-device', phone.path
-    keys('up', 'center', 'down', 'center')
+    keys('up', 'up', 'center', 'center')
     while not pc.encrypted:
         pc.pump()
     pc.accept_channel(1, 65)
@@ -551,8 +554,14 @@ def incoming_pair(phone, keys, pc, address):
     print('PASS Files to encrypted Object Push on the saved bond')
     keys('end')
     request()
+    # Saved peers start on read-only access. Wrap through the last service.
+    keys('left')
+    assert emu_ok('shot', phone.name, phone.log.parent / 'incoming-last.png')
     keys('right')
     assert emu_ok('shot', phone.name, phone.log.parent / 'incoming-saved.png')
+    keys('right')
+    assert emu_ok('shot', phone.name, phone.log.parent / 'incoming-write.png')
+    keys('left')
     keys('center')
     pc.connect(address)
     assert pc.encrypted
@@ -593,16 +602,34 @@ def exercise(phone, sock, network, identity, reconnect, gamepad, audio, baud, re
             assert emu_ok('serial', phone.name, '--send', r'fw89 bt status\r',
                           '--expect', 'state ready', '--timeout', 10)
             keys('center')
-        check_screen(phone, 'found')
+            emu.phone_sleep(phone.name, 1)
+            assert emu_ok('serial', phone.name, '--send', r'fw89 bt status\r',
+                          '--expect', 'state scanning error 0 link disconnected link_error 0 devices 1',
+                          '--timeout', 5)
+        else:
+            check_screen(phone, 'found')
         address = bytes.fromhex(ready[1].decode().replace(':', ''))[::-1]
         mode = 2 if network else 4 if gamepad else 1
         if audio:
             mode = 6 if audio.startswith('headphones') else 5
-        keys('down', 'down', 'center')
-        assert phone.path == 'settings/bt-device', phone.path
-        assert emu_ok('shot', phone.name, phone.log.parent / 'services.png')
+        keys('down', 'center')
+        assert emu_ok('shot', phone.name, phone.log.parent / 'pair.png')
+        keys('soft_right')
+        assert emu_ok('shot', phone.name, phone.log.parent / 'retained.png')
         start = phone.size()
-        keys(*(['down'] * mode), 'center')
+        keys('center', 'soft_left')
+        while pc.handle is None:
+            pc.pump()
+        assert phone.wait(re.compile(rb'ui: shown bt-incoming'), start)
+        assert emu_ok('shot', phone.name, phone.log.parent / 'pin-entry.png')
+        keys(*'1234', 'center')
+        pc.wait_disconnect()
+        assert pc.key
+        if mode != 6:
+            assert phone.wait(re.compile(rb'ui: shown settings/bt-device'), start)
+            assert emu_ok('shot', phone.name, phone.log.parent / 'services.png')
+            keys(*(['down'] * (mode - 1)), 'center')
+        start = phone.size()
         if mode in (1, 2):
             if network == 'reverse' or (not network and not readonly):
                 keys('down')
@@ -612,16 +639,11 @@ def exercise(phone, sock, network, identity, reconnect, gamepad, audio, baud, re
                           '--expect', 'link listening', '--timeout', 5)
             assert b'ui: shown bt-incoming' not in phone.log.read_bytes()[start:]
             assert emu_ok('shot', phone.name, phone.log.parent / 'waiting.png')
-        with ThreadPoolExecutor(1) as pool:
-            if mode == 6:
-                connected = pool.submit(pc.headphones, audio == 'headphones-aac')
-            else:
-                connected = pool.submit(pc.connect, address, network, reconnect, gamepad, audio,
-                                        during_pairing=readonly and not reconnect)
-            assert phone.wait(re.compile(rb'ui: shown bt-incoming(?:\+toast)? keys '), start)
-            assert emu_ok('shot', phone.name, phone.log.parent / 'pin-entry.png')
-            keys(*'1234', 'center')
-            connected.result()
+        if mode == 6:
+            pc.headphones(audio == 'headphones-aac')
+        else:
+            pc.connect(address, network, reconnect, gamepad, audio)
+        assert b'ui: shown bt-incoming' not in phone.log.read_bytes()[start:]
         emu.phone_sleep(phone.name, 1)
         assert emu_ok('shot', phone.name, phone.log.parent / 'active.png')
         if audio:
@@ -637,7 +659,28 @@ def exercise(phone, sock, network, identity, reconnect, gamepad, audio, baud, re
             if cpu_max:
                 assert emu_ok('serial', phone.name, '--send', f'fw89 cpu max {cpu_max}\r',
                               '--expect', f'cpu: max={cpu_max}', '--timeout', 10)
-            return listen(phone, pc, audio.split('-')[1], seconds, music=music, camera=camera)
+            listen(phone, pc, audio.split('-')[1], seconds, music=music, camera=camera)
+            if not music and audio == 'headphones-sbc':
+                start = phone.size()
+                keys('soft_left')
+                assert emu_ok('shot', phone.name, phone.log.parent / 'headset.png')
+                keys('down', 'center', 'down', 'down')
+                assert emu_ok('shot', phone.name, phone.log.parent / 'codecs.png')
+                keys('center')
+                pc.wait_disconnect()
+                pc.headphones(False, preferred=True)
+                assert emu_ok('serial', phone.name, '--send', r'fw89 bt status\r',
+                              '--expect', 'bt: codec=AAC rate=44100')
+                assert b'ui: shown bt-incoming' not in phone.log.read_bytes()[start:]
+                emu.phone_sleep(phone.name, 1)
+                keys('soft_left', 'up', 'center')
+                assert emu_ok('shot', phone.name, phone.log.parent / 'forget.png')
+                keys('soft_left')
+                pc.wait_disconnect()
+                emu.phone_sleep(phone.name, 1)
+                assert emu_ok('shot', phone.name, phone.log.parent / 'forgotten.png')
+                print('PASS live codec switch and forget')
+            return
 
     def auto_reconnect():
         start = phone.size()
@@ -695,9 +738,16 @@ def exercise(phone, sock, network, identity, reconnect, gamepad, audio, baud, re
     assert pc.obex(0x80, b'\x10\x00\x10\x00' + hdr(0x46, target))[0] == 0xa0
     listing = hdr(0x42, b'x-obex/folder-listing\0')
     root = pc.get(listing)
-    assert b'Data' in root and b'Config' not in root
+    assert b'Data' in root and b'Config' not in root and b'Logs' not in root
     assert emu_ok('serial', phone.name, '--send', r'fw89 logs flush\r', '--expect', 'logs: flush 0')
-    assert pc.obex(0x85, b'\x02\0' + name('Logs'))[0] == 0xa0
+    assert pc.obex(0x85, b'\x02\0' + name('Logs'))[0] != 0xa0
+    assert pc.obex(0x85, b'\x02\0' + name('Data'))[0] == 0xa0
+    contents = pc.get(listing)
+    assert b'fw89var' in contents.lower()
+    assert pc.obex(0x85, b'\x02\0' + name('fw89var'))[0] == 0xa0
+    folders = pc.get(listing)
+    assert b'logs' in folders.lower()
+    assert pc.obex(0x85, b'\x02\0' + name('logs'))[0] == 0xa0
     logs = pc.get(listing)
     assert b'dmesg.log' in logs and pc.get(name('dmesg.log'))
     probe = name('TransferTest.log')
@@ -708,7 +758,7 @@ def exercise(phone, sock, network, identity, reconnect, gamepad, audio, baud, re
         assert pc.obex(0x82, name('dmesg.log'))[0] == 0xc3
         assert pc.obex(0x85, bytes(2) + folder)[0] != 0xa0
     else:
-        assert re.search(rb'<folder name="Logs" [^>]*user-perm="W"', root)
+        assert re.search(rb'<folder name="logs" [^>]*user-perm="[^"]*W', folders, re.I)
         for data in (b'test', b'replaced'):
             assert pc.obex(0x82, probe + hdr(0x49, data))[0] == 0xa0
             assert pc.get(probe) == data
@@ -718,12 +768,10 @@ def exercise(phone, sock, network, identity, reconnect, gamepad, audio, baud, re
         assert pc.obex(0x82, folder)[0] == 0xa0
         assert b'TransferTest' not in pc.get(listing)
     assert pc.obex(0x85, b'\x03\0')[0] == 0xa0
-    assert pc.obex(0x85, b'\x02\0' + name('settings'))[0] != 0xa0
-    print('PASS Logs download, session permissions and parent isolation')
-    assert pc.obex(0x85, b'\x02\0' + name('Data'))[0] == 0xa0
-    contents = pc.get(listing)
-    assert b'fw89var' not in contents.lower()
-    assert pc.obex(0x85, b'\x02\0' + name('fw89var'))[0] != 0xa0
+    assert pc.obex(0x85, b'\x02\0' + name('settings'))[0] == 0xa0
+    assert pc.obex(0x85, b'\x03\0')[0] == 0xa0
+    assert pc.obex(0x85, b'\x03\0')[0] == 0xa0
+    print('PASS Data/fw89var settings, logs download and session permissions')
     if readonly:
         for xml in (root, contents):
             assert b'user-perm="R"' in xml and not re.search(rb'-perm="[^"]*[WD]', xml)
@@ -775,7 +823,7 @@ def exercise(phone, sock, network, identity, reconnect, gamepad, audio, baud, re
     assert pc.obex(0x81)[0] == 0xa0
     for timing in re.findall(rb'bluetooth: OBEX [^\r\n]+', phone.log.read_bytes()):
         print(timing.decode())
-    print('PASS Bluetooth FTP encrypted browse, private directory denial, 32 KiB round trip and delete')
+    print('PASS Bluetooth FTP encrypted browse, Data/fw89var access, 32 KiB round trip and delete')
 
 
 def pair_and_reboot(phone, sock, saved_key):
@@ -795,7 +843,7 @@ def pair_and_reboot(phone, sock, saved_key):
         keys('down', 'center')
         check_screen(phone, 'found')
         start = phone.size()
-        keys('down', 'down', 'center', 'center')
+        keys('down', 'center', 'soft_left')
         while pc.handle is None:
             pc.pump()
         assert phone.wait(re.compile(rb'ui: shown bt-incoming'), start)
@@ -905,6 +953,9 @@ def main():
         if args.restart:
             return restart(args, flash)
         with peer(Path(tmp) / 'net', expose_socket=True) as (path, sock):
+            if args.audio and args.audio.startswith('headphones'):
+                from bt_peer import command
+                command(sock, 0x0c24, bytes.fromhex('180404'))  # Audio, headphones
             device = 'siemens-' + args.board + ('+ov9650' if args.open_camera else '')
             card = ['--sdcard', args.music_card.resolve()] if args.music_card else []
             run(EMU + ['start', args.name, '--device', device, '--flash', flash,

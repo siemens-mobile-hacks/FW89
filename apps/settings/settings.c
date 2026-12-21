@@ -999,4 +999,5 @@ const struct fw89_app_def fw89_app_settings = {
         .create = settings_create,
         .resume = settings_resume,
         .pause = bt_pause,
+        .open = bt_open,
 };

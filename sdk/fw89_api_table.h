@@ -10,7 +10,7 @@
 
 #include <fw89/fw89.h>
 
-#define FW89_API_COUNT 285
+#define FW89_API_COUNT 287
 
 struct fw89_api {
 	unsigned version; /* FW89_API_VERSION */
@@ -300,6 +300,8 @@ struct fw89_api {
 	int (*fw89_bluetooth_transfer)(unsigned id, bool cancel);
 	void (*fw89_bluetooth_details)(struct fw89_bluetooth_details *out);
 	int (*fw89_bluetooth_start)(const char *address, unsigned mode, const char *path, unsigned session);
+	int (*fw89_bluetooth_local)(char name[64], const char *set, int visible);
+	int (*fw89_bluetooth_options)(const char *address, int codec);
 };
 
 /* The firmware's table (sdk/src/api_table.c). */
@@ -592,4 +594,6 @@ struct fw89_api {
 		fw89_bluetooth_transfer, \
 		fw89_bluetooth_details, \
 		fw89_bluetooth_start, \
+		fw89_bluetooth_local, \
+		fw89_bluetooth_options, \
 	}
