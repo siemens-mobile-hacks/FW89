@@ -261,6 +261,84 @@ bad:
 	return 0;
 }
 
+/* Match the parameters to the compression filter, skipping an optional ASCII85 stage. */
+static bool parameters(struct span dict, bool second, struct span *params) {
+	struct span s = after(dict, "/DecodeParms");
+	if (!s.p)
+		return true;
+	struct span t = token(&s);
+	bool array = equal(t, "[");
+	if (array)
+		t = token(&s);
+	for (;;) {
+		if (equal(t, "<<")) {
+			struct span start = s;
+			unsigned depth = 1;
+			while (depth) {
+				t = token(&s);
+				if (!t.p)
+					return false;
+				if (equal(t, "<<"))
+					depth++;
+				else if (equal(t, ">>"))
+					depth--;
+			}
+			*params = (struct span){start.p, t.p};
+		} else if (equal(t, "null"))
+			*params = (struct span){0};
+		else
+			return false;
+		if (!second || !array)
+			return true;
+		second = false;
+		t = token(&s);
+	}
+}
+
+static int parameter(struct span params, const char *key, int fallback) {
+	struct span v = value(params, key);
+	return v.p ? number(v) : fallback;
+}
+
+static int paeth(int a, int b, int c) {
+	int da = abs(b - c), db = abs(a - c), dc = abs(a + b - 2 * c);
+	return da <= db && da <= dc ? a : db <= dc ? b : c;
+}
+
+/* PNG rows carry a filter byte. Compact them in place as we reconstruct each row.
+ * TIFF horizontal differencing works per sample, so only accept byte samples there. */
+static long unfilter(unsigned char *p, long n, struct span params) {
+	int pred = parameter(params, "/Predictor", 1);
+	if (pred == 1)
+		return n;
+	int cols = parameter(params, "/Columns", 1);
+	int colors = parameter(params, "/Colors", 1);
+	int bits = parameter(params, "/BitsPerComponent", 8);
+	if (cols < 1 || cols > STREAM_LIMIT || colors < 1 || colors > 32 ||
+	        (bits != 1 && bits != 2 && bits != 4 && bits != 8 && bits != 16))
+		return 0;
+	bool png = pred >= 10 && pred <= 15;
+	if (!png && (pred != 2 || bits != 8))
+		return 0;
+	int width = (cols * colors * bits + 7) / 8, step = (colors * bits + 7) / 8;
+	if (n % (width + png))
+		return 0;
+	long out = 0;
+	for (long in = 0; in < n;) {
+		int f = png ? p[in++] : 1;
+		if (f > 4)
+			return 0;
+		for (int x = 0; x < width; x++) {
+			int a = x >= step ? p[out - step] : 0;
+			int b = out >= width ? p[out - width] : 0;
+			int c = x >= step && out >= width ? p[out - width - step] : 0;
+			int base = f == 4 ? paeth(a, b, c) : f == 3 ? (a + b) / 2 : f == 2 ? b : f == 1 ? a : 0;
+			p[out++] = (unsigned char)(p[in++] + base);
+		}
+	}
+	return out;
+}
+
 static struct span decode(const struct object *o, unsigned char **owned) {
 	struct span b = o->stream, filters = after(o->dict, "/Filter");
 	if (!b.p || !filters.p)
@@ -269,7 +347,8 @@ static struct span decode(const struct object *o, unsigned char **owned) {
 	bool array = equal(f, "[");
 	if (array)
 		f = token(&filters);
-	if (equal(f, "/ASCII85Decode")) {
+	bool armored = equal(f, "/ASCII85Decode");
+	if (armored) {
 		*owned = malloc(STREAM_LIMIT);
 		if (!*owned)
 			return (struct span){0};
@@ -283,12 +362,17 @@ static struct span decode(const struct object *o, unsigned char **owned) {
 	bool use_lzw = equal(f, "/LZWDecode");
 	if (!use_lzw && (!equal(f, "/FlateDecode") || b.end - b.p <= 6))
 		return (struct span){0};
+	struct span params = {0};
+	if (!parameters(o->dict, armored, &params))
+		return (struct span){0};
 	unsigned char *p = malloc(STREAM_LIMIT);
 	if (!p)
 		return (struct span){0};
 	/* The SDK accepts raw deflate, without the zlib header. */
-	long n = use_lzw ? (long)lzw(b, p, !equal(value(o->dict, "/EarlyChange"), "0"))
+	long n = use_lzw ? (long)lzw(b, p, !equal(value(params, "/EarlyChange"), "0"))
 	                 : fw89_inflate(p, STREAM_LIMIT, b.p + 2, (size_t)(b.end - b.p) - 2);
+	if (n > 0 && params.p)
+		n = unfilter(p, n, params);
 	if (n <= 0) {
 		free(p);
 		return (struct span){0};
