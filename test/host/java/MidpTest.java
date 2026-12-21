@@ -498,6 +498,14 @@ public final class MidpTest {
 	}
 
 	private static void png(String path, String jpegPath) throws IOException {
+		byte[] shortHeader = {(byte)137, 80, 78, 71, 13, 10, 26, 10,
+		        0, 0, 0, 0, 73, 72, 68, 82, 0, 0, 0, 0};
+		try {
+			fw89.midp.Png.decode(shortHeader, 0, shortHeader.length);
+			check("short IHDR", false);
+		} catch (IOException expected) {
+			check("short IHDR", true);
+		}
 		byte[] data = read(path);
 		Image img = Image.createImage(data, 0, data.length);
 		int w = img.getWidth(), h = img.getHeight();
@@ -1084,6 +1092,27 @@ public final class MidpTest {
 		zip.close();
 		check("closed ZIP name", hello.equals(zip.getName()));
 		reference.close();
+		File bad = File.createTempFile("fw89-bad", ".jar");
+		try {
+			byte[] end = new byte[22];
+			end[0] = 80;
+			end[1] = 75;
+			end[2] = 5;
+			end[3] = 6;
+			end[10] = 1;
+			end[19] = 127;
+			FileOutputStream stream = new FileOutputStream(bad);
+			stream.write(end);
+			stream.close();
+			try {
+				new Jar(bad.getPath(), "bad");
+				check("bad directory offset", false);
+			} catch (IOException invalid) {
+				check("bad directory offset", true);
+			}
+		} finally {
+			bad.delete();
+		}
 		Jar jar = new Jar(hello, "hello");
 		check("jar entries", jar.has("META-INF/MANIFEST.MF") && jar.has("HelloMIDlet.class") &&
 		        jar.has("HelloMIDlet$HelloCanvas.class"));
