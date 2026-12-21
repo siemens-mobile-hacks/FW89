@@ -103,6 +103,8 @@ static void test_reader_errors(void) {
 	struct srt_event ev, ev2[8];
 	int last;
 
+	one_event((const uint16_t[]){SRT_MARKER, 0, SRT_LOOP, 0}, 4, &ev);
+	CHECK_INT(ev.type, SRT_EV_BAD);
 	one_event(cut, 4, &ev);
 	CHECK_INT(ev.type, SRT_EV_BAD);
 	one_event(bad_voices, 4, &ev);
@@ -211,6 +213,7 @@ static void test_records(void) {
 	CHECK_INT(w[0], 4);
 	CHECK_INT(srt_record_at(table, sizeof(table), 14, &w, &n), 0);
 	CHECK_INT(n, 2);
+	CHECK_INT(srt_record_at(table, sizeof(table), SIZE_MAX, &w, &n), -EBADMSG);
 	CHECK_INT(srt_record_at(table, sizeof(table), 22, &w, &n), -EBADMSG);
 	CHECK_INT(srt_record_at(table, 20, 14, &w, &n), -EBADMSG);
 	CHECK_INT(srt_table(table, sizeof(table), 2, &n), 0);
