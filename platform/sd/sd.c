@@ -102,11 +102,13 @@ int sd_init(void) {
 	int ret = hal_mmci_init();
 	if (ret < 0)
 		return ret;
-	bounce = hal_dma_alloc(HAL_MMCI_MAX_BLOCKS * HAL_MMCI_BLOCK);
-	if (!bounce)
-		return -ENOMEM;
-	hal_mutex_init(&lock);
-	hal_sem_init(&cd_sem, 0);
+	if (!bounce) {
+		bounce = hal_dma_alloc(HAL_MMCI_MAX_BLOCKS * HAL_MMCI_BLOCK);
+		if (!bounce)
+			return -ENOMEM;
+		hal_mutex_init(&lock);
+		hal_sem_init(&cd_sem, 0);
+	}
 	ret = hal_mmci_cd_attach(cd_isr, NULL);
 	cd_polled = ret == -ENOSYS;
 	if (ret < 0 && !cd_polled)
