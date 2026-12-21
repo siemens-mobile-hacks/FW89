@@ -610,6 +610,7 @@ struct ui_power {
 	bool batt_override; /* "ui-status batt= / charging=" set: powerd's battery is ignored (tests) */
 	bool inhibit;       /* sent to powerd: no timeouts (test hold, ui-pause, an app's keep) */
 	bool core_inhibit;  /* the core's own reason (ui_power_inhibit) */
+	fw89_app *vibrator; /* last native app to request a pulse */
 	fw89_app *keeper;   /* the app keeping the screen on (fw89_app_keep_screen_on) */
 	bool swallow;       /* the rest of a key that woke the screen */
 	uint8_t swallow_code;

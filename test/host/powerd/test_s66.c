@@ -49,6 +49,10 @@ unsigned int hal_charge_tick_samples(struct hal_charge_sample *out, unsigned int
 	return n;
 }
 
+void vibra_load(const uint8_t *region, uint32_t size) {
+	assert((uintptr_t)region == 0xa0fe0000 && size == 0x20000);
+}
+
 int eelite_find(const uint8_t *region, uint32_t size, uint32_t id, struct eelite_block *out) {
 	assert((uintptr_t)region == 0xa0fe0000 && size == 0x20000 && id == 67);
 	*out = (struct eelite_block){.data = block, .size = sizeof(block)};

@@ -5,6 +5,7 @@
 #include <pmb887x.h>
 #include <hal/sgold.h>
 #include <hal/os.h>
+#include <hal/vibra.h>
 #include <hal/stm.h>
 
 #include "sgold_stop.h"
@@ -181,6 +182,23 @@ static bool supply_known(void) {
 	uint8_t value;
 	return s66_transfer(SUPPLY2, &value, true) &&
 	       (value == SUPPLY2_IDLE || value == SUPPLY2_BOOST);
+}
+
+bool hal_vibra_write(uint8_t code) {
+	if (code > 84)
+		return false;
+	acquire();
+	bool ok = s66_transfer(0x47, &code, false);
+	release();
+	return ok;
+}
+
+bool hal_vibra_init(void) {
+	uint8_t zero = 0, supply;
+	acquire();
+	bool ok = s66_transfer(0x47, &zero, false) && s66_transfer(SUPPLY2, &supply, true);
+	release();
+	return ok && (supply & 1);
 }
 
 static bool boost(bool on) {

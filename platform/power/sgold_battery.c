@@ -33,6 +33,7 @@ int power_init(void) {
 	if (cal.span)
 		return 0;
 	const uint8_t *ee = (const uint8_t *)(FW89_FLASH_BASE + 0xfe0000u);
+	vibra_load(ee, 0x20000);
 	struct eelite_block calibration;
 	int ret = eelite_find(ee, 0x20000, 67, &calibration);
 	if (ret < 0)

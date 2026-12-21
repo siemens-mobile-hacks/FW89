@@ -169,7 +169,7 @@ static void outputs_off(struct srt_player *p) {
 		p->ringer_on = false;
 	}
 	if (p->vibra_on) {
-		p->out->vibra(p->ctx, false);
+		p->out->vibra(p->ctx, 0);
 		p->vibra_on = false;
 	}
 }
@@ -194,7 +194,7 @@ static void play_note(struct srt_player *p, const struct srt_event *ev) {
 	if (ev->kind == SRT_NOTE_PAUSE)
 		return;
 	if (ev->kind == SRT_NOTE_VIBRA) {
-		if (p->out->vibra && p->out->vibra(p->ctx, true) == 0)
+		if (p->note_ms && p->out->vibra && p->out->vibra(p->ctx, p->note_ms) == 0)
 			p->vibra_on = true;
 		return;
 	}
@@ -259,8 +259,8 @@ static void begin_note(struct srt_player *p, uint32_t now) {
 		p->gain_now = p->route.gain;
 		p->out->gain_set(p->ctx, p->gain_now);
 	}
-	play_note(p, &ev);
 	p->note_ms = note_ms(ev.duration);
+	play_note(p, &ev);
 	p->note_deadline = deadline_after(now, p->note_ms);
 }
 

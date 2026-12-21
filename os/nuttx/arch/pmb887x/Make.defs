@@ -88,7 +88,7 @@ CHIP_CSRCS += dsp.c sgold_dsp.c sgold_ima.c sgold_midi.c stream.c sha256.c sgold
 # The card behind the S1D13716 (hal/src/mmci/s1d13716_mmc.c, doc/hw/sgold-s66-card.md).
 CHIP_CSRCS += s1d13716_mmc.c sd.c sd_regs.c
 ifneq ($(CONFIG_FW89_RAMBOOT),y)
-CHIP_CSRCS += sgold_adc.c sgold_battery.c
+CHIP_CSRCS += sgold_adc.c sgold_battery.c vibra.c vibra_curve.c
 # Charging on the boards with charge_enabled (doc/hw/sgold-s66-charging.md, D120).
 CHIP_CSRCS += sgold_pmic.c pmic_charger.c pmic_charge_tick.c charger.c charger_eval.c temperature.c
 endif
@@ -186,7 +186,7 @@ CHIP_CSRCS += net.c
 CHIP_CSRCS += input.c input_core.c names.c board.c platform_board.c device_ecc.c
 CHIP_CSRCS += manager.c dsp_profile.c pcm.c mic.c midi.c flac.c synth.c fir.c stream.c sha256.c personality.c route.c accessory.c
 CHIP_CSRCS += routing.c route_script.c srt.c
-CHIP_CSRCS += power.c battery.c temperature.c eelite.c sieeeprom.c rtc_time.c watchdog.c pmic_info.c charger.c audit.c
+CHIP_CSRCS += power.c battery.c temperature.c vibra.c vibra_curve.c eelite.c sieeeprom.c rtc_time.c watchdog.c pmic_info.c charger.c audit.c
 # The bootcore's service hook at 0xA008FE00 (platform/power/bootsvc.c, the link script).
 ifneq ($(CONFIG_FW89_RAMBOOT),y)
 CHIP_CSRCS += bootsvc.c

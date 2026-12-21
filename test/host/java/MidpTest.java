@@ -1528,6 +1528,14 @@ public final class MidpTest {
 	}
 
 	private static void siemens() throws Exception {
+		com.siemens.mp.game.Vibrator.startVibrator();
+		check("continuous vibration", Native.vibrated == -1 && Native.vibraStrength == 100);
+		com.siemens.mp.game.Vibrator.stopVibrator();
+		check("cancel vibration", Native.vibrated == 0);
+		com.samsung.util.Vibration.start(2, 3);
+		check("samsung vibration", Native.vibrated == 2000 && Native.vibraStrength == 60);
+		com.nokia.mid.ui.DeviceControl.startVibra(35, 123);
+		check("nokia vibration", Native.vibrated == 123 && Native.vibraStrength == 35);
 		Native.lit = 0;
 		com.siemens.mp.game.Light.setLightOn();
 		check("siemens light", Native.lit == 1);

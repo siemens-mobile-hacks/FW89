@@ -11,6 +11,7 @@
 #include <board.h>
 #include <hal/i2c.h>
 #include <hal/os.h>
+#include <hal/vibra.h>
 #include <hal/pmic.h>
 #include <peripheral/pmic/D1094XX.h>
 
@@ -285,4 +286,15 @@ int hal_pmic_charge_current(uint8_t clear, uint8_t set, uint8_t *now) {
 		ret = hal_pmic_read(D1094XX_CHARGE_CONTROL, now);
 	return ret;
 #endif
+}
+
+bool hal_vibra_write(uint8_t code) {
+	return code <= 84 && hal_pmic_write(D1094XX_VIBRA, code) == 0;
+}
+
+bool hal_vibra_init(void) {
+	uint8_t supply;
+	if (!hal_vibra_write(0) || hal_pmic_read(D1094XX_SUPPLY_ENABLE_2, &supply) < 0)
+		return false;
+	return (supply & 1) != 0;
 }

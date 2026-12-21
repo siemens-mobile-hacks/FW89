@@ -524,6 +524,8 @@ def build_nsh(board, fresh, jobs):
         board_images.r65_files(gen, shell=False)
     else:
         gen = boardgen(board, out)
+        vibra = runpy.run_path(str(Path(__file__).parent / 're' / 'vibra.py'))
+        vibra['generate']([board], gen, log)
     tree = out / 'nuttx-nsh'
     prepare_tree(tree, cfg, gen, fresh, logfile)
     log(f'NuttX make ({board} nsh)')
@@ -636,6 +638,8 @@ def build_fw89(board, debug, fresh, jobs):
         gen = boardgen(board, out, debug=debug)
     if not shell:
         try:
+            vibra = runpy.run_path(str(Path(__file__).parent / 're' / 'vibra.py'))
+            vibra['generate'](['s66'] if full else phones_of(board), gen, log)
             if full:
                 if __package__:
                     from .sgold.audio import generate

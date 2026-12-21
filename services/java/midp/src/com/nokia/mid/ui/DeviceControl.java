@@ -24,10 +24,10 @@ public class DeviceControl {
 	public static void startVibra(int freq, long duration) {
 		if (freq < 0 || freq > 100 || duration < 0)
 			throw new IllegalArgumentException();
-		Native.vibrate((int)Math.min(duration, Integer.MAX_VALUE));
+		Native.vibrate((int)Math.min(duration, Integer.MAX_VALUE), freq);
 	}
 
 	public static void stopVibra() {
-		Native.vibrate(0);
+		Native.vibrate(0, 0);
 	}
 }

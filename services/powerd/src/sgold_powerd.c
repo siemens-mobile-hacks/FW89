@@ -20,6 +20,7 @@
 #include <powerd/powerd.h>
 
 #include "core.h"
+#include "vibration.h"
 #include "io.h"
 #include "power_settings.h"
 #include "sgold_charge.h"
@@ -132,6 +133,7 @@ static void request(struct bus_msg *msg, int len, uint32_t now) {
 		case POWERD_REQ_POWEROFF:
 			if (answer)
 				bus_reply(bus, msg, 0, NULL, 0);
+			vibration_shutdown();
 			printf("powerd: sync\n");
 			fflush(stdout);
 			/* At powerd's priority on purpose: the phone is going off. */
@@ -152,6 +154,13 @@ static void request(struct bus_msg *msg, int len, uint32_t now) {
 				bus_reply(bus, msg, ret, &fresh, sizeof(fresh));
 			return;
 		}
+		case POWERD_REQ_VIBRATE:
+			if (len != (int)sizeof(req))
+				ret = -EINVAL;
+			else
+				ret = vibration_request(msg->h.sender, req.id, req.value,
+				        battery);
+			break;
 		case POWERD_REQ_ACTIVITY:
 			apply(policy_activity(&pol, now), now);
 			break;
@@ -206,6 +215,9 @@ static void *monitor(void *arg) {
 		timer = sgold_charge_wait_ms(now);
 		if (timer < wait)
 			wait = timer;
+		timer = vibration_wait();
+		if (timer < wait)
+			wait = timer;
 		struct bus_msg msg;
 		int len = bus_recv(bus, &msg, (int)wait);
 		if (len >= 0)
@@ -227,6 +239,7 @@ int powerd_start(void) {
 	}
 	if (ret < 0 && ret != -ENODEV)
 		return ret;
+	vibration_init();
 	bus = bus_open(BUS_EP_POWERD, 0);
 	if (!bus)
 		return -errno;

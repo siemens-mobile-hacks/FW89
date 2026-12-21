@@ -256,8 +256,9 @@ public class Display {
 	}
 
 	public boolean vibrate(int duration) {
-		Native.vibrate(duration);
-		return true;
+		if (duration < 0)
+			throw new IllegalArgumentException();
+		return Native.vibrate(duration, 100);
 	}
 
 	/* Runs r on the event loop's thread after the pending repaints. */

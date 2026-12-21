@@ -291,10 +291,11 @@ static int f_ringer(void *ctx, unsigned int note) {
 	return 0;
 }
 
-static int f_vibra(void *ctx, bool on) {
+static int f_vibra(void *ctx, uint32_t ms) {
 	struct fake *f = ctx;
 
-	put(&f->l, f->now, on ? "vibra" : "vibra off");
+	CHECK(ms == 0 || ms == 498);
+	put(&f->l, f->now, ms ? "vibra" : "vibra off");
 	return 0;
 }
 

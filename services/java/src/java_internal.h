@@ -60,6 +60,7 @@ void midp_events_clear(void);
 void midp_files_close(void);
 /* Stops the MIDI track the run's MIDlet left playing (after the VM ended). */
 void midp_midi_stop(void);
+void midp_vibra_stop(void);
 
 /* The three calls below run on the VM's thread, from JVMSPI_CheckEvents: */
 /* Unblocks the threads waiting in getEvent() whose event arrived or whose wait ended. */

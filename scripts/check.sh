@@ -478,6 +478,7 @@ emu_tests() {
 	# about 400 KiB more for the full disk.
 	emu_test ramboot-stock 'el71 s75 s68' '^(full|power cut|after the cut|stock|SKIP|FAIL|PASS)' \
 		test/emu/ramboot_stock_test.py --no-build --ballast 2048
+	emu_test vibration 'el71 e71 s75 s68' '^(vibra:|PASS|FAIL)' test/emu/vibration_test.py --no-build
 	# T4.3 powerd: the gauge for the emulated voltage, backlight timeout and keypad lock on the PMIC
 	# trace, settings kept, faked charger, low and empty battery to the switch-off, charge-only mode
 	# and switching on with END (screenshots in tmp/powerd-shots); the light registers after a

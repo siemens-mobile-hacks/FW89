@@ -3440,9 +3440,12 @@ the backlight off as now.*
   commands could not play a tone.
 - **Not stock-faithful yet, and said so in the code and the doc:** the crescendo table (RAM in
   the stock, not recovered: FW89 sets the gain at once), the DSP's command 7 (FW89 has no model
-  of the synthesizer's tone format: a tone for the DSP alone is silent), the vibration motor (no
-  driver), and the loader (the request names the tone by number). The ringer's pitch is as the
-  stock's arithmetic gives it and is only verifiable on a phone.
+  of the synthesizer's tone format: a tone for the DSP alone is silent), and the loader (the
+  request names the tone by number). The ringer's pitch is as the stock's arithmetic gives it
+  and is only verifiable on a phone.
+- **Vibration** is owned by powerd, including SRT notes, Java and SDK pulses. It serializes
+  replacements, cancellation and expiry with shutdown and checks battery and board temperature
+  before motor starts ([hardware](hw/vibra.md), [service](powerd.md)).
 - **Testing:** host tests of the parser and the player on synthetic streams and, with
   `FW89_FULLFLASH_EL71`, on the 42 stock tones; an emulator test of the PMIC writes and the note
   lengths (check.sh tier 4).

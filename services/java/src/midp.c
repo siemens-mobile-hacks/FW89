@@ -43,7 +43,7 @@
 	X(getEvent, jint) \
 	X(open, jint) X(read, jint) X(write, jint) X(seek, jint) X(length, jint) X(close, jint) \
 	X(remove, jint) X(rename, jint) X(exists, jint) X(list, jobject) X(mkdir, jint) \
-	X(vibrate, void) X(backlight, void) X(playTone, void) X(wake, void) X(rmsDir, jobject) \
+	X(vibrate, jboolean) X(backlight, void) X(playTone, void) X(wake, void) X(rmsDir, jobject) \
 	X(stat, jint) X(space, jlong) X(truncate, jint) X(keyScan, jint) X(jpegDecode, jint) X(siemensPlatform, void) \
 	FW89_MIDI_NATIVES(X) FW89_GFX_NATIVES(X)
 
@@ -683,8 +683,20 @@ void Java_fw89_midp_Native_wake(void) {
 
 /* --- The phone's other devices (doc/java-siemens-api.md) ------------------------------------ */
 
-/* No vibrator driver yet. */
-void Java_fw89_midp_Native_vibrate(void) {
+static bool vibrate(int ms, int strength) {
+	struct powerd_req req = {.id = strength, .value = ms};
+	struct bus_msg reply;
+	int n = bus_call(javad_bus(), BUS_EP_POWERD, POWERD_REQ_VIBRATE, &req, sizeof(req),
+	        &reply, 1000);
+	return n >= 0 && reply.h.status == 0;
+}
+
+jboolean Java_fw89_midp_Native_vibrate(void) {
+	KNI_ReturnBoolean(vibrate(KNI_GetParameterAsInt(1), KNI_GetParameterAsInt(2)));
+}
+
+void midp_vibra_stop(void) {
+	vibrate(0, 0);
 }
 
 /* Lights the screen as a key would: powerd's backlight timeout starts again. */

@@ -757,3 +757,18 @@ must account for at least 90% of a sampling window (roughly 30 seconds, or
 until the next drop). When no activity dominates or successive windows before
 a drop disagree, the drop counts as mixed. These shares describe what the
 phone was doing while the level fell. They cannot isolate component current.
+
+## Vibration
+
+Send `POWERD_REQ_VIBRATE` with a `struct powerd_req`. The `id` is strength 0–100 and
+`value` is the duration in milliseconds. Zero in either field cancels the sender's pulse.
+Siemens Java also uses −1 for continuous operation until cancellation or VM exit.
+Native apps call `fw89_app_vibrate(app, strength, ms)` (SDK 0.61). Closing the owning app
+cancels its pulse. MIDP returns false on a refused request. Samsung strengths 1–5 select
+20–100 in steps of 20 and Nokia's 0–100 argument maps to strength.
+
+The single active request is separate from any profile preference. There is no automatic
+key vibration. Each start uses [handset calibration and fresh readings](hw/vibra.md).
+The debug console command `fw89 powerd vibrate 100 400` requests a 400 ms pulse.
+`fw89 powerd vibrate 0 0` cancels a console pulse. See `test/emu/vibration_test.py` for
+the register and timing checks.

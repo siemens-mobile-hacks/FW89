@@ -62,7 +62,7 @@ public final class Native {
 	/* The suite's record stores' directory, with the trailing slash. */
 	public static native String rmsDir();
 
-	public static native void vibrate(int ms);
+	public static native boolean vibrate(int ms, int strength);
 	/* Lights the screen as a key press would (powerd's timeout starts again). */
 	public static native void backlight(int ms);
 	/* playTone(): a MIDI note 0-127, ms, volume -1..100. */

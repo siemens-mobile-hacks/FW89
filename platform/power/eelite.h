@@ -11,6 +11,9 @@
 #include <stddef.h>
 #include <stdint.h>
 
+/* Read and retain only validated vibration curves at power initialization. */
+void vibra_load(const uint8_t *region, uint32_t size);
+
 #define EELITE_INLINE_MAX 16u
 
 struct eelite_block {

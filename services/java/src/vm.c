@@ -649,6 +649,7 @@ int vm_run(struct bus *bus, const char *path, const char *main) {
 		        (unsigned long)st.spills, (unsigned long)st.nulls, (unsigned long)st.bounds);
 	}
 	midp_files_close();
+	midp_vibra_stop();
 	midp_midi_stop();
 	floor_running(false);
 out:

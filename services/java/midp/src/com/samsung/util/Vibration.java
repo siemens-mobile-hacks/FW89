@@ -16,10 +16,10 @@ public final class Vibration {
 	public static void start(int duration, int strength) {
 		if (duration < 0 || strength < 1 || strength > 5)
 			throw new IllegalArgumentException();
-		Native.vibrate(duration * 1000);
+		Native.vibrate((int)Math.min(duration * 1000L, Integer.MAX_VALUE), strength * 20);
 	}
 
 	public static void stop() {
-		Native.vibrate(0);
+		Native.vibrate(0, 0);
 	}
 }
