@@ -443,6 +443,15 @@ static void test_server(void) {
 	finish();
 	CHECK_INT(code(&s), OBEX_RSP_NOT_IMPLEMENTED);
 
+	/* SETPATH back to the virtual root with a terminator-only Unicode Name. */
+	CHECK_INT(setpath(&s, 2, "Data"), OBEX_RSP_SUCCESS);
+	begin(OBEX_OP_SETPATH);
+	obex_build_u16(&rb, 0x0200);
+	obex_build_hdr(&rb, OBEX_HDR_NAME, (uint8_t[]){0, 0}, 2);
+	finish();
+	CHECK_INT(code(&s), OBEX_RSP_SUCCESS);
+	CHECK_INT(s.root, -1);
+
 	/* The root: the partitions that are there, as the stock firmware lists them. */
 	CHECK_INT(setpath(&s, 2, ""), OBEX_RSP_SUCCESS);
 	l = list(&s);

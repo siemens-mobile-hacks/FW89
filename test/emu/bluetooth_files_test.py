@@ -893,6 +893,24 @@ def exercise(phone, sock, network, identity, reconnect, gamepad, audio, baud, re
     assert pc.obex(0x85, b'\x03\0')[0] == 0xa0
     assert pc.obex(0x85, b'\x03\0')[0] == 0xa0
     print('PASS Data/fw89var settings, logs download and session permissions')
+    # Reopen a browser at / while the server is still inside Data.
+    for empty in (hdr(1, b''), name('')):
+        assert pc.obex(0x85, b'\x02\0' + empty)[0] == 0xa0
+        assert b'<folder name="Data"' in pc.get(listing)
+        assert pc.obex(0x85, b'\x02\0' + name('Data'))[0] == 0xa0
+    assert pc.obex(0x85, b'\x02\0' + name('fw89var'))[0] == 0xa0
+    assert pc.obex(0x81)[0] == 0xa0
+    assert pc.obex(0x80, b'\x10\x00\x10\x00' + hdr(0x46, target))[0] == 0xa0
+    assert b'<folder name="Data"' in pc.get(listing)
+    assert pc.obex(0x85, b'\x02\0' + name('Data'))[0] == 0xa0
+    print('PASS OBEX root on reused session and reconnect from Data/fw89var')
+    if reconnect:
+        assert pc.obex(0x85, b'\x02\0' + name('fw89var'))[0] == 0xa0
+        auto_reconnect()
+        assert pc.obex(0x80, b'\x10\x00\x10\x00' + hdr(0x46, target))[0] == 0xa0
+        assert b'<folder name="Data"' in pc.get(listing)
+        assert pc.obex(0x85, b'\x02\0' + name('Data'))[0] == 0xa0
+        print('PASS OBEX root after a Bluetooth disconnect inside Data/fw89var')
     if readonly:
         for xml in (root, contents):
             assert b'user-perm="R"' in xml and not re.search(rb'-perm="[^"]*[WD]', xml)

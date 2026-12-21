@@ -208,6 +208,15 @@ restarted or the user reconnects. Turning off Auto-connect persists across
 restarts. Preferences live in `/data/fw89var/settings/pan.peers`. Older
 outgoing PAN settings migrate the first time the phone restores them.
 
+### Reopening a file browser
+
+A fresh OBEX CONNECT starts at the drive list. A browser reusing an
+existing session can go there with SETPATH and an empty Name. FW89 accepts
+both a zero-length Name and a single UTF-16 terminator. In the Bluetooth
+log, CONNECT and SETPATH show the result and folder depth without names.
+Depth 0 is the drive list, 1 is a drive and 2 is a folder inside a drive.
+An ordinary folder listing stays in the current directory.
+
 ### Send a file
 
 With Bluetooth on, select a file in Files, choose

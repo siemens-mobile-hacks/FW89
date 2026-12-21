@@ -269,6 +269,17 @@ static int dispatch(struct rfcomm *r) {
 	}
 	r->packets++;
 	r->total = obex_server_request(&r->obex, r->input, len, r->output, sizeof(r->output));
+	if (r->input[0] == OBEX_OP_CONNECT || r->input[0] == OBEX_OP_SETPATH) {
+		unsigned depth = 0;
+		if (r->obex.root >= 0) {
+			depth = 1;
+			const char *p = r->obex.cwd + strlen(r->obex.cfg.roots[r->obex.root].path);
+			for (; *p; p++)
+				depth += *p == '/';
+		}
+		printf("bluetooth: OBEX %s status=%02x depth=%u\n",
+		       r->input[0] == OBEX_OP_CONNECT ? "CONNECT" : "SETPATH", r->output[0], depth);
+	}
 	if (op == 2 || op == 3) {
 		const uint8_t *packet = op == 2 ? r->input : r->output;
 		size_t at = 3, size = op == 2 ? len : r->total;
