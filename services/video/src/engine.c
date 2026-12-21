@@ -168,7 +168,7 @@ struct video {
 	AVFrame *frame, *last;
 	struct pktq vq, aq;
 	size_t vq_max, aq_max; /* the read-ahead (memest.c): video while looking for sound */
-	bool eof, drained, video_done, playing;
+	bool eof, read_failed, drained, video_done, playing;
 	bool preroll;     /* after a seek: the first frame is shown at once, playing or not */
 	int64_t start_us; /* the container's start time */
 	struct buf back;
@@ -842,16 +842,25 @@ static bool feed_open(struct video *v) {
    only what did not fit, keeping later blocks from that packet in order. */
 static void pcm_block(void *ctx, const int16_t *pcm, int frames, uint32_t rate, int64_t pts) {
 	struct video *v = ctx;
-	size_t bytes = (size_t)frames * v->a.ch * 2;
+	int channels = vpcm_channels(v->a.dec);
 
 	if (!v->a.have_start) {
+		v->a.ch = (uint8_t)channels;
 		int64_t ms = ts_ms(v, v->as, pts);
 		v->a.start_ms = ms >= 0 ? ms : v->floor_ms;
 		v->a.rate = rate;
 		v->a.have_start = true;
 	}
-	if (rate != v->a.rate || v->a.failed || (!v->a.feed && !feed_open(v)))
+	/* The WAV header already describes the feed. Never read a mono block as stereo. */
+	if (rate != v->a.rate || channels != v->a.ch) {
+		if (v->a.feed)
+			audiod_feed_end(v->a.feed);
+		audio_fail(v);
 		return;
+	}
+	if (v->a.failed || (!v->a.feed && !feed_open(v)))
+		return;
+	size_t bytes = (size_t)frames * channels * 2;
 	v->a.pcm_frames += frames;
 	if (!v->a.pend_len && audiod_feed_put(v->a.feed, NULL, 0, pcm, bytes) != -EAGAIN)
 		return;
@@ -1185,6 +1194,8 @@ static void demux(struct video *v) {
 	while (want_more(v)) {
 		int r = av_read_frame(v->ic, v->pkt);
 		if (r < 0) {
+			v->read_failed = r != AVERROR_EOF || (v->ic->pb && v->ic->pb->error < 0 &&
+			        v->ic->pb->error != AVERROR_EOF);
 			v->eof = true;
 			if (v->a.feed && !v->aq.n && !v->a.pend_len)
 				audiod_feed_end(v->a.feed);
@@ -1717,7 +1728,7 @@ static void step(struct video *v) {
 			pthread_mutex_unlock(&v->mu);
 			return;
 		}
-		set_state(v, VIDEO_ENDED);
+		set_state(v, v->read_failed ? VIDEO_FAILED : VIDEO_ENDED);
 		return;
 	}
 	/* Progress must keep moving even when no safe picture can be shown. */
@@ -1874,7 +1885,7 @@ static void do_seek(struct video *v, uint32_t ms) {
 		avformat_seek_file(v->ic, -1, INT64_MIN, ts, INT64_MAX, 0);
 	v->history = 0;
 	avcodec_flush_buffers(v->vc);
-	v->eof = v->drained = v->video_done = false;
+	v->read_failed = v->eof = v->drained = v->video_done = false;
 	v->a.failed = v->a.kind == A_NONE || !v->info.sound;
 	v->floor_ms = -1;
 	cal_reset(v);
