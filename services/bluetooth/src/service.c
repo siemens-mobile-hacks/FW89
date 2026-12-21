@@ -124,6 +124,17 @@ static unsigned device_count, seen;
 static uint8_t category[BT_DEVICES];
 enum { CODECS = 3u << 3, PREFERRED = 3u << 5, HEADSET = 128 };
 
+/* Read/write permissions are local choices, never SDP results. Reuse
+ * those two reserved bits without resizing existing peer records. */
+enum { SBC_LOW = 1u << BT_BROWSE, SBC_HIGH = 1u << BT_WRITE, QUALITY = SBC_LOW | SBC_HIGH };
+
+static unsigned codec_choice(const struct preference *p) {
+	unsigned codec = (p->flags & PREFERRED) >> 5;
+	if (codec == 1 && (p->reported & QUALITY))
+		return p->reported & SBC_LOW ? 3 : 4;
+	return codec;
+}
+
 static bool valid_prefs(const char *path, void *ctx) {
 	(void)ctx;
 	struct stat st;
@@ -617,7 +628,7 @@ int bluetooth_answer(unsigned id, unsigned mode, const char *pin) {
 
 static void prepare_service(unsigned mode, const char *pin, const struct bond *b) {
 	request.mode = mode;
-	request.preferred = b ? (prefs[b - bonds].flags & PREFERRED) >> 5 : 0;
+	request.preferred = b ? codec_choice(&prefs[b - bonds]) : 0;
 	request.bonded = b && !*pin;
 	if (request.bonded)
 		memcpy(request.key, b->key, sizeof(request.key));
@@ -1264,7 +1275,7 @@ static void *worker(void *arg) {
 					address(paired_peer, request.remote);
 				if (b && request.mode == BT_PROFILES && !result && request.served) {
 					struct preference p = preference(b - bonds);
-					p.reported = request.profiles & 255;
+					p.reported = (request.profiles & ~QUALITY) | (p.reported & QUALITY);
 					p.flags &= ~(PUSH_SUPPORTED | PUSH_UNSUPPORTED);
 					if (request.profiles & BT_HAS_PUSH)
 						p.flags |= PUSH_SUPPORTED;
@@ -1754,7 +1765,7 @@ int bluetooth_preferences(const char *addr, int automatic_mode, unsigned *last, 
 		if (used)
 			*used = p.used;
 		if (reported)
-			*reported = p.reported | (p.flags & PUSH_SUPPORTED ? BT_HAS_PUSH : 0) |
+			*reported = (p.reported & ~QUALITY) | (p.flags & PUSH_SUPPORTED ? BT_HAS_PUSH : 0) |
 			            (p.flags & PUSH_UNSUPPORTED ? BT_NO_PUSH : 0);
 		if (name && size)
 			snprintf(name, size, "%s", p.name);
@@ -1980,7 +1991,7 @@ int bluetooth_generate_pin(char pin[17]) {
 }
 
 int bluetooth_options(const char *addr, int codec) {
-	if (!addr || codec < -1 || codec > 2)
+	if (!addr || codec < -2 || codec > 4)
 		return -EINVAL;
 	pthread_mutex_lock(&lock);
 	const uint8_t *remote = lookup_peer(addr);
@@ -1993,24 +2004,29 @@ int bluetooth_options(const char *addr, int codec) {
 	if (b) {
 		unsigned i = b - bonds;
 		struct preference p = preference(i);
-		if (codec >= 0) {
-			if (codec && !((p.flags >> 3) & codec))
+		if (codec == -2) {
+			rc = codec_choice(&p);
+		} else if (codec >= 0) {
+			int base = codec >= 3 ? 1 : codec;
+			if (base && !((p.flags >> 3) & base))
 				rc = -ENOTSUP;
 			else {
-				p.flags = (p.flags & ~PREFERRED) | (codec << 5);
+				p.flags = (p.flags & ~PREFERRED) | (base << 5);
+				p.reported = (p.reported & ~QUALITY) |
+				             (codec == 3 ? SBC_LOW : codec == 4 ? SBC_HIGH : 0);
 				int result = store_pref(i, &p);
 				if (result)
 					rc = result;
 			}
 		}
-		if (rc >= 0) {
+		if (rc >= 0 && codec != -2) {
 			if (!rc && p.kind)
 				rc = p.kind << 4;
 			if ((p.flags & HEADSET) && !rc)
 				rc = 4 << 4;
 			rc |= (p.flags & (CODECS | PREFERRED)) >> 3;
 		}
-	} else if (codec >= 0)
+	} else if (codec != -1)
 		rc = -ENOENT;
 	pthread_mutex_unlock(&lock);
 	return rc;
@@ -2051,7 +2067,7 @@ int bluetooth_mode(const char *addr, int mode) {
 				rc = p.last;
 			else if (p.flags & HEADSET)
 				rc = BT_HEADPHONES;
-			else if (p.reported == (1u << BT_JOIN))
+			else if ((p.reported & ~QUALITY) == (1u << BT_JOIN))
 				rc = BT_JOIN;
 			else
 				rc = BT_PAIR_ONLY;

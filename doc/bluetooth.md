@@ -276,7 +276,9 @@ Alternatively, leave FW89 idle with Bluetooth on and start pairing from KDE.
   headset in pairing mode first. FW89 tries SBC first to reduce encoder work during
   music playback. It can use AAC-LC if SBC is unavailable or rejected.
   After negotiation the device menu offers **Audio codec**. Automatic
-  prefers SBC. The other choices reflect compatible endpoints. Changing
+  prefers SBC. For an SBC headset, **SBC Economy** uses less bandwidth,
+  **SBC** balances bandwidth and quality, and **SBC High** favors quality.
+  The other choices reflect compatible endpoints. Changing
   the preference reconnects a live headset and saves the preference per
   bond. A rejected codec can fall back to the other supported format.
   The connected screen shows the negotiated codec and sample rate.
@@ -299,7 +301,8 @@ SBC packets carry up to three complete frames, bounded by the peer's
 media MTU and the PCM already queued. Each frame advances the RTP
 timestamp by 128 samples. A block of 384 stereo samples at bitpool 47
 fits a single controller buffer even in joint stereo. FW89 uses the
-nearest permitted bitpool when 47 falls outside the sink's range.
+nearest permitted bitpool to the target (35 for Economy, 47 for
+Automatic or SBC, 53 for High). High typically fits two frames per packet.
 AAC uses one timestamp for all fragments of the same access unit.
 The system log records the codec and sample rate at Start. On the phone,
 a steady supply of controller credits can keep the worker running without

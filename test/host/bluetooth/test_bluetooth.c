@@ -480,6 +480,28 @@ static void test_headphone_codecs(void) {
 }
 
 static void test_sbc_packets(void) {
+	/* Phone-initiated presets, including both ends of a narrower sink range. */
+	static const unsigned cases[][4] = {
+		{1, 2, 53, 47}, {3, 2, 53, 35}, {4, 2, 53, 53}, {3, 40, 53, 40}, {4, 2, 45, 45}};
+	for (unsigned i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+		const unsigned *p = cases[i];
+		struct avdtp_client client = {.preferred = p[0]};
+		uint8_t caps[] = {0x22,2,1,0,7,6,0,0,0xff,0xff,p[1],p[2]};
+		uint8_t packet[672];
+		const int16_t samples[768] = {0};
+		assert(avdtp_discover(&client, packet) == 2);
+		assert(avdtp_response(&client, (uint8_t[]){0x12,1,12,8}, 4, packet) == 3);
+		assert(avdtp_response(&client, caps, sizeof(caps), packet) == 14);
+		assert(avdtp_response(&client, (uint8_t[]){0x32,3}, 2, packet) == 3);
+		assert(!avdtp_response(&client, (uint8_t[]){0x42,6}, 2, packet));
+		assert(avdtp_start(&client, packet) == 3);
+		assert(!avdtp_response(&client, (uint8_t[]){0x52,7}, 2, packet));
+		assert(!bt_audio_write(samples, 768));
+		int n = avdtp_packet(packet, sizeof(packet));
+		assert(n > 15 && n + 4 <= 339 && packet[15] == p[3]);
+		assert(packet[12] == (p[3] == 53 ? 2 : 3));
+		avdtp_reset();
+	}
 	/* Stereo, 16 blocks, 8 subbands, bitpool 53 gives 118 bytes per frame. */
 	const uint8_t config[] = {0,3,4,8,1,0,7,6,0,0,0x22,0x15,53,53};
 	const int16_t pcm[1024] = {0};

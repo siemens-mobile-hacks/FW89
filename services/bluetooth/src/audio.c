@@ -101,7 +101,7 @@ bool avdtp_open(void) {
 	return stream && stream->open;
 }
 
-static bool configure(unsigned id, const uint8_t *cfg, size_t n) {
+static bool configure(unsigned id, const uint8_t *cfg, size_t n, unsigned preferred) {
 	if (n != (id == SBC ? 10u : 12u) || memcmp(cfg, caps[id], 6))
 		return false;
 	struct stream *s = calloc(1, sizeof(*s));
@@ -121,8 +121,9 @@ static bool configure(unsigned id, const uint8_t *cfg, size_t n) {
 		/* Three joint stereo frames at bitpool 47 take 321 bytes.
 		 * With RTP, SBC and L2CAP headers this fits one 339-byte ACL
 		 * buffer. Respect sinks requiring a higher minimum. */
-		if (cfg[9] > 47)
-			s->frame.bitpool = cfg[8] > 47 ? cfg[8] : 47;
+		unsigned target = preferred == 3 ? 35 : preferred == 4 ? 53 : 47;
+		if (cfg[9] > target)
+			s->frame.bitpool = cfg[8] > target ? cfg[8] : target;
 		sbc_reset(&s->sbc.arm);
 	} else {
 		unsigned bitrate = (cfg[9] << 16) | (cfg[10] << 8) | cfg[11];
@@ -175,7 +176,7 @@ int avdtp_command(const uint8_t *p, size_t n, uint8_t out[20], bool media) {
 		}
 		error = 0x31;
 		if (p[1] == 3 && !stream && n >= 4 && p[3] >= 4 && p[3] < 252 && !(p[3] & 3)) {
-			if (configure(id, p + 4, n - 4))
+			if (configure(id, p + 4, n - 4, 0))
 				return 2;
 			error = 0x29;
 		} else if (stream && id == stream->endpoint && n == 3) {
@@ -256,7 +257,8 @@ int avdtp_packet(uint8_t *out, size_t mtu) {
 		 * SBC carries a count of complete frames after the RTP header. */
 		if (!s->aac) {
 			while (frames < 384 && frames + 128 <= available &&
-			       13 + (frames / 128 + 1) * bytes <= mtu)
+			       13 + (frames / 128 + 1) * bytes <= mtu &&
+			       17 + (frames / 128 + 1) * bytes <= 339)
 				frames += 128;
 		}
 		unsigned index = s->tail % QUEUE;
@@ -320,7 +322,7 @@ int avdtp_start(struct avdtp_client *c, uint8_t *out) {
 
 static int select_codec(struct avdtp_client *c, uint8_t *out, unsigned id, const uint8_t *conf) {
 	size_t bytes = id == SBC ? 10 : 12;
-	if (!configure(id, conf, bytes))
+	if (!configure(id, conf, bytes, c->preferred))
 		return -ENOTSUP;
 	command(c, out, 3);
 	out[3] = id << 2;

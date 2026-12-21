@@ -154,7 +154,7 @@ Remaining work for a direct path:
    seek, route change and disconnect. Retain the ARM encoder for unsupported
    paths. Verify underruns, drift, control latency and CPU time on the S75.
 
-Proposed joint-stereo presets at 44.1 kHz, 16 blocks and 8 subbands use
+Joint-stereo presets at 44.1 kHz, 16 blocks and 8 subbands use
 bitpools 35, 47 and 53 (about 229, 295 and 328 kbit/s). Respect the
 sink's negotiated limits. Bitpool 53 needs smaller packet groups to
 stay within a single 339-byte ACL buffer. Lower bitpool alone leaves
