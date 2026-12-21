@@ -1414,6 +1414,10 @@ static bool sw_key(const struct fw89_key *k) {
 	}
 	if (!n)
 		return true;
+	if (sw_focus >= n) {
+		sw_redraw();
+		return true;
+	}
 	if (press && k->code == FW89_KC_HASH) {
 		if (run[sw_focus] != &idle_card) {
 			close_app(run[sw_focus]);
