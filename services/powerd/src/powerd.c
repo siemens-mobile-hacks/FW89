@@ -669,7 +669,9 @@ static void charger_changed(uint32_t now, bool removed) {
 	if (c == P.charger)
 		return;
 	P.charger = c;
+#ifndef FW89_RAMBOOT
 	storaged_usb(c == POWER_CHARGER_USB);
+#endif
 	sampler_want(c != POWER_CHARGER_NONE);
 	if (charge_present(&P.chg, c, power_charge_supported())) {
 		P.next_charge = now + CHARGE_TICK_MS;
@@ -1047,7 +1049,9 @@ int powerd_start(void) {
 	policy_init(&P.pol, &cfg, now);
 	P.charger = charger_now();
 	charger_settle_init(&P.settle, P.charger);
+#ifndef FW89_RAMBOOT
 	storaged_usb(P.charger == POWER_CHARGER_USB);
+#endif
 	sampler_want(P.charger != POWER_CHARGER_NONE);
 	charge_present(&P.chg, P.charger, power_charge_supported());
 	P.next_charge = now + CHARGE_TICK_MS;
