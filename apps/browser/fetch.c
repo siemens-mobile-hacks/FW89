@@ -394,6 +394,8 @@ static size_t dechunk(char *buf, size_t len) {
 
 			if (v < 0)
 				break;
+			if (size > (SIZE_MAX - (size_t)v) / 16)
+				return out;
 			size = size * 16 + (size_t)v;
 			in++;
 			any = true;
@@ -407,7 +409,7 @@ static size_t dechunk(char *buf, size_t len) {
 		in++;
 		if (!size)
 			break; /* the last chunk; trailers are not read */
-		if (in + size > len) {
+		if (size > len - in) {
 			memmove(buf + out, buf + in, len - in);
 			out += len - in;
 			break;
@@ -415,7 +417,7 @@ static size_t dechunk(char *buf, size_t len) {
 		memmove(buf + out, buf + in, size);
 		out += size;
 		in += size;
-		if (in + 2 <= len && buf[in] == '\r' && buf[in + 1] == '\n')
+		if (len - in >= 2 && buf[in] == '\r' && buf[in + 1] == '\n')
 			in += 2;
 		else if (in < len && buf[in] == '\n')
 			in++;

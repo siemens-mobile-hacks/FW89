@@ -62,6 +62,8 @@ static unsigned page_span(const char *text, unsigned page, const char **start, s
 	unsigned n = 0;
 	const char *p = text;
 
+	*start = text;
+	*len = 0;
 	while (*p) {
 		size_t take = strlen(p);
 
