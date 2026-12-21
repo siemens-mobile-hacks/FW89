@@ -420,6 +420,27 @@ static uint32_t at(struct mediad *md, uint32_t pos) {
 	return id;
 }
 
+static void test_failed_scan(void) {
+	struct mediad_config cfg;
+	size_t peak;
+	mediad_config_default(&cfg);
+	cfg.cache_dir = wpath("scan-cache");
+	mkdir(cfg.cache_dir, 0755);
+	char path[MDX_PATH_MAX];
+	snprintf(path, sizeof(path), "%s/library.idx", cfg.cache_dir);
+	CHECK(build(path, 40, 0, 7, &peak, NULL) == 0);
+	cfg.roots[0] = path; /* opendir fails with ENOTDIR */
+	struct mediad *md = mediad_create(&cfg);
+	CHECK(md && md->generation == 7);
+	CHECK(md_scan_start(md) == MEDIAD_EOK);
+	CHECK(md_scan_step(md, 1) == MEDIAD_EIO);
+	CHECK(!md->scan && md->generation == 7);
+	mediad_destroy(md);
+	md = mediad_create(&cfg);
+	CHECK(md && md->generation == 7);
+	mediad_destroy(md);
+}
+
 static void test_queue(size_t *resident) {
 	struct player p = {0};
 	struct mediad *md;
@@ -963,6 +984,7 @@ int main(int argc, char **argv) {
 	bus_set_prefix(prefix);
 	test_index();
 	test_index_damage();
+	test_failed_scan();
 	test_queue(&resident);
 	test_paths();
 	test_cuts();

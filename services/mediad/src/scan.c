@@ -21,7 +21,7 @@ struct album_cover {
 struct scan {
 	struct mdxb *b;
 	unsigned root;
-	int depth;
+	int depth, cover_rank;
 	struct {
 		DIR *d;
 		size_t len;     /* of path for this directory */
@@ -84,38 +84,21 @@ static uint32_t elapsed_ms(const struct timespec *t0) {
 	return (uint32_t)((t.tv_sec - t0->tv_sec) * 1000 + (t.tv_nsec - t0->tv_nsec) / 1000000);
 }
 
-static bool push_dir(struct scan *s) {
-	DIR *d;
-	struct dirent *e;
+/* A missing optional root is normal. An unreadable one must not replace the index. */
+static int push_dir(struct scan *s) {
 	int depth = s->depth + 1;
-	int best = (int)(sizeof(cover_names) / sizeof(cover_names[0]));
-
 	if (depth >= MAX_DEPTH)
-		return false;
-	if (!(d = opendir(s->path))) {
-		/* A root that doesn't exist is normal; anything else is the card failing. */
-		if (errno != ENOENT)
-			printf("mediad: scan open %s failed %d\n", s->path, -errno);
-		return false;
-	}
+		return 0;
+	DIR *d = opendir(s->path);
+	if (!d)
+		return errno == ENOENT ? 0 : -1;
 	s->st[depth].d = d;
 	s->st[depth].len = strlen(s->path);
 	s->st[depth].cover = COVER_TODO;
 	s->st[depth].cover_name[0] = '\0';
-	/* First pass: the folder image, if any. */
-	while ((e = readdir(d)) != NULL) {
-		for (int i = 0; i < best; i++) {
-			if (name_is_nocase(e->d_name, cover_names[i]) &&
-			        strlen(e->d_name) < sizeof(s->st[depth].cover_name)) {
-				strcpy(s->st[depth].cover_name, e->d_name);
-				best = i;
-				break;
-			}
-		}
-	}
-	rewinddir(d);
+	s->cover_rank = (int)(sizeof(cover_names) / sizeof(cover_names[0]));
 	s->depth = depth;
-	return true;
+	return 1;
 }
 
 static void pop_dir(struct scan *s) {
@@ -522,15 +505,34 @@ int md_scan_step(struct mediad *md, unsigned budget) {
 			if (s->root >= md->n_roots)
 				return finish(md);
 			strcpy(s->path, md->roots[s->root++]);
-			if (push_dir(s))
+			int opened = push_dir(s);
+			if (opened < 0)
+				goto io_error;
+			if (opened)
 				md->stats.dirs++;
 			continue;
 		}
 		errno = 0;
 		e = readdir(s->st[s->depth].d);
+		if (!e && errno)
+			goto io_error;
+		/* Finish finding the cover before descending into subdirectories. */
+		if (s->cover_rank >= 0) {
+			if (!e) {
+				rewinddir(s->st[s->depth].d);
+				s->cover_rank = -1;
+			} else {
+				for (int i = 0; i < s->cover_rank; i++) {
+					if (name_is_nocase(e->d_name, cover_names[i])) {
+						strcpy(s->st[s->depth].cover_name, e->d_name);
+						s->cover_rank = i;
+						break;
+					}
+				}
+			}
+			continue;
+		}
 		if (!e) {
-			if (errno)
-				printf("mediad: scan reading %s failed %d\n", s->path, -errno);
 			pop_dir(s);
 			continue;
 		}
@@ -541,11 +543,16 @@ int md_scan_step(struct mediad *md, unsigned budget) {
 		s->path[len] = '/';
 		memcpy(s->path + len + 1, name, n + 1);
 		if (stat(s->path, &st) != 0) {
+			if (errno != ENOENT)
+				goto io_error;
 			s->path[len] = '\0';
 			continue;
 		}
 		if (S_ISDIR(st.st_mode)) {
-			if (push_dir(s))
+			int opened = push_dir(s);
+			if (opened < 0)
+				goto io_error;
+			if (opened)
 				md->stats.dirs++;
 			else
 				s->path[len] = '\0';
@@ -561,7 +568,8 @@ int md_scan_step(struct mediad *md, unsigned budget) {
 				memcpy(nm, name, n + 1 < sizeof(nm) ? n + 1 : sizeof(nm));
 				nm[sizeof(nm) - 1] = '\0';
 				audio_file(md, s, nm, &st);
-			} else if (ext_is(name, ".m3u") || ext_is(name, ".m3u8")) {
+			} else if (md->stats.playlists < md->cfg.max_tracks &&
+			           (ext_is(name, ".m3u") || ext_is(name, ".m3u8"))) {
 				s->path[len] = '\0';
 				if (mdxb_add_playlist(s->b, s->path, name) == 0)
 					md->stats.playlists++;
@@ -571,4 +579,10 @@ int md_scan_step(struct mediad *md, unsigned budget) {
 	}
 	md->stats.elapsed_ms = elapsed_ms(&s->t0);
 	return 1;
+
+io_error:
+	printf("mediad: scan of %s failed %d\n", s->path, -errno);
+	md->reparse |= s->reparse;
+	scan_free(md);
+	return MEDIAD_EIO;
 }
