@@ -54,6 +54,20 @@ The file looks sideways on a computer. The phone can read rows in order
 and send them to the LCD without scaling or rotating. For a conventional
 320 × 240 file, add `--no-rotate`. The player then does the turn itself.
 
+For widescreen material try omitting the encoded bars. For example,
+
+```sh
+python3 tools/video/convert.py --preset el71-hq --fps 12 --audio ima --no-pad input.mp4 wide.mkv
+```
+
+A 16:9 picture keeps its 320 × 180 active area. The phone centers the
+180 × 320 file, leaving 30 pixels on either side in portrait coordinates.
+This saves 76,800 bytes per converted VUY picture and the corresponding
+panel input. A 4:3 source already fills the panel. Use the default padding
+when a fixed canvas is needed or when the player would rotate a square
+or portrait source. The flag omits bars added by the converter. It cannot
+remove borders already in the input.
+
 Open the MKV in Files, press **#** for full screen and hold the phone sideways
 with the keypad on the left. Choose **Options → Start full screen** to do
 this automatically on later opens. Use Full detail, leave Compact view off

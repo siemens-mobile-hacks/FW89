@@ -28,7 +28,7 @@ PRESETS = {
 PANEL_PRESETS = ('el71-hq', 'el71-h264', 'el71-fast')
 
 
-def convert(source, output, preset, audio=None, fps=None, no_rotate=False):
+def convert(source, output, preset, audio=None, fps=None, no_rotate=False, no_pad=False):
     side, default_fps, align, pix, codec = PRESETS[preset]
     if fps is None:
         fps = default_fps
@@ -51,7 +51,7 @@ def convert(source, output, preset, audio=None, fps=None, no_rotate=False):
     width_expr = dimension(side, f'{height}*dar')
     height_expr = dimension(height, f'{side}/dar')
     scale = f'scale={width_expr}:{height_expr}:flags=lanczos'
-    pad = ',pad=320:240:(ow-iw)/2:(oh-ih)/2' if qvga else ''
+    pad = ',pad=320:240:(ow-iw)/2:(oh-ih)/2' if qvga and not no_pad else ''
     # Match the player's counter-clockwise turn so it can read consecutive rows.
     turn = ',transpose=cclock' if panel and not no_rotate else ''
     filters = f'fps={fps},{scale},setsar=1{pad}{turn},format={pix}'
@@ -74,12 +74,16 @@ def main():
     parser.add_argument('--preset', choices=PRESETS, default='mpeg4',
                         help='el71-h264 uses Baseline at 12 fps, el71-hq uses H.263+ at 25 fps, '
                              'el71-fast uses MS Video 1 at 25 fps, el71 at 8 fps')
+    parser.add_argument('--no-pad', action='store_true',
+                        help='el71-hq: omit black bars so the player centers the picture')
     parser.add_argument('--no-rotate', action='store_true',
                         help='keep panel presets in landscape (320x240) for desktop viewing')
     parser.add_argument('--fps', type=int, help='override output frame rate (1 to 30)')
     parser.add_argument('--audio', choices=('aac', 'ima'),
                         help='override mono audio (lite, el71 and el71-fast use IMA ADPCM, others use AAC)')
     args = parser.parse_args()
+    if args.no_pad and args.preset != 'el71-hq':
+        parser.error('--no-pad requires --preset el71-hq')
     if args.no_rotate and args.preset not in PANEL_PRESETS:
         parser.error('--no-rotate requires --preset el71-hq, el71-h264 or el71-fast')
     if args.fps is not None and not 1 <= args.fps <= 30:
@@ -89,7 +93,7 @@ def main():
     if args.output.exists() or args.output.is_symlink():
         parser.error('output already exists')
     try:
-        convert(args.source, args.output, args.preset, args.audio, args.fps, args.no_rotate)
+        convert(args.source, args.output, args.preset, args.audio, args.fps, args.no_rotate, args.no_pad)
     except FileNotFoundError:
         parser.exit(1, 'ffmpeg is required on PATH\n')
     except subprocess.CalledProcessError:

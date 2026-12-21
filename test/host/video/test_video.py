@@ -297,6 +297,15 @@ class Engine(unittest.TestCase):
 
     def test_el71_hq(self):
         self.check_landscape('el71-hq', 'H.263')
+        convert = Path(__file__).resolve().parents[3] / 'tools/video/convert.py'
+        out = WORK / 'wide-unpadded.mkv'
+        out.unlink(missing_ok=True)
+        subprocess.run([sys.executable, convert, WORK / 'wide-el71-hq.mkv', out,
+                        '--preset', 'el71-hq', '--fps', '12', '--no-pad'], check=True)
+        _, got = self.frames(out)
+        self.assertEqual(got.shape, (12, 320, 180, 3))
+        self.assertLess(got[:, :156].max(), 15)
+        self.assertGreater(got[:, 164:].min(), 235)
 
     def check_landscape(self, preset, codec):
         source = WORK / f'wide-{preset}.mkv'

@@ -1378,7 +1378,7 @@ static void show(struct video *v, const AVFrame *f, uint32_t ms) {
 	size_t bytes = (size_t)w * h * (vuy ? 4 : 2);
 	if (v->back.cap < bytes) {
 		free(v->back.px);
-		v->back.px = malloc(bytes);
+		v->back.px = vuy ? aligned_alloc(32, (bytes + 31) & ~(size_t)31) : malloc(bytes);
 		if (!v->back.px && vuy) {
 			v->vuy_blocked = true;
 			vuy = false;

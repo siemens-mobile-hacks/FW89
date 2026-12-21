@@ -219,3 +219,29 @@ report masked-IRQ blind spots. A PC histogram cannot measure blocked time.
   read, a decode delay and a delayed display completion separately. Each
   should increase the corresponding bucket. Require a repeatable gain on
   EL71 before calling an emulator improvement a hardware improvement.
+
+## EL71 widescreen follow-up, 2026-12-21
+
+Use the [same source](emu-gaps/2026-12-21-el71-h263-display-timing.md)
+and IMA commands, adding `--no-pad` for W12I and W15I. Play W15I with
+the first profiler, then install the new Video package and play W15I,
+W12I and the original H15I. Compare the same clip across packages first.
+Compare the two sizes within a package separately. The two encodes have
+different macroblock boundaries. Removing the bars does not guarantee
+a smaller file.
+
+In the memory-timed EL71 emulator with full-screen direct output, the
+first profiler on W15I averaged 3.04 ms per VUY conversion and displayed
+13.33 fps. The new loop averaged 1.33 ms and displayed 14.67 fps. The
+new package on H15I averaged 1.75 ms and 13.60 fps. Direct callback time
+was 12.65 ms on W15I and 16.73 ms on H15I. W12I reached 11.70 fps.
+All four runs completed with zero reported audio underruns. These are
+single runs. Handset comparison is pending.
+
+For 180 × 320, ARM926 guest instructions in vscale_vuy_420_armv5te
+fell from 217,600 to 179,520 per picture. For 240 × 320 the counts
+were 237,280 and 237,440. A trial writing eight pixels at once increased
+both counts (235,840 and 311,040) by rereading chroma for the second
+row. The shipped loop keeps four-word stores and reuses chroma between
+rows. Only the final two pixels of widths not divisible by four need
+the scalar path.
