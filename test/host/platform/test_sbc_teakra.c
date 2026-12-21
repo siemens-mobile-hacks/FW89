@@ -2,6 +2,10 @@
 /* Compare internal subbands before quantization, then encode the DSP result
  * with the reference bit allocator and compare every byte including CRC. */
 #include <stdio.h>
+#include <audiod/mp3_synth.h>
+#include <audiod/aac_synth.h>
+#include "dsp_mp3_code.h"
+#include "dsp_aac_code.h"
 #include <stdlib.h>
 #include <teakra/teakra_c.h>
 
@@ -10,8 +14,7 @@
 
 enum { OUTPUT = 0xd380, DONE = 0x354, HISTORY = 72, SAMPLES = 128 };
 
-static int run(TeakraContext *t, const uint16_t *program, int16_t input[2][200],
-               int16_t out[2][128], uint16_t src) {
+static void boot(TeakraContext *t, const uint16_t *program) {
 	Teakra_Reset(t);
 	for (unsigned n = 0; n < 4; n++) {
 		for (unsigned i = 0; i < program[2]; i++) {
@@ -22,27 +25,40 @@ static int run(TeakraContext *t, const uint16_t *program, int16_t input[2][200],
 		}
 		program += 3 + program[2];
 	}
+	Teakra_DataWrite(t, DONE, 0, true);
+}
+
+static int command(TeakraContext *t, unsigned op) {
+	Teakra_DataWrite(t, DONE, op, true);
+	int step = op == 2 ? 1000 : 10;
+	for (int i = step; i <= (op == 2 ? 5000000 : 20000); i += step) {
+		Teakra_Run(t, step);
+		if (!Teakra_DataRead(t, DONE, true))
+			return i;
+	}
+	return -1;
+}
+
+static int run(TeakraContext *t, int16_t input[2][200], int16_t out[2][128],
+               uint16_t first, uint16_t second) {
 	for (unsigned c = 0; c < 2; c++) {
 		uint16_t base = OUTPUT + 128 * c, tail = 0xf4a0 + HISTORY * c;
-		uint16_t params[] = {src + c, base + 72, tail, base, base,
-		                     src + c + 128, base + 136, base + 128, tail, base + 64};
+		uint16_t params[] = {first + c, base + 72, tail, base, base,
+		                     second + c, base + 136, base + 128, tail, base + 64};
 		for (unsigned i = 0; i < 10; i++)
 			Teakra_DataWrite(t, 0x340 + c * 10 + i, params[i], true);
+		if (!input)
+			continue;
 		for (unsigned i = 0; i < HISTORY; i++)
 			Teakra_DataWrite(t, tail + i, input[c][i], true);
-		for (unsigned i = 0; i < SAMPLES; i++)
-			Teakra_DataWrite(t, src + 2 * i + c, input[c][HISTORY + i], true);
+		for (unsigned i = 0; i < SAMPLES; i++) {
+			unsigned address = (i < 64 ? first : second) + 2 * (i % 64) + c;
+			Teakra_DataWrite(t, address, input[c][HISTORY + i], true);
+		}
 	}
-	Teakra_DataWrite(t, DONE, 0, true);
-	int steps = 0;
-	while (!Teakra_DataRead(t, DONE, true) && steps < 20000) {
-		Teakra_Run(t, 10);
-		steps += 10;
-	}
-	if (steps >= 20000)
-		return -1;
+	int steps = command(t, 1);
 	for (unsigned c = 0; c < 2; c++) {
-		for (unsigned i = 0; i < HISTORY; i++)
+		for (unsigned i = 0; input && i < HISTORY; i++)
 			if ((int16_t)Teakra_DataRead(t, 0xf4a0 + HISTORY * c + i, true) != input[c][SAMPLES + i])
 				return -1;
 		for (unsigned i = 0; i < SAMPLES; i++)
@@ -92,10 +108,19 @@ static int compare(TeakraContext *t, const uint16_t *program) {
 				interleaved[i * 2 + c] = src[i];
 			analyze(history + c, &f, src, 1, expected[c]);
 		}
-		/* Exercise the actual overlapping staging layout and a resident
-		 * interleaved granule at the MP3/AAC synthesis job address. */
-		for (unsigned layout = 0; layout < 2; layout++) {
-			int steps = run(t, program, pcm, bands, layout ? 0x6820 : 0xd458);
+		/* The speaker FIFO is idle during Bluetooth output. Model holding
+		 * the last 64 stereo pairs of a 576-pair MP3 granule in FIFO_B
+		 * while the following granule overwrites JOB (dsp/mp3/layout.inc).
+		 * Also cover every frame offset in a 1024-pair AAC job. */
+		enum { JOB = 0x6820, FIFO_B = 0x7140, STAGING = 0xd458 };
+		unsigned mp3 = frame * SAMPLES % 576, aac = frame * SAMPLES % 1024;
+		uint16_t sources[][2] = {
+		        {STAGING, STAGING + 128},
+		        {JOB + 2 * aac, JOB + 2 * aac + 128},
+		        {mp3 == 512 ? FIFO_B : JOB + 2 * mp3, JOB + 2 * ((mp3 + 64) % 576)}};
+		for (unsigned layout = 0; layout < sizeof(sources) / sizeof(sources[0]); layout++) {
+			boot(t, program);
+			int steps = run(t, pcm, bands, sources[layout][0], sources[layout][1]);
 			if (steps < 0 || memcmp(expected, bands, sizeof(expected))) {
 				fprintf(stderr, "frame %u source %u differs or timed out\n", frame, layout);
 				return 1;
@@ -124,6 +149,121 @@ static int compare(TeakraContext *t, const uint16_t *program) {
 	return 0;
 }
 
+static void load_records(TeakraContext *t, const struct fw89_dsp_record *r, unsigned count) {
+	for (; count; count--, r++)
+		for (unsigned i = 0; i < r->words; i++) {
+			if (r->kind)
+				Teakra_DataWrite(t, r->address + i, r->data[i], true);
+			else
+				Teakra_ProgramWrite(t, r->address + i, r->data[i]);
+		}
+}
+
+/* Real synthesis and analysis in a single DSP instance. Only the reference
+ * encoder consumes host PCM. Neither JOB nor the saved tail is read back. */
+static int chain(TeakraContext *t, const uint16_t *program, FILE *aac) {
+	static struct mp3_synth mp3_model;
+	static struct aac_synth aac_model;
+	static uint16_t job[MP3_JOB_MAX_WORDS + AAC_JOB_MAX_WORDS];
+	int16_t pcm[2 * (AAC_SYNTH_SAMPLES + 64)] = {0};
+	const struct sbc_frame f = {.freq = SBC_FREQ_44K1, .mode = SBC_MODE_JOINT_STEREO,
+	        .nblocks = 16, .nsubbands = 8, .bitpool = 47, .bam = SBC_BAM_LOUDNESS};
+	struct bt_sbc encoder = {0};
+	sbc_t reference;
+	sbc_reset(&reference);
+	boot(t, program);
+	load_records(t, fw89_dsp_mp3_core_records, FW89_DSP_MP3_CORE_RECORDS);
+	if (aac) {
+		load_records(t, fw89_dsp_aac_synth_records, FW89_DSP_AAC_SYNTH_RECORDS);
+		load_records(t, fw89_dsp_aac_tables_records, FW89_DSP_AAC_TABLES_RECORDS);
+		aac_synth_reset(&aac_model);
+	} else {
+		load_records(t, fw89_dsp_mp3_synth_records, FW89_DSP_MP3_SYNTH_RECORDS);
+		load_records(t, fw89_dsp_mp3_tables_records, FW89_DSP_MP3_TABLES_RECORDS);
+		mp3_synth_reset(&mp3_model);
+	}
+	for (unsigned i = 0; i < 144; i++)
+		Teakra_DataWrite(t, 0xf4a0 + i, 0, true);
+	unsigned carry = 0, frames = 0, seed = 37;
+	bool signal[2] = {false};
+	struct sbc_estate filters[2] = {0};
+	use_dsp = true;
+	for (unsigned j = 0; j < 12; j++) {
+		uint16_t words;
+		if (aac) {
+			do {
+				if (fread(&words, 2, 1, aac) != 1 || words > AAC_JOB_MAX_WORDS ||
+				    fread(job, 2, words, aac) != words)
+					return 1;
+			} while (!(job[AAC_JOB_FLAGS] & AAC_JOB_STEREO));
+			if (!j)
+				job[AAC_JOB_FLAGS] |= AAC_JOB_RESET;
+			if (aac_synth_run(&aac_model, job, words, pcm) < 0)
+				return 1;
+		} else {
+			memset(job, 0, MP3_JOB_HEADER * sizeof(*job));
+			job[MP3_JOB_FLAGS] = MP3_JOB_STEREO | (j ? 0 : MP3_JOB_RESET);
+			words = MP3_JOB_HEADER;
+			for (unsigned c = 0; c < 2; c++) {
+				job[MP3_JOB_COUNT0 + c] = 256;
+				for (unsigned i = 0; i < 256; i++) {
+					seed = seed * 1664525u + 1013904223u;
+					int32_t v = (int32_t)seed >> 12;
+					job[words++] = v;
+					job[words++] = (uint32_t)v >> 16;
+				}
+			}
+			if (mp3_synth_run(&mp3_model, job, words, pcm + 2 * carry) < 0)
+				return 1;
+		}
+		const uint16_t base = FW89_DSP_MP3_CORE_JOB;
+		for (unsigned i = 0; i < words; i++)
+			Teakra_DataWrite(t, base + i, job[i], true);
+		Teakra_DataWrite(t, FW89_DSP_MP3_CORE_PENDING, FW89_DSP_MP3_CORE_MAGIC, true);
+		if (command(t, 2) < 0 || Teakra_DataRead(t, FW89_DSP_MP3_CORE_PENDING, true))
+			return 1;
+		unsigned pairs = carry + (aac ? AAC_SYNTH_SAMPLES : MP3_SYNTH_SAMPLES);
+		for (unsigned i = 0; i + SAMPLES <= pairs; i += SAMPLES) {
+			uint16_t first = i < carry ? FW89_DSP_MP3_CORE_FIFO_B : base + 2 * (i - carry);
+			uint16_t second = base + 2 * (i + 64 - carry);
+			uint8_t want[256], actual[256];
+			unsigned bytes = sbc_get_frame_size(&f);
+			if (run(t, NULL, bands, first, second) < 0)
+				return 1;
+			for (unsigned c = 0; c < 2; c++) {
+				int16_t expected[SAMPLES];
+				analyze(filters + c, &f, pcm + 2 * i + c, 2, expected);
+				if (memcmp(expected, bands[c], sizeof(expected))) {
+					fprintf(stderr, "%s job %u frame %u channel %u subbands differ\n",
+					        aac ? "AAC" : "MP3", j, frames, c);
+					return 1;
+				}
+				for (unsigned k = 0; k < SAMPLES; k++)
+					signal[c] |= expected[k] != 0;
+			}
+			if (sbc_encode(&reference, pcm + 2 * i, 2, pcm + 2 * i + 1, 2, &f, want, bytes) ||
+			    bt_sbc_encode(&encoder, pcm + 2 * i, &f, actual, bytes) ||
+			    memcmp(want, actual, bytes)) {
+				fprintf(stderr, "%s job %u frame %u differs\n", aac ? "AAC" : "MP3", j, frames);
+				return 1;
+			}
+			frames++;
+		}
+		carry = pairs % SAMPLES;
+		if (carry) {
+			if (command(t, 3) < 0)
+				return 1;
+			memmove(pcm, pcm + 2 * (pairs - carry), 2 * carry * sizeof(*pcm));
+		}
+	}
+	if (!signal[0] || !signal[1] || carry || frames != (aac ? 96u : 54u)) {
+		fprintf(stderr, "Missing channel or incomplete SBC output\n");
+		return 1;
+	}
+	printf("PASS %s synthesis to %u SBC frames without PCM readback\n", aac ? "AAC" : "MP3", frames);
+	return 0;
+}
+
 int main(int argc, char **argv) {
 	uint16_t program[1024];
 	FILE *file = argc == 2 ? fopen(argv[1], "rb") : NULL;
@@ -141,6 +281,13 @@ int main(int argc, char **argv) {
 		return 2;
 	TeakraContext *t = Teakra_Create();
 	int rc = compare(t, program);
+	if (!rc)
+		rc = chain(t, program, NULL);
+	FILE *jobs = fopen(AAC_FIXTURE, "rb");
+	if (!rc)
+		rc = jobs ? chain(t, program, jobs) : 2;
+	if (jobs)
+		fclose(jobs);
 	Teakra_Destroy(t);
 	return rc;
 }

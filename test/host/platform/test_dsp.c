@@ -664,6 +664,14 @@ static void test_hang_latches(void) {
 	CHECK_INT(stats.busy, 1);
 	CHECK_INT(stats.fallback, 1);
 	CHECK_INT(stats.reused, 1); /* The first job after fallback must reseed. */
+	dsp_xram_claim();
+	dsp_xram_release();
+	CHECK(dsp_sbc_analyze(pcm, pcm + 256, bands, &cookie));
+	dsp_sbc_get_stats(&stats);
+	CHECK_INT(stats.reused, 1); /* Owner cookie cannot survive a radio claim. */
+	CHECK(dsp_sbc_analyze(pcm, pcm + 256, bands, &cookie));
+	dsp_sbc_get_stats(&stats);
+	CHECK_INT(stats.reused, 2);
 	CHECK_INT(dsp_fir_upsample(taps, 2, in, 4, out, 1), 4);
 	fake.answers = false;
 	CHECK_INT(dsp_fir_upsample(taps, 2, in, 4, out, 1), 0); /* FIR disabled after -110 */
@@ -678,6 +686,8 @@ static void test_hang_latches(void) {
 	CHECK_INT(dsp_command(DSP_PIPE_CONFIG, 33, read_word, 3), 0);
 	CHECK_INT(dsp_fir_upsample(taps, 2, in, 4, out, 1), 4);
 	CHECK(dsp_sbc_analyze(pcm, pcm + 256, bands, &cookie));
+	dsp_sbc_get_stats(&stats);
+	CHECK_INT(stats.reused, 2);
 	CHECK(dsp_flac_available() == flac);
 }
 

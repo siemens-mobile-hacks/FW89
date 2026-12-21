@@ -147,7 +147,16 @@ filter state from the history. The Teakra test compares subbands and
 complete frames across those transitions. The disconnect log counts
 frames by processor.
 
-Remaining work for a direct path:
+The `dsp.sbc_teakra` test also runs synthesis and SBC analysis together
+on one DSP instance. It compares each subband and every encoded byte
+against a separate ARM reference. Twelve stereo MP3 granules produce
+54 SBC frames. The extra 64 sample pairs from each odd granule go to
+the idle speaker FIFO at D:7140 before the next job replaces D:6820.
+Twelve stereo AAC jobs from the fixture produce 96 frames. The test
+uses unity gain, no trims and no radio preemption. It returns subbands
+for packing on ARM. It does not measure handset CPU use.
+
+Remaining work for a direct firmware path:
 
 1. Measure execution time including transfers on the phone.
 2. Fit SBC alongside the active synthesis overlay, preserving decoder history

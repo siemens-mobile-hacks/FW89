@@ -358,6 +358,12 @@ if(EXISTS "${_teakra}/cmake/src/libteakra.a" AND EXISTS "${_teakra}/src/src/teak
 	enable_language(CXX)
 	set(_sbc "${FW89_ROOT}/third_party/libsbc")
 	add_executable(test_sbc_teakra test_sbc_teakra.c "${_sbc}/src/bits.c" "${_teakra}/src/src/teakra_c.cpp")
+	target_sources(test_sbc_teakra PRIVATE
+		"${FW89_ROOT}/services/audiod/decoder/src/mp3_synth.c"
+		"${FW89_ROOT}/services/audiod/decoder/src/aac_synth.c")
+	target_include_directories(test_sbc_teakra PRIVATE "${FW89_ROOT}/platform/dsp"
+		"${FW89_ROOT}/services/audiod/decoder/include" "${FW89_ROOT}/services/audiod/decoder/src")
+	target_compile_definitions(test_sbc_teakra PRIVATE AAC_FIXTURE="${CMAKE_CURRENT_SOURCE_DIR}/aac-jobs.dump")
 	set_target_properties(test_sbc_teakra PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON
 		CXX_STANDARD 17 LINKER_LANGUAGE CXX)
 	target_include_directories(test_sbc_teakra PRIVATE "${FW89_ROOT}/services/bluetooth/src"
