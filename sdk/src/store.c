@@ -1146,22 +1146,27 @@ static uint32_t rd32(const uint8_t *p) {
 static int zip_entry(const uint8_t *z, size_t zlen, uint32_t *cd, char *name, size_t nlen,
         const uint8_t **data, uint32_t *size, uint8_t **free_me) {
 	*free_me = NULL;
-	if (*cd + 46 > zlen || rd32(z + *cd) != 0x02014b50)
+	if (*cd > zlen || zlen - *cd < 46 || rd32(z + *cd) != 0x02014b50)
 		return -EINVAL;
 	const uint8_t *e = z + *cd;
 	uint32_t method = rd16(e + 10), csize = rd32(e + 20), usize = rd32(e + 24);
 	uint32_t fn = rd16(e + 28), extra = rd16(e + 30), comment = rd16(e + 32), lh = rd32(e + 42);
-	if (*cd + 46 + fn > zlen || fn >= nlen)
+	if (fn + extra + comment > zlen - *cd - 46 || fn >= nlen || memchr(e + 46, 0, fn))
 		return -EINVAL;
 	memcpy(name, e + 46, fn);
 	name[fn] = 0;
 	*cd += 46 + fn + extra + comment;
-	if (lh + 30 > zlen || rd32(z + lh) != 0x04034b50)
+	if (lh > zlen || zlen - lh < 30 || rd32(z + lh) != 0x04034b50)
 		return -EINVAL;
-	uint32_t at = lh + 30 + rd16(z + lh + 26) + rd16(z + lh + 28);
+	uint32_t header = 30 + rd16(z + lh + 26) + rd16(z + lh + 28);
+	if (header > zlen - lh)
+		return -EINVAL;
+	uint32_t at = lh + header;
 	if (at > zlen || csize > zlen - at || usize > PKG_MAX)
 		return -EINVAL;
 	if (method == 0) {
+		if (csize != usize)
+			return -EINVAL;
 		*data = z + at;
 		*size = csize;
 		return 0;
@@ -1172,8 +1177,11 @@ static int zip_entry(const uint8_t *z, size_t zlen, uint32_t *cd, char *name, si
 	if (!*free_me)
 		return -ENOMEM;
 	long got = fw89_inflate(*free_me, usize, z + at, csize);
-	if (got != (long)usize)
+	if (got != (long)usize) {
+		free(*free_me);
+		*free_me = NULL;
 		return got < 0 ? (int)got : -EINVAL;
+	}
 	*data = *free_me;
 	*size = usize;
 	return 0;
@@ -1217,7 +1225,8 @@ static int install_pkg(const char *path, char *why, size_t len) {
 		const uint8_t *data;
 		uint32_t size;
 		uint8_t *mem;
-		if (zip_entry(z, zlen, &at, name, sizeof(name), &data, &size, &mem))
+		ret = zip_entry(z, zlen, &at, name, sizeof(name), &data, &size, &mem);
+		if (ret)
 			break;
 		if (!strcmp(name, "manifest")) {
 			for (uint32_t k = 0; k + 5 < size; k++)
@@ -1334,7 +1343,7 @@ static bool pkg_file_title(int fd, char *out, size_t len) {
 		return false;
 	uint32_t size = rd32((uint8_t *)buf + 18), nl = rd16((uint8_t *)buf + 26),
 	         xl = rd16((uint8_t *)buf + 28), at = 30 + nl + xl;
-	if (nl != 8 || memcmp(buf + 30, "manifest", 8) || at + size > (uint32_t)n)
+	if (nl != 8 || at > (uint32_t)n || size > (uint32_t)n - at || memcmp(buf + 30, "manifest", 8))
 		return false;
 	/* Lines become records. */
 	char *mf = buf + at;
@@ -1512,10 +1521,12 @@ static void close_install_names(const char *path) {
 				break;
 			}
 		uint32_t at = eocd ? rd32(f + eocd + 16) : 0, count = eocd ? rd16(f + eocd + 10) : 0;
-		for (uint32_t k = 0; k < count && at + 46 <= len; k++) {
+		for (uint32_t k = 0; k < count && at <= len && len - at >= 46; k++) {
 			uint32_t nl = rd16(f + at + 28), skip = 46 + nl + rd16(f + at + 30) + rd16(f + at + 32);
+			if (skip > len - at)
+				break;
 			const char *nm = (const char *)f + at + 46;
-			if (at + 46 + nl <= len && nl > 4 && !memcmp(nm + nl - 4, ".elf", 4) &&
+			if (nl > 4 && !memcmp(nm + nl - 4, ".elf", 4) &&
 			        !memchr(nm, '/', nl))
 				close_add(nm, nl - 4);
 			at += skip;
