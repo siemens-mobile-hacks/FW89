@@ -669,7 +669,10 @@ def exercise(phone, sock, network, identity, reconnect, gamepad, audio, baud, re
         assert emu_ok('shot', phone.name, phone.log.parent / 'uart.png')
         keys('up', 'center')
         rates = [921600, 1500000, 1625000, 2000000, 3000000, 3250000]
-        keys(*(['down'] * rates.index(trial)))
+        if trial == 115200:
+            keys('up')
+        else:
+            keys(*(['down'] * rates.index(trial)))
         assert emu_ok('shot', phone.name, phone.log.parent / 'speed.png')
         mark = phone.size()
         keys('center')
@@ -1070,7 +1073,7 @@ def main():
     parser.add_argument('--incoming-connect', dest='incoming', action='store_const', const='connect')
     parser.add_argument('--incoming-direct', dest='incoming', action='store_const', const='direct')
     parser.add_argument('--lang', choices=['en', 'ru'], default='en')
-    parser.add_argument('--trial', type=int, choices=[1500000, 1625000, 2000000, 3000000, 3250000])
+    parser.add_argument('--trial', type=int, choices=[115200, 1500000, 1625000, 2000000, 3000000, 3250000])
     parser.add_argument('--readonly', action='store_true')
     parser.add_argument('--baud', type=int)
     parser.add_argument('--board', default='el71')

@@ -90,7 +90,7 @@ void hal_bt_dump(const char *why) {
 }
 
 /* In the IRQ or with IRQs masked. Leave the FIFO occupied when the ring
- * fills. Hardware deasserts RTS at six bytes, allowing two in flight. */
+ * fills. Deassert RTS at three bytes, leaving five slots in flight. */
 static void drain(void) {
 	if (USART_CON(USART1) & (USART_CON_OE | USART_CON_FE)) {
 		fault_con = USART_CON(USART1);
@@ -200,7 +200,7 @@ static void setup(uint32_t rate) {
 	USART_TXFCON(USART1) = USART_TXFCON_TXFEN | USART_TXFCON_TXFFLU |
 	                       (2u << USART_TXFCON_TXFITL_SHIFT);
 	USART_FCCON(USART1) = USART_FCCON_CTSEN | USART_FCCON_RTSEN |
-	                      (6u << USART_FCCON_RTS_TRIGGER_SHIFT);
+	                      (3u << USART_FCCON_RTS_TRIGGER_SHIFT);
 	GPIO_PIN(FW89_GPIO_BT_RX) = GPIO_IS_ALT0 | GPIO_PS_ALT | GPIO_DIR_IN;
 	GPIO_PIN(FW89_GPIO_BT_CTS) = GPIO_IS_ALT0 | GPIO_PS_ALT | GPIO_DIR_IN;
 	GPIO_PIN(FW89_GPIO_BT_RTS) = GPIO_OS_ALT0 | GPIO_PS_ALT | GPIO_DIR_IN;

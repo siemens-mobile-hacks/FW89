@@ -61,7 +61,7 @@ reset low, stops USART1 and restores all four pins. Startup failures after
 pin reconfiguration follow that same cleanup path.
 
 The RX interrupt drains bytes into a 1 KiB ring. If the ring fills, the
-driver masks RX interrupts and lets hardware stop the sender at six of
+driver masks RX interrupts and lets hardware stop the sender at three of
 eight FIFO slots. A subsequent read makes room and unmasks RX. A framing
 error or overrun fails the stream. The service must close and reopen on
 failure. A stuck transmit FIFO fails after 250 ms without progress.

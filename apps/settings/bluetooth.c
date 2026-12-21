@@ -221,7 +221,7 @@ static const char *const local_labels[] = {
 	"settings.bt_name", "settings.bt_address", "settings.bt_visible", "settings.bt_speed"
 };
 
-static const unsigned speeds[] = {921600, 1500000, 1625000, 2000000, 3000000, 3250000};
+static const unsigned speeds[] = {115200, 921600, 1500000, 1625000, 2000000, 3000000, 3250000};
 
 static unsigned speed_focus(unsigned baud) {
 	for (unsigned i = 0; i < sizeof(speeds) / sizeof(speeds[0]); i++)
@@ -232,10 +232,10 @@ static unsigned speed_focus(unsigned baud) {
 
 static void speed_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	const struct bt_screen *bt = fw89_screen_ctx(s);
-	static const char *const labels[] = {"921600", "1500000", "1625000", "2000000", "3000000", "3250000"};
+	static const char *const labels[] = {"115200", "921600", "1500000", "1625000", "2000000", "3000000", "3250000"};
 	r->label = labels[i];
 	r->sub = fw89_tr(bt->trial == speeds[i] ? "settings.bt_testing" :
-	                 i ? "settings.bt_session" : "settings.bt_recommended");
+	                 speeds[i] == 921600 ? "settings.bt_recommended" : "settings.bt_session");
 	r->tail = FW89_TAIL_RADIO;
 	r->on = bt->baud == speeds[i];
 	if (bt->trial)

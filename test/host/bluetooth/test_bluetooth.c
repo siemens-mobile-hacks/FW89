@@ -20,6 +20,7 @@
 static const char *model = "s66";
 static atomic_int mode, closed, incoming, key_replies, pin_rejections;
 static atomic_bool refuse_name;
+static atomic_bool rx_fault;
 static atomic_bool disconnect_on_name;
 static atomic_bool incoming_during_probe;
 static uint8_t buf[4096];
@@ -108,7 +109,7 @@ void platform_bt_wait(size_t count, unsigned ms) {
 }
 
 int platform_bt_open(void) {
-	baud = 115200;
+	baud = requested_baud = 115200;
 	at = end = 0;
 	scanned = false;
 	return 0;
@@ -378,6 +379,8 @@ int platform_bt_write(const uint8_t *data, size_t size) {
 
 int platform_bt_read(uint8_t *out, size_t size) {
 	assert(size);
+	if (atomic_exchange(&rx_fault, false))
+		return -EIO;
 	if (at == end) {
 		at = end = 0;
 		if (atomic_exchange(&incoming, 0)) {
@@ -1006,7 +1009,22 @@ int main(void) {
 	assert(!fw89_bluetooth_speed(1625000));
 	wait_for(FW89_BT_READY);
 	assert(fw89_bluetooth_speed(0) == 1625000);
+	for (int rate = 921600; rate >= 115200; rate /= 8) {
+		rx_fault = true;
+		for (int i = 0; i < 300 && fw89_bluetooth_speed(0) != rate; i++)
+			nanosleep(&(struct timespec){.tv_nsec = 5000000L}, NULL);
+		assert(fw89_bluetooth_speed(0) == rate);
+	}
 	assert(fw89_bluetooth_bond(peer, false) == 1);
+	rx_fault = true;
+	assert(wait_for(FW89_BT_ERROR).error == -EIO);
+	assert(!fw89_bluetooth_enable(false));
+	wait_for(FW89_BT_OFF);
+	assert(!fw89_bluetooth_enable(true));
+	wait_for(FW89_BT_READY);
+	assert(!fw89_bluetooth_speed(115200));
+	wait_for(FW89_BT_READY);
+	assert(fw89_bluetooth_speed(0) == 115200);
 	bluetooth_shutdown();
 	assert(!fw89_bluetooth_speed(0));
 	bluetooth_restore();

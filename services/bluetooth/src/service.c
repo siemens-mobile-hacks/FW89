@@ -1298,6 +1298,26 @@ static void *worker(void *arg) {
 				break;
 			}
 		}
+		/* A latched UART error survives link teardown. Start a fresh H4
+		 * stream at a lower rate, never replaying the failed operation. */
+		if (rc == -EIO && !benchmark_baud) {
+			pthread_mutex_lock(&lock);
+			unsigned retry = 0;
+			if (idle() && active_baud > RESET_BAUD) {
+				retry = active_baud > DEFAULT_BAUD ? DEFAULT_BAUD : RESET_BAUD;
+				snapshot.state = BT_STARTING;
+				active_baud = 0;
+			}
+			pthread_mutex_unlock(&lock);
+			if (retry) {
+				platform_bt_dump("uart-recovery");
+				printf("bluetooth: reset after I/O error, retry at %u\n", retry);
+				platform_bt_close();
+				gamepad = false;
+				rc = open_transport(retry, false);
+				continue;
+			}
+		}
 		if (rc || state() == BT_STOPPING)
 			break;
 		pthread_mutex_lock(&lock);
@@ -1445,7 +1465,7 @@ int bluetooth_enable(bool on) {
 }
 
 int bluetooth_speed(unsigned baud) {
-	if (baud && (baud < DEFAULT_BAUD || baud > 3250000))
+	if (baud && baud != RESET_BAUD && (baud < DEFAULT_BAUD || baud > 3250000))
 		return -ERANGE;
 	pthread_mutex_lock(&lock);
 	int rc = 0;
