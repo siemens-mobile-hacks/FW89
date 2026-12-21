@@ -252,3 +252,14 @@ test('outputs cannot replace secondary backups or each other', () => {
 	assert.match(r.stderr, /must be different files/);
 	assert.equal(fileHash(other), baseHash);
 });
+
+test('inspect rejects truncated fullflashes before reading the slot', () => {
+	const path = join(tmpDir(), 'short.bin');
+	for (const length of [0, 0x80037, 0x800ff]) {
+		writeFileSync(path, Buffer.alloc(length));
+		const r = runTool(['inspect', path]);
+		assert.notEqual(r.status, 0);
+		assert.match(r.stderr, /not a fullflash/);
+		assert.doesNotMatch(r.stderr, /RangeError|DataView/);
+	}
+});
