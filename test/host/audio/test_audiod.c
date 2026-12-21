@@ -26,6 +26,7 @@
 #include "cache.h"
 #include "fakeout.h"
 #include "player.h"
+#include "mp4.h"
 #include "settings/settings.h"
 #include "tags/tags.h"
 
@@ -1753,7 +1754,27 @@ static void test_capture(void) {
 	audiod_capture_unref(c);
 }
 
+static void test_mp4_seek(void) {
+	/* One sample per chunk. Looking past entry 15 replaces the first 16 entries. */
+	uint8_t data[512] = {0};
+	for (unsigned i = 0; i < 32; i++) {
+		data[12 * i + 3] = (uint8_t)(i + 1);
+		data[12 * i + 7] = 1;
+		data[384 + 4 * i + 3] = (uint8_t)(i + 10);
+	}
+	struct dec_mem_reader mr;
+	dec_reader_mem(&mr, data, sizeof(data));
+	struct mp4_track t = {.samples = 32, .fixed_size = 1,
+	        .stsc = {.n = 32, .esize = 12}, .stco = {.n = 32, .esize = 4, .off = 384}};
+	struct mp4_cursor c;
+	for (unsigned i = 0; i < 32; i++) {
+		CHECK(mp4_seek_sample(&mr.r, &t, &c, i));
+		CHECK(c.chunk == i && c.off == i + 10);
+	}
+}
+
 int main(int argc, char **argv) {
+	test_mp4_seek();
 	char prefix[32];
 
 	if (argc < 2) {
