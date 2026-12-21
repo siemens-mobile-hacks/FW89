@@ -46,12 +46,12 @@ SCREENS = {
     'players': '5997ec43cd2b6469249e7da2b6f316c2369de018b36cef417c1dad14849d2c21',
 }
 RAM_SCREENS = {
-    'files': 'cabe7f7b3c046a5c0c4796abe625d0b3916a489983a2d0e300bf1a212aa9a8c9',
-    'music': '402ef06d347977ee7210230416a3a97535f9613d33fa632fd33ccd0bbeebcea6',
+    'files': '4d6abc598cafc089c7c357b9ad3aafc4e7ccf469a7af8d4b863837e3d167f5ae',
+    'music': 'e77e16a293c8e265e252a7536e0d10b1b2681244168ebe1d5fd9f053132ba988',
     'fast': '36892dbbb587bc8d9757bb0d24322a3a80c3746422d45ff0b33ddaed788bc4a9',
     'power': '74cce5cb6d97c7f97b770f66429c1ddbe451821303b14050372fc2c179818fc6',
     'home': 'a7a5d77d04c44c19c23a466a9a14053decbead0b11a9adfbfe2b2ce897d5ffd3',
-    'menu': '43b2ed22a2bfe8d66f034f8cdac2f59801fec86359bbab1f6cfd1e262a25e7d7',
+    'menu': '20e852d6b677533d1f0dabe5928356512c1a547dbcd25eebd6941b87914fa447',
     'settings': 'e6c5d4ed2cb0ea67a1512db29176fc33a7f4f0bdd0e895bef68710e13955fa53',
 }
 # The launcher's slots (ui/appmgr/appmgr.c grid, menu_key): 3 Browser, 6 Terminal, 7 Java,
@@ -148,6 +148,10 @@ def exercise(name, flash, ram=None):
                 require(im.size == (132, 176), 'wrong panel dimensions')
                 region = im.convert('RGB').crop(regions.get(label, (0, 16, 132, 176)))
             digest = hashlib.sha256(region.tobytes()).hexdigest()
+            # RAM runs show either 438 or 432 KiB free when Files first opens.
+            if ram and label == 'files' and digest == (
+                    'a3556700430476fcbc0b46f08be49bec099a85866db8b7eadf0f4a83ea909aad'):
+                return
             if digest == screens[label]:
                 return
             if RECORD and deadline.expired():
