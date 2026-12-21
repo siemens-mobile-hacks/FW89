@@ -293,7 +293,7 @@ static void remember(bool connected) {
 		saved = b;
 }
 
-static bool searched, stop_search;
+static bool searched, stop_search, continuous;
 
 bool bt_link_cancelled(void) {
 	pthread_mutex_lock(&lock);
@@ -447,8 +447,46 @@ static void select_incoming(const struct bond *b, unsigned mode) {
 		puts("bluetooth: cannot save selected mode");
 }
 
+/* A user rejection applies to one address, including unpaired hosts.
+ * A deliberate connection from Settings clears only that address. */
+static struct {
+	uint8_t addr[6];
+	uint32_t until;
+} quiet[MAX_BONDS];
+
+static bool muted(const uint8_t *remote, bool clear) {
+	uint32_t t = now();
+	for (unsigned i = 0; i < MAX_BONDS; i++)
+		if (!memcmp(quiet[i].addr, remote, 6)) {
+			if (!clear && (int32_t)(quiet[i].until - t) > 0)
+				return true;
+			memset(&quiet[i], 0, sizeof(quiet[i]));
+		}
+	return false;
+}
+
+static void silence_peer(const uint8_t *remote) {
+	uint32_t t = now();
+	unsigned slot = 0;
+	for (unsigned i = 0; i < MAX_BONDS; i++) {
+		if (!memcmp(quiet[i].addr, remote, 6)) {
+			slot = i;
+			break;
+		}
+		if (!quiet[i].until || (int32_t)(quiet[i].until - t) <= 0 ||
+		    (int32_t)(quiet[i].until - quiet[slot].until) < 0)
+			slot = i;
+	}
+	memcpy(quiet[slot].addr, remote, 6);
+	quiet[slot].until = t + 300000u;
+}
+
 static bool accept_peer(const uint8_t *remote, bool search) {
 	pthread_mutex_lock(&lock);
+	if (muted(remote, false)) {
+		pthread_mutex_unlock(&lock);
+		return false;
+	}
 	bool accept = snapshot.state == BT_READY && snapshot.link == BT_LISTENING &&
 	              (int32_t)(listen_until - now()) > 0 && !memcmp(remote, request.remote, 6);
 	if (idle() || (search && snapshot.state == BT_SCANNING && !next_service.pending)) {
@@ -560,6 +598,7 @@ int bluetooth_answer(unsigned id, unsigned mode, const char *pin) {
 	if (!id || id != offer_id || !prompt_allowed())
 		rc = -ENOENT;
 	else if (!pin) {
+		silence_peer(request.remote);
 		clear_offer();
 		snapshot.link = BT_DISCONNECTING;
 	} else if ((!pin_request && mode != BT_PAIR_ONLY && (mode < BT_BROWSE || mode > BT_AUDIO)) ||
@@ -945,7 +984,10 @@ static void found(struct peer *peers, const struct packet *p) {
 		unsigned j = 0;
 		while (j < device_count && memcmp(detected[j], r, 6))
 			j++;
-		if (j >= seen && seen < BT_DEVICES) {
+		if (j < seen) {
+			peers[j].repetition = r[6];
+			memcpy(peers[j].clock, r + (p->event == RESULT ? 12 : 11), 2);
+		} else if (seen < BT_DEVICES) {
 			/* Keep the current inquiry first, then earlier results in
 			 * recency order. Evict only the oldest when full. */
 			struct bt_device saved_device = {0};
@@ -1015,13 +1057,12 @@ static int resolve(const struct peer *peer, uint32_t until) {
 	return rc;
 }
 
-static int discover(void) {
+static int inquiry(struct peer *peers, unsigned *cursor) {
 	/* Repeat searches get twice as many 1.28 s inquiry periods. */
 	uint8_t periods = searched ? 16 : 8;
 	searched = true;
 	const uint8_t giac[] = {0x33, 0x8b, 0x9e, periods, 0};
 	struct packet p;
-	struct peer peers[BT_DEVICES];
 	int rc = command(INQUIRY, giac, sizeof(giac), &p);
 	uint32_t deadline = now() + periods * 1280u + 4000;
 	while (!rc) {
@@ -1041,13 +1082,16 @@ static int discover(void) {
 			printf("bluetooth: inquiry found %u\n", count);
 			/* A missing peer must not tie up Settings for minutes. */
 			uint32_t until = now() + 10000;
-			for (unsigned i = 0; i < count && (int32_t)(until - now()) > 0; i++) {
+			for (unsigned n = 0; n < count && (int32_t)(until - now()) > 0; n++) {
+				unsigned i = *cursor;
+				*cursor = (i + 1) % count;
 				pthread_mutex_lock(&lock);
 				bool stop = stop_search || snapshot.state != BT_SCANNING;
+				bool named = devices[i].name[0];
 				pthread_mutex_unlock(&lock);
 				if (stop)
 					break;
-				if (devices[i].name[0])
+				if (named)
 					continue;
 				rc = resolve(peers + i, until);
 				if (rc)
@@ -1057,6 +1101,19 @@ static int discover(void) {
 		}
 	}
 	return rc;
+}
+
+static int discover(void) {
+	struct peer peers[BT_DEVICES];
+	unsigned cursor = 0;
+	for (;;) {
+		int rc = inquiry(peers, &cursor);
+		pthread_mutex_lock(&lock);
+		bool again = continuous && !stop_search && snapshot.state == BT_SCANNING;
+		pthread_mutex_unlock(&lock);
+		if (rc || !again)
+			return rc;
+	}
 }
 
 /* Only the H4 worker changes the advertised class. Keep receiving pages
@@ -1490,7 +1547,7 @@ int bluetooth_benchmark(unsigned baud) {
 	return enable(true, false, baud, false);
 }
 
-int bluetooth_discover(void) {
+static int begin_search(bool repeat) {
 	if (!bluetooth_supported())
 		return -ENOTSUP;
 	pthread_mutex_lock(&lock);
@@ -1503,11 +1560,20 @@ int bluetooth_discover(void) {
 		snapshot.link_error = 0;
 		snapshot.peer[0] = 0;
 		seen = device_count = 0;
+		continuous = repeat;
 		stop_search = false;
 		snapshot.state = BT_SCANNING;
 	}
 	pthread_mutex_unlock(&lock);
 	return err;
+}
+
+int bluetooth_discover(void) {
+	return begin_search(false);
+}
+
+int bluetooth_search(void) {
+	return begin_search(true);
 }
 
 int bluetooth_stop_search(void) {
@@ -1550,6 +1616,7 @@ unsigned bluetooth_bonds(char *out, unsigned capacity) {
 /* Caller holds lock. Never overwrite a request in use by bt_link_run. */
 static void start_next(const char *pin) {
 	unsigned mode = next_service.mode;
+	muted(next_service.remote, true);
 	struct bond *b = find_bond(next_service.remote, false);
 	advance_session();
 	memcpy(request.remote, next_service.remote, sizeof(request.remote));
@@ -1806,6 +1873,8 @@ int bluetooth_disconnect(void) {
 	if (!bluetooth_supported())
 		return -ENOTSUP;
 	pthread_mutex_lock(&lock);
+	if (snapshot.link != BT_DISCONNECTED && snapshot.link != BT_LINK_ERROR)
+		silence_peer(request.remote);
 	struct bond *b = find_bond(request.remote, false);
 	if (b)
 		paused[b - bonds] = true;

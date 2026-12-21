@@ -34,6 +34,8 @@ def check_screen(phone, state, label=None):
             assert phone.wait(re.compile(rb'bluetooth: inquiry found 1'), 0, 45)
         if state != 'page':
             radio = 'off' if state == 'off' else 'ready'
+            if state == 'found' and not label:
+                radio = 'scanning'
             link = {'rejected': 'error', 'connected': 'connected'}.get(state, 'disconnected')
             target = f'bt: state {radio} error 0 link {link} '.encode()
             deadline = emu.PhoneDeadline(phone.name, 45)

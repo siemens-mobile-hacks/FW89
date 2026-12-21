@@ -21,6 +21,7 @@ static const char *model = "s66";
 static atomic_int mode, closed, incoming, key_replies, pin_rejections;
 static atomic_bool refuse_name;
 static atomic_bool rx_fault;
+static atomic_int denied, rounds;
 static atomic_bool disconnect_on_name;
 static atomic_bool incoming_during_probe;
 static uint8_t buf[4096];
@@ -323,6 +324,11 @@ int platform_bt_write(const uint8_t *data, size_t size) {
 		scan_enable = data[4];
 		event(14, done, 4);
 		break;
+	case 0x040a:
+		assert(size == 11 && data[10] == 0x0f);
+		denied++;
+		event(15, status, sizeof(status));
+		break;
 	case 0x0401: {
 		assert(data[7] == (scanned ? 16 : 8) && !data[8]);
 		scanned = true;
@@ -330,6 +336,13 @@ int platform_bt_write(const uint8_t *data, size_t size) {
 		if (mode == 1)
 			break;
 		uint8_t result[15] = {1, 10, 20, 30, 40, 50, 60, 1};
+		if (rounds) {
+			int round = rounds++;
+			if (round >= 3)
+				break;
+			refuse_name = round == 1;
+			result[1] = round == 1 ? 10 : 12;
+		}
 		if (mode == MANY_DEVICES) {
 			for (int i = 11; i < 44; i++) {
 				result[1] = i;
@@ -508,6 +521,14 @@ static unsigned wait_offer(bool saved) {
 	}
 	assert(0);
 	return 0;
+}
+
+static void expect_denied(void) {
+	int before = denied;
+	incoming = 1;
+	for (int i = 0; i < 100 && denied == before; i++)
+		nanosleep(&(struct timespec){.tv_nsec = 10000000}, NULL);
+	assert(denied == before + 1);
 }
 
 static unsigned offer(bool saved) {
@@ -823,11 +844,16 @@ int main(void) {
 	assert(!wait_for(FW89_BT_READY).count);
 	assert(!fw89_bluetooth_bonds(saved, sizeof(saved)));
 	key_replies = 0;
+	elapsed += 301;
 	unsigned first_id = offer(false);
 	assert(bluetooth_answer(first_id, BT_JOIN, "0123") == -EINVAL);
 	assert(!bluetooth_needs_pin(first_id));
 	assert(!bluetooth_answer(first_id, 0, NULL));
 	wait_link(FW89_BT_DISCONNECTED);
+	expect_denied();
+	elapsed += 299;
+	expect_denied();
+	elapsed += 2;
 	unsigned id = offer(false);
 	assert(bluetooth_answer(first_id, BT_WRITE, "0123") == -ENOENT);
 	assert(!key_replies);
@@ -876,6 +902,8 @@ int main(void) {
 	wait_link(FW89_BT_DISCONNECTED);
 	assert(pin_rejections == 1 && !fw89_bluetooth_bond(peer, false));
 	assert(key_replies == 3);
+	expect_denied();
+	elapsed += 301;
 	/* A failed name request must leave pairing intact. Retry on a saved link. */
 	refuse_name = true;
 	id = offer(false);
@@ -901,6 +929,8 @@ int main(void) {
 	assert(!fw89_bluetooth_disconnect());
 	wait_link(FW89_BT_DISCONNECTED);
 	mode = LOST_KEY;
+	expect_denied();
+	elapsed += 301;
 	incoming = 1;
 	assert(wait_link(FW89_BT_LINK_ERROR).link_error == -EACCES);
 	assert(pin_rejections == 2 && key_replies == 5);
@@ -912,6 +942,16 @@ int main(void) {
 	assert(!strcmp(list[0].address, "3C:32:28:1E:14:0B"));
 	assert(!list[0].name[0] && !strcmp(list[1].name, "PC2") && !strcmp(list[2].name, "test"));
 	mode = 0;
+	rounds = 1;
+	assert(!fw89_bluetooth_search());
+	for (int i = 0; i < 100 && rounds < 4; i++)
+		nanosleep(&(struct timespec){.tv_nsec = 10000000}, NULL);
+	assert(rounds == 4 && fw89_bluetooth_devices(list, FW89_BT_DEVICES) == 2);
+	assert(!strcmp(list[0].address, peer) && !strcmp(list[0].name, "test"));
+	assert(!strcmp(list[1].address, "3C:32:28:1E:14:0C") && !strcmp(list[1].name, "test"));
+	assert(!fw89_bluetooth_stop_search());
+	wait_for(FW89_BT_READY);
+	rounds = 0;
 	assert(!fw89_bluetooth_discover());
 	wait_for(FW89_BT_READY);
 	assert(fw89_bluetooth_devices(list, FW89_BT_DEVICES) == 1);
@@ -951,12 +991,15 @@ int main(void) {
 	bluetooth_restore();
 	wait_for(FW89_BT_READY);
 	assert(fw89_bluetooth_mode(peer, -1) == BT_WRITE);
+	elapsed += 301;
 	incoming = 1;
 	wait_link(FW89_BT_CONNECTED);
 	assert(fw89_bluetooth_profile() == BT_WRITE);
 	assert(!fw89_bluetooth_disconnect());
 	wait_link(FW89_BT_DISCONNECTED);
 	assert(fw89_bluetooth_mode(peer, BT_GAMEPAD) == BT_GAMEPAD);
+	expect_denied();
+	elapsed += 301;
 	assert(!fw89_bluetooth_discover());
 	wait_for(FW89_BT_SCANNING);
 	nanosleep(&(struct timespec){.tv_nsec = 100000000}, NULL);

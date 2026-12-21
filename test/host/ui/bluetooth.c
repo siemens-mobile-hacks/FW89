@@ -154,7 +154,7 @@ int __wrap_fw89_bluetooth_stop_search(void) {
 	return 0;
 }
 
-int __wrap_fw89_bluetooth_discover(void) {
+int __wrap_fw89_bluetooth_search(void) {
 	if (radio.state != FW89_BT_READY)
 		abort();
 	searches++;

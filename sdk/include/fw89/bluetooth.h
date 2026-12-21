@@ -48,6 +48,8 @@ bool fw89_bluetooth_supported(void);
 void fw89_bluetooth_status(struct fw89_bluetooth_status *out);
 int fw89_bluetooth_enable(bool on);
 int fw89_bluetooth_discover(void);
+/* Repeat inquiry and retry missing names until stopped or connecting. */
+int fw89_bluetooth_search(void);
 int fw89_bluetooth_stop_search(void);
 /* Newest scan first. The original status keeps its eight-device ABI. */
 #define FW89_BT_DEVICES 32
