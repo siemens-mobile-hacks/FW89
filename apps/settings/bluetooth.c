@@ -898,8 +898,7 @@ static void bt_build(fw89_screen *s) {
 	} else {
 		fw89_list(s, 4, FW89_ROW_DOUBLE, bt_row, 0);
 	}
-	const char *left = bt->status.link == FW89_BT_CONNECTED ? fw89_tr("settings.bt_services") : NULL;
-	fw89_softkeys(s, left, state == FW89_BT_STARTING || state == FW89_BT_STOPPING
+	fw89_softkeys(s, NULL, state == FW89_BT_STARTING || state == FW89_BT_STOPPING
 	                       ? FW89_ICON_NONE : FW89_ICON_CHECK, fw89_tr("ui.back"));
 }
 
@@ -1090,10 +1089,6 @@ static bool bt_key(fw89_screen *s, const struct fw89_key *key) {
 			return true;
 		}
 	}
-	if (key->role == FW89_ROLE_SOFT_LEFT && bt->status.link == FW89_BT_CONNECTED) {
-		device_open(bt, bt->status.peer);
-		return true;
-	}
 	if (bt->status.link != FW89_BT_LISTENING || key->role != FW89_ROLE_SOFT_RIGHT)
 		return false;
 	fw89_bluetooth_disconnect();
@@ -1128,7 +1123,8 @@ void bt_pause(fw89_app *app) {
 }
 
 void bt_open(fw89_app *app, const char *arg) {
-	if (strncmp(arg, "bt:", 3) || strlen(arg) != 20 || fw89_bluetooth_bond(arg + 3, false) != 1)
+	bool connect = !strncmp(arg, "bt+", 3);
+	if ((!connect && strncmp(arg, "bt:", 3)) || strlen(arg) != 20 || fw89_bluetooth_bond(arg + 3, false) != 1)
 		return;
 	if (!fw89_app_data(app))
 		bt_push(app);
@@ -1138,4 +1134,8 @@ void bt_open(fw89_app *app, const char *arg) {
 	if (bt->detail)
 		fw89_screen_pop(bt->detail);
 	device_open(bt, arg + 3);
+	/* A peer can reconnect while the success screen is still visible.
+	 * Never turn that Connect press into Disconnect. */
+	if (connect && bt->detail && bt->actions[0] == CONNECT)
+		device_activate(bt->detail, 0);
 }

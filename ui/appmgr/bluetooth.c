@@ -95,7 +95,7 @@ static void success_build(fw89_screen *s) {
 	fw89_el root = fw89_panel(s, FW89_GAP_S);
 	fw89_el_text(s, root, FW89_EL_DATA, FW89_TEXT_BODY_STRONG, FW89_C_TEXT,
 	             completed_name[0] ? completed_name : completed);
-	fw89_softkeys(s, ui_tr("settings.bt_services"), FW89_ICON_CHECK, ui_tr("settings.bt_close"));
+	fw89_softkeys(s, ui_tr("settings.bt_connect"), FW89_ICON_CHECK, ui_tr("settings.bt_close"));
 }
 
 static bool success_key(fw89_screen *s, const struct fw89_key *k) {
@@ -106,6 +106,8 @@ static bool success_key(fw89_screen *s, const struct fw89_key *k) {
 	if (!open && k->role != FW89_ROLE_SOFT_RIGHT && k->role != FW89_ROLE_END)
 		return true;
 	char arg[21] = "bt:";
+	if (k->role == FW89_ROLE_SOFT_LEFT)
+		arg[2] = '+';
 	memcpy(arg + 3, completed, sizeof(completed));
 	completed[0] = 0;
 	ui_show_front();

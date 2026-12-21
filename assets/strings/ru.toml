@@ -371,7 +371,6 @@ bt_wait_pad = "На другом устройстве подключитесь �
 bt_wait_audio = "В настройках Bluetooth на ПК подключитесь к"
 bt_waiting = "Ожидание"
 bt_add = "Добавить"
-bt_services = "Меню"
 bt_access = "Доступ к файлам"
 bt_allow_read = "Файлы (чтение)"
 bt_allow_write = "Файлы (чт./зап.)"

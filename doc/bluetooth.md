@@ -129,8 +129,9 @@ without waiting for the search to finish. Cancel returns to the same results.
 
 With Bluetooth on and idle, connect from the other device. Check its address in
 the Bluetooth request on the phone. Reject with the right softkey or End.
-For an unknown device, approve pairing first. After success, **Device**
-opens the device menu and **Close** returns to the previous app.
+For an unknown device, approve pairing first. After success, **Connect**
+uses the saved mode or opens the mode picker. Center opens the device
+menu and **Close** returns to the previous app.
 For a paired device, FW89 accepts the selected incoming mode automatically
 after authenticating the saved key. If no incoming mode is selected,
 use Left and Right to choose the service and press **Accept**.
@@ -170,8 +171,8 @@ finding it in a later search can fill in the name without pairing again.
 
 The waiting screen gives the other device five minutes to connect and
 shows the remaining time. Only the selected Bluetooth address can connect.
-Profile data requires authentication and encryption. **Device** opens
-the connected device's menu. Switching to a new service asks before
+Profile data requires authentication and encryption. Press Center on a
+peer under **Known devices** to open its menu. Switching to a new service asks before
 ending the current one. Cancel keeps the current connection.
 
 The BRF6150 uses legacy pairing. It cannot do Secure Simple Pairing or numeric
