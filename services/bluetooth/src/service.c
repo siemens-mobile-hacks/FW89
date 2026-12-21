@@ -40,7 +40,20 @@ struct bond {
 static struct bond saved;
 static bool restore;
 static char password[20];
-static bool keys_only;
+static bool keys_only, ssh_stopping;
+
+/* Called with lock held. The SSH task must leave select before its stack can
+ * be freed. Keep status available while waiting, serializing all SSH calls. */
+static void stop_ssh(void) {
+	if (ssh_stopping)
+		return;
+	ssh_stopping = true;
+	pthread_mutex_unlock(&lock);
+	platform_ssh_stop();
+	pthread_mutex_lock(&lock);
+	ssh_stopping = false;
+}
+
 #define SSH_KEY_MODE FW89_VAR_SETTINGS "/ssh-key-only"
 
 static void clear_password(void) {
@@ -291,7 +304,8 @@ bool bluetooth_supported(void) {
 
 void bluetooth_status(struct bluetooth_status *out) {
 	pthread_mutex_lock(&lock);
-	snapshot.ssh = platform_ssh_running();
+	if (!ssh_stopping)
+		snapshot.ssh = platform_ssh_running();
 	*out = snapshot;
 	unsigned capacity = sizeof(out->devices) / sizeof(out->devices[0]);
 	out->count = device_count < capacity ? device_count : capacity;
@@ -936,7 +950,7 @@ static void *worker(void *arg) {
 				request.encrypted = request.served = false;
 				int result = bt_link_run(&request);
 				pthread_mutex_lock(&lock);
-				platform_ssh_stop();
+				stop_ssh();
 				clear_password();
 				clear_offer();
 				if (request.unsolicited) {
@@ -1408,8 +1422,10 @@ static int generate_password(void) {
 int bluetooth_ssh_control(unsigned action, char out[20]) {
 	pthread_mutex_lock(&lock);
 	int rc = 0;
-	if (action == BT_SSH_STOP) {
-		platform_ssh_stop();
+	if (ssh_stopping) {
+		rc = -EBUSY;
+	} else if (action == BT_SSH_STOP) {
+		stop_ssh();
 	} else if (snapshot.state != BT_READY || snapshot.link != BT_CONNECTED || !snapshot.ip[0]) {
 		rc = -ENOTCONN;
 	} else if (action == BT_SSH_KEYS_ONLY) {
