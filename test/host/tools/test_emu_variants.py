@@ -16,6 +16,21 @@ spec.loader.exec_module(emu)
 
 
 class FlashVariant(unittest.TestCase):
+    def test_run_inputs_survive_rejected_start(self):
+        with patch.object(emu, 'RUN', Path(self.tmp.name)), patch.object(emu, 'stop') as stop:
+            for name in ('.', '..', 'abc\n'):
+                with self.assertRaises(emu.EmuError):
+                    emu.rundir(name)
+            flash = self.boards / 'flash.bin'
+            flash.write_bytes(b'keep')
+            alias = Path(self.tmp.name) / 'alias'
+            alias.symlink_to(flash)
+            for src in (alias, flash, self.boards / 'missing'):
+                with self.assertRaises(emu.EmuError):
+                    emu.start('board', 'siemens-el71', src)
+            stop.assert_not_called()
+            self.assertEqual(flash.read_bytes(), b'keep')
+
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.boards = Path(self.tmp.name) / 'board'

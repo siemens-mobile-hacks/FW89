@@ -182,7 +182,7 @@ def board_file(device, d, battery=0):
 
 
 def rundir(name):
-    if not NAME_RE.match(name):
+    if name in ('.', '..') or not NAME_RE.fullmatch(name):
         raise EmuError(f'bad instance name {name!r}')
     # serial-in.sock is the longest socket name in the directory; AF_UNIX takes 107 bytes.
     longest = RUN / name / 'serial-in.sock'
@@ -541,10 +541,12 @@ def start(name, device, flash, serial=False, wav=False, sdcard=None, accessory=N
         rw=False, gsm=(), sim=(), qemu=(), wait_serial=False, icount=None, imei=None, esn=None,
         bt_socket=None, battery=BATTERY_MV, otp1=None, mic=None, camera=None, usb_ip=None):
     d = rundir(name)
+    flash = Path(flash).resolve()
+    if not flash.is_file() or flash.is_relative_to(d.resolve()):
+        raise EmuError(f'flash must be a file outside the run directory: {flash}')
     stop(name, quiet=True)
     shutil.rmtree(d, ignore_errors=True)
     d.mkdir(parents=True)
-    flash = Path(flash).resolve()
     copy = d / 'flash.bin'
     shutil.copyfile(flash, copy)
 
