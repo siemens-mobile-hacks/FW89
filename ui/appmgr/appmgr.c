@@ -455,6 +455,9 @@ fw89_screen *ui_front(void) {
 }
 
 void ui_show_front(void) {
+	/* Calls take keypad priority, so their controls must be visible too. */
+	if (ui_call_shown)
+		sw_open = false;
 	show_front();
 }
 
