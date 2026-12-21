@@ -237,6 +237,8 @@ class PC(Nap):
         if audio:
             self.send(sdp, bytes.fromhex('060001000f 350319110a ffff 35050a0000ffff 00'))
             assert bytes.fromhex('190019090102') in self.recv(64)
+            self.send(sdp, bytes.fromhex('060002000f 350319110c ffff 35050a0000ffff 00'))
+            assert bytes.fromhex('190017090100') in self.recv(64)
             self.av = self.channel(25, 65)
             self.send(self.av, bytes.fromhex('0001'))
             assert self.recv(65) == bytes.fromhex('020104000800')
@@ -360,6 +362,13 @@ def name(value):
 
 
 def listen(phone, pc, codec, seconds, rate=44100, music=False, camera=False):
+    assert b'bt: tx irq' not in phone.log.read_bytes()
+    remote = pc.channel(23, 67)
+    assert pc.encrypted
+    pc.send(remote, bytes.fromhex('100e00'))
+    assert pc.recv(67) == bytes.fromhex('130e00')
+    pc.send(remote, bytes.fromhex('20110e01487c4800'))
+    assert pc.recv(67) == bytes.fromhex('22110e08487c4800')
     offset = phone.size()
     if music:
         # Exercise the foreground player's progress updates too. The test card
@@ -380,7 +389,11 @@ def listen(phone, pc, codec, seconds, rate=44100, music=False, camera=False):
     timestamp = seq = 0
     arrivals = []
     opened = False
+    buttons = [(6, 'volume_down'), (10, 'volume_up'), (20, 'soft_right')] if music and not camera else []
     while timestamp < seconds * rate:
+        if buttons and timestamp >= buttons[0][0] * rate:
+            _, button = buttons.pop(0)
+            emu.monitor(phone.name, f"sendkey {phone.keys[button]} 120")
         if camera and not opened and timestamp >= 15 * rate:
             # emu.key() sleeps through the press and another 500 ms. Drain
             # RTP throughout and check viewfinder readiness in the log below.
@@ -416,12 +429,43 @@ def listen(phone, pc, codec, seconds, rate=44100, music=False, camera=False):
             if select.select([pc.sock], [], [], .05)[0]:
                 pc.pump()
         result.result()
+    if not music:
+        def press(key):
+            for edge in (key, key | 128):
+                pc.send(remote, bytes.fromhex('50110e00487c') + bytes([edge, 0]))
+            for edge in (key, key | 128):
+                while True:
+                    packet = pc.pump()
+                    if packet and packet[0] != 66:
+                        assert packet == (67, bytes.fromhex('52110e09487c') + bytes([edge, 0])), packet
+                        break
+
+        press(0x46)
+        assert emu_ok('serial', phone.name, '--send', 'fw89 audio status\r',
+                      '--expect', 'audio: status state=paused', '--timeout', 10)
+        def volume():
+            start = phone.size()
+            assert emu_ok('serial', phone.name, '--send', 'fw89 audio status\r',
+                          '--expect', 'audio: status 0', '--timeout', 10)
+            return int(re.search(rb'output=bluetooth volume=(\d+)', phone.log.read_bytes()[start:])[1])
+
+        level = volume()
+        press(0x42)
+        assert volume() == level - 1
+        press(0x41)
+        assert volume() == level
+        press(0x44)
+        assert emu_ok('serial', phone.name, '--send', 'fw89 audio status\r',
+                      '--expect', 'audio: status state=playing', '--timeout', 10)
+        assert pc.recv(66)[0] == 128
+        print('PASS AVRCP pause, volume and resume')
 
 
 def check_playback(phone, codec, seconds, rate, music, camera, opened, offset, data, timestamp, seq):
     assert emu_ok('serial', phone.name, '--send', 'fw89 audio stats\r',
                   '--expect', 'audio: stats 0', '--timeout', 10)
     assert b'audio: stats underruns=0 ' in phone.log.read_bytes()[offset:]
+    assert b'bt: tx irq' not in phone.log.read_bytes()[offset:]
     assert emu_ok('serial', phone.name, '--send', 'fw89 audio status\r',
                   '--expect', 'output=bluetooth ', '--timeout', 15)
     pcm = subprocess.run(['ffmpeg', '-v', 'error', '-f', 'sbc' if codec == 'sbc' else 'loas',
@@ -438,6 +482,11 @@ def check_playback(phone, codec, seconds, rate, music, camera, opened, offset, d
         log = phone.log.read_bytes()[offset:]
         if camera:
             assert opened and b'camera: viewfinder ready' in log
+        if not camera:
+            for button in (b'volume_down', b'volume_up', b'soft_right'):
+                match = re.search(rb'ui-stats: key ' + button + rb' handle ([\d.]+)', log)
+                assert match and float(match[1]) < 500, (button, match)
+                print(match[0].decode())
         status = re.search(rb'audio: status state=playing pos=(\d+)', log)
         assert status and int(status[1]) >= (seconds - 1) * 1000, status
         print(f'bluetooth: Music position {int(status[1])} ms')
@@ -963,6 +1012,7 @@ def main():
     parser.add_argument('--audio', choices=['sbc', 'aac', 'headphones-sbc', 'headphones-aac'])
     parser.add_argument('--sustained', action='store_true', help='check a minute of A2DP audio')
     parser.add_argument('--music-card', type=Path, help='headphones: card image containing /concert.mp3')
+    parser.add_argument('--arm', action='store_true', help='exercise MP3 playback with the DSP decoders off')
     parser.add_argument('--cpu-max', type=int, choices=[52, 104, 208],
                         help='cap the phone clock in MHz during MP3 playback')
     parser.add_argument('--open-camera', action='store_true', help='open the viewfinder during MP3 playback')
@@ -975,6 +1025,8 @@ def main():
         parser.error('--sustained requires --audio')
     if args.music_card and not (args.audio or '').startswith('headphones-'):
         parser.error('--music-card requires a headphones audio test')
+    if args.arm and not args.music_card:
+        parser.error('--arm requires --music-card')
     if args.cpu_max and not args.music_card:
         parser.error('--cpu-max requires --music-card')
     if args.open_camera and (not args.music_card or args.board != 'el71'):
@@ -992,6 +1044,9 @@ def main():
         if args.readonly or args.restart or args.gamepad or args.network == 'local' or args.audio:
             data.mkdir()
             (data / 'ReadOnly.txt').write_bytes(b'unchanged')
+        if args.arm:
+            (data / 'fw89var').mkdir()
+            (data / 'fw89var/fw89-test.cfg').write_text('audio.dsp_decoders = 0\n')
         if args.audio and not args.music_card:
             subprocess.run(['ffmpeg', '-v', 'error', '-f', 'lavfi', '-i',
                             f'sine=frequency=440:duration={seconds + 2}', '-ac', '2', data / 'tone.wav'], check=True)

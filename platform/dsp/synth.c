@@ -88,6 +88,8 @@ static struct codec codecs[] = {
 #define NO_TABLES DSP_SYNTHS
 
 static struct {
+	bool counted;
+	uint16_t completed;
 	bool loaded; /* worker and hook since the last boot */
 	enum dsp_synth tables; /* whose tables the DSP holds, NO_TABLES */
 	bool state; /* the DSP holds owner's overlap (and MP3's filter rows) */
@@ -112,6 +114,7 @@ void dsp_synth_invalidate(bool reset) {
 		jobs.tables = NO_TABLES;
 	if (reset) {
 		jobs.loaded = false;
+		jobs.counted = false;
 		jobs.tables = NO_TABLES;
 		for (unsigned i = 0; i < DSP_SYNTHS; i++)
 			codecs[i].failed = false;
@@ -208,6 +211,7 @@ static int prepare(uint32_t epoch, const struct codec *c) {
 		jobs.tables = NO_TABLES;
 		jobs.state = false;
 		jobs.epoch = epoch;
+		jobs.counted = false;
 	}
 	if (!jobs.loaded) {
 		int ret = install();
@@ -248,16 +252,17 @@ static int prepare(uint32_t epoch, const struct codec *c) {
  * append its frames twice. */
 static int arm(const uint16_t *control) {
 	const uint16_t params[] = {SHARED, FW89_DSP_MP3_CORE_FROM, 3};
-	uint16_t pending;
+	uint16_t result[2];
 	int ret = -EIO;
 
 	for (unsigned tries = 0; tries < 3 && ret == -EIO; tries++) {
 		if (tries) {
 			cur->stats.retries++;
-			ret = transfer(DSP_CMD_READ_DSP, FW89_DSP_MP3_CORE_PENDING, &pending, 1);
+			ret = transfer(DSP_CMD_READ_DSP, FW89_DSP_MP3_CORE_PENDING, result, 2);
 			if (ret < 0 && ret != -EIO)
 				return ret;
-			if (!ret && pending == control[2])
+			if (!ret && (result[0] == control[2] ||
+			        (!result[0] && result[1] == (uint16_t)(jobs.completed + 1))))
 				return 0;
 			if (hal_sem_timedwait(&dsp_codec_done, 2)) {
 				hal_sem_post(&dsp_codec_done);
@@ -280,7 +285,14 @@ static int arm(const uint16_t *control) {
 static int run(uint16_t mode, uint16_t *job, size_t words, uint16_t from, uint16_t count,
         int16_t *pcm, size_t samples) {
 	uint16_t control[3] = {from, count, mode};
-	uint16_t pending;
+	_Static_assert(FW89_DSP_MP3_CORE_DONE == FW89_DSP_MP3_CORE_PENDING + 1, "completion pair");
+	uint16_t result[2];
+	if (!jobs.counted) {
+		int rc = transfer(DSP_CMD_READ_DSP, FW89_DSP_MP3_CORE_DONE, &jobs.completed, 1);
+		if (rc < 0)
+			return rc;
+		jobs.counted = true;
+	}
 	int ret = mode == FW89_DSP_MP3_CORE_MAGIC ? transfer(DSP_CMD_WRITE_DSP, JOB, job, (unsigned)words)
 	                                          : 0;
 	if (ret < 0)
@@ -292,14 +304,23 @@ static int run(uint16_t mode, uint16_t *job, size_t words, uint16_t from, uint16
 	if (ret < 0)
 		return ret;
 	bool done = hal_sem_timedwait(&dsp_codec_done, JOB_TIMEOUT_MS);
-	ret = transfer(DSP_CMD_READ_DSP, FW89_DSP_MP3_CORE_PENDING, &pending, 1);
+	ret = transfer(DSP_CMD_READ_DSP, FW89_DSP_MP3_CORE_PENDING, result, 2);
 	uint32_t us = (uint32_t)(hal_time_us() - start);
 	cur->stats.wait_us += us;
 	if (us > cur->stats.max_slice_us)
 		cur->stats.max_slice_us = us;
 	if (ret < 0)
 		return ret;
-	if (!done || pending) {
+	/* core.asm clears PENDING and increments DONE before raising INT_TOMCU2.
+	 * Accept a lost notification only with positive evidence for this job. */
+	uint16_t pending = result[0], previous = jobs.completed;
+	jobs.completed = result[1];
+	bool advanced = result[1] == (uint16_t)(previous + 1);
+	if (!done || pending)
+		hal_log(HAL_LOG_WARN, "dsp: %s job irq=%u pending=%04x count=%u->%u wait=%lu us",
+		        cur->name, done, pending, previous, result[1], (unsigned long)us);
+	if (pending || (!done && !advanced)) {
+		jobs.counted = false;
 		/* Never leave a job armed for an overlay that may change. */
 		pending = 0;
 		transfer(DSP_CMD_WRITE_DSP, FW89_DSP_MP3_CORE_PENDING, &pending, 1);

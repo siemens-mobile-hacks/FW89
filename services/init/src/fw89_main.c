@@ -54,6 +54,8 @@
 #include "mediad/daemon.h"
 #ifndef FW89_SGOLD_FULL
 #include <bluetooth/service.h>
+#include <bluetooth/audio.h>
+#include <audiod/audiod.h>
 #endif
 
 #include "debug_cmd.h"
@@ -154,6 +156,28 @@ static void start_mediad(void) {
 	fflush(stdout);
 }
 
+#ifndef FW89_SGOLD_FULL
+/* AVRCP runs on the H4 thread. Queue controls without waiting for the player. */
+static int media_button(enum bt_media_key key) {
+	static struct bus *bus;
+	if (!bus)
+		bus = bus_open(BUS_EP_BLUETOOTH, 1);
+	if (!bus)
+		return -1;
+	switch (key) {
+	case BT_NEXT: case BT_PREVIOUS:
+		return bus_send(bus, BUS_EP_MEDIAD, key == BT_NEXT ? MEDIAD_REQ_NEXT : MEDIAD_REQ_PREV, NULL, 0);
+	case BT_VOLUME_UP: case BT_VOLUME_DOWN: {
+		struct audiod_msg m = {.u.volume = {.level = -1, .delta = key == BT_VOLUME_UP ? 1 : -1}};
+		return bus_send(bus, BUS_EP_AUDIOD, AUDIOD_REQ_VOLUME, &m, sizeof(m.u.volume));
+	}
+	default:
+		return bus_send(bus, BUS_EP_AUDIOD, key == BT_PLAY ? AUDIOD_REQ_PLAY :
+		        key == BT_PAUSE ? AUDIOD_REQ_PAUSE : AUDIOD_REQ_STOP, NULL, 0);
+	}
+}
+#endif
+
 /* The DSP, audiod and mediad: before the UI, or after charge-only mode (END held). */
 static void start_rest(void) {
 #if defined(FW89_SGOLD_FULL) && defined(FW89_RAMBOOT)
@@ -169,6 +193,7 @@ static void start_rest(void) {
 #endif
 	start_mediad();
 #ifndef FW89_SGOLD_FULL
+	bt_media_handler(media_button);
 	bluetooth_restore();
 #endif
 }

@@ -579,7 +579,48 @@ static void push_test(bool decline) {
 	rfcomm_close(r);
 }
 
+static unsigned presses, last_key;
+
+static int on_press(enum bt_media_key key) {
+	presses++;
+	last_key = key;
+	return 0;
+}
+
+static int queue_full(enum bt_media_key key) {
+	(void)key;
+	return -EAGAIN;
+}
+
+static void remote_test(void) {
+	uint8_t p[] = {0xb0,0x11,0x0e,0,0x48,0x7c,0,0}, out[11];
+	const uint8_t keys[] = {0x41,0x42,0x44,0x45,0x46,0x4b,0x4c};
+	bt_media_handler(on_press);
+	for (unsigned i = 0; i < sizeof(keys); i++) {
+		p[6] = keys[i];
+		assert(avrcp_command(p, sizeof(p), out) == 8);
+		assert(out[0] == 0xb2 && out[3] == 9 && out[6] == p[6]);
+		assert(presses == i + 1 && last_key == p[6]);
+		p[6] |= 128;
+		assert(avrcp_command(p, sizeof(p), out) == 8);
+		assert(out[3] == 9 && out[6] == p[6] && presses == i + 1);
+	}
+	p[6] = 0x48;
+	assert(avrcp_command(p, sizeof(p), out) == 8 && out[3] == 8);
+	p[6] = BT_PLAY;
+	for (unsigned n = 0; n < sizeof(p); n++)
+		avrcp_command(p, n, out);
+	p[0] |= 2;
+	assert(!avrcp_command(p, sizeof(p), out));
+	assert(presses == sizeof(keys));
+	p[0] = 0;
+	bt_media_handler(queue_full);
+	assert(avrcp_command(p, sizeof(p), out) == 8 && out[3] == 10);
+	bt_media_handler(NULL);
+}
+
 int main(void) {
+	remote_test();
 	push_test(false);
 	push_test(true);
 	uint8_t query[36], token[16] = {4};

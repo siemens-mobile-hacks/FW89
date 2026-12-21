@@ -123,6 +123,15 @@ and GPIO 61 read 0x220 (ALT1 output, CLK32).
 
 ## UART speed checks
 
+For H4 writes longer than the eight-byte FIFO, the writer fills the FIFO
+then sleeps. USART1 TX IRQ 26 refills it when two or fewer bytes remain.
+Completion means the last byte entered the FIFO. The synchronous writer
+keeps the buffer alive until then. RX backpressure masks only RX. If a
+refill stalls for 60 ms, the writer disarms TX under the IRQ lock and
+polls from the first byte still owed for the rest of this session.
+`bt: close` reports `tx_refills` and `bt: tx irq` marks a fallback.
+
+
 After the vendor command completes, FW89 changes the divider with the FIFO
 empty and verifies communication by reading the controller address. If normal
 startup fails, it resets the controller and retries at 115200. At FPI1 = 52 MHz

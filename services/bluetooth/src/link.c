@@ -29,7 +29,9 @@ struct channel {
 	bool rx, tx;
 };
 struct link {
-	struct channel channels[3];
+	struct channel channels[4];
+	uint8_t remote_reply[4][11], remote_size[4];
+	unsigned remote_head, remote_tail;
 	struct avdtp_client client;
 	unsigned opening;
 	uint8_t control_reply[20], control_size;
@@ -124,6 +126,11 @@ static int transmit(struct link *l) {
 			len = l->reply;
 			memcpy(l->tx + 4, l->sdp, len);
 			l->reply = 0;
+		} else if (l->remote_tail != l->remote_head) {
+			unsigned slot = l->remote_tail++ % 4;
+			cid = l->channels[3].remote;
+			len = l->remote_size[slot];
+			memcpy(l->tx + 4, l->remote_reply[slot], len);
 		} else if (l->control_size) {
 			cid = l->channels[1].remote;
 			len = l->control_size;
@@ -271,6 +278,8 @@ static int incoming(struct link *l, uint8_t code, uint8_t id, const uint8_t *p, 
 		bool pad = l->request->mode == BT_GAMEPAD;
 		bool audio = l->request->mode >= BT_AUDIO;
 		unsigned i = psm == 1 ? 0 : pad && psm == 0x13 ? 2 : 1;
+		if (audio && psm == 0x17) /* AVCTP control, independent of the two AVDTP channels */
+			i = 3;
 		if (audio && psm == 0x19 && avdtp_open())
 			i = 2;
 		struct channel *c = &l->channels[i];
@@ -279,7 +288,7 @@ static int incoming(struct link *l, uint8_t code, uint8_t id, const uint8_t *p, 
 			put(rsp + 4, 2);
 			return signal_send(l, 3, id, rsp, 8);
 		}
-		for (unsigned j = 0; j < 3; j++) {
+		for (unsigned j = 0; j < 4; j++) {
 			if (c->remote || l->channels[j].remote == get(p + 2)) {
 				put(rsp + 4, 4);
 				return signal_send(l, 3, id, rsp, 8);
@@ -287,7 +296,8 @@ static int incoming(struct link *l, uint8_t code, uint8_t id, const uint8_t *p, 
 		}
 		bool pending = i && l->request->incoming &&
 		               (l->phase == AUTHENTICATE || l->phase == SECURE);
-		if (i && !pending && l->phase != ONLINE) {
+		if (i && !pending && l->phase != ONLINE &&
+		    !(i == 3 && l->request->encrypted && l->phase == CHANNEL)) {
 			put(rsp + 4, 3);
 			return signal_send(l, 3, id, rsp, 8);
 		}
@@ -305,7 +315,7 @@ static int incoming(struct link *l, uint8_t code, uint8_t id, const uint8_t *p, 
 		put(rsp + 6, 1); /* Authentication pending */
 		return signal_send(l, 3, id, rsp, 8);
 	}
-	if (get(p) < sdp_cid(l) || get(p) >= sdp_cid(l) + 3)
+	if (get(p) < sdp_cid(l) || get(p) >= sdp_cid(l) + 4)
 		return -EPROTO;
 	unsigned i = get(p) - sdp_cid(l);
 	struct channel *c = &l->channels[i];
@@ -314,6 +324,11 @@ static int incoming(struct link *l, uint8_t code, uint8_t id, const uint8_t *p, 
 	if (code == 6) {
 		if (n != 4 || get(p + 2) != c->remote)
 			return -EPROTO;
+		if (i == 3) {
+			l->remote_tail = l->remote_head;
+			*c = (struct channel){0};
+			return signal_send(l, 7, id, p, n);
+		}
 		if (l->request->mode == BT_PUSH && i == 2)
 			return -ECONNRESET;
 		if (i && (l->request->mode == BT_AUDIO || l->request->mode == BT_HEADPHONES)) {
@@ -448,10 +463,21 @@ static int query_services(struct link *l, const uint8_t *token, unsigned size) {
 }
 
 static int channel_data(struct link *l, uint16_t cid, const uint8_t *p, size_t n) {
-	if (cid == sdp_cid(l) || (l->request->mode != BT_JOIN && cid > CID && cid < CID + 3)) {
+	if (cid == sdp_cid(l) || (l->request->mode != BT_JOIN && cid > CID && cid < CID + 4)) {
 		struct channel *c = &l->channels[cid - sdp_cid(l)];
 		if (!c->rx || !c->tx)
 			return -EPROTO;
+		if (cid == CID + 3) {
+			if (!l->request->encrypted || l->remote_head - l->remote_tail == 4)
+				return 0;
+			unsigned slot = l->remote_head % 4;
+			int len = avrcp_command(p, n, l->remote_reply[slot]);
+			if (len) {
+				l->remote_size[slot] = len;
+				l->remote_head++;
+			}
+			return 0;
+		}
 		if (l->request->mode == BT_PUSH && cid == CID + 2) {
 			if (!l->rf)
 				return -EPROTO;
@@ -729,11 +755,11 @@ static int event(struct link *l, uint8_t code, const uint8_t *p, size_t n) {
 			l->name_deadline = tick() + 1500;
 			memset(r, 0, sizeof(r));
 		}
+		req->encrypted = true;
 		if (req->incoming || req->mode == BT_PAIR_ONLY) {
 			l->phase = ONLINE;
-			req->encrypted = true;
 			bt_link_update(req->mode <= BT_WRITE ? BT_CONNECTED : BT_CONFIGURING, NULL);
-			for (unsigned i = 1; i < 3; i++) {
+			for (unsigned i = 1; i < 4; i++) {
 				uint8_t id = l->channels[i].pending_id;
 				if (id) {
 					int rc = accept_channel(l, i, id);

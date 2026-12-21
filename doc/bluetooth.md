@@ -266,6 +266,13 @@ Alternatively, leave FW89 idle with Bluetooth on and start pairing from KDE.
   before switching routes. Remote media controls, calls and MIDI are outside
   this playback path.
 
+While connected in Headphones or PC audio, a peer can open the AVRCP
+control channel on the encrypted link. FW89 advertises an AVRCP 1.0
+target and accepts Play, Pause, Stop, Next, Previous and volume up/down
+pass-through commands. Play resumes the current player. Next and Previous
+use the Music queue. The remote can close its control channel while sound
+continues. Absolute volume, browsing and track metadata are unsupported.
+
 SBC packets carry up to three complete frames, bounded by the peer's
 media MTU and the PCM already queued. Each frame advances the RTP
 timestamp by 128 samples. A block of 384 stereo samples at bitpool 47
@@ -404,6 +411,11 @@ opens the OV9650 viewfinder after 15 seconds of playback.
 python3 test/emu/bluetooth_files_test.py --board el71 --no-build \
     --audio headphones-sbc --music-card /path/to/card.img --open-camera
 ```
+
+Add `--arm` to leave the DSP decoders disabled on this test boot. Without
+Camera the test presses Volume Down, Volume Up and Back during playback
+and requires each handler to complete in under 500 ms. The short tone tests
+check AVRCP responses, pause, volume changes and resuming the stream.
 
 Repeat with `--audio headphones-aac` for AAC fallback, or omit `--open-camera`
 for playback alone. Add `--sustained` for 60 seconds instead of 45.

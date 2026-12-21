@@ -104,6 +104,24 @@ int fw89_audio_set_volume(unsigned level) {
 	return err == -ENOSYS ? 0 : err;
 }
 
+unsigned sdk_audio_volume_step(int delta) {
+	int level = (int)volume + delta;
+	if (level < 0 || level > FW89_VOLUME_MAX)
+		return volume;
+	struct bus *b = sdk_port_bus();
+	struct audiod_msg m = {.u.volume = {.level = (int8_t)to_audiod(level)}};
+	if (!volume_known) {
+		/* The first playback event can still be in flight at boot. */
+		m.u.volume.level = -1;
+		m.u.volume.delta = delta;
+	}
+	if (!b || !bus_send(b, BUS_EP_AUDIOD, AUDIOD_REQ_VOLUME, &m, sizeof(m.u.volume))) {
+		volume = level;
+		volume_known = true;
+	}
+	return volume;
+}
+
 unsigned fw89_audio_volume(void) {
 	if (!volume_known) {
 		struct fw89_playback p;

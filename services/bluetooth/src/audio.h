@@ -19,3 +19,5 @@ int avdtp_start(struct avdtp_client *client, uint8_t *out);
 int avdtp_response(struct avdtp_client *client, const uint8_t *p, size_t n, uint8_t *out);
 
 void avdtp_format(unsigned *rate, bool *aac);
+
+int avrcp_command(const uint8_t *p, size_t n, uint8_t out[11]);

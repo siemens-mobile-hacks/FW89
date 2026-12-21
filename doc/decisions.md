@@ -6032,7 +6032,15 @@ the decoder. See [audio](audiod.md#output-format-resampling-and-gapless).
 Use the stock 921600 baud target with reset fallback. Allow faster UART
 rates for one Bluetooth session after controller readback verification.
 This keeps an unreliable rate from surviving restart while allowing file
-and audio tests on a handset. Reuse the file server with restricted roots
+and audio tests on a handset. Use interrupt-driven USART1 refills to free
+the ARM during A2DP transmission. Keep AVRCP on its own L2CAP channel
+and send media commands through the bus so a busy player cannot block H4.
+Use the DSP worker's adjacent PENDING and DONE words to check for completed
+jobs when the notification times out. Only accept a missing notification
+with PENDING clear and exactly one new completion. Preserve the existing
+bounded ARM fallback for stalled jobs.
+
+Reuse the file server with restricted roots
 and keep the phone NAP role independent
 of routing direction. SSH is opt-in per PAN session with phone-generated
 credentials and optional key-only authentication. See [Bluetooth](bluetooth.md)
