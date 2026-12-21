@@ -19,6 +19,39 @@ tabulating traced sequences ([spike](../spikes/S-audio-scripts.md)).
 Ghidra names below are from /es89/EL71 (EL71v45). Addresses are EL71v45 unless a row says
 otherwise. Values are hex unless they have a unit.
 
+## Bluetooth stereo route (offline script comparison)
+
+The routing scripts at S75 0xA03F95E2 (script version 0x002D) and EL71
+0xA081112E (0x0025) both have a PCM0 `PlayBTSBC` branch. This is an
+interpreter result. A real stock Bluetooth stream has not been traced.
+The optional [audioscript-tool](https://github.com/siemens-mobile-hacks/audioscript-tool)
+CLI 0.0.2 round-tripped each extracted script byte for byte through both
+assembly and C-like source. Keep extractions and listings in local scratch.
+
+```sh
+audioscript-tool run -f "$FW89_FULLFLASH_S75" open -s Format=PCM0 \
+    -s Action=PlayBTSBC -s BT_Acc=HsetBTSt -s SMVoice=Freq44 \
+    -s SampleChn=Stereo -s Volume=10
+```
+
+For this selection, the five DSP command 43 headers that differ from
+`PlaySpk` with no BT accessory are 60D9, 61DA, 62DE, 63DF and 6486.
+Their script word offsets are 30F4, 310A, 16C4, 16C8, 2746 on S75 and
+2FB3, 2FC9, 1560, 1564, 2806 on EL71. They use the alternate jump-table
+bank (facts 12–13). The name of the route alone does not identify which
+processor encodes the frames or how a player obtains them.
+
+Across both scripts, entries open/volume/close, 44.1/48 kHz, mono/stereo
+and volume steps 0/10/15, the 72 single-entry runs agreed with
+`tools/audio_scripts.py` on 768 DSP commands after normalization.
+Compare against `Sim.request(entry, prelude=False)` for word indices
+10/14/11 hex. Apply the executor's form-dependent truncation or zero
+padding to command 37 and clear word 2 of commands 45 and 49. Keep
+the preliminary ASP pass in firmware. It affects S75 jump-table numbering.
+The CLI output is useful for inspecting routes, but is not a ready-to-send
+DSP command stream. The format has no operation for FW89's command 57,
+per-frame sample processing or returning encoded data to the A2DP worker.
+
 ## Traces used
 
 Made with `tools/emu/emu.py start <name> --device siemens-<board> --flash <fullflash>
