@@ -1100,6 +1100,12 @@ static void capture_block(struct player *p) {
 	}
 }
 
+/* Called with mu held, both at submission and after waiting for output. */
+static bool srt_busy(struct player *p) {
+	return p->state == AUDIOD_PLAYING || p->midi_on || p->beep_req >= 0 ||
+	       audiod_beep_active(&p->beep);
+}
+
 static void *output_main(void *arg) {
 	struct player *p = arg;
 	bool voice = false;
@@ -1168,9 +1174,8 @@ static void *output_main(void *arg) {
 			uint32_t value = p->srt_req;
 
 			p->srt_pending = false;
-			if (value && (p->state == AUDIOD_PLAYING || p->midi_on || p->beep_req >= 0 ||
-			              audiod_beep_active(&p->beep)))
-				continue; /* -EBUSY: player_srt() answers when nothing plays */
+			if (value && srt_busy(p))
+				continue; /* playback started after submission */
 			pthread_mutex_unlock(&p->mu);
 			int err = value ?
 			          p->cfg.out->srt(p->cfg.out_ctx, value | p->vol.step << 20) :
@@ -2131,6 +2136,10 @@ int player_srt(struct player *p, uint32_t value) {
 	if (value & ~(0xFFFFu | 0x3u << 16))
 		return -EINVAL;
 	pthread_mutex_lock(&p->mu);
+	if (value && srt_busy(p)) {
+		pthread_mutex_unlock(&p->mu);
+		return -EBUSY;
+	}
 	p->srt_req = value;
 	p->srt_pending = true;
 	pthread_cond_broadcast(&p->out_cv);
