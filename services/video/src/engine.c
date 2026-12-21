@@ -1038,6 +1038,14 @@ static void audio_poll(struct video *v) {
 		pthread_mutex_unlock(&v->mu);
 		v->a.underruns = st.underruns;
 	}
+	if (st.state == AUDIOD_PAUSED && v->playing) {
+		/* A headset unplug can pause audiod independently. Let the command
+		 * loop pause the picture too, releasing the clock and CPU hold. */
+		pthread_mutex_lock(&v->mu);
+		v->want_play = false;
+		pthread_mutex_unlock(&v->mu);
+		return;
+	}
 	if (st.state != AUDIOD_PLAYING) {
 		if (v->playing && v->eof && v->a.feed && !audiod_feed_queued(v->a.feed)) {
 			clock_set_system(v, clock_now(v));
