@@ -8,6 +8,7 @@
 #include <string.h>
 
 #include "ui/core.h"
+#include "sdk_port.h"
 
 char *ui_strdup(const char *s) {
 	if (!s)
@@ -185,6 +186,7 @@ void ui_screen_overlay_close(fw89_screen *s) {
 }
 
 void ui_screen_free(fw89_screen *s) {
+	sdk_store_screen_closed(s);
 	if (s->def->destroy)
 		s->def->destroy(s);
 	ui_screen_unbuild(s);

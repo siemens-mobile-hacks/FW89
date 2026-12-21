@@ -2036,9 +2036,11 @@ int store_relink_prepare(void) {
 
 /* --- A job with a progress dialog -------------------------------------------------------------- */
 
-static void run_closed(fw89_screen *s) {
-	(void)s;
-	g_run.s = NULL;
+void sdk_store_screen_closed(fw89_screen *s) {
+	if (g_run.s == s) {
+		g_run.s = NULL;
+		g_run.done = NULL;
+	}
 }
 
 static void run_poll(void *ctx) {
@@ -2097,7 +2099,7 @@ int fw89_store_run(fw89_screen *s, int kind, const char *arg,
 	        fw89_tr(kind == FW89_STORE_JOB_INSTALL  ? "store.installing"
 	                : kind == FW89_STORE_JOB_RELINK ? "store.relink_title"
 	                                                : "store.uninstalling"),
-	        run_closed);
+	        sdk_store_screen_closed);
 	fw89_progress_update(s, name, step, 0, NULL);
 	return 0;
 }
