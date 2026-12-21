@@ -84,6 +84,7 @@ struct preference {
 };
 static struct preference prefs[MAX_BONDS];
 static uint32_t order, retry_at[MAX_BONDS];
+static uint8_t misses[MAX_BONDS];
 static bool paused[MAX_BONDS], automatic;
 static unsigned transfer_id;
 static int transfer_result;
@@ -936,8 +937,10 @@ static void *worker(void *arg) {
 			if (snapshot.state == BT_SCANNING)
 				for (unsigned i = 0; i < seen; i++) {
 					struct bond *b = find_bond(detected[i], false);
-					if (b)
+					if (b) {
 						retry_at[b - bonds] = 0;
+						misses[b - bonds] = 0;
+					}
 				}
 			restore = false;
 			snapshot.state = BT_READY;
@@ -993,7 +996,14 @@ static void *worker(void *arg) {
 					unsigned i = b - bonds;
 					if (result == -EACCES || (!automatic && result && snapshot.link != BT_CONNECTED))
 						paused[i] = true;
-					retry_at[i] = now() + (snapshot.link == BT_CONNECTED ? 3000 : 20000);
+					/* Leave the single slot free longer after repeated misses.
+					 * An established link still gets a quick retry. */
+					bool connected = snapshot.link == BT_CONNECTED;
+					if (connected || !automatic)
+						misses[i] = 0;
+					retry_at[i] = now() + (connected ? 3000u : 20000u << misses[i]);
+					if (automatic && !connected && misses[i] < 4)
+						misses[i]++;
 				}
 				/* Absence is routine during a background reconnect. */
 				if (automatic && result != -EACCES)
@@ -1080,6 +1090,7 @@ static int enable(bool on, bool shutdown, unsigned probe, bool user) {
 			automatic = false;
 			memset(paused, 0, sizeof(paused));
 			memset(retry_at, 0, sizeof(retry_at));
+			memset(misses, 0, sizeof(misses));
 			snapshot.state = BT_STARTING;
 			pthread_t thread;
 			pthread_attr_t attr;
@@ -1308,6 +1319,7 @@ int bluetooth_bond(const char *addr, bool remove) {
 				result = save_bond(b, &(struct bond){0});
 			paused[i] = false;
 			retry_at[i] = 0;
+			misses[i] = 0;
 			if (!result && preferred)
 				clear_autoconnect();
 		}
@@ -1345,6 +1357,7 @@ int bluetooth_preferences(const char *addr, int automatic_mode, unsigned *last, 
 				clear_autoconnect();
 			if (!rc && automatic_mode) {
 				paused[i] = false;
+				misses[i] = 0;
 				retry_at[i] = now() + 3000;
 			}
 		}
