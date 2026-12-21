@@ -138,7 +138,7 @@ static void snapshot(struct fw89_app *a, fw89_screen *s) {
 	}
 	int32_t tw = thumb_w(), th = thumb_h();
 	if (!a->thumb)
-		a->thumb = lv_malloc((size_t)(tw * th) * 2);
+		a->thumb = malloc((size_t)(tw * th) * sizeof(*a->thumb));
 	if (a->thumb) {
 		/* Cells of at most 2 x 2 pixels (every phone's thumbnail is half the screen or more) are
 		   averaged in all three channels at once, without the ARM926's software division. */
@@ -215,7 +215,7 @@ static void close_app(struct fw89_app *a) {
 	a->label[0] = 0;
 	a->data = NULL;
 	a->ret = NULL;
-	lv_free(a->thumb);
+	free(a->thumb);
 	a->thumb = NULL;
 	if (fg == a)
 		fg = NULL;
