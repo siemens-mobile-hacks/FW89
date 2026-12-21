@@ -454,6 +454,8 @@ void cpu_stats_snapshot(struct cpu_snapshot *out) {
 		out->wait_us[i] = g_policy.stats.level[i].wait_us;
 #ifdef CPU_SCCU_SLEEP
 	out->sleep_us = g_sleep.stats.slept_us;
+#else
+	out->sleep_us = 0;
 #endif
 	out->max = g_policy.run;
 	out->now_us = hal_time_us();
