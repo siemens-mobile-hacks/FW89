@@ -85,7 +85,7 @@ int bluetooth_answer(unsigned id, unsigned mode, const char *pin) {
 		started = fw89_ms();
 	} else if ((id == 1 && pin) || (id == 2 && (mode != BT_PAIR_ONLY || !pin || *pin)) ||
 	           (id == 3 && (mode != BT_PAIR_ONLY || !pin || strcmp(pin, "0123"))) ||
-	           (id == 4 && (mode != BT_BROWSE || !pin || *pin)))
+	           (id == 4 && (mode != BT_WRITE || !pin || *pin)))
 		abort();
 	offer++;
 	return 0;
@@ -188,6 +188,21 @@ int __wrap_fw89_bluetooth_bond(const char *address, bool remove) {
 	return bonded;
 }
 
+static unsigned codec_choice;
+
+int __wrap_fw89_bluetooth_options(const char *address, int codec) {
+	if (!getenv("FW89_TEST_PAIRED") || strcmp(address, peer))
+		return -ENOENT;
+	if (codec == -2)
+		return codec_choice;
+	if (codec >= 0) {
+		if (codec > 4)
+			abort();
+		codec_choice = codec;
+	}
+	return (4 << 4) | 3 | ((codec_choice > 2 ? 1 : codec_choice) << 2);
+}
+
 int __wrap_fw89_bluetooth_mode(const char *address, int mode) {
 	if (strcmp(address, peer) || mode != -1)
 		abort();
@@ -197,7 +212,7 @@ int __wrap_fw89_bluetooth_mode(const char *address, int mode) {
 int __wrap_fw89_bluetooth_start(const char *address, unsigned mode, const char *path, unsigned session) {
 	bool paired = getenv("FW89_TEST_PAIRED") != NULL;
 	if (radio.state != FW89_BT_READY || strcmp(address, peer) || session || path ||
-	    (paired ? mode != FW89_BT_HEADPHONES || automatic :
+	    (paired ? mode != FW89_BT_HEADPHONES || automatic || codec_choice != 4 :
 	               mode != (bonded ? FW89_BT_JOIN : FW89_BT_PAIR_ONLY)))
 		abort();
 	requested = mode;
