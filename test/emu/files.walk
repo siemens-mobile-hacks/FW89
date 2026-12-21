@@ -131,6 +131,7 @@ key down
 key down
 key down
 key center                      # Delete
+@wait files/folder+dialog 60
 shot delete-folder
 key soft_left
 @wait files/folder+toast 60
