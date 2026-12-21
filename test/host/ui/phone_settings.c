@@ -1,0 +1,40 @@
+/* SPDX-License-Identifier: MIT */
+/* The settings walk has no persistent /data, audiod, mediad or powerd.
+ * Keep the UI side effects of the real setters and model those services in memory. */
+#include <errno.h>
+#include <stdlib.h>
+#include <string.h>
+#include <fw89/settings.h>
+
+int __real_fw89_sys_set(int id, int32_t value);
+int __real_fw89_sys_get(int id, int32_t *value);
+
+static bool written[FW89_SYS_T9_NEXT + 1];
+static int32_t values[FW89_SYS_T9_NEXT + 1];
+
+int __wrap_fw89_sys_set(int id, int32_t value) {
+	if (id <= 0 || id > FW89_SYS_T9_NEXT)
+		return -EINVAL;
+	if (getenv("FW89_TEST_SETTINGS_FULL"))
+		return -ENOSPC;
+	int ret = __real_fw89_sys_set(id, value);
+	if (ret == -ERANGE || ret == -EINVAL)
+		return ret;
+	values[id] = value;
+	written[id] = true;
+	return 0;
+}
+
+int __wrap_fw89_sys_get(int id, int32_t *value) {
+	if (id <= 0 || id > FW89_SYS_T9_NEXT || !written[id])
+		return __real_fw89_sys_get(id, value);
+	*value = values[id];
+	return 0;
+}
+
+int __real_fw89_sys_reset(void);
+
+int __wrap_fw89_sys_reset(void) {
+	memset(written, 0, sizeof(written));
+	return __real_fw89_sys_reset();
+}
