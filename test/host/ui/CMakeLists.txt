@@ -151,8 +151,8 @@ foreach(board el71 s75)
 	target_link_options(${sname} PRIVATE
 		-Wl,--wrap=fw89_bluetooth_supported,--wrap=fw89_bluetooth_status,--wrap=fw89_bluetooth_devices
 		-Wl,--wrap=fw89_bluetooth_enable,--wrap=fw89_bluetooth_discover,--wrap=fw89_bluetooth_stop_search
-		-Wl,--wrap=fw89_bluetooth_connect,--wrap=fw89_bluetooth_disconnect,--wrap=fw89_bluetooth_ssh_control
-		-Wl,--wrap=fw89_bluetooth_preferences,--wrap=fw89_bluetooth_bonds,--wrap=fw89_bluetooth_share)
+		-Wl,--wrap=fw89_bluetooth_start,--wrap=fw89_bluetooth_disconnect,--wrap=fw89_bluetooth_ssh_control
+		-Wl,--wrap=fw89_bluetooth_preferences,--wrap=fw89_bluetooth_bonds,--wrap=fw89_bluetooth_details)
 	add_test(NAME ui.bluetooth.${board} COMMAND ${sname} --walk "${FW89_ROOT}/test/ui/bluetooth.walk"
 		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix bluetooth-
 		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")

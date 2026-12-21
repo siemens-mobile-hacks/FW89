@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: MIT */
-/* EL71 Settings walkthrough. Requests complete on the UI test clock. */
+/* Settings walkthroughs. Requests complete on the UI test clock. */
 #include <errno.h>
 #include <stdlib.h>
 #include <string.h>
@@ -11,24 +11,69 @@
 static struct fw89_bluetooth_status radio;
 static uint32_t started;
 static unsigned starts, searches, attempts;
+static bool pin_pending;
 
 static unsigned offer = 1;
 static const char peer[] = "02:00:00:00:00:02";
 static bool automatic = true;
 
 unsigned bluetooth_offer(char address[18], bool *paired, bool *enabled) {
-	*enabled = getenv("FW89_TEST_OFFER") != NULL;
-	if (!*enabled || offer > 3)
+	bool incoming = getenv("FW89_TEST_OFFER") != NULL;
+	*enabled = incoming || radio.state == FW89_BT_READY;
+	if (incoming ? offer > 4 : !pin_pending)
 		return 0;
-	strcpy(address, "02:00:00:00:00:02");
-	*paired = offer == 3;
+	strcpy(address, peer);
+	*paired = offer == 4;
 	return offer;
 }
 
+bool bluetooth_needs_pin(unsigned id) {
+	return id == offer && (pin_pending || id == 3);
+}
+
+int bluetooth_generate_pin(char pin[17]) {
+	strcpy(pin, "012345");
+	return 0;
+}
+
+void __wrap_fw89_bluetooth_details(struct fw89_bluetooth_details *out) {
+	*out = (struct fw89_bluetooth_details){0};
+	if (radio.link == FW89_BT_DISCONNECTED || radio.link == FW89_BT_LINK_ERROR)
+		return;
+	out->session = attempts;
+	if (getenv("FW89_TEST_PAIRED")) {
+		strcpy(out->name, "FW89-peer");
+		out->mode = FW89_BT_HEADPHONES;
+		if (radio.link == FW89_BT_CONNECTED)
+			out->rate = 44100;
+	} else {
+		strcpy(out->name, radio.devices[0].name);
+		if (radio.link == FW89_BT_CONNECTED)
+			strcpy(out->gateway, "192.0.2.1");
+	}
+}
+
+void bluetooth_details(struct bluetooth_details *out) {
+	struct fw89_bluetooth_details d;
+	__wrap_fw89_bluetooth_details(&d);
+	*out = (struct bluetooth_details){0};
+	strcpy(out->name, d.name);
+}
+
 int bluetooth_answer(unsigned id, unsigned mode, const char *pin) {
-	if (id != offer || (id == 1 && pin) ||
-	    (id == 2 && (mode != BT_PAIR_ONLY || !pin || strcmp(pin, "0123"))) ||
-	    (id == 3 && (mode != BT_BROWSE || !pin || *pin)))
+	if (id != offer)
+		abort();
+	if (pin_pending) {
+		if ((attempts == 1 && pin) || (attempts == 2 && (!pin || strcmp(pin, "0123"))) ||
+		    (attempts == 3 && (!pin || strcmp(pin, "0123456789012345"))))
+			abort();
+		pin_pending = false;
+		if (!pin)
+			radio.link = FW89_BT_DISCONNECTED;
+		started = fw89_ms();
+	} else if ((id == 1 && pin) || (id == 2 && (mode != BT_PAIR_ONLY || !pin || *pin)) ||
+	           (id == 3 && (mode != BT_PAIR_ONLY || !pin || strcmp(pin, "0123"))) ||
+	           (id == 4 && (mode != BT_BROWSE || !pin || *pin)))
 		abort();
 	offer++;
 	return 0;
@@ -48,19 +93,22 @@ void __wrap_fw89_bluetooth_status(struct fw89_bluetooth_status *out) {
 	if (getenv("FW89_TEST_PAIRED"))
 		radio.state = FW89_BT_READY;
 	uint32_t elapsed = fw89_ms() - started;
-	if (radio.link == FW89_BT_CONNECTING && elapsed >= 1000)
+	if (radio.link == FW89_BT_CONNECTING && elapsed >= 1000) {
 		radio.link = FW89_BT_PAIRING;
-	if (radio.link == FW89_BT_PAIRING && elapsed >= 2000) {
-		if (attempts == 1) {
+		pin_pending = !getenv("FW89_TEST_PAIRED");
+	}
+	if (radio.link == FW89_BT_PAIRING && !pin_pending && elapsed >= 1000) {
+		if (attempts == 2) {
 			radio.link = FW89_BT_LINK_ERROR;
 			radio.link_error = -EACCES;
 		} else {
 			radio.link = FW89_BT_CONFIGURING;
 		}
 	}
-	if (radio.link == FW89_BT_CONFIGURING && elapsed >= 3000) {
+	if (radio.link == FW89_BT_CONFIGURING && elapsed >= 2000) {
 		radio.link = FW89_BT_CONNECTED;
-		strcpy(radio.ip, "192.0.2.2");
+		if (!getenv("FW89_TEST_PAIRED"))
+			strcpy(radio.ip, "192.0.2.2");
 	}
 	if (radio.link == FW89_BT_DISCONNECTING && elapsed >= 1000) {
 		radio.link = FW89_BT_DISCONNECTED;
@@ -116,9 +164,10 @@ int __wrap_fw89_bluetooth_discover(void) {
 	return 0;
 }
 
-int __wrap_fw89_bluetooth_connect(const char *address, const char *pin) {
-	if (radio.state != FW89_BT_READY || strcmp(address, radio.devices[0].address) ||
-	        strcmp(pin, attempts ? "0123456789012345" : "0123"))
+int __wrap_fw89_bluetooth_start(const char *address, unsigned mode, const char *path, unsigned session) {
+	bool paired = getenv("FW89_TEST_PAIRED") != NULL;
+	if (radio.state != FW89_BT_READY || strcmp(address, peer) || session || path ||
+	    (paired ? mode != FW89_BT_HEADPHONES || automatic : mode != FW89_BT_JOIN))
 		abort();
 	attempts++;
 	strcpy(radio.peer, address);
@@ -172,13 +221,4 @@ int __wrap_fw89_bluetooth_preferences(const char *address, int change, unsigned 
 	if (name && size >= sizeof("FW89-peer"))
 		strcpy(name, "FW89-peer");
 	return automatic;
-}
-
-int __wrap_fw89_bluetooth_share(const char *address, const char *pin, unsigned mode) {
-	if (strcmp(address, peer) || !pin || *pin || mode != FW89_BT_HEADPHONES || automatic)
-		abort();
-	strcpy(radio.peer, peer);
-	radio.link = FW89_BT_CONNECTING;
-	started = fw89_ms();
-	return 0;
 }

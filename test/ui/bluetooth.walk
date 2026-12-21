@@ -31,46 +31,64 @@ shot found-ru
 key down
 key down
 key center
-expect settings/bt-pin
-shot pin-ru
-type 0567                    # leaving Settings clears a partial PIN
-key end
-expect home
-key center
-key center
-expect settings/bt-pin
-shot pin-ru
-key soft_right
+expect settings/bt-device
+key down
+key down
+key down
+key center                   # Use tethering
+key center                   # Connect
 expect settings/bluetooth
+await bt-incoming
+shot pin-ru
+type 0567                    # canceling clears a partial PIN
+key end
+expect settings/bluetooth
+wait 600
+key down
+key down
 key center
-expect settings/bt-pin
+expect settings/bt-device
+key down
+key down
+key down
+key center
+key center
+shot connecting-ru
+await bt-incoming
+shot pin-ru
 key center                   # no empty PIN
-expect settings/bt-pin
+expect bt-incoming
 type 0124
-key soft_right
+key soft_left
 key 3
 shot digits-ru
 key center
 expect settings/bluetooth
-shot connecting-ru
-wait 1200
 shot pairing-ru
 wait 1200
 shot rejected-ru
 key center
-expect settings/bt-pin
+expect settings/bt-device
 cfg lang=en
+key down
+key down
+key down
+key center
+key center
+await bt-incoming
 shot pin
-type 01234567890123456       # 17th digit must be ignored
+key soft_left                # generated PIN starts with 012345
+type 67890123456             # 17th digit must be ignored
 shot digits
-key soft_left
+key center
 expect settings/bluetooth
-wait 2400
+wait 1200
 shot network
 wait 1200
 shot connected
-key up
-key up
+key down
+key down
+key down
 key center
 expect settings/bt-ssh
 shot ssh-menu
@@ -94,12 +112,13 @@ key center
 shot ssh-off
 key soft_right
 expect settings/bluetooth
-key down
-key down
+key up
+key up
+key up
 key center
 shot disconnecting
 wait 1600
-shot found
+shot disconnected
 cfg lang=ru
 key center
 key up
