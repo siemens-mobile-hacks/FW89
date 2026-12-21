@@ -57,7 +57,10 @@ struct files_pick {
 };
 
 /* A running operation. */
+typedef void (*files_scanned)(fw89_screen *, const char *, const struct fop_scan *);
+
 struct files_op {
+	files_scanned scanned;
 	fop *op;
 	int kind;
 	fw89_screen *screen; /* showing the progress dialog */
@@ -84,6 +87,7 @@ struct files {
 	uint8_t card; /* enum fw89_card, as last seen */
 	struct files_folder *folders;
 	fw89_screen *front;
+	struct fop_scan delete_scan;
 	struct files_op op; /* op.op is NULL when nothing runs */
 	fw89_timer *rescan;
 	unsigned rescan_tries;

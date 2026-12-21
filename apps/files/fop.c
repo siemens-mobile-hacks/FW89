@@ -114,7 +114,9 @@ static void note_name(struct fop_scan *out, const char *name) {
 	}
 }
 
-static int scan_at(char *path, size_t n, unsigned depth, struct fop_scan *out) {
+static int scan_at(char *path, size_t n, unsigned depth, struct fop_scan *out, fop *op) {
+	if (op && atomic_load(&op->cancel))
+		return -ECANCELED;
 	struct stat st;
 	if (stat(path, &st) != 0)
 		return -errno;
@@ -135,7 +137,7 @@ static int scan_at(char *path, size_t n, unsigned depth, struct fop_scan *out) {
 		if (!push(path, &m, v[i]))
 			err = -ENAMETOOLONG;
 		else
-			err = scan_at(path, m, depth + 1, out);
+			err = scan_at(path, m, depth + 1, out, op);
 		path[n] = '\0';
 	}
 	free_names(v, count);
@@ -147,7 +149,7 @@ int fop_scan(const char *path, struct fop_scan *out) {
 	memset(out, 0, sizeof(*out));
 	if (snprintf(p, sizeof(p), "%s", path) >= (int)sizeof(p))
 		return -ENAMETOOLONG;
-	return scan_at(p, strlen(p), 0, out);
+	return scan_at(p, strlen(p), 0, out, NULL);
 }
 
 uint64_t fop_need(const struct fop_scan *scan, uint64_t bsize, unsigned dir_blocks) {
@@ -382,7 +384,9 @@ static int copy_or_move(fop *op) {
 static void *run(void *arg) {
 	fop *op = arg;
 	int err;
-	if (op->kind == FOP_DELETE) {
+	if (op->kind == FOP_SCAN) {
+		err = scan_at(op->src, strlen(op->src), 0, &op->scan, op);
+	} else if (op->kind == FOP_DELETE) {
 		char p[FOP_PATH_MAX];
 		strcpy(p, op->src);
 		err = remove_at(p, strlen(p), 0, op);
@@ -403,9 +407,10 @@ fop *fop_start(int kind, const char *src, const char *dst, const struct fop_scan
 	if (!op)
 		return NULL;
 	op->kind = kind;
-	op->scan = *scan;
-	op->p.files = scan->files;
-	op->p.total = scan->bytes;
+	if (kind != FOP_SCAN) {
+		op->p.files = scan->files;
+		op->p.total = scan->bytes;
+	}
 	atomic_init(&op->cancel, false);
 	if (snprintf(op->src, sizeof(op->src), "%s", src) >= (int)sizeof(op->src) ||
 	        snprintf(op->dst, sizeof(op->dst), "%s", dst ? dst : "") >= (int)sizeof(op->dst)) {
@@ -413,7 +418,7 @@ fop *fop_start(int kind, const char *src, const char *dst, const struct fop_scan
 		*err = -ENAMETOOLONG;
 		return NULL;
 	}
-	if (kind != FOP_DELETE && !(op->buf = malloc(CHUNK))) {
+	if (kind != FOP_DELETE && kind != FOP_SCAN && !(op->buf = malloc(CHUNK))) {
 		free(op);
 		return NULL;
 	}
@@ -454,11 +459,17 @@ void fop_cancel(fop *op) {
 	atomic_store(&op->cancel, true);
 }
 
-int fop_finish(fop *op) {
+int fop_finish_scan(fop *op, struct fop_scan *out) {
 	pthread_join(op->thread, NULL);
+	if (out)
+		*out = op->scan;
 	int err = op->p.err;
 	pthread_mutex_destroy(&op->lock);
 	free(op->buf);
 	free(op);
 	return err;
+}
+
+int fop_finish(fop *op) {
+	return fop_finish_scan(op, NULL);
 }

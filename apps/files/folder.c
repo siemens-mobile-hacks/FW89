@@ -261,6 +261,8 @@ static void folder_build(fw89_screen *s) {
 }
 
 static bool folder_key(fw89_screen *s, const struct fw89_key *k) {
+	if (files_busy(files_of(s)))
+		return true;
 	struct files_folder *d = folder_of(s);
 	if (k->type != FW89_KEY_PRESS || k->role != FW89_ROLE_SOFT_LEFT)
 		return false;

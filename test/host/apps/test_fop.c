@@ -156,6 +156,14 @@ static void test_scan(void) {
 	struct fop_scan s;
 	make_tree("scan");
 	CHECK(fop_scan(at("scan"), &s) == 0);
+	int err;
+	struct fop_scan async;
+	fop *op = fop_start(FOP_SCAN, at("scan"), NULL, NULL, 0, &err);
+	CHECK(op && fop_finish_scan(op, &async) == 0);
+	CHECK(async.files == s.files && async.dirs == s.dirs && async.bytes == s.bytes);
+	CHECK(async.name_max == s.name_max && !strcmp(async.long_name, s.long_name));
+	op = fop_start(FOP_SCAN, at("missing"), NULL, NULL, 0, &err);
+	CHECK(op && fop_finish_scan(op, &async) == -ENOENT);
 	CHECK(s.files == 3);
 	CHECK(s.dirs == 3);
 	CHECK(s.bytes == 75000);

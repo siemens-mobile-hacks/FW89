@@ -24,6 +24,7 @@ enum fop_kind {
 	FOP_COPY,
 	FOP_MOVE,
 	FOP_DELETE,
+	FOP_SCAN,
 };
 
 struct fop_scan {
@@ -65,7 +66,7 @@ typedef struct fop fop;
 
 /*
  * Starts kind on a thread: src is a file or folder; dst the new path (copy, move; NULL for
- * delete), scan what fop_scan said about src. prio > 0 sets the thread's priority (SCHED_FIFO).
+ * delete), scan what fop_scan said about src. For FOP_SCAN both dst and scan are NULL. prio > 0 sets the thread's priority (SCHED_FIFO).
  * NULL with *err set on failure.
  */
 fop *fop_start(int kind, const char *src, const char *dst, const struct fop_scan *scan, int prio,
@@ -75,3 +76,4 @@ void fop_get(fop *op, struct fop_progress *out);
 void fop_cancel(fop *op);
 /* Waits for the thread to end and frees op; returns its result (see fop_progress.err). */
 int fop_finish(fop *op);
+int fop_finish_scan(fop *op, struct fop_scan *out);
