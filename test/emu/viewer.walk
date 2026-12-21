@@ -79,6 +79,7 @@ key soft_left
 key up
 key up
 key up
+key up
 key center                      # Create ZIP
 expect documents/documents
 @document entries 1 error 0
