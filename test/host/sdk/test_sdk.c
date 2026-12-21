@@ -98,6 +98,19 @@ static void test_settings(void) {
 	CHECK(fw89_settings_open(&long_name) == NULL);
 	CHECK(fw89_settings_open(&bad_type) == NULL);
 	CHECK(fw89_settings_open(NULL) == NULL);
+
+	/* Module memory can be reused for a different definition after close. */
+	char name[20];
+	struct fw89_setting key = keys[0];
+	struct fw89_settings_def recycled = {name, 1, &key, 1};
+	for (unsigned i = 0; i < 32; i++) {
+		snprintf(name, sizeof(name), "recycled%u", i);
+		key.def = i % 3;
+		st = fw89_settings_open(&recycled);
+		CHECK(st != NULL);
+		CHECK(fw89_settings_get_int(st, 1) == key.def);
+		fw89_settings_close(st);
+	}
 }
 
 static bool ends_ok(const char *tmp, void *ctx) {
