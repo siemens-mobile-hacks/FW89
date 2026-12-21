@@ -185,7 +185,18 @@ void ui_screen_overlay_close(fw89_screen *s) {
 	ui_changed();
 }
 
+/* Callbacks may close their own screen and return false. Invalidate every active
+ * dispatch, including a nested key on the same screen, before the address is reused. */
+struct key_dispatch {
+	fw89_screen *screen;
+	struct key_dispatch *previous;
+};
+static struct key_dispatch *dispatching;
+
 void ui_screen_free(fw89_screen *s) {
+	for (struct key_dispatch *d = dispatching; d; d = d->previous)
+		if (d->screen == s)
+			d->screen = NULL;
 	sdk_store_screen_closed(s);
 	if (s->def->destroy)
 		s->def->destroy(s);
@@ -199,10 +210,10 @@ void ui_screen_free(fw89_screen *s) {
 
 /* Keys of the screen in front: its overlay, its own key function, its body, its app, then the
    conventions (back). Returns true if something used the key. */
-bool ui_screen_key(fw89_screen *s, const struct fw89_key *k) {
+static bool dispatch_key(fw89_screen *s, const struct fw89_key *k) {
 	if (s->ov != UI_OV_NONE)
 		return ui_overlay_key(s, k);
-	if (s->def->key && s->def->key(s, k))
+	if (s->def->key && (s->def->key(s, k) || !dispatching->screen))
 		return true;
 	switch (s->body) {
 		case UI_BODY_LIST:
@@ -224,7 +235,9 @@ bool ui_screen_key(fw89_screen *s, const struct fw89_key *k) {
 		default:
 			break;
 	}
-	if (s->app && s->app->def->key && s->app->def->key(s->app, k))
+	if (!dispatching->screen)
+		return true;
+	if (s->app && s->app->def->key && (s->app->def->key(s->app, k) || !dispatching->screen))
 		return true;
 	if (k->type == FW89_KEY_PRESS &&
 	        (k->role == FW89_ROLE_SOFT_RIGHT || k->role == FW89_ROLE_END)) {
@@ -232,6 +245,14 @@ bool ui_screen_key(fw89_screen *s, const struct fw89_key *k) {
 		return true;
 	}
 	return false;
+}
+
+bool ui_screen_key(fw89_screen *s, const struct fw89_key *k) {
+	struct key_dispatch d = {s, dispatching};
+	dispatching = &d;
+	bool used = dispatch_key(s, k);
+	dispatching = d.previous;
+	return used || !d.screen;
 }
 
 /* --- fw89/ui.h: chrome and bodies ----------------------------------------------------------- */

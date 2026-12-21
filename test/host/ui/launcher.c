@@ -6,8 +6,16 @@ static void probe_build(fw89_screen *s) {
 	fw89_title(s, "Probe");
 }
 
+/* Exercise dispatch after a callback closes its own screen but returns unhandled.
+ * The launcher's soft-right steps must pop only the probe and return to the menu. */
+static bool probe_key(fw89_screen *s, const struct fw89_key *key) {
+	if (key->type == FW89_KEY_PRESS && key->role == FW89_ROLE_SOFT_RIGHT)
+		fw89_screen_pop(s);
+	return false;
+}
+
 static int probe_create(fw89_app *app) {
-	static const struct fw89_screen_def def = {.id = "probe", .build = probe_build};
+	static const struct fw89_screen_def def = {.id = "probe", .build = probe_build, .key = probe_key};
 	return fw89_screen_push(app, &def, NULL) ? 0 : -1;
 }
 
