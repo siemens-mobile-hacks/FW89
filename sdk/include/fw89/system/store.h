@@ -95,8 +95,9 @@ int fw89_store_uninstall(const char *name, char *why, size_t len);
  * not installed and are never closed. Then what in the image still holds an installed library is
  * stopped (owner, the same day): music through the codecs package where it is (mediad keeps the
  * queue and the position), a MIDlet; one that doesn't let go in 10 s is reported as an app is.
- * Not closed: an app that started the job with fw89_store_run and that the job removes or
- * replaces ("Close X first"). A confirmation of a write says so with fw89_store_close_note; the
+ * If the job replaces or removes the initiating app, it fails with "Close X first".
+ * Otherwise an installed caller closes with the other apps and receives no done callback.
+ * A confirmation of a write says so with fw89_store_close_note; the
  * terminal names what it closed and stopped (fw89_store_job_closed).
  */
 enum fw89_store_job_kind { FW89_STORE_JOB_INSTALL, FW89_STORE_JOB_UNINSTALL, FW89_STORE_JOB_RELINK };
