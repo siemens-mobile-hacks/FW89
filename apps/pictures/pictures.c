@@ -22,7 +22,7 @@
 
 #include <fw89/fw89.h>
 
-#define PATH_MAX_LEN  256
+#define PATH_MAX_LEN  512
 #define ZOOM_PIXELS   (1024u * 1024u) /* an animation's copy, for every zoom */
 #define POLL_MS       40
 #define SHOW_AFTER_MS 300 /* the progress dialog, for decodes that take longer */
