@@ -2,7 +2,7 @@
 // On copies of the user's fullflashes; skipped when FW89_FULLFLASH_* are
 // unset. The originals are only read, and their hashes are checked before and after.
 import assert from 'node:assert/strict';
-import { copyFileSync, readFileSync, writeFileSync } from 'node:fs';
+import { copyFileSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import { appsRegions, loadBoard, offsetOf, regionOf } from '../src/board.ts';
@@ -61,7 +61,11 @@ for (const name of ['el71', 'e71', 's75'] as const) {
 		});
 
 		after(() => {
-			assert.equal(fileHash(original!), originalHash, 'the original fullflash is unchanged');
+			try {
+				assert.equal(fileHash(original!), originalHash, 'the original fullflash is unchanged');
+			} finally {
+				if (dir) rmSync(dir, { recursive: true, force: true });
+			}
 		});
 
 		test('inspect prints the documented layout', () => {
