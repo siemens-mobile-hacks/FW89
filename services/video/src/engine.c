@@ -210,7 +210,7 @@ struct video {
 		bool have_start;  /* start_ms is the first sound's time */
 		int64_t start_ms;
 		uint8_t adts[7];
-		uint8_t startup_packets; /* complete FLAC frames or AAC access units, capped at three */
+		uint8_t startup_packets; /* complete FLAC, AMR or AAC packets, capped at three */
 		struct audiod_feed *feed;
 		bool started, failed, done;
 		uint32_t track;
@@ -919,7 +919,9 @@ static bool audio_accept(struct video *v, const AVPacket *p) {
 	int r = audiod_feed_put(v->a.feed, h, hl, p->data, (size_t)p->size);
 	/* Only count AAC packets that we framed ourselves. A packet from
 	   an existing ADTS stream need not contain a complete access unit. */
-	if (!r && (v->a.kind == A_FLAC || (v->a.kind == A_AAC && hl)) && v->a.startup_packets < 3)
+	if (!r && v->a.startup_packets < 3 &&
+	        (v->a.kind == A_FLAC || v->a.kind == A_AMR || v->a.kind == A_AMR_WB ||
+	                (v->a.kind == A_AAC && hl)))
 		v->a.startup_packets++;
 	return r != -EAGAIN;
 }
@@ -963,7 +965,8 @@ static void audio_start(struct video *v) {
 		/* The video queue can fill before we collect 16 KiB of sound.
 		   Starting late would let the picture run ahead, then
 		   freeze. AAC probes up to three complete access units. */
-		if (v->a.startup_packets < 3 || (v->a.kind != A_FLAC && !video_queue_full(v)))
+		/* Three AMR frames carry at least 60 ms, even at the lowest bit rate. */
+		if (v->a.startup_packets < 3 || (v->a.kind == A_AAC && !video_queue_full(v)))
 			return;
 	}
 	if (v->eof && !v->aq.n && !v->a.pend_len)
