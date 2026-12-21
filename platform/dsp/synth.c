@@ -72,6 +72,7 @@ struct codec {
 	unsigned programs, n_tables;
 	unsigned job_words; /* the job area it takes, PCM included */
 	bool failed;
+	unsigned timeouts; /* Across DSP restarts, cleared by a successful synthesis job. */
 	struct dsp_synth_stats stats;
 };
 
@@ -99,7 +100,8 @@ static struct {
 static struct codec *cur = &codecs[DSP_SYNTH_MP3];
 
 bool dsp_synth_available(enum dsp_synth c) {
-	return dsp_codecs_ready() && (!codecs[c].failed || dsp_codecs_stale());
+	return dsp_codecs_ready() && codecs[c].timeouts < 2 &&
+	       (!codecs[c].failed || dsp_codecs_stale());
 }
 
 /* Under the codec lock, or with the power lock and no users at a DSP boot. FLAC's XRAM holds
@@ -357,6 +359,8 @@ static int job_locked(enum dsp_synth c, uint16_t mode, uint16_t *job, size_t wor
 			hal_log(HAL_LOG_WARN, "dsp: %s command rejected, job on the ARM", codec->name);
 		} else if (ret < 0 && ret != -ENOTSUP && ret != -EBUSY) {
 			codec->failed = true;
+			if (ret == -ETIMEDOUT && ++codec->timeouts == 2)
+				hal_log(HAL_LOG_WARN, "dsp: %s on ARM until reboot", codec->name);
 			codec->stats.errors++;
 			hal_log(HAL_LOG_WARN, "dsp: %s synthesis off after error %d", codec->name, ret);
 		}
@@ -364,8 +368,10 @@ static int job_locked(enum dsp_synth c, uint16_t mode, uint16_t *job, size_t wor
 	}
 	if (ret < 0)
 		codec->stats.fallback++;
-	else if (magic)
+	else if (magic) {
+		codec->timeouts = 0;
 		codec->stats.granules++;
+	}
 	codec->stats.busy_us += hal_time_us() - start;
 	return ret;
 }

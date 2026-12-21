@@ -51,3 +51,25 @@ Not worked around. audiod now starts the output again when the route request tim
 that hung and was restarted (services/audiod/src/out_dsp.c). Before that change, the video after
 such a restart stayed silent to its end. The hang itself, and whatever silences the PCM path on
 the handset, need the handset check above.
+
+## 2026-12-21 EL71 playback
+
+The owner's debug log (`tmp/20261221/dmesg.log`) contains 55 AAC synthesis
+timeouts and 55 DSP restarts. During the 128 × 96 MS Video 1 run from
+uptime 27.64 to 64.60 s there were 25 restarts. At 10 fps the 129 frames
+shown represent 12.9 seconds of video in 36.87 seconds of playback.
+No frames were dropped or skipped. The player follows the sound position,
+and the output ring's zero underruns cannot detect a stalled PCM consumer.
+The 320 × 240 run at uptime 66.75 to 79.09 s had eight restarts and
+6.34 UI fps at a nominal 25 fps. Both H.263 runs also had restarts,
+and dropped 43 and 63 pictures respectively. Their final smoothed decode
+times of 56 and 35 ms leave little or no room in a 40 ms frame period.
+
+The D123 recovery loop cleared the failed synthesis flag on every DSP
+restart. The host DSP test now injects repeated timeouts and checks
+that a second failure keeps the affected codec on the ARM across
+further DSP restarts. The cause of the first timeout is still open.
+On the handset, replay the same clips in one boot and check for
+`dsp: AAC on ARM until reboot`, any subsequent restarts, audible gaps
+and the ratio of UI fps to source fps. The emulator can check normal
+playback but does not reproduce the original timeout.
