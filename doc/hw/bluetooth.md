@@ -123,6 +123,15 @@ and GPIO 61 read 0x220 (ALT1 output, CLK32).
 
 ## UART speed checks
 
+For H4 writes longer than the eight-byte FIFO, the writer fills the FIFO
+then sleeps. USART1 TX IRQ 26 refills it when two or fewer bytes remain.
+Completion means the last byte entered the FIFO. The synchronous writer
+keeps the buffer alive until then. RX backpressure masks only RX. If a
+refill stalls for 60 ms, the writer disarms TX under the IRQ lock and
+polls from the first byte still owed for the rest of this session.
+`bt: close` reports `tx_refills` and `bt: tx irq` marks a fallback.
+
+
 After the vendor command completes, FW89 changes the divider with the FIFO
 empty and verifies communication by reading the controller address. If normal
 startup fails, it resets the controller and retries at 115200. At FPI1 = 52 MHz
@@ -144,6 +153,13 @@ controller transport. File transfers also include radio scheduling, RFCOMM,
 OBEX request latency and flash operations. The emulator does not establish
 electrical margins or the physical controller's supported rates. Keep 921600
 as the startup target pending sustained handset trials.
+
+The Settings trial resets the idle controller and runs the same 15,872-byte
+readback before enabling scans. A failed trial resets both ends and retries
+at 921600, then 115200 if needed. No rate override is saved. Seven EL71
+controller starts in the 2026-12-21 handset logs reported 921600. Faster
+rates have only been verified in the emulator. The 1625000 option divides
+the 3.25 MHz input by two without fractional rounding.
 
 One encrypted EL71 emulator run used 32 KiB in each direction. At 921600
 the PUT took 530 ms across 16 requests and GET took 430 ms across nine.

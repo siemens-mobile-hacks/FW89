@@ -13,6 +13,16 @@ See [the stock Bluetooth guide](hw/bluetooth-stock.md) for controller setup,
 power management, board differences, and the live SDP comparison. See
 [the FW89 UART driver notes](hw/bluetooth.md) for the current implementation.
 
+## Try a faster controller link
+
+With Bluetooth on and idle, open **Bluetooth → My device → UART speed**.
+The row shows the active rate. Try 1625000 first, wait for verification,
+then reconnect and transfer the same file. This changes the internal serial
+link between the phone and controller. The radio and peer can still limit
+throughput. Turning Bluetooth off and on or restarting the phone restores
+normal startup. Check the rate with `fw89 bt status` or in the controller
+ready log. Multi-request OBEX transfers log payload bytes and elapsed ms.
+
 ## Reproduce with virtual devices
 
 Use a matching EL71 backup and a BlueZ `btvirt` with private socket support
@@ -105,7 +115,7 @@ Use a phone with legacy PIN support.
 
 The Bluetooth screen lists saved devices and remembers the radio switch
 across restarts. Open **My device** to edit the advertised name (up to
-63 UTF-8 bytes), restore the default name, see the Bluetooth address or
+63 UTF-8 bytes), see the Bluetooth address or
 change visibility. Hidden devices can still accept a connection from
 someone who knows the address. These settings persist across restarts.
 
@@ -119,11 +129,11 @@ without waiting for the search to finish. Cancel returns to the same results.
 
 With Bluetooth on and idle, connect from the other device. Check its address in
 the Bluetooth request on the phone. Reject with the right softkey or End.
-For an unknown device, approve pairing first. After success, **Services**
-opens the device menu and **Close** returns to the previous app. Pairing
-alone grants no file or network access. A paired device goes straight to
-service selection. Use Left and Right to change the service from **Files
-(read only)**, then select **Accept** to grant access for this session.
+For an unknown device, approve pairing first. After success, **Device**
+opens the device menu and **Close** returns to the previous app.
+For a paired device, FW89 accepts the selected incoming mode automatically
+after authenticating the saved key. If no incoming mode is selected,
+use Left and Right to choose the service and press **Accept**.
 An incoming page that reaches FW89 during Search interrupts the search.
 For the best chance of discovery, search from only one side at a time.
 
@@ -131,7 +141,22 @@ For the best chance of discovery, search from only one side at a time.
 
 Open Settings → Bluetooth → Add device. Select the device, confirm pairing
 and enter digits only if asked. Recognized headphones connect automatically.
-For other devices, select a service after pairing.
+While connecting or connected, the peer row shows the name above the
+Bluetooth address. An unknown peer shows its address until the name arrives.
+During a connection, scroll past the link details to **My device** and
+**Known devices**. The active peer is marked **Connected**. Opening a
+saved device leaves the current link in place.
+
+Open a device under **Known devices**. **Mode** saves your selection
+without starting a connection. Choose **Connect** to use it. If you
+haven’t chosen a mode, **Connect** asks which one to start. For file
+sharing, select **Read only** or **Read and write** inside **Share files**.
+Change the headphone codec in the device menu after a successful connection.
+
+If a device still shows its address, FW89 tries to read its name on
+the encrypted connection and saves it with the paired device. A device
+that declines or skips the name request can still pair. Reconnecting or
+finding it in a later search can fill in the name without pairing again.
 
 | Select on FW89 | Where to start the connection |
 | --- | --- |
@@ -140,12 +165,12 @@ For other devices, select a service after pairing.
 | Local network → PC as gateway | Join from the PC. Configure the PC to route traffic and serve DNS. |
 | Use tethering | Enable Bluetooth tethering on Android or sharing on a computer, then press Connect on FW89. |
 | Gamepad | Select FW89 in the host's Bluetooth settings. |
-| Play audio on PC | Open FW89 as an audio source on the computer. |
+| Play audio on PC | Connect to the phone from the PC’s Bluetooth settings. |
 | Headphones | Make the headset available and select it on FW89. |
 
 The waiting screen gives the other device five minutes to connect and
 shows the remaining time. Only the selected Bluetooth address can connect.
-Profile data requires authentication and encryption. **Services** opens
+Profile data requires authentication and encryption. **Device** opens
 the connected device's menu. Switching to a new service asks before
 ending the current one. Cancel keeps the current connection.
 
@@ -162,25 +187,35 @@ The [proposed Bluetooth roadmap](bluetooth-plan.md) lists the planned next steps
 
 The phone stores up to 64 link keys in `/data/fw89var/settings/pan.keys`,
 indexed by local and remote controller address. It saves no PIN. Saved devices appear on the main screen.
-Open the device for **Auto-connect** and **Forget**. Forget asks before
-removing the bond and preferences. **Device settings** contains Find
-profiles and Pair again. At capacity forget a device before adding another.
+Use **Pair again** for a new pairing or **Forget** to remove the bond
+and preferences. At capacity forget a device before adding another.
 
-**Find profiles** queries the peer's public service classes. The device
-menu prioritizes advertised and previously used services. **Other modes**
-reveals unconfirmed ones. Clients such as file browsers and HID hosts may
-not advertise a service. Advertising a network does not guarantee Internet access.
+FW89 checks profiles on the encrypted pairing link for up to five seconds.
+This check is optional and does not delay the device menu. Recognized
+headphones go directly to audio setup. To repeat the lookup, open
+**Mode → Refresh profiles**. Advertised, previously used and selected modes
+appear first. **Other modes** lists the remaining options. When there is no
+profile information the picker shows all candidates. File browsers and HID
+hosts may not advertise a service. A shared network may lack Internet access.
 
-**Auto-connect** is on by default for each device. The phone remembers the
-last working service. For Use tethering and Headphones it tries known addresses
-on startup, after a dropped link or when rediscovered. A failed page can
-be retried after 20 seconds. Devices need not stay discoverable. Gamepad
-and Play audio on PC wait for the host to connect and reuse the saved authorization.
-File sharing and hosting networks always need a fresh choice. A manual
+Every saved device has an **Auto-connect** switch. It controls outgoing
+connections in Use tethering and Headphones. Incoming connections from
+paired devices are handled independently. The switch is on by
+default. FW89 tries saved devices on startup, after a dropped link or
+when rediscovered. A failed page can be retried after 20 seconds. A manual
 Disconnect pauses automatic reconnection to that peer until the radio is
 restarted or the user reconnects. Turning off Auto-connect persists across
 restarts. Preferences live in `/data/fw89var/settings/pan.peers`. Older
 outgoing PAN settings migrate the first time the phone restores them.
+
+### Reopening a file browser
+
+A fresh OBEX CONNECT starts at the drive list. A browser reusing an
+existing session can go there with SETPATH and an empty Name. FW89 accepts
+both a zero-length Name and a single UTF-16 terminator. In the Bluetooth
+log, CONNECT and SETPATH show the result and folder depth without names.
+Depth 0 is the drive list, 1 is a drive and 2 is a folder inside a drive.
+An ordinary folder listing stays in the current directory.
 
 ### Send a file
 
@@ -247,6 +282,13 @@ Alternatively, leave FW89 idle with Bluetooth on and start pairing from KDE.
   joint stereo, bitpool 2–53) or MPEG-2 AAC-LC (64–131 kb/s). Stop the track
   before switching routes. Remote media controls, calls and MIDI are outside
   this playback path.
+
+While connected in Headphones or PC audio, a peer can open the AVRCP
+control channel on the encrypted link. FW89 advertises an AVRCP 1.0
+target and accepts Play, Pause, Stop, Next, Previous and volume up/down
+pass-through commands. Play resumes the current player. Next and Previous
+use the Music queue. The remote can close its control channel while sound
+continues. Absolute volume, browsing and track metadata are unsupported.
 
 SBC packets carry up to three complete frames, bounded by the peer's
 media MTU and the PCM already queued. Each frame advances the RTP
@@ -344,7 +386,8 @@ below in a separate run. Each invocation brings up its own isolated PC and radio
 
 | Option | Check |
 | --- | --- |
-| no option, or `--baud 3250000` | FTP browse, deny private data, Unicode filename, 32 KiB round trip, delete |
+| no option, or `--baud 3250000` | FTP browse, Data/fw89var access, Unicode filename, 32 KiB round trip, delete |
+| `--trial 1625000` | Select the rate in Settings, verify the active rate, then exercise FTP |
 | `--reconnect` | Separate SDP connection, bonded reconnect, header-first upload, abort and replace |
 | `--restart` | Check the on and off preferences across three boots of a disposable flash |
 | `--incoming` | Reject from idle, pair only, discover profiles, send from Files and accept read-only sharing on the same bond |
@@ -385,6 +428,11 @@ opens the OV9650 viewfinder after 15 seconds of playback.
 python3 test/emu/bluetooth_files_test.py --board el71 --no-build \
     --audio headphones-sbc --music-card /path/to/card.img --open-camera
 ```
+
+Add `--arm` to leave the DSP decoders disabled on this test boot. Without
+Camera the test presses Volume Down, Volume Up and Back during playback
+and requires each handler to complete in under 500 ms. The short tone tests
+check AVRCP responses, pause, volume changes and resuming the stream.
 
 Repeat with `--audio headphones-aac` for AAC fallback, or omit `--open-camera`
 for playback alone. Add `--sustained` for 60 seconds instead of 45.

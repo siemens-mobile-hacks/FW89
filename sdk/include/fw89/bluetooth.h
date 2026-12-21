@@ -116,3 +116,12 @@ int fw89_bluetooth_local(char name[64], const char *set, int visible);
 /* Compatible codec mask in bits 0..1, preference in bits 2..3 (0 Auto,
  * 1 SBC, 2 AAC), Classic device category in bits 4..7. -1 reads. */
 int fw89_bluetooth_options(const char *address, int codec);
+
+/* -1 reads the selected mode. A mode from JOIN through HEADPHONES saves
+ * it without connecting. Returns the mode, PAIR_ONLY if unset, or -errno. */
+int fw89_bluetooth_mode(const char *address, int mode);
+
+/* Zero reads the active controller UART baud (0 while inactive).
+ * An idle radio accepts a session-only trial at 921600..3250000.
+ * A successful request returns 0. Read back the rate after READY. */
+int fw89_bluetooth_speed(unsigned baud);

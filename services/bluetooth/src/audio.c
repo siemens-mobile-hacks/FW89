@@ -44,6 +44,12 @@ size_t bt_audio_block_words(void) {
 	return words;
 }
 
+/* Contiguous PCM words before the end of the ring. */
+static size_t contiguous(unsigned index, size_t words) {
+	size_t room = QUEUE - index;
+	return words < room ? words : room;
+}
+
 int bt_audio_write(const int16_t *samples, size_t words) {
 	if (words > QUEUE || words % 2)
 		return -EINVAL;
@@ -55,8 +61,12 @@ int bt_audio_write(const int16_t *samples, size_t words) {
 			return -ENOTCONN;
 		}
 		if (s->head - s->tail + words <= QUEUE) {
-			for (size_t j = 0; j < words; j++)
-				s->queue[s->head++ % QUEUE] = samples[j];
+			unsigned index = s->head % QUEUE;
+			size_t first = contiguous(index, words);
+			memcpy(s->queue + index, samples, first * sizeof(*samples));
+			if (first < words)
+				memcpy(s->queue, samples + first, (words - first) * sizeof(*samples));
+			s->head += words;
 			pthread_mutex_unlock(&mu);
 			return 0;
 		}
@@ -204,7 +214,7 @@ static int latm(struct stream *s) {
 		return n;
 	uint8_t config[2];
 	aacenc_config(s->aac, config);
-	memset(s->latm, 0, sizeof(s->latm));
+	memset(s->latm, 0, 16); /* header and up to seven length bytes */
 	unsigned pos = 0;
 	bits(s->latm, &pos, 1 << 13, 16);
 	bits(s->latm, &pos, config[0] * 256 + config[1], 16);
@@ -212,9 +222,16 @@ static int latm(struct stream *s) {
 	for (long i = n; i >= 255; i -= 255)
 		bits(s->latm, &pos, 255, 8);
 	bits(s->latm, &pos, n % 255, 8);
-	for (long i = 0; i < n; i++)
-		bits(s->latm, &pos, s->raw[i], 8);
-	s->length = (pos + 7) / 8;
+	/* 45 header bits plus an integral number of length bytes leave
+	 * three bits in the current byte. Carry five bits into the next. */
+	size_t at = pos / 8;
+	uint8_t carry = s->latm[at];
+	for (long i = 0; i < n; i++) {
+		s->latm[at++] = carry | (s->raw[i] >> 5);
+		carry = s->raw[i] << 3;
+	}
+	s->latm[at++] = carry;
+	s->length = at;
 	return 1;
 }
 
@@ -240,8 +257,12 @@ int avdtp_packet(uint8_t *out, size_t mtu) {
 			       13 + (frames / 128 + 1) * bytes <= mtu)
 				frames += 128;
 		}
-		for (unsigned i = 0; i < frames * 2; i++)
-			s->pcm[i] = s->queue[s->tail++ % QUEUE];
+		unsigned index = s->tail % QUEUE;
+		size_t first = contiguous(index, frames * 2);
+		memcpy(s->pcm, s->queue + index, first * sizeof(*s->pcm));
+		if (first < frames * 2)
+			memcpy(s->pcm + first, s->queue, (frames * 2 - first) * sizeof(*s->pcm));
+		s->tail += frames * 2;
 		pthread_mutex_unlock(&mu);
 		if (s->aac) {
 			int rc = latm(s);
@@ -413,4 +434,41 @@ void avdtp_format(unsigned *rate, bool *aac) {
 		*aac = stream->aac != NULL;
 	}
 	pthread_mutex_unlock(&mu);
+}
+
+static int (*media_send)(enum bt_media_key);
+
+void bt_media_handler(int (*send)(enum bt_media_key)) {
+	media_send = send;
+}
+
+/* AVCTP single command, AVRCP 1.0 target. Echo the transaction label and
+ * operation, including the release bit. Never send a release to the player. */
+int avrcp_command(const uint8_t *p, size_t n, uint8_t out[11]) {
+	if (n < 3 || (p[0] & 15))
+		return 0;
+	memcpy(out, p, n < 11 ? n : 11);
+	out[0] |= 2;
+	if (p[1] != 0x11 || p[2] != 0x0e) {
+		out[0] |= 1;
+		return 3;
+	}
+	if (n < 6)
+		return 0;
+	out[3] = 8; /* NOT IMPLEMENTED */
+	if (n == 11 && p[3] == 1 && p[4] == 0xff && (p[5] == 0x30 || p[5] == 0x31)) {
+		out[3] = 12; /* stable, one panel subunit */
+		memset(out + 6, 0xff, 5);
+		out[6] = 7;
+		out[7] = 0x48;
+	} else if (n == 8 && !p[3] && p[4] == 0x48 && p[5] == 0x7c && !p[7]) {
+		unsigned key = p[6] & 127;
+		switch (key) {
+		case BT_VOLUME_UP: case BT_VOLUME_DOWN: case BT_PLAY: case BT_STOP:
+		case BT_PAUSE: case BT_NEXT: case BT_PREVIOUS:
+			out[3] = (p[6] & 128) || (media_send && !media_send(key)) ? 9 : 10;
+			break;
+		}
+	}
+	return n < 11 ? n : 11;
 }

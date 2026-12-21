@@ -5971,19 +5971,25 @@ Keep 64 bonds, require explicit removal at capacity and store device
 preferences separately from the key records. The controller uses legacy PIN pairing.
 
 When idle, FW89 accepts an incoming ACL to meet the controller deadline. The
-system UI asks the owner to authorize that address and choose one service.
+system UI requests initial pairing approval or a service choice if needed.
 The worker holds authentication and channel requests for up to 45 seconds.
 Reject, timeout and remote disconnect discard the offer. Ask for digits
 only on an HCI PIN Code Request. Separate service selection from the PIN
 so a computer can supply the PIN first and saved keys need no PIN dialog. Pair only saves the
 bond after encryption and closes the link. A new connection can use the same
 key for a different service. A radio restart restores the owner's last on/off choice.
-Store the last successful role, profile history, advertised services, name
-and auto-connect preference per local and remote address. Prefer the most
-recent eligible device. Join network and Headphones initiate a connection.
-A saved Gamepad or PC audio host can initiate its previous service when
-auto-connect is enabled. Never grant file browsing or host a network solely
-because the peer is bonded. Explicit Disconnect suspends retries.
+Store the selected mode independently of the successful profile history,
+advertised services, device type, name and outgoing auto-connect preference.
+On 2026-12-21 the owner chose automatic acceptance of the selected incoming
+mode for each authenticated peer. Use the saved file access level. A bond
+alone has no selected mode. Explicit Disconnect suspends outgoing retries.
+Use tethering and Headphones are the two outgoing modes.
+
+Use the pairing ACL for a best-effort SDP query after encryption. Publish
+pairing success immediately. Limit discovery to five seconds, yield to a
+user operation or incoming page and keep previous results on failure.
+Skip this query for dedicated audio devices. Mode selection saves the
+choice without initiating a connection. Connect starts the selected mode.
 
 On 2026-12-21 the owner replaced the Logs drive with normal access to
 Data/fw89var. Its contents, including logs, settings and keys, follow the
@@ -6023,8 +6029,18 @@ MTU can require fewer frames. Use a direct resampling table for 44.1 and
 48 kHz conversion so a sink choosing the other clock does not overload
 the decoder. See [audio](audiod.md#output-format-resampling-and-gapless).
 
-Use the stock 921600 baud target with reset fallback, and expose faster
-rates for debug measurement. Reuse the file server with restricted roots
+Use the stock 921600 baud target with reset fallback. Allow faster UART
+rates for one Bluetooth session after controller readback verification.
+This keeps an unreliable rate from surviving restart while allowing file
+and audio tests on a handset. Use interrupt-driven USART1 refills to free
+the ARM during A2DP transmission. Keep AVRCP on its own L2CAP channel
+and send media commands through the bus so a busy player cannot block H4.
+Use the DSP worker's adjacent PENDING and DONE words to check for completed
+jobs when the notification times out. Only accept a missing notification
+with PENDING clear and exactly one new completion. Preserve the existing
+bounded ARM fallback for stalled jobs.
+
+Reuse the file server with restricted roots
 and keep the phone NAP role independent
 of routing direction. SSH is opt-in per PAN session with phone-generated
 credentials and optional key-only authentication. See [Bluetooth](bluetooth.md)

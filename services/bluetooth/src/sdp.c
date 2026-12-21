@@ -36,7 +36,7 @@ static bool sequence(struct bytes *in, struct bytes *seq) {
 }
 
 static int matches(struct bytes uuids) {
-	int mask = 1 | 2 | 4 | 8 | 16;
+	int mask = 1 | 2 | 4 | 8 | 16 | 32;
 	static const uint8_t base[12] = {0,0,0x10,0,0x80,0,0,0x80,0x5f,0x9b,0x34,0xfb};
 	while (uuids.len) {
 		const uint8_t *p = uuids.p;
@@ -50,6 +50,8 @@ static int matches(struct bytes uuids) {
 			unsigned id = be(p + (n == 2 ? 0 : 2));
 			if (id == 0x110a || id == 0x19)
 				mask &= 16;
+			else if (id == 0x110c || id == 0x17)
+				mask &= 32;
 			else if (id == 0x1124 || id == 0x11)
 				mask &= 8;
 			else if (id == 0x000f)
@@ -112,6 +114,13 @@ static size_t record(uint8_t *out, unsigned channel, struct bytes attrs) {
 	bool pad = channel == 4;
 	uint8_t audio[] = {0x35,16,0x35,6,0x19,1,0,9,0,0x19,0x35,6,0x19,0,0x19,9,1,2};
 	uint8_t player[] = {9,0,1};
+	if (channel == 6) {
+		standard[4] = 0x0c;
+		profile[6] = 0x0e;
+		audio[9] = audio[14] = 0x17;
+		audio[17] = 0;
+		memcpy(name + 2, "FW89 Media", 10);
+	}
 	if (channel == 5) {
 		standard[4] = 0x0a;
 		profile[6] = 0x0d;
@@ -129,14 +138,14 @@ static size_t record(uint8_t *out, unsigned channel, struct bytes attrs) {
 	} table[] = {
 		{0,handle,sizeof(handle)},
 		{1,standard,sizeof(standard)},
-		{4,channel == 5 ? audio : pad ? hid : pan ? network : protocol,channel == 5 ? sizeof(audio) : pad ? sizeof(hid) : pan ? sizeof(network) : sizeof(protocol)}, {5,browse,sizeof(browse)},
+		{4,channel >= 5 ? audio : pad ? hid : pan ? network : protocol,channel >= 5 ? sizeof(audio) : pad ? sizeof(hid) : pan ? sizeof(network) : sizeof(protocol)}, {5,browse,sizeof(browse)},
 		{9,profile,sizeof(profile)}, {0x0d,interrupt,pad ? sizeof(interrupt) : 0},
 		{0x100,name,sizeof(name)-1},
 		{0x201,version,pad ? 3 : 0}, {0x202,subclass,pad ? 2 : 0}, {0x203,country,pad ? 2 : 0},
 		{0x204,yes,pad ? 2 : 0}, {0x205,no,pad ? 2 : 0},
 		{0x206,descriptor,pad ? sizeof(descriptor) : 0}, {0x207,language,pad ? sizeof(language) : 0},
 		{0x209,yes,pad ? 2 : 0}, {0x20d,no,pad ? 2 : 0}, {0x20e,no,pad ? 2 : 0},
-		{0x311,player,channel == 5 ? sizeof(player) : 0},
+		{0x311,player,channel >= 5 ? sizeof(player) : 0},
 		{0x30a,security,pan ? sizeof(security) : 0},
 		{0x30b,access,channel == 3 ? sizeof(access) : 0},
 		{0x30c,speed,channel == 3 ? sizeof(speed) : 0},
@@ -163,13 +172,13 @@ int bt_sdp(const uint8_t *p, size_t n, uint8_t *out, size_t mtu, int mode) {
 	int error = 3, mask;
 	struct bytes in = {p + 5, n - 5}, seq, attrs = {0};
 	unsigned op = *p;
-	int enabled = mode >= BT_AUDIO ? 16 : mode == BT_GAMEPAD ? 8 : mode >= BT_LOCAL ? 4 : mode == BT_JOIN ? 2 : 1;
+	int enabled = mode >= BT_AUDIO ? 48 : mode == BT_GAMEPAD ? 8 : mode >= BT_LOCAL ? 4 : mode == BT_JOIN ? 2 : 1;
 	if (be(p + 3) != n - 5) {
 		error = 4;
 		goto fail;
 	}
 	if (op == 4) {
-		if (in.len < 4 || be(in.p) != 1 || be(in.p + 2) < 1 || be(in.p + 2) > 5 || !(enabled & (1 << (be(in.p + 2) - 1)))) {
+		if (in.len < 4 || be(in.p) != 1 || be(in.p + 2) < 1 || be(in.p + 2) > 6 || !(enabled & (1 << (be(in.p + 2) - 1)))) {
 			error = 2;
 			goto fail;
 		}
@@ -197,7 +206,7 @@ int bt_sdp(const uint8_t *p, size_t n, uint8_t *out, size_t mtu, int mode) {
 		if (offset)
 			goto fail;
 		unsigned count = 0;
-		for (unsigned ch = 1; ch <= 5 && count < limit; ch++) {
+		for (unsigned ch = 1; ch <= 6 && count < limit; ch++) {
 			if (!(mask & (1 << (ch - 1))))
 				continue;
 			store(out + 9 + count*4, 1);
@@ -212,7 +221,7 @@ int bt_sdp(const uint8_t *p, size_t n, uint8_t *out, size_t mtu, int mode) {
 	}
 	uint8_t data[256];
 	size_t len = op == 6 ? 2 : 0;
-	for (unsigned ch = 1; ch <= 5; ch++)
+	for (unsigned ch = 1; ch <= 6; ch++)
 		if (mask & (1 << (ch - 1)))
 			len += record(data + len, ch, attrs);
 	if (op == 6) {

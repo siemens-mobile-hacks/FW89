@@ -47,10 +47,15 @@ static uint32_t saved[sizeof(pins)];
 static bool active, clk32_held;
 static uint8_t rx[RX_SIZE];
 static unsigned head, tail;
-static hal_sem_t wake;
+static hal_sem_t wake, tx_done;
+/* The single H4 writer owns the buffer until the final FIFO refill.
+ * Access the cursor only from the ISR or with interrupts masked. */
+static const uint8_t *tx_data;
+static volatile size_t tx_left;
+static bool tx_irq_ok;
 static volatile unsigned wanted;
 static int fault;
-static uint32_t received, sent, fault_con;
+static uint32_t received, sent, fault_con, refills;
 
 static void outport(char out[16]) {
 	uint8_t v;
@@ -90,16 +95,39 @@ static void drain(void) {
 	if (USART_CON(USART1) & (USART_CON_OE | USART_CON_FE)) {
 		fault_con = USART_CON(USART1);
 		fault = -EIO;
-		USART_IMSC(USART1) = 0;
+		USART_IMSC(USART1) &= ~USART_IMSC_RX;
 		return;
 	}
 	while (USART_FSTAT(USART1) & USART_FSTAT_RXFFL) {
 		if (head - tail == RX_SIZE) {
-			USART_IMSC(USART1) = 0;
+			USART_IMSC(USART1) &= ~USART_IMSC_RX;
 			return;
 		}
 		rx[head++ % RX_SIZE] = (uint8_t)USART_RXB(USART1);
 		received++;
+	}
+}
+
+static void refill(void) {
+	unsigned used = (USART_FSTAT(USART1) & USART_FSTAT_TXFFL) >> USART_FSTAT_TXFFL_SHIFT;
+	while (used++ < FIFO_SIZE && tx_left) {
+		USART_TXB(USART1) = *tx_data++;
+		tx_left--;
+		sent++;
+	}
+}
+
+static void transmit_irq(int irq, void *arg) {
+	(void)irq;
+	(void)arg;
+	USART_ICR(USART1) = USART_ICR_TX;
+	if (tx_left) {
+		refills++;
+		refill();
+		if (!tx_left) {
+			USART_IMSC(USART1) &= ~USART_IMSC_TX;
+			hal_sem_post(&tx_done);
+		}
 	}
 }
 
@@ -169,7 +197,8 @@ static void setup(uint32_t rate) {
 	divider(rate, BT_BAUD);
 	USART_RXFCON(USART1) = USART_RXFCON_RXFEN | USART_RXFCON_RXFFLU |
 	                       (1u << USART_RXFCON_RXFITL_SHIFT);
-	USART_TXFCON(USART1) = USART_TXFCON_TXFEN | USART_TXFCON_TXFFLU;
+	USART_TXFCON(USART1) = USART_TXFCON_TXFEN | USART_TXFCON_TXFFLU |
+	                       (2u << USART_TXFCON_TXFITL_SHIFT);
 	USART_FCCON(USART1) = USART_FCCON_CTSEN | USART_FCCON_RTSEN |
 	                      (6u << USART_FCCON_RTS_TRIGGER_SHIFT);
 	GPIO_PIN(FW89_GPIO_BT_RX) = GPIO_IS_ALT0 | GPIO_PS_ALT | GPIO_DIR_IN;
@@ -186,8 +215,10 @@ static void setup(uint32_t rate) {
 void hal_bt_close(void) {
 	if (!active)
 		return;
-	hal_log(HAL_LOG_INFO, "bt: close rx=%lu tx=%lu", (unsigned long)received, (unsigned long)sent);
+	hal_log(HAL_LOG_INFO, "bt: close rx=%lu tx=%lu tx_refills=%lu", (unsigned long)received,
+	        (unsigned long)sent, (unsigned long)refills);
 	hal_irq_disable(VIC_USART1_RX_IRQ);
+	hal_irq_disable(VIC_USART1_TX_IRQ);
 	USART_IMSC(USART1) = 0;
 	if (hal_pmic_write(D1094XX_OUTPORT_CONTROL, RESET_LOW) < 0)
 		hal_log(HAL_LOG_ERR, "bt: controller reset failed");
@@ -197,6 +228,7 @@ void hal_bt_close(void) {
 	for (unsigned i = 0; i < sizeof(pins); i++)
 		GPIO_PIN(pins[i]) = saved[i];
 	hal_sem_destroy(&wake);
+	hal_sem_destroy(&tx_done);
 	active = false;
 }
 
@@ -223,6 +255,8 @@ int hal_bt_open(void) {
 		return ret;
 	}
 	hal_irq_disable(VIC_USART1_RX_IRQ);
+	hal_irq_disable(VIC_USART1_TX_IRQ);
+	tx_irq_ok = hal_irq_attach(VIC_USART1_TX_IRQ, transmit_irq, NULL) == 0;
 	/* The BRF6150's slow clock. Stock enables it just before the reset pulse
 	 * and never turns it off (doc/hw/bluetooth.md). */
 	if (!clk32_held) {
@@ -243,8 +277,10 @@ int hal_bt_open(void) {
 	setup(rate);
 	head = tail = 0;
 	fault = 0;
-	fault_con = received = sent = 0;
+	fault_con = received = sent = refills = 0;
 	hal_sem_init(&wake, 0);
+	hal_sem_init(&tx_done, 0);
+	tx_left = 0;
 	wanted = 0;
 	active = true;
 	uint32_t cts_low = USART_FCSTAT(USART1);
@@ -273,6 +309,10 @@ int hal_bt_open(void) {
 	        (unsigned long)USART_FSTAT(USART1), pmic);
 	USART_IMSC(USART1) = USART_IMSC_RX;
 	hal_irq_enable(VIC_USART1_RX_IRQ);
+	if (tx_irq_ok)
+		hal_irq_enable(VIC_USART1_TX_IRQ);
+	else
+		hal_log(HAL_LOG_WARN, "bt: tx irq unavailable, polling");
 	return 0;
 }
 
@@ -281,7 +321,34 @@ int hal_bt_write(const uint8_t *data, size_t size) {
 		return -ENODEV;
 	if (!data && size)
 		return -EINVAL;
-	for (size_t i = 0; i < size; i++) {
+	size_t i = 0;
+	if (size > FIFO_SIZE && tx_irq_ok) {
+		hal_irqstate_t flags = hal_irq_save();
+		tx_data = data;
+		tx_left = size;
+		USART_ICR(USART1) = USART_ICR_TX;
+		refill();
+		USART_IMSC(USART1) |= USART_IMSC_TX;
+		hal_irq_restore(flags);
+		/* Even the largest H4 fragment at reset speed takes only 31 ms.
+		 * If TX interrupts stop, continue polling from the first unsent
+		 * byte. Never replay a partial command or retain the caller's data. */
+		bool woke = hal_sem_timedwait(&tx_done, 60);
+		flags = hal_irq_save();
+		USART_IMSC(USART1) &= ~USART_IMSC_TX;
+		i = size - tx_left;
+		tx_left = 0;
+		tx_data = NULL;
+		hal_irq_restore(flags);
+		if (i == size) {
+			if (!woke)
+				hal_sem_timedwait(&tx_done, 0); /* completion raced the timeout */
+			return 0;
+		}
+		tx_irq_ok = false;
+		hal_log(HAL_LOG_WARN, "bt: tx irq stalled at %u/%u, polling", (unsigned)i, (unsigned)size);
+	}
+	for (; i < size; i++) {
 		uint32_t start = hal_stm_us();
 		while (((USART_FSTAT(USART1) & USART_FSTAT_TXFFL) >> USART_FSTAT_TXFFL_SHIFT) >= FIFO_SIZE) {
 			if (hal_stm_us() - start >= STALL_US) {
@@ -311,7 +378,7 @@ int hal_bt_read(uint8_t *data, size_t size) {
 		while ((size_t)count < size && tail != head)
 			data[count++] = rx[tail++ % RX_SIZE];
 		if (head - tail < RX_SIZE)
-			USART_IMSC(USART1) = USART_IMSC_RX;
+			USART_IMSC(USART1) |= USART_IMSC_RX;
 	}
 	hal_irq_restore(flags);
 	return count;

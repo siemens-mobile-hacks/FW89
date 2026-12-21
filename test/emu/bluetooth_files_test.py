@@ -142,6 +142,12 @@ class PC(Nap):
         self.signal(5, cfg[1], words(local, 0, 0))
         assert self.recv(1)[0] == 5
 
+    def profiles(self, records):
+        self.accept_channel(1, 65)
+        assert self.encrypted
+        assert self.recv(65) == bytes.fromhex('060001000d 3503191002 ffff 3503090001 00')
+        self.send(65, bytes.fromhex('070001') + be(len(records) + 3) + be(len(records)) + records + bytes(1))
+
     def receive_file(self):
         while not self.encrypted:
             self.pump()
@@ -231,6 +237,8 @@ class PC(Nap):
         if audio:
             self.send(sdp, bytes.fromhex('060001000f 350319110a ffff 35050a0000ffff 00'))
             assert bytes.fromhex('190019090102') in self.recv(64)
+            self.send(sdp, bytes.fromhex('060002000f 350319110c ffff 35050a0000ffff 00'))
+            assert bytes.fromhex('190017090100') in self.recv(64)
             self.av = self.channel(25, 65)
             self.send(self.av, bytes.fromhex('0001'))
             assert self.recv(65) == bytes.fromhex('020104000800')
@@ -354,6 +362,13 @@ def name(value):
 
 
 def listen(phone, pc, codec, seconds, rate=44100, music=False, camera=False):
+    assert b'bt: tx irq' not in phone.log.read_bytes()
+    remote = pc.channel(23, 67)
+    assert pc.encrypted
+    pc.send(remote, bytes.fromhex('100e00'))
+    assert pc.recv(67) == bytes.fromhex('130e00')
+    pc.send(remote, bytes.fromhex('20110e01487c4800'))
+    assert pc.recv(67) == bytes.fromhex('22110e08487c4800')
     offset = phone.size()
     if music:
         # Exercise the foreground player's progress updates too. The test card
@@ -374,7 +389,11 @@ def listen(phone, pc, codec, seconds, rate=44100, music=False, camera=False):
     timestamp = seq = 0
     arrivals = []
     opened = False
+    buttons = [(6, 'volume_down'), (10, 'volume_up'), (20, 'soft_right')] if music and not camera else []
     while timestamp < seconds * rate:
+        if buttons and timestamp >= buttons[0][0] * rate:
+            _, button = buttons.pop(0)
+            emu.monitor(phone.name, f"sendkey {phone.keys[button]} 120")
         if camera and not opened and timestamp >= 15 * rate:
             # emu.key() sleeps through the press and another 500 ms. Drain
             # RTP throughout and check viewfinder readiness in the log below.
@@ -410,12 +429,43 @@ def listen(phone, pc, codec, seconds, rate=44100, music=False, camera=False):
             if select.select([pc.sock], [], [], .05)[0]:
                 pc.pump()
         result.result()
+    if not music:
+        def press(key):
+            for edge in (key, key | 128):
+                pc.send(remote, bytes.fromhex('50110e00487c') + bytes([edge, 0]))
+            for edge in (key, key | 128):
+                while True:
+                    packet = pc.pump()
+                    if packet and packet[0] != 66:
+                        assert packet == (67, bytes.fromhex('52110e09487c') + bytes([edge, 0])), packet
+                        break
+
+        press(0x46)
+        assert emu_ok('serial', phone.name, '--send', 'fw89 audio status\r',
+                      '--expect', 'audio: status state=paused', '--timeout', 10)
+        def volume():
+            start = phone.size()
+            assert emu_ok('serial', phone.name, '--send', 'fw89 audio status\r',
+                          '--expect', 'audio: status 0', '--timeout', 10)
+            return int(re.search(rb'output=bluetooth volume=(\d+)', phone.log.read_bytes()[start:])[1])
+
+        level = volume()
+        press(0x42)
+        assert volume() == level - 1
+        press(0x41)
+        assert volume() == level
+        press(0x44)
+        assert emu_ok('serial', phone.name, '--send', 'fw89 audio status\r',
+                      '--expect', 'audio: status state=playing', '--timeout', 10)
+        assert pc.recv(66)[0] == 128
+        print('PASS AVRCP pause, volume and resume')
 
 
 def check_playback(phone, codec, seconds, rate, music, camera, opened, offset, data, timestamp, seq):
     assert emu_ok('serial', phone.name, '--send', 'fw89 audio stats\r',
                   '--expect', 'audio: stats 0', '--timeout', 10)
     assert b'audio: stats underruns=0 ' in phone.log.read_bytes()[offset:]
+    assert b'bt: tx irq' not in phone.log.read_bytes()[offset:]
     assert emu_ok('serial', phone.name, '--send', 'fw89 audio status\r',
                   '--expect', 'output=bluetooth ', '--timeout', 15)
     pcm = subprocess.run(['ffmpeg', '-v', 'error', '-f', 'sbc' if codec == 'sbc' else 'loas',
@@ -432,6 +482,11 @@ def check_playback(phone, codec, seconds, rate, music, camera, opened, offset, d
         log = phone.log.read_bytes()[offset:]
         if camera:
             assert opened and b'camera: viewfinder ready' in log
+        if not camera:
+            for button in (b'volume_down', b'volume_up', b'soft_right'):
+                match = re.search(rb'ui-stats: key ' + button + rb' handle ([\d.]+)', log)
+                assert match and float(match[1]) < 500, (button, match)
+                print(match[0].decode())
         status = re.search(rb'audio: status state=playing pos=(\d+)', log)
         assert status and int(status[1]) >= (seconds - 1) * 1000, status
         print(f'bluetooth: Music position {int(status[1])} ms')
@@ -523,6 +578,8 @@ def incoming_pair(phone, keys, pc, address):
     assert phone.path == 'bt-incoming'
     assert emu_ok('shot', phone.name, phone.log.parent / 'incoming-pin.png')
     keys('center')
+    records = bytes.fromhex('3514 3508 090001 3503191116 3508 090001 3503191105')
+    pc.profiles(records)
     closed()
     assert pc.key
     print('PASS pair only from idle without search')
@@ -531,13 +588,14 @@ def incoming_pair(phone, keys, pc, address):
     assert emu_ok('shot', phone.name, phone.log.parent / 'paired.png')
     keys('center')
     assert phone.path == 'settings/bt-device', phone.path
-    keys('up', 'up', 'center', 'center')
+    keys('down', 'center')
+    assert emu_ok('shot', phone.name, phone.log.parent / 'automatic-profiles.png')
+    keys('up', 'center')
+    assert emu_ok('shot', phone.name, phone.log.parent / 'other-modes.png')
+    keys('soft_right', 'down', 'center')
     while not pc.encrypted:
         pc.pump()
-    pc.accept_channel(1, 65)
-    assert pc.recv(65) == bytes.fromhex('060001000d 3503191002 ffff 3503090001 00')
-    records = bytes.fromhex('3514 3508 090001 3503191116 3508 090001 3503191105')
-    pc.send(65, bytes.fromhex('070001') + be(len(records) + 3) + be(len(records)) + records + bytes(1))
+    pc.profiles(records)
     closed()
     assert emu_ok('serial', phone.name, '--send', r'fw89 bt status\r',
                   '--expect', 'link disconnected link_error 0', '--timeout', 10)
@@ -569,12 +627,12 @@ def incoming_pair(phone, keys, pc, address):
 
 
 def exercise(phone, sock, network, identity, reconnect, gamepad, audio, baud, readonly, seconds, incoming,
-             music=False, camera=False, cpu_max=None):
+             music=False, camera=False, cpu_max=None, lang='en', trial=None):
     if not phone.wait(re.compile(rb'fw89_main: ui 0\r?\n'), 0, 90):
         raise RuntimeError('UI failed to start')
     if b'input: END held at start' in phone.log.read_bytes():
         assert phone.wait(re.compile(rb'input: END released'), 0, 60)
-    if err := phone.command('test-cfg trace=1 hold=1 noanim=1 lang=en theme=dark'):
+    if err := phone.command(f'test-cfg trace=1 hold=1 noanim=1 lang={lang} theme=dark'):
         raise RuntimeError(err)
 
     def keys(*sequence):
@@ -591,6 +649,25 @@ def exercise(phone, sock, network, identity, reconnect, gamepad, audio, baud, re
     ready = phone.wait(re.compile(rb'controller ready .*bdaddr=([0-9A-F:]+)'), 0)
     assert ready
     check_screen(phone, 'on')
+    if trial:
+        keys('down', 'down', 'center')
+        assert emu_ok('shot', phone.name, phone.log.parent / 'uart.png')
+        keys('up', 'center')
+        rates = [921600, 1500000, 1625000, 2000000, 3000000, 3250000]
+        keys(*(['down'] * rates.index(trial)))
+        assert emu_ok('shot', phone.name, phone.log.parent / 'speed.png')
+        mark = phone.size()
+        keys('center')
+        assert phone.wait(re.compile(rb'benchmark baud=%d bytes=15872' % trial), mark, 15)
+        assert phone.wait(re.compile(rb'controller ready .*baud=%d' % trial), mark, 10)
+        assert emu_ok('serial', phone.name, '--send', r'fw89 bt status\r',
+                      '--expect', f'bt: baud={trial}', '--timeout', 5)
+        emu.phone_sleep(phone.name, 1)
+        assert emu_ok('shot', phone.name, phone.log.parent / 'verified.png')
+        keys('soft_right')
+        assert emu_ok('shot', phone.name, phone.log.parent / 'active-rate.png')
+        keys('soft_right', 'up', 'up')
+        print('PASS session UART trial', trial)
     pc = PC(sock, bytes.fromhex('42000001aa00'), '1234')
     if incoming:
         incoming_pair(phone, keys, pc, bytes.fromhex(ready[1].decode().replace(':', ''))[::-1])
@@ -623,29 +700,74 @@ def exercise(phone, sock, network, identity, reconnect, gamepad, audio, baud, re
         assert phone.wait(re.compile(rb'ui: shown bt-incoming'), start)
         assert emu_ok('shot', phone.name, phone.log.parent / 'pin-entry.png')
         keys(*'1234', 'center')
-        pc.wait_disconnect()
+        if gamepad:
+            # Hold the discovery reply. The menu and Connect must remain usable.
+            pc.accept_channel(1, 65)
+            assert pc.encrypted and pc.recv(65) == bytes.fromhex('060001000d 3503191002 ffff 3503090001 00')
+        elif mode != 6:
+            pc.profiles(bytes.fromhex('3500'))
+        if not gamepad:
+            pc.wait_disconnect()
         assert pc.key
         if mode != 6:
             assert phone.wait(re.compile(rb'ui: shown settings/bt-device'), start)
             assert emu_ok('shot', phone.name, phone.log.parent / 'services.png')
-            keys(*(['down'] * (mode - 1)), 'center')
+            keys('down', 'center')
+            assert emu_ok('shot', phone.name, phone.log.parent / 'modes.png')
+            index = 2 if network == 'reverse' else 1 if network else 4 if gamepad else 5 if audio else 0
+            keys(*(['down'] * index), 'center')
+            if mode == 1:
+                assert emu_ok('shot', phone.name, phone.log.parent / 'permissions.png')
+                if not readonly:
+                    keys('down')
+                keys('center')
+            assert emu_ok('shot', phone.name, phone.log.parent / 'selected.png')
+            assert emu_ok('serial', phone.name, '--send', r'fw89 bt status\r',
+                          '--expect', 'link disconnected', '--timeout', 5)
         start = phone.size()
-        if mode in (1, 2):
-            if network == 'reverse' or (not network and not readonly):
-                keys('down')
-            keys('center')
         if mode != 6:
+            keys('center')
+            if gamepad:
+                pc.wait_disconnect()
+                print('PASS Connect while automatic profile discovery is unanswered')
             assert emu_ok('serial', phone.name, '--send', r'fw89 bt status\r',
                           '--expect', 'link listening', '--timeout', 5)
             assert b'ui: shown bt-incoming' not in phone.log.read_bytes()[start:]
             assert emu_ok('shot', phone.name, phone.log.parent / 'waiting.png')
         if mode == 6:
+            emu.phone_sleep(phone.name, 0.6)
+            assert emu_ok('shot', phone.name, phone.log.parent / 'connecting.png')
             pc.headphones(audio == 'headphones-aac')
         else:
             pc.connect(address, network, reconnect, gamepad, audio)
         assert b'ui: shown bt-incoming' not in phone.log.read_bytes()[start:]
         emu.phone_sleep(phone.name, 1)
         assert emu_ok('shot', phone.name, phone.log.parent / 'active.png')
+        if mode == 6:
+            keys('down', 'down', 'down')
+            assert emu_ok('shot', phone.name, phone.log.parent / 'my-device-row.png')
+            start = phone.size()
+            keys('center')
+            assert phone.wait(re.compile(rb'ui: shown settings/bt-device'), start)
+            assert emu_ok('shot', phone.name, phone.log.parent / 'connected-local.png')
+            keys('soft_right')
+            keys('down')
+            assert emu_ok('shot', phone.name, phone.log.parent / 'connected-known.png')
+            start = phone.size()
+            keys('center')
+            assert phone.wait(re.compile(rb'ui: shown settings/bt-device'), start)
+            keys('down', 'down')
+            assert emu_ok('shot', phone.name, phone.log.parent / 'connected-auto.png')
+            keys('soft_right')
+            assert emu_ok('serial', phone.name, '--send', r'fw89 bt status\r',
+                          '--expect', 'link connected', '--timeout', 5)
+        if not (audio or network or gamepad or readonly or reconnect):
+            keys('soft_left', 'down', 'center')
+            assert emu_ok('shot', phone.name, phone.log.parent / 'selected-share.png')
+            keys('soft_right', 'soft_right')
+            keys('soft_left', 'down', 'down', 'center')
+            assert emu_ok('shot', phone.name, phone.log.parent / 'files-auto-off.png')
+            keys('center', 'soft_right')
         if audio:
             codec = audio.split('-')[-1].upper()
             rate = 48000 if audio == 'sbc' else 44100
@@ -664,7 +786,7 @@ def exercise(phone, sock, network, identity, reconnect, gamepad, audio, baud, re
                 start = phone.size()
                 keys('soft_left')
                 assert emu_ok('shot', phone.name, phone.log.parent / 'headset.png')
-                keys('down', 'center', 'down', 'down')
+                keys('down', 'down', 'down', 'center', 'down', 'down')
                 assert emu_ok('shot', phone.name, phone.log.parent / 'codecs.png')
                 keys('center')
                 pc.wait_disconnect()
@@ -687,9 +809,10 @@ def exercise(phone, sock, network, identity, reconnect, gamepad, audio, baud, re
         assert pc.key
         pc.drop_link()
         address = bytes.fromhex(ready[1].decode().replace(':', ''))[::-1]
-        pc.connect(address, gamepad=gamepad, audio=audio)
+        pc.connect(address, network=network, gamepad=gamepad, audio=audio)
         assert pc.encrypted and b'ui: shown bt-incoming' not in phone.log.read_bytes()[start:]
-        print('PASS host reconnect without another prompt', audio or 'gamepad')
+        print('PASS host reconnect without another prompt',
+              audio or network or ('gamepad' if gamepad else 'read only' if readonly else 'read/write'))
 
     if audio:
         listen(phone, pc, audio, seconds, 48000 if audio == 'sbc' else 44100)
@@ -726,6 +849,7 @@ def exercise(phone, sock, network, identity, reconnect, gamepad, audio, baud, re
         return
     if network:
         from bluetooth_pc import exercise_network
+        auto_reconnect()
         exercise_network(phone, pc, keys, network, identity)
         if network == 'local':
             interrupt_and_send(phone, keys, pc)
@@ -734,6 +858,7 @@ def exercise(phone, sock, network, identity, reconnect, gamepad, audio, baud, re
             assert b'bnep0 192.168.89.1/24 RUNNING' not in phone.log.read_bytes()[start:]
             print('PASS PAN down after switching to Object Push')
         return
+    auto_reconnect()
     target = bytes.fromhex('f9ec7bc4953c11d2984e525400dc9e09')
     assert pc.obex(0x80, b'\x10\x00\x10\x00' + hdr(0x46, target))[0] == 0xa0
     listing = hdr(0x42, b'x-obex/folder-listing\0')
@@ -772,6 +897,24 @@ def exercise(phone, sock, network, identity, reconnect, gamepad, audio, baud, re
     assert pc.obex(0x85, b'\x03\0')[0] == 0xa0
     assert pc.obex(0x85, b'\x03\0')[0] == 0xa0
     print('PASS Data/fw89var settings, logs download and session permissions')
+    # Reopen a browser at / while the server is still inside Data.
+    for empty in (hdr(1, b''), name('')):
+        assert pc.obex(0x85, b'\x02\0' + empty)[0] == 0xa0
+        assert b'<folder name="Data"' in pc.get(listing)
+        assert pc.obex(0x85, b'\x02\0' + name('Data'))[0] == 0xa0
+    assert pc.obex(0x85, b'\x02\0' + name('fw89var'))[0] == 0xa0
+    assert pc.obex(0x81)[0] == 0xa0
+    assert pc.obex(0x80, b'\x10\x00\x10\x00' + hdr(0x46, target))[0] == 0xa0
+    assert b'<folder name="Data"' in pc.get(listing)
+    assert pc.obex(0x85, b'\x02\0' + name('Data'))[0] == 0xa0
+    print('PASS OBEX root on reused session and reconnect from Data/fw89var')
+    if reconnect:
+        assert pc.obex(0x85, b'\x02\0' + name('fw89var'))[0] == 0xa0
+        auto_reconnect()
+        assert pc.obex(0x80, b'\x10\x00\x10\x00' + hdr(0x46, target))[0] == 0xa0
+        assert b'<folder name="Data"' in pc.get(listing)
+        assert pc.obex(0x85, b'\x02\0' + name('Data'))[0] == 0xa0
+        print('PASS OBEX root after a Bluetooth disconnect inside Data/fw89var')
     if readonly:
         for xml in (root, contents):
             assert b'user-perm="R"' in xml and not re.search(rb'-perm="[^"]*[WD]', xml)
@@ -786,7 +929,7 @@ def exercise(phone, sock, network, identity, reconnect, gamepad, audio, baud, re
             interrupt_and_send(phone, keys, pc, known)
         else:
             start = phone.size()
-            keys('soft_left', 'down', 'center', 'down', 'center')
+            keys('soft_left', 'down', 'center', 'center', 'down', 'center', 'center')
             assert emu_ok('shot', phone.name, phone.log.parent / 'switch.png')
             keys('soft_left')
             pc.wait_disconnect()
@@ -823,6 +966,9 @@ def exercise(phone, sock, network, identity, reconnect, gamepad, audio, baud, re
     assert pc.obex(0x81)[0] == 0xa0
     for timing in re.findall(rb'bluetooth: OBEX [^\r\n]+', phone.log.read_bytes()):
         print(timing.decode())
+    for op in (b'PUT', b'GET'):
+        assert re.search(rb'bluetooth: OBEX ' + op + rb' requests=\d+ ms=\d+ bytes=32768\r?\n',
+                         phone.log.read_bytes())
     print('PASS Bluetooth FTP encrypted browse, Data/fw89var access, 32 KiB round trip and delete')
 
 
@@ -901,6 +1047,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--restart', action='store_true')
     parser.add_argument('--incoming', action='store_true')
+    parser.add_argument('--lang', choices=['en', 'ru'], default='en')
+    parser.add_argument('--trial', type=int, choices=[1500000, 1625000, 2000000, 3000000, 3250000])
     parser.add_argument('--readonly', action='store_true')
     parser.add_argument('--baud', type=int)
     parser.add_argument('--board', default='el71')
@@ -910,6 +1058,7 @@ def main():
     parser.add_argument('--audio', choices=['sbc', 'aac', 'headphones-sbc', 'headphones-aac'])
     parser.add_argument('--sustained', action='store_true', help='check a minute of A2DP audio')
     parser.add_argument('--music-card', type=Path, help='headphones: card image containing /concert.mp3')
+    parser.add_argument('--arm', action='store_true', help='exercise MP3 playback with the DSP decoders off')
     parser.add_argument('--cpu-max', type=int, choices=[52, 104, 208],
                         help='cap the phone clock in MHz during MP3 playback')
     parser.add_argument('--open-camera', action='store_true', help='open the viewfinder during MP3 playback')
@@ -922,6 +1071,8 @@ def main():
         parser.error('--sustained requires --audio')
     if args.music_card and not (args.audio or '').startswith('headphones-'):
         parser.error('--music-card requires a headphones audio test')
+    if args.arm and not args.music_card:
+        parser.error('--arm requires --music-card')
     if args.cpu_max and not args.music_card:
         parser.error('--cpu-max requires --music-card')
     if args.open_camera and (not args.music_card or args.board != 'el71'):
@@ -939,6 +1090,9 @@ def main():
         if args.readonly or args.restart or args.gamepad or args.network == 'local' or args.audio:
             data.mkdir()
             (data / 'ReadOnly.txt').write_bytes(b'unchanged')
+        if args.arm:
+            (data / 'fw89var').mkdir()
+            (data / 'fw89var/fw89-test.cfg').write_text('audio.dsp_decoders = 0\n')
         if args.audio and not args.music_card:
             subprocess.run(['ffmpeg', '-v', 'error', '-f', 'lavfi', '-i',
                             f'sine=frequency=440:duration={seconds + 2}', '-ac', '2', data / 'tone.wav'], check=True)
@@ -963,7 +1117,7 @@ def main():
             try:
                 exercise(Phone(args.name, args.board), sock, args.network, identity, args.reconnect,
                          args.gamepad, args.audio, args.baud, args.readonly, seconds, args.incoming,
-                         bool(args.music_card), args.open_camera, args.cpu_max)
+                         bool(args.music_card), args.open_camera, args.cpu_max, args.lang, args.trial)
             except TimeoutError:
                 emu_ok('serial', args.name, '--send', r'fw89 bt status\rfw89 bt dump\r',
                        '--expect', 'bt: usart1', '--timeout', 10)

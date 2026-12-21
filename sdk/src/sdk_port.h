@@ -76,6 +76,8 @@ void sdk_audio_from_status(const struct audiod_status *st, struct fw89_playback 
 unsigned sdk_audio_volume_from(unsigned level);
 /* The volume audiod reported in an event, so fw89_audio_volume() needs no call. */
 void sdk_audio_volume_heard(unsigned level);
+/* A side key must not wait for the service to save the volume. */
+unsigned sdk_audio_volume_step(int delta);
 /* A request to audiod: 0, a negative errno, or -ENOSYS without audiod. */
 struct audiod_msg;
 int sdk_audio_call(uint16_t type, const struct audiod_msg *m, size_t len, struct audiod_status *st);

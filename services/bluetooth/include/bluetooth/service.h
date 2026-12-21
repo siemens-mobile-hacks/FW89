@@ -119,3 +119,7 @@ int bluetooth_local(char name[64], const char *set, int visible);
 int bluetooth_options(const char *address, int codec);
 
 bool bluetooth_paired_event(char peer[18]);
+
+int bluetooth_mode(const char *address, int mode);
+
+int bluetooth_speed(unsigned baud);

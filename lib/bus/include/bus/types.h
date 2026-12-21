@@ -25,7 +25,8 @@
 	X(BUS_EP_STORAGED,  7, "storaged")  \
 	X(BUS_EP_TELEPHONY, 8, "telephony") /* every FW89 build (telephony.h) */ \
 	X(BUS_EP_JAVA,      9, "java")      /* javad: every FW89 build (java/java.h) */ \
-	/* 10-23: future services; 24-31: tests and debug tools */ \
+	X(BUS_EP_BLUETOOTH, 10, "bluetooth") \
+	/* 11-23: future services; 24-31: tests and debug tools */ \
 	X(BUS_EP_TEST0,    24, "test0")     \
 	X(BUS_EP_TEST1,    25, "test1")     \
 	X(BUS_EP_TEST2,    26, "test2")     \
