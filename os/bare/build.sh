@@ -130,6 +130,10 @@ hal_src=(hal/src/boot/head.S hal/src/boot/boot.c hal/src/boot/wdt.c hal/src/boot
 platform_src=("$gsm"/platform/sim/{card,pps}.c platform/cpu/cpu.c platform/cpu/cpu_policy.c
 	platform/gsm/siegsm_{os,cpu,simhw}.c platform/accessory/accessory.c)
 platform_inc=(-Ihal/include -Iplatform/include -I"$gsm/include" -Ithird_party/sieeeprom/include)
+# The Layer 1 suite replaces the PCM player, which normally dispatches its DSP commands.
+if [[ " $* " == *" $gsm/test/emu/gsm-l1/pcm_stub.c "* ]]; then
+	main_src+=(test/hal/dsp_no_pcm.c)
+fi
 # The S75 panel payload draws with FW89's SSD1286 driver; it supplies the driver's helpers itself.
 if [[ " $* " == *" test/hal/suites/w2182_panel.c "* ]]; then
 	platform_src+=(platform/display/ssd1286.c)
