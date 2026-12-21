@@ -605,6 +605,8 @@ static bool can_zoom(const struct viewer *v) {
 }
 
 static uint16_t centre_icon(const struct viewer *v) {
+	if (v->err == -ECANCELED)
+		return FW89_ICON_PLAY;
 	if (!can_zoom(v))
 		return FW89_ICON_NONE;
 	return zoomed(v) ? FW89_ICON_MAGNIFYING_GLASS_MINUS : FW89_ICON_MAGNIFYING_GLASS_PLUS;
@@ -1446,7 +1448,9 @@ static bool view_key(fw89_screen *s, const struct fw89_key *k) {
 				options(v);
 			return true;
 		case FW89_ROLE_CENTER:
-			if (press)
+			if (press && v->err == -ECANCELED)
+				open_current(v);
+			else if (press)
 				zoom_toggle(v);
 			return true;
 		case FW89_ROLE_LEFT:
