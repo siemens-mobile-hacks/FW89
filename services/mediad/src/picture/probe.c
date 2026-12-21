@@ -34,12 +34,12 @@ static uint32_t t32(const struct tiff *t, uint32_t at) {
 
 /* The value of a short or long entry of the IFD at ifd, or -1. */
 static int64_t ifd_value(const struct tiff *t, uint32_t ifd, uint16_t tag) {
-	if (ifd > t->n - 2)
+	if (ifd > t->n || t->n - ifd < 2)
 		return -1;
 	uint32_t count = t16(t, ifd);
 	for (uint32_t i = 0; i < count; i++) {
 		uint32_t e = ifd + 2 + i * 12;
-		if (e > t->n - 12)
+		if (e > t->n || t->n - e < 12)
 			return -1;
 		if (t16(t, e) == tag)
 			return t16(t, e + 2) == 3 ? (int64_t)t16(t, e + 8) : (int64_t)t32(t, e + 8);
@@ -50,7 +50,7 @@ static int64_t ifd_value(const struct tiff *t, uint32_t ifd, uint16_t tag) {
 /* d: APP1's n bytes, at off in the file. */
 static void exif(
         const uint8_t *d, uint32_t n, uint64_t off, struct pic_info *info, struct pic_extra *ex) {
-	if (n < 14 || memcmp(d, "Exif\0\0", 6))
+	if (n < 16 || memcmp(d, "Exif\0\0", 6))
 		return;
 	struct tiff t = {d + 6, n - 6, d[6] == 'I'};
 	if ((t.le && memcmp(t.d, "II*\0", 4)) || (!t.le && memcmp(t.d, "MM\0*", 4)))
@@ -61,7 +61,7 @@ static void exif(
 		static const uint8_t turns[9] = {0, 0, 0, 2, 0, 0, 1, 0, 3};
 		info->turns = v < 9 ? turns[v] : 0;
 	}
-	if (ifd0 > t.n - 2 || ifd0 + 2 + t16(&t, ifd0) * 12u > t.n - 4)
+	if (ifd0 > t.n || t.n - ifd0 < 6 || t16(&t, ifd0) > (t.n - ifd0 - 6) / 12)
 		return;
 	uint32_t ifd1 = t32(&t, ifd0 + 2 + t16(&t, ifd0) * 12u);
 	if (!ifd1)
