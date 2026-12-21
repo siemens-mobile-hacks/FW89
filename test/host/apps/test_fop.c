@@ -51,7 +51,15 @@ static void write_file(const char *path, size_t size, unsigned seed) {
 static const char *claim;
 
 /* A file with an advertised size can end early during a copy. */
-static bool short_source;
+static bool short_source, fail_sync;
+
+int __real_fsync(int fd);
+int __wrap_fsync(int fd) {
+	if (!fail_sync)
+		return __real_fsync(fd);
+	errno = EIO;
+	return -1;
+}
 
 ssize_t __real_read(int fd, void *buf, size_t len);
 ssize_t __wrap_read(int fd, void *buf, size_t len) {
@@ -278,6 +286,10 @@ static void test_move_across(void) {
 	short_source = true;
 	CHECK(run(FOP_MOVE, at("short-read"), other, &p) == -EIO);
 	short_source = false;
+	CHECK(exists(at("short-read")) && !exists(other));
+	fail_sync = true;
+	CHECK(run(FOP_MOVE, at("short-read"), other, &p) == -EIO);
+	fail_sync = false;
 	CHECK(exists(at("short-read")) && !exists(other));
 	if (exists(other))
 		CHECK(fop_remove_tree(other) == 0);
