@@ -218,6 +218,16 @@ class AppStore(unittest.TestCase):
     def user(self):
         return self.build('user', 'user.c', defines=['-DUSER_NEEDS="1.2"'], opts=['--lib', self.lib()])
 
+    def test_reuse_retired_slots(self):
+        img = self.image('reuse')
+        resource = self.tmp / 'replace.txt'
+        resource.write_text('replace me')
+        replace = ['res', 'bundle', f'file={resource}', ',']
+        for _ in range(4):
+            out = self.ok(img, *(replace * 50), 'list', host=True)
+            self.assertEqual(modules(out), [('bundle', '1', 'ready')])
+        self.assertEqual(modules(self.ok(img, 'list', host=True)), [('bundle', '1', 'ready')])
+
     def test_install_and_run(self):
         img = self.image('run')
         out = self.ok(img, 'install', self.relocs(), ',', 'install', self.build('hot', 'hot.c'),

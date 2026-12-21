@@ -164,7 +164,7 @@ static bool sane(const struct hdr *h) {
 	return h->kind >= 1 && h->kind <= APPSTORE_TOMBSTONE && in_record(h, h->strings_off, h->strings_len) &&
 	       in_record(h, h->manifest_off, h->manifest_len) &&
 	       in_record(h, h->code_off, h->code_size) && in_record(h, h->hot_off, h->hot_size) &&
-	       in_record(h, h->data_off, h->data_init) &&
+	       h->data_init <= h->data_size && in_record(h, h->data_off, h->data_init) &&
 	       (v2(h) ? h->relocs_len <= h->used / sizeof(struct srel) &&
 	                        in_record(h, h->relocs_off, h->relocs_len * sizeof(struct srel))
 	              : in_record(h, h->relocs_off, h->relocs_len)) &&
@@ -379,27 +379,20 @@ static int scan(struct appstore *s) {
 				continue;
 			}
 			const struct hdr *h = hdr_at(s, a);
-			if (s->n == APPSTORE_MAX)
-				return fail(s, -ENOSPC, "more than %d records", APPSTORE_MAX);
-			struct appstore_module *m = &s->rec[s->n];
-			bool ok = committed(s, a) && !dead(s, a) && sane(h) && strings_ok(s, a);
-			if (ok && crc32(0, at(s, a + META_OFF), h->used - META_OFF) != h->body_crc)
-				ok = false;
-			if (ok) {
-				fill(s, m, a);
-			} else {
-				memset(m, 0, sizeof(*m));
-				m->addr = a;
-				m->size = h->size;
-				m->name = "";
-			}
-			s->live[s->n] = ok;
 			if (h->seq >= s->next_seq)
 				s->next_seq = h->seq + 1;
-			s->n++;
-			/* Only a live record's pages are surely its own: blocks under a dead one may have
-			 * been erased and written again since. */
-			a += ok ? h->size : APPSTORE_PAGE;
+			/* Only live records own all their pages. A block under a retired record
+			 * may already contain another module. space_init checks erased pages directly. */
+			if (!committed(s, a) || dead(s, a) || !sane(h) || !strings_ok(s, a) ||
+			        crc32(0, at(s, a + META_OFF), h->used - META_OFF) != h->body_crc) {
+				a += APPSTORE_PAGE;
+				continue;
+			}
+			if (s->n == APPSTORE_MAX)
+				return fail(s, -ENOSPC, "more than %d records", APPSTORE_MAX);
+			fill(s, &s->rec[s->n], a);
+			s->live[s->n++] = 1;
+			a += h->size;
 		}
 	}
 	return 0;
@@ -782,8 +775,20 @@ static void plan(struct layout *l, uint32_t strings_len, uint32_t manifest_len,
 	l->size = up(l->used, APPSTORE_PAGE);
 }
 
+/* Keep indices stable during moves and relinks. Hidden read-only copies must
+ * remain visible to readonly_copy() when their replacement is uninstalled. */
+static unsigned record_slot(const struct appstore *s) {
+	for (unsigned i = 0; i < s->n; i++)
+		if (!s->live[i] && !s->tomb[i] && !readonly_at(s, s->rec[i].addr))
+			return i;
+	return s->n;
+}
+
 /* Writes a built record at ADDR: header, body, check, commit. */
 static int write_record(struct appstore *s, uint32_t addr, uint8_t *buf, struct hdr *h) {
+	/* A commit must never publish a record that the table cannot track. */
+	if (record_slot(s) == APPSTORE_MAX)
+		return fail(s, -ENOSPC, "more than %d records", APPSTORE_MAX);
 	h->body_crc = crc32(0, buf + META_OFF, h->used - META_OFF);
 	h->header_crc = crc32(0, h, offsetof(struct hdr, header_crc));
 	memset(buf, 0xFF, META_OFF);
@@ -813,12 +818,14 @@ static int write_record(struct appstore *s, uint32_t addr, uint8_t *buf, struct 
 }
 
 static int add_record(struct appstore *s, uint32_t addr) {
-	if (s->n == APPSTORE_MAX)
+	unsigned i = record_slot(s);
+	if (i == APPSTORE_MAX)
 		return fail(s, -ENOSPC, "more than %d records", APPSTORE_MAX);
-	fill(s, &s->rec[s->n], addr);
-	s->live[s->n] = 1;
-	s->n++;
-	return (int)s->n - 1;
+	fill(s, &s->rec[i], addr);
+	s->live[i] = 1;
+	if (i == s->n)
+		s->n++;
+	return (int)i;
 }
 
 /* Finds room for SIZE bytes, compacting if need be (never moving what is in use or the record
