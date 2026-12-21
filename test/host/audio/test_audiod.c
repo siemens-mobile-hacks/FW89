@@ -492,6 +492,22 @@ static void test_cache(void) {
 	CHECK(f.r.read(f.r.ctx, buf, 10) == 10);
 	WAIT_UNTIL((acache_get_stats(c, &st), st.ahead_bytes >= 3 * 4096));
 	CHECK(st.ahead_bytes >= 3 * 4096);
+	/* A truncated block must not send the reader into a retry loop. */
+	CHECK_INT(acache_open(c, 1, wpath("cache.bin"), &g), 0);
+	CHECK_INT(truncate(wpath("cache.bin"), 4096), 0);
+	acache_set_active(c, 1);
+	WAIT_UNTIL((acache_get_stats(c, &st), st.error == -EIO));
+	unsigned reads = st.reads;
+	sleep_ms(30);
+	acache_get_stats(c, &st);
+	CHECK(st.reads == reads);
+	CHECK_INT(g.r.read(g.r.ctx, buf, sizeof(buf)), 4096);
+	CHECK_INT(g.r.read(g.r.ctx, buf, 1), -1);
+	fd = open(wpath("cache.bin"), O_WRONLY, 0644);
+	CHECK(write(fd, data, size) == (ssize_t)size);
+	close(fd);
+	CHECK_INT(g.r.read(g.r.ctx, buf, 1), 1);
+	CHECK(buf[0] == data[4096]);
 	acache_close(c, 1);
 	CHECK(g.r.read(g.r.ctx, buf, 10) < 0);
 	acache_destroy(c);
