@@ -501,7 +501,12 @@ int main(void) {
 	test_eval();
 	test_start();
 	regs[D1094XX_IDENTIFICATION] = 0x85; /* the emulator's part, the stock's type 2 */
+	i2c_fail = true;
+	CHECK_INT(hal_pmic_init(), -EIO);
+	CHECK_INT(hal_pmic_type(), HAL_PMIC_TYPE_NONE);
+	i2c_fail = false;
 	CHECK_INT(hal_pmic_init(), 0);
+	CHECK_INT(hal_pmic_id(), 0x85);
 	test_guard();
 	test_runtime();
 	test_request();
