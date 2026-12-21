@@ -32,12 +32,12 @@ SCREENS = {
     'home': 'f03c5b8a1857558cd8d26039c3dad5a06f1e2bc4571c7d0253b2453a503aab7c',
     'menu': '374da56548cb540970f3f323edba9be5ec1652faa1f625aede8e1b2bb4b79e99',
     'music': 'e77e16a293c8e265e252a7536e0d10b1b2681244168ebe1d5fd9f053132ba988',
-    'files': '3368fa5cfbc102459281e041df0c255fe68b6fb58e8de1484e562b8764555533',
+    'files': '07b82a3f9f263f308946d76e4e918a090af140ec661f6d29a68896180af292f1',
     'browser': '768a72562b685b2491b9150cf70bde79d874f1ffef71efb6bc94b2546d29bfc5',
     'java': 'dba2158c03f68246e21862ea83853af06709eab57432664ce1296eb5475b9a59',
     'terminal': '2cc231ceaba0499829164752b06df2609df36eec404aea06c4a6400eca58f80a',
-    'settings': '7b8ea53fe7b00d127a133d1d9f2082f9f43e058d6c0f3d0af57e8b54ca7e540f',
-    'stock': '4ef3a00e855c1ae86c2d5c504b8126f82acfc72508f6641f2eb1bb8bdc3de1b8',
+    'settings': '78586e1d85a5ec93325498cfbc81d948c32c12833edb678860b6cc7890aee58c',
+    'stock': 'e7a7e74a27ad9d45d47f4310e65cd9b0be6bb865e65abcf7ac768ebc59b4ea01',
     'picture': '33793add5b8a8249c4aa4e8a55febf888cfa44d1aeac67c31b795c1c578c05c5',
     'fullscreen': '90116e86cda167c2d1652bb4dea14a6e8404d1600322288c5826d875d9a1fd53',
     'options': '13819ccc5426d201659fe00f30626eabe921fc82e05444712288049ecfdcd842',
@@ -169,7 +169,7 @@ def exercise(name, flash, ram=None):
     def files():
         press('kp_enter')
         screen('stock')
-        press('down', 3)
+        press('down', 4)  # Pictures follows Animations, fw89var, Java and Misc (D113).
         press('kp_enter', 3)
         screen('picture')
         press('kp_divide')
@@ -429,6 +429,7 @@ def check_restored_data(base, image, used, tmp):
     expected = bytearray(base)
     expected[0x260000:0x800000] = actual[0x260000:0x800000]
     expected[0x1000000:0x17E0000] = actual[0x1000000:0x17E0000]  # the apps area (D114)
+    expected[0x17E0000:0x1800000] = actual[0x17E0000:0x1800000]  # crash log (D117)
     expected[0x1800000:] = actual[0x1800000:]
     require(expected != base, 'no persistent edits')
     require(restored.read_bytes() == expected, 'restoring the OS lost filesystem edits')
