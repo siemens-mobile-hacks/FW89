@@ -41,6 +41,10 @@ readonly APT_PACKAGES=(
 	"g++:command g++"
 	"qemu-user:command qemu-arm"
 	"ffmpeg:command ffmpeg"
+	# The emulator plays camera_input.py's PNG-in-AVI clip through GStreamer.
+	"gstreamer1.0-tools:command gst-inspect-1.0"
+	"gstreamer1.0-plugins-base:gst appsink videoconvert decodebin"
+	"gstreamer1.0-plugins-good:gst avidemux pngdec"
 	"lame:command lame"
 	"flac:command flac"
 	"vorbis-tools:command oggenc"
@@ -82,6 +86,12 @@ probe() {
 	case $kind in
 		command) command -v "$arg" >/dev/null ;;
 		file) [ -e "$arg" ] ;;
+		gst)
+			local element
+			for element in $arg; do
+				gst-inspect-1.0 "$element" >/dev/null 2>&1 || return 1
+			done
+			;;
 		python) python3 -c "$arg" 2>/dev/null ;;
 		# A 32-bit program compiles and links: the compilers with their multilib files. (Running it
 	# is setup_32bit's: a kernel without IA32 emulation is not a broken package.)
