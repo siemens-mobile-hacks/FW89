@@ -26,6 +26,7 @@
 #define MAX_DEPTH   32
 #define PAGE        128
 #define RAM_SECTORS 4096
+#define TREE_BYTES  (RAM_SECTORS * SECTOR)
 
 struct block {
 	uint8_t *bytes;
@@ -50,6 +51,7 @@ struct volume {
 	struct entry *files;
 	struct block **pages;
 	uint32_t sectors, first_data, slots, spilled;
+	size_t tree_left;
 	int fd;
 	char scratch[40];
 	bool claimed, dirty, failed;
@@ -226,7 +228,13 @@ static void free_entries(struct entry *e) {
 }
 
 static struct entry *add(struct entry **list, bool dir, uint32_t size) {
-	struct entry *e = calloc(1, sizeof(*e) + strlen(path) + 1);
+	/* A directory full of empty files costs no data clusters. Bound each
+	 * snapshot, including the variable path names and fragmented runs. */
+	size_t bytes = sizeof(struct entry) + strlen(path) + 1;
+	if (bytes > active->tree_left)
+		return NULL;
+	active->tree_left -= bytes;
+	struct entry *e = calloc(1, bytes);
 	if (e) {
 		strcpy(e->path, path);
 		e->directory = dir;
@@ -243,6 +251,9 @@ static bool extent(struct entry *e, uint32_t cluster, uint32_t count, uint32_t o
 		e->runs->count += count;
 		return true;
 	}
+	if (sizeof(struct extent) > active->tree_left)
+		return false;
+	active->tree_left -= sizeof(struct extent);
 	struct extent *r = malloc(sizeof(*r));
 	if (!r)
 		return false;
@@ -452,6 +463,8 @@ static bool stage(struct entry *e) {
 		}
 		f_close(&file);
 	}
+	if (ok && fsync(fd) < 0)
+		ok = false;
 	return close(fd) == 0 && ok;
 }
 
@@ -514,6 +527,7 @@ static bool sync_volume(void *ctx) {
 	strcpy(path, active->root);
 	bool ok = f_mount(&fs, "", 1) == FR_OK && fs.fs_type == FS_FAT16;
 	uint8_t *used = ok ? calloc(fs.n_fatent, 1) : NULL;
+	active->tree_left = TREE_BYTES;
 	ok = used && scan(&tree, used, 0) && install(tree);
 	free(used);
 	f_mount(NULL, "", 0);
@@ -570,6 +584,7 @@ void usb_files_open(struct usb_disk *disk, const char *root) {
 	if (!active)
 		return;
 	active->root = root;
+	active->tree_left = TREE_BYTES;
 	active->fd = -1;
 	/* A log append or an index update can still be closing at plug-in. */
 	int ret;
