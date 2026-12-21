@@ -1022,6 +1022,8 @@ static void bt_poll(void *ctx) {
 static void bt_activate(fw89_screen *s, unsigned row) {
 	struct bt_screen *bt = fw89_screen_ctx(s);
 	enum fw89_bt_state state = bt->status.state;
+	if (state == FW89_BT_STARTING || state == FW89_BT_STOPPING)
+		return;
 	int ret = 0;
 	if (bt->adding && !active(&bt->status)) {
 		if (!row) {
