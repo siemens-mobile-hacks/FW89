@@ -159,6 +159,9 @@ def run(*args, timeout=300):
     for line in r.stdout.splitlines():
         if line.startswith('video summary: '):
             kv.setdefault('summaries', []).append(line)
+        elif line.startswith('video stage: '):
+            kv.setdefault('stages', {})[line.split()[2]] = dict(
+                pair.split('=') for pair in line.split()[3:])
         elif line.startswith('video timing: '):
             kv.setdefault('timings', []).append(line)
         elif '=' in line:
@@ -825,6 +828,11 @@ class Engine(unittest.TestCase):
         raw = WORK / 'h263-due-play.raw'
         kv, _, frames = self.play(path, '--box', '132', '176', '--capture', raw,
                                   '--stall', '800', '260')
+        for stage in ('key', 'inter', 'receive', 'demux', 'audio', 'rgb'):
+            data = kv['stages'][stage]
+            self.assertGreater(int(data['n']), 0)
+            self.assertLessEqual(int(data['p95_le_us']), int(data['max_us']))
+            self.assertLessEqual(int(data['max_us']), int(data['total_us']))
         self.assertGreater(int(kv['skipped']), 0)
         self.assertEqual(kv['underruns'], '0')
         self.assertGreater(len(frames), 85)

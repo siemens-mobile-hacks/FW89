@@ -70,6 +70,56 @@ only within a session where the counter did not reset. These windows include
 command and startup time. RAM boot can add card reads for paging. Compare
 flashed release to flashed release for the final result.
 
+## H.263 on the EL71 debug image
+
+The debug Video package automatically profiles H.263 and H.263+ at stop or
+end. No serial connection or settings file is needed. Install `video.pkg89`
+through Files on a matching debug image with the packaged video engine
+(D131). The package includes the player and the `videoengine.elf` library.
+Opening the library as a program cannot start playback. Close other apps
+first. Reinstall the original Video package to remove the instrumentation.
+
+Use the same 30-second source for each encode, full detail, compact off,
+overlay hidden, no seeking, one play to completion per file. Keep screen
+orientation, power and radio settings fixed. In this sequence I means IMA
+ADPCM and A means AAC. Use 32 kHz mono for both. The last two clips compare
+audio with identical encoded pictures. If AAC switches to ARM on first
+use, play H12A again in the same boot to separate startup recovery.
+
+```sh
+for fps in 10 15 25 12; do
+    python3 tools/video/convert.py --preset el71-hq --fps "$fps" --audio ima source.mkv "H${fps}I.mkv"
+done
+python3 tools/video/convert.py --preset el71-hq --fps 12 --audio aac source.mkv H12A.mkv
+python3 tools/video/playback_report.py --stages dmesg.old.log dmesg.log > stages.csv
+```
+
+At 10 and 12 fps the preset requests one key per second. At 15 and 25 fps
+it requests one every eight frames. Compare `key_ms` too. The CSV joins
+to the normal report by log and summary line number. An incomplete group
+with fewer stages than the footer specifies is discarded. Rotation can
+split a group, so concatenate both files in order before parsing if needed.
+
+The engine reads the STM clock through `gfx_now()`. Fixed bins and sums
+are kept in RAM during active playback. Pauses, seek preroll and the audio
+tail are excluded. Each stage reports calls, total, an upper bound on
+the 95th percentile and maximum elapsed microseconds. Preemption is included.
+
+- `key` and `inter` time FFmpeg send calls by packet flag, including any
+  discarded packets. `drain` is a null send. `receive` includes empty polls.
+  Compare combined codec time per decoded picture with the frame budget.
+- `read` times file reads. `demux` excludes those nested reads but includes
+  seeks. `audio` measures synchronous audiod requests only. It cannot
+  measure the CPU time of the separate sound decoder.
+- `rgb` and `vuy` time conversion. `buffer` is a wait for a lent display
+  buffer. `wait` covers timed sleeps for pacing and recovery.
+- UI `copy`, `direct` (callback duration) and `ui_gap` (interval between
+  distinct pictures taken) overlap worker time. Do not add them to decoder
+  time. A returned callback does not prove that the panel finished drawing.
+- `video h263` reports bytes read and time by lag level. Levels 0 through 3
+  mean normal, discard nonreferences, also skip loop filtering, and keys
+  only. These are requested policies. A stream may have no disposable frames.
+
 ## Proposed first implementation for release firmware
 
 The following controls and records are a design. Only the measurements above
