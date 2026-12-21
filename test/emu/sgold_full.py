@@ -195,7 +195,8 @@ def exercise(name, flash, ram=None):
         screen('picture')
 
     run(*EMU, 'start', name, '--device', 'siemens-s66', '--flash', flash, '--rw', '--serial',
-        '--sim', 'none', '--trace-io', 'GPIO,PMIC,EBU,CGU,SCU' if ram else 'GPIO,PMIC',
+        '--battery', '3700', '--sim', 'none',
+        '--trace-io', 'GPIO,PMIC,EBU,CGU,SCU' if ram else 'GPIO,PMIC',
         '--trace-time', *(['--wait-serial'] if ram else []))
     try:
         if ram:
@@ -224,7 +225,7 @@ def exercise(name, flash, ram=None):
                        'sgold: DSP mask 0602 accepted 20 records, branch 0020', 'fw89_main: dsp 0',
                        'light: read 07=0d 12=40 13=40 14=20')):
             require(marker in log, f'missing {marker}')
-        # The emulator's fixed 3700 mV through this phone's EELITE calibration: 3604 mV before
+        # The test's explicit 3700 mV through this phone's EELITE calibration: 3604 mV before
         # the emulator's ADC loaded its inputs (pmb887x-emu c8219da7), 3592 mV after.
         battery = re.search(r'powerd: S66 battery mv=(\d+) percent=\d+', log)
         require(ram or (battery and 3560 <= int(battery.group(1)) <= 3640),
