@@ -347,6 +347,23 @@ class AppStore(unittest.TestCase):
         out = self.ok(img, 'install', huge)
         self.assertIn('install -28: huge doesn\'t fit', out)
 
+    def test_compaction_skips_waiting(self):
+        img = self.image('waiting-compact')
+        # The first two-block window contains only a waiting app. Block 2
+        # can instead move to block 3, leaving blocks 1 and 2 free together.
+        user = self.build('padded-user', 'user.c', defines=['-DUSER_NEEDS="1.2"', '-DPAD=60000'],
+                          opts=['--lib', self.lib()])
+        args = ['install', user, ',']
+        for i in range(1, 6):
+            pad = self.build(f'pad{i}', 'pad.c', defines=[f'-DNAME="pad{i}"', '-DPAD=56000'])
+            args += ['install', pad, ',']
+        big = self.build('pair', 'pad.c', defines=['-DNAME="pair"', '-DPAD=109000'])
+        out = self.ok(img, *args, 'uninstall', 'pad1', ',', 'uninstall', 'pad3', ',',
+                      'uninstall', 'pad5', ',', 'install', big, ',', 'list', ',', 'run', 'pad2')
+        self.assertIn('install 0: pair 1.0 installed', out)
+        self.assertIn(('user', '1.0', 'waiting mylib'), modules(out))
+        self.assertIn('pad2 p 3 0', out)
+
     def test_bundle_rules_and_files(self):
         img = self.image('bundle')
         textlib = self.build('textlib', 'textlib.c')
