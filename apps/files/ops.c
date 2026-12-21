@@ -301,15 +301,15 @@ static void install_chosen(fw89_screen *s, bool left) {
 	uint64_t avail, total, bsize;
 	if (!left || files_busy(f))
 		return;
-	int err = fop_scan(f->install, &scan);
+	int err = fop_scan(f->dialog_path, &scan);
 	if (!err && files_space(DRIVE_PHONE, &avail, &total, &bsize) &&
 	        fop_need(&scan, bsize, 1) > avail) {
 		space_dialog(s, fop_need(&scan, bsize, 1), avail);
 		return;
 	}
-	install_name(name, sizeof(name), fw89_path_name(f->install));
+	install_name(name, sizeof(name), fw89_path_name(f->dialog_path));
 	name[strlen(name) - 4] = 0;
-	install_folder(folder, sizeof(folder), f->install, name);
+	install_folder(folder, sizeof(folder), f->dialog_path, name);
 	strcat(name, ".jar");
 	if (!err)
 		err = mkdir(FW89_JAVA_DIR, 0777) == 0 || errno == EEXIST ? 0 : -errno;
@@ -325,14 +325,14 @@ static void install_chosen(fw89_screen *s, bool left) {
 		files_error(s, "files.cant_install", err, DRIVE_PHONE);
 		return;
 	}
-	op_start(s, s, FOP_COPY, f->install, dst, &scan);
+	op_start(s, s, FOP_COPY, f->dialog_path, dst, &scan);
 	if (f->op.op)
 		f->op.install = true;
 }
 
 void files_ask_install(fw89_screen *s, const char *path) {
 	struct files *f = files_of(s);
-	snprintf(f->install, sizeof(f->install), "%s", path);
+	snprintf(f->dialog_path, sizeof(f->dialog_path), "%s", path);
 	struct fw89_dialog d = {.icon = FW89_ICON_CARDS,
 	        .tone = FW89_TONE_ACCENT,
 	        .title = fw89_tr("files.install_title"),
@@ -616,13 +616,21 @@ void files_push_picker(fw89_screen *from, int kind, const char *src, bool src_di
 
 /* --- Delete --------------------------------------------------------------------------------- */
 
+static void remember_target(fw89_screen *s, const char *path, bool dir) {
+	struct files *f = files_of(s);
+	snprintf(f->dialog_path, sizeof(f->dialog_path), "%s", path);
+	f->confirmed_dir = dir;
+}
+
+static struct files_entry *confirmed_target(fw89_screen *s) {
+	return files_confirmed_target(files_of(s), folder_of(s), fw89_list_focus(s));
+}
+
 static void delete_done(fw89_screen *s, bool left) {
-	struct files_folder *d = folder_of(s);
-	struct files_entry *e = focused(s);
-	char path[FOP_PATH_MAX];
-	if (!left || !e)
+	struct files_entry *e = left ? confirmed_target(s) : NULL;
+	if (!e)
 		return;
-	entry_path(path, sizeof(path), d, e->name);
+	const char *path = files_of(s)->dialog_path;
 	if (!e->dir) {
 		if (unlink(path) != 0) {
 			files_error(s, "files.cant_delete", -errno, err_drive(path, NULL));
@@ -659,6 +667,7 @@ static void ask_delete(fw89_screen *s, const char *path, const struct fop_scan *
 	        .left = fw89_tr("files.delete"),
 	        .right = fw89_tr("ui.cancel"),
 	        .done = delete_done};
+	remember_target(s, path, e->dir);
 	fw89_dialog_show(s, &dlg);
 }
 
@@ -679,14 +688,14 @@ static void package_done(fw89_screen *s, int ret, const char *why) {
 
 static void package_chosen(fw89_screen *s, bool left) {
 	if (left)
-		fw89_store_run(s, FW89_STORE_JOB_INSTALL, files_of(s)->install, package_done);
+		fw89_store_run(s, FW89_STORE_JOB_INSTALL, files_of(s)->dialog_path, package_done);
 }
 
 void files_ask_install_package(fw89_screen *s, const char *path) {
 	struct files *f = files_of(s);
 	char meta[48], free_s[24], text[400], title[96];
 	uint32_t free_bytes, total;
-	snprintf(f->install, sizeof(f->install), "%s", path);
+	snprintf(f->dialog_path, sizeof(f->dialog_path), "%s", path);
 	fw89_store_space(&free_bytes, &total);
 	fw89_format_size(free_s, sizeof(free_s), free_bytes);
 	snprintf(meta, sizeof(meta), "%s %s", free_s, fw89_tr("files.apps_free"));
@@ -708,8 +717,8 @@ static void uninstalled(fw89_screen *s, int ret, const char *why) {
 }
 
 static void uninstall_done(fw89_screen *s, bool left) {
-	struct files_entry *e = focused(s);
-	if (left && e)
+	struct files_entry *e = left ? confirmed_target(s) : NULL;
+	if (e)
 		fw89_store_run(s, FW89_STORE_JOB_UNINSTALL, e->name, uninstalled);
 }
 
@@ -723,6 +732,7 @@ static void ask_uninstall(fw89_screen *s, struct files_entry *e, const char *pat
 	        .left = fw89_tr("files.uninstall"),
 	        .right = fw89_tr("ui.cancel"),
 	        .done = uninstall_done};
+	remember_target(s, path, e->dir);
 	fw89_dialog_show(s, &dlg);
 }
 

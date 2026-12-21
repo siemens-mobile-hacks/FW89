@@ -20,6 +20,12 @@ add_test(NAME apps.test_fop COMMAND test_fop "${CMAKE_CURRENT_BINARY_DIR}/work")
 set_tests_properties(apps.test_fop PROPERTIES ENVIRONMENT
 	"ASAN_OPTIONS=detect_leaks=1:exitcode=99;UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1:exitcode=98")
 
+add_executable(test_files_confirm test_files_confirm.c)
+target_include_directories(test_files_confirm PRIVATE "${FW89_ROOT}/apps/files" "${FW89_ROOT}/sdk/include")
+target_compile_options(test_files_confirm PRIVATE -g -O1 -Wall -Wextra -Werror ${APPS_SANITIZE})
+target_link_options(test_files_confirm PRIVATE ${APPS_SANITIZE})
+add_test(NAME apps.files_confirm COMMAND test_files_confirm)
+
 # The Music app's folder queue (apps/music/folder.c): its reads on a thread, the steps that
 # follow, and stopping or closing the app while one is under way.
 add_executable(test_music_folder test_music_folder.c "${FW89_ROOT}/apps/music/folder.c")

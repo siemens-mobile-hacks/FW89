@@ -10,6 +10,7 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <time.h>
+#include <string.h>
 
 #include <fw89/fw89.h>
 
@@ -88,12 +89,26 @@ struct files {
 	struct files_folder *folders;
 	fw89_screen *front;
 	struct fop_scan delete_scan;
+	bool confirmed_dir;
 	struct files_op op; /* op.op is NULL when nothing runs */
 	fw89_timer *rescan;
 	unsigned rescan_tries;
 	struct files_edit edit;
-	char install[FOP_PATH_MAX]; /* the jar the install question is about */
+	char dialog_path[FOP_PATH_MAX]; /* target of the install, uninstall or delete question */
 };
+
+/* A refresh can replace the focused row behind a destructive confirmation. */
+static inline struct files_entry *files_confirmed_target(const struct files *f,
+        const struct files_folder *d, unsigned focus) {
+	if (focus >= d->n)
+		return NULL;
+	struct files_entry *e = &d->e[focus];
+	size_t n = strlen(d->path);
+	if (e->dir != f->confirmed_dir || strncmp(f->dialog_path, d->path, n) ||
+	        f->dialog_path[n] != '/' || strcmp(f->dialog_path + n + 1, e->name))
+		return NULL;
+	return e;
+}
 
 struct files *files_of(fw89_screen *s);
 void files_front(fw89_screen *s);
