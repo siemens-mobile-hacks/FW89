@@ -36,8 +36,15 @@ void mdxb_free(struct mdxb *b);
 int mdxb_add(struct mdxb *b, const struct mdxb_entry *e);
 int mdxb_add_playlist(struct mdxb *b, const char *folder, const char *name);
 uint32_t mdxb_tracks(const struct mdxb *b);
+struct mdxb_remap {
+	struct mdx *old;
+	const uint32_t *items;
+	uint32_t count;
+	uint32_t *ids; /* new track ids in the old queue's base order */
+};
+
 /* Replaces path with the index (lib/safefile, D28). Nothing can be added after. */
-int mdxb_write(struct mdxb *b, const char *path, uint32_t generation);
+int mdxb_write(struct mdxb *b, const char *path, uint32_t generation, struct mdxb_remap *remap);
 /* Covers in use, sorted, for the pack's compaction; *n set. Owned by the builder. */
 const uint32_t *mdxb_covers(struct mdxb *b, uint32_t *n);
 

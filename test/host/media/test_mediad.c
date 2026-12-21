@@ -80,7 +80,7 @@ static void artist_name(char *buf, size_t cap, uint32_t a) {
 }
 
 static int build(
-        const char *path, uint32_t n, uint32_t skip_mod, uint32_t generation, size_t *peak) {
+        const char *path, uint32_t n, uint32_t skip_mod, uint32_t generation, size_t *peak, struct mdxb_remap *remap) {
 	struct mdxb *b;
 	size_t cur;
 	char folder[64], name[64], title[64], artist[64], album[64];
@@ -132,7 +132,7 @@ static int build(
 	if (r == 0) {
 		mdxb_add_playlist(b, "/card/Playlists", "Zebra.m3u8");
 		mdxb_add_playlist(b, "/card/Playlists", "alpha.m3u");
-		r = mdxb_write(b, path, generation);
+		r = mdxb_write(b, path, generation, remap);
 	}
 	mdxb_free(b);
 	mediad_mem_stats(&cur, peak);
@@ -178,7 +178,7 @@ static void test_index(void) {
 	uint32_t n, *v;
 	char path[MDX_PATH_MAX];
 
-	CHECK(build(wpath("big.idx"), N_TRACKS, 0, 7, &peak) == 0);
+	CHECK(build(wpath("big.idx"), N_TRACKS, 0, 7, &peak, NULL) == 0);
 	CHECK(stat(wpath("big.idx"), &st) == 0);
 	printf("index: %u tracks, file %lld bytes, builder peak %zu bytes\n", N_TRACKS,
 	        (long long)st.st_size, peak);
@@ -433,7 +433,7 @@ static void test_queue(size_t *resident) {
 	        "cache/queue.m3u8", "cache/queue.state", "cache/thumbs.pack", "lists/Saved.m3u8"};
 	for (size_t i = 0; i < sizeof(stale) / sizeof(stale[0]); i++)
 		unlink(wpath("%s", stale[i]));
-	CHECK(build(wpath("cache/library.idx"), N_TRACKS, 0, 1, &peak) == 0);
+	CHECK(build(wpath("cache/library.idx"), N_TRACKS, 0, 1, &peak, NULL) == 0);
 	mediad_mem_stats(&base, &peak);
 	md = open_md(&p);
 	CHECK(md != NULL);
@@ -633,12 +633,13 @@ static void test_queue(size_t *resident) {
 		mdx_track_path(&md->idx, q[i], pb, sizeof(pb));
 		kept += atoi(strrchr(pb, 'x') + 1) % 3 != 0;
 	}
-	CHECK(build(wpath("cache/library2.idx"), N_TRACKS, 3, 2, &peak) == 0);
-	CHECK(mdx_open(&newer, wpath("cache/library2.idx")) == MDX_OK);
-	md_queue_remap(md, &md->idx, &newer);
+	struct mdxb_remap remap = {&md->idx, md->items, md->qlen, q2};
+	CHECK(build(wpath("cache/library.idx"), N_TRACKS, 3, 2, &peak, &remap) == 0);
+	CHECK(mdx_open(&newer, wpath("cache/library.idx")) == MDX_OK);
 	mdx_close(&md->idx);
 	md->idx = newer;
 	md->generation = 2;
+	md_queue_remap(md, q2);
 	mediad_now(md, &again);
 	CHECK(again.len == kept);
 	CHECK(again.track != MDX_NONE);
@@ -861,7 +862,7 @@ static char cut_idx[MDX_PATH_MAX];
 static int cut_index(void *ctx) {
 	size_t peak;
 	(void)ctx;
-	return build(cut_idx, 300, 3, 2, &peak) == 0 ? 0 : 1;
+	return build(cut_idx, 300, 3, 2, &peak, NULL) == 0 ? 0 : 1;
 }
 
 static int pack_state(struct mediad *md) {
@@ -885,7 +886,7 @@ static void test_cuts(void) {
 	strcpy(c.cache, wpath("cut-queue"));
 	mkdir(c.cache, 0755);
 	snprintf(cut_idx, sizeof(cut_idx), "%s/library.idx", c.cache);
-	CHECK(build(cut_idx, 40, 0, 1, &peak) == 0);
+	CHECK(build(cut_idx, 40, 0, 1, &peak, NULL) == 0);
 	struct mediad *md = open_md_in(&p, c.cache);
 	CHECK(md != NULL);
 	if (!md)
@@ -913,7 +914,7 @@ static void test_cuts(void) {
 	strcpy(c.cache, wpath("cut-index"));
 	mkdir(c.cache, 0755);
 	snprintf(cut_idx, sizeof(cut_idx), "%s/library.idx", c.cache);
-	CHECK(build(cut_idx, 300, 0, 1, &peak) == 0);
+	CHECK(build(cut_idx, 300, 0, 1, &peak, NULL) == 0);
 	c.files[0] = "library.idx";
 	c.fn = cut_index;
 	c.state = index_state;

@@ -473,7 +473,11 @@ static int finish(struct mediad *md) {
 	uint32_t n_covers;
 	const uint32_t *covers;
 
-	if (mdxb_write(s->b, md->idx_path, md->generation + 1) != 0) {
+	struct mdxb_remap remap = {&md->idx, md->items, md->qlen, NULL};
+	if (md->qlen)
+		remap.ids = md_alloc(md->qlen * sizeof(*remap.ids));
+	if ((md->qlen && !remap.ids) || mdxb_write(s->b, md->idx_path, md->generation + 1, &remap)) {
+		md_free(remap.ids);
 		scan_free(md);
 		return MEDIAD_EIO;
 	}
@@ -489,12 +493,15 @@ static int finish(struct mediad *md) {
 	md->stats.elapsed_ms = elapsed_ms(&s->t0);
 	scan_free(md);
 
-	if (mdx_open(&now, md->idx_path) != MDX_OK)
+	if (mdx_open(&now, md->idx_path) != MDX_OK) {
+		md_free(remap.ids);
 		return MEDIAD_EIO;
-	md_queue_remap(md, &md->idx, &now);
+	}
 	mdx_close(&md->idx);
 	md->idx = now;
 	md->generation = now.h.generation;
+	md_queue_remap(md, remap.ids);
+	md_free(remap.ids);
 	if (md->cfg.events && md->cfg.events->library_changed)
 		md->cfg.events->library_changed(
 		        md->cfg.events_ctx, md->generation, now.h.count[MDX_T_TRACKS]);
