@@ -53,6 +53,8 @@ extern time_t __real_time(time_t *t);
 
 enum answer {
 	A_LENGTH,    /* Content-Length */
+	A_INTERIM,
+	A_LONG_HEADER,
 	A_CHUNKED,   /* Transfer-Encoding: chunked */
 	A_REDIRECT,  /* 302 with Location */
 	A_NOT_FOUND, /* 404 */
@@ -98,6 +100,17 @@ static void answer(int fd) {
 	else
 		req[0] = '\0';
 	switch (a) {
+		case A_INTERIM:
+			say(fd, "HTTP/1.1 103 Early Hints\r\nLocation: /wrong\r\n\r\n"
+			        "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok");
+			break;
+		case A_LONG_HEADER:
+			say(fd, "HTTP/1.1 200 OK\r\nX-Long: ");
+			memset(head, 'x', sizeof(head));
+			for (unsigned i = 0; i < 8; i++)
+				send_all(fd, head, sizeof(head));
+			say(fd, "\r\n\r\n");
+			break;
 		case A_LENGTH:
 			n = snprintf(head, sizeof(head), "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\n"
 			              "Content-Length: %zu\r\nConnection: close\r\n\r\n", strlen(BODY));
@@ -221,6 +234,10 @@ static void test_answers(void) {
 	CHECK(last_progress.bytes == strlen(BODY));
 	free(res.body);
 
+	CHECK(get(A_INTERIM, port, "/") == 0);
+	CHECK(res.status == 200 && !res.location[0] && res.len == 2 && !strcmp(res.body, "ok"));
+	free(res.body);
+	CHECK(get(A_LONG_HEADER, port, "/") == -E2BIG);
 	CHECK(get(A_CHUNKED, port, "/") == 0);
 	CHECK(res.status == 200 && res.chunked);
 	CHECK(res.len == 33 && !strcmp(res.body, "<html><body><p>phone!</p>\n</body>"));

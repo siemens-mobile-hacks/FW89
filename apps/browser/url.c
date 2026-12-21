@@ -46,6 +46,13 @@ static const char *scheme_end(const char *text) {
 	return !strncmp(end, "://", 3) ? end : NULL;
 }
 
+static bool request_safe(const char *s, size_t n) {
+	for (size_t i = 0; i < n; i++)
+		if ((unsigned char)s[i] <= ' ' || s[i] == 127)
+			return false;
+	return true;
+}
+
 int url_parse(struct url *u, const char *text) {
 	char buf[URL_MAX + 1];
 	const char *authority, *path, *colon, *at, *hash;
@@ -59,6 +66,8 @@ int url_parse(struct url *u, const char *text) {
 		n--;
 	if (n > URL_MAX)
 		return -ENAMETOOLONG;
+	if (!request_safe(text, n))
+		return -EINVAL;
 	memcpy(buf, text, n);
 	buf[n] = '\0';
 	text = buf;
@@ -177,6 +186,8 @@ int url_join(struct url *out, const struct url *base, const char *ref) {
 	}
 	*out = *base;
 	size_t n = strcspn(ref, "#");
+	if (!request_safe(ref, n))
+		return -EINVAL;
 	if (!n)
 		return 0;
 
