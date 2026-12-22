@@ -4,6 +4,7 @@
  * requests, topic fan-out, full queues and endpoints that are reopened.
  */
 #include <errno.h>
+#include <mqueue.h>
 #include <pthread.h>
 #include <stdbool.h>
 #include <stdlib.h>
@@ -251,6 +252,43 @@ static void test_round_trips(void) {
 	stop_server(&s, st);
 }
 
+/* A receive that waits starts late, as when the service has a higher priority than the caller. */
+static bool slow_receive;
+ssize_t __real_mq_timedreceive(
+        mqd_t q, char *msg, size_t len, unsigned *prio, const struct timespec *until);
+ssize_t __wrap_mq_timedreceive(
+        mqd_t q, char *msg, size_t len, unsigned *prio, const struct timespec *until);
+ssize_t __wrap_mq_timedreceive(
+        mqd_t q, char *msg, size_t len, unsigned *prio, const struct timespec *until) {
+	struct timespec now;
+	clock_gettime(CLOCK_REALTIME, &now);
+	if (slow_receive && until->tv_sec > now.tv_sec)
+		nanosleep(&(struct timespec){0, 100000000}, NULL);
+	return __real_mq_timedreceive(q, msg, len, prio, until);
+}
+
+/* Late replies must leave room for the next call's. */
+static void test_late_replies(void) {
+	struct server s = {BUS_EP_TEST1, bus_open(BUS_EP_TEST1, 0), 300, 0};
+	struct bus *c = bus_open(BUS_EP_TEST0, 0);
+	struct bus_msg r;
+	pthread_t st;
+	uint32_t v = 7, got;
+
+	pthread_create(&st, NULL, serve, &s);
+	for (int i = 0; i < 4; i++)
+		CHECK_INT(bus_call(c, BUS_EP_TEST1, TEST_REQ_ECHO, &v, 4, &r, 20), -ETIMEDOUT);
+	nanosleep(&(struct timespec){0, 500000000}, NULL);
+	v = 100;
+	slow_receive = true;
+	CHECK_INT(bus_call(c, BUS_EP_TEST1, TEST_REQ_ECHO, &v, 4, &r, 2000), 4);
+	slow_receive = false;
+	memcpy(&got, r.data, 4);
+	CHECK_INT(got, 201);
+	bus_close(c);
+	stop_server(&s, st);
+}
+
 static void test_timeouts(void) {
 	struct server s = {BUS_EP_TEST1, bus_open(BUS_EP_TEST1, 0), 300, 0};
 	struct bus *c = bus_open(BUS_EP_TEST0, 0);
@@ -431,6 +469,7 @@ int main(void) {
 	test_basics();
 	test_round_trips();
 	test_timeouts();
+	test_late_replies();
 	test_async();
 	test_topics();
 	test_reopen();
