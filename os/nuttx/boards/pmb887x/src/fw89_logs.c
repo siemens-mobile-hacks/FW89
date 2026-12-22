@@ -91,6 +91,8 @@
 #define CRASH_BEFORE 2048u /* ring bytes before the panic */
 #define CRASH_DUMP   6144u /* and from it: NuttX's dump */
 #define CRASH_STACK  128u  /* words from sp */
+#define CRASH_TRIES  3u
+#define CRASH_SETTLE 500u  /* ms for the dump of a thread that asserted */
 #define UNLOGGED_MAX 4
 
 #define CRASH_MAGIC 0x48535243u /* "CRSH" */
@@ -125,12 +127,15 @@ static volatile int g_quiet;              /* platform_log_quiet() holds */
 static volatile pid_t g_unlogged[UNLOGGED_MAX];
 static mutex_t g_lock = NXMUTEX_INITIALIZER;
 /* Posted by the feed when the writer has something new to decide: the first line pending (its
-   batch deadline starts), a batch's worth, or a held ring nearly full; and when a hold ends. */
+   batch deadline starts), a batch's worth, or a held ring nearly full; when a hold ends; and by
+   an assertion in a thread, for its report. */
 static sem_t g_wake = SEM_INITIALIZER(0);
 static bool g_started, g_dir_ok, g_failed_said;
 static bool g_switch_read;        /* OFF_FILE looked for, /data being mounted */
 static volatile bool g_off;       /* platform_log_set() */
 static volatile bool g_crash_feed; /* off, but a crash's dump goes through the ring */
+static unsigned g_crash_tries;    /* failed writes of the report in g_crash */
+static int g_put_err;             /* of put_text() and put_ring() since crash_write() cleared it */
 /* Where dmesg.log went last: none yet, /data, or the card while /data is not mounted. */
 static enum { TO_NONE, TO_DATA, TO_CARD } g_target;
 static struct logfmt g_fmt;
@@ -401,10 +406,13 @@ int platform_log_set(bool on) {
 	return ret;
 }
 
+static void crash_check(void);
+
 int platform_log_flush(void) {
 	if (!g_started || up_interrupt_context())
 		return -EAGAIN;
 	nxmutex_lock(&g_lock);
+	crash_check();
 	int ret = flush_locked();
 	nxmutex_unlock(&g_lock);
 	return ret;
@@ -463,6 +471,7 @@ static void crash_fill(const struct panic_notifier_s *p, bool fatal) {
 	g_crash.mark = g_ring.head;
 	g_crash.before_len = (uint32_t)logring_read(&g_ring, &pos, g_crash.before, CRASH_BEFORE, &lost);
 	crash_seal();
+	g_crash_tries = 0;
 }
 
 #if LOGS_EXIT
@@ -554,6 +563,8 @@ static int panic_cb(struct notifier_block *nb, unsigned long action, void *data)
 
 	if (action != PANIC_KERNEL_FINAL) {
 		crash_fill(p, action == PANIC_KERNEL);
+		if (action != PANIC_KERNEL && g_started)
+			nxsem_post(&g_wake);
 		return 0;
 	}
 	crash_dump();
@@ -573,6 +584,12 @@ static int panic_cb(struct notifier_block *nb, unsigned long action, void *data)
 
 static struct notifier_block g_panic_nb = {.notifier_call = panic_cb};
 
+static void put(int fd, size_t n) {
+	int ret = write_all(fd, g_text, n);
+	if (ret < 0 && !g_put_err)
+		g_put_err = ret;
+}
+
 static void put_text(int fd, const char *fmt, ...) __attribute__((format(printf, 2, 3)));
 static void put_text(int fd, const char *fmt, ...) {
 	va_list ap;
@@ -580,7 +597,7 @@ static void put_text(int fd, const char *fmt, ...) {
 	int n = vsnprintf(g_text, sizeof(g_text), fmt, ap);
 	va_end(ap);
 	if (n > 0)
-		write_all(fd, g_text, (size_t)n < sizeof(g_text) ? (size_t)n : sizeof(g_text) - 1);
+		put(fd, (size_t)n < sizeof(g_text) ? (size_t)n : sizeof(g_text) - 1);
 }
 
 /* The next crash-<n>.log, removing all but the newest CRASH_KEEP - 1 others. */
@@ -615,7 +632,7 @@ static void put_ring(int fd, const uint8_t *raw, uint32_t n) {
 		size_t used;
 		size_t t = logfmt_run(&f, raw + off, n - off, g_text, sizeof(g_text), &used);
 		off += used;
-		write_all(fd, g_text, t);
+		put(fd, t);
 	}
 }
 
@@ -631,6 +648,7 @@ static int crash_write(const struct crash_record *c, char *path, size_t path_siz
 		syslog(LOG_ERR, "logs: %s failed %d\n", path, err);
 		return err;
 	}
+	g_put_err = 0;
 	stamp[logfmt_stamp(c->up_ms, c->rt_s, stamp) - 1] = '\0';
 	put_text(fd, "FW89 crash report\ntime: %s\nkind: %s\ntask: %s pid %ld\nwhere: %s\n", stamp,
 	        c->fatal ? "panic (the phone stopped)" : "assertion in a thread", c->task, (long)c->pid,
@@ -655,7 +673,13 @@ static int crash_write(const struct crash_record *c, char *path, size_t path_siz
 	put_ring(fd, c->before, c->before_len);
 	put_text(fd, "\ndump:\n");
 	put_ring(fd, c->dump, c->dump_len);
-	return close(fd) < 0 ? -errno : 0;
+	if (close(fd) < 0 && !g_put_err)
+		g_put_err = -errno;
+	if (g_put_err) {
+		syslog(LOG_ERR, "logs: %s failed %d\n", path, g_put_err);
+		unlink(path);
+	}
+	return g_put_err;
 }
 
 #if LOGS_EXIT
@@ -825,12 +849,21 @@ static void crash_check(void) {
 		irqstate_t flags = up_irq_save();
 		crash_dump();
 		up_irq_restore(flags);
+		crash_seal();
 	}
 	if (crash_write(&g_crash, path, sizeof(path)) == 0)
 		syslog(LOG_WARNING, "logs: crash report %s: %s pc %08lx %s\n", path, g_crash.task,
 		        (unsigned long)g_crash.regs[REG_PC], g_crash.where);
+	else if (++g_crash_tries < CRASH_TRIES)
+		return;
 	g_crash.magic = 0;
 	g_crash_feed = false;
+}
+
+/* The thread that asserted is still there: its dump follows the report. */
+static bool crash_settling(void) {
+	return g_crash.magic == CRASH_MAGIC && !g_crash.fatal &&
+	       uptime_ms() - g_crash.up_ms < CRASH_SETTLE && nxsched_get_tcb(g_crash.pid);
 }
 
 static int writer(int argc, char *argv[]) {
@@ -850,7 +883,9 @@ static int writer(int argc, char *argv[]) {
 #else
 		(void)flash_done;
 #endif
-		crash_check();
+		bool settling = crash_settling();
+		if (!settling)
+			crash_check();
 		uint32_t now = uptime_ms();
 		uint32_t pending = g_ring.head - g_pos;
 		/* Held: write only before the ring would overwrite unwritten lines. */
@@ -868,8 +903,12 @@ static int writer(int argc, char *argv[]) {
 		/* Woken by the feed (g_wake); a timeout only for a batch's age, a failed write's retry
 		   and, at the start, the log directory's mount. */
 		uint32_t wait = UINT32_MAX;
-		if (LOGS_EXIT && !flash_done)
+		if (settling)
+			wait = CRASH_SETTLE / 5;
+		else if (LOGS_EXIT && !flash_done)
 			wait = POLL_MS;
+		else if (g_crash_tries && g_crash.magic == CRASH_MAGIC)
+			wait = BATCH_MS;
 		else if (pending && ret < 0)
 			wait = BATCH_MS;
 		else if (pending && g_quiet <= 0) {
