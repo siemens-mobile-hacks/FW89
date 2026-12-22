@@ -31,6 +31,7 @@ The PC is the one QEMU last stored, so it is resolved to functions only (doc/vid
 --el71-fast compares native and phone-rotated MS Video 1 at 25 fps with IMA and AAC.
 --el71-sustain runs two minutes per clip, with three bursts of noise. Use --full --timeout 320.
 --el71-hq compares H.263+ at 25 fps with and without pre-rotation, then at lower rates.
+--clips hq-30.mkv --full tests 900 H.263+ pictures at 30 fps with 32 kHz IMA audio.
 --el71-h264 compares panel-oriented H.264 at 12, 25, 15, 10 and 8 fps. Use with --full.
 --clips ms-audio.mkv raises the MS Video 1 data rate after 61 seconds. Use --timeout 320.
 --direct enables the S75 player's experimental direct display for this session.
@@ -134,6 +135,7 @@ EL71_CLIPS = {f'el71-{rate}.mkv': rate for rate in (12, 10, 8, 6)}
 FAST_CLIPS = {'fast-ima.mkv': [], 'fast-ima-landscape.mkv': ['--no-rotate'],
               'fast-aac.mkv': ['--audio', 'aac'],
               'fast-aac-landscape.mkv': ['--audio', 'aac', '--no-rotate']}
+HQ30_SRC = 'hq-30-source.mkv'
 SUSTAIN_SRC = 'sustain-source.mkv'
 SUSTAIN_CLIPS = {'sustain-25.mkv': [], 'sustain-landscape.mkv': ['--no-rotate'],
                  'sustain-15.mkv': ['--fps', '15'], 'sustain-12.mkv': ['--fps', '12']}
@@ -143,15 +145,22 @@ AVC_CLIPS = {f'EL71-AVC-{rate}.mkv': [] if rate == 12 else ['--fps', str(rate)]
              for rate in (12, 25, 15, 10, 8)}
 CONVERTED = {**{name: ['el71', '--fps', str(rate)] for name, rate in EL71_CLIPS.items()},
              **{name: ['el71-fast', *options] for name, options in {**FAST_CLIPS, **SUSTAIN_CLIPS}.items()},
+             'hq-30.mkv': ['el71-hq', '--fps', '30', '--no-pad', '--h263-q', '10', '--audio', 'ima'],
              **{name: ['el71-hq', *options] for name, options in HQ_CLIPS.items()},
              **{name: ['el71-h264', *options] for name, options in AVC_CLIPS.items()}}
 
 
 def conversion_source(name):
+    if name == 'hq-30.mkv':
+        return HQ30_SRC
     return SUSTAIN_SRC if name in SUSTAIN_CLIPS else 'hevc320.mkv'
 
 
 def recipe(name):
+    if name == HQ30_SRC:
+        return ['-f', 'lavfi', '-i', 'testsrc2=size=320x180:rate=30:duration=30',
+                '-f', 'lavfi', '-i', 'sine=sample_rate=32000:duration=30',
+                '-threads:v', '1', '-c:v', 'ffv1', '-c:a', 'flac']
     if name == SUSTAIN_SRC:
         # Keep the same pictures for all rates. Stress card reads for five
         # seconds at the end of each 40-second interval.

@@ -136,6 +136,7 @@ struct video {
 	unsigned int view_gen;
 	struct buf ready;
 	uint32_t seq;
+	bool awaiting_ui; /* wake the producer when the UI borrows the pending picture */
 	bool vuy_blocked; /* this open only fits RGB565 */
 	bool want_vuy;    /* the consumer sends frames to the DIF as VUY (video_set_vuy) */
 	const void *lent; /* the ready frame's pixels while video_frame_direct sends them */
@@ -1163,8 +1164,15 @@ static bool active_pcm(const struct video *v) {
 	       !v->video_done && !v->overloaded && adaptive_pacing(v) && v->info.fps_x100;
 }
 
+/* At 25 fps a 26 ms decode can switch the PCM target from 150 to
+   300 ms. Keep the deeper reserve across frames to avoid refill bursts. */
+static bool high_rate_h263(const struct video *v) {
+	return v->vc && v->vc->codec_id == AV_CODEC_ID_H263 &&
+	       v->info.fps_x100 >= 2500 && v->a.rate == 32000;
+}
+
 static bool pace_pcm(const struct video *v) {
-	return active_pcm(v) && v->decode_ms * v->info.fps_x100 < 65000;
+	return active_pcm(v) && !high_rate_h263(v) && v->decode_ms * v->info.fps_x100 < 65000;
 }
 
 static bool want_more(struct video *v) {
@@ -1441,16 +1449,19 @@ static void show(struct video *v, const AVFrame *f, uint32_t ms) {
 	if (v->cfg.on_frame && !vuy)
 		v->cfg.on_frame(v->cfg.on_frame_ctx, v->back.px, w, h, ms);
 	pthread_mutex_lock(&v->mu);
-	/* Two late pictures can finish within one UI poll. At 25 fps give an
-	   unclaimed picture one poll plus a scheduler tick (30 of 40 ms).
+	/* Two late pictures can finish within one UI poll. Allow up to
+	   30 ms at 25 fps or 20 ms at higher rates, where large letterboxed
+	   views poll every 10 ms. The UI wakes us as soon as it borrows.
 	   measure.seq excludes preroll and tracks successful UI transfers.
 	   A borrowed buffer is already on its way to the display. */
 	if (vuy && v->ready.vuy && v->measure.running && v->measure.seq != v->seq &&
 	        v->lent != v->ready.px && gen == v->view_gen && !v->overloaded &&
-	        v->late_ms < DROP_MS && v->info.fps_x100 == 2500 &&
+	        v->late_ms < DROP_MS && v->info.fps_x100 >= 2500 && v->info.fps_x100 <= 3000 &&
 	        (v->vc->codec_id == AV_CODEC_ID_H263 || v->vc->codec_id == AV_CODEC_ID_H263P)) {
 		PLAY_BEGIN(v, blocked);
-		wait_locked(v, 30);
+		v->awaiting_ui = true;
+		wait_locked(v, v->info.fps_x100 > 2500 ? 20 : 30);
+		v->awaiting_ui = false;
 		PLAY_END(v, PT_BUFFER, blocked);
 	}
 	if (gen == v->view_gen) {
@@ -1744,6 +1755,10 @@ static void present(struct video *v, AVFrame *f) {
 		return;
 	}
 	for (;;) {
+		/* step() refills again after publication. Avoid a blocking
+		   read in front of a picture that is already due. */
+		if (high_rate_h263(v) && active_pcm(v) && ms <= clock_now(v))
+			break;
 		demux(v);
 		audio_start(v);
 		audio_poll(v);
@@ -2113,9 +2128,12 @@ static struct iowin *io_window(struct video *v) {
 		w->len = 0;
 		if (lseek(v->fd, (off_t)w->at, SEEK_SET) < 0)
 			return io_failed(v, w->at, "seek");
-		while (w->len < IO_BUF) {
+		/* Short reads bound SD latency within a 40 ms frame interval.
+		   Keep full windows for probing, seeking and other streams. */
+		int limit = high_rate_h263(v) && active_pcm(v) ? 8192 : IO_BUF;
+		while (w->len < limit) {
 			PLAY_BEGIN(v, start);
-			ssize_t r = read(v->fd, w->data + w->len, (size_t)(IO_BUF - w->len));
+			ssize_t r = read(v->fd, w->data + w->len, (size_t)(limit - w->len));
 			PLAY_END(v, PT_READ, start);
 #if VIDEO_TIMING
 			if (v->pt.active && r > 0)
@@ -2730,6 +2748,8 @@ int video_frame_direct(struct video *v, uint32_t *seq,
 	struct buf b = v->ready;
 	uint32_t n = v->seq;
 	v->lent = b.px;
+	if (v->awaiting_ui)
+		pthread_cond_broadcast(&v->cv);
 #if VIDEO_TIMING
 	unsigned segment = v->pt.active ? v->measure.segments : 0;
 #endif
