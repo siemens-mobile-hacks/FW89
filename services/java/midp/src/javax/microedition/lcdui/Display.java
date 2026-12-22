@@ -15,7 +15,9 @@ import fw89.midp.Keys;
  * which the current Displayable paints into; the event loop (fw89.midp.Midp) flushes what
  * was repainted and hands the keys on. The event loop's calls (install, instance, hasWork,
  * runWork, waitTime, handleEvent) are public for it; a MIDlet has no use for them. Other threads ask for repaints, queue runnables
- * (callSerially) or change the current screen; the lock keeps paints and flushes whole.
+ * (callSerially) or change the current screen. The lock guards the display's state and is held
+ * over a flush, never over the MIDlet's code: a paint() that waits for a monitor whose owner
+ * calls the display must not stop it. Paints take turns through painter instead.
  *
  * A canvas is drawn at the top left of the buffer in its own coordinates and shown in a
  * window of the screen (D74, fw89.midp.Centre): its size centred, or the whole screen; a
@@ -51,14 +53,12 @@ public class Display {
 	private Displayable repaintTarget;
 	private final Vector serial = new Vector();
 	private int pressed, latched; /* the key states of GameCanvas */
-	private Runnable scheduled; /* run at scheduledAt (the text box's multi-tap) */
-	private long scheduledAt;
+	private final Vector timers = new Vector(); /* of Timer */
+	private Thread painter; /* in a MIDlet's paint() */
 	private boolean menuOpen;
 	private int menuIndex;
 	private Vector menuCommands;
-	private Displayable menuFor;
-	Thread loopThread;
-	public final Object lock = this; /* public for the game package: GameCanvas flushes */
+	public final Object lock = new Object(); /* public for the game package: GameCanvas flushes */
 	/* A canvas's size: the screen's, or the size Centre.ON gives (getWidth, getHeight). */
 	public int cw, ch;
 	private int centring = Centre.OFF;
@@ -157,32 +157,59 @@ public class Display {
 
 	public void setCurrent(Displayable nextDisplayable) {
 		/* null asks for the background (MIDP 2.0): FW89 keeps the screen as it is. */
-		if (nextDisplayable != null)
-			setCurrent(null, nextDisplayable);
+		if (nextDisplayable == null)
+			return;
+		synchronized (lock) {
+			if (nextDisplayable instanceof Alert)
+				/* The screen before it comes back, not an alert it replaces. */
+				showAlert((Alert)nextDisplayable, current instanceof Alert ?
+				        ((Alert)current).nextDisplayable : current);
+			else
+				show(nextDisplayable);
+		}
+		Native.wake();
 	}
 
 	public void setCurrent(Alert a, Displayable nextDisplayable) {
 		if (nextDisplayable == null)
 			throw new NullPointerException();
 		synchronized (lock) {
-			if (a != null) {
-				a.nextDisplayable = nextDisplayable;
-				a.shownAt = System.currentTimeMillis();
-				alert = a;
-				nextDisplayable = a;
-			} else {
-				alert = null;
-			}
-			if (current != nextDisplayable) {
-				if (current != null)
-					toHide = current;
-				toShow = nextDisplayable;
-				current = nextDisplayable;
-				menuOpen = false;
-			}
-			rePaintAllLocked(nextDisplayable);
+			if (a != null)
+				showAlert(a, nextDisplayable);
+			else
+				show(nextDisplayable);
 		}
 		Native.wake();
+	}
+
+	private void showAlert(Alert a, Displayable next) {
+		show(a);
+		a.nextDisplayable = next;
+		a.shownAt = System.currentTimeMillis();
+		alert = a;
+	}
+
+	/* The event loop tells the screens later: the one shown until then is the one hidden,
+	   however often the current one changes before. */
+	private void show(Displayable d) {
+		alert = null;
+		if (current != d) {
+			if (toShow == null)
+				toHide = current;
+			toShow = d;
+			if (toHide == d)
+				toHide = toShow = null;
+			current = d;
+			menuOpen = false;
+		}
+		rePaintAllLocked(d);
+	}
+
+	/* ms until the alert's time is over, or -1 when it stays. */
+	private long alertLeft() {
+		if (alert == null || alert.timeout == Alert.FOREVER || alert.nextDisplayable == null)
+			return -1;
+		return Math.max(0, alert.timeout - (System.currentTimeMillis() - alert.shownAt));
 	}
 
 	public void setCurrentItem(Item item) {
@@ -260,17 +287,39 @@ public class Display {
 		return true;
 	}
 
-	/* Runs r on the event loop's thread after the pending repaints. */
-	/* Runs r on the event loop's thread once the time has come. */
-	static void schedule(Runnable r, long at) {
-		Display d = instance;
-		if (d == null)
-			return;
-		synchronized (d.lock) {
-			d.scheduled = r;
-			d.scheduledAt = at;
+	private static final class Timer {
+		Runnable r;
+		long at;
+	}
+
+	/* Runs r on the event loop's thread once the time has come; an r already waiting gets the
+	   new time. Public for the silent players. */
+	public void schedule(Runnable r, long at) {
+		synchronized (lock) {
+			Timer t = null;
+			for (int i = 0; i < timers.size() && t == null; i++) {
+				if (((Timer)timers.elementAt(i)).r == r)
+					t = (Timer)timers.elementAt(i);
+			}
+			if (t == null) {
+				t = new Timer();
+				t.r = r;
+				timers.addElement(t);
+			}
+			t.at = at;
 		}
 		Native.wake();
+	}
+
+	/* The timer that is due first, or null. */
+	private Timer nextTimer() {
+		Timer first = null;
+		for (int i = 0; i < timers.size(); i++) {
+			Timer t = (Timer)timers.elementAt(i);
+			if (first == null || t.at < first.at)
+				first = t;
+		}
+		return first;
 	}
 
 	/* Opens a text box for a form's text field; its OK copies the text back. */
@@ -278,6 +327,7 @@ public class Display {
 		setCurrent(new TextBox(field));
 	}
 
+	/* Runs r on the event loop's thread after the pending repaints. */
 	public void callSerially(Runnable r) {
 		synchronized (lock) {
 			serial.addElement(r);
@@ -336,72 +386,58 @@ public class Display {
 		synchronized (lock) {
 			if (repaintPending || serial.size() > 0 || toShow != null || toHide != null)
 				return true;
-			if (alert != null && alert.timeout != Alert.FOREVER &&
-			        System.currentTimeMillis() - alert.shownAt >= alert.timeout)
+			if (current != null && current.resized || alertLeft() == 0)
 				return true;
-			if (scheduled != null && System.currentTimeMillis() >= scheduledAt)
-				return true;
-			return false;
+			Timer t = nextTimer();
+			return t != null && System.currentTimeMillis() >= t.at;
 		}
 	}
 
 	/* How long the event loop may wait, or -1. */
 	public int waitTime() {
 		synchronized (lock) {
-			int t = -1;
-			if (alert != null && alert.timeout != Alert.FOREVER)
-				t = (int)Math.max(0, alert.timeout - (System.currentTimeMillis() - alert.shownAt));
-			if (scheduled != null) {
-				int ts = (int)Math.max(0, scheduledAt - System.currentTimeMillis());
-				t = t < 0 ? ts : Math.min(t, ts);
+			long t = alertLeft();
+			Timer timer = nextTimer();
+			if (timer != null) {
+				long left = Math.max(0, timer.at - System.currentTimeMillis());
+				t = t < 0 ? left : Math.min(t, left);
 			}
-			return t;
+			return (int)Math.min(t, Integer.MAX_VALUE);
 		}
 	}
 
-	/* The event loop's work: the screen change, the repaint, the runnables, the alert. */
+	/* The event loop's work: the screen change, the repaint, the runnables, the timers. */
 	public void runWork() {
-		Displayable hide, show, target;
-		int x, y, w, h;
-		boolean paint;
+		Displayable hide, show;
 		synchronized (lock) {
+			if (alertLeft() == 0)
+				show(alert.nextDisplayable);
 			hide = toHide;
 			show = toShow;
 			toHide = toShow = null;
-			if (alert != null && alert.timeout != Alert.FOREVER &&
-			        System.currentTimeMillis() - alert.shownAt >= alert.timeout) {
-				Displayable next = alert.nextDisplayable;
-				alert = null;
-				hide = current;
-				current = next;
-				show = next;
-				menuOpen = false;
-				rePaintAllLocked(next);
+			/* The first paint waits for what showNotify() sets up. */
+			if (show != null)
+				repaintPending = false;
+		}
+		try {
+			if (hide != null) {
+				hide.hidden();
+				hide.hideNotify();
 			}
-			paint = repaintPending;
-			target = repaintTarget;
-			x = rx;
-			y = ry;
-			w = rw;
-			h = rh;
-			repaintPending = false;
+		} finally {
+			if (show != null)
+				showNow(show);
 		}
-		if (hide != null)
-			hide.hideNotify();
-		if (show != null) {
-			show.shown(this);
-			int threads = Thread.activeCount();
-			show.showNotify();
-			/* A thread showNotify started sets up before the first paint, as on the stock
-			   phones, whose paint comes later: NY Nights makes its back buffer there (a
-			   240x320 image, more than one time slice). It has, once it asks for a repaint. */
-			if (Thread.activeCount() > threads)
-				awaitRepaint(FIRST_PAINT_WAIT_MS);
-			else
-				Thread.yield();
+		Displayable sized = null;
+		synchronized (lock) {
+			if (current != null && current.resized) {
+				sized = current;
+				sized.resized = false;
+			}
 		}
-		if (paint)
-			paint(target, x, y, w, h);
+		if (sized != null)
+			sized.sizeChanged(sized.getWidth(), sized.getHeight());
+		paintPending(null, -1);
 		/* Only the runnables queued before this pass, each after the repaints asked before it
 		   (MIDP): JBenchmark's frame is repaint() then callSerially(itself), and draining the
 		   queue ran that runnable for ever without a paint. */
@@ -416,69 +452,133 @@ public class Display {
 					break;
 				r = (Runnable)serial.firstElement();
 				serial.removeElementAt(0);
-				paint = repaintPending;
-				target = repaintTarget;
-				x = rx;
-				y = ry;
-				w = rw;
-				h = rh;
-				repaintPending = false;
 			}
-			if (paint)
-				paint(target, x, y, w, h);
+			paintPending(null, -1);
 			r.run();
 		}
-		Runnable due;
+		Timer due;
 		synchronized (lock) {
-			due = scheduled;
-			if (due != null && System.currentTimeMillis() >= scheduledAt)
-				scheduled = null;
+			due = nextTimer();
+			if (due != null && System.currentTimeMillis() >= due.at)
+				timers.removeElement(due);
 			else
 				due = null;
 		}
 		if (due != null)
-			due.run();
+			due.r.run();
 	}
 
-	private void paint(Displayable target, int x, int y, int w, int h) {
-		synchronized (lock) {
-			if (target == null || target != current)
-				return;
-			boolean canvas = target instanceof Canvas;
-			Graphics g = canvas ? new Graphics(screen, sw, cw, ch) : new Graphics(screen, sw, sw, sh);
-			g.setClip(x, y, w, h);
-			g.surface = this;
-			if (canvas)
-				track(g);
-			target.paintInto(g);
-			g.tracker = null;
-			if (menuOpen)
-				drawMenu(g, windowWidth(canvas), windowHeight(canvas));
-			if (!exposed && canvas && x == 0 && y == 0 && w >= cw && h >= ch) {
-				flushLocked(dirtyLeft, dirtyTop, dirtyRight - dirtyLeft, dirtyBottom - dirtyTop);
-				dirtyLeft = sw;
-				dirtyTop = sh;
-				dirtyRight = dirtyBottom = 0;
-			} else {
-				flushLocked(x, y, w, h);
+	private void showNow(Displayable d) {
+		d.shown(this);
+		try {
+			int threads = Thread.activeCount();
+			d.showNotify();
+			/* A thread showNotify started sets up before the first paint, as on the stock
+			   phones, whose paint comes later: NY Nights makes its back buffer there (a
+			   240x320 image, more than one time slice). It has, once it asks for a repaint. */
+			if (Thread.activeCount() > threads)
+				awaitRepaint(FIRST_PAINT_WAIT_MS);
+			else
+				Thread.yield();
+		} finally {
+			synchronized (lock) {
+				if (d == current)
+					rePaintAllLocked(d);
 			}
 		}
 	}
 
+	/* The longest serviceRepaints() waits for another thread's paint, ms. That paint may itself
+	   wait for a monitor the caller holds; its repaint then stays for the event loop. */
+	private static final int SERVICE_WAIT_MS = 500;
+
+	/* Takes the repaint asked for (only's, when given) and paints it on this thread, after the
+	   paint another thread is in: waitMs at most, -1 for as long as it takes. */
+	private void paintPending(Displayable only, int waitMs) {
+		Thread me = Thread.currentThread();
+		Displayable target;
+		int x, y, w, h;
+		boolean canvas;
+		Graphics g;
+		synchronized (lock) {
+			if (painter == me)
+				return;
+			long end = waitMs < 0 || painter == null ? 0 : System.currentTimeMillis() + waitMs;
+			while (painter != null) {
+				long left = waitMs < 0 ? 0 : end - System.currentTimeMillis();
+				if (left < 0 || waitMs >= 0 && left == 0)
+					return;
+				try {
+					lock.wait(left);
+				} catch (InterruptedException e) {
+					if (waitMs >= 0)
+						return;
+				}
+			}
+			target = repaintTarget;
+			if (!repaintPending || only != null && only != target)
+				return;
+			repaintPending = false;
+			if (target == null || target != current)
+				return;
+			x = rx;
+			y = ry;
+			w = rw;
+			h = rh;
+			canvas = target instanceof Canvas;
+			g = canvas ? new Graphics(screen, sw, cw, ch) : new Graphics(screen, sw, sw, sh);
+			g.setClip(x, y, w, h);
+			g.surface = this;
+			if (canvas)
+				track(g);
+			painter = me;
+		}
+		boolean painted = false;
+		try {
+			target.paintInto(g);
+			painted = true;
+		} finally {
+			synchronized (lock) {
+				g.tracker = null;
+				painter = null;
+				lock.notifyAll();
+				/* A screen that came meanwhile has asked for its own repaint. */
+				if (painted && target == current)
+					flushPainted(canvas, x, y, w, h);
+			}
+		}
+	}
+
+	private void flushPainted(boolean canvas, int x, int y, int w, int h) {
+		if (menuOpen)
+			drawMenu(canvas, this);
+		if (!exposed && canvas && x == 0 && y == 0 && w >= cw && h >= ch) {
+			flushLocked(dirtyLeft, dirtyTop, dirtyRight - dirtyLeft, dirtyBottom - dirtyTop);
+			dirtyLeft = sw;
+			dirtyTop = sh;
+			dirtyRight = dirtyBottom = 0;
+		} else {
+			flushLocked(x, y, w, h);
+		}
+	}
+
 	/* Write an opaque rectangle to both snapshots in one call. A window
-	   change still needs flushLocked to repaint the entire new window. */
+	   change still needs flushLocked to repaint the entire new window, and an
+	   open menu stays over the game (blitToScreen). */
 	public boolean flushGame(Image image, int x, int y, int w, int h) {
-		return !image.alpha && image.w == cw && image.h == ch &&
+		return !menuOpen && !image.alpha && image.w == cw && image.h == ch &&
 		        windowWidth(true) == winW && windowHeight(true) == winH && placed >= 0 &&
 		        Native.flushGame(image.px, screen, image.w, x, y, w, h);
 	}
 
-	/* Part of an image onto the screen's buffer (a GameCanvas' buffer, which the event loop
-	   never paints): GameCanvas.flushGraphics follows with flushLocked. */
+	/* Part of an image onto the screen's buffer, under the open menu:
+	   GameCanvas.flushGraphics follows with flushLocked. */
 	public void blitToScreen(Image img, int sx, int sy, int width, int height, int x, int y) {
 		Graphics g = new Graphics(screen, sw, cw, ch);
 		g.setClip(x, y, width, height);
 		img.blitRegionTo(g, sx, sy, width, height, x, y);
+		if (menuOpen)
+			drawMenu(true, null);
 	}
 
 	/* Puts a region of the buffer on the screen, through the window of the current screen;
@@ -529,21 +629,18 @@ public class Display {
 		}
 	}
 
-	static void serviceRepaintsStatic() {
-		Display d = instance;
-		if (d == null || Thread.currentThread() == d.loopThread)
-			return;
-		synchronized (d.lock) {
-			if (!d.repaintPending)
-				return;
-		}
-		d.runWork();
+	/* Canvas.serviceRepaints(): c's pending repaint, painted on the caller's thread. */
+	static void serviceRepaints(Canvas c) {
+		if (instance != null)
+			instance.paintPending(c, SERVICE_WAIT_MS);
 	}
 
 	void copyArea(int sx, int sy, int width, int height, int ax, int ay, int anchor) {
 		synchronized (lock) {
 			Graphics g = new Graphics(screen, sw, cw, ch);
 			g.copyScreenArea(sx, sy, width, height, ax, ay, anchor);
+			if (menuOpen)
+				drawMenu(true, null);
 			flushLocked(0, 0, cw, ch);
 		}
 	}
@@ -598,7 +695,6 @@ public class Display {
 			menuOpen = true;
 			menuIndex = 0;
 			menuCommands = d.commands;
-			menuFor = d;
 		}
 		requestRepaint(d, 0, 0, sw, sh);
 	}
@@ -624,9 +720,12 @@ public class Display {
 		}
 	}
 
-	/* The menu over the current screen: a box in the middle of its window (mw x mh) with the
-	   commands' labels. */
-	private void drawMenu(Graphics g, int mw, int mh) {
+	/* The menu over the current screen: a box in the middle of its window with the commands'
+	   labels, scrolled to the chosen one. A paint's menu counts as painted (surface). */
+	private void drawMenu(boolean canvas, Display surface) {
+		int mw = windowWidth(canvas), mh = windowHeight(canvas);
+		Graphics g = new Graphics(screen, sw, sw, sh);
+		g.surface = surface;
 		int n = menuCommands == null ? 0 : menuCommands.size();
 		Font f = Font.getDefaultFont();
 		int w = 0;
@@ -644,8 +743,9 @@ public class Display {
 		g.fillRect(x0 + 1, y0 + 1, w - 2, h - 2);
 		g.setColor(0);
 		g.setClip(x0 + 3, y0 + 3, w - 6, h - 6);
-		for (int i = 0; i < n; i++) {
-			int y = y0 + 4 + i * f.getHeight();
+		int rows = Math.max(1, (h - 8) / f.getHeight()), first = Math.max(0, menuIndex - rows + 1);
+		for (int i = first; i < Math.min(n, first + rows); i++) {
+			int y = y0 + 4 + (i - first) * f.getHeight();
 			if (i == menuIndex) {
 				g.setColor(0x3050c0);
 				g.fillRect(x0 + 3, y, w - 6, f.getHeight());

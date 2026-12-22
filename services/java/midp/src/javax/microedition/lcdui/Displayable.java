@@ -17,6 +17,7 @@ public abstract class Displayable {
 	String title;
 	Ticker ticker;
 	boolean shown;
+	boolean resized; /* sizeChanged() is due (Display.runWork) */
 	public Display display; /* public for the game package (doc/java.md) */
 
 	/* MIDP throws for null; games written for Siemens and Motorola phones add a null command

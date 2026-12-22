@@ -137,14 +137,16 @@ public class TextBox extends Screen {
 		pendingDigit = -1;
 	}
 
+	private final Runnable commit = new Runnable() {
+		public void run() {
+			commitPending();
+			repaintChrome();
+		}
+	};
+
 	private void scheduleCommit() {
-		final TextBox box = this;
-		Display.schedule(new Runnable() {
-			public void run() {
-				box.commitPending();
-				box.repaintChrome();
-			}
-		}, System.currentTimeMillis() + TAP_MS);
+		if (Display.instance() != null)
+			Display.instance().schedule(commit, System.currentTimeMillis() + TAP_MS);
 	}
 
 	void keyEvent(int type, int keyCode) {
@@ -304,7 +306,7 @@ public class TextBox extends Screen {
 				int cw = caret < n ? f.substringWidth(text, caret, next - caret) : f.charWidth(' ');
 				if (pendingDigit >= 0 && caret > s) {
 					cx = 2 + f.substringWidth(text, s, caret - 1 - s);
-					cw = f.substringWidth(text, caret - 1, caret - 1 - s + 1);
+					cw = f.substringWidth(text, caret - 1, 1);
 				}
 				g.setColor(0x3050c0);
 				g.fillRect(cx, yy, cw, f.getHeight());
