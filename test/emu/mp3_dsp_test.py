@@ -9,7 +9,7 @@ taking over the decoder workspace.
 
 Direct output (doc/mp3-dsp.md "Direct output"): with the EQ flat, the tone plays without one PCM
 block or readback through the ARM; a 22.05 kHz MP3 plays at 22.05 kHz; and a volume change moves
-the level as much as it does on the ARM path (the same MP3 with an EQ of +1 dB at 6 kHz only), at
+the level as much as it does on the ARM path (the same tone decoded to WAV), at
 a level whose digital gain isn't unity, so the DSP's gain is in it.
 """
 import argparse
@@ -152,6 +152,7 @@ def check(a, base):
                  ('mono.aac', 'aac-dsp', 16000, 1),
                  ('stereo.m4a', 'm4a-dsp', 44100, 2)]
     tone_file(data / 'vol.mp3', 44100, '2', VOL_HZ, 6, ['-c:a', 'libmp3lame', '-b:a', '128k'])
+    run(['ffmpeg', '-loglevel', 'error', '-y', '-i', data / 'vol.mp3', data / 'vol.wav'])
     tone_file(data / 'n22.mp3', 22050, '1', N22_HZ, 2, ['-c:a', 'libmp3lame', '-b:a', '48k'])
     for name, _, rate, channels in automatic[2:]:
         run(['ffmpeg', '-loglevel', 'error', '-y', '-f', 'lavfi', '-i',
@@ -245,13 +246,13 @@ def check(a, base):
         deadline = PhoneDeadline(a.name, 30)
         while ph.state() != 'stopped' and not deadline.expired():
             time.sleep(0.5)
-        err, direct = play_volume(ph, '/data/vol.mp3', 'flat')
+        err, direct = play_volume(ph, '/data/vol.mp3', 'custom 0 0 0 0 1')
         gain = (counters(ph) or {}).get('gain', 0)
         if err or not direct:
             return f'volume, direct output: {err or "not direct"}'
-        err, arm = play_volume(ph, '/data/vol.mp3', 'custom 0 0 0 0 1')
+        err, arm = play_volume(ph, '/data/vol.wav', 'custom 0 0 0 0 1')
         ph.cmd('fw89 audio eq flat', r'audio: eq -?\d+')
-        if err or arm:
+        if err or arm is not False:
             return f'volume, ARM path: {err or "direct"}'
         gain_db = 20 * math.log10(gain / 16384) if gain else -999
         print(f'mp3 volume: level {VOL_LEVEL} DSP gain {gain} ({gain_db:+.2f} dB)', flush=True)
