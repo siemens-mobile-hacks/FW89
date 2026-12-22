@@ -442,6 +442,8 @@ static long fd_seek(void *state, uint32_t ms) {
 		target = s->total;
 	while (hi - lo > FD_SEEK_LINEAR) {
 		uint64_t mid = lo + (hi - lo) / 2, at = header_from(s, mid, &h);
+		if (s->in.error)
+			return DEC_ERR_IO;
 		if (at < hi && h.sample <= target)
 			lo = at;
 		else

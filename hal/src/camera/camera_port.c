@@ -79,13 +79,16 @@ static void supply(void *ctx, bool on) {
 		GPIO_PIN(GPIO_CIF_PD) &= ~GPIO_DATA_HIGH;
 }
 
-/* CLKOUT2 from PHASE4 (96 MHz): 12 MHz probe and OmniVision, 48 MHz Micron (A0522578). */
+/* CLKOUT2 from PHASE4 (96 MHz, 48 MHz with USB): 12 MHz probe and OmniVision, 48 MHz Micron (A0522578). */
 static void mclk(void *ctx, uint32_t hz) {
 	(void)ctx;
 	hal_irqstate_t irq = hal_irq_save();
 	uint32_t clock = CGU_CON3 & ~(CGU_CON3_CLKOUT2_CLKDIV | CGU_CON3_CLKOUT2_EN);
 	if (hz) {
 		uint32_t div = hz >= 48000000 ? CGU_CON3_CLKOUT2_CLKDIV_DIV2 : CGU_CON3_CLKOUT2_CLKDIV_DIV8;
+		if ((CGU_CON2 & CGU_CON2_CLK48M_CLKSEL) == CGU_CON2_CLK48M_CLKSEL_PHASE4 &&
+		        (clock & CGU_CON3_CLK48M_CLKDIV) == CGU_CON3_CLK48M_CLKDIV_DIV1)
+			div = hz >= 48000000 ? CGU_CON3_CLKOUT2_CLKDIV_DIV1 : CGU_CON3_CLKOUT2_CLKDIV_DIV4;
 		CGU_OSC |= CGU_OSC_PHASE4_POWER_UP | CGU_OSC_PHASE4_BYPASS_N;
 		CGU_CON3 = clock | div | CGU_CON3_CLKOUT2_EN;
 	} else {

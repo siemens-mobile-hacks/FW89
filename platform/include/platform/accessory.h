@@ -33,3 +33,6 @@ enum accessory_kind accessory_detect(void);
    cable, the boot box. The SCCU sleep waits while one is plugged in, as the stock's does
    (doc/hw/clocks.md fact 38; platform/cpu.h). */
 bool accessory_uart_peer(void);
+
+/* Sample while UART still owns the pins. S75 D- shares RX, high on an idle serial adapter. */
+bool accessory_usb_candidate(void);

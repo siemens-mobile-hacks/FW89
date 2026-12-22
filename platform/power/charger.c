@@ -15,6 +15,8 @@
 #define QUEUE_LEN 8u
 
 static hal_mutex_t lock;
+/* The charger's state against the output: written, shadow and PM_CHARGE_UC. Taken before lock. */
+static hal_mutex_t output;
 static hal_sem_t irq_sem;
 static hal_sem_t queued;
 static struct power_charger_event queue[QUEUE_LEN];
@@ -26,6 +28,17 @@ static bool started;
 static unsigned int written; /* the code last written to CHARGE_CONTROL, 0 none */
 static uint8_t shadow;      /* the S75's and S68's: the value last written (fact 66) */
 static int fake;
+
+/* Where charging isn't supported the phone may run without power_charger_init(). */
+static void output_lock(void) {
+	if (started)
+		hal_mutex_lock(&output);
+}
+
+static void output_unlock(void) {
+	if (started)
+		hal_mutex_unlock(&output);
+}
 
 static void push(uint32_t events, enum power_charger now) {
 	bool post = false;
@@ -45,13 +58,11 @@ static void push(uint32_t events, enum power_charger now) {
 }
 
 static void evaluate(uint8_t s1, uint8_t s2) {
+	output_lock();
 	hal_mutex_lock(&lock);
 	uint32_t ev = power_charger_eval(&state, s1, s2);
 	enum power_charger now = state;
 	hal_mutex_unlock(&lock);
-
-	if (ev == 0)
-		return;
 	if (ev & POWER_CHARGER_EVT_REMOVED) {
 		/* The stock's state 3 refuses every current until the charger is reported again, and its
 		   battery machine stops: the current goes off at once, the pulses with it (fact 77). */
@@ -60,6 +71,10 @@ static void evaluate(uint8_t s1, uint8_t s2) {
 		hal_charge_pulse(0, 0);
 		hal_pmic_charge_uc_low();
 	}
+	output_unlock();
+
+	if (ev == 0)
+		return;
 	hal_log(ev & ~(POWER_CHARGER_EVT_CHARGER | POWER_CHARGER_EVT_USB | POWER_CHARGER_EVT_REMOVED)
 	                ? HAL_LOG_WARN
 	                : HAL_LOG_INFO,
@@ -87,6 +102,7 @@ int power_charger_init(void) {
 		return known ? 0 : -1;
 	started = true;
 	hal_mutex_init(&lock);
+	hal_mutex_init(&output);
 	hal_sem_init(&irq_sem, 0);
 	hal_sem_init(&queued, 0);
 
@@ -172,9 +188,11 @@ unsigned int power_charge_pulse_ms(void) {
 }
 
 void power_charger_fake(int s) {
+	output_lock();
 	fake = s;
 	written = 0;
 	shadow = 0;
+	output_unlock();
 }
 
 int power_tick_start(void) {
@@ -194,17 +212,20 @@ void power_tick_sampling(const uint32_t *mask, unsigned int lap, bool on) {
 }
 
 void power_charge_pulse(unsigned int on, unsigned int off) {
+	output_lock();
 	if (on != 0) {
-		hal_charge_pulse(on, off);
-		return;
+		if (written != 0) /* else the charger went after the request */
+			hal_charge_pulse(on, off);
+	} else {
+		struct hal_charge_pulse_state st;
+		hal_charge_pulse_state(&st);
+		if (st.running)
+			hal_charge_pulse_stop(written != 0); /* the request's level: high after a current */
 	}
-	struct hal_charge_pulse_state st;
-	hal_charge_pulse_state(&st);
-	if (st.running)
-		hal_charge_pulse_stop(written != 0); /* the request's level: high after a current */
+	output_unlock();
 }
 
-int power_charge_request(unsigned int ma, unsigned int *code_out) {
+static int request(unsigned int ma, unsigned int *code_out) {
 	unsigned int code = power_charge_code(ma);
 	uint8_t clear, set;
 
@@ -250,4 +271,11 @@ int power_charge_request(unsigned int ma, unsigned int *code_out) {
 	if (!st.running)
 		hal_pmic_charge_uc_high(); /* else the pulses own PM_CHARGE_UC */
 	return 0;
+}
+
+int power_charge_request(unsigned int ma, unsigned int *code_out) {
+	output_lock();
+	int ret = request(ma, code_out);
+	output_unlock();
+	return ret;
 }

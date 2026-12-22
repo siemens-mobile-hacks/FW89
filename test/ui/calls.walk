@@ -180,3 +180,43 @@ key end
 saw hangup
 status call=none
 expect home
+# A second call before the ended one was cleared: it starts without the first one's time.
+status call=active number=1000
+wait 3000
+status call=ended
+expect call
+status call=incoming number=1001
+expect call
+status call=ended
+shot second-missed
+key soft_right
+saw clear
+status call=none
+expect home
+# The SIM PIN: a card with attempts lost says so at once, an unanswered PIN can be typed again,
+# and a blocked card is not asked.
+pin asked 2
+status registration=pin
+expect home+pin
+shot pin-two-left
+type 1234
+key center
+saw pin
+pin error 0
+expect home+pin
+shot pin-failed
+type 1234
+key center
+saw pin
+pin wrong 1
+shot pin-one-left
+key soft_right
+expect home
+status registration=searching
+pin asked 0
+status registration=pin
+expect home+pin
+shot pin-blocked
+key center
+expect home
+status registration=registered

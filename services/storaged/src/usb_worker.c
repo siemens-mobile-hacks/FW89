@@ -4,7 +4,11 @@
 #include <string.h>
 #include <sys/statfs.h>
 #include <time.h>
+#include <obexd/obexd.h>
+#include <platform/accessory.h>
 #include <platform/board.h>
+#include <platform/cpu.h>
+#include <platform/sd.h>
 #include <platform/usb.h>
 #include "storaged/storaged.h"
 #include "usb_disk.h"
@@ -40,11 +44,13 @@ static void session(unsigned id) {
 		printf("usb: start failed (%u disks)\n", n);
 		return;
 	}
-	printf("usb: attached %u disks\n", n);
+	obexd_serial_detached();
+	printf("usb: pull-up requested, waiting for host\n");
 	bool opened = false;
 	while (connected(id)) {
 		if (usb_configured()) {
 			if (!opened) {
+				printf("usb: host configured %u disks\n", n);
 				if (dev.has_card)
 					usb_card_open(disks);
 				for (unsigned i = dev.has_card; i < n; ++i)
@@ -61,7 +67,7 @@ static void session(unsigned id) {
 			if (usb_msc_poll(disks, n))
 				continue;
 		}
-		nanosleep(&(struct timespec){.tv_nsec = 1000000}, NULL);
+		usb_wait();
 	}
 	usb_stop();
 	for (unsigned i = 0; i < n; ++i) {
@@ -75,13 +81,34 @@ static void session(unsigned id) {
 	printf("usb: detached\n");
 }
 
+static void try_usb(unsigned id) {
+	/* A powered serial cable idles high. Decide once per insertion so a
+	 * later run of low UART data bits cannot steal an OBEX transfer. */
+	const struct timespec delay = {.tv_nsec = 10000000L};
+	for (unsigned i = 0; i < 3; i++) {
+		if (i)
+			nanosleep(&delay, NULL);
+		if (!connected(id) || !accessory_usb_candidate())
+			return;
+	}
+#ifdef CPU_SCCU_SLEEP
+	cpu_sleep_veto(CPU_SLEEP_VETO_USB, true);
+#endif
+	sd_usb_clock(true);
+	session(id);
+	sd_usb_clock(false);
+#ifdef CPU_SCCU_SLEEP
+	cpu_sleep_veto(CPU_SLEEP_VETO_USB, false);
+#endif
+}
+
 static void *worker(void *arg) {
 	(void)arg;
 	pthread_mutex_lock(&lock);
 	while (present) {
 		unsigned id = generation;
 		pthread_mutex_unlock(&lock);
-		session(id);
+		try_usb(id);
 		pthread_mutex_lock(&lock);
 		if (generation == id)
 			break;

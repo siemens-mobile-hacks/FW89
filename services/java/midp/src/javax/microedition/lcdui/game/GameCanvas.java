@@ -24,7 +24,6 @@ public abstract class GameCanvas extends Canvas {
 	public static final int GAME_D_PRESSED = 1 << Canvas.GAME_D;
 
 	private Image buffer;
-	private Graphics graphics;
 	private boolean suppress;
 
 	protected GameCanvas(boolean suppressKeyEvents) {
@@ -37,15 +36,15 @@ public abstract class GameCanvas extends Canvas {
 		return game == 0 ? 0 : 1 << game;
 	}
 
+	/* A new one every time (MIDP 2.0): a frame's translation and clip end with it. */
 	public Graphics getGraphics() {
-		if (graphics == null) {
+		if (buffer == null)
 			buffer = Image.createImage(getWidth(), getHeight());
-			graphics = buffer.getGraphics();
-			Display d = Display.instance();
-			if (d != null)
-				d.track(graphics);
-		}
-		return graphics;
+		Graphics g = buffer.getGraphics();
+		Display d = Display.instance();
+		if (d != null)
+			d.track(g);
+		return g;
 	}
 
 	public void flushGraphics() {
@@ -53,7 +52,7 @@ public abstract class GameCanvas extends Canvas {
 	}
 
 	public void flushGraphics(int x, int y, int width, int height) {
-		if (graphics == null)
+		if (buffer == null)
 			return;
 		Display d = display;
 		if (d == null)
@@ -91,12 +90,5 @@ public abstract class GameCanvas extends Canvas {
 	public void paint(Graphics g) {
 		if (buffer != null)
 			g.drawImage(buffer, 0, 0, Graphics.TOP | Graphics.LEFT);
-	}
-
-	/* The event loop does not paint a game canvas: it shows the game's buffer as it is
-	   (the game flushes it itself). */
-	void paintInto(Graphics g) {
-		if (graphics != null && display != null)
-			display.blitToScreen(buffer, 0, 0, getWidth(), getHeight(), 0, 0);
 	}
 }

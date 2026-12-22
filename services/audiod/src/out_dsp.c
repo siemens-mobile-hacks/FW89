@@ -407,9 +407,6 @@ static void play(uint32_t value) {
 	route.gain = audio_route_gain(AUDIO_SPEAKER, step); /* mute for a step out of range */
 	if (srt_player_start(&srt.player, words, n, &route, &srt_out, NULL))
 		return;
-	pthread_mutex_lock(&srt.mu);
-	srt.active = true;
-	pthread_mutex_unlock(&srt.mu);
 	uint32_t base = now_ms();
 
 	while (srt.player.active) {
@@ -449,6 +446,7 @@ static void *srt_thread(void *arg) {
 		int32_t value = srt.req;
 
 		srt.req = SRT_NONE;
+		srt.active = value > 0; /* before the outputs can be on: o_srt(0) waits for it */
 		pthread_mutex_unlock(&srt.mu);
 		if (value > 0)
 			play((uint32_t)value);
@@ -468,7 +466,11 @@ static void srt_start(void) {
 		return;
 	started = true;
 	pthread_mutex_init(&srt.mu, NULL);
-	pthread_cond_init(&srt.cv, NULL);
+	pthread_condattr_t attr;
+	pthread_condattr_init(&attr);
+	pthread_condattr_setclock(&attr, CLOCK_MONOTONIC); /* play()'s deadlines */
+	pthread_cond_init(&srt.cv, &attr);
+	pthread_condattr_destroy(&attr);
 	if (pthread_create(NULL, NULL, srt_thread, NULL))
 		abort();
 }

@@ -91,12 +91,15 @@ struct music {
 	uint8_t lr_role;
 	bool scrubbing;
 	uint32_t scrub_ms, scrub_track;
+	struct music_view *views; /* the open lists' */
 };
 
 /* A list screen's context: a view of the library. */
 struct music_view {
 	int view;
-	uint32_t parent;
+	uint32_t parent; /* FW89_MEDIA_NONE too while the library doesn't have it */
+	char *key;       /* the parent's name or path: a new library numbers everything again */
+	struct music_view *next;
 	char title[FW89_MEDIA_TEXT];
 };
 
@@ -110,7 +113,9 @@ extern const struct fw89_screen_def music_library_def, music_groups_def, music_s
         music_queue_def, music_info_def;
 /* Pushes a list of a view (groups or songs) with its title. */
 void music_push_view(fw89_app *app, int view, uint32_t parent, const char *title);
-/* Song info of a song. */
+/* The library changed: the open lists' parents are looked up again. */
+void music_views_follow(struct music *m);
+/* Song info of a song, as it is now. */
 void music_push_info(fw89_app *app, uint32_t song);
 /* Now playing (music.c). */
 void music_push_now(fw89_app *app);

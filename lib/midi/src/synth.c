@@ -656,12 +656,6 @@ void midi_synth_set_master(struct midi_synth *s, uint8_t master) {
 		each_voice(s, ch, false, volume_record);
 }
 
-void midi_synth_notes_off(struct midi_synth *s) {
-	for (unsigned int i = 0; i < n_voices(s); i++)
-		if (s->voices[i].on)
-			key_off(s, &s->voices[i]);
-}
-
 /* The key nearest freq and the bend (range 2) that makes up the rest. Key k sounds at
  * 440 · 2^((k - 69) / 12) Hz: compared in mHz with the semitone as 1000/12 thousandths of an
  * octave, then the remainder in cents from the ratio (1731 cents per unit of ln, near 1). */

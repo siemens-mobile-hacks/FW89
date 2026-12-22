@@ -882,9 +882,8 @@ the default would link newlib's libm, whose header the userland can't see.
   same `-nostdinc` headers); they use no C++ runtime and the image still links as C.
   `services/audiod/` is picked up by the services glob and links the codec targets by name
   (`services/audiod/decoder/CMakeLists.txt` adds `third_party/codecs/` itself when nothing has,
-  as in the host tests). Until audiod calls them, only debug images link the decoders (through
-  `-Wl,--undefined=dec_register_arm`), so their link against NuttX is checked on every build;
-  they add about 470 KB to the image ([audiod-decoders.md](audiod-decoders.md#in-the-firmware-build)).
+  as in the host tests). audiod's player registers the decoders, so every image that runs audiod
+  links them; they add about 470 KB to the image ([audiod-decoders.md](audiod-decoders.md#in-the-firmware-build)).
 
 ### Offline
 
@@ -986,7 +985,8 @@ python3 tools/fw89.py run --board el71 --debug --seconds 45   # registers on the
   "PIN is required"). An app gives the PIN with `fw89_telephony_pin()`: the service hands it to
   layer23's own thread through the Osmocom port (a pipe into its select loop, `api/osmo_l23_sim.h`),
   the L1CTL bridge reads the card's VERIFY CHV status word, and `FW89_EV_PIN` reports
-  `FW89_PIN_OK`, `WRONG` (with the tries the card named, 0 when it did not) or `BLOCKED`; a
+  `FW89_PIN_OK`, `WRONG` (with the tries left from the card's STATUS, 0 when unknown), `BLOCKED`
+  or `ERROR` (the card did not answer). When the card asks, `ASKED` gives the tries left; a
   good PIN reads the SIM on and the registration follows. The UI's **Enter PIN** dialog does it
   ([ui/README.md](ui/README.md), "SIM PIN"): it comes up whenever the registration is
   `PIN_REQUIRED`, and Cancel leaves an *Enter PIN* row at the top of the main menu. Debug images
@@ -1260,7 +1260,7 @@ Everything FW89 writes for itself is under `/data/fw89var` (D113; `FW89_VAR` in
 SDK's per-app files, `files.pause`), `java/` (record stores `rms/`, suite `options/`, the switches
 `nojit`, `jazelle`, `nojazelle`, `trace`, `fatal`, `hang`), `cache/mediad/` (the library index,
 thumbnails, the play queue), `telephony/`, `sms/`, `test/` (the `fw89 fs` stress files), the debug
-switches `fw89-test.cfg` and `powerd-test.cfg`, and `.offline-charge`. Nothing of FW89's is
+switches `fw89-test.cfg` and `powerd-test.cfg`, `.offline-charge` and `.restart`. Nothing of FW89's is
 written elsewhere on `/data` nor on `/cache` or `/config`. Files shows the folder like any other.
 To set a debug switch before `flash`, put it under `fw89var/` in the data directory
 (`data/fw89var/fw89-test.cfg`). `scripts/lint.py` (rule `fw89var-path`) refuses the root spelled
@@ -1373,7 +1373,7 @@ thread's high-water mark above 3/4 prints `fw89: stack high <command> <used> of 
 | `fw89 fs fill DIR N SIZE`, `fs rm PATH`, `fs ls DIR`, `fs df [PATH]` | N files `DIR/sNNN`; remove a file or a directory tree; list (`fs: ls NAME SIZE`, then `fs: ls done`); blocks used of `/data` or of PATH's file system (`fs: df blocks <n> used <n> bsize <bytes>`, then `fs: df avail <n>`: blocks a new file may take) |
 | `fw89 fs stress F`, `fs verify F` | rewrites F files round-robin through lib/safefile and, after each, saves its version in the lib/settings namespace `/data/fw89var/test/stress/settings`, until reset, printing `fs: stress <version>` after each; after a restart, reads each file and the settings with recovery (`fs: verify <k> <version> [tmp]\|missing\|BAD`, `fs: verify settings <version> [tmp]\|default\|BAD`, `fs: verify done …`) |
 | `fw89 fs rate SECONDS F` | the stress pattern in a fresh `/data/fw89var/test/rate` for SECONDS of phone time, printing the updates in each 5 s window (`fs: rate <s> <n>`, then `fs: rate done <n> in <ms>`) |
-| `fw89 logs flush`, `logs crash` | writes the system log's RAM ring to `/data/fw89var/logs/dmesg.log` now (`logs: flush <ret>`, 0 when written); `crash` (debug images) stores to an unmapped address: a data abort, the panic, the report to the crashlog flash region, and the phone stops (D101, "Logs on the phone" above) |
+| `fw89 logs flush`, `logs crash`, `logs assert` | writes the system log's RAM ring to `/data/fw89var/logs/dmesg.log` now (`logs: flush <ret>`, 0 when written); `crash` (debug images) stores to an unmapped address: a data abort, the panic, the report to the crashlog flash region, and the phone stops (D101, "Logs on the phone" above); `assert` (debug images) fails an assertion in a task of its own, which only ends that task: `crash-<n>.log` a second later |
 | `fw89 dmesg` | the system log's RAM ring as text, oldest line first (also with no `/data` and no card; D113's amendment) |
 | `fw89 card info` | storaged's state and platform/sd's counters: `card: info state <none\|mounted\|failed> error <e> blocks <n> sdhc <0\|1> clock <Hz> gen <n> cd <high\|low> probes <n> read <blocks> written <blocks> retries <n> errors <n> cd-events <n>` |
 | `fw89 card sum PATH`, `card raw N` | CRC-32 (zlib's) of a file read in 32 KiB pieces, PATH may hold single spaces: `card: sum <size> <crc> us <us> kib/s <k>`; N blocks read from block 0 through platform/sd: `card: raw <n> us <us> kib/s <k>` (emulated time) |

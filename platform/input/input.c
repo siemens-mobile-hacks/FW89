@@ -201,13 +201,13 @@ int input_init(const struct input_timing *timing) {
 	}
 #endif
 	slider_init();
+	slider_lines_enable(true); /* before the level is read below, as in drain() */
 	bool end_held = hal_keypad_end_held();
 	input_core_init(&core, timing ? timing : &defaults, end_held, slider_read());
 	if (hal_keypad_init(keypad_changed, NULL) < 0) {
 		hal_log(HAL_LOG_ERR, "input: keypad init failed");
 		return -1;
 	}
-	slider_lines_enable(true);
 	if (end_held)
 		hal_log(HAL_LOG_INFO, "input: END held at start, ignored until released");
 	start_due = hal_time_us() + START_SCAN_US;
@@ -334,8 +334,9 @@ static void drain(uint64_t now) {
 		hal_irqstate_t state = hal_irq_save();
 		slider_due = NEVER;
 		hal_irq_restore(state);
-		input_core_slider(&core, slider_read(), now);
+		/* Enabling drops a pending edge: read after it, so that no movement is missed. */
 		slider_lines_enable(true);
+		input_core_slider(&core, slider_read(), now);
 	}
 	input_core_tick(&core, now);
 }

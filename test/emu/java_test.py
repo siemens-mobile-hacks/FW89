@@ -16,6 +16,7 @@ tools/fw89.py build --board BOARD --debug) with test/java's jars, boots it and c
     in no class of the jar (missing.jar: NoSuchMethodError); then the CLDC program runs;
   - a benchmark's frame loop, repaint() then callSerially() of itself (serial.jar, as
     JBenchmark), paints every frame and ends;
+  - a MIDlet in a folder with a Cyrillic name (/data/Games) runs;
   - Files opens a jar on the card (Games/hello-cldc.jar, its .jad beside it): it runs in
     Java, and Back from its output returns to Files; one whose name is too long to run in place
     is installed with its .jad (a shorter name) into a folder named after its MIDlet-Name in
@@ -160,6 +161,10 @@ def main():
         stock.mkdir(parents=True)
         for f in ('hello-cldc.jar', 'hello-cldc.jad'):
             shutil.copyfile(ROOT / 'test/java' / f, stock / f'stockcldc{Path(f).suffix}')
+        # A path that is not ASCII, as the VM's class path and as the launcher's argument.
+        cyrillic = data / 'Games' / '\u0422\u0435\u0441\u0442'
+        cyrillic.mkdir()
+        shutil.copyfile(ROOT / 'test/java/wake.jar', cyrillic / 'unicode.jar')
         flash_bin.parent.mkdir(parents=True, exist_ok=True)
         flash = run([PY, 'tools/fw89.py', 'flash', '--board', board, '--debug',
                      '--data-dir', data, '--no-samples', '--out', flash_bin])
@@ -382,6 +387,10 @@ def main():
             check(got and took and took[0] < 1000,
                   f'java: a stop returns once the MIDlet has ended ({took} ms)')
             # After the golden: a MIDlet that ended leaves its toast while the UI is held.
+            got, out = suite('unicode')
+            check(got and any('javad: /data/Games/\u0422\u0435\u0441\u0442/unicode.jar MIDlet ' in l and
+                              ' exited 0 in ' in l for l in out),
+                  'java: a suite in a folder with a Cyrillic name runs')
             ok, log = suite('wake')
             check(ok and any('wake.jar MIDlet  exited 0 in ' in l for l in log) and
                   any('WakeMIDlet: 40 runnables' in l for l in log),

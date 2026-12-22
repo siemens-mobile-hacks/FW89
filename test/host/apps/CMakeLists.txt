@@ -43,6 +43,25 @@ add_test(NAME apps.test_music_folder COMMAND test_music_folder
 set_tests_properties(apps.test_music_folder PROPERTIES TIMEOUT 60 ENVIRONMENT
 	"ASAN_OPTIONS=detect_leaks=1:exitcode=99;UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1:exitcode=98")
 
+# The media apps on stand-ins for the SDK (sdk_stand_in.h): the Music app's lists when the library
+# is numbered again, and the files the Video and Pictures apps open.
+add_executable(test_music_library test_music_library.c "${FW89_ROOT}/apps/music/library.c")
+add_executable(test_video_app test_video_app.c)
+add_executable(test_pictures_app test_pictures_app.c)
+foreach(t music_library video_app pictures_app)
+	set_target_properties(test_${t} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+	target_include_directories(test_${t} PRIVATE "${FW89_ROOT}/apps/music"
+		"${FW89_ROOT}/apps/video" "${FW89_ROOT}/apps/pictures" "${FW89_ROOT}/sdk/include")
+	target_compile_definitions(test_${t} PRIVATE _POSIX_C_SOURCE=200809L _DEFAULT_SOURCE)
+	target_compile_options(test_${t} PRIVATE -g -O1 -Wall -Wextra -Wshadow -Werror
+		${APPS_SANITIZE})
+	target_link_options(test_${t} PRIVATE ${APPS_SANITIZE})
+	target_link_libraries(test_${t} PRIVATE Threads::Threads)
+	add_test(NAME apps.test_${t} COMMAND test_${t} "${CMAKE_CURRENT_BINARY_DIR}/work-${t}")
+	set_tests_properties(apps.test_${t} PROPERTIES TIMEOUT 60 ENVIRONMENT
+		"ASAN_OPTIONS=detect_leaks=1:exitcode=99;UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1:exitcode=98")
+endforeach()
+
 # The viewer's logic (apps/viewer/tv.c): text detection, decoding, wrapping and hex rows.
 add_executable(test_tv test_tv.c "${FW89_ROOT}/apps/viewer/tv.c")
 set_target_properties(test_tv PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
@@ -78,3 +97,25 @@ foreach(app calculator calendar)
 	target_link_options(test_${app} PRIVATE ${APPS_SANITIZE})
 	add_test(NAME apps.${app} COMMAND test_${app})
 endforeach()
+
+# The Java list's icon reader (apps/j2me/icon.c) on damaged jars.
+add_executable(test_jar_icon test_jar_icon.c "${FW89_ROOT}/apps/j2me/icon.c")
+set_target_properties(test_jar_icon PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+target_include_directories(test_jar_icon PRIVATE "${FW89_ROOT}/apps/j2me" "${FW89_ROOT}/sdk/include")
+target_compile_definitions(test_jar_icon PRIVATE _POSIX_C_SOURCE=200809L _DEFAULT_SOURCE)
+target_compile_options(test_jar_icon PRIVATE -g -O1 -Wall -Wextra -Werror ${APPS_SANITIZE})
+target_link_options(test_jar_icon PRIVATE ${APPS_SANITIZE})
+target_link_libraries(test_jar_icon PRIVATE Threads::Threads)
+add_test(NAME apps.jar_icon COMMAND test_jar_icon)
+set_tests_properties(apps.jar_icon PROPERTIES ENVIRONMENT "ASAN_OPTIONS=detect_leaks=1")
+
+# The Camera app's recording states (apps/camera/camera.c, included), the SDK replaced.
+add_executable(test_camera_app test_camera_app.c)
+set_target_properties(test_camera_app PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+target_include_directories(test_camera_app PRIVATE "${FW89_ROOT}/apps/camera" "${FW89_ROOT}/sdk/include")
+target_compile_definitions(test_camera_app PRIVATE _POSIX_C_SOURCE=200809L _DEFAULT_SOURCE)
+target_compile_options(test_camera_app PRIVATE -g -O1 -Wall -Wextra -Werror ${APPS_SANITIZE})
+target_link_options(test_camera_app PRIVATE ${APPS_SANITIZE} -Wl,--wrap=pthread_create)
+target_link_libraries(test_camera_app PRIVATE Threads::Threads)
+add_test(NAME apps.camera COMMAND test_camera_app "${CMAKE_CURRENT_BINARY_DIR}/work-camera")
+set_tests_properties(apps.camera PROPERTIES TIMEOUT 60)

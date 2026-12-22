@@ -43,6 +43,7 @@ struct player {
 	bool compact;
 	bool start_full;
 	fw89_timer *tick;
+	fw89_timer *reopen; /* the file suspended in the background, about to be opened again */
 	unsigned tick_ms;
 	char path[PATH_LEN * 2], dir[PATH_LEN];
 	char **names;
@@ -737,6 +738,9 @@ static void close_video(struct player *p) {
 }
 
 static void open_current(struct player *p, bool play, uint32_t start_ms) {
+	fw89_timer_stop(p->reopen);
+	p->reopen = NULL;
+	p->suspended = false;
 	close_video(p);
 	if (p->n)
 		snprintf(p->path, sizeof(p->path), "%s%s%s", p->dir,
@@ -795,7 +799,7 @@ static void load_folder(struct player *p, const char *path) {
 	DIR *d = opendir(p->dir);
 	struct dirent *e;
 	while (d && (e = readdir(d)) != NULL) {
-		if (e->d_name[0] == '.' || (!fw89_video_name(e->d_name) && strcmp(e->d_name, self)))
+		if (strcmp(e->d_name, self) && (e->d_name[0] == '.' || !fw89_video_name(e->d_name)))
 			continue;
 		if (p->n == cap) {
 			char **m = realloc(p->names, (cap = cap ? cap * 2 : 16) * sizeof(*m));
@@ -809,11 +813,12 @@ static void load_folder(struct player *p, const char *path) {
 	if (d)
 		closedir(d);
 	qsort(p->names, p->n, sizeof(*p->names), by_name);
-	for (unsigned i = 0; i < p->n; i++)
-		if (!strcmp(p->names[i], self))
-			p->at = i;
-	if (!p->n)
+	while (p->at < p->n && strcmp(p->names[p->at], self))
+		p->at++;
+	if (p->at == p->n) {
+		free_names(p);
 		p->dir[0] = '\0'; /* the folder can't be listed: path alone */
+	}
 }
 
 static void step(struct player *p, bool forward) {
@@ -1016,14 +1021,15 @@ static void view_build(fw89_screen *s) {
 	struct player *p = player_of(fw89_screen_app(s));
 	p->s = s;
 	p->has_img = false;
-	fw89_screen_style(s, p->fullscreen && p->fv ? FW89_SCREEN_FULLSCREEN : FW89_SCREEN_NO_PAD);
+	bool open = p->fv || p->suspended;
+	fw89_screen_style(s, p->fullscreen && open ? FW89_SCREEN_FULLSCREEN : FW89_SCREEN_NO_PAD);
 	fw89_title_data(s, fw89_path_name(p->path));
 	fw89_softkeys(s, fw89_tr("ui.options"),
-	        !p->fv                           ? FW89_ICON_NONE
+	        !open                            ? FW89_ICON_NONE
 	        : p->state == FW89_VIDEO_PLAYING ? FW89_ICON_PAUSE
 	                                         : FW89_ICON_PLAY,
 	        fw89_tr("ui.back"));
-	if (!p->fv) {
+	if (!open) {
 		if (p->err)
 			fw89_empty(
 			        s, FW89_ICON_WARNING, fw89_tr("video.cant_open"), fw89_tr(error_key(p->err)));
@@ -1283,6 +1289,8 @@ static void video_destroy(fw89_app *app) {
 static void video_pause_app(fw89_app *app) {
 	struct player *p = player_of(app);
 	p->in_front = false;
+	fw89_timer_stop(p->reopen);
+	p->reopen = NULL;
 	/* A hidden decoder can occupy the only block large enough for a MIDlet. Keep the
 	   display buffer until the switcher has taken its thumbnail. */
 	if (p->fv) {
@@ -1292,13 +1300,22 @@ static void video_pause_app(fw89_app *app) {
 	}
 }
 
+static void reopen(void *ctx) {
+	struct player *p = ctx;
+	p->reopen = NULL;
+	open_current(p, false, p->resume_ms);
+}
+
+/* The suspended file opens again from a timer: when Files brought Video back with another one,
+   video_open_arg comes first and drops it. */
 static void video_resume(fw89_app *app) {
 	struct player *p = player_of(app);
 	p->in_front = true;
 	if (!p->suspended)
 		return;
-	p->suspended = false;
-	open_current(p, false, p->resume_ms);
+	p->reopen = fw89_timer_start(app, 0, false, reopen, p);
+	if (!p->reopen)
+		reopen(p);
 }
 
 /* Waits, on the UI thread, until the engine has shown a picture and then none for 300 ms (5 s at
@@ -1330,6 +1347,10 @@ static void settle(struct player *p) {
    still frames); play, pause, seek MS, rotate, info, settle; state; overlay (its lines). */
 static int video_command(fw89_app *app, int argc, char *argv[]) {
 	struct player *p = player_of(app);
+	if (p->reopen) {
+		fw89_timer_stop(p->reopen);
+		reopen(p);
+	}
 	if (argc && !strcmp(argv[0], "mode")) {
 		if (argc == 3) {
 			bool on = !strcmp(argv[2], "on");

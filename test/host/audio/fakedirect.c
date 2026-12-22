@@ -1,15 +1,21 @@
 /* SPDX-License-Identifier: MIT */
 /* Direct output on the host (doc/mp3-dsp.md): fakeout with the DSP's part of it, the granules'
- * synthesis by mp3_synth_run() (which dsp/mp3/synth.asm matches word for word) and the gain
- * arithmetic of the worker's copy, without its ramp. */
+ * synthesis by mp3_synth_run() and aac_synth_run() (which dsp/mp3/synth.asm and dsp/aac/synth.asm
+ * match word for word), FLAC frames by flacmodel.c, and the gain arithmetic of the worker's copy,
+ * without its ramp. */
 #include <errno.h>
 #include <string.h>
 
+#include <audiod/aac_synth.h>
 #include <audiod/mp3_synth.h>
 
 #include "fakeout.h"
+#include "flacmodel.h"
 
 static struct mp3_synth synth;
+static struct aac_synth aac;
+static struct flacmodel flac;
+static int16_t pcm[2 * DEC_FLAC_DSP_MAX_BLOCK], out[2 * DEC_FLAC_DSP_MAX_BLOCK];
 static unsigned int channels;
 static uint16_t gain_q14;
 static size_t played, hook_at;
@@ -30,18 +36,35 @@ static int d_start(void *ctx, unsigned int ch, uint16_t gain) {
 
 static bool d_ready(void *ctx);
 
-static int d_granule(void *ctx, const struct dec_direct_granule *g, unsigned int *cookie) {
-	static int16_t pcm[2 * MP3_SYNTH_SAMPLES], out[2 * MP3_SYNTH_SAMPLES];
+/* The entry's PCM; an AAC frame's second half is left from its first. */
+static int synthesize(const struct dec_direct_granule *g) {
+	if (g->again)
+		return 0;
+	memset(pcm, 0, sizeof(pcm));
+	if (!g->job)
+		return 0;
+	if (g->codec == DEC_DIRECT_AAC)
+		return aac_synth_run(&aac, g->job, g->words, pcm);
+	if (g->codec == DEC_DIRECT_FLAC) {
+		const uint16_t *w = g->job;
+		const struct dec_flac_frame f = {.data = (const uint8_t *)(w + 4), .len = w[0],
+		        .header_len = w[1], .blocksize = w[2], .assignment = w[3] & 15,
+		        .channels = (w[3] >> 4) & 15, .bps = w[3] >> 8};
+		return flacmodel_frame(&flac, &f, pcm) == f.blocksize ? 0 : -1;
+	}
+	return mp3_synth_run(&synth, g->job, g->words, pcm);
+}
 
+static int d_granule(void *ctx, const struct dec_direct_granule *g, unsigned int *cookie) {
 	if (!d_ready(ctx))
 		return -ENOTSUP;
 
 	if (!*cookie) {
 		mp3_synth_reset(&synth); /* the driver's reset flag for a new stream */
+		aac_synth_reset(&aac);
 		*cookie = 1;
 	}
-	memset(pcm, 0, sizeof(pcm));
-	if (g->job && mp3_synth_run(&synth, g->job, g->words, pcm) < 0)
+	if (synthesize(g) < 0)
 		return -1;
 	for (unsigned int i = 0; i < g->frames; i++)
 		for (unsigned int c = 0; c < 2; c++) {
@@ -99,4 +122,5 @@ void fakedirect_ops(struct player_out_ops *ops) {
 	ops->direct_gain = d_gain;
 	ops->direct_ready = d_ready;
 	ops->direct_end = d_end;
+	ops->direct_flac = true;
 }

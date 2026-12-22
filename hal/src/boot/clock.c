@@ -14,11 +14,12 @@
 
 #define OSC_HZ 26000000u
 
-/* PLL 26 MHz x (NDIV + 1) / (MDIV + 1) = 104 MHz. */
-#define PLL_NDIV 3
-#define PLL_MDIV 0
+/* The BSP USB example's 104 MHz PLL. Set it once from SRAM before
+ * switching the CPU and memory buses to it (doc/hw/usb.md). */
+#define PLL_NDIV 7
+#define PLL_MDIV 1
 
-/* Phase shifters as the stock sets them (clocks.md fact 3); they stay powered down. */
+/* Stock phases. USB changes phase 4 under the card lock. */
 #define PHASE(n, k1, k2) \
 	((((k1) << CGU_CON0_PHASE1_K1_SHIFT) | (k2)) << ((n - 1) * CGU_CON0_PHASE2_CONFIG_SHIFT))
 #define CON0_PHASES (PHASE(1, 1, 3) | PHASE(2, 1, 0) | PHASE(3, 4, 0) | PHASE(4, 2, 1))

@@ -2,6 +2,7 @@
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -222,17 +223,115 @@ static int root_present(const struct obex_server *s, size_t i, uint64_t *total, 
 	return s->cfg.ops.space(s->cfg.ops.ctx, s->cfg.roots[i].path, total ? total : &t, avail ? avail : &a) == 0;
 }
 
+/*
+ * Replacing a file. NuttX's rename() leaves an existing destination intact and returns EEXIST, so
+ * the old version steps aside as BACKUP_PREFIX + its name until the complete upload has the name.
+ * A power cut in between leaves the backup, and its name says whose it is: recover_backups() puts
+ * it back when the file is missing, and removes it when the new one is there. The names are
+ * reserved by allowed(). The cable's server and Bluetooth's run in threads of their own: the lock
+ * keeps one from recovering what the other is installing.
+ */
+#define BACKUP_PREFIX "FW89BT.BAK."
+
+static pthread_mutex_t install_lock = PTHREAD_MUTEX_INITIALIZER;
+
+static int set_aside(const char *path, char backup[OBEX_PATH_MAX]) {
+	const char *name = strrchr(path, '/') + 1;
+	int n = snprintf(backup, OBEX_PATH_MAX, "%.*s" BACKUP_PREFIX "%s", (int)(name - path), path, name);
+	if (n > 0 && n < OBEX_PATH_MAX) {
+		/* The file is there, so a backup of it is a leftover of an install that was cut. */
+		unlink(backup);
+		if (!rename(path, backup))
+			return 0;
+	}
+	/* The name with the prefix is too long for the volume: a numbered one, which can't be put back
+	   by itself. */
+	for (unsigned i = 0; i < 100; i++) {
+		struct stat st;
+		n = snprintf(backup, OBEX_PATH_MAX, "%.*sFW89BT%02u.BAK", (int)(name - path), path, i);
+		if (n < 0 || n >= OBEX_PATH_MAX)
+			return ENAMETOOLONG;
+		if (!stat(backup, &st))
+			continue;
+		return rename(path, backup) ? errno : 0;
+	}
+	return EEXIST;
+}
+
+static int replace(struct obex_server *s) {
+	if (!rename(s->temporary, s->path))
+		return 0;
+	if (errno != EEXIST)
+		return errno;
+	struct stat st;
+	if (stat(s->path, &st))
+		return errno;
+	if (!S_ISREG(st.st_mode))
+		return EACCES;
+	char backup[OBEX_PATH_MAX];
+	int err = set_aside(s->path, backup);
+	if (err)
+		return err;
+	if (rename(s->temporary, s->path)) {
+		err = errno;
+		if (rename(backup, s->path))
+			return errno;
+		return err;
+	}
+	return unlink(backup) ? errno : 0;
+}
+
+static int install_upload(struct obex_server *s) {
+	pthread_mutex_lock(&install_lock);
+	int err = replace(s);
+	pthread_mutex_unlock(&install_lock);
+	return err;
+}
+
+/* What a power cut during an install left in dir. */
+static void recover_backups(struct obex_server *s, const char *dir) {
+	const size_t prefix = sizeof(BACKUP_PREFIX) - 1;
+	char backup[OBEX_PATH_MAX], path[OBEX_PATH_MAX];
+	struct dirent *e;
+	struct stat st;
+	int found;
+
+	pthread_mutex_lock(&install_lock);
+	do {
+		/* From the start again after each: the folder has changed. */
+		DIR *d = opendir(dir);
+		found = 0;
+		while (d && !found && (e = readdir(d)) != NULL)
+			found = !strncmp(e->d_name, BACKUP_PREFIX, prefix) && e->d_name[prefix] &&
+			        !join(backup, sizeof(backup), dir, e->d_name) &&
+			        !join(path, sizeof(path), dir, e->d_name + prefix);
+		if (d)
+			closedir(d);
+		if (found && (stat(path, &st) == 0 ? unlink(backup) : rename(backup, path)) != 0) {
+			if (s->cfg.ops.failed)
+				s->cfg.ops.failed(s->cfg.ops.ctx, "RESTORE", path, errno, OBEX_RSP_INTERNAL);
+			found = 0;
+		}
+	} while (found);
+	pthread_mutex_unlock(&install_lock);
+}
+
 static void end_xfer(struct obex_server *s) {
 	if (s->fd >= 0)
 		close(s->fd);
 	s->fd = -1;
 	if (s->temporary[0]) {
-		unlink(s->temporary);
+		/* FlexMem keeps what an unfinished PUT wrote, as the stock does (doc/obex.md). */
+		if (s->cfg.file_browsing || install_upload(s))
+			unlink(s->temporary);
 		s->temporary[0] = 0;
 	}
+	if (s->dir)
+		closedir(s->dir);
+	s->dir = NULL;
 	free(s->listing);
 	s->listing = NULL;
-	s->listing_len = s->listing_off = 0;
+	s->listing_len = s->listing_off = s->listing_cap = 0;
 	s->remaining = 0;
 	s->put_bytes = 0;
 	s->put_has_length = 0;
@@ -435,41 +534,70 @@ static void format_time(time_t t, char out[32]) {
 	         tm.tm_min, tm.tm_sec);
 }
 
-/* The listing of dir (NULL: the virtual root), or -errno / -ENOMEM. */
-static int build_listing(struct obex_server *s, const char *dir, int root, struct buf *b) {
+/* The most one entry takes: a name of NAME_MAX bytes, each escaped, and its attributes. */
+#define LISTING_ENTRY_MAX 2048
+
+/* The next part of the listing into its buffer, which the response has emptied: up to listing_max
+   bytes of entries. s->dir stays open while there are more. */
+static int fill_listing(struct obex_server *s, struct buf *b) {
 	int readonly = s->cfg.read_only;
-	puts_(b, "<?xml version=\"1.0\"?>\r\n"
-	         "<!DOCTYPE folder-listing SYSTEM \"obex-folder-listing.dtd\">\r\n"
-	         "<folder-listing version=\"1.0\">\r\n");
-	if (!dir) {
+	struct dirent *e;
+	char path[OBEX_PATH_MAX], modified[32];
+	struct stat st;
+
+	while (s->dir && b->len + LISTING_ENTRY_MAX <= b->max && !b->failed) {
+		if (!(e = readdir(s->dir))) {
+			closedir(s->dir);
+			s->dir = NULL;
+			break;
+		}
+		if (!allowed(s, e->d_name) || !strcmp(e->d_name, ".") || !strcmp(e->d_name, "..") ||
+		    join(path, sizeof(path), s->path, e->d_name) || stat(path, &st) != 0)
+			continue;
+		format_time(st.st_mtime, modified);
+		if (S_ISDIR(st.st_mode))
+			put_entry(b, 1, e->d_name, 0, modified, readonly ? "R" : "RWD", "");
+		else
+			put_entry(b, 0, e->d_name, (unsigned long long)st.st_size, modified,
+			          readonly ? "R" : (st.st_mode & S_IWUSR ? "RWD" : "RD"),
+			          readonly ? "" : s->cfg.roots[s->listing_root].file_group);
+	}
+	if (!s->dir)
+		puts_(b, "</folder-listing>\r\n");
+	s->listing = b->p;
+	s->listing_len = b->len;
+	s->listing_cap = b->cap;
+	s->listing_off = 0;
+	return b->failed ? -ENOMEM : 0;
+}
+
+static size_t listing_max(const struct obex_server *s) {
+	size_t max = s->cfg.listing_max ? s->cfg.listing_max : 65536;
+	return max < 2 * LISTING_ENTRY_MAX ? 2 * LISTING_ENTRY_MAX : max;
+}
+
+/* Starts the listing of dir (NULL: the virtual root), or -errno / -ENOMEM. */
+static int start_listing(struct obex_server *s, const char *dir, int root) {
+	struct buf b = {.max = listing_max(s)};
+	int readonly = s->cfg.read_only;
+
+	if (dir) {
+		if (!readonly)
+			recover_backups(s, dir);
+		if (!(s->dir = opendir(dir)))
+			return -errno;
+		snprintf(s->path, sizeof(s->path), "%s", dir);
+		s->listing_root = root;
+	}
+	puts_(&b, "<?xml version=\"1.0\"?>\r\n"
+	          "<!DOCTYPE folder-listing SYSTEM \"obex-folder-listing.dtd\">\r\n"
+	          "<folder-listing version=\"1.0\">\r\n");
+	if (!dir)
 		for (size_t i = 0; i < s->cfg.nroots; i++)
 			if (root_present(s, i, NULL, NULL))
-				put_entry(b, 1, s->cfg.roots[i].name, 0, ROOT_MODIFIED,
+				put_entry(&b, 1, s->cfg.roots[i].name, 0, ROOT_MODIFIED,
 				          readonly ? "R" : "W", readonly ? "" : s->cfg.roots[i].group_perm);
-	} else {
-		DIR *d = opendir(dir);
-		struct dirent *e;
-		char path[OBEX_PATH_MAX], modified[32];
-		struct stat st;
-
-		if (!d)
-			return -errno;
-		while ((e = readdir(d)) != NULL && !b->failed) {
-			if (!allowed(s, e->d_name) || !strcmp(e->d_name, ".") || !strcmp(e->d_name, "..") || join(path, sizeof(path), dir, e->d_name) ||
-			    stat(path, &st) != 0)
-				continue;
-			format_time(st.st_mtime, modified);
-			if (S_ISDIR(st.st_mode))
-				put_entry(b, 1, e->d_name, 0, modified, readonly ? "R" : "RWD", "");
-			else
-				put_entry(b, 0, e->d_name, (unsigned long long)st.st_size, modified,
-				          readonly ? "R" : (st.st_mode & S_IWUSR ? "RWD" : "RD"),
-				          readonly ? "" : s->cfg.roots[root].file_group);
-		}
-		closedir(d);
-	}
-	puts_(b, "</folder-listing>\r\n");
-	return b->failed ? -ENOMEM : 0;
+	return fill_listing(s, &b);
 }
 
 /* The bytes of body one GET response carries. */
@@ -486,9 +614,18 @@ static size_t get_next(struct obex_server *s, uint8_t *rsp, size_t cap, int firs
 	size_t chunk = chunk_size(s, limit);
 
 	if (s->xfer == OBEX_XFER_GET_LISTING) {
+		if (s->listing_off == s->listing_len && s->dir) {
+			struct buf more = {.p = s->listing, .cap = s->listing_cap, .max = listing_max(s)};
+			int ret = fill_listing(s, &more);
+			if (ret < 0) {
+				end_xfer(s);
+				return fail(s, "LIST", s->path, -ret, rsp, cap);
+			}
+		}
 		size_t left = s->listing_len - s->listing_off, take = left < chunk ? left : chunk;
 		obex_build_start(&b, rsp, limit, take ? OBEX_RSP_CONTINUE : OBEX_RSP_SUCCESS);
-		if (first)
+		/* The length of a listing that goes on past the buffer isn't known: LENGTH is optional. */
+		if (first && !s->dir)
 			obex_build_hdr_u32(&b, OBEX_HDR_LENGTH, (uint32_t)s->listing_len);
 		obex_build_hdr(&b, take ? OBEX_HDR_BODY : OBEX_HDR_END_BODY, s->listing + s->listing_off, take);
 		s->listing_off += take;
@@ -584,7 +721,6 @@ static size_t do_get(struct obex_server *s, const uint8_t *req, size_t n, uint8_
 		end_xfer(s);
 
 	if (r.type) {
-		struct buf b = {.max = s->cfg.listing_max ? s->cfg.listing_max : 65536};
 		const char *dir = s->root < 0 ? NULL : s->cwd;
 		int root = s->root, ret;
 
@@ -602,15 +738,12 @@ static size_t do_get(struct obex_server *s, const uint8_t *req, size_t n, uint8_
 				return simple(rsp, cap, OBEX_RSP_NOT_FOUND);
 			dir = path;
 		}
-		ret = build_listing(s, dir, root, &b);
+		ret = start_listing(s, dir, root);
 		if (ret < 0) {
-			free(b.p);
+			end_xfer(s);
 			return ret == -ENOENT ? simple(rsp, cap, OBEX_RSP_NOT_FOUND)
 			                      : fail(s, "LIST", dir ? dir : "/", -ret, rsp, cap);
 		}
-		s->listing = b.p;
-		s->listing_len = b.len;
-		s->listing_off = 0;
 		s->xfer = OBEX_XFER_GET_LISTING;
 		return get_next(s, rsp, cap, 1);
 	}
@@ -765,35 +898,8 @@ static int write_all(int fd, const uint8_t *p, size_t n) {
 	return 0;
 }
 
-/* NuttX leaves an existing destination intact and returns EEXIST. Keep that
-   version until the complete upload has its final name. Both staging names
-   are reserved by allowed(), and neither may overwrite a leftover file. */
-static int install_upload(struct obex_server *s) {
-	if (!rename(s->temporary, s->path))
-		return 0;
-	if (errno != EEXIST)
-		return errno;
-	struct stat st;
-	if (stat(s->path, &st))
-		return errno;
-	if (!S_ISREG(st.st_mode))
-		return EACCES;
-	char backup[OBEX_PATH_MAX];
-	if (join(backup, sizeof(backup), s->cwd, "FW89BT.BAK"))
-		return ENAMETOOLONG;
-	if (rename(s->path, backup))
-		return errno;
-	if (rename(s->temporary, s->path)) {
-		int err = errno;
-		if (rename(backup, s->path))
-			return errno;
-		return err;
-	}
-	return unlink(backup) ? errno : 0;
-}
-
 static size_t put_body(struct obex_server *s, const struct req *r, const uint8_t *req, size_t n,
-                       const char *path, uint8_t *rsp, size_t cap) {
+                       const char *path, int stage, uint8_t *rsp, size_t cap) {
 	int final = req[0] & OBEX_FINAL, err = 0;
 	struct obex_hdr h;
 	size_t off = 3;
@@ -809,7 +915,7 @@ static size_t put_body(struct obex_server *s, const struct req *r, const uint8_t
 	if (path) {
 		if (bad_size)
 			return simple(rsp, cap, OBEX_RSP_BAD_REQUEST);
-		if (s->cfg.file_browsing) {
+		if (stage) {
 			/* Another transfer or a power loss may have left the usual name
 			   occupied. Only remove a file we created ourselves. */
 			for (unsigned i = 0; i < 100; i++) {
@@ -876,8 +982,9 @@ static size_t do_put(struct obex_server *s, const uint8_t *req, size_t n, uint8_
 		end_xfer(s);
 		return simple(rsp, cap, OBEX_RSP_BAD_REQUEST);
 	}
-	if (s->xfer == OBEX_XFER_PUT)
-		return put_body(s, &r, req, n, NULL, rsp, cap);
+	/* A name starts another file, also when the last one never got its final packet. */
+	if (s->xfer == OBEX_XFER_PUT && !r.name)
+		return put_body(s, &r, req, n, NULL, 0, rsp, cap);
 	end_xfer(s);
 
 	if (s->cfg.read_only || (s->cfg.file_browsing && r.params))
@@ -904,14 +1011,17 @@ static size_t do_put(struct obex_server *s, const uint8_t *req, size_t n, uint8_
 			return fail(s, "DELETE", path, errno == EEXIST ? ENOTEMPTY : errno, rsp, cap);
 		return simple(rsp, cap, OBEX_RSP_SUCCESS);
 	}
-	if (stat(path, &st) == 0 && S_ISDIR(st.st_mode))
+	int exists = stat(path, &st) == 0;
+	if (exists && S_ISDIR(st.st_mode))
 		return simple(rsp, cap, OBEX_RSP_FORBIDDEN);
 	/* A file its LENGTH says can't fit is refused before it is started: a partial one would
 	   only take room. */
 	if (r.has_length && (root = root_of(s, path)) >= 0 && root_present(s, (size_t)root, NULL, &avail) &&
 	        r.length > avail)
 		return report(s, "PUT", path, ENOSPC, OBEX_RSP_DATABASE_FULL, rsp, cap);
-	return put_body(s, &r, req, n, path, rsp, cap);
+	/* An existing file stays until its replacement is complete, if both fit: LENGTH was checked
+	   against the free space above. Without a LENGTH the volume may only have room for one. */
+	return put_body(s, &r, req, n, path, s->cfg.file_browsing || (exists && r.has_length), rsp, cap);
 }
 
 /* --- dispatch ----------------------------------------------------------------------------------- */

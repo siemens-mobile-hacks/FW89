@@ -117,7 +117,7 @@ void din_init(struct dec_in *in, const struct dec_reader *rd, uint8_t *buf, uint
 	in->error = false;
 }
 
-void din_seek(struct dec_in *in, uint64_t off) {
+static void move(struct dec_in *in, uint64_t off) {
 	if (off >= in->base && off <= in->base + in->len) {
 		in->pos = (uint32_t)(off - in->base);
 		return;
@@ -125,6 +125,11 @@ void din_seek(struct dec_in *in, uint64_t off) {
 	in->base = off;
 	in->len = 0;
 	in->pos = 0;
+}
+
+void din_seek(struct dec_in *in, uint64_t off) {
+	in->error = false;
+	move(in, off);
 }
 
 uint32_t din_need(struct dec_in *in, uint32_t n) {
@@ -164,7 +169,7 @@ void din_skip(struct dec_in *in, uint64_t n) {
 	if (n <= in->len - in->pos)
 		in->pos += (uint32_t)n;
 	else
-		din_seek(in, din_tell(in) + n);
+		move(in, din_tell(in) + n);
 }
 
 size_t dec_pcm_take(struct dec_pcm *p, int16_t *dst, size_t max) {

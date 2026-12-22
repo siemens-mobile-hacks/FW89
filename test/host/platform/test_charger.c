@@ -5,12 +5,14 @@
  * the emulator can't model (it has no charger and no PMIC interrupt).
  */
 #include <errno.h>
+#include <pthread.h>
 #include <setjmp.h>
 #include <stdarg.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
+#include <unistd.h>
 
 #include <hal/i2c.h>
 #include <hal/keypad.h>
@@ -58,13 +60,34 @@ int hal_i2c_write_reg(uint8_t addr, uint8_t reg, uint8_t value) {
 	return 0;
 }
 
+int hal_i2c_write(uint8_t addr, const uint8_t *data, size_t n) {
+	(void)addr;
+	i2c_ops++;
+	if (i2c_fail)
+		return -EIO;
+	for (size_t i = 1; i < n; i++) {
+		uint8_t reg = (uint8_t)(data[0] + i - 1);
+		regs[reg] = data[i];
+		writes[reg]++;
+	}
+	return 0;
+}
+
 void hal_mutex_init(hal_mutex_t *m) {
 	memset(m, 0, sizeof(*m));
 }
 
+static _Thread_local unsigned char self = 1; /* the calling thread, as the mutex's owner */
+
 void hal_mutex_lock(hal_mutex_t *m) {
-	CHECK(m->opaque[0] == 0);
-	m->opaque[0] = 1;
+	unsigned char *owner = (unsigned char *)m->opaque, none = 0;
+
+	CHECK(__atomic_load_n(owner, __ATOMIC_ACQUIRE) != self);
+	while (!__atomic_compare_exchange_n(
+	        owner, &none, self, false, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
+		none = 0;
+		usleep(100);
+	}
 }
 
 bool hal_mutex_timedlock(hal_mutex_t *m, uint32_t timeout_ms) {
@@ -74,8 +97,10 @@ bool hal_mutex_timedlock(hal_mutex_t *m, uint32_t timeout_ms) {
 }
 
 void hal_mutex_unlock(hal_mutex_t *m) {
-	CHECK(m->opaque[0] == 1);
-	m->opaque[0] = 0;
+	unsigned char *owner = (unsigned char *)m->opaque;
+
+	CHECK(__atomic_load_n(owner, __ATOMIC_ACQUIRE) == self);
+	__atomic_store_n(owner, 0, __ATOMIC_RELEASE);
 }
 
 void hal_sem_init(hal_sem_t *s, unsigned int value) {
@@ -101,8 +126,13 @@ void hal_sem_post(hal_sem_t *s) {
 	s->opaque[0]++;
 }
 
+static void (*log_hook)(const char *fmt);
+
 void hal_log(enum hal_log_level level, const char *fmt, ...) {
 	va_list ap;
+
+	if (log_hook)
+		log_hook(fmt);
 
 	(void)level;
 	va_start(ap, fmt);
@@ -400,6 +430,61 @@ static void test_request(void) {
 	CHECK_INT(hal_pmic_charge_write(0x24, NULL), -EINVAL);
 }
 
+static pthread_t remover;
+static bool removed;
+
+static void *remove_charger(void *arg) {
+	(void)arg;
+	self = 2;
+	interrupt(0, 0);
+	__atomic_store_n(&removed, true, __ATOMIC_RELEASE);
+	return NULL;
+}
+
+/* In the middle of a request: CHARGE_CONTROL written, PM_CHARGE_UC not yet high. */
+static void unplug_in_request(const char *fmt) {
+	if (strncmp(fmt, "charger: code", 13))
+		return;
+	log_hook = NULL;
+	CHECK_INT(pthread_create(&remover, NULL, remove_charger, NULL), 0);
+	for (int i = 0; i < 100 && !__atomic_load_n(&removed, __ATOMIC_ACQUIRE); i++)
+		usleep(1000);
+}
+
+/* The charger unplugged while powerd requests a current: the gate ends low, no pulses start, and
+   the next charger's request writes the code again. */
+static void test_unplug_race(void) {
+	unsigned int code;
+
+	reset_pmic();
+	interrupt(0, 0);
+	interrupt(0x01, 0);
+	while (next_events())
+		;
+	log_hook = unplug_in_request;
+	(void)power_charge_request(450, &code);
+	CHECK(log_hook == NULL);
+	pthread_join(remover, NULL);
+	CHECK_INT(charge_uc, 0);
+	CHECK_INT(power_charger(), POWER_CHARGER_NONE);
+	CHECK_INT(power_tick_start(), 0);
+	power_charge_pulse(1, 1);
+	fake_charge_tick(1);
+	CHECK_INT(charge_uc, 0);
+	fake_charge_tick(1);
+	CHECK_INT(charge_uc, 0);
+	power_tick_stop();
+	while (next_events())
+		;
+	interrupt(0x01, 0);
+	(void)next_events();
+	unsigned int before = writes[D1094XX_CHARGE_CONTROL];
+	CHECK_INT(power_charge_request(450, &code), 0);
+	CHECK(writes[D1094XX_CHARGE_CONTROL] > before);
+	CHECK_INT(charge_uc, 1);
+	CHECK_INT(power_charge_request(0, &code), 0);
+}
+
 /* PM_CHARGE_UC after each of n ticks, '1' high. */
 static const char *trace(unsigned int n) {
 	static char out[32];
@@ -511,5 +596,6 @@ int main(void) {
 	test_runtime();
 	test_request();
 	test_pulse();
+	test_unplug_race();
 	return check_result("test_charger");
 }

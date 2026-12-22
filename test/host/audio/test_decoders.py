@@ -31,6 +31,7 @@ WORK = Path(os.environ.get("FW89_AUDIO_WORK", ROOT / "build/host/audio-work"))
 PCMDEC = os.environ.get("PCMDEC")
 PCMDEC_ARM = os.environ.get("PCMDEC_ARM")
 DECFUZZ = os.environ.get("DECFUZZ")
+DECIOERR = os.environ.get("DECIOERR")
 REGTEST = os.environ.get("REGTEST")
 AMRTOOL = os.environ.get("AMRTOOL")
 AACENC_HE = os.environ.get("AACENC_HE")
@@ -323,6 +324,19 @@ class Behaviour(unittest.TestCase):
                 info, _ = HOST.run(FX / name, pcm=False)
                 self.assertLess(info["result"], 0)
 
+    def test_wav_rate_limits(self):
+        """A rate that gives no whole frame per decode call, or anything near it, is refused
+        (L25)."""
+        for rate, ok in ((1, False), (4, False), (3999, False), (4000, True)):
+            with self.subTest(rate=rate):
+                path = WORK / "rate.wav"
+                data = bytearray((FX / "wav_pcm16_8k_mo.wav").read_bytes())
+                data[24:28] = rate.to_bytes(4, "little")
+                data[28:32] = (2 * rate).to_bytes(4, "little")
+                path.write_bytes(data)
+                info, _ = HOST.run(path)
+                self.assertEqual(info["result"] == 0, ok)
+
     def test_truncated_files(self):
         work = WORK / "trunc"
         work.mkdir(parents=True, exist_ok=True)
@@ -364,6 +378,25 @@ class Behaviour(unittest.TestCase):
         self.assertGreater(info["decoded"], clean["decoded"] * 0.95)
 
     @unittest.skipUnless(DECFUZZ, "DECFUZZ not set")
+    def test_fuzz_phone_backends(self):
+        """The backends the phone uses, on the C models of its DSP: to PCM, and as direct output
+        sends their granules to the DSP (L27)."""
+        for name, arm, dsp in (("mp3_cbr64_32k_mo.mp3", "helix-mp3", "mp3-dsp"),
+                               ("mp3_vbri_44k_st.mp3", "helix-mp3", "mp3-dsp"),
+                               ("aac_lc_8k_mo.aac", "helix-aac", "aac-dsp"),
+                               ("aac_lc_48k_st.aac", "helix-aac", "aac-dsp"),
+                               ("aac_lc_22k_mo.m4a", "helix-m4a", "m4a-dsp"),
+                               ("flac_16_8k_mo.flac", None, "flac-dsp"),
+                               ("flac_ls_44k_st.flac", None, "flac-dsp")):
+            for args in ((arm,), (dsp,), (dsp, "direct")):
+                if not args[0]:
+                    continue
+                with self.subTest(name, args=args):
+                    r = subprocess.run([DECFUZZ, str(FX / name), "60", "89", *args],
+                                       capture_output=True, text=True, timeout=900)
+                    self.assertEqual(r.returncode, 0, r.stderr[-3000:])
+                    self.assertGreater(json.loads(r.stdout)["opened"], 20)
+
     def test_fuzz(self):
         for name in ("wav_ima_44k_st.wav", "wav_pcm24_48k_st.wav", "flac_16_8k_mo.flac",
                      "mp3_cbr64_32k_mo.mp3", "mp3_vbri_44k_st.mp3", "aac_lc_8k_mo.aac",
@@ -546,6 +579,48 @@ class AacDsp(unittest.TestCase):
         self.assertGreaterEqual(len(pcm), len(ref) - 2048)
 
 
+class EditStart(unittest.TestCase):
+    """An M4A cut without encoding it again: its edit list starts far into the media (M12)."""
+
+    PRIMING = 1024
+
+    def cut(self, name, start):
+        data = bytearray((FX / name).read_bytes())
+        at = data.index(b"elst") + 4
+        self.assertEqual(data[at], 0)
+        self.assertEqual(int.from_bytes(data[at + 12:at + 16], "big"), self.PRIMING)
+        data[at + 12:at + 16] = start.to_bytes(4, "big")
+        path = WORK / f"cut{start}.m4a"
+        path.write_bytes(data)
+        self.addCleanup(path.unlink, missing_ok=True)
+        return path
+
+    def test_starts_there(self):
+        """Every sample from the start on is the uncut file's, and the access units before it are
+        not decoded; up to a few they are, as an encoder's priming."""
+        for backend, args in (("pvaac", ()), ("helix-m4a", ("-A", 0, "-b", "helix-m4a")),
+                              ("m4a-dsp", ("-A", 0)), ("m4a-dsp", ("-A", 0, "-X"))):
+            short = "aac_lc_44k_st.m4a"
+            _, whole = HOST.run(FX / short, *args)
+            for start in (2112, 16 * 1024 + 1023, 17 * 1024, 4 * 44100 + 300):
+                with self.subTest(backend=backend, args=args, start=start):
+                    info, pcm = HOST.run(self.cut(short, start), *args)
+                    self.assertEqual((info["result"], info["backend"]), (0, backend))
+                    want = whole[start - self.PRIMING:]
+                    self.assertGreaterEqual(len(pcm), len(want))
+                    self.assertLessEqual(len(pcm) - len(want), 2048)
+                    np.testing.assert_array_equal(pcm[:len(want)], want)
+                    if "aac_jobs" in info and backend == "m4a-dsp" and start > 17 * 1024:
+                        self.assertLessEqual(info["aac_jobs"], len(pcm) // 1024 + 3)
+
+    def test_past_the_media(self):
+        for start in (6 * 44100, 0x7FFFFFFF):
+            for args in ((), ("-A", 0)):
+                with self.subTest(start=start, args=args):
+                    info, _ = HOST.run(self.cut("aac_lc_44k_st.m4a", start), *args)
+                    self.assertNotEqual(info["result"], 0)
+
+
 class FlacDsp(unittest.TestCase):
     def test_unknown_length_feed(self):
         for name in ("flac_16_44k_st.flac", "flac_noseek_22k_mo.flac"):
@@ -633,6 +708,30 @@ class FlacDsp(unittest.TestCase):
 
 
 @unittest.skipUnless(REGTEST, "REGTEST not set")
+class ReadErrors(unittest.TestCase):
+    """A card error is DEC_ERR_IO, not the end of the song, and a seek recovers from it (L23)."""
+
+    def test_error_and_recovery(self):
+        cases = [("mp3_cbr128_44k_st.mp3", ("pvmp3", "helix-mp3", "mp3-dsp")),
+                 ("mp3_vbr_48k_st.mp3", ("pvmp3",)),
+                 ("aac_lc_48k_st.aac", ("pvaac", "helix-aac", "aac-dsp")),
+                 ("aac_adif_48k_st.aac", ("pvaac",)),
+                 # The sample tables at the end of the file, then at its start.
+                 ("aac_lc_44k_st.m4a", ("auto", "helix-m4a", "m4a-dsp")),
+                 ("aac_lc_fast_44k_st.m4a", ("auto", "m4a-dsp")),
+                 ("flac_16_44k_st.flac", ("dr_flac", "flac-dsp")),
+                 ("flac_noseek_22k_mo.flac", ("dr_flac", "flac-dsp")),
+                 ("wav_pcm16_44k_st.wav", ("wav",)), ("wav_ima_44k_st.wav", ("wav",))]
+        cases += [(n, ("tremor",)) for n in fixtures("ogg_q")]
+        cases += [(n, ("opencore-amrnb",)) for n in fixtures("amr_")[:1]]
+        for name, backends in cases:
+            for backend in backends:
+                with self.subTest(name=name, backend=backend):
+                    r = subprocess.run([DECIOERR, str(FX / name), backend],
+                                       capture_output=True, text=True, timeout=120)
+                    self.assertEqual(r.returncode, 0, r.stderr[-2000:])
+
+
 class Registry(unittest.TestCase):
     def test_ranking_and_fallback(self):
         amr = WORK / "registry.amr"

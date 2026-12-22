@@ -290,6 +290,11 @@ static enum at_next at_commands(struct obex_link *l, const char *p) {
 	return next;
 }
 
+static void reset_line(struct obex_link *l) {
+	l->line_len = 0;
+	l->line_over = l->after_cr = l->esc = 0;
+}
+
 static void enter(struct obex_link *l, enum obex_link_mode mode) {
 	l->mode = mode;
 	l->got = l->need = 0;
@@ -303,10 +308,7 @@ static void enter(struct obex_link *l, enum obex_link_mode mode) {
 	l->tx_pending = 0;
 	if (mode == OBEX_LINK_AT) {
 		obex_server_reset(l->cfg.server);
-		l->line_len = 0;
-		l->line_over = 0;
-		l->after_cr = 0;
-		l->esc = 0;
+		reset_line(l);
 	}
 	if (l->cfg.ops.data_mode)
 		l->cfg.ops.data_mode(l->cfg.ops.ctx, mode != OBEX_LINK_AT);
@@ -748,6 +750,8 @@ int obex_link_poll(struct obex_link *l, uint32_t now_ms) {
 void obex_link_unplugged(struct obex_link *l) {
 	if (l->mode != OBEX_LINK_AT)
 		enter(l, OBEX_LINK_AT);
+	else
+		reset_line(l);
 	/* As the stock after a cable change: mode 2, the speed back to the start one. */
 	l->sqwe = SQWE_IDLE;
 	fall_back(l);

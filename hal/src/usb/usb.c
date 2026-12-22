@@ -10,7 +10,6 @@
 #include <pmb887x.h>
 
 /* Supply the BSP control endpoint with FW89's timer and register shim. */
-#define USB_CDC_CONSOLE_ENDPOINTS
 #define MIN(a, b)     ((a) < (b) ? (a) : (b))
 #define ARRAY_SIZE(a) (sizeof(a) / sizeof((a)[0]))
 typedef uint32_t stopwatch_t;
@@ -21,14 +20,33 @@ typedef uint32_t stopwatch_t;
 #define IN_SLOT  (CDC_DATA_IN_EP + 1)
 #define OUT_SLOT (CDC_DATA_OUT_EP + 1)
 
-static uint32_t saved_pin, saved_clock, saved_div;
+static uint32_t saved_pin;
+static const unsigned serial_pins[] = {
+        FW89_GPIO_AC_CTS, FW89_GPIO_AC_DCD, FW89_GPIO_AC_RTS, FW89_GPIO_AC_RX, FW89_GPIO_AC_TX};
+static uint32_t saved_serial[ARRAY_SIZE(serial_pins)];
 static uint32_t session;
 static bool halted;
 static uint32_t idle_since, initial_generation;
 static unsigned checks;
-static uint32_t saved_rx, saved_tx, started;
+static uint32_t started;
 static unsigned ep0_out, ep0_in, events, lines, first_setup;
 static bool tracing, configured;
+
+static hal_sem_t control;
+
+/* The BSP waits for the SET_ADDRESS status stage. Run it in the worker,
+ * never in an ISR. The controller latches events until usb_cdc_poll(). */
+static void control_irq(int irq, void *arg) {
+	(void)arg;
+	hal_irq_disable(irq);
+	hal_sem_post(&control);
+}
+
+void usb_wait(void) {
+	hal_irq_enable(VIC_USB_IRQ);
+	hal_sem_timedwait(&control, 10);
+	hal_irq_disable(VIC_USB_IRQ);
+}
 
 static void sample_bus(void) {
 	unsigned status = USB_GLOBAL_INT_STATUS;
@@ -50,73 +68,84 @@ static void report_bus(const char *stage) {
 	        ep0_out, ep0_in, first_setup, (unsigned)USB_DEVICE_ADDRESS, (unsigned)USB_FRAME_NUMBER);
 }
 
-static void route_s75(void) {
-	/* USB power alone does not identify a cable. Release the UART outputs
-	 * and isolate the serial switch without driving accessory ID lines. */
+/* S75v40 A01CBEC4, A01CBBEC. Keep DCD an input since X1504 pin 7
+ * can be grounded. Never drive a UART character into D+ during USB. */
+static void s75_release_uart(void) {
+	for (unsigned i = 0; i < ARRAY_SIZE(serial_pins); i++)
+		saved_serial[i] = hal_gpio_get_config(serial_pins[i]);
+	hal_gpio_config(FW89_GPIO_AC_CTS, HAL_GPIO_MANUAL | HAL_GPIO_ENAQ);
+	hal_gpio_config(FW89_GPIO_AC_DCD, HAL_GPIO_MANUAL | HAL_GPIO_ENAQ);
+	hal_gpio_config(FW89_GPIO_AC_RTS, HAL_GPIO_MANUAL | HAL_GPIO_ENAQ);
 	hal_gpio_config(FW89_GPIO_AC_RX, HAL_GPIO_MANUAL | HAL_GPIO_ENAQ);
 	hal_gpio_config(FW89_GPIO_AC_TX, HAL_GPIO_MANUAL);
+	hal_gpio_config(FW89_GPIO_SERIAL_EN, HAL_GPIO_MANUAL | HAL_GPIO_OUTPUT | HAL_GPIO_HIGH);
+	hal_msleep(5);
+	hal_gpio_config(FW89_GPIO_AC_RTS, HAL_GPIO_IN_ALT(2));
+}
+
+static void enable_phy(void) {
 	hal_gpio_config(FW89_GPIO_SERIAL_EN, HAL_GPIO_MANUAL | HAL_GPIO_OUTPUT);
 	USB_CFG = USB_CFG_PHY_ENABLE | USB_CFG_DRIVE_ENABLE;
 }
 
 bool usb_device_init(void) {
+	bool s75 = fw89_board_is(FW89_PHONE_S75);
+	if (s75)
+		s75_release_uart();
 	SCU_RST_REQ |= SCU_RST_REQ_USB;
 	SCU_RST_REQ &= ~SCU_RST_REQ_USB;
 	USB_CLC = 1 << MOD_CLC_RMC_SHIFT;
-	USB_CONTROL = 0;
-	USB_CFG = USB_CFG_DRIVE_ENABLE;
-	hal_msleep(90);
-	if (fw89_board_is(FW89_PHONE_S75))
-		route_s75();
+	if (s75) {
+		/* S75v40 A02243B8–A02243D8, also seen on v52 (doc/hw/usb.md). */
+		enable_phy();
+	} else {
+		USB_CONTROL = 0;
+		USB_CFG = USB_CFG_DRIVE_ENABLE;
+		hal_msleep(90);
+	}
 	USB_CONTROL = USB_CONTROL_ENABLE;
+	if (s75)
+		USB_DEVICE_ADDRESS = 0;
 	return true;
 }
 
+/* The BSP calls this after preparing EP0. Stock S75 asserts USBHS1 last. */
 bool usb_device_attach(void) {
-	if (fw89_board_is(FW89_PHONE_S75))
-		return hal_pmic_usb(true) == 0;
 	if (hal_pmic_usb(true) < 0)
 		return false;
-	hal_gpio_config(FW89_GPIO_SERIAL_EN, HAL_GPIO_MANUAL | HAL_GPIO_OUTPUT);
-	USB_CFG = USB_CFG_PHY_ENABLE | USB_CFG_DRIVE_ENABLE;
+	if (!fw89_board_is(FW89_PHONE_S75))
+		enable_phy();
 	return true;
 }
 
 void usb_stop(void) {
+	hal_irq_disable(VIC_USB_IRQ);
+	hal_sem_destroy(&control);
 	if (tracing && !configured)
 		report_bus("unconfigured detach");
 	tracing = false;
 	USB_GLOBAL_INT_ENABLE = 0;
-	USB_CFG = 0;
-	USB_CONTROL = 0;
 	if (hal_pmic_usb(false) < 0)
 		hal_log(HAL_LOG_ERR, "usb: failed to restore supply");
-	if (fw89_board_is(FW89_PHONE_S75)) {
-		hal_gpio_config(FW89_GPIO_AC_RX, saved_rx);
-		hal_gpio_config(FW89_GPIO_AC_TX, saved_tx);
-	}
+	USB_CFG = 0;
+	USB_CONTROL = 0;
+	if (fw89_board_is(FW89_PHONE_S75))
+		for (unsigned i = 0; i < ARRAY_SIZE(serial_pins); i++)
+			hal_gpio_config(serial_pins[i], saved_serial[i]);
 	hal_gpio_config(FW89_GPIO_SERIAL_EN, saved_pin);
-	hal_irqstate_t s = hal_irq_save();
-	CGU_CON2 = (CGU_CON2 & ~CGU_CON2_CLK48M_CLKSEL) | saved_clock;
-	CGU_CON3 = (CGU_CON3 & ~CGU_CON3_CLK48M_CLKDIV) | saved_div;
-	if (saved_clock != CGU_CON2_CLK48M_CLKSEL_PHASE4 && !(CGU_CON3 & CGU_CON3_CLKOUT2_EN) &&
-	        (CGU_CON3 & CGU_CON3_MMCI_CLKSEL) == CGU_CON3_MMCI_CLKSEL_DISABLE)
-		CGU_OSC &= ~(CGU_OSC_PHASE4_POWER_UP | CGU_OSC_PHASE4_BYPASS_N);
-	hal_irq_restore(s);
 }
 
 bool usb_start(unsigned units) {
 	static const struct usb_identity identity = {.manufacturer = "FW89", .product = "FW89 Storage"};
+	/* Ensure the external pull-up is off for the BSP's disconnect interval. */
+	if (hal_pmic_usb(false) < 0)
+		return false;
+	hal_irq_disable(VIC_USB_IRQ);
+	if (hal_irq_attach(VIC_USB_IRQ, control_irq, NULL) < 0)
+		return false;
+	hal_irq_set_prio(VIC_USB_IRQ, HAL_IRQ_PRIO_DEFAULT);
+	hal_sem_init(&control, 0);
 	saved_pin = hal_gpio_get_config(FW89_GPIO_SERIAL_EN);
-	saved_rx = hal_gpio_get_config(FW89_GPIO_AC_RX);
-	saved_tx = hal_gpio_get_config(FW89_GPIO_AC_TX);
-	hal_irqstate_t s = hal_irq_save();
-	saved_clock = CGU_CON2 & CGU_CON2_CLK48M_CLKSEL;
-	saved_div = CGU_CON3 & CGU_CON3_CLK48M_CLKDIV;
-	CGU_OSC |= CGU_OSC_PHASE4_POWER_UP | CGU_OSC_PHASE4_BYPASS_N;
-	CGU_CON3 = (CGU_CON3 & ~CGU_CON3_CLK48M_CLKDIV) | CGU_CON3_CLK48M_CLKDIV_DIV2;
-	CGU_CON2 = (CGU_CON2 & ~CGU_CON2_CLK48M_CLKSEL) | CGU_CON2_CLK48M_CLKSEL_PHASE4;
-	hal_irq_restore(s);
 	hal_msleep(1);
 	usb_set_identity(&identity);
 	if (usb_msc_start(units - 1)) {
@@ -125,8 +154,8 @@ bool usb_start(unsigned units) {
 		first_setup = 0xffff;
 		configured = false;
 		tracing = true;
-		hal_log(HAL_LOG_INFO, "usb: clock osc=%x con2=%x con3=%x clc=%x ctrl=%x cfg=%x",
-		        (unsigned)CGU_OSC, (unsigned)CGU_CON2, (unsigned)CGU_CON3,
+		hal_log(HAL_LOG_INFO, "usb: clock osc=%x con0=%x con2=%x con3=%x clc=%x ctrl=%x cfg=%x",
+		        (unsigned)CGU_OSC, (unsigned)CGU_CON0, (unsigned)CGU_CON2, (unsigned)CGU_CON3,
 		        (unsigned)USB_CLC, (unsigned)USB_CONTROL, (unsigned)USB_CFG);
 		hal_log(HAL_LOG_INFO, "usb: serial=%x->%x rx=%x tx=%x cts=%x rts=%x dcd=%x",
 		        (unsigned)saved_pin, (unsigned)hal_gpio_get_config(FW89_GPIO_SERIAL_EN),
@@ -144,6 +173,14 @@ bool usb_start(unsigned units) {
 static bool control_pending(void) {
 	return (USB_GLOBAL_INT_STATUS & (USB_GLOBAL_INT_STATUS_EVENT |
 	        USB_GLOBAL_INT_STATUS_EP0_IN | USB_GLOBAL_INT_STATUS_EP0_OUT)) != 0;
+}
+
+static bool retry_attach(void) {
+	if (hal_pmic_usb(false) < 0)
+		return false;
+	USB_CFG = 0;
+	hal_msleep(90);
+	return usb_device_attach();
 }
 
 bool usb_configured(void) {
@@ -170,17 +207,11 @@ bool usb_configured(void) {
 		hal_log(HAL_LOG_INFO, "usb: waiting resets=%u addr=%u supply=%02x read=%d pin=%lx cfg=%lx",
 		        (unsigned)(state.generation - initial_generation), addr, supply, rc,
 		        (unsigned long)hal_gpio_get_config(FW89_GPIO_SERIAL_EN), (unsigned long)USB_CFG);
-		/* Reset alone does not imply a host. Retry once after three quiet
-		 * seconds at address zero, never after a configured session. */
-		if (!checks && !addr && !(USB_DEVICE_ADDRESS & USB_DEVICE_ADDRESS_ADDRESS) && !control_pending()) {
+		/* S75 stock holds USBHS1 continuously while waiting for a host. */
+		if (!fw89_board_is(FW89_PHONE_S75) && !checks && !addr && first_setup == 0xffff &&
+		        !(USB_DEVICE_ADDRESS & USB_DEVICE_ADDRESS_ADDRESS) && !control_pending()) {
 			hal_log(HAL_LOG_INFO, "usb: retry attach");
-			USB_CFG = 0;
-			if (hal_pmic_usb(false) < 0)
-				hal_log(HAL_LOG_ERR, "usb: retry supply release failed");
-			hal_msleep(90);
-			if (fw89_board_is(FW89_PHONE_S75))
-				route_s75();
-			if (!usb_device_attach())
+			if (!retry_attach())
 				hal_log(HAL_LOG_ERR, "usb: retry failed");
 		}
 		checks++;
@@ -203,7 +234,7 @@ void usb_stall(void) {
 }
 
 static unsigned available(void) {
-	return USB_EP_COUNT(CDC_DATA_OUT_EP - 1) & GENMASK(10, 0);
+	return usb_slot_get_count(OUT_SLOT);
 }
 
 static void drain(uint8_t *p, unsigned size) {
@@ -249,10 +280,7 @@ bool usb_receive(void *data, unsigned size) {
 static bool sent(bool short_packet) {
 	if (short_packet)
 		return USB_EP_DONE_INT_STATUS_LOW & BIT(CDC_DATA_IN_EP);
-	if (!(USB_EP_READY_INT_STATUS_LOW & BIT(CDC_DATA_IN_EP)))
-		return false;
-	uint32_t count = USB_EP_COUNT(CDC_DATA_IN_EP - 1);
-	return (count & GENMASK(10, 0)) == CDC_FIFO_SIZE && (count & (USB_EP_COUNT_HIGH_EMPTY << 8));
+	return usb_slot_get_count(IN_SLOT) == CDC_DATA_SIZE;
 }
 
 bool usb_send(const void *data, unsigned size) {

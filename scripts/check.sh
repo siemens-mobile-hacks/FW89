@@ -95,6 +95,9 @@ declare -A DESCRIPTION=(
 # build/check-emu-BOARD-NAME-P.log; CHECK_TESTS=NAME selects them all.
 emu_tests() {
 	emu_test usb "el71 e71 s75 s68" '^(usb:|FAIL|PASS)' test/emu/usb_test.py --no-build
+	emu_test usb-serial "s75" '^(usb:|FAIL|PASS)' test/emu/usb_test.py --no-build --serial-usb
+	emu_test usb-idle "s75" '^(usb:|FAIL|PASS)' test/emu/usb_test.py --no-build --no-host
+	emu_test --alone usb-uart "s75" '^(usb:|FAIL|PASS)' test/emu/usb_test.py --no-build --uart-swap
 	emu_test e71 e71 '^(e71:|FAIL|PASS)' test/emu/e71_test.py --no-build
 	# E71: a sub-range move saved into EEFULL 5436 and taken at the next start (D130 amended
 	# 2026-12-18). S75 (SG layout) and EL71: a learning sample saved into EEFULL 5439 (D132 and
@@ -119,6 +122,10 @@ emu_tests() {
 		# D125: FFS_B's format cut; the question at boot, Not now, Settings' row, Format (goldens)
 		if [[ " $TESTS " == *" sgold-cut-format "* ]]; then
 			emu_test --alone sgold-cut-format s66 '^(found|again|FAIL|PASS)' test/emu/cut_format_test.py --no-build
+		fi
+		# The stock volumes after cuts of power: repaired at the start, or refused and unchanged.
+		if [[ " $TESTS " == *" sgold-cut "* ]]; then
+			emu_test --alone sgold-cut s66 '^(damage|refused|cuts|FAIL|PASS)' test/emu/sgold_cut_test.py --no-build
 		fi
 		if [[ " $TESTS " == *" sgold-storage "* ]]; then
 			emu_test --alone sgold-storage s66 '^(PASS|FAIL)' test/emu/sgold_storage.py --no-build
@@ -733,9 +740,9 @@ for board in sys.argv[1:]:
 # '!' every test but those listed (they build their own images). Without CHECK_TESTS everything
 # is made.
 declare -A NEEDED_BY=(
-	[sgold-full]='sgold-full disk-fill sgold-light sgold-light-s65 sgold-charge sgold-charge-s65 sgold-files sgold-files-bench sgold-rtc sgold-audio sgold-storage sgold-format sgold-cut-format sgold-bootsvc sgold-boards sgold-noffs sgold-java-midi sgold-cpu-star sgold-click-off' [sgold-full-ram]='sgold-audio-ram sgold-full-ram sgold-rtc-ram sgold-s65-card-ram'
+	[sgold-full]='sgold-full disk-fill sgold-light sgold-light-s65 sgold-charge sgold-charge-s65 sgold-files sgold-files-bench sgold-rtc sgold-audio sgold-storage sgold-format sgold-cut-format sgold-cut sgold-bootsvc sgold-boards sgold-noffs sgold-java-midi sgold-cpu-star sgold-click-off' [sgold-full-ram]='sgold-audio-ram sgold-full-ram sgold-rtc-ram sgold-s65-card-ram'
 	[sgold-shell]='sgold-shell sgold-r65 sgold-sirius sgold-sk65 sgold-package' [sgold-bare]='sgold-bare' [sgold-nsh]='sgold-nsh' [bare]='bare-hello' [nsh]='nuttx-nsh' [release]='fw89-release files-bench'
-	[debug]='! uart-probe sgold-boards sgold-noffs sgold-bootsvc sgold-rtc sgold-rtc-ram sgold-format sgold-cut-format sgold-storage sgold-audio sgold-audio-ram sgold-full sgold-light sgold-light-s65 sgold-charge sgold-charge-s65 sgold-files sgold-full-ram sgold-s65-card-ram sgold-java-midi sgold-cpu-star sgold-click-off sgold-shell sgold-r65 sgold-sirius sgold-sk65 sgold-package sgold-bare sgold-nsh bare-hello nuttx-nsh fw89-release haltest haltest-fail haltest-card gsm-sync gsm-l1'
+	[debug]='! uart-probe sgold-boards sgold-noffs sgold-bootsvc sgold-rtc sgold-rtc-ram sgold-format sgold-cut-format sgold-cut sgold-storage sgold-audio sgold-audio-ram sgold-full sgold-light sgold-light-s65 sgold-charge sgold-charge-s65 sgold-files sgold-full-ram sgold-s65-card-ram sgold-java-midi sgold-cpu-star sgold-click-off sgold-shell sgold-r65 sgold-sirius sgold-sk65 sgold-package sgold-bare sgold-nsh bare-hello nuttx-nsh fw89-release haltest haltest-fail haltest-card gsm-sync gsm-l1'
 	[ram-bare]='ramboot' [ram-debug]='ramboot ramboot-mmc ramboot-stock imgcheck paging restart' [bsp-boot]='uart-probe bootsvc sgold-bootsvc sgold-rtc-ram sgold-audio sgold-audio-ram sgold-full sgold-files sgold-full-ram sgold-s65-card-ram sgold-java-midi sgold-cpu-star sgold-click-off sgold-shell sgold-r65 sgold-sirius sgold-sk65 sgold-package sgold-bare sgold-nsh ramboot ramboot-mmc ramboot-stock imgcheck paging'
 	[mksieffs]='*' [host-tools]='audiod player flac-dsp idle'
 	[card-image]='haltest-card' [mp3-model]='mp3-dsp aac-dsp aac-dsp-gprs'

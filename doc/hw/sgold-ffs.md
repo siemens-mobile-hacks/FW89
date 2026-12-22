@@ -125,7 +125,10 @@ hex, end excluded, runs in the stock's block order.
    0800-byte pieces; every other dump's volumes give 0400.
 7. Every block of a dump's three volumes starts with its volume's name (fact
    2), in every dump checked. A b56 stock's blocks also lie inside b72 and b88,
-   so FW89 takes the largest map whose every block carries its name.
+   so FW89 takes the largest map whose every block carries its name. A cut of
+   power in a block's erase or format leaves one without it: a map with at most
+   one such block per volume is taken too, if the stock's table (fact 9) lists
+   exactly that map's blocks.
 8. Two CX65 dumps extend FFS (user-patched tables) into 900000–E00000, FW89's
    image window: tools/sgold/full.py refuses to install on them. One SK65 dump
    has no FFS or EEFULL entry and one S66 has a different descriptor: refused
@@ -151,6 +154,17 @@ and EEFULL positions and FW89's windows otherwise. On a die FW89's NOR driver
 does not write with the stock's geometry (the CF75's Spansion part, the SK65's
 second die) the volumes mount read-only.
 
+FW89's writable mount repairs what one interrupted operation leaves, a block
+without its header included (third_party/sieffs/doc/sgold.md lists the cases).
+During it the storage driver takes writes from the mounting thread only, for
+the volume being mounted only; everyone else's start after all three mounted.
+The volumes mount in the order /data, /cache, /config, so one can be repaired
+before a later one is found damaged. Damage beyond that is left as it is: the
+start reports the storage damaged and offers the erase. If the flash refuses a
+repair, FW89 writes nothing more until the next start.
+`test/host/sgold_storage` cuts every program and erase of an update of /cache;
+`test/emu/sgold_cut_test.py` does the damage and cut uploads on an S66 copy.
+
 ## Stock format sequence
 
 The callback at A1545E94–A1545F80 writes config record 0 (10 hex bytes),
@@ -167,7 +181,8 @@ size and the last to the XOR of the seven preceding halfwords. The first
 seven fields on all 30 volumes were version 0300, piece size 0400 (28)
 or 0800 (2), then 0020, 0080, 0010, 0050 and 0080. The observed checksums
 were 0760 and 0B60 respectively. Acceptance of newly formatted media by
-stock, interrupted transactions and journal replay remain unverified.
+stock and most interrupted transactions remain unverified on stock (one
+journal replay was seen, below).
 Only a fresh, simulated host volume is a candidate for the builder.
 
 ## Stock journal and directory update order
@@ -199,7 +214,8 @@ byte counts in this section are decimal, addresses and status values hex.
   FFS, FFS_B and FFS_C. The counts of 00 slots were 9, 14 and 18
   respectively. Across all 30 volumes, 272 slots had state 00, and 328
   were erased. No 55 slot was present to prove replay behavior in an
-  original backup. A read-only mount does not replay or repair transactions.
+  original backup. A read-only mount does not replay or repair transactions;
+  FW89's writable one does.
 
 SieFFS 249de53 built a fresh four-block FFS_B snapshot with 45 synthetic
 files, including more than 32 root entries and a multipart file with a UTF-8

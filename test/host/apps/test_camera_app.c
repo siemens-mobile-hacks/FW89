@@ -1,0 +1,355 @@
+/* SPDX-License-Identifier: MIT */
+/*
+ * The Camera app's recording states (apps/camera/camera.c): its keys, its timer's update() and its
+ * worker thread, with the SDK's camera and UI replaced. Usage: test_camera_app WORKDIR
+ */
+#include <stdatomic.h>
+#include <fcntl.h>
+#include <sys/stat.h>
+
+#include "../../../apps/camera/camera.c"
+
+static int failures;
+#define CHECK(c)                                                                  \
+	do {                                                                          \
+		if (!(c)) {                                                               \
+			fprintf(stderr, "%s:%d: CHECK(%s) failed\n", __FILE__, __LINE__, #c); \
+			failures++;                                                           \
+		}                                                                         \
+	} while (0)
+
+static char work[512];
+static void *app_data;
+static struct fw89_status status = {.battery = 80, .battery_mv = 3900};
+static atomic_bool hold_frame, in_frame, stop_in_start;
+static atomic_int start_error, pictures;
+static int fake;
+#define FAKE(type) ((type *)(void *)&fake)
+
+/* The UI. */
+const char *fw89_tr(const char *key) {
+	return key;
+}
+void *fw89_app_data(fw89_app *app) {
+	(void)app;
+	return app_data;
+}
+void fw89_app_set_data(fw89_app *app, void *data) {
+	(void)app;
+	app_data = data;
+}
+void fw89_app_keep_screen_on(fw89_app *app, bool on) {
+	(void)app;
+	(void)on;
+}
+fw89_screen *fw89_screen_push(fw89_app *app, const struct fw89_screen_def *def, void *ctx) {
+	(void)app;
+	(void)def;
+	(void)ctx;
+	return FAKE(fw89_screen);
+}
+void *fw89_screen_ctx(fw89_screen *s) {
+	(void)s;
+	return app_data;
+}
+fw89_app *fw89_screen_app(fw89_screen *s) {
+	(void)s;
+	return FAKE(fw89_app);
+}
+void fw89_screen_rebuild(fw89_screen *s) {
+	(void)s;
+}
+void fw89_screen_style(fw89_screen *s, unsigned style) {
+	(void)s;
+	(void)style;
+}
+void fw89_title(fw89_screen *s, const char *text) {
+	(void)s;
+	(void)text;
+}
+void fw89_empty(fw89_screen *s, uint16_t icon, const char *title, const char *text) {
+	(void)s;
+	(void)icon;
+	(void)title;
+	(void)text;
+}
+fw89_el fw89_panel(fw89_screen *s, int gap) {
+	(void)s;
+	(void)gap;
+	return (fw89_el){0};
+}
+fw89_el fw89_el_box(fw89_screen *s, fw89_el p, unsigned flags, int gap) {
+	(void)s;
+	(void)flags;
+	(void)gap;
+	return p;
+}
+fw89_el fw89_el_image(
+        fw89_screen *s, fw89_el p, unsigned flags, const uint16_t *px, int w, int h, int stride) {
+	(void)s;
+	(void)flags;
+	(void)px;
+	(void)w;
+	(void)h;
+	(void)stride;
+	return p;
+}
+fw89_el fw89_el_text(
+        fw89_screen *s, fw89_el p, unsigned flags, int style, int color, const char *text) {
+	(void)s;
+	(void)flags;
+	(void)style;
+	(void)color;
+	(void)text;
+	return p;
+}
+void fw89_el_refresh(fw89_screen *s, fw89_el e) {
+	(void)s;
+	(void)e;
+}
+void fw89_softkeys(fw89_screen *s, const char *l, uint16_t icon, const char *r) {
+	(void)s;
+	(void)l;
+	(void)icon;
+	(void)r;
+}
+fw89_timer *fw89_timer_start(
+        fw89_app *app, uint32_t ms, bool repeat, void (*cb)(void *ctx), void *ctx) {
+	(void)app;
+	(void)ms;
+	(void)repeat;
+	(void)cb;
+	(void)ctx;
+	return FAKE(fw89_timer);
+}
+void fw89_timer_stop(fw89_timer *t) {
+	(void)t;
+}
+void fw89_status_get(struct fw89_status *st) {
+	*st = status;
+}
+void fw89_settings_close(fw89_settings *st) {
+	(void)st;
+}
+
+/* prefs.c and photo.c's folder. */
+fw89_settings *camera_prefs_open(void) {
+	return NULL;
+}
+void camera_prefs_get(fw89_settings *st, struct camera_prefs *p) {
+	(void)st;
+	*p = (struct camera_prefs){.video = true};
+}
+void camera_prefs_set_video(fw89_settings *st, bool video) {
+	(void)st;
+	(void)video;
+}
+void camera_prefs_push(fw89_app *app, fw89_settings *st, void (*closed)(void *), void *ctx) {
+	(void)app;
+	(void)st;
+	(void)closed;
+	(void)ctx;
+}
+static bool on_card(const char *path) {
+	return strstr(path, "/card") != NULL;
+}
+bool photo_on_card(const char *path) {
+	return on_card(path);
+}
+int photo_folder(const char *location, bool card, const char *name, char *buf, size_t len) {
+	(void)location;
+	(void)name;
+	snprintf(buf, len, "%s/%s", work, card ? "card" : "data");
+	return 0;
+}
+int photo_create(const char *folder, const char *prefix, const char *ext, char *path) {
+	snprintf(path, PHOTO_PATH_SIZE, "%s/%s_1.%s", folder, prefix, ext);
+	return open(path, O_CREAT | O_RDWR | O_TRUNC, 0600);
+}
+int photo_finish(int fd, const char *path, int ret) {
+	close(fd);
+	if (ret)
+		unlink(path);
+	return ret;
+}
+
+/* The camera. */
+int fw89_camera_open(void) {
+	return 0;
+}
+int fw89_camera_close(void) {
+	return 0;
+}
+void fw89_camera_abort(void) {
+}
+int fw89_camera_frame(uint8_t *px) {
+	memset(px, 0, FW89_CAMERA_BYTES);
+	in_frame = true;
+	while (hold_frame)
+		usleep(500);
+	in_frame = false;
+	return 0;
+}
+int fw89_camera_still(unsigned s, enum fw89_camera_format f, unsigned q, int fd) {
+	(void)s;
+	(void)f;
+	(void)q;
+	(void)fd;
+	return 0;
+}
+static bool press(enum fw89_role role) {
+	struct fw89_key k = {.type = FW89_KEY_PRESS, .role = role};
+	return key(FAKE(fw89_screen), &k);
+}
+int fw89_camera_record_start(unsigned size, int fd, unsigned flags) {
+	(void)size;
+	(void)fd;
+	(void)flags;
+	pictures = 0;
+	if (atomic_exchange(&stop_in_start, false))
+		press(FW89_ROLE_CENTER);
+	return start_error;
+}
+int fw89_camera_record_frame(uint8_t *bgr) {
+	if (bgr)
+		memset(bgr, 0, FW89_CAMERA_BYTES);
+	usleep(1000);
+	pictures++;
+	return 0;
+}
+int fw89_camera_record_sound(void) {
+	return 0;
+}
+void fw89_camera_record_progress(uint32_t *ms, uint64_t *bytes, uint32_t *n) {
+	if (ms)
+		*ms = (uint32_t)pictures;
+	if (bytes)
+		*bytes = 0;
+	if (n)
+		*n = (uint32_t)pictures;
+}
+int fw89_camera_record_stop(void) {
+	return 0;
+}
+
+/* The worker without its real-time priority, which needs root. */
+int __real_pthread_create(pthread_t *t, const pthread_attr_t *a, void *(*fn)(void *), void *arg);
+int __wrap_pthread_create(pthread_t *t, const pthread_attr_t *a, void *(*fn)(void *), void *arg);
+int __wrap_pthread_create(pthread_t *t, const pthread_attr_t *a, void *(*fn)(void *), void *arg) {
+	(void)a;
+	return __real_pthread_create(t, NULL, fn, arg);
+}
+
+static enum state state_now(void) {
+	struct viewfinder *v = app_data;
+	pthread_mutex_lock(&v->lock);
+	enum state s = v->state;
+	pthread_mutex_unlock(&v->lock);
+	return s;
+}
+
+/* The timer's updates until the app is idle, or for a recording to have n pictures. */
+static void run_idle(void) {
+	for (int i = 0; i < 5000 && !idle(state_now()); i++) {
+		update(app_data);
+		usleep(1000);
+	}
+	update(app_data);
+	CHECK(idle(state_now()));
+}
+static void run_pictures(int n) {
+	for (int i = 0; i < 5000 && state_now() == RECORDING && pictures < n; i++) {
+		update(app_data);
+		usleep(1000);
+	}
+}
+
+static bool exists(const char *folder) {
+	char path[600];
+	snprintf(path, sizeof(path), "%s/%s/VID_1.mp4", work, folder);
+	return access(path, F_OK) == 0;
+}
+static void clean(void) {
+	char path[600];
+	snprintf(path, sizeof(path), "%s/card/VID_1.mp4", work);
+	unlink(path);
+	snprintf(path, sizeof(path), "%s/data/VID_1.mp4", work);
+	unlink(path);
+}
+
+static void record_and_stop(const char *folder) {
+	pictures = 0;
+	press(FW89_ROLE_CENTER);
+	run_pictures(5);
+	CHECK(state_now() == RECORDING && pictures >= 5);
+	press(FW89_ROLE_CENTER);
+	run_idle();
+	struct viewfinder *v = app_data;
+	CHECK(v->state == SAVED && v->notice == NOTICE_NONE && v->path[0]);
+	CHECK(exists(folder));
+	clean();
+}
+
+int main(int argc, char **argv) {
+	if (argc != 2)
+		return 2;
+	snprintf(work, sizeof(work), "%s", argv[1]);
+	char dir[600];
+	mkdir(work, 0700);
+	snprintf(dir, sizeof(dir), "%s/card", work);
+	mkdir(dir, 0700);
+	snprintf(dir, sizeof(dir), "%s/data", work);
+	mkdir(dir, 0700);
+	clean();
+	CHECK(!fw89_app_camera.create(FAKE(fw89_app)));
+	run_idle();
+	struct viewfinder *v = app_data;
+
+	/* M6: a recording on the card, the card gone, the next one goes to the phone. The worker is
+	   held in a viewfinder frame, so update() runs before it takes the new recording. */
+	status.card = FW89_CARD_MOUNTED;
+	record_and_stop("card");
+	status.card = FW89_CARD_NONE;
+	hold_frame = true;
+	for (int i = 0; i < 5000 && !in_frame; i++)
+		usleep(1000);
+	pictures = 0;
+	press(FW89_ROLE_CENTER);
+	update(v);
+	hold_frame = false;
+	run_pictures(5);
+	CHECK(state_now() == RECORDING && pictures >= 5);
+	press(FW89_ROLE_CENTER);
+	run_idle();
+	CHECK(v->state == SAVED && v->notice == NOTICE_NONE && exists("data"));
+	clean();
+
+	/* L9: stopped before the first picture: no file, nothing shown as saved. */
+	stop_in_start = true;
+	press(FW89_ROLE_CENTER);
+	run_idle();
+	CHECK(v->state == READY && !v->path[0] && !exists("data"));
+
+	/* L10: stopped while the start fails: the next recording runs. */
+	start_error = -ENOSPC;
+	stop_in_start = true;
+	press(FW89_ROLE_CENTER);
+	run_idle();
+	CHECK(v->state == SAVE_FAILED && v->notice == NOTICE_FAILED && !exists("data"));
+	start_error = 0;
+	record_and_stop("data");
+
+	/* The card pulled out during a recording still ends it. */
+	status.card = FW89_CARD_MOUNTED;
+	pictures = 0;
+	press(FW89_ROLE_CENTER);
+	run_pictures(5);
+	status.card = FW89_CARD_NONE;
+	run_idle();
+	CHECK(v->state == SAVED && v->notice == NOTICE_CARD_REMOVED);
+
+	fw89_app_camera.destroy(FAKE(fw89_app));
+	if (!failures)
+		puts("camera app: ok");
+	return failures != 0;
+}

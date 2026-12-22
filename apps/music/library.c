@@ -20,8 +20,15 @@ static uint32_t id_at(int view, uint32_t parent, unsigned i) {
 }
 
 static void view_gone(fw89_screen *s) {
+	struct music_view *v = fw89_screen_ctx(s);
 	music_screen_gone(s);
-	free(fw89_screen_ctx(s));
+	for (struct music_view **p = &music_of(s)->views; *p; p = &(*p)->next)
+		if (*p == v) {
+			*p = v->next;
+			break;
+		}
+	free(v->key);
+	free(v);
 }
 
 static const char *view_where(fw89_screen *s) {
@@ -29,18 +36,82 @@ static const char *view_where(fw89_screen *s) {
 	return v->title;
 }
 
+/* The top-level view that lists a view's parents; -1 for one without a parent. */
+static int parents_of(int view) {
+	switch (view) {
+		case FW89_MV_ARTIST_ALBUMS:
+			return FW89_MV_ARTISTS;
+		case FW89_MV_ALBUM_SONGS:
+			return FW89_MV_ALBUMS;
+		case FW89_MV_GENRE_SONGS:
+			return FW89_MV_GENRES;
+		case FW89_MV_FOLDER_SONGS:
+			return FW89_MV_FOLDERS;
+		case FW89_MV_PLAYLIST_SONGS:
+			return FW89_MV_PLAYLISTS;
+		default:
+			return -1;
+	}
+}
+
+/* What tells a group from the others of its kind in any library: its name and artist, or its
+   path. A folder's path comes from one of its songs, as the group's own is cut short. */
+static bool group_key(int kind, uint32_t id, char *buf, size_t len) {
+	if (kind == FW89_MV_FOLDERS) {
+		if (fw89_media_path(id_at(FW89_MV_FOLDER_SONGS, id, 0), buf, len) < 0)
+			return false;
+		char *slash = strrchr(buf, '/');
+		if (slash)
+			*slash = '\0';
+		return slash != NULL;
+	}
+	struct fw89_media_group g;
+	if (fw89_media_group(kind, id, &g))
+		return false;
+	snprintf(buf, len, "%s\n%s", g.name, g.sub);
+	return true;
+}
+
+void music_views_follow(struct music *m) {
+	char key[512];
+	for (struct music_view *v = m->views; v; v = v->next) {
+		int kind = parents_of(v->view);
+		if (!v->key || (group_key(kind, v->parent, key, sizeof(key)) && !strcmp(key, v->key)))
+			continue;
+		uint32_t n = fw89_media_count(kind, FW89_MEDIA_NONE);
+		v->parent = FW89_MEDIA_NONE;
+		for (uint32_t i = 0; i < n && v->parent == FW89_MEDIA_NONE; i++) {
+			uint32_t id = id_at(kind, FW89_MEDIA_NONE, i);
+			if (group_key(kind, id, key, sizeof(key)) && !strcmp(key, v->key))
+				v->parent = id;
+		}
+	}
+}
+
 void music_push_view(fw89_app *app, int view, uint32_t parent, const char *title) {
+	struct music *m = fw89_app_data(app);
 	struct music_view *v = calloc(1, sizeof(*v));
+	char key[512];
 	if (!v)
 		return;
 	v->view = view;
 	v->parent = parent;
+	int kind = parents_of(view);
+	if (kind >= 0 && (!group_key(kind, parent, key, sizeof(key)) || !(v->key = strdup(key)))) {
+		free(v);
+		return;
+	}
 	snprintf(v->title, sizeof(v->title), "%s", title);
 	bool songs = view == FW89_MV_SONGS || view == FW89_MV_ALBUM_SONGS ||
 	             view == FW89_MV_GENRE_SONGS || view == FW89_MV_FOLDER_SONGS ||
 	             view == FW89_MV_PLAYLIST_SONGS;
-	if (!fw89_screen_push(app, songs ? &music_songs_def : &music_groups_def, v))
+	v->next = m->views;
+	m->views = v;
+	if (!fw89_screen_push(app, songs ? &music_songs_def : &music_groups_def, v)) {
+		m->views = v->next;
+		free(v->key);
 		free(v);
+	}
 }
 
 /* --- Library -------------------------------------------------------------------------------- */
@@ -429,10 +500,15 @@ static void size_text(uint32_t bytes, char *buf, size_t len) {
 		snprintf(buf, len, "%u KB", (unsigned)((bytes + 1023) / 1024));
 }
 
-static void info_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
-	uint32_t id = (uint32_t)(uintptr_t)fw89_screen_ctx(s);
+/* A copy: the song's id is another song's once the library changes. */
+struct song_info {
 	struct fw89_song song;
-	fw89_media_song(id, &song);
+	char path[FW89_MEDIA_TEXT + 64];
+};
+
+static void info_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
+	const struct song_info *in = fw89_screen_ctx(s);
+	const struct fw89_song song = in->song;
 	r->label = fw89_tr(info_keys[i]);
 	r->flags = FW89_ROW_KV | FW89_ROW_DATA2;
 	r->sub = row_sub;
@@ -475,8 +551,7 @@ static void info_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 			                                                         : "music.none"));
 			break;
 		case INFO_FILE:
-			if (fw89_media_path(id, row_sub, sizeof(row_sub)) < 0)
-				row_sub[0] = '\0';
+			snprintf(row_sub, sizeof(row_sub), "%s", in->path);
 			break;
 		default:
 			size_text(song.size, row_sub, sizeof(row_sub));
@@ -491,9 +566,24 @@ static void info_build(fw89_screen *s) {
 	fw89_softkeys(s, NULL, FW89_ICON_NONE, fw89_tr("ui.back"));
 }
 
+static void info_gone(fw89_screen *s) {
+	music_screen_gone(s);
+	free(fw89_screen_ctx(s));
+}
+
 const struct fw89_screen_def music_info_def = {
-        .id = "song-info", .build = info_build, .destroy = music_screen_gone};
+        .id = "song-info", .build = info_build, .destroy = info_gone};
 
 void music_push_info(fw89_app *app, uint32_t song) {
-	fw89_screen_push(app, &music_info_def, (void *)(uintptr_t)song);
+	struct song_info *in = calloc(1, sizeof(*in));
+	if (!in)
+		return;
+	if (fw89_media_song(song, &in->song)) {
+		free(in);
+		return;
+	}
+	if (fw89_media_path(song, in->path, sizeof(in->path)) < 0)
+		in->path[0] = '\0';
+	if (!fw89_screen_push(app, &music_info_def, in))
+		free(in);
 }

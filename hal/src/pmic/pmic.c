@@ -28,7 +28,7 @@
 static hal_mutex_t lock;
 static bool initialized, id_read, sim_inhibited;
 static bool usb_active;
-static uint8_t saved_usb;
+#define USB_SUPPLIES (D1094XX_SUPPLY_ENABLE_2_VREGUSB_EN | D1094XX_SUPPLY_ENABLE_2_USBHS1_EN)
 static uint8_t id;
 
 int hal_pmic_init(void) {
@@ -88,31 +88,50 @@ int hal_pmic_inhibit_sim(void) {
  * dcbb44a). */
 static int write_locked(uint8_t reg, uint8_t value) {
 	if (usb_active && reg == D1094XX_SUPPLY_ENABLE_2)
-		value |= D1094XX_SUPPLY_ENABLE_2_USBHS1_EN;
+		value |= USB_SUPPLIES;
 	if (sim_inhibited && reg == D1094XX_SUPPLY_ENABLE_1 &&
 	        (value & D1094XX_SUPPLY_ENABLE_1_VSIMREGA_EN))
 		return -EPERM;
 	return hal_i2c_write_reg(PMIC, reg, value);
 }
 
+/* S75v40 A025D408 starts the supply burst with 06=0D, 07=09. End it
+ * before the RF register. Never repeat this on cable insertion, since
+ * SUPPLY_ENABLE_1 also controls the SIM rail. */
+int hal_pmic_usb_boot(void) {
+	if (!fw89_board_is(FW89_PHONE_S75))
+		return -ENOTSUP;
+	if (!id_read)
+		return -EINVAL;
+	const uint8_t supplies[] = {D1094XX_SUPPLY_ENABLE_1, hal_pmic_stock()->supplies_card_off,
+	        D1094XX_SUPPLY_ENABLE_2_VBUCK_EN | D1094XX_SUPPLY_ENABLE_2_VREGUSB_EN};
+	uint8_t value[2];
+	hal_mutex_lock(&lock);
+	int ret = hal_i2c_write(PMIC, supplies, sizeof(supplies));
+	if (!ret)
+		ret = hal_i2c_read_reg(PMIC, supplies[0], value, sizeof(value));
+	if (!ret && (value[0] != supplies[1] || value[1] != supplies[2]))
+		ret = -EIO;
+	hal_mutex_unlock(&lock);
+	return ret;
+}
+
 int hal_pmic_usb(bool attach) {
 	if (!initialized)
 		return -EINVAL;
 	hal_mutex_lock(&lock);
-	int ret = 0;
-	if (attach || usb_active) {
-		uint8_t supply;
-		ret = hal_i2c_read_reg(PMIC, D1094XX_SUPPLY_ENABLE_2, &supply, 1);
-		if (ret == 0) {
-			const uint8_t bit = D1094XX_SUPPLY_ENABLE_2_USBHS1_EN;
-			if (attach && !usb_active)
-				saved_usb = supply & bit;
-			supply = (supply & ~bit) | (attach ? bit : saved_usb);
-			ret = hal_i2c_write_reg(PMIC, D1094XX_SUPPLY_ENABLE_2, supply);
-		}
+	uint8_t supply;
+	int ret = hal_i2c_read_reg(PMIC, D1094XX_SUPPLY_ENABLE_2, &supply, 1);
+	uint8_t bits = attach ? USB_SUPPLIES : D1094XX_SUPPLY_ENABLE_2_VREGUSB_EN;
+	if (!ret && (supply & USB_SUPPLIES) != bits) {
+		supply = (supply & ~USB_SUPPLIES) | bits;
+		ret = hal_i2c_write_reg(PMIC, D1094XX_SUPPLY_ENABLE_2, supply);
 		if (!ret)
-			usb_active = attach;
+			ret = hal_i2c_read_reg(PMIC, D1094XX_SUPPLY_ENABLE_2, &supply, 1);
+		if (!ret && (supply & USB_SUPPLIES) != bits)
+			ret = -EIO;
 	}
+	usb_active = attach && !ret;
 	hal_mutex_unlock(&lock);
 	return ret;
 }

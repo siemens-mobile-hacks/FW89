@@ -22,6 +22,7 @@ static uint8_t pmic_id_value;
 static int turnoff_ret;
 static char logs[4][200];
 static unsigned int log_count;
+static unsigned int usb_boots;
 
 int hal_pmic_init(void) {
 	return 0;
@@ -57,6 +58,11 @@ const struct fw89_board_pmic_stock *hal_pmic_stock(void) {
 int hal_pmic_supply_control_init(uint8_t *before) {
 	*before = 0x7F;
 	return hal_pmic_stock()->supply_control_set ? 0 : -ENOTSUP;
+}
+
+int hal_pmic_usb_boot(void) {
+	usb_boots++;
+	return 0;
 }
 
 int hal_pmic_stock_boot_rest(uint8_t before[3]) {
@@ -111,6 +117,8 @@ static void test_init(void) {
 	pmic_id_value = 0x25;
 	turnoff_ret = 0;
 	CHECK_INT(pmic_init(), 0);
+	CHECK_INT(pmic_init(), 0);
+	CHECK_INT(usb_boots, 1);
 	CHECK(pmic_boot_info()->known);
 	CHECK_INT(pmic_boot_info()->type, 3);
 	CHECK(pmic_boot_info()->turnoff_read);

@@ -1,0 +1,711 @@
+/* SPDX-License-Identifier: MIT */
+/*
+ * The Java natives themselves (services/java/src: midp.c, gfx_kni.c, m3g_kni.c) on the KNI of
+ * kni/, whose arrays move at every allocation on the Java heap: addresses kept over a collection,
+ * arrays given twice, rectangles that wrap, paths that do not fit and a full Java heap.
+ */
+#include <dirent.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <limits.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+#include <kni.h>
+#include <sni.h>
+
+#include "bus/bus.h"
+#include "java/java.h"
+#include "java_internal.h"
+#include "jpeg.h"
+#include "keyscan.h"
+#include "m3g.h"
+#include "midi/midi.h"
+#include "path_text.h"
+#include "platform/display.h"
+
+#include "../lib/check.h"
+
+/* --- The VM -------------------------------------------------------------------------------- */
+
+#define OBJECTS 1024
+
+union kni_param kni_params[32];
+static struct object *heap[OBJECTS];
+static int heap_count;
+static int heap_room = INT_MAX; /* allocations until the Java heap is full */
+static char thrown[64];
+
+static size_t width(char kind) {
+	switch (kind) {
+		case 'B':
+			return 1;
+		case 'S':
+		case 'C':
+		case 'T':
+			return 2;
+		case 'J':
+		case 'L':
+			return 8;
+	}
+	return 4;
+}
+
+static struct object *new_object(char kind, jint len) {
+	struct object *o = calloc(1, sizeof(*o));
+	assert(o && heap_count < OBJECTS);
+	o->kind = kind;
+	o->len = len;
+	o->data = calloc((size_t)len + !len, width(kind));
+	heap[heap_count++] = o;
+	return o;
+}
+
+static void heap_free(void) {
+	while (heap_count > 0) {
+		free(heap[--heap_count]->data);
+		free(heap[heap_count]);
+	}
+	heap_room = INT_MAX;
+	thrown[0] = 0;
+	memset(kni_params, 0, sizeof(kni_params));
+}
+
+/* An allocation of the VM's: false when the heap is full. The collection moves the arrays. */
+static bool collect(void) {
+	for (int i = 0; i < heap_count; i++) {
+		size_t n = (size_t)heap[i]->len * width(heap[i]->kind);
+		void *to = malloc(n + 1);
+		memcpy(to, heap[i]->data, n);
+		free(heap[i]->data);
+		heap[i]->data = to;
+	}
+	return heap_room-- > 0;
+}
+
+struct object *kni_object(jobject handle) {
+	return *(jobject *)(void *)handle;
+}
+
+jobject kni_declare(jobject *slot, int *left) {
+	assert((*left)-- > 0);
+	return (jobject)(void *)slot;
+}
+
+static void set(jobject handle, struct object *o) {
+	*(jobject *)(void *)handle = o;
+}
+
+void KNI_FindClass(const char *name, jclass c) {
+	static struct object classes[128];
+	set(c, NULL);
+	if (!collect())
+		return;
+	assert(name[0] == '[' && name[2] == 0);
+	classes[(int)name[1]].kind = name[1];
+	set(c, &classes[(int)name[1]]);
+}
+
+jboolean KNI_IsInstanceOf(jobject h, jclass c) {
+	return kni_object(h)->kind == kni_object(c)->kind;
+}
+
+jboolean KNI_IsSameObject(jobject a, jobject b) {
+	return kni_object(a) == kni_object(b);
+}
+
+jsize KNI_GetArrayLength(jarray h) {
+	return kni_object(h) ? kni_object(h)->len : -1;
+}
+
+jsize KNI_GetStringLength(jstring h) {
+	return KNI_GetArrayLength(h);
+}
+
+void KNI_GetStringRegion(jstring h, jsize off, jsize n, jchar *out) {
+	memcpy(out, (jchar *)kni_object(h)->data + off, (size_t)n * sizeof(*out));
+}
+
+static struct object *string(const char *utf8) {
+	struct object *s = new_object('T', (jint)strlen(utf8) + 1);
+	java_path_utf16(utf8, s->data);
+	s->len = 0;
+	while (((jchar *)s->data)[s->len])
+		s->len++;
+	return s;
+}
+
+void KNI_NewStringUTF(const char *s, jstring h) {
+	set(h, NULL);
+	if (collect())
+		set(h, string(s));
+}
+
+void KNI_SetObjectArrayElement(jobjectArray h, jsize i, jobject from) {
+	((struct object **)kni_object(h)->data)[i] = kni_object(from);
+}
+
+jint KNI_ThrowNew(const char *name, const char *message) {
+	(void)message;
+	snprintf(thrown, sizeof(thrown), "%s", name);
+	return 0;
+}
+
+void *SNI_GetRawArrayPointer(jarray h) {
+	return kni_object(h)->data;
+}
+
+void SNI_NewArray(jint type, jint size, jarray h) {
+	assert(type == SNI_STRING_ARRAY);
+	set(h, NULL);
+	if (collect())
+		set(h, new_object('L', size));
+}
+
+void *SNI_GetReentryData(int *size) {
+	(void)size;
+	return NULL;
+}
+
+void *SNI_AllocateReentryData(int size) {
+	(void)size;
+	return NULL;
+}
+
+void SNI_BlockThread(void) {
+}
+
+void SNI_UnblockThread(void *thread) {
+	(void)thread;
+}
+
+/* --- The rest of the service ------------------------------------------------------------------ */
+
+static char scanned[JAVA_PATH_MAX + 2];
+
+int java_keyscan(const char *path) {
+	snprintf(scanned, sizeof(scanned), "%s", path);
+	return 7;
+}
+
+int java_jpeg_decode(const uint8_t *data, size_t len, uint32_t *out, int *w, int *h) {
+	(void)data, (void)len, (void)out, (void)w, (void)h;
+	return -1;
+}
+
+int java_frame_size(int *w, int *h) {
+	(void)w, (void)h;
+	return -ENOENT;
+}
+
+int java_frame_window(int w, int h, int x, int y, int dw, int dh, bool smooth) {
+	(void)w, (void)h, (void)x, (void)y, (void)dw, (void)dh, (void)smooth;
+	return 0;
+}
+
+bool java_frame_game(const int *src, int *screen, int count, int capacity, int stride, int x,
+        int y, int w, int h) {
+	(void)src, (void)screen, (void)count, (void)capacity, (void)stride;
+	(void)x, (void)y, (void)w, (void)h;
+	return false;
+}
+
+unsigned java_frame_write(const int *rgb, int count, int offset, int scanlength, int x, int y,
+        int w, int h) {
+	(void)rgb, (void)count, (void)offset, (void)scanlength;
+	(void)x, (void)y, (void)w, (void)h;
+	return 0;
+}
+
+void display_get_info(struct display_info *info) {
+	memset(info, 0, sizeof(*info));
+}
+
+struct bus *javad_bus(void) {
+	return NULL;
+}
+
+void java_siemens_platform(void) {
+}
+
+void java_native_sample(void) {
+}
+
+int midi_from_tones(const uint8_t *seq, size_t len, uint8_t **out, size_t *out_len) {
+	(void)seq, (void)len, (void)out, (void)out_len;
+	return -EINVAL;
+}
+
+bool midi_is_smf(const uint8_t *data, size_t len) {
+	(void)data, (void)len;
+	return false;
+}
+
+int midi_info(const uint8_t *data, size_t len, struct midi_info *info) {
+	(void)data, (void)len, (void)info;
+	return -EINVAL;
+}
+
+/* --- M3G ------------------------------------------------------------------------------------- */
+
+void Java_fw89_m3g_Render_draw(void);
+void Java_fw89_m3g_Render_clear(void);
+void Java_fw89_m3g_Render_background(void);
+void Java_fw89_m3g_Render_sprite(void);
+void Java_fw89_m3g_Render_morph(void);
+void Java_fw89_m3g_Render_skin(void);
+jint Java_fw89_m3g_Render_inflate(void);
+
+static jint *ints(struct object *o) {
+	return o->data;
+}
+
+static int lit(struct object *px) {
+	int n = 0;
+	for (int i = 0; i < px->len; i++)
+		n += ints(px)[i] != 0;
+	return n;
+}
+
+enum { W = 16, H = 16 };
+
+/* A triangle over half the picture; its parameters are the natives' draw()'s. */
+static void draw_params(void) {
+	heap_free();
+	struct object *st = new_object('I', S_SIZE), *fl = new_object('F', L_SIZE);
+	struct object *pos = new_object('S', 9), *ind = new_object('I', 256);
+	struct object *lens = new_object('I', 1);
+	jint *s = ints(st);
+	s[S_COUNT] = 3;
+	s[S_POS_TYPE] = 2;
+	s[S_VP_W] = s[S_CLIP_X1] = W;
+	s[S_VP_H] = s[S_CLIP_Y1] = H;
+	s[S_FLAGS] = F_COLOR_WRITE;
+	s[S_DEFAULT_COLOR] = -1;
+	s[S_ALPHA_FACTOR] = 65536;
+	float *f = fl->data;
+	f[L_MV] = f[L_MV + 5] = f[L_MV + 10] = 1;
+	f[L_PROJ] = f[L_PROJ + 5] = f[L_PROJ + 15] = 1;
+	f[L_POS_SCALE] = f[L_DEPTH_FAR] = 1;
+	static const jshort corners[9] = {-1, -1, 0, 1, -1, 0, 0, 1, 0};
+	memcpy(pos->data, corners, sizeof(corners));
+	ints(ind)[1] = 1;
+	ints(ind)[2] = 2;
+	ints(lens)[0] = 3;
+	kni_params[1].o = new_object('I', W * H);
+	kni_params[2].i = W;
+	kni_params[3].o = new_object('S', W * H);
+	kni_params[4].o = st;
+	kni_params[5].o = fl;
+	kni_params[6].o = pos;
+	kni_params[13].o = ind;
+	kni_params[14].o = lens;
+	kni_params[15].o = new_object('I', 256);
+}
+
+static void test_draw(void) {
+	draw_params();
+	Java_fw89_m3g_Render_draw();
+	CHECK_INT(lit(kni_params[1].o), W * H / 2);
+
+	/* The picture and the scratch array are written: neither may be an array of the counts and
+	   indices, nor each other. */
+	static const int written[] = {1, 15}, read[] = {4, 13, 14, 1, 15};
+	for (size_t i = 0; i < 2; i++) {
+		for (size_t j = 0; j < 5; j++) {
+			if (written[i] == read[j])
+				continue;
+			draw_params();
+			struct object *o = new_object('I', 512), *old = kni_params[read[j]].o;
+			memcpy(o->data, old->data, (size_t)old->len * sizeof(jint));
+			if (read[j] == 14)
+				o->len = 256;
+			jint before[512];
+			memcpy(before, o->data, sizeof(before));
+			kni_params[written[i]].o = kni_params[read[j]].o = o;
+			Java_fw89_m3g_Render_draw();
+			CHECK(memcmp(before, o->data, (size_t)o->len * sizeof(jint)) == 0);
+		}
+	}
+
+	/* A Java heap without room for the lookup: nothing is drawn. */
+	draw_params();
+	heap_room = 0;
+	Java_fw89_m3g_Render_draw();
+	CHECK_INT(lit(kni_params[1].o), 0);
+
+	/* A type that is not the array's. */
+	draw_params();
+	ints(kni_params[4].o)[S_POS_TYPE] = 4;
+	Java_fw89_m3g_Render_draw();
+	CHECK_INT(lit(kni_params[1].o), 0);
+}
+
+static void test_clear(void) {
+	heap_free();
+	kni_params[1].o = new_object('I', W * H);
+	kni_params[2].i = W;
+	kni_params[3].o = new_object('S', W * H);
+	kni_params[6].i = W;
+	kni_params[7].i = 2;
+	kni_params[8].i = -1;
+	kni_params[9].i = kni_params[10].i = kni_params[11].i = 1;
+	Java_fw89_m3g_Render_clear();
+	CHECK_INT(lit(kni_params[1].o), 2 * W);
+	CHECK_INT(((jshort *)kni_params[3].o->data)[2 * W - 1], -1);
+}
+
+static void test_background(void) {
+	for (int same = 0; same < 2; same++) {
+		heap_free();
+		struct object *st = new_object('I', 64), *img = new_object('I', 1);
+		jint *s = ints(st);
+		s[BG_IW] = s[BG_IH] = s[BG_VW] = s[BG_VH] = 1;
+		s[BG_CX1] = s[BG_CY1] = 8;
+		s[BG_REPEAT_X] = s[BG_REPEAT_Y] = s[BG_CROP_W] = s[BG_CROP_H] = 1;
+		ints(img)[0] = 0x7fffff;
+		jint before[64];
+		memcpy(before, s, sizeof(before));
+		kni_params[1].o = same ? st : new_object('I', 64);
+		kni_params[2].i = 8;
+		kni_params[3].o = st;
+		kni_params[4].o = img;
+		Java_fw89_m3g_Render_background();
+		CHECK(memcmp(before, st->data, sizeof(before)) == 0);
+		if (!same)
+			CHECK_INT(lit(kni_params[1].o), 64);
+	}
+}
+
+static void test_sprite(void) {
+	for (int same = 0; same < 2; same++) {
+		heap_free();
+		struct object *st = new_object('I', 64), *img = new_object('I', 1);
+		jint *s = ints(st);
+		s[SP_X1] = s[SP_Y1] = 8 * 16;
+		s[SP_CX1] = s[SP_CY1] = 8;
+		s[SP_IW] = s[SP_IH] = s[SP_CROP_W] = s[SP_CROP_H] = 1;
+		s[SP_FLAGS] = F_COLOR_WRITE | F_ALPHA_WRITE | F_TARGET_ALPHA;
+		s[SP_FOG] = 65536;
+		s[SP_ALPHA] = 65536;
+		ints(img)[0] = -1;
+		jint before[64];
+		memcpy(before, s, sizeof(before));
+		kni_params[1].o = same ? st : new_object('I', 64);
+		kni_params[2].i = 8;
+		kni_params[3].o = new_object('S', 64);
+		kni_params[4].o = img;
+		kni_params[5].o = st;
+		Java_fw89_m3g_Render_sprite();
+		CHECK(memcmp(before, st->data, sizeof(before)) == 0);
+		if (!same)
+			CHECK_INT(lit(kni_params[1].o), 64);
+	}
+}
+
+static void test_morph(void) {
+	heap_free();
+	struct object *src = new_object('S', 3);
+	((jshort *)src->data)[2] = 5;
+	kni_params[1].o = new_object('I', 3);
+	kni_params[2].o = src;
+	kni_params[3].i = 2;
+	kni_params[4].i = 3;
+	kni_params[5].i = 65536;
+	kni_params[6].i = 1;
+	Java_fw89_m3g_Render_morph();
+	CHECK_INT(ints(kni_params[1].o)[2], 5 * 256);
+}
+
+static void skin_params(void) {
+	heap_free();
+	struct object *src = new_object('S', 6), *mats = new_object('F', 36);
+	struct object *ranges = new_object('I', 6);
+	((jshort *)src->data)[0] = 10;
+	((jshort *)src->data)[4] = 6;
+	float *m = mats->data;
+	for (int b = 0; b < 3; b++)
+		m[b * 12] = m[b * 12 + 5] = m[b * 12 + 10] = 1;
+	static const jint r[6] = {0, 2, 1, 0, 2, 1};
+	memcpy(ranges->data, r, sizeof(r));
+	kni_params[1].o = new_object('I', 6);
+	kni_params[2].o = new_object('I', 6);
+	kni_params[3].o = src;
+	kni_params[4].i = 2;
+	kni_params[5].o = src;
+	kni_params[6].i = 2;
+	kni_params[7].i = 2;
+	kni_params[8].o = mats;
+	kni_params[9].o = ranges;
+	kni_params[10].i = 2;
+	kni_params[11].o = new_object('I', 6);
+}
+
+static void test_skin(void) {
+	skin_params();
+	Java_fw89_m3g_Render_skin();
+	jint *pos = ints(kni_params[1].o);
+	CHECK(pos[0] == 10 && pos[1] == 0 && pos[4] == 6);
+	CHECK(ints(kni_params[2].o)[0] != 0);
+
+	static const int pairs[][2] = {{1, 9}, {2, 9}, {11, 9}, {11, 1}, {11, 2}};
+	for (size_t i = 0; i < sizeof(pairs) / sizeof(pairs[0]); i++) {
+		skin_params();
+		struct object *o = kni_params[pairs[i][1]].o;
+		ints(o)[5] = 1;
+		jint before[6];
+		memcpy(before, o->data, sizeof(before));
+		kni_params[pairs[i][0]].o = o;
+		Java_fw89_m3g_Render_skin();
+		CHECK(memcmp(before, o->data, (size_t)o->len * sizeof(jint)) == 0);
+	}
+}
+
+static void test_inflate(void) {
+	/* zlib's stored block of "abc" */
+	static const uint8_t z[] = {0x78, 1, 1, 3, 0, 0xfc, 0xff, 'a', 'b', 'c', 2, 0x4d, 1, 0x27};
+	heap_free();
+	kni_params[1].o = new_object('B', sizeof(z));
+	memcpy(kni_params[1].o->data, z, sizeof(z));
+	kni_params[3].i = sizeof(z);
+	kni_params[4].o = new_object('B', 3);
+	CHECK_INT(Java_fw89_m3g_Render_inflate(), 3);
+	CHECK(memcmp(kni_params[4].o->data, "abc", 3) == 0);
+}
+
+/* --- Native.fill ------------------------------------------------------------------------------ */
+
+void Java_fw89_midp_Native_fill(void);
+
+static int filled(jint x0, jint y0, jint x1, jint y1, jint argb) {
+	heap_free();
+	kni_params[1].o = new_object('I', 16);
+	kni_params[2].i = 4;
+	kni_params[3].i = x0;
+	kni_params[4].i = y0;
+	kni_params[5].i = x1;
+	kni_params[6].i = y1;
+	kni_params[7].i = argb;
+	Java_fw89_midp_Native_fill();
+	return lit(kni_params[1].o);
+}
+
+static void test_fill(void) {
+	CHECK_INT(filled(1, 1, 3, 3, -1), 4);
+	/* x1 - x0 wraps to a large width. */
+	CHECK_INT(filled(1, 0, INT_MIN, 1, -1), 0);
+	CHECK_INT(filled(1, 0, INT_MIN, 1, 0x7fffffff), 0);
+	CHECK_INT(filled(0, 1, 4, INT_MIN, -1), 0);
+	CHECK_INT(filled(0, 0, 5, 1, -1), 0);
+}
+
+/* --- Files -------------------------------------------------------------------------------------- */
+
+jint Java_fw89_midp_Native_open(void);
+jint Java_fw89_midp_Native_close(void);
+jint Java_fw89_midp_Native_remove(void);
+jint Java_fw89_midp_Native_rename(void);
+jint Java_fw89_midp_Native_exists(void);
+jobject Java_fw89_midp_Native_list(void);
+jint Java_fw89_midp_Native_mkdir(void);
+jint Java_fw89_midp_Native_stat(void);
+jlong Java_fw89_midp_Native_space(void);
+jint Java_fw89_midp_Native_keyScan(void);
+
+static char dir[64] = "/tmp/fw89-natives-XXXXXX";
+
+/* dir/ and a name of 3-byte characters, len bytes in all, then end. */
+static const char *long_path(size_t len, const char *end) {
+	static char path[512];
+	size_t n = (size_t)snprintf(path, sizeof(path), "%s/", dir);
+	while (n % 3 != len % 3)
+		path[n++] = 'x';
+	for (; n < len; n += 3)
+		memcpy(path + n, "\xe4\xb8\xad", 3);
+	strcpy(path + n, end);
+	return path;
+}
+
+static jint with_path(jint (*native)(void), const char *path) {
+	heap_free();
+	kni_params[1].o = string(path);
+	kni_params[2].i = 3;
+	return native();
+}
+
+static jint rename_paths(const char *from, const char *to) {
+	heap_free();
+	kni_params[1].o = string(from);
+	kni_params[2].o = string(to);
+	return Java_fw89_midp_Native_rename();
+}
+
+static jint stat_path(const char *path) {
+	heap_free();
+	kni_params[1].o = string(path);
+	kni_params[2].o = new_object('J', 3);
+	return Java_fw89_midp_Native_stat();
+}
+
+static jint space_path(void) {
+	return (jint)Java_fw89_midp_Native_space();
+}
+
+static int entries(void) {
+	int n = 0;
+	DIR *d = opendir(dir);
+	while (readdir(d))
+		n++;
+	closedir(d);
+	return n - 2;
+}
+
+static bool there(const char *path) {
+	return access(path, F_OK) == 0;
+}
+
+static void test_paths(void) {
+	/* Two names that were the same after 127 bytes. */
+	char store[300], backup[300], fits[300], over[300];
+	strcpy(store, long_path(130, ".db"));
+	strcpy(backup, long_path(130, ".db.bak"));
+	int fd = with_path(Java_fw89_midp_Native_open, store);
+	CHECK(fd >= 0);
+	kni_params[1].i = fd;
+	CHECK_INT(Java_fw89_midp_Native_close(), 0);
+	CHECK(there(store));
+	CHECK_INT(with_path(Java_fw89_midp_Native_exists, store), 1);
+	CHECK_INT(with_path(Java_fw89_midp_Native_exists, backup), 0);
+	CHECK(with_path(Java_fw89_midp_Native_remove, backup) < 0);
+	CHECK(there(store));
+
+	/* The longest path, and one byte more. */
+	strcpy(fits, long_path(JAVA_PATH_MAX, ""));
+	strcpy(over, long_path(JAVA_PATH_MAX, "y"));
+	CHECK_INT(strlen(fits), JAVA_PATH_MAX);
+	CHECK_INT(rename_paths(store, over), -ENAMETOOLONG);
+	CHECK_INT(rename_paths(over, store), -ENAMETOOLONG);
+	CHECK_INT(rename_paths(store, fits), 0);
+	CHECK(there(fits) && !there(store));
+	CHECK_INT(stat_path(fits), 0);
+	CHECK_INT(with_path(Java_fw89_midp_Native_keyScan, fits), 7);
+	CHECK_STR(scanned, fits);
+	CHECK_INT(with_path(Java_fw89_midp_Native_open, over), -ENAMETOOLONG);
+	CHECK_INT(with_path(Java_fw89_midp_Native_remove, over), -ENAMETOOLONG);
+	CHECK_INT(with_path(Java_fw89_midp_Native_exists, over), -ENAMETOOLONG);
+	CHECK_INT(with_path(Java_fw89_midp_Native_mkdir, over), -ENAMETOOLONG);
+	CHECK_INT(with_path(Java_fw89_midp_Native_keyScan, over), -ENAMETOOLONG);
+	CHECK_INT(with_path(space_path, over), -ENAMETOOLONG);
+	CHECK_INT(stat_path(over), -ENAMETOOLONG);
+	CHECK(there(fits));
+	CHECK_INT(entries(), 1);
+
+	/* A NUL would end the name for the file system: "<fits>\0y". */
+	heap_free();
+	kni_params[1].o = string(long_path(100, "\x01y"));
+	((jchar *)kni_params[1].o->data)[kni_params[1].o->len - 2] = 0;
+	kni_params[2].i = 3;
+	CHECK_INT(Java_fw89_midp_Native_open(), -EINVAL);
+	heap_free();
+	CHECK_INT(Java_fw89_midp_Native_exists(), -EINVAL);
+	CHECK_INT(with_path(Java_fw89_midp_Native_exists, ""), -EINVAL);
+	CHECK_INT(entries(), 1);
+	CHECK_INT(with_path(Java_fw89_midp_Native_remove, fits), 0);
+}
+
+static void test_list(void) {
+	char path[128];
+	for (int i = 0; i < 300; i++) {
+		snprintf(path, sizeof(path), "%s/%d.db", dir, i);
+		close(open(path, O_CREAT | O_WRONLY, 0644));
+	}
+	heap_free();
+	kni_params[1].o = string(dir);
+	struct object *names = Java_fw89_midp_Native_list();
+	CHECK(names && names->len == 300);
+	bool seen[300] = {false};
+	for (int i = 0; names && i < names->len; i++) {
+		struct object *s = ((struct object **)names->data)[i];
+		int n = 0;
+		for (int k = 0; k < s->len && ((jchar *)s->data)[k] != '.'; k++)
+			n = n * 10 + ((jchar *)s->data)[k] - '0';
+		CHECK(n < 300 && !seen[n]);
+		seen[n % 300] = true;
+	}
+	/* The heap fills up at the array, and at a name. */
+	for (int room = 0; room < 3; room++) {
+		heap_free();
+		kni_params[1].o = string(dir);
+		heap_room = room;
+		CHECK(Java_fw89_midp_Native_list() == NULL);
+		CHECK_STR(thrown, "java/lang/OutOfMemoryError");
+	}
+	heap_free();
+	kni_params[1].o = string("/nowhere/at/all");
+	CHECK(Java_fw89_midp_Native_list() == NULL);
+	CHECK_STR(thrown, "");
+	for (int i = 0; i < 300; i++) {
+		snprintf(path, sizeof(path), "%s/%d.db", dir, i);
+		unlink(path);
+	}
+}
+
+/* --- The class path ----------------------------------------------------------------------------- */
+
+static void test_class_path(void) {
+	static const uint16_t want[] = {'/', 'J', '/', 0x422, 0xe9, 0x4e2d, 0xd83d, 0xde00, '.', 0};
+	uint16_t got[32];
+	java_path_utf16("/J/\xd0\xa2\xc3\xa9\xe4\xb8\xad\xf0\x9f\x98\x80.", got);
+	CHECK(memcmp(got, want, sizeof(want)) == 0);
+	/* Not UTF-8: every byte stays a unit, and the end is seen. */
+	static const uint16_t odd[] = {0xd0, 'a', 0xe4, 0xb8, 0};
+	java_path_utf16("\xd0" "a\xe4\xb8", got);
+	CHECK(memcmp(got, odd, sizeof(odd)) == 0);
+}
+
+/* --- The output buffer --------------------------------------------------------------------------- */
+
+static void test_output(void) {
+	static char in[3 * JAVA_OUTPUT_BYTES], out[3 * JAVA_OUTPUT_BYTES];
+	for (size_t i = 0; i < sizeof(in); i++)
+		in[i] = (char)(i * 7 + i / 256);
+	CHECK_INT(java_output_read(out, sizeof(out)), 0);
+	java_output_write(in, 10);
+	CHECK(java_output_pending());
+	CHECK_INT(java_output_read(out, 4), 4);
+	CHECK_INT(java_output_read(out + 4, sizeof(out)), 6);
+	CHECK(memcmp(in, out, 10) == 0);
+	/* More than fits, in two calls and in one: the newest bytes are kept. */
+	java_output_write(in, 4000);
+	java_output_write(in + 4000, 200);
+	CHECK_INT(java_output_read(out, 100), 100);
+	CHECK_INT(java_output_read(out + 100, sizeof(out)), JAVA_OUTPUT_BYTES - 1 - 100);
+	CHECK(memcmp(out, in + 4200 - (JAVA_OUTPUT_BYTES - 1), JAVA_OUTPUT_BYTES - 1) == 0);
+	java_output_write(in, sizeof(in));
+	CHECK_INT(java_output_read(out, sizeof(out)), JAVA_OUTPUT_BYTES - 1);
+	CHECK(memcmp(out, in + sizeof(in) - (JAVA_OUTPUT_BYTES - 1), JAVA_OUTPUT_BYTES - 1) == 0);
+	CHECK_INT(java_output_read(out, sizeof(out)), 0);
+}
+
+int main(int argc, char **argv) {
+	static const struct {
+		const char *name;
+		void (*fn)(void);
+	} tests[] = {
+	        {"draw", test_draw}, {"clear", test_clear}, {"background", test_background},
+	        {"sprite", test_sprite}, {"morph", test_morph}, {"skin", test_skin},
+	        {"inflate", test_inflate}, {"fill", test_fill}, {"paths", test_paths},
+	        {"list", test_list}, {"class_path", test_class_path}, {"output", test_output},
+	};
+	if (!mkdtemp(dir))
+		return 1;
+	for (size_t i = 0; i < sizeof(tests) / sizeof(tests[0]); i++) {
+		if (argc < 2 || strcmp(argv[1], tests[i].name) == 0)
+			tests[i].fn();
+	}
+	heap_free();
+	rmdir(dir);
+	return check_result("test_natives");
+}

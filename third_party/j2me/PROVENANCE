@@ -113,6 +113,9 @@ Local changes (patches/, applied to the copy with git apply):
                    names.patch                  names without directory allocations
            0023-CLDC-buffered-resource-       read one buffered byte without reacquiring
                    byte.patch                   the parser or copying through a temporary
+           0024-Vector-compile-indexOf-scan-  Vector.indexOf keeps its lock in the public
+                   under-caller-lock.patch      method and scans in a private one, which
+                                               the compiler can take (0013)
            0025-ARM-coalesce-explicit-gc.patch
                                                combine repeated Runtime.gc hints on ARM
                                                while the heap has room and the MIDlet

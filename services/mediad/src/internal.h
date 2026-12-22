@@ -32,10 +32,12 @@ struct mdxb_entry {
 
 struct mdxb *mdxb_new(uint32_t max_tracks);
 void mdxb_free(struct mdxb *b);
-/* 0, or -1 when out of memory or past max_tracks. */
+/* 0, or -1 when out of memory, past max_tracks or (a playlist) too long a path. */
 int mdxb_add(struct mdxb *b, const struct mdxb_entry *e);
 int mdxb_add_playlist(struct mdxb *b, const char *folder, const char *name);
 uint32_t mdxb_tracks(const struct mdxb *b);
+/* An allocation failed while adding: the builder is incomplete and mdxb_write refuses it. */
+bool mdxb_out_of_memory(const struct mdxb *b);
 struct mdxb_remap {
 	struct mdx *old;
 	const uint32_t *items;

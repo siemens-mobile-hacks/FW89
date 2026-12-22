@@ -38,7 +38,8 @@ public final class Native {
 	/* File modes. */
 	public static final int READ = 1, WRITE = 2, READ_WRITE = 3;
 	/* open() returns a handle, or -errno. The other calls return what the POSIX call would,
-	   or -errno. list() returns the names in a directory, null when it cannot be read. */
+	   or -errno. list() returns the names in a directory, null when it cannot be read. A path is
+	   at most 255 bytes of UTF-8 (midp.c, param_path): a longer one is -ENAMETOOLONG. */
 	public static native int open(String path, int mode);
 	public static native int read(int fd, byte[] b, int off, int len);
 	public static native int write(int fd, byte[] b, int off, int len);

@@ -1,10 +1,12 @@
 /* SPDX-License-Identifier: MIT */
 /* Test the sparse disk with a second FAT mount acting as the host. */
 #include <assert.h>
+#include <dirent.h>
 #include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <sys/stat.h>
 #include <sys/statfs.h>
 #include <unistd.h>
@@ -23,6 +25,26 @@ int __wrap_statfs(const char *name, struct statfs *st) {
 	st->f_bsize = 1024;
 	st->f_blocks = 45056;
 	return 0;
+}
+
+/* As sieffs: no new name over one that differs only in case, but a file can change its own. */
+int __real_rename(const char *from, const char *to);
+int __wrap_rename(const char *from, const char *to) {
+	char dir[256];
+	const char *base = strrchr(to, '/') + 1;
+	snprintf(dir, sizeof(dir), "%.*s", (int)(base - to), to);
+	struct dirent *e;
+	bool taken = false;
+	DIR *d = opendir(dir);
+	assert(d);
+	while ((e = readdir(d)))
+		taken |= !strcasecmp(e->d_name, base);
+	closedir(d);
+	if (taken && strcasecmp(from, to)) {
+		errno = EEXIST;
+		return -1;
+	}
+	return __real_rename(from, to);
 }
 
 int usb_volume_claim(const char *name, bool claim) {
@@ -91,6 +113,11 @@ int main(void) {
 	assert(mkdtemp(dir) && !chdir(dir) && !mkdir("data", 0700));
 	put("data/old.txt", "old");
 	put("data/gone", "delete me");
+	put("data/case.txt", "same");
+	put("data/change.txt", "before");
+	put("data/T\u00e4st.txt", "umlaut");
+	assert(!mkdir("data/Folder", 0700) && !mkdir("data/Folder/sub", 0700));
+	put("data/Folder/sub/track.txt", "deep");
 	put("data/invalid:name", "kept");
 	assert(!symlink("absent", "data/unresolved"));
 	struct usb_disk disk = {.label = "data"};
@@ -116,6 +143,17 @@ int main(void) {
 	assert(f_mount(&host, "", 1) == FR_OK);
 	assert(f_rename("old.txt", "renamed.txt") == FR_OK);
 	assert(f_unlink("gone") == FR_OK);
+	assert(f_rename("case.txt", "CASE.TXT") == FR_OK);
+	assert(f_rename("T\u00e4st.txt", "T\u00c4ST.txt") == FR_OK);
+	assert(f_rename("Folder/sub/track.txt", "Folder/sub/Track.txt") == FR_OK);
+	assert(f_rename("Folder/sub", "Folder/Sub") == FR_OK);
+	assert(f_rename("Folder", "FOLDER") == FR_OK);
+	assert(f_open(&f, "FOLDER/Sub/new.txt", FA_CREATE_NEW | FA_WRITE) == FR_OK);
+	assert(f_write(&f, "new", 3, &n) == FR_OK && n == 3 && f_close(&f) == FR_OK);
+	/* As an editor saves: the new contents beside the file, then in its place. */
+	assert(f_open(&f, "change.tmp", FA_CREATE_NEW | FA_WRITE) == FR_OK);
+	assert(f_write(&f, "after!", 6, &n) == FR_OK && n == 6 && f_close(&f) == FR_OK);
+	assert(f_unlink("change.txt") == FR_OK && f_rename("change.tmp", "Change.txt") == FR_OK);
 	assert(f_mkdir("Music") == FR_OK);
 	assert(f_open(&f, "Music/Track 01.txt", FA_CREATE_NEW | FA_WRITE) == FR_OK);
 	assert(f_write(&f, "content", 7, &n) == FR_OK && n == 7);
@@ -130,6 +168,14 @@ int main(void) {
 	assert(f_close(&f) == FR_OK && f_mount(NULL, "", 0) == FR_OK);
 	assert(request(&disk, 0x35, false, 0));
 	check("data/renamed.txt", "old");
+	const char *const names[] = {"data/CASE.TXT", "same", "data/T\u00c4ST.txt", "umlaut",
+	        "data/Change.txt", "after!", "data/FOLDER/Sub/Track.txt", "deep",
+	        "data/FOLDER/Sub/new.txt", "new"};
+	for (unsigned i = 0; i < 10; i += 2) {
+		check(names[i], names[i + 1]);
+		assert(!unlink(names[i]));
+	}
+	assert(!rmdir("data/FOLDER/Sub") && !rmdir("data/FOLDER"));
 	check("data/invalid:name", "kept");
 	assert(!unlink("data/invalid:name") && !unlink("data/unresolved"));
 	check("data/Music/Track 01.txt", "content");

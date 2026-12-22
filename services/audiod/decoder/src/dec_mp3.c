@@ -383,7 +383,7 @@ static long mp3_seek(void *state, uint32_t ms) {
 		at_off = din_tell(&s->in);
 	}
 	exact = scan_to(s, at_frame, at_off, from);
-	if (!exact) {
+	if (!exact && !s->in.error) {
 		uint64_t off;
 		if (s->cbr) {
 			uint64_t bytes = s->end - s->first;
@@ -403,10 +403,12 @@ static long mp3_seek(void *state, uint32_t ms) {
 		if (off > 2)
 			off -= 2; /* frame starts move by a byte with padding */
 		din_seek(&s->in, off);
-		if (!sync(s, &f, false, MP3_SYNC_SEARCH))
+		if (!sync(s, &f, false, MP3_SYNC_SEARCH) && !s->in.error)
 			din_seek(&s->in, s->end);
 		s->frame = from;
 	}
+	if (s->in.error)
+		return DEC_ERR_IO;
 #ifdef FW89_HELIX
 	if (s->helix) {
 		void *reset = MP3InitDecoder();

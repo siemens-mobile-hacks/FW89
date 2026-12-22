@@ -540,6 +540,11 @@ void ui_call_state(const struct fw89_call *c) {
 		ui_power_lit();
 	if (before == FW89_CALL_JOINING && c->state == FW89_CALL_TWO)
 		ui_toast_show(ui_tr("ui.call_join_failed"), FW89_ICON_WARNING);
+	if (before == FW89_CALL_ENDED && c->state != FW89_CALL_ENDED) {
+		/* Another call before the ended one was cleared: its time is not this one's. */
+		ui_call.connected = ui_call.frozen = false;
+		ui_call.duration_ms = 0;
+	}
 	ui_call.st = *c;
 	ui_call.waiting = false;
 	if ((c->state == FW89_CALL_ACTIVE && !active_call(before) && before != FW89_CALL_HELD &&

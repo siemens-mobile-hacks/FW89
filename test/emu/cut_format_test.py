@@ -135,8 +135,6 @@ class Keys:
 
 def settings_path(board):
     """Home > Menu > Settings > Storage > the row after Erase drives, Finish format: the last."""
-    if board == 's66':
-        return ['center'] + ['down'] * 5 + ['center'] + ['down'] * 5 + ['center', 'up', 'center']
     return full_path(board)
 
 

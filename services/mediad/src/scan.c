@@ -85,14 +85,19 @@ static uint32_t elapsed_ms(const struct timespec *t0) {
 	return (uint32_t)((t.tv_sec - t0->tv_sec) * 1000 + (t.tv_nsec - t0->tv_nsec) / 1000000);
 }
 
-/* A missing optional root is normal. An unreadable one must not replace the index. */
+/* A missing optional root is normal, and a path longer than the system takes (NuttX's
+   CONFIG_PATH_MAX) is only that entry's trouble. Another error must not replace the index. */
+static bool skippable(int err) {
+	return err == ENOENT || err == ENAMETOOLONG;
+}
+
 static int push_dir(struct scan *s) {
 	int depth = s->depth + 1;
 	if (depth >= MAX_DEPTH)
 		return 0;
 	DIR *d = opendir(s->path);
 	if (!d)
-		return errno == ENOENT ? 0 : -1;
+		return skippable(errno) ? 0 : -1;
 	s->st[depth].d = d;
 	s->st[depth].len = strlen(s->path);
 	s->st[depth].cover = COVER_TODO;
@@ -451,9 +456,16 @@ static void scan_free(struct mediad *md) {
 	md->stats.running = false;
 }
 
+/* Ends a scan without a new index: the next one still has to do what this one was asked to. */
+static int scan_failed(struct mediad *md, int err) {
+	md->reparse |= md->scan->reparse;
+	scan_free(md);
+	return err;
+}
+
 void md_scan_abort(struct mediad *md) {
 	if (md->scan)
-		scan_free(md);
+		scan_failed(md, 0);
 }
 
 static int finish(struct mediad *md) {
@@ -467,8 +479,7 @@ static int finish(struct mediad *md) {
 		remap.ids = md_alloc(md->qlen * sizeof(*remap.ids));
 	if ((md->qlen && !remap.ids) || mdxb_write(s->b, md->idx_path, md->generation + 1, &remap)) {
 		md_free(remap.ids);
-		scan_free(md);
-		return MEDIAD_EIO;
+		return scan_failed(md, MEDIAD_EIO);
 	}
 	covers = mdxb_covers(s->b, &n_covers);
 	mdt_close(&md->thumbs);
@@ -480,9 +491,11 @@ static int finish(struct mediad *md) {
 		mdt_open(&md->thumbs, md->pack_path);
 	}
 	md->stats.elapsed_ms = elapsed_ms(&s->t0);
+	bool reparse = s->reparse;
 	scan_free(md);
 
 	if (mdx_open(&now, md->idx_path) != MDX_OK) {
+		md->reparse |= reparse;
 		md_free(remap.ids);
 		return MEDIAD_EIO;
 	}
@@ -548,7 +561,7 @@ int md_scan_step(struct mediad *md, unsigned budget) {
 		s->path[len] = '/';
 		memcpy(s->path + len + 1, name, n + 1);
 		if (stat(s->path, &st) != 0) {
-			if (errno != ENOENT)
+			if (!skippable(errno))
 				goto io_error;
 			s->path[len] = '\0';
 			continue;
@@ -579,6 +592,10 @@ int md_scan_step(struct mediad *md, unsigned budget) {
 				if (mdxb_add_playlist(s->b, s->path, name) == 0)
 					md->stats.playlists++;
 			}
+			if (mdxb_out_of_memory(s->b)) {
+				printf("mediad: scan out of memory at %u tracks\n", (unsigned)mdxb_tracks(s->b));
+				return scan_failed(md, MEDIAD_ENOMEM);
+			}
 		}
 		s->path[len] = '\0';
 	}
@@ -587,7 +604,5 @@ int md_scan_step(struct mediad *md, unsigned budget) {
 
 io_error:
 	printf("mediad: scan of %s failed %d\n", s->path, -errno);
-	md->reparse |= s->reparse;
-	scan_free(md);
-	return MEDIAD_EIO;
+	return scan_failed(md, MEDIAD_EIO);
 }

@@ -260,7 +260,7 @@ public final class NokiaGraphics implements DirectGraphics {
 		if (width == 0 || height == 0)
 			return;
 		boolean alpha = transparency && format == TYPE_INT_8888_ARGB;
-		if (pixels != g.fw89Pixels()) {
+		if (pixels != g.fw89ReadPixels()) {
 			g.fw89DrawPixels(pixels, null, offset, scanlength, width, height,
 			        checkedTransform(manipulation), x, y, alpha ? 1 : 0);
 			return;
@@ -345,7 +345,7 @@ public final class NokiaGraphics implements DirectGraphics {
 		y += g.getTranslateY();
 		if (x < 0 || y < 0 || x >= g.bw || y >= g.bh)
 			throw new IllegalArgumentException("outside");
-		return g.fw89Pixels()[y * g.fw89Scan() + x];
+		return g.fw89ReadPixels()[y * g.fw89Scan() + x];
 	}
 
 	public void getPixels(int[] pixels, int offset, int scanlength, int x, int y, int width,

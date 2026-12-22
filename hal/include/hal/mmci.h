@@ -16,7 +16,7 @@
 /* Blocks per data transfer: one DMA descriptor (4095 words at most) and a 16-bit DATALENGTH. */
 #define HAL_MMCI_MAX_BLOCKS 31u
 
-/* MCLK, from PLL phase 4 (96 MHz) and MMCI_CLC RMC 4 (doc/hw/mmci.md facts 1-3). */
+/* Maximum MCLK. USB halves phase 4 while it owns CLK48M (doc/hw/usb.md). */
 #define HAL_MMCI_MCLK_HZ 24000000u
 
 enum hal_mmci_resp {
@@ -41,6 +41,10 @@ void hal_mmci_power_on(void);
  */
 void hal_mmci_power_off(bool keep_vcc);
 bool hal_mmci_powered(void);
+
+/* Switch the shared phase between USB and normal operation, between card
+ * commands. Return the actual card clock after restoring the requested rate. */
+uint32_t hal_mmci_usb_clock(bool on, uint32_t hz);
 
 /* Sets the bus clock to the highest rate not above hz; returns the rate set. */
 uint32_t hal_mmci_set_clock(uint32_t hz);

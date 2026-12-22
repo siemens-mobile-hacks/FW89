@@ -80,6 +80,14 @@ public class Alert extends Screen {
 			dismiss();
 	}
 
+	/* Without a listener a command of the MIDlet's only dismisses it (MIDP 2.0). */
+	void fireCommand(Command c) {
+		if (listener == null)
+			dismiss();
+		else
+			super.fireCommand(c);
+	}
+
 	void dismiss() {
 		Display d = display;
 		if (d != null)
@@ -93,7 +101,7 @@ public class Alert extends Screen {
 			yy += image.getHeight() + 4;
 		}
 		if (text != null)
-			g.drawString(text, 2, yy, Graphics.TOP | Graphics.LEFT);
+			yy = drawWrapped(g, text, 2, yy, getWidth() - 4, y + h - yy);
 		return yy;
 	}
 
