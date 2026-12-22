@@ -59,7 +59,8 @@ owner's dumps and starts the rest as detected-generic ([hw/sgold-generic.md](hw/
 
 Open:
 
-1. **Battery and charging** outside the S66 and S65: powerd refuses (`powerd -19`); the calibration
+1. **Battery, charging and sound** outside the S66, S65 and CX70 (emulator only,
+   [hw/sgold-s66-charging.md](hw/sgold-s66-charging.md) "CX70"): powerd refuses (`powerd -19`); the calibration
    block and EELITE base of every stock are known (sgold-board-facts.md facts 15-20), and every
    stock's charging data is the S65's (`R65_CHARGE`).
 2. **Panel variants**: the C65 straps also select codes 29 and 2F, the C72 36 and the CF75 37,

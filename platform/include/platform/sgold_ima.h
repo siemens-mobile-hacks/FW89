@@ -9,6 +9,13 @@
 int sgold_ima_write(const uint16_t packet[96]);
 int sgold_ima_stop(void);
 
+/* Since the last start: buffers the DSP asked for and found no packet (audible clicks), and the
+ * longest time between its requests (20 ms each). */
+struct sgold_ima_stats {
+	unsigned int requests, empty, longest_us;
+};
+void sgold_ima_stats(struct sgold_ima_stats *out);
+
 /* The DSP synth's output gain (Q15, 32768 = the stock's level), audiod's volume on the S66
  * speaker, which has no steps. */
 int sgold_midi_gain(uint16_t gain_q15);

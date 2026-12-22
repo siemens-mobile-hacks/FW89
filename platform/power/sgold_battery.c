@@ -5,6 +5,7 @@
 #include <stddef.h>
 #include <board.h>
 #include <hal/charge_tick.h>
+#include <hal/sgold.h>
 #include <hal/sgold_adc.h>
 #include <platform/power.h>
 
@@ -27,8 +28,8 @@ static int word(const uint8_t *p) {
 }
 
 int power_init(void) {
-	/* The S65's stock keeps the same EELITE bank at FE0000 (tools/sgold/full.py's stock map). */
-	if (!fw89_board_is(FW89_PHONE_S66) && !fw89_board_is(FW89_PHONE_S65))
+	/* The S65's and CX70's stocks keep the same EELITE bank at FE0000 (tools/sgold/full.py's stock map). */
+	if (!hal_sgold_s66_like())
 		return -ENODEV;
 	if (cal.span)
 		return 0;

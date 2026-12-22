@@ -15,7 +15,7 @@
 
 /* --- Values --------------------------------------------------------------------------------- */
 
-#define SYS_COUNT (FW89_SYS_T9_NEXT + 1)
+#define SYS_COUNT (FW89_SYS_LIGHT_THEME + 1)
 
 /* The running clock's caps (D65), fastest first. */
 #if defined(FW89_SGOLD_FULL)
@@ -285,6 +285,9 @@ enum {
 	D_WALLPAPER,
 	D_CPU,
 	D_RAM,
+#if defined(FW89_SGOLD_FULL)
+	D_THEME,
+#endif
 	D_COUNT
 };
 
@@ -314,6 +317,12 @@ static void display_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 		r->label = fw89_tr("settings.wallpaper_reset");
 		return;
 	}
+#if defined(FW89_SGOLD_FULL)
+	if (i == D_THEME) {
+		toggle(r, "settings.light_theme", st_get(FW89_SYS_LIGHT_THEME));
+		return;
+	}
+#endif
 	if (i == D_RAM) {
 		toggle(r, "settings.ram_widget", st_get(FW89_SYS_RAM_WIDGET));
 		return;
@@ -348,6 +357,14 @@ static void display_activate(fw89_screen *s, unsigned row) {
 		fw89_screen_push(fw89_screen_app(s), &backlight_def, NULL);
 	else if (row == D_WALLPAPER && fw89_wallpaper_set(NULL) == 0)
 		fw89_toast(fw89_tr("settings.wallpaper_done"), FW89_ICON_CHECK_CIRCLE);
+#if defined(FW89_SGOLD_FULL)
+	else if (row == D_THEME) {
+		/* The change builds this screen again, from vals. */
+		int32_t light = !st_get(FW89_SYS_LIGHT_THEME);
+		vals[FW89_SYS_LIGHT_THEME] = light;
+		st_set(FW89_SYS_LIGHT_THEME, light);
+	}
+#endif
 	else if (row == D_CPU || row == D_RAM) {
 		int id = row == D_CPU ? FW89_SYS_CPU_WIDGET : FW89_SYS_RAM_WIDGET;
 		st_set(id, !st_get(id));

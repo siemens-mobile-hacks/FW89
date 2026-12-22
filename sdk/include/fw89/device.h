@@ -29,6 +29,9 @@ void fw89_device_info(struct fw89_device *out);
 void fw89_device_imei_source(char *buf, size_t len);
 
 /* True if the phone has a memory card slot, even when no card is inserted. */
+/* Core apps only, on phones whose SIM is read without telephony (the CX70): 1 with the operator
+   name, 0 no card, -1 not read or another phone. */
+int fw89_sim_name(char *buf, size_t len);
 bool fw89_has_card_slot(void);
 
 /* 0.45: the system log's newest lines as text (the RAM ring behind dmesg.log, also while /data is

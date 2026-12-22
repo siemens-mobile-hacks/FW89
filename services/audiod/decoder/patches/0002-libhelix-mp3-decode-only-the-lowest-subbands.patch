@@ -1,0 +1,114 @@
+Subject: [PATCH] libhelix-mp3: decode only the lowest subbands
+
+MP3SetMaxBands() drops the coefficients an output of a lower rate can't carry before they are
+dequantized and transformed: SGOLD's speaker path is 16 kHz mono, so of a 44.1 kHz stream it takes
+12 of the 32 subbands. With MP3SetDownmix() one synthesis is left of two. MP3CopyDecoder() lets a
+caller move a decoder to faster memory.
+---
+SPDX-License-Identifier: RPSL-1.0
+FW89 patch for codec-helix, applied by services/audiod/decoder/CMakeLists.txt to a build copy;
+the submodule stays at upstream. Drop it once upstream has it.
+
+--- a/src/libhelix-mp3/buffers.c
++++ b/src/libhelix-mp3/buffers.c
+@@ -171,3 +171,31 @@
+ 
+ 	SAFE_FREE(mp3DecInfo);
+ }
++
++/* for a caller whose allocator has faster memory to offer later: the copy goes on where the decoder is, which stays
++ * valid and is freed as any other */
++HMP3Decoder MP3CopyDecoder(HMP3Decoder hMP3Decoder)
++{
++	const MP3DecInfo *from = (const MP3DecInfo *)hMP3Decoder;
++	MP3DecInfo *to = from ? AllocateBuffers() : 0, ptr;
++
++	if (!to)
++		return 0;
++	memcpy(to->FrameHeaderPS, from->FrameHeaderPS, sizeof(FrameHeader));
++	memcpy(to->SideInfoPS, from->SideInfoPS, sizeof(SideInfo));
++	memcpy(to->ScaleFactorInfoPS, from->ScaleFactorInfoPS, sizeof(ScaleFactorInfo));
++	memcpy(to->HuffmanInfoPS, from->HuffmanInfoPS, sizeof(HuffmanInfo));
++	memcpy(to->DequantInfoPS, from->DequantInfoPS, sizeof(DequantInfo));
++	memcpy(to->IMDCTInfoPS, from->IMDCTInfoPS, sizeof(IMDCTInfo));
++	memcpy(to->SubbandInfoPS, from->SubbandInfoPS, sizeof(SubbandInfo));
++	ptr = *to;
++	*to = *from;
++	to->FrameHeaderPS = ptr.FrameHeaderPS;
++	to->SideInfoPS = ptr.SideInfoPS;
++	to->ScaleFactorInfoPS = ptr.ScaleFactorInfoPS;
++	to->HuffmanInfoPS = ptr.HuffmanInfoPS;
++	to->DequantInfoPS = ptr.DequantInfoPS;
++	to->IMDCTInfoPS = ptr.IMDCTInfoPS;
++	to->SubbandInfoPS = ptr.SubbandInfoPS;
++	return (HMP3Decoder)to;
++}
+--- a/src/libhelix-mp3/mp3common.h
++++ b/src/libhelix-mp3/mp3common.h
+@@ -82,6 +82,7 @@
+ 	int bitrate;
+ 	int nChans;
+ 	int downmix;			/* decode stereo into mono (output channels = 1) */
++	int maxBands;			/* subbands to synthesise, the rest silent (0 = all) */
+ 	int samprate;
+ 	int nGrans;				/* granules per frame */
+ 	int nGranSamps;			/* samples per granule */
+--- a/src/libhelix-mp3/mp3dec.c
++++ b/src/libhelix-mp3/mp3dec.c
+@@ -190,6 +190,29 @@
+ 		mp3DecInfo->downmix = downmix;
+ }
+ 
++/* for an output that carries less than the stream (a 16 kHz speaker): the subbands above are not dequantized or
++ * transformed. Kept until MP3FreeDecoder(). */
++void MP3SetMaxBands(HMP3Decoder hMP3Decoder, int bands)
++{
++	MP3DecInfo *mp3DecInfo = (MP3DecInfo *)hMP3Decoder;
++
++	if (mp3DecInfo)
++		mp3DecInfo->maxBands = bands > 0 && bands < NBANDS ? bands : 0;
++}
++
++/* drops the coefficients above maxBands. Short blocks are cut only once reordered (all = 1, after Dequantize()). */
++static void LimitBands(MP3DecInfo *mp3DecInfo, int gr, int ch, int all)
++{
++	HuffmanInfo *hi = (HuffmanInfo *)(mp3DecInfo->HuffmanInfoPS);
++	SideInfo *si = (SideInfo *)(mp3DecInfo->SideInfoPS);
++	int bound = mp3DecInfo->maxBands * 18;
++
++	if (!bound || hi->nonZeroBound[ch] <= bound || (!all && si->sis[gr][ch].blockType == 2))
++		return;
++	memset(hi->huffDecBuf[ch] + bound, 0, (hi->nonZeroBound[ch] - bound) * sizeof(int));
++	hi->nonZeroBound[ch] = bound;
++}
++
+ /**************************************************************************************
+  * Function:    MP3GetLastFrameInfo
+  *
+@@ -504,6 +527,7 @@
+ 
+ 			mainPtr += offset;
+ 			mainBits -= (8*offset - prevBitOffset + bitOffset);
++			LimitBands(mp3DecInfo, gr, ch, 0);
+ 		}
+ 		
+ 		#ifdef PROFILE
+@@ -536,6 +560,7 @@
+ 		/* alias reduction, inverse MDCT, overlap-add, frequency inversion */
+ 		for (ch = 0; ch < mp3DecInfo->nChans; ch++)
+ 		{
++			LimitBands(mp3DecInfo, gr, ch, 1);
+ 		#ifdef PROFILE
+ 			time = systime_get();
+ 		#endif
+--- a/src/libhelix-mp3/mp3dec.h
++++ b/src/libhelix-mp3/mp3dec.h
+@@ -130,6 +130,8 @@
+ 
+ void MP3GetLastFrameInfo(HMP3Decoder hMP3Decoder, MP3FrameInfo *mp3FrameInfo);
+ void MP3SetDownmix(HMP3Decoder hMP3Decoder, int downmix);
++HMP3Decoder MP3CopyDecoder(HMP3Decoder hMP3Decoder);	/* the same state in newly allocated memory, or 0 */
++void MP3SetMaxBands(HMP3Decoder hMP3Decoder, int bands);	/* the lowest bands of 32 only, 0: all */
+ int MP3GetNextFrameInfo(HMP3Decoder hMP3Decoder, MP3FrameInfo *mp3FrameInfo, unsigned char *buf);
+ int MP3FindSyncWord(unsigned char *buf, int nBytes);
+ 

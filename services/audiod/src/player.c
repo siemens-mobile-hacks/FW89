@@ -59,6 +59,7 @@ struct track {
 	struct audiod_resampler rs;
 	unsigned int out_rate;
 	bool direct; /* the decoder sends granules to the job queue (doc/mp3-dsp.md) */
+	bool mono;   /* the decoder mixes to mono for a mono output (dec_set_mono()) */
 	uint32_t id;
 	char path[AUDIOD_PATH_MAX];
 };
@@ -583,6 +584,15 @@ static void play_info_of(const struct track *t, struct play_info *pi) {
 	pi->direct = t->direct;
 }
 
+/* A mono output gets one channel, mixed by the decoder (t->mono) or before the resampler. */
+static int init_resampler(struct player *p, struct track *t) {
+	const struct dec_info *in = &t->info;
+
+	if (p->cfg.out->mono)
+		return audiod_resampler_init_mono(&t->rs, in->sample_rate, t->out_rate, t->mono);
+	return audiod_resampler_init(&t->rs, in->sample_rate, in->channels, t->out_rate);
+}
+
 /* Opens path into t (cache slot `slot`); seeks to start_ms. Returns the position reached in
  * *pos_ms. Without the lock. */
 /* A file, or a feed (path names it for the status) whose stream starts at start_ms. */
@@ -640,8 +650,8 @@ static int track_open(struct player *p, struct track *t, unsigned int slot, cons
 		t->direct = true;
 		t->out_rate = t->info.sample_rate;
 	}
-	unsigned int channels = p->cfg.out->mono && t->info.channels == 2 ? 1 : t->info.channels;
-	err = audiod_resampler_init(&t->rs, t->info.sample_rate, channels, t->out_rate);
+	t->mono = p->cfg.out->mono && !t->direct && dec_set_mono(t->dec, t->out_rate) == DEC_OK;
+	err = init_resampler(p, t);
 	if (err) {
 		track_close(p, t);
 		return err;
@@ -749,7 +759,7 @@ static void *decode_main(void *arg) {
 		bool direct = room <= p->ring_frames - at;
 		int16_t *dst = direct ? p->ring + 2 * at : p->rsout;
 		/* Native mono upmixes backwards in place. */
-		int16_t *pcm = t->rs.st ? p->pcm : dst;
+		int16_t *pcm = t->rs.st || t->rs.fast ? p->pcm : dst;
 		p->dec_busy = true;
 		/* The initial prefill has no deadline. Once output starts, restore
 		 * half a ring of PCM before spending time on more DSP round trips. */
@@ -776,7 +786,7 @@ static void *decode_main(void *arg) {
 		if (n > 0 && t->direct) {
 			out = (size_t)n; /* the granules went to the job queue */
 		} else if (n > 0) {
-			if (t->rs.channels == 1 && t->info.channels == 2) {
+			if (t->rs.channels == 1 && t->info.channels == 2 && !t->mono) {
 				for (long i = 0; i < n; ++i)
 					pcm[i] = (pcm[2 * i] + pcm[2 * i + 1]) / 2;
 			}
@@ -835,11 +845,10 @@ static int arm_path(struct player *p, struct track *t) {
 	t->direct = false;
 	audiod_resampler_free(&t->rs);
 	t->out_rate = output_rate(p, t->info.sample_rate);
-	unsigned int channels = p->cfg.out->mono && t->info.channels == 2 ? 1 : t->info.channels;
 
 	p->pi.out_rate = t->out_rate;
 	p->pi.direct = false;
-	return audiod_resampler_init(&t->rs, t->info.sample_rate, channels, t->out_rate);
+	return init_resampler(p, t);
 }
 
 /* The current track can't go on: an output error, and it pauses. */

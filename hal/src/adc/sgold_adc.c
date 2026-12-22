@@ -8,6 +8,7 @@
 #include <pmb887x.h>
 #include <hal/adc.h>
 #include <hal/os.h>
+#include <hal/sgold.h>
 #include <hal/sgold_adc.h>
 #include <hal/stm.h>
 
@@ -16,7 +17,7 @@
 #define TEMPERATURE_INV 0x4058u
 
 static bool supported(void) {
-	return fw89_board_is(FW89_PHONE_S66) || fw89_board_is(FW89_PHONE_S65);
+	return hal_sgold_s66_like();
 }
 
 static int convert(uint32_t ctrl, uint16_t *code) {

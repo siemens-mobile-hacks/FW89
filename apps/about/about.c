@@ -319,6 +319,15 @@ static void about_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 			snprintf(b, n, "%.2s.%.2s.%.4s · %s", d.built + 8, d.built + 5, d.built, d.commit);
 			break;
 		case A_NUMBER:
+			switch (fw89_sim_name(b, n)) {
+				case 1:
+					r->label = "SIM";
+					return;
+				case 0:
+					r->label = "SIM";
+					snprintf(b, n, "%s", fw89_tr("settings.no_sim"));
+					return;
+			}
 			fw89_status_get(&st);
 			snprintf(b, n, "%s", st.msisdn[0] ? st.msisdn : fw89_tr("settings.unknown"));
 			break;

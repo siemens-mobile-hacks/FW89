@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * SGOLD powerd: the battery monitor (S66 and S65, sgold_battery.c), charging on the boards that
+ * SGOLD powerd: the battery monitor (S66, S65 and CX70, sgold_battery.c), charging on the boards that
  * charge (sgold_charge.c) and the backlight's timeout (core.h's policy). No alerts or automatic
  * shutdown yet. The UI's first activity, after its first frame, lights the screen; keys keep it
  * lit; the timeout dims and fades it, then turns it off, at the brightness setting's PWM
@@ -61,12 +61,17 @@ static int sample(struct powerd_battery *out, uint32_t now) {
 	int volt = s66_percent(mv);
 	if (!out->charging || plug_pct < 0)
 		plug_pct = out->charging ? s66_percent(mv - DISPLAY_LIFT_MV) : volt;
-	int gauge = out->charging ? plug_pct : volt;
 	struct display_in in = {.supplied = out->charging,
-	        .gauge_pct = gauge,
 	        .l_pct = low ? s66_percent(mv - DISPLAY_LIFT_MV) : -1,
 	        .volt_pct = volt};
 	sgold_charge_display(&in);
+	/* A steady current (USB power) lifts the voltage by a known amount, unlike the pulses: the
+	   level follows it up, so one taken from a loaded battery at the plug isn't held for hours. */
+	if (out->charging && in.state == POWERD_CHARGE_ACTIVE && in.path == POWERD_PATH_STEPPED &&
+	        in.l_pct > plug_pct)
+		plug_pct = in.l_pct;
+	int gauge = out->charging ? plug_pct : volt;
+	in.gauge_pct = gauge;
 	out->capacity = (uint8_t)gauge;
 	out->percent = (uint8_t)shown_update(&disp, &in, now);
 	return 0;

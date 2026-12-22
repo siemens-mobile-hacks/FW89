@@ -239,7 +239,7 @@ def verify_governor(log, trace, cap):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--name', required=True)
-    parser.add_argument('--board', choices=['s66', 's65'], required=True)
+    parser.add_argument('--board', choices=['s66', 's65', 'cx70'], required=True)
     parser.add_argument('--base', type=Path, help='fullflash (default: $FW89_FULLFLASH_<BOARD>)')
     parser.add_argument('--no-build', action='store_true')
     parser.add_argument('--ram', action='store_true')

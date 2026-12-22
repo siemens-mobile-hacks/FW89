@@ -357,3 +357,11 @@ on the earlier versions) and the mailbox command code at A13422C6 (A13405F6). Th
 `0140 507D … 4035 3E80` (A13423E0–A13423F0) and the speaker route 5B/5C = 72, 5A = 03,
 59 = 30, 52 = 72, 4F = 03, 42 = 02, 50 = 87, and 50 = B9 to switch it off: the S66's sequence,
 with a different gain in register 50 (S66 media playback: 83).
+
+### CX70
+
+The CX70v56 stock (lg3 dump, `--device siemens-cx70`, 2026-12-22) drives the same route at its
+start-up sound: 5B/5C = 72, 5A = 03, 59 = 30, 52 = 72, 4F = 03, 42 = 02, 50 = 8B at 3.979 s, and
+50 = B9, 42 = 00, 52 = 00, 4F = 00 to switch it off. A key press clicks as on the S66 (44 = 79,
+46 = 67, 42 = 08, 44 = 62). Its route tables are not the S66's bytes; FW89 plays it with the S66's.
+WAV, MP3 and MIDI play in the emulator with the S66's spectrum; not heard on hardware.

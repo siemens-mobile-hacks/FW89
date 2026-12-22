@@ -12,4 +12,8 @@ struct helix_stats {
 	unsigned frames, errors;
 };
 struct helix_stats helix_stats_read(void);
+/* Whether a Helix allocation is in fast memory (SGOLD's SRAM; elsewhere all count as fast), and
+ * whether that memory is free for a decoder. */
+bool helix_is_fast(const void *ptr);
+bool helix_fast_free(void);
 void helix_frame(bool ok);

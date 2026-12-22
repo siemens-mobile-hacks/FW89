@@ -131,6 +131,13 @@ int main(void) {
 	assert(power_battery_read(&bat) == -ERANGE);
 	failure = -ETIMEDOUT;
 	assert(power_battery_read(&bat) == -ETIMEDOUT);
+	/* The phones that share the S66's calibration block and bank. */
+	board.phone = FW89_PHONE_S65;
+	assert(power_init() == 0);
+	board.phone = FW89_PHONE_CX70;
+	assert(power_init() == 0);
+	board.phone = FW89_PHONE_CX65;
+	assert(power_init() == -ENODEV);
 	board.phone = FW89_PHONE_S75;
 	assert(power_init() == -ENODEV);
 	return 0;

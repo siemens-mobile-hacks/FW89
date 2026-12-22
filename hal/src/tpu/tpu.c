@@ -52,6 +52,10 @@ void hal_tpu_init(uint32_t ticks) {
 	TPU_SRC(0) = MOD_SRC_CLRR | MOD_SRC_SRE;
 }
 
+void hal_tpu_strobe_low(void) {
+	TPU_RFCON1 = TPU_RFCON1_STBSEL_ACTIVE_LOW;
+}
+
 void hal_tpu_start(void) {
 	TPU_PARAM = TPU_PARAM_TINI | TPU_PARAM_FDIS;
 }
@@ -61,6 +65,32 @@ void hal_tpu_stop(void) {
 	TPU_SRC(0) = MOD_SRC_CLRR;
 }
 
+/*
+ * SGOLD: no transmission leaves the phone unless the image was built for the emulator
+ * (FW89_SGOLD_TX, tools/fw89.py; the phone's installer refuses such an image). Everything a burst
+ * needs goes through this file, so this is the one place to stop it: the transmitter's and the
+ * modulator's strobes, the power ramp, the antenna switch and the synthesiser's transmit channel.
+ */
+#if defined(FW89_SGOLD_FULL) && !defined(FW89_SGOLD_TX)
+#define TX_LOCKED 1
+#else
+#define TX_LOCKED 0
+#endif
+
+#ifdef FW89_SGOLD_TX
+const char hal_tpu_tx_mark[] __attribute__((used)) = "FW89-SGOLD-TX-UNLOCKED";
+#endif
+
+static uint32_t tx_filter(uint16_t op, uint32_t trig) {
+	unsigned int dec = trig >> 6 & 0x1Fu, slot = trig & 0x3Fu;
+
+	if (!TX_LOCKED)
+		return trig;
+	if (dec == HAL_TPU_TXON || dec == HAL_TPU_CODON || slot == 0x30u || slot == 0x31u)
+		return 0;
+	return op == HAL_TPU_SET ? trig & ~(HAL_TPU_TOUT(2) | HAL_TPU_TOUT(3)) : trig;
+}
+
 void hal_tpu_publish(unsigned int bank, const struct hal_tpu_event *events, size_t n,
         uint32_t groups) {
 	unsigned int first = bank ? HAL_TPU_BANK1_FIRST : 0;
@@ -68,7 +98,7 @@ void hal_tpu_publish(unsigned int bank, const struct hal_tpu_event *events, size
 	if (bank >= HAL_TPU_BANKS || n > HAL_TPU_MAX_EVENTS)
 		return;
 	for (size_t i = 0; i < n; i++) {
-		uint32_t trig = events[i].triggers;
+		uint32_t trig = tx_filter(events[i].op, events[i].triggers);
 		unsigned int slot = trig & 0x3Fu;
 		/* Triggers 8..27 of bank 1 are slots 20..39 (fact 7). */
 		if (bank && slot >= 8u && slot < 8u + HAL_TPU_RF_SLOTS)
@@ -91,6 +121,9 @@ void hal_tpu_slot(unsigned int bank, unsigned int slot, uint32_t telegram, unsig
 
 	if (bank >= HAL_TPU_BANKS || slot >= HAL_TPU_RF_SLOTS || bytes < 1 || bytes > 3)
 		return;
+	/* R1 of the HD15515x without RECEIVE: a transmit channel. */
+	if (TX_LOCKED && bytes == 3 && (telegram & 7u) == 1u && telegram > 1u && !(telegram >> 19 & 1u))
+		telegram = 1u;
 	/* Control: bits 5:4 = bytes - 1, strobe 0, bit 9 MSB first (fact 7). */
 	TPU_RAM(w) = 0x0300u | (bytes - 1u) << 4;
 	for (unsigned int i = 0; i < 3; i++)
@@ -106,8 +139,8 @@ void hal_tpu_ramp(const uint16_t up[HAL_TPU_RAMP_STEPS], const uint16_t down[HAL
 	TPU_RAM(RAMP_RAM) = 0;
 	TPU_RAM(RAMP_RAM + RAMP_RUN) = 0;
 	for (unsigned int i = 0; i < HAL_TPU_RAMP_STEPS; i++) {
-		TPU_RAM(RAMP_RAM + 1 + i) = up[i];
-		TPU_RAM(RAMP_RAM + RAMP_RUN + 1 + i) = down[i];
+		TPU_RAM(RAMP_RAM + 1 + i) = TX_LOCKED ? 0 : up[i];
+		TPU_RAM(RAMP_RAM + RAMP_RUN + 1 + i) = TX_LOCKED ? 0 : down[i];
 	}
 	TPU_RAM(RAMP_RAM + 1 + HAL_TPU_RAMP_STEPS) = 0;
 	TPU_RAM(RAMP_RAM + RAMP_RUN + 1 + HAL_TPU_RAMP_STEPS) = 0;

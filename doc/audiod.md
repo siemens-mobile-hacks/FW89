@@ -488,3 +488,22 @@ interpolation phases.
 - [emu-gaps/2026-12-06-ac-tx-reads-low-under-usart.md](emu-gaps/README.md#fixed-upstream):
   the accessory lines that follow AC_TX read 0. The EL71's stereo headset is still recognised;
   the S75's is not (its code reads like a charger's).
+
+## SGOLD's speaker
+
+The S66 family's speaker path is 16 kHz mono and the ARM decodes everything. On the owner's CX70
+(2026-12-22) an 18.3 s MP3 (44.1 kHz stereo, 96 kbit/s) took 34.5 s to play. Counted with qemu-arm
+and its cache plugin (16 KiB I, 8 KiB D) over 10 s of a 128 kbit/s MP3:
+
+| Chain | Instructions |
+|---|---|
+| pvmp3, mix, SpeexDSP quality 4 | 547 M |
+| the same without the resampler | 144 M |
+| Helix, mono and 12 subbands (`dec_set_mono()`), `audiod_resampler_init_mono()` | 125 M, output writes included |
+
+SpeexDSP interpolates between filter phases for 441:160, four products a tap. The mono resampler
+has a table with every phase: 16 taps when the decoder has already dropped what 16 kHz can't
+carry, else 80 at 44.1 kHz (-0.5 dB at 7 kHz, below -57 dB from 9 kHz). The new chain's output
+correlates 0.998 with the old one's. On the owner's CX70 it still crackled: the decoder overloaded
+for 2 to 5 s after each start. Helix's MP3 state (24 KB) therefore moved to the internal SRAM
+(src/helix.c); not yet heard on hardware. The log line at each stop counts empty buffers.

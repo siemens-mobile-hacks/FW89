@@ -37,10 +37,20 @@ struct audiod_resampler {
 	unsigned int in_rate, out_rate, channels;
 	int16_t *tmp; /* mono resampler output before upmixing */
 	size_t tmp_frames;
+	struct audiod_mono_rs *fast; /* instead of st (audiod_resampler_init_mono()) */
 };
 
 int audiod_resampler_init(struct audiod_resampler *r, unsigned int in_rate, unsigned int channels,
         unsigned int out_rate);
+/*
+ * For a mono output below the source rate (SGOLD's 16 kHz speaker): a polyphase table with one
+ * phase per output position, where SpeexDSP interpolates between phases at four times the work
+ * (doc/audiod.md "SGOLD's speaker"). limited: the source has nothing above out_rate / 2
+ * (dec_set_mono()), so the filter only has to reject images and is short. Other rate pairs get
+ * audiod_resampler_init()'s.
+ */
+int audiod_resampler_init_mono(
+        struct audiod_resampler *r, unsigned int in_rate, unsigned int out_rate, bool limited);
 /* Each channel has 63 history samples before count new inputs. Process
  * whole groups of phases outputs with 64 taps per phase and return the
  * number of input samples consumed. The ARM handles any remainder. */
