@@ -31,7 +31,8 @@ def boot(name, flash):
     def key(code):
         offset = len(con.text())
         monitor(name, f'sendkey {code} 100')
-        wait(con, r'sgold: \w+ release', offset)
+        # The last key switches the phone off, perhaps before its release is logged.
+        wait(con, r'sgold: \w+ release|power: off', offset)
         time.sleep(.2)
 
     try:
@@ -81,8 +82,8 @@ def via_settings(name, flash):
                 break
             require(not end.expired(), f'Home not ready, see {home}')
             time.sleep(.3)
-        for code in (['kp_enter'] + ['down'] * 5 + ['kp_enter'] + ['down'] * 5 +
-                     ['kp_enter'] + ['down'] * 2 + ['kp_enter']):
+        # Menu, # Settings (the last item), 6 Storage, Up to its last row (erase_drives_test.py).
+        for code in ('kp_enter', 'kp_divide', '6', 'up', 'kp_enter'):
             key(code)
         wait(con, PROMPT + 'replace')
         confirm(con, key)

@@ -10,6 +10,10 @@
  * the top of its stack, which restores the task's TLS block (an overflow may have reached it,
  * at the bottom of the stack), writes the reason to the program's stderr and exits. Everything
  * else goes on to NuttX's handlers as before.
+ *
+ * exit() runs the program's handlers and flushes its streams, on data the program may have damaged,
+ * and its other threads run on meanwhile: a fault after the first resumes in program_end_path(),
+ * which only leaves. A fault there goes to NuttX's handlers too.
  */
 #include <nuttx/config.h>
 
@@ -54,6 +58,10 @@ struct prog {
 	int (*entry)(int argc, char **argv);
 	uint8_t tls[sizeof(struct tls_info_s)];
 	bool started, stopping, faulted, overflowed;
+	bool reaped;    /* waitpid() gave the status; the task may still be closing its files */
+	int status;     /* its exit status, from the first fault or stop on, or once reaped */
+	pid_t exiting;  /* the thread in program_exit_path() */
+	pid_t ending;   /* the last one sent to program_end_path() */
 	clock_t stop_at;
 	int why;
 	uint32_t fault_pc, fault_addr;
@@ -69,7 +77,7 @@ uint32_t g_program_resume[4];
 
 static struct prog *by_group(struct task_group_s *group) {
 	for (unsigned i = 0; i < PROGRAM_MAX; i++)
-		if (g_progs[i].pid && g_progs[i].group == group)
+		if (group && g_progs[i].pid && g_progs[i].group == group)
 			return &g_progs[i];
 	return NULL;
 }
@@ -99,7 +107,7 @@ static void program_exit_path(int why) {
 		memcpy(tls_get_info(), p->tls, sizeof(p->tls));
 	if (p && why != WHY_STOP) {
 		const char *what = why == WHY_UNDEF ? "illegal instruction" : "segmentation fault";
-		status = 128 + (why == WHY_UNDEF ? SIGILL : SIGSEGV);
+		status = p->status;
 		if (p->fault_guard)
 			n = snprintf(line, sizeof(line), "%s: stack overflow (pc %08lx)\n", p->name,
 			        (unsigned long)p->fault_pc);
@@ -116,6 +124,31 @@ static void program_exit_path(int why) {
 	exit(status);
 }
 
+/* After a second fault: no handler, no flush, nothing of the program's memory. A thread other than
+ * the exiting one waits for that one's _exit() to end it, as it may hold a lock of the core now;
+ * only if it doesn't get there does this one end the program. */
+static void program_end_path(int why) {
+	struct prog *p = by_group(nxsched_self()->group);
+	pid_t self = nxsched_self()->pid;
+	(void)why;
+	if (p && self == p->pid)
+		memcpy(tls_get_info(), p->tls, sizeof(p->tls));
+	if (p && self != p->exiting)
+		nxsched_usleep(STOP_GRACE * 1000);
+	_exit(p ? p->status : 128 + SIGSEGV);
+}
+
+static int fault_status(uint32_t why) {
+	return 128 + (why == WHY_UNDEF ? SIGILL : SIGSEGV);
+}
+
+static void resume(struct tcb_s *tcb, void (*path)(int why), uint32_t spsr, uint32_t why) {
+	g_program_resume[0] = (uint32_t)(uintptr_t)path;
+	g_program_resume[1] = stack_top(tcb);
+	g_program_resume[2] = PSR_MODE_SYS | (spsr & PSR_F_BIT);
+	g_program_resume[3] = why;
+}
+
 uint32_t pmb887x_program_fault(uint32_t spsr, uint32_t pc, uint32_t why) {
 	if ((spsr & PSR_MODE_MASK) != PSR_MODE_SYS || (spsr & PSR_I_BIT))
 		return 0;
@@ -123,24 +156,30 @@ uint32_t pmb887x_program_fault(uint32_t spsr, uint32_t pc, uint32_t why) {
 	if (!tcb || tcb->lockcount || !tcb->group)
 		return 0;
 	struct prog *p = by_group(tcb->group);
-	if (!p || !p->started || p->faulted)
+	if (!p || !p->started)
 		return 0;
+	if (p->faulted) {
+		if (p->ending == tcb->pid || (tcb->flags & TCB_FLAG_EXIT_PROCESSING))
+			return 0;
+		p->ending = tcb->pid;
+		resume(tcb, program_end_path, spsr, why);
+		return 1;
+	}
 	uint32_t far = 0;
 	if (why == WHY_DATA)
 		__asm__ volatile("mrc p15, 0, %0, c6, c0, 0" : "=r"(far));
 	else if (why == WHY_PREFETCH)
 		far = pc;
 	p->faulted = true;
+	p->exiting = tcb->pid;
+	p->status = fault_status(why);
 	p->why = (int)why;
 	p->fault_pc = pc;
 	p->fault_addr = far;
 	p->fault_guard = memprot_is_guard((const void *)(uintptr_t)far) ||
 	                 (why == WHY_DATA && (uintptr_t)far >= (uintptr_t)p->mem &&
 	                         (uintptr_t)far < (uintptr_t)p->mem + GUARD);
-	g_program_resume[0] = (uint32_t)(uintptr_t)program_exit_path;
-	g_program_resume[1] = stack_top(tcb);
-	g_program_resume[2] = PSR_MODE_SYS | (spsr & PSR_F_BIT);
-	g_program_resume[3] = why;
+	resume(tcb, program_exit_path, spsr, why);
 	return 1;
 }
 
@@ -266,6 +305,8 @@ static void try_stop(struct prog *p) {
 			}
 			redirect(tcb, p->overflowed ? WHY_DATA : WHY_STOP);
 			p->faulted = true;
+			p->exiting = p->pid;
+			p->status = p->overflowed ? fault_status(WHY_DATA) : 128 + SIGINT;
 			if (tcb->task_state != TSTATE_TASK_READYTORUN)
 				kill(p->pid, SIGINT); /* out of its wait, into the exit path */
 		}
@@ -277,7 +318,7 @@ int program_stop(int pid) {
 	struct prog *p = by_pid(pid);
 	if (!p)
 		return -ESRCH;
-	if (!p->stopping) {
+	if (!p->stopping && !p->reaped) {
 		p->stopping = true;
 		p->stop_at = clock_systime_ticks();
 		kill(pid, SIGINT);
@@ -285,22 +326,42 @@ int program_stop(int pid) {
 	return 0;
 }
 
+/* Whether the task still exists. NuttX tells the parent of an exit before the task closes the files
+ * still open, which can wait for the card; its TCB leaves the pid table after that, with interrupts
+ * off until the switch away from its stack. */
+static bool on_stack(struct prog *p) {
+	sched_lock();
+	struct tcb_s *tcb = nxsched_get_tcb(p->pid);
+	bool on = tcb && tcb->stack_alloc_ptr == p->mem + GUARD;
+	/* The group goes before the TCB, and another task's can take its place. */
+	if (on && !tcb->group)
+		p->group = NULL;
+	sched_unlock();
+	return on;
+}
+
 int program_poll(int pid, int *status) {
 	struct prog *p = by_pid(pid);
 	if (!p)
 		return -ESRCH;
-	int st = 0;
-	int ret = waitpid(pid, &st, WNOHANG);
-	if (ret == 0) {
-		if (p->overflowed && !p->faulted)
-			p->stopping = true;
-		if (p->stopping)
-			try_stop(p);
-		return 0;
+	if (!p->reaped) {
+		int st = 0;
+		int ret = waitpid(pid, &st, WNOHANG);
+		if (ret == 0) {
+			if (p->overflowed && !p->faulted)
+				p->stopping = true;
+			if (p->stopping)
+				try_stop(p);
+			return 0;
+		}
+		if (ret < 0 && errno != ECHILD)
+			return -errno;
+		p->status = ret > 0 && WIFEXITED(st) ? WEXITSTATUS(st) : 128 + SIGKILL;
+		p->reaped = true;
 	}
-	if (ret < 0 && errno != ECHILD)
-		return -errno;
-	*status = ret > 0 && WIFEXITED(st) ? WEXITSTATUS(st) : 128 + SIGKILL;
+	if (on_stack(p))
+		return 0;
+	*status = p->status;
 	memprot_set(p->mem, GUARD, MEMPROT_RW);
 	free(p->mem);
 	memset(p, 0, sizeof(*p));

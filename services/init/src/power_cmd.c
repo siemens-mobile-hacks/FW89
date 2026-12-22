@@ -45,11 +45,14 @@
  *   powerd: load <text of /proc/cpuload>
  *   powerd: charge-log <line>   (each line of both files), then powerd: charge-log <lines>
  */
+#include <assert.h>
 #include <errno.h>
+#include <sched.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <syslog.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -218,7 +221,21 @@ int time_cmd(int argc, char *argv[]) {
 
 /* /data/fw89var/logs (D101, D113): "logs flush" writes the ring to dmesg.log now ("logs: flush
    <ret>"); "logs crash" stores to an unmapped address, a data abort: the panic, the crash report
-   and the restart (debug images only). */
+   and the stop; "logs assert" fails an assertion in a task of its own while the log is held with
+   more than a batch pending, so that only the report itself wakes the writer, and ends the hold
+   with "logs: assert <ret>" (debug images only). */
+#ifdef FW89_DEBUG
+static int asserting(int argc, char *argv[]) {
+	(void)argc;
+	(void)argv;
+	for (int i = 0; i < 80; i++)
+		syslog(LOG_INFO, "logs: line %d before the assertion, to fill a batch of 4 KiB\n", i);
+	usleep(1000000);
+	assert(!"logs assert");
+	return 0;
+}
+#endif
+
 int logs_cmd(int argc, char *argv[]) {
 	const char *what = argc >= 2 ? argv[1] : "";
 
@@ -234,8 +251,18 @@ int logs_cmd(int argc, char *argv[]) {
 		*(volatile uint32_t *)0x30000000u = 0xDEAD;
 		return 0;
 	}
+	if (!strcmp(what, "assert")) {
+		platform_log_quiet(true);
+		int pid = task_create("asserting", 100, 4096, asserting, NULL);
+		int ret = pid < 0 ? -errno : 0;
+		for (int i = 0; i < 30; i++)
+			usleep(100000); /* the task's SIGCHLD ends one of them early */
+		platform_log_quiet(false);
+		printf("logs: assert %d\n", ret);
+		return 0;
+	}
 #endif
-	printf("logs: usage: logs flush|crash\n");
+	printf("logs: usage: logs flush|crash|assert\n");
 	return -EINVAL;
 }
 

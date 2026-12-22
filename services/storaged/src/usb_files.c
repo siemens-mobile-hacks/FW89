@@ -341,9 +341,31 @@ static bool export_tree(unsigned depth) {
 	return ok;
 }
 
+static uint32_t folded(const char **s) {
+	uint8_t c = (uint8_t)*(*s)++;
+	uint32_t u = c;
+	int more = c >= 0xf0 ? 3 : c >= 0xe0 ? 2 : c >= 0xc0 ? 1 : 0;
+	if (more)
+		u = c & (0x3fu >> more);
+	for (; more && (**s & 0xc0) == 0x80; more--)
+		u = u << 6 | (*(*s)++ & 0x3f);
+	return ff_wtoupper(u);
+}
+
+/* As FAT and sieffs take names: the same but for their case. */
+static bool same_path(const char *a, const char *b) {
+	while (*a && *b)
+		if (*a == *b && !(*a & 0x80)) {
+			a++;
+			b++;
+		} else if (folded(&a) != folded(&b))
+			return false;
+	return *a == *b;
+}
+
 static struct entry *lookup(struct entry *list, const char *name) {
 	for (; list; list = list->next)
-		if (!strcmp(list->path, name))
+		if (same_path(list->path, name))
 			return list;
 	return NULL;
 }
@@ -468,12 +490,33 @@ static bool stage(struct entry *e) {
 	return close(fd) == 0 && ok;
 }
 
+/* A name of which only the case changed: renamed where it is. Children precede parents in the list,
+ * so an entry's parents still have their old names. */
+static bool rename_cases(struct entry *tree) {
+	for (struct entry *e = tree; e; e = e->next) {
+		struct entry *old = lookup(active->files, e->path);
+		const char *name = strrchr(e->path, '/');
+		if (!old || !strcmp(strrchr(old->path, '/'), name))
+			continue;
+		size_t end = strrchr(old->path, '/') - old->path;
+		if (end + strlen(name) >= sizeof(path))
+			return false;
+		memcpy(path, old->path, end);
+		strcpy(path + end, name);
+		if (rename(old->path, path) < 0)
+			return false;
+	}
+	return true;
+}
+
 static bool install(struct entry *tree) {
 	for (struct entry *e = tree; e; e = e->next) {
 		struct entry *old = lookup(active->files, e->path);
 		if (!e->directory && !unchanged(e, old) && !stage(e))
 			return false;
 	}
+	if (!rename_cases(tree))
+		return false;
 	/* Children precede parents in the list. Make the full path for each. */
 	for (struct entry *e = tree; e; e = e->next) {
 		if (!e->directory || lookup(active->files, e->path))

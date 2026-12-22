@@ -14,6 +14,7 @@
 
 #ifdef CONFIG_FS_SIEFFS
 #include <errno.h>
+#include <limits.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <string.h>
@@ -25,9 +26,10 @@
 #include <hal/board.h>
 
 /* The stocks' volume maps are board data (fw89_sgold_maps, doc/hw/sgold-ffs.md): a phone's
- * volumes are the largest map whose every block carries its volume's name, and whose blocks the
- * stock's own partition table lists in the same order (table_agrees()). Mounted and written
- * through the map's fixed addresses; the table's pointers are only compared, bounds-checked. */
+ * volumes are the largest map whose every block carries its volume's name (find_map(): but for one
+ * a cut of power left without), and whose blocks the stock's own partition table lists in the same
+ * order (table_agrees()). Mounted and written through the map's fixed addresses; the table's
+ * pointers are only compared, bounds-checked. */
 #define SECTOR 0x20000u
 #define UNIT 16u
 #ifdef CONFIG_PMB887X_SGOLD_FULL
@@ -129,25 +131,6 @@ static unsigned map_blocks(const struct fw89_sgold_map *m) {
 	return n;
 }
 
-/* Every block of the map's volumes inside the probed dies and starting with its volume's name
- * (doc/hw/sgold-ffs.md fact 2). */
-static bool map_present(const struct fw89_sgold_map *m) {
-	const struct hal_board_facts *f = hal_board_facts();
-	uint32_t end = FW89_FLASH_BASE;
-	for (unsigned cs = 0; cs < 2 && f->die[cs].size_log2; cs++)
-		end += 1u << f->die[cs].size_log2;
-	for (unsigned v = 0; v < FW89_SGOLD_MAP_VOLUMES; v++) {
-		char tag[8] = {0};
-		memcpy(tag, m->volume[v].name, strlen(m->volume[v].name));
-		for (unsigned r = 0; r < m->volume[v].runs; r++)
-			for (uint32_t a = m->volume[v].run[r].start; a < m->volume[v].run[r].end; a += SECTOR)
-				if (a + SECTOR > end || memcmp((const void *)a, tag, sizeof(tag)))
-					return false;
-	}
-	return true;
-}
-
-/* The nested maps (b56 within b72 within b88) need the largest first. */
 /* The stock's partition table (sgold-ffs.md fact 1): 2C-byte entries, +00 the name's address,
  * +14 the block count, +18 the address of the (NOR address, length) pairs. Every stock keeps it
  * in one of these windows (fact 9), below FW89's image window, so it survives the install. */
@@ -162,6 +145,32 @@ static uint32_t flash_end(void) {
 	for (unsigned cs = 0; cs < 2 && f->die[cs].size_log2; cs++)
 		end += 1u << f->die[cs].size_log2;
 	return end;
+}
+
+/* Blocks that don't start with their volume's name (doc/hw/sgold-ffs.md fact 2). An erase or a
+ * format a cut of power stopped leaves one, which sieffs formats when the volume is whole without
+ * it (third_party/sieffs/doc/sgold.md). */
+#define CUT_BLOCKS 1u
+
+/* The most such blocks in any one volume of the map; UINT_MAX with a block outside the probed
+ * dies. */
+static unsigned map_untagged(const struct fw89_sgold_map *m) {
+	uint32_t end = flash_end();
+	unsigned most = 0;
+	for (unsigned v = 0; v < FW89_SGOLD_MAP_VOLUMES; v++) {
+		char tag[8] = {0};
+		unsigned n = 0;
+		memcpy(tag, m->volume[v].name, strlen(m->volume[v].name));
+		for (unsigned r = 0; r < m->volume[v].runs; r++)
+			for (uint32_t a = m->volume[v].run[r].start; a < m->volume[v].run[r].end; a += SECTOR) {
+				if (a + SECTOR > end)
+					return UINT_MAX;
+				n += memcmp((const void *)a, tag, sizeof(tag)) != 0;
+			}
+		if (n > most)
+			most = n;
+	}
+	return most;
 }
 
 static uint32_t word_at(uint32_t addr) {
@@ -275,20 +284,33 @@ static bool table_agrees(const struct fw89_sgold_map *map) {
 	return table_lists(map, true);
 }
 
+/* The nested maps (b56 within b72 within b88) need the largest. One with an untagged block counts
+ * only if the stock's table lists exactly its blocks: the table then says that the block is the
+ * volume's, and that a smaller map whose blocks are all tagged is not this phone's. */
 static const struct fw89_sgold_map *find_map(void) {
 	const struct fw89_sgold_map *best = NULL;
-	for (unsigned i = 0; i < FW89_SGOLD_MAPS; i++)
-		if ((!best || map_blocks(&fw89_sgold_maps[i]) > map_blocks(best)) &&
-		    map_present(&fw89_sgold_maps[i]))
-			best = &fw89_sgold_maps[i];
+	for (unsigned i = 0; i < FW89_SGOLD_MAPS; i++) {
+		const struct fw89_sgold_map *m = &fw89_sgold_maps[i];
+		if (best && map_blocks(m) <= map_blocks(best))
+			continue;
+		unsigned untagged = map_untagged(m);
+		if (!untagged || (untagged <= CUT_BLOCKS && table_lists(m, false)))
+			best = m;
+	}
 	return best;
 }
 
 #ifdef STOCK_WRITE
 static struct hal_cfi_chip chip;
 static bool chip_probed;
-/* SGOLD never repairs on mount. Enable writes only once every MTD is bound. */
+/* Writes to every volume, once all are mounted. */
 static bool mounts_ready;
+/* Before that, only what sieffs repairs in its mount (sgold.md): the one volume being mounted, from
+ * the thread that mounts it (mount_repaired()). */
+static const struct stock *repairing;
+static pid_t repairer;
+/* A CFI error: no write until a restart. */
+static bool quarantined;
 static mutex_t bus_lock = NXMUTEX_INITIALIZER;
 /* Odd while a thread holds bus_lock: stock_read() copies without the lock when the count is even
  * and the same after its copy, as nothing could then have taken the chip out of read mode. */
@@ -305,8 +327,9 @@ static void bus_give(void) {
 	bus_seq++;
 	nxmutex_unlock(&bus_lock);
 }
-/* flashmap_freeze(): no erase or program after it (switch-off, restart). */
-static bool frozen;
+/* flashmap_freeze(): no erase or program after it (switch-off, restart). Also set without
+ * bus_lock, when the wait for it timed out. */
+static volatile bool frozen;
 
 /* The top logical sector spans four 32 KiB erase blocks. */
 static bool valid_blocks(const struct stock *s) {
@@ -352,16 +375,15 @@ static bool disk_tag(uint32_t addr) {
  * holds the apps area's start (fw89_apps_area.c: no apps area then). With an apps area the tag
  * could only be a package's bytes, and Erase drives keeps installed packages (D131). */
 static unsigned old_tags(const struct fw89_sgold_map *map) {
-	unsigned n = 0;
+	unsigned n = 0, all = 0;
 	bool apps_taken = false;
 	for (unsigned i = 0; i < map->apps_runs; i++)
 		apps_taken |= map->apps[i].start && disk_tag(map->apps[i].start);
-	if (!apps_taken)
-		return 0;
 	for (unsigned r = 0; !strcmp(map->name, "a") && r < sizeof(old_only) / sizeof(old_only[0]); r++)
-		for (uint32_t a = old_only[r][0]; a < old_only[r][1]; a += SECTOR)
+		for (uint32_t a = old_only[r][0]; a < old_only[r][1]; a += SECTOR, all++)
 			n += disk_tag(a);
-	return n;
+	/* The apps area's start can be the block a cut left untagged: the others then all have it. */
+	return apps_taken || (n && n + CUT_BLOCKS >= all) ? n : 0;
 }
 
 /* An Intel die FW89's driver writes, with the stock's block geometry. */
@@ -389,20 +411,27 @@ static bool blank(uint32_t addr, size_t size) {
 	return true;
 }
 
+/* With bus_lock held. */
+static bool may_change(const struct stock *s) {
+	if ((s == &pool) != pooled || quarantined || hal_cfi_busy())
+		return false;
+	return mounts_ready || (formatting && formatting == gettid()) ||
+	       (repairing == s && repairer == gettid());
+}
+
 static int stock_change(const struct stock *s, size_t off, size_t len, const uint8_t *src) {
 	int ret = bus_take();
 	if (ret < 0)
 		return ret;
-	if (frozen) {
-		bus_give();
-		return HAL_CFI_ERR_REFUSED;
-	}
-	if ((s == &pool) != pooled || hal_cfi_busy() ||
-	    (!mounts_ready && (!formatting || formatting != gettid()))) {
+	if (!frozen && !may_change(s)) {
 		bus_give();
 		return -EROFS;
 	}
 	while (len) {
+		if (frozen) {
+			ret = HAL_CFI_ERR_REFUSED;
+			break;
+		}
 		uint32_t addr = sector(s, off / SECTOR) + off % SECTOR;
 		uint32_t base, size;
 		if (hal_cfi_block(&chip, addr, &base, &size)) {
@@ -427,6 +456,7 @@ static int stock_change(const struct stock *s, size_t off, size_t len, const uin
 		if (!err && !lock && !src && !blank(base, size))
 			err = HAL_CFI_ERR_VERIFY;
 		if (err || lock) {
+			quarantined = true;
 			mounts_ready = false;
 			formatting = 0;
 			state = FW89_STORAGE_IO;
@@ -450,8 +480,11 @@ int flashmap_freeze(uint32_t timeout_ms) {
 	struct timespec a, b;
 
 	clock_gettime(CLOCK_MONOTONIC, &a);
-	if (nxmutex_timedlock(&bus_lock, timeout_ms) < 0)
+	if (nxmutex_timedlock(&bus_lock, timeout_ms) < 0) {
+		/* The operation running keeps the lock; no other starts. */
+		frozen = true;
 		return -1;
+	}
 	bus_seq++;
 	frozen = true;
 	bus_give();
@@ -583,6 +616,29 @@ static int mount_volume(struct stock *s) {
 }
 
 #ifdef STOCK_WRITE
+/* mount_volume() at the start, where sieffs writes what one interrupted operation left to repair,
+ * and nothing on a whole volume. Only after the map was found in the stock's table, its geometry
+ * checked and the NOR guard opened for its volumes. What sieffs can't repair stays as it is and
+ * fails the mount (-EROFS, NuttX patch 0010). */
+static int mount_repaired(struct stock *s) {
+	int ret = bus_take();
+	if (ret < 0)
+		return ret;
+	repairing = read_only ? NULL : s;
+	repairer = gettid();
+	bus_give();
+	ret = mount_volume(s);
+	(void)bus_take();
+	repairing = NULL;
+	bool failed = quarantined;
+	bus_give();
+	if (!ret && failed) {
+		nx_umount2(s->mount, 0);
+		ret = -EIO;
+	}
+	return ret;
+}
+
 enum fw89_storage_state fw89_storage_state(void) {
 	if (bus_take() < 0)
 		return FW89_STORAGE_IO;
@@ -591,33 +647,35 @@ enum fw89_storage_state fw89_storage_state(void) {
 	return current;
 }
 
-/* Any matching header rules out an absent filesystem. Require a complete
- * set and clean SieFFS mount before enabling normal writes. */
+/* Any matching header rules out an absent filesystem. Require a set complete but for CUT_BLOCKS a
+ * volume and a SieFFS mount that finds or makes it whole before enabling normal writes. */
 static enum fw89_storage_state detect(const struct fw89_sgold_map *map) {
-	unsigned fresh = 0, stock = 0, expected = 0, old = old_tags(map);
+	unsigned fresh = 0, stock = 0, old = old_tags(map);
+	bool whole = true;
 	use_disk(map, false);
 	for (unsigned i = 0; i < pool.count; i++)
 		fresh += disk_tag(sector(&pool, i));
 	if (old) {
-		if (fresh + old != OLD_SECTORS)
+		if (fresh + old + CUT_BLOCKS < OLD_SECTORS)
 			return FW89_STORAGE_DAMAGED;
 		use_disk(map, true);
 		return FW89_STORAGE_POOLED;
 	}
 	if (fresh)
-		return fresh == pool.count ? FW89_STORAGE_POOLED : FW89_STORAGE_DAMAGED;
+		return fresh + CUT_BLOCKS >= pool.count ? FW89_STORAGE_POOLED : FW89_STORAGE_DAMAGED;
 	for (size_t i = 0; i < STOCK_COUNT; i++) {
 		struct stock *s = &volumes[i];
 		char tag[8] = {0};
 		memcpy(tag, s->name, strlen(s->name));
-		expected += s->count;
+		unsigned tagged = 0;
 		for (unsigned j = 0; j < s->count; j++)
-			if (!memcmp((const void *)sector(s, j), tag, 8))
-				stock++;
+			tagged += !memcmp((const void *)sector(s, j), tag, 8);
+		stock += tagged;
+		whole &= tagged + CUT_BLOCKS >= s->count;
 	}
 	if (!stock)
 		return FW89_STORAGE_MISSING;
-	return stock == expected ? FW89_STORAGE_STOCK : FW89_STORAGE_DAMAGED;
+	return whole ? FW89_STORAGE_STOCK : FW89_STORAGE_DAMAGED;
 }
 
 static int reset(void) {
@@ -927,12 +985,13 @@ static int stock_mount(void) {
 	for (unsigned i = 0; i < count; i++) {
 		if (!pooled && (ret = register_volume(&drives[i])) < 0)
 			return ret;
-		ret = mount_volume(&drives[i]);
+		ret = mount_repaired(&drives[i]);
 		if (ret < 0) {
 			while (i)
 				if (nx_umount2(drives[--i].mount, 0) < 0)
 					return -EIO;
-			if (ret == -EINVAL || ret == -EROFS || ret == -ENOENT || ret == -EEXIST)
+			if (!quarantined &&
+			    (ret == -EINVAL || ret == -EROFS || ret == -ENOENT || ret == -EEXIST))
 				state = FW89_STORAGE_DAMAGED;
 			return ret;
 		}
