@@ -1585,7 +1585,7 @@ firmware, but not for the RAM boot. For wallpaper and boot keep one copy and tin
   strings use; a CJK character in a file name or a tag draws as LVGL's missing glyph. About 1 MB
   of the EL71 debug payload ([ramboot.md](ramboot.md), the comparison table).
 - **The licence texts are packed** (raw deflate, 240 KB to 65 KB): About unpacks the text it
-  shows with the SDK's `fw89_inflate` (lodepng's inflate, already in the image for cover art).
+  shows with the SDK's `fw89_inflate` (miniz's, already in the image).
 - **One copy of the theme wallpaper:** the dark one is stored, and the light one is tinted from it
   at run time by an affine colour map that `tools/ui/gen_images.py` fits by least squares. Its
   pixels differ from the old light copy by at most 1 level of red, 4 of green and 2 of blue in
@@ -1616,7 +1616,7 @@ firmware, but not for the RAM boot. For wallpaper and boot keep one copy and tin
   that list without square roots and mirrored; the square root and the mix are only for the
   snowflake's soft edge. Heap: the picture, 124,320 bytes (EL71) or 38,016 (S75, S68), while
   the screen is up, freed when it goes; while drawing, also the inflated snowflake (139,968 or
-  43,200 bytes), lodepng's buffer behind `fw89_inflate` (up to 1.5 times that) and the radii
+  43,200 bytes), the buffer behind `fw89_inflate` (up to 1.5 times that) and the radii
   list (20 KB or 11 KB).
 
 ## D67. The phone's own file system on /data (sieffs)
@@ -6141,3 +6141,33 @@ or on disconnect if the host did not eject it.
   Free space is approximate. Staging needs extra room and replacing several
   files is not atomic. Eject before unplugging so the PC flushes its own
   writes and can report errors. Reformatting these virtual disks is unsupported.
+
+## D-next. Choices made while fixing the 2026-12-22 review (proposed)
+
+*2026-12-22. The review's fixes needed these; none was put to the owner before.*
+
+- **Telephony:** an incoming SMS is refused only when it is malformed or can't be stored.
+  `both.cfg` is replaced only when it is a cut-off beginning of the default.
+- **Java:** record stores are append-only and compacted once replaced bytes exceed the live ones by
+  32 KiB. An older FW89 doesn't find the new `.dbe` names. A silent sound ends after its length, or
+  1 s. `serviceRepaints()` waits up to 500 ms. A native path has at most 255 bytes.
+- **Audio:** a track set up for the wrong output rate is set up again with a seek. A stream that
+  can't seek loses up to about 2 s.
+- **sieffs on SGOLD:** a writable mount repairs what one interrupted operation explains. After a cut
+  in a truncation the old file comes back.
+- **Data volumes:** at most one untagged block per volume is formatted, and only inside the stock's
+  partition table. A CFI error during a repair stops all writes until a restart, and that start
+  offers no erase.
+- **EEPROM:** interrupted moves are finished without the scratch block, or fail with NOSPC.
+- **Charging:** a charger waiting for a 40 to 45 °C battery counts as no charger. A restart with the
+  cable in returns to normal mode.
+- **OBEX:** an upload that gives its length is written beside the old file.
+- **Player and video:** the list is queued around the chosen song. An open list goes empty and
+  refills on a rescan. Sound starts alone when the picture is late. A scan that runs out of memory
+  keeps the old library.
+- **UI:** a ringing call is in front of every system dialog, the empty-battery countdown included. A
+  settings file that can't be read is kept, and changes are refused until a restart. A move between
+  drives deletes only what it copied. A damaged calendar or T9 file is set aside.
+- **SDK:** `fw89_device_info` never grows within a version; the build refuses an unversioned change.
+  A program's region is at most 256 MiB and a package member's name at most 95 bytes. The app store
+  waits up to 30 s for threads a program left.
