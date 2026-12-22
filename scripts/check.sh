@@ -62,6 +62,10 @@ done
 TESTS=${CHECK_TESTS:-}
 readonly TESTS=${TESTS//,/ }
 TREE=$(basename "$PWD")
+# The relay between the Osmocom cells and the phones speaks one version of the emulator's radio
+# protocol: the one next to the emulator the tests run (tools/emu/emu.py). With another the phones
+# hear no cell.
+export PMB887X_BTS=${PMB887X_BTS:-/workspace/pmb887x-emu-latest/bts}
 # make -j for each build: twice the cores' share of $JOBS builds at once, since the builds that
 # wait for a shared image's lock or run serial steps (phoneME, the link) leave cores free.
 BUILD_J=$(( (2 * $(nproc) + JOBS - 1) / JOBS ))

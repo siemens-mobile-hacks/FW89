@@ -111,8 +111,10 @@ python3 tools/gsmnet/gsmnet.py stop
   `@NAME@` placeholders and per-cell port layout of `bts/services/stack.py`) into
   `build/gsmnet/cfg/` at start, and runs `bts/trxmux/trxmux.py` unmodified. **Nothing from `bts/`
   is copied into FW89:** that project (github.com/siemens-mobile-hacks/bts-emulator) has no
-  licence file, so its files can't be redistributed. Its location is `$PMB887X_BTS` (default
-  `/workspace/pmb887x-emu/bts`). The options change only the rendered copies (§5). Paths that
+  licence file, so its files can't be redistributed. Its location is `$PMB887X_BTS`
+  (`scripts/check.sh` sets `/workspace/pmb887x-emu-latest/bts`; `gsmnet.py` by itself takes
+  `/workspace/pmb887x-emu/bts`). It has to be the one of the emulator in use: since b87b1a0 the
+  relay takes the cells' clock from the emulator, and phones in an older one hear no cell. The options change only the rendered copies (§5). Paths that
   pointed to `/tmp` (PCU sockets, GGSN state) are moved to `build/gsmnet/`.
 - With `--cbch-combined` the BSC places CBCH on the combined control
   channel at TN0 and leaves SDCCH/8 on TN1. The default places CBCH on TN1.

@@ -15,7 +15,7 @@ cd "$(dirname "$0")/.."
 readonly OSMOCOM_REPO=https://downloads.osmocom.org/packages/osmocom:/latest/xUbuntu_26.04
 readonly KEYRING=/usr/share/keyrings/osmocom-latest.gpg
 readonly GGSN_POOL=172.16.32.0/24
-readonly BTS=${PMB887X_BTS:-/workspace/pmb887x-emu/bts}
+readonly BTS=${PMB887X_BTS:-/workspace/pmb887x-emu-latest/bts}
 readonly SGSN_PATCH=$BTS/patches/osmo-sgsn-llc-ui-command.patch
 readonly SGSN_DIR=build/gsmnet-sgsn
 
