@@ -46,38 +46,60 @@ void *fw89_m3g_lookup_native(const char *name) {
 	return NULL;
 }
 
-/* The array of handle arr when it is of the class named (e.g. "[I"): its elements in *len. */
-static void *typed(jobject arr, const char *cls, jint *len) {
+/*
+ * The classes of the arrays. KNI_FindClass allocates on the Java heap, and a collection moves the
+ * arrays: a native finds the classes before it takes the first address, and nothing it calls
+ * after that allocates.
+ */
+struct types {
+	jclass b, s, i, f;
+};
+
+#define TYPE_HANDLES 4
+
+/* Declares and fills the struct types ty in the native's handle block. */
+#define FIND_TYPES(ty)                             \
+	KNI_DeclareHandle(ty##_b);                     \
+	KNI_DeclareHandle(ty##_s);                     \
+	KNI_DeclareHandle(ty##_i);                     \
+	KNI_DeclareHandle(ty##_f);                     \
+	KNI_FindClass("[B", ty##_b);                   \
+	KNI_FindClass("[S", ty##_s);                   \
+	KNI_FindClass("[I", ty##_i);                   \
+	KNI_FindClass("[F", ty##_f);                   \
+	const struct types ty = {ty##_b, ty##_s, ty##_i, ty##_f}
+
+/* The array of handle arr when it is of the class cls: its elements in *len. */
+static void *typed(jobject arr, jclass cls, jint *len) {
 	*len = 0;
-	if (KNI_IsNullHandle(arr))
-		return NULL;
-	bool ok;
-	KNI_StartHandles(1);
-	KNI_DeclareHandle(c);
-	KNI_FindClass(cls, c);
-	ok = !KNI_IsNullHandle(c) && KNI_IsInstanceOf(arr, c);
-	KNI_EndHandles();
-	if (!ok)
+	if (KNI_IsNullHandle(arr) || KNI_IsNullHandle(cls) || !KNI_IsInstanceOf(arr, cls))
 		return NULL;
 	*len = KNI_GetArrayLength(arr);
 	return *len > 0 ? SNI_GetRawArrayPointer(arr) : NULL;
 }
 
-static const char *class_of(int type) {
+/* Whether a native would write to an array (out) that it also reads its bounds from (in): they
+   were checked once, before the first write. */
+static bool aliased(jobject out, jobject in) {
+	return !KNI_IsNullHandle(out) && KNI_IsSameObject(out, in);
+}
+
+static jclass class_of(const struct types *ty, int type) {
 	switch (type & 15) {
 		case 1:
-			return "[B";
+			return ty->b;
 		case 2:
-			return "[S";
+			return ty->s;
 		case 4:
-			return "[I";
+			return ty->i;
 	}
 	return NULL;
 }
 
 /* An attribute array of type and comps per vertex for count vertices, or false. */
-static bool attr(jobject h, int type, int comps, int count, struct m3g_array *a) {
-	const char *cls = class_of(type);
+static bool attr(const struct types *ty, jobject h, int type, int comps, int count,
+        struct m3g_array *a) {
+	jclass cls = class_of(ty, type);
 	jint len;
 	if (!cls || ((type & 16) && (type & 15) != 1) || (type & ~31))
 		return false;
@@ -97,7 +119,7 @@ void Java_fw89_m3g_Render_draw(void) {
 	jint scan = KNI_GetParameterAsInt(2);
 	jint dlen, zlen, slen, flen, t0len, t1len, ilen, llen, xlen;
 
-	KNI_StartHandles(14);
+	KNI_StartHandles(14 + TYPE_HANDLES);
 	KNI_DeclareHandle(dst);
 	KNI_DeclareHandle(depth);
 	KNI_DeclareHandle(sth);
@@ -126,20 +148,23 @@ void Java_fw89_m3g_Render_draw(void) {
 	KNI_GetParameterAsObject(13, ind);
 	KNI_GetParameterAsObject(14, lens);
 	KNI_GetParameterAsObject(15, scr);
+	FIND_TYPES(ty);
 
 	struct m3g_target t;
 	struct m3g_draw d;
 	memset(&d, 0, sizeof(d));
-	t.px = typed(dst, "[I", &dlen);
+	t.px = typed(dst, ty.i, &dlen);
 	t.scan = scan;
-	t.depth = typed(depth, "[S", &zlen);
-	const int32_t *st = typed(sth, "[I", &slen);
-	const float *fl = typed(flh, "[F", &flen);
-	const int32_t *indices = typed(ind, "[I", &ilen);
-	const int32_t *lengths = typed(lens, "[I", &llen);
-	int32_t *scratch = typed(scr, "[I", &xlen);
+	t.depth = typed(depth, ty.s, &zlen);
+	const int32_t *st = typed(sth, ty.i, &slen);
+	const float *fl = typed(flh, ty.f, &flen);
+	const int32_t *indices = typed(ind, ty.i, &ilen);
+	const int32_t *lengths = typed(lens, ty.i, &llen);
+	int32_t *scratch = typed(scr, ty.i, &xlen);
 	bool ok = t.px && scan > 0 && st && slen >= S_SIZE && fl && flen >= L_SIZE && indices &&
-	          lengths && scratch;
+	          lengths && scratch && !aliased(dst, sth) && !aliased(dst, ind) &&
+	          !aliased(dst, lens) && !aliased(dst, scr) && !aliased(scr, sth) &&
+	          !aliased(scr, ind) && !aliased(scr, lens);
 	if (ok && t.depth && zlen < dlen)
 		t.depth = NULL;
 	int count = ok ? st[S_COUNT] : 0;
@@ -151,13 +176,13 @@ void Java_fw89_m3g_Render_draw(void) {
 		     st[S_VP_H] <= 4096;
 	}
 	if (ok)
-		ok = attr(pos, st[S_POS_TYPE], 3, count, &d.pos) && (st[S_POS_TYPE] & 16) == 0;
+		ok = attr(&ty, pos, st[S_POS_TYPE], 3, count, &d.pos) && (st[S_POS_TYPE] & 16) == 0;
 	if (ok && (st[S_FLAGS] & F_LIGHTING))
-		ok = attr(nrm, st[S_NRM_TYPE], 3, count, &d.nrm) && (st[S_NRM_TYPE] & 16) == 0;
+		ok = attr(&ty, nrm, st[S_NRM_TYPE], 3, count, &d.nrm) && (st[S_NRM_TYPE] & 16) == 0;
 	if (ok && st[S_COL_TYPE]) {
 		int ct = st[S_COL_TYPE], cc = st[S_COL_COMPS];
 		ok = (ct == 1 || ct == 4) && (cc == 3 || cc == 4) &&
-		     attr(col, ct == 1 ? 17 : 4, cc, count, &d.col);
+		     attr(&ty, col, ct == 1 ? 17 : 4, cc, count, &d.col);
 	}
 	if (ok && st[S_NLIGHTS] > M3G_MAX_LIGHTS)
 		ok = false;
@@ -168,9 +193,10 @@ void Java_fw89_m3g_Render_draw(void) {
 		if (!ts[TX_ON])
 			continue;
 		int w = ts[TX_W], h = ts[TX_H], comps = ts[TX_COMPS];
-		d.tex[u] = typed(texh[u], "[I", tl[u]);
+		d.tex[u] = typed(texh[u], ty.i, tl[u]);
 		ok = pow2(w) && pow2(h) && d.tex[u] && (int64_t)w * h <= *tl[u] &&
-		     (comps == 2 || comps == 3) && attr(tch[u], ts[TX_TYPE], comps, count, &d.tc[u]) &&
+		     (comps == 2 || comps == 3) &&
+		     attr(&ty, tch[u], ts[TX_TYPE], comps, count, &d.tc[u]) &&
 		     (ts[TX_TYPE] & 16) == 0;
 	}
 	if (ok) {
@@ -212,15 +238,16 @@ void Java_fw89_m3g_Render_clear(void) {
 	jboolean ta = KNI_GetParameterAsBoolean(11);
 	jint dlen, zlen;
 
-	KNI_StartHandles(2);
+	KNI_StartHandles(2 + TYPE_HANDLES);
 	KNI_DeclareHandle(dst);
 	KNI_DeclareHandle(depth);
 	KNI_GetParameterAsObject(1, dst);
 	KNI_GetParameterAsObject(3, depth);
+	FIND_TYPES(ty);
 	struct m3g_target t;
-	t.px = typed(dst, "[I", &dlen);
+	t.px = typed(dst, ty.i, &dlen);
 	t.scan = scan;
-	t.depth = typed(depth, "[S", &zlen);
+	t.depth = typed(depth, ty.s, &zlen);
 	if (t.depth && zlen < dlen)
 		t.depth = NULL;
 	if (t.px && x1 > x0 && y1 > y0 && rect_in(x0, y0, x1, y1, scan, dlen))
@@ -233,18 +260,19 @@ void Java_fw89_m3g_Render_clear(void) {
 void Java_fw89_m3g_Render_background(void) {
 	jint scan = KNI_GetParameterAsInt(2), dlen, slen, ilen;
 
-	KNI_StartHandles(3);
+	KNI_StartHandles(3 + TYPE_HANDLES);
 	KNI_DeclareHandle(dst);
 	KNI_DeclareHandle(sth);
 	KNI_DeclareHandle(img);
 	KNI_GetParameterAsObject(1, dst);
 	KNI_GetParameterAsObject(3, sth);
 	KNI_GetParameterAsObject(4, img);
-	struct m3g_target t = {typed(dst, "[I", &dlen), scan, NULL};
-	const int32_t *st = typed(sth, "[I", &slen);
-	const uint32_t *im = typed(img, "[I", &ilen);
-	if (t.px && st && im && slen >= BG_SIZE && st[BG_IW] > 0 && st[BG_IW] <= 32767 &&
-	        st[BG_IH] > 0 && (int64_t)st[BG_IW] * st[BG_IH] <= ilen && st[BG_VW] > 0 &&
+	FIND_TYPES(ty);
+	struct m3g_target t = {typed(dst, ty.i, &dlen), scan, NULL};
+	const int32_t *st = typed(sth, ty.i, &slen);
+	const uint32_t *im = typed(img, ty.i, &ilen);
+	if (t.px && st && im && !aliased(dst, sth) && slen >= BG_SIZE && st[BG_IW] > 0 &&
+	        st[BG_IW] <= 32767 && st[BG_IH] > 0 && (int64_t)st[BG_IW] * st[BG_IH] <= ilen && st[BG_VW] > 0 &&
 	        st[BG_VH] > 0 && rect_in(st[BG_CX0], st[BG_CY0], st[BG_CX1], st[BG_CY1], scan, dlen))
 		m3g_background(&t, st, im);
 	KNI_EndHandles();
@@ -255,7 +283,7 @@ void Java_fw89_m3g_Render_background(void) {
 void Java_fw89_m3g_Render_sprite(void) {
 	jint scan = KNI_GetParameterAsInt(2), dlen, zlen, ilen, slen;
 
-	KNI_StartHandles(4);
+	KNI_StartHandles(4 + TYPE_HANDLES);
 	KNI_DeclareHandle(dst);
 	KNI_DeclareHandle(depth);
 	KNI_DeclareHandle(img);
@@ -264,16 +292,17 @@ void Java_fw89_m3g_Render_sprite(void) {
 	KNI_GetParameterAsObject(3, depth);
 	KNI_GetParameterAsObject(4, img);
 	KNI_GetParameterAsObject(5, sth);
+	FIND_TYPES(ty);
 	struct m3g_target t;
-	t.px = typed(dst, "[I", &dlen);
+	t.px = typed(dst, ty.i, &dlen);
 	t.scan = scan;
-	t.depth = typed(depth, "[S", &zlen);
+	t.depth = typed(depth, ty.s, &zlen);
 	if (t.depth && zlen < dlen)
 		t.depth = NULL;
-	const uint32_t *im = typed(img, "[I", &ilen);
-	const int32_t *st = typed(sth, "[I", &slen);
-	if (t.px && im && st && slen >= SP_SIZE && st[SP_IW] > 0 && st[SP_IH] > 0 &&
-	        (int64_t)st[SP_IW] * st[SP_IH] <= ilen &&
+	const uint32_t *im = typed(img, ty.i, &ilen);
+	const int32_t *st = typed(sth, ty.i, &slen);
+	if (t.px && im && st && !aliased(dst, sth) && slen >= SP_SIZE && st[SP_IW] > 0 &&
+	        st[SP_IH] > 0 && (int64_t)st[SP_IW] * st[SP_IH] <= ilen &&
 	        rect_in(st[SP_CX0], st[SP_CY0], st[SP_CX1], st[SP_CY1], scan, dlen))
 		m3g_sprite(&t, im, st);
 	KNI_EndHandles();
@@ -288,13 +317,14 @@ void Java_fw89_m3g_Render_morph(void) {
 	jint olen;
 	struct m3g_array a;
 
-	KNI_StartHandles(2);
+	KNI_StartHandles(2 + TYPE_HANDLES);
 	KNI_DeclareHandle(out);
 	KNI_DeclareHandle(src);
 	KNI_GetParameterAsObject(1, out);
 	KNI_GetParameterAsObject(2, src);
-	int32_t *o = typed(out, "[I", &olen);
-	if (o && n > 0 && n <= olen && attr(src, type, 1, n, &a))
+	FIND_TYPES(ty);
+	int32_t *o = typed(out, ty.i, &olen);
+	if (o && n > 0 && n <= olen && attr(&ty, src, type, 1, n, &a))
 		m3g_morph(o, a.p, type, n, w, first);
 	KNI_EndHandles();
 	KNI_ReturnVoid();
@@ -307,7 +337,7 @@ void Java_fw89_m3g_Render_skin(void) {
 	jint plen, nlen, mlen, rlen, wlen;
 	struct m3g_array sp, sn = {NULL, 0, 0};
 
-	KNI_StartHandles(7);
+	KNI_StartHandles(7 + TYPE_HANDLES);
 	KNI_DeclareHandle(pos);
 	KNI_DeclareHandle(nrm);
 	KNI_DeclareHandle(spos);
@@ -322,16 +352,19 @@ void Java_fw89_m3g_Render_skin(void) {
 	KNI_GetParameterAsObject(8, mats);
 	KNI_GetParameterAsObject(9, ranges);
 	KNI_GetParameterAsObject(11, wsum);
-	int32_t *p = typed(pos, "[I", &plen);
-	int32_t *q = typed(nrm, "[I", &nlen);
-	const float *m = typed(mats, "[F", &mlen);
-	const int32_t *r = typed(ranges, "[I", &rlen);
-	int32_t *w = typed(wsum, "[I", &wlen);
-	bool ok = p && m && r && w && n > 0 && n <= 65536 && bones >= 0 && bones <= 65536 &&
+	FIND_TYPES(ty);
+	int32_t *p = typed(pos, ty.i, &plen);
+	int32_t *q = typed(nrm, ty.i, &nlen);
+	const float *m = typed(mats, ty.f, &mlen);
+	const int32_t *r = typed(ranges, ty.i, &rlen);
+	int32_t *w = typed(wsum, ty.i, &wlen);
+	bool ok = p && m && r && w && !aliased(pos, ranges) && !aliased(nrm, ranges) &&
+	          !aliased(wsum, ranges) && !aliased(wsum, pos) && !aliased(wsum, nrm) && n > 0 &&
+	          n <= 65536 && bones >= 0 && bones <= 65536 &&
 	          (int64_t)n * 3 <= plen && 2 * n <= wlen && (int64_t)(bones + 1) * 12 <= mlen &&
-	          (int64_t)bones * 3 <= rlen && attr(spos, ptype, 3, n, &sp) && !(ptype & 16);
+	          (int64_t)bones * 3 <= rlen && attr(&ty, spos, ptype, 3, n, &sp) && !(ptype & 16);
 	if (ok && q)
-		ok = (int64_t)n * 3 <= nlen && attr(snrm, ntype, 3, n, &sn) && !(ntype & 16);
+		ok = (int64_t)n * 3 <= nlen && attr(&ty, snrm, ntype, 3, n, &sn) && !(ntype & 16);
 	if (ok)
 		m3g_skin(p, q, sp.p, ptype, q ? sn.p : NULL, ntype, n, m, r, bones, w);
 	KNI_EndHandles();
@@ -344,13 +377,14 @@ jint Java_fw89_m3g_Render_inflate(void) {
 	jint slen, dlen;
 	jint ret = -1;
 
-	KNI_StartHandles(2);
+	KNI_StartHandles(2 + TYPE_HANDLES);
 	KNI_DeclareHandle(src);
 	KNI_DeclareHandle(dst);
 	KNI_GetParameterAsObject(1, src);
 	KNI_GetParameterAsObject(4, dst);
-	const uint8_t *s = typed(src, "[B", &slen);
-	uint8_t *d = typed(dst, "[B", &dlen);
+	FIND_TYPES(ty);
+	const uint8_t *s = typed(src, ty.b, &slen);
+	uint8_t *d = typed(dst, ty.b, &dlen);
 	if (s && d && off >= 0 && len > 0 && (int64_t)off + len <= slen) {
 		unsigned char *out = NULL;
 		size_t outlen = 0;
