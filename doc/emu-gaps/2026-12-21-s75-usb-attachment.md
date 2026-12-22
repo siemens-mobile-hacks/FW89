@@ -25,6 +25,14 @@ after cycling the PHY. The zero-reset observation can therefore be
 reproduced by removing the host. It has not been reproduced with a
 virtual host connected as in the owner's PC test.
 
+The owner's follow-up photos show SE0 both before and after retry
+(`seen=1 phy=0 events=0 ep0=0/0 setup=ffff addr=80 frame=0`). Bit 7
+enables the address register, leaving device address zero. These logs
+precede the change to the BSP CDC ACM example's clock and attach order.
+On 2026-12-22 the revised FW89 in the emulator logged CGU_CON0 2220080b,
+GET_DESCRIPTOR and address 1 with the serial host. Without a host it
+still sampled J. The model cannot reproduce the sustained SE0 in the photos.
+
 ## What should happen
 
 A host that never detects the pull-up cannot enumerate the device.

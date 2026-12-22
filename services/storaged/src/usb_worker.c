@@ -5,6 +5,7 @@
 #include <sys/statfs.h>
 #include <platform/board.h>
 #include <platform/cpu.h>
+#include <platform/sd.h>
 #include <platform/usb.h>
 #include "storaged/storaged.h"
 #include "usb_disk.h"
@@ -85,7 +86,9 @@ static void *worker(void *arg) {
 #ifdef CPU_SCCU_SLEEP
 		cpu_sleep_veto(CPU_SLEEP_VETO_USB, true);
 #endif
+		sd_usb_clock(true);
 		session(id);
+		sd_usb_clock(false);
 #ifdef CPU_SCCU_SLEEP
 		cpu_sleep_veto(CPU_SLEEP_VETO_USB, false);
 #endif

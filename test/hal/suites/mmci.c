@@ -117,10 +117,10 @@ static void test_mclk(void) {
 	uint32_t us = hal_stm_us() - start;
 	MCI_DATACTRL = 0;
 	MCI_CLEAR = MCI_CLEAR_DATATIMEOUTCLR;
-	/* 20000 card clocks at MCLK / 120 = 200 kHz: 100 ms if MCLK is 24 MHz. */
+	/* 20000 card clocks at 200 kHz, both with and without USB. */
 	tap_diag("data timer: %lu cycles at 200 kHz took %lu us", (unsigned long)TIMER_CYCLES,
 	        (unsigned long)us);
-	tap_in_range("data timer runs at MCLK 24 MHz / 120 (us)", us, 98000, 110000);
+	tap_in_range("data timer runs at 200 kHz (us)", us, 98000, 110000);
 }
 
 static void test_card(void) {
@@ -256,6 +256,13 @@ HALTEST_SUITE(mmci) {
 	tap_eq_u32("MMC_VCC_EN high", 0x0700, GPIO_PIN(FW89_GPIO_MMC_VCC_EN));
 	tap_eq_u32("MMCI_CMD to the controller", 0x0011, GPIO_PIN(GPIO_MMCI_CMD));
 
+	test_mclk();
+	tap_eq_u32("USB limits the card to 12 MHz", 12000000, hal_mmci_usb_clock(true, 24000000));
+	tap_eq_u32("USB phase 4 K1=4 K2=2", 0x22000000, CGU_CON0 & CGU_CON0_PHASE4_CONFIG);
+	tap_eq_u32("USB uses phase 4", CGU_CON2_CLK48M_CLKSEL_PHASE4, CGU_CON2 & CGU_CON2_CLK48M_CLKSEL);
+	tap_eq_u32("USB uses DIV1", CGU_CON3_CLK48M_CLKDIV_DIV1, CGU_CON3 & CGU_CON3_CLK48M_CLKDIV);
+	test_mclk();
+	tap_eq_u32("card back to 24 MHz", 24000000, hal_mmci_usb_clock(false, 24000000));
 	test_mclk();
 	hal_mmci_set_clock(200000);
 	test_card();

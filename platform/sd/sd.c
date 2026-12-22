@@ -592,6 +592,24 @@ int sd_write(uint32_t lba, const void *buf, uint32_t count) {
 	return sd_access(true, false, lba, (uint8_t *)(uintptr_t)buf, count);
 }
 
+#ifndef FW89_SGOLD_FULL
+void sd_usb_clock(bool on) {
+	static uint32_t generation, previous;
+	bool locked = initialized;
+	if (locked)
+		hal_mutex_lock(&lock);
+	if (on) {
+		generation = info.generation;
+		previous = info.clock_hz;
+	}
+	/* A replacement card has only been tested at the USB clock. */
+	uint32_t hz = !on && generation == info.generation ? previous : info.clock_hz;
+	info.clock_hz = hal_mmci_usb_clock(on, info.present ? hz : 0);
+	if (locked)
+		hal_mutex_unlock(&lock);
+}
+#endif
+
 void sd_get_info(struct sd_info *out) {
 	if (!initialized) {
 		memset(out, 0, sizeof(*out));

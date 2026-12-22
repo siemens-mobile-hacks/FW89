@@ -2,6 +2,14 @@
 
 ## Summary
 
+During [USB attachment](usb.md) FW89 switches phase 4 to 48 MHz under
+the card lock, with the card clock stopped. RMC stays at 4, giving
+12 MHz MCLK. The driver recalculates the divider for the requested
+rate and restores 24 MHz MCLK on detach. A card inserted during USB
+keeps its tested rate. On S75 and EL71 in the emulator the MMCI timer
+test measured 100 ms for 20,000 cycles at 200 kHz before, during and
+after the switch.
+
 The card sits on the SGOLD2's MMCI, an ARM PL180 (MultiMedia Card Interface) behind an Infineon
 clock-control register. Both phones wire only CMD, DAT0 and CLK to the socket, so the bus is
 1-bit. Card power is an LP3985 regulator switched by `MMC_VCC_EN` (GPIO 58); card detect is

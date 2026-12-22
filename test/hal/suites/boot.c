@@ -2,7 +2,8 @@
 /*
  * The state hal_boot_early() leaves: watchdogs, CPU control, clocks, flash timings and SDRAM.
  * The expected register values are FW89's own post-init dumps,
- * doc/hw/boot-handover.assets/fw89-postinit-{el71,s75}.txt; the boot suite runs first, before
+ * doc/hw/boot-handover.assets/fw89-postinit-{el71,s75}.txt, with the USB PLL
+ * settings in doc/hw/usb.md. The boot suite runs first, before
  * any other suite changes a clock.
  */
 #include <stdbool.h>
@@ -29,7 +30,7 @@ struct reg {
 #define REG(r, v) {#r, &(r), (v)}
 
 static const struct reg clock_regs[] = {
-        REG(CGU_OSC, 0x00030505),
+        REG(CGU_OSC, 0x01070505),
         REG(CGU_CON0, 0x1120080B),
         REG(CGU_CON1, 0x00420002),
         REG(CGU_CON2, 0x00002020),

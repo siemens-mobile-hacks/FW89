@@ -38,6 +38,11 @@ class Host:
         dev = self.read(312)
         bus, num = struct.unpack_from('!II', dev, 288)
         self.device = (bus << 16) | num
+        config = self.transfer(0, 32, struct.pack('<BBHHH', 0x80, 6, 0x0200, 0, 32))
+        assert config[14:17] == bytes((8, 6, 0x50)), 'expected SCSI bulk-only storage'
+        self.out_ep, in_addr = config[20], config[27]
+        assert (self.out_ep, in_addr) == (2, 0x81)
+        self.in_ep = in_addr & 0x0f
         self.transfer(0, b'', struct.pack('<BBHHH', 0, 9, 1, 0, 0))
         self.max_lun = self.transfer(0, 1, struct.pack('<BBHHH', 0xa1, 0xfe, 0, 0, 1))[0]
 
@@ -62,10 +67,10 @@ class Host:
         incoming = isinstance(data, int)
         n = data if incoming else len(data)
         tag = self.seq
-        self.transfer(4, struct.pack('<IIIBBB16s', 0x43425355, tag, n,
+        self.transfer(self.out_ep, struct.pack('<IIIBBB16s', 0x43425355, tag, n,
                                      0x80 if incoming and n else 0, lun, len(cdb), cdb))
-        result = self.transfer(3 if incoming else 4, data) if n else None
-        status = self.transfer(3, 13)
+        result = self.transfer(self.in_ep if incoming else self.out_ep, data) if n else None
+        status = self.transfer(self.in_ep, 13)
         assert struct.unpack('<IIIB', status) == (0x53425355, tag, 0, 0), (lun, cdb, status)
         return result
 
@@ -136,7 +141,8 @@ def run(a, flash, card):
         phone.wait(0, 'fw89_main: ui 0')
         connector = 'qom-set /machine/peripheral/IO_CONNECTOR accessory '
         emu.monitor(a.name, connector + 'usb-cable')
-        phone.wait(0, r'usb: D\+ enabled')
+        pos = phone.wait(0, r'usb: D\+ enabled').end()
+        assert re.search(r'usb: clock .* con0=2220080b .* clc=100 ctrl=1 cfg=3', phone.serial()[:pos])
         if ports:
             # The virtual serial host configures the device before looking
             # for a modem interface. Storage itself is tested over USB/IP.
@@ -152,7 +158,7 @@ def run(a, flash, card):
             emu.monitor(a.name, connector + 'data-cable')
             phone.wait(pos, 'usb: detached')
             assert phone.serial().count('usb: retry attach') == 1
-            assert ' sectors ' not in phone.serial()[pos:]
+            assert 'usb: host configured' not in phone.serial()
             print('usb: idle cable retried once and detached')
             return
         log = (emu.rundir(a.name) / 'emu.log').read_text(errors='replace')

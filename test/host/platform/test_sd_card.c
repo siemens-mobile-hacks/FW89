@@ -105,6 +105,18 @@ static void probe_ok(const struct fc_spec *spec, struct sd_info *info) {
 	CHECK_INT(fc_count(6, false), 0);
 }
 
+static void test_usb_card_change(void) {
+	struct sd_info info;
+	probe_ok(&SD1, &info);
+	sd_usb_clock(true);
+	probe_ok(&SDHC, &info);
+	CHECK_INT(info.clock_hz, MAX_DATA);
+	sd_usb_clock(false);
+	sd_get_info(&info);
+	CHECK_INT(info.clock_hz, MAX_DATA);
+	check_reads(1000, 1);
+}
+
 static void test_sd(void) {
 	struct sd_info info;
 	char seq[256];
@@ -114,6 +126,12 @@ static void test_sd(void) {
 	CHECK(!info.high_capacity);
 	CHECK_STR(sd_type_name(&info), "sdsc");
 	CHECK_INT(info.csd.blocks, SD1.blocks);
+	CHECK_INT(info.clock_hz, FAST_HZ);
+	sd_usb_clock(true);
+	sd_get_info(&info);
+	CHECK_INT(info.clock_hz, MAX_DATA);
+	sd_usb_clock(false);
+	sd_get_info(&info);
 	CHECK_INT(info.clock_hz, FAST_HZ);
 	CHECK_INT(fc_count(1, false), 0);
 	CHECK_INT(fc_arg(16, false), 512);
@@ -413,6 +431,7 @@ int main(void) {
 	CHECK_INT(sd_init(), 0);
 	test_lost();
 	test_sd();
+	test_usb_card_change();
 	test_sd_clock();
 	test_paged_buffers();
 	test_program_error(SDHC);

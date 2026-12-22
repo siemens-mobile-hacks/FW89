@@ -1,24 +1,28 @@
 # PMB8876 USB mass storage
 
 FW89 uses the device controller and the MSC control endpoint in the MIT
-pmb887x-dev BSP at dcbb44a. The reference application is
+pmb887x-dev BSP. For disk access the reference is
 [recovery89 at 38ac839](https://github.com/siemens-mobile-hacks/recovery89/tree/38ac839bc8bc9965fbfec18f3fa4e3a28a1f1260).
+For attachment follow the [CDC ACM example](https://github.com/siemens-mobile-hacks/pmb887x-dev/blob/6d3f8668b68924247c8606a6d00012020f94764d/examples/usb-cdc-acm/main.c).
+The example and its USB library sources match FW89's BSP at 8c288420.
 
-* The recovery application's `emergency_usb` in `recovery/main.c` uses the 96 MHz
-  fourth phase, CLK48M divided by two. FW89 already sets that phase to 0x11
-  ([clocks](clocks.md)). USB, MMCI and camera CLKOUT2 share its power.
-* BSP `lib/usb.c` resets the controller, drives a 90 ms disconnect, sets
-  USBHS1 and drives SERIAL_EN low before enabling the PHY. See the EL71
+* `usb_clk48m_enable` selects PLL (7, 1), phase 4 (4, 2) and CLK48M DIV1.
+  FW89 sets the PLL at [boot](clocks.md) while running from SRAM.
+  During USB, phase 4 is 104 MHz × 12 / 26 = 48 MHz (CGU_CON0 0x2220080B).
+  The [card clock](mmci.md) and camera CLKOUT2 share that phase.
+* BSP [lib/usb.c](https://github.com/siemens-mobile-hacks/pmb887x-dev/blob/6d3f8668b68924247c8606a6d00012020f94764d/lib/usb.c)
+  pulses SCU_RST_REQ.USB, sets USB_CLC to 0x100, disables USB_CONTROL and
+  sets only DRIVE_ENABLE for 90 ms. Then it enables the controller.
+  After endpoint zero is ready, assert USBHS1, drive SERIAL_EN low and
+  set USB_CFG to PHY_ENABLE | DRIVE_ENABLE. See the EL71
   [switch](board-el71.md) and the S75 [connector](board-s75.md).
-  Restore the saved pin configuration and only the USBHS1 bit on detach.
-* BSP `lib/usb-cdc-acm.c` with USB_CDC_CONSOLE_ENDPOINTS selects bulk IN 3 and
-  OUT 4, slots 4 and 5. The maximum packet is 64 bytes. As in the BSP
-  `examples/usb-cdc-acm/main.c`, commit short packets only. A full packet
-  drains without COMMIT. Its FIFO-ready indication differs from the
-  end-of-transfer indication for a short packet. As in recovery89's
-  `usb_link_wait_send`, check the empty flag and the full free byte count
-  with READY. Finish CONFIG writes before filling the FIFO, as a host IN
-  can change its data toggle immediately. FW89 uses programmed I/O
+  FW89 leaves AC_RX and AC_TX alone and restores SERIAL_EN on detach.
+* Use the BSP's `usb_msc_start` for the mass storage descriptors and the
+  shared control path in `lib/usb-cdc-acm.c`. The default bulk endpoints
+  are IN 1 and OUT 2 (slots 2 and 3). Read each slot's byte count and
+  commit only short packets. A full IN packet drains when the slot has
+  64 bytes free again. Finish CONFIG writes before filling the FIFO, as a
+  host IN can change its data toggle immediately. FW89 uses programmed I/O
   because channel 2, used for USB DMA in recovery89, serves the display.
 
 ## Stock supply traces
@@ -41,7 +45,7 @@ and the stock wrote 0B, retaining USBHS1.
 
 ## Diagnosing a stalled attachment
 
-`usb: D+ enabled` means the pull-up was requested and read back. The sector counts follow
+`usb: D+ enabled` means the PMIC bit was requested and read back. The sector counts follow
 host configuration. If configuration stalls, `usb: waiting` reports the
 controller generation change, address, PMIC supply and read result,
 SERIAL_EN and USB_CFG. In emulator 631b8405c5 an S75 with no USB/IP
@@ -89,8 +93,8 @@ SERIAL_EN controls Z1501, the serial switch. The pull-up is external
 to the USB controller. Resetting USB_CFG alone cannot remove it.
 
 SUPPLY_ENABLE_2 (0x07) bits 0 and 1 are VREGUSB_EN and USBHS1_EN
-(`peripheral/pmic/D1094XX.h`, BSP dcbb44a). FW89 now disconnects the
-pull-up and enables VREGUSB during the 90 ms reset, with SERIAL_EN low.
+(`peripheral/pmic/D1094XX.h`). FW89 clears USBHS1 and enables VREGUSB
+before the 90 ms disconnect. SERIAL_EN goes low after USBHS1 is set.
 The stock's USB_MODE signal comes from the PMIC, independently of
 USB_CFG. Readback verifies the register value only.
 
