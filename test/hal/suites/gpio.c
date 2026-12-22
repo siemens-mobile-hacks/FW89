@@ -4,13 +4,14 @@
  * 11-15). The interrupt is raised by driving MMCI_DAT1 (GPIO 39) in manual mode with its input
  * function on EXTI1: the pin's own input path sees the level it drives (the bsp's
  * unit/keypad/scan.c shows the same for the keypad inputs). GPIO 39 only reaches a test point
- * on the S75 (board-s75.md fact 9); on the EL71 it is OPEN_CLOSE_SW2, with no driver drawn
- * (board-el71.md fact 12). The suite restores the pin and the EXTI edges as it found them.
+ * on the S75 (board-s75.md fact 9); on the EL71 it is OPEN_CLOSE_SW2, which the slider's sensor
+ * drives (board-el71.md fact 12), so nothing is driven there. The suite restores the pin and the EXTI edges as it found them.
  */
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
+#include <board.h>
 #include <pmb887x.h>
 #include <hal/gpio.h>
 #include <hal/stm.h>
@@ -63,13 +64,6 @@ HALTEST_SUITE(gpio) {
 	tap_eq_u32("register holds the config", GPIO_PS_MANUAL | GPIO_PDPU_PULLUP | GPIO_ENAQ_ON,
 	        GPIO_PIN(PIN) & ~GPIO_DATA);
 
-	hal_gpio_config(PIN, HAL_GPIO_MANUAL | HAL_GPIO_OUTPUT);
-	hal_gpio_write(PIN, true);
-	tap_ok(hal_gpio_read(PIN), "a manual output driven high reads high");
-	hal_gpio_write(PIN, false);
-	tap_ok(!hal_gpio_read(PIN), "a manual output driven low reads low");
-	tap_eq_u32("write changes only the level", GPIO_PS_MANUAL | GPIO_DIR_OUT, GPIO_PIN(PIN));
-
 	tap_eq_u32("GPIO 39 feeds EXTI1", 1, (uint32_t)hal_gpio_exti_line(PIN, &alt));
 	tap_eq_u32("through ALT2", 2, alt);
 	tap_eq_u32("DIF_HD feeds EXTI7", 7, (uint32_t)hal_gpio_exti_line(GPIO_DIF_HD, NULL));
@@ -77,6 +71,18 @@ HALTEST_SUITE(gpio) {
 	tap_ok(hal_gpio_exti_line(GPIO_KP_IN1, NULL) < 0, "a pin without an EXTI function has none");
 	tap_ok(hal_exti_attach(HAL_EXTI_LINES, HAL_EXTI_BOTH, 2, handler, 0) < 0,
 	        "attach refuses a line that doesn't exist");
+
+	if (fw89_board_is(FW89_PHONE_EL71)) {
+		hal_gpio_config(PIN, saved);
+		tap_skip("driven levels and edges", "the slider's sensor drives the pin");
+		return;
+	}
+	hal_gpio_config(PIN, HAL_GPIO_MANUAL | HAL_GPIO_OUTPUT);
+	hal_gpio_write(PIN, true);
+	tap_ok(hal_gpio_read(PIN), "a manual output driven high reads high");
+	hal_gpio_write(PIN, false);
+	tap_ok(!hal_gpio_read(PIN), "a manual output driven low reads low");
+	tap_eq_u32("write changes only the level", GPIO_PS_MANUAL | GPIO_DIR_OUT, GPIO_PIN(PIN));
 
 	drive(true);
 	quiet();
