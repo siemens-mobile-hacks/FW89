@@ -273,7 +273,8 @@ switch of the stock volumes, and `bus_seq` is odd while anything holds it. A rea
 uncached data banks without the lock when `bus_seq` is even before its copy and the same after,
 and reads under the lock otherwise. A writable mount verifies every read and checks the whole
 tree, about 200k reads for the S66's /data, and on ARMv5 a NuttX mutex is software atomics
-through veneers: the lock cost 0.7 s of the 2.3 s mount in the emulator.
+through veneers: the lock cost 0.7 s of the 2.3 s mount in the emulator. The mount may also write:
+its repairs after a cut of power ([hw/sgold-ffs.md](hw/sgold-ffs.md)).
 
 **SGOLD2 /data reads:** `fw89_data.c` does the same with its MTD lock. Every program and erase
 of the data region, and the EXIT erase (`fw89_data_hold()`), runs under the lock, and `g_seq` is
