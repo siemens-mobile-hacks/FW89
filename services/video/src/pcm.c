@@ -41,7 +41,7 @@ struct vpcm {
 	uint32_t rate;
 	int16_t gl[MAX_CH], gr[MAX_CH];
 	int16_t *raw, *out; /* in_ch interleaved; out_ch interleaved */
-	size_t raw_cap, out_cap; /* frames */
+	size_t raw_cap, out_cap; /* samples: the channels can change from frame to frame */
 
 	AVCodecContext *dec;
 	AVFrame *frame;
@@ -137,13 +137,14 @@ void vpcm_mix_gains(const AVChannelLayout *layout, int in, int16_t *left, int16_
 }
 
 static bool reserve(int16_t **b, size_t *cap, size_t frames, int ch) {
-	if (frames <= *cap)
+	size_t samples = frames * (size_t)ch;
+	if (samples <= *cap)
 		return true;
-	int16_t *n = realloc(*b, frames * (size_t)ch * sizeof(int16_t));
+	int16_t *n = realloc(*b, samples * sizeof(int16_t));
 	if (!n)
 		return false;
 	*b = n;
-	*cap = frames;
+	*cap = samples;
 	return true;
 }
 

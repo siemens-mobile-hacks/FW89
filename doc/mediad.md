@@ -102,7 +102,9 @@ up to `budget` files, so the service thread can answer requests between steps. T
 at a low priority.
 
 - **Roots:** up to 4 (`/card`, `/data/music`).
-  - Directories up to 12 deep; names starting with `.` are skipped.
+  - Directories up to 12 deep; names starting with `.` are skipped, and so is a path longer than
+    the system takes (NuttX's `CONFIG_PATH_MAX`, 256 bytes). Any other error in reading the card
+    ends the scan, and the old index stays.
   - Audio is recognised by extension: mp3, m4a, m4b, mp4, aac, flac, ogg, oga, wav, amr, awb.
   - `.m3u` and `.m3u8` files become playlists.
 - **Incremental:** a file whose path, size and mtime match the old index is copied from it without
@@ -116,6 +118,9 @@ at a low priority.
   `library.idx.tmp`, fsynced and renamed into place), so a power cut leaves the old index or the
   new one. The queue is then remapped by path (`md_queue_remap`). When more than half of the pack
   is unused, it is compacted, also through lib/safefile.
+- **Out of memory:** the scan ends, and the old index stays: never one with songs or playlists
+  missing. A scan that fails for any reason leaves a request to read every file again
+  (`mediad_set_legacy`) to the next one.
 
 ## The thumbnail pack (`thumbs.pack`)
 
@@ -294,10 +299,13 @@ done.
   - URLs and paths with drive letters (D17) are skipped.
 - **Missing files:** entries not in the index are left out of `MEDIAD_V_PLAYLIST_TRACKS`.
 - **Saving:** the queue is saved as M3U8 with `#EXTINF` lines (`MEDIAD_REQ_QUEUE_SAVE`). Paths
-  inside the playlist folder are written relative to it.
+  inside the playlist folder are written relative to it, with `./` before a name that would read
+  back as something else (`#`, a space or a drive letter first).
 
 ## The play queue
 
+- **Length:** 5,000 songs (`queue_max`); the library holds 20,000. Of a longer view the queue takes
+  the 5,000 around the chosen song: half before it, half after, less at an end of the view.
 - **Order:** the queue holds track ids in their original order, plus a play order.
   - **Shuffle:** Fisher–Yates with the current track first.
   - **Shuffle off:** the original order resumes at the current track.
@@ -314,6 +322,9 @@ done.
   - `queue.state` holds the play order, position, current path, shuffle and repeat.
   - Both are written at `mediad_destroy` and by `mediad_save_state`, the glue's job at shutdown
     and on pause. After a restart, `mediad_resume` plays from the saved position.
+  - The two files are written one after the other. A state whose current path isn't the song at its
+    place in the queue is another queue's (a power cut came between them): the order is then the
+    list's, from that song if the queue has it, else from the start.
 - **Power cuts** (D28): every file in the cache directory is replaced through lib/safefile, and
   `mediad_create` first finishes any rename a cut interrupted. lib/safefile removes the
   target before renaming (`rename()` never replaces one, D28), so a cut can leave only `<file>.tmp`; it is taken when it is whole:

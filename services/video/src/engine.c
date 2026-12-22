@@ -79,6 +79,7 @@
 #define RESTART_PKTS   28 /* enough for the longer lead at 30 fps */
 #define NONREF_MS      20 /* enable FFmpeg's non-reference discard */
 #define ON_TIME_N     12 /* frames on time before the decoder skips less */
+#define LONG_GAP_MS   1000 /* a picture due later than this: the position follows the clock */
 #define RESERVE       (1536 * 1024) /* memory left free after the estimate ("Video too large") */
 #define MAX_PIXELS    (2048 * 2048)
 #define CALL_MS       2000
@@ -183,6 +184,7 @@ struct video {
 	struct vscale_blocks *changes; /* two alternating MS Video 1 change maps */
 	unsigned int history; /* consecutive native pictures, reset on discontinuities */
 	int64_t floor_ms; /* after a start or seek: the first video packet's time; -1 unknown */
+	bool sound_first; /* the sound started without one: its read-ahead filled up before it */
 	int64_t last_show_t;
 	uint32_t errors, pk_sent;
 	bool info_decoded; /* the info has what the first decoded frame tells */
@@ -964,6 +966,8 @@ static bool audio_accept(struct video *v, const AVPacket *p) {
 
 /* Moves queued sound packets into the feed while it has room. */
 static void audio_flush(struct video *v) {
+	if (v->a.failed)
+		q_clear(&v->aq); /* a full queue would keep the picture's packets from being read */
 	if (v->a.kind == A_NONE || v->a.failed || v->floor_ms < 0)
 		return;
 	for (;;) {
@@ -991,6 +995,22 @@ static void audio_flush(struct video *v) {
 
 static bool video_queue_full(const struct video *v) {
 	return v->vq.bytes >= v->vq_max || v->vq.n >= Q_MAX_PKTS - 1;
+}
+
+static bool audio_queue_full(const struct video *v) {
+	return v->aq.bytes >= v->aq_max || v->aq.n >= Q_MAX_PKTS - 1;
+}
+
+/* No picture within the sound's read-ahead: the sound starts alone, at its first packet or
+   where the user sought to, and the first picture waits for its time on the sound's clock. */
+static void start_sound_first(struct video *v) {
+	int64_t ms = ts_ms(v, v->as, v->aq.p[v->aq.head]->pts);
+
+	pthread_mutex_lock(&v->mu);
+	v->floor_ms = ms > v->pos_ms ? ms : v->pos_ms;
+	pthread_mutex_unlock(&v->mu);
+	v->sound_first = true;
+	clock_set_system(v, v->floor_ms);
 }
 
 /* Opens the feed's track in audiod once it holds enough to decode from. */
@@ -1178,7 +1198,7 @@ static bool pace_pcm(const struct video *v) {
 static bool want_more(struct video *v) {
 	if (v->eof)
 		return false;
-	if (video_queue_full(v) || v->aq.bytes >= v->aq_max || v->aq.n >= Q_MAX_PKTS - 1)
+	if (video_queue_full(v) || audio_queue_full(v))
 		return false;
 	if (v->vq.n < 2)
 		return true;
@@ -1285,6 +1305,8 @@ static void demux(struct video *v) {
 		dispatch(v, v->pkt);
 		audio_flush(v);
 	}
+	if (v->floor_ms < 0 && !v->eof && !v->a.failed && v->aq.n && audio_queue_full(v))
+		start_sound_first(v);
 	audio_flush(v);
 	if (v->eof && v->a.feed && !v->aq.n && !v->a.pend_len)
 		audiod_feed_end(v->a.feed);
@@ -1713,6 +1735,15 @@ static bool predecode(struct video *v) {
 	return r >= 0 && now_ms() - begin <= v->decode_ms / 2;
 }
 
+/* The position follows the clock while no picture moves it. */
+static void follow_clock(struct video *v) {
+	pthread_mutex_lock(&v->mu);
+	int64_t c = clock_now(v);
+	if (!v->seek_req && c > v->pos_ms)
+		v->pos_ms = (uint32_t)c;
+	pthread_mutex_unlock(&v->mu);
+}
+
 /* A decoded frame: shown at its time, or dropped when late. */
 static void present(struct video *v, AVFrame *f) {
 	int64_t ms = frame_ms(v, f);
@@ -1771,6 +1802,8 @@ static void present(struct video *v, AVFrame *f) {
 			continue;
 		}
 		wait_ms(v, ahead < 20 ? ahead : 20);
+		if (ahead > LONG_GAP_MS)
+			follow_clock(v);
 	}
 	show(v, f, (uint32_t)ms);
 	v->last_show_t = now_ms();
@@ -1853,11 +1886,7 @@ static void step(struct video *v) {
 		audio_start(v);
 		if (v->a.started && !v->a.failed && !v->a.done) {
 			wait_ms(v, 50);
-			pthread_mutex_lock(&v->mu);
-			int64_t c = clock_now(v);
-			if (!v->seek_req && c > v->pos_ms)
-				v->pos_ms = (uint32_t)c;
-			pthread_mutex_unlock(&v->mu);
+			follow_clock(v);
 			return;
 		}
 		set_state(v, v->read_failed ? VIDEO_FAILED : VIDEO_ENDED);
@@ -1884,8 +1913,14 @@ static void step(struct video *v) {
 		return;
 	AVPacket *p = q_pop(&v->vq);
 	if (!p) {
-		if (!v->eof)
+		if (!v->eof) {
+			/* The sound's read-ahead is full and holds no picture: wait for the sound. */
+			audio_start(v);
+			follow_clock(v);
+			if (audio_queue_full(v))
+				wait_ms(v, 20);
 			return;
+		}
 		if (pace_by_clock(v) && v->lag == 3) {
 			/* No key remains. Draining the abandoned GOP would replay stale pictures. */
 			v->video_done = true;
@@ -1996,7 +2031,7 @@ static void preroll(struct video *v) {
 	for (int i = 0; i < 64 && !v->video_done && v->state != VIDEO_FAILED; i++) {
 		uint32_t before = v->stats.shown;
 		step(v);
-		if (v->stats.shown != before || commands_pending(v))
+		if (v->stats.shown != before || commands_pending(v) || v->sound_first)
 			break;
 	}
 	v->preroll = false;
@@ -2020,6 +2055,7 @@ static void do_seek(struct video *v, uint32_t ms) {
 	v->read_failed = v->eof = v->drained = v->video_done = false;
 	v->a.failed = v->a.kind == A_NONE || !v->info.sound;
 	v->floor_ms = -1;
+	v->sound_first = false;
 	cal_reset(v);
 	v->sclk_valid = v->aclk_valid = false;
 	v->last_show_t = 0;

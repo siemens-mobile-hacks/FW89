@@ -135,6 +135,13 @@ static void stop(struct mediad *md) {
 		md->cfg.player->stop(md->cfg.player_ctx);
 }
 
+/* A view longer than the queue: the part of it around the chosen song. */
+static uint32_t window(uint32_t total, uint32_t max, uint32_t start) {
+	if (total <= max || start < max / 2)
+		return 0;
+	return start - max / 2 < total - max ? start - max / 2 : total - max;
+}
+
 int mediad_queue_set(struct mediad *md, uint32_t view, uint32_t parent, uint32_t start) {
 	uint32_t total = mediad_view_count(md, view, parent), n = 0;
 	int r;
@@ -143,12 +150,14 @@ int mediad_queue_set(struct mediad *md, uint32_t view, uint32_t parent, uint32_t
 		return mediad_queue_jump(md, start);
 	if (total == 0 || start >= total)
 		return MEDIAD_ERANGE;
+	uint32_t first = window(total, md->cfg.queue_max, start);
+	start -= first;
 	if (total > md->cfg.queue_max)
 		total = md->cfg.queue_max;
 	if ((r = reserve(md, total)) != MEDIAD_EOK)
 		return r;
 	while (n < total) {
-		uint32_t k = mediad_view_page(md, view, parent, n, total - n, md->items + n);
+		uint32_t k = mediad_view_page(md, view, parent, first + n, total - n, md->items + n);
 		if (k == 0)
 			break;
 		n += k;
@@ -382,6 +391,9 @@ static int write_m3u8(struct mediad *md, const char *path, const char *rel_dir) 
 		const char *out = p;
 		if (rel_dir && strncmp(p, rel_dir, dl) == 0 && p[dl] == '/')
 			out = p + dl + 1;
+		/* Read back, these would be a comment, a trimmed name or a drive letter. */
+		if (out != p && (strchr("# \t", out[0]) || out[1] == ':'))
+			put(&f, "./");
 		put(&f, out);
 		put(&f, "\n");
 	}
@@ -517,16 +529,20 @@ int md_queue_load(struct mediad *md) {
 		order_ok = order_ok && seen;
 		md_free(seen);
 	}
+	uint32_t id = MDX_NONE;
+	if (have_state)
+		mdx_find_path(&md->idx, st->current, &id);
+	/* A power cut between the two files leaves a new queue with the state of the one before. */
+	order_ok = order_ok && md->items[md->order[st->cur]] == id;
 	if (order_ok) {
 		md->cur = st->cur;
 	} else {
 		/* The files changed: sequential order, at the saved track if it is still there. */
-		uint32_t at = 0, id;
-		if (have_state && mdx_find_path(&md->idx, st->current, &id) == MDX_OK) {
-			for (uint32_t i = 0; i < md->qlen; i++)
-				if (md->items[i] == id)
-					at = i;
-		} else {
+		uint32_t at = 0;
+		while (at < md->qlen && md->items[at] != id)
+			at++;
+		if (at == md->qlen) {
+			at = 0;
 			md->position_ms = 0;
 		}
 		md->shuffle = false;
