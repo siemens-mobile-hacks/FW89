@@ -1,0 +1,106 @@
+/* SPDX-License-Identifier: MIT */
+/*
+ * Calendar (apps/organizer/calendar.c) on damaged files: it opens with the events that can be
+ * read and keeps the old file.
+ *
+ *   test_calendar_app WORKDIR
+ */
+#include "sdk_stand_in_edit.h"
+
+#include "calendar.c"
+
+void fw89_now(struct fw89_datetime *t) {
+	*t = (struct fw89_datetime){.year = 2026, .mon = 12, .mday = 22};
+}
+
+int fw89_sys_get(int key, int32_t *value) {
+	(void)key;
+	*value = 1;
+	return 0;
+}
+
+int fw89_ui_size(int size) {
+	(void)size;
+	return 240;
+}
+
+fw89_el fw89_panel(fw89_screen *s, int gap) {
+	(void)s, (void)gap;
+	return 0;
+}
+
+fw89_el fw89_el_box(fw89_screen *s, fw89_el parent, unsigned flags, int gap) {
+	(void)s, (void)parent, (void)flags, (void)gap;
+	return 0;
+}
+
+fw89_el fw89_el_text(
+        fw89_screen *s, fw89_el parent, unsigned flags, int style, int color, const char *text) {
+	(void)s, (void)parent, (void)flags, (void)style, (void)color, (void)text;
+	return 0;
+}
+
+void fw89_el_set_text(fw89_screen *s, fw89_el el, const char *text) {
+	(void)s, (void)el, (void)text;
+}
+
+void fw89_el_set_color(fw89_screen *s, fw89_el el, int color) {
+	(void)s, (void)el, (void)color;
+}
+
+static char file[200], old[220];
+
+/* Opens the app on n bytes of ev; the events it shows, or its error. */
+static int open_with(const void *ev, size_t n, bool *told) {
+	write_all(file, ev, n);
+	dialog_title = NULL;
+	int err = create(&the_app);
+	*told = dialog_title != NULL;
+	if (err)
+		return err;
+	fw89_screen_pop(the_app.top);
+	return (int)count;
+}
+
+int main(int argc, char **argv) {
+	if (argc < 2)
+		return 2;
+	work = argv[1];
+	char cmd[300];
+	snprintf(cmd, sizeof(cmd), "rm -rf '%s' && mkdir -p '%s'", work, work);
+	CHECK(system(cmd) == 0);
+	snprintf(file, sizeof(file), "%s/calendar.events-v1", work);
+
+	static struct event ev[LIMIT + 1], got[LIMIT + 1];
+	for (unsigned i = 0; i <= LIMIT; i++) {
+		ev[i] = (struct event){.day = (int)(40000 + i), .minute = -1};
+		snprintf(ev[i].title, sizeof(ev[i].title), "event %u", i);
+	}
+	bool told;
+	CHECK(open_with(ev, 3 * sizeof(*ev), &told) == 3 && !told);
+
+	/* One bad event of three. */
+	ev[1].minute = 5000;
+	CHECK(open_with(ev, 3 * sizeof(*ev), &told) == 2 && told);
+	snprintf(old, sizeof(old), "%s.damaged1", file);
+	CHECK(read_all(old, got, sizeof(got)) == 3 * sizeof(*ev) && !memcmp(got, ev, 3 * sizeof(*ev)));
+	CHECK(read_all(file, got, sizeof(got)) == 2 * sizeof(*ev) && !strcmp(got[1].title, "event 2"));
+	/* The next start finds a good file. */
+	CHECK(create(&the_app) == 0 && count == 2);
+	fw89_screen_pop(the_app.top);
+	ev[1].minute = -1;
+
+	/* Cut in the middle of an event; too many; nothing readable. Each old file is kept. */
+	CHECK(open_with(ev, 2 * sizeof(*ev) + 7, &told) == 2 && told);
+	CHECK(open_with(ev, sizeof(ev), &told) == LIMIT && told);
+	CHECK(open_with("rubbish", 7, &told) == 0 && told);
+	for (int i = 1; i <= 4; i++) {
+		snprintf(old, sizeof(old), "%s.damaged%d", file, i);
+		CHECK(access(old, F_OK) == 0);
+	}
+	CHECK(create(&the_app) == 0 && count == 0);
+	fw89_screen_pop(the_app.top);
+
+	printf("test_calendar_app: %s\n", failures ? "FAIL" : "OK");
+	return failures ? 1 : 0;
+}

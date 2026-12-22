@@ -57,7 +57,8 @@ its text twice in LVGL's heap (the About app's licence texts do the same).
 A GET over a thread of its own (`fetch_start`, `fetch_get`, `fetch_cancel`, `fetch_finish`, and
 `fetch_drop`, which cancels without waiting: the thread frees the fetch when it ends, so leaving
 a page, loading another or closing the app never waits on the UI thread for a connect or a name
-being resolved),
+being resolved; the package's code stays until the thread ends: see
+[sdk/guide.md](../sdk/guide.md)),
 32 KiB of stack (the TLS handshake runs on it), written for POSIX sockets and the SDK's TLS
 client because `apps/` sees only `sdk/include/fw89` and libc (NuttX-Apps' `webclient` is not an
 allowed include there, D57):

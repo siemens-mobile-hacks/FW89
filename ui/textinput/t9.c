@@ -3,6 +3,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
@@ -194,6 +195,17 @@ static bool russian(const char *s) {
 	return (unsigned char)*s >= 128;
 }
 
+/* A damaged history is set aside for whoever wants to look, and learning starts over. */
+static bool start_over(void) {
+	memset(book, 0, sizeof(*book));
+	if (rename(HISTORY, HISTORY ".damaged") && unlink(HISTORY)) {
+		free(book);
+		book = NULL;
+		return false;
+	}
+	return true;
+}
+
 static bool load(void) {
 	if (book)
 		return true;
@@ -203,32 +215,38 @@ static bool load(void) {
 	int fd = safefile_open(HISTORY, complete, NULL);
 	if (fd == -ENOENT)
 		return true;
-	if (fd < 0)
-		goto fail;
+	if (fd < 0) {
+		free(book);
+		book = NULL;
+		return false;
+	}
 	struct counts n;
+	errno = 0;
 	bool ok = header(fd, &n) &&
 	          read(fd, book->words, n.words * sizeof(struct entry)) ==
 	                  (ssize_t)(n.words * sizeof(struct entry)) &&
 	          read(fd, book->pairs, n.pairs * sizeof(struct entry)) ==
 	                  (ssize_t)(n.pairs * sizeof(struct entry));
+	bool unread = !ok && errno;
 	close(fd);
+	if (unread) { /* not damaged: another try may read it */
+		free(book);
+		book = NULL;
+		return false;
+	}
 	if (!ok)
-		goto fail;
+		return start_over();
 	for (unsigned i = 0; i < n.words; i++) {
 		struct entry *w = &book->words[i];
 		if (!w->hits || !valid(w->word) || *w->prev)
-			goto fail;
+			return start_over();
 	}
 	for (unsigned i = 0; i < n.pairs; i++) {
 		struct entry *p = &book->pairs[i];
 		if (!p->hits || !valid(p->word) || !valid(p->prev) || russian(p->word) != russian(p->prev))
-			goto fail;
+			return start_over();
 	}
 	return true;
-fail:
-	free(book);
-	book = NULL;
-	return false;
 }
 
 int t9_flush(void) {

@@ -286,6 +286,7 @@ static void about_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	size_t n = sizeof(sub[i]);
 	struct fw89_device d;
 	struct fw89_status st;
+	char from[12];
 	fw89_device_info(&d);
 	r->kind = FW89_ROW_DOUBLE;
 	r->flags = FW89_ROW_KV;
@@ -305,8 +306,8 @@ static void about_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 		case A_IMEI:
 			if (!d.imei[0])
 				snprintf(b, n, "%s", fw89_tr("settings.unknown"));
-			else if (strncmp(d.imei_from, "eeprom", 6) == 0)
-				snprintf(b, n, "%s (%s)", d.imei, d.imei_from);
+			else if (fw89_device_imei_source(from, sizeof(from)), !strncmp(from, "eeprom", 6))
+				snprintf(b, n, "%s (%s)", d.imei, from);
 			else
 				snprintf(b, n, "%s", d.imei);
 			break;

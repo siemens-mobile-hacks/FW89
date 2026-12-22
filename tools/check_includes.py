@@ -17,7 +17,7 @@ reach, resolves each one with the compiler's own search path (-iquote, -I, -isys
                shares the SDK's TLS client's calls)
   sdk          lib/, services/, platform/include/ and sdk/ (sdk/src implements the SDK calls
                outside the UI; the TLS client asks the RTC whether the clock was set), Mbed
-               TLS's and lodepng's headers (the TLS client, fw89_inflate)
+               TLS's and miniz's headers (the TLS client, fw89_inflate)
   ui           as services, plus ui/ and sdk/ (ui/ implements the SDK's UI calls)
   apps         sdk/include/fw89/ and the app's own directory apps/<app>/
 
@@ -40,7 +40,7 @@ ALLOWED = {
     'init': ['lib/', 'services/', 'platform/include/', 'third_party/', 'ui/include/',
              'sdk/include/fw89/'],
     'sdk': ['lib/', 'services/', 'platform/include/', 'sdk/', 'third_party/mbedtls/include/',
-            'third_party/lodepng/'],
+            'third_party/miniz/'],
     'ui': ['lib/', 'services/', 'platform/include/', 'third_party/', 'ui/', 'sdk/'],
     'apps': ['sdk/include/fw89/'],
 }

@@ -456,6 +456,10 @@ int bus_call(struct bus *b, enum bus_endpoint dst, uint16_t type, const void *da
 		return -EINVAL;
 	pthread_mutex_lock(&b->call_lock);
 	r = build(b, &m, type, BUS_K_CALL, data, len);
+	/* Late replies to calls that timed out would leave the answer no room, when the service runs
+	 * before this thread receives. */
+	while (r == 0 && receive(b->rx_reply, reply, 0) >= 0) {
+	}
 	if (r == 0)
 		r = send_call(b, dst, &m, len, deadline);
 	while (r == 0) {

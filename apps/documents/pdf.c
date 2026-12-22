@@ -20,6 +20,7 @@ struct span {
 };
 struct object {
 	unsigned id;
+	size_t at; /* in the file; for one in an object stream, where the stream is */
 	struct span dict, stream;
 	unsigned char *owned;
 };
@@ -98,11 +99,21 @@ static struct span value(struct span s, const char *key) {
 }
 static int compare(const void *a, const void *b) {
 	const struct object *x = a, *y = b;
-	return (int)x->id - (int)y->id;
+	if (x->id != y->id)
+		return (int)x->id - (int)y->id;
+	return x->at < y->at ? -1 : x->at > y->at;
 }
+/* The last version: an edited file has the new objects after the old ones, with the same id. */
 static const struct object *lookup(const struct pdf *d, unsigned id) {
-	struct object key = {.id = id};
-	return bsearch(&key, d->objects, d->n, sizeof(key), compare);
+	unsigned lo = 0, hi = d->n;
+	while (lo < hi) {
+		unsigned mid = lo + (hi - lo) / 2;
+		if (d->objects[mid].id <= id)
+			lo = mid + 1;
+		else
+			hi = mid;
+	}
+	return lo && d->objects[lo - 1].id == id ? &d->objects[lo - 1] : NULL;
 }
 static int reference(struct span *s) {
 	int id = number(token(s));
@@ -407,6 +418,7 @@ static bool unpack(struct pdf *d, struct object *o) {
 	}
 	struct span header = {data.p, data.p + first};
 	const unsigned char *base = header.end;
+	size_t at = o->at;
 	for (int i = 0; i < n; i++) {
 		int id = number(token(&header)), offset = number(token(&header));
 		if (id <= 0 || offset < 0 || offset >= data.end - base)
@@ -419,7 +431,7 @@ static bool unpack(struct pdf *d, struct object *o) {
 		struct object *obj = append(d);
 		if (!obj)
 			return false;
-		*obj = (struct object){.id = (unsigned)id, .dict = {base + offset, data.end}};
+		*obj = (struct object){.id = (unsigned)id, .at = at, .dict = {base + offset, data.end}};
 	}
 	return true;
 }
@@ -441,7 +453,8 @@ static bool index_pdf(struct pdf *d, struct span s) {
 		struct object *o = append(d);
 		if (!o)
 			return false;
-		*o = (struct object){.id = (unsigned)id, .dict = rest};
+		*o = (struct object){
+		        .id = (unsigned)id, .at = (size_t)(rest.p - d->data), .dict = rest};
 		s = rest;
 		while ((t = token(&s)).p && !equal(t, "stream") && !equal(t, "endobj")) {
 		}
@@ -478,15 +491,18 @@ static bool index_pdf(struct pdf *d, struct span s) {
 	for (unsigned i = 0; i < outer; i++)
 		if (equal(object_type(d->objects[i].dict), "/ObjStm") && !unpack(d, &d->objects[i]))
 			return false;
+	qsort(d->objects, d->n, sizeof(*d->objects), compare);
+	size_t newest = 0;
 	for (unsigned i = 0; i < d->n; i++) {
-		struct span dict = d->objects[i].dict;
-		if (equal(object_type(dict), "/Catalog")) {
-			struct span ref = after(dict, "/Pages");
-			if (ref.p)
+		const struct object *o = &d->objects[i];
+		if (o->at >= newest && lookup(d, o->id) == o && equal(object_type(o->dict), "/Catalog")) {
+			struct span ref = after(o->dict, "/Pages");
+			if (ref.p) {
 				root = reference(&ref);
+				newest = o->at;
+			}
 		}
 	}
-	qsort(d->objects, d->n, sizeof(*d->objects), compare);
 	unsigned budget = d->n;
 	return pages(d, root, 0, &budget) && d->count;
 }
@@ -773,6 +789,9 @@ static void content(struct text *t, struct span s) {
 					string_text(t, item);
 				else if (*item.p == '-') {
 					item.p++;
+					const unsigned char *dot = memchr(item.p, '.', (size_t)(item.end - item.p));
+					if (dot)
+						item.end = dot;
 					if (number(item) > 120)
 						put(t, ' ');
 				}

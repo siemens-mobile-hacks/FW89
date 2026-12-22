@@ -1,5 +1,5 @@
 <!-- SPDX-License-Identifier: MIT -->
-# FW89 SDK v0.65
+# FW89 SDK v0.66
 
 The SDK is everything an app in `apps/` may use: the headers in `sdk/include/fw89` and POSIX.
 The build rejects any other include from an app (`tools/check_includes.py`, layer `apps`), so an
@@ -176,7 +176,7 @@ something, the major; `sdk/README.md` lists what each version added.
   `ENOMEM` when the RAM that holds its changes is full (`ENOSPC` stays "the volume is full");
   Files says so.
 - **0.13** (a smaller payload): `fw89_inflate` in `app.h`: unpacks raw deflate data into a
-  buffer (lodepng's inflate); About keeps its licence texts packed and unpacks the one shown.
+  buffer (miniz's inflate); About keeps its licence texts packed and unpacks the one shown.
 - **0.14** (a killed MIDlet ends): `FW89_JAVA_STUCK` in `java.h`: a run whose VM did not end
   after its stop; nothing starts until it does. `fw89_java_stop` stops a MIDlet's VM after
   1 s (was 2 s), a thread that never waits included, and answers -ETIMEDOUT for a stuck run.
@@ -275,6 +275,13 @@ something, the major; `sdk/README.md` lists what each version added.
   `_chosen` and `_set` (`fs.h`), which Settings → Storage chooses with it.
 - **0.56** adds the Bluetooth calls `fw89_bluetooth_share`, `fw89_bluetooth_ssh_control`,
   `fw89_bluetooth_bond`, `fw89_bluetooth_gamepad` and `fw89_bluetooth_bonds` (`bluetooth.h`, D142).
+- **0.66** moves where the IMEI came from out of `struct fw89_device` into
+  `fw89_device_imei_source` (`device.h`): 0.49 had appended the field without a new structure
+  version, so `fw89_device_info` wrote past the buffer of a package built with 0.47 or 0.48. The
+  structure is version 2 and packages with version 1 still link. `FW89_EV_PIN` (`bus.h`) has two
+  more results, `FW89_PIN_ERROR` (the card did not answer) and `FW89_PIN_ASKED` (the SIM asks, with
+  the tries left): a package that knows neither should ignore a result it doesn't know.
+  `struct fw89_bluetooth_details` is version 2 for the `get_percent` it got at version 1.
 - **0.65** adds `fw89_textview_log`, a text view in a smaller font that opens at its end, and
   `FW89_SYS_LOGGING`. `fw89_telephony_transmit_set` answers -ENOTSUP: nothing in the UI turns GSM
   transmit off any more (D38).

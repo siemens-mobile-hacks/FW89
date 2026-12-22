@@ -5,7 +5,8 @@
  * - A namespace is a compiled table of keys (struct settings_ns) with their types and defaults,
  *   stored as one file, <dir>/<name> (the firmware's dir is FW89_VAR_SETTINGS, platform/paths.h).
  * - A key that is not in the file has its default. A file that is missing or damaged gives the
- *   defaults; nothing is written until a value changes.
+ *   defaults; nothing is written until a value changes. A file that is there but can't be read (no
+ *   memory, an I/O error) gives the defaults too, and is never written: setting a value fails.
  * - Every change rewrites the file through lib/safefile: <name>.tmp is written and fsynced, then
  *   renamed over the old one. Opening a namespace finishes a rename that a cut interrupted (only
  *   a whole <name>.tmp is left), so a power cut leaves the old values or the new ones.

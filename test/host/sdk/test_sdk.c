@@ -273,8 +273,8 @@ static void test_audio(void) {
 	CHECK_INT(pb.volume, 4);
 	CHECK_INT(fw89_audio_open("/card/a.mp3", 0, true), -ENOSYS);
 	CHECK_INT(fw89_audio_set_eq(FW89_EQ_COUNT), -ERANGE);
-	CHECK_INT(fw89_api_version(), 0x0041);
-	CHECK_INT(FW89_API_VERSION, (0 << 8) | 65);
+	CHECK_INT(fw89_api_version(), 0x0042);
+	CHECK_INT(FW89_API_VERSION, (0 << 8) | 66);
 	fw89_capture *cap = NULL;
 	CHECK_INT(fw89_audio_capture_start(FW89_CAPTURE_RATE, 1000, &cap), -ENOSYS);
 	CHECK_INT(fw89_audio_capture_start(16000, 1000, &cap), -ENOTSUP);
@@ -342,6 +342,61 @@ static void test_beep(void) {
 	bus_close(ui);
 }
 
+/* The sanitizers' own (their header isn't always installed). */
+int __sanitizer_install_malloc_and_free_hooks(void (*malloc_hook)(const volatile void *, size_t),
+        void (*free_hook)(const volatile void *));
+
+static size_t largest_alloc;
+
+static void saw_malloc(const volatile void *p, size_t n) {
+	(void)p;
+	if (n > largest_alloc)
+		largest_alloc = n;
+}
+
+static void saw_free(const volatile void *p) {
+	(void)p;
+}
+
+/* Bits as deflate has them: a Huffman code's highest first. */
+static void code(uint8_t *out, size_t *at, unsigned bits, unsigned n) {
+	while (n--) {
+		out[*at / 8] |= (uint8_t)((bits >> n & 1) << (*at % 8));
+		++*at;
+	}
+}
+
+static void test_inflate(void) {
+	/* One zero, then 258 more of it 8000 times: 2 MB. */
+	static uint8_t bomb[16384], hello[] = {0xcb, 0x48, 0xcd, 0xc9, 0xc9, 0x07, 0x00};
+	size_t at = 0;
+	code(bomb, &at, 6, 3); /* the last block, fixed codes */
+	code(bomb, &at, 0x30, 8);
+	for (unsigned i = 0; i < 8000; i++)
+		code(bomb, &at, 0xc5 << 5, 13);
+	code(bomb, &at, 0, 7);
+	size_t len = at / 8 + 1, full = 1 + 8000 * 258;
+
+	char out[8] = {0};
+	CHECK_INT(fw89_inflate(out, sizeof(out), hello, sizeof(hello)), 5);
+	CHECK(!memcmp(out, "hello", 5));
+	CHECK_INT(fw89_inflate(out, 5, hello, sizeof(hello)), 5);
+	CHECK_INT(fw89_inflate(out, 4, hello, sizeof(hello)), -EINVAL);
+	CHECK_INT(fw89_inflate(out, 5, hello, sizeof(hello) - 2), -EINVAL);
+	CHECK_INT(fw89_inflate(out, 0, hello, sizeof(hello)), -EINVAL);
+
+	uint8_t *big = malloc(full);
+	CHECK(big != NULL);
+	/* Neither a second buffer of the output's size nor, without a limit, all of it. */
+	__sanitizer_install_malloc_and_free_hooks(saw_malloc, saw_free);
+	largest_alloc = 0;
+	CHECK_INT(fw89_inflate(big, full, bomb, len), (long)full);
+	CHECK_INT(fw89_inflate(big, 0, bomb, len), -EINVAL);
+	CHECK(largest_alloc < 65536);
+	free(big);
+	CHECK_INT(fw89_inflate(NULL, 0, (const uint8_t[]){3, 0}, 2), 0);
+}
+
 int main(int argc, char *argv[]) {
 	if (argc != 2) {
 		fprintf(stderr, "usage: test_sdk WORKDIR\n");
@@ -361,5 +416,6 @@ int main(int argc, char *argv[]) {
 	test_media(argv[1]);
 	test_names();
 	test_beep();
+	test_inflate();
 	return check_result("test_sdk");
 }

@@ -4,6 +4,8 @@
 #include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
 #include <unistd.h>
 #include "events.h"
 
@@ -46,8 +48,30 @@ static void time_string(char out[24], int minute) {
 			        hour < 12 ? "AM" : "PM");
 	}
 }
+static bool readable(const struct event *e) {
+	return e->day >= 0 && e->day < year_start(2201) && e->minute >= -1 && e->minute < 1440 &&
+	       e->repeat <= YEARLY && e->title[0] && memchr(e->title, 0, sizeof(e->title));
+}
+/* The damaged file's name once it was set aside, for the dialog; "" when all was well. */
+static char damaged[sizeof(path) + 24];
+/* Keeps the damaged file under another name and saves what could be read in its place. */
+static int set_aside(void) {
+	struct stat st;
+	int n = 1;
+	do
+		snprintf(damaged, sizeof(damaged), "%s.damaged%d", path, n);
+	while (stat(damaged, &st) == 0 && ++n < 10);
+	unlink(damaged);
+	if (rename(path, damaged)) {
+		damaged[0] = 0;
+		return -EIO;
+	}
+	return count ? fw89_fs_replace(path, events, count * sizeof(*events)) : 0;
+}
+/* A read error fails; damage doesn't: the calendar opens with the events that are intact. */
 static int load(void) {
 	count = 0;
+	damaged[0] = 0;
 	if (fw89_fs_app_path("calendar", "events-v1", path, sizeof(path)))
 		return -EIO;
 	int fd = fw89_fs_open(path, NULL, NULL);
@@ -66,18 +90,19 @@ static int load(void) {
 		used += n;
 	}
 	char extra;
-	bool invalid = read(fd, &extra, 1) != 0 || used % sizeof(*events);
+	ssize_t more = read(fd, &extra, 1);
 	close(fd);
-	if (invalid)
+	if (more < 0)
 		return -EIO;
-	count = used / sizeof(*events);
-	for (unsigned i = 0; i < count; i++) {
-		const struct event *e = &events[i];
-		if (e->day < 0 || e->day >= year_start(2201) || e->minute < -1 || e->minute >= 1440 ||
-		        e->repeat > YEARLY || !e->title[0] || !memchr(e->title, 0, sizeof(e->title)))
-			return -EIO;
+	unsigned n = used / sizeof(*events);
+	bool bad = more || used % sizeof(*events);
+	for (unsigned i = 0; i < n; i++) {
+		if (readable(&events[i]))
+			events[count++] = events[i];
+		else
+			bad = true;
 	}
-	return 0;
+	return bad ? set_aside() : 0;
 }
 static bool store(bool remove) {
 	struct event old = events[selected];
@@ -436,7 +461,17 @@ static int create(fw89_app *app) {
 		day = 0;
 	if (load())
 		return -EIO;
-	return fw89_screen_push(app, &def, NULL) ? 0 : -ENOMEM;
+	fw89_screen *s = fw89_screen_push(app, &def, NULL);
+	if (s && damaged[0]) {
+		struct fw89_dialog dialog = {.icon = FW89_ICON_WARNING,
+		        .tone = FW89_TONE_WARN,
+		        .title = tr("cal.damaged"),
+		        .name = fw89_path_name(damaged),
+		        .text = tr("cal.damaged_text"),
+		        .left = tr("ui.ok")};
+		fw89_dialog_show(s, &dialog);
+	}
+	return s ? 0 : -ENOMEM;
 }
 const struct fw89_app_def fw89_app_calendar = {.id = "calendar",
         .name = "calendar.name",

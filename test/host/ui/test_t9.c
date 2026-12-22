@@ -22,6 +22,7 @@ int main(void) {
 		assert(errno == EEXIST);
 	unlink("t9-test/t9-v1");
 	unlink("t9-test/t9-v1.tmp");
+	unlink("t9-test/t9-v1.damaged");
 	pid_t pid = fork();
 	assert(pid >= 0);
 	if (!pid) {
@@ -29,6 +30,9 @@ int main(void) {
 		FILE *bad = fopen("t9-test/t9-v1", "w");
 		assert(bad && fputs("short", bad) >= 0 && !fclose(bad));
 		first("4663", false, "good");
+		/* It is set aside once, and words are learned again. */
+		assert(!access("t9-test/t9-v1.damaged", F_OK) && access("t9-test/t9-v1", F_OK));
+		assert(!fw89_t9_add("afresh") && !access("t9-test/t9-v1", F_OK));
 		assert(!fw89_t9_delete(NULL));
 		first("4663", false, "good");
 		assert(c.exact >= 2 && !strcmp(c.word[1], "home"));

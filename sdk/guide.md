@@ -85,6 +85,11 @@ modules. `fw89pkg.py info` shows what a module imports, from whom.
 The rules of sdk/README.md hold: `fw89_*` calls only on the UI thread (a UI app's callbacks); a
 console program uses POSIX and the C library from its own task and must not call the UI.
 
+An app may detach a thread and close while it still runs (Browser does, for a name lookup): the
+module's code stays until the thread's start routine returns or calls `pthread_exit`. The thread
+must own its data and call nothing of the app's by then. An install or removal waits up to 30 s for
+such threads and says which app they belong to if they don't end.
+
 ## Recording sound
 
 The microphone is `fw89/audio.h`'s capture (SDK 0.53, doc/audiod.md "Capture"): 8 kHz mono
@@ -125,8 +130,9 @@ A `.pkg89` is a zip: a `manifest` (`fw89-package=1`, the name, version, and an `
 module and a `res=` line per resource), the modules, and the resources under `share/`. Installed,
 the resources are in `/app/share/<package>/`, programs in `/app/bin` as `<name>.elf` (on the
 terminal's PATH by bare name), libraries in `/app/lib` as `<name>.elf`, and the package itself in
-`/app/packages/<package>.pkg89`. Installing a package with a library its program needs installs
-both; uninstalling the program removes the library too, unless another package uses it.
+`/app/packages/<package>.pkg89`. A resource's name has at most 89 bytes. Installing a package with
+a library its program needs installs both; uninstalling the program removes the library too, unless
+another package uses it.
 
 **Friendly names.** A name is an id (`a-z 0-9 . _ -`); the phone's lists can show a title
 instead: `FW89_TITLE("Counter")` in the sources (`fw89/package.h`), or `--title TEXT` on

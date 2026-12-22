@@ -48,6 +48,7 @@ struct fw89_timer {
 
 static fw89_app the_app;
 static struct fw89_timer *timers[8];
+static void (*sheet_chosen)(fw89_screen *s, int index); /* of the last sheet */
 
 void *fw89_app_data(fw89_app *a) {
 	return a->data;
@@ -114,12 +115,12 @@ void fw89_softkeys(fw89_screen *s, const char *left, uint16_t centre, const char
 
 void fw89_sheet(fw89_screen *s, const char *title, const char *const *items, unsigned count,
         unsigned focus, void (*chosen)(fw89_screen *s, int index)) {
+	sheet_chosen = chosen;
 	(void)s;
 	(void)title;
 	(void)items;
 	(void)count;
 	(void)focus;
-	(void)chosen;
 }
 
 void fw89_title(fw89_screen *s, const char *title) {

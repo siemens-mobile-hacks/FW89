@@ -180,7 +180,8 @@ int elfload_parse(struct elfload *m, const void *elf, size_t len) {
 			uint32_t a = s.align ? s.align : 1;
 			m->region[i] = (uint8_t)r;
 			m->offset[i] = align_up(m->size[r], a);
-			if (m->offset[i] < m->size[r] || s.size > UINT32_MAX - m->offset[i])
+			if (m->offset[i] < m->size[r] || m->offset[i] > ELFLOAD_REGION_MAX ||
+			        s.size > ELFLOAD_REGION_MAX - m->offset[i])
 				return fail(m, -ENOEXEC, "section %u overflows its region", i);
 			m->size[r] = m->offset[i] + s.size;
 			if (a > m->align[r])
@@ -225,10 +226,8 @@ int elfload_parse(struct elfload *m, const void *elf, size_t len) {
 			return fail(m, -ENOEXEC, "relocation section %u: bad links", i);
 	}
 
-	if (m->size[ELFLOAD_CODE] > UINT32_MAX - 3)
-		return fail(m, -ENOEXEC, "code alignment overflow");
 	m->size[ELFLOAD_CODE] = align_up(m->size[ELFLOAD_CODE], 4);
-	if (m->nimports > (UINT32_MAX - m->size[ELFLOAD_CODE]) / ELFLOAD_VENEER_SIZE)
+	if (m->nimports > (ELFLOAD_REGION_MAX - m->size[ELFLOAD_CODE]) / ELFLOAD_VENEER_SIZE)
 		return fail(m, -ENOEXEC, "too many import veneers");
 	m->veneers = m->size[ELFLOAD_CODE];
 	m->size[ELFLOAD_CODE] += m->nimports * ELFLOAD_VENEER_SIZE;
@@ -247,18 +246,6 @@ const char *elfload_manifest(const struct elfload *m, const char *key, unsigned 
 		if (strncmp(p, key, klen) == 0 && p[klen] == '=' && index-- == 0)
 			return p + klen + 1;
 	return NULL;
-}
-
-int elfload_import(const struct elfload *m, unsigned index, const char **name,
-        const char **provider) {
-	if (index >= m->nimports)
-		return -1;
-	const char *p = m->imports;
-	for (unsigned i = 0; i < 2 * index; i++)
-		p += strlen(p) + 1;
-	*name = p;
-	*provider = p + strlen(p) + 1;
-	return 0;
 }
 
 int elfload_version_cmp(const char *a, const char *b) {
@@ -320,9 +307,10 @@ static int resolve_imports(struct state *st) {
 	struct elfload *m = st->m;
 	const struct elfload_link *l = st->l;
 	uint8_t *veneer = (uint8_t *)l->dst[ELFLOAD_CODE] + m->veneers;
+	const char *next = m->imports;
 	for (unsigned i = 0; i < m->nimports; i++) {
-		const char *name, *provider;
-		elfload_import(m, i, &name, &provider);
+		const char *name = next, *provider = name + strlen(name) + 1;
+		next = provider + strlen(provider) + 1;
 		struct elfload_symbol s = {0};
 		int ret = l->resolve(l->ctx, name, provider, &s);
 		if (ret == -ENOENT)
@@ -360,13 +348,14 @@ static int symbols(struct state *st) {
 			const char *name = sym_name(m, &s);
 			if ((s.info >> 4) == STB_LOCAL || !*name)
 				continue;
+			const char *iname = m->imports;
 			for (unsigned k = 0; k < m->nimports; k++) {
-				const char *iname, *provider;
-				elfload_import(m, k, &iname, &provider);
 				if (strcmp(iname, name) == 0) {
 					st->import[i] = (int16_t)k;
 					break;
 				}
+				iname += strlen(iname) + 1; /* its provider */
+				iname += strlen(iname) + 1;
 			}
 			if (st->import[i] < 0)
 				return fail(m, -ENOENT, "%s has no provider (build with fw89pkg.py)", name);
