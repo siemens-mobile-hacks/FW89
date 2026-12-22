@@ -32,15 +32,20 @@ public class ChoiceGroup extends Item implements Choice {
 		strings.addElement(stringPart);
 		images.addElement(imagePart);
 		fonts.addElement(null);
-		selected.addElement(Boolean.FALSE);
+		selected.addElement(first() ? Boolean.TRUE : Boolean.FALSE);
 		return strings.size() - 1;
+	}
+
+	/* The first element of a group that selects one is it. */
+	private boolean first() {
+		return type != MULTIPLE && selected.isEmpty();
 	}
 
 	public void insert(int elementNum, String stringPart, Image imagePart) {
 		strings.insertElementAt(stringPart, elementNum);
 		images.insertElementAt(imagePart, elementNum);
 		fonts.insertElementAt(null, elementNum);
-		selected.insertElementAt(Boolean.FALSE, elementNum);
+		selected.insertElementAt(first() ? Boolean.TRUE : Boolean.FALSE, elementNum);
 		repaint();
 	}
 
@@ -49,6 +54,8 @@ public class ChoiceGroup extends Item implements Choice {
 		images.removeElementAt(elementNum);
 		fonts.removeElementAt(elementNum);
 		selected.removeElementAt(elementNum);
+		if (type != MULTIPLE && getSelectedIndex() < 0 && !selected.isEmpty())
+			selected.setElementAt(Boolean.TRUE, Math.min(elementNum, selected.size() - 1));
 		repaint();
 	}
 
@@ -104,6 +111,10 @@ public class ChoiceGroup extends Item implements Choice {
 
 	public void setSelectedIndex(int elementNum, boolean isSelected) {
 		if (type != MULTIPLE) {
+			/* One is always selected (MIDP 2.0). */
+			if (!isSelected && elementNum >= 0 && elementNum < selected.size())
+				return;
+			selected.elementAt(elementNum);
 			for (int i = 0; i < selected.size(); i++)
 				selected.setElementAt(Boolean.FALSE, i);
 		}
@@ -116,8 +127,10 @@ public class ChoiceGroup extends Item implements Choice {
 			for (int i = 0; i < selected.size() && i < selectedArray.length; i++)
 				if (selectedArray[i]) {
 					setSelectedIndex(i, true);
-					break;
+					return;
 				}
+			if (!selected.isEmpty())
+				setSelectedIndex(0, true);
 			return;
 		}
 		for (int i = 0; i < selected.size() && i < selectedArray.length; i++)
@@ -146,7 +159,7 @@ public class ChoiceGroup extends Item implements Choice {
 	}
 
 	boolean focusable() {
-		return strings.size() > 0;
+		return strings.size() > 0 || super.focusable();
 	}
 
 	private int textHeight(int i, int w) {

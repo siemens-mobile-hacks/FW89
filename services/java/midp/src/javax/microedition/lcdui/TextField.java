@@ -115,7 +115,7 @@ public class TextField extends Item {
 	}
 
 	boolean focusable() {
-		return editable();
+		return editable() || super.focusable();
 	}
 
 	int height(Form form, int w) {

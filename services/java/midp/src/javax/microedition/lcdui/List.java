@@ -37,16 +37,23 @@ public class List extends Screen implements Choice {
 		strings.addElement(stringPart);
 		images.addElement(imagePart);
 		fonts.addElement(null);
-		selected.addElement(Boolean.FALSE);
+		selected.addElement(first() ? Boolean.TRUE : Boolean.FALSE);
 		repaintChrome();
 		return strings.size() - 1;
+	}
+
+	/* The first element of a list that selects one is it. */
+	private boolean first() {
+		return type != MULTIPLE && selected.isEmpty();
 	}
 
 	public void insert(int elementNum, String stringPart, Image imagePart) {
 		strings.insertElementAt(stringPart, elementNum);
 		images.insertElementAt(imagePart, elementNum);
 		fonts.insertElementAt(null, elementNum);
-		selected.insertElementAt(Boolean.FALSE, elementNum);
+		selected.insertElementAt(first() ? Boolean.TRUE : Boolean.FALSE, elementNum);
+		if (elementNum <= focus && selected.size() > 1)
+			focus++;
 		repaintChrome();
 	}
 
@@ -55,8 +62,11 @@ public class List extends Screen implements Choice {
 		images.removeElementAt(elementNum);
 		fonts.removeElementAt(elementNum);
 		selected.removeElementAt(elementNum);
-		if (focus >= strings.size())
-			focus = strings.size() - 1;
+		if (elementNum < focus || focus >= strings.size())
+			focus = Math.max(0, focus - 1);
+		if (type != MULTIPLE && getSelectedIndex() < 0 && !selected.isEmpty())
+			selected.setElementAt(Boolean.TRUE, type == IMPLICIT ? focus :
+			        Math.min(elementNum, selected.size() - 1));
 		repaintChrome();
 	}
 
@@ -113,6 +123,10 @@ public class List extends Screen implements Choice {
 
 	public void setSelectedIndex(int elementNum, boolean isSelected) {
 		if (type != MULTIPLE) {
+			/* One is always selected (MIDP 2.0). */
+			if (!isSelected && elementNum >= 0 && elementNum < selected.size())
+				return;
+			selected.elementAt(elementNum);
 			for (int i = 0; i < selected.size(); i++)
 				selected.setElementAt(Boolean.FALSE, i);
 		}
@@ -127,9 +141,11 @@ public class List extends Screen implements Choice {
 			for (int i = 0; i < selected.size() && i < selectedArray.length; i++) {
 				if (selectedArray[i]) {
 					setSelectedIndex(i, true);
-					break;
+					return;
 				}
 			}
+			if (!selected.isEmpty())
+				setSelectedIndex(0, true);
 			return;
 		}
 		for (int i = 0; i < selected.size() && i < selectedArray.length; i++)
@@ -168,6 +184,9 @@ public class List extends Screen implements Choice {
 			return;
 		if (game == Canvas.UP || game == Canvas.DOWN) {
 			focus = (focus + (game == Canvas.UP ? n - 1 : 1)) % n;
+			/* An implicit list's selection is its focus. */
+			if (type == IMPLICIT)
+				setSelectedIndex(focus, true);
 			repaintChrome();
 			fw89Highlighted(focus);
 		} else if (game == Canvas.FIRE && ev == 1) {

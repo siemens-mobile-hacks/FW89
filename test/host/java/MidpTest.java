@@ -78,6 +78,7 @@ public final class MidpTest {
 		recordStores();
 		failures += javax.microedition.rms.StoreTest.run(tmp);
 		failures += javax.microedition.lcdui.DisplayTest.run();
+		failures += javax.microedition.lcdui.FormTest.run();
 		utf8();
 		manifest();
 		jar(args[1]);

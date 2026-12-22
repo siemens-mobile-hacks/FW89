@@ -694,7 +694,7 @@ public class Display {
 		synchronized (lock) {
 			menuOpen = true;
 			menuIndex = 0;
-			menuCommands = d.commands;
+			menuCommands = d.softCommands();
 		}
 		requestRepaint(d, 0, 0, sw, sh);
 	}
@@ -759,10 +759,11 @@ public class Display {
 
 	/* The chrome of a Screen: its soft keys' labels at the bottom of the screen buffer. */
 	void drawSoftkeys(Graphics g, Displayable d) {
-		int n = d.commands.size();
+		Vector commands = d.softCommands();
+		int n = commands.size();
 		String left = null, right = null;
 		if (n == 1) {
-			left = ((Command)d.commands.elementAt(0)).label;
+			left = ((Command)commands.elementAt(0)).label;
 		} else if (n > 1) {
 			left = "Menu";
 			Command c = d.rightCommand();

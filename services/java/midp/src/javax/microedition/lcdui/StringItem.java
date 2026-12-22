@@ -58,6 +58,8 @@ public class StringItem extends Item {
 		if (label != null)
 			y = Screen.drawWrapped(g, label, x, y, w, Integer.MAX_VALUE);
 		if (text != null) {
+			if (focused)
+				highlight(g, x, y, w, height(form, w) - labelHeight(form, w));
 			g.setColor(appearance == HYPERLINK ? 0x0000ff : 0);
 			Font old = g.getFont();
 			g.setFont(getFont());

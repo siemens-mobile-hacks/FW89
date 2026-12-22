@@ -109,8 +109,14 @@ public abstract class Displayable {
 	/* Paints the screen into the display's buffer; the flush is the display's. */
 	abstract void paintInto(Graphics g);
 
+	/* The commands the soft keys and their menu offer. */
+	Vector softCommands() {
+		return commands;
+	}
+
 	/* The first command of a kind that leaves a screen, for the right soft key. */
 	Command rightCommand() {
+		Vector commands = softCommands();
 		for (int i = 0; i < commands.size(); i++) {
 			Command c = (Command)commands.elementAt(i);
 			if (c.type == Command.BACK || c.type == Command.EXIT || c.type == Command.CANCEL ||
@@ -125,6 +131,7 @@ public abstract class Displayable {
 	boolean softKey(int key, int type) {
 		if (type != 1)
 			return true;
+		Vector commands = softCommands();
 		/* Without commands the keys are the screen's (a game's canvas reads them). */
 		if (commands.size() == 0)
 			return false;

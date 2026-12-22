@@ -105,6 +105,8 @@ public abstract class Item {
 				i++;
 			commands.insertElementAt(cmd, i);
 		}
+		if (form != null)
+			form.itemFocusable(this);
 		repaint();
 	}
 
@@ -140,8 +142,16 @@ public abstract class Item {
 	void paint(Form form, Graphics g, int x, int y, int w, boolean focused) {
 	}
 
+	/* Its commands are offered while it has the focus. */
 	boolean focusable() {
-		return false;
+		return commands.size() > 0;
+	}
+
+	static void highlight(Graphics g, int x, int y, int w, int h) {
+		int c = g.getColor();
+		g.setColor(0xd0e0ff);
+		g.fillRect(x, y, w, h);
+		g.setColor(c);
 	}
 
 	/* A key (press) for the focused item; true when it was used. */
