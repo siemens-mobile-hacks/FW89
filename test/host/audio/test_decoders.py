@@ -546,6 +546,48 @@ class AacDsp(unittest.TestCase):
         self.assertGreaterEqual(len(pcm), len(ref) - 2048)
 
 
+class EditStart(unittest.TestCase):
+    """An M4A cut without encoding it again: its edit list starts far into the media (M12)."""
+
+    PRIMING = 1024
+
+    def cut(self, name, start):
+        data = bytearray((FX / name).read_bytes())
+        at = data.index(b"elst") + 4
+        self.assertEqual(data[at], 0)
+        self.assertEqual(int.from_bytes(data[at + 12:at + 16], "big"), self.PRIMING)
+        data[at + 12:at + 16] = start.to_bytes(4, "big")
+        path = WORK / f"cut{start}.m4a"
+        path.write_bytes(data)
+        self.addCleanup(path.unlink, missing_ok=True)
+        return path
+
+    def test_starts_there(self):
+        """Every sample from the start on is the uncut file's, and the access units before it are
+        not decoded; up to a few they are, as an encoder's priming."""
+        for backend, args in (("pvaac", ()), ("helix-m4a", ("-A", 0, "-b", "helix-m4a")),
+                              ("m4a-dsp", ("-A", 0)), ("m4a-dsp", ("-A", 0, "-X"))):
+            short = "aac_lc_44k_st.m4a"
+            _, whole = HOST.run(FX / short, *args)
+            for start in (2112, 16 * 1024 + 1023, 17 * 1024, 4 * 44100 + 300):
+                with self.subTest(backend=backend, args=args, start=start):
+                    info, pcm = HOST.run(self.cut(short, start), *args)
+                    self.assertEqual((info["result"], info["backend"]), (0, backend))
+                    want = whole[start - self.PRIMING:]
+                    self.assertGreaterEqual(len(pcm), len(want))
+                    self.assertLessEqual(len(pcm) - len(want), 2048)
+                    np.testing.assert_array_equal(pcm[:len(want)], want)
+                    if "aac_jobs" in info and backend == "m4a-dsp" and start > 17 * 1024:
+                        self.assertLessEqual(info["aac_jobs"], len(pcm) // 1024 + 3)
+
+    def test_past_the_media(self):
+        for start in (6 * 44100, 0x7FFFFFFF):
+            for args in ((), ("-A", 0)):
+                with self.subTest(start=start, args=args):
+                    info, _ = HOST.run(self.cut("aac_lc_44k_st.m4a", start), *args)
+                    self.assertNotEqual(info["result"], 0)
+
+
 class FlacDsp(unittest.TestCase):
     def test_unknown_length_feed(self):
         for name in ("flac_16_44k_st.flac", "flac_noseek_22k_mo.flac"):
