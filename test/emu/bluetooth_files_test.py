@@ -336,12 +336,14 @@ class PC(Nap):
                 self.send(self.rf, header[:-1] + b'\x01' + header[-1:])
         return response
 
-    def get(self, headers):
+    def get(self, headers, expected_size=None, phone=None):
         data = bytearray()
         while True:
             response = self.obex(0x83, headers)
             assert response[0] in (0x90, 0xa0), response[:10]
             body = response[3:]
+            if expected_size is not None and not data:
+                assert body[:5] == b'\xc3' + struct.pack('>I', expected_size), body[:5]
             while body:
                 kind = body[0]
                 size = 5 if kind >= 192 else int.from_bytes(body[1:3], 'big')
@@ -349,6 +351,10 @@ class PC(Nap):
                 if kind in (0x48, 0x49):
                     data.extend(body[3:size])
                 body = body[size:]
+            if phone and headers and response[0] == 0x90:
+                percent = 100 * len(data) // expected_size
+                assert emu_ok('serial', phone.name, '--send', r'fw89 bt status\r',
+                              '--expect', f'bt: download={percent}%')
             if response[0] == 0xa0:
                 return data
             headers = b''
@@ -1099,7 +1105,8 @@ def exercise(phone, sock, network, identity, reconnect, gamepad, audio, baud, re
         payload = (filename if not i and not reconnect else b'') + hdr(0x49 if final else 0x48, data[i:i+2048])
         answer = pc.obex(0x82 if final else 2, payload)
         assert answer[0] == (0xa0 if final else 0x90), answer
-    assert pc.get(filename) == data
+    assert pc.get(filename, expected_size=len(data), phone=phone) == data
+    assert re.search(rb'bluetooth: GET [1-9]\d*/32768 ms=\d+ processing=\d+', phone.log.read_bytes())
     if reconnect:
         assert pc.obex(2, filename + hdr(0x48, b'partial'))[0] == 0x90
         assert pc.obex(0xff)[0] == 0xa0

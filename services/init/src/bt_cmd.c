@@ -30,6 +30,8 @@ static enum bt_state show(void) {
 		if (s.ip[0])
 			printf("bt: local=%s peer=%s gateway=%s\n", s.ip, d.peer_ip[0] ? d.peer_ip : "-",
 			       d.gateway[0] ? d.gateway : "-");
+		if ((d.mode == BT_BROWSE || d.mode == BT_WRITE) && d.get_percent)
+			printf("bt: download=%u%%\n", d.get_percent);
 		if (d.rate)
 			printf("bt: codec=%s rate=%u\n", d.aac ? "AAC" : "SBC", d.rate);
 	}

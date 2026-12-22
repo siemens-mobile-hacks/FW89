@@ -16,7 +16,7 @@ struct bt_screen {
 	unsigned options, selected, codec_choice;
 	char local[64];
 	unsigned page, pending, replace, retry;
-	char codec[40], baud_label[24];
+	char codec[40], baud_label[24], download[80];
 	unsigned baud, trial;
 	fw89_timer *poll;
 	bool keys_only, automatic, querying, picking;
@@ -184,7 +184,7 @@ static void device_row(fw89_screen *s, unsigned row, struct fw89_row *r) {
 	} else if (id == CONNECT) {
 		r->label = fw89_tr("settings.bt_connect");
 		r->sub = finding(bt) ? fw89_tr("settings.bt_finding") : connect_hint(bt->selected_mode);
-		r->icon = FW89_ICON_PLAY;
+		r->icon = FW89_ICON_BLUETOOTH;
 		r->tail = FW89_TAIL_NONE;
 	} else if (id == MODES) {
 		r->label = fw89_tr("settings.bt_mode");
@@ -756,6 +756,8 @@ static void bt_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	} else if (active(st) && i == 2) {
 		r->label = link_text(st);
 		r->sub = bt->details.name[0] ? bt->details.name : st->peer;
+		if (bt->download[0])
+			r->sub = bt->download;
 		if (st->link == FW89_BT_CONNECTED)
 			r->tail = FW89_TAIL_NEXT;
 	} else if (active(st) && st->ip[0]) {
@@ -874,6 +876,10 @@ static void bt_build(fw89_screen *s) {
 	}
 	bool on = state == FW89_BT_READY || state == FW89_BT_SCANNING;
 	bool sharing = bt->mode == FW89_BT_BROWSE || bt->mode == FW89_BT_WRITE;
+	bt->download[0] = 0;
+	if (sharing && bt->status.link == FW89_BT_CONNECTED && bt->details.get_percent)
+		snprintf(bt->download, sizeof(bt->download), "%u%%  %.63s", bt->details.get_percent,
+		         bt->details.name[0] ? bt->details.name : bt->status.peer);
 	const char *title = sharing ? fw89_tr("settings.bt_share_files") : profile(bt->mode);
 	fw89_title(s, bt->status.link == FW89_BT_CONNECTED ? title : fw89_tr("settings.bluetooth"));
 	if (!active(&bt->status)) {

@@ -33,6 +33,7 @@ static atomic_bool refuse_name;
 static atomic_bool rx_fault;
 static atomic_int denied, rounds;
 static atomic_bool disconnect_on_name;
+static atomic_int remote_reason;
 static atomic_bool incoming_during_probe;
 static uint8_t buf[4096];
 static atomic_int online;
@@ -416,7 +417,10 @@ int platform_bt_read(uint8_t *out, size_t size) {
 		return -EIO;
 	if (at == end) {
 		at = end = 0;
-		if (atomic_exchange(&incoming, 0)) {
+		int reason = atomic_exchange(&remote_reason, 0);
+		if (reason) {
+			event(5, (uint8_t[]){0,1,0,reason}, 4);
+		} else if (atomic_exchange(&incoming, 0)) {
 			event(4, (uint8_t[]){10,20,30,40,50,60,0,0,0,1}, 10);
 		} else if (online && mode == 5) {
 			mode = 0;
@@ -905,6 +909,17 @@ int main(void) {
 	bluetooth_restore();
 	assert(!strcmp(wait_link(FW89_BT_CONNECTED).peer, peer));
 	assert(!access("test-pan.bin", F_OK) && access("test-pan.bin.tmp", F_OK));
+	/* A supervision timeout still recovers after the usual short delay. */
+	remote_reason = 0x08;
+	wait_link(FW89_BT_DISCONNECTED);
+	elapsed += 4;
+	wait_link(FW89_BT_CONNECTED);
+	/* A remote hangup suppresses background paging for this power cycle. */
+	remote_reason = 0x13;
+	wait_link(FW89_BT_DISCONNECTED);
+	elapsed += 600;
+	nanosleep(&(struct timespec){.tv_nsec = 200000000}, NULL);
+	assert(wait_for(FW89_BT_READY).link == FW89_BT_DISCONNECTED);
 	bluetooth_shutdown();
 	mode = MISSED_PAGE;
 	bluetooth_restore();

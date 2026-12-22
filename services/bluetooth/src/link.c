@@ -338,6 +338,8 @@ static int incoming(struct link *l, uint8_t code, uint8_t id, const uint8_t *p, 
 		if (l->request->mode == BT_PUSH && i == 2)
 			return -ECONNRESET;
 		if (i && (l->request->mode == BT_AUDIO || l->request->mode == BT_HEADPHONES)) {
+			if (i == 1)
+				l->request->peer_closed = true;
 			printf("bluetooth: peer closed audio channel %u\n", i);
 			avdtp_reset();
 			l->opening = l->command_size = l->client.expected = 0;
@@ -345,8 +347,10 @@ static int incoming(struct link *l, uint8_t code, uint8_t id, const uint8_t *p, 
 			if (i == 1)
 				l->control_size = 0;
 		}
-		if (i && (l->pan || l->request->mode == BT_GAMEPAD))
+		if (i && (l->pan || l->request->mode == BT_GAMEPAD)) {
+			l->request->peer_closed = true;
 			return -ECONNRESET;
+		}
 		if (i && l->request->mode != BT_PUSH) {
 			rfcomm_close(l->rf);
 			l->rf = NULL;
@@ -438,6 +442,7 @@ static int signal_one(struct link *l, uint8_t code, uint8_t id, const uint8_t *p
 		l->rx_ready = true;
 		return 0;
 	case 6:
+		l->request->peer_closed = true;
 		return -ECONNRESET;
 	case 8:
 		if (n <= 44)
@@ -572,8 +577,10 @@ static int channel_data(struct link *l, uint16_t cid, const uint8_t *p, size_t n
 				return -EPROTO;
 			if (cid == CID + 2)
 				return 0;
-			if (*p == 0x15)
+			if (*p == 0x15) {
+				l->request->peer_closed = true;
 				return -ECONNRESET;
+			}
 			l->control_size = 1;
 			l->control_reply[0] = 3; /* unsupported request */
 			if ((*p & 0xf3) == 0x41) {
@@ -724,6 +731,9 @@ static int event(struct link *l, uint8_t code, const uint8_t *p, size_t n) {
 		if (n == 4 && get(p + 1) == l->handle) {
 			printf("bluetooth: disconnect status=%02x reason=%02x local=%u phase=%u credits=%u\n",
 			       p[0], p[3], (unsigned)l->closing, (unsigned)l->phase, (unsigned)l->credits);
+			/* Remote user, low resources or power off. Keep retrying radio timeouts. */
+			if (!l->closing && !p[0] && p[3] >= 0x13 && p[3] <= 0x15)
+				l->request->peer_closed = true;
 			l->handle = NO_HANDLE;
 			l->active = false;
 			return -ECONNRESET;

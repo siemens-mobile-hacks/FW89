@@ -6,6 +6,7 @@
 #include <hal/pmic.h>
 #include <hal/stm.h>
 #include <platform/usb.h>
+#include <peripheral/pmic/D1094XX.h>
 #include <pmb887x.h>
 
 /* Supply the BSP control endpoint with FW89's timer and register shim. */
@@ -23,6 +24,8 @@ typedef uint32_t stopwatch_t;
 static uint32_t saved_pin, saved_clock, saved_div;
 static uint32_t session;
 static bool halted;
+static uint32_t idle_since, initial_generation;
+static unsigned checks;
 
 bool usb_device_init(void) {
 	SCU_RST_REQ |= SCU_RST_REQ_USB;
@@ -71,17 +74,50 @@ bool usb_start(unsigned units) {
 	hal_irq_restore(s);
 	hal_msleep(1);
 	usb_set_identity(&identity);
-	if (usb_msc_start(units - 1))
+	if (usb_msc_start(units - 1)) {
+		idle_since = hal_stm_us();
+		initial_generation = usb.generation;
+		checks = 0;
 		return true;
+	}
 	usb_stop();
 	return false;
 }
 
+static bool control_pending(void) {
+	return (USB_GLOBAL_INT_STATUS & (USB_GLOBAL_INT_STATUS_EVENT |
+	        USB_GLOBAL_INT_STATUS_EP0_IN | USB_GLOBAL_INT_STATUS_EP0_OUT)) != 0;
+}
+
 bool usb_configured(void) {
+	if (checks < 2 && control_pending())
+		idle_since = hal_stm_us();
 	struct usb_cdc_status state = usb_cdc_poll();
 	if (session != state.generation) {
 		session = state.generation;
+		idle_since = hal_stm_us();
 		halted = false;
+	}
+	if (state.configured)
+		checks = 2;
+	if (checks < 2 && stopwatch_elapsed_ms(idle_since) >= 3000) {
+		uint8_t supply = 0;
+		int rc = hal_pmic_read(D1094XX_SUPPLY_ENABLE_2, &supply);
+		unsigned addr = USB_DEVICE_ADDRESS & USB_DEVICE_ADDRESS_ADDRESS;
+		hal_log(HAL_LOG_INFO, "usb: waiting resets=%u addr=%u supply=%02x read=%d pin=%lx cfg=%lx",
+		        (unsigned)(state.generation - initial_generation), addr, supply, rc,
+		        (unsigned long)hal_gpio_get_config(FW89_GPIO_SERIAL_EN), (unsigned long)USB_CFG);
+		/* Reset alone does not imply a host. Retry once after three quiet
+		 * seconds at address zero, never after a configured session. */
+		if (!checks && !addr && !(USB_DEVICE_ADDRESS & USB_DEVICE_ADDRESS_ADDRESS) && !control_pending()) {
+			hal_log(HAL_LOG_INFO, "usb: retry attach");
+			USB_CFG = 0;
+			hal_msleep(90);
+			if (!usb_device_attach())
+				hal_log(HAL_LOG_ERR, "usb: retry failed");
+		}
+		checks++;
+		idle_since = hal_stm_us();
 	}
 	return state.configured;
 }

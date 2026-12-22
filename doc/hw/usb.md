@@ -38,3 +38,14 @@ The PMIC trace reports register and phone time, without a writer PC.
 All four set bit 1 (USBHS1_EN). E71 also uses bit 2 for VBOOST. In a
 second run with USB left connected, its backlight went off at 25.269 s
 and the stock wrote 0B, retaining USBHS1.
+
+## Diagnosing a stalled attachment
+
+`usb: attached` means the controller started. The sector counts follow
+host configuration. If configuration stalls, `usb: waiting` reports the
+controller generation change, address, PMIC supply and read result,
+SERIAL_EN and USB_CFG. In emulator 631b8405c5 an S75 with no USB/IP
+host still reports one reset at address zero. Reproduce with
+`test/emu/usb_test.py --board s75 --name usb-idle --no-host`.
+After three quiet seconds the phone retries once. The ordinary test
+without `--no-host` exercises enumeration, disk I/O, eject and reconnect.

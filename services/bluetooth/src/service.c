@@ -2,6 +2,7 @@
 /* One worker owns H4 from reset through power-down. UI calls only touch the snapshot. */
 #include "link.h"
 #include "audio.h"
+#include "rfcomm.h"
 #include <platform/paths.h>
 #include <platform/ssh.h>
 #include <safefile/safefile.h>
@@ -89,6 +90,7 @@ struct preference {
 static struct preference prefs[MAX_BONDS];
 static uint32_t order, retry_at[MAX_BONDS];
 static uint8_t misses[MAX_BONDS];
+static bool peer_paused[MAX_BONDS];
 static bool paused[MAX_BONDS], automatic, probing;
 static uint8_t deferred_page[10], incoming_kind;
 static bool page_waiting;
@@ -321,6 +323,10 @@ void bt_link_update(enum bt_link link, const char *ip) {
 	if (snapshot.link != BT_DISCONNECTING && snapshot.state == BT_READY) {
 		if (link == BT_CONNECTED || ((request.incoming || request.mode == BT_PAIR_ONLY) && request.encrypted))
 			remember(link == BT_CONNECTED);
+		if (link == BT_CONNECTED) {
+			request.established = true;
+			request.peer_closed = false;
+		}
 		snapshot.link = link;
 		if (ip)
 			snprintf(snapshot.ip, sizeof(snapshot.ip), "%s", ip);
@@ -1155,7 +1161,8 @@ static int advertise(bool *gamepad) {
 static bool outgoing(unsigned i) {
 	const struct preference *p = prefs + i;
 	return bonds[i].version == 1 && !memcmp(bonds[i].local, request.local, 6) &&
-	       !paused[i] && !(p->flags & AUTO_DISABLED) && p->used && (p->last == BT_JOIN || p->last == BT_HEADPHONES);
+	       !paused[i] && !peer_paused[i] && !(p->flags & AUTO_DISABLED) && p->used &&
+	       (p->last == BT_JOIN || p->last == BT_HEADPHONES);
 }
 
 /* One ACL. Try each eligible device once before retrying an absent peer.
@@ -1256,6 +1263,7 @@ static void *worker(void *arg) {
 			expire_listener();
 			reconnect();
 			if (pending()) {
+				request.established = request.peer_closed = false;
 				request.encrypted = request.served = false;
 				int result = bt_link_run(&request);
 				pthread_mutex_lock(&lock);
@@ -1280,6 +1288,12 @@ static void *worker(void *arg) {
 					result = 0;
 				}
 				struct bond *b = find_bond(request.remote, false);
+				if (b && request.established && request.peer_closed && snapshot.link != BT_DISCONNECTING) {
+					/* Only suppress outgoing background pages until the next power cycle. */
+					peer_paused[b - bonds] = true;
+					if (result == -ECONNRESET)
+						result = 0;
+				}
 				if (b && request.incoming && request.mode == BT_PAIR_ONLY && request.encrypted &&
 				    !result && snapshot.link != BT_DISCONNECTING && !memcmp(b->key, request.key, 16))
 					address(paired_peer, request.remote);
@@ -1457,6 +1471,7 @@ static int enable(bool on, bool shutdown, unsigned probe, bool user) {
 			keys_only = access(SSH_KEY_MODE, F_OK) == 0;
 			benchmark_baud = probe;
 			automatic = false;
+			memset(peer_paused, 0, sizeof(peer_paused));
 			memset(paused, 0, sizeof(paused));
 			memset(retry_at, 0, sizeof(retry_at));
 			memset(misses, 0, sizeof(misses));
@@ -1731,6 +1746,7 @@ int bluetooth_bond(const char *addr, bool remove) {
 			result = store_pref(i, &(struct preference){0});
 			if (!result)
 				result = save_bond(b, &(struct bond){0});
+			peer_paused[i] = false;
 			paused[i] = false;
 			retry_at[i] = 0;
 			misses[i] = 0;
@@ -1985,6 +2001,8 @@ void bluetooth_details(struct bluetooth_details *out) {
 			memcpy(out->gateway, gateway, sizeof(gateway));
 			if (request.mode == BT_AUDIO || request.mode == BT_HEADPHONES)
 				avdtp_format(&out->rate, &out->aac);
+			if (request.mode == BT_BROWSE || request.mode == BT_WRITE)
+				out->get_percent = rfcomm_get_percent();
 		}
 	}
 	pthread_mutex_unlock(&lock);

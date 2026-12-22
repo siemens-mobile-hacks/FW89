@@ -9,7 +9,7 @@ struct bt_request {
 	uint8_t local[6], remote[6];
 	char pin[17];
 	uint8_t key[16];
-	bool bonded, incoming, unsolicited, encrypted, served;
+	bool bonded, incoming, unsolicited, encrypted, served, established, peer_closed;
 	unsigned mode, profiles, preferred, codecs;
 	char path[512];
 };
