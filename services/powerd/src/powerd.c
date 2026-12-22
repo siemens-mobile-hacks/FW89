@@ -992,6 +992,7 @@ static void *thread(void *arg) {
 		                        {.fd = forward ? P.chg_fd[0] : -1, .events = POLLIN}};
 		watchdog_idle(P.wdt);
 		poll(pfd, 2, wait == UINT32_MAX ? -1 : wait > INT32_MAX ? INT32_MAX : (int)wait);
+		watchdog_beat(P.wdt);
 		now = now_ms();
 		struct bus_msg m;
 		int len;
@@ -1200,7 +1201,9 @@ static int leave_mark(const char *path) {
 	return 0;
 }
 
-/* Everything but the last step of a switch-off or a restart: the UI told, audio stopped, sync. */
+/* Everything but the last step of a switch-off or a restart: the UI told, audio stopped, sync.
+   Each step has a limit of its own below WDT_TIMEOUT_MS, together they don't: a heartbeat before
+   each, so that only a step that hangs is one for the watchdog. */
 static void wind_down(const char *reason, bool restart) {
 	pthread_mutex_lock(&shutdown_lock); /* never unlocked: one switch-off */
 	struct powerd_shutdown s = {.restart = restart};
@@ -1208,11 +1211,14 @@ static void wind_down(const char *reason, bool restart) {
 	say("%s %s", restart ? "restart" : "shutdown", reason);
 	charge_log("%s %s", restart ? "restart" : "shutdown", reason);
 	publish(POWERD_EVT_SHUTDOWN, &s, sizeof(s));
+	watchdog_beat(P.wdt);
 	bluetooth_shutdown();
+	watchdog_beat(P.wdt);
 #ifdef FW89_TELEPHONY
 	if (!strcmp(reason, "request") && telephony_radio_on())
 		(void)telephony_radio(false);
 #endif
+	watchdog_beat(P.wdt);
 	if (P.bus && strcmp(reason, "request") != 0)
 		usleep(SHUTDOWN_UI_MS * 1000u);
 	if (P.bus) {
@@ -1220,17 +1226,21 @@ static void wind_down(const char *reason, bool restart) {
 		struct bus_msg reply;
 		bus_call(P.bus, BUS_EP_AUDIOD, AUDIOD_REQ_STOP, &stop, sizeof(stop), &reply, STOP_TIMEOUT);
 	}
+	watchdog_beat(P.wdt);
 	say("sync");
 	/* At powerd's priority on purpose: the phone is going off, nothing must hold up the sync. */
 	if (powerd_io_flush(IO_FLUSH_MS) < 0)
 		say("charge log and settings not all written");
+	watchdog_beat(P.wdt);
 	platform_log_flush();
 	if (restart) {
 		int ret = leave_mark(RESTART_MARK);
 		if (ret < 0)
 			say("restart mark failed %d", ret);
 	}
+	watchdog_beat(P.wdt);
 	sync();
+	watchdog_beat(P.wdt);
 #ifdef FW89_DEBUG
 	stack_report(restart);
 #endif
@@ -1243,6 +1253,7 @@ void powerd_shutdown(const char *reason) {
 		int ret = leave_mark(OFFLINE_REQUEST);
 		if (ret == 0) {
 			sync();
+			watchdog_beat(P.wdt);
 			power_restart();
 		}
 		say("charge-only request failed %d", ret);

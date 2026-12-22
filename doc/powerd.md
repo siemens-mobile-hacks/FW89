@@ -300,6 +300,9 @@ stops audiod itself (only if something is playing or paused), then "Saving files
 last frame and then asks powerd. For powerd's own reasons the UI can draw only once and shows the
 first step that applies.
 
+powerd gives its watchdog heartbeat before each of these steps: each has a limit below the watchdog's
+10 s, but several slow ones together don't.
+
 **Restart** (`POWERD_REQ_RESTART`, *Restart* in the END menu; `fw89 restart` on the debug console
 without powerd): the same steps with "Restarting…" on the UI's screen (`powerd_shutdown`'s
 `restart` field set), then `power_restart()`: PCM stop, DSP down, backlight off and the stock's
