@@ -6,6 +6,7 @@ import subprocess
 import tempfile
 import time
 import unittest
+import unittest.mock
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -116,8 +117,57 @@ class WorktreePrune(unittest.TestCase):
 		for name in ('build/old/cmake/f', 'build/old/cmake', 'build/old', 'build/run/oldrun/f',
 		             'build/run/oldrun', 'build/out.o', *(f'{k}/f' for k in kept), *kept):
 			os.utime(tree / name, (old, old))
-		got = sorted(p.relative_to(tree).as_posix() for p in wp.stale_builds(tree, 2, time.time()))
+		got = sorted(p.relative_to(tree).as_posix() for p in wp.stale_builds(tree, 2, 1, time.time()))
 		self.assertEqual(got, ['build/old', 'build/run/oldrun'])
+
+	def test_stale_test_folders(self):
+		tree = self.wt['build']
+		old = time.time() - 1.5 * 86400
+		tests = ('build/check/t', 'build/img/t', 'build/img/plain', 'build/kit/phone', 'build/run/t')
+		(tree / 'build/img/cmake').mkdir(parents=True)
+		for name in tests:
+			(tree / name).mkdir(parents=True)
+			(tree / name / ('f' if name.endswith('plain') else 'flash.bin')).write_text('x')
+		for name in tests:
+			for f in (*(tree / name).iterdir(), tree / name):
+				os.utime(f, (old, old))
+		def got(*days):
+			return [p.relative_to(tree).as_posix() for p in wp.stale_builds(tree, *days, time.time())]
+		self.assertEqual(got(2, 1), ['build/check/t', 'build/img/t', 'build/run/t'])
+		self.assertEqual(got(2, 0), [])
+
+	def test_in_a_hook(self):
+		"""git gives a hook its own worktree's GIT_DIR, which must not stand for every worktree."""
+		wt = self.wt['merged']
+		(wt / 'staged').write_text('x')
+		run(self.wt['ahead'], 'commit', '-q', '--allow-empty', '-m', 'more')
+		gitdir = str(self.repo / '.git/worktrees/ahead')
+		os.environ.update(GIT_DIR=gitdir, GIT_INDEX_FILE=f'{gitdir}/index')
+		try:
+			r = self.reasons()
+		finally:
+			del os.environ['GIT_DIR'], os.environ['GIT_INDEX_FILE']
+		self.assertEqual(r['merged'], ['uncommitted changes'])
+		self.assertEqual(r['build'], [])
+
+	def test_published_branch(self):
+		"""A submodule branch that its remote has is no loss, though the main checkout lacks it."""
+		lib = self.wt['fetched'] / 'third_party/sub'
+		run(lib, 'checkout', '-q', '-b', 'newer', 'origin/main')
+		run(lib, 'checkout', '-q', '-')
+		self.assertEqual(self.reasons()['fetched'], [])
+
+	def test_locked_builds_stay(self):
+		old = time.time() - 9 * 86400
+		for name in ('locked', 'build'):
+			d = self.wt[name] / 'build/run/x'
+			d.mkdir(parents=True)
+			os.utime(d, (old, old))
+		with unittest.mock.patch.object(wp.sys, 'argv', ['p', '--repo', str(self.repo), '--remove',
+		                                                 '--min-age', '100']):
+			wp.main()
+		self.assertTrue((self.wt['locked'] / 'build/run/x').exists())
+		self.assertFalse((self.wt['build'] / 'build/run/x').exists())
 
 	def test_min_age_keeps_fresh(self):
 		self.assertTrue(all(self.reasons(min_age=1).values()))

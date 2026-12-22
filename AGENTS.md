@@ -109,8 +109,9 @@ traces of hundreds of MB each.
   keep only what a report or an emu-gap needs, copied to `tmp/` or `doc/`. Turn on traces
   (`--trace-io`, `-d`, `-D`) only for the run that needs them.
 - **Build folders are a cache.** Keep them while builds reuse them: they make rebuilds fast. A
-  `build/<name>` folder no build has touched for 2 days is deleted by the same script
-  (`--build-max-age`), in the main tree and in every worktree.
+  `build/<name>` folder no build has touched for 2 days (`--build-max-age`) and an emulator test's
+  folder untouched for a day (`--run-max-age`) are deleted by the same script, in the main tree
+  and in every worktree that isn't locked.
 - **Scratch stays inside the worktree** (`tmp/`, `build/`), so removing the worktree removes it.
   Nothing goes into /workspace's top level or into other repositories' trees.
 

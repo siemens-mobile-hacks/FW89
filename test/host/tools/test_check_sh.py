@@ -47,6 +47,33 @@ class CheckSh(unittest.TestCase):
 	def result(self, output):
 		return output.split('== summary')[1].splitlines()[1].split()[:2]
 
+	def test_images_a_test_made(self):
+		"""Deleted once it passed, kept when it failed; what was there before it stays."""
+		sys.path.insert(0, str(ROOT / 'tools/emu'))
+		(self.tree / 'build').mkdir()
+		stub = self.tree / 'bin/python3'
+		stub.write_text(f"""#!/bin/sh
+case "$1" in test/emu/*) ;; *) exit 0 ;; esac
+exec {sys.executable} - <<EOF
+import os, sys
+from pathlib import Path
+sys.path.insert(0, '{ROOT}/tools/emu')
+import emu
+emu.ROOT = Path('{self.tree}')
+made = emu.ROOT / 'build/made.bin'
+made.write_bytes(b'x')
+for p in (made, emu.ROOT / 'build/shared.bin', Path('/etc/hostname')):
+    emu.note_source(p)
+sys.exit(int(os.environ['STUB_EXIT']))
+EOF
+""")
+		(self.tree / 'build/shared.bin').write_text('x')
+		for status in (1, 0):
+			self.run_emu('el71', 'settings', status=status)
+			self.assertEqual((self.tree / 'build/made.bin').exists(), status == 1)
+			self.assertTrue((self.tree / 'build/shared.bin').exists())
+			self.assertEqual(list((self.tree / 'build').glob('check-made-*')), [])
+
 	def test_runs(self):
 		status, out, commands = self.run_emu('el71', 'idle')
 		self.assertEqual((status, self.result(out)), (0, ['emu', 'PASS']), out)

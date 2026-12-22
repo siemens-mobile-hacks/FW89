@@ -8,8 +8,8 @@ A worktree is stale when nothing in it would be lost and nobody is using it:
   - `git status` shows nothing, untracked files included (ignored build output doesn't count);
   - every HEAD, branch, tag, stash and other local ref of its submodules, nested ones too, also
     exists in the main checkout's submodule (worktree-setup.sh borrows objects from there, so a
-    commit made in a worktree's submodule lives only in that worktree); a tag may also be on a
-    branch of the submodule's remote, as the tags a fetch brings are;
+    commit made in a worktree's submodule lives only in that worktree), or is on a branch of the
+    submodule's remote;
   - no process has its current directory inside it;
   - git has not touched it (HEAD, index, reflog) for --min-age hours, so a fresh worktree whose
     branch has no commits yet isn't taken from the agent that just made it.
@@ -37,8 +37,14 @@ HOOK_MARK = '# worktree-prune.py hook'
 SOURCE_CACHES = {'nuttx-archives', 'osmocom-src', 'gsmnet-sgsn', 'teakra', 'cache'}
 
 
+LOCAL_ENV = {'GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_COMMON_DIR', 'GIT_PREFIX',
+             'GIT_OBJECT_DIRECTORY', 'GIT_ALTERNATE_OBJECT_DIRECTORIES'}
+
+
 def git(cwd, *args, check=True):
-	r = subprocess.run(['git', '-C', str(cwd), *args], capture_output=True, text=True)
+	# In a hook git sets GIT_DIR and GIT_INDEX_FILE, which would win over cwd.
+	env = {k: v for k, v in os.environ.items() if k not in LOCAL_ENV}
+	r = subprocess.run(['git', '-C', str(cwd), *args], capture_output=True, text=True, env=env)
 	if check and r.returncode != 0:
 		raise RuntimeError(f'git {" ".join(args)} in {cwd}: {r.stderr.strip()}')
 	return r
@@ -126,27 +132,33 @@ def newest_mtime(path, depth=2):
 	return newest
 
 
-def stale_builds(tree, max_age_days, now):
-	"""build/<name> folders, and run folders under build/run, no build has touched for
-	max_age_days."""
+def stale_builds(tree, max_age_days, run_max_age_days, now):
+	"""build/<name> folders no build has touched for max_age_days, and emulator tests' folders
+	(build/run/*, build/check/*, and build/<image>/<test> with a flash in it) untouched for
+	run_max_age_days. 0 keeps them."""
 	build = tree / 'build'
 	if not build.is_dir():
 		return []
-	folders = []
+	def stale(folder, days):
+		return days > 0 and (now - newest_mtime(folder)) / 86400 >= days and not busy(folder)
+
+	found = []
 	for entry in sorted(build.iterdir()):
-		if entry.name == 'run' and entry.is_dir():
-			folders += sorted(p for p in entry.iterdir() if p.is_dir())
-		elif entry.name in SOURCE_CACHES:
+		if entry.name in SOURCE_CACHES or not entry.is_dir() or entry.is_symlink():
 			continue
-		elif entry.is_dir() and not entry.is_symlink():
-			folders.append(entry)
-	return [f for f in folders
-	        if (now - newest_mtime(f)) / 86400 >= max_age_days and not busy(f)]
+		runs = entry.name in ('run', 'check')
+		image = (entry / 'cmake').is_dir()
+		if not runs and stale(entry, max_age_days):
+			found.append(entry)
+			continue
+		found += [p for p in sorted(entry.iterdir()) if p.is_dir() and not p.is_symlink() and
+		          (runs or image and (p / 'flash.bin').is_file()) and stale(p, run_max_age_days)]
+	return found
 
 
 def submodule_losses(path, main_checkout, prefix=''):
 	"""What this worktree's submodules, nested ones too, hold in HEAD, local refs or the stash that
-	the main checkout's submodule lacks. Tags on a remote-tracking branch came with a fetch."""
+	the main checkout's submodule lacks. What is on a remote-tracking branch came with a fetch."""
 	losses = []
 	r = git(path, 'config', '-f', '.gitmodules', '--get-regexp', r'^submodule\..*\.path$',
 	        check=False)
@@ -171,7 +183,7 @@ def submodule_losses(path, main_checkout, prefix=''):
 		for sha, name in sorted(found.items()):
 			if in_main and not git(there, 'cat-file', '-e', sha, check=False).returncode:
 				continue
-			if name.startswith('refs/tags/'):
+			if name != 'stash':
 				r = git(here, 'rev-list', '--max-count=1', sha, '--not', '--remotes', check=False)
 				if r.returncode == 0 and not r.stdout.strip():
 					continue
@@ -229,8 +241,10 @@ def main():
 	p.add_argument('--delete-branches', action='store_true',
 	               help='also `git branch -d` the removed worktrees\' branches')
 	p.add_argument('--build-max-age', type=float, default=2,
-	               help='days after which an untouched build/<name> or build/run/<name> folder '
-	                    'is stale, in the main tree and every worktree (0: keep them all)')
+	               help='days after which an untouched build/<name> folder '
+	                    'is stale, in the main tree and every unlocked worktree (0: keep them all)')
+	p.add_argument('--run-max-age', type=float, default=1,
+	               help='the same for the folders of emulator tests (build/run/<name> and others)')
 	p.add_argument('--install-hook', action='store_true')
 	args = p.parse_args()
 	repo = args.repo.resolve()
@@ -263,11 +277,11 @@ def main():
 			r = git(repo, 'branch', '-d', wt['branch'], check=False)
 			print(f'  branch {wt["branch"]}: ' + ('deleted' if r.returncode == 0 else r.stderr.strip()))
 	git(repo, 'worktree', 'prune')
-	if args.build_max_age > 0:
+	if args.build_max_age > 0 or args.run_max_age > 0:
 		for wt in worktrees(repo):
-			if not wt['path'].exists():
+			if wt['locked'] or not wt['path'].exists():
 				continue
-			for folder in stale_builds(wt['path'], args.build_max_age, now):
+			for folder in stale_builds(wt['path'], args.build_max_age, args.run_max_age, now):
 				if args.remove:
 					shutil.rmtree(folder, ignore_errors=True)
 					print(f'remove build cache {folder}')

@@ -457,6 +457,9 @@ $E mon emu-el71 info status
 $E stop emu-el71
 ```
 
+- **Disk use:** the copies of the flash and the card share the original's room until one changes
+  (btrfs, XFS). After a test passed, `check.sh` deletes its run folder and the flash and card
+  images it made for it; after a failure they stay.
 - **Run state:** `build/run/<name>/`, kept after `stop`: `flash.bin` (the copy the emulator runs),
   `cmdline`, `emu.log` (emulator and QEMU output), `serial.log`, `audio.wav`, `trace.log`,
   `sdcard.img` (a copy, when `--sdcard` names an image). `start` on an existing name stops that
@@ -1765,12 +1768,13 @@ deletes the stale ones and `--delete-branches` their merged branches (`git branc
 worktree is stale only when nothing would be lost and nobody uses it: not locked, HEAD on main,
 `git status` clean (ignored build output aside), every HEAD, branch, tag and stash of its
 submodules (nested ones too) also in the main tree's submodule (a commit made in a worktree's
-submodule lives only there; tags that came with a fetch don't count), no process
+submodule lives only there; what a branch of the submodule's remote has doesn't count), no process
 inside it, and no git activity for `--min-age` hours (12 by default, so a new worktree whose
 branch has no commits yet stays). Keep one for good with `git worktree lock --reason "…" <path>`.
-Build folders are a cache: a `build/<name>` folder, or a run folder under `build/run`, that no
-build has touched for `--build-max-age` days (2 by default) goes too, in the main tree and every
-worktree, unless a process uses it (its directory, or a path on an emulator's command line).
+Build folders are a cache: a `build/<name>` folder that no build has touched for `--build-max-age`
+days (2 by default) goes too, and so does an emulator test's folder (under `build/run`,
+`build/check`, or with a `flash.bin` in an image's folder) after `--run-max-age` days (1 by
+default), in the main tree and every worktree that isn't locked, unless a process uses it (its directory, or a path on an emulator's command line).
 Folders that are only read once made and are costly to make again stay (`SOURCE_CACHES` in the
 script: the fetched sources, the patched SGSN, the Teakra tools, `build/cache`).
 `--install-hook` adds a post-merge hook that runs `--remove --delete-branches` in the background

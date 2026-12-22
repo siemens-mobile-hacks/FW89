@@ -930,7 +930,7 @@ stop_jobs() {
 	done
 }
 
-# Keep failed runs for diagnosis. A matching name alone does not identify our files.
+# Keep failed runs for diagnosis, and the flash and card images they started from. A matching name alone does not identify our files.
 stop_instances() {
 	local d
 	for d in "build/run/$1" "build/run/$1"-*; do
@@ -942,6 +942,13 @@ stop_instances() {
 			rm -rf -- "$d"
 		fi
 	done
+	local made=build/check-made-$2
+	if [[ $3 == 0 && -f $made ]]; then
+		while IFS= read -r d; do
+			rm -f -- "$d"
+		done <"$made"
+	fi
+	rm -f -- "$made"
 }
 
 job_result() {
@@ -1112,6 +1119,12 @@ emu_test() {
 			label=$(emu_label "$board" "$name" "$part")
 			local owner="$BASHPID-$RANDOM-$RANDOM"
 			local cmd=(env "FW89_CHECK_RUN=$owner" python3 "$@" "${args[@]}" --board "$board" --name "$instance")
+			# build/check-made-OWNER: what the test makes for its phones (tools/emu/emu.py note_source).
+			# shellcheck disable=SC2016 # sh expands it when the job starts
+			cmd=(sh -c 'FW89_CHECK_START=$(date +%s.%N); export FW89_CHECK_START
+				: >"build/check-made-$FW89_CHECK_RUN"; exec "$@"'
+				sh "${cmd[@]:2}")
+			cmd=(env "FW89_CHECK_RUN=$owner" "${cmd[@]}")
 			[ -z "$lock" ] || cmd=(flock "build/check-lock-$lock" "${cmd[@]}")
 			queue_job "$label" "build/check-emu-$board-$id.log" "${cmd[@]}"
 			Q_ALONE[-1]=$alone
