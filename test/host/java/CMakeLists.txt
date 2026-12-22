@@ -53,6 +53,23 @@ add_executable(test_java_inflate test_inflate.c)
 target_link_libraries(test_java_inflate PRIVATE java_test_inflate)
 add_test(NAME java.inflate COMMAND test_java_inflate)
 
+# The natives (test_natives.c): midp.c, gfx_kni.c and m3g_kni.c on a KNI (kni/) whose arrays
+# move at every allocation on the Java heap, and the output buffer.
+add_executable(test_natives test_natives.c "${FW89_ROOT}/services/java/src/midp.c"
+	"${FW89_ROOT}/services/java/src/gfx_kni.c" "${FW89_ROOT}/services/java/src/gfx.c"
+	"${FW89_ROOT}/services/java/src/m3g_kni.c" "${FW89_ROOT}/services/java/src/m3g.c"
+	"${FW89_ROOT}/services/java/src/output.c" "${FW89_ROOT}/third_party/lodepng/lodepng.c")
+set_target_properties(test_natives PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+target_compile_definitions(test_natives PRIVATE _GNU_SOURCE)
+target_include_directories(test_natives PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/kni"
+	"${FW89_ROOT}/services/java/include" "${FW89_ROOT}/services/java/src"
+	"${FW89_ROOT}/services/powerd/include" "${FW89_ROOT}/services/audiod/include"
+	"${FW89_ROOT}/lib/midi/include" "${FW89_ROOT}/lib/tags/include"
+	"${FW89_ROOT}/platform/include" "${FW89_ROOT}/third_party/lodepng")
+target_compile_options(test_natives PRIVATE -g -O1 -fwrapv -Wall -Wextra -Werror)
+target_link_libraries(test_natives PRIVATE java_test_inflate fw89_bus Threads::Threads m)
+add_test(NAME java.test_natives COMMAND test_natives)
+
 # Which phones a suite was written for (test_keyscan.c): services/java/src/keyscan.c on jars
 # the test makes.
 add_executable(test_keyscan test_keyscan.c "${FW89_ROOT}/services/java/src/keyscan.c"

@@ -53,7 +53,9 @@ keys.
   and the other vendor classes, and a whole MIDlet against
   `test/host/java/golden/hello.png` (211 checks). ctest `java.test_keyscan` runs javad's
   scan of a suite's classes (`keyscan.c`) on jars it makes; ctest `java.test_jpeg` its JPEG
-  decoder (`jpeg.c`) on `test/host/java/data`. ctest `java.test_javad` runs
+  decoder (`jpeg.c`) on `test/host/java/data`. ctest `java.test_natives` runs the natives'
+  sources (`midp.c`, `gfx_kni.c`, `m3g_kni.c`) on a KNI (`test/host/java/kni`) whose arrays move
+  at every allocation on the Java heap. ctest `java.test_javad` runs
   javad's startup, immediate relaunch and stop of a MIDlet on lib/bus with a stub VM.
   Startup returns after opening the endpoint and reports an occupied queue immediately.
   On stop, the answer comes once the MIDlet has
