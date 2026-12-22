@@ -14,7 +14,7 @@ http://fw89.test/ to fetch its synthetic page via DNS and the PAN router.
 It has no SDP, Internet forwarding, kernel Bluetooth interface or radio.
 
 Use BlueZ btvirt with -s[path] support. Set BTVIRT to its executable,
-or use the copy under pmb887x-emu-bt/build/bluez/emulator. To reproduce
+or put a copy at build/tools/btvirt in the main FW89 checkout. To reproduce
 with pmb887x-emu b843c39334 and its QEMU BlueZ submodule a083e526, run
 the following from a fresh copy of qemu/third_party/bluez:
 
@@ -39,7 +39,7 @@ from pathlib import Path
 
 from bt_nap import serve_nap
 
-BUNDLED = Path('/workspace/pmb887x-emu-bt/build/bluez/emulator/btvirt')
+BUNDLED = Path('/workspace/FW89/build/tools/btvirt')
 
 
 def read(sock, count):
