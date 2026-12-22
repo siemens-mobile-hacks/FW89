@@ -110,7 +110,7 @@ added three.
 | [2026-12-17-cx75-side-key-exit.md](2026-12-17-cx75-side-key-exit.md) | cx75 | Holding the [4,10] side key at idle ends the emulator; maybe the stock |
 | [2026-12-17-keypad-without-32k.md](2026-12-17-keypad-without-32k.md) | s66, probably all | The keypad scans while the RTC's 32 kHz clock is off |
 | [2026-12-17-sdram-geometry-never-aliases.md](2026-12-17-sdram-geometry-never-aliases.md) | s66, all | Any SDRMCON geometry and timing works; no address ever folds onto another |
-| [2026-12-17-sgold-130x130-frames-skewed.md](2026-12-17-sgold-130x130-frames-skewed.md) | c65, sl65 | The 130 × 130 stock screens come out skewed and tinted |
+| [2026-12-17-ppm-screendump-row-padding.md](2026-12-17-ppm-screendump-row-padding.md) | c65, c72, sl65 | QEMU's PPM `screendump` writes row padding, so screenshots of 130-pixel-wide screens are skewed; the emulated panel is right |
 | [2026-12-18-flash-programs-slow.md](2026-12-18-flash-programs-slow.md) | el71, s75, s68 | Flash word programs cost far more host time than on an older emulator |
 | [2026-12-18-gauge-start.md](2026-12-18-gauge-start.md) | el71 | No supply state kept across a watchdog switch-off, and one battery voltage for every load |
 | [2026-12-19-builtin-cell-lu-always-accepted.md](2026-12-19-builtin-cell-lu-always-accepted.md) | all | The built-in cell never ignores or rejects a location update |
@@ -124,7 +124,7 @@ added three.
 Emulator 631b8405c5: qemu ea7781bb72, hwdb 30775c5, bsp 8c28842. Its QEMU changes since dd0ab6e4fe
 mostly restructure the models. None of the gaps rechecked below is fixed; the EL71 slider one is new.
 
-- **Rerun, unchanged:** the S65 and S66 stock data aborts, the skewed C65 screen, the CX75 side key,
+- **Rerun, unchanged:** the S65 and S66 stock data aborts, the skewed C65 screenshot (cause found), the CX75 side key,
   the EL71 and S75 panel straps (in FW89's logs). The S66 with the S29WS256N still stops at the same
   point, but the emulator no longer exits.
 - **Same in the source or board files:** AFC, SDRAM timing, geometry and self-refresh, memory timing
