@@ -165,8 +165,6 @@ void midi_synth_reset(struct midi_synth *s);
 void midi_synth_event(struct midi_synth *s, const struct midi_event *ev);
 /* master 0-127; volume records for the sounding voices. */
 void midi_synth_set_master(struct midi_synth *s, uint8_t master);
-/* Key-offs for every sounding voice. */
-void midi_synth_notes_off(struct midi_synth *s);
 /* The tone channel's note nearest freq Hz (the key, then a bend within the semitone) at velocity
  * 1-127, replacing the one that sounds; freq or velocity 0 only ends it. */
 void midi_synth_tone(struct midi_synth *s, unsigned int freq, uint8_t velocity);

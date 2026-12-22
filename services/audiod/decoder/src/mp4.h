@@ -70,8 +70,5 @@ bool mp4_read_failed(const struct mp4_track *t);
 /* The current sample's offset and size; advances. false at the end or on an error. */
 bool mp4_next(const struct dec_reader *rd, struct mp4_track *t, struct mp4_cursor *c, uint64_t *off,
         uint32_t *size);
-/* The sample that contains media time `when`, and that sample's start time. */
-bool mp4_sample_at(const struct dec_reader *rd, struct mp4_track *t, uint64_t when,
-        uint32_t *sample, uint64_t *start);
 
 #endif

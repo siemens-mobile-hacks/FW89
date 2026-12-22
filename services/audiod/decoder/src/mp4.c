@@ -405,24 +405,3 @@ bool mp4_next(const struct dec_reader *rd, struct mp4_track *t, struct mp4_curso
 	}
 	return true;
 }
-
-bool mp4_sample_at(const struct dec_reader *rd, struct mp4_track *t, uint64_t when,
-        uint32_t *sample, uint64_t *start) {
-	uint64_t time = 0, acc = 0;
-
-	for (uint32_t i = 0; i < t->stts.n; i++) {
-		const uint8_t *e = entry(rd, &t->stts, i);
-		if (!e)
-			return false;
-		uint32_t count = dec_be32(e), delta = dec_be32(e + 4);
-		if (delta && when < time + (uint64_t)count * delta) {
-			uint64_t k = (when - time) / delta;
-			*sample = (uint32_t)(acc + k);
-			*start = time + k * delta;
-			return *sample < t->samples;
-		}
-		time += (uint64_t)count * delta;
-		acc += count;
-	}
-	return false;
-}

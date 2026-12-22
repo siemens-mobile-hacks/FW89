@@ -24,7 +24,7 @@ firmware build. The API is `include/audiod/decoder.h`.
   registers at DSP rank and opencore-amr stays the fallback; AMR-WB has only opencore.
   `test/host/audio/regtest.c` checks this with fake DSP backends.
 - **Registration** is not thread-safe: audiod registers at start-up (`dec_register_arm()`, then
-  the DSP manager's backends) before opening anything. At most 16 backends.
+  the DSP manager's backends) before opening anything. At most 20 backends (`DEC_MAX_BACKENDS`).
 - **Probing** (`dec_probe`) is `tags_read()` (T5.3's code, [mediad.md](mediad.md)): format,
   stream info, and `audio_start`/`audio_end` (the stream without leading and trailing tags). The
   file name's extension only decides when the content doesn't (`.mp3`, `.aac`, `.m4a/.m4b/.mp4`,
@@ -224,9 +224,8 @@ Reading the tables:
 
 The firmware build (doc/development.md, "Compiler flags and layers") compiles the codecs as ARM
 at `-O2 -fwrapv` and the registry and backends as FW89 code (`-Werror`, layer `services`).
-Nothing calls the decoders yet, so release images leave them out (`--gc-sections`); debug images
-keep them through `-Wl,--undefined=dec_register_arm`. Sizes on 2026-12-06 (EL71; S75 is within
-100 bytes):
+audiod's player registers them (`dec_register_arm()`), so every image that runs audiod carries them.
+Sizes when they were added, before audiod called them (2026-12-06, EL71; S75 is within 100 bytes):
 
 | Image | without decoders | with decoders | difference |
 |---|---:|---:|---:|

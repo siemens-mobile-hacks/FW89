@@ -57,8 +57,6 @@ size_t audiod_resampler_max_out(const struct audiod_resampler *r, size_t n);
  */
 size_t audiod_resample(
         struct audiod_resampler *r, const int16_t *in, size_t n, int16_t *out, size_t out_cap);
-/* Delay the resampler adds, in output frames (for aligning the host reference). */
-unsigned int audiod_resampler_latency(const struct audiod_resampler *r);
 
 /* EQ: five biquads per channel (low shelf, three peaks, high shelf), fixed point. */
 struct audiod_biquad {
