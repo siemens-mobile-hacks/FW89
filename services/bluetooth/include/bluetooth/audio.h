@@ -17,5 +17,10 @@ void bt_media_handler(int (*send)(enum bt_media_key));
 
 /* Zero unless the active stream accepts SBC. */
 unsigned bt_sbc_rate(void);
+/* Zero unless an MPEG-4 LC VBR stream is available. */
+unsigned bt_aac_limit(void);
+void bt_aac_source(unsigned rate, unsigned bitrate);
+uint16_t bt_audio_gain(unsigned level, uint16_t digital);
+int bt_audio_write_aac(const uint8_t *data, size_t bytes, unsigned level);
 /* Each group of 256 words holds both subband planes of one SBC frame. */
 int bt_audio_write_bands(const int16_t *bands, size_t words);

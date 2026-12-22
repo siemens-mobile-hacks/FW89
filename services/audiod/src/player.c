@@ -32,7 +32,7 @@ struct jq_entry {
 	uint16_t words; /* JQ_WRAP: the next entry is at the start */
 	uint16_t head, frames;
 	uint8_t job; /* 0: silence, or with again the last job's output */
-	uint8_t codec : 1, again : 1;
+	uint8_t codec : 2, again : 1;
 };
 
 #define JOB_MAX_WORDS (MP3_JOB_MAX_WORDS > AAC_JOB_MAX_WORDS ? MP3_JOB_MAX_WORDS : AAC_JOB_MAX_WORDS)
@@ -281,7 +281,15 @@ static void emit_track(struct player *p, const struct play_info *pi, bool gaples
 
 static void status_locked(struct player *p, struct audiod_status *st);
 
+static bool eq_flat(const struct player *p);
+
 static void emit_state(struct player *p) {
+	if (p->cfg.out->aac_source) {
+		bool aac = p->state != AUDIOD_STOPPED && p->pi.channels == 2 &&
+		        (p->pi.format == TAGS_FMT_AAC || p->pi.format == TAGS_FMT_M4A) &&
+		        eq_flat(p);
+		p->cfg.out->aac_source(aac ? p->pi.sample_rate : 0, aac ? p->pi.bitrate : 0);
+	}
 	struct audiod_msg m = {0};
 
 	status_locked(p, &m.u.state);
@@ -355,7 +363,7 @@ static void jq_sink(void *ctx, const struct dec_direct_granule *g) {
 	e->head = g->head;
 	e->frames = g->frames;
 	e->job = g->job != NULL;
-	e->codec = g->codec == DEC_DIRECT_AAC;
+	e->codec = g->codec;
 	e->again = g->again;
 	if (g->job)
 		memcpy(e + 1, g->job, g->words * 2);
@@ -612,7 +620,9 @@ static int track_open(struct player *p, struct track *t, unsigned int slot, cons
 	bool direct = !feed && p->jq && t->info.seekable && native_rate(t->info.sample_rate) &&
 	        (!rate || rate == t->info.sample_rate) && direct_wanted(p);
 	pthread_mutex_unlock(&p->mu);
-	if (direct && dec_set_direct(t->dec, jq_sink, p) == DEC_OK) {
+	unsigned limit = direct && p->cfg.out->aac_limit ? p->cfg.out->aac_limit() : 0;
+	if (direct && (limit ? dec_set_passthrough(t->dec, jq_sink, p, limit) :
+	                        dec_set_direct(t->dec, jq_sink, p)) == DEC_OK) {
 		t->direct = true;
 		t->out_rate = t->info.sample_rate;
 	}
@@ -1029,7 +1039,7 @@ static void direct_step(struct player *p) {
 	}
 	struct dec_direct_granule g = {.job = e->job ? (uint16_t *)(e + 1) : NULL,
 	        .words = e->words, .head = e->head, .frames = e->frames,
-	        .codec = e->codec ? DEC_DIRECT_AAC : DEC_DIRECT_MP3, .again = e->again};
+	        .codec = e->codec, .again = e->again};
 	uint32_t gen = p->gen;
 
 	pthread_mutex_unlock(&p->mu);
@@ -1041,7 +1051,11 @@ static void direct_step(struct player *p) {
 		return; /* flushed meanwhile: e is gone */
 	if (err) {
 		/* A channel holding the DSP's words isn't an error: the next tracks go direct again. */
-		printf("audiod: direct output %s %d\n", busy ? "busy" : "failed", err);
+		if (g.codec == DEC_DIRECT_RAW_AAC)
+			printf("audiod: AAC passthrough to PCM (%s)\n",
+			        g.frames < 1024 ? "sample trim" : "frame or volume unavailable");
+		else
+			printf("audiod: direct output %s %d\n", busy ? "busy" : "failed", err);
 		leave_direct(p, !busy);
 		return;
 	}
@@ -1268,6 +1282,14 @@ static void *output_main(void *arg) {
 		if (direct && p->eq.active && leave_direct(p, false))
 			continue;
 
+		/* Leaving direct output seeks the decoder and empties the PCM
+		 * ring. Re-prime the wireless clock before requesting a block.
+		 * This stops only the producer, keeping the A2DP stream open. */
+		if (play && p->running && p->run_direct && !direct && p->cfg.out->preferred_rate &&
+		        p->cfg.out->preferred_rate()) {
+			out_stop(p);
+			continue;
+		}
 		if (play && !p->running && !p->eos) {
 			unsigned prefill = PREFILL_MS;
 			/* The wireless encoder runs below the decoder. Let decoding

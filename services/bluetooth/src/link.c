@@ -131,6 +131,9 @@ static int transmit(struct link *l) {
 			cid = l->channels[3].remote;
 			len = l->remote_size[slot];
 			memcpy(l->tx + 4, l->remote_reply[slot], len);
+		} else if (l->request->encrypted && l->channels[3].rx && l->channels[3].tx &&
+		           (len = avrcp_poll_volume(l->tx + 4)) > 0) {
+			cid = l->channels[3].remote;
 		} else if (l->control_size) {
 			cid = l->channels[1].remote;
 			len = l->control_size;
@@ -327,6 +330,7 @@ static int incoming(struct link *l, uint8_t code, uint8_t id, const uint8_t *p, 
 		if (n != 4 || get(p + 2) != c->remote)
 			return -EPROTO;
 		if (i == 3) {
+			avrcp_closed();
 			l->remote_tail = l->remote_head;
 			*c = (struct channel){0};
 			return signal_send(l, 7, id, p, n);

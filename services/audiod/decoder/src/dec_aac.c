@@ -48,6 +48,8 @@ struct aac {
 #ifdef FW89_HELIX
 	bool helix;
 	bool direct;
+	dec_direct_sink raw;
+	void *raw_ctx;
 	struct aac_dsp *dsp;
 #endif
 	bool mp4;
@@ -84,7 +86,7 @@ struct aac {
 	uint64_t aus; /* access units in the stream (estimate for ADTS) */
 	struct dec_pcm pcm;
 	int16_t out[AAC_OUT];
-	uint8_t au_buf[AAC_MAX_AU + AAC_AU_PAD];
+	_Alignas(uint16_t) uint8_t au_buf[AAC_MAX_AU + AAC_AU_PAD];
 	uint8_t in_buf[AAC_IN_BUF];
 };
 
@@ -281,6 +283,24 @@ static long next_frame(struct aac *s) {
 			if (s->pcm.total) {
 				uint64_t rest = s->pcm.total > s->pcm.done ? s->pcm.total - s->pcm.done : 0;
 				keep = rest < keep ? (uint32_t)rest : keep;
+			}
+			if (s->raw) {
+				/* Keep the PCM cursor and index for position, preroll and
+				 * seeking. A partial AU cannot represent a sample trim. */
+				bool whole = keep == 1024 && s->blocks_left == 1 &&
+				             s->au_len && s->au_len <= 1536;
+				struct dec_direct_granule g = {
+				        .codec = DEC_DIRECT_RAW_AAC, .frames = keep,
+				        .job = whole ? (uint16_t *)(void *)s->au_buf : NULL,
+				        .words = whole ? (s->au_len + 1) / 2 : 0,
+				        .head = whole ? s->au_len : 0,
+				};
+				if (keep)
+					s->raw(s->raw_ctx, &g);
+				s->blocks_left = 0;
+				s->pcm.len = s->spf;
+				s->pcm.pos = 0;
+				return 1;
 			}
 			aac_dsp_frame(s->dsp, front, keep);
 		}
@@ -720,9 +740,24 @@ static int dsp_open(void *state, const struct dec_reader *rd, const struct dec_p
 	return DEC_OK;
 }
 
+static int passthrough(void *state, dec_direct_sink sink, void *ctx, unsigned limit) {
+	struct aac *s = state;
+	/* helix_open has already excluded SBR, ADIF and non-LC profiles. */
+	if (!limit || !s->bitrate || s->bitrate > limit || s->ch != 2 ||
+	        (s->rate != 44100 && s->rate != 48000) || s->start_skip % 1024 ||
+	        s->asc[0] != (s->rate == 44100 ? 0x12 : 0x11) ||
+	        s->asc[1] != (s->rate == 44100 ? 0x10 : 0x90))
+		return DEC_ERR_UNSUPPORTED;
+	s->raw = sink;
+	s->raw_ctx = ctx;
+	s->direct = true;
+	return DEC_OK;
+}
+
 static int aac_direct(void *state, dec_direct_sink sink, void *ctx) {
 	struct aac *s = state;
 
+	s->raw = NULL;
 	aac_dsp_direct(s->dsp, sink, ctx);
 	s->direct = sink != NULL;
 	return DEC_OK;
@@ -738,11 +773,13 @@ const struct dec_backend dec_backend_aac_dsp = {
         .decode = aac_decode,
         .seek = aac_seek,
         .close = aac_close,
+        .passthrough = passthrough,
         .direct = aac_direct,
 };
 
 const struct dec_backend dec_backend_m4a_dsp = {
         .name = "m4a-dsp",
+        .passthrough = passthrough,
         .rank = DEC_RANK_DSP,
         .format = TAGS_FMT_M4A,
         .state_size = sizeof(struct aac),

@@ -92,7 +92,7 @@ enum dec_rank {
  * audiod/aac_synth.h as codec says, channels as in its flags); a NULL job is frames of silence,
  * or with again, frames of the last job's output (an AAC frame plays in two halves).
  */
-enum { DEC_DIRECT_MP3, DEC_DIRECT_AAC };
+enum { DEC_DIRECT_MP3, DEC_DIRECT_AAC, DEC_DIRECT_RAW_AAC };
 struct dec_direct_granule {
 	uint16_t *job;
 	size_t words;
@@ -121,6 +121,7 @@ struct dec_backend {
 	void (*urgent)(void *state, bool low);
 	/* Optional: direct output (dec_set_direct()). */
 	int (*direct)(void *state, dec_direct_sink sink, void *ctx);
+	int (*passthrough)(void *state, dec_direct_sink sink, void *ctx, unsigned limit);
 };
 
 #define DEC_MAX_BACKENDS 20
@@ -174,6 +175,9 @@ void dec_set_urgent(struct dec *d, bool low);
  * dec_decode() returns whole frames and leaves pcm alone; the sink gets those frames' granules
  * during the call. DEC_ERR_UNSUPPORTED if the backend can't. Takes effect from the next frame;
  * a seek starts the synthesis afresh either way. */
+/* A raw AAC job carries one unframed LC access unit. head is its exact
+ * byte length before word padding. An empty job requires a PCM restart. */
+int dec_set_passthrough(struct dec *d, dec_direct_sink sink, void *ctx, unsigned limit);
 int dec_set_direct(struct dec *d, dec_direct_sink sink, void *ctx);
 long dec_decode(struct dec *d, int16_t *pcm, size_t max_frames);
 long dec_seek(struct dec *d, uint32_t ms);

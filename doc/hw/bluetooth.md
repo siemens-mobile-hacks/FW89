@@ -188,13 +188,34 @@ disconnects. Emulation cannot establish these on the handset.
   The existing FLAC path reads each chunk before reusing that memory.
   A direct path would need different staging, retained partial frames,
   gain and a new decoder output contract.
-- A2DP AAC currently offers MPEG-2 LC stereo at 44.1 or 48 kHz. The
-  outgoing configuration targets 128 kbit/s or the sink's lower limit.
-  The 44.1 kHz stereo concert M4A fixture averages 129,923 bit/s with
-  access units up to 894 bytes (ffprobe). A raw copy cannot guarantee
-  the negotiated rate, apply the volume script, mix beeps, apply EQ or
-  trim part of an access unit. AAC output continues through PCM and the
-  LATM encoder. An AAC input can still use direct synthesis to SBC.
+### AAC passthrough
+
+The seekable AAC-LC reader checks the AudioSpecificConfig, channel count,
+source rate and estimated bitrate after probing the file. Its direct queue
+carries unframed access units with the exact byte length. Full preroll
+units are skipped. A partial trim or unsupported size requests PCM output
+at the same position. The service packetizes the original bytes in LATM
+and fragments them as usual. A single pending access unit bounds buffering.
+The DSP does no synthesis for those units.
+
+The MPEG-4 LC variable bitrate limit is the smaller of 327680 bit/s and
+the endpoint's nonzero maximum. The 44.1 kHz stereo concert M4A averages
+129923 bit/s with access units up to 894 bytes. Check each access unit
+against the limit for 1024 samples. PCM transcoding stays at 128 kbit/s or
+the lower configured bitrate. MPEG-2 stays on the existing encoder path.
+
+The controller sends SetAbsoluteVolume on the encrypted AVRCP channel.
+It requires a matching transaction label, accepted response, Bluetooth SIG
+company ID, PDU and exact level before releasing compressed data. Missing,
+rejected and mismatched replies fall back to PCM. The volume script applies
+digital attenuation when the sink has no confirmed level. A confirmed
+level continues to control volume when EQ or a new file needs PCM.
+
+To test, use `test/emu/bluetooth_files_test.py --audio headphones-aac`
+with `--music-card` pointing to a card containing one file, `--passthrough`
+pointing to that same file on the host and `--play-seconds 25`. The peer
+unpacks each LATM payload, compares it to the source and checks volume
+changes. Add `--reject-volume` for the fallback test.
 
 Joint-stereo presets at 44.1 kHz, 16 blocks and 8 subbands use
 bitpools 35, 47 and 53 (about 229, 295 and 328 kbit/s). Respect the

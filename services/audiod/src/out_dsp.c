@@ -90,29 +90,37 @@ static size_t o_block(void *ctx) {
 }
 
 static int16_t bands[DSP_BT_BANDS];
+static unsigned wireless_level;
+static bool raw_aac;
 
 static uint16_t digital_gain(unsigned level, uint16_t trim) {
 	static unsigned saved = ~0u;
 	static uint16_t gain;
 	if (!bt_audio_rate())
 		return trim;
+	wireless_level = level;
 	if (saved != level) {
 		gain = audio_wireless_gain(level);
 		saved = level;
 	}
-	return gain;
+	return bt_audio_gain(level, gain);
 }
 
-static int wireless_write(const int16_t *s, size_t n, bool analyzed) {
-	if (wireless != (analyzed ? bt_sbc_rate() : bt_audio_rate()))
-		return -ENOTCONN;
-	int rc = analyzed ? bt_audio_write_bands(s, n) : bt_audio_write(s, n);
+static void pace(size_t n) {
 	next_sample += (uint64_t)n * 500000000 / wireless;
 	uint64_t now = now_ns();
 	if (next_sample > now)
 		nanosleep(&(struct timespec){.tv_nsec = next_sample - now}, NULL);
 	else if (now - next_sample > 100000000)
 		next_sample = now;
+}
+
+static int wireless_write(const int16_t *s, size_t n, bool analyzed) {
+	if (wireless != (analyzed ? bt_sbc_rate() : bt_audio_rate()))
+		return -ENOTCONN;
+	int rc = analyzed ? bt_audio_write_bands(s, n) : bt_audio_write(s, n);
+	if (!rc)
+		pace(n);
 	return rc;
 }
 
@@ -132,6 +140,9 @@ static int o_volume(void *ctx, unsigned int step) {
 
 static int o_direct_start(void *ctx, unsigned int channels, uint16_t gain) {
 	(void)ctx;
+	raw_aac = wireless && bt_aac_limit();
+	if (raw_aac)
+		return 0;
 	if (wireless)
 		return wireless == bt_sbc_rate() ? dsp_pcm_bt_start(channels, gain) : -ENOTSUP;
 	return dsp_pcm_direct_start(channels, gain);
@@ -148,6 +159,16 @@ static int o_direct_granule(void *ctx, const struct dec_direct_granule *g, unsig
 	};
 
 	(void)ctx;
+	if (g->codec == DEC_DIRECT_RAW_AAC) {
+		if (!raw_aac || !wireless || wireless != bt_audio_rate() || g->head > 2 * g->words)
+			return -ENOTSUP;
+		int rc = bt_audio_write_aac((const uint8_t *)g->job, g->head, wireless_level);
+		if (!rc)
+			pace(2048);
+		return rc;
+	}
+	if (raw_aac)
+		return -ENOTSUP;
 	if (wireless) {
 		if (wireless != bt_sbc_rate())
 			return -ENOTCONN;
@@ -159,6 +180,10 @@ static int o_direct_granule(void *ctx, const struct dec_direct_granule *g, unsig
 
 static int o_direct_end(void *ctx) {
 	(void)ctx;
+	if (raw_aac) {
+		raw_aac = false;
+		return 0;
+	}
 	if (wireless) {
 		int n = dsp_pcm_bt_stop(bands);
 		return n > 0 ? wireless_write(bands, n, true) : n;
@@ -168,12 +193,12 @@ static int o_direct_end(void *ctx) {
 
 static bool o_direct_ready(void *ctx) {
 	(void)ctx;
-	return (!bt_audio_rate() || bt_sbc_rate()) && dsp_pcm_direct_ready();
+	return bt_aac_limit() || ((!bt_audio_rate() || bt_sbc_rate()) && dsp_pcm_direct_ready());
 }
 
 static int o_direct_gain(void *ctx, uint16_t gain) {
 	(void)ctx;
-	return dsp_pcm_direct_gain(gain);
+	return raw_aac ? 0 : dsp_pcm_direct_gain(gain);
 }
 
 static int o_stop(void *ctx) {
@@ -446,6 +471,8 @@ static struct player_out_ops dsp_ops = {
         .voice = o_voice,
         .start = o_start,
         .block = o_block,
+        .aac_source = bt_aac_source,
+        .aac_limit = bt_aac_limit,
         .preferred_rate = bt_audio_rate,
         .digital_gain = digital_gain,
         .write = o_write,

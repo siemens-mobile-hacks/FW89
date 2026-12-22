@@ -74,6 +74,28 @@ The CLI output is useful for inspecting routes, but is not a ready-to-send
 DSP command stream. The format has no operation for FW89's command 57,
 per-frame sample processing or returning encoded data to the A2DP worker.
 
+### Equalizer and decoder selection
+
+Compared the ordered DSP commands from 40 single open requests with
+audioscript-tool 0.0.2. Inputs were S75 and EL71, PlaySpk with no
+accessory and PlayBTSBC with HsetBTSt, PCM0 stereo, Volume 10, Freq44
+and Freq48, each with Bypass and EqSet1 through EqSet4. For each fixed
+board, route and rate the commands for Bypass and EqSet1 were identical.
+Sets 2, 3 and 4 were identical to one another and omitted two records.
+See selector 13 (fact 23), script word 30D6 on S75 and 2F95 on EL71.
+The stereo parameter records at 30F4/310A and 314B/3161 on S75, or
+2FB3/2FC9 and 300A/3020 on EL71, feed the common setup above.
+This comparison does not establish a mapping for arbitrary EQ gains.
+
+With PlayBTSBC, stereo, Freq44, Volume 10 and bypass, the PCM0, AMR,
+ADPCM0 and VIDEO open requests emitted 19, 10, 18 and 8 DSP commands
+respectively on S75 and 16, 5, 15 and 5 on EL71. ADPCM0 adds DUser14
+(command 50) at script word 1C62 and 1BA3 respectively. These are route
+setups. They do not establish a compressed input buffer or decoded output
+contract. The Format selector (facts 23–24) has no MP3, AAC or FLAC case.
+FW89 keeps its decoders and five adjustable EQ filters. A script can
+select settings but cannot execute the per-sample biquad arithmetic.
+
 ## Traces used
 
 Made with `tools/emu/emu.py start <name> --device siemens-<board> --flash <fullflash>

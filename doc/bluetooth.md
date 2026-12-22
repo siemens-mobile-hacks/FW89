@@ -273,10 +273,11 @@ Alternatively, leave FW89 idle with Bluetooth on and start pairing from KDE.
   on the phone. Use the D-pad for two axes and 1–8 for buttons. Back releases
   held controls.
 * **Headphones** makes FW89 initiate A2DP to the chosen sink. Put the
-  headset in pairing mode first. FW89 tries SBC first to reduce encoder work during
-  music playback. It can use AAC-LC if SBC is unavailable or rejected.
+  headset in pairing mode first. FW89 can use SBC or AAC-LC.
   After negotiation the device menu offers **Audio codec**. Automatic
-  prefers SBC. For an SBC headset, **SBC Economy** uses less bandwidth,
+  checks the current track at connection time. It prefers MPEG-4 AAC-LC
+  when a stereo AAC track with flat EQ matches the advertised rate and
+  bitrate, otherwise SBC. Starting a track keeps the negotiated stream. For an SBC headset, **SBC Economy** uses less bandwidth,
   **SBC** balances bandwidth and quality, and **SBC High** favors quality.
   The other choices reflect compatible endpoints. Changing
   the preference reconnects a live headset and saves the preference per
@@ -286,16 +287,27 @@ Alternatively, leave FW89 idle with Bluetooth on and start pairing from KDE.
   the stream. FW89 requests Start once the media channel is ready. It also
   accepts Start from the computer. Once connected start playback in Music. Supported settings
   are 44.1 or 48 kHz stereo, SBC (16 blocks, 8 subbands, loudness, stereo or
-  joint stereo, bitpool 2–53) or MPEG-2 AAC-LC (64–131 kb/s). Stop the track
-  before switching routes. Remote media controls, calls and MIDI are outside
+  joint stereo, bitpool 2–53) or AAC-LC (MPEG-2 or MPEG-4). Stop the track
+  before switching routes. Calls and MIDI are outside
   this playback path.
 
+For passthrough with headphones already connected, select **AAC** under
+**Audio codec** before playing a compatible M4A or ADTS file. Keep EQ flat.
+FW89 can forward stereo AAC-LC at 44.1 or 48 kHz when the endpoint accepts
+MPEG-4 LC with variable bitrate and confirms the phone's absolute volume
+over the encrypted control channel. The system log prints
+`bluetooth: AAC passthrough` when the first original frame is sent.
+An AAC label alone describes the radio codec. The phone can also encode
+AAC from decoded audio, for example after turning EQ on or seeking into a
+frame. When passthrough is unavailable, the current stream stays connected.
+
 While connected in Headphones or PC audio, a peer can open the AVRCP
-control channel on the encrypted link. FW89 advertises an AVRCP 1.0
-target and accepts Play, Pause, Stop, Next, Previous and volume up/down
+control channel on the encrypted link. FW89 advertises AVRCP target and controller
+roles and accepts Play, Pause, Stop, Next, Previous and volume up/down
 pass-through commands. Play resumes the current player. Next and Previous
 use the Music queue. The remote can close its control channel while sound
-continues. Absolute volume, browsing and track metadata are unsupported.
+continues. FW89 sends absolute volume for AAC passthrough. Browsing and
+track metadata are unsupported.
 
 SBC packets carry up to three complete frames, bounded by the peer's
 media MTU and the PCM already queued. Each frame advances the RTP

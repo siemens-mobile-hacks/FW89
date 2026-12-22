@@ -6015,7 +6015,9 @@ pairing on the controller worker. Only a saved device offers services.
 My device stores a UTF-8 name and discoverability independently of bonds. The new SDK lookup leaves the original eight-device status ABI intact.
 
 For outgoing headphone connections inspect the supported endpoints and
-remember a codec preference per bond. Automatic prefers SBC and falls back to AAC.
+remember a codec preference per bond. Automatic prefers a matching MPEG-4 LC
+endpoint for a current stereo AAC source with flat EQ. Otherwise it prefers
+SBC and falls back to AAC.
 This avoids running the software AAC encoder alongside the music decoder
 when the headset accepts SBC. PC audio still accepts either codec.
 The FIFO worker yields between media packets and briefly sleeps on a
@@ -6048,7 +6050,8 @@ and [SSH](pan-ssh.md) for behavior and limits.
 
 ### Wireless audio processing
 
-Use the FW89 gain script for the entire digital volume curve on Bluetooth.
+Use the FW89 gain script for the digital volume curve on Bluetooth unless
+the peer has confirmed absolute volume during AAC passthrough.
 Apply it in the synthesis FIFO for direct MP3/AAC-LC to SBC and in the PCM
 mixer for other wireless paths. Keep Bluetooth packet handling on ARM.
 The script configures gain. The DSP worker performs synthesis and subband

@@ -50,7 +50,7 @@ static int matches(struct bytes uuids) {
 			unsigned id = be(p + (n == 2 ? 0 : 2));
 			if (id == 0x110a || id == 0x19)
 				mask &= 16;
-			else if (id == 0x110c || id == 0x17)
+			else if (id == 0x110c || id == 0x110e || id == 0x110f || id == 0x17)
 				mask &= 32;
 			else if (id == 0x1124 || id == 0x11)
 				mask &= 8;
@@ -114,8 +114,11 @@ static size_t record(uint8_t *out, unsigned channel, struct bytes attrs) {
 	bool pad = channel == 4;
 	uint8_t audio[] = {0x35,16,0x35,6,0x19,1,0,9,0,0x19,0x35,6,0x19,0,0x19,9,1,2};
 	uint8_t player[] = {9,0,1};
+	uint8_t remote[] = {0x35,9,0x19,0x11,0x0c,0x19,0x11,0x0e,0x19,0x11,0x0f};
 	if (channel == 6) {
-		standard[4] = 0x0c;
+		/* AVRCP target for keys and controller for absolute volume. */
+		profile[9] = 4;
+		player[2] = 3;
 		profile[6] = 0x0e;
 		audio[9] = audio[14] = 0x17;
 		audio[17] = 0;
@@ -137,7 +140,7 @@ static size_t record(uint8_t *out, unsigned channel, struct bytes attrs) {
 		size_t len;
 	} table[] = {
 		{0,handle,sizeof(handle)},
-		{1,standard,sizeof(standard)},
+		{1,channel == 6 ? remote : standard,channel == 6 ? sizeof(remote) : sizeof(standard)},
 		{4,channel >= 5 ? audio : pad ? hid : pan ? network : protocol,channel >= 5 ? sizeof(audio) : pad ? sizeof(hid) : pan ? sizeof(network) : sizeof(protocol)}, {5,browse,sizeof(browse)},
 		{9,profile,sizeof(profile)}, {0x0d,interrupt,pad ? sizeof(interrupt) : 0},
 		{0x100,name,sizeof(name)-1},

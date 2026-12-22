@@ -5,6 +5,7 @@
 #include <platform/board.h>
 #include <bluetooth/pan.h>
 #include <assert.h>
+#include <pthread.h>
 #include <bluetooth/service.h>
 #include <unistd.h>
 #include <platform/ssh.h>
@@ -488,6 +489,70 @@ static void test_headphone_codecs(void) {
 	avdtp_reset();
 }
 
+static void *mismatched_volume(void *unused) {
+	(void)unused;
+	uint8_t cmd[14], out[11];
+	for (unsigned i = 0; i < 200; i++) {
+		if (!avrcp_poll_volume(cmd)) {
+			nanosleep(&(struct timespec){.tv_nsec = 1000000}, NULL);
+			continue;
+		}
+		assert(cmd[9] == 0x50 && cmd[13] == 76);
+		cmd[0] |= 2;
+		cmd[3] = 9;
+		cmd[0] ^= 16;
+		assert(!avrcp_command(cmd, sizeof(cmd), out));
+		cmd[0] ^= 16;
+		cmd[13]++;
+		assert(!avrcp_command(cmd, sizeof(cmd), out));
+		return NULL;
+	}
+	assert(0);
+	return NULL;
+}
+
+static void test_passthrough(void) {
+	const uint8_t caps[] = {0x22,2, 1,0,7,6,0,0,0xff,0xff,2,53};
+	const uint8_t aac[] = {0x32,2, 1,0,7,8,0,2,0x40,1,0x84,0x85,0,0};
+	static const unsigned cases[][4] = {
+		/* source Hz, bits/s, preference, expected SetConfiguration size */
+		{48000,128000,0,16}, {44100,256000,0,16}, {44100,400000,0,14},
+		{0,0,0,14}, {44100,128000,1,14}, {0,0,2,16},
+	};
+	uint8_t out[672];
+	for (unsigned i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+		const unsigned *p = cases[i];
+		struct avdtp_client client = {.preferred = p[2]};
+		bt_aac_source(p[0], p[1]);
+		assert(avdtp_discover(&client, out) == 2);
+		assert(avdtp_response(&client, (uint8_t[]){0x12,1,12,8,16,8}, 6, out) == 3);
+		assert(avdtp_response(&client, caps, sizeof(caps), out) == 3);
+		assert(avdtp_response(&client, aac, sizeof(aac), out) == (int)p[3]);
+		if (p[3] == 16) {
+			assert(out[10] == 0x40 && out[11] == (p[0] == 48000 ? 0 : 1));
+			assert(out[13] == 0x85);
+		}
+		avdtp_reset();
+	}
+	const uint8_t cfg[] = {0,3,8,8, 1,0,7,8,0,2,0x40,1,4,0x85,0,0};
+	assert(avdtp_command(cfg, sizeof(cfg), out, false) == 2);
+	assert(avdtp_command((uint8_t[]){0,6,8}, 3, out, false) == 2);
+	assert(avdtp_command((uint8_t[]){0,7,8}, 3, out, true) == 2);
+	assert(bt_aac_limit() == 327680);
+	assert(bt_audio_write_aac((uint8_t[1024]){0}, 1024, 12) == -ENOTSUP);
+	assert(!avdtp_packet(out, sizeof(out)));
+	pthread_t remote;
+	assert(!pthread_create(&remote, NULL, mismatched_volume, NULL));
+	assert(bt_audio_write_aac((uint8_t[]){1}, 1, 12) == -ENOTSUP);
+	assert(!pthread_join(remote, NULL));
+	assert(!bt_aac_limit() && !avdtp_packet(out, sizeof(out)));
+	avrcp_closed();
+	/* With no controller channel the first raw frame must never escape. */
+	assert(bt_audio_write_aac((uint8_t[]){1}, 1, 12) == -ETIMEDOUT);
+	assert(!bt_aac_limit() && !avdtp_packet(out, sizeof(out)));
+	avdtp_reset();
+}
+
 static void test_sbc_packets(void) {
 	/* Phone-initiated presets, including both ends of a narrower sink range. */
 	static const unsigned cases[][4] = {
@@ -718,6 +783,7 @@ int main(void) {
 		assert(bt_sdp_profiles(attributes, i) == -EPROTO);
 	assert(!bt_sdp_profiles((uint8_t[]){0x36,0,0}, 3));
 	test_headphone_codecs();
+	test_passthrough();
 	test_sbc_packets();
 	setbuf(stdout, NULL);
 	unlink("test-pan.bin.keys");

@@ -68,6 +68,8 @@ struct player_out_ops {
 	int (*capture_start)(void *ctx, unsigned int rate);
 	int (*capture_read)(void *ctx, int16_t *pcm, size_t cap, uint64_t *t_us, unsigned int timeout_ms);
 	int (*capture_stop)(void *ctx);
+	void (*aac_source)(unsigned rate, unsigned bitrate);
+	unsigned (*aac_limit)(void);
 	unsigned (*preferred_rate)(void);
 	unsigned int fixed_rate; /* 0 selects the closest supported output rate. */
 	bool mono; /* Mix before resampling when the output cannot use stereo. */

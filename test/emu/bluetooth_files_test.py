@@ -197,12 +197,13 @@ class PC(Nap):
 
         # Offer AAC first. The handset should still choose SBC to save CPU.
         answer('01', '1008 0c08')
-        answer('02 10', '01000708000280018403e800')
+        raw = getattr(self, 'raw', None)
+        answer('02 10', '010007080002400184850000' if raw else '01000708000280018403e800')
         answer('02 0c', '010007060000ffff0235')
         if not preferred:
             answer('03 0c 04 01000706000021150235', '0729' if fallback else '', fallback)
         if fallback or preferred:
-            answer('03 10 08 01000708000280010401f400')
+            answer('03 10 08 010007080002400104850000' if raw else '03 10 08 01000708000280010401f400')
         endpoint = '10' if fallback or preferred else '0c'
         answer('06' + endpoint)
         self.accept_channel(25, 66)
@@ -390,6 +391,8 @@ def listen(phone, pc, codec, seconds, rate=44100, music=False, camera=False):
     arrivals = []
     opened = False
     buttons = [(6, 'volume_down'), (10, 'volume_up'), (20, 'soft_right')] if music and not camera else []
+    levels = []
+    units = []
     while timestamp < seconds * rate:
         if buttons and timestamp >= buttons[0][0] * rate:
             _, button = buttons.pop(0)
@@ -399,7 +402,19 @@ def listen(phone, pc, codec, seconds, rate=44100, music=False, camera=False):
             # RTP throughout and check viewfinder readiness in the log below.
             emu.monitor(phone.name, f"sendkey {phone.keys['camera']} 120")
             opened = True
-        packet = pc.recv(66)
+        if getattr(pc, 'raw', None):
+            packet = pc.pump()
+            if not packet:
+                continue
+            cid, packet = packet
+            if cid == 67:
+                assert len(packet) == 14 and packet[1:13] == bytes.fromhex('110e00480000195850000001')
+                levels.append(packet[-1])
+                pc.send(remote, bytes([packet[0] | 2, 17, 14, 10 if pc.reject else 9]) + packet[4:])
+                continue
+            assert cid == 66
+        else:
+            packet = pc.recv(66)
         arrivals.append(time.monotonic())
         assert packet[0] == 128 and packet[1] & 127 == 96
         assert struct.unpack_from('>HI', packet, 2) == (seq, timestamp)
@@ -415,6 +430,17 @@ def listen(phone, pc, codec, seconds, rate=44100, music=False, camera=False):
             frame.extend(packet[12:])
             if packet[1] & 128:
                 data.extend(b'\x56' + be(0xe000 | len(frame)) + frame)
+                if getattr(pc, 'raw', None):
+                    # Skip the fixed 45-bit LATM config, then the length octets.
+                    bits = ''.join(f'{b:08b}' for b in frame)[45:]
+                    length = 0
+                    while True:
+                        part = int(bits[:8], 2)
+                        length += part
+                        bits = bits[8:]
+                        if part < 255:
+                            break
+                    units.append(int(bits[:8 * length], 2).to_bytes(length, 'big'))
                 frame.clear()
                 timestamp += 1024
     # Host scheduling affects arrival times. Check the phone's own counter.
@@ -429,6 +455,53 @@ def listen(phone, pc, codec, seconds, rate=44100, music=False, camera=False):
             if select.select([pc.sock], [], [], .05)[0]:
                 pc.pump()
         result.result()
+    if getattr(pc, 'raw', None):
+        print('AVRCP absolute levels', levels)
+        assert levels and levels[0] == 76
+        log = phone.log.read_bytes()[offset:]
+        if pc.reject:
+            assert b'bluetooth: AAC passthrough rate=' not in log
+            assert b'output=bluetooth' in log and b'direct=0' in log
+            print('PASS rejected volume uses transcoding')
+        else:
+            assert b'bluetooth: AAC passthrough rate=' in log and b'direct=1' in log
+            ref = subprocess.check_output(['ffmpeg', '-v', 'error', '-i', pc.raw,
+                                           '-c:a', 'copy', '-f', 'adts', '-'])
+            source = []
+            while ref:
+                size = (int.from_bytes(ref[3:6], 'big') >> 5) & 8191
+                assert 7 < size <= len(ref)
+                source.append(ref[7:size])
+                ref = ref[size:]
+            start = source.index(units[0])
+            assert start <= 1 and units == source[start:start + len(units)]
+            if seconds >= 12:
+                assert levels == [76, 70, 76]
+            print('PASS bit-exact AAC passthrough', len(units))
+            # A sample-domain effect must switch back to decoded audio
+            # on the same Bluetooth link. Keep draining RTP during serial I/O.
+            if 12 <= seconds < 60:
+                check = phone.size()
+                def enable_eq():
+                    assert emu_ok('serial', phone.name, '--send', r'fw89 audio eq bass\r',
+                                  '--expect', 'audio: eq 0', '--timeout', 12)
+                    emu.phone_sleep(phone.name, 2)
+                    assert emu_ok('serial', phone.name, '--send', r'fw89 audio status\r',
+                                  '--expect', 'audio: status 0', '--timeout', 12)
+                with ThreadPoolExecutor(1) as pool:
+                    result = pool.submit(enable_eq)
+                    count = 0
+                    while not result.done():
+                        if select.select([pc.sock], [], [], .05)[0]:
+                            packet = pc.pump()
+                            if packet and packet[0] == 66:
+                                count += 1
+                    result.result()
+                status = phone.log.read_bytes()[check:]
+                assert count > 10 and re.search(
+                    rb'audio: status state=playing .*output=bluetooth .*eq=bass .*underruns=0 direct=0',
+                    status), status[-500:]
+                print('PASS EQ switched to PCM on the same link')
     if not music:
         def press(key):
             for edge in (key, key | 128):
@@ -491,7 +564,9 @@ def check_playback(phone, codec, seconds, rate, music, camera, opened, offset, d
         if camera:
             assert opened and b'camera: viewfinder ready' in log
         if not camera:
-            for button in (b'volume_down', b'volume_up', b'soft_right'):
+            for when, button in ((6, b'volume_down'), (10, b'volume_up'), (20, b'soft_right')):
+                if seconds <= when:
+                    continue
                 match = re.search(rb'ui-stats: key ' + button + rb' handle ([\d.]+)', log)
                 assert match and float(match[1]) < 500, (button, match)
                 print(match[0].decode())
@@ -650,7 +725,7 @@ def incoming_pair(phone, keys, pc, address, connect):
 
 
 def exercise(phone, sock, network, identity, reconnect, gamepad, audio, baud, readonly, seconds, incoming,
-             music=False, camera=False, cpu_max=None, lang='en', trial=None):
+             music=False, camera=False, cpu_max=None, lang='en', trial=None, raw=None, reject=False):
     if not phone.wait(re.compile(rb'fw89_main: ui 0\r?\n'), 0, 90):
         raise RuntimeError('UI failed to start')
     if b'input: END held at start' in phone.log.read_bytes():
@@ -783,6 +858,8 @@ def exercise(phone, sock, network, identity, reconnect, gamepad, audio, baud, re
             keys('down', 'down', 'down', 'down')
             assert emu_ok('shot', phone.name, phone.log.parent / 'connecting-known.png')
             keys('up', 'up', 'up', 'up')
+            pc.raw = raw
+            pc.reject = reject
             pc.headphones(audio == 'headphones-aac')
         else:
             pc.connect(address, network, reconnect, gamepad, audio)
@@ -1110,6 +1187,8 @@ def main():
     parser.add_argument('--audio', choices=['sbc', 'aac', 'headphones-sbc', 'headphones-aac'])
     parser.add_argument('--sustained', action='store_true', help='check a minute of A2DP audio')
     parser.add_argument('--music-card', type=Path, help='headphones: card image with one music file at root')
+    parser.add_argument('--passthrough', type=Path, help='compare AAC packets to this M4A or ADTS file')
+    parser.add_argument('--reject-volume', action='store_true')
     parser.add_argument('--expect-direct', choices=('mp3', 'aac'),
                         help='require DSP synthesis to SBC without PCM readback')
     parser.add_argument('--arm', action='store_true', help='exercise MP3 playback with the DSP decoders off')
@@ -1130,6 +1209,10 @@ def main():
         parser.error('--sustained requires --audio')
     if args.music_card and not (args.audio or '').startswith('headphones-'):
         parser.error('--music-card requires a headphones audio test')
+    if args.reject_volume and not args.passthrough:
+        parser.error('--reject-volume requires --passthrough')
+    if args.passthrough and (not args.music_card or args.audio != 'headphones-aac'):
+        parser.error('--passthrough requires --music-card and --audio headphones-aac')
     if args.expect_direct and (not args.music_card or args.arm or args.audio != 'headphones-sbc'):
         parser.error('--expect-direct requires an SBC headset and a matching-rate music card')
     if args.arm and not args.music_card:
@@ -1178,7 +1261,8 @@ def main():
             try:
                 exercise(Phone(args.name, args.board), sock, args.network, identity, args.reconnect,
                          args.gamepad, args.audio, args.baud, args.readonly, seconds, args.incoming,
-                         bool(args.music_card), args.open_camera, args.cpu_max, args.lang, args.trial)
+                         bool(args.music_card), args.open_camera, args.cpu_max, args.lang, args.trial,
+                         args.passthrough, args.reject_volume)
                 if args.expect_direct:
                     log = Phone(args.name, args.board).log.read_bytes()
                     prefix = b'dsp-info: ' + args.expect_direct.encode()

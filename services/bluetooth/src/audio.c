@@ -15,7 +15,7 @@
 enum { SBC = 1, AAC = 2, QUEUE = 8192 };
 static const uint8_t caps[][10] = {
 	[SBC] = {1,0,7,6,0,0,0x33,0x15,2,53},
-	[AAC] = {1,0,7,8,0,2,0x80,1,0x84,0x02}
+	[AAC] = {1,0,7,8,0,2,0xc0,1,0x84,0x85}
 };
 struct stream {
 	int16_t queue[QUEUE], pcm[2048];
@@ -24,11 +24,24 @@ struct stream {
 	struct sbc_frame frame;
 	struct bt_sbc sbc;
 	struct aacenc *aac;
+	unsigned limit, volume, label;
+	enum { VOL_UNKNOWN, VOL_SEND, VOL_WAIT, VOL_READY, VOL_FAILED } volume_state;
+	uint8_t pending[1536];
+	size_t pending_bytes;
+	unsigned passed;
 	uint8_t raw[1536], latm[1552];
 	size_t offset, length;
 };
 static pthread_mutex_t mu = PTHREAD_MUTEX_INITIALIZER;
 static struct stream *stream;
+static unsigned source_rate, source_bitrate;
+
+void bt_aac_source(unsigned rate, unsigned bitrate) {
+	pthread_mutex_lock(&mu);
+	source_rate = rate;
+	source_bitrate = bitrate;
+	pthread_mutex_unlock(&mu);
+}
 
 unsigned bt_audio_rate(void) {
 	pthread_mutex_lock(&mu);
@@ -106,6 +119,113 @@ int bt_audio_write_bands(const int16_t *samples, size_t words) {
 	return words % 256 ? -EINVAL : enqueue(samples, words, true);
 }
 
+unsigned bt_aac_limit(void) {
+	pthread_mutex_lock(&mu);
+	unsigned limit = stream && stream->playing && stream->volume_state != VOL_FAILED ?
+	                 stream->limit : 0;
+	pthread_mutex_unlock(&mu);
+	return limit;
+}
+
+/* AVCTP single packet, panel vendor-dependent SetAbsoluteVolume. Only
+ * the controller thread touches the link. Never block it awaiting an ACK. */
+int avrcp_poll_volume(uint8_t *out) {
+	static unsigned transaction;
+	pthread_mutex_lock(&mu);
+	struct stream *s = stream;
+	int n = 0;
+	if (s && s->playing && s->volume_state == VOL_SEND) {
+		s->label = (++transaction & 15) << 4;
+		uint8_t cmd[] = {s->label,0x11,0x0e,0,0x48,0,0,0x19,0x58,0x50,0,0,1,s->volume};
+		memcpy(out, cmd, sizeof(cmd));
+		n = sizeof(cmd);
+		s->volume_state = VOL_WAIT;
+	}
+	pthread_mutex_unlock(&mu);
+	return n;
+}
+
+void avrcp_closed(void) {
+	pthread_mutex_lock(&mu);
+	if (stream) {
+		stream->volume_state = VOL_UNKNOWN;
+		stream->pending_bytes = 0;
+	}
+	pthread_mutex_unlock(&mu);
+}
+
+static void volume_reply(const uint8_t *p, size_t n) {
+	static const uint8_t prefix[] = {0x11,0x0e,9,0x48,0,0,0x19,0x58,0x50,0,0,1};
+	pthread_mutex_lock(&mu);
+	struct stream *s = stream;
+	if (s && s->volume_state == VOL_WAIT && p[0] == (s->label | 2)) {
+		bool ok = n == 14 && !memcmp(p + 1, prefix, sizeof(prefix)) && p[13] == s->volume;
+		s->volume_state = ok ? VOL_READY : VOL_FAILED;
+	}
+	pthread_mutex_unlock(&mu);
+}
+
+static unsigned absolute_level(unsigned level) {
+	return (level * 127 + 10) / 20;
+}
+
+/* Once the sink has taken over volume, keep it synchronized on PCM
+ * tracks too. Apply digital attenuation until the exact level is known. */
+uint16_t bt_audio_gain(unsigned level, uint16_t digital) {
+	pthread_mutex_lock(&mu);
+	struct stream *s = stream;
+	if (s && s->playing && s->volume_state == VOL_READY && level <= 20) {
+		unsigned target = absolute_level(level);
+		if (s->volume == target) {
+			digital = level ? 32768 : 0;
+		} else {
+			s->volume = target;
+			s->volume_state = VOL_SEND;
+		}
+	}
+	pthread_mutex_unlock(&mu);
+	return digital;
+}
+
+int bt_audio_write_aac(const uint8_t *data, size_t bytes, unsigned level) {
+	if (!data || !bytes || bytes > 1536 || level > 20)
+		return -ENOTSUP;
+	unsigned target = absolute_level(level);
+	for (unsigned i = 0;; i++) {
+		pthread_mutex_lock(&mu);
+		struct stream *s = stream;
+		if (!s || !s->playing || !s->limit || s->volume_state == VOL_FAILED ||
+		        bytes * 8 * s->rate > s->limit * 1024u) {
+			pthread_mutex_unlock(&mu);
+			return -ENOTSUP;
+		}
+		if (s->volume_state == VOL_UNKNOWN ||
+		        (s->volume_state == VOL_READY && s->volume != target)) {
+			s->volume = target;
+			s->volume_state = VOL_SEND;
+		}
+		/* An AAC PCM block is only half an encoder frame. Finish a
+		 * partial frame before accepting compressed data. */
+		if (s->head - s->tail == 1024) {
+			for (unsigned j = 0; j < 1024; j++)
+				s->queue[s->head++ % QUEUE] = 0;
+		}
+		if (s->volume_state == VOL_READY && !s->pending_bytes && s->head == s->tail) {
+			memcpy(s->pending, data, bytes);
+			s->pending_bytes = bytes;
+			pthread_mutex_unlock(&mu);
+			return 0;
+		}
+		if (i == 150) {
+			s->volume_state = VOL_FAILED;
+			pthread_mutex_unlock(&mu);
+			return -ETIMEDOUT;
+		}
+		pthread_mutex_unlock(&mu);
+		nanosleep(&(struct timespec){.tv_nsec = 2000000}, NULL);
+	}
+}
+
 void avdtp_reset(void) {
 	pthread_mutex_lock(&mu);
 	struct stream *s = stream;
@@ -114,6 +234,8 @@ void avdtp_reset(void) {
 	if (s) {
 		if (s->sbc.offloaded || s->sbc.fallback)
 			printf("bluetooth: SBC frames DSP=%u ARM=%u\n", s->sbc.offloaded, s->sbc.fallback);
+		if (s->passed)
+			printf("bluetooth: AAC passthrough frames=%u\n", s->passed);
 		aacenc_close(s->aac);
 		free(s);
 	}
@@ -148,12 +270,14 @@ static bool configure(unsigned id, const uint8_t *cfg, size_t n, unsigned prefer
 			s->frame.bitpool = cfg[8] > target ? cfg[8] : target;
 		sbc_reset(&s->sbc.arm);
 	} else {
-		unsigned bitrate = (cfg[9] << 16) | (cfg[10] << 8) | cfg[11];
-		if (cfg[6] != 0x80 || !((cfg[7] == 1 && cfg[8] == 4) ||
-		    (!cfg[7] && cfg[8] == 0x84)) || (bitrate && (bitrate < 64000 || bitrate > 131072)))
+		unsigned bitrate = ((cfg[9] & 127) << 16) | (cfg[10] << 8) | cfg[11];
+		if ((cfg[6] != 0x80 && cfg[6] != 0x40) || !((cfg[7] == 1 && cfg[8] == 4) ||
+		    (!cfg[7] && cfg[8] == 0x84)) || (bitrate && (bitrate < 64000 || bitrate > 327680)))
 			goto fail;
 		s->rate = cfg[7] ? 44100 : 48000;
-		s->aac = aacenc_open(s->rate, 2, bitrate ? bitrate : 128000);
+		if (cfg[6] == 0x40 && (cfg[9] & 128))
+			s->limit = bitrate ? bitrate : 327680;
+		s->aac = aacenc_open(s->rate, 2, bitrate && bitrate < 128000 ? bitrate : 128000);
 		if (!s->aac)
 			goto fail;
 	}
@@ -169,6 +293,8 @@ fail:
 static void set_playing(bool playing) {
 	pthread_mutex_lock(&mu);
 	stream->playing = playing;
+	stream->pending_bytes = 0;
+	stream->volume_state = VOL_UNKNOWN;
 	stream->head = stream->tail = stream->offset = stream->length = 0;
 	pthread_mutex_unlock(&mu);
 	if (playing)
@@ -233,8 +359,9 @@ static void bits(uint8_t *buf, unsigned *pos, unsigned v, unsigned count) {
 	}
 }
 
-static int latm(struct stream *s) {
-	long n = aacenc_frame(s->aac, s->pcm, s->raw, sizeof(s->raw));
+static int latm(struct stream *s, long n) {
+	if (!n)
+		n = aacenc_frame(s->aac, s->pcm, s->raw, sizeof(s->raw));
 	if (n <= 0)
 		return n;
 	uint8_t config[2];
@@ -271,6 +398,16 @@ int avdtp_packet(uint8_t *out, size_t mtu) {
 	bool bands = false;
 	if (!s->length) {
 		pthread_mutex_lock(&mu);
+		if (s->pending_bytes) {
+			size_t n = s->pending_bytes;
+			s->pending_bytes = 0;
+			memcpy(s->raw, s->pending, n);
+			pthread_mutex_unlock(&mu);
+			if (!s->passed++)
+				printf("bluetooth: AAC passthrough rate=%u limit=%u\n", s->rate, s->limit);
+			latm(s, n);
+			goto packet;
+		}
 		bands = s->bands;
 		unsigned available = (s->head - s->tail) / 2;
 		if (available < frames) {
@@ -293,14 +430,14 @@ int avdtp_packet(uint8_t *out, size_t mtu) {
 		s->tail += frames * 2;
 		pthread_mutex_unlock(&mu);
 		if (s->aac) {
-			int rc = latm(s);
+			int rc = latm(s, 0);
 			if (rc <= 0)
 				return rc;
 		}
 	}
-	uint8_t header[12] = {0x80,96,s->seq >> 8,s->seq,s->timestamp >> 24,
-		s->timestamp >> 16,s->timestamp >> 8,s->timestamp,'F','W','8','9'};
-	memcpy(out, header, 12);
+packet:
+	memcpy(out, (uint8_t[12]) {0x80,96,s->seq >> 8,s->seq,s->timestamp >> 24,
+		s->timestamp >> 16,s->timestamp >> 8,s->timestamp,'F','W','8','9'}, 12);
 	s->seq++;
 	if (s->aac) {
 		size_t n = s->length - s->offset;
@@ -346,6 +483,10 @@ static int command(struct avdtp_client *c, uint8_t *out, unsigned signal) {
 }
 
 int avdtp_discover(struct avdtp_client *c, uint8_t *out) {
+	pthread_mutex_lock(&mu);
+	c->source_rate = source_rate;
+	c->source_bitrate = source_bitrate;
+	pthread_mutex_unlock(&mu);
 	return command(c, out, 1);
 }
 
@@ -368,7 +509,11 @@ static int next_sink(struct avdtp_client *c, uint8_t *out) {
 		c->remote = c->seid[c->next++];
 		return command(c, out, 2);
 	}
-	if (c->sbc_id && (!c->aac_id || c->preferred != 2)) {
+	unsigned rate = c->aac[7] ? 44100 : 48000;
+	unsigned limit = ((c->aac[9] & 127) << 16) | (c->aac[10] << 8) | c->aac[11];
+	bool compatible = c->aac[6] == 0x40 && (c->aac[9] & 128) && c->source_rate == rate &&
+	                  c->source_bitrate && c->source_bitrate <= limit;
+	if (c->sbc_id && (!c->aac_id || (c->preferred != 2 && (c->preferred || !compatible)))) {
 		c->remote = c->sbc_id;
 		c->sbc_id = 0;
 		return select_codec(c, out, SBC, c->sbc);
@@ -399,11 +544,20 @@ static int capabilities(struct avdtp_client *c, const uint8_t *p, size_t n, uint
 				c->supported |= 1;
 			}
 		}
-		if (p[0] == 7 && len == 10 && !p[2] && p[3] == 2 && !c->aac_id && (p[4] & 0x80) &&
+		if (p[0] == 7 && len == 10 && !p[2] && p[3] == 2 && !c->aac_id && (p[4] & 0xc0) &&
 		    (p[6] & 4) && ((p[5] & 1) || (p[6] & 0x80))) {
 			unsigned max = ((p[7] & 127) << 16) | (p[8] << 8) | p[9];
 			uint8_t cfg[] = {1,0,7,8,0,2,0x80,1,4,1,0xf4,0};
-			if (!(p[5] & 1)) {
+			if (p[4] & 0x40) {
+				cfg[6] = 0x40;
+				if (p[7] & 128) {
+					unsigned limit = max && max < 327680 ? max : 327680;
+					cfg[9] = 128 | (limit >> 16);
+					cfg[10] = limit >> 8;
+					cfg[11] = limit;
+				}
+			}
+			if (!(p[5] & 1) || (c->source_rate == 48000 && (p[6] & 0x80))) {
 				cfg[7] = 0;
 				cfg[8] = 0x84;
 			}
@@ -482,6 +636,10 @@ void bt_media_handler(int (*send)(enum bt_media_key)) {
 /* AVCTP single command, AVRCP 1.0 target. Echo the transaction label and
  * operation, including the release bit. Never send a release to the player. */
 int avrcp_command(const uint8_t *p, size_t n, uint8_t out[11]) {
+	if (n >= 3 && (p[0] & 15) == 2) {
+		volume_reply(p, n);
+		return 0;
+	}
 	if (n < 3 || (p[0] & 15))
 		return 0;
 	memcpy(out, p, n < 11 ? n : 11);
