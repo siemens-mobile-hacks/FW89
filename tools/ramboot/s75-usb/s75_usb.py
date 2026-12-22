@@ -19,14 +19,20 @@ BANNER = b"USB CDC ACM: waiting up to 60 s for a terminal"
 def loader_path():
     kit = os.environ.get("FW89_HW")
     roots = [Path(kit)] if kit else [
-        HERE, HERE.parent, HERE.parent / "FW89-hw", Path.cwd(),
-        Path.cwd() / "FW89-hw", Path("/workspace/FW89-hw"),
+        HERE, HERE.parent, HERE.parent / "FW89-hw",
+        *(parent.parent / "FW89-hw" for parent in HERE.parents if parent.name == "FW89-wt"),
+        Path.cwd(), Path.cwd() / "FW89-hw",
     ]
-    for root in roots:
+    for root in dict.fromkeys(roots):
         loader = root / "bsp/host/boot.js"
         if loader.is_file() and (loader.parent / "node_modules/tsx").exists():
             return loader.resolve()
-    raise SystemExit("Extract the folder inside your working FW89-hw kit or set FW89_HW to its path.")
+        wrapper = root / "bsp/boot.sh"
+        if wrapper.is_file():
+            return wrapper.resolve()
+    searched = "\n  ".join(str(root / "bsp") for root in dict.fromkeys(roots))
+    raise SystemExit(f"No S75 RAM loader found. Set FW89_HW to the folder containing s75.sh.\n"
+                     f"Checked the following directories\n  {searched}")
 
 
 def uart_port():
@@ -61,7 +67,8 @@ def devices():
 def start(loader, port, payload):
     print(f"Connect the powered-off S75 to UART {port}.", flush=True)
     print("When you see 'Waiting for BootROM', briefly press the red power key.", flush=True)
-    command = ["node", str(loader), "-d", str(port), "--speed", "115200", str(payload)]
+    runtime = "bash" if loader.suffix == ".sh" else "node"
+    command = [runtime, str(loader), "-d", str(port), "--speed", "115200", str(payload)]
     with subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                           stderr=subprocess.STDOUT) as proc:
         try:
@@ -88,12 +95,14 @@ def main():
         "927c5befaeafc4c663e7cc9e8e84b1149da87f5885b8e6d72aeaea53a295eb83"
     ):
         raise SystemExit("The tested S75 app.bin is missing or changed. Extract the kit again.")
-    if not shutil.which("node") or not USB.is_dir():
-        raise SystemExit("Use Linux with Node.js and USB sysfs available.")
+    if not shutil.which("node"):
+        raise SystemExit("Install Node.js for the FW89-hw RAM loader.")
     loader = loader_path()
     print(f"S75 RAM control ready. Using {loader}", flush=True)
     if args.check:
         return
+    if not USB.is_dir():
+        raise SystemExit("Run on a Linux host with /sys/bus/usb/devices available.")
     port = uart_port()
     before = devices()
     start(loader, port, payload)

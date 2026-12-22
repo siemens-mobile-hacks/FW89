@@ -1,15 +1,18 @@
 # S75 USB check for Linux
 
-Extract the `s75-usb` folder into your working `FW89-hw` directory.
-Run the commands below from `FW89-hw`, where `s75.sh` lives.
-The download includes the compiled CDC example. It uses the kit's
-installed Node.js loader and Python 3. No build or flash step is needed.
+Run these commands in the directory containing `run.sh` and `app.bin`.
+From `FW89-wt/usb-s75-attach/build/s75-usb-control`, the launcher
+looks for `FW89-hw` next to `FW89-wt`. It also works inside the
+`FW89-hw` directory. Run `bash run.sh --check` to verify the binary
+and locate the loader without opening the UART. The launcher uses
+Python 3 and the kit's Node.js loader. If tsx is missing it uses
+`bsp/boot.sh`, which may install dependencies using pnpm.
 
 ## Run the phone check
 
 1. Connect the **powered-off S75** to your FT232R UART boot cable.
    Close any serial terminal using that port. Have the native USB cable ready.
-2. Run `bash s75-usb/run.sh`.
+2. Run `bash run.sh`.
 3. At `Waiting for BootROM`, briefly tap the red power key.
 4. At **SWAP NOW**, unplug UART at the phone and plug in the native USB
    cable connected to Linux. The program runs for 60 seconds. Watch the
@@ -23,13 +26,13 @@ Ctrl+C stops monitoring on the PC. The example times out on its own.
 Never give app.bin to a flasher.
 
 If you have multiple UART adapters, select the correct port, for example
-`DEV=/dev/ttyUSB1 bash s75-usb/run.sh`. The script also accepts
+`DEV=/dev/ttyUSB1 bash run.sh`. The script also accepts
 `FW89_HW=/path/to/FW89-hw` if the kit lives elsewhere.
 
 ## Optional check of existing Linux logs
 
 This works without a phone connected. Copy the affected phone's FW89
-`dmesg.log` into `s75-usb` and run `bash s75-usb/run.sh history`.
+`dmesg.log` here and run `bash run.sh history`.
 Alternatively, pass the path to the phone log after `history` and,
 optionally, a saved Linux kernel log as the next argument.
 
