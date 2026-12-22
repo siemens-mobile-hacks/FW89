@@ -260,10 +260,46 @@ trace PCs. The following entry points are named in the project.
   by vendor or revision. The part-specific branch at A01F2A5C is
   selector 12 hex, VLPREG. See [PMIC fact 31](pmic.md).
 
-With FW89's revised path the no-SIM trace showed SERIAL_EN 0700 at
+With FW89 5a3e34a9 the no-SIM trace showed SERIAL_EN 0700 at
 0.122 s, 07=09 at 0.171 s, TX released 20.16 ms before 07=0B,
 SERIAL_EN 0500 before CFG 3, and GET_DESCRIPTOR after 133 ms. The
 second insertion configured in 112 ms. The scheduler rounds the 5 ms
 RTS delay up to whole ticks. BSP bit 7 of USB_DEVICE_ADDRESS remains
 set in FW89. Stock writes only the address at A022650C. This difference
 does not explain a missing idle J before reset.
+
+### S75 UART handover
+
+On 2026-12-22 the owner reported no Linux attachment and no UART OBEX
+after installing 5a3e34a9. The hardware kit recorded writing the S75
+installer at 00080000, 5,373,952 bytes with zero reported errors.
+There is no new phone log. The SE0 samples above are from earlier builds.
+
+Two separate failure modes were reproduced in emulator 631b8405c5.
+
+* With data-cable selected, `fw89 powerd fake-charger usb` caused
+  SERIAL_EN to drop to 0500 and 07 to become 0B even though AC_RX read
+  high. The virtual serial backend still answers when the pin is
+  disconnected. The test therefore checks the actual switch writes.
+* At the default baud, connect FlexMem and change directly from
+  data-cable to usb-cable for four phone seconds. Return to data-cable.
+  The switch and PMIC settings were restored but the parser was still
+  waiting for OBEX packets and did not answer AT. There need never be
+  two successive samples of an empty connector.
+
+FW89 now leaves SERIAL_EN in its previous UART configuration until USB
+handover. On S75, require three low RX samples spaced by 10 ms after
+power has settled. An idle serial adapter drives RX high. Native USB
+has D− low before attachment ([accessory codes](accessory.md), S75v47
+A01C9EE0, A032CC5C above). Recheck on a fresh insertion. The other
+boards have different routing. When taking the connector, signal
+the OBEX reader to close the old session, discard partial input and
+restore the startup baud. `test/emu/usb_test.py --board s75 --name
+usb-uart --uart-swap` checks the pin sequence and reconnects FlexMem.
+
+The [S75 service manual](https://firmware.center/firmware/Siemens/S75%20%28Minos%29/Service%20Docs/TD_Repair_L2.5_S75_R1.0.pdf)
+lists the switch on the 2.65 V REG 3 supply and VDD_USB on the
+3.1 V USB regulator. Both backup traces and FW89 set PMIC 09=FF
+(VREG3 bit 7) and 07=09 before 07=0B. The BSP field rename at
+fdc0f7d5 retains the same bit 1 write at attachment. No physical
+voltage measurement is available.

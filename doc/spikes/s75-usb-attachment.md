@@ -205,7 +205,7 @@ released before USB. The S75 uses phase 4 at 96 MHz divided by two,
 drives SERIAL_EN high from boot, parks the connector before switching
 to USB and keeps the pull-up on while waiting for a host.
 
-FW89 now follows those clock and switch settings. On copies of both
+FW89 5a3e34a9 followed those clock and switch settings. On copies of both
 backups, USB/IP wrote, flushed, read and ejected a card and data, then
 reconnected and unplugged with pending changes. The no-host trace
 checked each switch, controller and supply transition across two idle
@@ -213,3 +213,9 @@ reports. The PMIC readback and digital model cannot establish voltage
 at the real connector. The unresolved boundary is the transition from
 USBHS1 enabled to sustained D+ high on the affected phone. See the
 [evidence and emulator limits](../emu-gaps/2026-12-21-s75-usb-attachment.md).
+
+The owner reported no Linux enumeration on 5a3e34a9. The subsequent
+[UART handover correction](../hw/usb.md#s75-uart-handover) preserves
+the pre-USB serial configuration until a native cable is detected.
+The emulator can reproduce a stale OBEX session independently of the
+physical USB problem.

@@ -78,6 +78,7 @@ static void s75_release_uart(void) {
 	hal_gpio_config(FW89_GPIO_AC_RTS, HAL_GPIO_MANUAL | HAL_GPIO_ENAQ);
 	hal_gpio_config(FW89_GPIO_AC_RX, HAL_GPIO_MANUAL | HAL_GPIO_ENAQ);
 	hal_gpio_config(FW89_GPIO_AC_TX, HAL_GPIO_MANUAL);
+	hal_gpio_config(FW89_GPIO_SERIAL_EN, HAL_GPIO_MANUAL | HAL_GPIO_OUTPUT | HAL_GPIO_HIGH);
 	hal_msleep(5);
 	hal_gpio_config(FW89_GPIO_AC_RTS, HAL_GPIO_IN_ALT(2));
 }

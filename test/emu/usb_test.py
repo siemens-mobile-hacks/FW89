@@ -13,6 +13,7 @@ import time
 from pathlib import Path
 
 import data_image
+import obex_test
 from card_test import Phone, ROOT, FW89IMG, FW89
 
 sys.path.insert(0, str(ROOT / 'tools/emu'))
@@ -131,6 +132,39 @@ def write_file(host, lun, name, eject=True):
     print(f'usb: {name.decode()} {last + 1} sectors, write, sync, read and eject passed')
 
 
+def connect_obex(port):
+    assert b'OK' in port.at('AT^SQWE=3')
+    request = bytes.fromhex('10004006') + obex_test.header(0x46, obex_test.FLEXMEM)
+    assert port.obex(obex_test.packet(0x80, request))[0] == 0xA0
+    assert obex_test.info(port, 1) > 0
+
+
+def check_uart_swap(phone, connector):
+    # The virtual UART answers even with the switch off. Check the pin trace too.
+    port = obex_test.Port(phone.run_dir / 'serial.pty')
+    try:
+        for state in ('usb', 'off'):
+            pos = len(phone.serial())
+            port.write(f'fw89 powerd fake-charger {state}\r'.encode())
+            phone.wait(pos, 'powerd: fake-charger 0')
+            emu.phone_sleep(phone.name, 2)
+            if state == 'usb':
+                assert 'charger=usb' in phone.serial()[pos:]
+            assert 'usb: pull-up requested' not in phone.serial()
+        connect_obex(port)
+        # Leave the session open and skip the 'none' accessory.
+        emu.monitor(phone.name, connector + 'usb-cable')
+        phone.wait(0, 'usb: waiting', 30)
+        emu.monitor(phone.name, connector + 'data-cable')
+        phone.wait(0, 'usb: detached')
+        assert b'OK' in port.at('AT')
+        connect_obex(port)
+        assert port.obex(obex_test.packet(0x81))[0] == 0xA0
+        print('usb: powered UART and interrupted OBEX reconnect passed')
+    finally:
+        port.close()
+
+
 def check_s75_attach(trace):
     # Check actual writes, including transitions between the two idle reports.
     # The emulator synthesizes J even with no host, so J is not an assertion.
@@ -143,11 +177,11 @@ def check_s75_attach(trace):
             if match:
                 writes.append((match[2], int(match[1], 16)))
     assert writes == [
-        ('GPIO_PIN53_SERIAL_EN', 0x700), ('PMIC_SUPPLY_ENABLE_2', 0x09),
+        ('PMIC_SUPPLY_ENABLE_2', 0x09), ('GPIO_PIN53_SERIAL_EN', 0x700),
         ('USB_CLC', 0x100), ('GPIO_PIN53_SERIAL_EN', 0x500),
         ('USB_CFG', 3), ('USB_CONTROL', 1), ('PMIC_SUPPLY_ENABLE_2', 0x0b),
         ('PMIC_SUPPLY_ENABLE_2', 0x09), ('USB_CFG', 0), ('USB_CONTROL', 0),
-        ('GPIO_PIN53_SERIAL_EN', 0x700),
+        ('GPIO_PIN53_SERIAL_EN', 0xa300),
     ], writes
 
 
@@ -156,18 +190,21 @@ def run(a, flash, card):
     ports = os.openpty() if a.serial_usb else ()
     try:
         emu.start(a.name, 'siemens-' + a.board, flash, serial=True, sdcard=card,
-                  accessory='data-cable', usb_ip=None if a.no_host or ports else '127.0.0.1:0',
+                  accessory='data-cable', usb_ip=None if a.no_host or a.uart_swap or ports else '127.0.0.1:0',
                   usb_serial=os.ttyname(ports[1]) if ports else None,
-                  trace_io='GPIO,USB,PMIC' if a.no_host and a.board == 's75' else None)
+                  trace_io='GPIO,USB,PMIC' if (a.no_host or a.uart_swap) and a.board == 's75' else None)
         phone.wait(0, 'fw89_main: ui 0')
         connector = 'qom-set /machine/peripheral/IO_CONNECTOR accessory '
+        if a.uart_swap:
+            check_uart_swap(phone, connector)
+            return
         emu.monitor(a.name, connector + 'usb-cable')
         pos = phone.wait(0, 'usb: pull-up requested').end()
         phase = '1120080b' if a.board == 's75' else '2220080b'
         assert re.search(rf'usb: clock .* con0={phase} .* clc=100 ctrl=1 cfg=3', phone.serial()[:pos])
         if a.board == 's75':
             # Bit 9 reads the live pin level in input mode.
-            assert re.search(r'usb: serial=700->500 rx=8[13]00 tx=[13]00 cts=8[13]00 rts=(?:20)?3\b',
+            assert re.search(r'usb: serial=a300->500 rx=8[13]00 tx=[13]00 cts=8[13]00 rts=(?:20)?3\b',
                              phone.serial()[:pos])
         if ports:
             # The virtual serial host configures the device before looking
@@ -236,6 +273,7 @@ def main():
     host = parser.add_mutually_exclusive_group()
     host.add_argument('--serial-usb', action='store_true', help='check configuration with --serial USB=<pty>')
     host.add_argument('--no-host', action='store_true', help='exercise attachment without USB/IP')
+    host.add_argument('--uart-swap', action='store_true', help='exercise S75 OBEX across a USB swap')
     a = parser.parse_args()
     if not a.no_build:
         subprocess.run(FW89 + ['build', '--board', a.board, '--debug'], check=True)
@@ -252,7 +290,7 @@ def main():
                         '--image', out / f'fw89-{a.board}.img', '--out', flash,
                         *data_image.args(a.board, fmap)], check=True)
         run(a, flash, card)
-        if a.no_host and a.board == 's75':
+        if (a.no_host or a.uart_swap) and a.board == 's75':
             check_s75_attach(emu.rundir(a.name) / 'trace.log')
     print(f'PASS {a.board}: USB storage')
 

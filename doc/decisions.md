@@ -4769,7 +4769,7 @@ which ran at 115200 only. Stock facts: [hw/usart-speed.md](hw/usart-speed.md); F
   460800. The acknowledgement repeats the request, which is the form node-sie-serial checks.
 - **Back to 115200** whenever the stock goes back to autobauding: on the `+++` escape, on
   `AT^SQWE=0` from mode 2, on a cable change (`^SQWE: 2` as on the stock; the SGOLD2 images poll
-  the accessory lines every 0.5 s while away from 115200), on a restart, on `AT+IPR=0`, and on
+  the accessory lines every 0.5 s during data sessions or while away from 115200), on a restart, on `AT+IPR=0`, and on
   `at^sbfb=0`. Also, where the stock has no way back: **when input makes no sense within 3 s**.
   This applies right after the switch and again whenever input comes after a quiet spell. A
   quiet port keeps its speed, so an idle session isn't cut. "Sense" is an AT line, a printable
@@ -6096,7 +6096,10 @@ host resets until physical detach.
 *2026-12-20. The owner asks for automatic detection, every disk visible,
 exclusive write access in normal use and a specific reason for any read-only disk.*
 
-On USB power, start the [PMB8876 device controller](hw/usb.md). Wait for the
+On USB power, check for a serial adapter on the S75 before starting the
+[PMB8876 device controller](hw/usb.md). Leave a powered UART adapter
+in serial mode for this insertion. Once USB takes the connector, wake
+the OBEX reader to end any previous serial session. Wait for the
 host to select a configuration before taking storage away from the phone.
 Announce one removable logical unit per internal sieffs mount (data, cache,
 config where present) and one for the card slot on phones with a slot.

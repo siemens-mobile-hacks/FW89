@@ -1388,6 +1388,13 @@ static void test_link_speed(void) {
 	feeds(&l, "AT^SQWE?;+IPR?\r", t);
 	CHECK(port_is("AT^SQWE?;+IPR?\r\r\n^SQWE: 2\r\n\r\n+IPR: 0\r\n\r\nOK\r\n"));
 
+	/* A partial line from the previous cable cannot prefix the new client's first AT. */
+	feeds(&l, "AT+IPR=", t);
+	obex_link_unplugged(&l);
+	port_len = 0;
+	feeds(&l, "AT\r", t);
+	CHECK(port_is("AT\r\r\nOK\r\n"));
+
 	/* Later in a session: a quiet port and a refused request keep the speed; noise from a client
 	   that starts over at another speed brings the start speed back within confirm_ms. */
 	feeds(&l, "AT^SQWE=0;+IPR=460800;^SQWE=3\r", t);
