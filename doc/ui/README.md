@@ -323,9 +323,9 @@ and output stay with the screen while another app is in front.
 | `now-playing-volume` | Volume overlay (15 steps), and a song without cover art | – |
 | `player-options` | Options sheet: Library, Queue, Shuffle (On/Off), Repeat (Off/All/One), Equalizer, Go to album, Song info. Shuffle and Repeat change in place | Up/Down, centre or left softkey chooses, 1–9 |
 | `equalizer` | Curve of the focused preset over 60 Hz–14 kHz; radio list Flat, Bass, Treble, Vocal, Rock, Pop, Jazz, Classical | Moving previews; centre keeps; Back restores |
-| `song-info` | Label/value rows: title, artist, album, year, genre, track, length, format, tag type, cover source, file path, size | Up/Down scroll; long values scroll sideways |
+| `song-info` | Label/value rows: title, artist, album, year, genre, track, length, format, tag type, cover source, file path, size, as they were when it was opened | Up/Down scroll; long values scroll sideways |
 | `library` | All songs, Artists, Albums, Genres, Folders, Playlists, Queue, each with a count | centre or 1–7 |
-| `artists`, `albums`, `album`, `genres`, `folders`, `playlists`, `all-songs` | Lists: artists with album and song counts; albums with cover thumbs, artist and year; album tracks with numbers and lengths; genres with counts; folders with paths; playlists; all songs with artist and length | Centre plays from the focused song (the list becomes the queue). Left softkey on songs: Play, Play next, Song info |
+| `artists`, `albums`, `album`, `genres`, `folders`, `playlists`, `all-songs` | Lists: artists with album and song counts; albums with cover thumbs, artist and year; album tracks with numbers and lengths; genres with counts; folders with paths; playlists; all songs with artist and length. When the library changes, an open list stays with its artist, album, genre, folder or playlist; it is empty while the library doesn't have it | Centre plays from the focused song (the list becomes the queue). Left softkey on songs: Play, Play next, Song info |
 | `queue` | Numbered queue, the current song marked with a play icon in the accent colour | Centre plays the song. Left softkey: Remove from queue, Clear queue |
 | `library-empty` | Empty state: "No music yet. Copy songs to the Music folder on the phone or the memory card" | – |
 
