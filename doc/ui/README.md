@@ -748,8 +748,9 @@ type, centred: `*`, `**`, …, up to eight), then a message line in the secondar
   reads *At least 4 digits.*
 - While the card checks: *Checking…*, and OK is hidden (Cancel stays).
 - A wrong PIN: the field clears and the message reads *2 tries left* in the danger colour (the
-  tries are counted, three per request, as layer23 counts them: the card's status word does not
-  say). A blocked card (the third wrong PIN): the icon turns to the danger tone, *The SIM is
+  card's own count, from its STATUS; *Wrong PIN.* when it gives none). A card that already lost
+  tries says so before the first digit. A card that did not answer: *The SIM did not answer. Try
+  again.*, and no try is counted. A blocked card (no try left, also from an earlier start): the icon turns to the danger tone, *The SIM is
   blocked. It needs the PUK.*, and only Cancel remains: FW89 does not enter a PUK in version 1.
 - A good PIN: the dialog closes as the registration moves on (searching, then the network).
 - **Cancel** (right softkey, or END held; END goes to the idle screen) closes it; the phone runs without the network, and the main

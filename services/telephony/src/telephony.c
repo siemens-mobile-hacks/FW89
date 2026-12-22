@@ -59,6 +59,7 @@
  * the layer restarts as at "fw89 radio off" and "on", and a call it carried drops:
  *   telephony: dsp <hung|restarted> (<why>), layer 1 restarts
  *   telephony: layer 1 restarted after the DSP's: off <0|-errno> on <0|-errno>
+ *   telephony: layer 1 tried again <0|-errno>   (every 10 s when it did not come up)
  *
  * GSM off (TELEPHONY_REQ_RADIO, the user's choice in the settings namespace "telephony"): layer 1
  * stops, or never starts when it is off at start ("telephony: l1 start 0, radio off"); the stack
@@ -72,6 +73,7 @@
 #include <sched.h>
 #include <semaphore.h>
 #include <stdarg.h>
+#include <stdatomic.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
@@ -92,6 +94,7 @@
 #include <telephony/telephony.h>
 
 #include <siegsm/l1.h>
+#include "config.h"
 #include "diag.h"
 #include "status.h"
 
@@ -219,21 +222,15 @@ static void update_config_lupd(const char *path) {
 	printf("telephony: location updating of %s %s %d\n", path, transmit ? "on" : "off", ret);
 }
 
-static int write_default_config(const char *path) {
-	char text[sizeof(DEFAULT_CONFIG) + PLATFORM_IMEI_DIGITS + 4];
-	int fd, ret;
+static int default_config(const char *path) {
+	/* static, as in update_config_lupd() */
+	static char text[sizeof(DEFAULT_CONFIG) + PLATFORM_IMEI_DIGITS + 4];
+	size_t len = (size_t)snprintf(text, sizeof(text), DEFAULT_CONFIG, config_imei(),
+	                              transmit ? "" : "no ");
 
-	if (!strcmp(path, CONFIG) && (ret = safefile_mkdirs(FW89_VAR_TELEPHONY)) < 0)
-		return ret;
-	fd = open(path, O_WRONLY | O_CREAT | O_EXCL, 0644);
-	if (fd < 0)
-		return -errno;
-	size_t len = (size_t)snprintf(text, sizeof(text), DEFAULT_CONFIG, config_imei(), transmit ? "" : "no ");
-
-	ret = write(fd, text, len) == (ssize_t)len ? 0 : -EIO;
-	close(fd);
-	return ret;
+	return telephony_config_prepare(path, text, len);
 }
+
 #define STACK_FILL 0xA5
 
 static uint8_t stack[STACK_SIZE] __attribute__((aligned(8)));
@@ -254,6 +251,7 @@ static void app_exited(int status) {
 	       pthread_equal(pthread_self(), stack_tid) ? "" : " (another thread)");
 	fflush(stdout);
 	l1_stop();
+	telephony_status_stack_gone();
 	pthread_exit(NULL);
 }
 
@@ -296,6 +294,7 @@ static void *stack_thread(void *arg) {
 	printf("telephony: the app returned\n");
 	fflush(stdout);
 	l1_stop();
+	telephony_status_stack_gone();
 	return NULL;
 }
 
@@ -656,6 +655,11 @@ static bool radio_setting(void) {
 	return on;
 }
 
+/* When a layer 1 that did not come up after a DSP restart is tried again (now_ms()), or 0. */
+#define DSP_RETRY_MS 10000u
+static uint64_t dsp_retry_ms;
+static atomic_bool dsp_retry_off; /* the radio was switched by hand: not tried again */
+
 int telephony_radio_user(bool on) {
 	int ret;
 
@@ -666,6 +670,7 @@ int telephony_radio_user(bool on) {
 	fflush(stdout);
 	if (ret < 0)
 		return ret;
+	atomic_store(&dsp_retry_off, true);
 	telephony_status_user_off(!on);
 	ret = l1_radio_set(on);
 	/* Off holds even without a layer: it is down already. */
@@ -765,6 +770,7 @@ bool telephony_transmit_on(void) {
 }
 
 int telephony_radio(bool on) {
+	atomic_store(&dsp_retry_off, true);
 	return l1_radio(on);
 }
 
@@ -792,18 +798,40 @@ static void dsp_restarted(void *ctx, enum dsp_restart_event event, enum dsp_rest
 		telephony_status_wake();
 }
 
-void telephony_dsp_poll(void) {
+static int dsp_retry(void) {
+	if (atomic_exchange(&dsp_retry_off, false) || !dsp_retry_ms || l1_radio_on()) {
+		dsp_retry_ms = 0;
+		return -1;
+	}
+	uint64_t now = now_ms();
+
+	if (now < dsp_retry_ms)
+		return (int)(dsp_retry_ms - now);
+	int on = l1_radio(true);
+
+	printf("telephony: layer 1 tried again %d\n", on);
+	fflush(stdout);
+	if (on == 0 || on == -ENOTCONN) {
+		dsp_retry_ms = 0;
+		return -1;
+	}
+	dsp_retry_ms = now_ms() + DSP_RETRY_MS;
+	return DSP_RETRY_MS;
+}
+
+int telephony_dsp_poll(void) {
 	int event = dsp_event;
 
 	if (event < 0)
-		return;
+		return dsp_retry();
 	if (!l1_radio_on()) {
 		dsp_event = -1;
-		return;
+		return dsp_retry();
 	}
 	printf("telephony: dsp %s (%s), layer 1 restarts\n",
 	        event == DSP_EVENT_HUNG ? "hung" : "restarted", dsp_restart_reason_name(dsp_why));
 	fflush(stdout);
+	atomic_store(&dsp_retry_off, false);
 	int off = l1_radio(false);
 	int on = l1_radio(true);
 
@@ -811,6 +839,8 @@ void telephony_dsp_poll(void) {
 	dsp_event = -1;
 	printf("telephony: layer 1 restarted after the DSP's: off %d on %d\n", off, on);
 	fflush(stdout);
+	dsp_retry_ms = on == 0 ? 0 : now_ms() + DSP_RETRY_MS;
+	return dsp_retry();
 }
 
 int telephony_start(void) {
@@ -836,22 +866,20 @@ int telephony_start(void) {
 		goto out;
 	}
 	/* Only the app reads the configuration, so a read-only /data stops nothing before this. */
-	if (access(CONFIG, R_OK) == 0) {
-		update_config_imei(CONFIG, config_imei());
-		update_config_lupd(CONFIG);
+	ret = default_config(CONFIG);
+	if (ret == -EROFS) {
+		config_path = CONFIG_TMP;
+		ret = default_config(CONFIG_TMP);
+	}
+	if (ret == TELEPHONY_CONFIG_KEPT) {
+		update_config_imei(config_path, config_imei());
+		update_config_lupd(config_path);
+	} else if (ret == TELEPHONY_CONFIG_WRITTEN) {
+		printf("telephony: wrote %s\n", config_path);
 	} else {
-		ret = errno == ENOENT ? write_default_config(CONFIG) : -errno;
-		if (ret == -EROFS) {
-			config_path = CONFIG_TMP;
-			ret = access(CONFIG_TMP, R_OK) == 0 ? 0 : write_default_config(CONFIG_TMP);
-		}
-		if (ret == 0)
-			printf("telephony: wrote %s\n", config_path);
-		if (ret != 0) {
-			l1_stop();
-			telephony_status_start(true);
-			goto out;
-		}
+		l1_stop();
+		telephony_status_start(true);
+		goto out;
 	}
 	stack_pid = getpid();
 	osmo_port_set_exit_hook(app_exited);

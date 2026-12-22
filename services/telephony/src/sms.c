@@ -41,6 +41,9 @@ static struct siegsm_sms_data outgoing[SIEGSM_SMS_PARTS];
 static unsigned sent_parts, total_parts;
 static char destination[21];
 static bool ready;
+/* The network holds messages back once one was refused for lack of memory, until it hears
+ * that there is room again (RP-SMMA, TS 23.040 10.4). */
+static bool refused, room;
 
 static uint32_t digest(const struct record *r) {
 	const unsigned char *b = (const unsigned char *)r;
@@ -172,7 +175,11 @@ static int change(uint32_t id, bool remove, bool report, int result) {
 		if (slot >= LEGACY) {
 			if (remove && sending == id)
 				return -EBUSY;
+			bool full = sms_book_full();
 			rc = sms_book_change(slot - LEGACY, remove, report, result);
+			/* A full mailbox may have refused one before the last start. */
+			if (!rc && remove && full)
+				refused = true;
 			if (!rc) {
 				if (remove)
 					ids[slot] = 0;
@@ -208,24 +215,57 @@ static int change(uint32_t id, bool remove, bool report, int result) {
 	return -ENOENT;
 }
 
+/* SMS.dat was changed from outside (Files, OBEX, USB). Index it again: the ids of its messages
+ * are new, except for the one being sent, whose result is still to come. */
+static int reindex(void) {
+	unsigned slot = LEGACY;
+	while (slot < SLOTS && (!sending || ids[slot] != sending))
+		slot++;
+	uint32_t digest = slot < SLOTS ? sms_book_digest(slot - LEGACY) : 0;
+	uint32_t fresh[SMS_DAT_SLOTS] = {0};
+	if (newest > UINT32_MAX - 2 * SMS_DAT_SLOTS)
+		return -EOVERFLOW;
+	int rc = sms_book_init(fresh, &newest);
+	if (rc < 0)
+		return rc;
+	if (slot < SLOTS && fresh[slot - LEGACY] && sms_book_digest(slot - LEGACY) == digest)
+		fresh[slot - LEGACY] = sending;
+	memcpy(ids + LEGACY, fresh, sizeof(fresh));
+	memset(changed + LEGACY, 0, sizeof(fresh));
+	printf("telephony: SMS.dat changed outside, indexed again\n");
+	return 0;
+}
+
+static int store(struct telephony_sms *msg, const uint8_t *record, bool part) {
+	if (newest == UINT32_MAX)
+		return -EOVERFLOW;
+	msg->id = newest + 1;
+	return sms_book_receive(msg, record, part ? ids + LEGACY : NULL);
+}
+
 static int receive(const uint8_t *sca, size_t sca_len, const uint8_t *tpdu, size_t bytes) {
 	struct telephony_sms msg;
 	struct sms_parts parts;
 	uint8_t record[SMS_DAT_RECORD];
 	int rc = sms_dat_deliver(record, sca, sca_len, tpdu, bytes, &msg, &parts);
 	if (rc)
-		return rc;
+		return rc == SMS_DAT_DROP ? 0 : rc;
 	pthread_mutex_lock(&lock);
 	rc = init();
-	if (!rc && newest == UINT32_MAX)
-		rc = -EOVERFLOW;
 	if (!rc) {
-		msg.id = newest + 1;
-		rc = sms_book_receive(&msg, record, parts.total > 1 ? ids + LEGACY : NULL);
+		rc = store(&msg, record, parts.total > 1);
+		if (rc == -ESTALE && (rc = reindex()) == 0)
+			rc = store(&msg, record, parts.total > 1);
 		if (rc >= 0) {
 			ids[LEGACY + rc] = changed[LEGACY + rc] = ++newest;
 			rc = 0;
 		}
+	}
+	if (rc) {
+		refused = true;
+		/* The message itself is fine: the network is to try again, not to drop it. */
+		if (rc == -EINVAL || rc == -ENOTSUP || rc == -EILSEQ)
+			rc = -EIO;
 	}
 	pthread_mutex_unlock(&lock);
 	return rc;
@@ -258,7 +298,19 @@ void telephony_sms_start(void) {
 	osmo_l23_sms_callbacks(receive, result, can_submit);
 }
 
+/* At each turn of the status thread, so a delete without service is told later. */
+static void tell_room(void) {
+	struct telephony_status status;
+	pthread_mutex_lock(&lock);
+	if (room && !sending && can_submit() && telephony_status(&status) == 0 &&
+	        (status.registration == TELEPHONY_REGISTERED ||
+	         status.registration == TELEPHONY_ROAMING))
+		room = osmo_l23_sms_memory_available() != 0;
+	pthread_mutex_unlock(&lock);
+}
+
 void telephony_sms_publish(struct bus *bus) {
+	tell_room();
 	if (!bus)
 		return;
 	pthread_mutex_lock(&lock);
@@ -397,6 +449,11 @@ int telephony_sms_read(uint32_t id) {
 int telephony_sms_delete(uint32_t id) {
 	pthread_mutex_lock(&lock);
 	int rc = change(id, true, false, 0);
+	if (!rc && refused && !sms_book_full()) {
+		refused = false;
+		room = true;
+		telephony_status_wake();
+	}
 	pthread_mutex_unlock(&lock);
 	return rc;
 }
@@ -525,13 +582,13 @@ int telephony_sms_sim_next(struct telephony_sms_reader **reader, struct telephon
 	struct sms_parts parts;
 	if (sms_dat_decode(r->slots[i], out, &parts))
 		return -ENOTSUP;
+	struct sms_parts last = parts;
 	while (r->links[i].next) {
 		struct telephony_sms part;
 		i = r->links[i].next - 1;
 		if (sms_dat_decode(r->slots[i], &part, &parts) ||
-		        strlen(out->text) + strlen(part.text) >= sizeof(out->text))
+		        !sms_dat_append(out->text, &last, part.text, &parts))
 			return -EINVAL;
-		strcat(out->text, part.text);
 		out->unread |= part.unread;
 	}
 	return r->cursor;

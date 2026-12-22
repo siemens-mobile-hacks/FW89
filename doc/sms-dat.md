@@ -29,7 +29,10 @@ Only completely erased slots and 11 11 00 followed entirely by FF are
 available for reuse. Unknown, malformed or unsupported records remain
 occupied and are preserved verbatim. A different file length or leading
 marker blocks updates. The service checks the mailbox fingerprint again
-before edits. After an external change, restart FW89 to rebuild the index.
+before edits. After an external change (Files, OBEX, USB) reading, deleting
+and sending fail until the index is rebuilt: the next incoming message does
+that and is stored, and a restart does too. The message being sent keeps its
+id over the rebuild, the others get new ones.
 
 ## Editing and recovery
 
@@ -46,6 +49,32 @@ optional checksummed `/data/fw89var/sms/NN.idx` files matched to the slot conten
 Losing a hint can lose this extra information. Existing v1 `NN.msg` files
 stay separate and readable, including mark-read and delete. There is no
 automatic migration or resubmission. Stock unsent records show as failed.
+
+Every well-formed incoming message is stored, because a service centre
+takes a refusal as final. The slot keeps the TPDU as it came, whatever its
+TP-PID or coding, so the stock firmware reads it by its own rules. Only
+the display is lossy:
+
+- A UTF-16 surrogate pair (emoji) becomes one UTF-8 character, also when
+  the sender cut it between two parts. An unpaired one shows as U+FFFD.
+  FW89's fonts have no emoji: LVGL draws a box.
+- An unknown GSM-7 extension code shows the default table's character
+  (TS 23.038 6.2.1.1). National language tables are not applied.
+- 8-bit data and compressed text (WAP push, port-addressed messages) show
+  their ASCII characters and a dot for any other octet.
+- The sender's semi-octets 10-14 show as * # a b c. A withheld sender and
+  an empty text are shown as such.
+
+"Replace short message" types (TP-PID 41-47 hex) are ordinary messages here
+and replace nothing. Short message type 0 (40 hex) is acknowledged and
+dropped (TS 23.040 9.2.3.9). A malformed TPDU gets RP cause 95.
+
+When a message cannot be stored, the network gets RP cause 22, "memory
+capacity exceeded", and holds messages back. After the next delete that
+leaves a free slot FW89 sends RP-SMMA, once the phone is registered. A
+delete from a completely full mailbox sends it too, since the refusal may
+have been before the last start. A failed RP-SMMA is repeated once, 30 s
+later (TS 24.011's TRAM).
 
 GSM-7 and UCS-2 text can be read, including alphanumeric originators.
 Complete, unambiguous concatenations up to 480 UTF-8 bytes display as one

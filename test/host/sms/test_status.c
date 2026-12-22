@@ -1,0 +1,163 @@
+/* SPDX-License-Identifier: MIT */
+/* The call and the PIN as status.c gives them to the UI while the radio or the stack goes away. */
+#include <assert.h>
+
+#include "../../../services/telephony/src/status.c"
+
+static struct l23_call stack_call;
+static struct l23_status stack_status;
+static unsigned hangups, rejects, clears, asks;
+static int pin_left = -1, dial_ret, reply;
+static struct telephony_pin_result pin_event;
+static bool transmit = true;
+
+int osmo_l23_status(struct l23_status *out) {
+	*out = stack_status;
+	return 0;
+}
+int osmo_l23_call_status(struct l23_call *out) {
+	assert(!stack_gone);
+	*out = stack_call;
+	return 0;
+}
+int osmo_l23_call_hangup(void) {
+	assert(!stack_gone);
+	hangups++;
+	return 0;
+}
+int osmo_l23_call_reject(void) {
+	rejects++;
+	return 0;
+}
+int osmo_l23_call_clear(void) {
+	clears++;
+	stack_call = (struct l23_call){0};
+	return 0;
+}
+int osmo_l23_call_dial(const char *n) { (void)n; return dial_ret; }
+int osmo_l23_call_dial_limited(const char *n) { (void)n; return dial_ret; }
+int osmo_l23_call_dial_no_sim(const char *n) { (void)n; return dial_ret; }
+int osmo_l23_call_answer(void) { return 0; }
+int osmo_l23_call_join(void) { return 0; }
+int osmo_l23_call_hold(void) { return 0; }
+int osmo_l23_call_retrieve(void) { return 0; }
+int osmo_l23_call_dtmf(const char *d) { (void)d; return 0; }
+void osmo_l23_call_set_device_ecc(const uint8_t r[4]) { (void)r; }
+int osmo_l23_sim_pin(const char *p) { (void)p; return 0; }
+int osmo_l23_sim_insert(void) { return 0; }
+void osmo_l23_set_loop_hook(void (*fn)(void)) { (void)fn; }
+int l1_pin_tries(void) { return pin_left; }
+int siegsm_init(const struct siegsm_config *c) { return c->api_version ? 0 : -EINVAL; }
+int sim_start(struct sim_atr *a) { (void)a; return -ETIMEDOUT; }
+bool sim_up(void) { return true; }
+void sim_status(struct sim_status *s) { *s = (struct sim_status){0}; }
+bool platform_board_ecc(uint8_t r[4]) { (void)r; return false; }
+bool telephony_transmit_on(void) { return transmit; }
+int telephony_radio_user(bool on) { (void)on; return 0; }
+int telephony_transmit_request(uint8_t op, struct telephony_transmit *o) { (void)op; (void)o; return 0; }
+int telephony_dsp_poll(void) { return -1; }
+void telephony_diag_poll(void) {}
+void telephony_diag_event(int k, const char *f, ...) { (void)k; (void)f; }
+void telephony_sms_start(void) {}
+void telephony_sms_publish(struct bus *b) { (void)b; }
+void telephony_ussd_start(void) {}
+void telephony_ussd_publish(struct bus *b) { (void)b; }
+struct bus *bus_open(enum bus_endpoint e, unsigned d) { (void)e; (void)d; return NULL; }
+int bus_fd(const struct bus *b) { (void)b; return -1; }
+int bus_recv(struct bus *b, struct bus_msg *m, int t) { (void)b; (void)m; (void)t; return -EAGAIN; }
+int bus_reply(struct bus *b, const struct bus_msg *r, int status, const void *d, size_t n) {
+	(void)b;
+	(void)r;
+	(void)d;
+	(void)n;
+	reply = status;
+	return 0;
+}
+int bus_publish(struct bus *b, enum bus_topic t, uint16_t type, const void *d, size_t n) {
+	(void)b;
+	(void)t;
+	if (type == TELEPHONY_EVT_PIN) {
+		assert(n == sizeof(pin_event));
+		memcpy(&pin_event, d, n);
+		asks++;
+	}
+	return 0;
+}
+
+/* One turn of the status thread: the call the UI has afterwards. */
+static uint8_t turn(void) {
+	struct telephony_call c;
+	if (!call_view(&c) && (!have_last_call || memcmp(&c, &last_call, sizeof(c))))
+		publish_call(&c);
+	return last_call.state;
+}
+
+static int ask(uint8_t op) {
+	struct telephony_call_req c = {.op = op};
+	struct bus_msg m = {0};
+	memcpy(m.data, &c, sizeof(c));
+	reply = 1;
+	call_request(&m);
+	return reply;
+}
+
+static void talking(uint8_t state) {
+	stack_call = (struct l23_call){.state = state, .number = "1000"};
+	assert(turn() == state);
+}
+
+int main(void) {
+	bus = (struct bus *)&reply;
+	assert(turn() == TELEPHONY_CALL_NONE);
+
+	/* The radio goes: the call has ended for the UI, which clears it without the stack. */
+	talking(TELEPHONY_CALL_ACTIVE);
+	on_radio(NULL, false);
+	assert(ask(TELEPHONY_CALL_HANGUP) == 0);
+	assert(turn() == TELEPHONY_CALL_ENDED && !strcmp(last_call.number, "1000") && hangups == 1);
+	assert(turn() == TELEPHONY_CALL_ENDED && hangups == 1);
+	assert(ask(TELEPHONY_CALL_DIAL) == -ENETDOWN);
+	assert(ask(TELEPHONY_CALL_CLEAR) == 0 && turn() == TELEPHONY_CALL_NONE);
+	/* The radio is back before the stack has noticed: the old call does not come back. */
+	on_radio(NULL, true);
+	assert(turn() == TELEPHONY_CALL_NONE);
+	stack_call.state = TELEPHONY_CALL_ENDED;
+	assert(turn() == TELEPHONY_CALL_NONE && clears == 1 && turn() == TELEPHONY_CALL_NONE);
+	talking(TELEPHONY_CALL_INCOMING);
+
+	/* Not cleared by the time the radio is back: it stays until it is, or another call comes. */
+	on_radio(NULL, false);
+	assert(turn() == TELEPHONY_CALL_ENDED && rejects == 1);
+	on_radio(NULL, true);
+	stack_call = (struct l23_call){0};
+	assert(turn() == TELEPHONY_CALL_ENDED && turn() == TELEPHONY_CALL_ENDED);
+	assert(ask(TELEPHONY_CALL_CLEAR) == 0 && turn() == TELEPHONY_CALL_NONE);
+	talking(TELEPHONY_CALL_ACTIVE);
+	on_radio(NULL, false);
+	(void)turn();
+	on_radio(NULL, true);
+	stack_call = (struct l23_call){0};
+	(void)turn();
+	talking(TELEPHONY_CALL_INCOMING);
+
+	/* The attempts left are told when the SIM asks, once, if the card gave them. */
+	struct telephony_status st = {.registration = TELEPHONY_PIN_REQUIRED};
+	publish(&st);
+	assert(!asks);
+	st.registration = TELEPHONY_SEARCHING;
+	publish(&st);
+	st.registration = TELEPHONY_PIN_REQUIRED;
+	pin_left = 1;
+	publish(&st);
+	st.signal = 3;
+	publish(&st);
+	assert(asks == 1 && pin_event.result == TELEPHONY_PIN_ASKED && pin_event.tries == 1);
+
+	/* The stack itself ends: nothing asks it any more. */
+	telephony_status_stack_gone();
+	assert(turn() == TELEPHONY_CALL_ENDED && hangups == 2);
+	assert(ask(TELEPHONY_CALL_CLEAR) == 0 && turn() == TELEPHONY_CALL_NONE);
+	assert(!telephony_status(&st) && st.registration == TELEPHONY_OFF);
+	assert(ask(TELEPHONY_CALL_ANSWER) == -ENETDOWN);
+	return 0;
+}

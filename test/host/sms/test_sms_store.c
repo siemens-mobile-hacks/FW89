@@ -18,7 +18,8 @@
 
 static l23_sms_receive_fn receive;
 static l23_sms_result_fn result;
-static unsigned submitted;
+static unsigned submitted, room_notices;
+static bool tx, radio;
 static struct siegsm_sms_data last;
 
 static uint8_t sim_slot[SMS_DAT_RECORD], card_slots[5][SMS_DAT_RECORD];
@@ -159,6 +160,68 @@ static void multipart(void) {
 	assert(!telephony_sms_delete(other));
 	assert(telephony_sms_get(0, &msg) == -ENOENT);
 }
+/* Emoji cut at the end of a part, in both orders of arrival, and one part without text. */
+static void split_pair(void) {
+	struct telephony_sms msg;
+	const uint8_t sca[] = {0x91, 0x21};
+	uint8_t pdu[2][25] = {
+	        {0x40, 4, 0x81, 1, 0, 0, 8, 0x62, 0x21, 0x61, 0, 0, 0, 0, 10, 5, 0, 3, 9, 2, 1,
+	         0, 'A', 0xd8, 0x3d},
+	        {0x40, 4, 0x81, 1, 0, 0, 8, 0x62, 0x21, 0x61, 0, 0, 0, 0, 10, 5, 0, 3, 9, 2, 2,
+	         0xde, 0x00, 0, 'B'}};
+	for (unsigned order = 0; order < 2; order++) {
+		assert(!receive(sca, sizeof(sca), pdu[order], 25));
+		assert(!receive(sca, sizeof(sca), pdu[!order], 25));
+		assert(!telephony_sms_get(0, &msg) && !strcmp(msg.text, "A😀B"));
+		assert(telephony_sms_get(1, &msg) == -ENOENT);
+		assert(!telephony_sms_get(0, &msg) && !telephony_sms_delete(msg.id));
+	}
+	pdu[1][14] = 6;
+	assert(!receive(sca, sizeof(sca), pdu[0], 25));
+	assert(!receive(sca, sizeof(sca), pdu[1], 21));
+	assert(!telephony_sms_get(0, &msg) && !strcmp(msg.text, "A\xef\xbf\xbd"));
+	assert(!telephony_sms_delete(msg.id) && telephony_sms_get(0, &msg) == -ENOENT);
+	/* The type 0 message is acknowledged and leaves nothing. */
+	pdu[0][5] = 0x40;
+	assert(!receive(sca, sizeof(sca), pdu[0], 25));
+	assert(telephony_sms_get(0, &msg) == -ENOENT);
+}
+
+/* SMS.dat replaced or removed behind the service: the next message still arrives, and the one
+ * being sent keeps its id for the result. */
+static void outside(void) {
+	uint32_t id;
+	struct telephony_sms m;
+	assert(!deliver_text("old", 1));
+	tx = radio = true;
+	assert(!telephony_sms_submit("+1001", "going", 1, &id));
+	FILE *f = fopen(SMS_DAT_PATH, "r+b");
+	assert(f);
+	uint8_t slot[SMS_DAT_RECORD];
+	struct telephony_sms copied_in = {.number = "77", .text = "copied in", .time = 5};
+	assert(!sms_dat_encode(slot, &copied_in));
+	assert(!fseek(f, 2 + 50 * SMS_DAT_RECORD, SEEK_SET) && fwrite(slot, sizeof(slot), 1, f) == 1);
+	assert(!fclose(f));
+	assert(!deliver_text("new", 2));
+	assert(!telephony_sms_get(0, &m) && !strcmp(m.text, "new"));
+	bool in = false, old = false;
+	for (unsigned i = 1; i < 4; i++) {
+		assert(!telephony_sms_get(i, &m));
+		in |= !strcmp(m.text, "copied in");
+		old |= !strcmp(m.text, "old");
+	}
+	assert(in && old && telephony_sms_get(4, &m) == -ENOENT);
+	result(id, 0);
+	unsigned sent = 0;
+	for (unsigned i = 0; i < 4; i++)
+		sent += !telephony_sms_get(i, &m) && m.id == id && m.state == TELEPHONY_SMS_SENT;
+	assert(sent == 1);
+	assert(!unlink(SMS_DAT_PATH));
+	assert(!deliver_text("alone", 3));
+	assert(!telephony_sms_get(0, &m) && !strcmp(m.text, "alone"));
+	assert(telephony_sms_get(1, &m) == -ENOENT && !telephony_sms_delete(m.id));
+}
+
 static void packed_sender(void) {
 	struct telephony_sms msg;
 	struct siegsm_sms_data sender;
@@ -196,7 +259,6 @@ static void packed_sender(void) {
 	assert(telephony_sms_named(msg.id) == -ENOENT);
 	assert(!telephony_sms_delete(other));
 }
-static bool tx, radio;
 static unsigned notifications;
 
 bool telephony_transmit_on(void) { return tx; }
@@ -222,6 +284,13 @@ void osmo_l23_sms_callbacks(l23_sms_receive_fn rx, l23_sms_result_fn done,
 	(void)allowed;
 	receive = rx;
 	result = done;
+}
+
+void telephony_status_wake(void) {}
+
+int osmo_l23_sms_memory_available(void) {
+	room_notices++;
+	return 0;
 }
 
 int osmo_l23_sms_send(uint32_t id, const char *number, const struct siegsm_sms_data *data) {
@@ -481,6 +550,8 @@ int main(void) {
 	assert(telephony_sms_get(0, &m) == -ENOENT);
 	telephony_sms_start();
 	multipart();
+	split_pair();
+	outside();
 	packed_sender();
 	outgoing_parts();
 	reports();
@@ -491,7 +562,17 @@ int main(void) {
 	assert(deliver_text("full", 101) == -ENOSPC);
 	assert(telephony_sms_get(0, &m) == 0 && m.time == 100);
 	assert(telephony_sms_get(99, &m) == 0 && m.time == 1);
+	/* The network hears of the room once, when there is service to tell it. */
+	telephony_sms_publish(NULL);
+	assert(!room_notices);
+	radio = false;
 	assert(telephony_sms_delete(m.id) == 0);
+	telephony_sms_publish(NULL);
+	assert(!room_notices);
+	radio = true;
+	telephony_sms_publish(NULL);
+	telephony_sms_publish(NULL);
+	assert(room_notices == 1);
 	uint32_t id;
 	char text[162];
 	memset(text, 'X', 161);

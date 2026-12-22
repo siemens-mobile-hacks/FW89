@@ -16,8 +16,11 @@ void telephony_status_wake(void);
 void telephony_status_user_off(bool off);
 /* TELEPHONY_REQ_RADIO (telephony.c): keeps the choice and switches layer 1. 0 or -errno. */
 int telephony_radio_user(bool on);
-/* The status thread's turn for a DSP restart (telephony.c): layer 1 restarts. */
-void telephony_dsp_poll(void);
+/* The stack's thread has ended and will not answer: "off" from here on. */
+void telephony_status_stack_gone(void);
+/* The status thread's turn for a DSP restart (telephony.c): layer 1 restarts. The milliseconds
+ * to the next try when it did not come up, else -1. */
+int telephony_dsp_poll(void);
 /* An event after which the service logs its state line and report by itself (telephony.c; kinds
  * in diag.h), rate-limited per kind. detail: printf's, the event's own words. Cheap for the
  * caller: the report thread prints it. */

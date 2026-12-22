@@ -8,7 +8,8 @@
  * Return -ENOTCONN before startup and -ENETUNREACH without a network. With layer 1 down (radio_off: it refused to start, or
  * fw89 radio off stopped it) the status is published as "off" and every request is answered
  * -ENETDOWN. With GSM turned off by the user (TELEPHONY_REQ_RADIO) the status is "gsm off"
- * (TELEPHONY_RADIO_OFF) instead, from the request on.
+ * (TELEPHONY_RADIO_OFF) instead, from the request on. A call that was running then is published
+ * as ended, and hanging it up and clearing it work without the stack.
  * Nothing the UI asks waits for a stack that cannot answer.
  */
 #include <errno.h>
@@ -53,6 +54,11 @@ static bool have_last_call;
 static struct bus *bus;
 static volatile bool radio_off;
 static volatile bool user_off;
+static volatile bool stack_gone; /* the app's thread has ended: nothing there answers any more */
+/* The last call when its radio or its stack went away: what the UI is told instead of it. */
+static struct telephony_call cut;
+static bool cut_shown;  /* cut is ENDED and not cleared yet */
+static bool cut_held;   /* the stack still holds that call */
 static int wake_fd[2] = {-1, -1};
 static atomic_bool wake_pending;
 
@@ -66,6 +72,15 @@ static void on_radio(void *ctx, bool on) {
 	telephony_status_wake();
 }
 
+void telephony_status_stack_gone(void) {
+	stack_gone = true;
+	telephony_status_wake();
+}
+
+static bool down(void) {
+	return radio_off || stack_gone;
+}
+
 void telephony_status_user_off(bool off) {
 	user_off = off;
 	telephony_status_wake();
@@ -75,7 +90,7 @@ int telephony_status(struct telephony_status *out) {
 	struct l23_status l23;
 	int ret;
 
-	if (radio_off || user_off) {
+	if (down() || user_off) {
 		memset(out, 0, sizeof(*out));
 		out->registration = user_off ? TELEPHONY_RADIO_OFF : TELEPHONY_OFF;
 		return 0;
@@ -100,9 +115,10 @@ static void on_pin_result(void *ctx, enum siegsm_pin_result result, uint8_t trie
 	(void)ctx;
 	_Static_assert((int)SIEGSM_PIN_OK == TELEPHONY_PIN_OK &&
 	               (int)SIEGSM_PIN_WRONG == TELEPHONY_PIN_WRONG &&
-	               (int)SIEGSM_PIN_BLOCKED == TELEPHONY_PIN_BLOCKED, "PIN event codes");
+	               (int)SIEGSM_PIN_BLOCKED == TELEPHONY_PIN_BLOCKED &&
+	               (int)SIEGSM_PIN_ERROR == TELEPHONY_PIN_ERROR, "PIN event codes");
 	struct telephony_pin_result r = {result, tries};
-	static const char *const names[] = {"ok", "wrong", "blocked"};
+	static const char *const names[] = {"ok", "wrong", "blocked", "not judged"};
 
 	if (bus)
 		bus_publish(bus, BUS_TOPIC_TELEPHONY, TELEPHONY_EVT_PIN, &r, sizeof(r));
@@ -128,6 +144,14 @@ static void publish(const struct telephony_status *now) {
 	static const char *const names[] = {"off", "searching", "unregistered", "registered",
 	                                    "roaming", "pin required", "gsm off"};
 
+	/* Before the status, which opens the dialog. */
+	if (now->registration == TELEPHONY_PIN_REQUIRED &&
+	    (!have_last || last.registration != TELEPHONY_PIN_REQUIRED) && l1_pin_tries() >= 0) {
+		struct telephony_pin_result r = {TELEPHONY_PIN_ASKED, (uint8_t)l1_pin_tries()};
+
+		bus_publish(bus, BUS_TOPIC_TELEPHONY, TELEPHONY_EVT_PIN, &r, sizeof(r));
+		printf("telephony: pin asked (%u tries)\n", r.tries);
+	}
 	bus_publish(bus, BUS_TOPIC_TELEPHONY, TELEPHONY_EVT_STATUS, now, sizeof(*now));
 	last = *now;
 	have_last = true;
@@ -142,7 +166,7 @@ int telephony_call(struct telephony_call *out) {
 	struct l23_call l23;
 	int ret;
 
-	if (radio_off)
+	if (down())
 		return -ENETDOWN;
 	ret = osmo_l23_call_status(&l23);
 
@@ -164,6 +188,48 @@ bool telephony_call_active(void) {
 	        call.state == TELEPHONY_CALL_CONFERENCE);
 }
 
+static bool live(uint8_t state) {
+	return state != TELEPHONY_CALL_NONE && state != TELEPHONY_CALL_ENDED;
+}
+
+/* The call for the UI. One that lost its radio or its stack has ended, even if the stack cannot
+ * say so or has not noticed: otherwise the call screen could never be left. */
+static int call_view(struct telephony_call *out) {
+	if (down()) {
+		if (have_last_call && live(last_call.state)) {
+			cut = last_call;
+			cut.state = TELEPHONY_CALL_ENDED;
+			cut.cause = 0;
+			cut_shown = cut_held = true;
+			if (!stack_gone)
+				(void)(last_call.state == TELEPHONY_CALL_INCOMING ? osmo_l23_call_reject() :
+				                                                    osmo_l23_call_hangup());
+		}
+		if (!cut_shown && !cut_held)
+			return -ENETDOWN;
+		*out = cut;
+		return 0;
+	}
+	int ret = telephony_call(out);
+
+	if (ret != 0 || (!cut_held && !cut_shown))
+		return ret;
+	if (cut_held && out->state != TELEPHONY_CALL_NONE) {
+		if (out->state == TELEPHONY_CALL_ENDED)
+			(void)osmo_l23_call_clear();
+		*out = cut;
+		return 0;
+	}
+	cut_held = false;
+	if (out->state == TELEPHONY_CALL_NONE)
+		*out = cut;
+	else
+		cut_shown = false;
+	if (!cut_shown)
+		memset(&cut, 0, sizeof(cut));
+	return 0;
+}
+
 static void publish_call(const struct telephony_call *now) {
 	static const char *const names[] = {"none", "dialing", "alerting", "incoming", "active",
 	                                    "held", "ended", "waiting", "waiting-held", "two",
@@ -183,7 +249,7 @@ static void publish_call(const struct telephony_call *now) {
 static int dial(const char *number) {
 	struct telephony_status now;
 
-	if (radio_off || user_off)
+	if (down() || user_off)
 		return -ENETDOWN;
 	if (telephony_status(&now) != 0)
 		return -ENOTCONN;
@@ -204,7 +270,7 @@ static int dial(const char *number) {
 static const char *dial_refusal(int err) {
 	struct telephony_status now;
 
-	if (radio_off)
+	if (down())
 		return "radio off";
 	if (user_off)
 		return "gsm off";
@@ -239,12 +305,23 @@ static void dial_refused(int err) {
 
 static void call_request(const struct bus_msg *req) {
 	const struct telephony_call_req *c = (const struct telephony_call_req *)req->data;
+	bool over = cut_shown || cut_held;
 	int ret;
 
-	if (radio_off) {
+	/* The call that was cut: the UI ends and clears it here. */
+	if (over && c->op == TELEPHONY_CALL_CLEAR) {
+		cut_shown = false;
+		memset(&cut, 0, sizeof(cut));
+		bus_reply(bus, req, 0, NULL, 0);
+		return;
+	}
+	if (down()) {
 		if (c->op == TELEPHONY_CALL_DIAL)
 			dial_refused(-ENETDOWN);
-		bus_reply(bus, req, -ENETDOWN, NULL, 0);
+		over = over || (have_last_call && live(last_call.state));
+		ret = over && (c->op == TELEPHONY_CALL_HANGUP || c->op == TELEPHONY_CALL_REJECT) ? 0 :
+		                                                                                 -ENETDOWN;
+		bus_reply(bus, req, ret, NULL, 0);
 		return;
 	}
 	switch (c->op) {
@@ -252,6 +329,8 @@ static void call_request(const struct bus_msg *req) {
 		ret = dial(c->text);
 		if (ret != 0)
 			dial_refused(ret);
+		else
+			cut_shown = cut_held = false; /* the stack is free again */
 		break;
 	case TELEPHONY_CALL_ANSWER:
 		ret = osmo_l23_call_answer();
@@ -289,7 +368,7 @@ static void pin_request(const struct bus_msg *req) {
 	size_t n = strnlen(p->pin, sizeof(p->pin));
 	int ret;
 
-	if (radio_off) {
+	if (down()) {
 		ret = -ENETDOWN;
 	} else if (telephony_status(&now) != 0) {
 		ret = -ENOTCONN;
@@ -350,7 +429,7 @@ static int sim_retry(const struct telephony_status *now) {
 	struct sim_status s;
 	struct timespec t;
 
-	if (radio_off || now->registration != TELEPHONY_OFF || sim_up()) {
+	if (down() || now->registration != TELEPHONY_OFF || sim_up()) {
 		last = 0;
 		tried = false;
 		return -1;
@@ -390,8 +469,9 @@ static void *status_thread(void *arg) {
 		int wait = -1;
 
 		status_drain(wake_fd[0], &wake_pending);
-		telephony_dsp_poll();
-		telephony_diag_poll();
+		int retry = telephony_dsp_poll();
+		if (!stack_gone)
+			telephony_diag_poll();
 		telephony_sms_publish(bus);
 		telephony_ussd_publish(bus);
 		if (telephony_status(&now) == 0) {
@@ -399,7 +479,9 @@ static void *status_thread(void *arg) {
 				publish(&now);
 			wait = sim_retry(&now);
 		}
-		if (telephony_call(&call) == 0 && bus &&
+		if (retry >= 0 && (wait < 0 || retry < wait))
+			wait = retry;
+		if (call_view(&call) == 0 && bus &&
 		    (!have_last_call || memcmp(&call, &last_call, sizeof(call)) != 0))
 			publish_call(&call);
 		struct pollfd pfd[2] = {{.fd = bus ? bus_fd(bus) : -1, .events = POLLIN},

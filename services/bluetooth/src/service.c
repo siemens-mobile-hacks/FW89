@@ -55,7 +55,9 @@ static void stop_ssh(void) {
 	ssh_stopping = false;
 }
 
+#ifndef SSH_KEY_MODE
 #define SSH_KEY_MODE FW89_VAR_SETTINGS "/ssh-key-only"
+#endif
 
 static void clear_password(void) {
 	volatile char *p = password;
@@ -135,6 +137,13 @@ static unsigned codec_choice(const struct preference *p) {
 	if (codec == 1 && (p->reported & QUALITY))
 		return p->reported & SBC_LOW ? 3 : 4;
 	return codec;
+}
+
+/* Its presence is the setting; the check is for a .tmp left by a power cut. */
+static bool key_mode_valid(const char *path, void *ctx) {
+	(void)ctx;
+	struct stat st;
+	return !stat(path, &st) && st.st_size == 1;
 }
 
 static bool valid_prefs(const char *path, void *ctx) {
@@ -832,15 +841,22 @@ static struct identity {
 } identity;
 static bool dirty_identity;
 
+static bool identity_valid(const char *path, void *ctx) {
+	struct identity next;
+	int fd = open(path, O_RDONLY);
+	if (fd < 0)
+		return false;
+	bool valid = read(fd, &next, sizeof(next)) == sizeof(next) && !next.name[63] && next.hidden <= 1;
+	close(fd);
+	if (valid && ctx)
+		*(struct identity *)ctx = next;
+	return valid;
+}
+
 static void read_identity(void) {
 	memset(&identity, 0, sizeof(identity));
-	int fd = open(LOCAL_FILE, O_RDONLY);
-	if (fd >= 0) {
-		if (read(fd, &identity, sizeof(identity)) != sizeof(identity) ||
-		    identity.name[63] || identity.hidden > 1)
-			memset(&identity, 0, sizeof(identity));
-		close(fd);
-	}
+	safefile_recover(LOCAL_FILE, identity_valid, NULL);
+	identity_valid(LOCAL_FILE, &identity);
 }
 
 static void identity_name(char *name, size_t size) {
@@ -1468,7 +1484,7 @@ static int enable(bool on, bool shutdown, unsigned probe, bool user) {
 	if (snapshot.state == BT_OFF || snapshot.state == BT_ERROR) {
 		snapshot = (struct bluetooth_status){0};
 		if (on) {
-			keys_only = access(SSH_KEY_MODE, F_OK) == 0;
+			keys_only = safefile_recover(SSH_KEY_MODE, key_mode_valid, NULL) >= 0;
 			benchmark_baud = probe;
 			automatic = false;
 			memset(peer_paused, 0, sizeof(peer_paused));

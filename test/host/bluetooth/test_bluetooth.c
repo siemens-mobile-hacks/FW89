@@ -821,6 +821,9 @@ static void remote_test(void) {
 }
 
 int main(void) {
+	/* Left by a run that failed. */
+	unlink("test-pan.bin.ssh");
+	unlink("test-pan.bin.identity");
 	remote_test();
 	push_test(false);
 	push_test(true);
@@ -906,9 +909,20 @@ int main(void) {
 	wait_for(FW89_BT_OFF);
 	/* A power cut between safefile's unlink and rename leaves only the .tmp. */
 	assert(!rename("test-pan.bin", "test-pan.bin.tmp"));
+	assert(bluetooth_local(NULL, "Cut", 0) == 0);
+	assert(!rename("test-pan.bin.identity", "test-pan.bin.identity.tmp"));
+	FILE *cut = fopen("test-pan.bin.ssh.tmp", "wb");
+	assert(cut && fputc('1', cut) == '1' && !fclose(cut));
 	bluetooth_restore();
 	assert(!strcmp(wait_link(FW89_BT_CONNECTED).peer, peer));
 	assert(!access("test-pan.bin", F_OK) && access("test-pan.bin.tmp", F_OK));
+	assert(fw89_bluetooth_ssh_control(FW89_SSH_KEYS_ONLY, NULL) == 1);
+	assert(!fw89_bluetooth_ssh_control(FW89_SSH_TOGGLE_PASSWORD, NULL));
+	assert(access("test-pan.bin.ssh", F_OK) && access("test-pan.bin.ssh.tmp", F_OK));
+	char kept[64];
+	assert(bluetooth_local(kept, NULL, -1) == 0 && !strcmp(kept, "Cut"));
+	assert(!access("test-pan.bin.identity", F_OK));
+	assert(bluetooth_local(NULL, "", 1) == 1);
 	/* A supervision timeout still recovers after the usual short delay. */
 	remote_reason = 0x08;
 	wait_link(FW89_BT_DISCONNECTED);

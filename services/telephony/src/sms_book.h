@@ -15,6 +15,9 @@
 /* Caller holds the SMS service lock. The returned slot numbers are zero-based. */
 int sms_book_init(uint32_t *ids, uint32_t *newest);
 bool sms_book_named(unsigned slot);
+bool sms_book_full(void);
+/* The slot still holds the message it did when digest was taken with sms_book_digest(). */
+uint32_t sms_book_digest(unsigned slot);
 /* Returns the number of EF-SMS records in the allocated snapshot. */
 int sms_book_export(unsigned slot, uint8_t **copy);
 int sms_book_get(unsigned slot, struct telephony_sms *msg);
