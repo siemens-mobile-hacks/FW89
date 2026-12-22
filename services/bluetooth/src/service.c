@@ -696,9 +696,24 @@ static void expire_listener(void) {
 
 enum reception { RX_COMMAND, RX_IDLE, RX_SEARCH };
 
+/* The rest of an ACL frame after its type and handle. Outside a link it is a late one of the link
+   that ended: bt_link_run() waits only so long for the disconnection. */
+static int drop_acl(uint32_t deadline, bool closing) {
+	uint8_t part[64], len[2] = {0};
+	int rc = read_bytes(len, sizeof(len), deadline, closing);
+	size_t left = len[0] | (size_t)len[1] << 8;
+	while (!rc && left) {
+		size_t n = left < sizeof(part) ? left : sizeof(part);
+		rc = read_bytes(part, n, deadline, closing);
+		left -= n;
+	}
+	return rc;
+}
+
 static int receive(struct packet *p, uint32_t deadline, bool closing, enum reception kind) {
 	uint8_t h[3];
 	int rc;
+again:
 	/* Only interrupt discovery between complete H4 frames. */
 	if (kind == RX_SEARCH) {
 		for (;;) {
@@ -725,6 +740,14 @@ static int receive(struct packet *p, uint32_t deadline, bool closing, enum recep
 	rc = read_bytes(h + have, sizeof(h) - have, deadline, closing);
 	if (rc)
 		return rc;
+	if (h[0] == 2) {
+		rc = drop_acl(deadline, closing);
+		if (rc)
+			return rc;
+		if (kind == RX_IDLE)
+			return -EAGAIN;
+		goto again;
+	}
 	if (h[0] != 4) {
 		uint8_t more[16];
 		int n = platform_bt_read(more, sizeof(more));
@@ -1406,9 +1429,10 @@ static void *worker(void *arg) {
 				break;
 			}
 		}
-		/* A latched UART error survives link teardown. Start a fresh H4
+		/* A latched UART error survives link teardown, and after a byte that
+		 * starts no frame the stream has lost its place. Start a fresh H4
 		 * stream at a lower rate, never replaying the failed operation. */
-		if (rc == -EIO && !benchmark_baud) {
+		if ((rc == -EIO || rc == -EPROTO) && !benchmark_baud) {
 			pthread_mutex_lock(&lock);
 			unsigned retry = 0;
 			if (idle() && active_baud > RESET_BAUD) {
@@ -1420,7 +1444,7 @@ static void *worker(void *arg) {
 			pthread_mutex_unlock(&lock);
 			if (retry) {
 				platform_bt_dump("uart-recovery");
-				printf("bluetooth: reset after I/O error, retry at %u\n", retry);
+				printf("bluetooth: reset after error %d, retry at %u\n", rc, retry);
 				platform_bt_close();
 				gamepad = false;
 				rc = open_transport(retry, false);
