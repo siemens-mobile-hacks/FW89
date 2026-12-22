@@ -87,6 +87,19 @@ class Sequences(unittest.TestCase):
         self.assertEqual(len(r.x), len(want.x))
         self.assertTrue(np.array_equal(r.x, want.x))
 
+    def test_gapless(self):
+        """A queue plays each track's samples back to back, as they play alone (L27)."""
+        for fmt in FORMATS:
+            files = self.files(fmt)
+            with self.subTest(fmt=fmt):
+                alone = [play(f'open={f}', 'play', 'idle').x for f in files]
+                r = play(f'open={files[0]}', f'next={files[1]}', 'limit=44100', 'play',
+                         'played=44100', f'next={files[2]}', 'idle')
+                self.assertEqual((r.last('idle'), r.last('state')), (0, STOPPED), r.text)
+                self.assertEqual(r.names().count('end'), 3)
+                self.assertEqual(r.direct, len(r.x))
+                self.assertTrue(np.array_equal(r.x, np.concatenate(alone)))
+
     def test_changed_next(self):
         """The next track changes after the decoder has gone on into it: replaced, cancelled, and
         both again and again. None of the removed track may play (M11)."""

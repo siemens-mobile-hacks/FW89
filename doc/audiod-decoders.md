@@ -107,7 +107,8 @@ before. A seek past the end lands at the end (at most one frame is left to play)
 `test/host/audio/` (ctest `audio.decoders`, in `scripts/check.sh` tier "host"): the registry,
 the readers and every decoder built with AddressSanitizer and UBSan, driven by `pcmdec` (decode,
 play/seek scripts, JSON out, heap peak via `--wrap=malloc`), `decfuzz` (seven kinds of damage,
-decode plus random seeks, leak check) and `regtest`. `test_decoders.py` generates the fixtures
+decode plus random seeks, leak check; also the Helix and DSP backends on the C models of the DSP,
+to PCM and as direct output), `decioerr` (a card that fails and comes back) and `regtest`. `test_decoders.py` generates the fixtures
 with `test/fixtures/audio/gen.sh` into `build/host/audio-work/` (about 15 s, 16 MB, regenerated
 when gen.sh changes) and compares:
 

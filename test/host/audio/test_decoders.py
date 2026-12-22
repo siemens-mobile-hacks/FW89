@@ -378,6 +378,25 @@ class Behaviour(unittest.TestCase):
         self.assertGreater(info["decoded"], clean["decoded"] * 0.95)
 
     @unittest.skipUnless(DECFUZZ, "DECFUZZ not set")
+    def test_fuzz_phone_backends(self):
+        """The backends the phone uses, on the C models of its DSP: to PCM, and as direct output
+        sends their granules to the DSP (L27)."""
+        for name, arm, dsp in (("mp3_cbr64_32k_mo.mp3", "helix-mp3", "mp3-dsp"),
+                               ("mp3_vbri_44k_st.mp3", "helix-mp3", "mp3-dsp"),
+                               ("aac_lc_8k_mo.aac", "helix-aac", "aac-dsp"),
+                               ("aac_lc_48k_st.aac", "helix-aac", "aac-dsp"),
+                               ("aac_lc_22k_mo.m4a", "helix-m4a", "m4a-dsp"),
+                               ("flac_16_8k_mo.flac", None, "flac-dsp"),
+                               ("flac_ls_44k_st.flac", None, "flac-dsp")):
+            for args in ((arm,), (dsp,), (dsp, "direct")):
+                if not args[0]:
+                    continue
+                with self.subTest(name, args=args):
+                    r = subprocess.run([DECFUZZ, str(FX / name), "60", "89", *args],
+                                       capture_output=True, text=True, timeout=900)
+                    self.assertEqual(r.returncode, 0, r.stderr[-3000:])
+                    self.assertGreater(json.loads(r.stdout)["opened"], 20)
+
     def test_fuzz(self):
         for name in ("wav_ima_44k_st.wav", "wav_pcm24_48k_st.wav", "flac_16_8k_mo.flac",
                      "mp3_cbr64_32k_mo.mp3", "mp3_vbri_44k_st.mp3", "aac_lc_8k_mo.aac",

@@ -451,7 +451,7 @@ open.
   - `test_audiod_render.py`: output rates and pitch for nine source rates, every EQ preset,
     sample-exact seek, the volume curve and an MP3.
   - `audiod_seq OUT.wav COMMAND...` and `test_audiod_seq.py`: queues of MP3, M4A and FLAC tracks
-    on direct output, with the C models of the DSP's decoders: a next track changed or cancelled
+    on direct output, with the C models of the DSP's decoders: gapless playback, a next track changed or cancelled
     while the decoder is already in it, with pauses and seeks, sample for sample; a beep after
     the end; a wireless output that comes or goes.
 - **ARM:** `test/arm/audio/dspbench.py` (the CPU table above).
