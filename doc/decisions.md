@@ -6046,6 +6046,15 @@ of routing direction. SSH is opt-in per PAN session with phone-generated
 credentials and optional key-only authentication. See [Bluetooth](bluetooth.md)
 and [SSH](pan-ssh.md) for behavior and limits.
 
+### Wireless audio processing
+
+Use the FW89 gain script for the entire digital volume curve on Bluetooth.
+Apply it in the synthesis FIFO for direct MP3/AAC-LC to SBC and in the PCM
+mixer for other wireless paths. Keep Bluetooth packet handling on ARM.
+The script configures gain. The DSP worker performs synthesis and subband
+analysis. See [headset playback](hw/bluetooth.md#dsp-path-for-headset-playback)
+and the [stock dispatch investigation](hw/audio-scripts.md#dispatch-in-the-0801-firmware).
+
 ## D-next. USB mass storage on SGOLD2 (proposed)
 
 *2026-12-20. The owner asks for automatic detection, every disk visible,

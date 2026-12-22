@@ -123,20 +123,33 @@ and GPIO 61 read 0x220 (ALT1 output, CLK32).
 
 ## DSP path for headset playback
 
-Today `o_direct_ready()` in `services/audiod/src/out_dsp.c` excludes Bluetooth.
-The ARM feeds stereo PCM to `bt_audio_write()` and `avdtp_packet()` encodes
-it on the Bluetooth worker. The existing MP3 and AAC-LC direct jobs already
-produce DSP-resident PCM. FLAC's `run()` in `platform/dsp` reads PCM back
-through shared memory.
+For seekable MP3 and AAC-LC with flat EQ and matching SBC output rate,
+audiod sends synthesis jobs to the DSP. The worker drains its FIFO in
+groups of 128 or 256 sample pairs into D:D6DB. It applies digital gain,
+duplicates mono and pads the final partial frame. IRQ 3 wakes the writer
+without setting the speaker's flag 8. Command 57 reads those samples
+in place. Only the resulting subbands return to the ARM. The queue
+holds either complete subband frames or PCM and drains before changing
+representation. The Bluetooth worker packs the bands and handles RTP
+timestamps and controller credits. A lost DSP epoch invalidates the
+direct path. The player can seek back and continue through PCM.
+
+The original FW89 script in `dsp/bluetooth/gain.asm` has a volume
+selector for mute and 20 levels in 2 dB steps ending at unity. The
+route interpreter captures DSetVol as Q14 without sending commands to
+the speaker graph. This covers the full digital gain on wireless routes,
+including PCM and AAC output. Regenerate the checked-in header with
+`python3 dsp/bluetooth/gen.py` with `@sie-js/audioscript-tool` 0.0.2 on
+PATH. Add `--check` to compare it. Firmware builds need no npm packages.
 
 The eight-band SBC analysis filter runs on the DSP when available. Four
 eight-block jobs take alternate words of interleaved PCM and produce
 256 contiguous subband values. The right channel reuses the left
 channel's scratch after its history has been saved. The Teakra test
 checks both the overlapping staging layout and interleaved input at the
-MP3/AAC job address. Firmware still stages the PCM from the ARM queue.
+MP3/AAC job address. The PCM fallback stages input from the ARM queue.
 Each channel saves its last 72 samples in DSP memory at D:F4A0 or
-D:F4E8. A consecutive frame uploads only 256 new words instead of 400.
+D:F4E8. On the PCM path a consecutive frame uploads 256 new words instead of 400.
 The ARM keeps a matching history for recovery. A new stream, DSP reset,
 FIR load, XRAM epoch change or ARM frame forces a full upload.
 Command 57 and its coefficients are shared with the FIR resampler under
@@ -156,20 +169,32 @@ Twelve stereo AAC jobs from the fixture produce 96 frames. The test
 uses unity gain, no trims and no radio preemption. It returns subbands
 for packing on ARM. It does not measure handset CPU use.
 
-Remaining work for a direct firmware path:
+For an emulator regression, add `--expect-direct mp3` or
+`--expect-direct aac` to the headphones-sbc music-card test. This
+requires active direct output, positive synthesis counts and zero
+decoder PCM readback. On hardware also measure UI latency, CPU and
+disconnects. Emulation cannot establish these on the handset.
 
-1. Measure execution time including transfers on the phone.
-2. Fit SBC alongside the active synthesis overlay, preserving decoder history
-   and the SBC filter state. Initially require matching sample rates, stereo
-   and flat EQ. Accumulate 128 stereo sample pairs per SBC frame across
-   decoder boundaries, preserving gapless trims and volume. MP3 granules
-   of 576 samples leave 64 for the next granule. AAC-LC blocks of 1024
-   produce eight frames. Route FLAC's variable blocks through the same
-   accumulator before PCM readback once its overlay is compatible.
-3. Return complete SBC frames in a bounded queue. Keep RTP timestamps,
-   packet assembly and controller credits on the ARM. Flush the queue on
-   seek, route change and disconnect. Retain the ARM encoder for unsupported
-   paths. Verify underruns, drift, control latency and CPU time on the S75.
+### Other paths investigated
+
+- AAC synthesis ends at P:1E5C (exclusive), SBC occupies P:1E60–1EAB
+  and the synthesis worker starts at P:1EB1. The two gaps contain four
+  and five words. Moving joint stereo, allocation, quantization, bit
+  packing and CRC there requires a new program layout or an overlay
+  switch at audio rate. The current route keeps them on ARM.
+- The FLAC overlay extends to P:1E2E (exclusive). Its output starts at
+  D:D380, also the SBC scratch area. FLAC uses the synthesis FIFO's
+  XRAM and returns variable chunks through the PCM decoder interface.
+  The existing FLAC path reads each chunk before reusing that memory.
+  A direct path would need different staging, retained partial frames,
+  gain and a new decoder output contract.
+- A2DP AAC currently offers MPEG-2 LC stereo at 44.1 or 48 kHz. The
+  outgoing configuration targets 128 kbit/s or the sink's lower limit.
+  The 44.1 kHz stereo concert M4A fixture averages 129,923 bit/s with
+  access units up to 894 bytes (ffprobe). A raw copy cannot guarantee
+  the negotiated rate, apply the volume script, mix beeps, apply EQ or
+  trim part of an access unit. AAC output continues through PCM and the
+  LATM encoder. An AAC input can still use direct synthesis to SBC.
 
 Joint-stereo presets at 44.1 kHz, 16 blocks and 8 subbands use
 bitpools 35, 47 and 53 (about 229, 295 and 328 kbit/s). Respect the

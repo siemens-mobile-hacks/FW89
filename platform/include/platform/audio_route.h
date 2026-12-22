@@ -82,6 +82,9 @@ int audio_route_srt_mono_set(uint8_t mono);
 /* A ringer note's period (note x 1.024 ms) or silence for 0. */
 int audio_route_srt_ringer(unsigned int note);
 
+/* Bluetooth digital gain in Q15. Level 0 mutes and 20 is unity. */
+uint16_t audio_wireless_gain(unsigned level);
+
 /* The PMIC gain code (low 6 bits of the gain register) the script gives a PCM user at a step on
  * an output, from a request run without side effects; HAL_PMIC_GAIN_MUTE when unknown. */
 uint8_t audio_route_gain(enum audio_output output, unsigned int step);

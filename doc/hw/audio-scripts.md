@@ -41,6 +41,28 @@ Their script word offsets are 30F4, 310A, 16C4, 16C8, 2746 on S75 and
 bank (facts 12–13). The name of the route alone does not identify which
 processor encodes the frames or how a player obtains them.
 
+### Dispatch in the 0801 firmware
+
+The mask ROM listing at P:4760–4766 masks the header to seven bits
+and reads the program address from D:519D plus this index. P:4767–476F
+adds three for a negative count and calls the result. The table below
+uses positive counts. Read with `fw89 dsp-mem read 51A3 1` and
+`fw89 dsp-mem read 51F6 7` after headset setup on both emulated
+phones. Checked against the EL71 patch listing, S75 program reads
+at P:1923 and the mask ROM listing.
+
+| Header | Table word | S75 entry | EL71 entry | Observed setup |
+|---|---|---|---|---|
+| 60D9 | D:51F6 | P:1924 | P:191F | Stores E495 and enters the common setup |
+| 61DA | D:51F7 | P:1928 | P:1923 | Stores E49A and enters the same setup, which copies 18 parameters to D:ED54 |
+| 62DE | D:51FB | P:0570 | P:0570 | Stores FCB9 and branches to P:FC80 |
+| 63DF | D:51FC | P:FCA6 | P:FCA6 | The page read at startup copies 22 words from D:CB22 to the structure at r7 + 11 |
+| 6486 | D:51A3 | P:0AD6 | P:0AD6 | Stores 0AE0 and branches to P:DB9F |
+
+These are setup observations. The ROM page during the stock player's
+callback is unverified. No frame retrieval interface was established
+from these headers.
+
 Across both scripts, entries open/volume/close, 44.1/48 kHz, mono/stereo
 and volume steps 0/10/15, the 72 single-entry runs agreed with
 `tools/audio_scripts.py` on 768 DSP commands after normalization.

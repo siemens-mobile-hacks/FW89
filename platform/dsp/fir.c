@@ -196,7 +196,7 @@ static int prepare_sbc(uint32_t epoch) {
 	return 0;
 }
 
-bool dsp_sbc_analyze(const int16_t *pcm, const int16_t *history,
+static bool analyze(unsigned offset, const int16_t *pcm, const int16_t *history,
                      int16_t *bands, unsigned *cookie) {
 	unsigned previous = *cookie;
 	*cookie = 0;
@@ -205,7 +205,9 @@ bool dsp_sbc_analyze(const int16_t *pcm, const int16_t *history,
 	uint64_t start = hal_time_us();
 	/* This is the controller thread. Waiting for synthesis here also
 	 * blocks UART receive, credit processing and headset controls. */
-	if (!hal_mutex_timedlock(&dsp_codec_lock, 0)) {
+	if (!pcm)
+		hal_mutex_lock(&dsp_codec_lock);
+	else if (!hal_mutex_timedlock(&dsp_codec_lock, 0)) {
 		hal_irqstate_t irq = hal_irq_save();
 		sbc_busy++;
 		hal_irq_restore(irq);
@@ -225,7 +227,8 @@ bool dsp_sbc_analyze(const int16_t *pcm, const int16_t *history,
 			const uint16_t tail = FW89_DSP_SBC_HISTORY;
 			bool resume = previous && previous == sbc_owner;
 			sbc_owner = 0;
-			const uint16_t src = FW89_DSP_SBC_INPUT;
+			const uint16_t src = pcm ? FW89_DSP_SBC_INPUT :
+			        HAL_DSP_SHARED_DSP + DSP_PCM_BUFFER + offset;
 			/* The left channel finishes before the right overwrites its
 			 * saved tail. The right input is consumed ahead of each store:
 			 * destination base+200, source base+217 with stride two. */
@@ -234,14 +237,15 @@ bool dsp_sbc_analyze(const int16_t *pcm, const int16_t *history,
 			        src + 128, base + 136, base + 128, tail, base + 64,
 			        src + 1, base + 200, resume ? tail + 72 : base + 128, base + 128, base + 128,
 			        src + 129, base + 264, base + 256, tail + 72, base + 192};
-			hal_dsp_shared_write(src - HAL_DSP_SHARED_DSP, (const uint16_t *)pcm, 256);
+			if (pcm)
+				hal_dsp_shared_write(src - HAL_DSP_SHARED_DSP, (const uint16_t *)pcm, 256);
 			if (resume) {
 				ret = dsp_codec_group(DSP_CMD_FIR, params, 5, 4);
 			} else {
 				for (unsigned c = 0; c < 2 && !ret; c++) {
 					uint16_t seed[72];
 					for (unsigned i = 0; i < 72; i++)
-						seed[i] = history[2 * i + c];
+						seed[i] = history ? history[2 * i + c] : 0;
 					hal_dsp_shared_write(SHARED + 128 * c, seed, 72);
 					ret = dsp_codec_group(DSP_CMD_FIR, params + 10 * c, 5, 2);
 				}
@@ -275,6 +279,15 @@ bool dsp_sbc_analyze(const int16_t *pcm, const int16_t *history,
 		sbc_stats.max_us = elapsed;
 	hal_mutex_unlock(&dsp_codec_lock);
 	return !ret;
+}
+
+bool dsp_sbc_analyze(const int16_t *pcm, const int16_t *history,
+                     int16_t *bands, unsigned *cookie) {
+	return analyze(0, pcm, history, bands, cookie);
+}
+
+bool dsp_sbc_resident(unsigned offset, int16_t *bands, unsigned *cookie) {
+	return (offset == 0 || offset == 256) && analyze(offset, NULL, NULL, bands, cookie);
 }
 
 void dsp_sbc_get_stats(struct dsp_sbc_stats *out) {

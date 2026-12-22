@@ -1110,6 +1110,8 @@ def main():
     parser.add_argument('--audio', choices=['sbc', 'aac', 'headphones-sbc', 'headphones-aac'])
     parser.add_argument('--sustained', action='store_true', help='check a minute of A2DP audio')
     parser.add_argument('--music-card', type=Path, help='headphones: card image with one music file at root')
+    parser.add_argument('--expect-direct', choices=('mp3', 'aac'),
+                        help='require DSP synthesis to SBC without PCM readback')
     parser.add_argument('--arm', action='store_true', help='exercise MP3 playback with the DSP decoders off')
     parser.add_argument('--cpu-max', type=int, choices=[52, 104, 208],
                         help='cap the phone clock in MHz during MP3 playback')
@@ -1128,6 +1130,8 @@ def main():
         parser.error('--sustained requires --audio')
     if args.music_card and not (args.audio or '').startswith('headphones-'):
         parser.error('--music-card requires a headphones audio test')
+    if args.expect_direct and (not args.music_card or args.arm or args.audio != 'headphones-sbc'):
+        parser.error('--expect-direct requires an SBC headset and a matching-rate music card')
     if args.arm and not args.music_card:
         parser.error('--arm requires --music-card')
     if args.cpu_max and not args.music_card:
@@ -1175,6 +1179,13 @@ def main():
                 exercise(Phone(args.name, args.board), sock, args.network, identity, args.reconnect,
                          args.gamepad, args.audio, args.baud, args.readonly, seconds, args.incoming,
                          bool(args.music_card), args.open_camera, args.cpu_max, args.lang, args.trial)
+                if args.expect_direct:
+                    log = Phone(args.name, args.board).log.read_bytes()
+                    prefix = b'dsp-info: ' + args.expect_direct.encode()
+                    counters = re.findall(prefix + rb' .*?readback=(\d+) direct=(\d+)', log)
+                    assert counters and counters[-1][0] == b'0' and int(counters[-1][1]), counters
+                    assert re.search(rb'audio: status state=playing .*output=bluetooth .*direct=1', log)
+                    print('PASS direct', args.expect_direct, counters[-1])
             except TimeoutError:
                 emu_ok('serial', args.name, '--send', r'fw89 bt status\rfw89 bt dump\r',
                        '--expect', 'bt: usart1', '--timeout', 10)

@@ -31,6 +31,13 @@ int bt_sbc_encode(struct bt_sbc *s, const int16_t *pcm, const struct sbc_frame *
 	memcpy(s->history, pcm + 112, sizeof(s->history));
 	s->dsp = true;
 	s->offloaded++;
+	return bt_sbc_pack(bands[0], frame, out, size);
+}
+
+int bt_sbc_pack(int16_t *samples, const struct sbc_frame *frame, uint8_t *out, unsigned size) {
+	int16_t (*bands)[SBC_MAX_SAMPLES] = (void *)samples;
+	if (size != sbc_get_frame_size(frame))
+		return -1;
 	sbc_bits_t bits;
 	sbc_setup_bits(&bits, SBC_BITS_WRITE, out + SBC_HEADER_SIZE, size - SBC_HEADER_SIZE);
 	encode_frame(&bits, frame, bands);

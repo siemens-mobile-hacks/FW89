@@ -13,3 +13,5 @@ struct bt_sbc {
 
 int bt_sbc_encode(struct bt_sbc *s, const int16_t *pcm, const struct sbc_frame *frame,
                   uint8_t *out, unsigned size);
+
+int bt_sbc_pack(int16_t *samples, const struct sbc_frame *frame, uint8_t *out, unsigned size);

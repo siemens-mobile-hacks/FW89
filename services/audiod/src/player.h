@@ -22,6 +22,8 @@
 #include "cache.h"
 
 struct player_out_ops {
+	/* Optional digital-only route. Zero level means mute. */
+	uint16_t (*digital_gain)(unsigned level, uint16_t analog_trim);
 	audiod_fir_fn fir;
 	/* Starts stereo output at rate on output at PMIC step. */
 	int (*start)(void *ctx, unsigned int rate, unsigned int output, unsigned int step);

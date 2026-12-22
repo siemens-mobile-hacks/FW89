@@ -381,11 +381,14 @@ static void jq_pop(struct player *p, const struct jq_entry *e) {
 	p->jq_rd += (sizeof(*e) + (e->job ? e->words * 2u : 0u) + 3u) & ~(size_t)3;
 }
 
-static unsigned output_rate(struct player *p, unsigned input) {
+static unsigned required_rate(struct player *p) {
 	unsigned rate = p->cfg.out->preferred_rate ? p->cfg.out->preferred_rate() : 0;
-	if (rate)
-		return rate;
-	return p->cfg.out->fixed_rate ? p->cfg.out->fixed_rate : audiod_out_rate(input);
+	return rate ? rate : p->cfg.out->fixed_rate;
+}
+
+static unsigned output_rate(struct player *p, unsigned input) {
+	unsigned rate = required_rate(p);
+	return rate ? rate : audiod_out_rate(input);
 }
 
 static bool native_rate(unsigned int rate) {
@@ -603,10 +606,11 @@ static int track_open(struct player *p, struct track *t, unsigned int slot, cons
 		t->info.seekable = false;
 		t->info.duration_ms = 0;
 	}
-	t->out_rate = output_rate(p, t->info.sample_rate);
+	unsigned rate = required_rate(p);
+	t->out_rate = rate ? rate : audiod_out_rate(t->info.sample_rate);
 	pthread_mutex_lock(&p->mu);
 	bool direct = !feed && p->jq && t->info.seekable && native_rate(t->info.sample_rate) &&
-	        direct_wanted(p);
+	        (!rate || rate == t->info.sample_rate) && direct_wanted(p);
 	pthread_mutex_unlock(&p->mu);
 	if (direct && dec_set_direct(t->dec, jq_sink, p) == DEC_OK) {
 		t->direct = true;
@@ -861,13 +865,17 @@ static bool srt_stop(struct player *p) {
 	return true;
 }
 
+static uint16_t output_gain(const struct player *p) {
+	return p->cfg.out->digital_gain ? p->cfg.out->digital_gain(p->level, p->vol.gain) : p->vol.gain;
+}
+
 static int out_start(struct player *p, unsigned int rate, bool direct) {
 	int err;
 
 	out_stop(p);
 	srt_stop(p);
 	unsigned int output = p->output, step = p->vol.step, channels = p->pi.channels;
-	uint16_t gain = p->vol.gain;
+	uint16_t gain = output_gain(p);
 
 	p->vol_dirty = false;
 	pthread_mutex_unlock(&p->mu);
@@ -1303,7 +1311,7 @@ static void *output_main(void *arg) {
 		}
 		if (p->vol_dirty) {
 			unsigned int step = p->vol.step;
-			uint16_t gain = p->vol.gain;
+			uint16_t gain = output_gain(p);
 
 			p->vol_dirty = false;
 			pthread_mutex_unlock(&p->mu);
@@ -1356,7 +1364,7 @@ static void *output_main(void *arg) {
 			}
 		}
 		memset(p->blk + 2 * got, 0, (frames - got) * 4);
-		uint16_t gain = p->vol.gain;
+		uint16_t gain = output_gain(p);
 
 		pthread_mutex_unlock(&p->mu);
 		uint32_t t0 = audiod_now_us();

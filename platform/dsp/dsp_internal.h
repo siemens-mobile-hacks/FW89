@@ -79,6 +79,7 @@ int dsp_pipe_command(enum dsp_pipe pipe, uint16_t id, const uint16_t *params, si
         uint16_t *out, size_t n_out, hal_sem_t *done);
 
 /* The number of dsp_xram_claim() calls since boot; *claimed: one is held now. */
+bool dsp_sbc_resident(unsigned offset, int16_t *bands, unsigned *cookie);
 uint32_t dsp_xram_epoch(bool *claimed);
 
 /* Around each command of FW89's DSP code that uses the staging words, from writing them to

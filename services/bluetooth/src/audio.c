@@ -20,7 +20,7 @@ static const uint8_t caps[][10] = {
 struct stream {
 	int16_t queue[QUEUE], pcm[2048];
 	unsigned head, tail, rate, endpoint, seq, timestamp;
-	bool open, playing;
+	bool open, playing, bands, packed;
 	struct sbc_frame frame;
 	struct bt_sbc sbc;
 	struct aacenc *aac;
@@ -50,17 +50,31 @@ static size_t contiguous(unsigned index, size_t words) {
 	return words < room ? words : room;
 }
 
-int bt_audio_write(const int16_t *samples, size_t words) {
+unsigned bt_sbc_rate(void) {
+	pthread_mutex_lock(&mu);
+	unsigned rate = stream && stream->playing && !stream->aac ? stream->rate : 0;
+	pthread_mutex_unlock(&mu);
+	return rate;
+}
+
+static int enqueue(const int16_t *samples, size_t words, bool bands) {
 	if (words > QUEUE || words % 2)
 		return -EINVAL;
 	for (unsigned i = 0;; i++) {
 		pthread_mutex_lock(&mu);
 		struct stream *s = stream;
-		if (!s || !s->playing) {
+		if (!s || !s->playing || (bands && s->aac)) {
 			pthread_mutex_unlock(&mu);
 			return -ENOTCONN;
 		}
-		if (s->head - s->tail + words <= QUEUE) {
+		/* An incomplete last PCM frame can never drain on its own.
+		 * Pad it before switching to already analyzed frames. */
+		if (bands && !s->bands && s->head - s->tail < 256 && s->head != s->tail) {
+			while (s->head - s->tail < 256)
+				s->queue[s->head++ % QUEUE] = 0;
+		}
+		if ((s->bands == bands || s->head == s->tail) && s->head - s->tail + words <= QUEUE) {
+			s->bands = bands;
 			unsigned index = s->head % QUEUE;
 			size_t first = contiguous(index, words);
 			memcpy(s->queue + index, samples, first * sizeof(*samples));
@@ -82,6 +96,14 @@ int bt_audio_write(const int16_t *samples, size_t words) {
 		pthread_mutex_unlock(&mu);
 		nanosleep(&(struct timespec){.tv_nsec = 1000000}, NULL);
 	}
+}
+
+int bt_audio_write(const int16_t *samples, size_t words) {
+	return enqueue(samples, words, false);
+}
+
+int bt_audio_write_bands(const int16_t *samples, size_t words) {
+	return words % 256 ? -EINVAL : enqueue(samples, words, true);
 }
 
 void avdtp_reset(void) {
@@ -246,8 +268,10 @@ int avdtp_packet(uint8_t *out, size_t mtu) {
 	unsigned bytes = s->aac ? 0 : sbc_get_frame_size(&s->frame);
 	if (!s->aac && (!bytes || bytes + 13 > mtu))
 		return -EMSGSIZE;
+	bool bands = false;
 	if (!s->length) {
 		pthread_mutex_lock(&mu);
+		bands = s->bands;
 		unsigned available = (s->head - s->tail) / 2;
 		if (available < frames) {
 			pthread_mutex_unlock(&mu);
@@ -291,12 +315,21 @@ int avdtp_packet(uint8_t *out, size_t mtu) {
 		}
 		return 12 + n;
 	}
+	if (s->packed && !bands) {
+		s->sbc = (struct bt_sbc){.offloaded = s->sbc.offloaded, .fallback = s->sbc.fallback};
+		sbc_reset(&s->sbc.arm);
+	}
+	s->packed = bands;
 	out[12] = frames / 128;
 	for (unsigned i = 0; i < out[12]; i++) {
 		int16_t *pcm = s->pcm + i * 256;
-		if (bt_sbc_encode(&s->sbc, pcm, &s->frame, out + 13 + i * bytes, bytes))
+		uint8_t *dst = out + 13 + i * bytes;
+		if (bands ? bt_sbc_pack(pcm, &s->frame, dst, bytes) :
+		            bt_sbc_encode(&s->sbc, pcm, &s->frame, dst, bytes))
 			return -EMSGSIZE;
 	}
+	if (bands)
+		s->sbc.offloaded += frames / 128;
 	s->timestamp += frames;
 	return 13 + out[12] * bytes;
 }

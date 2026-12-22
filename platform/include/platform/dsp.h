@@ -243,6 +243,14 @@ int dsp_pcm_direct_end(void);
 /* Whether granules can run now: false while a traffic channel holds the XRAM or a packet channel
  * the staging words they go through (doc/hw/dsp-memory-map.md facts 26 and 28). */
 bool dsp_pcm_direct_ready(void);
+
+/* Matching-rate synthesis to SBC. One granule plus up to 127 buffered
+ * frames yields at most five complete 128-pair stereo frames. Returns
+ * band words, or a negative error. Stop with NULL to discard the tail. */
+#define DSP_BT_BANDS 1280
+int dsp_pcm_bt_start(unsigned channels, uint16_t gain);
+int dsp_pcm_bt_granule(const struct dsp_direct_granule *g, unsigned *cookie, int16_t *bands);
+int dsp_pcm_bt_stop(int16_t *bands);
 /* Plays out what is queued, then silence, and stops (the stock stop sequence). */
 int dsp_pcm_stop(void);
 /* Stops the stream for good (switch-off): a later dsp_pcm_start() returns -ESHUTDOWN. Safe while

@@ -479,6 +479,12 @@ static void test_headphone_codecs(void) {
 	aac[0] = 0x22;
 	assert(avdtp_response(&client, aac, sizeof(aac), out) == 16);
 	assert(out[2] == 16 && out[3] == 8);
+	assert(avdtp_response(&client, (uint8_t[]){0x32,3}, 2, out) == 3);
+	assert(!avdtp_response(&client, (uint8_t[]){0x42,6}, 2, out));
+	assert(avdtp_start(&client, out) == 3);
+	assert(!avdtp_response(&client, (uint8_t[]){0x52,7}, 2, out));
+	assert(bt_audio_rate() && !bt_sbc_rate());
+	assert(bt_audio_write_bands((int16_t[256]){0}, 256) == -ENOTCONN);
 	avdtp_reset();
 }
 
@@ -520,6 +526,16 @@ static void test_sbc_packets(void) {
 	assert(out[12] == 1 && out[3] == 1 && out[6] == 1 && out[7] == 0);
 	assert(avdtp_packet(out, sizeof(out)) == 13 + 118);
 	assert(out[12] == 1 && out[3] == 2 && out[6] == 1 && out[7] == 128);
+	uint8_t silence[118];
+	memcpy(silence, out + 13, sizeof(silence));
+	assert(bt_sbc_rate() == bt_audio_rate());
+	assert(bt_audio_write_bands(pcm, 255) == -EINVAL);
+	assert(!bt_audio_write_bands(pcm, 512));
+	assert(avdtp_packet(out, sizeof(out)) == 13 + 2 * 118);
+	assert(!memcmp(silence, out + 13, 118) && !memcmp(silence, out + 131, 118));
+	assert(!bt_audio_write(pcm, 256));
+	assert(avdtp_packet(out, sizeof(out)) == 13 + 118);
+	assert(!memcmp(silence, out + 13, 118));
 	assert(!avdtp_packet(out, sizeof(out)));
 	avdtp_reset();
 
