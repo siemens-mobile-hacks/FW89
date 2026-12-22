@@ -555,6 +555,8 @@ static void steps(int16_t t[AUDIOD_STEPS + 1]) {
 		t[s] = (int16_t)(s <= 1 ? -1000 : -30 * (AUDIOD_STEPS - (int)s));
 }
 
+static const struct player_out_ops *player_ops = &fakeout_ops;
+
 static struct player *make_player(
         struct fakeout *fo, struct events *ev, bool offline, unsigned int ring_ms) {
 	struct player_config pc = {0};
@@ -562,7 +564,7 @@ static struct player *make_player(
 
 	steps(pc.step_db10[0]);
 	steps(pc.step_db10[1]);
-	pc.out = &fakeout_ops;
+	pc.out = player_ops;
 	pc.out_ctx = fo;
 	pc.offline = offline;
 	pc.ring_ms = ring_ms;
@@ -671,6 +673,62 @@ static void test_pcm_feed(unsigned int ch) {
 		dec_close(d);
 	}
 	audiod_feed_unref(f);
+}
+
+static unsigned int wireless;
+
+static unsigned int wireless_rate(void) {
+	return wireless;
+}
+
+static int wireless_start(void *ctx, unsigned int rate, unsigned int output, unsigned int step) {
+	return wireless && rate != wireless ? -EINVAL : fakeout_ops.start(ctx, rate, output, step);
+}
+
+/* A paused feed when a wireless output of another rate connects: it can't seek, so it goes on
+ * from what is decoded next, and the position says so. */
+static void test_feed_rate(void) {
+	static uint8_t wav[200000];
+	make_wav("feedrate.wav", 1.0, 48000, 2);
+	FILE *fp = fopen(wpath("feedrate.wav"), "rb");
+	CHECK(fp);
+	if (!fp)
+		return;
+	size_t len = fread(wav, 1, sizeof(wav), fp);
+	fclose(fp);
+	struct audiod_feed_info info = {.format = TAGS_FMT_WAV, .channels = 2, .sample_rate = 48000};
+	struct audiod_feed *f = audiod_feed_create(AUDIOD_FEED_BACK + sizeof(wav), &info);
+	CHECK_INT(audiod_feed_put(f, NULL, 0, wav, len), 0);
+	audiod_feed_end(f);
+
+	struct player_out_ops ops = fakeout_ops;
+	ops.start = wireless_start;
+	ops.preferred_rate = wireless_rate;
+	struct fakeout fo;
+	struct events ev;
+	fakeout_init(&fo, 640, false);
+	player_ops = &ops;
+	struct player *p = make_player(&fo, &ev, true, 400);
+	player_ops = &fakeout_ops;
+	CHECK_INT(player_open_feed(p, f, 3000, false), 0);
+	audiod_feed_unref(f);
+	struct player_stats ps;
+	WAIT_UNTIL((player_get_stats(p, &ps), ps.decoded_frames > 14400));
+	wireless = 44100;
+	CHECK_INT(player_play(p), 0);
+	CHECK_INT(player_wait_idle(p, WAIT_MS), 0);
+	struct audiod_status st;
+	player_status(p, &st);
+	CHECK(st.state == AUDIOD_STOPPED && st.out_rate == 44100);
+	CHECK(find_event(&ev, AUDIOD_EVT_ERROR, 0) < 0 && find_event(&ev, AUDIOD_EVT_END, 0) >= 0);
+	/* Of the second at most the ring's 400 ms are lost. */
+	int16_t *out;
+	size_t n = fakeout_take(&fo, &out) / 2;
+	CHECK(n >= 44100 * 6 / 10 && n < 44100 * 75 / 100);
+	free(out);
+	player_destroy(p);
+	wireless = 0;
+	fakeout_free(&fo);
 }
 
 static void test_player_basic(void) {
@@ -1441,8 +1499,15 @@ static struct audiod_status status(struct bus *b) {
 }
 
 static bool connected, routed;
+static bool hold_service, service_held;
 
+/* The service asks for the call after each message it takes, before it handles it. */
 static bool active_call(void) {
+	while (__atomic_load_n(&hold_service, __ATOMIC_SEQ_CST)) {
+		__atomic_store_n(&service_held, true, __ATOMIC_SEQ_CST);
+		sleep_ms(1);
+	}
+	__atomic_store_n(&service_held, false, __ATOMIC_SEQ_CST);
 	return __atomic_load_n(&connected, __ATOMIC_SEQ_CST);
 }
 
@@ -1458,6 +1523,32 @@ static void voice_route(void *ctx, bool active) {
 	__atomic_store_n(&routed, active, __ATOMIC_SEQ_CST);
 }
 
+static bool mic_on;
+static unsigned int mic_starts;
+
+static int mic_start(void *ctx, unsigned int rate) {
+	(void)ctx;
+	CHECK(rate == 8000 && !__atomic_load_n(&mic_on, __ATOMIC_SEQ_CST));
+	__atomic_fetch_add(&mic_starts, 1, __ATOMIC_SEQ_CST);
+	__atomic_store_n(&mic_on, true, __ATOMIC_SEQ_CST);
+	return 0;
+}
+
+static int mic_read(void *ctx, int16_t *pcm, size_t cap, uint64_t *t_us, unsigned int timeout_ms) {
+	(void)ctx;
+	(void)timeout_ms;
+	sleep_ms(2);
+	memset(pcm, 0, cap * sizeof(*pcm));
+	*t_us = (uint64_t)now_ms() * 1000;
+	return (int)cap;
+}
+
+static int mic_stop(void *ctx) {
+	(void)ctx;
+	__atomic_store_n(&mic_on, false, __ATOMIC_SEQ_CST);
+	return 0;
+}
+
 static void start_service(struct fakeout *fo, const char *dir) {
 	struct audiod_config cfg = {0};
 
@@ -1465,6 +1556,9 @@ static void start_service(struct fakeout *fo, const char *dir) {
 	static struct player_out_ops ops;
 	ops = fakeout_ops;
 	ops.voice = voice_route;
+	ops.capture_start = mic_start;
+	ops.capture_read = mic_read;
+	ops.capture_stop = mic_stop;
 	cfg.call_active = active_call;
 	cfg.out = &ops;
 	cfg.out_ctx = fo;
@@ -1590,7 +1684,7 @@ static void test_service(void) {
 	static const uint16_t sized[] = {AUDIOD_REQ_PATH, AUDIOD_REQ_OPEN, AUDIOD_REQ_SEEK,
 	        AUDIOD_REQ_VOLUME, AUDIOD_REQ_EQ, AUDIOD_REQ_BEEP, AUDIOD_REQ_FOCUS,
 	        AUDIOD_REQ_OPTIONS, AUDIOD_REQ_TONE, AUDIOD_REQ_MIDI, AUDIOD_REQ_MIDI_LEVEL,
-	        AUDIOD_REQ_FEED, AUDIOD_REQ_CANCEL_NEXT, AUDIOD_REQ_SRT};
+	        AUDIOD_REQ_FEED, AUDIOD_REQ_CANCEL_NEXT, AUDIOD_REQ_SRT, AUDIOD_REQ_CAPTURE};
 	for (size_t i = 0; i < sizeof(sized) / sizeof(sized[0]); i++)
 		CHECK_INT(call(ui, sized[i], NULL, 0, NULL), -EINVAL);
 	memset(&m, 0, sizeof(m));
@@ -1717,6 +1811,57 @@ static void test_service(void) {
 	}
 }
 
+/* A client whose CAPTURE request times out frees its capture: the late request must not reach it,
+ * and the microphone must be off. */
+static void test_capture_timeout(void) {
+	struct fakeout fo;
+	char dir[512];
+
+	snprintf(dir, sizeof(dir), "%s/settings", work);
+	fakeout_init(&fo, 640, true);
+	start_service(&fo, dir);
+	struct bus *ui = bus_open(BUS_EP_UI, 0);
+	CHECK(ui != NULL);
+	int16_t pcm[AUDIOD_CAPTURE_BLOCK_MAX];
+	uint64_t t;
+
+	struct audiod_capture *c = audiod_capture_create(8000, 4);
+	struct audiod_msg m = {.u.capture.capture = (uintptr_t)c};
+	mic_starts = 0;
+	CHECK_INT(call(ui, AUDIOD_REQ_CAPTURE, &m, sizeof(m.u.capture), NULL), 0);
+	CHECK(audiod_capture_read(c, pcm, AUDIOD_CAPTURE_BLOCK_MAX, &t, WAIT_MS) > 0);
+	CHECK_INT(call(ui, AUDIOD_REQ_CAPTURE_STOP, NULL, 0, NULL), 0);
+	WAIT_UNTIL(!__atomic_load_n(&mic_on, __ATOMIC_SEQ_CST));
+	CHECK(mic_starts == 1);
+	audiod_capture_unref(c);
+
+	c = audiod_capture_create(8000, 4);
+	m.u.capture.capture = (uintptr_t)c;
+	__atomic_store_n(&hold_service, true, __ATOMIC_SEQ_CST);
+	CHECK(audiod_client_call(ui, AUDIOD_REQ_CAPTURE, &m, sizeof(m.u.capture), NULL, 50) < 0);
+	WAIT_UNTIL(__atomic_load_n(&service_held, __ATOMIC_SEQ_CST));
+	CHECK(audiod_capture_ended(c));
+	audiod_capture_unref(c);
+	__atomic_store_n(&hold_service, false, __ATOMIC_SEQ_CST);
+	status(ui); /* the late request was handled before this one */
+	CHECK(mic_starts == 1 && !__atomic_load_n(&mic_on, __ATOMIC_SEQ_CST));
+
+	/* The timeout after audiod took the capture: the client ends it. */
+	c = audiod_capture_create(8000, 4);
+	m.u.capture.capture = (uintptr_t)c;
+	CHECK_INT(call(ui, AUDIOD_REQ_CAPTURE, &m, sizeof(m.u.capture), NULL), 0);
+	WAIT_UNTIL(__atomic_load_n(&mic_on, __ATOMIC_SEQ_CST));
+	audiod_capture_end(c, -ETIMEDOUT);
+	audiod_capture_unref(c);
+	WAIT_UNTIL(!__atomic_load_n(&mic_on, __ATOMIC_SEQ_CST));
+	CHECK(!__atomic_load_n(&mic_on, __ATOMIC_SEQ_CST));
+	m.u.value = AUDIOD_BEEP_KEY;
+	CHECK_INT(call(ui, AUDIOD_REQ_BEEP, &m, sizeof(m.u.value), NULL), 0);
+	bus_close(ui);
+	audiod_stop();
+	fakeout_free(&fo);
+}
+
 /* The capture ring's clock: late reads leave no steps, lost blocks do. */
 static void test_capture(void) {
 	struct audiod_capture *c = audiod_capture_create(8000, 64);
@@ -1776,6 +1921,16 @@ static void test_mp4_seek(void) {
 		CHECK(mp4_seek_sample(&mr.r, &t, &c, i));
 		CHECK(c.chunk == i && c.off == i + 10);
 	}
+	/* Two billion samples of a fixed size in one chunk: their offset takes no walk over them. */
+	memset(data, 0, 16);
+	data[3] = 1;
+	memset(data + 4, 0x7F, 4);
+	t = (struct mp4_track){.samples = 0x7F000000, .fixed_size = 300,
+	        .stsc = {.n = 1, .esize = 12}, .stco = {.n = 1, .esize = 4, .off = 384}};
+	clock_t begin = clock();
+	CHECK(mp4_seek_sample(&mr.r, &t, &c, 0x7E000000));
+	CHECK(c.off == 10 + 300 * (uint64_t)0x7E000000);
+	CHECK(clock() - begin < CLOCKS_PER_SEC / 2);
 }
 
 int main(int argc, char **argv) {
@@ -1802,6 +1957,7 @@ int main(int argc, char **argv) {
 	dec_register_arm();
 	test_pcm_feed(1);
 	test_pcm_feed(2);
+	test_feed_rate();
 	test_player_basic();
 	test_player_gapless();
 	test_player_events();
@@ -1809,5 +1965,6 @@ int main(int argc, char **argv) {
 	test_player_no_synth();
 	test_player_realtime();
 	test_service();
+	test_capture_timeout();
 	return check_result("test_audiod");
 }

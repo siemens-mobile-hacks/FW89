@@ -17,6 +17,7 @@ struct flac {
 	uint32_t rate;
 	uint8_t ch;
 	uint32_t bitrate;
+	bool error; /* a read failed; dr_flac takes it for the end */
 };
 
 static size_t cb_read(void *user, void *buf, size_t n) {
@@ -27,8 +28,10 @@ static size_t cb_read(void *user, void *buf, size_t n) {
 	if (n > s->size - s->pos)
 		n = (size_t)(s->size - s->pos);
 	ssize_t r = dec_pread_some(s->rd, buf, n, s->start + s->pos);
-	if (r <= 0)
+	if (r <= 0) {
+		s->error = r < 0;
 		return 0;
+	}
 	s->pos += (uint64_t)r;
 	return (size_t)r;
 }
@@ -77,7 +80,7 @@ static int flac_open(void *state, const struct dec_reader *rd, const struct dec_
 		return DEC_ERR_UNSUPPORTED;
 	s->f = drflac_open(cb_read, cb_seek, cb_tell, s, NULL);
 	if (!s->f)
-		return DEC_ERR_CORRUPT;
+		return s->error ? DEC_ERR_IO : DEC_ERR_CORRUPT;
 	if (s->f->channels < 1 || s->f->channels > 2 || s->f->sampleRate == 0 ||
 	        s->f->maxBlockSizeInPCMFrames > FLAC_MAX_BLOCK) {
 		drflac_close(s->f);
@@ -107,7 +110,10 @@ static void flac_info(void *state, struct dec_info *out) {
 static long flac_decode(void *state, int16_t *pcm, size_t max) {
 	struct flac *s = state;
 
-	return (long)drflac_read_pcm_frames_s16(s->f, max, pcm);
+	if (s->error)
+		return DEC_ERR_IO;
+	long n = (long)drflac_read_pcm_frames_s16(s->f, max, pcm);
+	return n == 0 && s->error ? DEC_ERR_IO : n;
 }
 
 static long flac_seek(void *state, uint32_t ms) {
@@ -116,8 +122,9 @@ static long flac_seek(void *state, uint32_t ms) {
 
 	if (frame > s->frames)
 		frame = s->frames;
+	s->error = false;
 	if (!drflac_seek_to_pcm_frame(s->f, frame))
-		return DEC_ERR_CORRUPT;
+		return s->error ? DEC_ERR_IO : DEC_ERR_CORRUPT;
 	return (long)(frame * 1000 / s->rate);
 }
 

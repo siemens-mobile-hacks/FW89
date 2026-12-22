@@ -87,10 +87,6 @@ size_t audiod_resampler_max_out(const struct audiod_resampler *r, size_t n) {
 	return (size_t)(((uint64_t)n * r->out_rate + r->in_rate - 1) / r->in_rate) + 2;
 }
 
-unsigned int audiod_resampler_latency(const struct audiod_resampler *r) {
-	return r->st ? (unsigned int)speex_resampler_get_output_latency(r->st) : 0;
-}
-
 static void upmix(const int16_t *mono, size_t n, int16_t *out) {
 	/* Backwards, so mono may be the first half of out. */
 	for (size_t i = n; i-- > 0;) {

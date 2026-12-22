@@ -74,6 +74,7 @@ struct play_info {
 /* A change in the ring at frame `at`: a new track, or the same one after a seek. */
 struct mark {
 	uint64_t at;
+	uint64_t jq; /* the job queue's write position there */
 	uint32_t ms; /* position of the frame at `at` */
 	struct play_info pi;
 	bool announce; /* publish TRACK (and END of the previous) when the output gets there */
@@ -437,6 +438,7 @@ static void add_mark(struct player *p, const struct mark *m) {
 	}
 	p->marks[p->n_marks++] = *m;
 	p->marks[p->n_marks - 1].at = p->wr;
+	p->marks[p->n_marks - 1].jq = p->jq_wr;
 }
 
 /* Applies the marks the read position has reached. */
@@ -825,6 +827,30 @@ static void *decode_main(void *arg) {
 
 /* --- Output thread --------------------------------------------------------------------------- */
 
+/* Sets the current track up for the ARM path at the rate the output takes now. Lock held, the
+ * decoder idle. */
+static int arm_path(struct player *p, struct track *t) {
+	if (t->direct)
+		dec_set_direct(t->dec, NULL, NULL);
+	t->direct = false;
+	audiod_resampler_free(&t->rs);
+	t->out_rate = output_rate(p, t->info.sample_rate);
+	unsigned int channels = p->cfg.out->mono && t->info.channels == 2 ? 1 : t->info.channels;
+
+	p->pi.out_rate = t->out_rate;
+	p->pi.direct = false;
+	return audiod_resampler_init(&t->rs, t->info.sample_rate, channels, t->out_rate);
+}
+
+/* The current track can't go on: an output error, and it pauses. */
+static void track_failed(struct player *p, int err) {
+	flush_ring(p);
+	emit_error(p, err, AUDIOD_AT_OUTPUT, p->pi.id, AUDIOD_ERROR_OUTPUT);
+	if (p->state == AUDIOD_PLAYING)
+		p->state = AUDIOD_PAUSED;
+	emit_state(p);
+}
+
 /*
  * The current track goes on through the ARM (resampling, EQ, beeps) from where the output is:
  * a seek to that position in the other mode (doc/mp3-dsp.md "Direct output"). After an error
@@ -842,26 +868,83 @@ static bool leave_direct(struct player *p, bool error) {
 	if (!t || !t->direct || t->id != p->pi.id)
 		return false;
 	uint32_t ms = position_ms(p);
+	int err = arm_path(p, t);
 
-	dec_set_direct(t->dec, NULL, NULL);
-	t->direct = false;
-	audiod_resampler_free(&t->rs);
-	t->out_rate = output_rate(p, t->info.sample_rate);
-	unsigned int channels = p->cfg.out->mono && t->info.channels == 2 ? 1 : t->info.channels;
-	int err = audiod_resampler_init(&t->rs, t->info.sample_rate, channels, t->out_rate);
-
-	p->pi.out_rate = t->out_rate;
-	p->pi.direct = false;
-	if (!err)
+	/* At its end the track stays stopped there; the next play seeks to its start. */
+	if (!err && !p->at_end)
 		err = seek_locked(p, ms);
 	printf("audiod: direct output off at %lu ms: %d\n", (unsigned long)ms, err);
-	if (err) {
-		flush_ring(p);
-		emit_error(p, err, AUDIOD_AT_OUTPUT, p->pi.id, AUDIOD_ERROR_OUTPUT);
-		if (p->state == AUDIOD_PLAYING)
-			p->state = AUDIOD_PAUSED;
-		emit_state(p);
+	if (err)
+		track_failed(p, err);
+	return true;
+}
+
+/* The output takes another rate than the current track was set up for: a Bluetooth sink connected
+ * or went away since the track was opened. */
+static bool rate_changed(struct player *p) {
+	unsigned int rate = required_rate(p);
+
+	if (!rate)
+		rate = p->pi.direct ? p->pi.out_rate : audiod_out_rate(p->pi.sample_rate);
+	return rate != p->pi.out_rate;
+}
+
+static struct track *detach_next(struct player *p);
+
+/*
+ * Before the output starts: the current track goes on at the rate the output takes now, by a seek
+ * to its position. A stream that can't seek loses what the ring held. A next track that the
+ * decoder is in already starts over; it gets its own rate when it plays. Returns false when
+ * nothing could be done. Lock held, may drop it.
+ */
+static bool match_rate(struct player *p) {
+	wait_not_busy(p);
+	struct track *t = p->cur, *next;
+
+	if (!t || p->state != AUDIOD_PLAYING)
+		return true; /* stopped meanwhile */
+	if (t->id != p->pi.id) {
+		next = detach_next(p);
+		if (!next)
+			return false;
+		t = p->cur;
+		p->next = next;
+		p->dec_busy = true;
+		pthread_mutex_unlock(&p->mu);
+		bool again = next->info.seekable && dec_seek(next->dec, 0) >= 0;
+
+		if (again)
+			audiod_resampler_reset(&next->rs);
+		else
+			track_close(p, next); /* the client opens it at the end */
+		pthread_mutex_lock(&p->mu);
+		if (!again) {
+			p->next = NULL;
+			next->used = false;
+		}
+		p->dec_busy = false;
+		pthread_cond_broadcast(&p->busy_cv);
 	}
+	uint32_t ms = position_ms(p);
+	bool seekable = t->info.seekable;
+
+	if (!seekable)
+		ms += (uint32_t)((p->wr - p->rd) * 1000 / p->pi.out_rate);
+	int err = arm_path(p, t);
+
+	if (!err && seekable) {
+		err = seek_locked(p, ms);
+	} else if (!err) {
+		struct mark m = {.pi = p->pi, .ms = ms};
+
+		flush_ring(p);
+		add_mark(p, &m);
+		pass_marks(p);
+	}
+	printf("audiod: output rate %u from %lu ms: %d\n", (unsigned int)p->pi.out_rate,
+	        (unsigned long)ms, err);
+	if (err)
+		track_failed(p, err);
 	return true;
 }
 
@@ -1150,8 +1233,14 @@ static void *output_main(void *arg) {
 	while (!p->quit) {
 		/* The output thread alone owns DSP start/stop, including a call arriving while
 		 * a media operation has dropped the lock. Recheck after each transition. */
-		if (p->cap_on && (p->cap_wanted != p->cap_on || p->voice_wanted || p->quit)) {
+		if (p->cap_on && (p->cap_wanted != p->cap_on || p->voice_wanted || p->quit ||
+		                         audiod_capture_ended(p->cap_on))) {
 			capture_end(p, p->voice_wanted ? -EINTR : 0);
+			continue;
+		}
+		if (p->cap_wanted && !p->cap_on && audiod_capture_ended(p->cap_wanted)) {
+			audiod_capture_unref(p->cap_wanted);
+			p->cap_wanted = NULL;
 			continue;
 		}
 		if (p->cap_wanted && !p->cap_on && !voice && !p->voice_wanted) {
@@ -1260,8 +1349,9 @@ static void *output_main(void *arg) {
 			continue;
 		}
 		if (p->beep_req >= 0) {
-			unsigned int rate = p->running ? p->run_rate : p->pi.out_rate ? p->pi.out_rate :
-			        p->cfg.out->fixed_rate ? p->cfg.out->fixed_rate : 48000;
+			unsigned int need = required_rate(p);
+			unsigned int rate = p->running ? p->run_rate : need ? need :
+			        p->pi.out_rate ? p->pi.out_rate : 48000;
 
 			if (p->beep_req & BEEP_REQ_TONE)
 				audiod_tone_start(&p->beep, (uint32_t)p->beep_req & ~BEEP_REQ_TONE, rate);
@@ -1315,6 +1405,9 @@ static void *output_main(void *arg) {
 			out_stop(p);
 			continue;
 		}
+		if (play && (!p->running || p->run_rate != rate || p->run_output != p->output) &&
+		        rate_changed(p) && match_rate(p))
+			continue;
 		if (play && !p->running && !p->eos) {
 			unsigned prefill = PREFILL_MS;
 			/* The wireless encoder runs below the decoder. Let decoding
@@ -1834,6 +1927,7 @@ static struct track *detach_next(struct player *p) {
 			p->previous = NULL;
 			acache_set_active(p->cache, p->cur->slot);
 			p->wr = m->at;
+			p->jq_wr = p->jq_put = m->jq;
 			p->n_marks = i;
 			p->eos_at = p->wr;
 			p->dec_done = p->eos = true;

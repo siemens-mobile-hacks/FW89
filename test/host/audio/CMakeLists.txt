@@ -46,19 +46,21 @@ endfunction()
 fw89_audio_tool(pcmdec pcmdec.c flacmodel.c mp3model.c aacmodel.c)
 target_compile_definitions(pcmdec PRIVATE PCMDEC_FLAC_MODEL=1 PCMDEC_MP3_MODEL=1
 	PCMDEC_AAC_MODEL=1)
-fw89_audio_tool(decfuzz decfuzz.c)
+fw89_audio_tool(decfuzz decfuzz.c aacmodel.c flacmodel.c mp3model.c)
 fw89_audio_tool(regtest regtest.c)
+fw89_audio_tool(decioerr decioerr.c aacmodel.c flacmodel.c mp3model.c)
 
 # audiod: unit tests of the pipeline, read-ahead and player, and the host pipeline that renders
 # the reference outputs for the emulator tests (test/emu/audiod_test.py).
-foreach(t test_audiod audiod_render)
+foreach(t test_audiod audiod_render audiod_seq)
 	fw89_audio_tool(${t} ${t}.c fakeout.c)
 	target_link_libraries(${t} PRIVATE fw89_audiod)
 	target_link_options(${t} PRIVATE -Wl,--wrap=fsync) # fakeout.c
 	target_include_directories(${t} PRIVATE "${FW89_ROOT}/services/audiod/src")
 endforeach()
 target_include_directories(test_audiod PRIVATE "${FW89_ROOT}/services/audiod/decoder/src")
-target_sources(audiod_render PRIVATE fakedirect.c mp3model.c)
+target_sources(audiod_render PRIVATE fakedirect.c flacmodel.c mp3model.c)
+target_sources(audiod_seq PRIVATE fakedirect.c aacmodel.c flacmodel.c mp3model.c)
 
 # Fixture encoder and reference decoder for AMR (system libraries, host only).
 find_package(PkgConfig)
@@ -69,6 +71,7 @@ set(FW89_AUDIO_ENV
 	"PCMDEC=$<TARGET_FILE:pcmdec>"
 	"DECFUZZ=$<TARGET_FILE:decfuzz>"
 	"REGTEST=$<TARGET_FILE:regtest>"
+	"DECIOERR=$<TARGET_FILE:decioerr>"
 	"FW89_AUDIO_WORK=${CMAKE_BINARY_DIR}/audio-work"
 	"FW89_ROOT=${FW89_ROOT}"
 	"ASAN_OPTIONS=detect_leaks=1:exitcode=99"
@@ -97,7 +100,8 @@ if(FW89_ARM_GCC AND FW89_QEMU_ARM)
 		"${CMAKE_BINARY_DIR}/audio-arm/test_silk.elf")
 endif()
 
-list(APPEND FW89_AUDIO_ENV "AUDIOD_RENDER=$<TARGET_FILE:audiod_render>")
+list(APPEND FW89_AUDIO_ENV "AUDIOD_RENDER=$<TARGET_FILE:audiod_render>"
+	"AUDIOD_SEQ=$<TARGET_FILE:audiod_seq>")
 
 add_test(NAME audio.decoders
 	COMMAND "${FW89_PYTHON}" -B -m unittest -v test_decoders
@@ -108,6 +112,11 @@ add_test(NAME audiod.render
 	COMMAND "${FW89_PYTHON}" -B -m unittest -v test_audiod_render
 	WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
 set_tests_properties(audiod.render PROPERTIES ENVIRONMENT "${FW89_AUDIO_ENV}" TIMEOUT 600)
+
+add_test(NAME audiod.seq
+	COMMAND "${FW89_PYTHON}" -B -m unittest -v test_audiod_seq
+	WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
+set_tests_properties(audiod.seq PROPERTIES ENVIRONMENT "${FW89_AUDIO_ENV}" TIMEOUT 600)
 
 add_test(NAME audiod.unit COMMAND test_audiod "${CMAKE_BINARY_DIR}/audiod-work")
 set_tests_properties(audiod.unit PROPERTIES ENVIRONMENT "${FW89_AUDIO_ENV}" TIMEOUT 300)

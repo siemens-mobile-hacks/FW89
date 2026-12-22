@@ -882,9 +882,8 @@ the default would link newlib's libm, whose header the userland can't see.
   same `-nostdinc` headers); they use no C++ runtime and the image still links as C.
   `services/audiod/` is picked up by the services glob and links the codec targets by name
   (`services/audiod/decoder/CMakeLists.txt` adds `third_party/codecs/` itself when nothing has,
-  as in the host tests). Until audiod calls them, only debug images link the decoders (through
-  `-Wl,--undefined=dec_register_arm`), so their link against NuttX is checked on every build;
-  they add about 470 KB to the image ([audiod-decoders.md](audiod-decoders.md#in-the-firmware-build)).
+  as in the host tests). audiod's player registers the decoders, so every image that runs audiod
+  links them; they add about 470 KB to the image ([audiod-decoders.md](audiod-decoders.md#in-the-firmware-build)).
 
 ### Offline
 

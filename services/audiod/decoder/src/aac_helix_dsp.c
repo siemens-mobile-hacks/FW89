@@ -191,7 +191,7 @@ static int dequantize(void *ctx, const AACDspElement *el) {
 	struct aac_dsp *d = ctx;
 	uint16_t *p = d->job + AAC_JOB_HEADER, *end = d->job + AAC_JOB_MAX_WORDS;
 
-	if (el->downmix || (unsigned)el->nChans != d->channels || getenv("AACDBG_COEF"))
+	if (el->downmix || (unsigned)el->nChans != d->channels)
 		return 0;
 	memset(d->job, 0, AAC_JOB_HEADER * sizeof(*d->job));
 	d->job[AAC_JOB_FLAGS] = AAC_JOB_DEQUANT | (el->nChans == 2 ? AAC_JOB_STEREO : 0);

@@ -28,6 +28,9 @@
 #define AAC_AU_PAD       16 /* zeros after the access unit, for the bit reader */
 #define AAC_IN_BUF       8192
 #define AAC_SYNC         (64u * 1024)
+/* The longest edit list start that is decoded from the first access unit: an encoder's priming is
+ * two or three. A later start (a file cut without encoding it again) is sought. */
+#define AAC_START_AUS    16
 #define AAC_OUT          4096 /* 2048 frames of stereo (SBR doubles 1024) */
 #define AAC_ADIF_BLOCK   2048 /* a raw data block of two channels is at most 1536 bytes */
 #define AAC_ADIF_FORWARD 96   /* about 2 s of decoding forward, exact; further on a resync */
@@ -81,7 +84,7 @@ struct aac {
 	uint32_t spf;    /* output frames per access unit */
 	uint32_t duration_ms;
 	uint32_t bitrate;
-	uint32_t start_skip;
+	uint64_t start_skip;
 	uint64_t total;
 	uint64_t aus; /* access units in the stream (estimate for ADTS) */
 	struct dec_pcm pcm;
@@ -158,7 +161,7 @@ static long read_au(struct aac *s) {
 		uint64_t off;
 		uint32_t size;
 		if (!mp4_next(s->rd, &s->trk, &s->cur, &off, &size))
-			return 0;
+			return mp4_read_failed(&s->trk) ? DEC_ERR_IO : 0;
 		if (size > AAC_MAX_AU)
 			return DEC_ERR_CORRUPT;
 		if (!dec_pread(s->rd, s->au_buf, size, off))
@@ -168,7 +171,7 @@ static long read_au(struct aac *s) {
 		s->blocks_left = 1;
 	} else if (s->adif) {
 		if (s->adif_end)
-			return 0;
+			return s->in.error ? DEC_ERR_IO : 0;
 		uint64_t at = din_tell(&s->in);
 		long r = adif_fill(s);
 		if (r <= 0)
@@ -469,6 +472,26 @@ static int aac_open(void *state, const struct dec_reader *rd, const struct dec_p
 	return adts_open(state, rd, p);
 }
 
+/* Access units decoded before a seek's target. One for the overlap; with SBR, PV's envelopes take
+ * about eight after a reset to reach their level (before that the SBR band is up to 16 dB low). */
+static uint32_t preroll(const struct aac *s) {
+	return s->spf == 2048 ? 8 : 1;
+}
+
+/* The edit list's start in output frames, frames being the track's; false when it is past them. */
+static bool edit_start(const struct aac *s, uint64_t frames, uint64_t *start) {
+	uint64_t at = s->trk.edit_start > 0 ? (uint64_t)s->trk.edit_start : 0;
+	uint64_t seconds = at / s->trk.timescale;
+
+	*start = 0;
+	if (!at)
+		return true;
+	if (seconds > frames / s->rate)
+		return false;
+	*start = seconds * s->rate + at % s->trk.timescale * s->rate / s->trk.timescale;
+	return *start < frames;
+}
+
 static int m4a_open(void *state, const struct dec_reader *rd, const struct dec_probe *p) {
 	struct aac *s = state;
 	int r;
@@ -502,8 +525,11 @@ static int m4a_open(void *state, const struct dec_reader *rd, const struct dec_p
 	s->aus = s->trk.samples;
 	/* Edit list: priming at the start, padding at the end (in output samples). */
 	uint64_t frames = s->aus * s->spf;
-	if (s->trk.edit_start > 0)
-		s->start_skip = (uint32_t)((uint64_t)s->trk.edit_start * s->rate / s->trk.timescale);
+	if (!edit_start(s, frames, &s->start_skip)) {
+		free(s->mem);
+		s->mem = NULL;
+		return DEC_ERR_CORRUPT;
+	}
 	if (s->trk.edit_duration && s->trk.movie_timescale) {
 		s->total = s->trk.edit_duration * s->rate / s->trk.movie_timescale;
 		if (s->total + s->start_skip > frames)
@@ -515,7 +541,15 @@ static int m4a_open(void *state, const struct dec_reader *rd, const struct dec_p
 	s->duration_ms = (uint32_t)(len * 1000 / s->rate);
 	if (s->duration_ms)
 		s->bitrate = (uint32_t)(p->size * 8000 / s->duration_ms);
-	s->pcm.skip = s->start_skip;
+	if (s->start_skip / s->spf > AAC_START_AUS) {
+		s->au = s->start_skip / s->spf - preroll(s);
+		if (!mp4_seek_sample(rd, &s->trk, &s->cur, (uint32_t)s->au)) {
+			free(s->mem);
+			s->mem = NULL;
+			return mp4_read_failed(&s->trk) ? DEC_ERR_IO : DEC_ERR_CORRUPT;
+		}
+	}
+	s->pcm.skip = (uint32_t)(s->start_skip - s->au * s->spf);
 	s->pcm.total = s->total;
 	return DEC_OK;
 }
@@ -608,7 +642,7 @@ static void adts_seek_au(struct aac *s, uint64_t target) {
 		din_skip(&s->in, f.frame_len);
 		at_au++;
 	}
-	if (at_au < target && s->aus) {
+	if (at_au < target && s->aus && !s->in.error) {
 		/* Estimated from the AU size the scan saw, or else from the stream's start. */
 		uint64_t here = din_tell(&s->in), off;
 		if (at_au > scan_au)
@@ -616,7 +650,7 @@ static void adts_seek_au(struct aac *s, uint64_t target) {
 		else
 			off = s->first + (s->end - s->first) * target / s->aus;
 		din_seek(&s->in, off < s->end ? off : s->end);
-		if (!adts_sync(s, &f, false))
+		if (!adts_sync(s, &f, false) && !s->in.error)
 			din_seek(&s->in, s->end);
 		at_au = target;
 	}
@@ -627,24 +661,23 @@ static long aac_seek(void *state, uint32_t ms) {
 	struct aac *s = state;
 	uint64_t sample = (uint64_t)ms * s->rate / 1000 + s->start_skip;
 	uint64_t target = sample / s->spf;
-	/* One AU for the overlap; with SBR, PV's envelopes take about eight AUs after a reset to
-	 * reach their level (before that the SBR band is up to 16 dB low). */
-	uint32_t preroll = s->spf == 2048 ? 8 : 1;
 
 	if (s->aus && target >= s->aus) {
 		target = s->aus - 1;
 		sample = target * s->spf;
 	}
-	uint64_t from = target > preroll ? target - preroll : 0;
+	uint64_t from = target > preroll(s) ? target - preroll(s) : 0;
 	if (s->mp4) {
 		if (!mp4_seek_sample(s->rd, &s->trk, &s->cur, (uint32_t)from))
-			return DEC_ERR_CORRUPT;
+			return mp4_read_failed(&s->trk) ? DEC_ERR_IO : DEC_ERR_CORRUPT;
 		s->au = from;
 	} else if (s->adif) {
 		adif_seek_au(s, from);
 	} else {
 		adts_seek_au(s, from);
 	}
+	if (s->in.error)
+		return DEC_ERR_IO;
 	s->adif_end = false;
 	/* A fresh decoder rather than PVMP4AudioDecoderResetBuffer, which leaves SBR state behind:
 	 * the output after a seek then does not depend on what was played before. */

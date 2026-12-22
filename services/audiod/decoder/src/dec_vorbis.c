@@ -18,6 +18,7 @@ struct vorbis {
 	uint8_t ch;
 	bool seekable;
 	bool ended;
+	bool error; /* a read failed; Tremor takes it for the end */
 	uint64_t frames;
 	uint32_t bitrate;
 };
@@ -32,8 +33,10 @@ static size_t cb_read(void *ptr, size_t size, size_t nmemb, void *user) {
 	if (n > s->size - s->pos)
 		n = (size_t)(s->size - s->pos);
 	ssize_t r = dec_pread_some(s->rd, ptr, n, s->start + s->pos);
-	if (r < 0)
+	if (r < 0) {
+		s->error = true;
 		return 0;
+	}
 	s->pos += (uint64_t)r;
 	return (size_t)r / size;
 }
@@ -84,11 +87,11 @@ static int vorbis_open(void *state, const struct dec_reader *rd, const struct de
 		case OV_EREAD:
 			return DEC_ERR_IO;
 		case OV_ENOTVORBIS:
-			return DEC_ERR_FORMAT;
+			return s->error ? DEC_ERR_IO : DEC_ERR_FORMAT;
 		case OV_EVERSION:
 			return DEC_ERR_UNSUPPORTED;
 		default:
-			return DEC_ERR_CORRUPT;
+			return s->error ? DEC_ERR_IO : DEC_ERR_CORRUPT;
 	}
 	vi = ov_info(&s->vf, -1);
 	if (!vi || vi->channels < 1 || vi->channels > 2 || vi->rate <= 0) {
@@ -128,6 +131,8 @@ static long vorbis_decode(void *state, int16_t *pcm, size_t max) {
 	size_t done = 0;
 	unsigned holes = 0;
 
+	if (s->error)
+		return DEC_ERR_IO;
 	while (done < max && !s->ended) {
 		size_t bytes = (max - done) * s->ch * sizeof(int16_t);
 		int link;
@@ -136,6 +141,8 @@ static long vorbis_decode(void *state, int16_t *pcm, size_t max) {
 		if (r == OV_HOLE && ++holes < 64)
 			continue;
 		if (r <= 0) {
+			if (s->error)
+				return done ? (long)done : DEC_ERR_IO;
 			/* The end, or damage Tremor cannot get past. */
 			if (r < 0 && done == 0)
 				return r == OV_EREAD ? DEC_ERR_IO : DEC_ERR_CORRUPT;
@@ -156,12 +163,13 @@ static long vorbis_seek(void *state, uint32_t ms) {
 	struct vorbis *s = state;
 	uint64_t frame = (uint64_t)ms * s->rate / 1000;
 
+	s->error = false;
 	if (frame >= s->frames) {
 		s->ended = true;
 		return (long)(s->frames * 1000 / s->rate);
 	}
 	if (ov_pcm_seek(&s->vf, (ogg_int64_t)frame) != 0)
-		return DEC_ERR_CORRUPT;
+		return s->error ? DEC_ERR_IO : DEC_ERR_CORRUPT;
 	s->ended = false;
 	return (long)(frame * 1000 / s->rate);
 }

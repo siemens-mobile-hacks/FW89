@@ -282,12 +282,20 @@ static const uint8_t *entry(const struct dec_reader *rd, struct mp4_table *tb, u
 		uint32_t k = sizeof(tb->buf) / tb->esize;
 		if (k > tb->n - i)
 			k = tb->n - i;
-		if (!dec_pread(rd, tb->buf, (size_t)k * tb->esize, tb->off + (uint64_t)i * tb->esize))
+		size_t n = (size_t)k * tb->esize;
+		tb->count = 0;
+		ssize_t got = dec_pread_some(rd, tb->buf, n, tb->off + (uint64_t)i * tb->esize);
+		tb->error = got < 0;
+		if (got != (ssize_t)n)
 			return NULL;
 		tb->first = i;
 		tb->count = k;
 	}
 	return tb->buf + (size_t)(i - tb->first) * tb->esize;
+}
+
+bool mp4_read_failed(const struct mp4_track *t) {
+	return t->stsc.error || t->stsz.error || t->stco.error;
 }
 
 static bool chunk_offset(
@@ -366,7 +374,9 @@ bool mp4_seek_sample(
 	}
 	if (!chunk_offset(rd, t, c->chunk, &c->off))
 		return false;
-	for (uint32_t s = sample - c->in_chunk; s < sample; s++) {
+	if (t->fixed_size)
+		c->off += (uint64_t)c->in_chunk * t->fixed_size;
+	for (uint32_t s = sample - c->in_chunk; !t->fixed_size && s < sample; s++) {
 		uint32_t size;
 		if (!sample_size(rd, t, s, &size))
 			return false;
@@ -394,25 +404,4 @@ bool mp4_next(const struct dec_reader *rd, struct mp4_track *t, struct mp4_curso
 			return false;
 	}
 	return true;
-}
-
-bool mp4_sample_at(const struct dec_reader *rd, struct mp4_track *t, uint64_t when,
-        uint32_t *sample, uint64_t *start) {
-	uint64_t time = 0, acc = 0;
-
-	for (uint32_t i = 0; i < t->stts.n; i++) {
-		const uint8_t *e = entry(rd, &t->stts, i);
-		if (!e)
-			return false;
-		uint32_t count = dec_be32(e), delta = dec_be32(e + 4);
-		if (delta && when < time + (uint64_t)count * delta) {
-			uint64_t k = (when - time) / delta;
-			*sample = (uint32_t)(acc + k);
-			*start = time + k * delta;
-			return *sample < t->samples;
-		}
-		time += (uint64_t)count * delta;
-		acc += count;
-	}
-	return false;
 }

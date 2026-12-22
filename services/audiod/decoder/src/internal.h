@@ -54,7 +54,8 @@ void din_init(struct dec_in *in, const struct dec_reader *rd, uint8_t *buf, uint
 static inline uint64_t din_tell(const struct dec_in *in) {
 	return in->base + in->pos;
 }
-/* Moves to an absolute offset, keeping buffered bytes when they cover it. */
+/* Moves to an absolute offset, keeping buffered bytes when they cover it. Reading starts again
+ * after an error; until then it stays set. */
 void din_seek(struct dec_in *in, uint64_t off);
 /* Makes up to n (<= cap) bytes at the current position available at din_ptr(); returns how
  * many are (fewer only at the end of the range or on error). */

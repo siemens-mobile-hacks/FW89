@@ -204,6 +204,8 @@ static long amr_seek(void *state, uint32_t ms) {
 		din_skip(&s->in, size);
 		frame++;
 	}
+	if (s->in.error)
+		return DEC_ERR_IO;
 	if (frame < from) /* past the end */
 		sample = (uint64_t)frame * s->frame_len;
 	s->frame = frame;
