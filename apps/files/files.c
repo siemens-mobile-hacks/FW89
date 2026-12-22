@@ -292,10 +292,9 @@ static void files_resume(fw89_app *app) {
 
 static void files_destroy(fw89_app *app) {
 	struct files *f = fw89_app_data(app);
-	if (f->op.op) {
-		fop_cancel(f->op.op);
-		fop_finish(f->op.op);
-	}
+	/* Not joined: removing a partial copy can take long, and this is the UI thread. */
+	if (f->op.op)
+		fop_drop(f->op.op);
 	free(f);
 }
 

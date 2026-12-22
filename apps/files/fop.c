@@ -32,6 +32,9 @@ struct fop {
 	struct fop_scan scan;
 	char src[FOP_PATH_MAX], dst[FOP_PATH_MAX];
 	uint8_t *buf;
+	char *log; /* what a move copied, in order (log_add) */
+	size_t log_len, log_cap;
+	atomic_int refs; /* the thread and the app; the last to let go frees */
 };
 
 /* --- Paths ---------------------------------------------------------------------------------- */
@@ -260,6 +263,90 @@ static void test_pause(fop *op) {
 }
 #endif
 
+/* --- What a move to another drive may delete ------------------------------------------------ */
+
+/*
+ * Only what was copied, as it was when it was copied: a file that came or changed meanwhile (a
+ * received file, a recording) has no copy. The log is the copy's walk: LOG_DIR name, LOG_FILE
+ * struct copied name, and LOG_UP at a folder's end; names end in NUL, the top one's is empty.
+ */
+enum { LOG_DIR = 'D', LOG_FILE = 'F', LOG_UP = 'U' };
+
+struct copied {
+	off_t size;
+	struct timespec mtime;
+};
+
+static int log_add(fop *op, char kind, const struct stat *st, const char *name) {
+	if (op->kind != FOP_MOVE)
+		return 0;
+	size_t n = 1 + (kind == LOG_FILE ? sizeof(struct copied) : 0) +
+	           (kind == LOG_UP ? 0 : strlen(name) + 1);
+	if (op->log_len + n > op->log_cap) {
+		size_t cap = op->log_cap ? op->log_cap * 2 : 1024;
+		char *log = realloc(op->log, cap); /* n is at most a name and 32 bytes */
+		if (!log)
+			return -ENOMEM;
+		op->log = log;
+		op->log_cap = cap;
+	}
+	char *p = op->log + op->log_len;
+	*p++ = kind;
+	if (kind == LOG_FILE) {
+		struct copied c = {.size = st->st_size, .mtime = st->st_mtim};
+		memcpy(p, &c, sizeof(c));
+		p += sizeof(c);
+	}
+	if (kind != LOG_UP)
+		strcpy(p, name);
+	op->log_len += n;
+	return 0;
+}
+
+/* Deletes the logged source. 0, the first error, or -ENOTEMPTY when something was left. */
+static int remove_copied(fop *op) {
+	char path[FOP_PATH_MAX];
+	size_t n = strlen(op->src);
+	bool left = false;
+	strcpy(path, op->src);
+	for (const char *p = op->log, *end = p + op->log_len; p < end;) {
+		if (atomic_load(&op->cancel))
+			return -ECANCELED;
+		char kind = *p++;
+		struct copied c;
+		if (kind == LOG_FILE) {
+			memcpy(&c, p, sizeof(c));
+			p += sizeof(c);
+		}
+		if (kind != LOG_UP) {
+			if (*p)
+				push(path, &n, p); /* it fitted during the copy */
+			p += strlen(p) + 1;
+		}
+		if (kind == LOG_DIR)
+			continue;
+		if (kind == LOG_FILE) {
+			struct stat st;
+			if (stat(path, &st) != 0) {
+				if (errno != ENOENT)
+					return -errno;
+			} else if (st.st_size != c.size || st.st_mtim.tv_sec != c.mtime.tv_sec ||
+			           st.st_mtim.tv_nsec != c.mtime.tv_nsec) {
+				left = true;
+			} else if (unlink(path) != 0) {
+				return -errno;
+			}
+		} else if (rmdir(path) != 0 && errno != ENOENT) {
+			if (errno != ENOTEMPTY && errno != EEXIST)
+				return -errno;
+			left = true;
+		}
+		n = (size_t)(strrchr(path, '/') - path);
+		path[n] = '\0';
+	}
+	return left ? -ENOTEMPTY : 0;
+}
+
 static int copy_file(fop *op, const char *from, const char *to, const struct stat *st) {
 	pthread_mutex_lock(&op->lock);
 	op->p.index++;
@@ -330,17 +417,22 @@ static int copy_file(fop *op, const char *from, const char *to, const struct sta
 
 static int copy_at(fop *op, char *from, size_t nf, char *to, size_t nt, unsigned depth) {
 	struct stat st;
+	const char *name = depth ? base_name(from) : "";
 	if (stat(from, &st) != 0)
 		return -errno;
-	if (!S_ISDIR(st.st_mode))
-		return copy_file(op, from, to, &st);
+	if (!S_ISDIR(st.st_mode)) {
+		int err = copy_file(op, from, to, &st);
+		return err ? err : log_add(op, LOG_FILE, &st, name);
+	}
 	if (depth > FOP_DEPTH_MAX)
 		return -ELOOP;
 	if (mkdir(to, 0755) != 0)
 		return -errno;
 	op->created = true;
 	unsigned count;
-	int err;
+	int err = log_add(op, LOG_DIR, NULL, name);
+	if (err)
+		return err;
 	char **v = names_of(from, &count, &err);
 	for (unsigned i = 0; i < count && !err; i++) {
 		size_t mf = nf, mt = nt;
@@ -354,7 +446,7 @@ static int copy_at(fop *op, char *from, size_t nf, char *to, size_t nt, unsigned
 		to[nt] = '\0';
 	}
 	free_names(v, count);
-	return err;
+	return err ? err : log_add(op, LOG_UP, NULL, NULL);
 }
 
 static int copy_or_move(fop *op) {
@@ -380,8 +472,17 @@ static int copy_or_move(fop *op) {
 	if (err && op->created)
 		fop_remove_tree(op->dst);
 	if (!err && op->kind == FOP_MOVE)
-		return remove_at(from, strlen(from), 0, op);
+		return remove_copied(op);
 	return err;
+}
+
+static void put(fop *op) {
+	if (atomic_fetch_sub(&op->refs, 1) != 1)
+		return;
+	pthread_mutex_destroy(&op->lock);
+	free(op->log);
+	free(op->buf);
+	free(op);
 }
 
 static void *run(void *arg) {
@@ -400,6 +501,7 @@ static void *run(void *arg) {
 	op->p.finished = true;
 	op->p.err = err;
 	pthread_mutex_unlock(&op->lock);
+	put(op);
 	return NULL;
 }
 
@@ -415,6 +517,7 @@ fop *fop_start(int kind, const char *src, const char *dst, const struct fop_scan
 		op->p.total = scan->bytes;
 	}
 	atomic_init(&op->cancel, false);
+	atomic_init(&op->refs, 2);
 	if (snprintf(op->src, sizeof(op->src), "%s", src) >= (int)sizeof(op->src) ||
 	        snprintf(op->dst, sizeof(op->dst), "%s", dst ? dst : "") >= (int)sizeof(op->dst)) {
 		free(op);
@@ -462,14 +565,18 @@ void fop_cancel(fop *op) {
 	atomic_store(&op->cancel, true);
 }
 
+void fop_drop(fop *op) {
+	fop_cancel(op);
+	pthread_detach(op->thread);
+	put(op);
+}
+
 int fop_finish_scan(fop *op, struct fop_scan *out) {
 	pthread_join(op->thread, NULL);
 	if (out)
 		*out = op->scan;
 	int err = op->p.err;
-	pthread_mutex_destroy(&op->lock);
-	free(op->buf);
-	free(op);
+	put(op);
 	return err;
 }
 

@@ -128,7 +128,14 @@ static void op_end(struct files *f, int err, bool stop_requested) {
 		/* Back from the picker to the folder. */
 		fw89_screen_pop(o.screen);
 	}
-	if (err && err != -ECANCELED) {
+	if (err == -ENOTEMPTY && o.kind == FOP_MOVE) {
+		struct fw89_dialog d = {.icon = FW89_ICON_WARNING,
+		        .tone = FW89_TONE_WARN,
+		        .title = fw89_trn("files.moved", o.files, buf, sizeof(buf)),
+		        .text = fw89_tr("files.move_left"),
+		        .left = fw89_tr("ui.ok")};
+		fw89_dialog_show(o.from, &d);
+	} else if (err && err != -ECANCELED) {
 		files_error(o.from,
 		        o.kind == FOP_COPY   ? "files.cant_copy"
 		        : o.kind == FOP_MOVE ? "files.cant_move"
