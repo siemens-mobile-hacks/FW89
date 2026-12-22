@@ -65,7 +65,7 @@ static struct {
 	uint8_t reports[16][3], current[3];
 	unsigned head, tail;
 } pad;
-enum { DEFAULT_BAUD = 921600, RESET_BAUD = 115200 };
+enum { DEFAULT_BAUD = 1625000, SAFE_BAUD = 921600, RESET_BAUD = 115200 };
 static unsigned benchmark_baud, active_baud, trial_baud;
 static uint32_t listen_until;
 
@@ -309,6 +309,7 @@ static bool searched, stop_search, continuous;
 bool bt_link_cancelled(void) {
 	pthread_mutex_lock(&lock);
 	bool cancel = snapshot.state == BT_STOPPING || snapshot.link == BT_DISCONNECTING ||
+	              (automatic && snapshot.state == BT_SCANNING) ||
 	              (probing && (snapshot.state != BT_READY || next_service.pending || page_waiting ||
 	                           !find_bond(request.remote, false)));
 	pthread_mutex_unlock(&lock);
@@ -317,7 +318,7 @@ bool bt_link_cancelled(void) {
 
 void bt_link_update(enum bt_link link, const char *ip) {
 	pthread_mutex_lock(&lock);
-	if (snapshot.link != BT_DISCONNECTING && snapshot.state != BT_STOPPING) {
+	if (snapshot.link != BT_DISCONNECTING && snapshot.state == BT_READY) {
 		if (link == BT_CONNECTED || ((request.incoming || request.mode == BT_PAIR_ONLY) && request.encrypted))
 			remember(link == BT_CONNECTED);
 		snapshot.link = link;
@@ -353,11 +354,21 @@ bool bluetooth_supported(void) {
 	       strcmp(board, "s75") == 0 || strcmp(board, "s68") == 0;
 }
 
+/* A speculative page is not evidence that a saved peer is nearby.
+ * Keep it private and let foreground requests take its slot. Lock held. */
+static bool background_page(void) {
+	return automatic && snapshot.link != BT_CONNECTED;
+}
+
 void bluetooth_status(struct bluetooth_status *out) {
 	pthread_mutex_lock(&lock);
 	if (!ssh_stopping)
 		snapshot.ssh = platform_ssh_running();
 	*out = snapshot;
+	if (background_page()) {
+		out->link = BT_DISCONNECTED;
+		out->peer[0] = 0;
+	}
 	unsigned capacity = sizeof(out->devices) / sizeof(out->devices[0]);
 	out->count = device_count < capacity ? device_count : capacity;
 	memcpy(out->devices, devices, out->count * sizeof(*devices));
@@ -1166,12 +1177,6 @@ static void reconnect(void) {
 			prepare_service(prefs[best].last, "", b);
 			memcpy(request.remote, b->remote, 6);
 			address(snapshot.peer, request.remote);
-			if (!device_count) {
-				memcpy(detected[0], request.remote, 6);
-				memcpy(devices[0].address, snapshot.peer, sizeof(snapshot.peer));
-				memcpy(devices[0].name, prefs[best].name, sizeof(devices[0].name));
-				device_count = 1;
-			}
 			request.incoming = request.unsolicited = false;
 			automatic = true;
 			snapshot.link_error = 0;
@@ -1201,6 +1206,11 @@ static int start_transport(unsigned trial) {
 		platform_bt_close();
 	}
 	int rc = open_transport(DEFAULT_BAUD, false);
+	if (rc && state() != BT_STOPPING) {
+		puts("bluetooth: retry after reset at 921600");
+		platform_bt_close();
+		rc = open_transport(SAFE_BAUD, false);
+	}
 	if (rc && state() != BT_STOPPING) {
 		puts("bluetooth: retry after reset at 115200");
 		platform_bt_close();
@@ -1372,7 +1382,8 @@ static void *worker(void *arg) {
 			pthread_mutex_lock(&lock);
 			unsigned retry = 0;
 			if (idle() && active_baud > RESET_BAUD) {
-				retry = active_baud > DEFAULT_BAUD ? DEFAULT_BAUD : RESET_BAUD;
+				retry = active_baud > DEFAULT_BAUD ? DEFAULT_BAUD :
+				        active_baud > SAFE_BAUD ? SAFE_BAUD : RESET_BAUD;
 				snapshot.state = BT_STARTING;
 				active_baud = 0;
 			}
@@ -1533,7 +1544,7 @@ int bluetooth_enable(bool on) {
 }
 
 int bluetooth_speed(unsigned baud) {
-	if (baud && baud != RESET_BAUD && (baud < DEFAULT_BAUD || baud > 3250000))
+	if (baud && baud != RESET_BAUD && (baud < SAFE_BAUD || baud > 3250000))
 		return -ERANGE;
 	pthread_mutex_lock(&lock);
 	int rc = 0;
@@ -1564,7 +1575,8 @@ static int begin_search(bool repeat) {
 	pthread_mutex_lock(&lock);
 	int err = 0;
 	if (snapshot.state != BT_READY ||
-	    (snapshot.link != BT_DISCONNECTED && snapshot.link != BT_LINK_ERROR))
+	    next_service.pending || (!background_page() && snapshot.link != BT_DISCONNECTED &&
+	                             snapshot.link != BT_LINK_ERROR))
 		err = -EBUSY;
 	else {
 		snapshot.link = BT_DISCONNECTED;
@@ -1615,10 +1627,14 @@ static const uint8_t *lookup_peer(const char *addr) {
 unsigned bluetooth_bonds(char *out, unsigned capacity) {
 	unsigned count = 0;
 	pthread_mutex_lock(&lock);
-	if ((snapshot.state == BT_READY || snapshot.state == BT_SCANNING) && out) {
-		for (unsigned i = 0; i < MAX_BONDS && count < capacity / 18; i++)
-			if (bonds[i].version == 1 && !memcmp(bonds[i].local, request.local, 6))
-				address(out + 18 * count++, bonds[i].remote);
+	if (snapshot.state == BT_READY || snapshot.state == BT_SCANNING) {
+		for (unsigned i = 0; i < MAX_BONDS && (!out || count < capacity / 18); i++) {
+			if (bonds[i].version != 1 || memcmp(bonds[i].local, request.local, 6))
+				continue;
+			if (out)
+				address(out + 18 * count, bonds[i].remote);
+			count++;
+		}
 	}
 	pthread_mutex_unlock(&lock);
 	return count;
@@ -1661,7 +1677,7 @@ static int connect_peer(const char *addr, const char *pin, unsigned mode, const 
 	int rc = 0;
 	bool scanning = snapshot.state == BT_SCANNING && !pin;
 	if ((!scanning && snapshot.state != BT_READY) || next_service.pending ||
-	    (!scanning && !idle() && (!replace || replace != session || request.mode == BT_PUSH)))
+	    (!scanning && !idle() && !background_page() && (!replace || replace != session || request.mode == BT_PUSH)))
 		rc = -EBUSY;
 	else if (!remote || (!pin && !b && mode >= BT_PROFILES))
 		rc = -ENOENT;
@@ -1682,7 +1698,7 @@ static int connect_peer(const char *addr, const char *pin, unsigned mode, const 
 		}
 		if (scanning)
 			stop_search = true;
-		else if (probing)
+		else if (probing || background_page())
 			snapshot.link = BT_DISCONNECTING;
 		else if (idle())
 			start_next(pin ? pin : "");
@@ -1702,9 +1718,10 @@ int bluetooth_bond(const char *addr, bool remove) {
 		return -EINVAL;
 	pthread_mutex_lock(&lock);
 	int result = -EBUSY;
-	bool disconnect = remove && snapshot.state == BT_READY && snapshot.link == BT_CONNECTED &&
+	bool disconnect = remove && snapshot.state == BT_READY &&
+	                  (snapshot.link == BT_CONNECTED || background_page()) &&
 	                  !next_service.pending && !strcmp(addr, snapshot.peer);
-	if (idle() || disconnect) {
+	if (idle() || disconnect || background_page()) {
 		const uint8_t *remote = lookup_peer(addr);
 		struct bond *b = remote ? find_bond(remote, false) : NULL;
 		result = b != NULL;
@@ -1949,7 +1966,7 @@ void bt_network_info(const char *peer, const char *router) {
 void bluetooth_details(struct bluetooth_details *out) {
 	pthread_mutex_lock(&lock);
 	memset(out, 0, sizeof(*out));
-	if (snapshot.state == BT_READY && snapshot.peer[0]) {
+	if (snapshot.state == BT_READY && snapshot.peer[0] && !background_page()) {
 		out->mode = request.mode;
 		if (!idle())
 			out->session = session;

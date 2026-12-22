@@ -91,6 +91,7 @@ static size_t o_block(void *ctx) {
 
 static int16_t bands[DSP_BT_BANDS];
 static unsigned wireless_level;
+static uint16_t wireless_gain;
 static bool raw_aac;
 
 static uint16_t digital_gain(unsigned level, uint16_t trim) {
@@ -173,8 +174,10 @@ static int o_direct_start(void *ctx, unsigned int channels, uint16_t gain) {
 	raw_aac = wireless && bt_aac_limit();
 	if (raw_aac)
 		return 0;
-	if (wireless)
+	if (wireless) {
+		wireless_gain = gain;
 		return wireless == bt_sbc_rate() ? dsp_pcm_bt_start(channels, gain) : -ENOTSUP;
+	}
 	return dsp_pcm_direct_start(channels, gain);
 }
 
@@ -197,6 +200,13 @@ static int o_direct_granule(void *ctx, const struct dec_direct_granule *g, unsig
 	};
 
 	(void)ctx;
+	/* An AVRCP acknowledgement can transfer attenuation to the sink
+	 * between player volume events. Refresh the DSP only on a change. */
+	if (wireless && !raw_aac) {
+		uint16_t gain = digital_gain(wireless_level, 0);
+		if (gain != wireless_gain && !dsp_pcm_direct_gain(gain))
+			wireless_gain = gain;
+	}
 	if (g->codec == DEC_DIRECT_FLAC) {
 		const uint16_t *w = g->job;
 		if (raw_aac || !w || g->words < 4 || w[0] > (g->words - 4) * 2)
@@ -248,7 +258,10 @@ static bool o_direct_ready(void *ctx) {
 
 static int o_direct_gain(void *ctx, uint16_t gain) {
 	(void)ctx;
-	return raw_aac ? 0 : dsp_pcm_direct_gain(gain);
+	int ret = raw_aac ? 0 : dsp_pcm_direct_gain(gain);
+	if (!ret && wireless)
+		wireless_gain = gain;
+	return ret;
 }
 
 static int o_stop(void *ctx) {

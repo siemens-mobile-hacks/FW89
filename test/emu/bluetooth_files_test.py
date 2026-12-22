@@ -366,6 +366,19 @@ def listen(phone, pc, codec, seconds, rate=44100, music=False, camera=False):
     assert b'bt: tx irq' not in phone.log.read_bytes()
     remote = pc.channel(23, 67)
     assert pc.encrypted
+    def register():
+        while True:
+            cid, packet = pc.pump() or (None, None)
+            if cid is None or cid == 66:
+                continue
+            assert cid == 67 and packet[1:] == bytes.fromhex('110e034800001958310000050d00000000'), packet
+            return packet[0] | 2
+
+    def report(label, response, value):
+        pc.send(remote, bytes([label, 17, 14, response]) + bytes.fromhex('4800001958310000020d') + bytes([value]))
+
+    subscription = register()
+    report(subscription, 15, 76)
     pc.send(remote, bytes.fromhex('100e00'))
     assert pc.recv(67) == bytes.fromhex('130e00')
     pc.send(remote, bytes.fromhex('20110e01487c4800'))
@@ -527,6 +540,12 @@ def listen(phone, pc, codec, seconds, rate=44100, music=False, camera=False):
         assert volume() == level - 1
         press(0x41)
         assert volume() == level
+        for value in (53, 76):
+            report(subscription, 13, value)
+            subscription = register()
+            report(subscription, 15, value)
+            assert volume() == (value * 20 + 63) // 127
+        print('PASS headset absolute volume and re-registration')
         press(0x44)
         assert emu_ok('serial', phone.name, '--send', 'fw89 audio status\r',
                       '--expect', 'audio: status state=playing', '--timeout', 10)
@@ -752,10 +771,9 @@ def exercise(phone, sock, network, identity, reconnect, gamepad, audio, baud, re
         assert emu_ok('shot', phone.name, phone.log.parent / 'uart.png')
         keys('up', 'center')
         rates = [921600, 1500000, 1625000, 2000000, 3000000, 3250000]
-        if trial == 115200:
-            keys('up')
-        else:
-            keys(*(['down'] * rates.index(trial)))
+        steps = ([115200] + rates).index(trial) - 3
+        if steps:
+            keys(*(['down' if steps > 0 else 'up'] * abs(steps)))
         assert emu_ok('shot', phone.name, phone.log.parent / 'speed.png')
         mark = phone.size()
         keys('center')
@@ -887,7 +905,7 @@ def exercise(phone, sock, network, identity, reconnect, gamepad, audio, baud, re
         if not (audio or network or gamepad or readonly or reconnect):
             keys('soft_left')
             assert phone.path == 'settings/bluetooth', phone.path
-            keys('down', 'center', 'down', 'center')
+            keys('center', 'down', 'center')
             assert emu_ok('shot', phone.name, phone.log.parent / 'selected-share.png')
             keys('soft_right', 'soft_right')
             keys('center', 'down', 'down', 'center')
@@ -922,12 +940,14 @@ def exercise(phone, sock, network, identity, reconnect, gamepad, audio, baud, re
                               '--expect', 'bt: codec=AAC rate=44100')
                 assert b'ui: shown bt-incoming' not in phone.log.read_bytes()[start:]
                 emu.phone_sleep(phone.name, 1)
-                keys('down', 'center', 'up', 'center')
+                keys('center', 'up', 'center')
                 assert emu_ok('shot', phone.name, phone.log.parent / 'forget.png')
                 keys('soft_left')
                 pc.wait_disconnect()
                 emu.phone_sleep(phone.name, 1)
                 assert emu_ok('shot', phone.name, phone.log.parent / 'forgotten.png')
+                assert emu_ok('serial', phone.name, '--send', 'fw89 bt status\r',
+                              '--expect', 'bt: bonds=0', '--timeout', 10)
                 print('PASS live codec switch and forget')
             return
 
@@ -957,7 +977,7 @@ def exercise(phone, sock, network, identity, reconnect, gamepad, audio, baud, re
     if gamepad:
         import time
         emu.phone_sleep(phone.name, 1)
-        keys('down', 'center', 'right', '1')
+        keys('center', 'right', '1')
         for report in ['a1010000', 'a1000000', 'a1000001', 'a1000000']:
             assert pc.recv(66) == bytes.fromhex(report)
         chord = phone.keys['2'] + '-' + phone.keys['app_switcher']
@@ -1056,7 +1076,7 @@ def exercise(phone, sock, network, identity, reconnect, gamepad, audio, baud, re
             interrupt_and_send(phone, keys, pc, known)
         else:
             start = phone.size()
-            keys('down', 'center', 'down', 'center', 'center', 'down', 'center', 'center')
+            keys('center', 'down', 'center', 'center', 'down', 'center', 'center')
             assert emu_ok('shot', phone.name, phone.log.parent / 'switch.png')
             keys('soft_left')
             pc.wait_disconnect()

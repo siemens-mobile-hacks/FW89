@@ -23,6 +23,7 @@ static enum bt_state show(void) {
 	struct bluetooth_status s;
 	bluetooth_status(&s);
 	printf("bt: baud=%d\n", bluetooth_speed(0));
+	printf("bt: bonds=%u\n", bluetooth_bonds(NULL, 0));
 	if (s.link == BT_CONNECTED) {
 		struct bluetooth_details d;
 		bluetooth_details(&d);

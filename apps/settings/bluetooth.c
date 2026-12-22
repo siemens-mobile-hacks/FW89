@@ -180,8 +180,7 @@ static void device_row(fw89_screen *s, unsigned row, struct fw89_row *r) {
 		r->label = fw89_tr("settings.bt_auto");
 		r->tail = FW89_TAIL_TOGGLE;
 		r->on = bt->automatic;
-		r->sub = fw89_tr(bt->selected_mode == FW89_BT_HEADPHONES || bt->selected_mode == FW89_BT_JOIN ?
-		                 "settings.bt_auto_range" : "settings.bt_auto_outgoing");
+		r->sub = fw89_tr("settings.bt_auto_range");
 	} else if (id == CONNECT) {
 		r->label = fw89_tr("settings.bt_connect");
 		r->sub = finding(bt) ? fw89_tr("settings.bt_finding") : connect_hint(bt->selected_mode);
@@ -244,7 +243,7 @@ static void speed_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	static const char *const labels[] = {"115200", "921600", "1500000", "1625000", "2000000", "3000000", "3250000"};
 	r->label = labels[i];
 	r->sub = fw89_tr(bt->trial == speeds[i] ? "settings.bt_testing" :
-	                 speeds[i] == 921600 ? "settings.bt_recommended" : "settings.bt_session");
+	                 speeds[i] == 1625000 ? "settings.bt_recommended" : "settings.bt_session");
 	r->tail = FW89_TAIL_RADIO;
 	r->on = bt->baud == speeds[i];
 	if (bt->trial)
@@ -379,7 +378,8 @@ static void begin_service(fw89_screen *s, unsigned mode) {
 		return;
 	}
 	struct fw89_dialog d = {.icon = FW89_ICON_WARNING, .title = fw89_tr("settings.bt_change"),
-	        .name = profile(mode), .text = fw89_tr("settings.bt_end_link"),
+	        .name = bt->details.name[0] ? bt->details.name : bt->status.peer,
+	        .text = fw89_tr("settings.bt_end_link"),
 	        .left = fw89_tr("settings.bt_switch_now"), .right = fw89_tr("ui.cancel"), .done = change_service};
 	fw89_dialog_show(s, &d);
 }
@@ -721,6 +721,8 @@ static unsigned row_id(const struct bt_screen *bt, unsigned row) {
 		static const uint8_t network[] = {2, 1, 3, 4, 5, 0, 6};
 		return network[row];
 	}
+	if (bt->status.link == FW89_BT_CONNECTED && (row == 1 || row == 2))
+		return 3 - row;
 	return row;
 }
 
@@ -763,8 +765,7 @@ static void bt_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 		         bt->details.peer_ip[0] ? bt->details.peer_ip : fw89_tr("settings.bt_unknown_ip");
 		r->flags = FW89_ROW_DATA2;
 	} else if (active(st)) {
-		bool files = bt->mode == FW89_BT_BROWSE || bt->mode == FW89_BT_WRITE;
-		r->label = fw89_tr(files ? "settings.bt_access" : "settings.bt_active");
+		r->label = fw89_tr("settings.bt_active");
 		r->sub = profile(bt->mode);
 		r->tail = FW89_TAIL_NEXT;
 	}
@@ -912,7 +913,7 @@ static void bt_build(fw89_screen *s) {
 		fw89_softkeys(s, NULL, FW89_ICON_NONE, fw89_tr("ui.cancel"));
 		return;
 	}
-	unsigned count = 4;
+	unsigned count = sharing ? 3 : 4;
 	if (bt->status.link == FW89_BT_CONNECTED && bt->status.ip[0])
 		count = 6 + (bt->details.peer_ip[0] && bt->details.gateway[0] &&
 		             strcmp(bt->details.peer_ip, bt->details.gateway));
