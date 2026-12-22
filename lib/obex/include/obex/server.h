@@ -12,6 +12,7 @@
 #ifndef FW89_OBEX_SERVER_H
 #define FW89_OBEX_SERVER_H
 
+#include <dirent.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -40,7 +41,7 @@ struct obex_server_config {
 	size_t nroots;
 	uint16_t max_packet;      /* offered in CONNECT, at least OBEX_MIN_PACKET */
 	uint16_t body_chunk;      /* bytes of a file or listing per GET response, at most */
-	size_t listing_max;       /* the largest folder listing built, in bytes */
+	size_t listing_max;       /* the listing's buffer; a longer listing goes out in parts of it */
 	struct obex_server_ops ops;
 	int file_browsing; /* Only FBS. Reserve upload paths and disable FlexMem extensions. */
 	int read_only;
@@ -62,14 +63,16 @@ struct obex_server {
 	char cwd[OBEX_PATH_MAX];
 	enum obex_xfer xfer;
 	int fd;
-	char path[OBEX_PATH_MAX]; /* the file of a GET or PUT in progress */
+	char path[OBEX_PATH_MAX]; /* the file of a GET or PUT in progress, the folder of a listing */
 	uint32_t remaining;   /* GET of a file: bytes still to send */
 	uint64_t put_bytes;
 	uint32_t put_length;
 	int put_has_length;
 	char temporary[OBEX_PATH_MAX];
 	char *listing;
-	size_t listing_len, listing_off;
+	size_t listing_len, listing_off, listing_cap;
+	DIR *dir; /* a listing with entries still to read, of the folder path */
+	int listing_root;
 };
 
 void obex_server_init(struct obex_server *s, const struct obex_server_config *cfg);
