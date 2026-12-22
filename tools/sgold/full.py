@@ -102,13 +102,18 @@ def package(board: str, base: bytes, image: bytes, out: Path, verify: bool = Fal
         # apps area (D111) what the user installed.
         name = stock_volumes.map_name(board, stock_map(base))
         apps = stock_volumes._boardgen().SGOLD_APPS[name] if name else []
-        for start, stop in ffs + ([stock_volumes.crashlog(name)] if name else []) + apps:
+        system = ([stock_volumes.crashlog(name)] if name else []) + apps
+        for start, stop in ffs + system:
             expected[start:stop] = actual[start:stop]
     if actual != expected:
         raise ValueError('package differs from the expected overlay or preserved stock data')
     if restore is not None:
         actual[START:BOOT_END] = base[START:BOOT_END]
         actual[BODY:end] = base[BODY:end]
+        if after_run:
+            # Stock OS sectors that packages and the crash log replaced.
+            for start, stop in system:
+                actual[start:stop] = base[start:stop]
         if not after_run and actual != base:
             raise ValueError('restored flash differs from the stock control')
         write_new(restore, actual)

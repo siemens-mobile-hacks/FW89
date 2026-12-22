@@ -5,6 +5,7 @@ import binascii
 import bz2
 import gzip
 import io
+import struct
 import subprocess
 import sys
 import tarfile
@@ -117,6 +118,26 @@ def main():
             bad = pdf(predictor=15).replace(b'/Columns 5', b'/Columns ' + width)
             (root / 'broken.pdf').write_bytes(bad)
             assert run('broken.pdf') == b'[0][1]Page two (end)\n'
+        # An edited file appends new versions under the same numbers: the last one counts, however
+        # many objects there are.
+        def text(i, s):
+            body = b'BT /F1 14 Tf 20 250 Td (' + s + b') Tj ET'
+            return b'%d 0 obj\n<</Length %d>>\nstream\n' % (i, len(body)) + body + b'\nendstream\nendobj\n'
+        for extra in (0, 1, 3, 10, 20, 40):
+            filler = b''.join(b'%d 0 obj\n<</X 1>>\nendobj\n' % (100 + i) for i in range(extra))
+            updated = pdf() + text(5, b'middle') + filler + text(5, b'newest')
+            # A new catalog and page tree with one page, the catalog from an object stream.
+            (root / 'updated.pdf').write_bytes(updated)
+            assert run('updated.pdf') == b'[0]Hello FW89\n[1]newest\n', extra
+            catalog = b'1 0 <</Type/Catalog/Pages 20 0 R>>'
+            tree = (b'20 0 obj\n<</Type/Pages/Count 1/Kids[3 0 R]>>\nendobj\n21 0 obj\n<</Type/ObjStm'
+                    b'/N 1/First 4/Length %d>>\nstream\n' % len(catalog) + catalog +
+                    b'\nendstream\nendobj\n')
+            (root / 'updated.pdf').write_bytes(updated + tree)
+            assert run('updated.pdf') == b'[0]newest\n', extra
+        spaced = pdf(glyphs=True).replace(b'(Page two', b'[(a)-250.5(b)-90.7(c)-.5(d)] TJ (Page two')
+        (root / 'spaced.pdf').write_bytes(spaced)
+        assert b'[1]a bcd' in run('spaced.pdf'), run('spaced.pdf')
         nested = pdf(glyphs=True).replace(b'/Type/Page/', b'/Group<</Type/Group>>/Type/Page/')
         (root / 'glyphs.pdf').write_bytes(nested)
         assert run('glyphs.pdf') == b'[0]FW89\nNext\n[1]Page two (end)\n'
@@ -171,6 +192,27 @@ def main():
         run('pack', 'utf/тест.txt')
         with zipfile.ZipFile(root / 'utf/тест.txt.zip') as z:
             assert z.read('тест.txt') == data
+        # Names that aren't UTF-8 are CP866. One that isn't although the archive says so gets a
+        # number, and the entries after it are there too.
+        names = [b'a.txt', 'Привет.txt'.encode('cp866'), 'Мир/ё.txt'.encode('cp866'),
+                 bytes(range(0x80, 0x100)), b'z.txt']
+        for flag in (0, 0x800):
+            out, directory = b'', b''
+            for name in names:
+                sizes = struct.pack('<IIIHH', zlib.crc32(data), len(data), len(data), len(name), 0)
+                local = len(out)
+                out += struct.pack('<IHHHHH', 0x04034b50, 20, flag, 0, 0, 0x21) + sizes + name + data
+                directory += (struct.pack('<IHHHHHH', 0x02014b50, 20, 20, flag, 0, 0, 0x21) + sizes +
+                              struct.pack('<HHHII', 0, 0, 0, 0, local) + name)
+            end = struct.pack('<IHHHHIIH', 0x06054b50, 0, 0, len(names), len(names), len(directory),
+                              len(out), 0)
+            (root / 'cp866.zip').write_bytes(out + directory + end)
+            want = [n.decode('cp866') for n in names]
+            if flag:
+                want[1:4] = ['file-2', 'file-3', 'file-4']
+            assert run('cp866.zip', '-', '-1').decode() == ''.join(f'{n} 11\n' for n in want)
+            run('cp866.zip', f'cp866-{flag}', '2')
+            assert (root / f'cp866-{flag}' / want[2]).read_bytes() == data
         with tarfile.open(root / 'a.tar', 'w') as t:
             entry = tarfile.TarInfo('./dir/a')
             entry.size = len(data)

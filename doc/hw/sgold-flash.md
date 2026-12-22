@@ -172,7 +172,8 @@ This permits differences only in the stock filesystem blocks
 [260000, 800000) and [1800000, 2000000), the crash log and the apps area
 ([1000000, 17E0000) on layout A). It still checks firmware,
 descriptors, bootcore, EEPROM and every other kept byte. Restoring in this
-mode preserves the filesystem changes. It does not check the content of
+mode preserves the filesystem changes and puts the stock's bytes back in the
+apps area and the crash log. It does not check the content of
 the filesystems or guarantee they mount in stock firmware. Keep the
 original fullflash separately.
 

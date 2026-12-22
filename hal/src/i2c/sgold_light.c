@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /* PMB8875 I2C v1 polling, SGOLD D1094xx. See doc/hw/pmic-stock-writes.md. */
 #define FW89_REGS_PMB8875
+#include <errno.h>
 #include <board.h>
 #include <pmb887x.h>
 #include <hal/sgold.h>
@@ -437,6 +438,59 @@ bool hal_sgold_pmic_charger(uint8_t reg, uint8_t *value, bool read) {
 	return ok;
 }
 
+/* The CX70 stock's SIM supply (doc/hw/sim.md "CX70"). */
+#define SUPPLY1       0x06
+#define SUPPLY1_BASE  0x0F
+#define SUPPLY1_SIM   0x10
+#define SUPPLY1_SIMB  0x20 /* on after the PMIC's reset (2F); the stock's start clears it */
+#define VOLTAGE2      0x0A
+#define VOLTAGE2_BASE 0x0E
+
+int hal_sgold_pmic_sim(bool on, int16_t *enable, int16_t *voltage) {
+	*enable = *voltage = -EIO;
+	if (!fw89_board_is(FW89_PHONE_CX70))
+		return -ENODEV;
+	uint8_t supply = 0, volts = 0;
+	int ret = 0;
+	acquire();
+	if (!s66_transfer(SUPPLY1, &supply, true) || !s66_transfer(VOLTAGE2, &volts, true))
+		ret = -EIO;
+	else if ((supply & ~(SUPPLY1_SIM | SUPPLY1_SIMB)) != SUPPLY1_BASE || volts != VOLTAGE2_BASE)
+		ret = -EPERM;
+	if (ret == 0) {
+		uint8_t value = SUPPLY1_BASE | (on ? SUPPLY1_SIM : 0);
+		uint8_t base = VOLTAGE2_BASE;
+		if ((on && !s66_transfer(VOLTAGE2, &base, false)) || !s66_transfer(SUPPLY1, &value, false) ||
+		        !s66_transfer(SUPPLY1, &supply, true))
+			ret = -EIO;
+	}
+	release();
+	if (ret != -EIO) {
+		*enable = supply;
+		*voltage = volts;
+	}
+	return ret;
+}
+
+/* The CX70 stock's RF supplies (doc/hw/gsm-l1-sgold.md). */
+int hal_sgold_pmic_rf(bool on, bool hd155155) {
+	const uint8_t start[][2] = {{0x0B, hd155155 ? 0x02 : 0x00}, {0x08, 0x21},
+	        {0x0B, hd155155 ? 0x0A : 0x00}, {0x08, 0x23}};
+	uint8_t off = 0x20;
+	if (!fw89_board_is(FW89_PHONE_CX70))
+		return -ENODEV;
+	acquire();
+	bool ok = true;
+	for (unsigned i = 0; on && ok && i < sizeof(start) / sizeof(start[0]); i++) {
+		uint8_t value = start[i][1];
+		ok = s66_transfer(start[i][0], &value, false);
+	}
+	if (!on || !ok)
+		ok = s66_transfer(0x08, &off, false) && ok;
+	release();
+	return ok ? 0 : -EIO;
+}
+
 /* MONO_CONTROL as last written: the stocks keep it in RAM and write it whole (doc/hw/pmic.md
  * "S66 and S65 key click"), so no read of it comes between. */
 static uint8_t mono_control;
@@ -478,7 +532,7 @@ static void audio_pins(bool on) {
 
 bool hal_s66_speaker_rate(bool on, bool khz32) {
 	/* The S65's stock drives the same PMIC route (doc/hw/sgold-s66-dsp.md "S65"). */
-	if (!fw89_board_is(FW89_PHONE_S66) && !fw89_board_is(FW89_PHONE_S65))
+	if (!hal_sgold_s66_like())
 		return false;
 	acquire();
 #ifdef FW89_S66_RAM_LIGHT
@@ -516,7 +570,7 @@ bool hal_s66_speaker(bool on) {
  * TONE_CONTROL, then MONO_CONTROL with KEY_CLICK_EN over its route, left set as the stocks leave
  * it. */
 bool hal_sgold_key_click(void) {
-	if (!fw89_board_is(FW89_PHONE_S66) && !fw89_board_is(FW89_PHONE_S65))
+	if (!hal_sgold_s66_like())
 		return false;
 	acquire();
 #ifdef FW89_S66_RAM_LIGHT

@@ -52,6 +52,7 @@ static const char *state_name(unsigned state) {
 	return state < sizeof(names) / sizeof(names[0]) ? names[state] : "?";
 }
 
+#ifndef FW89_SGOLD_FULL /* its image has no Jazelle probe */
 static void print_line(const char *line) {
 	printf("%s\n", line);
 }
@@ -181,6 +182,7 @@ static int jazelle(int argc, char *argv[]) {
 	printf("java: %s\n", ret ? "FAIL" : "OK");
 	return ret;
 }
+#endif
 
 static int output(void) {
 	struct bus *b = bus_open(BUS_EP_TEST0, 0);
@@ -213,8 +215,10 @@ int java_cmd(int argc, char *argv[]) {
 	}
 	if (strcmp(argv[1], "output") == 0)
 		return output();
+#ifndef FW89_SGOLD_FULL
 	if (strcmp(argv[1], "jazelle") == 0)
 		return jazelle(argc, argv);
+#endif
 	b = bus_open(BUS_EP_TEST0, 0);
 	if (!b) {
 		printf("java: FAIL bus\n");

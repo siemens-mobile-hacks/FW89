@@ -30,6 +30,8 @@ SOURCES = [ROOT / 'tools/appstore/storetool.c', ROOT / 'lib/appstore/src/appstor
 HEADERS = [ROOT / 'lib/appstore/include/appstore/appstore.h', ROOT / 'lib/appstore/src/record.h',
            ROOT / 'lib/appstore/src/relocs.h',
            ROOT / 'lib/elfload/include/elfload/elfload.h']
+# What modules get for these (sdk/src/program.c module_resolve_core): sdk/src/threads.c.
+THREADS = {'pthread_create': 'module_thread_create', 'pthread_exit': 'module_thread_exit'}
 # program.c's stand-ins for a console program (sdk/src/program.c "tracked").
 TRACKED = {'calloc': 'program_calloc', 'free': 'program_free', 'malloc': 'program_malloc',
            'realloc': 'program_realloc', 'strdup': 'program_strdup', 'strndup': 'program_strndup'}
@@ -76,6 +78,7 @@ def core_description(elf_path, version):
     for i in range(count):
         name_p, addr, structs = struct.unpack('<IIQ', read(table + 16 * i, 16))
         exports.append((cstr(name_p), addr, structs))
+    threads = {name: syms[fn].value for name, fn in THREADS.items() if fn in syms}
     tracked = {name: syms[fn].value for name, fn in TRACKED.items() if fn in syms}
     abi_count = struct.unpack('<I', read(syms['fw89_abi_structs_count'].value, 4))[0]
     abi = []
@@ -88,10 +91,11 @@ def core_description(elf_path, version):
         fcount = struct.unpack('<I', read(syms['fw89_fw_exports_count'].value, 4))[0]
         for i in range(fcount):
             name_p, addr, _ = struct.unpack('<IIQ', read(syms['fw89_fw_exports'].value + 16 * i, 16))
-            fw.append((cstr(name_p), addr))
+            name = cstr(name_p)
+            fw.append((name, threads.get(name, addr)))
     h = 2166136261
     for name, addr, _ in exports:
-        console = tracked.get(name, addr)
+        console = tracked.get(name, threads.get(name, addr))
         for b in name.encode() + struct.pack('<II', console, addr):
             h = ((h ^ b) * 16777619) & 0xFFFFFFFF
     # sdk/src/store.c core_id: the firmware-only names after the SDK's.
@@ -106,7 +110,7 @@ def core_description(elf_path, version):
     lines += [f'abi {n} {v} {m}' for n, v, m in abi]
     for name, addr, structs in exports:
         extra = f' {tracked[name]:#x}' if name in tracked else ''
-        lines.append(f'export {name} {addr:#x} {structs}{extra}')
+        lines.append(f'export {name} {threads.get(name, addr):#x} {structs}{extra}')
     lines += [f'fwexport {name} {addr:#x}' for name, addr in fw]
     return '\n'.join(lines) + '\n', core_id
 

@@ -41,6 +41,7 @@ struct fetch_result {
 	int status;        /* the HTTP status code, 0 when the answer wasn't HTTP */
 	char reason[32];   /* the status line's text */
 	char location[URL_MAX + 1];
+	bool location_long; /* there was one, too long for location, which is empty then */
 	char content_type[48];
 	uint32_t content_length; /* the header's value, 0 for none */
 	bool chunked;

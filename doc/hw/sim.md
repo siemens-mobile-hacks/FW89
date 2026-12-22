@@ -304,3 +304,18 @@ this stock path. Keeping the phone in limited service when local policy
 prevents an update is a SieGSM decision. The stock evidence supports
 retaining the home-network exclusion and ending the failed attempt
 independently of any SIM write.
+
+## CX70
+
+CX70v56 (SGOLD, 2026-12-22). The PMB8875's SIM module has the PMB8876's registers and interrupts
+22 and 24, and the stock's start is the EL71's (trace in pmb887x-emu 631b8405c5, virtual SIM): the
+module's clock with RMC 4 at 0.475 s, then SIM_CON 08, SUPPLY_VOLTAGE_2 (0A) = 0E and
+SUPPLY_ENABLE_1 (06) = 1F at 0.5885 s, I/O 0.3 ms later, SIMON, UARTON 100 us after it. Off is
+06 = 0F. After the PMIC's reset 06 reads 2F (SIM regulator B on); the stock's start writes 0F.
+
+FW89 builds `hal/src/sim/sim.c` for SGOLD with `SIM_SGOLD`: the supply goes through
+`hal_sgold_pmic_sim()`, which writes only these values, only on the CX70. `platform/gsm/sgold_sim.c`
+reads the card once at the start and logs it (serial number masked): operator name, PIN state,
+messages and contacts in use. It sends no PIN and writes nothing. There is no telephony on SGOLD
+yet: layer 1 isn't ported to the PMB8875. On a CX70 with a real card (2026-12-22) it read the card at
+the default rate, 372; the card's faster one lost received bytes, so `sgold_pps.c` never asks for it.

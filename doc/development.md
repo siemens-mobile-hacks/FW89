@@ -105,16 +105,28 @@ CHECK_JOBS=1 scripts/check.sh  # one job at a time, in table order (for debuggin
 `CHECK_TESTS` takes the names of `emu_tests` (space or comma separated); the build tier and
 `emu_prepare` then make only what those tests need (`NEEDED_BY` in check.sh: most tests need
 only the debug image). `CHECK_BOARDS` limits the build and emulator tiers to the boards named.
+A name that is no emulator test on any of those boards ends the script with an error before
+anything is built, and an emulator tier in which no test ran is SKIP, not PASS.
 
 Each tier prints its output, then the summary lists every tier as PASS, FAIL or SKIP with its
 wall-clock time. The script exits non-zero if any tier fails.
 
 | Tier | What | State |
 |---|---|---|
-| `lint` | `scripts/lint.py` over the repository, then its self-tests | implemented |
+| `lint` | `scripts/lint.py` over the repository, then its self-tests; then `scripts/library-pins.py`, whose warnings don't fail it ([Library pins](#library-pins)) | implemented |
 | `build` | both board images, release and debug | for each board: the bare-metal image (`os/bare/build.sh`, T1.3), the NSH image (`fw89.py build --config nsh`), FW89's image in release and debug (`fw89.py build [--debug]`, every feature in both: D66) and the RAM-boot payloads (`--ram`, bare and debug), all at the same time (with `CHECK_TESTS`, those the tests need); logs in `build/check-build-<board>-<what>.log`. Skipped without `arm-none-eabi-gcc` or fw89img's dependencies |
 | `host` | host tests, ctest over `test/host/` (`cmake -S test/host -B build/host`, `cmake --build build/host`, then `ctest -j`); in a run of every tier it runs alongside the build tier (its output, `build/check-host.log`, follows the build's) | implemented: `test/host/tools/` (T0.2), `test/host/fw89img/` (T1.1), `test/host/boardgen/` (T1.2), `test/host/lib/` (T4.1), `test/host/media/` (T5.3), `test/host/flashmap/` (T3.1); more from T4.x, T5.x. After ctest, `scripts/coverage.py` reports the line coverage of `lib/` (gcov; target 80 %) |
 | `emu` | emulator tests, when `FW89_FULLFLASH_EL71` / `FW89_FULLFLASH_S75` are set | on each board whose fullflash is set, every test of the table `emu_tests` in `scripts/check.sh`, in parallel after a preparation step ([Emulator tests in check.sh](#emulator-tests-in-checksh)); logs in `build/check-emu-<board>-<name>.log` |
+
+### Library pins
+
+FW89's own libraries (sieffs, siegsm, siesexit, sieeeprom, siecamera) are submodules with a `../`
+URL. A clone from GitHub can check them out only if the pinned commits are on GitHub.
+`scripts/library-pins.py` warns about each pin that isn't on its library's published `main`: it
+follows the submodule's origin through the local repositories to the one cloned from GitHub and
+reads the `origin/main` last fetched there, without using the network. Local work may pin
+unpublished commits. **Before a release or a push of FW89,** push the libraries and run
+`scripts/library-pins.py --strict`, which fails for such a pin.
 
 ### Emulator tests in check.sh
 
@@ -445,6 +457,9 @@ $E mon emu-el71 info status
 $E stop emu-el71
 ```
 
+- **Disk use:** the copies of the flash and the card share the original's room until one changes
+  (btrfs, XFS). After a test passed, `check.sh` deletes its run folder and the flash and card
+  images it made for it; after a failure they stay.
 - **Run state:** `build/run/<name>/`, kept after `stop`: `flash.bin` (the copy the emulator runs),
   `cmdline`, `emu.log` (emulator and QEMU output), `serial.log`, `audio.wav`, `trace.log`,
   `sdcard.img` (a copy, when `--sdcard` names an image). `start` on an existing name stops that
@@ -1411,6 +1426,7 @@ thread's high-water mark above 3/4 prints `fw89: stack high <command> <used> of 
 | `fw89 stack overflow` | a thread named `stack-ovf` with a 2 KiB stack writes 64 bytes past its bottom: the margin check stops the phone with `PANIC stack overflow: stack-ovf pid <n> stack <bottom>-<top> sp <sp>`; `fw89: stack overflow not caught` if it doesn't |
 | `fw89 stack all` | every thread's high-water mark from procfs: `fw89: stack <pid> <name> <used> of <size>`, with ` NEAR` when less than 1 KiB of a stack more than half used stays unused, then `fw89: stack all done <threads> near <n>` (debug builds) |
 | `fw89 obex last` | the last OBEX request that failed on the file system: `fw89: obex last PUT /data/x failed: EIO (Internal Server Error)`, or `fw89: obex last none` ([obex.md](obex.md), "When a request fails") |
+| `fw89 cell-scan` | SGOLD debug image, the CX70 only: one receive-only look at the GSM cells around, about 35 s ("cell:" lines, hw/gsm-l1-sgold.md; they tell where the phone is) |
 | `fw89 free` | the heap: `fw89: free heap <bytes> used <bytes> free <bytes> largest <bytes>` (NuttX's `mallinfo`; largest is the biggest free block), then `fw89: free midlet-heap <bytes>`, estimated MIDlet capacity before the frame and VM thread are allocated (3–6 MiB, then a 2 MiB fallback, zero if none fits). Debug images log the actual capacity as `javad: MIDlet heap <bytes> bytes` on successful startup |
 | `fw89 display-test` | draws colour bars, a 1-pixel grid and gradients in separate windows (`display-test: patterns drawn`), waits up to 10 s for Enter, clears the screen, redraws it with 10 timed full-screen DMA updates (`display-test: full-screen update avg <us> us …`), switches the backlight off and on and the panel to sleep and back, and draws the windows again (`display-test: redrawn after the wake-up`, `display-test: done`) |
 | `fw89 display-info` | the panel: `display: panel <name> <w>x<h> id 0x<id> <unread\|ok\|mismatch> strap <0xNN\|none> detected <name\|none> recoveries <n> vsync <h><l> present\|absent`; the strap is the module's (doc/hw/display.md facts 40, 68), recoveries the flush timeouts recovered (fact 74), vsync the stock's VD loopback check (fact 73) |
@@ -1608,7 +1624,8 @@ same filenames under `build/<phone>-debug/`. RAM and diagnostic builds
 do not publish these files.
 
 For the S66 application, use `--board sgold-132x176` and the
-[separate S66 kit](s66-flasher.md). The `--board s66` target retains
+[separate S66 kit](s66-flasher.md); with `--debug` it has the debug console ("Debug commands"),
+without the commands for chips only SGOLD2 has. The `--board s66` target retains
 its diagnostic shell.
 
 `python3 tools/kit.py --flasher-only` loads the environment and the local
@@ -1751,12 +1768,16 @@ already present make this quick).
 `scripts/worktree-prune.py` lists the worktrees and says for each why it stays; `--remove`
 deletes the stale ones and `--delete-branches` their merged branches (`git branch -d`). A
 worktree is stale only when nothing would be lost and nobody uses it: not locked, HEAD on main,
-`git status` clean (ignored build output aside), every submodule HEAD and branch also in the
-main tree's submodule (a commit made in a worktree's submodule lives only there), no process
+`git status` clean (ignored build output aside), every HEAD, branch, tag and stash of its
+submodules (nested ones too) also in the main tree's submodule (a commit made in a worktree's
+submodule lives only there; what a branch of the submodule's remote has doesn't count), no process
 inside it, and no git activity for `--min-age` hours (12 by default, so a new worktree whose
 branch has no commits yet stays). Keep one for good with `git worktree lock --reason "…" <path>`.
-Build folders are a cache: a `build/<name>` folder, or a run folder under `build/run`, that no
-build has touched for `--build-max-age` days (2 by default) goes too, in the main tree and every
-worktree, unless a process uses it (its directory, or a path on an emulator's command line).
+Build folders are a cache: a `build/<name>` folder that no build has touched for `--build-max-age`
+days (2 by default) goes too, and so does an emulator test's folder (under `build/run`,
+`build/check`, or with a `flash.bin` in an image's folder) after `--run-max-age` days (1 by
+default), in the main tree and every worktree that isn't locked, unless a process uses it (its directory, or a path on an emulator's command line).
+Folders that are only read once made and are costly to make again stay (`SOURCE_CACHES` in the
+script: the fetched sources, the patched SGSN, the Teakra tools, `build/cache`).
 `--install-hook` adds a post-merge hook that runs `--remove --delete-branches` in the background
 after every merge, logging to `.git/worktree-prune.log`.

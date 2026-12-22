@@ -168,8 +168,8 @@ def exercise(name, tmp, base, image, ram=None, boost=False, cap=104, board='s66'
             keys += ['down', 'down', 'kp_enter'] + ['down'] * 6 + ['kp_enter', *moves, 'kp_enter']
             keys += ['f4', 'kp_enter']
         # Files (digit 0 in the launcher's grid) → Phone (the first row, the card's below it) →
-        # Sounds (below Java, which javad makes) → A.wav. The player advances automatically.
-        keys += ['0', 'kp_enter', 'down', 'kp_enter', 'kp_enter']
+        # Sounds (below fw89var and Java, which FW89 makes) → A.wav. The player advances automatically.
+        keys += ['0', 'kp_enter', 'down', 'down', 'kp_enter', 'kp_enter']
         for index, key in enumerate(keys):
             if ram and index == len(keys) - 1:
                 require(dsp_ready not in con.text(), 'DSP started before playback')
@@ -239,7 +239,7 @@ def verify_governor(log, trace, cap):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--name', required=True)
-    parser.add_argument('--board', choices=['s66', 's65'], required=True)
+    parser.add_argument('--board', choices=['s66', 's65', 'cx70'], required=True)
     parser.add_argument('--base', type=Path, help='fullflash (default: $FW89_FULLFLASH_<BOARD>)')
     parser.add_argument('--no-build', action='store_true')
     parser.add_argument('--ram', action='store_true')

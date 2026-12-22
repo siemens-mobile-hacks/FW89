@@ -51,7 +51,7 @@ below failed on unchanged files.
   overlay change: `boardgen.*`, `platform.test_charger_{el71,s75}`, `hal.test_light_*` (PWM2
   with the level, dimmed and off with PWM1), `hal.test_pmic_types_*`, `hal.test_bluetooth_uart_*`,
   `bluetooth.*`, `ui.bluetooth.el71`, `tools.test_ramboot` pass (18 of 18).
-- Emulator (`PMB887X_EMU=/workspace/pmb887x-emu-bt/build/pmb887x-emu`, the default):
+- Emulator (`PMB887X_EMU=/workspace/pmb887x-emu-bt/build/pmb887x-emu`, since removed):
   `test/emu/charge_test.py --no-build` PASS on s75, el71, e71, s68. `power_test.py` on s75: the
   start-up and charger checks pass, then FAIL in the switch-off part, where the FLAC sample
   doesn't play (`/data/music/samples/03-spring-sea.flac is not playing`: the audio path, not

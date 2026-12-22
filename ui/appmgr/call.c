@@ -516,6 +516,10 @@ bool ui_call_takes_keys(void) {
 	return ui_call_shown;
 }
 
+bool ui_call_ringing(void) {
+	return ui_call.st.state == FW89_CALL_INCOMING || waiting_call(ui_call.st.state);
+}
+
 /* Forward the call screen's keys where the lock or a system dialog would stop them. */
 void ui_call_key(const struct fw89_key *k) {
 	call_key(call_s, k);
@@ -567,6 +571,7 @@ void ui_call_state(const struct fw89_call *c) {
 		if (before != c->state && call_s->obj)
 			call_softkeys(call_s);
 		call_refresh();
+		ui_layer_call();
 	} else {
 		ui_call_shown = true;
 		ui_show_front();

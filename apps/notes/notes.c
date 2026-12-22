@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <unistd.h>
 #include <fw89/fw89.h>
 
@@ -15,9 +16,8 @@ struct note {
 	char title[96];
 };
 static struct note notes[MAX_NOTES];
-static unsigned count, slot;
+static unsigned count, slot; /* slot: the note of the open sheet or delete question */
 static char text[NOTE_BYTES];
-static bool used[MAX_NOTES];
 
 static int path(char out[128], unsigned id) {
 	char name[20];
@@ -51,8 +51,8 @@ static void row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	r->flags = FW89_ROW_DATA;
 }
 static void build(fw89_screen *s) {
+	bool used[MAX_NOTES] = {0};
 	count = 0;
-	memset(used, 0, sizeof(used));
 	DIR *dir = opendir(FW89_DIR_APPS);
 	if (dir) {
 		struct dirent *entry;
@@ -93,29 +93,39 @@ static void build(fw89_screen *s) {
 	else
 		fw89_empty(s, FW89_ICON_FILE_TEXT, fw89_tr("tools.no_notes"), NULL);
 }
-static bool save(fw89_screen *s, const char *value, const char **why) {
-	(void)s;
+static bool taken(unsigned id) {
 	char file[128];
-	if (!*value || path(file, slot) || fw89_fs_replace(file, value, strlen(value))) {
+	struct stat st;
+	return path(file, id) || stat(file, &st) == 0 || errno != ENOENT;
+}
+/* The editor's context is its note's slot plus one, or NULL for a new note: several can be open
+   (Calculator sends notes while one is edited), so a new one takes its slot when it is saved. */
+static bool save(fw89_screen *s, const char *value, const char **why) {
+	char file[128];
+	unsigned id = (unsigned)(uintptr_t)fw89_screen_ctx(s);
+	if (id)
+		id--;
+	else
+		while (id < MAX_NOTES && taken(id))
+			id++;
+	if (!*value || id == MAX_NOTES || path(file, id) ||
+	        fw89_fs_replace(file, value, strlen(value))) {
 		*why = fw89_tr("tools.failed");
 		return false;
 	}
 	return true;
 }
-static void editor(fw89_screen *s) {
+static void editor(fw89_app *app, const char *value, uintptr_t note) {
 	struct fw89_editor_def ed = {
-	        .title = fw89_tr("tools.note"), .text = text, .max = NOTE_BYTES - 1, .done = save};
-	fw89_prose_push(fw89_screen_app(s), &ed, NULL);
+	        .title = fw89_tr("tools.note"), .text = value, .max = NOTE_BYTES - 1, .done = save};
+	fw89_prose_push(app, &ed, (void *)note);
 }
 static bool key(fw89_screen *s, const struct fw89_key *k) {
 	if (k->type != FW89_KEY_PRESS || k->role != FW89_ROLE_SOFT_LEFT)
 		return false;
-	for (slot = 0; slot < MAX_NOTES && used[slot]; slot++) {
-	}
-	if (slot < MAX_NOTES) {
-		text[0] = 0;
-		editor(s);
-	} else
+	if (count < MAX_NOTES)
+		editor(fw89_screen_app(s), "", 0);
+	else
 		fw89_toast(fw89_tr("tools.failed"), FW89_ICON_WARNING);
 	return true;
 }
@@ -128,8 +138,13 @@ static void remove_done(fw89_screen *s, bool yes) {
 	fw89_screen_rebuild(s);
 }
 static void choose(fw89_screen *s, int which) {
+	/* text may hold another note by now: the list was built or Calculator sent one. */
+	if ((which == 0 || which == 1) && read_note(slot, text, sizeof(text))) {
+		fw89_toast(fw89_tr("tools.failed"), FW89_ICON_WARNING);
+		return;
+	}
 	if (which == 0)
-		editor(s);
+		editor(fw89_screen_app(s), text, slot + 1);
 	if (which == 1) {
 		struct fw89_dialog d = {.title = fw89_tr("tools.delete"),
 		        .text = text,
@@ -158,16 +173,14 @@ static int create(fw89_app *app) {
 static void import_note(fw89_app *app, const char *value) {
 	if (!value || !*value)
 		return;
-	for (slot = 0; slot < MAX_NOTES && used[slot]; slot++) {
-	}
-	if (slot == MAX_NOTES || strlen(value) >= sizeof(text)) {
+	unsigned id = 0;
+	while (id < MAX_NOTES && taken(id))
+		id++;
+	if (id == MAX_NOTES || strlen(value) >= NOTE_BYTES) {
 		fw89_toast(fw89_tr("tools.failed"), FW89_ICON_WARNING);
 		return;
 	}
-	strcpy(text, value);
-	struct fw89_editor_def ed = {
-	        .title = fw89_tr("tools.note"), .text = text, .max = NOTE_BYTES - 1, .done = save};
-	fw89_prose_push(app, &ed, NULL);
+	editor(app, value, 0);
 }
 const struct fw89_app_def fw89_app_notes = {.id = "notes",
         .name = "notes.name",

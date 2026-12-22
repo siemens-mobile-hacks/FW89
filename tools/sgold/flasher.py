@@ -12,12 +12,12 @@ import tempfile
 if __package__:
     from .audio import embedded, resources
     from .full import BODY, BOOT_END, START, package, write_new
-    from .layout_plan import CHANGED_RANGES, SECTOR
+    from .layout_plan import APPS, CHANGED_RANGES, SECTOR
     from .package import LAYOUT_A, R65, check_base, check_descriptors
 else:
     from audio import embedded, resources
     from full import BODY, BOOT_END, START, package, write_new
-    from layout_plan import CHANGED_RANGES, SECTOR
+    from layout_plan import APPS, CHANGED_RANGES, SECTOR
     from package import LAYOUT_A, R65, check_base, check_descriptors
 
 # The boards whose stock layout (A) and descriptor offsets are verified (package.R65).
@@ -29,6 +29,10 @@ LS_MAGIC = 0x534C0200
 # stock bytes there (patches of the stock OS) are erased by the install and put back by the undo.
 CRASHLOG = (0x17E0000, 0x1800000)
 CRASHLOG_PARTS = ('install/3-crashlog_From_017E.bin', 'undo-os-only/3-crashlog_From_017E.bin')
+
+# The undo's last part: packages in the apps area (D111) replace the stock OS there. Its number
+# follows the crash log's when there is one.
+APPS_PARTS = ('undo-os-only/3-apps_From_0100.bin', 'undo-os-only/4-apps_From_0100.bin')
 
 
 def sha(data):
@@ -102,7 +106,8 @@ def prepare(base, image, out, readback=None, recover=None, board='s66'):
         instructions.append('Verify the entire result against Original before starting stock.')
     else:
         instructions.extend([
-            'Undo restores OS sectors only and requires intact stock volumes.',
+            'Undo restores the OS sectors, the apps area among them (installed packages are lost), '
+            'and requires intact stock volumes.',
         ])
         if board == 's66':
             instructions.append('After formatting use --recover with the complete original and a '
@@ -112,7 +117,8 @@ def prepare(base, image, out, readback=None, recover=None, board='s66'):
     simulated = bytearray(installed if recover is not None else base)
     for action, source in actions:
         (out / action).mkdir(mode=0o700)
-        for index, (part, start, stop) in enumerate(spans, 1):
+        parts = spans + [('apps', *APPS)] if action == 'undo-os-only' else spans
+        for index, (part, start, stop) in enumerate(parts, 1):
             name = f'{action}/{index}-{part}_From_{start >> 16:04X}.bin'
             data = source[start:stop]
             write_new(out / name, data)

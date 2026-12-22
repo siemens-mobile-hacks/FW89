@@ -14,22 +14,25 @@
 #ifdef FW89_JAVA
 #include <java/java.h>
 #endif
-#ifdef FW89_TELEPHONY
 #include <platform/board.h>
+#include <platform/cpu.h>
 #include <platform/display.h>
 #include <platform/flashmap.h>
 #include <platform/gfxstats.h>
 #include <platform/logs.h>
 #include <platform/pmic.h>
-#include <siegsm/sim.h>
 #if defined(FW89_DEBUG) && defined(FW89_ERASE_DRIVES)
 #include <platform/sgold_storage.h>
 #endif
-#include <telephony/telephony.h>
-#include <telephony/sms.h>
-#include <telephony/broadcast.h>
-#include <platform/cpu.h>
+#if defined(FW89_DEBUG) && defined(FW89_SGOLD_FULL)
+#include <platform/sgold_sim.h>
+#endif
+#ifdef FW89_TELEPHONY
 #include <siegsm/gsm_l1.h>
+#include <siegsm/sim.h>
+#include <telephony/broadcast.h>
+#include <telephony/sms.h>
+#include <telephony/telephony.h>
 #endif
 #include <obexd/obexd.h>
 #include <platform/paging.h>
@@ -685,6 +688,7 @@ static int display_info_cmd(int argc, char *argv[]) {
 	return 0;
 }
 
+#ifndef FW89_SGOLD_FULL
 /*
  * "display-standby-test" (the UI paused): the owner's check whether the panel keeps its picture
  * through the stock deep standby (doc/hw/display.md, open questions). Deep standby (stock case
@@ -724,6 +728,7 @@ static int display_standby_test_cmd(int argc, char *argv[]) {
 		printf("display-standby-test: done\n");
 	return ret < 0 ? -1 : 0;
 }
+#endif
 
 #if defined(FW89_DEBUG) && defined(FW89_ERASE_DRIVES)
 /* "erase-delay MS": Erase drives sleeps MS after each block (test/emu/erase_drives_test.py). */
@@ -841,6 +846,18 @@ static int gfx_proto_cmd(int argc, char *argv[]) {
 }
 #endif
 
+#if defined(FW89_DEBUG) && defined(FW89_SGOLD_FULL) && !defined(FW89_RAMBOOT)
+/* "cell-scan": one receive-only look at the GSM cells around on the CX70, about 35 s
+   (platform/gsm/sgold_cell.c). */
+static int cell_scan_cmd(int argc, char *argv[]) {
+	(void)argc;
+	(void)argv;
+	int ret = sgold_cell_scan();
+	printf("cell-scan: %d\n", ret);
+	return ret;
+}
+#endif
+
 /* screen: the command draws or reads keys itself, so the UI stops drawing and taking keys
    first (until "fw89 ui-resume"). */
 static const struct {
@@ -850,7 +867,6 @@ static const struct {
 } commands[] = {
         {"display-test", display_test, true},
         {"display-info", display_info_cmd, false},
-        {"display-standby-test", display_standby_test_cmd, true},
 #if defined(FW89_DEBUG) && defined(FW89_ERASE_DRIVES)
         {"erase-delay", erase_delay_cmd, false},
 #endif
@@ -863,44 +879,23 @@ static const struct {
         {"key-log", key_log, true},
         {"fs", fs_cmd, false},
         {"card", card_cmd, false},
-        {"flash-refuse", flash_refuse_cmd, false},
-#ifndef FW89_RAMBOOT
-        {"rww", rww_cmd, false},
-#endif
-        {"tone", tone, false},
-        {"w2182-audio", w2182_audio_cmd, true},
-        {"w2182-dump", w2182_dump_cmd, true},
-        {"audio-watch", audio_watch_cmd, false},
-#ifdef FW89_DEBUG
-        {"dsp-bench", dsp_bench_cmd, false},
-#endif
 #if defined(FW89_DEBUG) && defined(FW89_DIRECT_CAMERA)
         {"camera-dump", camera_cmd, false},
         {"camera-bench", camera_cmd, false},
         {"camera-record", camera_cmd, false},
 #endif
         {"ffbench", ff_bench_cmd, false},
-        {"dsp-info", dsp_info_cmd, false},
-        {"dsp-power", dsp_power, false},
-#ifdef FW89_DEBUG
-        {"dsp-hang", dsp_hang_cmd, false},
-#endif
-        {"dsp-mem", dsp_mem_cmd, false},
         {"audio", audio_cmd, false},
         {"mic", mic_cmd, false},
         {"play", play_cmd, false},
         {"decode", decode_cmd, false},
         {"media", media_cmd, false},
         {"board", board_cmd, false},
-        {"power-info", power_info_cmd, false},
-        {"power", power_cmd, false},
         {"cpu-info", cpu_info_cmd, false},
         {"wakeups", wakeups_cmd, false},
         {"governor", governor_cmd, false},
         {"cpu", cpu_cmd, false},
-        {"crash-beep", crash_beep_cmd, false},
         {"poweroff", poweroff_cmd, false},
-        {"restart", restart_cmd, false},
         {"time", time_cmd, false},
         {"wdt-hang", wdt_hang_cmd, false},
         {"wdt", wdt_cmd, false},
@@ -912,13 +907,15 @@ static const struct {
         {"java", java_cmd, false},
 #endif
         {"net", net_cmd, false},
-        {"bt", bt_cmd, false},
         {"httpd", httpd_cmd, false},
         {"stack", stack_cmd, false},
         {"heap", heap_cmd, false},
         {"free", free_cmd, false},
         {"paging", paging_cmd, false},
         {"obex", obex_cmd, false},
+#if defined(FW89_DEBUG) && defined(FW89_SGOLD_FULL) && !defined(FW89_RAMBOOT)
+        {"cell-scan", cell_scan_cmd, false},
+#endif
 #ifdef FW89_TELEPHONY
         {"sim-pin", sim_pin_cmd, false},
         {"call", call_cmd, false},
@@ -930,6 +927,29 @@ static const struct {
 #endif
         {"sim", sim_cmd, false},
         {"telephony", telephony_cmd, false},
+#endif
+#ifndef FW89_SGOLD_FULL /* the SGOLD2 phones' DSP, W2182, PMIC, NOR driver and Bluetooth */
+        {"display-standby-test", display_standby_test_cmd, true},
+        {"flash-refuse", flash_refuse_cmd, false},
+        {"w2182-audio", w2182_audio_cmd, true},
+        {"w2182-dump", w2182_dump_cmd, true},
+        {"audio-watch", audio_watch_cmd, false},
+        {"dsp-info", dsp_info_cmd, false},
+        {"dsp-power", dsp_power, false},
+        {"dsp-mem", dsp_mem_cmd, false},
+        {"tone", tone, false},
+        {"power-info", power_info_cmd, false},
+        {"power", power_cmd, false},
+        {"crash-beep", crash_beep_cmd, false},
+        {"restart", restart_cmd, false},
+        {"bt", bt_cmd, false},
+#ifndef FW89_RAMBOOT
+        {"rww", rww_cmd, false},
+#endif
+#ifdef FW89_DEBUG
+        {"dsp-bench", dsp_bench_cmd, false},
+        {"dsp-hang", dsp_hang_cmd, false},
+#endif
 #endif
 };
 

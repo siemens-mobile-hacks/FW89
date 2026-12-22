@@ -979,8 +979,8 @@ static void load_all(void) {
 
 /* Back in front: the volume keys or another app may have changed something. */
 static void settings_resume(fw89_app *app) {
-	(void)app;
 	load_all();
+	bt_resume(app);
 }
 
 static int settings_create(fw89_app *app) {

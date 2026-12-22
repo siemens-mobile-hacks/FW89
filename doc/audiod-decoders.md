@@ -14,10 +14,9 @@ firmware build. The API is `include/audiod/decoder.h`.
 - **Ranks:** `DEC_RANK_DSP` (200) beats `DEC_RANK_ARM` (100). `dec_open()` probes the file, then
   tries eligible backends from the highest rank down. MP3, AAC and M4A
   use ARM automatically because intermediate DSP transfers cost ARM time.
-  SGOLD2 firmware registers Helix first at ARM rank (`helix-mp3`,
+  Firmware, SGOLD2 and SGOLD, registers Helix first at ARM rank (`helix-mp3`,
   `helix-aac` and `helix-m4a`). PacketVideo remains available for
-  MPEG-2.5 MP3, unsupported AAC variants and named comparisons. The SGOLD and host builds
-  continue to use PacketVideo. Named DSP decoders remain available for comparisons.
+  MPEG-2.5 MP3, unsupported AAC variants and named comparisons. The host builds use PacketVideo. Named DSP decoders remain available for comparisons.
   A backend that returns
   `DEC_ERR_FORMAT`, `DEC_ERR_UNSUPPORTED` or `DEC_ERR_CORRUPT` hands the stream to the next one;
   `DEC_ERR_IO` and `DEC_ERR_NOMEM` end the attempt. So the DSP's AMR-NB decoder (mask ROM, D22)

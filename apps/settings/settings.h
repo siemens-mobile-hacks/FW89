@@ -32,6 +32,7 @@ const char *datetime_now_text(char *buf, size_t len);
 /* Bluetooth (bluetooth.c). */
 void bt_push(fw89_app *app);
 void bt_pause(fw89_app *app);
+void bt_resume(fw89_app *app);
 void bt_summary(char *out, size_t size);
 
 void bt_open(fw89_app *app, const char *arg);

@@ -10,7 +10,15 @@ extern int core_mul(int a, int b);
 
 int mylib_counter;
 
+#ifdef PAD
+static const char pad[PAD] = {1};
+static volatile unsigned index_in_pad = 1;
+#endif
+
 __attribute__((noinline)) int mylib_hidden(int x) {
+#ifdef PAD
+	x += pad[index_in_pad];
+#endif
 	return x;
 }
 

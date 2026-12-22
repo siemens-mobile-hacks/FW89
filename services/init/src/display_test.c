@@ -198,6 +198,7 @@ int display_test(int argc, char *argv[]) {
 		return fail("backlight-on", ret);
 	}
 
+#ifndef FW89_SGOLD_FULL /* its panels have no standby */
 	if ((ret = display_sleep(true)) < 0) {
 		free(frame);
 		return fail("sleep-in", ret);
@@ -209,6 +210,7 @@ int display_test(int argc, char *argv[]) {
 		return fail("sleep-out", ret);
 	}
 	printf("display-test: sleep out\n");
+#endif
 	/* The panel's memory isn't relied on across deep standby: black, then the windows again. */
 	memset(frame, 0, (size_t)w * h * sizeof(*frame));
 	ret = display_flush(0, 0, (int)w - 1, (int)h - 1, frame);

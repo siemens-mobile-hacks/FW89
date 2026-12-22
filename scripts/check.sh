@@ -69,7 +69,7 @@ TIMES=build/check-times.txt
 
 declare -A DESCRIPTION=(
 	[lint]="layering, SPDX, blob guard"
-	[build]="EL71 and S75 images"
+	[build]="images of the selected boards"
 	[host]="host tests (ctest)"
 	[emu]="emulator tests"
 )
@@ -108,7 +108,7 @@ emu_tests() {
 	if [[ " $BOARDS " == *" s65 "* && " $TESTS " == *" sgold-s65-card-ram "* ]]; then
 		emu_test sgold-s65-card-ram s65 '^(PASS|FAIL)' test/emu/sgold_s65_card.py --no-build
 	fi
-	if [[ " $BOARDS " == *" s66 "* ]]; then
+	if [[ " $BOARDS " == *" s66 "* || (-n $TESTS && " $BOARDS " == *" s65 "*) ]]; then
 		if [[ " $TESTS " == *" sgold-audio "* || " $TESTS " == *" sgold-audio-ram "* ]]; then
 			emu_test sgold-audio s66 '^(audio|PASS|FAIL)' test/emu/sgold_audio.py --no-build
 			emu_test sgold-audio-ram s66 '^(audio|PASS|FAIL)' test/emu/sgold_audio.py --no-build --ram
@@ -153,6 +153,9 @@ emu_tests() {
 		if [[ " $TESTS " == *" sgold-charge-s65 "* ]]; then
 			emu_test sgold-charge-s65 s66 '^(skipped|start|charging|PASS|FAIL)' test/emu/sgold_charge.py --no-build --phone s65
 		fi
+		if [[ " $TESTS " == *" sgold-charge-cx70 "* ]]; then
+			emu_test sgold-charge-cx70 s66 '^(skipped|start|charging|PASS|FAIL)' test/emu/sgold_charge.py --no-build --phone cx70
+		fi
 		# Files' drives on the S66: Phone, Cache and Config (FFS, FFS_B, FFS_C); Config opens
 		if [[ " $TESTS " == *" sgold-files "* ]]; then
 			emu_test sgold-files s66 '^(PASS|FAIL)' test/emu/sgold_files.py --no-build
@@ -181,6 +184,13 @@ emu_tests() {
 		# The stocks' key click on the PMIC, and the LR38826 off before 0E = 14 (doc/hw/sgold-s66-peripherals.md)
 		if [[ " $TESTS " == *" sgold-click-off "* ]]; then
 			emu_test sgold-click-off 's66 s65' '^(clicks|switch-off|PASS|FAIL)' test/emu/sgold_click_off.py --no-build
+		fi
+		# The debug image's console, and on the CX70 its network scan (doc/hw/gsm-l1-sgold.md)
+		if [[ " $TESTS " == *" sgold-console "* ]]; then
+			emu_test sgold-console s66 '^(console|PASS|FAIL)' test/emu/sgold_console.py --no-build
+		fi
+		if [[ " $TESTS " == *" sgold-console-cx70 "* ]]; then
+			emu_test sgold-console-cx70 s66 '^(skipped|console|cell-scan|PASS|FAIL)' test/emu/sgold_console.py --no-build --board cx70
 		fi
 		# The crash writer on SGOLD (D117): the crash log sector, faults put in through gdb's fixed
 		# port 1234, so one at a time.
@@ -212,7 +222,7 @@ emu_tests() {
 		fi
 		emu_test sgold-shell s66 '^(navigation|PASS|FAIL)' test/emu/sgold_shell.py --no-build
 		emu_test sgold-nsh s66 '^(tick|heap|stack|pattern|keys|ostest|PASS|FAIL)' test/emu/sgold_nsh.py --no-build
-		emu_test sgold-bare 's66 s75 s68' '^(image:|PASS|FAIL)' test/emu/sgold_bare.py --no-build
+		[[ " $BOARDS " != *" s66 "* ]] || emu_test sgold-bare 's66 s75 s68' '^(image:|PASS|FAIL)' test/emu/sgold_bare.py --no-build
 	fi
 	if [[ " $TESTS " == *" uart-probe "* ]]; then
 		emu_test uart-probe 's66 el71 s75 s68' '^(PASS|FAIL)' test/emu/uart_probe.py --no-build
@@ -550,7 +560,7 @@ emu_tests() {
 	# D105: the stock's SRT tones through audiod: the PMIC writes in the stock's order and at the
 	# stock's note lengths (doc/hw/srt.md), from the tone table the image takes from the base
 	emu_test srt el71 '^(srt|FAIL|PASS)' test/emu/srt_test.py --no-build
-	# Settings > Storage > Erase drives on the release image installed as the flasher kit does: the
+	# Settings > Storage > Erase drives on the debug image installed as the flasher kit does: the
 	# stock FFS, then one FW89 volume, each erased and mounted after a restart (waits and key
 	# pauses in the phone's time)
 	emu_test erase-drives 'el71 s75 s68' '^(stock|packages|cancel|erase|again|FAIL|PASS)' \
@@ -740,10 +750,10 @@ for board in sys.argv[1:]:
 # '!' every test but those listed (they build their own images). Without CHECK_TESTS everything
 # is made.
 declare -A NEEDED_BY=(
-	[sgold-full]='sgold-full disk-fill sgold-light sgold-light-s65 sgold-charge sgold-charge-s65 sgold-files sgold-files-bench sgold-rtc sgold-audio sgold-storage sgold-format sgold-cut-format sgold-cut sgold-bootsvc sgold-boards sgold-noffs sgold-java-midi sgold-cpu-star sgold-click-off' [sgold-full-ram]='sgold-audio-ram sgold-full-ram sgold-rtc-ram sgold-s65-card-ram'
-	[sgold-shell]='sgold-shell sgold-r65 sgold-sirius sgold-sk65 sgold-package' [sgold-bare]='sgold-bare' [sgold-nsh]='sgold-nsh' [bare]='bare-hello' [nsh]='nuttx-nsh' [release]='fw89-release files-bench'
-	[debug]='! uart-probe sgold-boards sgold-noffs sgold-bootsvc sgold-rtc sgold-rtc-ram sgold-format sgold-cut-format sgold-cut sgold-storage sgold-audio sgold-audio-ram sgold-full sgold-light sgold-light-s65 sgold-charge sgold-charge-s65 sgold-files sgold-full-ram sgold-s65-card-ram sgold-java-midi sgold-cpu-star sgold-click-off sgold-shell sgold-r65 sgold-sirius sgold-sk65 sgold-package sgold-bare sgold-nsh bare-hello nuttx-nsh fw89-release haltest haltest-fail haltest-card gsm-sync gsm-l1'
-	[ram-bare]='ramboot' [ram-debug]='ramboot ramboot-mmc ramboot-stock imgcheck paging restart' [bsp-boot]='uart-probe bootsvc sgold-bootsvc sgold-rtc-ram sgold-audio sgold-audio-ram sgold-full sgold-files sgold-full-ram sgold-s65-card-ram sgold-java-midi sgold-cpu-star sgold-click-off sgold-shell sgold-r65 sgold-sirius sgold-sk65 sgold-package sgold-bare sgold-nsh ramboot ramboot-mmc ramboot-stock imgcheck paging'
+	[sgold-full]='sgold-full disk-fill sgold-light sgold-light-s65 sgold-charge sgold-charge-s65 sgold-charge-cx70 sgold-files sgold-files-bench sgold-rtc sgold-audio sgold-storage sgold-format sgold-cut-format sgold-cut sgold-bootsvc sgold-boards sgold-noffs sgold-java-midi sgold-cpu-star sgold-click-off sgold-logs sgold-reemit obex-speed' [sgold-full-ram]='sgold-storage-ram sgold-audio-ram sgold-full-ram sgold-rtc-ram sgold-s65-card-ram'
+	[sgold-full-debug]='sgold-console sgold-console-cx70' [sgold-shell]='sgold-shell sgold-r65 sgold-sirius sgold-sk65 sgold-package' [sgold-bare]='sgold-bare' [sgold-nsh]='sgold-nsh' [bare]='bare-hello' [nsh]='nuttx-nsh' [release]='fw89-release files-bench'
+	[debug]='! uart-probe sgold-console sgold-console-cx70 sgold-storage-ram sgold-logs sgold-reemit sgold-files-bench sgold-boards sgold-noffs sgold-bootsvc sgold-rtc sgold-rtc-ram sgold-format sgold-cut-format sgold-cut sgold-storage sgold-audio sgold-audio-ram sgold-full sgold-light sgold-light-s65 sgold-charge sgold-charge-s65 sgold-charge-cx70 sgold-files sgold-full-ram sgold-s65-card-ram sgold-java-midi sgold-cpu-star sgold-click-off sgold-shell sgold-r65 sgold-sirius sgold-sk65 sgold-package sgold-bare sgold-nsh bare-hello nuttx-nsh fw89-release haltest haltest-fail haltest-card gsm-sync gsm-l1'
+	[ram-bare]='ramboot' [ram-debug]='ramboot ramboot-mmc ramboot-stock imgcheck paging restart' [bsp-boot]='uart-probe bootsvc sgold-bootsvc sgold-storage-ram sgold-rtc-ram sgold-audio sgold-audio-ram sgold-full sgold-files sgold-full-ram sgold-s65-card-ram sgold-java-midi sgold-cpu-star sgold-click-off sgold-shell sgold-r65 sgold-sirius sgold-sk65 sgold-package sgold-bare sgold-nsh ramboot ramboot-mmc ramboot-stock imgcheck paging'
 	[mksieffs]='*' [host-tools]='audiod player flac-dsp idle'
 	[card-image]='haltest-card' [mp3-model]='mp3-dsp aac-dsp aac-dsp-gprs'
 )
@@ -934,7 +944,7 @@ stop_jobs() {
 	done
 }
 
-# Keep failed runs for diagnosis. A matching name alone does not identify our files.
+# Keep failed runs for diagnosis, and the flash and card images they started from. A matching name alone does not identify our files.
 stop_instances() {
 	local d
 	for d in "build/run/$1" "build/run/$1"-*; do
@@ -946,6 +956,13 @@ stop_instances() {
 			rm -rf -- "$d"
 		fi
 	done
+	local made=build/check-made-$2
+	if [[ $3 == 0 && -f $made ]]; then
+		while IFS= read -r d; do
+			rm -f -- "$d"
+		done <"$made"
+	fi
+	rm -f -- "$made"
 }
 
 job_result() {
@@ -969,6 +986,8 @@ tier_lint() {
 	python3 scripts/lint.py || status=1
 	echo "self-tests:"
 	python3 scripts/lint.py --self-test || status=1
+	echo "library pins:"
+	python3 scripts/library-pins.py || status=1
 	return "$status"
 }
 
@@ -981,7 +1000,9 @@ queue_images() {
 	local board=$1 tier=$2 what
 	if [ "$board" = s65 ]; then
 		# The same image as the S66's: built once, by the S66's job when it runs too.
-		[[ " $BOARDS " == *" s66 "* ]] && return
+		[[ " ${EMU_BOARDS:-$BOARDS} " == *" s66 "* ]] && return
+		needed sgold-full && queue_job "$tier $board full" "build/check-$tier-$board-full.log" \
+			python3 tools/fw89.py build --board sgold-132x176 -j "$BUILD_J"
 		needed sgold-full-ram && queue_job "$tier $board full-ram" \
 			"build/check-$tier-$board-full-ram.log" \
 			python3 tools/fw89.py build --board sgold-132x176 --ram -j "$BUILD_J"
@@ -991,6 +1012,10 @@ queue_images() {
 		if needed sgold-full; then
 			queue_job "$tier $board full" "build/check-$tier-$board-full.log" \
 				python3 tools/fw89.py build --board sgold-132x176 -j "$BUILD_J"
+		fi
+		if needed sgold-full-debug; then
+			queue_job "$tier $board full-debug" "build/check-$tier-$board-full-debug.log" \
+				python3 tools/fw89.py build --board sgold-132x176 --debug -j "$BUILD_J"
 		fi
 		if needed sgold-full-ram; then
 			queue_job "$tier $board full-ram" "build/check-$tier-$board-full-ram.log" \
@@ -1112,12 +1137,42 @@ emu_test() {
 			label=$(emu_label "$board" "$name" "$part")
 			local owner="$BASHPID-$RANDOM-$RANDOM"
 			local cmd=(env "FW89_CHECK_RUN=$owner" python3 "$@" "${args[@]}" --board "$board" --name "$instance")
+			# build/check-made-OWNER: what the test makes for its phones (tools/emu/emu.py note_source).
+			# shellcheck disable=SC2016 # sh expands it when the job starts
+			cmd=(sh -c 'FW89_CHECK_START=$(date +%s.%N); export FW89_CHECK_START
+				: >"build/check-made-$FW89_CHECK_RUN"; exec "$@"'
+				sh "${cmd[@]:2}")
+			cmd=(env "FW89_CHECK_RUN=$owner" "${cmd[@]}")
 			[ -z "$lock" ] || cmd=(flock "build/check-lock-$lock" "${cmd[@]}")
 			queue_job "$label" "build/check-emu-$board-$id.log" "${cmd[@]}"
 			Q_ALONE[-1]=$alone
 			JOB_CLEANUP[$label]="stop_instances $(printf '%q' "$instance") $owner"
 		done
 	done
+}
+
+# Whether a job of emulator test NAME is queued, on any board.
+queued() {
+	local label
+	for label in "${Q_LABEL[@]}"; do
+		label=${label%:*}
+		[ "${label##* }" != "$1" ] || return 0
+	done
+	return 1
+}
+
+# Fails for a name in CHECK_TESTS that no emu_test registers on any of CHECK_BOARDS.
+check_test_names() {
+	local EMU_BOARDS=" $BOARDS " t status=0
+	emu_tests
+	for t in $TESTS; do
+		if ! queued "$t"; then
+			echo "check.sh: CHECK_TESTS: no emulator test '$t' on $BOARDS" >&2
+			status=1
+		fi
+	done
+	Q_LABEL=() Q_LOG=() Q_CMD=() Q_ALONE=() JOB_CLEANUP=()
+	return "$status"
 }
 
 # The Osmocom network tests: their network's ports are fixed, so one at a time, and alone.
@@ -1207,7 +1262,11 @@ tier_emu() {
 
 	EMU_NAMES=() EMU_BOARDS_OF=() EMU_PATTERN=() EMU_PARTS=()
 	emu_tests
-	local alone=0 a part id
+	local alone=0 a part id t ran=0
+	for t in $TESTS; do
+		queued "$t" || echo "$t: skipped (no fullflash for its boards)"
+	done
+	((${#Q_LABEL[@]})) || return "$SKIP"
 	for a in "${Q_ALONE[@]}"; do
 		alone=$((alone + a))
 	done
@@ -1236,12 +1295,14 @@ tier_emu() {
 				log=build/check-emu-$board-$id.log
 				echo "-- $board ${label#"emu $board "}: $(job_result "$label")" \
 					"(${JOB_TIME[$label]:-?} s, $log)"
+				[ "${JOB_STATUS[$label]:-1}" -eq "$SKIP" ] || ran=1
 				[ "${JOB_STATUS[$label]:-1}" -eq 0 ] || [ "${JOB_STATUS[$label]:-1}" -eq "$SKIP" ] ||
 					status=1
 				grep -E "${EMU_PATTERN[$i]}" "$log"
 			done
 		done
 	done
+	((status || ran)) || return "$SKIP"
 	return "$status"
 }
 
@@ -1255,6 +1316,10 @@ for tier in "${tiers[@]}"; do
 		exit 2
 	fi
 done
+
+if [ -n "$TESTS" ] && [[ " ${tiers[*]} " =~ \ (build|emu)\  ]]; then
+	check_test_names || exit 2
+fi
 
 # The host tier runs alongside the build tier when it comes right after it (the default order):
 # neither needs the other's output, and the builds' serial steps (phoneME, the links) leave cores

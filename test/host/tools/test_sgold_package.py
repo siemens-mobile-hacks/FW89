@@ -8,10 +8,13 @@ import struct
 import sys
 import tempfile
 import unittest
+from unittest import mock
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / 'tools/boardgen'))
+import boardgen  # noqa: E402
 from tools.sgold import audio, flasher, full, kit, layout_plan, package
 
 
@@ -189,6 +192,21 @@ class Full(unittest.TestCase):
             full.package(*args, restore=restored)
             self.assertEqual(restored.read_bytes(), self.base)
             restored.unlink()
+            # After a run: files stay, packages and the crash log give way to the stock OS.
+            used = bytearray(data)
+            for at in (0x260000, 0x1000000, 0x17C0000, 0x17E0000, 0x1800000):
+                used[at] ^= 1
+            out.write_bytes(used)
+            with (mock.patch.object(full, 'stock_map'),
+                  mock.patch.object(full.stock_volumes, 'map_name', return_value='a')):
+                full.package(*args, restore=restored, after_run=True)
+            for at in (0x1000000, 0x17C0000, 0x17E0000):
+                used[at] ^= 1
+            used[0x80000:0xA0000] = self.base[0x80000:0xA0000]
+            used[0x840000:0x840010] = self.base[0x840000:0x840010]
+            self.assertEqual(restored.read_bytes(), used)
+            out.write_bytes(data)
+            restored.unlink()
             for at in (0x80000, 0x220000, 0x83A7D8, 0x840000, 0x840010, 0xFE0000):
                 with out.open('r+b') as f:
                     f.seek(at)
@@ -199,6 +217,37 @@ class Full(unittest.TestCase):
                 with out.open('r+b') as f:
                     f.seek(at)
                     f.write(data[at:at + 1])
+
+    def test_undo_after_packages(self):
+        """The undo is the stock again when FW89 wrote packages over the OS in its apps area."""
+        start, stop = layout_plan.APPS
+        base = bytearray(self.base)
+        base[start:stop] = b'OS' * ((stop - start) // 2)
+        for crashlog in (False, True):
+            if crashlog:
+                base[flasher.CRASHLOG[0]] = 0
+            with (self.subTest(crashlog=crashlog), tempfile.TemporaryDirectory() as directory,
+                  mock.patch.object(flasher, 'bootcore_hook'),
+                  mock.patch.object(flasher, 'resources')):
+                out = Path(directory) / 'kit'
+                flasher.prepare(bytes(base), self.image, out)
+                flash = bytearray(base)
+                for action in ('install', 'undo-os-only'):
+                    parts = sorted((out / action).iterdir())
+                    for part in parts:
+                        at = int(part.stem.split('_From_')[1], 16) << 16
+                        data = part.read_bytes()
+                        flash[at:at + len(data)] = data
+                    if action == 'install':
+                        self.assertEqual(flash[start:stop], base[start:stop])
+                        flash[start:stop] = b'\xff' * (stop - start)
+                self.assertEqual(flash, base)
+                self.assertIn(f'undo-os-only/{parts[-1].name}', flasher.APPS_PARTS)
+
+    def test_apps_area(self):
+        for board in flasher.BOARDS:
+            for sector_map in boardgen.R65_MAPS[board]:
+                self.assertEqual(boardgen.SGOLD_APPS[sector_map], [layout_plan.APPS])
 
     def test_kit(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -234,7 +283,7 @@ class Full(unittest.TestCase):
             out = Path(directory)
             archive = kit.publish(out, self.image)
             private = archive.parent / 'private'
-            for name in kit.PRIVATE:
+            for name in kit.PRIVATE + flasher.APPS_PARTS:
                 path = private / name
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_bytes(b'old')

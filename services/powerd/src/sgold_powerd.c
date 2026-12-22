@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * SGOLD powerd: the battery monitor (S66 and S65, sgold_battery.c), charging on the boards that
+ * SGOLD powerd: the battery monitor (S66, S65 and CX70, sgold_battery.c), charging on the boards that
  * charge (sgold_charge.c) and the backlight's timeout (core.h's policy). No alerts or automatic
  * shutdown yet. The UI's first activity, after its first frame, lights the screen; keys keep it
  * lit; the timeout dims and fades it, then turns it off, at the brightness setting's PWM

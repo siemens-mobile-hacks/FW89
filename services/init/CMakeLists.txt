@@ -18,7 +18,7 @@ endif()
 # Builds with Java carry the MIDP classes as the ROMFS image the board mounts on /rom
 # (tools/romfs.py, os/nuttx/boards/pmb887x/src/fw89_rom.c; D68): nothing is copied to /data.
 add_library(fw89_init OBJECT src/fw89_main.c)
-if(NOT FW89_SGOLD_FULL)
+if(NOT FW89_SGOLD_FULL OR CMAKE_BUILD_TYPE STREQUAL "Debug")
 	target_sources(fw89_init PRIVATE
 		src/debug_cmd.c
 		src/cpu_cmd.c
@@ -36,13 +36,13 @@ if(NOT FW89_SGOLD_FULL)
 		src/net_cmd.c
 		src/httpd.c
 		src/httpd_tls.c
-		src/bt_cmd.c
 		src/ff_bench.c
 	)
-	target_link_libraries(fw89_init PUBLIC fw89_bluetooth)
+	target_link_libraries(fw89_init PRIVATE ${FW89_VIDEO_CORE})
 endif()
 if(NOT FW89_SGOLD_FULL)
-	target_link_libraries(fw89_init PRIVATE ${FW89_VIDEO_CORE})
+	target_sources(fw89_init PRIVATE src/bt_cmd.c)
+	target_link_libraries(fw89_init PUBLIC fw89_bluetooth)
 endif()
 target_link_libraries(fw89_init PUBLIC fw89_bus fw89_platform fw89_safefile fw89_settings fw89_ui
 	fw89_storaged fw89_audiod_dsp fw89_mediad_daemon fw89_powerd fw89_obexd)
@@ -69,7 +69,7 @@ if(FW89_TELEPHONY)
 	target_compile_definitions(fw89_init PRIVATE FW89_TELEPHONY=1)
 endif()
 if(FW89_JAVA)
-	if(NOT FW89_SGOLD_FULL)
+	if(NOT FW89_SGOLD_FULL OR CMAKE_BUILD_TYPE STREQUAL "Debug")
 		target_sources(fw89_init PRIVATE src/java_cmd.c)
 	endif()
 	target_link_libraries(fw89_init PUBLIC fw89_javad)

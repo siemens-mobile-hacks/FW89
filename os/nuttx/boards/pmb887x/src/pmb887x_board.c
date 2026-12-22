@@ -276,7 +276,7 @@ void board_late_initialize(void) {
 	 * busy. The audio data is the image's own (D118); writes are gated by the layout check
 	 * (flashmap_identify, fw89_sgold_storage.c), not by the firmware (D124). */
 	if (power_init() < 0)
-		syslog(LOG_INFO, "sgold: no S65/S66 battery calibration on %s\n", fw89_board()->name);
+		syslog(LOG_INFO, "sgold: no battery calibration on %s\n", fw89_board()->name);
 #endif
 	display_start();
 	if (fw89_sgold_storage() < 0)

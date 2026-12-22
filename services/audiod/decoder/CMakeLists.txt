@@ -73,10 +73,10 @@ if(FW89_DEC_AAC)
 	target_link_libraries(fw89_audiod_decoder PRIVATE fw89_codec_pvaac)
 endif()
 
-# Helix (D106): the boards whose ARM decodes AAC and MP3 without SGOLD2's full precision tables,
+# Helix (D106): every board, SGOLD too (its speaker path leaves the ARM all the decoding),
 # with the ARM kernels and Huffman lookup. Tests set FW89_DEC_HELIX for mp3-dsp (doc/mp3-dsp.md):
 # Helix is then built but not chosen automatically, and the host gets the C kernels.
-if(FW89_BOARD AND NOT FW89_SGOLD_FULL)
+if(FW89_BOARD)
 	set(FW89_DEC_HELIX ON)
 endif()
 if(FW89_DEC_HELIX AND FW89_DEC_AAC AND FW89_DEC_MP3)

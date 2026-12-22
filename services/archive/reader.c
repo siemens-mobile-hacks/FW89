@@ -3,6 +3,7 @@
 #include <archive_entry.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <string.h>
 #include <sys/stat.h>
@@ -27,6 +28,54 @@ static bool safe(const char *name) {
 			p++;
 	}
 	return true;
+}
+
+static bool utf8(const char *name) {
+	const unsigned char *p = (const unsigned char *)name;
+	while (*p) {
+		unsigned more = *p < 0x80 ? 0 : *p >= 0xc2 && *p < 0xe0 ? 1 : (*p & 0xf0) == 0xe0 ? 2
+		              : *p >= 0xf0 && *p < 0xf5 ? 3 : 4;
+		if (more == 4 || (*p == 0xe0 && p[1] < 0xa0) || (*p == 0xed && p[1] > 0x9f) ||
+		        (*p == 0xf0 && p[1] < 0x90) || (*p == 0xf4 && p[1] > 0x8f))
+			return false;
+		for (p++; more; more--)
+			if ((*p++ & 0xc0) != 0x80)
+				return false;
+	}
+	return true;
+}
+
+/* A name in another encoding is taken for CP866, what DOS and Windows archivers write for Russian
+ * names (its box drawing is CP437's too). OUT holds 3 bytes for each of the name's. */
+static void from_cp866(const char *name, char *out) {
+	static const uint16_t box[48] = {0x2591, 0x2592, 0x2593, 0x2502, 0x2524, 0x2561, 0x2562, 0x2556,
+	        0x2555, 0x2563, 0x2551, 0x2557, 0x255d, 0x255c, 0x255b, 0x2510, 0x2514, 0x2534, 0x252c,
+	        0x251c, 0x2500, 0x253c, 0x255e, 0x255f, 0x255a, 0x2554, 0x2569, 0x2566, 0x2560, 0x2550,
+	        0x256c, 0x2567, 0x2568, 0x2564, 0x2565, 0x2559, 0x2558, 0x2552, 0x2553, 0x256b, 0x256a,
+	        0x2518, 0x250c, 0x2588, 0x2584, 0x258c, 0x2590, 0x2580};
+	static const uint16_t last[16] = {0x401, 0x451, 0x404, 0x454, 0x407, 0x457, 0x40e, 0x45e, 0xb0,
+	        0x2219, 0xb7, 0x221a, 0x2116, 0xa4, 0x25a0, 0xa0};
+	for (; *name; name++) {
+		unsigned c = (unsigned char)*name;
+		if (c >= 0xf0)
+			c = last[c - 0xf0];
+		else if (c >= 0xe0)
+			c += 0x440 - 0xe0;
+		else if (c >= 0xb0)
+			c = box[c - 0xb0];
+		else if (c >= 0x80)
+			c += 0x410 - 0x80;
+		if (c >= 0x800) {
+			*out++ = (char)(0xe0 | c >> 12);
+			*out++ = (char)(0x80 | (c >> 6 & 63));
+			*out++ = (char)(0x80 | (c & 63));
+		} else if (c >= 0x80) {
+			*out++ = (char)(0xc0 | c >> 6);
+			*out++ = (char)(0x80 | (c & 63));
+		} else
+			*out++ = (char)c;
+	}
+	*out = 0;
 }
 
 static int extract(struct archive *a, const char *dest, const char *name, bool dir, size_t *left,
@@ -105,9 +154,10 @@ static int process(struct archive *a, const char *path, const char *dest, int in
 	size_t left = OUTPUT_LIMIT;
 	struct archive_entry *e;
 	int i = 0, status;
-	char raw[256];
+	char raw[256], converted[3 * 255 + 1];
 	bool created = false;
-	while ((status = archive_read_next_header(a, &e)) == ARCHIVE_OK) {
+	/* A warning is about the entry, a name that can't be converted for example: it is usable. */
+	while ((status = archive_read_next_header(a, &e)) == ARCHIVE_OK || status == ARCHIVE_WARN) {
 		if (cancel && cancel(ctx))
 			return -ECANCELED;
 		if (i >= ENTRY_LIMIT)
@@ -126,8 +176,16 @@ static int process(struct archive *a, const char *path, const char *dest, int in
 				*ext = 0;
 			name = raw;
 		}
-		if (!name)
-			return -EINVAL;
+		if (!name) { /* the archive says UTF-8 and it isn't: libarchive keeps the bytes to itself */
+			snprintf(raw, sizeof(raw), "file-%d", i + 1);
+			name = raw;
+		}
+		if (!utf8(name)) {
+			if (strlen(name) > 255)
+				return -ENAMETOOLONG;
+			from_cp866(name, converted);
+			name = converted;
+		}
 		while (!strncmp(name, "./", 2))
 			name += 2;
 		bool dir = archive_entry_filetype(e) == AE_IFDIR;

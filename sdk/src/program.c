@@ -9,6 +9,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <pthread.h>
+#include <sched.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -95,7 +96,10 @@ struct module {
 	struct module *next;
 };
 
+/* The UI thread adds and frees entries while programs search it (self): sched_lock around both. */
 static struct module *programs;
+/* Closed modules in RAM that a thread still runs in (UI thread). */
+static struct module *closing;
 
 static char core_version[16];
 
@@ -113,10 +117,14 @@ static const char *version_of(void *ctx, const char *provider) {
 
 static struct module *self(void) {
 	int pid = program_self();
-	for (struct module *m = programs; pid && m; m = m->next)
-		if (m->pid == pid)
-			return m;
-	return NULL;
+	if (!pid)
+		return NULL;
+	sched_lock();
+	struct module *m = programs;
+	while (m && m->pid != pid)
+		m = m->next;
+	sched_unlock();
+	return m; /* it lives as long as the program that asks */
 }
 
 static void *track(struct module *m, struct block *b, size_t n) {
@@ -181,6 +189,8 @@ static void *program_realloc(void *p, size_t n) {
 		program_free(p);
 		return NULL;
 	}
+	if (n > SIZE_MAX - sizeof(struct block))
+		return NULL;
 	struct block *b = untrack(m, p);
 	if (!b)
 		return realloc(p, n);
@@ -238,7 +248,9 @@ static int find_export(const struct fw89_export *t, unsigned n, const char *name
 int module_resolve_core(const char *name, bool console, bool firmware, struct elfload_symbol *out) {
 	int k = firmware ? find_export(fw89_fw_exports, fw89_fw_exports_count, name) : -1;
 	if (k >= 0) {
-		out->addr = (uint32_t)(uintptr_t)fw89_fw_exports[k].addr;
+		out->addr = strcmp(name, "pthread_exit")
+		                    ? (uint32_t)(uintptr_t)fw89_fw_exports[k].addr
+		                    : (uint32_t)(uintptr_t)module_thread_exit;
 		out->structs = 0;
 		return 0;
 	}
@@ -249,6 +261,8 @@ int module_resolve_core(const char *name, bool console, bool firmware, struct el
 		if (c == 0) {
 			out->addr = (uint32_t)(uintptr_t)fw89_exports[mid].addr;
 			out->structs = fw89_exports[mid].structs;
+			if (!strcmp(name, "pthread_create"))
+				out->addr = (uint32_t)(uintptr_t)module_thread_create;
 			for (unsigned i = 0; console && i < sizeof(tracked) / sizeof(tracked[0]); i++)
 				if (!strcmp(name, tracked[i].name))
 					out->addr = (uint32_t)(uintptr_t)tracked[i].fn;
@@ -372,9 +386,24 @@ static struct module *open_installed(const char *file, int kind, char *why, size
 	return mod;
 }
 
+static void release(struct module *m);
+
+static void release_closed(void) {
+	for (struct module **p = &closing; *p;) {
+		struct module *m = *p;
+		if (module_thread_in((uintptr_t)m->code, (uintptr_t)m->code + m->code_size)) {
+			p = &m->next;
+			continue;
+		}
+		*p = m->next;
+		release(m);
+	}
+}
+
 struct module *module_load(const char *path, int kind, char *why, size_t len, int *err) {
 	size_t flen = 0;
 	*err = 0;
+	release_closed();
 	if (!strncmp(path, APP_BIN, strlen(APP_BIN)) && !strchr(path + strlen(APP_BIN), '/'))
 		return open_installed(path + strlen(APP_BIN), kind, why, len, err);
 	uint8_t *file = module_read_file(path, FILE_MAX, &flen, err);
@@ -482,6 +511,18 @@ fail:
 void module_unload(struct module *m) {
 	if (!m)
 		return;
+	release_closed();
+	if (!m->installed &&
+	        module_thread_in((uintptr_t)m->code, (uintptr_t)m->code + m->code_size)) {
+		syslog(LOG_INFO, "program: %s closed, a thread of it still runs\n", m->name);
+		m->next = closing;
+		closing = m;
+		return;
+	}
+	release(m);
+}
+
+static void release(struct module *m) {
 	if (m->installed) {
 		store_close(m->installed);
 	} else {
@@ -547,12 +588,16 @@ int fw89_program_start(const char *path, int argc, char *const argv[], int *in, 
 	        .fd_out = pout[1],
 	        .code_start = code_start,
 	        .code_end = code_end};
+	sched_lock();
 	m->next = programs;
 	programs = m;
+	sched_unlock();
 	int pid = program_spawn(&sp);
 	free(args);
 	if (pid < 0) {
+		sched_lock();
 		programs = m->next;
+		sched_unlock();
 		err = pid;
 		module_say(why, len, pid == -ENOMEM ? "program.no_memory" : "program.cant_start", m->name,
 		        (long)(m->stack / 1024 + 4), NULL);
@@ -582,7 +627,9 @@ int fw89_program_poll(int pid, int *status) {
 	for (struct module **p = &programs; *p; p = &(*p)->next)
 		if ((*p)->pid == pid) {
 			struct module *m = *p;
+			sched_lock();
 			*p = m->next;
+			sched_unlock();
 			syslog(LOG_INFO, "program: %s ended, status %d\n", m->name, *status);
 			module_unload(m);
 			break;

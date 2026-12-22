@@ -6,6 +6,7 @@
  */
 #pragma once
 
+#include <pthread.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -15,8 +16,16 @@ struct module;
  * in WHY and the errno in *ERR. */
 struct module *module_load(const char *path, int kind, char *why, size_t len, int *err);
 
-/* Frees it: its code becomes writable again first. Nothing of it may run any more. */
+/* Closes it. Nothing of it may run any more but threads it detached (threads.c): code in RAM is
+ * freed once they have ended, and the store writes only then. */
 void module_unload(struct module *m);
+
+/* What a module's pthread_create and pthread_exit link to. */
+int module_thread_create(
+        pthread_t *thread, const pthread_attr_t *attr, void *(*fn)(void *), void *arg);
+void module_thread_exit(void *value);
+/* The start address of a running module thread that started in [start, end); 0 for none. */
+uintptr_t module_thread_in(uintptr_t start, uintptr_t end);
 
 /* Its entry point's address (main, or the UI app's struct fw89_app_def). */
 uintptr_t module_entry(const struct module *m);

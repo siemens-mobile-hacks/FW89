@@ -294,7 +294,9 @@ Notes holds 128 local UTF-8 files of up to 1023 bytes each. Calendar holds 64
 events with titles up to 96 UTF-8 bytes. Use YYYYMMDD for dates and HHMM for
 times. Events may be all-day, timed or recurring. Editing or deleting a repeating
 event changes the whole series. There are no background event alerts or locked
-notes. Calendar and the date calculator cover 1900 through 2200.
+notes. Calendar and the date calculator cover 1900 through 2200. A damaged calendar
+file opens with the events that can be read; the old file stays beside it as
+`calendar.events-v1.damaged1` (to `9`), and a dialog says so.
 
 In Notes, event titles and message bodies, press **Send** to open editing tools.
 Choose Select text and move with the arrows, or choose Select all. Copy and Cut
@@ -396,7 +398,7 @@ state follow as mediad's and audiod's events arrive.
 | `folder` | Folders first (accent folder icon, item count), then files (type icon: Play for videos; size), sorted by name with numbers in order. Shows Latin, Cyrillic and CJK names | Centre: open folder; play audio (the folder becomes the queue, Now playing opens in Music and Back returns here; a file the library hasn't indexed plays alone, its folder following it); run a `.jar` in Java (Back returns here); play a video in Video, by its extension or its first bytes (Back returns here); show a picture in Pictures, by its extension or its first bytes (Back returns here); open PDFs and archives in [Documents](#documents); other files open in the [Viewer](#viewer), as text or as hex rows (Back returns here). Left softkey: options. Back: up one level |
 | `file-options` | Play/Open, Open as text and Open as hex (files only, known types too: the [Viewer](#viewer)), Copy, Move, Delete, Rename, Create ZIP, Info, New folder (only New folder in an empty folder) | as options sheets |
 | `copy-to` | Destination picker: path line, "Up one level", sub-folders only; at the top level the two drives | Centre/Right: open folder. Left: up. Left softkey: Copy here / Move here. Right softkey: Cancel |
-| `progress` | Progress dialog: file being copied, bar, "2 of 3", percent, bytes done/total | Right softkey: Cancel. Ends with a toast ("3 files copied") |
+| `progress` | Progress dialog: file being copied, bar, "2 of 3", percent, bytes done/total | Right softkey: Cancel. Ends with a toast ("3 files copied"). A move to the other drive deletes only what it copied: files that came to the folder or changed during the copy stay in it, and a dialog says so |
 | `delete` | Delete confirmation: name, size (and file count for folders), "This can't be undone." | Left softkey: Delete. Right softkey: Cancel |
 | `rename`, `rename-latin`, `rename-empty`, `new-folder` | Multi-tap editor, see below (`rename-empty`: the field erased, so the right softkey reads Back) | see below |
 | `symbols` | Symbol table (7 columns) over the editor | Joystick (by rows of 7), centre/left softkey inserts, Back or `*` closes; hold `*`: the other alphabet |
@@ -811,8 +813,10 @@ system screens without a header, so the number gets the whole width:
     *Hold*, then *Resume* when the network confirms the hold. End works while held too.
   - **Incoming:** *Answer* (left softkey, centre or Send) and *Reject* (right softkey or END).
     The incoming call lights the screen without unlocking it.
-    The call screen takes its keys with the keypad locked too, and under a system dialog it
-    waits behind the dialog.
+    The call screen takes its keys with the keypad locked and with a system dialog up too: the
+    low-battery, SIM PIN and charging-details dialogs hide behind the call and show again after
+    it. A battery alert during a call shows a toast. The battery-empty countdown stays in front
+    except while the phone rings, but the keys are the call's.
   - **Ended:** *Call ended* and, when the network said why, the cause (*Busy.*, *No answer.*,
     *Number not in use.*, …); the time is the call's length if it connected. *Done* (right
     softkey, centre or END) closes the screen, back on the idle screen (not in the dialler).

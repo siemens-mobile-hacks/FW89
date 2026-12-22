@@ -1,0 +1,163 @@
+/* SPDX-License-Identifier: MIT */
+/*
+ * Documents' screens (apps/documents/documents.c) with a second document opened from Files while
+ * a screen about the first one is up: none of them stays over it. The archives and PDFs are
+ * stand-ins.
+ */
+#include "sdk_stand_in_edit.h"
+
+#include "../../../apps/documents/documents.c"
+
+struct pdf {
+	int dummy;
+};
+static struct pdf doc;
+static int open_error;
+
+struct pdf_job *pdf_job_start(const char *path, struct pdf *pdf, unsigned page,
+        const struct fw89_picture_opts *box, int *err) {
+	(void)path;
+	(void)pdf;
+	(void)page;
+	(void)box;
+	*err = 0;
+	return (struct pdf_job *)&doc;
+}
+bool pdf_job_done(const struct pdf_job *j) {
+	(void)j;
+	return true;
+}
+int pdf_job_finish(struct pdf_job *j, struct pdf **pdf, char **text, struct fw89_picture **scan) {
+	(void)j;
+	*text = NULL;
+	*scan = NULL;
+	*pdf = open_error ? NULL : &doc;
+	return open_error;
+}
+void pdf_job_drop(struct pdf_job *j) {
+	(void)j;
+}
+unsigned pdf_pages(const struct pdf *pdf) {
+	return pdf ? 5 : 0;
+}
+void pdf_close(struct pdf *pdf) {
+	(void)pdf;
+}
+int fw89_archive_read(const char *path, const char *dest, int index,
+        int (*visitor)(void *ctx, const char *name, int64_t size), bool (*cancel)(void *ctx),
+        void *ctx) {
+	(void)path;
+	(void)index;
+	(void)cancel;
+	return dest ? -EIO : visitor(ctx, "a", 1);
+}
+int fw89_archive_zip(const char *path, bool (*cancel)(void *ctx), void *ctx) {
+	(void)path;
+	(void)cancel;
+	(void)ctx;
+	return 0;
+}
+
+/* What Documents draws with, beyond the shared stand-ins. */
+void fw89_format_size(char *buf, size_t len, uint64_t bytes) {
+	snprintf(buf, len, "%u", (unsigned)bytes);
+}
+int fw89_collate(const char *a, const char *b) {
+	return strcmp(a, b);
+}
+void fw89_status_get(struct fw89_status *out) {
+	*out = (struct fw89_status){.card = 1};
+}
+void fw89_picture_close(struct fw89_picture *p) {
+	(void)p;
+}
+int fw89_ui_size(int size) {
+	(void)size;
+	return 100;
+}
+void fw89_title_pill(fw89_screen *s, const char *pill) {
+	(void)s;
+	(void)pill;
+}
+unsigned fw89_list_focus(fw89_screen *s) {
+	(void)s;
+	return 0;
+}
+void fw89_list_path(fw89_screen *s, const char *path) {
+	(void)s;
+	(void)path;
+}
+void fw89_textview(fw89_screen *s, const char *text) {
+	(void)s;
+	(void)text;
+}
+fw89_el fw89_panel(fw89_screen *s, int gap) {
+	(void)s;
+	(void)gap;
+	return (fw89_el){0};
+}
+fw89_el fw89_el_image(fw89_screen *s, fw89_el parent, unsigned flags, const uint16_t *px, int w,
+        int h, int stride) {
+	(void)s;
+	(void)flags;
+	(void)px;
+	(void)w;
+	(void)h;
+	(void)stride;
+	return parent;
+}
+
+static struct documents *d;
+
+static void finish(void) {
+	while (d->busy)
+		poll_job(d);
+}
+
+int main(void) {
+	const struct fw89_app_def *app = &fw89_app_documents;
+	CHECK(app->create(&the_app) == 0);
+	d = the_app.data;
+	fw89_screen *first = the_app.top;
+
+	/* The page number of a PDF is asked for. */
+	app->open(&the_app, "/data/a.pdf");
+	finish();
+	page_choice(first, 0);
+	CHECK(the_app.top != first);
+	app->open(&the_app, "/data/b.zip");
+	CHECK(the_app.top == first);
+	finish();
+	CHECK(d->count == 1);
+
+	/* An archive's folder picker. */
+	activate(first, 0);
+	CHECK(the_app.top != first);
+	app->open(&the_app, "/data/c.pdf");
+	CHECK(the_app.top == first && !d->dirs);
+	finish();
+
+	/* The Pages sheet of a PDF, chosen from after another that can't be opened. */
+	open_error = -EINVAL;
+	app->open(&the_app, "/data/broken.pdf");
+	finish();
+	page_choice(first, 2);
+	CHECK(!d->busy && d->page == 0);
+	page_choice(first, 0);
+	CHECK(the_app.top == first);
+
+	/* A failed extraction's question, answered after another document came. */
+	open_error = 0;
+	app->open(&the_app, "/data/b.zip");
+	finish();
+	start(d, EXTRACT);
+	finish();
+	app->open(&the_app, "/data/c.pdf");
+	finish();
+	retry(first, true);
+	CHECK(the_app.top == first);
+
+	fw89_screen_pop(first);
+	app->destroy(&the_app);
+	return failures != 0;
+}

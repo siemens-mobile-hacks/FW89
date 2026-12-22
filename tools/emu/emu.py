@@ -334,6 +334,33 @@ def esn_cache_path(base):
     return ESN_CACHE / (sha256_file(base) + '.esn')
 
 
+FICLONE = 0x40049409  # linux/fs.h
+
+
+def clone(src, dst):
+    """Copies a file; on btrfs and XFS the copy takes no room until one of the two changes."""
+    with open(src, 'rb') as a, open(dst, 'wb') as b:
+        try:
+            fcntl.ioctl(b, FICLONE, a.fileno())
+            return
+        except OSError:
+            pass
+    shutil.copyfile(src, dst)
+
+
+def note_source(path):
+    """Under check.sh: lists a flash or card this test made itself, not one made before the test
+    started, for check.sh to delete once the test has passed."""
+    owner = os.environ.get('FW89_CHECK_RUN')
+    listing = ROOT / 'build' / f'check-made-{owner}'
+    if not owner or not listing.exists() or not path.is_relative_to(ROOT / 'build'):
+        return
+    started = os.environ.get('FW89_CHECK_START')
+    if started and path.stat().st_mtime >= float(started):
+        with open(listing, 'a') as f:
+            f.write(f'{path}\n')
+
+
 def find_sidecar(flash):
     """FLASH.esn if it exists, else the cache entry for FLASH, else None."""
     sidecar = Path(str(flash) + '.esn')
@@ -551,7 +578,8 @@ def start(name, device, flash, serial=False, wav=False, sdcard=None, accessory=N
     if owner := os.environ.get('FW89_CHECK_RUN'):
         (d / '.check-run').write_text(owner)
     copy = d / 'flash.bin'
-    shutil.copyfile(flash, copy)
+    clone(flash, copy)
+    note_source(flash)
 
     args = [EMU, '--device', board_file(device, d, battery), '--fullflash', str(copy), '--headless',
             '--qemu-monitor', f'unix:{d / "mon.sock"},server=on,wait=off']
@@ -615,7 +643,8 @@ def start(name, device, flash, serial=False, wav=False, sdcard=None, accessory=N
         if not sd.exists():
             raise EmuError(f'no such card: {sd}')
         if sd.is_file():
-            shutil.copyfile(sd, d / 'sdcard.img')
+            clone(sd, d / 'sdcard.img')
+            note_source(sd)
             sd = d / 'sdcard.img'
         args += ['--sdcard', str(sd)]
     if wait_serial and not serial:

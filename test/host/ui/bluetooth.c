@@ -117,7 +117,7 @@ void __wrap_fw89_bluetooth_status(struct fw89_bluetooth_status *out) {
 			radio.link = FW89_BT_CONFIGURING;
 		}
 	}
-	if (radio.link == FW89_BT_CONFIGURING && elapsed >= 2000) {
+	if (radio.link == FW89_BT_CONFIGURING && elapsed >= (requested == FW89_BT_PAIR_ONLY ? 3000 : 2000)) {
 		if (requested == FW89_BT_PAIR_ONLY) {
 			bonded = true;
 			radio.link = FW89_BT_DISCONNECTED;

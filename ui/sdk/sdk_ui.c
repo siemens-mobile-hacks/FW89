@@ -32,6 +32,7 @@
 #include <settings/settings.h>
 #include <storaged/storaged.h>
 #include <telephony/telephony.h>
+#include <platform/sgold_sim.h>
 
 #include <fw89/bus.h>
 #include <fw89/canvas.h>
@@ -1280,6 +1281,16 @@ int fw89_sys_reset(void) {
 	return first;
 }
 
+int fw89_sim_name(char *buf, size_t len) {
+#if defined(FW89_SGOLD_FULL) && !defined(FW89_RAMBOOT)
+	return sgold_sim_name(buf, len);
+#else
+	(void)buf;
+	(void)len;
+	return -1;
+#endif
+}
+
 bool fw89_has_card_slot(void) {
 	struct platform_board_device dev;
 	platform_board_device(&dev);
@@ -1346,11 +1357,14 @@ void fw89_device_info(struct fw89_device *out) {
 	        ui_test.build_fixed ? "0000000" : FW89_BUILD_COMMIT);
 	snprintf(out->built, sizeof(out->built), "%s",
 	        ui_test.build_fixed ? "2026-12-06" : FW89_BUILD_DATE);
+	platform_imei_from(out->imei, NULL);
+}
+
+void fw89_device_imei_source(char *buf, size_t len) {
+	char imei[16];
 	enum platform_imei_source from;
-	if (platform_imei_from(out->imei, &from) == PLATFORM_IMEI_OK)
-		snprintf(out->imei_from, sizeof(out->imei_from), "%s", platform_imei_source_name(from));
-	else
-		out->imei_from[0] = '\0';
+	bool ok = platform_imei_from(imei, &from) == PLATFORM_IMEI_OK;
+	snprintf(buf, len, "%s", ok ? platform_imei_source_name(from) : "");
 }
 
 /* fw89 sys [reset]: every phone setting as fw89_sys_get gives it ("-" for none), or the reset. */

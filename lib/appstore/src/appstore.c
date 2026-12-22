@@ -1126,7 +1126,10 @@ static int rewrite(struct appstore *s, unsigned i, uint32_t avoid_from, uint32_t
 }
 
 static int move_record(struct appstore *s, unsigned i, uint32_t avoid_from, uint32_t avoid_to) {
-	return rewrite(s, i, avoid_from, avoid_to);
+	int ret = rewrite(s, i, avoid_from, avoid_to);
+	if (!ret)
+		s->moved = true;
+	return ret;
 }
 
 unsigned appstore_stale(const struct appstore *s, uint32_t *bytes) {
@@ -1193,6 +1196,15 @@ int appstore_relink(struct appstore *s) {
 	return first;
 }
 
+/* A module that moved to make room has a new sequence number: what is linked to it is stale. Every
+   operation that may allocate ends here, also one that failed. */
+static int finish(struct appstore *s, int ret) {
+	if (s->moved)
+		appstore_relink(s);
+	s->moved = false;
+	return ret;
+}
+
 /* --- Install ---------------------------------------------------------------------------------- */
 
 /* elfload_lookup against these stand-in bases tells a symbol's region and offset (0 means
@@ -1231,8 +1243,8 @@ static int retire_superseded(struct appstore *s, int fresh) {
 	return 0;
 }
 
-int appstore_install(struct appstore *s, const void *elf, size_t len, const char *bundle,
-        char *why, size_t why_len) {
+static int install(struct appstore *s, const void *elf, size_t len, const char *bundle, char *why,
+        size_t why_len) {
 	step(s, APPSTORE_STEP_CHECK);
 	struct elfload *m = calloc(1, sizeof(*m));
 	struct build b = {.s = s};
@@ -1294,7 +1306,8 @@ int appstore_install(struct appstore *s, const void *elf, size_t len, const char
 	uint32_t nexports = 0;
 	for (const char *p = m->exports; p && p < m->exports + m->exports_len; p += strlen(p) + 1)
 		nexports++;
-	uint32_t data_size = m->size[ELFLOAD_DATA];
+	/* In words, as the record stores its initialised part: the last ones padded with zeros. */
+	uint32_t data_size = up(m->size[ELFLOAD_DATA], 4);
 	int except = old ? (int)(old - s->rec) : -1;
 	uint32_t data_va = window_slot(s, false, up(data_size, APPSTORE_PAGE), except);
 	uint32_t hot_va = window_slot(s, true, up(m->size[ELFLOAD_HOT], APPSTORE_PAGE), except);
@@ -1308,7 +1321,7 @@ int appstore_install(struct appstore *s, const void *elf, size_t len, const char
 	}
 	uint8_t *code = malloc(m->size[ELFLOAD_CODE] ? m->size[ELFLOAD_CODE] : 1);
 	uint8_t *hot = malloc(m->size[ELFLOAD_HOT] ? m->size[ELFLOAD_HOT] : 1);
-	uint8_t *data = malloc(data_size ? data_size : 1);
+	uint8_t *data = calloc(1, data_size ? data_size : 1);
 	struct elfload_link link = {.resolve = link_resolve,
 	        .reloc = link_reloc,
 	        .ctx = &b,
@@ -1335,7 +1348,7 @@ int appstore_install(struct appstore *s, const void *elf, size_t len, const char
 			ret = say(why, why_len, ret, "%s can't be installed: %s", name,
 			        b.err ? "out of memory" : m->error);
 	}
-	uint32_t data_init = data_size & ~3u;
+	uint32_t data_init = data_size;
 	while (!ret && data_init >= 4 && data_init > b.data_reloc_end && rd32(data + data_init - 4) == 0)
 		data_init -= 4;
 	struct layout l = {0};
@@ -1495,7 +1508,12 @@ out:
 	return ret;
 }
 
-int appstore_install_resources(struct appstore *s, const char *bundle, unsigned count,
+int appstore_install(struct appstore *s, const void *elf, size_t len, const char *bundle,
+        char *why, size_t why_len) {
+	return finish(s, install(s, elf, len, bundle, why, why_len));
+}
+
+static int install_resources(struct appstore *s, const char *bundle, unsigned count,
         const char *const names[], const void *const data[], const uint32_t lens[], char *why,
         size_t why_len) {
 	if (!bundle || !*bundle || strlen(bundle) > APPSTORE_NAME_MAX)
@@ -1562,6 +1580,12 @@ int appstore_install_resources(struct appstore *s, const char *bundle, unsigned 
 	return say(why, why_len, 0, "%s's files installed", bundle);
 }
 
+int appstore_install_resources(struct appstore *s, const char *bundle, unsigned count,
+        const char *const names[], const void *const data[], const uint32_t lens[], char *why,
+        size_t why_len) {
+	return finish(s, install_resources(s, bundle, count, names, data, lens, why, why_len));
+}
+
 /* --- Uninstall -------------------------------------------------------------------------------- */
 
 /* Whether a read-only span holds a copy of record I's module, which would come back. */
@@ -1625,7 +1649,7 @@ static bool used_by_others(struct appstore *s, const struct appstore_module *lib
 	return false;
 }
 
-int appstore_uninstall(struct appstore *s, const char *name, char *why, size_t why_len) {
+static int uninstall(struct appstore *s, const char *name, char *why, size_t why_len) {
 	s->error[0] = 0;
 	struct appstore_module *m = live_named(s, name, false);
 	if (!m) {
@@ -1670,11 +1694,16 @@ int appstore_uninstall(struct appstore *s, const char *name, char *why, size_t w
 	return say(why, why_len, 0, "%s uninstalled", name);
 }
 
+int appstore_uninstall(struct appstore *s, const char *name, char *why, size_t why_len) {
+	return finish(s, uninstall(s, name, why, why_len));
+}
+
 static bool of_package(const struct appstore_module *m, const char *bundle) {
 	return !strcmp(m->kind == APPSTORE_RESOURCES ? m->name : m->bundle, bundle);
 }
 
-int appstore_uninstall_package(struct appstore *s, const char *bundle, char *why, size_t why_len) {
+static int uninstall_package(
+        struct appstore *s, const char *bundle, char *why, size_t why_len) {
 	s->error[0] = 0;
 	bool found = false;
 	for (unsigned i = 0; i < s->n; i++) {
@@ -1721,6 +1750,10 @@ int appstore_uninstall_package(struct appstore *s, const char *bundle, char *why
 	return say(why, why_len, 0, "%s uninstalled", bundle);
 }
 
+int appstore_uninstall_package(struct appstore *s, const char *bundle, char *why, size_t why_len) {
+	return finish(s, uninstall_package(s, bundle, why, why_len));
+}
+
 /* --- Compaction ------------------------------------------------------------------------------- */
 
 int appstore_compact(struct appstore *s) {
@@ -1748,7 +1781,8 @@ int appstore_compact(struct appstore *s) {
 	/* Drop the records erased from the table. */
 	unsigned w = 0;
 	for (unsigned i = 0; i < s->n; i++) {
-		if (!s->live[i] && !s->tomb[i] && memcmp(at(s, s->rec[i].addr), MAGIC, 8) != 0)
+		const struct hdr *h = hdr_at(s, s->rec[i].addr);
+		if (!s->live[i] && !s->tomb[i] && memcmp(h->magic, MAGIC, 8) != 0 && !v2(h))
 			continue;
 		s->rec[w] = s->rec[i];
 		s->live[w] = s->live[i];

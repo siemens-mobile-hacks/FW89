@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * The D1094's charger registers on the SGOLD phones that charge (board charge_enabled: the S66 and
- * S65), for platform/power/charger.c: hal/pmic.h's charger calls over the S66's polled transfer
+ * The D1094's charger registers on the SGOLD phones that charge (board charge_enabled: the S66,
+ * S65 and CX70), for platform/power/charger.c: hal/pmic.h's charger calls over the S66's polled transfer
  * (hal_sgold_pmic_charger), since the generic I2C read fails there (doc/hw/pmic-stock-writes.md).
  * PM_CHARGE_UC and the interrupt are hal/src/pmic/pmic_charger.c's. doc/hw/sgold-s66-charging.md.
  */

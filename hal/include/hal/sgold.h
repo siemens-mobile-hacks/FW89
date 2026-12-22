@@ -6,6 +6,16 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include <board.h>
+
+/* The SGOLD phones whose stock was compared with the S66's for the battery, the charger, the mono
+ * route and the key click (doc/hw/sgold-s66-charging.md "CX70"), on the same D1094 and flash
+ * layout A. */
+static inline bool hal_sgold_s66_like(void) {
+	return fw89_board_is(FW89_PHONE_S66) || fw89_board_is(FW89_PHONE_S65) ||
+	       fw89_board_is(FW89_PHONE_CX70);
+}
+
 bool hal_sgold_display_init(void);
 bool hal_sgold_display_write(unsigned x, unsigned y, unsigned w, unsigned h,
         const uint16_t *pixels, unsigned stride);
@@ -69,10 +79,19 @@ bool hal_sk65_ru(void);
  * transfer. */
 bool hal_sgold_pmic_charger(uint8_t reg, uint8_t *value, bool read);
 
+/* The SIM card's supply on the CX70, its stock's two whole values: SUPPLY_VOLTAGE_2 = 0E, then
+ * SUPPLY_ENABLE_1 = 1F (on) or 0F (off). Refused when the registers don't hold the stock's other
+ * bits. 0, -ENODEV elsewhere, -EPERM or -EIO; both registers as read afterwards. */
+int hal_sgold_pmic_sim(bool on, int16_t *enable, int16_t *voltage);
+
+/* The CX70's RF supplies, its stock's values: SUPPLY_VOLTAGE_3 = 00 (PMB6270) or 02, 0A (HD155155)
+ * and SUPPLY_ENABLE_3 = 21, 23 (on) or 20 (off). 0, -ENODEV elsewhere or -EIO. */
+int hal_sgold_pmic_rf(bool on, bool hd155155);
+
 /* S66 D1094xx mono path only, doc/hw/pmic-stock-writes.md. The DAC runs in the 16 kHz family
  * (PCM), or the 32 kHz one with khz32 (the DSP synth, doc/hw/sgold-s66-dsp.md "Stock MIDI"). */
 bool hal_s66_speaker(bool on);
 bool hal_s66_speaker_rate(bool on, bool khz32);
-/* The stock's key click on the PMIC's click generator (S66, S65); false elsewhere or on a bus
+/* The stock's key click on the PMIC's click generator (S66, S65, CX70); false elsewhere or on a bus
  * error. */
 bool hal_sgold_key_click(void);

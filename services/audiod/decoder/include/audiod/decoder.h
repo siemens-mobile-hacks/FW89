@@ -122,6 +122,8 @@ struct dec_backend {
 	/* Optional: direct output (dec_set_direct()). */
 	int (*direct)(void *state, dec_direct_sink sink, void *ctx);
 	int (*passthrough)(void *state, dec_direct_sink sink, void *ctx, unsigned limit);
+	/* Optional: mono PCM for an output of out_rate (dec_set_mono()). */
+	int (*mono)(void *state, unsigned out_rate);
 };
 
 #define DEC_MAX_BACKENDS 20
@@ -171,6 +173,10 @@ int dec_open_with(struct dec **out, const struct dec_reader *rd, const char *nam
 void dec_get_info(const struct dec *d, struct dec_info *out);
 const char *dec_backend_name(const struct dec *d);
 void dec_set_urgent(struct dec *d, bool low);
+/* The output is mono at out_rate: dec_decode() then delivers mono, still at the stream's rate, and
+ * may leave out what out_rate can't carry. dec_get_info() keeps the stream's channels. Before the
+ * first dec_decode(). DEC_ERR_UNSUPPORTED if the backend can't: the caller mixes. */
+int dec_set_mono(struct dec *d, unsigned out_rate);
 /* Sends d's granules to sink instead of decoding them to PCM (NULL: PCM again). Meanwhile
  * dec_decode() returns whole frames and leaves pcm alone; the sink gets those frames' granules
  * during the call. DEC_ERR_UNSUPPORTED if the backend can't. Takes effect from the next frame;
