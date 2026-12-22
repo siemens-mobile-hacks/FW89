@@ -160,3 +160,40 @@ cable prompt. The host uses the hardware kit's loadPayload and console
 functions on one open port. This avoids a close and reopen and retains
 any available FW89 startup evidence. Only the second 16-second interval
 tests the native cable. Neither stage measures the external pull-up.
+
+## First completed physical run
+
+On 2026-12-22 the affected S75 returned both reports for the 11,584-byte
+probe from 86c82901. Its SHA-256 is
+\`228d8084ef1c152ae41fd3aebb68a4ac88e067767ee765122f93f2781c7c49e9\`.
+The comparison phone that previously enumerated stock has not yet
+run this probe in the recorded tests.
+
+| Interval | USB power at end | Sampled line states |
+| --- | --- | --- |
+| UART self-test, 1–6 | 0 | A each second (J and SE1) |
+| Cable test, 1–12 | 0 | 8 each second (SE1) |
+| Cable test, 13 | 1 | B (SE0, J and SE1 in unknown order) |
+| Cable test, 14–16 | 1 | 1 each second (only SE0) |
+
+Both stages reported start=1, supply=11 (07=0B), cfg=3, pin=500 and
+detach=1. Readback of 0B happened at controller start, before native
+power was detected. The UART adapter receives on the phone's TX/D+
+and transmits on RX/D−. A is consistent with D+ high and D− changing
+as the launcher requests a report. Neither A nor the unplugged 8
+establishes how strongly D+ is biased. See the [S75 circuit](../hw/usb.md#s75-attach-path).
+
+The controller latched RESET (events=8) during the second stage. This
+can happen on entry to SE0. The bit alone cannot identify the driver of
+the lines. No SETUP event (bit 5), request (ffff), assigned address or
+configuration followed. Linux did not expose 1209:0001. The probe
+returned its result over UART, so this failure occurred with the RAM
+program still running. The same powered SE0 symptom occurs in FW89
+with USB already powered when attachment begins.
+
+The next controlled comparison is this exact binary on the S75 known
+to enumerate stock, using the same native cable and PC port. If it
+enumerates, the difference follows the handset under the same program.
+If it also shows powered SE0, investigate shared BSP initialization
+against stock on that phone. A sample without USB power or a missing
+UART report cannot serve as a negative control.

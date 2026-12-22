@@ -84,6 +84,15 @@ in either window. The failure precedes any observed descriptor or disk
 request. See the [paired traces](../hw/usb.md#s75-without-a-sim) and
 [independent RAM control](../spikes/s75-usb-attachment.md).
 
+### Completed physical RAM control
+
+The [11,584-byte BSP CDC probe](../spikes/s75-usb-attachment.md#first-completed-physical-run)
+reproduced powered SE0 and no SETUP on the affected handset while
+FW89 was absent. The probe survived the cable changes and replied
+over UART. In the virtual no-host run, the same probe reported J
+throughout the powered interval. The stock comparison is still on
+a different handset.
+
 ## What should happen
 
 A host that never detects the pull-up cannot enumerate the device.

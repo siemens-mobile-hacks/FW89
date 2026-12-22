@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 foreach(test test_screen test_audio test_audio_scripts test_video_audio test_playback_report
 		test_fw_scan test_route_script
-		test_check_includes test_haltest test_ramboot test_licenses test_phone_view
+		test_check_includes test_haltest test_ramboot test_s75_usb test_licenses test_phone_view
 		test_sgold_package test_stock_resources test_dsp_bundle test_stock_hwid test_stock_flash
 		test_emu_variants test_stock_light test_stock_poweroff test_stock_bootsvc test_stock_volumes
 		test_stock_card test_stock_keypad test_stock_battery test_stock_charging test_stock_display

@@ -125,6 +125,38 @@ def watch(before, duration):
     return False
 
 
+def summarize_result(line):
+    """Decode only the native cable interval. Power is sampled at each second's end."""
+    fields = dict(item.split("=", 1) for item in line.decode("ascii", "replace").split() if "=" in item)
+    power, lines = fields.get("power", ""), fields.get("lines", "")
+    if fields.get("start") == "0":
+        return "The phone could not start the CDC controller."
+    if fields.get("configured") == "1":
+        return "The phone reached USB configuration."
+    if fields.get("addressed") == "1":
+        return "The host assigned an address. Configuration did not complete."
+    try:
+        events = int(fields["events"], 16)
+        setup = int(fields["setup"], 16)
+    except (KeyError, ValueError):
+        return "Incomplete cable report. Check the raw UART line."
+    if setup != 0xffff or events & 0x20:
+        return "The phone saw a SETUP request but no assigned address."
+    if len(power) != 16 or len(lines) != 16 or set(power) - set("01?"):
+        return "Incomplete cable report. Check the raw UART line."
+    if "1" not in power:
+        return "No USB power detected at the sample points. No SETUP request observed."
+    # Ignore the insertion interval. Its bitmask can contain a transient J
+    # or a reset indication just from the transition to SE0.
+    steady = [lines[i] for i in range(1, len(power)) if power[i-1:i+1] == "11"]
+    if not steady:
+        return "USB power detected too briefly to assess idle. No SETUP request observed."
+    if set(steady) == {"1"}:
+        return (f"Both lines read low (SE0) in all {len(steady)} intervals bounded by USB power samples. "
+                "No SETUP request observed. Check the D+ pull-up path.")
+    return "USB power detected, but no SETUP request observed. Check the sampled line states."
+
+
 def run_probe(proc):
     wait_line(proc, b"keep UART connected", None)
     print("Checking USB startup and UART return. Leave UART connected.", flush=True)
@@ -136,7 +168,8 @@ def run_probe(proc):
     found = watch(devices(), 17)
     time.sleep(max(0, deadline - time.monotonic()))
     print("\nSWAP BACK. Move the phone to UART. Leave the PC end attached.", flush=True)
-    wait_line(proc, b"S75 RESULT ", 42, request=True)
+    line = wait_line(proc, b"S75 RESULT ", 42, request=True)
+    print(summarize_result(line))
     return found
 
 
