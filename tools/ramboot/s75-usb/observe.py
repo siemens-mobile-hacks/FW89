@@ -18,6 +18,8 @@ BLOCK = Path("/sys/class/block")
 TRACE = (Path("/sys/kernel/tracing"), Path("/sys/kernel/debug/tracing"))
 EVENTS = ("xhci_handle_port_status", "xhci_get_port_status")
 PORT = re.compile(r"\bport (\d+-\d+): 0x([0-9a-fA-F]{8})\b")
+SAVED = re.compile(r"^(\d+\.\d+|-) (\d+-\d+) ([0-9a-fA-F]{8})\b")
+SPEED = {1: "full", 2: "low", 3: "high", 4: "super", 5: "super-plus"}
 FLAGS = {0: "connected", 1: "enabled", 4: "reset", 17: "connect-change", 21: "reset-complete"}
 CHANGE = (1 << 4) | (1 << 17) | (1 << 21)
 
@@ -53,27 +55,48 @@ def capture():
 
 def report(lines):
     states = {}
+    connected = {}
     lost = False
     for line in lines:
         if "LOST " in line:
             lost = True
-        if not any(f"{e}:" in line for e in EVENTS):
-            continue
-        match = PORT.search(line)
-        if not match or match[2].lower() == "ffffffff":
+        saved = SAVED.match(line.strip())
+        if saved:
+            stamp, port, raw = saved.groups()
+        else:
+            if not any(f"{e}:" in line for e in EVENTS):
+                continue
+            match = PORT.search(line)
+            if not match:
+                raise RuntimeError("Unrecognized xHCI port event.")
+            port, raw = match.groups()
+            ts = re.search(r"(\d+\.\d+):\s+xhci_", line)
+            stamp = ts[1] if ts else "-"
+        if raw.lower() == "ffffffff":
             raise RuntimeError("Unreadable xHCI port status. No conclusion possible.")
-        port, raw = match.groups()
         value = int(raw, 16)
         state = tuple(name for bit, name in FLAGS.items() if value & (1 << bit))
         # Skip routine status polls on other ports. Keep the first transition
         # even if the port is already disconnected when the interrupt is read.
-        if port not in states and "xhci_handle_port_status:" not in line and not value & CHANGE:
+        if not saved and port not in states and "xhci_handle_port_status:" not in line and not value & CHANGE:
             continue
-        if states.get(port) == state:
+        if states.get(port) == value:
             continue
-        states[port] = state
-        stamp = re.search(r"(\d+\.\d+):\s+xhci_", line)
-        print(stamp[1] if stamp else "-", port, raw, " ".join(state) or "disconnected")
+        states[port] = value
+        detail = []
+        link = (value >> 5) & 15
+        detail.append({5: "RxDetect", 7: "Polling"}.get(link, f"PLS={link}"))
+        if value & 1:
+            speed = (value >> 10) & 15
+            detail.append("speed-code=" + SPEED.get(speed, str(speed)))
+            if not value & 2:
+                detail.append("port-not-enabled")
+            connected.setdefault(port, stamp)
+        elif port in connected:
+            start = connected.pop(port)
+            if "-" not in (start, stamp):
+                detail.append(f"observed-ms={(float(stamp) - float(start)) * 1000:.3f}")
+        print(stamp, port, raw, " ".join(state) or "disconnected", *detail)
     if lost:
         raise RuntimeError("Trace lost events. Missing transitions are inconclusive.")
     if not states:
@@ -148,7 +171,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--check", action="store_true", help="check tracing without a phone")
-    mode.add_argument("--replay", type=Path, help="decode a saved Linux ftrace text trace offline")
+    mode.add_argument("--replay", type=Path, help="decode saved ftrace or observer output offline")
     args = parser.parse_args()
     if args.replay:
         with args.replay.open(errors="replace") as lines:

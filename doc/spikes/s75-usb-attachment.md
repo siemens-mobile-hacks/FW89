@@ -196,6 +196,42 @@ on attachment are independent of the storage implementation.
   [virtual enumeration](../emu-gaps/2026-12-21-s75-usb-attachment.md#stock-negative-controls-on-631b8405c5)
   cannot clear the PMIC output, R1530 or the connector on this unit.
 
+### First physical xHCI capture
+
+The owner captured one connection on root port 1-2 with FW89. Times
+are Linux trace timestamps. The capture contains no phone timestamp
+or firmware version.
+
+| Time | PORTSC | Observation |
+|---|---|---|
+| 9911.890347 | 00020AE1 | Connect change, connected, Polling, speed code 2, port disabled |
+| 9911.890385 | 00000AE1 | Still connected, change flag cleared |
+| 9911.890986 | 000202A0 | Connect change, disconnected, RxDetect |
+| 9911.943871 | 000002A0 | Still disconnected |
+
+The first connected and disconnected reports are **639 µs apart**.
+The last row is a follow-up read. No reset, enable or subsequent
+stable connection was observed in the 25 s capture. This explains
+the lack of enumeration given the [Linux hub debounce interval](https://github.com/torvalds/linux/blob/master/drivers/usb/core/hub.c#L4424-L4446)
+of 100 ms. The timestamps bound software observations, not the exact
+electrical pulse width.
+
+[Speed code 2](https://github.com/torvalds/linux/blob/master/drivers/usb/host/xhci-port.h#L31-L47)
+is low speed, consistent with a momentary D− indication. The S75
+needs sustained D+ bias for full speed. The port never completed
+reset. There is no proof of reversed wires, a failed resistor, or
+even that this transient coincided with the PMIC request. See the
+[xHCI USB2 connection rules](https://cdrdv2-public.intel.com/625472/625472_xHCI_Rev1_2b.pdf#page=370).
+
+The owner reports no build change since the previous failure.
+Logs 13 and 14 contain the same earlier USB event under 53c1aa0e.
+Both idle samples have SE0, 07=0B, read=0, pin=500 and cfg=3.
+The later installation record precludes treating those samples as
+synchronized with this capture. The RX gate was added after 5a3e34a9.
+There is no evidence that this gate rejected the cable. Use the
+existing logs. Repeating an isolated PC trace or retrieving yet
+another idle log will not locate the missing D+ bias.
+
 ### Minimum physical evidence
 
 First use any **already recorded** same-unit stock history. A matching

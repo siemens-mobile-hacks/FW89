@@ -20,7 +20,10 @@ in timestamp order. Use the port number for the phone (previously 1-2).
 Only the root port is visible to this trace behind an external hub.
 Keep other USB connections stable. The optional `--check` verifies
 tracing without waiting for a device. `--replay FILE` reads an existing
-text trace without privileges.
+text trace or previous observer output without privileges. The reported
+interval is between the first connected and disconnected observations.
+The speed code before port enable is a clue only. A brief low-speed
+code does not establish a functioning low-speed device.
 
 The observer creates and removes a private [ftrace instance](https://docs.kernel.org/trace/ftrace.html#instances).
 It enables only the two [xHCI port status events](https://github.com/torvalds/linux/blob/v6.12/drivers/usb/host/xhci-trace.h#L483-L515).
