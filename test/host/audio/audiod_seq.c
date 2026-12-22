@@ -11,6 +11,7 @@
  *   limit=N       the output takes N more frames and then waits for release or idle
  *   played=N      waits until the output has N frames
  *   release       lets the output run
+ *   stopped       waits until the output is stopped, as a pause does
  *   idle          releases it and waits until nothing plays
  *   wireless=HZ   a wireless output that takes only this rate (0: the loudspeaker again)
  *   clear         forgets what the output has collected so far
@@ -65,6 +66,13 @@ static size_t collected(struct fakeout *f) {
 	size_t n = f->n / 2;
 	pthread_mutex_unlock(&f->mu);
 	return n;
+}
+
+static bool stopped(struct fakeout *f) {
+	pthread_mutex_lock(&f->mu);
+	bool off = f->starts == f->stops;
+	pthread_mutex_unlock(&f->mu);
+	return off;
 }
 
 int main(int argc, char **argv) {
@@ -138,6 +146,13 @@ int main(int argc, char **argv) {
 			err = -1;
 			for (int w = 0; err && w < WAIT_MS; w += 5)
 				if (collected(&fo) >= n)
+					err = 0;
+				else
+					sleep_ms(5);
+		} else if (IS("stopped")) {
+			err = -1;
+			for (int w = 0; err && w < WAIT_MS; w += 5)
+				if (stopped(&fo))
 					err = 0;
 				else
 					sleep_ms(5);

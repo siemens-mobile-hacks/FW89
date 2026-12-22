@@ -108,6 +108,10 @@ class Sequences(unittest.TestCase):
             want = play(f'open={a}', f'next={c}', 'play', 'idle')
             self.assertPlayed(want, want)
             self.assertAlmostEqual(len(want.x) / RATE, 1.5, delta=0.06)
+            # A stopped output starts the synthesis afresh: compared with a pause at the same sample.
+            paused = play(f'open={a}', f'next={c}', 'limit=11025', 'play', 'played=11025', 'pause',
+                          'release', 'stopped', 'play', 'idle')
+            self.assertIn('stopped=0 ', paused.text)
             into_b = f'decoded={int(0.8 * RATE) + 8192}'
             again = f'decoded={int(0.8 * RATE) + 3 * 8192}'
             for name, steps in {
@@ -116,13 +120,14 @@ class Sequences(unittest.TestCase):
                 'repeat': (f'next={b}', into_b, f'next={c}', 'cancel', f'next={b}', again, 'cancel',
                            f'next={c}', 'play'),
                 'paused': (f'next={b}', 'limit=11025', 'play', 'played=11025', into_b, 'pause',
-                           f'next={c}', 'release', 'play'),
+                           f'next={c}', 'release', 'stopped', 'play'),
                 'seek': (f'next={b}', into_b, 'cancel', 'seek=0', f'next={c}', 'play'),
                 'playing': (f'next={b}', 'limit=11025', 'play', 'played=11025', into_b, 'cancel',
                             f'next={c}'),
             }.items():
                 with self.subTest(fmt=fmt, case=name):
-                    self.assertPlayed(play(f'open={a}', *steps, 'idle'), want)
+                    self.assertPlayed(play(f'open={a}', *steps, 'idle'),
+                                      paused if name == 'paused' else want)
 
     def test_cancelled_next(self):
         """Without a new next track the current one plays to its end and stops."""
