@@ -1011,6 +1011,25 @@ class Engine(unittest.TestCase):
         self.assertEqual(kv['out_rate'], '44100')
         self.assertAlmostEqual(int(kv['out_frames']) / 44100, 3, delta=0.05)
 
+    def test_sound_gains_channels(self):
+        # H7: mono FLAC blocks, then 7.1 ones of the same length. The feed was opened for mono:
+        # the picture goes on without sound.
+        parts = []
+        for ch, layout in ((1, 'mono'), (8, '7.1')):
+            parts.append(WORK / f'gain{ch}.mka')
+            ffmpeg('-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=32000:duration=1',
+                   '-af', f'aformat=channel_layouts={layout}', '-c:a', 'flac', '-sample_fmt',
+                   's32', '-frame_size', '4096', str(parts[-1]))
+        (WORK / 'gain.txt').write_text(''.join(f'file {p.name}\n' for p in parts))
+        path = WORK / 'gain.mkv'
+        ffmpeg('-f', 'lavfi', '-i', 'testsrc2=size=176x144:rate=10:duration=2',
+               '-f', 'concat', '-i', str(WORK / 'gain.txt'), '-map', '0:v', '-map', '1:a',
+               '-c:v', 'mpeg4', '-c:a', 'copy', str(path))
+        kv, _, frames = self.play(path, '--limit', '10000')
+        self.assertEqual(kv['sound'], '1')
+        self.assertEqual(kv['sound_at_end'], '0')
+        self.assertGreaterEqual(len(frames), 18)
+
     def test_sound_tail_with_full_feed(self):
         # With just one picture, the demuxer reaches EOF before audiod starts.
         # The 160 kB MP3 stream exceeds the 128 KiB feed. Play its queued tail too.
