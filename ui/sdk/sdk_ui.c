@@ -627,10 +627,10 @@ bool ui_power_restart(void) {
 	return bus_send(sdk_port_bus(), BUS_EP_POWERD, POWERD_REQ_RESTART, NULL, 0) >= 0;
 }
 
-void ui_power_screen_off(void) {
-	if (ui_test.trace)
+void ui_power_screen_off(uint32_t delay_ms) {
+	if (ui_test.trace && !delay_ms)
 		printf("ui: screen off\n");
-	powerd_send(POWERD_REQ_SCREEN_OFF, 0, 0);
+	powerd_send(POWERD_REQ_SCREEN_OFF, 0, (int32_t)delay_ms);
 }
 
 bool ui_power_lit(void) {
@@ -1052,6 +1052,9 @@ int fw89_sys_get(int id, int32_t *value) {
 		case FW89_SYS_T9_NEXT:
 			*value = sys_int(SYS_T9_NEXT);
 			return 0;
+		case FW89_SYS_LOGGING:
+			*value = platform_log_enabled();
+			return 0;
 		case FW89_SYS_LANGUAGE:
 			*value = ui_lang_get();
 			return 0;
@@ -1181,6 +1184,11 @@ int fw89_sys_set(int id, int32_t value) {
 				return -ERANGE;
 			ret = sys_store(SYS_SLIDER_LOCK, value);
 			break;
+		case FW89_SYS_LOGGING:
+			if (!is_bool(value))
+				return -ERANGE;
+			ret = platform_log_set(value);
+			break;
 		case FW89_SYS_CPU_WIDGET:
 		case FW89_SYS_RAM_WIDGET: {
 			if (!is_bool(value))
@@ -1260,6 +1268,7 @@ int fw89_sys_reset(void) {
 	        {FW89_SYS_BRIGHTNESS, power_default},
 	        {FW89_SYS_BACKLIGHT_S, power_default},
 	        {FW89_SYS_AUTOLOCK_S, power_default},
+	        {FW89_SYS_LOGGING, 1},
 	        {FW89_SYS_LANGUAGE, sys_keys[SYS_LANGUAGE - 1].def},
 	};
 	int first = 0;
@@ -1366,6 +1375,7 @@ int ui_sys_command(int argc, char *argv[]) {
 	        [FW89_SYS_T9] = "t9",
 	        [FW89_SYS_T9_LEARN] = "t9_learn",
 	        [FW89_SYS_T9_NEXT] = "t9_next",
+	        [FW89_SYS_LOGGING] = "logging",
 	};
 	if (argc == 2 && !strcmp(argv[1], "reset")) {
 		int ret = fw89_sys_reset();

@@ -1,0 +1,31 @@
+# SPDX-License-Identifier: MIT
+#
+# Developer → System log and Logging (doc/ui/README.md, "Main menu"; decisions D143): the log in
+# the small font from its end, the switch, and the page while logging is off. ctest
+# ui.developer.<board>; shots goldens/<board>/developer-NAME.png.
+cfg noanim=1 hold=1 clock=14:41 date=2026-12-21 lang=en theme=dark
+expect home
+key center
+expect menu
+key 2
+expect developer/developer
+shot rows
+key 2
+expect developer/developer-log
+shot log
+key up                        # a line up from the end, when it scrolls
+shot log-up
+key soft_right
+key 3
+expect developer/developer
+shot off                      # the switch off
+key 2
+expect developer/developer-log
+shot log-off
+key soft_right
+key 3
+cfg lang=ru
+key soft_right
+key 2
+expect developer/developer
+shot rows-ru

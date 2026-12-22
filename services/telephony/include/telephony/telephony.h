@@ -18,11 +18,10 @@ int telephony_radio(bool on);
 bool telephony_radio_on(void);
 void telephony_radio_timing(void);
 /*
- * fw89 radio tx on|off (the debug console, the owner's switch; decisions D38, proposal of
- * 2026-12-11): the setting "transmit" of the namespace "telephony", read at the next start.
- * Every image transmits unless it is off (the owner, 2026-12-18; D38 amended). On is
- * kept only when the phone's transmit calibration passes its check and its own IMEI was read,
- * else -EPERM and nothing changes. Transmitting starts only after a new start.
+ * fw89 radio tx on|off (debug builds' console, a bench switch; decisions D38, amended 2026-12-21):
+ * "receive_only" of the settings namespace "telephony", read at the next start. Release builds
+ * always transmit. On is kept only when the phone's transmit calibration passes its check and its
+ * own IMEI was read, else -EPERM and nothing changes.
  */
 int telephony_transmit_user(bool on);
 /* Transmitting allowed in this session (the setting and the checks at the start). */
@@ -36,9 +35,8 @@ enum telephony_transmit_refusal {
 	TELEPHONY_TX_NO_CALIBRATION,
 };
 
-/* TELEPHONY_REQ_TRANSMIT (Developer → GSM transmit): op 0 reads, 1 sets off, 2 sets on, as
- * telephony_transmit_user(). The reply's status is 0 or -errno (-EPERM: on refused, nothing
- * changed) and its payload a struct telephony_transmit. */
+/* TELEPHONY_REQ_TRANSMIT: op 0 reads what this session does. The ops that switched it (Developer →
+ * GSM transmit, removed 2026-12-21) answer -ENOTSUP. */
 enum telephony_transmit_op {
 	TELEPHONY_TX_GET = 0,
 	TELEPHONY_TX_SET_OFF,
@@ -52,7 +50,7 @@ struct telephony_transmit_req {
 struct telephony_transmit {
 	uint8_t setting; /* the kept setting, for the next start */
 	uint8_t on;      /* this session transmits (telephony_transmit_on()) */
-	uint8_t refused; /* enum telephony_transmit_refusal: at this start, or of a refused SET_ON */
+	uint8_t refused; /* enum telephony_transmit_refusal: at this start */
 };
 
 /* The request's work (status.c answers it on the bus). 0 or -errno, *out filled either way. */

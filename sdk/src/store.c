@@ -13,7 +13,7 @@
  * is open. A job closes every installed app and program that runs first (D111, owner 2026-12-19).
  *
  * The UI installs and uninstalls as jobs (fw89_store_job_start): a thread at JOB_PRIORITY, below
- * the UI and powerd, does the work while the store's other calls answer "busy" at once. On the
+ * the UI, powerd and every thread that writes /data, does the work while the store's other calls answer "busy" at once. On the
  * phone a job takes seconds (an erase is about 1 s, a full write buffer about 2 ms, polled), and
  * done in the UI thread it starved powerd at the same priority until the watchdog switched the
  * phone off (D111).
@@ -167,11 +167,24 @@ static const uint8_t *flash_map(void *ctx, uint32_t addr) {
 	return (const uint8_t *)(uintptr_t)addr;
 }
 
+/* Below the log writer (60) and powerd's (80), above the Java VM (50) and programs (40). A flash
+ * program is polled and NuttX has no priority inheritance here: at 80 the job kept the log writer
+ * from running while that held /data's lock, and the UI, waiting for the lock, missed its heartbeat
+ * (D143). */
+#define JOB_PRIORITY 55
+/* The lower threads get a tick this often, so that one holding a lock can let it go. */
+#define JOB_REST_US  100000u
+
 static uint64_t g_flash_us; /* in erases and programs, for store_mount_times */
 
 static int flash_program(void *ctx, uint32_t addr, const void *src, size_t len) {
+	static uint64_t rested;
 	(void)ctx;
 	uint64_t t0 = cpu_time_us();
+	if (t0 - rested >= JOB_REST_US) {
+		usleep(1);
+		rested = t0 = cpu_time_us();
+	}
 	int ret = apps_area_program(addr, src, len);
 	g_flash_us += cpu_time_us() - t0;
 	return ret;
@@ -1455,8 +1468,6 @@ int fw89_store_uninstall(const char *arg, char *why, size_t len) {
 }
 
 /* --- Jobs ------------------------------------------------------------------------------------- */
-
-#define JOB_PRIORITY 80 /* below the UI and powerd (100), as Files' copies */
 #define JOB_STACK    16384
 
 static struct {

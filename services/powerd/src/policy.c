@@ -18,13 +18,23 @@ void policy_init(struct policy *p, const struct policy_cfg *cfg, uint32_t now) {
 uint32_t policy_activity(struct policy *p, uint32_t now) {
 	p->last_key = now;
 	p->lock_sent = false;
+	p->off_due = false;
 	if (p->screen == POWERD_SCREEN_ON)
 		return 0;
 	p->screen = POWERD_SCREEN_ON;
 	return POLICY_ACT_SCREEN;
 }
 
+uint32_t policy_screen_off_in(struct policy *p, uint32_t delay_ms, uint32_t now) {
+	if (!delay_ms)
+		return policy_screen_off(p);
+	p->off_due = true;
+	p->off_at = now + delay_ms;
+	return 0;
+}
+
 uint32_t policy_screen_off(struct policy *p) {
+	p->off_due = false;
 	if (p->screen == POWERD_SCREEN_OFF)
 		return 0;
 	p->screen = POWERD_SCREEN_OFF;
@@ -60,6 +70,8 @@ uint32_t policy_tick(struct policy *p, uint32_t now) {
 	}
 	if (p->inhibit)
 		return act;
+	if (p->off_due && reached(now, p->off_at))
+		act |= policy_screen_off(p);
 	uint32_t dim_at = p->last_key + p->cfg.backlight_ms;
 	if (p->screen == POWERD_SCREEN_ON && reached(now, dim_at)) {
 		p->screen = POWERD_SCREEN_DIM;
@@ -71,6 +83,7 @@ uint32_t policy_tick(struct policy *p, uint32_t now) {
 		uint32_t off_at = dim_at + POLICY_DIM_MS;
 		if (reached(now, off_at)) {
 			p->screen = POWERD_SCREEN_OFF;
+			p->off_due = false;
 			act |= POLICY_ACT_SCREEN;
 		} else if (!p->fade_blocked) {
 			/* Skip missed steps without moving the off deadline. */
@@ -171,6 +184,8 @@ uint32_t policy_wait_ms(const struct policy *p, uint32_t now) {
 		wait = t;
 	if (p->inhibit)
 		return wait;
+	if (p->off_due && (t = until(now, p->off_at)) < wait)
+		wait = t;
 	uint32_t dim_at = p->last_key + p->cfg.backlight_ms;
 	if (p->screen == POWERD_SCREEN_ON && (t = until(now, dim_at)) < wait)
 		wait = t;

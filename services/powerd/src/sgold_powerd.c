@@ -156,7 +156,7 @@ static void request(struct bus_msg *msg, int len, uint32_t now) {
 			apply(policy_activity(&pol, now), now);
 			break;
 		case POWERD_REQ_SCREEN_OFF:
-			apply(policy_screen_off(&pol), now);
+			apply(policy_screen_off_in(&pol, req.value > 0 ? (uint32_t)req.value : 0, now), now);
 			break;
 		case POWERD_REQ_INHIBIT:
 			apply(policy_inhibit(&pol, req.value != 0, now), now);

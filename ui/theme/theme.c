@@ -78,8 +78,18 @@ static const lv_font_t *mono_font(void) {
 	return &mono;
 }
 
+/* UI_T_SMALL: the generated font, with the caption for the characters it lacks. */
+static const lv_font_t *small_font(void) {
+	static lv_font_t small;
+	if (!small.fallback) {
+		small = *UI_FONT_SMALL;
+		small.fallback = UI_FONT_CAPTION;
+	}
+	return &small;
+}
+
 const lv_font_t *ui_font(enum ui_type t) {
-	return t == UI_T_MONO ? mono_font() : type_fonts[t];
+	return t == UI_T_SMALL ? small_font() : t == UI_T_MONO ? mono_font() : type_fonts[t];
 }
 
 int32_t ui_line(enum ui_type t) {

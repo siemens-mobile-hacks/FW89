@@ -38,9 +38,6 @@
  *                        and ignores the rest
  *   svc telephony refuse ERRNO|0  from now on the stand-in answers the call requests with
  *                        -ERRNO (ENETDOWN, ENETUNREACH, ENOTCONN), or 0 again
- *   svc telephony transmit SETTING SESSION START NOW  the transmit switch (on|off, on|off) and
- *                        the refusals (none|imei|calibration) at the start and of an "on" now;
- *                        a change is queued as "transmit on|off", the reads are not
  *   saw TEXT             the stand-in's next request must be TEXT ("dial 8916", "hangup", ...);
  *                        "screen off" then sends powerd's POWERD_EVT_SCREEN off to the UI
  *   powerd battery PERCENT none|low|empty [charging]  powerd's battery event, as it publishes it
@@ -157,9 +154,24 @@ int platform_log_text(void (*emit)(const char *text, size_t n, void *ctx), void 
 	static const char text[] =
 	        "2026-12-06 12:00:00 up=0.000 FW89 0000000 board=host\n"
 	        "2026-12-06 12:00:01 up=1.250 data: /data sieffs\n"
-	        "2026-12-06 12:00:02 up=2.500 fw89_main: ui 0\n";
+#define MORE(n) "2026-12-06 12:00:1" n " up=1" n ".000 powerd: battery mv=3905 percent=77 charger=none\n"
+	        MORE("0") MORE("1") MORE("2") MORE("3") MORE("4") MORE("5") MORE("6") MORE("7")
+#undef MORE
+	        "2026-12-06 12:00:20 up=20.000 data: Музыка\n"
+	        "2026-12-06 12:00:22 up=22.500 fw89_main: ui 0\n";
 	emit(text, sizeof(text) - 1, ctx);
 	return (int)sizeof(text) - 1;
+}
+
+static bool log_on = true;
+
+bool platform_log_enabled(void) {
+	return log_on;
+}
+
+int platform_log_set(bool on) {
+	log_on = on;
+	return 0;
 }
 
 /* No drive whose format was cut (platform/sgold_storage.h, D125). */
@@ -190,10 +202,6 @@ static struct bus *tel_bus, *powerd_bus;
 static char tel_ops[32][48];
 static unsigned tel_n;
 static int tel_reply; /* the call requests' answer: 0 or -errno ("svc telephony refuse") */
-/* The transmit switch ("svc telephony transmit SETTING SESSION START NOW"): the kept setting,
-   this session, the refusal at the start and the one an "on" request gets now. */
-static struct telephony_transmit tel_tx;
-static uint8_t tel_tx_now;
 static pthread_mutex_t tel_lock = PTHREAD_MUTEX_INITIALIZER;
 
 /* The host SDK has no USSD service. Only the call walkthrough binary wraps it. */
@@ -265,25 +273,6 @@ static void telephony_serve(void) {
 				snprintf(tel_ops[tel_n++], sizeof(tel_ops[0]), "radio %s", m.data[0] ? "on" : "off");
 			pthread_mutex_unlock(&tel_lock);
 			bus_reply(tel_bus, &m, 0, NULL, 0);
-		} else if (m.h.type == TELEPHONY_REQ_TRANSMIT &&
-		           n >= (ssize_t)sizeof(struct telephony_transmit_req)) {
-			uint8_t op = m.data[0];
-			int reply = 0;
-
-			pthread_mutex_lock(&tel_lock);
-			struct telephony_transmit out = tel_tx;
-			if (op == TELEPHONY_TX_SET_ON && tel_tx_now != TELEPHONY_TX_ALLOWED) {
-				reply = -EPERM;
-				out.refused = tel_tx_now;
-			} else if (op == TELEPHONY_TX_SET_ON || op == TELEPHONY_TX_SET_OFF) {
-				tel_tx.setting = op == TELEPHONY_TX_SET_ON;
-				out = tel_tx;
-			}
-			if (op != TELEPHONY_TX_GET && tel_n < sizeof(tel_ops) / sizeof(tel_ops[0]))
-				snprintf(tel_ops[tel_n++], sizeof(tel_ops[0]), "transmit %s",
-				         op == TELEPHONY_TX_SET_ON ? "on" : "off");
-			pthread_mutex_unlock(&tel_lock);
-			bus_reply(tel_bus, &m, reply, &out, sizeof(out));
 		} else if (m.h.type == TELEPHONY_REQ_PIN) {
 			pthread_mutex_lock(&tel_lock);
 			if (tel_n < sizeof(tel_ops) / sizeof(tel_ops[0]))
@@ -711,26 +700,6 @@ int main(int argc, char *argv[]) {
 		} else if (!strcmp(av[0], "svc") && ac == 2 && !strcmp(av[1], "telephony")) {
 			if (standin_start() < 0)
 				fail(walk, lineno, "no telephony stand-in");
-		} else if (!strcmp(av[0], "svc") && ac == 7 && !strcmp(av[1], "telephony") &&
-		           !strcmp(av[2], "transmit")) {
-			static const char *const why[] = {"none", "imei", "calibration"};
-			int r[2] = {-1, -1};
-
-			for (unsigned i = 0; i < 3; i++) {
-				if (!strcmp(av[5], why[i]))
-					r[0] = (int)i;
-				if (!strcmp(av[6], why[i]))
-					r[1] = (int)i;
-			}
-			if (r[0] < 0 || r[1] < 0) {
-				fail(walk, lineno, "unknown transmit refusal");
-			} else {
-				pthread_mutex_lock(&tel_lock);
-				tel_tx = (struct telephony_transmit){.setting = !strcmp(av[3], "on"),
-				        .on = !strcmp(av[4], "on"), .refused = (uint8_t)r[0]};
-				tel_tx_now = (uint8_t)r[1];
-				pthread_mutex_unlock(&tel_lock);
-			}
 		} else if (!strcmp(av[0], "svc") && ac == 4 && !strcmp(av[1], "telephony") &&
 		           !strcmp(av[2], "refuse")) {
 			static const struct {

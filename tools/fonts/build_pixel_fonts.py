@@ -188,6 +188,7 @@ def main():
         h.append(f'#define UI_FONT_ICON_{key.upper()} (&ui_font_icon_{key})')
     for style, name, size, line in table:
         h.append(f'#define UI_FONT_{c_ident(style).upper()} (&{name}) /* {size}/{line} */')
+    h.append('#define UI_FONT_SMALL (&ui_font_terminal) /* 8/8 */')
     (a.out / 'ui_fonts.h').write_text('\n'.join(h) + '\n')
     lines = [f'{n:28} {g:6} glyphs {b:9} bitmap bytes {t:9} bytes' for n, g, b, t in report]
     lines.append(f'{"total":28} {sum(r[1] for r in report):6} glyphs '

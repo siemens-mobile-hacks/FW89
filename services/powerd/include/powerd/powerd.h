@@ -28,7 +28,8 @@
  *                        (enum power_charger, 0 off), POWERD_FAKE_TEMP (0.1 K, -1 failed, 0 off)
  *                        or POWERD_FAKE_EVENTS (charger event bits, once)
  *   POWERD_REQ_SCREEN_OFF the backlight off now, as its timeout does (END held on the idle
- *                        screen); the next key lights it, the keypad lock's timer goes on
+ *                        screen); the next key lights it, the keypad lock's timer goes on.
+ *                        .value > 0: that many ms from now, unless activity comes first
  *   POWERD_REQ_RESTART   the clean switch-off's steps, then a reset (one-way; doesn't return)
  *   POWERD_REQ_CHARGE_DIAG    reply struct powerd_charge_diag (the charging diagnostics view)
  *   POWERD_REQ_CHARGE_HISTORY reply struct powerd_charge_history: the last state changes
