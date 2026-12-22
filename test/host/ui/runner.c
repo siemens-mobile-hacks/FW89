@@ -42,6 +42,7 @@
  *                        "screen off" then sends powerd's POWERD_EVT_SCREEN off to the UI
  *   powerd battery PERCENT none|low|empty [charging]  powerd's battery event, as it publishes it
  *   powerd alert low|empty                            powerd's alert event (empty: the countdown)
+ *   pin ok|wrong|blocked|error|asked TRIES            telephony's TELEPHONY_EVT_PIN
  *   heap KIB             free heap for the status bar (default 1536 KiB)
  *   cpu PCT LEVEL        from now on the CPU (platform/cpu.h's counters, for the status bar's CPU
  *                        widget) runs PCT % of the time at the cap (Settings > Processor) and
@@ -765,6 +766,19 @@ int main(int argc, char *argv[]) {
 				ui_sdk_bus_in(&m);
 				advance(100);
 			}
+		} else if (!strcmp(av[0], "pin") && ac == 3) {
+			static const char *const results[] = {"ok", "wrong", "blocked", "error", "asked"};
+			struct bus_msg m = {.h = {.sender = BUS_EP_TELEPHONY, .kind = BUS_K_EVENT,
+			                          .type = TELEPHONY_EVT_PIN}};
+			struct telephony_pin_result r = {.tries = (uint8_t)strtoul(av[2], NULL, 10)};
+
+			while (r.result < 5 && strcmp(av[1], results[r.result]))
+				r.result++;
+			if (r.result == 5)
+				fail(walk, lineno, "unknown PIN result");
+			memcpy(m.data, &r, sizeof(r));
+			ui_sdk_bus_in(&m);
+			advance(100);
 		} else if (!strcmp(av[0], "powerd") && ac >= 3) {
 			static const char *const alerts[] = {"none", "low", "empty"};
 			const char *name = !strcmp(av[1], "battery") && ac >= 4 ? av[3] : av[2];
