@@ -301,6 +301,18 @@ public final class DisplayTest {
 		        one.getClipWidth() == d.cw, "");
 	}
 
+	private static void pixels() {
+		fresh();
+		d.setCurrent(new Canvas() {
+			protected void paint(Graphics g) {
+				com.nokia.mid.ui.DirectUtils.getDirectGraphics(g).drawPixels(new int[] {-1}, false, 0, 1, 0, 0,
+				        1, 1, 0, com.nokia.mid.ui.DirectGraphics.TYPE_INT_8888_ARGB);
+			}
+		});
+		d.runWork();
+		check("Nokia's drawPixels keeps the partial flush", !d.exposed, "");
+	}
+
 	private static void timers() throws Exception {
 		fresh();
 		TextBox box = new TextBox("", "", 20, TextField.ANY);
@@ -340,7 +352,7 @@ public final class DisplayTest {
 
 	public static int run() throws Exception {
 		Display before = Display.instance();
-		for (int i = 0; i < 6; i++) {
+		for (int i = 0; i < 7; i++) {
 			try {
 				if (i == 0)
 					locks();
@@ -352,8 +364,10 @@ public final class DisplayTest {
 					alerts();
 				else if (i == 4)
 					menus();
-				else
+				else if (i == 5)
 					timers();
+				else
+					pixels();
 			} catch (Exception e) {
 				e.printStackTrace();
 				check("section " + i, false, e.toString());
