@@ -113,10 +113,20 @@ wall-clock time. The script exits non-zero if any tier fails.
 
 | Tier | What | State |
 |---|---|---|
-| `lint` | `scripts/lint.py` over the repository, then its self-tests | implemented |
+| `lint` | `scripts/lint.py` over the repository, then its self-tests; then `scripts/library-pins.py`, whose warnings don't fail it ([Library pins](#library-pins)) | implemented |
 | `build` | both board images, release and debug | for each board: the bare-metal image (`os/bare/build.sh`, T1.3), the NSH image (`fw89.py build --config nsh`), FW89's image in release and debug (`fw89.py build [--debug]`, every feature in both: D66) and the RAM-boot payloads (`--ram`, bare and debug), all at the same time (with `CHECK_TESTS`, those the tests need); logs in `build/check-build-<board>-<what>.log`. Skipped without `arm-none-eabi-gcc` or fw89img's dependencies |
 | `host` | host tests, ctest over `test/host/` (`cmake -S test/host -B build/host`, `cmake --build build/host`, then `ctest -j`); in a run of every tier it runs alongside the build tier (its output, `build/check-host.log`, follows the build's) | implemented: `test/host/tools/` (T0.2), `test/host/fw89img/` (T1.1), `test/host/boardgen/` (T1.2), `test/host/lib/` (T4.1), `test/host/media/` (T5.3), `test/host/flashmap/` (T3.1); more from T4.x, T5.x. After ctest, `scripts/coverage.py` reports the line coverage of `lib/` (gcov; target 80 %) |
 | `emu` | emulator tests, when `FW89_FULLFLASH_EL71` / `FW89_FULLFLASH_S75` are set | on each board whose fullflash is set, every test of the table `emu_tests` in `scripts/check.sh`, in parallel after a preparation step ([Emulator tests in check.sh](#emulator-tests-in-checksh)); logs in `build/check-emu-<board>-<name>.log` |
+
+### Library pins
+
+FW89's own libraries (sieffs, siegsm, siesexit, sieeeprom, siecamera) are submodules with a `../`
+URL. A clone from GitHub can check them out only if the pinned commits are on GitHub.
+`scripts/library-pins.py` warns about each pin that isn't on its library's published `main`: it
+follows the submodule's origin through the local repositories to the one cloned from GitHub and
+reads the `origin/main` last fetched there, without using the network. Local work may pin
+unpublished commits. **Before a release or a push of FW89,** push the libraries and run
+`scripts/library-pins.py --strict`, which fails for such a pin.
 
 ### Emulator tests in check.sh
 
