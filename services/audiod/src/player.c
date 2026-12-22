@@ -74,6 +74,7 @@ struct play_info {
 /* A change in the ring at frame `at`: a new track, or the same one after a seek. */
 struct mark {
 	uint64_t at;
+	uint64_t jq; /* the job queue's write position there */
 	uint32_t ms; /* position of the frame at `at` */
 	struct play_info pi;
 	bool announce; /* publish TRACK (and END of the previous) when the output gets there */
@@ -437,6 +438,7 @@ static void add_mark(struct player *p, const struct mark *m) {
 	}
 	p->marks[p->n_marks++] = *m;
 	p->marks[p->n_marks - 1].at = p->wr;
+	p->marks[p->n_marks - 1].jq = p->jq_wr;
 }
 
 /* Applies the marks the read position has reached. */
@@ -1840,6 +1842,7 @@ static struct track *detach_next(struct player *p) {
 			p->previous = NULL;
 			acache_set_active(p->cache, p->cur->slot);
 			p->wr = m->at;
+			p->jq_wr = p->jq_put = m->jq;
 			p->n_marks = i;
 			p->eos_at = p->wr;
 			p->dec_done = p->eos = true;

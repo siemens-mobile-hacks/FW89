@@ -434,7 +434,7 @@ open.
 
 ## Tests
 
-- **Host** (`test/host/audio`, ctest `audiod.unit` and `audiod.render`):
+- **Host** (`test/host/audio`, ctest `audiod.unit`, `audiod.render` and `audiod.seq`):
   - `test_audiod.c`: the rate table, resampler lengths, pitch and latency, EQ response against
     design, volume map, beeps, the cache with read-ahead, and the player offline: basic play,
     seek, gapless, rate changes, events. It also runs the player in real time with a fake
@@ -445,6 +445,9 @@ open.
     test its references.
   - `test_audiod_render.py`: output rates and pitch for nine source rates, every EQ preset,
     sample-exact seek, the volume curve and an MP3.
+  - `audiod_seq OUT.wav COMMAND...` and `test_audiod_seq.py`: queues of MP3, M4A and FLAC tracks
+    on direct output, with the C models of the DSP's decoders: a next track changed or cancelled
+    while the decoder is already in it, with pauses and seeks, sample for sample.
 - **ARM:** `test/arm/audio/dspbench.py` (the CPU table above).
 - **Emulator** (`test/emu/audiod_test.py`, check.sh's emulator tier): see its docstring.
   Results on 2026-12-06:

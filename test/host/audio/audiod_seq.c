@@ -1,0 +1,173 @@
+/* SPDX-License-Identifier: MIT */
+/*
+ * Drives audiod's player through a sequence of requests on an output with direct output
+ * (fakedirect.c) and the C models of the DSP's MP3, AAC and FLAC decoders (test_audiod_seq.py):
+ *
+ *   audiod_seq OUT.wav COMMAND...
+ *
+ *   open=FILE     the current track, paused         next=FILE   the preloaded next track
+ *   play, pause, cancel (the next track), beep      seek=MS
+ *   decoded=N     waits until N source frames are decoded
+ *   limit=N       the output takes N more frames and then waits for release or idle
+ *   played=N      waits until the output has N frames
+ *   release       lets the output run
+ *   idle          releases it and waits until nothing plays
+ *   wireless=HZ   a wireless output that takes only this rate (0: the loudspeaker again)
+ *   clear         forgets what the output has collected so far
+ *
+ * Prints each command's result with the player's state, each event, and what the output collected.
+ */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+
+#include "flacmodel.h"
+#include "fakeout.h"
+
+void mp3model_init(unsigned refuse_every);
+void aacmodel_init(unsigned refuse_every, const char *dump_path);
+void fakedirect_ops(struct player_out_ops *ops);
+
+#define WAIT_MS 60000
+
+static unsigned int wireless;
+
+static unsigned int preferred_rate(void) {
+	return __atomic_load_n(&wireless, __ATOMIC_SEQ_CST);
+}
+
+/* The rate check of out_dsp.c's o_start(). */
+static int start(void *ctx, unsigned int rate, unsigned int output, unsigned int step) {
+	unsigned int need = preferred_rate();
+
+	return need && rate != need ? -22 : fakeout_ops.start(ctx, rate, output, step);
+}
+
+static void sleep_ms(long ms) {
+	nanosleep(&(struct timespec){ms / 1000, ms % 1000 * 1000000L}, NULL);
+}
+
+static void on_event(void *arg, uint16_t type, const struct audiod_msg *m, size_t len) {
+	(void)arg;
+	(void)len;
+	if (type == AUDIOD_EVT_TRACK)
+		printf("event=track track=%u rate=%u gapless=%u\n", (unsigned)m->u.track.track,
+		        (unsigned)m->u.track.out_rate, m->u.track.gapless);
+	else if (type == AUDIOD_EVT_END)
+		printf("event=end track=%u\n", (unsigned)m->u.end.track);
+	else if (type == AUDIOD_EVT_ERROR)
+		printf("event=error track=%u error=%d\n", (unsigned)m->u.error.track, (int)m->u.error.error);
+}
+
+static size_t collected(struct fakeout *f) {
+	pthread_mutex_lock(&f->mu);
+	size_t n = f->n / 2;
+	pthread_mutex_unlock(&f->mu);
+	return n;
+}
+
+int main(int argc, char **argv) {
+	static struct flacmodel flac;
+	const struct dec_flac_dsp_ops flac_ops = {.frame = flacmodel_frame, .ctx = &flac};
+	struct player_config pc = {0};
+	struct player_out_ops ops;
+	struct fakeout fo;
+	struct player *p;
+
+	if (argc < 3)
+		return 2;
+	setvbuf(stdout, NULL, _IOLBF, 0);
+	dec_register_arm();
+	mp3model_init(0);
+	aacmodel_init(0, NULL);
+	dec_flac_dsp_init(&flac_ops);
+	dec_register(&dec_backend_flac_dsp);
+	fakedirect_ops(&ops);
+	ops.preferred_rate = preferred_rate;
+	ops.start = start;
+	fakeout_init(&fo, 640, false);
+	for (unsigned int s = 0; s <= AUDIOD_STEPS; s++)
+		pc.step_db10[0][s] = pc.step_db10[1][s] =
+		        (int16_t)(s <= 1 ? -1000 : -30 * (int)(AUDIOD_STEPS - s));
+	pc.out = &ops;
+	pc.out_ctx = &fo;
+	pc.offline = true;
+	pc.event = on_event;
+	if (player_create(&pc, &p) != 0)
+		return 1;
+	player_set_volume(p, AUDIOD_VOLUME_MAX);
+	for (int i = 2; i < argc; i++) {
+		char *arg = strchr(argv[i], '=');
+		size_t len = arg ? (size_t)(arg - argv[i]) : strlen(argv[i]);
+		unsigned long n = arg ? strtoul(++arg, NULL, 0) : 0;
+		struct audiod_status st;
+		struct player_stats ps;
+		int err = 0;
+
+		player_status(p, &st);
+#define IS(name) (len == strlen(name) && !strncmp(argv[i], name, len))
+		if (IS("open")) {
+			err = player_open(p, 0, arg, 0, false);
+		} else if (IS("next")) {
+			err = player_open(p, 1, arg, st.track, false);
+		} else if (IS("play")) {
+			err = player_play(p);
+		} else if (IS("pause")) {
+			err = player_pause(p);
+		} else if (IS("cancel")) {
+			err = player_cancel_next(p, st.track);
+		} else if (IS("beep")) {
+			err = player_beep(p, AUDIOD_BEEP_CONFIRM);
+		} else if (IS("seek")) {
+			err = player_seek(p, (uint32_t)n);
+		} else if (IS("wireless")) {
+			__atomic_store_n(&wireless, (unsigned int)n, __ATOMIC_SEQ_CST);
+		} else if (IS("decoded")) {
+			err = -1;
+			for (int w = 0; err && w < WAIT_MS; w += 5) {
+				player_get_stats(p, &ps);
+				if (ps.decoded_frames >= n)
+					err = 0;
+				else
+					sleep_ms(5);
+			}
+		} else if (IS("limit")) {
+			fakeout_limit(&fo, n);
+		} else if (IS("played")) {
+			err = -1;
+			for (int w = 0; err && w < WAIT_MS; w += 5)
+				if (collected(&fo) >= n)
+					err = 0;
+				else
+					sleep_ms(5);
+		} else if (IS("release")) {
+			fakeout_unlimit(&fo);
+		} else if (IS("idle")) {
+			fakeout_unlimit(&fo);
+			err = player_wait_idle(p, 20000);
+		} else if (IS("clear")) {
+			pthread_mutex_lock(&fo.mu);
+			fo.n = 0;
+			pthread_mutex_unlock(&fo.mu);
+		} else {
+			fprintf(stderr, "unknown command %s\n", argv[i]);
+			return 2;
+		}
+		player_status(p, &st);
+		printf("%.*s=%d state=%u track=%u rate=%u position=%u duration=%u next=%u\n", (int)len, argv[i],
+		        err, st.state, (unsigned)st.track, (unsigned)st.out_rate, (unsigned)st.position_ms,
+		        (unsigned)st.duration_ms, st.has_next);
+	}
+	struct player_stats ps;
+	int16_t *pcm;
+
+	player_get_stats(p, &ps);
+	player_destroy(p);
+	size_t n = fakeout_take(&fo, &pcm);
+	int err = wav_write(argv[1], pcm, n / 2, 2, fo.rate ? fo.rate : 44100);
+	printf("frames=%zu direct_frames=%llu\n", n / 2, (unsigned long long)ps.direct_frames);
+	free(pcm);
+	fakeout_free(&fo);
+	return err ? 1 : 0;
+}
