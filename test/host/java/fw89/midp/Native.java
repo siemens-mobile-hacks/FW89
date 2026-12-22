@@ -167,6 +167,8 @@ public final class Native {
 	public static int budget = -1;
 	public static boolean powerCut, closeFails, renameFails, readFails;
 
+	private static int written = -1; /* the file opened last with WRITE */
+
 	public static final class PowerCut extends Error {
 	}
 
@@ -197,6 +199,8 @@ public final class Native {
 			if (mode == WRITE)
 				f.setLength(0);
 			FILES.addElement(f);
+			if (mode == WRITE)
+				written = FILES.size() - 1;
 			return FILES.size() - 1;
 		} catch (IOException e) {
 			return -2;
@@ -258,7 +262,11 @@ public final class Native {
 	public static int close(int fd) {
 		alive();
 		try {
-			file(fd).close();
+			RandomAccessFile f = file(fd);
+			/* As sieffs on a full flash: a new file's end never got there. */
+			if (closeFails && fd == written)
+				f.setLength(f.length() / 2);
+			f.close();
 			return closeFails ? -28 : 0;
 		} catch (IOException e) {
 			return -5;
