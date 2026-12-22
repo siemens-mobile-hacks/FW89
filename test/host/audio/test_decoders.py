@@ -324,6 +324,19 @@ class Behaviour(unittest.TestCase):
                 info, _ = HOST.run(FX / name, pcm=False)
                 self.assertLess(info["result"], 0)
 
+    def test_wav_rate_limits(self):
+        """A rate that gives no whole frame per decode call, or anything near it, is refused
+        (L25)."""
+        for rate, ok in ((1, False), (4, False), (3999, False), (4000, True)):
+            with self.subTest(rate=rate):
+                path = WORK / "rate.wav"
+                data = bytearray((FX / "wav_pcm16_8k_mo.wav").read_bytes())
+                data[24:28] = rate.to_bytes(4, "little")
+                data[28:32] = (2 * rate).to_bytes(4, "little")
+                path.write_bytes(data)
+                info, _ = HOST.run(path)
+                self.assertEqual(info["result"] == 0, ok)
+
     def test_truncated_files(self):
         work = WORK / "trunc"
         work.mkdir(parents=True, exist_ok=True)
