@@ -175,7 +175,7 @@ native route works on a host where osmo-ggsn may create `apn0` (root or `CAP_NET
 **GPRS IP through a GGSN (FW89's `gprs-ip`): possible in the VM, not run yet.** check.sh's `gprs-ip`
 row fetches `https://example.com/` over the built-in cell, too slow for that server's 15.2 s
 TLS handshake limit (../browser.md, Open; the slirp gap once blamed for it was the browser's own
-close_notify: [closed](../emu-gaps/2026-12-10-cell-network-closes-host-on-phone-data.md)). The
+close_notify: [not an emulator gap](../emu-gaps/README.md#not-emulator-gaps)). The
 other way to run it is the Osmocom network with osmo-ggsn, whose `apn0` TUN gives the host's own
 TCP. It was blocked in the Docker container (2026-12-10: `TUNSETIFF` EPERM even as root,
 `CapBnd` 0xa80425fb without `CAP_NET_ADMIN`). In the VM a run needs:
