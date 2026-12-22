@@ -220,8 +220,10 @@ static uint32_t core_id(void) {
 		for (unsigned k = 0; k < sizeof(v); k++)
 			h = (h ^ ((const uint8_t *)v)[k]) * 16777619u;
 	}
-		for (unsigned i = 0; i < fw89_fw_exports_count; i++) {
-		uint32_t a = (uint32_t)(uintptr_t)fw89_fw_exports[i].addr, v[2] = {a, a};
+	for (unsigned i = 0; i < fw89_fw_exports_count; i++) {
+		struct elfload_symbol sym = {0};
+		module_resolve_core(fw89_fw_exports[i].name, false, true, &sym);
+		uint32_t v[2] = {sym.addr, sym.addr};
 		for (const char *p = fw89_fw_exports[i].name; *p; p++)
 			h = (h ^ (uint8_t)*p) * 16777619u;
 		for (unsigned k = 0; k < sizeof(v); k++)
@@ -1499,6 +1501,7 @@ static char g_keep[32];
 
 #define CLOSE_MAX     16
 #define CLOSE_WAIT_MS 10000
+#define THREAD_WAIT_MS 30000 /* a name lookup without an answer takes longer than an app's close */
 
 static struct {
 	char name[CLOSE_MAX][APPSTORE_NAME_MAX + 1];
@@ -1680,6 +1683,32 @@ static int close_targets(char *why, size_t len) {
 	return stop_holders(why, len);
 }
 
+/* The installed module whose code a thread that a closed app left behind (threads.c) still runs. */
+static const char *thread_holder(void) {
+	const char *name = NULL;
+	lock();
+	for (unsigned i = 0; i < g_s.n && !name; i++) {
+		const struct appstore_module *m = &g_s.rec[i];
+		if (m->code_size && module_thread_in(m->code, m->code + m->code_size))
+			name = m->name;
+	}
+	unlock();
+	return name;
+}
+
+/* Waits for those threads, as the job erases and moves code: 0, or -EBUSY with why. */
+static int wait_threads(char *why, size_t len) {
+	const char *name;
+	uint32_t t0 = now_ms();
+	while ((name = thread_holder()) != NULL && now_ms() - t0 < THREAD_WAIT_MS)
+		usleep(50 * 1000);
+	if (!name)
+		return 0;
+	module_say(why, len, "store.cant_close", name, 0, NULL);
+	syslog(LOG_WARNING, "store: %s\n", why);
+	return -EBUSY;
+}
+
 /* On the UI thread, from fw89_store_job_get: the closes close_targets asked for. The dialog of
  * an app closed here goes with it: its job's result is then a toast. */
 static void close_now(void) {
@@ -1714,6 +1743,8 @@ static void close_now(void) {
 static void *job_main(void *arg) {
 	(void)arg;
 	g_job.ret = close_targets(g_job.why, sizeof(g_job.why));
+	if (!g_job.ret)
+		g_job.ret = wait_threads(g_job.why, sizeof(g_job.why));
 	if (!g_job.ret)
 		g_job.ret = g_job.kind == FW89_STORE_JOB_RELINK ? relink_job(g_job.why, sizeof(g_job.why))
 		            : g_job.kind == FW89_STORE_JOB_INSTALL

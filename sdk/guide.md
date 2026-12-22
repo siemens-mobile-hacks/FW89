@@ -85,6 +85,11 @@ modules. `fw89pkg.py info` shows what a module imports, from whom.
 The rules of sdk/README.md hold: `fw89_*` calls only on the UI thread (a UI app's callbacks); a
 console program uses POSIX and the C library from its own task and must not call the UI.
 
+An app may detach a thread and close while it still runs (Browser does, for a name lookup): the
+module's code stays until the thread's start routine returns or calls `pthread_exit`. The thread
+must own its data and call nothing of the app's by then. An install or removal waits up to 30 s for
+such threads and says which app they belong to if they don't end.
+
 ## Recording sound
 
 The microphone is `fw89/audio.h`'s capture (SDK 0.53, doc/audiod.md "Capture"): 8 kHz mono

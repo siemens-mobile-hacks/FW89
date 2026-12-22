@@ -373,6 +373,7 @@ add_library(fw89_sdk_impl STATIC
 	src/media.c
 	src/port.c
 	src/program.c
+	src/threads.c
 	src/settings.c
 	src/store.c
 	src/surface.c
