@@ -205,8 +205,9 @@ static int appfs_readdir(struct inode *mountpt, struct fs_dirent_s *dir, struct 
 	struct appfs_entry e;
 	if (!g_ops)
 		return -ENOENT;
+	/* -ENOENT is the end of the directory: a list cut short would look whole. */
 	if (!g_ops->hold(true))
-		return -ENOENT;
+		return -EBUSY;
 	int ret = g_ops->list(d->path, d->index, &e);
 	g_ops->hold(false);
 	if (ret)
