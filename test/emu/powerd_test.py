@@ -627,7 +627,8 @@ def check_charge_power(phone, failures):
     emu.phone_sleep(phone.name, 2)  # the trace file is written behind the console
     sup = [v for t, reg, v in phone.pmic_writes() if reg == PMIC_SUPPLY_ENABLE_1]
     print(f'charge: SUPPLY_ENABLE_1 writes {[hex(v) for v in sup]}', flush=True)
-    if sup != [SWITCH_OFF_SUPPLIES]:
+    # Twice on the S75, whose USB start repeats the stock's supply write (hal_pmic_usb_boot()).
+    if set(sup) != {SWITCH_OFF_SUPPLIES}:
         failures.append(f'charge: SUPPLY_ENABLE_1 writes {sup}, expected only 0x0D')
 
 

@@ -32,7 +32,7 @@ SCREENS = {
     'home': 'f03c5b8a1857558cd8d26039c3dad5a06f1e2bc4571c7d0253b2453a503aab7c',
     'menu': '374da56548cb540970f3f323edba9be5ec1652faa1f625aede8e1b2bb4b79e99',
     'music': 'e77e16a293c8e265e252a7536e0d10b1b2681244168ebe1d5fd9f053132ba988',
-    'files': '3368fa5cfbc102459281e041df0c255fe68b6fb58e8de1484e562b8764555533',
+    'files': '9e216969a3f837ebed909aef4bf1abaec08d9dbb2ad94b05099bd9a884411da9',
     'browser': '768a72562b685b2491b9150cf70bde79d874f1ffef71efb6bc94b2546d29bfc5',
     'java': 'dba2158c03f68246e21862ea83853af06709eab57432664ce1296eb5475b9a59',
     'terminal': '2cc231ceaba0499829164752b06df2609df36eec404aea06c4a6400eca58f80a',
@@ -46,7 +46,7 @@ SCREENS = {
     'players': '57d1a4859893dde3189ebc45681f6c259796c07593d67e6ffd8acb147f81daad',
 }
 RAM_SCREENS = {
-    'files': '4d6abc598cafc089c7c357b9ad3aafc4e7ccf469a7af8d4b863837e3d167f5ae',
+    'files': '153680d5aa1d39d50aec48fe8f890a26efb537af619fc3da481aec4f8cb4bc77',  # no Apps drive
     'music': 'e77e16a293c8e265e252a7536e0d10b1b2681244168ebe1d5fd9f053132ba988',
     'fast': '36892dbbb587bc8d9757bb0d24322a3a80c3746422d45ff0b33ddaed788bc4a9',
     'power': '74cce5cb6d97c7f97b770f66429c1ddbe451821303b14050372fc2c179818fc6',
@@ -58,9 +58,11 @@ RAM_SCREENS = {
 # 8 Music, 0 Files, # Settings.
 KEYS = {'browser': '3', 'terminal': '6', 'java': '7', 'music': '8', 'files': '0',
         'settings': 'kp_divide'}
-# Skip the clock, date and the blinking terminal cursor.
+# Skip the clock, date, the blinking terminal cursor and Phone's free space, which changes with
+# the logs written.
 RECORD = False
-REGIONS = {'home': (0, 94, 132, 176), 'terminal': (0, 0, 132, 15), 'settings': (0, 16, 132, 110)}
+REGIONS = {'home': (0, 94, 132, 176), 'terminal': (0, 0, 132, 15), 'settings': (0, 16, 132, 110),
+           'files': (0, 64, 132, 176)}
 
 
 def check_ram_clock(log, trace):
@@ -86,6 +88,18 @@ def check_ram_clock(log, trace):
     # Later BUSCON4 writes are the NOR driver lifting write protection for one store.
     bus = [(a, v, pc) for i, (a, v, pc) in enumerate(writes[start:], start)
            if (a in addresses or a.startswith('F45000A')) and (a != 'F00000E0' or i == start)]
+    # SDRMREF0's 0A00 are status bits, written back as they were read. The card's probes set
+    # CGU_CON2 again to what it is, as often as the run is long.
+    def settled(seq):
+        out, last = [], {}
+        for addr, val in seq:
+            if addr == 'F0000040':
+                val = f'{int(val, 16) & ~0xA00:08X}'
+            if addr != 'F45000AC' or last.get(addr) != val:
+                out.append((addr, val))
+            last[addr] = val
+        return out
+
     expected = [('F00000E0', '80520637'), ('F0000120', 'FFFFFFFF'),
                 ('F00000A0', 'A0000011'), ('F0000080', 'A0000010'),
                 ('F0000040', '00001A06'), ('F0000040', '00000A06'),
@@ -103,7 +117,8 @@ def check_ram_clock(log, trace):
     settings = [('F45000AC', value) for value in ('2100F122', '2100F322', '2100F122', '2100E122')]
     enter = [('F45000A4', '22000812'), ('F45000A0', '00030505'), ('F45000A8', '00420002')]
     leave = [('F45000A8', '00220002'), ('F45000A0', '00030101'), ('F45000A4', '22000012')]
-    require([(a, v) for a, v, _ in bus] == expected + clk32 + enter + leave + settings and
+    require(settled((a, v) for a, v, _ in bus) ==
+            settled(expected + clk32 + enter + leave + settings) and
             all(0x80000 <= int(pc, 16) < 0x98000 for _, _, pc in bus[:len(expected)]),
             f'unexpected S66 clock path: {bus}')
 
@@ -148,10 +163,6 @@ def exercise(name, flash, ram=None):
                 require(im.size == (132, 176), 'wrong panel dimensions')
                 region = im.convert('RGB').crop(regions.get(label, (0, 16, 132, 176)))
             digest = hashlib.sha256(region.tobytes()).hexdigest()
-            # RAM runs show either 438 or 432 KiB free when Files first opens.
-            if ram and label == 'files' and digest == (
-                    'a3556700430476fcbc0b46f08be49bec099a85866db8b7eadf0f4a83ea909aad'):
-                return
             if digest == screens[label]:
                 return
             if RECORD and deadline.expired():
@@ -306,8 +317,7 @@ def exercise(name, flash, ram=None):
             press('f4', ms=1050)
             screen('power')
             press('kp_enter')
-            powered_off()
-            switched_off(name)
+            powered_off()  # the emulator then waits for the next cable boot instead of exiting
             require('ui: sync' in con.text(), 'missing RAM shutdown sync')
         else:
             press('kp_enter')

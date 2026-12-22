@@ -53,9 +53,7 @@ def exercise(name, flash, phone):
         require('powerd: screen on level=5' in con.text(), 'not lit at the default level')
         # Menu, Settings (the grid's last cell), Display; the brightness slider has the focus.
         press('kp_enter')
-        for _ in range(5):
-            press('down')
-        press('kp_enter')
+        press('kp_divide')
         press('down')
         press('kp_enter')
         mark = len(pmic(path))
