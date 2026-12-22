@@ -6,8 +6,9 @@
 
 /* Starts the reading on its own thread; nothing on the other SGOLD phones. */
 void sgold_sim_start(void);
-/* One receive-only look at the GSM cells around, logged (platform/gsm/sgold_cell.c). */
-void sgold_cell_start(void);
+/* One receive-only look at the GSM cells around, printed ("fw89 cell-scan", sgold_cell.c): about
+ * 35 s. The cells tell where the phone is. 0, -ENODEV on other phones or the radio's error. */
+int sgold_cell_scan(void);
 
 /* 1 with the card's operator name (its masked number without one), 0 when no card answered,
  * -1 before the reading ends and on other phones. */

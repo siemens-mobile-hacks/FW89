@@ -290,8 +290,6 @@ const char *policy_alert_name(unsigned int alert);
 #define CHARGE_LOW_START_MV   3600    /* a start below this: full current, duty 100 */
 #define CHARGE_CEIL_MA        1000    /* the row's and the profile's limit (facts 29, 37) */
 #define CHARGE_WALL_MA        450     /* class 1's limit and step (fact 30) */
-#define CHARGE_USB_MA         400     /* class 2's limit and step, always stepped */
-#define CHARGE_USB_STEP_MA    100
 #define CHARGE_NO_LIMIT       0xFFFFu /* the ceiling outside the stepped path: code 5 */
 #define CHARGE_PULSE_TARGET   4200    /* the pulsed path's target ... */
 #define CHARGE_PULSE_TOP      4240    /* ... at most this */
@@ -395,8 +393,7 @@ struct charge {
 	uint8_t resume;          /* the state INHIBITED returns to */
 	uint8_t path;            /* enum powerd_charge_path */
 	bool present;            /* a supply is in */
-	bool supported;          /* a wall charger (class 1), or USB power in the S66 form */
-	bool usb;                /* the supply is USB power (class 2) */
+	bool supported;          /* it is a wall charger (class 1); USB and car kit are refused */
 	bool hyst;               /* the last battery temperature check failed */
 	unsigned int guard;      /* consecutive checks above CHARGE_GUARD_MV */
 	uint32_t ticks;          /* checks since the start */

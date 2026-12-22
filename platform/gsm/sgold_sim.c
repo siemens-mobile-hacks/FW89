@@ -68,6 +68,7 @@ static bool select_file(unsigned id, struct sim_file *f) {
 	return true;
 }
 
+/* out takes len + 2 bytes: the status word follows the data. */
 static int read_binary(uint8_t *out, unsigned len) {
 	const uint8_t cmd[] = {0xA0, 0xB0, 0, 0, (uint8_t)len};
 	int n = sim_apdu(cmd, sizeof(cmd), out, len + 2);
@@ -95,7 +96,7 @@ static void *report(void *arg) {
 	(void)arg;
 	struct sim_atr atr;
 	struct sim_file f;
-	uint8_t data[17];
+	uint8_t data[17 + 2]; /* and the status word */
 	char id[21] = "?", name[17] = "?";
 
 	if (sim_start(&atr) < 0) { /* card.c has logged why */

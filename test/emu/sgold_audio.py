@@ -168,8 +168,8 @@ def exercise(name, tmp, base, image, ram=None, boost=False, cap=104, board='s66'
             keys += ['down', 'down', 'kp_enter'] + ['down'] * 6 + ['kp_enter', *moves, 'kp_enter']
             keys += ['f4', 'kp_enter']
         # Files (digit 0 in the launcher's grid) → Phone (the first row, the card's below it) →
-        # Sounds (below Java, which javad makes) → A.wav. The player advances automatically.
-        keys += ['0', 'kp_enter', 'down', 'kp_enter', 'kp_enter']
+        # Sounds (below fw89var and Java, which FW89 makes) → A.wav. The player advances automatically.
+        keys += ['0', 'kp_enter', 'down', 'down', 'kp_enter', 'kp_enter']
         for index, key in enumerate(keys):
             if ram and index == len(keys) - 1:
                 require(dsp_ready not in con.text(), 'DSP started before playback')

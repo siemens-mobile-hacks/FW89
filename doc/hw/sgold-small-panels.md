@@ -147,7 +147,7 @@ listed under open questions.
 
 ## CX70
 
-CX70v56 (the owner's phone and dump, 2026-12-22). The type table is at A1231D18 (fact 4's codes).
+CX70v56 (a tester's phone and the dump, 2026-12-22). The type table is at A1231D18 (fact 4's codes).
 Its detection (A11A8F38-A11A900C, types 0, 4, 5 and 6) reads GPIO26 as an input, about 18 ms after
 each step: RS (GPIO25) low, RS high, the data line (GPIO24) low, then high.
 
@@ -160,7 +160,7 @@ each step: RS (GPIO25) low, RS high, the data line (GPIO24) low, then high.
 Init, frame and switch-off words were read by running the stock's routines (init A11CA3AC, A11CC8E0,
 A11C9364; draw A11CA6A8, A11CCBA4, A11C9CA0) under Unicorn with a stock RAM snapshot. FW89's built
 driver sends the same init words for all three (176, 35 and 210 words). Code 26 uses DIF CON
-FC050, 2D 7C030 with FC030 for pixels. GPIO58 moves with GPIO26 at every select. The owner's phone
+FC050, 2D 7C030 with FC030 for pixels. GPIO58 moves with GPIO26 at every select. The tester's phone
 answers 0, 0 (code 26) and shows FW89 correctly; 2D was never seen on hardware. FW89 detects only
 on the CX70: the other stocks' detections weren't compared.
 

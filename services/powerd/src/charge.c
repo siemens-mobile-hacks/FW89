@@ -44,17 +44,12 @@ void charge_init_form(struct charge *c, uint8_t form, unsigned pulse_ms) {
 
 bool charge_present(struct charge *c, int charger, bool allowed) {
 	bool present = charger == POWER_CHARGER_CHARGER || charger == POWER_CHARGER_USB;
-	/* The SGOLD stocks charge from USB power at once, without a USB stack's grant
-	   (doc/hw/sgold-s66-charging.md "USB power"). */
-	bool usb = charger == POWER_CHARGER_USB;
-	bool supported = allowed && (charger == POWER_CHARGER_CHARGER ||
-	                                    (usb && c->form == CHARGE_FORM_S66));
-	if (present == c->present && supported == c->supported && usb == c->usb)
+	bool supported = allowed && charger == POWER_CHARGER_CHARGER;
+	if (present == c->present && supported == c->supported)
 		return false;
 	charge_init_form(c, c->form, c->pulse_ms);
 	c->present = present;
 	c->supported = supported;
-	c->usb = usb;
 	if (present && supported)
 		c->state = POWERD_CHARGE_WAIT;
 	else if (present)
@@ -109,17 +104,15 @@ static bool temperature_ok(struct charge *c, const struct charge_in *in) {
 
 /* Fact 37: stepped when the board correction is non-zero (class 1's +0x14 and the row's +0x60
    are 0), pulsed when the layer-1 state isn't 0x10 (class 1 and the row allow it), else on/off. */
-static uint8_t choose_path(const struct charge *c, const struct charge_in *in) {
-	if (c->usb || correction(in->dk) != 0)
+static uint8_t choose_path(const struct charge_in *in) {
+	if (correction(in->dk) != 0)
 		return POWERD_PATH_STEPPED;
 	return in->busy ? POWERD_PATH_ONOFF : POWERD_PATH_PULSED;
 }
 
 static void enter_path(struct charge *c, uint8_t path) {
 	c->path = path;
-	c->ceiling = path != POWERD_PATH_STEPPED ? CHARGE_NO_LIMIT
-	             : c->usb                    ? CHARGE_USB_MA
-	                                         : CHARGE_WALL_MA;
+	c->ceiling = path == POWERD_PATH_STEPPED ? CHARGE_WALL_MA : CHARGE_NO_LIMIT;
 	if (c->current > c->ceiling)
 		c->current = c->ceiling;
 }
@@ -130,7 +123,7 @@ static void start(struct charge *c, const struct charge_in *in, int high, int lo
 	c->ticks = 0;
 	c->deadline = CHARGE_DEADLINE_TICKS;
 	c->current = 0;
-	enter_path(c, choose_path(c, in));
+	enter_path(c, choose_path(in));
 	if (c->form == CHARGE_FORM_S66) {
 		/* Full current and half the duty unless H is at the pulsed path's limit already, then
 		   at once the first step (A0AA6BAC). */
@@ -178,14 +171,16 @@ static void peak_limit(struct charge *c, int high, int before) {
 /* The S66's paths (A0AA69BC pulsed, A0AA6D14 on-off, A0AA6DC8 stepped). */
 static bool regulate_s66(struct charge *c, const struct charge_in *in, int high, int low) {
 	switch (c->path) {
-		case POWERD_PATH_STEPPED: {
-			unsigned int step = c->usb ? CHARGE_USB_STEP_MA : CHARGE_WALL_MA;
-			if (low < CHARGE_S66_ON_MV)
-				c->current = c->current + step > c->ceiling ? c->ceiling : c->current + step;
-			else if (low > CHARGE_OFF_MV)
-				c->current = c->current <= 2 * step ? 0 : c->current - step;
+		case POWERD_PATH_STEPPED:
+			if (low < CHARGE_S66_ON_MV) {
+				if (c->current < c->ceiling)
+					c->current = c->current + CHARGE_WALL_MA > c->ceiling
+					                     ? c->ceiling
+					                     : c->current + CHARGE_WALL_MA;
+			} else if (low > CHARGE_OFF_MV) {
+				c->current = c->current <= 2 * CHARGE_WALL_MA ? 0 : c->current - CHARGE_WALL_MA;
+			}
 			return c->current == 0;
-		}
 		case POWERD_PATH_PULSED: {
 			int before = c->duty;
 			if (low > CHARGE_S66_PULSE_L_MV || high > CHARGE_S66_PULSE_H_MV) {
@@ -218,7 +213,7 @@ static bool regulate_s66(struct charge *c, const struct charge_in *in, int high,
 
 /* One step of the regulator (facts 37, 38). Returns true when it is complete (full). */
 static bool regulate(struct charge *c, const struct charge_in *in, int high, int low) {
-	uint8_t path = choose_path(c, in);
+	uint8_t path = choose_path(in);
 	if (path != c->path)
 		enter_path(c, path);
 	if (c->form == CHARGE_FORM_S66)

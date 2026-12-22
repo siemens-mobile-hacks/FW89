@@ -254,6 +254,64 @@ static void test_resampler(void) {
 	}
 }
 
+/* SGOLD's 16 kHz speaker: level and pitch in the passband, the stopband of the full filter (its
+ * source has everything; the limited one's has nothing up there), and no change with the chunks. */
+static void test_resampler_mono(void) {
+	static const unsigned int rates[] = {22050, 24000, 32000, 44100, 48000};
+	static const struct {
+		double hz, min_db, max_db;
+		bool limited;
+	} tones[] = {{440, -.3, .3, false}, {3000, -.3, .3, false}, {6000, -.5, .3, false},
+	        {10000, -200, -50, false}, {440, -.3, .3, true}, {3000, -.5, .3, true}};
+
+	for (size_t c = 0; c < sizeof(rates) / sizeof(rates[0]); c++)
+		for (size_t t = 0; t < sizeof(tones) / sizeof(tones[0]); t++) {
+			unsigned int in = rates[c];
+			size_t n = in, cap = 16000 + 64, got[2];
+			int16_t *s = malloc(n * sizeof(*s)), *o[2];
+
+			for (size_t i = 0; i < n; i++)
+				s[i] = (int16_t)lrint(10000.0 * sin(2 * PI * tones[t].hz * i / in));
+			for (unsigned int run = 0; run < 2; run++) {
+				struct audiod_resampler r;
+				size_t done = 0;
+
+				CHECK_INT(audiod_resampler_init_mono(&r, in, 16000, tones[t].limited), 0);
+				CHECK(r.fast != NULL);
+				o[run] = calloc(cap * 2, sizeof(int16_t));
+				for (size_t pos = 0, k; pos < n; pos += k) {
+					k = run ? 1 + pos * 7 % 1500 : 1152;
+					k = k > n - pos ? n - pos : k;
+					size_t room = audiod_resampler_max_out(&r, k);
+					CHECK(done + room <= cap);
+					if (done + room > cap)
+						break;
+					done += audiod_resample(&r, s + pos, k, o[run] + done * 2, room);
+				}
+				audiod_resampler_free(&r);
+				got[run] = done;
+			}
+			CHECK(got[0] <= 16000 && got[0] + 40 > 16000);
+			CHECK(got[0] == got[1] && !memcmp(o[0], o[1], got[0] * 4));
+			for (size_t i = 0; i < got[0]; i++)
+				if (o[0][2 * i] != o[0][2 * i + 1]) {
+					failures++;
+					break;
+				}
+			double level = 20 * log10(rms(o[0], got[0], 2) / (10000.0 / sqrt(2.0)) + 1e-9);
+			double f = zc_freq(o[0], got[0], 2, 16000);
+			if (level < tones[t].min_db || level > tones[t].max_db ||
+			        (tones[t].min_db > -100 && fabs(f - tones[t].hz) > tones[t].hz * .001)) {
+				fprintf(stderr, "mono %u->16000 %s %.0f Hz: %.2f Hz, %.2f dB\n", in,
+				        tones[t].limited ? "limited" : "full", tones[t].hz, f, level);
+				failures++;
+			}
+			free(s);
+			free(o[0]);
+			free(o[1]);
+		}
+}
+
 static double eq_measure(unsigned int rate, const int8_t gains[AUDIOD_EQ_BANDS], double f) {
 	struct audiod_eq eq;
 	size_t n = rate; /* 1 s */
@@ -1949,6 +2007,7 @@ int main(int argc, char **argv) {
 	test_capture();
 	test_out_rate();
 	test_resampler();
+	test_resampler_mono();
 	test_fir();
 	test_eq();
 	test_volume();

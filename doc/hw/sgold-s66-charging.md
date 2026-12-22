@@ -70,17 +70,21 @@ Stock trace (pmb887x-emu 631b8405c5, `siemens-cx70`, virtual SIM, charger set at
 read 0xC100 and written 0x0500 at 0.1576 s; IRQ_STATUS_1 = 01 at 57.967 s; CHARGE_CONTROL = 0x00
 once at 58.4538 s; GPIO 44 then pulses 101.5 ms high (22 ticks, fact 12's 102 ms). The CX70 has the
 S65's PMIC (D1094DA) and answers FC in the emulator. `sgold_charge.py --phone cx70` passes: 2981 dK
-at 25 C, 22-tick pulses, the pause at 50 C, full, the guard and unplug. Nothing ran on a physical
-CX70.
+at 25 C, 22-tick pulses, the pause at 50 C, full, the guard and unplug. A physical CX70 has run FW89
+with its battery readings plausible, but never with a wall charger.
 
-## USB power
+## Power on the data connector
 
-CX70v56 stock with VBUS on the PMIC (IRQ_STATUS_2 = 10) at 3700 mV, 2026-12-22: CHARGE_CONTROL = 93
-(400 mA, bit 4) once, 1.2 ms after the status read, then GPIO 44 high and no pulses in 28 s. No USB
-stack grants it, unlike the EL71. It is supply class 2 of fact 12's table (400 mA, step 100,
-stepped). The local emulator got a "vbus" switch on its D1094 for this trace. FW89 does the same on
-the boards that charge in the S66 form: 400 mA at once, 100 mA a check down above 4200 mV, full at
-0. The owner's data cable is this supply. Emulator only so far.
+A supply on the PMIC's USB bit (IRQ_STATUS_2 = 10) is refused ("unsupported"), as on SGOLD2 (D98).
+What is known about it:
+
+- The CX70v56 stock in an emulator changed to raise that bit (2026-12-22) wrote CHARGE_CONTROL = 93
+  (400 mA, bit 4) once and held GPIO 44 high without pulses: supply class 2 of fact 12's table. That
+  is the stock's code on a made-up signal, not a phone.
+- A real CX70 with a third-party DCA-510 type cable, which its stock doesn't recognise as an
+  accessory, raised the bit (`charger: usb`), and a test build of FW89 charged from it at 400 mA to
+  4.2 V. Whether the stock charges from that cable isn't known.
+- A computer's port owes an unconfigured device 100 mA, so 400 mA is a guess about the other end.
 
 ## FW89
 
@@ -104,4 +108,4 @@ the boards that charge in the S66 form: 400 mA at once, 100 mA a check down abov
   `R65_CHARGE`. Enabled on the S66, S65 and CX70 only (`R65_CHARGE_ENABLED`, D120).
 - **Deviations:** the guard runs in every state (D98); a pause waits in WAIT for H < 4000 instead of
   going through states 6, 1 and 2 (the same restart condition); the pulses start in the on phase;
-  the AMC cycle uses the EL71's ring slots (the S66's ADC schedule isn't decoded).
+  the AMC cycle uses the EL71's ring slots (the S66's ADC schedule isn't decoded); USB is refused.

@@ -281,7 +281,8 @@ something, the major; `sdk/README.md` lists what each version added.
   structure is version 2 and packages with version 1 still link. `FW89_EV_PIN` (`bus.h`) has two
   more results, `FW89_PIN_ERROR` (the card did not answer) and `FW89_PIN_ASKED` (the SIM asks, with
   the tries left): a package that knows neither should ignore a result it doesn't know.
-  `struct fw89_bluetooth_details` is version 2 for the `get_percent` it got at version 1.
+  `struct fw89_bluetooth_details` is version 2 for the `get_percent` it got at version 1. It adds
+  `fw89_sim_name` (`device.h`) for the core apps.
 - **0.65** adds `fw89_textview_log`, a text view in a smaller font that opens at its end, and
   `FW89_SYS_LOGGING`. `fw89_telephony_transmit_set` answers -ENOTSUP: nothing in the UI turns GSM
   transmit off any more (D38).

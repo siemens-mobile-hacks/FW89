@@ -377,6 +377,30 @@ class Behaviour(unittest.TestCase):
         self.assertEqual(info["error"], 0)
         self.assertGreater(info["decoded"], clean["decoded"] * 0.95)
 
+    def test_mono(self):
+        """helix-mp3 for a mono 16 kHz output (SGOLD's speaker): both channels' mean at the stream's
+        rate in the band the output carries, nothing far above it, and the same after a seek."""
+        for name in fixtures("mp3_"):
+            if "_long_" in name or "_mpeg25_" in name:  # Helix has no MPEG-2.5
+                continue
+            with self.subTest(name):
+                info, stereo = HOST.run(FX / name, "-M", 0, "-b", "helix-mp3")
+                rate = info["rate"]
+                mono_info, mono = HOST.run(FX / name, "-M", 0, "-b", "helix-mp3", "-R", 16000)
+                self.assertEqual((mono_info["channels"], len(mono)), (1, len(stereo)))
+                want = stereo.astype(np.float64).mean(axis=1, keepdims=True)
+                low, _ = split_band(want, rate, 7000)
+                got, _ = split_band(mono, rate, 7000)
+                self.assertGreaterEqual(snr_db(low, got), 60)
+                if rate > 32000:
+                    _, high = split_band(mono, rate, 9500)
+                    self.assertLess(energy_db(high, mono.astype(np.float64)), -60)
+                _, seek = HOST.run(FX / name, "-M", 0, "-b", "helix-mp3", "-R", 16000, "-p", 5000, "-s", 0)
+                self.assertTrue(np.array_equal(seek[5000:], mono))
+        r = subprocess.run([PCMDEC, "-R", "16000", "-b", "pvmp3", str(FX / "mp3_cbr128_44k_st.mp3")],
+                           capture_output=True)
+        self.assertEqual(r.returncode, 1)
+
     @unittest.skipUnless(DECFUZZ, "DECFUZZ not set")
     def test_fuzz_phone_backends(self):
         """The backends the phone uses, on the C models of its DSP: to PCM, and as direct output

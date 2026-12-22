@@ -206,7 +206,6 @@ static void start_rest(void) {
 	start_mediad();
 #if defined(FW89_SGOLD_FULL) && !defined(FW89_RAMBOOT)
 	sgold_sim_start();
-	sgold_cell_start();
 #endif
 #ifndef FW89_SGOLD_FULL
 	bt_media_handler(media_button);

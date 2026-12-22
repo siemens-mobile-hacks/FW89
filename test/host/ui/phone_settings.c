@@ -9,11 +9,11 @@
 int __real_fw89_sys_set(int id, int32_t value);
 int __real_fw89_sys_get(int id, int32_t *value);
 
-static bool written[FW89_SYS_LIGHT_THEME + 1];
-static int32_t values[FW89_SYS_LIGHT_THEME + 1];
+static bool written[FW89_SYS_T9_NEXT + 1];
+static int32_t values[FW89_SYS_T9_NEXT + 1];
 
 int __wrap_fw89_sys_set(int id, int32_t value) {
-	if (id <= 0 || id > FW89_SYS_LIGHT_THEME)
+	if (id <= 0 || id > FW89_SYS_T9_NEXT)
 		return -EINVAL;
 	if (getenv("FW89_TEST_SETTINGS_FULL"))
 		return -ENOSPC;
@@ -26,7 +26,7 @@ int __wrap_fw89_sys_set(int id, int32_t value) {
 }
 
 int __wrap_fw89_sys_get(int id, int32_t *value) {
-	if (id <= 0 || id > FW89_SYS_LIGHT_THEME || !written[id])
+	if (id <= 0 || id > FW89_SYS_T9_NEXT || !written[id])
 		return __real_fw89_sys_get(id, value);
 	*value = values[id];
 	return 0;

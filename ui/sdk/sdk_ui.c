@@ -895,7 +895,6 @@ enum {
 	SYS_T9,
 	SYS_T9_LEARN,
 	SYS_T9_NEXT,
-	SYS_LIGHT_THEME,
 };
 
 #define KEY_TONES_DEFAULT 8
@@ -919,7 +918,6 @@ static const struct settings_key sys_keys[] = {
         SETTINGS_KEY_BOOL(SYS_T9, "t9", 0),
         SETTINGS_KEY_BOOL(SYS_T9_LEARN, "t9_learn", 1),
         SETTINGS_KEY_BOOL(SYS_T9_NEXT, "t9_next", 1),
-        SETTINGS_KEY_BOOL(SYS_LIGHT_THEME, "light_theme", UI_THEME_DEFAULT == UI_THEME_LIGHT),
 };
 
 static const struct settings_ns sys_ns = {
@@ -1055,9 +1053,6 @@ int fw89_sys_get(int id, int32_t *value) {
 		case FW89_SYS_T9_NEXT:
 			*value = sys_int(SYS_T9_NEXT);
 			return 0;
-		case FW89_SYS_LIGHT_THEME:
-			*value = ui_theme_get() == UI_THEME_LIGHT;
-			return 0;
 		case FW89_SYS_LOGGING:
 			*value = platform_log_enabled();
 			return 0;
@@ -1144,13 +1139,6 @@ int fw89_sys_set(int id, int32_t value) {
 			if (!is_bool(value))
 				return -ERANGE;
 			ret = sys_store(SYS_T9_NEXT, value);
-			break;
-		case FW89_SYS_LIGHT_THEME:
-			if (!is_bool(value))
-				return -ERANGE;
-			ret = sys_store(SYS_LIGHT_THEME, value);
-			ui_theme_set(value ? UI_THEME_LIGHT : UI_THEME_DARK);
-			ui_rebuild_all();
 			break;
 		case FW89_SYS_LANGUAGE:
 			if (value < 0 || value >= UI_LANG_COUNT)
@@ -1282,7 +1270,6 @@ int fw89_sys_reset(void) {
 	        {FW89_SYS_BACKLIGHT_S, power_default},
 	        {FW89_SYS_AUTOLOCK_S, power_default},
 	        {FW89_SYS_LOGGING, 1},
-	        {FW89_SYS_LIGHT_THEME, sys_keys[SYS_LIGHT_THEME - 1].def},
 	        {FW89_SYS_LANGUAGE, sys_keys[SYS_LANGUAGE - 1].def},
 	};
 	int first = 0;
@@ -1402,7 +1389,6 @@ int ui_sys_command(int argc, char *argv[]) {
 	        [FW89_SYS_T9] = "t9",
 	        [FW89_SYS_T9_LEARN] = "t9_learn",
 	        [FW89_SYS_T9_NEXT] = "t9_next",
-	        [FW89_SYS_LIGHT_THEME] = "light_theme",
 	        [FW89_SYS_LOGGING] = "logging",
 	};
 	if (argc == 2 && !strcmp(argv[1], "reset")) {
@@ -1470,7 +1456,6 @@ void ui_sdk_start(struct bus *bus) {
 	enum cpu_level cap = cpu_cap(sys_keys[SYS_CPU_MAX - 1].def);
 	if (sys_open(false)) {
 		ui_lang_set((enum ui_lang)settings_get_int(sys, SYS_LANGUAGE));
-		ui_theme_set(settings_get_bool(sys, SYS_LIGHT_THEME) ? UI_THEME_LIGHT : UI_THEME_DARK);
 		ui_status.h24 = settings_get_bool(sys, SYS_CLOCK_24H);
 		ui_status.tz_min = (int16_t)settings_get_int(sys, SYS_TIMEZONE);
 		ui_status.cpu = settings_get_bool(sys, SYS_CPU_WIDGET);

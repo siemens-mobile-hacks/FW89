@@ -9,7 +9,6 @@
  * sets the transmit path, and the power amplifier's pin isn't configured.
  */
 #include <errno.h>
-#include <pthread.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -48,7 +47,7 @@ uint32_t hal_rf_end(void) {
 	return RF_OFF & 0xFF;
 }
 
-/* ---- the HD155155 (HW_DET_RF_TYPE 0: the owner's CX70), the register in bits 2:0 ---- */
+/* ---- the HD155155 (HW_DET_RF_TYPE 0), the register in bits 2:0 ---- */
 
 #define HD_END  0x000004u /* one byte: ends every window */
 #define HD_AUX  0x000602u /* before every gain */
@@ -545,7 +544,7 @@ static void on_frame(int irq, void *arg) {
 	}
 }
 
-/* ---- the thread ---- */
+/* ---- the scan ---- */
 
 static bool wait_phase(enum phase until, uint32_t ms) {
 	static const uint16_t fc[] = {0, 0x73, 0x23};
@@ -563,7 +562,8 @@ static bool wait_phase(enum phase until, uint32_t ms) {
 	return l1.phase == until;
 }
 
-#define AFC_START 0x3AA2u /* the owner's phone: its stock's first value */
+/* The first value of one CX70's stock; sync_to() searches around it. */
+#define AFC_START 0x3AA2u
 
 static int radio_on(void) {
 	/* The front end's and the transceiver's strobe pins as the stock sets them; not TXONPA (43). */
@@ -613,15 +613,6 @@ static void radio_off(void) {
 
 static const char *const BANDS[] = {"GSM900", "DCS1800", "PCS1900"};
 
-/* The operators of Ukraine, the owner's; others by their number alone. */
-static const char *operator_name(unsigned int mcc, unsigned int mnc) {
-	if (mcc == 1u)
-		return "test";
-	if (mcc != 255u)
-		return "?";
-	return mnc == 1u ? "Vodafone UA" : mnc == 3u ? "Kyivstar" : mnc == 6u ? "lifecell" : "?";
-}
-
 /* System information, 3GPP TS 44.018 9.1.31 to 9.1.43: byte 2 is the type. */
 static void log_broadcast(void) {
 	uint32_t seen = 0;
@@ -641,8 +632,8 @@ static void log_broadcast(void) {
 		unsigned int mnc = (b[7] & 15u) * 10u + (b[7] >> 4), third = b[6] >> 4;
 		if (third < 10u)
 			mnc = mnc * 10u + third;
-		printf("cell: network %03u %02u %s, area %u, cell %u\n", mcc, mnc, operator_name(mcc, mnc),
-		        b[8] << 8 | b[9], b[3] << 8 | b[4]);
+		printf("cell: network %03u %02u, area %u, cell %u\n", mcc, mnc, b[8] << 8 | b[9],
+		        b[3] << 8 | b[4]);
 	}
 }
 
@@ -717,9 +708,10 @@ static void log_levels(void) {
 	}
 }
 
-static void *look(void *arg) {
-	(void)arg;
-	hal_msleep(4000); /* the start's own work first */
+int sgold_cell_scan(void) {
+	if (!fw89_board_is(FW89_PHONE_CX70))
+		return -ENODEV;
+	memset(&l1, 0, sizeof(l1));
 	cpu_request(CPU_CLIENT_L1, CPU_LEVEL_104M);
 	log_straps();
 	int ret = gsm_setup();
@@ -733,6 +725,7 @@ static void *look(void *arg) {
 		level[i] = INT16_MIN;
 	if (!wait_phase(IDLE, 1000)) {
 		printf("cell: no frame interrupt (%lu)\n", (unsigned long)l1.frames);
+		ret = -ETIMEDOUT;
 		goto stop;
 	}
 	uint64_t start = hal_time_us();
@@ -772,20 +765,5 @@ out:
 	cpu_request(CPU_CLIENT_L1, CPU_LEVEL_6M5);
 	printf("cell: end\n");
 	fflush(stdout);
-	return NULL;
-}
-
-void sgold_cell_start(void) {
-	pthread_attr_t attr;
-	struct sched_param prio = {.sched_priority = 80}; /* below the UI */
-	pthread_t thread;
-
-	if (!fw89_board_is(FW89_PHONE_CX70))
-		return;
-	pthread_attr_init(&attr);
-	pthread_attr_setstacksize(&attr, 4096);
-	pthread_attr_setschedparam(&attr, &prio);
-	if (pthread_create(&thread, &attr, look, NULL) == 0)
-		pthread_detach(thread);
-	pthread_attr_destroy(&attr);
+	return ret;
 }

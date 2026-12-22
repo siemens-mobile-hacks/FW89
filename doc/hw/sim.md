@@ -317,4 +317,5 @@ FW89 builds `hal/src/sim/sim.c` for SGOLD with `SIM_SGOLD`: the supply goes thro
 `hal_sgold_pmic_sim()`, which writes only these values, only on the CX70. `platform/gsm/sgold_sim.c`
 reads the card once at the start and logs it (serial number masked): operator name, PIN state,
 messages and contacts in use. It sends no PIN and writes nothing. There is no telephony on SGOLD
-yet: layer 1 isn't ported to the PMB8875. Emulator only; not run with a real card.
+yet: layer 1 isn't ported to the PMB8875. On a CX70 with a real card (2026-12-22) it read the card at
+the default rate, 372; the card's faster one lost received bytes, so `sgold_pps.c` never asks for it.
