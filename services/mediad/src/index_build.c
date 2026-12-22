@@ -35,6 +35,7 @@ struct mdxb {
 	struct dict d_artists, d_albums, d_genres, d_folders;
 	uint32_t *covers;
 	uint32_t n_covers;
+	bool no_memory; /* an add failed: records may lack their strings */
 };
 
 static const char *S(const struct mdxb *b, uint32_t off) {
@@ -319,15 +320,13 @@ static struct mdx_track *new_track(struct mdxb *b) {
 	return t;
 }
 
-int mdxb_add(struct mdxb *b, const struct mdxb_entry *e) {
+static int add(struct mdxb *b, const struct mdxb_entry *e) {
 	char stem[256];
 	struct mdx_track *t;
 	uint32_t artist, aa, album, genre, folder;
 	uint16_t flags = e->flags;
 	const char *title = e->title;
 
-	if (b->n_tracks >= b->max_tracks)
-		return -1;
 	if (!title[0]) {
 		size_t n = strlen(e->name);
 		const char *dot = strrchr(e->name, '.');
@@ -383,13 +382,24 @@ int mdxb_add(struct mdxb *b, const struct mdxb_entry *e) {
 	return 0;
 }
 
+int mdxb_add(struct mdxb *b, const struct mdxb_entry *e) {
+	if (b->no_memory || b->n_tracks >= b->max_tracks)
+		return -1;
+	b->no_memory = add(b, e) < 0;
+	return b->no_memory ? -1 : 0;
+}
+
+bool mdxb_out_of_memory(const struct mdxb *b) {
+	return b->no_memory;
+}
+
 int mdxb_add_playlist(struct mdxb *b, const char *folder, const char *name) {
 	char buf[MDX_PATH_MAX], stem[256];
 	struct mdx_playlist *p;
 	size_t n = strlen(name);
 	const char *dot = strrchr(name, '.');
 
-	if (strlen(folder) + 1 + n >= sizeof(buf))
+	if (b->no_memory || strlen(folder) + 1 + n >= sizeof(buf))
 		return -1;
 	strcpy(buf, folder);
 	strcat(buf, "/");
@@ -400,11 +410,12 @@ int mdxb_add_playlist(struct mdxb *b, const char *folder, const char *name) {
 		n = sizeof(stem) - 1;
 	memcpy(stem, name, n);
 	stem[n] = '\0';
-	if (!(p = arr_push(&b->playlists)))
-		return -1;
-	p->path = pool_add(&b->pool, buf);
-	p->name = pool_add(&b->pool, stem);
-	return p->path == MDX_NONE || p->name == MDX_NONE ? -1 : 0;
+	if ((p = arr_push(&b->playlists)) != NULL) {
+		p->path = pool_add(&b->pool, buf);
+		p->name = pool_add(&b->pool, stem);
+	}
+	b->no_memory = !p || p->path == MDX_NONE || p->name == MDX_NONE;
+	return b->no_memory ? -1 : 0;
 }
 
 /* Sorting: a heap sort of ids with a comparator that sees the builder. Comparators end in
@@ -706,6 +717,8 @@ int mdxb_write(struct mdxb *b, const char *path, uint32_t generation, struct mdx
 	struct safefile f = {.fd = -1};
 	int ret = -1;
 
+	if (b->no_memory)
+		return -1;
 	if (b->artists.n > maxn)
 		maxn = b->artists.n;
 	if (b->albums.n > maxn)

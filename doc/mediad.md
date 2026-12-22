@@ -102,7 +102,9 @@ up to `budget` files, so the service thread can answer requests between steps. T
 at a low priority.
 
 - **Roots:** up to 4 (`/card`, `/data/music`).
-  - Directories up to 12 deep; names starting with `.` are skipped.
+  - Directories up to 12 deep; names starting with `.` are skipped, and so is a path longer than
+    the system takes (NuttX's `CONFIG_PATH_MAX`, 256 bytes). Any other error in reading the card
+    ends the scan, and the old index stays.
   - Audio is recognised by extension: mp3, m4a, m4b, mp4, aac, flac, ogg, oga, wav, amr, awb.
   - `.m3u` and `.m3u8` files become playlists.
 - **Incremental:** a file whose path, size and mtime match the old index is copied from it without
@@ -116,6 +118,9 @@ at a low priority.
   `library.idx.tmp`, fsynced and renamed into place), so a power cut leaves the old index or the
   new one. The queue is then remapped by path (`md_queue_remap`). When more than half of the pack
   is unused, it is compacted, also through lib/safefile.
+- **Out of memory:** the scan ends, and the old index stays: never one with songs or playlists
+  missing. A scan that fails for any reason leaves a request to read every file again
+  (`mediad_set_legacy`) to the next one.
 
 ## The thumbnail pack (`thumbs.pack`)
 
