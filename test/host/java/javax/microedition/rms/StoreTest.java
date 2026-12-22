@@ -432,6 +432,29 @@ public final class StoreTest {
 			check("and in the next run, mode " + mode, ok && RecordStore.listRecordStores().length ==
 			        old.length, Arrays.asList(new File(dir).list()).toString());
 		}
+		/* The longest names, alike up to their last characters, one with a file of an old version. */
+		fresh();
+		String[] longest = new String[4];
+		char[] fill = {'\u4e2d', '\u042f', '/', 'Z'};
+		int most = 0;
+		for (int i = 0; i < longest.length; i++) {
+			longest[i] = "";
+			while (longest[i].length() < 32)
+				longest[i] += fill[i];
+			most = Math.max(most, StoreFiles.fileName(longest[i]).getBytes("UTF-8").length);
+		}
+		String other = longest[1].substring(1) + "\u042e";
+		file(longest[1] + ".db", entries(2, new Object[] {n(1), bytes(1, 8)}));
+		put(other, 9);
+		ok = holds(longest[1], 1) && holds(other, 9);
+		for (int i = 0; i < longest.length; i++)
+			if (i != 1)
+				put(longest[i], i);
+		restart();
+		for (int i = 0; i < longest.length; i++)
+			ok &= holds(longest[i], i);
+		/* 63 bytes of "/data/fw89var/java/rms/<39>/", 4 of ".bak"; midp.c takes 255. */
+		check("the longest store names", ok && 63 + most + 4 <= 255, "" + most);
 		fresh();
 		file("Save.db", entries(2, new Object[] {n(1), bytes(7, 8)}));
 		put("save", 8);

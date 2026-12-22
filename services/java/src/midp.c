@@ -33,6 +33,7 @@
 
 #include "java/java.h"
 #include "inflate.h"
+#include "path_text.h"
 #include "span.h"
 #include "java_internal.h"
 #include "keyscan.h"
@@ -89,40 +90,26 @@ static long long now_ms(void) {
 
 /* --- KNI helpers -------------------------------------------------------------------------- */
 
-/* Parameter index as a UTF-8 string (cut to max - 1 bytes): 0, or -errno. Names are short:
-   128 UTF-16 units cover every path a MIDlet may make. */
-static int param_string(int index, char *out, int max) {
-	jchar utf16[128];
-	jint len, n = 0;
+/* A path a native takes, with the NUL: as long as javad runs a jar from. */
+#define PATH_BYTES (JAVA_PATH_MAX + 1)
+
+/* The String parameter index as a path in out: 0, -ENAMETOOLONG, or -EINVAL when it is null,
+   empty or has a NUL in it. */
+static int param_path(int index, char out[PATH_BYTES]) {
+	jchar utf16[JAVA_PATH_MAX];
+	jint len;
 
 	KNI_StartHandles(1);
 	KNI_DeclareHandle(str);
 	KNI_GetParameterAsObject(index, str);
 	len = KNI_GetStringLength(str);
-	if (len > (jint)(sizeof(utf16) / sizeof(utf16[0])))
-		len = sizeof(utf16) / sizeof(utf16[0]);
-	KNI_GetStringRegion(str, 0, len, utf16);
+	if (len > 0 && len <= JAVA_PATH_MAX)
+		KNI_GetStringRegion(str, 0, len, utf16);
 	KNI_EndHandles();
-	for (int i = 0; i < len; i++) {
-		unsigned c = utf16[i];
-		if (c < 0x80 && n + 1 < max) {
-			out[n++] = (char)c;
-		} else if (c < 0x800 && n + 2 < max) {
-			out[n++] = (char)(0xc0 | c >> 6);
-			out[n++] = (char)(0x80 | (c & 0x3f));
-		} else if (n + 3 < max) {
-			out[n++] = (char)(0xe0 | c >> 12);
-			out[n++] = (char)(0x80 | (c >> 6 & 0x3f));
-			out[n++] = (char)(0x80 | (c & 0x3f));
-		}
-	}
-	out[n] = 0;
-	return 0;
-}
-
-/* The parameter index as a path in out (max bytes). */
-static void param_path(char *out, size_t max) {
-	param_string(1, out, (int)max);
+	if (len > JAVA_PATH_MAX)
+		return -ENAMETOOLONG;
+	int n = java_path_utf8(utf16, len > 0 ? (size_t)len : 0, out, PATH_BYTES);
+	return n < 0 ? n : 0;
 }
 
 /* --- Events ------------------------------------------------------------------------------- */
@@ -412,14 +399,14 @@ void midp_files_close(void) {
 }
 
 jint Java_fw89_midp_Native_open(void) {
-	char path[128];
+	char path[PATH_BYTES];
 	jint mode = KNI_GetParameterAsInt(2);
 	int flags = mode == 1 ? O_RDONLY : mode == 2 ? O_WRONLY | O_CREAT | O_TRUNC : O_RDWR | O_CREAT;
 	int fd;
 
-	param_path(path, sizeof(path));
-	if (!path[0])
-		KNI_ReturnInt(-EINVAL);
+	int bad = param_path(1, path);
+	if (bad)
+		KNI_ReturnInt(bad);
 	/* /data lists a new file from its first fsync: RecordStore keeps a new store open, and
 	 * listRecordStores() must list it. */
 	fd = flags & O_CREAT ? open(path, flags | O_EXCL, 0644) : -1;
@@ -497,10 +484,10 @@ jint Java_fw89_midp_Native_close(void) {
 }
 
 jint Java_fw89_midp_Native_remove(void) {
-	char path[128];
-	param_path(path, sizeof(path));
-	if (!path[0])
-		KNI_ReturnInt(-EINVAL);
+	char path[PATH_BYTES];
+	int bad = param_path(1, path);
+	if (bad)
+		KNI_ReturnInt(bad);
 	/* FileConnection.delete() takes empty directories too. */
 	if (remove(path) == 0 || rmdir(path) == 0)
 		KNI_ReturnInt(0);
@@ -508,73 +495,98 @@ jint Java_fw89_midp_Native_remove(void) {
 }
 
 jint Java_fw89_midp_Native_rename(void) {
-	char from[128], to[128];
-	if (param_string(1, from, sizeof(from)) < 0 || param_string(2, to, sizeof(to)) < 0)
-		KNI_ReturnInt(-EINVAL);
+	char from[PATH_BYTES], to[PATH_BYTES];
+	int bad = param_path(1, from);
+	if (!bad)
+		bad = param_path(2, to);
+	if (bad)
+		KNI_ReturnInt(bad);
 	KNI_ReturnInt(rename(from, to) == 0 ? 0 : -errno);
 }
 
 jint Java_fw89_midp_Native_exists(void) {
-	char path[128];
+	char path[PATH_BYTES];
 	struct stat st;
-	param_path(path, sizeof(path));
-	if (!path[0])
-		KNI_ReturnInt(-EINVAL);
+	int bad = param_path(1, path);
+	if (bad)
+		KNI_ReturnInt(bad);
 	KNI_ReturnInt(stat(path, &st) == 0 ? 1 : 0);
 }
 
+/* The names in the directory, null when it cannot be read; OutOfMemoryError rather than a part of
+   them, which would hide a record store. */
 jobject Java_fw89_midp_Native_list(void) {
-	char path[128];
-	char *names[256];
-	int count = 0;
+	char path[PATH_BYTES];
+	char **names = NULL;
+	int count = 0, room = 0;
+	bool full = false;
 	DIR *dir;
 	struct dirent *e;
 
-	param_path(path, sizeof(path));
-	if (!path[0] || !(dir = opendir(path))) {
+	if (param_path(1, path) || !(dir = opendir(path)))
 		return NULL;
-	}
-	while (count < 256 && (e = readdir(dir)) != NULL) {
+	while (!full && (e = readdir(dir)) != NULL) {
 		if (e->d_name[0] == '.')
 			continue;
+		if (count == room) {
+			char **more = realloc(names, (size_t)(room + 64) * sizeof(*names));
+			if (!more) {
+				full = true;
+				break;
+			}
+			names = more;
+			room += 64;
+		}
 		names[count] = strdup(e->d_name);
 		if (names[count])
 			count++;
+		else
+			full = true;
 	}
 	closedir(dir);
-	KNI_StartHandles(3);
-	KNI_DeclareHandle(string_class);
+	KNI_StartHandles(2);
 	KNI_DeclareHandle(arr);
 	KNI_DeclareHandle(str);
-	KNI_FindClass("java/lang/String", string_class);
-	SNI_NewObjectArray(string_class, count, arr);
+	if (!full) {
+		SNI_NewArray(SNI_STRING_ARRAY, count, arr);
+		full = KNI_IsNullHandle(arr);
+	}
 	for (int i = 0; i < count; i++) {
-		KNI_NewStringUTF(names[i], str);
-		KNI_SetObjectArrayElement(arr, i, str);
+		if (!full) {
+			KNI_NewStringUTF(names[i], str);
+			full = KNI_IsNullHandle(str);
+		}
+		if (!full)
+			KNI_SetObjectArrayElement(arr, i, str);
 		free(names[i]);
+	}
+	free(names);
+	if (full) {
+		KNI_ReleaseHandle(arr);
+		KNI_ThrowNew("java/lang/OutOfMemoryError", NULL);
 	}
 	KNI_EndHandlesAndReturnObject(arr);
 }
 
 jint Java_fw89_midp_Native_mkdir(void) {
-	char path[128];
-	param_path(path, sizeof(path));
-	if (!path[0])
-		KNI_ReturnInt(-EINVAL);
+	char path[PATH_BYTES];
+	int bad = param_path(1, path);
+	if (bad)
+		KNI_ReturnInt(bad);
 	KNI_ReturnInt(mkdir(path, 0755) == 0 ? 0 : -errno);
 }
 
 /* stat(path, long[3]): the size, the time of the last change in ms since 1970 and the flags
    (1: a directory, 2: writable). 0, or -errno. */
 jint Java_fw89_midp_Native_stat(void) {
-	char path[128];
+	char path[PATH_BYTES];
 	struct stat st;
 	jlong *out;
 	int ret;
 
-	param_path(path, sizeof(path));
-	if (!path[0])
-		KNI_ReturnInt(-EINVAL);
+	int bad = param_path(1, path);
+	if (bad)
+		KNI_ReturnInt(bad);
 	ret = stat(path, &st) == 0 ? 0 : -errno;
 	KNI_StartHandles(1);
 	KNI_DeclareHandle(arr);
@@ -592,13 +604,15 @@ jint Java_fw89_midp_Native_stat(void) {
 /* space(path, free): the bytes free (free != 0) or in all of the file system path is on, or
    -errno. */
 jlong Java_fw89_midp_Native_space(void) {
-	char path[128];
+	char path[PATH_BYTES];
 	jint free_bytes = KNI_GetParameterAsInt(2);
 	struct statfs st;
 
-	param_path(path, sizeof(path));
-	if (!path[0] || statfs(path, &st) != 0)
-		KNI_ReturnLong(path[0] ? -errno : -EINVAL);
+	int bad = param_path(1, path);
+	if (bad)
+		KNI_ReturnLong(bad);
+	if (statfs(path, &st) != 0)
+		KNI_ReturnLong(-errno);
 	KNI_ReturnLong((jlong)st.f_bsize * (jlong)(free_bytes ? st.f_bavail : st.f_blocks));
 }
 
@@ -629,9 +643,9 @@ jobject Java_fw89_midp_Native_rmsDir(void) {
 
 /* The phones the suite at the path was written for (keyscan.h's bits), or -errno. */
 jint Java_fw89_midp_Native_keyScan(void) {
-	char path[256];
-	int ret = param_string(1, path, sizeof(path));
-	KNI_ReturnInt(ret < 0 ? ret : java_keyscan(path));
+	char path[PATH_BYTES];
+	int bad = param_path(1, path);
+	KNI_ReturnInt(bad ? bad : java_keyscan(path));
 }
 
 void Java_fw89_midp_Native_siemensPlatform(void) {

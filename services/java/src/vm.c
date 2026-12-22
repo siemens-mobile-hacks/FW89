@@ -44,6 +44,7 @@
 #include "java/java.h"
 #include "java_internal.h"
 #include "inflate.h"
+#include "path_text.h"
 #include "vm_heap.h"
 #include "vm_report.h"
 #include "stock_version.h"
@@ -550,6 +551,7 @@ int vm_run(struct bus *bus, const char *path, const char *main) {
 	size_t n;
 	int code;
 
+	clock_gettime(CLOCK_MONOTONIC, &start);
 	/* The suite's name, for the record stores' directory: the jar's name without ".jar". */
 	const char *base = strrchr(path, '/') ? strrchr(path, '/') + 1 : path;
 	n = strlen(base);
@@ -567,18 +569,14 @@ int vm_run(struct bus *bus, const char *path, const char *main) {
 	}
 	else
 		snprintf(cp, sizeof(cp), "%s", path);
-	n = strlen(cp);
-	if (n >= sizeof(classpath) / sizeof(classpath[0])) {
+	if (strlen(cp) >= sizeof(classpath) / sizeof(classpath[0])) {
 		code = -ENAMETOOLONG;
 		goto out;
 	}
-	for (size_t i = 0; i < n; i++)
-		classpath[i] = (jchar)(unsigned char)cp[i];
-	classpath[n] = 0;
+	java_path_utf16(cp, classpath);
 
 	memset(&running, 0, sizeof(running));
 	running.bus = bus;
-	clock_gettime(CLOCK_MONOTONIC, &start);
 	midp_events_clear();
 #ifdef FW89_DEBUG
 	/* A file named "trace" in JAVA_OWN_DIR switches on the VM's trace of the classes and the

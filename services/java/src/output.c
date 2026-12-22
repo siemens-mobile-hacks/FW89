@@ -1,17 +1,24 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * javad's output buffer (java/java.h): a byte ring with one writer (the VM's thread) and one
- * reader (the UI thread). Each index is a plain size_t written by one side only, so the
- * 32-bit-aligned accesses of ARM9 keep it consistent without a lock.
+ * reader (the UI thread). Each counter is a plain size_t written by one side only, so the
+ * 32-bit-aligned accesses of ARM9 keep it consistent without a lock. They count bytes and never
+ * go back: the writer overwrites the oldest bytes, and the reader sees by how much it was
+ * overtaken and skips them.
  */
+#include <assert.h>
 #include <stdbool.h>
 #include <string.h>
 
 #include "java/java.h"
 
+/* One byte less is kept: the writer may be in the middle of replacing the oldest one. */
+#define KEPT (sizeof(ring) - 1)
+
 static char ring[JAVA_OUTPUT_BYTES];
-static volatile size_t head; /* written by the reader */
-static volatile size_t tail; /* written by the writer */
+static_assert((sizeof(ring) & (sizeof(ring) - 1)) == 0, "the counters wrap at 2^32");
+static volatile size_t head; /* bytes read or skipped: written by the reader */
+static volatile size_t tail; /* bytes ever written: written by the writer */
 static volatile int pending; /* set by the writer, cleared by the reader */
 
 /* Whether output arrived since the reader last looked. */
@@ -23,33 +30,33 @@ void java_output_clear_pending(void) {
 	pending = 0;
 }
 
-static size_t used(void) {
-	return (tail - head) % sizeof(ring);
-}
-
 void java_output_write(const char *s, size_t n) {
+	size_t t = tail;
+
 	pending = 1;
-	if (n > sizeof(ring) - 1) {
-		s += n - (sizeof(ring) - 1);
-		n = sizeof(ring) - 1;
-	}
 	for (size_t i = 0; i < n; i++) {
-		ring[tail] = s[i];
-		tail = (tail + 1) % sizeof(ring);
+		ring[t % sizeof(ring)] = s[i];
+		tail = ++t;
 	}
-	/* Room for what was written: the oldest bytes go. */
-	while (used() > sizeof(ring) - 1)
-		head = (head + 1) % sizeof(ring);
 }
 
 size_t java_output_read(char *buf, size_t len) {
-	size_t n = used();
+	size_t from, n;
+
 	pending = 0;
-	if (n > len)
-		n = len;
-	for (size_t i = 0; i < n; i++) {
-		buf[i] = ring[head];
-		head = (head + 1) % sizeof(ring);
-	}
+	do {
+		from = head;
+		n = tail - from;
+		if (n > KEPT) {
+			from = tail - KEPT;
+			n = KEPT;
+		}
+		if (n > len)
+			n = len;
+		for (size_t i = 0; i < n; i++)
+			buf[i] = ring[(from + i) % sizeof(ring)];
+		/* Again when the writer overtook the copy. */
+	} while (tail - from > KEPT);
+	head = from + n;
 	return n;
 }

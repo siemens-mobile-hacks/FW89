@@ -17,9 +17,9 @@ static inline uint32_t blend(uint32_t src, uint32_t dst) {
 }
 
 void gfx_fill(int32_t *px, int scan, int x0, int y0, int x1, int y1, uint32_t argb) {
-	int n = x1 - x0;
-	if (n <= 0 || y1 <= y0)
+	if (x1 <= x0 || y1 <= y0)
 		return;
+	int n = x1 - x0;
 	if (argb >> 24 == 255) {
 		/* A four-word block lets ARM GCC issue one STM per group of pixels. */
 		typedef uint32_t pixels4 __attribute__((vector_size(16), aligned(4)));
