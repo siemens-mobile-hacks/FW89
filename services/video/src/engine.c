@@ -1365,6 +1365,17 @@ static void show_rgb(struct video *v, const AVFrame *f, const struct vscale_src 
 	vscale_rgb555(m, s, v->back.px, m->dw);
 }
 
+static void wait_locked(struct video *v, int64_t ms) {
+	struct timespec ts;
+
+	clock_gettime(CLOCK_REALTIME, &ts);
+	ts.tv_nsec += (long)(ms % 1000) * 1000000;
+	ts.tv_sec += ms / 1000 + ts.tv_nsec / 1000000000;
+	ts.tv_nsec %= 1000000000;
+	if (!v->quit && !v->seek_req && v->want_play == v->playing)
+		pthread_cond_timedwait(&v->cv, &v->mu, &ts);
+}
+
 /* Converts f into the back buffer at the view's size and makes it the shown frame. */
 static void show(struct video *v, const AVFrame *f, uint32_t ms) {
 	struct vscale_src s;
@@ -1430,6 +1441,18 @@ static void show(struct video *v, const AVFrame *f, uint32_t ms) {
 	if (v->cfg.on_frame && !vuy)
 		v->cfg.on_frame(v->cfg.on_frame_ctx, v->back.px, w, h, ms);
 	pthread_mutex_lock(&v->mu);
+	/* Two late pictures can finish within one UI poll. At 25 fps give an
+	   unclaimed picture one poll plus a scheduler tick (30 of 40 ms).
+	   measure.seq excludes preroll and tracks successful UI transfers.
+	   A borrowed buffer is already on its way to the display. */
+	if (vuy && v->ready.vuy && v->measure.running && v->measure.seq != v->seq &&
+	        v->lent != v->ready.px && gen == v->view_gen && !v->overloaded &&
+	        v->late_ms < DROP_MS && v->info.fps_x100 == 2500 &&
+	        (v->vc->codec_id == AV_CODEC_ID_H263 || v->vc->codec_id == AV_CODEC_ID_H263P)) {
+		PLAY_BEGIN(v, blocked);
+		wait_locked(v, 30);
+		PLAY_END(v, PT_BUFFER, blocked);
+	}
 	if (gen == v->view_gen) {
 		struct buf t = v->ready;
 		v->ready = v->back;
@@ -1517,15 +1540,8 @@ static bool commands_pending(struct video *v) {
 
 static void wait_ms(struct video *v, int64_t ms) {
 	PLAY_BEGIN(v, start);
-	struct timespec ts;
-
-	clock_gettime(CLOCK_REALTIME, &ts);
-	ts.tv_nsec += (long)(ms % 1000) * 1000000;
-	ts.tv_sec += ms / 1000 + ts.tv_nsec / 1000000000;
-	ts.tv_nsec %= 1000000000;
 	pthread_mutex_lock(&v->mu);
-	if (!v->quit && !v->seek_req && v->want_play == v->playing)
-		pthread_cond_timedwait(&v->cv, &v->mu, &ts);
+	wait_locked(v, ms);
 	PLAY_END(v, PT_WAIT, start);
 	pthread_mutex_unlock(&v->mu);
 }

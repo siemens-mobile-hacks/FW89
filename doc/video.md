@@ -68,6 +68,19 @@ when a fixed canvas is needed or when the player would rotate a square
 or portrait source. The flag omits bars added by the converter. It cannot
 remove borders already in the input.
 
+To try 25 fps on widescreen footage, start with a higher H.263 quantizer.
+
+```sh
+python3 tools/video/convert.py --preset el71-hq --no-pad --audio ima --fps 25 --h263-q 10 input.mp4 wide25.mkv
+```
+
+`--h263-q` accepts 2 through 31 for `el71-hq`. Higher values sacrifice detail
+and usually reduce the work per picture. The default stays at 4. Try 9
+for more detail. The [25 fps runs](spikes/2026-12-20-h263.md#25-fps)
+used a 16:9 source and the EL71 emulator. Check `ui_fps`, maximum UI gap
+and audio underruns on the [handset](hardware-profiling.md) before choosing
+a setting. A 4:3 picture costs more pixels per frame.
+
 Open the MKV in Files, press **#** for full screen and hold the phone sideways
 with the keypad on the left. Choose **Options → Start full screen** to do
 this automatically on later opens. Use Full detail, leave Compact view off

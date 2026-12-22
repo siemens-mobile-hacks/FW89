@@ -28,8 +28,11 @@ PRESETS = {
 PANEL_PRESETS = ('el71-hq', 'el71-h264', 'el71-fast')
 
 
-def convert(source, output, preset, audio=None, fps=None, no_rotate=False, no_pad=False):
+def convert(source, output, preset, audio=None, fps=None, no_rotate=False, no_pad=False, h263_q=None):
     side, default_fps, align, pix, codec = PRESETS[preset]
+    if h263_q is not None:
+        codec = codec.copy()
+        codec[codec.index('-q:v') + 1] = str(h263_q)
     if fps is None:
         fps = default_fps
     if audio is None:
@@ -74,6 +77,8 @@ def main():
     parser.add_argument('--preset', choices=PRESETS, default='mpeg4',
                         help='el71-h264 uses Baseline at 12 fps, el71-hq uses H.263+ at 25 fps, '
                              'el71-fast uses MS Video 1 at 25 fps, el71 at 8 fps')
+    parser.add_argument('--h263-q', type=int,
+                        help='el71-hq quantizer (2 to 31, default 4). Higher values reduce detail and decode work')
     parser.add_argument('--no-pad', action='store_true',
                         help='el71-hq: omit black bars so the player centers the picture')
     parser.add_argument('--no-rotate', action='store_true',
@@ -82,6 +87,8 @@ def main():
     parser.add_argument('--audio', choices=('aac', 'ima'),
                         help='override mono audio (lite, el71 and el71-fast use IMA ADPCM, others use AAC)')
     args = parser.parse_args()
+    if args.h263_q is not None and (args.preset != 'el71-hq' or not 2 <= args.h263_q <= 31):
+        parser.error('--h263-q requires --preset el71-hq and a value between 2 and 31')
     if args.no_pad and args.preset != 'el71-hq':
         parser.error('--no-pad requires --preset el71-hq')
     if args.no_rotate and args.preset not in PANEL_PRESETS:
@@ -93,7 +100,8 @@ def main():
     if args.output.exists() or args.output.is_symlink():
         parser.error('output already exists')
     try:
-        convert(args.source, args.output, args.preset, args.audio, args.fps, args.no_rotate, args.no_pad)
+        convert(args.source, args.output, args.preset, args.audio, args.fps, args.no_rotate, args.no_pad,
+                args.h263_q)
     except FileNotFoundError:
         parser.exit(1, 'ffmpeg is required on PATH\n')
     except subprocess.CalledProcessError:

@@ -307,6 +307,16 @@ class Engine(unittest.TestCase):
         self.assertLess(got[:, :156].max(), 15)
         self.assertGreater(got[:, 164:].min(), 235)
 
+        out.unlink()
+        cmd = [sys.executable, convert, WORK / 'wide-el71-hq.mkv', out]
+        for preset, q in [('mpeg4', '9'), ('el71-hq', '1'), ('el71-hq', '32')]:
+            run = subprocess.run(cmd + ['--preset', preset, '--h263-q', q], capture_output=True)
+            self.assertEqual(run.returncode, 2)
+            self.assertIn(b'--h263-q requires', run.stderr)
+        subprocess.run(cmd + ['--preset', 'el71-hq', '--no-pad', '--h263-q', '9'], check=True)
+        _, got = self.frames(out)
+        self.assertEqual(got.shape, (25, 320, 180, 3))
+
     def check_landscape(self, preset, codec):
         source = WORK / f'wide-{preset}.mkv'
         # A white left half becomes the bottom half when turned counter-clockwise.
