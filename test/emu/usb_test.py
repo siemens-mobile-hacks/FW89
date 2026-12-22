@@ -139,24 +139,59 @@ def connect_obex(port):
     assert obex_test.info(port, 1) > 0
 
 
-def check_uart_swap(phone, connector):
+def usb_ip_port(name):
+    log = (emu.rundir(name) / 'emu.log').read_text(errors='replace')
+    return int(re.search(r'USB/IP listening on 127\.0\.0\.1:(\d+)', log)[1])
+
+
+def check_disks(phone, port, card):
+    host = Host(port)
+    try:
+        phone.wait(0, 'usb: host configured')
+        internal = int(card is not None)
+        assert host.max_lun == internal
+        if card:
+            write_file(host, 0, b'SDCARD')
+        write_file(host, internal, b'data')
+    finally:
+        host.sock.close()
+
+
+def check_uart_swap(phone, connector, card):
     # The virtual UART answers even with the switch off. Check the pin trace too.
     port = obex_test.Port(phone.run_dir / 'serial.pty')
     try:
-        for state in ('usb', 'off'):
-            pos = len(phone.serial())
-            port.write(f'fw89 powerd fake-charger {state}\r'.encode())
-            phone.wait(pos, 'powerd: fake-charger 0')
-            emu.phone_sleep(phone.name, 2)
-            if state == 'usb':
-                assert 'charger=usb' in phone.serial()[pos:]
-            assert 'usb: pull-up requested' not in phone.serial()
-        connect_obex(port)
-        # Leave the session open and skip the 'none' accessory.
-        emu.monitor(phone.name, connector + 'usb-cable')
-        phone.wait(0, 'usb: waiting', 30)
+        pos = len(phone.serial())
+        port.write(b'fw89 powerd fake-charger usb\r')
+        phone.wait(pos, 'powerd: fake-charger 0')
+        emu.phone_sleep(phone.name, 2)
+        assert 'charger=usb' in phone.serial()[pos:]
+        assert 'usb: pull-up requested' not in phone.serial()
+        # A low RX alone can mean the data cable has just been removed.
+        emu.monitor(phone.name, connector + 'none')
+        emu.phone_sleep(phone.name, 1)
         emu.monitor(phone.name, connector + 'data-cable')
-        phone.wait(0, 'usb: detached')
+        assert 'usb: pull-up requested' not in phone.serial()
+        # Simulate low samples during serial traffic. The virtual UART and
+        # connector levels can be driven independently in this test.
+        emu.monitor(phone.name, connector + 'usb-cable')
+        end = emu.PhoneDeadline(phone.name, 0.6)
+        while not end.expired():
+            port.write(b'\r')
+            emu.phone_sleep(phone.name, 0.04)
+        emu.monitor(phone.name, connector + 'data-cable')
+        emu.phone_sleep(phone.name, 1)
+        assert 'usb: pull-up requested' not in phone.serial()
+        connect_obex(port)
+        # Keep VBUS asserted across the swap. Only the connector lines change.
+        emu.monitor(phone.name, connector + 'usb-cable')
+        check_disks(phone, usb_ip_port(phone.name), card)
+        # Release the test override via the virtual console while native VBUS is high.
+        pos = len(phone.serial())
+        port.write(b'fw89 powerd fake-charger off\r')
+        phone.wait(pos, 'powerd: fake-charger 0')
+        emu.monitor(phone.name, connector + 'data-cable')
+        phone.wait(pos, 'usb: detached')
         assert b'OK' in port.at('AT')
         connect_obex(port)
         assert port.obex(obex_test.packet(0x81))[0] == 0xA0
@@ -190,13 +225,13 @@ def run(a, flash, card):
     ports = os.openpty() if a.serial_usb else ()
     try:
         emu.start(a.name, 'siemens-' + a.board, flash, serial=True, sdcard=card,
-                  accessory='data-cable', usb_ip=None if a.no_host or a.uart_swap or ports else '127.0.0.1:0',
+                  accessory='data-cable', usb_ip=None if a.no_host or ports else '127.0.0.1:0',
                   usb_serial=os.ttyname(ports[1]) if ports else None,
                   trace_io='GPIO,USB,PMIC' if (a.no_host or a.uart_swap) and a.board == 's75' else None)
         phone.wait(0, 'fw89_main: ui 0')
         connector = 'qom-set /machine/peripheral/IO_CONNECTOR accessory '
         if a.uart_swap:
-            check_uart_swap(phone, connector)
+            check_uart_swap(phone, connector, card)
             return
         emu.monitor(a.name, connector + 'usb-cable')
         pos = phone.wait(0, 'usb: pull-up requested').end()
@@ -228,18 +263,8 @@ def run(a, flash, card):
             assert 'usb: host configured' not in phone.serial()
             print('usb: idle cable handling and detach passed')
             return
-        log = (emu.rundir(a.name) / 'emu.log').read_text(errors='replace')
-        port = int(re.search(r'USB/IP listening on 127\.0\.0\.1:(\d+)', log)[1])
-        host = Host(port)
-        try:
-            phone.wait(0, 'usb: host configured')
-            internal = int(card is not None)
-            assert host.max_lun == internal
-            if card:
-                write_file(host, 0, b'SDCARD')
-            write_file(host, internal, b'data')
-        finally:
-            host.sock.close()
+        port = usb_ip_port(a.name)
+        check_disks(phone, port, card)
         emu.monitor(a.name, connector + 'data-cable')
         phone.wait(0, 'usb: detached')
         for path in (('/card', '/data') if card else ('/data',)):
@@ -251,7 +276,7 @@ def run(a, flash, card):
         emu.monitor(a.name, connector + 'usb-cable')
         host = Host(port)
         try:
-            write_file(host, internal, b'data', eject=False)
+            write_file(host, int(card is not None), b'data', eject=False)
             emu.monitor(a.name, connector + 'data-cable')
         finally:
             host.sock.close()

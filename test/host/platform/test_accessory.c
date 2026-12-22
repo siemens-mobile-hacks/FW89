@@ -56,17 +56,22 @@ int main(void) {
 	check("010T", true, ACCESSORY_OTHER, "desktop charger");
 	check_uart("0111", true, ACCESSORY_NONE, false, "none");
 	check_uart("1000", true, ACCESSORY_OTHER, true, "data cable");
-	if (accessory_usb_candidate()) {
-		fprintf(stderr, "S75 UART cable would be switched to USB on VBUS\n");
-		failures++;
-	}
 	check_uart("0000", true, ACCESSORY_OTHER, true, "USB cable");
-	if (!accessory_usb_candidate()) {
-		fprintf(stderr, "S75 native USB cable rejected\n");
-		failures++;
-	}
 	check_uart("1111", true, ACCESSORY_OTHER, true, "boot box");
 	check_uart("010T", true, ACCESSORY_OTHER, false, "desktop charger");
+	/* Stock code 77 requires four low inputs, independent of the console TX level. */
+	for (unsigned levels = 0; levels < 32; ++levels) {
+		pins[FW89_GPIO_AC_RX] = levels & ACCESSORY_RX;
+		pins[FW89_GPIO_AC_CTS] = levels & ACCESSORY_CTS;
+		pins[FW89_GPIO_AC_RTS] = levels & ACCESSORY_RTS;
+		pins[FW89_GPIO_AC_DCD] = levels & ACCESSORY_DCD;
+		pins[FW89_GPIO_AC_TX] = levels & ACCESSORY_TX;
+		enum accessory_usb_path want = (levels & ~ACCESSORY_TX) ? ACCESSORY_USB_WAIT : ACCESSORY_USB_CANDIDATE;
+		if (accessory_usb_sample() != want) {
+			fprintf(stderr, "S75 USB detection failed for levels %x\n", levels);
+			failures++;
+		}
+	}
 	/* With TX low the headsets read as the charger and the USB cable. */
 	check("T10T", false, ACCESSORY_OTHER, "stereo headset");
 	check("T0T0", false, ACCESSORY_OTHER, "mono headset");
@@ -85,7 +90,7 @@ int main(void) {
 	check_uart("0011", true, ACCESSORY_NONE, false, "none");
 	check_uart("1000", true, ACCESSORY_OTHER, true, "data cable");
 	check_uart("T000", true, ACCESSORY_OTHER, true, "USB cable");
-	if (!accessory_usb_candidate()) {
+	if (accessory_usb_sample() != ACCESSORY_USB_DEDICATED) {
 		fprintf(stderr, "EL71 RX must not gate USB on the handshake pins\n");
 		failures++;
 	}

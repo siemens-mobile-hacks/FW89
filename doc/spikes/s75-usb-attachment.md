@@ -1,8 +1,10 @@
 # Separating S75 attachment from USB storage
 
-**Current recommendation** — [use the next ordinary connection to localize the failure](#next-decision-on-the-physical-s75).
-The RAM controls below document earlier work. There is no reason to
-repeat the loader experiments or change the phone's boot configuration.
+**Current status.** The [powered cable swap](#powered-cable-swap)
+now reaches writable storage in the emulator. Physical S75 enumeration
+remains open. The owner has deferred electrical checks. The RAM controls
+below document earlier work. There is no reason to repeat those experiments
+or change the phone's boot configuration.
 
 On 2026-12-22 the owner confirmed that the Linux stock capture and
 [FW89 log 13](../emu-gaps/2026-12-21-s75-usb-attachment.md#log-13-on-53c1aa0e)
@@ -25,6 +27,29 @@ connection on the same bus and port. Compare locally with the OTP
 identifier from the affected phone's FW89 boot log. Keep both private.
 An exact match supports a past working path. A missing match is
 inconclusive because serial formats and retained history can vary.
+
+The owner found two retained records with serials and no exact match.
+This leaves prior enumeration of the affected handset unknown.
+
+## Powered cable swap
+
+On 4cb64ba2 a powered serial adapter at the first check could prevent
+USB from starting for the entire insertion. Reproduced with the power
+indication held on while the virtual accessory changed. The
+[stock debugger controls](../hw/usb.md#s75v47-execution-trace-from-insertion-to-setup)
+show why a single set of samples is insufficient.
+
+The S75 USB worker now rechecks the connector until power disappears or
+a stable native cable is present. The emulator regression holds power
+on through an empty connector, serial activity and an open FlexMem
+session. Switching to native USB then produces one pull-up request,
+host configuration, write, sync, readback and eject on the card and
+data volume. After unplug, AT and a new FlexMem session succeed.
+The installer on a disposable August backup also exports writable
+cache and config volumes. These tests use the stock emulator board.
+
+The earlier phone log already showed 07=0B. This fix changes the
+decision to start USB and cannot explain that run's sustained SE0.
 
 ## Independent RAM control
 

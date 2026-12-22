@@ -74,6 +74,7 @@ static struct {
 	struct obex_server server;
 	struct obex_link link;
 	atomic_bool ready, serial_detached;
+	atomic_uint serial_reads;
 	int held_cr, muted, prefix;
 	uint32_t last_at_ms, at_count;
 	char line[OBEX_LINE_MAX + 1];
@@ -443,6 +444,8 @@ static int serve(int timeout_ms) {
 				continue;
 			return -1;
 		}
+		if (n > 0)
+			atomic_fetch_add_explicit(&g.serial_reads, 1, memory_order_relaxed);
 		g.off = 0;
 		g.len = (size_t)n;
 	}
@@ -451,6 +454,10 @@ static int serve(int timeout_ms) {
 void obexd_wake(void) {
 	if (g.wake[1] >= 0 && !atomic_exchange(&g.wake_pending, true))
 		(void)!write(g.wake[1], "", 1);
+}
+
+unsigned obexd_serial_reads(void) {
+	return atomic_load_explicit(&g.serial_reads, memory_order_relaxed);
 }
 
 void obexd_serial_detached(void) {

@@ -6099,8 +6099,11 @@ host resets until physical detach.
 exclusive write access in normal use and a specific reason for any read-only disk.*
 
 On USB power, check for a serial adapter on the S75 before starting the
-[PMB8876 device controller](hw/usb.md). Leave a powered UART adapter
-in serial mode for this insertion. Once USB takes the connector, wake
+[PMB8876 device controller](hw/usb.md). Keep a powered UART adapter
+in serial mode while present. Recheck the S75 connector while powered
+so a cable change can start USB even without a new charger event.
+Require stable native cable inputs and no received UART data during
+that check. Once USB takes the connector, wake
 the OBEX reader to end any previous serial session. Wait for the
 host to select a configuration before taking storage away from the phone.
 Announce one removable logical unit per internal sieffs mount (data, cache,

@@ -22,6 +22,8 @@ int obexd_readline(char *buf, size_t size, int timeout_ms);
    work for it (the UI's terminal queued a command). Never blocks. */
 void obexd_wake(void);
 
+/* Changes on each successful receive, including while the session is open. */
+unsigned obexd_serial_reads(void);
 /* USB took the connector. The reader must drop the previous serial session. */
 void obexd_serial_detached(void);
 
