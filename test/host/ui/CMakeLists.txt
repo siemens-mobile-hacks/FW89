@@ -44,7 +44,7 @@ endif()
 add_subdirectory("${FW89_ROOT}/third_party/tls" "${CMAKE_CURRENT_BINARY_DIR}/mbedtls")
 fw89_tls_roots(FW89_TLS_ROOTS_C)
 set(ui_link fw89_archive fw89_text fw89_settings fw89_safefile fw89_path fw89_bus fw89_audiod fw89_mediad fw89_picture
-	fw89_video fw89_mbedtls Threads::Threads)
+	fw89_video fw89_mbedtls fw89_miniz Threads::Threads)
 # The SDK's Java calls (sdk/src/java.c) read javad's frame and output buffers directly; the
 # runner stands in for the panel (display_get_info).
 set(ui_srcs_extra "${FW89_ROOT}/services/init/src/httpd.c"
@@ -128,7 +128,7 @@ foreach(board el71 s75)
 	target_include_directories(test_licenses_${board} PRIVATE "${FW89_ROOT}/sdk/include" "${lic_all}")
 	target_compile_options(test_licenses_${board} PRIVATE -g -O1 ${UI_WARNINGS} ${UI_SANITIZE})
 	target_link_options(test_licenses_${board} PRIVATE ${UI_SANITIZE})
-	target_link_libraries(test_licenses_${board} PRIVATE ui_host_png)
+	target_link_libraries(test_licenses_${board} PRIVATE fw89_miniz)
 	add_test(NAME ui.licenses.${board} COMMAND test_licenses_${board})
 	set(sname ui_settings_${board})
 	add_executable(${sname} runner.c phone_settings.c ${FW89_UI_SOURCES} ${sdk_srcs}

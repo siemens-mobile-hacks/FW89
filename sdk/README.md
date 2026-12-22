@@ -176,7 +176,7 @@ something, the major; `sdk/README.md` lists what each version added.
   `ENOMEM` when the RAM that holds its changes is full (`ENOSPC` stays "the volume is full");
   Files says so.
 - **0.13** (a smaller payload): `fw89_inflate` in `app.h`: unpacks raw deflate data into a
-  buffer (lodepng's inflate); About keeps its licence texts packed and unpacks the one shown.
+  buffer (miniz's inflate); About keeps its licence texts packed and unpacks the one shown.
 - **0.14** (a killed MIDlet ends): `FW89_JAVA_STUCK` in `java.h`: a run whose VM did not end
   after its stop; nothing starts until it does. `fw89_java_stop` stops a MIDlet's VM after
   1 s (was 2 s), a thread that never waits included, and answers -ETIMEDOUT for a stuck run.

@@ -1,10 +1,10 @@
 # SPDX-License-Identifier: MIT
 if(FW89_SGOLD_SHELL)
-	add_library(fw89_lodepng STATIC "${FW89_ROOT}/third_party/lodepng/lodepng.c")
-	target_include_directories(fw89_lodepng PUBLIC "${FW89_ROOT}/third_party/lodepng")
-	target_compile_definitions(fw89_lodepng PUBLIC LODEPNG_NO_COMPILE_ENCODER
-		LODEPNG_NO_COMPILE_DISK LODEPNG_NO_COMPILE_ANCILLARY_CHUNKS LODEPNG_NO_COMPILE_CPP)
-	target_compile_options(fw89_lodepng PRIVATE -w)
+	add_library(fw89_miniz STATIC "${FW89_ROOT}/third_party/miniz/miniz.c")
+	target_include_directories(fw89_miniz PUBLIC "${FW89_ROOT}/third_party/miniz")
+	target_compile_definitions(fw89_miniz PUBLIC MINIZ_NO_STDIO MINIZ_NO_ARCHIVE_APIS
+		MINIZ_NO_DEFLATE_APIS MINIZ_NO_ZLIB_APIS MINIZ_NO_TIME MINIZ_NO_MALLOC PRIVATE NDEBUG)
+	target_compile_options(fw89_miniz PRIVATE -w)
 	add_library(fw89_sdk_impl STATIC src/port.c src/inflate.c src/audio.c src/telephony.c
 		src/program.c src/store.c)
 	# The shell keeps its apps built in and has no apps area (D131): the module loader and the
@@ -12,7 +12,7 @@ if(FW89_SGOLD_SHELL)
 	set_source_files_properties(src/program.c src/store.c PROPERTIES COMPILE_OPTIONS "-U__NuttX__")
 	target_include_directories(fw89_sdk_impl PRIVATE "${FW89_ROOT}/services/audiod/include"
 		"${FW89_ROOT}/services/telephony/include" "${FW89_ROOT}/platform/include")
-	target_link_libraries(fw89_sdk_impl PRIVATE fw89_sdk fw89_lodepng fw89_bus fw89_audiod)
+	target_link_libraries(fw89_sdk_impl PRIVATE fw89_sdk fw89_miniz fw89_bus fw89_audiod)
 	return()
 endif()
 #
@@ -21,7 +21,7 @@ endif()
 # timers, events and phone settings) are implemented in ui/, which links this library.
 # src/tls.c is the TLS client of fw89/tls.h on Mbed TLS (third_party/tls, third_party/mbedtls),
 # with the root bundle of assets/tls/cacert.pem as the build generates it. src/inflate.c is
-# fw89_inflate on lodepng's inflate (fw89_lodepng, services/mediad).
+# fw89_inflate on miniz's tinfl (fw89_miniz, services/mediad).
 # The build fails when sdk/fw89_api_table.h no longer matches the headers.
 set(stamp "${CMAKE_CURRENT_BINARY_DIR}/api_table.checked")
 file(GLOB headers CONFIGURE_DEPENDS "${FW89_ROOT}/sdk/include/fw89/*.h"
@@ -387,7 +387,7 @@ add_dependencies(fw89_sdk_impl fw89_sdk_api_check)
 target_include_directories(fw89_sdk_impl PUBLIC src PRIVATE . "${CMAKE_CURRENT_BINARY_DIR}")
 target_link_libraries(fw89_sdk_impl PUBLIC fw89_sdk PRIVATE fw89_settings fw89_safefile fw89_path
 	fw89_text fw89_bus fw89_audiod fw89_mediad fw89_platform fw89_java_core PRIVATE fw89_mbedtls
-	fw89_lodepng fw89_picture ${FW89_VIDEO_CORE} fw89_elfload fw89_appstore)
+	fw89_miniz fw89_picture ${FW89_VIDEO_CORE} fw89_elfload fw89_appstore)
 # fw89/archive.h: the documents package carries it when it is one (D131), the image then has
 # only src/archive_none.c.
 add_library(fw89_sdk_archive STATIC src/archive.c)

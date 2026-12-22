@@ -11,6 +11,7 @@ set(SDK_SANITIZE -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omi
 add_executable(test_sdk test_sdk.c
 	"${FW89_ROOT}/sdk/src/audio.c"
 	"${FW89_ROOT}/sdk/src/fs.c"
+	"${FW89_ROOT}/sdk/src/inflate.c"
 	"${FW89_ROOT}/sdk/src/media.c"
 	"${FW89_ROOT}/sdk/src/port.c"
 	"${FW89_ROOT}/sdk/src/settings.c"
@@ -24,7 +25,7 @@ target_compile_definitions(test_sdk PRIVATE _POSIX_C_SOURCE=200809L)
 target_compile_options(test_sdk PRIVATE -g -O1 ${SDK_WARNINGS} ${SDK_SANITIZE})
 target_link_options(test_sdk PRIVATE ${SDK_SANITIZE})
 target_link_libraries(test_sdk PRIVATE fw89_settings fw89_safefile fw89_path fw89_text fw89_bus
-	fw89_audiod fw89_mediad Threads::Threads)
+	fw89_audiod fw89_mediad fw89_miniz Threads::Threads)
 add_test(NAME sdk.test_sdk COMMAND test_sdk "${CMAKE_CURRENT_BINARY_DIR}/work")
 set_tests_properties(sdk.test_sdk PROPERTIES ENVIRONMENT
 	"ASAN_OPTIONS=detect_leaks=1:exitcode=99;UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1:exitcode=98")
