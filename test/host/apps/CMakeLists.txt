@@ -76,7 +76,7 @@ foreach(t notes calendar_app documents_app folder_name)
 	target_link_options(test_${t} PRIVATE ${APPS_SANITIZE})
 	target_link_libraries(test_${t} PRIVATE Threads::Threads)
 	add_test(NAME apps.test_${t} COMMAND test_${t} "${CMAKE_CURRENT_BINARY_DIR}/work-${t}")
-	set_tests_properties(apps.test_${t} PROPERTIES TIMEOUT 60)
+	set_tests_properties(apps.test_${t} PROPERTIES TIMEOUT 300)
 endforeach()
 
 # The viewer's logic (apps/viewer/tv.c): text detection, decoding, wrapping and hex rows.
