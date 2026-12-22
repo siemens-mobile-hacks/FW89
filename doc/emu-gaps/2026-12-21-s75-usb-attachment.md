@@ -33,7 +33,9 @@ On 2026-12-22 the revised FW89 in the emulator logged CGU_CON0 2220080b,
 GET_DESCRIPTOR and address 1 with the serial host. Without a host it
 still sampled J. The model cannot reproduce the sustained SE0 in the photos.
 
-The owner then tested 26513841 and stock with the same phone and cable.
+The owner tested 26513841 and stock with the same cable on **different
+S75 handsets**, as confirmed on 2026-12-22. A previous report incorrectly
+attributed both results to one phone.
 Stock enumerated twice at full speed on Linux as Siemens USB Connectivity
 (11f5:0004). The pl2303 driver errors followed descriptor reads. FW89
 produced no plug event. In the owner's 20261221/11/dmesg.log the ST 0x25
@@ -52,6 +54,35 @@ ends without a crash report and the next boot reports watchdog-max.
 The log does not establish a cause for that reset. The virtual S75
 also reports zero on both UART inputs across the PMIC change even
 though its PHY reports J. This probe alone cannot verify the pull-up.
+
+### Log 13 on 53c1aa0e
+
+Use the last boot in `20261221/13/dmesg.log`. The times are uptime in
+seconds. Moving the supply initialization to boot left the failure intact.
+
+| Uptime | Phone observation |
+| --- | --- |
+| 24.830 | Charger detects USB power. |
+| 25.480 | FW89 requests the pull-up. SERIAL_EN changes from a300 to 500. |
+| 28.500 | SE0 only, no reset, no endpoint-zero traffic, no SETUP. Supply 0b, pin 500, CFG 3. |
+| 28.640 | Retry reports `tx=0->0 rx=0->0 supply_ok=1 passive=0` and PMIC `06=0d 0d=00 0e=10`. |
+| 31.660 | Same SE0, zero resets, events and frames. Address register 80, SETUP ffff. |
+| 44.530 | Detach after 19.050 s unconfigured. The instantaneous line sample is SE1. |
+
+`hal/src/usb/usb.c` stops accumulating `seen`, `events` and EP0 counts
+at the second idle report. The earlier `seen=1` covers the two sampling
+windows only. The change at unplug is compatible with removing host
+pull-downs, but SE1 means both inputs read high and cannot establish
+a valid full-speed idle. The initial TX value 300 is on the UART side
+with SERIAL_EN low. It cannot be used as a D+ measurement.
+
+The retry saw SE0 even with CFG 1 (PHY enabled, DRIVE_ENABLE clear).
+The virtual no-host run of this revision reports `passive=5` (J with
+suspend) despite the very same UART readings. The strongest evidence
+is the combination of no Linux plug event and no sampled J or traffic
+in either window. The failure precedes any observed descriptor or disk
+request. See the [paired traces](../hw/usb.md#s75-without-a-sim) and
+[independent RAM control](../spikes/s75-usb-attachment.md).
 
 ## What should happen
 
@@ -96,7 +127,6 @@ each run's serial.log with the handset system log.
 
 ## Effect on FW89
 
-PC detection on the physical S75 remains unverified. Keep the new
-line-state, clock, setup and reset diagnostics for the next physical test.
-Do not infer that the cable, handset or controller is working from the
-emulator result alone.
+PC detection on the affected S75 remains unresolved. The other S75
+establishes that the cable can carry data. Neither the virtual host
+nor the other phone verifies the pull-up path on the affected handset.

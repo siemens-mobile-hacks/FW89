@@ -155,3 +155,37 @@ VIC 25 is VIC_USB_IRQ in the PMB8876 BSP header. As in recovery89's
 `usb_link_start`, enable it for the control endpoint and bus events.
 The handler wakes the worker, which calls `usb_cdc_poll` and can wait
 for the SET_ADDRESS status stage with other interrupts enabled.
+
+For full speed the host detects a high D+ before it issues reset.
+With the nominal 15 kΩ host pull-down and R1530, an unloaded D+ would
+reach about 91% of the pull-up source voltage. See [USB 2.0 §7.1.5.1,
+figure 7-20](https://www.alsa-project.org/files/pub/datasheets/usb/usb_20.pdf#page=169).
+The PMIC readback gives neither the voltage at N3 nor that at X1504.
+The receiver samples in [log 13](../emu-gaps/2026-12-21-s75-usb-attachment.md#log-13-on-53c1aa0e)
+cannot distinguish a missing source, loading on the line, a connector
+problem or a fault in the way the phone enables this path.
+
+### S75 without a SIM
+
+On 2026-12-22 compared S75v40 and FW89 53c1aa0e debug on separate
+copies of the same S75 flash in emulator 631b8405c5. Used `--sim none
+--accessory data-cable --serial USB=<pty> --trace-io USB,PMIC,GPIO
+--trace-time`. Changed IO_CONNECTOR to usb-cable after boot. Compare
+elapsed time from PMIC 07=0B within each trace. Times below are in
+seconds on each trace's own clock.
+
+| Operation | S75v40 | FW89 |
+| --- | --- | --- |
+| Last PMIC 06 write before attach | 0D at 1.499576 | 0D at 6.607204 |
+| CFG 3, CONTROL 1, address 0 | 23.548252, A02243CC / D0 / D8 | 25.913985, A00EC214 / A00EC3E2 / A00EC402 |
+| PMIC 07 changes from 09 to 0B | 23.548476 | 25.914152 |
+| First SETUP bytes 80 06 | 23.658493, A02254E0 / A02254EC | 26.024182, A00EBD48 / A00EBD4E |
+| Address 1 | 01 at A022471C | 81 at A00EBF46 |
+
+Both see GET_DESCRIPTOR about 110 ms after USBHS1. FW89 sets address
+enable bit 7 at A00EC4DA before asserting USBHS1. The matching no-SIM
+traces explain the phone's 06=0D. Bit 4 in 1D is VSIMREGA_EN, on the
+SIM rail. Stock also writes 0D=00 and 0E=10 at 0.187659 and 0.187686 s,
+matching the retry readback. The handset's CGU_CON2 2100a023 and the
+virtual FW89 2000a023 differ in CLK32K_EN (bit 24). Both select phase 4
+in bits 15:14. These register values cannot verify the physical clock.
