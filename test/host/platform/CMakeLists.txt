@@ -154,6 +154,7 @@ foreach(board el71 s75)
 		"${FW89_ROOT}/platform/include" "${FW89_ROOT}/hal/src/mmci")
 	target_compile_options(${name} PRIVATE -g -O1 -Wall -Wextra -Wpedantic -Wshadow -Werror
 		${FW89_PLATFORM_SANITIZE})
+	target_compile_definitions(${name} PRIVATE FW89_SGOLD_FULL)
 	target_link_options(${name} PRIVATE ${FW89_PLATFORM_SANITIZE})
 	add_test(NAME platform.${name} COMMAND ${name})
 
