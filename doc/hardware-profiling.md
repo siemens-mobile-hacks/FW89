@@ -303,3 +303,37 @@ gave a 1,138 ms gap. Neither trial is in the package. In a separate
 host comparison with a 44 ms decoder delay and 13 ms added to each
 32 KiB read, W15I's longest refill went from 149 to 16 ms. The host
 test does not model display contention. Confirm on the handset.
+
+### EL71 handset and higher frame rates
+
+The last three completed runs in `tmp/20261221/9/dmesg.log` on the
+phone used mono 32 kHz IMA audio. All reported zero audio underruns
+and zero skipped frames. The installation messages do not identify the
+package revision, so these results alone cannot establish the effect
+of the reserve policy.
+
+| Clip | UI fps | UI frames / decoded | Dropped | Longest refill ms | Longest UI gap ms |
+|---|---:|---:|---:|---:|---:|
+| W15I | 15.05 | 449 / 449 | 0 | 71 | 140 |
+| W12I | 12.04 | 359 / 359 | 0 | 36 | 126 |
+| H15I | 14.82 | 442 / 449 | 7 | 64 | 313 |
+
+W15I spent 36.94 ms per decoded frame in key and inter decoding,
+6.29 ms in VUY conversion and 12.96 ms in refills. These stages took
+56.2 ms per frame on average. Refills already include reads and demux.
+The UI can overlap the worker. The 18 and 20 fps frame periods are
+55.6 and 50 ms. Refill cost per picture and inter-frame differences
+can change with frame rate, so measure both on the phone.
+
+Use the same 30-second source with `tools/video/convert.py --preset
+el71-hq --no-pad --audio ima` and set `--fps` to 18 or 20. Keep the
+installed package fixed. After transfers finish, play W15I, W18I and
+W20I to completion in full screen, then collect dmesg. Compare the
+stage totals per decoded frame along with UI gaps, drops, skips and
+underruns.
+
+One emulator run per clip with memory timing enabled and the adaptive
+package from `169f387c` completed with zero audio underruns. W18I showed
+470 frames (15.75 fps), dropped 9 and skipped 60. W20I showed 500
+(16.74 fps), dropped 2 and skipped 97. Treat these as playback checks
+only. See the [EL71 timing gap](emu-gaps/2026-12-21-el71-h263-display-timing.md).
