@@ -101,8 +101,11 @@ From the calibrated battery voltage (`power_battery_read()`, T3.5). The method i
    near the cut-off cannot repeatedly open and close the countdown.
 7. **With a charger, the stock's rules** (D107; [hw/battery.md](hw/battery.md) facts 40–44).
    The readings restart at a plug and an unplug (the voltage jumps), but the capacity is kept.
-   With a charger the gauge reads the AMC cycle's L (see "Charging supervision"), as the stock's
-   GetAkku(0, 6); its estimate follows L without offsets and never raises the level.
+   While a charger powers the phone (wait, active, full) the gauge reads the AMC cycle's L (see
+   "Charging supervision"), as the stock's GetAkku(0, 6); its estimate follows L without offsets
+   and never raises the level. With a supply that gives nothing it converts on its own every 5 s,
+   as on the battery: such a cycle lasts 30 s, and one low sample in it (a transmit burst), read
+   six times, passed the empty test's 10 s hold and switched the phone off.
    - **Charger in:** a capacity below 7 becomes 7; then a measurement at the gauge voltage before
      the plug + 30 mV, which only lowers it; the result is the plug-in capacity.
    - **Every 5 s check** (`gauge_charge_tick()`, the charging status of fact 41: 1 waiting,
@@ -267,10 +270,12 @@ even when the voltage read fails.
 
 **A supply that charges nothing** (owner decision S3 of 2026-12-17, D120): USB from a PC, a
 paused charger (`inhibited`: the temperature, no reading, Q) and a phone whose stock charging
-isn't decoded (`inhibited` "unsupported") count as no charger for the alerts: the gauge falls as
+isn't decoded (`inhibited` "unsupported") count as no charger for the alerts, and so does a charger
+that waits for a battery of 40 to 45 °C to cool (`wait`, reason `temperature`): the gauge falls as
 on the battery, the low alert and its repeats come, and the empty alert switches the phone off.
 `policy_sample()` hands the gauge `GAUGE_FAULT` for them, as for a fault; `charging` is false.
-Only wait, active and full are a supply that powers the phone. The
+Only wait (for any other reason), active and full are a supply that powers the phone
+(`charge_supplies()`). The
 last reading stays visible. A failed read by itself does not cancel the countdown. If nothing
 has switched the phone off 15 s after the EMPTY alert (no UI, a stuck UI), powerd does it itself
 ("battery-empty").
@@ -439,7 +444,7 @@ the stock's own:
 | State | Entered | Current | Left |
 |---|---|---|---|
 | none | no supply | 0 | a supply → wait (a wall charger on a supported phone) or inhibited "unsupported" |
-| wait | a charger; full and H < 4000 mV | 0 | H > 4150 → full; not OK → inhibited; battery below 40 °C → active (the start) |
+| wait | a charger; full and H < 4000 mV; reason `temperature` while the battery is at 40 °C or above | 0 | H > 4150 → full; not OK → inhibited; battery below 40 °C → active (the start) |
 | active | the start: elapsed 0, deadline 2160; the path chosen; I = the ceiling and duty 100 if L < 3600, else I = 0 and duty 20 | the regulator's | complete → full; the deadline → full if H > 4150, else fault "timeout"; not OK → inhibited |
 | full | above | 0 | H < 4000 → wait |
 | inhibited | not OK (the window, the board above 60 °C, Q below 80), no fresh temperature, no battery sample since the supply came, or an unsupported supply | 0 | the next check that is OK → the state before, with no current until the check after |

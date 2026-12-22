@@ -742,6 +742,99 @@ static void test_inhibited_supply(void) {
 	CHECK(b.charging && !p.empty_due && b.alert == POWERD_ALERT_NONE);
 }
 
+/* The gauge fed as powerd's sample() does it: from the sampler's cycle or a reading of its own. */
+static int alerts_with_dip(enum power_charger source, uint8_t state, uint8_t reason, int steady,
+        int dip, int dip_ms) {
+	struct gauge g;
+	struct policy p;
+	struct amc a;
+	struct powerd_battery b = {.charge = state, .charge_reason = reason};
+	int worst = POWERD_ALERT_NONE;
+
+	policy_init(&p, &cfg, 0);
+	gauge_init(&g, &prof);
+	amc_init(&a, state == POWERD_CHARGE_INHIBITED ? AMC_SLOW_MS : AMC_FAST_MS, 0);
+	for (uint32_t t = 0; t < 180000; t += 5) {
+		int mv = (int)t >= 61000 && (int)t < 61000 + dip_ms ? dip : steady;
+		amc_sample(&a, mv, false, CHARGE_REST_NONE);
+		amc_end(&a, t);
+		if (t % 5000)
+			continue;
+		bool cycle = policy_reads_cycle(source, state, reason) && a.cycles;
+		policy_sample(&p, &g, &b, cycle ? a.last.low : mv, source, false, t);
+		if (b.alert > worst)
+			worst = b.alert;
+	}
+	return worst;
+}
+
+/* One low conversion (a transmit burst on an aged battery) with a supply that gives nothing isn't
+   an empty battery (M50); a battery that stays low is, in every such state. */
+static void test_dip_with_supply(void) {
+	int floor = prof.cutoff_floor_mv;
+	static const struct {
+		enum power_charger source;
+		uint8_t state, reason;
+	} idle[] = {{POWER_CHARGER_USB, POWERD_CHARGE_INHIBITED, POWERD_CHARGE_UNSUPPORTED},
+	        {POWER_CHARGER_CHARGER, POWERD_CHARGE_INHIBITED, POWERD_CHARGE_TEMPERATURE},
+	        {POWER_CHARGER_CHARGER, POWERD_CHARGE_WAIT, POWERD_CHARGE_TEMPERATURE},
+	        {POWER_CHARGER_CHARGER, POWERD_CHARGE_FAULT, POWERD_CHARGE_TIMEOUT}};
+
+	for (unsigned i = 0; i < sizeof(idle) / sizeof(idle[0]); i++) {
+		CHECK_INT(alerts_with_dip(idle[i].source, idle[i].state, idle[i].reason, 3800, floor - 10, 5),
+		        POWERD_ALERT_NONE);
+		CHECK_INT(alerts_with_dip(
+		                  idle[i].source, idle[i].state, idle[i].reason, 3800, floor - 10, 60000),
+		        POWERD_ALERT_EMPTY);
+	}
+	CHECK(policy_reads_cycle(POWER_CHARGER_CHARGER, POWERD_CHARGE_ACTIVE, POWERD_CHARGE_OK));
+	CHECK(policy_reads_cycle(POWER_CHARGER_CHARGER, POWERD_CHARGE_FULL, POWERD_CHARGE_OK));
+	CHECK(policy_reads_cycle(POWER_CHARGER_CHARGER, POWERD_CHARGE_WAIT, POWERD_CHARGE_OK));
+	CHECK(!policy_reads_cycle(POWER_CHARGER_NONE, POWERD_CHARGE_NONE, POWERD_CHARGE_OK));
+}
+
+/* A charger plugged into a phone with a warm battery (L49): no current until it cools, so the
+   alerts and the switch-off come as without it, and once it cools it charges and they stop. */
+static void test_wait_for_cooling(void) {
+	struct gauge g;
+	struct policy p;
+	struct charge c;
+	struct powerd_battery b = {0};
+	uint32_t t = 0;
+	/* 4 °C below the top: inside the window, too warm for a start (CHARGE_START_DK). */
+	struct charge_in in = {.temp_ok = true,
+	        .dk = CHARGE_TB_MAX_DK + CHARGE_TB_OFFSET_DK - 40,
+	        .q = CHARGE_Q_MAX,
+	        .cycle = {.rest_min = CHARGE_REST_NONE, .low_rest = CHARGE_REST_NONE}};
+
+	policy_init(&p, &cfg, 0);
+	gauge_init(&g, &prof);
+	charge_init(&c);
+	charge_present(&c, POWER_CHARGER_CHARGER, true);
+	bool low = false;
+	for (int mv = 3700; !p.empty_due && mv > 3000; mv--, t += CHARGE_TICK_MS) {
+		in.cycle.high = in.cycle.low = mv;
+		charge_tick(&c, &in, t);
+		CHECK_INT(c.state, POWERD_CHARGE_WAIT);
+		CHECK_INT(charge_output(&c), 0);
+		b.charge = c.state;
+		b.charge_reason = c.reason;
+		gauge_charge_tick(&g, charge_status(&c), CHARGE_TICK_MS);
+		policy_sample(&p, &g, &b, mv, POWER_CHARGER_CHARGER, false, t);
+		CHECK(!b.charging);
+		low |= b.alert == POWERD_ALERT_LOW;
+	}
+	CHECK(low && p.empty_due);
+	in.dk -= 60;
+	charge_tick(&c, &in, t);
+	CHECK_INT(c.state, POWERD_CHARGE_ACTIVE);
+	CHECK_INT(c.reason, POWERD_CHARGE_OK);
+	b.charge = c.state;
+	b.charge_reason = c.reason;
+	policy_sample(&p, &g, &b, in.cycle.low, POWER_CHARGER_CHARGER, false, t);
+	CHECK(b.charging && !p.empty_due);
+}
+
 static void test_charger_adc_failure(void) {
 	for (int source = POWER_CHARGER_CHARGER; source <= POWER_CHARGER_USB; source++) {
 		struct gauge g;
@@ -1301,6 +1394,8 @@ int main(void) {
 	test_fault_discharge();
 	test_charger_adc_failure();
 	test_inhibited_supply();
+	test_dip_with_supply();
+	test_wait_for_cooling();
 	test_charge_display();
 	test_start_outlier();
 	test_diag();

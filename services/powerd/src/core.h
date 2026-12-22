@@ -235,6 +235,11 @@ uint32_t policy_battery(struct policy *p, int percent, bool empty_mv, bool charg
 /* Pass the current charge state in b->charge. Negative raw means the ADC read failed. */
 uint32_t policy_sample(struct policy *p, struct gauge *g, struct powerd_battery *b, int raw,
         enum power_charger charger, bool loaded, uint32_t now);
+/* Whether the gauge reads the AMC cycle's L (doc/hw/battery.md fact 40): only while the supply
+ * powers the phone. Else a reading of its own each time, as on the battery: a cycle of a supply
+ * that gives nothing takes 30 s, and its lowest sample, read again and again, would pass the
+ * empty test's hold on its own. */
+bool policy_reads_cycle(enum power_charger charger, uint8_t state, uint8_t reason);
 /* Milliseconds until policy_tick() has something to do; UINT32_MAX for nothing. */
 uint32_t policy_wait_ms(const struct policy *p, uint32_t now);
 /* The backlight level for the current screen state. */
@@ -524,6 +529,10 @@ uint32_t charge_amc_period(const struct charge *c);
 /* The stock's battery-process status for the gauge (fact 41): 1 waiting, 2 charging, 3 full,
    4 fault, 5 paused; 0 without a supply. */
 unsigned charge_status(const struct charge *c);
+/* Whether a supply in this state (enum powerd_charge_state) powers the phone: waiting, charging or
+   full. Not after a fault, paused, or waiting for a warm battery to cool: it gives no current then
+   (owner decision S3, D120). */
+bool charge_supplies(uint8_t state, uint8_t reason);
 const char *charge_state_name(unsigned int state);
 const char *charge_reason_name(unsigned int reason);
 const char *charge_path_name(unsigned int path);

@@ -220,10 +220,10 @@ static void publish_battery(bool changed) {
 	P.last_publish = now_ms();
 }
 
-/* With a charger the gauge reads the AMC cycle's L, as the stock's GetAkku(0, 6) (battery.md
-   fact 40); before the first cycle, and without a charger, a reading of its own. */
+/* While a charger powers the phone the gauge reads the AMC cycle's L, as the stock's GetAkku(0, 6)
+   (battery.md fact 40); before the first cycle, and else, a reading of its own. */
 static int gauge_reading(int *raw) {
-	if (P.charger != POWER_CHARGER_NONE) {
+	if (policy_reads_cycle(P.charger, P.chg.state, P.chg.reason)) {
 		pthread_mutex_lock(&A.lock);
 		bool have = A.have;
 		int low = A.amc.last.low;

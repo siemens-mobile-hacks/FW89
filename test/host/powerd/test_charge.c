@@ -419,6 +419,10 @@ static void test_temperature(void) {
 	CHECK_INT(c.state, POWERD_CHARGE_WAIT);
 	/* Too warm to start: waits, without a pause. */
 	plugged(&c);
+	/* Reported once (L49): the supply gives nothing until the battery has cooled. */
+	CHECK(tick(&c, 3700, tb45 - CHARGE_START_DK));
+	CHECK_INT(c.reason, POWERD_CHARGE_TEMPERATURE);
+	CHECK(!charge_supplies(c.state, c.reason));
 	CHECK(!tick(&c, 3700, tb45 - CHARGE_START_DK));
 	CHECK_INT(c.state, POWERD_CHARGE_WAIT);
 	CHECK(tick(&c, 3700, tb45 - CHARGE_START_DK - 1));
