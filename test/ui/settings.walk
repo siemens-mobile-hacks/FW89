@@ -6,7 +6,8 @@
 # menu has the demo apps first). Settings is the menu's last row in either: About isn't listed.
 # "shot NAME" compares the screen with goldens/<board>/settings-NAME.png (host) or
 # test/emu/<board>/goldens/settings-NAME.png (emulator). Every value it changes is put back by Reset settings near the end.
-cfg noanim=1 hold=1 clock=14:41 date=2026-12-06 lang=en theme=dark build=fixed
+# free=fixed: the log grows during the walk and would move the rounded free space.
+cfg noanim=1 hold=1 clock=14:41 date=2026-12-06 lang=en theme=dark build=fixed free=fixed
 status batt=76 card=1 play=none charging=0 locked=0
 expect home
 key center
