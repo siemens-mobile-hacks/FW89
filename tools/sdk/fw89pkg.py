@@ -57,6 +57,7 @@ KINDS = ('console', 'ui', 'library')
 RELOCS = {'NONE', 'ABS32', 'TARGET1', 'REL32', 'PC24', 'CALL', 'JUMP24', 'THM_CALL', 'V4BX'}
 STACK_MIN, STACK_MAX, STACK_DEFAULT = 4096, 1 << 20, 16384
 PACKAGE_FORMAT = '1'
+MEMBER_MAX = 95  # bytes of a member's name (sdk/src/store.c PKG_MEMBER_MAX)
 TITLE_MAX = 95  # bytes of UTF-8
 
 
@@ -465,6 +466,8 @@ def build_pkg(args):
             raise Error(f'--res "{spec}": NAME=FILE with a relative NAME')
         lines.append(f'res={name}')
         members.append((f'share/{name}', Path(src).read_bytes()))
+        if len(f'share/{name}'.encode()) > MEMBER_MAX:
+            raise Error(f'--res "{name}": the name is over {MEMBER_MAX - 6} bytes, which the phone refuses')
     if not members:
         raise Error('a package holds at least one module')
     buf = io.BytesIO()

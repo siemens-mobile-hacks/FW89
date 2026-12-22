@@ -101,8 +101,11 @@ From the calibrated battery voltage (`power_battery_read()`, T3.5). The method i
    near the cut-off cannot repeatedly open and close the countdown.
 7. **With a charger, the stock's rules** (D107; [hw/battery.md](hw/battery.md) facts 40–44).
    The readings restart at a plug and an unplug (the voltage jumps), but the capacity is kept.
-   With a charger the gauge reads the AMC cycle's L (see "Charging supervision"), as the stock's
-   GetAkku(0, 6); its estimate follows L without offsets and never raises the level.
+   While a charger powers the phone (wait, active, full) the gauge reads the AMC cycle's L (see
+   "Charging supervision"), as the stock's GetAkku(0, 6); its estimate follows L without offsets
+   and never raises the level. With a supply that gives nothing it converts on its own every 5 s,
+   as on the battery: such a cycle lasts 30 s, and one low sample in it (a transmit burst), read
+   six times, passed the empty test's 10 s hold and switched the phone off.
    - **Charger in:** a capacity below 7 becomes 7; then a measurement at the gauge voltage before
      the plug + 30 mV, which only lowers it; the result is the plug-in capacity.
    - **Every 5 s check** (`gauge_charge_tick()`, the charging status of fact 41: 1 waiting,
@@ -267,10 +270,12 @@ even when the voltage read fails.
 
 **A supply that charges nothing** (owner decision S3 of 2026-12-17, D120): USB from a PC, a
 paused charger (`inhibited`: the temperature, no reading, Q) and a phone whose stock charging
-isn't decoded (`inhibited` "unsupported") count as no charger for the alerts: the gauge falls as
+isn't decoded (`inhibited` "unsupported") count as no charger for the alerts, and so does a charger
+that waits for a battery of 40 to 45 °C to cool (`wait`, reason `temperature`): the gauge falls as
 on the battery, the low alert and its repeats come, and the empty alert switches the phone off.
 `policy_sample()` hands the gauge `GAUGE_FAULT` for them, as for a fault; `charging` is false.
-Only wait, active and full are a supply that powers the phone. The
+Only wait (for any other reason), active and full are a supply that powers the phone
+(`charge_supplies()`). The
 last reading stays visible. A failed read by itself does not cancel the countdown. If nothing
 has switched the phone off 15 s after the EMPTY alert (no UI, a stuck UI), powerd does it itself
 ("battery-empty").
@@ -295,12 +300,18 @@ stops audiod itself (only if something is playing or paused), then "Saving files
 last frame and then asks powerd. For powerd's own reasons the UI can draw only once and shows the
 first step that applies.
 
+powerd gives its watchdog heartbeat before each of these steps: each has a limit below the watchdog's
+10 s, but several slow ones together don't.
+
 **Restart** (`POWERD_REQ_RESTART`, *Restart* in the END menu; `fw89 restart` on the debug console
 without powerd): the same steps with "Restarting…" on the UI's screen (`powerd_shutdown`'s
 `restart` field set), then `power_restart()`: PCM stop, DSP down, backlight off and the stock's
 SCU reset ([hw/watchdog.md](hw/watchdog.md) facts 24–26). The supplies stay on and the PMIC keeps
 the phone running through the reset; the boot ROM and the bootcore start the flash's firmware
 again. A RAM-boot FW89 can't be reloaded that way, so the phone comes back in its stock firmware.
+Before the sync powerd leaves an empty `/data/fw89var/.restart`. The next start removes it and doesn't
+take a cable that is in for the start reason, so the phone comes back in normal mode; a battery at or
+below the start minimum still gives charge-only mode, or a switch-off without a supply.
 Console: `powerd: restart request`, `powerd: sync`, `power: restart`.
 
 ## Backlight, keypad lock, sleep
@@ -439,7 +450,7 @@ the stock's own:
 | State | Entered | Current | Left |
 |---|---|---|---|
 | none | no supply | 0 | a supply → wait (a wall charger on a supported phone) or inhibited "unsupported" |
-| wait | a charger; full and H < 4000 mV | 0 | H > 4150 → full; not OK → inhibited; battery below 40 °C → active (the start) |
+| wait | a charger; full and H < 4000 mV; reason `temperature` while the battery is at 40 °C or above | 0 | H > 4150 → full; not OK → inhibited; battery below 40 °C → active (the start) |
 | active | the start: elapsed 0, deadline 2160; the path chosen; I = the ceiling and duty 100 if L < 3600, else I = 0 and duty 20 | the regulator's | complete → full; the deadline → full if H > 4150, else fault "timeout"; not OK → inhibited |
 | full | above | 0 | H < 4000 → wait |
 | inhibited | not OK (the window, the board above 60 °C, Q below 80), no fresh temperature, no battery sample since the supply came, or an unsupported supply | 0 | the next check that is OK → the state before, with no current until the check after |
@@ -699,18 +710,19 @@ Debug builds only:
 - `test/host/platform/test_charger.c` (per board): `power_charge_request()`'s writes:
   - CHARGE_CONTROL and PM_CHARGE_UC for codes 0, 4 and 5;
   - no rewrite of the same code, a failed write, USB refused, the shadow forgotten at unplug;
-  - refused outright on the S75 and S68.
+  - every phone charges; the S75's and S68's code writes its shadow's value once instead of
+    clearing and setting.
 - Input parity with the stock (`test_power`, `test_temperature` with `FW89_FULLFLASH_EL71`): block
   67's 3004/6447 and GetAkku(0)'s formula, and the NTC table at the stock's own A01DDDCC.
-- `test/emu/charge_test.py` (three boards, in `scripts/check.sh`): faked supply, temperature and
+- `test/emu/charge_test.py` (EL71, S75 and S68, in `scripts/check.sh`): faked supply, temperature and
   events, with the CHARGE_CONTROL writes and GPIO 44 read from the emulator's PMIC and GPIO traces
   and compared with the stock's documented ones:
   - pulsed (code 5, GPIO 44 pulsing) and stepped (code 4, 0x83, GPIO 44 steady);
   - too hot, a fault with its toast, USB refused;
   - the diagnostics from `*#2427#` and from the charging screen.
 
-  On the S75 and S68 the supply is refused and nothing is written. Screenshots go to
-  `tmp/charge-shots/`.
+  The S75 and S68 give the same bits and the same GPIO 44 sequence with one write instead of two.
+  Screenshots go to `tmp/charge-shots/`.
 - `test/ui/battery.walk` on the host (`ui.battery.<board>`): powerd's events handed to the UI; the
   countdown stops when the empty alert clears (back above the cut-off, a charger) and switches off
   when it stays.

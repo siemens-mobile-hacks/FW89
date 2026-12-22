@@ -28,6 +28,7 @@ enum { ELFLOAD_CODE, ELFLOAD_HOT, ELFLOAD_DATA, ELFLOAD_REGIONS };
 
 #define ELFLOAD_MAX_SECTIONS 48
 #define ELFLOAD_VENEER_SIZE  8
+#define ELFLOAD_REGION_MAX   (256u << 20) /* so callers can round and add sizes */
 
 /* An import's provider and the structures (bit i: abi[i] of struct elfload_link) it passes. */
 struct elfload_symbol {
@@ -116,10 +117,6 @@ long elfload_abi_version(const char *abi, const char *name);
 /* The value of manifest record KEY (the INDEXth of that key, from 0), NUL-terminated in the file;
  * NULL if there is none. */
 const char *elfload_manifest(const struct elfload *m, const char *key, unsigned index);
-
-/* The INDEXth import's name and provider; -1 past the last. */
-int elfload_import(const struct elfload *m, unsigned index, const char **name,
-        const char **provider);
 
 /* Copies the sections, writes the veneers and applies the relocations. 0, -ENOENT for an import
  * nobody provides, -EPROTO for a structure version the firmware doesn't accept, -ENOEXEC for a

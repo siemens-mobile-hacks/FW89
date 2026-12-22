@@ -52,10 +52,13 @@ static void delay_us(unsigned us) {
  * without reading the timer or saving registers on every pixel. */
 static __attribute__((noinline)) bool wait_idle(void) {
 	uint32_t start = hal_stm_us();
-	while (DIF_CON & DIF_CON_BSY)
-		if (hal_stm_us() - start >= 2000)
+	for (;;) {
+		bool late = hal_stm_us() - start >= 2000;
+		if (!(DIF_CON & DIF_CON_BSY))
+			return true;
+		if (late)
 			return false;
-	return true;
+	}
 }
 
 static inline __attribute__((always_inline)) bool send_word(uint16_t word) {
@@ -68,10 +71,13 @@ static inline __attribute__((always_inline)) bool send_word(uint16_t word) {
 
 static __attribute__((noinline)) bool wait_fifo(void) {
 	uint32_t start = hal_stm_us();
-	while (DIF_FSTAT & DIF_FSTAT_TXFFL)
-		if (hal_stm_us() - start >= 2000)
+	for (;;) {
+		bool late = hal_stm_us() - start >= 2000;
+		if (!(DIF_FSTAT & DIF_FSTAT_TXFFL))
+			return true;
+		if (late)
 			return false;
-	return true;
+	}
 }
 
 /* Pixels through the TX FIFO the stock's DMA feeds (TXFCON 0101, doc/hw/sgold-s66-peripherals.md
@@ -102,10 +108,22 @@ static bool bridge_word(bool data, uint16_t word) {
 	return ok;
 }
 
+/* The CX70's stock moves GPIO58 with GPIO26 at every select (doc/hw/sgold-small-panels.md
+ * "CX70"). */
+static bool cx70(void) {
+	return fw89_board_is(FW89_PHONE_CX70);
+}
+
+static void lcd_select(bool on) {
+	GPIO_PIN(LCD_CS) = on ? LOW : HIGH;
+	if (cx70())
+		GPIO_PIN(DISP_CS_18) = on ? LOW : HIGH;
+}
+
 static bool command(uint16_t word) {
-	GPIO_PIN(LCD_CS) = HIGH;
+	lcd_select(false);
 	delay_us(1);
-	GPIO_PIN(LCD_CS) = LOW;
+	lcd_select(true);
 	return send_word(word);
 }
 
@@ -126,6 +144,168 @@ static void serial_mode(bool wide) {
 	DIF_BR = 1;
 	DIF_CON = wide ? 0xf4030 : 0x74030;
 	DIF_CON = wide ? 0xfc030 : 0x7c030;
+}
+
+/* The CX70 stock's three 132x176 panels, told by what GPIO26 answers while RS and the data line
+ * move (doc/hw/sgold-small-panels.md "CX70"): code 2C is the LR38826, codes 26 and 2D are below. */
+enum { CODE_2C, CODE_26, CODE_2D };
+static unsigned cx70_code;
+#define TICKS(n) ((n) * 4615u)
+
+static unsigned cs_level(void) {
+	return (GPIO_PIN(LCD_CS) & GPIO_DATA) != 0;
+}
+
+static void cx70_detect(unsigned rs_low, unsigned rs_high, unsigned data_low, unsigned data_high) {
+	cx70_code = rs_low || rs_high ? CODE_2C : CODE_26;
+	if (!data_low && data_high)
+		cx70_code = CODE_2D;
+	hal_log(HAL_LOG_INFO, "sgold: panel straps rs %u%u data %u%u: code %s", rs_low, rs_high, data_low,
+	        data_high, cx70_code == CODE_2C ? "2C" : cx70_code == CODE_26 ? "26" : "2D");
+}
+
+/* Code 26: bytes in the high half of 16-bit words, commands RS low, parameters and pixels RS high. */
+#define CMD 0x100u
+static bool code26_words(const uint16_t *words, unsigned n) {
+	for (unsigned i = 0; i < n; i++) {
+		GPIO_PIN(RS) = words[i] & CMD ? LOW : HIGH;
+		if (!send_word((uint16_t)(words[i] << 8)))
+			return false;
+	}
+	return true;
+}
+#define CODE26(...) code26_words((const uint16_t[]){__VA_ARGS__}, \
+        sizeof((const uint16_t[]){__VA_ARGS__}) / sizeof(uint16_t))
+
+/* The gamma table (CB), the stock's 63 positions, black to white. */
+static const uint16_t code26_curve[] = {
+        0x11, 0x27, 0x3c, 0x4c, 0x5d, 0x6c, 0x78, 0x84, 0x90, 0x99,
+        0xa2, 0xaa, 0xb2, 0xba, 0xc0, 0xc7, 0xcc, 0xd2, 0xd7, 0xdc,
+        0xe0, 0xe4, 0xe8, 0xed, 0xf0, 0xf4, 0xf7, 0xfb, 0xfe, 0x101,
+        0x103, 0x106, 0x109, 0x10b, 0x10e, 0x110, 0x113, 0x115, 0x117, 0x119,
+        0x11c, 0x11e, 0x120, 0x122, 0x124, 0x126, 0x128, 0x12a, 0x12c, 0x12d,
+        0x12f, 0x131, 0x133, 0x135, 0x137, 0x139, 0x13b, 0x13d, 0x13f, 0x142,
+        0x144, 0x147, 0x15e};
+
+static bool code26_gamma(void) {
+	bool ok = CODE26(CMD | 0xcb);
+	for (unsigned i = 0; i < sizeof(code26_curve) / sizeof(code26_curve[0]) && ok; i++) {
+		ok = CODE26(code26_curve[i] & 0xff, code26_curve[i] >> 8);
+	}
+	return ok;
+}
+
+static bool code26_window(unsigned x, unsigned y, unsigned w, unsigned h) {
+	lcd_select(false);
+	lcd_select(true);
+	bool ok = CODE26(CMD | 0x15, (uint16_t)(x + 8), 1, (uint16_t)(x + w - 1 + 8), 1);
+	lcd_select(false);
+	lcd_select(true);
+	ok = ok && CODE26(CMD | 0x75, (uint16_t)y, (uint16_t)(y + h - 1));
+	lcd_select(false);
+	return ok;
+}
+
+static bool code26_init(void) {
+	DIF_CON = 0x4000;
+	DIF_BR = 1;
+	DIF_CON = 0xf4050;
+	DIF_CON = 0xfc050;
+	lcd_select(true);
+	bool ok = CODE26(CMD | 0xbc, 0x2a, CMD | 0xca, 0x4c, 0x01, 0x53, 0x00, 0x02, 0xb4, 0xb0, 0x02,
+	        0x00);
+	ok = ok && code26_gamma();
+	ok = ok && CODE26(CMD | 0xcc, 0x13, 0x23, 0x2d, 0x33, 0x38, 0x3c, 0x40, 0x43, 0x46, 0x48, 0x4a, 0x4c, 0x4e,
+	        0x50, 0x64, CMD | 0xcd, 0x00, CMD | 0xd0, 0x00, CMD | 0x94);
+	delay_us(TICKS(2));
+	ok = ok && CODE26(CMD | 0x15, 0x08, 0x01, 0x8b, 0x01, CMD | 0x75, 0x00, 0xaf, CMD | 0xaa, 0x00,
+	        0xaf, 0xaf, 0x03, CMD | 0xab, 0x00);
+	lcd_select(false);
+	lcd_select(true);
+	ok = ok && CODE26(CMD | 0xaf);
+	delay_us(TICKS(2));
+	lcd_select(false);
+	return ok;
+}
+
+/* Code 2D: 8-bit start bytes 74 (index) and 76 (data), then 16 bits; RS isn't used. */
+static bool code2d_reg(uint8_t index, uint16_t value) {
+	lcd_select(true);
+	bool ok = send_word(0x74) && send_word(0) && send_word(index);
+	lcd_select(false);
+	lcd_select(true);
+	ok = ok && send_word(0x76) && send_word(value >> 8) && send_word(value & 0xff);
+	lcd_select(false);
+	return ok;
+}
+
+struct code2d_step {
+	uint8_t index, ticks; /* ticks: the wait before it */
+	uint16_t value;
+};
+
+static bool code2d_steps(const struct code2d_step *step, unsigned n) {
+	for (unsigned i = 0; i < n; i++) {
+		if (step[i].ticks)
+			delay_us(TICKS(step[i].ticks));
+		if (!code2d_reg(step[i].index, step[i].value))
+			return false;
+	}
+	return true;
+}
+
+static bool code2d_init(void) {
+	static const struct code2d_step steps[] = {{0x00, 5, 0x0001}, {0x07, 10, 0x0000},
+	        {0x02, 0, 0x0400}, {0x04, 0, 0x0000}, {0x0c, 0, 0x0001}, {0x0d, 0, 0x0616},
+	        {0x0e, 0, 0x1010}, {0x03, 20, 0x000c}, {0x0e, 0, 0x2d1f}, {0x0d, 20, 0x0616},
+	        {0x01, 20, 0x0215}, {0x0f, 0, 0x0000}, {0x0b, 0, 0x0000}, {0x11, 0, 0x0000},
+	        {0x06, 0, 0x0000}, {0x05, 0, 0x0030}, {0x14, 0, 0xaf00}, {0x15, 0, 0x0000},
+	        {0x16, 0, 0x8300}, {0x17, 0, 0xaf00}, {0x20, 0, 0x0000}, {0x30, 0, 0x0000},
+	        {0x31, 0, 0x0400}, {0x32, 0, 0x0207}, {0x33, 0, 0x0700}, {0x34, 0, 0x0005},
+	        {0x35, 0, 0x0703}, {0x36, 0, 0x0707}, {0x37, 0, 0x0007}, {0x3a, 0, 0x1200},
+	        {0x3b, 0, 0x0009}, {0x07, 100, 0x0005}, {0x07, 20, 0x0025}, {0x07, 1, 0x0027},
+	        {0x07, 15, 0x0037}};
+	serial_mode(false);
+	GPIO_PIN(RS) = HIGH;
+	return code2d_steps(steps, sizeof(steps) / sizeof(steps[0]));
+}
+
+static bool cx70_write(unsigned x, unsigned y, unsigned w, unsigned h, const uint16_t *pixels,
+        unsigned stride) {
+	bool ok;
+	if (cx70_code == CODE_26) {
+		ok = code26_window(x, y, w, h);
+		lcd_select(true);
+		ok = ok && CODE26(CMD | 0x5c);
+		GPIO_PIN(RS) = HIGH;
+		ok = ok && send_pixels(pixels, stride, w, h);
+		lcd_select(false);
+		return ok;
+	}
+	ok = code2d_reg(0x16, (uint16_t)((x + w - 1) << 8 | x)) &&
+	     code2d_reg(0x17, (uint16_t)((y + h - 1) << 8 | y)) &&
+	     code2d_reg(0x21, (uint16_t)(y << 8 | x));
+	lcd_select(true);
+	ok = ok && send_word(0x74) && send_word(0) && send_word(0x22);
+	lcd_select(false);
+	lcd_select(true);
+	ok = ok && send_word(0x76);
+	serial_mode(true);
+	ok = ok && send_pixels(pixels, stride, w, h);
+	lcd_select(false);
+	serial_mode(false);
+	return ok;
+}
+
+static bool cx70_off(void) {
+	static const struct code2d_step steps[] = {{0x03, 0, 0x06cc}, {0x0d, 30, 0x0404},
+	        {0x0e, 0, 0x1d1f}, {0x03, 0, 0x0000}};
+	if (cx70_code == CODE_2D)
+		return code2d_steps(steps, sizeof(steps) / sizeof(steps[0]));
+	lcd_select(true);
+	bool ok = CODE26(CMD | 0xae);
+	lcd_select(false);
+	return ok;
 }
 
 /* S1D13732 serial bridge, doc/hw/sgold-sirius.md. */
@@ -539,20 +719,28 @@ static bool bring_up(bool *card) {
 	}
 	GPIO_PIN(RS) = LOW;
 	delay_us(19000);
+	unsigned rs_low = cs_level();
 	GPIO_PIN(RS) = HIGH;
 	delay_us(19000);
+	unsigned rs_high = cs_level();
 	GPIO_PIN(DATA) = LOW;
 	delay_us(19000);
+	unsigned data_low = cs_level();
 	GPIO_PIN(DATA) = HIGH;
 	delay_us(19000);
-	GPIO_PIN(LCD_CS) = HIGH;
+	unsigned data_high = cs_level();
+	lcd_select(false);
 	GPIO_PIN(DATA) = SERIAL;
+	if (cx70())
+		cx70_detect(rs_low, rs_high, data_low, data_high);
 	delay_us(24000);
 release_lr:
 	GPIO_PIN(PANEL_RESET) = HIGH;
 	if (!wide && !direct)
 		serial_mode(true);
 	delay_us(33000);
+	if (cx70_code != CODE_2C)
+		return cx70_code == CODE_26 ? code26_init() : code2d_init();
 
 	if (!command(0xfdfd) || !command(0xfdfd))
 		return false;
@@ -589,6 +777,8 @@ bool hal_sgold_display_write(unsigned x, unsigned y, unsigned w, unsigned h,
 		return false;
 	if (small_panel())
 		return small_write(x, y, w, h, pixels, stride);
+	if (cx70_code != CODE_2C)
+		return cx70_write(x, y, w, h, pixels, stride);
 	if (pcf8882())
 		return panel_byte(false, 0x2a) && panel_byte(true, x) && panel_byte(true, x + w - 1) &&
 		       panel_byte(false, 0x2b) && panel_byte(true, y) && panel_byte(true, y + h - 1) &&
@@ -597,7 +787,7 @@ bool hal_sgold_display_write(unsigned x, unsigned y, unsigned w, unsigned h,
 		return false;
 	GPIO_PIN(RS) = LOW;
 	bool ok = send_pixels(pixels, stride, w, h);
-	GPIO_PIN(LCD_CS) = HIGH;
+	lcd_select(false);
 	return ok;
 }
 
@@ -609,6 +799,12 @@ bool hal_sgold_display_off(void) {
 	        fw89_board()->bridge == FW89_BRIDGE_NONE)
 		return false;
 	static const uint16_t black[WIDTH];
+	if (cx70_code != CODE_2C) {
+		bool done = cx70_write(0, 0, WIDTH, HEIGHT, black, 0) && cx70_off();
+		GPIO_PIN(PANEL_RESET) = LOW;
+		panel_off = true;
+		return done;
+	}
 	static const struct {
 		uint16_t word;
 		uint8_t wait_ms;

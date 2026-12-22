@@ -24,7 +24,7 @@ struct member {
 	int64_t size;
 };
 struct documents {
-	fw89_screen *screen;
+	fw89_screen *screen, *over; /* over: the picker or page screen on it */
 	fw89_timer *timer;
 	pthread_t worker; /* the archive's: cancelled at once, joined */
 	struct pdf_job *pj; /* a PDF's: dropped, not joined */
@@ -245,6 +245,7 @@ static void build(fw89_screen *s) {
 }
 static void free_dirs(fw89_screen *s) {
 	struct documents *d = fw89_screen_ctx(s);
+	d->over = NULL;
 	while (d->ndirs)
 		free(d->dirs[--d->ndirs]);
 	free(d->dirs);
@@ -355,9 +356,9 @@ static const struct fw89_screen_def picker = {.id = "extract-to",
         .destroy = free_dirs};
 static void retry(fw89_screen *s, bool left) {
 	struct documents *d = fw89_screen_ctx(s);
-	if (left) {
+	if (left && d->action == EXTRACT) { /* not when another document has come since */
 		*d->at = 0;
-		fw89_screen_push(fw89_screen_app(s), &picker, d);
+		d->over = fw89_screen_push(fw89_screen_app(s), &picker, d);
 	}
 }
 static void ask(fw89_screen *s, int index) {
@@ -369,7 +370,7 @@ static void ask(fw89_screen *s, int index) {
 	/* Read-only source volumes must never be offered as extraction targets. */
 	if (!fw89_path_within(d->at, FW89_DIR_DATA) && !fw89_path_within(d->at, FW89_DIR_CARD))
 		*d->at = 0;
-	fw89_screen_push(fw89_screen_app(s), &picker, d);
+	d->over = fw89_screen_push(fw89_screen_app(s), &picker, d);
 }
 static void activate(fw89_screen *s, unsigned i) {
 	struct documents *d = fw89_screen_ctx(s);
@@ -411,16 +412,20 @@ static void jump_build(fw89_screen *s) {
 	fw89_softkeys(
 	        s, fw89_tr("ui.ok"), FW89_ICON_CHECK, fw89_tr(d->target ? "ui.clear" : "ui.back"));
 }
+static void jump_destroy(fw89_screen *s) {
+	struct documents *d = fw89_screen_ctx(s);
+	d->over = NULL;
+}
 static const struct fw89_screen_def jump_screen = {
-        .id = "page", .build = jump_build, .key = jump_key};
+        .id = "page", .build = jump_build, .key = jump_key, .destroy = jump_destroy};
 
 static void page_choice(fw89_screen *s, int choice) {
 	struct documents *d = fw89_screen_ctx(s);
-	if (choice < 0 || d->busy)
+	if (choice < 0 || d->busy || !d->pdf)
 		return;
 	if (!choice) {
 		d->target = 0;
-		fw89_screen_push(fw89_screen_app(s), &jump_screen, d);
+		d->over = fw89_screen_push(fw89_screen_app(s), &jump_screen, d);
 		return;
 	}
 	d->page = choice == 2 ? pdf_pages(d->pdf) - 1 : 0;
@@ -475,6 +480,8 @@ static void open_document(fw89_app *app, const char *path) {
 		path += 4;
 	if (!path || path[0] != '/' || strlen(path) >= sizeof(d->path) - (pack ? 4 : 0))
 		return;
+	if (d->over) /* it is about the document before */
+		fw89_screen_pop(d->over);
 	clear(d);
 	strcpy(d->path, path);
 	start(d, pack ? PACK : !strcasecmp(fw89_path_ext(path), "pdf") ? OPEN_PDF : LIST);

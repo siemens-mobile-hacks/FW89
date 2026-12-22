@@ -1011,6 +1011,54 @@ class Engine(unittest.TestCase):
         self.assertEqual(kv['out_rate'], '44100')
         self.assertAlmostEqual(int(kv['out_frames']) / 44100, 3, delta=0.05)
 
+    def test_sound_gains_channels(self):
+        # H7: mono FLAC blocks, then 7.1 ones of the same length. The feed was opened for mono:
+        # the picture goes on without sound.
+        parts = []
+        for ch, layout in ((1, 'mono'), (8, '7.1')):
+            parts.append(WORK / f'gain{ch}.mka')
+            ffmpeg('-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=32000:duration=1',
+                   '-af', f'aformat=channel_layouts={layout}', '-c:a', 'flac', '-sample_fmt',
+                   's32', '-frame_size', '4096', str(parts[-1]))
+        (WORK / 'gain.txt').write_text(''.join(f'file {p.name}\n' for p in parts))
+        path = WORK / 'gain.mkv'
+        ffmpeg('-f', 'lavfi', '-i', 'testsrc2=size=176x144:rate=10:duration=2',
+               '-f', 'concat', '-i', str(WORK / 'gain.txt'), '-map', '0:v', '-map', '1:a',
+               '-c:v', 'mpeg4', '-c:a', 'copy', str(path))
+        kv, _, frames = self.play(path, '--limit', '10000')
+        self.assertEqual(kv['sound'], '1')
+        self.assertEqual(kv['sound_at_end'], '0')
+        self.assertGreaterEqual(len(frames), 18)
+
+    def late_picture(self, name, start, codec):
+        """A clip whose picture starts `start` s after its sound and lasts 1 s."""
+        path = WORK / f'{name}.mkv'
+        ffmpeg('-f', 'lavfi', '-i', f'anoisesrc=r=32000:a=0.2:d={start + 1}',
+               '-itsoffset', str(start), '-f', 'lavfi', '-i',
+               'testsrc2=size=176x144:rate=10:duration=1', '-map', '1:v', '-map', '0:a',
+               '-c:v', 'mpeg4', *codec, str(path))
+        return path
+
+    def test_picture_long_after_sound(self):
+        # M15: the sound before the picture is more than the read-ahead holds (256 KiB, 2 s).
+        path = self.late_picture('late', 9, ['-c:a', 'pcm_s16le', '-ac', '2'])
+        kv, _, frames = self.play(path, '--limit', '20000')
+        self.assertEqual(kv['underruns'], '0')
+        self.assertAlmostEqual(int(kv['out_frames']) / int(kv['out_rate']), 10, delta=0.2)
+        self.assertGreaterEqual(len(frames), 9)
+        rate = int(kv['out_rate'])
+        late = [played * 1000 / rate - ms for _, ms, played, _ in frames]
+        self.assertLess(float(np.median(np.abs(late))), 100, late)
+
+    def test_sound_stolen_before_late_picture(self):
+        # The queued sound must not keep the picture from being read once audiod is taken.
+        path = self.late_picture('late-steal', 9, ['-c:a', 'pcm_s16le', '-ac', '2'])
+        thief = WORK / 'late-thief.wav'
+        ffmpeg('-f', 'lavfi', '-i', 'sine=frequency=880:duration=1', str(thief))
+        kv, _, frames = self.play(path, '--steal', '1000', thief, '--limit', '20000')
+        self.assertEqual(kv['sound_at_end'], '0')
+        self.assertGreaterEqual(len(frames), 9)
+
     def test_sound_tail_with_full_feed(self):
         # With just one picture, the demuxer reaches EOF before audiod starts.
         # The 160 kB MP3 stream exceeds the 128 KiB feed. Play its queued tail too.

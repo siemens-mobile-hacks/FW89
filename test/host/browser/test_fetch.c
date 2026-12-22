@@ -57,6 +57,8 @@ enum answer {
 	A_LONG_HEADER,
 	A_CHUNKED,   /* Transfer-Encoding: chunked */
 	A_REDIRECT,  /* 302 with Location */
+	A_FAR,       /* the same, longer than an address may be */
+	A_FRAGMENT,  /* only its fragment is that long */
 	A_NOT_FOUND, /* 404 */
 	A_CLOSE,     /* HTTP/1.0, no length: to the end of the connection */
 	A_BIG,       /* 80 KiB: more than the browser keeps */
@@ -125,6 +127,14 @@ static void answer(int fd) {
 			break;
 		case A_REDIRECT:
 			say(fd, "HTTP/1.1 302 Found\r\nLocation: /index.html\r\nContent-Length: 0\r\n\r\n");
+			break;
+		case A_FAR:
+		case A_FRAGMENT:
+			say(fd, a == A_FAR ? "HTTP/1.1 302 Found\r\nLocation: /x?" :
+			                     "HTTP/1.1 302 Found\r\nLocation: /x#");
+			memset(head, 'y', 300);
+			send_all(fd, head, 300);
+			say(fd, "\r\nContent-Length: 0\r\n\r\n");
 			break;
 		case A_NOT_FOUND:
 			say(fd, "HTTP/1.1 404 Not Found\r\nContent-Type: text/html\r\nContent-Length: 9\r\n\r\n"
@@ -246,6 +256,15 @@ static void test_answers(void) {
 	CHECK(get(A_REDIRECT, port, "/") == 0);
 	CHECK(res.status == 302 && !strcmp(res.location, "/index.html"));
 	CHECK(res.len == 0 && (res.body == NULL || !res.body[0]));
+	CHECK(!res.location_long);
+	free(res.body);
+
+	/* Never a cut address. */
+	CHECK(get(A_FAR, port, "/") == 0);
+	CHECK(res.status == 302 && res.location_long && !res.location[0]);
+	free(res.body);
+	CHECK(get(A_FRAGMENT, port, "/") == 0);
+	CHECK(!res.location_long && !strcmp(res.location, "/x"));
 	free(res.body);
 
 	CHECK(get(A_NOT_FOUND, port, "/missing") == 0);
@@ -450,6 +469,18 @@ static void test_httpd(void) {
    certificate, trusted by the client at httpd_tls_trust()): the browser's https:// to the
    phone itself, as the emulator test loads it. */
 static void test_httpd_tls(void) {
+	/* The command's PORT, with and without --tls (L53). */
+	unsigned want = 20000 + (unsigned)getpid() % 20000, at, done;
+	bool with_tls;
+	char number[8];
+	snprintf(number, sizeof(number), "%u", want);
+	CHECK(httpd_cmd(3, (char *[]){"httpd", "start", number, NULL}) == 0);
+	CHECK(httpd_status(&at, &with_tls, &done) == 0 && at == want && !with_tls);
+	CHECK(httpd_stop() == 0);
+	CHECK(httpd_cmd(4, (char *[]){"httpd", "start", "--tls", number, NULL}) == 0);
+	CHECK(httpd_status(&at, &with_tls, &done) == 0 && at == want && with_tls);
+	CHECK(httpd_stop() == 0);
+	CHECK(httpd_cmd(4, (char *[]){"httpd", "start", number, "1", NULL}) == -1);
 	char text[64];
 	bool tls = false;
 	unsigned port = 0, count = 0;

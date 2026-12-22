@@ -14,6 +14,9 @@
 
 #include <hal/os.h>
 #include <hal/pmic.h>
+#ifdef SIM_SGOLD
+#include <hal/sgold.h>
+#endif
 #include <hal/sim.h>
 #include <peripheral/pmic/D1094XX.h>
 #include <pmb887x.h>
@@ -154,6 +157,11 @@ void hal_sim_init(void) {
 	SIM_IMSC = INTERRUPTS;
 }
 
+#ifdef SIM_SGOLD
+static int supply(bool on) {
+	return hal_sgold_pmic_sim(on, &diag.supply, &diag.mode);
+}
+#else
 static int supply(bool on) {
 	int ret = hal_pmic_init();
 
@@ -174,6 +182,7 @@ static int16_t read_back(uint8_t reg) {
 
 	return (int16_t)(ret < 0 ? ret : v);
 }
+#endif
 
 int hal_sim_activate(void) {
 	int ret;
@@ -191,8 +200,10 @@ int hal_sim_activate(void) {
 	SIM_CON |= SIM_CON_SIMON;
 	hal_udelay(CLOCK_TO_UART_US);
 	SIM_CON |= SIM_CON_UARTON;
+#ifndef SIM_SGOLD /* supply() has read them */
 	diag.supply = read_back(D1094XX_SUPPLY_ENABLE_1);
 	diag.mode = read_back(D1094XX_SUPPLY_VOLTAGE_2);
+#endif
 	hal_msleep(RESET_LOW_MS);
 	/* Whatever the receiver took in while the card was held in reset is counted and dropped. */
 	hal_irqstate_t state = hal_irq_save();
@@ -398,6 +409,9 @@ void hal_sim_off(void) {
 }
 
 int hal_sim_prepare_reset(void) {
+#ifdef SIM_SGOLD
+	return deactivate();
+#else
 	int ret = hal_pmic_inhibit_sim();
 	if (ret == 0)
 		ret = deactivate();
@@ -407,4 +421,5 @@ int hal_sim_prepare_reset(void) {
 	if (value < 0)
 		return value;
 	return (value & SUPPLY_ON) ? -EIO : 0;
+#endif
 }

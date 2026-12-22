@@ -6,6 +6,7 @@
  * file mediad replaces on /data. Prints the memory figures for the T5.3 report.
  * Usage: test_mediad WORKDIR
  */
+#include <errno.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -458,6 +459,182 @@ static void test_failed_scan(void) {
 	mediad_destroy(md);
 	md = mediad_create(&cfg);
 	CHECK(md && md->generation == 7);
+	mediad_destroy(md);
+}
+
+/* NuttX's stat refuses a path of CONFIG_PATH_MAX (256) characters. */
+static size_t stat_limit;
+int __real_stat(const char *path, struct stat *st);
+int __wrap_stat(const char *path, struct stat *st);
+int __wrap_stat(const char *path, struct stat *st) {
+	if (stat_limit && strlen(path) >= stat_limit) {
+		errno = ENAMETOOLONG;
+		return -1;
+	}
+	return __real_stat(path, st);
+}
+
+/* The allocation numbered fail_at (from 0) fails. */
+static long fail_at = -1, allocs;
+void *__real_md_alloc(size_t n);
+void *__real_md_calloc(size_t n, size_t size);
+void *__real_md_realloc(void *q, size_t n);
+void *__wrap_md_alloc(size_t n);
+void *__wrap_md_calloc(size_t n, size_t size);
+void *__wrap_md_realloc(void *q, size_t n);
+static bool alloc_fails(void) {
+	return fail_at >= 0 && allocs++ == fail_at;
+}
+void *__wrap_md_alloc(size_t n) {
+	return alloc_fails() ? NULL : __real_md_alloc(n);
+}
+void *__wrap_md_calloc(size_t n, size_t size) {
+	return alloc_fails() ? NULL : __real_md_calloc(n, size);
+}
+void *__wrap_md_realloc(void *q, size_t n) {
+	return alloc_fails() ? NULL : __real_md_realloc(q, n);
+}
+
+static void touch(const char *dir, const char *name) {
+	char path[MDX_PATH_MAX];
+	snprintf(path, sizeof(path), "%s/%s", dir, name);
+	FILE *f = fopen(path, "w");
+	CHECK(f != NULL);
+	if (f)
+		fclose(f);
+}
+
+/* A library of its own: the songs and playlists are in <name>, the cache in <name>-cache. */
+static struct mediad *open_root(struct player *p, const char *name, uint32_t queue_max) {
+	struct mediad_config cfg;
+	char cache[MDX_PATH_MAX];
+	mediad_config_default(&cfg);
+	snprintf(cache, sizeof(cache), "%s-cache", wpath("%s", name));
+	mkdir(cache, 0755);
+	mkdir(wpath("%s", name), 0755);
+	cfg.roots[0] = cfg.playlist_dir = wpath("%s", name);
+	cfg.cache_dir = cache;
+	cfg.seed = 1234;
+	cfg.queue_max = queue_max;
+	cfg.player = &player_ops;
+	cfg.player_ctx = p;
+	return mediad_create(&cfg);
+}
+
+static int scan(struct mediad *md) {
+	int r = mediad_scan_start(md);
+	while (r == MEDIAD_EOK && (r = mediad_scan_step(md, 16)) > 0)
+		r = MEDIAD_EOK;
+	return r;
+}
+
+static uint32_t songs(struct mediad *md) {
+	return mediad_view_count(md, MDX_V_SONGS, MDX_NONE);
+}
+
+/* A path the system doesn't take is passed over, and the rest of the card is indexed. */
+static void test_long_path(void) {
+	struct player p = {0};
+	char dir[MDX_PATH_MAX], name[121];
+	struct mediad *md = open_root(&p, "long", 100);
+	CHECK(md != NULL);
+	touch(wpath("long"), "a.mp3");
+	touch(wpath("long"), "z.mp3");
+	memset(name, 'n', sizeof(name) - 1);
+	name[sizeof(name) - 1] = '\0';
+	snprintf(dir, sizeof(dir), "%s/%s", wpath("long"), name);
+	mkdir(dir, 0755);
+	touch(dir, "in.mp3");
+	touch(dir, name); /* not even music */
+	stat_limit = strlen(dir) + 20;
+	CHECK(scan(md) == MEDIAD_EOK && songs(md) == 3);
+	stat_limit = strlen(dir); /* and the directory itself */
+	CHECK(scan(md) == MEDIAD_EOK && songs(md) == 2);
+	stat_limit = 0;
+	mediad_destroy(md);
+}
+
+/* A scan that runs out of memory leaves the library as it was, and the request to read every
+   file again to the next scan. */
+static void test_scan_memory(void) {
+	struct player p = {0};
+	char name[220];
+	enum { LISTS = 45 }; /* more names than the builder's first block of strings holds */
+	struct mediad *md = open_root(&p, "memory", 100);
+	CHECK(md != NULL);
+	for (unsigned i = 0; i < LISTS; i++) {
+		snprintf(name, sizeof(name), "%02u%0*u.m3u", i, 200, 0u);
+		touch(wpath("memory"), name);
+	}
+	for (unsigned i = 0; i < 3; i++) {
+		snprintf(name, sizeof(name), "%u.mp3", i);
+		touch(wpath("memory"), name);
+	}
+	CHECK(scan(md) == MEDIAD_EOK && songs(md) == 3);
+	CHECK(mediad_queue_set(md, MDX_V_SONGS, MDX_NONE, 1) == MEDIAD_EOK);
+	unsigned failed = 0;
+	int before = failures;
+	for (long i = 0;; i++) {
+		mediad_set_legacy(md, md->cfg.legacy, true);
+		allocs = 0;
+		fail_at = i;
+		int r = scan(md);
+		bool hit = allocs > i;
+		fail_at = -1;
+		failed += r != MEDIAD_EOK;
+		CHECK(songs(md) == 3 && md->qlen == 3);
+		CHECK(mediad_view_count(md, MDX_V_PLAYLISTS, MDX_NONE) == LISTS);
+		CHECK(md->reparse == (r != MEDIAD_EOK));
+		if (!hit || failures > before)
+			break;
+	}
+	CHECK(failed > 15);
+	mediad_destroy(md);
+}
+
+/* A view longer than the queue: the queue is the part around the chosen song. */
+static void test_queue_window(void) {
+	struct player p = {0};
+	struct mediad_now now;
+	size_t peak;
+	struct mediad *md = open_root(&p, "window", 100);
+	CHECK(md != NULL);
+	mediad_destroy(md);
+	CHECK(build(wpath("window-cache/library.idx"), 1000, 0, 1, &peak, NULL) == 0);
+	md = open_root(&p, "window", 100);
+	CHECK(md && songs(md) == 1000);
+	static const uint32_t starts[][2] = {{0, 0}, {49, 49}, {99, 50}, {500, 50}, {949, 50},
+	        {950, 50}, {999, 99}}; /* the song, its place in the queue */
+	for (size_t i = 0; i < sizeof(starts) / sizeof(starts[0]); i++) {
+		uint32_t want = MDX_NONE;
+		mediad_view_page(md, MDX_V_SONGS, MDX_NONE, starts[i][0], 1, &want);
+		CHECK(mediad_queue_set(md, MDX_V_SONGS, MDX_NONE, starts[i][0]) == MEDIAD_EOK);
+		mediad_now(md, &now);
+		CHECK(p.played == want && now.track == want && now.pos == starts[i][1] && now.len == 100);
+	}
+	mediad_destroy(md);
+}
+
+/* Names that a playlist's line would lose as a comment, a space or a drive letter. */
+static void test_saved_names(void) {
+	struct player p = {0};
+	struct mediad *md = open_root(&p, "names", 100);
+	static const char *const names[] = {"#1 hit.mp3", " lead.mp3", "a:b.mp3", "plain.mp3"};
+	CHECK(md != NULL);
+	unlink(wpath("names/mine.m3u8"));
+	for (size_t i = 0; i < 4; i++)
+		touch(wpath("names"), names[i]);
+	CHECK(scan(md) == MEDIAD_EOK && songs(md) == 4);
+	CHECK(mediad_queue_set(md, MDX_V_SONGS, MDX_NONE, 0) == MEDIAD_EOK);
+	CHECK(mediad_queue_save(md, "mine") == MEDIAD_EOK);
+	CHECK(scan(md) == MEDIAD_EOK);
+	CHECK(mediad_view_count(md, MEDIAD_V_PLAYLIST_TRACKS, 0) == 4);
+	char text[1024] = "";
+	FILE *f = fopen(wpath("names/mine.m3u8"), "r");
+	CHECK(f && fread(text, 1, sizeof(text) - 1, f) > 0);
+	if (f)
+		fclose(f);
+	CHECK(strstr(text, "\nplain.mp3\n") && strstr(text, "\n./#1 hit.mp3\n"));
 	mediad_destroy(md);
 }
 
@@ -985,6 +1162,37 @@ static void test_cuts(void) {
 	run_cut_case(&c);
 }
 
+/* A cut between the two files: a new queue with the state of another one as long. */
+static void test_mixed_queue(void) {
+	struct player p = {0};
+	struct mediad_now now;
+	size_t peak;
+	struct mediad *md = open_root(&p, "mixed", 10);
+	CHECK(md != NULL);
+	mediad_destroy(md);
+	CHECK(build(wpath("mixed-cache/library.idx"), 200, 0, 1, &peak, NULL) == 0);
+	/* The song playing in the old queue: not in the new one, then at another place in it. */
+	static const uint32_t start[2][3] = {{4, 104, 0}, {104, 106, 3}};
+	for (int i = 0; i < 2; i++) {
+		md = open_root(&p, "mixed", 10);
+		CHECK(md && mediad_queue_set(md, MDX_V_SONGS, MDX_NONE, start[i][0]) == MEDIAD_EOK);
+		uint32_t old = p.played;
+		mediad_player_event(md, MEDIAD_PE_POSITION, 61234);
+		CHECK(mediad_save_state(md) == MEDIAD_EOK);
+		struct snap state = slurp(wpath("mixed-cache/queue.state"));
+		CHECK(mediad_queue_set(md, MDX_V_SONGS, MDX_NONE, start[i][1]) == MEDIAD_EOK);
+		mediad_destroy(md);
+		put_back(wpath("mixed-cache/queue.state"), &state);
+		free(state.data);
+		md = open_root(&p, "mixed", 10);
+		mediad_now(md, &now);
+		CHECK(now.len == 10 && now.pos == start[i][2]);
+		CHECK((now.track == old) == (i == 1));
+		CHECK(now.position_ms == (i ? 61234u : 0u));
+		mediad_destroy(md);
+	}
+}
+
 int main(int argc, char **argv) {
 	size_t resident = 0, cur, peak;
 
@@ -1006,6 +1214,11 @@ int main(int argc, char **argv) {
 	test_index_damage();
 	test_torn_cover();
 	test_failed_scan();
+	test_long_path();
+	test_scan_memory();
+	test_queue_window();
+	test_saved_names();
+	test_mixed_queue();
 	test_queue(&resident);
 	test_paths();
 	test_cuts();

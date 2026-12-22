@@ -628,6 +628,11 @@ static HAL_RAMFUNC uint32_t ahb_select_phase2(bool on, unsigned profile) {
 			fault |= HAL_CLOCK_FAULT_EBU;
 		return fault;
 	}
+	/* Before anything can fail: the way back after a failure writes them. */
+	sw.bfcon = EBU_BFCON;
+	sw.sdcmsel = (EBU_CON & EBU_CON_SDCMSEL) != 0;
+	sw.sdrmod[0] = EBU_SDRMOD(0);
+	sw.sdrmod[1] = EBU_SDRMOD(1);
 	if (!(CGU_OSC & CGU_OSC_PLL_BYPASS_N) || !(CGU_STAT & CGU_STAT_LOCK) ||
 	        (CGU_CON1 & CGU_CON1_AHB_CLKSEL) != CGU_CON1_AHB_CLKSEL_PLL ||
 	        (CGU_CON2 & CGU_CON2_EBU_CLKSEL) != CGU_CON2_EBU_CLKSEL_PLL)
@@ -638,10 +643,6 @@ static HAL_RAMFUNC uint32_t ahb_select_phase2(bool on, unsigned profile) {
 			if (!n)
 				return HAL_CLOCK_FAULT_EBU;
 	}
-	sw.bfcon = EBU_BFCON;
-	sw.sdcmsel = (EBU_CON & EBU_CON_SDCMSEL) != 0;
-	sw.sdrmod[0] = EBU_SDRMOD(0);
-	sw.sdrmod[1] = EBU_SDRMOD(1);
 	if (sw.sdcmsel && !sdram_clock_mode(false))
 		return HAL_CLOCK_FAULT_EBU;
 	for (unsigned n = 0; n < 2; n++)

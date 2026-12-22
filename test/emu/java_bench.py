@@ -49,7 +49,7 @@ import emu  # noqa: E402
 ROOT = Path(__file__).resolve().parents[2]
 PY = sys.executable
 ANSI = re.compile(r'\x1b\[[0-9;]*m')
-SCENE = '3781214b'
+SCENE = '440da0d0'
 OUTSIDE = '<outside linked code>'
 
 

@@ -132,6 +132,9 @@ FW89's DSP decoders' XRAM, so the capture claims it (`dsp_xram_claim()`).
   and while it runs `PATH`, `OPEN`, `PLAY`, `BEEP`, `TONE`, `MIDI`, `FEED`, `SRT` and another
   `CAPTURE` answer -EBUSY (the PMIC key click still sounds). A connected call ends it: the
   reader gets -EINTR. A DSP restart (D123) or another microphone error ends it with that error.
+  `audiod_client_call()` sends a one-use id in place of the capture's address, as for a feed: a
+  request that is handled after its client timed out answers -ECANCELED and leaves the playback
+  alone, and a timeout after audiod took the capture ends it, which switches the microphone off.
 - **Threads.** The output thread runs the capture (it owns the DSP's start and stop): it polls
   the flag every 4 ms, which the 10 ms tick makes every 10-20 ms (see Times); one READ_DSP of a
   block takes under 0.1 ms in the emulator.
@@ -141,7 +144,8 @@ FW89's DSP decoders' XRAM, so the capture claims it (`dsp_xram_claim()`).
 - **Test.** `fw89 mic SECONDS` and `test/emu/mic_test.py` (check.sh `mic`): micfeed's 1 kHz
   tone, 500 of 500 blocks in 10 s with no step over 30 ms, 1000 Hz, and a play request refused
   meanwhile; then `fw89 mic 4 stall` (a reader 300 ms behind a 4-block ring) must show its
-  dropped blocks as a gap. Host: `test_capture` in `test/host/audio/test_audiod.c`.
+  dropped blocks as a gap. Host: `test_capture` and `test_capture_timeout`
+  in `test/host/audio/test_audiod.c`.
 
 ## Threads and buffering
 
@@ -224,6 +228,11 @@ at track open. The 160 × 64 or 147 × 72 signed 16-bit coefficients take
 20,480 or 21,168 bytes per resampler. The direct filter avoids computing
 four dot products for each output sample. Other ratios retain the usual
 table size selection. The host test checks stereo pitch in both directions.
+
+A track is set up for a rate when it opens. If a sink connected or went away since, the rate is
+wrong when the output starts: the player then sets the resampler up again and seeks to the
+position it was at (`match_rate()`). A preloaded track is checked when it starts, which costs its
+gapless start once. A stream that can't seek goes on from what is decoded next.
 
 For wireless files with at least a second of ring capacity, the player
 prefills 500 ms instead of 200 ms, or starts at EOF for shorter files.
@@ -430,7 +439,7 @@ open.
 
 ## Tests
 
-- **Host** (`test/host/audio`, ctest `audiod.unit` and `audiod.render`):
+- **Host** (`test/host/audio`, ctest `audiod.unit`, `audiod.render` and `audiod.seq`):
   - `test_audiod.c`: the rate table, resampler lengths, pitch and latency, EQ response against
     design, volume map, beeps, the cache with read-ahead, and the player offline: basic play,
     seek, gapless, rate changes, events. It also runs the player in real time with a fake
@@ -441,6 +450,10 @@ open.
     test its references.
   - `test_audiod_render.py`: output rates and pitch for nine source rates, every EQ preset,
     sample-exact seek, the volume curve and an MP3.
+  - `audiod_seq OUT.wav COMMAND...` and `test_audiod_seq.py`: queues of MP3, M4A and FLAC tracks
+    on direct output, with the C models of the DSP's decoders: gapless playback, a next track changed or cancelled
+    while the decoder is already in it, with pauses and seeks, sample for sample; a beep after
+    the end; a wireless output that comes or goes.
 - **ARM:** `test/arm/audio/dspbench.py` (the CPU table above).
 - **Emulator** (`test/emu/audiod_test.py`, check.sh's emulator tier): see its docstring.
   Results on 2026-12-06:
@@ -475,3 +488,22 @@ interpolation phases.
 - [emu-gaps/2026-12-06-ac-tx-reads-low-under-usart.md](emu-gaps/README.md#fixed-upstream):
   the accessory lines that follow AC_TX read 0. The EL71's stereo headset is still recognised;
   the S75's is not (its code reads like a charger's).
+
+## SGOLD's speaker
+
+The S66 family's speaker path is 16 kHz mono and the ARM decodes everything. On a CX70
+(2026-12-22) an 18.3 s MP3 (44.1 kHz stereo, 96 kbit/s) took 34.5 s to play. Counted with qemu-arm
+and its cache plugin (16 KiB I, 8 KiB D) over 10 s of a 128 kbit/s MP3:
+
+| Chain | Instructions |
+|---|---|
+| pvmp3, mix, SpeexDSP quality 4 | 547 M |
+| the same without the resampler | 144 M |
+| Helix, mono and 12 subbands (`dec_set_mono()`), `audiod_resampler_init_mono()` | 125 M, output writes included |
+
+SpeexDSP interpolates between filter phases for 441:160, four products a tap. The mono resampler
+has a table with every phase: 16 taps when the decoder has already dropped what 16 kHz can't
+carry, else 80 at 44.1 kHz (-0.5 dB at 7 kHz, below -57 dB from 9 kHz; from 48 kHz -50 dB at 10 kHz). The new chain's output
+correlates 0.998 with the old one's. On the CX70 it still crackled: the decoder overloaded
+for 2 to 5 s after each start. Helix's MP3 state (24 KB) therefore moved to the internal SRAM
+(src/helix.c); not yet heard on hardware. The log line at each stop counts empty buffers.

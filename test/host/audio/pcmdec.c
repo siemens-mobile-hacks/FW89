@@ -15,6 +15,7 @@
  *             (aacmodel.c), refusing every Nth job (0: none) so that the ARM synthesizes those
  *   -M N      register "mp3-dsp" with the C model of the DSP synthesis (mp3model.c), refusing
  *             every Nth granule (0: none) so that the ARM synthesizes those
+ *   -R RATE   mono PCM for an output of RATE (dec_set_mono()); an error if the backend can't
  *   -X        with -M or -A: direct output (dec_set_direct()); the model plays the granules
  *   -J FILE   with -A: write each job to FILE (its word count, then its words), for
  *             test_aac_teakra
@@ -180,6 +181,7 @@ int main(int argc, char **argv) {
 	const char *outpath = NULL, *path = NULL, *backend = NULL;
 	size_t chunk = 1152;
 	bool mem = false, rest = true, feed = false;
+	unsigned mono_rate = 0;
 #ifdef PCMDEC_AAC_MODEL
 	unsigned aac_refuse = 0;
 	const char *jobs = NULL;
@@ -195,12 +197,14 @@ int main(int argc, char **argv) {
 
 	for (int i = 1; i < argc; i++) {
 		const char *a = argv[i];
-		if (a[0] == '-' && a[1] && !a[2] && strchr("ocpsbDMAJ", a[1]) && i + 1 < argc) {
+		if (a[0] == '-' && a[1] && !a[2] && strchr("ocpsbDMAJR", a[1]) && i + 1 < argc) {
 			const char *v = argv[++i];
 			if (a[1] == 'o')
 				outpath = v;
 			else if (a[1] == 'b')
 				backend = v;
+			else if (a[1] == 'R')
+				mono_rate = (unsigned)strtoul(v, NULL, 0);
 			else if (a[1] == 'J') {
 #ifdef PCMDEC_AAC_MODEL
 				jobs = v;
@@ -242,7 +246,7 @@ int main(int argc, char **argv) {
 	if (!path || chunk == 0 || chunk > MAX_CHUNK) {
 		fprintf(stderr,
 		        "usage: pcmdec [-m] [-f] [-o OUT] [-c CHUNK] [-p N | -s MS]... [-q] [-b NAME] "
-		        "[-D N] [-M N [-X]] [-A N [-J FILE]] FILE\n");
+		        "[-D N] [-M N [-X]] [-A N [-J FILE]] [-R RATE] FILE\n");
 		return 2;
 	}
 #ifdef PCMDEC_MEM_ONLY
@@ -331,6 +335,13 @@ int main(int argc, char **argv) {
 	memset(&info, 0, sizeof(info));
 	if (r == DEC_OK) {
 		dec_get_info(d, &info);
+		if (mono_rate && dec_set_mono(d, mono_rate) == DEC_OK)
+			info.channels = 1;
+		else if (mono_rate) {
+			fprintf(stderr, "pcmdec: %s has no mono output\n", dec_backend_name(d));
+			dec_close(d);
+			return 1;
+		}
 #if defined(PCMDEC_MP3_MODEL) || defined(PCMDEC_AAC_MODEL)
 		if (direct && set_direct(d, info.channels) != DEC_OK)
 			err = -102;

@@ -1,0 +1,133 @@
+# SPDX-License-Identifier: MIT
+"""scripts/check.sh's emulator tier on a scratch tree where python3 only records its arguments."""
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[3]
+STUB = """#!/bin/sh
+echo "$*" >>"$STUB_LOG"
+case "$1" in test/emu/*) exit "${STUB_EXIT:-0}" ;; esac
+"""
+
+
+class CheckSh(unittest.TestCase):
+	def setUp(self):
+		self.tmp = tempfile.TemporaryDirectory()
+		self.tree = Path(self.tmp.name)
+		(self.tree / 'scripts').mkdir()
+		(self.tree / 'bin').mkdir()
+		shutil.copy(ROOT / 'scripts/check.sh', self.tree / 'scripts')
+		for stub in ('bin/python3', 'bin/cmake', 'third_party/bsp/boot.sh', 'os/bare/build.sh'):
+			path = self.tree / stub
+			path.parent.mkdir(parents=True, exist_ok=True)
+			path.write_text(STUB)
+			path.chmod(0o755)
+
+	def tearDown(self):
+		self.tmp.cleanup()
+
+	def run_emu(self, boards, tests, flashes=None, status=0):
+		"""(exit status, output, the python3 command lines) of check.sh emu."""
+		log = self.tree / 'commands'
+		log.write_text('')
+		env = {k: v for k, v in os.environ.items() if not k.startswith(('FW89_', 'CHECK_'))}
+		env.update(PATH=f'{self.tree}/bin:{env["PATH"]}', STUB_LOG=str(log), STUB_EXIT=str(status),
+		           CHECK_BOARDS=boards, CHECK_TESTS=tests, CHECK_JOBS='2')
+		for board in (boards if flashes is None else flashes).split():
+			env[f'FW89_FULLFLASH_{board.upper()}'] = '/nonexistent'
+		r = subprocess.run([self.tree / 'scripts/check.sh', 'emu'], env=env, text=True,
+		                   stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=60)
+		return r.returncode, r.stdout, log.read_text().splitlines()
+
+	def result(self, output):
+		return output.split('== summary')[1].splitlines()[1].split()[:2]
+
+	def test_images_a_test_made(self):
+		"""Deleted once it passed, kept when it failed; what was there before it stays."""
+		sys.path.insert(0, str(ROOT / 'tools/emu'))
+		(self.tree / 'build').mkdir()
+		stub = self.tree / 'bin/python3'
+		stub.write_text(f"""#!/bin/sh
+case "$1" in test/emu/*) ;; *) exit 0 ;; esac
+exec {sys.executable} - <<EOF
+import os, sys
+from pathlib import Path
+sys.path.insert(0, '{ROOT}/tools/emu')
+import emu
+emu.ROOT = Path('{self.tree}')
+made = emu.ROOT / 'build/made.bin'
+made.write_bytes(b'x')
+for p in (made, emu.ROOT / 'build/shared.bin', Path('/etc/hostname')):
+    emu.note_source(p)
+sys.exit(int(os.environ['STUB_EXIT']))
+EOF
+""")
+		(self.tree / 'build/shared.bin').write_text('x')
+		for status in (1, 0):
+			self.run_emu('el71', 'settings', status=status)
+			self.assertEqual((self.tree / 'build/made.bin').exists(), status == 1)
+			self.assertTrue((self.tree / 'build/shared.bin').exists())
+			self.assertEqual(list((self.tree / 'build').glob('check-made-*')), [])
+
+	def test_runs(self):
+		status, out, commands = self.run_emu('el71', 'idle')
+		self.assertEqual((status, self.result(out)), (0, ['emu', 'PASS']), out)
+		self.assertTrue(any(c.startswith('test/emu/idle_test.py') for c in commands), commands)
+
+	def test_unknown_name(self):
+		for boards, tests in (('el71', 'idel'), ('s68', 'idle'), ('el71', 'sgold-files'),
+		                      ('el71', 'idle idel'), ('el71', 'el71')):
+			with self.subTest(boards=boards, tests=tests):
+				status, out, commands = self.run_emu(boards, tests)
+				self.assertEqual(status, 2, out)
+				self.assertIn(f"no emulator test '{tests.split()[-1]}'", out)
+				self.assertEqual(commands, [])
+
+	def test_nothing_ran_is_a_skip(self):
+		status, out, _ = self.run_emu('el71 s68', 'idle', flashes='s68')
+		self.assertEqual((status, self.result(out)), (0, ['emu', 'SKIP']), out)
+		self.assertIn('idle: skipped', out)
+		status, out, _ = self.run_emu('s66', 'sgold-boards', status=77)
+		self.assertEqual((status, self.result(out)), (0, ['emu', 'SKIP']), out)
+
+	def test_failure(self):
+		status, out, _ = self.run_emu('el71', 'idle', status=1)
+		self.assertEqual((status, self.result(out)), (1, ['emu', 'FAIL']), out)
+
+	def test_sgold_images(self):
+		"""Each test alone gets the image it runs built."""
+		full, ram = '--board sgold-132x176 -j', '--board sgold-132x176 --ram'
+		for boards, tests, image in (
+				('s66', 'sgold-storage-ram', ram), ('s66', 'sgold-logs', full),
+				('s66', 'sgold-reemit', full), ('s66', 'obex-speed', full),
+				('s65', 'sgold-logs', full), ('s65', 'sgold-click-off', full),
+				('s65', 'sgold-java-midi', full), ('s65', 'sgold-cpu-star', full),
+				('s65', 'sgold-s65-card-ram', ram)):
+			with self.subTest(boards=boards, tests=tests):
+				status, out, commands = self.run_emu(boards, tests)
+				self.assertEqual(status, 0, out)
+				builds = [c for c in commands if c.startswith('tools/fw89.py build')]
+				self.assertEqual(len(builds), 1, commands)
+				self.assertIn(image, builds[0])
+
+
+class Skips(unittest.TestCase):
+	def test_sgold_tests_exit_77(self):
+		env = {k: v for k, v in os.environ.items() if not k.startswith('FW89_')}
+		for name, *args in (('light', '--phone', 's65'), ('charge', '--phone', 's65'), ('boards',),
+		                    ('noffs',)):
+			with self.subTest(name=name):
+				r = subprocess.run([sys.executable, ROOT / f'test/emu/sgold_{name}.py', '--board',
+				                    's66', '--name', 'none', '--no-build', *args], env=env, text=True,
+				                   capture_output=True)
+				self.assertEqual(r.returncode, 77, r.stdout + r.stderr)
+				self.assertIn('skipped: ', r.stdout)
+
+
+if __name__ == '__main__':
+	unittest.main()

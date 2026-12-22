@@ -31,17 +31,16 @@ struct session {
 	fw89_timer *job;
 	int job_kind;
 	unsigned job_shown;
+	struct session *next; /* of orphans */
 };
 
-/* The terminal screen, for Files' "run:" and the debug command; programs whose screen went. */
+/* The terminal screen, for Files' "run:" and the debug command; the sessions whose
+   screen went while their program was still stopping. */
 static fw89_screen *term_screen;
 #ifdef FW89_DEBUG
 static bool mirror;
 #endif
-#define ORPHANS 4
-static struct orphan {
-	int pid, in, out;
-} orphans[ORPHANS];
+static struct session *orphans;
 static fw89_timer *orphan_timer;
 
 #define CMD(name, min, max, usage) {#name, "terminal.cmd_" #name, usage, min, max}
@@ -495,23 +494,21 @@ static void poll_program(void *ctx) {
 
 static void reap_orphans(void *ctx) {
 	(void)ctx;
-	bool any = false;
-	for (unsigned i = 0; i < ORPHANS; i++) {
-		struct orphan *o = &orphans[i];
+	for (struct session **p = &orphans; *p;) {
+		struct session *t = *p;
 		int status;
 		char sink[256];
-		if (!o->pid)
-			continue;
-		while (read(o->out, sink, sizeof(sink)) > 0)
+		while (read(t->out, sink, sizeof(sink)) > 0)
 			;
-		if (fw89_program_poll(o->pid, &status) != 0) {
-			close(o->in);
-			close(o->out);
-			o->pid = 0;
+		if (fw89_program_poll(t->pid, &status) != 0) {
+			close(t->in);
+			close(t->out);
+			*p = t->next;
+			free(t);
 		} else
-			any = true;
+			p = &t->next;
 	}
-	if (!any) {
+	if (!orphans) {
 		fw89_timer_stop(orphan_timer);
 		orphan_timer = NULL;
 	}
@@ -782,14 +779,11 @@ static void destroy(fw89_screen *s) {
 		/* The program is stopped; a timer of no app reaps it once it has ended. */
 		fw89_timer_stop(t->poll);
 		fw89_program_stop(t->pid);
-		unsigned i = 0;
-		while (i < ORPHANS && orphans[i].pid)
-			i++;
-		if (i < ORPHANS) {
-			orphans[i] = (struct orphan){t->pid, t->in, t->out};
-			if (!orphan_timer)
-				orphan_timer = fw89_timer_start(NULL, 100, true, reap_orphans, NULL);
-		}
+		t->next = orphans;
+		orphans = t;
+		if (!orphan_timer)
+			orphan_timer = fw89_timer_start(NULL, 100, true, reap_orphans, NULL);
+		return;
 	}
 	free(t);
 }

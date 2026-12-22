@@ -474,6 +474,7 @@ bool ui_core_new_front(void) {
 
 static void show_front(void) {
 	fw89_screen *f = ui_front();
+	ui_layer_call();
 	if (!UI_SHELL_ONLY && built == sw_s && f != sw_s)
 		screenshot_discard();
 	if (built == f && f->obj)
@@ -1517,6 +1518,11 @@ void ui_power_alert(int alert, int value) {
 		ui_sysmodal_show(UI_SYS_BATTERY_EMPTY, value);
 	else if (alert == POWERD_ALERT_LOW && m != UI_SYS_BATTERY_EMPTY)
 		ui_sysmodal_show(UI_SYS_LOW_BATTERY, value);
+	else
+		return;
+	if (ui_call_shown)
+		ui_toast_show(ui_tr(alert == POWERD_ALERT_EMPTY ? "ui.battery_empty" : "ui.battery_low"),
+		        FW89_ICON_BATTERY_WARNING);
 }
 
 void ui_power_empty_cleared(void) {
@@ -1682,8 +1688,8 @@ static void dispatch(const struct fw89_key *k) {
 		}
 		return;
 	}
-	if (ui_call_takes_keys() && ui_sysmodal_get() == UI_SYS_NONE) {
-		/* Answered or ended with the keypad locked too. */
+	if (ui_call_takes_keys() && ui_sysmodal_under_call()) {
+		/* Answered or ended with the keypad locked or a dialog up too. */
 		if (k->type == FW89_KEY_PRESS || k->type == FW89_KEY_REPEAT)
 			ui_call_key(k);
 		return;

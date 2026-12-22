@@ -8,7 +8,8 @@ import fw89.midp.Keys;
  * FW89's text box (doc/java.md): a screen with the text and a caret, edited with the phone's
  * keys as a multi-tap editor: the digit keys give their letters (pressing again changes the
    letter), 0 a space, * the next case, # deletes; the soft keys are the screen's commands,
- * or OK and Clear when it has none. Numeric constraints take the digits as they are.
+ * or OK and Clear when it has none. Numeric constraints take the digits as they are, and * gives
+ * the signs they allow.
  */
 public class TextBox extends Screen {
 	public static final int ANY = 0;
@@ -137,14 +138,16 @@ public class TextBox extends Screen {
 		pendingDigit = -1;
 	}
 
+	private final Runnable commit = new Runnable() {
+		public void run() {
+			commitPending();
+			repaintChrome();
+		}
+	};
+
 	private void scheduleCommit() {
-		final TextBox box = this;
-		Display.schedule(new Runnable() {
-			public void run() {
-				box.commitPending();
-				box.repaintChrome();
-			}
-		}, System.currentTimeMillis() + TAP_MS);
+		if (Display.instance() != null)
+			Display.instance().schedule(commit, System.currentTimeMillis() + TAP_MS);
 	}
 
 	void keyEvent(int type, int keyCode) {
@@ -167,7 +170,10 @@ public class TextBox extends Screen {
 		if (keyCode == Canvas.KEY_POUND) {
 			delete();
 		} else if (keyCode == Canvas.KEY_STAR) {
-			upper = (upper + 1) % 3;
+			if (numeric())
+				typeSign();
+			else
+				upper = (upper + 1) % 3;
 		} else if (keyCode >= Canvas.KEY_NUM0 && keyCode <= Canvas.KEY_NUM9) {
 			int digit = keyCode - 48;
 			if (numeric()) {
@@ -203,6 +209,27 @@ public class TextBox extends Screen {
 			delete();
 		}
 		repaintChrome();
+	}
+
+	private static final int SIGN = 10; /* pendingDigit of a sign */
+
+	/* The next sign the constraint allows at the caret; pressing again changes it. */
+	private void typeSign() {
+		long now = System.currentTimeMillis();
+		boolean again = pendingDigit == SIGN && now - pendingSince < TAP_MS && caret > 0;
+		int t = constraints & CONSTRAINT_MASK, at = again ? caret - 1 : caret;
+		String rest = again ? text.substring(0, at) + text.substring(caret) : text;
+		String signs = t == PHONENUMBER ? "*+#" : at == 0 && !rest.startsWith("-") ? "-" : "";
+		if (t == DECIMAL && rest.indexOf('.') < 0)
+			signs = "." + signs;
+		if (signs.length() == 0 || rest.length() >= max)
+			return;
+		pendingIndex = again ? (pendingIndex + 1) % signs.length() : 0;
+		text = rest.substring(0, at) + signs.charAt(pendingIndex) + rest.substring(at);
+		caret = at + 1;
+		pendingDigit = SIGN;
+		pendingSince = now;
+		scheduleCommit();
 	}
 
 	private void typeDigit(int digit, char c) {
@@ -304,7 +331,7 @@ public class TextBox extends Screen {
 				int cw = caret < n ? f.substringWidth(text, caret, next - caret) : f.charWidth(' ');
 				if (pendingDigit >= 0 && caret > s) {
 					cx = 2 + f.substringWidth(text, s, caret - 1 - s);
-					cw = f.substringWidth(text, caret - 1, caret - 1 - s + 1);
+					cw = f.substringWidth(text, caret - 1, 1);
 				}
 				g.setColor(0x3050c0);
 				g.fillRect(cx, yy, cw, f.getHeight());

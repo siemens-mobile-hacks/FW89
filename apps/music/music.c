@@ -597,8 +597,10 @@ static void on_event(const struct fw89_event *ev, void *ctx) {
 		begin_switch(m);
 	m->track_ahead = false;
 	m->now = ev->u.media.now;
-	if (ev->u.media.library)
+	if (ev->u.media.library) {
 		m->cover_edge = -1;
+		music_views_follow(m);
+	}
 	uint32_t cover_was = m->cover_key;
 	load_song(m);
 	if (!f)

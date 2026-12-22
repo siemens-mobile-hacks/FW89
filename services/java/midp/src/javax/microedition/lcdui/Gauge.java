@@ -27,15 +27,17 @@ public class Gauge extends Item {
 	}
 
 	public int getMaxValue() {
-		return max == INDEFINITE ? 0 : max;
+		return max;
 	}
 
 	public void setMaxValue(int maxValue) {
-		if (maxValue <= 0)
+		if (maxValue <= 0 && (maxValue != INDEFINITE || interactive))
 			throw new IllegalArgumentException();
+		if (maxValue == INDEFINITE && max != INDEFINITE)
+			value = CONTINUOUS_IDLE;
+		else if (maxValue != INDEFINITE)
+			value = max == INDEFINITE ? 0 : Math.min(value, maxValue);
 		max = maxValue;
-		if (value > max)
-			value = max;
 		repaint();
 	}
 
@@ -47,15 +49,15 @@ public class Gauge extends Item {
 		if (max == INDEFINITE) {
 			if (value < CONTINUOUS_RUNNING || value > INCREMENTAL_IDLE)
 				throw new IllegalArgumentException();
-		} else if (value < 0 || value > max) {
-			throw new IllegalArgumentException();
+		} else {
+			value = Math.max(0, Math.min(value, max));
 		}
 		this.value = value;
 		repaint();
 	}
 
 	boolean focusable() {
-		return interactive && max > 0;
+		return interactive || super.focusable();
 	}
 
 	int height(Form form, int w) {
@@ -71,7 +73,7 @@ public class Gauge extends Item {
 			return;
 		}
 		g.setColor(0x808080);
-		g.drawRect(x + 2, y + 1, w - 6, 8);
+		g.drawRect(x + 2, y + 1, w - 7, 7);
 		g.setColor(focused ? 0x3050c0 : 0);
 		g.fillRect(x + 3, y + 2, (w - 7) * value / max, 6);
 	}
@@ -79,13 +81,13 @@ public class Gauge extends Item {
 	boolean key(Form form, int type, int keyCode, int game) {
 		if (type != 1)
 			return false;
-		if (game == Canvas.LEFT) {
+		if (interactive && game == Canvas.LEFT) {
 			if (value > 0)
 				setValue(value - 1);
 			notifyChanged();
 			return true;
 		}
-		if (game == Canvas.RIGHT) {
+		if (interactive && game == Canvas.RIGHT) {
 			if (value < max)
 				setValue(value + 1);
 			notifyChanged();

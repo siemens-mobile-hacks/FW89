@@ -132,11 +132,13 @@ struct telephony_pin {
 };
 
 /* TELEPHONY_EVT_PIN: how the card took the last PIN (its VERIFY CHV status word, seen by the
- * L1CTL bridge). */
+ * L1CTL bridge), or the attempts left when the card asks for it. */
 enum telephony_pin_result_code {
 	TELEPHONY_PIN_OK = 0,     /* the SIM reads on; the registration follows */
-	TELEPHONY_PIN_WRONG = 1,  /* try again; tries: three less the wrong ones so far */
-	TELEPHONY_PIN_BLOCKED = 2 /* the PUK is needed: not something FW89 does yet */
+	TELEPHONY_PIN_WRONG = 1,  /* try again; tries: left as the card says, 0 when it does not */
+	TELEPHONY_PIN_BLOCKED = 2, /* the PUK is needed: not something FW89 does yet */
+	TELEPHONY_PIN_ERROR = 3,  /* no verdict: the card did not answer */
+	TELEPHONY_PIN_ASKED = 4   /* PIN_REQUIRED begins; tries: left. Not sent when unknown */
 };
 
 struct telephony_pin_result {

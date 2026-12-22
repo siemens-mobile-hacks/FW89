@@ -30,6 +30,7 @@ struct bt_screen {
 	fw89_screen *child;
 	fw89_screen *screen;
 	char peer[18];
+	char pairing_peer[18]; /* peer is the open page's, "" on My device */
 	char saved[64 * 18], saved_names[64][64];
 	uint8_t saved_modes[64], saved_kinds[64];
 	unsigned saved_count, count, local_row;
@@ -361,6 +362,7 @@ static void change_service(fw89_screen *s, bool accept) {
 		return;
 	}
 	bt->pairing = bt->pending == FW89_BT_PAIR_ONLY;
+	memcpy(bt->pairing_peer, bt->peer, sizeof(bt->peer));
 	if (!bt->pairing)
 		bt->adding = false;
 	fw89_screen_pop(s);
@@ -526,6 +528,8 @@ static const struct fw89_screen_def device_def = {
 	.activate = device_activate, .destroy = device_destroy};
 
 static void device_open(struct bt_screen *bt, const char *peer) {
+	if (bt->detail) /* one at a time: they share bt */
+		fw89_screen_pop(bt->detail);
 	bt->page = peer ? SERVICES : LOCAL;
 	bt->last = bt->history = bt->reported = 0;
 	bt->name[0] = 0;
@@ -939,6 +943,7 @@ static void retry_link(fw89_screen *s, bool yes) {
 		return;
 	}
 	bt->pairing = bt->retry == FW89_BT_PAIR_ONLY;
+	memcpy(bt->pairing_peer, bt->peer, sizeof(bt->peer));
 	fw89_screen_rebuild(s);
 	fw89_list_set_focus(s, 1);
 }
@@ -982,6 +987,16 @@ static void bt_poll(void *ctx) {
 		fw89_toast(fw89_tr("settings.bt_wait_timeout"), FW89_ICON_WARNING);
 	if (bt->pairing && !active(&next) && next.state == FW89_BT_READY) {
 		bt->pairing = false;
+		if (bt->detail)
+			fw89_screen_pop(bt->detail);
+		if (bt->detail) { /* an editor is open on it */
+			if (next.link == FW89_BT_LINK_ERROR)
+				fw89_toast(failure(next.link_error), FW89_ICON_WARNING);
+			else if (fw89_bluetooth_bond(bt->pairing_peer, false) == 1)
+				fw89_toast(fw89_tr("settings.bt_paired_now"), FW89_ICON_CHECK);
+			return;
+		}
+		memcpy(bt->peer, bt->pairing_peer, sizeof(bt->peer));
 		fw89_screen_rebuild(s);
 		fw89_list_set_focus(s, bt->selected > bt->count ? bt->count : bt->selected);
 		if (next.link == FW89_BT_DISCONNECTED && fw89_bluetooth_bond(bt->peer, false) == 1) {
@@ -1152,6 +1167,13 @@ void bt_pause(fw89_app *app) {
 	}
 }
 
+/* Only the front screen is built again, which may not be the list that starts the poll. */
+void bt_resume(fw89_app *app) {
+	struct bt_screen *bt = fw89_app_data(app);
+	if (bt && bt->screen && !bt->poll)
+		bt->poll = fw89_timer_start(app, 400, true, bt_poll, bt->screen);
+}
+
 void bt_open(fw89_app *app, const char *arg) {
 	bool connect = !strncmp(arg, "bt+", 3);
 	if ((!connect && strncmp(arg, "bt:", 3)) || strlen(arg) != 20 || fw89_bluetooth_bond(arg + 3, false) != 1)
@@ -1161,8 +1183,6 @@ void bt_open(fw89_app *app, const char *arg) {
 	struct bt_screen *bt = fw89_app_data(app);
 	if (!bt)
 		return;
-	if (bt->detail)
-		fw89_screen_pop(bt->detail);
 	device_open(bt, arg + 3);
 	/* A peer can reconnect while the success screen is still visible.
 	 * Never turn that Connect press into Disconnect. */

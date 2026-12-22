@@ -7,7 +7,8 @@ it and, through the terminal (its debug command mirrors its output to the consol
   - hello with arguments greets each, echoes a typed line, and Ctrl-C ends it;
   - spin, which loops without calling anything, is forced out by Ctrl-C within a second;
   - fault null, stack, undef and code (a write to its own code, which is read-only) each end
-    with the reason on the terminal and status 128+signal, and the terminal goes on;
+    with the reason on the terminal and status 128+signal, and the terminal goes on; so does
+    fault threads, where a second thread faults while the first one's fault ends the program;
   - huge (24 MiB of data) fails with "not enough memory";
   - leak's blocks are freed when it ends: the heap is back where it was;
   - the terminal runs an .elf by an absolute path, from its working directory ("hello.elf",
@@ -167,7 +168,9 @@ def main():
             for how, reason, sig in (('null', r'segmentation fault at 00000000', 139),
                                      ('stack', r'stack overflow', 139),
                                      ('undef', r'illegal instruction', 132),
-                                     ('code', r'segmentation fault at [0-9a-f]{8}', 139)):
+                                     ('code', r'segmentation fault at [0-9a-f]{8}', 139),
+                                     # Another thread faults while the first exits.
+                                     ('threads', r'segmentation fault at 00000000', 139)):
                 ok, start = term(f'/data/bin/fault.elf {how}', rf'terminal\| fault: {reason}')
                 ok = ok and wait(rf'program: fault ended, status {sig}', start, 5)
                 lines = since(start)

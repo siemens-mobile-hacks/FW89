@@ -549,6 +549,50 @@ static void test_damage(void) {
 	settings_close(s);
 }
 
+/* The next reads fail, as on an I/O error. */
+static bool fail_read;
+ssize_t __real_read(int fd, void *buf, size_t n);
+ssize_t __wrap_read(int fd, void *buf, size_t n);
+ssize_t __wrap_read(int fd, void *buf, size_t n) {
+	if (!fail_read)
+		return __real_read(fd, buf, n);
+	errno = EIO;
+	return -1;
+}
+
+/* A good file that can't be read once is not replaced by the defaults, nor its only copy dropped. */
+static void test_unreadable(void) {
+	char dir[300], file[300], tmp[310];
+	strcpy(dir, wdir("unreadable"));
+	strcpy(file, wdir("unreadable/test"));
+	snprintf(tmp, sizeof(tmp), "%s.tmp", file);
+	fresh_dir(dir);
+	struct settings *s = settings_open(&ns_v1, dir, NULL);
+	CHECK_INT(settings_set_int(s, K_VOLUME, 2), 0);
+	settings_close(s);
+	for (int only_tmp = 0; only_tmp < 2; only_tmp++) {
+		if (only_tmp)
+			CHECK_INT(rename(file, tmp), 0);
+		fail_read = true;
+		s = settings_open(&ns_v1, dir, NULL);
+		fail_read = false;
+		CHECK_INT(settings_get_int(s, K_VOLUME), 5);
+		CHECK_INT(settings_set_int(s, K_VOLUME, 4), -EIO);
+		CHECK_INT(settings_get_int(s, K_VOLUME), 5);
+		settings_close(s);
+		s = settings_open(&ns_v1, dir, NULL);
+		CHECK_INT(settings_get_int(s, K_VOLUME), 2);
+		settings_close(s);
+	}
+	/* A reset still starts over. */
+	fail_read = true;
+	s = settings_open(&ns_v1, dir, NULL);
+	fail_read = false;
+	CHECK_INT(settings_reset(s), 0);
+	CHECK_INT(settings_set_int(s, K_VOLUME, 4), 0);
+	settings_close(s);
+}
+
 static void test_migration(void) {
 	char dir[300];
 	strcpy(dir, wdir("migrate"));
@@ -744,6 +788,7 @@ int main(int argc, char **argv) {
 	test_cuts();
 	test_crashes();
 	test_damage();
+	test_unreadable();
 	test_migration();
 	test_notify();
 	test_sharing();

@@ -26,7 +26,7 @@ public abstract class Screen extends Displayable {
 	}
 
 	int softkeyHeight() {
-		return commands() && commands.size() > 0 ? Font.getDefaultFont().getHeight() : 0;
+		return commands() && softCommands().size() > 0 ? Font.getDefaultFont().getHeight() : 0;
 	}
 
 	/* The y of the content and its height. */

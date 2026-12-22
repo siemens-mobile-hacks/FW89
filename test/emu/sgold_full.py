@@ -32,7 +32,7 @@ SCREENS = {
     'home': 'f03c5b8a1857558cd8d26039c3dad5a06f1e2bc4571c7d0253b2453a503aab7c',
     'menu': '374da56548cb540970f3f323edba9be5ec1652faa1f625aede8e1b2bb4b79e99',
     'music': 'e77e16a293c8e265e252a7536e0d10b1b2681244168ebe1d5fd9f053132ba988',
-    'files': '07b82a3f9f263f308946d76e4e918a090af140ec661f6d29a68896180af292f1',
+    'files': '3368fa5cfbc102459281e041df0c255fe68b6fb58e8de1484e562b8764555533',
     'browser': '768a72562b685b2491b9150cf70bde79d874f1ffef71efb6bc94b2546d29bfc5',
     'java': 'dba2158c03f68246e21862ea83853af06709eab57432664ce1296eb5475b9a59',
     'terminal': '2cc231ceaba0499829164752b06df2609df36eec404aea06c4a6400eca58f80a',
@@ -42,8 +42,8 @@ SCREENS = {
     'fullscreen': '90116e86cda167c2d1652bb4dea14a6e8404d1600322288c5826d875d9a1fd53',
     'options': '13819ccc5426d201659fe00f30626eabe921fc82e05444712288049ecfdcd842',
     'archive': 'f508b47ecd530feb94d9a3a276ef9d0f779f9f455f0e35a8e5eb02055c122905',
-    'midlet': '0044cae5f9e7faf217ba45b0bac4a7c7a81e31c50423fc8a0cebecb2593da55c',
-    'players': '5997ec43cd2b6469249e7da2b6f316c2369de018b36cef417c1dad14849d2c21',
+    'midlet': '1e447bdfb645fa470622cd147074f14accc9202bf7c3bca3cc515560c338a787',
+    'players': '57d1a4859893dde3189ebc45681f6c259796c07593d67e6ffd8acb147f81daad',
 }
 RAM_SCREENS = {
     'files': '4d6abc598cafc089c7c357b9ad3aafc4e7ccf469a7af8d4b863837e3d167f5ae',
@@ -354,7 +354,7 @@ STAMP = r'\d{4}-\d\d-\d\d \d\d:\d\d:\d\d up=\d+\.\d{3} '
 # What FW89 wrote at /data's top before D113 (all of it now under /data/fw89var).
 OLD_PLACES = re.compile(r'/(logs|settings|apps|cache|media|telephony|sms|rate|stress|rww\.bin|'
                         r'fw89-test\.cfg|powerd-test\.cfg|powerd-charge(\.old)?\.log|'
-                        r'\.offline-charge)(/|$)')
+                        r'\.offline-charge|\.restart)(/|$)')
 
 
 def ffs(flash, volume, *command):
@@ -432,8 +432,6 @@ def check_restored_data(base, image, used, tmp):
     actual = used.read_bytes()
     expected = bytearray(base)
     expected[0x260000:0x800000] = actual[0x260000:0x800000]
-    expected[0x1000000:0x17E0000] = actual[0x1000000:0x17E0000]  # the apps area (D114)
-    expected[0x17E0000:0x1800000] = actual[0x17E0000:0x1800000]  # crash log (D117)
     expected[0x1800000:] = actual[0x1800000:]
     require(expected != base, 'no persistent edits')
     require(restored.read_bytes() == expected, 'restoring the OS lost filesystem edits')
@@ -467,6 +465,7 @@ def check_flasher(base, image, flash, tmp):
     prepare(base, image, kit)
     installed = apply(base, kit / 'install')
     require(installed == flash.read_bytes(), 'Flasher offsets do not reproduce emulator image')
+    installed[0x1000000:0x17E0000] = b'P' * 0x7E0000  # installed packages
     require(apply(installed, kit / 'undo-os-only') == base, 'OS rollback mismatch')
     for lo, hi in MAX_RANGES:
         installed[lo:hi] = b'X' * (hi - lo)

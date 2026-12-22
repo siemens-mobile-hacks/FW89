@@ -6,8 +6,9 @@
  *
  * A copy (or a move to another drive) writes a new tree at dst, which must not exist; when it
  * fails or is cancelled, everything written there is removed again, so dst never holds a partial
- * file. A move on one drive is a rename. A move to another drive copies, then deletes the source;
- * if that delete fails, the copy stays and the error is reported.
+ * file. A move on one drive is a rename. A move to another drive copies, then deletes what it
+ * copied from the source; if that delete fails, the copy stays and the error is reported. Files
+ * that came to the source or changed during the copy stay there: the move ends with -ENOTEMPTY.
  */
 #pragma once
 
@@ -77,3 +78,5 @@ void fop_cancel(fop *op);
 /* Waits for the thread to end and frees op; returns its result (see fop_progress.err). */
 int fop_finish(fop *op);
 int fop_finish_scan(fop *op, struct fop_scan *out);
+/* Cancels and lets go of op without waiting: the thread removes a partial copy and frees op. */
+void fop_drop(fop *op);

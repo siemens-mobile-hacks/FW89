@@ -10,7 +10,7 @@
 #include "bus/bus.h"
 #include "platform/paths.h"
 #include "player.h"
-#include "feed_request.h"
+#include "client_claim.h"
 #include "settings/settings.h"
 #include "thread.h"
 
@@ -309,11 +309,16 @@ static int handle(struct service *s, const struct bus_msg *req, size_t size,
 			*with_status = true;
 			return r;
 		}
-		case AUDIOD_REQ_CAPTURE:
+		case AUDIOD_REQ_CAPTURE: {
+			struct audiod_capture *c = audiod_claim_capture(m->u.capture.capture);
+			if (!c)
+				return -ECANCELED;
 			save_position(s, false);
 			player_stop(s->pl);
-			return player_capture(
-			        s->pl, (struct audiod_capture *)(uintptr_t)m->u.capture.capture);
+			err = player_capture(s->pl, c);
+			audiod_capture_unref(c);
+			return err;
+		}
 		case AUDIOD_REQ_CAPTURE_STOP:
 			return player_capture(s->pl, NULL);
 		case AUDIOD_REQ_MIDI_LEVEL:

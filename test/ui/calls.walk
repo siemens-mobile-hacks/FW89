@@ -180,3 +180,77 @@ key end
 saw hangup
 status call=none
 expect home
+# A second call before the ended one was cleared: it starts without the first one's time.
+status call=active number=1000
+wait 3000
+status call=ended
+expect call
+status call=incoming number=1001
+expect call
+status call=ended
+shot second-missed
+key soft_right
+saw clear
+status call=none
+expect home
+# The SIM PIN: a card with attempts lost says so at once, an unanswered PIN can be typed again,
+# and a blocked card is not asked.
+pin asked 2
+status registration=pin
+expect home+pin
+shot pin-two-left
+type 1234
+key center
+saw pin
+pin error 0
+expect home+pin
+shot pin-failed
+type 1234
+key center
+saw pin
+pin wrong 1
+shot pin-one-left
+key soft_right
+expect home
+status registration=searching
+pin asked 0
+status registration=pin
+expect home+pin
+shot pin-blocked
+key center
+expect home
+status registration=registered
+# A call is answered and rejected with the keypad locked and a dialog up; the dialog comes back
+# after it.
+status locked=1
+alert low-battery 8
+expect home+lowbattery
+status call=incoming number=8916
+expect call
+key soft_right
+saw reject
+status call=none
+expect home+lowbattery
+status locked=0
+status call=incoming number=8916
+expect call
+key center
+saw answer
+status call=active callms=0
+alert pin
+expect call
+status call=none
+expect home+pin
+alert battery-empty 9
+expect home+batteryempty
+status call=incoming number=8916
+expect call
+key center
+saw answer
+status call=active callms=0
+expect call+batteryempty
+key end
+saw hangup
+status call=none
+expect home+batteryempty
+alert none

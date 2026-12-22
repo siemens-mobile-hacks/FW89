@@ -71,11 +71,13 @@ enum fw89_registration {
 	FW89_REG_RADIO_OFF,    /* the user turned GSM off: fw89_telephony_radio() (SDK 0.20) */
 };
 
-/* How the SIM took the last PIN (FW89_EV_PIN). */
+/* FW89_EV_PIN: how the SIM took the last PIN, or how many attempts it has when it asks. */
 enum fw89_pin_result {
 	FW89_PIN_OK = 0,
-	FW89_PIN_WRONG, /* tries: three less the wrong PINs since the SIM asked */
-	FW89_PIN_BLOCKED /* the PUK is needed */
+	FW89_PIN_WRONG,   /* tries: left, as the card says; 0 when it does not */
+	FW89_PIN_BLOCKED, /* the PUK is needed */
+	FW89_PIN_ERROR,   /* no verdict: the card did not answer; the PIN may be given again */
+	FW89_PIN_ASKED,   /* the SIM asks for its PIN; tries: left */
 };
 
 /* The call, as services/telephony reports it (FW89_EV_CALL, fw89_call_get()). The same values

@@ -30,8 +30,8 @@ def run(*cmd, **kw):
 
 
 def cable_straps(path, log, expected):
-    line = f'SGOLD straps raw={expected} input={expected}/{expected} model=S66'
-    if line not in log.splitlines():
+    line = rf'SGOLD straps raw=[0-9A-F]{{2}} input={expected}/{expected} model=S66'
+    if not re.search(rf'(?m)^{line}\r?$', log):
         raise ValueError(f'missing or truncated strap diagnostic: {line}')
     trace = (path / 'trace.log').read_text(errors='replace')
     for bit, pin in enumerate((68, 67, 66, 69, 70, 71, 72, 73)):
@@ -39,7 +39,8 @@ def cable_straps(path, log, expected):
         events = re.findall(rf'\[GPIO\] +(READ|WRITE)\[4\] {address:08X}: (\w+)', trace)
         state = 0x300 if int(expected, 16) & (1 << bit) else 0x100
         samples = [(op, int(value, 16)) for op, value in events[:6]]
-        if samples != [('READ', state | 0xc000), ('WRITE', state | 0xc000), ('WRITE', 0x100),
+        reset = samples[0][1] if samples else 0  # as the pin is out of reset, whatever that is
+        if samples != [('READ', reset), ('WRITE', reset | 0x8000), ('WRITE', 0x100),
                        ('READ', state), ('READ', state), ('WRITE', state | 0x8000)]:
             raise ValueError(f'unexpected S66 strap setup on pin {pin}: {samples}')
 

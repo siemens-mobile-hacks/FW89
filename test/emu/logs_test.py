@@ -11,6 +11,7 @@
    (type 1, the PMIC's reason) in the stock's format (doc/hw/exit-crashlog.md, siesexit).
 4. An ordinary switch-off (END, Switch off, "power: off"), a power cycle: one more turn-off
    record, the older ones checked (F0); "logs: EXIT ... turn-off seq" in dmesg.log.
+   "fw89 logs assert": a task's assertion is in crash-1.log at once, its dump included.
 5. "fw89 logs crash": a data abort and the panic, "crash: report written to EXIT, seq <n>", and no
    restart (D101, D83: the phone stops, the PMIC switches it off). The run's flash (emu.py --rw)
    holds an unchecked exit record (type 7, Data_Abort!) and the report's kind-0x89 parts, complete
@@ -68,7 +69,7 @@ OK_STATUS = (0xFE, 0xFC, 0xF8, 0xF0, 0xE0, 0xC0, 0x80, 0x00)
 SHORT_MS = 120
 # What FW89 wrote at /data's top before D113 (all of it now under /data/fw89var).
 OLD_PLACES = (r'^\s*(logs|settings|apps|cache|media|telephony|sms|rate|stress|rww\.bin|'
-              r'fw89-test\.cfg|powerd-test\.cfg|powerd-charge(\.old)?\.log|\.offline-charge)/?\s*$')
+              r'fw89-test\.cfg|powerd-test\.cfg|powerd-charge(\.old)?\.log|\.offline-charge|\.restart)/?\s*$')
 
 
 def run(cmd):
@@ -251,6 +252,38 @@ def boot(a, name, flash):
     return emu_ok('wait', name, '--serial', READY, '--timeout', 180)
 
 
+def assertion(phone, failures):
+    """"fw89 logs assert": the report of a task's assertion, its dump included, is in crash-1.log
+    while the log's own lines are still held. The file is removed."""
+    emu_ok('wait', phone.name, '--seconds', 10)  # the start's many lines
+    phone.output('true')
+    start = phone.size()
+    phone.send('fw89 logs assert', r'logs: assert 0')
+    path = '/data/fw89var/logs/crash-1.log'
+    if not re.search(rf'logs: crash report {re.escape(path)}: asserting .*?logs: assert 0',
+                     phone.text(start), re.S):
+        failures.append('no crash report of an assertion in a task before the hold ended')
+        phone.output(f'rm {path}')
+        return
+    # The dump is whole when its last line reaches the top of the stack it names. Read again when
+    # not: the flush that ends output() can overtake cat.
+    for _ in range(3):
+        log = phone.output(f'cat {path}') or ''
+        dump = log.partition('dump:')[2]
+        base = re.search(r'base: 0x([0-9a-f]+)', dump)
+        size = re.search(r'size: (\d+)', dump)
+        lines = re.findall(r'stack_dump: 0x([0-9a-f]+):', dump)
+        whole = bool(base and size and lines) and \
+            int(lines[-1], 16) + 32 > int(base.group(1), 16) + int(size.group(1))
+        if whole:
+            break
+    if 'kind: assertion in a thread' not in log or not whole:
+        failures.append(f'the assertion\'s report has no kind or no whole dump: {log[-600:]}')
+    else:
+        print(f'logs: an assertion in a task: {path} with its dump', flush=True)
+    phone.output(f'rm {path}')
+
+
 def crash(phone, failures):
     """"fw89 logs crash": the report goes to EXIT and the phone stops. Returns its sequence."""
     start = phone.size()
@@ -405,6 +438,8 @@ def check(a, base, name):
             if what not in var:
                 failures.append(f'/data/fw89var has no {what}: {var}')
         print(f'logs: /data/fw89var holds {" ".join(var.split()[1:])}', flush=True)
+
+        assertion(phone, failures)
 
         # An ordinary switch-off and a power cycle: one more turn-off record.
         if not switch_off(a, phone, failures):

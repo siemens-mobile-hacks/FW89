@@ -105,7 +105,9 @@ int display_off(void) {
 int display_backlight_set(unsigned level) {
 	if (level > DISPLAY_BACKLIGHT_LEVELS)
 		return -EINVAL;
-	if (!hal_sgold_light_pwm(backlight_pwm[level]))
+	/* The CX70 stock's 100 %: the dark theme needs it on its panel. */
+	bool full = level == DISPLAY_BACKLIGHT_LEVELS && fw89_board_is(FW89_PHONE_CX70);
+	if (!hal_sgold_light_pwm(full ? HAL_SGOLD_LIGHT_PWM_MAX : backlight_pwm[level]))
 		return -EIO;
 	brightness = level;
 	return 0;

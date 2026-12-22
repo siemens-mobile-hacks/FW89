@@ -25,6 +25,8 @@ static volatile unsigned int count;
 static volatile bool playing;
 static bool running;
 static bool attached;
+static struct sgold_ima_stats stats;
+static uint64_t last_request;
 
 _Static_assert(FW89_AUDIO_ROUTE_SIZE == ROUTE_END - ROUTE_BEGIN, "S66 embedded route size");
 static const uint8_t *const route = FW89_AUDIO_ROUTE;
@@ -122,7 +124,13 @@ static void refill(void) {
 	static const uint16_t silence[96] = {
 	        [1] = 22, [24] = 0xffff, [25] = 20,
 	        [48] = 0xffff, [49] = 20, [72] = 0xffff, [73] = 20};
+	uint64_t now = hal_time_us();
+	if (last_request && now - last_request > stats.longest_us)
+		stats.longest_us = (unsigned int)(now - last_request);
+	last_request = now;
+	stats.requests++;
 	playing = count != 0;
+	stats.empty += !playing;
 	hal_dsp_shared_write(0x22d, playing ? packets[head] : silence, 96);
 	if (playing) {
 		head = (head + 1) % QUEUE_SIZE;
@@ -162,6 +170,8 @@ static int start(void) {
 		idle();
 		return ret < 0 ? ret : -EIO;
 	}
+	stats = (struct sgold_ima_stats){0};
+	last_request = 0;
 	refill();
 	ret = clock_mode(OUTPUT, true);
 	if (ret < 0) {
@@ -206,6 +216,10 @@ int sgold_ima_stop(void) {
 	if (!muted)
 		return -EIO;
 	return timeout ? -ETIMEDOUT : 0;
+}
+
+void sgold_ima_stats(struct sgold_ima_stats *out) {
+	*out = stats;
 }
 
 int sgold_ima_write(const uint16_t packet[96]) {

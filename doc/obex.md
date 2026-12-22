@@ -17,8 +17,9 @@ the emulator (pmb887x-emu) unless it says otherwise.
 ## Transport
 
 The cable's serial port only (USART0, the debug console's port), at 115200 baud from the start; a
-PC tool can ask for a faster speed for its session ([Speed](#speed)). Bluetooth and IrDA are not
-covered: FW89 has neither driver.
+PC tool can ask for a faster speed for its session ([Speed](#speed)). Over Bluetooth the same
+server (lib/obex) runs in services/bluetooth as a File Transfer server with its own rules
+([bluetooth.md](bluetooth.md#pc-services)). IrDA is not covered: FW89 has no driver for it.
 
 ## One port, three users
 
@@ -179,9 +180,9 @@ stock firmware uses its own reserve and reports bytes (EL71 Data 17,573,880).
 | CONNECT | FlexMem target: A0, version 10, max packet EL71 0x200B / S75 0x2010 (S68 as EL71), Connection-Id 0x400 + 0x10000 per session left open, WHO = target. FBS and IRMC-SYNC targets are accepted the same way; no target: A0 without id or WHO. |
 | Before CONNECT | C3 (Forbidden) for SETPATH, GET, PUT |
 | Unknown opcode | D1 |
-| ABORT | A0, the transfer ends; a PUT keeps what was written |
+| ABORT | A0, the transfer ends; a PUT keeps what was written. A PUT with another NAME and no ABORT ends the open one the same way |
 | SETPATH | down, up (flag 0x01), root (empty name), mkdir (flags without 0x02; an existing folder is entered). Missing folder C4; mkdir in the root C4. |
-| GET listing | `x-obex/folder-listing`: 90 + LENGTH + BODY, then A0 with an empty END-OF-BODY |
+| GET listing | `x-obex/folder-listing`: 90 + LENGTH + BODY, then A0 with an empty END-OF-BODY. A listing longer than the server's buffer (64 KiB, about 450 files; 128 KiB over Bluetooth) goes out in parts and has no LENGTH |
 | GET file | A0 + LENGTH + END-OF-BODY when it fits, else 90 packets of 8192 bytes of body. Offset parameter (0x37) starts later. Missing file C4, a folder C3. |
 | GET without headers | A0 |
 | GET of another type | C3 |
@@ -195,6 +196,15 @@ FW89 writes every BODY and END-OF-BODY fragment of a PUT in packet order. LENGTH
 optional. When supplied, it applies to the whole file. An overrun or a final byte count
 that differs from LENGTH returns C0 (Bad Request). A malformed first packet leaves an
 existing file untouched. A mismatch during an upload removes the partial file.
+
+**Replacing a file.** With a LENGTH the new version is written as `FW89BT.TMP` (or
+`FW89BT01.TMP`…) beside the old one, which keeps its content until the final packet; a power cut
+or a failed write leaves it whole. The old version then becomes `FW89BT.BAK.<name>` for the
+moment of the rename. If the power goes just then, the next listing of the folder in a session
+that may write puts it back, or removes it when the new version is there. A PUT that is abandoned
+still leaves the received part under the name. Without a LENGTH the server can't tell whether both
+versions fit, and writes over the old file directly. A `FW89BT.TMP` left by a power cut stays until
+it is deleted.
 
 Errors map: ENOENT, ENOTDIR, ENAMETOOLONG, EINVAL → C4; ENOTEMPTY → CC; EEXIST, EACCES, EPERM,
 EROFS, EISDIR, EBUSY → C3; ENOSPC, EFBIG → E0 (Database full); anything else D0. ENOMEM from
@@ -300,5 +310,5 @@ With a debug or release image on the EL71 or S75, the data cable on a PC, 115200
   the NuttX adapter and a platform call. The host tool's `obex-info` provides that figure for
   comparison.
 - **Hidden and system attributes** of sieffs files aren't reported, so `WD` folders read as `RWD`.
-- **Bluetooth, IrDA, USB**: no drivers.
+- **IrDA**: no driver. **USB** carries no OBEX.
 - **The S68's max packet** is the EL71's until a stock S68 is measured.

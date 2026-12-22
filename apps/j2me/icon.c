@@ -137,8 +137,9 @@ static uint8_t *jar_read(struct jar *z, const char *want, uint32_t max, uint32_t
 				long n = fw89_inflate(out, usize, packed, csize);
 				ok = n == (long)usize;
 				*err = n < 0 ? (int)n : -EBADMSG;
-				free(packed);
 			}
+			if (out != packed)
+				free(packed);
 			if (!ok) {
 				free(out);
 				return NULL;

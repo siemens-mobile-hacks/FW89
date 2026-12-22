@@ -48,6 +48,7 @@
 #define STOP_TIMEOUT     1000 /* audiod's stop at switch-off */
 /* A charger already attached won't generate a new insertion edge after switch-off. */
 #define OFFLINE_REQUEST FW89_VAR "/.offline-charge"
+#define RESTART_MARK    FW89_VAR "/.restart"
 #define SHUTDOWN_UI_MS  1000  /* the UI's shutdown screen, when powerd switches off by itself */
 #define DSP_RETRY_MS    5000u /* screen off: the next try to idle a DSP that is awake */
 #define TEST_CFG        FW89_VAR "/powerd-test.cfg"
@@ -220,10 +221,10 @@ static void publish_battery(bool changed) {
 	P.last_publish = now_ms();
 }
 
-/* With a charger the gauge reads the AMC cycle's L, as the stock's GetAkku(0, 6) (battery.md
-   fact 40); before the first cycle, and without a charger, a reading of its own. */
+/* While a charger powers the phone the gauge reads the AMC cycle's L, as the stock's GetAkku(0, 6)
+   (battery.md fact 40); before the first cycle, and else, a reading of its own. */
 static int gauge_reading(int *raw) {
-	if (P.charger != POWER_CHARGER_NONE) {
+	if (policy_reads_cycle(P.charger, P.chg.state, P.chg.reason)) {
 		pthread_mutex_lock(&A.lock);
 		bool have = A.have;
 		int low = A.amc.last.low;
@@ -1065,7 +1066,8 @@ int powerd_start(void) {
 	struct power_battery_profile prof;
 	struct policy_cfg cfg;
 	uint32_t now = now_ms();
-	bool charger_start = false;
+	bool offline = false;
+	enum power_start reason = power_start_reason();
 
 	/* Both log through hal_log, straight to the UART: before powerd's own lines, which they would
 	   cut while the console still sends them. */
@@ -1082,7 +1084,8 @@ int powerd_start(void) {
 	}
 	powerd_io_start(P.bus);
 #ifdef FW89_DEBUG
-	charger_start = test_cfg();
+	if (test_cfg())
+		reason = POWER_START_CHARGER;
 	if (P.fake_charger)
 		power_charger_fake(P.fake_charger);
 #endif
@@ -1104,9 +1107,12 @@ int powerd_start(void) {
 	if (unlink(OFFLINE_REQUEST) == 0) {
 		if (!charging())
 			power_off();
-		charger_start = true;
+		offline = true;
 	}
-	P.start = charger_start ? POWER_START_CHARGER : power_start_reason();
+	bool restarted = unlink(RESTART_MARK) == 0;
+	P.start = (uint8_t)policy_start_reason(reason, offline, restarted);
+	if (restarted)
+		say("restarted, not started by %s", power_start_name(reason));
 	sample(now);
 	platform_log_dir();
 
@@ -1185,7 +1191,19 @@ static void stack_report(bool restart) {
 }
 #endif
 
-/* Everything but the last step of a switch-off or a restart: the UI told, audio stopped, sync. */
+/* An empty file that the next powerd_start() finds and removes. */
+static int leave_mark(const char *path) {
+	safefile_mkdirs(FW89_VAR);
+	int fd = open(path, O_CREAT | O_WRONLY | O_TRUNC, 0600);
+	if (fd < 0)
+		return -errno;
+	close(fd);
+	return 0;
+}
+
+/* Everything but the last step of a switch-off or a restart: the UI told, audio stopped, sync.
+   Each step has a limit of its own below WDT_TIMEOUT_MS, together they don't: a heartbeat before
+   each, so that only a step that hangs is one for the watchdog. */
 static void wind_down(const char *reason, bool restart) {
 	pthread_mutex_lock(&shutdown_lock); /* never unlocked: one switch-off */
 	struct powerd_shutdown s = {.restart = restart};
@@ -1193,11 +1211,14 @@ static void wind_down(const char *reason, bool restart) {
 	say("%s %s", restart ? "restart" : "shutdown", reason);
 	charge_log("%s %s", restart ? "restart" : "shutdown", reason);
 	publish(POWERD_EVT_SHUTDOWN, &s, sizeof(s));
+	watchdog_beat(P.wdt);
 	bluetooth_shutdown();
+	watchdog_beat(P.wdt);
 #ifdef FW89_TELEPHONY
 	if (!strcmp(reason, "request") && telephony_radio_on())
 		(void)telephony_radio(false);
 #endif
+	watchdog_beat(P.wdt);
 	if (P.bus && strcmp(reason, "request") != 0)
 		usleep(SHUTDOWN_UI_MS * 1000u);
 	if (P.bus) {
@@ -1205,12 +1226,21 @@ static void wind_down(const char *reason, bool restart) {
 		struct bus_msg reply;
 		bus_call(P.bus, BUS_EP_AUDIOD, AUDIOD_REQ_STOP, &stop, sizeof(stop), &reply, STOP_TIMEOUT);
 	}
+	watchdog_beat(P.wdt);
 	say("sync");
 	/* At powerd's priority on purpose: the phone is going off, nothing must hold up the sync. */
 	if (powerd_io_flush(IO_FLUSH_MS) < 0)
 		say("charge log and settings not all written");
+	watchdog_beat(P.wdt);
 	platform_log_flush();
+	if (restart) {
+		int ret = leave_mark(RESTART_MARK);
+		if (ret < 0)
+			say("restart mark failed %d", ret);
+	}
+	watchdog_beat(P.wdt);
 	sync();
+	watchdog_beat(P.wdt);
 #ifdef FW89_DEBUG
 	stack_report(restart);
 #endif
@@ -1220,14 +1250,13 @@ void powerd_shutdown(const char *reason) {
 	wind_down(reason, false);
 	if (!strcmp(reason, "request") && P.mode == POWERD_MODE_NORMAL &&
 	        P.chg.state != POWERD_CHARGE_FAULT && charging()) {
-		safefile_mkdirs(FW89_VAR);
-		int fd = open(OFFLINE_REQUEST, O_CREAT | O_WRONLY | O_TRUNC, 0600);
-		if (fd >= 0) {
-			close(fd);
+		int ret = leave_mark(OFFLINE_REQUEST);
+		if (ret == 0) {
 			sync();
+			watchdog_beat(P.wdt);
 			power_restart();
 		}
-		say("charge-only request failed %d", errno);
+		say("charge-only request failed %d", ret);
 	}
 #ifdef FW89_DEBUG
 	if (strcmp(reason, "request") == 0)

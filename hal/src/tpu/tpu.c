@@ -52,6 +52,10 @@ void hal_tpu_init(uint32_t ticks) {
 	TPU_SRC(0) = MOD_SRC_CLRR | MOD_SRC_SRE;
 }
 
+void hal_tpu_strobe_low(void) {
+	TPU_RFCON1 = TPU_RFCON1_STBSEL_ACTIVE_LOW;
+}
+
 void hal_tpu_start(void) {
 	TPU_PARAM = TPU_PARAM_TINI | TPU_PARAM_FDIS;
 }

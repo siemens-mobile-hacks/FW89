@@ -145,6 +145,48 @@ static bool same_tree(const char *a, const char *b) {
 	return stat(pb, &st) == 0 && S_ISDIR(st.st_mode);
 }
 
+/* A file that arrives in a folder, and one that changes, after the copy passed them. */
+static const char *arrive, *change;
+
+int __real_mkdir(const char *path, mode_t mode);
+int __wrap_mkdir(const char *path, mode_t mode) {
+	if (arrive && strstr(path, "Пусто")) {
+		write_file(arrive, 10, 5);
+		write_file(change, 5000, 8);
+		struct timespec later[2] = {{.tv_sec = 4000000000}, {.tv_sec = 4000000000}};
+		CHECK(utimensat(AT_FDCWD, change, later, 0) == 0);
+		arrive = NULL;
+	}
+	return __real_mkdir(path, mode);
+}
+
+/* The host lists a folder in no fixed order: the files the hook touches come first. */
+static int by_name(const struct dirent **a, const struct dirent **b) {
+	return strcmp((*a)->d_name, (*b)->d_name);
+}
+static struct dirent **sorted;
+static int nsorted, isorted;
+DIR *__real_opendir(const char *path);
+DIR *__wrap_opendir(const char *path) {
+	DIR *d = __real_opendir(path);
+	while (isorted < nsorted)
+		free(sorted[isorted++]);
+	free(sorted);
+	sorted = NULL;
+	nsorted = d ? scandir(path, &sorted, NULL, by_name) : 0;
+	isorted = 0;
+	return d;
+}
+struct dirent *__wrap_readdir(DIR *d) {
+	static struct dirent e;
+	(void)d;
+	if (isorted >= nsorted)
+		return NULL;
+	memcpy(&e, sorted[isorted], sorted[isorted]->d_reclen);
+	free(sorted[isorted++]);
+	return &e;
+}
+
 static int run(int kind, const char *src, const char *dst, struct fop_progress *last) {
 	struct fop_scan scan;
 	int err = fop_scan(src, &scan);
@@ -305,6 +347,20 @@ static void test_move_across(void) {
 	cancel_removal(other);
 	CHECK(same_tree(at("src"), other));
 	CHECK(fop_remove_tree(other) == 0);
+
+	/* What came or changed after its folder was copied stays at the source. */
+	CHECK(run(FOP_COPY, at("src"), at("late"), &p) == 0);
+	static char came[FOP_PATH_MAX], changed[FOP_PATH_MAX];
+	snprintf(came, sizeof(came), "%s", at("late/new.txt"));
+	snprintf(changed, sizeof(changed), "%s", at("late/a.bin"));
+	change = changed;
+	arrive = came;
+	CHECK(run(FOP_MOVE, at("late"), other, &p) == -ENOTEMPTY);
+	CHECK(!arrive && same_tree(at("src"), other));
+	CHECK(exists(came) && exists(changed) && !exists(at("late/Кино")));
+	CHECK(!exists(at("late/宇多田.txt")));
+	CHECK(fop_remove_tree(other) == 0);
+	CHECK(fop_remove_tree(at("late")) == 0);
 }
 
 /* A cancelled copy leaves nothing behind, whenever the cancel comes. */
@@ -335,6 +391,30 @@ static void test_cancel(void) {
 	}
 	CHECK(cancelled > 0);
 	CHECK(fop_remove_tree(at("big")) == 0);
+}
+
+/* An app that closes lets go of its copy at once; the thread still removes what it wrote. */
+static void test_drop(void) {
+	struct fop_scan scan;
+	int err;
+	write_file(at("drop.bin"), 3 << 20, 4);
+	CHECK(fop_scan(at("drop.bin"), &scan) == 0);
+	pthread_mutex_lock(&gate); /* the thread's clean-up waits here (__wrap_unlink) */
+	fop *op = fop_start(FOP_COPY, at("drop.bin"), at("drop-copy.bin"), &scan, 0, &err);
+	CHECK(op);
+	if (op) {
+		struct fop_progress p;
+		do {
+			fop_get(op, &p);
+		} while (!p.done);
+		fop_drop(op);
+	}
+	pthread_mutex_unlock(&gate);
+	for (int i = 0; i < 5000 && exists(at("drop-copy.bin")); i++)
+		usleep(1000);
+	CHECK(!exists(at("drop-copy.bin")));
+	usleep(20 * 1000); /* the thread frees op after its unlink */
+	CHECK(fop_remove_tree(at("drop.bin")) == 0);
 }
 
 /* A copy that fails half way (an unreadable file) removes what it wrote. */
@@ -421,6 +501,7 @@ int main(int argc, char **argv) {
 	test_collisions();
 	cancel_removal(NULL);
 	test_cancel();
+	test_drop();
 	test_failure_cleanup();
 	test_depth();
 	CHECK(fop_remove_tree(at("src")) == 0);

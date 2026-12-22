@@ -271,6 +271,10 @@ const char *dec_backend_name(const struct dec *d) {
 	return d->b->name;
 }
 
+int dec_set_mono(struct dec *d, unsigned out_rate) {
+	return d->b->mono ? d->b->mono(d->state, out_rate) : DEC_ERR_UNSUPPORTED;
+}
+
 void dec_set_urgent(struct dec *d, bool low) {
 	if (d->b->urgent)
 		d->b->urgent(d->state, low);

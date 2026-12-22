@@ -1,0 +1,67 @@
+/* SPDX-License-Identifier: MIT */
+/* More of the SDK for the apps with editors, dialogs and files of their own (Notes, Calendar). */
+#pragma once
+
+#include "sdk_stand_in.h"
+
+#include <unistd.h>
+
+#include "sdk_port.h"
+
+static const char *work; /* stands for FW89_DIR_APPS */
+
+const char *sdk_port_apps_dir(void) {
+	return work;
+}
+
+static bool (*editor_done)(fw89_screen *s, const char *text, const char **why);
+static char editor_text[2048];
+static void (*dialog_done)(fw89_screen *s, bool left);
+static const char *dialog_title;
+
+static void nothing(fw89_screen *s) {
+	(void)s;
+}
+
+static const struct fw89_screen_def editor_def = {.id = "editor", .build = nothing};
+
+fw89_screen *fw89_editor_push(fw89_app *app, const struct fw89_editor_def *def, void *ctx) {
+	editor_done = def->done;
+	snprintf(editor_text, sizeof(editor_text), "%s", def->text ? def->text : "");
+	return fw89_screen_push(app, &editor_def, ctx);
+}
+
+fw89_screen *fw89_prose_push(fw89_app *app, const struct fw89_editor_def *def, void *ctx) {
+	return fw89_editor_push(app, def, ctx);
+}
+
+void fw89_dialog_show(fw89_screen *s, const struct fw89_dialog *d) {
+	(void)s;
+	dialog_title = d->title;
+	dialog_done = d->done;
+}
+
+/* Saves text in the editor in front, which closes as the UI's would. */
+static inline bool editor_save(const char *text) {
+	const char *why = NULL;
+	if (!editor_done(the_app.top, text, &why))
+		return false;
+	fw89_screen_pop(the_app.top);
+	fw89_screen_rebuild(the_app.top);
+	return true;
+}
+
+static inline void write_all(const char *path, const void *data, size_t len) {
+	FILE *f = fopen(path, "wb");
+	CHECK(f && fwrite(data, 1, len, f) == len);
+	if (f)
+		fclose(f);
+}
+
+static inline size_t read_all(const char *path, void *data, size_t cap) {
+	FILE *f = fopen(path, "rb");
+	size_t n = f ? fread(data, 1, cap, f) : 0;
+	if (f)
+		fclose(f);
+	return n;
+}

@@ -14,24 +14,25 @@ firmware build. The API is `include/audiod/decoder.h`.
 - **Ranks:** `DEC_RANK_DSP` (200) beats `DEC_RANK_ARM` (100). `dec_open()` probes the file, then
   tries eligible backends from the highest rank down. MP3, AAC and M4A
   use ARM automatically because intermediate DSP transfers cost ARM time.
-  SGOLD2 firmware registers Helix first at ARM rank (`helix-mp3`,
+  Firmware, SGOLD2 and SGOLD, registers Helix first at ARM rank (`helix-mp3`,
   `helix-aac` and `helix-m4a`). PacketVideo remains available for
-  MPEG-2.5 MP3, unsupported AAC variants and named comparisons. The SGOLD and host builds
-  continue to use PacketVideo. Named DSP decoders remain available for comparisons.
+  MPEG-2.5 MP3, unsupported AAC variants and named comparisons. The host builds use PacketVideo. Named DSP decoders remain available for comparisons.
   A backend that returns
   `DEC_ERR_FORMAT`, `DEC_ERR_UNSUPPORTED` or `DEC_ERR_CORRUPT` hands the stream to the next one;
   `DEC_ERR_IO` and `DEC_ERR_NOMEM` end the attempt. So the DSP's AMR-NB decoder (mask ROM, D22)
   registers at DSP rank and opencore-amr stays the fallback; AMR-WB has only opencore.
   `test/host/audio/regtest.c` checks this with fake DSP backends.
 - **Registration** is not thread-safe: audiod registers at start-up (`dec_register_arm()`, then
-  the DSP manager's backends) before opening anything. At most 16 backends.
+  the DSP manager's backends) before opening anything. At most 20 backends (`DEC_MAX_BACKENDS`).
 - **Probing** (`dec_probe`) is `tags_read()` (T5.3's code, [mediad.md](mediad.md)): format,
   stream info, and `audio_start`/`audio_end` (the stream without leading and trailing tags). The
   file name's extension only decides when the content doesn't (`.mp3`, `.aac`, `.m4a/.m4b/.mp4`,
   `.flac`, `.ogg/.oga`, `.wav`, `.amr`, `.awb`).
 - **Readers** (`struct dec_reader`: read, seek, size) over a file descriptor or a buffer. Every
   backend reads through a small buffer of its own (`struct dec_in`, 4-8 KiB), never more than it
-  needs: seeking in a 100 MB file reads only the frames it has to.
+  needs: seeking in a 100 MB file reads only the frames it has to. A failed read
+  ends the decoding with `DEC_ERR_IO`, never as the end of the stream does, also where the error
+  passes through dr_flac or Tremor, which take it for the end; the next `dec_seek()` reads again.
 - **Output:** interleaved signed 16-bit PCM in native byte order, mono or stereo, at the
   stream's own rate: what the DSP PCM path takes ([hw/dsp-audio-el71.md](hw/dsp-audio-el71.md)).
   Resampling to 32/44.1/48 kHz is T5.2's (D22). More than two channels is refused.
@@ -63,6 +64,9 @@ entries and `wave`), `stts`, `stsc`, `stsz`, `stco` or `co64`, `mdhd`, `mvhd`, a
 `elst` entry. The tables are never loaded: a 192-byte window of each is read as it is walked, so a
 two-hour file costs no more RAM than a song. The edit list is applied like FFmpeg (priming cut,
 length from the edit). `moov` before or after `mdat` both work.
+An edit that starts more than 16 access units in (a file cut without encoding it again) is found
+through the sample tables as a seek is: only the pre-roll before it is decoded, so opening such a
+file takes no longer than another. An edit that starts past the media refuses the file.
 
 **ADIF** is the container of the phones' own `.aac` files ([hw/dsp-aac-el71.md](hw/dsp-aac-el71.md)
 fact 1): an `ADIF` header with a program config element, then raw data blocks with no framing.
@@ -102,7 +106,8 @@ before. A seek past the end lands at the end (at most one frame is left to play)
 `test/host/audio/` (ctest `audio.decoders`, in `scripts/check.sh` tier "host"): the registry,
 the readers and every decoder built with AddressSanitizer and UBSan, driven by `pcmdec` (decode,
 play/seek scripts, JSON out, heap peak via `--wrap=malloc`), `decfuzz` (seven kinds of damage,
-decode plus random seeks, leak check) and `regtest`. `test_decoders.py` generates the fixtures
+decode plus random seeks, leak check; also the Helix and DSP backends on the C models of the DSP,
+to PCM and as direct output), `decioerr` (a card that fails and comes back) and `regtest`. `test_decoders.py` generates the fixtures
 with `test/fixtures/audio/gen.sh` into `build/host/audio-work/` (about 15 s, 16 MB, regenerated
 when gen.sh changes) and compares:
 
@@ -219,9 +224,8 @@ Reading the tables:
 
 The firmware build (doc/development.md, "Compiler flags and layers") compiles the codecs as ARM
 at `-O2 -fwrapv` and the registry and backends as FW89 code (`-Werror`, layer `services`).
-Nothing calls the decoders yet, so release images leave them out (`--gc-sections`); debug images
-keep them through `-Wl,--undefined=dec_register_arm`. Sizes on 2026-12-06 (EL71; S75 is within
-100 bytes):
+audiod's player registers them (`dec_register_arm()`), so every image that runs audiod carries them.
+Sizes when they were added, before audiod called them (2026-12-06, EL71; S75 is within 100 bytes):
 
 | Image | without decoders | with decoders | difference |
 |---|---:|---:|---:|

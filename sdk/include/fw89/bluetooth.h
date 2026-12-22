@@ -100,7 +100,9 @@ int fw89_bluetooth_transfer(unsigned id, bool cancel);
 #define FW89_BT_PROFILES 9
 #define FW89_BT_PUSH 10
 
-#define FW89_STRUCT_V_BLUETOOTH_DETAILS 1
+/* 2 (0.66): seconds is get_percent while the file server is connected, 0 there before. */
+#define FW89_STRUCT_MIN_BLUETOOTH_DETAILS 1
+#define FW89_STRUCT_V_BLUETOOTH_DETAILS 2
 struct fw89_bluetooth_details {
 	unsigned session, mode;
 	union {

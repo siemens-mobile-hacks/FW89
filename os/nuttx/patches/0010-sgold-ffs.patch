@@ -7,9 +7,11 @@ fs/sieffs: the SGOLD layout (layout=sgold), the S66's stock FFS volumes.
 
 Why: SGOLD builds mount the stock's three FFS volumes (the S66's). The mount option
 selects the sieffs driver's SGOLD layout and builds its sieffs_sgold.c; without
-CONFIG_PMB887X_SGOLD_FULL the volumes mount read only, and with it a writable mount fails with
--EROFS unless the driver found the volume intact and formatted, so the bus is enabled for
-writes only after every required volume passed. This patches FW89's own files of 0005.
+CONFIG_PMB887X_SGOLD_FULL the volumes mount read only. With it the driver's writable mount
+repairs what one interrupted operation left (third_party/sieffs/doc/sgold.md), and
+fw89_sgold_storage.c takes its writes for the one volume being mounted. A volume it leaves read
+only, damaged beyond that or with a repair the flash refused, fails the mount with -EROFS; other
+writes start only after every required volume passed. This patches FW89's own files of 0005.
 
 diff --git a/fs/sieffs/CMakeLists.txt b/fs/sieffs/CMakeLists.txt
 index 65ef690..bf98a6d 100644
@@ -51,8 +53,8 @@ index 3b3e084..719891f 100644
            else if (!strcmp(token + 7, "sgold2"))
 @@ -1208,2 +1217,9 @@ static int sieffs_vfs_bind(FAR struct inode *driver, FAR const void *data,
               fs->vol.readonly ? "found (read only)" : "mended");
-+      /* A fullflash SGOLD boot enables the bus only after all three requested writable mounts
-+       * pass the driver's integrity checks; one never formatted holds nothing (D125). */
++      /* A fullflash SGOLD boot needs all its writable mounts whole, as the driver found or
++       * repaired them; one never formatted holds nothing (D125). */
 +      if (fs->cfg.sgold_write && !fs->cfg.readonly &&
 +          fs->vol.readonly && sieffs_formatted(&fs->vol))
 +        {

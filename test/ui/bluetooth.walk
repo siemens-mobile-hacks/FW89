@@ -65,10 +65,20 @@ key center
 expect settings/bluetooth
 wait 1200
 shot network
-wait 1200
-expect settings/bt-device+toast
+key down
+key down
+key down
+key center                   # My device, while the pairing goes on
+expect settings/bt-device
+key end
+expect home
+key center
+key hash
+expect settings/bt-device    # and the page goes on updating after it was left
+wait 2000
+expect settings/bt-device+toast   # the paired device's page instead of it
 key center                   # Connect with the saved network mode
-wait 2400
+wait 3000
 shot connected
 key down
 key down

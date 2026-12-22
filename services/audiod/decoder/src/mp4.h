@@ -26,6 +26,7 @@ struct mp4_table {
 	uint8_t esize;  /* bytes per entry */
 	uint32_t first; /* index of buf[0] */
 	uint32_t count; /* entries in buf */
+	bool error;     /* the last read failed */
 	uint8_t buf[192];
 };
 
@@ -64,11 +65,10 @@ struct mp4_cursor {
 /* Moves the cursor to a sample. false on a table error or past the end. */
 bool mp4_seek_sample(
         const struct dec_reader *rd, struct mp4_track *t, struct mp4_cursor *c, uint32_t sample);
+/* Whether the last read of a table failed, not the table: what a false below means then. */
+bool mp4_read_failed(const struct mp4_track *t);
 /* The current sample's offset and size; advances. false at the end or on an error. */
 bool mp4_next(const struct dec_reader *rd, struct mp4_track *t, struct mp4_cursor *c, uint64_t *off,
         uint32_t *size);
-/* The sample that contains media time `when`, and that sample's start time. */
-bool mp4_sample_at(const struct dec_reader *rd, struct mp4_track *t, uint64_t when,
-        uint32_t *sample, uint64_t *start);
 
 #endif

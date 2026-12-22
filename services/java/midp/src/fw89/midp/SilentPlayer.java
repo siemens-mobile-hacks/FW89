@@ -14,14 +14,15 @@ import javax.microedition.media.control.VolumeControl;
 
 /*
  * The Player of the content types FW89 doesn't play for Java (doc/java-siemens-api.md): it goes
- * through the states as MMAPI says and plays nothing; started, it reaches its end at once (unless
- * it loops for ever) and tells its listeners on the event loop's thread. MidiPlayer plays through
- * the hooks below.
+ * through the states as MMAPI says and plays nothing; started, it reaches its end after the data's
+ * length, or a second when that isn't known (unless it loops for ever), and tells its listeners
+ * on the event loop's thread. MidiPlayer plays through the hooks below.
  */
 public class SilentPlayer implements Player, VolumeControl, ToneControl, StopTimeControl, Runnable {
 	private long stopTime = RESET;
 	private final String type;
 	private int state = UNREALIZED;
+	private Runnable silentEnd; /* waits for the end of a start that plays nothing */
 	protected int loops = 1;
 	private int level = 100;
 	private boolean muted;
@@ -125,10 +126,29 @@ public class SilentPlayer implements Player, VolumeControl, ToneControl, StopTim
 		post(PlayerListener.STARTED, new Long(soundTime() * 1000));
 		if (state != STARTED || stopAt(soundTime()))
 			return;
+		silentEnd = null;
 		if (!startSound() && loops != -1) {
-			state = PREFETCHED;
-			post(PlayerListener.END_OF_MEDIA, new Long(soundTime() * 1000));
+			silentEnd = new Runnable() {
+				public void run() {
+					if (silentEnd == this)
+						soundEnded(PlayerListener.END_OF_MEDIA, soundTime(), false);
+				}
+			};
+			after(silentEnd, soundDuration(), loops);
 		}
+	}
+
+	private static final int SILENT_MS = 1000;
+
+	/* Runs end on the event loop once a silent sound of ms (negative: unknown) has played loops
+	   times. Games that repeat their music from the listener would keep the CPU busy with an
+	   end that comes at once. */
+	public static void after(Runnable end, long ms, int loops) {
+		Display d = Display.instance();
+		if (d != null)
+			d.schedule(end, System.currentTimeMillis() + (ms > 0 ? ms * loops : SILENT_MS));
+		else
+			end.run();
 	}
 
 	public synchronized long getStopTime() {

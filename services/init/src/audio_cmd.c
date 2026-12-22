@@ -13,7 +13,9 @@
 #include <string.h>
 #include <unistd.h>
 
+#ifndef FW89_SGOLD_FULL
 #include <bluetooth/audio.h>
+#endif
 #include <platform/accessory.h>
 
 #include "audiod/audiod.h"
@@ -37,6 +39,14 @@ static const char *state_name(unsigned int s) {
 	return s == AUDIOD_PLAYING ? "playing" : s == AUDIOD_PAUSED ? "paused" : "stopped";
 }
 
+static unsigned bluetooth_rate(void) {
+#ifdef FW89_SGOLD_FULL
+	return 0;
+#else
+	return bt_audio_rate();
+#endif
+}
+
 static int print_status(struct bus *b) {
 	struct audiod_status st;
 	int err = audiod_client_call(b, AUDIOD_REQ_STATUS, NULL, 0, &st, TIMEOUT_MS);
@@ -47,7 +57,7 @@ static int print_status(struct bus *b) {
 	       "out_rate=%lu output=%s volume=%u eq=%s next=%u underruns=%lu direct=%u\n",
 	        state_name(st.state), (unsigned long)st.position_ms, (unsigned long)st.duration_ms,
 	        (unsigned long)st.track, st.format, (unsigned long)st.sample_rate, st.channels,
-	        (unsigned long)st.out_rate, bt_audio_rate() ? "bluetooth" :
+	        (unsigned long)st.out_rate, bluetooth_rate() ? "bluetooth" :
 	        st.output == AUDIOD_OUT_HEADSET ? "headset" : "speaker",
 	        st.volume, audiod_eq_name(st.eq), st.has_next, (unsigned long)st.underruns,
 	        (st.flags & AUDIOD_FLAG_DIRECT) != 0);
@@ -90,6 +100,7 @@ int audio_cmd(int argc, char *argv[]) {
 		err = print_status(b);
 	} else if (!strcmp(sub, "stats")) {
 		err = print_stats(argc > 2 && !strcmp(argv[2], "reset"));
+#ifndef FW89_SGOLD_FULL
 	} else if (!strcmp(sub, "lines")) {
 		uint32_t l = accessory_lines();
 
@@ -97,6 +108,7 @@ int audio_cmd(int argc, char *argv[]) {
 		        !!(l & ACCESSORY_TX), !!(l & ACCESSORY_CTS), !!(l & ACCESSORY_RTS),
 		        !!(l & ACCESSORY_DCD), (int)accessory_detect());
 		return 0;
+#endif
 	} else if ((!strcmp(sub, "play") || !strcmp(sub, "open") || !strcmp(sub, "next")) && argc > 2) {
 		uint32_t start = argc > 3 ? (uint32_t)strtoul(argv[3], NULL, 10) : 0;
 

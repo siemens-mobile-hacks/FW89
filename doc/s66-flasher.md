@@ -104,8 +104,11 @@ start, so choose another one in Settings during the 104 MHz start.
 
 ## Return to stock
 
-If the three original disks are still intact, the two files in
-`private/undo-os-only` reverse only the firmware installation. Test the
+If the three original disks are still intact, the files in
+`private/undo-os-only` reverse the firmware installation. Write all of them:
+the last one, `apps_From_0100`, puts back the part of the stock OS that
+FW89's installed packages replace. Kits made before 2026-12-22 lack it. Make
+new buffers from the same backup before using their undo. Test the
 result on a private copy first. Recover newer files before any rollback.
 
 **After starting a format, even if interrupted, OS-only undo is unsafe.**

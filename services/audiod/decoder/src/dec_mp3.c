@@ -34,6 +34,7 @@ struct mp3 {
 	bool helix;
 	struct mp3_dsp *dsp;
 	bool direct;
+	unsigned mono_rate; /* mono for an output of this rate (mp3_mono()), or 0 */
 #endif
 	void *mem;
 	tPVMP3DecoderExternal ext;
@@ -145,6 +146,16 @@ static bool parse_vbr_header(struct mp3 *s, const struct tags_mpeg_frame *f) {
 	return false;
 }
 
+#ifdef FW89_HELIX
+/* One synthesis for both channels, of the subbands (rate / 64 Hz each) the output carries. */
+static void helix_limit(struct mp3 *s) {
+	if (!s->mono_rate)
+		return;
+	MP3SetDownmix(s->mem, 1);
+	MP3SetMaxBands(s->mem, (int)((32u * s->mono_rate + s->rate - 1) / s->rate));
+}
+#endif
+
 static int mp3_open(void *state, const struct dec_reader *rd, const struct dec_probe *p) {
 	struct mp3 *s = state;
 	struct tags_mpeg_frame f;
@@ -251,6 +262,14 @@ static long next_frame(struct mp3 *s) {
 	bool ok;
 #ifdef FW89_HELIX
 	if (s->helix) {
+		/* Opened while the track before still had the fast memory (a gapless queue). */
+		if (!s->dsp && !helix_is_fast(s->mem) && helix_fast_free()) {
+			void *moved = MP3CopyDecoder(s->mem);
+			if (moved) {
+				MP3FreeDecoder(s->mem);
+				s->mem = moved;
+			}
+		}
 		unsigned char *data = s->frame_buf;
 		int left = (int)f.frame_len;
 		if (s->dsp) {
@@ -383,7 +402,7 @@ static long mp3_seek(void *state, uint32_t ms) {
 		at_off = din_tell(&s->in);
 	}
 	exact = scan_to(s, at_frame, at_off, from);
-	if (!exact) {
+	if (!exact && !s->in.error) {
 		uint64_t off;
 		if (s->cbr) {
 			uint64_t bytes = s->end - s->first;
@@ -403,17 +422,20 @@ static long mp3_seek(void *state, uint32_t ms) {
 		if (off > 2)
 			off -= 2; /* frame starts move by a byte with padding */
 		din_seek(&s->in, off);
-		if (!sync(s, &f, false, MP3_SYNC_SEARCH))
+		if (!sync(s, &f, false, MP3_SYNC_SEARCH) && !s->in.error)
 			din_seek(&s->in, s->end);
 		s->frame = from;
 	}
+	if (s->in.error)
+		return DEC_ERR_IO;
 #ifdef FW89_HELIX
 	if (s->helix) {
-		void *reset = MP3InitDecoder();
-		if (!reset)
-			return DEC_ERR_NOMEM;
+		/* Freed first: the fast memory takes one decoder. Helix refuses a NULL one. */
 		MP3FreeDecoder(s->mem);
-		s->mem = reset;
+		s->mem = MP3InitDecoder();
+		if (!s->mem)
+			return DEC_ERR_NOMEM;
+		helix_limit(s);
 		if (s->dsp)
 			mp3_dsp_attach(s->dsp, s->mem);
 	} else
@@ -444,6 +466,15 @@ static int helix_open(void *state, const struct dec_reader *rd, const struct dec
 	return mp3_open(state, rd, p);
 }
 
+static int mp3_mono(void *state, unsigned out_rate) {
+	struct mp3 *s = state;
+
+	s->mono_rate = out_rate;
+	s->ch = s->pcm.ch = 1;
+	helix_limit(s);
+	return DEC_OK;
+}
+
 const struct dec_backend dec_helix_mp3 = {
         .name = "helix-mp3",
         .rank = DEC_RANK_ARM,
@@ -454,6 +485,7 @@ const struct dec_backend dec_helix_mp3 = {
         .decode = mp3_decode,
         .seek = mp3_seek,
         .close = mp3_close,
+        .mono = mp3_mono,
 };
 #endif
 

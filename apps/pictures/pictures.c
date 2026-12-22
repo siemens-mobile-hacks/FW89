@@ -85,6 +85,21 @@ enum job_kind {
 	JOB_SHARP,    /* a sharper copy of the picture shown, or of its part rect */
 };
 
+/* The file as it was when its decode started: another one under its name differs. */
+struct stamp {
+	off_t size;
+	time_t mtime;
+};
+
+static struct stamp stamp_of(const char *path) {
+	struct stat st;
+	return stat(path, &st) == 0 ? (struct stamp){st.st_size, st.st_mtime} : (struct stamp){-1, 0};
+}
+
+static bool same_file(struct stamp a, struct stamp b) {
+	return a.size == b.size && a.mtime == b.mtime;
+}
+
 /* Shared by the screen and the thread; the last of the two to let go frees it. */
 struct job {
 	atomic_int refs;
@@ -92,6 +107,7 @@ struct job {
 	pthread_mutex_t lock;
 	pthread_cond_t cond;
 	char path[PATH_MAX_LEN];
+	struct stamp stamp;
 	uint32_t max_w, max_h;
 	struct rect rect; /* JOB_SHARP: the part, in the picture's pixels */
 	bool crop;
@@ -220,6 +236,8 @@ static struct job *job_start(enum job_kind kind, const char *path, uint32_t max_
 	if (!j)
 		return NULL;
 	snprintf(j->path, sizeof(j->path), "%s", path);
+	if (kind != JOB_SHARP)
+		j->stamp = stamp_of(path);
 	j->kind = kind;
 	j->max_w = max_w;
 	j->max_h = max_h;
@@ -337,6 +355,7 @@ struct copy {
 /* Another picture's fitted copy, kept. */
 struct cached {
 	char path[PATH_MAX_LEN];
+	struct stamp stamp;
 	struct copy c;
 	struct fw89_picture_info info;
 	uint32_t took, peak, used;
@@ -360,6 +379,7 @@ struct viewer {
 	struct lister *lister;
 	char path[PATH_MAX_LEN];
 	/* The picture. */
+	struct stamp stamp; /* the file fit is from */
 	struct job *job, *sharp, *prefetch;
 	bool shown_progress, fit_temp, cached, retried; /* fit_temp: the thumbnail, for now */
 	unsigned progress_pct;
@@ -697,8 +717,18 @@ static struct cached *cache_find(struct viewer *v, const char *path) {
 	return NULL;
 }
 
+/* The kept copy of the file now at path; one of a file it replaced is dropped. */
+static struct cached *cache_fresh(struct viewer *v, const char *path) {
+	struct cached *e = cache_find(v, path);
+	if (e && !same_file(e->stamp, stamp_of(path))) {
+		cache_drop(e);
+		e = NULL;
+	}
+	return e;
+}
+
 /* Keeps c (taking it over), dropping the least recently used copies to make room. */
-static void cache_put(struct viewer *v, const char *path, struct copy *c,
+static void cache_put(struct viewer *v, const char *path, struct stamp stamp, struct copy *c,
         const struct fw89_picture_info *info, uint32_t took, uint32_t peak) {
 	uint32_t bytes = c->w * c->h * 2;
 	struct cached *e = cache_find(v, path);
@@ -720,6 +750,7 @@ static void cache_put(struct viewer *v, const char *path, struct copy *c,
 		}
 		if (empty && cache_bytes(v) + bytes <= CACHE_BYTES) {
 			snprintf(empty->path, sizeof(empty->path), "%s", path);
+			empty->stamp = stamp;
 			empty->c = *c;
 			empty->info = *info;
 			empty->took = took;
@@ -848,7 +879,9 @@ static void cancelled(fw89_screen *s) {
 
 static void start_open(struct viewer *v) {
 	v->job = job_go(job_start(JOB_OPEN, v->path, fit_box(v), fit_box(v)));
-	if (!v->job)
+	if (v->job)
+		v->stamp = v->job->stamp;
+	else
 		v->err = -ENOMEM;
 	watch(v);
 }
@@ -1047,7 +1080,7 @@ static void poll_prefetch(struct viewer *v) {
 		c.px = job_take(j);
 		pthread_mutex_unlock(&j->lock);
 		if (c.px)
-			cache_put(v, j->path, &c, &info, took, peak);
+			cache_put(v, j->path, j->stamp, &c, &info, took, peak);
 	}
 	job_stop(j);
 	v->prefetch = NULL;
@@ -1070,7 +1103,7 @@ static void prefetch(struct viewer *v) {
 		v->tried |= bit;
 		char path[PATH_MAX_LEN];
 		path_at(v, at, path, sizeof(path));
-		if (!path[0] || cache_find(v, path))
+		if (!path[0] || cache_fresh(v, path))
 			continue;
 		v->prefetch = job_go(job_start(JOB_PREFETCH, path, fit_box(v), fit_box(v)));
 		watch(v);
@@ -1101,7 +1134,7 @@ static void leave_current(struct viewer *v) {
 	job_stop(v->sharp);
 	v->job = v->sharp = NULL;
 	if (v->fit.px && !v->fit_temp && !v->err && !animated(v) && v->path[0])
-		cache_put(v, v->path, &v->fit, &v->info, v->took, v->mem_peak);
+		cache_put(v, v->path, v->stamp, &v->fit, &v->info, v->took, v->mem_peak);
 	free_copies(v);
 	if (v->shown_progress)
 		fw89_progress_close(v->s);
@@ -1114,7 +1147,7 @@ static void open_current(struct viewer *v) {
 		path_at(v, v->at, path, sizeof(path));
 	/* Taken out before the picture left is kept, which could drop it. */
 	struct cached e = {0};
-	struct cached *in = path[0] ? cache_find(v, path) : NULL;
+	struct cached *in = path[0] ? cache_fresh(v, path) : NULL;
 	if (in) {
 		e = *in;
 		memset(in, 0, sizeof(*in));
@@ -1136,17 +1169,20 @@ static void open_current(struct viewer *v) {
 	struct job *p = v->prefetch;
 	if (e.c.px) {
 		v->fit = e.c;
+		v->stamp = e.stamp;
 		v->info = e.info;
 		v->have_info = true;
 		v->took = e.took;
 		v->mem_peak = e.peak;
 		v->cached = true;
-	} else if (!v->err && p && !strcmp(p->path, v->path)) {
+	} else if (!v->err && p && !strcmp(p->path, v->path) &&
+	           same_file(p->stamp, stamp_of(v->path))) {
 		/* The neighbour being decoded is this picture: it is the open job now. */
 		pthread_mutex_lock(&p->lock);
 		p->kind = JOB_OPEN;
 		pthread_mutex_unlock(&p->lock);
 		v->job = p;
+		v->stamp = p->stamp;
 		v->prefetch = NULL;
 		watch(v);
 	} else if (!v->err) {

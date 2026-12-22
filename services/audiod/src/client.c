@@ -6,57 +6,75 @@
 
 #ifdef FW89_AUDIOD_FEEDS
 #include <pthread.h>
-#include "feed_request.h"
+#include "client_claim.h"
 
 /* A bus timeout discards the reply but leaves the request queued. Send a
- * one-use id so a late receiver cannot dereference a released writer. */
-struct pending_feed {
-	struct pending_feed *next;
-	struct audiod_feed *feed;
+ * one-use id so a late receiver cannot dereference a released feed or capture. */
+struct pending {
+	struct pending *next;
+	uint16_t type;
+	void *object; /* NULL once claimed */
 	uint64_t id;
 };
 
 static pthread_mutex_t pending_lock = PTHREAD_MUTEX_INITIALIZER;
-static struct pending_feed *pending;
+static struct pending *pending;
 static uint64_t serial;
 
-struct audiod_feed *audiod_claim_feed(uint64_t id) {
-	struct audiod_feed *feed = NULL;
+static void *claim(uint16_t type, uint64_t id) {
+	void *object = NULL;
 	pthread_mutex_lock(&pending_lock);
-	for (struct pending_feed *p = pending; p; p = p->next) {
-		if (p->id == id && p->feed) {
-			feed = p->feed;
-			audiod_feed_ref(feed);
-			p->feed = NULL;
+	for (struct pending *p = pending; p; p = p->next) {
+		if (p->id == id && p->type == type && p->object) {
+			object = p->object;
+			if (type == AUDIOD_REQ_FEED)
+				audiod_feed_ref(object);
+			else
+				audiod_capture_ref(object);
+			p->object = NULL;
 			break;
 		}
 	}
 	pthread_mutex_unlock(&pending_lock);
-	return feed;
+	return object;
 }
 
-static int call_feed(struct bus *b, const struct audiod_msg *m, size_t len,
+struct audiod_feed *audiod_claim_feed(uint64_t id) {
+	return claim(AUDIOD_REQ_FEED, id);
+}
+
+struct audiod_capture *audiod_claim_capture(uint64_t id) {
+	return claim(AUDIOD_REQ_CAPTURE, id);
+}
+
+static int call_object(struct bus *b, uint16_t type, const struct audiod_msg *m, size_t len,
         struct bus_msg *reply, int timeout_ms) {
-	struct audiod_feed *feed = (struct audiod_feed *)(uintptr_t)m->u.feed.feed;
-	if (!feed)
-		return -EINVAL;
 	struct audiod_msg wire = {0};
 	memcpy(&wire, m, len);
+	uint64_t *field = type == AUDIOD_REQ_FEED ? &wire.u.feed.feed : &wire.u.capture.capture;
+	void *object = (void *)(uintptr_t)*field;
+	if (!object)
+		return -EINVAL;
 	pthread_mutex_lock(&pending_lock);
-	struct pending_feed entry = {.next = pending, .feed = feed, .id = ++serial};
+	struct pending entry = {.next = pending, .type = type, .object = object, .id = ++serial};
 	pending = &entry;
-	wire.u.feed.feed = entry.id;
+	*field = entry.id;
 	pthread_mutex_unlock(&pending_lock);
 
-	int n = bus_call(b, BUS_EP_AUDIOD, AUDIOD_REQ_FEED, &wire, len, reply, timeout_ms);
+	int n = bus_call(b, BUS_EP_AUDIOD, type, &wire, len, reply, timeout_ms);
 	pthread_mutex_lock(&pending_lock);
-	struct pending_feed **link = &pending;
+	struct pending **link = &pending;
 	while (*link != &entry)
 		link = &(*link)->next;
 	*link = entry.next;
 	pthread_mutex_unlock(&pending_lock);
-	if (n < 0)
-		audiod_feed_abort(feed);
+	/* The service may have claimed it before the timeout: ending it stops the sound. */
+	if (n < 0) {
+		if (type == AUDIOD_REQ_FEED)
+			audiod_feed_abort(object);
+		else
+			audiod_capture_end(object, n);
+	}
 	return n;
 }
 #endif
@@ -66,8 +84,9 @@ int audiod_client_call(struct bus *b, uint16_t type, const struct audiod_msg *m,
 	struct bus_msg reply;
 	int n;
 #ifdef FW89_AUDIOD_FEEDS
-	if (type == AUDIOD_REQ_FEED && m && len == sizeof(m->u.feed))
-		n = call_feed(b, m, len, &reply, timeout_ms);
+	if (m && ((type == AUDIOD_REQ_FEED && len == sizeof(m->u.feed)) ||
+	                 (type == AUDIOD_REQ_CAPTURE && len == sizeof(m->u.capture))))
+		n = call_object(b, type, m, len, &reply, timeout_ms);
 	else
 #endif
 		n = bus_call(b, BUS_EP_AUDIOD, type, m, m ? len : 0, &reply, timeout_ms);

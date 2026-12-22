@@ -7,6 +7,7 @@
 
 #include <board.h>
 #include <hal/boot.h>
+#include <hal/sgold.h>
 #include <platform/imei.h>
 
 #include "../power/eelite.h"
@@ -45,7 +46,7 @@ static bool region(const char *name, const uint8_t **p, uint32_t *size) {
 			return true;
 		}
 	}
-	if (fw89_board_is(FW89_PHONE_S66) || fw89_board_is(FW89_PHONE_S65)) {
+	if (hal_sgold_s66_like()) {
 		bool lite = name[2] == 'L';
 		*p = (const uint8_t *)(uintptr_t)(FW89_FLASH_BASE + (lite ? 0xFE0000u : 0x220000u));
 		*size = lite ? 0x20000u : 0x40000u;

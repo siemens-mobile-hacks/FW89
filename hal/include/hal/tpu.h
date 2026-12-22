@@ -78,6 +78,9 @@ struct hal_tpu_event {
  * RAMs cleared (facts 1-3, 7, 9). The counter is stopped until hal_tpu_start().
  */
 void hal_tpu_init(uint32_t ticks);
+/* After hal_tpu_init(): the RF chip's strobe active low (the PMB6270 on the CX70; the EL71's
+ * HD155153NP takes it active high, the default). */
+void hal_tpu_strobe_low(void);
 /* PARAM = TINI|FDIS: the counter runs (fact 2). Until then a published window is held. */
 void hal_tpu_start(void);
 /* PARAM = 0 and the frame interrupt off: nothing runs. */

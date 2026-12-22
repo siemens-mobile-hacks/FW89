@@ -9,6 +9,9 @@
 #include <siegsm/sms.h>
 #include "sms_dat.h"
 
+/* TS 23.040 9.2.3.9, Short Message Type 0: acknowledge and discard. */
+#define PID_TYPE_0 0x40
+
 _Static_assert(sizeof(struct sms_dat) == 17802, "SMS.dat layout");
 
 bool sms_dat_empty(const uint8_t *slot) {
@@ -58,12 +61,15 @@ static uint8_t swapped(unsigned value) {
 
 static int address(const uint8_t *src, struct telephony_sms *out) {
 	unsigned digits = src[0], ton = (src[1] >> 4) & 7;
-	if (!digits || digits > 20)
+	if (digits > 20)
 		return -EINVAL;
+	out->number[0] = 0;
+	if (!digits)
+		return 0; /* the network withheld it */
 	if (ton == 5) {
 		/* Alphanumeric TP addresses count useful semi-octets. */
 		int rc = siegsm_sms_decode(0, digits * 4 / 7, src + 2, (digits + 1) / 2, out->text);
-		if (rc || !*out->text || strlen(out->text) >= sizeof(out->number))
+		if (rc || strlen(out->text) >= sizeof(out->number))
 			return -EINVAL;
 		strcpy(out->number, out->text);
 		return 0;
@@ -73,9 +79,9 @@ static int address(const uint8_t *src, struct telephony_sms *out) {
 		*p++ = '+';
 	for (unsigned i = 0; i < digits; i++) {
 		unsigned d = (src[2 + i / 2] >> (4 * (i % 2))) & 15;
-		if (d > 9)
+		if (d == 15)
 			return -EINVAL;
-		*p++ = (char)('0' + d);
+		*p++ = "0123456789*#abc"[d];
 	}
 	*p = 0;
 	return 0;
@@ -86,8 +92,9 @@ static int body(const uint8_t *p, unsigned available, unsigned udl, uint8_t dcs,
 	/* Without a class indication the low two DCS bits are reserved. */
 	if (dcs < 16)
 		dcs &= 0xfc;
-	bool ucs = dcs == 8 || (dcs & 0xfc) == 0x18 || (dcs & 0xf0) == 0xe0;
-	unsigned bytes = ucs ? udl : (udl * 7 + 7) / 8;
+	enum siegsm_sms_coding coding = siegsm_sms_coding(dcs);
+	bool octets = coding != SIEGSM_SMS_GSM7;
+	unsigned bytes = octets ? udl : (udl * 7 + 7) / 8;
 	if (bytes > 140 || bytes > available)
 		return -EINVAL;
 	uint8_t shifted[140];
@@ -101,27 +108,26 @@ static int body(const uint8_t *p, unsigned available, unsigned udl, uint8_t dcs,
 			unsigned type = p[j], len = p[j + 1];
 			j += 2;
 			if (type == 0 || type == 8) {
-				if (parts->total || len != (type ? 4u : 3u))
+				if (len != (type ? 4u : 3u))
 					return -EINVAL;
-				parts->wide = type == 8;
-				parts->dcs = dcs;
-				parts->ref = type ? (p[j] << 8) | p[j + 1] : p[j];
-				parts->total = p[j + len - 2];
-				parts->part = p[j + len - 1];
-				if (!parts->part || parts->part > parts->total)
-					return -EINVAL;
-			} else if (type == 4 || type == 5 || type == 0x24 || type == 0x25) {
-				return -ENOTSUP; /* application data or national language shift */
+				/* TS 23.040 9.2.3.24: the last one counts, one with an
+				 * impossible number is ignored. Application data and
+				 * national language tables show as they decode. */
+				unsigned total = p[j + len - 2], part = p[j + len - 1];
+				if (part && part <= total)
+					*parts = (struct sms_parts){.wide = type == 8, .dcs = dcs,
+					        .ref = type ? (p[j] << 8) | p[j + 1] : p[j],
+					        .total = total, .part = part};
 			}
 			j += len;
 		}
-		unsigned skip = ucs ? header : (header * 8 + 6) / 7;
+		unsigned skip = octets ? header : (header * 8 + 6) / 7;
 		if (skip > udl)
 			return -EINVAL;
 		udl -= skip;
 		p += header;
 		bytes -= header;
-		if (!ucs && skip * 7 > header * 8) {
+		if (!octets && skip * 7 > header * 8) {
 			unsigned shift = skip * 7 - header * 8;
 			for (unsigned i = 0; i < bytes; i++) {
 				unsigned next = i + 1 < bytes ? p[i + 1] : 0;
@@ -130,7 +136,37 @@ static int body(const uint8_t *p, unsigned available, unsigned udl, uint8_t dcs,
 			p = shifted;
 		}
 	}
+	if (coding == SIEGSM_SMS_UCS2 && udl >= 2) {
+		if ((p[0] & 0xfc) == 0xdc)
+			parts->low = p[0] << 8 | p[1];
+		if ((p[udl - 2] & 0xfc) == 0xd8)
+			parts->high = p[udl - 2] << 8 | p[udl - 1];
+	}
 	return siegsm_sms_decode(dcs, udl, p, bytes, out->text);
+}
+
+/* A sender may cut a surrogate pair at a part's end. Each half decoded to
+ * U+FFFD by itself, three bytes. Replace both by the character. */
+bool sms_dat_append(char text[], struct sms_parts *last, const char *more,
+        const struct sms_parts *parts) {
+	size_t len = strlen(text), n = strlen(more);
+	char pair[5] = "";
+	if (last->high && parts->low && len >= 3 && n >= 3) {
+		uint32_t c = 0x10000 + ((last->high & 0x3ffu) << 10 | (parts->low & 0x3ffu));
+		pair[0] = (char)(0xf0 | c >> 18);
+		pair[1] = (char)(0x80 | (c >> 12 & 63));
+		pair[2] = (char)(0x80 | (c >> 6 & 63));
+		pair[3] = (char)(0x80 | (c & 63));
+		len -= 3;
+		more += 3;
+		n -= 3;
+	}
+	if (len + strlen(pair) + n >= SIEGSM_SMS_TEXT)
+		return false;
+	strcpy(text + len, pair);
+	strcat(text, more);
+	*last = *parts;
+	return true;
 }
 
 /* TS 23.040 9.2.2.3. TP-MR can wrap or be reused after reboot.
@@ -215,7 +251,8 @@ int sms_dat_decode(const uint8_t *slot, struct telephony_sms *out, struct sms_pa
 }
 
 /* SMS-DELIVER on the wire has no slot padding. Validate the actual TPDU
- * extent before decoding, including the header septets counted in TP-UDL. */
+ * extent before decoding, including the header septets counted in TP-UDL.
+ * Refuse only what is malformed: the service centre takes that as final. */
 int sms_dat_deliver(uint8_t *slot, const uint8_t *sca, size_t sca_len, const uint8_t *tpdu,
         size_t len, struct telephony_sms *msg, struct sms_parts *parts) {
 	if (!sca || !sca_len || sca_len > 12 || !tpdu || len < 3 ||
@@ -234,16 +271,15 @@ int sms_dat_deliver(uint8_t *slot, const uint8_t *sca, size_t sca_len, const uin
 		memcpy(slot + 4 + sca_len, tpdu, len);
 		return 0;
 	}
-	if (!tpdu[1] || tpdu[1] > 20)
+	if (tpdu[1] > 20)
 		return -EINVAL;
 	size_t pid = 3 + (tpdu[1] + 1) / 2;
 	if (len < pid + 10)
 		return -EINVAL;
-	if ((tpdu[0] & 3) != 0 || tpdu[pid] != 0)
+	if ((tpdu[0] & 3) != 0)
 		return -ENOTSUP;
-	uint8_t dcs = tpdu[pid + 1], udl = tpdu[pid + 9];
-	bool ucs = (dcs & 0xfc) == 8 || (dcs & 0xfc) == 0x18 || (dcs & 0xf0) == 0xe0;
-	size_t bytes = ucs ? udl : (udl * 7 + 7) / 8;
+	uint8_t udl = tpdu[pid + 9];
+	size_t bytes = siegsm_sms_coding(tpdu[pid + 1]) == SIEGSM_SMS_GSM7 ? (udl * 7 + 7) / 8 : udl;
 	if (bytes > 140 || bytes != len - pid - 10)
 		return -EINVAL;
 	sms_dat_clear(slot);
@@ -252,7 +288,7 @@ int sms_dat_deliver(uint8_t *slot, const uint8_t *sca, size_t sca_len, const uin
 	memcpy(slot + 4, sca, sca_len);
 	memcpy(slot + 4 + sca_len, tpdu, len);
 	int rc = sms_dat_decode(slot, msg, parts);
-	return !rc && !msg->text[0] ? -EINVAL : rc;
+	return !rc && tpdu[pid] == PID_TYPE_0 ? SMS_DAT_DROP : rc;
 }
 
 int sms_dat_encode(uint8_t *slot, const struct telephony_sms *msg) {

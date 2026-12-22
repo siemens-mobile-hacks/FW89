@@ -324,7 +324,6 @@ void sgold_charge_status(struct powerd_battery *b) {
 	b->charger = (uint8_t)S.charger;
 	b->charge = S.chg.state;
 	b->charge_reason = S.chg.reason;
-	/* Owner decision S3: an inhibited supply charges nothing and shows it (policy_sample). */
-	b->charging = S.charger != POWER_CHARGER_NONE && S.chg.state != POWERD_CHARGE_FAULT &&
-	              S.chg.state != POWERD_CHARGE_INHIBITED;
+	/* Owner decision S3: a supply that charges nothing shows it (policy_sample). */
+	b->charging = S.charger != POWER_CHARGER_NONE && charge_supplies(S.chg.state, S.chg.reason);
 }

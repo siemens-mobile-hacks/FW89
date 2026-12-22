@@ -102,13 +102,19 @@ public abstract class Canvas extends Displayable {
 	}
 
 	public final void serviceRepaints() {
-		Display.serviceRepaintsStatic();
+		Display.serviceRepaints(this);
 	}
+
+	private boolean fullScreen;
 
 	public void setFullScreenMode(boolean mode) {
 		/* The canvas has the same size in both modes (D74): nothing changes but the MIDlet is
-		   told. */
-		sizeChanged(getWidth(), getHeight());
+		   told, by the event loop before the next paint. */
+		if (mode == fullScreen)
+			return;
+		fullScreen = mode;
+		resized = true;
+		fw89.midp.Native.wake();
 	}
 
 	public boolean isDoubleBuffered() {

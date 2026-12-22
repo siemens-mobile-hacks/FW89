@@ -49,3 +49,23 @@ target_include_directories(test_status_wake PRIVATE "${FW89_ROOT}/services/telep
 target_compile_options(test_status_wake PRIVATE -Wall -Wextra -Werror -UNDEBUG)
 target_link_options(test_status_wake PRIVATE -Wl,--wrap=read)
 add_test(NAME telephony.status_wake COMMAND test_status_wake)
+
+add_executable(test_telephony_config test_config.c "${FW89_ROOT}/services/telephony/src/config.c"
+	"${FW89_ROOT}/lib/safefile/src/safefile.c")
+target_include_directories(test_telephony_config PRIVATE "${FW89_ROOT}/services/telephony/src"
+	"${FW89_ROOT}/lib/safefile/include")
+target_compile_options(test_telephony_config PRIVATE -g -Wall -Wextra -Wpedantic -Werror
+	-fsanitize=address,undefined -fno-sanitize-recover=all)
+target_link_options(test_telephony_config PRIVATE -fsanitize=address,undefined)
+add_test(NAME telephony.config COMMAND test_telephony_config)
+
+add_executable(test_telephony_status test_status.c)
+target_include_directories(test_telephony_status PRIVATE "${FW89_ROOT}/services/telephony/include"
+	"${FW89_ROOT}/services/telephony/src" "${FW89_ROOT}/lib/bus/include"
+	"${FW89_ROOT}/platform/include" "${SIEGSM}/include")
+target_compile_definitions(test_telephony_status PRIVATE _POSIX_C_SOURCE=200809L)
+target_compile_options(test_telephony_status PRIVATE -g -Wall -Wextra -Werror -UNDEBUG
+	-fsanitize=address,undefined -fno-sanitize-recover=all)
+target_link_options(test_telephony_status PRIVATE -fsanitize=address,undefined)
+target_link_libraries(test_telephony_status PRIVATE pthread)
+add_test(NAME telephony.status COMMAND test_telephony_status)

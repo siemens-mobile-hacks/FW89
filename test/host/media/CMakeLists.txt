@@ -44,7 +44,8 @@ endforeach()
 # Power cuts at every step of mediad's file updates (../lib/cut.h).
 target_sources(test_mediad PRIVATE ../lib/cut.c)
 target_include_directories(test_mediad PRIVATE ../lib)
-target_link_options(test_mediad PRIVATE ${FW89_CUT_WRAP})
+target_link_options(test_mediad PRIVATE ${FW89_CUT_WRAP}
+	-Wl,--wrap=stat,--wrap=md_alloc,--wrap=md_calloc,--wrap=md_realloc)
 
 set(FW89_MEDIA_ENV
 	"TAGDUMP=$<TARGET_FILE:tagdump>"
