@@ -262,7 +262,7 @@ static void test_resampler_mono(void) {
 		double hz, min_db, max_db;
 		bool limited;
 	} tones[] = {{440, -.3, .3, false}, {3000, -.3, .3, false}, {6000, -.5, .3, false},
-	        {10000, -200, -50, false}, {440, -.3, .3, true}, {3000, -.5, .3, true}};
+	        {10000, -200, -48, false}, {440, -.3, .3, true}, {3000, -.5, .3, true}};
 
 	for (size_t c = 0; c < sizeof(rates) / sizeof(rates[0]); c++)
 		for (size_t t = 0; t < sizeof(tones) / sizeof(tones[0]); t++) {

@@ -503,7 +503,7 @@ and its cache plugin (16 KiB I, 8 KiB D) over 10 s of a 128 kbit/s MP3:
 
 SpeexDSP interpolates between filter phases for 441:160, four products a tap. The mono resampler
 has a table with every phase: 16 taps when the decoder has already dropped what 16 kHz can't
-carry, else 80 at 44.1 kHz (-0.5 dB at 7 kHz, below -57 dB from 9 kHz). The new chain's output
+carry, else 80 at 44.1 kHz (-0.5 dB at 7 kHz, below -57 dB from 9 kHz; from 48 kHz -50 dB at 10 kHz). The new chain's output
 correlates 0.998 with the old one's. On the CX70 it still crackled: the decoder overloaded
 for 2 to 5 s after each start. Helix's MP3 state (24 KB) therefore moved to the internal SRAM
 (src/helix.c); not yet heard on hardware. The log line at each stop counts empty buffers.

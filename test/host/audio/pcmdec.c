@@ -339,6 +339,7 @@ int main(int argc, char **argv) {
 			info.channels = 1;
 		else if (mono_rate) {
 			fprintf(stderr, "pcmdec: %s has no mono output\n", dec_backend_name(d));
+			dec_close(d);
 			return 1;
 		}
 #if defined(PCMDEC_MP3_MODEL) || defined(PCMDEC_AAC_MODEL)
