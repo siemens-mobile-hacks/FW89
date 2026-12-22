@@ -88,6 +88,18 @@ def check_ram_clock(log, trace):
     # Later BUSCON4 writes are the NOR driver lifting write protection for one store.
     bus = [(a, v, pc) for i, (a, v, pc) in enumerate(writes[start:], start)
            if (a in addresses or a.startswith('F45000A')) and (a != 'F00000E0' or i == start)]
+    # SDRMREF0's 0A00 are status bits, written back as they were read. The card's probes set
+    # CGU_CON2 again to what it is, as often as the run is long.
+    def settled(seq):
+        out, last = [], {}
+        for addr, val in seq:
+            if addr == 'F0000040':
+                val = f'{int(val, 16) & ~0xA00:08X}'
+            if addr != 'F45000AC' or last.get(addr) != val:
+                out.append((addr, val))
+            last[addr] = val
+        return out
+
     expected = [('F00000E0', '80520637'), ('F0000120', 'FFFFFFFF'),
                 ('F00000A0', 'A0000011'), ('F0000080', 'A0000010'),
                 ('F0000040', '00001A06'), ('F0000040', '00000A06'),
@@ -105,7 +117,8 @@ def check_ram_clock(log, trace):
     settings = [('F45000AC', value) for value in ('2100F122', '2100F322', '2100F122', '2100E122')]
     enter = [('F45000A4', '22000812'), ('F45000A0', '00030505'), ('F45000A8', '00420002')]
     leave = [('F45000A8', '00220002'), ('F45000A0', '00030101'), ('F45000A4', '22000012')]
-    require([(a, v) for a, v, _ in bus] == expected + clk32 + enter + leave + settings and
+    require(settled((a, v) for a, v, _ in bus) ==
+            settled(expected + clk32 + enter + leave + settings) and
             all(0x80000 <= int(pc, 16) < 0x98000 for _, _, pc in bus[:len(expected)]),
             f'unexpected S66 clock path: {bus}')
 
