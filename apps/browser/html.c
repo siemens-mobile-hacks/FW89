@@ -311,7 +311,7 @@ static size_t attribute(const char *p, size_t len, size_t i, struct attr *a) {
 	a->name_len = 0;
 	a->value = NULL;
 	a->value_len = 0;
-	while (i < len && is_name_char(p[i]))
+	while (i < len && !is_space(p[i]) && !strchr("=>/", p[i]))
 		i++;
 	a->name_len = (size_t)(p + i - a->name);
 	if (i < len && p[i] == '=') {
@@ -392,9 +392,10 @@ static size_t tag(struct out *o, const char *p, size_t len, size_t i, const stru
 		i = next;
 		if (!a.value)
 			continue;
-		if (iequal(a.name, a.name_len, "href"))
+		/* The first of two counts. */
+		if (!href.value && iequal(a.name, a.name_len, "href"))
 			href = a;
-		else if (iequal(a.name, a.name_len, "alt"))
+		else if (!alt.value && iequal(a.name, a.name_len, "alt"))
 			alt = a;
 	}
 	if (i < len)

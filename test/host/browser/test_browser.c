@@ -250,6 +250,16 @@ static void test_html(void) {
 		free(t);
 	}
 	{
+		/* Only href is the link and only alt the text, wherever other names end like them. */
+		const char *d = "<a href='/good' data-href='/bad' href='/second'>x</a>"
+		                "<a data-href='/no'>y</a><img alt=Pic data-alt=No x:alt=No>";
+		t = html_to_text(d, strlen(d), &base, &links, NULL, NULL);
+		CHECK(links.count == 1);
+		CHECK_STR(links.link[0].url, "http://h/good");
+		CHECK(strstr(t, "[Pic]") && !strstr(t, "No"));
+		free(t);
+	}
+	{
 		/* A link list alone, no text before it. */
 		const char *d = "<a href='/l'>x</a>";
 

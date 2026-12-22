@@ -365,7 +365,9 @@ static void parse_headers(struct fetch_result *res, char *buf, size_t header_len
 					if (ifind(value, "chunked"))
 						res->chunked = true;
 				} else if (iequals(line, name_n, "location")) {
-					copy(res->location, sizeof(res->location), value);
+					value[strcspn(value, "#")] = '\0';
+					res->location_long = strlen(value) > URL_MAX;
+					copy(res->location, sizeof(res->location), res->location_long ? "" : value);
 				} else if (iequals(line, name_n, "content-type")) {
 					copy(res->content_type, sizeof(res->content_type), value);
 				}

@@ -145,6 +145,9 @@ static const char *error_text(char *buf, size_t len, const struct fetch_result *
 			case -ENOMEM:
 				snprintf(buf, len, "%s", fw89_tr("browser.no_memory"));
 				break;
+			case -ENAMETOOLONG:
+				snprintf(buf, len, "%s", fw89_tr("browser.too_long"));
+				break;
 			default:
 				snprintf(buf, len, "%s (%d)", fw89_tr("browser.failed"), r->err);
 				break;
@@ -208,12 +211,23 @@ static void finish(struct browser *b) {
 		fail(b, &r, true);
 		return;
 	}
-	if (r.status >= 300 && r.status < 400 && r.location[0] && b->redirects < REDIRECTS_MAX &&
-	    url_join(&next, &b->loading, r.location) == 0) {
-		free(r.body);
-		b->redirects++;
-		start_fetch(b, &next);
-		return;
+	if (r.status >= 300 && r.status < 400 && (r.location[0] || r.location_long) &&
+	    b->redirects < REDIRECTS_MAX) {
+		err = r.location_long ? -ENAMETOOLONG : url_join(&next, &b->loading, r.location);
+		if (!err) {
+			free(r.body);
+			b->redirects++;
+			start_fetch(b, &next);
+			return;
+		}
+		if (err == -ENAMETOOLONG) {
+			free(r.body);
+			r.body = NULL;
+			r.err = err;
+			r.reason[0] = '\0';
+			fail(b, &r, true);
+			return;
+		}
 	}
 	/* A page: HTML to text, anything else as it came. */
 	free(b->text);
