@@ -4769,7 +4769,7 @@ which ran at 115200 only. Stock facts: [hw/usart-speed.md](hw/usart-speed.md); F
   460800. The acknowledgement repeats the request, which is the form node-sie-serial checks.
 - **Back to 115200** whenever the stock goes back to autobauding: on the `+++` escape, on
   `AT^SQWE=0` from mode 2, on a cable change (`^SQWE: 2` as on the stock; the SGOLD2 images poll
-  the accessory lines every 0.5 s while away from 115200), on a restart, on `AT+IPR=0`, and on
+  the accessory lines every 0.5 s during data sessions or while away from 115200), on a restart, on `AT+IPR=0`, and on
   `at^sbfb=0`. Also, where the stock has no way back: **when input makes no sense within 3 s**.
   This applies right after the switch and again whenever input comes after a quiet spell. A
   quiet port keeps its speed, so an idle session isn't cut. "Sense" is an AT line, a printable
@@ -6096,13 +6096,34 @@ host resets until physical detach.
 *2026-12-20. The owner asks for automatic detection, every disk visible,
 exclusive write access in normal use and a specific reason for any read-only disk.*
 
-On USB power, start the [PMB8876 device controller](hw/usb.md). Wait for the
+On USB power, check for a serial adapter on the S75 before starting the
+[PMB8876 device controller](hw/usb.md). Leave a powered UART adapter
+in serial mode for this insertion. Once USB takes the connector, wake
+the OBEX reader to end any previous serial session. Wait for the
 host to select a configuration before taking storage away from the phone.
 Announce one removable logical unit per internal sieffs mount (data, cache,
 config where present) and one for the card slot on phones with a slot.
 An empty slot reports no medium. Each disk returns to the phone on eject,
 or on disconnect if the host did not eject it.
 
+- Follow the BSP CDC ACM example for clock selection, controller reset
+  and bulk endpoints. Keep mass storage descriptors. On S75, follow the
+  [stock connector order](hw/usb.md#s75-connector-order). Initialize
+  SUPPLY_ENABLE_1 and SUPPLY_ENABLE_2 together at boot before the SIM
+  service starts. Only touch the USB bits in SUPPLY_ENABLE_2 on cable
+  changes so an active SIM keeps its supply. Release the
+  console pins for the full disconnect interval, isolate the serial
+  switch, enable the PHY and prepare endpoint zero before the pull-up.
+  Restore the pins on detach. Leave the accessory ID pins as inputs.
+  Set the 104 MHz PLL at boot. On S75 keep phase 4 at 96 MHz and divide
+  by two for USB, as in both [stock backups](hw/usb.md#two-stock-backups-of-the-affected-s75).
+  Keep USBHS1 asserted while waiting for a host. Other models switch phase 4
+  to 48 MHz under the card lock for the session. This limits card transfers
+  to 12 MHz and requires adjusting CLKOUT2 to preserve the camera's clock.
+- Keep the PLL running through enumeration and disk access. The USB worker
+  vetoes SCCU sleep (D86) for the session. USB IRQ 25 wakes the worker for
+  endpoint zero and bus events. Handle SET_ADDRESS in thread context since
+  the BSP waits up to 50 ms for the status stage.
 - Unmount a card for direct sector reads and writes. Leave it visible with
   write protection if unmount still fails after retrying busy files for half
   a second or the pager is executing from it (D89).

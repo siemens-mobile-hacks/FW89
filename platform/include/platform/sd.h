@@ -113,6 +113,9 @@ bool sd_alive(void);
 void sd_release(void);
 
 void sd_get_info(struct sd_info *info);
+
+/* SGOLD2: switch phase 4 between card commands, even on a phone without a slot. */
+void sd_usb_clock(bool on);
 /* "sdsc", "sdhc", "mmc" or "mmchc" (sector mode). */
 const char *sd_type_name(const struct sd_info *info);
 void sd_get_stats(struct sd_stats *stats);

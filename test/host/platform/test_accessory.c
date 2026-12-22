@@ -56,7 +56,15 @@ int main(void) {
 	check("010T", true, ACCESSORY_OTHER, "desktop charger");
 	check_uart("0111", true, ACCESSORY_NONE, false, "none");
 	check_uart("1000", true, ACCESSORY_OTHER, true, "data cable");
+	if (accessory_usb_candidate()) {
+		fprintf(stderr, "S75 UART cable would be switched to USB on VBUS\n");
+		failures++;
+	}
 	check_uart("0000", true, ACCESSORY_OTHER, true, "USB cable");
+	if (!accessory_usb_candidate()) {
+		fprintf(stderr, "S75 native USB cable rejected\n");
+		failures++;
+	}
 	check_uart("1111", true, ACCESSORY_OTHER, true, "boot box");
 	check_uart("010T", true, ACCESSORY_OTHER, false, "desktop charger");
 	/* With TX low the headsets read as the charger and the USB cable. */
@@ -77,6 +85,10 @@ int main(void) {
 	check_uart("0011", true, ACCESSORY_NONE, false, "none");
 	check_uart("1000", true, ACCESSORY_OTHER, true, "data cable");
 	check_uart("T000", true, ACCESSORY_OTHER, true, "USB cable");
+	if (!accessory_usb_candidate()) {
+		fprintf(stderr, "EL71 RX must not gate USB on the handshake pins\n");
+		failures++;
+	}
 	check_uart("1011", true, ACCESSORY_OTHER, true, "boot box");
 	check_uart("000T", true, ACCESSORY_OTHER, false, "TTY");
 	check_uart("1110", true, ACCESSORY_OTHER, false, "ATC device");

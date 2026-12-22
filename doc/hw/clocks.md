@@ -86,6 +86,9 @@ Values are identical on both phones.
 14. STM_CLC = 0x001A1A14 (STM 1 MHz).
 
 **For FW89**, steps 1–7 and 9–10 are the minimum to reach 104 MHz.
+- Step 2 uses the [USB example's PLL](usb.md) on SGOLD2. NDIV 7 and MDIV 1
+  give 26 MHz × 8 / 2 = 104 MHz. Setting them here avoids changing the
+  active CPU and memory clock source during cable insertion.
 - Step 8: keep CLK48M as the USB driver needs it.
 - Step 11: the stock disables the DMA clock here. FW89 uses DMA for the display, so it leaves the
   clock on (CGU_CON3 bit 28 clear).
@@ -95,10 +98,10 @@ Values are identical on both phones.
 **FW89 at 208 MHz (D65), `hal_boot_clock_208()`:** after the EBU sequence, on both phones: SDRAM
 self-refresh entry, CGU_CON2.EBU_CLKSEL = PLL, SCU_EBUCLC2 bit 0 and wait for bit 4 (the bsp's
 handshake), self-refresh exit, CGU_OSC |= PHASE2 power-up and bypass-off, CGU_CON1.AHB_CLKSEL =
-PHASE2. End state: CGU_OSC = 0x00030505, CON1 = 0x00420002, CON2 = 0x00002020; CPU = AHB =
+PHASE2. After the switch CGU_OSC = 0x01070505, CON1 = 0x00420002, CON2 = 0x00002020, CPU = AHB =
 208 MHz, EBU 104 MHz, fSYS = FPI1 = AHB_PER = 52 MHz.
 
-**FW89 (T1.3), `hal/src/boot/clock.c`:** steps 1–7, 9, 10 and 12 with the values above, from SRAM,
+**FW89 (T1.3), `hal/src/boot/clock.c`:** steps 1–7, 9, 10 and 12 with the PLL change above, from SRAM,
 followed directly by the EBU sequence ([ebu-sdram.md](ebu-sdram.md)). Without step 8, CLK48M stays
 on its handover source (the oscillator, CGU_CON2 = 0x00002070 at the end); without step 11 the DMA
 clock stays on (CGU_CON3 = 0x00000302). STM_CLC (step 14) is written earlier, before the PMIC

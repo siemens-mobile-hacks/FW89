@@ -47,7 +47,7 @@ int hal_pmic_read(uint8_t reg, uint8_t *value);
 int hal_pmic_write(uint8_t reg, uint8_t value);
 /* reg = (reg & ~mask) | (bits & mask), read and written under the lock. */
 int hal_pmic_update(uint8_t reg, uint8_t mask, uint8_t bits);
-/* Retain USBHS1 across backlight sequences, restore it on release. */
+/* Keep VREGUSB on and control the external D+ pull-up. Check the readback. */
 int hal_pmic_usb(bool attach);
 /* Writes {register, value} pairs in order, without another user's access in between. */
 int hal_pmic_write_seq(const uint8_t (*regs)[2], size_t n);
@@ -83,9 +83,11 @@ int hal_pmic_inhibit_sim(void);
  * doesn't write it (the EL71's other types).
  */
 int hal_pmic_supply_control_init(uint8_t *before);
+/* S75 only, once at boot before SIM, audio and cable detection (doc/hw/usb.md). */
+int hal_pmic_usb_boot(void);
 /*
- * The rest of the stock S68's and S75's boot image near the supplies, which FW89 otherwise
- * leaves at power-on values: SUPPLY_ENABLE_2 (0x07) = 0x09, 0x0D = 0x00, POWER (0x0E) = 0x10
+ * The stock S68's and S75's boot image near the supplies:
+ * SUPPLY_ENABLE_2 (0x07) = 0x09, 0x0D = 0x00, POWER (0x0E) = 0x10
  * (doc/hw/sim.md fact 20). Only for the owner's SIM test (`fw89 sim pmic-stock`); before gets
  * the three values read first. -ENOTSUP on the EL71, whose stock never writes 0x0D or 0x0E.
  */

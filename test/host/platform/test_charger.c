@@ -58,6 +58,19 @@ int hal_i2c_write_reg(uint8_t addr, uint8_t reg, uint8_t value) {
 	return 0;
 }
 
+int hal_i2c_write(uint8_t addr, const uint8_t *data, size_t n) {
+	(void)addr;
+	i2c_ops++;
+	if (i2c_fail)
+		return -EIO;
+	for (size_t i = 1; i < n; i++) {
+		uint8_t reg = (uint8_t)(data[0] + i - 1);
+		regs[reg] = data[i];
+		writes[reg]++;
+	}
+	return 0;
+}
+
 void hal_mutex_init(hal_mutex_t *m) {
 	memset(m, 0, sizeof(*m));
 }

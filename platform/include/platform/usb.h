@@ -8,6 +8,8 @@
 bool usb_start(unsigned units);
 void usb_stop(void);
 bool usb_configured(void);
+/* Wait for a control interrupt or the next bulk/cable poll. */
+void usb_wait(void);
 int usb_command(void *data, unsigned capacity);
 bool usb_send(const void *data, unsigned size);
 bool usb_receive(void *data, unsigned size);

@@ -36,7 +36,7 @@
 #define AT_PREFIX_MS 100
 /* The stock switches about 44 ms after its answer to AT+IPR has left (doc/hw/usart-speed.md). */
 #define SWITCH_DELAY_MS 40
-/* At a speed other than the start one, how often the cable is looked for. */
+/* Check for cable loss during OBEX and at negotiated UART speeds. */
 #define CABLE_POLL_MS 500
 /* The debug command thread measured 7.8 KiB at its peak serving OBEX (test/emu/obex_test.py). */
 #define THREAD_STACK 16384
@@ -73,7 +73,8 @@ static struct {
 	char model[8];
 	struct obex_server server;
 	struct obex_link link;
-	int ready, held_cr, muted, prefix;
+	atomic_bool ready, serial_detached;
+	int held_cr, muted, prefix;
 	uint32_t last_at_ms, at_count;
 	char line[OBEX_LINE_MAX + 1];
 	uint8_t buf[256]; /* read from the port, from off to len not yet given to the link */
@@ -242,7 +243,7 @@ static void pick_speeds(void) {
 	}
 }
 
-/* Away from the start speed: two readings in a row without a cable end the session (D128). The
+/* Two readings in a row without a cable end the session (D128). The
    SGOLD images read no accessory lines yet (sgold-parity.md P12); there the link's own rule, input
    that makes no sense at the speed, is the way back. */
 static int check_cable(uint32_t now) {
@@ -250,7 +251,7 @@ static int check_cable(uint32_t now) {
 	(void)now;
 	return -1;
 #else
-	if (g.link.speed == g.link.cfg.baud) {
+	if (g.link.speed == g.link.cfg.baud && g.link.mode == OBEX_LINK_AT) {
 		g.cable_gone = 0;
 		return -1;
 	}
@@ -378,6 +379,12 @@ static int serve(int timeout_ms) {
 		uint32_t now = now_ms();
 		int wait, ret;
 
+		if (atomic_exchange(&g.serial_detached, false)) {
+			g.off = g.len = 0;
+			g.cable_gone = 0;
+			obex_link_unplugged(&g.link);
+			set_mute(0);
+		}
 		while (g.off < g.len) {
 			const char *line;
 			/* Muted before the link echoes and answers: a log line written between them
@@ -444,6 +451,13 @@ static int serve(int timeout_ms) {
 void obexd_wake(void) {
 	if (g.wake[1] >= 0 && !atomic_exchange(&g.wake_pending, true))
 		(void)!write(g.wake[1], "", 1);
+}
+
+void obexd_serial_detached(void) {
+	if (g.ready) {
+		atomic_store(&g.serial_detached, true);
+		obexd_wake();
+	}
 }
 
 int obexd_readline(char *buf, size_t size, int timeout_ms) {

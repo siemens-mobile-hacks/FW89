@@ -57,6 +57,9 @@ int pmic_init(void) {
 		        hal_pmic_stock()->supply_control);
 	else if (ret != -ENOTSUP)
 		hal_log(HAL_LOG_ERR, "pmic: SUPPLY_CONTROL_1 not set: %d", ret);
+	ret = hal_pmic_usb_boot();
+	if (ret != 0 && ret != -ENOTSUP)
+		hal_log(HAL_LOG_ERR, "pmic: USB supply init failed (%d)", ret);
 	return 0;
 }
 

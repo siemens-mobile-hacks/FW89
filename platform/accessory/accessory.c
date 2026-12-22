@@ -78,6 +78,12 @@ static bool matches(const struct code *c, uint32_t l) {
 	       level(c->rts, tx) == !!(l & ACCESSORY_RTS) && level(c->dcd, tx) == !!(l & ACCESSORY_DCD);
 }
 
+bool accessory_usb_candidate(void) {
+	/* S75v47 reads RX during cable identification (doc/hw/usb.md).
+	 * The other SGOLD2 boards route USB through different contacts. */
+	return !fw89_board_is(FW89_PHONE_S75) || !hal_gpio_read(FW89_GPIO_AC_RX);
+}
+
 bool accessory_uart_peer(void) {
 	uint32_t l = accessory_lines();
 	const bool s75 = fw89_board_is(FW89_PHONE_S75);

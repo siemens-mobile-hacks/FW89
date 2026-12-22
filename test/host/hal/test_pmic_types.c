@@ -38,6 +38,7 @@ static int failures;
 
 /* The fake PMIC: registers and the log of writes. */
 static uint8_t regs[256];
+static bool ignore_supply;
 struct write {
 	uint8_t reg, value;
 };
@@ -57,9 +58,18 @@ int hal_i2c_read_reg(uint8_t addr, uint8_t reg, uint8_t *data, size_t n) {
 
 int hal_i2c_write_reg(uint8_t addr, uint8_t reg, uint8_t value) {
 	(void)addr;
-	regs[reg] = value;
+	if (!ignore_supply || reg != D1094XX_SUPPLY_ENABLE_2)
+		regs[reg] = value;
 	if (nlog < sizeof(log_) / sizeof(log_[0]))
 		log_[nlog++] = (struct write){reg, value};
+	return 0;
+}
+
+int hal_i2c_write(uint8_t addr, const uint8_t *data, size_t n) {
+	EXPECT(n == 3 && data[0] == 6 && data[1] == 0x0D && data[2] == 0x09,
+	        "S75 supply burst");
+	for (size_t i = 1; i < n; i++)
+		hal_i2c_write_reg(addr, (uint8_t)(data[0] + i - 1), data[i]);
 	return 0;
 }
 
@@ -178,6 +188,13 @@ static void run(uint8_t id) {
 		        "id 0x%02x: SUPPLY_CONTROL_1 0x%02x", id, log_[0].value);
 	}
 
+	unsigned int boot_at = nlog;
+	if (fw89_board_is(FW89_PHONE_S75)) {
+		EXPECT(!hal_pmic_usb_boot() && nlog == boot_at + 2 &&
+		                regs[6] == 0x0D && regs[7] == 0x09, "USB boot supplies");
+	} else {
+		EXPECT(hal_pmic_usb_boot() == -ENOTSUP && nlog == boot_at, "no S75 supply burst");
+	}
 	unsigned int at = nlog;
 	EXPECT(hal_pmic_rf_supplies_on() == 0, "rf");
 	EXPECT(nlog - at == 4, "rf: %u writes", nlog - at);
@@ -227,7 +244,15 @@ static void run(uint8_t id) {
 	EXPECT(hal_pmic_update(on[0][0], 0x10, 0x10) == -EPERM, "card update blocked");
 	EXPECT(hal_pmic_write_seq(on, 1) == -EPERM, "card sequence blocked");
 	EXPECT(nlog == script_at, "inhibited card enables reached the bus");
-	regs[D1094XX_SUPPLY_ENABLE_2] = 0x09;
+	regs[D1094XX_SUPPLY_ENABLE_2] = 0x08;
+	EXPECT(!hal_pmic_usb(false) && regs[D1094XX_SUPPLY_ENABLE_2] == 0x09, "USB regulator");
+	unsigned idle_at = nlog;
+	EXPECT(!hal_pmic_usb(false) && nlog == idle_at, "USB regulator already on");
+	regs[D1094XX_SUPPLY_ENABLE_2] = 0x0B;
+	EXPECT(!hal_pmic_usb(false) && regs[D1094XX_SUPPLY_ENABLE_2] == 0x09, "stale USB pull-up");
+	ignore_supply = true;
+	EXPECT(hal_pmic_usb(true) == -EIO, "failed USB readback");
+	ignore_supply = false;
 	EXPECT(!hal_pmic_usb(true) && regs[D1094XX_SUPPLY_ENABLE_2] == 0x0B, "USB attached");
 	if (fw89_board_is(FW89_PHONE_E71)) {
 		EXPECT(!hal_pmic_write(D1094XX_SUPPLY_ENABLE_2, 0x0D) &&
