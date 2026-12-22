@@ -185,6 +185,13 @@ emu_tests() {
 		if [[ " $TESTS " == *" sgold-click-off "* ]]; then
 			emu_test sgold-click-off 's66 s65' '^(clicks|switch-off|PASS|FAIL)' test/emu/sgold_click_off.py --no-build
 		fi
+		# The debug image's console, and on the CX70 its network scan (doc/hw/gsm-l1-sgold.md)
+		if [[ " $TESTS " == *" sgold-console "* ]]; then
+			emu_test sgold-console s66 '^(console|PASS|FAIL)' test/emu/sgold_console.py --no-build
+		fi
+		if [[ " $TESTS " == *" sgold-console-cx70 "* ]]; then
+			emu_test sgold-console-cx70 s66 '^(skipped|console|cell-scan|PASS|FAIL)' test/emu/sgold_console.py --no-build --board cx70
+		fi
 		# The crash writer on SGOLD (D117): the crash log sector, faults put in through gdb's fixed
 		# port 1234, so one at a time.
 		if [[ " $TESTS " == *" sgold-logs "* ]]; then
@@ -744,8 +751,8 @@ for board in sys.argv[1:]:
 # is made.
 declare -A NEEDED_BY=(
 	[sgold-full]='sgold-full disk-fill sgold-light sgold-light-s65 sgold-charge sgold-charge-s65 sgold-charge-cx70 sgold-files sgold-files-bench sgold-rtc sgold-audio sgold-storage sgold-format sgold-cut-format sgold-cut sgold-bootsvc sgold-boards sgold-noffs sgold-java-midi sgold-cpu-star sgold-click-off sgold-logs sgold-reemit obex-speed' [sgold-full-ram]='sgold-storage-ram sgold-audio-ram sgold-full-ram sgold-rtc-ram sgold-s65-card-ram'
-	[sgold-shell]='sgold-shell sgold-r65 sgold-sirius sgold-sk65 sgold-package' [sgold-bare]='sgold-bare' [sgold-nsh]='sgold-nsh' [bare]='bare-hello' [nsh]='nuttx-nsh' [release]='fw89-release files-bench'
-	[debug]='! uart-probe sgold-storage-ram sgold-logs sgold-reemit sgold-files-bench sgold-boards sgold-noffs sgold-bootsvc sgold-rtc sgold-rtc-ram sgold-format sgold-cut-format sgold-cut sgold-storage sgold-audio sgold-audio-ram sgold-full sgold-light sgold-light-s65 sgold-charge sgold-charge-s65 sgold-charge-cx70 sgold-files sgold-full-ram sgold-s65-card-ram sgold-java-midi sgold-cpu-star sgold-click-off sgold-shell sgold-r65 sgold-sirius sgold-sk65 sgold-package sgold-bare sgold-nsh bare-hello nuttx-nsh fw89-release haltest haltest-fail haltest-card gsm-sync gsm-l1'
+	[sgold-full-debug]='sgold-console sgold-console-cx70' [sgold-shell]='sgold-shell sgold-r65 sgold-sirius sgold-sk65 sgold-package' [sgold-bare]='sgold-bare' [sgold-nsh]='sgold-nsh' [bare]='bare-hello' [nsh]='nuttx-nsh' [release]='fw89-release files-bench'
+	[debug]='! uart-probe sgold-console sgold-console-cx70 sgold-storage-ram sgold-logs sgold-reemit sgold-files-bench sgold-boards sgold-noffs sgold-bootsvc sgold-rtc sgold-rtc-ram sgold-format sgold-cut-format sgold-cut sgold-storage sgold-audio sgold-audio-ram sgold-full sgold-light sgold-light-s65 sgold-charge sgold-charge-s65 sgold-charge-cx70 sgold-files sgold-full-ram sgold-s65-card-ram sgold-java-midi sgold-cpu-star sgold-click-off sgold-shell sgold-r65 sgold-sirius sgold-sk65 sgold-package sgold-bare sgold-nsh bare-hello nuttx-nsh fw89-release haltest haltest-fail haltest-card gsm-sync gsm-l1'
 	[ram-bare]='ramboot' [ram-debug]='ramboot ramboot-mmc ramboot-stock imgcheck paging restart' [bsp-boot]='uart-probe bootsvc sgold-bootsvc sgold-storage-ram sgold-rtc-ram sgold-audio sgold-audio-ram sgold-full sgold-files sgold-full-ram sgold-s65-card-ram sgold-java-midi sgold-cpu-star sgold-click-off sgold-shell sgold-r65 sgold-sirius sgold-sk65 sgold-package sgold-bare sgold-nsh ramboot ramboot-mmc ramboot-stock imgcheck paging'
 	[mksieffs]='*' [host-tools]='audiod player flac-dsp idle'
 	[card-image]='haltest-card' [mp3-model]='mp3-dsp aac-dsp aac-dsp-gprs'
@@ -1005,6 +1012,10 @@ queue_images() {
 		if needed sgold-full; then
 			queue_job "$tier $board full" "build/check-$tier-$board-full.log" \
 				python3 tools/fw89.py build --board sgold-132x176 -j "$BUILD_J"
+		fi
+		if needed sgold-full-debug; then
+			queue_job "$tier $board full-debug" "build/check-$tier-$board-full-debug.log" \
+				python3 tools/fw89.py build --board sgold-132x176 --debug -j "$BUILD_J"
 		fi
 		if needed sgold-full-ram; then
 			queue_job "$tier $board full-ram" "build/check-$tier-$board-full-ram.log" \

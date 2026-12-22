@@ -300,7 +300,9 @@ int fw89_main(int argc, char *argv[]) {
 	if (obex < 0)
 		printf("fw89_main: obexd %d\n", obex);
 #ifdef FW89_DEBUG
+#ifndef FW89_SGOLD_FULL
 	tone_keys_start();
+#endif
 	debug_cmd_loop();
 #else
 	if (obex == 0)

@@ -189,7 +189,11 @@ int poweroff_cmd(int argc, char *argv[]) {
 	printf("poweroff: sync\n");
 	fflush(stdout);
 	sync();
+#ifdef FW89_SGOLD_FULL
+	power_off();
+#else
 	power_off_with_console_drain();
+#endif
 }
 
 int restart_cmd(int argc, char *argv[]) {

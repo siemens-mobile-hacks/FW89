@@ -127,8 +127,10 @@ static int decode_run(int argc, char *argv[], char *digest) {
 	struct dec_fd_reader fr;
 	struct dec *d = NULL;
 	struct dec_info info;
-	struct dsp_flac_stats st;
+	struct dsp_flac_stats st = {0}; /* all 0 on SGOLD, whose DSP decodes nothing */
+#ifndef FW89_SGOLD_FULL
 	struct dsp_synth_stats synth;
+#endif
 	struct sha256 sha;
 	struct stat sb;
 	uint64_t frames = 0;
@@ -160,9 +162,11 @@ static int decode_run(int argc, char *argv[], char *digest) {
 		return -1;
 	}
 	dec_reader_fd(&fr, fd, (uint64_t)sb.st_size);
+#ifndef FW89_SGOLD_FULL
 	dsp_flac_get_stats(&st, true);
 	dsp_mp3_get_stats(&synth, true);
 	dsp_aac_get_stats(&synth, true);
+#endif
 	uint64_t t0 = now_us(), last_yield = t0;
 	err = b ? dec_open_with(&d, &fr.r, path, b) : dec_open(&d, &fr.r, path);
 	if (err == DEC_OK) {
@@ -183,8 +187,11 @@ static int decode_run(int argc, char *argv[], char *digest) {
 		}
 	}
 	uint64_t us = now_us() - t0;
+#ifndef FW89_SGOLD_FULL
 	dsp_flac_get_stats(&st, false);
+#endif
 	if (err == DEC_OK && n == 0) {
+#ifndef FW89_SGOLD_FULL
 		const char *bn = dec_backend_name(d);
 		bool aac = !strcmp(bn, "aac-dsp") || !strcmp(bn, "m4a-dsp");
 		if (aac || !strcmp(bn, "mp3-dsp")) {
@@ -199,6 +206,7 @@ static int decode_run(int argc, char *argv[], char *digest) {
 			st.wait_us = synth.wait_us;
 			st.max_slice_us = synth.max_slice_us;
 		}
+#endif
 		if (!timing) {
 			sha256_hex(&sha, hex);
 			if (digest)

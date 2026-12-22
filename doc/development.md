@@ -1426,6 +1426,7 @@ thread's high-water mark above 3/4 prints `fw89: stack high <command> <used> of 
 | `fw89 stack overflow` | a thread named `stack-ovf` with a 2 KiB stack writes 64 bytes past its bottom: the margin check stops the phone with `PANIC stack overflow: stack-ovf pid <n> stack <bottom>-<top> sp <sp>`; `fw89: stack overflow not caught` if it doesn't |
 | `fw89 stack all` | every thread's high-water mark from procfs: `fw89: stack <pid> <name> <used> of <size>`, with ` NEAR` when less than 1 KiB of a stack more than half used stays unused, then `fw89: stack all done <threads> near <n>` (debug builds) |
 | `fw89 obex last` | the last OBEX request that failed on the file system: `fw89: obex last PUT /data/x failed: EIO (Internal Server Error)`, or `fw89: obex last none` ([obex.md](obex.md), "When a request fails") |
+| `fw89 cell-scan` | SGOLD debug image, the CX70 only: one receive-only look at the GSM cells around, about 35 s ("cell:" lines, hw/gsm-l1-sgold.md; they tell where the phone is) |
 | `fw89 free` | the heap: `fw89: free heap <bytes> used <bytes> free <bytes> largest <bytes>` (NuttX's `mallinfo`; largest is the biggest free block), then `fw89: free midlet-heap <bytes>`, estimated MIDlet capacity before the frame and VM thread are allocated (3–6 MiB, then a 2 MiB fallback, zero if none fits). Debug images log the actual capacity as `javad: MIDlet heap <bytes> bytes` on successful startup |
 | `fw89 display-test` | draws colour bars, a 1-pixel grid and gradients in separate windows (`display-test: patterns drawn`), waits up to 10 s for Enter, clears the screen, redraws it with 10 timed full-screen DMA updates (`display-test: full-screen update avg <us> us …`), switches the backlight off and on and the panel to sleep and back, and draws the windows again (`display-test: redrawn after the wake-up`, `display-test: done`) |
 | `fw89 display-info` | the panel: `display: panel <name> <w>x<h> id 0x<id> <unread\|ok\|mismatch> strap <0xNN\|none> detected <name\|none> recoveries <n> vsync <h><l> present\|absent`; the strap is the module's (doc/hw/display.md facts 40, 68), recoveries the flush timeouts recovered (fact 74), vsync the stock's VD loopback check (fact 73) |
@@ -1623,7 +1624,8 @@ same filenames under `build/<phone>-debug/`. RAM and diagnostic builds
 do not publish these files.
 
 For the S66 application, use `--board sgold-132x176` and the
-[separate S66 kit](s66-flasher.md). The `--board s66` target retains
+[separate S66 kit](s66-flasher.md); with `--debug` it has the debug console ("Debug commands"),
+without the commands for chips only SGOLD2 has. The `--board s66` target retains
 its diagnostic shell.
 
 `python3 tools/kit.py --flasher-only` loads the environment and the local

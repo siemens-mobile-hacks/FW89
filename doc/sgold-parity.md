@@ -18,16 +18,16 @@ S2 = SGOLD2, S1 = SGOLD. Inventory of 2026-12-18 at main 37cb58c5 plus fw89-var 
 
 | # | Difference | S2 | S1 | Status |
 |---|------------|----|----|--------|
-| A1 | Debug image | release and debug, flash and RAM | release only (`tools/fw89.py` refuses `--debug`) | **exception** for now: the S66 code window ends at A0E00000 (`ld.script`) and the release text leaves about 120 KiB; a debug image is about 4 % larger. Plan P1 |
+| A1 | Debug image | release and debug, flash and RAM | release and debug on flash (`--board sgold-132x176 --debug`), the RAM image release only | **equal** on flash (2026-12-22): since the apps are packages the debug text takes 3.1 of the code window's 5.75 MB. The RAM image has no room (8 MiB for everything) |
 | A2 | RAM image per phone | `--ram` for every SGOLD2 board | the shared SGOLD RAM image: S66, S65, **SL65** (this branch: hal_s66_ram_ready accepts it; other phones read-only storage) | plan P2 for the other 13 boards |
 | A3 | Telephony fragment (GSM L1, event/timer fd, DNS) | yes | no | pending (fw89-siegsm-port): no PMB8875 layer 1 yet |
 | A4 | BT PAN, 2 TUNs, Dropbear, software AES (pan.defconfig) | yes | no | plan P3 (with Bluetooth, B21) |
-| A5 | NSH library (shell.defconfig) | yes | no | follows A1 |
+| A5 | NSH library (shell.defconfig) | yes | debug image | **equal** in debug |
 | A6 | Stack overflow guard (`STACK_COLORATION`, `STACKCHECK_MARGIN`) | yes | was no | **equal** (this branch) |
 | A7 | Entropy pool and seed (`CRYPTO_RANDOM_POOL`, `BOARD_INITRNGSEED`) behind /dev/urandom | yes (CONFIG_CRYPTO from pan.defconfig) | was xorshift128, no seed | **equal** (this branch: CONFIG_CRYPTO; seed from the STM, the RTC and, on flash images, the S66/S65 battery converter) |
 | A8 | RAM image paging pool (ram.defconfig, MM_REGIONS=2) | yes | no | pending (fw89-s66-card2): card paging |
 | A9 | Boot FIQ self-test | off | on | **exception**: a diagnostic of the SGOLD bring-up, harmless; kept |
-| A10 | `SCHED_CPULOAD_SYSCLK` | debug only | — | follows A1 |
+| A10 | `SCHED_CPULOAD_SYSCLK` | debug only | debug only | **equal** |
 | A11 | Fast memset `LIBC_MEMSET_OPTSPEED` | yes | no | plan P4 (measure first: no reason recorded) |
 | A12 | DSP stream bundle, build-checked | every phone | S66 only, optional | pending (fw89-packages, D111) |
 | A13 | Install outputs per phone | kit per phone | S66 Flasher zip; **private buffers for every verified layout-A phone** (this branch: S65, SL65, CX65, CX70, M65) | plan P5 for layouts B |
@@ -66,7 +66,7 @@ S2 = SGOLD2, S1 = SGOLD. Inventory of 2026-12-18 at main 37cb58c5 plus fw89-var 
 | C36 | powerd watchdog heartbeat | yes | was none | **equal** (this branch) |
 | C37 | Restart | yes | "unavailable" (`-ENOTSUP`) | plan P9: the SGOLD restart sequence isn't qualified (only the off sequence on S66); restart_test.py follows it |
 | C38 | Switch-off steps (EVT_SHUTDOWN, audiod stop, radios) | yes | flush and sync | plan P10 (small after B21/B22) |
-| C39 | powerd debug fakes | debug | none | follows A1 |
+| C39 | powerd debug fakes | debug | none | open: SGOLD's powerd (`sgold_powerd.c`) has none yet |
 | C40 | Backlight, dim, autolock, brightness | shared | shared | **equal** |
 
 ## D. CPU and clocks
@@ -80,7 +80,7 @@ S2 = SGOLD2, S1 = SGOLD. Inventory of 2026-12-18 at main 37cb58c5 plus fw89-var 
 
 | # | Difference | S2 | S1 | Status |
 |---|------------|----|----|--------|
-| E43 | Every `fw89 …` command, the NSH shell, in-UI console, test hooks, demo apps | debug images | none | follows A1; the SGOLD tests inject faults through the emulator's gdb server instead (test/emu/logs_test.py) |
+| E43 | Every `fw89 …` command, the NSH shell, in-UI console, test hooks, demo apps | debug images | the debug image, without the commands for SGOLD2's own chips (DSP, W2182, PMIC audit, NOR statistics, Bluetooth, Jazelle), `restart` and telephony; `cell-scan` instead | **equal in effect**; the SGOLD tests still inject faults through the emulator's gdb server (test/emu/logs_test.py) |
 | E44 | Per-key "sgold: KEY" and "ui-stats:" lines | — | yes | pending (fw89-test-health: the tests' sync line) |
 | E45 | Boot banner IMEI line | yes | was no | **equal** (this branch) |
 
@@ -154,10 +154,8 @@ S2 = SGOLD2, S1 = SGOLD. Inventory of 2026-12-18 at main 37cb58c5 plus fw89-var 
 
 ## Plans for the open items
 
-- **P1 debug image (A1, A5, A10, C39, E43).** Measure the text without the release-only
-  dropped pieces; either move the console and debug commands into SDRAM-loaded code (the RAM
-  image's way, already 8 MiB) or shrink the image (Helix out, I60, stays out of the window) until a
-  debug build fits A0E00000. Until then the SGOLD tests use the emulator's gdb server.
+- **P1 debug image:** done for flash (2026-12-22, `test/emu/sgold_console.py`). A `restart` command
+  needs a restart on SGOLD first.
 - **P2 RAM image per board (A2, G51).** For each layout-A and B board: its hwid in
   hal_s66_ram_ready, its cable timing, read-only stock volumes; the S66 image check generalised.
 - **P3 Bluetooth and PAN (A4, B21, K66).** Needs the S66/SK65 Bluetooth hardware facts first.
