@@ -7,6 +7,7 @@
  *
  *   test_obex WORKDIR
  */
+#include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <signal.h>
@@ -44,6 +45,26 @@ static int space(void *ctx, const char *path, uint64_t *total, uint64_t *avail) 
 		return 0;
 	}
 	return -1;
+}
+
+/* NuttX's rename() leaves an existing destination alone. A power cut is the failure of this and every
+   later call. */
+int __real_rename(const char *from, const char *to);
+static int renames_left = -1; /* before the cut; -1: none */
+
+int __wrap_rename(const char *from, const char *to) {
+	struct stat st;
+	if (renames_left == 0) {
+		errno = EIO;
+		return -1;
+	}
+	if (renames_left > 0)
+		renames_left--;
+	if (stat(to, &st) == 0) {
+		errno = EEXIST;
+		return -1;
+	}
+	return __real_rename(from, to);
 }
 
 static const struct obex_root roots[] = {
@@ -1552,6 +1573,202 @@ static void test_bluetooth_files(void) {
 	obex_server_free(&s);
 }
 
+static void write_text(const char *dir, const char *name, const char *text) {
+	char path[1024];
+	snprintf(path, sizeof(path), "%s/%s", dir, name);
+	FILE *f = fopen(path, "w");
+	CHECK(f != NULL);
+	if (f) {
+		fputs(text, f);
+		fclose(f);
+	}
+}
+
+/* A file's text; "-" when it is missing. */
+static const char *text_of(const char *dir, const char *name) {
+	static char text[64];
+	char path[1024];
+	snprintf(path, sizeof(path), "%s/%s", dir, name);
+	FILE *f = fopen(path, "r");
+	if (!f)
+		return "-";
+	text[fread(text, 1, sizeof(text) - 1, f)] = 0;
+	fclose(f);
+	return text;
+}
+
+static int entries(const char *dir) {
+	DIR *d = opendir(dir);
+	int n = 0;
+	while (d && readdir(d))
+		n++;
+	if (d)
+		closedir(d);
+	return n - 2;
+}
+
+static uint8_t open_put(struct obex_server *s, const char *name, const char *text, uint32_t length) {
+	begin(OBEX_OP_PUT);
+	name_hdr(name);
+	if (length)
+		obex_build_hdr_u32(&rb, OBEX_HDR_LENGTH, length);
+	obex_build_hdr(&rb, OBEX_HDR_BODY, text, strlen(text));
+	finish();
+	return code(s);
+}
+
+static size_t list_all(struct obex_server *s, uint8_t *out, size_t cap, uint32_t *length) {
+	int packets;
+	begin(OBEX_OP_GET | OBEX_FINAL);
+	obex_build_hdr(&rb, OBEX_HDR_TYPE, "x-obex/folder-listing", 22);
+	finish();
+	size_t n = get_all(s, out, cap - 1, length, &packets);
+	CHECK(n < cap);
+	out[n < cap ? n : 0] = 0;
+	return n;
+}
+
+static void open_session(struct obex_server *s, int browsing) {
+	static const uint8_t fbs[] = {0xf9, 0xec, 0x7b, 0xc4, 0x95, 0x3c, 0x11, 0xd2,
+	                              0x98, 0x4e, 0x52, 0x54, 0,    0xdc, 0x9e, 9};
+	struct obex_server_config cfg = server_cfg(2048);
+	cfg.file_browsing = browsing;
+	obex_server_init(s, &cfg);
+	begin(OBEX_OP_CONNECT);
+	obex_build_u16(&rb, 0x1000);
+	obex_build_u16(&rb, 2048);
+	obex_build_hdr(&rb, OBEX_HDR_TARGET, browsing ? fbs : flexmem, 16);
+	finish();
+	CHECK_INT(code(s), OBEX_RSP_SUCCESS);
+	CHECK_INT(setpath(s, 2, "Data"), OBEX_RSP_SUCCESS);
+	CHECK_INT(setpath(s, 0, "replace"), OBEX_RSP_SUCCESS);
+}
+
+/* A whole file "new" in one packet with its LENGTH, as PC tools send it. */
+static uint8_t put_new(struct obex_server *s, const char *name) {
+	begin(OBEX_OP_PUT | OBEX_FINAL);
+	name_hdr(name);
+	obex_build_hdr_u32(&rb, OBEX_HDR_LENGTH, 3);
+	obex_build_hdr(&rb, OBEX_HDR_END_BODY, "new", 3);
+	finish();
+	return code(s);
+}
+
+/* Replacing a file, over Bluetooth and the cable: leftovers of an install cut by a power loss (M52),
+   and the old file staying until the new one is whole. */
+static void test_replace(int browsing) {
+	struct obex_server s;
+	char dir[400], longer[121];
+	static uint8_t out[70000];
+	uint32_t length;
+
+	snprintf(dir, sizeof(dir), "%s/replace", data_dir);
+	open_session(&s, browsing);
+	write_text(dir, "doc", "old");
+
+	/* A leftover of the earlier name and one of this file's own don't block a replacement. */
+	write_text(dir, "FW89BT.BAK", "other");
+	write_text(dir, "FW89BT.BAK.doc", "older");
+	CHECK_INT(put_new(&s, "doc"), OBEX_RSP_SUCCESS);
+	CHECK_STR(text_of(dir, "doc"), "new");
+	CHECK_STR(text_of(dir, "FW89BT.BAK.doc"), "-");
+	CHECK_STR(text_of(dir, "FW89BT.BAK"), "other");
+
+	/* Cut between the two renames: the listing brings the old file back. */
+	write_text(dir, "FW89BT.BAK.lost", "kept");
+	write_text(dir, "FW89BT.BAK.doc", "older");
+	s.cfg.read_only = 1;
+	list_all(&s, out, sizeof(out), &length);
+	CHECK_STR(text_of(dir, "lost"), "-");
+	s.cfg.read_only = 0;
+	size_t n = list_all(&s, out, sizeof(out), &length);
+	CHECK_INT(length, n);
+	CHECK(strstr((char *)out, "\"lost\"") != NULL);
+	CHECK_STR(text_of(dir, "lost"), "kept");
+	CHECK_STR(text_of(dir, "doc"), "new");
+	CHECK_STR(text_of(dir, "FW89BT.BAK.lost"), "-");
+	CHECK_STR(text_of(dir, "FW89BT.BAK.doc"), "-");
+
+	/* A name too long for the prefix is replaced too. */
+	memset(longer, 'n', 120);
+	longer[120] = 0;
+	write_text(dir, longer, "old");
+	CHECK_INT(put_new(&s, longer), OBEX_RSP_SUCCESS);
+	CHECK_STR(text_of(dir, longer), "new");
+
+	/* Until the final packet the old file is whole, whatever was sent. */
+	CHECK_INT(open_put(&s, "doc", "half", 8), OBEX_RSP_CONTINUE);
+	CHECK_STR(text_of(dir, "doc"), "new");
+	/* Too much for its LENGTH: refused, the old file stays. */
+	begin(OBEX_OP_PUT | OBEX_FINAL);
+	obex_build_hdr(&rb, OBEX_HDR_END_BODY, "too much", 8);
+	finish();
+	CHECK_INT(code(&s), OBEX_RSP_BAD_REQUEST);
+	CHECK_STR(text_of(dir, "doc"), "new");
+
+	/* Abandoned: Bluetooth keeps the old file, the cable what was received (owner, 2026-12-12). */
+	CHECK_INT(open_put(&s, "doc", "half", 8), OBEX_RSP_CONTINUE);
+	begin(OBEX_OP_ABORT);
+	finish();
+	CHECK_INT(code(&s), OBEX_RSP_SUCCESS);
+	CHECK_STR(text_of(dir, "doc"), browsing ? "new" : "half");
+
+	/* Another name without an ABORT is another file (L51). */
+	CHECK_INT(open_put(&s, "one", "AAA", 0), OBEX_RSP_CONTINUE);
+	CHECK_INT(put_file(&s, "two", (const uint8_t *)"BBB", 3, 3), OBEX_RSP_SUCCESS);
+	CHECK_STR(text_of(dir, "two"), "BBB");
+	CHECK_STR(text_of(dir, "one"), browsing ? "-" : "AAA");
+
+	/* The cut itself, before each rename of an install: afterwards a listing finds one whole file. */
+	for (int cut = 0; cut < 3; cut++) {
+		write_text(dir, "doc", "old");
+		renames_left = cut;
+		put_new(&s, "doc");
+		renames_left = -1;
+		list_all(&s, out, sizeof(out), &length);
+		CHECK_STR(text_of(dir, "doc"), "old");
+	}
+	CHECK_INT(entries(dir), browsing ? 5 : 6); /* doc, lost, two, the long name, FW89BT.BAK, (one) */
+	obex_server_free(&s);
+	rmtree(dir);
+}
+
+/* A folder whose listing is longer than the buffer (L52): whole and well-formed, without LENGTH. */
+static void test_long_listing(void) {
+	enum { FILES = 700 };
+	struct obex_server s;
+	char dir[400], name[64], entry[80];
+	static uint8_t out[200000];
+	uint32_t length;
+
+	snprintf(dir, sizeof(dir), "%s/replace", data_dir);
+	open_session(&s, 0);
+	for (int i = 0; i < FILES; i++) {
+		snprintf(name, sizeof(name), "a picture of the holidays & more %04d.jpg", i);
+		write_text(dir, name, "x");
+	}
+	size_t n = list_all(&s, out, sizeof(out), &length);
+	CHECK(n > s.cfg.listing_max);
+	CHECK_INT(length, 0xFFFFFFFF);
+	int found = 0;
+	for (int i = 0; i < FILES; i++) {
+		snprintf(entry, sizeof(entry), "<file name=\"a picture of the holidays &amp; more %04d.jpg\"", i);
+		found += strstr((char *)out, entry) != NULL;
+	}
+	CHECK_INT(found, FILES);
+	static const char tail[] = "</folder-listing>\r\n";
+	CHECK(n > sizeof(tail) && !memcmp(out + n - (sizeof(tail) - 1), tail, sizeof(tail) - 1));
+	CHECK(strstr((char *)out, tail) == (char *)out + n - (sizeof(tail) - 1));
+	/* Abandoned in the middle: nothing stays open (ASan's leak check). */
+	begin(OBEX_OP_GET | OBEX_FINAL);
+	obex_build_hdr(&rb, OBEX_HDR_TYPE, "x-obex/folder-listing", 22);
+	finish();
+	CHECK_INT(code(&s), OBEX_RSP_CONTINUE);
+	CHECK(s.dir != NULL);
+	obex_server_free(&s);
+	rmtree(dir);
+}
+
 int main(int argc, char **argv) {
 	if (argc != 2) {
 		fprintf(stderr, "usage: test_obex WORKDIR\n");
@@ -1566,6 +1783,9 @@ int main(int argc, char **argv) {
 		return 2;
 	}
 	test_bluetooth_files();
+	test_replace(1);
+	test_replace(0);
+	test_long_listing();
 	test_packet();
 	test_bfb();
 	test_server();

@@ -310,7 +310,7 @@ int httpd_cmd(int argc, char *argv[]) {
 			printf("httpd: stopped\n");
 			return 0;
 		}
-		printf("httpd: running 127.0.0.1:%u%sserved %u\n", port, tls ? "tls " : "", count);
+		printf("httpd: running 127.0.0.1:%u %sserved %u\n", port, tls ? "tls " : "", count);
 		return 0;
 	}
 	if (argc >= 2 && !strcmp(argv[1], "start")) {
@@ -319,11 +319,11 @@ int httpd_cmd(int argc, char *argv[]) {
 		tls = argc >= 3 && !strcmp(args[0], "--tls");
 		args += tls;
 		argc -= (int)(args - argv);
-		if (argc > 2 || (argc == 2 && strchr(args[0], '-'))) {
+		if (argc > 1 || (argc == 1 && strchr(args[0], '-'))) {
 			printf("httpd: usage: httpd [start [PORT]] | start --tls [PORT] | stop | status\n");
 			return -1;
 		}
-		port = argc == 2 ? (unsigned)strtoul(args[0], NULL, 10)
+		port = argc == 1 ? (unsigned)strtoul(args[0], NULL, 10)
 		       : tls        ? HTTPD_TLS_DEFAULT_PORT
 		                    : HTTPD_DEFAULT_PORT;
 		if (port > 65535) {

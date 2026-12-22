@@ -667,6 +667,29 @@ def check_removed_at_boot(phone, flash, failures):
         failures.append('early removal: started UI or charge-only supplies')
 
 
+def check_restart_normal(phone, failures):
+    """Restart in the END menu with the charger in (after the switch-on from charge-only mode): normal
+    mode again, though the start reason is the charger's. The next reset gives charge-only mode
+    (check_charger_removed): the mark works once."""
+    start = len(phone.log())
+    phone.key('end', 120)
+    if not expect(phone, rb'ui: shown home\+sheet', start, failures, 'restart: no END menu', 20):
+        return
+    phone.key('down', 120)
+    phone.key('center', 120)
+    at = start
+    for pattern, what in ((rb'powerd: restart request', 'powerd was not asked'),
+                          (rb'power: restart: SCU reset', 'no reset'),
+                          (rb'powerd: restarted, not started by charger', 'no mark found'),
+                          (rb'powerd: start mode=normal reason=key', 'not normal mode'),
+                          (rb'fw89_main: ui -?\d+' + NL, 'no UI')):
+        m = expect(phone, pattern, at, failures, f'restart: {what}', 120)
+        if not m:
+            return
+        at = m.end()
+    phone.release_end(start)
+
+
 def check_charger_removed(phone, failures):
     start = len(phone.log())
     emu_ok('mon', phone.name, 'system_reset')
@@ -755,6 +778,7 @@ def main():
     try:
         if boot(phone, charge, failures):
             check_charge_mode(phone, failures)
+            check_restart_normal(phone, failures)
             check_charger_removed(phone, failures)
     finally:
         emu_ok('stop', phone.name)

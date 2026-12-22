@@ -24,7 +24,7 @@ void cpu_request(enum cpu_client client, enum cpu_level min) {
 }
 
 static struct fw89_board board;
-static uint32_t regs[64], gpio[128], con3, osc;
+static uint32_t regs[64], gpio[128], con2, con3, osc;
 static uint64_t now;
 static int transfers, version, live;
 static bool busy, missing, frame_ready = true;
@@ -45,6 +45,8 @@ volatile uint32_t *fake_mmio32(uint32_t a) {
 		return &gpio[(a - GPIO_BASE - 32) / 4];
 	if (a == VIC_BASE)
 		return &regs[63];
+	if (a == CGU_BASE + 0xac)
+		return &con2;
 	if (a == CGU_BASE + 0xb4)
 		return &con3;
 	assert(a == CGU_BASE + 0xa0);

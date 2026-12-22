@@ -175,18 +175,24 @@ static enum notice record(
 		v->rec_s = ms / 1000;
 		pthread_mutex_unlock(&v->lock);
 	}
-	/* A recording cut short keeps what it has: every complete fragment plays. */
+	/* A recording cut short keeps what it has: every complete fragment plays. One without a
+	   picture is an empty video: not kept. */
+	uint32_t pictures;
+	fw89_camera_record_progress(NULL, NULL, &pictures);
 	int stop = fw89_camera_record_stop();
-	err = photo_finish(fd, path, 0);
+	err = photo_finish(fd, path, pictures ? 0 : -ENODATA);
+	if (!pictures)
+		err = 0;
 	if (!err)
 		err = stop;
 	if (err && !notice)
 		notice = NOTICE_FAILED;
-	if (!notice && fallback)
+	if (!notice && fallback && pictures)
 		notice = NOTICE_DEFAULT;
-	printf("camera: recording %s ended (%d, notice %d)\n", path, err, notice);
+	printf("camera: recording %s ended (%d, notice %d)%s\n", path, err, notice,
+	        pictures ? "" : ", no pictures, deleted");
 	pthread_mutex_lock(&v->lock);
-	strcpy(v->path, path);
+	strcpy(v->path, pictures ? path : "");
 	v->halt = NOTICE_NONE;
 	v->finish = false;
 	pthread_mutex_unlock(&v->lock);
@@ -234,7 +240,10 @@ static void *capture(void *arg) {
 				enum notice n = record(v, pixels, card, &shot);
 				pthread_mutex_lock(&v->lock);
 				v->notice = n;
-				v->state = n == NOTICE_FAILED ? SAVE_FAILED : SAVED;
+				v->state = n == NOTICE_FAILED ? SAVE_FAILED
+				           : v->path[0]       ? SAVED
+				           : n                ? SAVE_FAILED
+				                              : READY; /* stopped before a picture */
 				pthread_mutex_unlock(&v->lock);
 				due = 0;
 				continue;
@@ -443,6 +452,8 @@ static bool key(fw89_screen *s, const struct fw89_key *k) {
 				/* Shown at once: the worker opens the file and starts meanwhile. */
 				if (v->video) {
 					v->record = true;
+					/* Left by the last recording, or by a stop while one failed to start. */
+					v->finish = v->rec_card = false;
 					v->halt = NOTICE_NONE;
 					v->notice = NOTICE_NONE;
 					v->rec_s = 0;

@@ -138,13 +138,12 @@ uint32_t policy_sample(struct policy *p, struct gauge *g, struct powerd_battery 
         enum power_charger charger, bool loaded, uint32_t now) {
 	b->charger = (uint8_t)charger;
 	/* A latched fault cuts the current even with the cable still present. An inhibited supply
-	   (USB, a paused charger, a phone whose stock charging isn't decoded) charges nothing either:
-	   the alerts, the switch-off and the falling gauge stay (owner decision S3, D119). */
+	   (USB, a paused charger, a phone whose stock charging isn't decoded) and one that waits for
+	   the battery to cool charge nothing either: the alerts, the switch-off and the falling gauge
+	   stay (owner decision S3, D120). */
 	enum gauge_supply supply = GAUGE_BATTERY;
 	if (charger != POWER_CHARGER_NONE)
-		supply = b->charge == POWERD_CHARGE_FAULT || b->charge == POWERD_CHARGE_INHIBITED
-		                 ? GAUGE_FAULT
-		                 : GAUGE_SUPPLIED;
+		supply = charge_supplies(b->charge, b->charge_reason) ? GAUGE_SUPPLIED : GAUGE_FAULT;
 	b->charging = supply == GAUGE_SUPPLIED;
 	if (raw >= 0) {
 		gauge_add(g, raw, supply, loaded, now);
@@ -166,6 +165,10 @@ uint32_t policy_sample(struct policy *p, struct gauge *g, struct powerd_battery 
 	uint32_t act = policy_battery(p, level, gauge_empty(g), b->charging, now);
 	b->alert = p->alert;
 	return act;
+}
+
+bool policy_reads_cycle(enum power_charger charger, uint8_t state, uint8_t reason) {
+	return charger != POWER_CHARGER_NONE && charge_supplies(state, reason);
 }
 
 static uint32_t until(uint32_t now, uint32_t at) {
@@ -227,6 +230,12 @@ bool policy_backlight_result(struct policy *p, int ret, bool fresh, uint32_t now
 	}
 	p->fade_blocked = !p->bl_retry;
 	return !refused;
+}
+
+enum power_start policy_start_reason(enum power_start reason, bool offline, bool restart) {
+	if (offline)
+		return POWER_START_CHARGER;
+	return restart && reason != POWER_START_ALARM ? POWER_START_KEY : reason;
 }
 
 int policy_start_mode(enum power_start reason, bool charger, int mv, int start_min_mv) {

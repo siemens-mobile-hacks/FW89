@@ -68,7 +68,7 @@ OK_STATUS = (0xFE, 0xFC, 0xF8, 0xF0, 0xE0, 0xC0, 0x80, 0x00)
 SHORT_MS = 120
 # What FW89 wrote at /data's top before D113 (all of it now under /data/fw89var).
 OLD_PLACES = (r'^\s*(logs|settings|apps|cache|media|telephony|sms|rate|stress|rww\.bin|'
-              r'fw89-test\.cfg|powerd-test\.cfg|powerd-charge(\.old)?\.log|\.offline-charge)/?\s*$')
+              r'fw89-test\.cfg|powerd-test\.cfg|powerd-charge(\.old)?\.log|\.offline-charge|\.restart)/?\s*$')
 
 
 def run(cmd):

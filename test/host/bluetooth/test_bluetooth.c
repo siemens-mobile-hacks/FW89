@@ -45,6 +45,9 @@ static atomic_int switches, pad_class, cancelled;
 static bool scanned;
 static _Atomic unsigned scan_enable;
 static atomic_int elapsed;
+/* 1: an ACL frame without a link, 2: bytes that start no frame, 3: the frame before the next
+   command's reply. */
+static atomic_int stray;
 
 int __real_clock_gettime(clockid_t clock, struct timespec *t);
 
@@ -165,6 +168,9 @@ static void pan_configure(void) {
 }
 
 int platform_bt_write(const uint8_t *data, size_t size) {
+	int three = 3;
+	if (data[0] == 1 && atomic_compare_exchange_strong(&stray, &three, 0))
+		acl((const uint8_t[200]){4, 4, 4}, 200, 0x20);
 	if (data[0] == 2) {
 		if (mode == PAN_DISCOVERY && size >= 10 && data[7] == 66) {
 			/* Public browse lists exactly one record, the PANU role. */
@@ -417,6 +423,16 @@ int platform_bt_read(uint8_t *out, size_t size) {
 		return -EIO;
 	if (at == end) {
 		at = end = 0;
+		int bytes = stray == 3 ? 0 : atomic_exchange(&stray, 0);
+		if (bytes == 1) {
+			acl((const uint8_t[200]){4, 4, 4}, 200, 0x20);
+			*out = buf[at++];
+			return 1;
+		} else if (bytes == 2) {
+			memset(buf, 0x55, end = 5);
+			*out = buf[at++];
+			return 1;
+		}
 		int reason = atomic_exchange(&remote_reason, 0);
 		if (reason) {
 			event(5, (uint8_t[]){0,1,0,reason}, 4);
@@ -1259,6 +1275,24 @@ int main(void) {
 	assert(!fw89_bluetooth_speed(1625000));
 	wait_for(FW89_BT_READY);
 	assert(fw89_bluetooth_speed(0) == 1625000);
+	/* A late ACL frame is dropped, at idle and before a command's reply (L48). */
+	for (int i = 0; i < 2; i++) {
+		stray = i ? 3 : 1;
+		if (i)
+			assert(!fw89_bluetooth_discover());
+		for (int n = 0; n < 300 && stray; n++)
+			nanosleep(&(struct timespec){.tv_nsec = 5000000L}, NULL);
+		nanosleep(&(struct timespec){.tv_nsec = 100000000L}, NULL);
+		wait_for(FW89_BT_READY);
+		assert(!stray && fw89_bluetooth_speed(0) == 1625000);
+	}
+	/* A stream that lost its place starts afresh, as after a UART error. */
+	stray = 2;
+	for (int i = 0; i < 300 && fw89_bluetooth_speed(0) != 921600; i++)
+		nanosleep(&(struct timespec){.tv_nsec = 5000000L}, NULL);
+	assert(wait_for(FW89_BT_READY).error == 0 && fw89_bluetooth_speed(0) == 921600);
+	assert(!fw89_bluetooth_speed(1625000));
+	wait_for(FW89_BT_READY);
 	for (int rate = 921600; rate >= 115200; rate /= 8) {
 		rx_fault = true;
 		for (int i = 0; i < 300 && fw89_bluetooth_speed(0) != rate; i++)

@@ -353,7 +353,7 @@ bool charge_tick(struct charge *c, const struct charge_in *in, uint32_t now) {
 			if (!ok)
 				return pause(c, POWERD_CHARGE_TEMPERATURE);
 			if (in->dk - CHARGE_TB_OFFSET_DK + CHARGE_START_DK >= CHARGE_TB_MAX_DK)
-				return false;
+				return set(c, POWERD_CHARGE_WAIT, POWERD_CHARGE_TEMPERATURE);
 			start(c, in, high, low);
 			c->step.duty_after = c->duty;
 			set(c, POWERD_CHARGE_ACTIVE, POWERD_CHARGE_OK);
@@ -455,6 +455,11 @@ unsigned charge_status(const struct charge *c) {
 		default:
 			return 0;
 	}
+}
+
+bool charge_supplies(uint8_t state, uint8_t reason) {
+	return state != POWERD_CHARGE_FAULT && state != POWERD_CHARGE_INHIBITED &&
+	       !(state == POWERD_CHARGE_WAIT && reason == POWERD_CHARGE_TEMPERATURE);
 }
 
 const char *charge_state_name(unsigned int state) {

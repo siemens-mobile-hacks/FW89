@@ -1260,7 +1260,7 @@ Everything FW89 writes for itself is under `/data/fw89var` (D113; `FW89_VAR` in
 SDK's per-app files, `files.pause`), `java/` (record stores `rms/`, suite `options/`, the switches
 `nojit`, `jazelle`, `nojazelle`, `trace`, `fatal`, `hang`), `cache/mediad/` (the library index,
 thumbnails, the play queue), `telephony/`, `sms/`, `test/` (the `fw89 fs` stress files), the debug
-switches `fw89-test.cfg` and `powerd-test.cfg`, and `.offline-charge`. Nothing of FW89's is
+switches `fw89-test.cfg` and `powerd-test.cfg`, `.offline-charge` and `.restart`. Nothing of FW89's is
 written elsewhere on `/data` nor on `/cache` or `/config`. Files shows the folder like any other.
 To set a debug switch before `flash`, put it under `fw89var/` in the data directory
 (`data/fw89var/fw89-test.cfg`). `scripts/lint.py` (rule `fw89var-path`) refuses the root spelled
