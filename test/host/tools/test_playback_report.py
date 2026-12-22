@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'tools' / 'video'))
-from playback_report import rows  # noqa: E402
+from playback_report import rows, stages  # noqa: E402
 
 SUMMARY = ('up=621.000 video summary: stop H.263 132x176@25.00 ms=18470 segments=1 '
            'decoded=434 shown=176 dropped=258 skipped=24 ui=174 copied=98 direct=76')
@@ -38,3 +38,19 @@ class PlaybackReport(unittest.TestCase):
         row, = rows([SUMMARY.replace('ms=18470', 'ms=0').replace('ui=174', 'ui=0')], 'x')
         self.assertEqual(row['decoded_fps'], '')
         self.assertEqual(row['direct_pct'], '')
+
+    def test_stages(self):
+        stage = 'video stage: key n=2 total_us=301 p95_le_us=210 max_us=210'
+        profile = ('video h263: stages=1 read_bytes=42 lag0_us=5000 lag1_us=0 '
+                   'lag2_us=0 lag3_us=0')
+        row, = stages([stage, 'powerd: charging', profile, TIMING, SUMMARY], 'test')
+        self.assertEqual(row['avg_us'], '150.50')
+        self.assertEqual(row['forward_ms'], '')
+        clocks = profile + ' forward_ms=7 back_ms=3'
+        timed, = stages([stage, clocks, TIMING, SUMMARY], 'test')
+        self.assertEqual((timed['forward_ms'], timed['back_ms']), ('7', '3'))
+        self.assertEqual(row['line'], 5)
+        self.assertEqual(row['audio'], 'AAC')
+        with contextlib.redirect_stderr(io.StringIO()):
+            self.assertFalse(list(stages([stage, profile.replace('stages=1', 'stages=2'),
+                                          TIMING, SUMMARY, SUMMARY], 'test')))

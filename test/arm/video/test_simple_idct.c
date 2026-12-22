@@ -109,5 +109,20 @@ int main(void) {
 			return 1;
 		}
 	}
+	/* Force the full two-dimensional path at both ends of the clip table.
+	 * Wrapping the column sum through INT32_MAX flips +2047 to -2048. */
+	for (int edge = 0; edge < 2; edge++) {
+		_Alignas(16) int16_t block[64] = {
+		        [0] = 4000, [8] = 3000, [16] = 3000, [24] = 3000, [32] = edge ? 775 : 766, [41] = 1};
+		int16_t expected[64];
+		reference(block, expected);
+		_Alignas(4) uint8_t dst[64];
+		memset(dst, edge ? 0 : 255, sizeof(dst));
+		dsp.idct_add(dst, 8, block);
+		if (expected[0] != (edge ? -2048 : 2047) || dst[0] != (edge ? 0 : 255)) {
+			printf("clip boundary %d failed\n", edge);
+			return 1;
+		}
+	}
 	return 0;
 }

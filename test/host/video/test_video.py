@@ -159,6 +159,9 @@ def run(*args, timeout=300):
     for line in r.stdout.splitlines():
         if line.startswith('video summary: '):
             kv.setdefault('summaries', []).append(line)
+        elif line.startswith('video stage: '):
+            kv.setdefault('stages', {})[line.split()[2]] = dict(
+                pair.split('=') for pair in line.split()[3:])
         elif line.startswith('video timing: '):
             kv.setdefault('timings', []).append(line)
         elif '=' in line:
@@ -294,6 +297,25 @@ class Engine(unittest.TestCase):
 
     def test_el71_hq(self):
         self.check_landscape('el71-hq', 'H.263')
+        convert = Path(__file__).resolve().parents[3] / 'tools/video/convert.py'
+        out = WORK / 'wide-unpadded.mkv'
+        out.unlink(missing_ok=True)
+        subprocess.run([sys.executable, convert, WORK / 'wide-el71-hq.mkv', out,
+                        '--preset', 'el71-hq', '--fps', '12', '--no-pad'], check=True)
+        _, got = self.frames(out)
+        self.assertEqual(got.shape, (12, 320, 180, 3))
+        self.assertLess(got[:, :156].max(), 15)
+        self.assertGreater(got[:, 164:].min(), 235)
+
+        out.unlink()
+        cmd = [sys.executable, convert, WORK / 'wide-el71-hq.mkv', out]
+        for preset, q in [('mpeg4', '9'), ('el71-hq', '1'), ('el71-hq', '32')]:
+            run = subprocess.run(cmd + ['--preset', preset, '--h263-q', q], capture_output=True)
+            self.assertEqual(run.returncode, 2)
+            self.assertIn(b'--h263-q requires', run.stderr)
+        subprocess.run(cmd + ['--preset', 'el71-hq', '--no-pad', '--h263-q', '9'], check=True)
+        _, got = self.frames(out)
+        self.assertEqual(got.shape, (25, 320, 180, 3))
 
     def check_landscape(self, preset, codec):
         source = WORK / f'wide-{preset}.mkv'
@@ -780,6 +802,8 @@ class Engine(unittest.TestCase):
         # Exercise both VLC tables, escapes, sign changes and changing
         # quantizers. Compare every decoded frame with the system decoder.
         for case, args in [('detail', ['-q:v', '2']),
+                           ('minimum', ['-q:v', '1']),
+                           ('maximum', ['-q:v', '31']),
                            ('aic', ['-flags', '+aic+mv4', '-aiv', '1', '-mbd', 'rd', '-q:v', '5']),
                            ('slices', ['-structured_slices', '1', '-slices', '3', '-b:v', '220k'])]:
             with self.subTest(case=case):
@@ -812,6 +836,25 @@ class Engine(unittest.TestCase):
                 got = rgb565(raw.read_bytes(), ref.shape[2], ref.shape[1])
                 np.testing.assert_array_equal(got, ref[indices])
 
+    def test_h263_pcm_due_key(self):
+        # At 25 fps, 30 ms per decode puts PCM above the short-reserve
+        # threshold but below overload. A stall makes the 960 ms key due.
+        path = WORK / 'h263-due-ima.mkv'
+        ffmpeg('-f', 'lavfi', '-i', 'testsrc2=size=176x144:rate=25:duration=3',
+               '-f', 'lavfi', '-i', 'sine=sample_rate=32000:duration=3',
+               '-c:v', 'h263p', '-g', '12', '-bf', '0', '-q:v', '6',
+               '-c:a', 'adpcm_ima_wav', str(path))
+        _, ref = self.frames(path, 132, 176)
+        raw = WORK / 'h263-pcm-play.raw'
+        kv, _, frames = self.play(path, '--box', '132', '176', '--capture', raw,
+                                  '--delay', '30', '--stall', '800', '225')
+        self.assertGreater(int(kv['skipped']), 0)
+        self.assertEqual(kv['underruns'], '0')
+        self.assertGreater(len(frames), 60)
+        indices = [round(ms / 40) for _, ms, _, _ in frames]
+        got = rgb565(raw.read_bytes(), ref.shape[2], ref.shape[1])
+        np.testing.assert_array_equal(got, ref[indices])
+
     def test_h263_due_key(self):
         # Stall before the 960 ms key. Decoding is fast and the normal 300 ms
         # recovery threshold is never reached, but sound keeps advancing.
@@ -825,6 +868,11 @@ class Engine(unittest.TestCase):
         raw = WORK / 'h263-due-play.raw'
         kv, _, frames = self.play(path, '--box', '132', '176', '--capture', raw,
                                   '--stall', '800', '260')
+        for stage in ('key', 'inter', 'receive', 'demux', 'audio', 'rgb', 'refill'):
+            data = kv['stages'][stage]
+            self.assertGreater(int(data['n']), 0)
+            self.assertLessEqual(int(data['p95_le_us']), int(data['max_us']))
+            self.assertLessEqual(int(data['max_us']), int(data['total_us']))
         self.assertGreater(int(kv['skipped']), 0)
         self.assertEqual(kv['underruns'], '0')
         self.assertGreater(len(frames), 85)

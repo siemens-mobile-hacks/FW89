@@ -39,6 +39,7 @@ added three.
 | File | Phones | Gap |
 |---|---|---|
 | [S75 USB attachment](2026-12-21-s75-usb-attachment.md) | S75 | Virtual host configures storage while a handset reports no USB reset or PC plug event |
+| [2026-12-21-el71-h263-display-timing.md](2026-12-21-el71-h263-display-timing.md) | el71 | Full-screen VUY preparation takes about 12 times as long on the handset in H.263 playback. Direct callbacks take 2.5 times as long. |
 | [2026-12-20-dsp-jobs-time-out-on-handset.md](2026-12-20-dsp-jobs-time-out-on-handset.md) | el71 | Open. MP3/AAC synthesis and FIR time out only on the handset. The Dec 21 log shows 55 DSP restarts during video testing. FW89 limits synthesis retries in 35ad8768. |
 | [2026-12-19-gsm-signal-level.md](2026-12-19-gsm-signal-level.md) | el71, s75 | Fixed virtual input level and uplink RSSI prevent testing signal-level changes |
 | [2026-12-16-gsm-neighbour-downlink.md](2026-12-16-gsm-neighbour-downlink.md) | el71, s75 | Each virtual phone receives only its assigned cell, preventing live neighbour measurements and handover |

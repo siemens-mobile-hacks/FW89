@@ -240,11 +240,11 @@ if(FW89_VIDEO_FFMPEG_PACKAGE AND TARGET fw89_ffmpeg)
 	set(dir "${FW89_OUT}/packages")
 	set(elf "${dir}/obj/ffmpeg/ffmpeg.elf")
 	fw89_package_title(ffmpeg title "FFmpeg video decoders")
-	# About 30 KiB of SDRAM while the library is open on SGOLD2. See doc/video.md.
+	# About 60 KiB of SDRAM while the library is open on SGOLD2. See doc/video.md.
 	set(ffmpeg_hot)
 	set(ffmpeg_hot_args)
 	if(FW89_BOARD MATCHES "^sgold2-")
-		set(ffmpeg_hot "${FW89_ROOT}/third_party/ffmpeg/package/vp8.hot")
+		set(ffmpeg_hot "${FW89_ROOT}/third_party/ffmpeg/package/sgold2.hot")
 		set(ffmpeg_hot_args --hot "${ffmpeg_hot}")
 	endif()
 	add_custom_command(OUTPUT "${elf}"

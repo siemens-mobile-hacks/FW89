@@ -136,23 +136,33 @@ vscale_vuy_420_armv5te:
 	add	r7, r0, r1, lsl #3
 	add	r1, r0, r1, lsl #2
 	beq	2f
-	@ Four groups cover 16 luma pixels per row. For a width of
-	@ 8 modulo 16 enter halfway through the first iteration.
-	tst	r6, #3
-	bne	3f
-	tst	r6, #7
-	addne	r6, r6, #4
-	bne	5f
+	@ Enter the unrolled loop at the first full four-pixel group.
+	@ A 180-pixel row uses eleven full iterations and one more group.
+	@ Only a final two pixels need the scalar loop.
+	and	lr, r6, #1
+	bics	r6, r6, #1
+	beq	6f
+	ands	r7, r6, #7
+	beq	4f
+	rsb	r8, r7, #8
+	add	r6, r6, r8
+	cmp	r7, #4
+	blo	7f
+	beq	5f
+	b	8f
 4:
 	vuy_group
+8:
 	vuy_group
 5:
 	vuy_group
+7:
 	vuy_group
 	subs	r6, r6, #8
 	bne	4b
-	pop	{r4-r11, pc}
-3:
+6:
+	movs	r6, lr
+	popeq	{r4-r11, pc}
 	vuy_rows 2
 2:
 	vuy_rows 3

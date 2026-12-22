@@ -54,6 +54,33 @@ The file looks sideways on a computer. The phone can read rows in order
 and send them to the LCD without scaling or rotating. For a conventional
 320 × 240 file, add `--no-rotate`. The player then does the turn itself.
 
+For widescreen material try omitting the encoded bars. For example,
+
+```sh
+python3 tools/video/convert.py --preset el71-hq --fps 12 --audio ima --no-pad input.mp4 wide.mkv
+```
+
+A 16:9 picture keeps its 320 × 180 active area. The phone centers the
+180 × 320 file, leaving 30 pixels on either side in portrait coordinates.
+This saves 76,800 bytes per converted VUY picture and the corresponding
+panel input. A 4:3 source already fills the panel. Use the default padding
+when a fixed canvas is needed or when the player would rotate a square
+or portrait source. The flag omits bars added by the converter. It cannot
+remove borders already in the input.
+
+To try 25 fps on widescreen footage, start with a higher H.263 quantizer.
+
+```sh
+python3 tools/video/convert.py --preset el71-hq --no-pad --audio ima --fps 25 --h263-q 10 input.mp4 wide25.mkv
+```
+
+`--h263-q` accepts 2 through 31 for `el71-hq`. Higher values sacrifice detail
+and usually reduce the work per picture. The default stays at 4. Try 9
+for more detail. The [25 fps runs](spikes/2026-12-20-h263.md#25-fps)
+used a 16:9 source and the EL71 emulator. Check `ui_fps`, maximum UI gap
+and audio underruns on the [handset](hardware-profiling.md) before choosing
+a setting. A 4:3 picture costs more pixels per frame.
+
 Open the MKV in Files, press **#** for full screen and hold the phone sideways
 with the keypad on the left. Choose **Options → Start full screen** to do
 this automatically on later opens. Use Full detail, leave Compact view off
@@ -179,6 +206,13 @@ to override it. Give the converter a new .mkv path. It refuses to replace existi
 
 See the [EL71 and S75 measurements](spikes/2026-12-19-video-speed.md) for the source
 recipes, the H.264 compiler changes, VP8 SDRAM cost and RGB555 scaling results.
+
+On SGOLD2, the FFmpeg package maps about 60 KiB of code in SDRAM
+while open. The [placement list](../third_party/ffmpeg/package/sgold2.hot)
+includes selected VP8 and H.263 functions, motion compensation and the
+ARMv5TE simple IDCT. See the [H.263 measurements](spikes/2026-12-20-h263.md#sgold2-code-placement)
+for the CPU and memory tradeoff and the separate handset test protocol
+in [hardware profiling](hardware-profiling.md).
 
 ## What plays
 

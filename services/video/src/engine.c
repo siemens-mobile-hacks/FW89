@@ -53,6 +53,7 @@
 #include "scale.h"
 
 #include "ff.h"
+#include "playtime.h"
 
 #define IO_BUF        32768
 #define IO_WINDOWS    4 /* the file read in windows of IO_BUF, the least recently used replaced */
@@ -143,6 +144,9 @@ struct video {
 	struct video_info info;
 	struct video_stats stats;
 	struct measurement measure;
+#if VIDEO_TIMING
+	struct play_time pt;
+#endif
 
 	/* The engine thread's (and the opener's, before the thread starts). */
 	struct video_config cfg;
@@ -244,6 +248,15 @@ static void measure_start(struct video *v) {
 	v->measure.start = now_ms();
 	v->measure.seq = v->seq; /* exclude the paused preview or seek preroll */
 	v->measure.running = true;
+#if VIDEO_TIMING
+	if (v->vc->codec_id == AV_CODEC_ID_H263 || v->vc->codec_id == AV_CODEC_ID_H263P) {
+		if (!v->measure.segments)
+			memset(&v->pt, 0, sizeof(v->pt));
+		v->pt.active = true;
+		v->pt.have_ui = false;
+		v->pt.lag_start = play_now();
+	}
+#endif
 	v->measure.segments++;
 }
 
@@ -251,6 +264,12 @@ static void measure_stop(struct video *v) {
 	struct measurement *m = &v->measure;
 	if (!m->running)
 		return;
+#if VIDEO_TIMING
+	if (v->pt.active) {
+		play_lag(&v->pt, v->lag);
+		v->pt.active = false;
+	}
+#endif
 	m->running = false;
 	m->final_seq = v->seq; /* the UI may still take this picture during an audio tail */
 	m->ms += now_ms() - m->start;
@@ -267,6 +286,15 @@ static void measure_frame(struct video *v, uint32_t seq, bool direct, bool vuy) 
 	if (!m->segments || (!m->running && seq != m->final_seq) || m->seq == seq)
 		return;
 	m->seq = seq;
+#if VIDEO_TIMING
+	if (v->pt.active) {
+		uint32_t now = play_now();
+		if (v->pt.have_ui)
+			play_add(&v->pt, PT_UI_GAP, now - v->pt.last_ui);
+		v->pt.have_ui = true;
+		v->pt.last_ui = now;
+	}
+#endif
 	if (!direct)
 		m->copied++;
 	else if (vuy)
@@ -326,6 +354,10 @@ static void measure_finish(struct video *v) {
 			.late = m->late, .max_late_ms = m->max_late,
 			.ended = v->state == VIDEO_ENDED, .sound = v->info.sound};
 	pthread_mutex_unlock(&bench_lock);
+#endif
+#if VIDEO_TIMING
+	if (v->vc->codec_id == AV_CODEC_ID_H263 || v->vc->codec_id == AV_CODEC_ID_H263P)
+		play_report(&v->pt);
 #endif
 	printf("video timing: screen=%dx%d audio=%s hz=%u channels=%u key_ms=%lld "
 	       "decode_ms=%lld late=%u very_late=%u max_late_ms=%lld audio_underruns=%u\n",
@@ -553,7 +585,10 @@ static int audiod_call(struct video *v, uint16_t type, const struct audiod_msg *
         struct audiod_status *st) {
 	if (!v->cfg.bus)
 		return -ENOSYS;
-	return audiod_client_call(v->cfg.bus, type, m, len, st, CALL_MS);
+	PLAY_BEGIN(v, start);
+	int ret = audiod_client_call(v->cfg.bus, type, m, len, st, CALL_MS);
+	PLAY_END(v, PT_AUDIO, start);
+	return ret;
 }
 
 static const uint32_t adts_rates[] = {
@@ -1062,6 +1097,15 @@ static void audio_poll(struct video *v) {
 	}
 	int64_t pred = v->aclk_ms + (t - v->aclk_t), err = pos - pred;
 	v->aclk_ms = err > 300 || err < -300 ? pos : pred + err / 4;
+#if VIDEO_TIMING
+	if (v->pt.active) {
+		int64_t shift = v->aclk_ms - pred;
+		if (shift > v->pt.forward_ms)
+			v->pt.forward_ms = shift;
+		if (-shift > v->pt.back_ms)
+			v->pt.back_ms = -shift;
+	}
+#endif
 	v->aclk_t = t;
 }
 
@@ -1113,11 +1157,14 @@ static bool direct_restart(const struct video *v) {
 /* Video and local sound decoding share one thread. If video alone uses
    65% of the frame period or more, keep the ordinary deeper audio reserve
    and clock recovery. fps_x100 is in hundredths of a frame per second. */
-static bool pace_pcm(const struct video *v) {
+static bool active_pcm(const struct video *v) {
 	return v->a.kind == A_PCM && v->a.started && v->a.rate && !v->a.failed &&
 	       !v->a.done && v->playing && !v->preroll && !v->cfg.every_frame &&
-	       !v->video_done && !v->overloaded && adaptive_pacing(v) && v->info.fps_x100 &&
-	       v->decode_ms * v->info.fps_x100 < 65000;
+	       !v->video_done && !v->overloaded && adaptive_pacing(v) && v->info.fps_x100;
+}
+
+static bool pace_pcm(const struct video *v) {
+	return active_pcm(v) && v->decode_ms * v->info.fps_x100 < 65000;
 }
 
 static bool want_more(struct video *v) {
@@ -1134,12 +1181,16 @@ static bool want_more(struct video *v) {
 		return true;
 	if (v->a.kind == A_NONE || v->a.failed)
 		return false;
-	if (pace_pcm(v)) {
+	/* Near 43 ms at 15 fps a single slow H.263 frame can switch from
+	   a short lead to filling both the decoder ring and the 32 KiB feed.
+	   Keep a larger but bounded reserve until clock recovery takes over. */
+	bool fast = pace_pcm(v);
+	if (fast || (v->vc->codec_id == AV_CODEC_ID_H263 && active_pcm(v))) {
 		/* An empty feed can mean audiod already moved the sound into
 		   its ring. Count all generated PCM and allow its 200 ms prefill.
 		   At low rates leave time to upsample between picture decodes.
 		   See doc/video-audio-dsp.md for the 24 kHz comparison. */
-		int ahead = v->a.rate <= 22050 ? PCM_UPSAMPLE_MS : PCM_AHEAD_MS;
+		int ahead = !fast || v->a.rate <= 22050 ? PCM_UPSAMPLE_MS : PCM_AHEAD_MS;
 		if (v->vc->codec_id == AV_CODEC_ID_MSVIDEO1 && v->info.fps_x100 >= 2500 &&
 		        v->a.rate == 32000)
 			ahead = MSVIDEO1_AHEAD_MS;
@@ -1202,8 +1253,19 @@ static void dispatch(struct video *v, AVPacket *pkt) {
 }
 
 static void demux(struct video *v) {
+	PLAY_BEGIN(v, refill);
 	while (want_more(v)) {
+#if VIDEO_TIMING
+		uint32_t reads = (uint32_t)v->pt.span[PT_READ].sum;
+		PLAY_BEGIN(v, start);
+#endif
 		int r = av_read_frame(v->ic, v->pkt);
+#if VIDEO_TIMING
+		if (v->pt.active) {
+			uint32_t nested = (uint32_t)v->pt.span[PT_READ].sum - reads;
+			play_add(&v->pt, PT_DEMUX, play_now() - start - nested);
+		}
+#endif
 		if (r < 0) {
 			v->read_failed = r != AVERROR_EOF || (v->ic->pb && v->ic->pb->error < 0 &&
 			        v->ic->pb->error != AVERROR_EOF);
@@ -1218,6 +1280,7 @@ static void demux(struct video *v) {
 	audio_flush(v);
 	if (v->eof && v->a.feed && !v->aq.n && !v->a.pend_len)
 		audiod_feed_end(v->a.feed);
+	PLAY_END(v, PT_REFILL, refill);
 }
 
 /* --- Frames --------------------------------------------------------------------------------- */
@@ -1302,6 +1365,17 @@ static void show_rgb(struct video *v, const AVFrame *f, const struct vscale_src 
 	vscale_rgb555(m, s, v->back.px, m->dw);
 }
 
+static void wait_locked(struct video *v, int64_t ms) {
+	struct timespec ts;
+
+	clock_gettime(CLOCK_REALTIME, &ts);
+	ts.tv_nsec += (long)(ms % 1000) * 1000000;
+	ts.tv_sec += ms / 1000 + ts.tv_nsec / 1000000000;
+	ts.tv_nsec %= 1000000000;
+	if (!v->quit && !v->seek_req && v->want_play == v->playing)
+		pthread_cond_timedwait(&v->cv, &v->mu, &ts);
+}
+
 /* Converts f into the back buffer at the view's size and makes it the shown frame. */
 static void show(struct video *v, const AVFrame *f, uint32_t ms) {
 	struct vscale_src s;
@@ -1319,8 +1393,13 @@ static void show(struct video *v, const AVFrame *f, uint32_t ms) {
 	int w = v->view_w, h = v->view_h, turns = v->view_turns;
 	bool vuy = v->want_vuy && !v->vuy_blocked && !s.full_range;
 	/* The back buffer is the frame shown before: video_frame_direct may still be sending it. */
-	while (v->lent && v->lent == v->back.px)
-		pthread_cond_wait(&v->cv, &v->mu);
+	if (v->lent && v->lent == v->back.px) {
+		PLAY_BEGIN(v, blocked);
+		do {
+			pthread_cond_wait(&v->cv, &v->mu);
+		} while (v->lent && v->lent == v->back.px);
+		PLAY_END(v, PT_BUFFER, blocked);
+	}
 	pthread_mutex_unlock(&v->mu);
 	if (w <= 0 || h <= 0)
 		return;
@@ -1328,7 +1407,7 @@ static void show(struct video *v, const AVFrame *f, uint32_t ms) {
 	size_t bytes = (size_t)w * h * (vuy ? 4 : 2);
 	if (v->back.cap < bytes) {
 		free(v->back.px);
-		v->back.px = malloc(bytes);
+		v->back.px = vuy ? aligned_alloc(32, (bytes + 31) & ~(size_t)31) : malloc(bytes);
 		if (!v->back.px && vuy) {
 			v->vuy_blocked = true;
 			vuy = false;
@@ -1349,6 +1428,7 @@ static void show(struct video *v, const AVFrame *f, uint32_t ms) {
 		v->back_gen = gen;
 		history = 0;
 	}
+	PLAY_BEGIN(v, conv);
 	uint32_t t0 = GFX_NOW();
 	if (rgb)
 		show_rgb(v, f, &s, history);
@@ -1356,10 +1436,23 @@ static void show(struct video *v, const AVFrame *f, uint32_t ms) {
 		vscale_run_vuy(&v->map, &s, v->back.px, w);
 	else
 		vscale_run(&v->map, &s, v->back.px, w);
+	PLAY_END(v, vuy ? PT_VUY : PT_RGB, conv);
 	GFX_ADD(GFX_VIDEO_CONV, t0, (uint32_t)(w * h));
 	if (v->cfg.on_frame && !vuy)
 		v->cfg.on_frame(v->cfg.on_frame_ctx, v->back.px, w, h, ms);
 	pthread_mutex_lock(&v->mu);
+	/* Two late pictures can finish within one UI poll. At 25 fps give an
+	   unclaimed picture one poll plus a scheduler tick (30 of 40 ms).
+	   measure.seq excludes preroll and tracks successful UI transfers.
+	   A borrowed buffer is already on its way to the display. */
+	if (vuy && v->ready.vuy && v->measure.running && v->measure.seq != v->seq &&
+	        v->lent != v->ready.px && gen == v->view_gen && !v->overloaded &&
+	        v->late_ms < DROP_MS && v->info.fps_x100 == 2500 &&
+	        (v->vc->codec_id == AV_CODEC_ID_H263 || v->vc->codec_id == AV_CODEC_ID_H263P)) {
+		PLAY_BEGIN(v, blocked);
+		wait_locked(v, 30);
+		PLAY_END(v, PT_BUFFER, blocked);
+	}
 	if (gen == v->view_gen) {
 		struct buf t = v->ready;
 		v->ready = v->back;
@@ -1374,6 +1467,10 @@ static void show(struct video *v, const AVFrame *f, uint32_t ms) {
 static void set_lag(struct video *v, int lag) {
 	if (lag == v->lag)
 		return;
+#if VIDEO_TIMING
+	if (v->pt.active)
+		play_lag(&v->pt, v->lag);
+#endif
 	v->lag = lag;
 	v->on_time = 0;
 	v->vc->skip_frame = lag >= 3   ? AVDISCARD_NONKEY
@@ -1442,15 +1539,10 @@ static bool commands_pending(struct video *v) {
 }
 
 static void wait_ms(struct video *v, int64_t ms) {
-	struct timespec ts;
-
-	clock_gettime(CLOCK_REALTIME, &ts);
-	ts.tv_nsec += (long)(ms % 1000) * 1000000;
-	ts.tv_sec += ms / 1000 + ts.tv_nsec / 1000000000;
-	ts.tv_nsec %= 1000000000;
+	PLAY_BEGIN(v, start);
 	pthread_mutex_lock(&v->mu);
-	if (!v->quit && !v->seek_req && v->want_play == v->playing)
-		pthread_cond_timedwait(&v->cv, &v->mu, &ts);
+	wait_locked(v, ms);
+	PLAY_END(v, PT_WAIT, start);
 	pthread_mutex_unlock(&v->mu);
 }
 
@@ -1461,12 +1553,14 @@ static bool catch_up(struct video *v) {
 	if (!v->vq.n || v->key_pending || (paced && !v->lag))
 		return true;
 	/* Sound and display work can keep a fast decoder past the drop threshold.
-	   Before ordinary recovery, look one decode ahead for local PCM. With
-	   a compressed audio feed, restart H.263 only at an already due key. */
+	   Look one decode ahead with a short PCM reserve. With a deeper
+	   reserve or compressed feed, H.263 can still discard stale packets
+	   up to a verified key that is already due. */
 	bool early = !paced && v->late_ms < CATCH_UP_MS;
 	bool due = early && v->lag >= 2 && v->vc->codec_id == AV_CODEC_ID_H263 &&
 	           !v->vc->has_b_frames && !v->cfg.every_frame &&
-	           v->a.kind != A_PCM && v->a.started && !v->a.failed && !v->a.done;
+	           (v->a.kind == A_PCM ? active_pcm(v) && !pace_pcm(v)
+	                               : v->a.started && !v->a.failed && !v->a.done);
 	if (early && (v->late_ms < DROP_MS || !adaptive_pacing(v) ||
 	        (!due && !pace_pcm(v)) || !keys_often(v)))
 		return true;
@@ -1578,6 +1672,13 @@ static int64_t frame_ms(struct video *v, const AVFrame *f) {
 	return ms - v->cal_off;
 }
 
+static int send_packet(struct video *v, AVPacket *p) {
+	PLAY_BEGIN(v, start);
+	int ret = avcodec_send_packet(v->vc, p);
+	PLAY_END(v, !p ? PT_DRAIN : (p->flags & AV_PKT_FLAG_KEY) ? PT_KEY : PT_INTER, start);
+	return ret;
+}
+
 /* Use the wait before a restarted key to decode one more reference.
  * FFmpeg keeps the next output until receive(). Release the previous
  * display picture first so the current picture takes its place in the
@@ -1590,7 +1691,7 @@ static bool predecode(struct video *v) {
 		return false;
 	av_frame_unref(v->last);
 	int64_t begin = now_ms();
-	int r = avcodec_send_packet(v->vc, p);
+	int r = send_packet(v, p);
 	if (r == AVERROR_EOF || r == AVERROR(EAGAIN))
 		return false;
 	p = q_pop(&v->vq);
@@ -1674,7 +1775,12 @@ static void present(struct video *v, AVFrame *f) {
 static void receive(struct video *v) {
 	int r;
 
-	while ((r = avcodec_receive_frame(v->vc, v->frame)) == 0) {
+	for (;;) {
+		PLAY_BEGIN(v, start);
+		r = avcodec_receive_frame(v->vc, v->frame);
+		PLAY_END(v, PT_RECEIVE, start);
+		if (r != 0)
+			break;
 		v->errors = 0;
 		if (!v->info_decoded) {
 			v->info_decoded = true;
@@ -1770,7 +1876,7 @@ static void step(struct video *v) {
 			v->video_done = true;
 			return;
 		}
-		avcodec_send_packet(v->vc, NULL);
+		send_packet(v, NULL);
 		receive(v);
 		if (v->drained || ++v->errors > 50)
 			v->video_done = true;
@@ -1812,7 +1918,7 @@ static void step(struct video *v) {
 	}
 	bool recovering = v->lag == 2;
 	int64_t before = v->late_ms;
-	int r = avcodec_send_packet(v->vc, p);
+	int r = send_packet(v, p);
 	av_packet_free(&p);
 	v->pk_sent++;
 	if (r < 0 && r != AVERROR(EAGAIN)) {
@@ -1835,7 +1941,7 @@ static void step(struct video *v) {
 	        v->vq.n && !(v->vq.p[v->vq.head]->flags & AV_PKT_FLAG_KEY)) {
 		v->drain_deadline = deadline;
 	} else if ((finish || stalled || (drain_key && v->key_pending)) &&
-	           avcodec_send_packet(v->vc, NULL) >= 0) {
+	           send_packet(v, NULL) >= 0) {
 		receive(v);
 		v->history = 0;
 		avcodec_flush_buffers(v->vc);
@@ -1947,6 +2053,8 @@ static void *engine_main(void *arg) {
 	for (;;) {
 		pthread_mutex_lock(&v->mu);
 		if (v->quit) {
+			/* Finish on the worker so a close cannot race a timed decoder call. */
+			measure_finish(v);
 			pthread_mutex_unlock(&v->mu);
 			break;
 		}
@@ -2006,7 +2114,13 @@ static struct iowin *io_window(struct video *v) {
 		if (lseek(v->fd, (off_t)w->at, SEEK_SET) < 0)
 			return io_failed(v, w->at, "seek");
 		while (w->len < IO_BUF) {
+			PLAY_BEGIN(v, start);
 			ssize_t r = read(v->fd, w->data + w->len, (size_t)(IO_BUF - w->len));
+			PLAY_END(v, PT_READ, start);
+#if VIDEO_TIMING
+			if (v->pt.active && r > 0)
+				v->pt.bytes += (size_t)r;
+#endif
 			if (r < 0 && errno == EINTR)
 				continue;
 			if (r < 0)
@@ -2480,7 +2594,6 @@ void video_close(struct video *v) {
 	if (v->thread_ok) {
 		pthread_mutex_lock(&v->mu);
 		v->quit = true;
-		measure_finish(v);
 		pthread_cond_broadcast(&v->cv);
 		pthread_mutex_unlock(&v->mu);
 		/* A decoder waiting in audiod's feed is not the engine; the engine never waits long. */
@@ -2567,6 +2680,7 @@ int video_frame(struct video *v, uint16_t *dst, int stride, uint32_t *seq) {
 
 	pthread_mutex_lock(&v->mu);
 	if (v->ready.px && v->seq != *seq && v->ready.w == v->view_w && v->ready.h == v->view_h) {
+		PLAY_BEGIN(v, copy);
 		uint32_t t0 = GFX_NOW();
 		for (int y = 0; y < v->ready.h && v->ready.vuy; y++)
 			vscale_vuy_to_rgb565((const uint32_t *)v->ready.px + (size_t)y * v->ready.w, v->ready.w,
@@ -2574,6 +2688,7 @@ int video_frame(struct video *v, uint16_t *dst, int stride, uint32_t *seq) {
 		for (int y = 0; y < v->ready.h && !v->ready.vuy; y++)
 			memcpy(dst + (size_t)y * stride, (const uint16_t *)v->ready.px + (size_t)y * v->ready.w,
 			        (size_t)v->ready.w * 2);
+		PLAY_END(v, PT_COPY, copy);
 		GFX_ADD(v->ready.vuy ? GFX_VIDEO_CONV : GFX_VIDEO_COPY, t0,
 		        (uint32_t)(v->ready.w * v->ready.h));
 		*seq = v->seq;
@@ -2615,10 +2730,23 @@ int video_frame_direct(struct video *v, uint32_t *seq,
 	struct buf b = v->ready;
 	uint32_t n = v->seq;
 	v->lent = b.px;
+#if VIDEO_TIMING
+	unsigned segment = v->pt.active ? v->measure.segments : 0;
+#endif
 	pthread_mutex_unlock(&v->mu);
+#if VIDEO_TIMING
+	uint32_t start = segment ? play_now() : 0;
+#endif
 	int r = send(ctx, b.px, b.w, b.h, b.vuy);
+#if VIDEO_TIMING
+	uint32_t elapsed = segment ? play_now() - start : 0;
+#endif
 	pthread_mutex_lock(&v->mu);
 	v->lent = NULL;
+#if VIDEO_TIMING
+	if (segment && v->pt.active && segment == v->measure.segments)
+		play_add(&v->pt, PT_DIRECT, elapsed);
+#endif
 	if (r >= 0)
 		measure_frame(v, n, true, b.vuy);
 	pthread_cond_broadcast(&v->cv);

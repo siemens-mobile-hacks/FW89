@@ -70,6 +70,56 @@ only within a session where the counter did not reset. These windows include
 command and startup time. RAM boot can add card reads for paging. Compare
 flashed release to flashed release for the final result.
 
+## H.263 on the EL71 debug image
+
+The debug Video package automatically profiles H.263 and H.263+ at stop or
+end. No serial connection or settings file is needed. Install `video.pkg89`
+through Files on a matching debug image with the packaged video engine
+(D131). The package includes the player and the `videoengine.elf` library.
+Opening the library as a program cannot start playback. Close other apps
+first. Reinstall the original Video package to remove the instrumentation.
+
+Use the same 30-second source for each encode, full detail, compact off,
+overlay hidden, no seeking, one play to completion per file. Keep screen
+orientation, power and radio settings fixed. In this sequence I means IMA
+ADPCM and A means AAC. Use 32 kHz mono for both. The last two clips compare
+audio with identical encoded pictures. If AAC switches to ARM on first
+use, play H12A again in the same boot to separate startup recovery.
+
+```sh
+for fps in 10 15 25 12; do
+    python3 tools/video/convert.py --preset el71-hq --fps "$fps" --audio ima source.mkv "H${fps}I.mkv"
+done
+python3 tools/video/convert.py --preset el71-hq --fps 12 --audio aac source.mkv H12A.mkv
+python3 tools/video/playback_report.py --stages dmesg.old.log dmesg.log > stages.csv
+```
+
+At 10 and 12 fps the preset requests one key per second. At 15 and 25 fps
+it requests one every eight frames. Compare `key_ms` too. The CSV joins
+to the normal report by log and summary line number. An incomplete group
+with fewer stages than the footer specifies is discarded. Rotation can
+split a group, so concatenate both files in order before parsing if needed.
+
+The engine reads the STM clock through `gfx_now()`. Fixed bins and sums
+are kept in RAM during active playback. Pauses, seek preroll and the audio
+tail are excluded. Each stage reports calls, total, an upper bound on
+the 95th percentile and maximum elapsed microseconds. Preemption is included.
+
+- `key` and `inter` time FFmpeg send calls by packet flag, including any
+  discarded packets. `drain` is a null send. `receive` includes empty polls.
+  Compare combined codec time per decoded picture with the frame budget.
+- `read` times file reads. `demux` excludes those nested reads but includes
+  seeks. `audio` measures synchronous audiod requests only. It cannot
+  measure the CPU time of the separate sound decoder.
+- `rgb` and `vuy` time conversion. `buffer` is a wait for a lent display
+  buffer. `wait` covers timed sleeps for pacing and recovery.
+- UI `copy`, `direct` (callback duration) and `ui_gap` (interval between
+  distinct pictures taken) overlap worker time. Do not add them to decoder
+  time. A returned callback does not prove that the panel finished drawing.
+- `video h263` reports bytes read and time by lag level. Levels 0 through 3
+  mean normal, discard nonreferences, also skip loop filtering, and keys
+  only. These are requested policies. A stream may have no disposable frames.
+
 ## Proposed first implementation for release firmware
 
 The following controls and records are a design. Only the measurements above
@@ -169,3 +219,121 @@ report masked-IRQ blind spots. A PC histogram cannot measure blocked time.
   read, a decode delay and a delayed display completion separately. Each
   should increase the corresponding bucket. Require a repeatable gain on
   EL71 before calling an emulator improvement a hardware improvement.
+
+## EL71 widescreen follow-up, 2026-12-21
+
+Use the [same source](emu-gaps/2026-12-21-el71-h263-display-timing.md)
+and IMA commands, adding `--no-pad` for W12I and W15I. Play W15I with
+the first profiler, then install the new Video package and play W15I,
+W12I and the original H15I. Compare the same clip across packages first.
+Compare the two sizes within a package separately. The two encodes have
+different macroblock boundaries. Removing the bars does not guarantee
+a smaller file.
+
+In the memory-timed EL71 emulator with full-screen direct output, the
+first profiler on W15I averaged 3.04 ms per VUY conversion and displayed
+13.33 fps. The new loop averaged 1.33 ms and displayed 14.67 fps. The
+new package on H15I averaged 1.75 ms and 13.60 fps. Direct callback time
+was 12.65 ms on W15I and 16.73 ms on H15I. W12I reached 11.70 fps.
+All four runs completed with zero reported audio underruns. These are
+single runs. Handset comparison is pending.
+
+For 180 × 320, ARM926 guest instructions in vscale_vuy_420_armv5te
+fell from 217,600 to 179,520 per picture. For 240 × 320 the counts
+were 237,280 and 237,440. A trial writing eight pixels at once increased
+both counts (235,840 and 311,040) by rereading chroma for the second
+row. The shipped loop keeps four-word stores and reuses chroma between
+rows. Only the final two pixels of widths not divisible by four need
+the scalar path.
+
+## EL71 handset follow-up, 20261221/6
+
+The owner's log has two Video installations and four plays at 208 MHz.
+The order below assumes the first installation was the previous profiler
+and the second was the widescreen build. The log identifies the library
+by name, not revision. The first run stopped after 22.81 seconds. The
+others ended normally. All used direct VUY and 32 kHz mono IMA with
+zero reported audio underruns.
+
+| File and run | UI fps | VUY ms per call | Direct ms per call | Longest UI gap ms | Skipped |
+|---|---:|---:|---:|---:|---:|
+| W15I before | 11.62 | 23.58 | 30.85 | 636 | 43 |
+| W12I after | 11.64 | 6.10 | 22.17 | 702 | 5 |
+| W15I after | 12.77 | 6.15 | 22.31 | 509 | 27 |
+| H15I after | 13.28 | 6.94 | 30.29 | 560 | 6 |
+
+The padded file also improved over the earlier 20261221/4 run. That
+width already used the unrolled loop. Buffer alignment, firmware and
+background load were not independently controlled. No individual read
+in the four runs took over 15 ms. A group of reads could still cost a
+frame. The updated W15I run spent 4.20 s in timed waits. These include
+normal pacing and cannot all be reclaimed by faster code.
+
+The next profiler adds `refill`, the entire demux call including nested
+reads, packet handling and PCM decoding. Compare its maximum with
+`ui_gap`. Do not add it to `demux` and `read`. The footer fields
+`forward_ms` and `back_ms` are the largest applied audio clock corrections
+in each direction, excluding initial synchronization. The CSV accepts
+logs without these fields. Reuse W15I, W12I and H15I from the widescreen kit.
+
+### H.263 PCM read-ahead trial
+
+For H.263 with locally decoded audio the engine now targets 300 ms
+of generated PCM when the smoothed decode takes at least 65% of a
+frame. Below that threshold it retains 150 ms at 32 kHz. Previously a
+crossing could fill the 32 KiB feed on top of the sound decoder's ring.
+The ordinary prefill, low-rate reserve, early key decision and sustained
+overload recovery still apply.
+
+Single emulator runs using the same earlier debug core and the two
+instrumented packages, memory timing enabled, full-screen, IMA sound:
+
+| Clip | Policy | UI fps | Longest refill ms | Longest UI gap ms | Dropped | Skipped |
+|---|---|---:|---:|---:|---:|---:|
+| W12I | Baseline | 11.80 | 453 | 490 | 4 | 3 |
+| W12I | Adaptive reserve | 12.03 | 33 | 110 | 0 | 0 |
+| W15I | Baseline | 13.37 | 381 | 590 | 36 | 14 |
+| W15I | Adaptive reserve | 14.10 | 390 | 649 | 8 | 19 |
+| H15I | Adaptive reserve | 14.10 | 37 | 539 | 28 | 0 |
+
+All runs reported zero underruns. The changes do not establish a fix
+for long gaps at 15 fps. A four-packet limit cut W15I's longest refill
+to 39 ms but the longest UI gap reached 809 ms. A fixed 300 ms reserve
+gave a 1,138 ms gap. Neither trial is in the package. In a separate
+host comparison with a 44 ms decoder delay and 13 ms added to each
+32 KiB read, W15I's longest refill went from 149 to 16 ms. The host
+test does not model display contention. Confirm on the handset.
+
+### EL71 handset and higher frame rates
+
+The last three completed runs in `tmp/20261221/9/dmesg.log` on the
+phone used mono 32 kHz IMA audio. All reported zero audio underruns
+and zero skipped frames. The installation messages do not identify the
+package revision, so these results alone cannot establish the effect
+of the reserve policy.
+
+| Clip | UI fps | UI frames / decoded | Dropped | Longest refill ms | Longest UI gap ms |
+|---|---:|---:|---:|---:|---:|
+| W15I | 15.05 | 449 / 449 | 0 | 71 | 140 |
+| W12I | 12.04 | 359 / 359 | 0 | 36 | 126 |
+| H15I | 14.82 | 442 / 449 | 7 | 64 | 313 |
+
+W15I spent 36.94 ms per decoded frame in key and inter decoding,
+6.29 ms in VUY conversion and 12.96 ms in refills. These stages took
+56.2 ms per frame on average. Refills already include reads and demux.
+The UI can overlap the worker. The 18 and 20 fps frame periods are
+55.6 and 50 ms. Refill cost per picture and inter-frame differences
+can change with frame rate, so measure both on the phone.
+
+Use the same 30-second source with `tools/video/convert.py --preset
+el71-hq --no-pad --audio ima` and set `--fps` to 18 or 20. Keep the
+installed package fixed. After transfers finish, play W15I, W18I and
+W20I to completion in full screen, then collect dmesg. Compare the
+stage totals per decoded frame along with UI gaps, drops, skips and
+underruns.
+
+One emulator run per clip with memory timing enabled and the adaptive
+package from `169f387c` completed with zero audio underruns. W18I showed
+470 frames (15.75 fps), dropped 9 and skipped 60. W20I showed 500
+(16.74 fps), dropped 2 and skipped 97. Treat these as playback checks
+only. See the [EL71 timing gap](emu-gaps/2026-12-21-el71-h263-display-timing.md).

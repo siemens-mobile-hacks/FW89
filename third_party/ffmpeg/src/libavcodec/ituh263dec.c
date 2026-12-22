@@ -526,13 +526,36 @@ static void h263_pred_acdc(MpegEncContext * s, int16_t *block, int n)
         ac_val[8 + i] = block[s->idsp.idct_permutation[i]];
 }
 
+// FW89: The first nine bits often include the sign. Pack the signed
+// coefficient, bit count including sign, and run into one word. Zero
+// leaves long codes, escapes and invalid entries to GET_RL_VLC.
+static void h263_init_short_vlc(H263DecContext *h)
+{
+    int q = h->c.qscale;
+    if (q <= 0 || q > 31 || q == h->short_q)
+        return;
+    const RL_VLC_ELEM *vlc = ff_h263_rl_inter.rl_vlc[q];
+    for (int k = 0; k < (1 << TEX_VLC_BITS); k++) {
+        int len = vlc[k].len8;
+        unsigned entry = 0;
+        if (len > 0 && len < TEX_VLC_BITS && vlc[k].run != 66) {
+            int sign = k & (1 << (TEX_VLC_BITS - len - 1));
+            entry = (uint16_t)(sign ? -vlc[k].level : vlc[k].level) |
+                    ((len + 1) << 16) | ((unsigned)vlc[k].run << 24);
+        }
+        h->short_vlc[k] = entry;
+    }
+    h->short_q = q;
+}
+
 static int h263_decode_block(H263DecContext *const h, int16_t block[64],
                              int n, int coded)
 {
     int level, i, j, run;
     const RLTable *rl = &ff_h263_rl_inter;
     const uint8_t *scan_table;
-    GetBitContext gb = h->gb;
+    // FW89: Only the bit position changes before an alternate VLC retry.
+    int start_index = h->gb.index;
     // FW89: MPEG-4 already needs these tables for all 31 quantizers.
     // Chroma may use a different quantizer with modified quantization.
     int q = ff_mpv_h263_scaled(&h->c) ? (n < 4 ? h->c.qscale : h->c.chroma_qscale) : 0;
@@ -594,14 +617,53 @@ retry:
     {
     const RL_VLC_ELEM *vlc = rl->rl_vlc[q];
     OPEN_READER(re, &h->gb);
+    const uint32_t *fast = q && q == h->short_q ? h->short_vlc : NULL;
     unsigned refill = 0;
     i--; // offset by -1 to allow direct indexing of scan_table
     for(;;) {
         // FW89: a regular H.263 code takes at most 12 bits plus sign.
         // Keep the remaining bits until the next code may span the cache.
         if (re_index >= refill) {
+#if HAVE_ARMV5TE && !defined(__thumb__)
+            // Read unaligned big-endian bytes without a separate byte swap.
+            unsigned t, u;
+            __asm__("ldrb %0, [%3, #3]\n\t"
+                    "ldrb %1, [%3, #2]\n\t"
+                    "ldrb %2, [%3, #1]\n\t"
+                    "orr %0, %0, %1, lsl #8\n\t"
+                    "ldrb %1, [%3]\n\t"
+                    "orr %0, %0, %2, lsl #16\n\t"
+                    "orr %0, %0, %1, lsl #24"
+                    : "=&r"(re_cache), "=&r"(t), "=&r"(u)
+                    : "r"(h->gb.buffer + (re_index >> 3)) : "memory");
+            re_cache <<= re_index & 7;
+#else
             UPDATE_CACHE(re, &h->gb);
+#endif
             refill = (re_index & ~7U) + 32 - 12;
+        }
+        if (fast) {
+            unsigned entry = fast[SHOW_UBITS(re, &h->gb, TEX_VLC_BITS)];
+            if (entry) {
+                int bits = (entry >> 16) & 255;
+                int pos = i + (entry >> 24);
+                if (pos < 64) {
+                    SKIP_BITS(re, &h->gb, bits);
+                    block[scan_table[pos]] = entry;
+                    i = pos;
+                    continue;
+                }
+                // ff_rl_init_vlc adds 192 to a last run. Only an ordinary
+                // scaled block uses this table, so no prediction remains.
+                if ((unsigned)(pos - 192) < 64) {
+                    SKIP_COUNTER(re, &h->gb, bits);
+                    CLOSE_READER(re, &h->gb);
+                    h->c.block_last_index[n] = pos - 192;
+                    block[scan_table[pos - 192]] = entry;
+                    return 0;
+                }
+                // Leave overflow to the normal alternate VLC retry below.
+            }
         }
         GET_RL_VLC(level, run, re, &h->gb, vlc, TEX_VLC_BITS, 2, 0);
         if (run == 66) {
@@ -671,7 +733,7 @@ retry:
                 rl = &ff_rl_intra_aic;
                 q = 0; // Alternative inter VLC only has an unscaled table.
                 i = 0;
-                h->gb = gb;
+                h->gb.index = start_index;
                 h->c.bdsp.clear_block(block);
                 goto retry;
             }
@@ -1408,5 +1470,6 @@ int ff_h263_decode_picture_header(H263DecContext *const h)
         for(i=0; i<50; i++) av_log(h->c.avctx, AV_LOG_DEBUG, "%d", get_bits1(&h->gb));
     }
 
+    h263_init_short_vlc(h);
     return 0;
 }

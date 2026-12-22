@@ -135,13 +135,14 @@ int main(int argc, char **argv) {
 				fails += check(sizes[i][0], sizes[i][1], cy, skew, 3, false, false);
 				n++;
 			}
-	static const int widths[] = {2, 6, 8, 10, 16, 24, 40, 128, 160, 176, 240, 320};
+	static const int widths[] = {2, 6, 8, 10, 12, 14, 16, 24, 40, 128, 160, 176, 180, 240, 320};
 	for (size_t i = 0; i < sizeof(widths) / sizeof(widths[0]); i++)
 		for (int quarters = 4; quarters <= 6; quarters += 2)
-			for (int skew = 0; skew < 4; skew++) {
-				fails += check(widths[i], 90, 1, skew, quarters, false, false);
-				n++;
-			}
+			for (int skew = 0; skew < 4; skew++)
+				for (int flip = 0; flip <= 1; flip++) {
+					fails += check(widths[i], 90, 1, skew, quarters, false, flip);
+					n++;
+				}
 	static const int turned[][2] = {
 	        {320, 240}, {240, 320}, {176, 144}, {2, 16}, {6, 18}, {34, 30}, {18, 14}};
 	for (size_t i = 0; i < sizeof(turned) / sizeof(turned[0]); i++)
