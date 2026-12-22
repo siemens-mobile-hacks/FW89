@@ -347,6 +347,47 @@ class AppStore(unittest.TestCase):
         out = self.ok(img, 'install', huge)
         self.assertIn('install -28: huge doesn\'t fit', out)
 
+    def test_data_tail(self):
+        """.data that doesn't end on a word is stored whole."""
+        img = self.image('tail')
+        out = self.ok(img, 'install', self.build('tail', 'tail.c'), ',', 'run', 'tail')
+        self.assertIn('tail 1 2 3 4 5 6 7\n', out)
+        out = self.ok(img, 'run', 'tail', core=2, relink=True)
+        self.assertIn('tail 1 2 3 4 5 6 7\n', out)
+
+    def test_compaction_relinks_users(self):
+        """A library that moves to make room for a package's files leaves its users ready."""
+        lib = self.build('padded-lib', 'lib.c', defines=['-DPAD=56000'])
+        user = self.build('padded-lib-user', 'user.c', defines=['-DUSER_NEEDS="1.2"', '-DPAD=20000'],
+                          opts=['--lib', lib])
+        pads = {i: self.build(f'pad{i}', 'pad.c', defines=[f'-DNAME="pad{i}"', '-DPAD=56000'])
+                for i in (0, 2, 3, 5)}
+        motd = self.tmp / 'big-motd.txt'
+        motd.write_bytes(b'm' * 90000)
+        base = self.image('relink-users')
+        self.ok(base, 'install', pads[0], ',', 'install', lib, ',', 'install', pads[2], ',',
+                'install', pads[3], ',', 'install', user, ',', 'install', pads[5], ',',
+                'uninstall', 'pad0', ',', 'uninstall', 'pad2')
+
+        def address(out, name):
+            return re.search(rf'^module {name} .* at (\S+)', out, re.M).group(1)
+        before = address(self.ok(base, 'list'), 'mylib')
+        out = self.ok(base, 'res', 'docs', f'motd={motd}', ',', 'list', ',', 'run', 'user')
+        self.assertIn("docs's files installed", out)
+        self.assertNotEqual(address(out, 'mylib'), before)
+        self.assertIn(('user', '1.0', 'ready'), modules(out))
+        self.assertIn('lib 42 1\nexit 0', out)
+
+    def test_compact_keeps_readonly_copies(self):
+        """An uninstall after a compaction still buries the read-only copy."""
+        img = self.image('ro-compact')
+        self.ok(img, 'install', self.lib(), host=True)
+        out = self.ok(img, 'list', core=2, relink=True, readonly=0, host=True)
+        self.assertEqual(modules(out), [('mylib', '1.5', 'ready')])
+        out = self.ok(img, 'compact', ',', 'uninstall', 'mylib', core=2, readonly=0, host=True)
+        self.assertIn('uninstall 0: mylib uninstalled', out)
+        self.assertEqual(modules(self.ok(img, 'list', core=2, readonly=0, host=True)), [])
+
     def test_compaction_skips_waiting(self):
         img = self.image('waiting-compact')
         # The first two-block window contains only a waiting app. Block 2

@@ -169,6 +169,7 @@ struct appstore {
 	uint32_t next_seq;
 	uint32_t writes; /* program and erase calls made, for the tests */
 	struct appstore_work work; /* env.progress: the caller zeroes it before a call */
+	bool moved;                /* a module moved to make room: its users are stale */
 	bool finish_step;          /* write_record: report APPSTORE_STEP_FINISH after programming */
 	char error[128];
 	char installed[APPSTORE_NAME_MAX + 1]; /* the last appstore_install's module */

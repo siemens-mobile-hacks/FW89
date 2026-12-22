@@ -10,6 +10,7 @@ which must fail cleanly. Skipped without arm-none-eabi-gcc and qemu-arm.
 import os
 import random
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
@@ -215,6 +216,22 @@ class ElfLoad(unittest.TestCase):
             self.assertIn(p.returncode, (0, 1), p.stdout + p.stderr)
             if p.returncode:
                 self.assertIn('error: ', p.stdout)
+
+    def test_region_size_limit(self):
+        """A section size near 4 GiB, which a caller's rounding would wrap to nothing."""
+        data = bytearray(self.built('fuzz', 'relocs.c', 'relocs_asm.S', thumb=True).read_bytes())
+        shoff, = struct.unpack_from('<I', data, 32)
+        shnum, = struct.unpack_from('<H', data, 48)
+        bss = [shoff + 40 * i for i in range(shnum)
+               if struct.unpack_from('<I', data, shoff + 40 * i + 4)[0] == 8]  # SHT_NOBITS
+        self.assertTrue(bss)
+        bad = self.tmp / 'huge.elf'
+        for size in (0xFFFFFFFE, 0xFFFFFF00, (16 << 20) + 1):
+            struct.pack_into('<I', data, bss[0] + 20, size)
+            bad.write_bytes(data)
+            p = run(self.host, bad, check=False)
+            self.assertEqual(p.returncode, 1, p.stdout + p.stderr)
+            self.assertIn('overflows its region', p.stdout)
 
     def test_package(self):
         lib = self.built('pkglib', 'lib.c')
