@@ -339,7 +339,9 @@ static int powerd_status_cmd(void) {
 	        s.screen.state < 3 ? screen_names[s.screen.state] : "?", s.screen.level, s.brightness,
 	        s.backlight_s, s.autolock_s, s.inhibit, s.battery.offset_mv, s.battery.loaded,
 	        s.battery.charge < 6 ? charge_names[s.battery.charge] : "?",
-	        s.battery.charge_reason < 9 ? reason_names[s.battery.charge_reason] : "?");
+	        s.battery.charge_reason < sizeof(reason_names) / sizeof(reason_names[0])
+	                ? reason_names[s.battery.charge_reason]
+	                : "?");
 	return 0;
 }
 
