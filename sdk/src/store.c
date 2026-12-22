@@ -101,6 +101,7 @@ static void name_list(const char *names, unsigned n, size_t size, bool shown, ch
 #define WINDOW_HALF ((MEMPROT_WINDOW_END - MEMPROT_WINDOW_START) / 2)
 #define MAPS        32
 #define PKG_MAX     (8u << 20)
+#define PKG_MEMBER_MAX 95 /* bytes of a name in a .pkg89, as fw89pkg.py has it */
 
 /* Recursive by hand: the NuttX configuration has no mutex types. */
 static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
@@ -1153,17 +1154,22 @@ static uint32_t rd32(const uint8_t *p) {
 	return rd16(p) | rd16(p + 2) << 16;
 }
 
-/* Entry I of a zip's central directory: its name and bytes (inflated into *FREE_ME if packed). */
-static int zip_entry(const uint8_t *z, size_t zlen, uint32_t *cd, char *name, size_t nlen,
-        const uint8_t **data, uint32_t *size, uint8_t **free_me) {
+/* The entry of a zip's central directory at *CD: its name and bytes (inflated into *FREE_ME if
+ * packed). With ONLY, an entry of another name is checked but not unpacked: *DATA is NULL. */
+static int zip_entry(const uint8_t *z, size_t zlen, uint32_t *cd, const char *only,
+        char name[PKG_MEMBER_MAX + 1], const uint8_t **data, uint32_t *size, uint8_t **free_me) {
 	*free_me = NULL;
+	*data = NULL;
+	*size = 0;
 	if (*cd > zlen || zlen - *cd < 46 || rd32(z + *cd) != 0x02014b50)
 		return -EINVAL;
 	const uint8_t *e = z + *cd;
 	uint32_t method = rd16(e + 10), csize = rd32(e + 20), usize = rd32(e + 24);
 	uint32_t fn = rd16(e + 28), extra = rd16(e + 30), comment = rd16(e + 32), lh = rd32(e + 42);
-	if (fn + extra + comment > zlen - *cd - 46 || fn >= nlen || memchr(e + 46, 0, fn))
+	if (fn + extra + comment > zlen - *cd - 46 || memchr(e + 46, 0, fn))
 		return -EINVAL;
+	if (fn > PKG_MEMBER_MAX)
+		return -ENAMETOOLONG;
 	memcpy(name, e + 46, fn);
 	name[fn] = 0;
 	*cd += 46 + fn + extra + comment;
@@ -1175,6 +1181,8 @@ static int zip_entry(const uint8_t *z, size_t zlen, uint32_t *cd, char *name, si
 	uint32_t at = lh + header;
 	if (at > zlen || csize > zlen - at || usize > PKG_MAX)
 		return -EINVAL;
+	if (only && strcmp(name, only))
+		return method == 0 || method == 8 ? 0 : -ENOTSUP;
 	if (method == 0) {
 		if (csize != usize)
 			return -EINVAL;
@@ -1196,6 +1204,39 @@ static int zip_entry(const uint8_t *z, size_t zlen, uint32_t *cd, char *name, si
 	*data = *free_me;
 	*size = usize;
 	return 0;
+}
+
+static bool is_share(const char *name) {
+	return !strncmp(name, "share/", 6) && name[6] && name[strlen(name) - 1] != '/';
+}
+
+/* A .pkg89's share/ files, for appstore_install_resources. */
+struct shares {
+	unsigned n;
+	const char **names;
+	const void **datas;
+	uint32_t *lens;
+	uint8_t **frees;
+	char (*text)[PKG_MEMBER_MAX + 1];
+};
+
+static int shares_alloc(struct shares *f, unsigned n) {
+	f->names = calloc(n, sizeof(*f->names));
+	f->datas = calloc(n, sizeof(*f->datas));
+	f->lens = calloc(n, sizeof(*f->lens));
+	f->frees = calloc(n, sizeof(*f->frees));
+	f->text = calloc(n, sizeof(*f->text));
+	return f->names && f->datas && f->lens && f->frees && f->text ? 0 : -ENOMEM;
+}
+
+static void shares_free(struct shares *f) {
+	for (unsigned i = 0; i < f->n; i++)
+		free(f->frees[i]);
+	free(f->names);
+	free(f->datas);
+	free(f->lens);
+	free(f->frees);
+	free(f->text);
 }
 
 /* A .pkg89: every .elf in it, then its share/ files, as one bundle. */
@@ -1222,24 +1263,19 @@ static int install_pkg(const char *path, char *why, size_t len) {
 	}
 	int ret = eocd ? 0 : -ENOEXEC;
 	unsigned modules = 0, nfiles = 0;
-	const char *names[32];
-	const void *datas[32];
-	uint32_t lens[32];
-	uint8_t *frees[32];
-	char *name_buf = malloc(32 * 96);
-	if (!name_buf)
-		ret = -ENOMEM;
+	struct shares files = {0};
 	char last[APPSTORE_NAME_MAX + 1] = "";
 	/* The bundle is the package's name (its "manifest", fw89pkg.py pkg), else the file's. */
 	for (uint32_t i = 0, at = cd; !ret && i < count; i++) {
-		char name[96];
+		char name[PKG_MEMBER_MAX + 1];
 		const uint8_t *data;
 		uint32_t size;
 		uint8_t *mem;
-		ret = zip_entry(z, zlen, &at, name, sizeof(name), &data, &size, &mem);
+		ret = zip_entry(z, zlen, &at, "manifest", name, &data, &size, &mem);
 		if (ret)
 			break;
-		if (!strcmp(name, "manifest")) {
+		nfiles += is_share(name);
+		if (data) {
 			for (uint32_t k = 0; k + 5 < size; k++)
 				if ((k == 0 || data[k - 1] == '\n') && !memcmp(data + k, "name=", 5)) {
 					uint32_t e = k + 5;
@@ -1251,12 +1287,14 @@ static int install_pkg(const char *path, char *why, size_t len) {
 		}
 		free(mem);
 	}
+	if (!ret && nfiles)
+		ret = shares_alloc(&files, nfiles);
 	for (uint32_t i = 0, at = cd; !ret && i < count; i++) {
-		char name[96];
+		char name[PKG_MEMBER_MAX + 1];
 		const uint8_t *data;
 		uint32_t size;
 		uint8_t *mem;
-		ret = zip_entry(z, zlen, &at, name, sizeof(name), &data, &size, &mem);
+		ret = zip_entry(z, zlen, &at, NULL, name, &data, &size, &mem);
 		if (ret)
 			break;
 		size_t nl = strlen(name);
@@ -1267,24 +1305,25 @@ static int install_pkg(const char *path, char *why, size_t len) {
 				snprintf(last, sizeof(last), "%s", g_s.installed);
 			}
 			free(mem);
-		} else if (!strncmp(name, "share/", 6) && name[nl - 1] != '/' && nfiles < 32) {
-			char *n = name_buf + nfiles * 96;
-			snprintf(n, 96, "%s", name + 6);
-			names[nfiles] = n;
-			datas[nfiles] = data;
-			lens[nfiles] = size;
-			frees[nfiles++] = mem;
+		} else if (is_share(name)) {
+			unsigned k = files.n++;
+			strcpy(files.text[k], name + 6);
+			files.names[k] = files.text[k];
+			files.datas[k] = data;
+			files.lens[k] = size;
+			files.frees[k] = mem;
 		} else {
 			free(mem);
 		}
 	}
 	if (!ret && !modules)
 		ret = -ENOEXEC;
-	if (!ret && nfiles)
-		ret = appstore_install_resources(&g_s, bundle, nfiles, names, datas, lens, msg, sizeof(msg));
-	for (unsigned i = 0; i < nfiles; i++)
-		free(frees[i]);
-	free(name_buf);
+	if (ret == -ENAMETOOLONG)
+		snprintf(msg, sizeof(msg), "a file name in it is over %d bytes", PKG_MEMBER_MAX);
+	if (!ret && files.n)
+		ret = appstore_install_resources(
+		        &g_s, bundle, files.n, files.names, files.datas, files.lens, msg, sizeof(msg));
+	shares_free(&files);
 	free(z);
 	return outcome(ret, ret ? bundle : last, msg, why, len);
 }
@@ -1477,7 +1516,7 @@ static struct {
 	bool started; /* not yet collected */
 	atomic_bool ended;
 	int kind, ret;
-	char arg[160], name[APPSTORE_NAME_MAX + 1], why[160];
+	char arg[512], name[APPSTORE_NAME_MAX + 1], why[160]; /* arg: as long as Files' paths */
 } g_job;
 
 static int relink_job(char *why, size_t len) {
@@ -1759,6 +1798,8 @@ static void *job_main(void *arg) {
 static int job_start(int kind, const char *arg, const char *caller) {
 	if (atomic_load(&g_job_running))
 		return -EBUSY;
+	if (strlen(arg) >= sizeof(g_job.arg))
+		return -ENAMETOOLONG;
 	if (g_job.started) /* ended, never collected: its screen went away */
 		pthread_join(g_job.thread, NULL);
 	g_job.started = false;

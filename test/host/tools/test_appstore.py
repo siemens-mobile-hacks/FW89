@@ -534,6 +534,16 @@ class AppStore(unittest.TestCase):
     def fw89pkg(self, *args, check=True):
         return run(sys.executable, FW89PKG, *args, check=check)
 
+    def test_package_names(self):
+        """The packer refuses a resource name that the phone's installer would."""
+        textlib = self.build('textlib', 'textlib.c')
+        motd = self.tmp / 'motd.txt'
+        motd.write_text('x')
+        for name, good in (('n' * 89, True), ('n' * 90, False), ('Ж' * 45, False)):
+            r = self.fw89pkg('pkg', '-o', self.tmp / 'p.pkg89', '--name', 'p', '--version', '1',
+                             '--res', f'{name}={motd}', textlib, check=good)
+            self.assertEqual(r.returncode == 0, good, r.stderr)
+
     def test_titles(self):
         """Friendly names (FW89_TITLE, --title), English only: checked by fw89pkg.py, the main
         module's in a package's manifest, kept by the store, and in the .pkg89 the store gives
