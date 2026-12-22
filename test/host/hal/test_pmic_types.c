@@ -231,6 +231,11 @@ static void run(uint8_t id) {
 	EXPECT(nlog == script_at, "inhibited card enables reached the bus");
 	regs[D1094XX_SUPPLY_ENABLE_2] = 0x08;
 	EXPECT(!hal_pmic_usb(false) && regs[D1094XX_SUPPLY_ENABLE_2] == 0x09, "USB regulator");
+	if (fw89_board_is(FW89_PHONE_S75)) {
+		unsigned idle_at = nlog;
+		EXPECT(!hal_pmic_usb(false) && logged(idle_at, D1094XX_SUPPLY_ENABLE_2, 0x09),
+		        "S75 programs idle USB supply");
+	}
 	regs[D1094XX_SUPPLY_ENABLE_2] = 0x0B;
 	EXPECT(!hal_pmic_usb(false) && regs[D1094XX_SUPPLY_ENABLE_2] == 0x09, "stale USB pull-up");
 	ignore_supply = true;

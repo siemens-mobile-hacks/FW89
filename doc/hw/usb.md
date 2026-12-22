@@ -16,7 +16,8 @@ The example and its USB library sources match FW89's BSP at 8c288420.
   After endpoint zero is ready, assert USBHS1, drive SERIAL_EN low and
   set USB_CFG to PHY_ENABLE | DRIVE_ENABLE. See the EL71
   [switch](board-el71.md) and the S75 [connector](board-s75.md).
-  FW89 leaves AC_RX and AC_TX alone and restores SERIAL_EN on detach.
+  The S75 uses the stock connector sequence described below. All phones
+  restore the saved connector settings on detach.
 * Use the BSP's `usb_msc_start` for the mass storage descriptors and the
   shared control path in `lib/usb-cdc-acm.c`. The default bulk endpoints
   are IN 1 and OUT 2 (slots 2 and 3). Read each slot's byte count and
@@ -56,6 +57,43 @@ without `--no-host` exercises enumeration, disk I/O, eject and reconnect.
 
 ### S75 connector order
 
+On 2026-12-22, traced S75v40 with the same options as v52 below, both
+with a USB cable at boot and on a change from data-cable to usb-cable.
+At boot A01CBADC drives SERIAL_EN high (0x700). On insertion A01CBEC4
+parks AC_CTS, AC_DCD, AC_RTS and AC_RX at 0x8100 and AC_TX at 0x100.
+During hot plug this ends at 8.376823 s. A01CBBEC sets AC_RTS to
+0x003 and AC_DCD to 0x500, then A01CBF00 sets AC_DCD to 0x700.
+The controller sequence starts at 8.446137 s, about 69 ms after
+releasing TX. With the cable at boot the gap is about 968 ms.
+
+| Order | S75v40 write | PC |
+| --- | --- | --- |
+| 1 | SCU_RST_REQ.USB set then clear | A02243A0, A02243AC |
+| 2 | USB_CLC = 0x100 | A02243B8 |
+| 3 | SERIAL_EN = 0x500 | A02243C4 |
+| 4 | USB_CFG = 3, USB_CONTROL = 1 | A02243CC, A02243D0 |
+| 5 | USB_DEVICE_ADDRESS = 0, then FIFO setup | A02243D8, A02243EC, A0224400 |
+| 6 | SUPPLY_ENABLE_2 = 0x0B | PMIC trace, 8.446362 s |
+
+FW89 parks RX and TX before the 90 ms disconnect so console traffic
+cannot drive D+ through Z1501. The S75 then isolates the UART, enables
+the PHY and controller, prepares endpoint zero and asserts USBHS1 last.
+At boot v40 explicitly writes 09 to PMIC 07 at 0.187574 s. FW89 writes
+and verifies the regulator setting before disconnect even when 07 already
+reads 09. Other supply bits are preserved.
+Keep the BSP's address enable bit and mass storage endpoint layout.
+Leave accessory pins as inputs. A [DCA-540 cable](https://pinoutguide.com/CellularPhones-A-N/siemens_dca-540_cable_pinout.shtml)
+can ground pins 5, 6 and 7.
+
+If the address is still zero with no SETUP after three quiet seconds,
+the S75's one retry samples the connector via Z1501. With the PHY off
+and RX and TX still inputs, sample before and after asserting USBHS1.
+Then isolate UART and enable the PHY as in the BSP. In `usb: sense`,
+TX is the UART side of D+ and RX is the UART side of D−. A TX change
+from 0 to 1 would be consistent with the pull-up reaching the connector.
+The samples depend on Z1501 and the input buffers. They cannot establish
+the voltage at the PC. `supply_ok` reports only the PMIC transaction.
+
 On 2026-12-21, traced the owner's S75v52 with emulator 631b8405c5,
 `--accessory data-cable --serial USB=<pty> --trace-io USB,GPIO,PMIC,CGU
 --trace-time`, then switched IO_CONNECTOR to usb-cable. The stock sets
@@ -94,7 +132,8 @@ to the USB controller. Resetting USB_CFG alone cannot remove it.
 
 SUPPLY_ENABLE_2 (0x07) bits 0 and 1 are VREGUSB_EN and USBHS1_EN
 (`peripheral/pmic/D1094XX.h`). FW89 clears USBHS1 and enables VREGUSB
-before the 90 ms disconnect. SERIAL_EN goes low after USBHS1 is set.
+before the 90 ms disconnect. On the S75 SERIAL_EN goes low before the PHY
+is enabled. On other models it goes low after USBHS1 is set.
 The stock's USB_MODE signal comes from the PMIC, independently of
 USB_CFG. Readback verifies the register value only.
 

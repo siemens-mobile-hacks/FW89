@@ -6103,8 +6103,12 @@ config where present) and one for the card slot on phones with a slot.
 An empty slot reports no medium. Each disk returns to the phone on eject,
 or on disconnect if the host did not eject it.
 
-- Follow the BSP CDC ACM example for clock selection, controller reset,
-  attachment order and bulk endpoints. Keep mass storage descriptors.
+- Follow the BSP CDC ACM example for clock selection, controller reset
+  and bulk endpoints. Keep mass storage descriptors. On S75, follow the
+  [stock connector order](hw/usb.md#s75-connector-order). Release the
+  console pins for the full disconnect interval, isolate the serial
+  switch, enable the PHY and prepare endpoint zero before the pull-up.
+  Restore the pins on detach. Leave the accessory ID pins as inputs.
   Set the 104 MHz PLL at boot and switch phase 4 to 48 MHz under the
   card lock for the session. This limits card transfers to 12 MHz and
   requires adjusting CLKOUT2 to preserve the camera's clock.

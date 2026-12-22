@@ -33,6 +33,17 @@ On 2026-12-22 the revised FW89 in the emulator logged CGU_CON0 2220080b,
 GET_DESCRIPTOR and address 1 with the serial host. Without a host it
 still sampled J. The model cannot reproduce the sustained SE0 in the photos.
 
+The owner then tested 26513841 and stock with the same phone and cable.
+Stock enumerated twice at full speed on Linux as Siemens USB Connectivity
+(11f5:0004). The pl2303 driver errors followed descriptor reads. FW89
+produced no plug event. In the owner's 20261221/11/dmesg.log the ST 0x25
+S75 recorded CON0 2220080b, TX 210, SERIAL_EN 500 and SUPPLY_ENABLE_2 0b.
+Both idle samples had SE0, no resets, no events and no SETUP. Removal
+after 19.448 s showed SE1. The standard virtual S75 has a Dialog 0x85
+PMIC. Both parts get the same stock supply writes (pmic.md fact 19).
+The cable can carry native USB data. The physical cause of the missing
+attach in FW89 remains open.
+
 ## What should happen
 
 A host that never detects the pull-up cannot enumerate the device.

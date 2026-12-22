@@ -102,7 +102,9 @@ int hal_pmic_usb(bool attach) {
 	uint8_t supply;
 	int ret = hal_i2c_read_reg(PMIC, D1094XX_SUPPLY_ENABLE_2, &supply, 1);
 	uint8_t bits = attach ? USB_SUPPLIES : D1094XX_SUPPLY_ENABLE_2_VREGUSB_EN;
-	if (!ret && (supply & USB_SUPPLIES) != bits) {
+	/* Stock S75 explicitly programs VREGUSB before USBHS1 even when
+	 * SUPPLY_ENABLE_2 already reads 09 at boot (doc/hw/usb.md). */
+	if (!ret && ((supply & USB_SUPPLIES) != bits || (!attach && fw89_board_is(FW89_PHONE_S75)))) {
 		supply = (supply & ~USB_SUPPLIES) | bits;
 		ret = hal_i2c_write_reg(PMIC, D1094XX_SUPPLY_ENABLE_2, supply);
 		if (!ret)

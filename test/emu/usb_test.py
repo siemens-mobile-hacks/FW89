@@ -143,6 +143,9 @@ def run(a, flash, card):
         emu.monitor(a.name, connector + 'usb-cable')
         pos = phone.wait(0, r'usb: D\+ enabled').end()
         assert re.search(r'usb: clock .* con0=2220080b .* clc=100 ctrl=1 cfg=3', phone.serial()[:pos])
+        if a.board == 's75':
+            # Bit 9 reads the live pin level in input mode.
+            assert re.search(r'usb: serial=\w+->500 rx=8[13]00 tx=[13]00 ', phone.serial()[:pos])
         if ports:
             # The virtual serial host configures the device before looking
             # for a modem interface. Storage itself is tested over USB/IP.
@@ -154,6 +157,8 @@ def run(a, flash, card):
             return
         if a.no_host:
             pos = phone.wait(0, 'usb: retry attach', 30).end()
+            if a.board == 's75':
+                phone.wait(pos, r'usb: sense tx=[01]->[01] rx=[01]->[01] supply_ok=1')
             phone.wait(pos, 'usb: waiting', 30)
             emu.monitor(a.name, connector + 'data-cable')
             phone.wait(pos, 'usb: detached')
