@@ -5,6 +5,7 @@ import binascii
 import bz2
 import gzip
 import io
+import struct
 import subprocess
 import sys
 import tarfile
@@ -191,6 +192,27 @@ def main():
         run('pack', 'utf/тест.txt')
         with zipfile.ZipFile(root / 'utf/тест.txt.zip') as z:
             assert z.read('тест.txt') == data
+        # Names that aren't UTF-8 are CP866. One that isn't although the archive says so gets a
+        # number, and the entries after it are there too.
+        names = [b'a.txt', 'Привет.txt'.encode('cp866'), 'Мир/ё.txt'.encode('cp866'),
+                 bytes(range(0x80, 0x100)), b'z.txt']
+        for flag in (0, 0x800):
+            out, directory = b'', b''
+            for name in names:
+                sizes = struct.pack('<IIIHH', zlib.crc32(data), len(data), len(data), len(name), 0)
+                local = len(out)
+                out += struct.pack('<IHHHHH', 0x04034b50, 20, flag, 0, 0, 0x21) + sizes + name + data
+                directory += (struct.pack('<IHHHHHH', 0x02014b50, 20, 20, flag, 0, 0, 0x21) + sizes +
+                              struct.pack('<HHHII', 0, 0, 0, 0, local) + name)
+            end = struct.pack('<IHHHHIIH', 0x06054b50, 0, 0, len(names), len(names), len(directory),
+                              len(out), 0)
+            (root / 'cp866.zip').write_bytes(out + directory + end)
+            want = [n.decode('cp866') for n in names]
+            if flag:
+                want[1:4] = ['file-2', 'file-3', 'file-4']
+            assert run('cp866.zip', '-', '-1').decode() == ''.join(f'{n} 11\n' for n in want)
+            run('cp866.zip', f'cp866-{flag}', '2')
+            assert (root / f'cp866-{flag}' / want[2]).read_bytes() == data
         with tarfile.open(root / 'a.tar', 'w') as t:
             entry = tarfile.TarInfo('./dir/a')
             entry.size = len(data)
