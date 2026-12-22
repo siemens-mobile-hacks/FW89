@@ -34,6 +34,18 @@ foreach(board el71 s75)
 	target_link_options(${name} PRIVATE ${FW89_PLATFORM_SANITIZE})
 	add_test(NAME platform.${name} COMMAND ${name})
 
+	if(board STREQUAL "el71")
+		add_executable(test_slider test_slider.c "${FW89_ROOT}/platform/input/input.c"
+			"${FW89_ROOT}/platform/input/input_core.c")
+		set_target_properties(test_slider PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+		target_include_directories(test_slider PRIVATE "${gen}" "${FW89_ROOT}/hal/include"
+			"${FW89_ROOT}/platform/include" "${FW89_ROOT}/platform/input")
+		target_compile_options(test_slider PRIVATE -g -O1 -Wall -Wextra -Wpedantic -Wshadow -Werror
+			${FW89_PLATFORM_SANITIZE})
+		target_link_options(test_slider PRIVATE ${FW89_PLATFORM_SANITIZE})
+		add_test(NAME platform.test_slider COMMAND test_slider)
+	endif()
+
 	set(name test_dsp_${board})
 	add_executable(${name} test_dsp.c "${FW89_ROOT}/platform/dsp/sha256.c"
 		"${FW89_ROOT}/platform/dsp/stream.c" "${FW89_ROOT}/platform/dsp/personality.c"
