@@ -95,6 +95,27 @@ static int write_locked(uint8_t reg, uint8_t value) {
 	return hal_i2c_write_reg(PMIC, reg, value);
 }
 
+/* S75v40 A025D408 starts the supply burst with 06=0D, 07=09. End it
+ * before the RF register. Never repeat this on cable insertion, since
+ * SUPPLY_ENABLE_1 also controls the SIM rail. */
+int hal_pmic_usb_boot(void) {
+	if (!fw89_board_is(FW89_PHONE_S75))
+		return -ENOTSUP;
+	if (!id_read)
+		return -EINVAL;
+	const uint8_t supplies[] = {D1094XX_SUPPLY_ENABLE_1, hal_pmic_stock()->supplies_card_off,
+	        D1094XX_SUPPLY_ENABLE_2_VBUCK_EN | D1094XX_SUPPLY_ENABLE_2_VREGUSB_EN};
+	uint8_t value[2];
+	hal_mutex_lock(&lock);
+	int ret = hal_i2c_write(PMIC, supplies, sizeof(supplies));
+	if (!ret)
+		ret = hal_i2c_read_reg(PMIC, supplies[0], value, sizeof(value));
+	if (!ret && (value[0] != supplies[1] || value[1] != supplies[2]))
+		ret = -EIO;
+	hal_mutex_unlock(&lock);
+	return ret;
+}
+
 int hal_pmic_usb(bool attach) {
 	if (!initialized)
 		return -EINVAL;
@@ -102,9 +123,7 @@ int hal_pmic_usb(bool attach) {
 	uint8_t supply;
 	int ret = hal_i2c_read_reg(PMIC, D1094XX_SUPPLY_ENABLE_2, &supply, 1);
 	uint8_t bits = attach ? USB_SUPPLIES : D1094XX_SUPPLY_ENABLE_2_VREGUSB_EN;
-	/* Stock S75 explicitly programs VREGUSB before USBHS1 even when
-	 * SUPPLY_ENABLE_2 already reads 09 at boot (doc/hw/usb.md). */
-	if (!ret && ((supply & USB_SUPPLIES) != bits || (!attach && fw89_board_is(FW89_PHONE_S75)))) {
+	if (!ret && (supply & USB_SUPPLIES) != bits) {
 		supply = (supply & ~USB_SUPPLIES) | bits;
 		ret = hal_i2c_write_reg(PMIC, D1094XX_SUPPLY_ENABLE_2, supply);
 		if (!ret)

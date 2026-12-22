@@ -6105,7 +6105,10 @@ or on disconnect if the host did not eject it.
 
 - Follow the BSP CDC ACM example for clock selection, controller reset
   and bulk endpoints. Keep mass storage descriptors. On S75, follow the
-  [stock connector order](hw/usb.md#s75-connector-order). Release the
+  [stock connector order](hw/usb.md#s75-connector-order). Initialize
+  SUPPLY_ENABLE_1 and SUPPLY_ENABLE_2 together at boot before the SIM
+  service starts. Only touch the USB bits in SUPPLY_ENABLE_2 on cable
+  changes so an active SIM keeps its supply. Release the
   console pins for the full disconnect interval, isolate the serial
   switch, enable the PHY and prepare endpoint zero before the pull-up.
   Restore the pins on detach. Leave the accessory ID pins as inputs.

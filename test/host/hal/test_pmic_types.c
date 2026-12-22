@@ -65,6 +65,14 @@ int hal_i2c_write_reg(uint8_t addr, uint8_t reg, uint8_t value) {
 	return 0;
 }
 
+int hal_i2c_write(uint8_t addr, const uint8_t *data, size_t n) {
+	EXPECT(n == 3 && data[0] == 6 && data[1] == 0x0D && data[2] == 0x09,
+	        "S75 supply burst");
+	for (size_t i = 1; i < n; i++)
+		hal_i2c_write_reg(addr, (uint8_t)(data[0] + i - 1), data[i]);
+	return 0;
+}
+
 void hal_mutex_init(hal_mutex_t *m) {
 	memset(m, 0, sizeof(*m));
 }
@@ -180,6 +188,13 @@ static void run(uint8_t id) {
 		        "id 0x%02x: SUPPLY_CONTROL_1 0x%02x", id, log_[0].value);
 	}
 
+	unsigned int boot_at = nlog;
+	if (fw89_board_is(FW89_PHONE_S75)) {
+		EXPECT(!hal_pmic_usb_boot() && nlog == boot_at + 2 &&
+		                regs[6] == 0x0D && regs[7] == 0x09, "USB boot supplies");
+	} else {
+		EXPECT(hal_pmic_usb_boot() == -ENOTSUP && nlog == boot_at, "no S75 supply burst");
+	}
 	unsigned int at = nlog;
 	EXPECT(hal_pmic_rf_supplies_on() == 0, "rf");
 	EXPECT(nlog - at == 4, "rf: %u writes", nlog - at);
@@ -231,11 +246,8 @@ static void run(uint8_t id) {
 	EXPECT(nlog == script_at, "inhibited card enables reached the bus");
 	regs[D1094XX_SUPPLY_ENABLE_2] = 0x08;
 	EXPECT(!hal_pmic_usb(false) && regs[D1094XX_SUPPLY_ENABLE_2] == 0x09, "USB regulator");
-	if (fw89_board_is(FW89_PHONE_S75)) {
-		unsigned idle_at = nlog;
-		EXPECT(!hal_pmic_usb(false) && logged(idle_at, D1094XX_SUPPLY_ENABLE_2, 0x09),
-		        "S75 programs idle USB supply");
-	}
+	unsigned idle_at = nlog;
+	EXPECT(!hal_pmic_usb(false) && nlog == idle_at, "USB regulator already on");
 	regs[D1094XX_SUPPLY_ENABLE_2] = 0x0B;
 	EXPECT(!hal_pmic_usb(false) && regs[D1094XX_SUPPLY_ENABLE_2] == 0x09, "stale USB pull-up");
 	ignore_supply = true;

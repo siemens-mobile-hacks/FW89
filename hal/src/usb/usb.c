@@ -183,17 +183,25 @@ static bool retry_attach(void) {
 	if (!s75)
 		return usb_device_attach();
 
-	/* Sample both sides of the pull-up change through Z1501 while the
-	 * console pins are inputs and the USB driver is off. Isolate the
-	 * UART again immediately, before the host can enumerate. */
+	/* Let USBHS1 settle before sampling the connector through Z1501.
+	 * Then isolate the UART and sample the PHY without its output driver. */
 	unsigned tx = hal_gpio_read(FW89_GPIO_AC_TX);
 	unsigned rx = hal_gpio_read(FW89_GPIO_AC_RX);
 	bool ok = hal_pmic_usb(true) == 0;
+	hal_msleep(2);
 	unsigned tx_on = hal_gpio_read(FW89_GPIO_AC_TX);
 	unsigned rx_on = hal_gpio_read(FW89_GPIO_AC_RX);
-	enable_phy();
-	hal_log(HAL_LOG_INFO, "usb: sense tx=%u->%u rx=%u->%u supply_ok=%u",
-	        tx, tx_on, rx, rx_on, (unsigned)ok);
+	hal_gpio_config(FW89_GPIO_SERIAL_EN, HAL_GPIO_MANUAL | HAL_GPIO_OUTPUT);
+	USB_CFG = USB_CFG_PHY_ENABLE;
+	hal_msleep(1);
+	unsigned passive = USB_PHY_CONTROL;
+	USB_CFG = USB_CFG_PHY_ENABLE | USB_CFG_DRIVE_ENABLE;
+	hal_log(HAL_LOG_INFO, "usb: sense tx=%u->%u rx=%u->%u supply_ok=%u passive=%x",
+	        tx, tx_on, rx, rx_on, (unsigned)ok, passive);
+	uint8_t supply, reg_d, power;
+	if (!hal_pmic_read(D1094XX_SUPPLY_ENABLE_1, &supply) &&
+	        !hal_pmic_read(0x0D, &reg_d) && !hal_pmic_read(D1094XX_POWER, &power))
+		hal_log(HAL_LOG_INFO, "usb: pmic 06=%02x 0d=%02x 0e=%02x", supply, reg_d, power);
 	return ok;
 }
 

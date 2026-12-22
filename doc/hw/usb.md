@@ -46,7 +46,7 @@ and the stock wrote 0B, retaining USBHS1.
 
 ## Diagnosing a stalled attachment
 
-`usb: D+ enabled` means the PMIC bit was requested and read back. The sector counts follow
+`usb: pull-up requested` means the PMIC bit was requested and read back. The sector counts follow
 host configuration. If configuration stalls, `usb: waiting` reports the
 controller generation change, address, PMIC supply and read result,
 SERIAL_EN and USB_CFG. In emulator 631b8405c5 an S75 with no USB/IP
@@ -78,9 +78,19 @@ releasing TX. With the cable at boot the gap is about 968 ms.
 FW89 parks RX and TX before the 90 ms disconnect so console traffic
 cannot drive D+ through Z1501. The S75 then isolates the UART, enables
 the PHY and controller, prepares endpoint zero and asserts USBHS1 last.
-At boot v40 explicitly writes 09 to PMIC 07 at 0.187574 s. FW89 writes
-and verifies the regulator setting before disconnect even when 07 already
-reads 09. Other supply bits are preserved.
+The v40 boot trace with `--trace-io I2C,PMIC --trace-time` shows an
+auto-incrementing supply write. At 0.187548 s A025DBA0 programs five
+bytes and A025D408 sends 0x090D0662, i.e. address 0x31 for write,
+register 06, then 0D and 09. Register 08 gets 00 (RF off) in the same
+transaction. The stock changes 06 to 1D later. At USB attach the same
+PCs send three bytes, 62 07 0B. The UART and USB timing is in the
+separate controller trace above.
+
+FW89 used to start at 06=1D and first write 07=09 on cable insertion.
+On the S75 the boot path now writes the 06/07 pair in one transaction
+before starting SIM, audio or charger detection. The RF driver owns 08.
+Cable handling only changes the USB bits in 07. The analog effect of
+initializing the regulator earlier is unverified.
 Keep the BSP's address enable bit and mass storage endpoint layout.
 Leave accessory pins as inputs. A [DCA-540 cable](https://pinoutguide.com/CellularPhones-A-N/siemens_dca-540_cable_pinout.shtml)
 can ground pins 5, 6 and 7.
@@ -88,7 +98,11 @@ can ground pins 5, 6 and 7.
 If the address is still zero with no SETUP after three quiet seconds,
 the S75's one retry samples the connector via Z1501. With the PHY off
 and RX and TX still inputs, sample before and after asserting USBHS1.
-Then isolate UART and enable the PHY as in the BSP. In `usb: sense`,
+Wait at least 2 ms after asserting USBHS1 for the second sample.
+Then isolate UART and enable the PHY. In `usb: sense`, `passive`
+is USB_PHY_CONTROL sampled with the PHY enabled and DRIVE_ENABLE clear.
+Compare its bits 3:2 with the subsequent idle sample with drive enabled.
+The retry reads PMIC 06, 0D and 0E to compare with the stock boot image.
 TX is the UART side of D+ and RX is the UART side of D−. A TX change
 from 0 to 1 would be consistent with the pull-up reaching the connector.
 The samples depend on Z1501 and the input buffers. They cannot establish

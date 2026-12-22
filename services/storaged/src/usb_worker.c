@@ -41,7 +41,7 @@ static void session(unsigned id) {
 		printf("usb: start failed (%u disks)\n", n);
 		return;
 	}
-	printf("usb: D+ enabled, waiting for host\n");
+	printf("usb: pull-up requested, waiting for host\n");
 	bool opened = false;
 	while (connected(id)) {
 		if (usb_configured()) {

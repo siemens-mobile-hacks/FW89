@@ -44,6 +44,15 @@ PMIC. Both parts get the same stock supply writes (pmic.md fact 19).
 The cable can carry native USB data. The physical cause of the missing
 attach in FW89 remains open.
 
+On dc102626 the owner's 20261221/12/dmesg.log shows two sustained
+connections. Both logged `tx=0->0 rx=0->0 supply_ok=1` during retry,
+SE0 on both idle samples, zero events and no SETUP. An earlier short
+connection ended before the worker finished starting. The last session
+ends without a crash report and the next boot reports watchdog-max.
+The log does not establish a cause for that reset. The virtual S75
+also reports zero on both UART inputs across the PMIC change even
+though its PHY reports J. This probe alone cannot verify the pull-up.
+
 ## What should happen
 
 A host that never detects the pull-up cannot enumerate the device.

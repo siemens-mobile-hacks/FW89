@@ -141,7 +141,7 @@ def run(a, flash, card):
         phone.wait(0, 'fw89_main: ui 0')
         connector = 'qom-set /machine/peripheral/IO_CONNECTOR accessory '
         emu.monitor(a.name, connector + 'usb-cable')
-        pos = phone.wait(0, r'usb: D\+ enabled').end()
+        pos = phone.wait(0, 'usb: pull-up requested').end()
         assert re.search(r'usb: clock .* con0=2220080b .* clc=100 ctrl=1 cfg=3', phone.serial()[:pos])
         if a.board == 's75':
             # Bit 9 reads the live pin level in input mode.
@@ -158,7 +158,8 @@ def run(a, flash, card):
         if a.no_host:
             pos = phone.wait(0, 'usb: retry attach', 30).end()
             if a.board == 's75':
-                phone.wait(pos, r'usb: sense tx=[01]->[01] rx=[01]->[01] supply_ok=1')
+                phone.wait(pos, r'usb: sense tx=[01]->[01] rx=[01]->[01] supply_ok=1 passive=')
+                phone.wait(pos, r'usb: pmic 06=')
             phone.wait(pos, 'usb: waiting', 30)
             emu.monitor(a.name, connector + 'data-cable')
             phone.wait(pos, 'usb: detached')
