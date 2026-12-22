@@ -592,6 +592,52 @@ static void test_scan_memory(void) {
 	mediad_destroy(md);
 }
 
+/* A view longer than the queue: the queue is the part around the chosen song. */
+static void test_queue_window(void) {
+	struct player p = {0};
+	struct mediad_now now;
+	size_t peak;
+	struct mediad *md = open_root(&p, "window", 100);
+	CHECK(md != NULL);
+	mediad_destroy(md);
+	CHECK(build(wpath("window-cache/library.idx"), 1000, 0, 1, &peak, NULL) == 0);
+	md = open_root(&p, "window", 100);
+	CHECK(md && songs(md) == 1000);
+	static const uint32_t starts[][2] = {{0, 0}, {49, 49}, {99, 50}, {500, 50}, {949, 50},
+	        {950, 50}, {999, 99}}; /* the song, its place in the queue */
+	for (size_t i = 0; i < sizeof(starts) / sizeof(starts[0]); i++) {
+		uint32_t want = MDX_NONE;
+		mediad_view_page(md, MDX_V_SONGS, MDX_NONE, starts[i][0], 1, &want);
+		CHECK(mediad_queue_set(md, MDX_V_SONGS, MDX_NONE, starts[i][0]) == MEDIAD_EOK);
+		mediad_now(md, &now);
+		CHECK(p.played == want && now.track == want && now.pos == starts[i][1] && now.len == 100);
+	}
+	mediad_destroy(md);
+}
+
+/* Names that a playlist's line would lose as a comment, a space or a drive letter. */
+static void test_saved_names(void) {
+	struct player p = {0};
+	struct mediad *md = open_root(&p, "names", 100);
+	static const char *const names[] = {"#1 hit.mp3", " lead.mp3", "a:b.mp3", "plain.mp3"};
+	CHECK(md != NULL);
+	unlink(wpath("names/mine.m3u8"));
+	for (size_t i = 0; i < 4; i++)
+		touch(wpath("names"), names[i]);
+	CHECK(scan(md) == MEDIAD_EOK && songs(md) == 4);
+	CHECK(mediad_queue_set(md, MDX_V_SONGS, MDX_NONE, 0) == MEDIAD_EOK);
+	CHECK(mediad_queue_save(md, "mine") == MEDIAD_EOK);
+	CHECK(scan(md) == MEDIAD_EOK);
+	CHECK(mediad_view_count(md, MEDIAD_V_PLAYLIST_TRACKS, 0) == 4);
+	char text[1024] = "";
+	FILE *f = fopen(wpath("names/mine.m3u8"), "r");
+	CHECK(f && fread(text, 1, sizeof(text) - 1, f) > 0);
+	if (f)
+		fclose(f);
+	CHECK(strstr(text, "\nplain.mp3\n") && strstr(text, "\n./#1 hit.mp3\n"));
+	mediad_destroy(md);
+}
+
 static void test_queue(size_t *resident) {
 	struct player p = {0};
 	struct mediad *md;
@@ -1116,6 +1162,37 @@ static void test_cuts(void) {
 	run_cut_case(&c);
 }
 
+/* A cut between the two files: a new queue with the state of another one as long. */
+static void test_mixed_queue(void) {
+	struct player p = {0};
+	struct mediad_now now;
+	size_t peak;
+	struct mediad *md = open_root(&p, "mixed", 10);
+	CHECK(md != NULL);
+	mediad_destroy(md);
+	CHECK(build(wpath("mixed-cache/library.idx"), 200, 0, 1, &peak, NULL) == 0);
+	/* The song playing in the old queue: not in the new one, then at another place in it. */
+	static const uint32_t start[2][3] = {{4, 104, 0}, {104, 106, 3}};
+	for (int i = 0; i < 2; i++) {
+		md = open_root(&p, "mixed", 10);
+		CHECK(md && mediad_queue_set(md, MDX_V_SONGS, MDX_NONE, start[i][0]) == MEDIAD_EOK);
+		uint32_t old = p.played;
+		mediad_player_event(md, MEDIAD_PE_POSITION, 61234);
+		CHECK(mediad_save_state(md) == MEDIAD_EOK);
+		struct snap state = slurp(wpath("mixed-cache/queue.state"));
+		CHECK(mediad_queue_set(md, MDX_V_SONGS, MDX_NONE, start[i][1]) == MEDIAD_EOK);
+		mediad_destroy(md);
+		put_back(wpath("mixed-cache/queue.state"), &state);
+		free(state.data);
+		md = open_root(&p, "mixed", 10);
+		mediad_now(md, &now);
+		CHECK(now.len == 10 && now.pos == start[i][2]);
+		CHECK((now.track == old) == (i == 1));
+		CHECK(now.position_ms == (i ? 61234u : 0u));
+		mediad_destroy(md);
+	}
+}
+
 int main(int argc, char **argv) {
 	size_t resident = 0, cur, peak;
 
@@ -1139,6 +1216,9 @@ int main(int argc, char **argv) {
 	test_failed_scan();
 	test_long_path();
 	test_scan_memory();
+	test_queue_window();
+	test_saved_names();
+	test_mixed_queue();
 	test_queue(&resident);
 	test_paths();
 	test_cuts();
