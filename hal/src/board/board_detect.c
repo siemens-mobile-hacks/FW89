@@ -125,5 +125,10 @@ const struct fw89_board *hal_board_detect(uint32_t console_baud) {
 	if (!board)
 		stop(console_baud, matches);
 	fw89_board_set(board);
+#ifdef FW89_GPIO_SERIAL_EN
+	/* S75v40 A01CBADC sets the accessory switch before PMIC startup. */
+	if (fw89_board_is(FW89_PHONE_S75))
+		GPIO_PIN(FW89_GPIO_SERIAL_EN) = GPIO_PS_MANUAL | GPIO_DIR_OUT | GPIO_DATA_HIGH;
+#endif
 	return board;
 }

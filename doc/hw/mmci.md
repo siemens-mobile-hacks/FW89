@@ -2,7 +2,9 @@
 
 ## Summary
 
-During [USB attachment](usb.md) FW89 switches phase 4 to 48 MHz under
+During [USB attachment](usb.md) the S75 keeps phase 4 at 96 MHz and
+MCLK at 24 MHz. Only the USB branch is divided by two. On other
+SGOLD2 phones FW89 switches phase 4 to 48 MHz under
 the card lock, with the card clock stopped. RMC stays at 4, giving
 12 MHz MCLK. The driver recalculates the divider for the requested
 rate and restores 24 MHz MCLK on detach. A card inserted during USB

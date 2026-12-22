@@ -8,7 +8,8 @@ The example and its USB library sources match FW89's BSP at 8c288420.
 
 * `usb_clk48m_enable` selects PLL (7, 1), phase 4 (4, 2) and CLK48M DIV1.
   FW89 sets the PLL at [boot](clocks.md) while running from SRAM.
-  During USB, phase 4 is 104 MHz × 12 / 26 = 48 MHz (CGU_CON0 0x2220080B).
+  During USB, phase 4 is 104 MHz × 12 / 26 = 48 MHz (CGU_CON0 0x2220080B)
+  except on the S75, where stock takes 96 MHz divided by two.
   The [card clock](mmci.md) and camera CLKOUT2 share that phase.
 * BSP [lib/usb.c](https://github.com/siemens-mobile-hacks/pmb887x-dev/blob/6d3f8668b68924247c8606a6d00012020f94764d/lib/usb.c)
   pulses SCU_RST_REQ.USB, sets USB_CLC to 0x100, disables USB_CONTROL and
@@ -52,7 +53,7 @@ controller generation change, address, PMIC supply and read result,
 SERIAL_EN and USB_CFG. In emulator 631b8405c5 an S75 with no USB/IP
 host can still report a reset at address zero when the PHY is cycled. Reproduce with
 `test/emu/usb_test.py --board s75 --name usb-idle --no-host`.
-After three quiet seconds the phone retries once. The ordinary test
+After three quiet seconds other models retry once. The ordinary test
 without `--no-host` exercises enumeration, disk I/O, eject and reconnect.
 
 ### S75 connector order
@@ -75,7 +76,7 @@ releasing TX. With the cable at boot the gap is about 968 ms.
 | 5 | USB_DEVICE_ADDRESS = 0, then FIFO setup | A02243D8, A02243EC, A0224400 |
 | 6 | SUPPLY_ENABLE_2 = 0x0B | PMIC trace, 8.446362 s |
 
-FW89 parks RX and TX before the 90 ms disconnect so console traffic
+FW89 parks RX and TX before attachment so console traffic
 cannot drive D+ through Z1501. The S75 then isolates the UART, enables
 the PHY and controller, prepares endpoint zero and asserts USBHS1 last.
 The v40 boot trace with `--trace-io I2C,PMIC --trace-time` shows an
@@ -95,8 +96,8 @@ Keep the BSP's address enable bit and mass storage endpoint layout.
 Leave accessory pins as inputs. A [DCA-540 cable](https://pinoutguide.com/CellularPhones-A-N/siemens_dca-540_cable_pinout.shtml)
 can ground pins 5, 6 and 7.
 
-If the address is still zero with no SETUP after three quiet seconds,
-the S75's one retry samples the connector via Z1501. With the PHY off
+In build 53c1aa0e, after three quiet seconds at address zero without
+SETUP, the S75 retried once via Z1501. With the PHY off
 and RX and TX still inputs, sample before and after asserting USBHS1.
 Wait at least 2 ms after asserting USBHS1 for the second sample.
 Then isolate UART and enable the PHY. In `usb: sense`, `passive`
@@ -146,7 +147,7 @@ to the USB controller. Resetting USB_CFG alone cannot remove it.
 
 SUPPLY_ENABLE_2 (0x07) bits 0 and 1 are VREGUSB_EN and USBHS1_EN
 (`peripheral/pmic/D1094XX.h`). FW89 clears USBHS1 and enables VREGUSB
-before the 90 ms disconnect. On the S75 SERIAL_EN goes low before the PHY
+before handover. On the S75 SERIAL_EN goes low before the PHY
 is enabled. On other models it goes low after USBHS1 is set.
 The stock's USB_MODE signal comes from the PMIC, independently of
 USB_CFG. Readback verifies the register value only.
@@ -189,3 +190,80 @@ SIM rail. Stock also writes 0D=00 and 0E=10 at 0.187659 and 0.187686 s,
 matching the retry readback. The handset's CGU_CON2 2100a023 and the
 virtual FW89 2000a023 differ in CLK32K_EN (bit 24). Both select phase 4
 in bits 15:14. These register values cannot verify the physical clock.
+
+### Two stock backups of the affected S75
+
+On 2026-12-22, booted disposable copies of the May 2009 and August 2010
+backups in 631b8405c5. With `--sim none --accessory none --serial USB=<pty>
+--trace-io USB,PMIC,GPIO,CGU,SCU --trace-time`, changed IO_CONNECTOR to
+usb-cable after 14 phone seconds, removed it five seconds later and
+reinserted it after four more. Repeated August without the USB serial
+host, leaving the first insertion for eight seconds. These are execution
+traces of the handset's software on the emulator's board and PMIC.
+
+| Operation on first insertion | May PC | August PC |
+| --- | --- | --- |
+| Read CTS, DCD, RTS and RX, all low with this accessory | A01CBF18 | A01CD9EC |
+| TX 8700 then 0700, RX sampled again after 200 ms, all four after another 10 ms | A01CBDCC, A01CBDD8 | A01CD8A0, A01CD8AC |
+| Park CTS, DCD, RTS, RX at 8100 in order, then TX at 0100 | A01CBEC4 | A01CD998 |
+| About 5 ms later RTS input ALT2, DCD 0500 then 0700 | A01CBBEC, A01CBF00 | A01CD6C0, A01CD9D4 |
+| Power phase 4, select phase 4, CLK48M DIV2 | A023324C, A0232F74, A0232F84 | A023504C, A0234D74, A0234D84 |
+| Pulse USB reset, CLC 0100, SERIAL_EN 0500 | A02243A0/AC/B8/C4 | A0226190/9C/A8/B4 |
+| CFG 3, CONTROL 1, address 0 | A02243CC/D0/D8 | A02261BC/C0/C8 |
+| First descriptor request, then address 1 | A02254E0, A022471C | A02272D0, A022650C |
+
+TX spent 211.436 and 211.898 ms high before release. The gap from
+release to PMIC 07=0B was 5.64 and 8.38 ms. Both runs used phase 4
+K1=2, K2=1 (CGU_CON0 1120080B). Both saw the first SETUP about 110 ms
+after the PMIC write. With no virtual host, August set 07=0B at 14.714 s
+and kept the switch isolated and the pull-up on until cable removal at
+22.044 s (SERIAL_EN high at A0226344). There was no timed disconnect.
+The later mode change on a responding host belongs to Siemens Connectivity.
+FW89 stays in mass storage mode.
+
+The TX interval precedes USB and is part of accessory identification.
+It cannot supply the idle bias after Z1501 is isolated. A grounded DCD
+or a host driving reset can oppose a push-pull output. FW89 keeps the
+connector inputs passive during USB handover and leaves D+ bias to R1530.
+
+### S75v47 connection control
+
+Checked the S75v47 Ghidra project on 2026-12-22 against the August
+trace PCs. The following entry points are named in the project.
+
+* `acc_phy_read_connector_line` (A01C9E94) selects GPIO resources
+  94, 96, 97 and 95 for CTS, RX, RTS and DCD respectively. The GPIO
+  read at A01CD9EC and its return addresses A01C9EC4, A01C9EE0,
+  A01C9EF8 and A01C9F10 identify the pins in the trace.
+  `acc_phy_sample_connector_code` (A032C5FC) packs four line states.
+  The accessory state machine samples at A032C9F8, configures TX via
+  A032CA40, samples again at A032CC5C and combines the codes at A032CC6C.
+  This accounts for the interval before releasing TX. There is no
+  corresponding TX drive in the USB connection routine.
+* Message 1A50 at A0324528 requests `acc_phy_set_dcd_level`
+  (A03789EC). It checks ownership and the previous level before
+  calling gpio_resource_set_level for resource 90 at A0378A58.
+  The trace identifies DCD at A01CD9D4. This is independent of
+  the PMIC switch. A write to X1504 pin 7 is unsafe to infer from
+  the charger status alone.
+* A01C5FB4 starts the controller at A0226058.
+  `usb_device_set_connected` (A0D00180) requests disconnect at
+  A0D00196 or connect at A0D001A8 through A0D1E284 and the A0FCBB74
+  veneer. `usb_hal_set_connect` (A01C61E0) checks that the controller
+  is running. A02270D8 has no PHY write. A01C621C and A01C6274
+  call PASIC_SetVoltage (A01F20DC) with selector 11 hex and value
+  0B or 00. The value is interpreted as a boolean.
+* The selector table at A01F2180 and A01F2184 separates VREGUSB
+  (10 hex, bit 0, A01F29B0–A01F29EC) from USBHS1 (11 hex, bit 1,
+  A01F2A10–A01F2A4C). Each changes one bit of the shadow at 07 and
+  sends one byte through pasic_transfer (A0262060). Neither selects
+  by vendor or revision. The part-specific branch at A01F2A5C is
+  selector 12 hex, VLPREG. See [PMIC fact 31](pmic.md).
+
+With FW89's revised path the no-SIM trace showed SERIAL_EN 0700 at
+0.122 s, 07=09 at 0.171 s, TX released 20.16 ms before 07=0B,
+SERIAL_EN 0500 before CFG 3, and GET_DESCRIPTOR after 133 ms. The
+second insertion configured in 112 ms. The scheduler rounds the 5 ms
+RTS delay up to whole ticks. BSP bit 7 of USB_DEVICE_ADDRESS remains
+set in FW89. Stock writes only the address at A022650C. This difference
+does not explain a missing idle J before reset.

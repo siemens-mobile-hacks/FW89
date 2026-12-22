@@ -20,7 +20,10 @@ typedef uint32_t stopwatch_t;
 #define IN_SLOT  (CDC_DATA_IN_EP + 1)
 #define OUT_SLOT (CDC_DATA_OUT_EP + 1)
 
-static uint32_t saved_pin, saved_rx, saved_tx;
+static uint32_t saved_pin;
+static const unsigned serial_pins[] = {
+        FW89_GPIO_AC_CTS, FW89_GPIO_AC_DCD, FW89_GPIO_AC_RTS, FW89_GPIO_AC_RX, FW89_GPIO_AC_TX};
+static uint32_t saved_serial[ARRAY_SIZE(serial_pins)];
 static uint32_t session;
 static bool halted;
 static uint32_t idle_since, initial_generation;
@@ -65,12 +68,18 @@ static void report_bus(const char *stage) {
 	        ep0_out, ep0_in, first_setup, (unsigned)USB_DEVICE_ADDRESS, (unsigned)USB_FRAME_NUMBER);
 }
 
-/* S75 connector X1504 shares D+ with console TX. Release the UART for
- * the entire disconnect interval, including the time before reset. */
+/* S75v40 A01CBEC4, A01CBBEC. Keep DCD an input since X1504 pin 7
+ * can be grounded. Never drive a UART character into D+ during USB. */
 static void s75_release_uart(void) {
+	for (unsigned i = 0; i < ARRAY_SIZE(serial_pins); i++)
+		saved_serial[i] = hal_gpio_get_config(serial_pins[i]);
+	hal_gpio_config(FW89_GPIO_AC_CTS, HAL_GPIO_MANUAL | HAL_GPIO_ENAQ);
+	hal_gpio_config(FW89_GPIO_AC_DCD, HAL_GPIO_MANUAL | HAL_GPIO_ENAQ);
+	hal_gpio_config(FW89_GPIO_AC_RTS, HAL_GPIO_MANUAL | HAL_GPIO_ENAQ);
 	hal_gpio_config(FW89_GPIO_AC_RX, HAL_GPIO_MANUAL | HAL_GPIO_ENAQ);
 	hal_gpio_config(FW89_GPIO_AC_TX, HAL_GPIO_MANUAL);
-	hal_gpio_config(FW89_GPIO_SERIAL_EN, HAL_GPIO_MANUAL | HAL_GPIO_OUTPUT | HAL_GPIO_HIGH);
+	hal_msleep(5);
+	hal_gpio_config(FW89_GPIO_AC_RTS, HAL_GPIO_IN_ALT(2));
 }
 
 static void enable_phy(void) {
@@ -80,10 +89,8 @@ static void enable_phy(void) {
 
 bool usb_device_init(void) {
 	bool s75 = fw89_board_is(FW89_PHONE_S75);
-	if (s75) {
+	if (s75)
 		s75_release_uart();
-		hal_msleep(90);
-	}
 	SCU_RST_REQ |= SCU_RST_REQ_USB;
 	SCU_RST_REQ &= ~SCU_RST_REQ_USB;
 	USB_CLC = 1 << MOD_CLC_RMC_SHIFT;
@@ -121,10 +128,9 @@ void usb_stop(void) {
 		hal_log(HAL_LOG_ERR, "usb: failed to restore supply");
 	USB_CFG = 0;
 	USB_CONTROL = 0;
-	if (fw89_board_is(FW89_PHONE_S75)) {
-		hal_gpio_config(FW89_GPIO_AC_RX, saved_rx);
-		hal_gpio_config(FW89_GPIO_AC_TX, saved_tx);
-	}
+	if (fw89_board_is(FW89_PHONE_S75))
+		for (unsigned i = 0; i < ARRAY_SIZE(serial_pins); i++)
+			hal_gpio_config(serial_pins[i], saved_serial[i]);
 	hal_gpio_config(FW89_GPIO_SERIAL_EN, saved_pin);
 }
 
@@ -139,10 +145,6 @@ bool usb_start(unsigned units) {
 	hal_irq_set_prio(VIC_USB_IRQ, HAL_IRQ_PRIO_DEFAULT);
 	hal_sem_init(&control, 0);
 	saved_pin = hal_gpio_get_config(FW89_GPIO_SERIAL_EN);
-	if (fw89_board_is(FW89_PHONE_S75)) {
-		saved_rx = hal_gpio_get_config(FW89_GPIO_AC_RX);
-		saved_tx = hal_gpio_get_config(FW89_GPIO_AC_TX);
-	}
 	hal_msleep(1);
 	usb_set_identity(&identity);
 	if (usb_msc_start(units - 1)) {
@@ -176,33 +178,8 @@ static bool retry_attach(void) {
 	if (hal_pmic_usb(false) < 0)
 		return false;
 	USB_CFG = 0;
-	bool s75 = fw89_board_is(FW89_PHONE_S75);
-	if (s75)
-		s75_release_uart();
 	hal_msleep(90);
-	if (!s75)
-		return usb_device_attach();
-
-	/* Let USBHS1 settle before sampling the connector through Z1501.
-	 * Then isolate the UART and sample the PHY without its output driver. */
-	unsigned tx = hal_gpio_read(FW89_GPIO_AC_TX);
-	unsigned rx = hal_gpio_read(FW89_GPIO_AC_RX);
-	bool ok = hal_pmic_usb(true) == 0;
-	hal_msleep(2);
-	unsigned tx_on = hal_gpio_read(FW89_GPIO_AC_TX);
-	unsigned rx_on = hal_gpio_read(FW89_GPIO_AC_RX);
-	hal_gpio_config(FW89_GPIO_SERIAL_EN, HAL_GPIO_MANUAL | HAL_GPIO_OUTPUT);
-	USB_CFG = USB_CFG_PHY_ENABLE;
-	hal_msleep(1);
-	unsigned passive = USB_PHY_CONTROL;
-	USB_CFG = USB_CFG_PHY_ENABLE | USB_CFG_DRIVE_ENABLE;
-	hal_log(HAL_LOG_INFO, "usb: sense tx=%u->%u rx=%u->%u supply_ok=%u passive=%x",
-	        tx, tx_on, rx, rx_on, (unsigned)ok, passive);
-	uint8_t supply, reg_d, power;
-	if (!hal_pmic_read(D1094XX_SUPPLY_ENABLE_1, &supply) &&
-	        !hal_pmic_read(0x0D, &reg_d) && !hal_pmic_read(D1094XX_POWER, &power))
-		hal_log(HAL_LOG_INFO, "usb: pmic 06=%02x 0d=%02x 0e=%02x", supply, reg_d, power);
-	return ok;
+	return usb_device_attach();
 }
 
 bool usb_configured(void) {
@@ -229,9 +206,8 @@ bool usb_configured(void) {
 		hal_log(HAL_LOG_INFO, "usb: waiting resets=%u addr=%u supply=%02x read=%d pin=%lx cfg=%lx",
 		        (unsigned)(state.generation - initial_generation), addr, supply, rc,
 		        (unsigned long)hal_gpio_get_config(FW89_GPIO_SERIAL_EN), (unsigned long)USB_CFG);
-		/* Reset alone does not imply a host. Retry once after three quiet
-		 * seconds at address zero, never after a configured session. */
-		if (!checks && !addr && first_setup == 0xffff &&
+		/* S75 stock holds USBHS1 continuously while waiting for a host. */
+		if (!fw89_board_is(FW89_PHONE_S75) && !checks && !addr && first_setup == 0xffff &&
 		        !(USB_DEVICE_ADDRESS & USB_DEVICE_ADDRESS_ADDRESS) && !control_pending()) {
 			hal_log(HAL_LOG_INFO, "usb: retry attach");
 			if (!retry_attach())

@@ -22,7 +22,7 @@
 #define FIFO_ADDR  ((uint32_t)(uintptr_t)&MCI_FIFO(0))
 #define BLOCK_LOG2 9u
 
-#define MMCI_CLC_RUN    (4u << MOD_CLC_RMC_SHIFT) /* RMC 4: 24 MHz normally, 12 MHz with USB */
+#define MMCI_CLC_RUN    (4u << MOD_CLC_RMC_SHIFT) /* RMC 4: 24 MHz, 12 MHz if phase 4 is halved */
 #define DIV_POWER_UP    0x77u                     /* 100 kHz */
 #define POWER_UP_MS     10u
 #define CLOCKS_MS       5u
@@ -215,7 +215,10 @@ uint32_t hal_mmci_set_clock(uint32_t hz) {
  * CLKOUT2's divider is a power of two: /2 and /8 become /1 and /4. */
 uint32_t hal_mmci_usb_clock(bool on, uint32_t hz) {
 	static uint32_t saved_phase, saved_clock, saved_div;
-	if (powered) {
+	/* Both S75 stocks keep phase 4 at 96 MHz and divide only CLK48M.
+	 * Leave MMCI and the camera's CLKOUT2 running at their existing rates. */
+	bool div2 = fw89_board_is(FW89_PHONE_S75);
+	if (!div2 && powered) {
 		MCI_CLOCK &= ~MCI_CLOCK_ENABLE;
 		write_gap();
 	}
@@ -226,25 +229,31 @@ uint32_t hal_mmci_usb_clock(bool on, uint32_t hz) {
 		saved_clock = CGU_CON2 & CGU_CON2_CLK48M_CLKSEL;
 		saved_div = clock & CGU_CON3_CLK48M_CLKDIV;
 		CGU_OSC |= CGU_OSC_PHASE4_POWER_UP | CGU_OSC_PHASE4_BYPASS_N;
-		CGU_CON0 = (CGU_CON0 & ~CGU_CON0_PHASE4_CONFIG) |
-		           (4u << CGU_CON0_PHASE4_K1_SHIFT) | (2u << CGU_CON0_PHASE4_K2_SHIFT);
+		if (!div2) {
+			CGU_CON0 = (CGU_CON0 & ~CGU_CON0_PHASE4_CONFIG) |
+			           (4u << CGU_CON0_PHASE4_K1_SHIFT) | (2u << CGU_CON0_PHASE4_K2_SHIFT);
+			if (clock & CGU_CON3_CLKOUT2_EN)
+				clock &= ~CGU_CON3_CLKOUT2_CLKDIV_DIV2;
+			mclk_hz = HAL_MMCI_MCLK_HZ / 2;
+		}
 		CGU_CON2 = (CGU_CON2 & ~CGU_CON2_CLK48M_CLKSEL) | CGU_CON2_CLK48M_CLKSEL_PHASE4;
-		if (clock & CGU_CON3_CLKOUT2_EN)
-			clock &= ~CGU_CON3_CLKOUT2_CLKDIV_DIV2;
-		CGU_CON3 = (clock & ~CGU_CON3_CLK48M_CLKDIV) | CGU_CON3_CLK48M_CLKDIV_DIV1;
-		mclk_hz = HAL_MMCI_MCLK_HZ / 2;
+		CGU_CON3 = (clock & ~CGU_CON3_CLK48M_CLKDIV) |
+		           (div2 ? CGU_CON3_CLK48M_CLKDIV_DIV2 : CGU_CON3_CLK48M_CLKDIV_DIV1);
 	} else {
 		CGU_CON2 = (CGU_CON2 & ~CGU_CON2_CLK48M_CLKSEL) | saved_clock;
-		if (clock & CGU_CON3_CLKOUT2_EN)
+		if (!div2 && (clock & CGU_CON3_CLKOUT2_EN))
 			clock |= CGU_CON3_CLKOUT2_CLKDIV_DIV2;
 		CGU_CON3 = (clock & ~CGU_CON3_CLK48M_CLKDIV) | saved_div;
-		CGU_CON0 = (CGU_CON0 & ~CGU_CON0_PHASE4_CONFIG) | saved_phase;
+		if (!div2)
+			CGU_CON0 = (CGU_CON0 & ~CGU_CON0_PHASE4_CONFIG) | saved_phase;
 		if (saved_clock != CGU_CON2_CLK48M_CLKSEL_PHASE4 && !(clock & CGU_CON3_CLKOUT2_EN) &&
 		        (clock & CGU_CON3_MMCI_CLKSEL) == CGU_CON3_MMCI_CLKSEL_DISABLE)
 			CGU_OSC &= ~(CGU_OSC_PHASE4_POWER_UP | CGU_OSC_PHASE4_BYPASS_N);
 		mclk_hz = HAL_MMCI_MCLK_HZ;
 	}
 	hal_irq_restore(irq);
+	if (div2 && powered && hz == clock_hz)
+		return clock_hz;
 	return powered && hz ? hal_mmci_set_clock(hz) : 0;
 }
 

@@ -116,6 +116,27 @@ specific faulty component or prove a firmware fault.
   contention with the serial switch or signal quality at the PC.
   See [S75 connector](../hw/board-s75.md) and [USB traces](../hw/usb.md).
 
+### RAM control and stock comparison, 2026-12-22
+
+The independent RAM CDC probe on the affected S75 returned over UART.
+Its UART self-check saw line mask `aaaaaa`. The cable run reported
+`power=0000000000001111 lines=888888888888b111 events=8 reset=1
+setup=ffff addressed=0 configured=0 detach=1`. Each digit is a sample
+window. The final three powered windows contained only SE0. A reset
+indication during that transition does not prove the PC saw a device.
+Linux saw no 1209:0001. This also occurs without FW89's filesystem,
+MSC descriptors, NuttX, or storage worker. The second phone never ran
+the control, so it provides no comparison of the two receivers.
+
+Both [stock images from the affected phone](../hw/usb.md#two-stock-backups-of-the-affected-s75)
+reached GET_DESCRIPTOR with a virtual host. The default emulator uses
+Dialog 85, and none of the PMIC revisions in tools/emu/emu.py offers ST
+25. Its host can see an attachment based on enable bits alone. It
+cannot validate VDD_USB, the voltage across R1530, the serial switch or
+continuity through the real connector. The remaining fault precedes
+any observed control request. Changing the disk contents, the Linux
+driver or the USB identifiers cannot repair that missing signal.
+
 ## Minimal reproducer
 
 From FW89 with the build environment and FW89_FULLFLASH_S75 set, run
@@ -131,7 +152,7 @@ python test/emu/usb_test.py --board s75 --no-build --name s75-idle --no-host
 The first uses `--serial USB=<pty>` alongside the independent USART0
 console. It checks configuration only. FW89 exposes mass storage and
 has no CDC modem interface. The second uses USB/IP and performs disk
-I/O. The third checks one retry and detach. Compare `usb:` lines in
+I/O. The third checks uninterrupted attachment and detach. Compare `usb:` lines in
 each run's serial.log with the handset system log.
 
 ## Effect on FW89

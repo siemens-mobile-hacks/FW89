@@ -191,9 +191,25 @@ returned its result over UART, so this failure occurred with the RAM
 program still running. The same powered SE0 symptom occurs in FW89
 with USB already powered when attachment begins.
 
-The next controlled comparison is this exact binary on the S75 known
-to enumerate stock, using the same native cable and PC port. If it
-enumerates, the difference follows the handset under the same program.
-If it also shows powered SE0, investigate shared BSP initialization
-against stock on that phone. A sample without USB power or a missing
-UART report cannot serve as a negative control.
+## Stock comparison and limits
+
+The comparison S75 did not acknowledge the loader. The experiment
+ended before the payload ran. There is no USB result for that pairing.
+
+On 2026-12-22 two [stock backups of the affected S75](../hw/usb.md#two-stock-backups-of-the-affected-s75)
+were run with a virtual host. Both reached the first descriptor request.
+[Ghidra analysis](../hw/usb.md#s75v47-connection-control) shows that
+the stock attach code switches the same PMIC bit on ST and Dialog.
+The TX high interval falls inside cable identification. The UART is
+released before USB. The S75 uses phase 4 at 96 MHz divided by two,
+drives SERIAL_EN high from boot, parks the connector before switching
+to USB and keeps the pull-up on while waiting for a host.
+
+FW89 now follows those clock and switch settings. On copies of both
+backups, USB/IP wrote, flushed, read and ejected a card and data, then
+reconnected and unplugged with pending changes. The no-host trace
+checked each switch, controller and supply transition across two idle
+reports. The PMIC readback and digital model cannot establish voltage
+at the real connector. The unresolved boundary is the transition from
+USBHS1 enabled to sustained D+ high on the affected phone. See the
+[evidence and emulator limits](../emu-gaps/2026-12-21-s75-usb-attachment.md).

@@ -6112,9 +6112,11 @@ or on disconnect if the host did not eject it.
   console pins for the full disconnect interval, isolate the serial
   switch, enable the PHY and prepare endpoint zero before the pull-up.
   Restore the pins on detach. Leave the accessory ID pins as inputs.
-  Set the 104 MHz PLL at boot and switch phase 4 to 48 MHz under the
-  card lock for the session. This limits card transfers to 12 MHz and
-  requires adjusting CLKOUT2 to preserve the camera's clock.
+  Set the 104 MHz PLL at boot. On S75 keep phase 4 at 96 MHz and divide
+  by two for USB, as in both [stock backups](hw/usb.md#two-stock-backups-of-the-affected-s75).
+  Keep USBHS1 asserted while waiting for a host. Other models switch phase 4
+  to 48 MHz under the card lock for the session. This limits card transfers
+  to 12 MHz and requires adjusting CLKOUT2 to preserve the camera's clock.
 - Keep the PLL running through enumeration and disk access. The USB worker
   vetoes SCCU sleep (D86) for the session. USB IRQ 25 wakes the worker for
   endpoint zero and bus events. Handle SET_ADDRESS in thread context since

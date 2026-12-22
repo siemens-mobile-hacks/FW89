@@ -257,10 +257,12 @@ HALTEST_SUITE(mmci) {
 	tap_eq_u32("MMCI_CMD to the controller", 0x0011, GPIO_PIN(GPIO_MMCI_CMD));
 
 	test_mclk();
-	tap_eq_u32("USB limits the card to 12 MHz", 12000000, hal_mmci_usb_clock(true, 24000000));
-	tap_eq_u32("USB phase 4 K1=4 K2=2", 0x22000000, CGU_CON0 & CGU_CON0_PHASE4_CONFIG);
+	bool s75 = fw89_board_is(FW89_PHONE_S75);
+	tap_eq_u32("card clock during USB", s75 ? 24000000 : 12000000, hal_mmci_usb_clock(true, 24000000));
+	tap_eq_u32("USB phase 4", s75 ? 0x11000000 : 0x22000000, CGU_CON0 & CGU_CON0_PHASE4_CONFIG);
 	tap_eq_u32("USB uses phase 4", CGU_CON2_CLK48M_CLKSEL_PHASE4, CGU_CON2 & CGU_CON2_CLK48M_CLKSEL);
-	tap_eq_u32("USB uses DIV1", CGU_CON3_CLK48M_CLKDIV_DIV1, CGU_CON3 & CGU_CON3_CLK48M_CLKDIV);
+	tap_eq_u32("USB divider", s75 ? CGU_CON3_CLK48M_CLKDIV_DIV2 : CGU_CON3_CLK48M_CLKDIV_DIV1,
+	        CGU_CON3 & CGU_CON3_CLK48M_CLKDIV);
 	test_mclk();
 	tap_eq_u32("card back to 24 MHz", 24000000, hal_mmci_usb_clock(false, 24000000));
 	test_mclk();

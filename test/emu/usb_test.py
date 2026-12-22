@@ -131,21 +131,44 @@ def write_file(host, lun, name, eject=True):
     print(f'usb: {name.decode()} {last + 1} sectors, write, sync, read and eject passed')
 
 
+def check_s75_attach(trace):
+    # Check actual writes, including transitions between the two idle reports.
+    # The emulator synthesizes J even with no host, so J is not an assertion.
+    writes = []
+    registers = ('GPIO_PIN53_SERIAL_EN', 'USB_CLC', 'USB_CFG', 'USB_CONTROL', 'PMIC_SUPPLY_ENABLE_2')
+    pattern = re.compile(r'WRITE\[\d+\] [0-9A-F]+: ([0-9A-F]+) \((' + '|'.join(registers) + r')\)')
+    with trace.open() as stream:
+        for line in stream:
+            match = pattern.search(line)
+            if match:
+                writes.append((match[2], int(match[1], 16)))
+    assert writes == [
+        ('GPIO_PIN53_SERIAL_EN', 0x700), ('PMIC_SUPPLY_ENABLE_2', 0x09),
+        ('USB_CLC', 0x100), ('GPIO_PIN53_SERIAL_EN', 0x500),
+        ('USB_CFG', 3), ('USB_CONTROL', 1), ('PMIC_SUPPLY_ENABLE_2', 0x0b),
+        ('PMIC_SUPPLY_ENABLE_2', 0x09), ('USB_CFG', 0), ('USB_CONTROL', 0),
+        ('GPIO_PIN53_SERIAL_EN', 0x700),
+    ], writes
+
+
 def run(a, flash, card):
     phone = Phone(a, flash)
     ports = os.openpty() if a.serial_usb else ()
     try:
         emu.start(a.name, 'siemens-' + a.board, flash, serial=True, sdcard=card,
                   accessory='data-cable', usb_ip=None if a.no_host or ports else '127.0.0.1:0',
-                  usb_serial=os.ttyname(ports[1]) if ports else None)
+                  usb_serial=os.ttyname(ports[1]) if ports else None,
+                  trace_io='GPIO,USB,PMIC' if a.no_host and a.board == 's75' else None)
         phone.wait(0, 'fw89_main: ui 0')
         connector = 'qom-set /machine/peripheral/IO_CONNECTOR accessory '
         emu.monitor(a.name, connector + 'usb-cable')
         pos = phone.wait(0, 'usb: pull-up requested').end()
-        assert re.search(r'usb: clock .* con0=2220080b .* clc=100 ctrl=1 cfg=3', phone.serial()[:pos])
+        phase = '1120080b' if a.board == 's75' else '2220080b'
+        assert re.search(rf'usb: clock .* con0={phase} .* clc=100 ctrl=1 cfg=3', phone.serial()[:pos])
         if a.board == 's75':
             # Bit 9 reads the live pin level in input mode.
-            assert re.search(r'usb: serial=\w+->500 rx=8[13]00 tx=[13]00 ', phone.serial()[:pos])
+            assert re.search(r'usb: serial=700->500 rx=8[13]00 tx=[13]00 cts=8[13]00 rts=(?:20)?3\b',
+                             phone.serial()[:pos])
         if ports:
             # The virtual serial host configures the device before looking
             # for a modem interface. Storage itself is tested over USB/IP.
@@ -156,16 +179,17 @@ def run(a, flash, card):
             print('usb: serial host configured the storage device and detached')
             return
         if a.no_host:
-            pos = phone.wait(0, 'usb: retry attach', 30).end()
             if a.board == 's75':
-                phone.wait(pos, r'usb: sense tx=[01]->[01] rx=[01]->[01] supply_ok=1 passive=')
-                phone.wait(pos, r'usb: pmic 06=')
-            phone.wait(pos, 'usb: waiting', 30)
+                for _ in range(2):
+                    pos += phone.wait(pos, r'usb: waiting .*supply=0b read=0 pin=500 cfg=3', 30).end()
+            else:
+                pos += phone.wait(pos, 'usb: retry attach', 30).end()
+                phone.wait(pos, 'usb: waiting', 30)
             emu.monitor(a.name, connector + 'data-cable')
             phone.wait(pos, 'usb: detached')
-            assert phone.serial().count('usb: retry attach') == 1
+            assert phone.serial().count('usb: retry attach') == (0 if a.board == 's75' else 1)
             assert 'usb: host configured' not in phone.serial()
-            print('usb: idle cable retried once and detached')
+            print('usb: idle cable handling and detach passed')
             return
         log = (emu.rundir(a.name) / 'emu.log').read_text(errors='replace')
         port = int(re.search(r'USB/IP listening on 127\.0\.0\.1:(\d+)', log)[1])
@@ -228,6 +252,8 @@ def main():
                         '--image', out / f'fw89-{a.board}.img', '--out', flash,
                         *data_image.args(a.board, fmap)], check=True)
         run(a, flash, card)
+        if a.no_host and a.board == 's75':
+            check_s75_attach(emu.rundir(a.name) / 'trace.log')
     print(f'PASS {a.board}: USB storage')
 
 
