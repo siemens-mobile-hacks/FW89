@@ -58,11 +58,11 @@ static struct {
 	/* SIM PIN */
 	char pin[9];
 	unsigned pin_n;
-	enum { PIN_EDIT, PIN_CHECKING, PIN_SHORT, PIN_WRONG, PIN_BLOCKED } pin_state;
-	unsigned pin_tries;
+	enum { PIN_EDIT, PIN_CHECKING, PIN_SHORT, PIN_WRONG, PIN_FAILED, PIN_BLOCKED } pin_state;
+	int pin_tries; /* left, as the card last said: -1 unknown, 0 blocked */
 	bool pin_dismissed; /* Reset when registration leaves PIN_REQUIRED. */
 	bool pin_auto; /* the SIM asked for it (not the menu or ui-alert): it goes when that stops */
-} L;
+} L = {.pin_tries = -1};
 
 /* --- SIM PIN (doc/ui/README.md, "SIM PIN") -------------------------------------------------- */
 
@@ -76,11 +76,11 @@ static const char *pin_mask(void) {
 
 static const char *pin_message(void) {
 	static char buf[48];
-	if (L.pin_state == PIN_WRONG)
-		return L.pin_tries ? ui_trn("ui.pin_tries", (long)L.pin_tries, buf, sizeof(buf)) :
-		       ui_tr("ui.pin_wrong");
-	static const char *const keys[] = {"ui.pin_text", "ui.pin_checking", "ui.pin_short", NULL,
-	                                   "ui.pin_blocked"};
+	/* A card that has lost attempts says so before the first one too. */
+	if (L.pin_tries > 0 && (L.pin_state == PIN_WRONG || (L.pin_state == PIN_EDIT && L.pin_tries < 3)))
+		return ui_trn("ui.pin_tries", (long)L.pin_tries, buf, sizeof(buf));
+	static const char *const keys[] = {"ui.pin_text", "ui.pin_checking", "ui.pin_short",
+	                                   "ui.pin_wrong", "ui.pin_failed", "ui.pin_blocked"};
 	return ui_tr(keys[L.pin_state]);
 }
 
@@ -118,7 +118,7 @@ bool ui_pin_key(const struct fw89_key *k) {
 				L.pin[L.pin_n++] = (char)('0' + d);
 				L.pin[L.pin_n] = '\0';
 			}
-			if (L.pin_state == PIN_SHORT || L.pin_state == PIN_WRONG)
+			if (L.pin_state != PIN_EDIT)
 				L.pin_state = PIN_EDIT;
 			ui_layer_rebuild();
 			ui_changed();
@@ -126,7 +126,7 @@ bool ui_pin_key(const struct fw89_key *k) {
 		}
 		if (k->code == FW89_KC_STAR && L.pin_n) {
 			L.pin[--L.pin_n] = '\0';
-			if (L.pin_state == PIN_SHORT || L.pin_state == PIN_WRONG)
+			if (L.pin_state != PIN_EDIT)
 				L.pin_state = PIN_EDIT;
 			ui_layer_rebuild();
 			ui_changed();
@@ -152,25 +152,42 @@ bool ui_pin_key(const struct fw89_key *k) {
 /* The card's answer (FW89_EV_PIN). After a good one the registration leaves PIN_REQUIRED,
  * which closes the dialog. */
 void ui_pin_result(uint8_t result, uint8_t tries) {
+	if (result == FW89_PIN_BLOCKED)
+		L.pin_tries = 0;
+	else if (result == FW89_PIN_ASKED || (result == FW89_PIN_WRONG && tries))
+		L.pin_tries = tries;
+	else if (result != FW89_PIN_ERROR)
+		L.pin_tries = -1;
 	if (L.modal != UI_SYS_PIN)
 		return;
-	L.pin_tries = tries;
+	if (result == FW89_PIN_ASKED) {
+		if (L.pin_state == PIN_EDIT) {
+			ui_layer_rebuild();
+			ui_changed();
+		}
+		return;
+	}
 	L.pin_n = 0;
+	L.pin[0] = '\0';
 	if (result == FW89_PIN_OK && !L.pin_auto) {
 		/* Opened by hand: the registration moves on without it. */
 		ui_sysmodal_close();
 		return;
 	}
-	L.pin_state = result == FW89_PIN_OK ? PIN_CHECKING : result == FW89_PIN_BLOCKED ?
-	              PIN_BLOCKED : PIN_WRONG;
+	L.pin_state = result == FW89_PIN_OK      ? PIN_CHECKING :
+	              result == FW89_PIN_BLOCKED ? PIN_BLOCKED :
+	              result == FW89_PIN_WRONG   ? PIN_WRONG :
+	                                           PIN_FAILED;
 	ui_layer_rebuild();
 	ui_changed();
 }
 
 /* The SIM asks for its PIN, or stopped asking. */
 void ui_pin_required(bool required) {
-	if (!required)
+	if (!required) {
 		L.pin_dismissed = false;
+		L.pin_tries = -1;
+	}
 	if (required) {
 		if (L.pin_dismissed || L.modal != UI_SYS_NONE)
 			return; /* ui_status_changed asks again when the other modal closes */
@@ -719,7 +736,8 @@ static void build_modal(void) {
 		lv_obj_set_width(col, LV_PCT(100));
 		lv_obj_set_style_pad_all(col, UI_SPACE_S, 0);
 		ui_label(col, UI_T_DISPLAY, UI_C_TEXT, pin_mask());
-		lv_obj_t *m = ui_label(col, UI_T_BODY, L.pin_state == PIN_WRONG ? UI_C_DANGER : UI_C_TEXT2,
+		lv_obj_t *m = ui_label(col, UI_T_BODY, L.pin_state == PIN_WRONG || L.pin_state == PIN_FAILED ?
+		                                            UI_C_DANGER : UI_C_TEXT2,
 		                       pin_message());
 		lv_obj_set_width(m, LV_PCT(100));
 		ui_label_wrap(m, 0);
@@ -808,7 +826,8 @@ void ui_sysmodal_show(enum ui_sysmodal m, int value) {
 	if (m == UI_SYS_PIN && L.modal != UI_SYS_PIN) {
 		/* A fresh field, whoever opens the dialog (ui_pin_required, the menu, ui-alert). */
 		L.pin_n = 0;
-		L.pin_state = PIN_EDIT;
+		L.pin[0] = '\0';
+		L.pin_state = L.pin_tries == 0 ? PIN_BLOCKED : PIN_EDIT;
 		L.pin_auto = false;
 	}
 	if (m != UI_SYS_SHUTDOWN)

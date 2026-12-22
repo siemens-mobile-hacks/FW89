@@ -986,7 +986,8 @@ python3 tools/fw89.py run --board el71 --debug --seconds 45   # registers on the
   "PIN is required"). An app gives the PIN with `fw89_telephony_pin()`: the service hands it to
   layer23's own thread through the Osmocom port (a pipe into its select loop, `api/osmo_l23_sim.h`),
   the L1CTL bridge reads the card's VERIFY CHV status word, and `FW89_EV_PIN` reports
-  `FW89_PIN_OK`, `WRONG` (with the tries the card named, 0 when it did not) or `BLOCKED`; a
+  `FW89_PIN_OK`, `WRONG` (with the tries left from the card's STATUS, 0 when unknown), `BLOCKED`
+  or `ERROR` (the card did not answer). When the card asks, `ASKED` gives the tries left; a
   good PIN reads the SIM on and the registration follows. The UI's **Enter PIN** dialog does it
   ([ui/README.md](ui/README.md), "SIM PIN"): it comes up whenever the registration is
   `PIN_REQUIRED`, and Cancel leaves an *Enter PIN* row at the top of the main menu. Debug images
