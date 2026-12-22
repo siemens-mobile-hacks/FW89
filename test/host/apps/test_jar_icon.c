@@ -1,0 +1,83 @@
+/* SPDX-License-Identifier: MIT */
+/* The Java list's icon reader (apps/j2me/icon.c) on a jar cut short: an error, and nothing kept
+   (LeakSanitizer). */
+#include <errno.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+
+#include "icon.h"
+
+#include "../lib/check.h"
+
+long fw89_inflate(void *dst, size_t cap, const void *src, size_t len) {
+	(void)dst, (void)cap, (void)src, (void)len;
+	return -EBADMSG;
+}
+
+int fw89_picture_open_mem(const void *data, size_t len, const struct fw89_picture_opts *o,
+        struct fw89_picture **p) {
+	(void)data, (void)len, (void)o, (void)p;
+	return -EINVAL;
+}
+
+void fw89_picture_close(struct fw89_picture *p) {
+	(void)p;
+}
+
+void fw89_list_refresh(fw89_screen *s) {
+	(void)s;
+}
+
+fw89_timer *fw89_timer_start(fw89_app *app, uint32_t ms, bool repeat, void (*fn)(void *),
+        void *ctx) {
+	(void)app, (void)ms, (void)repeat, (void)fn, (void)ctx;
+	return NULL;
+}
+
+void fw89_timer_stop(fw89_timer *t) {
+	(void)t;
+}
+
+static void put(uint8_t *p, uint32_t v, int n) {
+	for (int i = 0; i < n; i++)
+		p[i] = (uint8_t)(v >> 8 * i);
+}
+
+/* A jar whose manifest has csize packed bytes, of which 4 are there. */
+static int icon_of(uint16_t method, uint32_t csize) {
+	static const char name[] = "META-INF/MANIFEST.MF";
+	enum { N = sizeof(name) - 1, DIR = 30 + N + 4, END = DIR + 46 + N };
+	uint8_t jar[END + 22] = {0};
+	put(jar, 0x04034b50, 4);
+	put(jar + 26, N, 2);
+	memcpy(jar + 30, name, N);
+	put(jar + DIR, 0x02014b50, 4);
+	put(jar + DIR + 10, method, 2);
+	put(jar + DIR + 20, csize, 4);
+	put(jar + DIR + 24, method ? 100 : csize, 4);
+	put(jar + DIR + 28, N, 2);
+	memcpy(jar + DIR + 46, name, N);
+	put(jar + END, 0x06054b50, 4);
+	put(jar + END + 10, 1, 2);
+	put(jar + END + 12, 46 + N, 4);
+	put(jar + END + 16, DIR, 4);
+
+	char path[] = "/tmp/fw89-jar-icon-XXXXXX";
+	int fd = mkstemp(path);
+	uint16_t *px, w, h;
+	if (fd < 0 || write(fd, jar, sizeof(jar)) != (ssize_t)sizeof(jar))
+		return 1;
+	close(fd);
+	int err = jar_icon(path, NULL, 36, 0, &px, &w, &h);
+	unlink(path);
+	return err;
+}
+
+int main(void) {
+	CHECK(icon_of(8, 5000) < 0); /* the data ends early */
+	CHECK(icon_of(0, 5000) < 0);
+	CHECK(icon_of(8, 4) < 0); /* it does not inflate */
+	return check_result("test_jar_icon");
+}
