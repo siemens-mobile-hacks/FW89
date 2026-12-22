@@ -539,8 +539,8 @@ int flashmap_eeprom_hold(bool on) {
 	return 0;
 }
 
-/* The block of a range's first byte: each range is inside one block (an EEFULL record never
- * crosses its partition's 64 KiB blocks, an SG partition is one 128 KiB block: eefull_write.h). */
+/* The block of a range's first byte: each range is inside one block (an NSG partition is one
+ * 256 KiB block, an SG partition one 128 KiB block: eefull_write.h). */
 static int ee_block(unsigned i, bool unlock) {
 	const struct hal_cfi_chip *c = chip_at(g_ee_addr[i]);
 
