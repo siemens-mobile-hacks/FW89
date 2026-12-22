@@ -59,10 +59,56 @@ static void codec(void) {
 	raw[19] = 140;
 	assert(sms_dat_decode(raw, &out, &parts) < 0);
 	raw[19] = 5;
-	raw[24] = 0;
-	assert(sms_dat_decode(raw, &out, &parts) < 0);
+	raw[24] = 0; /* TS 23.040 9.2.3.24.1: part 0, the element is ignored */
+	assert(!sms_dat_decode(raw, &out, &parts) && !parts.total && !strcmp(out.text, "B"));
 	raw[5] = 2;
 	assert(sms_dat_decode(raw, &out, &parts) < 0);
+}
+
+/* number and text of one DELIVER from "1000", with the given PID, DCS and user data. */
+static int deliver(uint8_t pid, uint8_t dcs, uint8_t udl, const void *data, size_t n, bool udhi,
+        struct telephony_sms *out, struct sms_parts *parts) {
+	const uint8_t sca[] = {0x91, 0x21};
+	uint8_t raw[SMS_DAT_RECORD], pdu[160] = {udhi ? 0x40 : 0, 4, 0x81, 1, 0, pid, dcs,
+	        0x62, 0x21, 0x61, 0, 0, 0, 0, udl};
+	memcpy(pdu + 15, data, n);
+	int rc = sms_dat_deliver(raw, sca, sizeof(sca), pdu, 15 + n, out, parts);
+	if (!rc)
+		assert(raw[2] == 3 && !memcmp(raw + 6, pdu, 15 + n)); /* stored as it came */
+	return rc;
+}
+
+/* The service centre gives up a refused message, so all of these must be taken. */
+static void accepted(void) {
+	struct telephony_sms m;
+	struct sms_parts parts;
+	const uint8_t emoji[] = {0xd8, 0x3d, 0xde, 0x00};
+	assert(!deliver(0, 8, 4, emoji, 4, false, &m, &parts) && !strcmp(m.text, "😀"));
+	const uint8_t pids[] = {0x32, 0x3f, 0x41, 0x47, 0x7f, 0xff};
+	for (unsigned i = 0; i < sizeof(pids); i++)
+		assert(!deliver(pids[i], 0, 1, "A", 1, false, &m, &parts) && !strcmp(m.text, "A"));
+	assert(deliver(0x40, 0, 1, "A", 1, false, &m, &parts) == SMS_DAT_DROP);
+	assert(!deliver(0, 4, 3, "a\0b", 3, false, &m, &parts) && !strcmp(m.text, "a.b"));
+	assert(!deliver(0, 0, 0, "", 0, false, &m, &parts) && !m.text[0]);
+	/* A WAP push: port addressing, then binary data. */
+	const uint8_t push[] = {6, 5, 4, 0x0b, 0x84, 0x23, 0xf0, 1, 'x'};
+	assert(!deliver(0, 4, 9, push, 9, true, &m, &parts) && !strcmp(m.text, ".x"));
+	/* The user data header alone. */
+	assert(!deliver(0, 4, 7, push, 7, true, &m, &parts) && !m.text[0]);
+	/* Malformed ones stay refused. */
+	assert(deliver(0, 8, 5, emoji, 4, false, &m, &parts) == -EINVAL);
+	assert(deliver(0, 4, 5, push, 5, true, &m, &parts) == -EINVAL);
+
+	/* The sender's * # a b c, and no sender at all. */
+	const uint8_t sca[] = {0x91, 0x21};
+	const uint8_t star[] = {0, 5, 0x81, 0xb1, 0xca, 0xf0, 0, 0,
+	        0x62, 0x21, 0x61, 0, 0, 0, 0, 1, 'A'};
+	uint8_t raw[SMS_DAT_RECORD];
+	assert(!sms_dat_deliver(raw, sca, sizeof(sca), star, sizeof(star), &m, &parts));
+	assert(!strcmp(m.number, "1#*a0"));
+	const uint8_t hidden[] = {0, 0, 0x80, 0, 0, 0x62, 0x21, 0x61, 0, 0, 0, 0, 1, 'A'};
+	assert(!sms_dat_deliver(raw, sca, sizeof(sca), hidden, sizeof(hidden), &m, &parts));
+	assert(!m.number[0] && !strcmp(m.text, "A"));
 }
 
 static void segment(uint8_t *slot, unsigned part) {
@@ -76,6 +122,7 @@ static void segment(uint8_t *slot, unsigned part) {
 
 int main(void) {
 	codec();
+	accepted();
 	char path[] = "dat-XXXXXX";
 	assert(mkdtemp(path) && !chdir(path));
 	assert(!mkdir(SMS_SYSTEM, 0700) && !mkdir(SMS_FOLDER, 0700));

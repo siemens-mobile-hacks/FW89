@@ -60,6 +60,11 @@ static const char *status(uint8_t state, bool unread) {
 	}
 }
 
+/* The network may withhold the sender. */
+static const char *peer(const char *number) {
+	return *number ? number : fw89_tr("ui.call_anonymous");
+}
+
 static bool valid_number(const char *number) {
 	const char *digits = number + (number[0] == '+');
 	return *digits && strlen(number) <= 20 && !digits[strspn(digits, "0123456789")];
@@ -286,13 +291,13 @@ static void choice(fw89_screen *s, int index) {
 		index++;
 	if (index == 2) {
 		struct fw89_dialog d = {.icon = FW89_ICON_FILE_TEXT,
-		        .title = fw89_tr("messages.sim_confirm"), .name = m->opened.number,
+		        .title = fw89_tr("messages.sim_confirm"), .name = peer(m->opened.number),
 		        .left = fw89_tr("messages.sim_ok"), .right = fw89_tr("ui.cancel"),
 		        .done = copy_confirmed};
 		fw89_dialog_show(s, &d);
 	} else if (index == 1) {
 		struct fw89_dialog d = {.icon = FW89_ICON_TRASH, .tone = FW89_TONE_DANGER,
-		        .title = fw89_tr("messages.remove"), .name = m->opened.number,
+		        .title = fw89_tr("messages.remove"), .name = peer(m->opened.number),
 		        .left = fw89_tr("messages.delete"), .right = fw89_tr("ui.cancel"),
 		        .done = delete_confirmed};
 		fw89_dialog_show(s, &d);
@@ -327,7 +332,7 @@ static bool view_key(fw89_screen *s, const struct fw89_key *k) {
 
 static void view_build(fw89_screen *s) {
 	struct messages *m = fw89_screen_ctx(s);
-	fw89_title_data(s, m->opened.number);
+	fw89_title_data(s, peer(m->opened.number));
 	if (m->opened.state >= FW89_SMS_DELIVERED) {
 		snprintf(m->report_text, sizeof(m->report_text), "%s\n%.48s",
 		        status(m->opened.state, false), m->opened.text);
@@ -369,7 +374,7 @@ static void card_poll(void *ctx) {
 		return;
 	if (rc > 0) {
 		snprintf(m->card_text, sizeof(m->card_text), "SIM %d  %s\n%s\n%s",
-		        rc, status(msg.state, msg.unread), msg.number, msg.text);
+		        rc, status(msg.state, msg.unread), peer(msg.number), msg.text);
 		card_finish(s, NULL, true);
 	} else if (rc == -ENOTSUP) {
 		card_finish(s, fw89_tr("messages.sim_unknown"), true);
@@ -575,7 +580,7 @@ static void list_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	r->kind = FW89_ROW_DOUBLE;
 	r->flags = FW89_ROW_DATA | (row->unread ? FW89_ROW_ACCENT : 0);
 	r->icon = row->unread ? FW89_ICON_CIRCLE | FW89_ICON_FILL : FW89_ICON_FILE_TEXT;
-	r->label = row->number;
+	r->label = peer(row->number);
 	r->sub = status(row->state, row->unread);
 }
 

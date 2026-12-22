@@ -17,11 +17,19 @@ struct sms_parts {
 	uint16_t ref;
 	uint8_t total, part, dcs;
 	bool wide;
+	uint16_t low, high; /* the unpaired surrogate the part begins or ends with, or 0 */
 };
+
+/* sms_dat_deliver(): well-formed, but to be acknowledged without storing it. */
+#define SMS_DAT_DROP 1
 
 int sms_dat_decode(const uint8_t *slot, struct telephony_sms *out, struct sms_parts *parts);
 int sms_dat_deliver(uint8_t *slot, const uint8_t *sca, size_t sca_len, const uint8_t *tpdu,
         size_t len, struct telephony_sms *msg, struct sms_parts *parts);
+/* Adds the next part's text. last describes the part before it and becomes parts.
+ * False when the whole does not fit. */
+bool sms_dat_append(char text[], struct sms_parts *last, const char *more,
+        const struct sms_parts *parts);
 struct siegsm_sms_data;
 int sms_dat_part(uint8_t *slot, const struct telephony_sms *msg, const struct siegsm_sms_data *data);
 int sms_dat_encode(uint8_t *slot, const struct telephony_sms *msg);
