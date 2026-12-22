@@ -1441,8 +1441,15 @@ static struct audiod_status status(struct bus *b) {
 }
 
 static bool connected, routed;
+static bool hold_service, service_held;
 
+/* The service asks for the call after each message it takes, before it handles it. */
 static bool active_call(void) {
+	while (__atomic_load_n(&hold_service, __ATOMIC_SEQ_CST)) {
+		__atomic_store_n(&service_held, true, __ATOMIC_SEQ_CST);
+		sleep_ms(1);
+	}
+	__atomic_store_n(&service_held, false, __ATOMIC_SEQ_CST);
 	return __atomic_load_n(&connected, __ATOMIC_SEQ_CST);
 }
 
@@ -1458,6 +1465,32 @@ static void voice_route(void *ctx, bool active) {
 	__atomic_store_n(&routed, active, __ATOMIC_SEQ_CST);
 }
 
+static bool mic_on;
+static unsigned int mic_starts;
+
+static int mic_start(void *ctx, unsigned int rate) {
+	(void)ctx;
+	CHECK(rate == 8000 && !__atomic_load_n(&mic_on, __ATOMIC_SEQ_CST));
+	__atomic_fetch_add(&mic_starts, 1, __ATOMIC_SEQ_CST);
+	__atomic_store_n(&mic_on, true, __ATOMIC_SEQ_CST);
+	return 0;
+}
+
+static int mic_read(void *ctx, int16_t *pcm, size_t cap, uint64_t *t_us, unsigned int timeout_ms) {
+	(void)ctx;
+	(void)timeout_ms;
+	sleep_ms(2);
+	memset(pcm, 0, cap * sizeof(*pcm));
+	*t_us = (uint64_t)now_ms() * 1000;
+	return (int)cap;
+}
+
+static int mic_stop(void *ctx) {
+	(void)ctx;
+	__atomic_store_n(&mic_on, false, __ATOMIC_SEQ_CST);
+	return 0;
+}
+
 static void start_service(struct fakeout *fo, const char *dir) {
 	struct audiod_config cfg = {0};
 
@@ -1465,6 +1498,9 @@ static void start_service(struct fakeout *fo, const char *dir) {
 	static struct player_out_ops ops;
 	ops = fakeout_ops;
 	ops.voice = voice_route;
+	ops.capture_start = mic_start;
+	ops.capture_read = mic_read;
+	ops.capture_stop = mic_stop;
 	cfg.call_active = active_call;
 	cfg.out = &ops;
 	cfg.out_ctx = fo;
@@ -1590,7 +1626,7 @@ static void test_service(void) {
 	static const uint16_t sized[] = {AUDIOD_REQ_PATH, AUDIOD_REQ_OPEN, AUDIOD_REQ_SEEK,
 	        AUDIOD_REQ_VOLUME, AUDIOD_REQ_EQ, AUDIOD_REQ_BEEP, AUDIOD_REQ_FOCUS,
 	        AUDIOD_REQ_OPTIONS, AUDIOD_REQ_TONE, AUDIOD_REQ_MIDI, AUDIOD_REQ_MIDI_LEVEL,
-	        AUDIOD_REQ_FEED, AUDIOD_REQ_CANCEL_NEXT, AUDIOD_REQ_SRT};
+	        AUDIOD_REQ_FEED, AUDIOD_REQ_CANCEL_NEXT, AUDIOD_REQ_SRT, AUDIOD_REQ_CAPTURE};
 	for (size_t i = 0; i < sizeof(sized) / sizeof(sized[0]); i++)
 		CHECK_INT(call(ui, sized[i], NULL, 0, NULL), -EINVAL);
 	memset(&m, 0, sizeof(m));
@@ -1717,6 +1753,57 @@ static void test_service(void) {
 	}
 }
 
+/* A client whose CAPTURE request times out frees its capture: the late request must not reach it,
+ * and the microphone must be off. */
+static void test_capture_timeout(void) {
+	struct fakeout fo;
+	char dir[512];
+
+	snprintf(dir, sizeof(dir), "%s/settings", work);
+	fakeout_init(&fo, 640, true);
+	start_service(&fo, dir);
+	struct bus *ui = bus_open(BUS_EP_UI, 0);
+	CHECK(ui != NULL);
+	int16_t pcm[AUDIOD_CAPTURE_BLOCK_MAX];
+	uint64_t t;
+
+	struct audiod_capture *c = audiod_capture_create(8000, 4);
+	struct audiod_msg m = {.u.capture.capture = (uintptr_t)c};
+	mic_starts = 0;
+	CHECK_INT(call(ui, AUDIOD_REQ_CAPTURE, &m, sizeof(m.u.capture), NULL), 0);
+	CHECK(audiod_capture_read(c, pcm, AUDIOD_CAPTURE_BLOCK_MAX, &t, WAIT_MS) > 0);
+	CHECK_INT(call(ui, AUDIOD_REQ_CAPTURE_STOP, NULL, 0, NULL), 0);
+	WAIT_UNTIL(!__atomic_load_n(&mic_on, __ATOMIC_SEQ_CST));
+	CHECK(mic_starts == 1);
+	audiod_capture_unref(c);
+
+	c = audiod_capture_create(8000, 4);
+	m.u.capture.capture = (uintptr_t)c;
+	__atomic_store_n(&hold_service, true, __ATOMIC_SEQ_CST);
+	CHECK(audiod_client_call(ui, AUDIOD_REQ_CAPTURE, &m, sizeof(m.u.capture), NULL, 50) < 0);
+	WAIT_UNTIL(__atomic_load_n(&service_held, __ATOMIC_SEQ_CST));
+	CHECK(audiod_capture_ended(c));
+	audiod_capture_unref(c);
+	__atomic_store_n(&hold_service, false, __ATOMIC_SEQ_CST);
+	status(ui); /* the late request was handled before this one */
+	CHECK(mic_starts == 1 && !__atomic_load_n(&mic_on, __ATOMIC_SEQ_CST));
+
+	/* The timeout after audiod took the capture: the client ends it. */
+	c = audiod_capture_create(8000, 4);
+	m.u.capture.capture = (uintptr_t)c;
+	CHECK_INT(call(ui, AUDIOD_REQ_CAPTURE, &m, sizeof(m.u.capture), NULL), 0);
+	WAIT_UNTIL(__atomic_load_n(&mic_on, __ATOMIC_SEQ_CST));
+	audiod_capture_end(c, -ETIMEDOUT);
+	audiod_capture_unref(c);
+	WAIT_UNTIL(!__atomic_load_n(&mic_on, __ATOMIC_SEQ_CST));
+	CHECK(!__atomic_load_n(&mic_on, __ATOMIC_SEQ_CST));
+	m.u.value = AUDIOD_BEEP_KEY;
+	CHECK_INT(call(ui, AUDIOD_REQ_BEEP, &m, sizeof(m.u.value), NULL), 0);
+	bus_close(ui);
+	audiod_stop();
+	fakeout_free(&fo);
+}
+
 /* The capture ring's clock: late reads leave no steps, lost blocks do. */
 static void test_capture(void) {
 	struct audiod_capture *c = audiod_capture_create(8000, 64);
@@ -1809,5 +1896,6 @@ int main(int argc, char **argv) {
 	test_player_no_synth();
 	test_player_realtime();
 	test_service();
+	test_capture_timeout();
 	return check_result("test_audiod");
 }

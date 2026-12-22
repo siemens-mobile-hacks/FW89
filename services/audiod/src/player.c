@@ -1150,8 +1150,14 @@ static void *output_main(void *arg) {
 	while (!p->quit) {
 		/* The output thread alone owns DSP start/stop, including a call arriving while
 		 * a media operation has dropped the lock. Recheck after each transition. */
-		if (p->cap_on && (p->cap_wanted != p->cap_on || p->voice_wanted || p->quit)) {
+		if (p->cap_on && (p->cap_wanted != p->cap_on || p->voice_wanted || p->quit ||
+		                         audiod_capture_ended(p->cap_on))) {
 			capture_end(p, p->voice_wanted ? -EINTR : 0);
+			continue;
+		}
+		if (p->cap_wanted && !p->cap_on && audiod_capture_ended(p->cap_wanted)) {
+			audiod_capture_unref(p->cap_wanted);
+			p->cap_wanted = NULL;
 			continue;
 		}
 		if (p->cap_wanted && !p->cap_on && !voice && !p->voice_wanted) {

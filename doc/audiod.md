@@ -132,6 +132,9 @@ FW89's DSP decoders' XRAM, so the capture claims it (`dsp_xram_claim()`).
   and while it runs `PATH`, `OPEN`, `PLAY`, `BEEP`, `TONE`, `MIDI`, `FEED`, `SRT` and another
   `CAPTURE` answer -EBUSY (the PMIC key click still sounds). A connected call ends it: the
   reader gets -EINTR. A DSP restart (D123) or another microphone error ends it with that error.
+  `audiod_client_call()` sends a one-use id in place of the capture's address, as for a feed: a
+  request that is handled after its client timed out answers -ECANCELED and leaves the playback
+  alone, and a timeout after audiod took the capture ends it, which switches the microphone off.
 - **Threads.** The output thread runs the capture (it owns the DSP's start and stop): it polls
   the flag every 4 ms, which the 10 ms tick makes every 10-20 ms (see Times); one READ_DSP of a
   block takes under 0.1 ms in the emulator.
@@ -141,7 +144,8 @@ FW89's DSP decoders' XRAM, so the capture claims it (`dsp_xram_claim()`).
 - **Test.** `fw89 mic SECONDS` and `test/emu/mic_test.py` (check.sh `mic`): micfeed's 1 kHz
   tone, 500 of 500 blocks in 10 s with no step over 30 ms, 1000 Hz, and a play request refused
   meanwhile; then `fw89 mic 4 stall` (a reader 300 ms behind a 4-block ring) must show its
-  dropped blocks as a gap. Host: `test_capture` in `test/host/audio/test_audiod.c`.
+  dropped blocks as a gap. Host: `test_capture` and `test_capture_timeout`
+  in `test/host/audio/test_audiod.c`.
 
 ## Threads and buffering
 

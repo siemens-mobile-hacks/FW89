@@ -109,6 +109,13 @@ void audiod_capture_end(struct audiod_capture *c, int why) {
 	pthread_mutex_unlock(&c->mu);
 }
 
+bool audiod_capture_ended(struct audiod_capture *c) {
+	pthread_mutex_lock(&c->mu);
+	bool ended = c->ended;
+	pthread_mutex_unlock(&c->mu);
+	return ended;
+}
+
 long audiod_capture_read(
         struct audiod_capture *c, int16_t *pcm, size_t cap, uint64_t *t_us, int timeout_ms) {
 	struct timespec until;

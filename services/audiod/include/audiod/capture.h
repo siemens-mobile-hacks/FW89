@@ -10,6 +10,7 @@
 #ifndef FW89_AUDIOD_CAPTURE_H
 #define FW89_AUDIOD_CAPTURE_H
 
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -38,6 +39,9 @@ void audiod_capture_put(struct audiod_capture *c, const int16_t *pcm, size_t n, 
 /* No more blocks: 0 when stopped by request, else why (-EINTR: a call took the audio path;
    another negative errno: the microphone failed). The reader reads the rest first. */
 void audiod_capture_end(struct audiod_capture *c, int why);
+/* A client that gives up its CAPTURE request ends the capture itself: audiod then stops the
+   microphone. */
+bool audiod_capture_ended(struct audiod_capture *c);
 
 /*
  * Reader: the next block into pcm (cap samples at least AUDIOD_CAPTURE_BLOCK_MAX) and its time;
