@@ -138,7 +138,7 @@ static int jitter(void *ctx, unsigned char *out, size_t len, size_t *olen) {
 }
 
 /* Seeds the generator once. -ENOENT when /dev/urandom is missing: the configuration lacks the
- * entropy pool (os/nuttx/boards/pmb887x/configs/common/net.defconfig). */
+ * entropy pool (os/nuttx/boards/pmb887x/configs/common/net.defconfig). With g_rng_lock held. */
 static int rng_init(void) {
 	int ret;
 
@@ -412,7 +412,9 @@ static void fw89_tls_log(void *ctx, int level, const char *file, int line, const
 static void free_session(struct fw89_tls *t) {
 	mbedtls_ssl_free(&t->ssl);
 	mbedtls_ssl_config_free(&t->conf);
+	pthread_mutex_lock(&trusted_lock);
 	roots_put(t->roots);
+	pthread_mutex_unlock(&trusted_lock);
 	free(t);
 }
 
@@ -468,6 +470,7 @@ static int parse_roots(struct roots *r) {
 	return ret;
 }
 
+/* With the lock held. */
 static void roots_put(struct roots *r) {
 	if (r && --r->users == 0) {
 		mbedtls_x509_crt_free(&r->chain);
@@ -541,7 +544,9 @@ fw89_tls *fw89_tls_new(const char *host) {
 	t->io.fd = -1;
 	mbedtls_ssl_init(&t->ssl);
 	mbedtls_ssl_config_init(&t->conf);
+	pthread_mutex_lock(&g_rng_lock);
 	ret = rng_init();
+	pthread_mutex_unlock(&g_rng_lock);
 	if (ret) {
 		t->err = ret;
 		t->error = ret == -ENOENT ? FW89_TLS_ERR_INTERNAL : FW89_TLS_ERR_IO;
