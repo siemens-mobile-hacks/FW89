@@ -88,6 +88,18 @@ about 5% while preserving more detail by SSIM than Lanczos q9. The
 [refill measurements](spikes/2026-12-20-h263.md#high-rate-pcm-refills)
 favor q10 for steady delivery.
 
+For a 30 fps trial use a source with at least 30 distinct pictures
+per second. A 25 fps source converted with the fps filter repeats frames.
+
+```sh
+python3 tools/video/convert.py --preset el71-hq --fps 30 --audio ima --no-pad --h263-q 8 input.mp4 wide30.mkv
+```
+
+Try q6 for finer detail or q10 for lighter decoding. The [30 fps
+tests](spikes/2026-12-20-h263.md#30-fps) used 180 × 320 H.263+,
+full screen with no overlay. The results depend on motion and detail.
+Check handset timing before assuming the same performance on the EL71.
+
 Open the MKV in Files, press **#** for full screen and hold the phone sideways
 with the keypad on the left. Choose **Options → Start full screen** to do
 this automatically on later opens. Use Full detail, leave Compact view off
