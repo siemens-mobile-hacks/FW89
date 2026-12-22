@@ -1,9 +1,9 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * FW89's init task (CONFIG_INIT_ENTRYPOINT). It will start the services and the UI
- * (doc/architecture.md section 5, step 8); until they exist it prints its banner, checks lib/bus
- * on the target's message queues with a call between two threads, and idles; debug builds read
- * debug commands from the console instead (debug_cmd.h).
+ * FW89's init task (CONFIG_INIT_ENTRYPOINT). It prints its banner, checks lib/bus on the target's
+ * message queues with a call between two threads, and starts the services and the UI
+ * (doc/architecture.md section 5, step 8). Then it idles; debug builds read debug commands from the
+ * console instead (debug_cmd.h).
  *
  * It also boots the DSP (platform/dsp.h); a refused stream is logged and the rest goes on. Before
  * the bus check it starts storaged, which mounts the memory card at /card and logs

@@ -175,7 +175,7 @@ new file mode 100644
 index 0000000000..4e96f2668a
 --- /dev/null
 +++ b/fs/sieffs/sieffs_vfs.c
-@@ -0,0 +1,1471 @@
+@@ -0,0 +1,1491 @@
 +/****************************************************************************
 + * fs/sieffs/sieffs_vfs.c
 + *
@@ -250,6 +250,7 @@ index 0000000000..4e96f2668a
 +#include <nuttx/mutex.h>
 +
 +#include "sieffs/include/sieffs.h"
++#include "sieffs/src/sieffs_internal.h" /* obj_hdr_read(): fstat()'s time */
 +
 +/****************************************************************************
 + * Pre-processor Definitions
@@ -964,9 +965,28 @@ index 0000000000..4e96f2668a
 +{
 +  FAR struct sieffs_mountpt_s *fs = filep->f_inode->i_private;
 +  FAR struct sieffs_file_s *sf = filep->f_priv;
++  sieffs_hdr_t hdr;
++  int ret;
 +
-+  sieffs_fill_stat(buf, sf->file.size, 0, sf->file.attributes,
++  ret = nxmutex_lock(&fs->lock);
++  if (ret < 0)
++    {
++      return ret;
++    }
++
++  /* A new file has no header until it is first flushed: the clock's time
++   * goes in there then.
++   */
++
++  if (obj_hdr_read(&fs->vol, sf->file.id, &hdr) != SIEFFS_OK)
++    {
++      sieffs_clock(fs);
++      hdr.time = fs->vol.time;
++    }
++
++  sieffs_fill_stat(buf, sf->file.size, hdr.time, sf->file.attributes,
 +                   fs->vol.chunk_size, fs->vol.readonly);
++  nxmutex_unlock(&fs->lock);
 +  return OK;
 +}
 +

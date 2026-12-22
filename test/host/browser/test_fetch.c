@@ -450,6 +450,18 @@ static void test_httpd(void) {
    certificate, trusted by the client at httpd_tls_trust()): the browser's https:// to the
    phone itself, as the emulator test loads it. */
 static void test_httpd_tls(void) {
+	/* The command's PORT, with and without --tls (L53). */
+	unsigned want = 20000 + (unsigned)getpid() % 20000, at, done;
+	bool with_tls;
+	char number[8];
+	snprintf(number, sizeof(number), "%u", want);
+	CHECK(httpd_cmd(3, (char *[]){"httpd", "start", number, NULL}) == 0);
+	CHECK(httpd_status(&at, &with_tls, &done) == 0 && at == want && !with_tls);
+	CHECK(httpd_stop() == 0);
+	CHECK(httpd_cmd(4, (char *[]){"httpd", "start", "--tls", number, NULL}) == 0);
+	CHECK(httpd_status(&at, &with_tls, &done) == 0 && at == want && with_tls);
+	CHECK(httpd_stop() == 0);
+	CHECK(httpd_cmd(4, (char *[]){"httpd", "start", number, "1", NULL}) == -1);
 	char text[64];
 	bool tls = false;
 	unsigned port = 0, count = 0;

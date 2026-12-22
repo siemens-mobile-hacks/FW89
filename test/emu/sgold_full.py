@@ -354,7 +354,7 @@ STAMP = r'\d{4}-\d\d-\d\d \d\d:\d\d:\d\d up=\d+\.\d{3} '
 # What FW89 wrote at /data's top before D113 (all of it now under /data/fw89var).
 OLD_PLACES = re.compile(r'/(logs|settings|apps|cache|media|telephony|sms|rate|stress|rww\.bin|'
                         r'fw89-test\.cfg|powerd-test\.cfg|powerd-charge(\.old)?\.log|'
-                        r'\.offline-charge)(/|$)')
+                        r'\.offline-charge|\.restart)(/|$)')
 
 
 def ffs(flash, volume, *command):

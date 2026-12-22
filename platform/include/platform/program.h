@@ -8,7 +8,8 @@
  * without O_CLOEXEC. A fault in the task or its threads (data or prefetch abort, undefined
  * instruction, a stack overflow into the guard page) ends that program only: the task continues
  * on a fresh stack in an exit path that writes a line to its stderr and exits with 128 + the
- * signal number. A stop request (Ctrl-C) ends it the same way, but only where it holds no lock of
+ * signal number. A further fault, in what the exit runs of the program's or in another thread, ends
+ * it without that. A stop request (Ctrl-C) ends it the same way, but only where it holds no lock of
  * the core: when its task is found between instructions of its own code (CODE_START..CODE_END),
  * or after a grace time in any case; meanwhile SIGINT interrupts its waits.
  */
@@ -38,8 +39,9 @@ int program_spawn(const struct program_spawn *spawn);
 /* Asks the program to stop (Ctrl-C); program_poll() tells when it has. 0 or -ESRCH. */
 int program_stop(int pid);
 
-/* 0 while the program runs; 1 once it has exited, with its exit status (128 + signal after a
- * fault or a stop) in *status and its stack freed; -ESRCH for no such program. */
+/* 0 while the program runs or its task still closes its files; 1 once the task is gone, with its
+ * exit status (128 + signal after a fault or a stop) in *status and its stack freed: only then may
+ * its code go; -ESRCH for no such program. */
 int program_poll(int pid, int *status);
 
 /* The pid of the program the calling task or thread belongs to, 0 if none. */

@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 #
-# services/powerd's pure parts (src/gauge.c, src/policy.c) on simulated values, once per board
+# services/powerd's pure parts (src/gauge.c, src/policy.c, with src/charge.c and src/amc.c) on simulated values, once per board
 # with the board's battery curve from boardgen, with ASan and UBSan.
 enable_language(C)
 
@@ -16,7 +16,8 @@ foreach(board el71 s75 s68)
 
 	set(name test_powerd_${board})
 	add_executable(${name} test_powerd.c "${FW89_ROOT}/services/powerd/src/gauge.c"
-		"${FW89_ROOT}/services/powerd/src/display.c"
+		"${FW89_ROOT}/services/powerd/src/display.c" "${FW89_ROOT}/services/powerd/src/amc.c"
+		"${FW89_ROOT}/services/powerd/src/charge.c" "${FW89_ROOT}/platform/power/charger_eval.c"
 		"${FW89_ROOT}/services/powerd/src/policy.c" "${FW89_ROOT}/platform/power/battery.c"
 		"${gen}/board.c")
 	set_target_properties(${name} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)

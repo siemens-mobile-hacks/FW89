@@ -14,14 +14,16 @@
 
 static bool wait_for(uint32_t bit) {
 	uint32_t start = hal_stm_us();
-	do {
+	for (;;) {
+		bool late = hal_stm_us() - start >= 3000;
 		uint32_t state = I2C_SYSCON;
 		if (state & (I2C_SYSCON_AL | I2C_SYSCON_IRQP))
 			return false;
 		if (state & bit)
 			return true;
-	} while (hal_stm_us() - start < 3000);
-	return false;
+		if (late)
+			return false;
+	}
 }
 
 static bool begin(uint8_t address, uint8_t reg) {

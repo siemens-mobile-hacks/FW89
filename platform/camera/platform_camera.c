@@ -189,13 +189,10 @@ void camera_bgr(camera_pair_fn pair, void *ctx, uint8_t *bgr) {
    has been writing since the last call (then the next one starts in the other buffer). */
 static int preview_capture(const struct siecamera_geometry *g, uint8_t **frame, uint64_t *ended) {
 	/* The preview and video at the sensor's video timing; the frame after the change is mixed. */
-	bool mixed = false;
-	if (!camera->video) {
-		int changed = siecamera_video_timing(camera, true);
-		if (changed < 0)
-			hal_log(HAL_LOG_WARN, "camera: video timing failed %d", changed);
-		mixed = changed > 0;
-	}
+	int changed = siecamera_video_timing(camera, true);
+	if (changed < 0)
+		hal_log(HAL_LOG_WARN, "camera: video timing failed %d", changed);
+	bool mixed = changed > 0;
 	if (!camera->stream && preview_more[1]) {
 		uint8_t *const bufs[SIECAMERA_STREAM_BUFFERS] = {preview, preview_more[0], preview_more[1]};
 		int ret = siecamera_stream_start(camera, &stream, g, bufs);

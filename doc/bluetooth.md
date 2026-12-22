@@ -272,9 +272,13 @@ Alternatively, leave FW89 idle with Bluetooth on and start pairing from KDE.
   permits creation, replacement and deletion. An interrupted upload leaves
   the original file in place. FW89 stages the upload in `FW89BT.TMP`.
   On a filesystem that refuses rename over an existing file, FW89 moves
-  the original to `FW89BT.BAK` before installing the complete upload and
-  restores it if installation fails. This two-step rename is not atomic
-  across power loss. Both names are private to the transfer.
+  the original to `FW89BT.BAK.<name>` before installing the complete upload
+  and restores it if installation fails. If the power goes between the two
+  renames, the next listing of the folder in a read/write session restores
+  the original. A name too long for the prefix uses `FW89BT00.BAK` to
+  `FW89BT99.BAK`, which aren't restored by themselves. Names starting with
+  `FW89BT` are private to the transfer: Bluetooth hides them, the data cable
+  and Files show them.
 * **Local network** and **PC as gateway** make the phone a NAP.
   Join from the PC as PANU and use DHCP. See [SSH and routing](pan-ssh.md).
   **Use tethering** keeps the outgoing PANU path for Android tethering.
