@@ -146,6 +146,9 @@ emu_tests() {
 		if [[ " $TESTS " == *" sgold-charge-s65 "* ]]; then
 			emu_test sgold-charge-s65 s66 '^(skipped|start|charging|PASS|FAIL)' test/emu/sgold_charge.py --no-build --phone s65
 		fi
+		if [[ " $TESTS " == *" sgold-charge-cx70 "* ]]; then
+			emu_test sgold-charge-cx70 s66 '^(skipped|start|charging|PASS|FAIL)' test/emu/sgold_charge.py --no-build --phone cx70
+		fi
 		# Files' drives on the S66: Phone, Cache and Config (FFS, FFS_B, FFS_C); Config opens
 		if [[ " $TESTS " == *" sgold-files "* ]]; then
 			emu_test sgold-files s66 '^(PASS|FAIL)' test/emu/sgold_files.py --no-build
@@ -733,9 +736,9 @@ for board in sys.argv[1:]:
 # '!' every test but those listed (they build their own images). Without CHECK_TESTS everything
 # is made.
 declare -A NEEDED_BY=(
-	[sgold-full]='sgold-full disk-fill sgold-light sgold-light-s65 sgold-charge sgold-charge-s65 sgold-files sgold-files-bench sgold-rtc sgold-audio sgold-storage sgold-format sgold-cut-format sgold-bootsvc sgold-boards sgold-noffs sgold-java-midi sgold-cpu-star sgold-click-off' [sgold-full-ram]='sgold-audio-ram sgold-full-ram sgold-rtc-ram sgold-s65-card-ram'
+	[sgold-full]='sgold-full disk-fill sgold-light sgold-light-s65 sgold-charge sgold-charge-s65 sgold-charge-cx70 sgold-files sgold-files-bench sgold-rtc sgold-audio sgold-storage sgold-format sgold-cut-format sgold-bootsvc sgold-boards sgold-noffs sgold-java-midi sgold-cpu-star sgold-click-off' [sgold-full-ram]='sgold-audio-ram sgold-full-ram sgold-rtc-ram sgold-s65-card-ram'
 	[sgold-shell]='sgold-shell sgold-r65 sgold-sirius sgold-sk65 sgold-package' [sgold-bare]='sgold-bare' [sgold-nsh]='sgold-nsh' [bare]='bare-hello' [nsh]='nuttx-nsh' [release]='fw89-release files-bench'
-	[debug]='! uart-probe sgold-boards sgold-noffs sgold-bootsvc sgold-rtc sgold-rtc-ram sgold-format sgold-cut-format sgold-storage sgold-audio sgold-audio-ram sgold-full sgold-light sgold-light-s65 sgold-charge sgold-charge-s65 sgold-files sgold-full-ram sgold-s65-card-ram sgold-java-midi sgold-cpu-star sgold-click-off sgold-shell sgold-r65 sgold-sirius sgold-sk65 sgold-package sgold-bare sgold-nsh bare-hello nuttx-nsh fw89-release haltest haltest-fail haltest-card gsm-sync gsm-l1'
+	[debug]='! uart-probe sgold-boards sgold-noffs sgold-bootsvc sgold-rtc sgold-rtc-ram sgold-format sgold-cut-format sgold-storage sgold-audio sgold-audio-ram sgold-full sgold-light sgold-light-s65 sgold-charge sgold-charge-s65 sgold-charge-cx70 sgold-files sgold-full-ram sgold-s65-card-ram sgold-java-midi sgold-cpu-star sgold-click-off sgold-shell sgold-r65 sgold-sirius sgold-sk65 sgold-package sgold-bare sgold-nsh bare-hello nuttx-nsh fw89-release haltest haltest-fail haltest-card gsm-sync gsm-l1'
 	[ram-bare]='ramboot' [ram-debug]='ramboot ramboot-mmc ramboot-stock imgcheck paging restart' [bsp-boot]='uart-probe bootsvc sgold-bootsvc sgold-rtc-ram sgold-audio sgold-audio-ram sgold-full sgold-files sgold-full-ram sgold-s65-card-ram sgold-java-midi sgold-cpu-star sgold-click-off sgold-shell sgold-r65 sgold-sirius sgold-sk65 sgold-package sgold-bare sgold-nsh ramboot ramboot-mmc ramboot-stock imgcheck paging'
 	[mksieffs]='*' [host-tools]='audiod player flac-dsp idle'
 	[card-image]='haltest-card' [mp3-model]='mp3-dsp aac-dsp aac-dsp-gprs'

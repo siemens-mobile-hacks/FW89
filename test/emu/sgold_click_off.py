@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 """S66/S65 flash image: the key click and the switch-off's dark screen, read from the emulator's trace.
 
-  test/emu/sgold_click_off.py --board s66|s65 --name N [--base FULLFLASH] [--no-build]
+  test/emu/sgold_click_off.py --board s66|s65|cx70 --name N [--base FULLFLASH] [--no-build]
 
 Key clicks switched on in Settings > Sound, three key presses each write the stocks' click to the
 PMIC (doc/hw/pmic.md "S66 and S65 key click"): 44 = 62, 46 = 67, 42 with bit 3 set over its route.
@@ -101,7 +101,7 @@ def switch_off(trace):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    p.add_argument('--board', choices=['s66', 's65'], required=True)
+    p.add_argument('--board', choices=['s66', 's65', 'cx70'], required=True)
     p.add_argument('--name', required=True)
     p.add_argument('--base', type=Path)
     p.add_argument('--no-build', action='store_true')

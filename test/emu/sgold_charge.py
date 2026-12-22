@@ -166,7 +166,7 @@ def exercise(name, flash, phone):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--board', choices=['s66'], required=True)
-    parser.add_argument('--phone', choices=['s66', 's65'], default='s66')
+    parser.add_argument('--phone', choices=['s66', 's65', 'cx70'], default='s66')
     parser.add_argument('--name', required=True)
     parser.add_argument('--no-build', action='store_true')
     args = parser.parse_args()

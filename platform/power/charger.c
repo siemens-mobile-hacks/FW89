@@ -216,8 +216,10 @@ int power_charge_request(unsigned int ma, unsigned int *code_out) {
 		return 0;
 	}
 	enum power_charger now = fake ? (enum power_charger)fake : power_charger();
-	/* USB needs the USB stack's negotiation, which FW89 doesn't have (D98). */
-	if (!power_charge_supported() || now != POWER_CHARGER_CHARGER ||
+	/* USB needs the USB stack's negotiation, which FW89 doesn't have (D98); the SGOLD stocks
+	   charge from it without one (doc/hw/sgold-s66-charging.md "USB power"). */
+	bool usb = now == POWER_CHARGER_USB && fw89_board()->charge_pulse_ms != 0;
+	if (!power_charge_supported() || (now != POWER_CHARGER_CHARGER && !usb) ||
 	        !power_charge_bits(code, now, &clear, &set)) {
 		hal_charge_pulse(0, 0);
 		hal_pmic_charge_uc_low();

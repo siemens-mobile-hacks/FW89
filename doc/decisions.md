@@ -4362,6 +4362,8 @@ PC's USB port or a paused charger turned off the low and empty alerts and the sw
 - **Enabled on the S66 and S65 only** (`R65_CHARGE_ENABLED`). The other twelve SGOLD stocks run the
   same code with the same numbers, but FW89's PMIC access, GPIO 44 and temperature path haven't run
   on them; their supply stays "unsupported" (inhibited) until each is checked.
+  *Amended 2026-12-22 (proposed):* the CX70 too, after its stock's code and a charger trace were
+  compared and the emulator test passed (hw/sgold-s66-charging.md "CX70").
 - **The temperature comes from the stock's table, embedded at build time** (`tools/sgold/ntc.py`,
   from `FW89_FULLFLASH_S66`, SHA-256 checked): FW89's image overwrites the stock's copy. A build
   without it fails (D124).

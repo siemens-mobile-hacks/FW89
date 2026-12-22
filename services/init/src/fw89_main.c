@@ -30,6 +30,7 @@
  * Telephony builds (FW89_TELEPHONY) then start services/telephony.
  */
 #include <errno.h>
+#include <platform/sgold_sim.h>
 #include <pthread.h>
 #include <stdio.h>
 #include <string.h>
@@ -203,6 +204,10 @@ static void start_rest(void) {
 		start_audiod();
 #endif
 	start_mediad();
+#if defined(FW89_SGOLD_FULL) && !defined(FW89_RAMBOOT)
+	sgold_sim_start();
+	sgold_cell_start();
+#endif
 #ifndef FW89_SGOLD_FULL
 	bt_media_handler(media_button);
 	bt_volume_handler(media_volume);

@@ -783,11 +783,32 @@ static void test_s66_limits(void) {
 	CHECK_INT(c.state, POWERD_CHARGE_FAULT);
 	CHECK_INT(c.reason, POWERD_CHARGE_TIMEOUT);
 	CHECK_INT(charge_output(&c), 0);
-	/* USB is refused as on the other phones. */
+	/* USB power: stepped at class 2's 400 mA at once, 100 mA a check down above 4200, full at 0
+	   (the CX70 stock's trace: CHARGE_CONTROL 93, no pulses). */
 	charge_init_form(&c, CHARGE_FORM_S66, 100);
 	CHECK(charge_present(&c, POWER_CHARGER_USB, true));
+	CHECK_INT(c.state, POWERD_CHARGE_WAIT);
+	CHECK(tick(&c, 3700, ROOM_DK));
+	CHECK_INT(c.state, POWERD_CHARGE_ACTIVE);
+	CHECK_INT(c.path, POWERD_PATH_STEPPED);
+	CHECK_INT(charge_output(&c), 400);
+	tick(&c, 4000, ROOM_DK);
+	CHECK_INT(charge_output(&c), 400);
+	tick(&c, 4210, ROOM_DK);
+	CHECK_INT(charge_output(&c), 300);
+	tick(&c, 4210, ROOM_DK);
+	CHECK_INT(charge_output(&c), 200);
+	tick(&c, 4210, ROOM_DK);
+	CHECK_INT(charge_output(&c), 0);
+	CHECK_INT(c.state, POWERD_CHARGE_FULL);
+	/* Swapped for a wall charger: a new charge on the pulsed path. */
+	CHECK(charge_present(&c, POWER_CHARGER_CHARGER, true));
+	CHECK(tick(&c, 3700, ROOM_DK));
+	CHECK_INT(c.path, POWERD_PATH_PULSED);
+	/* Without permission it stays refused. */
+	charge_init_form(&c, CHARGE_FORM_S66, 100);
+	CHECK(charge_present(&c, POWER_CHARGER_USB, false));
 	CHECK_INT(c.reason, POWERD_CHARGE_UNSUPPORTED);
-	CHECK(!tick(&c, 3500, ROOM_DK));
 	CHECK_INT(charge_output(&c), 0);
 }
 

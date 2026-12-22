@@ -102,10 +102,23 @@ int display_off(void) {
 	return ok ? 0 : -EIO;
 }
 
+bool display_tunable(void) {
+	return initialized && hal_sgold_display_tunable();
+}
+
+int display_tune(unsigned tune) {
+	hal_s66_bridge_lock();
+	bool ok = hal_sgold_display_tune(tune);
+	hal_s66_bridge_unlock();
+	return ok ? 0 : -EIO;
+}
+
 int display_backlight_set(unsigned level) {
 	if (level > DISPLAY_BACKLIGHT_LEVELS)
 		return -EINVAL;
-	if (!hal_sgold_light_pwm(backlight_pwm[level]))
+	/* The CX70 stock's 100 %: the dark theme needs it on its panel. */
+	bool full = level == DISPLAY_BACKLIGHT_LEVELS && fw89_board_is(FW89_PHONE_CX70);
+	if (!hal_sgold_light_pwm(full ? HAL_SGOLD_LIGHT_PWM_MAX : backlight_pwm[level]))
 		return -EIO;
 	brightness = level;
 	return 0;

@@ -1,0 +1,14 @@
+/* SPDX-License-Identifier: MIT */
+/* The SIM card on the CX70, read once at the start and logged (platform/gsm/sgold_sim.c). */
+#pragma once
+
+#include <stddef.h>
+
+/* Starts the reading on its own thread; nothing on the other SGOLD phones. */
+void sgold_sim_start(void);
+/* One receive-only look at the GSM cells around, logged (platform/gsm/sgold_cell.c). */
+void sgold_cell_start(void);
+
+/* 1 with the card's operator name (its masked number without one), 0 when no card answered,
+ * -1 before the reading ends and on other phones. */
+int sgold_sim_name(char *buf, size_t len);

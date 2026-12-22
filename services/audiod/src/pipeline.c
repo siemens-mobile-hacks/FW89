@@ -7,6 +7,8 @@
 #include "audiod/pipeline.h"
 #include "speex_resampler.h"
 
+#define PI 3.14159265358979323846
+
 static const unsigned int dsp_rates[] = {32000, 44100, 48000};
 
 /* NuttX's libm has no lrint(). */
@@ -62,6 +64,157 @@ int audiod_resampler_init(struct audiod_resampler *r, unsigned int in_rate, unsi
 	return 0;
 }
 
+/* --- Mono, downwards ------------------------------------------------------------------------- */
+
+#define MONO_SLICE   256
+#define MONO_LIMITED 16 /* taps */
+#define MONO_FULL    80 /* taps at 44.1 kHz */
+#define MONO_CUT_HZ  7600 /* at 16 kHz out: half amplitude */
+#define COEF_Q       14
+
+struct audiod_mono_rs {
+	unsigned int num, den; /* in : out in lowest terms: den phases of taps coefficients */
+	unsigned int taps, phase;
+	size_t pos, fill;
+	int16_t *hist; /* taps + MONO_SLICE samples */
+	int16_t coef[];
+};
+
+#define Q30(v) ((int32_t)((v) * (1 << 30) + ((v) < 0 ? -.5 : .5)))
+
+static int32_t mul30(int32_t a, int32_t b) {
+	return (int32_t)(((int64_t)a * b + (1 << 29)) >> 30);
+}
+
+struct osc {
+	int32_t s, c, ds, dc;
+};
+
+static void osc_init(struct osc *o, double step) {
+	*o = (struct osc){0, 1 << 30, Q30(sin(step)), Q30(cos(step))};
+}
+
+static void osc_step(struct osc *o) {
+	int32_t s = mul30(o->s, o->dc) + mul30(o->c, o->ds);
+	o->c = mul30(o->c, o->dc) - mul30(o->s, o->ds);
+	o->s = s;
+}
+
+/* A Hamming windowed sinc, in integers: a table takes thousands of points and the ARM has no FPU.
+ * Each phase has unity gain at DC. */
+static void mono_design(struct audiod_mono_rs *m, int32_t *half, double cut) {
+	unsigned int n = m->taps / 2 * m->den; /* the points on each side of the middle */
+	struct osc sine, window;
+
+	osc_init(&sine, PI * cut / m->den);
+	osc_init(&window, PI / n);
+	half[0] = Q30(cut / 2);
+	for (unsigned int i = 1; i <= n; i++) {
+		osc_step(&sine);
+		osc_step(&window);
+		/* sin(PI cut x) / (PI x) / 2 at x = i / den */
+		int32_t v = (int32_t)((int64_t)mul30(sine.s, Q30(1 / PI)) * (int32_t)m->den / (int32_t)i / 2);
+		half[i] = mul30(v, Q30(.54) + mul30(window.c, Q30(.46)));
+	}
+	for (unsigned int p = 0; p < m->den; p++) {
+		int16_t *row = m->coef + p * m->taps;
+		int32_t sum = 0;
+		for (int pass = 0; pass < 2; pass++)
+			for (unsigned int j = 0; j < m->taps; j++) {
+				int at = ((int)j - (int)m->taps / 2 + 1) * (int)m->den - (int)p;
+				int32_t h = half[at < 0 ? -at : at];
+				if (!pass)
+					sum += h;
+				else
+					row[j] = (int16_t)(((int64_t)h * (1 << COEF_Q) + (h < 0 ? -(sum / 2) : sum / 2)) / sum);
+			}
+	}
+}
+
+static void mono_reset(struct audiod_mono_rs *m) {
+	/* The first output is the first sample: no delay. */
+	m->phase = 0;
+	m->pos = 0;
+	m->fill = m->taps / 2 - 1;
+	memset(m->hist, 0, m->fill * sizeof(*m->hist));
+}
+
+static size_t mono_process(
+        struct audiod_mono_rs *m, const int16_t *in, size_t n, int16_t *out, size_t cap) {
+	size_t done = 0;
+	unsigned int step = m->num / m->den, part = m->num % m->den, taps = m->taps;
+
+	while (n) {
+		size_t k = taps + MONO_SLICE - m->fill;
+		if (k > n)
+			k = n;
+		memcpy(m->hist + m->fill, in, k * sizeof(*in));
+		m->fill += k;
+		in += k;
+		n -= k;
+		while (m->pos + taps <= m->fill && done < cap) {
+			const int16_t *x = m->hist + m->pos, *c = m->coef + m->phase * taps;
+			int32_t acc = 1 << (COEF_Q - 1);
+			for (unsigned int i = taps / 4; i; i--, x += 4, c += 4)
+				acc += x[0] * c[0] + x[1] * c[1] + x[2] * c[2] + x[3] * c[3];
+			acc >>= COEF_Q;
+			out[done++] = (int16_t)(acc > INT16_MAX ? INT16_MAX : acc < INT16_MIN ? INT16_MIN : acc);
+			m->pos += step;
+			m->phase += part;
+			if (m->phase >= m->den) {
+				m->phase -= m->den;
+				m->pos++;
+			}
+		}
+		if (m->pos + taps <= m->fill)
+			break; /* cap */
+		size_t from = m->pos < m->fill ? m->pos : m->fill;
+		memmove(m->hist, m->hist + from, (m->fill - from) * sizeof(*m->hist));
+		m->fill -= from;
+		m->pos -= from;
+	}
+	return done;
+}
+
+int audiod_resampler_init_mono(
+        struct audiod_resampler *r, unsigned int in_rate, unsigned int out_rate, bool limited) {
+	unsigned int a = in_rate, b = out_rate;
+
+	while (b) {
+		unsigned int t = a % b;
+		a = b;
+		b = t;
+	}
+	if (out_rate >= in_rate || in_rate > 48000 || out_rate / a > 320)
+		return audiod_resampler_init(r, in_rate, 1, out_rate);
+	unsigned int den = out_rate / a, taps = MONO_LIMITED;
+	if (!limited)
+		taps = (MONO_FULL * in_rate / 44100 + 3) & ~3u;
+	size_t coefs = (size_t)den * taps;
+	struct audiod_mono_rs *m = malloc(sizeof(*m) + (coefs + taps + MONO_SLICE) * sizeof(int16_t));
+	int32_t *half = malloc((coefs / 2 + 1) * sizeof(*half));
+
+	memset(r, 0, sizeof(*r));
+	if (!m || !half) {
+		free(m);
+		free(half);
+		return -ENOMEM;
+	}
+	m->num = in_rate / a;
+	m->den = den;
+	m->taps = taps;
+	m->hist = m->coef + coefs;
+	/* The cut in units of in_rate / 2. */
+	mono_design(m, half, limited ? 1. : MONO_CUT_HZ / 8000. * out_rate / in_rate);
+	free(half);
+	mono_reset(m);
+	r->in_rate = in_rate;
+	r->out_rate = out_rate;
+	r->channels = 1;
+	r->fast = m;
+	return 0;
+}
+
 void audiod_resampler_set_fir(struct audiod_resampler *r, audiod_fir_fn fn) {
 	if (r->st)
 		speex_resampler_set_fir(r->st, fn);
@@ -71,10 +224,13 @@ void audiod_resampler_free(struct audiod_resampler *r) {
 	if (r->st)
 		speex_resampler_destroy(r->st);
 	free(r->tmp);
+	free(r->fast);
 	memset(r, 0, sizeof(*r));
 }
 
 void audiod_resampler_reset(struct audiod_resampler *r) {
+	if (r->fast)
+		mono_reset(r->fast);
 	if (r->st) {
 		speex_resampler_reset_mem(r->st);
 		speex_resampler_skip_zeros(r->st);
@@ -82,12 +238,13 @@ void audiod_resampler_reset(struct audiod_resampler *r) {
 }
 
 size_t audiod_resampler_max_out(const struct audiod_resampler *r, size_t n) {
-	if (!r->st)
+	if (!r->st && !r->fast)
 		return n;
 	return (size_t)(((uint64_t)n * r->out_rate + r->in_rate - 1) / r->in_rate) + 2;
 }
 
 unsigned int audiod_resampler_latency(const struct audiod_resampler *r) {
+	/* fast has none: it starts on the first sample. */
 	return r->st ? (unsigned int)speex_resampler_get_output_latency(r->st) : 0;
 }
 
@@ -103,6 +260,11 @@ size_t audiod_resample(
         struct audiod_resampler *r, const int16_t *in, size_t n, int16_t *out, size_t out_cap) {
 	spx_uint32_t in_len = (spx_uint32_t)n, out_len = (spx_uint32_t)out_cap;
 
+	if (r->fast) {
+		n = mono_process(r->fast, in, n, out, out_cap);
+		upmix(out, n, out);
+		return n;
+	}
 	if (!r->st) {
 		if (n > out_cap)
 			n = out_cap;
@@ -149,7 +311,6 @@ const char *audiod_eq_name(unsigned int preset) {
 #define EQ_ONE   (1 << EQ_Q)
 #define EQ_SHIFT 8 /* samples inside the cascade carry 8 more bits than s16 */
 #define PEAK_Q   0.9
-#define PI       3.14159265358979323846
 
 static int32_t q28(double v) {
 	return (int32_t)round_l(v * EQ_ONE);

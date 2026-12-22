@@ -89,6 +89,11 @@ int display_off(void);
 
 /* Backlight brightness: 0 is off, DISPLAY_BACKLIGHT_LEVELS the brightest. */
 #define DISPLAY_BACKLIGHT_LEVELS 5
+/* SGOLD images: a panel whose gamma the user may tune (the CX70's code 26), 0 .. DISPLAY_TUNE_MAX;
+ * the UI thread, between frames. */
+#define DISPLAY_TUNE_MAX 9
+bool display_tunable(void);
+int display_tune(unsigned tune);
 #define DISPLAY_DIM_PWM 8u
 #ifdef FW89_RAMBOOT
 /* RAM-boot images start at the lowest level (D38). */

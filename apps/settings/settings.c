@@ -15,7 +15,7 @@
 
 /* --- Values --------------------------------------------------------------------------------- */
 
-#define SYS_COUNT (FW89_SYS_T9_NEXT + 1)
+#define SYS_COUNT (FW89_SYS_PANEL_TUNE + 1)
 
 /* The running clock's caps (D65), fastest first. */
 #if defined(FW89_SGOLD_FULL)
@@ -282,21 +282,24 @@ static const struct fw89_screen_def eq_def = {
 enum {
 	D_BRIGHTNESS,
 	D_BACKLIGHT,
+	D_THEME,
 	D_WALLPAPER,
 	D_CPU,
 	D_RAM,
+	D_TUNE, /* last: only on panels with it */
 	D_COUNT
 };
 
 /* The S66 cable image has one backlight setting and a fixed key idle
  * timer. Keep the software-only display options, in their usual order. */
 #if defined(FW89_SGOLD_FULL) && defined(FW89_RAMBOOT)
-#define D_FIRST D_WALLPAPER
+#define D_FIRST D_THEME
 #else
 #define D_FIRST D_BRIGHTNESS
 #endif
 
 #define BRIGHTNESS_MAX 5
+#define PANEL_TUNE_MAX 9
 
 static const struct fw89_screen_def backlight_def;
 
@@ -308,10 +311,18 @@ static void display_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 		slider(r, "settings.brightness", st_get(FW89_SYS_BRIGHTNESS), BRIGHTNESS_MAX, v);
 		return;
 	}
+	if (i == D_TUNE) {
+		slider(r, "settings.panel_tune", st_get(FW89_SYS_PANEL_TUNE), PANEL_TUNE_MAX, v);
+		return;
+	}
 	if (i == D_WALLPAPER) {
 		r->kind = FW89_ROW_SINGLE;
 		r->icon = FW89_ICON_FILE_IMAGE;
 		r->label = fw89_tr("settings.wallpaper_reset");
+		return;
+	}
+	if (i == D_THEME) {
+		toggle(r, "settings.light_theme", st_get(FW89_SYS_LIGHT_THEME));
 		return;
 	}
 	if (i == D_RAM) {
@@ -331,16 +342,81 @@ static void display_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 
 static void display_build(fw89_screen *s) {
 	fw89_title(s, fw89_tr("settings.display"));
-	fw89_list(s, D_COUNT - D_FIRST, -1, display_row, 0);
+	int32_t tune;
+	unsigned rows = fw89_sys_get(FW89_SYS_PANEL_TUNE, &tune) == 0 ? D_COUNT : D_TUNE;
+	fw89_list(s, rows - D_FIRST, -1, display_row, 0);
 	back_softkeys(s, false);
 }
 
 static bool display_key(fw89_screen *s, const struct fw89_key *k) {
-	if (!left_right(k) || fw89_list_focus(s) + D_FIRST != D_BRIGHTNESS)
+	if (!left_right(k))
+		return false;
+	if (fw89_list_focus(s) + D_FIRST == D_TUNE) {
+		step(s, FW89_SYS_PANEL_TUNE, 0, PANEL_TUNE_MAX, k);
+		return true;
+	}
+	if (fw89_list_focus(s) + D_FIRST != D_BRIGHTNESS)
 		return false;
 	step(s, FW89_SYS_BRIGHTNESS, 1, BRIGHTNESS_MAX, k);
 	return true;
 }
+
+/* The panel's colour chart: bars of the pure colours, then ramps from dark to light of grey, red,
+ * green and blue, 8 steps each; Left and Right tune the gamma under it. */
+static struct fw89_surface *chart;
+
+static void chart_build(fw89_screen *s) {
+	static const uint8_t bars[8][3] = {{255, 255, 255}, {255, 255, 0}, {0, 255, 255}, {0, 255, 0},
+	        {255, 0, 255}, {255, 0, 0}, {0, 0, 255}, {0, 0, 0}};
+	static const uint8_t ramps[4][3] = {{1, 1, 1}, {1, 0, 0}, {0, 1, 0}, {0, 0, 1}};
+	int w, h;
+	char title[24];
+	snprintf(title, sizeof(title), "%s %ld", fw89_tr("settings.panel_tune"),
+	        (long)st_get(FW89_SYS_PANEL_TUNE));
+	fw89_title(s, title);
+	back_softkeys(s, false);
+	fw89_panel_area(s, &w, &h);
+	if (!chart)
+		chart = fw89_surface_new(w, h);
+	if (!chart) {
+		fw89_empty(s, FW89_ICON_WARNING, fw89_tr("history.memory"), NULL);
+		return;
+	}
+	int step_w = w / 8, bar_h = h / 5;
+	for (int i = 0; i < 8; i++) {
+		fw89_surface_fill(chart, i * step_w, 0, i == 7 ? w - i * step_w : step_w, bar_h,
+		        fw89_rgb(bars[i][0], bars[i][1], bars[i][2]));
+		for (int k = 0; k < 4; k++) {
+			int v = i * 255 / 7;
+			fw89_surface_fill(chart, i * step_w, (k + 1) * bar_h, i == 7 ? w - i * step_w : step_w,
+			        bar_h, fw89_rgb((uint8_t)(ramps[k][0] * v), (uint8_t)(ramps[k][1] * v),
+			                       (uint8_t)(ramps[k][2] * v)));
+		}
+	}
+	fw89_el root = fw89_panel(s, 0);
+	fw89_el_image(s, root, 0, chart->px, w, chart->h, chart->stride);
+}
+
+static bool chart_key(fw89_screen *s, const struct fw89_key *k) {
+	if (!left_right(k))
+		return false;
+	int32_t v = st_get(FW89_SYS_PANEL_TUNE) + (k->role == FW89_ROLE_RIGHT ? 1 : -1);
+	if (v >= 0 && v <= PANEL_TUNE_MAX) {
+		st_set(FW89_SYS_PANEL_TUNE, v);
+		fw89_screen_rebuild(s);
+	}
+	return true;
+}
+
+static void chart_close(fw89_screen *s) {
+	(void)s;
+	if (chart)
+		fw89_surface_free(chart);
+	chart = NULL;
+}
+
+static const struct fw89_screen_def chart_def = {
+        .id = "panel-chart", .build = chart_build, .key = chart_key, .destroy = chart_close};
 
 static void display_activate(fw89_screen *s, unsigned row) {
 	row += D_FIRST;
@@ -348,7 +424,14 @@ static void display_activate(fw89_screen *s, unsigned row) {
 		fw89_screen_push(fw89_screen_app(s), &backlight_def, NULL);
 	else if (row == D_WALLPAPER && fw89_wallpaper_set(NULL) == 0)
 		fw89_toast(fw89_tr("settings.wallpaper_done"), FW89_ICON_CHECK_CIRCLE);
-	else if (row == D_CPU || row == D_RAM) {
+	else if (row == D_TUNE)
+		fw89_screen_push(fw89_screen_app(s), &chart_def, NULL);
+	else if (row == D_THEME) {
+		/* The change builds this screen again, from vals. */
+		int32_t light = !st_get(FW89_SYS_LIGHT_THEME);
+		vals[FW89_SYS_LIGHT_THEME] = light;
+		st_set(FW89_SYS_LIGHT_THEME, light);
+	} else if (row == D_CPU || row == D_RAM) {
 		int id = row == D_CPU ? FW89_SYS_CPU_WIDGET : FW89_SYS_RAM_WIDGET;
 		st_set(id, !st_get(id));
 		fw89_list_set_focus(s, row - D_FIRST);

@@ -87,6 +87,8 @@ enum fw89_sys_setting {
 	FW89_SYS_T9_NEXT,  /* suggest a word after space */
 	FW89_SYS_LOGGING,  /* 0 or 1: the system and charging logs are kept; crash reports always are
 	                      (SDK 0.65) */
+	FW89_SYS_LIGHT_THEME, /* 0 or 1: dark text on a light background */
+	FW89_SYS_PANEL_TUNE,  /* 0 .. 9: the screen's gamma; -ENOSYS on panels without it */
 };
 
 int fw89_sys_get(int id, int32_t *value);

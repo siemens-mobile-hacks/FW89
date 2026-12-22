@@ -79,6 +79,9 @@ struct hal_tpu_event {
  */
 void hal_tpu_init(uint32_t ticks);
 /* PARAM = TINI|FDIS: the counter runs (fact 2). Until then a published window is held. */
+/* After hal_tpu_init(): the RF chip's strobe active low (the PMB6270 on the CX70; the EL71's
+ * HD155153NP takes it active high, the default). */
+void hal_tpu_strobe_low(void);
 void hal_tpu_start(void);
 /* PARAM = 0 and the frame interrupt off: nothing runs. */
 void hal_tpu_stop(void);

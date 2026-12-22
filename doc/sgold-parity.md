@@ -117,7 +117,7 @@ S2 = SGOLD2, S1 = SGOLD. Inventory of 2026-12-18 at main 37cb58c5 plus fw89-var 
 | I57 | Headset detection | yes | none, setting still shown | plan P12 |
 | I58 | DSP decoders | yes | none | pending (fw89-audio-dsp2) |
 | I59 | MIDI | DSP synth | ARM synth | pending (fw89-s66-midi) |
-| I60 | Helix MP3/AAC | yes | PacketVideo only | **exception** for now: the code window (A1) |
+| I60 | Helix MP3/AAC | yes | Helix, mono (doc/audiod.md) | **equal** |
 | I61 | Key click | PMIC | SGOLD PMIC | **equal** |
 
 ## J. Storage and card

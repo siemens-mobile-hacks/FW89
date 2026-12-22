@@ -26,6 +26,7 @@ struct encoder {
 
 static struct encoder speaker;
 static unsigned int write_errors;
+static int peak; /* of the samples sent, for the log */
 
 static unsigned int nibble(struct encoder *e, int sample) {
 	int diff = sample - e->predictor;
@@ -77,6 +78,7 @@ static int start(void *ctx, unsigned int rate, unsigned int output, unsigned int
 	e->step = step;
 	e->saved = 4;
 	write_errors = 0;
+	peak = 0;
 	/* The stock idles at 52 MHz, not 26, while it plays (doc/hw/sgold-s66-clocks.md). */
 	cpu_request(CPU_CLIENT_AUDIO, CPU_LEVEL_52M);
 	printf("audio: s66 start rate=%u step=%u\n", rate, step);
@@ -110,8 +112,11 @@ static int write_block(void *ctx, const int16_t *samples, size_t n) {
 	 * differences. Every fourth header replaces a word in the next
 	 * slot. Four initial zero samples cover that variable lead. */
 	memcpy(e->mono, e->carry, e->saved * sizeof(*e->carry));
-	for (unsigned int i = 0; i < 320; ++i)
-		e->mono[e->saved + i] = downmix(e, samples + 2 * i);
+	for (unsigned int i = 0; i < 320; ++i) {
+		int v = downmix(e, samples + 2 * i);
+		e->mono[e->saved + i] = v;
+		peak = v > peak ? v : -v > peak ? -v : peak;
+	}
 	const int16_t *src = e->mono;
 	uint16_t packet[96] = {0};
 	for (unsigned int slot = 0; slot < 4; ++slot) {
@@ -148,7 +153,11 @@ static int stop(void *ctx) {
 	(void)ctx;
 	int err = sgold_ima_stop();
 	cpu_request(CPU_CLIENT_AUDIO, CPU_LEVEL_6M5);
-	printf("audio: s66 stop %d, %u write errors\n", err, write_errors);
+	struct sgold_ima_stats st;
+	sgold_ima_stats(&st);
+	/* The last buffer of a stop is always empty. */
+	printf("audio: s66 stop %d, %u write errors, %u buffers, %u empty, longest wait %u us, peak %d\n",
+	        err, write_errors, st.requests, st.empty, st.longest_us, peak);
 	return err;
 }
 

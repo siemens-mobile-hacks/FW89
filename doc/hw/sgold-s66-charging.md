@@ -50,6 +50,38 @@ current: the full and fault cases set the voltage by hand. No USB, PMIC fault bi
 current. A short S65v58 run showed the same set-up and the 0x00 write; its pulses measured about
 101 ms on.
 
+## CX70
+
+CX70v56 (the lg3 dump) against S66v34, 2026-12-22. `stock_charging.py --check` and
+`stock_battery.py --check` pass on it. Compared by instruction, with branch and literal addresses
+masked:
+
+| Routine | S66 | CX70 | Result |
+|---|---|---|---|
+| PASIC_SetChargeCurrent, resource 0x3D included | A1007998 | A1164B08 | identical |
+| PASIC_SetChargeEnabled | A10078FC | A1164A6C | identical |
+| PM_INT set-up (line 53, edge 0x400, SRC 0x4000 then 0x1000) | A1006854 | A11639C4 | same writes, other stack slots |
+| ADC conversion | A105B010 | A1210CD0 | identical |
+| Temperature converters | A1602160 | A11B4168, A11B4208 | identical |
+| Overvoltage guard | A11C222C | A114F980 | identical |
+| Pulsed regulator | A0AA69BC | A118032C | other compilation; the extractor finds the same form |
+
+Stock trace (pmb887x-emu 631b8405c5, `siemens-cx70`, virtual SIM, charger set at 57.97 s): GPIO 44
+read 0xC100 and written 0x0500 at 0.1576 s; IRQ_STATUS_1 = 01 at 57.967 s; CHARGE_CONTROL = 0x00
+once at 58.4538 s; GPIO 44 then pulses 101.5 ms high (22 ticks, fact 12's 102 ms). The CX70 has the
+S65's PMIC (D1094DA) and answers FC in the emulator. `sgold_charge.py --phone cx70` passes: 2981 dK
+at 25 C, 22-tick pulses, the pause at 50 C, full, the guard and unplug. Nothing ran on a physical
+CX70.
+
+## USB power
+
+CX70v56 stock with VBUS on the PMIC (IRQ_STATUS_2 = 10) at 3700 mV, 2026-12-22: CHARGE_CONTROL = 93
+(400 mA, bit 4) once, 1.2 ms after the status read, then GPIO 44 high and no pulses in 28 s. No USB
+stack grants it, unlike the EL71. It is supply class 2 of fact 12's table (400 mA, step 100,
+stepped). The local emulator got a "vbus" switch on its D1094 for this trace. FW89 does the same on
+the boards that charge in the S66 form: 400 mA at once, 100 mA a check down above 4200 mV, full at
+0. The owner's data cable is this supply. Emulator only so far.
+
 ## FW89
 
 - **PMIC** (`hal/src/pmic/sgold_pmic.c`): `hal/pmic.h`'s charger calls over the S66's polled
@@ -69,7 +101,7 @@ current. A short S65v58 run showed the same set-up and the 0x00 write; its pulse
 - **Supervision** (`services/powerd/src/sgold_charge.c`): charge.c's machine in the S66 form
   (`charge_init_form(CHARGE_FORM_S66, pulse_ms)`, facts 11, 13–16), powerd.c's AMC sampler on the
   charging tick, a check every 5 s. The board's `charge_pulse_ms` (fact 12) comes from
-  `R65_CHARGE`. Enabled on the S66 and S65 only (`R65_CHARGE_ENABLED`, D120).
+  `R65_CHARGE`. Enabled on the S66, S65 and CX70 only (`R65_CHARGE_ENABLED`, D120).
 - **Deviations:** the guard runs in every state (D98); a pause waits in WAIT for H < 4000 instead of
   going through states 6, 1 and 2 (the same restart condition); the pulses start in the on phase;
-  the AMC cycle uses the EL71's ring slots (the S66's ADC schedule isn't decoded); USB is refused.
+  the AMC cycle uses the EL71's ring slots (the S66's ADC schedule isn't decoded).
