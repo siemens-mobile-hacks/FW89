@@ -532,7 +532,8 @@ static int h263_decode_block(H263DecContext *const h, int16_t block[64],
     int level, i, j, run;
     const RLTable *rl = &ff_h263_rl_inter;
     const uint8_t *scan_table;
-    GetBitContext gb = h->gb;
+    // FW89: Only the bit position changes before an alternate VLC retry.
+    int start_index = h->gb.index;
     // FW89: MPEG-4 already needs these tables for all 31 quantizers.
     // Chroma may use a different quantizer with modified quantization.
     int q = ff_mpv_h263_scaled(&h->c) ? (n < 4 ? h->c.qscale : h->c.chroma_qscale) : 0;
@@ -671,7 +672,7 @@ retry:
                 rl = &ff_rl_intra_aic;
                 q = 0; // Alternative inter VLC only has an unscaled table.
                 i = 0;
-                h->gb = gb;
+                h->gb.index = start_index;
                 h->c.bdsp.clear_block(block);
                 goto retry;
             }

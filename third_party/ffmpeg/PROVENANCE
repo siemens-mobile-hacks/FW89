@@ -107,6 +107,10 @@ Local changes (patches/, applied by the script; the files they touch are marked 
   two-colour blocks in pairs and report sparse changes as AVVideoHint
   rectangles on the output frame for the native-size scaler. Merge gaps
   of up to three blocks, retaining a full refresh for dense pictures.
+- 0022-arm-column-clip.patch: skip zero coefficient pairs in ARMv5TE
+  IDCT columns and clip put/add through a table covering the signed
+  transform range plus prediction. Save only the H.263 bit position
+  for an alternate VLC retry.
 
 nuttx_math.c (FW89's, MIT) adds the C99 math FFmpeg calls and NuttX's libm lacks: lrintf, lrint,
 llrintf, llrint, exp2 and hypot.

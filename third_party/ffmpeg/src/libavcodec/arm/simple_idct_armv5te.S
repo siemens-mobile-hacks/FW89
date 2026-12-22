@@ -178,6 +178,9 @@ endfunc
         sub             v6, v4, a3
         add             v4, v4, a3
         ldr             a4, [a1, #(16*6)]
+        /* FW89: a zero pair contributes nothing to either column. */
+        cmp             a4, #0
+        beq             6f
         ldr             lr, =((-W2 & 0xffff) | (-W6 << 16))
         smlatb          v1, ip, a4, v1
         smlatb          v7, lr, a4, v7
@@ -188,7 +191,7 @@ endfunc
         smlabt          v4, lr, a4, v4
         smlabt          v6, ip, a4, v6
 
-        stmfd           sp!, {v1, v2, v3, v4, v5, v6, v7, fp}
+6:      stmfd           sp!, {v1, v2, v3, v4, v5, v6, v7, fp}
 
         ldr             ip, =W13
         ldr             a4, [a1, #(16*1)]
@@ -206,6 +209,8 @@ endfunc
         rsb             v3, v3, #0
 
         ldr             a2, =((-W1 & 0xffff) | (-W5 << 16))
+        cmp             a4, #0
+        beq             3f
         smlatb          v1, ip, a4, v1
         smlatb          v3, lr, a4, v3
         smlabb          v5, a2, a4, v5
@@ -214,7 +219,10 @@ endfunc
         smlatt          v4, lr, a4, v4
         smlabt          v6, a2, a4, v6
         smlatt          fp, a2, a4, fp
-        ldr             a4, [a1, #(16*5)]
+3:      ldr             a4, [a1, #(16*5)]
+        ldr             a3, [a1, #(16*7)]
+        cmp             a4, #0
+        beq             5f
 
         smlabb          v1, lr, a4, v1
         smlabb          v3, ip, a4, v3
@@ -223,9 +231,10 @@ endfunc
         smlabt          v2, lr, a4, v2
         smlabt          v4, ip, a4, v4
         smlatt          v6, lr, a4, v6
-        ldr             a3, [a1, #(16*7)]
         smlatt          fp, ip, a4, fp
 
+5:      cmp             a3, #0
+        beq             7f
         smlatb          v1, lr, a3, v1
         smlabb          v3, lr, a3, v3
         smlatb          v5, ip, a3, v5
@@ -234,6 +243,7 @@ endfunc
         smlabt          v4, lr, a3, v4
         smlatt          v6, ip, a3, v6
         smlabt          fp, a2, a3, fp
+7:
         .endm
 
 function idct_col_armv5te
@@ -316,31 +326,36 @@ function idct_col_armv5te
         ldr             pc, [sp], #4
 endfunc
 
+/* FW89: arithmetic shift by 20 gives -2048..2047 even after wrap.
+ * Adding a prediction byte raises the upper bound to 2302. The generic
+ * ff_crop_tab only covers -1024..1279. Keep the ramp in the middle. */
+const idct_clip, align=5
+        .fill           2048, 1, 0
+        .set            .Lsample, 0
+        .rept           256
+        .byte           .Lsample
+        .set            .Lsample, .Lsample + 1
+        .endr
+        .fill           2047, 1, 255
+endconst
+
 .macro  clip   dst, src:vararg
-        movs            \dst, \src
-        it              mi
-        movmi           \dst, #0
-        cmp             \dst, #255
-        it              gt
-        movgt           \dst, #255
+        ldrb            \dst, [a1, \src]
 .endm
 
 .macro  aclip  dst, src:vararg
-        adds            \dst, \src
-        it              mi
-        movmi           \dst, #0
-        cmp             \dst, #255
-        it              gt
-        movgt           \dst, #255
+        add             \dst, \src
+        ldrb            \dst, [a1, \dst]
 .endm
 
 function idct_col_put_armv5te
-        str             lr, [sp, #-4]!
+        push            {a1, lr}
 
         idct_col
+        ldr             a1, =idct_clip + 2048
 
         ldmfd           sp!, {a3, a4}
-        ldr             lr, [sp, #32]
+        ldr             lr, [sp, #36]
         add             a2, a3, v1
         clip            a2, a2, asr #20
         add             ip, a4, v2
@@ -350,10 +365,10 @@ function idct_col_put_armv5te
         clip            a3, a3, asr #20
         sub             a4, a4, v2
         clip            a4, a4, asr #20
-        ldr             v1, [sp, #28]
+        ldr             v1, [sp, #32]
         strh            a2, [v1]
         add             a2, v1, #2
-        str             a2, [sp, #28]
+        str             a2, [sp, #32]
         orr             a2, a3, a4, lsl #8
         rsb             v2, lr, lr, lsl #3
         ldmfd           sp!, {a3, a4}
@@ -400,15 +415,16 @@ function idct_col_put_armv5te
         orr             a2, a2, a4, lsl #8
         strh_dpre       a2, v2, lr
 
-        ldr             pc, [sp], #4
+        pop             {a1, pc}
 endfunc
 
 function idct_col_add_armv5te
-        str             lr, [sp, #-4]!
+        push            {a1, lr}
 
         idct_col
+        ldr             a1, =idct_clip + 2048
 
-        ldr             lr, [sp, #36]
+        ldr             lr, [sp, #40]
 
         ldmfd           sp!, {a3, a4}
         ldrh            ip, [lr]
@@ -420,7 +436,7 @@ function idct_col_add_armv5te
         mov             v1, v1, asr #20
         aclip           v1, v1, ip, lsr #8
         orr             a2, a2, v1, lsl #8
-        ldr             v1, [sp, #32]
+        ldr             v1, [sp, #36]
         sub             a4, a4, v2
         rsb             v2, v1, v1, lsl #3
         ldrh_pre        ip, v2, lr
@@ -430,7 +446,7 @@ function idct_col_add_armv5te
         mov             a4, a4, asr #20
         aclip           a4, a4, ip, lsr #8
         add             a2, lr, #2
-        str             a2, [sp, #28]
+        str             a2, [sp, #32]
         orr             a2, a3, a4, lsl #8
         strh            a2, [v2]
 
@@ -494,7 +510,7 @@ function idct_col_add_armv5te
         orr             a2, a3, a4, lsl #8
         strh            a2, [v2]
 
-        ldr             pc, [sp], #4
+        pop             {a1, pc}
 endfunc
 
 /* FW89: classify and transform a block with at most one active axis.
