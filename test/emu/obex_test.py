@@ -6,8 +6,9 @@ Builds FW89's debug image (unless --no-build), boots it with a generated memory 
 the serial port as a PC tool does:
   at       AT, AT+CGMI, AT+CGMM, AT^SQWE=? answered and echoed as on the stock firmware;
   info     raw OBEX: AT^SQWE=3, CONNECT to the FlexMem target, the capacity and free-space
-           queries of Data (byte counts against "fw89 fs df /data") and of \\MMCard, DISCONNECT,
-           then the guarded "+++" back to AT;
+           queries of Data (byte counts against "fw89 fs df /data") and of \\MMCard, a
+           move to the card, a file replaced and a backup put back on both, DISCONNECT, then the
+           guarded "+++" back to AT;
   sieobex  the sieobex client (the owner's; $FW89_SIEOBEX or /workspace/sieobex): connect,
            status, ls of the root, Data and MMCard, push of a folder tree to /Data/obextest (its
            folders made on the way), ls -l of what came, pull and compare, rm of a missing file
@@ -201,6 +202,45 @@ def step_at(phone):
         port.close()
 
 
+def text_header(hid, text):
+    return header(hid, text.encode('utf-16-be') + b'\0\0')
+
+
+def replace_file(port, root):
+    """A PUT with LENGTH over an existing file (NuttX's rename refuses an existing target), and what a
+    power cut between the two renames leaves: the listing puts the old file back."""
+    def ask(req, want):
+        if (r := port.obex(req))[0] != want:
+            raise Failure(f'{root}: {req[:12].hex()}: {r.hex()}')
+        return r
+
+    def put(name, data):
+        ask(packet(0x82, text_header(0x01, name) + b'\xc3' + struct.pack('>I', len(data)) + header(0x49, data)), 0xA0)
+
+    ask(packet(0x85, bytes([2, 0]) + header(0x01, b'')), 0xA0)
+    ask(packet(0x85, bytes([2, 0]) + text_header(0x01, root)), 0xA0)
+    ask(packet(0x85, bytes([0, 0]) + text_header(0x01, 'obexrepl')), 0xA0)
+    put('a.txt', b'old')
+    put('a.txt', b'newer')
+    if b'newer' not in ask(packet(0x83, text_header(0x01, 'a.txt')), 0xA0):
+        raise Failure(f'{root}: a.txt was not replaced')
+    put('FW89BT.BAK.lost.txt', b'kept')
+    listing, r = b'', ask(packet(0x83, header(0x42, b'x-obex/folder-listing\0')), 0x90)
+    while r[0] == 0x90:
+        listing += r
+        r = port.obex(packet(0x83))
+    # The card's FAT gives short names back in capitals.
+    if sorted(re.findall(rb'<file name="([^"]*)"', listing.lower())) != [b'a.txt', b'lost.txt']:
+        raise Failure(f'{root}: listing after the replacement: {listing!r}')
+    if b'kept' not in ask(packet(0x83, text_header(0x01, 'lost.txt')), 0xA0):
+        raise Failure(f'{root}: lost.txt was not put back')
+    for name in ('a.txt', 'lost.txt'):
+        ask(packet(0x82, text_header(0x01, name)), 0xA0)
+    ask(packet(0x85, bytes([3, 0])), 0xA0)
+    ask(packet(0x82, text_header(0x01, 'obexrepl')), 0xA0)
+    print(f'info: replaced a file in {root}, put a backup back', flush=True)
+
+
 def step_info(phone):
     pos = len(phone.serial())
     emu('serial', phone.name, '--send', 'fw89 fs df /data\\r')
@@ -235,6 +275,8 @@ def step_info(phone):
             raise Failure(f'move to the card: {r.hex()}')
         if port.obex(packet(0x82, name))[0] != 0xC4:
             raise Failure('/Data/obexmv.txt still there after the move')
+        for root in ('Data', 'MMCard'):
+            replace_file(port, root)
         if port.obex(packet(0x81))[0] != 0xA0:
             raise Failure('DISCONNECT refused')
         # The guard is a second of the phone's clock; the emulator's may run slower than the host's.
