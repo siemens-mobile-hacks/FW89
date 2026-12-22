@@ -78,13 +78,13 @@ def main():
     dirs = [d for d in os.environ.get('FW89_SGOLD_DUMPS', '').split(os.pathsep) if d]
     if not dirs:
         print('skipped: FW89_SGOLD_DUMPS not set')
-        return
+        sys.exit(77)
     if not args.no_build:
         run(sys.executable, 'tools/fw89.py', 'build', '--board', 'sgold-132x176')
     base, model, inside = extended_stock(dirs)
     if base is None:
         print('skipped: no stock with an FFS inside FW89\'s windows in FW89_SGOLD_DUMPS')
-        return
+        sys.exit(77)
     image = (ROOT / 'build/sgold-132x176/fw89-sgold-132x176.img').read_bytes()
     try:
         full.validate(boardgen.sgold_board_of_model(model), base, image)

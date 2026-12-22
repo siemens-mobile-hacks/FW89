@@ -105,6 +105,8 @@ CHECK_JOBS=1 scripts/check.sh  # one job at a time, in table order (for debuggin
 `CHECK_TESTS` takes the names of `emu_tests` (space or comma separated); the build tier and
 `emu_prepare` then make only what those tests need (`NEEDED_BY` in check.sh: most tests need
 only the debug image). `CHECK_BOARDS` limits the build and emulator tiers to the boards named.
+A name that is no emulator test on any of those boards ends the script with an error before
+anything is built, and an emulator tier in which no test ran is SKIP, not PASS.
 
 Each tier prints its output, then the summary lists every tier as PASS, FAIL or SKIP with its
 wall-clock time. The script exits non-zero if any tier fails.
