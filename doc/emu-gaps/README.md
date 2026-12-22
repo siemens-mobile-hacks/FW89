@@ -42,7 +42,6 @@ added three.
 | [2026-12-19-gsm-signal-level.md](2026-12-19-gsm-signal-level.md) | el71, s75 | Fixed virtual input level and uplink RSSI prevent testing signal-level changes |
 | [2026-12-16-gsm-neighbour-downlink.md](2026-12-16-gsm-neighbour-downlink.md) | el71, s75 | Each virtual phone receives only its assigned cell, preventing live neighbour measurements and handover |
 | [2026-12-16-gsm-trx-clock-skew.md](2026-12-16-gsm-trx-clock-skew.md) | el71, s75 | External osmo-bts-trx shuts down on stale clock indications during calls. The source of the drift is unresolved. |
-| [2026-12-19-video-rf-gpio.md](2026-12-19-video-rf-gpio.md) | el71, s75 | Missing RF3EN or RF2EN during emulator update. Both boards booted after the update. |
 | [2026-12-19-btvirt-pairing.md](2026-12-19-btvirt-pairing.md) | el71 | The separate btvirt radio issues two PIN requests during simultaneous authentication with Linux |
 | [2026-12-19-s75-video-card-retry.md](2026-12-19-s75-video-card-retry.md) | s75 | Two-sector read retry during paused video mode changes, cause under investigation |
 | [2026-12-19-bluemoon-controller.md](2026-12-19-bluemoon-controller.md) | SGOLD BlueMoon boards | The PMB8761 HCI and PCM endpoint is absent |
@@ -56,7 +55,6 @@ added three.
 | [2026-12-13-s66-ebu-con-after-cable-boot.md](2026-12-13-s66-ebu-con-after-cable-boot.md) | s66 | EBU_CON after the cable boot is 00000068 on the phone, 0 in the emulator. The phone stays at 26 MHz while the emulator runs at 104 MHz |
 | [2026-12-12-host-folder-extraction.md](2026-12-12-host-folder-extraction.md) | el71 | Repeat extraction fails on a directory-backed memory card |
 | [2026-12-11-fetch-span-indirect-jumps.md](2026-12-11-fetch-span-indirect-jumps.md) | el71, s75, s68 | Memory timing charges the code after `ldr pc`, `ldm …{pc}`, `mov pc, rN` or `bxj` as fetched, up to the next `b` or the page end: interpreters are overcharged and evict the modelled I-cache too often |
-| [2026-12-11-stock-stalls-after-scu-reset.md](2026-12-11-stock-stalls-after-scu-reset.md) | el71, s68 | Resolved by stock controls. With END released, a cleared restart record can select switch-off |
 | [2026-12-11-restart-hides-pmic-window.md](2026-12-11-restart-hides-pmic-window.md) | el71, s75, s68 | An SCU_RST_CON restart never trips the PMIC: the machine reset resets its watchdog with every other block |
 | [2026-12-11-no-jazelle.md](2026-12-11-no-jazelle.md) | el71, s75, s68 | No Jazelle: BXJ is a BX, JIDR/JOSCR/JMCR are constant 0, CP14 c3/c4 undefined |
 | [2026-12-06-pmic-d1094xx.md](2026-12-06-pmic-d1094xx.md) | el71, s75 | PMIC: no lights, no restart after a switch-off, no start without END (watchdog, power-off and charger event modelled since 2026-12-14) |
@@ -86,21 +84,17 @@ added three.
 | [2026-12-06-s75-mp3-playback-halts.md](2026-12-06-s75-mp3-playback-halts.md) | s75 | Stock MP3 playback halts the firmware |
 | [2026-12-07-s75-loudspeaker-gain-not-captured.md](2026-12-07-s75-loudspeaker-gain-not-captured.md) | s75, s68 | The WAV capture doesn't follow the loudspeaker gain (PMIC 0x50), and equal settings vary by 2–4 dB: the S75's volume can't be checked |
 | [2026-12-10-sdram-self-refresh.md](2026-12-10-sdram-self-refresh.md) | el71, s75, s68 | SDRAM stays accessible during self-refresh (its status bits are modelled since 2026-12-16) |
-| [2026-12-10-cpu-clock-change-time.md](2026-12-10-cpu-clock-change-time.md) | el71 | Idle CPU clock switches break GPRS after a call on the built-in cell (time across CPU rate changes) |
 | [2026-12-10-vvfat-delete-needs-next-write.md](2026-12-10-vvfat-delete-needs-next-write.md) | el71, s75 | A file deleted on a directory card (vvfat) stays in the host directory until the phone's next write |
 | [2026-12-11-rx-level-and-noise-fixed.md](2026-12-11-rx-level-and-noise-fixed.md) | el71, s75, s68 | The one cell is always at −60 dBm and the noise scales with the receive gain: a receive gain 48 dB too low still finds the cell (the owner's S75 found none) |
-| [2026-12-11-el71-card-boot-hang.md](2026-12-11-el71-card-boot-hang.md) | el71 | The owner's EL71 card boot stops between FW89's banner and the `tick:` line; the emulator (same flash patches, other flash part) boots through. **Closed 2026-12-12:** not a gap; reproduced on an SDHC card image (Evgr's 10541, boot-handover.md fact 36) |
 | [2026-12-12-dmac-mem2mem-zero-time.md](2026-12-12-dmac-mem2mem-zero-time.md) | el71, s75 | PL080 memory-to-memory transfers finish the moment they start and don't share the bus: DMA blit timings are upper bounds |
 | [2026-12-11-sim-card-waits-for-rxb.md](2026-12-11-sim-card-waits-for-rxb.md) | el71, s75, s68 | The virtual SIM card sends its next byte only after RXB is read: a slow reader never overruns, as it would with a real card |
 | [2026-12-11-no-power-control-orders.md](2026-12-11-no-power-control-orders.md) | el71, s75 | The built-in cell has fixed power orders. The paired Osmocom network now orders changes |
 | [2026-12-10-s68-flash-second-die.md](2026-12-10-s68-flash-second-die.md) | s68 | The S68 is modelled with one 64 MiB flash chip on CS0; the owner's S68 has two 32 MiB dies, CS0 and CS2 (confirmed on hardware) |
-| [2026-12-14-el71-flash-chip-intel.md](2026-12-14-el71-flash-chip-intel.md) | el71 | The emulated EL71 always has the ST 0020:8819 flash; the owner's has the Intel 0089:887E, which no emulated run covers |
 | [2026-12-14-m18-rewrite-of-programmed-a-half.md](2026-12-14-m18-rewrite-of-programmed-a-half.md) | e71, el71, s68 | A buffered program over an A half that already holds data completes at once; on the tester's E71 it timed out and left FFS_0 read only |
 | [2026-12-17-sgold-s29ws256n-autoselect.md](2026-12-17-sgold-s29ws256n-autoselect.md) | s66 | S66v34 stops at its AMD autoselect with the S29WS256N, where the C75 stock runs (maybe the stock)|
 | [2026-12-18-host-serial-speed-not-modelled.md](2026-12-18-host-serial-speed-not-modelled.md) | all | The host side of the serial port has no speed: a host and phone at different speeds still talk, and autobauding always finds 115200 |
 | [2026-12-18-usart-rx-request-only-on-arrival.md](2026-12-18-usart-rx-request-only-on-arrival.md) | cx70 (SGOLD stocks) | RX requests come only when a byte arrives; the stock's one-byte handler, taken late, leaves bytes in the FIFO and its answers lag a line at fixed speeds |
 | [2026-12-18-s65-s66-stock-data-abort.md](2026-12-18-s65-s66-stock-data-abort.md) | s65, s66 | The S65 and S66 stocks stop with a data abort (A0825598 / A08255B4) about 10 s after start |
-| [2026-12-19-camera-cif.md](2026-12-19-camera-cif.md) | el71 | CIF ID reads zero and capture cannot start. **Closed 2026-12-20:** emulator `dd0ab6e4fe` models the CIF and an OV9650 (`--camera`) |
 | [2026-12-20-trxmux-remote-bind.md](2026-12-20-trxmux-remote-bind.md) | all | A remote trxmux peer address is also used for the local socket bind |
 | [2026-12-20-el71-no-camera-sensor.md](2026-12-20-el71-no-camera-sensor.md) | el71 | The EL71 board attaches no camera sensor (only the E71 board has the OV9650); `siemens-el71+ov9650` adds it |
 | [2026-12-20-s75-no-camera.md](2026-12-20-s75-no-camera.md) | s75 | No camera behind the (unmodelled) W2182; the S75 keeps its camera-bridge walk |
@@ -108,7 +102,43 @@ added three.
 | [2026-12-20-ov9650-no-exposure.md](2026-12-20-ov9650-no-exposure.md) | el71, e71 | The OV9650 model has frame timing but no exposure, gain, banding or night mode; the video timing's rescaling is checked only as register values |
 | [2026-12-20-cif-stops-without-pixel-clock.md](2026-12-20-cif-stops-without-pixel-clock.md) | el71, e71 | The CIF's busy clears at a stop although the sensor's clock went off mid-frame; on the handset it stays set and the drain times out. Only the host fakes catch the camera's old power-down order |
 | [2026-12-19-builtin-cell-no-neighbours.md](2026-12-19-builtin-cell-no-neighbours.md) | all | The built-in cell's SI2 lists no neighbours, so the idle rotation's neighbour rounds never run |
+| [2026-12-12-pmic-parts-types-1-3-5.md](2026-12-12-pmic-parts-types-1-3-5.md) | el71, s75, s68 | No PMIC part for the stock's types 1, 3 and 5, or for an unknown identification |
+| [2026-12-13-el71-brf6150-no-slow-clock.md](2026-12-13-el71-brf6150-no-slow-clock.md) | el71 | The BRF6150 answers HCI without its 32 kHz slow clock |
+| [2026-12-13-s66-mmc.md](2026-12-13-s66-mmc.md) | s66 | No memory card behind the Epson bridge |
+| [2026-12-16-pcu-one-phase-reservation.md](2026-12-16-pcu-one-phase-reservation.md) | el71, s75 | osmo-pcu, not the emulator: one-phase GPRS reservations outlive a multislot class update |
+| [2026-12-16-s75-burst.md](2026-12-16-s75-burst.md) | s75 | Code runs from flash although the die's read mode and BUSCON's burst mode disagree |
+| [2026-12-17-cx75-side-key-exit.md](2026-12-17-cx75-side-key-exit.md) | cx75 | Holding the [4,10] side key at idle ends the emulator; maybe the stock |
+| [2026-12-17-keypad-without-32k.md](2026-12-17-keypad-without-32k.md) | s66, probably all | The keypad scans while the RTC's 32 kHz clock is off |
+| [2026-12-17-sdram-geometry-never-aliases.md](2026-12-17-sdram-geometry-never-aliases.md) | s66, all | Any SDRMCON geometry and timing works; no address ever folds onto another |
+| [2026-12-17-sgold-130x130-frames-skewed.md](2026-12-17-sgold-130x130-frames-skewed.md) | c65, sl65 | The 130 × 130 stock screens come out skewed and tinted |
+| [2026-12-18-flash-programs-slow.md](2026-12-18-flash-programs-slow.md) | el71, s75, s68 | Flash word programs cost far more host time than on an older emulator |
+| [2026-12-18-gauge-start.md](2026-12-18-gauge-start.md) | el71 | No supply state kept across a watchdog switch-off, and one battery voltage for every load |
+| [2026-12-19-builtin-cell-lu-always-accepted.md](2026-12-19-builtin-cell-lu-always-accepted.md) | all | The built-in cell never ignores or rejects a location update |
+| [2026-12-19-mic-clock-under-load.md](2026-12-19-mic-clock-under-load.md) | el71, e71 | The microphone falls behind the timer on a loaded host |
+| [2026-12-20-s66-ram-poweroff.md](2026-12-20-s66-ram-poweroff.md) | s66 | The emulator keeps running after FW89's RAM build switches the phone off |
+| [btvirt-inquiry-visibility.md](btvirt-inquiry-visibility.md) | s75 | BlueZ's btvirt, not the emulator: a hidden phone still answers an inquiry |
 | [2026-12-21-el71-slider-open-holds-gpio39.md](2026-12-21-el71-slider-open-holds-gpio39.md) | el71 | The slider sensor's `OPEN` output holds GPIO 39 low, so `haltest`'s EXTI1 test on that pin fails |
+
+### Recheck on 631b8405c5 (2026-12-21)
+
+Emulator 631b8405c5: qemu ea7781bb72, hwdb 30775c5, bsp 8c28842. Its QEMU changes since dd0ab6e4fe
+mostly restructure the models. None of the gaps rechecked below is fixed; the EL71 slider one is new.
+
+- **Rerun, unchanged:** the S65 and S66 stock data aborts, the skewed C65 screen, the CX75 side key,
+  the EL71 and S75 panel straps (in FW89's logs). The S66 with the S29WS256N still stops at the same
+  point, but the emulator no longer exits.
+- **Same in the source or board files:** AFC, SDRAM timing, geometry and self-refresh, memory timing
+  (uncached copies and fetches, indirect jumps, NOR wait states), card timing and write protection,
+  SSD1286 read, TPU decoders, USART rate and host speed, PMW, Jazelle, SIM supply and RXB, PMIC
+  parts, BRF6150 slow clock, keypad clock, fixed signal levels, Bright 6PLA gain code 1, the built-in
+  cell, CIF stop, OV9650 exposure, trxmux bind address, and the parts no board has (W2182, BlueMoon,
+  MT9M111, PD161971A, the S68's second die, the S75's microphone, the EL71's camera, the S66's card).
+- **Not rechecked:** the others, among them every gap that needs the Osmocom network or a handset.
+
+The reports name files as they were when written. Since this version the chip's modules are in
+`qemu/hw/ifx/<module>/` (they were `qemu/hw/arm/pmb887x/<module>.c`), the DMA controller and MCI in
+`qemu/hw/amba/`, the memory timing in `qemu/hw/ifx/soc/pmb887x/timings/`, and the boards in
+`hwdb/board/` (they were `bsp/lib/data/board/`).
 
 ## Fixed upstream
 
@@ -128,7 +158,9 @@ pmb887x-emu one that first carries the fix, with the qemu or bsp commit in brack
 - `2026-12-06-builtin-cell-large-llc-frames.md`: the built-in cell dropped uplink LLC frames over 251 bytes and accepted N201-U 1520; afab95887a (qemu 1ca9080373)
 - `2026-12-11-cell-uplink-assignment-to-unassigned-tfi.md`: the built-in cell addressed an uplink assignment by an unconfirmed downlink TFI; afab95887a (qemu 1ca9080373)
 - `2026-12-10-cell-pacch-assignment-after-ccch-access.md`: the built-in cell sent a downlink assignment on the PACCH after a CCCH access; afab95887a (qemu 1ca9080373)
-- [2026-12-15-s75-s68-no-brf6150.md](2026-12-15-s75-s68-no-brf6150.md) — BRF6150 board connections fixed in 85fefaa169 (BSP 82abae2). Stock menu activation and SDP verified on 902ba35e62.
+- `2026-12-15-s75-s68-no-brf6150.md`: the S75 and S68 had no BRF6150; 85fefaa169 (bsp 82abae2)
+- `2026-12-19-camera-cif.md`: the CIF's ID read 0 and it couldn't capture; dd0ab6e4fe (qemu 0831352cbc)
+- `2026-12-19-video-rf-gpio.md`: boards stopped at a missing RF3EN or RF2EN input of the PMIC. Seen only while the emulator was being updated; gone with dd0ab6e4fe
 - `2026-12-15-e71-no-brf6150.md`: `siemens-e71` had no BRF6150; 85fefaa169 (bsp 82abae2)
 - `2026-12-06-battery-adc-fixed.md`: the battery and analog inputs couldn't change while the phone ran; 2f6ddc8e2e (qemu 8f5e126e3e, bsp 43e8e23)
 - `2026-12-06-el71-board-names.md`: EL71 slider switch and key names swapped, DIF_HD without EXTI7; 93f5cf02ef and bc725c42ac (bsp 8bf8f31, ed6d39f, 7500e76)
@@ -144,10 +176,22 @@ pmb887x-emu one that first carries the fix, with the qemu or bsp commit in brack
 - `2026-12-13-cf75-stock-display.md`: the CF75 stock's screenshots were black despite DIF traffic; 6d1c4b8ba3 (qemu f2dc5dd66c, bsp 39dd932: the S6B33B2 panel)
 - `2026-12-15-pmic-key-click-crash-tone.md`: the PMIC's key-click generator made no sound; 3aeaa621f0 (qemu 4d69f11d20)
 
-Not a gap: older automation scripts use `PMB887X_KEYSEQ`, which the current emulator no longer
-supports; the scripts are outdated.
+## Not emulator gaps
 
-Not a gap: [2026-12-10-cell-network-closes-host-on-phone-data.md](2026-12-10-cell-network-closes-host-on-phone-data.md)
-blamed slirp for ending the host connection when the phone sent data during a GPRS download;
-the data was the browser's own TLS close_notify, sent when its fetch timer (started with the
-fetch, not with the request) ran out. Fixed in FW89; the file says how it was found.
+Reports closed for another reason and removed; the git history has them.
+
+- `2026-12-10-cell-network-closes-host-on-phone-data.md`: slirp was blamed for ending the host's
+  connection during a GPRS download. It was the browser's own TLS close_notify, sent when its fetch
+  timer ran out; fixed in FW89 (SDK 0.11).
+- `2026-12-10-cpu-clock-change-time.md`: GPRS after a call failed, and CPU clock switches were blamed.
+  It failed as often without them: an intermittent stall of FW89's GPRS uplink, fixed 2026-12-11.
+- `2026-12-11-el71-card-boot-hang.md`: the owner's EL71 stopped in a card boot that passed in the
+  emulator. The test used an SDSC card; with an SDHC image the emulator stops too
+  ([../hw/boot-handover.md](../hw/boot-handover.md) fact 36).
+- `2026-12-11-stock-stalls-after-scu-reset.md`: the stock switched itself off as asked; now
+  [../research/stock-restart-controls.md](../research/stock-restart-controls.md).
+- `2026-12-14-el71-flash-chip-intel.md`: the EL71 board has the ST flash, the owner's phone the Intel
+  0089:887E. The emulator has that part and a board file can select it: `siemens-el71+flash-0089.887e`
+  starts the stock, which programs it (2026-12-21). FW89's EL71 tests still run on the ST part.
+- Older automation scripts use `PMB887X_KEYSEQ`, which the emulator no longer supports; the scripts
+  are outdated.

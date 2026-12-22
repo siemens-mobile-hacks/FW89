@@ -5,6 +5,7 @@
   rechecked 2026-12-19: no change to the SGOLD display path since 2f6ddc8e2e; not rerun. Filed on
   /workspace/pmb887x-emu, commit 2f6ddc8e2e, binary build-fresh/pmb887x-emu (its bsp)
 - Found by: SGOLD small panels (fw89-sgold-boards), 2026-12-17
+- Rerun 2026-12-21 on emulator 631b8405c5 (qemu ea7781bb72, hwdb 30775c5): unchanged (C65v56)
 - Status: open, cause unconfirmed
 
 ## What happens

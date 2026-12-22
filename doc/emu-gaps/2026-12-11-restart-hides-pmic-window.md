@@ -55,7 +55,7 @@ python3 tools/fw89.py build --board el71 --ram --debug
 python3 test/emu/restart_test.py --board el71 --mode ram --no-build
 # the boot ROM runs (SCU_BOOT_FLAG 1) and the stock takes PM_WADOG over (0x0D00, 0x0F00 at
 # A04D1C08); the test's sequence checks fail: no RF_CLK, BUSCON/BUSAP or CGU_CON1-3 = 0 writes.
-# What follows is 2026-12-11-stock-stalls-after-scu-reset.md.
+# What follows is doc/research/stock-restart-controls.md.
 ```
 
 ## Effect on FW89
