@@ -827,6 +827,30 @@ static void *decode_main(void *arg) {
 
 /* --- Output thread --------------------------------------------------------------------------- */
 
+/* Sets the current track up for the ARM path at the rate the output takes now. Lock held, the
+ * decoder idle. */
+static int arm_path(struct player *p, struct track *t) {
+	if (t->direct)
+		dec_set_direct(t->dec, NULL, NULL);
+	t->direct = false;
+	audiod_resampler_free(&t->rs);
+	t->out_rate = output_rate(p, t->info.sample_rate);
+	unsigned int channels = p->cfg.out->mono && t->info.channels == 2 ? 1 : t->info.channels;
+
+	p->pi.out_rate = t->out_rate;
+	p->pi.direct = false;
+	return audiod_resampler_init(&t->rs, t->info.sample_rate, channels, t->out_rate);
+}
+
+/* The current track can't go on: an output error, and it pauses. */
+static void track_failed(struct player *p, int err) {
+	flush_ring(p);
+	emit_error(p, err, AUDIOD_AT_OUTPUT, p->pi.id, AUDIOD_ERROR_OUTPUT);
+	if (p->state == AUDIOD_PLAYING)
+		p->state = AUDIOD_PAUSED;
+	emit_state(p);
+}
+
 /*
  * The current track goes on through the ARM (resampling, EQ, beeps) from where the output is:
  * a seek to that position in the other mode (doc/mp3-dsp.md "Direct output"). After an error
@@ -844,26 +868,14 @@ static bool leave_direct(struct player *p, bool error) {
 	if (!t || !t->direct || t->id != p->pi.id)
 		return false;
 	uint32_t ms = position_ms(p);
+	int err = arm_path(p, t);
 
-	dec_set_direct(t->dec, NULL, NULL);
-	t->direct = false;
-	audiod_resampler_free(&t->rs);
-	t->out_rate = output_rate(p, t->info.sample_rate);
-	unsigned int channels = p->cfg.out->mono && t->info.channels == 2 ? 1 : t->info.channels;
-	int err = audiod_resampler_init(&t->rs, t->info.sample_rate, channels, t->out_rate);
-
-	p->pi.out_rate = t->out_rate;
-	p->pi.direct = false;
-	if (!err)
+	/* At its end the track stays stopped there; the next play seeks to its start. */
+	if (!err && !p->at_end)
 		err = seek_locked(p, ms);
 	printf("audiod: direct output off at %lu ms: %d\n", (unsigned long)ms, err);
-	if (err) {
-		flush_ring(p);
-		emit_error(p, err, AUDIOD_AT_OUTPUT, p->pi.id, AUDIOD_ERROR_OUTPUT);
-		if (p->state == AUDIOD_PLAYING)
-			p->state = AUDIOD_PAUSED;
-		emit_state(p);
-	}
+	if (err)
+		track_failed(p, err);
 	return true;
 }
 

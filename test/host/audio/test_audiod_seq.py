@@ -123,6 +123,21 @@ class Sequences(unittest.TestCase):
                 self.assertEqual(r.names().count('end'), 1)
                 self.assertTrue(np.array_equal(r.x, want.x))
 
+    def test_beep_after_end(self):
+        """A beep after the end leaves the track stopped there, and the next play starts it over
+        (L22)."""
+        for fmt in FORMATS:
+            a = self.files(fmt)[0]
+            with self.subTest(fmt=fmt):
+                want = play(f'open={a}', 'play', 'idle')
+                r = play(f'open={a}', 'play', 'idle', 'beep', 'idle', 'clear', 'play', 'idle')
+                self.assertEqual([s['state'] for s in r.steps if 'idle' in s], ['0'] * 3, r.text)
+                self.assertEqual(r.steps[4]['position'], r.steps[4]['duration'])
+                self.assertEqual(r.names().count('end'), 2)
+                n = len(want.x)
+                self.assertGreaterEqual(len(r.x), n)
+                self.assertLess(np.abs(r.x[:n].astype(int) - want.x[:n]).max(), 8)
+
 
 if __name__ == '__main__':
     unittest.main()
