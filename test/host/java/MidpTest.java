@@ -301,20 +301,22 @@ public final class MidpTest {
 		        pixel(img, 31, 20) == 0xffff0000 && pixel(img, 16, 19) != 0xffff0000);
 		g.setColor(0x00ff00);
 		g.drawRect(2, 2, 5, 5);
-		check("drawRect", pixel(img, 2, 2) == 0xff00ff00 && pixel(img, 6, 6) == 0xff00ff00 &&
-		        pixel(img, 3, 3) == 0xff112233);
+		check("drawRect", pixel(img, 2, 2) == 0xff00ff00 && pixel(img, 7, 7) == 0xff00ff00 &&
+		        pixel(img, 3, 3) == 0xff112233 && pixel(img, 6, 6) == 0xff112233 &&
+		        pixel(img, 8, 7) == 0xff112233);
 		g.fillRect(10, 10, 3, 3);
 		check("fillRect 2", pixel(img, 10, 10) == 0xff00ff00 && pixel(img, 12, 12) == 0xff00ff00 &&
 		        pixel(img, 13, 12) != 0xff00ff00);
 		g.setColor(0xff0000);
 		g.fillArc(20, 2, 10, 10, 0, 90);
-		/* The arc from 3 o'clock to 6 o'clock (clockwise): the lower right quarter. */
-		check("fillArc", pixel(img, 28, 10) == 0xffff0000 && pixel(img, 22, 4) != 0xffff0000,
-		        Integer.toHexString(pixel(img, 28, 10)) + " " + Integer.toHexString(pixel(img, 22, 4)));
+		/* The arc from 3 o'clock to 12 o'clock (counter-clockwise): the upper right quarter. */
+		check("fillArc", pixel(img, 27, 4) == 0xffff0000 && pixel(img, 28, 9) != 0xffff0000 &&
+		        pixel(img, 22, 4) != 0xffff0000, Integer.toHexString(pixel(img, 27, 4)) + " " +
+		        Integer.toHexString(pixel(img, 28, 9)));
 		g.setColor(0x0000ff);
 		g.drawArc(20, 2, 10, 10, 180, 90);
-		/* The upper left quarter: above the centre line on the left edge. */
-		check("drawArc", pixel(img, 20, 6) == 0xff0000ff && pixel(img, 20, 8) != 0xff0000ff);
+		/* The lower left quarter: below the centre line on the left edge. */
+		check("drawArc", pixel(img, 20, 8) == 0xff0000ff && pixel(img, 20, 5) != 0xff0000ff);
 		g.setColor(0xaaaaaa);
 		g.drawRoundRect(1, 14, 8, 8, 3, 3);
 		check("drawRoundRect", pixel(img, 2, 14) == 0xffaaaaaa && pixel(img, 1, 15) == 0xffaaaaaa);
@@ -756,7 +758,8 @@ public final class MidpTest {
 		lm.append(sprite);
 		lm.append(tl);
 		lm.append(sprite2);
-		check("layer manager", lm.getSize() == 3 && lm.getLayerAt(0) == sprite2);
+		check("layer manager", lm.getSize() == 3 && lm.getLayerAt(0) == sprite &&
+		        lm.getLayerAt(2) == sprite2);
 		Image screen = Image.createImage(16, 16);
 		Graphics sg = screen.getGraphics();
 		sg.setColor(0);
@@ -764,12 +767,11 @@ public final class MidpTest {
 		lm.paint(sg);
 		int[] rgb = new int[256];
 		screen.getRGB(rgb, 0, 16, 0, 0, 16, 16);
-		/* Painted from the highest index down: the sprite (green, at 4, 4), the tiles over it
-		   (the cell in column 1, row 1 is red), then sprite2 (green, at 0, 0) over the tile
-		   in cell (0, 0). (0, 4) is the animated tile (green), (8, 4) the tile of cell (2, 1);
+		/* Painted from the highest index down: sprite2 (green, at 0, 0), the tiles over it (cell
+		   (0, 0) is red), then the sprite (green, at 4, 4) over the red cell (1, 1). (0, 4) is the animated tile (green), (8, 4) the tile of cell (2, 1);
 		   (12, 0) and (15, 15) are the background. */
-		check("layer manager paint", pixel(rgb, 16, 1, 1) == 0xff00ff00 && pixel(rgb, 16, 5, 1) ==
-		        0xffff0000 && pixel(rgb, 16, 5, 5) == 0xffff0000 && pixel(rgb, 16, 0, 4) == 0xff00ff00 &&
+		check("layer manager paint", pixel(rgb, 16, 1, 1) == 0xffff0000 && pixel(rgb, 16, 5, 1) ==
+		        0xffff0000 && pixel(rgb, 16, 5, 5) == 0xff00ff00 && pixel(rgb, 16, 0, 4) == 0xff00ff00 &&
 		        pixel(rgb, 16, 8, 4) == 0xff00ff00 && pixel(rgb, 16, 15, 15) == 0xff000000 &&
 		        pixel(rgb, 16, 12, 0) == 0xff000000,
 		        Integer.toHexString(pixel(rgb, 16, 1, 1)) + " " + Integer.toHexString(pixel(rgb, 16, 5, 1)));
@@ -801,7 +803,8 @@ public final class MidpTest {
 		probe.defineCollisionRectangle(0, 0, 4, 1);
 		probe.setTransform(Sprite.TRANS_MIRROR_ROT180);
 		Sprite bottom = new Sprite(dot);
-		bottom.setPosition(4, 7);
+		/* The mirrored frame stands on its reference pixel, (0, 0), now its lower left one. */
+		bottom.setPosition(4, 4);
 		check("mirrored hit", probe.collidesWith(bottom, true) && bottom.collidesWith(probe, true));
 		int[] atlas = new int[12];
 		atlas[9] = -1;
@@ -840,7 +843,8 @@ public final class MidpTest {
 		b.setPosition(2, -2);
 		check("sprite collision above", !a.collidesWith(b, false) && !a.collidesWith(b, true));
 		sprite.setVisible(false);
-		check("invisible sprite", !sprite.isVisible() && sprite.collidesWith(sprite2, false));
+		check("invisible sprite", !sprite.isVisible() && !sprite.collidesWith(sprite2, false) &&
+		        !sprite2.collidesWith(sprite, true) && !sprite.collidesWith(tl, false));
 		sprite.setVisible(true);
 		sprite.setTransform(Sprite.TRANS_ROT90);
 		check("sprite transform", sprite.getTransform() == Sprite.TRANS_ROT90);
@@ -848,7 +852,9 @@ public final class MidpTest {
 		sprite.prevFrame();
 		sprite.defineReferencePixel(1, 1);
 		sprite.setRefPixelPosition(10, 10);
-		check("sprite reference", sprite.getX() == 9 && sprite.getY() == 9);
+		/* (1, 1) of a 4 x 4 frame turned by 90 degrees is at (2, 1). */
+		check("sprite reference", sprite.getX() == 8 && sprite.getY() == 9);
+		failures += javax.microedition.lcdui.game.GameTest.run();
 	}
 
 	private static byte[] record(int n) throws IOException {

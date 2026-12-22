@@ -71,7 +71,7 @@ public class Gauge extends Item {
 			return;
 		}
 		g.setColor(0x808080);
-		g.drawRect(x + 2, y + 1, w - 6, 8);
+		g.drawRect(x + 2, y + 1, w - 7, 7);
 		g.setColor(focused ? 0x3050c0 : 0);
 		g.fillRect(x + 3, y + 2, (w - 7) * value / max, 6);
 	}

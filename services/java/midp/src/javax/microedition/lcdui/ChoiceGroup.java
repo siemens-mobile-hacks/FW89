@@ -190,7 +190,7 @@ public class ChoiceGroup extends Item implements Choice {
 				g.fillRect(x, y, w, rh);
 			}
 			g.setColor(0);
-			g.drawRect(x + 2, y + 1, 7, 7);
+			g.drawRect(x + 2, y + 1, 6, 6);
 			if (((Boolean)selected.elementAt(i)).booleanValue()) {
 				if (type == MULTIPLE) {
 					g.drawLine(x + 3, y + 4, x + 5, y + 7);

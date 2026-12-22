@@ -212,7 +212,7 @@ public class List extends Screen implements Choice {
 				g.fillRect(0, iy, w, row);
 			}
 			g.setColor(0);
-			g.drawRect(3, iy + 2, 8, 8);
+			g.drawRect(3, iy + 2, 7, 7);
 			if (((Boolean)selected.elementAt(i)).booleanValue()) {
 				if (type == MULTIPLE) {
 					g.drawLine(4, iy + 6, 6, iy + 9);
