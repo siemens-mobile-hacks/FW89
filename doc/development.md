@@ -1763,12 +1763,15 @@ already present make this quick).
 `scripts/worktree-prune.py` lists the worktrees and says for each why it stays; `--remove`
 deletes the stale ones and `--delete-branches` their merged branches (`git branch -d`). A
 worktree is stale only when nothing would be lost and nobody uses it: not locked, HEAD on main,
-`git status` clean (ignored build output aside), every submodule HEAD and branch also in the
-main tree's submodule (a commit made in a worktree's submodule lives only there), no process
+`git status` clean (ignored build output aside), every HEAD, branch, tag and stash of its
+submodules (nested ones too) also in the main tree's submodule (a commit made in a worktree's
+submodule lives only there; tags that came with a fetch don't count), no process
 inside it, and no git activity for `--min-age` hours (12 by default, so a new worktree whose
 branch has no commits yet stays). Keep one for good with `git worktree lock --reason "…" <path>`.
 Build folders are a cache: a `build/<name>` folder, or a run folder under `build/run`, that no
 build has touched for `--build-max-age` days (2 by default) goes too, in the main tree and every
 worktree, unless a process uses it (its directory, or a path on an emulator's command line).
+Folders that are only read once made and are costly to make again stay (`SOURCE_CACHES` in the
+script: the fetched sources, the patched SGSN, the Teakra tools, `build/cache`).
 `--install-hook` adds a post-merge hook that runs `--remove --delete-branches` in the background
 after every merge, logging to `.git/worktree-prune.log`.

@@ -6,9 +6,10 @@ A worktree is stale when nothing in it would be lost and nobody is using it:
   - it is not locked (`git worktree lock --reason "..." <path>` keeps one for good);
   - its HEAD is on main (an ancestor of --main);
   - `git status` shows nothing, untracked files included (ignored build output doesn't count);
-  - every branch and HEAD of its submodules also exists in the main checkout's submodule
-    (worktree-setup.sh borrows objects from there, so a commit made in a worktree's submodule
-    lives only in that worktree);
+  - every HEAD, branch, tag, stash and other local ref of its submodules, nested ones too, also
+    exists in the main checkout's submodule (worktree-setup.sh borrows objects from there, so a
+    commit made in a worktree's submodule lives only in that worktree); a tag may also be on a
+    branch of the submodule's remote, as the tags a fetch brings are;
   - no process has its current directory inside it;
   - git has not touched it (HEAD, index, reflog) for --min-age hours, so a fresh worktree whose
     branch has no commits yet isn't taken from the agent that just made it.
@@ -31,9 +32,9 @@ import time
 from pathlib import Path
 
 HOOK_MARK = '# worktree-prune.py hook'
-# Inputs tools/fw89.py only reads once made (keyed by commit): /workspace is mounted noatime, so
-# their age says nothing about their use.
-SOURCE_CACHES = {'nuttx-archives', 'osmocom-src'}
+# Only read once made, and costly to make again (network, sudo, a stock boot): /workspace is mounted
+# noatime, so their age says nothing about their use.
+SOURCE_CACHES = {'nuttx-archives', 'osmocom-src', 'gsmnet-sgsn', 'teakra', 'cache'}
 
 
 def git(cwd, *args, check=True):
@@ -143,24 +144,39 @@ def stale_builds(tree, max_age_days, now):
 	        if (now - newest_mtime(f)) / 86400 >= max_age_days and not busy(f)]
 
 
-def submodule_losses(path, main_checkout):
-	"""Submodule commits (HEAD and local branches) of this worktree that the main checkout's
-	submodule lacks."""
+def submodule_losses(path, main_checkout, prefix=''):
+	"""What this worktree's submodules, nested ones too, hold in HEAD, local refs or the stash that
+	the main checkout's submodule lacks. Tags on a remote-tracking branch came with a fetch."""
 	losses = []
 	r = git(path, 'config', '-f', '.gitmodules', '--get-regexp', r'^submodule\..*\.path$',
 	        check=False)
 	for line in r.stdout.splitlines():
 		sub = line.split(' ', 1)[1]
-		here = path / sub
+		here, there = path / sub, main_checkout / sub
 		if not (here / '.git').exists():
 			continue
-		shas = set(git(here, 'for-each-ref', '--format=%(objectname)', 'refs/heads').stdout.split())
+		refs = git(here, 'for-each-ref', '--format=%(objectname) %(refname)').stdout.splitlines()
+		found = {}
+		for ref in refs:
+			sha, name = ref.split(' ', 1)
+			if not name.startswith('refs/remotes/'):
+				found.setdefault(sha, name)
+		# refs/stash names only the newest entry; the older ones are in its reflog.
+		for sha in git(here, 'stash', 'list', '--format=%H').stdout.split():
+			found[sha] = 'stash'
 		head = git(here, 'rev-parse', 'HEAD', check=False).stdout.strip()
-		if head:
-			shas.add(head)
-		for sha in sorted(shas):
-			if git(main_checkout / sub, 'cat-file', '-e', f'{sha}^{{commit}}', check=False).returncode:
-				losses.append(f'{sub} {sha[:8]}')
+		if head and found.get(head, 'refs/tags/').startswith('refs/tags/'):
+			found[head] = 'HEAD'
+		in_main = (there / '.git').exists()
+		for sha, name in sorted(found.items()):
+			if in_main and not git(there, 'cat-file', '-e', sha, check=False).returncode:
+				continue
+			if name.startswith('refs/tags/'):
+				r = git(here, 'rev-list', '--max-count=1', sha, '--not', '--remotes', check=False)
+				if r.returncode == 0 and not r.stdout.strip():
+					continue
+			losses.append(f'{prefix}{sub} {sha[:8]} ({name.removeprefix("refs/")})')
+		losses += submodule_losses(here, there, f'{prefix}{sub}/')
 	return losses
 
 

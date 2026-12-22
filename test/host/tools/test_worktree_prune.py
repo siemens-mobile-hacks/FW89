@@ -29,9 +29,17 @@ class WorktreePrune(unittest.TestCase):
 		t = Path(self.tmp.name)
 		os.environ.update({k: v for k, v in ENV.items() if k.startswith('GIT_')})
 		sub = t / 'sub'
-		sub.mkdir()
-		run(sub, 'init', '-q', '-b', 'main')
-		run(sub, 'commit', '-q', '--allow-empty', '-m', 's')
+		nested = t / 'nested-lib'
+		for repo in (sub, nested):
+			repo.mkdir()
+			run(repo, 'init', '-q', '-b', 'main')
+		(nested / 'f').write_text('1')
+		run(nested, 'add', 'f')
+		run(nested, 'commit', '-q', '-m', 'n')
+		(sub / 'f').write_text('1')
+		run(sub, 'add', 'f')
+		run(sub, 'submodule', '-q', 'add', str(nested), 'nested')
+		run(sub, 'commit', '-q', '-m', 's')
 		self.repo = t / 'repo'
 		self.repo.mkdir()
 		run(self.repo, 'init', '-q', '-b', 'main')
@@ -39,11 +47,12 @@ class WorktreePrune(unittest.TestCase):
 		run(self.repo, 'add', '.gitignore')
 		run(self.repo, 'submodule', '-q', 'add', str(sub), 'third_party/sub')
 		run(self.repo, 'commit', '-q', '-m', 'base')
+		run(self.repo, 'submodule', '-q', 'update', '--init', '--recursive')
 		self.wt = {}
-		for name in ('merged', 'ahead', 'dirty', 'locked', 'subcommit', 'build'):
+		for name in ('merged', 'ahead', 'dirty', 'locked', 'subcommit', 'build', 'stash', 'tag', 'nested', 'fetched'):
 			path = t / name
 			run(self.repo, 'worktree', 'add', '-q', '-b', f'b-{name}', str(path))
-			run(path, 'submodule', '-q', 'update', '--init')
+			run(path, 'submodule', '-q', 'update', '--init', '--recursive')
 			self.wt[name] = path
 		run(self.wt['ahead'], 'commit', '-q', '--allow-empty', '-m', 'work')
 		(self.wt['dirty'] / 'new.c').write_text('x')
@@ -51,6 +60,21 @@ class WorktreePrune(unittest.TestCase):
 		run(self.wt['subcommit'] / 'third_party/sub', 'checkout', '-q', '-b', 'work')
 		run(self.wt['subcommit'] / 'third_party/sub', 'commit', '-q', '--allow-empty', '-m', 'sub')
 		run(self.wt['subcommit'] / 'third_party/sub', 'checkout', '-q', '-')
+		# Two stashes: refs/stash names the second only.
+		for text in ('2', '3'):
+			(self.wt['stash'] / 'third_party/sub/f').write_text(text)
+			run(self.wt['stash'] / 'third_party/sub', 'stash', '-q')
+		tagged = self.wt['tag'] / 'third_party/sub'
+		run(tagged, 'commit', '-q', '--allow-empty', '-m', 'tagged')
+		run(tagged, 'tag', 'keep')
+		run(tagged, 'checkout', '-q', 'HEAD~')
+		inner = self.wt['nested'] / 'third_party/sub/nested'
+		(inner / 'f').write_text('2')
+		run(inner, 'stash', '-q')
+		# A tag that came from the submodule's remote with its branch, which the main checkout lacks.
+		run(sub, 'commit', '-q', '--allow-empty', '-m', 'newer')
+		run(sub, 'tag', 'v2')
+		run(self.wt['fetched'] / 'third_party/sub', 'fetch', '-q', '--tags', 'origin')
 		(self.wt['build'] / 'build').mkdir()
 		(self.wt['build'] / 'build/out.o').write_text('o')
 
@@ -74,15 +98,23 @@ class WorktreePrune(unittest.TestCase):
 		self.assertEqual(r['locked'], ['locked (keep)'])
 		self.assertTrue(any(x.startswith('submodule commits only here: third_party/sub')
 		                    for x in r['subcommit']), r['subcommit'])
+		self.assertEqual(r['fetched'], [], 'the remote has what was fetched from it')
+		for name, ref in (('stash', '(stash)'), ('tag', '(tags/keep)'), ('nested', '(stash)')):
+			self.assertEqual(len(r[name]), 1, r[name])
+			self.assertIn(ref, r[name][0])
+		self.assertEqual(r['stash'][0].count('(stash)'), 2, r['stash'])
+		self.assertIn('third_party/sub/nested ', r['nested'][0])
 
 	def test_stale_builds(self):
 		tree = self.wt['build']
 		old = time.time() - 3 * 86400
-		for name in ('build/old/cmake', 'build/new/cmake', 'build/run/oldrun', 'build/run/newrun'):
+		kept = ('build/gsmnet-sgsn', 'build/teakra', 'build/cache')
+		for name in ('build/old/cmake', 'build/new/cmake', 'build/run/oldrun', 'build/run/newrun',
+		             *kept):
 			(tree / name).mkdir(parents=True, exist_ok=True)
 			(tree / name / 'f').write_text('x')
 		for name in ('build/old/cmake/f', 'build/old/cmake', 'build/old', 'build/run/oldrun/f',
-		             'build/run/oldrun', 'build/out.o'):
+		             'build/run/oldrun', 'build/out.o', *(f'{k}/f' for k in kept), *kept):
 			os.utime(tree / name, (old, old))
 		got = sorted(p.relative_to(tree).as_posix() for p in wp.stale_builds(tree, 2, time.time()))
 		self.assertEqual(got, ['build/old', 'build/run/oldrun'])
