@@ -61,19 +61,20 @@ loader and example together in the emulator. Physical attachment is open.
 
 ### Optional physical comparison
 
-This only applies with the existing S75 UART RAM-boot setup. No FW89
-install, stock restore or disk export is involved. From FW89-hw, use
-the same UART port and power-on procedure as for `./s75.sh chipid`.
-Substitute the actual FT232R port and absolute path to the RAM payload.
+The [Linux launcher](../../tools/ramboot/s75-usb/README.md) uses the
+existing S75 UART RAM-boot setup. Put the extracted `s75-usb` directory
+inside FW89-hw. To assemble it from source, copy
+`tools/ramboot/s75-usb` there and place the tested app.bin inside that
+directory. The launcher verifies the hash above. From FW89-hw, use
+the same UART cable and power-on procedure as for `./s75.sh chipid`.
 
 ```sh
-./bsp/boot.sh -d /dev/ttyUSB0 --speed 115200 /absolute/path/to/app.bin
+bash s75-usb/run.sh
 ```
 
-Watch the Linux USB log separately. Wait for the UART message
-`USB CDC ACM: waiting up to 60 s for a terminal`. Then swap the
+Wait for `SWAP NOW` after the UART startup banner. Then swap the
 phone's UART cable for the native USB cable within that window.
-Look for a new full-speed device and `1209:0001`. No terminal or
+The launcher watches Linux sysfs for a new `1209:0001`. No terminal or
 driver is required to observe enumeration. The greetings require
 an open CDC port with DTR asserted. The example disables the PHY
 at timeout. A missing startup banner makes the comparison invalid.
