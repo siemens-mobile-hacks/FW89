@@ -171,8 +171,7 @@ int fw89_telephony_pin(const char *pin);
    (on) when the radio can't start. (SDK 0.20) */
 int fw89_telephony_radio(bool on);
 
-/* GSM transmit, the owner's switch (Developer → GSM transmit, decisions D38; SDK 0.48): kept for
-   the next start, never for this session. Why transmitting is refused: */
+/* GSM transmit (decisions D38; SDK 0.48): whether this session transmits, and why not: */
 enum fw89_transmit_refusal {
 	FW89_TX_ALLOWED = 0,
 	FW89_TX_NO_IMEI,        /* the phone's own IMEI was not read */
@@ -183,15 +182,12 @@ enum fw89_transmit_refusal {
 struct fw89_transmit {
 	bool setting;    /* kept: transmit from the next start */
 	bool on;         /* this session transmits */
-	uint8_t refused; /* enum fw89_transmit_refusal: why on was refused at this start, or by
-	                    fw89_telephony_transmit_set() when it returns -EPERM */
+	uint8_t refused; /* enum fw89_transmit_refusal: why on was refused at this start */
 };
 
-/* The switch now. 0, or -ENOSYS without a telephony build. */
+/* What this session does. 0, or -ENOSYS without a telephony build. */
 int fw89_telephony_transmit_get(struct fw89_transmit *out);
-/* Keeps the switch for the next start. 0, -EPERM when on is refused (nothing changes; out->refused
-   says why), -ENOSYS without a telephony build, or the setting's write error. out (may be NULL)
-   is the switch afterwards. */
+/* Nothing switches it off any more (SDK 0.65): -ENOTSUP, or -ENOSYS without a telephony build. */
 int fw89_telephony_transmit_set(bool on, struct fw89_transmit *out);
 
 typedef void (*fw89_event_fn)(const struct fw89_event *ev, void *ctx);

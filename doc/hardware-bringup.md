@@ -442,7 +442,7 @@ The headset and the serial cable share the IO connector, so this runs without a 
 
 The owner's "let's also build EL71 with GSM on" (D38 amended 2026-12-10). The first time FW89's
 radio runs on a phone. **Risk *none*:** the receiver only. RAM-boot images never transmit and never
-write the SIM ([ramboot.md](ramboot.md), "SIM and radio": transmitting is the owner's switch, D38;
+write the SIM ([ramboot.md](ramboot.md), "SIM and radio": transmitting is the bench's switch, D38;
 the transmit power is the phone's own calibration since G6, [hw/gsm-l1-calibration.md](hw/gsm-l1-calibration.md) facts 27–38), so
 neither the network nor the SIM learns of the session; the radio's PMIC writes are the stock's own
 four values. The radio is on in every RAM-boot session from now on, D1–D12 included; this step is

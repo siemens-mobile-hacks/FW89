@@ -332,7 +332,13 @@ void fw89_list_refresh(fw89_screen *s) {
 
 void fw89_textview(fw89_screen *s, const char *text) {
 	s->body = UI_BODY_TEXT;
+	s->text_log = false;
 	ui_strset(&s->text, text);
+}
+
+void fw89_textview_log(fw89_screen *s, const char *text) {
+	fw89_textview(s, text);
+	s->text_log = true;
 }
 
 void fw89_empty(fw89_screen *s, uint16_t icon, const char *line, const char *hint) {

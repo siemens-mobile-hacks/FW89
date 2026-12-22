@@ -211,13 +211,10 @@ corresponding keypad key. Empty positions do nothing.
 | * Other | 0 File Explorer | # Settings |
 
 Developer contains Cell monitor, then System log: the newest lines of the system log's RAM ring
-(`fw89_system_log()`, D113's amendment), then GSM transmit when the image has telephony: the
-owner's transmit switch (D38), kept for the next start. Its line says the setting and this session together: *On*, *Off*, *On after
-restart*, *Off after restart*, or why this start refused it: *Refused: no calibration*,
-*Refused: IMEI not read* (the narrow S75 and S68 screens: *No calibration*, *IMEI not read*).
-Centre switches it. A refused "on" opens *Can't turn on* with the reason and changes nothing; a
-change from what this session does asks *Restart now?* (Restart / Later). Goldens
-`transmit-*` (`test/ui/transmit.walk`, `test/emu/transmit_test.py`).
+(`fw89_system_log()`, D113's amendment) in the log font (`fw89_textview_log()`: 10/12 px on the
+240 × 320 screens, 5 × 8 pixels on the others), opened at its end; then Logging, the switch of the
+system and charging logs (D143). While it is off the System log page says so. Goldens
+`developer-*` (`test/ui/developer.walk`).
 Other lists remaining launchable apps, including About and the SIM menu when available.
 File viewers open from Files. The signal bars or airplane icon sit at the far left of
 the status bar. The Bluetooth symbol uses the accent colour when PAN is connected.

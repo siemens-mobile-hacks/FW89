@@ -514,7 +514,7 @@ PMIC's own power-off (TURNOFF_REASON 0x01, "Overvoltage_VBATT" in EXIT at the ne
 **Reports:**
 - **Battery event:** `struct powerd_battery` carries `charge` and `charge_reason`, so
   `POWERD_EVT_BATTERY` is published on every change.
-- **Console:** at every check and on every change, three lines (say() keeps 126 characters):
+- **Serial console:** at every check and on every change, three lines (say() keeps 126 characters):
   `powerd: charge state=<..> reason=<..> path=<..> code=<0-5> current=<mA> duty=<..> high=<mV>
   low=<mV> temp=<board 0.1 K> battery=<0.1 K>`, `powerd: charge timer ticks=<n> deadline=<n>
   q=<..> busy=<0|1> request=<mA> ret=<..>` and `powerd: charge step q=<..> target=<mV> e=<mV>
@@ -523,6 +523,12 @@ PMIC's own power-off (TURNOFF_REASON 0x01, "Overvoltage_VBATT" in EXIT at the ne
   pulse's end to the end of a sampled tick, low-rest the one for L, 0 in a pulse, −1 with no
   pulse before). Each new code also
   gives platform's `charger: code N CHARGE_CONTROL 0xNN`.
+- **System log** (`dmesg.log`, D143, `charge_report()`): a full battery's cycle (full, wait,
+  active) comes round about once a minute and filled it. In ten minutes each normal state and each
+  kind of peak gets one line, and the ten minutes end with `powerd: charge <s> s: state=<..>
+  checks=<n> changes=<n> peaks=<n> high=<highest> low=<lowest> duty=<..> temp=<..> ticks=<n>
+  q=<..>`. A fault, a pause and another answer from platform/power are logged at every change,
+  with all three lines. `powerd: battery` comes when the level, the charger or an alert changes.
 - **Status:** `fw89 powerd status` ends with `charge=<state> reason=<reason>`.
 - **Diagnostics:** `POWERD_REQ_CHARGE_DIAG` and `POWERD_REQ_CHARGE_HISTORY` feed the view below.
 - **UI:** a fault shows as a toast ("Charging fault: unplug") and on the charging screen; a pause
@@ -578,8 +584,8 @@ phone's screen shows it instead ([ui/README.md](ui/README.md), "Charging diagnos
 
 The six changes are kept in RAM (`POWERD_CHARGE_HISTORY`). Each change also goes to the
 charging log's file (`charge state=… reason=… path=… code=… high= low= temp=`), so a charge can
-be read afterwards with `fw89 powerd charge-log` or from the data drive. Every check adds a line
-too: `check state=… path=… q= target= e= duty=<before>><after> samples= in-pulse= rest= low-rest=
+be read afterwards with `fw89 powerd charge-log` or from the data drive. A check adds a line too
+when the duty or the state moved or the peak limit acted, else once a minute (D143): `check state=… path=… q= target= e= duty=<before>><after> samples= in-pulse= rest= low-rest=
 high= low=`.
 
 ## First charge on hardware

@@ -826,7 +826,64 @@ static void test_charger_settle(void) {
 	        POWER_CHARGER_CHARGER);
 }
 
+/* An hour of a full battery's cycle (full, wait, active, as an EL71 logs it once a minute): few
+ * lines; a pause, a fault and a refused request always, with their details (D143). */
+static void test_report(void) {
+	struct charge_report r = {0};
+	struct charge c = {.state = POWERD_CHARGE_WAIT, .last_high = 4000, .last_low = 3960};
+	unsigned lines = 0, sums = 0;
+	uint32_t t = 0;
+	CHECK(charge_report(&r, &c, 0, false, t) == CHARGE_REPORT_STATE);
+	for (unsigned i = 1; i <= 720; i++) {
+		static const uint8_t cycle[12] = {3, 3, 3, 3, 3, 3, 3, 1, 2, 2, 2, 2};
+		t += CHARGE_TICK_MS;
+		c.state = cycle[i % 12];
+		c.step.peak = i % 12 == 11 ? 3 : 0;
+		c.last_high = i % 12 == 11 ? 4355 : 4000;
+		unsigned what = charge_report(&r, &c, 0, true, t);
+		CHECK(!(what & CHARGE_REPORT_DETAIL));
+		lines += !!(what & CHARGE_REPORT_STATE) + !!(what & CHARGE_REPORT_PEAK);
+		if (what & CHARGE_REPORT_SUM) {
+			CHECK(r.checks == 120 && r.peaks == 10 && r.changes >= 29);
+			CHECK(r.high == 4355 && r.low == 3960);
+			sums++;
+			charge_report_next(&r, t);
+		}
+	}
+	CHECK(sums == 6);
+	CHECK(lines <= 4 * 6);
+	const unsigned both = CHARGE_REPORT_STATE | CHARGE_REPORT_DETAIL;
+	for (int i = 0; i < 2; i++) {
+		c.step.peak = 0;
+		c.state = POWERD_CHARGE_INHIBITED;
+		c.reason = POWERD_CHARGE_TEMPERATURE;
+		CHECK(charge_report(&r, &c, 0, true, t) == both);
+		CHECK(charge_report(&r, &c, 0, true, t) == 0);
+		c.state = POWERD_CHARGE_ACTIVE;
+		c.reason = POWERD_CHARGE_OK;
+		charge_report(&r, &c, 0, true, t);
+	}
+	CHECK(charge_report(&r, &c, -5, true, t) == both);
+	c.state = POWERD_CHARGE_NONE;
+	CHECK(charge_report(&r, &c, 0, false, t) == CHARGE_REPORT_STATE);
+	c.state = POWERD_CHARGE_WAIT;
+	CHECK(charge_report(&r, &c, 0, false, t) == CHARGE_REPORT_STATE);
+}
+
+static void test_check_due(void) {
+	struct charge c = {.state = POWERD_CHARGE_FULL};
+	uint8_t state = 0;
+	uint32_t last = 0;
+	CHECK(charge_check_due(&c, &state, &last, 5000));
+	CHECK(!charge_check_due(&c, &state, &last, 10000));
+	CHECK(charge_check_due(&c, &state, &last, 65000));
+	c.step.duty_after = 5;
+	CHECK(charge_check_due(&c, &state, &last, 70000));
+}
+
 int main(void) {
+	test_report();
+	test_check_due();
 	test_charger_settle();
 	test_radio_low();
 	test_peak_limit();

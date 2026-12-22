@@ -236,6 +236,19 @@ __attribute__((weak)) void platform_log_feed_stdio(const char *buf, size_t len) 
 __attribute__((weak)) void platform_log_unlogged(void) {
 }
 
+__attribute__((weak)) void platform_log_console(const char *text, size_t len) {
+	syslog(LOG_INFO, "%.*s", (int)len, text);
+}
+
+__attribute__((weak)) bool platform_log_enabled(void) {
+	return false;
+}
+
+__attribute__((weak)) int platform_log_set(bool on) {
+	(void)on;
+	return -ENOSYS;
+}
+
 __attribute__((weak)) int platform_log_flush(void) {
 	return -ENOSYS;
 }

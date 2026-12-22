@@ -13,6 +13,7 @@
 #include <time.h>
 #include <unistd.h>
 
+#include <platform/logs.h>
 #include <platform/power.h>
 #include <powerd/powerd.h>
 
@@ -29,6 +30,7 @@ static struct {
 	struct charger_settle settle;
 	struct charge chg;
 	uint32_t next_charge;
+	struct charge_report report;
 	int charge_ret;
 	unsigned charge_code;
 	uint8_t hist_state, hist_reason;
@@ -67,22 +69,48 @@ __attribute__((format(printf, 1, 2))) static void charge_log(const char *fmt, ..
 }
 
 /* Every decision: the state, why, the battery (the cycle's L), the request and the temperature;
-   to the console, and to the log's file on a change of state or reason or every check. */
-static void charge_say(int mv) {
+   to the serial console, to the system log as charge_report() says, and to the charging log's
+   file on a change or a check worth it (charge_check_due()). */
+static void charge_say(int mv, bool check) {
+	static uint8_t file_state;
+	static uint32_t file_last;
+	uint32_t now = now_ms();
+	unsigned what = charge_report(&S.report, &S.chg, S.charge_ret, check, now);
 	char temp[12] = "-";
 	if (S.chg.last_dk >= 0)
 		snprintf(temp, sizeof(temp), "%d", S.chg.last_dk);
-	char line[160];
-	snprintf(line, sizeof(line),
-	        "charge state=%s reason=%s mv=%d ma=%u temp=%s path=%s code=%u duty=%d high=%d low=%d "
+	char line[176];
+	int n = snprintf(line, sizeof(line),
+	        "powerd: charge state=%s reason=%s mv=%d ma=%u temp=%s path=%s code=%u duty=%d high=%d low=%d "
 	        "ticks=%lu q=%u ret=%d",
 	        charge_state_name(S.chg.state), charge_reason_name(S.chg.reason), mv,
 	        charge_output(&S.chg), temp, charge_path_name(S.chg.path), S.charge_code, S.chg.duty,
 	        S.chg.last_high, S.chg.last_low, (unsigned long)S.chg.ticks, S.chg.step.q,
 	        S.charge_ret);
-	printf("powerd: %s\n", line);
+	if (n < 0 || n >= (int)sizeof(line) - 1)
+		n = (int)sizeof(line) - 2;
+	if (!check || charge_check_due(&S.chg, &file_state, &file_last, now))
+		charge_log("%s", line + sizeof("powerd: ") - 1);
+	line[n] = '\n';
+	line[n + 1] = '\0';
+	if (what & CHARGE_REPORT_STATE)
+		printf("%s", line);
 	fflush(stdout);
-	charge_log("%s", line);
+	if (!(what & CHARGE_REPORT_STATE))
+		platform_log_console(line, (size_t)n + 1);
+	if (what & CHARGE_REPORT_PEAK)
+		printf("powerd: charge peak limit=%s high=%d duty %d>%d\n",
+		        charge_peak_name(S.chg.step.peak), S.chg.last_high, S.chg.step.duty_before,
+		        S.chg.duty);
+	if (what & CHARGE_REPORT_SUM) {
+		printf("powerd: charge %lu s: state=%s checks=%u changes=%u peaks=%u high=%d low=%d "
+		       "duty=%d temp=%s ticks=%lu q=%u\n",
+		        (unsigned long)((now - S.report.since) / 1000u), charge_state_name(S.chg.state),
+		        S.report.checks, S.report.changes, S.report.peaks, S.report.high, S.report.low,
+		        S.chg.duty, temp, (unsigned long)S.chg.ticks, S.chg.step.q);
+		charge_report_next(&S.report, now);
+	}
+	fflush(stdout);
 }
 
 /* The request to platform/power, then the pulses; a refused or failed current is a fault (D98). */
@@ -202,7 +230,7 @@ static void changed(int mv) {
 		return;
 	S.hist_state = S.chg.state;
 	S.hist_reason = S.chg.reason;
-	charge_say(mv);
+	charge_say(mv, false);
 }
 
 static void events_in(uint32_t events) {
@@ -257,13 +285,10 @@ bool sgold_charge_poll(uint32_t now, int mv) {
 	charge_tick(&S.chg, &in, now);
 	output_apply();
 	if (S.chg.step.peak) {
-		printf("powerd: charge peak limit=%s high=%d duty %d>%d\n",
-		        charge_peak_name(S.chg.step.peak), S.chg.last_high, S.chg.step.duty_before,
-		        S.chg.duty);
 		charge_log("peak limit=%s high=%d duty %d>%d", charge_peak_name(S.chg.step.peak),
 		        S.chg.last_high, S.chg.step.duty_before, S.chg.duty);
 	}
-	charge_say(in.cycle.low >= 0 ? in.cycle.low : mv);
+	charge_say(in.cycle.low >= 0 ? in.cycle.low : mv, true);
 	S.hist_state = S.chg.state;
 	S.hist_reason = S.chg.reason;
 	return publish || state != S.chg.state || reason != S.chg.reason;

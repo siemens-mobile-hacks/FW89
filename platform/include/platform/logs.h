@@ -23,6 +23,16 @@ void platform_log_feed_stdio(const char *buf, size_t len);
    thread, whose replies and file dumps would otherwise loop back into dmesg.log. */
 void platform_log_unlogged(void);
 
+/* TEXT to the serial console only, never into the log: what the emulator's tests and benches read
+   at every key or check, and a phone's log has no use for. Thread context. */
+void platform_log_console(const char *text, size_t len);
+
+/* Developer > Logging: off, the ring takes nothing and no log file is written (kept as the file
+   PLATFORM_LOG_DIR "/off", read once /data is mounted; the boot's lines up to then are dropped).
+   The serial console and crash reports go on. set: 0, or a negative errno (nothing changes). */
+bool platform_log_enabled(void);
+int platform_log_set(bool on);
+
 /* Writes what the ring holds to dmesg.log now (thread context; waits for the writer). 0, or a
    negative errno when /data can't take it (the lines stay in the ring). */
 int platform_log_flush(void);
