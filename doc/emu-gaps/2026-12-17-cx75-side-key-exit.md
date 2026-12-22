@@ -5,6 +5,8 @@
   rechecked 2026-12-19: no keypad or board change for it since 2f6ddc8e2e; not rerun. Filed on
   /workspace/pmb887x-emu, commit 2f6ddc8e2e, binary build-fresh/pmb887x-emu
 - Found by: the SGOLD board extractors (doc/hw/sgold-board-facts.md fact 14)
+- Rerun 2026-12-21 on emulator 631b8405c5 (qemu ea7781bb72, hwdb 30775c5): unchanged; the
+  emulator exits after the key is held for 2 s at idle
 - Status: open; not established that it is an emulator gap rather than the stock's behaviour
 
 ## What happens

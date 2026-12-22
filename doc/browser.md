@@ -302,8 +302,7 @@ python3 tools/emu/emu.py serial NAME --send '\r' --expect 'browser: (loaded|fail
   them the handshake. Until SDK 0.11 that fetch failed with *No answer in time*: the answer's
   20 s were counted from the start of the fetch and only in whole TLS records, so the browser
   gave up while the page's one 8 KiB record was still arriving, and its close_notify then looked
-  like the emulator ending the connection (the closed report in
-  [emu-gaps/2026-12-10-cell-network-closes-host-on-phone-data.md](emu-gaps/2026-12-10-cell-network-closes-host-on-phone-data.md)).
+  like the emulator ending the connection ([not an emulator gap](emu-gaps/README.md#not-emulator-gaps)).
   **`https://example.com/` loads in the emulator's cell since 2026-12-11** (layer 1's packet
   mode, below); before that it did not: its servers (Cloudflare,
   TLS 1.3) close a connection whose TLS handshake isn't done 15.2 s after the TCP connect

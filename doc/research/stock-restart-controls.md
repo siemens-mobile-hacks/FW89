@@ -2,7 +2,7 @@
 
 - Phones tested were EL71v45 and S68v52.
 - Initially reported 2026-12-11. Reclassified 2026-12-13 after paired stock controls.
-- The separate [PMIC window model gap](2026-12-11-restart-hides-pmic-window.md) remains open.
+- The separate [PMIC window model gap](../emu-gaps/2026-12-11-restart-hides-pmic-window.md) remains open.
 
 ## Correction
 

@@ -169,7 +169,7 @@ at A0549744. S68v52 decoded the fields at A8D67858 as `00 01 00 00` or
 `01 12 01 00`, respectively, with the selector input at A8D67840.
 Both normal requests reached the stock insert-SIM screen. A retained image on
 the cleared EL71 shows why a screenshot alone cannot prove a successful start.
-See the [reproducer](../emu-gaps/2026-12-11-stock-stalls-after-scu-reset.md).
+See the [reproducer](../research/stock-restart-controls.md).
 
 FW89 uses the cold default 1 as the previous mode, requests normal mode 0x12
 with flag 1 and argument zero, and calculates both XOR bytes (fact 32).
@@ -207,7 +207,7 @@ The emulator can't settle it: the PMIC watchdog isn't modelled
 ([../emu-gaps/2026-12-11-restart-hides-pmic-window.md](../emu-gaps/2026-12-11-restart-hides-pmic-window.md)),
 and the older EL71 traces showed the stock taking PM_WADOG over, toggling it once
 and remaining in its idle loop. The later trace shows a switch-off request (fact 33)
-([../emu-gaps/2026-12-11-stock-stalls-after-scu-reset.md](../emu-gaps/2026-12-11-stock-stalls-after-scu-reset.md)).
+([../research/stock-restart-controls.md](../research/stock-restart-controls.md)).
 From the FW89 flash image the restart starts FW89 again on all three boards.
 
 ### EL71 restart report 2026-12-13
@@ -248,7 +248,7 @@ transition. Readback cannot establish the capacitor voltage or identify the caus
 of the sound. The subsequent mode request (fact 34) changes the SRAM record independently
 of this light guard. The SCU sequence stays the same.
 
-The [emulator controls](../emu-gaps/2026-12-11-stock-stalls-after-scu-reset.md)
+The [emulator controls](../research/stock-restart-controls.md)
 cannot establish whether the phone reached the hook. The [PMIC window](../emu-gaps/2026-12-11-restart-hides-pmic-window.md)
 also remains untested on this path. Useful hardware evidence would be the next
 PMIC turn-off reason and a passive 115200-baud capture after the reset. A stock

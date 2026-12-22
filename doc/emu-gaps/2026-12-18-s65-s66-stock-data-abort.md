@@ -5,6 +5,8 @@
   rechecked 2026-12-19: not rerun; no SGOLD change for it since 2f6ddc8e2e. Filed on
   /workspace/pmb887x-emu, commit 2f6ddc8e2e, binary build-fresh/pmb887x-emu
 - Found by: fw89-obex-speed (stock facts for hw/usart-speed.md)
+- Rerun 2026-12-21 on emulator 631b8405c5 (qemu ea7781bb72, hwdb 30775c5): unchanged, both
+  stocks, same addresses
 - Status: open; not established whether a missing model or the stocks' reaction to the board
   model is the cause
 
