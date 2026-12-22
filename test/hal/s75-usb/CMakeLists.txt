@@ -1,0 +1,10 @@
+# SPDX-License-Identifier: MIT
+cmake_minimum_required(VERSION 3.15)
+set(bsp "${CMAKE_CURRENT_LIST_DIR}/../../../third_party/bsp")
+set(CMAKE_TOOLCHAIN_FILE "${bsp}/lib/toolchain.cmake")
+project(s75_usb_probe LANGUAGES C ASM)
+add_executable(probe probe.c "${bsp}/lib/usb-cdc-acm.c" "${bsp}/unit/cgu/clock.c")
+target_include_directories(probe PRIVATE "${bsp}/unit")
+target_compile_options(probe PRIVATE -Os)
+target_bsp_setup(probe BOARD siemens-s75 BOOT intram)
+target_link_libraries(probe PRIVATE pmb887x)

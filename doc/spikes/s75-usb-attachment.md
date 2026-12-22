@@ -85,3 +85,45 @@ at timeout. A missing startup banner makes the comparison invalid.
 | Linux detects a device but fails to read descriptors | Attachment occurred. Investigate reset, clocks and endpoint zero separately. |
 | Only the comparison S75 enumerates the same RAM payload with the same cable and port, both banners verified | The difference follows the handset under a common program. Check board revision and the D+ path before changing FW89 again. This does not identify a defective part. |
 | Neither enumerates, or only the affected phone was tried and stayed silent | Inconclusive. The example also depends on BSP startup and the power state inherited from the loader. |
+
+## When the startup banner is missing
+
+On 2026-12-22 the owner's S75 reached the loader's `cut here` marker
+after uploading 11,852 bytes. No CDC banner was reported and Linux
+showed no device. The loader emits this marker after the execute
+command is acknowledged. It does not confirm execution of main.
+The example calls wdt_init and cgu_pll_set before its first printf.
+The latter can wait indefinitely for CGU_STAT.LOCK. No evidence yet
+identifies that wait as the cause.
+
+The [RAM probe](../../test/hal/s75-usb/probe.c) writes directly
+to USART0 before watchdog setup, before and after clock setup, and
+after reading PMIC 07. It runs BSP usb_cdc_start and usb_cdc_poll
+with the same clock settings as the example. After 16 seconds it
+disables the controller, requests pull-up removal and reconnects
+the UART with TX as an input until the adapter sends `S75?`.
+The launcher keeps the adapter on the same PC port and requests the
+report after the second prompt. Build separately from the FW89 image.
+
+```sh
+cmake -S test/hal/s75-usb -B build/s75-usb-probe -G Ninja
+cmake --build build/s75-usb-probe
+```
+
+The launcher expects probe.bin beside run.sh. See the
+[run instructions](../../tools/ramboot/s75-usb/README.md#get-a-phone-side-report).
+Each character in `power` and `lines` represents one second. Power
+is PMIC 02 bit 4 at the end of that second, with ? for a failed read.
+Lines is the hexadecimal mask of states seen during that second
+(1 SE0, 2 J, 4 K, 8 SE1). Interpret the two fields together because
+initial samples include cable exchange. Supply is the decimal PMIC
+07 readback after attach (11 means 0B, -1 means read failed).
+Setup ffff means no request observed. Detach reports the PMIC write
+result. These readings cannot establish connector voltages.
+
+In emulator 631b8405c5, switching from data-cable through none to
+usb-cable and back gave `setup=8006 addressed=1 configured=1` with a
+serial USB host, and `setup=ffff addressed=0 configured=0` without
+one. Both returned their report over the UART. Both showed a reset
+and USB power, so those fields alone cannot establish enumeration.
+The flash copies were unchanged.

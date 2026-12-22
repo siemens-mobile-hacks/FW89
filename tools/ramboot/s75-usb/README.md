@@ -8,7 +8,25 @@ and locate the loader without opening the UART. The launcher uses
 Python 3 and the kit's Node.js loader. If tsx is missing it uses
 `bsp/boot.sh`, which may install dependencies using pnpm.
 
-## Run the phone check
+## Get a phone-side report
+
+Run `bash run.sh probe` with the powered-off S75 connected to UART.
+Leave the PC end of the USB-to-UART adapter plugged in throughout.
+Keep the native USB cable connected to the PC and ready at the phone.
+
+1. Briefly press the red key at `Waiting for BootROM`.
+2. At `SWAP NOW`, move the phone from UART to native USB.
+3. At `SWAP BACK` about 17 seconds later, move it back to UART.
+   Do this even if Linux detected no device. Do not press power again.
+4. Keep the lines from `cut here` through `S75 RESULT`. If startup
+   stalls, the last checkpoint matters. Leave the UART cable in place.
+
+The instrumented RAM program uses the BSP CDC control endpoint. It
+records enumeration in RAM and sends results over UART. It does not
+export disks or send CDC greetings. Exit status 1 includes the case
+where the phone returned a report but Linux never saw the device.
+
+## Run the original CDC example
 
 1. Connect the **powered-off S75** to your FT232R UART boot cable.
    Close any serial terminal using that port. Have the native USB cable ready.

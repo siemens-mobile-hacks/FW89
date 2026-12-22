@@ -6,14 +6,19 @@ import argparse
 import hashlib
 import os
 from pathlib import Path
+import select
 import shutil
 import subprocess
+import termios
 import time
+import tty
 
 
 HERE = Path(__file__).resolve().parent
 USB = Path("/sys/bus/usb/devices")
 BANNER = b"USB CDC ACM: waiting up to 60 s for a terminal"
+CONTROL_SHA = "927c5befaeafc4c663e7cc9e8e84b1149da87f5885b8e6d72aeaea53a295eb83"
+PROBE_SHA = "2a9497538d610a64ee1826be90aa5253e0df7506f91ea47fb69c1010e3d96416"
 
 
 def loader_path():
@@ -64,7 +69,7 @@ def devices():
     return found
 
 
-def start(loader, port, payload):
+def start(loader, port, payload, banner):
     print(f"Connect the powered-off S75 to UART {port}.", flush=True)
     print("When you see 'Waiting for BootROM', briefly press the red power key.", flush=True)
     runtime = "bash" if loader.suffix == ".sh" else "node"
@@ -72,9 +77,22 @@ def start(loader, port, payload):
     with subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                           stderr=subprocess.STDOUT) as proc:
         try:
-            for line in proc.stdout:
-                print(line.decode(errors="replace").rstrip(), flush=True)
-                if BANNER in line:
+            tail = b""
+            deadline = None
+            while True:
+                timeout = None if deadline is None else max(0, deadline - time.monotonic())
+                if not select.select([proc.stdout], [], [], timeout)[0]:
+                    raise SystemExit("RAM startup stalled. Do not swap cables. Keep the last UART lines.")
+                data = os.read(proc.stdout.fileno(), 4096)
+                if not data:
+                    break
+                print(data.decode(errors="replace"), end="", flush=True)
+                tail = (tail + data)[-8192:]
+                if b"cut here" in tail and deadline is None:
+                    deadline = time.monotonic() + 8
+                if b"S75: PMIC read failed" in tail:
+                    raise SystemExit("PMIC unavailable. No USB attempt was made.")
+                if banner in tail:
                     return
             raise SystemExit("No RAM startup banner. Keep the UART cable connected and check the loader output.")
         finally:
@@ -86,36 +104,76 @@ def start(loader, port, payload):
                     proc.kill()
 
 
+def read_report(port):
+    print("\nSWAP BACK. Reconnect the UART cable to the phone. Leave the PC end attached.", flush=True)
+    fd = os.open(port, os.O_RDWR | os.O_NOCTTY | os.O_NONBLOCK)
+    try:
+        tty.setraw(fd)
+        attrs = termios.tcgetattr(fd)
+        attrs[2] = (attrs[2] | termios.CLOCAL | termios.CREAD) & ~termios.CRTSCTS
+        attrs[4] = attrs[5] = termios.B115200
+        termios.tcsetattr(fd, termios.TCSANOW, attrs)
+        deadline = time.monotonic() + 42
+        tail = b""
+        while time.monotonic() < deadline:
+            os.write(fd, b"S75?")
+            if select.select([fd], [], [], 0.4)[0]:
+                chunk = os.read(fd, 2048)
+                if not chunk:
+                    break
+                tail = (tail + chunk)[-4096:]
+                for line in tail.split(b"\n")[:-1]:
+                    if line.startswith(b"S75 RESULT ") and b"detach=" in line:
+                        print(line.decode("ascii", errors="replace").strip())
+                        return
+            time.sleep(0.1)
+        raise SystemExit("No UART report received. The USB result alone cannot verify the probe finished.")
+    finally:
+        os.close(fd)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("mode", nargs="?", choices=["control", "probe"], default="control")
     parser.add_argument("--check", action="store_true", help="check the kit without opening the UART")
     args = parser.parse_args()
-    payload = HERE / "app.bin"
-    if not payload.is_file() or hashlib.sha256(payload.read_bytes()).hexdigest() != (
-        "927c5befaeafc4c663e7cc9e8e84b1149da87f5885b8e6d72aeaea53a295eb83"
-    ):
-        raise SystemExit("The tested S75 app.bin is missing or changed. Extract the kit again.")
+    probe = args.mode == "probe"
+    payload = HERE / ("probe.bin" if probe else "app.bin")
+    expected = PROBE_SHA if probe else CONTROL_SHA
+    if not payload.is_file() or hashlib.sha256(payload.read_bytes()).hexdigest() != expected:
+        raise SystemExit(f"The tested S75 binary is missing or changed at {payload}.")
     if not shutil.which("node"):
         raise SystemExit("Install Node.js for the FW89-hw RAM loader.")
     loader = loader_path()
-    print(f"S75 RAM control ready. Using {loader}", flush=True)
+    print(f"S75 RAM {args.mode} ready. Using {loader}", flush=True)
     if args.check:
         return
     if not USB.is_dir():
         raise SystemExit("Run on a Linux host with /sys/bus/usb/devices available.")
     port = uart_port()
     before = devices()
-    start(loader, port, payload)
+    if probe:
+        print("Keep the PC end of the UART cable plugged in for the return report.", flush=True)
+    start(loader, port, payload, b", starting CDC\n" if probe else BANNER)
     print("\nSWAP NOW. Unplug UART at the phone and connect the native USB cable to the PC.", flush=True)
-    print("Watching Linux for 1209:0001 for up to 60 seconds.", flush=True)
-    deadline = time.monotonic() + 60
+    duration = 17 if probe else 60
+    print(f"Watching Linux for 1209:0001 for up to {duration} seconds.", flush=True)
+    deadline = time.monotonic() + duration
+    found = False
     while time.monotonic() < deadline:
         new = devices() - before
-        if new:
-            print(f"PASS. Linux enumerated 1209:0001 on {min(new)[0]}.")
-            return
+        if new and not found:
+            print(f"PASS. Linux enumerated 1209:0001 on {min(new)[0]}.", flush=True)
+            if not probe:
+                return
+            found = True
         time.sleep(0.1)
-    raise SystemExit("No new 1209:0001 in 60 seconds. This does not establish a hardware fault.")
+    if not found:
+        print(f"No new 1209:0001 in {duration} seconds.", flush=True)
+    if probe:
+        read_report(port)
+    if not found:
+        raise SystemExit(1)
 
 
 if __name__ == "__main__":
