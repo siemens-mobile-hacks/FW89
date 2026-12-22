@@ -61,6 +61,7 @@ STAMP = r'\d{4}-\d\d-\d\d \d\d:\d\d:\d\d up=\d+\.\d{3} '
 READY = r'fw89_main: ui 0'
 WRITTEN = r'crash: report written to EXIT, seq (\d+), \d+ bytes in \d+ us[^\n]*stopped'
 NOT_WRITTEN = r'crash: (?:report not written to EXIT|exit record written to EXIT)[^\n]*'
+CPU_LINE = re.compile(r'(?<! )cpu: run=[^\n]* cpu_mhz=\d+\n')
 KIND = 0x89
 # SGOLD flash images (D117): the release image, no console; the crash log sector of layout A.
 SGOLD = ('s66', 's65')
@@ -116,9 +117,10 @@ class Phone:
 
     def output_with(self, line, regex, tries=3):
         """output(line), read again while regex isn't in it: the telephony stack's lines can
-        land inside a console line while its start is still logging."""
+        land inside a console line while its start is still logging. The CPU clock's do at any
+        time and are taken out."""
         for _ in range(tries):
-            text = self.output(line) or ''
+            text = CPU_LINE.sub('', self.output(line) or '')
             if re.search(regex, text):
                 break
         return text
