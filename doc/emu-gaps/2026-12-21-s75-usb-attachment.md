@@ -137,6 +137,20 @@ continuity through the real connector. The remaining fault precedes
 any observed control request. Changing the disk contents, the Linux
 driver or the USB identifiers cannot repair that missing signal.
 
+### Stock negative controls on 631b8405c5
+
+Repeated the [execution trace](../hw/usb.md#s75v47-execution-trace-from-insertion-to-setup)
+with the received PMIC ID byte set in guest RAM before decoding. Stock
+selected type 3, revision 4 and made the same supply writes. This does
+not emulate an ST part. With both decoded IDs, suppressing bit 1 in the
+outgoing byte at the first A01F2A4C call after USB insertion kept 07
+at 09. The serial host remained present but sent no SETUP. At about
+1.5 phone seconds after insertion, F22002FC was 05 (J), the same as
+with 07=0B and the host absent. A responding host gave 04 (also J).
+All three had CFG 3. Only the last had an address. This demonstrates
+that the model can test digital sequencing but cannot establish that
+D+ rose through the physical resistor. No model changes were made.
+
 ## Minimal reproducer
 
 From FW89 with the build environment and FW89_FULLFLASH_S75 set, run

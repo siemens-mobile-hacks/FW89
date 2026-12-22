@@ -1,5 +1,9 @@
 # Separating S75 attachment from USB storage
 
+**Current recommendation** — [use the next ordinary connection to localize the failure](#next-decision-on-the-physical-s75).
+The RAM controls below document earlier work. There is no reason to
+repeat the loader experiments or change the phone's boot configuration.
+
 On 2026-12-22 the owner confirmed that the Linux stock capture and
 [FW89 log 13](../emu-gaps/2026-12-21-s75-usb-attachment.md#log-13-on-53c1aa0e)
 used the same cable on different S75s. Stock enumerated twice. Linux
@@ -160,6 +164,95 @@ cable prompt. The host uses the hardware kit's loadPayload and console
 functions on one open port. This avoids a close and reopen and retains
 any available FW89 startup evidence. Only the second 16-second interval
 tests the native cable. Neither stage measures the external pull-up.
+
+## Next decision on the physical S75
+
+**Leave the current installation in place for diagnosis.** No further
+boot key, preloader, cable swap sequence, stock reflash or trial USB
+image is needed to choose the next step. No new phone test was made
+for this analysis on 2026-12-22.
+
+The first unverified step is a stable high D+ at the PC after the PMIC
+pull-up request. The affected unit saw VBUS and repeatedly reported
+SE0 while powered, in both the [RAM probe](#first-completed-physical-run)
+and [FW89 log 13](../emu-gaps/2026-12-21-s75-usb-attachment.md#log-13-on-53c1aa0e).
+Those samples are from earlier builds. The installation record for
+5a3e34a9 has no corresponding phone log. The newer 4cb64ba2 UART
+handover changes have only run in emulation. The Linux 11f5:0004
+example proves the cable carried full-speed data on a **different**
+S75. Its PL2303 errors came after descriptor and serial reads.
+
+The [Ghidra and execution comparison](../hw/usb.md#s75v47-execution-trace-from-insertion-to-setup)
+found the same stock switch, clock selection and supply sequence for
+both decoded PMIC IDs. FW89 retains different accessory probing,
+endpoint layout and interrupt masks. The first two reasons to focus
+on attachment are independent of the storage implementation.
+
+* The CDC RAM program also failed before SETUP. FW89 only claims the
+  disks after SET_CONFIGURATION. Nothing in the disk driver runs early
+  enough to account for missing port detection.
+* A host needs D+ bias before sending reset. The virtual controller
+  still reads J with the pull-up deliberately suppressed. A complete
+  [virtual enumeration](../emu-gaps/2026-12-21-s75-usb-attachment.md#stock-negative-controls-on-631b8405c5)
+  cannot clear the PMIC output, R1530 or the connector on this unit.
+
+### Minimum physical evidence
+
+First use any **already recorded** same-unit stock history. A matching
+serial in the PC's kernel journal would establish prior operation. A
+missing match says little. The workspace has no access to that journal.
+
+For the next ordinary connection, the [Linux observer](../../tools/ramboot/s75-usb/README.md#observe-a-running-phone-without-a-loader)
+can collect port changes before enumeration, USB identity and disk
+visibility in one pass. Use a direct xHCI root port. It needs neither
+OBEX nor an additional firmware installation. If bench equipment is
+available, capture the electrical measurements **during that same
+connection**. That is the highest information option. A software-only
+capture can show a short attach but cannot diagnose an electrically
+silent connector on its own.
+
+| Result on the phone's port | Action |
+|---|---|
+| No change, or connect-change with no sustained connected state | Check the presence and duration of D+ bias first. Check port mapping and trace coverage before interpreting silence. A short change could be UART idle during handover. |
+| Connected, reset, then loss of connection | Look for loss of D+ at reset release, or repeated changes around SERIAL_EN, VDD_USB or USB_MODE. Check the phone's on-screen system log for a simultaneous restart or detach. |
+| Reset completes, connected remains, no USB identity | Check the first GET_DESCRIPTOR on the wire and the phone's reset, EP0 and setup counters. If traffic reaches the pins but setup stays ffff, follow R1531/R1532, W11 and the PHY clock. If 8006 is seen, inspect the EP0 response and SET_ADDRESS. |
+| 1209:0001 appears | Check product and interfaces. The separate CDC probe shares the ID. For FW89 Storage check configuration and all four LUNs before diagnosing a filesystem issue. |
+
+### Where the signal can be lost
+
+On the [S75 schematic](../hw/usb.md#s75-attach-path), D1300 P2 supplies
+VDD_USB and N3 drives USB_MODE. A qualified technician with access to
+the board can capture VDD_USB, **both ends of R1530**, and the cable's
+D+ relative to D−. Identify the nets from the drawing before probing.
+Use passive observation only. Do not bridge R1530, force the data pins
+or drive DCD high. The usual [DCA-540 wiring](https://pinoutguide.com/CellularPhones-A-N/siemens_dca-540_cable_pinout.shtml)
+grounds pins 5, 6 and 7. Look at the idle interval around attachment
+and after host reset, since a valid reset itself drives both lines low.
+
+* With the nominal 15 kΩ host load, a 1.5 kΩ pull-up alone should give
+  D+ about 0.91 times the source voltage at idle. If the source were
+  3.1 V, that would be about 2.82 V. This is a prediction, not a
+  measurement or a guaranteed USB_MODE voltage.
+* VDD_USB missing points to the regulator or rail. VDD_USB present
+  with USB_MODE low despite confirmed 07=0B points to the switch
+  output, loading or its control. Confirm the register request on the
+  same run before assigning a hardware fault.
+* Source high and D+ low at R1530 narrows the fault to an open
+  pull-up path or excessive loading. A high connector-side pad with
+  low D+ at the PC shifts attention to X1504, contacts and cable.
+* Valid D+ at the PC and no corresponding phone reading calls for
+  checking R1531, VDDP_USB and the receiver. A stable valid idle and
+  reset with failed replies warrants a packet-level trace.
+
+### Offline acceptance
+
+The 4cb64ba2 debug installer at offset 00080000 in a disposable copy of
+the August backup with a populated card passed USB/IP GET_MAX_LUN = 3,
+write, sync, readback and eject on SDCARD, data, cache and config.
+The S75 physical acceptance criteria remain a stable attachment, all
+present disks visible, normal write access with exclusive ownership,
+local access restored after eject, and UART OBEX working on return.
+All write tests ran on disposable images.
 
 ## First completed physical run
 

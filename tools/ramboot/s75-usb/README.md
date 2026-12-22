@@ -1,5 +1,37 @@
 # S75 USB check for Linux
 
+## Observe a running phone without a loader
+
+The [investigation and decision table](../../../doc/spikes/s75-usb-attachment.md#next-decision-on-the-physical-s75)
+explain when this is useful. This mode works with the already installed
+firmware. It needs a direct Linux xHCI port, Python 3 and tracefs access.
+Run from the FW89 worktree. No RAM upload or UART adapter is involved.
+From the directory containing this script the command is
+`sudo python3 -I observe.py`.
+
+```sh
+sudo python3 -I tools/ramboot/s75-usb/observe.py
+```
+
+Start with the phone disconnected. The tool checks tracing before it
+prints the connection prompt. It monitors for 25 seconds. It prints
+device IDs and disk sizes as they appear, then the root-port events
+in timestamp order. Use the port number for the phone (previously 1-2).
+Only the root port is visible to this trace behind an external hub.
+Keep other USB connections stable. The optional `--check` verifies
+tracing without waiting for a device. `--replay FILE` reads an existing
+text trace without privileges.
+
+The observer creates and removes a private [ftrace instance](https://docs.kernel.org/trace/ftrace.html#instances).
+It enables only the two [xHCI port status events](https://github.com/torvalds/linux/blob/v6.12/drivers/usb/host/xhci-trace.h#L483-L515).
+The status bits come from [PORTSC](https://github.com/torvalds/linux/blob/master/drivers/usb/host/xhci-port.h).
+It reads sysfs device and block metadata. It never opens a block
+device or sends USB commands. A disk marked rw is advertised writable.
+Only a separate write and readback can verify persistence. The host
+desktop may still automount disks. Eject them before disconnecting.
+
+## Earlier RAM control
+
 Run these commands in the directory containing `run.sh` and `app.bin`.
 From `FW89-wt/usb-s75-attach/build/s75-usb-control`, the launcher
 looks for `FW89-hw` next to `FW89-wt`. It also works inside the
