@@ -45,7 +45,36 @@ and the stock wrote 0B, retaining USBHS1.
 host configuration. If configuration stalls, `usb: waiting` reports the
 controller generation change, address, PMIC supply and read result,
 SERIAL_EN and USB_CFG. In emulator 631b8405c5 an S75 with no USB/IP
-host still reports one reset at address zero. Reproduce with
+host can still report a reset at address zero when the PHY is cycled. Reproduce with
 `test/emu/usb_test.py --board s75 --name usb-idle --no-host`.
 After three quiet seconds the phone retries once. The ordinary test
 without `--no-host` exercises enumeration, disk I/O, eject and reconnect.
+
+### S75 connector order
+
+On 2026-12-21, traced the owner's S75v52 with emulator 631b8405c5,
+`--accessory data-cable --serial USB=<pty> --trace-io USB,GPIO,PMIC,CGU
+--trace-time`, then switched IO_CONNECTOR to usb-cable. The stock sets
+AC_RX to manual input with ENAQ at A01CDA2C and releases AC_TX to manual
+input at the same PC. It sets AC_RTS to input ALT2 at A01CD754 and
+drives AC_DCD high at A01CDA68. Phase 4 and DIV2 are selected at
+A0234F20 and A0234F30. In order, USB_CLC is 0x100 (A0226354),
+SERIAL_EN goes low (A0226360), USB_CFG is 3 (A0226368), USB_CONTROL
+is 1 (A022636C) and the device address is zero (A0226374).
+The PMIC trace then shows SUPPLY_ENABLE_2 going from 09 to 0B.
+FW89 keeps DCD as an input because USB charging alone does not identify
+the accessory. It keeps the BSP endpoint setup and address enable bit.
+
+USB_PHY_CONTROL line state and suspend, USB_EVENT_INT_STATUS and the
+frame number are from the BSP PMB8876 register definitions at USB offsets
+0x2FC, 0x198 and 0x400, respectively. Line encodings are
+SE0, J, K and SE1 (bits 3:2). Logs report sampled states, not every edge.
+
+
+In `usb: configured`, `idle` and `unconfigured detach`, `seen` is a bitmask
+of sampled line states in that order. `events` accumulates event flags
+and `ep0` counts observations of endpoint-zero OUT/IN indications.
+`setup` is the first request type and code in hex, with ffff for none.
+`addr` is the raw address register including enable bit 7. A normal
+virtual host produces 8006 (GET_DESCRIPTOR) and address register 81.
+See the [attachment gap](../emu-gaps/2026-12-21-s75-usb-attachment.md).
