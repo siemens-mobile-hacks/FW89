@@ -245,3 +245,61 @@ both counts (235,840 and 311,040) by rereading chroma for the second
 row. The shipped loop keeps four-word stores and reuses chroma between
 rows. Only the final two pixels of widths not divisible by four need
 the scalar path.
+
+## EL71 handset follow-up, 20261221/6
+
+The owner's log has two Video installations and four plays at 208 MHz.
+The order below assumes the first installation was the previous profiler
+and the second was the widescreen build. The log identifies the library
+by name, not revision. The first run stopped after 22.81 seconds. The
+others ended normally. All used direct VUY and 32 kHz mono IMA with
+zero reported audio underruns.
+
+| File and run | UI fps | VUY ms per call | Direct ms per call | Longest UI gap ms | Skipped |
+|---|---:|---:|---:|---:|---:|
+| W15I before | 11.62 | 23.58 | 30.85 | 636 | 43 |
+| W12I after | 11.64 | 6.10 | 22.17 | 702 | 5 |
+| W15I after | 12.77 | 6.15 | 22.31 | 509 | 27 |
+| H15I after | 13.28 | 6.94 | 30.29 | 560 | 6 |
+
+The padded file also improved over the earlier 20261221/4 run. That
+width already used the unrolled loop. Buffer alignment, firmware and
+background load were not independently controlled. No individual read
+in the four runs took over 15 ms. A group of reads could still cost a
+frame. The updated W15I run spent 4.20 s in timed waits. These include
+normal pacing and cannot all be reclaimed by faster code.
+
+The next profiler adds `refill`, the entire demux call including nested
+reads, packet handling and PCM decoding. Compare its maximum with
+`ui_gap`. Do not add it to `demux` and `read`. The footer fields
+`forward_ms` and `back_ms` are the largest applied audio clock corrections
+in each direction, excluding initial synchronization. The CSV accepts
+logs without these fields. Reuse W15I, W12I and H15I from the widescreen kit.
+
+### H.263 PCM read-ahead trial
+
+For H.263 with locally decoded audio the engine now targets 300 ms
+of generated PCM when the smoothed decode takes at least 65% of a
+frame. Below that threshold it retains 150 ms at 32 kHz. Previously a
+crossing could fill the 32 KiB feed on top of the sound decoder's ring.
+The ordinary prefill, low-rate reserve, early key decision and sustained
+overload recovery still apply.
+
+Single emulator runs using the same earlier debug core and the two
+instrumented packages, memory timing enabled, full-screen, IMA sound:
+
+| Clip | Policy | UI fps | Longest refill ms | Longest UI gap ms | Dropped | Skipped |
+|---|---|---:|---:|---:|---:|---:|
+| W12I | Baseline | 11.80 | 453 | 490 | 4 | 3 |
+| W12I | Adaptive reserve | 12.03 | 33 | 110 | 0 | 0 |
+| W15I | Baseline | 13.37 | 381 | 590 | 36 | 14 |
+| W15I | Adaptive reserve | 14.10 | 390 | 649 | 8 | 19 |
+| H15I | Adaptive reserve | 14.10 | 37 | 539 | 28 | 0 |
+
+All runs reported zero underruns. The changes do not establish a fix
+for long gaps at 15 fps. A four-packet limit cut W15I's longest refill
+to 39 ms but the longest UI gap reached 809 ms. A fixed 300 ms reserve
+gave a 1,138 ms gap. Neither trial is in the package. In a separate
+host comparison with a 44 ms decoder delay and 13 ms added to each
+32 KiB read, W15I's longest refill went from 149 to 16 ms. The host
+test does not model display contention. Confirm on the handset.

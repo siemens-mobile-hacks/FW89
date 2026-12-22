@@ -45,6 +45,10 @@ class PlaybackReport(unittest.TestCase):
                    'lag2_us=0 lag3_us=0')
         row, = stages([stage, 'powerd: charging', profile, TIMING, SUMMARY], 'test')
         self.assertEqual(row['avg_us'], '150.50')
+        self.assertEqual(row['forward_ms'], '')
+        clocks = profile + ' forward_ms=7 back_ms=3'
+        timed, = stages([stage, clocks, TIMING, SUMMARY], 'test')
+        self.assertEqual((timed['forward_ms'], timed['back_ms']), ('7', '3'))
         self.assertEqual(row['line'], 5)
         self.assertEqual(row['audio'], 'AAC')
         with contextlib.redirect_stderr(io.StringIO()):

@@ -837,7 +837,7 @@ class Engine(unittest.TestCase):
         raw = WORK / 'h263-due-play.raw'
         kv, _, frames = self.play(path, '--box', '132', '176', '--capture', raw,
                                   '--stall', '800', '260')
-        for stage in ('key', 'inter', 'receive', 'demux', 'audio', 'rgb'):
+        for stage in ('key', 'inter', 'receive', 'demux', 'audio', 'rgb', 'refill'):
             data = kv['stages'][stage]
             self.assertGreater(int(data['n']), 0)
             self.assertLessEqual(int(data['p95_le_us']), int(data['max_us']))

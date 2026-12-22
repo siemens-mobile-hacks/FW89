@@ -1097,6 +1097,15 @@ static void audio_poll(struct video *v) {
 	}
 	int64_t pred = v->aclk_ms + (t - v->aclk_t), err = pos - pred;
 	v->aclk_ms = err > 300 || err < -300 ? pos : pred + err / 4;
+#if VIDEO_TIMING
+	if (v->pt.active) {
+		int64_t shift = v->aclk_ms - pred;
+		if (shift > v->pt.forward_ms)
+			v->pt.forward_ms = shift;
+		if (-shift > v->pt.back_ms)
+			v->pt.back_ms = -shift;
+	}
+#endif
 	v->aclk_t = t;
 }
 
@@ -1148,11 +1157,14 @@ static bool direct_restart(const struct video *v) {
 /* Video and local sound decoding share one thread. If video alone uses
    65% of the frame period or more, keep the ordinary deeper audio reserve
    and clock recovery. fps_x100 is in hundredths of a frame per second. */
-static bool pace_pcm(const struct video *v) {
+static bool active_pcm(const struct video *v) {
 	return v->a.kind == A_PCM && v->a.started && v->a.rate && !v->a.failed &&
 	       !v->a.done && v->playing && !v->preroll && !v->cfg.every_frame &&
-	       !v->video_done && !v->overloaded && adaptive_pacing(v) && v->info.fps_x100 &&
-	       v->decode_ms * v->info.fps_x100 < 65000;
+	       !v->video_done && !v->overloaded && adaptive_pacing(v) && v->info.fps_x100;
+}
+
+static bool pace_pcm(const struct video *v) {
+	return active_pcm(v) && v->decode_ms * v->info.fps_x100 < 65000;
 }
 
 static bool want_more(struct video *v) {
@@ -1169,12 +1181,16 @@ static bool want_more(struct video *v) {
 		return true;
 	if (v->a.kind == A_NONE || v->a.failed)
 		return false;
-	if (pace_pcm(v)) {
+	/* Near 43 ms at 15 fps a single slow H.263 frame can switch from
+	   a short lead to filling both the decoder ring and the 32 KiB feed.
+	   Keep a larger but bounded reserve until clock recovery takes over. */
+	bool fast = pace_pcm(v);
+	if (fast || (v->vc->codec_id == AV_CODEC_ID_H263 && active_pcm(v))) {
 		/* An empty feed can mean audiod already moved the sound into
 		   its ring. Count all generated PCM and allow its 200 ms prefill.
 		   At low rates leave time to upsample between picture decodes.
 		   See doc/video-audio-dsp.md for the 24 kHz comparison. */
-		int ahead = v->a.rate <= 22050 ? PCM_UPSAMPLE_MS : PCM_AHEAD_MS;
+		int ahead = !fast || v->a.rate <= 22050 ? PCM_UPSAMPLE_MS : PCM_AHEAD_MS;
 		if (v->vc->codec_id == AV_CODEC_ID_MSVIDEO1 && v->info.fps_x100 >= 2500 &&
 		        v->a.rate == 32000)
 			ahead = MSVIDEO1_AHEAD_MS;
@@ -1237,6 +1253,7 @@ static void dispatch(struct video *v, AVPacket *pkt) {
 }
 
 static void demux(struct video *v) {
+	PLAY_BEGIN(v, refill);
 	while (want_more(v)) {
 #if VIDEO_TIMING
 		uint32_t reads = (uint32_t)v->pt.span[PT_READ].sum;
@@ -1263,6 +1280,7 @@ static void demux(struct video *v) {
 	audio_flush(v);
 	if (v->eof && v->a.feed && !v->aq.n && !v->a.pend_len)
 		audiod_feed_end(v->a.feed);
+	PLAY_END(v, PT_REFILL, refill);
 }
 
 /* --- Frames --------------------------------------------------------------------------------- */

@@ -49,6 +49,7 @@ def rows(lines, name):
 
 
 STAGE_FIELDS = 'n total_us p95_le_us max_us'.split()
+CLOCK_FIELDS = ['forward_ms', 'back_ms']
 PROFILE_FIELDS = 'read_bytes lag0_us lag1_us lag2_us lag3_us'.split()
 
 
@@ -81,7 +82,7 @@ def stages(lines, name):
                     yield dict(log=name, line=number, size=m[3], fps=m[4],
                                audio=timing.get('audio'), stage=stage, **data,
                                avg_us=ratio(data['total_us'], data['n']),
-                               **{k: profile[k] for k in PROFILE_FIELDS})
+                               **{k: profile.get(k, '') for k in PROFILE_FIELDS + CLOCK_FIELDS})
             group = {}
             profile = timing = None
 
@@ -92,7 +93,7 @@ def main():
     parser.add_argument('logs', type=Path, nargs='+')
     args = parser.parse_args()
     columns = (['log', 'line', 'size', 'fps', 'audio', 'stage', *STAGE_FIELDS,
-                'avg_us', *PROFILE_FIELDS] if args.stages else FIELDS)
+                'avg_us', *PROFILE_FIELDS, *CLOCK_FIELDS] if args.stages else FIELDS)
     out = csv.DictWriter(sys.stdout, columns, lineterminator='\n')
     out.writeheader()
     for path in args.logs:

@@ -21,6 +21,7 @@ enum play_stage {
 	PT_COPY,
 	PT_DIRECT,
 	PT_UI_GAP,
+	PT_REFILL,
 	PT_COUNT
 };
 
@@ -33,6 +34,7 @@ struct play_time {
 	struct play_span span[PT_COUNT];
 	uint64_t bytes, lag_us[4];
 	uint32_t lag_start, last_ui;
+	int64_t forward_ms, back_ms;
 	bool active, have_ui;
 };
 
@@ -79,7 +81,7 @@ static unsigned play_p95(const struct play_span *s) {
 
 static void play_report(const struct play_time *p) {
 	static const char *const names[] = {"key", "inter", "drain", "receive", "demux", "read",
-	        "audio", "rgb", "vuy", "wait", "buffer", "copy", "direct", "ui_gap"};
+	        "audio", "rgb", "vuy", "wait", "buffer", "copy", "direct", "ui_gap", "refill"};
 	unsigned stages = 0;
 	for (unsigned i = 0; i < PT_COUNT; i++) {
 		const struct play_span *s = &p->span[i];
@@ -90,10 +92,11 @@ static void play_report(const struct play_time *p) {
 		        (unsigned)s->n, (unsigned long long)s->sum, play_p95(s), (unsigned)s->peak);
 	}
 	printf("video h263: stages=%u read_bytes=%llu lag0_us=%llu lag1_us=%llu lag2_us=%llu "
-	       "lag3_us=%llu\n",
+	       "lag3_us=%llu forward_ms=%lld back_ms=%lld\n",
 	        stages, (unsigned long long)p->bytes, (unsigned long long)p->lag_us[0],
 	        (unsigned long long)p->lag_us[1], (unsigned long long)p->lag_us[2],
-	        (unsigned long long)p->lag_us[3]);
+	        (unsigned long long)p->lag_us[3],
+	        (long long)p->forward_ms, (long long)p->back_ms);
 }
 
 #define PLAY_BEGIN(v, t) uint32_t t = (v)->pt.active ? play_now() : 0
