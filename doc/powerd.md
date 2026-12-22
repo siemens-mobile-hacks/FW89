@@ -710,18 +710,19 @@ Debug builds only:
 - `test/host/platform/test_charger.c` (per board): `power_charge_request()`'s writes:
   - CHARGE_CONTROL and PM_CHARGE_UC for codes 0, 4 and 5;
   - no rewrite of the same code, a failed write, USB refused, the shadow forgotten at unplug;
-  - refused outright on the S75 and S68.
+  - every phone charges; the S75's and S68's code writes its shadow's value once instead of
+    clearing and setting.
 - Input parity with the stock (`test_power`, `test_temperature` with `FW89_FULLFLASH_EL71`): block
   67's 3004/6447 and GetAkku(0)'s formula, and the NTC table at the stock's own A01DDDCC.
-- `test/emu/charge_test.py` (three boards, in `scripts/check.sh`): faked supply, temperature and
+- `test/emu/charge_test.py` (EL71, S75 and S68, in `scripts/check.sh`): faked supply, temperature and
   events, with the CHARGE_CONTROL writes and GPIO 44 read from the emulator's PMIC and GPIO traces
   and compared with the stock's documented ones:
   - pulsed (code 5, GPIO 44 pulsing) and stepped (code 4, 0x83, GPIO 44 steady);
   - too hot, a fault with its toast, USB refused;
   - the diagnostics from `*#2427#` and from the charging screen.
 
-  On the S75 and S68 the supply is refused and nothing is written. Screenshots go to
-  `tmp/charge-shots/`.
+  The S75 and S68 give the same bits and the same GPIO 44 sequence with one write instead of two.
+  Screenshots go to `tmp/charge-shots/`.
 - `test/ui/battery.walk` on the host (`ui.battery.<board>`): powerd's events handed to the UI; the
   countdown stops when the empty alert clears (back above the cut-off, a charger) and switches off
   when it stays.
