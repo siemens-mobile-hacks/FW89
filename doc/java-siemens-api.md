@@ -98,7 +98,8 @@ the system property `javax.microedition.io.Connector.protocolpath.fallback` name
 (`services/java/src/vm.c`): `fw89.j2me.file.Protocol` in `midp20.jar`, which opens a
 `fw89.midp.FileConn`. That one connection class is both JSR-75's and the Siemens API's
 `FileConnection`. The natives are `fw89.midp.Native.stat`, `space` and `truncate` besides the
-existing file calls (`services/java/src/midp.c`). A path the natives get is at most 127 bytes.
+existing file calls (`services/java/src/midp.c`). A path the natives get is at most 255
+bytes of UTF-8 (`JAVA_PATH_MAX`); a longer one fails with `-ENAMETOOLONG`, and is never cut.
 
 ## System properties
 
