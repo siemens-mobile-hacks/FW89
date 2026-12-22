@@ -376,6 +376,33 @@ step above with its events) and checks that the capture sounds; `test/emu/sgold_
 does the same on the S66 or S65 (through the DSP synth),
 started from the UI.
 
+## Record stores
+
+A suite's stores (`javax.microedition.rms`) are files in `/data/fw89var/java/rms/<suite>/`, one per
+store: a 12-byte header (the magic `RSDB`, format 1, the lowest next id), then entries of an id, a
+length and the record's bytes, all big-endian.
+
+- **The file is a log.** `addRecord`, `setRecord` and `deleteRecord` each append one entry; the last
+  entry of an id counts, and one with a negative id deletes it. A power cut or a full flash at any
+  byte leaves the store as it was before the change or after it: opening it drops an entry cut
+  short. sieffs writes a file's size at a flush or its close, so changes to a store that is still
+  open when the power goes are lost whole. FW89's versions before 2026-12-22 negated a deleted
+  entry's id in place; their files read the same way.
+- **Compaction** writes the live entries to `<file>.tmp`, renames the store to `<file>.bak`, the new
+  file into its place and removes the backup. It runs when a store closes with at least as many
+  replaced bytes as live ones, and while it is open once the replaced ones exceed the live ones by
+  32 KiB. When it fails, the old file stays in use. The next run finishes what a power cut left.
+- **File names.** `/data` folds case and refuses some characters. A store name in small letters is
+  its file's: `scores.db`. Others end in `.dbe`: small letters, `#xx` for a character no file name
+  takes, and `%` with a hexadecimal mask of the capitals' places (`Save/1` is `save#2f1%1.dbe`).
+  Files the older versions named (`Save.db`) are renamed at a run's first use of the stores; one
+  that cannot be renamed stays in use under its old name.
+- A store closes with as many `closeRecordStore()` calls as it had openers. `getSizeAvailable()` is
+  what `/data` has free, at most 1 MiB.
+
+`test/host/java/javax/microedition/rms/StoreTest.java` cuts each change and a compaction at every
+byte, and fills the flash at every byte.
+
 ## Games
 
 Games written for J2ME phones of 2003-2007 (Siemens, Nokia, Sony Ericsson, Samsung, Motorola),

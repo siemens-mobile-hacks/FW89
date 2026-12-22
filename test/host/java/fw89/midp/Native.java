@@ -161,11 +161,37 @@ public final class Native {
 	public static final int READ = 1, WRITE = 2, READ_WRITE = 3;
 	private static final Vector FILES = new Vector();
 
+	/* Faults for the record stores' tests. Every byte written and every change of a name costs
+	   one of budget (-1: no limit). When it is spent, the power goes (powerCut: this call and
+	   every later one throws) or the flash is full (a write keeps what fitted and fails). */
+	public static int budget = -1;
+	public static boolean powerCut, closeFails, renameFails;
+
+	public static final class PowerCut extends Error {
+	}
+
+	private static void alive() {
+		if (powerCut && budget == 0)
+			throw new PowerCut();
+	}
+
+	private static void change() {
+		alive();
+		if (powerCut && budget > 0)
+			budget--;
+	}
+
 	private static RandomAccessFile file(int fd) throws IOException {
 		return (RandomAccessFile)FILES.elementAt(fd);
 	}
 
 	public static int open(String path, int mode) {
+		if (mode == READ ? !new File(path).exists() : mode == WRITE || !new File(path).exists()) {
+			if (mode == READ)
+				return -2;
+			change();
+		}
+		alive();
 		try {
 			RandomAccessFile f = new RandomAccessFile(path, mode == WRITE ? "rw" : "rws");
 			if (mode == WRITE)
@@ -178,6 +204,9 @@ public final class Native {
 	}
 
 	public static int read(int fd, byte[] b, int off, int len) {
+		if (b.length == 0)
+			return -22;
+		alive();
 		try {
 			RandomAccessFile f = file(fd);
 			int n = f.read(b, off, len);
@@ -187,9 +216,20 @@ public final class Native {
 		}
 	}
 
+	/* As the phone's: an array without elements is refused. */
 	public static int write(int fd, byte[] b, int off, int len) {
+		if (b.length == 0)
+			return -22;
+		alive();
 		try {
-			file(fd).write(b, off, len);
+			int fits = budget < 0 ? len : Math.min(len, budget);
+			file(fd).write(b, off, fits);
+			if (budget >= 0)
+				budget -= fits;
+			if (fits < len) {
+				alive();
+				return -28;
+			}
 			return len;
 		} catch (IOException e) {
 			return -5;
@@ -214,19 +254,25 @@ public final class Native {
 	}
 
 	public static int close(int fd) {
+		alive();
 		try {
 			file(fd).close();
-			return 0;
+			return closeFails ? -28 : 0;
 		} catch (IOException e) {
 			return -5;
 		}
 	}
 
 	public static int remove(String path) {
+		change();
 		return new File(path).delete() ? 0 : -2;
 	}
 
+	/* As sieffs: a name that is taken is refused. */
 	public static int rename(String from, String to) {
+		change();
+		if (renameFails || new File(to).exists())
+			return -17;
 		return new File(from).renameTo(new File(to)) ? 0 : -1;
 	}
 
@@ -261,6 +307,7 @@ public final class Native {
 	}
 
 	public static int truncate(int fd, long length) {
+		change();
 		try {
 			file(fd).setLength(length);
 			return 0;

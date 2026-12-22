@@ -76,6 +76,7 @@ public final class MidpTest {
 		transforms();
 		layers();
 		recordStores();
+		failures += javax.microedition.rms.StoreTest.run(tmp);
 		utf8();
 		manifest();
 		jar(args[1]);
@@ -863,13 +864,7 @@ public final class MidpTest {
 		REC1 = record(1).length;
 		String[] names = RecordStore.listRecordStores();
 		for (int i = 0; names != null && i < names.length; i++)
-			names[i] = names[i].substring(0, names[i].length() - 3);
-		for (int i = 0; names != null && i < names.length; i++) {
-			try {
-				RecordStore.deleteRecordStore(names[i]);
-			} catch (RecordStoreException e) {
-			}
-		}
+			RecordStore.deleteRecordStore(names[i]);
 		boolean threw = false;
 		try {
 			RecordStore.openRecordStore("none", false);
@@ -889,6 +884,7 @@ public final class MidpTest {
 		check("new store", rs.getNumRecords() == 0 && rs.getName().equals("test") &&
 		        rs.getVersion() == 1);
 		check("same store twice", RecordStore.openRecordStore("test", true) == rs);
+		rs.closeRecordStore();
 		int id1 = rs.addRecord(record(1), 0, record(1).length);
 		byte[] r2 = record(2);
 		int id2 = rs.addRecord(r2, 0, r2.length);
@@ -922,7 +918,7 @@ public final class MidpTest {
 		rs.closeRecordStore();
 		rs = RecordStore.openRecordStore("test", false);
 		check("reopen", rs.getNumRecords() == 2 && rs.getRecord(2).length == record(22).length &&
-		        rs.getVersion() == 4, "version " + rs.getVersion());
+		        rs.getVersion() == 6, "version " + rs.getVersion());
 		final RecordStore frs = rs;
 		RecordEnumeration e = rs.enumerateRecords(new RecordFilter() {
 			public boolean matches(byte[] candidate) {
@@ -1006,7 +1002,7 @@ public final class MidpTest {
 		names = RecordStore.listRecordStores();
 		boolean listed = false;
 		for (int i = 0; names != null && i < names.length; i++)
-			if (names[i].equals("test.db"))
+			if (names[i].equals("test"))
 				listed = true;
 		check("list stores", listed);
 		RecordStore.deleteRecordStore("test");
