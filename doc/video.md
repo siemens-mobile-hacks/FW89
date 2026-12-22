@@ -511,6 +511,9 @@ for the rest of the phone** (`RESERVE`), in blocks of any size, as pictures do (
   packet counts 256 bytes more than its data (AVPacket, buffer reference, padding). audiod's
   feed (128 KB), the views (the screen's size, twice, in RGB565, or in 4-byte VUY words while
   the display-path prototype "yuv" is on) and 384 KB for the rest come on top.
+  When the sound's share fills up before the first video packet (a picture that starts long
+  after its sound), the sound starts alone, the position follows it, and the first picture
+  waits for its time. A shorter lead-in is skipped: playback starts at the first picture.
 
 **Measured** (`ctest video.memory`, test/host/video/test_memory.py): the decoder's real peak
 heap, every block the decoder allocated counted with ASan's allocator hooks and 32 bytes of
