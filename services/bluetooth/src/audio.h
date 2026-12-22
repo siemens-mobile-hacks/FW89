@@ -21,6 +21,7 @@ int avdtp_response(struct avdtp_client *client, const uint8_t *p, size_t n, uint
 
 void avdtp_format(unsigned *rate, bool *aac);
 
+/* Up to 18 bytes for RegisterNotification. */
 int avrcp_poll_volume(uint8_t *out);
 void avrcp_closed(void);
 int avrcp_command(const uint8_t *p, size_t n, uint8_t out[11]);

@@ -206,12 +206,21 @@ hosts may not advertise a service. A shared network may lack Internet access.
 Every saved device has an **Auto-connect** switch. It controls outgoing
 connections in Use tethering and Headphones. Incoming connections from
 paired devices are handled independently. The switch is on by
-default. FW89 tries saved devices on startup, after a dropped link or
-when rediscovered. A failed page can be retried after 20 seconds. A manual
+default. FW89 tries saved devices on startup, after a radio timeout or
+when rediscovered. If the peer ends an established session, FW89 pauses
+outgoing automatic attempts for that peer until Bluetooth or the phone
+restarts. Manual connections and incoming requests remain available. A failed page can be retried after 20 seconds. A manual
 Disconnect pauses automatic reconnection to that peer until the radio is
 restarted or the user reconnects. Turning off Auto-connect persists across
 restarts. Preferences live in `/data/fw89var/settings/pan.peers`. Older
 outgoing PAN settings migrate the first time the phone restores them.
+
+During a multi-packet file download, Bluetooth settings shows the percentage
+beside the connected device. It measures how much of the file FW89 has
+prepared for the peer. The first GET response includes the file length.
+The debug command `fw89 bt status` shows the percentage while active.
+The log records the body bytes, negotiated packet and frame limits, elapsed
+milliseconds and time spent processing requests, without recording filenames.
 
 ### Reopening a file browser
 

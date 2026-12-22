@@ -39,7 +39,7 @@ The S75 trace keeps optical shutdown GPIO 55 high while Bluetooth owns the
 shared USART1 path. The S68 and S75 use the same controller and UART route as
 the EL71. See [the stock startup trace and Ghidra references](bluetooth-stock.md#brf6150-boot-run-and-sleep).
 
-FW89 starts plain H4 at 115200 on both boards and then requests 921600.
+FW89 starts plain H4 at 115200 on both boards and then requests 1625000.
 Physical operation remains unverified for FW89 on these phones. The local names
 are `FW89 S75` and `FW89 S68`. The RAM-boot PMIC filter originally learned
 OUTPORT `0x02` from an idle trace. Stock activation supplies the missing
@@ -260,14 +260,13 @@ verified payload bytes in the emulator were as follows.
 The same sweep passed at 1.5, 1.625, 2 and 3 Mbaud. HCI timings measure the
 controller transport. File transfers also include radio scheduling, RFCOMM,
 OBEX request latency and flash operations. The emulator does not establish
-electrical margins or the physical controller's supported rates. Keep 921600
-as the startup target pending sustained handset trials.
+electrical margins or the physical controller's supported rates. The EL71 handset owner reported a successful 1625000 trial.
 
 The Settings trial resets the idle controller and runs the same 15,872-byte
 readback before enabling scans. A failed trial resets both ends and retries
-at 921600, then 115200 if needed. No rate override is saved. Seven EL71
-controller starts in the 2026-12-21 handset logs reported 921600. Faster
-rates have only been verified in the emulator. The 1625000 option divides
+at 1625000, then 921600 and 115200 if needed. No rate override is saved. Seven EL71
+controller starts in the 2026-12-21 handset logs reported 921600. The
+1625000 default divides
 the 3.25 MHz input by two without fractional rounding.
 
 One encrypted EL71 emulator run used 32 KiB in each direction. At 921600

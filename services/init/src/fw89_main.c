@@ -158,10 +158,21 @@ static void start_mediad(void) {
 
 #ifndef FW89_SGOLD_FULL
 /* AVRCP runs on the H4 thread. Queue controls without waiting for the player. */
-static int media_button(enum bt_media_key key) {
+static struct bus *media_bus(void) {
 	static struct bus *bus;
 	if (!bus)
 		bus = bus_open(BUS_EP_BLUETOOTH, 1);
+	return bus;
+}
+
+static int media_volume(unsigned level) {
+	struct bus *bus = media_bus();
+	struct audiod_msg m = {.u.volume = {.level = (int)level}};
+	return bus ? bus_send(bus, BUS_EP_AUDIOD, AUDIOD_REQ_VOLUME, &m, sizeof(m.u.volume)) : -1;
+}
+
+static int media_button(enum bt_media_key key) {
+	struct bus *bus = media_bus();
 	if (!bus)
 		return -1;
 	switch (key) {
@@ -194,6 +205,7 @@ static void start_rest(void) {
 	start_mediad();
 #ifndef FW89_SGOLD_FULL
 	bt_media_handler(media_button);
+	bt_volume_handler(media_volume);
 	bluetooth_restore();
 #endif
 }

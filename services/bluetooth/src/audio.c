@@ -25,6 +25,10 @@ struct stream {
 	struct bt_sbc sbc;
 	struct aacenc *aac;
 	unsigned limit, volume, label;
+	unsigned notify_label;
+	uint32_t remote_until;
+	bool remote_pending;
+	enum { NOTIFY_NEW, NOTIFY_WAIT, NOTIFY_ARMED, NOTIFY_OFF } notify;
 	enum { VOL_UNKNOWN, VOL_SEND, VOL_WAIT, VOL_READY, VOL_FAILED } volume_state;
 	uint8_t pending[1536];
 	size_t pending_bytes;
@@ -35,6 +39,11 @@ struct stream {
 static pthread_mutex_t mu = PTHREAD_MUTEX_INITIALIZER;
 static struct stream *stream;
 static unsigned source_rate, source_bitrate;
+static int (*volume_send)(unsigned);
+
+void bt_volume_handler(int (*send)(unsigned)) {
+	volume_send = send;
+}
 
 void bt_aac_source(unsigned rate, unsigned bitrate) {
 	pthread_mutex_lock(&mu);
@@ -135,11 +144,21 @@ int avrcp_poll_volume(uint8_t *out) {
 	struct stream *s = stream;
 	int n = 0;
 	if (s && s->playing && s->volume_state == VOL_SEND) {
-		s->label = (++transaction & 15) << 4;
+		do {
+			s->label = (++transaction & 15) << 4;
+		} while (s->label == s->notify_label);
 		uint8_t cmd[] = {s->label,0x11,0x0e,0,0x48,0,0,0x19,0x58,0x50,0,0,1,s->volume};
 		memcpy(out, cmd, sizeof(cmd));
 		n = sizeof(cmd);
 		s->volume_state = VOL_WAIT;
+	} else if (s && s->playing && volume_send && s->notify == NOTIFY_NEW) {
+		/* AVRCP RegisterNotification, EVENT_VOLUME_CHANGED, interval 0.
+		 * The label remains reserved until CHANGED or rejection. */
+		s->notify_label = (++transaction & 15) << 4;
+		uint8_t cmd[] = {s->notify_label,0x11,0x0e,3,0x48,0,0,0x19,0x58,0x31,0,0,5,13,0,0,0,0};
+		memcpy(out, cmd, sizeof(cmd));
+		n = sizeof(cmd);
+		s->notify = NOTIFY_WAIT;
 	}
 	pthread_mutex_unlock(&mu);
 	return n;
@@ -149,16 +168,51 @@ void avrcp_closed(void) {
 	pthread_mutex_lock(&mu);
 	if (stream) {
 		stream->volume_state = VOL_UNKNOWN;
+		stream->notify = NOTIFY_NEW;
+		stream->remote_pending = false;
 		stream->pending_bytes = 0;
 	}
 	pthread_mutex_unlock(&mu);
+}
+
+static uint32_t volume_ms(void) {
+	struct timespec t;
+	clock_gettime(CLOCK_MONOTONIC, &t);
+	return (uint32_t)t.tv_sec * 1000u + t.tv_nsec / 1000000u;
+}
+
+static unsigned player_level(unsigned volume) {
+	return (volume * 20 + 63) / 127;
 }
 
 static void volume_reply(const uint8_t *p, size_t n) {
 	static const uint8_t prefix[] = {0x11,0x0e,9,0x48,0,0,0x19,0x58,0x50,0,0,1};
 	pthread_mutex_lock(&mu);
 	struct stream *s = stream;
-	if (s && s->volume_state == VOL_WAIT && p[0] == (s->label | 2)) {
+	if (s && (s->notify == NOTIFY_WAIT || s->notify == NOTIFY_ARMED) &&
+	        p[0] == (s->notify_label | 2)) {
+		static const uint8_t event[] = {0x48,0,0,0x19,0x58,0x31,0,0,2,13};
+		if (n < 10 || p[1] != 0x11 || p[2] != 0x0e || p[9] != 0x31) {
+			pthread_mutex_unlock(&mu);
+			return;
+		}
+		if (p[3] == 8 || p[3] == 10) {
+			s->notify = NOTIFY_OFF;
+		} else if (n == 15 && !memcmp(p + 4, event, sizeof(event)) && p[14] <= 127) {
+			if (p[3] == 15 && s->notify == NOTIFY_WAIT) {
+				/* INTERIM reports the initial value, not a user action. */
+				s->notify = NOTIFY_ARMED;
+			} else if (p[3] == 13 && s->notify == NOTIFY_ARMED) {
+				s->notify = NOTIFY_NEW;
+				if (s->playing && volume_send && !volume_send(player_level(p[14]))) {
+					s->volume = p[14];
+					s->remote_until = volume_ms() + 500;
+					s->remote_pending = true;
+					s->volume_state = VOL_READY;
+				}
+			}
+		}
+	} else if (s && s->volume_state == VOL_WAIT && p[0] == (s->label | 2)) {
 		bool ok = n == 14 && !memcmp(p + 1, prefix, sizeof(prefix)) && p[13] == s->volume;
 		s->volume_state = ok ? VOL_READY : VOL_FAILED;
 	}
@@ -169,6 +223,16 @@ static unsigned absolute_level(unsigned level) {
 	return (level * 127 + 10) / 20;
 }
 
+/* The audio bus delivers a headset change asynchronously. Do not echo a
+ * stale frame's old level back to the headset before the player catches up. */
+static bool sink_level(struct stream *s, unsigned level) {
+	if (player_level(s->volume) == level) {
+		s->remote_pending = false;
+		return true;
+	}
+	return s->remote_pending && (int32_t)(s->remote_until - volume_ms()) > 0;
+}
+
 /* Once the sink has taken over volume, keep it synchronized on PCM
  * tracks too. Apply digital attenuation until the exact level is known. */
 uint16_t bt_audio_gain(unsigned level, uint16_t digital) {
@@ -176,7 +240,7 @@ uint16_t bt_audio_gain(unsigned level, uint16_t digital) {
 	struct stream *s = stream;
 	if (s && s->playing && s->volume_state == VOL_READY && level <= 20) {
 		unsigned target = absolute_level(level);
-		if (s->volume == target) {
+		if (sink_level(s, level)) {
 			digital = level ? 32768 : 0;
 		} else {
 			s->volume = target;
@@ -200,7 +264,7 @@ int bt_audio_write_aac(const uint8_t *data, size_t bytes, unsigned level) {
 			return -ENOTSUP;
 		}
 		if (s->volume_state == VOL_UNKNOWN ||
-		        (s->volume_state == VOL_READY && s->volume != target)) {
+		        (s->volume_state == VOL_READY && !sink_level(s, level))) {
 			s->volume = target;
 			s->volume_state = VOL_SEND;
 		}
@@ -293,6 +357,7 @@ fail:
 static void set_playing(bool playing) {
 	pthread_mutex_lock(&mu);
 	stream->playing = playing;
+	stream->remote_pending = false;
 	stream->pending_bytes = 0;
 	stream->volume_state = VOL_UNKNOWN;
 	stream->head = stream->tail = stream->offset = stream->length = 0;

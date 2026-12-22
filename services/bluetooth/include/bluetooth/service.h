@@ -100,7 +100,12 @@ int bluetooth_send(const char *address, const char *path);
 int bluetooth_transfer(unsigned id, bool cancel);
 
 struct bluetooth_details {
-	unsigned session, mode, seconds, rate;
+	unsigned session, mode;
+	union {
+		unsigned seconds;       /* Listening countdown */
+		unsigned get_percent;   /* Connected file server, 0 when idle */
+	};
+	unsigned rate;
 	bool aac;
 	char name[64], peer_ip[16], gateway[16];
 };

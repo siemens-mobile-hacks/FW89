@@ -772,6 +772,24 @@ static void test_pcm_idle(void) {
 	CHECK(!fake.routed && !fake.playing);
 }
 
+/* Other pipes can keep answering while audio configuration stalls. */
+static void test_config_timeout_with_traffic(void) {
+	unsigned resets = fake.resets;
+	for (unsigned i = 0; i < 3; i++) {
+		fake.answers = false;
+		CHECK_INT(dsp_command(DSP_PIPE_CONFIG, 33, read_word, 3), -ETIMEDOUT);
+		fake.answers = true;
+		if (i < 2) {
+			CHECK(!info().hung);
+			CHECK_INT(dsp_command(DSP_PIPE_RESERVED, 33, read_word, 3), 0);
+		}
+	}
+	CHECK(info().hung);
+	CHECK_INT(dsp_command(DSP_PIPE_CONFIG, 33, read_word, 3), 0);
+	CHECK_INT(fake.resets, resets + 1);
+	CHECK(!info().hung);
+}
+
 static void test_hang(void) {
 	fake.accept_any = true;
 	CHECK_INT(dsp_init(), 0);
@@ -784,6 +802,7 @@ static void test_hang(void) {
 	test_hang_irq();
 	test_hang_latches();
 	test_synth_restart_loop();
+	test_config_timeout_with_traffic();
 	test_pcm_idle();
 	test_hang_dead();
 }

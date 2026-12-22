@@ -100,12 +100,12 @@ int hal_pmic_usb(bool attach) {
 		return -EINVAL;
 	hal_mutex_lock(&lock);
 	int ret = 0;
-	if (usb_active != attach) {
+	if (attach || usb_active) {
 		uint8_t supply;
 		ret = hal_i2c_read_reg(PMIC, D1094XX_SUPPLY_ENABLE_2, &supply, 1);
 		if (ret == 0) {
 			const uint8_t bit = D1094XX_SUPPLY_ENABLE_2_USBHS1_EN;
-			if (attach)
+			if (attach && !usb_active)
 				saved_usb = supply & bit;
 			supply = (supply & ~bit) | (attach ? bit : saved_usb);
 			ret = hal_i2c_write_reg(PMIC, D1094XX_SUPPLY_ENABLE_2, supply);

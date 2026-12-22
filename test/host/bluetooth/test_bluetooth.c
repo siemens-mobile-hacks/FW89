@@ -33,6 +33,7 @@ static atomic_bool refuse_name;
 static atomic_bool rx_fault;
 static atomic_int denied, rounds;
 static atomic_bool disconnect_on_name;
+static atomic_int remote_reason;
 static atomic_bool incoming_during_probe;
 static uint8_t buf[4096];
 static atomic_int online;
@@ -263,6 +264,12 @@ int platform_bt_write(const uint8_t *data, size_t size) {
 	case 0x0405: {
 		uint8_t complete[] = {0,1,0,10,20,30,40,50,60,1,0};
 		if (mode == MISSED_PAGE) {
+			struct bluetooth_status status;
+			struct bluetooth_details details;
+			bluetooth_status(&status);
+			bluetooth_details(&details);
+			assert(status.link == BT_DISCONNECTED && !status.peer[0] && !status.count);
+			assert(!details.session && !details.name[0]);
 			complete[0] = 0x0b;
 			mode = 0;
 		}
@@ -410,7 +417,10 @@ int platform_bt_read(uint8_t *out, size_t size) {
 		return -EIO;
 	if (at == end) {
 		at = end = 0;
-		if (atomic_exchange(&incoming, 0)) {
+		int reason = atomic_exchange(&remote_reason, 0);
+		if (reason) {
+			event(5, (uint8_t[]){0,1,0,reason}, 4);
+		} else if (atomic_exchange(&incoming, 0)) {
 			event(4, (uint8_t[]){10,20,30,40,50,60,0,0,0,1}, 10);
 		} else if (online && mode == 5) {
 			mode = 0;
@@ -491,7 +501,7 @@ static void test_headphone_codecs(void) {
 
 static void *mismatched_volume(void *unused) {
 	(void)unused;
-	uint8_t cmd[14], out[11];
+	uint8_t cmd[18], out[11];
 	for (unsigned i = 0; i < 200; i++) {
 		if (!avrcp_poll_volume(cmd)) {
 			nanosleep(&(struct timespec){.tv_nsec = 1000000}, NULL);
@@ -501,14 +511,55 @@ static void *mismatched_volume(void *unused) {
 		cmd[0] |= 2;
 		cmd[3] = 9;
 		cmd[0] ^= 16;
-		assert(!avrcp_command(cmd, sizeof(cmd), out));
+		assert(!avrcp_command(cmd, 14, out));
 		cmd[0] ^= 16;
 		cmd[13]++;
-		assert(!avrcp_command(cmd, sizeof(cmd), out));
+		assert(!avrcp_command(cmd, 14, out));
 		return NULL;
 	}
 	assert(0);
 	return NULL;
+}
+
+static unsigned remote_level;
+
+static int set_remote_level(unsigned level) {
+	remote_level = level;
+	return 0;
+}
+
+static void test_notification(void) {
+	uint8_t cmd[18], out[11];
+	uint8_t report[] = {0,0x11,0x0e,15,0x48,0,0,0x19,0x58,0x31,0,0,2,13,53};
+	bt_volume_handler(set_remote_level);
+	assert(avrcp_poll_volume(cmd) == 18 && cmd[9] == 0x31 && cmd[13] == 13);
+	report[0] = cmd[0] | 2;
+	assert(!avrcp_command(report, sizeof(report), out));
+	assert(!remote_level && !avrcp_poll_volume(cmd));
+	report[3] = 13;
+	report[0] ^= 16;
+	assert(!avrcp_command(report, sizeof(report), out));
+	assert(!remote_level);
+	report[0] ^= 16;
+	assert(!avrcp_command(report, sizeof(report), out));
+	assert(remote_level == 8 && avrcp_poll_volume(cmd) == 18);
+	assert(bt_audio_gain(12, 1234) == 32768 && !avrcp_poll_volume(cmd));
+	assert(bt_audio_gain(8, 1234) == 32768 && !avrcp_poll_volume(cmd));
+	report[14] = 127;
+	assert(!avrcp_command(report, sizeof(report), out));
+	assert(remote_level == 8);
+	report[0] = cmd[0] | 2;
+	report[3] = 10;
+	assert(!avrcp_command(report, sizeof(report), out));
+	assert(!avrcp_poll_volume(cmd));
+	assert(bt_audio_gain(9, 1234) == 1234);
+	assert(avrcp_poll_volume(cmd) == 14 && cmd[9] == 0x50 && cmd[13] == 57);
+	cmd[0] |= 2;
+	cmd[3] = 9;
+	assert(!avrcp_command(cmd, 14, out));
+	assert(bt_audio_gain(9, 1234) == 32768);
+	bt_volume_handler(NULL);
+	avrcp_closed();
 }
 
 static void test_passthrough(void) {
@@ -538,6 +589,7 @@ static void test_passthrough(void) {
 	assert(avdtp_command(cfg, sizeof(cfg), out, false) == 2);
 	assert(avdtp_command((uint8_t[]){0,6,8}, 3, out, false) == 2);
 	assert(avdtp_command((uint8_t[]){0,7,8}, 3, out, true) == 2);
+	test_notification();
 	assert(bt_aac_limit() == 327680);
 	assert(bt_audio_write_aac((uint8_t[1024]){0}, 1024, 12) == -ENOTSUP);
 	assert(!avdtp_packet(out, sizeof(out)));
@@ -805,11 +857,11 @@ int main(void) {
 		mode = i;
 		assert(!fw89_bluetooth_enable(true));
 		wait_for(FW89_BT_READY);
-		assert(switches == 1);
+		assert(switches == 2);
 		assert(!fw89_bluetooth_enable(false));
 		wait_for(FW89_BT_OFF);
 	}
-	assert(closed == 4);
+	assert(closed == 6);
 	closed = 0;
 	mode = 2;
 	assert(!fw89_bluetooth_enable(true));
@@ -857,6 +909,17 @@ int main(void) {
 	bluetooth_restore();
 	assert(!strcmp(wait_link(FW89_BT_CONNECTED).peer, peer));
 	assert(!access("test-pan.bin", F_OK) && access("test-pan.bin.tmp", F_OK));
+	/* A supervision timeout still recovers after the usual short delay. */
+	remote_reason = 0x08;
+	wait_link(FW89_BT_DISCONNECTED);
+	elapsed += 4;
+	wait_link(FW89_BT_CONNECTED);
+	/* A remote hangup suppresses background paging for this power cycle. */
+	remote_reason = 0x13;
+	wait_link(FW89_BT_DISCONNECTED);
+	elapsed += 600;
+	nanosleep(&(struct timespec){.tv_nsec = 200000000}, NULL);
+	assert(wait_for(FW89_BT_READY).link == FW89_BT_DISCONNECTED);
 	bluetooth_shutdown();
 	mode = MISSED_PAGE;
 	bluetooth_restore();
@@ -864,8 +927,15 @@ int main(void) {
 	for (int i = 0; i < 100 && mode == MISSED_PAGE; i++)
 		nanosleep(&(struct timespec){.tv_nsec = 10000000}, NULL);
 	assert(mode == 0);
-	wait_link(FW89_BT_DISCONNECTED);
-	elapsed += 21;
+	assert(!wait_link(FW89_BT_DISCONNECTED).count);
+	/* The public status stays idle even before the worker records a miss.
+	 * Advance through the backoff without assuming teardown already ran. */
+	for (unsigned tick = 0; tick < 45; tick++) {
+		if (wait_for(FW89_BT_READY).link == FW89_BT_CONNECTED)
+			break;
+		elapsed++;
+		nanosleep(&(struct timespec){.tv_nsec = 10000000}, NULL);
+	}
 	wait_link(FW89_BT_CONNECTED);
 	unsigned last, used, reported;
 	char name[64];
@@ -911,6 +981,9 @@ int main(void) {
 	assert(!fw89_bluetooth_bond(peer, true));
 	assert(fw89_bluetooth_bond(peer, false) == 0);
 	assert(fw89_bluetooth_preferences(peer, -1, NULL, NULL, NULL, NULL, 0) == -ENOENT);
+	assert(fw89_bluetooth_connect(peer, "") == -ENOENT);
+	assert(!fw89_bluetooth_discover());
+	assert(wait_for(FW89_BT_READY).count == 1);
 	assert(fw89_bluetooth_connect(peer, "") == -EINVAL);
 	FILE *file = fopen("test-pan.bin.keys", "wb");
 	assert(file);
@@ -943,7 +1016,7 @@ int main(void) {
 	nanosleep(&(struct timespec){.tv_nsec = 100000000}, NULL);
 	assert(!fw89_bluetooth_enable(false));
 	assert(!wait_for(FW89_BT_OFF).address[0]);
-	assert(closed == 7);
+	assert(closed == 8);
 	bluetooth_restore();
 	assert(wait_for(FW89_BT_OFF).state == FW89_BT_OFF);
 	mode = 0;
@@ -1161,9 +1234,12 @@ int main(void) {
 	assert(fw89_bluetooth_speed(1625000) == -EBUSY);
 	assert(!fw89_bluetooth_disconnect());
 	wait_link(FW89_BT_DISCONNECTED);
-	assert(fw89_bluetooth_speed(0) == 921600);
+	assert(fw89_bluetooth_speed(0) == 1625000);
 	assert(fw89_bluetooth_speed(4000000) == -ERANGE);
 	assert(!fw89_bluetooth_speed(3250000));
+	wait_for(FW89_BT_READY);
+	assert(fw89_bluetooth_speed(0) == 1625000);
+	assert(!fw89_bluetooth_speed(921600));
 	wait_for(FW89_BT_READY);
 	assert(fw89_bluetooth_speed(0) == 921600);
 	assert(!fw89_bluetooth_speed(1625000));
@@ -1189,7 +1265,7 @@ int main(void) {
 	assert(!fw89_bluetooth_speed(0));
 	bluetooth_restore();
 	wait_for(FW89_BT_READY);
-	assert(fw89_bluetooth_speed(0) == 921600);
+	assert(fw89_bluetooth_speed(0) == 1625000);
 	assert(!fw89_bluetooth_enable(false));
 	wait_for(FW89_BT_OFF);
 	unlink("test-pan.bin.enabled");

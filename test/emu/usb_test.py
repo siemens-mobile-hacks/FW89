@@ -128,14 +128,34 @@ def write_file(host, lun, name, eject=True):
 
 def run(a, flash, card):
     phone = Phone(a, flash)
+    ports = os.openpty() if a.serial_usb else ()
     try:
         emu.start(a.name, 'siemens-' + a.board, flash, serial=True, sdcard=card,
-                  accessory='data-cable', usb_ip='127.0.0.1:0')
-        log = (emu.rundir(a.name) / 'emu.log').read_text(errors='replace')
-        port = int(re.search(r'USB/IP listening on 127\.0\.0\.1:(\d+)', log)[1])
+                  accessory='data-cable', usb_ip=None if a.no_host or ports else '127.0.0.1:0',
+                  usb_serial=os.ttyname(ports[1]) if ports else None)
         phone.wait(0, 'fw89_main: ui 0')
         connector = 'qom-set /machine/peripheral/IO_CONNECTOR accessory '
         emu.monitor(a.name, connector + 'usb-cable')
+        if ports:
+            # The virtual serial host configures the device before looking
+            # for a modem interface. Storage itself is tested over USB/IP.
+            pos = phone.wait(0, r'usb: data [1-9][0-9]* sectors', 30).end()
+            assert re.search(r'usb: configured .*setup=(?!ffff)[0-9a-f]{4}', phone.serial()[:pos])
+            emu.monitor(a.name, connector + 'data-cable')
+            phone.wait(pos, 'usb: detached')
+            print('usb: serial host configured the storage device and detached')
+            return
+        if a.no_host:
+            pos = phone.wait(0, 'usb: retry attach', 30).end()
+            phone.wait(pos, 'usb: waiting', 30)
+            emu.monitor(a.name, connector + 'data-cable')
+            phone.wait(pos, 'usb: detached')
+            assert phone.serial().count('usb: retry attach') == 1
+            assert ' sectors ' not in phone.serial()[pos:]
+            print('usb: idle cable retried once and detached')
+            return
+        log = (emu.rundir(a.name) / 'emu.log').read_text(errors='replace')
+        port = int(re.search(r'USB/IP listening on 127\.0\.0\.1:(\d+)', log)[1])
         host = Host(port)
         try:
             internal = int(card is not None)
@@ -166,6 +186,8 @@ def run(a, flash, card):
         print('usb: reconnect and unplug without eject passed')
     finally:
         emu.stop(a.name, quiet=True)
+        for fd in ports:
+            os.close(fd)
 
 
 def main():
@@ -173,6 +195,9 @@ def main():
     parser.add_argument('--board', required=True)
     parser.add_argument('--name', required=True)
     parser.add_argument('--no-build', action='store_true')
+    host = parser.add_mutually_exclusive_group()
+    host.add_argument('--serial-usb', action='store_true', help='check configuration with --serial USB=<pty>')
+    host.add_argument('--no-host', action='store_true', help='exercise attachment without USB/IP')
     a = parser.parse_args()
     if not a.no_build:
         subprocess.run(FW89 + ['build', '--board', a.board, '--debug'], check=True)

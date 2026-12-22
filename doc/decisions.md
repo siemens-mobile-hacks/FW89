@@ -5977,6 +5977,10 @@ bond after encryption and closes the link. A new connection can use the same
 key for a different service. A radio restart restores the owner's last on/off choice.
 Store the selected mode independently of the successful profile history,
 advertised services, device type, name and outgoing auto-connect preference.
+When a peer ends an established connection, suspend outgoing automatic
+attempts for that bond until the next Bluetooth start. Keep this pause in
+RAM so it survives a scan while leaving the saved preference intact. A radio
+timeout remains eligible for retry.
 On 2026-12-21 the owner chose automatic acceptance of the selected incoming
 mode for each authenticated peer. Use the saved file access level. A bond
 alone has no selected mode. Explicit Disconnect suspends outgoing retries.
@@ -6083,6 +6087,11 @@ while apps are updated.
 - **The task switcher's key** does nothing while the update's progress is on the screen.
 
 ## D-next. USB mass storage on SGOLD2 (proposed)
+
+Before the first configuration, allow one fresh attachment after three
+seconds without control traffic at address zero. A charge-only connection
+must not cause repeated retries. Leave configured sessions alone through
+host resets until physical detach.
 
 *2026-12-20. The owner asks for automatic detection, every disk visible,
 exclusive write access in normal use and a specific reason for any read-only disk.*
