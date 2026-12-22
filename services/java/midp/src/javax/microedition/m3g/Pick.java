@@ -44,7 +44,8 @@ final class Pick {
 	}
 
 	private static void visit(Node n, float[] parent, int scope, float[] org, float[] dir, Hit hit) {
-		if (!n.picking || (n.scope & scope) == 0)
+		/* A Group's own scope says nothing about its children (as when rendering). */
+		if (!n.picking || !(n instanceof Group) && (n.scope & scope) == 0)
 			return;
 		float[] m = new float[16];
 		n.composite(m);

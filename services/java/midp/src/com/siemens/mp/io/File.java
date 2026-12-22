@@ -104,17 +104,33 @@ public class File {
 		return 1;
 	}
 
+	/* What a failed copy wrote is removed. */
 	public static int copy(String source, String dest) throws IOException {
-		int in = check(Native.open(buildPath(source), Native.READ));
+		String from = buildPath(source), to = buildPath(dest);
+		int in = check(Native.open(from, Native.READ));
 		try {
-			int out = check(Native.open(buildPath(dest), Native.WRITE));
+			/* Opening it for writing would empty the source; the file systems fold case. */
+			if (from.equalsIgnoreCase(to))
+				return 1;
+			int out = check(Native.open(to, Native.WRITE));
+			boolean done = false;
 			try {
 				byte[] b = new byte[1024];
 				int n;
-				while ((n = Native.read(in, b, 0, b.length)) > 0)
-					check(Native.write(out, b, 0, n));
+				while ((n = check(Native.read(in, b, 0, b.length))) > 0) {
+					for (int off = 0, k; off < n; off += k) {
+						k = check(Native.write(out, b, off, n - off));
+						if (k == 0)
+							throw new IOException("short write");
+					}
+				}
+				done = true;
 			} finally {
-				Native.close(out);
+				int r = Native.close(out);
+				if (!done || r < 0)
+					Native.remove(to);
+				if (done)
+					check(r);
 			}
 		} finally {
 			Native.close(in);

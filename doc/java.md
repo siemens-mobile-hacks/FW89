@@ -335,7 +335,9 @@ goes through:
   converted to an SMF by `lib/midi`'s `midi_from_tones`). `setLoopCount`, `VolumeControl`
   (level and mute), `setMediaTime`, `getMediaTime` and `getDuration` work; listeners hear
   `STARTED`, `END_OF_MEDIA` (at the end of each loop, as MMAPI says) and `STOPPED`, on the event
-  loop's thread. Other types stay silent players.
+  loop's thread. Other types stay silent players: their `END_OF_MEDIA` comes after about a second
+  (after the sound's length for a MIDI sound that could not start), so that a game which repeats
+  its music from the listener does not keep the CPU busy.
 - The standard MMAPI `Manager.createPlayer(DataSource)` connects the source
   and takes its first `SourceStream`. An empty source type falls back to the
   stream's `ContentDescriptor`. The existing stream reader buffers MIDI or

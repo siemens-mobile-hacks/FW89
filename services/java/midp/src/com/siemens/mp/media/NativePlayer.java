@@ -6,18 +6,23 @@ import java.util.Vector;
 import com.siemens.mp.media.control.ToneControl;
 import com.siemens.mp.media.control.VolumeControl;
 
+import javax.microedition.lcdui.Display;
+
 import fw89.midp.MidiSound;
+import fw89.midp.SilentPlayer;
 
 /* The Siemens API's players (Manager.createPlayer). MIDI data and tone sequences play through the
-   DSP's synth (fw89.midp.MidiSound, doc/java.md "Sound"); other types are silent, and their
-   listeners hear of the start and the end at once. Games cast to this class, and its controls
+   DSP's synth (fw89.midp.MidiSound, doc/java.md "Sound"); other types are silent and end after
+   a while (SilentPlayer). Listeners are called on the event loop's thread. Games cast to this class, and its controls
    to MMAPI's too (Wappo 2: javax.microedition.media.control.VolumeControl). */
 public class NativePlayer implements Player, VolumeControl, ToneControl, TimeBase, MidiSound.Listener,
         javax.microedition.media.control.VolumeControl, javax.microedition.media.control.ToneControl {
 	static final NativePlayer CLOCK = new NativePlayer(null, null, MidiSound.SMF);
 	private final String type;
 	private final Vector listeners = new Vector();
+	private final Vector pending = new Vector(); /* of {event, media time} */
 	private final MidiSound sound;
+	private Runnable silentEnd; /* waits for the end of a start that plays nothing */
 	private int state = UNREALIZED, level = 100, loops = 1;
 	private boolean muted;
 	private long mediaMs;
@@ -31,9 +36,32 @@ public class NativePlayer implements Player, VolumeControl, ToneControl, TimeBas
 		return System.currentTimeMillis() * 1000;
 	}
 
+	/* Never inside the call that caused the event: a listener may start the player again. */
 	private void tell(String event, long ms) {
+		if (listeners.isEmpty())
+			return;
+		pending.addElement(new Object[] {event, new Long(ms * 1000)});
+		Runnable r = new Runnable() {
+			public void run() {
+				deliver();
+			}
+		};
+		if (Display.instance() != null)
+			Display.instance().callSerially(r);
+		else
+			r.run();
+	}
+
+	private void deliver() {
+		Object[] e;
+		synchronized (pending) {
+			if (pending.isEmpty())
+				return;
+			e = (Object[])pending.elementAt(0);
+			pending.removeElementAt(0);
+		}
 		for (int i = 0; i < listeners.size(); i++)
-			((PlayerListener)listeners.elementAt(i)).playerUpdate(this, event, new Long(ms * 1000));
+			((PlayerListener)listeners.elementAt(i)).playerUpdate(this, (String)e[0], e[1]);
 	}
 
 	public void realize() {
@@ -62,9 +90,17 @@ public class NativePlayer implements Player, VolumeControl, ToneControl, TimeBas
 			mediaMs = 0;
 		state = STARTED;
 		tell(PlayerListener.STARTED, mediaMs);
+		silentEnd = null;
 		if (!sound.start(loops, effectiveLevel(), mediaMs) && loops != -1) {
-			state = PREFETCHED;
-			tell(PlayerListener.END_OF_MEDIA, 0);
+			silentEnd = new Runnable() {
+				public void run() {
+					if (silentEnd != this || state != STARTED)
+						return;
+					state = PREFETCHED;
+					tell(PlayerListener.END_OF_MEDIA, 0);
+				}
+			};
+			SilentPlayer.after(silentEnd, d, loops);
 		}
 	}
 
@@ -148,11 +184,13 @@ public class NativePlayer implements Player, VolumeControl, ToneControl, TimeBas
 	public void setLoopCount(int count) {
 		if (count == 0)
 			throw new IllegalArgumentException();
+		if (state == STARTED)
+			throw new IllegalStateException();
 		loops = count;
 	}
 
 	public void addPlayerListener(PlayerListener l) {
-		if (l != null)
+		if (l != null && !listeners.contains(l))
 			listeners.addElement(l);
 	}
 

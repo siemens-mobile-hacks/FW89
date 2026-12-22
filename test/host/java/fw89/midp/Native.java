@@ -165,7 +165,7 @@ public final class Native {
 	   one of budget (-1: no limit). When it is spent, the power goes (powerCut: this call and
 	   every later one throws) or the flash is full (a write keeps what fitted and fails). */
 	public static int budget = -1;
-	public static boolean powerCut, closeFails, renameFails;
+	public static boolean powerCut, closeFails, renameFails, readFails;
 
 	public static final class PowerCut extends Error {
 	}
@@ -206,6 +206,8 @@ public final class Native {
 	public static int read(int fd, byte[] b, int off, int len) {
 		if (b.length == 0)
 			return -22;
+		if (readFails)
+			return -5;
 		alive();
 		try {
 			RandomAccessFile f = file(fd);
@@ -336,13 +338,18 @@ public final class Native {
 	}
 
 	/* The host has no synth: MIDI fails as without audiod (-ENOENT). */
+	/* The length every sound has (-2: none plays); the track playing has always just ended. */
+	public static int midiMs = -2;
+	private static int midiTrack;
+
 	public static int midiPlay(byte[] data, int off, int len, int kind, int loops, int level,
 	        int startMs) {
-		return -2;
+		return midiMs < 0 ? -2 : ++midiTrack;
 	}
 
 	public static int midiStatus(int[] out) {
-		return -2;
+		out[0] = 0;
+		return midiMs < 0 ? -2 : midiTrack;
 	}
 
 	public static int midiStop(int track) {
@@ -354,7 +361,7 @@ public final class Native {
 	}
 
 	public static int midiDuration(byte[] data, int off, int len, int kind) {
-		return -2;
+		return midiMs;
 	}
 
 	/* The host has no jar scan: as the phone's for a jar that names nothing, unless the test

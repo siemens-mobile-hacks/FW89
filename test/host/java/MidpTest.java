@@ -79,6 +79,8 @@ public final class MidpTest {
 		failures += javax.microedition.rms.StoreTest.run(tmp);
 		failures += javax.microedition.lcdui.DisplayTest.run();
 		failures += javax.microedition.lcdui.FormTest.run();
+		failures += MediaTest.run();
+		failures += javax.microedition.m3g.SceneTest.run();
 		utf8();
 		manifest();
 		jar(args[1]);
@@ -1547,6 +1549,7 @@ public final class MidpTest {
 		sf.write(fd, new byte[] {1, 2, 3}, 0, 3);
 		check("siemens file", sf.length(fd) == 3 && com.siemens.mp.io.File.exists("0:/c.bin") == 1);
 		sf.close(fd);
+		siemensCopies();
 		check("siemens file inside", com.siemens.mp.io.File.checkFileName("x.dat") ==
 		        com.siemens.mp.io.File.INSIDE_STORAGE_PATH);
 
@@ -1558,6 +1561,40 @@ public final class MidpTest {
 		Image scaled = com.siemens.mp.lcdui.Image.clipAndScaleImage(img, 0, 0, 2, 2, 8, 8);
 		check("clip and scale", scaled.getWidth() == 8 && pixel(scaled, 1, 1) == 0xffffffff &&
 		        pixel(scaled, 7, 7) == 0xff00ff00);
+	}
+
+	private static boolean copies(String from, String to) {
+		try {
+			return com.siemens.mp.io.File.copy(from, to) == 1;
+		} catch (IOException e) {
+			return false;
+		}
+	}
+
+	private static void siemensCopies() throws Exception {
+		com.siemens.mp.io.File f = new com.siemens.mp.io.File();
+		int fd = f.open("0:/from.bin");
+		f.write(fd, new byte[3000], 0, 3000);
+		f.close(fd);
+		boolean onto = copies("0:/from.bin", "0:/FROM.bin".toLowerCase());
+		fd = f.open("0:/from.bin");
+		check("a copy onto itself keeps the file", onto && f.length(fd) == 3000, "" + f.length(fd));
+		f.close(fd);
+		check("a copy", copies("0:/from.bin", "0:/to.bin") && com.siemens.mp.io.File.exists("0:/to.bin") == 1);
+		com.siemens.mp.io.File.delete("0:/to.bin");
+		Native.readFails = true;
+		boolean read = copies("0:/from.bin", "0:/to.bin");
+		Native.readFails = false;
+		boolean left = com.siemens.mp.io.File.exists("0:/to.bin") == 1;
+		Native.budget = 1500;
+		boolean full = copies("0:/from.bin", "0:/to.bin");
+		Native.budget = -1;
+		left |= com.siemens.mp.io.File.exists("0:/to.bin") == 1;
+		Native.closeFails = true;
+		boolean closed = copies("0:/from.bin", "0:/to.bin");
+		Native.closeFails = false;
+		check("a failed copy says so and leaves nothing", !read && !full && !closed && !left, read + " " +
+		        full + " " + closed + " " + left);
 	}
 
 	private static void siemens() throws Exception {
