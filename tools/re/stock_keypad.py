@@ -258,19 +258,19 @@ def board_keys(board):
     boardgen, overlay, load_board, cpu_gpios = _boardgen()
     bsp = 'siemens-' + BSP_OF.get(board, board)
     try:
-        doc, _ = load_board(boardgen.DEFAULT_BSP_DATA, bsp)
+        doc, _ = load_board(boardgen.DEFAULT_HWDB, bsp)
     except Exception:
         return None
     inputs = doc.get('gpio', {}).get('inputs', {})
     straps = sum(inputs.get(f'HW_DET_MOB_TYPE{i + 1}', 0) << i for i in range(5))
     periph = doc['peripheral']
     if board == 'sk65':
-        ru, _ = load_board(boardgen.DEFAULT_BSP_DATA, 'siemens-sk65ru')
+        ru, _ = load_board(boardgen.DEFAULT_HWDB, 'siemens-sk65ru')
         layouts = [boardgen.sk65_keys(periph, False), boardgen.sk65_keys(ru['peripheral'], True)]
         return layouts, straps
     if board in boardgen.R65:
         return [boardgen.r65_board(board).keys], straps
-    pins = cpu_gpios(boardgen.DEFAULT_BSP_DATA, doc['board']['cpu']['type'])
+    pins = cpu_gpios(boardgen.DEFAULT_HWDB, doc['board']['cpu']['type'])
     _, _, keys = overlay._keypad(overlay._Checker(board), periph, pins.__getitem__)
     return [keys], straps
 

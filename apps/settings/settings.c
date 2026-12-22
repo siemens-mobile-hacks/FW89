@@ -889,9 +889,7 @@ static void list_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 #endif
 			break;
 		case R_BLUETOOTH: {
-			struct fw89_bluetooth_status status;
-			fw89_bluetooth_status(&status);
-			snprintf(b, n, "%s", bt_summary(&status));
+			bt_summary(b, n);
 			break;
 		}
 		case R_RESET:

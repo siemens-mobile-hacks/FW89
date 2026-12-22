@@ -79,6 +79,7 @@ int dsp_pipe_command(enum dsp_pipe pipe, uint16_t id, const uint16_t *params, si
         uint16_t *out, size_t n_out, hal_sem_t *done);
 
 /* The number of dsp_xram_claim() calls since boot; *claimed: one is held now. */
+bool dsp_sbc_resident(unsigned offset, int16_t *bands, unsigned *cookie);
 uint32_t dsp_xram_epoch(bool *claimed);
 
 /* Around each command of FW89's DSP code that uses the staging words, from writing them to
@@ -114,6 +115,7 @@ void dsp_synth_invalidate(bool reset);
 bool dsp_synth_direct_ready(enum dsp_synth c);
 /* The packet channel holds the staging words (dsp_staging_claim()). */
 bool dsp_staging_claimed(void);
+int dsp_synth_flac_append(unsigned from, unsigned count);
 int dsp_synth_direct_begin(unsigned channels, uint16_t gain);
 /* A command, so the DSP's idle loop runs the worker. */
 int dsp_synth_direct_poke(void);
@@ -122,6 +124,8 @@ int dsp_synth_direct_job(enum dsp_synth c, uint16_t *job, size_t words, unsigned
 /* FLAC's XRAM holds part of the FIFO: its jobs wait for the ARM meanwhile. */
 bool dsp_pcm_direct_active(void);
 void dsp_fir_reset(void);
+void dsp_filter_invalidate(void);
+int dsp_synth_eq(const int16_t *taps, unsigned bands);
 /* The IRQ handler tries another command, posting the completion semaphore
  * when the group ends. Submit with the codec lock, power and staging held.
  * All count commands share an ID and take width consecutive parameter words.

@@ -48,6 +48,8 @@ bool fw89_bluetooth_supported(void);
 void fw89_bluetooth_status(struct fw89_bluetooth_status *out);
 int fw89_bluetooth_enable(bool on);
 int fw89_bluetooth_discover(void);
+/* Repeat inquiry and retry missing names until stopped or connecting. */
+int fw89_bluetooth_search(void);
 int fw89_bluetooth_stop_search(void);
 /* Newest scan first. The original status keeps its eight-device ABI. */
 #define FW89_BT_DEVICES 32
@@ -114,5 +116,16 @@ int fw89_bluetooth_start(const char *address, unsigned mode, const char *path, u
  * -1 reads, 0 hides discovery, 1 enables it. Returns visibility or errno. */
 int fw89_bluetooth_local(char name[64], const char *set, int visible);
 /* Compatible codec mask in bits 0..1, preference in bits 2..3 (0 Auto,
- * 1 SBC, 2 AAC), Classic device category in bits 4..7. -1 reads. */
+ * 1 SBC, 2 AAC), Classic device category in bits 4..7. -1 reads.
+ * Set 3 for SBC economy or 4 for SBC high. Both report as 1 in the
+ * mask. -2 reads the exact selected choice (0..4) on a saved device. */
 int fw89_bluetooth_options(const char *address, int codec);
+
+/* -1 reads the selected mode. A mode from JOIN through HEADPHONES saves
+ * it without connecting. Returns the mode, PAIR_ONLY if unset, or -errno. */
+int fw89_bluetooth_mode(const char *address, int mode);
+
+/* Zero reads the active controller UART baud (0 while inactive).
+ * An idle radio accepts a session-only trial at 115200 or 921600..3250000.
+ * A successful request returns 0. Read back the rate after READY. */
+int fw89_bluetooth_speed(unsigned baud);

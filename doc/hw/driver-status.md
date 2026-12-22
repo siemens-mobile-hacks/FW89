@@ -113,5 +113,5 @@ the charger and Bluetooth functions are named there), `S68v52` (program `/S68v52
 analysed 2026-12-15 evening), `S75-w2182diag`. `tools/re/ghidra_rename.sh` names functions in a
 project and saves it. The stock traces were not kept: they
 are reproduced with the emulator's `--trace-io ... --trace-time` ([charging.md](charging.md),
-[bluetooth.md](bluetooth.md), [../emu-gaps/2026-12-15-s75-s68-no-brf6150.md](../emu-gaps/2026-12-15-s75-s68-no-brf6150.md)),
+[bluetooth.md](bluetooth.md)),
 and the facts they gave are in the tables above.

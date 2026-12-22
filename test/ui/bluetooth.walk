@@ -29,14 +29,8 @@ shot found
 cfg lang=ru
 shot found-ru
 key down
-key down
 key center
-expect settings/bt-device
-key down
-key down
-key down
-key center                   # Use tethering
-key center                   # Connect
+key soft_left                # Confirm pairing
 expect settings/bluetooth
 await bt-incoming
 shot pin-ru
@@ -44,15 +38,8 @@ type 0567                    # canceling clears a partial PIN
 key end
 expect settings/bluetooth
 wait 600
-key down
-key down
-key center
-expect settings/bt-device
-key down
-key down
-key down
-key center
-key center
+key center                   # Retained result
+key soft_left                # Confirm pairing
 shot connecting-ru
 await bt-incoming
 shot pin-ru
@@ -67,14 +54,8 @@ expect settings/bluetooth
 shot pairing-ru
 wait 1200
 shot rejected-ru
-key center
-expect settings/bt-device
 cfg lang=en
-key down
-key down
-key down
-key center
-key center
+key soft_left                # Retry
 await bt-incoming
 shot pin
 key soft_left                # generated PIN starts with 012345
@@ -85,6 +66,9 @@ expect settings/bluetooth
 wait 1200
 shot network
 wait 1200
+expect settings/bt-device+toast
+key center                   # Connect with the saved network mode
+wait 2400
 shot connected
 key down
 key down
@@ -120,9 +104,8 @@ shot disconnecting
 wait 1600
 shot disconnected
 cfg lang=ru
-key center
 key up
-key center                   # stop during inquiry
+key center                   # turn off
 shot stopping-ru
 wait 1600
 shot off-ru
@@ -130,6 +113,7 @@ key center
 wait 1600
 key down
 key center
+key soft_right               # leave Add device
 key soft_right               # close with a poll pending
 expect settings/settings
 wait 1600

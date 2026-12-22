@@ -2,8 +2,8 @@
 # SPDX-License-Identifier: MIT
 """Video recording (D140) on the emulated EL71: `fw89 camera-record` records the Camera's
 pipeline in both formats (MPEG-4 Part 2 + AAC-LC in fragmented MP4, Motion JPEG + IMA ADPCM in
-AVI) at 176x144 and 320x240 from the test pattern (the emulator has no camera:
-doc/emu-gaps/2026-12-19-camera-cif.md) with tools/emu/micfeed.py's 1 kHz tone as the microphone;
+AVI) at 176x144 and 320x240 from the test pattern (camera_record_cam_test.py
+records from the emulated camera) with tools/emu/micfeed.py's 1 kHz tone as the microphone;
 FW89's video player then plays the first recording of each format with its sound, and on the
 host FFmpeg decodes every file completely and finds the tone in their sound. Prints the frame
 rates and the recorder's CPU share in the emulator and estimated for the handset (the owner:

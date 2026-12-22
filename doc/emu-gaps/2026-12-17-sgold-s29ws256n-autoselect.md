@@ -6,6 +6,9 @@
   on past the autoselect (F0 back to read array) to two undefined CS6 accesses (90000AAA, 90000020)
   before it stops. Filed on /workspace/pmb887x-emu-bt, commit b843c39334, binary build/pmb887x-emu
 - Found by: the flash-chips analysis (doc/hw/flash-chips.md fact 10)
+- Rerun 2026-12-21 on emulator 631b8405c5 (qemu ea7781bb72, hwdb 30775c5): still stops
+  after the autoselect and the CS6 read at 90000020, but the emulator keeps running and the phone
+  answers nothing on its serial port
 - Status: open; not established that it is an emulator gap rather than the stock's behaviour
 
 ## What happens

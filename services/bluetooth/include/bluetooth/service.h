@@ -54,6 +54,8 @@ void bluetooth_status(struct bluetooth_status *out);
 int bluetooth_enable(bool on);
 int bluetooth_benchmark(unsigned baud);
 int bluetooth_discover(void);
+/* Repeat inquiry and retry missing names until stopped or connecting. */
+int bluetooth_search(void);
 int bluetooth_stop_search(void);
 #define BT_DEVICES 32
 unsigned bluetooth_devices(void *out, unsigned capacity);
@@ -119,3 +121,7 @@ int bluetooth_local(char name[64], const char *set, int visible);
 int bluetooth_options(const char *address, int codec);
 
 bool bluetooth_paired_event(char peer[18]);
+
+int bluetooth_mode(const char *address, int mode);
+
+int bluetooth_speed(unsigned baud);

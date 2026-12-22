@@ -33,7 +33,7 @@ struct rfcomm {
 	uint8_t input[MAX_PACKET], output[MAX_PACKET];
 	size_t received, sent, total;
 	uint32_t start;
-	unsigned packets, op;
+	unsigned packets, op, body_bytes;
 	struct {
 		uint8_t data[40];
 		size_t size;
@@ -264,14 +264,34 @@ static int dispatch(struct rfcomm *r) {
 	if (r->op != op || !r->packets) {
 		r->start = milliseconds();
 		r->packets = 0;
+		r->body_bytes = 0;
 		r->op = op;
 	}
 	r->packets++;
 	r->total = obex_server_request(&r->obex, r->input, len, r->output, sizeof(r->output));
+	if (r->input[0] == OBEX_OP_CONNECT || r->input[0] == OBEX_OP_SETPATH) {
+		unsigned depth = 0;
+		if (r->obex.root >= 0) {
+			depth = 1;
+			const char *p = r->obex.cwd + strlen(r->obex.cfg.roots[r->obex.root].path);
+			for (; *p; p++)
+				depth += *p == '/';
+		}
+		printf("bluetooth: OBEX %s status=%02x depth=%u\n",
+		       r->input[0] == OBEX_OP_CONNECT ? "CONNECT" : "SETPATH", r->output[0], depth);
+	}
+	if (op == 2 || op == 3) {
+		const uint8_t *packet = op == 2 ? r->input : r->output;
+		size_t at = 3, size = op == 2 ? len : r->total;
+		struct obex_hdr h;
+		while (obex_hdr_next(packet, size, &at, &h) > 0)
+			if (h.id == OBEX_HDR_BODY || h.id == OBEX_HDR_END_BODY)
+				r->body_bytes += h.len;
+	}
 	if (r->output[0] != 0x90) {
 		if (r->output[0] == 0xa0 && (op == 2 || op == 3) && r->packets > 1)
-			printf("bluetooth: OBEX %s requests=%u ms=%u\n", op == 2 ? "PUT" : "GET",
-			       r->packets, (unsigned)(milliseconds() - r->start));
+			printf("bluetooth: OBEX %s requests=%u ms=%u bytes=%u\n", op == 2 ? "PUT" : "GET",
+			       r->packets, (unsigned)(milliseconds() - r->start), r->body_bytes);
 		r->packets = 0;
 	}
 	r->sent = 0;

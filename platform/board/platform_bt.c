@@ -15,7 +15,11 @@ void platform_bt_close(void) {
 }
 
 int platform_bt_write(const uint8_t *data, size_t size) {
-	return hal_bt_write(data, size);
+	return hal_bt_write(data, size, true);
+}
+
+int platform_bt_write_polled(const uint8_t *data, size_t size) {
+	return hal_bt_write(data, size, false);
 }
 
 int platform_bt_read(uint8_t *data, size_t size) {

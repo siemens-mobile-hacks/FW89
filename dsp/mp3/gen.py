@@ -23,7 +23,7 @@ import tables  # noqa: E402
 
 HEADER = ROOT / "platform/dsp/dsp_mp3_code.h"
 SKIP = 77
-EXPORTED = ("HOOK", "WORKER", "worker_end", "SYNTH", "synth_end", "OVERLAY_END", "OV0", "STATE_END",
+EXPORTED = ("EQ_COUNT", "EQ_STATE", "EQ_COEFF", "EQ_CODE", "HOOK", "WORKER", "worker_end", "SYNTH", "synth_end", "OVERLAY_END", "OV0", "STATE_END",
 	"X0", "X_END", "Y", "SCRATCH_END", "P43", "CONTROL_END", "FROM", "PENDING", "DONE", "POS0",
 	"WR", "CUR", "JOB", "JOB_END", "FIFO_A", "FIFO_A_WORDS", "FIFO_B", "FIFO_END", "FIFO_WORDS", "REQ",
 	"TAKE", "ACK", "GAIN", "WIN", "YRAM_END", "MAGIC", "SILENCE", "APPEND")
@@ -41,7 +41,8 @@ def table_records(symbols):
 	rows, col_a, col_b = tables.window()
 	flat = lambda rows: [v & 0xFFFF for row in rows for v in row]  # noqa: E731
 	data = [
-		("P43", words32(tables.p43())),
+		("P43", words32(tables.p43()[:256])),
+		("P43_HIGH", words32(tables.p43()[256:])),
 		("DCT", flat(tables.dct())),
 		("COLS", [w & 0xFFFF for a, b in zip(col_a, col_b) for w in (64 * a, 64 * b - 2)]),
 		("WIN", flat(rows)),
@@ -58,6 +59,10 @@ def check_layout(symbols, tabs):
 	ends = {"P43": "DCT", "DCT": "COLS", "COLS": "FROM", "WIN": "IL", "IL": "IS", "IS": "LW",
 		"LW": "SW", "SW": "AL", "AL": "YRAM_END"}
 	for record in tabs:
+		if record.address == symbols["P43_HIGH"]:
+			if record.address < symbols["X_END"] or record.end > 0x3ACA:
+				raise dspasm.AsmError("high P43 outside reserved XRAM")
+			continue
 		name = next(k for k, v in symbols.items() if v == record.address and k in ends)
 		if record.end > symbols[ends[name]]:
 			raise dspasm.AsmError(f"table {name} overlaps {ends[name]}")
@@ -67,6 +72,9 @@ def generate():
 	core, symbols, _ = dspasm.assemble(ROOT / "dsp/mp3/core.asm")
 	synth, synth_symbols, _ = dspasm.assemble(ROOT / "dsp/mp3/synth.asm")
 	hook, _, _ = dspasm.assemble(ROOT / "dsp/mp3/hook.asm")
+	eq, _, _ = dspasm.assemble(ROOT / "dsp/mp3/eq.asm")
+	if len(eq) != 1 or eq[0].end > symbols["WORKER"]:
+		raise ValueError("EQ overlaps PCM worker")
 	symbols.update(synth_symbols)
 	if symbols["synth_end"] > symbols["OVERLAY_END"] or symbols["worker_end"] > 0x1FC0:
 		raise dspasm.AsmError("MP3 program outside its P-RAM")
@@ -77,6 +85,7 @@ def generate():
 		return dspstream.header(name, records).split("#endif\n", 1)[1]
 	text = dspstream.header("fw89_dsp_mp3_core", dspstream.coalesce(core), exported)
 	text += body("fw89_dsp_mp3_synth", dspstream.coalesce(synth))
+	text += body("fw89_dsp_mp3_eq", eq)
 	text += body("fw89_dsp_mp3_hook", hook)
 	text += body("fw89_dsp_mp3_tables", tabs)
 	return text, core + synth + tabs

@@ -18,7 +18,7 @@ FW89's DSP decoders off.
 [dec_aac.c](../services/audiod/decoder/src/dec_aac.c) does the framing, the MP4 edit lists
 (gapless trimming) and seeking, as for `helix-aac`.
 [aac_helix_dsp.c](../services/audiod/decoder/src/aac_helix_dsp.c) plugs into Helix's
-`AACSetDsp()` hooks and builds the jobs. With the EQ flat, the PCM stays on the DSP and plays
+`AACSetDsp()` hooks and builds the jobs. With a supported EQ, the PCM stays on the DSP and plays
 from there ([mp3-dsp.md](mp3-dsp.md) "Direct output"). Otherwise it comes back to the ARM.
 Video soundtracks take the readback path, never direct output, as for MP3 (owner, 2026-12-18).
 
@@ -38,7 +38,7 @@ The data follows the header.
   hook. Pulses are already in the quantized values. Each band becomes a 3-word segment: its first
   coefficient and window count, its length, and the gain sf − 100. Each value becomes one word,
   sign and magnitude.
-  - A magnitude above 255 is sent as a patch with its value, computed on the ARM
+  - A magnitude above 351 is sent as a patch with its value, computed on the ARM
     (`aac_synth_big()`, an integer cube root).
   - A band whose gain is below −76 gives zeros and is left out; its patches stay.
   - The DSP dequantizes as 2^(gain/4) × q^(4/3): a 256-entry q^(4/3) table in Q19, a Q14 fraction
@@ -105,13 +105,14 @@ packet channel starts, which the owner accepted (D108).
 
 | DSP words | Use |
 | --- | --- |
-| P:1A5E–1E5B | the job program, in the codec overlay shared with FLAC and MP3 (FIR's code from 1E86) |
-| P:1EB1–1FBE | MP3's worker, which runs AAC's jobs too |
+| P:1A5E–1E60 | the job program, in the codec overlay shared with FLAC and MP3 (FIR's code from 1E86) |
+| P:1EB1–1FBF | MP3's worker, which runs AAC's jobs too |
 | D:0A00–11FF | overlap, two channels of 1024 16-bit values |
 | D:1200–19FF | channel 0's coefficients, 1024 32-bit values |
 | D:1A00–2381 | sine and KBD short windows, q^(4/3), fractions, window templates, transform parameters |
 | D:3100–38FF | channel 1's coefficients |
 | D:3900–39FF | the carry of the short windows' overlap |
+| D:3A00–3ABF | magnitudes 256–351, shared with MP3 |
 | D:6300–66FF | the KBD long window |
 | D:6700–673F | job variables |
 | D:6820–7127 | the job, then its PCM (two channels of 1024, interleaved) |

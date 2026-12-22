@@ -20,6 +20,7 @@ enum {
 	ACL_SIZE = 339, CREDITS = 6, NO_HANDLE = 0xffff,
 	CREATE = 0x405, DISCONNECT = 0x406, CANCEL = 0x408, REJECT = 0x40a,
 	KEY_REPLY = 0x40b, KEY_NEG = 0x40c, PIN = 0x40d, PIN_NEG = 0x40e, AUTH = 0x411, ENCRYPT = 0x413,
+	REMOTE_NAME = 0x419,
 };
 enum phase { PAGE, AUTHENTICATE, SECURE, CHANNEL, CONFIG, NETWORK, ONLINE, AUTHORIZE };
 struct channel {
@@ -28,13 +29,16 @@ struct channel {
 	bool rx, tx;
 };
 struct link {
-	struct channel channels[3];
+	struct channel channels[4];
+	uint8_t remote_reply[4][11], remote_size[4];
+	unsigned remote_head, remote_tail;
 	struct avdtp_client client;
 	unsigned opening;
 	uint8_t control_reply[20], control_size;
 	uint8_t control_command[36], command_size;
 	unsigned attributes, push_channel;
-	bool pad_ready, wait_peer;
+	bool pad_ready, wait_peer, naming;
+	uint32_t name_deadline;
 	struct rfcomm *rf;
 	uint8_t sdp[MTU];
 	int reply;
@@ -122,6 +126,14 @@ static int transmit(struct link *l) {
 			len = l->reply;
 			memcpy(l->tx + 4, l->sdp, len);
 			l->reply = 0;
+		} else if (l->remote_tail != l->remote_head) {
+			unsigned slot = l->remote_tail++ % 4;
+			cid = l->channels[3].remote;
+			len = l->remote_size[slot];
+			memcpy(l->tx + 4, l->remote_reply[slot], len);
+		} else if (l->request->encrypted && l->channels[3].rx && l->channels[3].tx &&
+		           (len = avrcp_poll_volume(l->tx + 4)) > 0) {
+			cid = l->channels[3].remote;
 		} else if (l->control_size) {
 			cid = l->channels[1].remote;
 			len = l->control_size;
@@ -180,7 +192,9 @@ static int transmit(struct link *l) {
 	if (!l->credits && l->media_packet)
 		l->credit_warning = tick() + 500;
 	l->sent += n;
-	int rc = platform_bt_write(frame, n + 5);
+	/* Keep the synchronous FIFO loop for RFCOMM request/response traffic.
+	 * Streaming audio needs interrupt refills to leave CPU time for decoding. */
+	int rc = l->rf ? platform_bt_write_polled(frame, n + 5) : platform_bt_write(frame, n + 5);
 	if (!rc && l->media_packet && l->sent == l->total) {
 		l->media_packet = false;
 		/* No FIFO time slicing. With continuous credits even the RX wait
@@ -269,6 +283,8 @@ static int incoming(struct link *l, uint8_t code, uint8_t id, const uint8_t *p, 
 		bool pad = l->request->mode == BT_GAMEPAD;
 		bool audio = l->request->mode >= BT_AUDIO;
 		unsigned i = psm == 1 ? 0 : pad && psm == 0x13 ? 2 : 1;
+		if (audio && psm == 0x17) /* AVCTP control, independent of the two AVDTP channels */
+			i = 3;
 		if (audio && psm == 0x19 && avdtp_open())
 			i = 2;
 		struct channel *c = &l->channels[i];
@@ -277,7 +293,7 @@ static int incoming(struct link *l, uint8_t code, uint8_t id, const uint8_t *p, 
 			put(rsp + 4, 2);
 			return signal_send(l, 3, id, rsp, 8);
 		}
-		for (unsigned j = 0; j < 3; j++) {
+		for (unsigned j = 0; j < 4; j++) {
 			if (c->remote || l->channels[j].remote == get(p + 2)) {
 				put(rsp + 4, 4);
 				return signal_send(l, 3, id, rsp, 8);
@@ -285,7 +301,8 @@ static int incoming(struct link *l, uint8_t code, uint8_t id, const uint8_t *p, 
 		}
 		bool pending = i && l->request->incoming &&
 		               (l->phase == AUTHENTICATE || l->phase == SECURE);
-		if (i && !pending && l->phase != ONLINE) {
+		if (i && !pending && l->phase != ONLINE &&
+		    !(i == 3 && l->request->encrypted && l->phase == CHANNEL)) {
 			put(rsp + 4, 3);
 			return signal_send(l, 3, id, rsp, 8);
 		}
@@ -303,7 +320,7 @@ static int incoming(struct link *l, uint8_t code, uint8_t id, const uint8_t *p, 
 		put(rsp + 6, 1); /* Authentication pending */
 		return signal_send(l, 3, id, rsp, 8);
 	}
-	if (get(p) < sdp_cid(l) || get(p) >= sdp_cid(l) + 3)
+	if (get(p) < sdp_cid(l) || get(p) >= sdp_cid(l) + 4)
 		return -EPROTO;
 	unsigned i = get(p) - sdp_cid(l);
 	struct channel *c = &l->channels[i];
@@ -312,9 +329,16 @@ static int incoming(struct link *l, uint8_t code, uint8_t id, const uint8_t *p, 
 	if (code == 6) {
 		if (n != 4 || get(p + 2) != c->remote)
 			return -EPROTO;
+		if (i == 3) {
+			avrcp_closed();
+			l->remote_tail = l->remote_head;
+			*c = (struct channel){0};
+			return signal_send(l, 7, id, p, n);
+		}
 		if (l->request->mode == BT_PUSH && i == 2)
 			return -ECONNRESET;
 		if (i && (l->request->mode == BT_AUDIO || l->request->mode == BT_HEADPHONES)) {
+			printf("bluetooth: peer closed audio channel %u\n", i);
 			avdtp_reset();
 			l->opening = l->command_size = l->client.expected = 0;
 			bt_link_update(BT_CONFIGURING, NULL);
@@ -446,10 +470,21 @@ static int query_services(struct link *l, const uint8_t *token, unsigned size) {
 }
 
 static int channel_data(struct link *l, uint16_t cid, const uint8_t *p, size_t n) {
-	if (cid == sdp_cid(l) || (l->request->mode != BT_JOIN && cid > CID && cid < CID + 3)) {
+	if (cid == sdp_cid(l) || (l->request->mode != BT_JOIN && cid > CID && cid < CID + 4)) {
 		struct channel *c = &l->channels[cid - sdp_cid(l)];
 		if (!c->rx || !c->tx)
 			return -EPROTO;
+		if (cid == CID + 3) {
+			if (!l->request->encrypted || l->remote_head - l->remote_tail == 4)
+				return 0;
+			unsigned slot = l->remote_head % 4;
+			int len = avrcp_command(p, n, l->remote_reply[slot]);
+			if (len) {
+				l->remote_size[slot] = len;
+				l->remote_head++;
+			}
+			return 0;
+		}
 		if (l->request->mode == BT_PUSH && cid == CID + 2) {
 			if (!l->rf)
 				return -EPROTO;
@@ -650,6 +685,8 @@ static int event(struct link *l, uint8_t code, const uint8_t *p, size_t n) {
 		return -EACCES;
 	switch (code) {
 	case 3: /* Connection Complete */
+		if (n == 11 && p[0] == 0x04)
+			return -ETIMEDOUT;
 		if (n != 11 || p[0] || memcmp(p + 3, req->remote, 6) || p[9] != 1 ||
 		    (l->phase != PAGE && !(l->phase == AUTHORIZE && l->handle == NO_HANDLE)))
 			return -ECONNREFUSED;
@@ -658,7 +695,6 @@ static int event(struct link *l, uint8_t code, const uint8_t *p, size_t n) {
 			return 0;
 		l->phase = AUTHENTICATE;
 		l->deadline = tick() + 60000;
-		bt_link_update(BT_PAIRING, NULL);
 		if (req->unsolicited) {
 			l->phase = AUTHORIZE;
 			l->deadline = tick() + 45000;
@@ -680,10 +716,14 @@ static int event(struct link *l, uint8_t code, const uint8_t *p, size_t n) {
 		if (n != 10)
 			return -EPROTO;
 		memcpy(r, p, 6);
+		if (bt_defer_page(p))
+			return 0;
 		r[6] = 0x0f;
 		return send_cmd(REJECT, r, 7);
 	case 5:
 		if (n == 4 && get(p + 1) == l->handle) {
+			printf("bluetooth: disconnect status=%02x reason=%02x local=%u phase=%u credits=%u\n",
+			       p[0], p[3], (unsigned)l->closing, (unsigned)l->phase, (unsigned)l->credits);
 			l->handle = NO_HANDLE;
 			l->active = false;
 			return -ECONNRESET;
@@ -699,6 +739,13 @@ static int event(struct link *l, uint8_t code, const uint8_t *p, size_t n) {
 		if (l->phase != AUTHENTICATE)
 			break;
 		return encrypt_link(l);
+	case 7: /* Remote Name Request Complete */
+		if (l->naming && n >= 7 && !memcmp(p + 1, req->remote, 6)) {
+			l->naming = false;
+			if (!p[0])
+				bt_name_received(p + 7, n - 7);
+		}
+		break;
 	case 8: /* Encryption Change */
 		if (n != 4 || p[0] || !p[3] || get(p + 1) != l->handle)
 			return -EACCES;
@@ -707,11 +754,20 @@ static int event(struct link *l, uint8_t code, const uint8_t *p, size_t n) {
 		if (l->phase != SECURE && !(l->phase == AUTHENTICATE && l->deferred_auth &&
 		                           req->incoming && req->bonded))
 			break;
+		/* Incoming and early-selected peers can bypass inquiry name resolution.
+		 * Use the existing ACL and let profile setup continue in parallel. */
+		if (bt_name_missing()) {
+			memcpy(r, req->remote, 6);
+			r[6] = 1;
+			l->naming = !send_cmd(REMOTE_NAME, r, 10);
+			l->name_deadline = tick() + 1500;
+			memset(r, 0, sizeof(r));
+		}
+		req->encrypted = true;
 		if (req->incoming || req->mode == BT_PAIR_ONLY) {
 			l->phase = ONLINE;
-			req->encrypted = true;
 			bt_link_update(req->mode <= BT_WRITE ? BT_CONNECTED : BT_CONFIGURING, NULL);
-			for (unsigned i = 1; i < 3; i++) {
+			for (unsigned i = 1; i < 4; i++) {
 				uint8_t id = l->channels[i].pending_id;
 				if (id) {
 					int rc = accept_channel(l, i, id);
@@ -730,6 +786,10 @@ static int event(struct link *l, uint8_t code, const uint8_t *p, size_t n) {
 		put(r + 2, CID);
 		return signal_send(l, 2, 1, r, 4);
 	case 14:
+		if (n >= 4 && get(p + 1) == REMOTE_NAME) {
+			l->naming = false;
+			break;
+		}
 		if (n >= 4 && p[3] && get(p + 1) != REJECT)
 			return -EIO;
 		if (n == 10 && get(p + 1) == KEY_REPLY && l->phase == AUTHENTICATE &&
@@ -737,6 +797,11 @@ static int event(struct link *l, uint8_t code, const uint8_t *p, size_t n) {
 			return encrypt_link(l);
 		break;
 	case 15:
+		if (n >= 4 && get(p + 2) == REMOTE_NAME) {
+			if (p[0])
+				l->naming = false;
+			break;
+		}
 		if (n >= 4 && p[0] && get(p + 2) != REJECT)
 			return -EIO;
 		break;
@@ -772,7 +837,6 @@ static int event(struct link *l, uint8_t code, const uint8_t *p, size_t n) {
 		if (l->phase == PAGE) {
 			l->deferred_auth = code;
 			l->deadline = tick() + 60000;
-			bt_link_update(BT_PAIRING, NULL);
 			if (req->unsolicited) {
 				l->phase = AUTHORIZE;
 				l->deadline = tick() + 45000;
@@ -801,6 +865,10 @@ static int event(struct link *l, uint8_t code, const uint8_t *p, size_t n) {
 			erase_pin(r, sizeof(r));
 			return result;
 		}
+		/* Looking up a saved key is part of connecting. Only a PIN
+		 * request for a new bond starts a pairing exchange. */
+		if (!req->bonded)
+			bt_link_update(BT_PAIRING, NULL);
 		if (!req->bonded && !req->pin[0]) {
 			/* Ask only when the controller needs a PIN. Keep the pending
 			 * channel and the selected service while the user types. */
@@ -921,10 +989,23 @@ int bt_link_run(struct bt_request *req) {
 	while (!rc && !bt_link_cancelled()) {
 		int received = read_frame(l);
 		if (received < 0) {
+			/* The key exchange already succeeded. A desktop may close
+			 * this ACL before its optional name reply arrives. */
+			if (received == -ECONNRESET && req->mode == BT_PAIR_ONLY && req->encrypted)
+				break;
 			rc = received;
 			break;
 		}
-		if ((req->mode == BT_PAIR_ONLY && req->encrypted) || ((req->mode == BT_PROFILES || req->mode == BT_PUSH) && req->served))
+		if (req->mode == BT_PAIR_ONLY && req->encrypted &&
+		    (!l->naming || (int32_t)(tick() - l->name_deadline) >= 0)) {
+			if (!bt_begin_probe())
+				break;
+			l->phase = CHANNEL;
+			l->deadline = tick() + 5000;
+			rc = open_service(l, 1);
+			continue;
+		}
+		if ((req->mode == BT_PROFILES || req->mode == BT_PUSH) && req->served)
 			break;
 		if (l->phase != ONLINE && (int32_t)(tick() - l->deadline) >= 0) {
 			if (l->phase == AUTHENTICATE && l->wait_peer) {
@@ -932,7 +1013,7 @@ int bt_link_run(struct bt_request *req) {
 				rc = authorize(l);
 				continue;
 			}
-			rc = -ETIMEDOUT;
+			rc = l->phase == NETWORK ? -EADDRNOTAVAIL : -ETIMEDOUT;
 			break;
 		}
 		if (l->phase == AUTHORIZE && bt_prompt_take()) {

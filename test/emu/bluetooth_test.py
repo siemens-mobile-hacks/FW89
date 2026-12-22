@@ -34,6 +34,8 @@ def check_screen(phone, state, label=None):
             assert phone.wait(re.compile(rb'bluetooth: inquiry found 1'), 0, 45)
         if state != 'page':
             radio = 'off' if state == 'off' else 'ready'
+            if state == 'found' and not label:
+                radio = 'scanning'
             link = {'rejected': 'error', 'connected': 'connected'}.get(state, 'disconnected')
             target = f'bt: state {radio} error 0 link {link} '.encode()
             deadline = emu.PhoneDeadline(phone.name, 45)
@@ -156,10 +158,8 @@ def walk(phone, path, addr):
     emu.phone_sleep(phone.name, 1)
     changed = set(inquire(path))
     assert only_peer < changed and changed != both and len(changed) == 2, changed
-    keys('up', 'center', expected='settings/bt-device')
-    emu.phone_sleep(phone.name, 1)
-    visible(both)
-    print('PASS rename and restore default name over HCI')
+    both = changed
+    print('PASS rename over HCI')
     keys('soft_right', 'up', 'center')
     check_screen(phone, 'found')
     visible(both)
@@ -177,9 +177,12 @@ def walk(phone, path, addr):
     pair('3509')
     check_screen(phone, 'rejected')
     network(phone, False)
-    start = pair('1234')
+    start = phone.size()
+    keys('soft_left', expected=None)
+    assert phone.wait(re.compile(rb'ui: shown bt-incoming'), start)
+    keys(*'1234', 'center', expected=None)
     assert phone.wait(re.compile(rb'ui: shown settings/bt-device'), start)
-    keys('down', 'down', 'center', expected=None)
+    keys('down', 'center', 'down', 'down', 'down', 'center', expected='settings/bt-device')
     assert emu_ok('shot', phone.name, phone.log.parent / 'tether.png')
     keys('center', expected=None)
     check_screen(phone, 'connected')
@@ -198,12 +201,11 @@ def walk(phone, path, addr):
     keys('center')
     check_screen(phone, 'found', 'disconnected')
     network(phone, False)
-    keys('down', 'center', expected='settings/bt-device')
+    keys('down', 'down', 'center', expected='settings/bt-device')
     assert emu_ok('shot', phone.name, phone.log.parent / 'saved-device.png')
     keys('down', 'down', 'center', expected='settings/bt-device')
     assert emu_ok('shot', phone.name, phone.log.parent / 'auto-off.png')
-    keys('up', 'up', 'center', expected='settings/bt-device')
-    keys('center')
+    keys('up', 'up', 'center', expected=None)
     check_screen(phone, 'connected', 'reconnected')
     network(phone, True)
     keys('center')

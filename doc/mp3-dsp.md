@@ -17,8 +17,8 @@ its code. MPEG-2.5 stays on PacketVideo's `pvmp3`, because Helix needs a 12-bit 
 
 [dec_mp3.c](../services/audiod/decoder/src/dec_mp3.c) does the framing, gapless trimming and
 seeking as for the other backends. [mp3_helix_dsp.c](../services/audiod/decoder/src/mp3_helix_dsp.c)
-plugs into Helix's `MP3SetDsp()` hooks (codec-helix dcc932e) and builds the jobs. With the EQ
-flat, the PCM stays on the DSP and plays from there, as in cx75_helix_decoder: see
+plugs into Helix's `MP3SetDsp()` hooks (codec-helix dcc932e) and builds the jobs. With a supported
+EQ, the PCM stays on the DSP and plays from there, as in cx75_helix_decoder: see
 [Direct output](#direct-output). Otherwise it comes back to the ARM, so audiod's resampling, EQ
 and beeps work as for every other format.
 
@@ -51,7 +51,7 @@ channel, then the data.
 
 - **Quantized path.** Helix's `dequantize()` hook passes the Huffman values with their
   segments, each one a run with one gain (`DequantChannel()`'s steps). When every magnitude is at
-  most 255 and no segment could reach 2^28, the job carries 4-word segments (length, first output
+  most 351 and no segment could reach 2^28, the job carries 4-word segments (length, first output
   index with a stride-3 flag for short blocks, a Q14 fraction of the gain and a shift) and one word
   per value. The DSP dequantizes with a 256-entry |q|^(4/3) table in Q19 and applies mid/side.
 - **Coefficient path.** Otherwise, and for intensity stereo, Helix dequantizes on the ARM and
@@ -92,7 +92,7 @@ test.
 
 ## Direct output
 
-With the EQ flat and no beep pending, audiod plays a seekable MP3 at 16, 22.05, 24, 32, 44.1 or
+With a supported EQ and no beep pending, audiod plays a seekable MP3 at 16, 22.05, 24, 32, 44.1 or
 48 kHz without its PCM ever reaching the ARM. **The ARM does no resampling, EQ, volume scaling or
 block copies** (D108).
 
@@ -118,9 +118,9 @@ block copies** (D108).
   counted as an underrun or, while draining, as the tail. The decoder sends each granule with the
   frames to keep (`dec_set_direct()`). audiod's player queues the jobs beside its ring, counting
   frames without copying them, and its output thread hands them to the DSP in order.
-- **Leaving it.** A non-flat EQ, a beep (not the key click, which is the PMIC's), a busy DSP
+- **Leaving it.** An unsupported EQ, a beep (not the key click, which is the PMIC's), a busy DSP
   (below) or a DSP error moves the playing track to the ARM path: a seek to the current position
-  in the other mode. Tracks opened later go direct again if the EQ is flat; after an error,
+  in the other mode. Tracks opened later go direct again if the EQ is supported; after an error,
   only once a track is opened by hand. During the last seconds of a track, when the decoder is
   already on the next one, the switch waits for that track.
 - **Rates.** At 16 to 24 kHz the stock's own profiles run the I2S at 32 kHz and the DSP converts
@@ -156,10 +156,10 @@ block copies** (D108).
   mode writes into the job and the FIFO, so no choice of staging words lets direct output run
   through a PDCH. Moving those ranges needs about 5,200 words outside what the packet mode, a
   traffic channel and the stock's audio write, and fact 25's free XRAM doesn't hold that.
-- **Sharing.** FLAC's DSP decoder uses D:0A00–2A5F, so it refuses frames while direct output
-  runs, and dr_flac decodes them on the ARM. AAC's jobs ([aac-dsp.md](aac-dsp.md)) use the same
-  worker with their own program and tables; the driver ([synth.c](../platform/dsp/synth.c))
-  reloads MP3's and restarts the synthesis state when the codec changes.
+- **Sharing.** MP3, AAC and FLAC switch programs on demand. FLAC uses a smaller
+  input window for direct playback to preserve both FIFO segments. Its predictor
+  overlaps the upper dequantization table, so both synthesis codecs reload their
+  tables after FLAC. A concurrent FLAC readback still uses the ARM.
 - **Rejected commands.** About one transfer command in 30,000–48,000 came back with the ID
   still in word 0 and the flag already clear, in 3-minute plays (`last=32:0020` in `fw89
   dsp-info`): the DSP hadn't dispatched it yet, and our interrupt request still would. Why the
@@ -184,19 +184,22 @@ block copies** (D108).
 | DSP words | Use |
 | --- | --- |
 | P:00C4–00C6 | the hook: a branch to the worker, then `callr` over the idle loop's `nop` |
-| P:1EB1–1FBE | the worker and direct output's copy, resident until the DSP restarts |
-| P:1A5E–1D5C | the job program, in the codec overlay shared with FLAC and AAC's job program |
+| P:1EB1–1FBF | the worker and direct output's copy, resident until the DSP restarts |
+| P:1A5E–1D63 | the job program, in the codec overlay shared with FLAC and AAC's job program |
 | D:0A00–12FF | overlap, two channels of 576 32-bit values |
 | D:1300–22FF | filter rows, two channels of 32 × 32 32-bit values (a doubled ring) |
 | D:2300–23D4 | scratch and job variables |
 | D:3100–39FF | coefficients, two channels of 576 32-bit values |
+| D:3A00–3ABF | magnitudes 256–351, shared with AAC |
+| P:1E64–1EAF | mutually exclusive EQ, FIR and SBC programs |
+| D:6750–6781, D:F400–F43B | EQ history and coefficients |
 | D:6300–673F | |q|^(4/3), DCT and window column tables |
 | D:2400–2A3F, D:7140–737F | direct output's FIFO (one ring of 2,176 words) |
 | D:6740–674D | job words (FROM, COUNT, PENDING, done count), ring positions, FIFO and gain state |
 | D:6820–7127 | the job, then its PCM |
 | D:F580–F97F | window, IMDCT, alias and gain tables (YRAM) |
 | D:D380–D55F | 480 staging words (shared), as for FLAC |
-| D:D560–D563 | direct output's request, frame count, answer and gain (shared 0x560–0x563) |
+| D:D560–D564 | direct output's request, frame count, answer, gain and EQ pass count (shared 0x560–0x564) |
 
 The ranges are in [dsp-memory-map.md](hw/dsp-memory-map.md) facts 25–38. A traffic channel writes
 parts of D:0A00–2A5F and D:30E3–3AC9 (fact 26): the driver stands aside while one is claimed and
@@ -273,3 +276,16 @@ system's own work:
 
 At 22.05 kHz the ARM paths also resample to 44.1 kHz; direct output doesn't. The DSP was busy for
 1.96 s (44.1 kHz) and 0.99 s (22.05 kHz) of each 12.8 s with direct output.
+
+### Direct equalizer
+
+For local 320-frame stereo output the worker filters the PCM buffer after
+gain and padding. Each active band runs once per channel with Q13 taps,
+two input and two output samples and carried quantization residue. The
+driver checks stability and preserves DC gain during conversion from Q28.
+Changing presets restarts the output with clear histories. A flat preset
+skips all passes. The EQ overlay excludes FIR interpolation and Bluetooth
+SBC analysis. Bluetooth with EQ, unsupported coefficients and non-native
+output use the software pipeline. The filter is in dsp/mp3/eq.asm and is
+shared by MP3, AAC and FLAC. The host DSP test compares consecutive blocks
+against an integer model including saturation.

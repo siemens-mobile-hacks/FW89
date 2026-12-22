@@ -2,8 +2,8 @@
 """boardgen's tables for the EL71 and S75 against references that don't go through boardgen:
 
 - GPIOs: the bsp's generated lib/gen/board_siemens_<board>.h, resolved through pmb8876_regs.h;
-- keys, matrix lines, END and ADC (the bsp's header has none of them): the bsp TOMLs, read line
-  by line along the extends chain;
+- keys, matrix lines, END and ADC (the bsp's header has none of them): hwdb's board TOMLs, read
+  line by line along the extends chain;
 - flash maps: the tables in doc/architecture.md section 4.
 
 The values are read back from a host program compiled against the generated board.h and board.c,
@@ -25,6 +25,7 @@ import boardgen  # noqa: E402
 import overlay  # noqa: E402
 
 BSP = ROOT / 'third_party' / 'bsp' / 'lib'
+HWDB = ROOT / 'third_party' / 'hwdb'
 TMP = ROOT / 'build' / 'host-tests' / 'boardgen'
 BOARDS = {'el71': 'siemens-el71', 'e71': 'siemens-e71', 's75': 'siemens-s75', 's68': 'siemens-s68'}
 # D20 and the bsp boards: the app switcher key, and whether there is a slider. The hardware IDs
@@ -65,42 +66,49 @@ def bsp_lines(bsp_name):
         for mixin in re.findall(r'"([^"]+)"', m.group(1)) if m else []:
             files.append(path.parent / mixin)
         return files + [path]
-    files = chain(BSP / 'data' / 'board' / f'{bsp_name}.toml')
+    files = chain(HWDB / 'board' / f'{bsp_name}.toml')
     keys, lines, parts, end = {}, {}, {}, {}
     for f in files:
         section = ''
-        for line in f.read_text().splitlines():
-            line = line.split('#')[0].strip()
+        text = re.sub(r'#.*', '', f.read_text())
+        # A table over several lines on one line.
+        text = re.sub(r'\{[^{}]*\}', lambda m: ' '.join(m.group().split()), text)
+        for line in text.splitlines():
+            line = line.strip()
             if m := re.fullmatch(r'\[([^\]]+)\]', line):
                 section = m.group(1)
             elif section == 'peripheral.KEYPAD_MATRIX':
                 if m := re.fullmatch(r'keys\.(\w+)\s*=\s*\[(\d+),\s*(\d+)\]', line):
                     keys[m.group(1)] = (int(m.group(2)), int(m.group(3)))
-                elif m := re.fullmatch(r'(in|out)\s*=\s*\{(.*)\}', line):
-                    for name, pin in re.findall(r'(\w+)\s*=\s*"(\w+)"', m.group(2)):
+                elif m := re.fullmatch(r'pins\s*=\s*\{(.*)\}', line):
+                    for name, pin in re.findall(r'(\w+)\s*=\s*"(\w+)"', m.group(1)):
                         lines[name] = pin
             elif section == 'peripheral.PMIC':
-                if m := re.fullmatch(r'out\.ON_OFF_OUT\s*=\s*"(\w+)"', line):
+                if m := re.fullmatch(r'pins\.ON_OFF_OUT\s*=\s*"(\w+)"', line):
                     end['pin'] = m.group(1)
             elif section == 'peripheral.END_KEY':
-                if m := re.fullmatch(r'(key|level)\s*=\s*"?(\w+)"?', line):
-                    end[m.group(1)] = m.group(2)
+                if m := re.fullmatch(r'key\s*=\s*"(\w+)"', line):
+                    end['key'] = m.group(1)
+                elif m := re.fullmatch(r'props\s*=\s*\{ level = (true|false) \}', line):
+                    end['level'] = m.group(1) == 'true'
             elif section.startswith('peripheral.'):
                 part = parts.setdefault(section[11:], {})
                 if m := re.fullmatch(r'port\s*=\s*\{(.*)\}', line):
                     part['port'] = dict(re.findall(r'([\w-]+)\s*=\s*"([^"]+)"', m.group(1)))
-                elif m := re.fullmatch(r'(\w+)\s*=\s*"?([\w-]+)"?', line):
-                    part[m.group(1)] = m.group(2)
+                elif m := re.fullmatch(r'props\s*=\s*\{(.*)\}', line):
+                    part.update(re.findall(r'([\w-]+)\s*=\s*"?([\w-]+)"?', m.group(1)))
+                elif m := re.fullmatch(r'type\s*=\s*"([\w-]+)"', line):
+                    part['type'] = m.group(1)
     # The ADC channels: a voltage-divider from the battery or a resistor to ground on an input.
     analog = {}
     for part in parts.values():
         port = part.get('port', {})
-        if part.get('type') == 'voltage-divider' and port.get('out', '').startswith('ADC:M'):
-            source = parts[port['in'].split(':')[0]]
-            analog[int(port['out'][5:])] = {'type': 'resistor_divider', 'r1': part['top'],
+        if part.get('type') == 'voltage-divider' and port.get('OUT', '').startswith('ADC:M'):
+            source = parts[port['IN'].split(':')[0]]
+            analog[int(port['OUT'][5:])] = {'type': 'resistor_divider', 'r1': part['top'],
                                             'r2': part['bottom'], 'value': source['voltage']}
-        elif part.get('type') == 'resistor' and list(port) == ['a'] and port['a'].startswith('ADC:M'):
-            analog[int(port['a'][5:])] = {'type': 'resistor', 'value': part['value']}
+        elif part.get('type') == 'resistor' and list(port) == ['A'] and port['A'].startswith('ADC:M'):
+            analog[int(port['A'][5:])] = {'type': 'resistor', 'value': part['value']}
     return keys, lines, analog, end
 
 
@@ -249,8 +257,8 @@ class Golden(unittest.TestCase):
             names = {code: name for name, code in d['code'].items()}
             self.assertEqual({names[k]: (o, i) for k, o, i in d['keys']}, keys, board)
             self.assertEqual(len(d['keys']), len(keys), f'{board}: one entry per key')
-            kp_out = {int(k[3:]): pin(v) for k, v in lines.items() if k.startswith('out')}
-            kp_in = {int(k[2:]): pin(v) for k, v in lines.items() if k.startswith('in')}
+            kp_out = {int(k[3:]): pin(v) for k, v in lines.items() if k.startswith('OUT')}
+            kp_in = {int(k[2:]): pin(v) for k, v in lines.items() if k.startswith('IN')}
             self.assertEqual({i: p for i, p in enumerate(d['kp_out']) if p != 0xFF}, kp_out, board)
             self.assertEqual({i: p for i, p in enumerate(d['kp_in']) if p != 0xFF}, kp_in, board)
             self.assertEqual(d['end'], [d['code'][end['key']], pin(end['pin']), int(end['level'])])
@@ -291,7 +299,7 @@ class Golden(unittest.TestCase):
         # D84: the PMB8876, the bootcore, and CS0 always with a die.
         for board in BOARDS:
             d = self.dumps[board]
-            loaded = overlay.load(board, boardgen.DEFAULT_BOARDS, boardgen.DEFAULT_BSP_DATA)
+            loaded = overlay.load(board, boardgen.DEFAULT_BOARDS, boardgen.DEFAULT_HWDB)
             self.assertEqual(d['chip'], 0x1B00, board)
             self.assertEqual(d['bootcore'], [loaded.bootcore['name'], loaded.bootcore['version']])
             dies = [d['dies'][i:i + 3] for i in range(0, len(d['dies']), 3)]
@@ -333,7 +341,7 @@ class Golden(unittest.TestCase):
             self.assertEqual(d['block'], EXPECTED[board]['block'])
             regions = d['regions']
             kinds = {r.name: r.kind for r in overlay.load(board, boardgen.DEFAULT_BOARDS,
-                                                          boardgen.DEFAULT_BSP_DATA).regions}
+                                                          boardgen.DEFAULT_HWDB).regions}
             covered = 0
             for names, start, end in architecture_map(board):
                 inside = [r for r in regions if start <= r[3] and r[3] + r[4] <= end]

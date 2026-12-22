@@ -1652,12 +1652,7 @@ static void dispatch(const struct fw89_key *k) {
 		return;
 	if (k->role == FW89_ROLE_VOLUME_UP || k->role == FW89_ROLE_VOLUME_DOWN) {
 		if (k->type == FW89_KEY_PRESS || k->type == FW89_KEY_REPEAT) {
-			unsigned volume = fw89_audio_volume();
-			if (k->role == FW89_ROLE_VOLUME_UP && volume < FW89_VOLUME_MAX)
-				volume++;
-			else if (k->role == FW89_ROLE_VOLUME_DOWN && volume > 0)
-				volume--;
-			fw89_audio_set_volume(volume);
+			unsigned volume = sdk_audio_volume_step(k->role == FW89_ROLE_VOLUME_UP ? 1 : -1);
 			ui_hud_show(volume, FW89_VOLUME_MAX);
 		}
 		return;

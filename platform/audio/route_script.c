@@ -11,6 +11,7 @@
 #include <stdint.h>
 #include <string.h>
 
+#include "bluetooth_gain.h"
 #include "route_script.h"
 
 #define OP_NOCMD     0x00u
@@ -713,4 +714,27 @@ int rs_simulate(const struct rs_state *st, unsigned int entry, uint8_t sel[RS_SE
 	copy.ops = ops;
 	copy.ctx = ctx;
 	return rs_request(&copy, entry, sel, device);
+}
+
+/* Wireless output has no analog volume stage. Interpret DSetVol as a
+ * Q14 gain, never submit it to the speaker or the modem. */
+static int wireless_volume(void *ctx, unsigned pipe, uint16_t id, const uint16_t *w, size_t n) {
+	(void)pipe;
+	if (id != 40 || n != 4 || w[0] > 0x4000)
+		return -EBADMSG;
+	*(uint16_t *)ctx = w[0] * 2u;
+	return 0;
+}
+
+uint16_t audio_wireless_gain(unsigned level) {
+	static const struct rs_ops ops = {.dsp = wireless_volume};
+	static const uint8_t shadow[RS_PMIC_COUNT];
+	struct rs_state st;
+	uint8_t sel[RS_SELECTORS] = {0};
+	uint16_t gain = 0;
+	if (level > 20)
+		return 0;
+	sel[RS_SEL_VOLUME - 1] = level;
+	rs_init(&st, wireless_gain_script, sizeof(wireless_gain_script) / 2, &ops, &gain, shadow);
+	return rs_request(&st, RS_CHANGE, sel, RS_ASP_GIVEN) ? 0 : gain;
 }

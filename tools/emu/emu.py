@@ -35,6 +35,9 @@ D may also be a board file's path (FILE.toml).
 
 Every phone's battery is BATTERY_MV (--battery; 0 for the emulator's own, 3700 mV, which the S75
 reads as 10 %, "Battery low"): board.toml sets its BATTERY peripheral's voltage.
+
+PMB887X_MEMORY_TIMING=1 in the environment starts the emulator with its memory cost model
+(--memory-timing).
 """
 import argparse
 import codecs
@@ -62,10 +65,7 @@ ROOT = Path(__file__).resolve().parents[2]
 RUN = ROOT / 'build' / 'run'
 ESN_CACHE = ROOT / 'build' / 'cache' / 'esn'
 UPSTREAM = Path('/workspace/pmb887x-emu-latest/build')
-DEFAULT_EMU = (UPSTREAM / 'pmb887x-emu' if (UPSTREAM / 'pmb887x-emu').is_file() and
-               (UPSTREAM / 'qemu-install/bin/qemu-system-arm').is_file() else
-               Path('/workspace/pmb887x-emu/build-fresh/pmb887x-emu'))
-EMU = os.environ.get('PMB887X_EMU', str(DEFAULT_EMU))
+EMU = os.environ.get('PMB887X_EMU', str(UPSTREAM / 'pmb887x-emu'))
 AUDIO_RATE = 48000
 START_TIMEOUT = 300
 NAME_RE = re.compile(r'^[A-Za-z0-9._-]+$')
@@ -78,10 +78,10 @@ class EmuError(Exception):
 
 
 # Flash parts of the emulator's chip table (pmb887x-emu cfi-flash/parts.c) for D+VARIANT devices.
-SPANSION_S29WS256N = 'vid = 0x0001, pid = [0x227E, 0x2230, 0x2200]'
+SPANSION_S29WS256N = 'vid = 0x0001, pid = 0x227E, pid2 = 0x2230, pid3 = 0x2200'
 FLASH_VARIANTS = {
     'spansion': SPANSION_S29WS256N,
-    'spansion-dyb': SPANSION_S29WS256N + ', dyb_protected = true',
+    'spansion-dyb': SPANSION_S29WS256N + ', dyb-protected = true',
 }
 # The emulator's D1094 parts (its "revision" property) and the identification each presents, with
 # the stock's type for it (doc/hw/pmic.md fact 16). The boards' own is ed.
@@ -92,7 +92,7 @@ PMIC_VARIANT_RE = re.compile(r'pmic-([0-9a-f]{2})')
 # ID, another on CS2 (FLASH1); without it the board's own FLASH1 is left out. Only parts of the
 # emulator's chip table (parts.c) start (doc/hw/flash-chips.md).
 FLASH_SWAP_RE = re.compile(r'flash-([0-9a-f]{4})\.([0-9a-f]{4})(?:-([0-9a-f]{4})\.([0-9a-f]{4}))?')
-EMU_FLASH_PIDS = {(0x0001, 0x227E): '[0x227E, 0x2230, 0x2200]'}
+EMU_FLASH_PIDS = {(0x0001, 0x227E): '0x227E, pid2 = 0x2230, pid3 = 0x2200'}
 
 
 def flash_part(vid, pid):
@@ -101,8 +101,8 @@ def flash_part(vid, pid):
 
 
 def emulator_boards():
-    """The emulator's board files (beside its build: ../bsp/lib/data/board)."""
-    return Path(EMU).resolve().parent.parent / 'bsp' / 'lib' / 'data' / 'board'
+    """The emulator's board files (beside its build: ../hwdb/board)."""
+    return Path(EMU).resolve().parent.parent / 'hwdb' / 'board'
 
 
 def peripherals(path):
@@ -126,7 +126,7 @@ def flash_peripherals(path):
 
 
 def sd_slot(device):
-    """Whether the emulator's board for DEVICE has a card slot (its bsp has none on the S68, D69,
+    """Whether the emulator's board for DEVICE has a card slot (hwdb has none on the S68, D69,
     and QEMU then refuses a card); a board file it doesn't have is taken to have one."""
     path = emulator_boards() / f'{device.split("+", 1)[0]}.toml'
     return not path.exists() or 'SD_SLOT' in peripherals(path)
@@ -153,29 +153,30 @@ def board_file(device, d, battery=0):
     d.mkdir(parents=True, exist_ok=True)
     lines = ['[board]', f'extends = "{os.path.relpath(base_file, d)}"']
     if battery and 'BATTERY' in peripherals(base_file):
-        lines += ['', '[peripheral.BATTERY]', f'voltage = {int(battery)}']
+        lines += ['', '[peripheral.BATTERY]', f'props = {{ voltage = {int(battery)} }}']
     if pmic:
-        lines += ['', '[peripheral.PMIC]', f'revision = 0x{pmic.group(1).upper()}']
+        lines += ['', '[peripheral.PMIC]', f'props = {{ revision = 0x{pmic.group(1).upper()} }}']
     if ov9650:
         # The EL71's first sensor candidate (doc/hw/camera-stock.md), wired as the emulator's E71
         # board has it; its EL71 board has no sensor (doc/emu-gaps/2026-12-20-el71-no-camera-sensor.md).
-        lines += ['', '[peripheral.CAMERA]', 'type = "ov9650"', 'bus = "I2C"', 'addr = 0x30',
-                  'port = { VIDEO = "CIF:CAMERA" }', 'in = { DVDD = "CIF_PD" }',
-                  'clock = { XCLK = "CGU:CLKOUT2" }']
+        lines += ['', '[peripheral.CAMERA]', 'type = "ov9650"', 'props = { addr = 0x30 }',
+                  'pins.SCL = "I2C_2_CLK"', 'pins.SDA = "I2C_2_DAT"', 'pins.XCLK = "CAM_CLKOUT"',
+                  'pins.PCLK = "CAM_PCLK"', 'pins.HREF = "CAM_HSYNC"', 'pins.VSYNC = "CAM_VSYNC"',
+                  *(f'pins.D{i} = "CAM_DAT{i}"' for i in range(8)), 'pins.DVDD = "CIF_PD"']
     if intel_pair:
         # S68 stock v31/v52, doc/hw/board-s68.md. The default S68 has no FLASH1.
-        lines += ['', '[peripheral.FLASH0]', 'flash = { vid = 0x0089, pid = 0x880D }',
-                  '', '[peripheral.FLASH1]', 'type = "cfi-flash"', 'bus = "EBU"', 'ebu.cs = 2',
-                  'flash = { vid = 0x0089, pid = 0x881C }']
+        lines += ['', '[peripheral.FLASH0]', 'props = { vid = 0x0089, pid = 0x880D }',
+                  '', '[peripheral.FLASH1]', 'type = "cfi-flash"', 'pins = { CE = "EBU_CS2" }',
+                  'props = { vid = 0x0089, pid = 0x881C }']
     if swap:
-        lines += ['', '[peripheral.FLASH0]', f'flash = {{ {flash_part(*swap.group(1, 2))} }}']
+        lines += ['', '[peripheral.FLASH0]', f'props = {{ {flash_part(*swap.group(1, 2))} }}']
         if swap.group(3):
-            lines += ['', '[peripheral.FLASH1]', 'type = "cfi-flash"', 'bus = "EBU"', 'ebu.cs = 2',
-                      f'flash = {{ {flash_part(*swap.group(3, 4))} }}']
+            lines += ['', '[peripheral.FLASH1]', 'type = "cfi-flash"', 'pins = { CE = "EBU_CS2" }',
+                      f'props = {{ {flash_part(*swap.group(3, 4))} }}']
         elif 'FLASH1' in flash_peripherals(base_file):
             raise EmuError(f'{base} has a second flash: give both IDs')
     for name in flash_peripherals(base_file) if variant and not (pmic or intel_pair or ov9650 or swap) else ():
-        lines += ['', f'[peripheral.{name}]', f'flash = {{ {FLASH_VARIANTS[variant]} }}']
+        lines += ['', f'[peripheral.{name}]', f'props = {{ {FLASH_VARIANTS[variant]} }}']
     out = d / 'board.toml'
     out.write_text('\n'.join(lines) + '\n')
     return str(out)
@@ -600,6 +601,8 @@ def start(name, device, flash, serial=False, wav=False, sdcard=None, accessory=N
         args.append('--trace-time')
     if icount:
         args += ['--qemu-icount', icount]
+    if os.environ.get('PMB887X_MEMORY_TIMING') == '1':
+        args.append('--memory-timing')
     args += list(gsm) + list(sim)
     if sdcard and not sd_slot(device):
         print(f'emu.py: {device} has no card slot in the emulator, started without the card',

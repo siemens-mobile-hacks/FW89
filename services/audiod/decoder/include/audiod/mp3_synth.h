@@ -40,7 +40,7 @@ enum { MP3_SEG_LEN, MP3_SEG_OUT, MP3_SEG_FRAC, MP3_SEG_SHIFT, MP3_SEG_WORDS };
 #define MP3_JOB_MAX_WORDS (MP3_JOB_HEADER + 2 * 2 * MP3_SYNTH_SAMPLES)
 
 /* The magnitude limit of a quantized value the DSP dequantizes, and of a coefficient. */
-#define MP3_SYNTH_MAX_QUANT 255
+#define MP3_SYNTH_MAX_QUANT 351
 #define MP3_SYNTH_COEF_LIMIT (1 << 28)
 
 struct mp3_synth {

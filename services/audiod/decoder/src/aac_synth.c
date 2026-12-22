@@ -51,6 +51,12 @@ static int16_t q15(unsigned addr) {
 }
 
 static int32_t p43(unsigned q) {
+	if (q > AAC_VALUE_MAX)
+		return 0;
+	if (q >= 256) {
+		unsigned i = 2 * (q - 256);
+		return (int32_t)(aac_synth_high[i] | (uint32_t)aac_synth_high[i + 1] << 16);
+	}
 	unsigned at = AAC_DSP_P43 + 2 * q;
 	return (int32_t)(word(at) | (uint32_t)word(at + 1) << 16);
 }
@@ -132,7 +138,7 @@ static const uint16_t *load(int32_t *x, const uint16_t *job, int ch, const uint1
 		for (unsigned w = 0; w < windows; w++) {
 			for (unsigned i = 0; i < len; i++) {
 				uint16_t h = values[at++];
-				int64_t v = shift(mac(0, p43(h & 0xff), f), sh);
+				int64_t v = shift(mac(0, p43(h & 0x1ff), f), sh);
 				x[first + 128 * w + i] = wrap(h & AAC_VALUE_SIGN ? -v : v);
 			}
 		}

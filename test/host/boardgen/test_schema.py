@@ -44,7 +44,7 @@ class Base(unittest.TestCase):
     def refused(self, message, board='el71', *edits):
         boards = self.overlay(board, *edits)
         with self.assertRaises(BoardError) as caught:
-            overlay.load('test', boards, boardgen.DEFAULT_BSP_DATA)
+            overlay.load('test', boards, boardgen.DEFAULT_HWDB)
         self.assertIn(message, str(caught.exception))
         self.assertIn('test.toml', str(caught.exception))
 
@@ -105,7 +105,7 @@ class S66Shell(Base):
         self.assertIn(('QWERTY_SHIFT_RIGHT', 0, 4), board.keys)
         self.assertIn(('QWERTY_DOT', 0, 4), board.ru.keys)
         self.assertIn(('QWERTY_MINUS', 5, 4), board.ru.keys)
-        ru, _ = bsp.load_board(boardgen.DEFAULT_BSP_DATA, 'siemens-sk65ru')
+        ru, _ = bsp.load_board(boardgen.DEFAULT_HWDB, 'siemens-sk65ru')
         matrix = ru['peripheral']['KEYPAD_MATRIX']['keys']
         matrix['NAV_CENTER'] = matrix['NAV_LEFT']
         with self.assertRaisesRegex(bsp.BoardError, 'matrix'):
@@ -131,12 +131,12 @@ class S66Shell(Base):
                       '0xe, 0xa, 0xb, 0x3, 0x7}', table)
 
     def test_wrong_profile(self):
-        board, files = bsp.load_board(boardgen.DEFAULT_BSP_DATA, 'siemens-s66')
+        board, files = bsp.load_board(boardgen.DEFAULT_HWDB, 'siemens-s66')
         with patch.object(boardgen, 'load_board', return_value=(board, files)):
-            board['peripheral']['SDRAM']['ram']['size'] = 16 << 20
+            board['peripheral']['SDRAM']['props']['size'] = 16 << 20
             with self.assertRaisesRegex(BoardError, 'geometry'):
                 boardgen.r65_files(self.dir, shell=False)
-            board['peripheral']['SDRAM']['ram']['size'] = 8 << 20
+            board['peripheral']['SDRAM']['props']['size'] = 8 << 20
             board['gpio']['aliases'].clear()
             with self.assertRaisesRegex(BoardError, 'pins'):
                 boardgen.r65_files(self.dir, shell=False)
@@ -147,13 +147,13 @@ class Overlay(Base):
     def test_unchanged_copies_load(self):
         for board in ('el71', 's75', 's68'):
             self.overlay(board)
-            self.assertEqual(overlay.load('test', self.dir, boardgen.DEFAULT_BSP_DATA).bsp_name,
+            self.assertEqual(overlay.load('test', self.dir, boardgen.DEFAULT_HWDB).bsp_name,
                              f'siemens-{board}')
 
     def test_stock_ffs(self):
         """The volumes a RAM boot writes (D38 amended 2026-12-11): only whole erase blocks of the
         data region, no two the same or overlapping."""
-        v = overlay.load('test', self.overlay('el71'), boardgen.DEFAULT_BSP_DATA).stock_ffs
+        v = overlay.load('test', self.overlay('el71'), boardgen.DEFAULT_HWDB).stock_ffs
         self.assertEqual([(x['name'], x['start'], x['size']) for x in v],
                          [('FFS_2', 0xA2040000, 32 << 18), ('FFS_0', 0xA2840000, 71 << 18),
                           ('FFS_1', 0xA3A00000, 20 << 18)])
@@ -236,7 +236,7 @@ class Overlay(Base):
         self.refused('"keys.camera" must be a string', 'el71', (r'^camera = .*', 'camera = 1'))
         # Optional roles may be left out.
         self.overlay('el71', (r'^camera = .*\n', ''), (r'^send = .*\n', ''))
-        board = overlay.load('test', self.dir, boardgen.DEFAULT_BSP_DATA)
+        board = overlay.load('test', self.dir, boardgen.DEFAULT_HWDB)
         self.assertIsNone(board.roles['camera'])
 
     def test_bsp_cross_checks(self):
@@ -282,7 +282,7 @@ class Overlay(Base):
         self.refused('[card] is set but bsp board siemens-s68 has no SD_SLOT', 's68',
                      (r'^\[detect\]', '[card]\ndetect = "low"\ndetect_needs_power = false\n\n[detect]'))
         self.overlay('s68')
-        self.assertFalse(overlay.load('test', self.dir, boardgen.DEFAULT_BSP_DATA).has_card)
+        self.assertFalse(overlay.load('test', self.dir, boardgen.DEFAULT_HWDB).has_card)
         # [[pmic.stock]] (D84): each type once, one entry for an unknown identification.
         self.refused('"pmic.stock[1].types": a type is listed twice', 'el71',
                      (r'^types = \[2, 3\]', 'types = [1, 2]'))
@@ -309,9 +309,9 @@ class Overlay(Base):
     def test_bad_board_names(self):
         for name in ('../el71', 'EL71', 'toolongname'):
             with self.assertRaisesRegex(BoardError, 'bad board name'):
-                overlay.load(name, boardgen.DEFAULT_BOARDS, boardgen.DEFAULT_BSP_DATA)
+                overlay.load(name, boardgen.DEFAULT_BOARDS, boardgen.DEFAULT_HWDB)
         with self.assertRaisesRegex(BoardError, 'no board "sl75"'):
-            overlay.load('sl75', boardgen.DEFAULT_BOARDS, boardgen.DEFAULT_BSP_DATA)
+            overlay.load('sl75', boardgen.DEFAULT_BOARDS, boardgen.DEFAULT_HWDB)
 
 
 class Cli(Base):
@@ -398,7 +398,7 @@ class BspReader(Base):
             bsp.load_board(data, 'a')
 
     def test_cfi(self):
-        data = boardgen.DEFAULT_BSP_DATA
+        data = boardgen.DEFAULT_HWDB
         self.assertEqual(bsp.cfi_geometry(data, 0x0020, 0x8819), (64 << 20, [(256, 0x40000)]))
         self.assertEqual(bsp.cfi_geometry(data, 0x0089, 0x880D),
                          (32 << 20, [(255, 0x20000), (4, 0x8000)]))
