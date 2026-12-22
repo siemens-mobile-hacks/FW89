@@ -62,6 +62,21 @@ foreach(t music_library video_app pictures_app)
 		"ASAN_OPTIONS=detect_leaks=1:exitcode=99;UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1:exitcode=98")
 endforeach()
 
+# The organizer apps that keep files, on the same stand-ins and the SDK's own files (fw89/fs.h).
+foreach(t notes calendar_app)
+	add_executable(test_${t} test_${t}.c "${FW89_ROOT}/sdk/src/fs.c"
+		"${FW89_ROOT}/lib/safefile/src/safefile.c" "${FW89_ROOT}/lib/path/src/path.c")
+	set_target_properties(test_${t} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+	target_include_directories(test_${t} PRIVATE "${FW89_ROOT}/apps/notes"
+		"${FW89_ROOT}/apps/organizer" "${FW89_ROOT}/sdk/include" "${FW89_ROOT}/sdk/src"
+		"${FW89_ROOT}/lib/safefile/include" "${FW89_ROOT}/lib/path/include")
+	target_compile_definitions(test_${t} PRIVATE _POSIX_C_SOURCE=200809L _DEFAULT_SOURCE)
+	target_compile_options(test_${t} PRIVATE -g -O1 -Wall -Wextra -Werror ${APPS_SANITIZE})
+	target_link_options(test_${t} PRIVATE ${APPS_SANITIZE})
+	add_test(NAME apps.test_${t} COMMAND test_${t} "${CMAKE_CURRENT_BINARY_DIR}/work-${t}")
+	set_tests_properties(apps.test_${t} PROPERTIES TIMEOUT 60)
+endforeach()
+
 # The viewer's logic (apps/viewer/tv.c): text detection, decoding, wrapping and hex rows.
 add_executable(test_tv test_tv.c "${FW89_ROOT}/apps/viewer/tv.c")
 set_target_properties(test_tv PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)

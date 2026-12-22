@@ -1,0 +1,67 @@
+/* SPDX-License-Identifier: MIT */
+/*
+ * Notes (apps/notes/notes.c) with more than one editor open: Calculator sends notes while another
+ * is edited, and each is saved in its own file.
+ *
+ *   test_notes WORKDIR
+ */
+#include "sdk_stand_in_edit.h"
+
+#undef FW89_DIR_APPS
+#define FW89_DIR_APPS work
+#include "notes.c"
+
+static bool is(unsigned id, const char *want) {
+	char file[128], got[NOTE_BYTES + 1] = "";
+	CHECK(path(file, id) == 0);
+	read_all(file, got, NOTE_BYTES);
+	return !strcmp(got, want);
+}
+
+int main(int argc, char **argv) {
+	if (argc < 2)
+		return 2;
+	work = argv[1];
+	char cmd[300];
+	snprintf(cmd, sizeof(cmd), "rm -rf '%s' && mkdir -p '%s'", work, work);
+	CHECK(system(cmd) == 0);
+	const struct fw89_app_def *app = &fw89_app_notes;
+	CHECK(app->create(&the_app) == 0);
+
+	/* Two notes sent without saving the first: two files. */
+	app->open(&the_app, "one");
+	app->open(&the_app, "two");
+	CHECK(editor_save("two") && editor_save("one"));
+	CHECK(count == 2 && is(0, "two") && is(1, "one"));
+
+	/* A note is edited while another is sent and saved. */
+	activate(the_app.top, 1);
+	sheet_chosen(the_app.top, 0);
+	CHECK(!strcmp(editor_text, "one"));
+	app->open(&the_app, "three");
+	CHECK(editor_save("three"));
+	CHECK(editor_save("one, edited"));
+	CHECK(is(0, "two") && is(1, "one, edited") && is(2, "three"));
+
+	/* The question about a note is open while another is sent: it still edits its own. */
+	activate(the_app.top, 0);
+	fw89_screen *list = the_app.top;
+	app->open(&the_app, "four");
+	CHECK(editor_save("four"));
+	sheet_chosen(list, 0);
+	CHECK(!strcmp(editor_text, "two"));
+	CHECK(editor_save("two, edited"));
+	CHECK(is(0, "two, edited") && is(3, "four"));
+
+	/* A deleted note's file is taken again. */
+	activate(list, 1);
+	sheet_chosen(list, 1);
+	dialog_done(list, true);
+	CHECK(count == 3 && is(1, ""));
+	app->open(&the_app, "five");
+	CHECK(editor_save("five") && is(1, "five"));
+
+	fw89_screen_pop(the_app.top);
+	printf("test_notes: %s\n", failures ? "FAIL" : "OK");
+	return failures ? 1 : 0;
+}

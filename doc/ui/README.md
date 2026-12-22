@@ -294,7 +294,9 @@ Notes holds 128 local UTF-8 files of up to 1023 bytes each. Calendar holds 64
 events with titles up to 96 UTF-8 bytes. Use YYYYMMDD for dates and HHMM for
 times. Events may be all-day, timed or recurring. Editing or deleting a repeating
 event changes the whole series. There are no background event alerts or locked
-notes. Calendar and the date calculator cover 1900 through 2200.
+notes. Calendar and the date calculator cover 1900 through 2200. A damaged calendar
+file opens with the events that can be read; the old file stays beside it as
+`calendar.events-v1.damaged1` (to `9`), and a dialog says so.
 
 In Notes, event titles and message bodies, press **Send** to open editing tools.
 Choose Select text and move with the arrows, or choose Select all. Copy and Cut
