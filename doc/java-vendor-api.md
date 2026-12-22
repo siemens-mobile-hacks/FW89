@@ -116,11 +116,13 @@ developer documentation.
 | Siemens `wireless.messaging` (`MessagePart`, `MultipartMessage`, `MessageConnection`). These are copies of JSR-205's. Nothing sends them, and `Connector.open("mms:…")` fails. | 74 |
 | Siemens `misc.Debug`, `DebugPrint`, `StringConverter` (the GSM 7-bit alphabet of 3GPP TS 23.038), `Security` (allows everything), `NativeMem` | |
 
-## Absent on purpose
+## Absent or without a backend
 
-- **JSR-82 Bluetooth** (`javax.bluetooth`, 77 suites). FW89's phones have no Bluetooth.
-  Such a suite fails at start with `NoClassDefFoundError`.
-- **M3G** (`javax.microedition.m3g`, 123 suites, 70 titles) and **MascotCapsule** 3D. There
-  is no 3D renderer ([java.md](java.md), "M3G").
-- **`PushRegistry`** (24) and the missing `HttpConnection` members (39). They are in the VM's
-  ROM packages (`javax.microedition.io`), which a jar cannot add to.
+- **JSR-82 Bluetooth** (`javax.bluetooth`, 77 suites): the classes are there, the Java radio
+  backend is not. `LocalDevice.getLocalDevice()` throws `BluetoothStateException`
+  ([java-siemens-api.md](java-siemens-api.md)).
+- **M3G** (`javax.microedition.m3g`, 123 suites, 70 titles) is there since D81
+  ([java.md](java.md), "M3G"). **MascotCapsule** 3D is absent: a suite that needs it fails with
+  `NoClassDefFoundError`.
+- **`PushRegistry`** (24) has no registrations and refuses new ones, and `HttpConnection` (39
+  suites name members the VM's lacked) opens nothing: `ConnectionNotFoundException`.

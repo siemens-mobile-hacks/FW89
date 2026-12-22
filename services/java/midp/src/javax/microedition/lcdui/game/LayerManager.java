@@ -10,15 +10,15 @@ public class LayerManager {
 	int viewX, viewY, viewW, viewH;
 
 	public LayerManager() {
-		viewW = Integer.MAX_VALUE;
-		viewH = Integer.MAX_VALUE;
+		/* As good as no view window, and no sum with a coordinate overflows. */
+		viewW = viewH = 1 << 20;
 	}
 
 	public void append(Layer l) {
 		if (l == null)
 			throw new NullPointerException();
 		layers.removeElement(l);
-		layers.insertElementAt(l, 0);
+		layers.addElement(l);
 	}
 
 	public void insert(Layer l, int index) {
@@ -41,9 +41,8 @@ public class LayerManager {
 	}
 
 	public void paint(Graphics g, int x, int y) {
-		int w = viewW == Integer.MAX_VALUE ? g.bw : viewW;
-		int h = viewH == Integer.MAX_VALUE ? g.bh : viewH;
-		g.setClip(x, y, w, h);
+		int w = viewW, h = viewH;
+		int cx = g.getClipX(), cy = g.getClipY(), cw = g.getClipWidth(), ch = g.getClipHeight();
 		g.clipRect(x, y, w, h);
 		g.translate(x - viewX, y - viewY);
 		for (int i = layers.size() - 1; i >= 0; i--) {
@@ -53,6 +52,7 @@ public class LayerManager {
 				l.paint(g);
 		}
 		g.translate(-(x - viewX), -(y - viewY));
+		g.setClip(cx, cy, cw, ch);
 	}
 
 	public void paint(Graphics g) {

@@ -128,7 +128,14 @@ public class Loader {
 				bodyOff = pos + 9;
 				bodyLen = objLen;
 			} else if (scheme == 1) {
-				body = new byte[uncompressed];
+				/* Deflate packs at most 1032 to 1; a damaged length must not ask for the heap. */
+				if (uncompressed / 1032 > objLen)
+					throw new IOException("bad section length");
+				try {
+					body = new byte[uncompressed];
+				} catch (OutOfMemoryError e) {
+					throw new IOException("section too large");
+				}
 				int n = uncompressed == 0 ? 0 : Render.inflate(data, pos + 9, objLen, body);
 				if (n != uncompressed)
 					throw new IOException("bad compressed section");

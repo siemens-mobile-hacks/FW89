@@ -5,14 +5,16 @@ import java.util.Vector;
 import fw89.midp.Keys;
 
 /*
- * FW89's form (doc/java.md): its items one below the other, scrolled so the focused one is in
- * view; up and down move the focus, the item takes the other keys.
+ * FW89's form (doc/java.md): its items one below the other. Up and down move the focus to the
+ * next item that takes one when it is in view, else they scroll by a line; the focused item takes
+ * the other keys, and its commands join the form's.
  */
 public class Form extends Screen {
 	Vector items = new Vector();
 	ItemStateListener stateListener;
 	int focus = -1; /* the focused item, -1: none */
 	int scrollY;
+	private boolean follow = true; /* the next paint scrolls the focused item into view */
 
 	public Form(String title) {
 		setTitle(title);
@@ -34,10 +36,43 @@ public class Form extends Screen {
 	public int append(Item item) {
 		items.addElement(item);
 		item.form = this;
-		if (focus < 0 && item.focusable())
-			focus = items.size() - 1;
+		itemFocusable(item);
 		repaintChrome();
 		return items.size() - 1;
+	}
+
+	/* The first item that takes the focus gets it. */
+	void itemFocusable(Item item) {
+		if (focus < 0 && item.focusable())
+			setFocus(items.indexOf(item));
+	}
+
+	private void setFocus(int i) {
+		focus = i;
+		follow = true;
+	}
+
+	/* The focused item's commands come first; they go to its own listener. */
+	Vector softCommands() {
+		Item item = focus >= 0 && focus < items.size() ? (Item)items.elementAt(focus) : null;
+		if (item == null || item.commands.size() == 0)
+			return commands;
+		Vector all = new Vector();
+		for (int i = 0; i < item.commands.size(); i++)
+			all.addElement(item.commands.elementAt(i));
+		for (int i = 0; i < commands.size(); i++) {
+			if (!all.contains(commands.elementAt(i)))
+				all.addElement(commands.elementAt(i));
+		}
+		return all;
+	}
+
+	void fireCommand(Command c) {
+		Item item = focus >= 0 && focus < items.size() ? (Item)items.elementAt(focus) : null;
+		if (item == null || !item.commands.contains(c))
+			super.fireCommand(c);
+		else if (item.commandListener != null)
+			item.commandListener.commandAction(c, item);
 	}
 
 	public int append(String str) {
@@ -53,10 +88,12 @@ public class Form extends Screen {
 		item.form = this;
 		if (focus >= itemNum)
 			focus++;
+		itemFocusable(item);
 		repaintChrome();
 	}
 
 	public void delete(int itemNum) {
+		get(itemNum).form = null;
 		items.removeElementAt(itemNum);
 		if (focus == itemNum)
 			focus = -1;
@@ -66,14 +103,21 @@ public class Form extends Screen {
 	}
 
 	public void deleteAll() {
+		for (int i = 0; i < items.size(); i++)
+			get(i).form = null;
 		items.removeAllElements();
 		focus = -1;
+		scrollY = 0;
 		repaintChrome();
 	}
 
 	public void set(int itemNum, Item item) {
+		get(itemNum).form = null;
 		items.setElementAt(item, itemNum);
 		item.form = this;
+		if (focus == itemNum && !item.focusable())
+			focus = -1;
+		itemFocusable(item);
 		repaintChrome();
 	}
 
@@ -93,10 +137,11 @@ public class Form extends Screen {
 		return getWidth() - 4;
 	}
 
-	/* The focused item's index if it can take the focus, else the first that can, else -1. */
-	private int focusable(int from) {
-		for (int i = 0; i < items.size(); i++) {
-			int idx = (from + i + items.size()) % items.size();
+	/* The first item from FROM on, or back, that takes the focus, or -1. */
+	private int focusable(int from, boolean down) {
+		int n = items.size();
+		for (int i = 0; i < n; i++) {
+			int idx = (from + n + (down ? i : -i)) % n;
 			if (((Item)items.elementAt(idx)).focusable())
 				return idx;
 		}
@@ -133,17 +178,8 @@ public class Form extends Screen {
 			repaintChrome();
 			return;
 		}
-		if (game == Canvas.UP) {
-			int f = focusable(focus - 1);
-			if (f >= 0)
-				focus = f;
-			repaintChrome();
-			return;
-		}
-		if (game == Canvas.DOWN) {
-			int f = focusable(focus + 1);
-			if (f >= 0)
-				focus = f;
+		if (game == Canvas.UP || game == Canvas.DOWN) {
+			move(game == Canvas.DOWN);
 			repaintChrome();
 			return;
 		}
@@ -156,39 +192,60 @@ public class Form extends Screen {
 		}
 		/* The fire key on a form goes to the first item that takes the focus. */
 		if (game == Canvas.FIRE) {
-			int f = focusable(focus < 0 ? 0 : focus);
+			int f = focusable(focus < 0 ? 0 : focus, true);
 			if (f >= 0) {
-				focus = f;
+				setFocus(f);
 				((Item)items.elementAt(f)).key(this, type, keyCode, game);
 				repaintChrome();
 			}
 		}
 	}
 
+	/* The items' places from the form's top, then the end of the last. */
+	private int[] places() {
+		int n = items.size(), w = width();
+		int[] ys = new int[n + 1];
+		for (int i = 0; i < n; i++)
+			ys[i + 1] = ys[i] + ((Item)items.elementAt(i)).height(this, w);
+		return ys;
+	}
+
+	/* Up or down: the next item that takes the focus when it starts in view or at its edge, so
+	   that no text between is skipped; else a line of the form; at its end the other end's
+	   item. */
+	private void move(boolean down) {
+		int n = items.size(), h = contentHeight(), next = down ? focus + 1 : (focus < 0 ? n : focus) - 1;
+		int[] ys = places();
+		int most = Math.max(0, ys[n] - h);
+		while (next >= 0 && next < n && !((Item)items.elementAt(next)).focusable())
+			next += down ? 1 : -1;
+		if (next >= 0 && next < n && (down ? ys[next] <= scrollY + h : ys[next + 1] >= scrollY)) {
+			setFocus(next);
+		} else if (down ? scrollY < most : scrollY > 0) {
+			int line = Font.getDefaultFont().getHeight();
+			scrollY = down ? Math.min(most, scrollY + line) : Math.max(0, scrollY - line);
+			follow = false;
+		} else {
+			next = focusable(down ? 0 : -1, down);
+			if (next >= 0)
+				setFocus(next);
+		}
+	}
+
 	int paintContent(Graphics g, int y, int h) {
 		int w = width();
 		int n = items.size();
-		int[] ys = new int[n + 1];
-		int total = 0;
-		for (int i = 0; i < n; i++) {
-			ys[i] = total;
-			total += ((Item)items.elementAt(i)).height(this, w);
-		}
-		ys[n] = total;
-		/* Scroll so the focused item is in view. */
-		int top = 0;
-		if (focus >= 0 && focus < n) {
-			int fy = ys[focus], fh = ys[focus + 1] - ys[focus];
-			if (scrollY > fy)
-				scrollY = fy;
+		int[] ys = places();
+		int total = ys[n];
+		if (follow && focus >= 0 && focus < n) {
+			int fy = ys[focus], fh = ys[focus + 1] - fy;
 			if (scrollY + h < fy + fh)
 				scrollY = fy + fh - h;
-			if (scrollY + h > total && total >= h)
-				scrollY = total - h;
-			top = scrollY;
+			if (scrollY > fy)
+				scrollY = fy;
+			follow = false;
 		}
-		if (total < h)
-			top = 0;
+		int top = scrollY = Math.max(0, Math.min(scrollY, total - h));
 		g.setClip(0, y, getWidth(), h);
 		for (int i = 0; i < n; i++) {
 			Item item = (Item)items.elementAt(i);
@@ -196,7 +253,8 @@ public class Form extends Screen {
 			if (iy + (ys[i + 1] - ys[i]) < y || iy > y + h)
 				continue;
 			g.translate(2, iy);
-			g.setClip(-2, 0, getWidth(), ys[i + 1] - ys[i] + 1);
+			g.setClip(-2, y - iy, getWidth(), h);
+			g.clipRect(-2, 0, getWidth(), ys[i + 1] - ys[i] + 1);
 			g.setColor(0);
 			item.paint(this, g, 0, 0, w, i == focus);
 			g.translate(-2, -iy);

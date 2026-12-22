@@ -207,10 +207,15 @@ public final class MidiSound {
 						s.lastMs = st[1];
 					}
 				}
-				if (event >= 0 && s.listener != null)
-					s.listener.midiEvent(s, event);
-				else if (event < 0 && s.listener instanceof PositionListener)
-					((PositionListener)s.listener).positionChanged(st[1]);
+				/* The one watcher serves every sound: a listener's error is not its end. */
+				try {
+					if (event >= 0 && s.listener != null)
+						s.listener.midiEvent(s, event);
+					else if (event < 0 && s.listener instanceof PositionListener)
+						((PositionListener)s.listener).positionChanged(st[1]);
+				} catch (Throwable t) {
+					System.out.println("MIDP: a sound's listener threw " + t);
+				}
 			}
 		}
 	}

@@ -55,10 +55,12 @@ public class ImageItem extends Item {
 	void paint(Form form, Graphics g, int x, int y, int w, boolean focused) {
 		if (label != null)
 			y = Screen.drawWrapped(g, label, x, y, w, Integer.MAX_VALUE);
+		if (focused)
+			highlight(g, x, y, w, height(form, w) - labelHeight(form, w));
 		if (image != null) {
 			int ax = Graphics.LEFT;
 			int dx = x;
-			if ((layout & LAYOUT_CENTER) != 0) {
+			if ((layout & LAYOUT_CENTER) == LAYOUT_CENTER) {
 				ax = Graphics.HCENTER;
 				dx = x + w / 2;
 			} else if ((layout & LAYOUT_RIGHT) != 0) {

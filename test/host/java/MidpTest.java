@@ -76,6 +76,11 @@ public final class MidpTest {
 		transforms();
 		layers();
 		recordStores();
+		failures += javax.microedition.rms.StoreTest.run(tmp);
+		failures += javax.microedition.lcdui.DisplayTest.run();
+		failures += javax.microedition.lcdui.FormTest.run();
+		failures += MediaTest.run();
+		failures += javax.microedition.m3g.SceneTest.run();
 		utf8();
 		manifest();
 		jar(args[1]);
@@ -299,20 +304,22 @@ public final class MidpTest {
 		        pixel(img, 31, 20) == 0xffff0000 && pixel(img, 16, 19) != 0xffff0000);
 		g.setColor(0x00ff00);
 		g.drawRect(2, 2, 5, 5);
-		check("drawRect", pixel(img, 2, 2) == 0xff00ff00 && pixel(img, 6, 6) == 0xff00ff00 &&
-		        pixel(img, 3, 3) == 0xff112233);
+		check("drawRect", pixel(img, 2, 2) == 0xff00ff00 && pixel(img, 7, 7) == 0xff00ff00 &&
+		        pixel(img, 3, 3) == 0xff112233 && pixel(img, 6, 6) == 0xff112233 &&
+		        pixel(img, 8, 7) == 0xff112233);
 		g.fillRect(10, 10, 3, 3);
 		check("fillRect 2", pixel(img, 10, 10) == 0xff00ff00 && pixel(img, 12, 12) == 0xff00ff00 &&
 		        pixel(img, 13, 12) != 0xff00ff00);
 		g.setColor(0xff0000);
 		g.fillArc(20, 2, 10, 10, 0, 90);
-		/* The arc from 3 o'clock to 6 o'clock (clockwise): the lower right quarter. */
-		check("fillArc", pixel(img, 28, 10) == 0xffff0000 && pixel(img, 22, 4) != 0xffff0000,
-		        Integer.toHexString(pixel(img, 28, 10)) + " " + Integer.toHexString(pixel(img, 22, 4)));
+		/* The arc from 3 o'clock to 12 o'clock (counter-clockwise): the upper right quarter. */
+		check("fillArc", pixel(img, 27, 4) == 0xffff0000 && pixel(img, 28, 9) != 0xffff0000 &&
+		        pixel(img, 22, 4) != 0xffff0000, Integer.toHexString(pixel(img, 27, 4)) + " " +
+		        Integer.toHexString(pixel(img, 28, 9)));
 		g.setColor(0x0000ff);
 		g.drawArc(20, 2, 10, 10, 180, 90);
-		/* The upper left quarter: above the centre line on the left edge. */
-		check("drawArc", pixel(img, 20, 6) == 0xff0000ff && pixel(img, 20, 8) != 0xff0000ff);
+		/* The lower left quarter: below the centre line on the left edge. */
+		check("drawArc", pixel(img, 20, 8) == 0xff0000ff && pixel(img, 20, 5) != 0xff0000ff);
 		g.setColor(0xaaaaaa);
 		g.drawRoundRect(1, 14, 8, 8, 3, 3);
 		check("drawRoundRect", pixel(img, 2, 14) == 0xffaaaaaa && pixel(img, 1, 15) == 0xffaaaaaa);
@@ -754,7 +761,8 @@ public final class MidpTest {
 		lm.append(sprite);
 		lm.append(tl);
 		lm.append(sprite2);
-		check("layer manager", lm.getSize() == 3 && lm.getLayerAt(0) == sprite2);
+		check("layer manager", lm.getSize() == 3 && lm.getLayerAt(0) == sprite &&
+		        lm.getLayerAt(2) == sprite2);
 		Image screen = Image.createImage(16, 16);
 		Graphics sg = screen.getGraphics();
 		sg.setColor(0);
@@ -762,12 +770,11 @@ public final class MidpTest {
 		lm.paint(sg);
 		int[] rgb = new int[256];
 		screen.getRGB(rgb, 0, 16, 0, 0, 16, 16);
-		/* Painted from the highest index down: the sprite (green, at 4, 4), the tiles over it
-		   (the cell in column 1, row 1 is red), then sprite2 (green, at 0, 0) over the tile
-		   in cell (0, 0). (0, 4) is the animated tile (green), (8, 4) the tile of cell (2, 1);
+		/* Painted from the highest index down: sprite2 (green, at 0, 0), the tiles over it (cell
+		   (0, 0) is red), then the sprite (green, at 4, 4) over the red cell (1, 1). (0, 4) is the animated tile (green), (8, 4) the tile of cell (2, 1);
 		   (12, 0) and (15, 15) are the background. */
-		check("layer manager paint", pixel(rgb, 16, 1, 1) == 0xff00ff00 && pixel(rgb, 16, 5, 1) ==
-		        0xffff0000 && pixel(rgb, 16, 5, 5) == 0xffff0000 && pixel(rgb, 16, 0, 4) == 0xff00ff00 &&
+		check("layer manager paint", pixel(rgb, 16, 1, 1) == 0xffff0000 && pixel(rgb, 16, 5, 1) ==
+		        0xffff0000 && pixel(rgb, 16, 5, 5) == 0xff00ff00 && pixel(rgb, 16, 0, 4) == 0xff00ff00 &&
 		        pixel(rgb, 16, 8, 4) == 0xff00ff00 && pixel(rgb, 16, 15, 15) == 0xff000000 &&
 		        pixel(rgb, 16, 12, 0) == 0xff000000,
 		        Integer.toHexString(pixel(rgb, 16, 1, 1)) + " " + Integer.toHexString(pixel(rgb, 16, 5, 1)));
@@ -799,7 +806,8 @@ public final class MidpTest {
 		probe.defineCollisionRectangle(0, 0, 4, 1);
 		probe.setTransform(Sprite.TRANS_MIRROR_ROT180);
 		Sprite bottom = new Sprite(dot);
-		bottom.setPosition(4, 7);
+		/* The mirrored frame stands on its reference pixel, (0, 0), now its lower left one. */
+		bottom.setPosition(4, 4);
 		check("mirrored hit", probe.collidesWith(bottom, true) && bottom.collidesWith(probe, true));
 		int[] atlas = new int[12];
 		atlas[9] = -1;
@@ -838,7 +846,8 @@ public final class MidpTest {
 		b.setPosition(2, -2);
 		check("sprite collision above", !a.collidesWith(b, false) && !a.collidesWith(b, true));
 		sprite.setVisible(false);
-		check("invisible sprite", !sprite.isVisible() && sprite.collidesWith(sprite2, false));
+		check("invisible sprite", !sprite.isVisible() && !sprite.collidesWith(sprite2, false) &&
+		        !sprite2.collidesWith(sprite, true) && !sprite.collidesWith(tl, false));
 		sprite.setVisible(true);
 		sprite.setTransform(Sprite.TRANS_ROT90);
 		check("sprite transform", sprite.getTransform() == Sprite.TRANS_ROT90);
@@ -846,7 +855,9 @@ public final class MidpTest {
 		sprite.prevFrame();
 		sprite.defineReferencePixel(1, 1);
 		sprite.setRefPixelPosition(10, 10);
-		check("sprite reference", sprite.getX() == 9 && sprite.getY() == 9);
+		/* (1, 1) of a 4 x 4 frame turned by 90 degrees is at (2, 1). */
+		check("sprite reference", sprite.getX() == 8 && sprite.getY() == 9);
+		failures += javax.microedition.lcdui.game.GameTest.run();
 	}
 
 	private static byte[] record(int n) throws IOException {
@@ -863,13 +874,7 @@ public final class MidpTest {
 		REC1 = record(1).length;
 		String[] names = RecordStore.listRecordStores();
 		for (int i = 0; names != null && i < names.length; i++)
-			names[i] = names[i].substring(0, names[i].length() - 3);
-		for (int i = 0; names != null && i < names.length; i++) {
-			try {
-				RecordStore.deleteRecordStore(names[i]);
-			} catch (RecordStoreException e) {
-			}
-		}
+			RecordStore.deleteRecordStore(names[i]);
 		boolean threw = false;
 		try {
 			RecordStore.openRecordStore("none", false);
@@ -889,6 +894,7 @@ public final class MidpTest {
 		check("new store", rs.getNumRecords() == 0 && rs.getName().equals("test") &&
 		        rs.getVersion() == 1);
 		check("same store twice", RecordStore.openRecordStore("test", true) == rs);
+		rs.closeRecordStore();
 		int id1 = rs.addRecord(record(1), 0, record(1).length);
 		byte[] r2 = record(2);
 		int id2 = rs.addRecord(r2, 0, r2.length);
@@ -922,7 +928,7 @@ public final class MidpTest {
 		rs.closeRecordStore();
 		rs = RecordStore.openRecordStore("test", false);
 		check("reopen", rs.getNumRecords() == 2 && rs.getRecord(2).length == record(22).length &&
-		        rs.getVersion() == 4, "version " + rs.getVersion());
+		        rs.getVersion() == 6, "version " + rs.getVersion());
 		final RecordStore frs = rs;
 		RecordEnumeration e = rs.enumerateRecords(new RecordFilter() {
 			public boolean matches(byte[] candidate) {
@@ -1006,7 +1012,7 @@ public final class MidpTest {
 		names = RecordStore.listRecordStores();
 		boolean listed = false;
 		for (int i = 0; names != null && i < names.length; i++)
-			if (names[i].equals("test.db"))
+			if (names[i].equals("test"))
 				listed = true;
 		check("list stores", listed);
 		RecordStore.deleteRecordStore("test");
@@ -1543,6 +1549,7 @@ public final class MidpTest {
 		sf.write(fd, new byte[] {1, 2, 3}, 0, 3);
 		check("siemens file", sf.length(fd) == 3 && com.siemens.mp.io.File.exists("0:/c.bin") == 1);
 		sf.close(fd);
+		siemensCopies();
 		check("siemens file inside", com.siemens.mp.io.File.checkFileName("x.dat") ==
 		        com.siemens.mp.io.File.INSIDE_STORAGE_PATH);
 
@@ -1554,6 +1561,40 @@ public final class MidpTest {
 		Image scaled = com.siemens.mp.lcdui.Image.clipAndScaleImage(img, 0, 0, 2, 2, 8, 8);
 		check("clip and scale", scaled.getWidth() == 8 && pixel(scaled, 1, 1) == 0xffffffff &&
 		        pixel(scaled, 7, 7) == 0xff00ff00);
+	}
+
+	private static boolean copies(String from, String to) {
+		try {
+			return com.siemens.mp.io.File.copy(from, to) == 1;
+		} catch (IOException e) {
+			return false;
+		}
+	}
+
+	private static void siemensCopies() throws Exception {
+		com.siemens.mp.io.File f = new com.siemens.mp.io.File();
+		int fd = f.open("0:/from.bin");
+		f.write(fd, new byte[3000], 0, 3000);
+		f.close(fd);
+		boolean onto = copies("0:/from.bin", "0:/FROM.bin".toLowerCase());
+		fd = f.open("0:/from.bin");
+		check("a copy onto itself keeps the file", onto && f.length(fd) == 3000, "" + f.length(fd));
+		f.close(fd);
+		check("a copy", copies("0:/from.bin", "0:/to.bin") && com.siemens.mp.io.File.exists("0:/to.bin") == 1);
+		com.siemens.mp.io.File.delete("0:/to.bin");
+		Native.readFails = true;
+		boolean read = copies("0:/from.bin", "0:/to.bin");
+		Native.readFails = false;
+		boolean left = com.siemens.mp.io.File.exists("0:/to.bin") == 1;
+		Native.budget = 1500;
+		boolean full = copies("0:/from.bin", "0:/to.bin");
+		Native.budget = -1;
+		left |= com.siemens.mp.io.File.exists("0:/to.bin") == 1;
+		Native.closeFails = true;
+		boolean closed = copies("0:/from.bin", "0:/to.bin");
+		Native.closeFails = false;
+		check("a failed copy says so and leaves nothing", !read && !full && !closed && !left, read + " " +
+		        full + " " + closed + " " + left);
 	}
 
 	private static void siemens() throws Exception {

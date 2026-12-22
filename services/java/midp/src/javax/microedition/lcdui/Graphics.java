@@ -111,6 +111,11 @@ public class Graphics {
 		return px;
 	}
 
+	/* The same to look at only: it keeps the display's partial flush. */
+	public int[] fw89ReadPixels() {
+		return px;
+	}
+
 	public int fw89Scan() {
 		return scan;
 	}
@@ -243,28 +248,30 @@ public class Graphics {
 		fw89.midp.Native.fill(px, scan, xa, ya, xb, yb, argb);
 	}
 
+	/* The outline covers (width + 1) x (height + 1) pixels (MIDP 2.0). */
 	public void drawRect(int x, int y, int width, int height) {
 		if (width < 0 || height < 0)
 			return;
-		if (height > 0) {
-			drawLine(x, y, x + width - 1, y);
-			drawLine(x, y + height - 1, x + width - 1, y + height - 1);
-		}
-		if (width > 0 && height > 2) {
-			drawLine(x, y + 1, x, y + height - 2);
-			drawLine(x + width - 1, y + 1, x + width - 1, y + height - 2);
+		drawLine(x, y, x + width, y);
+		if (height > 0)
+			drawLine(x, y + height, x + width, y + height);
+		if (height > 1) {
+			drawLine(x, y + 1, x, y + height - 1);
+			if (width > 0)
+				drawLine(x + width, y + 1, x + width, y + height - 1);
 		}
 	}
 
 	/* The pixels of the box whose centres lie in the ellipse and in the arc from startAngle
-	   degrees (3 o'clock, clockwise like the screen's y) over arcAngle degrees (the host's
-	   Native has the test in Java). drawArc keeps a one-pixel ring of the ellipse. */
+	   degrees (3 o'clock, counter-clockwise) over arcAngle degrees. The natives count clockwise,
+	   like the screen's y (the host's Native has the test in Java). drawArc keeps a one-pixel
+	   ring of the ellipse. */
 	public void drawArc(int x, int y, int width, int height, int startAngle, int arcAngle) {
 		if (width < 0 || height < 0 || arcAngle == 0 || clipW <= 0 || clipH <= 0)
 			return;
 		touchedClip();
 		fw89.midp.Native.arc(px, scan, clipX, clipY, clipX + clipW, clipY + clipH, x + transX,
-		        y + transY, width, height, startAngle, arcAngle, false, argb);
+		        y + transY, width, height, -startAngle, -arcAngle, false, argb);
 	}
 
 	public void fillArc(int x, int y, int width, int height, int startAngle, int arcAngle) {
@@ -272,23 +279,30 @@ public class Graphics {
 			return;
 		touchedClip();
 		fw89.midp.Native.arc(px, scan, clipX, clipY, clipX + clipW, clipY + clipH, x + transX,
-		        y + transY, width, height, startAngle, arcAngle, true, argb);
+		        y + transY, width, height, -startAngle, -arcAngle, true, argb);
 	}
 
 	public void drawRoundRect(int x, int y, int width, int height, int arcWidth, int arcHeight) {
 		if (width < 0 || height < 0)
 			return;
-		int aw = Math.min(arcWidth, width), ah = Math.min(arcHeight, height);
-		drawLine(x + aw / 2, y, x + width - 1 - aw / 2, y);
-		drawLine(x + aw / 2, y + height - 1, x + width - 1 - aw / 2, y + height - 1);
-		if (height > 1) {
-			drawLine(x, y + ah / 2, x, y + height - 1 - ah / 2);
-			drawLine(x + width - 1, y + ah / 2, x + width - 1, y + height - 1 - ah / 2);
+		if (arcWidth <= 0 || arcHeight <= 0) {
+			drawRect(x, y, width, height);
+			return;
 		}
-		drawArc(x, y, aw, ah, 180, 90);
-		drawArc(x + width - aw, y, aw, ah, 270, 90);
-		drawArc(x + width - aw, y + height - ah, aw, ah, 0, 90);
-		drawArc(x, y + height - ah, aw, ah, 90, 90);
+		int right = x + width, bottom = y + height;
+		int aw = Math.min(arcWidth, width) + 1, ah = Math.min(arcHeight, height) + 1;
+		if (width + 1 > aw / 2 * 2) {
+			drawLine(x + aw / 2, y, right - aw / 2, y);
+			drawLine(x + aw / 2, bottom, right - aw / 2, bottom);
+		}
+		if (height + 1 > ah / 2 * 2) {
+			drawLine(x, y + ah / 2, x, bottom - ah / 2);
+			drawLine(right, y + ah / 2, right, bottom - ah / 2);
+		}
+		drawArc(x, y, aw, ah, 90, 90);
+		drawArc(right + 1 - aw, y, aw, ah, 0, 90);
+		drawArc(right + 1 - aw, bottom + 1 - ah, aw, ah, 270, 90);
+		drawArc(x, bottom + 1 - ah, aw, ah, 180, 90);
 	}
 
 	public void fillRoundRect(int x, int y, int width, int height, int arcWidth, int arcHeight) {
@@ -297,10 +311,10 @@ public class Graphics {
 		int aw = Math.min(arcWidth, width), ah = Math.min(arcHeight, height);
 		fillRect(x + aw / 2, y, width - aw, height);
 		fillRect(x, y + ah / 2, width, height - ah);
-		fillArc(x, y, aw, ah, 180, 90);
-		fillArc(x + width - aw, y, aw, ah, 270, 90);
-		fillArc(x + width - aw, y + height - ah, aw, ah, 0, 90);
-		fillArc(x, y + height - ah, aw, ah, 90, 90);
+		fillArc(x, y, aw, ah, 90, 90);
+		fillArc(x + width - aw, y, aw, ah, 0, 90);
+		fillArc(x + width - aw, y + height - ah, aw, ah, 270, 90);
+		fillArc(x, y + height - ah, aw, ah, 180, 90);
 	}
 
 	/* Scanline fill: for each row, the pixels whose centres lie between the edges. */
@@ -332,10 +346,8 @@ public class Graphics {
 		x = anchorX(x, w, anchor);
 		if ((anchor & BOTTOM) != 0)
 			y += base - h;
-		else if ((anchor & VCENTER) != 0)
-			y += base - h / 2;
-		else if ((anchor & TOP) != 0)
-			y += 0;
+		else if ((anchor & BASELINE) == 0)
+			y += base;
 		font.draw(this, character, x, y);
 	}
 
