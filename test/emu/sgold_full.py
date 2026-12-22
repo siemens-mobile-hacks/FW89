@@ -304,8 +304,7 @@ def exercise(name, flash, ram=None):
             press('f4', ms=1050)
             screen('power')
             press('kp_enter')
-            powered_off()
-            switched_off(name)
+            powered_off()  # the emulator then waits for the next cable boot instead of exiting
             require('ui: sync' in con.text(), 'missing RAM shutdown sync')
         else:
             press('kp_enter')
