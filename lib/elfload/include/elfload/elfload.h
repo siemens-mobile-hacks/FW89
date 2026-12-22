@@ -28,7 +28,7 @@ enum { ELFLOAD_CODE, ELFLOAD_HOT, ELFLOAD_DATA, ELFLOAD_REGIONS };
 
 #define ELFLOAD_MAX_SECTIONS 48
 #define ELFLOAD_VENEER_SIZE  8
-#define ELFLOAD_REGION_MAX   (16u << 20) /* larger ones are refused, so callers can round sizes */
+#define ELFLOAD_REGION_MAX   (256u << 20) /* so callers can round and add sizes */
 
 /* An import's provider and the structures (bit i: abi[i] of struct elfload_link) it passes. */
 struct elfload_symbol {

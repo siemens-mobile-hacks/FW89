@@ -226,7 +226,7 @@ class ElfLoad(unittest.TestCase):
                if struct.unpack_from('<I', data, shoff + 40 * i + 4)[0] == 8]  # SHT_NOBITS
         self.assertTrue(bss)
         bad = self.tmp / 'huge.elf'
-        for size in (0xFFFFFFFE, 0xFFFFFF00, (16 << 20) + 1):
+        for size in (0xFFFFFFFE, 0xFFFFFF00, (256 << 20) + 1):
             struct.pack_into('<I', data, bss[0] + 20, size)
             bad.write_bytes(data)
             p = run(self.host, bad, check=False)
