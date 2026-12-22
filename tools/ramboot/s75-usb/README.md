@@ -15,11 +15,20 @@ Leave the PC end of the USB-to-UART adapter plugged in throughout.
 Keep the native USB cable connected to the PC and ready at the phone.
 
 1. Briefly press the red key at `Waiting for BootROM`.
-2. At `SWAP NOW`, move the phone from UART to native USB.
+2. Leave UART connected through `S75 SELF`. This checks that the phone
+   can start USB, wait six seconds and return a report to the adapter.
+   Only move the phone to native USB at the separate `SWAP NOW` prompt.
 3. At `SWAP BACK` about 17 seconds later, move it back to UART.
    Do this even if Linux detected no device. Do not press power again.
-4. Keep the lines from `cut here` through `S75 RESULT`. If startup
-   stalls, the last checkpoint matters. Leave the UART cable in place.
+4. Keep the lines from `cut here` through `S75 RESULT`. If the first
+   stage fails, leave UART connected and keep the last checkpoint.
+   If FW89 boots, the probe has ended. Keep any turn-off and charger
+   lines the launcher found.
+
+The probe opens the kit's serial port once via `probe.mjs` and keeps
+it open throughout the test. The first report is taken with the UART
+adapter attached. Its power and line states describe that adapter.
+Use the second report to assess native USB.
 
 The instrumented RAM program uses the BSP CDC control endpoint. It
 records enumeration in RAM and sends results over UART. It does not

@@ -110,7 +110,7 @@ cmake -S test/hal/s75-usb -B build/s75-usb-probe -G Ninja
 cmake --build build/s75-usb-probe
 ```
 
-The launcher expects probe.bin beside run.sh. See the
+The launcher expects probe.bin and probe.mjs beside run.sh. See the
 [run instructions](../../tools/ramboot/s75-usb/README.md#get-a-phone-side-report).
 Each character in `power` and `lines` represents one second. Power
 is PMIC 02 bit 4 at the end of that second, with ? for a failed read.
@@ -127,3 +127,36 @@ serial USB host, and `setup=ffff addressed=0 configured=0` without
 one. Both returned their report over the UART. Both showed a reset
 and USB power, so those fields alone cannot establish enumeration.
 The flash copies were unchanged.
+
+## FW89 returned during the first probe
+
+The owner's 11,336-byte probe on 2026-12-22 reached `PMIC 07=09,
+starting CDC`. That checkpoint precedes usb_cdc_start. Clock setup
+returned and the PMIC responded. The subsequent silence and FW89
+startup on reconnect leave the USB interval unobserved on this phone.
+
+The four boots appended in 20261221/14/dmesg.log have these values.
+Use the phone RTC since there is no common timestamp with the host.
+
+| Phone time | PMIC 05 | Start reason | Charger at boot |
+| --- | --- | --- | --- |
+| 01:32:56 | 08 | none | none |
+| 01:40:35 | 0A | none | none |
+| 01:41:53 | 0A | key | none |
+| 01:42:49 | 08 | none | none |
+
+No new FW89 USB session appears in those boots. The PMIC flags for
+0A include a register shutdown and a late watchdog. The stock decoder
+prioritizes the former. See [PMIC facts 20–21](../hw/pmic.md) for prior
+mixed readings. These flags do not date a watchdog expiration relative
+to a cable change. The probe eventually returns from main and stops
+servicing the watchdog even after a successful test.
+
+The revised probe first runs the same controller and PMIC sequence
+for six seconds with the UART adapter left in place. It turns off USB,
+checks the restored supply register, switches back to UART and waits
+for the PC's query. A successful round trip is required before the
+cable prompt. The host uses the hardware kit's loadPayload and console
+functions on one open port. This avoids a close and reopen and retains
+any available FW89 startup evidence. Only the second 16-second interval
+tests the native cable. Neither stage measures the external pull-up.

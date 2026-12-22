@@ -9,6 +9,7 @@
 #define SUPPLY D1094XX_SUPPLY_ENABLE_2
 #define PULLUP D1094XX_SUPPLY_ENABLE_2_USBHS1_EN
 #define SECONDS 16
+#define SELF_TEST_SECONDS 6
 
 static int pmic_read(uint8_t reg) {
 	uint8_t value;
@@ -22,14 +23,14 @@ static void checkpoint(const char *line) {
 }
 
 /* Keep TX high impedance until the PC has switched back to the UART cable. */
-static void return_report(const char *report) {
+static bool return_report(const char *report, bool test) {
 	GPIO_PIN(GPIO_USART0_TXD) = GPIO_PS_MANUAL | GPIO_DIR_IN;
 	GPIO_PIN(GPIO_SERIAL_EN) = GPIO_PS_MANUAL | GPIO_DIR_OUT | GPIO_DATA_HIGH;
 	USART_RXFCON(USART0) = USART_RXFCON_RXFEN | USART_RXFCON_RXFFLU;
 	const char request[] = "S75?";
 	unsigned pos = 0;
 	stopwatch_t start = stopwatch_get();
-	while (stopwatch_elapsed_s(start) < 45) {
+	while (stopwatch_elapsed_s(start) < (test ? 8u : 45u)) {
 		wdt_serve();
 		if (!usart_get_rx_fifo_level(USART0))
 			continue;
@@ -37,14 +38,17 @@ static void return_report(const char *report) {
 		pos = c == request[pos] ? pos + 1 : (c == request[0]);
 		if (pos == sizeof(request) - 1) {
 			GPIO_PIN(GPIO_USART0_TXD) = GPIO_OS_ALT0 | GPIO_PS_ALT | GPIO_DIR_IN;
-			for (unsigned i = 0; i < 3; ++i) {
+			for (unsigned i = 0; i < (test ? 1u : 3u); ++i) {
 				checkpoint(report);
 				stopwatch_msleep_wd(200);
 			}
-			return;
+			return true;
 		}
 	}
+	return false;
 }
+
+static bool observe(int before, bool test);
 
 int main(void) {
 	usart_print(USART0, "\nS75: entered RAM\n");
@@ -65,9 +69,17 @@ int main(void) {
 		return 1;
 	}
 
-	char report[256];
-	snprintf(report, sizeof(report), "S75: PMIC 07=%02x, starting CDC\n", (unsigned)before);
-	checkpoint(report);
+	char message[80];
+	snprintf(message, sizeof(message), "S75: PMIC 07=%02x, keep UART connected\n", (unsigned)before);
+	checkpoint(message);
+	/* Verify the whole path including the UART return before asking for a swap. */
+	if (!observe(before, true))
+		return 1;
+	checkpoint("S75: starting cable test\n");
+	return observe(before, false) ? 0 : 1;
+}
+
+static bool observe(int before, bool test) {
 	/* No serial output until the external switch is back in UART mode. */
 	bool started = usb_cdc_start();
 	int supply = pmic_read(SUPPLY);
@@ -76,7 +88,7 @@ int main(void) {
 	char power[SECONDS + 1] = {0}, lines[SECONDS + 1] = {0};
 	unsigned sec = 0, seen = 0;
 	stopwatch_t first = stopwatch_get();
-	while (started && sec < SECONDS) {
+	while (started && sec < (test ? SELF_TEST_SECONDS : SECONDS)) {
 		wdt_serve();
 		seen |= 1u << ((USB_PHY_CONTROL & USB_PHY_CONTROL_LINE_STATE) >> USB_PHY_CONTROL_LINE_STATE_SHIFT);
 		events |= USB_EVENT_INT_STATUS;
@@ -94,12 +106,13 @@ int main(void) {
 	}
 	USB_CFG = 0;
 	USB_CONTROL = 0;
-	bool off = i2c_smbus_write_byte(D1094XX_I2C_ADDR, SUPPLY, before & ~PULLUP);
+	bool off = i2c_smbus_write_byte(D1094XX_I2C_ADDR, SUPPLY, before & ~PULLUP) &&
+	           pmic_read(SUPPLY) == (before & ~PULLUP);
+	char report[256];
 	snprintf(report, sizeof(report),
-	         "\nS75 RESULT start=%u supply=%d cfg=%x pin=%x power=%s lines=%s events=%x reset=%u "
+	         "\nS75 %s start=%u supply=%d cfg=%x pin=%x power=%s lines=%s events=%x reset=%u "
 	         "setup=%04x addressed=%u configured=%u detach=%u\n",
-	         (unsigned)started, supply, cfg, pin, power, lines, events,
+	         test ? "SELF" : "RESULT", (unsigned)started, supply, cfg, pin, power, lines, events,
 	         !!(events & USB_EVENT_INT_STATUS_RESET), setup, !!addr, configured, (unsigned)off);
-	return_report(report);
-	return 0;
+	return return_report(report, test) && started && supply == (before | PULLUP) && off;
 }
