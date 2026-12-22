@@ -555,6 +555,8 @@ static void steps(int16_t t[AUDIOD_STEPS + 1]) {
 		t[s] = (int16_t)(s <= 1 ? -1000 : -30 * (AUDIOD_STEPS - (int)s));
 }
 
+static const struct player_out_ops *player_ops = &fakeout_ops;
+
 static struct player *make_player(
         struct fakeout *fo, struct events *ev, bool offline, unsigned int ring_ms) {
 	struct player_config pc = {0};
@@ -562,7 +564,7 @@ static struct player *make_player(
 
 	steps(pc.step_db10[0]);
 	steps(pc.step_db10[1]);
-	pc.out = &fakeout_ops;
+	pc.out = player_ops;
 	pc.out_ctx = fo;
 	pc.offline = offline;
 	pc.ring_ms = ring_ms;
@@ -671,6 +673,62 @@ static void test_pcm_feed(unsigned int ch) {
 		dec_close(d);
 	}
 	audiod_feed_unref(f);
+}
+
+static unsigned int wireless;
+
+static unsigned int wireless_rate(void) {
+	return wireless;
+}
+
+static int wireless_start(void *ctx, unsigned int rate, unsigned int output, unsigned int step) {
+	return wireless && rate != wireless ? -EINVAL : fakeout_ops.start(ctx, rate, output, step);
+}
+
+/* A paused feed when a wireless output of another rate connects: it can't seek, so it goes on
+ * from what is decoded next, and the position says so. */
+static void test_feed_rate(void) {
+	static uint8_t wav[200000];
+	make_wav("feedrate.wav", 1.0, 48000, 2);
+	FILE *fp = fopen(wpath("feedrate.wav"), "rb");
+	CHECK(fp);
+	if (!fp)
+		return;
+	size_t len = fread(wav, 1, sizeof(wav), fp);
+	fclose(fp);
+	struct audiod_feed_info info = {.format = TAGS_FMT_WAV, .channels = 2, .sample_rate = 48000};
+	struct audiod_feed *f = audiod_feed_create(AUDIOD_FEED_BACK + sizeof(wav), &info);
+	CHECK_INT(audiod_feed_put(f, NULL, 0, wav, len), 0);
+	audiod_feed_end(f);
+
+	struct player_out_ops ops = fakeout_ops;
+	ops.start = wireless_start;
+	ops.preferred_rate = wireless_rate;
+	struct fakeout fo;
+	struct events ev;
+	fakeout_init(&fo, 640, false);
+	player_ops = &ops;
+	struct player *p = make_player(&fo, &ev, true, 400);
+	player_ops = &fakeout_ops;
+	CHECK_INT(player_open_feed(p, f, 3000, false), 0);
+	audiod_feed_unref(f);
+	struct player_stats ps;
+	WAIT_UNTIL((player_get_stats(p, &ps), ps.decoded_frames > 14400));
+	wireless = 44100;
+	CHECK_INT(player_play(p), 0);
+	CHECK_INT(player_wait_idle(p, WAIT_MS), 0);
+	struct audiod_status st;
+	player_status(p, &st);
+	CHECK(st.state == AUDIOD_STOPPED && st.out_rate == 44100);
+	CHECK(find_event(&ev, AUDIOD_EVT_ERROR, 0) < 0 && find_event(&ev, AUDIOD_EVT_END, 0) >= 0);
+	/* Of the second at most the ring's 400 ms are lost. */
+	int16_t *out;
+	size_t n = fakeout_take(&fo, &out) / 2;
+	CHECK(n >= 44100 * 6 / 10 && n < 44100 * 75 / 100);
+	free(out);
+	player_destroy(p);
+	wireless = 0;
+	fakeout_free(&fo);
 }
 
 static void test_player_basic(void) {
@@ -1889,6 +1947,7 @@ int main(int argc, char **argv) {
 	dec_register_arm();
 	test_pcm_feed(1);
 	test_pcm_feed(2);
+	test_feed_rate();
 	test_player_basic();
 	test_player_gapless();
 	test_player_events();

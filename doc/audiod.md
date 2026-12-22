@@ -229,6 +229,11 @@ at track open. The 160 × 64 or 147 × 72 signed 16-bit coefficients take
 four dot products for each output sample. Other ratios retain the usual
 table size selection. The host test checks stereo pitch in both directions.
 
+A track is set up for a rate when it opens. If a sink connected or went away since, the rate is
+wrong when the output starts: the player then sets the resampler up again and seeks to the
+position it was at (`match_rate()`). A preloaded track is checked when it starts, which costs its
+gapless start once. A stream that can't seek goes on from what is decoded next.
+
 For wireless files with at least a second of ring capacity, the player
 prefills 500 ms instead of 200 ms, or starts at EOF for shorter files.
 This gives the decoder time to reach its background priority before the
@@ -447,7 +452,8 @@ open.
     sample-exact seek, the volume curve and an MP3.
   - `audiod_seq OUT.wav COMMAND...` and `test_audiod_seq.py`: queues of MP3, M4A and FLAC tracks
     on direct output, with the C models of the DSP's decoders: a next track changed or cancelled
-    while the decoder is already in it, with pauses and seeks, sample for sample.
+    while the decoder is already in it, with pauses and seeks, sample for sample; a beep after
+    the end; a wireless output that comes or goes.
 - **ARM:** `test/arm/audio/dspbench.py` (the CPU table above).
 - **Emulator** (`test/emu/audiod_test.py`, check.sh's emulator tier): see its docstring.
   Results on 2026-12-06:

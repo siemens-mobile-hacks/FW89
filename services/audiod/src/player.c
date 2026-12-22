@@ -879,6 +879,75 @@ static bool leave_direct(struct player *p, bool error) {
 	return true;
 }
 
+/* The output takes another rate than the current track was set up for: a Bluetooth sink connected
+ * or went away since the track was opened. */
+static bool rate_changed(struct player *p) {
+	unsigned int rate = required_rate(p);
+
+	if (!rate)
+		rate = p->pi.direct ? p->pi.out_rate : audiod_out_rate(p->pi.sample_rate);
+	return rate != p->pi.out_rate;
+}
+
+static struct track *detach_next(struct player *p);
+
+/*
+ * Before the output starts: the current track goes on at the rate the output takes now, by a seek
+ * to its position. A stream that can't seek loses what the ring held. A next track that the
+ * decoder is in already starts over; it gets its own rate when it plays. Returns false when
+ * nothing could be done. Lock held, may drop it.
+ */
+static bool match_rate(struct player *p) {
+	wait_not_busy(p);
+	struct track *t = p->cur, *next;
+
+	if (!t || p->state != AUDIOD_PLAYING)
+		return true; /* stopped meanwhile */
+	if (t->id != p->pi.id) {
+		next = detach_next(p);
+		if (!next)
+			return false;
+		t = p->cur;
+		p->next = next;
+		p->dec_busy = true;
+		pthread_mutex_unlock(&p->mu);
+		bool again = next->info.seekable && dec_seek(next->dec, 0) >= 0;
+
+		if (again)
+			audiod_resampler_reset(&next->rs);
+		else
+			track_close(p, next); /* the client opens it at the end */
+		pthread_mutex_lock(&p->mu);
+		if (!again) {
+			p->next = NULL;
+			next->used = false;
+		}
+		p->dec_busy = false;
+		pthread_cond_broadcast(&p->busy_cv);
+	}
+	uint32_t ms = position_ms(p);
+	bool seekable = t->info.seekable;
+
+	if (!seekable)
+		ms += (uint32_t)((p->wr - p->rd) * 1000 / p->pi.out_rate);
+	int err = arm_path(p, t);
+
+	if (!err && seekable) {
+		err = seek_locked(p, ms);
+	} else if (!err) {
+		struct mark m = {.pi = p->pi, .ms = ms};
+
+		flush_ring(p);
+		add_mark(p, &m);
+		pass_marks(p);
+	}
+	printf("audiod: output rate %u from %lu ms: %d\n", (unsigned int)p->pi.out_rate,
+	        (unsigned long)ms, err);
+	if (err)
+		track_failed(p, err);
+	return true;
+}
+
 /* Returns whether it dropped the lock. */
 static bool out_stop(struct player *p) {
 	if (!p->running)
@@ -1280,8 +1349,9 @@ static void *output_main(void *arg) {
 			continue;
 		}
 		if (p->beep_req >= 0) {
-			unsigned int rate = p->running ? p->run_rate : p->pi.out_rate ? p->pi.out_rate :
-			        p->cfg.out->fixed_rate ? p->cfg.out->fixed_rate : 48000;
+			unsigned int need = required_rate(p);
+			unsigned int rate = p->running ? p->run_rate : need ? need :
+			        p->pi.out_rate ? p->pi.out_rate : 48000;
 
 			if (p->beep_req & BEEP_REQ_TONE)
 				audiod_tone_start(&p->beep, (uint32_t)p->beep_req & ~BEEP_REQ_TONE, rate);
@@ -1335,6 +1405,9 @@ static void *output_main(void *arg) {
 			out_stop(p);
 			continue;
 		}
+		if (play && (!p->running || p->run_rate != rate || p->run_output != p->output) &&
+		        rate_changed(p) && match_rate(p))
+			continue;
 		if (play && !p->running && !p->eos) {
 			unsigned prefill = PREFILL_MS;
 			/* The wireless encoder runs below the decoder. Let decoding

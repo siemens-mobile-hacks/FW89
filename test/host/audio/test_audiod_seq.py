@@ -138,6 +138,58 @@ class Sequences(unittest.TestCase):
                 self.assertGreaterEqual(len(r.x), n)
                 self.assertLess(np.abs(r.x[:n].astype(int) - want.x[:n]).max(), 8)
 
+    def wireless(self, names, freqs, steps, rates):
+        """Plays 48 kHz files; the output takes another rate from some step on (M13). Checks each
+        track's tone at the rate the output has at the end."""
+        r = play(*steps, 'idle')
+        self.assertEqual((r.last('idle'), r.last('state')), (0, STOPPED), r.text)
+        self.assertNotIn('error', r.names(), r.text)
+        self.assertEqual(r.names().count('end'), len(names), r.text)
+        self.assertEqual(r.rate, rates[-1])
+        self.assertEqual(r.last('rate'), rates[-1])
+        self.assertAlmostEqual(len(r.x) / r.rate, 0.8 * len(names), delta=0.05)
+        n = int(0.8 * r.rate)
+        for i, freq in enumerate(freqs):
+            x = r.x[i * n + n // 5:(i + 1) * n - n // 5]
+            self.assertLess(abs(audio.dominant_frequency(x, r.rate) - freq) / freq, 0.002)
+        return r
+
+    def test_wireless_rate(self):
+        """A track opened on the loudspeaker plays on a 44.1 kHz sink that connected later, from
+        where it was, and the other way round; so does a preloaded one, whether the decoder is in
+        it yet or not (M13)."""
+        for fmt in FORMATS + ['wav']:
+            files = []
+            for name, freq in (('d', 700), ('e', 1000)):
+                src = WORK / f'{name}.wav'
+                write_wav(src, 48000, tone(freq, 0.8, 48000))
+                files.append(str(WORK / f'{name}.{fmt}'))
+                if fmt != 'wav':
+                    subprocess.run([w.format(src=src, out=files[-1]) for w in ENCODERS[fmt]],
+                                   check=True)
+            d, e = files
+            into_e = f'decoded={int(0.8 * 48000) + 8192}'
+            with self.subTest(fmt=fmt, case='connects'):
+                self.wireless('d', [700], (f'open={d}', 'wireless=44100', 'play'), [44100])
+            with self.subTest(fmt=fmt, case='position'):
+                r = play(f'open={d}', 'seek=400', 'wireless=44100', 'play', 'idle')
+                self.assertNotIn('error', r.names(), r.text)
+                self.assertAlmostEqual(len(r.x) / 44100, 0.4, delta=0.05)
+            with self.subTest(fmt=fmt, case='goes away'):
+                self.wireless('d', [700], ('wireless=44100', f'open={d}', 'wireless=0', 'play'),
+                              [48000])
+            with self.subTest(fmt=fmt, case='preloaded'):
+                self.wireless('de', [700, 1000],
+                              (f'open={d}', f'next={e}', 'wireless=44100', 'play'), [44100])
+            with self.subTest(fmt=fmt, case='preloaded and decoded'):
+                self.wireless('de', [700, 1000],
+                              (f'open={d}', f'next={e}', into_e, 'wireless=44100', 'play'),
+                              [44100])
+            with self.subTest(fmt=fmt, case='beep'):
+                r = play(f'open={d}', 'wireless=44100', 'beep', 'idle', 'play', 'idle')
+                self.assertNotIn('error', r.names(), r.text)
+                self.assertEqual(r.last('state'), STOPPED)
+
 
 if __name__ == '__main__':
     unittest.main()
