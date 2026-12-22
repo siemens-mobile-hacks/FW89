@@ -70,6 +70,7 @@ static struct {
 	bool armed; /* booted: from then on unanswered commands count */
 	volatile bool hung;
 	volatile unsigned int in_row; /* commands unanswered in a row */
+	volatile unsigned int missed[DSP_PIPES]; /* replies on other pipes cannot clear these */
 	volatile enum dsp_restart_reason reason;
 	uint32_t hangs, restarts;
 	void (*fn)(void *ctx, enum dsp_restart_event event, enum dsp_restart_reason why);
@@ -138,7 +139,8 @@ static void mark_hung(enum dsp_restart_reason why, unsigned int pipe, uint16_t i
 	const struct codec_group *g = active_group;
 
 	hal_log(HAL_LOG_ERR, "dsp: hung (%s): %u unanswered in a row, last command %u on pipe %u (%s)",
-	        dsp_restart_reason_name(why), hang.in_row, id, pipe, wait);
+	        dsp_restart_reason_name(why), hang.in_row > hang.missed[pipe] ? hang.in_row :
+	                hang.missed[pipe], id, pipe, wait);
 	hal_log(HAL_LOG_ERR,
 	        "dsp: at the hang pcm=%d direct=%d midi=%d codec=%u holds=%u gated=%d l1 xram=%u "
 	        "staging=%u",
@@ -151,14 +153,18 @@ static void mark_hung(enum dsp_restart_reason why, unsigned int pipe, uint16_t i
 static void note_timeout(unsigned int pipe, uint16_t id, const char *wait) {
 	hal_irqstate_t s = hal_irq_save();
 	unsigned int n = ++hang.in_row;
+	unsigned int missed = ++hang.missed[pipe];
 
 	hal_irq_restore(s);
-	if (n >= DSP_HANG_TIMEOUTS)
+	if (n >= DSP_HANG_TIMEOUTS || missed >= DSP_HANG_TIMEOUTS)
 		mark_hung(DSP_RESTART_TIMEOUTS, pipe, id, wait);
 }
 
-static void note_answer(void) {
+static void note_answer(unsigned int pipe) {
+	hal_irqstate_t s = hal_irq_save();
 	hang.in_row = 0;
+	hang.missed[pipe] = 0;
+	hal_irq_restore(s);
 }
 
 _Static_assert(__BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__, "stream words are sent in place");
@@ -183,7 +189,7 @@ static bool slot_claim(enum dsp_pipe pipe, uint8_t owner) {
 	if (hal_dsp_flags() & flag)
 		return false;
 	if (dsp.slot[pipe] == SLOT_IRQ) {
-		note_answer();
+		note_answer(pipe);
 		dsp.irq_reply[pipe] = hal_dsp_shared_get(pipe_base[pipe]);
 		dsp.irq_reply_kept[pipe] = true;
 		dsp.slot[pipe] = SLOT_FREE;
@@ -329,7 +335,7 @@ static int pipe_send_ex(enum dsp_pipe pipe, uint16_t id, const uint16_t *params,
 		note_timeout(pipe, id, "flag not cleared");
 		goto out;
 	}
-	note_answer();
+	note_answer(pipe);
 	uint32_t us = (uint32_t)(hal_time_us() - start);
 	if (us > st->max_us)
 		st->max_us = us;
@@ -668,6 +674,8 @@ static int wait_ready(void) {
 		hal_msleep(1);
 	} while (hal_time_us() - start < READY_TIMEOUT_MS * 1000u);
 	hang.in_row = 0;
+	for (unsigned int i = 0; i < DSP_PIPES; i++)
+		hang.missed[i] = 0;
 	hang.armed = armed;
 	return ret;
 }

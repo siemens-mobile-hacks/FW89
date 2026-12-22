@@ -168,6 +168,10 @@ def check(a, base):
                    '--serial', '--gsm', 'off', '--wav'])
         if not emu('wait', a.name, '--serial', r'fw89_main: ui -?\d+', '--timeout', 180):
             return 'boot'
+        # Retained shared RAM must not request PCM or run an unloaded EQ
+        # when the idle hook is installed for the first readback job.
+        if not ph.cmd('fw89 dsp-mem fill d560 5', r'dsp-mem: fill D560 0005 ret=0'):
+            return 'seed worker request words'
         for name, backend, rate, channels in automatic:
             pcm, auto = ph.decode('/data/' + name)
             if not pcm or auto['backend'] != backend or \

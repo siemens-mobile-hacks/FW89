@@ -447,15 +447,15 @@ static uint16_t q14(uint16_t gain) {
 }
 
 static int direct_begin(unsigned int channels, uint16_t g) {
-	static const uint16_t zero[3];
 	int ret = dsp_synth_direct_begin(channels, g);
 	if (ret < 0)
 		return ret;
 	pcm.stats.direct_gain = g;
-	hal_dsp_shared_write(DIRECT_REQ, zero, 3);
-	hal_dsp_shared_write(FW89_DSP_MP3_CORE_EQ_COUNT - HAL_DSP_SHARED_DSP, zero, 1);
+	/* REQ and ACK are live. Resetting them in separate writes can make
+	 * the worker see a phantom request during a track or EQ change. */
+	hal_dsp_shared_set(FW89_DSP_MP3_CORE_EQ_COUNT - HAL_DSP_SHARED_DSP, 0);
 	hal_dsp_shared_write(DIRECT_GAIN, &g, 1);
-	pcm.req = 0;
+	pcm.req = hal_dsp_shared_get(DIRECT_ACK);
 	pcm.direct_ch = channels;
 	pcm.need = pcm.len / 2 * channels;
 	hal_sem_destroy(&pcm.answered);

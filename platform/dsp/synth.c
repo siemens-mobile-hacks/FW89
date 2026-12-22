@@ -181,6 +181,15 @@ static int install(void) {
 	_Static_assert(FW89_DSP_MP3_HOOK_RECORDS == 1 && FW89_DSP_MP3_CORE_HOOK == 0x00c4,
 	        "one hook record over P:00C4-00C6");
 
+	/* The idle loop can enter the worker as soon as the hook lands, even
+	 * on a readback-only stream. Never interpret retained RAM as a request,
+	 * job or EQ pass count before the corresponding overlay is installed. */
+	_Static_assert(FW89_DSP_MP3_CORE_EQ_COUNT == FW89_DSP_MP3_CORE_REQ + 4, "request words");
+	hal_dsp_shared_fill(FW89_DSP_MP3_CORE_REQ - HAL_DSP_SHARED_DSP, 0, 5);
+	uint16_t pending = 0;
+	int rc = transfer(DSP_CMD_WRITE_DSP, FW89_DSP_MP3_CORE_PENDING, &pending, 1);
+	if (rc < 0)
+		return rc;
 	for (unsigned i = 0; i < FW89_DSP_MP3_CORE_RECORDS; i++) {
 		const struct fw89_dsp_record *r = &fw89_dsp_mp3_core_records[i];
 		int ret = dsp_write_prog(r->address, r->data, r->words);
@@ -382,7 +391,9 @@ static int job_locked(enum dsp_synth c, uint16_t mode, uint16_t *job, size_t wor
 			if (ret == -ETIMEDOUT && ++codec->timeouts == 2)
 				hal_log(HAL_LOG_WARN, "dsp: %s on ARM until reboot", codec->name);
 			codec->stats.errors++;
-			hal_log(HAL_LOG_WARN, "dsp: %s synthesis off after error %d", codec->name, ret);
+			hal_log(HAL_LOG_WARN, "dsp: %s synthesis off after error %d mode=%04x words=%u "
+			        "loaded=%u tables=%u", codec->name, ret, mode, (unsigned)words,
+			        jobs.loaded, (unsigned)jobs.tables);
 		}
 		dsp_power_release();
 	}
