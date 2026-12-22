@@ -22,11 +22,6 @@ bool hal_sgold_display_write(unsigned x, unsigned y, unsigned w, unsigned h,
 /* LR38826 boards: a black frame, the panel's switch-off, the panel left in reset; writes fail
  * afterwards. False on other panels or a DIF timeout. */
 bool hal_sgold_display_off(void);
-/* The CX70's panel of code 26: its gamma, 0 the stock's to HAL_SGOLD_DISPLAY_TUNE_MAX. Between
- * frames, under the bridge lock. */
-#define HAL_SGOLD_DISPLAY_TUNE_MAX 9u
-bool hal_sgold_display_tunable(void);
-bool hal_sgold_display_tune(unsigned tune);
 bool hal_sgold_light(bool on);
 /* Both sinks at pwm, 1..HAL_SGOLD_LIGHT_PWM_MAX (the stocks' 100 %), 0: off. While lit, a new
  * level writes only the two sinks, as the stocks' fade does (doc/hw/backlight.md fact 10). */

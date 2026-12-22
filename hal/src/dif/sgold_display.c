@@ -171,9 +171,7 @@ static bool code26_words(const uint16_t *words, unsigned n) {
 #define CODE26(...) code26_words((const uint16_t[]){__VA_ARGS__}, \
         sizeof((const uint16_t[]){__VA_ARGS__}) / sizeof(uint16_t))
 
-/* The gamma table (CB), the stock's 63 positions, black to white, and the user's tuning of it: the
- * owner's panel shows white darker than undriven (2026-12-22). 1-3 stretch the whole curve, 4-6
- * move the middle tones towards white, 7-9 do both. */
+/* The gamma table (CB), the stock's 63 positions, black to white. */
 static const uint16_t code26_curve[] = {
 	        0x11, 0x27, 0x3c, 0x4c, 0x5d, 0x6c, 0x78, 0x84, 0x90, 0x99,
 	        0xa2, 0xaa, 0xb2, 0xba, 0xc0, 0xc7, 0xcc, 0xd2, 0xd7, 0xdc,
@@ -182,25 +180,11 @@ static const uint16_t code26_curve[] = {
 	        0x11c, 0x11e, 0x120, 0x122, 0x124, 0x126, 0x128, 0x12a, 0x12c, 0x12d,
 	        0x12f, 0x131, 0x133, 0x135, 0x137, 0x139, 0x13b, 0x13d, 0x13f, 0x142,
 	        0x144, 0x147, 0x15e,};
-#define CURVE     (sizeof(code26_curve) / sizeof(code26_curve[0]))
-#define CURVE_MAX 0x17fu
-static unsigned code26_tune;
 
-static uint16_t code26_level(unsigned i, unsigned tune) {
-	unsigned stretch = tune >= 7 ? tune - 6 : tune <= 3 ? tune : 0;
-	unsigned lift = tune >= 7 ? tune - 6 : tune >= 4 ? tune - 3 : 0;
-	/* The middle tones: up to 4, 8 or 12 steps nearer white, none at the ends. */
-	unsigned at = i + lift * 16u * i * (CURVE - 1 - i) / ((CURVE - 1) * (CURVE - 1));
-	unsigned v = code26_curve[at < CURVE ? at : CURVE - 1];
-	v += v * stretch * 3u / 100u;
-	return (uint16_t)(v > CURVE_MAX ? CURVE_MAX : v);
-}
-
-static bool code26_gamma(unsigned tune) {
+static bool code26_gamma(void) {
 	bool ok = CODE26(CMD | 0xcb);
-	for (unsigned i = 0; i < CURVE && ok; i++) {
-		uint16_t v = code26_level(i, tune);
-		ok = CODE26(v & 0xff, v >> 8);
+	for (unsigned i = 0; i < sizeof(code26_curve) / sizeof(code26_curve[0]) && ok; i++) {
+		ok = CODE26(code26_curve[i] & 0xff, code26_curve[i] >> 8);
 	}
 	return ok;
 }
@@ -224,7 +208,7 @@ static bool code26_init(void) {
 	lcd_select(true);
 	bool ok = CODE26(CMD | 0xbc, 0x2a, CMD | 0xca, 0x4c, 0x01, 0x53, 0x00, 0x02, 0xb4, 0xb0, 0x02,
 	        0x00);
-	ok = ok && code26_gamma(code26_tune);
+	ok = ok && code26_gamma();
 	ok = ok && CODE26(CMD | 0xcc, 0x13, 0x23, 0x2d, 0x33, 0x38, 0x3c, 0x40, 0x43, 0x46, 0x48, 0x4a, 0x4c, 0x4e,
 	        0x50, 0x64, CMD | 0xcd, 0x00, CMD | 0xd0, 0x00, CMD | 0x94);
 	delay_us(TICKS(2));
@@ -778,22 +762,6 @@ release_lr:
 }
 
 static bool panel_off;
-
-bool hal_sgold_display_tunable(void) {
-	return cx70() && cx70_code == CODE_26;
-}
-
-bool hal_sgold_display_tune(unsigned tune) {
-	if (tune > HAL_SGOLD_DISPLAY_TUNE_MAX)
-		return false;
-	code26_tune = tune;
-	if (!hal_sgold_display_tunable() || panel_off)
-		return true;
-	lcd_select(true);
-	bool ok = code26_gamma(tune);
-	lcd_select(false);
-	return ok;
-}
 
 bool hal_sgold_display_write(unsigned x, unsigned y, unsigned w, unsigned h,
         const uint16_t *pixels, unsigned stride) {

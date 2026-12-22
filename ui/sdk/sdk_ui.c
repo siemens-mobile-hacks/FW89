@@ -32,7 +32,6 @@
 #include <settings/settings.h>
 #include <storaged/storaged.h>
 #include <telephony/telephony.h>
-#include <platform/display.h>
 #include <platform/sgold_sim.h>
 
 #include <fw89/bus.h>
@@ -897,7 +896,6 @@ enum {
 	SYS_T9_LEARN,
 	SYS_T9_NEXT,
 	SYS_LIGHT_THEME,
-	SYS_PANEL_TUNE,
 };
 
 #define KEY_TONES_DEFAULT 8
@@ -922,7 +920,6 @@ static const struct settings_key sys_keys[] = {
         SETTINGS_KEY_BOOL(SYS_T9_LEARN, "t9_learn", 1),
         SETTINGS_KEY_BOOL(SYS_T9_NEXT, "t9_next", 1),
         SETTINGS_KEY_BOOL(SYS_LIGHT_THEME, "light_theme", UI_THEME_DEFAULT == UI_THEME_LIGHT),
-        SETTINGS_KEY_INT(SYS_PANEL_TUNE, "panel_tune", 0, 0, DISPLAY_TUNE_MAX),
 };
 
 static const struct settings_ns sys_ns = {
@@ -1061,13 +1058,6 @@ int fw89_sys_get(int id, int32_t *value) {
 		case FW89_SYS_LIGHT_THEME:
 			*value = ui_theme_get() == UI_THEME_LIGHT;
 			return 0;
-#if defined(FW89_SGOLD_FULL)
-		case FW89_SYS_PANEL_TUNE:
-			if (!display_tunable())
-				return -ENOSYS;
-			*value = sys_int(SYS_PANEL_TUNE);
-			return 0;
-#endif
 		case FW89_SYS_LOGGING:
 			*value = platform_log_enabled();
 			return 0;
@@ -1155,17 +1145,6 @@ int fw89_sys_set(int id, int32_t value) {
 				return -ERANGE;
 			ret = sys_store(SYS_T9_NEXT, value);
 			break;
-#if defined(FW89_SGOLD_FULL)
-		case FW89_SYS_PANEL_TUNE:
-			if (!display_tunable())
-				return -ENOSYS;
-			if (value < 0 || value > DISPLAY_TUNE_MAX)
-				return -ERANGE;
-			ret = display_tune((unsigned)value);
-			if (ret == 0)
-				ret = sys_store(SYS_PANEL_TUNE, value);
-			break;
-#endif
 		case FW89_SYS_LIGHT_THEME:
 			if (!is_bool(value))
 				return -ERANGE;
@@ -1304,7 +1283,6 @@ int fw89_sys_reset(void) {
 	        {FW89_SYS_AUTOLOCK_S, power_default},
 	        {FW89_SYS_LOGGING, 1},
 	        {FW89_SYS_LIGHT_THEME, sys_keys[SYS_LIGHT_THEME - 1].def},
-	        {FW89_SYS_PANEL_TUNE, 0},
 	        {FW89_SYS_LANGUAGE, sys_keys[SYS_LANGUAGE - 1].def},
 	};
 	int first = 0;
@@ -1422,7 +1400,6 @@ int ui_sys_command(int argc, char *argv[]) {
 	        [FW89_SYS_T9_LEARN] = "t9_learn",
 	        [FW89_SYS_T9_NEXT] = "t9_next",
 	        [FW89_SYS_LIGHT_THEME] = "light_theme",
-	        [FW89_SYS_PANEL_TUNE] = "panel_tune",
 	        [FW89_SYS_LOGGING] = "logging",
 	};
 	if (argc == 2 && !strcmp(argv[1], "reset")) {
@@ -1491,9 +1468,6 @@ void ui_sdk_start(struct bus *bus) {
 	if (sys_open(false)) {
 		ui_lang_set((enum ui_lang)settings_get_int(sys, SYS_LANGUAGE));
 		ui_theme_set(settings_get_bool(sys, SYS_LIGHT_THEME) ? UI_THEME_LIGHT : UI_THEME_DARK);
-#if defined(FW89_SGOLD_FULL)
-		display_tune((unsigned)settings_get_int(sys, SYS_PANEL_TUNE));
-#endif
 		ui_status.h24 = settings_get_bool(sys, SYS_CLOCK_24H);
 		ui_status.tz_min = (int16_t)settings_get_int(sys, SYS_TIMEZONE);
 		ui_status.cpu = settings_get_bool(sys, SYS_CPU_WIDGET);
