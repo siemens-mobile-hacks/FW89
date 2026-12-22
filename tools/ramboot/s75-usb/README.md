@@ -56,6 +56,24 @@ If you have multiple UART adapters, select the correct port, for example
 `DEV=/dev/ttyUSB1 bash run.sh`. The script also accepts
 `FW89_HW=/path/to/FW89-hw` if the kit lives elsewhere.
 
+## Comparing another S75
+
+If the comparison phone normally uses its own Preloader89, set `LOADER`
+to that existing binary or its directory containing
+`preloader-siemens-pmb8876.bin`. This applies to both modes and does
+not change the shared kit. Use the same probe.bin for both phones.
+
+```sh
+LOADER=/path/to/phone/boot bash run.sh probe --check
+LOADER=/path/to/phone/boot bash run.sh probe
+```
+
+The check only verifies local paths, file type and the RAM program
+hash. The phone must acknowledge the selected preloader before the
+program can be uploaded. A timeout at this point gives no information
+about native USB. A V_KLay .vkd profile cannot be passed as a
+Preloader89 binary. Do not put key material in the command line.
+
 ## Optional check of existing Linux logs
 
 This works without a phone connected. Copy the affected phone's FW89

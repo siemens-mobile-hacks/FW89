@@ -38,6 +38,23 @@ def loader_path():
                      f"Checked the following directories\n  {searched}")
 
 
+def preloader_path(value):
+    """Accept the hardware kit's LOADER directory or an existing BSP preloader."""
+    path = Path(value).expanduser()
+    if path.is_dir():
+        path = path / "preloader-siemens-pmb8876.bin"
+    if not path.is_file():
+        raise SystemExit(f"No S75 preloader found at {path}")
+    with path.open("rb") as file:
+        prefix = file.read(64)
+    if path.suffix.lower() == ".vkd" or prefix.lstrip().lower().startswith(b"[phone"):
+        raise SystemExit("V_KLay .vkd drivers are incompatible with this RAM loader. "
+                         "LOADER needs the phone's existing Preloader89 .bin or its boot directory.")
+    if path.suffix.lower() != ".bin" or not prefix:
+        raise SystemExit("LOADER must point to a nonempty Preloader89 .bin or its boot directory.")
+    return path.resolve()
+
+
 def uart_port():
     if os.environ.get("DEV"):
         port = Path(os.environ["DEV"])
@@ -93,6 +110,9 @@ def wait_line(proc, marker, seconds, request=False):
                 print(line.decode(errors="replace"), flush=True)
             if b"cut here" in line and not booted:
                 deadline = time.monotonic() + 8
+            if b"Timeout, ACK not received" in line and deadline is None:
+                raise SystemExit("No preloader acknowledgement. The RAM program did not start. "
+                                 "Check that LOADER selects the preloader for this phone.")
             if b"S75: PMIC read failed" in line:
                 raise SystemExit("PMIC unavailable. No USB attempt was made.")
             if marker in line:
@@ -187,6 +207,11 @@ def main():
         raise SystemExit("Install Node.js for the FW89-hw RAM loader.")
     loader = loader_path()
     print(f"S75 RAM {args.mode} ready. Using {loader}", flush=True)
+    selected = preloader_path(os.environ["LOADER"]) if "LOADER" in os.environ else None
+    if selected:
+        if loader.suffix != ".js":
+            raise SystemExit("The FW89-hw Node.js dependencies must be installed to select a preloader.")
+        print(f"Selected preloader {selected}. Phone compatibility is unverified.", flush=True)
     if args.check:
         return
     if not USB.is_dir():
@@ -194,10 +219,13 @@ def main():
     port = uart_port()
     print(f"Connect the powered-off S75 to UART {port}.", flush=True)
     print("At 'Waiting for BootROM', briefly press the red power key.", flush=True)
-    if probe and loader.suffix == ".js":
-        print("Keep UART connected until the self-test has finished.", flush=True)
+    if (probe or selected) and loader.suffix == ".js":
+        if probe:
+            print("Keep UART connected until the self-test has finished.", flush=True)
         host = loader.parent
         command = ["node", str(HERE / "probe.mjs"), str(host), str(port), str(payload)]
+        if selected:
+            command.append(str(selected))
     else:
         runtime = "bash" if loader.suffix == ".sh" else "node"
         command = [runtime, str(loader), "-d", str(port), "--speed", "115200", str(payload)]
