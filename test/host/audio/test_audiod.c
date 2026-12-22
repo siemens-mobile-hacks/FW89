@@ -1921,6 +1921,16 @@ static void test_mp4_seek(void) {
 		CHECK(mp4_seek_sample(&mr.r, &t, &c, i));
 		CHECK(c.chunk == i && c.off == i + 10);
 	}
+	/* Two billion samples of a fixed size in one chunk: their offset takes no walk over them. */
+	memset(data, 0, 16);
+	data[3] = 1;
+	memset(data + 4, 0x7F, 4);
+	t = (struct mp4_track){.samples = 0x7F000000, .fixed_size = 300,
+	        .stsc = {.n = 1, .esize = 12}, .stco = {.n = 1, .esize = 4, .off = 384}};
+	clock_t begin = clock();
+	CHECK(mp4_seek_sample(&mr.r, &t, &c, 0x7E000000));
+	CHECK(c.off == 10 + 300 * (uint64_t)0x7E000000);
+	CHECK(clock() - begin < CLOCKS_PER_SEC / 2);
 }
 
 int main(int argc, char **argv) {

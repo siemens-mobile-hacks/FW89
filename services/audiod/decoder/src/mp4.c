@@ -366,7 +366,9 @@ bool mp4_seek_sample(
 	}
 	if (!chunk_offset(rd, t, c->chunk, &c->off))
 		return false;
-	for (uint32_t s = sample - c->in_chunk; s < sample; s++) {
+	if (t->fixed_size)
+		c->off += (uint64_t)c->in_chunk * t->fixed_size;
+	for (uint32_t s = sample - c->in_chunk; !t->fixed_size && s < sample; s++) {
 		uint32_t size;
 		if (!sample_size(rd, t, s, &size))
 			return false;
