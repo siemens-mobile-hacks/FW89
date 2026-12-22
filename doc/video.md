@@ -81,6 +81,13 @@ used a 16:9 source and the EL71 emulator. Check `ui_fps`, maximum UI gap
 and audio underruns on the [handset](hardware-profiling.md) before choosing
 a setting. A 4:3 picture costs more pixels per frame.
 
+For another detail and speed tradeoff, try `--scale-filter bicubic`
+with `--h263-q 8` in the command above. The default resize filter remains
+Lanczos. On the 30-second sample, bicubic reduced the q8 file size by
+about 5% while preserving more detail by SSIM than Lanczos q9. The
+[refill measurements](spikes/2026-12-20-h263.md#high-rate-pcm-refills)
+favor q10 for steady delivery.
+
 Open the MKV in Files, press **#** for full screen and hold the phone sideways
 with the keypad on the left. Choose **Options → Start full screen** to do
 this automatically on later opens. Use Full detail, leave Compact view off

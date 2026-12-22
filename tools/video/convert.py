@@ -28,7 +28,8 @@ PRESETS = {
 PANEL_PRESETS = ('el71-hq', 'el71-h264', 'el71-fast')
 
 
-def convert(source, output, preset, audio=None, fps=None, no_rotate=False, no_pad=False, h263_q=None):
+def convert(source, output, preset, audio=None, fps=None, no_rotate=False, no_pad=False,
+            h263_q=None, scale_filter='lanczos'):
     side, default_fps, align, pix, codec = PRESETS[preset]
     if h263_q is not None:
         codec = codec.copy()
@@ -53,7 +54,7 @@ def convert(source, output, preset, audio=None, fps=None, no_rotate=False, no_pa
     height = 240 if qvga else side
     width_expr = dimension(side, f'{height}*dar')
     height_expr = dimension(height, f'{side}/dar')
-    scale = f'scale={width_expr}:{height_expr}:flags=lanczos'
+    scale = f'scale={width_expr}:{height_expr}:flags={scale_filter}'
     pad = ',pad=320:240:(ow-iw)/2:(oh-ih)/2' if qvga and not no_pad else ''
     # Match the player's counter-clockwise turn so it can read consecutive rows.
     turn = ',transpose=cclock' if panel and not no_rotate else ''
@@ -79,6 +80,8 @@ def main():
                              'el71-fast uses MS Video 1 at 25 fps, el71 at 8 fps')
     parser.add_argument('--h263-q', type=int,
                         help='el71-hq quantizer (2 to 31, default 4). Higher values reduce detail and decode work')
+    parser.add_argument('--scale-filter', choices=('lanczos', 'bicubic'), default='lanczos',
+                        help='resize filter (default lanczos, try bicubic for smoother edges)')
     parser.add_argument('--no-pad', action='store_true',
                         help='el71-hq: omit black bars so the player centers the picture')
     parser.add_argument('--no-rotate', action='store_true',
@@ -101,7 +104,7 @@ def main():
         parser.error('output already exists')
     try:
         convert(args.source, args.output, args.preset, args.audio, args.fps, args.no_rotate, args.no_pad,
-                args.h263_q)
+                args.h263_q, args.scale_filter)
     except FileNotFoundError:
         parser.exit(1, 'ffmpeg is required on PATH\n')
     except subprocess.CalledProcessError:
