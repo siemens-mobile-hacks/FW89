@@ -63,14 +63,19 @@ static void put_block(uint8_t *dst, ptrdiff_t stride, int16_t *block)
     ff_simple_idct_put_armv5te(dst, stride, block);
 }
 
+// FW89: one-dimensional transforms have the same bounds as the full
+// columns. Reuse the assembly ramp for the sum with a prediction byte.
+extern const uint8_t ff_simple_idct_clip_armv5te[4351];
+
 static void add_block(uint8_t *dst, ptrdiff_t stride, int16_t *block)
 {
+    const uint8_t *clip = ff_simple_idct_clip_armv5te + 2048;
     int axis = ff_simple_idct_axis_armv5te(block);
     if (axis == AXIS_ROW) {
         for (int x = 0; x < 8; x++) {
             int value = col_dc(block[x]);
             for (int y = 0; y < 8; y++)
-                dst[y * stride + x] = av_clip_uint8(dst[y * stride + x] + value);
+                dst[y * stride + x] = clip[dst[y * stride + x] + value];
         }
         return;
     }
@@ -80,7 +85,7 @@ static void add_block(uint8_t *dst, ptrdiff_t stride, int16_t *block)
             int value = axis == AXIS_DC ? dc : block[8 * i];
             if (value)
                 for (int x = 0; x < 8; x++)
-                    dst[x] = av_clip_uint8(dst[x] + value);
+                    dst[x] = clip[dst[x] + value];
         }
         return;
     }

@@ -48,8 +48,7 @@ function idct_row_armv5te
         str             lr, [sp, #-4]!
 
         mov             v1, #(1<<(ROW_SHIFT-1))
-        mov             ip, #16384
-        sub             ip, ip, #1            /* ip = W4 */
+        ldr             ip, =W4
         smlabb          v1, ip, a3, v1        /* v1 = W4*row[0]+(1<<(RS-1)) */
         ldr             ip, =W26              /* ip = W2 | (W6 << 16) */
         smultb          a2, ip, a4
@@ -88,19 +87,16 @@ function idct_row_armv5te
         sub             fp, fp, a2
 
         ldr             ip, =W26              /* ip = W2 | (W6 << 16) */
-        mov             a2, #16384
-        sub             a2, a2, #1            /* a2 =  W4 */
-        smulbb          a2, a2, a3            /* a2 =  W4*row[4] */
-        smultb          lr, ip, a4            /* lr =  W6*row[6] */
-        add             v1, v1, a2            /* v1 += W4*row[4] */
-        add             v1, v1, lr            /* v1 += W6*row[6] */
-        add             v4, v4, a2            /* v4 += W4*row[4] */
-        sub             v4, v4, lr            /* v4 -= W6*row[6] */
-        smulbb          lr, ip, a4            /* lr =  W2*row[6] */
-        sub             v2, v2, a2            /* v2 -= W4*row[4] */
-        sub             v2, v2, lr            /* v2 -= W2*row[6] */
-        sub             v3, v3, a2            /* v3 -= W4*row[4] */
-        add             v3, v3, lr            /* v3 += W2*row[6] */
+        ldr             lr, =(W4 | (-W4 << 16))
+        smlabb          v1, lr, a3, v1
+        smlatb          v2, lr, a3, v2
+        smlatb          v3, lr, a3, v3
+        smlabb          v4, lr, a3, v4
+        ldr             lr, =((-W2 & 0xffff) | (-W6 << 16))
+        smlatb          v1, ip, a4, v1
+        smlabb          v2, lr, a4, v2
+        smlabb          v3, ip, a4, v3
+        smlatb          v4, lr, a4, v4
 
 1:      add             a2, v1, v5
         mov             a3, a2, lsr #11
@@ -145,16 +141,13 @@ endfunc
 
         .macro idct_col
         ldr             a4, [a1]              /* a4 = col[1:0] */
-        mov             ip, #16384
-        sub             ip, ip, #1            /* ip = W4 */
-        mov             v1, #((1<<(COL_SHIFT-1))/W4) /* this matches the C version */
-        add             v2, v1, a4, asr #16
-        rsb             v2, v2, v2, lsl #14
-        mov             a4, a4, lsl #16
-        add             v1, v1, a4, asr #16
+        /* FW89: apply the bias after multiplying each signed halfword.
+         * Adding 32 to the halfword first could overflow at 32767. */
+        ldr             ip, =W4
+        ldr             v1, =(((1<<(COL_SHIFT-1))/W4)*W4)
+        smlabt          v2, ip, a4, v1
+        smlabb          v1, ip, a4, v1
         ldr             a4, [a1, #(16*4)]
-        rsb             v1, v1, v1, lsl #14
-
         smulbb          lr, ip, a4
         smulbt          a3, ip, a4
         sub             v3, v1, lr
@@ -329,7 +322,8 @@ endfunc
 /* FW89: arithmetic shift by 20 gives -2048..2047 even after wrap.
  * Adding a prediction byte raises the upper bound to 2302. The generic
  * ff_crop_tab only covers -1024..1279. Keep the ramp in the middle. */
-const idct_clip, align=5
+        .global         ff_simple_idct_clip_armv5te
+const ff_simple_idct_clip_armv5te, align=5
         .fill           2048, 1, 0
         .set            .Lsample, 0
         .rept           256
@@ -352,7 +346,7 @@ function idct_col_put_armv5te
         push            {a1, lr}
 
         idct_col
-        ldr             a1, =idct_clip + 2048
+        ldr             a1, =ff_simple_idct_clip_armv5te + 2048
 
         ldmfd           sp!, {a3, a4}
         ldr             lr, [sp, #36]
@@ -422,7 +416,7 @@ function idct_col_add_armv5te
         push            {a1, lr}
 
         idct_col
-        ldr             a1, =idct_clip + 2048
+        ldr             a1, =ff_simple_idct_clip_armv5te + 2048
 
         ldr             lr, [sp, #40]
 

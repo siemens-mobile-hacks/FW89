@@ -1,0 +1,10 @@
+vp8_decode_mb_row_no_filter
+vp8_decode_block_coeffs_internal
+h263_decode_block
+ff_h263_decode_mb
+ff_mpv_reconstruct_mb
+mpeg_motion
+ff_mpv_motion
+obj:simple_idct_armv5te.S.obj
+obj:idctdsp_init_armv5te.c.obj
+obj:hpeldsp_arm.S.obj

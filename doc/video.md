@@ -194,6 +194,13 @@ to override it. Give the converter a new .mkv path. It refuses to replace existi
 See the [EL71 and S75 measurements](spikes/2026-12-19-video-speed.md) for the source
 recipes, the H.264 compiler changes, VP8 SDRAM cost and RGB555 scaling results.
 
+On SGOLD2, the FFmpeg package maps about 60 KiB of code in SDRAM
+while open. The [placement list](../third_party/ffmpeg/package/sgold2.hot)
+includes selected VP8 and H.263 functions, motion compensation and the
+ARMv5TE simple IDCT. See the [H.263 measurements](spikes/2026-12-20-h263.md#sgold2-code-placement)
+for the CPU and memory tradeoff and the separate handset test protocol
+in [hardware profiling](hardware-profiling.md).
+
 ## What plays
 
 | | |

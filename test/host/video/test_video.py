@@ -792,6 +792,8 @@ class Engine(unittest.TestCase):
         # Exercise both VLC tables, escapes, sign changes and changing
         # quantizers. Compare every decoded frame with the system decoder.
         for case, args in [('detail', ['-q:v', '2']),
+                           ('minimum', ['-q:v', '1']),
+                           ('maximum', ['-q:v', '31']),
                            ('aic', ['-flags', '+aic+mv4', '-aiv', '1', '-mbd', 'rd', '-q:v', '5']),
                            ('slices', ['-structured_slices', '1', '-slices', '3', '-b:v', '220k'])]:
             with self.subTest(case=case):

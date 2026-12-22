@@ -111,14 +111,19 @@ Local changes (patches/, applied by the script; the files they touch are marked 
   IDCT columns and clip put/add through a table covering the signed
   transform range plus prediction. Save only the H.263 bit position
   for an alternate VLC retry.
+- 0023-h263-short-vlc.patch: cache signed short H.263 coefficients for
+  the picture quantizer, refill the ARM bit cache in big-endian order,
+  keep diagonal half-pel sums in registers, use signed ARMv5TE IDCT
+  multiply-accumulates and reuse the clipping ramp for one-axis adds.
 
 nuttx_math.c (FW89's, MIT) adds the C99 math FFmpeg calls and NuttX's libm lacks: lrintf, lrint,
 llrintf, llrint, exp2 and hypot.
 
 The build (CMakeLists.txt) compiles the phone's set as ARM code at -Os with FFmpeg's ARMv5TE
 assembly (libavcodec/hevc/ at -O2: 20% fewer instructions for about 65 KB,
-vp8.c, mpeg4videodec.c, h264_cabac.c, h264_cavlc.c and h264qpel.c at -O2,
+vp8.c, mpeg4videodec.c, mpegvideo_dec.c, h264_cabac.c, h264_cavlc.c and h264qpel.c at -O2,
 msvideo1.c at -O3 -fno-schedule-insns, ituh263dec.c, h264_loopfilter.c, arm/idctdsp_init_armv5te.c and
 arm/h264qpel_init_arm.c at -O3), and the host's
-in plain C for the tests (test/host/video). The SGOLD2 package places two functions listed
-in package/vp8.hot in SDRAM while the library is open.
+in plain C for the tests (test/host/video). The SGOLD2 package runs selected VP8, H.263,
+motion compensation and IDCT code from SDRAM while the library is open.
+See package/sgold2.hot for the exact list.
