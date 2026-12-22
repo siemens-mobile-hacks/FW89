@@ -1059,6 +1059,17 @@ static void test_start(void) {
 	CHECK_INT(policy_start_mode(POWER_START_KEY, false, min, min), -1);
 	CHECK_INT(policy_start_mode(POWER_START_KEY, true, min, min), POWERD_MODE_CHARGE);
 	CHECK_INT(policy_start_mode(POWER_START_KEY, false, min + 1, min), POWERD_MODE_NORMAL);
+	/* A restart with a cable in is no charger start (M51); an empty battery still is one that only
+	   charges, or switches off without a supply. */
+	CHECK_INT(policy_start_reason(POWER_START_CHARGER, false, false), POWER_START_CHARGER);
+	CHECK_INT(policy_start_reason(POWER_START_KEY, false, false), POWER_START_KEY);
+	CHECK_INT(policy_start_reason(POWER_START_KEY, true, false), POWER_START_CHARGER);
+	CHECK_INT(policy_start_reason(POWER_START_ALARM, false, true), POWER_START_ALARM);
+	enum power_start again = policy_start_reason(POWER_START_CHARGER, false, true);
+	CHECK_INT(policy_start_mode(again, true, 3800, min), POWERD_MODE_NORMAL);
+	CHECK_INT(policy_start_mode(again, false, 3800, min), POWERD_MODE_NORMAL);
+	CHECK_INT(policy_start_mode(again, true, min, min), POWERD_MODE_CHARGE);
+	CHECK_INT(policy_start_mode(again, false, min, min), -1);
 	/* A broken measurement doesn't switch the phone off. */
 	CHECK_INT(policy_start_mode(POWER_START_KEY, false, 0, min), POWERD_MODE_NORMAL);
 	CHECK_INT(policy_start_mode(POWER_START_KEY, false, POLICY_PLAUSIBLE_MV - 1, min),

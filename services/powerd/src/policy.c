@@ -232,6 +232,12 @@ bool policy_backlight_result(struct policy *p, int ret, bool fresh, uint32_t now
 	return !refused;
 }
 
+enum power_start policy_start_reason(enum power_start reason, bool offline, bool restart) {
+	if (offline)
+		return POWER_START_CHARGER;
+	return restart && reason != POWER_START_ALARM ? POWER_START_KEY : reason;
+}
+
 int policy_start_mode(enum power_start reason, bool charger, int mv, int start_min_mv) {
 	/* The PMIC's start reason is latched. Removal may have happened before
 	   powerd sampled the charger, leaving no transition for charger_changed(). */

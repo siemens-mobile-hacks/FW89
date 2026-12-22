@@ -48,6 +48,7 @@
 #define STOP_TIMEOUT     1000 /* audiod's stop at switch-off */
 /* A charger already attached won't generate a new insertion edge after switch-off. */
 #define OFFLINE_REQUEST FW89_VAR "/.offline-charge"
+#define RESTART_MARK    FW89_VAR "/.restart"
 #define SHUTDOWN_UI_MS  1000  /* the UI's shutdown screen, when powerd switches off by itself */
 #define DSP_RETRY_MS    5000u /* screen off: the next try to idle a DSP that is awake */
 #define TEST_CFG        FW89_VAR "/powerd-test.cfg"
@@ -991,7 +992,6 @@ static void *thread(void *arg) {
 		                        {.fd = forward ? P.chg_fd[0] : -1, .events = POLLIN}};
 		watchdog_idle(P.wdt);
 		poll(pfd, 2, wait == UINT32_MAX ? -1 : wait > INT32_MAX ? INT32_MAX : (int)wait);
-		watchdog_beat(P.wdt);
 		now = now_ms();
 		struct bus_msg m;
 		int len;
@@ -1065,7 +1065,8 @@ int powerd_start(void) {
 	struct power_battery_profile prof;
 	struct policy_cfg cfg;
 	uint32_t now = now_ms();
-	bool charger_start = false;
+	bool offline = false;
+	enum power_start reason = power_start_reason();
 
 	/* Both log through hal_log, straight to the UART: before powerd's own lines, which they would
 	   cut while the console still sends them. */
@@ -1082,7 +1083,8 @@ int powerd_start(void) {
 	}
 	powerd_io_start(P.bus);
 #ifdef FW89_DEBUG
-	charger_start = test_cfg();
+	if (test_cfg())
+		reason = POWER_START_CHARGER;
 	if (P.fake_charger)
 		power_charger_fake(P.fake_charger);
 #endif
@@ -1104,9 +1106,12 @@ int powerd_start(void) {
 	if (unlink(OFFLINE_REQUEST) == 0) {
 		if (!charging())
 			power_off();
-		charger_start = true;
+		offline = true;
 	}
-	P.start = charger_start ? POWER_START_CHARGER : power_start_reason();
+	bool restarted = unlink(RESTART_MARK) == 0;
+	P.start = (uint8_t)policy_start_reason(reason, offline, restarted);
+	if (restarted)
+		say("restarted, not started by %s", power_start_name(reason));
 	sample(now);
 	platform_log_dir();
 
@@ -1185,6 +1190,16 @@ static void stack_report(bool restart) {
 }
 #endif
 
+/* An empty file that the next powerd_start() finds and removes. */
+static int leave_mark(const char *path) {
+	safefile_mkdirs(FW89_VAR);
+	int fd = open(path, O_CREAT | O_WRONLY | O_TRUNC, 0600);
+	if (fd < 0)
+		return -errno;
+	close(fd);
+	return 0;
+}
+
 /* Everything but the last step of a switch-off or a restart: the UI told, audio stopped, sync. */
 static void wind_down(const char *reason, bool restart) {
 	pthread_mutex_lock(&shutdown_lock); /* never unlocked: one switch-off */
@@ -1210,6 +1225,11 @@ static void wind_down(const char *reason, bool restart) {
 	if (powerd_io_flush(IO_FLUSH_MS) < 0)
 		say("charge log and settings not all written");
 	platform_log_flush();
+	if (restart) {
+		int ret = leave_mark(RESTART_MARK);
+		if (ret < 0)
+			say("restart mark failed %d", ret);
+	}
 	sync();
 #ifdef FW89_DEBUG
 	stack_report(restart);
@@ -1220,14 +1240,12 @@ void powerd_shutdown(const char *reason) {
 	wind_down(reason, false);
 	if (!strcmp(reason, "request") && P.mode == POWERD_MODE_NORMAL &&
 	        P.chg.state != POWERD_CHARGE_FAULT && charging()) {
-		safefile_mkdirs(FW89_VAR);
-		int fd = open(OFFLINE_REQUEST, O_CREAT | O_WRONLY | O_TRUNC, 0600);
-		if (fd >= 0) {
-			close(fd);
+		int ret = leave_mark(OFFLINE_REQUEST);
+		if (ret == 0) {
 			sync();
 			power_restart();
 		}
-		say("charge-only request failed %d", errno);
+		say("charge-only request failed %d", ret);
 	}
 #ifdef FW89_DEBUG
 	if (strcmp(reason, "request") == 0)

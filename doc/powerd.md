@@ -306,6 +306,9 @@ without powerd): the same steps with "Restarting…" on the UI's screen (`powerd
 SCU reset ([hw/watchdog.md](hw/watchdog.md) facts 24–26). The supplies stay on and the PMIC keeps
 the phone running through the reset; the boot ROM and the bootcore start the flash's firmware
 again. A RAM-boot FW89 can't be reloaded that way, so the phone comes back in its stock firmware.
+Before the sync powerd leaves an empty `/data/fw89var/.restart`. The next start removes it and doesn't
+take a cable that is in for the start reason, so the phone comes back in normal mode; a battery at or
+below the start minimum still gives charge-only mode, or a switch-off without a supply.
 Console: `powerd: restart request`, `powerd: sync`, `power: restart`.
 
 ## Backlight, keypad lock, sleep

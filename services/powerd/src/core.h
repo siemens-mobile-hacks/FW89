@@ -251,6 +251,9 @@ unsigned int policy_level(const struct policy *p);
  */
 bool policy_backlight_result(struct policy *p, int ret, bool fresh, uint32_t now);
 
+/* The start reason powerd acts on. offline: the last session asked for charge-only mode. restart: it
+ * ended in a restart, so a supply that is in didn't start the phone; the voltage still decides. */
+enum power_start policy_start_reason(enum power_start reason, bool offline, bool restart);
 /*
  * Start mode (doc/hw/charging.md facts 23, 25, 26). A charger-only start or a
  * plausible battery reading at or below start_min_mv requires a connected charger.
