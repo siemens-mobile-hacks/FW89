@@ -776,6 +776,10 @@ static bool edit_done(fw89_screen *s, const char *text, const char **why) {
 	struct files *f = files_of(s);
 	struct files_edit *ed = &f->edit;
 	char name[256], from[FOP_PATH_MAX], to[FOP_PATH_MAX];
+	if (strlen(text) >= sizeof(name)) {
+		*why = fw89_tr("files.name_long");
+		return false;
+	}
 	snprintf(name, sizeof(name), "%s", text);
 	if ((*why = bad_name(ed, name)))
 		return false;

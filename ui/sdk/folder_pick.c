@@ -29,7 +29,7 @@ struct pick {
 	char at[PATH_MAX_PICK]; /* the folder shown; "" for the drives */
 	char **dirs;            /* its sub-folders */
 	unsigned ndirs;
-	char focus[128]; /* a sub-folder to focus at the next build */
+	char focus[256]; /* a sub-folder to focus at the next build */
 };
 
 static struct pick *pick_of(fw89_screen *s) {
@@ -248,12 +248,16 @@ static bool name_done(fw89_screen *e, const char *text, const char **why) {
 	static char err[96];
 	fw89_screen *s = fw89_screen_ctx(e);
 	struct pick *p = pick_of(s);
-	char name[128], path[PATH_MAX_PICK];
+	char name[256], path[PATH_MAX_PICK];
 	size_t a = 0, b = strlen(text);
 	while (text[a] == ' ')
 		a++;
 	while (b > a && text[b - 1] == ' ')
 		b--;
+	if (b - a >= sizeof(name)) {
+		*why = fw89_tr("files.name_long");
+		return false;
+	}
 	snprintf(name, sizeof(name), "%.*s", (int)(b - a), text + a);
 	if (!name[0]) {
 		*why = fw89_tr("files.name_empty");

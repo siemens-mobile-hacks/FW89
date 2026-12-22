@@ -63,7 +63,7 @@ foreach(t music_library video_app pictures_app)
 endforeach()
 
 # The organizer apps that keep files, on the same stand-ins and the SDK's own files (fw89/fs.h).
-foreach(t notes calendar_app documents_app)
+foreach(t notes calendar_app documents_app folder_name)
 	add_executable(test_${t} test_${t}.c "${FW89_ROOT}/sdk/src/fs.c"
 		"${FW89_ROOT}/lib/safefile/src/safefile.c" "${FW89_ROOT}/lib/path/src/path.c")
 	set_target_properties(test_${t} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
@@ -100,7 +100,7 @@ target_include_directories(test_documents PRIVATE "${FW89_ROOT}/apps/documents" 
 target_compile_options(test_documents PRIVATE -g -O1 -Wall -Wextra -Werror ${APPS_SANITIZE})
 target_link_options(test_documents PRIVATE ${APPS_SANITIZE}
 	-Wl,--wrap=fopen,--wrap=pdf_text,--wrap=pthread_create)
-target_link_libraries(test_documents PRIVATE fw89_archive fw89_lodepng fw89_mediad)
+target_link_libraries(test_documents PRIVATE fw89_archive fw89_miniz fw89_mediad)
 add_test(NAME apps.documents COMMAND "${FW89_PYTHON}" "${CMAKE_CURRENT_SOURCE_DIR}/documents.py"
 	$<TARGET_FILE:test_documents>)
 set_tests_properties(apps.documents PROPERTIES TIMEOUT 120)
