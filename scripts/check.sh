@@ -69,7 +69,7 @@ TIMES=build/check-times.txt
 
 declare -A DESCRIPTION=(
 	[lint]="layering, SPDX, blob guard"
-	[build]="EL71 and S75 images"
+	[build]="images of the selected boards"
 	[host]="host tests (ctest)"
 	[emu]="emulator tests"
 )
@@ -546,7 +546,7 @@ emu_tests() {
 	# D105: the stock's SRT tones through audiod: the PMIC writes in the stock's order and at the
 	# stock's note lengths (doc/hw/srt.md), from the tone table the image takes from the base
 	emu_test srt el71 '^(srt|FAIL|PASS)' test/emu/srt_test.py --no-build
-	# Settings > Storage > Erase drives on the release image installed as the flasher kit does: the
+	# Settings > Storage > Erase drives on the debug image installed as the flasher kit does: the
 	# stock FFS, then one FW89 volume, each erased and mounted after a restart (waits and key
 	# pauses in the phone's time)
 	emu_test erase-drives 'el71 s75 s68' '^(stock|packages|cancel|erase|again|FAIL|PASS)' \
