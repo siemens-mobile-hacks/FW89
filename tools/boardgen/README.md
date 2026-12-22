@@ -36,8 +36,8 @@ compile time must be the same for every board of an image, or boardgen refuses i
 RAM size, the panel's size, the backlight, the PMIC and its I2C address, the flash base and size,
 the fw and apps regions, and a GPIO name's pin where two boards both have it.
 
-Options: `--boards DIR` (default `boards/`), `--bsp-data DIR` (default the submodule's
-`third_party/bsp/lib/data`). Errors print `boardgen: error: <file>: <message>` and exit 1. Files
+Options: `--boards DIR` (default `boards/`), `--hwdb DIR` (default the submodule
+`third_party/hwdb`). Errors print `boardgen: error: <file>: <message>` and exit 1. Files
 whose contents haven't changed are not rewritten, so their timestamps stay.
 
 ## What it reads
@@ -45,14 +45,14 @@ whose contents haven't changed are not rewritten, so their timestamps stay.
 - **The overlay** `boards/<board>.toml`. The board name is 1–8 of `a-z 0-9 _` (it goes into the
   image header and C macro names).
 - **The images** `boards/images.toml` (above); a `--boards` directory without one uses FW89's.
-- **The bsp board** it names, from `third_party/bsp/lib/data/board/`, with its `extends` chain
-  and each file's `[board] mixins` (merged after its base, before the file itself) resolved as the
-  bsp's `Sie::BoardMetadata` does: tables merge key by key, arrays of tables are
-  concatenated, other values in a later file replace earlier ones. The bsp's multi-line inline
+- **The bsp board** it names, from `third_party/hwdb/board/`, with its `extends` chain
+  and each file's `[board] mixins` (merged after its base, before the file itself) resolved as
+  hwdb's `Sie::BoardMetadata` does: tables merge key by key, arrays of tables are
+  concatenated, other values in a later file replace earlier ones. hwdb's multi-line inline
   tables (TOML 1.1) are joined first, since `tomllib` reads TOML 1.0.
-- **The CPU's GPIO numbers** from `lib/data/<cpu>.cfg` (`.gpio` lines), and the board's GPIO
-  names from its `[gpio.aliases]`, as the bsp's `gen_headers.pl` resolves them.
-- **The flash chips' geometry** from the bsp's CFI dumps, `lib/data/cfi/<vid>-<pid>.hex`, for each
+- **The CPU's GPIO numbers** from `soc/pmb887x/<cpu>.cfg` (`.gpio` lines), and the board's GPIO
+  names from its `[gpio.aliases]`, as hwdb's `gen_headers.pl` resolves them.
+- **The flash chips' geometry** from hwdb's CFI dumps, `chip/flash/cfi/<vid>-<pid>.hex`, for each
   `cfi-flash` peripheral.
 
 Nothing in the submodule is written or run.
@@ -64,7 +64,7 @@ hashes, `[audio]` script, hashes and lengths, `hardware_id`) are described in [.
 boardgen adds:
 
 ```toml
-bsp = "siemens-el71"       # the bsp board (third_party/bsp/lib/data/board/<bsp>.toml)
+bsp = "siemens-el71"       # the bsp board (third_party/hwdb/board/<bsp>.toml)
 hardware_id = 407          # optional; T1.3 sets it
 
 [dsp]

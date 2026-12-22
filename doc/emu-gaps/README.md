@@ -108,6 +108,7 @@ added three.
 | [2026-12-20-ov9650-no-exposure.md](2026-12-20-ov9650-no-exposure.md) | el71, e71 | The OV9650 model has frame timing but no exposure, gain, banding or night mode; the video timing's rescaling is checked only as register values |
 | [2026-12-20-cif-stops-without-pixel-clock.md](2026-12-20-cif-stops-without-pixel-clock.md) | el71, e71 | The CIF's busy clears at a stop although the sensor's clock went off mid-frame; on the handset it stays set and the drain times out. Only the host fakes catch the camera's old power-down order |
 | [2026-12-19-builtin-cell-no-neighbours.md](2026-12-19-builtin-cell-no-neighbours.md) | all | The built-in cell's SI2 lists no neighbours, so the idle rotation's neighbour rounds never run |
+| [2026-12-21-el71-slider-open-holds-gpio39.md](2026-12-21-el71-slider-open-holds-gpio39.md) | el71 | The slider sensor's `OPEN` output holds GPIO 39 low, so `haltest`'s EXTI1 test on that pin fails |
 
 ## Fixed upstream
 

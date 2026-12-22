@@ -22,13 +22,13 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import emit  # noqa: E402
 import overlay  # noqa: E402
-from bsp import BoardError, load_board, cfi_geometry, cpu_gpios  # noqa: E402
+from bsp import BoardError, load_board, cfi_geometry, chip_select, cpu_gpios, flash_ids  # noqa: E402
 from r65_display import R65_DISPLAY  # noqa: E402
 from r65_stock import R65_CARD_SLOT, R65_CHARGE, R65_CHARGE_ENABLED, R65_POWEROFF  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_BOARDS = ROOT / 'boards'
-DEFAULT_BSP_DATA = ROOT / 'third_party' / 'bsp' / 'lib' / 'data'
+DEFAULT_HWDB = ROOT / 'third_party' / 'hwdb'
 
 
 def images(boards=DEFAULT_BOARDS):
@@ -73,7 +73,7 @@ def into_apps(board):
     return board
 
 
-def generate(board_name=None, out=None, boards=DEFAULT_BOARDS, bsp_data=DEFAULT_BSP_DATA,
+def generate(board_name=None, out=None, boards=DEFAULT_BOARDS, hwdb=DEFAULT_HWDB,
              image_name=None, image_into_apps=False):
     """Checks the boards and, with OUT, writes their files there (unchanged files are left alone).
     IMAGE_INTO_APPS lets every board's image run into its apps area (debug builds). Returns the
@@ -82,13 +82,13 @@ def generate(board_name=None, out=None, boards=DEFAULT_BOARDS, bsp_data=DEFAULT_
     if image_into_apps:
         def load(*a):
             return into_apps(overlay.load(*a))
-    loaded = load(board_name, boards, bsp_data) if board_name is not None else None
+    loaded = load(board_name, boards, hwdb) if board_name is not None else None
     phones, table = images(boards)
     if image_name is not None and image_name not in table:
         raise BoardError(f'no image "{image_name}" in boards/images.toml')
     if board_name is None:
         names = table[image_name]['boards']
-        image = emit.Image([load(n, boards, bsp_data) for n in names], phones,
+        image = emit.Image([load(n, boards, hwdb) for n in names], phones,
                            image_name, table[image_name]['id'])
         files = emit.outputs(image, ROOT)
     else:
@@ -225,7 +225,7 @@ R65_LIGHT_LEVEL = {'m75': 0x20}
 
 def sk65_keys(periph, ru):
     matrix = periph['KEYPAD_MATRIX']['keys']
-    if periph['KEYPAD_EXPANDER']['addr'] != 0x51:
+    if periph['KEYPAD_EXPANDER']['props']['addr'] != 0x51:
         raise BoardError('unexpected SK65 keypad address')
     if ru and matrix['QWERTY_SHIFT_LEFT'] != matrix['QWERTY_SHIFT_RIGHT']:
         raise BoardError('unexpected RU Shift wiring')
@@ -238,19 +238,18 @@ def sk65_keys(periph, ru):
 
 
 def r65_board(name):
-    board, files = load_board(DEFAULT_BSP_DATA, 'siemens-' + R65_BSP.get(name, name))
+    board, files = load_board(DEFAULT_HWDB, 'siemens-' + R65_BSP.get(name, name))
     cpu = board['board']['cpu']['type']
     periph = board['peripheral']
-    ram = periph['SDRAM']['ram']['size']
-    flash = periph['FLASH0']['flash']
-    size, _ = cfi_geometry(DEFAULT_BSP_DATA, flash['vid'], flash['pid'])
+    ram = periph['SDRAM']['props']['size']
+    size, _ = cfi_geometry(DEFAULT_HWDB, *flash_ids(periph['FLASH0']))
     sirius = name in ('cx75', 'm75')
     sk65 = name == "sk65"
     required_ram = (16 if sirius or sk65 else 8) << 20
     # Any 32 MiB die FW89 drives on CS0 (r65_dies): the CF75 has a Spansion part.
     if (cpu, ram, size) != ('pmb8875', required_ram, 32 << 20):
         raise BoardError(f'{name}: unexpected R65 geometry')
-    pins = cpu_gpios(DEFAULT_BSP_DATA, cpu)
+    pins = cpu_gpios(DEFAULT_HWDB, cpu)
     gpios = {alias: pins[k] for k, alias in board['gpio']['aliases'].items()
              if alias in ('AC_TX', 'AC_RX', 'PM_WADOG')}
     if gpios != {'AC_RX': 11, 'AC_TX': 12, 'PM_WADOG': 62}:
@@ -259,10 +258,10 @@ def r65_board(name):
     b = SimpleNamespace(name=name, model=sgold_model(name), overlay=files[-1],
                         bsp_files=files[:-1], cpu=cpu, ram_size=ram,
                         flash={'base': 0xA0000000, 'size': size}, gpios=gpios,
-                        panel=dict(periph['LCD0'], backlight='pmic', type=panel, width=132,
-                                   height=176),
+                        panel={'backlight': 'pmic', 'type': panel, 'width': 132, 'height': 176},
                         bridge=bridge, bridge_wide=wide, visible=(width, height),
-                        pmic=periph['PMIC'], maps=R65_MAPS[name])
+                        pmic={'type': periph['PMIC']['type'], **periph['PMIC']['props']},
+                        maps=R65_MAPS[name])
     b.hwid, b.mobile_type = R65[name]
     b.version = SGOLD_BOOTCORE_VERSIONS[0]
     b.light_boost, b.light_level = 'vboost', R65_LIGHT_LEVEL.get(name, 0x40)
@@ -273,12 +272,11 @@ def r65_board(name):
     if b.charge_pulse_ms:
         b.gpios['PM_CHARGE_UC'] = pins['T_OUT1']
     if sk65:
-        flash1 = periph['FLASH1']['flash']
-        if (flash1['vid'], flash1['pid'], periph['FLASH1']['ebu']['cs'],
-                b.panel['bus'], b.panel['type']) != (0x89, 0x881C, 2, 'DIF', 'lr38826'):
+        if (*flash_ids(periph['FLASH1']), chip_select(periph['FLASH1']),
+                periph['LCD0']['pins']['SDI'], panel) != (0x89, 0x881C, 2, 'DISPLAY_DAT', 'lr38826'):
             raise BoardError('unexpected SK65 peripherals')
         b.keys = sk65_keys(periph, False)
-        ru, sources = load_board(DEFAULT_BSP_DATA, 'siemens-sk65ru')
+        ru, sources = load_board(DEFAULT_HWDB, 'siemens-sk65ru')
         b.bsp_files = [*b.bsp_files, sources[-1]]
         b.ru = SimpleNamespace(keys=sk65_keys(ru['peripheral'], True))
         return b
@@ -369,8 +367,8 @@ def main(argv=None):
     target.add_argument('--check', action='store_true', help='check the boards, write nothing')
     parser.add_argument('--boards', type=Path, default=DEFAULT_BOARDS,
                         help='directory of the overlays and images.toml (default: boards/)')
-    parser.add_argument('--bsp-data', type=Path, default=DEFAULT_BSP_DATA,
-                        help='the bsp\'s lib/data directory (default: the submodule\'s)')
+    parser.add_argument('--hwdb', type=Path, default=DEFAULT_HWDB,
+                        help='the hwdb directory with the bsp boards (default: the submodule)')
     parser.add_argument('--image-into-apps', action='store_true',
                         help='let the image run into the apps area on every board (debug builds)')
     args = parser.parse_args(argv)
@@ -378,7 +376,7 @@ def main(argv=None):
         parser.error('give --board, --image or both')
     try:
         image = generate(args.board, None if args.check else args.out, args.boards,
-                         args.bsp_data, args.image, args.image_into_apps)
+                         args.hwdb, args.image, args.image_into_apps)
     except BoardError as error:
         print(f'boardgen: error: {error}', file=sys.stderr)
         return 1
