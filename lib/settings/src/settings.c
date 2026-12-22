@@ -40,6 +40,7 @@ struct store {
 	char dir[PATH_CAP], path[PATH_CAP], tmp[PATH_CAP];
 	pthread_mutex_t lock;
 	bool migrating;
+	int unread; /* the file could not be read: this error, and it is left alone */
 	struct settings_info info;
 	struct value *v;
 };
@@ -263,6 +264,8 @@ static size_t serialize(const struct store *st, uint8_t *buf) {
 }
 
 static int save(struct store *st) {
+	if (st->unread)
+		return st->unread;
 	uint8_t *buf = malloc(file_cap(st->ns));
 
 	if (!buf)
@@ -394,19 +397,29 @@ static void apply(struct store *st, const struct settings_old *old) {
 	}
 }
 
-/* A <file>.tmp without its file is taken when it is whole (header, records, CRC). */
 static bool tmp_valid(const char *tmp, void *ctx) {
-	struct settings_old old;
-	uint16_t version;
-	uint8_t *buf;
-	size_t n;
+	(void)tmp;
+	return *(const bool *)ctx;
+}
 
-	(void)ctx;
-	if (read_file(tmp, &buf, &n) < 0)
-		return false;
-	bool ok = parse(buf, n, &version, &old);
-	free(buf);
-	return ok;
+/* A <file>.tmp without its file is taken when it is whole (header, records, CRC). One that can't
+   be read now stays: it may be the only copy. */
+static int recover(const struct store *st) {
+	struct settings_old old;
+	struct stat sb;
+	uint16_t version;
+	uint8_t *buf = NULL;
+	size_t n = 0;
+	bool whole = false;
+
+	if (stat(st->path, &sb) < 0 && errno == ENOENT) {
+		int r = read_file(st->tmp, &buf, &n);
+		if (r < 0 && r != -EFBIG)
+			return r;
+		whole = r == 0 && parse(buf, n, &version, &old);
+		free(buf);
+	}
+	return safefile_recover(st->path, tmp_valid, &whole);
 }
 
 static void load(struct store *st, struct settings *h) {
@@ -416,11 +429,13 @@ static void load(struct store *st, struct settings *h) {
 	size_t n = 0;
 
 	set_defaults(st);
-	int r = safefile_recover(st->path, tmp_valid, NULL);
+	int r = recover(st);
 	if (r >= 0)
 		r = read_file(st->path, &buf, &n);
 	if (r == -ENOENT)
 		return;
+	if (r < 0 && r != -EFBIG)
+		st->unread = r;
 	if (r < 0 || !parse(buf, n, &version, &old)) {
 		st->info.damaged = true;
 		free(buf);
@@ -665,8 +680,10 @@ int settings_reset(struct settings *s) {
 	unlink(st->tmp);
 	if (unlink(st->path) < 0 && errno != ENOENT)
 		r = -errno;
-	else
+	else {
 		set_defaults(st);
+		st->unread = 0;
+	}
 	pthread_mutex_unlock(&st->lock);
 	if (r == 0)
 		publish(s, SETTINGS_KEY_ALL);
