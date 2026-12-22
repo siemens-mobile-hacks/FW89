@@ -73,10 +73,11 @@ if(FW89_DEC_AAC)
 	target_link_libraries(fw89_audiod_decoder PRIVATE fw89_codec_pvaac)
 endif()
 
-# Helix (D106): every board, SGOLD too (its speaker path leaves the ARM all the decoding),
+# Helix (D106): every board, SGOLD too (its speaker path leaves the ARM all the decoding) except
+# in its RAM image, where the 240 KB would leave Java without its heap,
 # with the ARM kernels and Huffman lookup. Tests set FW89_DEC_HELIX for mp3-dsp (doc/mp3-dsp.md):
 # Helix is then built but not chosen automatically, and the host gets the C kernels.
-if(FW89_BOARD)
+if(FW89_BOARD AND NOT (FW89_SGOLD_FULL AND FW89_RAMBOOT))
 	set(FW89_DEC_HELIX ON)
 endif()
 if(FW89_DEC_HELIX AND FW89_DEC_AAC AND FW89_DEC_MP3)
