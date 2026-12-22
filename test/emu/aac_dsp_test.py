@@ -157,6 +157,23 @@ def check_play(ph):
     return None
 
 
+def check_eq(ph):
+    """Change presets between AAC half-frame jobs without losing direct output."""
+    if ph.cmd('fw89 audio play /data/play.m4a', r'audio: play -?\d+') != 'audio: play 0':
+        return 'start EQ test'
+    for preset in ('flat', 'rock', 'bass', 'flat'):
+        if ph.cmd('fw89 audio eq ' + preset, r'audio: eq -?\d+') != 'audio: eq 0':
+            return 'set EQ ' + preset
+        phone_sleep(ph.name, 2)
+        st = status(ph)
+        print(f'aac EQ: {st}', flush=True)
+        if not all(x in st for x in ('state=playing', 'eq=' + preset, 'underruns=0', 'direct=1')):
+            return 'failed live AAC EQ change to ' + preset
+    if ph.cmd('fw89 audio stop', r'audio: stop -?\d+') != 'audio: stop 0':
+        return 'stop EQ test'
+    return None
+
+
 def check_tone(wav, seconds):
     rate, x = audio.read_wav(wav)
     spans = tones(x, rate, TONE_HZ, seconds - 0.2)
@@ -212,7 +229,7 @@ def check(a, base):
     work = ROOT / 'build' / (a.board + '-debug') / ('aac-dsp-gprs' if a.gprs else 'aac-dsp-test')
     data = work / 'data'
     data.mkdir(parents=True, exist_ok=True)
-    seconds = 20 if a.gprs else 3
+    seconds = 20 if a.gprs or a.eq else 3
     streams = fixtures(data, seconds)
     flash = work / 'test.bin'
     run(FW + ['flash', '--board', a.board, '--debug', '--base', Path(base).resolve(),
@@ -223,6 +240,8 @@ def check(a, base):
                    '--serial', '--wav', *([] if a.gprs else ['--gsm', 'off'])])
         if not emu('wait', a.name, '--serial', r'fw89_main: ui -?\d+', '--timeout', 180):
             return 'boot'
+        if a.eq:
+            return check_eq(ph)
         if a.gprs:
             if not emu('wait', a.name, '--serial', r'gprs pdch tn', '--timeout', 600):
                 return 'no packet channel (SKIP)'
@@ -247,7 +266,9 @@ def main():
     parser.add_argument('--board', choices=('el71', 'e71', 's75', 's68'), default='el71')
     parser.add_argument('--name', default='aac-dsp')
     parser.add_argument('--base')
-    parser.add_argument('--gprs', action='store_true')
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--gprs', action='store_true')
+    mode.add_argument('--eq', action='store_true', help='exercise live EQ changes during direct AAC')
     parser.add_argument('--no-build', action='store_true')
     a = parser.parse_args()
     base = a.base or os.getenv('FW89_FULLFLASH_' + a.board.upper())

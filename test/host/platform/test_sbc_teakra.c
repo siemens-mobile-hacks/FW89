@@ -264,6 +264,64 @@ static int chain(TeakraContext *t, const uint16_t *program, FILE *aac) {
 	return 0;
 }
 
+/* Exercise both channels, clipping, and feedback across consecutive blocks. */
+static int check_eq(TeakraContext *t) {
+	Teakra_Reset(t);
+	load_records(t, fw89_dsp_mp3_eq_records, FW89_DSP_MP3_EQ_RECORDS);
+	/* Configure fractional mode, call two passes, post completion and loop. */
+	const uint16_t stub[] = {0x5e08, 1, 0x5e18, 2, 0x41c0, FW89_DSP_MP3_CORE_EQ_CODE,
+	        0x5e18, 1, 0xd4bc, DONE, 0x4180, 0};
+	for (unsigned i = 0; i < sizeof(stub) / sizeof(*stub); i++)
+		Teakra_ProgramWrite(t, i, stub[i]);
+	const int16_t taps[] = {12345, -3123, 1200, 2400, -1200};
+	int state[2][5] = {0};
+	for (unsigned c = 0; c < 2; c++) {
+		unsigned row = FW89_DSP_MP3_CORE_EQ_COEFF + 6 * c;
+		Teakra_DataWrite(t, row, 0xd6db + c, true);
+		for (unsigned j = 0; j < 5; j++) {
+			Teakra_DataWrite(t, row + j + 1, taps[j], true);
+			Teakra_DataWrite(t, FW89_DSP_MP3_CORE_EQ_STATE + 5 * c + j, 0, true);
+		}
+	}
+	for (unsigned block = 0; block < 2; block++) {
+		int16_t expected[640];
+		for (unsigned i = 0; i < 640; i++) {
+			int x = (int16_t)((block * 640 + i) * 5371 + 123);
+			Teakra_DataWrite(t, 0xd6db + i, x, true);
+			int *s = state[i % 2];
+			int sum = s[0] + x * taps[0];
+			for (unsigned j = 1; j < 5; j++)
+				sum += s[j] * taps[j];
+			if (sum < -268435456)
+				sum = -268435456;
+			if (sum > 268435455)
+				sum = 268435455;
+			s[0] = sum & 8191;
+			s[2] = s[1];
+			s[1] = x;
+			s[4] = s[3];
+			expected[i] = s[3] = sum >> 13;
+		}
+		Teakra_DataWrite(t, DONE, 0, true);
+		for (unsigned steps = 0; steps < 100000 && !Teakra_DataRead(t, DONE, true); steps++)
+			Teakra_Run(t, 1);
+		if (!Teakra_DataRead(t, DONE, true))
+			return 1;
+		for (unsigned i = 0; i < 10; i++)
+			if ((int16_t)Teakra_DataRead(t, FW89_DSP_MP3_CORE_EQ_STATE + i, true) !=
+			        state[i / 5][i % 5])
+				return 1;
+		for (unsigned i = 0; i < 640; i++) {
+			int y = (int16_t)Teakra_DataRead(t, 0xd6db + i, true);
+			if (y != expected[i]) {
+				fprintf(stderr, "EQ block %u sample %u got %d expected %d\n", block, i, y, expected[i]);
+				return 1;
+			}
+		}
+	}
+	return 0;
+}
+
 int main(int argc, char **argv) {
 	uint16_t program[1024];
 	FILE *file = argc == 2 ? fopen(argv[1], "rb") : NULL;
@@ -280,6 +338,8 @@ int main(int argc, char **argv) {
 	if (pos != words)
 		return 2;
 	TeakraContext *t = Teakra_Create();
+	if (check_eq(t))
+		return 1;
 	int rc = compare(t, program);
 	if (!rc)
 		rc = chain(t, program, NULL);

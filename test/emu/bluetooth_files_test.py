@@ -1189,7 +1189,7 @@ def main():
     parser.add_argument('--music-card', type=Path, help='headphones: card image with one music file at root')
     parser.add_argument('--passthrough', type=Path, help='compare AAC packets to this M4A or ADTS file')
     parser.add_argument('--reject-volume', action='store_true')
-    parser.add_argument('--expect-direct', choices=('mp3', 'aac'),
+    parser.add_argument('--expect-direct', choices=('mp3', 'aac', 'flac'),
                         help='require DSP synthesis to SBC without PCM readback')
     parser.add_argument('--arm', action='store_true', help='exercise MP3 playback with the DSP decoders off')
     parser.add_argument('--cpu-max', type=int, choices=[52, 104, 208],
@@ -1266,9 +1266,13 @@ def main():
                 if args.expect_direct:
                     log = Phone(args.name, args.board).log.read_bytes()
                     prefix = b'dsp-info: ' + args.expect_direct.encode()
-                    counters = re.findall(prefix + rb' .*?readback=(\d+) direct=(\d+)', log)
-                    assert counters and counters[-1][0] == b'0' and int(counters[-1][1]), counters
-                    assert re.search(rb'audio: status state=playing .*output=bluetooth .*direct=1', log)
+                    if args.expect_direct == 'flac':
+                        counters = re.findall(prefix + rb' .*?frames=(\d+) refused=0 .*?direct=(\d+)', log)
+                        assert counters and counters[-1][0] == counters[-1][1] and int(counters[-1][1]), counters
+                    else:
+                        counters = re.findall(prefix + rb' .*?readback=(\d+) direct=(\d+)', log)
+                        assert counters and counters[-1][0] == b'0' and int(counters[-1][1]), counters
+                    assert re.search(rb'audio: status state=playing .*output=bluetooth .*underruns=0 direct=1', log)
                     print('PASS direct', args.expect_direct, counters[-1])
             except TimeoutError:
                 emu_ok('serial', args.name, '--send', r'fw89 bt status\rfw89 bt dump\r',

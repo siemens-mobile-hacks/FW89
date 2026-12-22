@@ -177,9 +177,9 @@ disconnects. Emulation cannot establish these on the handset.
 
 ### Other paths investigated
 
-- AAC synthesis ends at P:1E5C (exclusive), SBC occupies P:1E60–1EAB
-  and the synthesis worker starts at P:1EB1. The two gaps contain four
-  and five words. Moving joint stereo, allocation, quantization, bit
+- AAC synthesis ends at P:1E61 (exclusive), SBC occupies P:1E64–1EAF
+  and the synthesis worker starts at P:1EB1. The gaps leave four
+  words in total. Moving joint stereo, allocation, quantization, bit
   packing and CRC there requires a new program layout or an overlay
   switch at audio rate. The current route keeps them on ARM.
 - The FLAC overlay extends to P:1E2E (exclusive). Its output starts at

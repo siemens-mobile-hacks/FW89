@@ -92,7 +92,7 @@ enum dec_rank {
  * audiod/aac_synth.h as codec says, channels as in its flags); a NULL job is frames of silence,
  * or with again, frames of the last job's output (an AAC frame plays in two halves).
  */
-enum { DEC_DIRECT_MP3, DEC_DIRECT_AAC, DEC_DIRECT_RAW_AAC };
+enum { DEC_DIRECT_MP3, DEC_DIRECT_AAC, DEC_DIRECT_RAW_AAC, DEC_DIRECT_FLAC };
 struct dec_direct_granule {
 	uint16_t *job;
 	size_t words;

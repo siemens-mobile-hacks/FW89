@@ -316,6 +316,15 @@ Across five warmed runs with grouping enabled, median time changed from 1.86 to
   (1.3 % of the ARM).
 - So only the one mode exists (proposed in T5.1d's report).
 
+**Direct FLAC playback**
+
+For supported seekable files at the output rate, audiod queues one compressed
+frame at a time. The DSP copies decoded groups to the synthesis job area and
+appends them to the PCM FIFO, including seeks into a frame. The input window
+ends before D:2400. This supports local output and matching-rate Bluetooth
+SBC. Check the FLAC direct frame count with `fw89 dsp-info`. Higher bit
+depths than 16 bits use the software decoder.
+
 **Boards:**
 - **EL71 and E71** enable FLAC on the DSP. With memory timing enabled, both produced
   identical PCM hashes for the two stereo fixtures above. On E71, the 997 Hz capture

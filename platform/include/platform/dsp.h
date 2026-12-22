@@ -233,7 +233,10 @@ struct dsp_direct_granule {
 	size_t words;
 	unsigned int head, frames;
 	bool again;
+	bool flac; /* append the FLAC group already in the job buffer */
 };
+/* After direct start, before any samples. Five Q13 taps per band, feedback negated. */
+int dsp_pcm_direct_eq(const int16_t *taps, unsigned bands);
 int dsp_pcm_direct_start(unsigned int channels, uint16_t gain);
 int dsp_pcm_direct_granule(const struct dsp_direct_granule *g, unsigned *cookie);
 int dsp_pcm_direct_gain(uint16_t gain);
@@ -328,6 +331,7 @@ struct dsp_flac_frame {
 #define DSP_FLAC_MAX_FRAME 19192u
 
 struct dsp_flac_stats {
+	uint32_t direct; /* complete frames without ARM PCM readback */
 	uint32_t frames;  /* decoded on the DSP */
 	uint32_t refused; /* not taken (too long, unsupported) or failed on the DSP */
 	uint32_t slices;  /* FLAC_RUN commands */
@@ -340,6 +344,8 @@ struct dsp_flac_stats {
 bool dsp_flac_available(void);
 /* Decodes one frame into pcm (blocksize * channels samples): the frame count, or a negative
  * errno (-ENOTSUP for what the DSP code doesn't take); the caller decodes the frame itself then. */
+typedef int (*dsp_flac_sink)(void *ctx, unsigned head, unsigned frames);
+long dsp_flac_direct(const struct dsp_flac_frame *f, unsigned skip, dsp_flac_sink sink, void *ctx);
 long dsp_flac_decode(const struct dsp_flac_frame *f, int16_t *pcm);
 void dsp_flac_get_stats(struct dsp_flac_stats *out, bool reset);
 /* Reads the loaded code back: the number of words that differ from it, or a negative errno. */

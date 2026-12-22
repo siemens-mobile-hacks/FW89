@@ -2,7 +2,7 @@
 // TeakLite SBC, eight subbands, 16 blocks per channel.
 // 72 history words followed by 128 new samples, oldest first.
 // The host test supplies tap offsets, 16 sets of five taps and the cosine matrix.
-.equ CODE 1E60
+.equ CODE 1E64
 .equ ROUTE_FIR 1FEC
 .equ SHARED D380
 .equ OFFSET F400

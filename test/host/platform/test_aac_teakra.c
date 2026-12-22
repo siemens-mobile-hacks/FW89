@@ -94,7 +94,7 @@ struct segments {
 static bool segment(struct segments *g, int first, int windows, int len) {
 	if (g->nseg == 64 || (size_t)(g->nval + windows * len + 3 * (g->nseg + 1) + 64) > g->room)
 		return false;
-	unsigned max = 0, top = g->extreme ? 256 : rnd() % 4 ? 16 : 256;
+	unsigned max = 0, top = g->extreme ? AAC_VALUE_MAX + 1 : rnd() % 4 ? 16 : 256;
 	for (int i = 0; i < windows * len; i++) {
 		unsigned m = rnd() % 3 ? rnd() % top : 0;
 		max = m > max ? m : max;

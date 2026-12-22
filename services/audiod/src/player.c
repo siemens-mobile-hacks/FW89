@@ -8,6 +8,7 @@
 
 #include <midi/midi.h>
 
+#include "audiod/flac_dsp.h"
 #include "audiod/feed.h"
 #include <platform/lagtrace.h>
 #include <tags/tags.h>
@@ -40,6 +41,10 @@ struct jq_entry {
 /* One decode call: two MP3 frames of two granules after a seek's pre-roll of 7 frames, or two AAC
  * frames of two halves after one of a frame. */
 #define JQ_RESERVE    (20u * JQ_ENTRY_MAX)
+/* FLAC emits at most one full frame, including after a seek. Allow a wrap
+ * with almost an entire entry left at the end of the queue. */
+_Static_assert(JQ_RESERVE >= 2 * (sizeof(struct jq_entry) + DEC_FLAC_DSP_MAX_FRAME + 12),
+        "direct FLAC frame and wrap");
 #define JQ_WRAP       0xFFFFu
 
 enum { BANK_UNKNOWN, BANK_SEARCHING, BANK_READY };
@@ -154,7 +159,7 @@ struct player {
 	 * job queue holds the granules of the ring's direct frames, entries of struct jq_entry and
 	 * the job's words, never across the end (JQ_WRAP marks the jump); byte counts since its
 	 * creation: the decoder writes from jq_put and publishes with jq_wr, the output reads at
-	 * jq_rd. Direct output stops with a non-flat EQ, a beep or an error (no_direct). */
+	 * jq_rd. Direct output stops with an unsupported EQ, a beep or an error (no_direct). */
 	uint8_t *jq;
 	size_t jq_bytes; /* as many as the ring's: about 1.1 to 1.9 s of granules at 44.1 kHz */
 	uint64_t jq_rd, jq_wr, jq_put;
@@ -350,9 +355,10 @@ static void jq_sink(void *ctx, const struct dec_direct_granule *g) {
 	size_t n = sizeof(struct jq_entry) + (g->job ? g->words * 2 : 0);
 	size_t at = (size_t)(p->jq_put % p->jq_bytes);
 
-	if (p->jq_put + n + JQ_ENTRY_MAX > p->jq_end)
+	size_t padding = p->jq_bytes - at < n ? p->jq_bytes - at : 0;
+	if (p->jq_put + padding + ((n + 3) & ~(size_t)3) > p->jq_end)
 		return; /* can't happen: decode_main keeps JQ_RESERVE free */
-	if (p->jq_bytes - at < n) {
+	if (padding) {
 		if (p->jq_bytes - at >= sizeof(struct jq_entry))
 			((struct jq_entry *)(p->jq + at))->words = JQ_WRAP;
 		p->jq_put += p->jq_bytes - at;
@@ -412,8 +418,13 @@ static bool eq_flat(const struct player *p) {
 }
 
 /* Lock held. */
+static bool direct_eq_supported(const struct player *p) {
+	return p->cfg.out->direct_eq && (!p->cfg.out->preferred_rate || !p->cfg.out->preferred_rate());
+}
+
 static bool direct_wanted(const struct player *p) {
-	return p->cfg.out->direct_granule && !p->no_direct && eq_flat(p) && p->beep_req < 0 &&
+	return p->cfg.out->direct_granule && !p->no_direct &&
+	       (eq_flat(p) || direct_eq_supported(p)) && p->beep_req < 0 &&
 	       !audiod_beep_active(&p->beep) &&
 	       (!p->cfg.out->direct_ready || p->cfg.out->direct_ready(p->cfg.out_ctx));
 }
@@ -618,7 +629,8 @@ static int track_open(struct player *p, struct track *t, unsigned int slot, cons
 	t->out_rate = rate ? rate : audiod_out_rate(t->info.sample_rate);
 	pthread_mutex_lock(&p->mu);
 	bool direct = !feed && p->jq && t->info.seekable && native_rate(t->info.sample_rate) &&
-	        (!rate || rate == t->info.sample_rate) && direct_wanted(p);
+	        (!rate || rate == t->info.sample_rate) && direct_wanted(p) &&
+	        (t->info.format != TAGS_FMT_FLAC || p->cfg.out->direct_flac);
 	pthread_mutex_unlock(&p->mu);
 	unsigned limit = direct && p->cfg.out->aac_limit ? p->cfg.out->aac_limit() : 0;
 	if (direct && (limit ? dec_set_passthrough(t->dec, jq_sink, p, limit) :
@@ -887,11 +899,17 @@ static int out_start(struct player *p, unsigned int rate, bool direct) {
 	unsigned int output = p->output, step = p->vol.step, channels = p->pi.channels;
 	uint16_t gain = output_gain(p);
 
+	if (p->eq.rate != rate) {
+		audiod_eq_init(&p->eq, rate);
+		audiod_eq_set(&p->eq, p->eq_gains);
+	}
 	p->vol_dirty = false;
 	pthread_mutex_unlock(&p->mu);
 	err = p->cfg.out->start(p->cfg.out_ctx, rate, output, step);
 	if (!err && direct) {
 		err = p->cfg.out->direct_start(p->cfg.out_ctx, channels, gain);
+		if (!err && p->eq.active)
+			err = p->cfg.out->direct_eq ? p->cfg.out->direct_eq(&p->eq) : -ENOTSUP;
 		if (err)
 			p->cfg.out->stop(p->cfg.out_ctx);
 	}
@@ -904,10 +922,6 @@ static int out_start(struct player *p, unsigned int rate, bool direct) {
 	p->direct_cookie = 0;
 	p->run_rate = rate;
 	p->run_output = output;
-	if (p->eq.rate != rate) {
-		audiod_eq_init(&p->eq, rate);
-		p->eq_dirty = true;
-	}
 	return 0;
 }
 
@@ -1276,10 +1290,21 @@ static void *output_main(void *arg) {
 		bool direct = play && p->pi.direct;
 
 		if (p->eq_dirty) {
-			audiod_eq_set(&p->eq, p->eq_gains);
-			p->eq_dirty = false;
+			bool restart = p->running && p->run_direct && direct_eq_supported(p) &&
+			        memcmp(p->eq.gains, p->eq_gains, sizeof(p->eq_gains));
+			/* AAC appends the second half of a frame using the first half's
+			 * cookie. Drain that half before restarting the output. */
+			struct jq_entry *next = restart ? jq_peek(p) : NULL;
+			if (!restart || (next && !next->again)) {
+				audiod_eq_set(&p->eq, p->eq_gains);
+				p->eq_dirty = false;
+				if (restart) {
+					out_stop(p);
+					continue;
+				}
+			}
 		}
-		if (direct && p->eq.active && leave_direct(p, false))
+		if (direct && p->eq.active && !direct_eq_supported(p) && leave_direct(p, false))
 			continue;
 
 		/* Leaving direct output seeks the decoder and empties the PCM

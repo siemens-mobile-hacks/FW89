@@ -4,7 +4,7 @@
 // job program replaces MP3's in the codec overlay, and its memory doesn't overlap theirs.
 
 .equ SYNTH 1A5E				// the codec overlay: the job program
-.equ OVERLAY_END 1E86			// FIR's program follows (doc/hw/dsp-memory-map.md fact 31)
+.equ OVERLAY_END 1E64			// SBC or local EQ follows
 
 // XRAM kept between jobs (cleared by a job with the reset flag)
 .equ OV0 0A00				// overlap: 1024 PCM values per channel at half scale, 16 bits
@@ -22,6 +22,7 @@
 .equ SO 1A00				// sin(pi (2n + 1) / 4096), n = 0..1023: the long sine window
 .equ SE 1E00				// sin(pi m / 1024), m = 0..512
 .equ KBDS 2001				// the short KBD window's rising half (128)
+.equ P43_HIGH 3A00			// q=256..351, through D:3ABF (memory map fact 25)
 .equ P43 2081				// q^(4/3) * 2^19, q = 0..255
 .equ FRAC 2281				// 2^(i/4) * 2^14, i = 0..3
 .equ ONE 2285				// 7FFF: a window of ones

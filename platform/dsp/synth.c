@@ -52,7 +52,7 @@ _Static_assert(FW89_DSP_MP3_CORE_PENDING == FW89_DSP_MP3_CORE_FROM + 2,
 _Static_assert(FW89_DSP_MP3_CORE_WIN >= 0xf580 && FW89_DSP_MP3_CORE_YRAM_END <= 0xfa00,
         "tables in the checked YRAM");
 _Static_assert(FW89_DSP_AAC_SYNTH == FW89_DSP_MP3_CORE_SYNTH &&
-                       FW89_DSP_AAC_SYNTH_END <= FW89_DSP_FIR_CODE,
+                       FW89_DSP_AAC_SYNTH_END <= FW89_DSP_MP3_CORE_EQ_CODE,
         "the AAC job program fits the codec overlay");
 _Static_assert(FW89_DSP_AAC_JOB == JOB && FW89_DSP_AAC_JOB_END <= FW89_DSP_MP3_CORE_JOB_END &&
                        FW89_DSP_AAC_MAGIC == FW89_DSP_MP3_CORE_MAGIC,
@@ -110,12 +110,11 @@ bool dsp_synth_available(enum dsp_synth c) {
  * AAC's tables (doc/hw/dsp-memory-map.md fact 39). */
 void dsp_synth_invalidate(bool reset) {
 	jobs.state = false;
-	if (jobs.tables == DSP_SYNTH_AAC)
-		jobs.tables = NO_TABLES;
+	/* FLAC predictor scratch also overlaps the high P43 extension. */
+	jobs.tables = NO_TABLES;
 	if (reset) {
 		jobs.loaded = false;
 		jobs.counted = false;
-		jobs.tables = NO_TABLES;
 		for (unsigned i = 0; i < DSP_SYNTHS; i++)
 			codecs[i].failed = false;
 	}
@@ -437,6 +436,18 @@ bool dsp_synth_direct_ready(enum dsp_synth c) {
 	       !dsp_staging_claimed();
 }
 
+/* FLAC_RUN staged this group at JOB. Do not install a synthesis
+ * overlay over the suspended FLAC decoder or reset the FIFO. */
+int dsp_synth_flac_append(unsigned from, unsigned count) {
+	hal_mutex_lock(&dsp_codec_lock);
+	int ret = -ENOTSUP;
+	if (jobs.loaded && !dsp_codecs_stale() && available() &&
+	        dsp_overlay_resident(DSP_OVERLAY_FLAC) && from + count <= 480)
+		ret = run(FW89_DSP_MP3_CORE_APPEND, NULL, 0, from, count, NULL, 0);
+	hal_mutex_unlock(&dsp_codec_lock);
+	return ret;
+}
+
 int dsp_synth_direct_poke(void) {
 	uint16_t pending;
 
@@ -453,6 +464,42 @@ int dsp_synth_direct_poke(void) {
 
 /* The FIFO empty, its channels and the gain the first block starts at. The codec's program and
  * tables load with its first job. */
+/* Each enabled band has separate left/right histories and a common set of taps. */
+int dsp_synth_eq(const int16_t *taps, unsigned bands) {
+	uint16_t state[50] = {0}, rows[60];
+	_Static_assert(FW89_DSP_MP3_CORE_CONTROL_END <= FW89_DSP_MP3_CORE_EQ_STATE &&
+	               FW89_DSP_MP3_CORE_EQ_STATE + 50 <= 0x6788, "EQ history");
+	if (!bands || bands > 5 || !taps)
+		return -EINVAL;
+	for (unsigned i = 0; i < bands * 2; i++) {
+		rows[i * 6] = 0xd6db + i % 2;
+		memcpy(rows + i * 6 + 1, taps + (i / 2) * 5, 5 * sizeof(*taps));
+	}
+	hal_mutex_lock(&dsp_codec_lock);
+	bool claimed;
+	uint32_t epoch = dsp_xram_epoch(&claimed);
+	int ret = claimed ? -ENOTSUP : dsp_power_hold();
+	if (!ret) {
+		dsp_codecs_sync();
+		dsp_filter_invalidate();
+		const struct fw89_dsp_record *r = fw89_dsp_mp3_eq_records;
+		ret = dsp_write_prog(r->address, r->data, r->words);
+		if (!ret)
+			ret = transfer(DSP_CMD_WRITE_DSP, FW89_DSP_MP3_CORE_EQ_STATE, state, bands * 10);
+		if (!ret)
+			ret = transfer(DSP_CMD_WRITE_DSP, FW89_DSP_MP3_CORE_EQ_COEFF, rows, bands * 12);
+		if (!ret && (epoch != dsp_xram_epoch(&claimed) || claimed))
+			ret = -ENOTSUP;
+		if (!ret) {
+			uint16_t count = bands * 2;
+			hal_dsp_shared_write(FW89_DSP_MP3_CORE_EQ_COUNT - HAL_DSP_SHARED_DSP, &count, 1);
+		}
+		dsp_power_release();
+	}
+	hal_mutex_unlock(&dsp_codec_lock);
+	return ret;
+}
+
 int dsp_synth_direct_begin(unsigned channels, uint16_t gain) {
 	uint16_t control[4] = {0, 0, (uint16_t)channels, gain};
 	_Static_assert(FW89_DSP_MP3_CORE_CUR == FW89_DSP_MP3_CORE_WR + 3, "WR, RD, NCH, CUR");

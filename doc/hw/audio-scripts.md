@@ -280,3 +280,25 @@ interpreters agreed on all 628 sequences, including the handset call
 selectors (Format Call, Freq08, Volume 8). E71 starts at the EL71 volume
 settings with its own routing script. Physical output levels and microphone
 operation still need hardware testing.
+
+### PCM processing and reuse
+
+On S75v40, running the open script for PCM0, PlaySpk, stereo, no accessory,
+volume 10 and EQ bypass selects the sample rate at script word 0x27AB.
+Command 45 sets the PCM block size at 0x279B (16 kHz) or 0x27A6 (44.1 kHz).
+The switch at 0x206B also changes the command 43 descriptors for both
+channels, including slots 0x6209 and 0x630A at 0x214C and 0x2158 for
+44.1 kHz. Repeating at 8, 16, 32, 44.1 and 48 kHz gives five different
+parameter sets. The downstream chain includes the two channels and the
+output stage (0x2197–0x21A7 at 44.1 kHz). This shows configuration of
+the live PCM route. It does not establish an independent resampler or a
+mixer with a second arbitrary PCM input and caller-owned output.
+
+In the 0801 DSP ROM listing the middle of the three pages covering
+P:E495 has entry points at P:E495 and P:E49A. P:E495–E49E selects
+D:5C04 or D:5C10 and reads D:ED52 or D:ED53. P:E49E–E4C0 uses
+D:ED60 and a coefficient pointer at D:ED54 for a multiply-accumulate
+loop. The other pages do not have both entries at those boundaries.
+The address alone therefore does not identify a callable filter. Its
+state belongs to the active route. FW89 leaves that state alone and
+uses its own direct-output filter, interpolation and software mixing.

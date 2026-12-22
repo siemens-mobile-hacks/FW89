@@ -453,6 +453,7 @@ static int direct_begin(unsigned int channels, uint16_t g) {
 		return ret;
 	pcm.stats.direct_gain = g;
 	hal_dsp_shared_write(DIRECT_REQ, zero, 3);
+	hal_dsp_shared_write(FW89_DSP_MP3_CORE_EQ_COUNT - HAL_DSP_SHARED_DSP, zero, 1);
 	hal_dsp_shared_write(DIRECT_GAIN, &g, 1);
 	pcm.req = 0;
 	pcm.direct_ch = channels;
@@ -542,8 +543,9 @@ static int direct_granule_locked(const struct dsp_direct_granule *g, unsigned *c
 	hal_irqstate_t st = hal_irq_save();
 	pcm.inflight = true;
 	hal_irq_restore(st);
-	ret = dsp_synth_direct_job(g->codec, g->job, g->words, g->head * pcm.direct_ch, count,
-	        g->again, cookie);
+	ret = g->flac ? dsp_synth_flac_append(g->head * pcm.direct_ch, count) :
+	        dsp_synth_direct_job(g->codec, g->job, g->words, g->head * pcm.direct_ch, count,
+	                g->again, cookie);
 	st = hal_irq_save();
 	pcm.inflight = false;
 	if (!ret)
@@ -632,8 +634,9 @@ static int bt_granule_locked(const struct dsp_direct_granule *g, unsigned *cooki
 	unsigned count = g->frames * pcm.direct_ch;
 	if (!g->job && !count)
 		return 0;
-	int ret = dsp_synth_direct_job(g->codec, g->job, g->words, g->head * pcm.direct_ch,
-	        count, g->again, cookie);
+	int ret = g->flac ? dsp_synth_flac_append(g->head * pcm.direct_ch, count) :
+	        dsp_synth_direct_job(g->codec, g->job, g->words, g->head * pcm.direct_ch, count,
+	                g->again, cookie);
 	if (ret < 0)
 		return ret;
 	pcm.level += count;
@@ -755,6 +758,11 @@ int dsp_pcm_write(const int16_t *samples, size_t n) {
 
 int dsp_pcm_volume(unsigned int step) {
 	LOCKED(volume_locked(step));
+}
+
+int dsp_pcm_direct_eq(const int16_t *taps, unsigned bands) {
+	LOCKED(pcm.direct && !pcm.primed && !pcm.level && pcm.len == 640 ?
+	        dsp_synth_eq(taps, bands) : -ENOTSUP);
 }
 
 int dsp_pcm_direct_start(unsigned int channels, uint16_t gain) {

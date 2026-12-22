@@ -349,11 +349,11 @@ int dsp_info_cmd(int argc, char *argv[]) {
 	struct dsp_flac_stats fs;
 	dsp_flac_get_stats(&fs, argc > 1 && !strcmp(argv[1], "flac-reset"));
 	printf("dsp-info: flac available=%d frames=%lu refused=%lu slices=%lu samples=%llu "
-	       "busy_us=%llu run_us=%llu max_slice_us=%lu\n",
+	       "busy_us=%llu run_us=%llu max_slice_us=%lu direct=%lu\n",
 	        dsp_flac_available(), (unsigned long)fs.frames, (unsigned long)fs.refused,
 	        (unsigned long)fs.slices, (unsigned long long)fs.samples,
 	        (unsigned long long)fs.busy_us, (unsigned long long)fs.wait_us,
-	        (unsigned long)fs.max_slice_us);
+	        (unsigned long)fs.max_slice_us, (unsigned long)fs.direct);
 	return 0;
 }
 

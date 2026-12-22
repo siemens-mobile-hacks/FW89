@@ -8,6 +8,7 @@
 #include <platform/dsp.h>
 
 #include "dsp_fir_code.h"
+#include "dsp_mp3_code.h"
 #include "dsp_sbc_code.h"
 #include "dsp_internal.h"
 #include "dsp_profile.h"
@@ -43,7 +44,7 @@ static unsigned sbc_serial, sbc_owner;
 static struct dsp_sbc_stats sbc_stats;
 static uint32_t sbc_busy;
 
-_Static_assert(FW89_DSP_SBC_ANALYSIS_END <= 0x1eb1 && FW89_DSP_SBC_CODE >= 0x1e5c,
+_Static_assert(FW89_DSP_SBC_ANALYSIS_END <= 0x1eb1 && FW89_DSP_SBC_CODE >= 0x1e64,
         "SBC between AAC and the synthesis worker");
 _Static_assert(FW89_DSP_SBC_SHARED == FW89_DSP_FIR_SHARED &&
                FW89_DSP_SBC_INPUT >= FW89_DSP_SBC_SHARED + 200 &&
@@ -53,11 +54,23 @@ _Static_assert(FW89_DSP_SBC_OFFSET == FW89_DSP_FIR_COEFF &&
                FW89_DSP_SBC_OFFSET + 160 == FW89_DSP_SBC_HISTORY &&
                FW89_DSP_SBC_HISTORY + 144 <= 0xf580, "SBC coefficients and filter tails");
 
-void dsp_fir_reset(void) {
-	sbc_loaded = sbc_failed = false;
+/* The local PCM worker calls the EQ asynchronously, outside the codec lock. */
+static bool eq_active(void) {
+	uint16_t count = 0;
+	if (dsp_pcm_direct_active())
+		hal_dsp_shared_read(FW89_DSP_MP3_CORE_EQ_COUNT - HAL_DSP_SHARED_DSP, &count, 1);
+	return count != 0;
+}
+
+void dsp_filter_invalidate(void) {
+	fir.loaded = sbc_loaded = false;
 	sbc_owner = 0;
-	fir.loaded = fir.failed = false;
 	fir.phases = 0;
+}
+
+void dsp_fir_reset(void) {
+	dsp_filter_invalidate();
+	sbc_failed = fir.failed = false;
 }
 
 static bool available(uint32_t epoch) {
@@ -143,7 +156,7 @@ unsigned dsp_fir_upsample(const int16_t *taps, unsigned phases, const int16_t *i
 	bool claimed;
 	uint32_t epoch = dsp_xram_epoch(&claimed);
 	dsp_codecs_sync();
-	int ret = claimed || fir.failed ? -ENOTSUP : dsp_power_hold();
+	int ret = claimed || fir.failed || eq_active() ? -ENOTSUP : dsp_power_hold();
 	if (!ret) {
 		dsp_codecs_sync();
 		ret = prepare(taps, phases, epoch);
@@ -216,7 +229,7 @@ static bool analyze(unsigned offset, const int16_t *pcm, const int16_t *history,
 	dsp_codecs_sync();
 	bool claimed;
 	uint32_t epoch = dsp_xram_epoch(&claimed);
-	int ret = claimed || sbc_failed ? -ENOTSUP : dsp_power_hold();
+	int ret = claimed || sbc_failed || eq_active() ? -ENOTSUP : dsp_power_hold();
 	if (!ret) {
 		dsp_codecs_sync();
 		ret = prepare_sbc(epoch);

@@ -135,7 +135,7 @@ static int dequantize(void *ctx, const MP3DspChannel *chs, int nch, int outch, i
 				unsigned m = (unsigned)h & 0x7fffffffu;
 				if (m > max)
 					max = m;
-				values[at] = (uint16_t)((m & 0xff) | (h < 0 ? 0x8000u : 0));
+				values[at] = (uint16_t)((m & 0x1ff) | (h < 0 ? 0x8000u : 0));
 			}
 			if (mp3_synth_segment(p + g * MP3_SEG_WORDS, sg->len, sg->out, sg->stride, sg->gain,
 			            max) < 0)

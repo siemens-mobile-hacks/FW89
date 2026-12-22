@@ -54,6 +54,8 @@ struct player_out_ops {
 	 * the output thread without the lock. After start(): the DSP synthesizes and plays the
 	 * granules of a track with channels (1 or 2) itself, at Q15 gain (32768: unity). A granule
 	 * waits while the DSP's queue is full; cookie is the player's (dsp_mp3_granule()). */
+	bool direct_flac;
+	int (*direct_eq)(const struct audiod_eq *eq);
 	int (*direct_start)(void *ctx, unsigned int channels, uint16_t gain);
 	int (*direct_granule)(void *ctx, const struct dec_direct_granule *g, unsigned int *cookie);
 	int (*direct_gain)(void *ctx, uint16_t gain);
