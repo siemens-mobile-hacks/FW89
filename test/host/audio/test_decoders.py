@@ -31,6 +31,7 @@ WORK = Path(os.environ.get("FW89_AUDIO_WORK", ROOT / "build/host/audio-work"))
 PCMDEC = os.environ.get("PCMDEC")
 PCMDEC_ARM = os.environ.get("PCMDEC_ARM")
 DECFUZZ = os.environ.get("DECFUZZ")
+DECIOERR = os.environ.get("DECIOERR")
 REGTEST = os.environ.get("REGTEST")
 AMRTOOL = os.environ.get("AMRTOOL")
 AACENC_HE = os.environ.get("AACENC_HE")
@@ -675,6 +676,30 @@ class FlacDsp(unittest.TestCase):
 
 
 @unittest.skipUnless(REGTEST, "REGTEST not set")
+class ReadErrors(unittest.TestCase):
+    """A card error is DEC_ERR_IO, not the end of the song, and a seek recovers from it (L23)."""
+
+    def test_error_and_recovery(self):
+        cases = [("mp3_cbr128_44k_st.mp3", ("pvmp3", "helix-mp3", "mp3-dsp")),
+                 ("mp3_vbr_48k_st.mp3", ("pvmp3",)),
+                 ("aac_lc_48k_st.aac", ("pvaac", "helix-aac", "aac-dsp")),
+                 ("aac_adif_48k_st.aac", ("pvaac",)),
+                 # The sample tables at the end of the file, then at its start.
+                 ("aac_lc_44k_st.m4a", ("auto", "helix-m4a", "m4a-dsp")),
+                 ("aac_lc_fast_44k_st.m4a", ("auto", "m4a-dsp")),
+                 ("flac_16_44k_st.flac", ("dr_flac", "flac-dsp")),
+                 ("flac_noseek_22k_mo.flac", ("dr_flac", "flac-dsp")),
+                 ("wav_pcm16_44k_st.wav", ("wav",)), ("wav_ima_44k_st.wav", ("wav",))]
+        cases += [(n, ("tremor",)) for n in fixtures("ogg_q")]
+        cases += [(n, ("opencore-amrnb",)) for n in fixtures("amr_")[:1]]
+        for name, backends in cases:
+            for backend in backends:
+                with self.subTest(name=name, backend=backend):
+                    r = subprocess.run([DECIOERR, str(FX / name), backend],
+                                       capture_output=True, text=True, timeout=120)
+                    self.assertEqual(r.returncode, 0, r.stderr[-2000:])
+
+
 class Registry(unittest.TestCase):
     def test_ranking_and_fallback(self):
         amr = WORK / "registry.amr"

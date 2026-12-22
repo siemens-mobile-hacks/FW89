@@ -282,12 +282,20 @@ static const uint8_t *entry(const struct dec_reader *rd, struct mp4_table *tb, u
 		uint32_t k = sizeof(tb->buf) / tb->esize;
 		if (k > tb->n - i)
 			k = tb->n - i;
-		if (!dec_pread(rd, tb->buf, (size_t)k * tb->esize, tb->off + (uint64_t)i * tb->esize))
+		size_t n = (size_t)k * tb->esize;
+		tb->count = 0;
+		ssize_t got = dec_pread_some(rd, tb->buf, n, tb->off + (uint64_t)i * tb->esize);
+		tb->error = got < 0;
+		if (got != (ssize_t)n)
 			return NULL;
 		tb->first = i;
 		tb->count = k;
 	}
 	return tb->buf + (size_t)(i - tb->first) * tb->esize;
+}
+
+bool mp4_read_failed(const struct mp4_track *t) {
+	return t->stsc.error || t->stsz.error || t->stco.error;
 }
 
 static bool chunk_offset(

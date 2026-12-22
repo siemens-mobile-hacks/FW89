@@ -31,7 +31,9 @@ firmware build. The API is `include/audiod/decoder.h`.
   `.flac`, `.ogg/.oga`, `.wav`, `.amr`, `.awb`).
 - **Readers** (`struct dec_reader`: read, seek, size) over a file descriptor or a buffer. Every
   backend reads through a small buffer of its own (`struct dec_in`, 4-8 KiB), never more than it
-  needs: seeking in a 100 MB file reads only the frames it has to.
+  needs: seeking in a 100 MB file reads only the frames it has to. A failed read
+  ends the decoding with `DEC_ERR_IO`, never as the end of the stream does, also where the error
+  passes through dr_flac or Tremor, which take it for the end; the next `dec_seek()` reads again.
 - **Output:** interleaved signed 16-bit PCM in native byte order, mono or stereo, at the
   stream's own rate: what the DSP PCM path takes ([hw/dsp-audio-el71.md](hw/dsp-audio-el71.md)).
   Resampling to 32/44.1/48 kHz is T5.2's (D22). More than two channels is refused.

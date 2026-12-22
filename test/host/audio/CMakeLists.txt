@@ -48,6 +48,7 @@ target_compile_definitions(pcmdec PRIVATE PCMDEC_FLAC_MODEL=1 PCMDEC_MP3_MODEL=1
 	PCMDEC_AAC_MODEL=1)
 fw89_audio_tool(decfuzz decfuzz.c)
 fw89_audio_tool(regtest regtest.c)
+fw89_audio_tool(decioerr decioerr.c aacmodel.c flacmodel.c mp3model.c)
 
 # audiod: unit tests of the pipeline, read-ahead and player, and the host pipeline that renders
 # the reference outputs for the emulator tests (test/emu/audiod_test.py).
@@ -70,6 +71,7 @@ set(FW89_AUDIO_ENV
 	"PCMDEC=$<TARGET_FILE:pcmdec>"
 	"DECFUZZ=$<TARGET_FILE:decfuzz>"
 	"REGTEST=$<TARGET_FILE:regtest>"
+	"DECIOERR=$<TARGET_FILE:decioerr>"
 	"FW89_AUDIO_WORK=${CMAKE_BINARY_DIR}/audio-work"
 	"FW89_ROOT=${FW89_ROOT}"
 	"ASAN_OPTIONS=detect_leaks=1:exitcode=99"

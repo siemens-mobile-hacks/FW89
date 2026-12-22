@@ -161,7 +161,7 @@ static long read_au(struct aac *s) {
 		uint64_t off;
 		uint32_t size;
 		if (!mp4_next(s->rd, &s->trk, &s->cur, &off, &size))
-			return 0;
+			return mp4_read_failed(&s->trk) ? DEC_ERR_IO : 0;
 		if (size > AAC_MAX_AU)
 			return DEC_ERR_CORRUPT;
 		if (!dec_pread(s->rd, s->au_buf, size, off))
@@ -171,7 +171,7 @@ static long read_au(struct aac *s) {
 		s->blocks_left = 1;
 	} else if (s->adif) {
 		if (s->adif_end)
-			return 0;
+			return s->in.error ? DEC_ERR_IO : 0;
 		uint64_t at = din_tell(&s->in);
 		long r = adif_fill(s);
 		if (r <= 0)
@@ -546,7 +546,7 @@ static int m4a_open(void *state, const struct dec_reader *rd, const struct dec_p
 		if (!mp4_seek_sample(rd, &s->trk, &s->cur, (uint32_t)s->au)) {
 			free(s->mem);
 			s->mem = NULL;
-			return DEC_ERR_CORRUPT;
+			return mp4_read_failed(&s->trk) ? DEC_ERR_IO : DEC_ERR_CORRUPT;
 		}
 	}
 	s->pcm.skip = (uint32_t)(s->start_skip - s->au * s->spf);
@@ -642,7 +642,7 @@ static void adts_seek_au(struct aac *s, uint64_t target) {
 		din_skip(&s->in, f.frame_len);
 		at_au++;
 	}
-	if (at_au < target && s->aus) {
+	if (at_au < target && s->aus && !s->in.error) {
 		/* Estimated from the AU size the scan saw, or else from the stream's start. */
 		uint64_t here = din_tell(&s->in), off;
 		if (at_au > scan_au)
@@ -650,7 +650,7 @@ static void adts_seek_au(struct aac *s, uint64_t target) {
 		else
 			off = s->first + (s->end - s->first) * target / s->aus;
 		din_seek(&s->in, off < s->end ? off : s->end);
-		if (!adts_sync(s, &f, false))
+		if (!adts_sync(s, &f, false) && !s->in.error)
 			din_seek(&s->in, s->end);
 		at_au = target;
 	}
@@ -669,13 +669,15 @@ static long aac_seek(void *state, uint32_t ms) {
 	uint64_t from = target > preroll(s) ? target - preroll(s) : 0;
 	if (s->mp4) {
 		if (!mp4_seek_sample(s->rd, &s->trk, &s->cur, (uint32_t)from))
-			return DEC_ERR_CORRUPT;
+			return mp4_read_failed(&s->trk) ? DEC_ERR_IO : DEC_ERR_CORRUPT;
 		s->au = from;
 	} else if (s->adif) {
 		adif_seek_au(s, from);
 	} else {
 		adts_seek_au(s, from);
 	}
+	if (s->in.error)
+		return DEC_ERR_IO;
 	s->adif_end = false;
 	/* A fresh decoder rather than PVMP4AudioDecoderResetBuffer, which leaves SBR state behind:
 	 * the output after a seek then does not depend on what was played before. */
