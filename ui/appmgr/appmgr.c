@@ -965,10 +965,14 @@ static void power_menu(fw89_screen *s) {
 	fw89_sheet(s, ui_tr("ui.power_menu"), items, 3, 0, power_chosen);
 }
 
+/* The screen after the keypad locks, unless a key is pressed first. */
+#define LOCK_SCREEN_OFF_MS 3000
+
 static bool home_key(fw89_screen *s, const struct fw89_key *k) {
 	struct fw89_app *a;
 	if (k->code == FW89_KC_HASH && k->type == FW89_KEY_LONG) {
 		ui_status.locked = true;
+		ui_power_screen_off(LOCK_SCREEN_OFF_MS);
 		ui_toast_show(ui_tr("ui.keypad_locked"), FW89_ICON_LOCK_SIMPLE);
 		ui_status_changed();
 		return true;
@@ -1491,6 +1495,7 @@ void ui_autolock(void) {
 	if (ui_status.locked || ui_sysmodal_get() != UI_SYS_NONE || f != home_s || f->ov != UI_OV_NONE)
 		return;
 	ui_status.locked = true;
+	ui_power_screen_off(LOCK_SCREEN_OFF_MS);
 	if (ui_test.trace)
 		printf("ui: autolock\n");
 	ui_status_changed();
@@ -1610,7 +1615,7 @@ static void end_key(const struct fw89_key *k) {
 	}
 	if (held && m == UI_SYS_NONE && f == home_s && f->ov == UI_OV_NONE && !sw_open) {
 		/* Locked or not: the screen off, as its timeout does. */
-		ui_power_screen_off();
+		ui_power_screen_off(0);
 		return;
 	}
 	if (ui_status.locked)
@@ -1644,6 +1649,15 @@ static void end_key(const struct fw89_key *k) {
 		return;
 	}
 	go_idle();
+}
+
+/* A store job's progress (apps updated, installed or removed) is in front. */
+static bool store_progress_shown(void) {
+	char name[48];
+	unsigned pct;
+	const char *step;
+	return ui_front()->ov == UI_OV_PROGRESS &&
+	       fw89_store_job_get(name, sizeof(name), &pct, &step) == 1;
 }
 
 static void dispatch(const struct fw89_key *k) {
@@ -1707,7 +1721,7 @@ static void dispatch(const struct fw89_key *k) {
 		return;
 	}
 	if (k->role == FW89_ROLE_APP_SWITCHER && !sw_open) {
-		if (k->type == FW89_KEY_PRESS)
+		if (k->type == FW89_KEY_PRESS && !store_progress_shown())
 			sw_open_now();
 		return;
 	}

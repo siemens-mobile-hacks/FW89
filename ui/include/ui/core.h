@@ -48,6 +48,7 @@ enum ui_type {
 	UI_T_TITLE,
 	UI_T_HEADLINE,
 	UI_T_DISPLAY,
+	UI_T_SMALL, /* logs: smaller than the caption, which has the characters it lacks */
 	UI_T_MONO, /* the caption in cells of one width (fw89/ui.h FW89_TEXT_MONO) */
 	UI_T_COUNT,
 };
@@ -309,6 +310,7 @@ struct fw89_screen {
 	char *hint; /* empty state hint */
 	uint16_t empty_icon;
 	int32_t text_scroll;
+	bool text_log; /* text view: UI_T_SMALL, built scrolled to its end (fw89_textview_log) */
 	struct ui_editor *editor;
 	struct ui_term *term;
 	struct ui_panel panel;
@@ -640,7 +642,7 @@ bool ui_power_off(void);
 /* The same for a restart. */
 bool ui_power_restart(void);
 /* Asks powerd to turn the screen off now (END held on the idle screen). */
-void ui_power_screen_off(void);
+void ui_power_screen_off(uint32_t delay_ms); /* a key before then cancels it */
 /* The first frame is drawn: powerd lights the screen; false without powerd. */
 bool ui_power_lit(void);
 /* powerd's events, handled by the app manager and the system layer. */

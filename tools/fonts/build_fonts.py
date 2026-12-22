@@ -47,6 +47,7 @@ import fontcfg  # noqa: E402
 
 LV_FONT_CONV = fontcfg.HERE / 'node_modules/.bin/lv_font_conv'
 STYLES = ['caption', 'captionStrong', 'body', 'bodyStrong', 'title', 'headline', 'display']
+SMALL = (10, 12)  # size and line of the log font
 ICON_SIZES = ['status', 'inline', 'list', 'menu', 'hero']
 FAMILY_FILES = {'sans': 'sans', 'hebrew': 'hebrew', 'arabic': 'arabic', 'jp': 'jp', 'kr': 'kr'}
 
@@ -186,6 +187,7 @@ def main():
         sizes = sorted({dens['type'][s].get('cjkSize', dens['type'][s]['size'])
                         for s in cfg['cjk_styles']}) if cjk else []
         names = [f'ui_font_cjk_{n}' for n in sizes] + [f'ui_font_{c_ident(s)}' for s in STYLES]
+        names.append('ui_font_small')
         names += [f'ui_font_icon_{k}' for k in ICON_SIZES]
         print(';'.join(f'{n}.c' for n in names))
         return
@@ -248,6 +250,14 @@ def main():
         decls.append(name)
         table.append((style, name, t['size'], t['line']))
 
+    # Logs (UI_T_SMALL): other characters come from the caption (ui/theme/theme.c).
+    size, line = SMALL
+    cps = [*range(0x20, 0x7F), *range(0x410, 0x450), 0x401, 0x451]
+    g, b = convert('ui_font_small', src.args('sans-regular', cps), size, cfg['bpp'], a.out, line,
+                   browser_baseline(size, line, upem, asc, desc))
+    report.append(('ui_font_small', g, b))
+    decls.append('ui_font_small')
+
     for key in ICON_SIZES:
         n = dens['icon'][key]
         name = f'ui_font_icon_{key}'
@@ -264,6 +274,7 @@ def main():
         h.append(f'#define UI_FONT_ICON_{key.upper()} (&ui_font_icon_{key})')
     for style, name, size, line in table:
         h.append(f'#define UI_FONT_{c_ident(style).upper()} (&{name}) /* {size}/{line} */')
+    h.append(f'#define UI_FONT_SMALL (&ui_font_small) /* {SMALL[0]}/{SMALL[1]} */')
     (a.out / 'ui_fonts.h').write_text('\n'.join(h) + '\n')
     lines = [f'{n:28} {g:6} glyphs {b:9} bitmap bytes' for n, g, b in report]
     lines.append(f'{"total":28} {sum(r[1] for r in report):6} glyphs '

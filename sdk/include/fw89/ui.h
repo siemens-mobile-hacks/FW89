@@ -172,6 +172,8 @@ void fw89_list_path(fw89_screen *s, const char *path);
 
 /* Scrolling text (licence texts): Up and Down scroll three lines. */
 void fw89_textview(fw89_screen *s, const char *text);
+/* The same for a log: a smaller font, and it opens at its end. (SDK 0.65) */
+void fw89_textview_log(fw89_screen *s, const char *text);
 /* An empty state: a large icon, a line and a hint. */
 void fw89_empty(fw89_screen *s, uint16_t icon, const char *line, const char *hint);
 

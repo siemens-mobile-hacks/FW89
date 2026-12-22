@@ -747,7 +747,7 @@ The EL71's battery is hard to take out, so every payload can end on its own:
 | Speaker and backlight | start at the lowest level; the highest reachable levels are the stock's own maxima. On the S75 the backlight stays off (below) |
 | Camera flash LED and slider LED (EL71) | their switches are SGOLD2 pins (GPIO 63, 112, 17), put in the stock's rest state, output low, by `hal_light_init()` before the boost can start; the gates have 100K pull-downs too; the emulator test checks the three pins are at rest before LIGHT_CONTROL first enables the boost ([hw/board-el71.md](hw/board-el71.md) facts 63, 64) |
 | Camera flash LED (S75) | its supply is the backlight's boost and its enable the W2182's GPIO3: the boost may start only after GPIO3 was read back as an output driven low (`hal_w2182_hold_flash_off()`, D46), in `hal_light_display()` and in the allow-list; otherwise the W2182 is powered down. The emulator test follows the W2182 bus in the MMICIF trace and fails any LIGHT_CONTROL boost write without that read-back (and, with no W2182 in the emulator, any boost write at all), and checks that MM_EN ends low |
-| SIM and radio | **transmitting** as in a flash image (below), unless set off: the network and the SIM learn of the session as they would of the stock's |
+| SIM and radio | **transmitting** as in a flash image (below): the network and the SIM learn of the session as they would of the stock's |
 | GPIOs, DSP, display, SDRAM | volatile, reset with the battery |
 | Serial-switch enable (SERIAL_EN) | never driven by FW89, so the console stays as the boot ROM left it |
 | A hang | the PMIC watchdog switches the phone off as it would on stock (the bare payload ends this way on purpose after 20 heartbeats); take the battery out if it doesn't |
@@ -762,8 +762,7 @@ flash image (D38 amended 2026-12-18, the owner: "default to TX on"): the transmi
 the network's level with the phone's own calibration the stock's way
 ([hw/gsm-l1-calibration.md](hw/gsm-l1-calibration.md) facts 27–38). The start still refuses it
 without the phone's own IMEI or without its transmit calibration (`telephony: transmit refused
-(...)`), and the owner's switch, Developer → GSM transmit or `fw89 radio tx off`, turns it off
-from the next start. A session that doesn't transmit is configured without location updating
+(...)`), and in a debug build `fw89 radio tx off` turns it off from the next start. A session that doesn't transmit is configured without location updating
 and without a PDP context: it finds the cell, reads its system information and the SIM, and
 camps in limited service (`telephony: unregistered <network> signal <0-4>`); a call is refused
 at once (-ENETUNREACH, the dialler's toast).

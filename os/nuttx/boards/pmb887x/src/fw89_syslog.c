@@ -168,6 +168,17 @@ static ssize_t console_write(FAR syslog_channel_t *channel, FAR const char *buf,
 	return file_write(&g_console, buf, len);
 }
 
+#ifdef FW89_LOGS
+void platform_log_console(const char *text, size_t len) {
+#ifdef CONFIG_PMB887X_CONSOLE_GATE
+	if (platform_console_muted())
+		return;
+#endif
+	if (g_console.f_inode)
+		file_write(&g_console, text, len);
+}
+#endif
+
 static int console_putc(FAR syslog_channel_t *channel, int ch) {
 	char c = (char)ch;
 	return console_write(channel, &c, 1) == 1 ? ch : -EIO;

@@ -868,25 +868,22 @@ to TX on"). RAM-boot images start the radio as a flash image does: layer 1 and t
 on every board (one image per screen size and build type, D66, D84, so no GSM variant). Every
 image transmits by default, RAM boot included: it registers, takes calls and SMS and attaches
 GPRS as a flash image does, so the risk rule's "battery out, and the network's records are as
-before" doesn't hold for it; the owner's switch is the way back. FW89 builds no image with
+before" doesn't hold for it. FW89 builds no image with
 `SIEGSM_RECEIVE_ONLY` (the switch stays in siegsm, unused). Radio on real phones still follows
 D30 (a shielded or licensed setup first, the IMEI never changed).
 - **The rails:** the radio's are written with the stock's four values only, the same on the EL71,
   S75 and S68 (RF_VOLTAGE 0x12 and 0x1A, RF_ENABLE 0x01 and 0x03, traced on a network start,
   [hw/pmic-stock-writes.md](hw/pmic-stock-writes.md) S-RF); the SIM's supply is on the list too
   (SUPPLY_ENABLE_1 0x0D).
-- **The transmit switch** (owner, 2026-12-11: "Approve the switch and start"): the key `transmit`
-  of the settings namespace `telephony` on the phone's `/data`, on by default everywhere, read
-  at the next start, never by itself. It is set by `fw89 radio tx on|off` on the debug console
-  and, in every image (release ones too), by Menu → Developer → GSM transmit
-  (`TELEPHONY_REQ_TRANSMIT`, SDK 0.48 `fw89_telephony_transmit_get`/`_set`), with the same checks
-  and console lines. The menu line says the kept setting and this session at once: *On*, *Off*,
-  *On after restart*, *Off after restart*, or why this start refused it (*Refused: no
-  calibration*, *Refused: IMEI not read*). A refused "on" shows a dialog that says why and changes
-  nothing; a change that differs from this session offers a restart (`fw89_restart`, the END
-  menu's Restart); nothing is switched in the running session. `fw89 radio off|on` stops and
-  restarts layer 1 without a rebuild. `test/ui/transmit.walk` and `test/emu/transmit_test.py`
-  (EL71 and S75 off and on across restarts; the S68's real refusal, no fault injected) cover it.
+- **The transmit switch is the bench's** (owner, 2026-12-21: "Remove the option to turn off GSM
+  transmit"; it was in Developer → GSM transmit from SDK 0.48 on): debug builds keep `fw89 radio tx
+  on|off` on the console, the key `receive_only` of the settings namespace `telephony` on the
+  phone's `/data`, off by default, read at the next start. Release builds don't read it, and an
+  "off" kept by the old switch (the key `transmit`) is ignored by every build, so no phone stays
+  silent with no way back. `fw89_telephony_transmit_get` still says what this session does;
+  `fw89_telephony_transmit_set` answers -ENOTSUP. `fw89 radio off|on` stops and restarts layer 1
+  without a rebuild, and the END menu has GSM off. `test/emu/transmit_test.py` (EL71 off and on
+  across restarts; the S68's real refusal, no fault injected) covers it.
 - **Refused, at the command and again at every start**, when the phone's own IMEI was read
   neither from the flash OTP nor from the EEPROM (the test IMEI is never sent from a phone), or
   when its transmit calibration fails `gsm_l1_transmit_check()`: EELITE 1-3 (APC DAC tables,
@@ -3921,7 +3918,7 @@ command that gave it the chip's times reproduced the lapse (10069 ms). Since pmb
 the chip's program and erase times itself, the command is gone (owner, 2026-12-19) and the
 emulator's tests of installs run on those times. Now
 an install or uninstall from the UI is a job (`fw89_store_job_start`, `fw89_store_run` in
-`sdk/src/store.c`): its own thread at priority 80, below the UI and the services, as Files' copies,
+`sdk/src/store.c`): its own thread at priority 55 (80 until D143), below the UI and the log writer,
 while the store's other calls answer at once as if nothing were installed (count 0, -ENOENT,
 -EBUSY for a program, a library or /app) instead of waiting for the flash. The store counts its
 flash work (`appstore_env.progress`: bytes programmed, an erase counting its block, against what
@@ -6057,6 +6054,33 @@ mixer for other wireless paths. Keep Bluetooth packet handling on ARM.
 The script configures gain. The DSP worker performs synthesis and subband
 analysis. See [headset playback](hw/bluetooth.md#dsp-path-for-headset-playback)
 and the [stock dispatch investigation](hw/audio-scripts.md#dispatch-in-the-0801-firmware).
+
+## D143. A smaller system log, its switch, and the store job below the log writer
+
+Owner, 2026-12-21, after reading the logs of an EL71: fewer lines, an option to turn logging off,
+the screen off 3 s after the keypad locks, and no hang when the task switcher's key is pressed
+while apps are updated.
+
+- **What the log leaves out.** `platform_log_console()` writes to the serial console only: the
+  emulator's tests read a line per key and per charging check there, a phone's log has no use for
+  them. In `dmesg.log`: a key's `ui-stats:` line only from 300 ms between its scan and its frame
+  (normal keys of the EL71 take 160–290 ms, the lag worth a look was 842 ms); of charging what
+  `charge_report()` picks ([powerd.md](powerd.md), "Reports"); no `cpu:` line when only the SIM's
+  wait level changes; the S66's and S65's `sgold: key release` not at all.
+- **Developer → Logging** (`FW89_SYS_LOGGING`, on by default, back on with Reset settings): off,
+  the RAM ring takes nothing and neither `dmesg.log` nor `powerd-charge.log` is written. The
+  switch is the file `/data/fw89var/logs/off`, not a setting, because the log starts before the
+  settings do. Crash reports are written all the same.
+- **The screen after the lock.** `POWERD_REQ_SCREEN_OFF` takes a delay; the policy drops it at any
+  activity. The UI sends 3000 ms when the keypad locks, by `#` or by the auto-lock.
+- **The hang.** The store's job polls the flash at priority 80 for as long as the update takes
+  (over 20 s on a phone after a firmware update). The log writer, at 60, could hold `/data`'s lock
+  and never get to run; the idle screen asks `/data` for the media count, waited for that lock,
+  and the watchdog switched the phone off after 20 s. NuttX's priority inheritance is off. The job
+  now runs at 55, below every thread that writes `/data` in the background, and rests a tick every
+  100 ms for the ones below it. Reproduced in the emulator with a phone's program times
+  (`wdt: ui missed its heartbeat for 21366 ms`) and gone with the change.
+- **The task switcher's key** does nothing while the update's progress is on the screen.
 
 ## D-next. USB mass storage on SGOLD2 (proposed)
 

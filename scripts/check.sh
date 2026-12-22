@@ -224,6 +224,10 @@ emu_tests() {
 	# D83: a thread's stack overflow stops the phone with the thread's name
 	emu_test stack-guard 'el71 s75 s68' '^(stack-guard|FAIL|PASS)' \
 		test/emu/stack_guard_test.py --no-build
+	# D143: quick keys' "ui-stats:" lines stay out of dmesg.log, the screen goes off 3 s after the
+	# keypad locks, Developer → Logging off and on, kept over a restart
+	emu_test logging 'el71 s75' '^(keys|lock|off|on|FAIL|PASS)' \
+		test/emu/logging_test.py --no-build
 	# D101, D113: /data/fw89var/logs/dmesg.log after a boot, FW89's files only under
 	# /data/fw89var after a restart, and a panic stops the phone with no restart
 	emu_test logs 'el71 s75 s68' '^(logs|FAIL|PASS)' test/emu/logs_test.py --no-build
@@ -266,9 +270,9 @@ emu_tests() {
 	# setting read at start), GSM on resumes the search, Restart boots FW89 again, Switch off
 	emu_test power-menu el71 '^(menu|gsm|restart|reset|off|FAIL|PASS)' \
 		test/emu/power_menu_test.py --no-build
-	# Developer → GSM transmit (D38): off and on again from the row, each kept and read at the
-	# restart its dialog offers ("telephony: transmit off", "on"); the S68's start refuses it (no
-	# calibration block 27), its row says so and "on" is refused with a dialog
+	# The bench's "fw89 radio tx off|on" (D38, debug images): each kept and read at the next
+	# start ("telephony: transmit off", "on"); the S68's start refuses it (no calibration block
+	# 27), as it does the "on"
 	emu_test transmit 'el71 s75 s68' '^(start|setting|restart|FAIL|PASS)' \
 		test/emu/transmit_test.py --no-build
 	# Restart (doc/hw/watchdog.md facts 24-31): the method line whole on the console, the stock's

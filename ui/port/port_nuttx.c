@@ -218,9 +218,12 @@ static struct {
 	unsigned areas;
 } refr;
 
+/* From this long from a key's scan to its frame, the key's line goes into the log. */
+#define KEY_LAG_US 300000u
+
 /* One "ui-stats:" line per key press that changed the screen, from the key's arrival on the UI
- * thread to its frame's last area on the panel, timed by the STM (the release image has no
- * console on SGOLD, so the owner's log shows it). flush is the time in the flush calls and, with
+ * thread to its frame's last area on the panel, timed by the STM: on the serial console, and in
+ * the phone's log only when it lagged (KEY_LAG_US). flush is the time in the flush calls and, with
  * SGOLD2's DMA, waiting for a transfer before the next area; render is the rest. On SGOLD a
  * flush is synchronous: the bridge transfer, window included. */
 static struct {
@@ -267,10 +270,16 @@ static void ks_refresh(bool start) {
 	unsigned long mhz = (unsigned long)((c.cpu_hz + 500000) / 1000000);
 #endif
 #define MS(us) (unsigned long)((us) / 1000), (unsigned long)((us) / 100 % 10)
-	printf("ui-stats: key %s handle %lu.%lu wait %lu.%lu render %lu.%lu flush %lu.%lu "
+	char line[256];
+	int n = snprintf(line, sizeof(line), "ui-stats: key %s handle %lu.%lu wait %lu.%lu render %lu.%lu flush %lu.%lu "
 	       "total %lu.%lu ms px %lu areas %u cpu %lu MHz queued %lu.%lu ms\n",
 	        ks.key, MS(handle), MS(wait), MS(render), MS(ks.flush), MS(end - ks.in),
 	        (unsigned long)ks.px, ks.areas, mhz, MS(ks.queued));
+	/* Without the wait: a key that changed nothing has the next redraw's line, however late. */
+	if (ks.queued + handle + draw >= KEY_LAG_US)
+		fputs(line, stdout);
+	else
+		platform_log_console(line, (size_t)n < sizeof(line) ? (size_t)n : sizeof(line) - 1);
 #undef MS
 }
 

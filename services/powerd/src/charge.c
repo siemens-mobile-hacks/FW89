@@ -504,3 +504,62 @@ uint32_t charger_settle_wait_ms(const struct charger_settle *s, uint32_t now_ms)
 	uint32_t t = now_ms - s->since;
 	return t >= CHARGER_SETTLE_MS ? 0 : CHARGER_SETTLE_MS - t;
 }
+
+static bool charge_normal(const struct charge *c) {
+	return c->reason == POWERD_CHARGE_OK && c->state != POWERD_CHARGE_NONE;
+}
+
+void charge_report_next(struct charge_report *r, uint32_t now) {
+	r->since = now;
+	r->seen = r->seen_peaks = 0;
+	r->checks = r->changes = r->peaks = 0;
+	r->high = r->low = -1;
+}
+
+unsigned charge_report(struct charge_report *r, const struct charge *c, int ret, bool check,
+        uint32_t now) {
+	unsigned what = 0, state = 1u << c->state, peak = check ? c->step.peak : 0;
+	bool changed = !r->on || c->state != r->state || c->reason != r->reason;
+	bool answer = r->on && ret != r->ret;
+
+	if (!r->on || c->state == POWERD_CHARGE_NONE)
+		charge_report_next(r, now);
+	r->on = true;
+	r->state = c->state;
+	r->reason = c->reason;
+	r->ret = ret;
+	r->changes += changed;
+	if ((changed && !charge_normal(c)) || answer)
+		what = CHARGE_REPORT_STATE;
+	else if (changed && !(r->seen & state))
+		what = CHARGE_REPORT_STATE;
+	if (what && (ret < 0 || (c->reason != POWERD_CHARGE_OK && c->state != POWERD_CHARGE_NONE)))
+		what |= CHARGE_REPORT_DETAIL;
+	if (what && charge_normal(c))
+		r->seen |= state;
+	if (peak) {
+		r->peaks++;
+		if (!(r->seen_peaks & 1u << peak))
+			what |= CHARGE_REPORT_PEAK;
+		r->seen_peaks |= 1u << peak;
+	}
+	if (!check)
+		return what;
+	r->checks++;
+	if (c->last_high > r->high)
+		r->high = c->last_high;
+	if (c->last_low >= 0 && (r->low < 0 || c->last_low < r->low))
+		r->low = c->last_low;
+	if (now - r->since >= CHARGE_REPORT_MS)
+		what |= CHARGE_REPORT_SUM;
+	return what;
+}
+
+bool charge_check_due(const struct charge *c, uint8_t *state, uint32_t *last, uint32_t now) {
+	if (c->step.duty_before == c->step.duty_after && !c->step.peak && c->state == *state &&
+	        now - *last < 60000u)
+		return false;
+	*state = c->state;
+	*last = now;
+	return true;
+}

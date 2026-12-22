@@ -59,7 +59,7 @@ int powerd_thread(const char *name, int prio, size_t stack, void *(*fn)(void *))
 static void append(const char *line, long max) {
 	struct stat st;
 
-	if (platform_log_dir() < 0)
+	if (!platform_log_enabled() || platform_log_dir() < 0)
 		return;
 	if (stat(POWERD_CHARGE_LOG, &st) == 0 && st.st_size >= max) {
 		unlink(POWERD_CHARGE_LOG_OLD);

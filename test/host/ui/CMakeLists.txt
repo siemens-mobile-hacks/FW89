@@ -13,7 +13,7 @@
 # test/ui/calls.walk (the dialler and the call screens, "call-") runs with a stand-in for
 # services/telephony on the host bus ("svc telephony", "saw" in runner.c); so does
 # test/ui/power-menu.walk (the idle screen's END menu, GSM off and on, END held: "power-") and
-# test/ui/transmit.walk (Developer → GSM transmit: "transmit-").
+# test/ui/developer.walk (Developer → System log and Logging: "developer-").
 # ui_settings_<board> has the apps settings and about (T6.3) and renders test/ui/settings.walk
 # ("settings-"), with the licence data tools/licenses makes for the board's density (no NuttX
 # objects on the host, so only NuttX's general notices). ui.licenses.<board> unpacks every
@@ -211,8 +211,8 @@ foreach(board el71 s75)
 	add_test(NAME ui.power.${board} COMMAND ${name} --walk "${FW89_ROOT}/test/ui/power-menu.walk"
 		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix power-
 		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
-	add_test(NAME ui.transmit.${board} COMMAND ${name} --walk "${FW89_ROOT}/test/ui/transmit.walk"
-		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix transmit-
+	add_test(NAME ui.developer.${board} COMMAND ${name} --walk "${FW89_ROOT}/test/ui/developer.walk"
+		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix developer-
 		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
 	# The browser (apps/browser): its walk loads the phone's test page from the test HTTP server
 	# (services/init/src/httpd.c, started by the runner with --httpd) over the host's loopback;

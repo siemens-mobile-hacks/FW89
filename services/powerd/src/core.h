@@ -182,6 +182,8 @@ struct policy {
 	uint8_t dim_pwm;   /* remaining PWM counts while dim */
 	bool fade_blocked; /* dim write refused or retries exhausted */
 	bool lock_sent;
+	bool off_due; /* the screen goes off at off_at (policy_screen_off_at) */
+	uint32_t off_at;
 	bool inhibit;
 	bool charge_mode; /* no keypad lock on the charging screen */
 	uint8_t alert;    /* enum powerd_alert_id */
@@ -220,6 +222,8 @@ uint32_t policy_activity(struct policy *p, uint32_t now);
 /* The screen off now, as the timeout does (END held on the idle screen); the next key lights it.
  * The keypad lock's timer goes on. */
 uint32_t policy_screen_off(struct policy *p);
+/* The same DELAY_MS from now (the keypad was locked), unless activity comes first; 0 is now. */
+uint32_t policy_screen_off_in(struct policy *p, uint32_t delay_ms, uint32_t now);
 /* New settings; the timers restart. */
 uint32_t policy_configure(struct policy *p, const struct policy_cfg *cfg, uint32_t now);
 /* Inhibit: no timeouts (the screen stays as it is); ending it counts as activity. */
@@ -473,6 +477,36 @@ bool charge_fault(struct charge *c, uint8_t reason);
 /* The check every CHARGE_TICK_MS while a supply is in, on in->cycle's L and H. The PMIC's
    events don't reach it (D107). True on a change of state, reason, path or regulator current. */
 bool charge_tick(struct charge *c, const struct charge_in *in, uint32_t now_ms);
+/*
+ * What of the checks goes into the system log (doc/powerd.md, "Reports"). A battery kept full
+ * goes full, wait, active and back about once a minute: each normal state, and each kind of peak,
+ * is logged once a period, everything else (a fault, a pause, another answer from platform/power)
+ * at every change, and a line that sums the period up at its end.
+ */
+#define CHARGE_REPORT_MS 600000u
+struct charge_report {
+	bool on;
+	uint32_t since;
+	unsigned seen, seen_peaks; /* a bit per state and per peak kind logged this period */
+	uint8_t state, reason;     /* the last logged or passed over */
+	int ret;
+	unsigned checks, changes, peaks; /* this period's */
+	int high, low;                   /* its highest H and lowest L, -1 none */
+};
+enum {
+	CHARGE_REPORT_STATE = 1u << 0,  /* the state's line */
+	CHARGE_REPORT_DETAIL = 1u << 1, /* with the timer's and the step's: something is wrong */
+	CHARGE_REPORT_PEAK = 1u << 2,
+	CHARGE_REPORT_SUM = 1u << 3, /* the period's line, then charge_report_next() */
+};
+/* After every check (CHECK) and every change: what to log, as a bit mask. RET is
+   power_charge_request()'s last answer. */
+unsigned charge_report(struct charge_report *r, const struct charge *c, int ret, bool check,
+        uint32_t now);
+void charge_report_next(struct charge_report *r, uint32_t now);
+/* Whether the check just done is worth a line in the charging log's file: the duty or the state
+   moved, the peak limit acted, or a minute has passed. *last is the last line's time. */
+bool charge_check_due(const struct charge *c, uint8_t *state, uint32_t *last, uint32_t now);
 /* The current to ask for; on the pulsed path the pulses (charge_pulse_ticks) switch it. */
 unsigned int charge_output(struct charge *c);
 /* The pulsed path's timing in ticks (fact 55): on 0 no pulses; off 0 the current stays on. */
