@@ -47,7 +47,8 @@ set_tests_properties(apps.test_music_folder PROPERTIES TIMEOUT 60 ENVIRONMENT
 # is numbered again, and the files the Video and Pictures apps open.
 add_executable(test_music_library test_music_library.c "${FW89_ROOT}/apps/music/library.c")
 add_executable(test_video_app test_video_app.c)
-foreach(t music_library video_app)
+add_executable(test_pictures_app test_pictures_app.c)
+foreach(t music_library video_app pictures_app)
 	set_target_properties(test_${t} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
 	target_include_directories(test_${t} PRIVATE "${FW89_ROOT}/apps/music"
 		"${FW89_ROOT}/apps/video" "${FW89_ROOT}/apps/pictures" "${FW89_ROOT}/sdk/include")
