@@ -124,7 +124,8 @@ stock firmware version (`45` on the EL71), `microedition.encoding` is `ISO8859_1
 ## What does nothing, and why
 
 - **Vibration** (`Vibrator`, `Display.vibrate`): FW89 has no vibrator driver.
-- **Sounds that are not MIDI** (a `Player` of WAV, MP3 or AMR): silent. MIDI, tone sequences
+- **Sounds that are not MIDI** (a `Player` of WAV, MP3 or AMR): silent; the end comes about a
+  second after the start. MIDI, tone sequences
   and `Melody` play through the DSP's synth ([java.md](java.md), "Sound"); single tones
   (`Sound.playTone`, `Manager.playTone`) go through `Native.playTone` to audiod's tone
   (`AUDIOD_REQ_TONE`, [audiod.md](audiod.md)).
@@ -132,14 +133,12 @@ stock firmware version (`45` on the EL71), `microedition.encoding` is `ISO8859_1
 - **SMS, calls, IrDA, WMA:** FW89 gives MIDlets no access to the modem.
 - **JPEG out** (`writeImageToFile` type 2): no encoder; IOException. JPEGs decode, baseline,
   progressive and arithmetic-coded (libjpeg-turbo, since 2026-12-11; CMYK JPEGs are refused).
-- **Networking** (`HttpConnection` and the rest of `javax.microedition.io`): out of scope; the
-  VM's ROM has the CLDC part only, and its package cannot come from a jar.
-- **M3G** (`javax.microedition.m3g`, JSR-184): not there. AMF Xtreme Bowling needs it, and
-  Download Assistant names it in its constant pool; both end with `NoClassDefFoundError` when
-  they reach it. So do two of the phones' own games, Super Stack Attack (S68, SL75) and Vijay
-  Singh Pro Golf (SL75). The stock firmwares have it: S68v52, S75v40 and EL71v45 each name all
-  30 classes of the API (`javax/microedition/m3g/...` in their ROMized class lists, with the
-  `M3G_*` object type names). [java.md](java.md), "M3G", has the assessment.
+- **Networking** (`HttpConnection` and the rest of `javax.microedition.io`): out of scope. The
+  classes are in the VM's ROM, so that suites that name them load; opening a connection fails.
+
+M3G (`javax.microedition.m3g`, JSR-184) is there since D81 ([java.md](java.md), "M3G"). The stock
+firmwares have it too: S68v52, S75v40 and EL71v45 each name all 30 classes of the API
+(`javax/microedition/m3g/...` in their ROMized class lists, with the `M3G_*` object type names).
 
 ## Tests
 
