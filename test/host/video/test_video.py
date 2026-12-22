@@ -826,6 +826,25 @@ class Engine(unittest.TestCase):
                 got = rgb565(raw.read_bytes(), ref.shape[2], ref.shape[1])
                 np.testing.assert_array_equal(got, ref[indices])
 
+    def test_h263_pcm_due_key(self):
+        # At 25 fps, 30 ms per decode puts PCM above the short-reserve
+        # threshold but below overload. A stall makes the 960 ms key due.
+        path = WORK / 'h263-due-ima.mkv'
+        ffmpeg('-f', 'lavfi', '-i', 'testsrc2=size=176x144:rate=25:duration=3',
+               '-f', 'lavfi', '-i', 'sine=sample_rate=32000:duration=3',
+               '-c:v', 'h263p', '-g', '12', '-bf', '0', '-q:v', '6',
+               '-c:a', 'adpcm_ima_wav', str(path))
+        _, ref = self.frames(path, 132, 176)
+        raw = WORK / 'h263-pcm-play.raw'
+        kv, _, frames = self.play(path, '--box', '132', '176', '--capture', raw,
+                                  '--delay', '30', '--stall', '800', '225')
+        self.assertGreater(int(kv['skipped']), 0)
+        self.assertEqual(kv['underruns'], '0')
+        self.assertGreater(len(frames), 60)
+        indices = [round(ms / 40) for _, ms, _, _ in frames]
+        got = rgb565(raw.read_bytes(), ref.shape[2], ref.shape[1])
+        np.testing.assert_array_equal(got, ref[indices])
+
     def test_h263_due_key(self):
         # Stall before the 960 ms key. Decoding is fast and the normal 300 ms
         # recovery threshold is never reached, but sound keeps advancing.

@@ -1537,12 +1537,14 @@ static bool catch_up(struct video *v) {
 	if (!v->vq.n || v->key_pending || (paced && !v->lag))
 		return true;
 	/* Sound and display work can keep a fast decoder past the drop threshold.
-	   Before ordinary recovery, look one decode ahead for local PCM. With
-	   a compressed audio feed, restart H.263 only at an already due key. */
+	   Look one decode ahead with a short PCM reserve. With a deeper
+	   reserve or compressed feed, H.263 can still discard stale packets
+	   up to a verified key that is already due. */
 	bool early = !paced && v->late_ms < CATCH_UP_MS;
 	bool due = early && v->lag >= 2 && v->vc->codec_id == AV_CODEC_ID_H263 &&
 	           !v->vc->has_b_frames && !v->cfg.every_frame &&
-	           v->a.kind != A_PCM && v->a.started && !v->a.failed && !v->a.done;
+	           (v->a.kind == A_PCM ? active_pcm(v) && !pace_pcm(v)
+	                               : v->a.started && !v->a.failed && !v->a.done);
 	if (early && (v->late_ms < DROP_MS || !adaptive_pacing(v) ||
 	        (!due && !pace_pcm(v)) || !keys_often(v)))
 		return true;
