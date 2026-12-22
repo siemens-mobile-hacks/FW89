@@ -230,3 +230,36 @@ test('--flashmap stands in for --board and --boards', () => {
 	assert.equal(r.status, 2);
 	assert.match(r.stderr, /--board or --flashmap is required/);
 });
+
+test('outputs cannot replace secondary backups or each other', () => {
+	const { boards, dir, base, image, baseHash } = setup();
+	const other = join(dir, 'other.bin');
+	writeFileSync(other, readFileSync(base));
+	const args = ['build-flash', '--board', 'test', '--boards', boards, '--base', base, '--image', image];
+	for (const option of ['--out', '--install-out']) {
+		const r = runTool([...args, '--also', 'test=' + other, '--also', 'test=' + base, option, other]);
+		assert.equal(r.status, 1);
+		assert.match(r.stderr, /refusing to overwrite an input/);
+		assert.equal(fileHash(other), baseHash);
+	}
+	const esn = other + '.esn';
+	linkSync(base, esn);
+	const sidecar = runTool([...args, '--out', other]);
+	assert.match(sidecar.stderr, /refusing to overwrite an input/);
+	assert.equal(fileHash(esn), baseHash);
+	const r = runTool([...args, '--out', image + '.out', '--install-out', image + '.out']);
+	assert.equal(r.status, 1);
+	assert.match(r.stderr, /must be different files/);
+	assert.equal(fileHash(other), baseHash);
+});
+
+test('inspect rejects truncated fullflashes before reading the slot', () => {
+	const path = join(tmpDir(), 'short.bin');
+	for (const length of [0, 0x80037, 0x800ff]) {
+		writeFileSync(path, Buffer.alloc(length));
+		const r = runTool(['inspect', path]);
+		assert.notEqual(r.status, 0);
+		assert.match(r.stderr, /not a fullflash/);
+		assert.doesNotMatch(r.stderr, /RangeError|DataView/);
+	}
+});

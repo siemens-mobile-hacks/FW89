@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 /* The ARMv5TE averages of hpeldsp (avg_pixels_tab[0..1][0..2]: whole, x2 and y2 half-pel,
- * 16 and 8 wide) against FFmpeg's C code: every source alignment, heights 1 to 16, a block
+ * 16 and 8 wide) against FFmpeg's C code and diagonal put against a scalar reference.
+ * Every source alignment, heights 1 to 16, a block
  * with a gap to its neighbours, random pixels and the extremes. "bench c|arm N" runs N 16 x 16
  * B-frame averages (one of each kind, unaligned sources) for instruction counts (icount.py). */
 #include <stdint.h>
@@ -64,7 +65,7 @@ int main(int argc, char **argv) {
 	int cases = 0, fails = 0;
 	for (int mode = 0; mode < 6; mode++)
 		for (int size = 0; size < 2; size++)
-			for (int kind = 0; kind < 3; kind++)
+			for (int kind = 0; kind < 5; kind++)
 				for (int align = 0; align < 4; align++)
 					for (int h = 1; h <= 16; h++) {
 						int w = size ? 8 : 16;
@@ -73,8 +74,32 @@ int main(int argc, char **argv) {
 						memcpy(g_got, g_ref, sizeof(g_ref));
 						const uint8_t *src = g_src + STRIDE + 4 + align;
 						uint8_t *dst = (uint8_t *)g_ref + STRIDE + 8;
-						c.avg_pixels_tab[size][kind](dst, src, STRIDE, h);
-						a.avg_pixels_tab[size][kind](g_got + STRIDE + 8, src, STRIDE, h);
+						uint8_t *out = g_got + STRIDE + 8;
+						if (kind < 3) {
+							c.avg_pixels_tab[size][kind](dst, src, STRIDE, h);
+							a.avg_pixels_tab[size][kind](out, src, STRIDE, h);
+						} else {
+							/* Both dispatch tables use ARM for diagonal put. */
+							int stride = STRIDE;
+							if (mode >= 4) {
+								src += h * STRIDE;
+								dst += h * STRIDE;
+								out += h * STRIDE;
+								stride = -STRIDE;
+							}
+							int bias = kind == 3 ? 2 : 1;
+							for (int y = 0; y < h; y++)
+								for (int x = 0; x < w; x++) {
+									int i = y * stride + x;
+									int top = src[i] + src[i + 1];
+									int bottom = src[i + stride] + src[i + stride + 1];
+									dst[i] = (top + bottom + bias) >> 2;
+								}
+							if (kind == 3)
+								a.put_pixels_tab[size][3](out, src, stride, h);
+							else
+								a.put_no_rnd_pixels_tab[size][3](out, src, stride, h);
+						}
 						cases++;
 						if (memcmp(g_ref, g_got, sizeof(g_ref))) {
 							int at = 0;

@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
-"""Reads the pmb887x bsp's data: board TOMLs with their `extends` chains, the CPU's GPIO numbers
-and the CFI geometry of the flash chips. Mirrors the bsp's tools/lib/Sie/{BoardMetadata,CFI}.pm;
-nothing here writes to the bsp."""
+"""Reads the bsp boards' data from hwdb (third_party/hwdb): board TOMLs with their `extends` chains,
+the CPU's GPIO numbers and the CFI geometry of the flash chips. Mirrors hwdb's
+tools/lib/Sie/{BoardMetadata,CFI}.pm; nothing here writes to hwdb."""
 
 import re
 import tomllib
@@ -15,7 +15,7 @@ class BoardError(Exception):
 
 
 def join_inline_tables(text):
-    """Puts multi-line inline tables (TOML 1.1, used by the bsp) on one line, without the comments
+    """Puts multi-line inline tables (TOML 1.1, used by hwdb) on one line, without the comments
     and trailing commas inside them, so that tomllib (TOML 1.0) reads them."""
     out = []
     depth = 0
@@ -79,7 +79,7 @@ def _is_table_list(value):
 
 
 def merge(base, over):
-    """The bsp's merge: tables merge key by key, arrays of tables are concatenated, anything else
+    """hwdb's merge: tables merge key by key, arrays of tables are concatenated, anything else
     in OVER replaces the value in BASE."""
     for key, value in over.items():
         old = base.get(key)
@@ -125,8 +125,8 @@ def load_board(data_dir, name):
 
 
 def cpu_gpios(data_dir, cpu):
-    """GPIO numbers by CPU pin name, from the `.gpio` lines of lib/data/<cpu>.cfg."""
-    path = Path(data_dir) / f'{cpu}.cfg'
+    """GPIO numbers by CPU pin name, from the `.gpio` lines of soc/pmb887x/<cpu>.cfg."""
+    path = Path(data_dir) / 'soc' / 'pmb887x' / f'{cpu}.cfg'
     if not path.is_file():
         raise BoardError(f'no CPU description for "{cpu}" ({path})')
     gpios = {}
@@ -137,11 +137,24 @@ def cpu_gpios(data_dir, cpu):
     return gpios
 
 
+def flash_ids(chip):
+    """(vendor ID, device ID) of a cfi-flash peripheral; the device ID of an AMD part is the list
+    of its three words (pid, pid2, pid3)."""
+    props = chip['props']
+    pids = [props[k] for k in ('pid', 'pid2', 'pid3') if k in props]
+    return props['vid'], pids if len(pids) > 1 else pids[0]
+
+
+def chip_select(peripheral):
+    """The EBU chip select a memory's CE pin is on."""
+    return int(peripheral['pins']['CE'].removeprefix('EBU_CS'))
+
+
 def cfi_geometry(data_dir, vid, pid):
-    """(chip size, list of (blocks, block size)) from the bsp's CFI dump lib/data/cfi/VID-PID.hex;
+    """(chip size, list of (blocks, block size)) from hwdb's dump chip/flash/cfi/VID-PID.hex;
     PID may be the list of an AMD part's device IDs (VID-PID1-PID2-PID3.hex)."""
     ids = '-'.join(f'{i:04X}' for i in (pid if isinstance(pid, (list, tuple)) else [pid]))
-    path = Path(data_dir) / 'cfi' / f'{vid:04X}-{ids}.hex'
+    path = Path(data_dir) / 'chip' / 'flash' / 'cfi' / f'{vid:04X}-{ids}.hex'
     if not path.is_file():
         raise BoardError(f'no CFI dump for flash {vid:04X}:{ids} ({path})')
     text = re.sub(r'#.*', '', path.read_text(encoding='utf-8'))

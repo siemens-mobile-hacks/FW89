@@ -868,25 +868,22 @@ to TX on"). RAM-boot images start the radio as a flash image does: layer 1 and t
 on every board (one image per screen size and build type, D66, D84, so no GSM variant). Every
 image transmits by default, RAM boot included: it registers, takes calls and SMS and attaches
 GPRS as a flash image does, so the risk rule's "battery out, and the network's records are as
-before" doesn't hold for it; the owner's switch is the way back. FW89 builds no image with
+before" doesn't hold for it. FW89 builds no image with
 `SIEGSM_RECEIVE_ONLY` (the switch stays in siegsm, unused). Radio on real phones still follows
 D30 (a shielded or licensed setup first, the IMEI never changed).
 - **The rails:** the radio's are written with the stock's four values only, the same on the EL71,
   S75 and S68 (RF_VOLTAGE 0x12 and 0x1A, RF_ENABLE 0x01 and 0x03, traced on a network start,
   [hw/pmic-stock-writes.md](hw/pmic-stock-writes.md) S-RF); the SIM's supply is on the list too
   (SUPPLY_ENABLE_1 0x0D).
-- **The transmit switch** (owner, 2026-12-11: "Approve the switch and start"): the key `transmit`
-  of the settings namespace `telephony` on the phone's `/data`, on by default everywhere, read
-  at the next start, never by itself. It is set by `fw89 radio tx on|off` on the debug console
-  and, in every image (release ones too), by Menu → Developer → GSM transmit
-  (`TELEPHONY_REQ_TRANSMIT`, SDK 0.48 `fw89_telephony_transmit_get`/`_set`), with the same checks
-  and console lines. The menu line says the kept setting and this session at once: *On*, *Off*,
-  *On after restart*, *Off after restart*, or why this start refused it (*Refused: no
-  calibration*, *Refused: IMEI not read*). A refused "on" shows a dialog that says why and changes
-  nothing; a change that differs from this session offers a restart (`fw89_restart`, the END
-  menu's Restart); nothing is switched in the running session. `fw89 radio off|on` stops and
-  restarts layer 1 without a rebuild. `test/ui/transmit.walk` and `test/emu/transmit_test.py`
-  (EL71 and S75 off and on across restarts; the S68's real refusal, no fault injected) cover it.
+- **The transmit switch is the bench's** (owner, 2026-12-21: "Remove the option to turn off GSM
+  transmit"; it was in Developer → GSM transmit from SDK 0.48 on): debug builds keep `fw89 radio tx
+  on|off` on the console, the key `receive_only` of the settings namespace `telephony` on the
+  phone's `/data`, off by default, read at the next start. Release builds don't read it, and an
+  "off" kept by the old switch (the key `transmit`) is ignored by every build, so no phone stays
+  silent with no way back. `fw89_telephony_transmit_get` still says what this session does;
+  `fw89_telephony_transmit_set` answers -ENOTSUP. `fw89 radio off|on` stops and restarts layer 1
+  without a rebuild, and the END menu has GSM off. `test/emu/transmit_test.py` (EL71 off and on
+  across restarts; the S68's real refusal, no fault injected) covers it.
 - **Refused, at the command and again at every start**, when the phone's own IMEI was read
   neither from the flash OTP nor from the EEPROM (the test IMEI is never sent from a phone), or
   when its transmit calibration fails `gsm_l1_transmit_check()`: EELITE 1-3 (APC DAC tables,
@@ -1542,8 +1539,8 @@ GPRS): "Both".*
   dedicated or packet channel lifts it to 104 for as long as it is open (`CPU_CLIENT_RADIO`, held
   by layer 1 as `CPU_CLIENT_SIM` is by the SIM driver); the scan and the camp stay at the cap. At
   52 MHz GPRS after a call fails in the emulator on all three boards (GPRS before the call works,
-  twice as slow), not investigated further; it may be the known gap of a clock change during a
-  call ([emu-gaps/2026-12-10-cpu-clock-change-time.md](emu-gaps/2026-12-10-cpu-clock-change-time.md)),
+  twice as slow), not investigated further; it was first taken for a gap of a clock change during a
+  call ([not an emulator gap](emu-gaps/README.md#not-emulator-gaps)),
   which the lift's own switch can also meet; the phone decides.
 
 ## D66. One image per screen size and build type, with every feature
@@ -1904,7 +1901,7 @@ boards.* Facts: [hw/clocks.md](hw/clocks.md) facts 13–20 and "Idle".
   minimized, its waits at 6.5 MHz and its own thread on time; 52 again, keys and frames once
   back), the telephony run (registration, location update and PIN pass; GPRS after
   a call fails in the emulator whenever the CPU clock changes,
-  [emu-gaps/2026-12-10-cpu-clock-change-time.md](emu-gaps/2026-12-10-cpu-clock-change-time.md),
+  [since found to be FW89's own uplink stall](emu-gaps/README.md#not-emulator-gaps),
   not worked around). The emulator models neither current nor SDRAM self-refresh
   ([emu-gaps/2026-12-10-sdram-self-refresh.md](emu-gaps/2026-12-10-sdram-self-refresh.md)):
   the saving and the self-refresh are proven on the owner's hardware (clocks.md, "Hardware check
@@ -3921,7 +3918,7 @@ command that gave it the chip's times reproduced the lapse (10069 ms). Since pmb
 the chip's program and erase times itself, the command is gone (owner, 2026-12-19) and the
 emulator's tests of installs run on those times. Now
 an install or uninstall from the UI is a job (`fw89_store_job_start`, `fw89_store_run` in
-`sdk/src/store.c`): its own thread at priority 80, below the UI and the services, as Files' copies,
+`sdk/src/store.c`): its own thread at priority 55 (80 until D143), below the UI and the log writer,
 while the store's other calls answer at once as if nothing were installed (count 0, -ENOENT,
 -EBUSY for a program, a library or /app) instead of waiting for the flash. The store counts its
 flash work (`appstore_env.progress`: bytes programmed, an erase counting its block, against what
@@ -4539,7 +4536,11 @@ until the next start (host probe of `platform/dsp/manager.c` at d0a35062).
   state): `dsp_restart_count()` goes up and the users compare. FW89's codecs forget their code,
   tables, overlay and failure latches at their next use, under the codec lock
   (`dsp_codecs_sync()`; FLAC is loaded again then, not in the recovery, so no codec command runs
-  during it). The PCM player sets itself up again in the writer's thread: ring empty, route
+  during it). Since 2026-12-21, MP3 and AAC each retain a timeout count across DSP restarts.
+  After two synthesis timeouts without a successful synthesis job for that codec, it stays on
+  the ARM until the phone reboots. This allows one recovery attempt while bounding the
+  [repeated interruptions to PCM playback](emu-gaps/2026-12-20-dsp-jobs-time-out-on-handset.md).
+  The PCM player sets itself up again in the writer's thread: ring empty, route
   closed and opened (the DSP's graph went with the restart), the next blocks prime and start it.
   An output start whose route request timed out on the hung DSP is started again once after the
   restart (audiod's `out_dsp.c`, 2026-12-20). Before that change, the track was paused, and a
@@ -5686,7 +5687,7 @@ What the stock selects when the list opens is not known; FW89 selects the curren
   The encoder was FW89's own (MIT, written from ISO/IEC 14496-2's tables), in siecamera, then in `services/encode` when siecamera became driver-only (D138); since the amendment "faster encoder" below it is PacketVideo's (Apache-2.0) behind the same `enc_m4v` calls.
   Measured (`fw89 camera-bench`, debug EL71 image in the emulator, phone's clock, 2026-12-19): a 320 × 240 frame costs 80 ms and 26456 bytes as a q80 JPEG (the format-2 read, 4:2:0 DCT, quantiser and Huffman coding), 20 ms as BGR rows; 640 × 480 370 ms, 1280 × 1024 1280 ms. So MJPEG at 320 × 240 stops at about 12 frames/s on the CPU alone and needs about 3.2 Mbit/s at 15 frames/s. An MPEG-4 I-VOP costs about what the JPEG does (same transform and quantiser; its VLCs are table look-ups like Huffman's), once a second; a P-VOP codes only the macroblocks that changed (a sum of absolute differences per macroblock decides), so a still scene costs a fraction of that and a moving one up to an I-VOP's. That fits 15 frames/s at 320 × 240 with sound when much of the picture is still, and degrades to fewer frames (MP4 keeps each frame's own duration), never to a broken file. These are emulator times: the handset's need checking with the same command.
   Measured with the encoders (`test/emu/camera_bench_test.py`, debug EL71 image, the emulator's memory timing, 2026-12-19; the JPEG line reads 110 ms there): FW89's first MPEG-4 encoder at 320 × 240 costs 190–250 ms an I-VOP, 67–89 ms a P-VOP over a still scene with a moving object and 167–176 ms a P-VOP when the whole picture pans 3 pels a frame (qp 6–12; P-VOPs 190–1830 bytes, I-VOPs 6–13 KB; 246 KB of work memory). vo-aacenc costs 3 % of the CPU at 8 kHz mono, 16 kbit/s and 7 % at 16 kHz, 24 kbit/s, so AAC-LC stays and IMA-ADPCM is not needed. A 15-frame GOP is then 1.3 s (still scene) to 2.7 s (panning) of encoding: 15 frames/s at 320 × 240 is not reachable in the emulator; about 10 frames/s over a mostly still scene and 5 when panning are. -O2 made the JPEG slower (160 ms) and the MPEG-4 encoder no faster, so the encoders stay at the image's -Os.
-- **Size and rate** (superseded: 176 × 144 is the default and the rate adapts, see the amendments below)**:** 320 × 240 at 15 frames/s, the stock's rate, from the CIF's format 2 path that FW89 already decodes (the 320 × 240 row, 115200-byte frames). The stock's own recording row (176 × 144, format 4) is not used: format 4's layout is unknown and can't be captured in the emulator (doc/emu-gaps/2026-12-19-camera-cif.md); `fw89 camera-dump` will offer a raw format-4 dump so the owner can capture one. Settings offers the size (320 × 240 default, 176 × 144 cropped and scaled from it) and quality (the quantiser).
+- **Size and rate** (superseded: 176 × 144 is the default and the rate adapts, see the amendments below)**:** 320 × 240 at 15 frames/s, the stock's rate, from the CIF's format 2 path that FW89 already decodes (the 320 × 240 row, 115200-byte frames). The stock's own recording row (176 × 144, format 4) is not used: format 4's layout is unknown and can't be captured in the emulator (doc/emu-gaps/README.md, "Fixed upstream"); `fw89 camera-dump` will offer a raw format-4 dump so the owner can capture one. Settings offers the size (320 × 240 default, 176 × 144 cropped and scaled from it) and quality (the quantiser).
 - **Sound: AAC-LC, mono, 16 kHz, 32 kbit/s** (`mp4a`, object type 0x40), encoded on the ARM with VisualOn's fixed-point encoder (`vo-aacenc`, Apache-2.0, as in Android). AMR-NB is what the stock uses but is speech-band (8 kHz, 12.2 kbit/s at most); PCM is uncompressed; IMA-ADPCM has no MP4 sample entry that players outside FFmpeg accept. AAC-LC plays everywhere MP4 does, and FW89's player hands it to audiod's decoder (D106). Its cost on the ARM926 is not measured yet: it is measured together with the video encoder at 15 frames/s once vo-aacenc is vendored; if it cannot keep up, IMA-ADPCM in MP4 is the fallback, at the price of playback outside FFmpeg (most MP4 players reject it). The stock offers no AAC or MP3 encoding to reuse: its recorder's conversions take only `audio/amr` as sound (`A0FEC6D0`), the image's AAC strings are PacketVideo's decoder's (`x-pvmf/audio/aac`, `A00B03D0`), and no AAC or MP3 encoder string was found in the ARM image (the DSP streams themselves were not disassembled). FW89 has no microphone capture path yet: until audiod gains one (the AFE's uplink ring, which the EL71/E71 emulator now feeds from a WAV, doc/emu-gaps/2026-12-06-microphone-input-silent.md), recordings have no sound track and the "Sound" row is not offered.
 - **Where:** `Videos/VID_NNNN.mp4` on the card, `/data/Videos` without one, named like the photos. Recording stops cleanly (the fragment in RAM written, then the file closed) when the card has less than 1 MB left, on the low-battery warning, on an incoming call and when the Camera is left.
 
@@ -5714,7 +5715,7 @@ Host CPU time without SIMD for the 450-frame 320×240 pan (a proxy only; the ARM
 
 - **Microphone.** audiod's capture (doc/audiod.md "Capture"): the stock sound recorder's routing request and the mask ROM's voice memo recorder, whose 8 kHz uplink block FW89 reads from D:3C0E every 20 ms (doc/hw/dsp-audio-el71.md fact 58). Capture has the audio path to itself as a call does: playback stops and is refused meanwhile, and a call ends it. Any client may use it: `AUDIOD_REQ_CAPTURE` and the SDK's `fw89_audio_capture_*` (0.53). In the emulator (`test/emu/mic_test.py`): 500 of 500 blocks in 10 s, micfeed's 1 kHz tone at 1000 Hz.
 - **Pipeline.** `enc_rec` (`services/encode`, encoder-agnostic above `enc_m4v`) times and muxes; the SDK's `fw89_camera_record_*` (fw89/system/camera.h) drive it from the Camera's worker thread: a preview frame (the CIF's 320 × 240 format 2), its centre at the recording size lent to the encoder, the sound captured since the last picture through AAC-LC, and `fsync` after each complete fragment, so a power cut keeps everything up to the last fragment. Pictures come at most every 100 ms (10 frames/s; 15 since the owner notes below) and as fast as the phone codes them otherwise: each keeps its own duration (the capture times), so a slow phone records fewer frames, never a late or broken file. The sound is lined up with the pictures by the capture times: it starts `AACENC_DELAY` (1760 samples, the encoder's look-ahead and the decoder's priming, measured with FFmpeg) before the first picture, a lost block is filled with silence and an overlap cut, so it stays within 10 ms of where it belongs; the host test (`test/host/encode/check_rec.py`) finds the sound 18–20 ms before the picture at every event, within a frame. RAM while recording: 176 × 144 about 290 KB, 320 × 240 about 470 KB (the encoder's work, a 128 KB fragment, two coded-picture buffers), the 115 KB preview frame and 3 s of sound (48 KB).
-- **Measured** (`test/emu/camera_record_test.py`, the test pattern panning a pel a frame with a moving box, micfeed's tone, debug EL71 image, the emulator's memory timing): 176 × 144 9.1 frames/s with the recorder busy 52 % of the time; 320 × 240 5.1 frames/s, busy 99 %. On the handset (3–4 times slower) about 4–6 frames/s at 176 × 144 and 1–2 at 320 × 240, before the faster MPEG-4 encoder in progress (branch fw89-mpeg4-speed); the recorder needs no change for it. The camera's capture time itself is not in these numbers (the emulator has no CIF, doc/emu-gaps/2026-12-19-camera-cif.md); on the handset a preview frame takes a sensor frame period on top.
+- **Measured** (`test/emu/camera_record_test.py`, the test pattern panning a pel a frame with a moving box, micfeed's tone, debug EL71 image, the emulator's memory timing): 176 × 144 9.1 frames/s with the recorder busy 52 % of the time; 320 × 240 5.1 frames/s, busy 99 %. On the handset (3–4 times slower) about 4–6 frames/s at 176 × 144 and 1–2 at 320 × 240, before the faster MPEG-4 encoder in progress (branch fw89-mpeg4-speed); the recorder needs no change for it. The camera's capture time itself is not in these numbers (the emulator has no CIF, doc/emu-gaps/README.md, "Fixed upstream"); on the handset a preview frame takes a sensor frame period on top.
 - **Camera app.** The joystick switches the viewfinder between Photo and Video (the title says which; kept in Settings' namespace for the next start). In Video, the centre or camera key starts and stops a recording; the caption shows a red ● and the time (and "no sound" when the microphone was busy), and Stop replaces Back. Settings → Video size: 176 × 144 (default) or 320 × 240. The preview is refreshed every other picture while recording (every fourth since the owner notes below). Stops, each leaving a complete file and saying why under the preview: below 1 MB free on the recording's volume, at powerd's low-battery level (10 %, not charging), when the card goes, when a call takes the microphone, and when the Camera is left (the incoming call's screen pauses it).
 - **Format 4.** `fw89 camera-dump 4` captures the stock's recording row (176 × 144, crop 1252 × 1024 at x 14) raw in the CIF's format 4 (siecamera bd3d875), so the owner can capture one; FW89 still records from format 2.
 - **Status.** Implemented and tested in the emulator from the test pattern (`fw89 camera-record`, which FW89's video player plays with sound) and on the host. Only the handset can confirm: the camera path while recording (capture time per frame, the preview's cost), the frame rates, the microphone's level and the AAC delay with the phone's own decoder.
@@ -5762,7 +5763,7 @@ Measured with PacketVideo's encoder and the 15 frames/s ceiling (`test/emu/camer
 | **every 4th (now)** | **11.3–11.4, busy 63–67 %** | **4.2–6.0** | **6.5–6.9, busy 99 %** | **1.6–2.3** |
 | none | 12.6, busy 48 % | 6.5–8.7 | 7.7 | 2.0–2.6 |
 
-Every 4th instead of every 2nd gains about 10 % at 176 × 144 and 10–15 % at 320 × 240 in the emulator; on the handset, where 176 × 144 is no longer held back by the ceiling, about 30 % (3.3–4.5 to 4.2–6.0 frames/s). Three runs in a row at both sizes passed with the 1 kHz tone in every file. The camera's own capture time per frame is still not in these numbers (doc/emu-gaps/2026-12-19-camera-cif.md); the preview's cost on the handset, and the frame rates with it, only the handset can confirm.
+Every 4th instead of every 2nd gains about 10 % at 176 × 144 and 10–15 % at 320 × 240 in the emulator; on the handset, where 176 × 144 is no longer held back by the ceiling, about 30 % (3.3–4.5 to 4.2–6.0 frames/s). Three runs in a row at both sizes passed with the 1 kHz tone in every file. The camera's own capture time per frame is still not in these numbers (doc/emu-gaps/README.md, "Fixed upstream"); the preview's cost on the handset, and the frame rates with it, only the handset can confirm.
 
 *Amended 2026-12-19 (owner: "Let's offer MJPG in AVI as an option in Camera settings. Also in settings add save location which opens a directory picker.")* Camera → Settings has *Video format*, MPEG-4 (MP4) by default or Motion JPEG (AVI), and *Save location*.
 
@@ -5967,24 +5968,40 @@ Keep 64 bonds, require explicit removal at capacity and store device
 preferences separately from the key records. The controller uses legacy PIN pairing.
 
 When idle, FW89 accepts an incoming ACL to meet the controller deadline. The
-system UI asks the owner to authorize that address and choose one service.
+system UI requests initial pairing approval or a service choice if needed.
 The worker holds authentication and channel requests for up to 45 seconds.
-Reject, timeout and remote disconnect discard the offer. Pair only saves the
+Reject, timeout and remote disconnect discard the offer. Ask for digits
+only on an HCI PIN Code Request. Separate service selection from the PIN
+so a computer can supply the PIN first and saved keys need no PIN dialog. Pair only saves the
 bond after encryption and closes the link. A new connection can use the same
 key for a different service. A radio restart restores the owner's last on/off choice.
-Store the last successful role, profile history, advertised services, name
-and auto-connect preference per local and remote address. Prefer the most
-recent eligible device. Join network and Headphones initiate a connection.
-A saved Gamepad or PC audio host can initiate its previous service when
-auto-connect is enabled. Never grant file browsing or host a network solely
-because the peer is bonded. Explicit Disconnect suspends retries.
+Store the selected mode independently of the successful profile history,
+advertised services, device type, name and outgoing auto-connect preference.
+When a peer ends an established connection, suspend outgoing automatic
+attempts for that bond until the next Bluetooth start. Keep this pause in
+RAM so it survives a scan while leaving the saved preference intact. A radio
+timeout remains eligible for retry.
+On 2026-12-21 the owner chose automatic acceptance of the selected incoming
+mode for each authenticated peer. Use the saved file access level. A bond
+alone has no selected mode. Explicit Disconnect suspends outgoing retries.
+Use tethering and Headphones are the two outgoing modes.
 
-The owner wants the system log folder to follow the selected Files mode
-(2026-12-20). Map Logs directly to the data drive's `fw89var/logs` directory.
-Allow changes only in write mode. Going up from Logs returns to the virtual
-root. Keep the rest of `fw89var` inaccessible.
+Use the pairing ACL for a best-effort SDP query after encryption. Publish
+pairing success immediately. Limit discovery to five seconds, yield to a
+user operation or incoming page and keep previous results on failure.
+Skip this query for dedicated audio devices. Mode selection saves the
+choice without initiating a connection. Connect starts the selected mode.
+
+On 2026-12-21 the owner replaced the Logs drive with normal access to
+Data/fw89var. Its contents, including logs, settings and keys, follow the
+same read-only or read/write permission as Data.
 
 Files sends one selected file to a bonded peer over encrypted Object Push.
+With an active service, ask once before switching. Match confirmation
+against the session number, queue the new service and let the worker
+close the old link before starting it. Cancel keeps the existing connection.
+Give the queued request priority over automatic reconnect. A file send
+does not replace the remembered service.
 Discover the RFCOMM channel with SDP. Report completion only after the final
 PUT acknowledgement. The outgoing client shares the RFCOMM frame codec
 with the file server and does not grant access to a folder.
@@ -5993,10 +6010,15 @@ Inquire for eight 1.28-second periods on the first search and sixteen on
 retries without a controller result limit. Stop on user cancellation or
 an incoming page. Listen for inquiries every 640 ms where supported and
 advertise the Gamepad class while waiting for a HID host. Keep
-up to 32 distinct addresses in memory until power-off with the newest scan
-first. The new SDK lookup leaves the original eight-device status ABI intact.
+up to 32 distinct results for each Add device search. Separate saved bonds
+from discovery. Selecting a device can stop an active inquiry and queue
+pairing on the controller worker. Only a saved device offers services.
+My device stores a UTF-8 name and discoverability independently of bonds. The new SDK lookup leaves the original eight-device status ABI intact.
 
-For outgoing headphone connections prefer SBC and fall back to AAC.
+For outgoing headphone connections inspect the supported endpoints and
+remember a codec preference per bond. Automatic prefers a matching MPEG-4 LC
+endpoint for a current stereo AAC source with flat EQ. Otherwise it prefers
+SBC and falls back to AAC.
 This avoids running the software AAC encoder alongside the music decoder
 when the headset accepts SBC. PC audio still accepts either codec.
 The FIFO worker yields between media packets and briefly sleeps on a
@@ -6010,14 +6032,66 @@ MTU can require fewer frames. Use a direct resampling table for 44.1 and
 48 kHz conversion so a sink choosing the other clock does not overload
 the decoder. See [audio](audiod.md#output-format-resampling-and-gapless).
 
-Use the stock 921600 baud target with reset fallback, and expose faster
-rates for debug measurement. Reuse the file server with restricted roots
+Use the stock 921600 baud target with reset fallback. Allow faster UART
+rates for one Bluetooth session after controller readback verification.
+This keeps an unreliable rate from surviving restart while allowing file
+and audio tests on a handset. Use interrupt-driven USART1 refills to free
+the ARM during A2DP transmission. Keep AVRCP on its own L2CAP channel
+and send media commands through the bus so a busy player cannot block H4.
+Use the DSP worker's adjacent PENDING and DONE words to check for completed
+jobs when the notification times out. Only accept a missing notification
+with PENDING clear and exactly one new completion. Preserve the existing
+bounded ARM fallback for stalled jobs.
+
+Reuse the file server with restricted roots
 and keep the phone NAP role independent
 of routing direction. SSH is opt-in per PAN session with phone-generated
 credentials and optional key-only authentication. See [Bluetooth](bluetooth.md)
 and [SSH](pan-ssh.md) for behavior and limits.
 
+### Wireless audio processing
+
+Use the FW89 gain script for the digital volume curve on Bluetooth unless
+the peer has confirmed absolute volume during AAC passthrough.
+Apply it in the synthesis FIFO for direct MP3/AAC-LC to SBC and in the PCM
+mixer for other wireless paths. Keep Bluetooth packet handling on ARM.
+The script configures gain. The DSP worker performs synthesis and subband
+analysis. See [headset playback](hw/bluetooth.md#dsp-path-for-headset-playback)
+and the [stock dispatch investigation](hw/audio-scripts.md#dispatch-in-the-0801-firmware).
+
+## D143. A smaller system log, its switch, and the store job below the log writer
+
+Owner, 2026-12-21, after reading the logs of an EL71: fewer lines, an option to turn logging off,
+the screen off 3 s after the keypad locks, and no hang when the task switcher's key is pressed
+while apps are updated.
+
+- **What the log leaves out.** `platform_log_console()` writes to the serial console only: the
+  emulator's tests read a line per key and per charging check there, a phone's log has no use for
+  them. In `dmesg.log`: a key's `ui-stats:` line only from 300 ms between its scan and its frame
+  (normal keys of the EL71 take 160–290 ms, the lag worth a look was 842 ms); of charging what
+  `charge_report()` picks ([powerd.md](powerd.md), "Reports"); no `cpu:` line when only the SIM's
+  wait level changes; the S66's and S65's `sgold: key release` not at all.
+- **Developer → Logging** (`FW89_SYS_LOGGING`, on by default, back on with Reset settings): off,
+  the RAM ring takes nothing and neither `dmesg.log` nor `powerd-charge.log` is written. The
+  switch is the file `/data/fw89var/logs/off`, not a setting, because the log starts before the
+  settings do. Crash reports are written all the same.
+- **The screen after the lock.** `POWERD_REQ_SCREEN_OFF` takes a delay; the policy drops it at any
+  activity. The UI sends 3000 ms when the keypad locks, by `#` or by the auto-lock.
+- **The hang.** The store's job polls the flash at priority 80 for as long as the update takes
+  (over 20 s on a phone after a firmware update). The log writer, at 60, could hold `/data`'s lock
+  and never get to run; the idle screen asks `/data` for the media count, waited for that lock,
+  and the watchdog switched the phone off after 20 s. NuttX's priority inheritance is off. The job
+  now runs at 55, below every thread that writes `/data` in the background, and rests a tick every
+  100 ms for the ones below it. Reproduced in the emulator with a phone's program times
+  (`wdt: ui missed its heartbeat for 21366 ms`) and gone with the change.
+- **The task switcher's key** does nothing while the update's progress is on the screen.
+
 ## D-next. USB mass storage on SGOLD2 (proposed)
+
+Before the first configuration, allow one fresh attachment after three
+seconds without control traffic at address zero. A charge-only connection
+must not cause repeated retries. Leave configured sessions alone through
+host resets until physical detach.
 
 *2026-12-20. The owner asks for automatic detection, every disk visible,
 exclusive write access in normal use and a specific reason for any read-only disk.*

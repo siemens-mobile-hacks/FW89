@@ -48,15 +48,57 @@ def rows(lines, name):
                    direct_pct=ratio(100 * c['direct'], c['ui']), **previous)
 
 
+STAGE_FIELDS = 'n total_us p95_le_us max_us'.split()
+CLOCK_FIELDS = ['forward_ms', 'back_ms']
+PROFILE_FIELDS = 'read_bytes lag0_us lag1_us lag2_us lag3_us'.split()
+
+
+def stages(lines, name):
+    """One row per stage. Drop a torn group, including across log rotation."""
+    group = {}
+    profile = timing = None
+    for number, line in enumerate(lines, 1):
+        if 'video stage: ' in line:
+            text = line.split('video stage: ', 1)[1].strip()
+            stage = text.split(' ', 1)[0]
+            data = fields(text)
+            if profile is not None or stage in group:
+                group = {}
+            profile = timing = None
+            if all(data.get(k, '').isdigit() for k in STAGE_FIELDS):
+                group[stage] = {k: int(data[k]) for k in STAGE_FIELDS}
+        elif 'video h263: ' in line:
+            profile = fields(line.split('video h263: ', 1)[1])
+            if (profile.get('stages') != str(len(group)) or
+                    not all(profile.get(k, '').isdigit() for k in PROFILE_FIELDS)):
+                print(f'{name}:{number}: incomplete H.263 profile', file=sys.stderr)
+                group = {}
+        elif 'video timing: ' in line:
+            timing = fields(line.split('video timing: ', 1)[1])
+        elif 'video summary: ' in line:
+            m = SUMMARY.search(line)
+            if m and m[2] == 'H.263' and profile and timing:
+                for stage, data in group.items():
+                    yield dict(log=name, line=number, size=m[3], fps=m[4],
+                               audio=timing.get('audio'), stage=stage, **data,
+                               avg_us=ratio(data['total_us'], data['n']),
+                               **{k: profile.get(k, '') for k in PROFILE_FIELDS + CLOCK_FIELDS})
+            group = {}
+            profile = timing = None
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--stages', action='store_true', help='H.263 stage timings in microseconds')
     parser.add_argument('logs', type=Path, nargs='+')
     args = parser.parse_args()
-    out = csv.DictWriter(sys.stdout, FIELDS, lineterminator='\n')
+    columns = (['log', 'line', 'size', 'fps', 'audio', 'stage', *STAGE_FIELDS,
+                'avg_us', *PROFILE_FIELDS, *CLOCK_FIELDS] if args.stages else FIELDS)
+    out = csv.DictWriter(sys.stdout, columns, lineterminator='\n')
     out.writeheader()
     for path in args.logs:
         with path.open(encoding='utf-8', errors='replace') as f:
-            out.writerows(rows(f, path.name))
+            out.writerows((stages if args.stages else rows)(f, path.name))
 
 
 if __name__ == '__main__':

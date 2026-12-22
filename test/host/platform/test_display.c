@@ -134,10 +134,21 @@ const struct panel panel_l2f50333t = PANEL;
 const struct panel panel_pd161971a = {.name = "pd161971a", .width = 2, .height = 2,
         .init = hal_dif_init, .set_mode = mode, .set_window = window, .write = panel_write_pixels};
 
+static uint32_t dma_buf[132 * 8];
+static bool dma_in_use;
+
 void *hal_dma_alloc(size_t size) {
-	static uint32_t buf[132 * 8];
-	CHECK(size <= sizeof(buf));
-	return size <= sizeof(buf) ? buf : NULL;
+	CHECK(!dma_in_use);
+	CHECK(size <= sizeof(dma_buf));
+	if (size > sizeof(dma_buf) || dma_in_use)
+		return NULL;
+	dma_in_use = true;
+	return dma_buf;
+}
+
+void hal_dma_free(void *p) {
+	CHECK(dma_in_use && p == dma_buf);
+	dma_in_use = false;
 }
 
 int hal_dif_write_pixels(const uint16_t *px, size_t n) {
@@ -206,6 +217,7 @@ static int pd161971a(void) {
 
 	strap = 0x28;
 	CHECK_INT(display_init(), 0);
+	CHECK(!dma_in_use);
 	display_get_info(&info);
 	CHECK_STR(info.detected, "pd161971a");
 	CHECK_STR(info.panel, "pd161971a");
@@ -223,6 +235,7 @@ static int s75_panel(const char *name) {
 	CHECK_INT(light, 0);
 	fail_io = false;
 	CHECK_INT(display_init(), 0);
+	CHECK(!dma_in_use);
 	display_get_info(&info);
 	CHECK_STR(info.panel, name);
 	CHECK_STR(info.detected, name);
@@ -265,6 +278,7 @@ int main(int argc, char **argv) {
 	}
 	strap = 7;
 	CHECK_INT(display_init(), 0);
+	CHECK(!dma_in_use);
 	display_get_info(&info);
 	CHECK_INT(info.panel_strap, 7);
 	/* The emulator's reading: GPIO 108 low both times, no frame sync. Only the EL71 checks it. */

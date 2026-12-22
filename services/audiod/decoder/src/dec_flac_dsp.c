@@ -40,7 +40,12 @@ struct flacdsp {
 	uint32_t bitrate;
 	struct dec_in in;
 	struct dec_pcm pcm;
-	int16_t pcm_buf[DEC_FLAC_DSP_MAX_BLOCK * 2];
+	dec_direct_sink sink;
+	void *sink_ctx;
+	union {
+		int16_t pcm_buf[DEC_FLAC_DSP_MAX_BLOCK * 2];
+		uint16_t job[4 + (DEC_FLAC_DSP_MAX_FRAME + 1) / 2];
+	};
 	uint8_t in_buf[FD_IN_CAP];
 };
 
@@ -244,8 +249,9 @@ static int fd_open(void *state, const struct dec_reader *rd, const struct dec_pr
 		return DEC_ERR_FORMAT;
 	off += 4;
 	bool last = false, have_info = false;
-	while (!last) {
-		if (!dec_pread(rd, h, 4, off))
+	/* Match the metadata walk limit in lib/tags. */
+	for (unsigned blocks = 0; !last; blocks++) {
+		if (blocks >= 256 || !dec_pread(rd, h, 4, off))
 			return DEC_ERR_CORRUPT;
 		last = h[0] & 0x80;
 		uint32_t blen = (uint32_t)h[1] << 16 | (uint32_t)h[2] << 8 | h[3];
@@ -343,14 +349,44 @@ static long decode_frame(struct flacdsp *s, const struct fd_header *h, uint32_t 
 	return arm_frame(s, f.data, len, h->block);
 }
 
+static int fd_direct(void *state, dec_direct_sink sink, void *ctx) {
+	struct flacdsp *s = state;
+	if (s->feed)
+		return DEC_ERR_UNSUPPORTED;
+	s->sink = sink;
+	s->sink_ctx = ctx;
+	return DEC_OK;
+}
+
+/* One complete compressed frame per queue entry. The cursor can report
+ * its duration across several decoder calls. Output waits for all of it. */
+static void queue_frame(struct flacdsp *s, const struct fd_header *h, uint32_t len) {
+	unsigned skip = s->pcm.skip < h->block ? s->pcm.skip : h->block;
+	if (skip == h->block)
+		return;
+	s->job[0] = len;
+	s->job[1] = h->len;
+	s->job[2] = h->block;
+	s->job[3] = h->assignment | (s->ch << 4) | (s->bps << 8);
+	s->job[4 + (len - 1) / 2] = 0;
+	memcpy(s->job + 4, din_ptr(&s->in), len);
+	const struct dec_direct_granule g = {
+	        .codec = DEC_DIRECT_FLAC, .job = s->job, .words = 4 + (len + 1) / 2,
+	        .head = skip, .frames = h->block - skip,
+	};
+	s->sink(s->sink_ctx, &g);
+}
+
 static long fd_decode(void *state, int16_t *pcm, size_t max) {
 	struct flacdsp *s = state;
 	size_t done = 0;
 
 	while (done < max) {
-		size_t n = dec_pcm_take(&s->pcm, pcm + done * s->ch, max - done);
+		size_t n = dec_pcm_take(&s->pcm, s->sink ? NULL : pcm + done * s->ch, max - done);
 		if (n) {
 			done += n;
+			if (s->sink)
+				break;
 			continue;
 		}
 		struct fd_header h;
@@ -360,6 +396,13 @@ static long fd_decode(void *state, int16_t *pcm, size_t max) {
 			return done ? (long)done : r;
 		if (r == 0)
 			break;
+		if (s->sink) {
+			queue_frame(s, &h, len);
+			din_skip(&s->in, len);
+			s->pcm.len = h.block;
+			s->pcm.pos = 0;
+			continue;
+		}
 		long got = decode_frame(s, &h, len);
 		din_skip(&s->in, len);
 		if (got < 0)
@@ -435,4 +478,5 @@ const struct dec_backend dec_backend_flac_dsp = {
         .decode = fd_decode,
         .seek = fd_seek,
         .close = fd_close,
+        .direct = fd_direct,
 };

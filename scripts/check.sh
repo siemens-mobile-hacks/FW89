@@ -224,6 +224,10 @@ emu_tests() {
 	# D83: a thread's stack overflow stops the phone with the thread's name
 	emu_test stack-guard 'el71 s75 s68' '^(stack-guard|FAIL|PASS)' \
 		test/emu/stack_guard_test.py --no-build
+	# D143: quick keys' "ui-stats:" lines stay out of dmesg.log, the screen goes off 3 s after the
+	# keypad locks, Developer → Logging off and on, kept over a restart
+	emu_test logging 'el71 s75' '^(keys|lock|off|on|FAIL|PASS)' \
+		test/emu/logging_test.py --no-build
 	# D101, D113: /data/fw89var/logs/dmesg.log after a boot, FW89's files only under
 	# /data/fw89var after a restart, and a panic stops the phone with no restart
 	emu_test logs 'el71 s75 s68' '^(logs|FAIL|PASS)' test/emu/logs_test.py --no-build
@@ -266,9 +270,9 @@ emu_tests() {
 	# setting read at start), GSM on resumes the search, Restart boots FW89 again, Switch off
 	emu_test power-menu el71 '^(menu|gsm|restart|reset|off|FAIL|PASS)' \
 		test/emu/power_menu_test.py --no-build
-	# Developer → GSM transmit (D38): off and on again from the row, each kept and read at the
-	# restart its dialog offers ("telephony: transmit off", "on"); the S68's start refuses it (no
-	# calibration block 27), its row says so and "on" is refused with a dialog
+	# The bench's "fw89 radio tx off|on" (D38, debug images): each kept and read at the next
+	# start ("telephony: transmit off", "on"); the S68's start refuses it (no calibration block
+	# 27), as it does the "on"
 	emu_test transmit 'el71 s75 s68' '^(start|setting|restart|FAIL|PASS)' \
 		test/emu/transmit_test.py --no-build
 	# Restart (doc/hw/watchdog.md facts 24-31): the method line whole on the console, the stock's
@@ -876,7 +880,7 @@ run_jobs() {
 			for pid in "${!job_of[@]}"; do
 				i=${job_of[$pid]}
 				JOB_STATUS[${Q_LABEL[$i]}]=130
-				[ -z "${JOB_CLEANUP[${Q_LABEL[$i]}]:-}" ] || eval "${JOB_CLEANUP[${Q_LABEL[$i]}]}"
+				[ -z "${JOB_CLEANUP[${Q_LABEL[$i]}]:-}" ] || eval "${JOB_CLEANUP[${Q_LABEL[$i]}]} ${JOB_STATUS[${Q_LABEL[$i]}]}"
 			done
 			break
 		fi
@@ -891,7 +895,7 @@ run_jobs() {
 		[ -n "${JOB_NICE[${Q_LABEL[$i]}]:-}" ] || normal=$((normal - 1))
 		JOB_STATUS[${Q_LABEL[$i]}]=$st
 		JOB_TIME[${Q_LABEL[$i]}]=$((SECONDS - started[$i]))
-		[ -z "${JOB_CLEANUP[${Q_LABEL[$i]}]:-}" ] || eval "${JOB_CLEANUP[${Q_LABEL[$i]}]}"
+		[ -z "${JOB_CLEANUP[${Q_LABEL[$i]}]:-}" ] || eval "${JOB_CLEANUP[${Q_LABEL[$i]}]} ${JOB_STATUS[${Q_LABEL[$i]}]}"
 	done
 	set +m
 	trap - INT TERM
@@ -923,12 +927,16 @@ stop_jobs() {
 	done
 }
 
-# Stops every instance named PREFIX or PREFIX-* that still runs.
+# Keep failed runs for diagnosis. A matching name alone does not identify our files.
 stop_instances() {
 	local d
 	for d in "build/run/$1" "build/run/$1"-*; do
+		[[ ! -L $d && -f $d/.check-run && $(<"$d/.check-run") == "$2" ]] || continue
 		if [ -f "$d/pid" ] || [ -f "$d/bridge.pid" ]; then
-			python3 tools/emu/emu.py stop "${d#build/run/}"
+			python3 tools/emu/emu.py stop "${d#build/run/}" || continue
+		fi
+		if [[ $3 == 0 ]]; then
+			rm -rf -- "$d"
 		fi
 	done
 }
@@ -1095,11 +1103,12 @@ emu_test() {
 			fi
 			local instance="$TREE-$id-$board" label
 			label=$(emu_label "$board" "$name" "$part")
-			local cmd=(python3 "$@" "${args[@]}" --board "$board" --name "$instance")
+			local owner="$BASHPID-$RANDOM-$RANDOM"
+			local cmd=(env "FW89_CHECK_RUN=$owner" python3 "$@" "${args[@]}" --board "$board" --name "$instance")
 			[ -z "$lock" ] || cmd=(flock "build/check-lock-$lock" "${cmd[@]}")
 			queue_job "$label" "build/check-emu-$board-$id.log" "${cmd[@]}"
 			Q_ALONE[-1]=$alone
-			JOB_CLEANUP[$label]="stop_instances $(printf '%q' "$instance")"
+			JOB_CLEANUP[$label]="stop_instances $(printf '%q' "$instance") $owner"
 		done
 	done
 }

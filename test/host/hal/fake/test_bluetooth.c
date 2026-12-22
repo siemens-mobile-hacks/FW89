@@ -21,7 +21,9 @@ static uint32_t gpio[128], original[128], uart[64], now, byte, cgu_con2;
 static unsigned reset, pending;
 static uint32_t fpi;
 static bool ready, irq_enabled, fail_high;
-static hal_irq_handler_t irq_handler;
+static hal_irq_handler_t irq_handler, tx_handler;
+static bool tx_enabled;
+static unsigned tx_irqs;
 
 volatile uint32_t *fake_mmio32(uint32_t addr) {
 	if (addr == CGU_BASE + 0xAC)
@@ -52,11 +54,16 @@ void hal_sem_post(hal_sem_t *s) {
 }
 
 bool hal_sem_timedwait(hal_sem_t *s, uint32_t ms) {
-	if (!s->opaque[0])
+	while (tx_enabled && (USART_IMSC(USART1) & USART_IMSC_TX)) {
+		assert(++tx_irqs <= 2);
+		tx_handler(VIC_USART1_TX_IRQ, NULL);
+	}
+	if (!s->opaque[0]) {
 		hal_msleep(ms);
-	else
-		s->opaque[0]--;
-	return false;
+		return false;
+	}
+	s->opaque[0]--;
+	return true;
 }
 
 void hal_log(enum hal_log_level level, const char *fmt, ...) {
@@ -104,17 +111,30 @@ int hal_pmic_read(uint8_t reg, uint8_t *value) {
 }
 
 int hal_irq_attach(int irq, hal_irq_handler_t handler, void *arg) {
+	if (irq == VIC_USART1_TX_IRQ) {
+		assert(!arg);
+		tx_handler = handler;
+		return 0;
+	}
 	assert(irq == VIC_USART1_RX_IRQ && !arg);
 	irq_handler = handler;
 	return 0;
 }
 
 void hal_irq_enable(int irq) {
+	if (irq == VIC_USART1_TX_IRQ) {
+		tx_enabled = true;
+		return;
+	}
 	assert(irq == VIC_USART1_RX_IRQ);
 	irq_enabled = true;
 }
 
 void hal_irq_disable(int irq) {
+	if (irq == VIC_USART1_TX_IRQ) {
+		tx_enabled = false;
+		return;
+	}
 	assert(irq == VIC_USART1_RX_IRQ);
 	irq_enabled = false;
 }
@@ -135,6 +155,7 @@ static void receive(unsigned n) {
 }
 
 static void stopped(void) {
+	assert(!tx_enabled);
 	assert(reset == 2 && !irq_enabled && !USART_IMSC(USART1) && !USART_CON(USART1));
 	/* CLK32 stays on after close, as in stock. */
 	for (unsigned i = 0; i < 128; i++)
@@ -193,10 +214,15 @@ int main(void) {
 	assert(GPIO_PIN(17) == 17 && (GPIO_PIN(110) & GPIO_OS_ALT2) == GPIO_OS_ALT2);
 	assert(USART_FCCON(USART1) & USART_FCCON_RTSEN);
 	assert(USART_FCCON(USART1) & USART_FCCON_CTSEN);
+	assert((USART_FCCON(USART1) & USART_FCCON_RTS_TRIGGER) == (3u << USART_FCCON_RTS_TRIGGER_SHIFT));
 	assert(platform_bt_read(b, sizeof(b)) == 0);
 	assert(platform_bt_read(NULL, 1) == -EINVAL);
 	assert(platform_bt_write(NULL, 1) == -EINVAL);
 	assert(platform_bt_write((const uint8_t *)"ABC", 3) == 0 && USART_TXB(USART1) == 'C');
+	assert(platform_bt_write_polled((const uint8_t *)"ABCDEFGHIJKLMNOPQ", 17) == 0);
+	assert(!tx_irqs && USART_TXB(USART1) == 'Q');
+	assert(platform_bt_write((const uint8_t *)"ABCDEFGHIJKLMNOPQ", 17) == 0);
+	assert(tx_irqs == 2 && USART_TXB(USART1) == 'Q' && USART_IMSC(USART1) == USART_IMSC_RX);
 	receive(6);
 	assert(platform_bt_set_baud(921600) == -EBUSY);
 	assert(platform_bt_read(b, 2) == 2 && b[0] == 1 && b[1] == 2);
@@ -217,6 +243,11 @@ int main(void) {
 	hal_clk32_release();
 	assert(cgu_con2 & CGU_CON2_CLK32K_EN);
 	assert(platform_bt_open() == 0);
+	USART_CON(USART1) |= USART_CON_FE;
+	assert(USART_CON(USART1) == 0x8ad1);
+	assert(platform_bt_read(b, 1) == -EIO);
+	platform_bt_close();
+	assert(platform_bt_open() == 0 && platform_bt_read(b, 1) == 0);
 	USART_FSTAT(USART1) = 8u << USART_FSTAT_TXFFL_SHIFT;
 	assert(platform_bt_set_baud(921600) == -EBUSY);
 	assert(platform_bt_write(b, 1) == -ETIMEDOUT);

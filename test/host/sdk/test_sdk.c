@@ -98,6 +98,19 @@ static void test_settings(void) {
 	CHECK(fw89_settings_open(&long_name) == NULL);
 	CHECK(fw89_settings_open(&bad_type) == NULL);
 	CHECK(fw89_settings_open(NULL) == NULL);
+
+	/* Module memory can be reused for a different definition after close. */
+	char name[20];
+	struct fw89_setting key = keys[0];
+	struct fw89_settings_def recycled = {name, 1, &key, 1};
+	for (unsigned i = 0; i < 32; i++) {
+		snprintf(name, sizeof(name), "recycled%u", i);
+		key.def = i % 3;
+		st = fw89_settings_open(&recycled);
+		CHECK(st != NULL);
+		CHECK(fw89_settings_get_int(st, 1) == key.def);
+		fw89_settings_close(st);
+	}
 }
 
 static bool ends_ok(const char *tmp, void *ctx) {
@@ -260,8 +273,8 @@ static void test_audio(void) {
 	CHECK_INT(pb.volume, 4);
 	CHECK_INT(fw89_audio_open("/card/a.mp3", 0, true), -ENOSYS);
 	CHECK_INT(fw89_audio_set_eq(FW89_EQ_COUNT), -ERANGE);
-	CHECK_INT(fw89_api_version(), 0x003b);
-	CHECK_INT(FW89_API_VERSION, (0 << 8) | 59);
+	CHECK_INT(fw89_api_version(), 0x0041);
+	CHECK_INT(FW89_API_VERSION, (0 << 8) | 65);
 	fw89_capture *cap = NULL;
 	CHECK_INT(fw89_audio_capture_start(FW89_CAPTURE_RATE, 1000, &cap), -ENOSYS);
 	CHECK_INT(fw89_audio_capture_start(16000, 1000, &cap), -ENOTSUP);

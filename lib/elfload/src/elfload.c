@@ -11,6 +11,7 @@
 
 enum {
 	SHT_SYMTAB = 2,
+	SHT_STRTAB = 3,
 	SHT_RELA = 4,
 	SHT_NOBITS = 8,
 	SHT_REL = 9,
@@ -137,7 +138,7 @@ int elfload_parse(struct elfload *m, const void *elf, size_t len) {
 	m->shnum = shnum;
 
 	struct shdr names = section(m, shstrndx);
-	if (names.offset > len || len - names.offset < names.size)
+	if (names.type != SHT_STRTAB || names.offset > len || len - names.offset < names.size)
 		return fail(m, -ENOEXEC, "bad section name table");
 	const char *shstr = (const char *)e + names.offset;
 	unsigned symtab = 0;
@@ -151,7 +152,11 @@ int elfload_parse(struct elfload *m, const void *elf, size_t len) {
 		const char *name = i ? table_string(shstr, names.size, s.name) : "";
 		if (!name)
 			return fail(m, -ENOEXEC, "section %u: bad name", i);
-		const char *data = (const char *)e + s.offset;
+		if (s.type == SHT_NOBITS && (is_record(name, ".fw89.manifest") ||
+		                                   is_record(name, ".fw89.imports") ||
+		                                   is_record(name, ".fw89.exports")))
+			return fail(m, -ENOEXEC, "%s has no file contents", name);
+		const char *data = s.type == SHT_NOBITS ? NULL : (const char *)e + s.offset;
 		if (is_record(name, ".fw89.manifest")) {
 			m->manifest = data;
 			m->manifest_len = s.size;
@@ -175,6 +180,8 @@ int elfload_parse(struct elfload *m, const void *elf, size_t len) {
 			uint32_t a = s.align ? s.align : 1;
 			m->region[i] = (uint8_t)r;
 			m->offset[i] = align_up(m->size[r], a);
+			if (m->offset[i] < m->size[r] || s.size > UINT32_MAX - m->offset[i])
+				return fail(m, -ENOEXEC, "section %u overflows its region", i);
 			m->size[r] = m->offset[i] + s.size;
 			if (a > m->align[r])
 				m->align[r] = a;
@@ -197,6 +204,8 @@ int elfload_parse(struct elfload *m, const void *elf, size_t len) {
 	if (st.link >= shnum)
 		return fail(m, -ENOEXEC, "bad symbol table");
 	struct shdr str = section(m, st.link);
+	if (str.type != SHT_STRTAB)
+		return fail(m, -ENOEXEC, "bad symbol string table");
 	m->sym = e + st.offset;
 	m->nsym = st.size / SYM_SIZE;
 	m->strtab = (const char *)e + str.offset;
@@ -216,7 +225,11 @@ int elfload_parse(struct elfload *m, const void *elf, size_t len) {
 			return fail(m, -ENOEXEC, "relocation section %u: bad links", i);
 	}
 
+	if (m->size[ELFLOAD_CODE] > UINT32_MAX - 3)
+		return fail(m, -ENOEXEC, "code alignment overflow");
 	m->size[ELFLOAD_CODE] = align_up(m->size[ELFLOAD_CODE], 4);
+	if (m->nimports > (UINT32_MAX - m->size[ELFLOAD_CODE]) / ELFLOAD_VENEER_SIZE)
+		return fail(m, -ENOEXEC, "too many import veneers");
 	m->veneers = m->size[ELFLOAD_CODE];
 	m->size[ELFLOAD_CODE] += m->nimports * ELFLOAD_VENEER_SIZE;
 	if (m->align[ELFLOAD_CODE] < 4)
@@ -281,8 +294,7 @@ int elfload_requires(struct elfload *m, const char *(*version_of)(void *ctx, con
 }
 
 /* The version of structure NAME the module was built with, -1 if its manifest doesn't list it. */
-static long abi_version(const struct elfload *m, const char *name) {
-	const char *abi = elfload_manifest(m, "abi", 0);
+long elfload_abi_version(const char *abi, const char *name) {
 	size_t n = strlen(name);
 	for (const char *p = abi; p && *p;) {
 		const char *colon = strchr(p, ':');
@@ -323,7 +335,7 @@ static int resolve_imports(struct state *st) {
 			if (b >= l->abi_count)
 				return fail(m, -EPROTO, "%s: unknown structure %u", name, b);
 			const struct elfload_abi *a = &l->abi[b];
-			long v = abi_version(m, a->name);
+			long v = elfload_abi_version(elfload_manifest(m, "abi", 0), a->name);
 			if (v < a->min || v > a->version)
 				return fail(m, -EPROTO, "%s: built with struct %s v%ld, firmware takes v%u-%u",
 				        name, a->name, v, a->min, a->version);

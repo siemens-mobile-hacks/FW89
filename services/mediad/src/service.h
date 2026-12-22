@@ -45,7 +45,7 @@ int md_scan_step(struct mediad *md, unsigned budget);
 void md_scan_abort(struct mediad *md);
 
 /* After a new index is in place: maps the queue's ids from old to new by path. */
-void md_queue_remap(struct mediad *md, struct mdx *old, struct mdx *now);
+void md_queue_remap(struct mediad *md, uint32_t *map);
 int md_queue_load(struct mediad *md);
 /* Checks of a queue file and a state file left as .tmp by a cut (D28). */
 bool md_queue_file_ok(const char *path);

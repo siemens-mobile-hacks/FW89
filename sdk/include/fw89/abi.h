@@ -12,13 +12,14 @@
 #define FW89_STR_(x) #x
 #define FW89_STR(x)  FW89_STR_(x)
 
-#define FW89_ABI_COUNT 36
+#define FW89_ABI_COUNT 37
 #define FW89_ABI_STRUCTS \
 	"fw89_app_def:" FW89_STR(FW89_STRUCT_V_APP_DEF) "," \
 	"fw89_screen_def:" FW89_STR(FW89_STRUCT_V_SCREEN_DEF) "," \
 	"fw89_playback:" FW89_STR(FW89_STRUCT_V_PLAYBACK) "," \
 	"fw89_bt_device:" FW89_STR(FW89_STRUCT_V_BT_DEVICE) "," \
 	"fw89_bluetooth_status:" FW89_STR(FW89_STRUCT_V_BLUETOOTH_STATUS) "," \
+	"fw89_bluetooth_details:" FW89_STR(FW89_STRUCT_V_BLUETOOTH_DETAILS) "," \
 	"fw89_status:" FW89_STR(FW89_STRUCT_V_STATUS) "," \
 	"fw89_call:" FW89_STR(FW89_STRUCT_V_CALL) "," \
 	"fw89_event:" FW89_STR(FW89_STRUCT_V_EVENT) "," \

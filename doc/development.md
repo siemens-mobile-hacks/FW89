@@ -60,16 +60,19 @@ of their own submodules (the bsp's `third_party/printf` is for its test programs
 | `third_party/lvgl` | https://github.com/lvgl/lvgl.git | `v9.6.0` (latest v9) | `80ca777e37a2b176770726a02e07a6fb79ef0b39` |
 | `third_party/siegsm` | `../siegsm` (local sibling) | `main` | `f09fc58b19af5beb770813114b9cdb449a70bef7` |
 | `third_party/sieffs` | `../sieffs` ([upstream](https://github.com/siemens-mobile-hacks/sieffs)) | `main` | `249de53f4f02e3434b57a0e195c32f3b34a99cb2` |
-| `third_party/bsp` | https://github.com/Azq2/pmb887x-dev.git | the commit pmb887x-emu uses | `43e8e232d1e56cec0da8ecd5a2cd97ad0a6fd83b` |
+| `third_party/bsp` | https://github.com/Azq2/pmb887x-dev.git | the commit pmb887x-emu uses | `8c288420b1555385f2304e24c87f3cbb733ef68c` |
+| `third_party/hwdb` | https://github.com/siemens-mobile-hacks/hwdb | the commit pmb887x-emu uses | `30775c5c725dfbeb9f106fbd85d76440e0d3f115` |
 | `third_party/mbedtls` | https://github.com/Mbed-TLS/mbedtls.git | `v3.6.8` (latest 3.6 LTS) | `82e69999f91126589a28b70dd75b69fbcabe2711` |
 
 The initial pins were taken on 2026-12-06. Mbed TLS was updated on 2026-12-08, sieffs on 2026-12-13
-and the bsp on 2026-12-18 (to the emulator's 43e8e23).
+and the bsp on 2026-12-21 (to the emulator's 8c28842, which moved the board TOMLs, register
+descriptions and CFI dumps to hwdb, added then).
 
 **Moving a pin:** check out the new revision inside the submodule, `git add third_party/<name>`,
-and update this table and [../THIRD_PARTY.md](../THIRD_PARTY.md) in the same commit. The bsp pin
-follows the emulator: take `git -C /workspace/pmb887x-emu/bsp rev-parse HEAD`, so the register
-data matches the emulator binary. The bsp is read-only to FW89 (architecture §3).
+and update this table and [../THIRD_PARTY.md](../THIRD_PARTY.md) in the same commit. The bsp and
+hwdb pins follow the emulator: take `git -C /workspace/pmb887x-emu-latest/bsp rev-parse HEAD` and
+the same for `hwdb`, so the board and register data match the emulator binary. Both are read-only
+to FW89 (architecture §3).
 
 ## Checks
 
@@ -453,7 +456,8 @@ $E stop emu-el71
   `--accessory`, `--startup`, `--gdb` (port 1234, so one instance at a time), `--trace`,
   `--trace-io`, `--trace-log`, `--trace-time` are passed to the emulator; any trace goes to
   `trace.log`. `--icount shift=3,sleep=off` clocks the CPU by instructions (8 ns each, the
-  emulator's `--qemu-icount`), for speeds that don't depend on the host. Arguments after `--` go to QEMU, for example `-- -rtc base=2025-01-01T12:00:00`
+  emulator's `--qemu-icount`), for speeds that don't depend on the host. `PMB887X_MEMORY_TIMING=1`
+  in the environment turns on the memory cost model (`--memory-timing`). Arguments after `--` go to QEMU, for example `-- -rtc base=2025-01-01T12:00:00`
   for a fixed clock (the phone adds its own time-zone setting) or `-icount shift=3,sleep=off`.
 - **Flash writes:** the emulator opens the flash read-only by default, so whatever the phone
   programs is gone after `stop`. `--rw` keeps it in the copy, `build/run/<name>/flash.bin`
@@ -1279,6 +1283,9 @@ exists), the early lines written straight to the UART (`FW89 …` banner, `board
 `fw89_main: …`, telephony's `DMM …`). Not in it: what the debug console's command thread prints
 (replies to `fw89 …` and NSH commands, so `cat dmesg.log` doesn't feed itself) and the OBEX/AT
 link's bytes. Lines of different threads can be cut into each other as on the serial port.
+Nor the lines only the emulator's tests read (`platform_log_console()`, D143): a quick key's
+`ui-stats: key`, most of charging's. Developer → Logging turns both logs off (the file
+`/data/fw89var/logs/off`); crash reports are written all the same. `test/emu/logging_test.py`.
 
 The lines go to a 16 KiB RAM ring first (`os/nuttx/boards/pmb887x/src/fw89_logs.c`); a thread at
 priority 60 appends them every 30 s when there are any, at once at 4 KiB, and at switch-off or
@@ -1385,7 +1392,7 @@ thread's high-water mark above 3/4 prints `fw89: stack high <command> <used> of 
 | `fw89 sys [reset]` | every phone setting as `fw89_sys_get` gives it, `-` where there is none (`sys: language=<n> clock_24h=<n> timezone_min=<n> volume=<n> key_tones=<n> eq=<n> pause_on_unplug=<n> brightness=<n> backlight_s=<n> autolock_s=<n> legacy_cp1251=<n> key_clicks=<n> slider_lock=<n>`, then `sys: OK`); `reset` is `fw89_sys_reset` (`sys: OK` or `sys: FAIL <errno>`) (`ui/sdk/sdk_ui.c`) |
 | `fw89 call dial NUMBER\|answer\|hangup\|reject\|clear\|dtmf DIGITS` | calls as an app does (`fw89_telephony_dial` and friends, telephony builds): `call <op> <0\|-errno>`; the call's progress follows as `telephony: call dialing\|alerting\|incoming\|active\|held\|ended` (the built-in cell answers a call attempt with CM SERVICE REJECT, so a dialled call ends at once) |
 | `fw89 sim-pin PIN` | gives the SIM its PIN as an app does (`fw89_telephony_pin`, telephony builds): `sim-pin <0\|-errno>`; the card's answer follows as `telephony: pin ok\|wrong\|blocked` |
-| `fw89 radio tx [on\|off]` | The transmit switch (decisions D38, approved 2026-12-11): sets the setting `transmit` (namespace `telephony`) for the next start: `telephony: transmit setting <on\|off> <0\|-errno> (from the next start)`, or for `on` `telephony: transmit setting refused (<why>, block <id>, <-errno>)` when the phone's IMEI wasn't read or its transmit calibration fails its check. Then `radio: tx <on\|off> now <ret>`: what this session may do. Every image transmits unless it is off (D38 amended 2026-12-18); at every start `telephony: transmit <on\|off>` or `telephony: transmit refused (...)`. The same switch is in the UI, in every image: Menu → Developer → GSM transmit (`TELEPHONY_REQ_TRANSMIT`, SDK `fw89_telephony_transmit_set`), with the same lines on the console; tests `test/ui/transmit.walk` (host) and `test/emu/transmit_test.py` |
+| `fw89 radio tx [on\|off]` | The bench's transmit switch (decisions D38, debug builds only): sets the setting `receive_only` (namespace `telephony`) for the next start: `telephony: transmit setting <on\|off> <0\|-errno> (from the next start)`, or for `on` `telephony: transmit setting refused (<why>, block <id>, <-errno>)` when the phone's IMEI wasn't read or its transmit calibration fails its check. Then `radio: tx <on\|off> now <ret>`: what this session may do. At every start `telephony: transmit <on\|off>` or `telephony: transmit refused (...)`. Test `test/emu/transmit_test.py` |
 | `fw89 cellmon` | The cell monitor (apps/cellmon, [gsm-cell-monitor.md](gsm-cell-monitor.md)): starts the app, brings it to the front and prints its lines, `cellmon: <label>: <value>` for each of them (`State`, `Cell`, `BSIC`, `PLMN`, `LAC`, `CI`, `RXLEV`, …, `NB 1` …). Also available under Menu → Developer → Cell monitor. |
 | `fw89 telephony report [SECONDS\|off]` | services/telephony's report: `telephony: heap <s> used=… grown=… free=… largest=…` (used: heap in use; grown: signed change since telephony started, on the shared heap), `telephony: l1 requests … \| indications …`, in debug images `telephony: cell blocks …` (and the packet channel's lines while it runs), in release images `telephony: stack used=…`, and last `telephony: l1ctl tx=…`. Alone it prints the report once; with SECONDS (1–86400) every SECONDS from now on (`telephony: report every <s> <0\|-errno>`), `off` or 0 stops that (`telephony: report off <0\|-errno>`; -ENOTCONN when the stack never started). Off at start: the start-up `telephony: summary` lines at 1, 5 and 30 s, and the report after an event that matters (`telephony: event …` and `telephony: state …` first; rate-limited per kind, ten minutes), come by themselves |
 | `fw89 net status` | the network devices of `/proc/net/<name>` and the routes of `/proc/net/route/ipv4`: `net: if NAME ADDRESS/BITS STATE mtu N` per device (`lo`, the modem app's `fw89tun0`), `net: route ...` per route, `net: routes N`, `net: dns ADDRESS` (the DNS client's servers, `-` when none; `platform/net.h`, implemented by `os/nuttx/adapters/net.c`), `net: OK` (`services/init/src/net_cmd.c`; doc/browser.md) |
@@ -1526,7 +1533,8 @@ an app and on the idle screen, the power screens and the keypad lock.
   --board el71|e71` records from the camera seeing the clip and prints the frame rate and the
   per-picture split (`record: per picture`); `test/emu/camera_bench_test.py --sections cif`
   times the camera path alone and prints the sensor's frame period (measured, and as its
-  registers give it; doc/hw/camera-sensors.md). Key latency: every `ui-stats: key` line ends with
+  registers give it; doc/hw/camera-sensors.md). Key latency (serial console; in `dmesg.log`
+  only from 300 ms): every `ui-stats: key` line ends with
   `queued X ms`, the key's wait from its scan to the UI reading it; the walk step
   `max-latency KEY MS` fails when the last key's queued + total exceeds MS on the phone's clock
   (and prints `latency KEY …`). `uidemo.py --icount shift=4,sleep=off` clocks the CPU by

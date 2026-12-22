@@ -40,3 +40,6 @@
 [submodule "third_party/fatfs"]
 	path = third_party/fatfs
 	url = https://github.com/abbrev/fatfs.git
+[submodule "third_party/hwdb"]
+	path = third_party/hwdb
+	url = https://github.com/siemens-mobile-hacks/hwdb

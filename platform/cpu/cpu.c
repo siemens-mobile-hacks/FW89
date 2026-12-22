@@ -376,7 +376,10 @@ void cpu_request(enum cpu_client client, enum cpu_level min) {
 	cpu_policy_request(&g_policy, client, min);
 	apply(was);
 	hal_irq_restore(state);
-	log_change(was, cpu_client_name(client), false);
+	/* The SIM asks for its waits' level and gives it up at every exchange: only a new running
+	   clock is worth a line then. */
+	if (client != CPU_CLIENT_SIM || g_fault || clocks_now().run != was.run)
+		log_change(was, cpu_client_name(client), false);
 }
 
 void cpu_governor_set(bool on) {
@@ -455,6 +458,8 @@ void cpu_stats_snapshot(struct cpu_snapshot *out) {
 		out->wait_us[i] = g_policy.stats.level[i].wait_us;
 #ifdef CPU_SCCU_SLEEP
 	out->sleep_us = g_sleep.stats.slept_us;
+#else
+	out->sleep_us = 0;
 #endif
 	out->max = g_policy.run;
 	out->now_us = hal_time_us();

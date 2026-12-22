@@ -29,6 +29,7 @@ key down
 key down                        # Björk – Jóga.wav
 key soft_left
 shot options-audio
+key up                          # Send via Bluetooth
 key up
 key up
 key center                      # Info
@@ -130,6 +131,7 @@ key down
 key down
 key down
 key center                      # Delete
+@wait files/folder+dialog 60
 shot delete-folder
 key soft_left
 @wait files/folder+toast 60
@@ -148,6 +150,7 @@ shot deleted-file
 
 # A new folder: its name starts empty (Cancel on the left softkey), "A" typed.
 key soft_left
+key up                          # Send via Bluetooth
 key up
 key center                      # New folder
 expect files/editor
@@ -239,6 +242,7 @@ key soft_right
 key center
 @has /card/Music/Земфира – Хочешь.wav
 key soft_left
+key up                          # Send via Bluetooth
 key up
 key up
 key center                      # Свойства

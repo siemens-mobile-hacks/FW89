@@ -321,12 +321,14 @@ when = "java"
 
 [exempt]
 "third_party/phoneme" = "the phoneME submodule: its licence files are legal/license.txt and www/license_mr4.txt (the row's files)"
+"third_party/hwdb" = "no licence file upstream; only the host tool boardgen reads it"
 "third_party/j2me" = "FW89's own build and port of phoneME (MIT); the licence is the phoneME row's"
 "third_party/tls" = "FW89's own build and configuration of Mbed TLS (MIT); the library's licence is the row's"
 
 [excluded]
 "printf (eyalroz, the bsp's nested submodule)" = "linked only into bare-metal test programs"
 "SE89 `tools/emu.py`" = "host tool"
+"hwdb" = "hardware descriptions the host tool boardgen reads; no licence file upstream"
 
 [[component]]
 row = "Dropbear"

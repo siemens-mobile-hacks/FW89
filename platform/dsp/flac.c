@@ -29,6 +29,7 @@
 #include <platform/dsp.h>
 
 #include "dsp_flac_code.h"
+#include "dsp_mp3_code.h"
 #include "dsp_internal.h"
 #include "dsp_profile.h"
 
@@ -45,6 +46,9 @@
 #define L1_WORDS    0x56Au
 /* The window's words; the reader may look two words past the last. */
 #define WINDOW      (FW89_DSP_FLAC_FRAME_END - FW89_DSP_FLAC_FRAME - 4u)
+#define DIRECT_WINDOW (FW89_DSP_MP3_CORE_FIFO_A - FW89_DSP_FLAC_FRAME - 4u)
+_Static_assert(DIRECT_WINDOW >= 4u * IN_WORDS && DIRECT_WINDOW <= WINDOW,
+        "the direct window must leave both FIFO segments untouched");
 #define IRQ_LINE    2u
 /* Samples per FLAC_RUN, below the code's BUDGET_MAX: with 128 the stock player on the headset's
  * 32 kHz graph replayed stale halves of its ring (doc/hw/dsp-boot.md fact 16). */
@@ -232,8 +236,8 @@ static void stage(const struct dsp_flac_frame *f, uint32_t at, uint32_t n) {
 }
 
 /* The frame's first WINDOW words into D:FRAME, and FLAC_FRAME; *sent: the words sent. */
-static int send_frame(const struct dsp_flac_frame *f, uint32_t *sent) {
-	uint32_t total = (f->len + 1u) / 2u, first = total < WINDOW ? total : WINDOW;
+static int send_frame(const struct dsp_flac_frame *f, uint32_t *sent, unsigned window) {
+	uint32_t total = (f->len + 1u) / 2u, first = total < window ? total : window;
 
 	for (uint32_t at = 0; at < first;) {
 		uint32_t n = first - at < IN_WORDS ? first - at : IN_WORDS;
@@ -269,7 +273,15 @@ bool dsp_flac_continue(unsigned base, unsigned channels, bool last) {
 /* A FLAC_RUN tops the window up with the next words (up to IN_WORDS) once fewer than IN_WORDS,
  * more than a slice reads, are unread: the DSP moves the unread words down before it appends, and
  * a short move keeps the command short (doc/hw/dsp-boot.md fact 16). */
-static long run(const struct dsp_flac_frame *f, int16_t *pcm, uint32_t sent) {
+struct direct_output {
+	dsp_flac_sink sink;
+	void *ctx;
+	unsigned skip;
+	uint32_t epoch;
+};
+
+static long run(const struct dsp_flac_frame *f, int16_t *pcm, uint32_t sent,
+        struct direct_output *direct) {
 	uint32_t total = (f->len + 1u) / 2u, unread = sent, got = 0;
 
 	for (;;) {
@@ -300,13 +312,33 @@ static long run(const struct dsp_flac_frame *f, int16_t *pcm, uint32_t sent) {
 		else if (ret == 0 && (reply[0] > RUN_ERROR || got + reply[1] > f->blocksize ||
 		                              reply[1] * f->channels > OUT_WORDS))
 			ret = -EIO;
-		if (ret == 0)
+		if (!ret && direct && reply[1]) {
+			/* Copy on the DSP before the worker's control words reuse
+			 * the shared staging area. No samples cross to the ARM. */
+			const uint16_t copy[] = {OUT, FW89_DSP_MP3_CORE_JOB, reply[1] * f->channels};
+			ret = dsp_pipe_command(DSP_PIPE_CONFIG, DSP_CMD_WRITE_DSP, copy, 3, NULL, 0, NULL);
+		} else if (!ret && !direct)
 			DSP_TRANSFER(DSP_CMD_FLAC_RUN, true,
 			        hal_dsp_shared_read(OUT, (uint16_t *)(void *)(pcm + got * f->channels),
 			                (size_t)reply[1] * f->channels));
 		dsp_staging_leave();
 		if (ret < 0)
 			return ret;
+		if (direct && reply[1]) {
+			unsigned skip = direct->skip < reply[1] ? direct->skip : reply[1];
+			direct->skip -= skip;
+			if (skip != reply[1]) {
+				/* The sink can wait for a PCM IRQ or run SBC. Both need
+				 * the codec lock. Recheck ownership before resuming. */
+				hal_mutex_unlock(&dsp_codec_lock);
+				ret = direct->sink(direct->ctx, skip, reply[1] - skip);
+				hal_mutex_lock(&dsp_codec_lock);
+				bool claimed;
+				if (ret || dsp_codecs_stale() || !flac.loaded ||
+				        dsp_xram_epoch(&claimed) != direct->epoch || claimed)
+					return -ENOTSUP;
+			}
+		}
 		got += reply[1];
 		/* the reader may stand a word past the frame's end */
 		unread = (int16_t)reply[2] > 0 ? reply[2] : 0;
@@ -317,7 +349,7 @@ static long run(const struct dsp_flac_frame *f, int16_t *pcm, uint32_t sent) {
 	}
 }
 
-long dsp_flac_decode(const struct dsp_flac_frame *f, int16_t *pcm) {
+static long decode(const struct dsp_flac_frame *f, int16_t *pcm, struct direct_output *direct) {
 	long ret;
 
 	if (!flac.init || !dsp_current_personality()->fw89_code)
@@ -334,7 +366,9 @@ long dsp_flac_decode(const struct dsp_flac_frame *f, int16_t *pcm) {
 	uint32_t epoch = dsp_xram_epoch(&claimed);
 
 	/* Direct output's FIFO is in FLAC's XRAM (doc/mp3-dsp.md). */
-	ret = claimed || dsp_pcm_direct_active() ? -ENOTSUP : dsp_power_hold();
+	if (direct)
+		direct->epoch = epoch;
+	ret = claimed || (dsp_pcm_direct_active() && !direct) ? -ENOTSUP : dsp_power_hold();
 	if (ret == 0) {
 		dsp_codecs_sync();
 		dsp_synth_invalidate(false);
@@ -342,8 +376,8 @@ long dsp_flac_decode(const struct dsp_flac_frame *f, int16_t *pcm) {
 			load_program();
 		if (!flac.loaded)
 			ret = flac.load_held ? -ENOTSUP : -ENODEV;
-		else if ((ret = send_frame(f, &sent)) == 0)
-			ret = run(f, pcm, sent);
+		else if ((ret = send_frame(f, &sent, direct ? DIRECT_WINDOW : WINDOW)) == 0)
+			ret = run(f, pcm, sent, direct);
 		dsp_power_release();
 		/* Stock work in our XRAM began meanwhile: whatever came back may be wrong. */
 		if (dsp_xram_epoch(&claimed) != epoch || claimed)
@@ -359,10 +393,23 @@ long dsp_flac_decode(const struct dsp_flac_frame *f, int16_t *pcm) {
 		flac.stats.refused++;
 	} else {
 		flac.stats.frames++;
+		if (direct)
+			flac.stats.direct++;
 		flac.stats.samples += (uint64_t)ret * f->channels;
 	}
 	hal_mutex_unlock(&dsp_codec_lock);
 	return ret;
+}
+
+long dsp_flac_decode(const struct dsp_flac_frame *f, int16_t *pcm) {
+	return decode(f, pcm, NULL);
+}
+
+long dsp_flac_direct(const struct dsp_flac_frame *f, unsigned skip, dsp_flac_sink sink, void *ctx) {
+	struct direct_output direct = {.sink = sink, .ctx = ctx, .skip = skip};
+	if (!sink || skip >= f->blocksize || !dsp_pcm_direct_active())
+		return -EINVAL;
+	return decode(f, NULL, &direct);
 }
 
 void dsp_flac_get_stats(struct dsp_flac_stats *out, bool reset) {

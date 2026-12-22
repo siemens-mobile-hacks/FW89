@@ -2,10 +2,10 @@
 /* One RFCOMM stream, for incoming FTP or outgoing Object Push. */
 #include "rfcomm.h"
 #include <obex/server.h>
-#include <platform/paths.h>
 #include <obex/packet.h>
 #include <sys/stat.h>
 #include <errno.h>
+#include <stdatomic.h>
 #include <stdlib.h>
 #include <stdio.h>
 #include <time.h>
@@ -33,14 +33,22 @@ struct rfcomm {
 	unsigned frame, credits, granted;
 	uint8_t input[MAX_PACKET], output[MAX_PACKET];
 	size_t received, sent, total;
-	uint32_t start;
-	unsigned packets, op;
+	uint32_t start, processing, report;
+	unsigned packets, op, body_bytes;
 	struct {
 		uint8_t data[40];
 		size_t size;
 	} pending[8];
 	unsigned head, tail;
 };
+
+/* Only one file session can own the link. Settings reads the snapshot
+ * without blocking the worker on a UI lock during transfers. */
+static atomic_uint get_percent;
+
+unsigned rfcomm_get_percent(void) {
+	return get_percent;
+}
 
 static int space(void *ctx, const char *path, uint64_t *total, uint64_t *avail) {
 	struct statfs st;
@@ -57,7 +65,6 @@ struct rfcomm *rfcomm_open(bool writable) {
 	static const struct obex_root roots[] = {
 	        {"Data", "/data", "W", ""},
 	        {"MMCard", "/card", "RW", "R"},
-	        {"Logs", FW89_VAR_LOGS, "W", ""},
 	};
 	struct rfcomm *r = calloc(1, sizeof(*r));
 	if (r) {
@@ -74,8 +81,10 @@ struct rfcomm *rfcomm_open(bool writable) {
 void rfcomm_close(struct rfcomm *r) {
 	if (r && r->file)
 		fclose(r->file);
-	else if (r)
+	else if (r) {
+		get_percent = 0;
 		obex_server_free(&r->obex);
+	}
 	free(r);
 }
 
@@ -264,16 +273,53 @@ static int dispatch(struct rfcomm *r) {
 		return client_reply(r, len);
 	unsigned op = r->input[0] & 127;
 	if (r->op != op || !r->packets) {
-		r->start = milliseconds();
+		r->report = r->start = milliseconds();
+		r->processing = 0;
 		r->packets = 0;
+		r->body_bytes = 0;
 		r->op = op;
 	}
 	r->packets++;
+	uint32_t before = milliseconds();
 	r->total = obex_server_request(&r->obex, r->input, len, r->output, sizeof(r->output));
+	uint32_t now = milliseconds();
+	r->processing += now - before;
+	if (r->input[0] == OBEX_OP_CONNECT || r->input[0] == OBEX_OP_SETPATH) {
+		unsigned depth = 0;
+		if (r->obex.root >= 0) {
+			depth = 1;
+			const char *p = r->obex.cwd + strlen(r->obex.cfg.roots[r->obex.root].path);
+			for (; *p; p++)
+				depth += *p == '/';
+		}
+		printf("bluetooth: OBEX %s status=%02x depth=%u\n",
+		       r->input[0] == OBEX_OP_CONNECT ? "CONNECT" : "SETPATH", r->output[0], depth);
+	}
+	if (op == 2 || op == 3) {
+		const uint8_t *packet = op == 2 ? r->input : r->output;
+		size_t at = 3, size = op == 2 ? len : r->total;
+		struct obex_hdr h;
+		while (obex_hdr_next(packet, size, &at, &h) > 0)
+			if (h.id == OBEX_HDR_BODY || h.id == OBEX_HDR_END_BODY)
+				r->body_bytes += h.len;
+	}
+	if (r->obex.xfer == OBEX_XFER_GET_FILE && r->body_bytes) {
+		uint32_t total = r->body_bytes + r->obex.remaining;
+		unsigned percent = (uint64_t)r->body_bytes * 100 / total;
+		get_percent = percent ? percent : 1;
+		if (r->packets == 1 || now - r->report >= 10000) {
+			printf("bluetooth: GET %u/%u ms=%u processing=%u max=%u frame=%u credits=%u\n",
+			       r->body_bytes, (unsigned)total, (unsigned)(now - r->start), (unsigned)r->processing,
+			       (unsigned)r->obex.peer_max, r->frame, r->credits);
+			r->report = now;
+		}
+	} else {
+		get_percent = 0;
+	}
 	if (r->output[0] != 0x90) {
 		if (r->output[0] == 0xa0 && (op == 2 || op == 3) && r->packets > 1)
-			printf("bluetooth: OBEX %s requests=%u ms=%u\n", op == 2 ? "PUT" : "GET",
-			       r->packets, (unsigned)(milliseconds() - r->start));
+			printf("bluetooth: OBEX %s requests=%u ms=%u bytes=%u\n", op == 2 ? "PUT" : "GET",
+			       r->packets, (unsigned)(milliseconds() - r->start), r->body_bytes);
 		r->packets = 0;
 	}
 	r->sent = 0;

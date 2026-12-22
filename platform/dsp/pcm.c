@@ -56,6 +56,9 @@ static struct {
 	hal_mutex_t lock;
 	bool lock_ready;
 	bool shut;
+	volatile bool wireless;
+	unsigned sbc_cookie;
+	uint32_t epoch;
 	bool running;          /* configured, until stopped */
 	volatile bool started; /* the DSP is asking for blocks */
 	volatile bool draining;
@@ -193,6 +196,10 @@ static void direct_answered(int irq, void *arg) {
 	uint32_t us = (uint32_t)(hal_time_us() - pcm.asked_at);
 	if (us > pcm.stats.direct_max_us)
 		pcm.stats.direct_max_us = us;
+	if (pcm.wireless) {
+		hal_sem_post(&pcm.answered);
+		return;
+	}
 	if (pcm.ho_tail) {
 		/* The FIFO's last words, then the ring's first block from where they end. */
 		unsigned int at = pcm.ho_rem;
@@ -216,7 +223,7 @@ static void direct_answered(int irq, void *arg) {
 }
 
 bool dsp_pcm_direct_active(void) {
-	return pcm.direct;
+	return pcm.direct || pcm.wireless;
 }
 
 int dsp_pcm_init(void) {
@@ -241,7 +248,7 @@ void dsp_pcm_stats(struct dsp_pcm_stats *stats) {
 }
 
 bool dsp_pcm_running(void) {
-	return pcm.running;
+	return pcm.running || pcm.wireless;
 }
 
 unsigned int dsp_pcm_step(void) {
@@ -333,7 +340,7 @@ static int start_locked(const struct dsp_pcm_config *config) {
 	dsp_get_info(&info);
 	if (info.state < 0)
 		return info.state;
-	if (pcm.running || dsp_midi_running())
+	if (pcm.running || pcm.wireless || dsp_midi_running())
 		return -EBUSY;
 	if ((config->channels != 1 && config->channels != 2) || !player_rate(config->rate) ||
 	        config->volume < AUDIO_VOLUME_MUTE || config->volume > AUDIO_VOLUME_STEPS ||
@@ -440,14 +447,15 @@ static uint16_t q14(uint16_t gain) {
 }
 
 static int direct_begin(unsigned int channels, uint16_t g) {
-	static const uint16_t zero[3];
 	int ret = dsp_synth_direct_begin(channels, g);
 	if (ret < 0)
 		return ret;
 	pcm.stats.direct_gain = g;
-	hal_dsp_shared_write(DIRECT_REQ, zero, 3);
+	/* REQ and ACK are live. Resetting them in separate writes can make
+	 * the worker see a phantom request during a track or EQ change. */
+	hal_dsp_shared_set(FW89_DSP_MP3_CORE_EQ_COUNT - HAL_DSP_SHARED_DSP, 0);
 	hal_dsp_shared_write(DIRECT_GAIN, &g, 1);
-	pcm.req = 0;
+	pcm.req = hal_dsp_shared_get(DIRECT_ACK);
 	pcm.direct_ch = channels;
 	pcm.need = pcm.len / 2 * channels;
 	hal_sem_destroy(&pcm.answered);
@@ -535,8 +543,9 @@ static int direct_granule_locked(const struct dsp_direct_granule *g, unsigned *c
 	hal_irqstate_t st = hal_irq_save();
 	pcm.inflight = true;
 	hal_irq_restore(st);
-	ret = dsp_synth_direct_job(g->codec, g->job, g->words, g->head * pcm.direct_ch, count,
-	        g->again, cookie);
+	ret = g->flac ? dsp_synth_flac_append(g->head * pcm.direct_ch, count) :
+	        dsp_synth_direct_job(g->codec, g->job, g->words, g->head * pcm.direct_ch, count,
+	                g->again, cookie);
 	st = hal_irq_save();
 	pcm.inflight = false;
 	if (!ret)
@@ -556,14 +565,99 @@ static int direct_granule_locked(const struct dsp_direct_granule *g, unsigned *c
 static int direct_gain_locked(uint16_t gain) {
 	uint16_t g = q14(gain);
 
-	if (!pcm.running || !pcm.direct || pcm.handover)
+	if (!pcm.wireless && (!pcm.running || !pcm.direct || pcm.handover))
 		return -EINVAL;
 	hal_dsp_shared_write(DIRECT_GAIN, &g, 1);
 	pcm.stats.direct_gain = g;
 	return 0;
 }
 
+/* Drive the synthesis FIFO without opening the speaker graph. Only
+ * subbands cross back to the ARM. Never wait on the Bluetooth thread. */
+static bool bt_valid(void) {
+	bool claimed;
+	return pcm.restarts == dsp_restart_count() && pcm.epoch == dsp_xram_epoch(&claimed) &&
+	       !claimed;
+}
+
+static int bt_start_locked(unsigned channels, uint16_t gain) {
+	if (pcm.shut || pcm.running || pcm.wireless || dsp_midi_running())
+		return -EBUSY;
+	if ((channels != 1 && channels != 2) || !dsp_pcm_direct_ready())
+		return -ENOTSUP;
+	int ret = dsp_power_hold();
+	if (ret < 0)
+		return ret;
+	bool claimed;
+	pcm.epoch = dsp_xram_epoch(&claimed);
+	pcm.restarts = dsp_restart_count();
+	ret = claimed ? -ENOTSUP : direct_begin(channels, q14(gain));
+	if (ret < 0) {
+		dsp_power_release();
+		return ret;
+	}
+	pcm.level = pcm.asked = pcm.sbc_cookie = 0;
+	pcm.wireless = true;
+	return 0;
+}
+
+static int bt_drain(int16_t *bands, bool finish) {
+	unsigned frame = 128 * pcm.direct_ch;
+	int words = 0;
+	while (pcm.level >= frame || (finish && pcm.level)) {
+		if (!bt_valid())
+			return -ENOTSUP;
+		unsigned take = pcm.level >= 2 * frame ? 2 * frame :
+		                pcm.level >= frame ? frame : pcm.level;
+		hal_irqstate_t st = hal_irq_save();
+		direct_issue(take);
+		hal_irq_restore(st);
+		int ret = dsp_synth_direct_poke();
+		if (ret < 0 || (ret = direct_wait()) < 0)
+			return ret;
+		for (unsigned i = 0; i < take; i += frame) {
+			if (!bt_valid() || !dsp_sbc_resident(i ? 256 : 0, bands + words, &pcm.sbc_cookie))
+				return -ENOTSUP;
+			words += 256;
+		}
+	}
+	return words;
+}
+
+static int bt_granule_locked(const struct dsp_direct_granule *g, unsigned *cookie, int16_t *bands) {
+	unsigned output = g->codec == DSP_SYNTH_AAC ? AAC_FRAME : GRANULE;
+	if (!pcm.wireless || !bands || g->frames > GRANULE || g->head > output - g->frames ||
+	        pcm.level >= 128 * pcm.direct_ch || pcm.asked)
+		return -EINVAL;
+	if (!bt_valid())
+		return -ENOTSUP;
+	unsigned count = g->frames * pcm.direct_ch;
+	if (!g->job && !count)
+		return 0;
+	int ret = g->flac ? dsp_synth_flac_append(g->head * pcm.direct_ch, count) :
+	        dsp_synth_direct_job(g->codec, g->job, g->words, g->head * pcm.direct_ch, count,
+	                g->again, cookie);
+	if (ret < 0)
+		return ret;
+	pcm.level += count;
+	return bt_drain(bands, false);
+}
+
+static int bt_stop_locked(int16_t *bands) {
+	if (!pcm.wireless)
+		return 0;
+	int ret = bands && !pcm.asked && pcm.level < 128 * pcm.direct_ch ? bt_drain(bands, true) : 0;
+	hal_irqstate_t st = hal_irq_save();
+	pcm.asked = pcm.level = 0;
+	pcm.wireless = false;
+	hal_irq_restore(st);
+	dsp_power_release();
+	return ret;
+}
+
 static int stop_locked(void) {
+	if (pcm.wireless)
+		return bt_stop_locked(NULL);
 	int ret;
 
 	if (!pcm.running)
@@ -666,6 +760,11 @@ int dsp_pcm_volume(unsigned int step) {
 	LOCKED(volume_locked(step));
 }
 
+int dsp_pcm_direct_eq(const int16_t *taps, unsigned bands) {
+	LOCKED(pcm.direct && !pcm.primed && !pcm.level && pcm.len == 640 ?
+	        dsp_synth_eq(taps, bands) : -ENOTSUP);
+}
+
 int dsp_pcm_direct_start(unsigned int channels, uint16_t gain) {
 	LOCKED(direct_start_locked(channels, gain));
 }
@@ -688,6 +787,18 @@ int dsp_pcm_direct_gain(uint16_t gain) {
 
 int dsp_pcm_stop(void) {
 	LOCKED(stop_locked());
+}
+
+int dsp_pcm_bt_start(unsigned channels, uint16_t gain) {
+	LOCKED(bt_start_locked(channels, gain));
+}
+
+int dsp_pcm_bt_granule(const struct dsp_direct_granule *g, unsigned *cookie, int16_t *bands) {
+	LOCKED(bt_granule_locked(g, cookie, bands));
+}
+
+int dsp_pcm_bt_stop(int16_t *bands) {
+	LOCKED(bt_stop_locked(bands));
 }
 
 int dsp_pcm_shutdown(void) {

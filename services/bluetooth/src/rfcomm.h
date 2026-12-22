@@ -5,6 +5,7 @@
 #include <stdbool.h>
 
 struct rfcomm;
+unsigned rfcomm_get_percent(void);
 struct rfcomm *rfcomm_open(bool writable);
 void rfcomm_close(struct rfcomm *r);
 int rfcomm_receive(struct rfcomm *r, const uint8_t *data, size_t len);

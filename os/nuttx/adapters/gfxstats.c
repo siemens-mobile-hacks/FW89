@@ -67,8 +67,8 @@ void gfx_stats_print(void) {
 	uint32_t ms = window / 1000u ? window / 1000u : 1u;
 	uint32_t frames = s[GFX_REFRESH].n + s[GFX_JAVA_DIRECT].n + s[GFX_DIRECT].n;
 	printf("gfx-stats: window %lu ms frames %lu (%lu.%lu/s)\n", (unsigned long)ms,
-	        (unsigned long)frames, (unsigned long)(frames * 1000u / ms),
-	        (unsigned long)(frames * 10000u / ms % 10u));
+	        (unsigned long)frames, (unsigned long)(frames * 1000ULL / ms),
+	        (unsigned long)(frames * 10000ULL / ms % 10u));
 	for (unsigned i = 0; i < GFX_STAGES; i++) {
 		if (!s[i].n)
 			continue;

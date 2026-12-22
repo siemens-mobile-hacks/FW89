@@ -73,6 +73,7 @@ static struct {
 	int fake_temp;    /* 0: off, -1: a failed reading, else 0.1 K */
 	struct charge chg;
 	uint32_t next_charge;
+	struct charge_report report;
 	int charge_ret;       /* power_charge_request()'s last result */
 	unsigned charge_code; /* the code last asked for */
 	bool call_busy;       /* a call: the stock's layer-1 state 0x10 (fact 43, D98) */
@@ -110,23 +111,41 @@ static struct {
         .q = CHARGE_Q_MAX,
         .period_ms = AMC_FAST_MS};
 
-__attribute__((format(printf, 1, 2))) static void say(const char *fmt, ...) {
-	char line[128];
-	va_list ap;
+/* log false: the serial console only (platform_log_console). */
+static void vsay(bool log, const char *fmt, va_list ap) {
+	static const char prefix[] = "powerd: ";
+	char line[136];
+	size_t at = sizeof(prefix) - 1;
 
-	va_start(ap, fmt);
-	int n = vsnprintf(line, sizeof(line) - 1, fmt, ap);
-	va_end(ap);
+	memcpy(line, prefix, at);
+	int n = vsnprintf(line + at, sizeof(line) - at - 1, fmt, ap);
 	if (n < 0)
 		return;
-	if (n > (int)sizeof(line) - 2)
-		n = (int)sizeof(line) - 2;
-	line[n] = '\n';
-	line[n + 1] = '\0';
-	printf("powerd: %s", line);
+	if (n > (int)(sizeof(line) - at) - 2)
+		n = (int)(sizeof(line) - at) - 2;
+	line[at + (size_t)n] = '\n';
+	line[at + (size_t)n + 1] = '\0';
+	if (log)
+		printf("%s", line);
 	fflush(stdout);
+	if (!log)
+		platform_log_console(line, at + (size_t)n + 1);
 	/* Sent before anything else logs (hal_log goes straight to the UART) or the CPU stops. */
 	tcdrain(STDOUT_FILENO);
+}
+
+__attribute__((format(printf, 1, 2))) static void say(const char *fmt, ...) {
+	va_list ap;
+	va_start(ap, fmt);
+	vsay(true, fmt, ap);
+	va_end(ap);
+}
+
+__attribute__((format(printf, 2, 3))) static void say_if(bool log, const char *fmt, ...) {
+	va_list ap;
+	va_start(ap, fmt);
+	vsay(log, fmt, ap);
+	va_end(ap);
 }
 
 static uint32_t now_ms(void) {
@@ -185,8 +204,15 @@ static int read_mv(int *raw) {
 static void apply(uint32_t act, uint32_t now);
 
 static void publish_battery(bool changed) {
+	static struct powerd_battery logged;
+	/* The charging's state alone is charge_report()'s to log. */
+	bool log = P.bat.percent != logged.percent || P.bat.charging != logged.charging ||
+	           P.bat.charger != logged.charger || P.bat.alert != logged.alert ||
+	           P.bat.fake != logged.fake;
+	if (changed && log)
+		logged = P.bat;
 	if (changed)
-		say("battery mv=%u raw=%u offset=%d load=%u capacity=%u percent=%u charger=%s alert=%s%s",
+		say_if(log, "battery mv=%u raw=%u offset=%d load=%u capacity=%u percent=%u charger=%s alert=%s%s",
 		        P.bat.mv, P.bat.raw_mv, P.bat.offset_mv, P.bat.loaded, P.bat.capacity,
 		        P.bat.percent, power_charger_name(P.bat.charger), policy_alert_name(P.bat.alert),
 		        P.bat.fake ? " fake" : "");
@@ -333,28 +359,35 @@ static uint16_t rest16(uint32_t ms) {
 	return (uint16_t)(ms > 0xFFFFu ? 0xFFFFu : ms);
 }
 
-/* The serial lines of a check (say() keeps 126 characters): the state, the timer, the step. */
-static void charge_say(void) {
+/* The lines of a check (say() keeps 126 characters): the state, the timer, the step. All of them
+   on the serial console; what (charge_report()) says which go into the system log. */
+static void charge_say(unsigned what) {
+	bool detail = what & CHARGE_REPORT_DETAIL;
 	char board[12], battery[12];
 	const struct charge_step *s = &P.chg.step;
 	dk_text(board, sizeof(board), P.chg.last_dk);
 	dk_text(battery, sizeof(battery),
 	        P.chg.last_dk >= 0 ? P.chg.last_dk - CHARGE_TB_OFFSET_DK : -1);
-	say("charge state=%s reason=%s path=%s code=%u current=%u duty=%d high=%d low=%d temp=%s "
+	say_if(what & CHARGE_REPORT_STATE,
+	    "charge state=%s reason=%s path=%s code=%u current=%u duty=%d high=%d low=%d temp=%s "
 	    "battery=%s",
 	        charge_state_name(P.chg.state), charge_reason_name(P.chg.reason),
 	        charge_path_name(P.chg.path), P.charge_code, P.chg.current, P.chg.duty, P.chg.last_high,
 	        P.chg.last_low, board, battery);
-	say("charge timer ticks=%lu deadline=%lu q=%u busy=%d request=%u ret=%d",
+	say_if(detail, "charge timer ticks=%lu deadline=%lu q=%u busy=%d request=%u ret=%d",
 	        (unsigned long)P.chg.ticks, (unsigned long)P.chg.deadline, P.chg.step.q, P.call_busy,
 	        P.chg.request, P.charge_ret);
-	say("charge step q=%u target=%d e=%d duty=%d>%d samples=%u in-pulse=%u rest=%ld low-rest=%ld",
+	say_if(detail, "charge step q=%u target=%d e=%d duty=%d>%d samples=%u in-pulse=%u rest=%ld low-rest=%ld",
 	        s->q, s->target, s->e, s->duty_before, s->duty_after, s->samples, s->in_pulse,
 	        rest_text(s->rest_min), rest_text(s->low_rest));
 }
 
-/* Every check: what the regulator saw and did, to the log's file. */
-static void charge_step_log(void) {
+/* A check worth a line: what the regulator saw and did, to the log's file. */
+static void charge_step_log(uint32_t now) {
+	static uint8_t state;
+	static uint32_t last;
+	if (!charge_check_due(&P.chg, &state, &last, now))
+		return;
 	const struct charge_step *s = &P.chg.step;
 	charge_log("check state=%s path=%s q=%u target=%d e=%d duty=%d>%d samples=%u in-pulse=%u "
 	           "rest=%ld low-rest=%ld high=%d low=%d%s",
@@ -404,7 +437,7 @@ static void gauge_refresh(void) {
 		publish_battery(true);
 }
 
-/* Applies the state machine's request; logs a change, and every check (say). */
+/* Applies the state machine's request and logs it. */
 static void charge_apply(bool changed, bool check) {
 	if (charge_output_apply())
 		changed = true;
@@ -412,8 +445,22 @@ static void charge_apply(bool changed, bool check) {
 	A.period_ms = charge_amc_period(&P.chg);
 	pthread_mutex_unlock(&A.lock);
 	charge_history();
+	uint32_t now = now_ms();
+	unsigned what = charge_report(&P.report, &P.chg, P.charge_ret, check, now);
 	if (changed || check)
-		charge_say();
+		charge_say(what);
+	if (check && P.chg.step.peak)
+		say_if(what & CHARGE_REPORT_PEAK, "charge peak limit=%s high=%d duty %d>%d",
+		        charge_peak_name(P.chg.step.peak), P.chg.last_high, P.chg.step.duty_before,
+		        P.chg.duty);
+	if (what & CHARGE_REPORT_SUM) {
+		say("charge %lu s: state=%s checks=%u changes=%u peaks=%u high=%d low=%d duty=%d temp=%d "
+		    "ticks=%lu q=%u",
+		        (unsigned long)((now - P.report.since) / 1000u), charge_state_name(P.chg.state),
+		        P.report.checks, P.report.changes, P.report.peaks, P.report.high, P.report.low,
+		        P.chg.duty, P.chg.last_dk, (unsigned long)P.chg.ticks, P.chg.step.q);
+		charge_report_next(&P.report, now);
+	}
 	charge_publish();
 }
 
@@ -443,10 +490,8 @@ static void charge_check(uint32_t now) {
 	pthread_mutex_unlock(&A.lock);
 	in.temp_ok = read_temperature(&in.dk);
 	charge_apply(charge_tick(&P.chg, &in, now), true);
-	charge_step_log();
+	charge_step_log(now);
 	if (P.chg.step.peak) {
-		say("charge peak limit=%s high=%d duty %d>%d", charge_peak_name(P.chg.step.peak),
-		        P.chg.last_high, P.chg.step.duty_before, P.chg.duty);
 		charge_log("peak limit=%s high=%d duty %d>%d", charge_peak_name(P.chg.step.peak),
 		        P.chg.last_high, P.chg.step.duty_before, P.chg.duty);
 	}
@@ -669,7 +714,9 @@ static void charger_changed(uint32_t now, bool removed) {
 	if (c == P.charger)
 		return;
 	P.charger = c;
+#ifndef FW89_RAMBOOT
 	storaged_usb(c == POWER_CHARGER_USB);
+#endif
 	sampler_want(c != POWER_CHARGER_NONE);
 	if (charge_present(&P.chg, c, power_charge_supported())) {
 		P.next_charge = now + CHARGE_TICK_MS;
@@ -815,7 +862,7 @@ static void request(const struct bus_msg *m, int len, uint32_t now) {
 			apply(policy_activity(&P.pol, now), now);
 			break;
 		case POWERD_REQ_SCREEN_OFF:
-			apply(policy_screen_off(&P.pol), now);
+			apply(policy_screen_off_in(&P.pol, req.value > 0 ? (uint32_t)req.value : 0, now), now);
 			break;
 		case POWERD_REQ_GET:
 			req.value = setting(req.id);
@@ -1047,7 +1094,9 @@ int powerd_start(void) {
 	policy_init(&P.pol, &cfg, now);
 	P.charger = charger_now();
 	charger_settle_init(&P.settle, P.charger);
+#ifndef FW89_RAMBOOT
 	storaged_usb(P.charger == POWER_CHARGER_USB);
+#endif
 	sampler_want(P.charger != POWER_CHARGER_NONE);
 	charge_present(&P.chg, P.charger, power_charge_supported());
 	P.next_charge = now + CHARGE_TICK_MS;

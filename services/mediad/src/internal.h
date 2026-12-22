@@ -36,8 +36,15 @@ void mdxb_free(struct mdxb *b);
 int mdxb_add(struct mdxb *b, const struct mdxb_entry *e);
 int mdxb_add_playlist(struct mdxb *b, const char *folder, const char *name);
 uint32_t mdxb_tracks(const struct mdxb *b);
+struct mdxb_remap {
+	struct mdx *old;
+	const uint32_t *items;
+	uint32_t count;
+	uint32_t *ids; /* new track ids in the old queue's base order */
+};
+
 /* Replaces path with the index (lib/safefile, D28). Nothing can be added after. */
-int mdxb_write(struct mdxb *b, const char *path, uint32_t generation);
+int mdxb_write(struct mdxb *b, const char *path, uint32_t generation, struct mdxb_remap *remap);
 /* Covers in use, sorted, for the pack's compaction; *n set. Owned by the builder. */
 const uint32_t *mdxb_covers(struct mdxb *b, uint32_t *n);
 
@@ -59,6 +66,7 @@ int md_thumb_decode(const struct md_thumb_cfg *cfg, int mime, size_t size, md_re
         void *ctx, uint16_t *out);
 size_t md_thumb_pixels(const struct md_thumb_cfg *cfg);
 
+bool mdt_prepare_append(struct mdt *t, const char *path);
 int mdt_append(const char *path, const uint16_t sizes[MDT_SIZES], uint32_t key,
         const uint16_t *pixels, size_t n_pixels);
 /* Rewrites the pack keeping only the given keys (sorted). */

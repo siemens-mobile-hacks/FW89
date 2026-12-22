@@ -5,7 +5,7 @@
  * C model and gives the same PCM, word for word.
  *
  * After the header, for each channel either
- *   (AAC_JOB_DEQUANT) its segments, its quantized values (a magnitude of 255 or less | sign),
+ *   (AAC_JOB_DEQUANT) its segments, its quantized values (a magnitude of 351 or less | sign),
  *   its patches (values set after dequantization) and its TNS filters, or
  *   its coefficients: an exponent per 16 of them (0..16), then the 16-bit mantissas;
  * then the stereo bands. Coefficients lie as Helix's do: short blocks window after window.
@@ -36,7 +36,7 @@
 #define AAC_SEG_WORDS          3
 #define AAC_SEG_WINDOWS_SHIFT  12
 #define AAC_VALUE_SIGN         0x8000u
-#define AAC_VALUE_MAX          255
+#define AAC_VALUE_MAX          351
 /* coefficient, its value: low half, high half */
 #define AAC_PATCH_WORDS 3
 /* first coefficient filtered, length, order | 0x100 downwards, shift; then order coefficients */

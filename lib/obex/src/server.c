@@ -184,7 +184,7 @@ static int allowed(const struct obex_server *s, const char *name) {
 	/* Include FAT short names and names normalized by the filesystem. */
 	size_t len = strlen(name);
 	return len && name[len - 1] != '.' && name[len - 1] != ' ' &&
-	       strncasecmp(name, "fw89var", 7) && strncasecmp(name, "fw89bt", 6) &&
+	       strncasecmp(name, "fw89bt", 6) &&
 	       !strchr(name, '~');
 }
 
@@ -315,6 +315,9 @@ static size_t do_setpath(struct obex_server *s, const uint8_t *req, size_t n, ui
 		return simple(rsp, cap, OBEX_RSP_BAD_REQUEST);
 	end_xfer(s);
 	flags = req[3];
+	/* An empty Unicode Name may contain just the UTF-16 terminator.
+	 * Only SETPATH treats it as a root (or parent) request. */
+	int empty = !r.name_len || (r.name_len == 2 && !r.name[0] && !r.name[1]);
 	if (flags & 0x01) {
 		/* Up: from a root's top to the virtual root; the virtual root stays where it is. */
 		if (s->root >= 0 && strlen(s->cwd) <= strlen(s->cfg.roots[s->root].path)) {
@@ -322,9 +325,9 @@ static size_t do_setpath(struct obex_server *s, const uint8_t *req, size_t n, ui
 			s->cwd[0] = 0;
 		} else if (s->root >= 0)
 			*strrchr(s->cwd, '/') = 0;
-		if (!r.name || !r.name_len)
+		if (empty)
 			return simple(rsp, cap, OBEX_RSP_SUCCESS);
-	} else if (!r.name || !r.name_len) {
+	} else if (empty) {
 		s->root = -1;
 		s->cwd[0] = 0;
 		return simple(rsp, cap, OBEX_RSP_SUCCESS);
@@ -807,11 +810,20 @@ static size_t put_body(struct obex_server *s, const struct req *r, const uint8_t
 		if (bad_size)
 			return simple(rsp, cap, OBEX_RSP_BAD_REQUEST);
 		if (s->cfg.file_browsing) {
-			if (join(s->temporary, sizeof(s->temporary), s->cwd, "FW89BT.TMP")) {
-				s->temporary[0] = 0;
-				return simple(rsp, cap, OBEX_RSP_FORBIDDEN);
+			/* Another transfer or a power loss may have left the usual name
+			   occupied. Only remove a file we created ourselves. */
+			for (unsigned i = 0; i < 100; i++) {
+				char name[13] = "FW89BT.TMP";
+				if (i)
+					snprintf(name, sizeof(name), "FW89BT%02u.TMP", i);
+				if (join(s->temporary, sizeof(s->temporary), s->cwd, name)) {
+					s->temporary[0] = 0;
+					return simple(rsp, cap, OBEX_RSP_FORBIDDEN);
+				}
+				s->fd = open(s->temporary, O_WRONLY | O_CREAT | O_EXCL, 0600);
+				if (s->fd >= 0 || errno != EEXIST)
+					break;
 			}
-			s->fd = open(s->temporary, O_WRONLY | O_CREAT | O_EXCL, 0600);
 		} else {
 			s->fd = open(path, O_WRONLY | O_CREAT | O_TRUNC, 0666);
 		}

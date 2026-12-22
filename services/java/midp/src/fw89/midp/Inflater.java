@@ -152,6 +152,8 @@ final class Inflater {
 				continue;
 			}
 			sym -= 257;
+			if (sym >= LENGTH_BASE.length)
+				throw new IOException("inflate: reserved length");
 			int length = LENGTH_BASE[sym] + bits(LENGTH_EXTRA[sym]);
 			int ds = dist.decode(this);
 			if (ds >= 30)

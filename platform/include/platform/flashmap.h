@@ -87,6 +87,9 @@ int flashmap_blank_check(uint32_t off);
  */
 int flashmap_freeze(uint32_t timeout_ms);
 
+/* Serialize one apps-area block with freeze. A refused acquire holds nothing. */
+bool flashmap_apps_hold(bool on);
+
 /*
  * Program and erase operations so far, the time they took, the lowest and highest CPU address
  * they touched (0 if none) and the current time (STM).

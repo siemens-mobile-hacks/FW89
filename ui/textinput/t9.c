@@ -26,9 +26,32 @@ static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 static const struct t9_dictionary *dictionaries[2];
 static void *addresses[2];
 
+/* The v1 alphabet is in keypad order. Its letters encode in at most two
+ * bytes, and each key's bit field selects one of the letters on that key. */
+static bool valid_dictionary(const struct t9_dictionary *dict, bool ru) {
+	if (!dict || !dict->words.start || !dict->words.bits || !dict->phrases)
+		return false;
+	if (dict->forms.bits && (!dict->forms.start || !dict->offsets || !dict->endings))
+		return false;
+	unsigned letters = ru ? 33 : 26, i = 0;
+	for (unsigned key = 0; key < 8; key++) {
+		unsigned start = i;
+		while (i < letters && dict->digits[i] == (char)('2' + key)) {
+			if (!dict->alphabet[i] || dict->alphabet[i] > 0x7ff)
+				return false;
+			i++;
+		}
+		unsigned width = dict->width[key];
+		if (dict->base[key] != start || !width || width > 3 ||
+		        i - start > (1u << width) || i - start <= (1u << (width - 1)))
+			return false;
+	}
+	return i == letters && !dict->digits[i];
+}
+
 static void changed(bool ru, bool open) {
 	pthread_mutex_lock(&lock);
-	dictionaries[ru] = open ? addresses[ru] : NULL;
+	dictionaries[ru] = open && valid_dictionary(addresses[ru], ru) ? addresses[ru] : NULL;
 	pthread_mutex_unlock(&lock);
 }
 
@@ -320,7 +343,7 @@ int fw89_t9_delete(const char *word) {
 }
 
 static char digit(const struct t9_dictionary *dict, uint32_t cp) {
-	for (unsigned i = 0; dict->digits[i]; i++)
+	for (unsigned i = 0; i < 33 && dict->digits[i]; i++)
 		if (dict->alphabet[i] == cp)
 			return dict->digits[i];
 	return 0;
@@ -398,8 +421,16 @@ static void candidate(const struct t9_dictionary *dict, struct t9_choices *out, 
         unsigned len, bool exact) {
 	char word[T9_BYTES];
 	size_t bytes = 0;
-	for (unsigned i = 0; i < len; i++)
-		bytes += tx_utf8_encode(dict->alphabet[s[i]], word + bytes);
+	for (unsigned i = 0; i < len; i++) {
+		if (s[i] >= 33 || !dict->digits[s[i]])
+			return;
+		char encoded[4];
+		size_t count = tx_utf8_encode(dict->alphabet[s[i]], encoded);
+		if (count >= sizeof(word) - bytes)
+			return;
+		memcpy(word + bytes, encoded, count);
+		bytes += count;
+	}
 	offer(out, word, bytes, exact);
 }
 
@@ -418,7 +449,7 @@ static void inflect(const struct t9_dictionary *dict, struct t9_choices *out, ui
 			prefix = true;
 		} else if (size >= need) {
 			unsigned k = 0;
-			while (k < need && dict->digits[p[k]] == digits[n + k])
+			while (k < need && p[k] < 33 && dict->digits[p[k]] == digits[n + k])
 				k++;
 			if (k == need) {
 				memcpy(word + n, p, need);
@@ -445,6 +476,8 @@ static void search(const struct t9_dictionary *dict, const char *digits, unsigne
 		for (unsigned i = 0; i < len && i < 4; i++) {
 			unsigned key = digits[i] - '2';
 			word[i] = dict->base[key] + take(bits, &at, dict->width[key]);
+			if (word[i] >= 33 || dict->digits[word[i]] != digits[i])
+				return;
 		}
 		if (len < 4) {
 			candidate(dict, out, word, len, exact);
@@ -457,7 +490,7 @@ static void search(const struct t9_dictionary *dict, const char *digits, unsigne
 		unsigned k = 4;
 		while (k < len && k < n) {
 			word[k] = take(bits, &tail, width);
-			if (dict->digits[word[k]] != digits[k])
+			if (word[k] >= 33 || dict->digits[word[k]] != digits[k])
 				break;
 			k++;
 		}

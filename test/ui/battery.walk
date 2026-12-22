@@ -6,6 +6,22 @@
 # ctest ui.battery.<board>): powerd's events are handed to the UI as powerd publishes them.
 cfg noanim=1 hold=0 clock=09:05 date=2026-12-07 lang=en theme=dark
 expect home
+# Cancel stays in effect across status refreshes, until the SIM state changes.
+status registration=pin
+expect home+pin
+key soft_right
+status registration=pin
+expect home
+status registration=searching
+status registration=pin
+expect home+pin
+powerd alert low
+expect home+lowbattery
+key center
+expect home+pin
+key end
+expect home
+status registration=registered
 powerd battery 3 empty
 powerd alert empty
 expect home+batteryempty

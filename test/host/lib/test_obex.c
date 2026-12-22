@@ -443,6 +443,15 @@ static void test_server(void) {
 	finish();
 	CHECK_INT(code(&s), OBEX_RSP_NOT_IMPLEMENTED);
 
+	/* SETPATH back to the virtual root with a terminator-only Unicode Name. */
+	CHECK_INT(setpath(&s, 2, "Data"), OBEX_RSP_SUCCESS);
+	begin(OBEX_OP_SETPATH);
+	obex_build_u16(&rb, 0x0200);
+	obex_build_hdr(&rb, OBEX_HDR_NAME, (uint8_t[]){0, 0}, 2);
+	finish();
+	CHECK_INT(code(&s), OBEX_RSP_SUCCESS);
+	CHECK_INT(s.root, -1);
+
 	/* The root: the partitions that are there, as the stock firmware lists them. */
 	CHECK_INT(setpath(&s, 2, ""), OBEX_RSP_SUCCESS);
 	l = list(&s);
@@ -1076,22 +1085,28 @@ static void test_link_at(void) {
 		CHECK_STR(feed(&l, lng, sizeof(lng), 0), "");
 		port_len = 0;
 	}
-	/* Known to be an AT command before anything is echoed, typed in one go or a byte at a time. */
+	/* The console must be quiet before the A is echoed, even on a split read. */
 	{
 #define COMING(s) obex_link_at_coming(&l, (const uint8_t *)(s), sizeof(s) - 1)
-		CHECK(COMING("AT\r"));
-		CHECK(COMING("\xFF\x00\x08\xCB" "ATZ\r"));
-		CHECK(COMING("+++at"));
-		CHECK(!COMING("A"));
-		CHECK(!COMING("fw89 fs ls\r"));
-		CHECK(!COMING("help\rAT\r"));
-		CHECK(COMING("AX\bT"));
+		CHECK_INT(COMING("AT\r"), OBEX_AT_COMMAND);
+		CHECK_INT(COMING("\xFF\x00\x08\xCB" "ATZ\r"), OBEX_AT_COMMAND);
+		CHECK_INT(COMING("+++at"), OBEX_AT_COMMAND);
+		CHECK_INT(COMING("A"), OBEX_AT_PREFIX);
+		CHECK_INT(COMING("+++a"), OBEX_AT_PREFIX);
+		CHECK_INT(COMING("A\r"), OBEX_AT_NONE);
+		CHECK_INT(COMING("fw89 fs ls\r"), OBEX_AT_NONE);
+		CHECK_INT(COMING("help\rAT\r"), OBEX_AT_NONE);
+		CHECK_INT(COMING("AX\bT"), OBEX_AT_COMMAND);
 		feeds(&l, "A", 0);
-		CHECK(!COMING(""));
-		CHECK(COMING("T"));
-		CHECK(!COMING("\b"));
+		CHECK_INT(COMING(""), OBEX_AT_NONE);
+		CHECK_INT(COMING("T"), OBEX_AT_COMMAND);
+		CHECK_INT(COMING("\b"), OBEX_AT_NONE);
 		feeds(&l, "T\r", 0);
-		port_len = 0;
+		CHECK(port_is("AT\r\r\nOK\r\n"));
+		feeds(&l, "a", 0);
+		CHECK_INT(COMING("p"), OBEX_AT_NONE);
+		CHECK_STR(feeds(&l, "pps\r", 0), "apps");
+		CHECK(port_is("apps\r\n"));
 #undef COMING
 	}
 	CHECK_INT(l.mode, OBEX_LINK_AT);
@@ -1490,9 +1505,17 @@ static void test_bluetooth_files(void) {
 	CHECK(setpath(&s, 0, "readonly") != OBEX_RSP_SUCCESS);
 	CHECK_INT(put_file(&s, "doc", (const uint8_t *)"abc", 3, 3), OBEX_RSP_FORBIDDEN);
 	s.cfg.read_only = 0;
-	CHECK(setpath(&s, 0, "Fw89Var") != OBEX_RSP_SUCCESS);
+	CHECK_INT(setpath(&s, 0, "fw89var"), OBEX_RSP_SUCCESS);
+	CHECK_INT(put_file(&s, "probe", (const uint8_t *)"abc", 3, 3), OBEX_RSP_SUCCESS);
+	CHECK_INT(setpath(&s, 3, NULL), OBEX_RSP_SUCCESS);
 	CHECK(setpath(&s, 0, "fw89var.") != OBEX_RSP_SUCCESS);
 	CHECK(setpath(&s, 0, "..") != OBEX_RSP_SUCCESS);
+	char stale[1024];
+	snprintf(stale, sizeof(stale), "%s/FW89BT.TMP", data_dir);
+	int fd = open(stale, O_WRONLY | O_CREAT | O_EXCL, 0600);
+	CHECK(fd >= 0);
+	CHECK_INT(write(fd, "old", 3), 3);
+	CHECK_INT(close(fd), 0);
 	CHECK_INT(put_file(&s, "doc", (const uint8_t *)"abc", 3, 3), OBEX_RSP_SUCCESS);
 	begin(OBEX_OP_PUT);
 	name_hdr("doc");
@@ -1512,6 +1535,12 @@ static void test_bluetooth_files(void) {
 	CHECK_INT(length, 3);
 	CHECK_INT(packets, 1);
 	CHECK(!memcmp(out, "abc", 3));
+	fd = open(stale, O_RDONLY);
+	CHECK(fd >= 0);
+	CHECK_INT(read(fd, out, sizeof(out)), 3);
+	CHECK(!memcmp(out, "old", 3));
+	CHECK_INT(close(fd), 0);
+	CHECK_INT(unlink(stale), 0);
 	CHECK_INT(delete(&s, "doc"), OBEX_RSP_SUCCESS);
 	obex_server_free(&s);
 }

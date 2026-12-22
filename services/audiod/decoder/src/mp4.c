@@ -343,9 +343,12 @@ bool mp4_seek_sample(
 	memset(c, 0, sizeof(*c));
 	for (;;) {
 		const uint8_t *e = entry(rd, &t->stsc, i);
-		if (!e || !stsc_load(rd, t, c, i))
+		if (!e)
 			return false;
+		/* Loading the next entry can refill the table cache containing e. */
 		uint32_t first = dec_be32(e);
+		if (!stsc_load(rd, t, c, i))
+			return false;
 		first = first ? first - 1 : 0;
 		uint32_t last = c->stsc_next == UINT32_MAX ? t->stco.n : c->stsc_next;
 		if (last < first)

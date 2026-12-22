@@ -12,6 +12,7 @@ int platform_bt_set_baud(uint32_t baud);
 void platform_bt_close(void);
 /* Queue all bytes or return a negative errno. Reopen after a transport error. */
 int platform_bt_write(const uint8_t *data, size_t size);
+int platform_bt_write_polled(const uint8_t *data, size_t size);
 /* Nonblocking, up to size bytes. Zero means empty, negative means error. */
 int platform_bt_read(uint8_t *data, size_t size);
 /* Wait for count bytes, an RX error or the timeout. */

@@ -81,6 +81,7 @@
 
 #define DMESG_NAME   "/dmesg.log"
 #define DMESG_OLD    "/dmesg.old.log"
+#define OFF_FILE     PLATFORM_LOG_DIR "/off"
 #define DMESG_MAX    (128 * 1024L)
 #define RING_SIZE    (16 * 1024u)
 #define BATCH_BYTES  4096u
@@ -127,6 +128,9 @@ static mutex_t g_lock = NXMUTEX_INITIALIZER;
    batch deadline starts), a batch's worth, or a held ring nearly full; and when a hold ends. */
 static sem_t g_wake = SEM_INITIALIZER(0);
 static bool g_started, g_dir_ok, g_failed_said;
+static bool g_switch_read;        /* OFF_FILE looked for, /data being mounted */
+static volatile bool g_off;       /* platform_log_set() */
+static volatile bool g_crash_feed; /* off, but a crash's dump goes through the ring */
 /* Where dmesg.log went last: none yet, /data, or the card while /data is not mounted. */
 static enum { TO_NONE, TO_DATA, TO_CARD } g_target;
 static struct logfmt g_fmt;
@@ -145,7 +149,7 @@ static void stamps(uint32_t *up_ms, uint32_t *rt_s) {
 void platform_log_feed(const char *buf, size_t len) {
 	uint32_t up_ms, rt_s;
 
-	if (!len)
+	if (!len || (g_off && !g_crash_feed))
 		return;
 	stamps(&up_ms, &rt_s);
 	irqstate_t flags = up_irq_save();
@@ -276,8 +280,28 @@ static int open_dmesg(void) {
 	return fd < 0 ? -errno : fd;
 }
 
+static void drop_pending(void) {
+	irqstate_t flags = up_irq_save();
+	g_pos = g_ring.head;
+	up_irq_restore(flags);
+}
+
+/* Before anything is written: whether the log was switched off. */
+static void read_switch(void) {
+	struct stat st;
+
+	if (g_switch_read || platform_log_dir() < 0)
+		return;
+	g_switch_read = true;
+	if (stat(OFF_FILE, &st) == 0)
+		g_off = true;
+}
+
 /* With g_lock held. */
 static int flush_locked(void) {
+	read_switch();
+	if (g_off)
+		drop_pending();
 	if (g_ring.head == g_pos)
 		return 0;
 	int fd = open_dmesg();
@@ -344,6 +368,39 @@ int platform_log_text(void (*emit)(const char *text, size_t n, void *ctx), void 
 	return total;
 }
 
+bool platform_log_enabled(void) {
+	read_switch();
+	return !g_off;
+}
+
+int platform_log_set(bool on) {
+	int ret = platform_log_dir();
+
+	if (ret < 0)
+		return ret;
+	nxmutex_lock(&g_lock);
+	g_switch_read = true;
+	if (on) {
+		if (unlink(OFF_FILE) < 0 && errno != ENOENT)
+			ret = -errno;
+	} else {
+		int fd = open(OFF_FILE, O_WRONLY | O_CREAT | O_TRUNC, 0666);
+		if (fd < 0 || close(fd) < 0)
+			ret = -errno;
+	}
+	if (ret == 0 && on == g_off) {
+		if (!on) {
+			syslog(LOG_INFO, "logs: switched off\n");
+			flush_locked();
+		}
+		g_off = !on;
+		if (on)
+			syslog(LOG_INFO, "logs: switched on\n");
+	}
+	nxmutex_unlock(&g_lock);
+	return ret;
+}
+
 int platform_log_flush(void) {
 	if (!g_started || up_interrupt_context())
 		return -EAGAIN;
@@ -378,6 +435,7 @@ static void crash_seal(void) {
 static void crash_fill(const struct panic_notifier_s *p, bool fatal) {
 	struct tcb_s *tcb = p->rtcb;
 
+	g_crash_feed = true;
 	memset(&g_crash, 0, sizeof(g_crash));
 	stamps(&g_crash.up_ms, &g_crash.rt_s);
 	g_crash.fatal = fatal;
@@ -401,7 +459,7 @@ static void crash_fill(const struct panic_notifier_s *p, bool fatal) {
 		memcpy(g_crash.stack, (const void *)(uintptr_t)(g_crash.sp & ~3u),
 		        g_crash.stack_words * 4u);
 	}
-	uint32_t pos = g_ring.head - CRASH_BEFORE, lost;
+	uint32_t pos = logring_tail(&g_ring, CRASH_BEFORE), lost;
 	g_crash.mark = g_ring.head;
 	g_crash.before_len = (uint32_t)logring_read(&g_ring, &pos, g_crash.before, CRASH_BEFORE, &lost);
 	crash_seal();
@@ -772,6 +830,7 @@ static void crash_check(void) {
 		syslog(LOG_WARNING, "logs: crash report %s: %s pc %08lx %s\n", path, g_crash.task,
 		        (unsigned long)g_crash.regs[REG_PC], g_crash.where);
 	g_crash.magic = 0;
+	g_crash_feed = false;
 }
 
 static int writer(int argc, char *argv[]) {
@@ -781,6 +840,7 @@ static int writer(int argc, char *argv[]) {
 
 	for (;;) {
 		nxmutex_lock(&g_lock);
+		read_switch();
 #if LOGS_EXIT
 		if (!flash_done && (g_dir_ok || platform_log_dir() == 0)) {
 			g_dir_ok = true;

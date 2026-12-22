@@ -1,5 +1,5 @@
 <!-- SPDX-License-Identifier: MIT -->
-# FW89 SDK v0.59
+# FW89 SDK v0.65
 
 The SDK is everything an app in `apps/` may use: the headers in `sdk/include/fw89` and POSIX.
 The build rejects any other include from an app (`tools/check_includes.py`, layer `apps`), so an
@@ -275,6 +275,19 @@ something, the major; `sdk/README.md` lists what each version added.
   `_chosen` and `_set` (`fs.h`), which Settings → Storage chooses with it.
 - **0.56** adds the Bluetooth calls `fw89_bluetooth_share`, `fw89_bluetooth_ssh_control`,
   `fw89_bluetooth_bond`, `fw89_bluetooth_gamepad` and `fw89_bluetooth_bonds` (`bluetooth.h`, D142).
+- **0.65** adds `fw89_textview_log`, a text view in a smaller font that opens at its end, and
+  `FW89_SYS_LOGGING`. `fw89_telephony_transmit_set` answers -ENOTSUP: nothing in the UI turns GSM
+  transmit off any more (D38).
+- **0.64** adds fw89_bluetooth_search for continuous device and name discovery.
+- **0.63** adds fw89_bluetooth_speed for checking and testing the controller UART rate.
+- **0.62** adds fw89_bluetooth_mode for selecting a saved device’s service independently of Connect.
+- **0.61** adds fw89_bluetooth_local and fw89_bluetooth_options for the
+  local name, visibility, device type and per-device codec preferences.
+- **0.60** adds `fw89_bluetooth_details` and `fw89_bluetooth_start` for service
+  selection, PIN prompts on demand, session-specific switch confirmation,
+  peer name, listener countdown, negotiated audio format and PAN addresses.
+  Pass zero to start only when idle. To replace a link after confirmation,
+  pass the session observed before asking. Object Push returns a transfer ID.
 - **0.59** adds `fw89_bluetooth_preferences` and `fw89_bluetooth_find_profiles`
   for saved devices, plus `fw89_bluetooth_send` and `fw89_bluetooth_transfer` for
   outgoing Object Push and progress or cancellation by transfer ID.
@@ -306,7 +319,7 @@ something, the major; `sdk/README.md` lists what each version added.
 - **0.48** (GSM transmit, D38): `fw89_telephony_transmit_get` and `fw89_telephony_transmit_set`
   in `bus.h` (`struct fw89_transmit`, `enum fw89_transmit_refusal`): the owner's transmit switch
   kept for the next start, whether this session transmits and why on was refused (the IMEI not
-  read, the transmit calibration missing or invalid); the Developer app's GSM transmit row.
+  read, the transmit calibration missing or invalid). The switch went in 0.65.
   `fw89_restart` in `app.h`: the END menu's Restart, for an app that offers one.
 - **0.47** (packages, D111): `fw89/package.h` (the manifest macros of loadable modules,
   [guide.md](guide.md)) and `fw89/abi.h`; every public structure carries a version,

@@ -124,8 +124,8 @@ static const char *config_path = CONFIG;
  * The GPRS side: a PDP context for the internet APN on the stack's TUN device, attached once the
  * SIM is read.
  *
- * Every image may transmit unless the owner set it off (telephony_transmit_user(), D38 as
- * amended 2026-12-18) or the start refused it (no IMEI, no transmit calibration). Without it
+ * Every image may transmit unless a debug build's bench switch is off (telephony_transmit_user(),
+ * D38 as amended 2026-12-21) or the start refused it (no IMEI, no transmit calibration). Without it
  * the location-updating line keeps the stack to receiving: it finds the cell, reads its system
  * information and the SIM, and asks for no channel. */
 static const char DEFAULT_CONFIG[] =
@@ -621,11 +621,13 @@ static int report_start(void) {
 	return 0;
 }
 
-enum { KEY_RADIO = 1, KEY_TRANSMIT };
+/* Key 2, "transmit", was the switch of Developer until 2026-12-21: a kept "off" is ignored. */
+enum { KEY_RADIO = 1, KEY_OLD_TRANSMIT, KEY_RECEIVE_ONLY };
 
 static const struct settings_key keys[] = {
 	SETTINGS_KEY_BOOL(KEY_RADIO, "radio", true),
-	SETTINGS_KEY_BOOL(KEY_TRANSMIT, "transmit", true),
+	SETTINGS_KEY_BOOL(KEY_OLD_TRANSMIT, "transmit", true),
+	SETTINGS_KEY_BOOL(KEY_RECEIVE_ONLY, "receive_only", false),
 };
 
 static const struct settings_ns telephony_ns = {
@@ -691,14 +693,19 @@ static const char *transmit_refusal(unsigned int *block, int *err,
 	return *err < 0 ? "calibration" : NULL;
 }
 
+/* Always, but for a debug build's bench switch (fw89 radio tx off). */
 static bool transmit_setting(void) {
+#ifdef FW89_DEBUG
 	pthread_mutex_lock(&set_lock);
-	bool want = settings(false) ? settings_get_bool(set, KEY_TRANSMIT) : true;
+	bool want = settings(false) ? !settings_get_bool(set, KEY_RECEIVE_ONLY) : true;
 	pthread_mutex_unlock(&set_lock);
 	return want;
+#else
+	return true;
+#endif
 }
 
-/* At the start: the owner's setting (on unless set off, every image), then the checks. One line
+/* At the start: the bench switch, then the checks. One line
  * either way, the console's record of what this session may do. */
 static void transmit_decide(void) {
 	bool want = transmit_setting();
@@ -733,7 +740,7 @@ static int transmit_set(bool on, enum telephony_transmit_refusal *kind) {
 		return -EPERM;
 	}
 	pthread_mutex_lock(&set_lock);
-	ret = settings(true) ? settings_set_bool(set, KEY_TRANSMIT, on) : -errno;
+	ret = settings(true) ? settings_set_bool(set, KEY_RECEIVE_ONLY, !on) : -errno;
 	pthread_mutex_unlock(&set_lock);
 	printf("telephony: transmit setting %s %d (from the next start)\n", on ? "on" : "off", ret);
 	return ret;
@@ -746,15 +753,10 @@ int telephony_transmit_user(bool on) {
 }
 
 int telephony_transmit_request(uint8_t op, struct telephony_transmit *out) {
-	enum telephony_transmit_refusal now = TELEPHONY_TX_ALLOWED;
-	int ret = 0;
+	int ret = op == TELEPHONY_TX_GET ? 0 : -ENOTSUP;
 
-	if (op == TELEPHONY_TX_SET_OFF || op == TELEPHONY_TX_SET_ON)
-		ret = transmit_set(op == TELEPHONY_TX_SET_ON, &now);
-	else if (op != TELEPHONY_TX_GET)
-		ret = -EINVAL;
 	*out = (struct telephony_transmit){.setting = transmit_setting(), .on = transmit,
-	        .refused = (uint8_t)(ret == -EPERM ? now : transmit_refused)};
+	        .refused = (uint8_t)transmit_refused};
 	return ret;
 }
 

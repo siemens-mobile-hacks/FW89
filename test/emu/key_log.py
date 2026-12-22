@@ -53,8 +53,8 @@ QEMU_KEYS = {
 
 def emu_key_names(board):
     """FW89's bsp key name -> the emulator's, for BOARD: the same matrix contact under the name
-    the emulator's own bsp gives it. The two bsps can differ (the emulator's renamed the EL71's
-    MUSIC, PLAY_PAUSE and PTT to their labels in bsp ed6d39f); without the emulator's bsp next
+    the emulator's own hwdb gives it. The two can differ (the emulator's renamed the EL71's
+    MUSIC, PLAY_PAUSE and PTT to their labels in bsp ed6d39f); without the emulator's hwdb next
     to $PMB887X_EMU the names are taken as they are."""
     sys.path.insert(0, str(ROOT / 'tools/boardgen'))
     import tomllib
@@ -63,13 +63,13 @@ def emu_key_names(board):
     sys.path.insert(0, str(ROOT / 'tools/emu'))
     from emu import EMU as emu_bin
     emu = Path(emu_bin)
-    theirs_dir = emu.resolve().parent.parent / 'bsp/lib/data'
+    theirs_dir = emu.resolve().parent.parent / 'hwdb'
 
     def contacts(data_dir):
         table, _ = load_board(data_dir, name)
         keys = table.get('peripheral', {}).get('KEYPAD_MATRIX', {}).get('keys', {})
         return {k: tuple(v) for k, v in keys.items()}
-    ours = contacts(ROOT / 'third_party/bsp/lib/data')
+    ours = contacts(ROOT / 'third_party/hwdb')
     if not (theirs_dir / 'board' / f'{name}.toml').is_file():
         return {k: k for k in ours}
     by_contact = {v: k for k, v in contacts(theirs_dir).items()}

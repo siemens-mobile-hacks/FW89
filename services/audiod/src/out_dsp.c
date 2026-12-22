@@ -89,20 +89,47 @@ static size_t o_block(void *ctx) {
 	return wireless ? bt_audio_block_words() : dsp_pcm_block_words();
 }
 
-static int o_write(void *ctx, const int16_t *s, size_t n) {
-	(void)ctx;
-	if (!wireless)
-		return dsp_pcm_write(s, n);
-	if (wireless != bt_audio_rate())
-		return -ENOTCONN;
-	int rc = bt_audio_write(s, n);
+static int16_t bands[DSP_BT_BANDS];
+static unsigned wireless_level;
+static uint16_t wireless_gain;
+static bool raw_aac;
+
+static uint16_t digital_gain(unsigned level, uint16_t trim) {
+	static unsigned saved = ~0u;
+	static uint16_t gain;
+	if (!bt_audio_rate())
+		return trim;
+	wireless_level = level;
+	if (saved != level) {
+		gain = audio_wireless_gain(level);
+		saved = level;
+	}
+	return bt_audio_gain(level, gain);
+}
+
+static void pace(size_t n) {
 	next_sample += (uint64_t)n * 500000000 / wireless;
 	uint64_t now = now_ns();
 	if (next_sample > now)
 		nanosleep(&(struct timespec){.tv_nsec = next_sample - now}, NULL);
 	else if (now - next_sample > 100000000)
 		next_sample = now;
+}
+
+static int wireless_write(const int16_t *s, size_t n, bool analyzed) {
+	if (wireless != (analyzed ? bt_sbc_rate() : bt_audio_rate()))
+		return -ENOTCONN;
+	int rc = analyzed ? bt_audio_write_bands(s, n) : bt_audio_write(s, n);
+	if (!rc)
+		pace(n);
 	return rc;
+}
+
+static int o_write(void *ctx, const int16_t *s, size_t n) {
+	(void)ctx;
+	if (!wireless)
+		return dsp_pcm_write(s, n);
+	return wireless_write(s, n, false);
 }
 
 static int o_volume(void *ctx, unsigned int step) {
@@ -112,9 +139,54 @@ static int o_volume(void *ctx, unsigned int step) {
 	return dsp_midi_running() ? dsp_midi_volume(step) : dsp_pcm_volume(step);
 }
 
+/* Q28 to Q13. Preserve the designed DC gain even for low-frequency poles
+ * where independently rounding all five coefficients can erase the numerator. */
+static int o_direct_eq(const struct audiod_eq *eq) {
+	int16_t taps[AUDIOD_EQ_BANDS * 5];
+	unsigned bands = 0;
+	if (wireless)
+		return -ENOTSUP;
+	for (unsigned i = 0; i < AUDIOD_EQ_BANDS; i++) {
+		if (!(eq->active & (1u << i)))
+			continue;
+		const struct audiod_biquad *q = &eq->bq[i];
+		int64_t v[] = {q->b0, q->b1, q->b2, -(int64_t)q->a1, -(int64_t)q->a2};
+		for (unsigned j = 0; j < 5; j++)
+			v[j] = (v[j] + 16384) >> 15;
+		int64_t dc = 8192 - v[3] - v[4];
+		int64_t den = (1LL << 28) + q->a1 + q->a2;
+		if (den <= 0 || dc <= 0 || 8192 + v[3] - v[4] <= 0 || v[4] <= -8192)
+			return -ENOTSUP;
+		int64_t num = (int64_t)q->b0 + q->b1 + q->b2;
+		v[1] = (dc * num + den / 2) / den - v[0] - v[2];
+		for (unsigned j = 0; j < 5; j++) {
+			if (v[j] < INT16_MIN || v[j] > INT16_MAX)
+				return -ENOTSUP;
+			taps[5 * bands + j] = (int16_t)v[j];
+		}
+		bands++;
+	}
+	return dsp_pcm_direct_eq(taps, bands);
+}
+
 static int o_direct_start(void *ctx, unsigned int channels, uint16_t gain) {
 	(void)ctx;
+	raw_aac = wireless && bt_aac_limit();
+	if (raw_aac)
+		return 0;
+	if (wireless) {
+		wireless_gain = gain;
+		return wireless == bt_sbc_rate() ? dsp_pcm_bt_start(channels, gain) : -ENOTSUP;
+	}
 	return dsp_pcm_direct_start(channels, gain);
+}
+
+static int flac_group(void *ctx, unsigned head, unsigned frames) {
+	const struct dsp_direct_granule g = {.head = head, .frames = frames, .flac = true};
+	if (!wireless)
+		return dsp_pcm_direct_granule(&g, ctx);
+	int n = dsp_pcm_bt_granule(&g, ctx, bands);
+	return n > 0 ? wireless_write(bands, n, true) : n;
 }
 
 static int o_direct_granule(void *ctx, const struct dec_direct_granule *g, unsigned int *cookie) {
@@ -128,27 +200,73 @@ static int o_direct_granule(void *ctx, const struct dec_direct_granule *g, unsig
 	};
 
 	(void)ctx;
+	/* An AVRCP acknowledgement can transfer attenuation to the sink
+	 * between player volume events. Refresh the DSP only on a change. */
+	if (wireless && !raw_aac) {
+		uint16_t gain = digital_gain(wireless_level, 0);
+		if (gain != wireless_gain && !dsp_pcm_direct_gain(gain))
+			wireless_gain = gain;
+	}
+	if (g->codec == DEC_DIRECT_FLAC) {
+		const uint16_t *w = g->job;
+		if (raw_aac || !w || g->words < 4 || w[0] > (g->words - 4) * 2)
+			return -ENOTSUP;
+		const struct dsp_flac_frame f = {
+		        .data = (const uint8_t *)(w + 4), .len = w[0], .header_len = w[1],
+		        .blocksize = w[2], .assignment = w[3] & 15,
+		        .channels = (w[3] >> 4) & 15, .bps = w[3] >> 8,
+		};
+		long n = dsp_flac_direct(&f, g->head, flac_group, cookie);
+		return n == f.blocksize ? 0 : -ENOTSUP;
+	}
+	if (g->codec == DEC_DIRECT_RAW_AAC) {
+		if (!raw_aac || !wireless || wireless != bt_audio_rate() || g->head > 2 * g->words)
+			return -ENOTSUP;
+		int rc = bt_audio_write_aac((const uint8_t *)g->job, g->head, wireless_level);
+		if (!rc)
+			pace(2048);
+		return rc;
+	}
+	if (raw_aac)
+		return -ENOTSUP;
+	if (wireless) {
+		if (wireless != bt_sbc_rate())
+			return -ENOTCONN;
+		int n = dsp_pcm_bt_granule(&dg, cookie, bands);
+		return n > 0 ? wireless_write(bands, n, true) : n;
+	}
 	return dsp_pcm_direct_granule(&dg, cookie);
 }
 
 static int o_direct_end(void *ctx) {
 	(void)ctx;
+	if (raw_aac) {
+		raw_aac = false;
+		return 0;
+	}
+	if (wireless) {
+		int n = dsp_pcm_bt_stop(bands);
+		return n > 0 ? wireless_write(bands, n, true) : n;
+	}
 	return dsp_pcm_direct_end();
 }
 
 static bool o_direct_ready(void *ctx) {
 	(void)ctx;
-	return !bt_audio_rate() && dsp_pcm_direct_ready();
+	return bt_aac_limit() || ((!bt_audio_rate() || bt_sbc_rate()) && dsp_pcm_direct_ready());
 }
 
 static int o_direct_gain(void *ctx, uint16_t gain) {
 	(void)ctx;
-	return dsp_pcm_direct_gain(gain);
+	int ret = raw_aac ? 0 : dsp_pcm_direct_gain(gain);
+	if (!ret && wireless)
+		wireless_gain = gain;
+	return ret;
 }
 
 static int o_stop(void *ctx) {
 	(void)ctx;
-	int err = wireless ? 0 : dsp_pcm_stop();
+	int err = wireless ? o_direct_end(ctx) : dsp_pcm_stop();
 	wireless = 0;
 	cpu_request(CPU_CLIENT_AUDIO, CPU_LEVEL_6M5);
 	return err;
@@ -416,7 +534,12 @@ static struct player_out_ops dsp_ops = {
         .voice = o_voice,
         .start = o_start,
         .block = o_block,
+        .aac_source = bt_aac_source,
+        .aac_limit = bt_aac_limit,
         .preferred_rate = bt_audio_rate,
+        .direct_eq = o_direct_eq,
+        .direct_flac = true,
+        .digital_gain = digital_gain,
         .write = o_write,
         .volume = o_volume,
         .stop = o_stop,
@@ -503,8 +626,10 @@ static void register_dsp_decoders(void) {
 
 	if (enabled && dsp_flac_available()) {
 		dec_flac_dsp_init(&flac_ops);
-		if (dec_register(&dec_backend_flac_dsp) == DEC_OK)
+		if (dec_register(&dec_backend_flac_dsp) == DEC_OK) {
 			flac = " flac-dsp";
+			direct_on(mode);
+		}
 	}
 #endif
 #if defined(DEC_HAVE_MP3) && defined(FW89_HELIX)

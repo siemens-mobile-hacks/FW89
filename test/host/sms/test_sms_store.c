@@ -244,7 +244,9 @@ static void legacy(void) {
 		sum = (sum ^ bytes[i]) * 16777619u;
 	rec.checksum = sum;
 	assert(!mkdir(SMS_DIR, 0700));
-	FILE *f = fopen(SMS_DIR "/00.msg.tmp", "wb");
+	FILE *f = fopen(SMS_DIR "/01.msg", "wb");
+	assert(f && fputs("broken", f) >= 0 && !fclose(f));
+	f = fopen(SMS_DIR "/00.msg.tmp", "wb");
 	assert(f && fwrite(&rec, sizeof(rec), 1, f) == 1 && !fclose(f));
 }
 
@@ -502,6 +504,10 @@ int main(void) {
 		assert(telephony_sms_delete(m.id) == 0);
 	}
 	assert(!unlink(SMS_DAT_PATH) && !rmdir(SMS_FOLDER) && !rmdir(SMS_SYSTEM));
+	FILE *bad = fopen(SMS_DIR "/01.msg", "rb");
+	char buf[8];
+	assert(bad && fgets(buf, sizeof(buf), bad) && !strcmp(buf, "broken") && !fclose(bad));
+	assert(!unlink(SMS_DIR "/01.msg"));
 	assert(!rmdir("sms-test") && !chdir("..") && !rmdir(path));
 	return 0;
 }

@@ -78,8 +78,13 @@ public class Loader {
 	}
 
 	private Object3D[] loadBytes(byte[] data, int offset) throws IOException {
-		if (isM3G(data, offset))
-			return loadM3G(data, offset + M3G_ID.length);
+		if (isM3G(data, offset)) {
+			try {
+				return loadM3G(data, offset + M3G_ID.length);
+			} catch (RuntimeException e) {
+				throw new IOException("bad M3G data");
+			}
+		}
 		if (data.length - offset >= 8 && (data[offset] & 255) == 0x89 && data[offset + 1] == 'P'
 				&& data[offset + 2] == 'N' && data[offset + 3] == 'G') {
 			Image img = Image.createImage(data, offset, data.length - offset);
@@ -110,7 +115,7 @@ public class Loader {
 			int scheme = data[pos] & 255;
 			int total = le32(data, pos + 1);
 			int uncompressed = le32(data, pos + 5);
-			if (total < 13 || pos + total > data.length)
+			if (total < 13 || total > data.length - pos || uncompressed < 0)
 				throw new IOException("bad section length");
 			int objLen = total - 13;
 			int stored = le32(data, pos + total - 4);

@@ -54,6 +54,52 @@ The file looks sideways on a computer. The phone can read rows in order
 and send them to the LCD without scaling or rotating. For a conventional
 320 × 240 file, add `--no-rotate`. The player then does the turn itself.
 
+For widescreen material try omitting the encoded bars. For example,
+
+```sh
+python3 tools/video/convert.py --preset el71-hq --fps 12 --audio ima --no-pad input.mp4 wide.mkv
+```
+
+A 16:9 picture keeps its 320 × 180 active area. The phone centers the
+180 × 320 file, leaving 30 pixels on either side in portrait coordinates.
+This saves 76,800 bytes per converted VUY picture and the corresponding
+panel input. A 4:3 source already fills the panel. Use the default padding
+when a fixed canvas is needed or when the player would rotate a square
+or portrait source. The flag omits bars added by the converter. It cannot
+remove borders already in the input.
+
+To try 25 fps on widescreen footage, start with a higher H.263 quantizer.
+
+```sh
+python3 tools/video/convert.py --preset el71-hq --no-pad --audio ima --fps 25 --h263-q 10 input.mp4 wide25.mkv
+```
+
+`--h263-q` accepts 2 through 31 for `el71-hq`. Higher values sacrifice detail
+and usually reduce the work per picture. The default stays at 4. Try 9
+for more detail. The [25 fps runs](spikes/2026-12-20-h263.md#25-fps)
+used a 16:9 source and the EL71 emulator. Check `ui_fps`, maximum UI gap
+and audio underruns on the [handset](hardware-profiling.md) before choosing
+a setting. A 4:3 picture costs more pixels per frame.
+
+For another detail and speed tradeoff, try `--scale-filter bicubic`
+with `--h263-q 8` in the command above. The default resize filter remains
+Lanczos. On the 30-second sample, bicubic reduced the q8 file size by
+about 5% while preserving more detail by SSIM than Lanczos q9. The
+[refill measurements](spikes/2026-12-20-h263.md#high-rate-pcm-refills)
+favor q10 for steady delivery.
+
+For a 30 fps trial use a source with at least 30 distinct pictures
+per second. A 25 fps source converted with the fps filter repeats frames.
+
+```sh
+python3 tools/video/convert.py --preset el71-hq --fps 30 --audio ima --no-pad --h263-q 8 input.mp4 wide30.mkv
+```
+
+Try q6 for finer detail or q10 for lighter decoding. The [30 fps
+tests](spikes/2026-12-20-h263.md#30-fps) used 180 × 320 H.263+,
+full screen with no overlay. The results depend on motion and detail.
+Check handset timing before assuming the same performance on the EL71.
+
 Open the MKV in Files, press **#** for full screen and hold the phone sideways
 with the keypad on the left. Choose **Options → Start full screen** to do
 this automatically on later opens. Use Full detail, leave Compact view off
@@ -179,6 +225,13 @@ to override it. Give the converter a new .mkv path. It refuses to replace existi
 
 See the [EL71 and S75 measurements](spikes/2026-12-19-video-speed.md) for the source
 recipes, the H.264 compiler changes, VP8 SDRAM cost and RGB555 scaling results.
+
+On SGOLD2, the FFmpeg package maps about 60 KiB of code in SDRAM
+while open. The [placement list](../third_party/ffmpeg/package/sgold2.hot)
+includes selected VP8 and H.263 functions, motion compensation and the
+ARMv5TE simple IDCT. See the [H.263 measurements](spikes/2026-12-20-h263.md#sgold2-code-placement)
+for the CPU and memory tradeoff and the separate handset test protocol
+in [hardware profiling](hardware-profiling.md).
 
 ## What plays
 
@@ -641,8 +694,8 @@ memory during open. Host allocator totals do not give exact ARM heap usage.
 
 These measurements use the debug image, flash boot and an emulated EL71 at 208 MHz.
 Both images use the same merged build inputs (acdc5f5), relinked with just the video
-objects changed. Set `PMB887X_MEMORY_TIMING=1` before starting pmb887x-emu, equivalent to
-`--memory-timing`, and check the variable in the running QEMU process. Use the headset,
+objects changed. Set `PMB887X_MEMORY_TIMING=1` before starting `tools/emu/emu.py`, which passes
+`--memory-timing`, and check for `memory-timing=on` in `emu.log`. Use the headset,
 a FAT32 card, the normal portrait player and default YUV output. The view is 240 × 180.
 In these earlier runs, the startup overlay used the UI path before direct VUY took over.
 

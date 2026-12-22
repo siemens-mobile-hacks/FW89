@@ -39,7 +39,7 @@ The S75 trace keeps optical shutdown GPIO 55 high while Bluetooth owns the
 shared USART1 path. The S68 and S75 use the same controller and UART route as
 the EL71. See [the stock startup trace and Ghidra references](bluetooth-stock.md#brf6150-boot-run-and-sleep).
 
-FW89 starts plain H4 at 115200 on both boards and then requests 921600.
+FW89 starts plain H4 at 115200 on both boards and then requests 1625000.
 Physical operation remains unverified for FW89 on these phones. The local names
 are `FW89 S75` and `FW89 S68`. The RAM-boot PMIC filter originally learned
 OUTPORT `0x02` from an idle trace. Stock activation supplies the missing
@@ -61,7 +61,7 @@ reset low, stops USART1 and restores all four pins. Startup failures after
 pin reconfiguration follow that same cleanup path.
 
 The RX interrupt drains bytes into a 1 KiB ring. If the ring fills, the
-driver masks RX interrupts and lets hardware stop the sender at six of
+driver masks RX interrupts and lets hardware stop the sender at three of
 eight FIFO slots. A subsequent read makes room and unmasks RX. A framing
 error or overrun fails the stream. The service must close and reopen on
 failure. A stuck transmit FIFO fails after 250 ms without progress.
@@ -121,7 +121,125 @@ FW89 badc9a8b, with CLK32 enabled before reset, on the same EL71
 reached Ready, and PAN to an Android phone worked. `CGU_CON2` read 21002023
 and GPIO 61 read 0x220 (ALT1 output, CLK32).
 
+## DSP path for headset playback
+
+For seekable MP3 and AAC-LC with flat EQ and matching SBC output rate,
+audiod sends synthesis jobs to the DSP. The worker drains its FIFO in
+groups of 128 or 256 sample pairs into D:D6DB. It applies digital gain,
+duplicates mono and pads the final partial frame. IRQ 3 wakes the writer
+without setting the speaker's flag 8. Command 57 reads those samples
+in place. Only the resulting subbands return to the ARM. The queue
+holds either complete subband frames or PCM and drains before changing
+representation. The Bluetooth worker packs the bands and handles RTP
+timestamps and controller credits. A lost DSP epoch invalidates the
+direct path. The player can seek back and continue through PCM.
+
+The original FW89 script in `dsp/bluetooth/gain.asm` has a volume
+selector for mute and 20 levels in 2 dB steps ending at unity. The
+route interpreter captures DSetVol as Q14 without sending commands to
+the speaker graph. This covers the full digital gain on wireless routes,
+including PCM and AAC output. Regenerate the checked-in header with
+`python3 dsp/bluetooth/gen.py` with `@sie-js/audioscript-tool` 0.0.2 on
+PATH. Add `--check` to compare it. Firmware builds need no npm packages.
+
+The eight-band SBC analysis filter runs on the DSP when available. Four
+eight-block jobs take alternate words of interleaved PCM and produce
+256 contiguous subband values. The right channel reuses the left
+channel's scratch after its history has been saved. The Teakra test
+checks both the overlapping staging layout and interleaved input at the
+MP3/AAC job address. The PCM fallback stages input from the ARM queue.
+Each channel saves its last 72 samples in DSP memory at D:F4A0 or
+D:F4E8. On the PCM path a consecutive frame uploads 256 new words instead of 400.
+The ARM keeps a matching history for recovery. A new stream, DSP reset,
+FIR load, XRAM epoch change or ARM frame forces a full upload.
+Command 57 and its coefficients are shared with the FIR resampler under
+the codec lock. The ARM handles joint stereo, bit allocation, packing
+and CRC. The Bluetooth worker tries the lock without waiting so decoder
+jobs cannot hold up controller traffic. On fallback the first ARM frame rebuilds its
+filter state from the history. The Teakra test compares subbands and
+complete frames across those transitions. The disconnect log counts
+frames by processor.
+
+The `dsp.sbc_teakra` test also runs synthesis and SBC analysis together
+on one DSP instance. It compares each subband and every encoded byte
+against a separate ARM reference. Twelve stereo MP3 granules produce
+54 SBC frames. The extra 64 sample pairs from each odd granule go to
+the idle speaker FIFO at D:7140 before the next job replaces D:6820.
+Twelve stereo AAC jobs from the fixture produce 96 frames. The test
+uses unity gain, no trims and no radio preemption. It returns subbands
+for packing on ARM. It does not measure handset CPU use.
+
+For an emulator regression, add `--expect-direct mp3` or
+`--expect-direct aac` to the headphones-sbc music-card test. This
+requires active direct output, positive synthesis counts and zero
+decoder PCM readback. On hardware also measure UI latency, CPU and
+disconnects. Emulation cannot establish these on the handset.
+
+### Other paths investigated
+
+- AAC synthesis ends at P:1E61 (exclusive), SBC occupies P:1E64–1EAF
+  and the synthesis worker starts at P:1EB1. The gaps leave four
+  words in total. Moving joint stereo, allocation, quantization, bit
+  packing and CRC there requires a new program layout or an overlay
+  switch at audio rate. The current route keeps them on ARM.
+- The FLAC overlay extends to P:1E2E (exclusive). Its output starts at
+  D:D380, also the SBC scratch area. FLAC uses the synthesis FIFO's
+  XRAM and returns variable chunks through the PCM decoder interface.
+  The existing FLAC path reads each chunk before reusing that memory.
+  A direct path would need different staging, retained partial frames,
+  gain and a new decoder output contract.
+### AAC passthrough
+
+The seekable AAC-LC reader checks the AudioSpecificConfig, channel count,
+source rate and estimated bitrate after probing the file. Its direct queue
+carries unframed access units with the exact byte length. Full preroll
+units are skipped. A partial trim or unsupported size requests PCM output
+at the same position. The service packetizes the original bytes in LATM
+and fragments them as usual. A single pending access unit bounds buffering.
+The DSP does no synthesis for those units.
+
+The MPEG-4 LC variable bitrate limit is the smaller of 327680 bit/s and
+the endpoint's nonzero maximum. The 44.1 kHz stereo concert M4A averages
+129923 bit/s with access units up to 894 bytes. Check each access unit
+against the limit for 1024 samples. PCM transcoding stays at 128 kbit/s or
+the lower configured bitrate. MPEG-2 stays on the existing encoder path.
+
+The controller sends SetAbsoluteVolume on the encrypted AVRCP channel.
+It requires a matching transaction label, accepted response, Bluetooth SIG
+company ID, PDU and exact level before releasing compressed data. Missing,
+rejected and mismatched replies fall back to PCM. The volume script applies
+digital attenuation when the sink has no confirmed level. A confirmed
+level continues to control volume when EQ or a new file needs PCM.
+
+To test, use `test/emu/bluetooth_files_test.py --audio headphones-aac`
+with `--music-card` pointing to a card containing one file, `--passthrough`
+pointing to that same file on the host and `--play-seconds 25`. The peer
+unpacks each LATM payload, compares it to the source and checks volume
+changes. Add `--reject-volume` for the fallback test.
+
+Joint-stereo presets at 44.1 kHz, 16 blocks and 8 subbands use
+bitpools 35, 47 and 53 (about 229, 295 and 328 kbit/s). Respect the
+sink's negotiated limits. Bitpool 53 needs smaller packet groups to
+stay within a single 339-byte ACL buffer. Lower bitpool alone leaves
+the analysis filter work unchanged. AAC encoding needs a separate
+implementation and memory budget.
+
 ## UART speed checks
+
+RFCOMM file transfers use polling for ACL writes. In three encrypted
+256 KiB EL71 emulator transfers at 921600 baud, median upload throughput
+was 62.4 KiB/s before the speed selector, 59.4 with interrupt refills
+and 62.4 with polling restored. This measures guest time. It cannot
+rule out a physical framing fault.
+
+For other H4 writes longer than the eight-byte FIFO, the writer fills the FIFO
+then sleeps. USART1 TX IRQ 26 refills it when two or fewer bytes remain.
+Completion means the last byte entered the FIFO. The synchronous writer
+keeps the buffer alive until then. RX backpressure masks only RX. If a
+refill stalls for 60 ms, the writer disarms TX under the IRQ lock and
+polls from the first byte still owed for the rest of this session.
+`bt: close` reports `tx_refills` and `bt: tx irq` marks a fallback.
+
 
 After the vendor command completes, FW89 changes the divider with the FIFO
 empty and verifies communication by reading the controller address. If normal
@@ -142,8 +260,14 @@ verified payload bytes in the emulator were as follows.
 The same sweep passed at 1.5, 1.625, 2 and 3 Mbaud. HCI timings measure the
 controller transport. File transfers also include radio scheduling, RFCOMM,
 OBEX request latency and flash operations. The emulator does not establish
-electrical margins or the physical controller's supported rates. Keep 921600
-as the startup target pending sustained handset trials.
+electrical margins or the physical controller's supported rates. The EL71 handset owner reported a successful 1625000 trial.
+
+The Settings trial resets the idle controller and runs the same 15,872-byte
+readback before enabling scans. A failed trial resets both ends and retries
+at 1625000, then 921600 and 115200 if needed. No rate override is saved. Seven EL71
+controller starts in the 2026-12-21 handset logs reported 921600. The
+1625000 default divides
+the 3.25 MHz input by two without fractional rounding.
 
 One encrypted EL71 emulator run used 32 KiB in each direction. At 921600
 the PUT took 530 ms across 16 requests and GET took 430 ms across nine.

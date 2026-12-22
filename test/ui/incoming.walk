@@ -6,8 +6,10 @@ expect bt-incoming
 shot request
 key soft_right
 expect bt-incoming
+key center                   # approve pair only before the host requests a PIN
+expect bt-incoming
 type 0124
-key soft_right
+key soft_left
 key 3
 shot digits
 key center

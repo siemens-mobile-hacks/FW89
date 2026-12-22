@@ -56,6 +56,9 @@ FLASH_IMAGES = {'sgold2-240x320': ('e71', 'el71'), 'sgold2-132x176': ('s75', 's6
                 'sgold-132x176': ('s66',)}
 CARD_VKP = {'el71': 'EL71v45-fw89-sdboot.vkp', 's75': 'S75v47-fw89-sdboot.vkp'}
 TEST_TIMEOUT = 1200
+# The combined RAM walk fills the volume three times. Its phone-time deadlines
+# govern each operation. Leave headroom for slow host flash emulation.
+RAM_TEST_TIMEOUT = 7200
 CPUS = os.cpu_count() or 4
 BUILD_JOBS = 16
 
@@ -258,9 +261,16 @@ def run_tests(all_tests, logs, env):
     """Every test in parallel, then each failure once more alone; returns {name: passed}."""
     def one(item, attempt):
         name, cmd = item
-        r = run(cmd, logs / f'test-{name}-{attempt}.log', env, TEST_TIMEOUT)
-        stop(f'kit-{name}', env)
-        return name, r == 0
+        ram = name.endswith('-ram')
+        instance = f'kit-{name}-fw89' if ram else f'kit-{name}'
+        try:
+            timeout = RAM_TEST_TIMEOUT if ram else TEST_TIMEOUT
+            r = run(cmd, logs / f'test-{name}-{attempt}.log', env, timeout)
+            return name, r == 0
+        finally:
+            stop(instance, env)
+            if name == 's66-full':
+                stop(instance + '-bad', env)
 
     say(f'testing {", ".join(n for n, _ in all_tests)} in parallel')
     with concurrent.futures.ThreadPoolExecutor(len(all_tests)) as pool:

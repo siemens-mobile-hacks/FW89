@@ -54,7 +54,8 @@ static bool dequantize(int32_t *x, const uint16_t *segs, unsigned nsegs, const u
 			return false;
 		for (unsigned i = 0; i < len; i++, at++) {
 			uint16_t h = values[at];
-			int64_t v = mac(0, mp3_synth_p43[h & 0xff], frac);
+			unsigned q = h & 0x1ff;
+			int64_t v = mac(0, q <= MP3_SYNTH_MAX_QUANT ? mp3_synth_p43[q] : 0, frac);
 			v = shift >= 0 ? v >> (shift > 31 ? 31 : shift) : v * ((int64_t)1 << -shift);
 			x[out + i * stride] = wrap(h & 0x8000 ? -v : v);
 		}

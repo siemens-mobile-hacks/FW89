@@ -69,6 +69,7 @@ public class RecordStore {
 		/* /data/fw89var/java/rms itself may be missing too (a new /data). */
 		fw89.midp.FileConn.mkdirs(dir);
 		String path = dir + "/" + recordStoreName + ".db";
+		recover(path);
 		if (!createIfNecessary && Native.exists(path) == 0)
 			throw new RecordStoreNotFoundException(recordStoreName);
 		/* READ_WRITE creates the file when it is missing. */
@@ -88,6 +89,17 @@ public class RecordStore {
 		return rs;
 	}
 
+	/* A power cut between the two renames leaves only the previous database.
+	   If both exist the new database was installed before cleanup. */
+	private static void recover(String path) throws RecordStoreException {
+		String backup = path + ".bak";
+		if (Native.exists(backup) != 1)
+			return;
+		int r = Native.exists(path) == 1 ? Native.remove(backup) : Native.rename(backup, path);
+		if (r < 0)
+			throw new RecordStoreException("compact recovery");
+	}
+
 	public static void deleteRecordStore(String recordStoreName) throws RecordStoreNotFoundException,
 	        RecordStoreException {
 		if (recordStoreName == null)
@@ -105,6 +117,7 @@ public class RecordStore {
 			}
 		}
 		String path = Native.rmsDir() + "/" + recordStoreName + ".db";
+		recover(path);
 		if (Native.remove(path) < 0)
 			throw new RecordStoreNotFoundException(recordStoreName);
 	}
@@ -207,7 +220,8 @@ public class RecordStore {
 			if (deleted > 0 && deleted >= lengths.size() - deleted)
 				compact();
 		} finally {
-			Native.close(fd);
+			if (fd >= 0)
+				Native.close(fd);
 			fd = -1;
 		}
 	}
@@ -376,7 +390,6 @@ public class RecordStore {
 	private void compact() throws RecordStoreException {
 		ByteArrayOutputStream b = new ByteArrayOutputStream();
 		DataOutputStream out = new DataOutputStream(b);
-		Vector nids = new Vector(), noff = new Vector(), nlen = new Vector();
 		try {
 			out.writeInt(MAGIC);
 			out.writeInt(1);
@@ -390,9 +403,6 @@ public class RecordStore {
 				if (Native.seek(fd, ((Integer)offsets.elementAt(i)).intValue()) < 0 ||
 				        Native.read(fd, data, 0, l) != l)
 					throw new RecordStoreException("read");
-				nids.addElement(new Integer(id));
-				noff.addElement(new Integer(b.size() + 8));
-				nlen.addElement(new Integer(l));
 				out.writeInt(id);
 				out.writeInt(l);
 				out.write(data);
@@ -411,18 +421,19 @@ public class RecordStore {
 		}
 		Native.close(tfd);
 		Native.close(fd);
-		Native.remove(Native.rmsDir() + "/" + name + ".db");
-		int r = Native.rename(tmp, Native.rmsDir() + "/" + name + ".db");
-		int nfd = Native.open(Native.rmsDir() + "/" + name + ".db", Native.READ_WRITE);
-		if (nfd < 0 || r < 0) {
-			fd = -1;
+		fd = -1;
+		String path = Native.rmsDir() + "/" + name + ".db";
+		String backup = path + ".bak";
+		if (Native.rename(path, backup) < 0) {
+			Native.remove(tmp);
+			throw new RecordStoreException("compact backup");
+		}
+		if (Native.rename(tmp, path) < 0) {
+			Native.rename(backup, path);
+			Native.remove(tmp);
 			throw new RecordStoreException("compact rename");
 		}
-		fd = nfd;
-		ids = nids;
-		offsets = noff;
-		lengths = nlen;
-		size = all.length;
+		Native.remove(backup);
 	}
 
 	public int[] getRecordIDs() {

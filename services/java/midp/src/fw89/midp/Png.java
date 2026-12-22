@@ -16,6 +16,8 @@ public final class Png {
 	private Png() {}
 
 	public static Image decode(byte[] d, int off, int len) throws IOException {
+		if (off < 0 || len < 0 || off > d.length - len)
+			throw new IOException("bad image range");
 		if (Jpeg.is(d, off, len))
 			return Jpeg.decode(d, off, len);
 		if (len < 8 || u32(d, off) != 0x89504e47 || u32(d, off + 4) != 0x0d0a1a0a)
@@ -30,14 +32,18 @@ public final class Png {
 		byte[] zdata = d;
 		int zoff = 0, zlen = 0;
 		boolean iend = false;
-		while (pos + 8 <= end && !iend) {
+		while (end - pos >= 8 && !iend) {
 			int length = u32(d, pos);
 			int type = u32(d, pos + 4);
 			int p = pos + 8;
 			if (length < 0 || length > end - p - 4)
 				throw new IOException("bad chunk");
+			if (pos == off + 8 && type != 0x49484452)
+				throw new IOException("missing IHDR");
 			switch (type) {
 				case 0x49484452: /* IHDR */
+					if (pos != off + 8 || length != 13)
+						throw new IOException("bad IHDR");
 					w = u32(d, p);
 					h = u32(d, p + 4);
 					depth = d[p + 8] & 255;
@@ -45,8 +51,15 @@ public final class Png {
 					if ((d[p + 10] & 255) != 0 || (d[p + 11] & 255) != 0)
 						throw new IOException("unsupported PNG");
 					interlace = d[p + 12] & 255;
+					boolean valid = color == 0 || color == 2 || color == 3 || color == 4 || color == 6;
+					if (!valid || interlace > 1 || !(depth == 8 ||
+					        (depth == 16 && color != 3) || ((color == 0 || color == 3) &&
+					        (depth == 1 || depth == 2 || depth == 4))))
+						throw new IOException("bad PNG format");
 					break;
 				case 0x504c5445: /* PLTE */
+					if (length == 0 || length > 768 || length % 3 != 0)
+						throw new IOException("bad palette");
 					palette = new int[length / 3];
 					for (int i = 0; i < palette.length; i++)
 						palette[i] = 0xff000000 | (d[p + i * 3] & 255) << 16 |

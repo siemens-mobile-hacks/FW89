@@ -247,6 +247,10 @@ dq_window:
 	and 0x00ff a1
 	shfi a1 a1 +0x0001
 	add 0x{P43} a1
+	tst0 0x0100 r7
+	brr {dq_low} eq
+	add 0x197f a1
+dq_low:
 	mov a1l r3
 	clr a0 always
 	mpysu y0 [r3++] a0

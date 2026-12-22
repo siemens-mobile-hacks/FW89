@@ -101,6 +101,10 @@ typedef struct H263DecContext {
     uint8_t permutated_intra_v_scantable[64];
 
     DECLARE_ALIGNED_32(int16_t, block)[6][64];
+
+    // FW89: signed, scaled short codes for the picture's initial quantizer.
+    int short_q;
+    uint32_t short_vlc[1 << TEX_VLC_BITS];
 } H263DecContext;
 
 int ff_h263_decode_motion(H263DecContext *const h, int pred, int f_code);

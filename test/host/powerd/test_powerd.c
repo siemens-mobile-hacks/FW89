@@ -1252,10 +1252,38 @@ static void test_replug_display(void) {
 	CHECK_INT(shown_update(&d, &in, 120000), 80);
 }
 
+/* The keypad locked: the screen off after the delay, unless a key comes first (D143). */
+static void test_lock_screen_off(void) {
+	const struct policy_cfg lock_cfg = {.brightness = 5, .backlight_ms = 30000, .autolock_ms = 0};
+	struct policy p;
+	policy_init(&p, &lock_cfg, 1000);
+	policy_activity(&p, 1000);
+	CHECK(policy_screen_off_in(&p, 3000, 2000) == 0);
+	CHECK(policy_wait_ms(&p, 2000) == 3000);
+	CHECK(policy_tick(&p, 4999) == 0 && p.screen == POWERD_SCREEN_ON);
+	CHECK(policy_tick(&p, 5000) == POLICY_ACT_SCREEN && p.screen == POWERD_SCREEN_OFF);
+	CHECK(policy_wait_ms(&p, 5000) == UINT32_MAX);
+	/* A key lights it for the usual time. */
+	CHECK(policy_activity(&p, 6000) == POLICY_ACT_SCREEN);
+	CHECK(policy_wait_ms(&p, 6000) == 30000);
+	/* A key before the delay is over cancels it. */
+	policy_screen_off_in(&p, 3000, 7000);
+	policy_activity(&p, 8000);
+	CHECK(policy_tick(&p, 10000) == 0 && p.screen == POWERD_SCREEN_ON);
+	/* Held on by the test hold; 0 is now; the timeout's own off leaves nothing behind. */
+	policy_screen_off_in(&p, 3000, 10000);
+	policy_inhibit(&p, true, 10500);
+	CHECK(policy_tick(&p, 20000) == 0 && p.screen == POWERD_SCREEN_ON);
+	policy_inhibit(&p, false, 20000);
+	CHECK(policy_tick(&p, 24000) == 0);
+	CHECK(policy_screen_off_in(&p, 0, 24000) == POLICY_ACT_SCREEN);
+}
+
 int main(void) {
 	power_battery_profile(&prof);
 	CHECK(prof.points >= 2);
 	CHECK(prof.cutoff_mv > 3000 && prof.cutoff_mv < 3600);
+	test_lock_screen_off();
 	test_curve();
 	test_shown();
 	test_filter();

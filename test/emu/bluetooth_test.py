@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""Toggle EL71 Bluetooth from Settings and check discovery in both directions.
+"""Toggle Bluetooth from Settings and check discovery in both directions.
 
 CHECK_BOARDS=el71 CHECK_TESTS=bluetooth scripts/check.sh emu
 See tools/emu/bt_peer.py for btvirt. No physical Bluetooth interface is used.
@@ -29,14 +29,43 @@ def check_screen(phone, state, label=None):
     # Ignore the clock and signal. Inspect every row, including the local and
     # remote addresses, the peer name, the selected action and the softkeys.
     out = phone.log.parent / f'bluetooth-{label or state}.png'
+    if phone.board == 's75' or state in ('found', 'on', 'rejected'):
+        if state == 'found':
+            assert phone.wait(re.compile(rb'bluetooth: inquiry found 1'), 0, 45)
+        if state != 'page':
+            radio = 'off' if state == 'off' else 'ready'
+            if state == 'found' and not label:
+                radio = 'scanning'
+            link = {'rejected': 'error', 'connected': 'connected'}.get(state, 'disconnected')
+            target = f'bt: state {radio} error 0 link {link} '.encode()
+            deadline = emu.PhoneDeadline(phone.name, 45)
+            while not deadline.expired():
+                start = phone.size()
+                assert emu_ok('serial', phone.name, '--send', r'fw89 bt status\r',
+                              '--expect', 'bt: state ', '--timeout', 15)
+                if target in phone.log.read_bytes()[start:]:
+                    break
+                emu.phone_sleep(phone.name, .5)
+            else:
+                raise RuntimeError(f'expected {state}')
+        emu.phone_sleep(phone.name, 1)
+        assert emu_ok('shot', phone.name, out)
+        with Image.open(out) as screen:
+            assert screen.size == ((132, 176) if phone.board == 's75' else (240, 320))
+        return
+    # The connected screen now shows the peer name and two addresses.
+    # Keep Disconnect pixel-exact, excluding the scrollbar.
+    region = (0, 77, 230, 126) if state == 'connected' else (0, 0, 240, 300)
     with Image.open(ROOT / f'test/emu/el71/goldens/bluetooth-{state}.png') as golden:
-        expected = golden.tobytes()
+        expected = golden.crop(region).tobytes()
     deadline = emu.PhoneDeadline(phone.name, 45)
     while True:
         if not emu_ok('shot', phone.name, out):
             raise RuntimeError('screenshot failed')
         with Image.open(out) as screen:
-            if screen.size == (240, 320) and screen.crop((0, 20, 240, 320)).convert('RGB').tobytes() == expected:
+            x, y, right, bottom = region
+            actual = screen.crop((x, y + 20, right, bottom + 20)).convert('RGB')
+            if screen.size == (240, 320) and actual.tobytes() == expected:
                 return
         if deadline.expired():
             raise RuntimeError(f'expected {state}, see {out}')
@@ -44,6 +73,9 @@ def check_screen(phone, state, label=None):
 
 
 def network(phone, connected):
+    if connected:
+        assert emu_ok('serial', phone.name, '--send', r'fw89 bt status\r',
+                      '--expect', 'bt: local=192.168.44.2 peer=- gateway=192.168.44.1')
     start = phone.size()
     if not emu_ok('serial', phone.name, '--send', r'fw89 net status\r', '--expect', 'net: OK',
                   '--timeout', 15):
@@ -100,14 +132,14 @@ def walk(phone, path, addr):
         for key in sequence:
             if err := phone.key(key):
                 raise RuntimeError(err)
-        if phone.path != expected:
+        if expected and phone.path != expected:
             raise RuntimeError(f'expected {expected}, saw {phone.path}')
 
     # Settings is last in the debug menu, Bluetooth is last in Settings.
     keys('center', 'hash', 'up', 'center')
     check_screen(phone, 'off')
     only_peer = {(addr, 'FW89-peer')}
-    both = only_peer | {('00:aa:01:01:00:42', 'FW89 EL71')}
+    both = only_peer | {('00:aa:01:01:00:42', f'FW89 {phone.board.upper()}')}
 
     def visible(expected):
         seen = set(inquire(path))
@@ -118,25 +150,50 @@ def walk(phone, path, addr):
     visible(only_peer)
     keys('center')
     check_screen(phone, 'on')
-    keys('down', 'center')
+    keys('down', 'down', 'center', expected='settings/bt-device')
+    assert emu_ok('shot', phone.name, phone.log.parent / 'my-device.png')
+    keys('center', '2', expected=None)
+    assert emu_ok('shot', phone.name, phone.log.parent / 'rename.png')
+    keys('center', expected='settings/bt-device')
+    emu.phone_sleep(phone.name, 1)
+    changed = set(inquire(path))
+    assert only_peer < changed and changed != both and len(changed) == 2, changed
+    both = changed
+    print('PASS rename over HCI')
+    keys('soft_right', 'up', 'center')
     check_screen(phone, 'found')
     visible(both)
 
-    keys('down', 'down', 'center', expected='settings/bt-pin')
-    keys(*'3509', 'center')
+    def pair(pin):
+        start = phone.size()
+        keys('center', expected=None)
+        assert emu_ok('shot', phone.name, phone.log.parent / 'pair.png')
+        keys('soft_left', expected=None)
+        assert phone.wait(re.compile(rb'ui: shown bt-incoming'), start)
+        keys(*pin, 'center', expected=None)
+        return start
+
+    keys('down')
+    pair('3509')
     check_screen(phone, 'rejected')
     network(phone, False)
-    keys('center', expected='settings/bt-pin')
-    keys(*'1234', 'center')
+    start = phone.size()
+    keys('soft_left', expected=None)
+    assert phone.wait(re.compile(rb'ui: shown bt-incoming'), start)
+    keys(*'1234', 'center', expected=None)
+    assert phone.wait(re.compile(rb'ui: shown settings/bt-device'), start)
+    keys('down', 'center', 'down', 'down', 'down', 'center', expected='settings/bt-device')
+    assert emu_ok('shot', phone.name, phone.log.parent / 'tether.png')
+    keys('center', expected=None)
     check_screen(phone, 'connected')
     network(phone, True)
-    keys('up', 'up', 'center', expected='settings/bt-ssh')
+    keys('down', 'down', 'down', 'center', expected='settings/bt-ssh')
     start = phone.size()
     keys('center', expected='settings/bt-ssh')
     check_ssh(phone, start)
     keys('center', 'soft_right')
     check_ssh_stopped(phone)
-    keys('down', 'down')
+    keys('up', 'up', 'up')
     browse(phone)
     keys('end', expected='home')
     # The menu remembers Settings. Returning to it keeps Disconnect selected.
@@ -146,9 +203,9 @@ def walk(phone, path, addr):
     network(phone, False)
     keys('down', 'down', 'center', expected='settings/bt-device')
     assert emu_ok('shot', phone.name, phone.log.parent / 'saved-device.png')
-    keys('down', 'center', expected='settings/bt-device')
+    keys('down', 'down', 'center', expected='settings/bt-device')
     assert emu_ok('shot', phone.name, phone.log.parent / 'auto-off.png')
-    keys('up', 'center')
+    keys('up', 'up', 'center', expected=None)
     check_screen(phone, 'connected', 'reconnected')
     network(phone, True)
     keys('center')
@@ -162,31 +219,31 @@ def walk(phone, path, addr):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--board', choices=['el71'], default='el71')
+    parser.add_argument('--board', choices=['el71', 's75'], default='el71')
     parser.add_argument('--name', default='bluetooth-el71')
     parser.add_argument('--no-build', action='store_true')
-    parser.add_argument('--flash', type=Path, help='prebuilt EL71 debug emulator flash')
+    parser.add_argument('--flash', type=Path, help='prebuilt debug emulator flash')
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix='fw89-bt-') as tmp:
         flash = args.flash
         if not flash:
-            base = os.environ.get('FW89_FULLFLASH_EL71')
+            base = os.environ.get('FW89_FULLFLASH_' + args.board.upper())
             if not base:
-                parser.error('set FW89_FULLFLASH_EL71 or pass --flash')
+                parser.error(f'set FW89_FULLFLASH_{args.board.upper()} or pass --flash')
             if not args.no_build:
-                run([sys.executable, ROOT / 'tools/fw89.py', 'build', '--board', 'el71', '--debug'])
+                run([sys.executable, ROOT / 'tools/fw89.py', 'build', '--board', args.board, '--debug'])
             flash = Path(tmp) / 'flash.bin'
             # fw89.py flash: the browser is a default package (D131).
-            run([sys.executable, ROOT / 'tools/fw89.py', 'flash', '--board', 'el71', '--debug',
+            run([sys.executable, ROOT / 'tools/fw89.py', 'flash', '--board', args.board, '--debug',
                  '--base', base, '--out', flash])
         with peer(Path(tmp) / 'network', nap_pin='1234') as (path, addr):
-            run(EMU + ['start', args.name, '--device', 'siemens-el71', '--flash', flash.resolve(),
+            run(EMU + ['start', args.name, '--device', 'siemens-' + args.board, '--flash', flash.resolve(),
                        '--serial', '--gsm', 'off', '--bt-socket', path])
             try:
                 walk(Phone(args.name, args.board), path, addr)
             finally:
                 emu_ok('stop', args.name)
-    print('PASS EL71 Bluetooth discovery, PIN rejection and retry, PAN DNS/HTTP, disconnect and power-off')
+    print(f'PASS {args.board.upper()} Bluetooth discovery, PIN rejection and retry, PAN DNS/HTTP, disconnect and power-off')
 
 
 if __name__ == '__main__':

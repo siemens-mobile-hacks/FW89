@@ -72,7 +72,7 @@ def kbd(length, alpha):
 
 
 def p43():
-	return [round(q ** (4 / 3) * 2**P43_BITS) for q in range(256)]
+	return [round(q ** (4 / 3) * 2**P43_BITS) for q in range(352)]
 
 
 def frac():
@@ -144,7 +144,7 @@ def regions():
 	params = [1024, -1, lay["SO"], 1, lay["SO"] + 1023, 1, 1,
 		128, 2, lay["SE"] + 2, 4, lay["SE"] + 510, 8, 8]
 	slots = [0] * 8 + [lay["ONE"], 0, lay["ZERO"], 0]
-	a = {lay["SO"]: so(), lay["SE"]: se(), lay["KBDS"]: kbd(256, 6), lay["P43"]: words32,
+	a = {lay["SO"]: so(), lay["SE"]: se(), lay["KBDS"]: kbd(256, 6), lay["P43"]: words32[:512],
 		lay["FRAC"]: frac(), lay["ONE"]: [0x7FFF], lay["ZERO"]: [0], lay["SHAPES"]: shapes,
 		lay["TPL"]: tpl, lay["RUNS"]: runs, lay["PARAMS"]: params, lay["SLOTS"]: slots}
 	order = sorted(a)
@@ -160,11 +160,13 @@ def regions():
 	kbdl = kbd(2048, 4)
 	if lay["KBDL"] + len(kbdl) > lay["KBDL_END"]:
 		raise ValueError("KBDL too long")
-	return [(base, flat), (lay["KBDL"], [w & 0xFFFF for w in kbdl])]
+	if lay["P43_HIGH"] < lay["C_END"] or lay["P43_HIGH"] + len(words32) - 512 > 0x3ACA:
+		raise ValueError("high P43 outside reserved XRAM")
+	return [(base, flat), (lay["KBDL"], [w & 0xFFFF for w in kbdl]), (lay["P43_HIGH"], words32[512:])]
 
 
 def header():
-	(a_base, a_words), (b_base, b_words) = regions()
+	(a_base, a_words), (b_base, b_words), (_, high) = regions()
 	lay = layout()
 	names = ("SO", "SE", "KBDS", "KBDL", "P43", "FRAC", "ONE", "ZERO", "SHAPES", "TPL", "RUNS",
 		"OV0", "OV1", "X0", "X1", "C", "T", "JOB")
@@ -180,6 +182,7 @@ def header():
 		"",
 		c_array("aac_synth_tab_a", "uint16_t", a_words, 16),
 		c_array("aac_synth_tab_b", "uint16_t", b_words, 16),
+		c_array("aac_synth_high", "uint16_t", high, 16),
 		"",
 	]
 	return "\n".join(parts)

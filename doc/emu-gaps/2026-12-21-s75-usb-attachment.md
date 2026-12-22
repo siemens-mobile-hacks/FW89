@@ -1,0 +1,74 @@
+# S75 can reach USB configuration in the emulator without reproducing the handset's missing attach
+
+- Phone: S75, HWID 400
+- Emulator: /workspace/pmb887x-emu-latest, 631b8405c5, build/pmb887x-emu, QEMU ea7781bb72
+- Found by: S75 USB storage investigation, FW89 3a1859e7
+- Status: open, hardware discrepancy. The cause on the phone is unknown.
+
+## What happens
+
+On 2026-12-21 at 21:14:34 the owner's S75 detected USB power on a
+DCA-540-type cable. The PC reported no plug event. After three seconds
+the handset had zero controller resets, address zero, SUPPLY_ENABLE_2
+0x0B, SERIAL_EN 0x500 and USB_CFG 3. The cable was removed about 120 ms
+after retry started. This does not establish whether a second attempt
+would have worked. The same firmware reached address 1 and configured
+storage with the virtual serial host. USB/IP could read and write the
+disks. A virtual cable without a host produced a reset even at address zero.
+
+With the revised S75 attach order the serial and USB/IP hosts both
+sent GET_DESCRIPTOR (setup 8006), reached address 1 and configured
+storage. The no-host run matched the handset's zero resets and address
+zero before the retry. It sampled J even with no host, no setup packet
+(ffff), no endpoint-zero traffic and frame zero. A reset appeared only
+after cycling the PHY. The zero-reset observation can therefore be
+reproduced by removing the host. It has not been reproduced with a
+virtual host connected as in the owner's PC test.
+
+## What should happen
+
+A host that never detects the pull-up cannot enumerate the device.
+A USB charger indication alone does not establish data connectivity.
+The emulator should allow reproducing an electrically disconnected data
+path with VBUS present and distinguish it from a connected host that
+never sends a request. The observed difference does not identify a
+specific faulty component or prove a firmware fault.
+
+### Where the model stops
+
+- The S75 board inherits `hwdb/board/include/siemens-sg2-x75.toml`.
+  The PMIC's USBHS1 feeds USB_PORT:PULLUP and VREGUSB feeds USB_PORT:POWER. QEMU
+  `hw/usb/slave-port.c` binds the reachable bus on VBUS and
+  `usb_slave_bus_update` checks controller enable, host, power and pull-up.
+- In `qemu/hw/ifx/usb/usb.c`, `usb_bus_update` uses PHY_ENABLE and
+  CONTROL.ENABLE. `usb_get_line_state` synthesizes SE0 during host reset
+  or with the PHY off, K during remote wake and J otherwise.
+  `usb_slave_port_handle_data` in `hw/usb/slave-port.c` is empty.
+  These checks cannot validate the electrical level at the connector,
+  contention with the serial switch or signal quality at the PC.
+  See [S75 connector](../hw/board-s75.md) and [USB traces](../hw/usb.md).
+
+## Minimal reproducer
+
+From FW89 with the build environment and FW89_FULLFLASH_S75 set, run
+the tests added during this investigation.
+
+```sh
+python tools/fw89.py build --board s75 --debug
+python test/emu/usb_test.py --board s75 --no-build --name s75-serial --serial-usb
+python test/emu/usb_test.py --board s75 --no-build --name s75-storage
+python test/emu/usb_test.py --board s75 --no-build --name s75-idle --no-host
+```
+
+The first uses `--serial USB=<pty>` alongside the independent USART0
+console. It checks configuration only. FW89 exposes mass storage and
+has no CDC modem interface. The second uses USB/IP and performs disk
+I/O. The third checks one retry and detach. Compare `usb:` lines in
+each run's serial.log with the handset system log.
+
+## Effect on FW89
+
+PC detection on the physical S75 remains unverified. Keep the new
+line-state, clock, setup and reset diagnostics for the next physical test.
+Do not infer that the cable, handset or controller is working from the
+emulator result alone.

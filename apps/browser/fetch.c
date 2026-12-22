@@ -394,6 +394,8 @@ static size_t dechunk(char *buf, size_t len) {
 
 			if (v < 0)
 				break;
+			if (size > (SIZE_MAX - (size_t)v) / 16)
+				return out;
 			size = size * 16 + (size_t)v;
 			in++;
 			any = true;
@@ -407,7 +409,7 @@ static size_t dechunk(char *buf, size_t len) {
 		in++;
 		if (!size)
 			break; /* the last chunk; trailers are not read */
-		if (in + size > len) {
+		if (size > len - in) {
 			memmove(buf + out, buf + in, len - in);
 			out += len - in;
 			break;
@@ -415,7 +417,7 @@ static size_t dechunk(char *buf, size_t len) {
 		memmove(buf + out, buf + in, size);
 		out += size;
 		in += size;
-		if (in + 2 <= len && buf[in] == '\r' && buf[in + 1] == '\n')
+		if (len - in >= 2 && buf[in] == '\r' && buf[in + 1] == '\n')
 			in += 2;
 		else if (in < len && buf[in] == '\n')
 			in++;
@@ -479,39 +481,54 @@ static void *run(void *arg) {
 		err = -ENOMEM;
 		goto out;
 	}
-	/* The status line and the headers end at an empty line. */
-	while (!find(buf, len, "\r\n\r\n") && !find(buf, len, "\n\n")) {
-		if (len >= FETCH_HEADERS_MAX || len >= cap)
-			break;
-		err = recv_some(f, fd, buf, cap, &len, &last);
-		if (err)
-			break;
-#ifdef FW89_DEBUG
-		if (!f->t_answer)
-			MILESTONE(f, t_answer);
-#endif
-	}
-	if (err == 1) /* closed before the headers ended: what came is the answer */
-		err = 0;
-	if (err < 0)
-		goto out;
-	{
-		const char *sep = find(buf, len, "\r\n\r\n");
-
-		header_len = sep ? (size_t)(sep - buf) + 4 : 0;
-		if (!sep) {
-			sep = find(buf, len, "\n\n");
-			if (sep)
+	/* An interim response and the final one can share a single read. */
+	for (unsigned interim = 0;; interim++) {
+		for (;;) {
+			const char *sep = find(buf, len, "\r\n\r\n");
+			header_len = sep ? (size_t)(sep - buf) + 4 : 0;
+			if (!sep && (sep = find(buf, len, "\n\n")))
 				header_len = (size_t)(sep - buf) + 2;
+			if (header_len || len >= FETCH_HEADERS_MAX || len >= cap)
+				break;
+			err = recv_some(f, fd, buf, cap, &len, &last);
+			if (err < 0)
+				goto out;
+			if (err == 1) {
+				err = 0;
+				break;
+			}
+#ifdef FW89_DEBUG
+			if (!f->t_answer)
+				MILESTONE(f, t_answer);
+#endif
 		}
+		if (len < 5 || memcmp(buf, "HTTP/", 5)) {
+			if (interim) {
+				err = -EIO;
+				goto out;
+			}
+			header_len = 0;
+			break;
+		}
+		if (!header_len || header_len > FETCH_HEADERS_MAX) {
+			err = len >= FETCH_HEADERS_MAX ? -E2BIG : -EIO;
+			goto out;
+		}
+		parse_headers(res, buf, header_len);
+		if (res->status >= 200)
+			break;
+		if (res->status < 100 || res->status == 101 || interim >= 8) {
+			err = -EIO;
+			goto out;
+		}
+		len -= header_len;
+		memmove(buf, buf + header_len, len);
+		memset(res, 0, sizeof(*res));
 	}
-	parse_headers(res, buf, header_len);
-	if (!res->status) /* not HTTP: the whole answer is the text */
-		header_len = 0;
 	pthread_mutex_lock(&f->lock);
 	f->p.total = res->content_length > FETCH_MAX ? 0 : res->content_length;
 	pthread_mutex_unlock(&f->lock);
-	res->len = len - header_len;
+	res->len = res->no_body ? 0 : len - header_len;
 	limit = FETCH_MAX + header_len + 1;
 	if (res->chunked)
 		limit = 2 * FETCH_MAX + header_len + 1;

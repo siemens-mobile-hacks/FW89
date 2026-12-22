@@ -164,7 +164,7 @@ static bool sane(const struct hdr *h) {
 	return h->kind >= 1 && h->kind <= APPSTORE_TOMBSTONE && in_record(h, h->strings_off, h->strings_len) &&
 	       in_record(h, h->manifest_off, h->manifest_len) &&
 	       in_record(h, h->code_off, h->code_size) && in_record(h, h->hot_off, h->hot_size) &&
-	       in_record(h, h->data_off, h->data_init) &&
+	       h->data_init <= h->data_size && in_record(h, h->data_off, h->data_init) &&
 	       (v2(h) ? h->relocs_len <= h->used / sizeof(struct srel) &&
 	                        in_record(h, h->relocs_off, h->relocs_len * sizeof(struct srel))
 	              : in_record(h, h->relocs_off, h->relocs_len)) &&
@@ -379,27 +379,20 @@ static int scan(struct appstore *s) {
 				continue;
 			}
 			const struct hdr *h = hdr_at(s, a);
-			if (s->n == APPSTORE_MAX)
-				return fail(s, -ENOSPC, "more than %d records", APPSTORE_MAX);
-			struct appstore_module *m = &s->rec[s->n];
-			bool ok = committed(s, a) && !dead(s, a) && sane(h) && strings_ok(s, a);
-			if (ok && crc32(0, at(s, a + META_OFF), h->used - META_OFF) != h->body_crc)
-				ok = false;
-			if (ok) {
-				fill(s, m, a);
-			} else {
-				memset(m, 0, sizeof(*m));
-				m->addr = a;
-				m->size = h->size;
-				m->name = "";
-			}
-			s->live[s->n] = ok;
 			if (h->seq >= s->next_seq)
 				s->next_seq = h->seq + 1;
-			s->n++;
-			/* Only a live record's pages are surely its own: blocks under a dead one may have
-			 * been erased and written again since. */
-			a += ok ? h->size : APPSTORE_PAGE;
+			/* Only live records own all their pages. A block under a retired record
+			 * may already contain another module. space_init checks erased pages directly. */
+			if (!committed(s, a) || dead(s, a) || !sane(h) || !strings_ok(s, a) ||
+			        crc32(0, at(s, a + META_OFF), h->used - META_OFF) != h->body_crc) {
+				a += APPSTORE_PAGE;
+				continue;
+			}
+			if (s->n == APPSTORE_MAX)
+				return fail(s, -ENOSPC, "more than %d records", APPSTORE_MAX);
+			fill(s, &s->rec[s->n], a);
+			s->live[s->n++] = 1;
+			a += h->size;
 		}
 	}
 	return 0;
@@ -782,8 +775,20 @@ static void plan(struct layout *l, uint32_t strings_len, uint32_t manifest_len,
 	l->size = up(l->used, APPSTORE_PAGE);
 }
 
+/* Keep indices stable during moves and relinks. Hidden read-only copies must
+ * remain visible to readonly_copy() when their replacement is uninstalled. */
+static unsigned record_slot(const struct appstore *s) {
+	for (unsigned i = 0; i < s->n; i++)
+		if (!s->live[i] && !s->tomb[i] && !readonly_at(s, s->rec[i].addr))
+			return i;
+	return s->n;
+}
+
 /* Writes a built record at ADDR: header, body, check, commit. */
 static int write_record(struct appstore *s, uint32_t addr, uint8_t *buf, struct hdr *h) {
+	/* A commit must never publish a record that the table cannot track. */
+	if (record_slot(s) == APPSTORE_MAX)
+		return fail(s, -ENOSPC, "more than %d records", APPSTORE_MAX);
 	h->body_crc = crc32(0, buf + META_OFF, h->used - META_OFF);
 	h->header_crc = crc32(0, h, offsetof(struct hdr, header_crc));
 	memset(buf, 0xFF, META_OFF);
@@ -813,12 +818,14 @@ static int write_record(struct appstore *s, uint32_t addr, uint8_t *buf, struct 
 }
 
 static int add_record(struct appstore *s, uint32_t addr) {
-	if (s->n == APPSTORE_MAX)
+	unsigned i = record_slot(s);
+	if (i == APPSTORE_MAX)
 		return fail(s, -ENOSPC, "more than %d records", APPSTORE_MAX);
-	fill(s, &s->rec[s->n], addr);
-	s->live[s->n] = 1;
-	s->n++;
-	return (int)s->n - 1;
+	fill(s, &s->rec[i], addr);
+	s->live[i] = 1;
+	if (i == s->n)
+		s->n++;
+	return (int)i;
 }
 
 /* Finds room for SIZE bytes, compacting if need be (never moving what is in use or the record
@@ -854,8 +861,9 @@ static uint32_t allocate(struct appstore *s, uint32_t size, int except) {
 					if ((!s->live[i] && !s->tomb[i]) || m->addr >= w + wsize ||
 					        m->addr + m->size <= w)
 						continue;
+					/* Moving relinks imports, so a missing provider pins the record. */
 					if (s->tomb[i] || (int)i == except || (s->e.in_use && s->e.in_use(s->e.ctx, m)) ||
-					        m->state == APPSTORE_REBUILD)
+					        m->state == APPSTORE_REBUILD || m->state == APPSTORE_WAITING)
 						movable = false;
 					live += m->size;
 				}
@@ -1042,9 +1050,7 @@ static int rewrite(struct appstore *s, unsigned i, uint32_t avoid_from, uint32_t
 				continue;
 			/* The module's manifest lists the versions it was built with. */
 			const char *abi = appstore_manifest(m, "abi", 0);
-			const char *at_name = abi ? strstr(abi, s->e.abi[bit].name) : NULL;
-			long v = at_name ? strtol(strchr(at_name, ':') ? strchr(at_name, ':') + 1 : "-1", NULL, 10)
-			                 : -1;
+			long v = elfload_abi_version(abi, s->e.abi[bit].name);
 			if (v < s->e.abi[bit].min || v > s->e.abi[bit].version) {
 				m->state = APPSTORE_REBUILD;
 				m->broken = true;
@@ -1207,10 +1213,22 @@ static int say(char *why, size_t len, int err, const char *fmt, ...) {
 	return err;
 }
 
-static void retire_superseded(struct appstore *s, int fresh) {
-	for (unsigned i = 0; i < s->n; i++)
-		if ((int)i != fresh && s->live[i] && same_identity(&s->rec[i], &s->rec[fresh]))
-			retire(s, i);
+static int retire_superseded(struct appstore *s, int fresh) {
+	for (unsigned i = 0; i < s->n; i++) {
+		if ((int)i == fresh || !s->live[i] || !same_identity(&s->rec[i], &s->rec[fresh]))
+			continue;
+		int ret = retire(s, i);
+		if (ret) {
+			/* A program error can be reported after the dead word changed.
+			 * Roll back only if the old record is still intact. */
+			if (dead(s, s->rec[i].addr))
+				s->live[i] = 0;
+			else
+				retire(s, fresh);
+			return ret;
+		}
+	}
+	return 0;
 }
 
 int appstore_install(struct appstore *s, const void *elf, size_t len, const char *bundle,
@@ -1456,8 +1474,12 @@ int appstore_install(struct appstore *s, const void *elf, size_t len, const char
 		ret = say(why, why_len, fresh, "%s", s->error);
 		goto out;
 	}
-	retire_superseded(s, fresh);
+	ret = retire_superseded(s, fresh);
 	compute_states(s);
+	if (ret) {
+		ret = say(why, why_len, ret, "%s", s->error);
+		goto out;
+	}
 	/* Modules waiting for this one, and users of the copy it replaced. */
 	appstore_relink(s);
 	const struct appstore_module *now = appstore_find(s, name);
@@ -1534,7 +1556,9 @@ int appstore_install_resources(struct appstore *s, const char *bundle, unsigned 
 	int fresh = add_record(s, addr);
 	if (fresh < 0)
 		return say(why, why_len, fresh, "%s", s->error);
-	retire_superseded(s, fresh);
+	ret = retire_superseded(s, fresh);
+	if (ret)
+		return say(why, why_len, ret, "%s", s->error);
 	return say(why, why_len, 0, "%s's files installed", bundle);
 }
 
@@ -1579,12 +1603,12 @@ static int remove_record(struct appstore *s, unsigned i) {
 	int t = add_record(s, addr);
 	if (t < 0)
 		return t;
-	for (unsigned j = 0; j < s->n; j++)
-		if ((int)j != t && s->live[j] && same_identity(&s->rec[j], &s->rec[t]))
-			retire(s, j);
+	ret = retire_superseded(s, t);
+	if (!s->live[t])
+		return ret;
 	s->live[t] = 0;
 	s->tomb[t] = 1;
-	return 0;
+	return ret;
 }
 
 static bool used_by_others(struct appstore *s, const struct appstore_module *lib,

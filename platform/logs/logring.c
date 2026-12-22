@@ -7,12 +7,14 @@ void logring_init(struct logring *r, uint8_t *buf, uint32_t size) {
 	r->buf = buf;
 	r->size = size;
 	r->head = 0;
+	r->full = false;
 	r->mid_line = false;
 }
 
 static void put_byte(struct logring *r, uint8_t c) {
 	r->buf[r->head & (r->size - 1)] = c;
-	r->head++;
+	if (++r->head == r->size)
+		r->full = true;
 }
 
 static void put_u32(struct logring *r, uint32_t v) {

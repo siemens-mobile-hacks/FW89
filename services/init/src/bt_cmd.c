@@ -22,6 +22,19 @@ static const char *const links[] = {"disconnected", "connecting",    "pairing", 
 static enum bt_state show(void) {
 	struct bluetooth_status s;
 	bluetooth_status(&s);
+	printf("bt: baud=%d\n", bluetooth_speed(0));
+	printf("bt: bonds=%u\n", bluetooth_bonds(NULL, 0));
+	if (s.link == BT_CONNECTED) {
+		struct bluetooth_details d;
+		bluetooth_details(&d);
+		if (s.ip[0])
+			printf("bt: local=%s peer=%s gateway=%s\n", s.ip, d.peer_ip[0] ? d.peer_ip : "-",
+			       d.gateway[0] ? d.gateway : "-");
+		if ((d.mode == BT_BROWSE || d.mode == BT_WRITE) && d.get_percent)
+			printf("bt: download=%u%%\n", d.get_percent);
+		if (d.rate)
+			printf("bt: codec=%s rate=%u\n", d.aac ? "AAC" : "SBC", d.rate);
+	}
 	printf("bt: state %s error %d link %s link_error %d devices %u\n", states[s.state], s.error,
 	       links[s.link], s.link_error, bluetooth_devices(NULL, BT_DEVICES));
 	return s.state;

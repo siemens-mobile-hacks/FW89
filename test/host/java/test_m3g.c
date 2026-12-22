@@ -686,11 +686,29 @@ static void test_morph_skin(void) {
 	float mats[36] = {1, 0, 0, 10, 0, 1, 0, 0, 0, 0, 1, 0, 0, -1, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0, 1,
 	        0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0};
 	int32_t ranges[6] = {0, 1, 1, 0, 2, 1};
-	int32_t p[6], wsum[2];
+	int32_t p[6], wsum[4];
 	m3g_skin(p, NULL, pos, 2, NULL, 0, 2, mats, ranges, 2, wsum);
 	/* vertex 0: (20, 0, 0) / 2 + (0, 10, 0) / 2; vertex 1: rotated only, (-5, 0, 0) */
 	CHECK(abs(p[0] - 10) <= 1 && abs(p[1] - 5) <= 1 && abs(p[3] + 5) <= 1 && abs(p[4]) <= 1,
 	        "skin: (%d %d %d) (%d %d %d)", p[0], p[1], p[2], p[3], p[4], p[5]);
+
+	float many[60];
+	int32_t large[12];
+	for (int i = 0; i < 5; i++)
+		memcpy(many + 12 * i, mats + 24, 12 * sizeof(float));
+	for (int i = 0; i < 4; i++) {
+		large[3 * i] = 0;
+		large[3 * i + 1] = 2;
+		large[3 * i + 2] = 1 << 30;
+	}
+	m3g_skin(p, NULL, pos, 2, NULL, 0, 2, many, large, 4, wsum);
+	CHECK(abs(p[0] - 10) <= 2, "large weights: %d", p[0]);
+	large[0] = INT32_MIN;
+	large[1] = INT32_MAX;
+	large[3] = 1;
+	large[4] = INT32_MAX;
+	m3g_skin(p, NULL, pos, 2, NULL, 0, 2, many, large, 4, wsum);
+	CHECK(abs(p[0] - 10) <= 1, "invalid ranges: %d", p[0]);
 }
 
 /* A triangle partly behind the camera and far outside the guard band: clipped, no crash,

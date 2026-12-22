@@ -276,6 +276,10 @@ void dec_set_urgent(struct dec *d, bool low) {
 		d->b->urgent(d->state, low);
 }
 
+int dec_set_passthrough(struct dec *d, dec_direct_sink sink, void *ctx, unsigned limit) {
+	return d->b->passthrough ? d->b->passthrough(d->state, sink, ctx, limit) : DEC_ERR_UNSUPPORTED;
+}
+
 int dec_set_direct(struct dec *d, dec_direct_sink sink, void *ctx) {
 	return d->b->direct ? d->b->direct(d->state, sink, ctx) : DEC_ERR_UNSUPPORTED;
 }

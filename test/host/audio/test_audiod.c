@@ -26,6 +26,7 @@
 #include "cache.h"
 #include "fakeout.h"
 #include "player.h"
+#include "mp4.h"
 #include "settings/settings.h"
 #include "tags/tags.h"
 
@@ -492,6 +493,22 @@ static void test_cache(void) {
 	CHECK(f.r.read(f.r.ctx, buf, 10) == 10);
 	WAIT_UNTIL((acache_get_stats(c, &st), st.ahead_bytes >= 3 * 4096));
 	CHECK(st.ahead_bytes >= 3 * 4096);
+	/* A truncated block must not send the reader into a retry loop. */
+	CHECK_INT(acache_open(c, 1, wpath("cache.bin"), &g), 0);
+	CHECK_INT(truncate(wpath("cache.bin"), 4096), 0);
+	acache_set_active(c, 1);
+	WAIT_UNTIL((acache_get_stats(c, &st), st.error == -EIO));
+	unsigned reads = st.reads;
+	sleep_ms(30);
+	acache_get_stats(c, &st);
+	CHECK(st.reads == reads);
+	CHECK_INT(g.r.read(g.r.ctx, buf, sizeof(buf)), 4096);
+	CHECK_INT(g.r.read(g.r.ctx, buf, 1), -1);
+	fd = open(wpath("cache.bin"), O_WRONLY, 0644);
+	CHECK(write(fd, data, size) == (ssize_t)size);
+	close(fd);
+	CHECK_INT(g.r.read(g.r.ctx, buf, 1), 1);
+	CHECK(buf[0] == data[4096]);
 	acache_close(c, 1);
 	CHECK(g.r.read(g.r.ctx, buf, 10) < 0);
 	acache_destroy(c);
@@ -1580,6 +1597,11 @@ static void test_service(void) {
 	CHECK_INT(call(ui, AUDIOD_REQ_MIDI, &m, sizeof(m.u.midi) - 1, NULL), -EINVAL);
 	CHECK_INT(call(ui, AUDIOD_REQ_FEED, &m, offsetof(struct audiod_msg, u.feed.play), NULL),
 	        -EINVAL);
+	/* An expired FEED on the bus cannot refer to the former writer. */
+	struct bus_msg late;
+	m.u.feed.feed = UINT64_MAX;
+	CHECK(bus_call(ui, BUS_EP_AUDIOD, AUDIOD_REQ_FEED, &m, sizeof(m.u.feed), &late, 5000) >= 0);
+	CHECK_INT(late.h.status, -ECANCELED);
 
 	/* Unplugging the headset pauses (the default) and moves to the loudspeaker. */
 	set_accessory(AUDIOD_OUT_SPEAKER);
@@ -1737,7 +1759,27 @@ static void test_capture(void) {
 	audiod_capture_unref(c);
 }
 
+static void test_mp4_seek(void) {
+	/* One sample per chunk. Looking past entry 15 replaces the first 16 entries. */
+	uint8_t data[512] = {0};
+	for (unsigned i = 0; i < 32; i++) {
+		data[12 * i + 3] = (uint8_t)(i + 1);
+		data[12 * i + 7] = 1;
+		data[384 + 4 * i + 3] = (uint8_t)(i + 10);
+	}
+	struct dec_mem_reader mr;
+	dec_reader_mem(&mr, data, sizeof(data));
+	struct mp4_track t = {.samples = 32, .fixed_size = 1,
+	        .stsc = {.n = 32, .esize = 12}, .stco = {.n = 32, .esize = 4, .off = 384}};
+	struct mp4_cursor c;
+	for (unsigned i = 0; i < 32; i++) {
+		CHECK(mp4_seek_sample(&mr.r, &t, &c, i));
+		CHECK(c.chunk == i && c.off == i + 10);
+	}
+}
+
 int main(int argc, char **argv) {
+	test_mp4_seek();
 	char prefix[32];
 
 	if (argc < 2) {

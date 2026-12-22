@@ -51,7 +51,15 @@ static void write_file(const char *path, size_t size, unsigned seed) {
 static const char *claim;
 
 /* A file with an advertised size can end early during a copy. */
-static bool short_source;
+static bool short_source, fail_sync;
+
+int __real_fsync(int fd);
+int __wrap_fsync(int fd) {
+	if (!fail_sync)
+		return __real_fsync(fd);
+	errno = EIO;
+	return -1;
+}
 
 ssize_t __real_read(int fd, void *buf, size_t len);
 ssize_t __wrap_read(int fd, void *buf, size_t len) {
@@ -156,6 +164,14 @@ static void test_scan(void) {
 	struct fop_scan s;
 	make_tree("scan");
 	CHECK(fop_scan(at("scan"), &s) == 0);
+	int err;
+	struct fop_scan async;
+	fop *op = fop_start(FOP_SCAN, at("scan"), NULL, NULL, 0, &err);
+	CHECK(op && fop_finish_scan(op, &async) == 0);
+	CHECK(async.files == s.files && async.dirs == s.dirs && async.bytes == s.bytes);
+	CHECK(async.name_max == s.name_max && !strcmp(async.long_name, s.long_name));
+	op = fop_start(FOP_SCAN, at("missing"), NULL, NULL, 0, &err);
+	CHECK(op && fop_finish_scan(op, &async) == -ENOENT);
 	CHECK(s.files == 3);
 	CHECK(s.dirs == 3);
 	CHECK(s.bytes == 75000);
@@ -270,6 +286,10 @@ static void test_move_across(void) {
 	short_source = true;
 	CHECK(run(FOP_MOVE, at("short-read"), other, &p) == -EIO);
 	short_source = false;
+	CHECK(exists(at("short-read")) && !exists(other));
+	fail_sync = true;
+	CHECK(run(FOP_MOVE, at("short-read"), other, &p) == -EIO);
+	fail_sync = false;
 	CHECK(exists(at("short-read")) && !exists(other));
 	if (exists(other))
 		CHECK(fop_remove_tree(other) == 0);

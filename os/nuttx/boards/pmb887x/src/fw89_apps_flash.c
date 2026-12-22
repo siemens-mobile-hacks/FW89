@@ -72,12 +72,17 @@ static const struct hal_cfi_chip *chip_at(uint32_t addr) {
 #endif
 }
 
-static void hold(bool on) {
-#ifdef SGOLD
-	fw89_sgold_hold(on);
-#else
-	fw89_data_hold(on);
+static bool hold(bool on) {
+#ifndef SGOLD
+	if (on)
+		fw89_data_hold(true);
 #endif
+	bool ok = flashmap_apps_hold(on);
+#ifndef SGOLD
+	if (!on || !ok)
+		fw89_data_hold(false);
+#endif
+	return ok;
 }
 
 static bool in_spans(const struct apps_span *s, unsigned n, uint32_t addr) {
@@ -182,7 +187,8 @@ static int to_errno(int err) {
 /* One block's program (SRC) or erase, with the driver's window open for that block only. */
 static int one_block(const struct hal_cfi_chip *c, uint32_t block, uint32_t size, uint32_t addr,
         const void *src, size_t len) {
-	hold(true);
+	if (!hold(true))
+		return -EACCES;
 	int err = memprot_flash_open(block, size);
 	if (err) {
 		hold(false);

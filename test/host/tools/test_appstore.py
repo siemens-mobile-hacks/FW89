@@ -218,6 +218,16 @@ class AppStore(unittest.TestCase):
     def user(self):
         return self.build('user', 'user.c', defines=['-DUSER_NEEDS="1.2"'], opts=['--lib', self.lib()])
 
+    def test_reuse_retired_slots(self):
+        img = self.image('reuse')
+        resource = self.tmp / 'replace.txt'
+        resource.write_text('replace me')
+        replace = ['res', 'bundle', f'file={resource}', ',']
+        for _ in range(4):
+            out = self.ok(img, *(replace * 50), 'list', host=True)
+            self.assertEqual(modules(out), [('bundle', '1', 'ready')])
+        self.assertEqual(modules(self.ok(img, 'list', host=True)), [('bundle', '1', 'ready')])
+
     def test_install_and_run(self):
         img = self.image('run')
         out = self.ok(img, 'install', self.relocs(), ',', 'install', self.build('hot', 'hot.c'),
@@ -336,6 +346,23 @@ class AppStore(unittest.TestCase):
         huge = self.build('huge', 'pad.c', defines=['-DNAME="huge"', '-DPAD=300000'])
         out = self.ok(img, 'install', huge)
         self.assertIn('install -28: huge doesn\'t fit', out)
+
+    def test_compaction_skips_waiting(self):
+        img = self.image('waiting-compact')
+        # The first two-block window contains only a waiting app. Block 2
+        # can instead move to block 3, leaving blocks 1 and 2 free together.
+        user = self.build('padded-user', 'user.c', defines=['-DUSER_NEEDS="1.2"', '-DPAD=60000'],
+                          opts=['--lib', self.lib()])
+        args = ['install', user, ',']
+        for i in range(1, 6):
+            pad = self.build(f'pad{i}', 'pad.c', defines=[f'-DNAME="pad{i}"', '-DPAD=56000'])
+            args += ['install', pad, ',']
+        big = self.build('pair', 'pad.c', defines=['-DNAME="pair"', '-DPAD=109000'])
+        out = self.ok(img, *args, 'uninstall', 'pad1', ',', 'uninstall', 'pad3', ',',
+                      'uninstall', 'pad5', ',', 'install', big, ',', 'list', ',', 'run', 'pad2')
+        self.assertIn('install 0: pair 1.0 installed', out)
+        self.assertIn(('user', '1.0', 'waiting mylib'), modules(out))
+        self.assertIn('pad2 p 3 0', out)
 
     def test_bundle_rules_and_files(self):
         img = self.image('bundle')

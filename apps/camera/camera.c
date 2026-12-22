@@ -228,7 +228,7 @@ static void *capture(void *arg) {
 			struct camera_prefs shot = v->shot;
 			v->shutter = v->record = false;
 			pthread_mutex_unlock(&v->lock);
-			if (stop)
+			if (stop && !shoot)
 				break;
 			if (rec) {
 				enum notice n = record(v, pixels, card, &shot);
@@ -252,6 +252,11 @@ static void *capture(void *arg) {
 				                               fd));
 				if (err)
 					printf("camera: saving failed %d\n", err);
+				pthread_mutex_lock(&v->lock);
+				stop = v->stop;
+				pthread_mutex_unlock(&v->lock);
+				if (stop)
+					break;
 			}
 			due = now_us() + VIEWFINDER_US;
 			ret = fw89_camera_frame(pixels);
@@ -492,12 +497,14 @@ static void pause_camera(fw89_app *app) {
 	}
 	if (v->started) {
 		pthread_mutex_lock(&v->lock);
+		bool saving = v->state == SAVING;
 		v->stop = true;
 		pthread_cond_signal(&v->wake);
 		pthread_mutex_unlock(&v->lock);
 		/* Without it the join waits for the frame in progress, long in the dark (245 ms). A
 		   recording ends with the pictures it has, complete. */
-		fw89_camera_abort();
+		if (!saving)
+			fw89_camera_abort();
 		pthread_join(v->worker, NULL);
 		v->started = false;
 	}

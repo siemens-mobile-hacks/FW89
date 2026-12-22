@@ -54,6 +54,8 @@ void bluetooth_status(struct bluetooth_status *out);
 int bluetooth_enable(bool on);
 int bluetooth_benchmark(unsigned baud);
 int bluetooth_discover(void);
+/* Repeat inquiry and retry missing names until stopped or connecting. */
+int bluetooth_search(void);
 int bluetooth_stop_search(void);
 #define BT_DEVICES 32
 unsigned bluetooth_devices(void *out, unsigned capacity);
@@ -96,3 +98,35 @@ int bluetooth_find_profiles(const char *address);
  * transfer ID. Poll for acknowledged progress (0..100) or negative errno. */
 int bluetooth_send(const char *address, const char *path);
 int bluetooth_transfer(unsigned id, bool cancel);
+
+struct bluetooth_details {
+	unsigned session, mode;
+	union {
+		unsigned seconds;       /* Listening countdown */
+		unsigned get_percent;   /* Connected file server, 0 when idle */
+	};
+	unsigned rate;
+	bool aac;
+	char name[64], peer_ip[16], gateway[16];
+};
+
+/* session identifies the service to replace, zero only starts when idle.
+ * PUSH requires a path and returns a transfer ID. Other modes return zero. */
+void bluetooth_details(struct bluetooth_details *out);
+int bluetooth_start(const char *address, unsigned mode, const char *path, unsigned session);
+
+bool bluetooth_needs_pin(unsigned id);
+int bluetooth_generate_pin(char pin[17]);
+
+/* NULL leaves the name unchanged, "" restores the default. Visibility
+ * -1 reads, 0 hides discovery, 1 enables it. Returns visibility or errno. */
+int bluetooth_local(char name[64], const char *set, int visible);
+/* Compatible codec mask in bits 0..1, preference in bits 2..3 (0 Auto,
+ * 1 SBC, 2 AAC), Classic device category in bits 4..7. -1 reads. */
+int bluetooth_options(const char *address, int codec);
+
+bool bluetooth_paired_event(char peer[18]);
+
+int bluetooth_mode(const char *address, int mode);
+
+int bluetooth_speed(unsigned baud);

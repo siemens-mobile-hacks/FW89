@@ -49,6 +49,8 @@ saw hangup
 status call=none
 expect home
 # An incoming call is answered and ended from its screen; Done closes the ended one.
+key app_switcher
+expect switcher
 status call=incoming number=+79161234567
 expect call
 shot incoming

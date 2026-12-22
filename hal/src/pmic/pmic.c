@@ -32,18 +32,24 @@ static bool usb_active;
 static uint8_t id;
 
 int hal_pmic_init(void) {
-	if (initialized)
-		return 0;
-
-	int ret = hal_i2c_init();
-	if (ret < 0)
-		return ret;
-	hal_mutex_init(&lock);
-	initialized = true;
-	ret = hal_i2c_read_reg(PMIC, D1094XX_IDENTIFICATION, &id, 1);
-	if (ret < 0)
-		id = 0;
-	id_read = ret == 0;
+	if (!initialized) {
+		int ret = hal_i2c_init();
+		if (ret < 0)
+			return ret;
+		hal_mutex_init(&lock);
+		initialized = true;
+	}
+	hal_mutex_lock(&lock);
+	int ret = 0;
+	if (!id_read) {
+		uint8_t value;
+		ret = hal_i2c_read_reg(PMIC, D1094XX_IDENTIFICATION, &value, 1);
+		if (!ret) {
+			id = value;
+			id_read = true;
+		}
+	}
+	hal_mutex_unlock(&lock);
 	return ret;
 }
 

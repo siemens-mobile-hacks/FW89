@@ -46,6 +46,7 @@
 .equ X_END 3A00
 
 // XRAM tables and control, loaded once (D:62ED-6787)
+.equ P43_HIGH 3A00			// q=256..351, through D:3ABF (memory map fact 25)
 .equ P43 6300				// q^(4/3) * 2^19, q = 0..255
 .equ DCT 6500				// 32 rows of 16 cosines
 .equ COLS 6700				// per window output: column offsets of ages 0 and 1
@@ -103,3 +104,8 @@
 .equ F_MS 0004
 .equ F_STEREO 0008
 .equ F_DQMS 0006
+
+.equ EQ_CODE 1E64			// exclusive with FIR and SBC
+.equ EQ_COUNT D564			// enabled channel passes, zero for bypass
+.equ EQ_STATE 6750			// ten rows of five words through 6781
+.equ EQ_COEFF F400			// ten rows of six words

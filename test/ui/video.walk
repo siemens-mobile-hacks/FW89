@@ -14,13 +14,7 @@ shot start                                         # the first frame, the time a
 ui video seek 2000
 ui video settle
 shot seek                                          # the key frame at 2 s
-key end                                            # hide and release the decoder
-expect home
-key app_switcher
-key center
-await video/video
-ui video settle
-shot seek                                          # reopen paused at the saved key frame
+# Check frame counts before reopening, when the resume seek can race the initial frame.
 key star                                           # the technical overlay, top left
 ui video settle
 shot overlay
@@ -35,6 +29,13 @@ ui video settle
 shot landscape-seek                                # after a seek the time, for 2 s
 key hash
 ui video settle
+key end                                            # hide and release the decoder
+expect home
+key app_switcher
+key center
+await video/video
+ui video settle
+shot seek                                          # reopen paused at the saved key frame
 key soft_left                                      # Options
 expect video/video+sheet
 shot options

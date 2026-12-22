@@ -1811,18 +1811,30 @@ void m3g_morph(int32_t *out, const void *src, int type, int n, int32_t w, bool f
 	}
 }
 
+/* A Java int[] only guarantees word alignment. */
+static int64_t weight_sum(const int32_t *wsum, int v) {
+	int64_t total;
+	memcpy(&total, wsum + 2 * v, sizeof(total));
+	return total;
+}
+
 void m3g_skin(int32_t *pos, int32_t *nrm, const void *src_pos, int pos_type, const void *src_nrm,
         int nrm_type, int n, const float *mats, const int32_t *ranges, int bones, int32_t *wsum) {
-	memset(wsum, 0, (size_t)n * sizeof(int32_t));
+	memset(wsum, 0, (size_t)n * sizeof(int64_t));
 	memset(pos, 0, (size_t)n * 3 * sizeof(int32_t));
 	if (nrm)
 		memset(nrm, 0, (size_t)n * 3 * sizeof(int32_t));
 	/* weights are normalised per vertex: first the totals */
 	for (int b = 0; b < bones; b++) {
 		int first = ranges[b * 3], cnt = ranges[b * 3 + 1];
-		for (int v = first; v < first + cnt && v < n; v++)
-			if (v >= 0)
-				wsum[v] += ranges[b * 3 + 2];
+		int32_t w = ranges[b * 3 + 2];
+		if (first < 0 || first >= n || cnt <= 0 || w <= 0)
+			continue;
+		int end = cnt > n - first ? n : first + cnt;
+		for (int v = first; v < end; v++) {
+			int64_t total = weight_sum(wsum, v) + w;
+			memcpy(wsum + 2 * v, &total, sizeof(total));
+		}
 	}
 	for (int b = 0; b <= bones; b++) {
 		struct fxm m;
@@ -1838,12 +1850,16 @@ void m3g_skin(int32_t *pos, int32_t *nrm, const void *src_pos, int pos_type, con
 			cnt = n;
 			w = 1;
 		}
-		for (int v = first; v < first + cnt && v < n; v++) {
-			if (v < 0)
-				continue;
-			if (b == bones && wsum[v] != 0)
-				continue;
-			int32_t total = b == bones ? 1 : wsum[v];
+		if (first < 0 || first >= n || cnt <= 0 || w <= 0)
+			continue;
+		int end = cnt > n - first ? n : first + cnt;
+		for (int v = first; v < end; v++) {
+			int64_t total = weight_sum(wsum, v);
+			if (b == bones) {
+				if (total)
+					continue;
+				total = 1;
+			}
 			int32_t wq = (int32_t)((int64_t)w * 65536 / total);
 			int32_t p[3];
 			for (int k = 0; k < 3; k++)

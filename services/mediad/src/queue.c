@@ -539,25 +539,14 @@ int md_queue_load(struct mediad *md) {
 	return MEDIAD_EOK;
 }
 
-void md_queue_remap(struct mediad *md, struct mdx *old, struct mdx *now) {
-	char p[MDX_PATH_MAX];
-	uint32_t i, k = 0, *map;
-
-	if (md->qlen == 0)
+void md_queue_remap(struct mediad *md, uint32_t *map) {
+	uint32_t i, k = 0;
+	if (!md->qlen)
 		return;
-	/* map[old base index] = new base index, or MDX_NONE */
-	map = md_alloc(md->qlen * sizeof(uint32_t));
-	if (!map) {
-		md->qlen = 0;
-		md->cur = MDX_NONE;
-		return;
-	}
+	/* Reuse the track ids as a map from old to new base positions. */
 	for (i = 0; i < md->qlen; i++) {
-		uint32_t id;
-		map[i] = MDX_NONE;
-		if (mdx_track_path(old, md->items[i], p, sizeof(p)) > 0 &&
-		        mdx_find_path(now, p, &id) == MDX_OK) {
-			md->items[k] = id;
+		if (map[i] != MDX_NONE) {
+			md->items[k] = map[i];
 			map[i] = k++;
 		}
 	}
@@ -571,7 +560,6 @@ void md_queue_remap(struct mediad *md, struct mdx *old, struct mdx *now) {
 			cur = n; /* the current track is gone: the next one */
 		md->order[n++] = map[md->order[i]];
 	}
-	md_free(map);
 	md->qlen = n;
 	md->cur = n ? (cur < n ? cur : 0) : MDX_NONE;
 	md_notify_now(md);

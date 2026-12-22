@@ -5,8 +5,8 @@ if(NOT FW89_SGOLD_FULL)
 	target_link_libraries(fw89_bluetooth PUBLIC fw89_aacenc fw89_platform fw89_safefile fw89_obex)
 	target_compile_definitions(fw89_bluetooth PRIVATE _POSIX_C_SOURCE=200809L)
 	set(sbc "${FW89_ROOT}/third_party/libsbc")
-	target_sources(fw89_bluetooth PRIVATE "${sbc}/src/sbc.c" "${sbc}/src/bits.c")
-	target_include_directories(fw89_bluetooth PRIVATE "${sbc}/include")
-	set_source_files_properties("${sbc}/src/sbc.c" "${sbc}/src/bits.c"
+	target_sources(fw89_bluetooth PRIVATE src/sbc_encoder.c "${sbc}/src/bits.c")
+	target_include_directories(fw89_bluetooth PRIVATE "${sbc}/include" "${sbc}/src")
+	set_source_files_properties(src/sbc_encoder.c "${sbc}/src/bits.c"
 		PROPERTIES COMPILE_OPTIONS "-O2;-marm;-w")
 endif()

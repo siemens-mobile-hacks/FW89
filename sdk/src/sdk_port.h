@@ -48,6 +48,9 @@ int sdk_ui_frame_refresh(fw89_screen *s, fw89_el el, int x, int y, int w, int h)
    and all, as the switcher's close does; its code goes at the UI's next tick. UI thread. */
 void sdk_ui_close_module(const char *name);
 
+/* Drop a pending store dialog before its screen or app code goes away. */
+void sdk_store_screen_closed(fw89_screen *s);
+
 /* At start, on the UI thread; bus may be NULL (host tests). */
 void sdk_port_init(struct bus *bus);
 struct bus *sdk_port_bus(void);
@@ -73,6 +76,8 @@ void sdk_audio_from_status(const struct audiod_status *st, struct fw89_playback 
 unsigned sdk_audio_volume_from(unsigned level);
 /* The volume audiod reported in an event, so fw89_audio_volume() needs no call. */
 void sdk_audio_volume_heard(unsigned level);
+/* A side key must not wait for the service to save the volume. */
+unsigned sdk_audio_volume_step(int delta);
 /* A request to audiod: 0, a negative errno, or -ENOSYS without audiod. */
 struct audiod_msg;
 int sdk_audio_call(uint16_t type, const struct audiod_msg *m, size_t len, struct audiod_status *st);

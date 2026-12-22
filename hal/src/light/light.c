@@ -197,6 +197,19 @@ int hal_light_display(unsigned int pwm) {
 	int ret = hal_pmic_write(D1094XX_LIGHT_PWM1, (uint8_t)pwm);
 	if (ret == 0)
 		ret = hal_pmic_write_seq(boost_on, sizeof(boost_on) / sizeof(boost_on[0]));
+	if (!ret && fw89_board()->light_interlock == FW89_LIGHT_INTERLOCK_W2182_FLASH) {
+		/* On S75 check the wake separately from the requested policy level.
+		 * A failed check leaves on clear for powerd's full sequence retry. */
+		uint8_t control = 0, level = 0;
+		ret = hal_pmic_read(D1094XX_LIGHT_CONTROL, &control);
+		if (!ret)
+			ret = hal_pmic_read(D1094XX_LIGHT_PWM1, &level);
+		if (!ret && (!(control & D1094XX_LIGHT_CONTROL_LED2_EN) || level != pwm))
+			ret = -EIO;
+		if (ret)
+			hal_log(HAL_LOG_ERR, "light: wake error=%d control=%02x pwm=%02x wanted=%u",
+			        ret, control, level, pwm);
+	}
 	on = ret == 0;
 	return ret;
 }

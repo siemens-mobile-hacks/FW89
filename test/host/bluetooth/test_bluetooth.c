@@ -5,6 +5,7 @@
 #include <platform/board.h>
 #include <bluetooth/pan.h>
 #include <assert.h>
+#include <pthread.h>
 #include <bluetooth/service.h>
 #include <unistd.h>
 #include <platform/ssh.h>
@@ -18,14 +19,31 @@
 #include <obex/packet.h>
 
 static const char *model = "s66";
+bool dsp_sbc_analyze(const int16_t *pcm, const int16_t *history,
+                     int16_t *bands, unsigned *cookie) {
+	(void)history;
+	(void)cookie;
+	(void)pcm;
+	(void)bands;
+	return false;
+}
+
 static atomic_int mode, closed, incoming, key_replies, pin_rejections;
+static atomic_bool refuse_name;
+static atomic_bool rx_fault;
+static atomic_int denied, rounds;
+static atomic_bool disconnect_on_name;
+static atomic_int remote_reason;
+static atomic_bool incoming_during_probe;
 static uint8_t buf[4096];
 static atomic_int online;
 static bool ssh;
 static size_t at, end;
-static unsigned baud;
+static unsigned baud, requested_baud;
+static uint8_t controller_name[248];
 static atomic_int switches, pad_class, cancelled;
 static bool scanned;
+static _Atomic unsigned scan_enable;
 static atomic_int elapsed;
 
 int __real_clock_gettime(clockid_t clock, struct timespec *t);
@@ -43,14 +61,18 @@ enum {
 };
 
 int platform_bt_set_baud(uint32_t rate) {
-	assert(at == end && baud == 115200 && rate == 921600);
+	assert(at == end && baud == 115200 && rate == requested_baud);
 	baud = rate;
 	switches++;
 	return mode == 7 ? -EIO : 0;
 }
 
 bool platform_ssh_running(void) { return ssh; }
-void platform_ssh_stop(void) { ssh = false; }
+void platform_ssh_stop(void) {
+	struct bluetooth_status current;
+	bluetooth_status(&current);
+	ssh = false;
+}
 int platform_ssh_start(const char *ip, const char *password) {
 	assert(!strcmp(ip, "192.168.44.2") && strlen(password) == 19 && !strncmp(password, "Fw!7", 4));
 	ssh = true;
@@ -71,6 +93,10 @@ int bt_pan_next(uint8_t *out, size_t n) {
 	(void)out;
 	(void)n;
 	return 0;
+}
+void bt_pan_addresses(char peer[16], char gateway[16]) {
+	peer[0] = 0;
+	strcpy(gateway, "192.168.44.1");
 }
 int bt_pan_ipv4(char ip[16]) {
 	assert(online);
@@ -95,7 +121,7 @@ void platform_bt_wait(size_t count, unsigned ms) {
 }
 
 int platform_bt_open(void) {
-	baud = 115200;
+	baud = requested_baud = 115200;
 	at = end = 0;
 	scanned = false;
 	return 0;
@@ -149,6 +175,17 @@ int platform_bt_write(const uint8_t *data, size_t size) {
 		}
 		assert(size >= 13 && data[7] == 1);
 		if (data[9] == 2) {
+			if (data[13] == 1) {
+				/* Refusing the automatic SDP channel must leave the bond intact. */
+				assert(data[10] == 21 && data[15] == 65);
+				if (atomic_exchange(&incoming_during_probe, false)) {
+					incoming = 1;
+					return 0;
+				}
+				uint8_t reject[] = {12,0,1,0, 3,21,8,0, 0,0,65,0,2,0,0,0};
+				acl(reject, sizeof(reject), 0x20);
+				return 0;
+			}
 			assert(data[13] == 15);
 			if (mode == PAN_DISCOVERY) {
 				uint8_t open[] = {8,0,1,0, 2,9,4,0, 1,0,66,0};
@@ -189,6 +226,20 @@ int platform_bt_write(const uint8_t *data, size_t size) {
 	uint8_t done[] = {1, data[1], data[2], 0, 1, 2, 3, 4, 5, 6};
 	uint8_t status[] = {0, 1, data[1], data[2]};
 	switch (data[1] | (data[2] << 8)) {
+	case 0x0c13:
+		assert(size == 4 + sizeof(controller_name));
+		memcpy(controller_name, data + 4, sizeof(controller_name));
+		event(14, done, 4);
+		break;
+	case 0x0c14: {
+		uint8_t reply[252];
+		memcpy(reply, done, 4);
+		memcpy(reply + 4, controller_name, sizeof(controller_name));
+		if (baud == 3250000)
+			reply[250] ^= 1;
+		event(14, reply, sizeof(reply));
+		break;
+	}
 	case 0x0c1e:
 		assert(size == 8 && !memcmp(data + 4, (uint8_t[]){0,4,18,0}, 4));
 		event(14, done, 4);
@@ -200,7 +251,9 @@ int platform_bt_write(const uint8_t *data, size_t size) {
 		event(14, done, 4);
 		break;
 	case 0xff36:
-		assert(size == 8 && !memcmp(data + 4, (uint8_t[]){0, 16, 14, 0}, 4));
+		assert(size == 8 && !data[7]);
+		requested_baud = data[4] | data[5] << 8 | data[6] << 16;
+		assert(requested_baud == 921600 || requested_baud == 1625000 || requested_baud == 3250000);
 		assert(baud == 115200);
 		if (mode == 8)
 			event(15, status, sizeof(status));
@@ -211,6 +264,12 @@ int platform_bt_write(const uint8_t *data, size_t size) {
 	case 0x0405: {
 		uint8_t complete[] = {0,1,0,10,20,30,40,50,60,1,0};
 		if (mode == MISSED_PAGE) {
+			struct bluetooth_status status;
+			struct bluetooth_details details;
+			bluetooth_status(&status);
+			bluetooth_details(&details);
+			assert(status.link == BT_DISCONNECTED && !status.peer[0] && !status.count);
+			assert(!details.session && !details.name[0]);
 			complete[0] = 0x0b;
 			mode = 0;
 		}
@@ -223,17 +282,21 @@ int platform_bt_write(const uint8_t *data, size_t size) {
 	case 0x0411:
 		event(23, (uint8_t[]){10,20,30,40,50,60}, 6);
 		break;
-	case 0x040c:
-		key_replies++;
-		event(22, data + 4, 6);
-		break;
 	case 0x040e:
 		assert((mode == EARLY_KEY || mode == LOST_KEY) && size == 10 && data[4] == 10);
 		pin_rejections++;
 		event(3, (uint8_t[]){5,0,0,10,20,30,40,50,60,1,0}, 11);
 		break;
-	case 0x040b:
+	case 0x040c:
+	case 0x040b: {
+		struct fw89_bluetooth_status status;
+		fw89_bluetooth_status(&status);
+		assert(status.link != FW89_BT_PAIRING);
 		key_replies++;
+		if (data[1] == 0x0c) {
+			event(22, data + 4, 6);
+			break;
+		}
 		assert(data[3] == 22 && data[10] == 42);
 		if (mode == EARLY_KEY)
 			event(3, (uint8_t[]){0,1,0,10,20,30,40,50,60,1,0}, 11);
@@ -242,7 +305,11 @@ int platform_bt_write(const uint8_t *data, size_t size) {
 		else
 			event(6, (uint8_t[]){mode == 6 ? 5 : 0,1,0}, 3);
 		break;
-	case 0x040d:
+	}
+	case 0x040d: {
+		struct fw89_bluetooth_status status;
+		fw89_bluetooth_status(&status);
+		assert(status.link == FW89_BT_PAIRING);
 		event(24, (uint8_t[23]){10,20,30,40,50,60,42}, 23);
 		assert(data[10] == 4 && !memcmp(data + 11, "0123", 4));
 		if (mode == EARLY_KEY)
@@ -250,6 +317,7 @@ int platform_bt_write(const uint8_t *data, size_t size) {
 		else
 			event(6, (uint8_t[]){mode == 3 ? 5 : 0,1,0}, 3);
 		break;
+	}
 	case 0x0413:
 		assert(data[4] == 1 && !data[5] && data[6] == 1);
 		event(8, (uint8_t[]){0,1,0,1}, 4);
@@ -260,7 +328,7 @@ int platform_bt_write(const uint8_t *data, size_t size) {
 		event(5, (uint8_t[]){0,1,0,0x13}, 4);
 		break;
 	case 0x1009:
-		assert(baud == ((mode == 7 || mode == 8) ? 115200u : 921600u));
+		assert(baud == ((mode == 7 || mode == 8) ? 115200u : requested_baud));
 		event(14, done, sizeof(done));
 		break;
 	case 0x1001: {
@@ -268,6 +336,16 @@ int platform_bt_write(const uint8_t *data, size_t size) {
 		event(14, version, sizeof(version));
 		break;
 	}
+	case 0x0c1a:
+		assert(size == 5);
+		scan_enable = data[4];
+		event(14, done, 4);
+		break;
+	case 0x040a:
+		assert(size == 11 && data[10] == 0x0f);
+		denied++;
+		event(15, status, sizeof(status));
+		break;
 	case 0x0401: {
 		assert(data[7] == (scanned ? 16 : 8) && !data[8]);
 		scanned = true;
@@ -275,11 +353,23 @@ int platform_bt_write(const uint8_t *data, size_t size) {
 		if (mode == 1)
 			break;
 		uint8_t result[15] = {1, 10, 20, 30, 40, 50, 60, 1};
+		if (rounds) {
+			int round = rounds++;
+			if (round >= 3)
+				break;
+			refuse_name = round == 1;
+			result[1] = round == 1 ? 10 : 12;
+		}
 		if (mode == MANY_DEVICES) {
 			for (int i = 11; i < 44; i++) {
 				result[1] = i;
 				event(2, result, sizeof(result));
 			}
+			uint8_t extended[255] = {1, 11, 20, 30, 40, 50, 60, 1, [15] = 255, 9};
+			event(0x2f, extended, sizeof(extended)); /* Oversized field */
+			extended[1] = 12;
+			memcpy(extended + 15, (uint8_t[]){2, 1, 0, 4, 9, 'P', 'C', '2'}, 8);
+			event(0x2f, extended, sizeof(extended));
 		}
 		event(2, result, 5);
 		event(2, result, sizeof(result));
@@ -293,7 +383,12 @@ int platform_bt_write(const uint8_t *data, size_t size) {
 		break;
 	case 0x0419: {
 		assert(size == 14);
-		if (data[4] == 11) {
+		if (disconnect_on_name) {
+			event(15, status, sizeof(status));
+			event(5, (uint8_t[]){0,1,0,0x13}, 4);
+			break;
+		}
+		if (data[4] == 11 || refuse_name) {
 			status[0] = 0x0c;
 			event(15, status, sizeof(status));
 			break;
@@ -312,11 +407,20 @@ int platform_bt_write(const uint8_t *data, size_t size) {
 	return 0;
 }
 
+int platform_bt_write_polled(const uint8_t *data, size_t size) {
+	return platform_bt_write(data, size);
+}
+
 int platform_bt_read(uint8_t *out, size_t size) {
 	assert(size);
+	if (atomic_exchange(&rx_fault, false))
+		return -EIO;
 	if (at == end) {
 		at = end = 0;
-		if (atomic_exchange(&incoming, 0)) {
+		int reason = atomic_exchange(&remote_reason, 0);
+		if (reason) {
+			event(5, (uint8_t[]){0,1,0,reason}, 4);
+		} else if (atomic_exchange(&incoming, 0)) {
 			event(4, (uint8_t[]){10,20,30,40,50,60,0,0,0,1}, 10);
 		} else if (online && mode == 5) {
 			mode = 0;
@@ -354,8 +458,7 @@ static struct fw89_bluetooth_status wait_link(enum fw89_bt_link link) {
 }
 
 static void test_headphone_codecs(void) {
-	/* Try SBC immediately when it is first. On rejection, continue
-	 * discovery and use the 48 kHz AAC endpoint. */
+	/* Inspect every compatible endpoint before choosing a codec. */
 	struct avdtp_client client = {0};
 	uint8_t out[20];
 	const uint8_t caps[] = {0x22,2, 1,0,7,6,0,0,0xff,0xff,2,53};
@@ -363,13 +466,22 @@ static void test_headphone_codecs(void) {
 	assert(avdtp_discover(&client, out) == 2);
 	assert(avdtp_response(&client, (uint8_t[]){0x12,1,12,8,16,8}, 6, out) == 3);
 	assert(out[2] == 12);
-	assert(avdtp_response(&client, caps, sizeof(caps), out) == 14);
-	assert(out[2] == 12 && out[3] == 4 && out[10] == 0x21);
-	assert(avdtp_response(&client, (uint8_t[]){0x33,3,7,0x29}, 4, out) == 3);
+	assert(avdtp_response(&client, caps, sizeof(caps), out) == 3);
 	assert(out[2] == 16);
-	assert(avdtp_response(&client, aac, sizeof(aac), out) == 16);
+	aac[0] = 0x32;
+	assert(avdtp_response(&client, aac, sizeof(aac), out) == 14);
+	assert(client.supported == 3 && out[2] == 12 && out[3] == 4 && out[10] == 0x21);
+	assert(avdtp_response(&client, (uint8_t[]){0x43,3,7,0x29}, 4, out) == 16);
 	assert(out[2] == 16 && out[3] == 8 && !out[11] && out[12] == 0x84);
 	assert(avdtp_response(&client, (uint8_t[]){0x53,3,7,0x29}, 4, out) == -ENOTSUP);
+	avdtp_reset();
+
+	client = (struct avdtp_client){.preferred = 2};
+	assert(avdtp_discover(&client, out) == 2);
+	assert(avdtp_response(&client, (uint8_t[]){0x12,1,12,8,16,8}, 6, out) == 3);
+	assert(avdtp_response(&client, caps, sizeof(caps), out) == 3);
+	assert(avdtp_response(&client, aac, sizeof(aac), out) == 16);
+	assert(client.supported == 3 && out[2] == 16 && out[3] == 8);
 	avdtp_reset();
 
 	client = (struct avdtp_client){0};
@@ -378,10 +490,144 @@ static void test_headphone_codecs(void) {
 	aac[0] = 0x22;
 	assert(avdtp_response(&client, aac, sizeof(aac), out) == 16);
 	assert(out[2] == 16 && out[3] == 8);
+	assert(avdtp_response(&client, (uint8_t[]){0x32,3}, 2, out) == 3);
+	assert(!avdtp_response(&client, (uint8_t[]){0x42,6}, 2, out));
+	assert(avdtp_start(&client, out) == 3);
+	assert(!avdtp_response(&client, (uint8_t[]){0x52,7}, 2, out));
+	assert(bt_audio_rate() && !bt_sbc_rate());
+	assert(bt_audio_write_bands((int16_t[256]){0}, 256) == -ENOTCONN);
+	avdtp_reset();
+}
+
+static void *mismatched_volume(void *unused) {
+	(void)unused;
+	uint8_t cmd[18], out[11];
+	for (unsigned i = 0; i < 200; i++) {
+		if (!avrcp_poll_volume(cmd)) {
+			nanosleep(&(struct timespec){.tv_nsec = 1000000}, NULL);
+			continue;
+		}
+		assert(cmd[9] == 0x50 && cmd[13] == 76);
+		cmd[0] |= 2;
+		cmd[3] = 9;
+		cmd[0] ^= 16;
+		assert(!avrcp_command(cmd, 14, out));
+		cmd[0] ^= 16;
+		cmd[13]++;
+		assert(!avrcp_command(cmd, 14, out));
+		return NULL;
+	}
+	assert(0);
+	return NULL;
+}
+
+static unsigned remote_level;
+
+static int set_remote_level(unsigned level) {
+	remote_level = level;
+	return 0;
+}
+
+static void test_notification(void) {
+	uint8_t cmd[18], out[11];
+	uint8_t report[] = {0,0x11,0x0e,15,0x48,0,0,0x19,0x58,0x31,0,0,2,13,53};
+	bt_volume_handler(set_remote_level);
+	assert(avrcp_poll_volume(cmd) == 18 && cmd[9] == 0x31 && cmd[13] == 13);
+	report[0] = cmd[0] | 2;
+	assert(!avrcp_command(report, sizeof(report), out));
+	assert(!remote_level && !avrcp_poll_volume(cmd));
+	report[3] = 13;
+	report[0] ^= 16;
+	assert(!avrcp_command(report, sizeof(report), out));
+	assert(!remote_level);
+	report[0] ^= 16;
+	assert(!avrcp_command(report, sizeof(report), out));
+	assert(remote_level == 8 && avrcp_poll_volume(cmd) == 18);
+	assert(bt_audio_gain(12, 1234) == 32768 && !avrcp_poll_volume(cmd));
+	assert(bt_audio_gain(8, 1234) == 32768 && !avrcp_poll_volume(cmd));
+	report[14] = 127;
+	assert(!avrcp_command(report, sizeof(report), out));
+	assert(remote_level == 8);
+	report[0] = cmd[0] | 2;
+	report[3] = 10;
+	assert(!avrcp_command(report, sizeof(report), out));
+	assert(!avrcp_poll_volume(cmd));
+	assert(bt_audio_gain(9, 1234) == 1234);
+	assert(avrcp_poll_volume(cmd) == 14 && cmd[9] == 0x50 && cmd[13] == 57);
+	cmd[0] |= 2;
+	cmd[3] = 9;
+	assert(!avrcp_command(cmd, 14, out));
+	assert(bt_audio_gain(9, 1234) == 32768);
+	bt_volume_handler(NULL);
+	avrcp_closed();
+}
+
+static void test_passthrough(void) {
+	const uint8_t caps[] = {0x22,2, 1,0,7,6,0,0,0xff,0xff,2,53};
+	const uint8_t aac[] = {0x32,2, 1,0,7,8,0,2,0x40,1,0x84,0x85,0,0};
+	static const unsigned cases[][4] = {
+		/* source Hz, bits/s, preference, expected SetConfiguration size */
+		{48000,128000,0,16}, {44100,256000,0,16}, {44100,400000,0,14},
+		{0,0,0,14}, {44100,128000,1,14}, {0,0,2,16},
+	};
+	uint8_t out[672];
+	for (unsigned i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+		const unsigned *p = cases[i];
+		struct avdtp_client client = {.preferred = p[2]};
+		bt_aac_source(p[0], p[1]);
+		assert(avdtp_discover(&client, out) == 2);
+		assert(avdtp_response(&client, (uint8_t[]){0x12,1,12,8,16,8}, 6, out) == 3);
+		assert(avdtp_response(&client, caps, sizeof(caps), out) == 3);
+		assert(avdtp_response(&client, aac, sizeof(aac), out) == (int)p[3]);
+		if (p[3] == 16) {
+			assert(out[10] == 0x40 && out[11] == (p[0] == 48000 ? 0 : 1));
+			assert(out[13] == 0x85);
+		}
+		avdtp_reset();
+	}
+	const uint8_t cfg[] = {0,3,8,8, 1,0,7,8,0,2,0x40,1,4,0x85,0,0};
+	assert(avdtp_command(cfg, sizeof(cfg), out, false) == 2);
+	assert(avdtp_command((uint8_t[]){0,6,8}, 3, out, false) == 2);
+	assert(avdtp_command((uint8_t[]){0,7,8}, 3, out, true) == 2);
+	test_notification();
+	assert(bt_aac_limit() == 327680);
+	assert(bt_audio_write_aac((uint8_t[1024]){0}, 1024, 12) == -ENOTSUP);
+	assert(!avdtp_packet(out, sizeof(out)));
+	pthread_t remote;
+	assert(!pthread_create(&remote, NULL, mismatched_volume, NULL));
+	assert(bt_audio_write_aac((uint8_t[]){1}, 1, 12) == -ENOTSUP);
+	assert(!pthread_join(remote, NULL));
+	assert(!bt_aac_limit() && !avdtp_packet(out, sizeof(out)));
+	avrcp_closed();
+	/* With no controller channel the first raw frame must never escape. */
+	assert(bt_audio_write_aac((uint8_t[]){1}, 1, 12) == -ETIMEDOUT);
+	assert(!bt_aac_limit() && !avdtp_packet(out, sizeof(out)));
 	avdtp_reset();
 }
 
 static void test_sbc_packets(void) {
+	/* Phone-initiated presets, including both ends of a narrower sink range. */
+	static const unsigned cases[][4] = {
+		{1, 2, 53, 47}, {3, 2, 53, 35}, {4, 2, 53, 53}, {3, 40, 53, 40}, {4, 2, 45, 45}};
+	for (unsigned i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+		const unsigned *p = cases[i];
+		struct avdtp_client client = {.preferred = p[0]};
+		uint8_t caps[] = {0x22,2,1,0,7,6,0,0,0xff,0xff,p[1],p[2]};
+		uint8_t packet[672];
+		const int16_t samples[768] = {0};
+		assert(avdtp_discover(&client, packet) == 2);
+		assert(avdtp_response(&client, (uint8_t[]){0x12,1,12,8}, 4, packet) == 3);
+		assert(avdtp_response(&client, caps, sizeof(caps), packet) == 14);
+		assert(avdtp_response(&client, (uint8_t[]){0x32,3}, 2, packet) == 3);
+		assert(!avdtp_response(&client, (uint8_t[]){0x42,6}, 2, packet));
+		assert(avdtp_start(&client, packet) == 3);
+		assert(!avdtp_response(&client, (uint8_t[]){0x52,7}, 2, packet));
+		assert(!bt_audio_write(samples, 768));
+		int n = avdtp_packet(packet, sizeof(packet));
+		assert(n > 15 && n + 4 <= 339 && packet[15] == p[3]);
+		assert(packet[12] == (p[3] == 53 ? 2 : 3));
+		avdtp_reset();
+	}
 	/* Stereo, 16 blocks, 8 subbands, bitpool 53 gives 118 bytes per frame. */
 	const uint8_t config[] = {0,3,4,8,1,0,7,6,0,0,0x22,0x15,53,53};
 	const int16_t pcm[1024] = {0};
@@ -397,6 +643,16 @@ static void test_sbc_packets(void) {
 	assert(out[12] == 1 && out[3] == 1 && out[6] == 1 && out[7] == 0);
 	assert(avdtp_packet(out, sizeof(out)) == 13 + 118);
 	assert(out[12] == 1 && out[3] == 2 && out[6] == 1 && out[7] == 128);
+	uint8_t silence[118];
+	memcpy(silence, out + 13, sizeof(silence));
+	assert(bt_sbc_rate() == bt_audio_rate());
+	assert(bt_audio_write_bands(pcm, 255) == -EINVAL);
+	assert(!bt_audio_write_bands(pcm, 512));
+	assert(avdtp_packet(out, sizeof(out)) == 13 + 2 * 118);
+	assert(!memcmp(silence, out + 13, 118) && !memcmp(silence, out + 131, 118));
+	assert(!bt_audio_write(pcm, 256));
+	assert(avdtp_packet(out, sizeof(out)) == 13 + 118);
+	assert(!memcmp(silence, out + 13, 118));
 	assert(!avdtp_packet(out, sizeof(out)));
 	avdtp_reset();
 
@@ -419,14 +675,13 @@ static void test_sbc_packets(void) {
 	avdtp_reset();
 }
 
-static unsigned offer(bool saved) {
+static unsigned wait_offer(bool saved) {
 	char address[18];
 	bool paired, enabled;
-	incoming = 1;
-	wait_link(FW89_BT_PAIRING);
 	for (int i = 0; i < 300; i++) {
 		unsigned id = bluetooth_offer(address, &paired, &enabled);
 		if (id) {
+			wait_link(bluetooth_needs_pin(id) ? FW89_BT_PAIRING : FW89_BT_CONNECTING);
 			assert(enabled && paired == saved && !strcmp(address, "3C:32:28:1E:14:0A"));
 			return id;
 		}
@@ -434,6 +689,19 @@ static unsigned offer(bool saved) {
 	}
 	assert(0);
 	return 0;
+}
+
+static void expect_denied(void) {
+	int before = denied;
+	incoming = 1;
+	for (int i = 0; i < 100 && denied == before; i++)
+		nanosleep(&(struct timespec){.tv_nsec = 10000000}, NULL);
+	assert(denied == before + 1);
+}
+
+static unsigned offer(bool saved) {
+	incoming = 1;
+	return wait_offer(saved);
 }
 
 /* Exercise our RFCOMM initiator against an independent, small-MTU receiver. */
@@ -512,7 +780,48 @@ static void push_test(bool decline) {
 	rfcomm_close(r);
 }
 
+static unsigned presses, last_key;
+
+static int on_press(enum bt_media_key key) {
+	presses++;
+	last_key = key;
+	return 0;
+}
+
+static int queue_full(enum bt_media_key key) {
+	(void)key;
+	return -EAGAIN;
+}
+
+static void remote_test(void) {
+	uint8_t p[] = {0xb0,0x11,0x0e,0,0x48,0x7c,0,0}, out[11];
+	const uint8_t keys[] = {0x41,0x42,0x44,0x45,0x46,0x4b,0x4c};
+	bt_media_handler(on_press);
+	for (unsigned i = 0; i < sizeof(keys); i++) {
+		p[6] = keys[i];
+		assert(avrcp_command(p, sizeof(p), out) == 8);
+		assert(out[0] == 0xb2 && out[3] == 9 && out[6] == p[6]);
+		assert(presses == i + 1 && last_key == p[6]);
+		p[6] |= 128;
+		assert(avrcp_command(p, sizeof(p), out) == 8);
+		assert(out[3] == 9 && out[6] == p[6] && presses == i + 1);
+	}
+	p[6] = 0x48;
+	assert(avrcp_command(p, sizeof(p), out) == 8 && out[3] == 8);
+	p[6] = BT_PLAY;
+	for (unsigned n = 0; n < sizeof(p); n++)
+		avrcp_command(p, n, out);
+	p[0] |= 2;
+	assert(!avrcp_command(p, sizeof(p), out));
+	assert(presses == sizeof(keys));
+	p[0] = 0;
+	bt_media_handler(queue_full);
+	assert(avrcp_command(p, sizeof(p), out) == 8 && out[3] == 10);
+	bt_media_handler(NULL);
+}
+
 int main(void) {
+	remote_test();
 	push_test(false);
 	push_test(true);
 	uint8_t query[36], token[16] = {4};
@@ -526,6 +835,7 @@ int main(void) {
 		assert(bt_sdp_profiles(attributes, i) == -EPROTO);
 	assert(!bt_sdp_profiles((uint8_t[]){0x36,0,0}, 3));
 	test_headphone_codecs();
+	test_passthrough();
 	test_sbc_packets();
 	setbuf(stdout, NULL);
 	unlink("test-pan.bin.keys");
@@ -547,11 +857,11 @@ int main(void) {
 		mode = i;
 		assert(!fw89_bluetooth_enable(true));
 		wait_for(FW89_BT_READY);
-		assert(switches == 1);
+		assert(switches == 2);
 		assert(!fw89_bluetooth_enable(false));
 		wait_for(FW89_BT_OFF);
 	}
-	assert(closed == 4);
+	assert(closed == 6);
 	closed = 0;
 	mode = 2;
 	assert(!fw89_bluetooth_enable(true));
@@ -599,6 +909,17 @@ int main(void) {
 	bluetooth_restore();
 	assert(!strcmp(wait_link(FW89_BT_CONNECTED).peer, peer));
 	assert(!access("test-pan.bin", F_OK) && access("test-pan.bin.tmp", F_OK));
+	/* A supervision timeout still recovers after the usual short delay. */
+	remote_reason = 0x08;
+	wait_link(FW89_BT_DISCONNECTED);
+	elapsed += 4;
+	wait_link(FW89_BT_CONNECTED);
+	/* A remote hangup suppresses background paging for this power cycle. */
+	remote_reason = 0x13;
+	wait_link(FW89_BT_DISCONNECTED);
+	elapsed += 600;
+	nanosleep(&(struct timespec){.tv_nsec = 200000000}, NULL);
+	assert(wait_for(FW89_BT_READY).link == FW89_BT_DISCONNECTED);
 	bluetooth_shutdown();
 	mode = MISSED_PAGE;
 	bluetooth_restore();
@@ -606,8 +927,15 @@ int main(void) {
 	for (int i = 0; i < 100 && mode == MISSED_PAGE; i++)
 		nanosleep(&(struct timespec){.tv_nsec = 10000000}, NULL);
 	assert(mode == 0);
-	wait_link(FW89_BT_DISCONNECTED);
-	elapsed += 21;
+	assert(!wait_link(FW89_BT_DISCONNECTED).count);
+	/* The public status stays idle even before the worker records a miss.
+	 * Advance through the backoff without assuming teardown already ran. */
+	for (unsigned tick = 0; tick < 45; tick++) {
+		if (wait_for(FW89_BT_READY).link == FW89_BT_CONNECTED)
+			break;
+		elapsed++;
+		nanosleep(&(struct timespec){.tv_nsec = 10000000}, NULL);
+	}
 	wait_link(FW89_BT_CONNECTED);
 	unsigned last, used, reported;
 	char name[64];
@@ -653,6 +981,9 @@ int main(void) {
 	assert(!fw89_bluetooth_bond(peer, true));
 	assert(fw89_bluetooth_bond(peer, false) == 0);
 	assert(fw89_bluetooth_preferences(peer, -1, NULL, NULL, NULL, NULL, 0) == -ENOENT);
+	assert(fw89_bluetooth_connect(peer, "") == -ENOENT);
+	assert(!fw89_bluetooth_discover());
+	assert(wait_for(FW89_BT_READY).count == 1);
 	assert(fw89_bluetooth_connect(peer, "") == -EINVAL);
 	FILE *file = fopen("test-pan.bin.keys", "wb");
 	assert(file);
@@ -674,44 +1005,84 @@ int main(void) {
 	assert(!fw89_bluetooth_disconnect());
 	wait_link(FW89_BT_DISCONNECTED);
 	assert(fw89_bluetooth_bonds(saved, sizeof(saved)) == 64);
+	char local[64];
+	assert(fw89_bluetooth_local(local, "Телефон", 0) == 0 && !strcmp(local, "Телефон"));
+	assert(fw89_bluetooth_local(NULL, "  ", 1) == -EINVAL);
 	assert(!unlink("test-pan.bin.keys"));
 	mode = 1;
 	assert(!fw89_bluetooth_discover());
 	assert(fw89_bluetooth_discover() == -EBUSY);
-	assert(wait_for(FW89_BT_SCANNING).count == 1);
+	assert(wait_for(FW89_BT_SCANNING).count == 0);
 	nanosleep(&(struct timespec){.tv_nsec = 100000000}, NULL);
 	assert(!fw89_bluetooth_enable(false));
 	assert(!wait_for(FW89_BT_OFF).address[0]);
-	assert(closed == 7);
+	assert(closed == 8);
 	bluetooth_restore();
 	assert(wait_for(FW89_BT_OFF).state == FW89_BT_OFF);
 	mode = 0;
 	assert(!fw89_bluetooth_enable(true));
 	wait_for(FW89_BT_READY);
+	assert(!fw89_bluetooth_local(local, NULL, -1) && !strcmp(local, "Телефон"));
+	assert(scan_enable == 2);
+	assert(fw89_bluetooth_local(local, "", 1) == 1 && !strncmp(local, "FW89 ", 5));
+	for (int i = 0; i < 100 && scan_enable != 3; i++)
+		nanosleep(&(struct timespec){.tv_nsec = 10000000}, NULL);
+	assert(scan_enable == 3);
 	bluetooth_shutdown();
 	assert(!rename("test-pan.bin.enabled", "test-pan.bin.enabled.tmp"));
 	bluetooth_restore();
 	assert(!wait_for(FW89_BT_READY).count);
 	assert(!fw89_bluetooth_bonds(saved, sizeof(saved)));
 	key_replies = 0;
+	elapsed += 301;
 	unsigned first_id = offer(false);
 	assert(bluetooth_answer(first_id, BT_JOIN, "0123") == -EINVAL);
-	assert(bluetooth_answer(first_id, BT_BROWSE, "") == -EINVAL);
+	assert(!bluetooth_needs_pin(first_id));
 	assert(!bluetooth_answer(first_id, 0, NULL));
 	wait_link(FW89_BT_DISCONNECTED);
+	expect_denied();
+	elapsed += 299;
+	expect_denied();
+	elapsed += 2;
 	unsigned id = offer(false);
 	assert(bluetooth_answer(first_id, BT_WRITE, "0123") == -ENOENT);
 	assert(!key_replies);
 	assert(!bluetooth_answer(id, BT_PAIR_ONLY, "0123"));
 	wait_link(FW89_BT_DISCONNECTED);
 	assert(fw89_bluetooth_bond(peer, false) == 1 && key_replies == 1);
+	bluetooth_shutdown();
+	bluetooth_restore();
+	assert(!wait_for(FW89_BT_READY).count);
+	assert(fw89_bluetooth_preferences(peer, -1, NULL, NULL, NULL, name, sizeof(name)) >= 0);
+	assert(!strcmp(name, "test"));
+	/* A new bond without a mode still needs a service choice. */
+	assert(fw89_bluetooth_mode(peer, -1) == FW89_BT_PAIR_ONLY);
+	assert(fw89_bluetooth_mode(peer, BT_PAIR_ONLY) == -EINVAL);
+	id = offer(true);
+	elapsed += 46;
+	wait_link(FW89_BT_DISCONNECTED);
+	assert(bluetooth_answer(id, BT_WRITE, "") == -ENOENT);
 	mode = REMOTE_ENCRYPT;
 	id = offer(true);
 	assert(!bluetooth_answer(id, BT_BROWSE, ""));
 	wait_link(FW89_BT_CONNECTED);
 	assert(fw89_bluetooth_profile() == BT_BROWSE && key_replies == 2);
-	assert(!fw89_bluetooth_disconnect());
+	struct fw89_bluetooth_details d;
+	fw89_bluetooth_details(&d);
+	assert(d.session && d.mode == BT_BROWSE);
+	assert(fw89_bluetooth_start(peer, FW89_BT_PUSH, "/abc", 0) == -EBUSY);
+	assert(fw89_bluetooth_start(peer, FW89_BT_PUSH, "/abc", d.session + 1) == -EBUSY);
+	assert(fw89_bluetooth_start(peer, FW89_BT_PUSH, "relative", d.session) == -EINVAL);
+	assert(fw89_bluetooth_profile() == BT_BROWSE);
+	assert(!fw89_bluetooth_start(peer, FW89_BT_GAMEPAD, NULL, d.session));
+	wait_link(FW89_BT_LISTENING);
+	fw89_bluetooth_details(&d);
+	assert(d.seconds > 0 && d.seconds <= 300 && d.mode == BT_GAMEPAD);
+	int transfer = fw89_bluetooth_start(peer, FW89_BT_PUSH, "/abc", d.session);
+	assert(transfer > 0);
+	assert(fw89_bluetooth_transfer(transfer, true) >= 0);
 	wait_link(FW89_BT_DISCONNECTED);
+	assert(fw89_bluetooth_transfer(transfer, false) == -ECANCELED);
 	/* Legacy bonding can ask for a key before assigning a handle. */
 	mode = EARLY_KEY;
 	assert(!fw89_bluetooth_bond(peer, true));
@@ -721,20 +1092,36 @@ int main(void) {
 	wait_link(FW89_BT_DISCONNECTED);
 	assert(pin_rejections == 1 && !fw89_bluetooth_bond(peer, false));
 	assert(key_replies == 3);
+	expect_denied();
+	elapsed += 301;
+	/* A failed name request must leave pairing intact. Retry on a saved link. */
+	refuse_name = true;
 	id = offer(false);
 	assert(!bluetooth_answer(id, BT_PAIR_ONLY, "0123"));
 	wait_link(FW89_BT_DISCONNECTED);
 	assert(fw89_bluetooth_bond(peer, false) == 1 && key_replies == 4);
+	assert(fw89_bluetooth_preferences(peer, -1, NULL, NULL, NULL, name, sizeof(name)) >= 0);
+	assert(!name[0]);
+	refuse_name = false;
 	id = offer(true);
 	assert(key_replies == 4);
 	assert(!bluetooth_answer(id, BT_BROWSE, ""));
 	wait_link(FW89_BT_CONNECTED);
 	assert(key_replies == 5);
+	assert(fw89_bluetooth_mode(peer, -1) == BT_BROWSE);
+	for (int i = 0; i < 100; i++) {
+		fw89_bluetooth_details(&d);
+		if (d.name[0])
+			break;
+		nanosleep(&(struct timespec){.tv_nsec = 10000000}, NULL);
+	}
+	assert(!strcmp(d.name, "test"));
 	assert(!fw89_bluetooth_disconnect());
 	wait_link(FW89_BT_DISCONNECTED);
 	mode = LOST_KEY;
-	id = offer(true);
-	assert(!bluetooth_answer(id, BT_BROWSE, ""));
+	expect_denied();
+	elapsed += 301;
+	incoming = 1;
 	assert(wait_link(FW89_BT_LINK_ERROR).link_error == -EACCES);
 	assert(pin_rejections == 2 && key_replies == 5);
 	mode = MANY_DEVICES;
@@ -743,14 +1130,23 @@ int main(void) {
 	struct fw89_bt_device list[FW89_BT_DEVICES];
 	assert(fw89_bluetooth_devices(list, FW89_BT_DEVICES) == 32);
 	assert(!strcmp(list[0].address, "3C:32:28:1E:14:0B"));
-	assert(!list[0].name[0] && !strcmp(list[1].name, "test"));
+	assert(!list[0].name[0] && !strcmp(list[1].name, "PC2") && !strcmp(list[2].name, "test"));
 	mode = 0;
+	rounds = 1;
+	assert(!fw89_bluetooth_search());
+	for (int i = 0; i < 100 && rounds < 4; i++)
+		nanosleep(&(struct timespec){.tv_nsec = 10000000}, NULL);
+	assert(rounds == 4 && fw89_bluetooth_devices(list, FW89_BT_DEVICES) == 2);
+	assert(!strcmp(list[0].address, peer) && !strcmp(list[0].name, "test"));
+	assert(!strcmp(list[1].address, "3C:32:28:1E:14:0C") && !strcmp(list[1].name, "test"));
+	assert(!fw89_bluetooth_stop_search());
+	wait_for(FW89_BT_READY);
+	rounds = 0;
 	assert(!fw89_bluetooth_discover());
 	wait_for(FW89_BT_READY);
-	assert(fw89_bluetooth_devices(list, FW89_BT_DEVICES) == 32);
+	assert(fw89_bluetooth_devices(list, FW89_BT_DEVICES) == 1);
 	assert(!strcmp(list[0].address, peer));
-	assert(!strcmp(list[1].address, "3C:32:28:1E:14:0B"));
-	assert(!fw89_bluetooth_share(list[31].address, "0123", BT_GAMEPAD));
+	assert(!fw89_bluetooth_share(peer, "0123", BT_GAMEPAD));
 	for (int i = 0; i < 100 && !pad_class; i++)
 		nanosleep(&(struct timespec){.tv_nsec = 10000000}, NULL);
 	assert(pad_class);
@@ -769,19 +1165,112 @@ int main(void) {
 	wait_for(FW89_BT_SCANNING);
 	assert(!fw89_bluetooth_stop_search());
 	wait_for(FW89_BT_READY);
-	assert(cancelled == 1 && fw89_bluetooth_devices(list, FW89_BT_DEVICES) == 32);
+	assert(cancelled == 1 && fw89_bluetooth_devices(list, FW89_BT_DEVICES) == 0);
+	assert(!fw89_bluetooth_discover());
+	wait_for(FW89_BT_SCANNING);
+	assert(!fw89_bluetooth_start(peer, FW89_BT_GAMEPAD, NULL, 0));
+	wait_link(FW89_BT_LISTENING);
+	assert(cancelled == 2);
+	assert(!fw89_bluetooth_disconnect());
+	wait_link(FW89_BT_DISCONNECTED);
+	/* Outgoing reconnect preferences don't block the host's selected mode. */
+	assert(fw89_bluetooth_mode(peer, BT_WRITE) == BT_WRITE);
+	wait_link(FW89_BT_DISCONNECTED);
+	assert(!fw89_bluetooth_preferences(peer, 0, NULL, NULL, NULL, NULL, 0));
+	bluetooth_shutdown();
+	bluetooth_restore();
+	wait_for(FW89_BT_READY);
+	assert(fw89_bluetooth_mode(peer, -1) == BT_WRITE);
+	elapsed += 301;
+	incoming = 1;
+	wait_link(FW89_BT_CONNECTED);
+	assert(fw89_bluetooth_profile() == BT_WRITE);
+	assert(!fw89_bluetooth_disconnect());
+	wait_link(FW89_BT_DISCONNECTED);
+	assert(fw89_bluetooth_mode(peer, BT_GAMEPAD) == BT_GAMEPAD);
+	expect_denied();
+	elapsed += 301;
 	assert(!fw89_bluetooth_discover());
 	wait_for(FW89_BT_SCANNING);
 	nanosleep(&(struct timespec){.tv_nsec = 100000000}, NULL);
-	id = offer(true);
-	assert(cancelled == 2);
-	elapsed += 46;
+	incoming = 1;
+	wait_link(FW89_BT_CONFIGURING);
+	fw89_bluetooth_details(&d);
+	assert(d.mode == BT_GAMEPAD);
+	assert(cancelled == 3);
+	assert(!fw89_bluetooth_disconnect());
 	wait_link(FW89_BT_DISCONNECTED);
-	assert(bluetooth_answer(id, BT_WRITE, "") == -ENOENT);
+	/* A PC can close the pairing link before answering the name request. */
+	mode = 0;
+	assert(!fw89_bluetooth_bond(peer, true));
+	refuse_name = true;
+	assert(!fw89_bluetooth_discover());
+	assert(wait_for(FW89_BT_READY).count == 1);
+	refuse_name = false;
+	disconnect_on_name = true;
+	assert(!fw89_bluetooth_start(peer, FW89_BT_PAIR_ONLY, NULL, 0));
+	id = wait_offer(false);
+	assert(bluetooth_needs_pin(id));
+	assert(!bluetooth_answer(id, BT_PAIR_ONLY, "0123"));
+	wait_link(FW89_BT_DISCONNECTED);
+	assert(fw89_bluetooth_bond(peer, false) == 1);
+	disconnect_on_name = false;
+	assert(!fw89_bluetooth_discover());
+	assert(wait_for(FW89_BT_READY).count == 1);
+	bluetooth_shutdown();
+	bluetooth_restore();
+	assert(!wait_for(FW89_BT_READY).count);
+	assert(fw89_bluetooth_preferences(peer, -1, NULL, NULL, NULL, name, sizeof(name)) >= 0);
+	assert(!strcmp(name, "test"));
+	/* A new incoming page takes priority over an unanswered SDP query. */
+	assert(fw89_bluetooth_mode(peer, BT_BROWSE) == BT_BROWSE);
+	incoming_during_probe = true;
+	assert(!fw89_bluetooth_start(peer, FW89_BT_PAIR_ONLY, NULL, 0));
+	id = wait_offer(true);
+	assert(bluetooth_needs_pin(id));
+	assert(!bluetooth_answer(id, BT_PAIR_ONLY, "0123"));
+	wait_link(FW89_BT_CONNECTED);
+	assert(!incoming_during_probe && fw89_bluetooth_profile() == BT_BROWSE);
+	assert(fw89_bluetooth_speed(1625000) == -EBUSY);
+	assert(!fw89_bluetooth_disconnect());
+	wait_link(FW89_BT_DISCONNECTED);
+	assert(fw89_bluetooth_speed(0) == 1625000);
+	assert(fw89_bluetooth_speed(4000000) == -ERANGE);
+	assert(!fw89_bluetooth_speed(3250000));
+	wait_for(FW89_BT_READY);
+	assert(fw89_bluetooth_speed(0) == 1625000);
+	assert(!fw89_bluetooth_speed(921600));
+	wait_for(FW89_BT_READY);
+	assert(fw89_bluetooth_speed(0) == 921600);
+	assert(!fw89_bluetooth_speed(1625000));
+	wait_for(FW89_BT_READY);
+	assert(fw89_bluetooth_speed(0) == 1625000);
+	for (int rate = 921600; rate >= 115200; rate /= 8) {
+		rx_fault = true;
+		for (int i = 0; i < 300 && fw89_bluetooth_speed(0) != rate; i++)
+			nanosleep(&(struct timespec){.tv_nsec = 5000000L}, NULL);
+		assert(fw89_bluetooth_speed(0) == rate);
+	}
+	assert(fw89_bluetooth_bond(peer, false) == 1);
+	rx_fault = true;
+	assert(wait_for(FW89_BT_ERROR).error == -EIO);
+	assert(!fw89_bluetooth_enable(false));
+	wait_for(FW89_BT_OFF);
+	assert(!fw89_bluetooth_enable(true));
+	wait_for(FW89_BT_READY);
+	assert(!fw89_bluetooth_speed(115200));
+	wait_for(FW89_BT_READY);
+	assert(fw89_bluetooth_speed(0) == 115200);
+	bluetooth_shutdown();
+	assert(!fw89_bluetooth_speed(0));
+	bluetooth_restore();
+	wait_for(FW89_BT_READY);
+	assert(fw89_bluetooth_speed(0) == 1625000);
 	assert(!fw89_bluetooth_enable(false));
 	wait_for(FW89_BT_OFF);
 	unlink("test-pan.bin.enabled");
 	unlink("test-pan.bin.peers");
 	unlink("test-pan.bin.keys");
+	unlink("test-pan.bin.identity");
 	return 0;
 }

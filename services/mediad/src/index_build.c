@@ -667,7 +667,38 @@ static uint32_t top_view(
 	return n;
 }
 
-int mdxb_write(struct mdxb *b, const char *path, uint32_t generation) {
+/* Resolve the queue before safefile unlinks the old index. On sieffs even an open
+ * descriptor cannot read a deleted file. Use the path hash we are about to write. */
+static int remap_queue(const struct mdxb *b, const uint32_t *table, uint32_t buckets,
+        struct mdxb_remap *r) {
+	char path[MDX_PATH_MAX];
+	for (uint32_t i = 0; i < r->count; i++) {
+		r->ids[i] = MDX_NONE;
+		if (!buckets)
+			continue;
+		if (mdx_track_path(r->old, r->items[i], path, sizeof(path)) <= 0)
+			return -1;
+		uint32_t h = mdx_path_hash(path, MDX_HASH_INIT);
+		const char *name = strrchr(path, '/');
+		if (!name)
+			return -1;
+		path[name - path] = 0;
+		for (uint32_t j = 0; j < buckets; j++) {
+			uint32_t v = table[(h + j) & (buckets - 1)];
+			if (!v)
+				break;
+			const struct mdx_track *t = T(b, v - 1);
+			const struct mdx_folder *folder = AT(b->folders, struct mdx_folder, t->folder);
+			if (!strcmp(S(b, folder->path), path) && !strcmp(S(b, t->name), name + 1)) {
+				r->ids[i] = v - 1;
+				break;
+			}
+		}
+	}
+	return 0;
+}
+
+int mdxb_write(struct mdxb *b, const char *path, uint32_t generation, struct mdxb_remap *remap) {
 	struct mdx_header h;
 	struct wr *w;
 	uint32_t n = b->n_tracks, *v, *out, i, k;
@@ -800,6 +831,8 @@ int mdxb_write(struct mdxb *b, const char *path, uint32_t generation) {
 			hv++;
 		v[hv & (buckets - 1)] = i + 1;
 	}
+	if (remap && remap_queue(b, v, buckets, remap))
+		goto done;
 	section(w, &h, MDX_S_PATH_HASH, v, (size_t)buckets * 4);
 
 	section(w, &h, MDX_S_STRINGS, NULL, 0);

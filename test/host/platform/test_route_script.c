@@ -230,7 +230,14 @@ static void test_exit_and_volt(void) {
 	CHECK_INT(pmic_writes, 0);
 }
 
+uint16_t audio_wireless_gain(unsigned level);
+
 int main(void) {
+	CHECK(audio_wireless_gain(0) == 0);
+	for (unsigned i = 1; i <= 20; i++)
+		CHECK(audio_wireless_gain(i) > audio_wireless_gain(i - 1));
+	CHECK(audio_wireless_gain(20) == 32768);
+	CHECK(audio_wireless_gain(21) == 0);
 	test_check();
 	test_bounds();
 	test_vote_and_effects();

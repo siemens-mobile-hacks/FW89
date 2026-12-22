@@ -128,6 +128,21 @@ static void test_repeat_and_long(void) {
 	EXPECT_NONE(&c);
 }
 
+static void test_stalled_reader(void) {
+	struct input_core c;
+	const unsigned int k = fw89_board()->role[FW89_ROLE_DOWN];
+	input_core_init(&c, &timing, false, 0);
+	input_core_keys(&c, KEY(k), MS(1000));
+	input_core_tick(&c, MS(6000));
+	EXPECT(&c, INPUT_PRESS, k, MS(1000), 0);
+	EXPECT(&c, INPUT_REPEAT, k, MS(1500), 1);
+	EXPECT(&c, INPUT_LONG, k, MS(1700), 0);
+	EXPECT_NONE(&c);
+	CHECK(input_core_deadline(&c) == MS(6150));
+	input_core_keys(&c, 0, MS(6010));
+	EXPECT(&c, INPUT_RELEASE, k, MS(6010), 0);
+}
+
 static void test_end_long_no_repeat(void) {
 	struct input_core c;
 	const unsigned int end = fw89_board()->end_key;
@@ -259,6 +274,7 @@ int main(void) {
 	test_press_release();
 	test_end_held_at_start();
 	test_repeat_and_long();
+	test_stalled_reader();
 	test_end_long_no_repeat();
 	test_repeat_count_saturates();
 	test_many_keys();

@@ -13,7 +13,7 @@
 # test/ui/calls.walk (the dialler and the call screens, "call-") runs with a stand-in for
 # services/telephony on the host bus ("svc telephony", "saw" in runner.c); so does
 # test/ui/power-menu.walk (the idle screen's END menu, GSM off and on, END held: "power-") and
-# test/ui/transmit.walk (Developer → GSM transmit: "transmit-").
+# test/ui/developer.walk (Developer → System log and Logging: "developer-").
 # ui_settings_<board> has the apps settings and about (T6.3) and renders test/ui/settings.walk
 # ("settings-"), with the licence data tools/licenses makes for the board's density (no NuttX
 # objects on the host, so only NuttX's general notices). ui.licenses.<board> unpacks every
@@ -131,7 +131,7 @@ foreach(board el71 s75)
 	target_link_libraries(test_licenses_${board} PRIVATE ui_host_png)
 	add_test(NAME ui.licenses.${board} COMMAND test_licenses_${board})
 	set(sname ui_settings_${board})
-	add_executable(${sname} runner.c ${FW89_UI_SOURCES} ${sdk_srcs}
+	add_executable(${sname} runner.c phone_settings.c ${FW89_UI_SOURCES} ${sdk_srcs}
 		"${FW89_ROOT}/apps/settings/settings.c" "${FW89_ROOT}/apps/settings/datetime.c"
 		"${FW89_ROOT}/apps/settings/bluetooth.c"
 		"${FW89_ROOT}/apps/about/about.c" "${FW89_ROOT}/apps/about/battery.c" "${lic}/fw89_licenses.c" ${ui_srcs_extra}
@@ -142,7 +142,7 @@ foreach(board el71 s75)
 	target_include_directories(${sname} PRIVATE ${dirs} "${lic}")
 	target_compile_definitions(${sname} PRIVATE _POSIX_C_SOURCE=200809L _DEFAULT_SOURCE)
 	target_compile_options(${sname} PRIVATE -g -O1 ${UI_WARNINGS} ${UI_SANITIZE})
-	target_link_options(${sname} PRIVATE ${UI_SANITIZE})
+	target_link_options(${sname} PRIVATE ${UI_SANITIZE} -Wl,--wrap=fw89_sys_set,--wrap=fw89_sys_get,--wrap=fw89_sys_reset)
 	target_link_libraries(${sname} PRIVATE ui_host_assets_${board} ui_host_lvgl ui_host_png
 		${ui_link})
 	target_sources(${sname} PRIVATE bluetooth.c "${FW89_ROOT}/ui/appmgr/bluetooth.c")
@@ -150,9 +150,10 @@ foreach(board el71 s75)
 	target_compile_definitions(${sname} PRIVATE FW89_UI_BLUETOOTH)
 	target_link_options(${sname} PRIVATE
 		-Wl,--wrap=fw89_bluetooth_supported,--wrap=fw89_bluetooth_status,--wrap=fw89_bluetooth_devices
-		-Wl,--wrap=fw89_bluetooth_enable,--wrap=fw89_bluetooth_discover,--wrap=fw89_bluetooth_stop_search
-		-Wl,--wrap=fw89_bluetooth_connect,--wrap=fw89_bluetooth_disconnect,--wrap=fw89_bluetooth_ssh_control
-		-Wl,--wrap=fw89_bluetooth_preferences,--wrap=fw89_bluetooth_bonds,--wrap=fw89_bluetooth_share)
+		-Wl,--wrap=fw89_bluetooth_enable,--wrap=fw89_bluetooth_search,--wrap=fw89_bluetooth_stop_search
+		-Wl,--wrap=fw89_bluetooth_start,--wrap=fw89_bluetooth_disconnect,--wrap=fw89_bluetooth_ssh_control
+		-Wl,--wrap=fw89_bluetooth_bond,--wrap=fw89_bluetooth_mode,--wrap=fw89_bluetooth_options
+		-Wl,--wrap=fw89_bluetooth_preferences,--wrap=fw89_bluetooth_bonds,--wrap=fw89_bluetooth_details)
 	add_test(NAME ui.bluetooth.${board} COMMAND ${sname} --walk "${FW89_ROOT}/test/ui/bluetooth.walk"
 		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix bluetooth-
 		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
@@ -174,6 +175,12 @@ foreach(board el71 s75)
 	add_test(NAME ui.settings.${board} COMMAND ${sname} --walk "${FW89_ROOT}/test/ui/settings.walk"
 		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix settings-
 		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
+	add_test(NAME ui.settings_full.${board} COMMAND ${sname}
+		--walk "${FW89_ROOT}/test/ui/settings-full.walk"
+		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-full-${board}" --prefix settings-
+		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
+	set_tests_properties(ui.settings_full.${board} PROPERTIES ENVIRONMENT
+		"FW89_TEST_SETTINGS_FULL=1;ASAN_OPTIONS=detect_leaks=0:exitcode=99;UBSAN_OPTIONS=halt_on_error=1")
 	# The folder picker through Settings → Storage → Screenshots (test/ui/folder-pick.walk).
 	add_test(NAME ui.folder_pick.${board} COMMAND ${sname} --walk "${FW89_ROOT}/test/ui/folder-pick.walk"
 		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix folder-pick-
@@ -204,8 +211,8 @@ foreach(board el71 s75)
 	add_test(NAME ui.power.${board} COMMAND ${name} --walk "${FW89_ROOT}/test/ui/power-menu.walk"
 		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix power-
 		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
-	add_test(NAME ui.transmit.${board} COMMAND ${name} --walk "${FW89_ROOT}/test/ui/transmit.walk"
-		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix transmit-
+	add_test(NAME ui.developer.${board} COMMAND ${name} --walk "${FW89_ROOT}/test/ui/developer.walk"
+		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix developer-
 		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
 	# The browser (apps/browser): its walk loads the phone's test page from the test HTTP server
 	# (services/init/src/httpd.c, started by the runner with --httpd) over the host's loopback;

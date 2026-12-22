@@ -129,7 +129,9 @@ static void resume_refresh(fw89_app *app) {
 
 static void close_tool(fw89_screen *s) {
 	(void)s;
-
+	/* The app manager owns the timer and frees it when this app closes. */
+	refresh = NULL;
+	home = NULL;
 	fw89_settings_close(store);
 	store = NULL;
 }

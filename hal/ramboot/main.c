@@ -18,11 +18,11 @@ bool link_read(void *data, uint32_t size, uint32_t idle_ms)
 {
 	uint8_t *p = data;
 	stopwatch_t idle = stopwatch_get();
-	stopwatch_t timeout = idle_ms * stopwatch_ticks_per_ms();
+	stopwatch_t timeout = idle_ms * NS_PER_MS;
 	while (size) {
 		uint32_t n = usart_get_rx_fifo_level(USART0);
 		if (!n) {
-			if (stopwatch_elapsed(idle) >= timeout)
+			if (stopwatch_elapsed_ns(idle) >= timeout)
 				return false;
 			continue;
 		}

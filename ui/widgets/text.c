@@ -7,6 +7,7 @@
 struct text_w {
 	lv_obj_t *label, *thumb;
 	int32_t height; /* of the text */
+	enum ui_type font;
 };
 
 static void place(fw89_screen *s) {
@@ -37,7 +38,8 @@ void ui_textview_build(fw89_screen *s, const char *text) {
 	lv_obj_t *area = ui_box(s->bodyobj);
 	lv_obj_set_size(area, UI_SCREEN_W, ui_body_height(s));
 	lv_obj_add_event_cb(area, on_delete, LV_EVENT_DELETE, w);
-	w->label = ui_label(area, UI_T_CAPTION, UI_C_TEXT2, text);
+	w->font = s->text_log ? UI_T_SMALL : UI_T_CAPTION;
+	w->label = ui_label(area, w->font, UI_C_TEXT2, text);
 	ui_label_wrap(w->label, 0);
 	lv_obj_set_width(w->label, UI_SCREEN_W);
 	lv_obj_set_style_pad_left(w->label, UI_PAD, 0);
@@ -56,13 +58,15 @@ void ui_textview_build(fw89_screen *s, const char *text) {
 		lv_obj_set_style_radius(w->thumb, 2, 0);
 		ui_set_bg(w->thumb, UI_C_TEXT2, LV_OPA_COVER);
 	}
+	if (s->text_log)
+		s->text_scroll = w->height;
 	place(s);
 }
 
 bool ui_textview_key(fw89_screen *s, const struct fw89_key *k) {
 	if (k->type != FW89_KEY_PRESS && k->type != FW89_KEY_REPEAT)
 		return false;
-	int32_t step = 3 * UI_TYPE_CAPTION_LINE;
+	int32_t step = 3 * ui_line(((struct text_w *)s->widget)->font);
 	if (k->role == FW89_ROLE_UP)
 		s->text_scroll -= step;
 	else if (k->role == FW89_ROLE_DOWN)

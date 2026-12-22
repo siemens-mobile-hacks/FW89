@@ -3,6 +3,7 @@
  * 130x130 and 128x160 panels behind the same bridge (doc/hw/sgold-small-panels.md). */
 #define FW89_REGS_PMB8875
 #include <errno.h>
+#include <stdatomic.h>
 #include <string.h>
 #include <board.h>
 #include <pmb887x.h>
@@ -444,26 +445,31 @@ void hal_s66_bridge_clk32(uint32_t *con2, uint32_t *pin) {
 }
 
 static hal_mutex_t bridge_mutex;
-static bool bridge_mutex_ready;
+static atomic_bool bridge_mutex_ready;
 static bool bridge_up;
 static uint32_t session_disp_cs;
 static bool session_narrow;
 
-static bool bring_up(void);
+static bool bring_up(bool *card);
 
 bool hal_sgold_display_init(void) {
+	if (!bridge_mutex_ready) {
+		hal_mutex_init(&bridge_mutex);
+		hal_mutex_lock(&bridge_mutex);
+		bridge_mutex_ready = true;
+	} else {
+		hal_mutex_lock(&bridge_mutex);
+	}
+	bool card = false;
 	init_sleeps = true;
-	bool ok = bring_up();
+	bool ok = bring_up(&card);
 	init_sleeps = false;
+	bridge_up = ok && card;
+	hal_mutex_unlock(&bridge_mutex);
 	return ok;
 }
 
-static bool bring_up(void) {
-	if (!bridge_mutex_ready) {
-		hal_mutex_init(&bridge_mutex);
-		bridge_mutex_ready = true;
-	}
-	bridge_up = false;
+static bool bring_up(bool *card) {
 	bool direct = fw89_board()->bridge == FW89_BRIDGE_NONE;
 	if (sirius())
 		GPIO_PIN(AAC_CS) = HIGH;
@@ -516,7 +522,7 @@ static bool bring_up(void) {
 	if (wide) {
 		if (!bridge_word(false, 0) || !bridge_word(true, 0x14) || !bridge_word(true, 0x1600))
 			return false;
-		bridge_up = fw89_board()->has_card;
+		*card = fw89_board()->has_card;
 	} else if (!bridge_word(false, 0x40) || !bridge_word(true, 0x4c) ||
 	           !bridge_word(true, 0) || !bridge_word(false, 0x80) || !bridge_word(true, 3)) {
 		return false;
@@ -699,21 +705,45 @@ void hal_s66_bridge_unlock(void) {
 
 /* Between frames the stock has 0014 bit 12 clear and DISP_CS_18 high (facts 9-10); FW89's
  * display keeps 0014 at 1600 and doesn't drive DISP_CS_18, so a session switches both. */
-bool hal_s66_bridge_begin(void) {
+static bool session_active;
+
+static bool session_start(void) {
 	if (!bridge_up)
 		return false;
-	hal_mutex_lock(&bridge_mutex);
 	session_narrow = !wide_mode;
 	if (session_narrow)
 		serial_mode(true);
 	GPIO_PIN(LCD_CS) = HIGH;
 	session_disp_cs = GPIO_PIN(DISP_CS_18);
 	GPIO_PIN(DISP_CS_18) = HIGH;
-	bridge_register(0x14, 0x0600);
-	return true;
+	session_active = true;
+	return bridge_register(0x14, 0x0600);
+}
+
+bool hal_s66_bridge_begin(void) {
+	if (!bridge_mutex_ready)
+		return false;
+	hal_mutex_lock(&bridge_mutex);
+	if (session_start())
+		return true;
+	hal_s66_bridge_end();
+	return false;
+}
+
+bool hal_s66_bridge_yield(uint32_t ms) {
+	hal_s66_bridge_end();
+	if (ms)
+		hal_msleep(ms);
+	hal_mutex_lock(&bridge_mutex);
+	return session_start();
 }
 
 void hal_s66_bridge_end(void) {
+	if (!session_active) {
+		hal_mutex_unlock(&bridge_mutex);
+		return;
+	}
+	session_active = false;
 	bridge_register(0x14, 0x1600);
 	GPIO_PIN(DISP_CS_18) = session_disp_cs;
 	if (session_narrow)

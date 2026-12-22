@@ -123,8 +123,11 @@ static int op_wait(void *ctx, unsigned int ms) {
  * goes on at once, as on the stock.
  */
 static int op_ext(void *ctx, unsigned int op, unsigned int value) {
+	static bool said;
 	(void)ctx;
-	hal_log(HAL_LOG_DEBUG, "audio: external amplifier op %02x %u (no client)", op, value);
+	if (!said)
+		hal_log(HAL_LOG_DEBUG, "audio: external amplifier op %02x %u (no client)", op, value);
+	said = true;
 	return 0;
 }
 

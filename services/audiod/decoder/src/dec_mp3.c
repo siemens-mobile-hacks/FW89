@@ -175,14 +175,14 @@ static int mp3_open(void *state, const struct dec_reader *rd, const struct dec_p
 		s->cbr = true;
 	}
 	s->first = din_tell(&s->in);
-	if (s->cbr && s->xing_frames == 0 && s->bitrate) {
+	if (!p->feed && s->cbr && s->xing_frames == 0 && s->bitrate) {
 		/* No header frame: assume CBR from the first frame. */
 		s->xing_frames = (uint32_t)((s->end - s->first) * 8 * s->rate /
 		                            ((uint64_t)s->bitrate * 1000 * s->spf));
 	}
 	uint64_t samples = s->total ? s->total : (uint64_t)s->xing_frames * s->spf;
 	s->duration_ms = (uint32_t)(samples * 1000 / s->rate);
-	if (s->duration_ms)
+	if (!p->feed && s->duration_ms)
 		s->avg_bitrate = (uint32_t)((s->end - s->first) * 8000 / s->duration_ms);
 	else
 		s->avg_bitrate = s->bitrate * 1000;

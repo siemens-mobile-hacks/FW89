@@ -2,7 +2,7 @@
 import { type Board, DEFAULT_BOARDS, keptRegions, listBoards, loadBoard, offsetOf } from './board.ts';
 import { type Bootcore, bootcoreText, bootcoreModel, modelRecord, MODEL_RECORD, readBootcore } from './flash.ts';
 import { type EntryForms, type Fw89Header, FLAG_DEBUG, FLAG_DIRTY, REGION_KEPT, entryForms, readHeader, regionIdName, versionText } from './header.ts';
-import { ascii, dataShare, hex, sha256, size } from './util.ts';
+import { ascii, dataShare, fail, hex, sha256, size } from './util.ts';
 
 const SLOT = 0x80000;
 const SLOT_ADDRESS = 0xA0080000;
@@ -68,6 +68,8 @@ async function stockPartitions(data: Uint8Array): Promise<Partition[] | string> 
 }
 
 export async function inspect(file: string, data: Uint8Array, options: { board?: Board; boards?: string } = {}): Promise<InspectReport> {
+	if (data.length < SLOT + 0x100)
+		fail(`${file} is ${size(data.length)}: not a fullflash (needs at least ${hex(SLOT + 0x100)} bytes)`);
 	const board = options.board ?? matchBoard(data, options.boards);
 	const report: InspectReport = {
 		file,

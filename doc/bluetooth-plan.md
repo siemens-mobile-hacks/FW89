@@ -76,14 +76,12 @@ channels on one link. Decline a second peer cleanly.
 | --- | --- |
 | Linux reference | Use [BlueZ obexd](https://bluez.readthedocs.io/en/latest/obex-api/) with target `ftp` over a virtual adapter. List, enter, fetch, upload, delete and reconnect. |
 | KDE | Start in Dolphin at `bluetooth:/` with [BlueDevil's KIO workers](https://github.com/KDE/bluedevil/tree/master/src/kio/obexftp) installed. Discover the phone and copy in both directions. Check a Unicode name and a large folder. |
-| macOS | Use [Bluetooth File Exchange](https://support.apple.com/guide/mac-help/mchle7fa9e15/mac) → Browse Device. Verify pairing, navigation, retrieval and upload separately. Record macOS version and any legacy pairing refusal. |
 | web-tools | [Desktop Chromium Web Serial](https://developer.chrome.com/blog/serial-over-bluetooth/) blocks standard 0x1106. Publish a second RFCOMM channel with a project-specific 128-bit service UUID outside the SIG base. Route it to the same restricted server. Pair in the OS, request that UUID via `allowedBluetoothServiceClassIds`, then use raw OBEX in a new transport for `@sie-js/serial`. Reuse `ObexService` and `ObexFS`. Hide unsupported cable actions. Test chooser, denial, reconnect and file round trips. |
 
 First prove that each OS can reach the virtual controller. The private
 btvirt socket alone does not appear as a desktop adapter. For Linux plan
 an isolated BlueZ host with a virtual HCI adapter connected to the same
-virtual radio. For macOS establish a compatible host bridge or mark that
-client pending. Record pairing, SDP, RFCOMM and OBEX results separately.
+virtual radio. Record pairing, SDP, RFCOMM and OBEX results separately.
 A scripted peer passing does not establish native client compatibility.
 
 ## 2. Direct PC network and SSH

@@ -27,6 +27,7 @@ struct block {
 };
 
 struct cfile {
+	bool pause_ahead; /* After an I/O error, retry only on demand. */
 	int fd;
 	uint32_t gen;
 	uint64_t size;
@@ -119,7 +120,7 @@ static bool next_job(struct acache *c, unsigned int *slot, uint64_t *index, bool
 	}
 	const struct cfile *f = &c->f[c->active];
 
-	if (f->fd < 0)
+	if (f->fd < 0 || f->pause_ahead)
 		return false;
 	uint64_t first = f->seq / c->bs, last = (f->size + c->bs - 1) / c->bs;
 
@@ -182,6 +183,7 @@ static void *reader_main(void *arg) {
 		pthread_mutex_lock(&c->mu);
 		c->io_slot = -1;
 		c->st.reads++;
+		c->f[slot].pause_ahead = err != 0;
 		if (err) {
 			b->state = B_EMPTY;
 			c->st.error = err;
@@ -314,9 +316,9 @@ static ssize_t f_read(void *ctx, void *buf, size_t n) {
 				c->st.max_wait_ms = waited;
 			if (!b || b->state != B_READY) {
 				c->demand = false;
-				pthread_mutex_unlock(&c->mu);
 				if (done)
 					break;
+				pthread_mutex_unlock(&c->mu);
 				return -1;
 			}
 		} else {
@@ -364,6 +366,7 @@ static void drop(struct acache *c, unsigned int slot) {
 		close(f->fd);
 	f->fd = -1;
 	f->gen++;
+	f->pause_ahead = false;
 	f->size = f->seq = 0;
 	for (unsigned int i = 0; i < c->n; i++)
 		if (c->blk[i].slot == slot && c->blk[i].state == B_READY)

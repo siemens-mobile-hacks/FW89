@@ -12,6 +12,13 @@ import kit  # noqa: E402
 
 
 class HardwareKit(unittest.TestCase):
+    def test_ram_timeout_stops_payload_before_retry(self):
+        with patch.object(kit, 'run', side_effect=[124, 0]) as run, patch.object(kit, 'stop') as stop:
+            result = kit.run_tests([('s68-ram', ['test'])], Path('.'), {})
+        self.assertEqual(result, {'s68-ram': True})
+        self.assertEqual([c.args[0] for c in stop.call_args_list], ['kit-s68-ram-fw89'] * 2)
+        self.assertTrue(all(c.args[-1] == kit.RAM_TEST_TIMEOUT for c in run.call_args_list))
+
     def test_loader_skips_flash_only_e71_and_s66(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)

@@ -13,7 +13,7 @@
  * is open. A job closes every installed app and program that runs first (D111, owner 2026-12-19).
  *
  * The UI installs and uninstalls as jobs (fw89_store_job_start): a thread at JOB_PRIORITY, below
- * the UI and powerd, does the work while the store's other calls answer "busy" at once. On the
+ * the UI, powerd and every thread that writes /data, does the work while the store's other calls answer "busy" at once. On the
  * phone a job takes seconds (an erase is about 1 s, a full write buffer about 2 ms, polled), and
  * done in the UI thread it starved powerd at the same priority until the watchdog switched the
  * phone off (D111).
@@ -48,10 +48,6 @@
 
 #include "module.h"
 #include "sdk_port.h"
-
-/* The app that started the store job (fw89_store_run): refused, not closed, when the job removes
- * or replaces it. */
-static char g_keep[32];
 
 /* fw89_store_run's job (below): its screen, NULL once the user closed the dialog or its app went. */
 static struct {
@@ -171,11 +167,24 @@ static const uint8_t *flash_map(void *ctx, uint32_t addr) {
 	return (const uint8_t *)(uintptr_t)addr;
 }
 
+/* Below the log writer (60) and powerd's (80), above the Java VM (50) and programs (40). A flash
+ * program is polled and NuttX has no priority inheritance here: at 80 the job kept the log writer
+ * from running while that held /data's lock, and the UI, waiting for the lock, missed its heartbeat
+ * (D143). */
+#define JOB_PRIORITY 55
+/* The lower threads get a tick this often, so that one holding a lock can let it go. */
+#define JOB_REST_US  100000u
+
 static uint64_t g_flash_us; /* in erases and programs, for store_mount_times */
 
 static int flash_program(void *ctx, uint32_t addr, const void *src, size_t len) {
+	static uint64_t rested;
 	(void)ctx;
 	uint64_t t0 = cpu_time_us();
+	if (t0 - rested >= JOB_REST_US) {
+		usleep(1);
+		rested = t0 = cpu_time_us();
+	}
 	int ret = apps_area_program(addr, src, len);
 	g_flash_us += cpu_time_us() - t0;
 	return ret;
@@ -1146,22 +1155,27 @@ static uint32_t rd32(const uint8_t *p) {
 static int zip_entry(const uint8_t *z, size_t zlen, uint32_t *cd, char *name, size_t nlen,
         const uint8_t **data, uint32_t *size, uint8_t **free_me) {
 	*free_me = NULL;
-	if (*cd + 46 > zlen || rd32(z + *cd) != 0x02014b50)
+	if (*cd > zlen || zlen - *cd < 46 || rd32(z + *cd) != 0x02014b50)
 		return -EINVAL;
 	const uint8_t *e = z + *cd;
 	uint32_t method = rd16(e + 10), csize = rd32(e + 20), usize = rd32(e + 24);
 	uint32_t fn = rd16(e + 28), extra = rd16(e + 30), comment = rd16(e + 32), lh = rd32(e + 42);
-	if (*cd + 46 + fn > zlen || fn >= nlen)
+	if (fn + extra + comment > zlen - *cd - 46 || fn >= nlen || memchr(e + 46, 0, fn))
 		return -EINVAL;
 	memcpy(name, e + 46, fn);
 	name[fn] = 0;
 	*cd += 46 + fn + extra + comment;
-	if (lh + 30 > zlen || rd32(z + lh) != 0x04034b50)
+	if (lh > zlen || zlen - lh < 30 || rd32(z + lh) != 0x04034b50)
 		return -EINVAL;
-	uint32_t at = lh + 30 + rd16(z + lh + 26) + rd16(z + lh + 28);
+	uint32_t header = 30 + rd16(z + lh + 26) + rd16(z + lh + 28);
+	if (header > zlen - lh)
+		return -EINVAL;
+	uint32_t at = lh + header;
 	if (at > zlen || csize > zlen - at || usize > PKG_MAX)
 		return -EINVAL;
 	if (method == 0) {
+		if (csize != usize)
+			return -EINVAL;
 		*data = z + at;
 		*size = csize;
 		return 0;
@@ -1172,8 +1186,11 @@ static int zip_entry(const uint8_t *z, size_t zlen, uint32_t *cd, char *name, si
 	if (!*free_me)
 		return -ENOMEM;
 	long got = fw89_inflate(*free_me, usize, z + at, csize);
-	if (got != (long)usize)
+	if (got != (long)usize) {
+		free(*free_me);
+		*free_me = NULL;
 		return got < 0 ? (int)got : -EINVAL;
+	}
 	*data = *free_me;
 	*size = usize;
 	return 0;
@@ -1217,7 +1234,8 @@ static int install_pkg(const char *path, char *why, size_t len) {
 		const uint8_t *data;
 		uint32_t size;
 		uint8_t *mem;
-		if (zip_entry(z, zlen, &at, name, sizeof(name), &data, &size, &mem))
+		ret = zip_entry(z, zlen, &at, name, sizeof(name), &data, &size, &mem);
+		if (ret)
 			break;
 		if (!strcmp(name, "manifest")) {
 			for (uint32_t k = 0; k + 5 < size; k++)
@@ -1334,7 +1352,7 @@ static bool pkg_file_title(int fd, char *out, size_t len) {
 		return false;
 	uint32_t size = rd32((uint8_t *)buf + 18), nl = rd16((uint8_t *)buf + 26),
 	         xl = rd16((uint8_t *)buf + 28), at = 30 + nl + xl;
-	if (nl != 8 || memcmp(buf + 30, "manifest", 8) || at + size > (uint32_t)n)
+	if (nl != 8 || at > (uint32_t)n || size > (uint32_t)n - at || memcmp(buf + 30, "manifest", 8))
 		return false;
 	/* Lines become records. */
 	char *mf = buf + at;
@@ -1450,8 +1468,6 @@ int fw89_store_uninstall(const char *arg, char *why, size_t len) {
 }
 
 /* --- Jobs ------------------------------------------------------------------------------------- */
-
-#define JOB_PRIORITY 80 /* below the UI and powerd (100), as Files' copies */
 #define JOB_STACK    16384
 
 static struct {
@@ -1476,6 +1492,10 @@ static int relink_job(char *why, size_t len) {
 
 /* --- Closing what runs before a job writes (D111, owner 2026-12-19: "Do not refuse, just close
  * it", then: close every running app, the install screen warns) ------------------------------- */
+
+/* The app that started the store job (fw89_store_run): refused, not closed, when the job removes
+ * or replaces it. */
+static char g_keep[32];
 
 #define CLOSE_MAX     16
 #define CLOSE_WAIT_MS 10000
@@ -1512,10 +1532,12 @@ static void close_install_names(const char *path) {
 				break;
 			}
 		uint32_t at = eocd ? rd32(f + eocd + 16) : 0, count = eocd ? rd16(f + eocd + 10) : 0;
-		for (uint32_t k = 0; k < count && at + 46 <= len; k++) {
+		for (uint32_t k = 0; k < count && at <= len && len - at >= 46; k++) {
 			uint32_t nl = rd16(f + at + 28), skip = 46 + nl + rd16(f + at + 30) + rd16(f + at + 32);
+			if (rd32(f + at) != 0x02014b50 || skip > len - at)
+				break;
 			const char *nm = (const char *)f + at + 46;
-			if (at + 46 + nl <= len && nl > 4 && !memcmp(nm + nl - 4, ".elf", 4) &&
+			if (nl > 4 && !memcmp(nm + nl - 4, ".elf", 4) &&
 			        !memchr(nm, '/', nl))
 				close_add(nm, nl - 4);
 			at += skip;
@@ -1547,7 +1569,7 @@ static bool job_targets(const char *name) {
 			close_add(arg, strlen(arg));
 		}
 		unlock();
-	} else {
+	} else if (g_job.kind == FW89_STORE_JOB_INSTALL) {
 		close_install_names(g_job.arg);
 	}
 	for (unsigned i = 0; i < g_close.n; i++)
@@ -1691,8 +1713,7 @@ static void close_now(void) {
 
 static void *job_main(void *arg) {
 	(void)arg;
-	g_job.ret =
-	        g_job.kind == FW89_STORE_JOB_RELINK ? 0 : close_targets(g_job.why, sizeof(g_job.why));
+	g_job.ret = close_targets(g_job.why, sizeof(g_job.why));
 	if (!g_job.ret)
 		g_job.ret = g_job.kind == FW89_STORE_JOB_RELINK ? relink_job(g_job.why, sizeof(g_job.why))
 		            : g_job.kind == FW89_STORE_JOB_INSTALL
@@ -1704,12 +1725,13 @@ static void *job_main(void *arg) {
 	return NULL;
 }
 
-int fw89_store_job_start(int kind, const char *arg) {
+static int job_start(int kind, const char *arg, const char *caller) {
 	if (atomic_load(&g_job_running))
 		return -EBUSY;
 	if (g_job.started) /* ended, never collected: its screen went away */
 		pthread_join(g_job.thread, NULL);
 	g_job.started = false;
+	snprintf(g_keep, sizeof(g_keep), "%s", caller);
 	g_job.kind = kind;
 	g_job.ret = 0;
 	g_job.why[0] = 0;
@@ -1984,8 +2006,8 @@ int fw89_store_uninstall(const char *name, char *why, size_t len) {
 	return -ENODEV;
 }
 
-int fw89_store_job_start(int kind, const char *arg) {
-	(void)kind, (void)arg;
+static int job_start(int kind, const char *arg, const char *caller) {
+	(void)kind, (void)arg, (void)caller;
 	return -ENODEV;
 }
 
@@ -2034,11 +2056,17 @@ int store_relink_prepare(void) {
 }
 #endif
 
+int fw89_store_job_start(int kind, const char *arg) {
+	return job_start(kind, arg, "");
+}
+
 /* --- A job with a progress dialog -------------------------------------------------------------- */
 
-static void run_closed(fw89_screen *s) {
-	(void)s;
-	g_run.s = NULL;
+void sdk_store_screen_closed(fw89_screen *s) {
+	if (g_run.s == s) {
+		g_run.s = NULL;
+		g_run.done = NULL;
+	}
 }
 
 static void run_poll(void *ctx) {
@@ -2075,10 +2103,10 @@ int fw89_store_run(fw89_screen *s, int kind, const char *arg,
 	unsigned pct;
 	fw89_app *app = s ? fw89_screen_app(s) : NULL;
 	const struct fw89_app_def *def = app ? fw89_app_def(app) : NULL;
-	snprintf(g_keep, sizeof(g_keep), "%s", def && def->id ? def->id : "");
+	const char *caller = def && def->id ? def->id : "";
 	/* Not the app's timer: the job is collected even if the app ends meanwhile. */
 	fw89_timer *poll = g_run.poll ? NULL : fw89_timer_start(NULL, 100, true, run_poll, NULL);
-	int ret = g_run.poll ? -EBUSY : !poll ? -ENOMEM : fw89_store_job_start(kind, arg);
+	int ret = g_run.poll ? -EBUSY : !poll ? -ENOMEM : job_start(kind, arg, caller);
 	if (ret) {
 		if (poll)
 			fw89_timer_stop(poll);
@@ -2097,7 +2125,7 @@ int fw89_store_run(fw89_screen *s, int kind, const char *arg,
 	        fw89_tr(kind == FW89_STORE_JOB_INSTALL  ? "store.installing"
 	                : kind == FW89_STORE_JOB_RELINK ? "store.relink_title"
 	                                                : "store.uninstalling"),
-	        run_closed);
+	        sdk_store_screen_closed);
 	fw89_progress_update(s, name, step, 0, NULL);
 	return 0;
 }

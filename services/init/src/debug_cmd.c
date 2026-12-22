@@ -465,7 +465,7 @@ static int call_cmd(int argc, char *argv[]) {
 static int radio_cmd(int argc, char *argv[]) {
 	int ret = 0;
 
-	/* radio tx [on|off]: the owner's transmit switch, kept for the next start
+	/* radio tx [on|off]: the bench's transmit switch, kept for the next start
 	   (telephony_transmit_user(), decisions D38) */
 	if (argc >= 2 && strcmp(argv[1], "tx") == 0) {
 		if (argc == 3 && (strcmp(argv[2], "on") == 0 || strcmp(argv[2], "off") == 0))

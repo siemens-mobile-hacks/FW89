@@ -14,11 +14,17 @@ target_compile_definitions(test_fop PRIVATE _POSIX_C_SOURCE=200809L _DEFAULT_SOU
 	FOP_STACK_SIZE=262144)
 target_compile_options(test_fop PRIVATE -g -O1 -Wall -Wextra -Wpedantic -Wshadow -Werror
 	${APPS_SANITIZE})
-target_link_options(test_fop PRIVATE ${APPS_SANITIZE} -Wl,--wrap=unlink,--wrap=lstat,--wrap=read)
+target_link_options(test_fop PRIVATE ${APPS_SANITIZE} -Wl,--wrap=unlink,--wrap=lstat,--wrap=read,--wrap=fsync)
 target_link_libraries(test_fop PRIVATE Threads::Threads)
 add_test(NAME apps.test_fop COMMAND test_fop "${CMAKE_CURRENT_BINARY_DIR}/work")
 set_tests_properties(apps.test_fop PROPERTIES ENVIRONMENT
 	"ASAN_OPTIONS=detect_leaks=1:exitcode=99;UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1:exitcode=98")
+
+add_executable(test_files_confirm test_files_confirm.c)
+target_include_directories(test_files_confirm PRIVATE "${FW89_ROOT}/apps/files" "${FW89_ROOT}/sdk/include")
+target_compile_options(test_files_confirm PRIVATE -g -O1 -Wall -Wextra -Werror ${APPS_SANITIZE})
+target_link_options(test_files_confirm PRIVATE ${APPS_SANITIZE})
+add_test(NAME apps.files_confirm COMMAND test_files_confirm)
 
 # The Music app's folder queue (apps/music/folder.c): its reads on a thread, the steps that
 # follow, and stopping or closing the app while one is under way.

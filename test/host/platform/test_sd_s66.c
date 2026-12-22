@@ -477,6 +477,13 @@ void hal_s66_bridge_end(void) {
 	br.in_session = false;
 }
 
+bool hal_s66_bridge_yield(uint32_t ms) {
+	hal_s66_bridge_end();
+	if (ms)
+		hal_msleep(ms);
+	return hal_s66_bridge_begin();
+}
+
 void hal_s66_bridge_clk32(uint32_t *con2, uint32_t *pin) {
 	br.clk32_at = br.clk32_at ? br.clk32_at : br.n_log + 1;
 	if (con2)

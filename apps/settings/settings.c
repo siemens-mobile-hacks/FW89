@@ -62,7 +62,13 @@ int st_set(int id, int32_t value) {
 	setting = true;
 	int ret = fw89_sys_set(id, value);
 	setting = false;
-	vals[id] = value;
+	if (!ret)
+		vals[id] = value;
+	else {
+		load(id);
+		if (id != FW89_SYS_CPU_MAX_MHZ && id < FW89_SYS_T9)
+			fw89_toast(fw89_tr("settings.save_failed"), FW89_ICON_WARNING);
+	}
 	return ret;
 }
 
@@ -261,7 +267,10 @@ static void eq_build(fw89_screen *s) {
 }
 
 static void eq_activate(fw89_screen *s, unsigned row) {
-	st_set(FW89_SYS_EQ, eqs[row]);
+	if (st_set(FW89_SYS_EQ, eqs[row])) {
+		fw89_screen_rebuild(s);
+		return;
+	}
 	fw89_list_set_focus(s, row);
 }
 
@@ -370,7 +379,10 @@ static void backlight_build(fw89_screen *s) {
 }
 
 static void backlight_activate(fw89_screen *s, unsigned row) {
-	st_set(FW89_SYS_BACKLIGHT_S, backlights[row]);
+	if (st_set(FW89_SYS_BACKLIGHT_S, backlights[row])) {
+		fw89_screen_rebuild(s);
+		return;
+	}
 	fw89_list_set_focus(s, row);
 }
 
@@ -513,7 +525,6 @@ static void language_activate(fw89_screen *s, unsigned row) {
 	if (row >= L_T9 && row <= L_NEXT) {
 		int id = FW89_SYS_T9 + row - L_T9;
 		if (st_set(id, !st_get(id))) {
-			load(id);
 			fw89_toast(fw89_tr("t9.failed"), FW89_ICON_WARNING);
 		}
 	}
@@ -773,7 +784,6 @@ static void processor_apply(fw89_screen *s, unsigned row) {
 	int32_t mhz = cpu_caps[row - 1];
 	if (st_set(FW89_SYS_CPU_MAX_MHZ, mhz) < 0) {
 		/* Saving the preference can fail after a successful clock change. */
-		load(FW89_SYS_CPU_MAX_MHZ);
 		if (st_get(FW89_SYS_CPU_MAX_MHZ) != mhz) {
 			fw89_toast(fw89_tr("settings.cpu_failed"), FW89_ICON_WARNING);
 			fw89_screen_rebuild(s);
@@ -879,9 +889,7 @@ static void list_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 #endif
 			break;
 		case R_BLUETOOTH: {
-			struct fw89_bluetooth_status status;
-			fw89_bluetooth_status(&status);
-			snprintf(b, n, "%s", bt_summary(&status));
+			bt_summary(b, n);
 			break;
 		}
 		case R_RESET:
@@ -989,4 +997,5 @@ const struct fw89_app_def fw89_app_settings = {
         .create = settings_create,
         .resume = settings_resume,
         .pause = bt_pause,
+        .open = bt_open,
 };

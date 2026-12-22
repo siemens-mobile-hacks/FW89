@@ -57,6 +57,7 @@ foreach(t test_audiod audiod_render)
 	target_link_options(${t} PRIVATE -Wl,--wrap=fsync) # fakeout.c
 	target_include_directories(${t} PRIVATE "${FW89_ROOT}/services/audiod/src")
 endforeach()
+target_include_directories(test_audiod PRIVATE "${FW89_ROOT}/services/audiod/decoder/src")
 target_sources(audiod_render PRIVATE fakedirect.c mp3model.c)
 
 # Fixture encoder and reference decoder for AMR (system libraries, host only).

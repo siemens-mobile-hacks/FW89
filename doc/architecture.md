@@ -109,7 +109,7 @@ FW89/
 
 ## 3. Boards
 
-- **Source of truth:** the bsp's board TOMLs (D7). They describe the CPU, pins, LCD, PMIC, RAM,
+- **Source of truth:** the bsp's board TOMLs (D7), in hwdb since 2026-12. They describe the CPU, pins, LCD, PMIC, RAM,
   key matrix and ADC dividers.
 - **FW89 overlays:** `boards/*.toml` add only what FW89 needs:
   - the flash map (section 4);

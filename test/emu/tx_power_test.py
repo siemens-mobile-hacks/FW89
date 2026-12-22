@@ -32,12 +32,13 @@ import re
 import subprocess
 import sys
 import time
-import tomllib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools/emu"))
+sys.path.insert(0, str(ROOT / "tools/boardgen"))
 import emu as emu_driver  # noqa: E402
+from bsp import parse_toml  # noqa: E402
 
 SKIP = 77
 # M_0 inputs for FW89 alone, the state block 15 gives on the EL71 and S75 flashes, and the
@@ -105,7 +106,7 @@ def thermistor_c(ohm):
 	(VCXO_TEMP: an NTC with a shunt, include/mixins/siemens-analog.toml) presents ohm; its
 	coldest, -40 C, at or above the shunt."""
 	mixin = emu_driver.emulator_boards() / "include/mixins/siemens-analog.toml"
-	ntc = tomllib.loads(mixin.read_text())["peripheral"]["VCXO_TEMP"]
+	ntc = parse_toml(mixin)["peripheral"]["VCXO_TEMP"]["props"]
 	if ohm >= ntc["shunt"]:
 		return -40
 	r = ohm * ntc["shunt"] / (ntc["shunt"] - ohm)
@@ -118,7 +119,7 @@ def board_file(board, ohm, name):
 	path = ROOT / "tmp" / f"{name}-{board}-m0-{ohm}.toml"
 	path.parent.mkdir(parents=True, exist_ok=True)
 	path.write_text(f'[board]\nextends = "{os.path.relpath(base, path.parent)}"\n\n'
-	                f'[peripheral.VCXO_TEMP]\ntemperature = {thermistor_c(ohm)}\n')
+	                f'[peripheral.VCXO_TEMP]\nprops = {{ temperature = {thermistor_c(ohm)} }}\n')
 	return path
 
 

@@ -216,6 +216,11 @@ take_words:
 	rep r7
 	mov a0l [r1++]
 padded:
+	mov [0x{EQ_COUNT}] a0
+	cmp 0x0000 a0
+	brr {bypass} eq
+	call 0x0000${EQ_CODE} always
+bypass:
 	mov [0x{V_REQ}] a0
 	mov a0l [0x{ACK}]
 	mov 0x0008 a0l

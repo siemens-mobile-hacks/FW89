@@ -37,6 +37,9 @@ int srt_next(struct srt_reader *r, struct srt_event *ev) {
 	if (r->ended)
 		return 0;
 
+	/* A marker can loop over commands without ever yielding a note. Limit work
+	 * per event to one record's worth of words. Loops with notes keep playing. */
+	size_t budget = r->n;
 	for (;;) {
 		uint16_t w;
 
@@ -65,6 +68,8 @@ int srt_next(struct srt_reader *r, struct srt_event *ev) {
 			return 1;
 		}
 		/* A command: its argument is the duration word (facts 4-8). */
+		if (!budget--)
+			return end(r, ev, SRT_EV_BAD, w);
 		switch (w) {
 			case SRT_DROP_LOOP:
 				r->repeats = SRT_NO_REPEATS;
@@ -115,12 +120,12 @@ int srt_next(struct srt_reader *r, struct srt_event *ev) {
 }
 
 int srt_record_at(const uint8_t *data, size_t size, size_t at, const uint8_t **words, size_t *n) {
-	if (at + 8 > size || data[at] != 'S' || data[at + 1] != 'R' || data[at + 2] != 'T' ||
+	if (at > size || size - at < 8 || data[at] != 'S' || data[at + 1] != 'R' || data[at + 2] != 'T' ||
 	        data[at + 3] != 'F' || data[at + 4] || data[at + 5])
 		return -EBADMSG;
 	uint16_t len = (uint16_t)(data[at + 6] | data[at + 7] << 8);
 
-	if (!len || len & 1u || at + 8 + len > size)
+	if (!len || len & 1u || len > size - at - 8)
 		return -EBADMSG;
 	*words = data + at + 8;
 	*n = len / 2;
@@ -130,7 +135,7 @@ int srt_record_at(const uint8_t *data, size_t size, size_t at, const uint8_t **w
 int srt_table(const uint8_t *data, size_t size, size_t min_count, size_t *count) {
 	size_t at = 0, k = 0;
 
-	while (at + 8 <= size && data[at] == 'S') {
+	while (size - at >= 8 && data[at] == 'S') {
 		const uint8_t *w;
 		size_t n;
 		int err = srt_record_at(data, size, at, &w, &n);

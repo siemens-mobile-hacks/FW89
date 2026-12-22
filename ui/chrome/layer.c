@@ -60,6 +60,7 @@ static struct {
 	unsigned pin_n;
 	enum { PIN_EDIT, PIN_CHECKING, PIN_SHORT, PIN_WRONG, PIN_BLOCKED } pin_state;
 	unsigned pin_tries;
+	bool pin_dismissed; /* Reset when registration leaves PIN_REQUIRED. */
 	bool pin_auto; /* the SIM asked for it (not the menu or ui-alert): it goes when that stops */
 } L;
 
@@ -168,12 +169,11 @@ void ui_pin_result(uint8_t result, uint8_t tries) {
 
 /* The SIM asks for its PIN, or stopped asking. */
 void ui_pin_required(bool required) {
+	if (!required)
+		L.pin_dismissed = false;
 	if (required) {
-		if (L.modal == UI_SYS_PIN)
-			return;
-		if (L.modal == UI_SYS_BOOT || L.modal == UI_SYS_SHUTDOWN || L.modal == UI_SYS_CHARGING ||
-		        L.modal == UI_SYS_CHARGE_DIAG)
-			return; /* ui_status_changed asks again when that screen goes */
+		if (L.pin_dismissed || L.modal != UI_SYS_NONE)
+			return; /* ui_status_changed asks again when the other modal closes */
 		ui_sysmodal_show(UI_SYS_PIN, 0);
 		L.pin_auto = true;
 	} else if (L.modal == UI_SYS_PIN && L.pin_auto) {
@@ -859,6 +859,8 @@ static bool audio_active(void) {
 }
 
 void ui_sysmodal_close(void) {
+	if (L.modal == UI_SYS_PIN && ui_status.registration == FW89_REG_PIN_REQUIRED)
+		L.pin_dismissed = true;
 	if (ui_test.trace)
 		printf("ui: sysmodal %d closed\n", L.modal);
 	L.modal = UI_SYS_NONE;

@@ -506,70 +506,69 @@ endfunc
         .ltorg
 
 @ ----------------------------------------------------------------
-.macro  RND_XY2_IT align, rnd
-        @ l1=  (a & 0x03030303) + (b & 0x03030303) ?(+ 0x02020202)
-        @ h1= ((a & 0xFCFCFCFCUL) >> 2) + ((b & 0xFCFCFCFCUL) >> 2)
-.if \align == 0
-        ldm             r1,  {r6-r8}
-.elseif \align == 3
-        ldm             r1,  {r5-r7}
-.else
-        ldm             r1,  {r8-r10}
-.endif
-        add             r1,  r1,  r2
+        .ltorg
+
+@ FW89: horizontal sums of nine bytes in pairs of 16-bit lanes.
+@ A holds sums for outputs 0 and 2, B for 4 and 6, C for 5 and 7,
+@ D for 1 and 3. Bias alternating rows so each square is rounded once.
+.macro  xy_row align, xyA, xyB, xyC, xyD, bias=0
+        ldm             r1, {\xyA, \xyB, \xyC}
+        add             r1, r1, r2
         pld             [r1]
-.if \align == 0
-        ALIGN_DWORD_D   1,   r4,  r5,  r6,  r7,  r8
-.elseif \align == 1
-        ALIGN_DWORD_D   1,   r4,  r5,  r8,  r9,  r10
-        ALIGN_DWORD_D   2,   r6,  r7,  r8,  r9,  r10
-.elseif \align == 2
-        ALIGN_DWORD_D   2,   r4,  r5,  r8,  r9,  r10
-        ALIGN_DWORD_D   3,   r6,  r7,  r8,  r9,  r10
-.elseif \align == 3
-        ALIGN_DWORD_D   3,   r4,  r5,  r5,  r6,  r7
+.if \align
+        ALIGN_DWORD     \align, \xyA, \xyB, \xyC
+        mov             \xyC, \xyC, lsr #(8 * \align)
 .endif
-        ldr             r14, =0x03030303
-        tst             r3,  #1
-        and             r8,  r4,  r14
-        and             r9,  r5,  r14
-        and             r10, r6,  r14
-        and             r11, r7,  r14
-        it              eq
-        andeq           r14, r14, r14, \rnd #1
-        add             r8,  r8,  r10
-        add             r9,  r9,  r11
-        ldr             r12, =0xfcfcfcfc >> 2
-        itt             eq
-        addeq           r8,  r8,  r14
-        addeq           r9,  r9,  r14
-        and             r4,  r12, r4,  lsr #2
-        and             r5,  r12, r5,  lsr #2
-        and             r6,  r12, r6,  lsr #2
-        and             r7,  r12, r7,  lsr #2
-        add             r10, r4,  r6
-        add             r11, r5,  r7
-        subs            r3,  r3,  #1
+        and             \xyD, r12, \xyB
+        and             \xyB, r12, \xyB, lsr #8
+        and             \xyC, \xyC, #255
+        mov             \xyC, \xyC, lsl #16
+        orr             \xyC, \xyC, \xyD, lsr #16
+        add             \xyC, \xyC, \xyB
+        add             \xyB, \xyB, \xyD
+        and             lr, r12, \xyA, lsr #8
+        and             \xyA, r12, \xyA
+        mov             \xyD, \xyD, lsl #16
+        orr             \xyD, \xyD, \xyA, lsr #16
+        add             \xyD, \xyD, lr
+        add             \xyA, \xyA, lr
+.if \bias
+        ldr             lr, =(\bias * 0x00010001)
+        add             \xyA, \xyA, lr
+        add             \xyB, \xyB, lr
+        add             \xyC, \xyC, lr
+        add             \xyD, \xyD, lr
+.endif
 .endm
 
-.macro RND_XY2_EXPAND align, rnd
-        RND_XY2_IT      \align, \rnd
-6:      push            {r8-r11}
-        RND_XY2_IT      \align, \rnd
-        pop             {r4-r7}
-        add             r4,  r4,  r8
-        add             r5,  r5,  r9
-        ldr             r14, =0x0f0f0f0f
-        add             r6,  r6,  r10
-        add             r7,  r7,  r11
-        and             r4,  r14, r4,  lsr #2
-        and             r5,  r14, r5,  lsr #2
-        add             r4,  r4,  r6
-        add             r5,  r5,  r7
-        stm             r0,  {r4-r5}
-        add             r0,  r0,  r2
-        bge             6b
-        pop             {r4-r11,pc}
+@ Add the next row, divide by four and interleave the even and odd bytes.
+.macro  xy_put xyA, xyB, xyC, xyD, xyE, xyF, xyG, xyH
+        add             \xyA, \xyA, \xyE
+        add             \xyB, \xyB, \xyF
+        add             \xyC, \xyC, \xyG
+        add             \xyD, \xyD, \xyH
+        and             \xyA, r12, \xyA, lsr #2
+        and             \xyB, r12, \xyB, lsr #2
+        and             \xyC, r12, \xyC, lsr #2
+        and             \xyD, r12, \xyD, lsr #2
+        orr             \xyA, \xyA, \xyD, lsl #8
+        orr             \xyB, \xyB, \xyC, lsl #8
+        stm             r0, {\xyA, \xyB}
+        add             r0, r0, r2
+.endm
+
+.macro RND_XY2_EXPAND align, bias
+        ldr             r12, =0x00ff00ff
+        xy_row          \align, r4, r5, r6, r7
+6:      xy_row          \align, r8, r9, r10, r11, \bias
+        xy_put          r4, r5, r6, r7, r8, r9, r10, r11
+        subs            r3, r3, #1
+        popeq           {r4-r11, pc}
+        xy_row          \align, r4, r5, r6, r7
+        xy_put          r8, r9, r10, r11, r4, r5, r6, r7
+        subs            r3, r3, #1
+        bne             6b
+        pop             {r4-r11, pc}
 .endm
 
 function ff_put_pixels8_xy2_arm, export=1, align=5
@@ -578,14 +577,16 @@ function ff_put_pixels8_xy2_arm, export=1, align=5
         pld             [r1]
         push            {r4-r11,lr} @ R14 is also called LR
         JMP_ALIGN       r5,  r1
-1:      RND_XY2_EXPAND  0, lsl
+1:      RND_XY2_EXPAND  0, 2
         .align 5
-2:      RND_XY2_EXPAND  1, lsl
+2:      RND_XY2_EXPAND  1, 2
         .align 5
-3:      RND_XY2_EXPAND  2, lsl
+3:      RND_XY2_EXPAND  2, 2
         .align 5
-4:      RND_XY2_EXPAND  3, lsl
+4:      RND_XY2_EXPAND  3, 2
 endfunc
+
+        .ltorg
 
 function ff_put_no_rnd_pixels8_xy2_arm, export=1, align=5
         @ void func(uint8_t *block, const uint8_t *pixels, ptrdiff_t line_size, int h)
@@ -593,11 +594,11 @@ function ff_put_no_rnd_pixels8_xy2_arm, export=1, align=5
         pld             [r1]
         push            {r4-r11,lr}
         JMP_ALIGN       r5,  r1
-1:      RND_XY2_EXPAND  0, lsr
+1:      RND_XY2_EXPAND  0, 1
         .align 5
-2:      RND_XY2_EXPAND  1, lsr
+2:      RND_XY2_EXPAND  1, 1
         .align 5
-3:      RND_XY2_EXPAND  2, lsr
+3:      RND_XY2_EXPAND  2, 1
         .align 5
-4:      RND_XY2_EXPAND  3, lsr
+4:      RND_XY2_EXPAND  3, 1
 endfunc

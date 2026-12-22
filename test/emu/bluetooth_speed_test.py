@@ -37,8 +37,8 @@ def sweep(phone, rates):
         print(f'bluetooth: {baud} baud, {int(match[2])} verified bytes in {int(match[3])} ms',
               flush=True)
         command('off')
-    if b'baud=921600' not in command('on'):
-        raise RuntimeError('default startup did not reach 921600')
+    if b'baud=1625000' not in command('on'):
+        raise RuntimeError('default startup did not reach 1625000')
     command('off')
 
 

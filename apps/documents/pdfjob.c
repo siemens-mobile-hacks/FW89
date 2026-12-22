@@ -13,7 +13,7 @@ struct pdf_job {
 	atomic_int refs;
 	atomic_bool done, cancel;
 	bool open;
-	char path[256];
+	char path[512];
 	unsigned page;
 	struct fw89_picture_opts box;
 	struct pdf *pdf;

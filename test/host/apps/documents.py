@@ -16,7 +16,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[3]
 
 
-def pdf(armored=False, glyphs=False):
+def pdf(armored=False, glyphs=False, predictor=None):
     data = bytearray(b'%PDF-1.4\n')
     offsets = {}
 
@@ -40,11 +40,27 @@ def pdf(armored=False, glyphs=False):
             stream = int(bits.ljust((len(bits) + 7) // 8 * 8, '0'), 2).to_bytes((len(bits) + 7) // 8, 'big')
             filt = b'/Filter/LZWDecode'
         elif i == 6:
+            if predictor:
+                stream = stream.ljust((len(stream) + 4) // 5 * 5)
+                encoded = bytearray()
+                for pos, byte in enumerate(stream):
+                    mode = 1 if predictor == 2 else (pos // 5) % 5
+                    if predictor != 2 and not pos % 5:
+                        encoded.append(mode)
+                    a = stream[pos - 1] if pos % 5 else 0
+                    b = stream[pos - 5] if pos >= 5 else 0
+                    c = stream[pos - 6] if pos >= 5 and pos % 5 else 0
+                    near = min((a, b, c), key=lambda x: abs(a + b - c - x))
+                    encoded.append((byte - (0, a, b, (a + b) // 2, near)[mode]) % 256)
+                stream = encoded
             stream = zlib.compress(stream)
             filt = b'/Filter/FlateDecode'
             if armored:
                 stream = base64.a85encode(stream) + b'~>'
                 filt = b'/Filter[/ASCII85Decode /FlateDecode]'
+            if predictor:
+                params = b'<</Predictor %d/Columns 5>>' % predictor
+                filt += b'/DecodeParms' + (b'[null ' + params + b']' if armored else params)
         obj(i, b'<</Length %d%s>>\nstream\n' % (len(stream), filt) + stream + b'\nendstream')
     obj(7, b'<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>')
     xref = len(data)
@@ -93,6 +109,14 @@ def main():
         assert run('a.pdf') == b'[0]Hello FW89\n[1]Page two (end)\n'
         (root / 'ascii.pdf').write_bytes(pdf(armored=True))
         assert run('ascii.pdf') == run('a.pdf')
+        for pred in (2, 15):
+            for armor in (False, True):
+                (root / 'pred.pdf').write_bytes(pdf(armored=armor, predictor=pred))
+                assert run('pred.pdf') == run('a.pdf')
+        for width in (b'0', b'7', b'99999999'):
+            bad = pdf(predictor=15).replace(b'/Columns 5', b'/Columns ' + width)
+            (root / 'broken.pdf').write_bytes(bad)
+            assert run('broken.pdf') == b'[0][1]Page two (end)\n'
         nested = pdf(glyphs=True).replace(b'/Type/Page/', b'/Group<</Type/Group>>/Type/Page/')
         (root / 'glyphs.pdf').write_bytes(nested)
         assert run('glyphs.pdf') == b'[0]FW89\nNext\n[1]Page two (end)\n'

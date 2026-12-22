@@ -19,6 +19,83 @@ tabulating traced sequences ([spike](../spikes/S-audio-scripts.md)).
 Ghidra names below are from /es89/EL71 (EL71v45). Addresses are EL71v45 unless a row says
 otherwise. Values are hex unless they have a unit.
 
+## Bluetooth stereo route (offline script comparison)
+
+The routing scripts at S75 0xA03F95E2 (script version 0x002D) and EL71
+0xA081112E (0x0025) both have a PCM0 `PlayBTSBC` branch. This is an
+interpreter result. A real stock Bluetooth stream has not been traced.
+The optional [audioscript-tool](https://github.com/siemens-mobile-hacks/audioscript-tool)
+CLI 0.0.2 round-tripped each extracted script byte for byte through both
+assembly and C-like source. Keep extractions and listings in local scratch.
+
+```sh
+audioscript-tool run -f "$FW89_FULLFLASH_S75" open -s Format=PCM0 \
+    -s Action=PlayBTSBC -s BT_Acc=HsetBTSt -s SMVoice=Freq44 \
+    -s SampleChn=Stereo -s Volume=10
+```
+
+For this selection, the five DSP command 43 headers that differ from
+`PlaySpk` with no BT accessory are 60D9, 61DA, 62DE, 63DF and 6486.
+Their script word offsets are 30F4, 310A, 16C4, 16C8, 2746 on S75 and
+2FB3, 2FC9, 1560, 1564, 2806 on EL71. They use the alternate jump-table
+bank (facts 12–13). The name of the route alone does not identify which
+processor encodes the frames or how a player obtains them.
+
+### Dispatch in the 0801 firmware
+
+The mask ROM listing at P:4760–4766 masks the header to seven bits
+and reads the program address from D:519D plus this index. P:4767–476F
+adds three for a negative count and calls the result. The table below
+uses positive counts. Read with `fw89 dsp-mem read 51A3 1` and
+`fw89 dsp-mem read 51F6 7` after headset setup on both emulated
+phones. Checked against the EL71 patch listing, S75 program reads
+at P:1923 and the mask ROM listing.
+
+| Header | Table word | S75 entry | EL71 entry | Observed setup |
+|---|---|---|---|---|
+| 60D9 | D:51F6 | P:1924 | P:191F | Stores E495 and enters the common setup |
+| 61DA | D:51F7 | P:1928 | P:1923 | Stores E49A and enters the same setup, which copies 18 parameters to D:ED54 |
+| 62DE | D:51FB | P:0570 | P:0570 | Stores FCB9 and branches to P:FC80 |
+| 63DF | D:51FC | P:FCA6 | P:FCA6 | The page read at startup copies 22 words from D:CB22 to the structure at r7 + 11 |
+| 6486 | D:51A3 | P:0AD6 | P:0AD6 | Stores 0AE0 and branches to P:DB9F |
+
+These are setup observations. The ROM page during the stock player's
+callback is unverified. No frame retrieval interface was established
+from these headers.
+
+Across both scripts, entries open/volume/close, 44.1/48 kHz, mono/stereo
+and volume steps 0/10/15, the 72 single-entry runs agreed with
+`tools/audio_scripts.py` on 768 DSP commands after normalization.
+Compare against `Sim.request(entry, prelude=False)` for word indices
+10/14/11 hex. Apply the executor's form-dependent truncation or zero
+padding to command 37 and clear word 2 of commands 45 and 49. Keep
+the preliminary ASP pass in firmware. It affects S75 jump-table numbering.
+The CLI output is useful for inspecting routes, but is not a ready-to-send
+DSP command stream. The format has no operation for FW89's command 57,
+per-frame sample processing or returning encoded data to the A2DP worker.
+
+### Equalizer and decoder selection
+
+Compared the ordered DSP commands from 40 single open requests with
+audioscript-tool 0.0.2. Inputs were S75 and EL71, PlaySpk with no
+accessory and PlayBTSBC with HsetBTSt, PCM0 stereo, Volume 10, Freq44
+and Freq48, each with Bypass and EqSet1 through EqSet4. For each fixed
+board, route and rate the commands for Bypass and EqSet1 were identical.
+Sets 2, 3 and 4 were identical to one another and omitted two records.
+See selector 13 (fact 23), script word 30D6 on S75 and 2F95 on EL71.
+The stereo parameter records at 30F4/310A and 314B/3161 on S75, or
+2FB3/2FC9 and 300A/3020 on EL71, feed the common setup above.
+This comparison does not establish a mapping for arbitrary EQ gains.
+
+With PlayBTSBC, stereo, Freq44, Volume 10 and bypass, the PCM0, AMR,
+ADPCM0 and VIDEO open requests emitted 19, 10, 18 and 8 DSP commands
+respectively on S75 and 16, 5, 15 and 5 on EL71. ADPCM0 adds DUser14
+(command 50) at script word 1C62 and 1BA3 respectively. These are route
+setups. They do not establish a compressed input buffer or decoded output
+contract. The Format selector (facts 23–24) has no MP3, AAC or FLAC case.
+FW89 keeps its decoders and five adjustable EQ filters. A script can
+select settings but cannot execute the per-sample biquad arithmetic.
+
 ## Traces used
 
 Made with `tools/emu/emu.py start <name> --device siemens-<board> --flash <fullflash>
@@ -203,3 +280,25 @@ interpreters agreed on all 628 sequences, including the handset call
 selectors (Format Call, Freq08, Volume 8). E71 starts at the EL71 volume
 settings with its own routing script. Physical output levels and microphone
 operation still need hardware testing.
+
+### PCM processing and reuse
+
+On S75v40, running the open script for PCM0, PlaySpk, stereo, no accessory,
+volume 10 and EQ bypass selects the sample rate at script word 0x27AB.
+Command 45 sets the PCM block size at 0x279B (16 kHz) or 0x27A6 (44.1 kHz).
+The switch at 0x206B also changes the command 43 descriptors for both
+channels, including slots 0x6209 and 0x630A at 0x214C and 0x2158 for
+44.1 kHz. Repeating at 8, 16, 32, 44.1 and 48 kHz gives five different
+parameter sets. The downstream chain includes the two channels and the
+output stage (0x2197–0x21A7 at 44.1 kHz). This shows configuration of
+the live PCM route. It does not establish an independent resampler or a
+mixer with a second arbitrary PCM input and caller-owned output.
+
+In the 0801 DSP ROM listing the middle of the three pages covering
+P:E495 has entry points at P:E495 and P:E49A. P:E495–E49E selects
+D:5C04 or D:5C10 and reads D:ED52 or D:ED53. P:E49E–E4C0 uses
+D:ED60 and a coefficient pointer at D:ED54 for a multiply-accumulate
+loop. The other pages do not have both entries at those boundaries.
+The address alone therefore does not identify a callable filter. Its
+state belongs to the active route. FW89 leaves that state alone and
+uses its own direct-output filter, interpolation and software mixing.

@@ -76,6 +76,8 @@ static void test_parse(void) {
 	CHECK(url_parse(&u, "https://host:0/") == -EINVAL);
 	CHECK(url_parse(&u, "https://[::1]/") == -EINVAL);
 
+	CHECK(url_parse(&u, "http://host\r\nX:test/") == -EINVAL);
+	CHECK(url_parse(&u, "http://host/a b") == -EINVAL);
 	CHECK(url_parse(&u, "ftp://h/") == -EINVAL);
 	CHECK(url_parse(&u, "") == -EINVAL);
 	CHECK(url_parse(&u, "http://") == -EINVAL);
@@ -108,6 +110,7 @@ static void test_join(void) {
 	char text[64];
 
 	CHECK(url_parse(&base, "http://h/dir/page.html") == 0);
+	CHECK(url_join(&out, &base, "/a\rb") == -EINVAL);
 	CHECK(url_join(&out, &base, "e.html") == 0);
 	CHECK_STR(out.path, "/dir/e.html");
 	CHECK_STR(out.host, "h");

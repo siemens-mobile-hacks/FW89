@@ -233,7 +233,10 @@ struct dsp_direct_granule {
 	size_t words;
 	unsigned int head, frames;
 	bool again;
+	bool flac; /* append the FLAC group already in the job buffer */
 };
+/* After direct start, before any samples. Five Q13 taps per band, feedback negated. */
+int dsp_pcm_direct_eq(const int16_t *taps, unsigned bands);
 int dsp_pcm_direct_start(unsigned int channels, uint16_t gain);
 int dsp_pcm_direct_granule(const struct dsp_direct_granule *g, unsigned *cookie);
 int dsp_pcm_direct_gain(uint16_t gain);
@@ -243,6 +246,14 @@ int dsp_pcm_direct_end(void);
 /* Whether granules can run now: false while a traffic channel holds the XRAM or a packet channel
  * the staging words they go through (doc/hw/dsp-memory-map.md facts 26 and 28). */
 bool dsp_pcm_direct_ready(void);
+
+/* Matching-rate synthesis to SBC. One granule plus up to 127 buffered
+ * frames yields at most five complete 128-pair stereo frames. Returns
+ * band words, or a negative error. Stop with NULL to discard the tail. */
+#define DSP_BT_BANDS 1280
+int dsp_pcm_bt_start(unsigned channels, uint16_t gain);
+int dsp_pcm_bt_granule(const struct dsp_direct_granule *g, unsigned *cookie, int16_t *bands);
+int dsp_pcm_bt_stop(int16_t *bands);
 /* Plays out what is queued, then silence, and stops (the stock stop sequence). */
 int dsp_pcm_stop(void);
 /* Stops the stream for good (switch-off): a later dsp_pcm_start() returns -ESHUTDOWN. Safe while
@@ -320,6 +331,7 @@ struct dsp_flac_frame {
 #define DSP_FLAC_MAX_FRAME 19192u
 
 struct dsp_flac_stats {
+	uint32_t direct; /* complete frames without ARM PCM readback */
 	uint32_t frames;  /* decoded on the DSP */
 	uint32_t refused; /* not taken (too long, unsupported) or failed on the DSP */
 	uint32_t slices;  /* FLAC_RUN commands */
@@ -332,6 +344,8 @@ struct dsp_flac_stats {
 bool dsp_flac_available(void);
 /* Decodes one frame into pcm (blocksize * channels samples): the frame count, or a negative
  * errno (-ENOTSUP for what the DSP code doesn't take); the caller decodes the frame itself then. */
+typedef int (*dsp_flac_sink)(void *ctx, unsigned head, unsigned frames);
+long dsp_flac_direct(const struct dsp_flac_frame *f, unsigned skip, dsp_flac_sink sink, void *ctx);
 long dsp_flac_decode(const struct dsp_flac_frame *f, int16_t *pcm);
 void dsp_flac_get_stats(struct dsp_flac_stats *out, bool reset);
 /* Reads the loaded code back: the number of words that differ from it, or a negative errno. */
@@ -361,6 +375,12 @@ bool dsp_aac_available(void);
 int dsp_aac_frame(uint16_t *job, size_t words, int16_t *pcm, size_t samples, unsigned *cookie);
 void dsp_aac_get_stats(struct dsp_synth_stats *out, bool reset);
 
+/* Interleaved stereo: 128 new sample pairs and the preceding 72 pairs.
+ * Initialize cookie to zero for a new stream or discontinuity.
+ * Returns false for ARM fallback. Output is two planes of 128 subbands. */
+bool dsp_sbc_analyze(const int16_t *pcm, const int16_t *history,
+                     int16_t *bands, unsigned *cookie);
+
 /* Per-channel upsampling, 2..6 phases of 64 taps. in includes 63 samples
  * of history before count new samples. Return the input count completed,
  * so the caller can resume on the ARM at the next whole phase group. */
@@ -371,3 +391,10 @@ struct dsp_fir_stats {
 unsigned dsp_fir_upsample(const int16_t *taps, unsigned phases, const int16_t *in,
         unsigned count, int16_t *out, unsigned stride);
 void dsp_fir_get_stats(struct dsp_fir_stats *out);
+
+/* Elapsed time for admitted jobs. Busy counts immediate ARM fallbacks. */
+struct dsp_sbc_stats {
+	uint32_t frames, fallback, errors, max_us, reused, busy;
+	uint64_t elapsed_us;
+};
+void dsp_sbc_get_stats(struct dsp_sbc_stats *out);

@@ -6,29 +6,24 @@ key hash
 key up
 key center
 expect settings/bluetooth
-key up
+key up                       # Last saved device
 key center
 expect settings/bt-device
 shot saved
-key up
-key up
-key center
-expect settings/bt-pin
-key soft_right
-expect settings/bluetooth
-key center
-expect settings/bt-device
 key down
-key center
+key down
+key center                   # Disable auto-connect
 expect settings/bt-device
 cfg lang=ru
 shot auto-off
 key down
-key down
-key down
-key center
+key center                   # Audio codec
 shot more
-key up
-key up
-key center
+key up                       # SBC High
+key center                   # Save without starting a connection
+expect settings/bt-device
+key center                   # Connect
 expect settings/bluetooth
+wait 2400                    # a saved host must not request a new PIN
+expect settings/bluetooth
+shot headphones

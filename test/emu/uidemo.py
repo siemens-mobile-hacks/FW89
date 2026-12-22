@@ -136,6 +136,7 @@ def boot_screen_gone(name):
 
 class Phone:
     def __init__(self, name, board):
+        self.board = board
         self.name = name
         self.log = ROOT / 'build/run' / name / 'serial.log'
         roles = tomllib.loads((ROOT / f'boards/{board}.toml').read_text())['keys']

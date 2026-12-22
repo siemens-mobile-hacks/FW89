@@ -26,7 +26,7 @@ def q15(value):
 
 
 def p43():
-	return [round(q ** (4 / 3) * 2**P43_BITS) for q in range(256)]
+	return [round(q ** (4 / 3) * 2**P43_BITS) for q in range(352)]
 
 
 def frac():

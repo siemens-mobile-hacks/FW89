@@ -326,13 +326,17 @@ def after_crash(a, phone, flash, n, seq, failures):
     else:
         print(f'logs: crash {n}: report {len(data)} bytes in {len(statuses)} kind-0x89 parts, '
               'CRC-32 right', flush=True)
+    # The logs worker can finish copying EXIT after the UI and shell are ready.
+    wanted = rf'logs: crash report /data/fw89var/logs/crash-{n}\.log from EXIT seq {seq}: [^\n]*'
+    if not phone.wait_after(0, wanted, 30):
+        failures.append(f'crash {n}: no copy of EXIT seq {seq} announced on the console')
+        return
     log = phone.output(f'cat /data/fw89var/logs/crash-{n}.log') or ''
     for what in (r'FW89 crash report', r'kind: panic', r'pc [0-9a-f]{8} lr [0-9a-f]{8}',
                  r'r0  [0-9a-f]{8}', r'stack [0-9a-f]{8}-[0-9a-f]{8}, \d+ words from sp',
                  r'\n[0-9a-f]{8}:( [0-9a-f]{8}){1,8}\n', r'last lines:', r'dump:'):
         if not re.search(what, log):
             failures.append(f'crash-{n}.log has no "{what}"')
-    wanted = rf'logs: crash report /data/fw89var/logs/crash-{n}\.log from EXIT seq {seq}: [^\n]*'
     dmesg = phone.output_with('cat /data/fw89var/logs/dmesg.log', wanted)
     line = re.search(wanted, dmesg)
     if not line:

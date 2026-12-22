@@ -50,6 +50,14 @@ int fw89_bluetooth_discover(void) {
 #endif
 }
 
+int fw89_bluetooth_search(void) {
+#ifdef FW89_SDK_BLUETOOTH
+	return bluetooth_search();
+#else
+	return -ENOTSUP;
+#endif
+}
+
 int fw89_bluetooth_stop_search(void) {
 #ifdef FW89_SDK_BLUETOOTH
 	return bluetooth_stop_search();
@@ -198,6 +206,71 @@ int fw89_bluetooth_transfer(unsigned id, bool cancel) {
 #else
 	(void)id;
 	(void)cancel;
+	return -ENOTSUP;
+#endif
+}
+
+void fw89_bluetooth_details(struct fw89_bluetooth_details *out) {
+	if (!out)
+		return;
+#ifdef FW89_SDK_BLUETOOTH
+	struct bluetooth_details current;
+	_Static_assert(sizeof(current) == sizeof(*out), "Bluetooth details layout");
+	bluetooth_details(&current);
+	memcpy(out, &current, sizeof(current));
+#else
+	*out = (struct fw89_bluetooth_details){0};
+#endif
+}
+
+int fw89_bluetooth_start(const char *address, unsigned mode, const char *path, unsigned session) {
+#ifdef FW89_SDK_BLUETOOTH
+	return bluetooth_start(address, mode, path, session);
+#else
+	(void)address;
+	(void)mode;
+	(void)path;
+	(void)session;
+	return -ENOTSUP;
+#endif
+}
+
+int fw89_bluetooth_local(char name[64], const char *set, int visible) {
+#ifdef FW89_SDK_BLUETOOTH
+	return bluetooth_local(name, set, visible);
+#else
+	(void)name;
+	(void)set;
+	(void)visible;
+	return -ENOTSUP;
+#endif
+}
+
+int fw89_bluetooth_options(const char *address, int codec) {
+#ifdef FW89_SDK_BLUETOOTH
+	return bluetooth_options(address, codec);
+#else
+	(void)address;
+	(void)codec;
+	return -ENOTSUP;
+#endif
+}
+
+int fw89_bluetooth_mode(const char *address, int mode) {
+#ifdef FW89_SDK_BLUETOOTH
+	return bluetooth_mode(address, mode);
+#else
+	(void)address;
+	(void)mode;
+	return -ENOTSUP;
+#endif
+}
+
+int fw89_bluetooth_speed(unsigned baud) {
+#ifdef FW89_SDK_BLUETOOTH
+	return bluetooth_speed(baud);
+#else
+	(void)baud;
 	return -ENOTSUP;
 #endif
 }

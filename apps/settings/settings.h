@@ -30,7 +30,8 @@ void datetime_push(fw89_app *app);
 const char *datetime_now_text(char *buf, size_t len);
 
 /* Bluetooth (bluetooth.c). */
-struct fw89_bluetooth_status;
 void bt_push(fw89_app *app);
 void bt_pause(fw89_app *app);
-const char *bt_summary(const struct fw89_bluetooth_status *st);
+void bt_summary(char *out, size_t size);
+
+void bt_open(fw89_app *app, const char *arg);
