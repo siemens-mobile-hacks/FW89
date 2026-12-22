@@ -220,3 +220,37 @@ shot pin-blocked
 key center
 expect home
 status registration=registered
+# A call is answered and rejected with the keypad locked and a dialog up; the dialog comes back
+# after it.
+status locked=1
+alert low-battery 8
+expect home+lowbattery
+status call=incoming number=8916
+expect call
+key soft_right
+saw reject
+status call=none
+expect home+lowbattery
+status locked=0
+status call=incoming number=8916
+expect call
+key center
+saw answer
+status call=active callms=0
+alert pin
+expect call
+status call=none
+expect home+pin
+alert battery-empty 9
+expect home+batteryempty
+status call=incoming number=8916
+expect call
+key center
+saw answer
+status call=active callms=0
+expect call+batteryempty
+key end
+saw hangup
+status call=none
+expect home+batteryempty
+alert none

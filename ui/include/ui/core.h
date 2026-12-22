@@ -411,6 +411,7 @@ fw89_screen *ui_dial_screen(void);
 /* The call screen takes its keys with the keypad locked too: ui_call_takes_keys() says so, and
  * ui_call_key() passes them. */
 bool ui_call_takes_keys(void);
+bool ui_call_ringing(void); /* an incoming call waits for an answer */
 void ui_call_key(const struct fw89_key *k);
 uint32_t ui_call_tick(void);
 void ui_ussd_start(const char *code);
@@ -589,6 +590,11 @@ void ui_lock_hint_close(void);
 void ui_sysmodal_show(enum ui_sysmodal m, int value);
 void ui_sysmodal_close(void);
 enum ui_sysmodal ui_sysmodal_get(void);
+/* A call has the keys, whatever dialog is up: false for the screens no call comes over (start,
+ * switching off, charging while off). */
+bool ui_sysmodal_under_call(void);
+/* The call came, changed or went: the dialog hides behind it or shows again. */
+void ui_layer_call(void);
 /* SIM PIN (ui/chrome/layer.c): the dialog comes up while the registration is PIN_REQUIRED and
  * goes when it stops; ui_pin_key takes its keys; ui_pin_result is the card's answer. */
 void ui_pin_required(bool required);

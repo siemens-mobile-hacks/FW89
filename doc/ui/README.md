@@ -813,8 +813,10 @@ system screens without a header, so the number gets the whole width:
     *Hold*, then *Resume* when the network confirms the hold. End works while held too.
   - **Incoming:** *Answer* (left softkey, centre or Send) and *Reject* (right softkey or END).
     The incoming call lights the screen without unlocking it.
-    The call screen takes its keys with the keypad locked too, and under a system dialog it
-    waits behind the dialog.
+    The call screen takes its keys with the keypad locked and with a system dialog up too: the
+    low-battery, SIM PIN and charging-details dialogs hide behind the call and show again after
+    it. A battery alert during a call shows a toast. The battery-empty countdown stays in front
+    except while the phone rings, but the keys are the call's.
   - **Ended:** *Call ended* and, when the network said why, the cause (*Busy.*, *No answer.*,
     *Number not in use.*, …); the time is the call's length if it connected. *Done* (right
     softkey, centre or END) closes the screen, back on the idle screen (not in the dialler).

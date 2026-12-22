@@ -765,8 +765,26 @@ static void build_modal(void) {
 	ui_softkeys_create(L.modal_obj, l, FW89_ICON_NONE, r);
 }
 
+bool ui_sysmodal_under_call(void) {
+	return L.modal != UI_SYS_BOOT && L.modal != UI_SYS_SHUTDOWN && L.modal != UI_SYS_CHARGING;
+}
+
+/* The battery-empty countdown only makes room while the phone rings. */
+static bool modal_hidden(void) {
+	return ui_call_shown && L.modal != UI_SYS_NONE && ui_sysmodal_under_call() &&
+	       (L.modal != UI_SYS_BATTERY_EMPTY || ui_call_ringing());
+}
+
+void ui_layer_call(void) {
+	if (!L.modal_obj || lv_obj_is_hidden(L.modal_obj) == modal_hidden())
+		return;
+	lv_obj_set_hidden(L.modal_obj, modal_hidden());
+	ui_changed();
+}
+
 /* Keeps the layer's stacking: dialogs, then the lock card, the HUD, the toast. */
 static void restack(void) {
+	ui_layer_call();
 	lv_obj_t *order[] = {L.modal_obj, L.lock_obj, L.hud_obj, L.toast_obj};
 	for (unsigned i = 0; i < 4; i++)
 		if (order[i])
@@ -1047,7 +1065,9 @@ void ui_layer_path(char *buf, size_t len) {
 	        "+chargediag"};
 	size_t o = strlen(buf);
 	snprintf(buf + o, len - o, "%s%s%s%s",
-	        L.modal == UI_SYS_SHUTDOWN && L.restart ? "+restart" : names[L.modal],
+	        L.modal == UI_SYS_SHUTDOWN && L.restart ? "+restart"
+	        : modal_hidden()                        ? ""
+	                                                : names[L.modal],
 	        L.lock_shown ? "+lock" : "",
 	        L.hud_shown ? "+hud" : "", L.toast_shown ? "+toast" : "");
 }
