@@ -278,10 +278,10 @@ def _check_flash(c, doc, chips):
 
 def _flash_chips(c, peripherals, data_dir):
     chips = sorted((p for p in peripherals.values() if p.get('type') == 'cfi-flash'),
-                   key=lambda p: p.get('ebu', {}).get('cs', 0))
+                   key=bsp.chip_select)
     if not chips:
         c.fail('the bsp board has no cfi-flash chip')
-    return [bsp.cfi_geometry(data_dir, chip['flash']['vid'], chip['flash']['pid']) for chip in chips]
+    return [bsp.cfi_geometry(data_dir, *bsp.flash_ids(chip)) for chip in chips]
 
 
 def _gpio_names(c, cfg, cpu_pins):
@@ -301,17 +301,16 @@ def _keypad(c, peripherals, resolve):
     if not matrix or matrix.get('type') != 'key-matrix':
         c.fail('the bsp board has no key-matrix KEYPAD_MATRIX')
 
-    def lines(table, prefix, gnd):
-        out = {}
-        for key, pin_name in table.items():
-            m = re.fullmatch(prefix + r'(\d+)', key)
-            if not m:
-                c.fail(f'bsp KEYPAD_MATRIX: bad line "{key}"')
-            out[int(m.group(1))] = KP_GND if gnd and pin_name == KP_GND else resolve(pin_name)
-        return dict(sorted(out.items()))
-
-    kp_out = lines(matrix.get('out', {}), 'out', False)
-    kp_in = lines(matrix.get('in', {}), 'in', True)
+    kp_out, kp_in = {}, {}
+    for line, pin_name in matrix.get('pins', {}).items():
+        m = re.fullmatch(r'(IN|OUT)(\d+)', line)
+        if not m:
+            c.fail(f'bsp KEYPAD_MATRIX: bad line "{line}"')
+        if m[1] == 'OUT':
+            kp_out[int(m[2])] = resolve(pin_name)
+        else:
+            kp_in[int(m[2])] = KP_GND if pin_name == KP_GND else resolve(pin_name)
+    kp_out, kp_in = dict(sorted(kp_out.items())), dict(sorted(kp_in.items()))
     keys = []
     for name, contacts in matrix.get('keys', {}).items():
         if name not in KEY_NAMES:
@@ -338,15 +337,15 @@ def _end_key(c, peripherals, resolve):
     end = peripherals.get('END_KEY')
     if not end or end.get('type') != 'key-switch':
         c.fail('the bsp board has no key-switch END_KEY')
-    target = end.get('out', {}).get('out')
+    target = end.get('pins', {}).get('OUT')
     if target == PMIC_END_PORT:
-        pin_name = peripherals.get('PMIC', {}).get('out', {}).get(PMIC_END_OUT)
+        pin_name = peripherals.get('PMIC', {}).get('pins', {}).get(PMIC_END_OUT)
         if pin_name is None:
-            c.fail(f'the bsp PMIC has no out.{PMIC_END_OUT} for the END key')
+            c.fail(f'the bsp PMIC has no pins.{PMIC_END_OUT} for the END key')
     else:
         pin_name = target
     return {'key': end['key'], 'pin_name': pin_name, 'gpio': resolve(pin_name),
-            'level': end.get('level', 0)}
+            'level': int(end.get('props', {}).get('level', 0))}
 
 
 def _adc_input(port):
@@ -361,14 +360,15 @@ def _adc(c, cfg, overlay):
     found = {}
     for name, entry in peripherals.items():
         port = entry.get('port') or {}
+        props = entry.get('props', {})
         kind = entry.get('type')
-        if kind == 'voltage-divider' and _adc_input(port.get('out')) is not None:
-            source = peripherals.get(str(port.get('in', '')).split(':')[0], {})
-            value = source.get('voltage', 0) if source.get('type') == 'battery' else 0
-            channel = (_adc_input(port['out']), 'resistor_divider', entry.get('top', 0),
-                       entry.get('bottom', 0), value)
-        elif kind == 'resistor' and set(port) == {'a'} and _adc_input(port['a']) is not None:
-            channel = (_adc_input(port['a']), 'resistor', 0, 0, entry.get('value', 0))
+        if kind == 'voltage-divider' and _adc_input(port.get('OUT')) is not None:
+            source = peripherals.get(str(port.get('IN', '')).split(':')[0], {})
+            value = source['props'].get('voltage', 0) if source.get('type') == 'battery' else 0
+            channel = (_adc_input(port['OUT']), 'resistor_divider', props.get('top', 0),
+                       props.get('bottom', 0), value)
+        elif kind == 'resistor' and set(port) == {'A'} and _adc_input(port['A']) is not None:
+            channel = (_adc_input(port['A']), 'resistor', 0, 0, props.get('value', 0))
         else:
             continue
         if channel[0] in found:
@@ -698,7 +698,7 @@ def load(name, boards_dir, data_dir):
     panel = {'driver': driver, 'id': PANELS[driver], 'backlight': backlight}
     for key, hi in (('width', 1024), ('height', 1024), ('rotation', 270)):
         mine = c.int(panel_table, key, 'panel.', 0, hi, required=False)
-        theirs = lcd.get(key)
+        theirs = lcd.get('props', {}).get(key)
         if mine is not None and theirs is not None and mine != theirs:
             c.fail(f'panel.{key} = {mine} but the bsp\'s LCD0 has {theirs}')
         value = mine if mine is not None else theirs
@@ -711,15 +711,16 @@ def load(name, boards_dir, data_dir):
         c.fail(f'panel rotation {panel["rotation"]} isn\'t a multiple of 90')
 
     pmic_cfg = peripherals.get('PMIC', {})
-    pmic = {'type': pmic_cfg.get('type'), 'addr': pmic_cfg.get('addr'),
-            'revision': pmic_cfg.get('revision')}
+    pmic_props = pmic_cfg.get('props', {})
+    pmic = {'type': pmic_cfg.get('type'), 'addr': pmic_props.get('addr'),
+            'revision': pmic_props.get('revision')}
     if not isinstance(pmic['type'], str) or not isinstance(pmic['addr'], int) \
             or not isinstance(pmic['revision'], int):
         c.fail(f'bsp board {bsp_name}: PMIC needs type, addr and revision')
 
-    ram_size = peripherals.get('SDRAM', {}).get('ram', {}).get('size')
+    ram_size = peripherals.get('SDRAM', {}).get('props', {}).get('size')
     if not isinstance(ram_size, int):
-        c.fail(f'bsp board {bsp_name} has no SDRAM ram.size')
+        c.fail(f'bsp board {bsp_name} has no SDRAM size')
 
     kp_out, kp_in, keys = _keypad(c, peripherals, resolve)
     end = _end_key(c, peripherals, resolve)

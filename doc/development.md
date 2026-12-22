@@ -60,16 +60,19 @@ of their own submodules (the bsp's `third_party/printf` is for its test programs
 | `third_party/lvgl` | https://github.com/lvgl/lvgl.git | `v9.6.0` (latest v9) | `80ca777e37a2b176770726a02e07a6fb79ef0b39` |
 | `third_party/siegsm` | `../siegsm` (local sibling) | `main` | `f09fc58b19af5beb770813114b9cdb449a70bef7` |
 | `third_party/sieffs` | `../sieffs` ([upstream](https://github.com/siemens-mobile-hacks/sieffs)) | `main` | `249de53f4f02e3434b57a0e195c32f3b34a99cb2` |
-| `third_party/bsp` | https://github.com/Azq2/pmb887x-dev.git | the commit pmb887x-emu uses | `43e8e232d1e56cec0da8ecd5a2cd97ad0a6fd83b` |
+| `third_party/bsp` | https://github.com/Azq2/pmb887x-dev.git | the commit pmb887x-emu uses | `8c288420b1555385f2304e24c87f3cbb733ef68c` |
+| `third_party/hwdb` | https://github.com/siemens-mobile-hacks/hwdb | the commit pmb887x-emu uses | `30775c5c725dfbeb9f106fbd85d76440e0d3f115` |
 | `third_party/mbedtls` | https://github.com/Mbed-TLS/mbedtls.git | `v3.6.8` (latest 3.6 LTS) | `82e69999f91126589a28b70dd75b69fbcabe2711` |
 
 The initial pins were taken on 2026-12-06. Mbed TLS was updated on 2026-12-08, sieffs on 2026-12-13
-and the bsp on 2026-12-18 (to the emulator's 43e8e23).
+and the bsp on 2026-12-21 (to the emulator's 8c28842, which moved the board TOMLs, register
+descriptions and CFI dumps to hwdb, added then).
 
 **Moving a pin:** check out the new revision inside the submodule, `git add third_party/<name>`,
-and update this table and [../THIRD_PARTY.md](../THIRD_PARTY.md) in the same commit. The bsp pin
-follows the emulator: take `git -C /workspace/pmb887x-emu/bsp rev-parse HEAD`, so the register
-data matches the emulator binary. The bsp is read-only to FW89 (architecture §3).
+and update this table and [../THIRD_PARTY.md](../THIRD_PARTY.md) in the same commit. The bsp and
+hwdb pins follow the emulator: take `git -C /workspace/pmb887x-emu-latest/bsp rev-parse HEAD` and
+the same for `hwdb`, so the board and register data match the emulator binary. Both are read-only
+to FW89 (architecture §3).
 
 ## Checks
 
@@ -453,7 +456,8 @@ $E stop emu-el71
   `--accessory`, `--startup`, `--gdb` (port 1234, so one instance at a time), `--trace`,
   `--trace-io`, `--trace-log`, `--trace-time` are passed to the emulator; any trace goes to
   `trace.log`. `--icount shift=3,sleep=off` clocks the CPU by instructions (8 ns each, the
-  emulator's `--qemu-icount`), for speeds that don't depend on the host. Arguments after `--` go to QEMU, for example `-- -rtc base=2025-01-01T12:00:00`
+  emulator's `--qemu-icount`), for speeds that don't depend on the host. `PMB887X_MEMORY_TIMING=1`
+  in the environment turns on the memory cost model (`--memory-timing`). Arguments after `--` go to QEMU, for example `-- -rtc base=2025-01-01T12:00:00`
   for a fixed clock (the phone adds its own time-zone setting) or `-icount shift=3,sleep=off`.
 - **Flash writes:** the emulator opens the flash read-only by default, so whatever the phone
   programs is gone after `stop`. `--rw` keeps it in the copy, `build/run/<name>/flash.bin`

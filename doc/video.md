@@ -641,8 +641,8 @@ memory during open. Host allocator totals do not give exact ARM heap usage.
 
 These measurements use the debug image, flash boot and an emulated EL71 at 208 MHz.
 Both images use the same merged build inputs (acdc5f5), relinked with just the video
-objects changed. Set `PMB887X_MEMORY_TIMING=1` before starting pmb887x-emu, equivalent to
-`--memory-timing`, and check the variable in the running QEMU process. Use the headset,
+objects changed. Set `PMB887X_MEMORY_TIMING=1` before starting `tools/emu/emu.py`, which passes
+`--memory-timing`, and check for `memory-timing=on` in `emu.log`. Use the headset,
 a FAT32 card, the normal portrait player and default YUV output. The view is 240 × 180.
 In these earlier runs, the startup overlay used the UI path before direct VUY took over.
 

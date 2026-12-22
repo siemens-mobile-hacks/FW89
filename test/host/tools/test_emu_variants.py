@@ -35,8 +35,8 @@ class FlashVariant(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.boards = Path(self.tmp.name) / 'board'
         self.boards.mkdir()
-        (self.boards / 'siemens-el71.toml').write_text('[peripheral.FLASH0]\nflash = { vid = 0x0020, pid = 0x8819 }\n')
-        # As the bsp's S75: its dies in a file of an included file of a list.
+        (self.boards / 'siemens-el71.toml').write_text('[peripheral.FLASH0]\nprops = { vid = 0x0020, pid = 0x8819 }\n')
+        # As hwdb's S75: its dies in a file of an included file of a list.
         (self.boards / 'include').mkdir()
         (self.boards / 'siemens-s75.toml').write_text(
             '[board]\nextends = ["include/gpio.toml", "include/pins.toml"]\n')
@@ -56,9 +56,9 @@ class FlashVariant(unittest.TestCase):
 
     def test_pair(self):
         text = self.board('siemens-el71+flash-0089.880d-0001.227e')
-        self.assertIn('[peripheral.FLASH0]\nflash = { vid = 0x0089, pid = 0x880D }', text)
-        self.assertIn('[peripheral.FLASH1]\ntype = "cfi-flash"\nbus = "EBU"\nebu.cs = 2\n'
-                      'flash = { vid = 0x0001, pid = [0x227E, 0x2230, 0x2200] }', text)
+        self.assertIn('[peripheral.FLASH0]\nprops = { vid = 0x0089, pid = 0x880D }', text)
+        self.assertIn('[peripheral.FLASH1]\ntype = "cfi-flash"\npins = { CE = "EBU_CS2" }\n'
+                      'props = { vid = 0x0001, pid = 0x227E, pid2 = 0x2230, pid3 = 0x2200 }', text)
 
     def test_named_variant(self):
         self.assertEqual(emu.flash_peripherals(self.boards / 'siemens-s75.toml'), ['FLASH0', 'FLASH1'])
@@ -68,7 +68,7 @@ class FlashVariant(unittest.TestCase):
 
     def test_single(self):
         text = self.board('siemens-el71+flash-0089.887e')
-        self.assertIn('flash = { vid = 0x0089, pid = 0x887E }', text)
+        self.assertIn('props = { vid = 0x0089, pid = 0x887E }', text)
         self.assertNotIn('FLASH1', text)
         with self.assertRaisesRegex(emu.EmuError, 'second flash'):
             self.board('siemens-s75+flash-0089.887e')
@@ -91,7 +91,7 @@ class Battery(unittest.TestCase):
         (self.boards / 'include/x75.toml').write_text(
             '[board]\nmixins = [\n\t"mixins/analog.toml",\n]\n')
         (self.boards / 'include/mixins/analog.toml').write_text(
-            '[peripheral.BATTERY]\ntype = "battery"\nvoltage = 3700\n')
+            '[peripheral.BATTERY]\ntype = "battery"\nprops = { voltage = 3700 }\n')
         (self.boards / 'generic.toml').write_text('[peripheral.FLASH0]\nx = 1\n')
         patcher = patch.object(emu, 'emulator_boards', return_value=self.boards)
         patcher.start()
@@ -106,15 +106,15 @@ class Battery(unittest.TestCase):
         got, text = self.board('siemens-s75')
         self.assertEqual(got, str(self.out / 'board.toml'))
         self.assertEqual(text, '[board]\nextends = "../board/siemens-s75.toml"\n\n'
-                         f'[peripheral.BATTERY]\nvoltage = {emu.BATTERY_MV}\n')
+                         f'[peripheral.BATTERY]\nprops = {{ voltage = {emu.BATTERY_MV} }}\n')
 
     def test_path_and_variant(self):
         _, text = self.board(str(self.boards / 'siemens-s75.toml'), 3900)
         self.assertIn('extends = "../board/siemens-s75.toml"', text)
-        self.assertIn('[peripheral.BATTERY]\nvoltage = 3900', text)
+        self.assertIn('[peripheral.BATTERY]\nprops = { voltage = 3900 }', text)
         _, text = self.board('siemens-s75+flash-0089.887e')
-        self.assertIn(f'[peripheral.BATTERY]\nvoltage = {emu.BATTERY_MV}', text)
-        self.assertIn('flash = { vid = 0x0089, pid = 0x887E }', text)
+        self.assertIn(f'[peripheral.BATTERY]\nprops = {{ voltage = {emu.BATTERY_MV} }}', text)
+        self.assertIn('props = { vid = 0x0089, pid = 0x887E }', text)
 
     def test_none(self):
         self.assertEqual(self.board('siemens-s75', 0), ('siemens-s75', None))
