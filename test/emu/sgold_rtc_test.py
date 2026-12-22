@@ -36,7 +36,7 @@ def press(name, con, key):
     before = len(con.text())
     monitor(name, f'sendkey {key} 100')
     wait(con, r'sgold: \w+ release', before)
-    time.sleep(.5)
+    emu.phone_sleep(name, 1)
 
 
 def ram_boot(name, payload):
@@ -58,13 +58,16 @@ def exercise(name, flash, payload=None):
         print(f'first start: {first.group(0)}', flush=True)
         if not payload:
             wait(con, 'input: END released', timeout=90)
-        emu.phone_sleep(name, 1)
+            wait(con, 'fw89_main: ui 0', timeout=90)
+        emu.phone_sleep(name, 3)
         press(name, con, 'kp_enter')
-        # The RAM image's menu opens on Java, Settings the gear at the bottom right; the
-        # installed one's list reaches Settings five rows down.
-        for key in (('down', 'right', 'right') if payload else ('down',) * 5):
+        emu.phone_sleep(name, 2)  # the menu ignores # until its apps are listed
+        # The RAM image's menu opens on Java, Settings the gear at the bottom right; # opens
+        # the last of the installed one's, Settings.
+        for key in (('down', 'right', 'right') if payload else ('kp_divide',)):
             press(name, con, key)
-        press(name, con, 'kp_enter')  # Settings
+        if payload:
+            press(name, con, 'kp_enter')
         # Date and time follows Display in the RAM image's rows, Sound and Display otherwise.
         for _ in range(1 if payload else 2):
             press(name, con, 'down')

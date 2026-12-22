@@ -30,9 +30,9 @@ import emu  # noqa: E402
 
 # Hashes only. Never publish the control or images of its contents.
 SCREENS = {
-    'drives': '252502a2aeadd217e1dec76052484687b7da7e0e36eb94d364ada1dc2d34b741',
+    'drives': '9e216969a3f837ebed909aef4bf1abaec08d9dbb2ad94b05099bd9a884411da9',
     'config': '4efbd9821fe1ee53d4f4ac57bfded27359101c692b518127ec2cc5f78143a1f2',
-    'drives-config': '1f73661a15e98af92b66719121dbddc2981c646ed95994cff317f9285258e3a1',
+    'drives-config': '240c6348528dba1c38091595cd9c6ce3f5107201bd6fa5afbdf89c9de913e61a',
 }
 MOUNTS = re.compile(r'sgold: (/\S+) mounted')
 
@@ -50,11 +50,12 @@ def exercise(name, flash, record):
             subprocess.run([*EMU, 'shot', name, out], check=True, stdout=subprocess.DEVNULL)
             with Image.open(out) as im:
                 require(im.size == (132, 176), 'wrong panel dimensions')
-                region = im.convert('RGB').crop((0, 16, 132, 176))
+                # The drive lists from below Phone, whose free space changes with the logs written.
+                region = im.convert('RGB').crop((0, 16 if label == 'config' else 64, 132, 176))
             digest = hashlib.sha256(region.tobytes()).hexdigest()
             if digest == SCREENS[label]:
                 return
-            if record and deadline.expired() - 6:
+            if record and deadline.expired():
                 recorded.append(f'{label} {digest}')
                 return
             require(not deadline.expired(), f'{label}: got {digest}, see {out}')
@@ -77,7 +78,7 @@ def exercise(name, flash, record):
         emu.phone_sleep(name, 2)
         press('f2')  # Files
         screen('drives')
-        press('down', 2)
+        press('down', 3)
         press('kp_enter')
         screen('config')
         press('f2')

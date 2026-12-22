@@ -663,14 +663,16 @@ def check_sgold(a, base, name):
             if not rec or rec[0][1] != 0xF0 or not statuses or any(st != 0xF0 for st in statuses):
                 failures.append(f'crash {n}: seq {seq} and its parts not checked: {rec} {statuses}')
 
-        # A watchdog stop: every client's timeout cut to 1 ms (platform/watchdog/watchdog.c struct
-        # client: name, timeout_ms, last_us, used), so the next check finds one missed, as a hung
-        # thread's; the PMIC watchdog is no longer served (the emulator doesn't switch off:
+        # A watchdog stop: every client's timeout cut to 1 ms and its idle flag cleared
+        # (platform/watchdog/watchdog.c struct client, 48 bytes: timeout_ms at 4, idle at 21), so
+        # the next check finds one missed, as a hung thread's; the PMIC watchdog is no longer served (the emulator doesn't switch off:
         # doc/emu-gaps). No crash record follows (no SGOLD turn-off reason yet), and the next start
         # copies nothing.
         clients = sg_symbol('clients')
-        phone, gdb = sg_boot(a, name, flash, [f'set {{unsigned int}}0x{clients + 24 * i + 4:x} = 1'
-                                              for i in range(8)])
+        phone, gdb = sg_boot(a, name, flash, [
+            cmd for client in range(clients, clients + 8 * 48, 48)
+            for cmd in (f'set {{unsigned int}}0x{client + 4:x} = 1',
+                        f'set {{unsigned char}}0x{client + 21:x} = 0')])
         if not phone:
             return failures + ['watchdog: no UI']
         start = phone.size()
