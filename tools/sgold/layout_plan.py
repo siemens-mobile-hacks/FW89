@@ -27,8 +27,8 @@ MAX_RANGES = (
 )
 APPS = (0x1000000, 0x17e0000)
 CRASHLOG = (0x17e0000, 0x1800000)
-# The S66's pooled disk before D114's amendment of 2026-12-18 (201 sectors, the apps area's range
-# without the then reserved audio sectors): FW89 still mounts one, without apps area.
+# The S66's older pooled disk (201 sectors, the apps area's range without the then reserved audio
+# sectors): FW89 still mounts one, without apps area.
 OLD_RANGES = (
     (0x20000, 0x80000),
     (0xa0000, 0x220000),

@@ -62,8 +62,8 @@ void audio_route_poll(void);
 /* Connected handset speech, serialized by audiod's output thread. */
 int audio_route_call(bool active);
 /*
- * The stock's click on a key press, the PMIC's key-click generator (doc/hw/pmic.md fact 42), on
- * the phones whose stock firmware plays it; -ENOTSUP elsewhere. audiod's output thread calls it.
+ * The stock's click on a key press, the PMIC's key-click generator (doc/hw/pmic.md fact 42):
+ * every SGOLD2 phone has it (fact 44). 0 or a negative errno. audiod's output thread calls it.
  */
 int audio_route_key_click(void);
 

@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * The cell monitor's data and lines (fw89/cell.h). fw89_cell_get() asks services/telephony for
- * the stack's cell and layer 1's values; without a telephony build nothing answers: -ENOSYS.
+ * the stack's cell and layer 1's values; without FW89_SDK_MESSAGING nothing answers: -ENOSYS.
  * fw89_cell_line() turns the structure into the lines a screen or a console shows: the same
  * text everywhere, so that a test of the console reads what the screen says.
  */

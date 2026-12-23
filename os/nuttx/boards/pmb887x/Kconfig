@@ -52,10 +52,11 @@ config FW89_RAMBOOT
 	---help---
 		An image that the bsp's UART boot (boot.sh and its preloader) loads into SDRAM and
 		runs, for hardware tests (doc/ramboot.md, D38). It mounts the phone's own FFS
-		partitions read-write on the phone's flash and programs or erases nothing else
-		(tools/ramboot/check_flash_writes.py fails the build otherwise), maps the rest of the
-		flash read-only, reads the DSP stream from the stock firmware in place, and writes
-		only the PMIC registers and values of the stock allow-list.
+		partitions read-write on the phone's flash and programs or erases nothing else but
+		two EEFULL fields, block 5436 +0x12, 2 bytes, and block 5439 +0x34, 16 bytes
+		(D130, D137; tools/ramboot/check_flash_writes.py fails the build otherwise), maps the
+		rest of the flash read-only, and writes only the PMIC registers and values of the
+		stock allow-list. The payload carries the DSP stream.
 
 config FW89_APPFS
 	bool "/app, the installed packages"

@@ -25,7 +25,7 @@ Builds FW89's debug image (unless --no-build) and runs, each from the flash the 
              region (D43) is still erased.
   rate       only with --only: on an empty volume (tools/fw89.py's), "fw89 fs rate" runs the
              stress pattern for --rate-seconds of phone time and prints the updates per second
-             in each 5 s window (doc/hw/nor-flash.md, "metadata_max").
+             in each 5 s window.
 Every instance is stopped. Prints
 "PASS <board>: nor-data" or FAIL lines.
 

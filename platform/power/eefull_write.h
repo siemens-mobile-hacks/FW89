@@ -1,8 +1,8 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * FW89's one kind of EEFULL write (D130, amended 2026-12-18; D132, amended 2026-12-19;
- * doc/hw/eefull-write.md): a new copy of a block with a few bytes changed, the stock's way, planned
- * and programmed by the sieeeprom library (third_party/sieeeprom). FW89's policy on top:
+ * FW89's one kind of EEFULL write (D130, D132, D137; doc/hw/eefull-write.md): a new copy of a block
+ * with a few bytes changed, the stock's way, planned and programmed by the sieeeprom library
+ * (third_party/sieeeprom). FW89's policy on top:
  * - The ELKA layout (EL71, E71, S68): only blocks stored inline (at most 0x200 bytes). The record
  *   goes in the 16-byte A halves below its entry, so the 1 KiB program regions stay in control
  *   mode (doc/hw/nor-flash.md fact 16).

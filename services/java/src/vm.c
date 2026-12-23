@@ -438,10 +438,6 @@ void JVMSPI_FreeSystemProperty(const char *value) {
 	(void)value;
 }
 
-/* Everything Java is waiting. The VM's own timer may want the thread back in timeout ms
-   (-1: no limit); a MIDlet's event loop that waits in getEvent() is unblocked by its event or
-   its deadline; a stop request or an event wakes the wait. The VM's scheduler is checked
-   again before the VM runs on. */
 /* JVM_Stop() between two time slices. It is meant for native code, where the stack of a Java
    thread runs on top of the slice's: with _primordial_sp set it switches back to the frame the
    slice saved there, which is gone once JVM_TimeSlice() has returned (the phone then branched
@@ -466,6 +462,9 @@ static void take_stop(void) {
 	stop_vm();
 }
 
+/* After every time slice. The VM's own timer may want the thread back in timeout ms
+   (-1: no limit); a MIDlet's event loop that waits in getEvent() is unblocked by its event or
+   its deadline; a stop request or an event wakes the wait. */
 void JVMSPI_CheckEvents(JVMSPI_BlockedThreadInfo *blocked_threads, int blocked_threads_count,
         jlong timeout) {
 	midp_events_check(blocked_threads, blocked_threads_count);

@@ -11,9 +11,10 @@ requires that hal_cfi_sgold_disk stores nothing: FW89's disk runs hold the
 running stock firmware.
 
 A RAM-boot image programs and erases the phone's own FFS volumes and nothing else (doc/ramboot.md,
-D38 amended 2026-12-11), but for the E71's one EEFULL field (D130 amended 2026-12-18): programs
-only, inside the window hal_cfi_eeprom_window() opens on one record, which hal_cfi_writable
-checks first. tools/fw89.py build --ram and os/bare/build.sh run this after the link.
+D38), but for two EEFULL fields, block 5436 +0x12, 2 bytes (D130), and block 5439 +0x34, 16 bytes
+(D137): programs only, inside the window hal_cfi_eeprom_window() opens on one record, which
+hal_cfi_writable checks first. tools/fw89.py build --ram and os/bare/build.sh run this after the
+link.
 
 An image with the NOR driver (hal/src/cfi) must route every flash write through hal_cfi_put,
 which checks the address against hal_cfi_writable (the board file's [[stock_ffs]]) before it
@@ -35,19 +36,18 @@ With the AMD command set (hal/src/cfi/cfi_amd.c, the functions cfi_amd_*), also:
   hal_cfi_put: the AMD sequences reach the flash through hal_cfi_put only.
 An image without the driver (the bare payload) must hold no flash writer at all.
 
-One more routine may send flash commands: hal_boot_flash_id (hal/src/boot/flash_id.S), the
-read-only ID probe that D38's amendment of 2026-12-10 allows. Its disassembly must store nothing
-but CFI Query (0x98), Read Identifier (0x90), Read Array (0xFF), and AMD's unlock cycles (0xAA,
-0x55) and Reset (0xF0): every store a strh directly after the mov of one of them into the stored
-register, the two unlock cycles only as AA, 55, 90 in a row without a branch or condition (AMD's
-autoselect), no other store, no call, no branch out of the routine and no other instruction than
-the probe needs. Any program, erase, lock or configuration command in it, or anything the check
-can't prove to be one of these, fails.
+One more routine may send flash commands: hal_boot_flash_id (hal/src/boot/flash_id.S), the read-only
+ID probe that D38 allows. Its disassembly must store nothing but CFI Query (0x98), Read Identifier
+(0x90), Read Array (0xFF), and AMD's unlock cycles (0xAA, 0x55) and Reset (0xF0): every store a strh
+directly after the mov of one of them into the stored register, the two unlock cycles only as AA,
+55, 90 in a row without a branch or condition (AMD's autoselect), no other store, no call, no branch
+out of the routine and no other instruction than the probe needs. Any program, erase, lock or
+configuration command in it, or anything the check can't prove to be one of these, fails.
 
-And one more: hal_boot_flash_otp (hal/src/boot/flash_otp.S), the IMEI's OTP read that D38's
-amendment of 2026-12-11 (the IMEI) allows, checked the same way with its own commands: CFI Query
-(0x98) and Read Array (0xFF) on an Intel/ST die; on an AMD die the unlock cycles only as AA, 55,
-88 (Secured Silicon entry) or AA, 55, 90, 00 (its exit), and 0x88, 0x90 and 0x00 nowhere else.
+And one more: hal_boot_flash_otp (hal/src/boot/flash_otp.S), the IMEI's OTP read that D38 allows,
+checked the same way with its own commands: CFI Query (0x98) and Read Array (0xFF) on an Intel/ST
+die; on an AMD die the unlock cycles only as AA, 55, 88 (Secured Silicon entry) or AA, 55, 90, 00
+(its exit), and 0x88, 0x90 and 0x00 nowhere else.
 """
 
 import re

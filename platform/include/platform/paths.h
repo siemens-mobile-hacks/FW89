@@ -18,8 +18,8 @@
 #define FW89_VAR_SMS       FW89_VAR "/sms"       /* the SMS store's own state */
 #define FW89_VAR_TEST      FW89_VAR "/test"      /* the debug commands' file-system tests */
 
-/* The system log while /data is not a mounted sieffs but the card is (D113's amendment of
-   2026-12-18): dmesg.log goes to the card, and back to FW89_VAR_LOGS when /data mounts. */
+/* The system log while /data is not a mounted sieffs but the card is (D113): dmesg.log goes to the
+   card, and back to FW89_VAR_LOGS when /data mounts. */
 #define FW89_CARD_VAR      "/card/fw89var"
 #define FW89_CARD_LOGS     FW89_CARD_VAR "/logs"
 

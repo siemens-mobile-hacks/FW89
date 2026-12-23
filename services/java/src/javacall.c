@@ -1,8 +1,8 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * The javacall functions that the VM's javacall port (cldc/src/vm/os/javacall) and PCSL call,
- * on POSIX (doc/java.md): time, printing, the tick timer and the heap. Mutexes, conditions,
- * sockets, files and the rest of javacall belong to MIDP, which is not ported yet.
+ * The javacall functions that the VM's javacall port (cldc/src/vm/os/javacall) and PCSL call, on
+ * POSIX (doc/java.md): time, printing, the tick timer and the heap. The rest of javacall (mutexes,
+ * conditions, sockets, files) isn't needed: FW89's MIDP has its own natives (midp.c).
  */
 #include <pthread.h>
 #include <sched.h>

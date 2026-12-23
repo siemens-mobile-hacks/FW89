@@ -17,8 +17,7 @@ static char values[16u + FW89_CELL_NEIGH_MAX][FW89_CELL_VALUE_MAX];
 static fw89_timer *timer;
 static fw89_screen *shown;
 
-/* The lines now. Without the stack (radio off, no telephony build) the cell stays empty and
- * every line says so. */
+/* The lines now. With the radio off the cell stays empty and every line says so. */
 static void read_cell(void) {
 	int err = fw89_cell_get(&cell);
 

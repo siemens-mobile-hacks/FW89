@@ -473,8 +473,6 @@ int dsp_synth_direct_poke(void) {
 	return ret;
 }
 
-/* The FIFO empty, its channels and the gain the first block starts at. The codec's program and
- * tables load with its first job. */
 /* Each enabled band has separate left/right histories and a common set of taps. */
 int dsp_synth_eq(const int16_t *taps, unsigned bands) {
 	uint16_t state[50] = {0}, rows[60];
@@ -511,6 +509,8 @@ int dsp_synth_eq(const int16_t *taps, unsigned bands) {
 	return ret;
 }
 
+/* The FIFO empty, its channels and the gain the first block starts at. The codec's program and
+ * tables load with its first job. */
 int dsp_synth_direct_begin(unsigned channels, uint16_t gain) {
 	uint16_t control[4] = {0, 0, (uint16_t)channels, gain};
 	_Static_assert(FW89_DSP_MP3_CORE_CUR == FW89_DSP_MP3_CORE_WR + 3, "WR, RD, NCH, CUR");

@@ -1,10 +1,10 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * "fw89 camera-dump [SIZE]": one raw frame of a still size's CIF mode (0 1280x1024, 1 640x480,
- * 2 320x240 (default), 3 240x320; 4: the stock's recording row, 176x144 in the CIF's format 4,
- * whose layout is unknown) with the CIF's and the sensor's registers, to
- * /card/fw89var/camera/ (or /data/fw89var/camera/ without a card); third_party/siecamera's
- * tools/siecamera_raw.py renders it. Works while the Camera is open.
+ * "fw89 camera-dump [SIZE]": one raw frame of a still size's CIF mode (0 1280x1024; 1 and 3
+ * 1280x960, which the still halves or crops; 2 320x240 (default); 4: the stock's recording row,
+ * 176x144 in the CIF's format 4, three planes whose sample order is unchecked) with the CIF's and
+ * the sensor's registers, to /card/fw89var/camera/ (or /data/fw89var/camera/ without a card);
+ * third_party/siecamera's tools/siecamera_raw.py renders it. Works while the Camera is open.
  * "fw89 camera-bench": encode time of every still size from a synthetic frame, of a video GOP
  * (MPEG-4 Part 2 and H.264 at 320x240 and 176x144, a still scene with a moving object and a
  * panning one, D140) and of AAC-LC sound, no camera needed. "fw89 camera-bench SECTION..." runs

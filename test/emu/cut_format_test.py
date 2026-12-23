@@ -5,7 +5,7 @@
 FW89 is installed on a copy of the board's fullflash, and the format of the stock /cache volume is
 then cut as a power loss would leave it:
   el71, s75: FFS_1's first blocks formatted and empty, the next one's header written part way
-             (state FC), the rest erased (doc/hw/nor-flash.md, "Formats a cut stopped");
+             (state FC), the rest erased (doc/storage.md, "A format that was cut");
   s66:       every FFS_B block erased and its header written part way (state FC).
 sieffs mounts such a volume empty and read-only. Two starts:
   1. found:   "storage: /cache: its last format was interrupted", then once the UI is up the

@@ -7,7 +7,7 @@ import java.io.InputStream;
 
 /*
  * FW89's images (doc/java.md): ARGB pixels in an int[]; a mutable one is drawn into with its
- * Graphics, an immutable one is decoded from PNG or copied.
+ * Graphics, an immutable one is decoded from PNG or JPEG, or copied.
  */
 public class Image {
 	public static final int TRANS_NONE = 0;

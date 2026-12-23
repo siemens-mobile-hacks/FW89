@@ -4,8 +4,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-/* Starts the telephony stack in its own thread (FW89_TELEPHONY builds only). Returns 0 or a
- * negative errno. */
+/* Starts the telephony stack in its own thread. Returns 0 or a negative errno. */
 int telephony_start(void);
 /* Connected speech only. False before startup, on hold and with the radio off. */
 bool telephony_call_active(void);

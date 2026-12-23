@@ -147,7 +147,7 @@ struct audiod_status {
 	uint32_t duration_ms; /* 0 when unknown */
 	uint32_t track;       /* counts opened tracks; changes with every open and gapless switch */
 	uint32_t sample_rate; /* of the track */
-	uint32_t out_rate;    /* the DSP's: 32000, 44100 or 48000 */
+	uint32_t out_rate;    /* the DSP's: 16000, 22050, 24000, 32000, 44100 or 48000 */
 	uint32_t underruns;   /* output blocks the ring couldn't fill since start-up */
 };
 

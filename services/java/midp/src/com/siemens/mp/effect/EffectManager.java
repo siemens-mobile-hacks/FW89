@@ -6,8 +6,8 @@ import fw89.midp.SilentPlayer;
 
 /*
  * The Siemens API's effects (doc/java-siemens-api.md): the effect numbers are not documented
- * and FW89 drives no illumination effects, so each one lights the screen for as long as it is
- * started (the backlight request) and otherwise behaves as a Player that ends at once.
+ * and FW89 drives no illumination effects, so each one lights the screen when it is started
+ * (the backlight request) and otherwise behaves as a SilentPlayer, which ends after a second.
  */
 public class EffectManager {
 	private EffectManager() {

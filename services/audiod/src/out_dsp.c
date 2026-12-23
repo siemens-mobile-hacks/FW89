@@ -272,7 +272,7 @@ static int o_stop(void *ctx) {
 	return err;
 }
 
-/* MIDI: the DSP synth with the bank from the flash (doc/audiod.md "MIDI"). */
+/* MIDI: the DSP synth with the bank the image carries (doc/audiod.md "MIDI"). */
 static int o_midi_bank(void *ctx, struct midi_bank *bank) {
 	struct dsp_midi_bank b;
 	int err = dsp_midi_bank(&b);

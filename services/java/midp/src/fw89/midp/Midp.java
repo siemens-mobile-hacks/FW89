@@ -98,8 +98,6 @@ public final class Midp {
 		return new String(b, 0, n);
 	}
 
-	/* "name, icon, class" of a MIDlet-n property: the class. Some suites name it as a path
-	   ("pkg/Main"); that is the class pkg.Main. */
 	/* The suite's platform string (D68): its "Phone name" option, else its FW89-Platform
 	   property ("siemens" or "fw89"), else FW89's own. */
 	static boolean siemensPlatform(int option, String property) {
@@ -108,6 +106,8 @@ public final class Midp {
 		return property != null && property.trim().equalsIgnoreCase("siemens");
 	}
 
+	/* "name, icon, class" of a MIDlet-n property: the class. Some suites name it as a path
+	   ("pkg/Main"); that is the class pkg.Main. */
 	static String midletClass(String property) {
 		if (property == null)
 			return null;

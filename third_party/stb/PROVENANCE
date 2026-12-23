@@ -18,11 +18,10 @@ Local changes (SHA-256 of the changed file
   to 2.30's code, marked "FW89:"; to report upstream. It was a speed-up for cut-short files, not
   a bounds fix.
 
-FW89 compiles it in services/mediad/src/picture/stb.c (its decoders for
-progressive JPEG, GIF, BMP, TGA and PNM; doc/pictures.md) with STBI_NO_STDIO,
-STBI_NO_LINEAR, STBI_NO_HDR, STBI_NO_SIMD, STBI_NO_FAILURE_STRINGS, STBI_NO_THREAD_LOCALS,
-STBI_ONLY_JPEG/GIF/BMP/TGA/PNM and STBI_MAX_DIMENSIONS 16384, and with -fwrapv: the IDCT's int
-arithmetic overflows on damaged data, and its results are clamped.
+FW89 compiles it in services/mediad/src/picture/stb.c (its decoders for BMP, TGA
+and PNM; doc/pictures.md) with STBI_NO_STDIO, STBI_NO_LINEAR, STBI_NO_HDR, STBI_NO_SIMD,
+STBI_NO_FAILURE_STRINGS, STBI_NO_THREAD_LOCALS,
+STBI_ONLY_BMP/TGA/PNM and STBI_MAX_DIMENSIONS PIC_MAX_SIDE, and with -fwrapv.
 
 Why v2.34: the newest release, after the November 2026 bug-fix releases (2.31-2.34) on top of
 2.28's security fixes; stb_image's own note recommends Wuffs where security comes first. FW89

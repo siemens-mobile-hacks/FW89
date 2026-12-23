@@ -3,12 +3,11 @@
 """powerd's charging in the emulator against the stock EL71v45's writes (doc/powerd.md,
 "Charging supervision"; doc/hw/charging.md facts 15-17, 37, 44, 48; D98), one board.
 
-The emulator has no charger, no PMIC interrupt and a fixed battery voltage and temperature
-(doc/emu-gaps/2026-12-14-charging-supervision.md), and it can't run the stock firmware with a
-charger, so the expected writes are the documented stock ones, not a stock trace. The supply, the
-board temperature and the PMIC's events are faked ("fw89 powerd fake-charger / fake-temp /
-fake-events"); the fake supply reaches platform/power too, so its CHARGE_CONTROL writes and
-PM_CHARGE_UC (GPIO 44) are the real ones, read from the emulator's PMIC and GPIO traces.
+The expected writes are the documented stock ones, not a stock trace. The supply, the board
+temperature and the PMIC's events are faked in powerd, not by the emulator's own charger ("fw89
+powerd fake-charger / fake-temp / fake-events"); the fake supply reaches platform/power too, so its
+CHARGE_CONTROL writes and PM_CHARGE_UC (GPIO 44) are the real ones, read from the emulator's PMIC
+and GPIO traces.
 
 Every phone (EL71, S75, S68; their stocks' charging is decoded, charging.md facts 28-66):
   1. A wall charger at 25 C on the board (fake-temp 2980): "state=active path=pulsed", then

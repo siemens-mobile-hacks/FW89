@@ -172,11 +172,11 @@ SGOLD_MAPS = {
     'b56': {'FFS': [(0x1600000, 0x1D00000)], **_B_SMALL, **_KEPT_B},
     'sk65': {'FFS': [(0x1600000, 0x1D00000), (0x2020000, 0x4000000)], **_B_SMALL, **_KEPT_B},
 }
-# The apps area (D111, one run per D114's amendment of 2026-12-18) of each map: flash offsets, end
-# excluded, from tools/re/stock_volumes.py's apps_spans() over every dump (its --check compares).
-# The SGOLD crash log (D117) is outside: A 17E0000-1800000, B 7E0000-800000 (with 800000-840000,
-# which shares FW89's body's partition). The S66's audio sectors 1180000-11C0000 are apps area: the
-# image carries both resources (D111), nothing reads the flash there.
+# The apps area (D111, D114) of each map: flash offsets, end excluded, from
+# tools/re/stock_volumes.py's apps_spans() over every dump (its --check compares). The SGOLD crash
+# log (D117) is outside: A 17E0000-1800000, B 7E0000-800000 (with 800000-840000, which shares FW89's
+# body's partition). The S66's audio sectors 1180000-11C0000 are apps area: the image carries both
+# resources (D111), nothing reads the flash there.
 _APPS_B = [(0xA0000, 0x200000), (0x220000, 0x7E0000)]
 SGOLD_APPS = {
     'a': [(0x1000000, 0x17E0000)],

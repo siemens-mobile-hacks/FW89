@@ -180,10 +180,10 @@ struct player {
 	bool midi_on;      /* the synth runs */
 	bool midi_restart; /* stop the synth; it starts again at the player's position */
 	unsigned int midi_output;
-	/* The bank is looked for once, at the first MIDI track, on a thread of its own (bank_main);
+	/* The bank is asked for once, at the first MIDI track, on a thread of its own (bank_main);
 	 * until it is known that track waits. */
 	struct midi_bank bank;
-	int bank_state; /* BANK_UNKNOWN, BANK_SEARCHING, BANK_READY or the search's -errno */
+	int bank_state; /* BANK_UNKNOWN, BANK_SEARCHING, BANK_READY or a -errno */
 	pthread_t bank_th;
 	bool bank_started;
 	uint16_t frame[MIDI_FRAME_WORDS];
@@ -1722,8 +1722,8 @@ static int midi_load(const char *path, uint8_t **data, size_t *len) {
 	return err;
 }
 
-/* The bank search (about 256 ms on a RAM boot), off the service thread and below the UI. A
- * MIDI track opened meanwhile waits for it; one that fails with it is reported as not opened. */
+/* Asks the output for the bank, off the service thread and below the UI. A MIDI track opened
+ * meanwhile waits for it; one that fails with it is reported as not opened. */
 static void *bank_main(void *arg) {
 	struct player *p = arg;
 	struct midi_bank bank;

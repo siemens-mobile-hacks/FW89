@@ -268,10 +268,9 @@ static const char *state_name(int s) {
 
 /*
  * Records go out together: Mbed TLS hands over each record of a flight on its own (TLS 1.3's
- * ChangeCipherSpec and Finished; TLS 1.2's key exchange, ChangeCipherSpec and Finished), and a
- * TCP send without write buffering returns only once its data is acknowledged, a round trip each:
- * seconds over GPRS. They wait in the session until Mbed TLS wants to read or the call that made
- * them ends (flush()).
+ * ChangeCipherSpec and Finished; TLS 1.2's key exchange, ChangeCipherSpec and Finished), and a send
+ * each can make a packet each, which costs time over GPRS. They wait in the session until Mbed TLS
+ * wants to read or the call that made them ends (flush()).
  */
 static int send_raw(struct fw89_tls *t, const unsigned char *buf, size_t len) {
 	TRACE_IO_START;

@@ -8,7 +8,7 @@ import fw89.midp.FileConn;
 
 /*
  * The Siemens API's image files and pixels (doc/java-siemens-api.md). Files are named as on the
- * stock phones ("0:/x.png", "4:\\x.png"); FW89 reads PNG only and writes BMP only.
+ * stock phones ("0:/x.png", "4:\\x.png"); FW89 reads PNG and JPEG and writes BMP only.
  */
 public class Image extends com.siemens.mp.ui.Image {
 	public static final int FILE_BMP = 1;

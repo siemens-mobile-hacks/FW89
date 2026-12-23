@@ -71,10 +71,10 @@ static const struct fw89_sgold_map *stock_map;
 
 #define STOCK_COUNT (sizeof(volumes) / sizeof(volumes[0]))
 #ifdef STOCK_WRITE
-/* FW89's own disk (D116): the map's disk runs in address order, or the S66's pooled disk from
- * before D114's amendment of 2026-12-18 (OLD_RUNS: 201 sectors, the apps area's range too). An old
- * disk stays read-write without an apps area until Erase drives makes the map's (the user is
- * told, fw89_storage_old_disk()); it is never converted silently. */
+/* FW89's own disk (D116): the map's disk runs in address order, or the S66's older pooled disk
+ * (OLD_RUNS: 201 sectors, the apps area's range too). An old disk stays read-write without an apps
+ * area until Erase drives makes the map's (the user is told, fw89_storage_old_disk()); it is never
+ * converted silently. */
 #define DISK_RUNS 6
 static const uint32_t old_runs[DISK_RUNS][2] = {
 	{0xa0020000, 0xa0080000}, {0xa00a0000, 0xa0220000},
@@ -305,8 +305,8 @@ static struct hal_cfi_chip chip;
 static bool chip_probed;
 /* Writes to every volume, once all are mounted. */
 static bool mounts_ready;
-/* Before that, only what sieffs repairs in its mount (sgold.md): the one volume being mounted, from
- * the thread that mounts it (mount_repaired()). */
+/* Before that, only what sieffs repairs in its mount (third_party/sieffs/doc/sgold.md): the
+ * one volume being mounted, from the thread that mounts it (mount_repaired()). */
 static const struct stock *repairing;
 static pid_t repairer;
 /* A CFI error: no write until a restart. */

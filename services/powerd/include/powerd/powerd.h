@@ -48,9 +48,10 @@
  *   powerd: alert <low|empty> percent=<n>
  *   powerd: charge state=<none|wait|active|full|fault|inhibited> reason=<..>
  *           path=<none|stepped|pulsed|on-off> code=<0-5> current=<mA> duty=<0-100> high=<mV>
- *           low=<mV> temp=<board 0.1 K|-> battery=<0.1 K|-> ticks=<n> deadline=<n> q=<0-100>
- *           busy=<0|1> request=<mA> ret=<0|-errno>
- *                                   (every check, 5 s, while a supply is in, and on a change)
+ *           low=<mV> temp=<board 0.1 K|-> battery=<0.1 K|->   (on a change)
+ *   powerd: charge timer ticks=<n> deadline=<n> q=<0-100> busy=<0|1> request=<mA> ret=<0|-errno>
+ *   powerd: charge step q=<n> ...   (both after the state's line when something is wrong)
+ *                                   SGOLD phones have one line of their own (sgold_charge.c)
  *   powerd: dsp <gated|busy|error> <ret>
  *   powerd: shutdown <reason>      powerd: restart <reason>      powerd: sync
  */
@@ -71,7 +72,7 @@ enum powerd_mode_id {
 
 enum powerd_alert_id {
 	POWERD_ALERT_NONE = 0,
-	POWERD_ALERT_LOW = 1,   /* 10 % or less: "Battery low" once */
+	POWERD_ALERT_LOW = 1,   /* 10 % or less: "Battery low", again every 5 min */
 	POWERD_ALERT_EMPTY = 2, /* at the cut-off voltage: the switch-off countdown, cancelled when it
 	                           clears (a charger, the voltage back above the cut-off) */
 };
@@ -114,10 +115,10 @@ enum powerd_charge_state {
 /* Why the supervision is in FAULT or INHIBITED. */
 enum powerd_charge_reason {
 	POWERD_CHARGE_OK = 0,
-	POWERD_CHARGE_PMIC_OVERVOLTAGE = 1, /* IRQ_STATUS_2 bit 5 (fault) */
+	POWERD_CHARGE_PMIC_OVERVOLTAGE = 1, /* IRQ_STATUS_2 bit 5; only logged (D107) */
 	POWERD_CHARGE_OVERVOLTAGE = 2,      /* the battery above 4250 mV for 11 checks (fault) */
-	POWERD_CHARGE_SHORT = 3,            /* IRQ_STATUS_2 bit 1 (fault) */
-	POWERD_CHARGE_UNEXPECTED = 4,       /* IRQ_STATUS_2 bit 2 (fault) */
+	POWERD_CHARGE_SHORT = 3,            /* IRQ_STATUS_2 bit 1; only logged */
+	POWERD_CHARGE_UNEXPECTED = 4,       /* IRQ_STATUS_2 bit 2; only logged */
 	POWERD_CHARGE_TIMEOUT = 5,          /* 3 hours of charging without full (fault) */
 	POWERD_CHARGE_TEMPERATURE = 6,      /* outside the battery's window, or the board too hot */
 	POWERD_CHARGE_NO_TEMPERATURE = 7,   /* no fresh temperature reading */

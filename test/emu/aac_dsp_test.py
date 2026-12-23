@@ -112,7 +112,8 @@ def check_automatic(ph):
 
 
 def check_switches(ph, board, streams):
-    """FLAC's decoder (EL71 only), MP3's and AAC's job programs in turn in the codec overlay."""
+    """FLAC's decoder (checked on the EL71 only), MP3's and AAC's job programs in turn in the codec
+    overlay."""
     sequence = [('/data/switch.mp3', 'mp3-dsp'), (streams[0][0], 'aac-dsp')]
     if board == 'el71':
         sequence.insert(0, ('/data/switch.flac', 'flac-dsp'))

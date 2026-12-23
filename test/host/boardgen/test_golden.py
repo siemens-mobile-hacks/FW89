@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: MIT
-"""boardgen's tables for the EL71 and S75 against references that don't go through boardgen:
+"""boardgen's tables for the EL71, E71, S75 and S68 against references that don't go
+through boardgen:
 
 - GPIOs: the bsp's generated lib/gen/board_siemens_<board>.h, resolved through pmb8876_regs.h;
 - keys, matrix lines, END and ADC (the bsp's header has none of them): hwdb's board TOMLs, read

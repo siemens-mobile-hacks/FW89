@@ -398,9 +398,9 @@ static int ee_errno(int err) {
 }
 
 /*
- * A new copy of an EEFULL block the stock's way (D130, amended 2026-12-18; eefull_write.h): only
- * 5436's sub-range and 5439's learning sums (D137, the owner's "1. Yes" of 2026-12-19) are
- * allowed, in the ELKA layout and (the owner, 2026-12-19) the S75's SG layout. Planned and written with the data region held (EEFULL shares its
+ * A new copy of an EEFULL block the stock's way (eefull_write.h): only 5436's sub-range (+0x12, 2
+ * bytes, D130) and 5439's learning sums (+0x34, 16 bytes, D137) are allowed, in the ELKA and the
+ * S75's SG layout. Planned and written with the data region held (EEFULL shares its
  * read-while-write partition), then read back. The HAL's window refuses any byte outside the new
  * record and the old copy's state word.
  */

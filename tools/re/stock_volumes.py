@@ -35,11 +35,10 @@ KEPT = ('BCORE', 'EELITE', 'EEFULL')
 WINDOWS = ((0x80000, 0xA0000), (0x840000, 0xE00000))
 MODEL_AT = 0x210
 SECTOR = 0x20000
-# The apps area's windows (D111; one run per layout since D114's amendment of 2026-12-18) per
-# layout, flash offsets, end excluded: on layout A (EELITE at FE0000) the space above the flash
-# partitions holding FW89's code, below the FFS; on layouts B the stock code around FW89's boot
-# window, up to the crash log. Layout B's space from FW89's body's end to the stock's volumes is
-# FW89's disk (SGOLD_DISK), not apps area.
+# The apps area's windows (D111; one run, D114) per layout, flash offsets, end excluded: on layout A
+# (EELITE at FE0000) the space above the flash partitions holding FW89's code, below the FFS; on
+# layouts B the stock code around FW89's boot window, up to the crash log. Layout B's space from
+# FW89's body's end to the stock's volumes is FW89's disk (SGOLD_DISK), not apps area.
 APPS_WINDOWS = {'a': ((0x1000000, 0x1800000),), 'b': ((0xA0000, 0x840000),)}
 # Kept out: the SGOLD crash log (D117), 0x17E0000 on layout A and 0x7E0000 on layouts B; on B the
 # rest of that window, 0x800000-0x840000, shares a partition with FW89's body (flasher only) and is

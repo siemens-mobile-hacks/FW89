@@ -495,7 +495,7 @@ static int radio_cmd(int argc, char *argv[]) {
 #ifdef CPU_SCCU_SLEEP
 /* sleep [on|off]: the SCCU sleep (D86, platform/cpu.h; on at boot) allowed or not, until the
    next start, and its counts since boot or the last cpu-info reset:
-   "sleep: <on|off> veto=<user,cable|-> client=<0|1> ref=<valid|-> refs=<n> ref_failed=<n> timer=<0|1> rtc_syncs=<n>"
+   "sleep: <on|off> veto=<user,cable,usb|-> client=<0|1> ref=<valid|-> refs=<n> ref_failed=<n> timer=<0|1> rtc_syncs=<n>"
    "sleep: sleeps=<n> early=<n> abandoned=<n> missed=<n> dma=<n> frames=<n> longest=<frames> ms=<asleep>
     stm_lost_ms=<n> short_os=<n> limited_os=<n> short_wdt=<n>"
    "sleep: os_limit <task, or timer function in hex>=<sleeps it refused or shortened> ..."

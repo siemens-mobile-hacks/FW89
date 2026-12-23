@@ -42,7 +42,7 @@ int fw89_camera_dump(unsigned index, int fd);
 #define FW89_RECORD_TEST   1u /* flags: the test pattern */
 /* flags: Motion JPEG pictures and IMA ADPCM sound (8 kHz mono) in AVI at a constant
    FW89_RECORD_FPS, with empty frames between the pictures, the header and index rewritten at
-   every FW89_RECORD_KEY_MS (D140, amended 2026-12-19). fd must be seekable. */
+   every FW89_RECORD_KEY_MS (D140). fd must be seekable. */
 #define FW89_RECORD_AVI    2u
 /* The video sizes in order: 0 176x144 (the default), 1 320x240; -EINVAL past the last. */
 int fw89_camera_video_size(unsigned index, unsigned *width, unsigned *height);

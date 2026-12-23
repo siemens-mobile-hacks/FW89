@@ -193,8 +193,8 @@ void enc_ima_block(struct enc_ima *s, const int16_t *pcm, uint8_t *out);
 /* --- AVI ------------------------------------------------------------------------------------ */
 
 /*
- * An AVI writer for recordings (D140, amended 2026-12-19): Motion JPEG video (MJPG, every frame
- * a baseline JPEG) and optionally IMA ADPCM sound, at a constant frame rate. OpenDML (AVI 2.0)
+ * An AVI writer for recordings (D140): Motion JPEG video (MJPG, every frame a baseline JPEG) and
+ * optionally IMA ADPCM sound, at a constant frame rate. OpenDML (AVI 2.0)
  * indexes: a super index (indx) per stream in the header, and a standard index chunk (ix00,
  * ix01) at the start of each segment of up to ENC_AVI_SEGMENT_FRAMES frames or ENC_AVI_IX
  * chunks, reserved at its full size; RIFF AVIX extensions past ENC_AVI_RIFF_MAX, so a file can

@@ -698,12 +698,10 @@ static void power_use(uint32_t now) {
 /* --- Screen, DSP, alerts -------------------------------------------------------------------- */
 
 /*
- * With the screen off the DSP is idled whenever it is awake and audiod isn't playing: at the
- * screen's off, then every DSP_RETRY_MS. That covers playback, a beep, layer 1 or a call that
- * ends after the screen went off, and anything that woke the DSP meanwhile.
+ * With the screen off and audiod not playing, idles the DSP: at the screen's off, then again
+ * DSP_RETRY_MS after a try at the earliest, and only after something changed (dsp_armed): the DSP
+ * is woken by a client, and each client's change wakes powerd (the bus).
  */
-/* Tries again DSP_RETRY_MS after a try, and only after something changed (dsp_armed): the DSP
-   is woken by a client, and each client's change wakes powerd (the bus). */
 static void dsp_idle(uint32_t now) {
 	struct dsp_info info;
 
@@ -1108,7 +1106,7 @@ static void *thread(void *arg) {
 
 #ifdef FW89_DEBUG
 /* Debug builds: /data/fw89var/powerd-test.cfg, KEY=VALUE lines: start=charger, mv=N,
-   charger=..., for the start-mode tests (the emulator has no charger). */
+   charger=..., for the start-mode tests. */
 static bool test_cfg(void) {
 	FILE *f = fopen(TEST_CFG, "r");
 	char line[64];

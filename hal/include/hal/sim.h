@@ -5,7 +5,7 @@
  * byte at a time: a write to TXB sends a byte, and every byte sent or received raises the UARTOK
  * status and the OK interrupt (facts 12, 15). The handler keeps each received byte in a ring until
  * it is read, so the reading thread may be held off for many bytes, at any CPU clock. The protocol
- * (ATR, PPS, T=0) is platform/sim's; this is the line.
+ * (ATR, PPS, T=0) is SieGSM's platform/sim; this is the line.
  */
 #pragma once
 

@@ -2,9 +2,9 @@
 /*
  * Video: the player Files opens videos in (doc/ui/README.md, "Video"; doc/video.md). One
  * screen, the picture fitted between the bars, or full screen turned for landscape video, and
- * its Info screen. fw89/video.h decodes on a thread of its own; a 20 ms timer copies its newest picture
- * into the view and draws the time over it while paused, scrubbing or just after a key, and
- * the technical overlay (*) while it is on.
+ * its Info screen. fw89/video.h decodes on a thread of its own; a timer (10, 20 or 40 ms) copies
+ * its newest picture into the view and draws the time over it while paused, scrubbing or just after
+ * a key, and the technical overlay (*) while it is on.
  */
 #include <dirent.h>
 #include <errno.h>

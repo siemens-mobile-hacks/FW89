@@ -60,7 +60,8 @@
 #define JAVA_MIDP_JAR         JAVA_MIDP_DIR "/midp20.jar" /* FW89's MIDP 2.0 classes */
 #define JAVA_RMS_DIR          JAVA_OWN_DIR "/rms" /* a directory per suite, a file per store */
 /* A file per suite, named as its record stores' directory: its options (fw89_java_options_set,
-   read by fw89.midp.Centre, which has the path too): "centre=auto|on|off", "size=WxH". */
+   read by fw89.midp.Centre, which has the path too): "centre=auto|on|off",
+   "scale=fit|smooth|integer|fill|off", "size=WxH", "platform=auto|fw89|siemens". */
 #define JAVA_OPTIONS_DIR      JAVA_OWN_DIR "/options"
 #define JAVA_MIDP_MAIN        "fw89.midp.Midp" /* their entry point */
 #define JAVA_HEAP_BYTES       (1024u * 1024u) /* the Java heap of a CLDC program */

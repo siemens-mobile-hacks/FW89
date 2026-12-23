@@ -553,7 +553,6 @@ void fw89_el_set_hidden(fw89_screen *s, fw89_el el, bool hidden) {
 }
 
 #ifdef __NuttX__
-/* Whether o, or something in it, may draw over a. Leaves are taken to draw. */
 static bool overlap(const lv_area_t *a, const lv_area_t *b) {
 	return a->x1 <= b->x2 && b->x1 <= a->x2 && a->y1 <= b->y2 && b->y1 <= a->y2;
 }
@@ -562,6 +561,7 @@ static bool inside(const lv_area_t *a, const lv_area_t *b) {
 	return a->x1 >= b->x1 && a->x2 <= b->x2 && a->y1 >= b->y1 && a->y2 <= b->y2;
 }
 
+/* Whether o, or something in it, may draw over a. Leaves are taken to draw. */
 static bool covers(lv_obj_t *o, const lv_area_t *a) {
 	lv_area_t c;
 	if (lv_obj_is_hidden(o))
@@ -579,13 +579,6 @@ static bool covers(lv_obj_t *o, const lv_area_t *a) {
 	return false;
 }
 
-/*
- * The direct path (the spike's "direct", D88's for the MIDlet's frame): the image goes from its
- * pixels to the panel when it is wholly on the screen in front, unscaled, with nothing drawn
- * after it over the rows sent (no popup, no layer, no other element) and no animation running.
- * Otherwise LVGL draws it. The rows y..y+h of the image are sent whole: they are contiguous in
- * memory.
- */
 /* The display's top and system layers are empty full-screen objects: only their children draw. */
 static bool layer_covers(lv_obj_t *layer, const lv_area_t *a) {
 	uint32_t n = lv_obj_get_child_count(layer);
@@ -595,7 +588,13 @@ static bool layer_covers(lv_obj_t *layer, const lv_area_t *a) {
 	return false;
 }
 
-/* x, y, w, h: the part of the image to send. */
+/*
+ * The direct path (D88 for the MIDlet's frame): the image goes from its pixels to the panel when it
+ * is wholly on the screen in front, unscaled, with nothing drawn after it over the rows sent (no
+ * popup, no layer, no other element) and no animation running. Otherwise LVGL draws it. The rows
+ * y..y+h of the image are sent whole: they are contiguous in memory. x, y, w, h: the part of the
+ * image to send.
+ */
 static const char *direct_fails(
         fw89_screen *s, struct ui_el *e, int x, int y, int w, int h, lv_area_t *a) {
 	char path[64];

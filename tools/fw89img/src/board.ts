@@ -33,7 +33,7 @@ export interface Board {
 	name: string;
 	file: string;
 	// imageIntoApps: the image may run past the fw region into the apps region right after it,
-	// whose apps area then starts after the image's end (D111: the EL71/E71 until FFmpeg is a package).
+	// whose apps area then starts after the image's end (D111: the EL71/E71).
 	flash: { base: number; size: number; block: number; mapVersion: number; imageIntoApps: boolean };
 	regions: Region[];
 	bootcore: { name: string; version: number };

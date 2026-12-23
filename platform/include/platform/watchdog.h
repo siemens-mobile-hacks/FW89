@@ -1,13 +1,12 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * FW89's watchdog policy (doc/hw/watchdog.md, "FW89's policy"). Threads whose hang should end in
- * a switch-off register with a timeout and beat at least that often. The watchdog thread calls
- * watchdog_check() every WATCHDOG_CHECK_MS;
- * a client that waits for an event says so (watchdog_idle()) and is not checked meanwhile; while every registered thread is alive, it lets the
- * PMIC watchdog be served for WATCHDOG_LEASE_MS more. When one misses its heartbeat, it logs the
- * thread's name and stops serving: the PMIC switches the phone off within
- * HAL_PMIC_WDT_MAX_US. If the watchdog thread itself stops running, the lease runs out the same
- * way.
+ * FW89's watchdog policy (doc/hw/watchdog.md, "FW89's policy"). Threads whose hang should end in a
+ * switch-off register with a timeout and beat at least that often. The watchdog thread calls
+ * watchdog_check() every WATCHDOG_CHECK_MS; a client that waits for an event says so
+ * (watchdog_idle()) and is not checked meanwhile; while every registered thread is alive, it lets
+ * the PMIC watchdog be served for WATCHDOG_LEASE_MS more. When one misses its heartbeat, it logs
+ * the thread's name and stops serving: the PMIC switches the phone off within 3 s (fact 21). If the
+ * watchdog thread itself stops running, the lease runs out the same way.
  */
 #pragma once
 

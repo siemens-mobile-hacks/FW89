@@ -1,11 +1,11 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * `fw89 media ...`: mediad's bus API from the console (debug builds), for the emulator tests
- * (test/emu/player_test.py). mediad itself prints nothing (mediad/daemon.h).
+ * (test/emu/player_test.py). mediad itself prints only scans that fail.
  *
  *   fw89 media status     library: songs, files scanned, scanning, index generation
  *   fw89 media now        the queue: track, position in it, length, state, shuffle, repeat
- *   fw89 media rescan     scans /card and /data/music again
+ *   fw89 media rescan     scans /card, /data/music and /data/Sounds again
  *   fw89 media all N      plays All songs from song N (0 is the first)
  *   fw89 media next|prev|resume|stop   (stop: where it is, resume goes on from there)
  *

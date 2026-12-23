@@ -37,8 +37,8 @@
 # test server's threads.
 #
 # The DNS client's nameserver: the default of the choice in netdb/Kconfig (10.0.0.1), which
-# telephony.defconfig moves to the emulator's resolver; the PCO of a real PDP context is not
-# parsed yet (osmocom-bb's sm.c, "TODO: Handle PCO").
+# telephony.defconfig moves to the emulator's resolver; the servers a network names in the PDP
+# context's PCO are added at run time (SieGSM's l23_pdp.c).
 #
 # Random numbers for TLS (the browser's HTTPS, doc/browser.md): NuttX's entropy pool
 # (CRYPTO_RANDOM_POOL: BLAKE2Xs over the interrupt timing it collects and a seed the board adds

@@ -12,8 +12,8 @@ struct bus;
 
 /*
  * Runs the jar (its absolute path) on the calling thread until its main class returns,
- * System.exit() is called, or vm_stop() asks it to stop (checked whenever every Java thread
- * waits). main is the main class; empty means a MIDlet suite (java/java.h). Returns the exit
+ * System.exit() is called, or vm_stop() asks it to stop (checked after every time slice). main is
+ * the main class; empty means a MIDlet suite (java/java.h). Returns the exit
    code, or a negative errno when the VM could not run it. The caller's stack must be large:
    at least JAVA_VM_STACK_BYTES.
  */

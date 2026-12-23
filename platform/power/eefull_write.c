@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: MIT */
-/* FW89's EEFULL write over sieeeprom (eefull_write.h, D130 amended). */
+/* FW89's EEFULL write over sieeeprom (eefull_write.h). */
 #include <errno.h>
 #include <stdbool.h>
 #include <string.h>

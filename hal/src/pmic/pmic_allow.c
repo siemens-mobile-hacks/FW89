@@ -139,7 +139,8 @@ static const struct allow allowed[] = {
         ONE_ON(PHONE(EL71), D1094XX_STEREO_CONTROL, 0x22),
         ONE_ON(PHONE(EL71), D1094XX_STEREO_CONTROL, 0x01),
         EVERY_ON(PHONE(EL71), D1094XX_AMPLIFIER_GAIN_7_8, 0x91, 0xAD, 2),
-        /* The EL71's switch-off request (pmic.md fact 13); the S75 never writes POWER (fact 14). */
+        /* The EL71's and E71's switch-off request (pmic.md fact 13); the S75 never writes POWER
+           (fact 14). */
         ONE_ON(ELKA_240, D1094XX_POWER, 0x14),
 };
 

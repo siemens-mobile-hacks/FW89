@@ -8,24 +8,23 @@
  * - Where the stock builds a BUSCON value field by field while its chip select is disabled, only
  *   the last value is written, and repeated writes of the value a register already holds are left
  *   out (ebu-sdram.md fact 23).
- * - Step 4, the probe for more flash on CS2/CS6 and CS3/CSEMU, is left out: its result is known
- *   (nothing on the EL71; the S75's second chip is CS2, step 7). The slow timing the probe leaves
- *   in the aliases CS6 and CSEMU is written where the stock later enables them (steps 7 and 9).
- *   The EL71 therefore ends with CS2 and CS6 cleared instead of the probe's disabled 0x90000000
+ * - Step 4, the probe for more flash on CS2/CS6 and CS3/CSEMU, is left out: FW89's own ID probe
+ *   (below) has found the dies. The slow timing the probe leaves in the aliases CS6 and CSEMU is
+ *   written where the stock later enables them (steps 7 and 9). The EL71 therefore ends with CS2
+ *   and CS6 cleared instead of the probe's disabled 0x90000000
  *   windows.
  * - SDRMREF0 is written as 0x19 rather than 0xA19 (fact 6a).
  *
- * RAM-boot images (FW89_RAMBOOT, doc/ramboot.md) run from SDRAM that the bsp's preloader set up,
- * so they use hal_boot_ebu_ram() instead: the SDRAM controller keeps the preloader's settings, as
- * the bsp's hardware-validated flasher89 does after the same clock switch, and the flash is mapped
+ * RAM-boot images (FW89_RAMBOOT, doc/ramboot.md) run from SDRAM that the bsp's preloader set up, so
+ * they use hal_boot_ebu_ram() instead: the SDRAM controller keeps the preloader's settings, as the
+ * bsp's hardware-validated flasher89 does after the same clock switch, and the flash is mapped
  * write-protected with the stock's asynchronous timing, CS4 as CS0's alias for the NOR driver's
- * commands to the stock FFS volumes (D38 amended 2026-12-11).
+ * commands to the stock FFS volumes and to EEFULL's two fields (D38, D130, D137).
  *
  * Every image first runs hal_boot_flash_probe_ids(), for the board detection (D84), before the
  * clock switch and before any board-specific write: the stock's read-only ID probe on CS0, CS2 and
- * CS3 (doc/hw/nor-flash.md facts 22-26; D38 amended 2026-12-10) and CS0's OTP read for the IMEI
- * (D38 amended 2026-12-11, the IMEI). The board's values below are chosen by the descriptor it
- * finds (hal_boot_ebu_for()).
+ * CS3 (doc/hw/nor-flash.md facts 22-26; D38) and CS0's OTP read for the IMEI (D38). The board's
+ * values below are chosen by the descriptor it finds (hal_boot_ebu_for()).
  */
 #include <stdbool.h>
 #include <stddef.h>

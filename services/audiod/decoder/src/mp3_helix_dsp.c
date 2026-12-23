@@ -1,13 +1,13 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * Helix decodes the bitstream and the Huffman codes; each granule then goes out as a job
- * (audiod/mp3_synth.h): the quantized values and their segments when every magnitude is 255 or
- * less and no intensity stereo is coded, Helix's dequantized coefficients otherwise. The DSP
- * runs it through the function dec_mp3_dsp_init() set. A frame that starts while the DSP can't
- * take jobs, and the ARM_FRAMES frames after it, go through Helix's own synthesis: on the ARM
- * mp3_synth_run() can't keep up with 44.1 kHz stereo, while Helix decodes a second of it in
- * 80 ms. A job refused within a frame has mp3_synth_run() give the same PCM on the ARM for the
- * rest of that frame. Each switch restarts the
+ * (audiod/mp3_synth.h): the quantized values and their segments when every magnitude is
+ * MP3_SYNTH_MAX_QUANT or less, no segment can pass MP3_SYNTH_COEF_LIMIT and no intensity stereo is
+ * coded, Helix's dequantized coefficients otherwise. The DSP runs it through the function
+ * dec_mp3_dsp_init() set. A frame that starts while the DSP can't take jobs, and the ARM_FRAMES
+ * frames after it, go through Helix's own synthesis: on the ARM mp3_synth_run() can't keep up with
+ * 44.1 kHz stereo, while Helix decodes a second of it in 80 ms. A job refused within a frame has
+ * mp3_synth_run() give the same PCM on the ARM for the rest of that frame. Each switch restarts the
  * synthesis state, a short transient (doc/mp3-dsp.md). For direct output the jobs go to a sink
  * instead, with the frames of each granule's output the decoder keeps.
  */

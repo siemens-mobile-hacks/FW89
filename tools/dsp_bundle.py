@@ -1,6 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""The stock DSP startup stream bundled into every FW89 image (doc/decisions.md D12, amended
-2026-12-14).
+"""The stock DSP startup stream bundled into every FW89 image (doc/decisions.md D12).
 
 At build time the stream is taken from the phone's fullflash (FW89_AUDIO_<PHONE>, else
 FW89_FULLFLASH_<PHONE>, as tools/embedded_audio.py), checked against the board's accepted hashes
@@ -8,8 +7,8 @@ FW89_FULLFLASH_<PHONE>, as tools/embedded_audio.py), checked against the board's
 into gen/fw89_dsp_stream.h, which platform/dsp/manager.c boots the DSP from. The phone's flash is
 never searched at run time. The header is private data: it lives in build/ only.
 
-A phone without a fullflash gets no stream: the build says so loudly and the image runs without
-the DSP. A fullflash without an accepted stream fails the build.
+A phone without a fullflash fails the build (D124); only os/bare's build goes on, with a warning,
+and its image runs without the DSP. A fullflash without an accepted stream fails either.
 """
 import hashlib
 import json

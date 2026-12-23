@@ -27,7 +27,7 @@ package fw89.midp;
  *
  * The options come from the suite's file in /data/fw89var/java/options (the SDK's
  * fw89_java_options_set, the Java app's options): "centre=auto|on|off", "scale=fit|smooth|
- * integer|fill|off" and "size=WxH" lines.
+ * integer|fill|off", "size=WxH" and "platform=auto|fw89|siemens" lines.
  */
 public final class Centre {
 	private Centre() {}

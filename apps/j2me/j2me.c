@@ -4,10 +4,9 @@
  * folders, on the phone's Java VM (fw89/java.h, doc/java-games.md). A jar with
  * a .jad naming a main class is a CLDC program: it runs and its output is shown. Anything else
  * is a MIDlet suite: it runs on FW89's MIDP 2.0 classes, draws into the frame buffer that a
- * full-screen surface shows, and takes every key of that screen; the End key leaves it, which
- * ends the MIDlet. Files opens a jar anywhere here (its open). Options on the list opens a
- * MIDlet's own options: "Centre on screen", "Scale to screen" and its game size (D74,
- * fw89_java_options_set).
+ * full-screen surface shows, and takes every key of that screen; the End key minimizes it. Files
+ * opens a jar anywhere here (its open). Options on the list opens a MIDlet's own options: "Centre
+ * on screen", "Scale to screen", its game size and "Phone name" (D74, D68, fw89_java_options_set).
  */
 #include <dirent.h>
 #include <stdio.h>

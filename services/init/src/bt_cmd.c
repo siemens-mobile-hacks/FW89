@@ -1,8 +1,8 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * fw89 bt [status|on|off|dump|bench BAUD]: the Bluetooth service from the console, the same calls as
- * Settings → Bluetooth. "on" waits up to 5 s for Ready or Error. "dump" logs the transport
- * counters and the USART1, pin and PMIC OUTPORT registers.
+ * Settings → Bluetooth. "on", "off" and "bench" wait up to 8 s for their state or Error. "dump"
+ * logs the transport counters and the USART1, pin and PMIC OUTPORT registers.
  *   bt: state NAME error N link NAME link_error N devices N
  *   bt: OK | bt: FAIL <reason>
  */

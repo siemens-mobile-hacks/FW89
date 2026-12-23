@@ -277,6 +277,6 @@ unsigned int power_tick_samples(struct power_tick_sample *out, unsigned int max,
  * A request of 0 or a refused one stops them; another non-zero one leaves them running.
  */
 void power_charge_pulse(unsigned int on, unsigned int off);
-/* For powerd's fake-charger (debug builds only call it; the emulator has no charger): the
-   charger state power_charge_request() uses; 0 the real one. */
+/* For powerd's fake-charger (only debug builds call it): the charger state power_charge_request()
+   uses; 0 the real one. */
 void power_charger_fake(int state);

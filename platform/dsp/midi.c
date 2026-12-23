@@ -102,7 +102,6 @@ static int find_bank(void) {
 int dsp_midi_bank(struct dsp_midi_bank *bank) {
 	if (!midi.ready)
 		return -ENODEV;
-	/* Not midi.lock: the search takes a while and nothing else waits for it. */
 	hal_mutex_lock(&midi.bank_lock);
 	if (!midi.have_bank && !midi.bank_err) {
 		uint64_t t0 = hal_time_us();

@@ -7,7 +7,7 @@
  * Layout: struct mdt_file_header, then records appended one after the other: struct
  * mdt_record, then the pixels of each size whose bit is set in .mask, smallest first. The key
  * is a hash of the compressed picture (never 0). A pack over its size budget stores new covers
- * without the player size (bit MDT_PLAYER clear); the UI then scales up the widget size.
+ * without the player size (bit MDT_PLAYER clear); the UI then shows the widget size as it is.
  */
 #ifndef FW89_MEDIAD_THUMBS_H
 #define FW89_MEDIAD_THUMBS_H

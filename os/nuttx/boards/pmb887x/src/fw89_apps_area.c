@@ -59,7 +59,7 @@ unsigned apps_area_spans(struct apps_span *out, unsigned max) {
 
 #elif defined(HAVE_APPS_AREA)
 /* The board file's apps regions; with FW89_FLASH_APPS_AFTER_IMAGE the first one starts at the
- * erase block after the image, which may run into it (EL71/E71 until FFmpeg is a package). */
+ * erase block after the image, which may run into it (EL71/E71). */
 unsigned apps_area_spans(struct apps_span *out, unsigned max) {
 	static const uint32_t spans[FW89_FLASH_APPS_COUNT][2] = FW89_FLASH_APPS_SPANS;
 	const uint32_t block = fw89_board()->flash_block;

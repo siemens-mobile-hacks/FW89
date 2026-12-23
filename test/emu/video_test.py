@@ -61,8 +61,8 @@ open PATH", as Files opens it; "state" prints its position, frames and A/V offse
   and DIF conversion of VUY words with --yuv. Check the actual display path in the trace.
 
   test/emu/video_test.py --board el71|s75 [--base FLASH] [--name N] [--no-build] [--yuv]
-                         [--only drops|aac|large|codecs|overlay|cardloss] [--files DIR [--seconds N]]
-                         [--icount]
+                         [--only drops|aac|fir|opus|large|codecs|overlay|summary|cardloss|modes]
+                         [--files DIR [--seconds N]] [--icount]
 """
 import argparse
 import os

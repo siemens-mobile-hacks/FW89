@@ -5,9 +5,9 @@
 # Usage:
 #   os/bare/build.sh 132x176-bare                  shared flash diagnostic (S66/S75/S68)
 #   os/bare/build.sh --ram s66                     S66 cable diagnostic, 8 MiB
-#   os/bare/build.sh el71|s75                      the first light:
+#   os/bare/build.sh el71|e71|s75|s68              the first light:
 #                                                  build/<board>/fw89-bare.elf and .img
-#   os/bare/build.sh [--name NAME] el71|s75 haltest SUITE.c...
+#   os/bare/build.sh [--name NAME] el71|e71|s75|s68 haltest SUITE.c...
 #                                                  the HAL test program with the
 #                                                  given suites, in that order:
 #                                                  build/<board>/NAME.elf and .img (default
@@ -15,7 +15,7 @@
 #   os/bare/build.sh --ram el71|s75 haltest SUITE.c...  the same as a RAM-boot payload, for the
 #                                                  suites in ram_suites only:
 #                                                  build/<board>-ram/haltest.elf and .bin
-#   os/bare/build.sh --ram el71|s75                the first light as a RAM-boot payload for the
+#   os/bare/build.sh --ram el71|e71|s75|s68        the first light as a RAM-boot payload for the
 #                                                  bsp's boot.sh (doc/ramboot.md):
 #                                                  build/<board>-ram/fw89-bare.elf and .bin;
 #                                                  it stops serving the PMIC watchdog after

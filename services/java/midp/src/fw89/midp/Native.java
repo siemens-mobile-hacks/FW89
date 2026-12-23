@@ -5,7 +5,7 @@ package fw89.midp;
  * FW89's natives for MIDP (services/java/src/midp.c). The VM finds them by their JNI names at
  * their first call (doc/java.md): these classes are loaded from a jar, not ROMized.
  *
- * Screen: 24-bit RGB (0xRRGGBB) in an int[] the size of the screen; flush() puts a region on
+ * Screen: ARGB words (0xAARRGGBB) in an int[] the size of the screen; flush() puts a region on
  * the phone's display. Events: the phone's keys, as the UI reports them, and the host's exit
  * request. Files: the record stores' directory; the natives are the POSIX calls with the
  * errno negated.
@@ -31,7 +31,7 @@ public final class Native {
 	/* Event types (ev[0]). */
 	public static final int EV_PRESS = 1, EV_RELEASE = 2, EV_REPEAT = 3, EV_EXIT = 4;
 	/* Waits up to timeout ms (-1: forever) for an event and fills ev[0..3]: the type, the
-	   phone's game action (fw89_game), the digit (-1: none), the key's code. Returns 1, or 0
+	   phone's game action (fw89_game), the digit (-1: none), the key's role. Returns 1, or 0
 	   when the wait ended without one. The wait is cooperative: other Java threads run. */
 	public static native int getEvent(int[] ev, int timeout);
 

@@ -375,7 +375,7 @@ int amc_end(struct amc *a, uint32_t now_ms);
 
 /* One check's inputs. */
 struct charge_in {
-	bool temp_ok; /* a board temperature no older than CHARGE_TEMP_MAX_AGE_MS */
+	bool temp_ok; /* the board temperature was read for this check */
 	int dk;       /* the board temperature, 0.1 K */
 	bool busy;    /* the stock's layer-1 state 0x10 (fact 43): FW89 has a call (D98) */
 	bool radio; /* layer 1 runs: L is the cycle's lowest in-pulse sample, when it has one (D121) */

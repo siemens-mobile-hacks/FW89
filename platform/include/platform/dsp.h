@@ -284,9 +284,9 @@ void dsp_mic_get_stats(struct dsp_mic_stats *out);
 
 /*
  * MIDI on the DSP's wavetable synth, as the stock plays it (doc/hw/dsp-midi.md). The instrument
- * bank is in the flash: the stock firmware's when RAM-booted, found by content, or the stock
- * region's `midi-bank` entry. lib/midi turns files into frames; this sends them. MIDI and PCM
- * share the DSP's audio path and request interrupt, so one of them plays at a time (-EBUSY).
+ * bank is the image's own copy, bundled from the fullflash (RAM payloads too). lib/midi turns files
+ * into frames; this sends them. MIDI and PCM share the DSP's audio path and request interrupt, so
+ * one of them plays at a time (-EBUSY).
  */
 #define DSP_MIDI_FRAME_WORDS 256 /* 4 lanes of 64 words, one lane per 5 ms */
 
@@ -299,8 +299,7 @@ struct dsp_midi_bank {
 	bool stock;   /* the stock firmware's bank (its SHA-256) */
 };
 
-/* The bank, found at the first call and kept, as is its absence (-ENOENT). The first call takes
- * up to about 256 ms on a RAM boot and logs the time; audiod makes it on a thread of its own. */
+/* The bundled bank, looked up at the first call and kept, as is its absence (-ENOENT). */
 int dsp_midi_bank(struct dsp_midi_bank *bank);
 /* Configures the synth, downloads the waves and starts with frame as the first 20 ms. */
 int dsp_midi_start(enum audio_output output, unsigned int volume, const uint16_t *frame);
@@ -314,8 +313,8 @@ bool dsp_midi_running(void);
 /*
  * FW89's FLAC decoder on the DSP (doc/audiod-decoders.md "FLAC on the DSP"): the subframes of one
  * frame, which the caller has found and CRC-checked, to 16-bit PCM the way dr_flac converts it.
- * Only on boards whose personality allows FW89 DSP code (the EL71); the code is loaded at boot and
- * after each wake-up that resets the DSP.
+ * Only on boards whose personality allows FW89 DSP code (the EL71 and E71); the code is loaded at
+ * boot and after each wake-up that resets the DSP.
  */
 struct dsp_flac_frame {
 	const uint8_t *data; /* the whole frame, from the sync code to the CRC-16 */

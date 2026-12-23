@@ -16,7 +16,7 @@
 # tests' limits are in the phone's time (tools/emu/emu.py PhoneDeadline), so a slower phone
 # doesn't fail them (doc/development.md, Priority).
 # CHECK_BOARDS="el71 e71 s75 s68": the boards the build and emulator tiers cover (default all four).
-# Add e71 for the E71, s66 for SGOLD diagnostics.
+# Add s66 for SGOLD diagnostics.
 # CHECK_TESTS="NAME ...": only these emulator tests (the names of emu_tests below, for example
 # CHECK_TESTS="settings idle" scripts/check.sh build emu); the build tier and emu_prepare then
 # make only what those tests need (NEEDED_BY). The quick loop while working (AGENTS.md).
@@ -605,7 +605,7 @@ emu_tests() {
 	# G6 transmit power: the stock (the base flash) and the debug image to their first uplink
 	# burst on the built-in cell, DCS 512 and GSM 900 30: the RF init telegrams, the burst's R1, R3
 	# and R4 with their times, and the ramp RAM must be the stock's (all read from both traces), with
-	# the board temperature's input at what the stock reads in the emulator (243.0 K); then the
+	# the board temperature's input at the emulator's 9300 Ohm (about 22 C); then the
 	# debug image alone at about 22 and 63 C: the report's temperature and state 1 and 2
 	emu_test tx-power 'el71 e71 s75' '^(PASS|FAIL|(el71|e71|s75): skipped)' test/emu/tx_power_test.py --no-build \
 		--arfcn 512 --arfcn 30
@@ -637,7 +637,7 @@ emu_tests() {
 	emu_test sim-sms-copy 'el71 s75' '^(PASS|FAIL)' test/emu/sim_sms_test.py --no-build --copy
 	emu_test sim-sms-multipart 'el71 s75' '^(PASS|FAIL)' test/emu/sim_sms_test.py --no-build --multipart
 	# HTTP over GPRS: the browser loads https://example.com/ over the telephony app's TUN
-	# (apps/browser, third_party/siegsm/third_party/osmocom/port/nuttx/osmo_tun.c). The loopback walk is the row above.
+	# (apps/browser, os/nuttx/siegsm/osmo_tun.c). The loopback walk is the row above.
 	emu_test gprs-ip 'el71' '^(PASS|FAIL|SKIP|el71: (gprs|browser: (failed|loaded))|skipped)' \
 		test/emu/browser_test.py --no-build --gprs --name gprs-ip
 	# The traffic channel (third_party/siegsm/platform/gsm-l1 l1_tch.c): the Osmocom network assigns a TCH/F and the
@@ -650,7 +650,7 @@ emu_tests() {
 	# level) and the second cell as a neighbour. The network's ports are fixed: alone.
 	gsmnet_test cellmon 'el71 s75' '^(PASS|FAIL|SKIP|(el71|s75): |cellmon: |gsmnet: |skipped)' \
 		test/emu/cellmon_test.py --no-build
-	# Native web fork and local relay, enabled with FW89_GSM_RELAY (doc/development.md).
+	# Native web fork and local relay, enabled with FW89_GSM_RELAY (doc/testing.md).
 	gsmnet_test gsm-relay 'el71 s75' '^(PASS|FAIL|SKIP|el71|s75|skipped)' \
 		test/emu/gsm_relay_test.py --no-build
 	# Both roles on both devices, once. EL71 is the label of the paired run.

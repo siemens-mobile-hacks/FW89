@@ -79,7 +79,7 @@ void cpu_policy_account(struct cpu_policy *p, enum cpu_level used, uint32_t down
 }
 
 void cpu_policy_reset(struct cpu_policy *p, uint64_t now_us) {
-	/* By hand: os/bare, which links platform/sim with this, has no libc. */
+	/* By hand: os/bare, which links SieGSM's platform/sim with this, has no libc. */
 	unsigned char *b = (unsigned char *)&p->stats;
 	for (size_t i = 0; i < sizeof(p->stats); i++)
 		b[i] = 0;
