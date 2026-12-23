@@ -1304,7 +1304,9 @@ Nor the lines only the emulator's tests read (`platform_log_console()`, D143): a
 
 The lines go to a 16 KiB RAM ring first (`os/nuttx/boards/pmb887x/src/fw89_logs.c`); a thread at
 priority 60 appends them every 30 s when there are any, at once at 4 KiB, and at switch-off or
-restart (powerd). While a video plays (`platform_log_quiet()`, held by the video engine with its
+restart (powerd). While a PC holds `/data` over USB nothing can be appended: the lines wait in the ring.
+The USB worker appends them just before it hands `/data` over, so the PC sees the log up to then,
+and again on eject and unplug (`platform_log_flush()`). While a video plays (`platform_log_quiet()`, held by the video engine with its
 CPU level) it appends only once 12 KiB wait: programming the NOR took 3–4% of the ARM during
 playback in the emulator (doc/video.md, Benchmark set). Lines from before `/data` mounts wait in the ring. If the ring overflows (16 KiB
 faster than the thread can write, or `/data` not writable) the file gets `[logs: N bytes lost]`.

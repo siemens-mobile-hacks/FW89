@@ -1,5 +1,8 @@
 # PMB8876 USB mass storage
 
+On a phone USB storage works on the owner's S75 (2026-12-22) and on an E71 (hwid 413, build b65c2d6a,
+2026-12-23). The other phones are tried in the emulator only.
+
 FW89 uses the device controller and the MSC control endpoint in the MIT
 pmb887x-dev BSP. For disk access the reference is
 [recovery89 at 38ac839](https://github.com/siemens-mobile-hacks/recovery89/tree/38ac839bc8bc9965fbfec18f3fa4e3a28a1f1260).

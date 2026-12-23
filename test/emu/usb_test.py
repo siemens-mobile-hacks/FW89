@@ -154,6 +154,20 @@ def connect_obex(port):
     assert obex_test.info(port, 1) > 0
 
 
+def saved_log(phone):
+    pos = len(phone.serial())
+    subprocess.run([sys.executable, ROOT / 'tools/emu/emu.py', 'serial', phone.name, '--send',
+                    'cat /data/fw89var/logs/dmesg.log\\r'], check=True, stdout=subprocess.DEVNULL)
+    phone.ls('/')
+    return phone.serial()[pos:]
+
+
+def disk_start(host, lun):
+    """The first 512 KiB, which hold every file of the test's nearly empty /data."""
+    return b''.join(host.command(lun, struct.pack('>BBIBHB', 0x28, 0, lba, 0, 64, 0), 64 * 512)
+                    for lba in range(0, 1024, 64))
+
+
 def usb_ip_port(name):
     log = (emu.rundir(name) / 'emu.log').read_text(errors='replace')
     return int(re.search(r'USB/IP listening on 127\.0\.0\.1:(\d+)', log)[1])
@@ -303,13 +317,19 @@ def run(a, flash, card):
         for path in (('/card', '/data') if card else ('/data',)):
             files = {k.lower(): v for k, v in phone.ls(path).items()}
             assert files.get('usbtest.txt') == 15, (path, files)
+        # Well before the log writer's own next try, 30 s after one that found /data held.
+        log = saved_log(phone)
+        assert 'usb: host configured' in log and 'usb: detached' in log, log[-600:]
         # A second cable insertion must start a new session. Unplug while
         # the FAT changes are still buffered, without a SCSI cache flush.
         pos = len(phone.serial())
         emu.monitor(a.name, connector + 'usb-cable')
         host = Host(port)
         try:
-            write_file(host, int(card is not None), b'data', eject=False)
+            lun = int(card is not None)
+            host.ready(lun)
+            assert disk_start(host, lun).count(b'usb: host configured') == 2
+            write_file(host, lun, b'data', eject=False)
             emu.monitor(a.name, connector + 'data-cable')
         finally:
             host.sock.close()
@@ -317,6 +337,7 @@ def run(a, flash, card):
         files = {k.lower(): v for k, v in phone.ls('/data').items()}
         assert files.get('unplug.txt') == 15 and files.get('usbtest.txt') == 15
         print('usb: reconnect and unplug without eject passed')
+        print('usb: the log is saved at every hand-over')
     finally:
         emu.stop(a.name, quiet=True)
         for fd in ports:

@@ -9,6 +9,7 @@
 #include <platform/accessory.h>
 #include <platform/board.h>
 #include <platform/cpu.h>
+#include <platform/logs.h>
 #include <platform/sd.h>
 #include <platform/usb.h>
 #include "storaged/storaged.h"
@@ -66,12 +67,15 @@ static void session(unsigned id) {
 	obexd_serial_detached();
 	printf("usb: pull-up requested, waiting for host\n");
 	bool opened = false;
+	unsigned ejected = 0;
 	while (connected(id)) {
 		if (usb_configured()) {
 			if (!opened) {
 				printf("usb: host configured %u disks\n", n);
 				if (dev.has_card)
 					usb_card_open(disks);
+				/* The host sees the files as they are now, and the log's writer waits until it is done. */
+				platform_log_flush();
 				struct opening opening = {id, n, disks};
 				for (unsigned i = dev.has_card; i < n; ++i)
 					disks[i].opening = true;
@@ -88,7 +92,14 @@ static void session(unsigned id) {
 				disks[0] = (struct usb_disk){.label = "SDCARD", .sense = 0x062800};
 				usb_card_open(disks);
 			}
-			if (usb_msc_poll(disks, n))
+			bool busy = usb_msc_poll(disks, n);
+			unsigned gone = 0;
+			for (unsigned i = 0; i < n; ++i)
+				gone += disks[i].ejected;
+			if (gone > ejected)
+				platform_log_flush();
+			ejected = gone;
+			if (busy)
 				continue;
 		}
 		usb_wait();
@@ -103,6 +114,7 @@ static void session(unsigned id) {
 		}
 	}
 	printf("usb: detached\n");
+	platform_log_flush();
 }
 
 static bool wait_for_usb(unsigned id) {
