@@ -8,6 +8,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/param.h>
 #include <sys/stat.h>
 #include <sys/statfs.h>
 #include <time.h>
@@ -26,6 +27,7 @@
 #define MAX_DEPTH   32
 #define PAGE        128
 #define RAM_SECTORS 4096
+#define ARRAY_SIZE(a) (sizeof(a) / sizeof((a)[0]))
 #define TREE_BYTES  (RAM_SECTORS * SECTOR)
 
 struct block {
@@ -39,16 +41,29 @@ struct extent {
 };
 
 struct entry {
-	struct entry *next;
+	struct entry *next, *chain;
 	struct extent *runs;
-	uint32_t size;
+	uint32_t size, hash;
 	bool directory, staged;
 	char path[];
 };
 
+/* A phone can hold over 10,000 files, each looked up several times in a sync. */
+struct tree {
+	struct entry *first;
+	struct entry *buckets[1024];
+};
+
+struct location {
+	struct extent *run;
+	struct entry *entry;
+};
+
 struct volume {
 	const char *root;
-	struct entry *files;
+	struct tree files;
+	struct location *locations; /* the files' runs by sector */
+	unsigned location_count;
 	struct block **pages;
 	uint32_t sectors, first_data, slots, spilled;
 	size_t tree_left;
@@ -63,8 +78,11 @@ static unsigned resident;
 static FATFS fs;
 static FIL file;
 static FILINFO info;
+static struct tree incoming;
 static char path[PATH_SIZE];
 static uint8_t work[4096];
+static bool (*idle)(void *);
+static void *idle_arg;
 
 DSTATUS disk_status(BYTE drive) {
 	return drive || !active ? STA_NOINIT : 0;
@@ -146,6 +164,34 @@ static bool store(struct block *b, const uint8_t *src, uint32_t sector) {
 	return lseek(active->fd, pos, SEEK_SET) == pos && write(active->fd, src, SECTOR) == SECTOR;
 }
 
+static int by_sector(const void *a, const void *b) {
+	uint32_t x = ((const struct location *)a)->run->first, y = ((const struct location *)b)->run->first;
+	return (x > y) - (x < y);
+}
+
+static int holds(const void *key, const void *item) {
+	uint32_t sector = *(const uint32_t *)key;
+	const struct extent *r = ((const struct location *)item)->run;
+	return sector < r->first ? -1 : sector - r->first >= r->count;
+}
+
+static bool locate(const struct tree *tree, struct location **locations, unsigned *count) {
+	unsigned n = 0;
+	for (struct entry *e = tree->first; e; e = e->next)
+		for (struct extent *r = e->runs; r; r = r->next)
+			n++;
+	struct location *list = malloc((n + 1) * sizeof(*list));
+	if (!list)
+		return false;
+	*locations = list;
+	*count = n;
+	for (struct entry *e = tree->first; e; e = e->next)
+		for (struct extent *r = e->runs; r; r = r->next)
+			*list++ = (struct location){r, e};
+	qsort(*locations, n, sizeof(*list), by_sector);
+	return true;
+}
+
 static bool read_sector(uint32_t sector, uint8_t *data) {
 	struct block *block = cached(sector);
 	if (block) {
@@ -158,23 +204,21 @@ static bool read_sector(uint32_t sector, uint8_t *data) {
 		return true;
 	}
 	memset(data, 0, SECTOR);
-	for (struct entry *e = active->files; e; e = e->next) {
-		for (struct extent *r = e->runs; r; r = r->next) {
-			if (sector - r->first >= r->count)
-				continue;
-			uint32_t offset = (sector - r->first + r->offset) * SECTOR;
-			if (offset >= e->size)
-				return true;
-			int fd = open(e->path, O_RDONLY);
-			if (fd < 0)
-				return false;
-			int n = e->size - offset < SECTOR ? e->size - offset : SECTOR;
-			bool ok = lseek(fd, offset, SEEK_SET) == (off_t)offset && read(fd, data, n) == n;
-			close(fd);
-			return ok;
-		}
-	}
-	return true;
+	struct location *found = active->locations
+	        ? bsearch(&sector, active->locations, active->location_count, sizeof(*found), holds) : NULL;
+	if (!found)
+		return true;
+	struct entry *e = found->entry;
+	uint32_t offset = (sector - found->run->first + found->run->offset) * SECTOR;
+	if (offset >= e->size)
+		return true;
+	int fd = open(e->path, O_RDONLY);
+	if (fd < 0)
+		return false;
+	int n = e->size - offset < SECTOR ? e->size - offset : SECTOR;
+	bool ok = lseek(fd, offset, SEEK_SET) == (off_t)offset && read(fd, data, n) == n;
+	close(fd);
+	return ok;
 }
 
 DRESULT disk_read(BYTE drive, BYTE *dst, LBA_t sector, UINT count) {
@@ -214,7 +258,8 @@ static bool transfer(void *ctx, bool write, uint32_t lba, unsigned count, void *
 	return !active->failed;
 }
 
-static void free_entries(struct entry *e) {
+static void free_entries(struct tree *tree) {
+	struct entry *e = tree->first;
 	while (e) {
 		struct entry *next = e->next;
 		while (e->runs) {
@@ -225,9 +270,39 @@ static void free_entries(struct entry *e) {
 		free(e);
 		e = next;
 	}
+	*tree = (struct tree){0};
 }
 
-static struct entry *add(struct entry **list, bool dir, uint32_t size) {
+static uint32_t folded(const char **s) {
+	uint8_t c = (uint8_t)*(*s)++;
+	uint32_t u = c;
+	int more = c >= 0xf0 ? 3 : c >= 0xe0 ? 2 : c >= 0xc0 ? 1 : 0;
+	if (more)
+		u = c & (0x3fu >> more);
+	for (; more && (**s & 0xc0) == 0x80; more--)
+		u = u << 6 | (*(*s)++ & 0x3f);
+	return ff_wtoupper(u);
+}
+
+/* As FAT and sieffs take names: the same but for their case. */
+static bool same_path(const char *a, const char *b) {
+	while (*a && *b)
+		if (*a == *b && !(*a & 0x80)) {
+			a++;
+			b++;
+		} else if (folded(&a) != folded(&b))
+			return false;
+	return *a == *b;
+}
+
+static uint32_t path_hash(const char *s) {
+	uint32_t hash = 2166136261u;
+	while (*s)
+		hash = (hash ^ folded(&s)) * 16777619u;
+	return hash;
+}
+
+static struct entry *add(struct tree *tree, bool dir, uint32_t size) {
 	/* A directory full of empty files costs no data clusters. Bound each
 	 * snapshot, including the variable path names and fragmented runs. */
 	size_t bytes = sizeof(struct entry) + strlen(path) + 1;
@@ -239,8 +314,12 @@ static struct entry *add(struct entry **list, bool dir, uint32_t size) {
 		strcpy(e->path, path);
 		e->directory = dir;
 		e->size = size;
-		e->next = *list;
-		*list = e;
+		e->next = tree->first;
+		tree->first = e;
+		e->hash = path_hash(path);
+		struct entry **bucket = &tree->buckets[e->hash % ARRAY_SIZE(tree->buckets)];
+		e->chain = *bucket;
+		*bucket = e;
 	}
 	return e;
 }
@@ -286,6 +365,10 @@ static bool export_tree(unsigned depth) {
 	bool ok = true;
 	struct dirent *de;
 	for (;;) {
+		if (!idle(idle_arg)) {
+			ok = false;
+			break;
+		}
 		errno = 0;
 		de = readdir(dir);
 		if (!de) {
@@ -341,32 +424,11 @@ static bool export_tree(unsigned depth) {
 	return ok;
 }
 
-static uint32_t folded(const char **s) {
-	uint8_t c = (uint8_t)*(*s)++;
-	uint32_t u = c;
-	int more = c >= 0xf0 ? 3 : c >= 0xe0 ? 2 : c >= 0xc0 ? 1 : 0;
-	if (more)
-		u = c & (0x3fu >> more);
-	for (; more && (**s & 0xc0) == 0x80; more--)
-		u = u << 6 | (*(*s)++ & 0x3f);
-	return ff_wtoupper(u);
-}
-
-/* As FAT and sieffs take names: the same but for their case. */
-static bool same_path(const char *a, const char *b) {
-	while (*a && *b)
-		if (*a == *b && !(*a & 0x80)) {
-			a++;
-			b++;
-		} else if (folded(&a) != folded(&b))
-			return false;
-	return *a == *b;
-}
-
-static struct entry *lookup(struct entry *list, const char *name) {
-	for (; list; list = list->next)
-		if (same_path(list->path, name))
-			return list;
+static struct entry *lookup(const struct tree *tree, const char *name) {
+	uint32_t hash = path_hash(name);
+	for (struct entry *e = tree->buckets[hash % ARRAY_SIZE(tree->buckets)]; e; e = e->chain)
+		if (e->hash == hash && same_path(e->path, name))
+			return e;
 	return NULL;
 }
 
@@ -397,7 +459,26 @@ static bool map_chain(struct entry *e, uint32_t cluster, uint8_t *used) {
 	return false;
 }
 
-static bool scan(struct entry **tree, uint8_t *used, unsigned depth) {
+/* The first cluster of the file f_readdir() just gave. Opening each file to learn it searches its
+ * directory again, too slow for thousands of them. The entry is right before the directory's
+ * position, except across sectors. */
+static bool first_cluster(const FAT_DIR *dir, uint32_t *cluster) {
+	unsigned next = dir->dptr % SECTOR;
+	if (next && dir->sect && fs.winsect == dir->sect) {
+		const uint8_t *e = fs.win + next - 32;
+		uint32_t size = e[28] | e[29] << 8 | e[30] << 16 | (uint32_t)e[31] << 24;
+		if (e[11] == info.fattrib && size == info.fsize) {
+			*cluster = e[26] | e[27] << 8;
+			return true;
+		}
+	}
+	if (f_open(&file, relative(path), FA_READ) != FR_OK)
+		return false;
+	*cluster = file.obj.sclust;
+	return f_close(&file) == FR_OK;
+}
+
+static bool scan(struct tree *tree, uint8_t *used, unsigned depth) {
 	FAT_DIR dir;
 	if (depth > MAX_DEPTH || f_opendir(&dir, relative(path)) != FR_OK)
 		return false;
@@ -410,14 +491,14 @@ static bool scan(struct entry **tree, uint8_t *used, unsigned depth) {
 		}
 		if (!info.fname[0])
 			break;
-		if (!append(end, info.fname) || lookup(*tree, path) ||
+		if (!append(end, info.fname) || lookup(tree, path) ||
 		        info.fsize > active->sectors * SECTOR) {
 			ok = false;
 			break;
 		}
 		bool isdir = info.fattrib & AM_DIR;
 		struct entry *e = add(tree, isdir, info.fsize);
-		struct entry *old = lookup(active->files, path);
+		struct entry *old = lookup(&active->files, path);
 		if (!e || (old && old->directory != isdir))
 			ok = false;
 		else if (isdir) {
@@ -429,11 +510,8 @@ static bool scan(struct entry **tree, uint8_t *used, unsigned depth) {
 				ok = ok && scan(tree, used, depth + 1);
 			}
 		} else {
-			ok = f_open(&file, relative(path), FA_READ) == FR_OK;
-			if (ok) {
-				ok = map_chain(e, file.obj.sclust, used);
-				f_close(&file);
-			}
+			uint32_t cluster;
+			ok = first_cluster(&dir, &cluster) && map_chain(e, cluster, used);
 		}
 		path[end] = 0;
 	}
@@ -492,9 +570,9 @@ static bool stage(struct entry *e) {
 
 /* A name of which only the case changed: renamed where it is. Children precede parents in the list,
  * so an entry's parents still have their old names. */
-static bool rename_cases(struct entry *tree) {
-	for (struct entry *e = tree; e; e = e->next) {
-		struct entry *old = lookup(active->files, e->path);
+static bool rename_cases(struct tree *tree) {
+	for (struct entry *e = tree->first; e; e = e->next) {
+		struct entry *old = lookup(&active->files, e->path);
 		const char *name = strrchr(e->path, '/');
 		if (!old || !strcmp(strrchr(old->path, '/'), name))
 			continue;
@@ -509,17 +587,17 @@ static bool rename_cases(struct entry *tree) {
 	return true;
 }
 
-static bool install(struct entry *tree) {
-	for (struct entry *e = tree; e; e = e->next) {
-		struct entry *old = lookup(active->files, e->path);
+static bool install(struct tree *tree) {
+	for (struct entry *e = tree->first; e; e = e->next) {
+		struct entry *old = lookup(&active->files, e->path);
 		if (!e->directory && !unchanged(e, old) && !stage(e))
 			return false;
 	}
 	if (!rename_cases(tree))
 		return false;
 	/* Children precede parents in the list. Make the full path for each. */
-	for (struct entry *e = tree; e; e = e->next) {
-		if (!e->directory || lookup(active->files, e->path))
+	for (struct entry *e = tree->first; e; e = e->next) {
+		if (!e->directory || lookup(&active->files, e->path))
 			continue;
 		strcpy(path, e->path);
 		for (char *p = path + strlen(active->root) + 1;; p++) {
@@ -534,13 +612,13 @@ static bool install(struct entry *tree) {
 			*p = c;
 		}
 	}
-	for (struct entry *e = tree; e; e = e->next) {
+	for (struct entry *e = tree->first; e; e = e->next) {
 		if (!e->staged)
 			continue;
 		char temp[40], backup[40];
 		temporary(temp, e, 't');
 		temporary(backup, e, 'b');
-		bool replace = lookup(active->files, e->path) != NULL;
+		bool replace = lookup(&active->files, e->path) != NULL;
 		if (replace && rename(e->path, backup) < 0)
 			return false;
 		if (rename(temp, e->path) < 0) {
@@ -552,7 +630,7 @@ static bool install(struct entry *tree) {
 		if (replace && unlink(backup) < 0)
 			return false;
 	}
-	for (struct entry *e = active->files; e; e = e->next) {
+	for (struct entry *e = active->files.first; e; e = e->next) {
 		if (!lookup(tree, e->path) && (e->directory ? rmdir(e->path) : unlink(e->path)) < 0)
 			return false;
 	}
@@ -566,15 +644,17 @@ static bool sync_volume(void *ctx) {
 	uint8_t *boot = cached(0)->bytes;
 	if (active->failed || memcmp(boot, active->boot, 36) || boot[510] != 0x55 || boot[511] != 0xaa)
 		return false;
-	struct entry *tree = NULL;
 	strcpy(path, active->root);
 	bool ok = f_mount(&fs, "", 1) == FR_OK && fs.fs_type == FS_FAT16;
 	uint8_t *used = ok ? calloc(fs.n_fatent, 1) : NULL;
+	struct location *locations = NULL;
+	unsigned count = 0;
 	active->tree_left = TREE_BYTES;
-	ok = used && scan(&tree, used, 0) && install(tree);
+	ok = used && scan(&incoming, used, 0) &&
+	     locate(&incoming, &locations, &count) && install(&incoming);
 	free(used);
 	f_mount(NULL, "", 0);
-	for (struct entry *e = tree; e; e = e->next) {
+	for (struct entry *e = incoming.first; e; e = e->next) {
 		if (e->staged) {
 			char tmp[40];
 			temporary(tmp, e, 't');
@@ -593,11 +673,17 @@ static bool sync_volume(void *ctx) {
 	if (ok) {
 		if (!active->spilled)
 			discard_scratch(active);
-		free_entries(active->files);
-		active->files = tree;
+		free_entries(&active->files);
+		active->files = incoming;
+		incoming = (struct tree){0};
+		free(active->locations);
+		active->locations = locations;
+		active->location_count = count;
 		active->dirty = false;
-	} else
-		free_entries(tree);
+	} else {
+		free(locations);
+		free_entries(&incoming);
+	}
 	return ok;
 }
 
@@ -606,7 +692,8 @@ static void release(void *ctx) {
 	discard_scratch(v);
 	if (v->claimed)
 		usb_volume_claim(v->root, false);
-	free_entries(v->files);
+	free_entries(&v->files);
+	free(v->locations);
 	for (unsigned i = 0; v->pages && i < (v->sectors + PAGE - 1) / PAGE; i++) {
 		if (v->pages[i]) {
 			for (unsigned j = 0; j < PAGE; j++)
@@ -619,10 +706,41 @@ static void release(void *ctx) {
 	active = NULL;
 }
 
-void usb_files_open(struct usb_disk *disk, const char *root) {
+/* The disk is larger than the volume, for what clusters round up. Mark the surplus as bad, so
+ * that the host sees the free space the volume really has. */
+static bool limit_free(uint32_t bytes) {
+	uint32_t left = bytes / (fs.csize * SECTOR), size = fs.fsize, first = fs.fatbase;
+	uint8_t fat[SECTOR];
+	for (uint32_t cluster = 2; cluster < fs.n_fatent;) {
+		uint32_t sector = cluster / 256;
+		if (disk_read(0, fat, first + sector, 1) != RES_OK)
+			return false;
+		bool changed = false;
+		for (; cluster < fs.n_fatent && cluster / 256 == sector; cluster++) {
+			uint8_t *entry = fat + 2 * (cluster % 256);
+			if (entry[0] || entry[1])
+				continue;
+			if (left) {
+				left--;
+				continue;
+			}
+			entry[0] = 0xf7;
+			entry[1] = 0xff;
+			changed = true;
+		}
+		if (changed && (disk_write(0, fat, first + sector, 1) != RES_OK ||
+		                disk_write(0, fat, first + size + sector, 1) != RES_OK))
+			return false;
+	}
+	return true;
+}
+
+void usb_files_open(struct usb_disk *disk, const char *root, bool (*poll)(void *), void *arg) {
 	struct statfs st;
 	if (statfs(root, &st) < 0)
 		return;
+	idle = poll;
+	idle_arg = arg;
 	active = calloc(1, sizeof(*active));
 	if (!active)
 		return;
@@ -640,16 +758,20 @@ void usb_files_open(struct usb_disk *disk, const char *root) {
 	active->claimed = ret == 0;
 	if (ret)
 		printf("usb: %s read-only: claim %d\n", root, ret);
-	uint32_t sectors = st.f_blocks * (st.f_bsize / SECTOR);
-	active->sectors = sectors < 8192 ? 8192 : sectors;
+	/* Thousands of small files take up to twice their size in FAT clusters. Clusters of 1 KiB
+	 * reach 128,000 sectors. */
+	uint32_t sectors = st.f_blocks * (st.f_bsize / SECTOR), roomy = MAX(sectors + sectors / 4, 128000);
+	active->sectors = MAX(MIN(2 * sectors, roomy), 8192);
 	active->first_data = active->sectors;
 	active->pages = calloc((active->sectors + PAGE - 1) / PAGE, sizeof(*active->pages));
 	MKFS_PARM cfg = {
-	        .fmt = FM_SFD | FM_FAT, .n_fat = 2, .au_size = active->sectors > 60000 ? 1024 : 512};
+	        .fmt = FM_SFD | FM_FAT, .n_fat = 2, .au_size = active->sectors > 128000 ? 2048 : active->sectors > 60000 ? 1024 : 512};
 	strcpy(path, root);
 	bool ok = active->pages && f_mkfs("", &cfg, work, sizeof(work)) == FR_OK &&
 	          f_mount(&fs, "", 1) == FR_OK && fs.fs_type == FS_FAT16 &&
-	          f_setlabel(root + 1) == FR_OK && export_tree(0);
+	          f_setlabel(root + 1) == FR_OK && export_tree(0) &&
+	          limit_free(st.f_bfree * st.f_bsize) &&
+	          locate(&active->files, &active->locations, &active->location_count);
 	f_mount(NULL, "", 0);
 	if (!ok) {
 		printf("usb: export %s failed at %s\n", root, path);

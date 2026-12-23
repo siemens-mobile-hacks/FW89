@@ -6145,6 +6145,10 @@ or on disconnect if the host did not eject it.
   RAM and spill large transfers to a temporary file on the same volume. On
   synchronize, eject or disconnect, check cluster chains, stage changed
   files and apply renames and deletions. The host never gets raw internal flash access.
+- Build the views after the host configures the device, in a thread below the UI and only once
+  the phone has started. Answer the host meanwhile: these disks report "becoming ready". Make each
+  view larger than its volume, since clusters round up thousands of small files, and mark the
+  surplus clusters bad so the host sees the volume's own free space.
   Free space is approximate. Staging needs extra room and replacing several
   files is not atomic. Eject before unplugging so the PC flushes its own
   writes and can report errors. Reformatting these virtual disks is unsupported.

@@ -1,6 +1,13 @@
 # S75 USB mass storage handoff · 2026-12-22
 
-**Open on the physical S75.** The owner still sees no USB device on Linux.
+**Update, 2026-12-23: the affected S75 enumerates.** With `0690e914` (DCD high before USB) Linux
+finds "FW89 Storage" at full speed. That build then took 32 s to answer the first request, showed
+only the empty card slot, and froze the phone's screen meanwhile. A copy of the phone's files (10,506 on
+/data, most of them tiny) reproduced it in the emulator: the worker ran at powerd's priority and
+listed every file before answering, /data didn't fit its FAT view, and saving a change took over
+200 s. All fixed in the emulator, not yet tried on the phone. The rest of this report predates that.
+
+**Before the update.** The owner still sees no USB device on Linux.
 The latest phone photo establishes that FW89 started a USB session and
 ended it unconfigured after about 17.5 seconds. The first unresolved step
 is sustained full-speed attachment at the PC. The cause is unknown.

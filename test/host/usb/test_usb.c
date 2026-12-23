@@ -18,12 +18,13 @@
 
 static bool busy, owned;
 static uint8_t command[31], status[13], data[512];
-static unsigned received;
+static unsigned received, blocks = 45056, polls, poll_limit = -1u;
 
 int __wrap_statfs(const char *name, struct statfs *st) {
 	(void)name;
 	st->f_bsize = 1024;
-	st->f_blocks = 45056;
+	st->f_blocks = blocks;
+	st->f_bfree = blocks / 2;
 	return 0;
 }
 
@@ -108,6 +109,53 @@ static void check(const char *name, const char *contents) {
 	assert(!strcmp(buf, contents));
 }
 
+/* The PC's requests while the files are listed: only the identity is answered. */
+static bool poll(void *arg) {
+	struct usb_disk *disk = arg;
+	if (++polls > poll_limit)
+		return false;
+	disk->opening = true;
+	command[19] = 36;
+	assert(request(disk, 0x12, true, 36) && !memcmp(data + 16, "data", 4));
+	command[19] = 0;
+	assert(!request(disk, 0, false, 0));
+	command[19] = 18;
+	assert(request(disk, 3, true, 18) && data[2] == 2 && data[12] == 4 && data[13] == 1);
+	command[19] = 0;
+	disk->opening = false;
+	return true;
+}
+
+/* More files than clusters on a disk of the volume's own size. */
+static void many_files(void) {
+	char name[32];
+	assert(!mkdir("data", 0700) && !mkdir("data/many", 0700));
+	for (unsigned i = 0; i < 9000; i++) {
+		snprintf(name, sizeof(name), "data/many/a long name %u", i);
+		put(name, "x");
+	}
+	blocks = 4096;
+	struct usb_disk disk = {.label = "data"};
+	usb_files_open(&disk, "data", poll, &disk);
+	assert(owned && disk.sectors == 16384);
+	FATFS host, *fs = &host;
+	DWORD free;
+	assert(f_mount(&host, "", 1) == FR_OK && f_getfree("", &free, &fs) == FR_OK);
+	assert(free * host.csize <= blocks / 2 * 2 && f_mount(NULL, "", 0) == FR_OK);
+	disk.release(disk.ctx);
+	/* Unplugged while the files are listed. */
+	disk = (struct usb_disk){.label = "data"};
+	poll_limit = polls + 100;
+	usb_files_open(&disk, "data", poll, &disk);
+	assert(!disk.sectors && !owned && polls == poll_limit + 1);
+	poll_limit = -1u;
+	for (unsigned i = 0; i < 9000; i++) {
+		snprintf(name, sizeof(name), "data/many/a long name %u", i);
+		assert(!unlink(name));
+	}
+	assert(!rmdir("data/many") && !rmdir("data"));
+}
+
 int main(void) {
 	char dir[] = "usb-XXXXXX";
 	assert(mkdtemp(dir) && !chdir(dir) && !mkdir("data", 0700));
@@ -121,8 +169,8 @@ int main(void) {
 	put("data/invalid:name", "kept");
 	assert(!symlink("absent", "data/unresolved"));
 	struct usb_disk disk = {.label = "data"};
-	usb_files_open(&disk, "data");
-	assert(owned && disk.writable && disk.sectors == 90112);
+	usb_files_open(&disk, "data", poll, &disk);
+	assert(owned && disk.writable && disk.sectors == 128000);
 	disk.sense = 0x062800;
 	assert(!request(&disk, 0, false, 0));
 	command[19] = 18;
@@ -194,7 +242,7 @@ int main(void) {
 
 	busy = true;
 	disk = (struct usb_disk){.label = "data"};
-	usb_files_open(&disk, "data");
+	usb_files_open(&disk, "data", poll, &disk);
 	assert(!disk.writable && disk.sectors);
 	command[19] = 0;
 	assert(request(&disk, 0x28, true, 512));
@@ -203,6 +251,9 @@ int main(void) {
 	disk.release(disk.ctx);
 	assert(!unlink("data/large.bin"));
 	assert(!unlink("data/renamed.txt") && !unlink("data/Music/Track 01.txt"));
-	assert(!rmdir("data/Music") && !rmdir("data") && !chdir("..") && !rmdir(dir));
+	assert(!rmdir("data/Music") && !rmdir("data"));
+	busy = false;
+	many_files();
+	assert(!chdir("..") && !rmdir(dir));
 	return 0;
 }

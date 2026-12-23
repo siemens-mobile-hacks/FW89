@@ -7,6 +7,7 @@
 
 enum {
 	NO_MEDIA = 0x023a00,
+	BECOMING_READY = 0x020401,
 	READ_ERROR = 0x031100,
 	WRITE_ERROR = 0x030c00,
 	BAD_COMMAND = 0x052000,
@@ -108,6 +109,8 @@ static bool execute(struct usb_disk *d) {
 	}
 	if (d->sense >> 16 == 6) /* UNIT ATTENTION until REQUEST SENSE */
 		return fail(d, d->sense);
+	if (d->opening)
+		return fail(d, BECOMING_READY);
 	if (!d->sectors || d->ejected)
 		return fail(d, NO_MEDIA);
 	switch (c[0]) {

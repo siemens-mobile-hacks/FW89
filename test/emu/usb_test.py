@@ -75,6 +75,20 @@ class Host:
         assert struct.unpack('<IIIB', status) == (0x53425355, tag, 0, 0), (lun, cdb, status)
         return result
 
+    def ready(self, lun):
+        """A disk reports that it is becoming ready while the phone lists its files."""
+        deadline = time.monotonic() + 30
+        while True:
+            tag = self.seq
+            self.transfer(self.out_ep, struct.pack('<IIIBBB16s', 0x43425355, tag, 0, 0, lun, 6, b''))
+            status = self.transfer(self.in_ep, 13)
+            if status[12] == 0:
+                return
+            sense = self.command(lun, bytes.fromhex('030000001200'), 18)
+            assert (sense[2], sense[12], sense[13]) == (2, 4, 1), sense
+            assert time.monotonic() < deadline, f'disk {lun} not ready'
+            time.sleep(0.1)
+
 
 def write_file(host, lun, name, eject=True):
     def read(lba, blocks=1):
@@ -86,6 +100,7 @@ def write_file(host, lun, name, eject=True):
 
     inquiry = host.command(lun, bytes.fromhex('120000002400'), 36)
     assert inquiry[16:32].rstrip() == name
+    host.ready(lun)
     mode = host.command(lun, bytes.fromhex('1a003f000400'), 4)
     assert not mode[2] & 128, f'{name!r} is write protected'
     size = host.command(lun, bytes.fromhex('25000000000000000000'), 8)
