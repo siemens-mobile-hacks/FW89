@@ -204,11 +204,14 @@ int hal_light_display(unsigned int pwm) {
 		ret = hal_pmic_read(D1094XX_LIGHT_CONTROL, &control);
 		if (!ret)
 			ret = hal_pmic_read(D1094XX_LIGHT_PWM1, &level);
-		if (!ret && (!(control & D1094XX_LIGHT_CONTROL_LED2_EN) || level != pwm))
+		if (!ret && (!(control & D1094XX_LIGHT_CONTROL_LED2_EN) || !level))
 			ret = -EIO;
 		if (ret)
-			hal_log(HAL_LOG_ERR, "light: wake error=%d control=%02x pwm=%02x wanted=%u",
+			hal_log(HAL_LOG_ERR, "light: wake error=%d control=%02x pwm=%02x wanted=%02x",
 			        ret, control, level, pwm);
+		else if (level != pwm)
+			/* Lit all the same: the owner's S75 once kept reading 0x20 for 0x28. */
+			hal_log(HAL_LOG_WARN, "light: on at pwm=%02x, wanted=%02x", level, pwm);
 	}
 	on = ret == 0;
 	return ret;

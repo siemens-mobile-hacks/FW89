@@ -41,6 +41,7 @@ static int fail_in = -1;  /* the write after this many more fails (-1: none) */
 static bool fail_applied; /* the failing write still reached the PMIC: a timeout after the end */
 static bool held_off = true;
 static bool fail_read, stuck_boost, drained;
+static uint8_t stuck_low; /* PWM1 bits that read back 0 */
 
 volatile uint32_t *fake_mmio32(uint32_t addr) {
 	uint32_t first = GPIO_BASE + 0x20;
@@ -58,6 +59,8 @@ int hal_pmic_read(uint8_t reg, uint8_t *value) {
 	if (fail_read)
 		return -ETIMEDOUT;
 	*value = pmic[reg];
+	if (reg == PWM1)
+		*value &= (uint8_t)~stuck_low;
 	if (reg == CONTROL && stuck_boost)
 		*value |= D1094XX_LIGHT_CONTROL_LED2_EN;
 	if (reg == SUPPLY2 && stuck_boost)
@@ -198,6 +201,21 @@ static void test_s75_refused(void) {
 	CHECK_INT(hal_light_display(8), 0);
 	CHECK(lit(8));
 }
+
+/* The S75 checks that the light came on. A level that reads back lower is lit, none is not. */
+static void test_s75_wake_check(void) {
+	CHECK_INT(hal_light_display(0), 0);
+	stuck_low = 0x08;
+	CHECK_INT(hal_light_display(0x28), 0);
+	writes = 0;
+	CHECK_INT(hal_light_display(0x28), 0);
+	CHECK_INT(writes, 2);
+	CHECK_INT(hal_light_display(0), 0);
+	CHECK_INT(hal_light_display(8), -EIO);
+	stuck_low = 0;
+	CHECK_INT(hal_light_display(8), 0);
+	CHECK(lit(8));
+}
 #endif
 
 static void test_boost_off(void) {
@@ -264,6 +282,7 @@ int main(void) {
 	test_boost_off();
 #if FW89_IMAGE_HAS_S75
 	test_s75_refused();
+	test_s75_wake_check();
 #endif
 	test_rest_low();
 	test_other_path();
