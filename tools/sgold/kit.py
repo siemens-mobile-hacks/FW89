@@ -9,6 +9,13 @@ from . import flasher, full
 
 ROOT = Path(__file__).resolve().parents[2]
 ZIP_NAME = 'FW89-s66-Flasher.zip'
+APPS_NAME = 'fw89-s66-apps.bin'  # flasher.py's --apps
+# flasher.py and full.py with every module they load, where the source tree has them.
+TOOLS = tuple(f'tools/{name}.py' for name in (
+    'sgold/flasher', 'sgold/full', 'sgold/audio', 'sgold/layout_plan', 'sgold/package',
+    're/stock_volumes', 're/stock_bootsvc', 're/stock_identity',
+    'boardgen/boardgen', 'boardgen/bsp', 'boardgen/emit', 'boardgen/overlay',
+    'boardgen/r65_display', 'boardgen/r65_stock'))
 PRIVATE = ('README.txt', 'SHA256SUMS', 'install/1-body_From_0084.bin',
            'install/2-startup_From_0008.bin', 'undo-os-only/1-body_From_0084.bin',
            'undo-os-only/2-startup_From_0008.bin')
@@ -41,12 +48,14 @@ def clear(out):
         root.rmdir()
 
 
-def portable(image):
+def portable(image, apps=None):
     # Only source-controlled support files and this exact firmware. No staging tree walk.
     files = {'fw89-s66.img': image, 'README.md': (ROOT / 'doc/s66-flasher.md').read_bytes(),
              'LICENSE': (ROOT / 'LICENSE').read_bytes()}
-    for name in ('flasher.py', 'audio.py', 'full.py', 'layout_plan.py', 'package.py'):
-        files[name] = (ROOT / 'tools/sgold' / name).read_bytes()
+    if apps is not None:
+        files[APPS_NAME] = apps
+    for path in TOOLS:
+        files[path] = (ROOT / path).read_bytes()
     for name in ('s66-installation', 's66-flasher', 'hw/sgold-ffs', 'hw/sgold-flash',
                  'hw/sgold-s66-dsp', 'hw/sgold-s66-power'):
         path = f'doc/{name}.md'
@@ -60,7 +69,7 @@ def portable(image):
     return files
 
 
-def publish(out, image, stock=None):
+def publish(out, image, stock=None, apps=None):
     """Stage beside the final directory so rename publishes the complete set at once."""
     root = destination(out)
     full.validate_image(image)
@@ -68,7 +77,7 @@ def publish(out, image, stock=None):
     with tempfile.TemporaryDirectory(dir=root.parent, prefix='.s66-') as directory:
         stage = Path(directory) / 's66'
         stage.mkdir(mode=0o700)
-        files = portable(image)
+        files = portable(image, apps)
         archive = stage / ZIP_NAME
         with zipfile.ZipFile(archive, 'x') as kit:
             for name, data in files.items():
@@ -77,7 +86,7 @@ def publish(out, image, stock=None):
             if kit.namelist() != list(files) or any(kit.read(k) != v for k, v in files.items()):
                 raise ValueError('Flasher ZIP readback failed')
         if stock:
-            flasher.prepare(Path(stock).read_bytes(), image, stage / 'private')
+            flasher.prepare(Path(stock).read_bytes(), image, stage / 'private', apps=apps)
         stage.rename(root)
     return root / ZIP_NAME
 
@@ -95,7 +104,7 @@ def clear_private(out, board):
             path.rmdir()
 
 
-def publish_private(out, image, board, stock):
+def publish_private(out, image, board, stock, apps=None):
     """flasher/<board>/private from that phone's own backup (no portable archive)."""
     root = destination(out, board)
     full.validate_image(image)
@@ -104,6 +113,6 @@ def publish_private(out, image, board, stock):
     with tempfile.TemporaryDirectory(dir=root.parent, prefix=f'.{board}-') as directory:
         stage = Path(directory) / board
         stage.mkdir(mode=0o700)
-        flasher.prepare(Path(stock).read_bytes(), image, stage / 'private', board=board)
+        flasher.prepare(Path(stock).read_bytes(), image, stage / 'private', board=board, apps=apps)
         stage.rename(root)
     return root / 'private'

@@ -170,8 +170,18 @@ def build_flash(image, phones, out, logs, env, debug):
     shutil.rmtree(stage, ignore_errors=True)
     stage.mkdir(parents=True)
     if image == 'sgold-132x176':
+        # The apps file with the default packages, as on the other phones; the flash is not kept.
+        flash = out / f'{image}-apps-flash.bin'
+        apps = out / f'{image}-apps.bin'
+        apps_log = log.with_name(f'apps-{image}.log')
+        failed = run([sys.executable, 'tools/fw89.py', 'flash', '--board', 's66', '--base',
+                      str(base(env, 's66')), '--out', str(flash), '--apps-out', str(apps)], apps_log, env)
+        flash.unlink(missing_ok=True)
+        if failed:
+            raise KitError(f'{image}: the apps-area file failed, see {apps_log}')
         cmd = [sys.executable, 'tools/sgold/flasher.py', '--base', str(base(env, 's66')),
-               '--image', str(ROOT / 'build/sgold-132x176/fw89-sgold-132x176.img'), '--out', str(stage / 's66')]
+               '--image', str(ROOT / 'build/sgold-132x176/fw89-sgold-132x176.img'), '--out', str(stage / 's66'),
+               '--apps', str(apps)]
         if run(cmd, log.with_name(f'install-{image}.log'), env):
             raise KitError(f'{image}: install files failed, see {log.with_name(f"install-{image}.log")}')
         return {f'flasher/{image}/{p.relative_to(stage)}': p for p in sorted(stage.rglob('*')) if p.is_file()}

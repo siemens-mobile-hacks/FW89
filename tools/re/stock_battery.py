@@ -37,6 +37,7 @@ def _load(name):
 
 stock_card = _load('stock_card')
 stock_bootsvc = _load('stock_bootsvc')
+import eeprom  # noqa: E402  (stock_bootsvc put tools/ on the path)
 
 
 def word(data, off):
@@ -95,7 +96,7 @@ def pmic_writes(data):
 def eelite_block(data, bid):
     for start, size, nsg in stock_bootsvc.partitions(data):
         p = data[start:start + size]
-        b = stock_bootsvc.eeprom.find(p, bid, False)
+        b = eeprom.find(p, bid, False)
         if b is None:
             continue
         return {'eelite': f'{BASE + start:08X}', 'version': b[1], 'size': len(b[0])}

@@ -63,7 +63,7 @@ EL71, E71 and S68: writable while the image fits the fw region. With the image's
 1, the EL71 and E71 can still write A1000000–A17FFFFF. S75: all writable with a release image. A
 debug image that reaches into partition 4 makes that partition flasher only.
 
-Layout A (S66): A1000000–A15FFFFF is writable. The piece from A1600000 shares its partition with the
+Layout A (S66): A1000000–A15FFFFF is writable, and the PC tools place packages only there. The piece from A1600000 shares its partition with the
 crash log sector. It is left out while the crash log is armed, and flasher only when it isn't
 ([hw/sgold-flash.md](hw/sgold-flash.md)). Layouts B: the BCORE, stock-table and crash log partitions
 overlap the area, so only 400000–600000 is writable.
@@ -345,8 +345,8 @@ records take 4,860 KiB and leave 11,524 of 16,384 KiB free on the EL71. On the S
   itself, linked against the image's own export table, so the phone finds the records current.
 - The kit writes the core (`FW89-<rev>_<PHONES>_From_0008.bin`) and the apps area
   (`…_Apps1_From_<addr>.bin`) for the same build. **Always flash both together.** The NewSGold kits
-  also have both in one file, `…_Full_From_0008.bin`. The S66 kit has no apps file
-  ([development.md](development.md#the-hardware-kit)).
+  also have both in one file, `…_Full_From_0008.bin`. The S66's apps file is the last of its numbered
+  install files ([s66-flasher.md](s66-flasher.md#flasher-fields)).
 - Flashing the apps file replaces the whole area.
 
 ## Limits

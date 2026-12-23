@@ -18,6 +18,7 @@ ROOT = Path(__file__).resolve().parents[3]
 spec = importlib.util.spec_from_file_location('stock_bootsvc', ROOT / 'tools/re/stock_bootsvc.py')
 stock_bootsvc = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(stock_bootsvc)
+import eeprom  # noqa: E402  (stock_bootsvc put tools/ on the path)
 sys.path.insert(0, str(ROOT / 'tools/re'))
 from stock_identity import Verdict  # noqa: E402
 
@@ -128,7 +129,7 @@ class StockBootsvcTest(unittest.TestCase):
         data = bytearray(b'\xff' * 0x40000)
         data[0x3FFE0:0x3FFF0] = b'EELITE\0\0' + struct.pack('<HHI', 0xFFFF, 0, 0xFFFFFFF0)
         struct.pack_into('<IIH', data, 0x20, 0xFFFFFFC0, 52 | 6 << 24, 16)
-        self.assertIsNone(stock_bootsvc.eeprom.find(bytes(data), 52, False))
+        self.assertIsNone(eeprom.find(bytes(data), 52, False))
         with tempfile.TemporaryDirectory() as d:
             path = Path(d) / 'flash.bin'
             path.write_bytes(data)

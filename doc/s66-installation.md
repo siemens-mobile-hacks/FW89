@@ -125,10 +125,8 @@ volume signature. An interrupted format can leave the layout incomplete.
   disk alike. It includes the two sectors 1180000–11C0000 that hold the stock's [DSP routing table
   and boot stream](hw/sgold-s66-dsp.md) (119D838–11A04DE, 11A8886–11AAC6E). Every SGOLD image and
   RAM payload carries both, taken from the donor fullflash at build time, so nothing on the phone
-  reads these sectors. The apps area holds most apps and FFmpeg as packages (D131). The install
-  files don't include them: install `build/sgold-132x176/packages/*` from Files or Terminal. Until
-  then the menu says "Not installed" for them, and without `ffmpeg.pkg89` a video says "Install
-  FFmpeg (ffmpeg.elf) to play videos".
+  reads these sectors. The apps area holds most apps and FFmpeg as packages (D131), which the
+  install's last file writes.
 * 17E0000–1800000 is FW89's crash log (D117).
 
 The firmware saves the [EELITE battery calibration](hw/sgold-s66-power.md)

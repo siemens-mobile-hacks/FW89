@@ -32,7 +32,8 @@ CRASHLOG_PARTS = ('install/3-crashlog_From_017E.bin', 'undo-os-only/3-crashlog_F
 
 # The undo's last part: packages in the apps area (D111) replace the stock OS there. Its number
 # follows the crash log's when there is one.
-APPS_PARTS = ('undo-os-only/3-apps_From_0100.bin', 'undo-os-only/4-apps_From_0100.bin')
+APPS_PARTS = ('undo-os-only/3-apps_From_0100.bin', 'undo-os-only/4-apps_From_0100.bin',
+              'install/3-apps_From_0100.bin', 'install/4-apps_From_0100.bin')
 
 
 def sha(data):
@@ -55,7 +56,13 @@ def bootcore_hook(base):
         raise ValueError(f'no stock service hook {LS_MAGIC:#x} at {HEADER:#x}')
 
 
-def prepare(base, image, out, readback=None, recover=None, board='s66'):
+def prepare(base, image, out, readback=None, recover=None, board='s66', apps=None):
+    """apps: the apps area with the default packages (fw89.py flash --board s66 --apps-out), written
+    last by the install; without it the area keeps the stock's bytes, which FW89 takes as empty."""
+    if apps is not None and len(apps) != APPS[1] - APPS[0]:
+        raise ValueError(f'the apps file is not {APPS[1] - APPS[0]:#x} bytes')
+    if apps is not None and recover is not None:
+        raise ValueError('--recover writes the stock back and takes no apps file')
     if board not in BOARDS:
         raise ValueError(f'{board}: not a verified layout-A board ({", ".join(BOARDS)})')
     if recover is not None and board != 's66':
@@ -79,6 +86,8 @@ def prepare(base, image, out, readback=None, recover=None, board='s66'):
             raise ValueError('the crash log sector changed in the package')
         installed = installed[:start] + b'\xff' * (stop - start) + installed[stop:]
         spans.append(('crashlog', start, stop))
+    if apps is not None:
+        installed = installed[:APPS[0]] + apps + installed[APPS[1]:]
     if readback is not None:
         if readback != installed:
             raise ValueError('full readback mismatch, do not boot')
@@ -109,6 +118,10 @@ def prepare(base, image, out, readback=None, recover=None, board='s66'):
             'Undo restores the OS sectors, the apps area among them (installed packages are lost), '
             'and requires intact stock volumes.',
         ])
+        if apps is not None:
+            instructions.append(
+                'Updating an FW89 that says "Phone memory has the old layout": do NOT write the '
+                'apps file, that phone keeps its files there. Erase drives makes the new layout.')
         if board == 's66':
             instructions.append('After formatting use --recover with the complete original and a '
                                 'fresh read.')
@@ -117,7 +130,8 @@ def prepare(base, image, out, readback=None, recover=None, board='s66'):
     simulated = bytearray(installed if recover is not None else base)
     for action, source in actions:
         (out / action).mkdir(mode=0o700)
-        parts = spans + [('apps', *APPS)] if action == 'undo-os-only' else spans
+        with_apps = action == 'undo-os-only' or (action == 'install' and apps is not None)
+        parts = spans + [('apps', *APPS)] if with_apps else spans
         for index, (part, start, stop) in enumerate(parts, 1):
             name = f'{action}/{index}-{part}_From_{start >> 16:04X}.bin'
             data = source[start:stop]
@@ -141,12 +155,15 @@ def main():
     group.add_argument('--verify', type=Path, help='complete flash read after install before boot')
     parser.add_argument('--recover', type=Path, help='create stock restore buffers from a fresh '
                         'full read of FW89 after formatting, losing all newer data')
+    parser.add_argument('--apps', type=Path, help='apps file (Music, Java, ...) to install too; '
+                        'give it to --verify as well')
     args = parser.parse_args()
     if args.recover and not args.out:
         parser.error('--recover requires --out')
     try:
         prepare(args.base.read_bytes(), args.image.read_bytes(), args.out,
-                args.verify.read_bytes() if args.verify else None, args.recover, args.board)
+                args.verify.read_bytes() if args.verify else None, args.recover, args.board,
+                args.apps.read_bytes() if args.apps else None)
     except (ValueError, OSError) as exc:
         parser.error(str(exc))
 

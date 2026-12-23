@@ -766,8 +766,9 @@ def build_fw89(board, debug, fresh, jobs):
         run(['node', '--import', FW89IMG.parent / 'node_modules/tsx/dist/loader.mjs',
              FW89IMG.parent / 'src/sgold-diag.ts', elf, payload, 's66full'])
         stock = os.environ.get('FW89_FULLFLASH_S66')
+        apps = sgold_apps(payload, default_packages(board, debug))
         try:
-            archive = kit.publish(out, payload.read_bytes(), stock)
+            archive = kit.publish(out, payload.read_bytes(), stock, apps)
         except (OSError, ValueError) as exc:
             raise BuildError(f'S66 Flasher kit: {exc}') from exc
         log(f'portable kit: {archive}')
@@ -780,7 +781,7 @@ def build_fw89(board, debug, fresh, jobs):
                 continue
             try:
                 log(f'{phone} private install and undo buffers: '
-                    f'{kit.publish_private(out, payload.read_bytes(), phone, backup)}')
+                    f'{kit.publish_private(out, payload.read_bytes(), phone, backup, apps)}')
             except (OSError, ValueError) as exc:
                 raise BuildError(f'{phone} Flasher buffers: {exc}') from exc
         return payload
@@ -1116,28 +1117,41 @@ def make_flash(board, debug, config, base, data_dir=None, flash=None,
     return flash
 
 
-def write_sgold_apps(image, flash_path, pattern, packages):
-    """The S66's apps area (layout A, D114: 1000000-17E0000) with PACKAGES preinstalled for the
-    image's core, written into the emulator flash FLASH_PATH and, with PATTERN, to an apps file
-    for the Flasher ({from}: its flash offset in 64 KiB)."""
+SGOLD_APPS_START = 0xA1000000
+
+
+def sgold_apps(image, packages):
+    """The apps area of layout A (S66, D114: 1000000-17E0000) with PACKAGES preinstalled for the
+    image's core, as bytes."""
     sys.path.insert(0, str(ROOT / 'tools/appstore'))
     import appstore
-    start, size, block = 0xA1000000, 0x7E0000, 0x20000
+    start, size, block = SGOLD_APPS_START, 0x7E0000, 0x20000
+    # The phone leaves out the partition it shares with its crash log (A1600000 on,
+    # fw89_apps_flash.c): a package there would not be found.
+    usable = 0x600000
     elf = image.with_suffix('.elf')
     version = re.search(r'FW89_API_VERSION_MAJOR (\d+).*?FW89_API_VERSION_MINOR (\d+)',
                         (ROOT / 'sdk/include/fw89/version.h').read_text(), re.S)
     core, _ = appstore.core_description(elf, f'{version[1]}.{version[2]}')
     data = bytearray(b'\xff' * size)
     if packages:
-        print(appstore.install(data, start, [(start, size, block, False)], core,
+        print(appstore.install(data, start, [(start, usable, block, False)], core,
                                [Path(p).resolve() for p in packages]), end='')
+    return bytes(data)
+
+
+def write_sgold_apps(image, flash_path, pattern, packages):
+    """sgold_apps() written into the emulator flash FLASH_PATH and, with PATTERN, to an apps file
+    for the Flasher ({from}: its flash offset in 64 KiB)."""
+    data, start = sgold_apps(image, packages), SGOLD_APPS_START
+    size = len(data)
     flash = bytearray(flash_path.read_bytes())
     flash[start - 0xA0000000:start - 0xA0000000 + size] = data
     flash_path.write_bytes(bytes(flash))
     if pattern:
         path = Path(apps_image.file_name(pattern, 1, start))
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(bytes(data))
+        path.write_bytes(data)
         log(f'{path}: {size} bytes to write at {start:#010x} (flash offset {start - 0xA0000000:#x})')
 
 

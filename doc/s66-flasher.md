@@ -13,12 +13,9 @@ backup on a second device. Do not use another handset's backup.
 
 `python3 tools/fw89.py build --board sgold-132x176` publishes
 `build/sgold-132x176/flasher/s66/FW89-s66-Flasher.zip`. The archive
-contains FW89 (`fw89-s66.img`), the offline tools, checksums and instructions. Extract it
-into a fresh directory and run `sha256sum -c SHA256SUMS` there.
-
-**The archive's `flasher.py` and `full.py` don't start on their own:** they stop with
-`No module named 'stock_volumes'`, because two modules of `tools/re` are missing beside them. Run
-the tools from the FW89 source tree, as the commands below do.
+contains FW89 (`fw89-s66.img`), its apps (`fw89-s66-apps.bin`), the offline tools, checksums and
+instructions. Extract it into a fresh directory and run `sha256sum -c SHA256SUMS` there. The commands
+below work there as in the source tree, with those two names for `image` and `apps`.
 
 Set `FW89_FULLFLASH_S66` to the verified stock backup before building. The
 firmware then embeds the validated S66 DSP stream and audio routing data.
@@ -35,24 +32,25 @@ build removes the previous generated kit and private buffers before compiling.
 Keep original backups and readbacks outside the build directory.
 RAM and diagnostic builds do not replace this kit.
 
-**The kit installs no apps.** Music, Java, Browser, Video, FFmpeg and most other apps are packages
-([apps-store.md](apps-store.md#what-the-image-ships-as-packages)), and their area
-(1000000–17E0000) isn't among the install files. The menu shows them and says "Not installed" until
-their files from `build/sgold-132x176/packages` are installed on the phone.
+Music, Java, Browser, Video, FFmpeg and most other apps are packages
+([apps-store.md](apps-store.md#what-the-image-ships-as-packages)). The apps file holds them, linked
+to this one image: write both from the same build. Without it the menu says "Not installed" for them.
 
 ## Make the buffers
 
 A build with `FW89_FULLFLASH_S66` set has already made them. To make them by hand, use Python 3.10
-or later in the FW89 source tree. Compare two complete stock reads
+or later, in the FW89 source tree or the extracted archive. Compare two complete stock reads
 from the same phone. If they differ, resolve the differences first. Set
 `stock` to that verified original. Keep the output directory private because
 the undo files contain part of the original firmware.
 
 ```sh
 stock=/path/to/original-32MiB.bin
-image=build/sgold-132x176/fw89-sgold-132x176.img      # the same bytes as the kit's fw89-s66.img
+image=build/sgold-132x176/fw89-sgold-132x176.img      # the archive's fw89-s66.img
+apps=build/sgold-132x176/apps.bin                     # the archive's fw89-s66-apps.bin
+python3 tools/fw89.py flash --board s66 --base "$stock" --apps-out "$apps"  # source tree only
 cmp "$stock" /path/to/second-read.bin
-python3 tools/sgold/flasher.py --base "$stock" --image "$image" --out private
+python3 tools/sgold/flasher.py --base "$stock" --image "$image" --apps "$apps" --out private
 cat private/README.txt
 (cd private && sha256sum -c SHA256SUMS)
 ```
@@ -81,9 +79,16 @@ body sector includes any remaining original bytes from the backup.
 | 2 | 2-startup_From_0008.bin | 0x00080000 | 0x00020000 | 0x00000000 |
 
 If the backup has stock bytes in FW89's crash log sector, the kit adds
-`3-crashlog_From_017E.bin` (one erased sector at 0x017E0000). Write it last; the README lists it.
+`3-crashlog_From_017E.bin` (one erased sector at 0x017E0000). The apps file comes last:
+`3-apps_From_0100.bin`, or `4-` with a crash log file, 0x007E0000 bytes at 0x01000000. The README
+lists what this build has.
 
-Do not add A0000000 to the address. Do not include the gap between the two
+**Don't write the apps file to a phone that still has the
+[old 201-sector disk](s66-installation.md#the-disk-from-before-2026-12-18)** (FW89 says "Phone memory
+has the old layout" at start): that disk keeps files in the same place, and they would be lost. Use
+Erase drives first, which erases them too, so back them up.
+
+Do not add A0000000 to the address. Do not include the gaps between the
 files. The **last accessed** label is informational. **Size** controls the
 write length. Keep power stable. Read back and compare the first range before
 writing startup. Do not boot between writes. If a write is refused or a
@@ -91,7 +96,7 @@ comparison fails, stop and keep the original backup. Do not attempt to
 unlock the bootcore. Save a complete readback before first boot and check it.
 
 ```sh
-python3 tools/sgold/flasher.py --base "$stock" --image "$image" --verify before-first-boot.bin
+python3 tools/sgold/flasher.py --base "$stock" --image "$image" --apps "$apps" --verify before-first-boot.bin
 ```
 
 ## What happens on startup

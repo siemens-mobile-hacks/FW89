@@ -26,7 +26,6 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-import eeprom  # noqa: E402
 from stock_identity import Verdict, report  # noqa: E402
 
 BASE = 0xA0000000
@@ -164,6 +163,7 @@ def partitions(d):
 
 
 def boot_key(d, hash_):
+    import eeprom  # here: it needs the sieeeprom host tool, which the S66 kit doesn't have
     for start, size, nsg in partitions(d):
         p = d[start:start + size]
         for bid in KEY_BLOCKS:

@@ -5,6 +5,7 @@ import hashlib
 import os
 from pathlib import Path
 import struct
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -244,6 +245,53 @@ class Full(unittest.TestCase):
                 self.assertEqual(flash, base)
                 self.assertIn(f'undo-os-only/{parts[-1].name}', flasher.APPS_PARTS)
 
+    def test_install_with_apps(self):
+        """The apps file is the install's last part, the undo and --verify know it."""
+        start, stop = layout_plan.APPS
+        apps = b'AP' * ((stop - start) // 2)
+        with (tempfile.TemporaryDirectory() as directory,
+              mock.patch.object(flasher, 'bootcore_hook'), mock.patch.object(flasher, 'resources')):
+            out = Path(directory) / 'kit'
+            base = bytes(self.base)
+            flasher.prepare(base, self.image, out, apps=apps)
+            flash = bytearray(base)
+            parts = sorted((out / 'install').iterdir())
+            self.assertIn(f'install/{parts[-1].name}', flasher.APPS_PARTS)
+            for part in parts:
+                at = int(part.stem.split('_From_')[1], 16) << 16
+                data = part.read_bytes()
+                flash[at:at + len(data)] = data
+            self.assertEqual(flash[start:stop], apps)
+            flasher.prepare(base, self.image, None, bytes(flash), apps=apps)
+            with self.assertRaises(ValueError):
+                flasher.prepare(base, self.image, None, bytes(flash))
+            for part in sorted((out / 'undo-os-only').iterdir()):
+                at = int(part.stem.split('_From_')[1], 16) << 16
+                data = part.read_bytes()
+                flash[at:at + len(data)] = data
+            self.assertEqual(flash, base)
+            with self.assertRaises(ValueError):
+                flasher.prepare(base, self.image, out / 'short', apps=apps[:-1])
+
+    def test_kit_tools_start(self):
+        """The extracted archive's tools run with nothing of the source tree beside them."""
+        with tempfile.TemporaryDirectory() as directory:
+            out = Path(directory)
+            archive = kit.publish(out, self.image, apps=b'apps')
+            with zipfile.ZipFile(archive) as files:
+                files.extractall(out / 'x')
+            self.assertEqual((out / 'x' / kit.APPS_NAME).read_bytes(), b'apps')
+            for tool in ('flasher', 'full'):
+                ran = subprocess.run([sys.executable, '-B', f'tools/sgold/{tool}.py', '--help'],
+                                     cwd=out / 'x', capture_output=True, text=True)
+                self.assertEqual(ran.returncode, 0, ran.stderr)
+            code = ('import sys; sys.path[:0] = ["tools/sgold", "tools/re"]; '
+                    'import stock_bootsvc, stock_volumes; '
+                    'print(stock_volumes._boardgen().SGOLD_APPS["a"])')
+            ran = subprocess.run([sys.executable, '-B', '-c', code], cwd=out / 'x',
+                                 capture_output=True, text=True)
+            self.assertEqual(ran.returncode, 0, ran.stderr)
+
     def test_apps_area(self):
         for board in flasher.BOARDS:
             for sector_map in boardgen.R65_MAPS[board]:
@@ -259,8 +307,7 @@ class Full(unittest.TestCase):
             self.assertFalse((root / 'private').exists())
             with zipfile.ZipFile(archive) as files:
                 self.assertEqual(files.read('fw89-s66.img'), self.image)
-                for name in ('flasher.py', 'audio.py', 'full.py', 'layout_plan.py', 'package.py',
-                             'README.md', 'LICENSE'):
+                for name in (*kit.TOOLS, 'README.md', 'LICENSE'):
                     self.assertIn(name, files.namelist())
                 sums = files.read('SHA256SUMS').decode().splitlines()
                 self.assertEqual(len(sums), len(files.namelist()) - 1)
