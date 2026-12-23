@@ -28,9 +28,9 @@ unsupported records stay occupied and unchanged. Another file length or leading 
 updates.
 
 The service checks the mailbox's fingerprint before each edit. After an external change (Files,
-OBEX, USB), reading, deleting and sending fail until the index is rebuilt, by the next incoming
-message (which is stored) or a restart. The message being sent keeps its id over the rebuild; the
-others get new ones.
+OBEX, USB), marking read, deleting and sending fail until the index is rebuilt, by the next incoming
+message (which is stored) or a restart. Reading fails only for a message whose own slot changed. The
+message being sent keeps its id over the rebuild; the others get new ones.
 
 ## Editing and recovery
 

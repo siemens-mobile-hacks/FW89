@@ -29,7 +29,7 @@ The values are read every 480 ms (a SACCH multiframe) through the SDK (`fw89_cel
   (`gsm322_cellsel`), the radio resource (`gsm48_rrlayer`) and the receive statistics the L1CTL
   callbacks keep (`rx_meas_stat`). Read only: nothing talks to the stack's thread.
 - **layer 1** (`third_party/siegsm/platform/gsm-l1`): the diagnostic getters `gsm_l1_rx_info()`
-  and `gsm_l1_camped()` of `include/siegsm/l1.h`.
+  and `gsm_l1_camped()` of `siegsm/gsm_l1.h`.
 
 The lines are made by `fw89_cell_line()` (`sdk/src/cell.c`); the screen and the console show the
 same text. The texts are technical, so they stay English whatever the language.
@@ -55,8 +55,9 @@ same text. The texts are technical, so they stay English whatever the language.
 
 ## What it does not show
 
-- **RXQUAL full and sub:** layer 1 reports no RXQUAL (the equaliser's metric goes to layer23 as
-  SNR and bit errors). `L1 meas` shows what there is.
+- **RXQUAL full and sub:** layer 1 gives layer23 SNR and bit errors. Layer23 makes RXQUAL from the
+  bit errors for its SACCH reports only; the cell structure doesn't carry it. `L1 meas` shows what
+  there is.
 - **RXLEV sub:** layer 1 reports one level per block.
 - **Neighbour BSIC and C1/C2 in idle mode:** only for a neighbour whose system information
   layer23 has read (the cell selection reads the strongest candidates); `BSIC` is left out

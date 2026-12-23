@@ -20,10 +20,10 @@ The Bluetooth screen lists saved devices and keeps the radio switch across resta
 has the advertised name (up to 63 UTF-8 bytes), the address and the visibility, also kept. A hidden
 phone can still accept a connection from someone who knows its address.
 
-**Add device** runs a Bluetooth Classic inquiry without the saved devices: first 10.24 s, then
-20.48 s each, followed by name lookups, repeated while the screen is open. Stop pauses it and keeps
-the list; **Search again** replaces it. A result can be selected before the search ends. BLE-only
-devices can't appear.
+**Add device** runs a Bluetooth Classic inquiry without the saved devices: first 10.24 s, then 20.48
+s each, followed by name lookups, repeated while the screen is open. **Stop** ends it and keeps the
+list; **Search** starts a new one. A result can be selected before the search ends. BLE-only devices
+can't appear.
 
 ### PINs
 
@@ -59,8 +59,8 @@ opening one leaves the link in place, and a new service asks before it ends the 
 | Select on FW89 | Where to start the connection |
 | --- | --- |
 | Share files → Read only or Read and write | The computer's Bluetooth file browser |
-| Local network → Local network | Join from the PC; Internet routing stays unchanged |
-| Local network → PC as gateway | Join from the PC, which must route traffic and serve DNS |
+| Local network | Join from the PC; Internet routing stays unchanged |
+| PC as gateway | Join from the PC, which must route traffic and serve DNS |
 | Use tethering | Enable tethering on Android or sharing on a computer, then Connect on FW89 |
 | Gamepad | Select FW89 in the host's Bluetooth settings |
 | Play audio on PC | Connect to the phone from the PC's Bluetooth settings |
@@ -97,7 +97,8 @@ timeout and when the device is found again.
     returns if the installation fails; after a power loss between the renames the next listing of the
     folder in a read/write session restores it. A name too long for the prefix uses `FW89BT00.BAK` to
     `FW89BT99.BAK`, which are not restored by themselves.
-  - Names starting with `FW89BT` are hidden over Bluetooth; the data cable and Files show them.
+  - Names that start with `FW89BT`, contain `~` or end in a dot or space are hidden over Bluetooth;
+    the data cable and Files show them.
   - OBEX CONNECT, or SETPATH with an empty name, goes to the drive list. The log shows the folder
     depth without names: 0 drive list, 1 drive, 2 folder.
   - Multi-request transfers log body bytes, packet limits and elapsed ms, without file names.
@@ -140,8 +141,9 @@ routes.
 
 The link to the controller starts at 115200 baud and runs at 1625000, with 921600 and then 115200 as
 fallbacks. With Bluetooth on and idle, **Bluetooth → My device → UART speed** tries another rate and
-verifies it; the choice lasts until Bluetooth or the phone restarts. `fw89 bt status` shows the rate. The radio
-and the peer can still limit the throughput. Measurements: [hw/bluetooth.md](hw/bluetooth.md#uart-speed-checks).
+verifies it; the choice lasts until Bluetooth or the phone restarts. `fw89 bt status` shows the
+rate. The radio and the peer can still limit the throughput. Measurements:
+[hw/bluetooth.md](hw/bluetooth.md#uart-speed-checks).
 
 ## Using an Android phone
 

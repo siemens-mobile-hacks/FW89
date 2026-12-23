@@ -5,11 +5,12 @@ the behaviour that matters to the rest of the firmware, how to test it, its limi
 
 The radio is SieGSM's layer 1 on the DSP; the signalling is OsmocomBB's layer23 and libosmo-gprs,
 also in SieGSM (`third_party/siegsm`). SieGSM's own docs cover its API and port
-(`third_party/siegsm/doc/api.md`), known defects (`doc/gsm-issues.md`), the stock's GSM features
-(`doc/stock-gsm.md`), microphone routing (`doc/microphone.md`) and the upstream sources, patches and
-licences (`third_party/osmocom/PROVENANCE`). Paths below that start with `src/`, `platform/gsm-l1/`
-or `test/emu/gsmnet_*` are SieGSM's; those with `port/` or `patches/`, and bare `*.patch` names, are
-in its `third_party/osmocom/`.
+(`third_party/siegsm/doc/api.md`), known defects (`third_party/siegsm/doc/gsm-issues.md`), the
+stock's GSM features (`third_party/siegsm/doc/stock-gsm.md`), microphone routing
+(`third_party/siegsm/doc/microphone.md`) and the upstream sources, patches and licences
+(`third_party/siegsm/third_party/osmocom/PROVENANCE`). Paths below that start with `src/`,
+`platform/gsm-l1/` or `test/emu/gsmnet_*` are SieGSM's; those with `port/` or `patches/`, and bare
+`*.patch` names, are in its `third_party/osmocom/`.
 
 Related: [SMS storage](sms-dat.md), [cell monitor](gsm-cell-monitor.md),
 [test network](gsm-test-network.md), and the hardware facts in [hw/gsm-l1.md](hw/gsm-l1.md) (TPU and
@@ -40,9 +41,11 @@ SieGSM knows nothing of FW89 or NuttX. It asks the firmware for a port, resolved
 - FW89 compiles SieGSM's layer 1 and SIM sources itself (chip library and `os/bare`).
 - `SIEGSM_DEBUG` follows `FW89_DEBUG`. `SIEGSM_RECEIVE_ONLY` exists, but no image sets it.
 - NuttX options: `telephony.defconfig` in `os/nuttx/boards/pmb887x/configs/` (eventfd, timerfd,
-  constructors). libosmocore registers its authentication algorithms, GEA ciphers and log categories
-  from constructors, so without them (or if a plain static link drops the algorithm objects, which
-  hold nothing else) SIM authentication fails with "GSM authentication unacceptable".
+  constructors, a fallback DNS server, an initial TCP retransmission time of 10 s). The DNS servers
+  of a PDP context come from the network's PCO (`port/inproc/l23_pdp.c`). libosmocore registers its
+  authentication algorithms, GEA ciphers and log categories from constructors, so without them (or
+  if a plain static link drops the algorithm objects, which hold nothing else) SIM authentication
+  fails with "GSM authentication unacceptable".
 - `third_party/siegsm/tools/check_independent.sh` builds SieGSM alone with every FW89 and NuttX
   header poisoned.
 - `platform/gsm/sgold_cell.c` and `sgold_sim.c` are a receive-only network scan and SIM read on the
@@ -91,13 +94,16 @@ The service starts the app on `/data/fw89var/telephony/both.cfg` and writes a de
 is missing (`DEFAULT_CONFIG` in `services/telephony/src/telephony.c`): the SIM through layer 1, any
 network, all bands but GSM 850, a location update, the APN `internet` on the TUN `fw89tun0`.
 
+- When `/data` is read-only the default goes to `/tmp/both.cfg`. An existing `both.cfg` is kept;
+  only one that is a cut-off beginning of the default is written again.
 - The IMEI is the phone's own ([hw/imei.md](hw/imei.md)), else the test IMEI 358900000000890 with
   `telephony: imei unknown (<why>), …`. A configuration written with the test IMEI gets the phone's.
 - The `location-updating` line follows at every start whether this session may transmit. With
   `no location-updating` the stack only receives ([below](#receive-only-registration)).
 - A configuration the app can't parse makes it call `exit()`. The port turns that into
   `telephony: the app exited 1`, ends the app's thread and stops layer 1; the phone goes on.
-- The Osmocom VTY command tables are freed once the configuration is read, so there is no live VTY.
+- The Osmocom VTY command tables (702,744 bytes) are freed once the configuration is read. So there
+  is no live VTY, and the configuration can't be read again without a restart.
 
 All Osmocom code runs in one thread, and thread-local storage is compiled away on that basis. That
 thread and layer 1's worker run at SCHED_FIFO 120, above the UI's 100: the stack must answer a block
@@ -112,9 +118,9 @@ block between messages.
   required`). `fw89_telephony_pin()` goes to layer23's thread; `FW89_EV_PIN` reports `FW89_PIN_OK`,
   `WRONG` (tries left from the card's STATUS, 0 when unknown), `BLOCKED`, `ERROR` (no answer) or
   `ASKED`.
-- **Calls:** `fw89_telephony_dial()`, `answer()`, `reject()`, `hangup()`, `call_clear()`, `dtmf()`
-  and `join()` run on layer23's thread. The port tracks each call in front of the app's MNCC handler;
-  the service publishes `TELEPHONY_EVT_CALL`, the SDK `FW89_EV_CALL`.
+- **Calls:** `fw89_telephony_dial()`, `answer()`, `reject()`, `hangup()`, `call_clear()`, `hold()`,
+  `retrieve()`, `dtmf()` and `join()` run on layer23's thread. The port tracks each call in front of
+  the app's MNCC handler; the service publishes `TELEPHONY_EVT_CALL`, the SDK `FW89_EV_CALL`.
 - SMS and cell broadcast are described [below](#messages).
 
 ### GSM on and off
@@ -142,7 +148,7 @@ for a phone's calibration on the transmit side: without it the phone only receiv
 | Search | An FCCH beyond ±359 Hz is refused, but feeds the AFC, and the search repeats. After the SCH the equaliser position corrects the frame ([DSP facts 45 and 54](hw/gsm-l1-dsp.md)) |
 | Receive gain | Four-pass scan and per-channel gain from EELITE 55, 56, 58 and 285. The cell keeps the gain the search found; camped monitors run at a fixed gain, so camped RXLEV is uncalibrated ([RF fact 22](hw/gsm-l1-rf.md)) |
 | AFC | The start value comes from the VCXO temperature and EEFULL 5439, 5437 and EELITE 306; the stock's tracking loop runs in the search, the idle camp, the access and dedicated channels, and is held on the packet channel ([RF facts 27–52](hw/gsm-l1-rf.md)) |
-| EEPROM writes | Two only: EEFULL 5436 +0x12 (E71's AFC sub-range) and 5439 +0x34 (AFC learning), see [decisions.md](decisions.md) D130 and D132 |
+| EEPROM writes | Two only: EEFULL 5436 +0x12 (E71's AFC sub-range, D130) and 5439 +0x34 (AFC learning, D137), written as D132 says ([decisions.md](decisions.md)) |
 | Modulator | The band's I/Q pair from EELITE 65; without the block layer 1 does not start ([calibration facts 40–43](hw/gsm-l1-calibration.md)) |
 | Transmit power | One timeslot, GMSK: band class limits, ramps from EELITE 1–7 and 15, AM loop from 27, channel correction. Power orders step at the reporting boundaries. The S68 has no usable set and stays receive-only |
 | Timing advance | From the assignment and the SACCH ([stock rule](hw/gsm-l1.md#timing-advance-at-dedicated-assignment)). Only zero has been seen live |
@@ -196,11 +202,11 @@ in memory and the last four are written to EF-FPLMN. Host tests: `osmocom.sim_pl
 
 ### Receive-only registration
 
-When the phone may not transmit (`telephony: transmit …`: the user's switch, no IMEI, or no usable
-transmit calibration, as on the S68), location updating is off. The stack then clears the pending
-update, stops T3212 and enters limited service directly, without touching the forbidden list, and no
-packet attach is tried. It still finds cells and reads system information and the SIM. Host test:
-`osmocom.mm_disabled`.
+When the phone may not transmit (`telephony: transmit …`: the debug build's
+[`fw89 radio tx off`](debug-console.md), no IMEI, or no usable transmit calibration, as on the S68),
+location updating is off. The stack then clears the pending update, stops T3212 and enters limited service
+directly, without touching the forbidden list, and no packet attach is tried. It still finds cells
+and reads system information and the SIM. Host test: `osmocom.mm_disabled`.
 
 ### Registration during a call
 
@@ -405,7 +411,7 @@ the network itself and must run alone, because the network's ports are fixed. Al
 | `telephony.py --board B` | Built-in cell: registration, PIN, the phone's number, attach, PDP context, a page over GPRS, a dialled call (rejected by the cell), the page again. S68: camped, receive only |
 | `telephony_oom.py` | An attach with the heap empty |
 | `gsm-sync/run.py`, `gsm-l1/run.py --board B` | Layer 1 alone, without NuttX |
-| `gsmnet_call.py --board B` | One phone calls 1001 on a local MNCC v8 endpoint; needs `libgsm.so.1`. Requires MSC assignment completion, CONNECT ACK, cause 16 and a fresh registration. Signalling only |
+| `gsmnet_call.py --board el71\|e71` | One phone calls 1001 on a local MNCC v8 endpoint; needs `libgsm.so.1`. Requires MSC assignment completion, CONNECT ACK, cause 16 and a fresh registration. Signalling only |
 | `gsmnet_pair.py [--dtmf reject] [--codecs hr [--hr-subslot 1]] [--microphones]` | Two phones call each other from the keypad, both directions, with zero bad FACCH blocks |
 | `gsmnet_cipher.py [--packet] [--calls --codecs efr,fr]` | A5/1: authentication, ciphered location update, TMSI; optionally GPRS contexts and calls |
 | `gsmnet_release.py`, `gsmnet_detach.py`, `gsmnet_reassign.py` | Reject, cancel, answer and hang up; IMSI detach at the MSC; a timeslot change during a call |
@@ -427,8 +433,14 @@ logs for a clock shutdown *before* the first missing block; a later one doesn't 
 ## Limits
 
 - One timeslot, GPRS class 1, no EGPRS, no GEA, no AMR, no packet SMS, no circuit data.
-- **EDGE is planned.** Shortcuts that assume GPRS only, above all `rlcmac-gprs-sns.patch` (GPRS
-  sequence numbers), must stay easy to undo.
+- **EDGE is planned.** Shortcuts that assume GPRS only must stay easy to undo. The main one is
+  `rlcmac-gprs-sns.patch`: it sizes the RLC arrays for GPRS's 128 sequence numbers, so a TBF's block
+  store takes 14,336 bytes instead of 114,688. EDGE needs the patch gone, a store sized per TBF (128
+  blocks for GPRS, 1024 for EGPRS) and a higher limit in `port/rlcmac_size.c`, which fails the build
+  above 16 KB for the store and 1 KB for the RLC/MAC entity. `rlcmac-dl-ass-no-copy.patch` keeps the
+  entity at a few hundred bytes instead of 123,848; it isn't tied to GPRS.
+- The MS Radio Access Capability always lists E-GSM and DCS 1800, whatever band serves the phone
+  (`third_party/siegsm/doc/gsm-issues.md`).
 - No GSM 850 without a calibration mask; no transmit on the S68; no telephony on SGOLD.
 - **Transmitting on PCS 1900 is not blocked.** That is decided; keep it in mind when testing with a
   real radio.

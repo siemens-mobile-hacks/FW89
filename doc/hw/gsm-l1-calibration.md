@@ -5,8 +5,10 @@ and transmit power from them, and what FW89 does with them; plus the SIM module'
 
 ## Summary
 
-A phone's RF calibration lives in its EEPROM (the EELITE and EEFULL partitions of the flash; FW89
-keeps them unchanged, [nor-flash.md](nor-flash.md)). The receiver needs four things from it:
+A phone's RF calibration lives in its EEPROM (the EELITE and EEFULL partitions of the flash). FW89
+keeps it unchanged but for two EEFULL fields that the stock's layer 1 writes too: 5436 +0x12 and
+5439 +0x34 ([eefull-write.md](eefull-write.md), D130, D132, D137). The receiver needs four things
+from it:
 
 - the gain of each PGA step;
 - the corrections for each band, front-end range and channel;
@@ -105,7 +107,7 @@ This is gain selection, not oscillator tracking; the AFC path is [below](#afc-me
 | # | Fact | Phones | Source | Confidence |
 |---|---|---|---|---|
 | 8 | The emulator finds a fullflash's IMEI in three places, in this order: 15 ASCII digits at a version-dependent offset in the bootcore; EEPROM block 76, encrypted (`imeiCipherDecrypt`); EEPROM block 5009, encrypted (full block). It also writes the IMEI, with the ESN, into the flash's OTP (`otp1`) for the stock firmware. The stock firmware stops (black screen) when the OTP doesn't match the flash's security records. | el71, s75 | emulator `src/siemens/fullflash.cpp:135-299`; [testing.md](../testing.md#emulator-driver) | inference (emulator model) |
-| 9 | The stock reads the IMEI it uses from the flash's OTP (the protection register on an Intel/ST die, the Secured Silicon sector on an AMD one), 14 BCD digits and the Luhn digit computed: [imei.md](imei.md). FW89 reads it the same way at boot and gives it to the Osmocom layer 3 (identity requests). Whether the stock also compares it with the bootcore and EEPROM copies of fact 8 is not traced. | el71, s75, s68 | [imei.md](imei.md) | from stock code |
+| 9 | The stock reads the IMEI it uses from the flash's OTP (the protection register on an Intel/ST die, the Secured Silicon sector on an AMD one), 14 BCD digits and the Luhn digit computed: [imei.md](imei.md). FW89 reads it the same way at boot, falls back to the EEPROM's copy, and gives it to the Osmocom layer 3 (identity requests). Whether the stock also compares it with the bootcore and EEPROM copies of fact 8 is not traced. | el71, s75, s68 | [imei.md](imei.md) | from stock code |
 
 ### SIM
 
@@ -114,9 +116,9 @@ This is gain selection, not oscillator tracking; the AFC path is [below](#afc-me
 | 10 | The SIM module is at 0xF1300000 (IRQs 22–24). Registers: CLC 0x00, CON 0x20 (bit 0 INCON, 1 SIMT0 hardware T=0, 2 SIMIOL, 3 SIMEN, 4 SIMVCC, 5 SIMRST, 6 ERROFF, 7 RPTOFF, 8 APDWN, 9 SIMPDWN, 10 SIMON clock, 11 CLKSEL, 12 CLKHIGH, 13 UARTON, 14 SMCSWACT, 15 SIMT1), BRF 0x24, STAT 0x28, IRQEN 0x2C, RXSPC 0x30, TXSPC 0x34, CHTIMER 0x38, BWT 0x44, TXB 0x50, RXB 0x54, INS 0x58, P3 0x5C, SW1 0x60, SW2, IMSC 0x70, ICR 0x7C, DMAE. | el71, s75 | `pmb8876_regs.h` SIM block; bsp `unit/sim/` | from stock code |
 | 11 | The SIM clock is FPI1 / 4 / RMC. One ETU is 4 × BRF SIM clocks. The stock sets CLC RMC = 4: with FPI1 = 52 MHz that is 3.25 MHz. BRF = 0x5D (93, so F/D = 372: 9.6 kbit/s at 3.57 MHz, here 8.7 kbit/s) at the reset, 8 after the PPS (fact 14). | el71 | T-EL71-SIM (1.2558 s, 2.0651 s); bsp `unit/sim/clock.c:12` | verified |
 | 12 | Stock order: at 1.2558 s CLC RMC 4, DISR cleared, IRQEN = ENPAR\|ENOVR, ICR cleared, IMSC = ERR\|OK. At 2.0651 s CON SIMEN, BRF 0x5D, CON + SIMIOL, + ERROFF, IRQEN + ENOKINT, CON + SIMON (clock on), + UARTON, then SIMRST high (0x246C, the card answers with its ATR), then SIMT0 (0x246E, hardware T=0), ERROFF cleared (0x242E). Between commands the clock stops: SIMON and UARTON cleared (0x002E). CHTIMER = 0x3E4BA before each command; TXSPC = 2 and RXSPC = 0xFF are written once, after the PPS ([sim.md](sim.md) fact 23). Commands go through INS, P3 and SW1/SW2 (463 times in the run). | el71 | T-EL71-SIM | verified |
-| 13 | SIM_CON's SIMVCC (bit 4) is never set: the card's supply does not come from this bit (likely the PMIC). | el71 | T-EL71-SIM | inference |
+| 13 | SIM_CON's SIMVCC (bit 4) is never set: the card's supply does not come from this bit (likely the PMIC: [sim.md](sim.md) facts 1 and 14). | el71 | T-EL71-SIM | inference |
 | 14 | After the ATR the stock exchanges a PPS in character mode: it writes FF 10 95 7A (PPS1 = the card's TA1: Fi 512, Di 16, so 32 clocks per ETU; PCK 7A), reads the echo back, then sets BRF = 8 (= Fi / Di / 4), TXSPC = 2, RXSPC = 0xFF. One byte time is then 138 us (12 ETU + TXSPC 2) and the stock paces its TXB writes 137.9 us apart. Between commands the clock stops (SIMON and UARTON cleared, 0x002E). | el71 | T-EL71-SIM 2.0877-2.0987 s | verified |
-| 15 | In character mode (SIMT0 clear) every byte sent or received raises STAT UARTOK and RIS OK; ICR OK clears it. The ATR and the PPS run this way, one OK interrupt per byte (IRQEN ENOKINT, IMSC OK). In the T=0 hardware mode (SIMT0 set) a received data byte raises nothing: the stock reads RXB every 118 us (one byte time) after a fixed wait, which only works for a card as fast as the emulator's. That engine takes the five header bytes into TXB (a 16-byte FIFO), INS (the instruction byte, bit 8 INSDIR for receiving) and P3 (the length), and ends with STAT T0END and the status in SW1/SW2; CHTIMER (0x3E4BA ETU) guards the wait for the card's bytes (STAT CHTIMEOUT). FW89 runs T=0 in software on the character mode instead (platform/sim). | el71 | T-EL71-SIM; emulator model | verified |
+| 15 | In character mode (SIMT0 clear) every byte sent or received raises STAT UARTOK and RIS OK; ICR OK clears it. The ATR and the PPS run this way, one OK interrupt per byte (IRQEN ENOKINT, IMSC OK). In the T=0 hardware mode (SIMT0 set) a received data byte raises nothing: the stock reads RXB every 118 us (one byte time) after a fixed wait, which only works for a card as fast as the emulator's. That engine takes the five header bytes into TXB (a 16-byte FIFO), INS (the instruction byte, bit 8 INSDIR for receiving) and P3 (the length), and ends with STAT T0END and the status in SW1/SW2; CHTIMER (0x3E4BA ETU) guards the wait for the card's bytes (STAT CHTIMEOUT). FW89 runs T=0 in software on the character mode instead (SieGSM's `platform/sim`). | el71 | T-EL71-SIM; emulator model | verified |
 | 16 | The emulator's virtual SIM (`qemu/hw/smartcard/gsm-sim.c`): ATR 3B 10 95 (TA1: Fi 512, Di 16), the PPS echoed, SELECT answered with 9F xx, RUN GSM ALGORITHM (52.8 ms) with 9F 0C and its 12 bytes (SRES, Kc) through GET RESPONSE; a file that isn't gives 94 04, a wrong length 67 nn, INVALIDATE 98 04. A command with data (SELECT, RUN GSM ALGORITHM, VERIFY CHV, ...) whose P3 is 0 expects 256 data bytes: such an instruction is never sent as a case 1 with P3 0. | el71 | emulator | verified |
 | 17 | The card presence input STAT SIMDET is not modelled by the emulator and its polarity is not traced: FW89 takes the ATR's arrival as presence. | – | – | open |
 
@@ -253,4 +255,3 @@ Receive calibration, as the bsp applies it:
 1. Transmit power: the multislot transition run (blocks 12–14) and 8-PSK; the board temperature's state on hardware against the stock's (the emulator can't show the stock's, [battery.md](battery.md) fact 36).
 2. MODU_INIT (facts 40–43): what UNK8 and IQ_SETUP do in the DSP, and which callback A0BADABA is (no static caller: it is reached through a table).
 3. Whether the stock compares the OTP's IMEI with the bootcore and EEPROM copies (fact 9).
-4. The SIM supply voltage (1.8/3 V class selection) and its PMIC register.

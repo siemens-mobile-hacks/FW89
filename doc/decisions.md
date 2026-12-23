@@ -391,8 +391,9 @@ END), dims to level 1 at the timeout and switches off 5 s later. The low alert c
 less. **Empty is decided by voltage only, never by the level:** 30 s at the idle cut-off without
 load, or 10 s at any load at the board's floor (`cutoff_floor_mv`: EL71 3210, S75 3190, S68 3180
 mV), against deep discharge and brown-outs. Whether the floor leaves enough margin for flash writes
-on an aged cell needs hardware validation. A charge-only start boots no DSP until END is held, and
-removing the charger switches off. Defaults: brightness 5, backlight 30 s, automatic key lock off.
+on an aged cell needs hardware validation. The SGOLD phones have no alerts and no automatic
+switch-off yet. A charge-only start boots no DSP until END is held, and removing the charger switches
+off. Defaults: brightness 5, backlight 30 s, automatic key lock off.
 How the level is estimated: D141. Rules and numbers: [powerd.md](powerd.md).
 
 ## D46. S75: the backlight boost starts only while the W2182 holds the flash LED off
@@ -499,7 +500,8 @@ build needs JDK 8 and the 32-bit host compilers. [java.md](java.md#licence)
 Pages must load over GPRS on the web emulator, so quirks of its built-in cell are handled in the stack
 where that is harmless on a live network, and each is written down:
 
-- N201-U is capped at 240; a live network only sees more segments.
+- N201-U is capped at 240, for an emulator limit since fixed upstream; a live network only sees more
+  segments.
 - On a combined cell access bursts go out only at T3 4–5, 14–36 and 45–46, which is also the standard's
   rule.
 - After a packet channel's release the cell's system information is replayed to the packet FSM, which
@@ -519,7 +521,8 @@ windows instead would be behaviour nobody has traced. Speech stays in the DSP (D
 
 OsmocomBB's `mobile` app runs with the packet stack of its `modem` app in the same process, on one layer
 1 and one cell selection. Two processes would both own and reset layer 1, and the modem app has no cell
-search of its own. Upstream's code stays as it is; `port/inproc/l23_gprs.c` and one patch join the two.
+search of its own. Upstream's code stays as it is; SieGSM's
+`third_party/osmocom/port/inproc/l23_gprs.c` and one patch join the two.
 The circuit-switched side owns the cell and wins the channel. The VTY command tables are freed after the
 configuration is read, so there is no live VTY. See
 [gsm.md](gsm.md#the-app-its-configuration-and-threads).

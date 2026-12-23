@@ -18,7 +18,7 @@ the initial HCI Reset command belong to that thread.
 
 The EL71 board notes [identify the PMIC reset and pin assignments](board-el71.md);
 the E71's schematic has the same nets ([board-e71.md](board-e71.md) facts 6, 7).
-The BSP's `lib/data/pmb8876.cfg` gives the alternate functions.
+`third_party/hwdb/soc/pmb887x/pmb8876.cfg` gives the alternate functions.
 
 | Signal at the phone | GPIO | Mode |
 |---|---:|---|
@@ -29,8 +29,9 @@ The BSP's `lib/data/pmb8876.cfg` gives the alternate functions.
 
 GPIO 17 remains LIGHT_PWM3. The serial console uses USART0 independently.
 D1094XX OUTPORT drives NSHUT_DOWN. The EL71 [stock PMIC trace](pmic-stock-writes.md)
-shows writes of 0x02 and 0x06 to register 0x58. The RAM write filter
-permits those two values for this controller on EL71 and E71.
+shows writes of 0x02 and 0x06 to register 0x58. The RAM-boot PMIC write filter
+(`hal/src/pmic/pmic_allow.c`) permits those two values on the EL71 and E71 only, so Bluetooth doesn't
+start in a RAM boot on the S75 and S68.
 
 ## The S75 and S68
 
@@ -118,9 +119,10 @@ the byte counters, USART1 registers, pin registers and OUTPORT. The
 service logs each setup step, any HCI status code or non-H4 bytes, and the
 final error. Every start ends with one line, in the release image's
 `dmesg.log` too: `bluetooth: controller ready board=<b> bdaddr=<addr>
-hci=<v> rev=<r> lmp=<v> sub=<s> mfr=<m>` (HCI Read Local Version; `unknown`
-if the controller refuses it; mfr 13 is Texas Instruments) or `bluetooth:
-start failed board=<b> step=<transport|hci-reset|read-address|write-name|write-class|write-scan>
+hci=<v> rev=<r> lmp=<v> sub=<s> mfr=<m> baud=<rate> sleep=<on|refused|failed>` (HCI Read Local
+Version; `unknown` if the controller refuses it; mfr 13 is Texas Instruments) or `bluetooth:
+start failed board=<b>
+step=<transport|hci-reset|baud|benchmark|read-address|write-name|write-class|inquiry-activity|write-scan|sleep-mode>
 error=<-errno>`, after the transport's own `bt:` lines (`bt: no CTS …` and
 the `bt: dump` registers). `fw89 bt on|off|status|dump` drives the same
 service from the debug console (debug images only).

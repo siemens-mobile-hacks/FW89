@@ -177,7 +177,7 @@ About three minutes of the EL71 with a registration and an attach, as counted by
 
 ## What is modelled
 
-File references are to pmb887x-emu's `qemu/hw/gsm/`. On Osmocom the base station is real osmo-bts-trx
+File references without a path are to pmb887x-emu's `qemu/hw/gsm/`. On Osmocom the base station is real osmo-bts-trx
 and the emulator supplies the bursts (`gsm-osmotrx.c`).
 
 | Feature | Built-in cell | Osmocom network | Source |
@@ -193,12 +193,12 @@ and the emulator supplies the bursts (`gsm-osmotrx.c`).
 | Paging | never | real | `gsm-bts.c` |
 | Timing advance | 0 | 0 (no propagation delay) | `gsm-osmotrx.c` |
 | Power control | order fixed at level 5 ([gap](emu-gaps/2026-12-11-no-power-control-orders.md)) | orders sent; the phone's level has no effect | `gsm-bts.c`, `gsm-osmotrx.c` |
-| A5 | none | A5/1; the cipher unit also models A5/2 and A5/3 | `dsp/peripheral/cipher.c` |
-| GEA | none | GEA0/GEA3 offered; phone side GEA1–3 | `gprscu.c` |
+| A5 | none | A5/1; the cipher unit also models A5/2 and A5/3 | `qemu/hw/ifx/dsp/peripheral/cipher.c` |
+| GEA | none | GEA0/GEA3 offered; phone side GEA1–3 | `qemu/hw/ifx/gprscu/gprscu.c` |
 | RLC/MAC | one TBF each way, window 64, dynamic allocation, one- and two-phase access | osmo-pcu | `gsm-bts-gprs.c` |
 | SNDCP | unacknowledged, segmentation, no compression | osmo-sgsn | `gsm-bts-gprs.c` |
 | GMM, SM | attach and RAU accepted, no P-TMSI, one context, APN not checked | real; pool 172.16.32.0/24 | `gsm-bts-gprs.c` |
-| SIM | GSM 11.11 virtual card with TS 34.108 XOR authentication, PIN/PUK and a Toolkit menu; no SPN, ECC, GID, USIM. `--sim-storage FILE` keeps it | same; the HLR uses XOR-3G | `hw/smartcard/` |
+| SIM | GSM 11.11 virtual card with TS 34.108 XOR authentication, PIN/PUK and a Toolkit menu; no SPN, ECC, GID, USIM. `--sim-storage FILE` keeps it | same; the HLR uses XOR-3G | `qemu/hw/smartcard/` |
 | IMEI | the flash's OTP ([hw/imei.md](hw/imei.md)) | same | – |
 
 ## Comparing the radio with the stock
