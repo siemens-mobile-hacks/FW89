@@ -9,6 +9,8 @@
 /* A label longer than this is cut at its next line end. LVGL measures a label from its top for
  * every redraw: one label for the whole system log took 175 ms per key at its end. */
 #define PART_BYTES 400u
+/* A descender can reach below its line, where a label clips it: the parts overlap by this much. */
+#define OVERHANG 2
 
 struct text_w {
 	lv_obj_t *text, *thumb;
@@ -58,12 +60,18 @@ void ui_textview_build(fw89_screen *s, const char *text) {
 	lv_obj_set_size(area, UI_SCREEN_W, ui_body_height(s));
 	lv_obj_add_event_cb(area, on_delete, LV_EVENT_DELETE, w);
 	w->font = s->text_log ? UI_T_SMALL : UI_T_CAPTION;
-	w->text = ui_col(area, 0);
+	w->text = ui_col(area, -OVERHANG);
 	lv_obj_set_size(w->text, UI_SCREEN_W, LV_SIZE_CONTENT);
 	lv_obj_set_style_pad_left(w->text, UI_PAD, 0);
 	lv_obj_set_style_pad_right(w->text, UI_PAD + UI_SCROLLBAR + 2, 0);
-	lv_obj_set_style_pad_ver(w->text, UI_SPACE_S, 0);
+	lv_obj_set_style_pad_top(w->text, UI_SPACE_S, 0);
+	lv_obj_set_style_pad_bottom(w->text, UI_SPACE_S - OVERHANG, 0);
 	add_parts(w->text, w->font, text ? text : "");
+	lv_obj_update_layout(w->text);
+	for (uint32_t i = 0; i < lv_obj_get_child_count(w->text); i++) {
+		lv_obj_t *label = lv_obj_get_child(w->text, (int32_t)i);
+		lv_obj_set_height(label, lv_obj_get_height(label) + OVERHANG);
+	}
 	lv_obj_update_layout(w->text);
 	w->height = lv_obj_get_height(w->text);
 	if (w->height > ui_body_height(s)) {
