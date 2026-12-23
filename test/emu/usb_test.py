@@ -246,6 +246,9 @@ def run(a, flash, card):
             # for a modem interface. Storage itself is tested over USB/IP.
             pos = phone.wait(0, r'usb: data [1-9][0-9]* sectors', 30).end()
             assert re.search(r'usb: configured .*setup=(?!ffff)[0-9a-f]{4}', phone.serial()[:pos])
+            seen = re.search(r'usb: history( .*) changes=\d+ reset=(\d+) setup=(\d+) supply=0b read=0',
+                             phone.serial()[:pos])
+            assert seen and ':J' in seen[1] and int(seen[2]) <= int(seen[3]), seen
             emu.monitor(a.name, connector + 'data-cable')
             phone.wait(pos, 'usb: detached')
             print('usb: serial host configured the storage device and detached')
@@ -261,6 +264,10 @@ def run(a, flash, card):
             phone.wait(pos, 'usb: detached')
             assert phone.serial().count('usb: retry attach') == (0 if a.board == 's75' else 1)
             assert 'usb: host configured' not in phone.serial()
+            if a.board == 's75':
+                # Still sampled after the second idle report, with the pull-up requested.
+                assert re.search(r'usb: history \d+:.* changes=[1-9]\d* reset=-?\d+ setup=-1 '
+                                 r'supply=0b read=0', phone.serial())
             print('usb: idle cable handling and detach passed')
             return
         port = usb_ip_port(a.name)
