@@ -26,7 +26,9 @@
 
 /* About 40 settings' saves, or a session's log. */
 #define TIDY_ROOM 65536u
+#ifndef HELD_RETRY_S
 #define HELD_RETRY_S 5
+#endif
 
 static struct {
 	pthread_mutex_t lock;
@@ -66,8 +68,11 @@ int powerd_thread(const char *name, int prio, size_t stack, void *(*fn)(void *))
 static int append(const char *line, long max) {
 	struct stat st;
 
-	if (!platform_log_enabled() || platform_log_dir() < 0)
+	if (!platform_log_enabled())
 		return 0;
+	int dir = platform_log_dir();
+	if (dir < 0)
+		return dir;
 	if (stat(POWERD_CHARGE_LOG, &st) == 0 && st.st_size >= max) {
 		unlink(POWERD_CHARGE_LOG_OLD);
 		rename(POWERD_CHARGE_LOG, POWERD_CHARGE_LOG_OLD);
