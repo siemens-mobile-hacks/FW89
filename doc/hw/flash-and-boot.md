@@ -20,7 +20,7 @@ Sources: the stock firmware's own region table, recorded by web-tools' region te
 | FFS_0 "Data" (0:) | A2840000, 17.75 MiB | Stock file system | in FW89's data region; mounted in place by sieffs |
 | FFS_1 "Cache" (1:) | A3A00000, 5 MiB | Stock file system | in FW89's data region; mounted in place by sieffs |
 | (unnamed) | A3F00000, 256 KiB | Empty (all 0xFF) in EL71v45; x65flasher counts it as firmware | FW89's (data region) |
-| EEFULL | A3F40000, 512 KiB | Large EEPROM blocks (calibration, IMEI-related, settings) | **never written**, but for two fields saved the stock's way ([../hw/eefull-write.md](../hw/eefull-write.md)); calibration may be read |
+| EEFULL | A3F40000, 512 KiB | Large EEPROM blocks (calibration, IMEI-related, settings) | **never written**, but for the AFC learning's sums (5439 +0x34, 16 bytes) and, on the E71 only, the AFC sub-range (5436 +0x12), saved the stock's way ([../hw/eefull-write.md](../hw/eefull-write.md)); calibration may be read |
 | EXIT | A3FC0000, 256 KiB | The stock's crash and turn-off log ([../hw/exit-crashlog.md](../hw/exit-crashlog.md); 28 % non-0xFF) | FW89 writes its own log there in the same format |
 
 The partition names used in the code are in a table at A08BA410 (EEFULL, FFS_0/1/2, EELITE,
@@ -63,7 +63,7 @@ Source: `report.json` entry for `S75v40lg1.bin` (same file as
 | FFS_1 | A37C0000, 2 MiB | in FW89's data region; mounted in place by sieffs |
 | FFS_2 | A39C0000, 5.75 MiB | in FW89's data region; mounted in place by sieffs |
 | (unnamed) | A3F80000, 128 KiB | Empty (all 0xFF) in S75v40lg1; x65flasher counts it as firmware. FW89's (data region) |
-| EEFULL | A3FA0000, 256 KiB | **never written**, but for one field saved the stock's way ([../hw/eefull-write.md](../hw/eefull-write.md)) |
+| EEFULL | A3FA0000, 256 KiB | **never written**, but for the AFC learning's sums (5439 +0x34, 16 bytes) saved the stock's way ([../hw/eefull-write.md](../hw/eefull-write.md)) |
 | EXIT | A3FE0000, 128 KiB | The stock's crash and turn-off log, including the string `M_x75`. FW89 writes its own there in the same format |
 
 The second flash chip starts at A2000000, on CS2 ([../hw/nor-flash.md](../hw/nor-flash.md)). The

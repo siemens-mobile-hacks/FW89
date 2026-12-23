@@ -109,8 +109,8 @@ card code and tables are byte-identical to S75v40lg1's at the addresses given.
 
 FW89's sequence (`hal/src/mmci/mmci.c`, `platform/sd/sd.c`):
 
-1. **Init:** pins parked as fact 9; MMC_CD to input ALT3 (CAPCOM0 CC1), CAPCOM0 enabled if it
-   isn't, CCM0 MOD1 = both edges, CC1_SRC cleared; the MMCI clock stays off.
+1. **Init:** CMD, DAT0, CLK and MMC_VCC_EN parked as fact 9; MMC_CD to input ALT3 (CAPCOM0 CC1),
+   CAPCOM0 enabled if it isn't, CCM0 MOD1 = both edges, CC1_SRC cleared; the MMCI clock stays off.
 2. **Power on:** fact 1 (clock on), MMCI_CLC = 0x400, MCI_CLOCK = 0x277, pins and power in fact
    10's order, 10 ms in POWER_UP, power-up clocks for 5 ms at 100 kHz without PWRSAVE.
 3. **Identify** at 200 kHz: CMD0; CMD8 (0x1AA); ACMD41 with 0x00030000 (+ HCS bit 30 when CMD8 was
@@ -125,7 +125,7 @@ FW89's sequence (`hal/src/mmci/mmci.c`, `platform/sd/sd.c`):
    -EMEDIUMTYPE if the card has no 2.8–3.0 V bit); CMD1 0x40030000 every 10 ms for up to 1 s; CMD2;
    CMD3 with RCA 1; CMD9 (MMC CSD); CMD7; 12 MHz at most; CMD16 = 512 in byte mode, or EXT_CSD's
    SEC_COUNT in sector mode (MMC 4.x only).
-4. **Read:** DMA as fact 17 (on channel 0, set up once), CMD17 or CMD18 (up to 31 blocks, then
+4. **Read:** DMA as fact 17 (on channel 0, both bursts 8), CMD17 or CMD18 (up to 31 blocks, then
    CMD12), wait for DATAEND or an error by interrupt, then for the DMA channel. Each block
    takes 128 words, so 31 fit in the 4095-word descriptor (fact 20) for both reads and writes.
 5. **Write:** as fact 18, but DATACTRL is cleared only after DATAEND; CMD24 or CMD25 (then
@@ -134,7 +134,9 @@ FW89's sequence (`hal/src/mmci/mmci.c`, `platform/sd/sd.c`):
 
 Card presence: the card is probed at boot and after every MMC_CD edge (the CC1 interrupt,
 debounced 100 ms); the pin's level is only logged. While FW89 powers the card up or down the CC1
-interrupt is masked, because on the EL71 the detect level follows the card's power. On boards
+interrupt is masked, because on the EL71 the detect level follows the card's power, and edges from
+that time are dropped. A card that stops answering during a transfer (three CMD13 timeouts) is also
+reported to storaged, which probes again. On boards
 whose detect needs card power (EL71, fact 13) MMC_VCC_EN stays on while the slot is empty, so an
 inserted card can raise the line.
 
@@ -181,6 +183,11 @@ Both phones, FW89 debug image, `test/emu/card_test.py` and the HAL suite `mmci`:
 
 ## Open questions
 
+- A card swapped while `sd_probe()` runs can be missed, because the card detect is masked then.
+- What keeping the EL71's card regulator on costs in current, and whether an empty slot's DAT3 line
+  floats, are unmeasured.
+- FW89 powers the card down only to probe or release it. If it ever does so when the card is idle,
+  it has to compare the CID before using the card again.
 - Pull-ups on CMD/DAT0 (fact 12): the bsp needed them on its test phone; the stock sets none.
   Check on S75 hardware.
 - MMC_CD on real hardware: the EL71's level with the regulator on and no card, and whether the

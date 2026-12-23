@@ -12,7 +12,7 @@ Facts 1–3 were measured on a read-only copy of the owner's 32 MiB Cingular S66
    length. Every pair below covers 20000 bytes. Check every pair before use.
    The EXIT pair at 83A450 covers 200000–220000, just before EEFULL.
 
-| Name | Entry | Pairs | Count (decimal) | Ranges, end excluded | Read-only mount |
+| Name | Entry | Pairs | Count (decimal) | Ranges, end excluded | Read-only diagnostic mount (normally /data, /cache, /config) |
 | --- | --- | --- | ---: | --- | --- |
 | FFS | 83A864 | 83A468 | 89 | 4E0000–800000 and 1800000–2000000 | /stock |
 | FFS_B | 83A890 | 83A730 | 4 | 260000–2E0000 | /stock-cache |
@@ -136,18 +136,16 @@ hex, end excluded, runs in the stock's block order.
    names (fact 7): the block headers alone cannot tell that FFS continues in
    the overwritten window. The table (fact 9) still lists those blocks.
 
-FW89 mounts the map's volumes as /data, /cache and /config only if the stock's
-own table, found by its BCORE entry in fact 9's windows and read with every
-pointer bounds-checked against the flash, lists exactly the map's blocks for
-FFS, FFS_B and FFS_C, and none in FW89's windows. Otherwise (an extended FFS, a
-table without a volume, no map) nothing of the flash is mounted, the NOR guard
-stays closed, the reason is logged and /data, /cache and /config are RAM file
-systems: the UI starts and nothing persists. FW89 writes only
-the mounted volumes' sectors: hal_cfi_writable() takes the S66's fixed layout A ranges once
-the storage found map a, and a layout B map's runs minus BCORE, both EELITE
-and EEFULL positions and FW89's windows otherwise. On a die FW89's NOR driver
-does not write with the stock's geometry (the CF75's Spansion part, the SK65's
-second die) the volumes mount read-only.
+FW89 mounts the map's volumes as /data, /cache and /config only if the stock's own table, found by
+its BCORE entry in fact 9's windows and read with every pointer bounds-checked against the flash,
+lists exactly the map's blocks for FFS, FFS_B and FFS_C, and none in FW89's windows. Otherwise (an
+extended FFS, a table without a volume, no map) nothing of the flash is mounted, the NOR guard stays
+closed, the reason is logged and /data, /cache and /config are RAM file systems: the UI starts and
+nothing persists. FW89 writes only the mounted volumes' sectors (and, apart from these volumes, its
+own disk, the apps area and the crash log: [sgold-flash.md](sgold-flash.md)): hal_cfi_writable()
+takes the S66's fixed layout A ranges once the storage found map a, and a layout B map's runs minus
+BCORE, both EELITE and EEFULL positions and FW89's windows otherwise. On any flash but one 0089:880D
+die of 32 MiB (the CF75's Spansion part, the SK65's two dies) the volumes mount read-only.
 
 FW89's writable mount repairs what one interrupted operation leaves, a block
 without its header included (third_party/sieffs/doc/sgold.md lists the cases).
@@ -155,8 +153,9 @@ During it the storage driver takes writes from the mounting thread only, for
 the volume being mounted only; everyone else's start after all three mounted.
 The volumes mount in the order /data, /cache, /config, so one can be repaired
 before a later one is found damaged. Damage beyond that is left as it is: the
-start reports the storage damaged and offers the erase. If the flash refuses a
-repair, FW89 writes nothing more until the next start.
+start reports the storage damaged and offers to replace all drives with one empty
+drive. If the flash refuses a repair, FW89 writes nothing more until the next
+start and offers no erase in this one.
 `test/host/sgold_storage` cuts every program and erase of an update of /cache;
 `test/emu/sgold_cut_test.py` does the damage and cut uploads on an S66 copy.
 

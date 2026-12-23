@@ -27,7 +27,7 @@ both `--flashmap` and `--board`, the board names must match. Errors print
   link (same device and inode).
 - Output is written to `OUT.partial-<pid>`, read back and checked, then renamed to `OUT`. On any
   error the partial file is deleted, so a failed run leaves no new output.
-- `build-flash` without `--out` runs every check and writes nothing.
+- `build-flash` without `--out` and `--install-out` runs every check and writes nothing.
 - `--also BOARD=FULLFLASH` names another phone of the same image (boards/images.toml) and that
   phone's own backup: the backup is checked like the base (step 1), and the two boards must
   place the image's regions alike. Nothing is copied from it: the image carries every phone's
@@ -46,8 +46,9 @@ both `--flashmap` and `--board`, the board names must match. Errors print
 
 **`inspect FULLFLASH`** prints:
 - the size, SHA-256 and bootcore (name and version);
-- the model: the board file whose flash size and bootcore match (or `--board`), and the stock
-  model record at 0x8FC70 if there is one;
+- the model: the board file whose flash size, bootcore and model match (or `--board`), and the stock
+  model record at 0x8FC70 if there is one. The model comes from the bootcore's tag (0x3E000 on BC85,
+  0x210 on BC75) or that record; if the two differ, no board matches;
 - the firmware slot at 0xA0080000: the pointer at 0x38, `CJKT` at 0x3C, the trampoline at 0x00
   and where the bootcore ends up (both entry forms of architecture §4);
 - the FW89 header, if the slot holds a FW89 image;
@@ -67,7 +68,8 @@ overrides it (dirty only with `--dirty`). The version defaults to 0.0.0.
 
 **`build-flash`**, in order:
 1. Loads the board file and checks the base: its size is the board's flash size, its bootcore
-   name and version are the board's, and no kept region is blank (all 0xFF). The stock
+   name and version and the models it names (bootcore tag, stock record) are the board's, and no
+   kept region is blank (all 0xFF). A 64 MiB BC85 dump that names no model is refused. The stock
    partition table is not read.
 2. Checks each `--also` phone's base as in step 1, and that its board places the image's
    regions as this one does. Nothing is read from the bases for the image: it carries the

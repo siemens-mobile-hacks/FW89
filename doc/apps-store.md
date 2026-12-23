@@ -61,8 +61,12 @@ each piece (`apps: piece <start>-<end> writable|flasher only`):
 
 EL71, E71 and S68: writable while the image fits the fw region. With the image's tail in partition
 1, the EL71 and E71 can still write A1000000–A17FFFFF. S75: all writable with a release image. A
-debug image that reaches into partition 4 makes that partition flasher only. S66: the piece from
-A1600000 shares its partition and is flasher only.
+debug image that reaches into partition 4 makes that partition flasher only.
+
+Layout A (S66): A1000000–A15FFFFF is writable. The piece from A1600000 shares its partition with the
+crash log sector. It is left out while the crash log is armed, and flasher only when it isn't
+([hw/sgold-flash.md](hw/sgold-flash.md)). Layouts B: the BCORE, stock-table and crash log partitions
+overlap the area, so only 400000–600000 is writable.
 
 ### Writing safely
 
@@ -197,9 +201,9 @@ Always flash the core with the packages of the same build.
 | Package | Opened by | While |
 |---|---|---|
 | videoengine, ffmpeg | `services/video/src/shim.c`, `ff.c` | a video is open; without them `video_open` returns `-ENOPKG` |
-| codecs (Ogg Vorbis, AMR-WB) | audiod's proxy decoders (`dec_library.c`) | a stream of that format plays |
+| codecs (Ogg Vorbis, AMR-WB) | audiod's proxy decoders (`services/audiod/decoder/src/dec_library.c`) | a stream of that format plays |
 | javavm | `services/java/src/vm_library.c` | a MIDlet runs; it stays open after a VM fault |
-| cjkfont, emoji, t9en, t9ru | `fw89_store_pin` | always, except during a store write |
+| cjkfont, emoji, t9en, t9ru | `fw89_store_pin` | always when installed, except during a store write |
 
 While the CJK font is closed for a write, or isn't installed, its characters draw as boxes and the
 UI keeps answering keys (`ui/theme/cjk_font.c`).
@@ -237,14 +241,16 @@ by itself. Every package can be uninstalled, FW89's own included.
 The UI does each write as a job (`fw89_store_job_start`), on a thread at priority 55: below the UI,
 powerd and the log writer, above the Java VM and programs. A flash program is polled and NuttX
 schedules without time slices, so at powerd's priority a long install would starve it until the
-watchdog switches the phone off. The job also sleeps for a tick every 100 ms.
+watchdog switches the phone off. It would also starve the log writer, which can hold `/data`'s lock
+that others wait for (NuttX's priority inheritance is off). The job also sleeps for a tick every
+100 ms.
 
 1. **Close.** Every installed app and program that runs is closed, then whatever in the core holds
    an installed library is stopped: mediad's playback (the queue and position stay), other audiod
-   streams, a MIDlet. Each step waits up to 10 s. Threads that a closed app left running get up to
-   30 s. If something doesn't go, nothing is written ("Couldn't close X: nothing was changed").
-   FW89's built-in apps are never closed. An app that starts a job which removes or replaces itself
-   is refused.
+   streams, a MIDlet. Each step waits up to 10 s. Threads that a closed app or program left running
+   get up to 30 s. If something doesn't go, nothing is written ("Couldn't close X: nothing was
+   changed"). FW89's built-in apps are never closed. An app that starts a job which removes or
+   replaces itself is refused.
 2. **Check, room, link, write, finish** (`enum appstore_step`). The bar shows time: spent, against
    an estimate from sizes, the chip's typical times and the measured rate of each step. The console
    has one line per step (`store: step write 9120 ms, 0 erases, 2028 KiB programmed`).
@@ -315,15 +321,22 @@ own copy. Moving it needs a "tls" library behind a shim, as the video engine has
 
 ### Sizes
 
-| Default package (EL71 debug) | Record | | Record |
-|---|---|---|---|
-| ffmpeg | 1636 KiB | videoengine | 244 KiB |
-| javavm | 948 KiB | codecs | 156 KiB |
-| documents | 352 KiB | browser, music, pictures | 28 KiB each |
-| cjkfont | 344 KiB | j2me, video; viewer | 24; 16 KiB |
+Records of the modules in an EL71 debug image's default packages, without the `share/` records:
 
-With these twelve installed, 11,932 of 15,872 KiB are free on the EL71 and 4,284 of 8,064 KiB on the
-S66. Packages added since aren't counted.
+| Module | Record | Module | Record |
+|---|---|---|---|
+| ffmpeg | 1676 KiB | browser, music, pictures, video | 28 KiB each |
+| javavm | 952 KiB | j2me | 24 KiB |
+| t9ru | 504 KiB | camera, world_time | 20 KiB each |
+| documents | 356 KiB | calculator, viewer | 16 KiB each |
+| cjkfont | 344 KiB | calendar, converter, countdown, gallery | 12 KiB each |
+| videoengine | 256 KiB | date_calc, notes, stopwatch | 8 KiB each |
+| t9en | 208 KiB | | |
+| codecs | 156 KiB | | |
+
+The seven `share/` records (codecs, documents, ffmpeg, j2me, t9en, t9ru, video) add 128 KiB. All 31
+records take 4,860 KiB and leave 11,524 of 16,384 KiB free on the EL71. On the S75 and S68 they take
+4,692 KiB and leave 3,500 of 8,192 KiB: the camera and CJK font packages are smaller there.
 
 ## Writing the area from the PC
 
@@ -346,6 +359,7 @@ S66. Packages added since aren't counted.
 | Modules / files read back as one package | 8 / 32 |
 | Libraries the core keeps open | 4 |
 | `.elf` run from RAM | 4 MiB |
+| `.elf` or `.pkg89` installed | 8 MiB |
 | Variables and hot code of all open modules | 8 MiB of addresses each |
 
 ## Tests and benchmarks

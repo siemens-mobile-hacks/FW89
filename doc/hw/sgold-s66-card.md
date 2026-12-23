@@ -370,13 +370,14 @@ So detect, power, clock and command issue work.
 ## FW89 driver
 
 `hal/src/mmci/s1d13716_mmc.c` implements [hal/mmci.h](../../hal/include/hal/mmci.h) for the SGOLD
-full build, whose boards are the S66 and the S65 (boardgen's `R65_CARD`, facts 35–37); the
-bootcore's model string tells them apart. It's built with platform/sd and the vfat card
+full build, whose boards with this slot are the S66, S65 and SP65 (boardgen's `R65_CARD`, facts
+35–37); the bootcore's model string tells them apart. The CX75 and M75 have a slot behind an
+S1D13732, which this driver doesn't know. It's built with platform/sd and the vfat card
 (`configs/common/card.defconfig`). The board gets `.has_card` from boardgen and storaged mounts
 /card. Differences from the stock:
 
-* The SGOLD builds have no debug console, so storaged watches the card
-  for 60 s after the boot probe: once a second "storaged: pins <s>" with
+* Release builds have no debug console (`sgold-full-debug` has one), so storaged of every SGOLD
+  full build watches the card for 60 s after the boot probe: once a second "storaged: pins <s>" with
   6002, 6004, 6008, 6102, 6106 and the detect level (6008 bit 8 is
   acknowledged after each line, so a set bit 8 is a detect change in the
   last second), and while no card is mounted a forced probe at 20, 40

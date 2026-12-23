@@ -50,10 +50,12 @@ a removed card.
 
 FAT gives the file's sector runs once (`FIOC_FATEXTENTS`, NuttX patch 0009). The pager keeps the
 file open and pinned: opening it for writing, writing or truncating it fails with `EBUSY`, and
-deleting it keeps its clusters until FW89 stops. The CRC-32 of every page is computed from RAM. Then
-the pages used so far are copied into the pool, the others are unmapped, and the payload's paged
-bytes go to the heap as a second region. The pool (`CONFIG_FW89_PAGING_POOL_KB`, 1024) comes from
-the original heap.
+deleting it keeps its clusters until FW89 stops. A file in more than 64 runs stays resident. The
+CRC-32 of every page is computed from RAM. All pages are unmapped for one second to see which are in
+use. Then the most recently used ones are copied into the pool, as many as fit, the others are
+unmapped, and the payload's paged bytes go to the heap as a second region. The pool
+(`CONFIG_FW89_PAGING_POOL_KB`, 1024) comes from the original heap; if that is short of memory, it is
+halved down to 256 KiB before paging is given up.
 
 ## Faults
 
@@ -61,15 +63,17 @@ The abort vectors point at `pmb887x_pgfault.S`. Anything but a translation fault
 goes to NuttX's handlers.
 
 - **Only thread context may fault.** A fault in an interrupt handler or in the pager stops the phone
-  with `PANIC paging: fault at <addr> from PC <pc> in interrupt context`. A hard fault must also
-  come with IRQs enabled and the scheduler unlocked. While resident, such a fault is only counted,
-  so every boot tests the rule. Fix a hit by moving the object to the locked part.
+  with `PANIC paging: fault at <addr> from PC <pc> in interrupt context` (or `in the pager`). A hard
+  fault must also come with IRQs enabled and the scheduler unlocked, and not from the idle task.
+  While resident, a fault that breaks this second rule is only counted, so every boot tests it. Fix
+  a hit by moving the object to the locked part.
 - A soft fault maps the page and the instruction runs again.
 - For a hard fault the thread queues the page and waits. The pager thread (priority 210: above layer
-  1's 120 and audio, below input's 220) picks a frame by CLOCK, reads the 8 sectors with raw block
-  reads (no FAT, no logging), checks the CRC-32, maps the page and wakes the waiters.
-- A failed read is retried. A page that still can't be read or doesn't match stops the phone with
-  `PANIC paging: page +<offset> can't be loaded: <why>`.
+  1's 120, audio and input's 200, below powerd's 215 and the watchdog's 220) picks a frame by CLOCK,
+  reads the 8 sectors with raw block reads (no FAT, no logging), checks the CRC-32, maps the page
+  and wakes the waiters.
+- A read is tried three times. A page that still can't be read or doesn't match stops the phone with
+  `PANIC paging: fault at <addr> can't be loaded: page +<offset> of fw89.img <why> (<errno>)`.
 
 **No deadlock:** a fill takes only the pager's and the card driver's locks. The card driver never
 touches a paged buffer while holding its lock: `sd_write` from one copies it to the heap first,

@@ -85,7 +85,10 @@ An app may also have a console command of its own for debug builds, `command` in
 
 ## Headers
 
-`<fw89/fw89.h>` includes all of them except `package.h` and `abi.h`.
+`<fw89/fw89.h>` includes all of them except `package.h` and `abi.h`. The headers in
+`fw89/system/` (battery, camera, speed dial, store, USB) are for FW89's own apps and not part of the
+SDK: `<fw89/fw89.h>` doesn't include them, and only the packages built with the image can import the
+few functions `sdk/exports-firmware.txt` lists.
 
 | Header | What it covers |
 |---|---|
@@ -107,7 +110,7 @@ An app may also have a console command of its own for debug builds, `command` in
 | `sim_menu.h` | Read the SIM Toolkit menu, select an item and acknowledge its text. |
 | `ussd.h` | Send a service code, read the network response, answer a prompt or cancel the session. |
 | `bus.h` | Subscriptions to battery, card, playback, setting, SMS and media events (`fw89_subscribe` with a mask), the current status (`fw89_status_get`, with the battery's voltage) |
-| `settings.h` | An app's own settings (a table of int, bool and string keys, stored in `/data/fw89var/settings/app-<name>`, shared between opens), and the phone's settings `fw89_sys_get/_set` (language, 24-hour clock, time zone, volume, key tones and clicks, EQ, pause on unplug, brightness, backlight, keypad lock, slider lock, legacy tag encoding) and `fw89_sys_reset` |
+| `settings.h` | An app's own settings (a table of int, bool and string keys, stored in `/data/fw89var/settings/app-<name>`, shared between opens), and the phone's settings `fw89_sys_get/_set` (language, 24-hour clock, time zone, volume, key tones and clicks, EQ, pause on unplug, brightness, backlight, keypad lock, slider lock, legacy tag encoding, CPU and RAM widgets, the CPU's top speed, T9, logging) and `fw89_sys_reset` |
 | `device.h` | `fw89_device_info`: the phone's model, baseband, hardware ID and slider, FW89's version, git commit and build date (`tools/buildinfo.py`) |
 | `fs.h` | `/data` and `/card`; an app's files (`fw89_fs_app_path`: `/data/fw89var/apps/<id>.<name>`), safe replacement (whole or in steps, never half-written after a power cut), opening with recovery; a volume's free space (`fw89_fs_space`); path helpers (join, name, parent, extension, within); what a file is by its name (`fw89_file_kind`) |
 | `audio.h` | Playback control on audiod (open, play, pause, stop, seek, state; the state as the UI's last event left it, `fw89_audio_state_cached`, which never waits), volume (15 steps on audiod's 0-20), equaliser presets, beeps |
@@ -121,12 +124,13 @@ An app may also have a console command of its own for debug builds, `command` in
 
 Every `fw89_sys_*` setting is kept by the part of the system that uses it, so it holds across
 restarts without the UI: language, 24-hour clock, time zone, key tones, key clicks, slider lock, the
-CPU widget and the CPU's top speed in the UI's namespace "system"; volume, EQ and pause on unplug by
-audiod; brightness, backlight timeout and keypad lock by powerd (namespace "power"); the legacy tag
-encoding by mediad (namespace "media", [../doc/mediad.md](../doc/mediad.md)). `fw89_sys_reset` sets
-each back to its default; files, the library, apps' own settings and the time stay. `fw89 sys`
-prints them all and `fw89 sys reset` resets them (doc/development.md). Without a service (on the
-host) its settings return `-ENOSYS` from `fw89_sys_get` and keep nothing.
+CPU and RAM widgets, the CPU's top speed and the T9 options in the UI's namespace "system"; volume,
+EQ and pause on unplug by audiod; brightness, backlight timeout and keypad lock by powerd (namespace
+"power"); the legacy tag encoding by mediad (namespace "media",
+[../doc/mediad.md](../doc/mediad.md)). `fw89_sys_reset` sets each back to its default; files, the
+library, apps' own settings and the time stay. `fw89 sys` prints them all and `fw89 sys reset`
+resets them (doc/development.md). Without a service (on the host) its settings return `-ENOSYS` from
+`fw89_sys_get` and keep nothing.
 
 The card state comes from storaged's events and its status at start. Playback
 (`FW89_EV_PLAYBACK`, `fw89_audio_*`) comes from audiod and the library (`FW89_EV_MEDIA`,
@@ -163,7 +167,7 @@ version added, for choosing that oldest version.
 | 0.9 | `fw89_java_run` takes an absolute path; `fw89_app_set_label`, the name the switcher shows |
 | 0.10 | `FW89_NAME_MAX_DATA` is 126; names on `/data` fold case |
 | 0.11 | `fw89_tls_received`, for a timeout that counts partial records |
-| 0.12 | A write to `/data` in a RAM boot fails with `ENOMEM` when the RAM for its changes is full |
+| 0.12 | Nothing that still applies: a RAM boot writes the phone's own volumes, and a full one answers `ENOSPC` |
 | 0.13 | `fw89_inflate`: raw deflate data into a buffer |
 | 0.14 | `FW89_JAVA_STUCK`: a run whose VM did not end after its stop; nothing starts until it does |
 | 0.15 | `fw89_java_options_get`, `_set`: a MIDlet suite's options |

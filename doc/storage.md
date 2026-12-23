@@ -12,9 +12,11 @@ differs in a RAM boot in [ramboot.md](ramboot.md).
   FFS volumes inside the data region are mounted in place.
 - **Never written: BCORE, EELITE and EEFULL.** BCORE is the stock bootcore. EELITE and EEFULL hold
   the phone's own EEPROM blocks (calibration, settings, identity), which can't be recreated if
-  lost. The image tool checks that the three are byte-identical to the base and refuses otherwise.
-  There are two exceptions, both written the stock's way at run time: block 5436 +0x12 and block
-  5439 +0x34 in EEFULL ([hw/eefull-write.md](hw/eefull-write.md)).
+  lost. The image tool checks that the three are byte-identical to the base and refuses to write
+  otherwise. Only the owner allows an exception. There are two, both in EEFULL and saved the stock's
+  way at run time ([hw/eefull-write.md](hw/eefull-write.md)): the E71's AFC sub-range, block 5436
+  +0x12 (D130), and the AFC learning's sums, block 5439 +0x34, 16 bytes (D137), in the NSG layout
+  (EL71, E71, S68) and the S75's SG layout (D132), never on the S66.
 - **A write must not stall code.** Programming or erasing a block makes its whole read-while-write
   partition return status instead of data. The regions are laid out so that `/data` never shares a
   partition with code FW89 runs in place.
@@ -130,7 +132,9 @@ and 9 and [hw/sgold-ffs.md](hw/sgold-ffs.md).
 | Crash log sector | 17E0000–1800000 | 7E0000–800000 |
 | FW89's own disk | 20000–80000, A0000–220000, 260000–800000, E00000–FE0000, 1800000–2000000: 139 sectors, 17.375 MiB | 40000–80000, E00000–1FC0000: 144 sectors, 18 MiB; the SK65 also 2020000–4000000 (399 sectors, 49.875 MiB) |
 
-- FW89's NOR driver doesn't write the SK65's two dies yet, so that disk is read-only.
+- FW89 writes an SGOLD phone's flash only if it is one die, 0089:880D, 32 MiB at A0000000. On any
+  other flash the stock's volumes mount read-only, FW89's own disk isn't mounted and Erase drives
+  isn't possible (`ENOTSUP`). The SK65's two dies are such a flash.
 - With the stock's volumes, the range from the end of FW89's body to the first stock FFS block is
   unused on layouts B.
 - FW89's disk is recognised by the stock's table (which stays in flash) together with a last run
@@ -139,8 +143,8 @@ and 9 and [hw/sgold-ffs.md](hw/sgold-ffs.md).
   without an apps area, and doesn't arm the crash log. The user is told at start and by Erase
   drives, which makes the current disk. It is never converted silently: sieffs can't shrink, and a
   power cut during a conversion would lose the files. `old_tags` counts a phone as having the old
-  disk only if the apps area's first sector carries the disk's label, which the store's records
-  never do.
+  disk if the apps area's first sector carries the disk's label, which the store's records never do,
+  or if all but at most one of the other sectors that only the old disk has carry it.
 
 **The layout check is the only gate on writing an SGOLD phone's flash** ([D110](decisions.md),
 [D124](decisions.md)). A map is mounted only if the stock's partition table lists exactly its
@@ -153,8 +157,8 @@ persists.
 
 | Mount | File system | Contents |
 |---|---|---|
-| `/data` | sieffs (stock volume `FFS_0`, or one FW89 volume over the whole data region) | the user's files and `/data/fw89var` |
-| `/cache`, `/config` | sieffs (stock `FFS_1`, `FFS_2`) when the stock's volumes are there | the stock's; FW89 keeps nothing there |
+| `/data` | sieffs (stock volume `FFS_0`, on SGOLD `FFS`, or one FW89 volume over the whole data region) | the user's files and `/data/fw89var` |
+| `/cache`, `/config` | sieffs (stock `FFS_1`, `FFS_2`; on SGOLD `FFS_B`, `FFS_C`) when the stock's volumes are there | the stock's; FW89 keeps nothing there |
 | `/card` | FAT with long UTF-8 names | the memory card |
 | `/rom` | ROMFS | files that are part of the image: FW89's MIDP classes |
 | `/app` | `fw89_appfs.c` | installed packages, read-only ([apps-store.md](apps-store.md#app-the-packages-as-files)) |
@@ -166,7 +170,8 @@ than its size, and could fail.
 
 ### What the data region holds
 
-`flashmap_identify()` decides before anything is mounted:
+This is for the NewSGold phones; for SGOLD see the layout check above. `flashmap_identify()` decides
+before anything is mounted:
 
 | Result | When | Then |
 |---|---|---|
@@ -186,9 +191,9 @@ block mounts read-only, so nothing overwrites what is left.
 
 `third_party/sieffs` is a C library without operating-system dependencies that reads and writes the
 Siemens FFS in the stock's layouts (ELKA on the EL71, E71 and S68; SGOLD2 on the S75; SGOLD on the
-SGOLD phones) and in the stock's order of flash operations. Its facts are in its
-`doc/stock-ffs.md`, its differences from the firmware in `doc/differences.md`. NuttX's binding is
-patch `0005-sieffs.patch`.
+SGOLD phones) and in the stock's order of flash operations. Its facts are in
+`third_party/sieffs/doc/stock-ffs.md`, its differences from the firmware in
+`third_party/sieffs/doc/differences.md`. NuttX's binding is patch `0005-sieffs.patch`.
 
 **Why sieffs:** the stock firmware and FW89 can use the same volumes. The layout keeps to the EL71's
 program regions by itself ([hw/nor-flash.md](hw/nor-flash.md) fact 16). A small file costs its
@@ -200,17 +205,17 @@ block.
 
 | Option | Value |
 |---|---|
-| `ids=` | ids the volume's index holds in the phone's drive table: EL71 `0xC400`, `0x3000`, `0x2000`; S75 `0xFFFA`, `0xC00`, `0x1800` (FFS_0, FFS_1, FFS_2). The stock firmware stops at boot on a record past it |
-| `chunk=` | piece size; 2048 by default. The phones' `FFS_2` has 4096-byte pieces. A volume with larger pieces than `chunk=` doesn't mount (`sieffs: <name> has larger pieces than chunk=<n>`) |
-| `records=` | index slots per erase block; 128 by default, 256 for the EL71's stock FFS_0 (EL71v45 holds 11,042 records in 1 KiB pieces; 32,768 slots take 256 KiB of RAM) and for SGOLD volumes |
+| `ids=` | ids the volume's index holds in the phone's drive table: EL71 and E71 `0xC400`, `0x3000`, `0x2000`; S75 and S68 `0xFFFA`, `0xC00`, `0x1800` (FFS_0, FFS_1, FFS_2). The stock firmware stops at boot on a record past it |
+| `chunk=` | piece size; 2048 by default, 1024 for SGOLD volumes (2048 for the SK65's `FFS`). The phones' `FFS_2` has 4096-byte pieces. A volume with larger pieces than `chunk=` doesn't mount (`sieffs: <name> has larger pieces than chunk=<n>`) |
+| `records=` | index slots per erase block; 128 by default, 256 for the stock FFS_0 of the EL71, E71 and S68 (EL71v45 holds 11,042 records in 1 KiB pieces; 32,768 slots take 256 KiB of RAM) and for SGOLD volumes |
 | `first=` | the block the scan starts at: 32 for the S75's stock FFS_0, as in the phone's block table |
 
 If the scan fills the index, the mount is retried with twice the slots.
 
 ### Behaviour applications see
 
-- **Names** are up to 126 bytes on `/data` (`FW89_NAME_MAX_DATA`) and fold case. The case last given
-  is kept.
+- **Names** fold case; the case last given is kept. sieffs takes up to 126 UTF-16 units. FW89's own
+  code keeps to 126 bytes on `/data` (`FW89_NAME_MAX_DATA`).
 - **A new file is written at its first `fsync` or its close.** Until then `stat` and `readdir` don't
   find it, though its name is taken. An existing file's new size is likewise visible only after
   `fsync` or close. The number of flash writes doesn't depend on how small the application's
@@ -239,9 +244,14 @@ The driver keeps the conditions the stock firmware checks at boot:
 - The mount repairs what a power cut left, and only then writes: a cut entry is deleted, so is the
   second of two records with one id, and a cut format or reclaim is finished. The mount line says
   how many repairs it made.
-- The driver writes no operation journal. The stock firmware has one; the driver leaves it to the
-  firmware and repairs its own cut operations from the tree. It repairs nothing while the
-  firmware's journal has an operation in progress.
+- The driver uses the stock's operation journal for renames and moves. A writable mount completes a
+  rename or move the journal still holds, and undoes an uncommitted one of the kind the firmware
+  undoes. With any other stock operation in progress the volume stays read-only and isn't
+  formatted. All other cut operations are repaired from the tree.
+- On SGOLD a writable mount repairs what one interrupted operation explains. After a cut in a
+  truncation the old file comes back. At most one unlabelled block per volume is formatted, and only
+  inside the stock's partition table. A flash error during a repair stops all writes until the next
+  start, and that start offers no erase. A volume that can't be mounted counts as damaged.
 - A volume whose root can't be read, or whose repair the flash refuses, mounts read-only. `format`
   never formats over it.
 
@@ -253,7 +263,8 @@ it lists a file it can't open, which the driver's next mount repairs.
 
 ### Cost
 
-Capacity of an empty volume (host, the driver alone; EL71 157 blocks, S75 317 blocks):
+Capacity of an empty volume (host, the driver alone; EL71 157 blocks, S75 317 blocks, the size of
+its region before the map gained A1000000–A17FFFFF; it is 381 blocks now):
 
 | File size | EL71 | S75 |
 |---|---|---|
@@ -273,10 +284,15 @@ load or single-word program):
 | 200 files of 100–4096 bytes | 13,586 | 5,791 | 18,541 | 12,076 |
 | 200 rewrites of a 300-byte file | 7,433 | 1,217 | 4,736 | 1,217 |
 
-None of these made FW89 erase a block. sieffs erases only to reclaim a block when no other has room,
-inside the write that needs it. A buffer program is about 2 ms on the EL71 and an erase about 1 s by
-the chip's tables. A write into a nearly full stock volume costs far more than its size. There is
-no wear levelling beyond the stock's, which reclaims the least-erased block first.
+None of these made FW89 erase a block. sieffs erases to reclaim a block when no other has room,
+inside the write that needs it. To spare writes that wait, powerd reclaims blocks of `/data` ahead
+while the screen is off and nothing plays (`services/powerd/src/io.c`, log line `powerd: /data: N
+blocks reclaimed ahead`). A buffer program is about 2 ms on the EL71 and an erase about 1 s by the
+chip's tables. A write into a nearly full stock volume costs far more than its size.
+
+Wear levelling: as in the stock, the least-erased block is reclaimed first. sieffs adds static
+levelling: after a reclaim, when a block's erase counter lags the highest by more than 64
+(`wear_spread`), its records move so that the block is used again.
 
 ### Reading without the lock
 
@@ -321,8 +337,9 @@ anywhere else. What each folder holds is in
   sees them. FW89 creates only the ones it needs.
 - Files shows `/data/fw89var` like any other folder.
 - **Without a mounted `/data`,** the system log goes to `/card/fw89var/logs/dmesg.log` and returns
-  to `/data` as soon as that mounts. Nothing else of FW89's goes to the card. `fw89 dmesg` and
-  Developer's System log page show the last 16 KiB from RAM with no disk at all.
+  to `/data` as soon as that mounts. Otherwise only debug commands put FW89's files on the card (the
+  benchmarks' results in `/card/fw89var/logs`). `fw89 dmesg` and Developer's System log page show
+  the last 16 KiB from RAM with no disk at all.
 
 ## A format that was cut
 
@@ -338,8 +355,10 @@ read-only. FW89 doesn't format it by itself ([D125](decisions.md)):
   with `format`, and as it was if that fails. A drive in use isn't formatted (`EBUSY`).
 - The log has one line per drive found and one per decision, for example
   `storage: /cache: its last format was interrupted, read-only until formatted`.
-- **Limit on SGOLD:** the question comes only if no block was formatted yet. A cut later in the
-  format makes the storage count as damaged, and Erase drives offers the setup instead.
+- **Limit on SGOLD:** the question comes only if every block of the volume (at most one excepted)
+  already has the volume's label and none has a finished header. After any other cut the storage
+  counts as missing or damaged, and the next start shows the setup screen, which offers to replace
+  all drives with one empty drive.
 
 ## Erase drives
 
@@ -362,10 +381,11 @@ it. After it, only a full backup brings the stock's files back.
 ## Memory card
 
 `hal/mmci` (or the S66's bridge driver) and `platform/sd` give the block device `/dev/mmcsd0`.
-`services/storaged` probes the card at boot and at every card-detect edge, mounts it at `/card` and
+`services/storaged` probes the card at boot, at every card-detect edge and when the card stops
+answering, mounts it at `/card` and
 publishes `BUS_TOPIC_STORAGE` events. The UI must not assume a card.
 
-| | EL71, E71, S75 | S66, S65 |
+| | EL71, E71, S75 | S66, S65, SP65 |
 |---|---|---|
 | Controller | PL180 with DMA ([hw/mmci.md](hw/mmci.md)) | S1D13716 bridge ([hw/sgold-s66-card.md](hw/sgold-s66-card.md)) |
 | Cards | SD, SDHC, MMC, RS-MMC, MMCmobile | MMC sequence first, then SD; byte and sector addressing |

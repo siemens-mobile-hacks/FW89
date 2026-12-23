@@ -77,7 +77,7 @@ path. After emulation repeat with `--verify` and the actual emulator copy as
 
 7. Shared R65 diagnostic header `r65diag` uses a conservative end
    offset 200000, an empty stock entry, and hardware ID zero for runtime
-   detection. Admit S66, S65, CX65, CX70, alternate M65, C75, ME75, CX75 v25 and
+   detection. Admit S66, S65, CX65, CX70, alternate M65, SL65, C75, ME75, CX75 v25 and
    alternate M75, SK65 and SK65 RU. Both SK65 profiles use the same
    v50 base and an eight-byte [layout tag](sgold-sk65.md) after the
    common payload. Include this tag in the size and preservation checks. Match
@@ -113,18 +113,19 @@ path. After emulation repeat with `--verify` and the actual emulator copy as
    and E00000–FE0000 (the partition with EELITE) are not in the apps area. The partitions below are
    2 MiB, as on the S66's 0089:880D. Layout B's chips are assumed to have the same. On layout B the
    first span shares partition 0 with FW89's boot window and EELITE. 220000–7E0000 shares partitions
-   1 and 3 with the table's sector and the crash log. The span after the body shares partitions with
-   FW89's body. No span shares a partition with a stock volume. Every map's FFS starts on a 2 MiB
-   boundary. Layout A's volumes end at 800000 and start again at 1800000.
+   1 and 3 with the table's sector and the crash log. No span shares a partition with a stock
+   volume. Every map's FFS starts on a 2 MiB boundary. Layout A's volumes end at 800000 and start
+   again at 1800000.
 
 9. FW89's own disk (made by Erase drives) is every sector outside the kept regions (BCORE,
    EELITE, EEFULL, FW89's startup 80000–A0000 and body 840000–E00000, the partition tables, the
    crash log) and outside the apps area, in address order (boardgen's `SGOLD_DISK`):
 
-   | Layout (map) | Runs | Sectors | Raw size | |---|---|---:|---:| | A (`a`) | 20000–80000,
-   A0000–220000, 260000–800000, E00000–FE0000, 1800000–2000000 | 139 | 17.375 MiB | | B (`b88`,
-   `b72`, `b56`) | 40000–80000, E00000–1FC0000 | 144 | 18 MiB | | B (`sk65`) | 40000–80000,
-   E00000–1FC0000, 2020000–4000000 | 399 | 49.875 MiB |
+   | Layout (map) | Runs | Sectors | Raw size |
+   |---|---|---:|---:|
+   | A (`a`) | 20000–80000, A0000–220000, 260000–800000, E00000–FE0000, 1800000–2000000 | 139 | 17.375 MiB |
+   | B (`b88`, `b72`, `b56`) | 40000–80000, E00000–1FC0000 | 144 | 18 MiB |
+   | B (`sk65`) | 40000–80000, E00000–1FC0000, 2020000–4000000 | 399 | 49.875 MiB |
 
    It holds every block of the stock's FFS volumes and, on A, the stock's EXIT (200000–220000),
    on B the stock's EXIT (1FA0000–1FC0000) and the unlisted 1F80000–1FA0000. On layouts B the
@@ -132,8 +133,8 @@ path. After emulation repeat with `--verify` and the actual emulator copy as
    stock's volumes FW89 leaves it unused too. 40000–80000 on B is stock code between EELITE
    and the startup sector, as 20000–80000 is on A. The SK65's second die's first block
    2000000–2020000 is erased in the dumps but in no table entry: it stays out. The S66's
-   old disk (201 sectors: A's runs with 1000000–1180000 and 11C0000–1800000
-   instead of 1800000 on) is still mounted, read-write, without apps area.
+   old disk (201 sectors: A's runs and also 1000000–1180000 and 11C0000–1800000)
+   is still mounted, read-write, without apps area.
 
    Measured with `tools/re/stock_volumes.py --check`, which computes the spans per dump
    (`apps_spans()`) and compares them with boardgen's `SGOLD_APPS`, and checks `SGOLD_DISK`

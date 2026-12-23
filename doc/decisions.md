@@ -67,8 +67,10 @@ sends nothing upstream, and only the owner forwards anything. See
 Each board file defines FW89's flash map. The stock partition table, TEGIC and the language and
 resource areas don't define FW89's regions. BCORE (the bootcore) and the EEPROM regions EELITE and
 EEFULL are kept regions: never written, because the calibration and identity in them can't be
-recreated. The only exceptions are the two EEFULL fields saved the stock's way at run time
-([hw/eefull-write.md](hw/eefull-write.md), D130, D137). FW89 reads its calibration from them.
+recreated. Only the owner allows an exception. There are two, both in EEFULL and saved the stock's
+way at run time ([hw/eefull-write.md](hw/eefull-write.md)): the E71's AFC sub-range, 5436 +0x12
+(D130), and the AFC learning's sums, 5439 +0x34, 16 bytes (D137), on the EL71, E71, S68 and S75
+(D132), never on the S66. FW89 reads its calibration from the kept regions.
 `/data` is the phones' own file system, `/card` is FAT with long names, and paths are POSIX. Maps
 and rules: [storage.md](storage.md).
 
@@ -264,10 +266,11 @@ time from the tokens and their sources ([development.md](development.md#the-uis-
 
 Card-detect polarity, and whether detect needs card power, are board data (`[card]` in
 `boards/*.toml`). Presence is decided by probing (D25). `services/storaged` alone probes and mounts,
-at boot and at each detect edge, and publishes `BUS_TOPIC_STORAGE`; the UI's card status comes from
-those events. An SD card rated for it runs at 24 MHz only after sector zero read the same at 12 and
-24 MHz; a mismatch or transfer error keeps 12 MHz until the next probe. MMC stays at 12 MHz.
-Details: [hw/mmci.md](hw/mmci.md#sequence), [storage.md](storage.md#memory-card).
+at boot, at each detect edge and when a card stops answering, and publishes `BUS_TOPIC_STORAGE`; the
+UI's card status comes from those events. An SD card rated for it runs at 24 MHz only after sector
+zero read the same at 12 and 24 MHz; a mismatch or transfer error keeps 12 MHz until the next probe.
+MMC stays at 12 MHz. Details: [hw/mmci.md](hw/mmci.md#sequence),
+[storage.md](storage.md#memory-card).
 
 ## D33. How the Osmocom stack is built and run
 
@@ -932,11 +935,11 @@ automatic on the EL71, E71, S75 and S68. The hook is written only over the expec
 
 ## D109. The S66 and S65 card: the stock's MMC sequence first, then SD; read-only for now
 
-An MMC-only board (`card_mmc_only`) identifies the card with the stock's sequence. The one timing
-difference is 10 ms between CMD1 tries, so a card gets at least 0.5 s to power up. SD identification
-follows only when CMD1 is never answered, because this controller can report an ignored CMD8 as
-answered. Sector mode is accepted on both paths. `/card` stays read-only until the write path has
-run on a phone. See [hw/sgold-s66-card.md](hw/sgold-s66-card.md#fw89-driver).
+An MMC-only board (`card_mmc_only`: S66, S65, SP65) identifies the card with the stock's sequence.
+The one timing difference is 10 ms between CMD1 tries, so a card gets at least 0.5 s to power up. SD
+identification follows only when CMD1 is never answered, because this controller can report an
+ignored CMD8 as answered. Sector mode is accepted on both paths. `/card` stays read-only until the
+write path has run on a phone. See [hw/sgold-s66-card.md](hw/sgold-s66-card.md#fw89-driver).
 
 ## D110. An SGOLD flash whose layout doesn't match is not touched, and the UI still starts
 
@@ -968,9 +971,9 @@ cleanly. While memory is short the stack sheds load and logs each episode once. 
 Logs, settings, record stores, caches, bonds, telephony and message state and marker files are all
 there, on every board, and nothing of FW89's is on `/cache`, `/config` or elsewhere on `/data`. The
 user's folders stay where the user sees them, and FW89 creates only the ones it needs. Files shows
-the folder like any other. The one exception: while `/data` isn't mounted, the system log goes to
-`/card/fw89var/logs`. The lint rule `fw89var-path` keeps the path in one place. See
-[storage.md](storage.md#fw89s-own-files).
+the folder like any other. Two exceptions, both in `/card/fw89var/logs`: the system log while
+`/data` isn't mounted, and the results of the debug benchmarks. The lint rule `fw89var-path` keeps
+the path in one place. See [storage.md](storage.md#fw89s-own-files).
 
 ## D114. The phone writes only the parts of the apps area that share a partition with nothing else
 
@@ -1071,8 +1074,10 @@ that D110 checks. Format of the bundled index:
 
 FW89 never formats a stock volume without the user's yes. Such a drive mounts empty and read-only;
 once a boot the UI asks **Format** or **Not now**, and Settings → Storage offers it again. A drive
-that is read-only for another reason isn't offered. On SGOLD the question comes only if no block was
-formatted yet. See [storage.md](storage.md#a-format-that-was-cut).
+that is read-only for another reason isn't offered. On SGOLD the question comes only if every block
+of the volume but at most one has its label and none has a finished header; after any other cut the
+next start offers the setup with one empty drive. See
+[storage.md](storage.md#a-format-that-was-cut).
 
 ## D126. A start's first readings don't decide the session; a supply counts after 397 ms
 
@@ -1173,7 +1178,7 @@ The NewSGold maps have no regions for stock data or the crash log: the image car
 and the apps file together, or with the kit's `_Full_` file; `/data` isn't moved. Tools refuse
 images with the older header version. `[flash] image_into_apps` lets the EL71's and E71's image run
 past the fw region; once that goes, A1000000–A17FFFFF is to become part of `/data`, as on the S75
-and S68. Not yet run on hardware when it was decided. See
+and S68. See
 [storage.md](storage.md#flash-maps-of-the-newsgold-phones).
 
 ## D137. The AFC loop is the stock's, in the search and the idle camp
