@@ -40,12 +40,12 @@ unknown, as the stock"). `fw89 power-info` shows the same.
 |---|---|---|---|---|
 | 1 | I2C address 0x31. The register map is the bsp's D1094XX superset (Dialog Mozart and ST Twigo4). | el71, s75 | bsp `lib/data/board/siemens-el71.toml:15-19`; `lib/data/peripheral/pmic/D1094XX.cfg` | from stock code (map reconstructed from EL71) |
 | 2 | IDENTIFICATION (0x00): model in bits 2:0, revision in bits 6:3, vendor in bit 7 (1 Dialog, 0 ST). The stock EL71 knows the signatures 0x84, 0x04, 0x85, 0x05, 0x86 and 0x06, the S75 and S68 all but 0x06 (fact 16); any other byte is type 0xF, with which the stock runs on (fact 35). FW89 derives the type the same way (`hal_pmic_type_of()`). | D1094 | bsp `D1094XX.cfg:10` and its IDENTIFICATION fields; facts 16, 35 | from stock code |
-| 3 | Both emulated phones read 0x85 (Dialog, model 5, revision 0). The owner's S75 reads **0x25** (ST Twigo4, model 5, revision 4; the bsp's `unit/pmic/PASIC.md` lists 0x25 as D1094ED, "observed on hardware"). | el71, s75 | `test/hal/suites/pmic.c`, `test/emu/power_test.py`; owner's S75 ([s75-hardware-run-1.md](s75-hardware-run-1.md)) | verified (emulated; hardware for 0x25) |
+| 3 | Both emulated phones read 0x85 (Dialog, model 5, revision 0). The owner's S75 reads **0x25** (ST Twigo4, model 5, revision 4; the bsp's `unit/pmic/PASIC.md` lists 0x25 as D1094ED, "observed on hardware"). | el71, s75 | `test/hal/suites/pmic.c`, `test/emu/power_test.py`; seen on the owner's S75 | verified (emulated; hardware for 0x25) |
 | 4 | Stock start-up (first 1 s): read 0x00; write IRQ_MASK_1 (0x03) = 0x0A and IRQ_MASK_2 (0x04) = 0x40; read IRQ_STATUS_1/2 (0x01, 0x02); write SUPPLY_ENABLE_1 (0x06) = 0x0D (later 0x1D with audio), 0x0B = 0x12, 0x07 = 0x09; CHARGE_CONTROL read, written 0x00 then 0x08 at 0.94 s. The stock keeps a shadow of POWER (0x0E) initialised to 0x10. | el71 | stock trace (`--trace-io PMIC --trace-time`, see [../emu-gaps/2026-12-06-pmic-d1094xx.md](../emu-gaps/2026-12-06-pmic-d1094xx.md)); Ghidra /es89/EL71 pasic_irq_init A04FA29C (shadow at A04FA328) | verified (emulated); from stock code |
-| 5 | FW89 writes the IRQ masks of fact 4 and clears CHARGE_CONTROL bit 3 at start ([charging.md](charging.md), "FW89"); SUPPLY_MODE and SUPPLY_ENABLE_1 only to add the audio regulator (`hal/pmic_audio`, read-modify-write) and SUPPLY_ENABLE_1 = 0x0D at switch-off. Its other PMIC writes are the backlight (`hal/light`), the switch-off request and, on the S75 and S68, SUPPLY_CONTROL_1 = 0xFF at start (fact 23). The rest stays at the PMIC's reset values (the emulator reads SUPPLY_ENABLE_1 = 0x2F before FW89's write). | el71, s75 | `test/emu/power_test.py` PMIC trace | verified (emulated) |
+| 5 | FW89 writes the IRQ masks of fact 4 and clears CHARGE_CONTROL bit 3 at start ([charging.md](charging.md), "FW89"); SUPPLY_MODE and SUPPLY_ENABLE_1 only to add the audio regulator (`hal/pmic_audio`, read-modify-write) and SUPPLY_ENABLE_1 = 0x0D at switch-off. Its other PMIC writes are the backlight (`hal/light`), the audio path and key click (`hal/pmic_audio`, `hal_pmic_key_click()`), the radio's rails (0x08, 0x0B), the vibration (0x47), the USB supply (SUPPLY_ENABLE_2), the Bluetooth chip's reset (0x58), the switch-off request and SUPPLY_CONTROL_1 at start where the type's row below has a value (fact 23). The rest stays at the PMIC's reset values (the emulator reads SUPPLY_ENABLE_1 = 0x2F before FW89's write). | el71, s75 | `test/emu/power_test.py` PMIC trace | verified (emulated) |
 | 6 | The stock firmware's turn-off **reasons**: 0 undefined, 1 no reason stored, 2 undervoltage VBATT, 3 undervoltage REG3, 4 undervoltage REG2A, 5 undervoltage REG1, 6 shutdown by register, 7 watchdog minimum time, 8 watchdog maximum time, 9 overvoltage VBATT. They are not the register's values: TURNOFF_REASON (0x05) holds one bit per cause, which the stock decodes into these (fact 20). | D1094 | bsp `D1094XX.cfg` (TURNOFF_REASON values), `unit/pmic/PASIC.md`; fact 20 | from stock code |
 | 7 | The stock reads TURNOFF_REASON only on demand, for its turn-off log ("TurnOff_PAsic!"), not at start-up. | el71 | Ghidra /es89/EL71 PASIC_ReadTurnoffReason A04FD4E8 (callers FUN_a04e62e4 → FUN_a0561038), PMIC_GetTurnoffReason A04FD558 used in FUN_a04e6084 | from stock code |
-| 8 | The emulator returns 0x20 for TURNOFF_REASON and never changes it: bit 5, which the stock decodes as undervoltage REG2A (fact 20). | el71, s75 | HAL suite pmic; power test | verified (emulated); emulator gap |
+| 8 | The emulator starts with TURNOFF_REASON = 0x20 (bit 5, which the stock decodes as undervoltage REG2A, fact 20), ORs in the reason of each switch-off (POWEROFF, watchdog too early or too late), keeps it over a machine reset and clears it on a read. A flash boot can't show it at the next start, because the switch-off ends the emulator. | el71, s75 | HAL suite pmic; power test; pmb887x-emu `qemu/hw/pmic/d1094xx/d1094xx.c` (`d1094xx_power_off`) | verified (emulated) |
 | 9 | Switch-off request: POWER (0x0E) \|= POWEROFF (bit 2), written from the shadow: 0x10 → 0x14. The S75 has the same code. | el71, s75 | Ghidra /es89/EL71 PASIC_PowerOff A04FD51C; S75 fullflash A01F2F74 | from stock code |
 | 10 | The power-state machine sends the request when a flag byte (offset 4 of its state, r6) is 0 (EL71 A0549834–A054983C → FUN_a04d2778; S75 A0232268–A0232270 → A01CC8C4). If the request fails, the wrapper enters an endless loop that toggles PM_WADOG whenever more than 112.5 ms (0x1B774 µs) have passed (EL71 inline in FUN_a04d2778; S75 A01CC22C, reached only from A01CC8DC: no other call and no pointer to it in the fullflash). On success it returns. | el71, s75 | Ghidra /es89/EL71 FUN_a04d2778; S75 fullflash A01CC8C4, A01CC22C, scan of the fullflash for calls and pointers | from stock code |
 | 11 | The same endless 112.5 ms loop ends a KSAT fatal exit (ksat_exit_handler A0560A34 → fatal_shutdown A04D22B4 → terminal_watchdog_loop A04D1EC4). Before it, the stock toggles PM_WADOG once if at least 450 ms have passed since the last toggle (FUN_a04aea50 step 2 → FUN_a04d1d98, guard at A04D1E3C). | el71 | Ghidra /es89/EL71 | from stock code |
@@ -66,8 +66,8 @@ every load of the stored values) and Ghidra /es89/EL71; emulator PMIC traces of 
 | 18 | The readers of the type or revision are listed in fact 24; the generic register read is called with fixed registers or from a test interface. | el71, s75, s68 | fact 24 | from stock code |
 | 19 | For the owner's ST part 0x25 (type 3) every write on FW89's RAM-boot allow-list is the stock's write for the Dialog 0x85 (type 2) the list was traced on: the S75 and S68 never tell 2 from 3, the EL71 only in the dead LIGHT_CONTROL mask (fact 32). The allow-list holds for every identification, with the type's own stock values where they differ (facts 25–35; `hal_pmic_allowed(id, reg, value)`). In the emulator, v47's boot and idle PMIC writes are a subset of v40's except LIGHT_PWM1 (v47 with the owner's settings fades 06 → 38, dims to 18, never writes 40); the audio start-up values are the same. | el71, s75, s68 | `hal/src/pmic/pmic_allow.c`, `hal/src/pmic/pmic_type.c`, `hal/src/i2c/i2c.c`, `test/host/tools/test_ramboot.py`; emulator traces v40, v47 (`--trace-io PMIC`) | from stock code; verified (emulated) |
 | 20 | **TURNOFF_REASON is a bit mask.** The stock decodes 0x00 → 1, 0x01 → 9 (overvoltage VBATT), 0x02 → 8 (watchdog max), 0x04 → 7 (watchdog min), 0x08 → 6 (by register), 0x10 → 5 (undervoltage REG1), 0x20 → 4 (REG2A), 0x40 → 3 (REG3); with several bits set, bit 3 → 6, else → 2 (undervoltage VBATT). FW89 decodes the same (`pmic_turnoff_decode()`, `test_pmic_info`). | el71, s75 | EL71 PASIC_ReadTurnoffReason A04FD4E8 (case 4 of the handler); S75 v47 A0261850–A026190C | from stock code |
-| 21 | The owner's S75 read TURNOFF_REASON **0x4a**, **0x0a**, **0x12**, **0x08**, **0x0a** and **0x08** at the start of six FW89 runs (bits 6, 3, 1; 3, 1; 4, 1; 3; 3, 1; 3). The stock decodes them as "by register", "by register", "undervoltage VBATT", "by register", "by register" and "by register" (fact 20). Each run before them ended with FW89 at `ui -110`; how is not recorded for all (battery pulls, the phone switching itself off). In RAM boot FW89 can't write POWER on the S75 (it isn't on the allow-list), so a bit 3 after such a session is not an FW89 POWEROFF; what sets it is open, as is whether the register collects bits until it is read. `fw89 power-info` reads it again (`now=`). | s75 | owner's logs 2026-12-06 ([s75-hardware-run-1.md](s75-hardware-run-1.md)); `hal/src/pmic/pmic_allow.c` (no 0x0E for the S75) | verified (hardware: values); meaning open |
-| 22 | **The owner's S68 (v31, RAM boot, payload e87b5ca) switched itself off** about 20 s into a MIDlet run after Chess Master had been force-stopped: no log line, no `wdt:` line. The next start read **TURNOFF_REASON 0x10** (`undervoltage-reg1`, fact 20), battery 3898 mV (3882–3904 mV during the session; a new battery). The EL71's first hardware run also started with 0x10 after an unrecorded end ([el71-hardware-run-1.md](el71-hardware-run-1.md)). REG1 is the 2.9V rail ([board-s68.md](board-s68.md) fact 84). What pulled it down is open; that image left SUPPLY_CONTROL_1 (fact 23) at its power-on value. | s68 | owner's log, 2026-12-11 | verified (hardware: value); cause open |
+| 21 | The owner's S75 read TURNOFF_REASON **0x4a**, **0x0a**, **0x12**, **0x08**, **0x0a** and **0x08** at the start of six FW89 runs (bits 6, 3, 1; 3, 1; 4, 1; 3; 3, 1; 3). The stock decodes them as "by register", "by register", "undervoltage VBATT", "by register", "by register" and "by register" (fact 20). Each run before them ended with FW89 at `ui -110`; how is not recorded for all (battery pulls, the phone switching itself off). In RAM boot FW89 can't write POWER on the S75 (it isn't on the allow-list), so a bit 3 after such a session is not an FW89 POWEROFF; what sets it is open, as is whether the register collects bits until it is read. `fw89 power-info` reads it again (`now=`). | s75 | owner's logs 2026-12-06; `hal/src/pmic/pmic_allow.c` (0x0E only as 0x10 for the S75, never 0x14) | verified (hardware: values); meaning open |
+| 22 | **The owner's S68 (v31, RAM boot, payload e87b5ca) switched itself off** about 20 s into a MIDlet run after Chess Master had been force-stopped: no log line, no `wdt:` line. The next start read **TURNOFF_REASON 0x10** (`undervoltage-reg1`, fact 20), battery 3898 mV (3882–3904 mV during the session; a new battery). The EL71's first hardware run also started with 0x10 after an unrecorded end. REG1 is the 2.9V rail ([board-s68.md](board-s68.md) fact 84). What pulled it down is open; that image left SUPPLY_CONTROL_1 (fact 23) at its power-on value. | s68 | owner's log, 2026-12-11 | verified (hardware: value); cause open |
 | 23 | **SUPPLY_CONTROL_1 (0x09) = 0xFF at boot** on the stock S68 (v31, 0.2676 s, in the one burst that writes its whole PMIC image: 03, 04, 09, 0B, 06, 07, 08, 0C, 0D, 0E, 12–14, 40–5C) and S75; nothing else to 0x09 in the 42 s traced, and the whole-session traces of [pmic-stock-writes.md](pmic-stock-writes.md) have only 0xFF (S75, S68) and no write at all on the EL71. The bsp names the bits VREG1_MODE (0), VREG2_LEVEL (1–3), VREG3_LEVEL (4–6) and STEPDOWN_MODE (7); what the modes select is not known. The emulator's reset image for ID 0x85 already holds 0xFF (and 0x07 = 0x09, 0x0E = 0x10, the stock's other boot values), so it may be a dump taken after the stock ran; the real power-on value is not known. `pmic_init()` reads it, logs `pmic: SUPPLY_CONTROL_1 0xNN, now 0xff as the stock` and writes 0xFF on the S75 and S68 (allow-listed for those two only); `fw89 power audit` reads it back. | s68, s75 (el71: not written) | trace `emu.py start --device siemens-s68 --flash S68.bin --trace-io PMIC --trace-time` (2026-12-11); `test/emu/ramboot_test.py` `check_supply_control()` | verified (emulated); the power-on value on hardware pending |
 
 ### Every PMIC type
@@ -106,6 +106,8 @@ reads, used by every PMIC user and by the RAM-boot allow-list):
 | EL71 | 2, 3 (0x85, 0x05) | not written | 3A / 3E | 12, 1A | 0D / 1D | value |
 | EL71 | 4, 5 (0x86, 0x06) | not written | BA / BE | 12, 1A | 0D / 1D | value |
 | EL71 | 0xF (any other) | not written | 00 / 04 | 00, 08 | 00 / 10 | value |
+| E71 | 0–5 | as the EL71 | as the EL71 | as the EL71 | as the EL71 | as the EL71 |
+| E71 | 0xF (any other) | not written | BA / BE | 12, 1A | 05 / 15 | value |
 | S75, S68 | every type (0x06 is 0xF there) | 0xFF | 3A / 3E | 12, 1A | 0D / 1D | value |
 
 Everything else FW89 writes is the same for every type (facts 29, 30, 36). FW89 still doesn't copy
@@ -125,14 +127,14 @@ the schematic ([board-el71.md](board-el71.md)).
 | What | Feeds | Stock idle | FW89 idle | Note |
 |---|---|---|---|---|
 | SUPPLY_ENABLE_1 (0x06) | VREG1 2.9 V, VSIM A/B, VAUDREGA (headset amp) | 0x1D | RAM boot 0x1D; flashed 0x3F | flashed builds add audio by read-modify-write from the reset value 0x2F, keeping VREG2B and VAUDREGB on; both have no load (board-el71.md fact 65) |
-| SUPPLY_ENABLE_2 (0x07) | vibra supply, VREGUSB, VBOOST, VLPREG | 0x09 | 0x09 (reset value, not written) | same |
-| VIBRA (0x47) | vibra drive | 0x00 | 0x00 (not written) | same |
+| SUPPLY_ENABLE_2 (0x07) | vibra supply, VREGUSB, VBOOST, VLPREG | 0x09 | 0x09 (reset value; only USB writes it) | same |
+| VIBRA (0x47) | vibra drive | 0x00 | 0x00 | same |
 | RF_ENABLE (0x08) | VRF1, VRF2 (transceiver) | 0x03 from 1.27 s, with or without a network | 0x03 while layer 1 runs | same; the PA's own switching is in the TPU windows, and FW89 publishes no transmit window in receive-only (G6) |
 | RF_VOLTAGE (0x0B) | VRF levels | 0x1A | 0x1A while layer 1 runs | same |
 | SUPPLY_MODE (0x0A) | regulator modes | 0x06 | 0x06 | same |
 | SUPPLY_CONTROL_1 (0x09) | VREG levels | 0xFF (reset) | 0xFF | same |
 | LIGHT_PWM1 (0x12) | display and slider-key light | fades up to 0x40 (64) | level 1 = 8, level 5 = 64 (of 80) | FW89 at the owner's level 1 draws less than the stock |
-| LIGHT_PWM2 (0x13) | base keypad light | 0x40 lit | 0x00 | FW89 lower (keypad light not driven) |
+| LIGHT_PWM2 (0x13) | base keypad light | 0x40 lit | the display's level, 0 when dark | as LIGHT_PWM1 |
 | LIGHT_CONTROL (0x14), LIGHT_ENABLE (0x0C) | VBOOST (EXTBOOST_EN) | 0x3E / 0x05 lit | 0x3E / 0x05 lit | same |
 | CHARGE_CONTROL (0x10) | charger | 0x08 | 0x00 (bit 3 cleared, D34) | no current without a charger |
 | MONO_CONTROL, STEREO_CONTROL, DAC (0x42, 0x43, 0x52) | loudspeaker and headset amplifiers | 0x00 / 0x04 at idle | 0x00 at idle | same |
@@ -150,12 +152,15 @@ fast fall of the readings on an old battery (battery.md fact 24) is the cell's s
 
 Both stock firmwares switch off the same way (facts 9–11): SUPPLY_ENABLE_1 = 0x0D, PM_CHARGE_UC low,
 the POWEROFF request, and the 112.5 ms watchdog loop when the request fails or the phone is still
-alive. `power_off()` (`platform/power/power.c`), called by the UI's shutdown screen
-(`ui_port_switch_off()`, after `sync()`) and by `fw89 poweroff`, does this on the SGOLD2 phones (the
-SGOLD: [pmic-stock-writes.md](pmic-stock-writes.md), "SGOLD user-requested switch-off"):
+alive. `power_off()` (`platform/power/power.c`) does this on the SGOLD2 phones (the SGOLD:
+[pmic-stock-writes.md](pmic-stock-writes.md), "SGOLD user-requested switch-off"). powerd calls it at
+the end of its switch-off ([../powerd.md](../powerd.md)); the UI asks powerd and calls it itself
+only when powerd doesn't answer:
 
-1. Stop PCM if it plays; DSP standby (`dsp_power_down()`, PW_DOWN).
-2. SUPPLY_ENABLE_1 = 0x0D (facts 13, 14).
+1. Stop flash writes (at most 5 s for a running operation) and PCM; DSP standby
+   (`dsp_power_down()`, PW_DOWN).
+2. SUPPLY_ENABLE_1 = the type's "card off" value: 0x0D (facts 13, 14), for an unknown identification
+   0x00 on the EL71 and 0x05 on the E71.
 3. Backlight off; panel to sleep.
 4. PM_CHARGE_UC low ([charging.md](charging.md) fact 18).
 5. POWER \|= POWEROFF (facts 9, 10, 13).
@@ -167,6 +172,7 @@ SGOLD: [pmic-stock-writes.md](pmic-stock-writes.md), "SGOLD user-requested switc
 Step 6 breaks the watchdog's minimum window on purpose ([watchdog.md](watchdog.md) fact 18): if
 the PMIC didn't act on POWEROFF it switches off with turn-off reason 7 (watchdog minimum)
 instead of 6 (by register). The next `fw89 power-info` (or the start log) tells which one acted.
+The emulator switches off at step 5's write, so step 6 doesn't run there.
 `test/emu/power_test.py` checks every PMIC and GPIO write of steps 2–6 in the trace.
 
 ## Charger

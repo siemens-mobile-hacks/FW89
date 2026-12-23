@@ -27,7 +27,8 @@ depends on the running clock, and time follows the STM (D47). The stock S75 and 
 
 The user can cap it: Settings > Processor offers 208 MHz (default), 104 MHz and "52 MHz (best
 effort)", kept as `cpu_max_mhz` in the UI's "system" settings (`FW89_SYS_CPU_MAX_MHZ`) and applied
-when the UI starts. `fw89 cpu max [208|104|52]` sets it until the next start. The switches
+when the UI starts. On the SGOLD phones the default is 104 MHz and 26 MHz is offered too.
+`fw89 cpu max [208|104|52]` sets it until the next start. The switches
 themselves are in [hw/clocks.md](hw/clocks.md#the-running-clocks-cap).
 
 Two clients lift the running clock to 104 MHz through a 52 MHz cap; every other request concerns

@@ -208,10 +208,11 @@ ME75 (a near-blank idle screen; End had no effect in 15 minutes).
 with `tools/boardgen/r65_stock.py` R65_POWEROFF, the traced boards, from which the board
 descriptor's `power_off` comes.
 
-FW89 sends this command only for a user-requested switch-off on a board with `power_off`, after
-reading a type 0 D1094 ID (FC or 94). Elsewhere it stops serving the PMIC watchdog, which switches
-off within 3 s. The ID is read through `s66_transfer()` and the write ends with `s66_stop()`, as
-`i2c_write_polled` does: the generic `read_bytes()` fails on a physical S66 (see the [emulator
+FW89 sends this command only from `power_off()` (a requested switch-off, or the PMIC's
+overtemperature on a board that charges) on a board with `power_off`, after reading a type 0 D1094
+ID (FC or 94). Elsewhere it stops serving the PMIC watchdog, which switches off within 3 s. The ID
+is read through `s66_transfer()` and the write ends with `s66_stop()`, as `i2c_write_polled` does:
+the generic `read_bytes()` fails on a physical S66 (see the [emulator
 gap](../emu-gaps/2026-12-13-s66-i2c-generic-read.md)), and so does an unconditional wait for IRQE on
 an idle bus. A failure logs the phase and SYSCON. This does not qualify restart, charging, battery
 measurement, other supplies or any other model's shutdown sequence.

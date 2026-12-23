@@ -42,6 +42,9 @@ Traces: `emu.py start --device siemens-<phone> --flash <copy> --sim none --trace
 | e71 | vboost | fact 3 |
 | s66, s65, cx65, cx70, m65, c75, me75, sk65, cx75, m75 | vboost | fact 3 in every build, LIGHT_CONTROL's master by fact 4 |
 
+FW89's switch-off order on the SGOLD2 differs from the stock's: 12 = 00, then the boost off (14, on
+the E71 07 = 09), then 13 = 00.
+
 On the SGOLD, 07 is written only while it reads back the stock's 09 or 0D, the identification
 must be a type 0 D1094 (FC or 94), and every transfer goes through the polling transfer proven on
 the S66 handset. The RAM build's idle light-off and wake follow on every SGOLD board whose light
@@ -53,11 +56,11 @@ screen policy as the SGOLD2 one (`services/powerd/src/policy.c`): lit at the fir
 after the backlight setting's timeout (default 30 s; the stock's is 15 s, fact 9), the next key
 lights it and is swallowed. The brightness setting's five levels are 08, 10, 1C, 28 and 40 on both
 sinks (`platform/display/backlight_pwm.h`, the SGOLD2 table on the stock's 0x50 scale, fact 10; top
-= the stock's start-up 40). At the timeout the policy dims to 08 (the stock's 10 % step) for 5 s,
-stepping down one count per 28 ms over its last 0.2 s, then switches off with 12 = 00, 13 = 00, 07 =
-09 (fact 9's end). While lit, a level change writes only 12 then 13, as the stock's slider and fade
-do; from dark the whole sequence of fact 3 runs. The RAM build keeps its own 15 s idle in the input
-thread.
+= the stock's start-up 40; on the CX70 50, its stock's 100 %). At the timeout the policy dims to 08
+(the stock's 10 % step) for 5 s, stepping down one count per 28 ms over its last 0.2 s, then
+switches off with 12 = 00, 13 = 00, 07 = 09 (fact 9's end). While lit, a level change writes only 12
+then 13, as the stock's slider and fade do; from dark the whole sequence of fact 3 runs. The RAM
+build keeps its own 15 s idle in the input thread.
 
 Tests: `test/host/hal/test_light.c` (each SGOLD2 board, plus the other path from a swapped
 descriptor); `test/emu/sgold_light.py` (S66 flash image: each brightness level's 12/13 pair, the

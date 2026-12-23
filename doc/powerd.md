@@ -27,18 +27,19 @@ powerd writes no PMIC register itself:
 | `src/display.c` | The level shown while charging. Pure. |
 | `src/policy.c` | Timers (backlight, dimming, keypad lock), alerts, the start mode. Pure, testable with simulated time. |
 | `src/charge.c`, `src/amc.c` | The charging supervision (the stock's checks, FW89's fail-safe choices) and the measurement cycle. Pure. |
-| `src/powerd.c` | The thread: readings, charger, settings, bus, backlight, DSP gating, switch-off, debug fakes. |
+| `src/powerd.c` | The main thread: readings, charger, settings, bus, backlight, DSP gating, switch-off, debug fakes. |
 | `src/io.c` | powerd's threads' priority and its file writer (D127). |
+| `src/power_settings.c` | The keys and ranges of the three settings. |
 | `src/vibration.c` | The vibration request. |
 | `src/sgold_powerd.c`, `src/sgold_charge.c` | The SGOLD boards' powerd and its charging. |
 
 `fw89_main` calls `powerd_start()` after the bus check and before the DSP and the UI. It opens
 `BUS_EP_POWERD`, reads its settings, takes the first battery reading, decides the start mode and
-starts one thread (watchdog client "powerd", 10 s). The thread waits for bus requests, charger
-events (a `charger` thread forwards `power_charger_wait()`'s through a pipe), a battery reading
-every 5 s (the stock gauge's tick, [battery.md](hw/battery.md) fact 40) and the policy's timers;
-only while a charger is in does it also wake every 500 ms for the charging checks. Waiting, it is
-idle for the watchdog (`watchdog_idle()`), so an idle phone has no other powerd wake-up
+starts its threads (below). The main one (watchdog client "powerd", 10 s) waits for bus requests,
+charger events (a `charger` thread forwards `power_charger_wait()`'s through a pipe), a battery
+reading every 5 s (the stock gauge's tick, [battery.md](hw/battery.md) fact 40) and the policy's
+timers; only while a charger is in does it also wake every 500 ms for the charging checks. Waiting,
+it is idle for the watchdog (`watchdog_idle()`), so an idle phone has no other powerd wake-up
 ([power-wakeups.md](power-wakeups.md)).
 
 ### Priorities and file writes
@@ -162,8 +163,8 @@ whose gauge holds the plug-in level until "full". From the plug-in level the est
 falling while plugged, at most 2 % a minute at duty 100 (scaled by the duty), toward the curve's
 level of L − 200 mV and, on the pulsed path below the cap, the duty's taper (90 at duty 95 to 99 at
 duty 20); at most 99 until "full", 100 at "full". The 200 mV is L's lift over the resting voltage
-while charging (224 mV measured at an E71's plug-in). A supply that charges nothing shows the gauge.
-Unplugged it never rises: it holds while the voltage's level is as high, and never goes below the
+while charging (224 mV measured at an E71's plug-in). With a supply that charges nothing, as
+unplugged, it never rises: it holds while the voltage's level is as high, and never goes below the
 gauge. SGOLD (no stock gauge yet) holds the level at plug-in as its gauge and shows the same
 estimate. A held level at a plug-in (a 100 from a "full") starts at most at the voltage's level
 before the plug, and at least at the gauge's plug-in value. The level after a charging check is the
@@ -187,7 +188,7 @@ can only fall.
   (`gauge_seeding()`), a median above the anchor raises the anchor, the estimate and the capacity
   to it; a median below it is the start's load, learned as in step 4. Never lowered here.
 - **No low alert from them:** the policy takes the level as above the low alert while the gauge is
-  seeding (about 10 s). The empty rule keeps its own 10 s and 30 s holds (step 6).
+  seeding (5 readings, about 20 s). The empty rule keeps its own 10 s and 30 s holds (step 6).
 - **The start's switch-off** (`battery-low-at-start`, charging.md fact 23) needs the median of
   5 readings 400 ms apart at or below `start_min_mv`, not one reading: the stock decides on the
   AMC cycle's mean, GetAkku(0, 3). Console: `powerd: low at start, median=<mV>`.
@@ -263,8 +264,8 @@ while the UI's boot screen is up, or before the UI started (it reads the level f
 When the empty level clears (a charger, a faked value above the cut-off), powerd cancels its own
 switch-off and its next `POWERD_EVT_BATTERY` says so (`alert` no longer EMPTY): the UI closes the
 countdown dialog, as the stock sends "empty off" when charging starts (facts 25–26).
-A charger or USB supply that charges (not a latched fault, not inhibited) clears the countdown
-even when the voltage read fails.
+A charger that charges (not a latched fault, not inhibited) clears the countdown even when the
+voltage read fails.
 
 **A supply that charges nothing** (D120): USB from a PC, a
 paused charger (`inhibited`: the temperature, no reading, Q) and a phone whose stock charging
@@ -286,22 +287,38 @@ raises its low message, not the empty one. A level alone never switches off: the
 (`start_min_mv`) switches off at once without a charger ("battery-low-at-start") and starts in
 charge-only mode with one. A reading below 2500 mV is taken as a broken measurement and ignored.
 
-**Switch-off** (`POWERD_REQ_POWEROFF` from the UI, or powerd's own reasons): `POWERD_EVT_SHUTDOWN` →
-(own reasons: 1 s for the UI's shutdown screen) → audiod stop → `sync()` → `power_off()` (PCM stop,
-DSP down, supplies off, backlight off, panel sleep, PM_CHARGE_UC low, PMIC POWEROFF). The UI stops
-drawing once it asked, so the panel isn't written while it is put to sleep. When the UI switches off
-(*Switch off* in the idle screen's END menu, the end of the countdown), its shutdown screen shows
-the steps in this order: "Stopping audio" while the UI stops audiod itself (only if something is
-playing or paused), then "Saving files"; it draws that last frame and then asks powerd. For powerd's
-own reasons the UI can draw only once and shows the first step that applies.
+**Switch-off** (`POWERD_REQ_POWEROFF` from the UI, or powerd's own reasons), in this order:
+
+1. Vibration off, `POWERD_EVT_SHUTDOWN`, Bluetooth off, and on a request the radio off.
+2. For powerd's own reasons, 1 s for the UI's shutdown screen.
+3. audiod stopped.
+4. What a PC wrote to the USB drive saved (`storaged_usb_finish()`, at most 3 minutes).
+5. The queued settings and charging log written, then the system log, then `sync()`.
+6. `power_off()`: flash writes stopped (at most 5 s for a running operation), PCM stop, DSP down,
+   supplies off, backlight off, panel sleep, PM_CHARGE_UC low, PMIC POWEROFF
+   ([hw/pmic.md](hw/pmic.md#switching-off)).
+
+A switch-off requested in normal mode with any supply in (USB and a paused charger too) and no
+latched charging fault goes into charge-only mode instead: powerd leaves an empty
+`/data/fw89var/.offline-charge` and restarts. The next start removes it and enters charge-only mode,
+or switches off if the supply has gone.
+
+The UI stops drawing once it asked, so the panel isn't written while it is put to sleep. When the UI
+switches off (*Switch off* in the idle screen's END menu, the end of the countdown), its shutdown
+screen shows the steps in this order: "Stopping audio" while the UI stops audiod itself (only if
+something is playing or paused), then "Saving files"; it draws that last frame and then asks powerd.
+For powerd's own reasons the UI can draw only once and shows the first step that applies.
 
 powerd gives its watchdog heartbeat before each of these steps: each has a limit below the
 watchdog's 10 s, but several slow ones together don't.
 
 **Restart** (`POWERD_REQ_RESTART`, *Restart* in the END menu; `fw89 restart` on the debug console
 without powerd): the same steps with "Restarting…" on the UI's screen (`powerd_shutdown`'s `restart`
-field set), then `power_restart()`: PCM stop, DSP down, backlight off and the stock's SCU reset
-([hw/watchdog.md](hw/watchdog.md) facts 24–26). The supplies stay on and the PMIC keeps the phone
+field set), then `power_restart()`: flash writes and PCM stopped, the SIM shut down (2 s), the
+backlight off (on the EL71 and E71 with the boost confirmed off), and the stock's SCU reset
+([hw/watchdog.md](hw/watchdog.md) facts 24–26). The DSP is sent nothing, as in the stock. If the SIM
+doesn't shut down or the boost isn't confirmed off, the phone switches off instead. The SGOLD boards
+have no restart (-ENOTSUP). The supplies stay on and the PMIC keeps the phone
 running through the reset; the boot ROM and the bootcore start the flash's firmware again. A
 RAM-boot FW89 can't be reloaded that way, so the phone comes back in its stock firmware. Before the
 sync powerd leaves an empty `/data/fw89var/.restart`. The next start removes it and doesn't take a
@@ -316,7 +333,7 @@ Settings, namespace `power` (`SETTINGS_NS_POWER`, `/data/fw89var/settings/power`
 
 | Key | Default | Range | Source |
 |---|---|---|---|
-| brightness | 5 | 1–5 | D26 |
+| brightness | 5 (1 in RAM-boot images, D38) | 1–5 | D26 |
 | backlight_s | 30 | 5–600 | the UI mockup's default (list 10/15/30/60/120/300 s) |
 | autolock_s | 0 (never) | 0 (never)–3600 | FW89's choice (list never/30 s/1/2/5 min) |
 
@@ -332,19 +349,23 @@ Settings, namespace `power` (`SETTINGS_NS_POWER`, `/data/fw89var/settings/power`
 - When the backlight goes off and audiod isn't playing, powerd gates the DSP's clock
   (`dsp_power_down()`, D29). Anything that needs the DSP wakes it: `dsp_pcm_start()` and every DSP
   command hold it awake (`dsp_power_hold()`), and `dsp_power_down()` refuses (-EBUSY) while a
-  hold or PCM is active. While the screen stays off powerd tries again every 5 s whenever the
-  DSP is awake and audiod isn't playing. That covers playback, a beep, layer 1 (which holds the
-  DSP while the radio is on) or a call that ends after the screen went off, and anything that
-  woke the DSP meanwhile. `powerd: dsp busy -16` is logged once per screen-off, and
-  `powerd: dsp gated 0` each time a retry succeeds.
-- END held on the idle screen turns the screen off at once (`POWERD_REQ_SCREEN_OFF`,
-  D20): the backlight state goes to off as after the timeout (published, the DSP gated as
-  above), the keypad lock's timer goes on, and the next key lights it as above.
+  hold or PCM is active. While the screen stays off and audiod isn't playing, powerd tries again
+  after each event it gets (a bus message, a charger event, a policy action), at the earliest 5 s
+  after the last try: whatever woke the DSP reports its change on the bus. That covers playback, a
+  beep, layer 1 (which holds the DSP while the radio is on) or a call that ends after the screen
+  went off, and anything that woke the DSP meanwhile. `powerd: dsp busy -16` is logged once per
+  screen-off, and `powerd: dsp gated 0` each time a retry succeeds.
+- `POWERD_REQ_SCREEN_OFF` turns the screen off after the delay in its `value` (ms), which any
+  activity cancels (D143). The UI sends 0 when END is held on the idle screen (D20) and 3000 when
+  the keypad locks, by # or by the auto-lock: the backlight state goes to off as after the timeout
+  (published, the DSP gated as above), the keypad lock's timer goes on, and the next key lights it
+  as above.
 - `POWERD_REQ_INHIBIT` stops the timeouts: the UI sends it while a test holds the screen
   (`test-cfg hold=1`) or while it is paused (`ui-pause`).
 - A backlight write that fails (`display_backlight_set()` < 0) is logged
   (`powerd: backlight level=N error E`) and tried again every 100 ms, up to 5 times, also while
-  inhibited; a refusal that stays (-EPERM: the S75's boost without the W2182, D46; -ENODEV) is not.
+  inhibited; a refusal that stays (-EPERM: the S75's boost without the W2182, D46; -ENODEV;
+  -EINVAL) is not.
   Keys on a screen powerd counts as lit change nothing, so without the retry a failed "screen on"
   would stay dark until the next screen change. After any failed write `hal_light_display()` writes
   the stock's whole on sequence again ([hw/display.md](hw/display.md) facts 34, 49).
@@ -357,11 +378,11 @@ and the panel stays awake because its sleep sequence is unvalidated.
 
 The SGOLD flash image's powerd (`src/sgold_powerd.c`, battery monitor only otherwise) runs the same
 policy for the screen: activity, screen-off, inhibit and the three settings. The brightness levels,
-the dim level and the fade write the same PWM values as on SGOLD2, on the stock's 0x50 scale
-([hw/backlight.md](hw/backlight.md) fact 10, "What FW89 does"). On boards without FW89's battery
-reading (every SGOLD board but the S66, `platform/power/sgold_battery.c`) it runs the screen policy
-alone and answers the status request with -ENODEV. The SGOLD RAM image has no powerd; its input
-thread turns the light off after 15 s.
+the dim level and the fade write the same PWM values as on SGOLD2, on the stock's 0x50 scale (the
+CX70's level 5 is the full 0x50) ([hw/backlight.md](hw/backlight.md) fact 10, "What FW89 does"). On
+boards without FW89's battery reading (every SGOLD board but the S66, S65 and CX70,
+`platform/power/sgold_battery.c`) it runs the screen policy alone and answers the status request
+with -ENODEV. The SGOLD RAM image has no powerd; its input thread turns the light off after 15 s.
 
 ## Start, boot screen and charge-only mode
 
@@ -454,9 +475,10 @@ the board temperature (`power_temperature_read()`) and runs one check on the las
 L. Both get the stock's correction for a cold or warm board (fact 32; T in 0.1 K):
 2·(2930 − T)/10 mV below 20 °C, 5·(T − 3130)/10 mV above 40 °C. Two more inputs stand in for
 the stock's own:
-- **busy:** a call from dialling to held, from `TELEPHONY_EVT_CALL`, for the stock's layer-1
-  state 0x10, a dedicated channel (fact 49). This leaves out the stock's short dedicated channels
-  (location updates, SMS, supplementary services), during which FW89 stays on the pulsed path;
+- **busy:** a call in any state from ringing or dialling to held, from `TELEPHONY_EVT_CALL`, for the
+  stock's layer-1 state 0x10, a dedicated channel (fact 49). This leaves out the stock's short
+  dedicated channels (location updates, SMS, supplementary services), during which FW89 stays on the
+  pulsed path;
 - **the sampling health Q:** +1 per cycle with a battery sample and −1 per cycle without, 0–100,
   for the AMC's count (fact 42).
 
@@ -466,7 +488,7 @@ the stock's own:
 |---|---|---|---|
 | none | no supply | 0 | a supply → wait (a wall charger on a supported phone) or inhibited "unsupported" |
 | wait | a charger; full and H < 4000 mV; reason `temperature` while the battery is at 40 °C or above | 0 | H > 4150 → full; not OK → inhibited; battery below 40 °C → active (the start) |
-| active | the start: elapsed 0, deadline 2160; the path chosen; I = the ceiling and duty 100 if L < 3600, else I = 0 and duty 20 | the regulator's | complete → full; the deadline → full if H > 4150, else fault "timeout"; not OK → inhibited |
+| active | the start: elapsed 0, deadline 2160; the path chosen; I = the ceiling and duty 100 if L < 3600, else I = 0 and duty 20 | the regulator's | tested in this order: the deadline → full if H > 4150, else fault "timeout"; not OK → inhibited; complete → full |
 | full | above | 0 | H < 4000 → wait |
 | inhibited | not OK (the window, the board above 60 °C, Q below 80), no fresh temperature, no battery sample since the supply came, or an unsupported supply | 0 | the next check that is OK → the state before, with no current until the check after |
 | fault | L > 4250 for more than 10 checks; the timeout; a refused or failed write | 0 | only the supply taken out |
@@ -494,7 +516,9 @@ steps (75/150/300/400/500 → 1–5).
   set.
 - **Code 5:** bits 7 and 4 cleared, then an empty set.
 
-Each step is a read-modify-write (`hal_pmic_charge_current()`), done only when the code differs from
+On the EL71 and E71 the clear and the set are a read-modify-write each
+(`hal_pmic_charge_current()`); the other phones write the resulting value once
+(`hal_pmic_charge_write()`). Either is done only when the code differs from
 the last one written. PM_CHARGE_UC then goes high, unless the pulses run. A USB supply, an
 unsupported phone or a failed write drives PM_CHARGE_UC low and returns an error, which powerd makes
 a fault ("refused").
@@ -528,18 +552,22 @@ machine in the S66 form (`charge_init_form(CHARGE_FORM_S66, pulse_ms)`), from
 - **a pause ends the charge** as the stock's state 9 → 6 → 1: back in wait, it starts again only
   once H < 4000 (`hold`).
 
+The SGOLD images have no telephony, so "busy" and the limits with the radio on never apply there.
 Window, deadline, guard, corrections, Q and FW89's stricter handling are the EL71's. Every check
 logs `powerd: charge state=<..> reason=<..> mv=<L> ma=<request> temp=<0.1 K> path=<..> code=<..>
-duty=<..> high=<..> low=<..> ticks=<..> q=<..> ret=<..>` on the console and in the charging log.
+duty=<..> high=<..> low=<..> ticks=<..> q=<..> ret=<..>` on the console, and in the charging log on
+a change or once a minute.
 The level while charging comes from L, as on the other phones. Not done on SGOLD: the S66's own
-AMC ring (FW89 uses the EL71's slots), charge-only mode, the low and empty alerts, USB.
+AMC ring (FW89 uses the EL71's slots), charge-only mode, the low and empty alerts and the
+switch-off on an empty battery, USB.
 
 **The PMIC's events** (battery overvoltage, short circuit during supply, unexpected charging)
 change nothing, as in the stock (facts 7, 40; D107): the charger
 thread clears CHARGE_CONTROL bit 3 as the stock does, and powerd logs `powerd: charge pmic events
 0x..., charging goes on` and a `pmic events=` line in the charging log. The protection left is the
 PMIC's own power-off (TURNOFF_REASON 0x01, "Overvoltage_VBATT" in EXIT at the next start). The
-fault reasons `pmic-overvoltage`, `short` and `unexpected` stay in the ABI and are never set.
+fault reasons `pmic-overvoltage`, `short` and `unexpected` stay in the ABI and are never set. The
+PMIC's overtemperature event does switch the phone off (`platform/power/charger.c`).
 
 **A latched fault with the cable in:** `charger` keeps the physical source, `charge` reports `fault`
 and `charging` clears at once, which removes the lightning icon and enables LOW and EMPTY while the
@@ -673,15 +701,16 @@ wakes nothing itself. SGOLD boards have no deep sleep and don't write it.
 Debug builds only:
 - `fw89 powerd status | fake-mv MV|off | fake-charger none|charger|usb|off |
   fake-temp DK|fail|off | fake-events BITS | set brightness|backlight|autolock N | load |
-  charge-log` (`services/init/src/power_cmd.c`). A faked voltage restarts the gauge; faked values
-  are marked `fake` in the battery line. `fake-temp` replaces the board temperature of the
-  charging checks (0.1 K; `fail` a failed reading); `fake-events` hands powerd charger event bits
-  (`POWER_CHARGER_EVT_*`: 0x10 short, 0x20 unexpected, 0x40 overvoltage) once, as if the PMIC
-  had sent them; with a faked charger the PMIC's own events are not used for the supervision.
+  charge-log | vibrate STRENGTH MS` (`services/init/src/power_cmd.c`). A faked voltage restarts the
+  gauge; faked values are marked `fake` in the battery line. `fake-temp` replaces the board
+  temperature of the charging checks (0.1 K; `fail` a failed reading); `fake-events` hands powerd
+  charger event bits (`POWER_CHARGER_EVT_*`: 0x10 short, 0x20 unexpected, 0x40 overvoltage) once, as
+  if the PMIC had sent them; with a faked charger the PMIC's own events are not used for the
+  supervision.
 - `/data/fw89var/powerd-test.cfg`, read at start: `start=charger` (start as if by the charger, with
   a faked charger), `start=charger-removed` (charger start with no simulated cable), `mv=N`,
   `charger=charger|usb`.
-- `load` prints `/proc/cpuload` (`CONFIG_SCHED_CPULOAD_SYSCLK` in the debug configuration).
+- `load` prints `/proc/cpuload` (`CONFIG_SCHED_CPULOAD_EXTCLK` in the debug configurations).
 - `fw89 power audit` (`services/init/src/power_cmd.c`, `platform/power/audit.c`): one block to
   paste from a phone, all reads, no writes. The PMIC's supply, RF, light, charger, vibra and
   amplifier registers (`power-audit: reg 0x06 SUPPLY_ENABLE_1=0x1d`; left out because reading
@@ -723,8 +752,8 @@ Debug builds only:
   - the supply's settle time (fact 76, `test_charger_settle`) and a logged check whose peak
     limit doesn't bind;
   - the S66 form; the in-pulse L and limit; the level shown while charging.
-- `test/emu/gauge_start.py` (EL71, in `scripts/check.sh` as `gauge-start`): a start at 2900 mV
-  set to 3800 mV after the first reading (normal start, no alert, about 55 %), a charger in and
+- `test/emu/gauge_start.py` (EL71 or E71, in `scripts/check.sh` as `gauge-start`): a start at 2900
+  mV set to 3800 mV after the first reading (normal start, no alert, about 55 %), a charger in and
   out within milliseconds (not reported), a charger held (reported), then a start at 2900 mV
   throughout (`battery-low-at-start` on the median).
 - `test/host/platform/test_charger.c` (per board): `power_charge_request()`'s writes:
@@ -734,9 +763,9 @@ Debug builds only:
     clearing and setting.
 - Input parity with the stock (`test_power`, `test_temperature` with `FW89_FULLFLASH_EL71`): block
   67's 3004/6447 and GetAkku(0)'s formula, and the NTC table at the stock's own A01DDDCC.
-- `test/emu/charge_test.py` (EL71, S75 and S68, in `scripts/check.sh`): faked supply, temperature
-  and events, with the CHARGE_CONTROL writes and GPIO 44 read from the emulator's PMIC and GPIO
-  traces and compared with the stock's documented ones:
+- `test/emu/charge_test.py` (EL71, E71, S75 and S68, in `scripts/check.sh`): faked supply,
+  temperature and events, with the CHARGE_CONTROL writes and GPIO 44 read from the emulator's PMIC
+  and GPIO traces and compared with the stock's documented ones:
   - pulsed (code 5, GPIO 44 pulsing) and stepped (code 4, 0x83, GPIO 44 steady);
   - too hot, a fault with its error, USB refused;
   - the diagnostics from `*#2427#` and from the charging screen.

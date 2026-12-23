@@ -144,8 +144,8 @@ NSH and the diagnostic shell keep their original clock setup.
 
 The cable path enters with IRQ and FIQ masked, the stack in internal
 SRAM and caches and MMU prepared by `head.S`. The first check covers
-every page at 26 MHz. The switch requires the S66 board match, CHIPID
-1A05, 8 MiB and the pinned BSP loader's controller 0 layout. The CS1
+every page at 26 MHz. The switch requires the S66, S65 or SL65 board
+match, CHIPID 1A05, 8 MiB and the pinned BSP loader's controller 0 layout. The CS1
 window has moved from B0000041 to A8000041. BUSCON1 remains 30700200.
 The S66 flash code's cold SDRAM setup would reinitialize live storage.
 
