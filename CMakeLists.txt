@@ -283,7 +283,7 @@ fw89_add_layer_dirs("apps/*" apps)
 get_property(found GLOBAL PROPERTY FW89_APPS)
 if(FW89_SGOLD_FULL)
 	# Installed and cable S66 builds have no telephony service.
-	list(REMOVE_ITEM found messages simmenu speeddial)
+	list(REMOVE_ITEM found messages simmenu speeddial usb)
 endif()
 if(FW89_SGOLD_FULL AND FW89_RAMBOOT)
 	# Keep room for Music and phoneME on the 8 MiB cable target.

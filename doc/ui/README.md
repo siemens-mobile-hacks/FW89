@@ -264,6 +264,24 @@ clear the number. Clearing requires confirmation. Slots accept digits and
 an optional leading +, up to 32 characters. Each slot has its own checked
 file in `/data/fw89var/apps/speeddial.N`.
 
+### USB drive
+
+`apps/usb` comes to the front by itself when a PC starts using the phone as a drive, and again when
+there are files to save. *Hide* (or END) leaves it, the switcher has it with its state under the
+name, and `#` there doesn't close it while it works. Goldens `usb-*` (`test/ui/usb.walk`).
+
+- *Preparing files for the PC*: the progress and the files listed so far. *Cancel* disconnects.
+- Connected: **Disconnect USB**, **Sync now**, and what the PC read, wrote and has not saved yet.
+- *Waiting for the PC to finish writing*: after either, until the PC has not written for 1.5 s.
+- *Saving files*, with progress: after Disconnect, Sync now, an eject on the PC and pulling the
+  cable alike. The phone can be used meanwhile, except for the files of its memory.
+- *Connecting again* after Sync now: the PC sees the files as they are now.
+- *Disconnected* after Disconnect, Cancel or once the PC ejected every disk: until the cable is out
+  and in again. This one can be closed.
+
+It closes by itself when the cable is out and all is saved. A save that lost something is an error
+dialog. Switching off or restarting waits for the save, up to three minutes.
+
 ### Screenshots
 
 Open the task switcher and press * to save the screen you left. The shortcut
@@ -726,6 +744,7 @@ focused) are also shown on their own in the page's *Common elements* section.
   no telephony: no bars); with GSM turned off in the END menu, the
   airplane (`airplane`, fill) in their place — telephony builds;
 - the CPU and free RAM readings enabled under Settings › Display (below);
+- the USB symbol while a PC uses the phone as a drive, until everything is saved (below);
 - play or pause while something is queued;
 - a lock while the keypad is locked;
 - the memory card while one is inserted;

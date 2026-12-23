@@ -6197,9 +6197,19 @@ or on disconnect if the host did not eject it.
   twice, and eject doesn't write it again. Move the rest out of a shared one from its end. A
   temporary file a power cut left is deleted at the next connection.
 - A write the volume refuses costs the files it belongs to, not the session: they stay as they were,
-  the others are saved, and synchronize or eject reports an error. Nothing is saved if such a file has
+  the others are saved, and synchronize reports an error, the phone after an eject. Nothing is saved if such a file has
   data of one the host renamed or deleted. What the host deletes makes room on the volume only when it
   synchronizes or ejects.
+- *2026-12-23, the owner:* the phone shows what the drive does (`apps/usb`,
+  [ui/README.md](ui/README.md#usb-drive)). The PC gets its answer to an eject at once and the phone
+  saves afterwards, with progress; a PC gives up on a command after 30 to 60 s, and 2 MB from RAM
+  takes longer. What such a save loses can no longer be reported to the PC, so the phone shows it. While
+  one disk is saved the others go on, except that a synchronize has to wait.
+- Disconnect on the phone, Cancel during the listing and an eject of every disk end the connection
+  until the cable is out and in again. Sync now detaches, saves and attaches: a FAT host has no other
+  way to learn of changes. Both first wait until the PC has not written for 1.5 s. What the PC still
+  holds in its own cache is not known to the phone: eject there first.
+- A switch-off or restart ends the connection and waits up to three minutes for the save.
 - Build the views after the host configures the device, in a thread below the UI and only once
   the phone has started. Answer the host meanwhile: these disks report "becoming ready". Make each
   view larger than its volume, since clusters round up thousands of small files, and mark the

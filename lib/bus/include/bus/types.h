@@ -119,10 +119,13 @@
 	X(AUDIOD_EVT_ERROR,        0x0442) \
 	X(AUDIOD_EVT_END,          0x0443) \
 	X(STORAGED_REQ_STATUS,     0x0601) /* payloads: struct storaged_card (storaged/storaged.h) */ \
+	X(STORAGED_REQ_USB,        0x0602) /* reply: struct storaged_usb_status */ \
+	X(STORAGED_REQ_USB_ACTION, 0x0603) /* uint8_t, enum storaged_usb_action; reply status 0 or -errno */ \
 	X(STORAGED_EVT_INSERTED,   0x0640) /* a usable card answered */ \
 	X(STORAGED_EVT_MOUNTED,    0x0641) \
 	X(STORAGED_EVT_REMOVED,    0x0642) /* /card is gone */ \
 	X(STORAGED_EVT_FAILED,     0x0643) /* a card is in but can't be used or mounted */ \
+	X(STORAGED_EVT_USB,        0x0644) /* struct storaged_usb_status */ \
 	X(TELEPHONY_EVT_STATUS,    0x0901) /* BUS_TOPIC_TELEPHONY: struct telephony_status (telephony/telephony.h) */ \
 	X(TELEPHONY_REQ_PIN,       0x0902) /* to BUS_EP_TELEPHONY: char pin[9]; reply status 0 or -errno */ \
 	X(TELEPHONY_EVT_PIN,       0x0903) /* BUS_TOPIC_TELEPHONY: struct telephony_pin_result */ \

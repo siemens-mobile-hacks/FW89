@@ -52,6 +52,7 @@
 /* A charger already attached won't generate a new insertion edge after switch-off. */
 #define OFFLINE_REQUEST FW89_VAR "/.offline-charge"
 #define RESTART_MARK    FW89_VAR "/.restart"
+#define USB_SAVE_MS     180000
 #define SHUTDOWN_UI_MS  1000  /* the UI's shutdown screen, when powerd switches off by itself */
 #define DSP_RETRY_MS    5000u /* screen off: the next try to idle a DSP that is awake */
 #define TEST_CFG        FW89_VAR "/powerd-test.cfg"
@@ -1306,6 +1307,13 @@ static void wind_down(const char *reason, bool restart) {
 		bus_call(P.bus, BUS_EP_AUDIOD, AUDIOD_REQ_STOP, &stop, sizeof(stop), &reply, STOP_TIMEOUT);
 	}
 	watchdog_beat(P.wdt);
+#ifndef FW89_RAMBOOT
+	/* What a PC wrote can still be in RAM: up to 2 MB, at 25 KB/s or more. */
+	for (unsigned i = 0; !storaged_usb_finish() && i < USB_SAVE_MS / 100; i++) {
+		usleep(100000);
+		watchdog_beat(P.wdt);
+	}
+#endif
 	say("sync");
 	/* At powerd's priority on purpose: the phone is going off, nothing must hold up the sync. */
 	if (powerd_io_flush(IO_FLUSH_MS) < 0)

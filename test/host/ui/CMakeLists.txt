@@ -55,7 +55,7 @@ set(ui_srcs_extra "${FW89_ROOT}/services/init/src/httpd.c"
 	"${FW89_ROOT}/platform/cpu/cpu_policy.c")
 
 fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table.c" developer browser messages
-	terminal j2me music files settings about simmenu cellmon camera)
+	terminal j2me music files settings about simmenu cellmon camera usb)
 fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_settings.c" settings about)
 fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_browser.c" browser)
 fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_pictures.c" pictures speeddial)
@@ -80,7 +80,8 @@ foreach(board el71 s75)
 	target_compile_options(ui_host_assets_${board} PRIVATE -w)
 
 	set(name ui_host_${board})
-	add_executable(${name} runner.c launcher.c "${FW89_ROOT}/apps/developer/developer.c" ${FW89_UI_SOURCES} ${sdk_srcs}
+	add_executable(${name} runner.c launcher.c "${FW89_ROOT}/apps/developer/developer.c"
+		"${FW89_ROOT}/apps/usb/usb.c" ${FW89_UI_SOURCES} ${sdk_srcs}
 		${ui_srcs_extra} "${CMAKE_CURRENT_BINARY_DIR}/apps_table.c" "${gen}/ui_tokens.h")
 	set_target_properties(${name} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
 	target_include_directories(${name} PRIVATE "${FW89_ROOT}/ui/include" "${FW89_ROOT}/sdk/include"
@@ -200,6 +201,9 @@ foreach(board el71 s75)
 		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
 	add_test(NAME ui.errors.${board} COMMAND ${name} --walk "${FW89_ROOT}/test/ui/errors.walk"
 		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix errors-
+		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
+	add_test(NAME ui.usb.${board} COMMAND ${name} --walk "${FW89_ROOT}/test/ui/usb.walk"
+		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix usb-
 		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
 	add_test(NAME ui.idle.${board} COMMAND ${name} --walk "${FW89_ROOT}/test/ui/idle.walk"
 		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix idle-

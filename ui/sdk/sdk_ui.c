@@ -881,6 +881,10 @@ void ui_sdk_bus_in(const struct bus_msg *m) {
 		media_in(m);
 		return;
 	}
+	if (m->h.type == STORAGED_EVT_USB) {
+		ui_usb_in(m);
+		return;
+	}
 	if (!card_in(m))
 		return;
 	ui_status_changed();

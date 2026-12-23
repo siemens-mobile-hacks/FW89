@@ -10,11 +10,13 @@ import subprocess
 import sys
 import tempfile
 import time
+import tomllib
 from pathlib import Path
 
 import data_image
 import obex_test
 from card_test import Phone, ROOT, FW89IMG, FW89
+from key_log import qemu_keys
 
 sys.path.insert(0, str(ROOT / 'tools/emu'))
 import emu  # noqa: E402
@@ -90,7 +92,7 @@ class Host:
             time.sleep(0.1)
 
 
-def write_file(host, lun, name, eject=True):
+def write_file(host, lun, name, eject=True, filename=None):
     def read(lba, blocks=1):
         return bytearray(host.command(lun, struct.pack('>BBIBHB', 0x28, 0, lba, 0, blocks, 0),
                                       512 * blocks))
@@ -136,7 +138,7 @@ def write_file(host, lun, name, eject=True):
         if slot is not None:
             break
     assert slot is not None
-    filename = b'USBTEST TXT' if eject else b'UNPLUG  TXT'
+    filename = filename or (b'USBTEST TXT' if eject else b'UNPLUG  TXT')
     struct.pack_into('<11sB14xHI', directory, slot, filename, 32, number, len(content))
     write(root + offset, directory)
     if not eject:
@@ -260,6 +262,53 @@ def check_s75_attach(trace):
     assert not pins[switch + 1][1] & 0x400 and pins[switch + 1][0] == dcd, pins
 
 
+def check_app(phone, port, connector, lun):
+    """The phone's USB screen: Sync now connects again, Disconnect lasts until the cable is out."""
+    keys = qemu_keys(phone.a.board, tomllib.loads((ROOT / f'boards/{phone.a.board}.toml').read_text())['keys'])
+    pos = len(phone.serial())
+    subprocess.run([sys.executable, ROOT / 'tools/emu/emu.py', 'serial', phone.name, '--send',
+                    'fw89 test-cfg trace=1\\r'], check=True, stdout=subprocess.DEVNULL)
+    emu.monitor(phone.name, connector + 'usb-cable')
+    host = Host(port)
+    host.ready(lun)
+    phone.wait(pos, 'ui: shown usb/usb')
+    write_file(host, lun, b'data', eject=False, filename=b'SYNCED  TXT')
+    # Back on the idle screen the app goes on, and the switcher has it.
+    emu.key(phone.name, keys['soft_right'])
+    phone.wait(pos, 'ui: shown home')
+    emu.key(phone.name, keys['app_switcher'])
+    pos = len(phone.serial())
+    emu.key(phone.name, keys['center'])
+    phone.wait(pos, 'ui: shown usb/usb')
+    emu.key(phone.name, keys['down'])
+    emu.key(phone.name, keys['center'])
+    pos += phone.wait(pos, 'usb: data saved').end()
+    pos += phone.wait(pos, 'usb: detached').end()
+    host.sock.close()
+    host = Host(port)
+    try:
+        host.ready(lun)
+        assert 'SYNCE'.encode('utf-16-le') in disk_start(host, lun)
+        emu.phone_sleep(phone.name, 1)
+        pos = len(phone.serial())
+        emu.key(phone.name, keys['up'])
+        emu.key(phone.name, keys['center'])
+        phone.wait(pos, 'usb: detached')
+    finally:
+        host.sock.close()
+    emu.phone_sleep(phone.name, 4)
+    assert 'usb: pull-up requested' not in phone.serial()[pos:], 'connected again by itself'
+    assert {k.lower() for k in phone.ls('/data')} >= {'synced.txt', 'usbtest.txt'}
+    pos = len(phone.serial())
+    emu.monitor(phone.name, connector + 'data-cable')
+    emu.phone_sleep(phone.name, 2)
+    emu.monitor(phone.name, connector + 'usb-cable')
+    phone.wait(pos, 'usb: pull-up requested')
+    emu.monitor(phone.name, connector + 'data-cable')
+    phone.wait(pos, 'usb: detached')
+    print('usb: Sync now and Disconnect on the phone passed')
+
+
 def run(a, flash, card):
     phone = Phone(a, flash)
     ports = os.openpty() if a.serial_usb else ()
@@ -312,8 +361,12 @@ def run(a, flash, card):
             return
         port = usb_ip_port(a.name)
         check_disks(phone, port, card)
+        # Every disk ejected ends the connection, and it stays ended with the cable in.
+        ended = phone.wait(0, 'usb: detached').end()
+        emu.phone_sleep(a.name, 3)
+        assert 'usb: pull-up requested' not in phone.serial()[ended:]
         emu.monitor(a.name, connector + 'data-cable')
-        phone.wait(0, 'usb: detached')
+        emu.phone_sleep(a.name, 1)
         for path in (('/card', '/data') if card else ('/data',)):
             files = {k.lower(): v for k, v in phone.ls(path).items()}
             assert files.get('usbtest.txt') == 15, (path, files)
@@ -338,6 +391,7 @@ def run(a, flash, card):
         assert files.get('unplug.txt') == 15 and files.get('usbtest.txt') == 15
         print('usb: reconnect and unplug without eject passed')
         print('usb: the log is saved at every hand-over')
+        check_app(phone, port, connector, lun)
     finally:
         emu.stop(a.name, quiet=True)
         for fd in ports:

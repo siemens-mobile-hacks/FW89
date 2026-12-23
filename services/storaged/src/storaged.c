@@ -120,6 +120,11 @@ static void tell_paging(void) {
 #ifndef FW89_SGOLD_FULL
 static uint32_t usb_generation;
 
+void usb_publish(const struct storaged_usb_status *status) {
+	if (g_bus)
+		bus_publish(g_bus, BUS_TOPIC_STORAGE, STORAGED_EVT_USB, status, sizeof(*status));
+}
+
 bool usb_card_changed(void) {
 	pthread_mutex_lock(&g_lock);
 	bool changed = g_card.generation != usb_generation;
@@ -270,6 +275,14 @@ static void *request_thread(void *arg) {
 			struct storaged_card card;
 			storaged_get(&card);
 			bus_reply(g_bus, &msg, 0, &card, sizeof(card));
+#ifndef FW89_SGOLD_FULL
+		} else if (msg.h.type == STORAGED_REQ_USB) {
+			struct storaged_usb_status usb;
+			storaged_usb_get(&usb);
+			bus_reply(g_bus, &msg, 0, &usb, sizeof(usb));
+		} else if (msg.h.type == STORAGED_REQ_USB_ACTION) {
+			bus_reply(g_bus, &msg, storaged_usb_action(msg.data[0]), NULL, 0);
+#endif
 		} else {
 			bus_reply(g_bus, &msg, -ENOSYS, NULL, 0);
 		}

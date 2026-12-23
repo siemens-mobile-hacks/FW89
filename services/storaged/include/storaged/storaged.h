@@ -9,6 +9,10 @@
  * STORAGED_EVT_INSERTED, _MOUNTED, _REMOVED and _FAILED are published on BUS_TOPIC_STORAGE
  * with the same payload.
  *
+ * STORAGED_EVT_USB on the same topic has the USB drive's struct storaged_usb_status: at every
+ * change of the phase, and a few times a second while its numbers change. STORAGED_REQ_USB answers
+ * with it, for a receiver that lost an event. STORAGED_REQ_USB_ACTION asks for a storaged_usb_action.
+ *
  * Console lines (test/emu/card_test.py):
  *   storaged: no card answered (cd <high|low>)
  *   storaged: card <blocks> blocks <MiB> MiB <sdsc|sdhc|mmc|mmchc> clock <Hz> cid <mid> <oid> <pnm>
@@ -51,6 +55,33 @@ struct storaged_card {
 
 static_assert(sizeof(struct storaged_card) <= BUS_PAYLOAD_MAX, "storaged payload");
 
+enum storaged_usb_phase {
+	STORAGED_USB_OFF,          /* no cable, or no PC at its other end */
+	STORAGED_USB_LISTING,      /* the files are being listed for the PC */
+	STORAGED_USB_CONNECTED,
+	STORAGED_USB_FINISHING,    /* told to disconnect: the PC is still writing */
+	STORAGED_USB_SAVING,       /* what the PC wrote goes into the phone's files */
+	STORAGED_USB_RECONNECTING, /* synced: waiting for the PC to see the disks again */
+	STORAGED_USB_DISCONNECTED, /* until the cable is out and in again */
+};
+
+struct storaged_usb_status {
+	uint8_t phase;     /* enum storaged_usb_phase */
+	uint8_t percent;   /* LISTING, SAVING */
+	bool writes;       /* SAVING: there are files to write */
+	uint16_t failures; /* saves that lost something, since the start */
+	uint32_t files;    /* listed */
+	uint32_t read_kib, written_kib; /* by the PC, since the cable went in */
+	uint32_t unsaved_kib;
+};
+
+static_assert(sizeof(struct storaged_usb_status) <= BUS_PAYLOAD_MAX, "storaged USB payload");
+
+enum storaged_usb_action {
+	STORAGED_USB_DISCONNECT = 1, /* also stops the listing */
+	STORAGED_USB_SYNC,           /* saves and connects again: the PC sees the files as they are now */
+};
+
 /*
  * Opens the endpoint, probes the card and mounts it (before returning, so the boot log is in
  * order), then starts the detect and request threads. The block driver (os/nuttx board code)
@@ -66,5 +97,12 @@ void storaged_usb(bool attached);
 
 /* USB waits for this: its host takes the internal files away from everything still starting. */
 void storaged_usb_start(void);
+
+void storaged_usb_get(struct storaged_usb_status *status);
+/* 0, or -EAGAIN when there is nothing to disconnect. */
+int storaged_usb_action(enum storaged_usb_action action);
+
+/* Before a switch-off: disconnects for good. True once everything is saved; call it until then. */
+bool storaged_usb_finish(void);
 
 #endif
