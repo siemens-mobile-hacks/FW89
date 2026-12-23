@@ -211,9 +211,11 @@ static HAL_ALWAYS_INLINE bool in_apps(uint32_t addr, uint32_t len) {
 	       addr - g_apps_start <= g_apps_size - len;
 }
 
+#if FW89_IMAGE_HAS_S75
 HAL_RAMFUNC bool cfi_apps_opened(uint32_t addr, uint32_t len) {
 	return in_apps(addr, len);
 }
+#endif
 #endif
 
 HAL_RAMFUNC int hal_cfi_apps_open(uint32_t start, uint32_t size) {

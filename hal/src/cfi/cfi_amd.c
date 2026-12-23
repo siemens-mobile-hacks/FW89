@@ -231,7 +231,7 @@ HAL_RAMFUNC int hal_cfi_clear_stock_dyb(const struct hal_cfi_chip *chip, uint32_
 	return cfi_amd_protected(sector) ? HAL_CFI_ERR_LOCKED : 0;
 }
 
-#ifndef FW89_RAMBOOT
+#if !defined(FW89_RAMBOOT) && FW89_IMAGE_HAS_S75
 HAL_RAMFUNC __attribute__((noinline)) bool cfi_amd_apps_sector(
         const struct hal_cfi_chip *chip, uint32_t sector) {
 	uint32_t size = s75_sector(chip, sector);
