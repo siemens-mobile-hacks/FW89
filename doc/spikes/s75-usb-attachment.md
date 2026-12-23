@@ -118,6 +118,21 @@ at timeout. A missing startup banner makes the comparison invalid.
 | Only the comparison S75 enumerates the same RAM payload with the same cable and port, both banners verified | The difference follows the handset under a common program. Check board revision and the D+ path before changing FW89 again. This does not identify a defective part. |
 | Neither enumerates, or only the affected phone was tried and stayed silent | Inconclusive. The example also depends on BSP startup and the power state inherited from the loader. |
 
+### SERIAL_EN low from the start
+
+The owner asked on 2026-12-22 for the same example with SERIAL_EN low.
+The BSP already drives it low, but only after it requests the pull-up. The
+completed physical run reported pin=500 for this reason.
+[start.c](../../test/hal/s75-usb-cdc-low/start.c) writes 0500 before calling the
+unmodified example. In 631b8405c5 that is 94 ms before 07=0B, and the
+greetings arrive over USB. Not tried on a phone. The switch isolates the UART
+at once, so expect no startup banner there. DCD stays an input.
+
+```sh
+cmake -S test/hal/s75-usb-cdc-low -B build/s75-cdc-low -G Ninja
+cmake --build build/s75-cdc-low
+```
+
 ## When the startup banner is missing
 
 On 2026-12-22 the owner's S75 reached the loader's `cut here` marker
