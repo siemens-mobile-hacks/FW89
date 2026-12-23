@@ -162,3 +162,7 @@ void hal_exti_disable(unsigned int line) {
 	if (line < EXTI_LINES)
 		*exti_src(line) = MOD_SRC_CLRR;
 }
+
+bool hal_exti_pending(unsigned int line) {
+	return line < EXTI_LINES && (*exti_src(line) & MOD_SRC_SRR);
+}

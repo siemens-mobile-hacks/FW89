@@ -51,6 +51,13 @@ Interrupts, unchanged by this work: the 10 ms tick (100/s), the TPU's two frame 
 on the EL71 and 0.13/s on the S75 with the screen lit and 0 with it off: inferred to be the
 minute's redraw sent in DMA blocks (not traced block by block).
 
+## Bluetooth on
+
+Until 2026-12-23 the Bluetooth worker polled every 50 ms, and a phone with Bluetooth on never entered
+deep sleep ([field report](field-reports/2026-12-23-s75-battery.md)). Now it sleeps as with
+Bluetooth off ([hw/bluetooth.md](hw/bluetooth.md#controller-sleep)). Emulated S75, GSM off, screen
+dark, 15 s: 95 % off and 95 % on; before the change 0 % on.
+
 ## What stays periodic
 
 - **The PMIC watchdog's check, every 2.2 s** (`WATCHDOG_CHECK_MS`): the stock serves the PMIC

@@ -9,6 +9,7 @@
 #include <hal/os.h>
 #include <platform/cpu.h>
 #ifdef CPU_SCCU_SLEEP
+#include <hal/bluetooth.h>
 #include <hal/sccu.h>
 #include <hal/stm.h>
 #include <hal/tpu.h>
@@ -237,9 +238,14 @@ static bool sleep_idle(void) {
 	if (n > HAL_SCCU_MAX_FRAMES + 1u)
 		n = HAL_SCCU_MAX_FRAMES + 1u;
 
+	if (!hal_bt_sleep_enter()) {
+		g_sleep.stats.short_bt++;
+		return false;
+	}
 	struct hal_sccu_sleep r;
 	hal_os_sleep_enter();
 	hal_sccu_sleep(n - 1u, &r);
+	hal_bt_sleep_exit();
 	if (r.end == HAL_SCCU_NOT_ALIGNED) {
 		g_sleep.stats.missed++;
 	} else if (r.end == HAL_SCCU_DMA) {

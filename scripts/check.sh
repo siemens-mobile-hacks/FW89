@@ -549,6 +549,10 @@ emu_tests() {
 	if [[ -n "${BTVIRT:-}" || " $TESTS " == *" bluetooth-speed "* ]]; then
 		emu_test bluetooth-speed "el71 e71 s75 s68" "^(bluetooth:|PASS|FAIL)" test/emu/bluetooth_speed_test.py --no-build
 	fi
+	# doc/hw/bluetooth.md, "Controller sleep": the SCCU sleep with Bluetooth on, a page that wakes the phone
+	if [[ -n "${BTVIRT:-}" || " $TESTS " == *" bluetooth-sleep "* ]]; then
+		emu_test bluetooth-sleep 'el71 s75 s68' '^(off|on|page|again|FAIL|PASS)' test/emu/bt_sleep_test.py --no-build
+	fi
 	if [[ -n "${BTVIRT:-}" || " $TESTS " == *" bluetooth "* ]]; then
 		emu_test bluetooth el71 '^(bluetooth:|PASS|FAIL)' test/emu/bluetooth_test.py --no-build
 	fi

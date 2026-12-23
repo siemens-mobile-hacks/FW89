@@ -39,6 +39,8 @@
 #define STACK_SIZE       16384 /* the switch-off's sync reaches sieffs, 7.7 KB seen on a phone */
 #define SAMPLER_STACK    4096
 #define IO_FLUSH_MS      6000u  /* the writer's queue before the switch-off's sync: a reclaim is 2 s */
+#define USE_MS           3600000u /* the power summary, while nothing changes */
+#define USE_MIN_MS       600000u  /* no summary of a shorter stretch */
 #define SAMPLE_MS        5000u  /* battery readings: the stock gauge's tick (battery.md fact 40) */
 #define PUBLISH_MS       60000u /* the battery state at least this often */
 #define LOOP_MS          500u   /* while a charger is in: the charging checks */
@@ -93,6 +95,13 @@ static struct {
 	uint32_t next_log;
 	struct cpu_snapshot log_cpu;
 	bool log_cpu_valid;
+#ifdef CPU_SCCU_SLEEP
+	uint32_t use_since; /* the power summary's (power_use()) */
+	struct cpu_snapshot use_cpu;
+	struct cpu_sleep_stats use_sleep;
+	bool use_dark, use_supplied;
+	uint8_t use_percent;
+#endif
 } P = {.lock = PTHREAD_MUTEX_INITIALIZER, .mode_cv = PTHREAD_COND_INITIALIZER, .wdt = -1};
 
 static pthread_mutex_t shutdown_lock = PTHREAD_MUTEX_INITIALIZER;
@@ -203,6 +212,9 @@ static int read_mv(int *raw) {
 }
 
 static void apply(uint32_t act, uint32_t now);
+#ifdef CPU_SCCU_SLEEP
+static void power_use(uint32_t now);
+#endif
 
 static void publish_battery(bool changed) {
 	static struct powerd_battery logged;
@@ -289,6 +301,9 @@ static void sample(uint32_t now) {
 	if (changed || (raw >= 0 && now - P.last_publish >= PUBLISH_MS))
 		publish_battery(changed);
 	apply(act, now);
+#ifdef CPU_SCCU_SLEEP
+	power_use(now);
+#endif
 }
 
 #ifdef FW89_DEBUG
@@ -628,6 +643,55 @@ static void charge_log_tick(uint32_t now) {
 	        charge_state_name(P.chg.state), charge_reason_name(P.chg.reason), P.chg.last_dk,
 	        P.bat.fake ? " fake" : "");
 }
+
+#ifdef CPU_SCCU_SLEEP
+/* What a long stretch with one screen state cost, two lines: every USE_MS, and at the screen's change
+   once USE_MIN_MS went by (doc/powerd.md, "Power summary"). It wakes nothing: sample() asks. */
+static void power_use(uint32_t now) {
+	bool dark = P.pol.screen == POWERD_SCREEN_OFF, supplied = P.charger != POWER_CHARGER_NONE;
+	uint32_t ms = now - P.use_since;
+
+	if (dark == P.use_dark && supplied == P.use_supplied && ms < USE_MS)
+		return;
+	struct cpu_snapshot cpu;
+	struct cpu_sleep_stats z;
+	const struct cpu_sleep_stats *a = &P.use_sleep;
+	struct cpu_load load;
+	cpu_stats_snapshot(&cpu);
+	cpu_sleep_stats(&z);
+	if (P.use_since && ms >= USE_MIN_MS && z.slept_us >= a->slept_us && cpu_load(&P.use_cpu, &cpu, &load)) {
+		char who[80] = "";
+		size_t at = 0;
+		for (unsigned int i = 0; i < sizeof(z.os_limit) / sizeof(z.os_limit[0]); i++) {
+			uint32_t n = z.os_limit[i].n;
+			for (unsigned int j = 0; j < sizeof(z.os_limit) / sizeof(z.os_limit[0]); j++)
+				if (strcmp(z.os_limit[i].who, a->os_limit[j].who) == 0 && n >= a->os_limit[j].n)
+					n -= a->os_limit[j].n;
+			/* At least once in ten seconds, or it cost nothing worth a word. */
+			if (n <= ms / 10000u)
+				continue;
+			int len = snprintf(who + at, sizeof(who) - at, " %s=%lu", z.os_limit[i].who, (unsigned long)n);
+			if (len < 0 || (size_t)len >= sizeof(who) - at)
+				who[at] = '\0';
+			else
+				at += (size_t)len;
+		}
+		say("use %lu s screen=%s charger=%s percent=%u>%u sleep=%u%% cpu=%u%% sleeps=%lu radio=%d veto=%x",
+		        (unsigned long)(ms / 1000u), P.use_dark ? "off" : "on", P.use_supplied ? "in" : "none",
+		        P.use_percent, P.bat.percent, (unsigned)((z.slept_us - a->slept_us) / 10u / ms),
+		        load.pct, (unsigned long)(z.sleeps + z.early - a->sleeps - a->early), z.client, z.vetoes);
+		say("use refused os=%lu wdt=%lu bt=%lu by%s", (unsigned long)(z.short_os - a->short_os),
+		        (unsigned long)(z.short_wdt - a->short_wdt), (unsigned long)(z.short_bt - a->short_bt),
+		        at ? who : " -");
+	}
+	P.use_since = now ? now : 1;
+	P.use_cpu = cpu;
+	P.use_sleep = z;
+	P.use_dark = dark;
+	P.use_supplied = supplied;
+	P.use_percent = P.bat.percent;
+}
+#endif
 
 /* --- Screen, DSP, alerts -------------------------------------------------------------------- */
 

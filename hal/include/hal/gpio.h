@@ -57,6 +57,8 @@ int hal_gpio_exti_line(unsigned int pin, unsigned int *alt);
  */
 int hal_exti_attach(unsigned int line, enum hal_exti_edge edge, int prio,
         hal_exti_handler_t handler, void *arg);
+/* Whether an enabled line's request waits for its interrupt. */
+bool hal_exti_pending(unsigned int line);
 /* Masks the line, sets its edge to off and detaches the handler. */
 void hal_exti_detach(unsigned int line);
 /* Enable clears a request that arrived while the line was disabled. */

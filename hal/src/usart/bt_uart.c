@@ -4,6 +4,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <string.h>
 
 #include <board.h>
 #include <hal/bluetooth.h>
@@ -56,6 +57,24 @@ static bool tx_irq_ok;
 static volatile unsigned wanted;
 static int fault;
 static uint32_t received, sent, fault_con, refills;
+static bool kicked;
+
+/* TI's HCILL (doc/hw/bluetooth.md, "Controller sleep"): single bytes between H4 packets. The
+ * controller only sends them once the service has turned its sleep on. */
+enum { SLEEP_IND = 0x30, SLEEP_ACK, WAKE_IND, WAKE_ACK };
+enum { WAKE_LINE = 3, WAKE_TRIES = 3, WAKE_MS = 100, SETTLE_US = 300, FALSE_WAKE_US = 100000 };
+static enum { AWAKE, ASLEEP, WAKING } peer;
+static hal_sem_t peer_awake;
+static struct {
+	uint8_t type, header, length;
+	uint16_t left;
+	bool lost;
+} h4;
+static uint8_t reply_due;
+static volatile bool writing;
+static bool pin_armed, pin_woke;
+static uint32_t peer_since, pin_received, baud_now;
+static uint32_t peer_sleeps, peer_wakes, host_wakes;
 
 static void outport(char out[16]) {
 	uint8_t v;
@@ -72,6 +91,8 @@ void hal_bt_dump(const char *why) {
 	hal_log(HAL_LOG_ERR, "bt: dump %s active=%d fault=%d fault_con=%08lx rx=%lu tx=%lu ring=%u outport=%s",
 	        why, active, fault, (unsigned long)fault_con, (unsigned long)received,
 	        (unsigned long)sent, head - tail, pmic);
+	hal_log(HAL_LOG_ERR, "bt: controller state=%d sleeps=%lu wakes=%lu host_wakes=%lu due=%02x", peer,
+	        (unsigned long)peer_sleeps, (unsigned long)peer_wakes, (unsigned long)host_wakes, reply_due);
 	hal_log(HAL_LOG_ERR, "bt: usart1 clc=%08lx id=%08lx con=%08lx bg=%08lx fdv=%08lx fstat=%08lx",
 	        (unsigned long)USART_CLC(USART1), (unsigned long)USART_ID(USART1),
 	        (unsigned long)USART_CON(USART1), (unsigned long)USART_BG(USART1),
@@ -89,6 +110,72 @@ void hal_bt_dump(const char *why) {
 	        FW89_GPIO_BT_CTS, (unsigned long)GPIO_PIN(FW89_GPIO_BT_CTS));
 }
 
+static unsigned tx_level(void) {
+	return (USART_FSTAT(USART1) & USART_FSTAT_TXFFL) >> USART_FSTAT_TXFFL_SHIFT;
+}
+
+/* IRQs masked, as all of the handshake below. Never inside a packet of ours: the end of the write
+ * calls this again. */
+static void send_reply(void) {
+	if (!reply_due || writing)
+		return;
+	if (tx_level() >= FIFO_SIZE) {
+		USART_IMSC(USART1) |= USART_IMSC_TX;
+		return;
+	}
+	USART_TXB(USART1) = reply_due;
+	peer_since = hal_stm_us();
+	if (reply_due == SLEEP_ACK) {
+		peer = ASLEEP;
+		peer_sleeps++;
+	} else {
+		bool waited = peer == WAKING;
+		peer = AWAKE;
+		if (waited)
+			hal_sem_post(&peer_awake);
+	}
+	reply_due = 0;
+}
+
+/* Follows the H4 packets in the stream. True for a handshake byte, which the reader never sees. After a
+ * byte that starts no packet everything passes, and the service opens the port again. */
+static bool handshake(uint8_t b) {
+	if (h4.lost)
+		return false;
+	if (h4.header) {
+		h4.header--;
+		if (h4.type == 2 && h4.header == 1)
+			h4.length = b;
+		else if (!h4.header)
+			h4.left = h4.type == 2 ? h4.length | b << 8 : b;
+		return false;
+	}
+	if (h4.left) {
+		h4.left--;
+		return false;
+	}
+	if (b == SLEEP_IND || b == WAKE_IND) {
+		if (b == WAKE_IND)
+			peer_wakes++;
+		reply_due = b + 1;
+		send_reply();
+		return true;
+	}
+	if (b == SLEEP_ACK || b == WAKE_ACK) {
+		if (b == WAKE_ACK && peer == WAKING) {
+			peer = AWAKE;
+			hal_sem_post(&peer_awake);
+		}
+		return true;
+	}
+	h4.type = b;
+	h4.header = b == 2 ? 4 : b == 3 ? 3 : b == 4 ? 2 : 0;
+	h4.lost = !h4.header;
+	if (!h4.lost)
+		peer = AWAKE;
+	return false;
+}
+
 /* In the IRQ or with IRQs masked. Leave the FIFO occupied when the ring
  * fills. Deassert RTS at three bytes, leaving five slots in flight. */
 static void drain(void) {
@@ -103,13 +190,15 @@ static void drain(void) {
 			USART_IMSC(USART1) &= ~USART_IMSC_RX;
 			return;
 		}
-		rx[head++ % RX_SIZE] = (uint8_t)USART_RXB(USART1);
+		uint8_t b = (uint8_t)USART_RXB(USART1);
 		received++;
+		if (!handshake(b))
+			rx[head++ % RX_SIZE] = b;
 	}
 }
 
 static void refill(void) {
-	unsigned used = (USART_FSTAT(USART1) & USART_FSTAT_TXFFL) >> USART_FSTAT_TXFFL_SHIFT;
+	unsigned used = tx_level();
 	while (used++ < FIFO_SIZE && tx_left) {
 		USART_TXB(USART1) = *tx_data++;
 		tx_left--;
@@ -128,6 +217,9 @@ static void transmit_irq(int irq, void *arg) {
 			USART_IMSC(USART1) &= ~USART_IMSC_TX;
 			hal_sem_post(&tx_done);
 		}
+	} else if (reply_due && !writing) {
+		USART_IMSC(USART1) &= ~USART_IMSC_TX;
+		send_reply();
 	}
 }
 
@@ -148,16 +240,80 @@ void hal_bt_wait(size_t count, unsigned timeout_ms) {
 	hal_irqstate_t flags = hal_irq_save();
 	if (count > RX_SIZE)
 		count = RX_SIZE;
-	bool wait = !fault && head - tail < count;
+	bool wait = !fault && !kicked && head - tail < count;
 	if (wait)
 		wanted = count;
+	kicked = false;
 	hal_irq_restore(flags);
 	if (wait) {
 		hal_sem_timedwait(&wake, timeout_ms);
 		flags = hal_irq_save();
 		wanted = 0;
+		kicked = false;
 		hal_irq_restore(flags);
 	}
+}
+
+void hal_bt_kick(void) {
+	hal_irqstate_t flags = hal_irq_save();
+	if (active) {
+		kicked = true;
+		if (wanted) {
+			wanted = 0;
+			hal_sem_post(&wake);
+		}
+	}
+	hal_irq_restore(flags);
+}
+
+static void rx_pin(uint32_t input) {
+	GPIO_PIN(FW89_GPIO_BT_RX) = input | GPIO_PS_ALT | GPIO_DIR_IN;
+}
+
+/* The only byte a sleeping controller starts with is WAKE_IND. Its first edge raised this and the
+ * stopped USART missed the byte. */
+static void wake_irq(unsigned int line, void *arg) {
+	(void)arg;
+	hal_exti_disable(line);
+	if (!pin_armed)
+		return;
+	pin_armed = false;
+	hal_udelay(12u * 1000000u / baud_now + 1u);
+	rx_pin(GPIO_IS_ALT0);
+	pin_woke = true;
+	pin_received = received;
+	peer_wakes++;
+	reply_due = WAKE_ACK;
+	send_reply();
+}
+
+bool hal_bt_sleep_enter(void) {
+	if (!active)
+		return true;
+	uint32_t now = hal_stm_us();
+	/* An edge without a packet after it was no wake-up: the controller still sleeps. */
+	if (peer == AWAKE && pin_woke && received == pin_received && now - peer_since >= FALSE_WAKE_US)
+		peer = ASLEEP;
+	if (received != pin_received)
+		pin_woke = false;
+	if (peer != ASLEEP || reply_due || writing || tx_level() || now - peer_since < SETTLE_US ||
+	        (USART_FSTAT(USART1) & USART_FSTAT_RXFFL))
+		return false;
+	rx_pin(GPIO_IS_ALT3);
+	hal_exti_enable(WAKE_LINE);
+	pin_armed = true;
+	return true;
+}
+
+void hal_bt_sleep_exit(void) {
+	/* Pending: the interrupt gives the pin back once the byte has passed. */
+	if (!pin_armed || hal_exti_pending(WAKE_LINE))
+		return;
+	rx_pin(GPIO_IS_ALT0);
+	if (hal_exti_pending(WAKE_LINE))
+		return;
+	hal_exti_disable(WAKE_LINE);
+	pin_armed = false;
 }
 
 static void divider(uint32_t rate, uint32_t baud) {
@@ -181,6 +337,7 @@ int hal_bt_set_baud(uint32_t baud) {
 	if (!rc) {
 		USART_CON(USART1) = con & ~USART_CON_CON_R;
 		divider(rate, baud);
+		baud_now = baud;
 		USART_CON(USART1) = con;
 	}
 	hal_irq_restore(flags);
@@ -201,7 +358,7 @@ static void setup(uint32_t rate) {
 	                       (2u << USART_TXFCON_TXFITL_SHIFT);
 	USART_FCCON(USART1) = USART_FCCON_CTSEN | USART_FCCON_RTSEN |
 	                      (3u << USART_FCCON_RTS_TRIGGER_SHIFT);
-	GPIO_PIN(FW89_GPIO_BT_RX) = GPIO_IS_ALT0 | GPIO_PS_ALT | GPIO_DIR_IN;
+	rx_pin(GPIO_IS_ALT0);
 	GPIO_PIN(FW89_GPIO_BT_CTS) = GPIO_IS_ALT0 | GPIO_PS_ALT | GPIO_DIR_IN;
 	GPIO_PIN(FW89_GPIO_BT_RTS) = GPIO_OS_ALT0 | GPIO_PS_ALT | GPIO_DIR_IN;
 	/* The ordinary TXD pin is LIGHT_PWM3. BT_TX is IRDA_TX ALT2. */
@@ -215,8 +372,14 @@ static void setup(uint32_t rate) {
 void hal_bt_close(void) {
 	if (!active)
 		return;
-	hal_log(HAL_LOG_INFO, "bt: close rx=%lu tx=%lu tx_refills=%lu", (unsigned long)received,
-	        (unsigned long)sent, (unsigned long)refills);
+	hal_log(HAL_LOG_INFO, "bt: close rx=%lu tx=%lu tx_refills=%lu sleeps=%lu wakes=%lu host_wakes=%lu",
+	        (unsigned long)received, (unsigned long)sent, (unsigned long)refills,
+	        (unsigned long)peer_sleeps, (unsigned long)peer_wakes, (unsigned long)host_wakes);
+	hal_irqstate_t flags = hal_irq_save();
+	active = false;
+	pin_armed = false;
+	hal_irq_restore(flags);
+	hal_exti_detach(WAKE_LINE);
 	hal_irq_disable(VIC_USART1_RX_IRQ);
 	hal_irq_disable(VIC_USART1_TX_IRQ);
 	USART_IMSC(USART1) = 0;
@@ -229,7 +392,7 @@ void hal_bt_close(void) {
 		GPIO_PIN(pins[i]) = saved[i];
 	hal_sem_destroy(&wake);
 	hal_sem_destroy(&tx_done);
-	active = false;
+	hal_sem_destroy(&peer_awake);
 }
 
 int hal_bt_open(void) {
@@ -257,6 +420,11 @@ int hal_bt_open(void) {
 	hal_irq_disable(VIC_USART1_RX_IRQ);
 	hal_irq_disable(VIC_USART1_TX_IRQ);
 	tx_irq_ok = hal_irq_attach(VIC_USART1_TX_IRQ, transmit_irq, NULL) == 0;
+	ret = hal_exti_attach(WAKE_LINE, HAL_EXTI_FALLING, HAL_IRQ_PRIO_DEFAULT, wake_irq, NULL);
+	if (ret < 0) {
+		hal_log(HAL_LOG_ERR, "bt: wake line attach %d", ret);
+		return ret;
+	}
 	/* The BRF6150's slow clock. Stock enables it just before the reset pulse
 	 * and never turns it off (doc/hw/bluetooth.md). */
 	if (!clk32_held) {
@@ -278,6 +446,13 @@ int hal_bt_open(void) {
 	head = tail = 0;
 	fault = 0;
 	fault_con = received = sent = refills = 0;
+	peer = AWAKE;
+	memset(&h4, 0, sizeof(h4));
+	reply_due = 0;
+	writing = pin_armed = pin_woke = kicked = false;
+	peer_sleeps = peer_wakes = host_wakes = pin_received = 0;
+	baud_now = BT_BAUD;
+	hal_sem_init(&peer_awake, 0);
 	hal_sem_init(&wake, 0);
 	hal_sem_init(&tx_done, 0);
 	tx_left = 0;
@@ -316,11 +491,49 @@ int hal_bt_open(void) {
 	return 0;
 }
 
+/* Claims the line for a packet, the controller awake. */
+static int begin_write(void) {
+	hal_sem_timedwait(&peer_awake, 0); /* an answer that came after its timeout */
+	for (unsigned i = 0; ; i++) {
+		hal_irqstate_t flags = hal_irq_save();
+		bool ready = peer == AWAKE;
+		if (ready) {
+			writing = true;
+		} else if (i < WAKE_TRIES) {
+			peer = WAKING;
+			host_wakes++;
+			USART_TXB(USART1) = WAKE_IND;
+		}
+		hal_irq_restore(flags);
+		if (ready)
+			return 0;
+		if (i == WAKE_TRIES) {
+			hal_bt_dump("wake");
+			return -ETIMEDOUT;
+		}
+		hal_sem_timedwait(&peer_awake, WAKE_MS);
+	}
+}
+
+static int write_packet(const uint8_t *data, size_t size, bool use_irq);
+
 int hal_bt_write(const uint8_t *data, size_t size, bool use_irq) {
 	if (!active)
 		return -ENODEV;
 	if (!data && size)
 		return -EINVAL;
+	int rc = begin_write();
+	if (rc)
+		return rc;
+	rc = write_packet(data, size, use_irq);
+	hal_irqstate_t flags = hal_irq_save();
+	writing = false;
+	send_reply();
+	hal_irq_restore(flags);
+	return rc;
+}
+
+static int write_packet(const uint8_t *data, size_t size, bool use_irq) {
 	size_t i = 0;
 	if (use_irq && size > FIFO_SIZE && tx_irq_ok) {
 		hal_irqstate_t flags = hal_irq_save();
@@ -350,7 +563,7 @@ int hal_bt_write(const uint8_t *data, size_t size, bool use_irq) {
 	}
 	for (; i < size; i++) {
 		uint32_t start = hal_stm_us();
-		while (((USART_FSTAT(USART1) & USART_FSTAT_TXFFL) >> USART_FSTAT_TXFFL_SHIFT) >= FIFO_SIZE) {
+		while (tx_level() >= FIFO_SIZE) {
 			if (hal_stm_us() - start >= STALL_US) {
 				hal_log(HAL_LOG_ERR, "bt: tx stalled at byte %u of %u", (unsigned)i, (unsigned)size);
 				hal_bt_dump("tx");
@@ -388,6 +601,16 @@ int hal_bt_read(uint8_t *data, size_t size) {
 void hal_bt_wait(size_t count, unsigned timeout_ms) {
 	(void)count;
 	(void)timeout_ms;
+}
+
+void hal_bt_kick(void) {
+}
+
+bool hal_bt_sleep_enter(void) {
+	return true;
+}
+
+void hal_bt_sleep_exit(void) {
 }
 
 int hal_bt_set_baud(uint32_t baud) {

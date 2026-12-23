@@ -25,7 +25,7 @@
 enum {
 	INQUIRY = 0x0401, CANCEL_INQUIRY = 0x0402, REMOTE_NAME = 0x0419, CANCEL_NAME = 0x041a,
 	RESET = 0x0c03, WRITE_NAME = 0x0c13, WRITE_SCAN = 0x0c1a, INQUIRY_ACTIVITY = 0x0c1e, WRITE_CLASS = 0x0c24,
-	UPDATE_BAUD = 0xff36, READ_NAME = 0x0c14,
+	UPDATE_BAUD = 0xff36, SLEEP_MODE = 0xff0c, READ_NAME = 0x0c14,
 	READ_VERSION = 0x1001, READ_ADDRESS = 0x1009,
 	INQUIRY_DONE = 1, RESULT = 2, CONNECTION_REQUEST = 4, NAME_DONE = 7, COMPLETE = 14, STATUS = 15,
 	RESULT_RSSI = 0x22, EXTENDED_RESULT = 0x2f,
@@ -69,6 +69,7 @@ static struct {
 	unsigned head, tail;
 } pad;
 enum { DEFAULT_BAUD = 1625000, SAFE_BAUD = 921600, RESET_BAUD = 115200 };
+enum { IDLE_WAIT_MS = 60000 };
 enum { COMMAND_MS = 2500, VERSION_MS = 500, BAUD_SETTLE_MS = 20 };
 static unsigned benchmark_baud, active_baud, trial_baud;
 static uint32_t listen_until;
@@ -418,6 +419,15 @@ static uint32_t now(void) {
 	struct timespec t;
 	clock_gettime(CLOCK_MONOTONIC, &t);
 	return (uint32_t)t.tv_sec * 1000u + (uint32_t)t.tv_nsec / 1000000u;
+}
+
+/* Lock held, after a change the idle worker has to see: it waits for events, not for a poll. */
+static bool asked;
+
+static void unlock_and_wake(void) {
+	asked = true;
+	pthread_mutex_unlock(&lock);
+	platform_bt_kick();
 }
 
 static void pause_ms(unsigned ms) {
@@ -926,7 +936,7 @@ int bluetooth_local(char name[64], const char *set, int visible) {
 		identity_name(name, 64);
 	if (!rc)
 		rc = !identity.hidden;
-	pthread_mutex_unlock(&lock);
+	unlock_and_wake();
 	return rc;
 }
 
@@ -988,6 +998,18 @@ static int setup(unsigned baud, bool probe) {
 		step = "write-scan";
 		rc = command(WRITE_SCAN, &inquiry_scan, 1, &p);
 	}
+	const char *sleep = "-";
+	if (!rc) {
+		/* The stock's own setting: sleep and deep sleep on. Without it the phone can't sleep
+		 * either (doc/hw/bluetooth.md, "Controller sleep"), but Bluetooth works. */
+		const uint8_t on[] = {1, 1};
+		int err = command(SLEEP_MODE, on, sizeof(on), &p);
+		sleep = !err ? "on" : err == -EIO ? "refused" : "failed";
+		if (err != -EIO && err != -ETIMEDOUT) {
+			step = "sleep-mode";
+			rc = err;
+		}
+	}
 	printf("bluetooth: setup %d\n", rc);
 	if (rc)
 		printf("bluetooth: start failed board=%s step=%s error=%d\n", platform_board_name(), step, rc);
@@ -995,7 +1017,8 @@ static int setup(unsigned baud, bool probe) {
 		pthread_mutex_lock(&lock);
 		active_baud = baud;
 		pthread_mutex_unlock(&lock);
-		printf("bluetooth: controller ready board=%s bdaddr=%s %s baud=%u\n", platform_board_name(), addr, ver, baud);
+		printf("bluetooth: controller ready board=%s bdaddr=%s %s baud=%u sleep=%s\n",
+		       platform_board_name(), addr, ver, baud, sleep);
 	}
 	return rc;
 }
@@ -1244,6 +1267,23 @@ static void reconnect(void) {
 	pthread_mutex_unlock(&lock);
 }
 
+/* How long the idle worker may wait for the controller: until the listener ends or the next
+ * outgoing attempt. Anything else comes with unlock_and_wake(). */
+static unsigned idle_wait(void) {
+	pthread_mutex_lock(&lock);
+	uint32_t t = now();
+	/* A command's wait may have taken the wake-up of a request that came meanwhile. */
+	int32_t wait = asked ? 0 : IDLE_WAIT_MS;
+	if (snapshot.link == BT_LISTENING && (int32_t)(listen_until - t) < wait)
+		wait = (int32_t)(listen_until - t);
+	if (idle() && !benchmark_baud)
+		for (unsigned i = 0; i < MAX_BONDS; i++)
+			if (outgoing(i) && (int32_t)(retry_at[i] - t) < wait)
+				wait = (int32_t)(retry_at[i] - t);
+	pthread_mutex_unlock(&lock);
+	return wait > 1 ? (unsigned)wait : 1;
+}
+
 /* A failed rate switch can leave the two UARTs out of sync. Reset
  * both ends before falling back. Trials never change the boot rate. */
 static int open_transport(unsigned baud, bool verify) {
@@ -1311,6 +1351,9 @@ static void *worker(void *arg) {
 		}
 		pthread_mutex_unlock(&lock);
 		while (state() == BT_READY) {
+			pthread_mutex_lock(&lock);
+			asked = false;
+			pthread_mutex_unlock(&lock);
 			expire_listener();
 			reconnect();
 			if (pending()) {
@@ -1436,7 +1479,7 @@ static void *worker(void *arg) {
 				       p.data[2], p.data[1], p.data[3]);
 			if (rc == -EAGAIN) {
 				rc = 0;
-				platform_bt_wait(1, 50);
+				platform_bt_wait(1, idle_wait());
 			} else if (rc) {
 				break;
 			}
@@ -1552,7 +1595,7 @@ static int enable(bool on, bool shutdown, unsigned probe, bool user) {
 		if (safefile_replace(RADIO_FILE, &value, sizeof(value)))
 			puts("bluetooth: cannot save radio state");
 	}
-	pthread_mutex_unlock(&lock);
+	unlock_and_wake();
 	return -err;
 }
 
@@ -1626,7 +1669,7 @@ int bluetooth_speed(unsigned baud) {
 		snapshot.link_error = 0;
 		snapshot.peer[0] = 0;
 	}
-	pthread_mutex_unlock(&lock);
+	unlock_and_wake();
 	return rc;
 }
 
@@ -1654,7 +1697,7 @@ static int begin_search(bool repeat) {
 		stop_search = false;
 		snapshot.state = BT_SCANNING;
 	}
-	pthread_mutex_unlock(&lock);
+	unlock_and_wake();
 	return err;
 }
 
@@ -1776,7 +1819,7 @@ static int connect_peer(const char *addr, const char *pin, unsigned mode, const 
 			snapshot.link = BT_DISCONNECTING;
 		}
 	}
-	pthread_mutex_unlock(&lock);
+	unlock_and_wake();
 	return rc;
 }
 
@@ -1808,7 +1851,7 @@ int bluetooth_bond(const char *addr, bool remove) {
 				snapshot.link = BT_DISCONNECTING;
 		}
 	}
-	pthread_mutex_unlock(&lock);
+	unlock_and_wake();
 	return result;
 }
 
@@ -1857,7 +1900,7 @@ int bluetooth_preferences(const char *addr, int automatic_mode, unsigned *last, 
 		if (!rc)
 			rc = !(p.flags & AUTO_DISABLED);
 	}
-	pthread_mutex_unlock(&lock);
+	unlock_and_wake();
 	return rc;
 }
 
@@ -1983,7 +2026,7 @@ int bluetooth_disconnect(void) {
 	} else if (snapshot.link != BT_DISCONNECTED) {
 		snapshot.link = BT_DISCONNECTING;
 	}
-	pthread_mutex_unlock(&lock);
+	unlock_and_wake();
 	return 0;
 }
 

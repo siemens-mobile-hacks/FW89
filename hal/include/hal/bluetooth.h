@@ -17,5 +17,12 @@ int hal_bt_write(const uint8_t *data, size_t size, bool use_irq);
 int hal_bt_read(uint8_t *data, size_t size);
 /* Wait for count bytes, an RX error or the timeout. */
 void hal_bt_wait(size_t count, unsigned timeout_ms);
+/* Ends a wait, or the next one, at once. Any thread. */
+void hal_bt_kick(void);
+/* Around the SCCU sleep, from the idle thread with IRQ masked. False: the controller is awake or
+ * a byte is on its way, no sleep. The USART stops in the sleep, so BT_RX is an external interrupt
+ * until exit, and the controller's first byte wakes the phone. */
+bool hal_bt_sleep_enter(void);
+void hal_bt_sleep_exit(void);
 /* Log the transport counters, USART1, pin and PMIC OUTPORT registers. */
 void hal_bt_dump(const char *why);

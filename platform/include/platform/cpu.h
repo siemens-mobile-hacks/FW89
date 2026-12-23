@@ -151,6 +151,7 @@ struct cpu_sleep_stats {
 	uint32_t longest;     /* frames, one sleep */
 	uint32_t short_os;    /* refused: the OS's next timer too close */
 	uint32_t short_wdt;   /* refused: the PMIC watchdog's toggle too close */
+	uint32_t short_bt;    /* refused: the Bluetooth controller awake (hal/bluetooth.h) */
 	uint32_t limited_os;  /* shortened by the OS's next timer */
 	/* The OS timers' owners (hal/os.h) that refused or shortened sleeps most, with their counts:
 	   what keeps the phone awake. */

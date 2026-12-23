@@ -44,7 +44,8 @@ static uint8_t controller_name[248];
 static atomic_int switches, pad_class, cancelled;
 static bool scanned;
 static _Atomic unsigned scan_enable;
-static atomic_int elapsed;
+static atomic_int elapsed, sleep_modes;
+static atomic_bool refuse_sleep;
 /* 1: an ACL frame without a link, 2: bytes that start no frame, 3: the frame before the next
    command's reply. */
 static atomic_int stray;
@@ -118,9 +119,36 @@ const char *platform_board_name(void) {
 	return model;
 }
 
+static pthread_mutex_t kick_lock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t kick_cond = PTHREAD_COND_INITIALIZER;
+static bool kicked;
+static atomic_uint longest_wait;
+
+void platform_bt_kick(void) {
+	pthread_mutex_lock(&kick_lock);
+	kicked = true;
+	pthread_cond_signal(&kick_cond);
+	pthread_mutex_unlock(&kick_lock);
+}
+
+/* The fake controller's events come without an interrupt: a long wait looks for them every 20 ms, but
+   a request must end it by its kick. */
 void platform_bt_wait(size_t count, unsigned ms) {
 	assert(count);
-	nanosleep(&(struct timespec){.tv_nsec = ms * 1000000L}, NULL);
+	if (ms > longest_wait)
+		longest_wait = ms;
+	if (ms > 20)
+		ms = 20;
+	struct timespec until;
+	clock_gettime(CLOCK_REALTIME, &until);
+	until.tv_nsec += ms * 1000000L;
+	until.tv_sec += until.tv_nsec / 1000000000L;
+	until.tv_nsec %= 1000000000L;
+	pthread_mutex_lock(&kick_lock);
+	if (!kicked)
+		pthread_cond_timedwait(&kick_cond, &kick_lock, &until);
+	kicked = false;
+	pthread_mutex_unlock(&kick_lock);
 }
 
 int platform_bt_open(void) {
@@ -272,6 +300,12 @@ int platform_bt_write(const uint8_t *data, size_t size) {
 			event(15, status, sizeof(status));
 		else
 			event(14, done, 4);
+		break;
+	case 0xff0c:
+		assert(size == 6 && data[4] == 1 && data[5] == 1);
+		sleep_modes++;
+		done[3] = refuse_sleep;
+		event(14, done, 4);
 		break;
 	case 0x0409:
 	case 0x0405: {
@@ -1333,6 +1367,18 @@ int main(void) {
 	bluetooth_restore();
 	wait_for(FW89_BT_READY);
 	assert(fw89_bluetooth_speed(0) == 1625000);
+	assert(!fw89_bluetooth_enable(false));
+	wait_for(FW89_BT_OFF);
+	/* A controller without the sleep works; an idle worker doesn't poll it. */
+	assert(sleep_modes);
+	refuse_sleep = true;
+	int asked = sleep_modes;
+	longest_wait = 0;
+	assert(!fw89_bluetooth_enable(true));
+	wait_for(FW89_BT_READY);
+	assert(sleep_modes == asked + 1);
+	nanosleep(&(struct timespec){.tv_nsec = 100000000}, NULL);
+	assert(longest_wait > 1000);
 	assert(!fw89_bluetooth_enable(false));
 	wait_for(FW89_BT_OFF);
 	unlink("test-pan.bin.enabled");

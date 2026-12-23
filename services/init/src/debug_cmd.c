@@ -523,12 +523,12 @@ static int sleep_cmd(int argc, char *argv[]) {
 	        z.ref_valid ? "valid" : "-", (unsigned long)z.refs, (unsigned long)z.ref_failed,
 	        z.timer, (unsigned long)z.rtc_syncs);
 	printf("sleep: sleeps=%lu early=%lu abandoned=%lu missed=%lu dma=%lu frames=%lu longest=%lu ms=%llu "
-	       "stm_lost_ms=%llu short_os=%lu limited_os=%lu short_wdt=%lu\n",
+	       "stm_lost_ms=%llu short_os=%lu limited_os=%lu short_wdt=%lu short_bt=%lu\n",
 	        (unsigned long)z.sleeps, (unsigned long)z.early, (unsigned long)z.abandoned,
 	        (unsigned long)z.missed, (unsigned long)z.dma, (unsigned long)z.frames, (unsigned long)z.longest,
 	        (unsigned long long)(z.slept_us / 1000), (unsigned long long)(z.stm_lost_us / 1000),
 	        (unsigned long)z.short_os, (unsigned long)z.limited_os,
-	        (unsigned long)z.short_wdt);
+	        (unsigned long)z.short_wdt, (unsigned long)z.short_bt);
 	printf("sleep: os_limit");
 	for (unsigned int i = 0; i < sizeof(z.os_limit) / sizeof(z.os_limit[0]); i++)
 		if (z.os_limit[i].n)

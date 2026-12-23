@@ -17,5 +17,7 @@ int platform_bt_write_polled(const uint8_t *data, size_t size);
 int platform_bt_read(uint8_t *data, size_t size);
 /* Wait for count bytes, an RX error or the timeout. */
 void platform_bt_wait(size_t count, unsigned timeout_ms);
+/* Ends a wait, or the next one, at once. Any thread. */
+void platform_bt_kick(void);
 /* Log the transport counters, USART1, pin and PMIC OUTPORT registers. */
 void platform_bt_dump(const char *why);

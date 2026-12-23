@@ -43,7 +43,9 @@ def check(a):
             return 'backlight'
         if not emu_ok('wait', name, '--serial', 'powerd: screen off', '--timeout', 120):
             return 'screen off'
-        if not c.send('fw89 sleep', r'client=0 ref=valid .*timer=1 rtc_syncs=[1-9]'):
+        # To its last line: the rest of it would pass for the next command's answer.
+        text = c.send('fw89 sleep', r'sleep: l1 [^\r\n]*\r?\n') or ''
+        if not re.search(r'client=0 ref=valid .*timer=1 rtc_syncs=[1-9]', text):
             return 'fallback timer or RTC synchronization missing'
         before = c.sleep()
         t0 = c.time()

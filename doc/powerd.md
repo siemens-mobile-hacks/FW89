@@ -651,6 +651,23 @@ At switch-off and restart powerd writes the system log's RAM ring to it before `
 backlight times out as usual and the level stops pulsing while the screen is dark; the first key
 only lights it again. The keypad doesn't lock.
 
+## Power summary
+
+Two lines in the log show what a long stretch cost. They come every hour, and when the screen goes on
+or off or a charger comes or goes, if at least 10 minutes have passed since the last change:
+
+```
+powerd: use 3600 s screen=off charger=none percent=85>84 sleep=95% cpu=1% sleeps=6700 radio=0 veto=0
+powerd: use refused os=58000 wdt=0 bt=15 by fw89_m:a01c3711=50000 watchdog=10000
+```
+
+`sleep` is the share of the time in deep sleep, `radio` whether GSM was on at the end, `veto` the
+`CPU_SLEEP_VETO_*` bits at the end. The second line counts the refused sleeps: `os` because a timer was
+too close, `wdt` for the PMIC watchdog, `bt` because the Bluetooth controller was awake. After `by`
+come the timers that refused or shortened sleeps more than once in ten seconds (a task, or
+`task:function address`). The summary is made in the 5 s battery reading and wakes nothing itself.
+SGOLD boards have no deep sleep and don't write it.
+
 ## Debug
 
 Debug builds only:

@@ -73,7 +73,35 @@ the integrated service. A physical EL71 reached Ready and PAN with the CLK32
 setup below, and the owner confirmed Bluetooth working on their EL71
 (2026-12-15). FW89 on the E71 remains unverified on hardware. The current emulator
 BRF6150 model completed the E71 stock initialization and live SDP query. Vendor
-initialization, controller sleep and Bluetooth voice routing remain open for FW89.
+initialization and Bluetooth voice routing remain open for FW89. Controller sleep is
+[below](#controller-sleep), so far only tested in the emulator.
+
+## Controller sleep
+
+The phone's deep sleep (D86) stops USART1, so the controller must not send while the phone sleeps.
+The stock uses TI's HCILL for this and FW89 does the same:
+
+1. The last setup command is HCI `0xFF0C` with parameters `01 01` (sleep and deep sleep on). The same
+   bytes, `01 0C FF 02 01 01`, are in the stock fullflashes of the EL71, E71, S75 (v40 and v47)
+   and S68. If the controller refuses, Bluetooth works as before, but the phone never enters deep
+   sleep while it is on. The `controller ready` line ends in `sleep=on`, `refused` or `failed`.
+2. Single bytes between H4 packets: the controller announces its sleep with `30`, answered with `31`.
+   Either side wakes the other with `32`, answered with `33`. The driver follows the packet lengths, so
+   the same values inside a packet are data. An answer never goes into the middle of a packet of ours.
+3. The phone may enter deep sleep only while the controller sleeps (`short_bt` in `fw89 sleep` counts
+   the refusals). For that time BT_RX is ALT3, EXTI line 3, falling edge. RTS stays asserted.
+   The controller's `32` ends the sleep. The stopped USART loses that byte, so the driver
+   answers `33` on the edge alone. The bsp's `unit/bt/power.c` does the same on a real EL71.
+4. A write to a sleeping controller sends `32` first, up to three times 100 ms apart, and then fails with
+   a `bt: dump wake`.
+5. The idle worker waits for the controller, for a request (`platform_bt_kick()`) or for the next
+   reconnect or listener deadline. Its earlier 50 ms poll alone kept the phone out of deep sleep.
+
+An open link still polls every millisecond (`bt_link_run()`), so a connected phone doesn't enter
+deep sleep.
+
+`test/emu/bt_sleep_test.py` measures the sleep with Bluetooth off and on, and has another
+controller connect while the phone sleeps.
 
 ## Diagnostics
 

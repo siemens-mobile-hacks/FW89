@@ -7,6 +7,7 @@
 #include <string.h>
 
 #include <board.h>
+#include <hal/bluetooth.h>
 #include <hal/boot.h>
 #include <hal/clk32.h>
 #include <hal/gpio.h>
@@ -17,6 +18,8 @@
 #include <pmb887x.h>
 #include <peripheral/pmic/D1094XX.h>
 
+static void receive_byte(uint8_t b);
+
 static uint32_t gpio[128], original[128], uart[64], now, byte, cgu_con2;
 static unsigned reset, pending;
 static uint32_t fpi;
@@ -24,6 +27,9 @@ static bool ready, irq_enabled, fail_high;
 static hal_irq_handler_t irq_handler, tx_handler;
 static bool tx_enabled;
 static unsigned tx_irqs;
+static hal_exti_handler_t wake_handler;
+static bool exti_on, exti_request, answer;
+static unsigned wake_tries;
 
 volatile uint32_t *fake_mmio32(uint32_t addr) {
 	if (addr == CGU_BASE + 0xAC)
@@ -57,6 +63,11 @@ bool hal_sem_timedwait(hal_sem_t *s, uint32_t ms) {
 	while (tx_enabled && (USART_IMSC(USART1) & USART_IMSC_TX)) {
 		assert(++tx_irqs <= 2);
 		tx_handler(VIC_USART1_TX_IRQ, NULL);
+	}
+	if (ms && USART_TXB(USART1) == 0x32 && !s->opaque[0]) {
+		wake_tries++;
+		if (answer)
+			receive_byte(0x33);
 	}
 	if (!s->opaque[0]) {
 		hal_msleep(ms);
@@ -139,6 +150,35 @@ void hal_irq_disable(int irq) {
 	irq_enabled = false;
 }
 
+int hal_exti_attach(unsigned int line, enum hal_exti_edge edge, int prio, hal_exti_handler_t handler,
+        void *arg) {
+	assert(line == 3 && edge == HAL_EXTI_FALLING && prio && !arg);
+	wake_handler = handler;
+	return 0;
+}
+
+void hal_exti_detach(unsigned int line) {
+	assert(line == 3);
+	wake_handler = NULL;
+	exti_on = false;
+}
+
+void hal_exti_enable(unsigned int line) {
+	assert(line == 3);
+	exti_on = true;
+	exti_request = false;
+}
+
+void hal_exti_disable(unsigned int line) {
+	assert(line == 3);
+	exti_on = exti_request = false;
+}
+
+bool hal_exti_pending(unsigned int line) {
+	assert(line == 3);
+	return exti_on && exti_request;
+}
+
 hal_irqstate_t hal_irq_save(void) {
 	return 0;
 }
@@ -152,6 +192,97 @@ static void receive(unsigned n) {
 	pending = n;
 	USART_FSTAT(USART1) = n;
 	irq_handler(VIC_USART1_RX_IRQ, NULL);
+}
+
+static void receive_byte(uint8_t b) {
+	byte = b - 1u;
+	receive(1);
+}
+
+static void receive_all(const uint8_t *data, size_t n) {
+	while (n--)
+		receive_byte(*data++);
+}
+
+static bool rx_is(uint32_t input) {
+	return GPIO_PIN(FW89_GPIO_BT_RX) == (input | GPIO_PS_ALT | GPIO_DIR_IN);
+}
+
+/* The controller's own sleep, between and around packets that hold the same byte values. */
+static void test_sleep(void) {
+	uint8_t b[64];
+	const uint8_t name[] = {4, 0x0e, 4, 0x30, 0x31, 0x32, 0x33};
+	const uint8_t data[] = {2, 0x30, 0x20, 4, 0, 0x30, 0x32, 0x30, 0x32};
+	const uint8_t empty[] = {4, 0x30, 0};
+
+	assert(platform_bt_open() == 0);
+	assert(!hal_bt_sleep_enter()); /* the controller never slept: nor may the phone */
+	receive_all(name, sizeof(name));
+	receive_all(data, sizeof(data));
+	receive_all(empty, sizeof(empty));
+	assert(platform_bt_read(b, sizeof(b)) == sizeof(name) + sizeof(data) + sizeof(empty));
+	assert(!memcmp(b, name, sizeof(name)) && !memcmp(b + sizeof(name), data, sizeof(data)));
+
+	USART_TXB(USART1) = 0;
+	receive_byte(0x30);
+	assert(USART_TXB(USART1) == 0x31 && platform_bt_read(b, 1) == 0);
+	assert(!hal_bt_sleep_enter()); /* the answer is still on the line */
+	now += 1000;
+	assert(hal_bt_sleep_enter() && exti_on && rx_is(GPIO_IS_ALT3));
+	hal_bt_sleep_exit();
+	assert(!exti_on && rx_is(GPIO_IS_ALT0));
+
+	/* The controller wakes the phone: its byte is lost, the answer isn't. */
+	assert(hal_bt_sleep_enter());
+	exti_request = true;
+	hal_bt_sleep_exit();
+	assert(rx_is(GPIO_IS_ALT3));
+	wake_handler(3, NULL);
+	assert(!exti_on && rx_is(GPIO_IS_ALT0) && USART_TXB(USART1) == 0x33);
+	assert(!hal_bt_sleep_enter());
+	receive_all(name, sizeof(name));
+	assert(platform_bt_read(b, sizeof(b)) == sizeof(name));
+	now += 1000000;
+	assert(!hal_bt_sleep_enter()); /* awake until it says otherwise */
+	receive_byte(0x30);
+	now += 1000;
+
+	/* An edge that no packet followed doesn't keep the phone awake. */
+	assert(hal_bt_sleep_enter());
+	exti_request = true;
+	wake_handler(3, NULL);
+	now += 1000;
+	assert(!hal_bt_sleep_enter());
+	now += 100000;
+	assert(hal_bt_sleep_enter());
+	hal_bt_sleep_exit();
+
+	/* Awake by its byte on a running USART. */
+	receive_byte(0x32);
+	assert(USART_TXB(USART1) == 0x33 && !hal_bt_sleep_enter());
+	receive_byte(0x30);
+
+	/* Our packet wakes it first. */
+	answer = true;
+	wake_tries = 0;
+	assert(platform_bt_write((const uint8_t *)"ABC", 3) == 0);
+	assert(wake_tries == 1 && USART_TXB(USART1) == 'C');
+	assert(platform_bt_write((const uint8_t *)"ABC", 3) == 0 && wake_tries == 1);
+	receive_byte(0x30);
+	answer = false;
+	assert(platform_bt_write((const uint8_t *)"ABC", 3) == -ETIMEDOUT && wake_tries == 4);
+
+	/* A kick ends the next wait. */
+	uint32_t t = now;
+	platform_bt_kick();
+	platform_bt_wait(1, 5000);
+	assert(now == t);
+	platform_bt_wait(1, 50);
+	assert(now == t + 50000);
+	platform_bt_close();
+	platform_bt_kick();
+	assert(hal_bt_sleep_enter() && !exti_on);
+	hal_bt_sleep_exit();
 }
 
 static void stopped(void) {
@@ -253,6 +384,8 @@ int main(void) {
 	assert(platform_bt_write(b, 1) == -ETIMEDOUT);
 	platform_bt_close();
 	platform_bt_close();
+	stopped();
+	test_sleep();
 	stopped();
 	/* The other phones of the image have the same wiring (doc/hw/board-e71.md facts 6-8,
 	 * board-s75.md fact 41, board-s68.md fact 57). */
