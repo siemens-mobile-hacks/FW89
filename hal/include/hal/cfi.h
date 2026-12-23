@@ -108,12 +108,16 @@ HAL_CFI_FN int hal_cfi_partition(
  * 1 when the sector is protected (autoselect sector protection: DYB or PPB), else 0.
  *
  * hal_cfi_unlock and hal_cfi_lock work on an Intel/ST block's lock bits. On an AMD chip they send
- * no protection command: unlock reads the sector's
+ * no protection command (hal_cfi_clear_stock_dyb and hal_cfi_apps_dyb do): unlock reads the sector's
  * protection and returns HAL_CFI_ERR_LOCKED for a protected one, lock does nothing.
  */
 HAL_CFI_FN int hal_cfi_lock_state(const struct hal_cfi_chip *chip, uint32_t addr);
 /* Boot only. Clear one volatile S75 FFS sector bit and check combined protection again. */
 HAL_CFI_FN int hal_cfi_clear_stock_dyb(const struct hal_cfi_chip *chip, uint32_t sector);
+/* Flash images, S75 Spansion only: clears or sets the volatile DYB of the sector that
+ * hal_cfi_apps_open() has open, and checks the combined protection. HAL_CFI_ERR_LOCKED when the
+ * sector does not end up as asked (a PPB keeps it protected). */
+HAL_CFI_FN int hal_cfi_apps_dyb(const struct hal_cfi_chip *chip, uint32_t sector, bool protect);
 HAL_CFI_FN int hal_cfi_unlock(const struct hal_cfi_chip *chip, uint32_t addr);
 HAL_CFI_FN int hal_cfi_lock(const struct hal_cfi_chip *chip, uint32_t addr);
 

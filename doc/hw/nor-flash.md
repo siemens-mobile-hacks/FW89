@@ -12,7 +12,8 @@
 - **The owner's S75** has instead two Spansion S29WS256N dies (0001:227E:2230, CFI command set
   0x0002, AMD's), 32 MiB each: 4 × 32 KiB, 254 × 128 KiB and 4 × 32 KiB sectors, a 64-byte write
   buffer, sixteen banks of 2 MiB (facts 27–31). FW89 drives them with the stock's own sequences
-  (facts 33, 36). At stock mount it may clear the volatile DYB of a protected FFS sector
+  (facts 33, 36). At stock mount it may clear the volatile DYB of a protected FFS sector, and
+  around a write to the apps area that of its sector, which it sets again
   ([Ghidra evidence](s75-flash-boot.md)).
 - FW89's apps region (A1000000–A17FFFFF, D43) and data region (A1800000 up) start on partition
   boundaries on both phones, above the partitions that hold the fw region: programming or erasing

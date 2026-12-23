@@ -87,6 +87,10 @@ AMD_GUARD = 'cfi_amd_allowed'
 DYB_CLEAR = 'hal_cfi_clear_stock_dyb'
 DYB_SCOPE = 'cfi_amd_stock_sector'
 DYB_GUARD = 'cfi_amd_dyb_allowed'
+# The installer's (flash images only): the sector of the apps area it has open.
+APPS_DYB = 'hal_cfi_apps_dyb'
+APPS_DYB_SCOPE = 'cfi_amd_apps_sector'
+APPS_OPENED = 'cfi_apps_opened'
 AMD_PREFIX = 'cfi_amd_'
 AMD_SENDERS = ('cfi_amd_id', 'cfi_amd_protected', 'cfi_amd_program_word_start',
                'cfi_amd_program_buffer_start', 'cfi_amd_erase_start', 'cfi_amd_fail')
@@ -361,20 +365,26 @@ def check_amd(funcs, addresses, *, s66=False):
     if not references(funcs.get(AMD_GUARD, []), (GUARD[1], addresses.get(GUARD[1], -1))):
         errors.append(f'{AMD_GUARD}: does not call {GUARD[1]}')
     if s66:
-        if DYB_CLEAR in funcs:
-            errors.append('S66 must not include DYB clear')
+        errors += [f'S66 must not include {n}' for n in (DYB_CLEAR, APPS_DYB) if n in funcs]
     else:
-        for caller, target in ((AMD_GUARD, DYB_GUARD), (DYB_CLEAR, DYB_SCOPE),
-                               (DYB_SCOPE, STOCK_FFS), (DYB_SCOPE, GUARD[1]),
-                               (DYB_CLEAR, GUARD[0]), (DYB_CLEAR, 'cfi_amd_protected')):
+        senders = [(DYB_CLEAR, DYB_SCOPE, STOCK_FFS)]
+        if APPS_DYB in funcs:
+            senders.append((APPS_DYB, APPS_DYB_SCOPE, APPS_OPENED))
+        calls = [(AMD_GUARD, DYB_GUARD)]
+        for sender, scope, region in senders:
+            calls += [(sender, scope), (scope, region), (scope, GUARD[1]),
+                      (sender, GUARD[0]), (sender, 'cfi_amd_protected')]
+        for caller, target in calls:
             if not references(funcs.get(caller, []), (target, addresses.get(target, -1))):
                 errors.append(f'{caller}: does not call {target}')
-        clear = funcs.get(DYB_CLEAR, [])
-        scope = references(clear, (DYB_SCOPE, addresses.get(DYB_SCOPE, -1)))
-        writes = references(clear, (GUARD[0], addresses.get(GUARD[0], -1)))
-        if scope and writes and scope[0] > writes[0]:
-            errors.append(f'{DYB_CLEAR}: sends commands before checking the stock sector')
-    for name in sorted(n for n in funcs if n.startswith(AMD_PREFIX) or n == DYB_CLEAR):
+        for sender, scope, _ in senders:
+            lines = funcs.get(sender, [])
+            checks = references(lines, (scope, addresses.get(scope, -1)))
+            writes = references(lines, (GUARD[0], addresses.get(GUARD[0], -1)))
+            if checks and writes and checks[0] > writes[0]:
+                errors.append(f'{sender}: sends commands before {scope}')
+    for name in sorted(n for n in funcs
+                       if n.startswith(AMD_PREFIX) or n in (DYB_CLEAR, APPS_DYB)):
         lines = funcs[name]
         for i in halfword_stores(lines):
             errors.append(f'{name}: stores a halfword ({lines[i].strip()}); only {GUARD[0]} may')
@@ -451,6 +461,7 @@ def check(elf, *, sgold_flash=False, s66_full=False, s66_ram=False):
         funcs = functions(listing)
         bounds = S66_FFS if s66_full or s66_ram else STOCK_FFS
         addresses = addresses_of(elf, GUARD + (bounds, AMD_GUARD, DYB_SCOPE, DYB_GUARD,
+                                                 APPS_DYB_SCOPE, APPS_OPENED,
                                                  'cfi_amd_protected', '_sramfunc', '_eramfunc'))
         errors += check_guard(funcs, {k: addresses.get(k, -1) for k in GUARD})
         if AMD_GUARD in names:

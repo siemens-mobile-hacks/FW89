@@ -210,6 +210,10 @@ static HAL_ALWAYS_INLINE bool in_apps(uint32_t addr, uint32_t len) {
 	return g_apps_size && addr >= g_apps_start && len <= g_apps_size &&
 	       addr - g_apps_start <= g_apps_size - len;
 }
+
+HAL_RAMFUNC bool cfi_apps_opened(uint32_t addr, uint32_t len) {
+	return in_apps(addr, len);
+}
 #endif
 
 HAL_RAMFUNC int hal_cfi_apps_open(uint32_t start, uint32_t size) {

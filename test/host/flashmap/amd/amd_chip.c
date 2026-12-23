@@ -39,7 +39,7 @@ enum seq {
 	AB1,
 	AB2,
 	DYB_PROGRAM,
-	DYB_CLEAR,
+	DYB_DATA,
 	DYB_EXIT,
 	DYB_END
 };
@@ -310,14 +310,16 @@ void amd_chip_write(uint32_t addr, uint16_t value) {
 	}
 	switch (d->seq) {
 		case DYB_PROGRAM:
-		case DYB_CLEAR:
+		case DYB_DATA:
 		case DYB_EXIT:
 		case DYB_END: {
 			static const uint16_t expect[] = {0xA0, 1, 0x90, 0};
-			if (off != d->dyb_target || value != expect[d->seq - DYB_PROGRAM])
+			bool data = d->seq == DYB_DATA;
+			if (off != d->dyb_target ||
+			        (data ? value > 1 : value != expect[d->seq - DYB_PROGRAM]))
 				bad("DYB cycle %04x at %08x", value, addr);
-			else if (d->seq == DYB_CLEAR)
-				d->dyb[sector_index(off)] = false;
+			else if (data)
+				d->dyb[sector_index(off)] = !value;
 			if (d->seq == DYB_END)
 				reset(d);
 			else

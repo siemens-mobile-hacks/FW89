@@ -339,6 +339,7 @@ OTP_READ_COMMANDS = (('read cfi (98)',), ('secsi (88)',))
 AMD_MODE = re.compile(r'\[FLASH(\d)\]: <\d+> (.+) mode$')
 AMD_ID_MODES = {'CFI query': 'read cfi (98)', 'autoselect': 'read devid (90)'}
 DYB_CLEAR = re.compile(r'\[FLASH(\d+)\]: <(\d+)> DYB ([0-9A-F]{8}): unprotected$')
+DYB_WRITE = re.compile(r'\[FLASH(\d+)\]: <(\d+)> DYB ([0-9A-F]{8}): (unprotected|protected)$')
 
 
 def s75_dyb_sectors(ffs):

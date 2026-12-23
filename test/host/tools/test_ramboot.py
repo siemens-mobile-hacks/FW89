@@ -313,6 +313,21 @@ class FlashWrites(unittest.TestCase):
         late = list(self.AMD_PUT)
         late[2], late[6] = late[6], late[2]
         self.assertIn('stores before it calls cfi_amd_allowed', ' '.join(self.amd(late)))
+        apps = ['a0000380 <hal_cfi_apps_dyb>:',
+                'a0000380:\tbl\ta00003a0 <cfi_amd_apps_sector>',
+                'a0000384:\tbl\ta0000000 <hal_cfi_put>',
+                'a0000388:\tbl\ta0000401 <cfi_amd_protected>',
+                'a00003a0 <cfi_amd_apps_sector>:',
+                'a00003a0:\tbl\ta0000100 <hal_cfi_writable>',
+                'a00003a4:\tbl\ta00003b0 <cfi_apps_opened>']
+        self.assertEqual(self.amd(self.AMD_PUT + apps), [])
+        for i, target in ((1, 'cfi_amd_apps_sector'), (3, 'cfi_amd_protected'),
+                          (6, 'cfi_apps_opened')):
+            self.assertIn(f'does not call {target}',
+                          ' '.join(self.amd(self.AMD_PUT + apps[:i] + apps[i + 1:])))
+        early = [apps[0], apps[2], apps[1]] + apps[3:]
+        self.assertIn('sends commands before cfi_amd_apps_sector',
+                      ' '.join(self.amd(self.AMD_PUT + early)))
         unchecked = [l for l in self.AMD_PUT if not l.startswith('a0000300:')]
         self.assertIn('cfi_amd_allowed: does not call hal_cfi_writable',
                       ' '.join(self.amd(unchecked)))

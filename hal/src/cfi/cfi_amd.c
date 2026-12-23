@@ -5,7 +5,9 @@
  * Facts and sources: doc/hw/nor-flash.md facts 27-36. Every cycle goes through
  * hal_cfi_put(), and every cycle of a program or erase lands in the sector it works on: the unlock
  * cycles at the sector's start + 0xAAA and + 0x554 (the chip decodes only their low address
- * bits). The only protection change is the S75 stock FFS DYB clear (doc/hw/s75-flash-boot.md).
+ * bits). The only protection changes are to one sector's volatile DYB on the S75: cleared for the
+ * stock FFS at mount, and cleared and set again around a write to the apps area
+ * (doc/hw/s75-flash-boot.md).
  *
  * No function here stores a halfword (tools/ramboot/check_flash_writes.py): a flash cycle is a
  * halfword store, and the only one is hal_cfi_put()'s.
@@ -31,6 +33,9 @@
 #define CMD_QUERY        0x98
 #define CMD_RESET        0xF0
 #define CMD_READ_ARRAY   0xFF
+
+#define DYB_SET   0
+#define DYB_CLEAR 1
 
 #define ADDR_UNLOCK1 (0x555u * 2)
 #define ADDR_UNLOCK2 (0x2AAu * 2)
@@ -67,6 +72,7 @@ static struct guard g_guard[2];
  * the board descriptor is in flash and cannot be consulted in DYB mode. */
 static volatile uint32_t g_dyb_sector;
 static unsigned g_dyb_step;
+static uint16_t g_dyb_value;
 
 HAL_RAMFUNC __attribute__((noinline)) bool cfi_amd_dyb_allowed(uint32_t addr, uint16_t value) {
 	uint32_t sector = g_dyb_sector;
@@ -80,7 +86,7 @@ HAL_RAMFUNC __attribute__((noinline)) bool cfi_amd_dyb_allowed(uint32_t addr, ui
 		case 3:
 			return addr == sector && value == CMD_PROGRAM;
 		case 4:
-			return addr == sector && value == 1;
+			return addr == sector && value == g_dyb_value;
 		case 5:
 			return addr == sector && value == 0x90;
 		case 6:
@@ -177,13 +183,37 @@ static HAL_ALWAYS_INLINE void unlock(uint32_t base) {
 }
 
 #ifndef CFI_S66
-HAL_RAMFUNC __attribute__((noinline)) bool cfi_amd_stock_sector(
-        const struct hal_cfi_chip *chip, uint32_t sector) {
+/* A whole writable sector of the S75's Spansion part; its size, or 0. */
+static HAL_ALWAYS_INLINE uint32_t s75_sector(const struct hal_cfi_chip *chip, uint32_t sector) {
 	uint32_t start, size;
 	if (!fw89_board_is(FW89_PHONE_S75) || chip->cmdset != HAL_CFI_CMDSET_AMD || chip->vendor != 1 ||
 	        chip->device != 0x227E || chip->device2 != 0x2230 ||
 	        hal_cfi_block(chip, sector, &start, &size) || start != sector || size <= ADDR_UNLOCK1 ||
 	        !hal_cfi_writable(start, size))
+		return 0;
+	return size;
+}
+
+/* Inlined, so that check_flash_writes.py sees each caller check its scope before the cycles. */
+static HAL_ALWAYS_INLINE void write_dyb(uint32_t sector, uint16_t value) {
+	uint32_t s = cfi_irq_mask();
+	g_dyb_step = 0;
+	g_dyb_value = value;
+	g_dyb_sector = sector;
+	unlock(sector);
+	hal_cfi_put(sector + ADDR_UNLOCK1, 0xE0);
+	hal_cfi_put(sector, CMD_PROGRAM);
+	hal_cfi_put(sector, value);
+	hal_cfi_put(sector, 0x90);
+	hal_cfi_put(sector, 0);
+	g_dyb_sector = 0;
+	cfi_irq_restore(s);
+}
+
+HAL_RAMFUNC __attribute__((noinline)) bool cfi_amd_stock_sector(
+        const struct hal_cfi_chip *chip, uint32_t sector) {
+	uint32_t start = sector, size = s75_sector(chip, sector);
+	if (!size)
 		return false;
 	const struct fw89_board *b = fw89_board();
 	for (unsigned i = 0; i < b->stock_ffs_count; i++) {
@@ -197,19 +227,24 @@ HAL_RAMFUNC __attribute__((noinline)) bool cfi_amd_stock_sector(
 HAL_RAMFUNC int hal_cfi_clear_stock_dyb(const struct hal_cfi_chip *chip, uint32_t sector) {
 	if (!cfi_amd_stock_sector(chip, sector))
 		return HAL_CFI_ERR_REFUSED;
-	uint32_t s = cfi_irq_mask();
-	g_dyb_step = 0;
-	g_dyb_sector = sector;
-	unlock(sector);
-	hal_cfi_put(sector + ADDR_UNLOCK1, 0xE0);
-	hal_cfi_put(sector, CMD_PROGRAM);
-	hal_cfi_put(sector, 1);
-	hal_cfi_put(sector, 0x90);
-	hal_cfi_put(sector, 0);
-	g_dyb_sector = 0;
-	cfi_irq_restore(s);
+	write_dyb(sector, DYB_CLEAR);
 	return cfi_amd_protected(sector) ? HAL_CFI_ERR_LOCKED : 0;
 }
+
+#ifndef FW89_RAMBOOT
+HAL_RAMFUNC __attribute__((noinline)) bool cfi_amd_apps_sector(
+        const struct hal_cfi_chip *chip, uint32_t sector) {
+	uint32_t size = s75_sector(chip, sector);
+	return size && cfi_apps_opened(sector, size);
+}
+
+HAL_RAMFUNC int hal_cfi_apps_dyb(const struct hal_cfi_chip *chip, uint32_t sector, bool protect) {
+	if (!cfi_amd_apps_sector(chip, sector))
+		return HAL_CFI_ERR_REFUSED;
+	write_dyb(sector, protect ? DYB_SET : DYB_CLEAR);
+	return cfi_amd_protected(sector) == protect ? 0 : HAL_CFI_ERR_LOCKED;
+}
+#endif
 #endif
 
 HAL_RAMFUNC uint64_t cfi_amd_id(uint32_t q) {

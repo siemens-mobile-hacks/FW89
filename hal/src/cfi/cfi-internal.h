@@ -41,6 +41,8 @@ HAL_CFI_FN uint32_t cfi_in_sequence(void);
 /* cfi.c, flash images: lets hal_cfi_writable() accept the EXIT region [start, start + size)
  * (cfi_crash.c only, IRQ and FIQ masked); size 0 closes it again. */
 HAL_CFI_FN void cfi_exit_open(uint32_t start, uint32_t size);
+/* cfi.c, flash images: [addr, addr + len) lies in the block hal_cfi_apps_open() has open. */
+HAL_CFI_FN bool cfi_apps_opened(uint32_t addr, uint32_t len);
 
 /* cfi_amd.c */
 /* Whether hal_cfi_put() may send value to addr on an AMD chip, by the command sequence the cycle

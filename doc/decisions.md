@@ -834,10 +834,17 @@ command or unprovable store there.
   remaining protection or failed check keeps the volume read-only. Shared banks and globally
   read-only mounts skip clearing. Pooled storage and ordinary program/erase paths never request
   it. PPBs, the PPB lock, lock register, password and Secured Silicon remain untouched.
+- **The S75's apps area (owner, 2026-12-23: "yes, but only for the duration of the installation.
+  then turn it back on if possible").** The owner's S75 comes up with these sectors protected too,
+  so no package could be installed, removed or relinked. For each block the store programs or
+  erases, `fw89_apps_flash.c` clears that sector's DYB if it is protected, writes, and sets the
+  DYB again in the same call; the sector is read back both times. `hal_cfi_apps_dyb()` takes only
+  the one block `hal_cfi_apps_open()` has open, on S75 0001:227E:2230, in flash images. A sector
+  that a PPB keeps protected stays unwritten.
   Installed S75 startup sets volatile read timing separately (D84).
 - **Every AMD cycle goes through `hal_cfi_put()`,** which asks `cfi_amd_allowed()` for each cycle
   on an AMD die's window and stops the phone on anything that isn't part of the ID, program, erase,
-  reset or single-sector DYB clear sequences above, and on any program data, write-buffer word
+  reset or single-sector DYB sequences above, and on any program data, write-buffer word
   or confirm, or sector erase outside `hal_cfi_writable()`. `check_flash_writes.py` checks that
   `hal_cfi_put` calls it before its store, that it calls `hal_cfi_writable`, and that no
   `cfi_amd_*` function stores a halfword itself. `test/host/flashmap` runs the driver against a

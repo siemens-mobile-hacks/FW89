@@ -419,6 +419,43 @@ static void test_intel_rule(void) {
 	CHECK(amd_nlog == 0 && amd_bad == 0, "nothing reached the chip");
 }
 
+/* The installer's block, every sector protected: its DYB clears and sets, no other sector's. */
+static void test_apps_dyb(struct hal_cfi_chip *c) {
+	const uint32_t block = 0xA0C80000, size = 0x20000;
+
+	amd_log_clear();
+#ifdef FW89_RAMBOOT
+	(void)c;
+	CHECK(hal_cfi_apps_open(block, size) == HAL_CFI_ERR_REFUSED, "no apps area in a RAM boot");
+#else
+	CHECK(hal_cfi_apps_dyb(c, block, false) == HAL_CFI_ERR_REFUSED, "closed");
+	CHECK(!hal_cfi_apps_open(block, size), "open");
+	uint32_t excluded[] = {AMD_BASE, 0xA0040000, 0xA0080000, block - size, block + size, block + 2,
+	        volume("FFS_0")->start};
+	for (unsigned i = 0; i < sizeof(excluded) / sizeof(excluded[0]); i++)
+		CHECK(hal_cfi_apps_dyb(c, excluded[i], false) == HAL_CFI_ERR_REFUSED, "excluded %08x",
+		        excluded[i]);
+	CHECK(hal_cfi_clear_stock_dyb(c, block) == HAL_CFI_ERR_REFUSED, "not a stock volume's");
+	c->device2++;
+	CHECK(hal_cfi_apps_dyb(c, block, false) == HAL_CFI_ERR_REFUSED, "unknown part");
+	c->device2--;
+	CHECK(!amd_nlog, "no cycles outside the open block");
+
+	CHECK(hal_cfi_unlock(c, block) == HAL_CFI_ERR_LOCKED, "protected at first");
+	CHECK(!hal_cfi_apps_dyb(c, block, false) && !hal_cfi_unlock(c, block), "cleared");
+	CHECK(hal_cfi_lock_state(c, block - size) == 1 && hal_cfi_lock_state(c, block + size) == 1,
+	        "the neighbours stay protected");
+	CHECK(!hal_cfi_apps_dyb(c, block, true) && hal_cfi_unlock(c, block) == HAL_CFI_ERR_LOCKED,
+	        "protected again");
+	amd_set_ppb(block);
+	CHECK(hal_cfi_apps_dyb(c, block, false) == HAL_CFI_ERR_LOCKED, "a PPB stays");
+	CHECK(!hal_cfi_apps_dyb(c, block, true), "set again under the PPB");
+	CHECK(!hal_cfi_apps_open(0, 0), "close");
+	amd_log_clear();
+	CHECK(hal_cfi_apps_dyb(c, block, true) == HAL_CFI_ERR_REFUSED && !amd_nlog, "closed again");
+#endif
+}
+
 static void test_all_protected(void) {
 	amd_init(true);
 	amd_ebu_addrsel[6] = amd_ebu_addrsel[2];
@@ -456,6 +493,8 @@ static void test_all_protected(void) {
 	c.device2++;
 	CHECK(hal_cfi_clear_stock_dyb(&c, v->start) == HAL_CFI_ERR_REFUSED, "unknown part");
 	CHECK(!amd_nlog, "no cycles outside bounds");
+	c.device2--;
+	test_apps_dyb(&c);
 	CHECK(!hal_cfi_probe(AMD_BASE + AMD_DIE_SIZE, &c), "second die");
 	CHECK(hal_cfi_clear_stock_dyb(&c, 0xA3FA0000) == HAL_CFI_ERR_REFUSED, "EEFULL");
 	CHECK(!amd_erases && !amd_buffer_programs && !amd_word_programs && !amd_bad,
