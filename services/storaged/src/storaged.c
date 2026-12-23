@@ -125,6 +125,11 @@ void usb_publish(const struct storaged_usb_status *status) {
 		bus_publish(g_bus, BUS_TOPIC_STORAGE, STORAGED_EVT_USB, status, sizeof(*status));
 }
 
+void usb_files_changed(void) {
+	if (g_bus)
+		bus_publish(g_bus, BUS_TOPIC_STORAGE, STORAGED_EVT_FILES, NULL, 0);
+}
+
 bool usb_card_changed(void) {
 	pthread_mutex_lock(&g_lock);
 	bool changed = g_card.generation != usb_generation;

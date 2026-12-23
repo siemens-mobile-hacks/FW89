@@ -20,6 +20,7 @@ USB runs on installed SGOLD2 images only. RAM boots and SGOLD phones don't start
 | Cable detection, session, handing the disks over | `services/storaged/src/usb_worker.c` |
 | SCSI commands | `services/storaged/src/msc.c` |
 | The FAT view of an internal volume | `services/storaged/src/usb_files.c` |
+| The PC's snapshot while the phone writes | `os/nuttx/boards/pmb887x/src/fw89_usb_snapshot.c`, called by NuttX patch 0016 |
 | Controller, serial switch, line samples | `hal/src/usb/usb.c` |
 | PMIC supply bits | `hal/src/pmic/pmic.c` |
 | Connector inputs | `platform/accessory/accessory.c` |
@@ -68,8 +69,8 @@ unless there is a logged reason.
 unmounted after half a second of retries, or if the pager runs code from it: changed sectors could
 replace running code.
 
-**An internal volume** is claimed, so nothing on the phone reads or writes it during the session. A
-busy claim is retried for half a second; an open writer or a read-only mount makes the disk
+**An internal volume** is claimed: the PC works on a snapshot of its files, and the phone goes on
+reading and writing them ([below](#the-phone-writes-too)). A busy claim is retried for half a second; an open writer or a read-only mount makes the disk
 read-only. Each disk decides separately.
 
 A disk returns to the phone on eject, or when the cable is pulled. Pulling it without ejecting saves
@@ -121,6 +122,40 @@ cluster chains, stages the changed files, then applies renames and deletions:
   connection.
 - Reformatting these disks from the PC isn't supported.
 
+## The phone writes too
+
+A FAT host assumes that nobody else changes the disk, so the PC sees the files as they were listed
+until it connects again. What the phone does meanwhile goes to the flash at once, and the snapshot is
+kept in its way:
+
+| The phone | The PC's version |
+|---|---|
+| creates a file or folder | the PC doesn't see it |
+| adds to the end of a file | stays, being the start of it |
+| deletes, replaces or empties a file | moves to `/.fw89-N.o` |
+| renames a file | is read under its new name |
+| changes a file in place | is copied to `/.fw89-N.o` first; refused (EBUSY) over 64 KiB, which would lock the volume for too long |
+| renames a folder the PC knows | refused (EBUSY) |
+
+Deleting a file the phone has open for writing is refused too. The hidden files are not listed on the
+phone. They go when the disk is back, so what the phone deletes frees room only then. After a power
+cut they are deleted at the next connection. At most 512 files can differ at a time, then changes are
+refused.
+
+A save applies only what the PC changed, one file at a time under the volume's lock:
+
+- **Changed on one side:** that side's version stays. A file the PC deleted and the phone changed
+  stays, as does a folder with something new of the phone's in it.
+- **Changed on both sides:** the PC's has the name, the phone's becomes `name (phone).ext`, and the
+  phone says so. A file the phone has open for writing counts as changed.
+- **`fw89var`, `System/SMS` and the volumes other than `/data`:** the phone's version wins, as two
+  versions of a setting are of no use.
+
+Once a disk is back, `STORAGED_EVT_FILES` has mediad look for music again.
+
+The phone's writes and the PC's share the free space, which the PC was told at the start. A save that
+finds no room leaves out what doesn't fit and says so.
+
 ## Speed
 
 | What | Time | Where |
@@ -152,7 +187,10 @@ eject doesn't wait for the save.
 
 ## Tests
 
-`test/emu/usb_test.py --board <b>` checks enumeration, reads, writes, eject and reconnecting.
+`test/emu/usb_test.py --board <b>` checks enumeration, reads, writes, eject, reconnecting and the
+phone's writes during a connection. The host test `usb.both` runs the snapshot on the sieffs driver
+with a volume in RAM: the PC and the phone change files at random, also during the listing and the
+save, and nothing of either may be lost.
 `--no-host` leaves out the PC, and `--uart-swap` changes between a serial and a USB cable and checks
 OBEX afterwards. The emulator always shows an idle J, even with the pull-up suppressed, so it can't
 reproduce an electrical failure to attach

@@ -1283,7 +1283,7 @@ connection, a pool of 96, callbacks allocated as needed, 8 TCP and 8 UDP connect
 without them `send()` on a non-blocking socket waits for the other side and can freeze the UI until
 the watchdog switches the phone off. See [../sdk/README.md](../sdk/README.md).
 
-## D145. USB shows every disk of the phone, each owned by one side at a time
+## D145. USB shows every disk of the phone
 
 On an SGOLD2 phone a USB cable offers `/data`, `/cache`, `/config` and the card as removable disks.
 FW89 gives them up only after the PC has configured the device, and takes each back on eject or
@@ -1291,6 +1291,11 @@ unplugging.
 
 - The card is handed over as raw sectors. The internal volumes are a FAT16 view of the phone's
   files; the PC never writes the internal flash directly.
+- The phone goes on using its internal files while the PC works on a snapshot of them. The PC's view
+  isn't updated: a FAT host has no way to learn of changes, and would write its old tables over them.
+  The phone's writes aren't held back in RAM either, where a power cut loses them and photos don't fit.
+- A file changed on both sides is kept twice. For the phone's own settings and messages the phone's
+  version wins.
 - A disk that can't be claimed is shown read-only, with the reason in the log.
 - A write that a volume refuses costs the files it belongs to, not the session.
 - An eject is answered at once and the phone saves afterwards, because a PC gives up on a command after

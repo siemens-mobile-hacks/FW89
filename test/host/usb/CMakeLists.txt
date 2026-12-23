@@ -13,3 +13,18 @@ endforeach()
 target_compile_definitions(test_usb_spill PRIVATE RAM_SECTORS=64)
 add_test(NAME usb.storage COMMAND test_usb)
 add_test(NAME usb.spill COMMAND test_usb_spill)
+# The phone changes files meanwhile: the snapshot on the sieffs driver, with a volume in RAM.
+set(sieffs "${FW89_ROOT}/third_party/sieffs")
+set(board "${FW89_ROOT}/os/nuttx/boards/pmb887x/src")
+file(GLOB sieffs_src CONFIGURE_DEPENDS "${sieffs}/src/*.c")
+add_executable(test_usb_both test_usb_both.c volume.c "${board}/fw89_usb_snapshot.c"
+	usb_files_volume.c "${fat}/ff.c" "${fat}/ffunicode.c" ${sieffs_src})
+target_include_directories(test_usb_both PRIVATE "${storage}" "${fat}" "${board}"
+	"${FW89_ROOT}/platform/include" "${sieffs}/include" "${sieffs}/src")
+target_compile_options(test_usb_both PRIVATE -g -O1 -UNDEBUG -fsanitize=address,undefined
+	-fno-sanitize-recover=all)
+target_link_options(test_usb_both PRIVATE -fsanitize=address,undefined)
+target_compile_definitions(test_usb_both PRIVATE RAM_SECTORS=256)
+target_compile_options(test_usb_both PRIVATE -include "${storage}/usb_fat.h")
+add_test(NAME usb.both COMMAND test_usb_both)
+set_tests_properties(usb.both PROPERTIES ENVIRONMENT "ASAN_OPTIONS=detect_leaks=0")

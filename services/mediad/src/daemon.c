@@ -437,7 +437,8 @@ static void request_in(struct daemon *d, const struct bus_msg *m) {
 }
 
 static void storage_in(struct daemon *d, const struct bus_msg *m) {
-	if (m->h.type == STORAGED_EVT_MOUNTED || m->h.type == STORAGED_EVT_REMOVED)
+	if (m->h.type == STORAGED_EVT_MOUNTED || m->h.type == STORAGED_EVT_REMOVED ||
+	        m->h.type == STORAGED_EVT_FILES)
 		scan_start(d);
 }
 

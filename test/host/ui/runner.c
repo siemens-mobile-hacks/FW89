@@ -370,6 +370,8 @@ static bool usb_event(int ac, char *av[]) {
 			usb.writes = n;
 		else if (!strncmp(av[i], "failures=", 9))
 			usb.failures = (uint16_t)n;
+		else if (!strncmp(av[i], "twice=", 6))
+			usb.twice = (uint16_t)n;
 		else if (!strncmp(av[i], "files=", 6))
 			usb.files = n;
 		else if (!strncmp(av[i], "read=", 5))

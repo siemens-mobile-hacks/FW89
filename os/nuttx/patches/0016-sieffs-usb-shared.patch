@@ -1,0 +1,505 @@
+SPDX-License-Identifier: MIT
+FW89 patch for NuttX 13.1.1, applied after 0015-sieffs-usb-listing.patch.
+The phone goes on using a volume the USB worker has claimed: fw89_usb_snapshot.c (the board's
+sources) keeps the files as the PC knows them.
+
+diff --git a/fs/sieffs/sieffs_vfs.c b/fs/sieffs/sieffs_vfs.c
+--- a/fs/sieffs/sieffs_vfs.c
++++ b/fs/sieffs/sieffs_vfs.c
+@@ -76,6 +76,8 @@
+ 
+ #include "sieffs/include/sieffs.h"
+ #include "sieffs/src/sieffs_internal.h" /* obj_hdr_read(): fstat()'s time */
++#include "../../../fw89/os/nuttx/boards/pmb887x/src/fw89_usb_snapshot.h"
++#include "../../../fw89/platform/include/platform/usb.h"
+ 
+ /****************************************************************************
+  * Pre-processor Definitions
+@@ -87,6 +89,14 @@
+ 
+ #define SIEFFS_MTDIOC_BLANKCHECK _MTDIOC(0x0080)
+ 
++/* SGOLD phones have no USB. */
++
++#ifdef CONFIG_PMB887X_SGOLD_FULL
++#  define USB_SNAPSHOT(f) NULL
++#else
++#  define USB_SNAPSHOT(f) f
++#endif
++
+ #define SIEFFS_MIN(a, b) ((a) < (b) ? (a) : (b))
+ 
+ /* The largest program this file makes for the MTD: a record of the largest
+@@ -108,6 +118,8 @@
+   sieffs_file_t         file;      /* the driver's */
+   FAR uint8_t          *piece;     /* where a piece is composed, for writing */
+   int                   refs;      /* descriptions sharing this open file */
++  FAR struct usb_record *usb;      /* opened for writing during USB */
++  uint32_t              epoch;     /* the USB snapshot's at the open */
+ };
+ 
+ struct sieffs_dir_s
+@@ -137,6 +149,7 @@
+   uint32_t              nblocks;   /* how many, 0: all the MTD's */
+   unsigned int          writers;
+   pid_t                 usb_owner;
++  struct usb_snapshot   usb;       /* what the owner sees */
+   unsigned int          opened;    /* files and directories open */
+   bool                  nospc;     /* the MTD refused with ENOSPC: no room for a
+                                     * change */
+@@ -491,57 +504,162 @@
+     sieffs_time(time);
+ }
+ 
+-/* A USB writer needs the whole volume between building the FAT view
+- * and importing it. Keep the mount in place so no pseudo-files can be
+- * created at its path. Existing readers are paused until release.
+- */
++/* The volume mounted at PATH, locked, with a reference to its node. */
+ 
+-int usb_volume_claim(FAR const char *path, bool claim)
++static int usb_volume_lock(FAR const char *path, FAR struct inode **node,
++                           FAR struct sieffs_mountpt_s **fs)
+ {
+   struct inode_search_s desc;
+-  FAR struct sieffs_mountpt_s *fs;
+-  pid_t self = nxsched_gettid();
+   int ret;
+ 
+   SETUP_SEARCH(&desc, path, false);
+   ret = inode_find(&desc);
+   if (ret >= 0)
+     {
+-      inode_lock();
++      *node = desc.node;
+       ret = -ENODEV;
+       if (INODE_IS_MOUNTPT(desc.node) &&
+           desc.node->u.i_mops == &g_sieffs_operations)
+         {
+-          fs = desc.node->i_private;
+-          ret = nxmutex_lock(&fs->lock);
+-          if (ret >= 0)
+-            {
+-              if (claim && fs->vol.readonly)
+-                {
+-                  ret = -EROFS;
+-                }
+-              else if (claim ? (fs->writers || fs->usb_owner) :
+-                       fs->usb_owner != self)
+-                {
+-                  ret = -EBUSY;
+-                }
+-              else
+-                {
+-                  fs->usb_owner = claim ? self : 0;
+-                }
+-
+-              nxmutex_unlock(&fs->lock);
+-            }
++          *fs = desc.node->i_private;
++          ret = nxmutex_lock(&(*fs)->lock);
+         }
+ 
+-      inode_unlock();
+-      inode_release(desc.node);
++      if (ret < 0)
++        {
++          inode_release(desc.node);
++        }
+     }
+ 
+   RELEASE_SEARCH(&desc);
+   return ret;
+ }
+ 
++/* The calling thread sees the volume as it is now until the release, while
++ * the others go on using it. The mount stays in place.
++ */
++
++int usb_volume_claim(FAR const char *path, bool claim)
++{
++#ifdef CONFIG_PMB887X_SGOLD_FULL
++  return -ENODEV;
++#else
++  FAR struct sieffs_mountpt_s *fs;
++  FAR struct inode *node;
++  pid_t self = nxsched_gettid();
++  int ret = usb_volume_lock(path, &node, &fs);
++
++  if (ret < 0)
++    {
++      return ret;
++    }
++
++  if (claim && fs->vol.readonly)
++    {
++      ret = -EROFS;
++    }
++  else if (claim ? (fs->writers || fs->usb_owner) : fs->usb_owner != self)
++    {
++      ret = -EBUSY;
++    }
++  else if (claim)
++    {
++      usb_snapshot_begin(&fs->usb, &fs->vol);
++      fs->usb_owner = self;
++    }
++  else
++    {
++      while (usb_snapshot_end(&fs->usb))
++        {
++          nxmutex_unlock(&fs->lock);
++          sieffs_lock_nointr(fs);
++        }
++
++      fs->usb_owner = 0;
++    }
++
++  nxmutex_unlock(&fs->lock);
++  inode_release(node);
++  return ret;
++#endif
++}
++
++/* Whether the caller's changes have to leave the owner's view as it is. */
++
++static bool usb_shared(FAR struct sieffs_mountpt_s *fs)
++{
++#ifdef CONFIG_PMB887X_SGOLD_FULL
++  return false;
++#else
++  return fs->usb_owner && fs->usb_owner != nxsched_gettid();
++#endif
++}
++
++static bool usb_owned(FAR struct sieffs_mountpt_s *fs)
++{
++#ifdef CONFIG_PMB887X_SGOLD_FULL
++  return false;
++#else
++  return fs->usb_owner == nxsched_gettid();
++#endif
++}
++
++#ifndef CONFIG_PMB887X_SGOLD_FULL
++int usb_volume_apply(FAR const char *mount, enum usb_change change,
++                     FAR const char *from, FAR const char *path)
++{
++  FAR struct sieffs_mountpt_s *fs;
++  FAR struct inode *node;
++  size_t root = strlen(mount);
++  int ret = usb_volume_lock(mount, &node, &fs);
++
++  if (ret < 0)
++    {
++      return ret;
++    }
++
++  path += root;
++  from = from ? from + root : NULL;
++  sieffs_clock(fs);
++  if (!usb_owned(fs))
++    {
++      ret = -EPERM;
++    }
++  else
++    {
++      switch (change)
++        {
++          case USB_PUT:
++          case USB_PUT_PHONE_WINS:
++            ret = usb_snapshot_put(&fs->usb, from, path,
++                                   change == USB_PUT_PHONE_WINS);
++            break;
++
++          case USB_RECASE:
++            ret = usb_snapshot_recase(&fs->usb, from, path);
++            break;
++
++          case USB_MAKE_DIR:
++            ret = usb_snapshot_make_dir(&fs->usb, path);
++            break;
++
++          default:
++            ret = usb_snapshot_remove(&fs->usb, path,
++                                      change == USB_REMOVE_DIR);
++            break;
++        }
++
++      ret = ret > 0 ? ret : sieffs_errno(fs, ret);
++    }
++
++  nxmutex_unlock(&fs->lock);
++  inode_release(node);
++  return ret;
++}
++#endif
++
++/* For housekeeping, which would only slow the USB transfers down. */
++
+ static int sieffs_access(FAR struct sieffs_mountpt_s *fs)
+ {
+   int ret = nxmutex_lock(&fs->lock);
+@@ -646,7 +764,7 @@
+     }
+ 
+   sieffs_path(path, relpath);
+-  ret = sieffs_access(fs);
++  ret = nxmutex_lock(&fs->lock);
+   if (ret < 0)
+     {
+       fs_heap_free(sf->piece);
+@@ -655,7 +773,20 @@
+     }
+ 
+   sieffs_clock(fs);
+-  ret = sieffs_errno(fs, sieffs_open(&fs->vol, path, oflag, sf->piece, &sf->file));
++  if (sf->piece != NULL && usb_shared(fs))
++    {
++      ret = usb_snapshot_open(&fs->usb, path, oflag, sf->piece, &sf->file,
++                              &sf->usb);
++    }
++  else
++    {
++      ret = sieffs_open(&fs->vol, sf->piece == NULL && usb_owned(fs) ?
++                        usb_snapshot_source(&fs->usb, path) : path,
++                        oflag, sf->piece, &sf->file);
++    }
++
++  sf->epoch = fs->usb.epoch;
++  ret = sieffs_errno(fs, ret);
+   if (ret == OK)
+     {
+       fs->opened++;
+@@ -700,6 +831,11 @@
+   if (last)
+     {
+       ret = sieffs_errno(fs, sieffs_close(&sf->file));
++      if (sf->usb != NULL)
++        {
++          usb_snapshot_close(&fs->usb, sf->usb);
++        }
++
+       fs->writers -= sf->piece != NULL;
+       fs->opened--;
+     }
+@@ -726,12 +862,18 @@
+   FAR struct sieffs_file_s *sf = filep->f_priv;
+   ssize_t ret;
+ 
+-  ret = sieffs_access(fs);
++  ret = nxmutex_lock(&fs->lock);
+   if (ret < 0)
+     {
+       return ret;
+     }
+ 
++  if (sf->piece == NULL && usb_owned(fs) && sf->epoch != fs->usb.epoch)
++    {
++      nxmutex_unlock(&fs->lock);
++      return -ESTALE;
++    }
++
+   sf->file.pos = filep->f_pos;
+   ret = sieffs_read(&sf->file, buffer, buflen);
+   if (ret > 0)
+@@ -768,7 +910,13 @@
+     }
+ 
+   sf->file.pos = filep->f_pos;
+-  ret = sieffs_write(&sf->file, buffer, buflen);
++  ret = buflen > 0 && usb_shared(fs) && sf->usb != NULL ?
++        usb_snapshot_write(&fs->usb, sf->usb, sf->file.pos) : 0;
++  if (ret == 0)
++    {
++      ret = sieffs_write(&sf->file, buffer, buflen);
++    }
++
+   if (ret > 0)
+     {
+       filep->f_pos = sf->file.pos;
+@@ -789,7 +937,7 @@
+   FAR struct sieffs_file_s *sf = filep->f_priv;
+   int ret;
+ 
+-  ret = sieffs_access(fs);
++  ret = nxmutex_lock(&fs->lock);
+   if (ret < 0)
+     {
+       return ret;
+@@ -830,7 +978,14 @@
+     }
+ 
+   sieffs_clock(fs);
+-  ret = sieffs_errno(fs, sieffs_truncate(&sf->file, length));
++  ret = usb_shared(fs) && sf->usb != NULL ?
++        usb_snapshot_truncate(&fs->usb, sf->usb, length) : 0;
++  if (ret == 0)
++    {
++      ret = sieffs_truncate(&sf->file, length);
++    }
++
++  ret = sieffs_errno(fs, ret);
+   nxmutex_unlock(&fs->lock);
+   return ret;
+ }
+@@ -940,7 +1095,7 @@
+     }
+ 
+   sieffs_path(sd->path, relpath);
+-  ret = sieffs_access(fs);
++  ret = nxmutex_lock(&fs->lock);
+   if (ret < 0)
+     {
+       fs_heap_free(sd);
+@@ -998,13 +1153,19 @@
+   sieffs_dirent_t de;
+   int ret;
+ 
+-  ret = sieffs_access(fs);
++  ret = nxmutex_lock(&fs->lock);
+   if (ret < 0)
+     {
+       return ret;
+     }
+ 
+-  ret = sieffs_readdir(&sd->dir, &de);
++  do
++    {
++      ret = sieffs_readdir(&sd->dir, &de);
++    }
++  while (ret > 0 && usb_shared(fs) && sd->path[1] == '\0' &&
++         usb_snapshot_hidden(de.name));
++
+   nxmutex_unlock(&fs->lock);
+   if (ret < 0)
+     {
+@@ -1021,8 +1182,8 @@
+   return OK;
+ }
+ 
+-/* The next entry of the directory open as FD with its size, for the USB
+- * disk (platform/usb.h): a stat() of every path searches the directory
++/* The next entry the owner sees of the directory open as FD, with its size,
++ * for the USB disk (platform/usb.h): a stat() of every path searches the directory
+  * again for each. A path is found by the hash its entry holds, so only an
+  * entry with another hash than its name's can be one no path leads to:
+  * its type is DTYPE_UNKNOWN. Returns 1, 0 at the end, or a negated errno.
+@@ -1052,7 +1213,7 @@
+       sd->base.fd_root->u.i_mops == &g_sieffs_operations)
+     {
+       fs  = sd->base.fd_root->i_private;
+-      ret = sieffs_access(fs);
++      ret = nxmutex_lock(&fs->lock);
+     }
+ 
+   if (ret < 0)
+@@ -1061,7 +1222,18 @@
+       return ret;
+     }
+ 
+-  ret = sieffs_readdir(&sd->dir, &de);
++  do
++    {
++      ret = sieffs_readdir(&sd->dir, &de);
++      if (ret > 0 && usb_owned(fs))
++        {
++          snprintf(path, sizeof(path), "%s/%s",
++                   sd->path[1] == '\0' ? "" : sd->path, de.name);
++        }
++    }
++  while (ret > 0 && usb_owned(fs) &&
++         !usb_snapshot_entry(&fs->usb, path, &de.is_dir, &de.size));
++
+   if (ret > 0)
+     {
+       strlcpy(entry->d_name, de.name, sizeof(entry->d_name));
+@@ -1105,7 +1277,7 @@
+   sieffs_dir_t again;
+   int ret;
+ 
+-  ret = sieffs_access(fs);
++  ret = nxmutex_lock(&fs->lock);
+   if (ret < 0)
+     {
+       return ret;
+@@ -1552,39 +1724,45 @@
+ 
+ static int sieffs_nameop(FAR struct inode *mountpt, FAR const char *relpath,
+                          CODE int (*op)(FAR sieffs_volume_t *,
+-                                        FAR const char *))
++                                        FAR const char *),
++                         CODE int (*shared)(FAR struct usb_snapshot *,
++                                            FAR const char *))
+ {
+   FAR struct sieffs_mountpt_s *fs = mountpt->i_private;
+   char path[SIEFFS_PATH_MAX];
+   int ret;
+ 
+   sieffs_path(path, relpath);
+-  ret = sieffs_access(fs);
++  ret = nxmutex_lock(&fs->lock);
+   if (ret < 0)
+     {
+       return ret;
+     }
+ 
+   sieffs_clock(fs);
+-  ret = sieffs_errno(fs, op(&fs->vol, path));
++  ret = usb_shared(fs) ? shared(&fs->usb, path) : op(&fs->vol, path);
++  ret = sieffs_errno(fs, ret);
+   nxmutex_unlock(&fs->lock);
+   return ret;
+ }
+ 
+ static int sieffs_vfs_unlink(FAR struct inode *mountpt, FAR const char *relpath)
+ {
+-  return sieffs_nameop(mountpt, relpath, sieffs_unlink);
++  return sieffs_nameop(mountpt, relpath, sieffs_unlink,
++                       USB_SNAPSHOT(usb_snapshot_unlink));
+ }
+ 
+ static int sieffs_vfs_mkdir(FAR struct inode *mountpt, FAR const char *relpath,
+                         mode_t mode)
+ {
+-  return sieffs_nameop(mountpt, relpath, sieffs_mkdir);
++  return sieffs_nameop(mountpt, relpath, sieffs_mkdir,
++                       USB_SNAPSHOT(usb_snapshot_mkdir));
+ }
+ 
+ static int sieffs_vfs_rmdir(FAR struct inode *mountpt, FAR const char *relpath)
+ {
+-  return sieffs_nameop(mountpt, relpath, sieffs_rmdir);
++  return sieffs_nameop(mountpt, relpath, sieffs_rmdir,
++                       USB_SNAPSHOT(usb_snapshot_rmdir));
+ }
+ 
+ /****************************************************************************
+@@ -1602,14 +1780,16 @@
+ 
+   sieffs_path(old, oldrelpath);
+   sieffs_path(new, newrelpath);
+-  ret = sieffs_access(fs);
++  ret = nxmutex_lock(&fs->lock);
+   if (ret < 0)
+     {
+       return ret;
+     }
+ 
+   sieffs_clock(fs);
+-  ret = sieffs_errno(fs, sieffs_rename(&fs->vol, old, new));
++  ret = usb_shared(fs) ? usb_snapshot_rename(&fs->usb, old, new) :
++        sieffs_rename(&fs->vol, old, new);
++  ret = sieffs_errno(fs, ret);
+   nxmutex_unlock(&fs->lock);
+   return ret;
+ }
+@@ -1671,7 +1851,7 @@
+     }
+ 
+   sieffs_path(path, relpath);
+-  ret = sieffs_access(fs);
++  ret = nxmutex_lock(&fs->lock);
+   if (ret < 0)
+     {
+       return ret;

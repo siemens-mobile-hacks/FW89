@@ -26,6 +26,8 @@ struct usb_work {
 	uint32_t files;                   /* listed */
 	uint64_t listed;                  /* their bytes */
 	uint32_t done, total;             /* of the save, about a sector each */
+	unsigned saves;                   /* that changed files */
+	unsigned conflicts;               /* files the phone changed too, kept under another name */
 	/* Called between the parts of a save in the background, or NULL. It may answer commands for
 	 * other disks. */
 	void (*step)(void);
@@ -34,6 +36,7 @@ extern struct usb_work usb_work;
 
 struct storaged_usb_status;
 void usb_publish(const struct storaged_usb_status *status);
+void usb_files_changed(void);
 void usb_card_open(struct usb_disk *disk);
 bool usb_card_changed(void);
 /* Lists every file, which takes seconds. Calls idle between files and gives up once it returns false.

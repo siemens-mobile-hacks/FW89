@@ -9,12 +9,14 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <sys/param.h>
 #include <sys/stat.h>
 #include <sys/statfs.h>
 #include <time.h>
 #include <unistd.h>
 
+#include <platform/paths.h>
 #include <platform/usb.h>
 #include "usb_disk.h"
 #include "usb_fat.h"
@@ -168,19 +170,24 @@ static void close_reader(void) {
 	reader = -1;
 }
 
-/* Opening a file searches its folder: keep the last one open. */
+/* Opening a file searches its folder: keep the last one open. It has to be opened again after the
+ * phone changed it. */
 static bool read_file(const char *name, uint32_t offset, uint8_t *data, int n) {
-	if (reader < 0 || strcmp(reader_path, name)) {
-		close_reader();
-		reader = open(name, O_RDONLY);
-		if (reader < 0)
-			return false;
-		strcpy(reader_path, name);
+	for (;;) {
+		bool fresh = reader < 0 || strcmp(reader_path, name);
+		if (fresh) {
+			close_reader();
+			reader = open(name, O_RDONLY);
+			if (reader < 0)
+				return false;
+			strcpy(reader_path, name);
+		}
+		bool ok = lseek(reader, offset, SEEK_SET) == (off_t)offset && read(reader, data, n) == n;
+		if (!ok || !active->claimed)
+			close_reader();
+		if (ok || fresh)
+			return ok;
 	}
-	bool ok = lseek(reader, offset, SEEK_SET) == (off_t)offset && read(reader, data, n) == n;
-	if (!ok || !active->claimed)
-		close_reader();
-	return ok;
 }
 
 /* A refused write can take back the ones before it that were still in the file system's buffer,
@@ -784,7 +791,7 @@ static bool export_tree(struct folder *folder, unsigned depth) {
 		return false;
 	DIR *dir = opendir(path);
 	if (!dir)
-		return false;
+		return depth && errno == ENOENT; /* the phone just deleted it */
 	size_t end = strlen(path);
 	bool ok = true;
 	static struct dirent entry;
@@ -798,7 +805,7 @@ static bool export_tree(struct folder *folder, unsigned depth) {
 		uint32_t size;
 		int got = usb_volume_entry(dirfd(dir), de, &size);
 		if (got <= 0) {
-			ok = !got;
+			ok = !got || (depth && got == -ENOENT);
 			break;
 		}
 		unsigned length = is_short_name(de->d_name) ? 0 : long_name(de->d_name, name);
@@ -1163,58 +1170,55 @@ static bool rename_cases(struct tree *tree) {
 			return false;
 		memcpy(path, old->path, end);
 		strcpy(path + end, name);
-		if (rename(old->path, path) < 0)
+		if (usb_volume_apply(active->root, USB_RECASE, old->path, path) < 0)
 			return false;
 	}
 	return true;
 }
 
+/* What only the phone's own programs read. Two versions of it are of no use to anyone. */
+static bool phones_own(const char *name) {
+	static const char *const folders[] = {FW89_VAR "/", "/data/System/SMS/"};
+	if (strcmp(active->root, "/data"))
+		return true;
+	for (unsigned i = 0; i < ARRAY_SIZE(folders); i++)
+		if (!strncasecmp(name, folders[i], strlen(folders[i])))
+			return true;
+	return false;
+}
+
+/* The phone may have changed any of these files since. */
 static bool install(struct tree *tree, bool *whole) {
 	close_reader();
 	if (!rename_cases(tree))
 		return false;
-	/* Children precede parents in the list. Make the full path for each. */
 	for (struct entry *e = tree->first; e; e = e->next) {
 		if (!e->directory || lookup(&active->files, e->path))
 			continue;
-		strcpy(path, e->path);
-		for (char *p = path + strlen(active->root) + 1;; p++) {
-			if (*p && *p != '/')
-				continue;
-			char c = *p;
-			*p = 0;
-			if (mkdir(path, 0777) < 0 && errno != EEXIST)
-				return false;
-			if (!c)
-				break;
-			*p = c;
-		}
+		int ret = usb_volume_apply(active->root, USB_MAKE_DIR, NULL, e->path);
+		if (ret < 0)
+			return false;
+		usb_work.conflicts += ret;
 	}
 	for (struct entry *e = tree->first; e; e = e->next) {
 		if (!e->segment)
 			continue;
-		char temp[40], backup[40];
+		char temp[40];
 		temporary(temp, e->segment, 't');
-		temporary(backup, e->segment, 'b');
-		bool replace = lookup(&active->files, e->path) != NULL;
-		if (replace && rename(e->path, backup) < 0)
+		int ret = usb_volume_apply(active->root, phones_own(e->path) ? USB_PUT_PHONE_WINS : USB_PUT, temp, e->path);
+		if (ret < 0)
 			return false;
-		if (rename(temp, e->path) < 0) {
-			if (replace)
-				rename(backup, e->path);
-			return false;
-		}
+		usb_work.conflicts += ret;
 		e->segment->gone = true;
-		if (replace && unlink(backup) < 0)
-			return false;
 		step(FILE_WORK);
 	}
 	/* A folder can still hold what the disk couldn't show. */
 	for (struct entry *e = active->files.first; e; e = e->next) {
 		if (lookup(tree, e->path))
 			continue;
-		if ((e->directory ? rmdir(e->path) : unlink(e->path)) < 0 && errno != ENOENT) {
-			printf("usb: cannot delete %s: %d\n", e->path, errno);
+		int ret = usb_volume_apply(active->root, e->directory ? USB_REMOVE_DIR : USB_REMOVE, NULL, e->path);
+		if (ret < 0) {
+			printf("usb: cannot delete %s: %d\n", e->path, -ret);
 			*whole = false;
 		}
 		step(FILE_WORK);
@@ -1264,6 +1268,7 @@ static bool import(void) {
 	active->locations = locations;
 	active->location_count = count;
 	active->dirty = !whole;
+	usb_work.saves++;
 	return true;
 }
 

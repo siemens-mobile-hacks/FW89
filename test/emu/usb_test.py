@@ -175,6 +175,50 @@ def usb_ip_port(name):
     return int(re.search(r'USB/IP listening on 127\.0\.0\.1:(\d+)', log)[1])
 
 
+def console(phone, command):
+    subprocess.run([sys.executable, ROOT / 'tools/emu/emu.py', 'serial', phone.name, '--send',
+                    command + '\\r'], check=True, stdout=subprocess.DEVNULL)
+
+
+def check_both(phone, port, connector, lun):
+    """The phone goes on writing to /data. A file both sides change is kept twice."""
+    console(phone, 'fw89 test-cfg trace=1')
+    console(phone, 'echo old > /data/replace.txt')
+    pos = len(phone.serial())
+    emu.monitor(phone.name, connector + 'usb-cable')
+    host = Host(port)
+    try:
+        host.ready(lun)
+        console(phone, 'echo newer > /data/replace.txt')
+        console(phone, 'echo phone > /data/both.txt')
+        console(phone, 'echo added > /data/added.txt')
+        console(phone, 'rm /data/unplug.txt')
+        # Only a scan of the music brings it back. A card back from USB starts one of its own.
+        index = '/data/fw89var/cache/mediad'
+        if not lun:
+            console(phone, f'rm {index}/library.idx')
+        emu.phone_sleep(phone.name, 2)
+        assert lun or 'library.idx' not in phone.ls(index)
+        files = {k.lower(): v for k, v in phone.ls('/data').items()}
+        assert files.get('replace.txt') == 6 and files.get('added.txt') == 6, files
+        assert 'unplug.txt' not in files and not any(k.startswith('.fw89-') for k in files), files
+        write_file(host, lun, b'data', filename=b'BOTH    TXT')
+        emu.monitor(phone.name, connector + 'data-cable')
+        phone.wait(pos, 'usb: detached')
+    finally:
+        host.sock.close()
+    phone.wait(pos, 'ui: error The PC and the phone')
+    keys = qemu_keys(phone.a.board, tomllib.loads((ROOT / f'boards/{phone.a.board}.toml').read_text())['keys'])
+    emu.key(phone.name, keys['center'])
+    files = {k.lower(): v for k, v in phone.ls('/data').items()}
+    assert files.get('both.txt') == 15 and files.get('both (phone).txt') == 6, files
+    assert files.get('replace.txt') == 6 and files.get('added.txt') == 6, files
+    assert 'unplug.txt' not in files and not any(k.startswith('.fw89-') for k in files), files
+    emu.phone_sleep(phone.name, 2)
+    assert 'library.idx' in phone.ls(index), 'the music was not scanned'
+    print('usb: the phone wrote to /data during the connection')
+
+
 def check_disks(phone, port, card):
     host = Host(port)
     try:
@@ -391,6 +435,7 @@ def run(a, flash, card):
         assert files.get('unplug.txt') == 15 and files.get('usbtest.txt') == 15
         print('usb: reconnect and unplug without eject passed')
         print('usb: the log is saved at every hand-over')
+        check_both(phone, port, connector, lun)
         check_app(phone, port, connector, lun)
     finally:
         emu.stop(a.name, quiet=True)

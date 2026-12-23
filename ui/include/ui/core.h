@@ -603,6 +603,8 @@ void ui_charge_fault(void);
 void ui_toast_show(const char *text, uint16_t icon);
 /* An error over every screen until OK (fw89_error; doc/ui/README.md, "Errors"). */
 void ui_error_show(const char *text);
+/* The same for what isn't a failure. TITLE is a translation: not copied. */
+void ui_notice_show(const char *title, const char *text);
 bool ui_error_shown(void);
 void ui_error_close(void);
 void ui_error_key(const struct fw89_key *k);

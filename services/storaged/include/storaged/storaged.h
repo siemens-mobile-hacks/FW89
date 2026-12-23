@@ -12,6 +12,7 @@
  * STORAGED_EVT_USB on the same topic has the USB drive's struct storaged_usb_status: at every
  * change of the phase, and a few times a second while its numbers change. STORAGED_REQ_USB answers
  * with it, for a receiver that lost an event. STORAGED_REQ_USB_ACTION asks for a storaged_usb_action.
+ * STORAGED_EVT_FILES follows once a disk of the phone's own files that the PC wrote to is back.
  *
  * Console lines (test/emu/card_test.py):
  *   storaged: no card answered (cd <high|low>)
@@ -70,6 +71,7 @@ struct storaged_usb_status {
 	uint8_t percent;   /* LISTING, SAVING */
 	bool writes;       /* SAVING: there are files to write */
 	uint16_t failures; /* saves that lost something, since the start */
+	uint16_t twice;    /* files changed on both sides and kept as two, since the start */
 	uint32_t files;    /* listed */
 	uint32_t read_kib, written_kib; /* by the PC, since the cable went in */
 	uint32_t unsaved_kib;

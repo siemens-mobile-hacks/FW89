@@ -73,6 +73,14 @@ expect home+error
 shot failed
 key center
 expect home
+# A file changed on both sides.
+usb connected
+usb saving writes=1
+usb off twice=1
+expect home+error
+shot twice
+key center
+expect home
 cfg lang=ru
 usb listing files=522
 shot listing-ru

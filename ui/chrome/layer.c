@@ -60,6 +60,7 @@ static struct {
 	/* Errors not yet closed, oldest first. */
 	struct {
 		char *text;
+		const char *title; /* NULL: an error */
 		bool in_call; /* raised during a call: shown over it */
 	} err[ERROR_MAX];
 	unsigned err_n;
@@ -821,12 +822,13 @@ static void error_thumb(void) {
 	lv_obj_set_y(L.err_thumb, top + below ? (view - h) * top / (top + below) : 0);
 }
 
-static void build_error(const char *text) {
+static void build_error(const char *title, const char *text) {
 	L.err_built = text;
 	L.err_obj = ui_box(lv_layer_top());
 	lv_obj_set_size(L.err_obj, UI_SCREEN_W, UI_SCREEN_H);
 	lv_obj_t *area = ui_overlay_area(L.err_obj, true, LV_FLEX_ALIGN_CENTER);
-	lv_obj_t *c = ui_dialog_card(area, FW89_ICON_WARNING, UI_C_WARN, ui_tr("ui.error"));
+	lv_obj_t *c = ui_dialog_card(area, title ? FW89_ICON_INFO : FW89_ICON_WARNING, title ? UI_C_ACCENT : UI_C_WARN,
+	                             title ? title : ui_tr("ui.error"));
 	lv_obj_t *row = ui_row(c, UI_SPACE_XS);
 	lv_obj_set_width(row, LV_PCT(100));
 	L.err_box = ui_box(row);
@@ -862,11 +864,11 @@ static void error_sync(void) {
 		return;
 	error_drop();
 	if (text)
-		build_error(text);
+		build_error(L.err[i].title, text);
 	ui_changed();
 }
 
-void ui_error_show(const char *text) {
+void ui_notice_show(const char *title, const char *text) {
 	if (ui_test.trace)
 		printf("ui: error %s\n", text);
 	/* A failure that repeats before it was read is one dialog. */
@@ -883,8 +885,13 @@ void ui_error_show(const char *text) {
 		return;
 	}
 	L.err[L.err_n].text = copy;
+	L.err[L.err_n].title = title;
 	L.err[L.err_n++].in_call = ui_call_shown;
 	restack();
+}
+
+void ui_error_show(const char *text) {
+	ui_notice_show(NULL, text);
 }
 
 void fw89_error(const char *text) {

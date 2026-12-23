@@ -243,9 +243,10 @@ header saying what it changes and why, and must be rebased when the NuttX pin mo
 | `0011-tun-release-pending.patch` | frees the packets still queued when a TUN device closes | Bluetooth PAN and GPRS open and close theirs |
 | `0012-cond-timeout-waiters.patch` | `libs/libc/pthread`: a timed-out `pthread_cond_clockwait()` takes itself off the condition's waiter count, or consumes the post a signaller already sent it | the count only grew, so each broadcast posted once for every waiter that had ever timed out, and later waits on that condition returned at once: a 20 ms wait ran about 2,000 times a second |
 | `0012-fw89-appfs.patch` | registers the file system of packaged apps (`/app`, `fw89app`) with `CONFIG_FW89_APPFS` | installed packages are read in place from the apps area |
-| `0013-sieffs-usb.patch` | a volume can be claimed for USB: the mount stays, the claim is refused while a file is open for writing, and other threads' calls wait | a PC writes `/data` over USB mass storage |
+| `0013-sieffs-usb.patch` | a volume can be claimed for USB: the mount stays, and the claim is refused while a file is open for writing | a PC writes `/data` over USB mass storage |
 | `0014-sieffs-tidy.patch` | an ioctl that reclaims a volume's obsolete blocks | powerd does it while the phone is idle, so a full volume's writes don't wait for it |
 | `0015-sieffs-usb-listing.patch` | entry sizes come with the directory read | listing a claimed volume with thousands of files without a path lookup per file |
+| `0016-sieffs-usb-shared.patch` | calls `fw89_usb_snapshot.c` (the board's sources) for each change of a claimed volume | the phone goes on writing during USB, while the PC keeps the files as they were listed |
 
 To make or rebase a patch, change a scratch copy of the NuttX files and write a `diff -u` with
 `a/` and `b/` prefixes relative to NuttX's top directory below the header.

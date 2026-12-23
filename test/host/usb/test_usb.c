@@ -147,6 +147,37 @@ int usb_volume_entry(int fd, struct dirent *entry, uint32_t *size) {
 	return 1;
 }
 
+static int refused(int r) {
+	return r < 0 ? -errno : 0;
+}
+
+/* Without the phone's part, which test_usb_both.c has. */
+int usb_volume_apply(const char *mount, enum usb_change change, const char *from, const char *name) {
+	char path[300];
+	assert(owned && !strcmp(mount, "data"));
+	snprintf(path, sizeof(path), "%s", name);
+	for (char *p = strchr(path, '/') + 1; (change == USB_MAKE_DIR || change == USB_PUT_PHONE_WINS) && (p = strchr(p, '/')); p++) {
+		*p = 0;
+		if (mkdir(path, 0777) < 0 && errno != EEXIST)
+			return -errno;
+		*p = '/';
+	}
+	switch (change) {
+		case USB_MAKE_DIR:
+			return mkdir(name, 0777) < 0 && errno != EEXIST ? -errno : 0;
+		case USB_RECASE:
+			return refused(rename(from, name));
+		case USB_REMOVE:
+			return unlink(name) < 0 && errno != ENOENT ? -errno : 0;
+		case USB_REMOVE_DIR:
+			return rmdir(name) < 0 && errno != ENOENT ? -errno : 0;
+		default:
+			if (unlink(name) < 0 && errno != ENOENT)
+				return -errno;
+			return refused(rename(from, name));
+	}
+}
+
 int usb_command(void *p, unsigned capacity) {
 	assert(capacity == sizeof(command));
 	memcpy(p, command, capacity);

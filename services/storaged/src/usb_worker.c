@@ -67,6 +67,7 @@ static void report(void) {
 	pthread_mutex_lock(&lock);
 	struct storaged_usb_status old = status;
 	status.files = usb_work.files;
+	status.twice = usb_work.conflicts;
 	status.read_kib = usb_work.read / 2;
 	status.written_kib = usb_work.written / 2;
 	status.unsaved_kib = (usb_work.unsaved + 1) / 2;
@@ -148,6 +149,11 @@ static void release(struct usb_disk *d) {
 		d->release(d->ctx);
 	d->release = NULL;
 	d->sync = NULL;
+	/* A synchronize saves too. */
+	static unsigned known;
+	if (known != usb_work.saves)
+		usb_files_changed();
+	known = usb_work.saves;
 }
 
 /* Saves what the PC ejected or stopped. True if a disk went back to the phone. */

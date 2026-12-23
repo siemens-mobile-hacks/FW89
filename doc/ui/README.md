@@ -263,13 +263,14 @@ name, and `#` there doesn't close it while it works. Goldens `usb-*` (`test/ui/u
 - Connected: **Disconnect USB**, **Sync now**, and what the PC read, wrote and has not saved yet.
 - *Waiting for the PC to finish writing*: after either, until the PC has not written for 1.5 s.
 - *Saving files*, with progress: after Disconnect, Sync now, an eject on the PC and pulling the
-  cable alike. The phone can be used meanwhile, except for the files of its memory.
+  cable alike. The phone and its files can be used meanwhile.
 - *Connecting again* after Sync now: the PC sees the files as they are now.
 - *Disconnected* after Disconnect, Cancel or once the PC ejected every disk: until the cable is out
   and in again. This one can be closed.
 
 It closes by itself when the cable is out and all is saved. A save that lost something is an error
-dialog. Switching off or restarting waits for the save, up to three minutes.
+dialog, and a file changed on both sides is one titled *Two versions* (`ui_notice_show()`). Switching off
+or restarting waits for the save, up to three minutes.
 
 ### Screenshots
 

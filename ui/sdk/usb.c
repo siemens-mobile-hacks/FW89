@@ -41,6 +41,8 @@ static void take(const struct bus_msg *m) {
 	heard_ms = ui_ms();
 	if (usb.failures != old.failures)
 		fw89_error(ui_tr("usb.failed"));
+	else if (usb.twice != old.twice)
+		ui_notice_show(ui_tr("usb.twice_title"), ui_tr("usb.twice"));
 	bool began = usb.phase == STORAGED_USB_LISTING && old.phase != usb.phase;
 	/* A save of nothing but the PC's own bookkeeping is over at once. */
 	bool saves = usb.phase == STORAGED_USB_SAVING && usb.writes && !(old.phase == usb.phase && old.writes);
@@ -54,7 +56,7 @@ static void take(const struct bus_msg *m) {
 	if (usb.phase == STORAGED_USB_OFF) {
 		if (app)
 			ui_app_end(app);
-		if (old.phase == STORAGED_USB_SAVING && old.writes && usb.failures == old.failures)
+		if (old.phase == STORAGED_USB_SAVING && old.writes && usb.failures == old.failures && !ui_error_shown())
 			ui_toast_show(ui_tr("usb.saved"), FW89_ICON_CHECK_CIRCLE);
 	}
 	ui_status_changed();
