@@ -798,7 +798,8 @@ static int command_within(unsigned op, const uint8_t *params, uint8_t len, struc
 				       status ? "command-status" : "complete", code);
 			return code ? -EIO : 0;
 		}
-		printf("bluetooth: cmd %04x got reply for %04x\n", op, a[0] | ((unsigned)a[1] << 8));
+		if (!closing) /* a page or a search ends with the radio */
+			printf("bluetooth: cmd %04x got reply for %04x\n", op, a[0] | ((unsigned)a[1] << 8));
 	}
 	if (rc)
 		printf("bluetooth: cmd %04x failed %d\n", op, rc);

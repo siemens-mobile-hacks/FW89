@@ -22,6 +22,13 @@ enum {
 	KEY_REPLY = 0x40b, KEY_NEG = 0x40c, PIN = 0x40d, PIN_NEG = 0x40e, AUTH = 0x411, ENCRYPT = 0x413,
 	REMOTE_NAME = 0x419,
 };
+
+/* A peer's packet this side can't take: the line says which check it was. */
+static int protocol_error(int line) {
+	printf("bluetooth: link.c:%d refused a packet\n", line);
+	return -EPROTO;
+}
+
 enum phase { PAGE, AUTHENTICATE, SECURE, CHANNEL, CONFIG, NETWORK, ONLINE, AUTHORIZE };
 struct channel {
 	uint16_t local, remote, mtu;
@@ -212,11 +219,11 @@ static int transmit(struct link *l) {
 
 static int configure(struct link *l, uint8_t id, const uint8_t *p, size_t n) {
 	if (n < 4 || get(p) != CID || !l->cid || get(p + 2))
-		return -EPROTO;
+		return protocol_error(__LINE__);
 	uint16_t mtu = 672;
 	for (size_t i = 4; i < n;) {
 		if (i + 2 > n || i + 2 + p[i + 1] > n)
-			return -EPROTO;
+			return protocol_error(__LINE__);
 		if (p[i] == 1 && p[i + 1] == 2)
 			mtu = get(p + i + 2);
 		i += 2 + p[i + 1];
@@ -259,10 +266,10 @@ static unsigned sdp_cid(const struct link *l) {
 static int incoming(struct link *l, uint8_t code, uint8_t id, const uint8_t *p, size_t n) {
 	uint8_t rsp[10] = {0};
 	if (n < 4)
-		return -EPROTO;
+		return protocol_error(__LINE__);
 	if (code == 2) {
 		if (n != 4 || get(p + 2) < CID)
-			return -EPROTO;
+			return protocol_error(__LINE__);
 		put(rsp + 2, get(p + 2));
 		if (l->phase == AUTHORIZE) {
 			if (!l->deferred_id) {
@@ -321,14 +328,14 @@ static int incoming(struct link *l, uint8_t code, uint8_t id, const uint8_t *p, 
 		return signal_send(l, 3, id, rsp, 8);
 	}
 	if (get(p) < sdp_cid(l) || get(p) >= sdp_cid(l) + 4)
-		return -EPROTO;
+		return protocol_error(__LINE__);
 	unsigned i = get(p) - sdp_cid(l);
 	struct channel *c = &l->channels[i];
 	if (!c->remote || (c->pending_id && code != 6))
-		return -EPROTO;
+		return protocol_error(__LINE__);
 	if (code == 6) {
 		if (n != 4 || get(p + 2) != c->remote)
-			return -EPROTO;
+			return protocol_error(__LINE__);
 		if (i == 3) {
 			avrcp_closed();
 			l->remote_tail = l->remote_head;
@@ -361,15 +368,15 @@ static int incoming(struct link *l, uint8_t code, uint8_t id, const uint8_t *p, 
 		return signal_send(l, 7, id, p, n);
 	}
 	if (get(p + 2))
-		return -EPROTO;
+		return protocol_error(__LINE__);
 	if (code == 4) {
 		for (size_t off = 4; off < n;) {
 			if (off + 2 > n || off + 2 + p[off + 1] > n)
-				return -EPROTO;
+				return protocol_error(__LINE__);
 			if (p[off] == 1 && p[off+1] == 2) {
 				unsigned size = get(p + off + 2);
 				if (size < 48)
-					return -EPROTO;
+					return protocol_error(__LINE__);
 				c->mtu = size < MTU ? size : MTU;
 			}
 			off += 2 + p[off+1];
@@ -379,7 +386,7 @@ static int incoming(struct link *l, uint8_t code, uint8_t id, const uint8_t *p, 
 		return signal_send(l, 5, id, rsp, 6);
 	}
 	if (n < 6 || id != 10 + i || get(p + 4))
-		return -EPROTO;
+		return protocol_error(__LINE__);
 	c->rx = true;
 	return 0;
 }
@@ -393,7 +400,7 @@ static int open_service(struct link *l, unsigned i) {
 static int accept_service(struct link *l, unsigned id, const uint8_t *p, size_t n) {
 	unsigned i = l->opening;
 	if (!i || n != 8 || id != 20 + i || get(p + 2) != CID + i)
-		return -EPROTO;
+		return protocol_error(__LINE__);
 	if (get(p + 4) == 1)
 		return 0;
 	if (get(p + 4) || get(p) < CID)
@@ -418,7 +425,7 @@ static int signal_one(struct link *l, uint8_t code, uint8_t id, const uint8_t *p
 		return -EPROTONOSUPPORT;
 	case 3:
 		if (n != 8 || id != 1 || l->phase != CHANNEL || get(p + 2) != CID)
-			return -EPROTO;
+			return protocol_error(__LINE__);
 		if (get(p + 4) == 1)
 			return 0;
 		if (get(p + 4) || get(p) < 0x40)
@@ -434,7 +441,7 @@ static int signal_one(struct link *l, uint8_t code, uint8_t id, const uint8_t *p
 		return configure(l, id, p, n);
 	case 5:
 		if (n < 6 || id != 2 || get(p) != CID || l->phase != CONFIG)
-			return -EPROTO;
+			return protocol_error(__LINE__);
 		if (get(p + 4) == 4)
 			return 0;
 		if (get(p + 4) || get(p + 2))
@@ -450,7 +457,7 @@ static int signal_one(struct link *l, uint8_t code, uint8_t id, const uint8_t *p
 		break;
 	case 10:
 		if (n != 2)
-			return -EPROTO;
+			return protocol_error(__LINE__);
 		put(r, get(p));
 		if (get(p) == 2)
 			return signal_send(l, 11, id, r, 8);
@@ -478,7 +485,7 @@ static int channel_data(struct link *l, uint16_t cid, const uint8_t *p, size_t n
 	if (cid == sdp_cid(l) || (l->request->mode != BT_JOIN && cid > CID && cid < CID + 4)) {
 		struct channel *c = &l->channels[cid - sdp_cid(l)];
 		if (!c->rx || !c->tx)
-			return -EPROTO;
+			return protocol_error(__LINE__);
 		if (cid == CID + 3) {
 			if (!l->request->encrypted || l->remote_head - l->remote_tail == 4)
 				return 0;
@@ -492,7 +499,7 @@ static int channel_data(struct link *l, uint16_t cid, const uint8_t *p, size_t n
 		}
 		if (l->request->mode == BT_PUSH && cid == CID + 2) {
 			if (!l->rf)
-				return -EPROTO;
+				return protocol_error(__LINE__);
 			int rc = rfcomm_receive(l->rf, p, n);
 			if (!rc) {
 				int progress = rfcomm_progress(l->rf);
@@ -506,11 +513,11 @@ static int channel_data(struct link *l, uint16_t cid, const uint8_t *p, size_t n
 		if (l->request->mode == BT_PROFILES || l->request->mode == BT_PUSH) {
 			if (cid != CID + 1 || l->push_channel || n < 8 || p[0] != 7 || p[1] || p[2] != 1 ||
 			    ((unsigned)p[3] << 8 | p[4]) != n - 5)
-				return -EPROTO;
+				return protocol_error(__LINE__);
 			unsigned count = (unsigned)p[5] << 8 | p[6];
 			if (!count || count > n - 8 || p[7 + count] != n - 8 - count ||
 			    count > sizeof(l->sdp) - l->attributes)
-				return -EPROTO;
+				return protocol_error(__LINE__);
 			memcpy(l->sdp + l->attributes, p + 7, count);
 			l->attributes += count;
 			if (p[7 + count])
@@ -542,11 +549,11 @@ static int channel_data(struct link *l, uint16_t cid, const uint8_t *p, size_t n
 		}
 		if (l->request->mode >= BT_AUDIO) {
 			if (cid != CID + 1 || n < 2)
-				return -EPROTO;
+				return protocol_error(__LINE__);
 			bool negotiating = l->request->mode == BT_HEADPHONES && l->phase == CHANNEL;
 			if ((negotiating || l->client.expected) && (p[0] & 3)) {
 				if (l->command_size)
-					return -EPROTO;
+					return protocol_error(__LINE__);
 				int len = avdtp_response(&l->client, p, n, l->control_command);
 				l->request->codecs = l->client.supported;
 				if (len < 0)
@@ -563,7 +570,7 @@ static int channel_data(struct link *l, uint16_t cid, const uint8_t *p, size_t n
 			 * is outstanding. Only allow queries until setup completes. */
 			bool query = p[1] == 1 || p[1] == 2 || p[1] == 12;
 			if (l->control_size || (l->phase != ONLINE && !(negotiating && query)))
-				return -EPROTO;
+				return protocol_error(__LINE__);
 			int len = avdtp_command(p, n, l->control_reply, l->channels[2].tx && l->channels[2].rx);
 			if (len < 0)
 				return len;
@@ -574,7 +581,7 @@ static int channel_data(struct link *l, uint16_t cid, const uint8_t *p, size_t n
 		}
 		if (l->request->mode == BT_GAMEPAD) {
 			if (!n || l->phase != ONLINE)
-				return -EPROTO;
+				return protocol_error(__LINE__);
 			if (cid == CID + 2)
 				return 0;
 			if (*p == 0x15) {
@@ -619,7 +626,7 @@ static int channel_data(struct link *l, uint16_t cid, const uint8_t *p, size_t n
 		return 0;
 	while (n) {
 		if (n < 4 || !p[1] || get(p + 2) > n - 4)
-			return -EPROTO;
+			return protocol_error(__LINE__);
 		size_t bytes = get(p + 2);
 		int rc = signal_one(l, p[0], p[1], p + 4, bytes);
 		if (rc)
@@ -662,13 +669,13 @@ static int fragment(struct link *l, uint16_t flags, const uint8_t *p, size_t n) 
 		return 0;
 	if ((flags & 0x3000) != 0x1000) {
 		if (n < 4 || get(p) > MTU || l->got)
-			return -EPROTO;
+			return protocol_error(__LINE__);
 		l->needed = get(p) + 4;
 	} else if (!l->got) {
-		return -EPROTO;
+		return protocol_error(__LINE__);
 	}
 	if (n > l->needed - l->got)
-		return -EPROTO;
+		return protocol_error(__LINE__);
 	memcpy(l->rx + l->got, p, n);
 	l->got += n;
 	if (l->got != l->needed)
@@ -721,7 +728,7 @@ static int event(struct link *l, uint8_t code, const uint8_t *p, size_t n) {
 		return send_cmd(AUTH, r, 2);
 	case 4:
 		if (n != 10)
-			return -EPROTO;
+			return protocol_error(__LINE__);
 		memcpy(r, p, 6);
 		if (bt_defer_page(p))
 			return 0;
@@ -817,7 +824,7 @@ static int event(struct link *l, uint8_t code, const uint8_t *p, size_t n) {
 		break;
 	case 19:
 		if (!n || n != 1u + 4u * p[0])
-			return -EPROTO;
+			return protocol_error(__LINE__);
 		for (unsigned i = 1; i < n; i += 4) {
 			if (get(p + i) == l->handle) {
 				l->credits += get(p + i + 2);
@@ -926,7 +933,7 @@ static int read_frame(struct link *l) {
 	if (rc <= 0)
 		return rc;
 	if (frame[0] != 2 && frame[0] != 4)
-		return -EPROTO;
+		return protocol_error(__LINE__);
 	unsigned hdr = frame[0] == 2 ? 5 : 3;
 	unsigned total = hdr, at = 1;
 	uint32_t deadline = tick() + 500;
@@ -1053,7 +1060,9 @@ int bt_link_run(struct bt_request *req) {
 		if (!rc && !received)
 			platform_bt_wait(1, 1);
 	}
-	if (rc)
+	if (rc == -ETIMEDOUT && l->phase == PAGE)
+		puts("bluetooth: the device did not answer");
+	else if (rc)
 		printf("bluetooth: link phase %u error %d\n", (unsigned)l->phase, rc);
 	if (l->pan)
 		bt_pan_stop();
