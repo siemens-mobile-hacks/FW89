@@ -11,7 +11,7 @@ add_executable(test_bluetooth test_bluetooth.c
 target_include_directories(test_bluetooth PRIVATE "${sbc}/include" "${sbc}/src" "${FW89_ROOT}/sdk/include"
 	"${FW89_ROOT}/services/bluetooth/src"
 	"${FW89_ROOT}/services/bluetooth/include" "${FW89_ROOT}/platform/include")
-target_compile_definitions(test_bluetooth PRIVATE _POSIX_C_SOURCE=200809L FW89_SDK_BLUETOOTH PAN_FILE="test-pan.bin"
+target_compile_definitions(test_bluetooth PRIVATE _POSIX_C_SOURCE=200809L _DEFAULT_SOURCE FW89_SDK_BLUETOOTH PAN_FILE="test-pan.bin"
 	SSH_KEY_MODE="test-pan.bin.ssh")
 target_compile_options(test_bluetooth PRIVATE -Wall -Wextra -Werror -UNDEBUG)
 target_link_libraries(test_bluetooth PRIVATE pthread fw89_aacenc fw89_safefile fw89_obex)
