@@ -64,7 +64,6 @@ SIM start. The DSP starts with the first sound, which keeps the cable's clock un
 | FIQ self-test at every start | a diagnostic, harmless |
 | Key roles | the phones' own keys |
 | `fw89` commands for SGOLD2's own chips | the chips aren't there |
-| No crash log on an S66 with the old 201-sector disk | the disk has that sector |
 
 The debug console and the NSH shell exist on the installed debug image
 (`tools/fw89.py build --board sgold-132x176 --debug`).

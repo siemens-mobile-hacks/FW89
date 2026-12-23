@@ -133,23 +133,11 @@ The firmware saves the [EELITE battery calibration](hw/sgold-s66-power.md)
 before mounting. If that check fails, the firmware blocks storage and drive
 reset.
 
-### The disk from before 2026-12-18
-
-Old builds made a 201-sector disk (25.125 MiB) that also took the apps area's
-range. FW89 recognises it by the FW89 tag in those sectors, mounts it read-write
-as before and leaves the phone without apps area. At start it says so ("Phone
-memory has the old layout…"), and Erase drives offers to replace it ("…in the
-new layout?"). The replacement erases all 201 sectors and formats the
-139-sector disk. A cut while it erases leaves a disk FW89 reports as damaged
-(tags left in the apps area's range, or too few in the new disk), never one
-mistaken for either disk, and Erase drives starts over. It never happens without
-that confirmation. Back up the files first: the replacement erases them.
-
 ### Verification and rollback
 
 Use `full.py --verify --after-run --pooled` to check an emulator image
 after starting the reset. This allows changes in the disk's runs, the apps area
-and the crash log only (`CHANGED_RANGES`, which also covers the old disk). It
+and the crash log only (`CHANGED_RANGES`). It
 checks the firmware and all other reserved bytes against their expected
 contents. Verify the filesystem separately by saving files, rebooting,
 reopening them and comparing their contents.

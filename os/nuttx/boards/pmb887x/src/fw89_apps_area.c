@@ -3,7 +3,6 @@
 
 #include <stdbool.h>
 #include <stdint.h>
-#include <string.h>
 
 #include <board.h>
 #include <platform/apps_area.h>
@@ -37,11 +36,6 @@ static unsigned add(struct apps_span *out, unsigned n, unsigned max, uint32_t st
 /* The stock's sector size on every SGOLD layout (doc/hw/sgold-flash.md). */
 #define SGOLD_SECTOR 0x20000u
 
-/* The pooled S66 disk's sector tag (fw89_sgold_storage.c): the disk took that space. */
-static bool pooled(uint32_t addr) {
-	return !memcmp((const void *)(uintptr_t)addr, "FW89\0\0\0", 8);
-}
-
 /* The free stock space of the phone's layout (D111): only known once storage has found the map. */
 unsigned apps_area_spans(struct apps_span *out, unsigned max) {
 	const struct fw89_sgold_map *map = fw89_sgold_stock_map();
@@ -51,7 +45,7 @@ unsigned apps_area_spans(struct apps_span *out, unsigned max) {
 		return 0;
 	for (unsigned i = 0; i < map->apps_runs; i++) {
 		uint32_t start = map->apps[i].start ? map->apps[i].start : image_end(SGOLD_SECTOR);
-		if (start < map->apps[i].end && !pooled(start))
+		if (start < map->apps[i].end)
 			n = add(out, n, max, start, map->apps[i].end, SGOLD_SECTOR);
 	}
 	return n;

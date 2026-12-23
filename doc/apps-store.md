@@ -43,8 +43,8 @@ firmware into the app, which is all an FW89 app is.
 - The area lies within ARM `BL` reach (32 MiB) of the core, so installed code calls the core
   directly. boardgen and fw89img refuse a map that breaks this.
 - If the image runs past the fw region, the area starts at the erase block after its end.
-- On SGOLD the area is known only once the storage has found the phone's layout. A phone with the
-  S66's old disk has none ([storage.md](storage.md#flash-maps-of-the-sgold-phones)).
+- On SGOLD the area is known only once the storage has found the phone's layout
+  ([storage.md](storage.md#flash-maps-of-the-sgold-phones)).
 - A RAM boot has no store: its core isn't the one the packages are linked to.
 
 ### Pieces: what the phone may write

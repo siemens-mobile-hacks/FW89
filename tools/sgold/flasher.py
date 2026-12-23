@@ -118,10 +118,6 @@ def prepare(base, image, out, readback=None, recover=None, board='s66', apps=Non
             'Undo restores the OS sectors, the apps area among them (installed packages are lost), '
             'and requires intact stock volumes.',
         ])
-        if apps is not None:
-            instructions.append(
-                'Updating an FW89 that says "Phone memory has the old layout": do NOT write the '
-                'apps file, that phone keeps its files there. Erase drives makes the new layout.')
         if board == 's66':
             instructions.append('After formatting use --recover with the complete original and a '
                                 'fresh read.')

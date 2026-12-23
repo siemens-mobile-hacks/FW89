@@ -139,12 +139,6 @@ and 9 and [hw/sgold-ffs.md](hw/sgold-ffs.md).
   unused on layouts B.
 - FW89's disk is recognised by the stock's table (which stays in flash) together with a last run
   that carries FW89's label.
-- **The S66's old 201-sector disk** covers the apps area's range too. FW89 mounts it read-write,
-  without an apps area, and doesn't arm the crash log. The user is told at start and by Erase
-  drives, which makes the current disk. It is never converted silently: sieffs can't shrink, and a
-  power cut during a conversion would lose the files. `old_tags` counts a phone as having the old
-  disk if the apps area's first sector carries the disk's label, which the store's records never do,
-  or if all but at most one of the other sectors that only the old disk has carry it.
 
 **The layout check is the only gate on writing an SGOLD phone's flash** ([D110](decisions.md),
 [D124](decisions.md)). A map is mounted only if the stock's partition table lists exactly its

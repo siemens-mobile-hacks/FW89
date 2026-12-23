@@ -54,15 +54,11 @@ void hal_cfi_put(uint32_t addr, uint16_t value) {
 		read_array++;
 }
 
-/* FW89's disks (D116): layout A's new one (139 sectors), the S66's old one (201), layout B's. */
+/* FW89's disks (D116): layout A's (139 sectors) and layout B's. */
 static const uint32_t disk_a[][2] = {
         {BASE + 0x20000, BASE + 0x80000}, {BASE + 0xa0000, BASE + 0x220000},
         {BASE + 0x260000, BASE + 0x800000}, {BASE + 0xe00000, BASE + 0xfe0000},
         {BASE + 0x1800000, BASE + 0x2000000}};
-static const uint32_t disk_old[][2] = {
-        {BASE + 0x20000, BASE + 0x80000}, {BASE + 0xa0000, BASE + 0x220000},
-        {BASE + 0x260000, BASE + 0x800000}, {BASE + 0xe00000, BASE + 0xfe0000},
-        {BASE + 0x1000000, BASE + 0x1180000}, {BASE + 0x11c0000, BASE + 0x2000000}};
 static const uint32_t disk_b[][2] = {{BASE + 0x40000, BASE + 0x80000}, {BASE + 0xe00000, BASE + 0x1fc0000}};
 
 /* Describe layout A's protected sectors independently of the driver's allowlist. */
@@ -71,16 +67,12 @@ static bool protected_a(uint32_t off) {
 	       (off >= 0x800000 && off < 0xe00000) || off == 0xfe0000;
 }
 
-enum disk { NONE, NEW, OLD };
-
-static void check_map(enum disk disk) {
+static void check_map(bool disk) {
 	unsigned count = 0;
 	for (uint32_t off = 0; off < 0x2000000; off += BLOCK) {
 		bool stock = (off >= 0x260000 && off < 0x800000) || off >= 0x1800000;
 		bool allowed = stock;
-		if (disk == OLD)
-			allowed = !protected_a(off) && (off < 0x1180000 || off >= 0x11c0000);
-		if (disk == NEW)
+		if (disk)
 			allowed = !protected_a(off) && (off < 0x1000000 || off >= 0x1800000);
 		assert(hal_cfi_writable(BASE + off, BLOCK) == allowed);
 		for (unsigned i = 0; i < BLOCK; i += 2)
@@ -90,16 +82,14 @@ static void check_map(enum disk disk) {
 		if (allowed)
 			count++;
 	}
-	assert(count == (disk == OLD ? 201 : disk == NEW ? 139 : 109));
+	assert(count == (disk ? 139 : 109));
 	assert(!hal_cfi_writable(BASE + 0x260000, 0));
 	assert(!hal_cfi_writable(BASE + 0x260000, UINT32_MAX));
 	assert(!hal_cfi_writable(BASE + 0x1fffffe, 4));
 	assert(!hal_cfi_writable(UINT32_MAX, 2));
-	/* The apps area (D114 amendment): one run, the S66's old audio sectors in it; the old disk
-	   holds it. */
-	int apps = disk == OLD ? HAL_CFI_ERR_REFUSED : 0;
-	assert(hal_cfi_apps_open(BASE + 0x1000000, BLOCK) == apps);
-	assert(hal_cfi_apps_open(BASE + 0x1180000, BLOCK) == (disk == OLD ? 0 : apps));
+	/* The apps area (D114 amendment): one run, the S66's old audio sectors in it. */
+	assert(hal_cfi_apps_open(BASE + 0x1000000, BLOCK) == 0);
+	assert(hal_cfi_apps_open(BASE + 0x1180000, BLOCK) == 0);
 	assert(hal_cfi_writable(BASE + 0x1180000, BLOCK));
 	assert(hal_cfi_apps_open(BASE + 0xfe0000, BLOCK) == HAL_CFI_ERR_REFUSED);
 	assert(hal_cfi_apps_open(BASE + 0x220000, BLOCK) == HAL_CFI_ERR_REFUSED);
@@ -156,13 +146,11 @@ int main(void) {
 	check_layout_b();
 	hal_cfi_sgold_volumes(NULL, 0);
 	hal_cfi_sgold_layout_a(true);
-	check_map(NONE);
+	check_map(false);
 	hal_cfi_sgold_disk(disk_a, 5);
-	check_map(NEW);
-	hal_cfi_sgold_disk(disk_old, 6);
-	check_map(OLD);
+	check_map(true);
 	hal_cfi_sgold_disk(NULL, 0);
-	check_map(NONE);
+	check_map(false);
 	assert(hal_cfi_erase(&chip, BASE + 0x20000) == HAL_CFI_ERR_REFUSED);
 	assert(hal_cfi_lock(&chip, BASE + 0x220000) == HAL_CFI_ERR_REFUSED);
 	assert(!stores);

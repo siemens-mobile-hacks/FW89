@@ -1003,8 +1003,7 @@ See [apps-store.md](apps-store.md#the-record-format).
   ([apps-store.md](apps-store.md#installing-updating-uninstalling)).
 - On SGOLD, Erase drives formats FW89's own disk (`SGOLD_DISK` in boardgen) and leaves BCORE, the
   startup sector, EELITE, EEFULL, FW89's body, the stock partition tables and the crash log sector
-  alone. The S66's old 201-sector disk is mounted read-write without an apps area and is never
-  converted silently ([storage.md](storage.md#flash-maps-of-the-sgold-phones)).
+  alone ([storage.md](storage.md#flash-maps-of-the-sgold-phones)).
 
 ## D117. SGOLD and SGOLD2 images are the same wherever the hardware allows
 

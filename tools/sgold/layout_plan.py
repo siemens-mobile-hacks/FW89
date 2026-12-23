@@ -27,17 +27,7 @@ MAX_RANGES = (
 )
 APPS = (0x1000000, 0x17e0000)
 CRASHLOG = (0x17e0000, 0x1800000)
-# The S66's older pooled disk (201 sectors, the apps area's range without the then reserved audio
-# sectors): FW89 still mounts one, without apps area.
-OLD_RANGES = (
-    (0x20000, 0x80000),
-    (0xa0000, 0x220000),
-    (0x260000, 0x800000),
-    (BODY_LIMIT, 0xfe0000),
-    (0x1000000, 0x1180000),
-    (0x11c0000, SIZE),
-)
-# What a run after Erase drives may have changed, on either disk: the disk, the apps area and the
+# What a run after Erase drives may have changed: the disk, the apps area and the
 # crash log (a recovery puts the stock's bytes back there).
 CHANGED_RANGES = MAX_RANGES[:4] + ((0x1000000, SIZE),)
 # doc/hw/sgold-ffs.md. End offsets are exclusive.

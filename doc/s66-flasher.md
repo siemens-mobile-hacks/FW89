@@ -83,11 +83,6 @@ If the backup has stock bytes in FW89's crash log sector, the kit adds
 `3-apps_From_0100.bin`, or `4-` with a crash log file, 0x007E0000 bytes at 0x01000000. The README
 lists what this build has.
 
-**Don't write the apps file to a phone that still has the
-[old 201-sector disk](s66-installation.md#the-disk-from-before-2026-12-18)** (FW89 says "Phone memory
-has the old layout" at start): that disk keeps files in the same place, and they would be lost. Use
-Erase drives first, which erases them too, so back them up.
-
 Do not add A0000000 to the address. Do not include the gaps between the
 files. The **last accessed** label is informational. **Size** controls the
 write length. Keep power stable. Read back and compare the first range before
@@ -113,10 +108,8 @@ To deliberately start over, use **Settings → Storage → Erase drives** or the
 to the warning, then press **#** to erase. Cancel before # to keep the files. Wait for completion,
 switch off and restart. The single disk uses 139 sectors of 128 KiB each, including space formerly
 occupied by stock code, beside the 7.875 MiB apps area. Filesystem overhead reduces the 17.375 MiB
-raw capacity. The old 201-sector disk, which has no apps area, keeps working; Erase drives replaces
-it ([S66 installation](s66-installation.md#the-disk-from-before-2026-12-18)). This erases all
-internal files and settings. It does not migrate files or erase a removable card. The cable RAM
-image has no such command.
+raw capacity. This erases all internal files and settings. It does not migrate files or erase a
+removable card. The cable RAM image has no such command.
 
 If a speed chosen in **Settings → Processor** (208 MHz, for example) keeps
 the phone from starting properly, hold **\*** while switching on: that start

@@ -108,14 +108,13 @@ path. After emulation repeat with `--verify` and the actual emulator copy as
    audio sectors 1180000–11C0000 are apps area: every SGOLD image carries both resources and nothing
    reads the flash there. The apps area runs from cached pages once the storage knows the layout
    (`memprot_flash_cache()`); the installer maps one block uncached and writable for each program or
-   erase, as on the NewSGold, and the crash log and the disk stay uncached. The S66's old 201-sector
-   disk holds the A span, so a phone that keeps it has no apps area. Layout A's 200000–220000 (EXIT)
-   and E00000–FE0000 (the partition with EELITE) are not in the apps area. The partitions below are
-   2 MiB, as on the S66's 0089:880D. Layout B's chips are assumed to have the same. On layout B the
-   first span shares partition 0 with FW89's boot window and EELITE. 220000–7E0000 shares partitions
-   1 and 3 with the table's sector and the crash log. No span shares a partition with a stock
-   volume. Every map's FFS starts on a 2 MiB boundary. Layout A's volumes end at 800000 and start
-   again at 1800000.
+   erase, as on the NewSGold, and the crash log and the disk stay uncached. Layout A's 200000–220000
+   (EXIT) and E00000–FE0000 (the partition with EELITE) are not in the apps area. The partitions
+   below are 2 MiB, as on the S66's 0089:880D. Layout B's chips are assumed to have the same. On
+   layout B the first span shares partition 0 with FW89's boot window and EELITE. 220000–7E0000
+   shares partitions 1 and 3 with the table's sector and the crash log. No span shares a partition
+   with a stock volume. Every map's FFS starts on a 2 MiB boundary. Layout A's volumes end at 800000
+   and start again at 1800000.
 
 9. FW89's own disk (made by Erase drives) is every sector outside the kept regions (BCORE,
    EELITE, EEFULL, FW89's startup 80000–A0000 and body 840000–E00000, the partition tables, the
@@ -132,9 +131,7 @@ path. After emulation repeat with `--verify` and the actual emulator copy as
    stock leaves E00000 up to its first FFS block (1200000, 1400000 or 1600000) unused; with the
    stock's volumes FW89 leaves it unused too. 40000–80000 on B is stock code between EELITE
    and the startup sector, as 20000–80000 is on A. The SK65's second die's first block
-   2000000–2020000 is erased in the dumps but in no table entry: it stays out. The S66's
-   old disk (201 sectors: A's runs and also 1000000–1180000 and 11C0000–1800000)
-   is still mounted, read-write, without apps area.
+   2000000–2020000 is erased in the dumps but in no table entry: it stays out.
 
    Measured with `tools/re/stock_volumes.py --check`, which computes the spans per dump
    (`apps_spans()`) and compares them with boardgen's `SGOLD_APPS`, and checks `SGOLD_DISK`
@@ -178,14 +175,11 @@ apps area and the crash log. It does not check the content of
 the filesystems or guarantee they mount in stock firmware. Keep the
 original fullflash separately.
 
-After a drive reset, use `--verify --after-run --pooled` instead. The
-[139-sector disk](../s66-installation.md#b-opt-in-to-one-shared-disk)
-occupies parts of the old OS. Verification permits changes within its runs,
-the apps area and the crash log (`layout_plan.CHANGED_RANGES`, which covers the
-old 201-sector disk too) and still checks reserved data. OS-only restore
-is disabled in this mode. Use the
-[Flasher recovery procedure](../s66-flasher.md#return-to-stock) for the
-original disk and firmware together.
+After a drive reset, use `--verify --after-run --pooled` instead. The [139-sector
+disk](../s66-installation.md#b-opt-in-to-one-shared-disk) occupies parts of the old OS. Verification
+permits changes within its runs, the apps area and the crash log (`layout_plan.CHANGED_RANGES`) and
+still checks reserved data. OS-only restore is disabled in this mode. Use the [Flasher recovery
+procedure](../s66-flasher.md#return-to-stock) for the original disk and firmware together.
 
 ## Crash log
 
@@ -209,6 +203,6 @@ The storage (`fw89_sgold_storage.c`, `crashlog_arm`) arms the sector once the st
 agree and the flash is writable, and only when the sector is blank or already an EXIT log (block
 header 01 00 01 F8): the stock bytes of a patched layout-A dump or a layout-B stock stay until an
 install erases them. `tools/sgold/flasher.py` does that for a non-blank sector (install
-`3-crashlog_From_017E.bin`, all FF) and puts the stock bytes back with the undo. Never armed: a S66
-with the old 201-sector disk (it has 17E0000), a RAM boot, a flash FW89 can't write (AMD, unknown
-geometry). The log has no turn-off record on SGOLD yet (no turn-off reason read) and no crash beep.
+`3-crashlog_From_017E.bin`, all FF) and puts the stock bytes back with the undo. Never armed: a RAM
+boot, a flash FW89 can't write (AMD, unknown geometry). The log has no turn-off record on SGOLD yet
+(no turn-off reason read) and no crash beep.

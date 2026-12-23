@@ -810,7 +810,7 @@ static void gate(void) {
 	});
 }
 
-/* FW89's own disk, and the S66's old one, whose apps area's start may be the untagged block. */
+/* FW89's own disk with one untagged block. */
 static void own_disk_blocks(void) {
 	const struct fw89_sgold_map *map = map_named("a");
 	make_phone("a");
@@ -818,53 +818,46 @@ static void own_disk_blocks(void) {
 	START({
 		CHECK(fw89_sgold_storage() == 0 && fw89_storage_reset() == 0);
 	});
-	for (int old = 0; old < 2; old++) {
-		uint32_t spare = 0, needed = 0;
-		if (old)
-			memset(nor(0xa1000000), 0xff, 0x7e0000), memset(nor(0xa17e0000), 0xff, SECTOR);
-		static struct drive d;
-		memset(&d, 0, sizeof(d));
-		/* The setup's drive takes the pool's sectors. */
-		use_disk(map, old);
-		pool.mtd = (struct mtd_dev_s){.read = stock_read, .bread = stock_blocks, .ioctl = stock_ioctl,
-		        .erase = stock_erase, .bwrite = stock_write};
-		pooled = mounts_ready = true;
-		hal_cfi_sgold_layout_a(true);
-		hal_cfi_sgold_disk((const uint32_t (*)[2])disk_runs, disk_nruns);
-		if (old)
-			for (unsigned i = 0; i < pool.count; i++)
-				memset(nor((uint32_t)sector(&pool, i)), 0xff, SECTOR);
-		d.mtd = &pool.mtd;
-		CHECK(!driver_mount(&d, "layout=sgold,name=FW89,format,trustblank"));
-		CHECK(!put_file(&d, "/KEEP", KEEP_SIZE, 0));
-		CHECK(!sieffs_mkdir(&d.vol, "/DIR") && !put_file(&d, "/DIR/F", 300, 7));
-		for (unsigned i = 0; i < pool.count; i++) {
-			uint32_t addr = (uint32_t)sector(&pool, i);
-			if (d.block[i].valid)
-				needed = addr;
-			else if (!spare || (old && addr == 0xa1000000))
-				spare = addr;
-		}
-		pooled = mounts_ready = false;
-		unsigned count = pool.count;
-		CHECK(spare && needed && (!old || (count == OLD_SECTORS && spare == 0xa1000000)));
-		memcpy(pristine, nor(NOR_BASE), NOR_SIZE);
-
-		snprintf(what, sizeof(what), "disk (old %d), block %08x", old, (unsigned)spare);
-		leave(spare, ERASED);
-		START({
-			CHECK(fw89_sgold_storage() == 0 && fw89_storage_state() == FW89_STORAGE_POOLED);
-			CHECK(fw89_storage_old_disk() == old && pool.count == count && whole(at("/data"), 0));
-		});
-		CHECK(same_but(spare, spare + SECTOR) && disk_tag(spare));
-
-		snprintf(what, sizeof(what), "disk (old %d), needed block %08x", old, (unsigned)needed);
-		back_to_pristine();
-		leave(needed, ERASED);
-		memcpy(pristine, nor(NOR_BASE), NOR_SIZE);
-		START(check_refused(FW89_STORAGE_DAMAGED));
-		CHECK(untouched());
+	uint32_t spare = 0, needed = 0;
+	static struct drive d;
+	memset(&d, 0, sizeof(d));
+	/* The setup's drive takes the pool's sectors. */
+	use_disk(map);
+	pool.mtd = (struct mtd_dev_s){.read = stock_read, .bread = stock_blocks, .ioctl = stock_ioctl,
+	        .erase = stock_erase, .bwrite = stock_write};
+	pooled = mounts_ready = true;
+	hal_cfi_sgold_layout_a(true);
+	hal_cfi_sgold_disk((const uint32_t (*)[2])disk_runs, disk_nruns);
+	d.mtd = &pool.mtd;
+	CHECK(!driver_mount(&d, "layout=sgold,name=FW89,format,trustblank"));
+	CHECK(!put_file(&d, "/KEEP", KEEP_SIZE, 0));
+	CHECK(!sieffs_mkdir(&d.vol, "/DIR") && !put_file(&d, "/DIR/F", 300, 7));
+	for (unsigned i = 0; i < pool.count; i++) {
+		uint32_t addr = (uint32_t)sector(&pool, i);
+		if (d.block[i].valid)
+			needed = addr;
+		else if (!spare)
+			spare = addr;
 	}
+	pooled = mounts_ready = false;
+	unsigned count = pool.count;
+	CHECK(spare && needed);
+	memcpy(pristine, nor(NOR_BASE), NOR_SIZE);
+
+	snprintf(what, sizeof(what), "disk, block %08x", (unsigned)spare);
+	leave(spare, ERASED);
+	START({
+		CHECK(fw89_sgold_storage() == 0 && fw89_storage_state() == FW89_STORAGE_POOLED);
+		CHECK(pool.count == count && whole(at("/data"), 0));
+	});
+	CHECK(same_but(spare, spare + SECTOR) && disk_tag(spare));
+
+	snprintf(what, sizeof(what), "disk, needed block %08x", (unsigned)needed);
+	back_to_pristine();
+	leave(needed, ERASED);
+	memcpy(pristine, nor(NOR_BASE), NOR_SIZE);
+	START(check_refused(FW89_STORAGE_DAMAGED));
+	CHECK(untouched());
 }
 
 int main(void) {

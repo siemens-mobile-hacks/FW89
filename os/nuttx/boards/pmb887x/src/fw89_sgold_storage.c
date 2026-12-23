@@ -71,27 +71,15 @@ static const struct fw89_sgold_map *stock_map;
 
 #define STOCK_COUNT (sizeof(volumes) / sizeof(volumes[0]))
 #ifdef STOCK_WRITE
-/* FW89's own disk (D116): the map's disk runs in address order, or the S66's older pooled disk
- * (OLD_RUNS: 201 sectors, the apps area's range too). An old disk stays read-write without an apps
- * area until Erase drives makes the map's (the user is told, fw89_storage_old_disk()); it is never
- * converted silently. */
-#define DISK_RUNS 6
-static const uint32_t old_runs[DISK_RUNS][2] = {
-	{0xa0020000, 0xa0080000}, {0xa00a0000, 0xa0220000},
-	{0xa0260000, 0xa0800000}, {0xa0e00000, 0xa0fe0000},
-	{0xa1000000, 0xa1180000}, {0xa11c0000, 0xa2000000}
-};
-/* The old disk's sectors outside layout A's new disk: the apps area and the crash log. */
-static const uint32_t old_only[][2] = {{0xa1000000, 0xa1180000}, {0xa11c0000, 0xa1800000}};
-#define OLD_SECTORS 201u
-static uint32_t disk_runs[DISK_RUNS][2];
+/* FW89's own disk (D116): the map's disk runs in address order. */
+static uint32_t disk_runs[FW89_SGOLD_MAP_DISK][2];
 static unsigned disk_nruns;
 #define POOL_OPTIONS STOCK("FW89")
 #define FORMAT_POINT "/fw89format"
 static struct stock pool = {.name = "FW89", .device = "/dev/fw89pool", .mount = "/data"};
 static enum fw89_storage_state state = FW89_STORAGE_IO;
 /* own_disk: Erase drives can make the map's disk (the map is known, the flash writable). */
-static bool pooled, own_disk, old_disk;
+static bool pooled, own_disk;
 static pid_t formatting;
 static mutex_t reset_lock = NXMUTEX_INITIALIZER;
 #endif
@@ -355,35 +343,18 @@ static bool valid_blocks(const struct stock *s) {
 	return true;
 }
 
-/* The pool's runs: the map's disk, or the old S66 disk (OLD). */
-static void use_disk(const struct fw89_sgold_map *map, bool old) {
+static void use_disk(const struct fw89_sgold_map *map) {
 	disk_nruns = 0;
 	pool.count = 0;
-	for (unsigned r = 0; r < (old ? DISK_RUNS : map->disk_runs); r++, disk_nruns++) {
-		disk_runs[r][0] = old ? old_runs[r][0] : map->disk[r].start;
-		disk_runs[r][1] = old ? old_runs[r][1] : map->disk[r].end;
+	for (unsigned r = 0; r < map->disk_runs; r++, disk_nruns++) {
+		disk_runs[r][0] = map->disk[r].start;
+		disk_runs[r][1] = map->disk[r].end;
 		pool.count += (disk_runs[r][1] - disk_runs[r][0]) / SECTOR;
 	}
-	old_disk = old;
 }
 
 static bool disk_tag(uint32_t addr) {
 	return !memcmp((const void *)addr, "FW89\0\0\0", 8);
-}
-
-/* The old disk's sectors outside the new one that still carry its tag, while the old disk still
- * holds the apps area's start (fw89_apps_area.c: no apps area then). With an apps area the tag
- * could only be a package's bytes, and Erase drives keeps installed packages (D131). */
-static unsigned old_tags(const struct fw89_sgold_map *map) {
-	unsigned n = 0, all = 0;
-	bool apps_taken = false;
-	for (unsigned i = 0; i < map->apps_runs; i++)
-		apps_taken |= map->apps[i].start && disk_tag(map->apps[i].start);
-	for (unsigned r = 0; !strcmp(map->name, "a") && r < sizeof(old_only) / sizeof(old_only[0]); r++)
-		for (uint32_t a = old_only[r][0]; a < old_only[r][1]; a += SECTOR, all++)
-			n += disk_tag(a);
-	/* The apps area's start can be the block a cut left untagged: the others then all have it. */
-	return apps_taken || (n && n + CUT_BLOCKS >= all) ? n : 0;
 }
 
 /* An Intel die FW89's driver writes, with the stock's block geometry. */
@@ -650,17 +621,11 @@ enum fw89_storage_state fw89_storage_state(void) {
 /* Any matching header rules out an absent filesystem. Require a set complete but for CUT_BLOCKS a
  * volume and a SieFFS mount that finds or makes it whole before enabling normal writes. */
 static enum fw89_storage_state detect(const struct fw89_sgold_map *map) {
-	unsigned fresh = 0, stock = 0, old = old_tags(map);
+	unsigned fresh = 0, stock = 0;
 	bool whole = true;
-	use_disk(map, false);
+	use_disk(map);
 	for (unsigned i = 0; i < pool.count; i++)
 		fresh += disk_tag(sector(&pool, i));
-	if (old) {
-		if (fresh + old + CUT_BLOCKS < OLD_SECTORS)
-			return FW89_STORAGE_DAMAGED;
-		use_disk(map, true);
-		return FW89_STORAGE_POOLED;
-	}
 	if (fresh)
 		return fresh + CUT_BLOCKS >= pool.count ? FW89_STORAGE_POOLED : FW89_STORAGE_DAMAGED;
 	for (size_t i = 0; i < STOCK_COUNT; i++) {
@@ -718,9 +683,7 @@ static int reset(void) {
 	state = FW89_STORAGE_IO;
 	mounts_ready = false;
 	pooled = true;
-	/* An old S66 disk's sectors go with it, the apps area's range too: its tags would otherwise
-	   leave the phone without apps area (fw89_apps_area.c) and look like the old disk again. */
-	use_disk(stock_map, old_disk || old_tags(stock_map));
+	use_disk(stock_map);
 	hal_cfi_sgold_disk((const uint32_t (*)[2])disk_runs, disk_nruns);
 	if (hal_cfi_busy() || !valid_blocks(&pool)) {
 		bus_give();
@@ -736,16 +699,6 @@ static int reset(void) {
 		ret = stock_change(&pool, i * SECTOR, SECTOR, NULL);
 		if (!ret)
 			storage_progress_block(started, true);
-	}
-	if (!ret && old_disk) {
-		if (nxmutex_lock(&bus_lock) < 0) {
-			storage_progress_end(-EIO);
-			return -EIO;
-		}
-		use_disk(stock_map, false);
-		hal_cfi_sgold_disk((const uint32_t (*)[2])disk_runs, disk_nruns);
-		nxmutex_unlock(&bus_lock);
-		syslog(LOG_INFO, "sgold: the new disk has %u sectors\n", pool.count);
 	}
 	storage_progress_phase(FW89_STORAGE_PHASE_FORMAT);
 	if (!ret)
@@ -772,10 +725,6 @@ static int reset(void) {
 	}
 	syslog(LOG_INFO, "sgold: format verified %u sectors\n", pool.count);
 	return 0;
-}
-
-bool fw89_storage_old_disk(void) {
-	return pooled && old_disk;
 }
 
 int fw89_storage_reset(void) {
@@ -819,9 +768,7 @@ static void crashlog_arm(const struct fw89_sgold_map *map) {
 	const char *why = NULL;
 
 	hal_cfi_exit_region(NULL, 0, 0);
-	if (pooled && old_disk)
-		why = "the old S66 disk has the sector";
-	else if (table_uses(at, SECTOR))
+	if (table_uses(at, SECTOR))
 		why = "the stock's table has the sector";
 	else if (hal_cfi_block(&chip, at, &base, &len) || base != at || len != SECTOR ||
 	         hal_cfi_partition(&chip, at, &bank, &size) || in_fw89_window(bank, size))
@@ -1000,14 +947,10 @@ static int stock_mount(void) {
 	mounts_ready = !read_only;
 	if (pooled)
 		syslog(LOG_INFO, "sgold: FW89 disk %u sectors\n", pool.count);
-	if (old_disk)
-		syslog(LOG_WARNING, "sgold: the S66's old disk (%u sectors) has the apps area's range: no "
-		       "apps area until Settings > Storage > Erase drives\n", pool.count);
 #ifndef CONFIG_FW89_RAMBOOT
 	if (!read_only)
 		crashlog_arm(map);
-	if (!old_disk)
-		cache_apps(map);
+	cache_apps(map);
 #endif
 #else
 	for (unsigned i = 0; i < STOCK_COUNT; i++) {

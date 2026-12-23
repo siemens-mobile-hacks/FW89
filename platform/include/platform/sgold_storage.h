@@ -15,11 +15,6 @@ enum fw89_storage_state {
 
 enum fw89_storage_state fw89_storage_state(void);
 
-#include <stdbool.h>
-/* SGOLD only: /data is the S66's older pooled disk, which holds the apps area's range: read-write,
- * no apps area until Erase drives makes the new disk. */
-bool fw89_storage_old_disk(void);
-
 /* Destructive. Call only after explicit confirmation with user services
  * quiesced. Returns -EBUSY without erasing if a volume is still in use.
  * Restart after success, or on an I/O error after the erase has begun. */
