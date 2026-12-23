@@ -833,6 +833,7 @@ static void test_player_basic(void) {
 	same_signal(out, 0, 66150, 44100, 2, "play");
 	free(out);
 	CHECK(fo.starts == 1 && fo.stops == 1 && fo.start_rate[0] == 44100);
+	WAIT_UNTIL(find_event(&ev, AUDIOD_EVT_END, 0) >= 0);
 	int t = find_event(&ev, AUDIOD_EVT_TRACK, 0), e = find_event(&ev, AUDIOD_EVT_END, 0);
 
 	CHECK(t >= 0 && e > t);
@@ -1113,6 +1114,7 @@ static void test_player_midi(void) {
 	CHECK_INT(st.position_ms, 500);
 	CHECK(fo.midi_starts == 1 && fo.midi_stops == 1 && fo.midi_records == 3);
 	CHECK_INT(fo.starts, 0);
+	WAIT_UNTIL(find_event(&ev, AUDIOD_EVT_END, 0) >= 0);
 	int t = find_event(&ev, AUDIOD_EVT_TRACK, 0), e = find_event(&ev, AUDIOD_EVT_END, 0);
 
 	CHECK(t >= 0 && e > t && ev.m[t].u.track.format == TAGS_FMT_MIDI);
