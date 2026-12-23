@@ -1,0 +1,256 @@
+/* SPDX-License-Identifier: MIT */
+/* lib/upd89: the zip's directory, the manifest and the checks; and the updater's choice for a
+ * block (os/updater/plan.h). */
+#undef NDEBUG
+#include <assert.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "plan.h"
+#include "upd89/upd89.h"
+
+#define FW   0xA0080000u
+#define END  0xA1800000u
+
+static uint8_t zip[65536];
+static uint32_t zip_len;
+
+struct member {
+	const char *name;
+	const void *data;
+	uint32_t size;
+};
+
+static void put(uint32_t v, int n) {
+	for (; n--; v >>= 8)
+		zip[zip_len++] = (uint8_t)v;
+}
+
+static void make_zip(const struct member *m, unsigned n) {
+	uint32_t at[8];
+	zip_len = 0;
+	for (unsigned i = 0; i < n; i++) {
+		uint32_t len = (uint32_t)strlen(m[i].name);
+		at[i] = zip_len;
+		put(0x04034B50, 4);
+		put(20, 2);
+		put(0, 8);
+		put(upd89_crc32(0, m[i].data, m[i].size), 4);
+		put(m[i].size, 4);
+		put(m[i].size, 4);
+		put(len, 2);
+		put(3, 2); /* an extra field only the local header has */
+		memcpy(zip + zip_len, m[i].name, len);
+		zip_len += len;
+		put(0, 3);
+		memcpy(zip + zip_len, m[i].data, m[i].size);
+		zip_len += m[i].size;
+	}
+	uint32_t dir = zip_len;
+	for (unsigned i = 0; i < n; i++) {
+		uint32_t len = (uint32_t)strlen(m[i].name);
+		put(0x02014B50, 4);
+		put(20, 2);
+		put(20, 2);
+		put(0, 8);
+		put(upd89_crc32(0, m[i].data, m[i].size), 4);
+		put(m[i].size, 4);
+		put(m[i].size, 4);
+		put(len, 2);
+		put(0, 12);
+		put(at[i], 4);
+		memcpy(zip + zip_len, m[i].name, len);
+		zip_len += len;
+	}
+	uint32_t dir_len = zip_len - dir;
+	put(0x06054B50, 4);
+	put(0, 4);
+	put(n, 2);
+	put(n, 2);
+	put(dir_len, 4);
+	put(dir, 4);
+	put(0, 2);
+}
+
+static int read_zip(void *ctx, uint32_t off, void *buf, uint32_t len) {
+	(void)ctx;
+	assert(off <= zip_len && len <= zip_len - off);
+	memcpy(buf, zip + off, len);
+	return 0;
+}
+
+static int open_zip(struct upd89 *u) {
+	return upd89_open(u, &(struct upd89_source){.read = read_zip, .size = zip_len});
+}
+
+static uint8_t core[1024];
+static const uint8_t other[100] = {1, 2, 3};
+
+static int open_manifest(struct upd89 *u, const char *text) {
+	make_zip((struct member[]){{"a.bin", core, sizeof(core)},
+	                 {UPD89_MANIFEST, text, (uint32_t)strlen(text)},
+	                 {"dir/b c.bin", other, sizeof(other)}},
+	        3);
+	return open_zip(u);
+}
+
+static const uint32_t kept[][2] = {{0xA0000000, 0x40000}, {0xA0900000, 0x20000}};
+static const struct upd89_phone phone = {.image = "240x320",
+        .board = "el71",
+        .fw_start = FW,
+        .fw_size = 0x780000,
+        .end = END,
+        .kept = kept,
+        .nkept = 2};
+
+static int check_text(const char *text) {
+	struct upd89 u;
+	int r = open_manifest(&u, text);
+	assert(r == 0);
+	return upd89_check(&u, &phone);
+}
+
+static void test_open(void) {
+	struct upd89 u;
+	assert(open_manifest(&u, "\xEF\xBB\xBF# comment\r\nname: FW89 \r\nVERSION: 1.2\r\n"
+	                         "Description: One\r\nDescription: two: three\r\nFuture: x\r\n\r\n"
+	                         "Image: 240x320\r\nFile: 0x800000 dir/b c.bin\r\n"
+	                         "File: 0x80000  a.bin") == 0);
+	assert(!strcmp(u.name, "FW89") && !strcmp(u.version, "1.2"));
+	assert(!strcmp(u.description, "One\ntwo: three") && !strcmp(u.images, "240x320"));
+	assert(u.nfiles == 2 && u.total == sizeof(core) + sizeof(other));
+	assert(u.file[0].addr == FW && !strcmp(u.file[0].name, "a.bin"));
+	assert(u.file[1].addr == 0xA0800000 && !strcmp(u.file[1].name, "dir/b c.bin"));
+	assert(!memcmp(zip + u.file[1].data, other, sizeof(other)));
+	assert(u.file[0].crc == upd89_crc32(0, core, sizeof(core)) && !u.file[0].deflated);
+	assert(upd89_check(&u, &phone) == 0 && upd89_firmware(&u, &phone) == &u.file[0]);
+	assert(upd89_crc32(0, "123456789", 9) == 0xCBF43926);
+}
+
+#define HEAD "Name: n\nVersion: 1\n"
+
+static void test_bad_manifests(void) {
+	static const struct {
+		const char *text;
+		int err;
+	} bad[] = {
+	        {"Version: 1\nFile: 0x80000 a.bin\n", UPD89_ERR_MANIFEST},
+	        {"Name: n\nFile: 0x80000 a.bin\n", UPD89_ERR_MANIFEST},
+	        {HEAD, UPD89_ERR_MANIFEST},
+	        {HEAD "File: a.bin\n", UPD89_ERR_MANIFEST},
+	        {HEAD "File: 0x80000\n", UPD89_ERR_MANIFEST},
+	        {HEAD "File: 0x80000a.bin\n", UPD89_ERR_MANIFEST},
+	        {HEAD "File: -1 a.bin\n", UPD89_ERR_MANIFEST},
+	        {HEAD "File: 0x70000000 a.bin\n", UPD89_ERR_MANIFEST},
+	        {HEAD "File: 0x80000 c.bin\n", UPD89_ERR_MISSING},
+	        {HEAD "nonsense\n", UPD89_ERR_MANIFEST},
+	        {HEAD "Name: again\nFile: 0x80000 a.bin\n", UPD89_ERR_MANIFEST},
+	};
+	struct upd89 u;
+	for (unsigned i = 0; i < sizeof(bad) / sizeof(bad[0]); i++) {
+		int r = open_manifest(&u, bad[i].text);
+		if (r != bad[i].err) {
+			printf("%u: %d\n", i, r);
+			assert(!"a bad manifest");
+		}
+	}
+	make_zip((struct member[]){{"a.bin", core, sizeof(core)}}, 1);
+	assert(open_zip(&u) == UPD89_ERR_MANIFEST);
+}
+
+static void test_checks(void) {
+	assert(check_text(HEAD "File: 0x80000 a.bin\n") == 0);
+	assert(check_text(HEAD "File: 0x800000 a.bin\n") == 0);
+	assert(check_text(HEAD "Image: 132x176\nFile: 0x80000 a.bin\n") == UPD89_ERR_PHONE);
+	assert(check_text(HEAD "Image: 132x176, EL71\nFile: 0x80000 a.bin\n") == 0);
+	/* Below the firmware, past the apps area, over its end, odd, and in a kept region. */
+	assert(check_text(HEAD "File: 0 a.bin\n") == UPD89_ERR_RANGE);
+	assert(check_text(HEAD "File: 0x1800000 a.bin\n") == UPD89_ERR_RANGE);
+	assert(check_text(HEAD "File: 0x17FFFF0 a.bin\n") == UPD89_ERR_RANGE);
+	assert(check_text(HEAD "File: 0x17FFC00 a.bin\n") == 0);
+	assert(check_text(HEAD "File: 0x80001 a.bin\n") == UPD89_ERR_RANGE);
+	assert(check_text(HEAD "File: 0x8FFF00 a.bin\n") == UPD89_ERR_RANGE);
+	assert(check_text(HEAD "File: 0x91FFFE a.bin\n") == UPD89_ERR_RANGE);
+	assert(check_text(HEAD "File: 0x920000 a.bin\n") == 0);
+	/* Into the firmware's region without its start. */
+	assert(check_text(HEAD "File: 0xC0000 a.bin\n") == UPD89_ERR_IMAGE);
+	assert(check_text(HEAD "File: 0x80000 a.bin\nFile: 0x803FE dir/b c.bin\n") ==
+	        UPD89_ERR_OVERLAP);
+	assert(check_text(HEAD "File: 0x80000 a.bin\nFile: 0x80400 dir/b c.bin\n") == 0);
+	assert(check_text(HEAD "File: 0x80000 a.bin\nFile: 0x80000 a.bin\n") == UPD89_ERR_OVERLAP);
+}
+
+static void test_header(void) {
+	uint8_t h[UPD89_HEADER_BYTES] = {0};
+	assert(upd89_check_header(h, sizeof(h), &phone) == UPD89_ERR_IMAGE);
+	memcpy(h + 0x3C, "CJKTFW89", 8);
+	memcpy(h + 0x54, "240x320", 8);
+	h[0x5D] = 1;
+	assert(upd89_check_header(h, 0x100, &phone) == 0);
+	assert(upd89_check_header(h, 0xFF, &phone) == UPD89_ERR_IMAGE);
+	h[0x5E] = 1;
+	assert(upd89_check_header(h, 0x100, &phone) == UPD89_ERR_IMAGE);
+	assert(upd89_check_header(h, 0x10100, &phone) == 0);
+	memcpy(h + 0x54, "132x176", 8);
+	assert(upd89_check_header(h, 0x10100, &phone) == UPD89_ERR_PHONE);
+	memcpy(h + 0x54, "el71\0\0\0", 8);
+	assert(upd89_check_header(h, 0x10100, &phone) == 0);
+}
+
+/* A damaged file is refused or read as something: never outside its bytes (ASan, read_zip). */
+static void test_damage(void) {
+	struct upd89 u;
+	assert(open_manifest(&u, HEAD "Description: d\nFile: 0x80000 a.bin\nFile: 0x800000 dir/b c.bin\n") == 0);
+	uint8_t *good = malloc(zip_len);
+	uint32_t len = zip_len;
+	assert(good);
+	memcpy(good, zip, len);
+	for (uint32_t i = 0; i < len; i++) {
+		static const uint8_t with[] = {0x00, 0xFF, 0x80, 0x01};
+		if (i > 40 && i < sizeof(core))
+			continue;
+		for (unsigned k = 0; k < sizeof(with); k++) {
+			memcpy(zip, good, len);
+			zip[i] ^= with[k];
+			if (open_zip(&u) == 0)
+				for (unsigned f = 0; f < u.nfiles; f++)
+					assert(u.file[f].data <= len && u.file[f].packed <= len - u.file[f].data);
+		}
+	}
+	memcpy(zip, good, len);
+	for (zip_len = 0; zip_len < len; zip_len++)
+		assert(open_zip(&u) != 0);
+	free(good);
+}
+
+static void test_plan(void) {
+	uint8_t now[64], want[64];
+	memset(now, 0xFF, sizeof(now));
+	memset(want, 0xFF, sizeof(want));
+	assert(block_need(now, want, 64, 16) == BLOCK_SAME);
+	want[20] = 1;
+	assert(block_need(now, want, 64, 16) == BLOCK_PROGRAM);
+	/* Written before, and only bits to clear: the piece is still not blank. */
+	now[17] = want[17] = 0xF0;
+	assert(block_need(now, want, 64, 16) == BLOCK_ERASE);
+	now[20] = 1;
+	assert(block_need(now, want, 64, 16) == BLOCK_SAME);
+	/* A blank piece to write beside one that stays. */
+	want[63] = 0;
+	assert(block_need(now, want, 64, 16) == BLOCK_PROGRAM);
+	now[0] = 0;
+	assert(block_need(now, want, 64, 16) == BLOCK_ERASE);
+}
+
+int main(void) {
+	memcpy(core + 0x3C, "CJKTFW89", 8);
+	test_open();
+	test_bad_manifests();
+	test_checks();
+	test_header();
+	test_damage();
+	test_plan();
+	printf("upd89: ok\n");
+	return 0;
+}

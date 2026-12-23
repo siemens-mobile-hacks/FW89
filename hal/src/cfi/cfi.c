@@ -230,7 +230,12 @@ HAL_RAMFUNC int hal_cfi_apps_open(uint32_t start, uint32_t size) {
 			return HAL_CFI_ERR_REFUSED;
 #else
 		const uint32_t end = start + size, exit = fw89_board()->exit_start;
-		if (end < start || start < FW89_FLASH_FW_START + FW89_FLASH_FW_SIZE || end > data_start ||
+#ifdef FW89_UPDATER
+		const uint32_t first = FW89_FLASH_FW_START;
+#else
+		const uint32_t first = FW89_FLASH_FW_START + FW89_FLASH_FW_SIZE;
+#endif
+		if (end < start || start < first || end > data_start ||
 		        (start < exit + fw89_board()->exit_size && end > exit))
 			return HAL_CFI_ERR_REFUSED;
 #endif
@@ -262,6 +267,8 @@ HAL_RAMFUNC bool hal_cfi_writable(uint32_t addr, uint32_t len) {
 			return true;
 	}
 	return false;
+#elif defined(FW89_UPDATER)
+	return in_apps(addr, len);
 #else
 	if (in_apps(addr, len))
 		return true;

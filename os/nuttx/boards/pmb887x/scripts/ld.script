@@ -61,7 +61,7 @@
  * the pager stops the phone on such a fault. Everything else stays resident.
  */
 #define PAGED(X) \
-	X(*libfw89_ffmpeg.a:*) X(*libfw89_ui_assets.a:*) X(*rom_data.S.obj) \
+	X(*libfw89_ffmpeg.a:*) X(*libfw89_ui_assets.a:*) X(*rom_data.S.obj) X(*updater_data.S.obj) \
 	X(*libjvm.a:*) X(*ROMImage.o) X(*libfw89_javad.a:*) X(*libpcsl_*.a:*) \
 	X(*libfw89_codec_pvaac.a:*) X(*libfw89_codec_opus.a:*) X(*libfw89_codec_tremor.a:*) \
 	X(*libfw89_codec_amrnb.a:*) X(*libfw89_codec_amrwb.a:*) X(*libfw89_codec_drflac.a:*) \

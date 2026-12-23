@@ -350,6 +350,16 @@ emu_tests() {
 	# the hot window, uninstall from the terminal, Files and Settings → Apps, a power cut while
 	# installing, and the relink after a new core.
 	emu_test packages 'el71 s75' '^(ok|FAIL|PASS)' test/emu/packages_test.py --no-build
+	# D147: an .upd89 update opened in Files, written by the updater, and the new firmware's start:
+	# from the card and from /data, over the stock from a RAM boot (EL71: the S75's has no display
+	# in the emulator), and updates that are refused.
+	emu_test update-card 'el71 s75' '^(ok|FAIL|PASS)' test/emu/update_test.py --no-build --case card
+	emu_test update-data 'el71 s75' '^(ok|FAIL|PASS)' test/emu/update_test.py --no-build --case data
+	emu_test update-dyb s75 '^(ok|FAIL|PASS)' test/emu/update_test.py --no-build --case dyb
+	emu_test update-refused 'el71 s75' '^(ok|FAIL|PASS)' \
+		test/emu/update_test.py --no-build --case refused
+	emu_test update-ram-card el71 '^(ok|FAIL|PASS)' test/emu/update_test.py --no-build --case ram-card
+	emu_test update-ram-data el71 '^(ok|FAIL|PASS)' test/emu/update_test.py --no-build --case ram-data
 	# D131: the CJK font as the cjkfont package: boxes while the store writes or without it.
 	emu_test cjk-font 'el71 s75' '^(ok|FAIL|PASS)' test/emu/cjk_font_test.py --no-build
 	# D111: /app's files are the packages again: Files and OBEX copy each default package out,
@@ -762,7 +772,7 @@ declare -A NEEDED_BY=(
 	[sgold-full]='sgold-full disk-fill sgold-light sgold-light-s65 sgold-charge sgold-charge-s65 sgold-charge-cx70 sgold-files sgold-files-bench sgold-rtc sgold-audio sgold-storage sgold-format sgold-cut-format sgold-cut sgold-bootsvc sgold-boards sgold-noffs sgold-java-midi sgold-cpu-star sgold-click-off sgold-logs sgold-reemit obex-speed' [sgold-full-ram]='sgold-storage-ram sgold-audio-ram sgold-full-ram sgold-rtc-ram sgold-s65-card-ram'
 	[sgold-full-debug]='sgold-console sgold-console-cx70' [sgold-shell]='sgold-shell sgold-r65 sgold-sirius sgold-sk65 sgold-package' [sgold-bare]='sgold-bare' [sgold-nsh]='sgold-nsh' [bare]='bare-hello' [nsh]='nuttx-nsh' [release]='fw89-release files-bench'
 	[debug]='! uart-probe sgold-console sgold-console-cx70 sgold-storage-ram sgold-logs sgold-reemit sgold-files-bench sgold-boards sgold-noffs sgold-bootsvc sgold-rtc sgold-rtc-ram sgold-format sgold-cut-format sgold-cut sgold-storage sgold-audio sgold-audio-ram sgold-full sgold-light sgold-light-s65 sgold-charge sgold-charge-s65 sgold-charge-cx70 sgold-files sgold-full-ram sgold-s65-card-ram sgold-java-midi sgold-cpu-star sgold-click-off sgold-shell sgold-r65 sgold-sirius sgold-sk65 sgold-package sgold-bare sgold-nsh bare-hello nuttx-nsh fw89-release haltest haltest-fail haltest-card gsm-sync gsm-l1'
-	[ram-bare]='ramboot' [ram-debug]='ramboot ramboot-mmc ramboot-stock imgcheck paging restart' [bsp-boot]='uart-probe bootsvc sgold-bootsvc sgold-storage-ram sgold-rtc-ram sgold-audio sgold-audio-ram sgold-full sgold-files sgold-full-ram sgold-s65-card-ram sgold-java-midi sgold-cpu-star sgold-click-off sgold-shell sgold-r65 sgold-sirius sgold-sk65 sgold-package sgold-bare sgold-nsh ramboot ramboot-mmc ramboot-stock imgcheck paging'
+	[ram-bare]='ramboot' [ram-debug]='ramboot ramboot-mmc ramboot-stock imgcheck paging restart update-ram-card update-ram-data' [bsp-boot]='uart-probe bootsvc sgold-bootsvc sgold-storage-ram sgold-rtc-ram sgold-audio sgold-audio-ram sgold-full sgold-files sgold-full-ram sgold-s65-card-ram sgold-java-midi sgold-cpu-star sgold-click-off sgold-shell sgold-r65 sgold-sirius sgold-sk65 sgold-package sgold-bare sgold-nsh ramboot ramboot-mmc ramboot-stock imgcheck paging update-ram-card update-ram-data'
 	[mksieffs]='*' [host-tools]='audiod player flac-dsp idle'
 	[card-image]='haltest-card' [mp3-model]='mp3-dsp aac-dsp aac-dsp-gprs'
 )

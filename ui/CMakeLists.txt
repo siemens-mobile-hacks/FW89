@@ -53,6 +53,23 @@ target_link_libraries(fw89_ui PUBLIC fw89_sdk fw89_sdk_impl PRIVATE fw89_ui_asse
 	fw89_text fw89_bus fw89_settings fw89_storaged fw89_powerd fw89_platform fw89_audiod
 	fw89_mediad fw89_safefile)
 target_compile_definitions(fw89_ui PRIVATE _POSIX_C_SOURCE=200809L _GNU_SOURCE)
+if(NOT FW89_SGOLD_FULL AND NOT FW89_SGOLD_SHELL)
+	# The updater (os/updater, doc/updates.md), which tools/fw89.py builds before the image.
+	set(updater "${FW89_OUT}/updater/updater.bin")
+	set(updater_asm "${CMAKE_CURRENT_BINARY_DIR}/updater_data.S")
+	file(CONFIGURE OUTPUT "${updater_asm}" @ONLY CONTENT [[
+	.section .rodata.updater_program, "a"
+	.balign	4
+	.global	updater_program, updater_program_end
+updater_program:
+	.incbin	"@updater@"
+updater_program_end:
+	.section .note.GNU-stack, "", %progbits
+]])
+	set_source_files_properties("${updater_asm}" PROPERTIES OBJECT_DEPENDS "${updater}")
+	target_sources(fw89_ui PRIVATE "${updater_asm}")
+	target_link_libraries(fw89_ui PRIVATE fw89_upd89 fw89_miniz)
+endif()
 if(TARGET fw89_bluetooth)
 	target_sources(fw89_ui PRIVATE appmgr/bluetooth.c)
 	target_link_libraries(fw89_ui PRIVATE fw89_bluetooth)

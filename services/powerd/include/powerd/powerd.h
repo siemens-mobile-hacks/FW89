@@ -33,6 +33,8 @@
  *                        screen); the next key lights it, the keypad lock's timer goes on.
  *                        .value > 0: that many ms from now, unless activity comes first
  *   POWERD_REQ_RESTART   the clean switch-off's steps, then a reset (one-way; doesn't return)
+ *   POWERD_REQ_UPDATE    writes the update powerd_update_set() has: reply 0, -EAGAIN if the battery
+ *                        is too low, or -EINVAL; after 0 the restart's steps, then the updater
  *   POWERD_REQ_CHARGE_DIAG    reply struct powerd_charge_diag (the charging diagnostics view)
  *   POWERD_REQ_CHARGE_HISTORY reply struct powerd_charge_history: the last state changes
  *
@@ -253,5 +255,19 @@ void powerd_wait_normal(void);
 void powerd_shutdown(const char *reason) __attribute__((noreturn));
 /* The same steps, then platform power_restart(): a RAM boot returns to the flash boot path. */
 void powerd_restart(const char *reason) __attribute__((noreturn));
+
+/* A firmware update ready to be written (platform/updater.h updater_run's arguments), for
+ * POWERD_REQ_UPDATE. What it points to stays as it is until the request fails. */
+struct updater_request;
+struct powerd_update {
+	const void *program;
+	size_t program_size;
+	struct updater_request *request;
+	size_t capacity;
+	int fd;
+};
+void powerd_update_set(const struct powerd_update *u);
+/* Without a charger, the least battery level an update starts at. */
+#define POWERD_UPDATE_PERCENT 30
 
 #endif

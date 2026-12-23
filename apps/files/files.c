@@ -204,6 +204,8 @@ uint16_t files_icon(const char *name, bool dir) {
 		return FW89_ICON_CARET_RIGHT;
 	if (!strcasecmp(fw89_path_ext(name), "pkg89"))
 		return FW89_ICON_SQUARES_FOUR;
+	if (!strcasecmp(fw89_path_ext(name), "upd89"))
+		return FW89_ICON_DEVICE_MOBILE;
 	if (kind == FW89_FILE_DOCUMENT)
 		return !strcasecmp(fw89_path_ext(name), "pdf") ? FW89_ICON_FILE_PDF : FW89_ICON_FILE_ZIP;
 	if (kind == FW89_FILE_PICTURE)

@@ -22,6 +22,11 @@ typedef void (*hal_dif_done_fn)(int status, void *arg);
  * or a negative errno.
  */
 int hal_dif_init(void);
+#ifdef FW89_UPDATER
+/* Instead of hal_dif_init(): the interface FW89 set up, with its pins, its write timing and the
+ * panel left as they are. */
+int hal_dif_adopt(void);
+#endif
 
 /*
  * S75: the panel module's strap (doc/hw/display.md, "S75 panel detection"), read as the stock

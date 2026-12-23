@@ -329,11 +329,13 @@ These limits hold for every image and every hardware test:
 - **A RAM boot writes the flash only in the stock's FFS volumes** (`[[stock_ffs]]` of the board
   file). The NOR driver refuses or panics outside them, `tools/ramboot/check_flash_writes.py` fails
   a build that could do more, and the flash and OTP identification is one checked routine. Files
-  that FW89 wrote stay on the phone.
+  that FW89 wrote stay on the phone. An update the user installs ends the RAM boot and writes more
+  (D147).
 - **A RAM boot writes the PMIC only with values the stock writes for that PMIC identification,** and
   never charges. Every identification is accepted; values that differ by type come from one table.
 - **Protection bits:** on the S75's Spansion dies FW89 may clear a sector's volatile DYB, for the
-  stock's volumes at mount and for an apps sector only around each write to it (then set again).
+  stock's volumes at mount and for an apps sector, or a sector an update writes (D147), only around
+  each write to it (then set again).
   PPBs, lock registers, the password and the OTP are never written.
 - **A step whose worst case is worse than "take the battery out and the phone is as before"** is
   done only when the owner asks for it knowing the risk. The FFS, the card and transmitting are
@@ -1295,3 +1297,20 @@ unplugging.
 `fw89_error()` shows a dialog in the system layer, not on a screen, because many failures arrive as
 their screen or app closes. It is a call of its own, not a kind of toast, so each caller says whether
 the user may miss the message. What stays a toast: [ui/README.md](ui/README.md#conventions), "Errors".
+
+## D147. Updates are written by a program of their own
+
+FW89 runs in place from the flash an update replaces, so an `.upd89` file is written by the updater
+(`os/updater`): it runs from RAM after FW89 has ended, with nothing left that could interrupt it, and
+restarts the phone. It is not a mode of FW89 with everything stopped, because any call that was missed
+would run code from a block being erased.
+
+- **It may write the `fw` and apps regions, and nothing else,** also in a RAM boot, where that
+  replaces the phone's firmware. Only the user's choice in the prompt starts it. The RAM image's own
+  code stays unable to write there.
+- **Every check comes before the first erase:** places, CRCs, the image's header and phone.
+- **It reads the file where it lies,** card sectors or flash addresses, so the free RAM doesn't limit
+  its size.
+- **It has no texts:** FW89 draws its screens beforehand, in the user's language.
+
+Details: [updates.md](updates.md).

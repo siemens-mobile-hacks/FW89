@@ -309,6 +309,8 @@ void files_open_file(fw89_screen *s, const char *p) {
 			files_push_info(s, p);
 		else
 			files_ask_install_package(s, p);
+	} else if (!strcasecmp(fw89_path_ext(name), "upd89")) {
+		files_ask_update(s, p);
 	} else if (!strcasecmp(fw89_path_ext(name), "jad")) {
 		/* Java runs the jar it names; Back from its screen returns here. */
 		fw89_app_start("j2me", p);

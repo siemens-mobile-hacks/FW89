@@ -136,6 +136,9 @@ internal file,** and afterwards only the backup's data region brings the stock's
 
 ## 4. Update
 
+Without a cable: put an `.upd89` file on the card or the phone and open it in Files
+([updates.md](updates.md)). Over the cable:
+
 Write the new core and apps files together, or the Full file, the same way. `/data` isn't touched.
 Default packages come back from the image; packages installed by hand are gone with the old apps
 area, so copy them from `/app` first. A phone with an older flash map is updated the same way: FW89

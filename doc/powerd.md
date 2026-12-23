@@ -309,6 +309,10 @@ cable that is in for the start reason, so the phone comes back in normal mode; a
 the start minimum still gives charge-only mode, or a switch-off without a supply. Console:
 `powerd: restart request`, `powerd: sync`, `power: restart`.
 
+**Update** (`POWERD_REQ_UPDATE`, an `.upd89` file installed from Files): refused below 30 % without a
+charger, else the restart's steps with the radio off, then the updater in place of the reset
+([updates.md](updates.md)).
+
 ## Backlight, keypad lock, sleep
 
 Settings, namespace `power` (`SETTINGS_NS_POWER`, `/data/fw89var/settings/power`), through

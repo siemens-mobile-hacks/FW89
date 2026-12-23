@@ -244,6 +244,7 @@ header saying what it changes and why, and must be rebased when the NuttX pin mo
 | `0013-sieffs-usb.patch` | a volume can be claimed for USB: the mount stays, the claim is refused while a file is open for writing, and other threads' calls wait | a PC writes `/data` over USB mass storage |
 | `0014-sieffs-tidy.patch` | an ioctl that reclaims a volume's obsolete blocks | powerd does it while the phone is idle, so a full volume's writes don't wait for it |
 | `0015-sieffs-usb-listing.patch` | entry sizes come with the directory read | listing a claimed volume with thousands of files without a path lookup per file |
+| `0017-sieffs-extents.patch` | `platform_volume_extents()`: where an open file of `/data` lies in the flash | the updater reads an update file in place, with no file system ([updates.md](updates.md)) |
 
 To make or rebase a patch, change a scratch copy of the NuttX files and write a `diff -u` with
 `a/` and `b/` prefixes relative to NuttX's top directory below the header.

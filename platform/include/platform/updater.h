@@ -1,0 +1,103 @@
+/* SPDX-License-Identifier: MIT */
+/*
+ * What FW89 hands to the updater (os/updater, doc/updates.md): the program that writes a firmware
+ * update once nothing of FW89 runs any more. The request is one block of memory: this header,
+ * then what its offsets (from the header's start) point to.
+ */
+#pragma once
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#define UPDATER_MAGIC      0x31445055u /* "UPD1" */
+#define UPDATER_FILES      16
+#define UPDATER_REQUEST_MAX 0x100000u
+/* The end of an update file's last record in /data that isn't in one piece (sieffs, ELKA). */
+#define UPDATER_TAIL       1024u
+
+enum updater_source {
+	UPDATER_SOURCE_FLASH, /* runs are flash addresses: a file in /data */
+	UPDATER_SOURCE_CARD,  /* runs start at sectors of the memory card */
+};
+
+struct updater_run {
+	uint32_t at;  /* address, or sector */
+	uint32_t len; /* bytes */
+};
+
+/* The update file's bytes in order: the runs, then the tail. */
+struct updater_where {
+	uint32_t source; /* enum updater_source */
+	uint32_t nruns;
+	uint32_t tail_len;
+	uint8_t tail[UPDATER_TAIL];
+};
+
+struct updater_file {
+	uint32_t addr, size; /* where in the flash, and how much */
+	uint32_t data, packed, crc;
+	uint32_t deflated;
+};
+
+enum updater_picture_id {
+	UPDATER_PICTURE_SCREEN, /* the whole screen; the others replace a part of it */
+	UPDATER_PICTURE_READING,
+	UPDATER_PICTURE_WRITING,
+	UPDATER_PICTURE_CARD,    /* the card is gone: put it back */
+	UPDATER_PICTURE_DONE,
+	UPDATER_PICTURE_REFUSED, /* stopped before the first write */
+	UPDATER_PICTURE_FAILED,  /* stopped after it */
+	UPDATER_PICTURES,
+};
+
+struct updater_picture {
+	uint16_t x, y, w, h; /* w 0: none */
+	uint32_t px;         /* offset of w x h RGB565 pixels, 4-byte aligned */
+};
+
+struct updater_request {
+	uint32_t magic;
+	uint32_t size;  /* of the whole request */
+	uint32_t crc;   /* CRC-32 of all that follows this field */
+	uint32_t phone; /* enum fw89_phone */
+	uint32_t panel_strap;
+	uint32_t reset_busap;  /* hal_boot_ebu_reset_busap() */
+	uint32_t reset_record; /* hal_reset_record() */
+	uint32_t card_serial; /* the card's CID serial number */
+	uint32_t file_size;
+	uint32_t runs; /* offset of where.nruns runs */
+	struct updater_where where;
+	uint32_t nfiles;
+	struct updater_file file[UPDATER_FILES];
+	struct updater_picture picture[UPDATER_PICTURES];
+	uint16_t bar_x, bar_y, bar_w, bar_h;
+	uint16_t bar_on, bar_off; /* RGB565 */
+};
+
+/* What an update may hold on this phone (upd89/upd89.h). */
+struct updater_phone {
+	char image[9]; /* the board id in the header of its flash image */
+	uint32_t fw_start, fw_size;
+	uint32_t end; /* of the apps area */
+	uint32_t kept[8][2]; /* {start, size} */
+	unsigned nkept;
+};
+void updater_phone(struct updater_phone *out);
+
+/*
+ * Finds the bytes of the update file open as FD on the media, without a file system: up to MAX
+ * runs, and WHERE. Pins a card's file against writes. 0, -E2BIG with where->nruns the runs it
+ * needs, -ENOTSUP for a file that isn't in /data or on the card, or another negative errno.
+ */
+int updater_locate(int fd, struct updater_run *runs, uint32_t max, struct updater_where *where);
+
+/*
+ * Leaves FW89 for the updater PROGRAM (its own copy in RAM, word-aligned): flash writes, audio,
+ * SIM and charging stopped, the update file located, then interrupts masked for good. REQUEST has
+ * CAPACITY bytes, its runs last; where, runs, size and crc are filled in here. Files must be synced
+ * and the services stopped before (powerd_update()). Restarts the phone if the file can't be
+ * located. Never returns.
+ */
+void updater_run(const void *program, size_t size, struct updater_request *request, size_t capacity,
+        int fd) __attribute__((noreturn));

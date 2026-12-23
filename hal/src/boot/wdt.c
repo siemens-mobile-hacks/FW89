@@ -147,14 +147,24 @@ static HAL_RAMFUNC __attribute__((noreturn)) void reset_from_sram(uint32_t busap
 		;
 }
 
+uint32_t hal_reset_record(void) {
+#ifdef FW89_RAMBOOT
+	if (fw89_board_is(FW89_PHONE_S68))
+		return RECORD_SRAM;
+	if (fw89_board_is(FW89_PHONE_EL71) || fw89_board_is(FW89_PHONE_E71))
+		return RECORD_SRAM_NEW;
+#endif
+	return 0;
+}
+
 void hal_scu_reset(void) {
 	uint32_t busap = hal_boot_ebu_reset_busap();
 	uintptr_t last_record = 0;
-#ifdef FW89_RAMBOOT
-	if (fw89_board_is(FW89_PHONE_S68))
-		last_record = RECORD_SRAM;
-	else if (fw89_board_is(FW89_PHONE_EL71) || fw89_board_is(FW89_PHONE_E71))
-		last_record = RECORD_SRAM_NEW;
+#ifdef FW89_UPDATER
+	extern uint32_t updater_reset_record; /* os/updater/main.c */
+	last_record = updater_reset_record;
+#elif defined(FW89_RAMBOOT)
+	last_record = hal_reset_record();
 #endif
 
 	__asm__ volatile("mrs r0, cpsr\n"

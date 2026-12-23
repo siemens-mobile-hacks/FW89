@@ -35,6 +35,7 @@ line here.
 |---|---|
 | [hardware-bringup.md](hardware-bringup.md) | the steps for trying FW89 on a phone, their risks and status |
 | [install.md](install.md) | flash installs on the EL71, E71, S75 and S68 |
+| [updates.md](updates.md) | updates the phone installs by itself: the `.upd89` file and the updater |
 | [s66-installation.md](s66-installation.md), [s66-flasher.md](s66-flasher.md) | installing on the S66 |
 | [hardware-bringup.md](hardware-bringup.md) | the handset test checklist outside GSM |
 | [hardware-profiling.md](hardware-profiling.md), [dsp-phone-bench.md](dsp-phone-bench.md) | measuring playback on a phone |

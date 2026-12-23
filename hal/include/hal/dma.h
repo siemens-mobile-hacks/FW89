@@ -20,6 +20,8 @@
 typedef void (*hal_dma_done_fn)(int status, void *arg);
 
 int hal_dma_init(void);
+/* Stops every channel of the controller, whoever uses it: before another program takes over. */
+void hal_dma_stop_all(void);
 
 /*
  * rows rows of row_bytes each, src_stride and dst_stride bytes apart. Addresses, row_bytes and

@@ -377,6 +377,9 @@ no W2182.
 
 ## What can still change the phone's state
 
+- **An update the user installs** from an `.upd89` file replaces the firmware in the flash, the
+  stock's included. The prompt says so ([updates.md](updates.md)).
+
 | What | Why it's safe or how it's prevented |
 |---|---|
 | Flash outside the FFS | not written: the layers above |

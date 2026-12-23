@@ -409,7 +409,7 @@ struct fw89_dialog {
 	const char *title;        /* up to two lines */
 	const char *name;         /* data: a file name, two lines at most; or NULL */
 	const char *meta;         /* small line under the name ("7.3 MB"); or NULL */
-	const char *text;         /* the message; or NULL */
+	const char *text;         /* the message, Up and Down scroll a long one; or NULL */
 	const char *left, *right; /* softkeys; NULL for none; centre presses the only one */
 	/* left: true for the left softkey, false for the right one or END. May be NULL. */
 	void (*done)(fw89_screen *s, bool left);

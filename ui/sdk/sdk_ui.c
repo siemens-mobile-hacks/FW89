@@ -603,6 +603,11 @@ int fw89_app_vibrate(fw89_app *app, unsigned strength, uint32_t ms) {
 	return ret;
 }
 
+int ui_power_update(void) {
+	struct powerd_req req = {0};
+	return powerd_call(POWERD_REQ_UPDATE, &req);
+}
+
 void fw89_restart(void) {
 	ui_restart();
 }
