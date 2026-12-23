@@ -116,7 +116,7 @@ static bool store(bool remove) {
 	}
 	if (fw89_fs_replace(path, events, n * sizeof(*events))) {
 		events[selected] = old;
-		fw89_toast(tr("tools.failed"), FW89_ICON_WARNING);
+		fw89_error(tr("tools.failed"));
 		return false;
 	}
 	count = n;
@@ -130,7 +130,7 @@ static unsigned on_day(int value) {
 }
 static void edit(fw89_screen *s, unsigned i) {
 	if (i >= LIMIT) {
-		fw89_toast(tr("cal.full"), FW89_ICON_WARNING);
+		fw89_error(tr("cal.full"));
 		return;
 	}
 	selected = i;
@@ -468,7 +468,7 @@ static int create(fw89_app *app) {
 		        .title = tr("cal.damaged"),
 		        .name = fw89_path_name(damaged),
 		        .text = tr("cal.damaged_text"),
-		        .left = tr("ui.ok")};
+		        .right = tr("ui.ok")};
 		fw89_dialog_show(s, &dialog);
 	}
 	return s ? 0 : -ENOMEM;

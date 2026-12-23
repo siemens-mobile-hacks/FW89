@@ -29,9 +29,7 @@ static bool on_ui(void) {
 	return pthread_equal(ui_thread, pthread_self());
 }
 
-static void changed(bool open) {
-	for (unsigned i = 0; i < count; i++)
-		atomic_store(&ui_cjk_fonts[i]->real, open ? (const lv_font_t *)addrs[i] : NULL);
+void ui_cjk_changed(bool open) {
 	if (!open && !on_ui()) {
 		struct timespec t0, t;
 		clock_gettime(CLOCK_MONOTONIC, &t0);
@@ -44,6 +42,12 @@ static void changed(bool open) {
 	}
 	atomic_store(&relayout, true);
 	ui_port_wake();
+}
+
+static void changed(bool open) {
+	for (unsigned i = 0; i < count; i++)
+		atomic_store(&ui_cjk_fonts[i]->real, open ? (const lv_font_t *)addrs[i] : NULL);
+	ui_cjk_changed(open);
 	printf("ui: CJK font %s\n", open ? "open" : "closed");
 }
 

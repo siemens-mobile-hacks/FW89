@@ -612,7 +612,7 @@ int main(int argc, char *argv[]) {
 		fprintf(stderr, "ui_host: %s: %s\n", walk, strerror(errno));
 		return 2;
 	}
-	char line[256];
+	char line[1024];
 	int lineno = 0, shots = 0;
 	while (fgets(line, sizeof(line), f)) {
 		char *av[16], msg[1200];

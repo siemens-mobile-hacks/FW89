@@ -10,7 +10,7 @@
  * - Each running app has its own stack of screens. The foreground is an app's top screen, the
  *   main menu or the home (idle) screen; the switcher is a system screen shown over them.
  * - Overlays of a screen (options sheet, dialog, progress, symbol table) belong to the screen.
- *   System overlays (battery dialogs, the keypad-lock card, the volume HUD, toasts)
+ *   System overlays (battery dialogs, errors, the keypad-lock card, the volume HUD, toasts)
  *   are on LVGL's top layer.
  */
 #pragma once
@@ -277,7 +277,7 @@ struct ui_el {
 	uint16_t icon;
 	int16_t parent;
 	int16_t w, h, stride, width;
-	uint32_t value, max;
+	uint32_t value, max; /* a bar's; a wrapped text's most lines in max */
 	char *text;
 	const uint16_t *px;
 	/* A frame (sdk_ui_frame): XRGB8888 pixels another thread writes, and their owner's calls. */
@@ -326,6 +326,7 @@ struct fw89_screen {
 	struct ui_dialog_state dialog;
 	struct ui_progress_state progress;
 	unsigned sym_focus;
+	bool sym_emoji; /* the symbol sheet shows its emoji */
 	/* LVGL objects while in front */
 	lv_obj_t *obj, *status, *header, *counter, *bodyobj, *softkeys, *ovobj;
 	void *widget; /* the body widget's state (list, text view) */
@@ -511,6 +512,8 @@ void ui_editor_insert(fw89_screen *s, const char *sym);
 /* The editor's text state (NULL on another screen). */
 const struct mt *ui_editor_mt(fw89_screen *s);
 void ui_symbols_open(fw89_screen *s);
+/* Whether s is a prose editor. */
+bool ui_editor_prose(fw89_screen *s);
 /* The terminal body (ui/widgets/terminal.c). */
 struct ui_term;
 void ui_term_build(fw89_screen *s);
@@ -584,9 +587,14 @@ void ui_restart(void);
 void ui_shutdown_show(bool restart, int step);
 /* The charger went in or out: closes the battery warnings and says so in a toast. */
 void ui_charger_changed(void);
-/* powerd stopped charging for a fault: a toast to unplug the charger. */
+/* powerd stopped charging for a fault: an error, to unplug the charger. */
 void ui_charge_fault(void);
 void ui_toast_show(const char *text, uint16_t icon);
+/* An error over every screen until OK (fw89_error; doc/ui/README.md, "Errors"). */
+void ui_error_show(const char *text);
+bool ui_error_shown(void);
+void ui_error_close(void);
+void ui_error_key(const struct fw89_key *k);
 void ui_hud_show(unsigned level, unsigned max);
 void ui_lock_hint(bool unlocking);
 void ui_lock_hint_close(void);
@@ -609,7 +617,8 @@ bool ui_layer_transient(void);
 void ui_layer_rebuild(void);
 /* The status changed: the charging screen's clock and level, in place. */
 void ui_layer_status(void);
-/* Appends "+shutdown" (or "+restart"), "+lock", "+hud", "+toast" for what the layer shows. */
+/* Appends "+shutdown" (or "+restart"), "+error", "+lock", "+hud", "+toast" for what the
+ * layer shows. */
 void ui_layer_path(char *buf, size_t len);
 
 /* --- The SDK's state and events (ui/sdk) ---------------------------------------------------- */

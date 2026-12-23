@@ -4967,7 +4967,7 @@ go into the apps area with the image. The EL71/E71 keep option (a), apps at
   - Opening a stub loads `/app/bin/<id>` into its slot (`load_package`). When the app closes,
     the package is unloaded and the stub comes back.
   - Console commands (`fw89 pictures ...`) load the package first.
-  - A package that is not installed: a toast says "Not installed".
+  - A package that is not installed: an error says "Not installed".
 - **Libraries a package carries.** `fw89_app(... PACKAGE_LIBS targets)` links libraries into the
   app's package, and the image goes without them.
   - Documents carries the archive readers (libarchive with zlib, bzip2 and zstd: 223 KiB). In
@@ -6104,6 +6104,34 @@ while apps are updated.
   (`wdt: ui missed its heartbeat for 21366 ms`) and gone with the change.
 - **The task switcher's key** does nothing while the update's progress is on the screen.
 
+## D144. What a messenger needed of the SDK (0.68)
+
+The Telegram client is a package of its own repository (D131's kind: nothing of it is in the
+image). What it could not do with SDK 0.67 was added here only where any app may want it; its
+protocol, bubbles and pictures stay with it.
+
+- **Shared, not copied.** Files knew which app opens which file, and Files and Music each had a list
+  of audio extensions. Both facts moved to `ui/sdk/open_file.c` (`fw89_file_kind`,
+  `fw89_open_file`), which they now use too. It never starts or installs a program: what came from
+  the network is opened by the user, in Files. The file picker is the folder picker with files.
+- **Bubbles are panels.** There is no message widget. A panel can now be told a box's width and a
+  text's number of lines, and an app can measure a wrapped text, so an app lays out its own.
+- **Emoji come as a library** (`emoji.h`), as the CJK font does (D131): 420 KB in the apps area for
+  those who want them, nothing in the image, and every text of the UI has them while the library is
+  installed. A glyph has a palette of 16 colours; one is unpacked at a time. Sequences are drawn as
+  their parts. While the library is open the symbol table of the prose editors has a page of them.
+- **TCP write buffers** (`net.defconfig`). Without them NuttX's `send()` waits for the other side's
+  acknowledgement with no limit, on a non-blocking socket too, and `poll()` calls every socket
+  writable. The SDK says an app may use sockets on the UI thread; the first that did froze the UI
+  when the radio lost a packet, and the watchdog switched the phone off (`wdt: ui missed its
+  heartbeat for 21449 ms`, EL71 in the emulator). A connection may queue 4 KB, and the buffer pool
+  grew from 64 to 96 (6 KB of RAM), so that an upload leaves some to receive with. A buffered
+  connection also holds two of the stack's callbacks, for two minutes after its close too: with the
+  fixed 16 the eighth page of a browser made `poll()` fail with `EBUSY`. They are now allocated as
+  needed (`NET_ALLOC_DEVIF_CALLBACKS`); 8 TCP and 8 UDP connections are the limit.
+- **A running package comes to the front.** Picking an installed app in Apps that runs in the
+  background answered "already running"; now it does what a built-in app does.
+
 ## D-next. USB mass storage on SGOLD2 (proposed)
 
 Before the first configuration, allow one fresh attachment after three
@@ -6200,3 +6228,16 @@ or on disconnect if the host did not eject it.
 - **SDK:** `fw89_device_info` never grows within a version; the build refuses an unversioned change.
   A program's region is at most 256 MiB and a package member's name at most 95 bytes. The app store
   waits up to 30 s for threads a program left.
+
+## D-next. Errors stay until OK
+
+*2026-12-23, the owner: "Display errors as pop ups that need to be closed with OK using
+center/right soft key, unless they are unimportant."*
+
+- `fw89_error()` (SDK 0.69) shows a dialog in the system layer, not on a screen: many failures
+  arrive as their screen or app closes. The rules are in
+  [ui/README.md](ui/README.md#conventions), "Errors", with what stays a toast.
+- It is a call of its own, not `fw89_toast` with a warning icon, so each caller says whether the
+  user may miss the message.
+- The apps' own message dialogs with only *OK* have it on the right softkey, and the centre key
+  presses it.

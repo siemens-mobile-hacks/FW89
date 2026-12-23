@@ -65,6 +65,12 @@ int fw89_collate(const char *a, const char *b) {
 }
 
 /* Files whose name starts with "bad" can't be opened. */
+int fw89_file_kind(const char *name) {
+	const char *ext = strrchr(name, '.');
+	return ext && (!strcmp(ext, ".mp3") || !strcmp(ext, ".wav")) ? FW89_FILE_AUDIO
+	                                                             : FW89_FILE_OTHER;
+}
+
 static char opened[512];
 static int opens, open_fails, seeks;
 static uint32_t track;
@@ -108,7 +114,8 @@ void music_folder_shown(struct music *m) {
 	shown++;
 }
 
-/* --- Holding the read thread, and joining it --------------------------------------------------- */
+/* --- Holding the read thread, and joining it ---------------------------------------------------
+ */
 
 static pthread_mutex_t gate_mu = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t gate_cv = PTHREAD_COND_INITIALIZER;
@@ -170,7 +177,8 @@ static void join_all(void) {
 	n_threads = 0;
 }
 
-/* --- Helpers ------------------------------------------------------------------------------------ */
+/* --- Helpers ------------------------------------------------------------------------------------
+ */
 
 static void touch(const char *dir, const char *name) {
 	char p[512];
@@ -224,7 +232,8 @@ static void start_at(struct music *m, const char *dir, const char *name) {
 	CHECK(m->folder.on && readies == 1);
 }
 
-/* --- Tests -------------------------------------------------------------------------------------- */
+/* --- Tests --------------------------------------------------------------------------------------
+ */
 
 static char plain[300], broken[300], allbad[300];
 

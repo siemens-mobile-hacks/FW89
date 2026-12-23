@@ -204,8 +204,9 @@ key down
 key center                      # Rename
 key 2
 key center
-expect files/editor+toast
+expect files/editor+error
 shot rename-taken
+key center                      # OK
 key soft_right
 key center
 @has /card/Music/宇多田ヒカル – 花束を君に.wav
@@ -269,7 +270,7 @@ shot progress-albums
 @resume
 @wait files/folder+dialog 60
 shot card-removed
-key soft_left
+key soft_right
 shot no-card
 @no-data Albums
 @card-in
@@ -296,8 +297,9 @@ key down
 key center                      # Rename
 key 2
 key center
-expect files/editor+toast
+expect files/editor+error
 shot rename-taken-phone
+key center                      # OK
 key soft_right
 key center
 @has /data/notes.txt

@@ -157,7 +157,7 @@ void files_error(fw89_screen *s, const char *title_key, int err, int drive) {
 	        .tone = FW89_TONE_WARN,
 	        .title = fw89_tr(title_key),
 	        .text = files_error_text(buf, sizeof(buf), err, drive),
-	        .left = fw89_tr("ui.ok")};
+	        .right = fw89_tr("ui.ok")};
 	fw89_dialog_show(s, &d);
 }
 
@@ -169,22 +169,6 @@ static bool ext_in(const char *name, const char *const *list, size_t n) {
 		if (!strcasecmp(e, list[i]))
 			return true;
 	return false;
-}
-
-bool files_is_audio(const char *name) {
-	static const char *const audio[] = {
-	        "mp3", "m4a", "aac", "wav", "amr", "awb",
-#if !defined(FW89_SGOLD_FULL) || !defined(FW89_RAMBOOT)
-	        "flac", "ogg", "oga", "mid", "midi", "kar",
-#endif
-	};
-	return ext_in(name, audio, sizeof(audio) / sizeof(audio[0]));
-}
-
-bool files_is_document(const char *name) {
-	static const char *const types[] = {"pdf", "zip", "rar", "zst", "zstd", "tar", "gz", "tgz",
-	        "tzst", "bz2", "tbz", "tbz2", "cpio", "z", "cbz", "cbr"};
-	return ext_in(name, types, sizeof(types) / sizeof(types[0]));
 }
 
 bool files_is_jar(const char *name) {
@@ -209,7 +193,8 @@ uint16_t files_icon(const char *name, bool dir) {
 	static const char *const list[] = {"m3u", "m3u8"};
 	if (dir)
 		return FW89_ICON_FOLDER_SIMPLE | FW89_ICON_FILL;
-	if (files_is_audio(name))
+	int kind = fw89_file_kind(name);
+	if (kind == FW89_FILE_AUDIO)
 		return FW89_ICON_FILE_AUDIO;
 	if (ext_in(name, list, sizeof(list) / sizeof(list[0])))
 		return FW89_ICON_PLAYLIST;
@@ -219,14 +204,12 @@ uint16_t files_icon(const char *name, bool dir) {
 		return FW89_ICON_CARET_RIGHT;
 	if (!strcasecmp(fw89_path_ext(name), "pkg89"))
 		return FW89_ICON_SQUARES_FOUR;
-	if (files_is_document(name))
+	if (kind == FW89_FILE_DOCUMENT)
 		return !strcasecmp(fw89_path_ext(name), "pdf") ? FW89_ICON_FILE_PDF : FW89_ICON_FILE_ZIP;
-	if (fw89_picture_name(name))
+	if (kind == FW89_FILE_PICTURE)
 		return FW89_ICON_FILE_IMAGE;
-#if !defined(FW89_SGOLD_FULL) || !defined(FW89_RAMBOOT)
-	if (fw89_video_name(name))
+	if (kind == FW89_FILE_VIDEO)
 		return FW89_ICON_PLAY;
-#endif
 	if (ext_in(name, text, sizeof(text) / sizeof(text[0])))
 		return FW89_ICON_FILE_TEXT;
 	return FW89_ICON_FILE;

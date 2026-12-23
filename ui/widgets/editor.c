@@ -30,7 +30,7 @@ struct ui_editor {
 	int (*count)(const char *, unsigned *, unsigned *);
 	char *title, *ext;
 	unsigned ext_len;
-	bool prose, selecting;
+	bool prose, selecting, secret;
 	unsigned anchor;
 	bool opened_empty;   /* the left softkey cancels while the field is empty */
 	struct ui_mtfield f; /* the field */
@@ -149,6 +149,25 @@ static enum left left_action(const struct ui_editor *e) {
 	return *t->digits ? LEFT_SPELL : LEFT_DONE;
 }
 
+/* A password as the field shows it: a star for each character but the one being chosen. */
+static void draw_secret(struct ui_editor *e) {
+	struct mt shown = e->m;
+	const char *p = e->m.text;
+	char *q = shown.text;
+	for (unsigned i = 0; *p; i++) {
+		const char *at = p;
+		tx_utf8_next(&p);
+		if (e->m.pend >= 0 && i + 1 == e->m.cur) {
+			memcpy(q, at, (size_t)(p - at));
+			q += p - at;
+		} else {
+			*q++ = '*';
+		}
+	}
+	*q = '\0';
+	ui_mtfield_draw(&e->f, &shown, NULL, UI_C_TEXT, NULL);
+}
+
 static void redraw(fw89_screen *s) {
 	struct ui_editor *e = ed_of(s);
 	struct mt *m = &e->m;
@@ -156,7 +175,10 @@ static void redraw(fw89_screen *s) {
 		return;
 	if (e->prose)
 		lv_label_set_recolor(e->f.label, !e->selecting);
-	ui_mtfield_draw(&e->f, m, NULL, UI_C_TEXT, e->ext);
+	if (e->secret)
+		draw_secret(e);
+	else
+		ui_mtfield_draw(&e->f, m, NULL, UI_C_TEXT, e->ext);
 	if (e->prose) {
 		lv_obj_t *label = e->f.label;
 		lv_label_set_text_selection_start(
@@ -260,6 +282,11 @@ const struct mt *ui_editor_mt(fw89_screen *s) {
 	return e ? &e->m : NULL;
 }
 
+bool ui_editor_prose(fw89_screen *s) {
+	struct ui_editor *e = ed_of(s);
+	return e && e->prose;
+}
+
 void ui_editor_tick(fw89_screen *s) {
 	struct ui_editor *e = ed_of(s);
 	if (e && (sync_dictionary(e) || (!ui_test.hold && mt_tick(&e->m, ui_ms()))))
@@ -282,7 +309,7 @@ static void save(fw89_screen *s, bool soft) {
 	}
 	redraw(s);
 	if (why)
-		ui_toast_show(why, FW89_ICON_WARNING);
+		ui_error_show(why);
 }
 
 /* Learn only a complete span entered here, never text from the initial draft. */
@@ -353,9 +380,9 @@ static void save_word(struct ui_editor *e) {
 		word[b - a] = 0;
 		int rc = fw89_t9_add(word);
 		if (rc)
-			ui_toast_show(ui_tr(rc == -EINVAL ? "t9.invalid" : "t9.failed"), FW89_ICON_WARNING);
+			ui_error_show(ui_tr(rc == -EINVAL ? "t9.invalid" : "t9.failed"));
 	} else
-		ui_toast_show(ui_tr("t9.invalid"), FW89_ICON_WARNING);
+		ui_error_show(ui_tr("t9.invalid"));
 	finish(e, false);
 }
 
@@ -484,7 +511,7 @@ static void set_prediction(struct ui_editor *e, bool on) {
 		return;
 	mt_commit(&e->m);
 	if (on && !t9_available(e->m.lang == MT_RU)) {
-		ui_toast_show(ui_tr("edit.missing"), FW89_ICON_WARNING);
+		ui_error_show(ui_tr("edit.missing"));
 		return;
 	}
 	if (on) {
@@ -496,7 +523,7 @@ static void set_prediction(struct ui_editor *e, bool on) {
 		e->t9 = NULL;
 	}
 	if (fw89_sys_set(FW89_SYS_T9, on))
-		ui_toast_show(ui_tr("t9.failed"), FW89_ICON_WARNING);
+		ui_error_show(ui_tr("t9.failed"));
 }
 
 /* Hold #: the stock's input variants in the order its short # steps through them
@@ -588,15 +615,19 @@ static void edit_action(fw89_screen *s, int choice) {
 			int rc = fw89_copy_text(m->text + start);
 			m->text[end] = saved;
 			if (rc) {
-				ui_toast_show(ui_tr("tools.failed"), FW89_ICON_WARNING);
+				ui_error_show(ui_tr("tools.failed"));
 				return;
 			}
 			ui_toast_show(ui_tr("tools.calc_copied"), FW89_ICON_CHECK);
 		}
 		if (choice != COPY) {
 			const char *insert = choice == CUT ? "" : choice == NEWLINE ? "\n" : clipboard;
-			if (!insert || !mt_replace_range(m, first, last, insert)) {
-				ui_toast_show(ui_tr(insert ? "edit.full" : "edit.empty"), FW89_ICON_WARNING);
+			if (!insert) {
+				ui_toast_show(ui_tr("edit.empty"), FW89_ICON_INFO);
+				return;
+			}
+			if (!mt_replace_range(m, first, last, insert)) {
+				ui_error_show(ui_tr("edit.full"));
 				return;
 			}
 		}
@@ -742,16 +773,26 @@ static void editor_build(fw89_screen *s) {
 
 static const struct fw89_screen_def editor_def = {.id = "editor", .build = editor_build};
 
-static fw89_screen *push(fw89_app *app, const struct fw89_editor_def *def, void *ctx, bool prose) {
+enum input {
+	PLAIN,
+	PROSE,
+	SECRET
+};
+
+static fw89_screen *push(
+        fw89_app *app, const struct fw89_editor_def *def, void *ctx, enum input input) {
 	struct ui_editor *e = lv_malloc_zeroed(sizeof(*e));
 	LV_ASSERT_MALLOC(e);
 	unsigned ext_len = def->ext ? (unsigned)tx_utf8_length(def->ext) : 0;
 	unsigned max = def->max > ext_len ? def->max - ext_len : 1;
-	mt_init(&e->m, def->text ? def->text : "", ui_lang_get() == UI_LANG_RU ? MT_RU : MT_EN, max,
-	        def->fat_name);
+	e->secret = input == SECRET;
+	mt_init(&e->m, def->text ? def->text : "",
+	        ui_lang_get() == UI_LANG_RU && !e->secret ? MT_RU : MT_EN, max, def->fat_name);
+	if (e->secret) /* no capital where a sentence would have one */
+		e->m.mode = MT_LOWER;
 	if (def->digits)
 		mt_toggle_digits(&e->m);
-	e->prose = prose && !def->digits && !def->fat_name && !ext_len;
+	e->prose = input == PROSE && !def->digits && !def->fat_name && !ext_len;
 	if (HAS_T9 && e->prose && enabled(FW89_SYS_T9))
 		e->t9 = lv_malloc_zeroed(sizeof(*e->t9));
 	e->count = def->count;
@@ -764,9 +805,13 @@ static fw89_screen *push(fw89_app *app, const struct fw89_editor_def *def, void 
 }
 
 fw89_screen *fw89_editor_push(fw89_app *app, const struct fw89_editor_def *def, void *ctx) {
-	return push(app, def, ctx, false);
+	return push(app, def, ctx, PLAIN);
 }
 
 fw89_screen *fw89_prose_push(fw89_app *app, const struct fw89_editor_def *def, void *ctx) {
-	return push(app, def, ctx, true);
+	return push(app, def, ctx, PROSE);
+}
+
+fw89_screen *fw89_secret_push(fw89_app *app, const struct fw89_editor_def *def, void *ctx) {
+	return push(app, def, ctx, SECRET);
 }

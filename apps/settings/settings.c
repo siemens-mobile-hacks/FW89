@@ -67,7 +67,7 @@ int st_set(int id, int32_t value) {
 	else {
 		load(id);
 		if (id != FW89_SYS_CPU_MAX_MHZ && id < FW89_SYS_T9)
-			fw89_toast(fw89_tr("settings.save_failed"), FW89_ICON_WARNING);
+			fw89_error(fw89_tr("settings.save_failed"));
 	}
 	return ret;
 }
@@ -492,7 +492,7 @@ static void delete_word(fw89_screen *s, bool yes) {
 	if (i > 1 && !fw89_t9_word(i - 2, word, sizeof(word)))
 		return;
 	if (fw89_t9_delete(i == 1 ? NULL : word))
-		fw89_toast(fw89_tr("t9.failed"), FW89_ICON_WARNING);
+		fw89_error(fw89_tr("t9.failed"));
 	fw89_screen_rebuild(s);
 }
 
@@ -525,7 +525,7 @@ static void language_activate(fw89_screen *s, unsigned row) {
 	if (row >= L_T9 && row <= L_NEXT) {
 		int id = FW89_SYS_T9 + row - L_T9;
 		if (st_set(id, !st_get(id))) {
-			fw89_toast(fw89_tr("t9.failed"), FW89_ICON_WARNING);
+			fw89_error(fw89_tr("t9.failed"));
 		}
 	}
 	if (row == L_ENGLISH || row == L_RUSSIAN) {
@@ -687,7 +687,7 @@ static bool shots_chosen(fw89_screen *s, const char *path, void *ctx) {
 	(void)s;
 	(void)ctx;
 	if (fw89_screenshot_folder_set(path)) {
-		fw89_toast(fw89_tr("settings.shots_failed"), FW89_ICON_WARNING | FW89_ICON_FILL);
+		fw89_error(fw89_tr("settings.shots_failed"));
 		return false;
 	}
 	return true;
@@ -728,7 +728,7 @@ static void storage_activate(fw89_screen *s, unsigned row) {
 	if (fw89_media_rescan() == 0)
 		fw89_toast(fw89_tr("settings.rescanning"), FW89_ICON_MUSIC_NOTES);
 	else
-		fw89_toast(fw89_tr("settings.rescan_failed"), FW89_ICON_WARNING);
+		fw89_error(fw89_tr("settings.rescan_failed"));
 }
 
 static const struct fw89_screen_def storage_def = {
@@ -785,7 +785,7 @@ static void processor_apply(fw89_screen *s, unsigned row) {
 	if (st_set(FW89_SYS_CPU_MAX_MHZ, mhz) < 0) {
 		/* Saving the preference can fail after a successful clock change. */
 		if (st_get(FW89_SYS_CPU_MAX_MHZ) != mhz) {
-			fw89_toast(fw89_tr("settings.cpu_failed"), FW89_ICON_WARNING);
+			fw89_error(fw89_tr("settings.cpu_failed"));
 			fw89_screen_rebuild(s);
 			return;
 		}
@@ -933,8 +933,10 @@ static void reset_done(fw89_screen *s, bool left) {
 	if (fw89_wallpaper_set(NULL) < 0 && !ret)
 		ret = -1;
 	load_all();
-	fw89_toast(fw89_tr(ret ? "settings.reset_failed" : "settings.reset_done"),
-	        ret ? FW89_ICON_WARNING : FW89_ICON_CHECK_CIRCLE);
+	if (ret)
+		fw89_error(fw89_tr("settings.reset_failed"));
+	else
+		fw89_toast(fw89_tr("settings.reset_done"), FW89_ICON_CHECK_CIRCLE);
 	fw89_screen_rebuild(s);
 }
 

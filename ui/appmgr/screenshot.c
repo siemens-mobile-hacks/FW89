@@ -121,7 +121,7 @@ void screenshot_save(void) {
 		free(s);
 		atomic_store(&result, IDLE);
 	}
-	ui_toast_show(ui_tr("shot.failed"), FW89_ICON_WARNING);
+	ui_error_show(ui_tr("shot.failed"));
 }
 
 bool screenshot_tick(void) {
@@ -130,10 +130,10 @@ bool screenshot_tick(void) {
 		return true;
 	if (r != IDLE) {
 		atomic_store(&result, IDLE);
-		ui_toast_show(ui_tr(r == SAVED           ? "shot.saved"
-		                    : r == SAVED_DEFAULT ? "shot.saved_default"
-		                                         : "shot.failed"),
-		        r == FAILED ? FW89_ICON_WARNING : FW89_ICON_CHECK);
+		if (r == FAILED)
+			ui_error_show(ui_tr("shot.failed"));
+		else
+			ui_toast_show(ui_tr(r == SAVED ? "shot.saved" : "shot.saved_default"), FW89_ICON_CHECK);
 	}
 	return false;
 }

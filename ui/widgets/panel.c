@@ -85,8 +85,22 @@ int fw89_text_width(int style, const char *text, size_t len) {
 	return w;
 }
 
+int fw89_ui_gap(int gap) {
+	return (int)gap_px(gap);
+}
+
 int fw89_text_line(int style) {
 	return (int)ui_line(type_of(style));
+}
+
+int fw89_text_lines(int style, const char *text, int width, int *widest) {
+	const lv_font_t *font = ui_font(type_of(style));
+	lv_point_t size = {0, 0};
+	if (text && *text)
+		lv_text_get_size(&size, text, font, 0, 0, width, LV_TEXT_FLAG_NONE);
+	if (widest)
+		*widest = (int)size.x;
+	return (int)(size.y / lv_font_get_line_height(font));
 }
 
 void fw89_panel_area(fw89_screen *s, int *w, int *h) {
@@ -96,6 +110,9 @@ void fw89_panel_area(fw89_screen *s, int *w, int *h) {
 	if (h)
 		*h = (int)(ui_body_height(s) - (pad ? UI_SPACE_S + UI_SPACE_M : 0));
 }
+
+/* The lines of a FW89_EL_WRAP text (its record's max) without fw89_el_set_lines. */
+#define WRAP_LINES 3
 
 /* --- Records ------------------------------------------------------------------------------- */
 
@@ -167,6 +184,7 @@ fw89_el fw89_el_text(
 		e->style = (uint8_t)(style >= 0 && (size_t)style < N(types) ? style : FW89_TEXT_BODY);
 		e->color = (uint8_t)color;
 		e->text = ui_strdup(text ? text : "");
+		e->max = WRAP_LINES;
 	}
 	return el;
 }
@@ -421,6 +439,8 @@ void ui_panel_build(fw89_screen *s) {
 		}
 		if (!i)
 			continue;
+		if (e->kind == UI_EL_BOX && e->width > 0)
+			lv_obj_set_width(e->obj, e->width);
 		if (e->flags & FW89_EL_FILL) {
 			if (in_row)
 				lv_obj_set_height(e->obj, LV_PCT(100));
@@ -438,13 +458,35 @@ void ui_panel_build(fw89_screen *s) {
 		if (e->kind != UI_EL_TEXT)
 			continue;
 		if (e->flags & FW89_EL_WRAP)
-			ui_label_wrap(e->obj, 3);
+			ui_label_wrap(e->obj, (int)e->max);
 		else if (e->flags & FW89_EL_DATA)
 			ui_label_data(e->obj, true);
 	}
 }
 
 /* --- Changes -------------------------------------------------------------------------------- */
+
+void fw89_el_set_width(fw89_screen *s, fw89_el el, int width) {
+	struct ui_el *e = el_get(s, el);
+	if (!e || !el || e->kind != UI_EL_BOX || e->width == width)
+		return;
+	e->width = (int16_t)width;
+	if (e->obj) {
+		lv_obj_set_width(e->obj, width > 0 ? width : LV_SIZE_CONTENT);
+		ui_changed();
+	}
+}
+
+void fw89_el_set_lines(fw89_screen *s, fw89_el el, unsigned lines) {
+	struct ui_el *e = el_get(s, el);
+	if (!e || e->kind != UI_EL_TEXT || e->max == lines)
+		return;
+	e->max = lines;
+	if (e->obj && (e->flags & FW89_EL_WRAP)) {
+		ui_label_wrap(e->obj, (int)lines);
+		ui_changed();
+	}
+}
 
 void fw89_el_set_text(fw89_screen *s, fw89_el el, const char *text) {
 	struct ui_el *e = el_get(s, el);
@@ -454,7 +496,7 @@ void fw89_el_set_text(fw89_screen *s, fw89_el el, const char *text) {
 	if (e->obj) {
 		lv_label_set_text(e->obj, e->text);
 		if (e->flags & FW89_EL_WRAP)
-			ui_label_wrap(e->obj, 3);
+			ui_label_wrap(e->obj, (int)e->max);
 		else if (e->flags & FW89_EL_DATA)
 			ui_label_data(e->obj, true);
 		ui_changed();

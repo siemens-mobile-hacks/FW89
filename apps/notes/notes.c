@@ -126,7 +126,7 @@ static bool key(fw89_screen *s, const struct fw89_key *k) {
 	if (count < MAX_NOTES)
 		editor(fw89_screen_app(s), "", 0);
 	else
-		fw89_toast(fw89_tr("tools.failed"), FW89_ICON_WARNING);
+		fw89_error(fw89_tr("tools.failed"));
 	return true;
 }
 static void remove_done(fw89_screen *s, bool yes) {
@@ -134,13 +134,13 @@ static void remove_done(fw89_screen *s, bool yes) {
 	if (!yes)
 		return;
 	if (path(file, slot) || unlink(file))
-		fw89_toast(fw89_tr("tools.failed"), FW89_ICON_WARNING);
+		fw89_error(fw89_tr("tools.failed"));
 	fw89_screen_rebuild(s);
 }
 static void choose(fw89_screen *s, int which) {
 	/* text may hold another note by now: the list was built or Calculator sent one. */
 	if ((which == 0 || which == 1) && read_note(slot, text, sizeof(text))) {
-		fw89_toast(fw89_tr("tools.failed"), FW89_ICON_WARNING);
+		fw89_error(fw89_tr("tools.failed"));
 		return;
 	}
 	if (which == 0)
@@ -159,7 +159,7 @@ static void activate(fw89_screen *s, unsigned i) {
 		return;
 	slot = notes[i].slot;
 	if (read_note(slot, text, sizeof(text))) {
-		fw89_toast(fw89_tr("tools.failed"), FW89_ICON_WARNING);
+		fw89_error(fw89_tr("tools.failed"));
 		return;
 	}
 	const char *opts[] = {fw89_tr("tools.edit"), fw89_tr("tools.delete")};
@@ -177,7 +177,7 @@ static void import_note(fw89_app *app, const char *value) {
 	while (id < MAX_NOTES && taken(id))
 		id++;
 	if (id == MAX_NOTES || strlen(value) >= NOTE_BYTES) {
-		fw89_toast(fw89_tr("tools.failed"), FW89_ICON_WARNING);
+		fw89_error(fw89_tr("tools.failed"));
 		return;
 	}
 	editor(app, value, 0);

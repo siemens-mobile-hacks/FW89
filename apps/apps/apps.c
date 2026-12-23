@@ -134,9 +134,12 @@ static void detail_build(fw89_screen *s) {
 }
 
 static void uninstalled(fw89_screen *s, int ret, const char *why) {
-	fw89_toast(why, ret ? FW89_ICON_WARNING | FW89_ICON_FILL : FW89_ICON_TRASH);
-	if (!ret)
-		fw89_screen_pop(s);
+	if (ret) {
+		fw89_error(why);
+		return;
+	}
+	fw89_toast(why, FW89_ICON_TRASH);
+	fw89_screen_pop(s);
 }
 
 static void uninstall_done(fw89_screen *s, bool left) {
@@ -256,7 +259,7 @@ static void list_activate(fw89_screen *s, unsigned row) {
 	}
 	snprintf(path, sizeof(path), "/app/bin/%s", it.name);
 	if (fw89_app_start_file(path, NULL, why, sizeof(why)) < 0)
-		fw89_toast(why, FW89_ICON_WARNING | FW89_ICON_FILL);
+		fw89_error(why);
 }
 
 static void list_destroy(fw89_screen *s) {

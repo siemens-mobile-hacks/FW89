@@ -57,7 +57,7 @@ static bool save(void) {
 	        (unsigned)save_memory, (unsigned)(save_memory && c.memory_valid), memory);
 	if (preferences_path(path) && !fw89_fs_replace(path, data, n))
 		return true;
-	fw89_toast(fw89_tr("tools.failed"), FW89_ICON_WARNING);
+	fw89_error(fw89_tr("tools.failed"));
 	return false;
 }
 
@@ -138,9 +138,10 @@ static bool export_value(char out[CALC_NUMBER]) {
 }
 
 static void copy(const char *text) {
-	bool failed = fw89_copy_text(text) != 0;
-	fw89_toast(fw89_tr(failed ? "tools.failed" : "tools.calc_copied"),
-	        failed ? FW89_ICON_WARNING : FW89_ICON_CHECK);
+	if (fw89_copy_text(text))
+		fw89_error(fw89_tr("tools.failed"));
+	else
+		fw89_toast(fw89_tr("tools.calc_copied"), FW89_ICON_CHECK);
 }
 
 static bool editor_done(fw89_screen *s, const char *value, const char **why) {
@@ -184,14 +185,14 @@ static void options(fw89_screen *s, int choice) {
 		case EDIT:
 		case NOTE:
 			if (!export_value(value)) {
-				fw89_toast(fw89_tr("tools.math_error"), FW89_ICON_WARNING);
+				fw89_error(fw89_tr("tools.math_error"));
 				return;
 			}
 			if (choice == COPY)
 				copy(value);
 			else if (choice == NOTE) {
 				if (fw89_app_start("notes", value))
-					fw89_toast(fw89_tr("tools.failed"), FW89_ICON_WARNING);
+					fw89_error(fw89_tr("tools.failed"));
 			} else {
 				struct fw89_editor_def ed = {.title = fw89_tr("tools.calc_edit"),
 				        .text = value,

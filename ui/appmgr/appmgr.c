@@ -23,6 +23,7 @@
 
 #ifdef FW89_CJK_PACKAGE
 #include "ui/cjk_font.h"
+#include "ui/emoji_font.h"
 #endif
 #include "ui/core.h"
 #include "ui/t9.h"
@@ -326,7 +327,7 @@ static uint32_t g_load_ms; /* the last load_package's time, for the start-time b
    the terminal, installs one meanwhile. */
 static int package_missing(struct fw89_app *a) {
 	(void)a;
-	ui_toast_show(ui_tr("ui.not_installed"), FW89_ICON_INFO);
+	ui_error_show(ui_tr("ui.not_installed"));
 	return -ENOENT;
 }
 
@@ -340,7 +341,7 @@ static int load_package(struct fw89_app *a) {
 	int found = stat(path, &st) < 0 ? -errno : 0;
 	if (found) {
 		if (found == -EBUSY) {
-			ui_toast_show(ui_tr("store.busy"), FW89_ICON_INFO);
+			ui_error_show(ui_tr("store.busy"));
 			return -EBUSY;
 		}
 		return package_missing(a);
@@ -349,13 +350,13 @@ static int load_package(struct fw89_app *a) {
 	uint32_t t0 = ui_ms();
 	struct module *m = module_load(path, FW89_MODULE_UI, why, sizeof(why), &err);
 	if (!m) {
-		ui_toast_show(why, FW89_ICON_WARNING | FW89_ICON_FILL);
+		ui_error_show(why);
 		return err;
 	}
 	const struct fw89_app_def *def = (const struct fw89_app_def *)module_entry(m);
 	if (!def->id || strcmp(def->id, a->def->id) || !def->create) {
 		snprintf(why, sizeof(why), "%s: %s", a->def->id, ui_tr("program.not_app"));
-		ui_toast_show(why, FW89_ICON_WARNING | FW89_ICON_FILL);
+		ui_error_show(why);
 		module_unload(m);
 		return -ENOEXEC;
 	}
@@ -383,6 +384,12 @@ int fw89_app_start_file(const char *path, const char *arg, char *why, size_t len
 			if (err < 0 && err != -EINPROGRESS)
 				snprintf(why, len, "%s: %s", a->def->id, ui_tr("program.cant_start"));
 			return err == -EINPROGRESS ? 0 : err;
+		}
+		/* An installed app left running in the background comes to the front. */
+		for (unsigned i = 0; i < napps; i++) {
+			a = &apps[i];
+			if (a->running && a->module && !strcmp(module_name(a->module), id))
+				return fw89_app_start(a->def->id, arg);
 		}
 	}
 	struct module *m = module_load(path, FW89_MODULE_UI, why, len, &err);
@@ -934,7 +941,7 @@ static void gsm_switch(void) {
 	if (ui_test.trace)
 		printf("ui: gsm %s %d\n", on ? "on" : "off", err);
 	if (err != 0) {
-		ui_toast_show(ui_tr("ui.gsm_failed"), FW89_ICON_WARNING);
+		ui_error_show(ui_tr("ui.gsm_failed"));
 		return;
 	}
 	ui_status.registration = on ? FW89_REG_SEARCHING : FW89_REG_RADIO_OFF;
@@ -1372,7 +1379,8 @@ static void sw_redraw(void) {
 	fw89_screen_rebuild(sw_s);
 }
 
-static void sw_open_now(void) {
+/* What takes the keys from the screen in front must not leave its keys held down. */
+static void release_pressed(void) {
 	for (unsigned code = 0; code < sizeof(pressed_role); code++) {
 		if (!pressed_role[code])
 			continue;
@@ -1380,6 +1388,10 @@ static void sw_open_now(void) {
 		pressed_role[code] = 0;
 		ui_screen_key(ui_front(), &up);
 	}
+}
+
+static void sw_open_now(void) {
+	release_pressed();
 	struct fw89_app *run[APP_MAX + 1];
 	unsigned n = running(run);
 	fw89_screen *f = ui_front();
@@ -1486,7 +1498,7 @@ void ui_charge_fault(void) {
 	if (m == UI_SYS_BOOT || m == UI_SYS_SHUTDOWN || m == UI_SYS_CHARGING ||
 	        m == UI_SYS_CHARGE_DIAG)
 		return;
-	ui_toast_show(ui_tr("ui.charge_fault"), FW89_ICON_PLUG);
+	ui_error_show(ui_tr("ui.charge_fault"));
 }
 
 /* Only on the idle screen: elsewhere the event is dropped, and powerd sends it again after the
@@ -1613,6 +1625,12 @@ static void end_key(const struct fw89_key *k) {
 			sysmodal_key(k);
 		return;
 	}
+	if (ui_error_shown() && !ui_status.locked) {
+		ui_error_close();
+		if (!held)
+			go_idle();
+		return;
+	}
 	fw89_screen *f = ui_front();
 	if (S66_RAM_UI && held && m == UI_SYS_NONE && !ui_status.locked &&
 	        !sw_open && f->ov == UI_OV_NONE) {
@@ -1688,6 +1706,12 @@ static void dispatch(const struct fw89_key *k) {
 		}
 		return;
 	}
+	if (ui_error_shown() && k->role != FW89_ROLE_END &&
+	        (!ui_status.locked || ui_call_takes_keys())) {
+		release_pressed();
+		ui_error_key(k);
+		return;
+	}
 	if (ui_call_takes_keys() && ui_sysmodal_under_call()) {
 		/* Answered or ended with the keypad locked or a dialog up too. */
 		if (k->type == FW89_KEY_PRESS || k->type == FW89_KEY_REPEAT)
@@ -1708,7 +1732,8 @@ static void dispatch(const struct fw89_key *k) {
 		return;
 	}
 #ifdef FW89_UI_BLUETOOTH
-	if (ui_sysmodal_get() == UI_SYS_NONE && ui_bt_screen() && ui_front() == ui_bt_screen()) {
+	if (ui_sysmodal_get() == UI_SYS_NONE && !ui_error_shown() && ui_bt_screen() &&
+	        ui_front() == ui_bt_screen()) {
 		ui_screen_key(ui_front(), k);
 		return;
 	}
@@ -2048,6 +2073,7 @@ void ui_appmgr_init(void) {
 	int stale = fw89_store_start();
 #ifdef FW89_CJK_PACKAGE
 	ui_cjk_start();
+	ui_emoji_start();
 #endif
 #ifdef FW89_T9_PACKAGES
 	t9_start();

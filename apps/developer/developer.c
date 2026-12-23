@@ -97,7 +97,7 @@ static void developer_build(fw89_screen *s) {
 static void developer_activate(fw89_screen *s, unsigned row) {
 	if (row == count + 1) {
 		if (fw89_sys_set(FW89_SYS_LOGGING, !logging()) < 0)
-			fw89_toast(fw89_tr("developer.logging_failed"), FW89_ICON_WARNING);
+			fw89_error(fw89_tr("developer.logging_failed"));
 		fw89_screen_rebuild(s);
 	} else if (row == count)
 		fw89_screen_push(fw89_screen_app(s), &log_def, NULL);

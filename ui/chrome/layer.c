@@ -2,8 +2,8 @@
 /*
  * The system layer, over every screen (LVGL's top layer): system dialogs with their own softkey
  * bar (low battery, battery empty with its countdown, the SIM PIN), the full-screen boot, shutdown
- * (or restart) and charging screens, the keypad-lock card, the volume HUD and toasts (the mockups' modals,
- * .boot, .chg, .lockc, .hud, .toast).
+ * (or restart) and charging screens, the error dialog, the keypad-lock card, the volume HUD and
+ * toasts (the mockups' modals, .boot, .chg, .lockc, .hud, .toast).
  */
 #include <errno.h>
 #include <stdio.h>
@@ -25,6 +25,8 @@
 #define CHG_TEXT2 0xA3A9B3
 #define CHG_TEXT3 0x6E747E
 #define CHG_LEVEL 0x3DD68C
+
+#define ERROR_MAX 4
 
 static struct {
 	enum ui_sysmodal modal;
@@ -55,6 +57,14 @@ static struct {
 	uint32_t toast_until;
 	bool toast_shown;
 	lv_obj_t *toast_obj;
+	/* Errors not yet closed, oldest first. */
+	struct {
+		char *text;
+		bool in_call; /* raised during a call: shown over it */
+	} err[ERROR_MAX];
+	unsigned err_n;
+	lv_obj_t *err_obj, *err_box, *err_thumb;
+	const char *err_built; /* the text err_obj shows */
 	/* SIM PIN */
 	char pin[9];
 	unsigned pin_n;
@@ -230,7 +240,8 @@ static void build_toast(void) {
 	ui_icon(b, L.toast_icon | FW89_ICON_FILL, UI_IS_INLINE, UI_C_ACCENT);
 	lv_obj_t *t = ui_label(b, UI_T_CAPTION_STRONG, UI_C_TEXT, L.toast);
 	lv_obj_set_flex_grow(t, 1);
-	lv_label_set_long_mode(t, LV_LABEL_LONG_MODE_DOTS);
+	lv_obj_set_width(t, 1);
+	ui_label_wrap(t, 3);
 }
 
 static void build_hud(void) {
@@ -775,24 +786,161 @@ static bool modal_hidden(void) {
 	       (L.modal != UI_SYS_BATTERY_EMPTY || ui_call_ringing());
 }
 
+static void restack(void);
+
+/* --- Errors (doc/ui/README.md, "Errors") ----------------------------------------------------- */
+
+/* The error to show now, or -1: a system dialog comes first, and so does a call, but for the
+   errors raised during it, which only wait while the phone rings. */
+static int error_due(void) {
+	if (L.modal != UI_SYS_NONE && !modal_hidden())
+		return -1;
+	if (!ui_call_shown)
+		return L.err_n ? 0 : -1;
+	if (ui_call_ringing())
+		return -1;
+	for (unsigned i = 0; i < L.err_n; i++)
+		if (L.err[i].in_call)
+			return (int)i;
+	return -1;
+}
+
+static void error_drop(void) {
+	drop(&L.err_obj);
+	L.err_box = L.err_thumb = NULL;
+	L.err_built = NULL;
+}
+
+static void error_thumb(void) {
+	if (!L.err_thumb)
+		return;
+	int32_t view = lv_obj_get_height(L.err_box);
+	int32_t top = lv_obj_get_scroll_top(L.err_box), below = lv_obj_get_scroll_bottom(L.err_box);
+	int32_t h = view * view / (view + top + below);
+	lv_obj_set_height(L.err_thumb, h);
+	lv_obj_set_y(L.err_thumb, top + below ? (view - h) * top / (top + below) : 0);
+}
+
+static void build_error(const char *text) {
+	L.err_built = text;
+	L.err_obj = ui_box(lv_layer_top());
+	lv_obj_set_size(L.err_obj, UI_SCREEN_W, UI_SCREEN_H);
+	lv_obj_t *area = ui_overlay_area(L.err_obj, true, LV_FLEX_ALIGN_CENTER);
+	lv_obj_t *c = ui_dialog_card(area, FW89_ICON_WARNING, UI_C_WARN, ui_tr("ui.error"));
+	lv_obj_t *row = ui_row(c, UI_SPACE_XS);
+	lv_obj_set_width(row, LV_PCT(100));
+	L.err_box = ui_box(row);
+	lv_obj_set_width(L.err_box, 1);
+	lv_obj_set_flex_grow(L.err_box, 1);
+	lv_obj_set_height(L.err_box, LV_SIZE_CONTENT);
+	lv_obj_t *t = ui_label(L.err_box, UI_T_BODY, UI_C_TEXT, text);
+	lv_obj_set_width(t, LV_PCT(100));
+	ui_label_wrap(t, 0);
+	lv_obj_update_layout(L.err_obj);
+	/* A text too long for the screen scrolls. */
+	int32_t over = lv_obj_get_height(c) + 2 * UI_PAD - lv_obj_get_height(area);
+	if (over > 0) {
+		int32_t h = lv_obj_get_height(L.err_box) - over;
+		lv_obj_set_height(L.err_box, h);
+		lv_obj_t *bar = ui_box(row);
+		lv_obj_set_size(bar, UI_SCROLLBAR, h);
+		ui_set_bg(bar, UI_C_LINE, LV_OPA_COVER);
+		L.err_thumb = ui_box(bar);
+		lv_obj_set_width(L.err_thumb, UI_SCROLLBAR);
+		ui_set_bg(L.err_thumb, UI_C_TEXT3, LV_OPA_COVER);
+		lv_obj_update_layout(L.err_obj);
+		error_thumb();
+	}
+	ui_softkeys_create(L.err_obj, NULL, FW89_ICON_CHECK, ui_tr("ui.ok"));
+}
+
+/* Shows, changes or hides the dialog as the errors, the modals and the call now are. */
+static void error_sync(void) {
+	int i = error_due();
+	const char *text = i < 0 ? NULL : L.err[i].text;
+	if (text == L.err_built)
+		return;
+	error_drop();
+	if (text)
+		build_error(text);
+	ui_changed();
+}
+
+void ui_error_show(const char *text) {
+	if (ui_test.trace)
+		printf("ui: error %s\n", text);
+	/* A failure that repeats before it was read is one dialog. */
+	for (unsigned i = 0; i < L.err_n; i++) {
+		if (!strcmp(L.err[i].text, text)) {
+			L.err[i].in_call |= ui_call_shown;
+			restack();
+			return;
+		}
+	}
+	char *copy = L.err_n < ERROR_MAX ? ui_strdup(text) : NULL;
+	if (!copy) {
+		ui_toast_show(text, FW89_ICON_WARNING);
+		return;
+	}
+	L.err[L.err_n].text = copy;
+	L.err[L.err_n++].in_call = ui_call_shown;
+	restack();
+}
+
+void fw89_error(const char *text) {
+	ui_error_show(text);
+}
+
+bool ui_error_shown(void) {
+	return L.err_obj != NULL;
+}
+
+void ui_error_close(void) {
+	int i = error_due();
+	if (i < 0)
+		return;
+	error_drop();
+	lv_free(L.err[i].text);
+	L.err_n--;
+	memmove(&L.err[i], &L.err[i + 1], (L.err_n - (unsigned)i) * sizeof(L.err[0]));
+	restack();
+	ui_changed();
+}
+
+void ui_error_key(const struct fw89_key *k) {
+	bool press = k->type == FW89_KEY_PRESS;
+	if (press && (k->role == FW89_ROLE_CENTER || k->role == FW89_ROLE_SOFT_RIGHT)) {
+		ui_error_close();
+	} else if (L.err_thumb && (press || k->type == FW89_KEY_REPEAT) &&
+	           (k->role == FW89_ROLE_UP || k->role == FW89_ROLE_DOWN)) {
+		int32_t step = 2 * UI_TYPE_BODY_LINE;
+		lv_obj_scroll_by_bounded(
+		        L.err_box, 0, k->role == FW89_ROLE_UP ? step : -step, LV_ANIM_OFF);
+		error_thumb();
+		ui_changed();
+	}
+}
+
 void ui_layer_call(void) {
+	error_sync();
 	if (!L.modal_obj || lv_obj_is_hidden(L.modal_obj) == modal_hidden())
 		return;
 	lv_obj_set_hidden(L.modal_obj, modal_hidden());
 	ui_changed();
 }
 
-/* Keeps the layer's stacking: dialogs, then the lock card, the HUD, the toast. */
+/* Keeps the layer's stacking: dialogs, errors, then the lock card, the HUD, the toast. */
 static void restack(void) {
 	ui_layer_call();
-	lv_obj_t *order[] = {L.modal_obj, L.lock_obj, L.hud_obj, L.toast_obj};
-	for (unsigned i = 0; i < 4; i++)
+	lv_obj_t *order[] = {L.modal_obj, L.err_obj, L.lock_obj, L.hud_obj, L.toast_obj};
+	for (unsigned i = 0; i < sizeof(order) / sizeof(order[0]); i++)
 		if (order[i])
 			lv_obj_move_foreground(order[i]);
 }
 
 void ui_layer_rebuild(void) {
 	build_modal();
+	error_drop();
 	build_lock();
 	build_hud();
 	build_toast();
@@ -903,6 +1051,7 @@ void ui_sysmodal_close(void) {
 	L.modal = UI_SYS_NONE;
 	drop(&L.modal_obj);
 	boot_image_free();
+	error_sync();
 	ui_status_changed();
 	ui_changed();
 }
@@ -1064,10 +1213,11 @@ void ui_layer_path(char *buf, size_t len) {
 	        "", "+lowbattery", "+batteryempty", "+pin", "+boot", "+shutdown", "+charging",
 	        "+chargediag"};
 	size_t o = strlen(buf);
-	snprintf(buf + o, len - o, "%s%s%s%s",
+	snprintf(buf + o, len - o, "%s%s%s%s%s",
 	        L.modal == UI_SYS_SHUTDOWN && L.restart ? "+restart"
 	        : modal_hidden()                        ? ""
 	                                                : names[L.modal],
+	        L.err_obj ? "+error" : "",
 	        L.lock_shown ? "+lock" : "",
 	        L.hud_shown ? "+hud" : "", L.toast_shown ? "+toast" : "");
 }

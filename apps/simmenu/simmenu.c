@@ -64,7 +64,7 @@ static void select_item(fw89_screen *s, unsigned i) {
 		return;
 	m->selected = i + 1;
 	if (fw89_sim_menu_select(m->menu, m->selected, &m->text)) {
-		fw89_toast(fw89_tr("simmenu.failed"), FW89_ICON_WARNING);
+		fw89_error(fw89_tr("simmenu.failed"));
 		return;
 	}
 	if (!fw89_screen_push(fw89_screen_app(s), &info, m))

@@ -158,7 +158,7 @@ static void editor_set(fw89_screen *s, struct editor *e) {
 		t.min = e->v[1];
 	}
 	if (fw89_time_set(&t) < 0) {
-		fw89_toast(fw89_tr("settings.time_failed"), FW89_ICON_WARNING);
+		fw89_error(fw89_tr("settings.time_failed"));
 		show(s, e);
 		return;
 	}

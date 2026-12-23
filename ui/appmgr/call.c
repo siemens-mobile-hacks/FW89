@@ -221,7 +221,7 @@ static void call_abandon(bool to_dialler) {
 	ui_call_shown = false;
 	if (to_dialler) {
 		ui_dial_shown = true;
-		ui_toast_show(ui_tr("ui.call_failed"), FW89_ICON_WARNING);
+		ui_error_show(ui_tr("ui.call_failed"));
 	} else {
 		dial_forget();
 	}
@@ -254,7 +254,7 @@ static bool call_key(fw89_screen *s, const struct fw89_key *k) {
 		}
 		if (ui_call.st.state == FW89_CALL_TWO && k->role == FW89_ROLE_CENTER) {
 			if (fw89_telephony_join() < 0)
-				ui_toast_show(ui_tr("ui.call_join_failed"), FW89_ICON_WARNING);
+				ui_error_show(ui_tr("ui.call_join_failed"));
 			return true;
 		}
 		if (ui_call.st.state == FW89_CALL_JOINING && k->role == FW89_ROLE_CENTER)
@@ -355,14 +355,14 @@ const char *ui_call_refusal(int err) {
 
 static void dial_now(void) {
 	if (dial_overflow) {
-		ui_toast_show(ui_tr("ui.dial_long"), FW89_ICON_WARNING);
+		ui_error_show(ui_tr("ui.dial_long"));
 		return;
 	}
 	if (!dial_number[0])
 		return;
 	if (ui_status.registration == FW89_REG_RADIO_OFF) {
 		/* No emergency calls either, as in flight mode. */
-		ui_toast_show(ui_tr("ui.call_gsm_off"), FW89_ICON_AIRPLANE);
+		ui_error_show(ui_tr("ui.call_gsm_off"));
 		return;
 	}
 	if (dial_ussd()) {
@@ -371,7 +371,7 @@ static void dial_now(void) {
 	}
 	int err = fw89_telephony_dial(dial_number);
 	if (err != 0) {
-		ui_toast_show(ui_tr(ui_call_refusal(err)), FW89_ICON_WARNING);
+		ui_error_show(ui_tr(ui_call_refusal(err)));
 		return;
 	}
 	/* The stack's word follows within half a second; the screen shows the call from here. */
@@ -394,7 +394,7 @@ static bool dial_key(fw89_screen *s, const struct fw89_key *k) {
 	if (!UI_SHELL_ONLY && k->type == FW89_KEY_LONG && d > 0 && n == 1 && dial_number[0] == '0' + d) {
 		char number[FW89_NUMBER_MAX + 1];
 		if (speed_read(d, number)) {
-			ui_toast_show(ui_tr("tools.failed"), FW89_ICON_WARNING);
+			ui_error_show(ui_tr("tools.failed"));
 		} else if (number[0]) {
 			strcpy(dial_number, number);
 			dial_typed();
@@ -543,7 +543,7 @@ void ui_call_state(const struct fw89_call *c) {
 	if ((c->state == FW89_CALL_INCOMING || waiting_call(c->state)) && c->state != before)
 		ui_power_lit();
 	if (before == FW89_CALL_JOINING && c->state == FW89_CALL_TWO)
-		ui_toast_show(ui_tr("ui.call_join_failed"), FW89_ICON_WARNING);
+		ui_error_show(ui_tr("ui.call_join_failed"));
 	if (before == FW89_CALL_ENDED && c->state != FW89_CALL_ENDED) {
 		/* Another call before the ended one was cleared: its time is not this one's. */
 		ui_call.connected = ui_call.frozen = false;

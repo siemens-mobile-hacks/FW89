@@ -377,7 +377,7 @@ static void show(void *ctx) {
 	fw89_app_set_label(st->app, st->current.title);
 	st->run_screen = fw89_screen_push(st->app, st->midlet_shown ? &midlet_def : &output_def, NULL);
 	if (st->len && st->midlet_shown)
-		fw89_toast(st->text, FW89_ICON_INFO);
+		fw89_error(st->text);
 }
 
 static int start(struct state *st, const struct jar *j);
@@ -499,7 +499,7 @@ static void event(const struct fw89_event *ev, void *ctx) {
 		if (fw89_java_status(&js) == 0 && js.state == FW89_JAVA_STUCK) {
 			/* Its stop was not taken: what it draws is not to be shown. */
 			fw89_screen_pop(st->run_screen);
-			fw89_toast(fw89_tr("j2me.stuck"), FW89_ICON_WARNING | FW89_ICON_FILL);
+			fw89_error(fw89_tr("j2me.stuck"));
 			return;
 		}
 		if (fw89_java_status(&js) == 0 && js.state != FW89_JAVA_RUNNING) {
@@ -559,7 +559,7 @@ static const struct fw89_screen_def centre_def, scale_def, size_def, platform_de
 
 static void opt_save(struct state *st) {
 	if (fw89_java_options_set(st->opt_jar.name, &st->opt) != 0)
-		fw89_toast(fw89_tr("j2me.options_failed"), FW89_ICON_WARNING | FW89_ICON_FILL);
+		fw89_error(fw89_tr("j2me.options_failed"));
 }
 
 static void opt_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
@@ -835,7 +835,7 @@ static void j2me_open(fw89_app *app, const char *arg) {
 	if (arg[0] == '/' && arg_len > 4 && arg_len <= FW89_JAVA_PATH_MAX &&
 	        !strcasecmp(arg + arg_len - 4, ".jad")) {
 		if (!jad_jar(arg, from_jad, sizeof(from_jad))) {
-			fw89_toast(fw89_tr("j2me.no_jar"), FW89_ICON_WARNING | FW89_ICON_FILL);
+			fw89_error(fw89_tr("j2me.no_jar"));
 			return;
 		}
 		strcpy(jad, arg);
@@ -848,7 +848,7 @@ static void j2me_open(fw89_app *app, const char *arg) {
 	memset(&j, 0, sizeof(j));
 	if (arg[0] != '/' || strlen(arg) > FW89_JAVA_PATH_MAX || n < 5 || n > FW89_JAVA_NAME_MAX ||
 	        strchr(arg, ';')) {
-		fw89_toast(fw89_tr("j2me.cant_open"), FW89_ICON_WARNING | FW89_ICON_FILL);
+		fw89_error(fw89_tr("j2me.cant_open"));
 		return;
 	}
 	memcpy(j.name, base, n - 4);

@@ -353,7 +353,7 @@ static void change_service(fw89_screen *s, bool accept) {
 	struct bt_screen *bt = fw89_screen_ctx(s);
 	int rc = fw89_bluetooth_start(bt->peer, bt->pending, NULL, bt->replace);
 	if (rc < 0) {
-		fw89_toast(failure(rc), FW89_ICON_WARNING);
+		fw89_error(failure(rc));
 		return;
 	}
 	if (bt->pending == FW89_BT_PROFILES) {
@@ -408,7 +408,7 @@ static void forget_done(fw89_screen *s, bool yes) {
 		return;
 	struct bt_screen *bt = fw89_screen_ctx(s);
 	if (fw89_bluetooth_bond(bt->peer, true) < 0) {
-		fw89_toast(fw89_tr("settings.bt_idle_hint"), FW89_ICON_WARNING);
+		fw89_error(fw89_tr("settings.bt_idle_hint"));
 		return;
 	}
 	bt->adding = false;
@@ -423,7 +423,7 @@ static void device_activate(fw89_screen *s, unsigned row) {
 			return;
 		int rc = fw89_bluetooth_speed(speeds[row]);
 		if (rc < 0)
-			fw89_toast(failure(rc), FW89_ICON_WARNING);
+			fw89_error(failure(rc));
 		else {
 			bt->trial = speeds[row];
 			fw89_screen_rebuild(s);
@@ -441,7 +441,7 @@ static void device_activate(fw89_screen *s, unsigned row) {
 			fw89_editor_push(fw89_screen_app(s), &def, NULL);
 		} else if (row == 2) {
 			if (fw89_bluetooth_local(NULL, NULL, !bt->visible) < 0)
-				fw89_toast(fw89_tr("settings.bt_save_error"), FW89_ICON_WARNING);
+				fw89_error(fw89_tr("settings.bt_save_error"));
 			fw89_screen_rebuild(s);
 		}
 		return;
@@ -462,7 +462,7 @@ static void device_activate(fw89_screen *s, unsigned row) {
 		unsigned choice = id - AUTO;
 		bool changed = choice != bt->codec_choice;
 		if (changed && fw89_bluetooth_options(bt->peer, choice) < 0) {
-			fw89_toast(fw89_tr("settings.bt_save_error"), FW89_ICON_WARNING);
+			fw89_error(fw89_tr("settings.bt_save_error"));
 			return;
 		}
 		page(s, SERVICES);
@@ -492,7 +492,7 @@ static void device_activate(fw89_screen *s, unsigned row) {
 			return;
 		}
 		if (fw89_bluetooth_mode(bt->peer, mode) < 0) {
-			fw89_toast(fw89_tr("settings.bt_save_error"), FW89_ICON_WARNING);
+			fw89_error(fw89_tr("settings.bt_save_error"));
 			return;
 		}
 		page(s, SERVICES);
@@ -508,7 +508,7 @@ static void device_activate(fw89_screen *s, unsigned row) {
 	int rc = id == AUTOMATIC ? preferences(bt, !bt->automatic) :
 	         fw89_bluetooth_disconnect();
 	if (rc < 0)
-		fw89_toast(failure(rc), FW89_ICON_WARNING);
+		fw89_error(failure(rc));
 	else if (id == STOP) {
 		fw89_screen_pop(s);
 		fw89_screen_rebuild(bt->screen);
@@ -635,7 +635,7 @@ static void ssh_activate(fw89_screen *s, unsigned row) {
 		if (!visible)
 			rc = fw89_bluetooth_ssh_control(FW89_SSH_SHOW, bt->secret);
 	} else if (bt->status.ssh) {
-		fw89_toast(fw89_tr("settings.ssh_stop"), FW89_ICON_WARNING);
+		fw89_error(fw89_tr("settings.ssh_stop"));
 	} else if (row == 1) {
 		rc = fw89_bluetooth_ssh_control(FW89_SSH_TOGGLE_PASSWORD, NULL);
 	} else {
@@ -646,7 +646,7 @@ static void ssh_activate(fw89_screen *s, unsigned row) {
 	if (rc < 0) {
 		const char *msg = rc == -ENOENT && row == 2 ? "settings.ssh_empty" :
 		                  bt->keys_only ? "settings.ssh_no_keys" : "settings.bt_ssh_error";
-		fw89_toast(fw89_tr(msg), FW89_ICON_WARNING);
+		fw89_error(fw89_tr(msg));
 	}
 	fw89_screen_rebuild(s);
 }
@@ -939,7 +939,7 @@ static void retry_link(fw89_screen *s, bool yes) {
 	struct bt_screen *bt = fw89_screen_ctx(s);
 	int rc = fw89_bluetooth_start(bt->peer, bt->retry, NULL, 0);
 	if (rc < 0) {
-		fw89_toast(failure(rc), FW89_ICON_WARNING);
+		fw89_error(failure(rc));
 		return;
 	}
 	bt->pairing = bt->retry == FW89_BT_PAIR_ONLY;
@@ -974,8 +974,10 @@ static void bt_poll(void *ctx) {
 	if (bt->trial && next.state != FW89_BT_STARTING) {
 		bool ok = fw89_bluetooth_speed(0) == (int)bt->trial;
 		bt->trial = 0;
-		fw89_toast(fw89_tr(ok ? "settings.bt_verified" : "settings.bt_rate_failed"),
-		           ok ? FW89_ICON_CHECK : FW89_ICON_WARNING);
+		if (ok)
+			fw89_toast(fw89_tr("settings.bt_verified"), FW89_ICON_CHECK);
+		else
+			fw89_error(fw89_tr("settings.bt_rate_failed"));
 		fw89_screen_rebuild(bt->detail ? bt->detail : s);
 		if (bt->detail && bt->page == SPEED)
 			fw89_list_set_focus(bt->detail, speed_focus(bt->baud));
@@ -984,14 +986,14 @@ static void bt_poll(void *ctx) {
 	              bt->status.link != FW89_BT_LINK_ERROR;
 	if (bt->status.link == FW89_BT_LISTENING && next.link == FW89_BT_DISCONNECTED &&
 	    bt->details.seconds <= 1)
-		fw89_toast(fw89_tr("settings.bt_wait_timeout"), FW89_ICON_WARNING);
+		fw89_error(fw89_tr("settings.bt_wait_timeout"));
 	if (bt->pairing && !active(&next) && next.state == FW89_BT_READY) {
 		bt->pairing = false;
 		if (bt->detail)
 			fw89_screen_pop(bt->detail);
 		if (bt->detail) { /* an editor is open on it */
 			if (next.link == FW89_BT_LINK_ERROR)
-				fw89_toast(failure(next.link_error), FW89_ICON_WARNING);
+				fw89_error(failure(next.link_error));
 			else if (fw89_bluetooth_bond(bt->pairing_peer, false) == 1)
 				fw89_toast(fw89_tr("settings.bt_paired_now"), FW89_ICON_CHECK);
 			return;
@@ -1024,8 +1026,8 @@ static void bt_poll(void *ctx) {
 	if (bt->querying && !active(&next)) {
 		bt->querying = false;
 		if (next.link == FW89_BT_LINK_ERROR)
-			fw89_toast(fw89_tr(next.link_error == -EACCES ? "settings.bt_rejected" :
-			                   "settings.bt_no_profiles"), FW89_ICON_WARNING);
+			fw89_error(fw89_tr(next.link_error == -EACCES ? "settings.bt_rejected" :
+			                   "settings.bt_no_profiles"));
 		page(bt->detail, MODE_LIST);
 	} else if (memcmp(&bt->status, &next, sizeof(next)) ||
 	           memcmp(&bt->details, &details, sizeof(details)) ||
@@ -1036,7 +1038,7 @@ static void bt_poll(void *ctx) {
 				memcpy(bt->peer, next.peer, sizeof(bt->peer));
 				link_failure(s, next.link_error, details.mode);
 			} else
-				fw89_toast(failure(next.link_error), FW89_ICON_WARNING);
+				fw89_error(failure(next.link_error));
 		}
 	}
 }
@@ -1104,7 +1106,7 @@ static void bt_activate(fw89_screen *s, unsigned row) {
 		return;
 	}
 	if (ret < 0)
-		fw89_toast(failure(ret), FW89_ICON_WARNING);
+		fw89_error(failure(ret));
 	fw89_screen_rebuild(s);
 }
 
@@ -1147,7 +1149,7 @@ static const struct fw89_screen_def bt_def = {
 void bt_push(fw89_app *app) {
 	struct bt_screen *bt = calloc(1, sizeof(*bt));
 	if (!bt) {
-		fw89_toast(failure(-ENOMEM), FW89_ICON_WARNING);
+		fw89_error(failure(-ENOMEM));
 		return;
 	}
 	fw89_app_set_data(app, bt);

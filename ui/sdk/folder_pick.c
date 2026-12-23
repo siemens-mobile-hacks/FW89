@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT */
-/* The folder picker (fw89/ui.h, "Folder picker"; doc/ui/README.md): built on the SDK's own
- * screens, lists and editor, for any app. And the screenshot location (fw89/fs.h), which
- * Settings chooses with it. */
+/* The folder and file picker (fw89/ui.h, "Folder and file picker"; doc/ui/README.md): built on
+ * the SDK's own screens, lists and editor, for any app. And the screenshot location (fw89/fs.h),
+ * which Settings chooses with it. */
 #include <dirent.h>
 #include <errno.h>
 #include <stdio.h>
@@ -21,14 +21,19 @@ enum {
 
 static const char *const roots[DRIVES] = {FW89_DIR_DATA, FW89_DIR_CARD};
 
+struct item {
+	char *name;
+	bool dir;
+};
+
 struct pick {
 	char title[64], select[32], reset[64], reset_sub[96];
-	bool has_reset, new_folder;
+	bool has_reset, new_folder, files;
 	bool (*done)(fw89_screen *s, const char *path, void *ctx);
 	void *ctx;
 	char at[PATH_MAX_PICK]; /* the folder shown; "" for the drives */
-	char **dirs;            /* its sub-folders */
-	unsigned ndirs;
+	struct item *items;     /* its sub-folders, then its files when they are chosen */
+	unsigned nitems;
 	char focus[256]; /* a sub-folder to focus at the next build */
 };
 
@@ -72,51 +77,57 @@ void fw89_folder_display(char *buf, size_t len, const char *path) {
 		snprintf(buf, len, "%s%s", drive_name(d), path + strlen(roots[d]));
 }
 
-static void free_dirs(struct pick *p) {
-	for (unsigned i = 0; i < p->ndirs; i++)
-		free(p->dirs[i]);
-	free(p->dirs);
-	p->dirs = NULL;
-	p->ndirs = 0;
+static void free_items(struct pick *p) {
+	for (unsigned i = 0; i < p->nitems; i++)
+		free(p->items[i].name);
+	free(p->items);
+	p->items = NULL;
+	p->nitems = 0;
 }
 
 static int by_collate(const void *a, const void *b) {
-	return fw89_collate(*(char *const *)a, *(char *const *)b);
+	const struct item *x = a, *y = b;
+	if (x->dir != y->dir)
+		return x->dir ? -1 : 1;
+	return fw89_collate(x->name, y->name);
 }
 
-static void load_dirs(struct pick *p) {
+static void load_items(struct pick *p) {
 	char path[PATH_MAX_PICK];
+	struct stat st;
 	unsigned cap = 0;
-	free_dirs(p);
+	free_items(p);
 	DIR *d = opendir(p->at);
 	if (!d)
 		return;
 	struct dirent *de;
 	while ((de = readdir(d))) {
-		/* Hidden entries (".Shot-….part", FW89's own ".fw89…") are not places to save to. */
+		/* Hidden entries (".Shot-….part", FW89's own ".fw89…") are not offered. */
 		if (de->d_name[0] == '.')
 			continue;
 		if (snprintf(path, sizeof(path), "%s/%s", p->at, de->d_name) >= (int)sizeof(path) ||
-		        !is_dir(path))
+		        stat(path, &st) != 0 || !(S_ISDIR(st.st_mode) || (p->files && S_ISREG(st.st_mode))))
 			continue;
-		if (p->ndirs == cap) {
+		if (p->nitems == cap) {
 			cap = cap ? cap * 2 : 16;
-			char **nd = realloc(p->dirs, cap * sizeof(*nd));
-			if (!nd)
+			struct item *more = realloc(p->items, cap * sizeof(*more));
+			if (!more)
 				break;
-			p->dirs = nd;
+			p->items = more;
 		}
-		if (!(p->dirs[p->ndirs] = strdup(de->d_name)))
+		struct item *it = &p->items[p->nitems];
+		it->dir = S_ISDIR(st.st_mode);
+		if (!(it->name = strdup(de->d_name)))
 			break;
-		p->ndirs++;
+		p->nitems++;
 	}
 	closedir(d);
-	if (p->ndirs > 1)
-		qsort(p->dirs, p->ndirs, sizeof(p->dirs[0]), by_collate);
+	if (p->nitems > 1)
+		qsort(p->items, p->nitems, sizeof(p->items[0]), by_collate);
 }
 
-/* Rows of a folder: Up, New folder (if offered), then the sub-folders. */
-static unsigned first_dir(const struct pick *p) {
+/* Rows of a folder: Up, New folder (if offered), then the sub-folders and files. */
+static unsigned first_item(const struct pick *p) {
 	return p->new_folder ? 2 : 1;
 }
 
@@ -158,7 +169,7 @@ static void drive_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	}
 }
 
-static void dir_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
+static void item_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	struct pick *p = pick_of(s);
 	if (i == 0) {
 		r->icon = FW89_ICON_ARROW_UP;
@@ -170,9 +181,16 @@ static void dir_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 		r->label = fw89_tr("files.new_folder");
 		return;
 	}
+	const struct item *it = &p->items[i - first_item(p)];
+	r->label = it->name;
+	r->flags = FW89_ROW_DATA;
+	if (!it->dir) {
+		r->icon = fw89_file_kind(it->name) == FW89_FILE_PICTURE ? FW89_ICON_FILE_IMAGE
+		                                                        : FW89_ICON_FILE;
+		return;
+	}
 	r->icon = FW89_ICON_FOLDER_SIMPLE | FW89_ICON_FILL;
-	r->flags = FW89_ROW_DATA | FW89_ROW_ACCENT;
-	r->label = p->dirs[i - first_dir(p)];
+	r->flags |= FW89_ROW_ACCENT;
 	r->tail = FW89_TAIL_NEXT;
 }
 
@@ -191,22 +209,23 @@ static void build(fw89_screen *s) {
 	}
 	fw89_title(s, p->title);
 	if (!p->at[0]) {
-		free_dirs(p);
+		free_items(p);
 		fw89_list(s, drive_rows(p), FW89_ROW_DOUBLE, drive_row, 0);
 		fw89_list_path(s, fw89_tr("files.choose_drive"));
 		fw89_softkeys(s, NULL, FW89_ICON_FOLDER_OPEN, fw89_tr("ui.cancel"));
 		return;
 	}
-	load_dirs(p);
+	load_items(p);
 	unsigned focus = 0;
-	for (unsigned i = 0; p->focus[0] && i < p->ndirs; i++)
-		if (!strcmp(p->dirs[i], p->focus))
-			focus = first_dir(p) + i;
+	for (unsigned i = 0; p->focus[0] && i < p->nitems; i++)
+		if (!strcmp(p->items[i].name, p->focus))
+			focus = first_item(p) + i;
 	p->focus[0] = '\0';
 	fw89_folder_display(path, sizeof(path), p->at);
-	fw89_list(s, p->ndirs + first_dir(p), FW89_ROW_SINGLE, dir_row, focus);
+	fw89_list(s, p->nitems + first_item(p), FW89_ROW_SINGLE, item_row, focus);
 	fw89_list_path(s, path);
-	fw89_softkeys(s, p->select, FW89_ICON_FOLDER_OPEN, fw89_tr("ui.cancel"));
+	fw89_softkeys(s, p->files ? NULL : p->select,
+	        p->files ? FW89_ICON_CHECK : FW89_ICON_FOLDER_OPEN, fw89_tr("ui.cancel"));
 }
 
 static void go(fw89_screen *s, const char *at) {
@@ -271,8 +290,8 @@ static bool name_done(fw89_screen *e, const char *text, const char **why) {
 		*why = fw89_tr("files.name_long");
 		return false;
 	}
-	for (unsigned i = 0; i < p->ndirs; i++)
-		if (fw89_same_name(p->dirs[i], name)) {
+	for (unsigned i = 0; i < p->nitems; i++)
+		if (fw89_same_name(p->items[i].name, name)) {
 			*why = fw89_tr("files.name_taken");
 			return false;
 		}
@@ -327,10 +346,14 @@ static void activate(fw89_screen *s, unsigned row) {
 		up(s);
 	} else if (p->new_folder && row == 1) {
 		new_folder(s);
-	} else if (row - first_dir(p) < p->ndirs) {
-		if (snprintf(next, sizeof(next), "%s/%s", p->at, p->dirs[row - first_dir(p)]) <
-		        (int)sizeof(next))
+	} else if (row - first_item(p) < p->nitems) {
+		const struct item *it = &p->items[row - first_item(p)];
+		if (snprintf(next, sizeof(next), "%s/%s", p->at, it->name) >= (int)sizeof(next))
+			return;
+		if (it->dir)
 			go(s, next);
+		else
+			finish(s, next);
 	}
 }
 
@@ -340,7 +363,7 @@ static bool key(fw89_screen *s, const struct fw89_key *k) {
 		return false;
 	switch (k->role) {
 		case FW89_ROLE_SOFT_LEFT:
-			if (!p->at[0])
+			if (!p->at[0] || p->files)
 				return false;
 			if (!is_dir(p->at)) {
 				fw89_screen_rebuild(s);
@@ -352,7 +375,7 @@ static bool key(fw89_screen *s, const struct fw89_key *k) {
 			up(s);
 			return true;
 		case FW89_ROLE_RIGHT:
-			if (p->at[0] && fw89_list_focus(s) >= first_dir(p))
+			if (p->at[0] && fw89_list_focus(s) >= first_item(p))
 				activate(s, fw89_list_focus(s));
 			return true;
 		default:
@@ -366,7 +389,7 @@ static const char *where(fw89_screen *s) {
 
 static void destroy(fw89_screen *s) {
 	struct pick *p = pick_of(s);
-	free_dirs(p);
+	free_items(p);
 	free(p);
 }
 
@@ -377,16 +400,17 @@ static const struct fw89_screen_def pick_def = {.id = "folder-pick",
         .destroy = destroy,
         .where = where};
 
-fw89_screen *fw89_folder_pick(fw89_app *app, const struct fw89_folder_pick *def, void *ctx) {
+static fw89_screen *push(fw89_app *app, const struct fw89_folder_pick *def, void *ctx, bool files) {
 	struct pick *p = calloc(1, sizeof(*p));
 	if (!p)
 		return NULL;
 	snprintf(p->title, sizeof(p->title), "%s", def->title ? def->title : "");
 	snprintf(p->select, sizeof(p->select), "%s", def->select ? def->select : fw89_tr("ui.select"));
-	p->has_reset = def->reset != NULL;
+	p->files = files;
+	p->has_reset = def->reset && !files;
 	snprintf(p->reset, sizeof(p->reset), "%s", def->reset ? def->reset : "");
 	snprintf(p->reset_sub, sizeof(p->reset_sub), "%s", def->reset_sub ? def->reset_sub : "");
-	p->new_folder = def->new_folder;
+	p->new_folder = def->new_folder && !files;
 	p->done = def->done;
 	p->ctx = ctx;
 	if (def->start && drive_of(def->start) >= 0)
@@ -395,6 +419,14 @@ fw89_screen *fw89_folder_pick(fw89_app *app, const struct fw89_folder_pick *def,
 	if (!s)
 		free(p);
 	return s;
+}
+
+fw89_screen *fw89_folder_pick(fw89_app *app, const struct fw89_folder_pick *def, void *ctx) {
+	return push(app, def, ctx, false);
+}
+
+fw89_screen *fw89_file_pick(fw89_app *app, const struct fw89_folder_pick *def, void *ctx) {
+	return push(app, def, ctx, true);
 }
 
 /* --- The screenshot location ------------------------------------------------------------------ */

@@ -1422,9 +1422,10 @@ static void zoom_toggle(struct viewer *v) {
 }
 
 static void set_wallpaper(struct viewer *v) {
-	int r = fw89_wallpaper_set(v->path);
-	fw89_toast(fw89_tr(r ? "pictures.cant_wallpaper" : "pictures.wallpaper_set"),
-	        r ? FW89_ICON_WARNING | FW89_ICON_FILL : FW89_ICON_CHECK_CIRCLE | FW89_ICON_FILL);
+	if (fw89_wallpaper_set(v->path))
+		fw89_error(fw89_tr("pictures.cant_wallpaper"));
+	else
+		fw89_toast(fw89_tr("pictures.wallpaper_set"), FW89_ICON_CHECK_CIRCLE | FW89_ICON_FILL);
 }
 
 static const char *const option_keys[] = {"pictures.full_screen", "pictures.zoom_in",

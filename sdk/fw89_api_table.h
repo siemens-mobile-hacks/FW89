@@ -10,7 +10,7 @@
 
 #include <fw89/fw89.h>
 
-#define FW89_API_COUNT 294
+#define FW89_API_COUNT 303
 
 struct fw89_api {
 	unsigned version; /* FW89_API_VERSION */
@@ -309,6 +309,15 @@ struct fw89_api {
 	void (*fw89_device_imei_source)(char *buf, size_t len);
 	int (*fw89_sim_name)(char *buf, size_t len);
 	void (*fw89_textview_wrap)(fw89_screen *s, bool on);
+	int (*fw89_open_file)(const char *path);
+	int (*fw89_file_kind)(const char *name);
+	int (*fw89_text_lines)(int style, const char *text, int width, int *widest);
+	void (*fw89_el_set_width)(fw89_screen *s, fw89_el el, int width);
+	void (*fw89_el_set_lines)(fw89_screen *s, fw89_el el, unsigned lines);
+	fw89_screen *(*fw89_secret_push)(fw89_app *app, const struct fw89_editor_def *def, void *ctx);
+	fw89_screen *(*fw89_file_pick)(fw89_app *app, const struct fw89_folder_pick *def, void *ctx);
+	int (*fw89_ui_gap)(int gap);
+	void (*fw89_error)(const char *text);
 };
 
 /* The firmware's table (sdk/src/api_table.c). */
@@ -610,4 +619,13 @@ struct fw89_api {
 		fw89_device_imei_source, \
 		fw89_sim_name, \
 		fw89_textview_wrap, \
+		fw89_open_file, \
+		fw89_file_kind, \
+		fw89_text_lines, \
+		fw89_el_set_width, \
+		fw89_el_set_lines, \
+		fw89_secret_push, \
+		fw89_file_pick, \
+		fw89_ui_gap, \
+		fw89_error, \
 	}

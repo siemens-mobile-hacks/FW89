@@ -50,7 +50,7 @@ static void clear(fw89_screen *s, bool yes) {
 	if (!yes)
 		return;
 	if (speed_write(selected + 1, ""))
-		fw89_toast(fw89_tr("tools.failed"), FW89_ICON_WARNING);
+		fw89_error(fw89_tr("tools.failed"));
 	else {
 		numbers[selected][0] = 0;
 		fw89_list_refresh(s);

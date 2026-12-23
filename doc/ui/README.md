@@ -112,7 +112,21 @@ tokens (the scaled CJK caption face is generated from it).
   scroll sideways where the page doesn't wrap its lines.
 - **Overlays** (system-modal layer of the app manager): dialogs are centred, options menus are
   bottom sheets, toasts and the volume overlay sit above the softkey bar. A dialog's actions are
-  on the softkeys. The scrim is `scrim` from the tokens.
+  on the softkeys; the centre key presses the only one. The scrim is `scrim` from the tokens.
+- **Errors** (owner, 2026-12-23): a failure the user has to know of is a dialog titled *Error*
+  over every screen (`fw89_error`, `ui_error_show`; `ui/chrome/layer.c`; path `+error`), which
+  stays until **OK**, the right softkey or centre. A text longer than the screen scrolls with
+  Up/Down.
+  - The other keys do nothing, but for volume, play/pause and END: END closes it and goes to the
+    idle screen, held it only closes it. The keypad still locks, and the error waits behind the lock.
+  - Up to four wait their turn, oldest first; the same text again is one error.
+  - Start-up, switching off, charging, the SIM PIN and battery dialogs come first. So does a call:
+    an error from before it shows after it, one raised during it shows over it (END still ends the
+    call) but never while the phone rings.
+  - What may be missed stays a toast (1.8 s, up to three lines): confirmations and hints, a song
+    that can't play in the background, digits or letters over a limit, T9 without a match, a page
+    number out of range, a picture that can't be sharpened or shows its preview, a message that
+    can't be marked as read.
 
 ## Running apps and the switcher
 
@@ -404,10 +418,10 @@ state follow as mediad's and audiod's events arrive.
 | `progress` | Progress dialog: file being copied, bar, "2 of 3", percent, bytes done/total | Right softkey: Cancel. Ends with a toast ("3 files copied"). A move to the other drive deletes only what it copied: files that came to the folder or changed during the copy stay in it, and a dialog says so |
 | `delete` | Delete confirmation: name, size (and file count for folders), "This can't be undone." | Left softkey: Delete. Right softkey: Cancel |
 | `rename`, `rename-latin`, `rename-empty`, `new-folder` | Multi-tap editor, see below (`rename-empty`: the field erased, so the right softkey reads Back) | see below |
-| `symbols` | Symbol table (7 columns) over the editor | Joystick (by rows of 7), centre/left softkey inserts, Back or `*` closes; hold `*`: the other alphabet |
+| `symbols` | Symbol table (7 columns) over the editor | Joystick (by rows of 7), centre/left softkey inserts, Back or `*` closes; hold `*`: the other alphabet. In a prose editor, with an emoji library installed (SDK `emoji.h`), `*` turns to a page of emoji first and then closes |
 | `file-info` | Name, the package's friendly name for an `.elf`, a `.pkg89` or a folder of `/app/share` (D111), type, size (with bytes), length for audio, file count for folders, modified, location | scroll |
 | `folder-empty`, `no-card` | Empty states: "Folder is empty / Options → New folder"; "No memory card / Insert a card to see its files" | – |
-| `toast` | Toast above the softkey bar | – |
+| `toast` | Toast above the softkey bar; errors are dialogs ([Conventions](#conventions)) | – |
 
 <a id="predictive-text-t9"></a>
 
@@ -455,6 +469,10 @@ rules (D139, 2026-12-19): the left softkey changes the word and `#` turns T9 on 
 - Learning remembers confirmed words and adjacent pairs locally, even if the message
   is never sent. Turning learning off keeps earlier entries. My dictionary lets you
   add and delete words or clear all words and pairs. Reset settings keeps the dictionary.
+
+**For a password** (`fw89_secret_push`, SDK 0.68) the multi-tap editor shows asterisks, except for
+the letter still being picked. It starts with small Latin letters in every language, and neither T9
+nor its learning sees the text.
 
 **Multi-tap editor** (rename, new folder, the browser's address): the keys are the stock
 EL71's, as facts from its firmware (the addresses are below, under *Letters*).
@@ -524,6 +542,10 @@ own copy-to picker stays as it is (it walks Cache, Config and the read-only volu
 | Id | Screen | Keys |
 |---|---|---|
 | `folder-pick` | The caller's title; the path line (*Choose a drive*, or the folder as *Phone/A/B*). Drives: an optional reset row (*Default*, with what it means below it), Phone with its free space, Memory card while one is in. A folder: *Up one level*, *New folder* (if the caller offers it), its sub-folders by name (hidden ones left out). It opens in the folder in use; one that is missing opens at what is left of it | Centre/Right: open; Left: up. Left softkey (in a folder): *Select*, this folder. Right softkey: Cancel. *New folder* opens the multi-tap editor (FAT names; the phone's name limit); the new folder opens, ready to be chosen. A card taken out or a folder removed meanwhile: the picker goes back to the drives or the nearest folder left |
+
+`fw89_file_pick` (SDK 0.68) is the same screen for choosing a file: the files come after the
+folders, with the icon of their kind, and Centre or Right on one chooses it. There is no *Select*,
+*New folder* or reset row.
 
 `fw89_folder_display` gives a path as the picker shows it (*Phone/A*, *Memory card/DCIM*).
 Goldens `folder-pick-*` (`test/ui/folder-pick.walk`, host and emulator; in the emulator it makes
@@ -793,7 +815,7 @@ system screens without a header, so the number gets the whole width:
   **Call** (left softkey, centre or Send) dials the number; the softkeys
   are *Clear* while there is a number and *Back* when there is none, and END held clears a
   digit or goes back; END closes the dialler and drops the number, as it goes to the idle
-  screen. Without a network the dial is refused at once with a toast over the dialler, the
+  screen. Without a network the dial is refused at once with an error over the dialler, the
   number kept: camped without a registration, *Not registered with the network. Emergency calls
   only.*, or *GSM transmit is off, so the phone can't register.* when the session may not transmit
   (as in RAM boot, D38); searching, the stack off or `fw89 radio off`, *No network.* (the stock
