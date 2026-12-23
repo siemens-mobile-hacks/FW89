@@ -14,6 +14,44 @@ static bool probe_key(fw89_screen *s, const struct fw89_key *key) {
 	return false;
 }
 
+/* A full-screen body, as a MIDlet's. Each step of a held key opens the screen named after it, so
+ * that the path shows which steps came and in what order: probe, pressed, then released, or held
+ * and let-go. */
+static void raw_build(fw89_screen *s) {
+	fw89_screen_style(s, FW89_SCREEN_FULLSCREEN);
+}
+
+static bool raw_key(fw89_screen *s, const struct fw89_key *key);
+
+static const struct fw89_screen_def raw_defs[] = {
+        {.id = "probe", .build = raw_build, .key = raw_key},
+        {.id = "pressed", .build = raw_build, .key = raw_key},
+        {.id = "released", .build = raw_build, .key = raw_key},
+        {.id = "held", .build = raw_build, .key = raw_key},
+        {.id = "let-go", .build = raw_build, .key = raw_key}};
+static unsigned raw_at;
+
+static bool raw_key(fw89_screen *s, const struct fw89_key *key) {
+	static const struct {
+		uint8_t from, type, to;
+	} steps[] = {{0, FW89_KEY_PRESS, 1}, {1, FW89_KEY_RELEASE, 2}, {1, FW89_KEY_LONG, 3},
+	        {3, FW89_KEY_RELEASE, 4}};
+	if (key->role != FW89_ROLE_NONE)
+		return probe_key(s, key);
+	for (unsigned i = 0; i < sizeof(steps) / sizeof(steps[0]); i++)
+		if (steps[i].from == raw_at && steps[i].type == key->type) {
+			raw_at = steps[i].to;
+			fw89_screen_push(fw89_screen_app(s), &raw_defs[raw_at], NULL);
+			break;
+		}
+	return true;
+}
+
+static int raw_create(fw89_app *app) {
+	raw_at = 0;
+	return fw89_screen_push(app, &raw_defs[0], NULL) ? 0 : -1;
+}
+
 static int probe_create(fw89_app *app) {
 	static const struct fw89_screen_def def = {.id = "probe", .build = probe_build, .key = probe_key};
 	return fw89_screen_push(app, &def, NULL) ? 0 : -1;
@@ -30,7 +68,7 @@ const struct fw89_app_def fw89_app_terminal = {
         .create = probe_create, .menu_hidden = false};
 const struct fw89_app_def fw89_app_j2me = {
         .id = "j2me", .name = "j2me.name", .icon = FW89_ICON_CARDS,
-        .create = probe_create, .menu_hidden = false};
+        .create = raw_create, .menu_hidden = false};
 const struct fw89_app_def fw89_app_music = {
         .id = "music", .name = "music.name", .icon = FW89_ICON_MUSIC_NOTES,
         .create = probe_create, .menu_hidden = false};

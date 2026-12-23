@@ -58,6 +58,7 @@ static fw89_screen *built;       /* the screen that exists as objects */
 static struct fw89_app *opening; /* fw89_app_start's caller while the started app pushes */
 static struct held {
 	bool long_seen;
+	bool direct; /* the press went through at once: so do the hold and the release */
 } held_end, held_hash, held_star;
 static int last_min = -1;
 /* The switcher's card for the idle screen (with the main menu and the dialler), as XTask lists
@@ -1808,11 +1809,22 @@ static struct held *deferred(const struct fw89_key *k) {
 	return NULL;
 }
 
+/* A full-screen body (a MIDlet) gets every step of its keys as it happens; holding # only means
+   something where the keypad is locked or a system screen is in front. */
+static bool keys_direct(const struct fw89_key *k) {
+	return k->role != FW89_ROLE_END && ui_front()->full && !ui_status.locked && !sw_open &&
+	       ui_sysmodal_get() == UI_SYS_NONE;
+}
+
 void ui_appmgr_key(const struct fw89_key *raw) {
 	struct fw89_key k = *raw;
 	struct held *h = deferred(raw);
 	if (raw->type == FW89_KEY_PRESS)
 		ui_layer_close_transient();
+	if (h && raw->type == FW89_KEY_PRESS)
+		h->direct = keys_direct(raw);
+	if (h && h->direct)
+		h = NULL;
 	if (h) {
 		switch (raw->type) {
 			case FW89_KEY_PRESS:
