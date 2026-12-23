@@ -665,6 +665,7 @@ void ui_power_screen_off(uint32_t delay_ms); /* a key before then cancels it */
 bool ui_power_lit(void);
 /* powerd's events, handled by the app manager and the system layer. */
 void ui_autolock(void);
+void ui_power_menu_close(void);
 void ui_power_alert(int alert, int value);
 /* powerd's battery is no longer empty (a charger, a recovered or faked voltage): the countdown
  * stops. */
