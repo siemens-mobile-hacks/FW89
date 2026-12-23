@@ -473,6 +473,16 @@ table entry holding FUN_A0324444 (pointer at A043611C) has the name
 with the string `DCA-540` (A03247E0). Its case for 1A50 only calls
 `acc_phy_set_dcd_level(1)`. DCD is an input again on removal (A01CD998).
 
+Rechecked for the affected phone on both of its backups (May 2009 and August
+2010). All saved stock S75 traces that switch to USB drive DCD first, with
+PMIC ID 85 or 25, with and without a PC. A start with the cable connected does the
+same, but 0700 comes 174 ms (2009) and 166 ms (2010) before SERIAL_EN. The
+sender at A02B7CB0–A02B7CCC posts 1A50 whenever the cable driver's link opens.
+It checks only that the driver's process exists, not a pin level or a PC. The
+affected phone logs RX, CTS, RTS and DCD low with TX high for the owner's
+cable, which are the stock's levels for code 77. No pin voltage was measured
+on a phone.
+
 The stock EL71 and S68, started with a USB cable in the same emulator, leave
 DCD an input (0003) and still switch to USB (07=0B). The step belongs to the S75, so the cable
 does not need it on every phone. What DCD does at the far end is unknown.
