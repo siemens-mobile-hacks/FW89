@@ -506,6 +506,8 @@ static bool powerd_in(const struct bus_msg *m) {
 		}
 		case POWERD_EVT_SCREEN:
 			ui_power.dark = m->data[0] == POWERD_SCREEN_OFF;
+			if (ui_power.dark)
+				ui_power_menu_close();
 			return true;
 		case POWERD_EVT_AUTOLOCK:
 			ui_autolock();

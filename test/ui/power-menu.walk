@@ -20,6 +20,31 @@ key end
 expect home+sheet
 key end                       # END again closes it
 expect home
+# Covered while open (Now playing, a call): closed, so END never finds it on another row.
+key end
+key down
+expect home+sheet
+key music
+host-only expect music/probe
+key end
+expect home
+key end
+expect home+sheet
+shot menu
+key down
+status call=incoming number=8916
+expect call
+key soft_right
+saw reject
+status call=none
+expect home
+# The screen going off closes it too.
+key end
+key down
+expect home+sheet
+powerd screen off
+powerd screen on
+expect home
 # GSM off: the third row.
 key end
 key down

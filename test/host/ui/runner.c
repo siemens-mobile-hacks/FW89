@@ -42,6 +42,7 @@
  *                        "screen off" then sends powerd's POWERD_EVT_SCREEN off to the UI
  *   powerd battery PERCENT none|low|empty [charging]  powerd's battery event, as it publishes it
  *   powerd alert low|empty                            powerd's alert event (empty: the countdown)
+ *   powerd screen off|on                              powerd's screen event
  *   pin ok|wrong|blocked|error|asked TRIES            telephony's TELEPHONY_EVT_PIN
  *   heap KIB             free heap for the status bar (default 1536 KiB)
  *   cpu PCT LEVEL        from now on the CPU (platform/cpu.h's counters, for the status bar's CPU
@@ -777,6 +778,16 @@ int main(int argc, char *argv[]) {
 			if (r.result == 5)
 				fail(walk, lineno, "unknown PIN result");
 			memcpy(m.data, &r, sizeof(r));
+			ui_sdk_bus_in(&m);
+			advance(100);
+		} else if (!strcmp(av[0], "powerd") && ac == 3 && !strcmp(av[1], "screen") &&
+		           (!strcmp(av[2], "off") || !strcmp(av[2], "on"))) {
+			struct bus_msg m = {.h = {.sender = BUS_EP_POWERD, .kind = BUS_K_EVENT,
+			                          .type = POWERD_EVT_SCREEN}};
+			struct powerd_screen sc = {
+			        .state = av[2][1] == 'f' ? POWERD_SCREEN_OFF : POWERD_SCREEN_ON};
+
+			memcpy(m.data, &sc, sizeof(sc));
 			ui_sdk_bus_in(&m);
 			advance(100);
 		} else if (!strcmp(av[0], "powerd") && ac >= 3) {

@@ -479,6 +479,13 @@ bool ui_core_new_front(void) {
 	return was;
 }
 
+/* The END menu (the idle screen's only sheet) opens on its first row every time: it doesn't stay
+   open, with its cursor, under what covers the idle screen or while the display is off. */
+void ui_power_menu_close(void) {
+	if (home_s->ov == UI_OV_SHEET)
+		ui_screen_overlay_close(home_s);
+}
+
 static void show_front(void) {
 	fw89_screen *f = ui_front();
 	ui_layer_call();
@@ -487,6 +494,8 @@ static void show_front(void) {
 	if (built == f && f->obj)
 		return;
 	memset(pressed_role, 0, sizeof(pressed_role));
+	if (built == home_s)
+		ui_power_menu_close();
 	if (built) {
 		if (built->app && built == built->app->top)
 			snapshot(built->app, built);
