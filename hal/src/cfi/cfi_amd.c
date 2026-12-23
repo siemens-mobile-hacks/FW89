@@ -72,7 +72,7 @@ static struct guard g_guard[2];
  * the board descriptor is in flash and cannot be consulted in DYB mode. */
 static volatile uint32_t g_dyb_sector;
 static unsigned g_dyb_step;
-static uint16_t g_dyb_value;
+static uint32_t g_dyb_value;
 
 HAL_RAMFUNC __attribute__((noinline)) bool cfi_amd_dyb_allowed(uint32_t addr, uint16_t value) {
 	uint32_t sector = g_dyb_sector;
