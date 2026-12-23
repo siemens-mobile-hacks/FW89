@@ -20,7 +20,7 @@ it. Java lists every game it finds, in name order.
 - A jar right in `Java` (`Java/Tetris.jar`) is listed too. Deeper folders are not searched.
 - Folder names are matched without regard to case: `Java`, `java` and `JAVA` are the same
   folder.
-- Java shows up to 128 games. A jar's file name may have up to 39 bytes (without `.jar`).
+- Java shows up to 128 games. A jar's file name may have up to 39 bytes, `.jar` included.
 - A game's saved data and settings are kept elsewhere (in `/data/fw89var/java`, FW89's own
   folder): the `Java` folder holds only your games.
 
@@ -50,9 +50,12 @@ In Java's list, select a game and press Options (left soft key).
 - **Centre on screen**: Automatic (the default) shows a game written for a smaller phone at
   its own size in the middle of the screen; On fixes the game's size (Game size); Off gives the
   game the whole screen from the top left.
+- **Game size**: 128x128, 128x160, 132x176 or 176x220. Choosing one turns Centre on screen to On.
 - **Scale to screen**: how a game for a smaller phone is enlarged. Fit, keep aspect (the
   default) makes it as large as the screen allows without stretching it, repeating some of
   its pixels, which costs next to nothing; Smooth makes it the same size and blends the pixels
   where they meet, for a softer picture at a cost on every frame (try it on slow-paced games);
   Whole steps only doubles or triples its pixels when that fits, for the sharpest picture;
   Fill the screen stretches it over the whole screen; Off shows it at its own size.
+- **Phone name**: what the game is told about the phone. As the game asks (the default) says FW89
+  unless the game's `.jad` or manifest asks for the Siemens name; FW89 and Siemens fix it.

@@ -45,19 +45,21 @@ compare FW89 builds with each other; none is a phone's speed.
 | Tests | `test/java` (jars from `tools/java/build_midlets.py`), `test/host/java`, `test/emu/java_*.py` ("Tests" below) |
 
 **Where the VM lives.** On images with an apps area the VM is the `javavm` library of the j2me
-package (948 KiB, [apps-store.md](apps-store.md)). javad stays in the image and opens the library
-for each run, so the store can write while nothing runs. RAM boots have the VM built in. The code
-named in `services/java/javavm.hot` is copied to SDRAM while the library is open. Without the
+package (about 950 KiB, [apps-store.md](apps-store.md)). javad stays in the image and opens the
+library for each run, so the store can write while nothing runs. RAM boots have the VM built in. The
+code named in `services/java/javavm.hot` is copied to SDRAM while the library is open. Without the
 package a run fails with `-ENOPKG` and javad logs `no Java VM`.
 
 ## How a program runs
 
-- **One program at a time.** javad starts the VM on a thread of its own and joins it. `vm_run()` is
-  one run, from the class path to the clean-up, and the next run starts from a fresh VM.
+- **One program at a time.** `vm_run()` is one run, from the class path to the clean-up. javad calls
+  it from its run thread, and it starts the VM on a thread of its own and joins it. The next run
+  starts from a fresh VM.
 - **A CLDC program** runs its main class. **A MIDlet suite** runs `fw89.midp.Midp`, which reads the
   manifest and the `.jad`, picks the key set and the canvas's place, creates the class of
   `MIDlet-1`, calls `startApp()` and runs the display's event loop.
-- **The class path** is the jar and `/rom/midp20.jar`, read in place from the image's ROMFS.
+- **The class path** is the jar and, for a MIDlet, `/rom/midp20.jar`, read in place from the image's
+  ROMFS. A CLDC program gets the jar alone.
 - **Class files** of version 45.3 to 48 load. A newer javac's output must be rewritten before it is
   preverified, as `build_midlets.py` does.
 - **The VM's own packages come from its ROM only:** `java.*`, `com.sun.cldc.*` and
@@ -91,6 +93,8 @@ wait: unblocking a thread twice corrupts the VM's list.
   paint: NY Nights makes its back buffer there.
 - A MIDlet that called `notifyDestroyed()` gets no `destroyApp()`: Brick Challenge runs its own
   first.
+- `serviceRepaints()` waits up to 500 ms for the paint. After that it returns, and the repaint stays
+  for the event loop.
 - `Display.setCurrent(null)` keeps the screen. A null command is ignored.
 
 ### Stopping a program
@@ -233,17 +237,22 @@ MIDI plays as on the stock phones: through the DSP's synth with the stock instru
 ([audiod.md](audiod.md), "MIDI"). The SGOLD phones use the 0602's synth with the Siemens bank
 bundled at build time. `fw89.midp.MidiSound` is the one engine behind every API:
 
-- **MMAPI** (`javax.microedition.media`, and Siemens' copy `com.siemens.mp.media`): a stream, a
-  resource (`"x.mid"`, `"/x.mid"`, `"resource:/x.mid"`) or a file (`file:///0:/x.mid`) plays when
-  its data is an SMF, whatever content type the game names. `device://tone` and `audio/x-tone-seq`
-  play tone sequences (`midi_from_tones` in `lib/midi`). `setLoopCount`, `VolumeControl`,
-  `setMediaTime`, `getMediaTime` and `getDuration` work. Listeners hear `STARTED`, `END_OF_MEDIA` at
-  the end of each loop, and `STOPPED`, on the event loop's thread.
-- **`createPlayer(DataSource)`** connects the source, reads its first `SourceStream` whole, then
-  stops and disconnects it, also after an error. An empty type falls back to the stream's
-  `ContentDescriptor`. There is no live streaming or track selection.
+- **MMAPI** (`javax.microedition.media`, and Siemens' copy `com.siemens.mp.media`):
+  - A stream plays when its data is an SMF and its content type is empty or contains `mid` or
+    `tone`. A stream of any other type isn't read and is silent.
+  - A resource (`"x.mid"`, `"/x.mid"`, `"resource:/x.mid"`) or a file (`file:///0:/x.mid`) plays
+    when its name ends in `.mid`, `.midi` or `.kar`.
+  - `device://tone`, `audio/x-tone-seq` data and `.jts` files play tone sequences
+    (`midi_from_tones` in `lib/midi`).
+  - `setLoopCount`, `VolumeControl`, `setMediaTime`, `getMediaTime` and `getDuration` work.
+    Listeners hear `STARTED`, `END_OF_MEDIA` at the end of each loop, and `STOPPED`, on the event
+    loop's thread.
+- **`createPlayer(DataSource)`** connects the source and treats its first `SourceStream` as a stream
+  above, read whole, then stops and disconnects the source, also after an error. An empty type falls
+  back to the stream's `ContentDescriptor`. There is no live streaming or track selection.
 - **Time base:** players share `Manager.getSystemTimeBase()`, microseconds at millisecond
-  resolution. Another clock throws `MediaException`: the synth can't follow it.
+  resolution. Another clock throws `MediaException`: the synth can't follow it. Siemens'
+  `NativePlayer` ignores the call.
 - **`StopTimeControl`** stops within the 100 ms at which the synth is polled.
 - **Siemens** `Melody` becomes a tone sequence with its repeats unrolled (up to 2000 notes; one that
   repeats for ever from its start loops).
@@ -305,7 +314,7 @@ scaled up ("Scaling"). Forms, lists, alerts and text boxes have the whole screen
 
 Each suite has a "Centre on screen" option: Options in the Java list, or
 `fw89 j2me centre NAME auto|off|WxH`. It is kept in `/data/fw89var/java/options/NAME`
-(`centre=auto|on|off`, `size=WxH`; `fw89_java_options_get`/`set`).
+(`centre=auto|on|off`, `size=WxH`; `fw89_java_options_get`/`set`). A CLDC program has no options.
 
 - **Automatic** (the default). `keyscan.c` looks in every class for a reference to `getWidth()I` or
   `getHeight()I` on `Displayable`, `Canvas`, a `GameCanvas`, `FullCanvas`, or a class of the jar
@@ -314,11 +323,12 @@ Each suite has a "Centre on screen" option: Options in the Java list, or
   that covers the canvas from (0, 0) to 96x65, 101x64, 101x80, 128x128, 128x160, 132x176, 176x208,
   176x220 or the screen, give or take 4 pixels. That is the game's size. Until then the game is
   drawn from the top left. A later full frame of a larger size moves it again, a smaller one never.
-  A suite that asks for the size has the whole screen. The console prints `MIDP: game size WxH`.
+  A suite that asks for the size, or whose classes couldn't be read to the end, has the whole
+  screen. The console prints `MIDP: game size WxH`.
 - **On:** the canvas is the size chosen (128x128, 128x160, 132x176, the default, or 176x220), and
   says so in `getWidth()`, `getHeight()`, `paint`'s clip, `sizeChanged` and a `GameCanvas`' buffer.
   For games that ask for the size and still draw for a smaller phone. A size larger than the screen
-  gives the screen.
+  gives the screen. Choosing a size ("Game size" in the app) turns this on.
 - **Off:** the whole screen from the top left.
 
 A full frame decides rather than everything drawn, because sprites leave the screen, backgrounds
@@ -602,8 +612,8 @@ while bytecodes run and at the top at every call into the VM. Code that mixes th
 frame's stack bottom pointer, as `newarray`'s slow case did (patch 0017). It shows only where
 collections hit interpreted frames, which is why `check.sh` also runs the Java test with `nojit`.
 
-**On the console** (debug images; the code is `hal/src/jazelle`, `platform/cpu/jazelle_*.c` and
-`services/init/src/java_cmd.c`):
+**On the console** (debug images, not the SGOLD ones; the code is `hal/src/jazelle`,
+`platform/cpu/jazelle_*.c` and `services/init/src/java_cmd.c`):
 
 | `fw89 java jazelle …` | |
 |---|---|
@@ -619,9 +629,10 @@ collections hit interpreted frames, which is why `check.sh` also runs the Java t
 
 Patch 0025 combines bursts of `System.gc()`. A repeat returns at once within 250 ms of the last full
 collection when at least 1 MiB is free, the heap has grown by less than 128 KiB and no finalizer is
-pending. A skipped request doesn't extend the interval. Allocation failures and the VM's own
-collections aren't affected. Creating a Java `WeakReference` turns this off for the rest of the run,
-since a program may then watch what a collection frees.
+pending. A skipped request doesn't extend the interval, and `freeMemory()` then still counts the
+garbage as used. Allocation failures and the VM's own collections aren't affected. Creating a Java
+`WeakReference` turns this off for the rest of the run, since a program may then watch what a
+collection frees.
 
 The S75's Marble Madness asks 20 times while loading: 1695 ms in collections without this, 337 ms
 with it (EL71, memory timing).
@@ -733,6 +744,8 @@ fw89 java run hello-cldc.jar HelloCLDC          # on the console; then fw89 java
 fw89 j2me run hello                             # the Java app comes to the front with the MIDlet
 ```
 
+`fw89 java` takes `run JAR CLASS`, `midlet PATH`, `stop`, `status`, `output` and `jazelle …`;
+`fw89 j2me` takes `list`, `run`, `open`, `centre`, `scale`, `platform`, `icons`, `wait` and `dir`.
 `fw89 test-cfg hold=1` keeps the screen on for screenshots. `FW89_PHONEME_FLAGS` adds phoneME make
 options for experiments, never for a committed build.
 
@@ -767,10 +780,10 @@ there, or a jar right in it; at most 128, in name order.
   stock folder is made.
 
 **A jar anywhere** runs from Files as the list would run it. Its path is too long for a bus message,
-so the SDK stages it and javad takes it with the request (`JAVA_REQ_PATH`). A name over 39 bytes, a
-path over 255 or one with `;` (the class path's separator) can't run in place: Files offers to
-install the jar and its `.jad` into a folder in `/data/Java`, named after its `MIDlet-Name` or else
-the jar.
+so the SDK stages it and javad takes it with the request (`JAVA_REQ_PATH`). A name over 39 bytes
+with its `.jar`, a path over 255 or one with `;` (the class path's separator) can't run in place:
+Files offers to install the jar and its `.jad` into a folder in `/data/Java`, named after the
+`.jad`'s `MIDlet-Name` or else the jar. The folder's name is cut to 33 bytes, the jar's to 39.
 
 **A `.jad` opened** runs the jar it names: the last path element of `MIDlet-Jar-URL`, beside the
 `.jad`, else the `.jad`'s own name with `.jar`. The VM takes the suite's attributes from the `.jad`

@@ -28,12 +28,16 @@ FW89 therefore has three sets (`fw89.midp.Keys`) and picks one per suite before 
 | up, down | -59, -60 | -1, -2 | -1, -6 |
 | left, right | -61, -62 | -3, -4 | -2, -5 |
 | centre (select) | -26 | -5 | -20 |
+| Send | -11 | -10 | -10 |
 
-`getGameAction` maps the set's arrows and centre key to UP, DOWN, LEFT, RIGHT and FIRE. It
-also maps the digits: 2, 4, 6 and 8 are the arrows, 5 is FIRE, and 1, 3, 7 and 9
-are GAME_A to GAME_D. `getKeyCode` gives the set's code for an action. `getKeyName` names
-the set's keys and gives other codes as their number. A canvas with no commands passes the
-soft keys to `keyPressed`. A canvas with commands keeps them for its commands.
+The Siemens set also has the volume keys' codes (-13, -14), but FW89's UI keeps those keys for the
+phone's volume.
+
+`getGameAction` maps the set's arrows and centre key to UP, DOWN, LEFT, RIGHT and FIRE. It also maps
+the digits: 2, 4, 6 and 8 are the arrows, 5 is FIRE, and 1, 3, 7 and 9 are GAME_A to GAME_D. In the
+Siemens set the soft keys are FIRE too. `getKeyCode` gives the set's code for an action.
+`getKeyName` names the set's keys and gives other codes as their number. A canvas with no commands
+passes the soft keys to `keyPressed`. A canvas with commands keeps them for its commands.
 
 **The choice** (`services/java/src/keyscan.c`, then `Keys.choose`). javad reads the suite's
 classes and looks for two things: the int constants the code pushes or switches on, and the
@@ -47,7 +51,7 @@ vendor packages its constant pools name. The rules are applied in order:
 4. It compares with all three of Motorola's -20, -21 and -22: **Motorola**.
 5. Otherwise the API decides. The Siemens API gives Siemens. The Nokia, Sony Ericsson,
    MascotCapsule and Samsung APIs give Nokia. Motorola's gives Motorola.
-6. With none of these, the phone's own set applies: **Siemens**.
+6. With none of these, or when the classes can't be read, the phone's own set applies: **Siemens**.
 
 The manifest or `.jad` attribute `FW89-Keys: siemens|nokia|motorola` overrides the choice.
 Bombus and its mods get the Siemens set ([java.md](java.md#system-properties)).
@@ -65,10 +69,10 @@ developer documentation.
 
 | Class | Suites | FW89 |
 |---|---|---|
-| `FullCanvas` | 960 | A `Canvas` in full-screen mode. `addCommand` and `setCommandListener` are ignored, as on Nokia's phones. The `KEY_*` constants are Nokia's codes. |
-| `Sound`, `SoundListener` | 790 | Data that is an SMF plays through the DSP's synth, whatever the type ([java.md](java.md), "Sound"): PLAYING, then STOPPED at its end; `play(0)` loops for ever. Tones play through audiod's tone. Other data is silent: `play(n)` with n > 0 reports PLAYING, then STOPPED at once; `play(0)` stays playing until `stop()`. Listeners hear the changes through `Display.callSerially`. |
+| `FullCanvas` | 960 | A `Canvas` in full-screen mode. `addCommand` and `setCommandListener` are ignored; Nokia's throw. The `KEY_*` constants are Nokia's codes. |
+| `Sound`, `SoundListener` | 790 | Data that is an SMF plays through the DSP's synth, whatever the type ([java.md](java.md), "Sound"): PLAYING, then STOPPED at its end; `play(0)` loops for ever. Tones play through audiod's tone, 4095 ms at most. Other data is silent: `play(n)` with n > 0 reports PLAYING, then STOPPED at once; `play(0)` stays playing until `stop()`. Listeners hear the changes through `Display.callSerially`. |
 | `DeviceControl` | 518 | `setLights` and `flashLights` light the backlight through powerd. `startVibra` uses the vibrator request. |
-| `DirectUtils` | 421 | `getDirectGraphics(Graphics)`. `createImage(w, h, argb)` is a mutable image filled with the colour, transparency included. `createImage(byte[], …)` is MIDP's. |
+| `DirectUtils` | 421 | `getDirectGraphics(Graphics)`. `createImage(w, h, argb)` is a mutable image filled with the colour, transparency included. `createImage(byte[], …)` gives a mutable copy; bad data is an `IllegalArgumentException`. |
 | `DirectGraphics` | 409 | `fw89.midp.NokiaGraphics`, below. |
 
 **DirectGraphics** draws through the MIDP `Graphics` it wraps:

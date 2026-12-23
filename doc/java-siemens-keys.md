@@ -2,7 +2,7 @@
 
 What the stock firmware gives a MIDlet: key codes, canvas sizes and system properties. FW89's
 Siemens key set (`fw89.midp.Keys`, [java-vendor-api.md](java-vendor-api.md#key-codes),
-[D73](decisions.md)) and its canvases ([D74](decisions.md)) follow it.
+[D73](decisions.md)) follows it; its canvas sizes don't ("Canvas size").
 
 **Source.** The stock firmwares S75v40 and EL71v45, booted in the emulator (pmb887x), ran a key-echo
 MIDlet written for the purpose, installed into a copy of each fullflash's FFS under
@@ -44,8 +44,10 @@ small integers.
   has no camera.)
 
 **FW89** gives a suite of the Siemens set the same codes, game actions and names for the keys its UI
-passes on: the soft keys, the joystick, the digits, `*`, `#`, Send and the volume keys. The End key
-leaves the MIDlet. The camera and side keys aren't passed on.
+passes on: the soft keys, the joystick, the digits, `*`, `#` and Send. The volume keys set the
+phone's volume and don't reach the MIDlet, though the set has their codes. The End key minimizes the
+MIDlet, which goes on running and isn't told ([java.md](java.md#minimized)). The camera and side
+keys aren't passed on.
 
 ## A GameCanvas that suppresses key events (S68 v31)
 
@@ -68,6 +70,9 @@ game keys only, never the soft keys (`GameCanvas.keyEvent`).
 | EL71 (240x320) | 240x264: below the 24-pixel status bar, above a 32-pixel soft key bar | 240x320 |
 
 Each switch calls `sizeChanged`. A canvas without commands is the normal size too.
+
+**FW89** gives a canvas the whole screen, or the suite's own size ([java.md](java.md#screen-size)),
+in both modes; the switch only calls `sizeChanged`.
 
 ## System properties
 

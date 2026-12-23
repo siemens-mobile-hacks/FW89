@@ -55,7 +55,7 @@ or SDK: no class, no table, no picture.
 | `.media` | the pre-MMAPI copy: `Manager`, `Player`, `PlayerListener`, `Control`, `Controllable`, `TimeBase`, `MediaException`, `NativePlayer`, `control.ToneControl`, `control.VolumeControl` | as `javax.microedition.media`. A player's volume and tone controls are MMAPI's `VolumeControl` and `ToneControl` too: Wappo 2 casts them |
 | `.pim` | `PIM`, `PIMList`, `PIMItem`, `Contact`, `ContactList`, `PIMException` (JSR-75's shape) | no lists: `listPIMLists` is empty and `openPIMList` throws `PIMException`, as JSR-75 does for a list the phone lacks. Import and export report `FEATURE_NOT_SUPPORTED` |
 | `.m55` | `Ledcontrol` | no LEDs on the EL71 and S75: nothing lights |
-| `.effect` | `EffectManager`, `EffectPlayer` | each effect lights the screen when started and ends at once (the effect numbers aren't documented) |
+| `.effect` | `EffectManager`, `EffectPlayer` | each effect lights the screen when started and ends after about a second; `setMaxPlayTime` changes nothing (the effect numbers aren't documented) |
 | `.misc`, `.wireless.messaging` | | [java-vendor-api.md](java-vendor-api.md#midp-20-and-siemens-members-that-games-name) |
 | `javax.microedition.io.file` (JSR-75 1.0) | `FileConnection`, `FileSystemRegistry`, `FileSystemListener`, `IllegalModeException`, `ConnectionClosedException` | complete on FW89's files (below); listeners are never called (no card events reach Java); hidden and read-only attributes aren't kept |
 | `javax.microedition.media` (JSR-135) | `Manager`, `Player`, `PlayerListener`, the controls, `protocol.*` | [java.md](java.md), "Sound". Players have volume, tone and `StopTimeControl`; a MIDI player also `MetaDataControl` (the sequence name and copyright from the first track's zero-time events, 1024 bytes each). The pitch, rate, tempo, frame, MIDI, GUI, video and recording controls exist as types and `getControl` gives null for them, as the specification allows |
@@ -68,7 +68,7 @@ or SDK: no class, no table, no picture.
 - `Font.SIZE_MEDIUM` is 0 and `SIZE_LARGE` 16: javac copies the values into every jar.
 - `GameCanvas.paint` draws the off-screen buffer; Download Assistant calls `super.paint`.
 - A suite whose manifest has no `Siemens-Storage-Path` gets its jar's folder in the stock phones'
-  form (`0:\java\`), under which Download Assistant keeps its files.
+  form (`0:\Java\<Name>\`, `4:\…` on the card), under which Download Assistant keeps its files.
 - `Graphics.copyArea` copies overlapping regions within a mutable image without a temporary one. The
   Siemens `Canvas` version keeps its relative offsets.
 - `List` and `ChoiceGroup` keep fonts per item across insertion and deletion.
