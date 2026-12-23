@@ -6189,16 +6189,24 @@ or on disconnect if the host did not eject it.
 - A PC cannot mount sieffs directly. Build a sparse FAT16 view, reading
   unchanged sectors from the phone's files. Skip and log dangling entries
   and names FAT cannot represent. Leave them on the phone. Cache changes in
-  RAM and spill large transfers to a temporary file on the same volume. On
+  RAM and spill large transfers to the same volume. On
   synchronize, eject or disconnect, check cluster chains, stage changed
   files and apply renames and deletions. The host never gets raw internal flash access.
+- Spill each run of sectors to its own temporary file (`.fw89-N.t`), what RAM holds of the run
+  first. A new file that fills one is trimmed and renamed, not copied: a volume needs no room for it
+  twice, and eject doesn't write it again. Move the rest out of a shared one from its end. A
+  temporary file a power cut left is deleted at the next connection.
+- A write the volume refuses costs the files it belongs to, not the session: they stay as they were,
+  the others are saved, and synchronize or eject reports an error. Nothing is saved if such a file has
+  data of one the host renamed or deleted. What the host deletes makes room on the volume only when it
+  synchronizes or ejects.
 - Build the views after the host configures the device, in a thread below the UI and only once
   the phone has started. Answer the host meanwhile: these disks report "becoming ready". Make each
   view larger than its volume, since clusters round up thousands of small files, and mark the
   surplus clusters bad so the host sees the volume's own free space. Write its folders directly:
   FatFs searches a folder again for every new file. Every file gets a long name and a counted
   short name (`~000001A`).
-  Free space is approximate. Staging needs extra room and replacing several
+  Free space is approximate and 128 KiB less than the volume's. Replacing several
   files is not atomic. Eject before unplugging so the PC flushes its own
   writes and can report errors. Reformatting these virtual disks is unsupported.
 

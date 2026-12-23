@@ -9,7 +9,11 @@ listed every file before answering, /data didn't fit its FAT view, and saving a 
 (27 s for /data in the log of `0690e914`), three times the emulator's. Writing the FAT folders
 directly instead of through FatFs cuts the emulator's from 10-12 s to 4 s; not yet timed on the
 phone. What was left was a `stat()` per file, each a search of its folder: with 8,000 files in one
-folder 21 of 22 s. `usb_volume_entry()` takes the size from the directory read: 1.3 s. The rest of
+folder 21 of 22 s. `usb_volume_entry()` takes the size from the directory read: 1.3 s.
+Saving copied everything the PC wrote a second time. Now large files are renamed into place: after
+4.8 MB the eject takes 74 s instead of 212 s in the emulator, whose flash takes about 25 KB/s. What
+is left is mostly the last 2 MB, still in RAM. A PC gives a command 30 to 60 s, so a slow eject can
+end in an error there while the phone goes on saving. None of this is timed on the phone. The rest of
 this report predates that.
 
 **Before the update.** The owner still sees no USB device on Linux.

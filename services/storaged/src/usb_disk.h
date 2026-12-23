@@ -9,6 +9,7 @@ struct usb_disk {
 	uint32_t sectors;
 	bool writable;
 	void *ctx;
+	/* A write without data: the host sent these sectors, but they were not taken. */
 	bool (*transfer)(void *ctx, bool write, uint32_t lba, unsigned count, void *data);
 	bool (*sync)(void *ctx);
 	void (*release)(void *ctx);

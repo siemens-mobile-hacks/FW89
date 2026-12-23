@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /* A sparse FAT16 disk per mounted sieffs volume. Unchanged data comes
- * straight from the original files. Large writes spill to the same volume.
+ * straight from the original files. Large writes spill to the same volume, a temporary file for
+ * each run of sectors, so that a new file's data can become the file without a copy.
  * One worker switches the FatFs drive between LUNs at mount boundaries. */
 #include <dirent.h>
 #include <errno.h>
@@ -26,13 +27,31 @@
 #define PATH_SIZE   512
 #define MAX_DEPTH   32
 #define PAGE        128
+#ifndef RAM_SECTORS /* tests set their own */
 #define RAM_SECTORS 4096
+#endif
+#define MAX_RUNS    64
+#define CUT_SECTORS 128
+#define LONG_RUN    256
+#define RESERVE     (128 * 1024) /* of the volume's free space, for names and moves */
 #define ARRAY_SIZE(a) (sizeof(a) / sizeof((a)[0]))
-#define TREE_BYTES  (RAM_SECTORS * SECTOR)
+#define TREE_BYTES  (2 * 1024 * 1024)
+
+/* A temporary file. Its sectors follow each other on the disk from FIRST, except in a mixed one. */
+struct segment {
+	struct segment *next;
+	uint32_t id, first, count, live, last;
+	bool mixed;
+	bool trimmed; /* to a file's size: takes no more sectors */
+	bool gone;    /* renamed to its final name */
+	bool padded;  /* ends in zeros, as a file's last sector */
+};
 
 struct block {
 	uint8_t *bytes;
-	uint32_t slot; /* 1-based sector in the temporary file, zero if absent */
+	struct segment *segment; /* &lost: a write to the sector failed */
+	uint32_t slot;
+	bool original; /* a copy of what the volume's file holds */
 };
 
 struct extent {
@@ -44,7 +63,8 @@ struct entry {
 	struct entry *next, *chain;
 	struct extent *runs;
 	uint32_t size, hash;
-	bool directory, staged;
+	struct segment *segment; /* the new contents, complete */
+	bool directory, changed, kept;
 	char path[];
 };
 
@@ -65,16 +85,21 @@ struct volume {
 	struct location *locations; /* the files' runs by sector */
 	unsigned location_count;
 	struct block **pages;
-	uint32_t sectors, first_data, slots, spilled;
+	uint32_t sectors, first_data;
 	size_t tree_left;
-	int fd;
-	char scratch[40];
+	struct segment *segments, *mixed, *writing;
+	struct segment *draining; /* takes over a run that is in RAM */
+	unsigned segment_count, cluster;
+	int fd; /* of the segment being written */
 	bool claimed, dirty, failed;
 	uint8_t boot[SECTOR];
 };
 
 static struct volume *active;
+static struct segment lost;
 static unsigned resident;
+static int reader = -1;
+static char reader_path[PATH_SIZE];
 static FATFS fs;
 static FIL file;
 static FILINFO info;
@@ -115,54 +140,271 @@ static struct block *cached(uint32_t sector) {
 	if (!page)
 		return NULL;
 	struct block *b = &page[sector % PAGE];
-	return b->bytes || b->slot ? b : NULL;
+	return b->bytes || b->segment ? b : NULL;
 }
 
-static void drop(struct volume *v, struct block *b) {
+static void temporary(char out[40], const struct segment *s, char suffix) {
+	snprintf(out, 40, "%s/.fw89-%lx.%c", active->root, (unsigned long)s->id, suffix);
+}
+
+static void close_reader(void) {
+	if (reader >= 0)
+		close(reader);
+	reader = -1;
+}
+
+/* Opening a file searches its folder: keep the last one open. */
+static bool read_file(const char *name, uint32_t offset, uint8_t *data, int n) {
+	if (reader < 0 || strcmp(reader_path, name)) {
+		close_reader();
+		reader = open(name, O_RDONLY);
+		if (reader < 0)
+			return false;
+		strcpy(reader_path, name);
+	}
+	bool ok = lseek(reader, offset, SEEK_SET) == (off_t)offset && read(reader, data, n) == n;
+	if (!ok || !active->claimed)
+		close_reader();
+	return ok;
+}
+
+/* A refused write can take back the ones before it that were still in the file system's buffer,
+ * at most 4 KiB. */
+static void lose(struct segment *s, uint32_t slot) {
+	struct stat st;
+	if (fstat(active->fd, &st) < 0) {
+		active->failed = true;
+		return;
+	}
+	for (unsigned i = 0; i < (active->sectors + PAGE - 1) / PAGE; i++) {
+		for (unsigned j = 0; active->pages[i] && j < PAGE; j++) {
+			struct block *b = &active->pages[i][j];
+			if (b->segment == s && (b->slot / 8 == slot / 8 || b->slot / 8 == s->last / 8 ||
+			        b->slot >= ((uint32_t)st.st_size + SECTOR - 1) / SECTOR)) {
+				b->segment = &lost;
+				s->live--;
+			}
+		}
+	}
+}
+
+static bool stop_writing(void) {
+	struct segment *s = active->writing;
+	if (!s)
+		return true;
+	bool ok = fsync(active->fd) == 0;
+	if (!ok)
+		lose(s, s->last);
+	close(active->fd);
+	active->writing = NULL;
+	return ok;
+}
+
+static bool write_to(struct segment *s) {
+	if (active->writing == s)
+		return true;
+	char name[40];
+	temporary(name, s, 't');
+	if (!stop_writing())
+		return false;
+	close_reader();
+	active->fd = open(name, O_RDWR);
+	if (active->fd < 0)
+		return false;
+	active->writing = s;
+	return true;
+}
+
+static void remove_segment(struct segment *s) {
+	struct segment **p = &active->segments;
+	while (*p != s)
+		p = &(*p)->next;
+	*p = s->next;
+	active->segment_count--;
+	if (active->mixed == s)
+		active->mixed = NULL;
+	if (active->draining == s)
+		active->draining = NULL;
+	if (active->writing == s) {
+		close(active->fd);
+		active->writing = NULL;
+	}
+	if (!s->gone) {
+		char name[40];
+		temporary(name, s, 't');
+		close_reader();
+		unlink(name);
+	}
+	free(s);
+}
+
+static void drop(struct block *b) {
+	struct segment *s = b->segment;
 	if (b->bytes) {
 		free(b->bytes);
 		resident--;
-	} else if (b->slot)
-		v->spilled--;
+	}
 	*b = (struct block){0};
+	if (s && s != &lost && !--s->live)
+		remove_segment(s);
 }
 
-static void discard_scratch(struct volume *v) {
-	if (v->fd >= 0) {
-		close(v->fd);
-		unlink(v->scratch);
-		v->fd = -1;
-		v->slots = 0;
+static struct segment *new_segment(uint32_t first, bool mixed) {
+	static uint32_t id;
+	if (!stop_writing())
+		return NULL;
+	struct segment *s = calloc(1, sizeof(*s));
+	if (!s)
+		return NULL;
+	*s = (struct segment){.first = first, .mixed = mixed};
+	do {
+		char name[40];
+		s->id = ++id;
+		temporary(name, s, 't');
+		active->fd = open(name, O_RDWR | O_CREAT | O_EXCL, 0666);
+	} while (active->fd < 0 && errno == EEXIST);
+	if (active->fd < 0) {
+		free(s);
+		return NULL;
 	}
+	active->writing = s;
+	s->next = active->segments;
+	active->segments = s;
+	active->segment_count++;
+	return s;
+}
+
+/* What is in RAM needs room on the volume too, in the end. */
+static bool room(uint32_t sectors) {
+	struct statfs st;
+	return statfs(active->root, &st) == 0 &&
+	       (uint64_t)st.f_bfree * st.f_bsize >= (uint64_t)(resident + sectors) * SECTOR + RESERVE;
+}
+
+static bool put(struct segment *s, uint32_t slot, const uint8_t *src) {
+	off_t pos = (off_t)slot * SECTOR;
+	if (!write_to(s))
+		return false;
+	if (lseek(active->fd, pos, SEEK_SET) != pos || write(active->fd, src, SECTOR) != SECTOR) {
+		lose(s, slot);
+		return false;
+	}
+	s->last = slot;
+	return true;
+}
+
+/* SRC can be the block's own bytes. */
+static bool append_sector(struct segment *s, struct block *b, const uint8_t *src, bool original) {
+	if ((s->count % 64 == 0 && !room(64)) || !put(s, s->count, src))
+		return false;
+	s->padded = !memcmp(src + SECTOR - 4, "\0\0\0\0", 4);
+	drop(b);
+	*b = (struct block){.segment = s, .slot = s->count++, .original = original};
+	s->live++;
+	return true;
+}
+
+static struct block *block_at(uint32_t sector) {
+	struct block **page = &active->pages[sector / PAGE];
+	if (!*page && !(*page = calloc(PAGE, sizeof(struct block)))) {
+		active->failed = true;
+		return NULL;
+	}
+	return &(*page)[sector % PAGE];
+}
+
+/* The next sector of a run. Where a file seems to end and another to start, that one gets its own
+ * segment: moving it out later takes long. A wrong guess costs a copy when the file is saved. */
+static struct segment *extend(struct segment *s, struct block *b, const uint8_t *src, uint32_t sector) {
+	if (s->padded && s->count >= LONG_RUN && active->segment_count < MAX_RUNS &&
+	        (sector - active->first_data) % active->cluster == 0 && memcmp(src, "\0\0\0\0", 4))
+		s = new_segment(sector, false);
+	if (!s || append_sector(s, b, src, false))
+		return s;
+	if (!s->live)
+		remove_segment(s);
+	return NULL;
+}
+
+/* Up to N sectors of a run from RAM, a few at a time: a host waits 30 s for a command. */
+static bool drain(uint32_t n) {
+	while (active->draining && n--) {
+		uint32_t sector = active->draining->first + active->draining->count;
+		struct block *b = sector < active->sectors ? cached(sector) : NULL;
+		if (!b || !b->bytes) {
+			active->draining = NULL;
+			break;
+		}
+		struct segment *s = extend(active->draining, b, b->bytes, sector);
+		if (!s)
+			return false;
+		active->draining = s;
+	}
+	return true;
+}
+
+/* False with the block still empty if it can stay in RAM. */
+static bool spill(struct block *b, const uint8_t *src, uint32_t sector) {
+	if (!active->draining && resident >= RAM_SECTORS) {
+		uint32_t first = sector;
+		struct block *before;
+		while (first > active->first_data && (before = cached(first - 1)) && before->bytes)
+			first--;
+		if (first < sector)
+			active->draining = new_segment(first, false);
+	}
+	bool ok = drain(2);
+	struct segment *s = active->segments;
+	while (s && (s->mixed || s->trimmed || s->first + s->count != sector))
+		s = s->next;
+	if (ok && !s && resident < RAM_SECTORS)
+		return false;
+	if (ok && s)
+		s = extend(s, b, src, sector);
+	else if (ok) {
+		if (active->segment_count < MAX_RUNS)
+			s = new_segment(sector, false);
+		else if (!(s = active->mixed))
+			s = active->mixed = new_segment(0, true);
+		if (s && !append_sector(s, b, src, false)) {
+			if (!s->live)
+				remove_segment(s);
+			s = NULL;
+		}
+	}
+	if (ok && s)
+		return true;
+	b->segment = &lost;
+	return false;
 }
 
 static bool store(struct block *b, const uint8_t *src, uint32_t sector) {
-	/* Keep the boot record, FATs and root directly addressable during import. */
-	if (!b->bytes && !b->slot && (sector < active->first_data || resident < RAM_SECTORS)) {
-		b->bytes = malloc(SECTOR);
-		if (!b->bytes)
+	b->original = false;
+	if (b->segment == &lost)
+		b->segment = NULL;
+	if (b->segment) {
+		if (put(b->segment, b->slot, src))
+			return true;
+		if (b->segment != &lost)
+			b->segment->live--;
+		b->segment = &lost;
+		return false;
+	}
+	if (!b->bytes) {
+		/* Keep the boot record, FATs and root directly addressable during import. */
+		bool data = sector >= active->first_data;
+		if (data && active->claimed && spill(b, src, sector))
+			return true;
+		if (!b->segment && (!data || resident < RAM_SECTORS))
+			b->bytes = malloc(SECTOR);
+		if (!b->bytes) {
+			b->segment = &lost;
 			return false;
+		}
 		resident++;
 	}
-	if (b->bytes) {
-		memcpy(b->bytes, src, SECTOR);
-		return true;
-	}
-	if (active->fd < 0) {
-		if (!active->claimed)
-			return false;
-		snprintf(active->scratch, sizeof(active->scratch), "%s/.fw89-%lx.usb", active->root,
-		        (unsigned long)active);
-		active->fd = open(active->scratch, O_RDWR | O_CREAT | O_EXCL, 0600);
-		if (active->fd < 0)
-			return false;
-	}
-	if (!b->slot) {
-		b->slot = ++active->slots;
-		active->spilled++;
-	}
-	off_t pos = (b->slot - 1) * SECTOR;
-	return lseek(active->fd, pos, SEEK_SET) == pos && write(active->fd, src, SECTOR) == SECTOR;
+	memcpy(b->bytes, src, SECTOR);
+	return true;
 }
 
 static int by_sector(const void *a, const void *b) {
@@ -196,10 +438,25 @@ static bool locate(const struct tree *tree, struct location **locations, unsigne
 static bool read_sector(uint32_t sector, uint8_t *data) {
 	struct block *block = cached(sector);
 	if (block) {
-		if (block->slot) {
-			off_t pos = (block->slot - 1) * SECTOR;
-			return lseek(active->fd, pos, SEEK_SET) == pos &&
-			       read(active->fd, data, SECTOR) == SECTOR;
+		struct segment *s = block->segment;
+		if (s == &lost)
+			return false;
+		if (s) {
+			uint32_t pos = block->slot * SECTOR;
+			if (active->writing == s && !s->trimmed)
+				return lseek(active->fd, pos, SEEK_SET) == (off_t)pos &&
+				       read(active->fd, data, SECTOR) == SECTOR;
+			char name[40];
+			temporary(name, s, 't');
+			int n = SECTOR;
+			if (s->trimmed) {
+				struct stat st;
+				if ((active->writing == s && !stop_writing()) || stat(name, &st) < 0)
+					return false;
+				memset(data, 0, SECTOR);
+				n = MIN(st.st_size - (off_t)pos, SECTOR);
+			}
+			return read_file(name, pos, data, n);
 		}
 		memcpy(data, block->bytes, SECTOR);
 		return true;
@@ -213,13 +470,7 @@ static bool read_sector(uint32_t sector, uint8_t *data) {
 	uint32_t offset = (sector - found->run->first + found->run->offset) * SECTOR;
 	if (offset >= e->size)
 		return true;
-	int fd = open(e->path, O_RDONLY);
-	if (fd < 0)
-		return false;
-	int n = e->size - offset < SECTOR ? e->size - offset : SECTOR;
-	bool ok = lseek(fd, offset, SEEK_SET) == (off_t)offset && read(fd, data, n) == n;
-	close(fd);
-	return ok;
+	return read_file(e->path, offset, data, MIN(e->size - offset, SECTOR));
 }
 
 DRESULT disk_read(BYTE drive, BYTE *dst, LBA_t sector, UINT count) {
@@ -233,15 +484,26 @@ DRESULT disk_read(BYTE drive, BYTE *dst, LBA_t sector, UINT count) {
 	return RES_OK;
 }
 
+/* A file with a sector that was not taken is not saved. */
+static void refuse(uint32_t sector, unsigned count) {
+	for (; count && sector < active->sectors; sector++, count--) {
+		struct block *b = block_at(sector);
+		if (b) {
+			drop(b);
+			b->segment = &lost;
+		}
+	}
+}
+
 DRESULT disk_write(BYTE drive, const BYTE *src, LBA_t sector, UINT count) {
 	if (disk_status(drive) || sector >= active->sectors || count > active->sectors - sector)
 		return RES_PARERR;
-	while (count--) {
-		struct block **page = &active->pages[sector / PAGE];
-		if (!*page && !(*page = calloc(PAGE, sizeof(struct block))))
+	for (; count; count--) {
+		struct block *b = block_at(sector);
+		if (!b || !store(b, src, sector)) {
+			refuse(sector, count);
 			return RES_ERROR;
-		if (!store(&(*page)[sector % PAGE], src, sector))
-			return RES_ERROR;
+		}
 		src += SECTOR;
 		sector++;
 	}
@@ -255,8 +517,10 @@ static bool transfer(void *ctx, bool write, uint32_t lba, unsigned count, void *
 	if (!active->claimed || active->failed)
 		return false;
 	active->dirty = true;
-	active->failed = disk_write(0, data, lba, count) != RES_OK;
-	return !active->failed;
+	if (data)
+		return disk_write(0, data, lba, count) == RES_OK;
+	refuse(lba, count);
+	return false;
 }
 
 static void free_entries(struct tree *tree) {
@@ -653,7 +917,8 @@ static bool unchanged(struct entry *e, struct entry *old) {
 	for (struct extent *r = e->runs; r; r = r->next) {
 		for (unsigned i = 0; i < r->count; ++i) {
 			uint32_t sector = r->first + i;
-			if (cached(sector))
+			struct block *b = cached(sector);
+			if (b && !b->original)
 				return false;
 			struct extent *p = old->runs;
 			while (p && sector - p->first >= p->count)
@@ -665,35 +930,159 @@ static bool unchanged(struct entry *e, struct entry *old) {
 	return true;
 }
 
-static void temporary(char *out, struct entry *e, char suffix) {
-	snprintf(out, 40, "%s/.fw89-%lx.%c", active->root, (unsigned long)e, suffix);
+/* Move the sectors of a segment from slot AT to other ones, so that what is before them can become a
+ * file. From the end and in small pieces when the volume has no room for all of them. */
+static bool cut(struct segment *s, uint32_t at) {
+	bool ok = true;
+	s->live++;
+	while (ok && s->count > at) {
+		uint32_t from = room(s->count - at) ? at : MAX(at, s->count - MIN(s->count, CUT_SECTORS)), slot = from;
+		struct segment *tail = NULL;
+		for (; ok && slot < s->count; slot++) {
+			struct block *b = cached(s->first + slot);
+			if (!b || b->segment != s) {
+				tail = NULL;
+				continue;
+			}
+			if (!tail)
+				tail = new_segment(s->first + slot, false);
+			ok = tail && read_sector(s->first + slot, work) && append_sector(tail, b, work, b->original);
+			if (tail && !tail->live)
+				remove_segment(tail);
+		}
+		if (ok)
+			ok = write_to(s) && ftruncate(active->fd, (off_t)from * SECTOR) == 0;
+		if (ok)
+			s->count = from;
+	}
+	if (!--s->live)
+		remove_segment(s);
+	return ok;
 }
 
-/* Stage all changed data before touching an original: a rename or moved
- * chain can still be reading the old file through read_sector(). */
-static bool stage(struct entry *e) {
-	char temp[40];
-	temporary(temp, e, 't');
-	int fd = open(temp, O_CREAT | O_EXCL | O_WRONLY, 0666);
-	if (fd < 0)
-		return false;
-	e->staged = true;
-	bool ok = f_open(&file, relative(e->path), FA_READ) == FR_OK;
-	if (ok) {
-		for (uint32_t left = e->size; left;) {
-			unsigned n = left < sizeof(work) ? left : sizeof(work), got;
-			if (f_read(&file, work, n, &got) != FR_OK || got != n ||
-			        write(fd, work, n) != (ssize_t)n) {
-				ok = false;
-				break;
-			}
-			left -= n;
+static uint32_t sectors_of(const struct entry *e) {
+	return (e->size + SECTOR - 1) / SECTOR;
+}
+
+/* The segment that holds just this file. */
+static struct segment *own_segment(const struct entry *e) {
+	struct extent *r = e->runs;
+	if (!r || r->next)
+		return NULL;
+	struct block *b = cached(r->first);
+	struct segment *s = b ? b->segment : NULL;
+	if (!s || s == &lost || s->mixed || s->first != r->first || s->count != r->count || s->live != r->count)
+		return NULL;
+	return s;
+}
+
+static struct segment *gather(const struct entry *e) {
+	struct segment *s = new_segment(e->runs ? e->runs->first : 0, !e->runs || e->runs->next);
+	bool ok = s != NULL;
+	for (uint32_t done = 0; ok && done < sectors_of(e);) {
+		struct extent *r = e->runs;
+		while (r->offset != done)
+			r = r->next;
+		for (uint32_t i = 0; ok && i < r->count; i++) {
+			struct block *b = block_at(r->first + i);
+			bool original = b && (b->original || (!b->bytes && !b->segment));
+			ok = b && read_sector(r->first + i, work) && append_sector(s, b, work, original);
 		}
-		f_close(&file);
+		done += r->count;
 	}
-	if (ok && fsync(fd) < 0)
-		ok = false;
-	return close(fd) == 0 && ok;
+	if (s && !ok && !s->live)
+		remove_segment(s);
+	return ok ? s : NULL;
+}
+
+/* Complete all changed data before touching an original: a rename or moved chain can still be
+ * reading the old file through read_sector(). The view stays what it is. */
+static bool stage(struct entry *e) {
+	struct segment *s = own_segment(e);
+	if (!s)
+		s = gather(e);
+	if (!s || !write_to(s))
+		return false;
+	s->trimmed = true;
+	if (ftruncate(active->fd, e->size) < 0 || !stop_writing())
+		return false;
+	e->segment = s;
+	return true;
+}
+
+/* Whether some of the file is data of another one, which the host renamed or deleted: left out, that
+ * would be lost. */
+static bool has_others(const struct entry *e, const struct entry *old) {
+	for (const struct extent *r = e->runs; r; r = r->next) {
+		for (uint32_t i = 0; i < r->count; i++) {
+			uint32_t sector = r->first + i;
+			struct block *b = cached(sector);
+			if (b && !b->original)
+				continue;
+			struct location *l = bsearch(&sector, active->locations, active->location_count, sizeof(*l), holds);
+			if (l && l->entry != old)
+				return true;
+		}
+	}
+	return false;
+}
+
+static void forget(struct tree *tree, struct entry *e) {
+	struct entry **p = &tree->first;
+	while (*p != e)
+		p = &(*p)->next;
+	*p = e->next;
+	p = &tree->buckets[e->hash % ARRAY_SIZE(tree->buckets)];
+	while (*p != e)
+		p = &(*p)->chain;
+	*p = e->chain;
+	e->next = NULL;
+	struct tree one = {.first = e};
+	free_entries(&one);
+}
+
+/* Files that can't be completed, for a failed write or no room, are left as they were on the volume. */
+static bool prepare(struct tree *tree, const struct location *locations, unsigned count, bool *whole) {
+	for (struct entry *e = tree->first; e; e = e->next)
+		e->changed = !e->directory && !unchanged(e, lookup(&active->files, e->path));
+	for (struct segment *next, *s = active->segments; s; s = next) {
+		next = s->next;
+		if (!s->mixed && !s->trimmed) {
+			active->draining = s;
+			drain(UINT32_MAX);
+		}
+	}
+	active->draining = NULL;
+	/* From the end of each segment, which leaves the first file in place. */
+	while (count--) {
+		struct extent *r = locations[count].run;
+		struct block *b = cached(r->first);
+		struct segment *s = b ? b->segment : NULL;
+		if (!locations[count].entry->changed || !s || s == &lost || s->mixed || s->trimmed || r->offset ||
+		        locations[count].entry->runs->next)
+			continue;
+		uint32_t at = b->slot;
+		if (s->count > at + r->count)
+			cut(s, at + r->count);
+		if (at)
+			cut(s, at);
+	}
+	for (struct entry *next, *e = tree->first; e; e = next) {
+		next = e->next;
+		if (!e->changed || stage(e))
+			continue;
+		struct entry *old = lookup(&active->files, e->path);
+		printf("usb: cannot save %s\n", e->path);
+		*whole = false;
+		if (active->failed || has_others(e, old))
+			return false;
+		if (old) {
+			e->size = old->size;
+			e->kept = true;
+		} else
+			forget(tree, e);
+	}
+	return true;
 }
 
 /* A name of which only the case changed: renamed where it is. Children precede parents in the list,
@@ -715,12 +1104,8 @@ static bool rename_cases(struct tree *tree) {
 	return true;
 }
 
-static bool install(struct tree *tree) {
-	for (struct entry *e = tree->first; e; e = e->next) {
-		struct entry *old = lookup(&active->files, e->path);
-		if (!e->directory && !unchanged(e, old) && !stage(e))
-			return false;
-	}
+static bool install(struct tree *tree, bool *whole) {
+	close_reader();
 	if (!rename_cases(tree))
 		return false;
 	/* Children precede parents in the list. Make the full path for each. */
@@ -741,11 +1126,11 @@ static bool install(struct tree *tree) {
 		}
 	}
 	for (struct entry *e = tree->first; e; e = e->next) {
-		if (!e->staged)
+		if (!e->segment)
 			continue;
 		char temp[40], backup[40];
-		temporary(temp, e, 't');
-		temporary(backup, e, 'b');
+		temporary(temp, e->segment, 't');
+		temporary(backup, e->segment, 'b');
 		bool replace = lookup(&active->files, e->path) != NULL;
 		if (replace && rename(e->path, backup) < 0)
 			return false;
@@ -754,82 +1139,91 @@ static bool install(struct tree *tree) {
 				rename(backup, e->path);
 			return false;
 		}
-		e->staged = false;
+		e->segment->gone = true;
 		if (replace && unlink(backup) < 0)
 			return false;
 	}
+	/* A folder can still hold what the disk couldn't show. */
 	for (struct entry *e = active->files.first; e; e = e->next) {
-		if (!lookup(tree, e->path) && (e->directory ? rmdir(e->path) : unlink(e->path)) < 0)
-			return false;
+		if (!lookup(tree, e->path) && (e->directory ? rmdir(e->path) : unlink(e->path)) < 0 && errno != ENOENT) {
+			printf("usb: cannot delete %s: %d\n", e->path, errno);
+			*whole = false;
+		}
 	}
+	return true;
+}
+
+static bool import(void) {
+	uint8_t *boot = cached(0)->bytes;
+	if (active->failed || memcmp(boot, active->boot, 36) || boot[510] != 0x55 || boot[511] != 0xaa)
+		return false;
+	strcpy(path, active->root);
+	bool ok = f_mount(&fs, "", 1) == FR_OK && fs.fs_type == FS_FAT16, whole = true;
+	uint8_t *used = ok ? calloc(fs.n_fatent, 1) : NULL;
+	struct location *locations = NULL;
+	unsigned count = 0;
+	active->tree_left = TREE_BYTES;
+	ok = used && scan(&incoming, used, 0) && locate(&incoming, &locations, &count) &&
+	     prepare(&incoming, locations, count, &whole);
+	free(used);
+	f_mount(NULL, "", 0);
+	free(locations);
+	locations = NULL;
+	ok = ok && locate(&incoming, &locations, &count);
+	if (ok && !install(&incoming, &whole))
+		ok = !(active->failed = true);
+	for (struct entry *e = incoming.first; e; e = e->next) {
+		if (ok && !e->kept)
+			for (struct extent *r = e->runs; r; r = r->next)
+				for (unsigned i = 0; i < r->count; ++i)
+					if (cached(r->first + i))
+						drop(cached(r->first + i));
+		if (e->segment && !e->size)
+			remove_segment(e->segment);
+		e->segment = NULL;
+		e->kept = false;
+	}
+	if (!ok) {
+		free(locations);
+		free_entries(&incoming);
+		return false;
+	}
+	free_entries(&active->files);
+	active->files = incoming;
+	incoming = (struct tree){0};
+	free(active->locations);
+	active->locations = locations;
+	active->location_count = count;
+	active->dirty = !whole;
 	return true;
 }
 
 static bool sync_volume(void *ctx) {
 	active = ctx;
-	if (!active->dirty)
-		return true;
-	uint8_t *boot = cached(0)->bytes;
-	if (active->failed || memcmp(boot, active->boot, 36) || boot[510] != 0x55 || boot[511] != 0xaa)
-		return false;
-	strcpy(path, active->root);
-	bool ok = f_mount(&fs, "", 1) == FR_OK && fs.fs_type == FS_FAT16;
-	uint8_t *used = ok ? calloc(fs.n_fatent, 1) : NULL;
-	struct location *locations = NULL;
-	unsigned count = 0;
-	active->tree_left = TREE_BYTES;
-	ok = used && scan(&incoming, used, 0) &&
-	     locate(&incoming, &locations, &count) && install(&incoming);
-	free(used);
-	f_mount(NULL, "", 0);
-	for (struct entry *e = incoming.first; e; e = e->next) {
-		if (e->staged) {
-			char tmp[40];
-			temporary(tmp, e, 't');
-			unlink(tmp);
-		}
-		if (ok) {
-			for (struct extent *r = e->runs; r; r = r->next) {
-				for (unsigned i = 0; i < r->count; ++i) {
-					unsigned s = r->first + i;
-					if (cached(s))
-						drop(active, cached(s));
-				}
-			}
-		}
-	}
-	if (ok) {
-		if (!active->spilled)
-			discard_scratch(active);
-		free_entries(&active->files);
-		active->files = incoming;
-		incoming = (struct tree){0};
-		free(active->locations);
-		active->locations = locations;
-		active->location_count = count;
-		active->dirty = false;
-	} else {
-		free(locations);
-		free_entries(&incoming);
-	}
-	return ok;
+	/* The first import can make room for the files it had to leave out. */
+	for (unsigned i = 0; i < 2 && active->dirty; i++)
+		if (!import())
+			return false;
+	return !active->dirty;
 }
 
 static void release(void *ctx) {
-	struct volume *v = ctx;
-	discard_scratch(v);
-	if (v->claimed)
-		usb_volume_claim(v->root, false);
+	struct volume *v = active = ctx;
+	close_reader();
 	free_entries(&v->files);
 	free(v->locations);
 	for (unsigned i = 0; v->pages && i < (v->sectors + PAGE - 1) / PAGE; i++) {
 		if (v->pages[i]) {
 			for (unsigned j = 0; j < PAGE; j++)
-				drop(v, &v->pages[i][j]);
+				drop(&v->pages[i][j]);
 			free(v->pages[i]);
 		}
 	}
 	free(v->pages);
+	while (v->segments)
+		remove_segment(v->segments);
+	if (v->claimed)
+		usb_volume_claim(v->root, false);
 	free(v);
 	active = NULL;
 }
@@ -850,6 +1244,29 @@ static bool finish_fat(uint32_t bytes) {
 	return true;
 }
 
+/* Temporary files of a session that lost power. One with a .b beside it is a file being replaced,
+ * whose name is lost: the user gets both. */
+static void clean(void) {
+	char name[40], backup[40];
+	do {
+		DIR *dir = opendir(active->root);
+		struct dirent *de;
+		*name = 0;
+		while (dir && !*name && (de = readdir(dir))) {
+			char *end = strrchr(de->d_name, '.');
+			if (strncmp(de->d_name, ".fw89-", 6) || strlen(de->d_name) > 24 ||
+			        (strcmp(end, ".t") && strcmp(end, ".usb")))
+				continue;
+			snprintf(name, sizeof(name), "%s/%.24s", active->root, de->d_name);
+			snprintf(backup, sizeof(backup), "%s/%.*s.b", active->root, (int)(end - de->d_name), de->d_name);
+			if (access(backup, F_OK) == 0)
+				*name = 0;
+		}
+		if (dir)
+			closedir(dir);
+	} while (*name && unlink(name) == 0);
+}
+
 void usb_files_open(struct usb_disk *disk, const char *root, bool (*poll)(void *), void *arg) {
 	struct statfs st;
 	if (statfs(root, &st) < 0)
@@ -862,7 +1279,6 @@ void usb_files_open(struct usb_disk *disk, const char *root, bool (*poll)(void *
 		return;
 	active->root = root;
 	active->tree_left = TREE_BYTES;
-	active->fd = -1;
 	/* A log append or an index update can still be closing at plug-in. */
 	int ret;
 	for (unsigned attempt = 0;; attempt++) {
@@ -872,8 +1288,11 @@ void usb_files_open(struct usb_disk *disk, const char *root, bool (*poll)(void *
 		nanosleep(&(struct timespec){.tv_nsec = 25000000}, NULL);
 	}
 	active->claimed = ret == 0;
-	if (ret)
+	if (active->claimed)
+		clean();
+	else
 		printf("usb: %s read-only: claim %d\n", root, ret);
+	statfs(root, &st);
 	/* Thousands of small files take up to twice their size in FAT clusters. Clusters of 1 KiB
 	 * reach 128,000 sectors. */
 	uint32_t sectors = st.f_blocks * (st.f_bsize / SECTOR), roomy = MAX(sectors + sectors / 4, 128000);
@@ -890,7 +1309,7 @@ void usb_files_open(struct usb_disk *disk, const char *root, bool (*poll)(void *
 	f_mount(NULL, "", 0);
 	next_cluster = 2;
 	struct folder top = {.entries = 1}; /* the label */
-	ok = ok && export_tree(&top, 0) && finish_fat(st.f_bfree * st.f_bsize) &&
+	ok = ok && export_tree(&top, 0) && finish_fat(st.f_bfree * st.f_bsize > RESERVE ? st.f_bfree * st.f_bsize - RESERVE : 0) &&
 	          locate(&active->files, &active->locations, &active->location_count);
 	if (!ok) {
 		printf("usb: export %s %s at %s\n", root, stopped ? "stopped" : "failed", path);
@@ -898,6 +1317,7 @@ void usb_files_open(struct usb_disk *disk, const char *root, bool (*poll)(void *
 		return;
 	}
 	active->first_data = fs.database;
+	active->cluster = fs.csize;
 	memcpy(active->boot, cached(0)->bytes, SECTOR);
 	disk->ctx = active;
 	disk->sectors = active->sectors;

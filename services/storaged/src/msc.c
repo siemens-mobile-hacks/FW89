@@ -73,8 +73,11 @@ static bool transfer(struct usb_disk *d, bool write) {
 				return false;
 			pending -= bytes;
 		}
-		if (!d->transfer(d->ctx, write, lba, n, buffer))
+		if (!d->transfer(d->ctx, write, lba, n, buffer)) {
+			if (write && d->sync)
+				d->transfer(d->ctx, true, lba, blocks, NULL);
 			return fail(d, write ? WRITE_ERROR : READ_ERROR);
+		}
 		if (!write && !usb_send(buffer, bytes))
 			return false;
 		reply.residue -= bytes;
