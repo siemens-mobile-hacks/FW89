@@ -15,9 +15,11 @@ in [ramboot.md](ramboot.md); a first run on hardware follows the checklist in
 
 ## Read this first
 
-- **BCORE (the bootcore), EELITE and EEFULL (the EEPROM) are never written.** The bootcore is the
-  way back into a phone whose firmware doesn't start, and the EEPROM holds this one phone's
-  calibration and keys. Neither can be recreated without a backup.
+- **An install never writes BCORE (the bootcore), EELITE or EEFULL (the EEPROM).** The bootcore is
+  the way back into a phone whose firmware doesn't start, and the EEPROM holds this one phone's
+  calibration and keys. Neither can be recreated without a backup. Running FW89 writes only two
+  calibration fields of EEFULL, on SGOLD2 phones, as the stock does
+  ([ramboot.md](ramboot.md#what-may-be-written)).
 - **Never write a whole fullflash,** not even the phone's own backup, and never an emulator flash
   (`*-emu.bin`). Write only the ranges an install or its undo names.
 - **One phone's backup never goes onto another phone.** It holds the IMEI's copies, the calibration
@@ -92,7 +94,10 @@ Its length depends on the build and the phone's erase blocks.
 
 <a id="the-apps-area-file-d111"></a>
 
-**The apps area file** is erased flash for installed packages, from the end of the fw region:
+**The apps area file** covers the area for installed packages, from the end of the fw region. It
+holds the image's default packages already installed (Music, Java, Browser and most other apps, and
+FFmpeg; [apps-store.md](apps-store.md#what-the-image-ships-as-packages)); the rest is erased flash.
+**With the core file alone those apps are missing.**
 
 | Phones | Apps area (raw offsets) |
 |---|---|
@@ -103,17 +108,18 @@ On the EL71 and E71 the image may be larger than its 7.5 MiB region (`image_into
 files); the apps area then starts at the erase block after the image's end, and the build says how
 far over it is. The S75 and S68 image must fit. Make the file with
 `python3 tools/fw89.py flash --board el71 --also e71=E71.bin --apps-out 'Apps{n}_From_{from}.bin'`;
-the log names its range.
+the log names its range. `--no-default-packages` leaves the area empty.
 
 `tools/kit.py` ([development.md](development.md#the-hardware-kit)) writes three files per image:
 
 | File | Contents |
 |---|---|
 | `FW89-<rev>_<PHONES>_From_0008.bin` | the core |
-| `FW89-<rev>_<PHONES>_Apps1_From_<addr>.bin` | the apps area |
-| `FW89-<rev>_<PHONES>_Full_From_0008.bin` | both in one: the core, erased bytes up to the apps area, the apps area to its end |
+| `FW89-<rev>_<PHONES>_Apps1_From_<addr>.bin` | the apps area with the default packages |
+| `FW89-<rev>_<PHONES>_Full_From_0008.bin` | both in one: the core, erased bytes up to the apps area, the apps area with the default packages to its end |
 
-Don't use the emulator's full flash or the output of `flash --install-out` on a phone.
+Don't use the emulator's full flash or the output of `flash --install-out` on a phone; the second
+has an empty apps area.
 
 ### Writing
 
@@ -124,7 +130,9 @@ Don't use the emulator's full flash or the output of `flash --install-out` on a 
    always written together.
 4. Read the ranges back and compare them with the files before the first start. A full read must
    equal the backup everywhere outside those ranges.
-5. Start the phone. The first start takes longer. After it, `/data` differs from the backup.
+5. Start the phone. The first start takes longer. After it, the phone differs from the backup in
+   its data region, in EXIT (the crash and turn-off log, which FW89 keeps in the stock's format) and
+   perhaps in the two EEFULL fields above.
 
 The start on the console (115200 baud) is the banner without `ram-boot`, then the lines in
 [debug-console.md](debug-console.md#serial-lines-and-the-boot-test).
@@ -137,9 +145,9 @@ internal file,** and afterwards only the backup's data region brings the stock's
 ## 4. Update
 
 Write the new core and apps files together, or the Full file, the same way. `/data` isn't touched.
-Default packages come back from the image; packages installed by hand are gone with the old apps
-area, so copy them from `/app` first. A phone with an older flash map is updated the same way: FW89
-never reads what an older map left in the apps area and erases it before use.
+The default packages come back with the apps or Full file; packages installed by hand are gone with
+the old apps area, so copy them from `/app` first. A phone with an older flash map is updated the
+same way: FW89 never reads what an older map left in the apps area and erases it before use.
 
 ## 5. When FW89 doesn't start
 
@@ -170,7 +178,9 @@ If a speed chosen in Settings → Processor keeps an S66 from starting, hold `*`
    erase block (0x80000) last:** the stock's service hook needs the stock's body.
 3. If Erase drives was used, or the data region was formatted, write the backup's data region back
    too. Everything changed since the backup is lost.
-4. Read back, compare with the backup, and check that the kept regions are unchanged.
+4. Read back, compare with the backup, and check that BCORE and EELITE are unchanged. EXIT may
+   differ, and so may EEFULL on an SGOLD2 phone: FW89 appends records there as the stock does. Leave
+   both as they are.
 
 If the stock's volumes were kept, the stock firmware starts with its files as FW89 left them. In the
 emulator it reads back what FW89 wrote ([ramboot.md](ramboot.md#emulator-tests)); no such check on a

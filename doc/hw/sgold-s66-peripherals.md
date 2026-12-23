@@ -175,4 +175,5 @@ the stock's order for both PWM channels ([pmic-stock-writes.md](pmic-stock-write
 
 ## FW89's drawing
 
-FW89 renders into one 46,464-byte screen-sized buffer and sends it by serial DIF polling.
+FW89 renders into one 46,464-byte screen-sized buffer and sends it through the serial
+DIF's transmit FIFO, filled by the CPU without DMA.

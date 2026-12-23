@@ -8,6 +8,20 @@ reused.
 
 The phones and what works on each are in [sgold-port.md](sgold-port.md).
 
+## No battery protection
+
+**FW89 on an SGOLD phone doesn't warn of a low battery and never switches the phone off when the
+battery is empty.** `services/powerd/src/sgold_powerd.c` has no alerts, no automatic switch-off and
+no charge-only start: a phone that is started by its charger starts normally. So:
+
+- The battery level shows on the S66, S65 and CX70 only; on every other SGOLD phone there is none.
+- Watch the level and switch off or charge in time. What happens when the battery runs out is left
+  to the PMIC.
+- Switching off by hand works.
+
+To do: the alerts and the switch-off of SGOLD2's powerd ([powerd.md](powerd.md),
+[hw/sgold-s66-charging.md](hw/sgold-s66-charging.md)).
+
 ## Not there yet
 
 | Item | SGOLD2 | SGOLD | To do |
@@ -17,7 +31,7 @@ The phones and what works on each are in [sgold-port.md](sgold-port.md).
 | **P3** Bluetooth, PAN, SSH over it | yes | not built, the Settings row is hidden | hardware facts of the S66's and SK65's Bluetooth first |
 | **P4** Fast `memset` | yes | off in every SGOLD image (`Make.defs`) | measure on the S66; no reason is recorded |
 | Java on Jazelle | yes | software interpreter | |
-| **P5** Install kits for the other phones | kit | layout A phones only (`tools/sgold/flasher.py`) | layouts B: descriptor and boot hook checks, the crash log sector (7E0000 holds stock code there: install erases it, undo restores it) |
+| **P5** Install kits for the other phones | kit | install files for layout A phones only (`tools/sgold/flasher.py`), the ready archive for the S66 only | layouts B: descriptor and boot hook checks, the crash log sector (7E0000 holds stock code there: install erases it, undo restores it) |
 | **P6** Image name | the image's | `s66` in the header of the 16-phone image | rename |
 | **P7** Crash beep | yes | no | the PMIC's beeper registers from the stock |
 | **P8** DSP clock gated with the screen off | yes | no | |
@@ -27,12 +41,14 @@ The phones and what works on each are in [sgold-port.md](sgold-port.md).
 | **P12** Accessory lines | yes | none: no headset detection or output, and no return to 115200 baud when a cable is changed. After 3 s of a wrong rate, or with `+++`, the port comes back ([obex.md](obex.md#speed)) | read the PMB8875's accessory line |
 | Sound outside the S66 and S65 | – | the DSP needs the 0602 mask; other phones start without sound | |
 | Sound path | stereo PCM, speaker and headset, DSP decoders | mono speaker at 16 kHz over the DSP's IMA transport; MP3 and AAC decoded by the ARM; MIDI on the DSP | |
-| Battery alerts, empty switch-off, charge-only start | yes | battery level, and charging on the S66, S65 and CX70. **No low or empty alert and no automatic switch-off** | [hw/sgold-s66-charging.md](hw/sgold-s66-charging.md) |
+| **Low and empty battery alerts, automatic switch-off, charge-only start** | yes | **none** ([above](#no-battery-protection)) | |
+| Battery level and charging | yes | S66, S65 and CX70 only | the other phones' measuring and charging facts |
 | Turn-off reason | logged and written to EXIT | not read | |
 | Memory card | read and write | S66 and S65, **read-only** until the write path has run on a phone; none on the CX75 and M75, whose stocks drive it through the S1D13732 | [hw/sgold-s66-card.md](hw/sgold-s66-card.md) |
 | Card paging | RAM images | no | |
+| Camera | EL71 and E71 | none: the bridge's camera side isn't driven ([camera.md](camera.md)) | |
 | USB mass storage | installed images | no | |
-| Video | built in | the app is there, but plays only with the `ffmpeg.elf` package installed | |
+| Default packages (Music, Java, Browser, Video, FFmpeg and most apps) | installed with the kit's apps file | not in the install files: each one must be installed by hand, the menu says "Not installed" until then ([s66-flasher.md](s66-flasher.md#build-outputs)) | an apps file in the kit (`tools/sgold/kit.py`) |
 | Debug RAM image | yes | no: 8 MiB must hold everything | |
 | Powerd test fakes (`fw89 powerd fake-…`) | debug images | no | |
 | Default test coverage | EL71, E71, S75, S68 | only with `CHECK_BOARDS="s66 s65"` and the `sgold-*` tests | |

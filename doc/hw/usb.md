@@ -141,11 +141,9 @@ mass storage endpoint layout. Leave accessory pins as inputs, except DCD during 
 cable](https://pinoutguide.com/CellularPhones-A-N/siemens_dca-540_cable_pinout.shtml) can ground
 pins 5, 6 and 7. The stock does drive DCD, see [its cable driver](#the-stocks-cable-driver-and-dcd).
 
-When a retry is made, `usb: sense` samples the line with the PHY off and RX
-and TX still inputs before and after asserting USBHS1. TX is the UART side of D+
-and RX of D−; a TX change from 0 to 1 is consistent with the pull-up reaching
-the connector. The samples depend on Z1501 and the input buffers and cannot
-establish the voltage at the PC. `supply_ok` reports only the PMIC transaction.
+After 3 s without a request from the PC, FW89 logs `usb: idle` and `usb: waiting` and, except on the
+S75, takes the pull-up away for 90 ms and attaches once more (`usb: retry attach`). `supply` in
+`usb: waiting` is what the PMIC register reads back. It doesn't establish the voltage at the PC.
 
 S75v52 in emulator 631b8405c5,
 `--accessory data-cable --serial USB=<pty> --trace-io USB,GPIO,PMIC,CGU --trace-time`, then

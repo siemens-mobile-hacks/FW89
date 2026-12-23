@@ -9,7 +9,9 @@ for a first run on a phone is [hardware-bringup.md](hardware-bringup.md).
 **A RAM boot writes the phone's file system.** It mounts the stock's own volumes read-write as
 `/data`, `/cache` and `/config`. Taking the battery out returns the phone to its stock firmware,
 with the files FW89 wrote, renamed or removed as FW89 left them. **Take a fullflash backup before
-the first RAM boot.** Nothing else in the flash is written ([D38](decisions.md)).
+the first RAM boot.** One more thing is written, on SGOLD2 phones: two calibration fields in the
+EEPROM region EEFULL, as the stock firmware saves them ([below](#what-may-be-written);
+[D38](decisions.md)).
 
 ## Building
 
@@ -57,7 +59,7 @@ CPU detected: PMB8876
 Preloader ready
 Loading payload: build/s75-ram/fw89-bare.bin [siemens-s75] -> 0xB0000000 (4860 bytes)
 <------- cut here -------
-FW89 3d5a8533 board=s75 hwid=400 cpu=104 sdram=16 ram-boot (flash read-only)
+FW89 3d5a8533 board=s75 hwid=400 cpu=208 sdram=16 ram-boot (flash read-only)
 SDRAM OK 15
 HB 1
 ```
@@ -202,7 +204,7 @@ imgcheck: a stopped: FW89's image in RAM is damaged; switching the phone off
 |---|---|
 | `table copy N damaged`, `both page CRC tables are damaged`, `table copies differ at` | with both damaged, a page passes if either copy's entry matches |
 | `bad pages` | ranges, 48 at most |
-| `bad 256-byte blocks by offset in 64 KiB` | a loader fault shows as one offset that comes back: the card patch reads 64 KiB chunks |
+| `bad 256-byte blocks by offset in 64 KiB` | a loader fault shows as one offset that comes back: the current card patch reads at most 32 KiB at a time, older ones 64 KiB |
 | `page +X` | one line per bad page, the first 128: its CRC and the table's; `from`, the SDRAM page the card patch read it into (the patch's list at SDRAM + 0xFFA000); the bad blocks as a mask; and what they hold: `zeros`, `all ff`, `a copy of page +X`, or `data` with four words and how many look like pointers into SDRAM or the stock's heap window (0xAC000000–0xADFFFFFF). The first two `data` pages dump 64 words |
 
 The check runs from the image it checks, so the linker script puts it and all it calls first, right
@@ -272,8 +274,9 @@ EL71 and S68) and AMD (0002: the Spansion pair in the owner's S75,
 no command reaches the chip (`data: probe no CFI flash: the FFS mounts READ-ONLY`). The driver,
 repairs and formats are in [storage.md](storage.md).
 
-What may be written: the erase blocks of the board file's `[[stock_ffs]]` volumes, which boardgen
-checks:
+### What may be written
+
+The erase blocks of the board file's `[[stock_ffs]]` volumes, which boardgen checks:
 
 | Board | FFS_0 `/data` | FFS_1 `/cache` | FFS_2 `/config` |
 |---|---|---|---|
@@ -281,17 +284,31 @@ checks:
 | S68 | 0xA21C0000, 107 × 256 KiB | 0xA3C80000, 10 × 256 KiB | 0xA1C00000, 23 × 256 KiB |
 | S75 | 0xA1C00000, 222 × 128 KiB | 0xA37C0000, 16 × 128 KiB | 0xA39C0000, 46 × 128 KiB |
 
-What keeps everything else from being written, each layer alone enough:
+And, as in an installed image, two fields of EEFULL, which layer 1 saves the way the stock does
+([D130, D132, D137](decisions.md), [hw/eefull-write.md](hw/eefull-write.md)):
 
-1. **Range check.** `hal_cfi_writable()` is the table above (`fw89_board_stock_ffs[]`). Every driver
-   entry that unlocks, locks, programs, erases, suspends or resumes returns `HAL_CFI_ERR_REFUSED`
-   outside it before it sends anything, and `flashmap_check` panics on such an address.
+| EEFULL block | Field | Phones |
+|---|---|---|
+| 5439 | the AFC learning's sums, 16 bytes at +0x34 | EL71, E71, S68, S75 |
+| 5436 | the RF chip's sub-range, 2 bytes at +0x12 | E71 |
+
+Each save appends a new copy of the block and marks the old one obsolete. EEFULL is never erased,
+and `l1hw_cal_eefull_write()` refuses every other block and field. So after a RAM boot EEFULL may
+differ from the backup in these records. SGOLD images write nothing there.
+
+What keeps everything else from being written:
+
+1. **Range check.** `hal_cfi_writable()` accepts the volumes above and the EEFULL window, which is
+   open only during such a save and covers only the new record and the old copy's state. Every
+   driver entry that unlocks, locks, programs, erases, suspends or resumes returns
+   `HAL_CFI_ERR_REFUSED` outside them before it sends anything, and `flashmap_check` panics on such
+   an address.
 2. **One store routine.** `hal_cfi_put()` (`hal/src/cfi/cfi_bus.c`) is the only code that stores to
-   the flash. Outside the table it lets an Intel/ST chip have only the read commands. On an AMD chip
-   it passes only the cycles of the ID, program, erase and reset sequences (`cfi_amd_allowed()`),
-   with every program word and sector erase inside the table; anything else (protection, lock
-   register, configuration, Secured Silicon, chip erase, unlock bypass, suspend) panics before the
-   bus sees it.
+   the flash. Outside those ranges it lets an Intel/ST chip have only the read commands. On an AMD
+   chip it passes only the cycles of the ID, program, erase and reset sequences
+   (`cfi_amd_allowed()`), with every program word and sector erase inside those ranges; anything
+   else (protection, lock register, configuration, Secured Silicon, chip erase, unlock bypass,
+   suspend) panics before the bus sees it.
 3. **EBU.** Every flash chip select keeps its write protection (BUSCON bit 31); only `hal_cfi_put`
    lifts it, for one store with interrupts masked, on CS4 or CS2.
 4. **MMU.** BCORE, EELITE, the firmware and the apps area are mapped read-only.
@@ -319,9 +336,10 @@ every write leaves a gap for the directory record a deletion writes.
 
 ### The ID probe
 
-The only flash commands besides the FFS driver's. Once at boot, from SRAM with IRQ and FIQ masked
-and before anything reads the flash, `hal/src/boot/flash_id.S` reads each die's identification as
-the stock does ([hw/nor-flash.md](hw/nor-flash.md) facts 22–26):
+The only flash commands besides the NOR driver's are this probe's and the IMEI's OTP read (below).
+Once at boot, from SRAM with IRQ and FIQ masked and before anything else reads the flash,
+`hal/src/boot/flash_id.S` reads each die's identification as the stock does
+([hw/nor-flash.md](hw/nor-flash.md) facts 22–26):
 
 1. CS0 is disabled; CS4 maps CS0's die at 0xA0000000 (64 MiB, BUSCON 0x80520637, BUSAP 0xFFFFFFFF),
    with BUSCON4's WRITE bit cleared.
@@ -330,7 +348,7 @@ the stock does ([hw/nor-flash.md](hw/nor-flash.md) facts 22–26):
    the manufacturer and device words, 0xFF. For command set 0002: 0xAA at 0xA0000AAA, 0x55 at
    0xA0000554, 0x90 at 0xA0000AAA, the words 0x00, 0x01 and 0x0E, then 0xF0 (Reset).
 4. WRITE set again, interrupts restored, CS4 cleared.
-5. The same for CS2's die through CS6 at 0x90000000.
+5. The same for CS2's die through CS6 at 0x90000000, and, if there is one, for a die on CS3.
 
 The CFI sizes then decide CS2 on the EL71 and S68: CS0 64 MiB → one window; CS0 32 MiB and a 32 MiB
 die on CS2 → CS2 at 0xA2000000; CS0 32 MiB and nothing on CS2 → one 64 MiB window; anything else →
@@ -344,8 +362,10 @@ imei: <15 digits> (otp pr1, cfi 0200)
 
 `by id`, `by reads` or `by board` (the S75, always two chips); the words are the first read at +0,
 at +32 MiB and on CS2. An AMD die shows a second device word (`0001:227e:2230`, the owner's S75).
-The IMEI is read from CS0's OTP right after ([hw/imei.md](hw/imei.md)), or
-`imei: unknown (<why>; ...)`.
+The IMEI is read from CS0's OTP right after ([hw/imei.md](hw/imei.md)), or the line is
+`imei: unknown (<why>; ...)`. That read (`hal/src/boot/flash_otp.S`) sends only CFI Query and Read
+Array to an Intel or ST die, and to an AMD die only the entry to and exit from its Secured Silicon
+sector. `check_flash_writes.py` checks both routines' commands in the linked image.
 
 ## PMIC allow-list
 
@@ -379,7 +399,8 @@ no W2182.
 
 | What | Why it's safe or how it's prevented |
 |---|---|
-| Flash outside the FFS | not written: the layers above |
+| EEFULL (SGOLD2) | **two calibration fields may be written**, as the stock saves them ([above](#what-may-be-written)) |
+| The rest of the flash | not written: the layers above |
 | FFS | **written**; take a backup first |
 | PMIC registers | only stock values, all volatile |
 | Charging | never touched; keep the charger unplugged, because the PMIC charges by itself |
@@ -419,9 +440,8 @@ The calibration is described in [gsm.md](gsm.md#radio-and-calibration).
   switches off instead if the PMIC can't confirm that the shared boost is off. An [EL71 restart
   failure](hw/watchdog.md#restarts-on-physical-phones) is open.
 - **Bare payload:** after `HB 20` it stops serving the PMIC watchdog, and the phone goes off within
-  about 3 s ([hw/watchdog.md](hw/watchdog.md) facts 10, 11, 21). `FW89_BARE_HEARTBEATS=N
-  os/bare/build.sh --ram
-  <board>` changes the count; 0 serves forever.
+  about 3 s ([hw/watchdog.md](hw/watchdog.md) facts 10, 11, 21).
+  `FW89_BARE_HEARTBEATS=N os/bare/build.sh --ram <board>` changes the count; 0 serves forever.
 - Otherwise take the battery out.
 
 ## SGOLD phones

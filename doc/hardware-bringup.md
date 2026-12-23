@@ -12,9 +12,11 @@ an installation, charging last. Only the owner of a phone touches it ([../AGENTS
 ## Risk classes
 
 - ***none***: take the battery out, or let the phone switch itself off, and it is as before, apart
-  from files FW89 wrote. Reads, UART boot, and a RAM boot doing what the stock does.
-- ***some***: a flash write outside the FFS, charging, or a PMIC value the stock doesn't use. Only
-  with the owner's agreement for that step, after reading its risk.
+  from files FW89 wrote and the AFC calibration it saves in EEFULL as the stock does
+  ([ramboot.md](ramboot.md#what-may-be-written)). Reads, UART boot, and a RAM boot doing what the
+  stock does.
+- ***some***: any other flash write outside the FFS, charging, or a PMIC value the stock doesn't
+  use. Only with the owner's agreement for that step, after reading its risk.
 
 What can still go wrong in a *none* step:
 
@@ -77,7 +79,7 @@ the watchdog for ever: end it with the battery.
 Risk *none*. FW89's boot code, clock switch and an SDRAM test; no PMIC register write.
 
 ```
-FW89 <git id> board=<b> hwid=<n> cpu=104 sdram=16 ram-boot (flash read-only)
+FW89 <git id> board=<b> hwid=<n> cpu=208 sdram=16 ram-boot (flash read-only)
 SDRAM OK 15
 HB 1
 …

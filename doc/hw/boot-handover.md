@@ -24,7 +24,7 @@ the S75 goes through the trampoline at 0xA0080000.
 Every value below comes from the stock EL71v45 and S75v40 fullflashes, run on copies in the
 emulator, unless the source says otherwise.
 
-| Name | Command (in the worktree) |
+| Name | Command (from the repository root) |
 |---|---|
 | **trace-el71** | `pmb887x-emu --device siemens-el71 --fullflash tmp/el71.bin --headless --trace 'GPIO,SCU,CGU,EBU,TCM,STM' --trace-time --qemu-monitor unix:tmp/handover-el71.mon,server,nowait -- -gdb tcp:127.0.0.1:23471 -S`, then the gdb command below |
 | **trace-s75** | the same with `--device siemens-s75 --fullflash tmp/s75.bin`, port 23475 |
@@ -56,7 +56,7 @@ emulator, unless the source says otherwise.
 | # | Fact | Phones | Source | Confidence |
 |---|---|---|---|---|
 | 1 | The bootcore jumps with `ldr pc` through the word at 0xA0080038. At the jump R0 = 0xA0080038 and R1 = 0x544B4A43 ("CJKT"); LR = 0xA0001020 (el71) or 0xA000008C (s75), inside the bootcore. | el71, s75 | gdb-el71, gdb-s75 | verified |
-| 2 | S75: the pointer at 0x38 is 0xA0080000, so the bootcore enters the trampoline at 0xA0080000 first, which then jumps to 0xA0090000. Both bootcore versions use the pointer at 0x38, so the dual header of [../research/flash-and-boot.md](flash-and-boot.md) works on both. | s75 | gdb-s75 (stops at A0080000, then A0090000) | verified |
+| 2 | S75: the pointer at 0x38 is 0xA0080000, so the bootcore enters the trampoline at 0xA0080000 first, which then jumps to 0xA0090000. Both bootcore versions use the pointer at 0x38, so FW89's first page ([flash-and-boot.md](flash-and-boot.md)) works on both. | s75 | gdb-s75 (stops at A0080000, then A0090000) | verified |
 | 3 | The jump happens about 121 ms (emulated) after reset. The boot ROM spends almost all of it (it sets SCU_BOOT_FLAG at 120.08 ms); the bootcore itself runs for under 1 ms. | el71, s75 | trace-el71, trace-s75 (timestamps) | verified (emulated time) |
 
 ### CPU

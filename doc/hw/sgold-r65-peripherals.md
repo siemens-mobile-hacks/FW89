@@ -57,7 +57,8 @@ All five PMICs read FC from register 00. All five stock startups
 show 0C=06, 12=00, 13=00, 14=00, 14=20 and then 12=40, 13=40.
 S65 later uses 28 and the other four 50 for both PWM values.
 Only the observed display subset 0C=06, 12=00 or 40, 14=00 or 20
-is needed. Key lighting remains excluded.
+is needed for the display. FW89 writes 12 and 13 with the same level
+(`sgold_light.c`).
 
 In CX65/CX70 and C75/ME75 startup DIF_BR stays 1. The stock holds
 GPIO27 low for 255 µs, then raises it before sending the bridge bytes.

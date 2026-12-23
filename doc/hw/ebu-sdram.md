@@ -118,7 +118,10 @@ on.
 after the clock switch. It leaves out:
 - intermediate values the stock builds field by field in a BUSCON while that chip select is
   disabled, and rewrites of a value a register already holds (fact 23);
-- the flash probe (step 4), whose result is known. The EL71 therefore ends with CS2 and CS6
+- the stock's flash probe (step 4). FW89 runs its own read-only ID probe earlier, before the clock
+  switch (`hal_boot_flash_probe_ids()`), and `hal_boot_ebu_select()` picks the timings from the dies
+  found: the recorded values for the EL71's die and the S75's Intel pair, others for other dies
+  ([flash-chips.md](flash-chips.md) fact 12). The EL71 therefore ends with CS2 and CS6
   cleared instead of the probe's disabled 0x90000000 windows; the slow alias timings the probe
   leaves in CS6 and CSEMU are written where the stock enables those aliases (steps 7 and 9).
 

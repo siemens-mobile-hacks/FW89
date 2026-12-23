@@ -141,6 +141,9 @@ eject doesn't wait for the save.
 | `usb: host configured N disks` | the PC chose a configuration |
 | `usb: <label> <sectors> sectors rw\|ro` | a disk is ready |
 | `usb: <root> read-only: claim <n>` | why a disk is read-only |
+| `usb: <label> saved in <n> ms`, `sync failed in <n> ms` | a disk's changes written to the flash, or not |
+| `usb: retry attach`, `retry failed` | no request from the PC within 3 s; one new attempt, not on the S75 |
+| `usb: start failed (<n> disks)` | the controller didn't start; the phone keeps its disks |
 | `usb: missing …`, `cannot represent …`, `cannot save …` | an entry skipped, a file not saved |
 | `usb: detached` | the session is over, the phone has its disks |
 | `usb: waiting`, `history`, `configured`, `idle`, `unconfigured detach`, `clock`, `serial` | attachment diagnosis, explained in [hw/usb.md](hw/usb.md#diagnosing-a-stalled-attachment) |

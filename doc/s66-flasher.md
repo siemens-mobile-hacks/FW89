@@ -13,8 +13,12 @@ backup on a second device. Do not use another handset's backup.
 
 `python3 tools/fw89.py build --board sgold-132x176` publishes
 `build/sgold-132x176/flasher/s66/FW89-s66-Flasher.zip`. The archive
-contains FW89, the offline tools, checksums and instructions. Extract it
+contains FW89 (`fw89-s66.img`), the offline tools, checksums and instructions. Extract it
 into a fresh directory and run `sha256sum -c SHA256SUMS` there.
+
+**The archive's `flasher.py` and `full.py` don't start on their own:** they stop with
+`No module named 'stock_volumes'`, because two modules of `tools/re` are missing beside them. Run
+the tools from the FW89 source tree, as the commands below do.
 
 Set `FW89_FULLFLASH_S66` to the verified stock backup before building. The
 firmware then embeds the validated S66 DSP stream and audio routing data.
@@ -31,17 +35,24 @@ build removes the previous generated kit and private buffers before compiling.
 Keep original backups and readbacks outside the build directory.
 RAM and diagnostic builds do not replace this kit.
 
+**The kit installs no apps.** Music, Java, Browser, Video, FFmpeg and most other apps are packages
+([apps-store.md](apps-store.md#what-the-image-ships-as-packages)), and their area
+(1000000–17E0000) isn't among the install files. The menu shows them and says "Not installed" until
+their files from `build/sgold-132x176/packages` are installed on the phone.
+
 ## Make the buffers
 
-Use Python 3.10 or later in the extracted kit. Compare two complete stock reads
+A build with `FW89_FULLFLASH_S66` set has already made them. To make them by hand, use Python 3.10
+or later in the FW89 source tree. Compare two complete stock reads
 from the same phone. If they differ, resolve the differences first. Set
 `stock` to that verified original. Keep the output directory private because
 the undo files contain part of the original firmware.
 
 ```sh
 stock=/path/to/original-32MiB.bin
+image=build/sgold-132x176/fw89-sgold-132x176.img      # the same bytes as the kit's fw89-s66.img
 cmp "$stock" /path/to/second-read.bin
-python3 flasher.py --base "$stock" --image fw89-s66.img --out private
+python3 tools/sgold/flasher.py --base "$stock" --image "$image" --out private
 cat private/README.txt
 (cd private && sha256sum -c SHA256SUMS)
 ```
@@ -50,7 +61,7 @@ For an emulator trial, the following command assembles a full copy. It
 does not use the phone. Select S66 and load the resulting copy in the emulator.
 
 ```sh
-python3 full.py --board s66 --base "$stock" --image fw89-s66.img --out s66-emu.bin
+python3 tools/sgold/full.py --board s66 --base "$stock" --image "$image" --out s66-emu.bin
 ```
 
 **Never write the .img or emulator .bin as a single buffer.** Both contain
@@ -80,7 +91,7 @@ comparison fails, stop and keep the original backup. Do not attempt to
 unlock the bootcore. Save a complete readback before first boot and check it.
 
 ```sh
-python3 flasher.py --base "$stock" --image fw89-s66.img --verify before-first-boot.bin
+python3 tools/sgold/flasher.py --base "$stock" --image "$image" --verify before-first-boot.bin
 ```
 
 ## What happens on startup
@@ -110,8 +121,8 @@ start, so choose another one in Settings during the 104 MHz start.
 ## Return to stock
 
 If the three original disks are still intact, the files in
-`private/undo-os-only` reverse the firmware installation. Write all of them:
-the last one, `apps_From_0100`, puts back the part of the stock OS that
+`private/undo-os-only` reverse the firmware installation. Write all of them in
+numerical order: the last one, `apps_From_0100`, puts back the part of the stock OS that
 FW89's installed packages replace. If a kit lacks that file, make new buffers
 from the same backup before using its undo. Test the
 result on a private copy first. Recover newer files before any rollback.
@@ -123,7 +134,7 @@ firmware, bootcore, EEPROM and other reserved bytes match the expected
 copy before producing separate buffers for the original disk areas and OS.
 
 ```sh
-python3 flasher.py --base "$stock" --image fw89-s66.img --recover current.bin --out rollback
+python3 tools/sgold/flasher.py --base "$stock" --image "$image" --recover current.bin --out rollback
 cat rollback/README.txt
 (cd rollback && sha256sum -c SHA256SUMS)
 ```

@@ -77,9 +77,11 @@ siemens-s75+spansion, --trace 'FLASH*,EBU'. Values below are hex.
 Both traces have the same 32 MiB windows A0000000 and A2000000, CS1 SDRAM
 at A8000000, SDRMOD 33, SDRMCON 00D7A870, refresh count 19 and CS3 setup.
 No new strap, CPU or SDRAM profile was observed. The owner's handset
-reports HWID 400 and two 32 MiB CFI 0002 dies with 0001:227E:2230. Keep the
-BC75 0202 and HWID checks and require the extended ID on both dies. Other
-table entries need independent board evidence before enabling them.
+reports HWID 400 and two 32 MiB CFI 0002 dies with 0001:227E:2230.
+
+FW89 uses the Spansion timings only when both dies have that extended ID, and burst mode only for
+the pairs it has timings for. Any other die its NOR driver can program runs on slow asynchronous
+timings ([flash-chips.md](flash-chips.md) facts 11 and 12).
 See [the emulator limitation](../emu-gaps/2026-12-16-s75-burst.md).
 
 ## Other stock layouts and peripherals
@@ -98,14 +100,13 @@ These are **candidate mappings**, before subsequent initialization checks.
 
 The same routine handles 16 MiB second dies, a 64 MiB type 13 after 12,
 and a third 32 MiB type 09 at A4000000 after second type 07, 09 or 0A.
-FW89's S75 map requires exactly two 32 MiB dies. The probe also checks
-the CFI size independently of this stock table.
+FW89 accepts one 64 MiB die or two of 32 MiB (`[detect] flash` in `boards/s75.toml`), sized by the
+CFI query and not by this stock table.
 
 Additional stock v40 emulator runs with only the FLASH0/FLASH1 part IDs
 changed showed 07+07 programming 20C3 and 89221222 on **both** dies.
 07+12 and 12+09 exited early at A01CC018. The stock image alone cannot
-establish why. Keep the existing 07+09 and 12+12 whitelist. In particular,
-the boot logic for a second 881C does not apply to every Intel die.
+establish why. The boot logic for a second 881C does not apply to every Intel die.
 
 Ghidra S75v47 A0245C30 (loop A0245D70) and A0245E14 separate the lower four
 model bits from Bluetooth and band selection. See [straps](boot-handover.md)

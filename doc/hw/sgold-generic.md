@@ -1,6 +1,6 @@
 # SGOLD phones without a board (detected-generic)
 
-FW89's SGOLD image (sgold-132x176, image s66 of boards/images.toml) carries a
+FW89's SGOLD image (`sgold-132x176`, header id `s66`) carries a
 board for every SGOLD model seen in the owner's dumps (boards/images.toml
 "phones", tools/boardgen R65). A PMB8875 phone that matches none of them still
 starts; hal/src/boot/sgold.c builds its board at the first instruction that
@@ -17,7 +17,8 @@ knows the facts, before .data and .bss exist.
    an S1D13716 in 8-bit mode and an LR38826). Without a die on CS0 FW89 can't be
    running from this flash and the start stops as before.
 3. The copy's hardware ID is 0 and, unless the template has its model, its
-   phone kind is FW89_PHONE_SGOLD: no S66 battery table, light or card driver.
+   phone kind is FW89_PHONE_SGOLD: no S66 battery table, light or card driver,
+   and no memory card.
 4. Detected on the phone itself and logged: the CS0/CS2/CS3 flash IDs, the
    straps, the model, the bootcore and its version (the "board:" banner line),
    the SDRAM size (the controller probe of hal/src/boot/ebu.c: "ram probed"),
@@ -27,7 +28,8 @@ knows the facts, before .data and .bss exist.
    template's S1D13716 path.
 5. Assumed from the template and listed in the banner's second line: keypad,
    display path (panel), light and audio. The line also says which board facts
-   differ from the template (model, mobile type, flash, bootcore).
+   differ from the template (model or straps, flash, bootcore) and whether the
+   straps read unstable.
 
 Example (a CX70 stock renamed X65 in a scratch copy, test/emu/sgold_boards.py):
 

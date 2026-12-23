@@ -328,12 +328,13 @@ files are left alone. Emulator tests that need tracks generate their own in thei
 
 These limits hold for every image and every hardware test:
 
-- **Never write BCORE, EELITE or EEFULL, and never flash a full fullflash.** Installs keep the
+- **Never write BCORE, EELITE or EEFULL, and never flash a full fullflash.** The one exception is
+  two AFC fields of EEFULL, saved as the stock saves them (D130, D132, D137). Installs keep the
   bootcore, the EEPROM and the user volumes. A fullflash backup comes first, before a RAM boot too.
 - **A RAM boot writes the flash only in the stock's FFS volumes** (`[[stock_ffs]]` of the board
-  file). The NOR driver refuses or panics outside them, `tools/ramboot/check_flash_writes.py` fails
-  a build that could do more, and the flash and OTP identification is one checked routine. Files
-  that FW89 wrote stay on the phone.
+  file) and those EEFULL fields. The NOR driver refuses or panics outside them,
+  `tools/ramboot/check_flash_writes.py` fails a build that could do more, and the flash and OTP
+  identification is one checked routine. Files that FW89 wrote stay on the phone.
 - **A RAM boot writes the PMIC only with values the stock writes for that PMIC identification,** and
   never charges. Every identification is accepted; values that differ by type come from one table.
 - **Protection bits:** on the S75's Spansion dies FW89 may clear a sector's volatile DYB, for the
@@ -577,8 +578,8 @@ the EL71 with the S75's screen size. What follows from its hardware
   code 0x14, play/pause the one with 0x15.
 - Its own panel driver (`platform/display/l2f50333t.c`) sends the stock's set-up bytes and timing.
 - hal/rf uses the stock S68's HD155165BP values (board-s68 facts 73–77).
-- Audio takes the EL71's PMIC route with the S68's loudspeaker steps. A RAM boot allows only the stock
-  S68's PMIC values, and refuses the headset, whose values no stock trace shows.
+- Audio routes and volume steps come from the stock S68's own routing script (D85). A RAM boot allows
+  only the stock S68's PMIC values, and refuses the headset, whose values no stock trace shows.
 - The DSP stream is the S75's, and so is the personality used with it.
 - `/data` is sieffs in the ELKA layout with the id counts of the S68's drive table, the S75's.
 
@@ -801,11 +802,11 @@ dropped. [sgold-port.md](sgold-port.md)
 
 ## D93. Install files are made per phone and carry its vendor data
 
-An SGOLD2 phone gets one firmware file and the apps file, the SGOLD phones a kit with separate
-ranges. The files hold the resources taken from that phone's fullflash (DSP stream, audio routes,
-MIDI bank, tables), which are allowed there and never in Git. They never hold a backup, calibration
-or user data. Only an entirely blank data region may be formatted without asking.
-[install.md](install.md), [s66-flasher.md](s66-flasher.md)
+An SGOLD2 phone gets one firmware file and the apps file, which carries the default packages (D131),
+the SGOLD phones a kit with separate ranges and no apps file. The files hold the resources taken
+from that phone's fullflash (DSP stream, audio routes, MIDI bank, tables), which are allowed there
+and never in Git. They never hold a backup, calibration or user data. Only an entirely blank data
+region may be formatted without asking. [install.md](install.md), [s66-flasher.md](s66-flasher.md)
 
 ## D94. Bluetooth is off by default and one worker owns the controller
 

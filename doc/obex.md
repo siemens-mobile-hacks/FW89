@@ -183,33 +183,33 @@ stock firmware uses its own reserve and reports bytes (EL71 Data 17,573,880).
 | GET of another type | C3 |
 | PUT | creates or replaces; TIME ignored (the file gets the time of the PUT); an empty END-OF-BODY makes an empty file. No NAME: C3. A PUT whose write fails (E0 or any other error) removes what it wrote, so nothing cut short looks like a whole file; an ABORT keeps it (FW89's rule: the stock's for a failed write is not known) |
 | Delete (PUT-final, NAME, no body) | file or empty folder A0; missing C4; non-empty folder CC; Data, Cache, Config, MMCard C4 |
-| Move/copy (0x34 "move"/"copy", 0x35, 0x36) | absolute paths only (`/Data/...`, else C4); target exists C3; missing source C4; folders move; copy copies files; across volumes a move copies and deletes |
+| Move/copy (0x34 "move"/"copy", 0x35, 0x36) | absolute paths only (`/Data/...`, else C4); target exists C3; missing source C4; folders move; copy copies files, a folder is C3; across volumes a move copies and deletes |
 | Attributes (0x38) | A0 when the target exists, no effect |
-| Names | UTF-16; `:` `/` `\` `..` and names over 120 characters C4 |
+| Names | UTF-16; `:` `/` `\` `..`, a path over 511 bytes and a name the file system refuses as too long C4 |
 
 FW89 writes every BODY and END-OF-BODY fragment of a PUT in packet order. LENGTH is
 optional. When supplied, it applies to the whole file. An overrun or a final byte count
 that differs from LENGTH returns C0 (Bad Request). A malformed first packet leaves an
 existing file untouched. A mismatch during an upload removes the partial file.
 
-**Replacing a file.** With a LENGTH the new version is written as `FW89BT.TMP` (or
-`FW89BT01.TMP`…) beside the old one, which keeps its content until the final packet; a power cut
-or a failed write leaves it whole. The old version then becomes `FW89BT.BAK.<name>` for the
-moment of the rename. If the power goes just then, the next listing of the folder in a session
-that may write puts it back, or removes it when the new version is there. A PUT that is abandoned
-still leaves the received part under the name. Without a LENGTH the server can't tell whether both
-versions fit, and writes over the old file directly. A `FW89BT.TMP` left by a power cut stays until
-it is deleted.
+**Replacing a file.** With a LENGTH the new version is written as `FW89BT.TMP` (or `FW89BT01.TMP`…)
+beside the old one, which keeps its content until the final packet; a power cut or a failed write
+leaves it whole. The old version then becomes `FW89BT.BAK.<name>` for the moment of the rename. If
+the power goes just then, the next listing of the folder in a session that may write puts it back,
+or removes it when the new version is there. If the name is too long for that prefix, the backup is
+`FW89BTnn.BAK` and stays until it is renamed by hand. A PUT that is abandoned still leaves the
+received part under the name. Without a LENGTH the server can't tell whether both versions fit, and
+writes over the old file directly. A `FW89BT.TMP` left by a power cut stays until it is deleted.
 
-Errors map: ENOENT, ENOTDIR, ENAMETOOLONG, EINVAL → C4; ENOTEMPTY → CC; EEXIST, EACCES, EPERM,
-EROFS, EISDIR, EBUSY → C3; ENOSPC, EFBIG → E0 (Database full); anything else D0. ENOMEM from writing
-a file (a PUT, or the copy of a move or copy between volumes) is E0 as well: sieffs reports a volume
-without room that way. The server's own allocations failing stay D0. A PUT with a LENGTH header
-larger than the target volume's free space (`statfs`'s `f_bavail` × `f_bsize`) is answered E0 before
-the file is made, so no partial file is left; one without LENGTH that runs out of room part-way is
-answered E0 and its file removed. A packet whose length doesn't match what arrived is C0; one longer
-than the max packet is read to its end and answered CD. A packet that stops arriving is dropped
-after 5 s.
+Errors map: ENOENT, ENOTDIR, ENAMETOOLONG, EINVAL, EILSEQ → C4; ENOTEMPTY → CC; EEXIST, EACCES,
+EPERM, EROFS, EISDIR, EBUSY, EXDEV → C3; ENOSPC, EFBIG → E0 (Database full); anything else D0.
+ENOMEM from writing a file (a PUT, or the copy of a move or copy between volumes) is E0 as well:
+sieffs reports a volume without room that way. The server's own allocations failing stay D0. A PUT
+with a LENGTH header larger than the target volume's free space (`statfs`'s `f_bavail` × `f_bsize`)
+is answered E0 before the file is made, so no partial file is left; one without LENGTH that runs out
+of room part-way is answered E0 and its file removed. A packet whose length doesn't match what
+arrived is C0; one longer than the max packet is read to its end and answered CD. A packet that
+stops arriving is dropped after 5 s.
 
 **When a request fails** on the file system (an errno, or a file that ended early), obexd keeps
 the operation, the path and the errno. The log is muted during the session, so the line comes when
@@ -219,14 +219,15 @@ it is unmuted (a console line, or 10 s after the last AT command):
 obex: PUT /data/x failed: EIO (Internal Server Error)
 ```
 
-The operation is GET, LIST, PUT, DELETE, MKDIR, SETPATH, MOVE or COPY; then the file system's
+The operation is GET, LIST, PUT, DELETE, MKDIR, SETPATH, MOVE, COPY or RESTORE (putting back an old
+version that a power cut left as a `.BAK`); then the file system's
 path, the errno's name (`no errno` when none says why) and the response's name in the OBEX
 specification. A client's expected misses (a file or folder that isn't there) are not failures.
 `fw89 obex last` on the debug console prints the last one again (`fw89: obex last none` before
 any).
 
 **AT commands:** `AT`, `ATE0/1`, `ATQ`, `ATV0/1`, `ATZ`, `AT&F`, `ATI`, `ATS…`, `AT+CGMI`/`+GMI`
-(SIEMENS), `AT+CGMM`/`+GMM` (EL71, S75 or S68: tools pick the protocol by model), `AT+CGMR`
+(SIEMENS), `AT+CGMM`/`+GMM` (the phone's own model: tools pick the protocol by it), `AT+CGMR`
 (FW89), `AT+CGSN` (ERROR: FW89 doesn't hand out the IMEI), `AT+CMEE`, `AT+CSCS`, `AT^SIFS`
 (`^SIFS: WIRE`), `^SQWE`, `^SBFB`, `+IPR` ([Speed](#speed)); several in one line with `;`.
 Everything else is ERROR.
