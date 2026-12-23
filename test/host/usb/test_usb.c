@@ -57,6 +57,37 @@ int usb_volume_claim(const char *name, bool claim) {
 	return 0;
 }
 
+int usb_volume_entry(int fd, struct dirent *entry, uint32_t *size) {
+	static struct {
+		int fd;
+		DIR *dir;
+	} open[40];
+	struct stat st;
+	unsigned i = 0;
+	while (open[i].dir && open[i].fd != fd)
+		assert(++i < 40);
+	if (!open[i].dir) {
+		open[i].fd = fd;
+		open[i].dir = fdopendir(dup(fd));
+		assert(open[i].dir);
+	}
+	struct dirent *de;
+	do {
+		de = readdir(open[i].dir);
+	} while (de && (!strcmp(de->d_name, ".") || !strcmp(de->d_name, "..")));
+	if (!de) {
+		closedir(open[i].dir);
+		open[i].dir = NULL;
+		return 0;
+	}
+	*entry = *de;
+	if (fstatat(fd, de->d_name, &st, 0) < 0)
+		entry->d_type = DT_UNKNOWN;
+	else
+		*size = st.st_size;
+	return 1;
+}
+
 int usb_command(void *p, unsigned capacity) {
 	assert(capacity == sizeof(command));
 	memcpy(p, command, capacity);

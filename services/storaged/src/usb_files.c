@@ -501,45 +501,41 @@ static bool export_tree(struct folder *folder, unsigned depth) {
 		return false;
 	size_t end = strlen(path);
 	bool ok = true;
-	struct dirent *de;
+	static struct dirent entry;
+	struct dirent *de = &entry;
 	for (;;) {
 		if (!idle(idle_arg)) {
 			stopped = true;
 			ok = false;
 			break;
 		}
-		errno = 0;
-		de = readdir(dir);
-		if (!de) {
-			ok = !errno || errno == ENOENT;
+		uint32_t size;
+		int got = usb_volume_entry(dirfd(dir), de, &size);
+		if (got <= 0) {
+			ok = !got;
 			break;
 		}
-		if (!strcmp(de->d_name, ".") || !strcmp(de->d_name, ".."))
-			continue;
-		struct stat st;
 		unsigned length = is_short_name(de->d_name) ? 0 : long_name(de->d_name, name);
 		if (!length || !append(end, de->d_name)) {
 			printf("usb: cannot represent %s/%s\n", path, de->d_name);
 			continue;
 		}
-		if (stat(path, &st) < 0) {
+		if (de->d_type == DT_UNKNOWN) {
 			/* Stock directories can list stale records that no longer
 			 * resolve. Never include these in the deletion set. */
-			if (errno == ENOENT) {
-				printf("usb: missing %s\n", path);
-				path[end] = 0;
-				continue;
-			}
-			ok = false;
-			break;
+			printf("usb: missing %s\n", path);
+			path[end] = 0;
+			continue;
 		}
 		if (lookup(&active->files, path)) {
 			printf("usb: cannot represent %s\n", path);
 			path[end] = 0;
 			continue;
 		}
-		bool isdir = S_ISDIR(st.st_mode);
-		uint32_t size = isdir ? 0 : st.st_size, cluster = 0;
+		bool isdir = de->d_type == DT_DIR;
+		uint32_t cluster = 0;
+		if (isdir)
+			size = 0;
 		struct entry *e = add(&active->files, isdir, size);
 		ok = e != NULL;
 		if (isdir) {

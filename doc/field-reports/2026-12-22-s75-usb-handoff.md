@@ -8,7 +8,9 @@ listed every file before answering, /data didn't fit its FAT view, and saving a 
 200 s. The owner confirmed `00c272d3` works on the phone. Its first listing takes about 32 s there
 (27 s for /data in the log of `0690e914`), three times the emulator's. Writing the FAT folders
 directly instead of through FatFs cuts the emulator's from 10-12 s to 4 s; not yet timed on the
-phone. The rest of this report predates that.
+phone. What was left was a `stat()` per file, each a search of its folder: with 8,000 files in one
+folder 21 of 22 s. `usb_volume_entry()` takes the size from the directory read: 1.3 s. The rest of
+this report predates that.
 
 **Before the update.** The owner still sees no USB device on Linux.
 The latest phone photo establishes that FW89 started a USB session and

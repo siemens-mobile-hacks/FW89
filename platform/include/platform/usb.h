@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 #pragma once
 
+#include <dirent.h>
 #include <stdbool.h>
 #include <stdint.h>
 
@@ -17,3 +18,7 @@ void usb_stall(void);
 
 /* Exclusive sieffs access for the calling thread until release. */
 int usb_volume_claim(const char *mount, bool claim);
+
+/* The next entry of an open directory, with its size: 1, 0 at the end, or a negated errno. An entry
+ * its path doesn't lead to has the type DT_UNKNOWN. */
+int usb_volume_entry(int dir, struct dirent *entry, uint32_t *size);

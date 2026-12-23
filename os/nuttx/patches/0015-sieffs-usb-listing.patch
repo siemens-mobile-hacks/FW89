@@ -1,0 +1,90 @@
+SPDX-License-Identifier: MIT
+FW89 patch for NuttX 13.1.1, applied after 0014-sieffs-tidy.patch.
+Give the USB disk each entry's size as a directory is read, without a path lookup per file.
+
+diff --git a/fs/sieffs/sieffs_vfs.c b/fs/sieffs/sieffs_vfs.c
+--- a/fs/sieffs/sieffs_vfs.c
++++ b/fs/sieffs/sieffs_vfs.c
+@@ -62,6 +62,7 @@
+ #include <stdbool.h>
+ #include <stdint.h>
+ #include <stdlib.h>
++#include <stdio.h>
+ #include <string.h>
+ #include <syslog.h>
+ #include <time.h>
+@@ -1020,6 +1021,74 @@
+   return OK;
+ }
+ 
++/* The next entry of the directory open as FD with its size, for the USB
++ * disk (platform/usb.h): a stat() of every path searches the directory
++ * again for each. A path is found by the hash its entry holds, so only an
++ * entry with another hash than its name's can be one no path leads to:
++ * its type is DTYPE_UNKNOWN. Returns 1, 0 at the end, or a negated errno.
++ */
++
++int usb_volume_entry(int fd, FAR struct dirent *entry, FAR uint32_t *size)
++{
++  FAR struct sieffs_mountpt_s *fs;
++  FAR struct sieffs_dir_s *sd;
++  FAR struct file *filep;
++  FAR const uint8_t *hash;
++  char path[SIEFFS_PATH_MAX];
++  sieffs_dirent_t de;
++  sieffs_name_t name;
++  sieffs_stat_t st;
++  int ret;
++
++  ret = file_get(fd, &filep);
++  if (ret < 0)
++    {
++      return ret;
++    }
++
++  sd  = filep->f_priv;
++  ret = -ENODEV;
++  if (INODE_IS_MOUNTPT(sd->base.fd_root) &&
++      sd->base.fd_root->u.i_mops == &g_sieffs_operations)
++    {
++      fs  = sd->base.fd_root->i_private;
++      ret = sieffs_access(fs);
++    }
++
++  if (ret < 0)
++    {
++      file_put(filep);
++      return ret;
++    }
++
++  ret = sieffs_readdir(&sd->dir, &de);
++  if (ret > 0)
++    {
++      strlcpy(entry->d_name, de.name, sizeof(entry->d_name));
++      entry->d_type = de.is_dir ? DTYPE_DIRECTORY : DTYPE_FILE;
++      *size = de.size;
++      hash = sd->dir.entries + (sd->dir.entry - 1) * ENTRY_SIZE + 4;
++      if (fs->vol.layout != SIEFFS_LAYOUT_SGOLD &&
++          (nm_from_utf8(de.name, &name) != 0 ||
++           (hash[0] | hash[1] << 8) != nm_hash(name.units, name.len)))
++        {
++          if (snprintf(path, sizeof(path), "%s/%s", sd->path, de.name) >=
++              sizeof(path) || sieffs_stat(&fs->vol, path, &st) != 0)
++            {
++              entry->d_type = DTYPE_UNKNOWN;
++            }
++        }
++    }
++  else if (ret < 0)
++    {
++      ret = sieffs_errno(fs, ret);
++    }
++
++  nxmutex_unlock(&fs->lock);
++  file_put(filep);
++  return ret;
++}
++
+ /****************************************************************************
+  * Name: sieffs_vfs_rewinddir
+  *
