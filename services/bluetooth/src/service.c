@@ -69,6 +69,7 @@ static struct {
 	unsigned head, tail;
 } pad;
 enum { DEFAULT_BAUD = 1625000, SAFE_BAUD = 921600, RESET_BAUD = 115200 };
+enum { COMMAND_MS = 2500, VERSION_MS = 500, BAUD_SETTLE_MS = 20 };
 static unsigned benchmark_baud, active_baud, trial_baud;
 static uint32_t listen_until;
 
@@ -770,13 +771,14 @@ again:
 	return rc;
 }
 
-static int command(unsigned op, const uint8_t *params, uint8_t len, struct packet *reply) {
+static int command_within(unsigned op, const uint8_t *params, uint8_t len, struct packet *reply,
+        unsigned timeout_ms) {
 	uint8_t cmd[259] = {1, op & 255, op >> 8, len};
 	if (len)
 		memcpy(cmd + 4, params, len);
 	int rc = platform_bt_write(cmd, 4u + len);
 	bool closing = op == WRITE_SCAN && params[0] == 0;
-	uint32_t deadline = now() + (closing ? 300 : 2500);
+	uint32_t deadline = now() + (closing ? 300 : timeout_ms);
 	while (!rc) {
 		rc = receive(reply, deadline, closing, RX_COMMAND);
 		if (rc)
@@ -803,11 +805,15 @@ static int command(unsigned op, const uint8_t *params, uint8_t len, struct packe
 	return rc;
 }
 
+static int command(unsigned op, const uint8_t *params, uint8_t len, struct packet *reply) {
+	return command_within(op, params, len, reply, COMMAND_MS);
+}
+
 /* Informational: a controller that refuses it still starts. */
 static void version(char *out, size_t size) {
 	struct packet p;
 	snprintf(out, size, "unknown");
-	if (command(READ_VERSION, NULL, 0, &p) || p.event != COMPLETE || p.len != 12)
+	if (command_within(READ_VERSION, NULL, 0, &p, VERSION_MS) || p.event != COMPLETE || p.len != 12)
 		return;
 	const uint8_t *v = p.data + 4;
 	snprintf(out, size, "hci=%u rev=0x%04x lmp=%u sub=0x%04x mfr=%u", v[0], v[1] | v[2] << 8, v[3],
@@ -832,7 +838,12 @@ static int switch_baud(unsigned baud) {
 		return rc;
 	if (p.event != COMPLETE || p.len != 4)
 		return -EPROTO;
-	return platform_bt_set_baud(baud);
+	rc = platform_bt_set_baud(baud);
+	/* The controller changes its own rate only after its reply. On the owner's S75 a command sent
+	 * at once was lost in 12 of 19 starts. */
+	if (!rc)
+		usleep(BAUD_SETTLE_MS * 1000u);
+	return rc;
 }
 
 static int benchmark(unsigned baud) {
