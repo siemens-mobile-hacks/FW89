@@ -13,7 +13,16 @@
 # The driver's transmit side runs on the low priority work queue (tun_txavail_work), which
 # polls the stack for the next packet whenever the TUN's reader caught up: the work queue and
 # a stack for the TCP output on it. The stack's packets come from the I/O buffer pool (MM_IOB,
-# selected by TCP's read-ahead): 64 buffers hold about seven full packets.
+# selected by TCP's read-ahead and write buffers): 96 buffers hold about ten full packets.
+#
+# TCP_WRITE_BUFFERS: without them send() waits until the other side has acknowledged the data,
+# for as long as that takes and also on a non-blocking socket, and poll() always finds a socket
+# writable. An app that uses sockets on the UI thread (the SDK allows it) would stop the UI
+# until its watchdog switches the phone off. SEND_BUFSIZE bounds what a connection may queue,
+# so that uploads leave buffers to receive with.
+# NET_ALLOC_DEVIF_CALLBACKS: a connection with write buffers holds two of the stack's callbacks, also
+# in the two minutes after its close. Eight such connections use up the 16, and then poll() of any
+# socket fails with EBUSY: more are allocated when needed.
 #
 # ALLOW_BSD_COMPONENTS: NuttX hides its TUN driver (drivers/net/tun.c, BSD-3-Clause, like the
 # rest of NuttX permissive) behind this switch. Nothing else it gates (crypto, NFS, SPIFFS, BLE)
@@ -42,14 +51,17 @@ CONFIG_CRYPTO_RANDOM_POOL=y
 CONFIG_DEV_URANDOM=y
 CONFIG_DEV_URANDOM_RANDOM_POOL=y
 CONFIG_ALLOW_BSD_COMPONENTS=y
-CONFIG_IOB_NBUFFERS=64
+CONFIG_IOB_NBUFFERS=96
 CONFIG_NET=y
 CONFIG_NET_IPv4=y
 CONFIG_NET_LOOPBACK=y
 CONFIG_NETDEV_LATEINIT=y
 CONFIG_NET_ROUTE=y
 CONFIG_NET_SOCKOPTS=y
+CONFIG_NET_SEND_BUFSIZE=4096
+CONFIG_NET_ALLOC_DEVIF_CALLBACKS=1
 CONFIG_NET_TCP=y
+CONFIG_NET_TCP_WRITE_BUFFERS=y
 CONFIG_NET_TUN=y
 CONFIG_NET_UDP=y
 CONFIG_NETDB_DNSCLIENT=y

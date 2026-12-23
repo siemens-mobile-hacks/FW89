@@ -89,9 +89,10 @@ An app may also have a console command of its own for debug builds, `command` in
 | Header | What it covers |
 |---|---|
 | `version.h` | `FW89_API_VERSION` (major << 8 \| minor), `fw89_api_version()` of the firmware |
-| `app.h` | The app definition (`create`, `destroy`, `open`, name, menu icon, status line), app data, keep running in the background, close; starting another app with an argument (`fw89_app_start`), the app list; screens (push, pop, rebuild, context); strings: `fw89_tr`, plurals `fw89_trn`, `fw89_lang`, sizes `fw89_format_size`; names in the library's order `fw89_collate`, `fw89_same_name` |
+| `app.h` | The app definition (`create`, `destroy`, `open`, name, menu icon, status line), app data, keep running in the background, close; starting another app with an argument (`fw89_app_start`), opening a file in the app for its type (`fw89_open_file`), the app list; screens (push, pop, rebuild, context); strings: `fw89_tr`, plurals `fw89_trn`, `fw89_lang`, sizes `fw89_format_size`; names in the library's order `fw89_collate`, `fw89_same_name` |
 | `input.h` | Key events (press, release, repeat, long; roles and digits), `fw89_key_digit`, game actions `fw89_key_game` (Up/Down/Left/Right/Fire, A–D on 1/3/7/9) |
-| `ui.h` | Screen chrome (title, data title, pill, softkeys, wallpaper, no clock); bodies: lists (single and double rows, digits, focus, a path line), text view, empty state, and the **panel** (boxes, text, icons, images, bars with in-place setters); editor, sheets, dialogs, progress, toasts, errors, the volume HUD; theme colours, gaps and sizes (`fw89_ui_size`); the idle wallpaper (`fw89_wallpaper_set`: a JPEG or PNG, fitted and kept in `/data`) |
+| `ui.h` | Screen chrome (title, data title, pill, softkeys, wallpaper, no clock); bodies: lists (single and double rows, digits, focus, a path line), text view, empty state, and the **panel** (boxes, text, icons, images, bars with in-place setters); editor (plain, prose, for a password), folder and file picker, sheets, dialogs, progress, toasts, errors, the volume HUD; theme colours, gaps and sizes (`fw89_ui_size`); the idle wallpaper (`fw89_wallpaper_set`: a JPEG or PNG, fitted and kept in `/data`) |
+| `emoji.h` | The library with the pictures of emoji that an app may bring for the UI's text |
 | `icons.h` | The icon set (Phosphor), `FW89_ICON_FILL` for the filled weight |
 | `canvas.h` | RGB565 surfaces (`fw89_surface_new`, fill, blit, line), `fw89_rgb`, theme colours as RGB565; a surface is shown with `fw89_el_image` and `fw89_el_refresh` |
 | `timer.h` | UI-thread timers (one-shot or repeating, stopped with their app), a millisecond clock, the date and time and setting them (`fw89_time_set`), the clock and date in the user's format |
@@ -101,7 +102,7 @@ An app may also have a console command of its own for debug builds, `command` in
 | `bus.h` | Subscriptions to battery, card, playback, setting, SMS and media events (`fw89_subscribe` with a mask), the current status (`fw89_status_get`, with the battery's voltage) |
 | `settings.h` | An app's own settings (a table of int, bool and string keys, stored in `/data/fw89var/settings/app-<name>`, shared between opens), and the phone's settings `fw89_sys_get/_set` (language, 24-hour clock, time zone, volume, key tones and clicks, EQ, pause on unplug, brightness, backlight, keypad lock, slider lock, legacy tag encoding) and `fw89_sys_reset` |
 | `device.h` | `fw89_device_info`: the phone's model, baseband, hardware ID and slider, FW89's version, git commit and build date (`tools/buildinfo.py`) |
-| `fs.h` | `/data` and `/card`; an app's files (`fw89_fs_app_path`: `/data/fw89var/apps/<id>.<name>`), safe replacement (whole or in steps, never half-written after a power cut), opening with recovery; a volume's free space (`fw89_fs_space`); path helpers (join, name, parent, extension, within) |
+| `fs.h` | `/data` and `/card`; an app's files (`fw89_fs_app_path`: `/data/fw89var/apps/<id>.<name>`), safe replacement (whole or in steps, never half-written after a power cut), opening with recovery; a volume's free space (`fw89_fs_space`); path helpers (join, name, parent, extension, within); what a file is by its name (`fw89_file_kind`) |
 | `audio.h` | Playback control on audiod (open, play, pause, stop, seek, state; the state as the UI's last event left it, `fw89_audio_state_cached`, which never waits), volume (15 steps on audiod's 0-20), equaliser presets, beeps |
 | `picture.h` | Picture files (JPEG, PNG, GIF, WebP, BMP, WBMP, TGA, PNM, ICO): what a file is (`fw89_picture_probe`, `fw89_picture_name` by extension), and an RGB565 copy that fits a box (`fw89_picture_open`, an animation's next frame `fw89_picture_next`), with progress and cancel; on the app's own thread, not the UI's |
 | `video.h` | Video files (3GP, MP4/M4V/MOV, AVI, FLV, MKV/WebM; H.264, MPEG-4, H.263, MJPEG, VP8 and others, with AAC, MP3, AMR, PCM or ADPCM sound): what a file is (`fw89_video_name`, `fw89_video_probe`), playback with the sound as the clock (`fw89_video_open`, `_play`, `_pause`, `_seek`), the picture as RGB565 fitted to a view, optionally turned (`fw89_video_view`, `fw89_video_frame`), its info and dropped frames |
@@ -277,8 +278,14 @@ something, the major; `sdk/README.md` lists what each version added.
   `fw89_bluetooth_bond`, `fw89_bluetooth_gamepad` and `fw89_bluetooth_bonds` (`bluetooth.h`, D142).
 - **0.69** adds `fw89_error` (`ui.h`): an error in a dialog over every screen until OK
   (doc/ui/README.md "Errors"); `fw89_toast` is for what the user may miss, and shows up to three
-  lines. The centre key presses a `fw89_dialog`'s only softkey. 0.68 is the version of the
-  `sdk-messenger` branch, not merged yet.
+  lines. The centre key presses a `fw89_dialog`'s only softkey.
+- **0.68** is what a messenger needed (D144). `ui.h`: `fw89_file_pick`, the folder picker choosing a
+  file; `fw89_secret_push`, an editor for passwords; and for panels that lay out texts of any length
+  `fw89_text_lines`, `fw89_ui_gap`, `fw89_el_set_width` and `fw89_el_set_lines`. `app.h`:
+  `fw89_open_file` opens a file in the app for its type, as Files does. `fs.h`: `fw89_file_kind`.
+  `emoji.h`: a library of colour emoji that all text of the UI is drawn with. A send on a
+  non-blocking socket no longer waits, and picking an installed app that runs in the background
+  brings it to the front.
 - **0.67** adds `fw89_textview_wrap`: a text view without line wrapping scrolls sideways. 3 and 9 page
   every text view.
 - **0.66** moves where the IMEI came from out of `struct fw89_device` into

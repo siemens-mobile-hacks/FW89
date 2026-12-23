@@ -277,7 +277,7 @@ struct ui_el {
 	uint16_t icon;
 	int16_t parent;
 	int16_t w, h, stride, width;
-	uint32_t value, max;
+	uint32_t value, max; /* a bar's; a wrapped text's most lines in max */
 	char *text;
 	const uint16_t *px;
 	/* A frame (sdk_ui_frame): XRGB8888 pixels another thread writes, and their owner's calls. */
@@ -326,6 +326,7 @@ struct fw89_screen {
 	struct ui_dialog_state dialog;
 	struct ui_progress_state progress;
 	unsigned sym_focus;
+	bool sym_emoji; /* the symbol sheet shows its emoji */
 	/* LVGL objects while in front */
 	lv_obj_t *obj, *status, *header, *counter, *bodyobj, *softkeys, *ovobj;
 	void *widget; /* the body widget's state (list, text view) */
@@ -511,6 +512,8 @@ void ui_editor_insert(fw89_screen *s, const char *sym);
 /* The editor's text state (NULL on another screen). */
 const struct mt *ui_editor_mt(fw89_screen *s);
 void ui_symbols_open(fw89_screen *s);
+/* Whether s is a prose editor. */
+bool ui_editor_prose(fw89_screen *s);
 /* The terminal body (ui/widgets/terminal.c). */
 struct ui_term;
 void ui_term_build(fw89_screen *s);

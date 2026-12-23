@@ -1142,7 +1142,8 @@ void files_options(fw89_screen *s) {
 	}
 	uint8_t ops[OPT_COUNT];
 	unsigned n = option_list(d, e, ops);
-	const char *open = !e->dir && files_is_audio(e->name) ? "files.play" : "files.open";
+	const char *open =
+	        !e->dir && fw89_file_kind(e->name) == FW89_FILE_AUDIO ? "files.play" : "files.open";
 	for (unsigned i = 0; i < n; i++)
 		items[i] = fw89_tr(ops[i] == OPT_OPEN ? open : keys[ops[i]]);
 	fw89_sheet(s, fw89_tr("ui.options"), items, n, 0, option_chosen);
@@ -1211,7 +1212,7 @@ static void file_type(char *buf, size_t len, const char *path, bool dir) {
 	for (; e[i] && i + 1 < sizeof(ext); i++)
 		ext[i] = (char)(e[i] >= 'a' && e[i] <= 'z' ? e[i] - 32 : e[i]);
 	ext[i] = '\0';
-	if (files_is_audio(path)) {
+	if (fw89_file_kind(path) == FW89_FILE_AUDIO) {
 		uint32_t id = fw89_media_song_at(path);
 		struct fw89_song *song = malloc(sizeof(*song));
 		if (id != FW89_MEDIA_NONE && song && fw89_media_song(id, song) == 0)
@@ -1265,7 +1266,8 @@ static void show_info(fw89_screen *from, const char *path, const struct fop_scan
 		else
 			snprintf(c, sizeof(c), "%s", d);
 		add(in, "files.size", c);
-		uint32_t id = files_is_audio(path) ? fw89_media_song_at(path) : FW89_MEDIA_NONE;
+		uint32_t id = fw89_file_kind(path) == FW89_FILE_AUDIO ? fw89_media_song_at(path)
+		                                                      : FW89_MEDIA_NONE;
 		struct fw89_song *song = id != FW89_MEDIA_NONE ? malloc(sizeof(*song)) : NULL;
 		if (song && fw89_media_song(id, song) == 0 && song->duration_ms) {
 			uint32_t sec = song->duration_ms / 1000;

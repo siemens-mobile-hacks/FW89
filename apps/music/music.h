@@ -130,7 +130,6 @@ void music_push_queue(fw89_app *app);
    waits for it (-EINPROGRESS too); during another step's it is dropped (-EBUSY). -ENOENT: no
    folder queue. Stop forgets the read, and nothing plays from it (closing: the app's timers are
    stopped already). */
-bool music_is_audio(const char *name);
 bool music_folder_start(struct music *m, const char *path);
 bool music_folder_pending(const struct music *m);
 int music_folder_step(struct music *m, enum music_step how);

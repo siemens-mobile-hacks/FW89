@@ -92,6 +92,14 @@ void fw89_app_close(fw89_app *app);
  * error of create.
  */
 int fw89_app_start(const char *id, const char *arg);
+/*
+ * Opens a file in the app for its type, as Files does: a song plays in Music, documents and
+ * archives, videos and pictures go to their viewers and anything else to the text and hex viewer.
+ * Back from there returns to the calling app. Never runs or installs anything: -ENOTSUP for
+ * FW89_FILE_PROGRAM (fw89/fs.h) and what is in /app/bin, which the user opens in Files.
+ * Otherwise 0, or the error of the player or of fw89_app_start. (SDK 0.68)
+ */
+int fw89_open_file(const char *path);
 /* The apps of this build, in menu order: count, then each def (NULL past the end). */
 unsigned fw89_app_count(void);
 const struct fw89_app_def *fw89_app_at(unsigned index);

@@ -23,6 +23,7 @@
 
 #ifdef FW89_CJK_PACKAGE
 #include "ui/cjk_font.h"
+#include "ui/emoji_font.h"
 #endif
 #include "ui/core.h"
 #include "ui/t9.h"
@@ -383,6 +384,12 @@ int fw89_app_start_file(const char *path, const char *arg, char *why, size_t len
 			if (err < 0 && err != -EINPROGRESS)
 				snprintf(why, len, "%s: %s", a->def->id, ui_tr("program.cant_start"));
 			return err == -EINPROGRESS ? 0 : err;
+		}
+		/* An installed app left running in the background comes to the front. */
+		for (unsigned i = 0; i < napps; i++) {
+			a = &apps[i];
+			if (a->running && a->module && !strcmp(module_name(a->module), id))
+				return fw89_app_start(a->def->id, arg);
 		}
 	}
 	struct module *m = module_load(path, FW89_MODULE_UI, why, len, &err);
@@ -2066,6 +2073,7 @@ void ui_appmgr_init(void) {
 	int stale = fw89_store_start();
 #ifdef FW89_CJK_PACKAGE
 	ui_cjk_start();
+	ui_emoji_start();
 #endif
 #ifdef FW89_T9_PACKAGES
 	t9_start();

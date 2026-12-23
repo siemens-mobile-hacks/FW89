@@ -418,7 +418,7 @@ state follow as mediad's and audiod's events arrive.
 | `progress` | Progress dialog: file being copied, bar, "2 of 3", percent, bytes done/total | Right softkey: Cancel. Ends with a toast ("3 files copied"). A move to the other drive deletes only what it copied: files that came to the folder or changed during the copy stay in it, and a dialog says so |
 | `delete` | Delete confirmation: name, size (and file count for folders), "This can't be undone." | Left softkey: Delete. Right softkey: Cancel |
 | `rename`, `rename-latin`, `rename-empty`, `new-folder` | Multi-tap editor, see below (`rename-empty`: the field erased, so the right softkey reads Back) | see below |
-| `symbols` | Symbol table (7 columns) over the editor | Joystick (by rows of 7), centre/left softkey inserts, Back or `*` closes; hold `*`: the other alphabet |
+| `symbols` | Symbol table (7 columns) over the editor | Joystick (by rows of 7), centre/left softkey inserts, Back or `*` closes; hold `*`: the other alphabet. In a prose editor, with an emoji library installed (SDK `emoji.h`), `*` turns to a page of emoji first and then closes |
 | `file-info` | Name, the package's friendly name for an `.elf`, a `.pkg89` or a folder of `/app/share` (D111), type, size (with bytes), length for audio, file count for folders, modified, location | scroll |
 | `folder-empty`, `no-card` | Empty states: "Folder is empty / Options → New folder"; "No memory card / Insert a card to see its files" | – |
 | `toast` | Toast above the softkey bar; errors are dialogs ([Conventions](#conventions)) | – |
@@ -469,6 +469,10 @@ rules (D139, 2026-12-19): the left softkey changes the word and `#` turns T9 on 
 - Learning remembers confirmed words and adjacent pairs locally, even if the message
   is never sent. Turning learning off keeps earlier entries. My dictionary lets you
   add and delete words or clear all words and pairs. Reset settings keeps the dictionary.
+
+**For a password** (`fw89_secret_push`, SDK 0.68) the multi-tap editor shows asterisks, except for
+the letter still being picked. It starts with small Latin letters in every language, and neither T9
+nor its learning sees the text.
 
 **Multi-tap editor** (rename, new folder, the browser's address): the keys are the stock
 EL71's, as facts from its firmware (the addresses are below, under *Letters*).
@@ -538,6 +542,10 @@ own copy-to picker stays as it is (it walks Cache, Config and the read-only volu
 | Id | Screen | Keys |
 |---|---|---|
 | `folder-pick` | The caller's title; the path line (*Choose a drive*, or the folder as *Phone/A/B*). Drives: an optional reset row (*Default*, with what it means below it), Phone with its free space, Memory card while one is in. A folder: *Up one level*, *New folder* (if the caller offers it), its sub-folders by name (hidden ones left out). It opens in the folder in use; one that is missing opens at what is left of it | Centre/Right: open; Left: up. Left softkey (in a folder): *Select*, this folder. Right softkey: Cancel. *New folder* opens the multi-tap editor (FAT names; the phone's name limit); the new folder opens, ready to be chosen. A card taken out or a folder removed meanwhile: the picker goes back to the drives or the nearest folder left |
+
+`fw89_file_pick` (SDK 0.68) is the same screen for choosing a file: the files come after the
+folders, with the icon of their kind, and Centre or Right on one chooses it. There is no *Select*,
+*New folder* or reset row.
 
 `fw89_folder_display` gives a path as the picker shows it (*Phone/A*, *Memory card/DCIM*).
 Goldens `folder-pick-*` (`test/ui/folder-pick.walk`, host and emulator; in the emulator it makes

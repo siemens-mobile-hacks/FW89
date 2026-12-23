@@ -151,8 +151,6 @@ const char *files_error_text(char *buf, size_t len, int err, int drive);
 void files_error(fw89_screen *s, const char *title_key, int err, int drive);
 
 /* The type of a file by its name. */
-bool files_is_audio(const char *name);
-bool files_is_document(const char *name);
 bool files_is_jar(const char *name);
 /* An FW89 program, app or library (D111): a name ending in ".elf". */
 bool files_is_program(const char *name);

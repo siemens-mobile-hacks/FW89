@@ -29,5 +29,8 @@ void ui_cjk_start(void);
 /* The UI thread around its work (LVGL's timers and refresh): the store waits for the end of it
    before it writes. */
 void ui_cjk_busy(bool busy);
+/* For a font whose glyphs the store opened or is about to close, from its pin's changed(), the
+   glyphs taken away first: waits for the UI to be done with them, and measures all text again. */
+void ui_cjk_changed(bool open);
 /* "font", "boxes" or "none" (an image with the CJK glyphs of its own). */
 const char *ui_cjk_state(void);

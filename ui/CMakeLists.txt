@@ -66,7 +66,7 @@ endif()
 # The CJK fallbacks' glyphs as the cjkfont package (FW89_CJK_PACKAGE, D131): a library of the
 # generated fonts, which the UI keeps open through the store (theme/cjk_font.c).
 if(FW89_CJK_PACKAGE)
-	target_sources(fw89_ui PRIVATE theme/cjk_font.c)
+	target_sources(fw89_ui PRIVATE theme/cjk_font.c theme/emoji_font.c)
 	target_compile_definitions(fw89_ui PRIVATE FW89_CJK_PACKAGE)
 	set(dir "${FW89_OUT}/packages")
 	set(elf "${dir}/cjkfont.elf")

@@ -12,6 +12,7 @@
 #include <fw89/canvas.h>
 #include <fw89/cell.h>
 #include <fw89/device.h>
+#include <fw89/emoji.h>
 #include <fw89/fs.h>
 #include <fw89/icons.h>
 #include <fw89/input.h>
