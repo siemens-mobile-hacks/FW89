@@ -19,6 +19,7 @@
 #include <hal/os.h>
 #include <hal/pmic.h>
 #include <hal/pmic_audio.h>
+#include <hal/vibra.h>
 #include <hal/w2182.h>
 #include <peripheral/pmic/D1094XX.h>
 
@@ -265,6 +266,21 @@ static void run(uint8_t id) {
 	EXPECT(log_[nlog - 1].reg == D1094XX_SUPPLY_ENABLE_1 && log_[nlog - 1].value == e->card_off,
 	        "id 0x%02x: switch-off 0x%02x", id, log_[nlog - 1].value);
 
+	const uint8_t supplies[] = {0x01, 0x09, 0x0d};
+	for (unsigned i = 0; i < sizeof(supplies); i++) {
+		regs[7] = supplies[i];
+		regs[0x47] = 1;
+		EXPECT(hal_vibra_init() && !regs[0x47], "motor initialized off");
+		EXPECT(hal_vibra_write(84) && regs[0x47] == 84, "motor on");
+		EXPECT(regs[7] == supplies[i], "motor changed supply");
+		regs[7] ^= 4;
+		EXPECT(!hal_vibra_write(85) && regs[0x47] == 84, "motor drive limit");
+		EXPECT(hal_vibra_write(0) && !regs[0x47], "motor off");
+		EXPECT(regs[7] == (supplies[i] ^ 4), "motor restored stale boost");
+	}
+	regs[7] = 8;
+	EXPECT(!hal_vibra_init() && regs[7] == 8, "unexpected supply left alone");
+
 	/* D38: every write above is on the RAM-boot list for this identification. */
 	for (unsigned int i = 0; i < nlog; i++)
 		EXPECT(hal_pmic_allowed(id, log_[i].reg, log_[i].value),
@@ -274,6 +290,7 @@ static void run(uint8_t id) {
 
 	/* ... and no other type's values for the type-dependent registers. */
 	for (unsigned int v = 0; v < 256; v++) {
+		EXPECT(hal_pmic_allowed(id, 0x47, (uint8_t)v) == (v <= 84), "vibra range");
 		bool sc = e->supply_control >= 0 && v == (unsigned int)e->supply_control;
 		bool light = v == e->light_off || v == e->light_on;
 		bool rfv = v == e->rf1 || v == e->rf2;

@@ -122,9 +122,11 @@ stock firmware version (`45` on the EL71), `microedition.encoding` is `ISO8859_1
 `microedition.platform` is FW89's own string unless the suite asks for the phone's
 `SIE-<model>/<version>` ([java.md](java.md), "System properties"; D68).
 
+`Vibrator` and `Display.vibrate` use [powerd](powerd.md). Siemens continuous vibration
+lasts until stopped, replaced, or the VM exits.
+
 ## What does nothing, and why
 
-- **Vibration** (`Vibrator`, `Display.vibrate`): FW89 has no vibrator driver.
 - **Sounds that are not MIDI** (a `Player` of WAV, MP3 or AMR): silent; the end comes about a
   second after the start. MIDI, tone sequences
   and `Melody` play through the DSP's synth ([java.md](java.md), "Sound"); single tones

@@ -327,14 +327,16 @@ public final class Native {
 	}
 
 	/* What the MIDlet asked of the phone's devices, for the tests. */
-	public static int vibrated, lit, tones;
+	public static int vibrated, vibraStrength, lit, tones;
 
 	public static String rmsDir() {
 		return System.getProperty("fw89.rms", "tmp/rms") + "/";
 	}
 
-	public static void vibrate(int ms) {
-		vibrated += ms;
+	public static boolean vibrate(int ms, int strength) {
+		vibrated = ms;
+		vibraStrength = strength;
+		return true;
 	}
 
 	public static void backlight(int ms) {

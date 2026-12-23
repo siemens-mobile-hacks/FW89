@@ -66,6 +66,7 @@
 	X(POWERD_REQ_RESTART,      0x020A) /* the clean switch-off, then a reset (one-way) */ \
 	X(POWERD_REQ_CHARGE_DIAG,  0x020B) /* the charging diagnostics */ \
 	X(POWERD_REQ_CHARGE_HISTORY, 0x020C) /* the charging state's last changes */ \
+	X(POWERD_REQ_VIBRATE,      0x020D) \
 	X(POWERD_EVT_CHARGER,      0x0240) /* BUS_TOPIC_BATTERY: platform/power.h power_charger_event */ \
 	X(POWERD_EVT_BATTERY,      0x0241) /* BUS_TOPIC_BATTERY, with the rest of powerd's events */ \
 	X(POWERD_EVT_SCREEN,       0x0242) \

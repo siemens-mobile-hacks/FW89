@@ -16,6 +16,8 @@
  *   POWERD_EVT_MODE     struct powerd_mode: charge-only mode left (END held) or entered
  *   POWERD_EVT_SHUTDOWN struct powerd_shutdown: switching off now
  * Requests (payload struct powerd_req unless noted; replies carry status 0 or a negative errno):
+ *   POWERD_REQ_VIBRATE .id strength 0..100, .value milliseconds (-1 until cancelled).
+ *                      Zero in either field cancels this sender's pulse.
  *   POWERD_REQ_STATUS    reply struct powerd_status
  *   POWERD_REQ_POWEROFF  the clean switch-off (one-way is fine; it doesn't return)
  *   POWERD_REQ_ACTIVITY  a key was pressed: restarts the timers, lights the screen (the

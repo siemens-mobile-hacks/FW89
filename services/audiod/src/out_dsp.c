@@ -368,9 +368,14 @@ static int o_ringer(void *ctx, unsigned int note) {
 	return audio_route_srt_ringer(note);
 }
 
+static int o_vibra(void *ctx, uint32_t ms) {
+	(void)ctx;
+	return audiod_vibrate(ms);
+}
+
 static const struct srt_out srt_out = {
 	.gain_get = o_gain_get, .mono_get = o_mono_get, .gain_set = o_gain_set, .mono_set = o_mono_set,
-	.ringer = o_ringer, .ended = srt_ended,
+	.ringer = o_ringer, .vibra = o_vibra, .ended = srt_ended,
 };
 
 /* The nth record of the stock's table. */

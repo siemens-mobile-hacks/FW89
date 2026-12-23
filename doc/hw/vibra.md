@@ -1,7 +1,7 @@
 # Vibra on EL71, S75, E71 and S66
 
-All four stocks drive the motor through the PASIC at I²C address `0x31`. The motor supply is
-enabled at startup. A pulse consists of one drive-byte write and a later zero-byte write to
+All four stocks drive the motor through the PASIC at I²C address `0x31`. The stock supply image is
+installed at startup. A pulse consists of one drive-byte write and a later zero-byte write to
 register `0x47`. Stock computes the drive byte from the requested strength, the handset's motor
 calibration and the measured battery voltage. A software timer controls pulse duration.
 
@@ -34,12 +34,14 @@ the motor's current draw and the physical effect of the special code `0x80` rema
 
 ## PASIC wire sequence
 
-1. Use the board's normal PMIC startup. `SUPPLY_ENABLE_2` (`0x07`) bit 0 is `VIBRA_EN`. The
-   legacy-type image `01` and the traced values `09` and `0D` all set it.
-   Verify the bit before accepting requests. If FW89 needs to set it, preserve all other bits
-   using the shared PMIC lock and an update of bit 0 only. Establish `47 = 00` before enabling
-   a disabled motor supply. This initialization order is for FW89. The stock runtime path
-   leaves the supply enabled and writes only `0x47` on start, level change and stop.
+1. Use the board's normal PMIC startup. The legacy image `01` and traced values `09` and
+   `0D` all set `SUPPLY_ENABLE_2` (`0x07`) bit 0. Ghidra confirms that EL71
+   `PASIC_SetVoltage` (A04FB25C) cases 0x10 and 0x11 change bits 0 and 1 respectively
+   in the shadow at A8D9E72F and transfer it to register 7. The selector alone does
+   not establish that bit 0 enables the motor. The BSP calls it `VREGUSB_EN`, and
+   neither `SetVibration` nor `PASIC_SetVibra` changes it. FW89 clears the drive, checks
+   for the stock bit state and declines starts if it is absent. Vibration never changes
+   register 7. The shared USB and backlight paths remain in control of their own bits.
 2. Encode normal compensated level `L` in the range `0..100` as `floor(L * 84 / 100)`. Send a
    one-byte register write `START, 62, 47, code, STOP` (hex bytes, with I²C ACKs as usual).
    `62` is the write address on the wire. Pass the seven-bit address `0x31` to an API that
@@ -77,9 +79,9 @@ observations, so they do not by themselves determine whether the payload is usab
 
 | Phones | EELITE flash offset / size |
 |---|---|
-| EL71, E71 | `0x00040000 / 0x40000` |
+| EL71, E71, S68 | `0x00040000 / 0x40000` |
 | S75 | `0x00040000 / 0x20000` |
-| S66 | `0x00FE0000 / 0x20000` |
+| S66, S65 | `0x00FE0000 / 0x20000` |
 
 | Payload offset | Meaning |
 |---|---|
@@ -167,6 +169,20 @@ derive accepted fallback data from the input fullflash.
   register trace verifies the bus behavior. The physical motor's output, quiet stop and
   full-strength behavior still need handset testing.
 
+### FW89 runtime
+
+`powerd` owns one deadline on the monotonic clock. A successful pulse replaces the
+previous one. A late cancellation from another bus endpoint has no effect. A failed
+transfer triggers a zero write, with failed stops retried every 50 ms. Shutdown prevents
+new starts and attempts a final stop. The power policy on SGOLD2 declines starts in
+charge-only mode and during the empty-battery countdown. This is FW89 policy. The stock
+power-budget resource manager is not reproduced.
+
+Read-only checks with `eelite_find` and `vibra_parse` found ten usable curves in EL71 v45,
+E71 v45, S75 v40, S68 v52, S66 v34 and S65 v58. At a synthetic 3800 mV, 3000 dK and
+strength 100 the calculated drive byte was `48` on that E71 and `4E` on the other five.
+These are sample checks, never model defaults. See [powerd](../powerd.md) for requests.
+
 ### Stock alert patterns
 
 The EL71, E71 and S75 stocks name six effects, Standard, Chopper, Ufo, Shock, Mosquito and Train.
@@ -217,7 +233,7 @@ differs from the p11 dump only outside the code and tables cited here.
 | BFC test command registration | `vibra_register_test_commands` `A05123D8` | `vibra_register_test_commands` `A0206E6C` | `vibra_register_test_commands` `A050C918` | in `vibra_init` |
 | SRT `srt_play_note` and `srt_stop_outputs` | `A06E638A`, `A06E5F30` | `A03120BA`, `A0311C60` | `A06DA1BA`, `A06D9D60` | `A1168744`, `A1168128` |
 | `rs_play_vibra_light_event` | `A06E554E` | `A031127E` | `A06D937E` | see S66 rhythm-sync call sites above |
-| PMIC supply control: `PASIC_SetVoltage` case `0x10`, the `07` bit-0 handler (switch entry `A04FB3E4` / `A04F5C90`) | `A04FB25C` | `A01F20DC` | `A04F5AB4` | `A1006D40` |
+| PMIC selector (rail unverified): `PASIC_SetVoltage` case `0x10`, the `07` bit-0 handler (switch entry `A04FB3E4` / `A04F5C90`) | `A04FB25C` | `A01F20DC` | `A04F5AB4` | `A1006D40` |
 
 The EL71 power-budget call at `A04B3DE2` leads through a veneer to `A01A5404`. S75 uses
 `A01AA350` and E71 uses a veneer at `A07F8208`. EL71 `pasic_i2c_completion` handles `0x70` at
@@ -229,7 +245,9 @@ These cross-references establish the distinction between low-level drive and use
 
 ### Cross-checks and limits of verification
 
-The ARM writer was found once per checked stock. Use this anchor with `tools/re/ff_find.py`,
+Run `python3 tools/re/vibra.py --check` with the `FW89_FULLFLASH_<PHONE>` variables set
+to verify the writer anchor and the fallback digest and endpoints. The ARM writer was
+found once per checked stock. Use this anchor with `tools/re/ff_find.py`,
 then verify the scale and the `0x118`/`0x80` case immediately above the match in Ghidra.
 
 ```sh
@@ -250,3 +268,50 @@ Boot traces with `tools/emu/emu.py start NAME --device siemens-MODEL --flash STO
 and the E71 and S66 `07 = 0D` boost transition. Turning Vibration on under E71 Profiles changed
 the setting without a `0x47` write. Runtime pulse writes and the guards above come from static
 stock analysis. An incoming alert and the motor's physical behavior remain to be verified.
+
+### FW89 implementation checks
+
+Rechecked the five routines from `PASIC_SetVibra` through `vibra_init` in the Ghidra
+table above. On EL71, the below-step branch in `SetVibration` (A04B3D92) precedes even
+the budget query. The voltage guard and `vibra_interpolate_level` (A04B3CEC) each query
+`GetAkku(0,3)`. FW89 uses one fresh reading for both so the voltage it interpolates is
+the voltage it admitted. The EL71 parser at A04B3F20 skips to offset 10 and reads both
+voltage fields high byte first. A04B3F9A copies five 12-byte records on fallback.
+The normal output of A04FBC84 is bounded by 84. FW89 excludes the separate 280 command.
+
+The 60-byte ROM fallback has SHA-256
+`c3e8070ac6d090de2e10c40d294ba756e523f1a53320e0d2f0725fc1915a88f1`.
+Additional byte matches (table, writer's register instruction) are S75 v40
+`A03F9558` / `A01F179C`, S68 v52 `A03BD798` / `A01B5C74` and S65 v58
+`A1311E64` / `A125910C`. For the S68 motor connector see [board fact 55](board-s68.md). The S65
+match is binary evidence only. The build checks the table digest before converting the records to
+the same format as block 147. Missing ROM data leaves only handset calibration available.
+
+### Accessory lock on EL71
+
+The guard before a stock motor note is an **accessory lock**. Both
+`rs_play_vibra_light_event` at A06E556E and `srt_play_note` at A06E63DA call the
+Thumb wrapper `vibra_accessory_locked` at A04B32AA. Its BLX at A04B32AC forwards
+the result of `acc_vibra_locked` at A0544C30.
+That function checks the connected accessory list at A8E26FD4 under its mutex
+against 28 IDs at A081F828. A match returns one and suppresses the note. The
+accessory diagnostic `acc_format_list_and_vibra_lock` at A0544EF0 lists the devices
+and calls the same check at A0544F6C to decide whether to report “Vibra locked”. This gate is separate from
+profile selection and from the temperature and voltage checks in `SetVibration`.
+FW89's [connector detection](accessory.md) classifies line levels into three
+groups. The correspondence to the 28 stock IDs is unverified, so FW89 does not
+yet apply this filter to SRT playback.
+
+### Emulator verification
+
+`test/emu/vibration_test.py` checks drive zero at boot, a 400 ms pulse, a replacement
+at a different strength, a backlight PWM change during that pulse and explicit cancellation
+after the replaced deadline. EL71, E71, S75 and S68 traces showed 406, 403, 403 and
+405 ms respectively. All four wrote `3F` at strength 60, followed by `4E` (EL71, S75,
+S68) or `47` (E71) at strength 100.
+
+On S66 and S65 release images a temporary MIDlet called `Display.vibrate(400)`,
+slept 800 ms, called Siemens `Vibrator.startVibrator()`, slept 500 ms and exited
+without a stop. Register 47 showed zero at boot, a 397 ms (S66) or 391 ms (S65)
+pulse and a second drive cleared on VM exit. These checks establish the register
+sequence and timing only. Motor response still needs handset testing.

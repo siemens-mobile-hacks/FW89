@@ -67,3 +67,11 @@ target_compile_options(test_powerd_io PRIVATE -g -O1 -Wall -Wextra -Werror ${FW8
 target_link_options(test_powerd_io PRIVATE ${FW89_POWERD_SANITIZE})
 target_link_libraries(test_powerd_io PRIVATE pthread)
 add_test(NAME powerd.test_powerd_io COMMAND test_powerd_io)
+
+add_executable(test_vibration test_vibration.c "${FW89_ROOT}/services/powerd/src/vibration.c"
+	"${FW89_ROOT}/platform/power/vibra_curve.c")
+target_include_directories(test_vibration PRIVATE "${FW89_ROOT}/services/powerd/src"
+	"${FW89_ROOT}/platform/include")
+target_compile_options(test_vibration PRIVATE -Wall -Wextra -Werror -UNDEBUG ${FW89_POWERD_SANITIZE})
+target_link_options(test_vibration PRIVATE -Wl,--wrap=clock_gettime ${FW89_POWERD_SANITIZE})
+add_test(NAME powerd.test_vibration COMMAND test_vibration)

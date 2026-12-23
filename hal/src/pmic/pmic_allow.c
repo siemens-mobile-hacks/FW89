@@ -41,6 +41,8 @@ struct allow {
  * that depend on it come from hal_pmic_stock_for() in type_allowed().
  */
 static const struct allow allowed[] = {
+        /* Normal compensated levels only (doc/hw/vibra.md). */
+        RANGE(D1094XX_VIBRA, 0, 84),
         /* BRF6150 reset on PMIC OUTPORT (pmic-stock-writes.md 0x58, board-e71.md fact 8). */
         ONE_ON(ELKA_240, D1094XX_OUTPORT_CONTROL, 0x02),
         ONE_ON(ELKA_240, D1094XX_OUTPORT_CONTROL, 0x06),

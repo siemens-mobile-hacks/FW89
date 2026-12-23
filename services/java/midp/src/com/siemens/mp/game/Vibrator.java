@@ -3,17 +3,18 @@ package com.siemens.mp.game;
 
 import fw89.midp.Native;
 
-/* The Siemens API's vibrator: FW89 has no vibrator driver yet, so Native.vibrate does nothing. */
+/* Siemens uses a separate start/stop pair for continuous vibration. */
 public class Vibrator {
 	public static void triggerVibrator(int duration) {
-		Native.vibrate(duration);
+		if (duration >= 0)
+			Native.vibrate(duration, 100);
 	}
 
 	public static void startVibrator() {
-		Native.vibrate(-1);
+		Native.vibrate(-1, 100);
 	}
 
 	public static void stopVibrator() {
-		Native.vibrate(0);
+		Native.vibrate(0, 0);
 	}
 }

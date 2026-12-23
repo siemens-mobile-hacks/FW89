@@ -1,5 +1,5 @@
 <!-- SPDX-License-Identifier: MIT -->
-# FW89 SDK v0.69
+# FW89 SDK v0.70
 
 The SDK is everything an app in `apps/` may use: the headers in `sdk/include/fw89` and POSIX.
 The build rejects any other include from an app (`tools/check_includes.py`, layer `apps`), so an
@@ -276,6 +276,7 @@ something, the major; `sdk/README.md` lists what each version added.
   `_chosen` and `_set` (`fs.h`), which Settings → Storage chooses with it.
 - **0.56** adds the Bluetooth calls `fw89_bluetooth_share`, `fw89_bluetooth_ssh_control`,
   `fw89_bluetooth_bond`, `fw89_bluetooth_gamepad` and `fw89_bluetooth_bonds` (`bluetooth.h`, D142).
+- **0.70** adds timed vibration with `fw89_app_vibrate` in `app.h`.
 - **0.69** adds `fw89_error` (`ui.h`): an error in a dialog over every screen until OK
   (doc/ui/README.md "Errors"); `fw89_toast` is for what the user may miss, and shows up to three
   lines. The centre key presses a `fw89_dialog`'s only softkey.

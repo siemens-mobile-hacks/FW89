@@ -9,7 +9,8 @@ public class Vibrator {
 	public static final int VIBRATE_LONG = 1;
 
 	public static void vibrateFor(int ms) {
-		Native.vibrate(ms);
+		if (ms >= 0)
+			Native.vibrate(ms, 100);
 	}
 
 	public static void setVibrateTone(int tone) {

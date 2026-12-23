@@ -46,6 +46,8 @@ void audiod_stop(void);
 /* Run between tracks only, on an idle phone. */
 void audiod_bench_mode(bool arm_filter, bool force_codec);
 #endif
+/* SRT motor note, zero stops. */
+int audiod_vibrate(uint32_t ms);
 int audiod_platform_config(struct audiod_config *cfg);
 
 /* Counters for `fw89 audio` and the emulator tests. */

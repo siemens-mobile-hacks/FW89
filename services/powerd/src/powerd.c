@@ -33,6 +33,7 @@
 #include <telephony/telephony.h>
 
 #include "core.h"
+#include "vibration.h"
 #include "io.h"
 #include "power_settings.h"
 
@@ -924,6 +925,13 @@ static void request(const struct bus_msg *m, int len, uint32_t now) {
 			if (answer)
 				bus_reply(P.bus, m, 0, NULL, 0);
 			powerd_restart("request");
+		case POWERD_REQ_VIBRATE:
+			if (len != (int)sizeof(req))
+				ret = -EINVAL;
+			else
+				ret = vibration_request(m->h.sender, req.id, req.value,
+				        P.mode == POWERD_MODE_NORMAL && P.bat.alert != POWERD_ALERT_EMPTY);
+			break;
 		case POWERD_REQ_ACTIVITY:
 			apply(policy_activity(&P.pol, now), now);
 			break;
@@ -1053,6 +1061,7 @@ static void *thread(void *arg) {
 		if (P.dsp_armed && !P.playing && P.pol.screen == POWERD_SCREEN_OFF)
 			wait = sooner(wait, (int32_t)(P.dsp_next - now) > 0 ? P.dsp_next - now : 0);
 
+		wait = sooner(wait, vibration_wait());
 		struct pollfd pfd[2] = {{.fd = P.bus ? bus_fd(P.bus) : -1, .events = POLLIN},
 		                        {.fd = forward ? P.chg_fd[0] : -1, .events = POLLIN}};
 		watchdog_idle(P.wdt);
@@ -1064,6 +1073,7 @@ static void *thread(void *arg) {
 		while (P.bus && (len = bus_recv(P.bus, &m, 0)) != -EAGAIN) {
 			if (len >= 0)
 				message(&m, len, now);
+			vibration_wait();
 			P.dsp_armed = true;
 		}
 
@@ -1140,6 +1150,7 @@ int powerd_start(void) {
 	P.wdt = watchdog_register("powerd", WDT_TIMEOUT_MS);
 	if (ret < 0)
 		say("display failed %d", ret);
+	vibration_init();
 	P.bus = bus_open(BUS_EP_POWERD, 0);
 	if (!P.bus)
 		say("bus open failed %d", -errno);
@@ -1271,6 +1282,7 @@ static int leave_mark(const char *path) {
    each, so that only a step that hangs is one for the watchdog. */
 static void wind_down(const char *reason, bool restart) {
 	pthread_mutex_lock(&shutdown_lock); /* never unlocked: one switch-off */
+	vibration_shutdown();
 	struct powerd_shutdown s = {.restart = restart};
 	snprintf(s.reason, sizeof(s.reason), "%s", reason);
 	say("%s %s", restart ? "restart" : "shutdown", reason);

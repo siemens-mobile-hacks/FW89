@@ -248,6 +248,10 @@ static void deliver(const struct fw89_event *ev) {
 }
 
 void ui_sdk_app_closed(fw89_app *app) {
+	if (ui_power.vibrator == app) {
+		fw89_app_vibrate(app, 0, 0);
+		ui_power.vibrator = NULL;
+	}
 	if (ui_power.keeper == app)
 		fw89_app_keep_screen_on(app, false);
 	for (unsigned i = 0; i < SUB_MAX; i++)
@@ -584,6 +588,19 @@ void fw89_app_keep_screen_on(fw89_app *app, bool on) {
 	else if (ui_power.keeper == app)
 		ui_power.keeper = NULL;
 	power_inhibit_update();
+}
+
+int fw89_app_vibrate(fw89_app *app, unsigned strength, uint32_t ms) {
+	if (!app || strength > 100 || ms > INT32_MAX)
+		return -EINVAL;
+	bool cancel = !strength || !ms;
+	if (cancel && ui_power.vibrator != app)
+		return 0;
+	struct powerd_req req = {.id = (int32_t)strength, .value = (int32_t)ms};
+	int ret = powerd_call(POWERD_REQ_VIBRATE, &req);
+	if (!ret)
+		ui_power.vibrator = cancel ? NULL : app;
+	return ret;
 }
 
 void fw89_restart(void) {

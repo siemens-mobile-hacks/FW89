@@ -43,6 +43,7 @@ static void load_calibration(void) {
 
 		if (strcmp(r->name, "EELITE") != 0)
 			continue;
+		vibra_load((const uint8_t *)(uintptr_t)r->start, r->size);
 		int ret = eelite_find((const uint8_t *)(uintptr_t)r->start, r->size, CALIBRATION_BLOCK, &b);
 		if (ret == 0) {
 			power_calibration_parse(b.data, b.size, b.version, &cal);

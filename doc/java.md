@@ -97,7 +97,7 @@ supplied by a suite from those it expects the firmware to provide.
   in `keyPressed`, as the stock S68 delivers them: [java-siemens-keys.md](java-siemens-keys.md)).
   Super Stack Attack and Vijay Singh Pro Golf play with FW89's M3G ("M3G" below; "The
   phones' own MIDlets" below has the content sets of the S68, E71, EL71, S75 and SL75).
-  AMF Xtreme Bowling has no `MIDlet-1`. Sound, vibration, networking and messaging do nothing or
+  AMF Xtreme Bowling has no `MIDlet-1`. Sound, networking and messaging do nothing or
   fail cleanly (below).
   **Three ways a MIDlet had of stopping the phone are closed** (each with a jar of FW89's own
   in the emulator test): a wake-up while the event loop waits unblocked the waiting thread
@@ -115,8 +115,8 @@ supplied by a suite from those it expects the firmware to provide.
 - **Sound and vibration** (`javax.microedition.media`, `com.siemens.mp.game.Sound`, Nokia's
   `Sound`, Samsung's `AudioClip`, `Display.vibrate`): MIDI and tone sequences play through the
   DSP's synth ("Sound" below); single tones play through audiod's tone request (the Siemens and
-  MIDP `playTone`, Nokia's `Sound(freq, ms)`). WAV, MP3, AMR and MMF players are silent and
-  vibration does nothing (no vibrator driver). A game never fails for it: a silent player
+  MIDP `playTone`, Nokia's `Sound(freq, ms)`). Vibration uses [powerd](powerd.md).
+  WAV, MP3, AMR and MMF players are silent. A game never fails for it: a silent player
   reports that it starts and ends as a real one would, and a locator of a resource the jar does
   not have fails as on the phones. The backlight requests (`Light.setLightOn`, Siemens effects)
   reach powerd. [java-siemens-api.md](java-siemens-api.md) lists what else does nothing.
@@ -1458,7 +1458,7 @@ automatic keypad lock is set (it is off by default) and the phone sat on the idl
    fdlibm's `asin`, `acos`, `atan` and `atan2` (`jvm_fplib_*`) but no native for them.
    `Double.parseDouble` refuses "NaN" and "Infinity" ("Doubles").
 2. Stock jars and games: networking, MascotCapsule 3D, GIF and BMP in
-   `createImage`, MIDI and WAV players and a vibrator driver
+   `createImage`, MIDI and WAV players
    ([java-siemens-api.md](java-siemens-api.md)).
 3. The compiler's CSE miscompile ("The dynamic compiler"): find the method, then turn CSE on
    again if it gains anything. Jazelle: the owner's probe results decide the back end.

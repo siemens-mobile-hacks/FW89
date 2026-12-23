@@ -31,7 +31,7 @@ for every second one, `—` for none.
   (`55=0C 43=22 53=9F`) and one system tone (`55=03 43=22 53=9E 40=1E`) reached the headset before
   the emulator's sleep stall ([emu gap](../emu-gaps/README.md#fixed-upstream));
   no headset playback, volume steps or 43 = 01. Not traced on the S68: headset playback, calls,
-  ringing, vibra and charging; those registers have only the values seen.
+  ringing, vibra and charging. The vibra range below comes from the stock writer.
 - **S-RF** (2026-12-10, radio on in RAM boot): a network start on each stock phone, 60 s from
   power-on on the emulator's built-in cell (`emu.py start rfon-stock-<board>-cell --device
   siemens-<board> --flash <fullflash> --trace-io PMIC --trace-time`; EL71v45, S75v40, S68v52).
@@ -73,7 +73,7 @@ for every second one, `—` for none.
 | 0x44 | AMPLIFIER_GAIN_2 | 24, 62, 79 | 24, 62, 79 | 24, 62, 79 | 79 boot; EL71 62 key click (S75 from its code, [pmic.md](pmic.md) fact 44); 24 switch-off |
 | 0x45 | AMPLIFIER_GAIN_3 | 39 | 39 | 39 | boot |
 | 0x46 | — | 00, 5F, 67 | 5F, 67 | 00, 5F, 67 | S75 00 boot; EL71 67 first key click (S75 from its code, [pmic.md](pmic.md) fact 44); 5F switch-off |
-| 0x47 | — | 00 | — | 00 | boot |
+| 0x47 | VIBRA | 00-54 | 00-54 | 00-54 | [Normal drive range from stock code](vibra.md), only zero observed at boot on S75 and S68 |
 | 0x48, 0x49, 0x4A, 0x4B, 0x4C, 0x4D, 0x4E, 0x56, 0x57 | PP_AMPLIFIER_1, SWITCH_MUX_1, PP_ROUTE_1, ADC_CONTROL, PP_AMPLIFIER_2, SWITCH_MUX_2, PP_ROUTE_2, MUX_INPUT, SWITCH_MUX_3 | 00 | 00 | 00 | boot, playback stop |
 | 0x4F | SWITCH_MUX_4 | 00, 03 | 00, 03 | 00, 03 | 03 playback start, 00 stop |
 | 0x50 | AMPLIFIER_GAIN_4_5 | 39, B9, 87-A3/2 | 39, B9, 82-87, 88-98/2 | 39, B9, 84-A0/2 | 39 boot; B9 mute and stop; loudspeaker steps below |

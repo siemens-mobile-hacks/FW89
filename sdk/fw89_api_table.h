@@ -10,7 +10,7 @@
 
 #include <fw89/fw89.h>
 
-#define FW89_API_COUNT 303
+#define FW89_API_COUNT 304
 
 struct fw89_api {
 	unsigned version; /* FW89_API_VERSION */
@@ -318,6 +318,7 @@ struct fw89_api {
 	fw89_screen *(*fw89_file_pick)(fw89_app *app, const struct fw89_folder_pick *def, void *ctx);
 	int (*fw89_ui_gap)(int gap);
 	void (*fw89_error)(const char *text);
+	int (*fw89_app_vibrate)(fw89_app *app, unsigned strength, uint32_t ms);
 };
 
 /* The firmware's table (sdk/src/api_table.c). */
@@ -628,4 +629,5 @@ struct fw89_api {
 		fw89_file_pick, \
 		fw89_ui_gap, \
 		fw89_error, \
+		fw89_app_vibrate, \
 	}

@@ -117,7 +117,7 @@ struct srt_out {
 	int (*gain_set)(void *ctx, uint8_t gain);
 	int (*mono_set)(void *ctx, uint8_t mono);
 	int (*ringer)(void *ctx, unsigned int note); /* 0: off */
-	int (*vibra)(void *ctx, bool on);            /* the stock: SetVibration(100) */
+	int (*vibra)(void *ctx, uint32_t ms); /* strength 100, zero duration stops */
 	/* The DSP block of command 7 (fact 20): nine words, sent as the stock's dsp_rf_adapt_legacy
 	 * (-9) does. NULL or a negative result: no synthesizer sound (the rest plays). */
 	int (*dsp)(void *ctx, const int16_t block[9]);

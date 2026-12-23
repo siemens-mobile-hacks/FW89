@@ -422,7 +422,15 @@ int powerd_cmd(int argc, char *argv[]) {
 		return cpuload();
 	if (!strcmp(what, "charge-log"))
 		return charge_log_cmd();
-	if (!strcmp(what, "fake-mv") && argc >= 3) {
+	if (!strcmp(what, "vibrate") && argc == 4) {
+		char *end;
+		long strength = strtol(argv[2], &end, 10);
+		if (!*argv[2] || *end || strength < 0 || strength > 100)
+			return -EINVAL;
+		long ms = strtol(argv[3], &end, 10);
+		if (*argv[3] && !*end && ms >= 0 && ms <= INT32_MAX)
+			ret = powerd_call(POWERD_REQ_VIBRATE, strength, ms, &reply);
+	} else if (!strcmp(what, "fake-mv") && argc >= 3) {
 		int32_t mv = strcmp(argv[2], "off") ? (int32_t)strtol(argv[2], NULL, 0) : 0;
 		ret = powerd_call(POWERD_REQ_FAKE, POWERD_FAKE_MV, mv, &reply);
 	} else if (!strcmp(what, "fake-charger") && argc >= 3) {
@@ -447,7 +455,7 @@ int powerd_cmd(int argc, char *argv[]) {
 			if (!strcmp(argv[2], names[i]))
 				ret = powerd_call(POWERD_REQ_SET, i, (int32_t)strtol(argv[3], NULL, 0), &reply);
 	} else {
-		printf("powerd: usage: fw89 powerd status | fake-mv MV|off | "
+		printf("powerd: usage: fw89 powerd status | vibrate STRENGTH MS | fake-mv MV|off | "
 		       "fake-charger none|charger|usb|off | fake-temp DK|fail|off | fake-events BITS | "
 		       "set brightness|backlight|autolock N | load | "
 		       "charge-log\n");
