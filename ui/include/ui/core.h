@@ -309,7 +309,8 @@ struct fw89_screen {
 	char *text; /* text view; empty state line */
 	char *hint; /* empty state hint */
 	uint16_t empty_icon;
-	int32_t text_scroll;
+	int32_t text_scroll, text_hscroll;
+	bool text_nowrap; /* fw89_textview_wrap */
 	bool text_log; /* text view: UI_T_SMALL, built scrolled to its end (fw89_textview_log) */
 	struct ui_editor *editor;
 	struct ui_term *term;
@@ -498,6 +499,8 @@ void ui_list_redraw(fw89_screen *s);
 
 void ui_textview_build(fw89_screen *s, const char *text);
 bool ui_textview_key(fw89_screen *s, const struct fw89_key *k);
+/* Lays the text on the screen out again after text_nowrap changed. */
+void ui_textview_rewrap(fw89_screen *s);
 void ui_empty_build(lv_obj_t *parent, uint16_t icon, const char *line, const char *hint);
 
 void ui_editor_build(fw89_screen *s);

@@ -70,6 +70,11 @@ struct tv_text {
 	uint64_t start; /* after the BOM */
 	int width;      /* pixels a line may take */
 	int tab;        /* pixels between tab stops */
+	/* Lines not wrapped: tv_line() goes to the line's end and gives the characters that lie whole
+	   between skip and skip + width, and sets line_w to the whole line's pixels. Lines longer
+	   than TV_BLOCK bytes still go on in the next one. */
+	bool nowrap;
+	int skip, line_w;
 	/* Pixels of one character, as UTF-8 (len bytes). */
 	int (*measure)(void *ctx, const char *utf8, size_t len);
 	void *ctx;

@@ -15,6 +15,23 @@ expect developer/developer-log
 shot log
 key up                        # a line up from the end, when it scrolls
 shot log-up
+key 3                         # a page up, and down again
+shot log-page
+key 9
+key soft_left
+expect developer/developer-log+sheet
+shot log-options
+key center                    # Don't wrap lines
+expect developer/developer-log
+shot log-nowrap
+key right
+shot log-nowrap-right
+key soft_right
+key 2                         # the choice is kept
+shot log-nowrap-again
+key soft_left
+key center                    # Wrap lines
+shot log-wrapped
 key soft_right
 key 3
 expect developer/developer

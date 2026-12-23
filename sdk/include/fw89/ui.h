@@ -170,10 +170,13 @@ void fw89_list_path(fw89_screen *s, const char *path);
 
 /* --- Other bodies ------------------------------------------------------------------------- */
 
-/* Scrolling text (licence texts): Up and Down scroll three lines. */
+/* Scrolling text (licence texts): Up and Down scroll three lines, 3 and 9 a page up and down. */
 void fw89_textview(fw89_screen *s, const char *text);
 /* The same for a log: a smaller font, and it opens at its end. (SDK 0.65) */
 void fw89_textview_log(fw89_screen *s, const char *text);
+/* Whether the text view's lines wrap. They do after fw89_textview() and fw89_textview_log(); off,
+   Left and Right scroll sideways. In build, after either; or later, keeping the place. (SDK 0.67) */
+void fw89_textview_wrap(fw89_screen *s, bool on);
 /* An empty state: a large icon, a line and a hint. */
 void fw89_empty(fw89_screen *s, uint16_t icon, const char *line, const char *hint);
 

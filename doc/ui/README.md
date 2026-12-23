@@ -108,6 +108,8 @@ tokens (the scaled CJK caption face is generated from it).
   from data (file names, tags, paths) end in an ellipsis and scroll sideways when their row is
   focused (28 px/s, 1.2 s pause at each end; LVGL `LV_LABEL_LONG_SCROLL`-style). Tag values are
   shown as stored, never translated.
+- **Text pages** (`fw89_textview()`): Up/Down scroll three lines, 3/9 a page up/down; Left/Right
+  scroll sideways where the page doesn't wrap its lines.
 - **Overlays** (system-modal layer of the app manager): dialogs are centred, options menus are
   bottom sheets, toasts and the volume overlay sit above the softkey bar. A dialog's actions are
   on the softkeys. The scrim is `scrim` from the tokens.
@@ -212,7 +214,8 @@ corresponding keypad key. Empty positions do nothing.
 
 Developer contains Cell monitor, then System log: the newest lines of the system log's RAM ring
 (`fw89_system_log()`, D113's amendment) in the log font (`fw89_textview_log()`: 10/12 px on the
-240 × 320 screens, 5 × 8 pixels on the others), opened at its end; then Logging, the switch of the
+240 × 320 screens, 5 × 8 pixels on the others), opened at its end; its Options (left softkey) turn line
+wrapping off and on (`fw89_textview_wrap()`, kept); then Logging, the switch of the
 system and charging logs (D143). While it is off the System log page says so. Goldens
 `developer-*` (`test/ui/developer.walk`).
 Other lists remaining launchable apps, including About and the SIM menu when available.
@@ -590,8 +593,8 @@ hex* in its options (`apps/viewer`, D79; not in the main menu). The walks are
 
 | Id | Screen | Keys |
 |---|---|---|
-| `viewer` | The file's name as the title (data) and a pill with how far the screen reaches (`38%`). **Text:** the lines in the caption type, wrapped to the width at a space (a word longer than the line is cut), CR LF, LF, a lone CR and FF ending lines, tabs to stops four spaces apart; control characters and bytes that aren't the encoding show as `?`. **Hex:** rows of the offset (hex, 4 to 8 digits as the file's size needs, dimmed), the bytes (`46 57 38 39`) and the same bytes as characters (ASCII, `.` for the rest, secondary colour), in the caption's font with every character one cell wide (`FW89_TEXT_MONO`); the bytes per row are the most of 16, 8, 4, 2, 1 that fit: 4 on the EL71 and the S75. Empty states: *The file is empty*, *Can't open the file*, *Can't read the file* (the card was pulled) | Up/Down: a line (a row). Left/Right: a page. Left softkey: options. Right softkey, END held: back to Files |
-| `viewer+sheet` | Options, titled with the encoding the text is shown in (*Options · Windows-1251*): Show as hex (Show as text), Encoding, Go to start, Go to end, Go to offset | as options sheets |
+| `viewer` | The file's name as the title (data) and a pill with how far the screen reaches (`38%`). **Text:** the lines in the caption type, wrapped to the width at a space (a word longer than the line is cut), CR LF, LF, a lone CR and FF ending lines, tabs to stops four spaces apart; control characters and bytes that aren't the encoding show as `?`. **Hex:** rows of the offset (hex, 4 to 8 digits as the file's size needs, dimmed), the bytes (`46 57 38 39`) and the same bytes as characters (ASCII, `.` for the rest, secondary colour), in the caption's font with every character one cell wide (`FW89_TEXT_MONO`); the bytes per row are the most of 16, 8, 4, 2, 1 that fit: 4 on the EL71 and the S75. Empty states: *The file is empty*, *Can't open the file*, *Can't read the file* (the card was pulled) | Up/Down: a line (a row). 3/9: a page up/down. Left/Right: a page too, or sideways by a third of the screen while lines don't wrap. Left softkey: options. Right softkey, END held: back to Files |
+| `viewer+sheet` | Options, titled with the encoding the text is shown in (*Options · Windows-1251*): Show as hex (Show as text), Encoding, Go to start, Go to end, Go to offset, and for text Don't wrap lines (Wrap lines), which is kept | as options sheets |
 | `viewer+encoding` | Encoding: *Auto (UTF-8)* (what the file was found to be), UTF-8, Windows-1251, UTF-16 (little-endian unless the BOM says otherwise). Choosing one shows the file as text | as options sheets |
 | `editor` | Go to offset: the multi-tap editor; `1000` (decimal), `0x3e8` or `3e8` (hex: with `0x` or a letter a-f), `50%`; anything else keeps the editor open with *Type a number, 0x1F or 50%*. The line (row) with that byte comes to the top, or the last screen | as every editor |
 
@@ -607,6 +610,8 @@ hex* in its options (`apps/viewer`, D79; not in the main menu). The walks are
   the file (`apps/viewer/tv.h`, D79); other text only wraps. *Go to end* reads only the last few
   KB. Switching text and hex or the encoding keeps the place (the line or row with the top's
   byte).
+- **Without wrapping:** a line of the file is one row, cut at the screen's edge, up to 2 KB of the
+  file; longer ones go on in the next row.
 - **Memory:** about 11 KB of heap while it runs (the 8 KB window, the 1 KB width cache, the
   lines on screen), the same for any file size, plus the LVGL objects of the lines on screen (a
   label each; three per hex row).

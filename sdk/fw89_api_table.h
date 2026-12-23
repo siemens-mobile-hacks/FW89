@@ -10,7 +10,7 @@
 
 #include <fw89/fw89.h>
 
-#define FW89_API_COUNT 293
+#define FW89_API_COUNT 294
 
 struct fw89_api {
 	unsigned version; /* FW89_API_VERSION */
@@ -308,6 +308,7 @@ struct fw89_api {
 	void (*fw89_textview_log)(fw89_screen *s, const char *text);
 	void (*fw89_device_imei_source)(char *buf, size_t len);
 	int (*fw89_sim_name)(char *buf, size_t len);
+	void (*fw89_textview_wrap)(fw89_screen *s, bool on);
 };
 
 /* The firmware's table (sdk/src/api_table.c). */
@@ -608,4 +609,5 @@ struct fw89_api {
 		fw89_textview_log, \
 		fw89_device_imei_source, \
 		fw89_sim_name, \
+		fw89_textview_wrap, \
 	}

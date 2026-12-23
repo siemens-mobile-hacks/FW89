@@ -346,6 +346,10 @@ static size_t encode(uint32_t cp, char *u) {
 	return 4;
 }
 
+static bool in_view(const struct tv_text *t, int x, int w) {
+	return !t->nowrap || (x >= t->skip && x + w <= t->skip + t->width);
+}
+
 uint64_t tv_line(struct tv_text *t, uint64_t off, char *out) {
 	char scratch[TV_LINE];
 	char *o = out ? out : scratch;
@@ -385,10 +389,11 @@ uint64_t tv_line(struct tv_text *t, uint64_t off, char *out) {
 			if (!sp)
 				sp = char_width(t, ' ', " ", 1);
 			int stop = (x / t->tab + 1) * t->tab;
-			if (stop > t->width && x > 0)
+			if (!t->nowrap && stop > t->width && x > 0)
 				break;
-			while (x < stop && len < TV_LINE - 1) {
-				o[len++] = ' ';
+			while (x < stop && (t->nowrap || len < TV_LINE - 1)) {
+				if (len < TV_LINE - 1 && in_view(t, x, sp))
+					o[len++] = ' ';
 				x += sp > 0 ? sp : 1;
 			}
 			p += n;
@@ -401,6 +406,15 @@ uint64_t tv_line(struct tv_text *t, uint64_t off, char *out) {
 		char u[4];
 		size_t ul = encode(cp, u);
 		int w = char_width(t, cp, u, ul);
+		if (t->nowrap) {
+			if (len + ul <= TV_LINE - 1 && in_view(t, x, w)) {
+				memcpy(o + len, u, ul);
+				len += ul;
+			}
+			x += w;
+			p += n;
+			continue;
+		}
 		if (x + w > t->width && p > off) {
 			if (cp == ' ')
 				p += n;
@@ -422,6 +436,7 @@ uint64_t tv_line(struct tv_text *t, uint64_t off, char *out) {
 		}
 	}
 	o[len] = '\0';
+	t->line_w = x;
 	return p;
 }
 

@@ -34,6 +34,7 @@ key center                                         # Go to end
 shot text-end
 key soft_left
 key up
+key up
 key center                                         # Go to offset: the editor
 key hash:long                                      # 123
 type 1000
@@ -41,6 +42,27 @@ shot offset-editor
 key soft_left                                      # Done: the line with byte 1000 on top
 expect viewer/viewer
 shot text-offset
+key 3                                              # a page up, a page down
+key 9
+shot text-page-keys
+key soft_left
+key up
+key center                                         # Don't wrap lines
+expect viewer/viewer
+key 3
+key 3
+key 3
+shot text-nowrap
+key right
+shot text-nowrap-right
+key left
+key left
+shot text-nowrap-left
+key soft_left
+key up
+shot options-nowrap
+key center                                         # Wrap lines
+shot text-rewrapped
 ui viewer open {root}/test/ui/viewer/cp1251.txt
 shot cp1251                                        # Windows-1251, found by itself
 ui viewer open {root}/test/ui/viewer/utf16.txt

@@ -41,8 +41,19 @@ enum opt {
 	OPT_START,
 	OPT_END,
 	OPT_OFFSET,
+	OPT_WRAP, /* text only */
 	OPT_COUNT,
 };
+
+enum {
+	KEY_WRAP = 1,
+};
+
+static const struct fw89_setting setting_keys[] = {
+        {.id = KEY_WRAP, .type = FW89_SETTING_BOOL, .name = "wrap", .def = 1},
+};
+static const struct fw89_settings_def settings_def = {
+        .name = "viewer", .version = 1, .keys = setting_keys, .count = 1};
 
 struct viewer {
 	fw89_app *app;
@@ -57,6 +68,10 @@ struct viewer {
 	bool hex;
 	struct tv_text text;
 	struct tv_hex hx;
+	fw89_settings *settings; /* NULL: the choice lasts until the app closes */
+	bool nowrap;
+	int skip;   /* pixels scrolled to the right while lines don't wrap */
+	int widest; /* of the lines on screen */
 	/* What the screen shows: the first line's offset; snap: it is any offset, to be moved to the
 	   start of its line (or row) at the next build. */
 	uint64_t top;
@@ -122,6 +137,7 @@ static void open_file(struct viewer *v, const char *path, enum mode mode) {
 	v->size = 0;
 	v->choice = CH_AUTO;
 	v->top = 0;
+	v->skip = 0;
 	v->snap = true;
 	v->last_ok = false;
 	v->det = (struct tv_detect){.text = true};
@@ -187,6 +203,7 @@ static void set_pill(struct viewer *v) {
 /* Lays out the lines from top and puts them in the elements; false after a read error. */
 static bool render(struct viewer *v) {
 	uint64_t p = v->top;
+	v->widest = 0;
 	for (unsigned r = 0; r < v->rows; r++) {
 		v->starts[r] = p;
 		if (v->hex) {
@@ -204,8 +221,11 @@ static bool render(struct viewer *v) {
 			fw89_el_set_text(v->s, v->el[r][2], chars);
 		} else {
 			v->line[0] = '\0';
-			if (p < v->size)
+			if (p < v->size) {
 				p = tv_line(&v->text, p, v->line);
+				if (v->text.line_w > v->widest)
+					v->widest = v->text.line_w;
+			}
 			fw89_el_set_text(v->s, v->el[r][0], v->line);
 		}
 	}
@@ -250,6 +270,8 @@ static void view_build(fw89_screen *s) {
 	} else {
 		/* A pixel to spare: a label applies kerning, the layout adds single glyphs. */
 		tv_text_init(&v->text, &v->win, enc_of(v), w - 1, measure, v);
+		v->text.nowrap = v->nowrap;
+		v->text.skip = v->skip;
 	}
 	v->last_ok = false;
 	if (v->snap)
@@ -269,6 +291,22 @@ static void view_build(fw89_screen *s) {
 	v->took_ms = now_ms() - t0;
 }
 
+static void redraw(struct viewer *v) {
+	if (!render(v))
+		fw89_screen_rebuild(v->s);
+}
+
+static void scroll_sideways(struct viewer *v, bool right) {
+	int step = v->text.width / 3;
+	int skip = right ? (v->widest > v->skip + v->text.width ? v->skip + step : v->skip)
+	                 : (v->skip > step ? v->skip - step : 0);
+	if (skip == v->skip)
+		return;
+	v->skip = v->text.skip = skip;
+	redraw(v);
+}
+
+/* Up and Down: a line. Left and Right: a page. */
 static void scroll(struct viewer *v, int role) {
 	uint32_t t0 = now_ms();
 	uint64_t top = v->top, last = last_top(v);
@@ -297,8 +335,7 @@ static void scroll(struct viewer *v, int role) {
 	if (top == v->top)
 		return;
 	v->top = top;
-	if (!render(v))
-		fw89_screen_rebuild(v->s);
+	redraw(v);
 	v->took_ms = now_ms() - t0;
 }
 
@@ -409,6 +446,14 @@ static void option_chosen(fw89_screen *s, int index) {
 			fw89_editor_push(v->app, &def, v);
 			break;
 		}
+		case OPT_WRAP:
+			v->nowrap = !v->nowrap;
+			v->skip = 0;
+			v->snap = true;
+			if (v->settings)
+				fw89_settings_set_bool(v->settings, KEY_WRAP, !v->nowrap);
+			fw89_screen_rebuild(s);
+			break;
 		default:
 			break;
 	}
@@ -427,7 +472,8 @@ static void options(struct viewer *v) {
 	items[OPT_START] = fw89_tr("viewer.go_start");
 	items[OPT_END] = fw89_tr("viewer.go_end");
 	items[OPT_OFFSET] = fw89_tr("viewer.go_offset");
-	fw89_sheet(v->s, title, items, OPT_COUNT, 0, option_chosen);
+	items[OPT_WRAP] = fw89_tr(v->nowrap ? "ui.wrap_lines" : "ui.no_wrap");
+	fw89_sheet(v->s, title, items, v->hex ? OPT_WRAP : OPT_COUNT, 0, option_chosen);
 }
 
 static bool view_key(fw89_screen *s, const struct fw89_key *k) {
@@ -436,15 +482,25 @@ static bool view_key(fw89_screen *s, const struct fw89_key *k) {
 		return false;
 	if (v->err || !v->size)
 		return false;
+	int digit = fw89_key_digit(k);
+	if (digit == 3 || digit == 9) {
+		scroll(v, digit == 3 ? FW89_ROLE_LEFT : FW89_ROLE_RIGHT);
+		return true;
+	}
 	switch (k->role) {
 		case FW89_ROLE_SOFT_LEFT:
 			if (k->type == FW89_KEY_PRESS)
 				options(v);
 			return true;
-		case FW89_ROLE_UP:
-		case FW89_ROLE_DOWN:
 		case FW89_ROLE_LEFT:
 		case FW89_ROLE_RIGHT:
+			if (v->nowrap && !v->hex) {
+				scroll_sideways(v, k->role == FW89_ROLE_RIGHT);
+				return true;
+			}
+			/* fall through */
+		case FW89_ROLE_UP:
+		case FW89_ROLE_DOWN:
 			scroll(v, k->role);
 			return true;
 		default:
@@ -477,6 +533,8 @@ static int viewer_create(fw89_app *app) {
 	v->app = app;
 	v->fd = -1;
 	v->err = -ENOENT;
+	v->settings = fw89_settings_open(&settings_def);
+	v->nowrap = v->settings && !fw89_settings_get_bool(v->settings, KEY_WRAP);
 	fw89_app_set_data(app, v);
 	v->s = fw89_screen_push(app, &view_def, NULL);
 	return v->s ? 0 : -ENOMEM;
@@ -506,6 +564,8 @@ static void viewer_destroy(fw89_app *app) {
 	if (!v)
 		return;
 	close_file(v);
+	if (v->settings)
+		fw89_settings_close(v->settings);
 	free(v);
 }
 

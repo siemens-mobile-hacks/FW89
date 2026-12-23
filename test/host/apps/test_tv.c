@@ -382,6 +382,51 @@ static void test_no_cut(void) {
 	file_close(&f);
 }
 
+static void test_nowrap(void) {
+	struct file f;
+	char line[TV_LINE];
+	const char *s = "0123456789 abcdefghij\n\tx\nend";
+	file_open(&f, "nowrap.txt", s, strlen(s), TV_UTF8, 10);
+	f.t.nowrap = true;
+	uint64_t p = tv_line(&f.t, 0, line);
+	CHECK_STR(line, "0123456789");
+	CHECK_EQ(p, 22);
+	CHECK_EQ(f.t.line_w, 21);
+	f.t.skip = 8;
+	tv_line(&f.t, 0, line);
+	CHECK_STR(line, "89 abcdefg");
+	f.t.skip = 18;
+	tv_line(&f.t, 0, line);
+	CHECK_STR(line, "hij");
+	f.t.skip = 2; /* into the tab */
+	uint64_t q = tv_line(&f.t, p, line);
+	CHECK_STR(line, "  x");
+	f.t.skip = 50;
+	CHECK_EQ(tv_line(&f.t, q, line), strlen(s));
+	CHECK_STR(line, "");
+	CHECK_EQ(tv_back(&f.t, q, 1), p);
+	CHECK_EQ(tv_back(&f.t, q, 2), 0);
+	CHECK_EQ(tv_line_of(&f.t, 15), 0);
+	file_close(&f);
+
+	/* Going back finds the lines that going forward gave, also past TV_BLOCK. */
+	static uint8_t text[60000];
+	static uint64_t starts[60000];
+	for (int e = TV_UTF8; e <= TV_UTF16BE; e++) {
+		size_t n = make_text(text, sizeof(text), (enum tv_enc)e), lines = 0;
+		file_open(&f, "nowrap2.txt", text, n, (enum tv_enc)e, 40);
+		f.t.nowrap = true;
+		for (uint64_t at = f.t.start; at < n; at = tv_line(&f.t, at, line))
+			starts[lines++] = at;
+		CHECK(lines > 20);
+		for (size_t i = 1; i < lines; i++) {
+			CHECK_EQ(tv_back(&f.t, starts[i], 1), starts[i - 1]);
+			CHECK_EQ(tv_line_of(&f.t, starts[i]), starts[i]);
+		}
+		file_close(&f);
+	}
+}
+
 static void test_hex(void) {
 	struct tv_hex h;
 	/* The S75: 24 cells; the EL71: 32. */
@@ -427,6 +472,7 @@ int main(int argc, char **argv) {
 		for (unsigned w = 0; w < 3; w++)
 			test_consistent((enum tv_enc)e, widths[w]);
 	test_no_cut();
+	test_nowrap();
 	test_hex();
 	if (failures) {
 		fprintf(stderr, "test_tv: %d failures\n", failures);

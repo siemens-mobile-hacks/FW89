@@ -13,8 +13,8 @@
 #define OVERHANG 2
 
 struct text_w {
-	lv_obj_t *text, *thumb;
-	int32_t height; /* of the text */
+	lv_obj_t *area, *text, *thumb;
+	int32_t height, width; /* of the text */
 	enum ui_type font;
 };
 
@@ -25,7 +25,12 @@ static void place(fw89_screen *s) {
 		s->text_scroll = max;
 	if (s->text_scroll < 0)
 		s->text_scroll = 0;
-	lv_obj_set_y(w->text, -s->text_scroll);
+	int32_t hmax = s->text_nowrap ? w->width - UI_SCREEN_W : 0;
+	if (s->text_hscroll > hmax)
+		s->text_hscroll = hmax;
+	if (s->text_hscroll < 0)
+		s->text_hscroll = 0;
+	lv_obj_set_pos(w->text, -s->text_hscroll, -s->text_scroll);
 	if (w->thumb) {
 		int32_t th = (vh * vh + w->height / 2) / w->height;
 		if (th < 8)
@@ -35,7 +40,7 @@ static void place(fw89_screen *s) {
 	}
 }
 
-static void add_parts(lv_obj_t *box, enum ui_type font, const char *text) {
+static void add_parts(lv_obj_t *box, enum ui_type font, const char *text, bool nowrap) {
 	for (const char *end; text; text = end) {
 		size_t n = strlen(text);
 		end = n > PART_BYTES ? strchr(text + PART_BYTES, '\n') : NULL;
@@ -43,8 +48,13 @@ static void add_parts(lv_obj_t *box, enum ui_type font, const char *text) {
 			n = (size_t)(end++ - text);
 		lv_obj_t *label = ui_label(box, font, UI_C_TEXT2, NULL);
 		lv_label_set_text_fmt(label, "%.*s", (int)n, text);
-		ui_label_wrap(label, 0);
-		lv_obj_set_width(label, LV_PCT(100));
+		if (nowrap) {
+			lv_label_set_long_mode(label, LV_LABEL_LONG_MODE_CLIP);
+			lv_obj_set_size(label, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+		} else {
+			ui_label_wrap(label, 0);
+			lv_obj_set_width(label, LV_PCT(100));
+		}
 	}
 }
 
@@ -56,17 +66,17 @@ void ui_textview_build(fw89_screen *s, const char *text) {
 	struct text_w *w = lv_malloc_zeroed(sizeof(*w));
 	LV_ASSERT_MALLOC(w);
 	s->widget = w;
-	lv_obj_t *area = ui_box(s->bodyobj);
+	lv_obj_t *area = w->area = ui_box(s->bodyobj);
 	lv_obj_set_size(area, UI_SCREEN_W, ui_body_height(s));
 	lv_obj_add_event_cb(area, on_delete, LV_EVENT_DELETE, w);
 	w->font = s->text_log ? UI_T_SMALL : UI_T_CAPTION;
 	w->text = ui_col(area, -OVERHANG);
-	lv_obj_set_size(w->text, UI_SCREEN_W, LV_SIZE_CONTENT);
+	lv_obj_set_size(w->text, s->text_nowrap ? LV_SIZE_CONTENT : UI_SCREEN_W, LV_SIZE_CONTENT);
 	lv_obj_set_style_pad_left(w->text, UI_PAD, 0);
 	lv_obj_set_style_pad_right(w->text, UI_PAD + UI_SCROLLBAR + 2, 0);
 	lv_obj_set_style_pad_top(w->text, UI_SPACE_S, 0);
 	lv_obj_set_style_pad_bottom(w->text, UI_SPACE_S - OVERHANG, 0);
-	add_parts(w->text, w->font, text ? text : "");
+	add_parts(w->text, w->font, text ? text : "", s->text_nowrap);
 	lv_obj_update_layout(w->text);
 	for (uint32_t i = 0; i < lv_obj_get_child_count(w->text); i++) {
 		lv_obj_t *label = lv_obj_get_child(w->text, (int32_t)i);
@@ -74,6 +84,7 @@ void ui_textview_build(fw89_screen *s, const char *text) {
 	}
 	lv_obj_update_layout(w->text);
 	w->height = lv_obj_get_height(w->text);
+	w->width = lv_obj_get_width(w->text);
 	if (w->height > ui_body_height(s)) {
 		lv_obj_t *bar = ui_box(area);
 		lv_obj_set_size(bar, UI_SCROLLBAR, ui_body_height(s));
@@ -90,11 +101,54 @@ void ui_textview_build(fw89_screen *s, const char *text) {
 	place(s);
 }
 
+/* The top line stays where it is, or the end if that was on the screen. */
+void ui_textview_rewrap(fw89_screen *s) {
+	struct text_w *w = s->widget;
+	int32_t max = w->height - ui_body_height(s);
+	bool end = s->text_scroll >= max && (max > 0 || s->text_log);
+	uint32_t part = 0, letter = 0;
+	for (uint32_t n = lv_obj_get_child_count(w->text); part < n; part++) {
+		lv_obj_t *label = lv_obj_get_child(w->text, (int32_t)part);
+		int32_t y = s->text_scroll - lv_obj_get_y(label);
+		if (y < lv_obj_get_height(label) - OVERHANG || part + 1 == n) {
+			lv_point_t at = {0, y > 0 ? y : 0};
+			letter = lv_label_get_letter_on(label, &at, false);
+			break;
+		}
+	}
+	bool top = s->text_scroll == 0;
+	lv_obj_delete(w->area);
+	s->text_hscroll = 0;
+	ui_textview_build(s, s->text);
+	w = s->widget;
+	lv_obj_t *label = lv_obj_get_child(w->text, (int32_t)part);
+	if (end) {
+		s->text_scroll = w->height;
+	} else if (top) {
+		s->text_scroll = 0;
+	} else if (label) {
+		lv_point_t at;
+		lv_label_get_letter_pos(label, letter, &at);
+		s->text_scroll = lv_obj_get_y(label) + at.y;
+	}
+	place(s);
+}
+
 bool ui_textview_key(fw89_screen *s, const struct fw89_key *k) {
 	if (k->type != FW89_KEY_PRESS && k->type != FW89_KEY_REPEAT)
 		return false;
-	int32_t step = 3 * ui_line(((struct text_w *)s->widget)->font);
-	if (k->role == FW89_ROLE_UP)
+	int32_t line = ui_line(((struct text_w *)s->widget)->font), step = 3 * line;
+	int32_t page = ui_body_height(s) / line * line;
+	int digit = fw89_key_digit(k);
+	if (digit == 3)
+		s->text_scroll -= page;
+	else if (digit == 9)
+		s->text_scroll += page;
+	else if (s->text_nowrap && k->role == FW89_ROLE_LEFT)
+		s->text_hscroll -= UI_SCREEN_W / 3;
+	else if (s->text_nowrap && k->role == FW89_ROLE_RIGHT)
+		s->text_hscroll += UI_SCREEN_W / 3;
+	else if (k->role == FW89_ROLE_UP)
 		s->text_scroll -= step;
 	else if (k->role == FW89_ROLE_DOWN)
 		s->text_scroll += step;
