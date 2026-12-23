@@ -23,8 +23,8 @@ qemu-arm and in the firmware. The API is `include/audiod/decoder.h`.
   tags. The file name's extension only decides when the content doesn't (`.mp3`, `.aac`,
   `.m4a/.m4b/.mp4`, `.flac`, `.ogg/.oga`, `.wav`, `.amr`, `.awb`).
 - **Readers** (`struct dec_reader`: read, seek, size) over a file descriptor or a buffer. Every
-  backend reads through a small buffer of its own (`struct dec_in`, 4-8 KiB), never more than it
-  needs: seeking in a 100 MB file reads only the frames it has to. A failed read
+  backend reads through a small buffer of its own (`struct dec_in`, 2-8 KiB; 20 KiB for `flac-dsp`),
+  never more than it needs: seeking in a 100 MB file reads only the frames it has to. A failed read
   ends the decoding with `DEC_ERR_IO`, never as the end of the stream does, also where the error
   passes through dr_flac or Tremor, which take it for the end; the next `dec_seek()` reads again.
 - **Output:** interleaved signed 16-bit PCM in native byte order, mono or stereo, at the
@@ -42,7 +42,8 @@ qemu-arm and in the firmware. The API is `include/audiod/decoder.h`.
 | FLAC | `flac-dsp` ("FLAC on the DSP") | `dr_flac` | `dr_flac` (over 16 bits or 2 channels) |
 | AMR-NB, AMR-WB, Vorbis, WAV | software | software | |
 
-SGOLD phones have no DSP backends: Helix first, then PacketVideo. Host builds use PacketVideo.
+SGOLD phones have no DSP backends: Helix first, then PacketVideo. The SGOLD RAM image has no Helix,
+and host builds use PacketVideo.
 
 - `audio.dsp_decoders` in a debug build's `/data/fw89var/fw89-test.cfg` or `/card/fw89-test.cfg`
   changes the choice: 0 no DSP decoders (and no FIR interpolation), 1 the default, 2 flac-dsp for
@@ -83,13 +84,13 @@ length. Each decoder is fed exactly one frame at a time.
 
 **MP4.** `mp4.c` walks at most 4096 atoms, 8 deep, and takes the first `soun` track that has its
 sample tables: `stsd` (`mp4a` with `esds` object type 0x40 or 0x66-0x68; QuickTime v1/v2 sample
-entries and `wave`), `stts`, `stsc`, `stsz`, `stco` or `co64`, `mdhd`, `mvhd`, and the first
-`elst` entry. The tables are never loaded: a 192-byte window of each is read as it is walked, so a
-two-hour file costs no more RAM than a song. The edit list is applied like FFmpeg (priming cut,
-length from the edit). `moov` before or after `mdat` both work.
-An edit that starts more than 16 access units in (a file cut without encoding it again) is found
-through the sample tables as a seek is: only the pre-roll before it is decoded, so opening such a
-file takes no longer than another. An edit that starts past the media refuses the file.
+entries and `wave`), `stts`, `stsc`, `stsz`, `stco` or `co64`, `mdhd`, `mvhd`, and the first `elst`
+entry that isn't empty (of at most 16). The tables are never loaded: a 192-byte window of each is
+read as it is walked, so a two-hour file costs no more RAM than a song. The edit list is applied
+like FFmpeg (priming cut, length from the edit). `moov` before or after `mdat` both work. An edit
+that starts more than 16 access units in (a file cut without encoding it again) is found through the
+sample tables as a seek is: only the pre-roll before it is decoded, so opening such a file takes no
+longer than another. An edit that starts past the media refuses the file.
 
 **ADIF** is the container of the phones' own `.aac` files ([hw/dsp-aac-el71.md](hw/dsp-aac-el71.md)
 fact 1): an `ADIF` header with a program config element, then raw data blocks with no framing.
@@ -99,7 +100,8 @@ element (one SCE or CPE; more channels are refused) and takes each block as long
 found it (it byte-aligns after each block). Without frame headers a damaged block can't be
 skipped by its length: the backend resynchronises on the next offset whose byte is the element
 the program config names (id and tag) and from which three blocks in a row decode, each followed
-by such a byte; without one within 64 KiB the stream ends.
+by such a byte; without one within 64 KiB the stream ends. It tries at most 16 offsets for each
+damaged block and 256 for a track.
 
 **AAC and SBR.** PV aacdec assumes implicit SBR for LC streams at 24 kHz and below when SBR is
 enabled. The backend therefore decodes the first AUs once with SBR on, reads what the decoder

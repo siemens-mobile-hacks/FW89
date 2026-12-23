@@ -170,7 +170,13 @@ pulse replaces the previous one, so a stale timeout can't stop a newer pulse. A 
 from another bus endpoint has no effect. A failed transfer triggers a zero write, with failed stops
 retried every 50 ms. Shutdown prevents new starts and attempts a final stop. The power policy on
 SGOLD2 declines starts in charge-only mode and during the empty-battery countdown. This is FW89
-policy. The stock power-budget resource manager is not reproduced.
+policy. The stock power-budget resource manager is not reproduced. SGOLD's powerd declines starts
+only while it has no battery reading.
+
+Apps vibrate with `fw89_app_vibrate()` (sdk/include/fw89/app.h). To try the motor by hand:
+- the Developer app's vibration page: weak (30, 500 ms), medium (60, 500 ms), strong (100, 500 ms)
+  and long (100, 3000 ms); leaving the page stops the motor;
+- `fw89 powerd vibrate STRENGTH MS` on the console (strength 0-100).
 
 Read-only checks with `eelite_find` and `vibra_parse` found ten usable curves in EL71 v45,
 E71 v45, S75 v40, S68 v52, S66 v34 and S65 v58. At a synthetic 3800 mV, 3000 dK and

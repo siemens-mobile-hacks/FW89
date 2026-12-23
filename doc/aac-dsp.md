@@ -126,8 +126,9 @@ The ranges are in [dsp-memory-map.md](hw/dsp-memory-map.md) fact 39.
 - The tables also overlap MP3's state and tables: the driver ([synth.c](../platform/dsp/synth.c))
   remembers whose tables the DSP holds and reloads them when the codec changes.
 - A traffic channel's writes (fact 26: D:12F4–1963 in parts, 29AB–2A5F, 3A6B–3AC8) fall on
-  channel 0's coefficients only, which each job rewrites; the overlap and the tables are clear of
-  them. After an XRAM epoch change the driver still restarts the state and reloads the tables.
+  channel 0's coefficients, which each job rewrites, on direct output's FIFO and on the q^(4/3)
+  table for magnitudes 256–351 (D:3A00–3ABF); the overlap is clear of them. After an XRAM epoch
+  change the driver restarts the state and reloads the tables.
 - The packet mode's writes (fact 38) fall on channel 1's coefficients and the job, and its
   staging claim keeps jobs off the DSP meanwhile.
 

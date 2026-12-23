@@ -93,7 +93,7 @@ holds, whose state it holds, refusals and retries.
   zero (Helix's too), a transient of about two granules.
 - **Errors** other than a refused command (below) turn that codec's DSP path off until the DSP
   restarts. After two timeouts without a successful job in between, across DSP restarts, the codec
-  stays on the ARM until the phone reboots (`dsp: mp3 on ARM until reboot`): one recovery is tried,
+  stays on the ARM until the phone reboots (`dsp: MP3 on ARM until reboot`): one recovery is tried,
   and repeated interruptions of PCM playback are bounded.
 
 ## Direct output
@@ -169,7 +169,9 @@ interrupt request still will. Why the flag clears first is not known. The driver
 ([manager.c](../platform/dsp/manager.c)) then waits for the real reply (`late=`) instead of sending
 anything over the pending command. A command still refused is sent again, a write only if the DSP's
 words don't hold it yet and the job word only if the job isn't armed (`retries=`). A granule refused
-even then goes to the ARM path alone, and the next one goes to the DSP again.
+even then is handled as any job that can't run ([above](#fallback-and-ownership)): the ARM
+synthesizes the rest of that frame and the next 16. In direct output it ends direct output, and
+playback goes on through the ring.
 
 ### Late answers
 

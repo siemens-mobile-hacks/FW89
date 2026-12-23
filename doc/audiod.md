@@ -1,15 +1,15 @@
 # audiod, the audio service
 
 `services/audiod/` plays and records audio: it decodes files, video soundtracks and MIDI, reads
-ahead, resamples, applies EQ and volume, mixes beeps, chooses the loudspeaker or headset and
-publishes the playback state on the bus. The decoders are in
-[audiod-decoders.md](audiod-decoders.md), the DSP parts of MP3 and AAC in
-[mp3-dsp.md](mp3-dsp.md) and [aac-dsp.md](aac-dsp.md).
+ahead, resamples, applies EQ, mixes beeps, applies the volume, chooses the loudspeaker or headset
+and publishes the playback state on the bus. The decoders are in
+[audiod-decoders.md](audiod-decoders.md), the DSP parts of MP3 and AAC in [mp3-dsp.md](mp3-dsp.md)
+and [aac-dsp.md](aac-dsp.md).
 
 ## Pipeline
 
 A file goes through the block cache, a decoder, the resampler and the PCM ring; the output thread
-mixes beeps, applies EQ and gain and writes blocks to the DSP. Three paths differ:
+applies the EQ, mixes beeps, applies the gain and writes blocks to the DSP. There are three paths:
 
 | Path | Used for | What the ARM does |
 |---|---|---|
@@ -44,7 +44,7 @@ Endpoint `BUS_EP_AUDIOD`; messages `struct audiod_msg` (`include/audiod/audiod.h
 | `AUDIOD_REQ_MIDI_LEVEL` | 0x040F | the current MIDI track's level 0-100 |
 | `AUDIOD_REQ_FEED` | 0x0410 | a feed (`audiod/feed.h`) in the sender's memory, start ms, play: the current track ("Feeds" below; the video player's sound). The reply carries the state, so the writer learns the feed's track number |
 | `AUDIOD_REQ_CANCEL_NEXT` | 0x0411 | current track ID in value: discards its successor and plays the current track to its last frame. Obsolete IDs are ignored |
-| `AUDIOD_REQ_SRT` | 0x0412 | one of the stock's SRT tones (`AUDIOD_SRT()`: its number in the stock's table from 1; the target, 1 DSP, 2 DSP and ringer, 3 ringer; 0 stops it), played by `lib/srt` ([hw/srt.md](hw/srt.md)), alone: over the player, the synth or a beep the request is left unanswered until they end, and a beep or a play stops the tone first |
+| `AUDIOD_REQ_SRT` | 0x0412 | one of the stock's SRT tones (`AUDIOD_SRT()`: its number in the stock's table from 1; the target, 1 DSP, 2 DSP and ringer, 3 ringer; 0 stops it), played by `lib/srt` ([hw/srt.md](hw/srt.md)), alone: over the player, the synth or a beep it answers -EBUSY, and a beep or a play stops the tone first |
 | `AUDIOD_REQ_CAPTURE` | 0x0413 | the microphone into a `struct audiod_capture` (`audiod/capture.h`, by address in `capture.capture`; audiod takes a reference): see "Capture". -EBUSY in a call or during another capture, -ENOTSUP without a microphone path |
 | `AUDIOD_REQ_CAPTURE_STOP` | 0x0414 | ends the capture; its reader gets -EPIPE after the blocks still queued |
 
@@ -82,7 +82,8 @@ pause, stop and a pause on unplug. audiod doesn't reopen the track at boot: the 
 
 **Console:** `fw89 audio` (services/init/src/audio_cmd.c) drives all of it: `status`,
 `stats [reset]`, `play|open|next PATH [MS]`, `resume` (play), `pause`, `stop`, `seek MS`, `vol N`,
-`eq NAME [G1..G5]`, `beep ID`, `srt N [TARGET]|stop`, `unplug-pause 0|1`.
+`eq NAME [G1..G5]`, `beep ID`, `srt N [TARGET]|stop`, `unplug-pause 0|1`, and `lines` (the
+accessory lines and what they are taken for).
 
 **Calls** (D91). init gives audiod a call-state query. While a call is connected audiod stops
 playback, clears pending media and refuses new audio requests. The output thread releases PCM or
@@ -152,8 +153,8 @@ FW89's DSP decoders' XRAM, so the capture claims it (`dsp_xram_claim()`).
   [emu-gaps/2026-12-19-mic-clock-under-load.md](emu-gaps/2026-12-19-mic-clock-under-load.md)).
 - **Rules.** Capture has the audio path to itself, like a call: the request stops playback,
   and while it runs `PATH`, `OPEN`, `PLAY`, `BEEP`, `TONE`, `MIDI`, `FEED`, `SRT` and another
-  `CAPTURE` answer -EBUSY (the PMIC key click still sounds). A connected call ends it: the
-  reader gets -EINTR. A DSP restart or another microphone error ends it with that error.
+  `CAPTURE` answer -EBUSY, so no key click sounds either. A connected call ends it: the reader
+  gets -EINTR. A DSP restart or another microphone error ends it with that error.
   `audiod_client_call()` sends a one-use id in place of the capture's address, as for a feed: a
   request that is handled after its client timed out answers -ECANCELED and leaves the playback
   alone, and a timeout after audiod took the capture ends it, which switches the microphone off.
@@ -172,7 +173,7 @@ FW89's DSP decoders' XRAM, so the capture claims it (`dsp_xram_claim()`).
 
 | Thread | Priority (SCHED_FIFO) | Stack | Work |
 |---|---:|---:|---|
-| output | 180 | 4 KB | takes blocks from the PCM ring, mixes beeps, EQ and gain, `dsp_pcm_write()` |
+| output | 180 | 4 KB | takes blocks from the PCM ring, EQ, beeps and gain, `dsp_pcm_write()` |
 | reader | 170 | 8 KB | serves the decoder's reads from the block cache, then reads ahead |
 | decode | 160 (80) | 16 KB | decoder, resampler; fills the PCM ring |
 | service | 150 | 16 KB | the bus, settings, accessory polling; opens and seeks tracks (`dec_open()` and `dec_seek()` need the decoders' stack) |
@@ -224,8 +225,11 @@ resampling count in full. The reported decode time is elapsed time, waits includ
   times out, its unencoded samples are discarded before another track can start; the system log
   gives the queued and submitted stereo frames, and reports a wait of 500 ms for the controller to
   return ACL credits.
-- **Memory:** about 830 KB of heap while playing: ring 384 KB, cache 256 KB, decoder up to
-  136 KB (AAC), stacks 48 KB, resampler and block buffers a few KB.
+- **Memory:** about 1.2 MB of heap on SGOLD2 while playing: ring 384 KB, direct output's job queue
+  384 KB, cache 256 KB, decoder up to 136 KB (AAC), stacks 44 KB, block buffers 32 KB and the
+  resampler. The ring, the job queue, the cache and the stacks are allocated when audiod starts and
+  stay. SGOLD has no job queue and a ring of 500 ms (96 KB); its RAM image has a ring of 32 KB and a
+  cache of 64 KB.
 
 ## Output format, resampling and gapless
 
@@ -257,7 +261,8 @@ in both directions.
 A track is set up for a rate when it opens. If a sink connected or went away since, the rate is
 wrong when the output starts: the player then sets the resampler up again and seeks to the
 position it was at (`match_rate()`). A preloaded track is checked when it starts, which costs its
-gapless start once. A stream that can't seek goes on from what is decoded next.
+gapless start once. A stream that can't seek goes on from what is decoded next and loses what the
+ring held, up to about 2 s.
 
 **Gapless:** `open` slot 1 (mediad's "next") opens the next track while the current one plays.
 The decoder continues into it without a gap; if the rate changes, the output drains and
@@ -282,11 +287,12 @@ is unconditional; the console uses it.
 | EL71 and S68 headset, S75 and S68 loudspeaker | 42 dB | 2.2 |
 | EL71 loudspeaker (3 dB steps up to step 10, 1.5 dB above) | 33 dB | 1.7 |
 | S75 headset (1.5 dB for the first two steps, then 3 dB) | 40.5 dB | |
+| SGOLD loudspeaker (no PMIC steps: the whole span is digital, down to 1/256) | 48.2 dB | 2.5 |
 
 For each level, audiod picks the quietest step at or above the target and makes up the rest with a
-Q15 digital gain (0 to -3 dB). So the curve is even in dB, and the DSP's input keeps full resolution
-at the top level. One level serves both outputs, and each output has its own step table, both from
-the phone's script.
+Q15 digital gain (0 to -3 dB on SGOLD2). So the curve is even in dB, and the DSP's input keeps full
+resolution at the top level. One level serves both outputs, and each output has its own step table,
+both from the phone's script.
 
 ## EQ
 
@@ -329,12 +335,14 @@ noise, within 1.5 dB of each band's gain and within 1 dB where it is 0. In the e
 
 ## Beeps and focus
 
-Beeps are generated at the output rate and mixed in at -12 dBFS peak, while the music is ducked
-by 12 dB with 5 ms ramps.
+The key beep is the PMIC's own key-click generator (D103, [hw/pmic.md](hw/pmic.md) fact 44), which
+sounds over anything that plays; the 1 kHz tone below replaces it only on an output without one. The
+other beeps are generated at the output rate and mixed in at -12 dBFS peak, while the music is
+ducked by 12 dB with 5 ms ramps.
 
 | Beep | Tone |
 |---|---|
-| key | 1 kHz 25 ms |
+| key, without the PMIC's click | 1 kHz 25 ms |
 | confirm | 880 Hz 60 ms, then 1320 Hz 80 ms |
 | error | 440 Hz 120 ms twice, 60 ms apart |
 | warning | 660 Hz 150 ms |
@@ -343,7 +351,8 @@ by 12 dB with 5 ms ramps.
 (`AUDIOD_BEEP_LEVELS`) lowers the -12 dBFS peak by 2.5 dB per step below 15; 0 is the loudest.
 Settings' key tones (`FW89_SYS_KEY_TONES`) are that level; the SDK sends no beep at key tones 0.
 Beeps go through the media volume like the music. A beep with nothing playing starts the output at
-its own rate. The player and beeps always share the output this way.
+the current track's output rate, or at 48 kHz without one (or the rate the output requires). The
+player and beeps always share the output this way.
 
 A tone (`AUDIOD_REQ_TONE`, Java's `playTone` and Nokia's `Sound`) is a beep of one part: a
 sine of 1-16383 Hz (below half the output rate) for 1-4095 ms at a beep's level, packed by
@@ -357,10 +366,11 @@ bent to its frequency, from the next 5 ms slot.
 ## Routing
 
 `accessory_detect()` (platform/accessory, from the stock accessory codes in
-[hw/accessory.md](hw/accessory.md)) is polled every 250 ms. Two equal readings in a row count. A
-headset moves the output to it; anything else moves it to the loudspeaker. Going from the headset to
-anything else pauses playback when "pause on unplug" is set, which is the default. The output
-restarts with the new route at the next block.
+[hw/accessory.md](hw/accessory.md)) is polled every 250 ms while something plays, in a call and
+during a capture. Otherwise the lines are read at start and when a request comes, up to three times
+2 ms apart. Two equal readings in a row count. A headset moves the output to it; anything else moves
+it to the loudspeaker. Going from the headset to anything else pauses playback when "pause on
+unplug" is set, which is the default. The output restarts with the new route at the next block.
 
 **The route itself** (D85) is the phone's stock audio script, run by FW89's own interpreter
 (`platform/audio/route_script.c`, written from [hw/audio-scripts.md](hw/audio-scripts.md)).
@@ -495,7 +505,7 @@ chunks' work: read it as an upper bound. The heaviest common case is HE-AAC v2 a
 plus a 5-band EQ (29 MHz). 96 kHz sources are beyond the ARM with EQ on.
 
 Flash: audiod 18.7 KB and SpeexDSP 7.8 KB on the EL71, besides the decoders. Static RAM is 0.6 KB;
-everything else is heap while a track is open.
+everything else is heap ("Buffering").
 
 ## Host reference
 

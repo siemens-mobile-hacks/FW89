@@ -178,11 +178,13 @@ prevents audio startup and leaves the rest of FW89 available.
 
 ## RAM speaker acceptance
 
-The S66 RAM test uses a private Cingular control with four generated
-three-second files in the disposable stock Sounds volume. The original
+The S66 RAM test uses a private Cingular control with five generated
+three-second files (WAV, MP3 and a MIDI file) in the disposable stock
+Sounds volume. The original
 phone data stays untouched. Run `test/emu/sgold_audio.py --board s66
 --name s66-music --ram --no-build` after building the release payload.
-Use `--boost` in a separate emulator run to select and confirm 208 MHz.
+Without `--ram` it tests the flash image, also with `--board s65` or
+`cx70`. Use `--boost` in a separate RAM run to select and confirm 208 MHz.
 For the 26 MHz fallback test payload use `--low-rate` instead.
 
 At minimum RAM volume the 16-bit WAV capture peaked at only eight sample
@@ -191,7 +193,8 @@ without changing the firmware default. An indexed folder may advance to
 the next track without disabling the speaker. The test checks the combined
 enabled time at PMIC register 50, the order of 83/B9 switches and the
 captured spectrum. Each tone must have at least four half-second windows
-with more than 99% power within 4 Hz of its expected peak.
+with more than 99% power within 4 Hz of its expected peak (80% for the
+MIDI flute at 523 Hz). The runs below were made with the first four files.
 
 | S66 emulator run | Inputs | Speaker enabled |
 | --- | --- | ---: |
@@ -200,11 +203,12 @@ with more than 99% power within 4 Hz of its expected peak.
 | 26 MHz, `--low-rate` | Same first two files, 16 kHz mono MP3 at 32 kbit/s and 16 kHz mono WAV | 12.000 s |
 
 All three captures passed at 440, 660, 520 and 780 Hz and the entire
-post-run NOR copy was byte-identical to its input. The 26 MHz trace shows
+post-run NOR copy was byte-identical to its input. The test now checks
+the NOR outside the stock FFS volumes, where FW89 keeps files of its own. The 26 MHz trace shows
 only the following two CGU writes, at 51.289098046 s and 51.289098084 s.
 F45000A0 received 01070101 and F45000AC received 20000002. The 208 MHz
 run additionally selected phase 2 at F45000A8 with 00420002 before
-playback. The integrated output is always 16 kHz mono.
+playback. The PCM output is always 16 kHz mono; MIDI runs at 32 kHz.
 
 At 26 MHz the player took 9.98 s for the 3 s stereo MP3 at 44.1 kHz
 and 3.34 s for the 3 s WAV at 48 kHz. Use the low-rate fixtures for a

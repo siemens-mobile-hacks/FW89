@@ -240,7 +240,8 @@ one command loop that every component adds to; release images have no console co
 
 ## D29. The DSP boots at start; volume has 16 steps from the stock's gains
 
-`fw89_main` boots the DSP in every build. A refused stream is logged and leaves audio unavailable,
+`fw89_main` boots the DSP in every build: after charge-only mode if the phone started in it, and at
+the first sound in an SGOLD RAM image. A refused stream is logged and leaves audio unavailable,
 nothing else. Power-down tries PW_DOWN and falls back to gating the DSP clock, as the stock does.
 Volume step 1 is mute; the gain of each step is what the stock's audio script writes (D85).
 [dsp-manager.md](dsp-manager.md), [audiod.md](audiod.md#volume)
@@ -891,7 +892,7 @@ While an audio-routing script has bit 2 set in MONO_CONTROL or STEREO_CONTROL, t
 holds the stock's PWM pair: CAPCOM1's timer at the rest period (51.2 ms) and CC5 on PM_RINGIN
 without a compare, so the line stays low. The last write that clears bit 2 stops the timer and
 restores the pin. The SRT ringer (D105) changes the period per note through the same primitive,
-`hal/ringin.h` ([hw/audio-scripts.md](hw/audio-scripts.md) facts 51, 62; [hw/srt.md](hw/srt.md) fact
+`hal/ringin.h` ([hw/audio-scripts.md](hw/audio-scripts.md) facts 51, 63; [hw/srt.md](hw/srt.md) fact
 22).
 
 ## D105. The stock's SRT tones are played by a player that follows the stock's
@@ -1055,13 +1056,13 @@ LSB, 78.5–79.0 dB against FFmpeg) was chosen because the DSP has no room for w
 
 ## D123. A DSP that stops answering is reset and booted again
 
-Three commands in a row unanswered, a frame interrupt's command unanswered for 60 ms, or no answer
-to PW_DOWN or after the clock comes back count as a hang. The next power hold or command resets the
-DSP and loads the whole stream again; a hung DSP saved no state, so FAST isn't used. PCM continues,
-MIDI pauses, layer 1 restarts and a call it carried drops. After two synthesis timeouts without a
-successful job a codec stays on the ARM until the phone restarts, which bounds repeated
-interruptions. A boot that fails leaves the DSP off. Emulator-tested; not seen recovering on
-hardware. [dsp-manager.md](dsp-manager.md#hang-recovery)
+Three commands in a row unanswered (over all pipes or on one), a frame interrupt's command
+unanswered for 60 ms, or no answer to PW_DOWN or after the clock comes back count as a hang. The
+next power hold or command resets the DSP and loads the whole stream again; a hung DSP saved no
+state, so FAST isn't used. PCM continues, MIDI pauses, layer 1 restarts and a call it carried drops.
+After two synthesis timeouts without a successful job a codec stays on the ARM until the phone
+restarts, which bounds repeated interruptions. A boot that fails leaves the DSP off.
+Emulator-tested; not seen recovering on hardware. [dsp-manager.md](dsp-manager.md#hang-recovery)
 
 ## D124. The stock's data is bundled at build time; FW89 doesn't read the phone's firmware
 

@@ -38,6 +38,11 @@ are the stream's own record payloads. The SHA-256 values are of the extractor's 
 | s68 (v52) | 0801 | 0xA0DBD9C4 | 14752 | 6814 | 452 | P:0020 | identical to s75 v40 0801 | identical | identical |
 | s68 (v31, owner's phone) | 0801 | 0xA0DB92FC | 14066 | 6479 | 447 | P:0020 | bd3e715df4b83be1cfec81770f37e098080169ded1af725e809c86c279ce7ef4 | 517cae1d4c3fef2543fd79bb458d1dcdcd3d87decaac662c4c19cc130d9c874b | d9623d2e560da68d123bc9e7ea4d35a1fde05d1100b7ceec9d630d1202f80c42 |
 
+The other firmware versions FW89 accepts carry one of these 0801 streams, except S75v35: E71v45 (at
+0xA0C77414) has the EL71's, S75v42/v52 and S68v38/v47 the S75v40's, and S75v31/v32 the S68v31's.
+S75v35 has its own at 0xA0CBCB30 (SHA-256 0b460f72…27d37f9). The accepted hashes are in the boards'
+`[dsp] stream_sha256`.
+
 Fullflashes used: EL71v45 (`FW89_FULLFLASH_EL71`, SHA-256 467c166b…8e2c27), S75v40
 (`FW89_FULLFLASH_S75`, SHA-256 ac28e7b1…cd177d9).
 
@@ -122,7 +127,7 @@ Trace names are defined under [How the traces were made](#how-the-traces-were-ma
 | 17 | Commands 53–66 can be routed at run time: a WRITE_PROG of the two-word branch to P:1FC0 + 2·(ID − 35) takes effect with the next command. FW89 commands 53 and 54, and overlays swapped at P:1B00 with WRITE_PROG, answered on pipes 0–2; DSET_VOL (40) was still acknowledged afterwards, and 211 FW89 commands sent between PCM buffer refills during 3.17 s of stock playback were all answered without disturbing the tone. | el71 | `test/emu/el71/dsp-hello` ([../dsp-toolchain.md](../dsp-toolchain.md#the-hello-harness)) | verified (emulated) |
 | 18 | The streams are **stored** as records of at most 256 words (EL71: 26 × 256 + 89 program words from P:0000, then P:1FC0 and the DLOAD records of fact 8; S75 the same with 94). The stock firmware sends the stored records as they are; fact 8's chunking is the stream's own. FW89 sends them unchanged too. | el71, s75 | walk of the records at 0xA0C83C18 and 0xA0CBF584 (36 records each, closing BRANCH P:0020); FW89 runs F-EL71, F-S75 (`dsp-info: records=36`) | verified |
 | 19 | **FW89 boot** with the sequence below: mask ID 0x0801 read after DSP_CLC, CGU_OSC and CGU_CON2 as in facts 3–4 without any SCU reset, 36 records and BRANCH in about 1.1 ms of emulated time, and the first runtime command after the BRANCH (READ_DSP, pipe 0) is acknowledged at once. The stock firmware's start has no SCU_RST_REQ write either; a reset (SCU_RST_REQ bit 0, as the bsp's tests do) also returns the DSP to the boot loop with word 0 = 0x0801. | el71, s75 | trace T-EL71-HS 1.2561 s (CLC, OSC, CON2, SCU_DSP_INT, no RST_REQ); FW89 runs F-EL71, F-S75 (`dsp: booted … in 1110 us`); HAL suite `dsp` (start, reset, mask) | verified (emulated) |
-| 20 | **PW_DOWN (31) is refused** (also on the owner's EL71 at `fw89 poweroff`, [el71-hardware-run-1.md](el71-hardware-run-1.md)) after a boot without the stock modem set-up of fact 11: the handler at P:2B5A rejects (clears b1) while D:7CA6 is negative, and D:7CA6 reads 0xFFFF. The stock firmware was never seen sending 31; it gates the DSP clock instead (fact 13). FW89 tries PW_DOWN and falls back to gating; after `hal_dsp_clock(true)` the stream answers READ_DSP again and plays. | el71 | mask ROM listing `0801.txt` P:2B5A–2B63; FW89 run (`dsp: PW_DOWN refused (-5, D:7CA6 = 0xffff), clock gated instead`, tone afterwards); no 31 in traces T-EL71-HS, T-S75-WAV2 | verified (emulated); from stock code (condition) |
+| 20 | **PW_DOWN (31) is refused** (also seen on the owner's EL71 at `fw89 poweroff`) after a boot without the stock modem set-up of fact 11: the handler at P:2B5A rejects (clears b1) while D:7CA6 is negative, and D:7CA6 reads 0xFFFF. The stock firmware was never seen sending 31; it gates the DSP clock instead (fact 13). FW89 tries PW_DOWN and falls back to gating; after `hal_dsp_clock(true)` the stream answers READ_DSP again and plays. | el71 | mask ROM listing `0801.txt` P:2B5A–2B63; FW89 run (`dsp: PW_DOWN refused (-5, D:7CA6 = 0xffff), clock gated instead`, tone afterwards); no 31 in traces T-EL71-HS, T-S75-WAV2 | verified (emulated); from stock code (condition) |
 | 21 | **DSP-to-ARM interrupts:** at start-up the stock EL71 enables SCU_DSP_SRC0, SRC1 and SRC3 by setting SRE (0x1000, read-modify-write) and gives VIC lines 57, 58 and 60 priority 0x0A; the S75 enables SRC0 and SRC1 and VIC 57, 58, 60. During PCM playback only SRC1 (VIC 58) fires. | el71, s75 | trace T-EL71-HS 0.964 s (PCs A098576E, A0985788, A0985754); T-S75-WAV2 (PCs A09A2BAA, A09A2BC4) | verified (emulated) |
 | 22 | The boot-pipe round trips work without the stream: DLOAD then DREAD of 8 words at D:1000 and PLOAD then PREAD of 4 words at P:1B00 return the words, before and after a reset. | el71, s75 | HAL suite `dsp` (`tools/emu/haltest.py --suite dsp`) | verified (emulated) |
 | 23 | **The stream can be found in any stock version by its records.** Its flash address changes between firmware versions (S75 v40 0xA0CBF584, v47 0xA0CBE718) while its bytes don't. It is a chain of records that starts with a PLOAD to P:0000 (fact 18) and ends with a BRANCH, in the stock firmware's area (0xA0080000 + 15 MiB, 2-byte steps), and its SHA-256 tells it from other data. `tools/dsp_bundle.py` finds it in the build's fullflash that way. | s75 (el71 the same code) | a search over the S75 v40 flash and a v47 backup: 0xA0CBF584 and 0xA0CBE718, 36 records each | verified (host run on both flashes) |
@@ -144,8 +149,8 @@ FW89's implementation is `hal/src/dsp/dsp.c` and `platform/dsp/manager.c`.
    compares its SHA-256 with the board overlay's `[dsp] stream_sha256` list again. A stream
    that doesn't match, or an image built without one, is refused with one log line
    (`dsp: refused: …`) and the DSP stays off.
-5. For each stream record (fact 18), then FW89's own DLOAD records: write it at shared word 2,
-   set flag 0, pulse DSP interrupt 0, wait for flag 0 to clear (fact 7).
+5. For each stream record (fact 18; FW89 adds none of its own): write it at shared word 2, set flag
+   0, pulse DSP interrupt 0, wait for flag 0 to clear (fact 7).
 6. BRANCH 0x0020. The stream's start code zeroes the free P-RAM
    ([dsp-memory-map.md](dsp-memory-map.md) fact 18). Ready when READ_DSP on pipe 0 is
    acknowledged (fact 19).

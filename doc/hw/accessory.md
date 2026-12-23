@@ -31,13 +31,17 @@ Trace T-EL71-ACC ([dsp-boot.md](dsp-boot.md#how-the-traces-were-made)).
 
 ## Sequence (FW89)
 
-FW89 (`platform/accessory`) sets AC_CTS, AC_RTS and AC_DCD up as inputs at init and leaves AC_RX
-and AC_TX to the console UART. It reads AC_RX, AC_CTS, AC_RTS, AC_DCD and the level AC_TX reads
-back, and matches the four lines against the board's whole table of codes (facts 2-3), with "TX"
-standing for the TX level just read. A unique match names the accessory. Several matches of
-different kinds (which can happen when TX reads low, fact 7) give "other"; so does no match. A
-reading taken while a character goes out can be wrong, so audiod only acts on two equal readings
-in a row.
+FW89 (`platform/accessory`) sets AC_CTS, AC_RTS and AC_DCD up as inputs at init and leaves AC_RX and
+AC_TX to the console UART. The S75 has its own table of codes; the E71 and S68 use the EL71's. It
+reads AC_RX, AC_CTS, AC_RTS, AC_DCD and the level AC_TX reads back, and matches the four lines
+against the board's whole table of codes (facts 2-3), with "TX" standing for the TX level just read.
+A unique match names the accessory. Several matches of different kinds (which can happen when TX
+reads low, fact 7) give "other"; so does no match. A reading taken while a character goes out can be
+wrong, so audiod only acts on two equal readings in a row.
+
+The same lines answer two more questions: `accessory_uart_peer()` (a data cable, USB cable or boot
+box, which keeps the phone awake, [../sleep.md](../sleep.md)) and `accessory_usb_sample()` (a USB
+cable candidate on the S75, all four inputs low).
 
 | # | Fact | Phones | Source | Confidence |
 |---|---|---|---|---|

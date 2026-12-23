@@ -9,9 +9,9 @@ equalizer, under `dsp/`; `dsp/hello` is the smallest example.
 | Path | What |
 |---|---|
 | `dsp/tools/build-teakra.sh` | Fetches the [Teakra fork](https://github.com/siemens-mobile-hacks/teakra) (MIT) at the pinned commit 48b078bf and builds `teak-assembler`, `teak-disassembler` and `pmb887x_dsp_emu` into `build/teakra/bin/`. `TEAKRA_SRC` uses an existing clone; `--offline` skips the fetch. |
-| `dsp/tools/dspasm.py` | FW89's assembler front end: `.include`, `.equ`, `name:` labels, `{NAME}` / `{NAME+N}` substitution, `brr {label} cond` with computed offsets. Optional outputs: symbols (JSON) and a disassembler listing. |
+| `dsp/tools/dspasm.py` | FW89's assembler front end: `.include`, `.equ`, `name:` labels, `{NAME}` / `{NAME+N}` substitution, `brr {label} cond` with computed offsets (refused beyond −64..63). Optional outputs: symbols (JSON) and a disassembler listing. |
 | `dsp/tools/dspstream.py` | Boot-stream records: `info`, `check` (P-RAM bounds, free range, routes only over IDs 53–66, DLOAD not over stock data or shared RAM), `append` (records before the BRANCH) and `header` (the C header the ARM side loads them from). |
-| `dsp/*/gen.py` | Assembles one program into its committed header `platform/dsp/dsp_*_code.h` (MP3 and AAC also write the C model's tables). `--check` compares the committed file, exit 77 without the Teakra tools; ctest `dsp.*_code_check` runs it. |
+| `dsp/*/gen.py` | Assembles one program into its committed header `platform/dsp/dsp_*_code.h` (MP3 and AAC also write the C model's tables). `--check` compares the committed file, exit 77 without the Teakra tools; ctest `dsp.flac_code_check`, `dsp.mp3_code_check`, `dsp.aac_code_check` and `dsp.fir_code_check` run it, and `dsp.sbc_teakra` for SBC. `dsp/bluetooth/gen.py` is another kind: it assembles FW89's wireless gain script (`gain.asm`, for the routing interpreter, not DSP code) into `platform/audio/bluetooth_gain.h`. |
 
 Teakra's assembler is the right one for this chip: it rebuilds all 104 of the bsp's DSP test images,
 which the bsp validated on PMB8876 hardware, byte for byte. To change a program, edit its `.asm`,

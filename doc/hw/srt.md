@@ -144,5 +144,6 @@ the stock's order and the stock's note lengths on the EL71 debug image).
   call, the alarms, the key tones). FW89's request takes the number.
 - **The ringer's pitch on hardware** (fact 23): the emulator does not trace the PWM and does not
   model what the PMIC's ringer does with so slow a square wave; only a phone can tell.
-- The S68's base was not checked for the table (S4); the E71, S75 and S68 images were not built
-  with the player.
+- The S68's fullflash was not checked for the table (S4). Every SGOLD2 image has the player, and
+  the build adds the table of each phone whose fullflash holds it (`tools/stock_resources.py`); only
+  the EL71 is tested (`scripts/check.sh`).

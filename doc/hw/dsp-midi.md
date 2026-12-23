@@ -89,6 +89,11 @@ flash, its slot records match the T-MIDI-EL71 and T-MIDI-S75 records word for wo
 
 ## Open questions
 
+- **Pan direction.** Outside notes say the DSP takes pan 127 as left. If so, FW89's drum pans
+  (`drum_pan()` in `lib/midi/src/synth.c`) are mirrored. An emulator run with CC10 = 0 answers it.
+- **Voices off** (fact 17) names only voices whose number is a multiple of 4, in the stock and in
+  FW89. That does no harm while the route closes right after the stop; if the route ever stays open,
+  every sounding voice must be released first.
 - The headset graph was not traced: only the speaker's.
 - MIDI during a call (TCH): layer 1's stock code writes D:12F4–1313, 1398–14D3, 18C4–1963,
   29AB–2A5F and 3A6B–3AC8 then ([dsp-memory-map.md](dsp-memory-map.md) fact 26), not the synth's

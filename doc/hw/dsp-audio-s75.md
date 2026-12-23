@@ -80,9 +80,10 @@ audio script.
    no CPU exception and no unmodelled-register access logged. Cause unknown: written up in
    [../emu-gaps/2026-12-06-s75-mp3-playback-halts.md](../emu-gaps/2026-12-06-s75-mp3-playback-halts.md).
    WAV and AMR play.
-2. **PMIC I2S capture:** the emulator logs `[PMIC]: unimp: I2S capture` when the S75 starts the
-   switch-on melody (4.74 s). Microphone/recording paths are therefore not modelled. Not needed
-   for playback.
+2. **The microphone:** the emulator models the PMIC's I2S capture, but the S75's board file attaches
+   no microphone, so its recordings and call uplinks are silent
+   ([../emu-gaps/2026-12-06-microphone-input-silent.md](../emu-gaps/2026-12-06-microphone-input-silent.md)).
+   Its WAV capture also doesn't follow the loudspeaker gain.
 3. The emulator has no `AMP` trace channel on the S75 (or EL71) board; `--trace-io` with `AMP`
    exits with "Unknown debug channel name". The x75 board file declares no separate amplifier, so
    amplifier enable/standby lines (if the S75 has them) are not modelled or not visible.

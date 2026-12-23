@@ -66,9 +66,11 @@ the stock's audio script ([audiod.md](audiod.md#routing)). Volume has 16 steps, 
 ## Hang recovery
 
 **When the DSP counts as hung:**
-- 3 commands in a row unanswered (`DSP_HANG_TIMEOUTS`): a slot that never frees or a flag the DSP
-  never clears. Any answer resets the count, also a rejection or the frame interrupt's command being
-  taken. The READ_DSP checks of the boot and the wake-up don't count; they judge themselves.
+- 3 commands in a row unanswered (`DSP_HANG_TIMEOUTS`), over all pipes or on one of them: a slot
+  that never frees or a flag the DSP never clears. Any answer resets the count over all pipes and
+  that of its own pipe, also a rejection or the frame interrupt's command being taken; answers on
+  the other pipes don't hide a dead one. The READ_DSP checks of the boot and the wake-up don't
+  count; they judge themselves.
 - the frame interrupt's command unanswered for 3 command timeouts (60 ms; layer 1 sends nothing more
   on the pipe meanwhile, so it is one long wait, not a count);
 - no answer after the gated clock comes back;

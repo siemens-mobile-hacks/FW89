@@ -178,13 +178,16 @@ written from this page, and `platform/dsp/routing.c` makes the requests
 ([audiod.md](../audiod.md#routing)). The script reaches the phone inside the image, bundled from the
 base at build time (entry type 4 of the image's index, `tools/embedded_audio.py`), where it is
 accepted only by SHA-256 over its length (boards' `[audio]`: EL71 v12, v22, v31, v41, v45; S75 v31,
-v32, v35, v40, v42, v47, v52; S68 v31, v38, v47, v52; [firmware-versions.md](firmware-versions.md)),
+v32, v35, v40, v42, v47, v52; S68 v31, v38, v47, v52; E71 v45;
+[firmware-versions.md](firmware-versions.md)),
 the hashes being the detected board's (its descriptor), so one image serves the S75 and S68.
 
-- Selectors (fact 24 for a media player): Format PCM0 (the PCM player) or SSE160 (the synth);
+- Selectors (fact 24 for a media player): Format PCM0 (the PCM player), SSE160 (the synth), Call
+  (Action 0, Freq08; facts 48, 49 and 60) or AMR with Action Record (the microphone, fact 62);
   Action PlaySpk or PlayWired with WiredAcc HsetSt (FW89 tells no mono headset apart); Volume =
-  FW89 step - 1; SMVoice from the rate (Freq32/44/48); SampleChn from the channels (the synth:
-  stereo on the EL71, mono on the S75 and S68, doc/hw/dsp-midi.md fact 6). The device code for
+  FW89 step - 1; SMVoice from the rate (the player uses 16 to 48 kHz); SampleChn from the channels
+  (the synth: stereo on the EL71 and E71, mono on the S75 and S68, [dsp-midi.md](dsp-midi.md)
+  fact 6). The device code for
   the ASP rule (fact 16) is the Action's: 0 for the loudspeaker, 1 for the headset (ASP 1).
 - The PMIC shadow starts as the stock boot leaves it (`audio_scripts.py` BOOT_SHADOW); writes go
   through `hal_pmic_script_write()`, which keeps SWITCH_MUX_5's per-type mask (pmic.md fact 33).
@@ -205,8 +208,7 @@ Emulator acceptance (test/emu/audio_route_test.py): PCM on the loudspeaker at 32
 audio write and DSP command matches the simulation on el71, s75 and s68.
 
 The S75's headset curve (fact 55) is quieter than the EL71's, by 7 codes (10.5 dB) at the starting
-step
-12. It is what the stock S75 does with a stereo headset in the emulator; untested by ear.
+step 12. It is what the stock S75 does with a stereo headset in the emulator; untested by ear.
 
 ### Oracle
 
