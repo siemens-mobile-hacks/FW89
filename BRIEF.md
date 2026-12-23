@@ -3,7 +3,8 @@
 How an agent works on one task of FW89, beside the rules in [AGENTS.md](AGENTS.md). Read both fully
 before starting, then the documents of your subject ([doc/README.md](doc/README.md) is the index).
 
-You work on **one task**, given in your prompt. Other agents work on other tasks at the same time.
+You work on **one task**, given in your prompt. Other agents work on other tasks at the same time;
+at most three run at once.
 The decisions in [doc/decisions.md](doc/decisions.md) are settled: don't propose to change them in
 passing. If your task shows that one is wrong, say so in your report with the evidence.
 
