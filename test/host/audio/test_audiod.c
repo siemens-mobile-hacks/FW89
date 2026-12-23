@@ -778,6 +778,7 @@ static void test_feed_rate(void) {
 	struct audiod_status st;
 	player_status(p, &st);
 	CHECK(st.state == AUDIOD_STOPPED && st.out_rate == 44100);
+	WAIT_UNTIL(find_event(&ev, AUDIOD_EVT_END, 0) >= 0); /* sent after the player is idle */
 	CHECK(find_event(&ev, AUDIOD_EVT_ERROR, 0) < 0 && find_event(&ev, AUDIOD_EVT_END, 0) >= 0);
 	/* Of the second at most the ring's 400 ms are lost. */
 	int16_t *out;
