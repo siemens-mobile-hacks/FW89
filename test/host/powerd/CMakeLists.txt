@@ -75,3 +75,15 @@ target_include_directories(test_vibration PRIVATE "${FW89_ROOT}/services/powerd/
 target_compile_options(test_vibration PRIVATE -Wall -Wextra -Werror -UNDEBUG ${FW89_POWERD_SANITIZE})
 target_link_options(test_vibration PRIVATE -Wl,--wrap=clock_gettime ${FW89_POWERD_SANITIZE})
 add_test(NAME powerd.test_vibration COMMAND test_vibration)
+
+add_executable(test_sgold_low test_sgold_low.c "${FW89_ROOT}/services/powerd/src/sgold_low.c"
+	"${FW89_ROOT}/services/powerd/src/policy.c" "${FW89_ROOT}/services/powerd/src/gauge.c"
+	"${FW89_ROOT}/services/powerd/src/charge.c" "${FW89_ROOT}/platform/power/charger_eval.c")
+set_target_properties(test_sgold_low PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+target_include_directories(test_sgold_low PRIVATE "${FW89_ROOT}/platform/include"
+	"${FW89_ROOT}/services/powerd/include" "${FW89_ROOT}/services/powerd/src"
+	"${FW89_ROOT}/lib/bus/include")
+target_compile_options(test_sgold_low PRIVATE -g -O1 -Wall -Wextra -Wpedantic -Wshadow -Werror -UNDEBUG
+	${FW89_POWERD_SANITIZE})
+target_link_options(test_sgold_low PRIVATE ${FW89_POWERD_SANITIZE})
+add_test(NAME powerd.test_sgold_low COMMAND test_sgold_low)

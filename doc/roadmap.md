@@ -18,7 +18,7 @@ when it is done.
 
 | Area | Limit |
 |---|---|
-| Battery on the SGOLD phones | **no warning of a low battery and no automatic switch-off when it is empty**: watch the level, and switch off or charge in time ([sgold-parity.md](sgold-parity.md#no-battery-protection)) |
+| Battery on the SGOLD phones | the S66, S65 and CX70 warn and switch off at voltages FW89 chose, not tried with a real battery running out; **the other SGOLD phones have no battery reading, no warning and no switch-off** ([sgold-parity.md](sgold-parity.md#battery-protection-on-three-phones-only)) |
 | Memory card on the SGOLD phones | read-only on the S66 and S65, none on the CX75 and M75 ([sgold-parity.md](sgold-parity.md)) |
 | SIM | FW89 can't enter a PUK: a blocked SIM needs another phone |
 | Data connection | an app can't tell a connection still coming up from no service, so a page asked for too early fails with *No such host* ([browser.md](browser.md#open)) |

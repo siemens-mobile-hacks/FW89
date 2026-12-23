@@ -1,10 +1,10 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * SGOLD powerd: the battery monitor (S66, S65 and CX70, sgold_battery.c), charging on the boards that
- * charge (sgold_charge.c) and the backlight's timeout (core.h's policy). No alerts or automatic
- * shutdown yet. The UI's first activity, after its first frame, lights the screen; keys keep it
- * lit; the timeout dims and fades it, then turns it off, at the brightness setting's PWM
- * (doc/hw/backlight.md facts 9, 10).
+ * charge (sgold_charge.c), the low-battery alerts and the switch-off of an empty battery
+ * (sgold_low.c) and the backlight's timeout (core.h's policy). The UI's first activity, after its
+ * first frame, lights the screen; keys keep it lit; the timeout dims and fades it, then turns it
+ * off, at the brightness setting's PWM (doc/hw/backlight.md facts 9, 10).
  */
 #include <errno.h>
 #include <pthread.h>
@@ -12,6 +12,7 @@
 #include <string.h>
 #include <time.h>
 #include <unistd.h>
+#include <audiod/audiod.h>
 #include <platform/display.h>
 #include <platform/logs.h>
 #include <platform/paths.h>
@@ -25,18 +26,24 @@
 #include "power_settings.h"
 #include "sgold_charge.h"
 #include "sgold_gauge.h"
+#include "sgold_low.h"
 
 #define SAMPLE_MS  2000u
 #define WDT_TIMEOUT_MS 10000u /* as powerd.c: the loop wakes at least every SAMPLE_MS */
 #define PUBLISH_MS 60000u
 #define LOOP_MS    500u /* the charger's events */
 #define IO_FLUSH_MS 6000u /* as powerd.c */
+#define SHUTDOWN_UI_MS 1000u /* as powerd.c */
+#define STOP_TIMEOUT 1000 /* audiod's stop */
 
 static struct powerd_status status = {
         .screen.state = POWERD_SCREEN_OFF, .mode = POWERD_MODE_NORMAL};
 static struct bus *bus;
 static struct policy pol;
 static bool battery;
+static bool playing;
+static struct sgold_low low_state;
+static int wdt = -1;
 
 static uint32_t now_ms(void) {
 	struct timespec ts;
@@ -93,6 +100,33 @@ static void backlight(bool fresh, uint32_t now) {
 		        pol.bl_retry ? ", again" : "");
 }
 
+/* A switch-off of powerd's own: the UI shows it, playback stops. */
+static void announce(const char *reason) {
+	struct powerd_shutdown s = {0};
+	snprintf(s.reason, sizeof(s.reason), "%s", reason);
+	printf("powerd: shutdown %s\n", reason);
+	fflush(stdout);
+	bus_publish(bus, BUS_TOPIC_BATTERY, POWERD_EVT_SHUTDOWN, &s, sizeof(s));
+	usleep(SHUTDOWN_UI_MS * 1000u);
+	watchdog_beat(wdt);
+	struct audiod_msg stop = {0};
+	struct bus_msg reply;
+	bus_call(bus, BUS_EP_AUDIOD, AUDIOD_REQ_STOP, &stop, sizeof(stop), &reply, STOP_TIMEOUT);
+	watchdog_beat(wdt);
+}
+
+static void switch_off(void) {
+	vibration_shutdown();
+	printf("powerd: sync\n");
+	fflush(stdout);
+	/* At powerd's priority on purpose: the phone is going off. */
+	if (powerd_io_flush(IO_FLUSH_MS) < 0)
+		printf("powerd: charge log and settings not all written\n");
+	platform_log_flush();
+	sync();
+	power_off();
+}
+
 static void apply(uint32_t act, uint32_t now) {
 	if (act & POLICY_ACT_SCREEN) {
 		struct powerd_screen s = {.state = pol.screen, .level = (uint8_t)policy_level(&pol)};
@@ -108,7 +142,22 @@ static void apply(uint32_t act, uint32_t now) {
 		printf("powerd: autolock\n");
 		bus_publish(bus, BUS_TOPIC_BATTERY, POWERD_EVT_AUTOLOCK, NULL, 0);
 	}
+	if (act & (POLICY_ACT_ALERT_LOW | POLICY_ACT_ALERT_EMPTY)) {
+		struct powerd_alert a = {
+		        .alert = act & POLICY_ACT_ALERT_EMPTY ? POWERD_ALERT_EMPTY : POWERD_ALERT_LOW,
+		        .percent = status.battery.percent,
+		        .seconds = POWERD_EMPTY_COUNTDOWN_S,
+		};
+		printf("powerd: alert %s percent=%u mv=%u\n", policy_alert_name(a.alert), a.percent,
+		        status.battery.mv);
+		bus_publish(bus, BUS_TOPIC_BATTERY, POWERD_EVT_ALERT, &a, sizeof(a));
+		apply(policy_activity(&pol, now), now);
+	}
 	fflush(stdout);
+	if (act & POLICY_ACT_SHUTDOWN) {
+		announce("battery-empty");
+		switch_off();
+	}
 }
 
 static int set_setting(int id, int32_t value, uint32_t now) {
@@ -134,15 +183,8 @@ static void request(struct bus_msg *msg, int len, uint32_t now) {
 		case POWERD_REQ_POWEROFF:
 			if (answer)
 				bus_reply(bus, msg, 0, NULL, 0);
-			vibration_shutdown();
-			printf("powerd: sync\n");
-			fflush(stdout);
-			/* At powerd's priority on purpose: the phone is going off. */
-			if (powerd_io_flush(IO_FLUSH_MS) < 0)
-				printf("powerd: charge log and settings not all written\n");
-			platform_log_flush();
-			sync();
-			power_off();
+			switch_off();
+			return;
 		case POWERD_REQ_STATUS: {
 			struct powerd_status fresh = status;
 			fresh.inhibit = pol.inhibit;
@@ -187,8 +229,6 @@ static void request(struct bus_msg *msg, int len, uint32_t now) {
 		bus_reply(bus, msg, ret, NULL, 0);
 }
 
-static int wdt = -1;
-
 static void *monitor(void *arg) {
 	(void)arg;
 	uint32_t last = now_ms(), published = last;
@@ -199,12 +239,24 @@ static void *monitor(void *arg) {
 		if (battery && (charge || now - last >= SAMPLE_MS)) {
 			last = now;
 			uint16_t mv = status.battery.mv;
-			if (sample(&status.battery, now) == 0 &&
-			        (charge || status.battery.mv != mv || now - published >= PUBLISH_MS)) {
+			uint8_t alert = status.battery.alert;
+			uint32_t act = 0;
+			int ret = sample(&status.battery, now);
+			if (ret == 0) {
+				bool loaded = pol.screen != POWERD_SCREEN_OFF || playing;
+				sgold_low_add(&low_state, status.battery.mv, loaded, status.battery.charging, now);
+				act = policy_battery(&pol, sgold_low_level(&low_state), low_state.empty,
+				        status.battery.charging, now);
+				status.battery.loaded = loaded;
+			}
+			status.battery.alert = pol.alert;
+			if (ret == 0 &&
+			        (charge || alert != pol.alert || status.battery.mv != mv || now - published >= PUBLISH_MS)) {
 				bus_publish(bus, BUS_TOPIC_BATTERY, POWERD_EVT_BATTERY, &status.battery,
 				        sizeof(status.battery));
 				published = now;
 			}
+			apply(act, now);
 		}
 		apply(policy_tick(&pol, now), now);
 		uint32_t wait = battery ? SAMPLE_MS - (now - last) : SAMPLE_MS;
@@ -221,7 +273,12 @@ static void *monitor(void *arg) {
 			wait = timer;
 		struct bus_msg msg;
 		int len = bus_recv(bus, &msg, (int)wait);
-		if (len >= 0)
+		if (len >= (int)sizeof(struct audiod_status) && msg.h.kind == BUS_K_EVENT &&
+		        msg.h.type == AUDIOD_EVT_STATE) {
+			struct audiod_status st;
+			memcpy(&st, msg.data, sizeof(st));
+			playing = st.state == AUDIOD_PLAYING;
+		} else if (len >= 0)
 			request(&msg, len, now_ms());
 	}
 	return NULL;
@@ -244,6 +301,8 @@ int powerd_start(void) {
 	bus = bus_open(BUS_EP_POWERD, 0);
 	if (!bus)
 		return -errno;
+	if (battery)
+		bus_subscribe(bus, BUS_TOPIC_PLAYBACK);
 	powerd_io_start(bus);
 	struct policy_cfg cfg;
 	read_cfg(&cfg);

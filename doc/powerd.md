@@ -31,7 +31,7 @@ powerd writes no PMIC register itself:
 | `src/io.c` | powerd's threads' priority and its file writer (D127). |
 | `src/power_settings.c` | The keys and ranges of the three settings. |
 | `src/vibration.c` | The vibration request. |
-| `src/sgold_powerd.c`, `src/sgold_charge.c` | The SGOLD boards' powerd and its charging. |
+| `src/sgold_powerd.c`, `src/sgold_charge.c`, `src/sgold_low.c` | The SGOLD boards' powerd, its charging, and its low and empty tests (pure). |
 
 `fw89_main` calls `powerd_start()` after the bus check and before the DSP and the UI. It opens
 `BUS_EP_POWERD`, reads its settings, takes the first battery reading, decides the start mode and
@@ -279,6 +279,22 @@ last reading stays visible. A failed read by itself does not cancel the countdow
 has switched the phone off 15 s after the EMPTY alert (no UI, a stuck UI), powerd does it itself
 ("battery-empty").
 
+### SGOLD battery protection
+
+The S66, S65 and CX70 have the same alerts, countdown and switch-off, with simpler tests
+(`src/sgold_low.c`), because their level is the voltage's and no stock cut-off of theirs is known.
+All use the median of 5 readings, one every 2 s, taken under the same load (the screen lit or
+playback):
+
+- **Low:** the level at 10 % or less (below 3676 mV), until it is back at 20 % (3700 mV): a load
+  alone moves the voltage by more than one step.
+- **Empty:** at or below 3450 mV without load for 30 s, or at or below 3180 mV at any load for 10 s.
+  Both are FW89's choice: below the stock's 0 % (3550 mV) and at the lowest cut-offs of the SGOLD2
+  boards. They have not been checked against a real battery running out.
+- A supply that charges ends both. One that charges nothing doesn't, as above.
+- There is no start check: a phone started with an empty battery shows the alert and switches off.
+- The other SGOLD phones have no battery reading in FW89, so no protection either.
+
 Empty is the cut-off only, as in the stock (facts 20–21): its 0–10 level reaching 0 (≤ 5 %)
 raises its low message, not the empty one. A level alone never switches off: the stock S68 shows
 2 % at 3631 mV and runs on (fact 27).
@@ -376,7 +392,7 @@ fact 35). Late ticks skip steps. A key restores the configured level immediately
 Explicit screen-off requests bypass the fade. The timeout remains configurable
 and the panel stays awake because its sleep sequence is unvalidated.
 
-The SGOLD flash image's powerd (`src/sgold_powerd.c`, battery monitor only otherwise) runs the same
+The SGOLD flash image's powerd (`src/sgold_powerd.c`) runs the same
 policy for the screen: activity, screen-off, inhibit and the three settings. The brightness levels,
 the dim level and the fade write the same PWM values as on SGOLD2, on the stock's 0x50 scale (the
 CX70's level 5 is the full 0x50) ([hw/backlight.md](hw/backlight.md) fact 10, "What FW89 does"). On
@@ -558,8 +574,7 @@ logs `powerd: charge state=<..> reason=<..> mv=<L> ma=<request> temp=<0.1 K> pat
 duty=<..> high=<..> low=<..> ticks=<..> q=<..> ret=<..>` on the console, and in the charging log on
 a change or once a minute.
 The level while charging comes from L, as on the other phones. Not done on SGOLD: the S66's own
-AMC ring (FW89 uses the EL71's slots), charge-only mode, the low and empty alerts and the
-switch-off on an empty battery, USB.
+AMC ring (FW89 uses the EL71's slots), charge-only mode and USB.
 
 **The PMIC's events** (battery overvoltage, short circuit during supply, unexpected charging)
 change nothing, as in the stock (facts 7, 40; D107): the charger
@@ -776,6 +791,8 @@ Debug builds only:
   countdown stops when the empty alert clears (back above the cut-off, a charger) and switches off
   when it stays.
 - `test/emu/sgold_charge.py` (S66, S65, CX70): the S66 form in the emulator's charger.
+- `test/emu/sgold_battery.py` (S66, S65, CX70): low, empty, a charger that cancels the switch-off, and
+  the switch-off. The rules alone are in `test/host/powerd/test_sgold_low.c`.
 - `test/emu/disk_fill_test.py` (`disk-fill`): powerd's longest heartbeat gap stays under 2.5 s while
   `fw89 fs -p 100 fill` fills `/data`, and on the S66 a key still answers after an OBEX push larger
   than `/data`.

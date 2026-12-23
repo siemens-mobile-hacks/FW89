@@ -8,19 +8,14 @@ reused.
 
 The phones and what works on each are in [sgold-port.md](sgold-port.md).
 
-## No battery protection
+## Battery protection on three phones only
 
-**FW89 on an SGOLD phone doesn't warn of a low battery and never switches the phone off when the
-battery is empty.** `services/powerd/src/sgold_powerd.c` has no alerts, no automatic switch-off and
-no charge-only start: a phone that is started by its charger starts normally. So:
+The S66, S65 and CX70 warn of a low battery and switch off when it is empty, at voltages FW89 chose
+([powerd.md](powerd.md#sgold-battery-protection)); a real battery running out has not been tried. **On
+every other SGOLD phone FW89 can't read the battery:** no level, no warning, no switch-off. Charge in
+time there.
 
-- The battery level shows on the S66, S65 and CX70 only; on every other SGOLD phone there is none.
-- Watch the level and switch off or charge in time. What happens when the battery runs out is left
-  to the PMIC.
-- Switching off by hand works.
-
-To do: the alerts and the switch-off of SGOLD2's powerd ([powerd.md](powerd.md),
-[hw/sgold-s66-charging.md](hw/sgold-s66-charging.md)).
+No SGOLD phone has a charge-only start: one that is started by its charger starts normally.
 
 ## Not there yet
 
@@ -41,14 +36,14 @@ To do: the alerts and the switch-off of SGOLD2's powerd ([powerd.md](powerd.md),
 | **P12** Accessory lines | yes | none: no headset detection or output, and no return to 115200 baud when a cable is changed. After 3 s of a wrong rate, or with `+++`, the port comes back ([obex.md](obex.md#speed)) | read the PMB8875's accessory line |
 | Sound outside the S66 and S65 | – | the DSP needs the 0602 mask; other phones start without sound | |
 | Sound path | stereo PCM, speaker and headset, DSP decoders | mono speaker at 16 kHz over the DSP's IMA transport; MP3 and AAC decoded by the ARM; MIDI on the DSP | |
-| **Low and empty battery alerts, automatic switch-off, charge-only start** | yes | **none** ([above](#no-battery-protection)) | |
+| Low and empty battery alerts, automatic switch-off | yes | S66, S65 and CX70 only ([above](#battery-protection-on-three-phones-only)) | the other phones' measuring facts |
+| Charge-only start | yes | no | |
 | Battery level and charging | yes | S66, S65 and CX70 only | the other phones' measuring and charging facts |
 | Turn-off reason | logged and written to EXIT | not read | |
 | Memory card | read and write | S66 and S65, **read-only** until the write path has run on a phone; none on the CX75 and M75, whose stocks drive it through the S1D13732 | [hw/sgold-s66-card.md](hw/sgold-s66-card.md) |
 | Card paging | RAM images | no | |
 | Camera | EL71 and E71 | none: the bridge's camera side isn't driven ([camera.md](camera.md)) | |
 | USB mass storage | installed images | no | |
-| Default packages (Music, Java, Browser, Video, FFmpeg and most apps) | installed with the kit's apps file | not in the install files: each one must be installed by hand, the menu says "Not installed" until then ([s66-flasher.md](s66-flasher.md#build-outputs)) | an apps file in the kit (`tools/sgold/kit.py`) |
 | Debug RAM image | yes | no: 8 MiB must hold everything | |
 | Powerd test fakes (`fw89 powerd fake-…`) | debug images | no | |
 | Default test coverage | EL71, E71, S75, S68 | only with `CHECK_BOARDS="s66 s65"` and the `sgold-*` tests | |

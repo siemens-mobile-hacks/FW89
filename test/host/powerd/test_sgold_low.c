@@ -1,0 +1,96 @@
+/* SPDX-License-Identifier: MIT */
+/* The SGOLD phones' low and empty tests, with the alert policy (doc/powerd.md, "SGOLD battery
+ * protection"): a reading every 2 s of simulated time. */
+#include <assert.h>
+#include <stdint.h>
+#include <string.h>
+
+#include "core.h"
+#include "sgold_low.h"
+
+static struct sgold_low low;
+static struct policy pol;
+static uint32_t now;
+static unsigned int lows, empties, offs;
+
+static void start(void) {
+	struct policy_cfg cfg = {.brightness = 3, .backlight_ms = 15000};
+	memset(&low, 0, sizeof(low));
+	now = 1000;
+	policy_init(&pol, &cfg, now);
+	lows = empties = offs = 0;
+}
+
+static void count(uint32_t act) {
+	lows += (act & POLICY_ACT_ALERT_LOW) != 0;
+	empties += (act & POLICY_ACT_ALERT_EMPTY) != 0;
+	offs += (act & POLICY_ACT_SHUTDOWN) != 0;
+}
+
+static void run(int mv, bool loaded, bool supplied, unsigned int seconds) {
+	for (unsigned int t = 0; t < seconds; t += 2) {
+		now += 2000;
+		sgold_low_add(&low, mv, loaded, supplied, now);
+		count(policy_battery(&pol, sgold_low_level(&low), low.empty, supplied, now));
+		count(policy_tick(&pol, now));
+	}
+}
+
+int main(void) {
+	/* A good battery, and single bad readings. */
+	start();
+	run(3900, true, false, 60);
+	run(3000, true, false, 2);
+	run(0, true, false, 2);
+	run(3900, false, false, 60);
+	assert(!lows && !empties && !offs);
+
+	/* Low: once, again every 5 minutes, and not again for a level that wavers at the limit. */
+	run(3670, true, false, 20);
+	assert(lows == 1 && pol.alert == POWERD_ALERT_LOW);
+	for (int i = 0; i < 8; i++) {
+		run(3680, true, false, 14);
+		run(3670, true, false, 14);
+	}
+	assert(lows == 1);
+	run(3660, true, false, 120);
+	assert(lows == 2);
+	/* A charging supply ends it. */
+	run(3700, true, true, 4);
+	assert(pol.alert == POWERD_ALERT_NONE);
+
+	/* The cut-off counts without load only. */
+	start();
+	run(3440, true, false, 200);
+	assert(lows >= 1 && !empties);
+	run(3440, false, false, 36);
+	assert(!empties);
+	run(3440, false, false, 8);
+	assert(empties == 1 && !offs);
+	/* Empty stays empty when the voltage recovers; powerd switches off after the grace. */
+	run(3600, false, false, POLICY_EMPTY_GRACE_MS / 1000 + 4);
+	assert(empties == 1 && offs == 1);
+
+	/* A charger in time cancels the switch-off. */
+	start();
+	run(3440, false, false, 50);
+	assert(empties == 1);
+	run(3700, false, true, 200);
+	assert(!offs && pol.alert == POWERD_ALERT_NONE);
+
+	/* The floor counts under load, after 10 s; a short drop doesn't. */
+	start();
+	run(3600, true, false, 20);
+	run(3100, true, false, 8);
+	run(3600, true, false, 20);
+	assert(!empties);
+	run(3180, true, false, 22);
+	assert(empties == 1);
+
+	/* The load changing all the time doesn't keep the phone on below the floor for long. */
+	start();
+	for (int i = 0; i < 6; i++)
+		run(3150, i & 1, false, 12);
+	assert(empties == 1);
+	return 0;
+}
