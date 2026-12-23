@@ -29,7 +29,7 @@
 #define WDT_TIMEOUT_MS 10000u /* as powerd.c: the loop wakes at least every SAMPLE_MS */
 #define PUBLISH_MS 60000u
 #define LOOP_MS    500u /* the charger's events */
-#define IO_FLUSH_MS 2000u /* the writer's queue before the switch-off's sync */
+#define IO_FLUSH_MS 6000u /* as powerd.c */
 
 static struct powerd_status status = {
         .screen.state = POWERD_SCREEN_OFF, .mode = POWERD_MODE_NORMAL};
@@ -99,6 +99,7 @@ static void apply(uint32_t act, uint32_t now) {
 		printf("powerd: screen %s level=%u\n", policy_screen_name(s.state), s.level);
 		status.screen = s;
 		bus_publish(bus, BUS_TOPIC_BATTERY, POWERD_EVT_SCREEN, &s, sizeof(s));
+		powerd_io_tidy(s.state == POWERD_SCREEN_OFF);
 	} else if (act & POLICY_ACT_BACKLIGHT) {
 		backlight(false, now);
 	}

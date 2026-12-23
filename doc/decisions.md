@@ -4739,8 +4739,17 @@ runs sieffs's free-space search for 10.4 s on the EL71 and 10.2 s on the S75 wit
   deep; a full queue drops lines and the next line says how many) and the settings' saves. The
   three power settings live in memory, read once at start; a change holds at once and its save
   follows. powerd no longer waits on the file system, which another thread may hold for seconds.
-- The switch-off and the restart wait up to 2 s for `powerd-io`, then write the system log and
-  sync at powerd's priority: the phone is going off, and nothing should hold up the sync.
+- The switch-off and the restart wait up to 6 s for `powerd-io`, then write the system log and
+  sync at powerd's priority: the phone is going off, and nothing should hold up the sync. (2 s until
+  2026-12-23: the owner's S75 lost the queue twice behind a flash block's reclaim.)
+- **Reclaims while idle (2026-12-23).** On the owner's nearly full S75 `/data` about every 18th
+  small save moved 100 KB and erased a block, 1.5-1.8 s with the volume locked: keys waited for
+  it. When the screen goes off and nothing plays, `powerd-io` calls `platform_volume_tidy()`
+  (sieffs_gc_ahead(), patch 0014) until 64 KiB can be written without a reclaim, one block at a
+  time, stopping when the screen comes on. On a copy of that volume no save of 600 waited any
+  more, and it took half the erases. A volume with little to reclaim can take up to twice as many.
+- While a USB host holds `/data` (-EBUSY) queued lines and settings stay queued and are tried again
+  every 5 s, and once more at the switch-off.
 - `fw89 wdt` lists each watchdog client's longest gap between heartbeats (`fw89 wdt reset`
   clears them), so tests bound powerd's gaps, not only its 10 s timeout.
 - The console's `fw89 fs` commands run at **80**, the background writers' level, so a fill never

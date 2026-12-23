@@ -10,6 +10,7 @@
 #include <time.h>
 #include <unistd.h>
 
+#include <platform/flashmap.h>
 #include <platform/logs.h>
 #include <platform/paths.h>
 #include <powerd/powerd.h>
@@ -23,6 +24,10 @@
 #define LOG_LINE_MAX 200
 #define KEYS         4 /* enum powerd_setting's ids are 1 .. 3 */
 
+/* About 40 settings' saves, or a session's log. */
+#define TIDY_ROOM 65536u
+#define HELD_RETRY_S 5
+
 static struct {
 	pthread_mutex_t lock;
 	pthread_cond_t work, idle;
@@ -31,7 +36,8 @@ static struct {
 	unsigned head, count, dropped;
 	int32_t value[KEYS];
 	unsigned dirty; /* a bit per setting id */
-	bool busy, started, log_failed;
+	bool busy, started, log_failed, tidy;
+	bool held; /* a USB host holds /data: what is queued waits */
 	struct settings *set;
 	struct bus *bus;
 } W = {.lock = PTHREAD_MUTEX_INITIALIZER,
@@ -56,70 +62,108 @@ int powerd_thread(const char *name, int prio, size_t stack, void *(*fn)(void *))
 	return ret;
 }
 
-static void append(const char *line, long max) {
+/* -EBUSY while a USB host holds /data: worth another try. Any other failure is said once. */
+static int append(const char *line, long max) {
 	struct stat st;
 
 	if (!platform_log_enabled() || platform_log_dir() < 0)
-		return;
+		return 0;
 	if (stat(POWERD_CHARGE_LOG, &st) == 0 && st.st_size >= max) {
 		unlink(POWERD_CHARGE_LOG_OLD);
 		rename(POWERD_CHARGE_LOG, POWERD_CHARGE_LOG_OLD);
 	}
 	FILE *f = fopen(POWERD_CHARGE_LOG, "a");
 	if (!f) {
-		if (!W.log_failed)
-			printf("powerd: charge log failed %d\n", -errno);
-		W.log_failed = true;
-		return;
+		int ret = -errno;
+		if (!W.log_failed && ret != -EBUSY)
+			printf("powerd: charge log failed %d\n", ret);
+		W.log_failed = ret != -EBUSY;
+		return ret;
 	}
 	W.log_failed = false;
 	fputs(line, f);
 	fputc('\n', f);
 	fclose(f);
+	return 0;
 }
 
-static void save(int id, int32_t value) {
+static int save(int id, int32_t value) {
 	if (!W.set)
 		W.set = settings_open(&powerd_settings_ns, FW89_VAR_SETTINGS, W.bus);
 	int ret = W.set ? settings_set_int(W.set, (uint16_t)id, value) : -errno;
-	if (ret < 0)
+	if (ret < 0 && ret != -EBUSY)
 		printf("powerd: setting %d=%ld not saved %d\n", id, (long)value, ret);
+	return ret;
 }
 
 static void *writer(void *arg) {
 	(void)arg;
 	char line[LOG_LINE_MAX + 48];
+	unsigned reclaimed = 0;
 	pthread_mutex_lock(&W.lock);
 	for (;;) {
-		while (!W.count && !W.dirty) {
+		while (!W.count && !W.dirty && !W.tidy) {
 			W.busy = false;
 			pthread_cond_broadcast(&W.idle);
 			pthread_cond_wait(&W.work, &W.lock);
 		}
 		W.busy = true;
+		if (W.held) {
+			struct timespec until;
+			clock_gettime(CLOCK_REALTIME, &until);
+			until.tv_sec += HELD_RETRY_S;
+			while (W.held && pthread_cond_timedwait(&W.work, &W.lock, &until) == 0)
+				;
+			W.held = false;
+		}
 		if (W.dirty) {
 			int id = __builtin_ctz(W.dirty);
 			int32_t value = W.value[id];
 			W.dirty &= ~(1u << id);
 			pthread_mutex_unlock(&W.lock);
-			save(id, value);
+			int ret = save(id, value);
 			pthread_mutex_lock(&W.lock);
+			if (ret == -EBUSY) {
+				W.dirty |= 1u << id;
+				W.held = true;
+				pthread_cond_broadcast(&W.idle);
+			}
+			continue;
+		}
+		if (!W.count) {
+			pthread_mutex_unlock(&W.lock);
+			int ret = platform_volume_tidy("/data", TIDY_ROOM);
+			pthread_mutex_lock(&W.lock);
+			reclaimed += ret == 1;
+			if (ret <= 0)
+				W.tidy = false;
+			if (!W.tidy && reclaimed) {
+				printf("powerd: /data: %u blocks reclaimed ahead\n", reclaimed);
+				reclaimed = 0;
+			}
 			continue;
 		}
 		unsigned dropped = W.dropped;
 		long max = W.max[W.head];
-		W.dropped = 0;
 		snprintf(line, sizeof(line), "%s", W.line[W.head]);
-		W.head = (W.head + 1) % LINES;
-		W.count--;
 		pthread_mutex_unlock(&W.lock);
+		int ret = 0;
 		if (dropped) {
 			char note[48];
 			snprintf(note, sizeof(note), "(%u lines dropped)", dropped);
-			append(note, max);
+			ret = append(note, max);
 		}
-		append(line, max);
+		if (ret != -EBUSY)
+			ret = append(line, max);
 		pthread_mutex_lock(&W.lock);
+		if (ret == -EBUSY) {
+			W.held = true;
+			pthread_cond_broadcast(&W.idle);
+			continue;
+		}
+		W.dropped -= dropped;
+		W.head = (W.head + 1) % LINES;
+		W.count--;
 	}
 	return NULL;
 }
@@ -189,6 +233,14 @@ void powerd_charge_log_line(const char *line, long max) {
 	pthread_mutex_unlock(&W.lock);
 }
 
+void powerd_io_tidy(bool on) {
+	pthread_mutex_lock(&W.lock);
+	W.tidy = on && W.started;
+	if (W.tidy)
+		pthread_cond_signal(&W.work);
+	pthread_mutex_unlock(&W.lock);
+}
+
 int powerd_io_flush(unsigned int timeout_ms) {
 	struct timespec until;
 	int ret = 0;
@@ -201,8 +253,13 @@ int powerd_io_flush(unsigned int timeout_ms) {
 		until.tv_nsec -= 1000000000L;
 	}
 	pthread_mutex_lock(&W.lock);
-	while (W.started && ret == 0 && (W.busy || W.count || W.dirty))
+	W.tidy = false;
+	if (W.held) { /* one more try */
+		W.held = false;
+		pthread_cond_signal(&W.work);
+	}
+	while (W.started && ret == 0 && !W.held && (W.busy || W.count || W.dirty))
 		ret = pthread_cond_timedwait(&W.idle, &W.lock, &until);
 	pthread_mutex_unlock(&W.lock);
-	return ret == 0 ? 0 : -ETIMEDOUT;
+	return ret == 0 && !(W.started && W.held) ? 0 : -ETIMEDOUT;
 }

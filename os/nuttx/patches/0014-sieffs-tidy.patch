@@ -1,0 +1,54 @@
+SPDX-License-Identifier: MIT
+FW89 patch for NuttX 13.1.1, applied after 0013-sieffs-usb.patch.
+Let powerd reclaim a full volume's blocks while the phone is idle, before a save has to.
+
+diff --git a/fs/sieffs/sieffs_vfs.c b/fs/sieffs/sieffs_vfs.c
+--- a/fs/sieffs/sieffs_vfs.c
++++ b/fs/sieffs/sieffs_vfs.c
+@@ -553,6 +553,46 @@
+   return ret;
+ }
+ 
++/* One step of sieffs_gc_ahead() on the volume mounted at PATH: 1 when it
++ * reclaimed a block, 0 when none is due, or a negated errno. The node's
++ * reference keeps the volume mounted meanwhile.
++ */
++
++int platform_volume_tidy(FAR const char *path, uint32_t room)
++{
++  struct inode_search_s desc;
++  FAR struct sieffs_mountpt_s *fs;
++  int ret;
++
++  SETUP_SEARCH(&desc, path, false);
++  ret = inode_find(&desc);
++  if (ret >= 0)
++    {
++      ret = -ENODEV;
++      if (INODE_IS_MOUNTPT(desc.node) &&
++          desc.node->u.i_mops == &g_sieffs_operations)
++        {
++          fs = desc.node->i_private;
++          ret = sieffs_access(fs);
++          if (ret >= 0)
++            {
++              ret = sieffs_gc_ahead(&fs->vol, room);
++              if (ret < 0)
++                {
++                  ret = sieffs_errno(fs, ret);
++                }
++
++              nxmutex_unlock(&fs->lock);
++            }
++        }
++
++      inode_release(desc.node);
++    }
++
++  RELEASE_SEARCH(&desc);
++  return ret;
++}
++
+ /****************************************************************************
+  * Name: sieffs_vfs_open
+  ****************************************************************************/

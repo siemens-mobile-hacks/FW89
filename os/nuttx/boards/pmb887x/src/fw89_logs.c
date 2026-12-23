@@ -894,7 +894,8 @@ static int writer(int argc, char *argv[]) {
 		int ret = 0;
 		if (pending && due) {
 			ret = flush_locked();
-			if (ret < 0 && ret != -ENODEV && !g_failed_said)
+			/* A USB host holding /data is no failure: the lines wait in the ring. */
+			if (ret < 0 && ret != -ENODEV && ret != -EBUSY && !g_failed_said)
 				syslog(LOG_ERR, "logs: dmesg.log failed %d\n", ret);
 			g_failed_said = ret < 0;
 		}

@@ -268,6 +268,12 @@ __attribute__((weak)) int platform_log_text(void (*emit)(const char *text, size_
 	return -ENOSYS;
 }
 
+__attribute__((weak)) int platform_volume_tidy(const char *mount, uint32_t room) {
+	(void)mount;
+	(void)room;
+	return -ENOSYS;
+}
+
 /* Images without a writable stock or FW89 drive (D125): no drive waits for its format. */
 __attribute__((weak)) unsigned fw89_storage_cut(const char *points[], unsigned max) {
 	(void)points;

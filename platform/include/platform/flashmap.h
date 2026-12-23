@@ -128,6 +128,10 @@ const char *flashmap_shares_partition(uint32_t addr, uint32_t len);
  * unprotected: the driver unlocks each for its operation. After flashmap_init().
  */
 unsigned flashmap_protected(uint32_t addr, uint32_t len);
+/* The volume mounted at MOUNT: 1 when it reclaimed a block because less than ROOM bytes were left
+ * before a write would have had to, 0 when none is due, or -errno. Holds the volume meanwhile. */
+int platform_volume_tidy(const char *mount, uint32_t room);
+
 /* At stock mount only. Return sectors still protected after verified S75 DYB clears. */
 unsigned flashmap_prepare_stock(uint32_t addr, uint32_t len, unsigned *cleared);
 

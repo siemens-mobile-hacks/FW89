@@ -38,7 +38,7 @@
 
 #define STACK_SIZE       16384 /* the switch-off's sync reaches sieffs, 7.7 KB seen on a phone */
 #define SAMPLER_STACK    4096
-#define IO_FLUSH_MS      2000u  /* the writer's queue before the switch-off's sync */
+#define IO_FLUSH_MS      6000u  /* the writer's queue before the switch-off's sync: a reclaim is 2 s */
 #define SAMPLE_MS        5000u  /* battery readings: the stock gauge's tick (battery.md fact 40) */
 #define PUBLISH_MS       60000u /* the battery state at least this often */
 #define LOOP_MS          500u   /* while a charger is in: the charging checks */
@@ -671,6 +671,7 @@ static void apply(uint32_t act, uint32_t now) {
 		backlight(true, now);
 		say("screen %s level=%u", policy_screen_name(s.state), s.level);
 		publish(POWERD_EVT_SCREEN, &s, sizeof(s));
+		powerd_io_tidy(s.state == POWERD_SCREEN_OFF && !P.playing);
 		if (s.state == POWERD_SCREEN_OFF) {
 			P.dsp_next = now;
 			P.dsp_busy_said = false;

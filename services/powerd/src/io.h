@@ -38,6 +38,11 @@ int powerd_setting_set(int id, int32_t value);
    queue drops the line; the next one written says how many went. */
 void powerd_charge_log_line(const char *line, long max);
 
+/* While the screen is off: the writer reclaims /data's blocks ahead of the next saves. A nearly
+   full /data otherwise holds one save in twenty, and whoever waits for it, for over a second.
+   Off stops it after the block at hand. */
+void powerd_io_tidy(bool on);
+
 /* Waits up to timeout_ms for the writer to empty its queue (before a sync and a switch-off): 0,
    or -ETIMEDOUT. */
 int powerd_io_flush(unsigned int timeout_ms);
