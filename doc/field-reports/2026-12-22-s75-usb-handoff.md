@@ -13,9 +13,10 @@ offline first. Give host paths, never send binaries or private dumps.
 
 **Continued on 2026-12-22, branch `fw89-s75-usb-idle`.** The stock's DCA-540
 driver raises DCD right before USB on the S75. FW89 and the RAM probe left it
-an input ([evidence](../hw/usb.md#the-stocks-cable-driver-and-dcd)). FW89 still
-does, as advised below. Changing that is the owner's decision. `usb: history`
-records the line for the whole session (next step 2), run only in the emulator.
+an input ([evidence](../hw/usb.md#the-stocks-cable-driver-and-dcd)). The owner
+approved following the stock, which replaces the advice below to keep DCD
+passive. `usb: history` records the line for the whole session (next step 2).
+Both have only run in the emulator.
 
 One earlier log entry reads differently with this in mind. In
 `20261221/13/dmesg.log` at 11.290 s a session without a cable (CTS, RTS and

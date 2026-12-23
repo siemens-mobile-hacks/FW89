@@ -109,8 +109,8 @@ static void report_history(void) {
 	        change_count, reset_ms, setup_ms, supply, rc);
 }
 
-/* S75v40 A01CBEC4, A01CBBEC. Keep DCD an input since X1504 pin 7
- * can be grounded. Never drive a UART character into D+ during USB. */
+/* S75v40 A01CBEC4, A01CBBEC. DCD goes low here and high right before the switch, as the stock's
+ * DCA-540 driver has it (doc/hw/usb.md). Never drive a UART character into D+ during USB. */
 static void s75_release_uart(void) {
 	for (unsigned i = 0; i < ARRAY_SIZE(serial_pins); i++)
 		saved_serial[i] = hal_gpio_get_config(serial_pins[i]);
@@ -122,6 +122,8 @@ static void s75_release_uart(void) {
 	hal_gpio_config(FW89_GPIO_SERIAL_EN, HAL_GPIO_MANUAL | HAL_GPIO_OUTPUT | HAL_GPIO_HIGH);
 	hal_msleep(5);
 	hal_gpio_config(FW89_GPIO_AC_RTS, HAL_GPIO_IN_ALT(2));
+	hal_gpio_config(FW89_GPIO_AC_DCD, HAL_GPIO_MANUAL | HAL_GPIO_OUTPUT);
+	hal_msleep(5);
 }
 
 static void enable_phy(void) {
@@ -138,6 +140,7 @@ bool usb_device_init(void) {
 	USB_CLC = 1 << MOD_CLC_RMC_SHIFT;
 	if (s75) {
 		/* S75v40 A02243B8–A02243D8, also seen on v52 (doc/hw/usb.md). */
+		hal_gpio_config(FW89_GPIO_AC_DCD, HAL_GPIO_MANUAL | HAL_GPIO_OUTPUT | HAL_GPIO_HIGH);
 		enable_phy();
 	} else {
 		USB_CONTROL = 0;

@@ -93,7 +93,7 @@ before starting SIM, audio or charger detection. The RF driver owns 08.
 Cable handling only changes the USB bits in 07. The analog effect of
 initializing the regulator earlier is unverified.
 Keep the BSP's address enable bit and mass storage endpoint layout.
-Leave accessory pins as inputs. A [DCA-540 cable](https://pinoutguide.com/CellularPhones-A-N/siemens_dca-540_cable_pinout.shtml)
+Leave accessory pins as inputs, except DCD during USB. A [DCA-540 cable](https://pinoutguide.com/CellularPhones-A-N/siemens_dca-540_cable_pinout.shtml)
 can ground pins 5, 6 and 7. The stock does drive DCD, see
 [its cable driver](#the-stocks-cable-driver-and-dcd).
 
@@ -120,8 +120,7 @@ A0234F20 and A0234F30. In order, USB_CLC is 0x100 (A0226354),
 SERIAL_EN goes low (A0226360), USB_CFG is 3 (A0226368), USB_CONTROL
 is 1 (A022636C) and the device address is zero (A0226374).
 The PMIC trace then shows SUPPLY_ENABLE_2 going from 09 to 0B.
-FW89 keeps DCD as an input because USB charging alone does not identify
-the accessory. It keeps the BSP endpoint setup and address enable bit.
+FW89 drives DCD the same way once the connector shows code 77. It keeps the BSP endpoint setup and address enable bit.
 
 USB_PHY_CONTROL line state and suspend, USB_EVENT_INT_STATUS and the
 frame number are from the BSP PMB8876 register definitions at USB offsets
@@ -243,9 +242,8 @@ The later mode change on a responding host belongs to Siemens Connectivity.
 FW89 stays in mass storage mode.
 
 The TX interval precedes USB and is part of accessory identification.
-It cannot supply the idle bias after Z1501 is isolated. A grounded DCD
-or a host driving reset can oppose a push-pull output. FW89 keeps the
-connector inputs passive during USB handover and leaves D+ bias to R1530.
+It cannot supply the idle bias after Z1501 is isolated. A host driving reset can
+oppose a push-pull output. FW89 leaves D+ bias to R1530.
 
 ### S75v47 connection control
 
@@ -489,6 +487,7 @@ does not need it on every phone. What DCD does at the far end is unknown.
 Published DCA-540 pinouts disagree: pins 5, 6 and 7 tied to ground, or through
 10 kΩ. The stock drives the pin with a plain push-pull output either way.
 
-**FW89 keeps DCD an input.** Following the stock would drive a pin that the
-cable may ground, which needs the owner's approval. The difference is a
-candidate, not a proven cause. The emulator does not model DCD's effect.
+**FW89 does the same on the S75** (approved by the owner on 2026-12-22), only
+after code 77 and with USB power. DCD returns to its earlier setting on unplug or
+a failed start. The difference is a candidate, not a proven cause. The emulator
+does not model DCD's effect. Not tried on a phone yet.

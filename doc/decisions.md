@@ -6119,7 +6119,9 @@ or on disconnect if the host did not eject it.
   changes so an active SIM keeps its supply. Release the
   console pins for the full disconnect interval, isolate the serial
   switch, enable the PHY and prepare endpoint zero before the pull-up.
-  Restore the pins on detach. Leave the accessory ID pins as inputs.
+  Restore the pins on detach. Leave the accessory ID pins as inputs, except
+  DCD on the S75, which goes high before USB [as the stock's cable driver
+  has it](hw/usb.md#the-stocks-cable-driver-and-dcd).
   Set the 104 MHz PLL at boot. On S75 keep phase 4 at 96 MHz and divide
   by two for USB, as in both [stock backups](hw/usb.md#two-stock-backups-of-the-affected-s75).
   Keep USBHS1 asserted while waiting for a host. Other models switch phase 4

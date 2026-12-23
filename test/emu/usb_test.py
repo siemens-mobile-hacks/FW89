@@ -204,13 +204,20 @@ def check_s75_attach(trace):
     # Check actual writes, including transitions between the two idle reports.
     # The emulator synthesizes J even with no host, so J is not an assertion.
     writes = []
+    pins = []
     registers = ('GPIO_PIN53_SERIAL_EN', 'USB_CLC', 'USB_CFG', 'USB_CONTROL', 'PMIC_SUPPLY_ENABLE_2')
-    pattern = re.compile(r'WRITE\[\d+\] [0-9A-F]+: ([0-9A-F]+) \((' + '|'.join(registers) + r')\)')
+    dcd = 'GPIO_PIN15_AC_DCD'
+    pattern = re.compile(r'WRITE\[\d+\] [0-9A-F]+: ([0-9A-F]+) \((' +
+                         '|'.join((*registers, dcd)) + r')\)')
     with trace.open() as stream:
         for line in stream:
             match = pattern.search(line)
             if match:
-                writes.append((match[2], int(match[1], 16)))
+                write = (match[2], int(match[1], 16))
+                if write[0] != dcd:
+                    writes.append(write)
+                if write[0] in (dcd, 'GPIO_PIN53_SERIAL_EN'):
+                    pins.append(write)
     assert writes == [
         ('PMIC_SUPPLY_ENABLE_2', 0x09), ('GPIO_PIN53_SERIAL_EN', 0x700),
         ('USB_CLC', 0x100), ('GPIO_PIN53_SERIAL_EN', 0x500),
@@ -218,6 +225,10 @@ def check_s75_attach(trace):
         ('PMIC_SUPPLY_ENABLE_2', 0x09), ('USB_CFG', 0), ('USB_CONTROL', 0),
         ('GPIO_PIN53_SERIAL_EN', 0xa300),
     ], writes
+    # The stock's order: DCD low, high, then the switch. An input again before the UART returns.
+    switch = pins.index(('GPIO_PIN53_SERIAL_EN', 0x500))
+    assert pins[switch - 2:switch] == [(dcd, 0x500), (dcd, 0x700)], pins
+    assert not pins[switch + 1][1] & 0x400 and pins[switch + 1][0] == dcd, pins
 
 
 def run(a, flash, card):
