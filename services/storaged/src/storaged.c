@@ -275,7 +275,7 @@ static void *request_thread(void *arg) {
 			struct storaged_card card;
 			storaged_get(&card);
 			bus_reply(g_bus, &msg, 0, &card, sizeof(card));
-#ifndef FW89_SGOLD_FULL
+#if !defined(FW89_SGOLD_FULL) && !defined(FW89_RAMBOOT)
 		} else if (msg.h.type == STORAGED_REQ_USB) {
 			struct storaged_usb_status usb;
 			storaged_usb_get(&usb);
