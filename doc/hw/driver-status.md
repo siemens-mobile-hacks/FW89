@@ -12,7 +12,7 @@ tests; **stock** means the values come from that phone's stock code, bytes or tr
 
 | Area | EL71 | E71 | S75 | S68 |
 |---|---|---|---|---|
-| Display ([display.md](display.md), [s75-s68-panels.md](s75-s68-panels.md)) | JBT6K71 on the DIF. Phone | JBT6K71. Phone | SSD1286, LR38826A or PCF8882 behind the W2182 ([w2182.md](w2182.md)). SSD1286: phone; the others: stock, emulator | L2F50333T ([board-s68.md](board-s68.md) facts 5–12). Stock |
+| Display ([display.md](display.md), [s75-s68-panels.md](s75-s68-panels.md)) | JBT6K71 on the DIF: phone. PD161971A, chosen by the panel strap: host tests only | the same two drivers. JBT6K71: phone; a prototype with the PD161971A was seen, its driver not tried on it | SSD1286, LR38826A or PCF8882 behind the W2182 ([w2182.md](w2182.md)). SSD1286: phone; the others: stock, emulator | L2F50333T ([board-s68.md](board-s68.md) facts 5–12). Stock |
 | Display backlight ([backlight.md](backlight.md)) | external step-up on LIGHT_CONTROL's LED2 output | the PMIC's step-up, SUPPLY_ENABLE_2 bit 2 | as the EL71, only while the W2182 holds the flash LED off (D46) | as the EL71 |
 | Keypad backlight | LIGHT_PWM2 follows the display's level | same | same | same |
 | Keys ([keypad.md](keypad.md)) | matrix, END through the PMIC, slider | matrix, END | matrix, END | matrix, END |

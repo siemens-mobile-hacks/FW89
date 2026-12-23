@@ -59,7 +59,6 @@ Step-by-step, where order matters.
 | [schematics.md](schematics.md) | index of the service schematics, how to read them |
 | [stock-firmware.md](stock-firmware.md) | structure of the stock EL71 firmware: tasks, boot order, where components lie |
 | [firmware-versions.md](firmware-versions.md) | stock versions, their audio scripts and DSP streams, which ones FW89 accepts |
-| [el71-hardware-run-1.md](el71-hardware-run-1.md), [s75-hardware-run-1.md](s75-hardware-run-1.md) | facts from the first runs on physical phones |
 
 ### Start, clocks and CPU
 
@@ -77,14 +76,13 @@ Step-by-step, where order matters.
 
 | File | What |
 |---|---|
+| [flash-and-boot.md](flash-and-boot.md) | the stock's flash layout |
 | [nor-flash.md](nor-flash.md), [flash-chips.md](flash-chips.md) | commands, partitions, protection; the dies the stocks know and their timings |
 | [s75-flash-boot.md](s75-flash-boot.md) | the S75's Intel and Spansion dies at a cold boot |
 | [eefull-write.md](eefull-write.md) | writing an EEPROM block the stock's way |
 | [exit-crashlog.md](exit-crashlog.md) | the stock's crash and turn-off log |
 | [imei.md](imei.md) | where the IMEI is and how it is read |
 | [mmci.md](mmci.md), [el71-card-startup.md](el71-card-startup.md) | the memory card; the stock's start with large clusters |
-
-The stock's flash layout is in [../research/flash-and-boot.md](flash-and-boot.md).
 
 ### Display, lights, keys and camera
 

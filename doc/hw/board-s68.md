@@ -118,7 +118,7 @@ Confidence levels as in [README.md](README.md); *schematic* as in [board-el71.md
 
 | # | Fact | Phones | Source | Confidence |
 |---|---|---|---|---|
-| 19 | The emulator's S68 has no card slot, as the phone (fact 60). FW89's S68 overlay has no `[card]`: `FW89_BOARD_HAS_CARD` 0, no `CONFIG_FW89_HAVE_CARD`, `sd_init()` returns `-ENODEV`, no `/dev/mmcsd0`, and storaged reports `no card`. | s68 | `boards/s68.toml`; `tools/boardgen/overlay.py` | verified (emulator) |
+| 19 | The emulator's S68 has no card slot, as the phone (fact 60). FW89's S68 overlay has no `[card]`, so its descriptor's `has_card` is false. The shared image is built with `CONFIG_FW89_HAVE_CARD` for the S75; on the S68 the start logs `card: none, the phone has no slot`, `sd_init()` returns `-ENODEV`, there is no `/dev/mmcsd0`, and every storaged probe finds no card. | s68 | `boards/s68.toml`; `tools/boardgen/overlay.py` | verified (emulator) |
 
 ### Keypad, END and side keys (schematic)
 
@@ -231,9 +231,10 @@ pins the schematic names that the bsp doesn't, against p6/sheet10 unless noted.
 | 17 | LIGHT_PWM3 | USART1_TXD (G18) | **unconnected** | **differs** (fact 59) |
 | 18, 19 | BT_RTS, BT_CTS | USART1_RTS, CTS | same | agrees |
 | 20–22 | PM_SSC_SCLK, MTSR, MRST | SSC1_SCLK, MTSR, MRST | same | agrees (fact 35) |
-| 23–27, 30, 91–98 | LCD0 on DIF (CS1, CD, WR, RD, RESET1, D0–7) | DIF_* | DISP_* | agrees (fact 39) |
-| 28, 29 | I2C (pull-ups) | I2C_SCL, I2C_SDA | I2C_CLK, I2C_DAT, 3K3 pull-ups | agrees |
-| 31–34, 102, 103 | PMIC `I2S_RX = DSP:I2S2_TX`, `I2S_TX = DSP:I2S2_RX` | I2S2_CLK0, RX, TX, WA0, CLK1, WA1 | direct to the PMIC, crossed net names | agrees (fact 45) |
+| 23–27, 30, 91–95, 97, 98 | DISP_CS1, CD, WR, RD, RESET1, D0–7 | DIF_* | same | agrees (fact 39) |
+| 28, 29 | I2C_CLK, I2C_DAT | I2C_SCL, I2C_SDA | same, 3K3 pull-ups | agrees |
+| 31, 34, 102, 103 | I2S2_CLK1_RX, I2S2_WA1_RX, I2S2_CLK0_TX, I2S2_WA0_TX | I2S2_CLK0, WA0, CLK1, WA1 | same | agrees (fact 45) |
+| 32, 33 | none; the PMIC's `I2S_TX = "I2S2_RX"`, `I2S_RX = "I2S2_TX"` | I2S2_RX, TX | I2S2_TX, I2S2_RX: crossed names | agrees (fact 45) |
 | 35–38 | BT_PCM_CLK, OUT, IN, SYNC | I2S1_CLK0, RX, TX, WA0 | same | agrees |
 | 39–41, 104–106 | (none) | MMCI_* | unconnected | agrees: no slot (fact 60) |
 | 43 | LED_FL_OFF | T_OUT0 (B17) | LED_FL_OFF | agrees; gates only the boost (fact 54) |
@@ -247,13 +248,15 @@ pins the schematic names that the bsp doesn't, against p6/sheet10 unless noted.
 | 53 | SERIAL_EN | T_OUT10 (A16) | SERIAL_EN | agrees (fact 64) |
 | 54 | I2C_2_CLK | T_OUT11 (C13) | **SW_TP1085 only** | **differs** (fact 59) |
 | 55 | (none) | T_OUT12 (D17) | SW_TP1084 only | – |
-| 56, 59 | (none) | RF_STR0, RF_CLK | RF_STR, RF_CLK | – (RF, bsp `TPU:RFSSC0`) |
+| 56 | RF_STR | RF_STR0 | RF_STR | agrees |
+| 59 | (none) | RF_CLK | RF_CLK | – (RF, bsp `TPU:RFSSC0`) |
 | 57 | PM_RINGIN | RF_STR1 (A17) | PM_RINGIN | agrees |
 | 58 | MMC_VCC_EN | CLKOUT0 (H1) | **unconnected** | **differs** (fact 60) |
 | 61 | CLK32 | DSPIN0 (F3) | CLK32 (SW_TP1095) | agrees |
 | 62 | PM_WADOG | DSPOUT1 (F2) | PM_WADOG | agrees (R1308 0R, fact 33) |
 | 63 | LED_FL_EN | DSPIN1 (G5) | **SW_TP1098 only** | **differs** (fact 59) |
 | 66–70, 72 | HW_DET_MOB_TYPE3..1, TYPE4, BLUETOOTH, BAND_SEL | PIPESTAT2..0, TRACEPKT0, 1, 3 | same; only TYPE3 pulled up | agrees; ID 404 (fact 68) |
+| 71, 73 | DB_TRACEPKT2, 4 | TRACEPKT2, 4 | same, test pads | agrees (fact 67) |
 | 77 | MMC_CD | FCDP_RB (G2) | **SW_TP1045 only** | **differs** (fact 60) |
 | 78–90, 113 | (none) | CIF_*, CLKOUT2, CIF_PD | unconnected | – (no camera) |
 | 96, 99, 101 | (none) | DIF_CS2, DIF_HD, DIF_RESET2 | unconnected | agrees (nothing named) |
@@ -284,7 +287,7 @@ Other board data:
 | # | Fact | Phones | Source | Confidence |
 |---|---|---|---|---|
 | 71 | The stock S68 picks its key-code table by hardware ID, as the EL71 and S75 do ([keypad.md](keypad.md) fact 16): in the emulator RAM A8D076F8 points to the table at **A03B8060** (S68v52), entries {inverted bit mask, code}. It has the S75's codes: digits, `*`, `#` and the navigation keys as on both phones; column 6, KP_IN0–4: 0x0B (SEND), 0x11, 0x1D, 0x01, 0x04 (soft keys); the side keys KP_IN0–4 of column 8: 0x0C (END), 0x0E, 0x0D, 0x14, 0x15. So [1,10] sends volume down (0x0E), [2,10] volume up (0x0D), [3,10] the S75's camera code (0x14) and [4,10] the S75's play/pause code (0x15). Codes 0x11 and 0x1D (the S75's OPERATOR and TASK keys) are in the table, but the S68 has no switches there (fact 23). Four more tables of the same format follow it (A03B8158, A03B8250, A03B8348, A03B8440), for other IDs. | s68 | flash A03B8060 (pointer at A0175AC8); RAM-20 A8D076F8 | from stock code (data) |
-| 72 | **FW89's roles** (`boards/s68.toml`, D20, D69): by the stock codes, as on the other phones. play/pause = [4,10] (bsp PTT, code 0x15); the app switcher = [3,10] (bsp CAMERA, code 0x14; the S68 has no camera); volume up/down = [2,10]/[1,10]. There is no music key: the `music` role is optional in boardgen and unset on the S68, so `FW89_KEY_ROLE_MUSIC` is `FW89_KEY_NONE`. | s68 | `boards/s68.toml`; generated `board.h` | design |
+| 72 | **FW89's roles** (`boards/s68.toml`, D20, D69): by the stock codes, as on the other phones. play/pause = [4,10] (bsp PTT, code 0x15); the app switcher = [3,10] (bsp CAMERA, code 0x14; the S68 has no camera); volume up/down = [2,10]/[1,10]. There is no music key: the `music` role is optional in boardgen and unset on the S68, so `fw89_board()->role[FW89_ROLE_MUSIC]` is `FW89_KEY_NONE`. | s68 | `boards/s68.toml`; generated `board.h` | design |
 
 ### Radio: HD155165BP (stock trace)
 
@@ -332,7 +335,7 @@ screen shows network 001 01). Values below are register values as the emulator's
 - Which DSP personality the stock S68's player follows (fact 18): a trace of the stock player (MP3
   from FFS_0) would show its DCONF values.
 - Whether the real panel needs DISPON before the first frame (fact 10): the stock sends it late;
-  FW89 follows the stock order but sends it once its first frame is out.
+  FW89 sends it at the end of the set-up (`platform/display/l2f50333t.c`), before the first frame.
 - Whether the stock firmware reads the panel's tearing-effect line on DIF_VD (fact 43).
 - What drives VSIM1CTRL (fact 85): no load besides the boost gate and a test pad; not the SIM's
   supply. A meter on SW_TP1343 would show whether it ever changes.

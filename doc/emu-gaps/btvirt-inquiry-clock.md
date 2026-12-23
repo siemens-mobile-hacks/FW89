@@ -23,5 +23,5 @@ responses is reached.
 
 ## Effect on FW89
 
-FW89 repeats a search that the controller ends with an error after 1.5 s, up to three times, and
-Bluetooth stays on.
+FW89 repeats a search that the controller ends with an error 1.5 s later, gives up at the third
+error in a row, and leaves Bluetooth on.

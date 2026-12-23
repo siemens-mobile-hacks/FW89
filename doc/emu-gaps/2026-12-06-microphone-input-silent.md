@@ -28,4 +28,4 @@ records a 1 kHz tone this way and plays it back at −34 dBFS.
 
 ## Effect on FW89
 
-Recording and call uplinks are tested on the EL71, E71 and S68, not on the S75.
+Recording is tested on the EL71 and E71 (`test/emu/mic_test.py`), and can't be on the S75.

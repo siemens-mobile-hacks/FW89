@@ -36,11 +36,12 @@ should drop by about 18 dB from code 0x11 to 0x1D, as on the EL71.
 FW89_FULLFLASH_S75=<S75v40 fullflash> python3 test/emu/settings_test.py --board s75
 ```
 
-Its log prints `confirm beep … dBFS` per measurement; `build/run/settings-s75/trace.log` has the
-0x50 writes. By hand on a debug image: `fw89 audio vol 18`, `fw89 audio beep 1`, then
-`fw89 audio vol 2`, `fw89 audio beep 1`, and compare the two beeps in the WAV.
+Its log prints `confirm beep … dBFS` per measurement; the instance's `trace.log`
+(`build/run/settings-s75/`) has the 0x50 writes. By hand on a debug image: `fw89 audio vol 18`,
+`fw89 audio beep 1`, then `fw89 audio vol 2`, `fw89 audio beep 1`, and compare the two beeps in the
+WAV.
 
 ## Effect on FW89
 
-`settings_test.py` prints the S75's levels and doesn't judge them. The S75's volume curve stays
-unverified ([../hw/dsp-audio-s75.md](../hw/dsp-audio-s75.md)).
+`settings_test.py` prints the S75's and the S68's levels and judges only the EL71's. The S75's volume
+curve stays unverified ([../hw/dsp-audio-s75.md](../hw/dsp-audio-s75.md)).

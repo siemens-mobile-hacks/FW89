@@ -28,9 +28,9 @@ Every downlink SACCH block in the GSMTAP copy carries MS power level 5; the stoc
 
 ## Effect on FW89
 
-FW89's level change on a channel (`platform/gsm-l1/l1_txpower.c`) is checked by the host test
-(`l1_txpwr_toward()`) and with the Osmocom network, which does order levels: an EL71 on a paired
-call received PCL 7 to 15 in turn, and its uplink headers followed
+FW89's level change on a channel (`third_party/siegsm/platform/gsm-l1/l1_txpower.c`) is checked by
+the host test `test_l1_agc` (`l1_txpwr_toward()`) and with the Osmocom network, which does order
+levels: an EL71 on a paired call received PCL 7 to 15 in turn, and its uplink headers followed
 ([../hw/gsm-l1-calibration.md](../hw/gsm-l1-calibration.md) fact 47). Stock and FW89 programmed
 identical ramps at PCL 7 and 10
 ([../gsm-test-network.md](../gsm-test-network.md)). None of this

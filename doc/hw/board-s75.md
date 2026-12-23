@@ -17,7 +17,7 @@ both straight to the SGOLD2
 
 Otherwise the S75 agrees with the board data (hwdb's `siemens-s75.toml`, "the bsp" below). The card
 detect is active-low as the emulator models it (fact 13). It has one speaker for calls and ringing
-(fact 34). GPIO 17, which the bsp calls `LIGHT_PWM3`, is the IrDA transmitter (fact 40).
+(fact 34). GPIO 17, `LIGHT_PWM3` on the EL71, is the IrDA transmitter here (fact 40).
 
 ## Sources
 
@@ -65,7 +65,7 @@ drawing.
 | # | Fact | Phones | Source | Confidence |
 |---|---|---|---|---|
 | 14 | Battery voltage: BATT+ → R1022 330K → `VBAT` → R1023 220K → GND, into M_1 (W17). Matches the bsp `M_1` divider (0.4 × BATT+). | s75 | p8/sheet10 | schematic |
-| 15 | M_0 = `TVCXO` (VCXO temperature, R1018 15K); M_7 = `AKKU_TYP` (battery type resistor); M_9 = `BREF` (R1021 15K 1% to GND); M_2 only on SW_TP1044; M_10 has R1039 100K to GND, labelled "HW_DET" (a board-variant resistor; the bsp doesn't model M_10). | s75 | p8/sheet10 | schematic |
+| 15 | M_0 = `TVCXO` (VCXO temperature, R1018 15K); M_7 = `AKKU_TYP` (battery type resistor); M_9 = `BREF` (R1021 15K 1% to GND); M_2 only on SW_TP1044; M_10 has R1039 100K to GND, labelled "HW_DET" (a board-variant resistor; the bsp models it). | s75 | p8/sheet10 | schematic |
 | 16 | Battery connector X1400: 1 BATT+, 2 AKKU_TYP (BAV99T clamp), 3 GND. No temperature contact; the PMIC's TBATT is tied to 2.65V. | s75 | p12/sheet14; p11/sheet13 | schematic |
 | 17 | Charger path and control as on the EL71 ([board-el71.md](board-el71.md) facts 29–30): IO connector POWER → SI5933DC FET pair → sense resistor → BATT+, gate drive from the PMIC; the SGOLD2's only charger pin is `PM_CHARGE_UC` (T_OUT1, GPIO 44). | s75 | p11/sheet13; p13/sheet15 | schematic |
 
@@ -97,7 +97,7 @@ drawing.
 | 29 | The digital audio passes through the W2182: the SGOLD2's I2S2 lines (named I2S2_CLK0_TX, I2S2_CLK1_RX, I2S2_RX, I2S2_TX, I2S2_WA0_TX, I2S2_WA1_RX) go to the W2182, and the W2182 connects to the PMIC's RXCLO/RXWAO/RXDAO and TXCLO/TXWAO/TXDAO. | s75 | p28/sheet54; p8/sheet10; p11/sheet13 | schematic |
 | 30 | The camera (CAM_* nets), the LED flash controls `LED_FL_EN` and `LED_FL_TRIG`, and `EXT_FL_TRIG` are W2182 signals too. | s75 | p28/sheet54; p26/sheet49 | schematic |
 | 31 | So, on real hardware, showing anything on the LCD or playing audio through the PMIC needs MM_EN high, DIF_RESET released, and the W2182 set to pass the SGOLD2's display and I2S traffic through (DIF_BYPASS high plus W2182 registers). The set-up and what the stock writes: [w2182.md](w2182.md) facts 40–48 (panel) and 65–66 (I2S). | s75 | facts 25–29; w2182.md | inference; the panel path verified (hardware) |
-| 32 | The bsp (`siemens-sg2-x75.toml`, `siemens-s75.toml`) has no W2182 and no aliases for GPIO 87 or 89; it wires LCD0 to the DIF with RESET = DIF_RESET1 (a test pad on this board) and the PMIC's I2S straight to the DSP. The C81 board file, also a W2182 phone, does name them: `CIF_HSYNC = "DIF_BYPASS"`, `CLKOUT2 = "DIF_RESET"`. | s75 | bsp files | schematic |
+| 32 | The bsp (`siemens-sg2-x75.toml`, `siemens-s75.toml`) has no W2182, but names its pins: `CIF_HSYNC = "DIF_BYPASS"` (GPIO 87), `CLKOUT2 = "DIF_RESET"` (89), `MM_EN` (112), `MM_INT0` (90) and `MM_INT1` (63). It wires LCD0 to the DIF with RESET = DIF_RESET1 (a test pad on this board) and the PMIC's I2S straight to the DSP. | s75 | bsp files | schematic |
 
 ### Audio
 
@@ -128,7 +128,7 @@ drawing.
 | # | Fact | Phones | Source | Confidence |
 |---|---|---|---|---|
 | 39 | IO connector X1504 (12 contacts + 13/14): 1 POWER, 3 TX, 4 RX, 5 CTS, 6 RTS, 7 DCD, 8 STEREO1_OUT, 9 PHANTOM_BUF_OUT, 10 STEREO2_OUT, 11 GND_MIC, 12 MICEA, 14 MICEB ("* means only graphical symbol" on CTS and DCD). The lines pass Z1501 (EMIF05MUX02) enabled by `SERIAL_EN` (T_OUT10, GPIO 53) to AC_TX, AC_RX, AC_CTS, AC_RTS, AC_DCD; USB shares contacts through R1531/R1532. USART0 RTS/CTS are crossed as on the EL71. | s75 | p13/sheet15; p8/sheet10 | schematic |
-| 40 | USART1_TXD (G18, GPIO 17) is `IR_TX` and USART1_RXD (F17, GPIO 16) is `IR_BT_RX`: the IrDA transceiver (sheet26, shutdown SD = `IR_SEL`, T_OUT12) and the Bluetooth chip's HCI share USART1's receive line. The bsp calls GPIO 17 `LIGHT_PWM3` (an EL71 name; the S75 has no such light). | s75 | p8/sheet10; p20/sheet26; p27/sheet51 | schematic |
+| 40 | USART1_TXD (G18, GPIO 17) is `IR_TX` and USART1_RXD (F17, GPIO 16) is `IR_BT_RX`: the IrDA transceiver (sheet26, shutdown SD = `IR_SEL`, T_OUT12) and the Bluetooth chip's HCI share USART1's receive line. The bsp's S75 file names GPIO 17 `IR_TX` too; `LIGHT_PWM3`, the name in the family's include, is the EL71's (the S75 has no such light). | s75 | p8/sheet10; p20/sheet26; p27/sheet51 | schematic |
 | 41 | `BT_WAKEUP_GSM` is KP_IN6; Bluetooth is a BRF6150 (D5100) with HCI on USART1 (BT_TX from IRDA_TX, BT_RTS/BT_CTS). | s75 | p8/sheet10; p27/sheet51 | schematic |
 | 42 | JTAG and trace pads: DB_TDI TP1016, DB_TDO TP1017, DB_TMS TP1018, DB_TCK TP1019, DB_TRST TP1020, DB_RTCK TP1021, plus DB_ETMSYNC, DB_ETMCLK and DB_TRACEPKT2/4–7 on SW_TP1022 onwards. EBU address test points SW_TP1200–1231 carry the note "SW-TESTPUNKTE must be available without opening the mobile case!". | s75 | p8/sheet10; p10/sheet12 | schematic |
 | 43 | Hardware ID straps: HW_DET_MOB_TYPE1 (R1045), TYPE2 (PIPESTAT1, R1046), TYPE3 (PIPESTAT2, R1047), HW_DET_BLUETOOTH (R1055), HW_DET_BAND_SEL (R1052) 100K to GND ("Minos solution"); TYPE4 (TRACEPKT0) to GND through XG1012. All zero: ID 400, as `boards/s75.toml` says. | s75 | p8/sheet10 | schematic |
@@ -150,24 +150,29 @@ unless noted. Keypad pins 0–4 and 7–10 agree as on the EL71.
 | 6 | BT_WAKEUP_GSM | KP_IN6 | BT_WAKEUP_GSM | agrees |
 | 11–15 | AC_RX, AC_TX, AC_CTS, AC_RTS, AC_DCD | USART0_RXD, TXD, RTS, CTS, DSPOUT0 | same | agrees |
 | 16 | BT_RX | USART1_RXD (F17) | IR_BT_RX | agrees (shared with IrDA) |
-| 17 | LIGHT_PWM3 | USART1_TXD (G18) | **IR_TX** | **differs** (fact 40) |
+| 17 | IR_TX | USART1_TXD (G18) | IR_TX | agrees (fact 40) |
 | 18, 19 | BT_RTS, BT_CTS | USART1_RTS, CTS | same | agrees |
+| 20–22 | PM_SSC_SCLK, MTSR, MRST | SSC1_SCLK, MTSR, MRST | same | agrees (fact 20) |
+| 28, 29 | I2C_CLK, I2C_DAT | I2C_SCL, I2C_SDA | same | agrees (fact 18) |
+| 31, 34, 102, 103 | I2S2_CLK0_TX, I2S2_WA0_TX, I2S2_CLK1_RX, I2S2_WA1_RX | I2S2_CLK0, WA0, CLK1, WA1 | same, to the W2182 | agrees (fact 29) |
 | 35–38 | BT_PCM_* | I2S1_CLK0, RX, TX, WA0 | same | agrees |
 | 43–51 | LED_FL_OFF, PM_CHARGE_UC, RF_FE_CTR_GSM/DCS/RX, RF_ANT_DET, PM_SSC_CS, PM_RF2_EN, RF_BAND_SW | T_OUT0–8 | same | agrees |
 | 53 | SERIAL_EN | T_OUT10 | SERIAL_EN | agrees (T_OUT9 and T_OUT11 are test pads only) |
 | 55 | IR_SEL | T_OUT12 | IR_SEL | agrees |
+| 56 | RF_STR | RF_STR0 | RF_STR | agrees |
 | 57 | PM_RINGIN | RF_STR1 | PM_RINGIN | agrees |
 | 58 | MMC_VCC_EN | CLKOUT0 | MMC_VCC_EN | agrees |
 | 61, 62 | CLK32, PM_WADOG | DSPIN0, DSPOUT1 | same | agrees |
 | 63 | MM_INT1 | DSPIN1 | MM_INT1 | agrees |
 | 66–70, 72 | HW_DET_* | PIPESTAT0–2, TRACEPKT0, 1, 3 | same | agrees; ID 400 (fact 43) |
+| 71, 73 | DB_TRACEPKT2, 4 | TRACEPKT2, 4 | same, test pads | agrees (fact 42) |
 | 77 | MMC_CD | FCDP_RB | MMCI_CD | agrees, polarity too (fact 13) |
+| 87, 89 | DIF_BYPASS, DIF_RESET | CIF_HSYNC, CLKOUT2 | same | agrees (facts 27, 32) |
 | 90 | MM_INT0 | CIF_RESET (C8) | MM_INT0 | agrees |
 | 100 | EXT_FL_TRIG | DIF_VD (B3) | EXT_FL_TRIG | agrees |
 | 101 | RF_TPA_DIG | DIF_RESET2 (C4) | RF_TPA_DIG | agrees |
 | 110 | BT_TX | IRDA_TX | BT_TX | agrees |
 | 112 | MM_EN | I2S1_CLK1 | MM_EN | agrees |
-| 87, 89 | (none) | CIF_HSYNC, CLKOUT2 | **DIF_BYPASS, DIF_RESET** | **missing** in the bsp (fact 32) |
 
 Other board data:
 - **LCD0:** `boards/s75.toml` (via the bsp) puts the SSD1286 on the DIF with RESET = DIF_RESET1. On

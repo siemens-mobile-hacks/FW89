@@ -12,8 +12,10 @@ Confidence levels as in [README.md](README.md). "Schematic" sources are
 
 - **Hardware ID 413:** the board straps are 1101 in MOB_TYPE4 to MOB_TYPE1 order (fact 9). The EL71
   is 408.
-- **Flash:** one 64 MiB die on CS0. The clean backup's is the ST 0020:8819; FW89 also takes the
-  Intel 0089:887E found on an EL71 (`hal/src/board/board_match.c`), which the stock's flash driver
+- **Flash:** one 64 MiB die on CS0. The clean backup's is the ST 0020:8819. FW89's detection takes
+  any 64 MiB die, or two of 32 MiB, that its NOR driver programs (`[detect]` in `boards/e71.toml`).
+  The burst timing is for the ST and for the Intel 0089:887E found on an EL71
+  (`hal_board_flash_timing()` in `hal/src/board/board_match.c`), which the stock's flash driver
   treats with the same descriptor (chip type 0x0E, [imei.md](imei.md) fact 6). The hardware kit's
   `e71.sh` accepts both.
 - **Bootcore:** BC85 version 0300, with the name at file offset 0xC70 and the version, followed by

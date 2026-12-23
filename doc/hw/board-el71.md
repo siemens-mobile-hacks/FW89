@@ -81,7 +81,7 @@ the drawing.
 |---|---|---|---|---|
 | 23 | Battery voltage: BATT+ → R1022 330K → `VBAT` → R1023 220K → GND, into M_1 (ball W17). The ADC sees 0.4 × BATT+. Matches the bsp `M_1` divider. | el71 | p6/sheet10 | schematic |
 | 24 | M_0 (U17) = `TVCXO`, with R1018 15K 1% to GND (TP1013): the VCXO temperature sensor ("Temperature sensor X-tal", sheet4). | el71 | p6/sheet10; p5/sheet4 | schematic |
-| 25 | M_7 (W15) = `AKKU_TYP`, battery connector pin 2, clamped by BAV99T V1400 to GND and 2.65V. No pull-up is drawn: the battery's type resistor is measured directly (the bsp models it as a 14.8 kΩ resistor). | el71 | p6/sheet10; p10/sheet14 | schematic |
+| 25 | M_7 (W15) = `AKKU_TYP`, battery connector pin 2, clamped by BAV99T V1400 to GND and 2.65V. No pull-up is drawn: the battery's type resistor is measured directly (the bsp models it as a 14.5 kΩ resistor). | el71 | p6/sheet10; p10/sheet14 | schematic |
 | 26 | M_9 (V17) = `BREF`, R1021 15K 1% to GND (TP1014): a reference resistor (the bsp's 15000 Ω). M_2, M_8 and M_10 are unconnected. | el71 | p6/sheet10 | schematic |
 | 27 | Battery connector XG1400 has three contacts: 1 BATT+, 2 AKKU_TYP, 3 GND. There is no separate temperature contact. | el71 | p10/sheet14 | schematic |
 | 28 | The PMIC's TBATT input (D12) is tied to 2.65V, so the PMIC doesn't measure battery temperature. | el71 | p9/sheet13 | schematic |
@@ -166,6 +166,8 @@ unless noted.
 | 5 | KP_IN5_OUT6 | KP_IN5 (E2) | KP_IN5_OUT6 | agrees |
 | 11–15 | AC_RX, AC_TX, AC_CTS, AC_RTS, AC_DCD | USART0_RXD, TXD, RTS, CTS, DSPOUT0 | AC_RX, AC_TX, AC_CTS, AC_RTS, AC_DCD | agrees |
 | 16–19 | BT_RX, LIGHT_PWM3, BT_RTS, BT_CTS | USART1_RXD, TXD, RTS, CTS | same | agrees |
+| 23–27, 30, 91–95, 97, 98 | DISP_* | DIF_D0–7, CD, CS1, RESET1, WR, RD | same | agrees (fact 41) |
+| 28, 29 | I2C_CLK, I2C_DAT | I2C_SCL, I2C_SDA | same | agrees (fact 32) |
 | 31–34 | I2S_CLK, PM_I2S_ADC, I2S_DAC, I2S_WA0 | I2S2_CLK0, RX, TX, WA0 | I2S2_RXCLO, I2S2_TXDAO, I2S2_RXDAO, I2S2_RXWAO | agrees (named from the PMIC side) |
 | 35–38 | BT_PCM_* | I2S1_CLK0, RX, TX, WA0 | same | agrees |
 | 39 | OPEN_CLOSE_SW2 | MMCI_DAT1 (D12) | OPEN_CLOSE_SW2 | agrees (fact 12) |
@@ -173,6 +175,7 @@ unless noted.
 | 44–46, 48, 50, 51 | PM_CHARGE_UC, RF_FE_CTR_GSM/DCS, RF_ANT_DET, PM_RF2_EN, RF_BAND_SW | T_OUT1–3, 5, 7, 8 | same | agrees |
 | 52, 54 | I2C_2_DAT, I2C_2_CLK | T_OUT9, T_OUT11 | same (camera flex X3500 pins 36/35) | agrees |
 | 53 | SERIAL_EN | T_OUT10 | SERIAL_EN | agrees (fact 58) |
+| 56 | RF_STR | RF_STR0 | RF_STR | agrees |
 | 57 | PM_RINGIN | RF_STR1 | PM_RINGIN | agrees |
 | 58 | MMC_VCC_EN | CLKOUT0 (H1) | MMC_VCC_EN | agrees |
 | 61 | CLK32 | DSPIN0 | CLK32 | agrees |
@@ -180,19 +183,21 @@ unless noted.
 | 63 | LED_FL_EN | DSPIN1 | LED_FL_EN | agrees |
 | 66–70, 72 | HW_DET_* | PIPESTAT0–2, TRACEPKT0, 1, 3 | same | agrees; values give 408 (fact 60) |
 | 77 | MMC_CD | FCDP_RB (G2) | MMCI_CD | agrees; high with a card (facts 20–22) |
+| 78–89 | CAM_DAT0–7, CAM_PCLK, CAM_HSYNC, CAM_VSYNC, CAM_CLKOUT | CIF_D0–7, CIF_PCLK, CIF_HSYNC, CIF_VSYNC, CLKOUT2 | same | agrees |
 | 99 | OPEN_CLOSE_SW1 | DIF_HD (B4) | OPEN_CLOSE_SW1 | agrees (fact 11) |
+| 102, 103 | I2S2_TXCLO, I2S2_TXWAO | I2S2_CLK1 (H17), I2S2_WA1 (H16) | same | agrees (fact 44) |
 | 110 | BT_TX | IRDA_TX | BT_TX | agrees |
 | 112 | LED_FL_TRIG | I2S1_CLK1 | LED_FL_TRIG | agrees |
 
-Other board data:
-- **Keys:** every matrix position in `fw89_board_keys` exists in the schematic, and the names agree
+Other board data, by field of the EL71's descriptor (`struct fw89_board`):
+- **Keys:** every matrix position in `keys` exists in the schematic, and the names agree
   (fact 6): [1,6] `BROWSER` (the DIRECT LINE key, FW89's app switcher), [2,6] `MUSIC`, [2,10]
   `PLAY_PAUSE`. The side keys [1..4,10] are named from the stock key codes in [keypad.md](keypad.md)
   fact 19. FW89 gives play/pause to [2,6] and the music role to the push-to-talk key [2,10] (D20),
   the other way round from the bsp's names.
-- **END:** `FW89_BOARD_END_GPIO 0` (KP_IN0 via the PMIC's ON_OFF_OUT) agrees (fact 5).
-- **Slider:** `fw89_board_slider_gpio` lists both pins, 99 (SW1) and 39 (SW2); only pin 99 is driven
-  by the slider board's hall switch (facts 10–12).
+- **END:** `end_gpio` 0 (KP_IN0 via the PMIC's ON_OFF_OUT) agrees (fact 5).
+- **Slider:** `slider_gpio` lists both pins, 99 (SW1) and 39 (SW2); only pin 99 is driven by the
+  slider board's hall switch (facts 10–12).
 - **ADC:** `M_1` 330k/220k agrees (fact 23); M_0, M_7 and M_9 agree in kind (facts 24–26).
 - **LCD0:** CS = DIF_CS1, CD, WR, RD, RESET = DIF_RESET1 agree (fact 41).
 - **PMIC:** address 0x31 and revision 0xED can't be checked (fact 33); `backlight = "pmic"` agrees,
