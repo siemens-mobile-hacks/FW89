@@ -356,9 +356,12 @@ static void dialog_done(fw89_screen *s, bool left) {
 static bool dialog_key(fw89_screen *s, const struct fw89_key *k) {
 	if (!is_press(k))
 		return true;
-	if (k->role == FW89_ROLE_SOFT_LEFT && s->dialog.d.left)
+	const struct fw89_dialog *d = &s->dialog.d;
+	if (k->role == FW89_ROLE_CENTER && !d->left != !d->right)
+		dialog_done(s, d->left != NULL);
+	else if (k->role == FW89_ROLE_SOFT_LEFT && d->left)
 		dialog_done(s, true);
-	else if ((k->role == FW89_ROLE_SOFT_RIGHT && s->dialog.d.right) || k->role == FW89_ROLE_END)
+	else if ((k->role == FW89_ROLE_SOFT_RIGHT && d->right) || k->role == FW89_ROLE_END)
 		dialog_done(s, false);
 	return true;
 }

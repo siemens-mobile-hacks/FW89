@@ -133,7 +133,7 @@ static void op_end(struct files *f, int err, bool stop_requested) {
 		        .tone = FW89_TONE_WARN,
 		        .title = fw89_trn("files.moved", o.files, buf, sizeof(buf)),
 		        .text = fw89_tr("files.move_left"),
-		        .left = fw89_tr("ui.ok")};
+		        .right = fw89_tr("ui.ok")};
 		fw89_dialog_show(o.from, &d);
 	} else if (err && err != -ECANCELED) {
 		files_error(o.from,
@@ -503,7 +503,7 @@ static void space_dialog(fw89_screen *s, uint64_t need, uint64_t avail) {
 	        .tone = FW89_TONE_WARN,
 	        .title = fw89_tr("files.no_space"),
 	        .text = text,
-	        .left = fw89_tr("ui.ok")};
+	        .right = fw89_tr("ui.ok")};
 	fw89_dialog_show(s, &d);
 }
 
@@ -521,7 +521,7 @@ static void pick_scanned(fw89_screen *s, const char *path, const struct fop_scan
 		        .title = fw89_tr(title),
 		        .name = scan->long_name,
 		        .text = fw89_tr("files.err_long"),
-		        .left = fw89_tr("ui.ok")};
+		        .right = fw89_tr("ui.ok")};
 		fw89_dialog_show(s, &d);
 		return;
 	}
@@ -553,7 +553,7 @@ static void pick_here(fw89_screen *s) {
 		return;
 	}
 	if (p->src_dir && fw89_path_within(p->at, p->src)) {
-		fw89_toast(fw89_tr("files.into_itself"), FW89_ICON_WARNING | FW89_ICON_FILL);
+		fw89_error(fw89_tr("files.into_itself"));
 		return;
 	}
 	if (p->src_dir) {
@@ -689,7 +689,10 @@ static const char *store_text(char *buf, size_t len, const char *key) {
 }
 
 static void package_done(fw89_screen *s, int ret, const char *why) {
-	fw89_toast(why, ret ? FW89_ICON_WARNING | FW89_ICON_FILL : FW89_ICON_CHECK);
+	if (ret)
+		fw89_error(why);
+	else
+		fw89_toast(why, FW89_ICON_CHECK);
 	files_refresh(files_of(s));
 }
 
@@ -719,7 +722,10 @@ void files_ask_install_package(fw89_screen *s, const char *path) {
 }
 
 static void uninstalled(fw89_screen *s, int ret, const char *why) {
-	fw89_toast(why, ret ? FW89_ICON_WARNING | FW89_ICON_FILL : FW89_ICON_TRASH);
+	if (ret)
+		fw89_error(why);
+	else
+		fw89_toast(why, FW89_ICON_TRASH);
 	files_refresh(files_of(s));
 }
 
@@ -871,9 +877,12 @@ static void send_poll(void *ctx) {
 	}
 	f->id = 0;
 	fw89_screen_pop(s);
-	const char *msg = result == 100 ? "files.sent" : result == -ENOTSUP ? "files.no_push" :
-	                  result == -EPERM ? "files.declined" : "files.send_failed";
-	fw89_toast(fw89_tr(msg), result == 100 ? FW89_ICON_CHECK : FW89_ICON_WARNING);
+	if (result == 100)
+		fw89_toast(fw89_tr("files.sent"), FW89_ICON_CHECK);
+	else
+		fw89_error(fw89_tr(result == -ENOTSUP ? "files.no_push" :
+		                   result == -EPERM   ? "files.declined" :
+		                                        "files.send_failed"));
 }
 
 static void send_build(fw89_screen *s) {
@@ -902,14 +911,14 @@ static void send_confirm(fw89_screen *s, bool accept) {
 		return;
 	int rc = fw89_bluetooth_start(f->peers[f->target], FW89_BT_PUSH, f->path, f->session);
 	if (rc < 0) {
-		fw89_toast(fw89_tr(rc == -EBUSY ? "files.bt_changed" : "files.send_failed"), FW89_ICON_WARNING);
+		fw89_error(fw89_tr(rc == -EBUSY ? "files.bt_changed" : "files.send_failed"));
 		return;
 	}
 	f->id = rc;
 	f->poll = fw89_timer_start(fw89_screen_app(s), 250, true, send_poll, s);
 	if (!f->poll) {
 		fw89_screen_pop(s);
-		fw89_toast(fw89_tr("files.send_failed"), FW89_ICON_WARNING);
+		fw89_error(fw89_tr("files.send_failed"));
 		return;
 	}
 	fw89_screen_rebuild(s);
@@ -958,8 +967,7 @@ static void send_file(fw89_screen *s, const char *path) {
 	struct fw89_bluetooth_status st;
 	fw89_bluetooth_status(&st);
 	if (st.state != FW89_BT_READY) {
-		fw89_toast(fw89_tr(st.state == FW89_BT_OFF ? "files.enable_bt" : "files.bt_changed"),
-		           FW89_ICON_WARNING);
+		fw89_error(fw89_tr(st.state == FW89_BT_OFF ? "files.enable_bt" : "files.bt_changed"));
 		return;
 	}
 	struct send_file *f = calloc(1, sizeof(*f));
@@ -978,13 +986,13 @@ static void send_file(fw89_screen *s, const char *path) {
 		}
 		if (n && !f->count) {
 			free(f);
-			fw89_toast(fw89_tr("files.no_receivers"), FW89_ICON_WARNING);
+			fw89_error(fw89_tr("files.no_receivers"));
 			return;
 		}
 		if (f->count && fw89_screen_push(fw89_screen_app(s), &send_def, f))
 			return;
 	}
-	fw89_toast(fw89_tr(f && !f->count ? "files.pair_bt" : "files.send_failed"), FW89_ICON_WARNING);
+	fw89_error(fw89_tr(f && !f->count ? "files.pair_bt" : "files.send_failed"));
 	free(f);
 }
 

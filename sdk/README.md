@@ -1,5 +1,5 @@
 <!-- SPDX-License-Identifier: MIT -->
-# FW89 SDK v0.67
+# FW89 SDK v0.69
 
 The SDK is everything an app in `apps/` may use: the headers in `sdk/include/fw89` and POSIX.
 The build rejects any other include from an app (`tools/check_includes.py`, layer `apps`), so an
@@ -91,7 +91,7 @@ An app may also have a console command of its own for debug builds, `command` in
 | `version.h` | `FW89_API_VERSION` (major << 8 \| minor), `fw89_api_version()` of the firmware |
 | `app.h` | The app definition (`create`, `destroy`, `open`, name, menu icon, status line), app data, keep running in the background, close; starting another app with an argument (`fw89_app_start`), the app list; screens (push, pop, rebuild, context); strings: `fw89_tr`, plurals `fw89_trn`, `fw89_lang`, sizes `fw89_format_size`; names in the library's order `fw89_collate`, `fw89_same_name` |
 | `input.h` | Key events (press, release, repeat, long; roles and digits), `fw89_key_digit`, game actions `fw89_key_game` (Up/Down/Left/Right/Fire, A–D on 1/3/7/9) |
-| `ui.h` | Screen chrome (title, data title, pill, softkeys, wallpaper, no clock); bodies: lists (single and double rows, digits, focus, a path line), text view, empty state, and the **panel** (boxes, text, icons, images, bars with in-place setters); editor, sheets, dialogs, progress, toasts, the volume HUD; theme colours, gaps and sizes (`fw89_ui_size`); the idle wallpaper (`fw89_wallpaper_set`: a JPEG or PNG, fitted and kept in `/data`) |
+| `ui.h` | Screen chrome (title, data title, pill, softkeys, wallpaper, no clock); bodies: lists (single and double rows, digits, focus, a path line), text view, empty state, and the **panel** (boxes, text, icons, images, bars with in-place setters); editor, sheets, dialogs, progress, toasts, errors, the volume HUD; theme colours, gaps and sizes (`fw89_ui_size`); the idle wallpaper (`fw89_wallpaper_set`: a JPEG or PNG, fitted and kept in `/data`) |
 | `icons.h` | The icon set (Phosphor), `FW89_ICON_FILL` for the filled weight |
 | `canvas.h` | RGB565 surfaces (`fw89_surface_new`, fill, blit, line), `fw89_rgb`, theme colours as RGB565; a surface is shown with `fw89_el_image` and `fw89_el_refresh` |
 | `timer.h` | UI-thread timers (one-shot or repeating, stopped with their app), a millisecond clock, the date and time and setting them (`fw89_time_set`), the clock and date in the user's format |
@@ -275,6 +275,10 @@ something, the major; `sdk/README.md` lists what each version added.
   `_chosen` and `_set` (`fs.h`), which Settings → Storage chooses with it.
 - **0.56** adds the Bluetooth calls `fw89_bluetooth_share`, `fw89_bluetooth_ssh_control`,
   `fw89_bluetooth_bond`, `fw89_bluetooth_gamepad` and `fw89_bluetooth_bonds` (`bluetooth.h`, D142).
+- **0.69** adds `fw89_error` (`ui.h`): an error in a dialog over every screen until OK
+  (doc/ui/README.md "Errors"); `fw89_toast` is for what the user may miss, and shows up to three
+  lines. The centre key presses a `fw89_dialog`'s only softkey. 0.68 is the version of the
+  `sdk-messenger` branch, not merged yet.
 - **0.67** adds `fw89_textview_wrap`: a text view without line wrapping scrolls sideways. 3 and 9 page
   every text view.
 - **0.66** moves where the IMEI came from out of `struct fw89_device` into

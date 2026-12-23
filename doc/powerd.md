@@ -542,7 +542,7 @@ PMIC's own power-off (TURNOFF_REASON 0x01, "Overvoltage_VBATT" in EXIT at the ne
   with all three lines. `powerd: battery` comes when the level, the charger or an alert changes.
 - **Status:** `fw89 powerd status` ends with `charge=<state> reason=<reason>`.
 - **Diagnostics:** `POWERD_REQ_CHARGE_DIAG` and `POWERD_REQ_CHARGE_HISTORY` feed the view below.
-- **UI:** a fault shows as a toast ("Charging fault: unplug") and on the charging screen; a pause
+- **UI:** a fault shows as an error ("Charging fault: unplug", until OK) and on the charging screen; a pause
   shows "Charging paused" there, and full shows "Charged".
 
 ### EL71 overvoltage event with the cable attached
@@ -563,7 +563,7 @@ how much energy the battery held. The cause of the high readings remains open.
 
 On a latched fault, `charger` retains the physical source, `charge` reports
 `fault`, and `charging` clears immediately. This removes the lightning icon
-and enables LOW and EMPTY while keeping the fault toast. A switch-off request
+and enables LOW and EMPTY while keeping the fault error. A switch-off request
 in this state skips the restart into offline charging, which would clear the
 latch.
 
@@ -718,7 +718,7 @@ Debug builds only:
   events, with the CHARGE_CONTROL writes and GPIO 44 read from the emulator's PMIC and GPIO traces
   and compared with the stock's documented ones:
   - pulsed (code 5, GPIO 44 pulsing) and stepped (code 4, 0x83, GPIO 44 steady);
-  - too hot, a fault with its toast, USB refused;
+  - too hot, a fault with its error, USB refused;
   - the diagnostics from `*#2427#` and from the charging screen.
 
   The S75 and S68 give the same bits and the same GPIO 44 sequence with one write instead of two.

@@ -196,6 +196,15 @@ static int command(int argc, char *argv[]) {
 			printf("ui-alert: OK\n");
 			return 0;
 		}
+		if (argc > 2 && !strcmp(argv[1], "error")) {
+			/* One word, "_" for a space: the walks and the console split their lines. */
+			for (char *c = argv[2]; *c; c++)
+				if (*c == '_')
+					*c = ' ';
+			ui_error_show(argv[2]);
+			printf("ui-alert: OK\n");
+			return 0;
+		}
 		static const struct {
 			const char *name;
 			enum ui_sysmodal m;
@@ -214,7 +223,8 @@ static int command(int argc, char *argv[]) {
 			i++;
 		if (i == sizeof(alerts) / sizeof(alerts[0]))
 			return fail(cmd, "usage",
-			        "low-battery N | battery-empty N | pin | boot | shutdown [1] | restart [1] | charging | none");
+			        "low-battery N | battery-empty N | pin | boot | shutdown [1] | restart [1] | charging | "
+			        "error TEXT | none");
 		if (alerts[i].m == UI_SYS_NONE)
 			ui_sysmodal_close();
 		else

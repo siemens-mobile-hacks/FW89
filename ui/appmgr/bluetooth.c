@@ -69,7 +69,7 @@ static bool key(fw89_screen *s, const struct fw89_key *k) {
 			prompt.used = 6;
 			prompt.generated = true;
 		} else
-			ui_toast_show(ui_tr("settings.bt_pin_error"), FW89_ICON_WARNING);
+			ui_error_show(ui_tr("settings.bt_pin_error"));
 	} else {
 		bool accept = k->role == FW89_ROLE_CENTER || k->role == FW89_ROLE_SOFT_LEFT;
 		if (!accept && k->role != FW89_ROLE_SOFT_RIGHT && k->role != FW89_ROLE_END)
@@ -79,7 +79,7 @@ static bool key(fw89_screen *s, const struct fw89_key *k) {
 		unsigned mode = prompt.paired && !prompt.pin_entry ? BT_BROWSE + prompt.mode : BT_PAIR_ONLY;
 		int rc = bluetooth_answer(prompt.id, mode, accept ? prompt.pin : NULL);
 		if (rc && rc != -ENOENT)
-			ui_toast_show(ui_tr(rc == -ENOSPC ? "settings.bt_full" : "settings.bt_invalid"), FW89_ICON_WARNING);
+			ui_error_show(ui_tr(rc == -ENOSPC ? "settings.bt_full" : "settings.bt_invalid"));
 		ui_bt_tick();
 		return true;
 	}

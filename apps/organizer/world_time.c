@@ -94,7 +94,7 @@ static void picker_toggle(fw89_screen *s, unsigned index) {
 		bits = next;
 		fw89_list_refresh(s);
 	} else
-		fw89_toast(fw89_tr("tools.failed"), FW89_ICON_WARNING);
+		fw89_error(fw89_tr("tools.failed"));
 }
 
 static const struct fw89_screen_def picker = {

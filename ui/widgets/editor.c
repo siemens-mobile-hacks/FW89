@@ -282,7 +282,7 @@ static void save(fw89_screen *s, bool soft) {
 	}
 	redraw(s);
 	if (why)
-		ui_toast_show(why, FW89_ICON_WARNING);
+		ui_error_show(why);
 }
 
 /* Learn only a complete span entered here, never text from the initial draft. */
@@ -353,9 +353,9 @@ static void save_word(struct ui_editor *e) {
 		word[b - a] = 0;
 		int rc = fw89_t9_add(word);
 		if (rc)
-			ui_toast_show(ui_tr(rc == -EINVAL ? "t9.invalid" : "t9.failed"), FW89_ICON_WARNING);
+			ui_error_show(ui_tr(rc == -EINVAL ? "t9.invalid" : "t9.failed"));
 	} else
-		ui_toast_show(ui_tr("t9.invalid"), FW89_ICON_WARNING);
+		ui_error_show(ui_tr("t9.invalid"));
 	finish(e, false);
 }
 
@@ -484,7 +484,7 @@ static void set_prediction(struct ui_editor *e, bool on) {
 		return;
 	mt_commit(&e->m);
 	if (on && !t9_available(e->m.lang == MT_RU)) {
-		ui_toast_show(ui_tr("edit.missing"), FW89_ICON_WARNING);
+		ui_error_show(ui_tr("edit.missing"));
 		return;
 	}
 	if (on) {
@@ -496,7 +496,7 @@ static void set_prediction(struct ui_editor *e, bool on) {
 		e->t9 = NULL;
 	}
 	if (fw89_sys_set(FW89_SYS_T9, on))
-		ui_toast_show(ui_tr("t9.failed"), FW89_ICON_WARNING);
+		ui_error_show(ui_tr("t9.failed"));
 }
 
 /* Hold #: the stock's input variants in the order its short # steps through them
@@ -588,15 +588,19 @@ static void edit_action(fw89_screen *s, int choice) {
 			int rc = fw89_copy_text(m->text + start);
 			m->text[end] = saved;
 			if (rc) {
-				ui_toast_show(ui_tr("tools.failed"), FW89_ICON_WARNING);
+				ui_error_show(ui_tr("tools.failed"));
 				return;
 			}
 			ui_toast_show(ui_tr("tools.calc_copied"), FW89_ICON_CHECK);
 		}
 		if (choice != COPY) {
 			const char *insert = choice == CUT ? "" : choice == NEWLINE ? "\n" : clipboard;
-			if (!insert || !mt_replace_range(m, first, last, insert)) {
-				ui_toast_show(ui_tr(insert ? "edit.full" : "edit.empty"), FW89_ICON_WARNING);
+			if (!insert) {
+				ui_toast_show(ui_tr("edit.empty"), FW89_ICON_INFO);
+				return;
+			}
+			if (!mt_replace_range(m, first, last, insert)) {
+				ui_error_show(ui_tr("edit.full"));
 				return;
 			}
 		}

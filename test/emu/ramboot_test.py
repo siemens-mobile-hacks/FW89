@@ -48,7 +48,7 @@ or, for full images, the executable specified by FW89_RAM_LOADER:
     calibration) it camps in limited service ("telephony: unregistered 001-01"), no RACH,
     channel or uplink data request reaches layer 1, the air has no uplink burst and the
     emulator's SIM state file is byte-identical afterwards; on the EL71 and S68 a number dialled
-    from the dialler is then refused at once ("telephony: dial refused") with a toast, and the
+    from the dialler is then refused at once ("telephony: dial refused") with an error, and the
     call screen never comes up. Either way fw89 radio off publishes "off" and fw89 radio on finds
     the cell again.
 Both: no "pmic: refused" line; every PMIC write in the trace is one the stock firmware makes on
@@ -1266,7 +1266,7 @@ def check_air(tap, sim_state, sim_before, tx, failures):
 
 def check_dial(name, board, serial, failures):
     """Receive only: a number dialled from the dialler is refused at once (not registered:
-    ENETUNREACH) with a toast; the call screen never comes up."""
+    ENETUNREACH) with an error; the call screen never comes up."""
     sys.path.insert(0, str(ROOT / 'test/emu'))
     import uidemo
     from uidemo import Phone, SHOWN
@@ -1289,13 +1289,13 @@ def check_dial(name, board, serial, failures):
             failures.append(f'dial: {err}')
             break
     refused = phone.wait(re.compile(rb'telephony: dial refused (-?\d+)'), mark, timeout=5)
-    toast = phone.wait(re.compile(rb'ui: shown dial\+toast '), mark, timeout=5)
+    error = phone.wait(re.compile(rb'ui: shown dial\+error '), mark, timeout=5)
     shown = [p.decode() for p, _ in SHOWN.findall(serial.read_bytes()[mark:])]
     print(f'dial: refused {refused and refused.group(1).decode()}, front {shown[-1:]}', flush=True)
     if not refused:
         failures.append('dial: no "telephony: dial refused" line')
-    if not toast:
-        failures.append('dial: no toast on the dialler')
+    if not error:
+        failures.append('dial: no error on the dialler')
     if 'call' in shown:
         failures.append('dial: the call screen came up without a network')
     for key in ['up', 'end']:

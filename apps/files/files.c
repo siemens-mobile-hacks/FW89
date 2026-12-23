@@ -157,7 +157,7 @@ void files_error(fw89_screen *s, const char *title_key, int err, int drive) {
 	        .tone = FW89_TONE_WARN,
 	        .title = fw89_tr(title_key),
 	        .text = files_error_text(buf, sizeof(buf), err, drive),
-	        .left = fw89_tr("ui.ok")};
+	        .right = fw89_tr("ui.ok")};
 	fw89_dialog_show(s, &d);
 }
 

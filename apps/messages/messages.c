@@ -78,7 +78,7 @@ static void refresh(struct messages *m, uint32_t focus) {
 		int err = fw89_sms_get(m->n, &msg);
 		if (err) {
 			if (err != -ENOENT)
-				fw89_toast(failure(err), FW89_ICON_WARNING);
+				fw89_error(failure(err));
 			break;
 		}
 		struct summary *r = &m->rows[m->n++];
@@ -195,7 +195,7 @@ static void send_confirmed(fw89_screen *s, bool yes) {
 	uint32_t id;
 	int err = fw89_sms_submit_report(m->number, m->text, m->parts, m->report, &id);
 	if (err) {
-		fw89_toast(failure(err), FW89_ICON_WARNING);
+		fw89_error(failure(err));
 		return;
 	}
 	m->number[0] = m->text[0] = 0;
@@ -215,7 +215,7 @@ static bool compose_key(fw89_screen *s, const struct fw89_key *k) {
 	}
 	int n = fw89_sms_parts(m->text);
 	if (n < 1) {
-		fw89_toast(failure(n), FW89_ICON_WARNING);
+		fw89_error(failure(n));
 		return true;
 	}
 	m->parts = (unsigned)n;
@@ -239,7 +239,7 @@ static void delete_confirmed(fw89_screen *s, bool yes) {
 	struct messages *m = fw89_screen_ctx(s);
 	int err = fw89_sms_delete(m->opened.id);
 	if (err) {
-		fw89_toast(failure(err), FW89_ICON_WARNING);
+		fw89_error(failure(err));
 		return;
 	}
 	fw89_screen_pop(s);
@@ -264,9 +264,10 @@ static void copy_poll(void *ctx) {
 		return;
 	fw89_timer_stop(m->copy_timer);
 	m->copy_timer = NULL;
-	const char *key = rc > 0 ? "messages.sim_copied" :
-	        rc == -ENOSPC ? "messages.sim_full" : "messages.sim_unverified";
-	fw89_toast(fw89_tr(key), rc > 0 ? FW89_ICON_CHECK : FW89_ICON_WARNING);
+	if (rc > 0)
+		fw89_toast(fw89_tr("messages.sim_copied"), FW89_ICON_CHECK);
+	else
+		fw89_error(fw89_tr(rc == -ENOSPC ? "messages.sim_full" : "messages.sim_unverified"));
 }
 
 static void copy_confirmed(fw89_screen *s, bool yes) {
@@ -278,8 +279,7 @@ static void copy_confirmed(fw89_screen *s, bool yes) {
 	if (rc) {
 		fw89_timer_stop(m->copy_timer);
 		m->copy_timer = NULL;
-		fw89_toast(rc == -ENOTSUP ? fw89_tr("messages.sim_unsupported") : failure(rc),
-		        FW89_ICON_WARNING);
+		fw89_error(rc == -ENOTSUP ? fw89_tr("messages.sim_unsupported") : failure(rc));
 	}
 }
 
@@ -513,7 +513,7 @@ static void remove_topic(fw89_screen *s, bool yes) {
 	        (m->topic_count - index - 1) * sizeof(*m->topics));
 	int rc = fw89_broadcast_subscribe(m->topics, m->topic_count - 1);
 	if (rc)
-		fw89_toast(failure(rc), FW89_ICON_WARNING);
+		fw89_error(failure(rc));
 	fw89_screen_rebuild(s);
 }
 
@@ -540,7 +540,7 @@ static void topic_select(fw89_screen *s, unsigned i) {
 	struct messages *m = fw89_screen_ctx(s);
 	if (!i) {
 		if (m->topic_count == FW89_BROADCAST_TOPICS) {
-			fw89_toast(fw89_tr("messages.cb_full"), FW89_ICON_WARNING);
+			fw89_error(fw89_tr("messages.cb_full"));
 			return;
 		}
 		struct fw89_editor_def e = {.title = fw89_tr("messages.cb_topic"),

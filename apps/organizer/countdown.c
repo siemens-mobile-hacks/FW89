@@ -64,7 +64,7 @@ static void start(fw89_app *app) {
 	deadline = fw89_ms() + timer.remaining * 1000;
 	alarm_timer = fw89_timer_start(app, timer.remaining * 1000, false, expired, NULL);
 	if (!alarm_timer) {
-		fw89_toast(fw89_tr("tools.failed"), FW89_ICON_WARNING);
+		fw89_error(fw89_tr("tools.failed"));
 		return;
 	}
 	timer.running = true;

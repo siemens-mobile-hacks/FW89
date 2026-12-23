@@ -198,6 +198,9 @@ foreach(board el71 s75)
 	add_test(NAME ui.shell.${board} COMMAND ${name} --walk "${FW89_ROOT}/test/ui/shell.walk"
 		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix shell-
 		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
+	add_test(NAME ui.errors.${board} COMMAND ${name} --walk "${FW89_ROOT}/test/ui/errors.walk"
+		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix errors-
+		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
 	add_test(NAME ui.idle.${board} COMMAND ${name} --walk "${FW89_ROOT}/test/ui/idle.walk"
 		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix idle-
 		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")

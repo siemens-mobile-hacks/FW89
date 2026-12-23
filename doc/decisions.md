@@ -4967,7 +4967,7 @@ go into the apps area with the image. The EL71/E71 keep option (a), apps at
   - Opening a stub loads `/app/bin/<id>` into its slot (`load_package`). When the app closes,
     the package is unloaded and the stub comes back.
   - Console commands (`fw89 pictures ...`) load the package first.
-  - A package that is not installed: a toast says "Not installed".
+  - A package that is not installed: an error says "Not installed".
 - **Libraries a package carries.** `fw89_app(... PACKAGE_LIBS targets)` links libraries into the
   app's package, and the image goes without them.
   - Documents carries the archive readers (libarchive with zlib, bzip2 and zstd: 223 KiB). In
@@ -6200,3 +6200,17 @@ or on disconnect if the host did not eject it.
 - **SDK:** `fw89_device_info` never grows within a version; the build refuses an unversioned change.
   A program's region is at most 256 MiB and a package member's name at most 95 bytes. The app store
   waits up to 30 s for threads a program left.
+
+## D-next. Errors stay until OK
+
+*2026-12-23, the owner: "Display errors as pop ups that need to be closed with OK using
+center/right soft key, unless they are unimportant."*
+
+- `fw89_error()` (SDK 0.69) shows a dialog in the system layer, not on a screen: many failures
+  arrive as their screen or app closes. The rules are in
+  [ui/README.md](ui/README.md#conventions), "Errors", with what stays a toast.
+- It is a call of its own, not `fw89_toast` with a warning icon, so each caller says whether the
+  user may miss the message.
+- The apps' own message dialogs with only *OK* have it on the right softkey, and the centre key
+  presses it.
+- SDK 0.68 is skipped: the unmerged `sdk-messenger` branch uses it with other functions.

@@ -37,9 +37,9 @@ expect home
 type 112
 expect dial
 key soft_left                 # Call
-expect dial+toast
+expect dial+error
 shot dial-gsm-off
-key end                       # closes the toast; END leaves the dialler and drops the number
+key end                       # closes the error; END leaves the dialler and drops the number
 expect home
 type 5
 expect dial

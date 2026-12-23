@@ -116,25 +116,28 @@ type 1000
 expect dial
 key soft_left                 # Call
 saw dial 1000
-expect dial+toast
+expect dial+error
 shot no-network
-key up                        # the toast goes; the number stays (hold=1: a key closes it)
+key soft_right                # OK: the error goes, the number stays
+expect dial
 svc telephony refuse ENETUNREACH
 key soft_left
 saw dial 1000
-expect dial+toast
+expect dial+error
 # A dial the stack took but never reported (it waits for a layer 1 that is not there): the call
 # screen gives up after 10 s, back to the dialler with the number, instead of "Dialling" forever.
 svc telephony refuse 0
-key up
+key center
+expect dial
 key soft_left
 saw dial 1000
 expect call
 wait 11000
 saw hangup
-expect dial+toast
+expect dial+error
 # The same, ended by the user while it waits: End leaves at once.
-key up
+key center
+expect dial
 key soft_left
 saw dial 1000
 expect call

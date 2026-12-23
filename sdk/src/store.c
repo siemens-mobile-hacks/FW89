@@ -2166,7 +2166,10 @@ static void run_poll(void *ctx) {
 			return;
 		}
 	}
-	fw89_toast(why, ret ? FW89_ICON_WARNING | FW89_ICON_FILL : FW89_ICON_CHECK);
+	if (ret)
+		fw89_error(why);
+	else
+		fw89_toast(why, FW89_ICON_CHECK);
 }
 
 int fw89_store_run(fw89_screen *s, int kind, const char *arg,
@@ -2184,7 +2187,7 @@ int fw89_store_run(fw89_screen *s, int kind, const char *arg,
 			fw89_timer_stop(poll);
 		module_say(why, sizeof(why), ret == -EBUSY ? "store.busy" : "store.failed", arg, 0,
 		        strerror(-ret));
-		fw89_toast(why, FW89_ICON_WARNING | FW89_ICON_FILL);
+		fw89_error(why);
 		return ret;
 	}
 	g_run.s = s;

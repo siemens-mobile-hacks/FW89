@@ -325,7 +325,7 @@ struct fw89_folder_pick {
 	const char *reset, *reset_sub;
 	bool new_folder;
 	/* The folder chosen, or NULL for the reset row. Return true to close the picker, false to
-	   stay (after a toast or dialog of the app's). */
+	   stay (after an error or dialog of the app's). */
 	bool (*done)(fw89_screen *s, const char *path, void *ctx);
 };
 
@@ -393,7 +393,7 @@ struct fw89_dialog {
 	const char *name;         /* data: a file name, two lines at most; or NULL */
 	const char *meta;         /* small line under the name ("7.3 MB"); or NULL */
 	const char *text;         /* the message; or NULL */
-	const char *left, *right; /* softkeys; NULL for none */
+	const char *left, *right; /* softkeys; NULL for none; centre presses the only one */
 	/* left: true for the left softkey, false for the right one or END. May be NULL. */
 	void (*done)(fw89_screen *s, bool left);
 };
@@ -407,7 +407,12 @@ void fw89_progress_update(
         fw89_screen *s, const char *item, const char *counts, unsigned percent, const char *bytes);
 void fw89_progress_close(fw89_screen *s);
 
-/* A toast above the softkey bar (fill icon, accent). */
+/* A toast above the softkey bar (fill icon, accent), gone after 1.8 s: for what the user may miss.
+   At most three lines. */
 void fw89_toast(const char *text, uint16_t icon);
+/* An error in a dialog over every screen until the user closes it (OK: centre or the right
+   softkey), also when the screen or app it came from closes. TEXT is copied. For a failure the
+   user has to know of; a passing one is a toast, and a question is a fw89_dialog. */
+void fw89_error(const char *text);
 /* The volume overlay above the softkey bar: level of max segments (Up/Down on Now playing). */
 void fw89_hud(unsigned level, unsigned max);

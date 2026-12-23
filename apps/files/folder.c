@@ -170,8 +170,10 @@ static void drives_activate(fw89_screen *s, unsigned row) {
 		return;
 	}
 	fw89_status_get(&st);
-	fw89_toast(fw89_tr(st.card == FW89_CARD_FAILED ? "files.card_failed" : "files.insert_card"),
-	        FW89_ICON_SIM_CARD);
+	if (st.card == FW89_CARD_FAILED)
+		fw89_error(fw89_tr("files.card_failed"));
+	else
+		fw89_toast(fw89_tr("files.insert_card"), FW89_ICON_SIM_CARD);
 }
 
 const struct fw89_screen_def files_drives_def = {.id = "drives",
@@ -297,7 +299,7 @@ void files_open_file(fw89_screen *s, const char *p) {
 		if (r >= 0)
 			fw89_app_start("music", arg);
 		else
-			fw89_toast(fw89_tr("files.cant_play"), FW89_ICON_WARNING | FW89_ICON_FILL);
+			fw89_error(fw89_tr("files.cant_play"));
 	} else if ((files_is_program(name) || !strncmp(p, "/app/bin/", 9)) && fw89_module_kind(p) > 0) {
 		/* An FW89 program (D111): a console one runs in the terminal, an app on its own. */
 		char why[160] = "";
@@ -308,7 +310,7 @@ void files_open_file(fw89_screen *s, const char *p) {
 			fw89_app_start("terminal", arg);
 		} else if (kind == FW89_MODULE_UI) {
 			if (fw89_app_start_file(p, NULL, why, sizeof(why)) < 0)
-				fw89_toast(why, FW89_ICON_WARNING | FW89_ICON_FILL);
+				fw89_error(why);
 		} else {
 			fw89_toast(fw89_tr("files.library"), FW89_ICON_INFO);
 		}

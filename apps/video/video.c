@@ -620,7 +620,7 @@ static void set_state(struct player *p, enum fw89_video_state st) {
 	if (p->s)
 		fw89_screen_rebuild(p->s); /* the centre softkey's icon */
 	if (st == FW89_VIDEO_FAILED)
-		fw89_toast(fw89_tr("video.err_read"), FW89_ICON_WARNING | FW89_ICON_FILL);
+		fw89_error(fw89_tr("video.err_read"));
 }
 
 static bool clock_in_border(struct player *p) {

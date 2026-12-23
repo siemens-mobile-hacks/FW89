@@ -114,7 +114,7 @@ static bool location_chosen(fw89_screen *s, const char *path, void *ctx) {
 	(void)s;
 	(void)ctx;
 	if (screen.st && fw89_settings_set_str(screen.st, KEY_LOCATION, path ? path : "")) {
-		fw89_toast(fw89_tr("camera.location_failed"), FW89_ICON_WARNING | FW89_ICON_FILL);
+		fw89_error(fw89_tr("camera.location_failed"));
 		return false;
 	}
 	return true;

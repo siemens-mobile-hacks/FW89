@@ -363,7 +363,7 @@ static const char *load(struct browser *b, const char *text) {
 	int r = url_parse(&u, text);
 
 	if (r < 0) {
-		fw89_toast(bad_url_text(r), FW89_ICON_WARNING | FW89_ICON_FILL);
+		fw89_error(bad_url_text(r));
 		return bad_url_text(r);
 	}
 	b->current = u;

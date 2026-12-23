@@ -133,6 +133,10 @@ void fw89_title_data(fw89_screen *s, const char *title) {
 	(void)title;
 }
 
+void fw89_error(const char *text) {
+	(void)text;
+}
+
 void fw89_toast(const char *text, uint16_t icon) {
 	(void)text;
 	(void)icon;

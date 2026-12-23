@@ -32,8 +32,8 @@ key hash
 expect dial+toast
 key up
 key send
-expect dial+toast
-key up
+expect dial+error
+key center
 key end
 expect home
 cfg lang=ru
@@ -84,5 +84,5 @@ type 100
 key hash
 key send
 saw ussd *100#
-expect dial+toast
+expect dial+error
 shot disabled-ru

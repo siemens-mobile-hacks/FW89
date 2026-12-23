@@ -50,7 +50,7 @@ bool ui_format_setup(void) {
 void ui_format_notice(void) {
 #ifdef FW89_SGOLD_FULL
 	if (fw89_storage_old_disk())
-		ui_toast_show(ui_tr("settings.drive_old"), FW89_ICON_WARNING);
+		ui_error_show(ui_tr("settings.drive_old"));
 #endif
 }
 

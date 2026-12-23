@@ -1,0 +1,95 @@
+# SPDX-License-Identifier: MIT
+# Errors (doc/ui/README.md, "Errors"): the dialog stays until OK, repeats are one, more wait their
+# turn, a long text scrolls, and system dialogs and calls come first ("ui-alert error TEXT",
+# "_" for a space).
+cfg noanim=1 hold=0 clock=14:41 date=2026-12-06 lang=en theme=dark
+svc telephony
+status batt=76 card=1 play=none charging=0 locked=0 call=none
+expect home
+alert error GSM_transmit_is_off,_so_the_phone_can't_register.
+expect home+error
+shot short
+wait 10000
+expect home+error
+key soft_left                 # only OK closes it
+key 5
+key up
+expect home+error
+key soft_right
+expect home
+# Two errors, the first one twice.
+alert error First
+alert error Second
+alert error First
+key center
+expect home+error
+key center
+expect home
+# END: closed, on the idle screen without its menu; held: closed.
+alert error First
+key end
+expect home
+alert error First
+key end:long
+expect home
+# Longer than the screen.
+alert error Phone_memory_has_the_old_layout:_no_room_for_apps._Back_it_up,_then_Settings_>_Storage_>_Erase_drives._Phone_memory_has_the_old_layout:_no_room_for_apps._Back_it_up,_then_Settings_>_Storage_>_Erase_drives._Phone_memory_has_the_old_layout:_no_room_for_apps._Back_it_up,_then_Settings_>_Storage_>_Erase_drives._Phone_memory_has_the_old_layout:_no_room_for_apps._Back_it_up,_then_Settings_>_Storage_>_Erase_drives._The_end.
+shot long
+key down
+shot long-down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+shot long-end
+key center
+expect home
+# A battery warning is in front of it.
+alert error First
+alert low-battery 8
+expect home+lowbattery
+key soft_left
+expect home+error
+# So is a call; an error of the call shows over it and leaves END to the call.
+status call=incoming number=8916
+expect call
+key center
+saw answer
+status call=active callms=0
+expect call
+alert error Second
+expect call+error
+key center
+expect call
+alert error Second
+key end
+saw hangup
+status call=none
+expect home+error             # First
+key center
+expect home+error             # Second
+key center
+expect home
+# Locked: the keypad stays locked and the error waits.
+alert error First
+status locked=1
+key center
+expect home+error+lock
+status locked=0
+wait 4000
+expect home+error
+cfg lang=ru theme=light
+shot ru
+key center
+expect home

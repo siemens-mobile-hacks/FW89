@@ -92,7 +92,7 @@ static bool key(fw89_screen *s, const struct fw89_key *k) {
 		return true;
 	} else if (send && session.result.more) {
 		if (session.overflow) {
-			ui_toast_show(ui_tr("ui.dial_long"), FW89_ICON_WARNING);
+			ui_error_show(ui_tr("ui.dial_long"));
 			return true;
 		}
 		if (!session.editing) {
@@ -100,7 +100,7 @@ static bool key(fw89_screen *s, const struct fw89_key *k) {
 		} else if (n) {
 			int err = fw89_ussd_reply(session.id, session.reply);
 			if (err) {
-				ui_toast_show(failure(err), FW89_ICON_WARNING);
+				ui_error_show(failure(err));
 				return true;
 			}
 			pending();
@@ -124,7 +124,7 @@ void ui_ussd_start(const char *code) {
 	uint32_t id;
 	int err = fw89_ussd_send(code, &id);
 	if (err) {
-		ui_toast_show(failure(err), FW89_ICON_WARNING);
+		ui_error_show(failure(err));
 		return;
 	}
 	session.id = id;
@@ -138,7 +138,7 @@ void ui_ussd_close(void) {
 	if (session.id && live()) {
 		int err = fw89_ussd_cancel(session.id);
 		if (err && err != -ENOENT && err != -EALREADY)
-			ui_toast_show(ui_tr("ui.ussd_cancel_failed"), FW89_ICON_WARNING);
+			ui_error_show(ui_tr("ui.ussd_cancel_failed"));
 	}
 	memset(&session, 0, sizeof(session));
 }

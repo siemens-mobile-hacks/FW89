@@ -10,7 +10,7 @@
  * - Each running app has its own stack of screens. The foreground is an app's top screen, the
  *   main menu or the home (idle) screen; the switcher is a system screen shown over them.
  * - Overlays of a screen (options sheet, dialog, progress, symbol table) belong to the screen.
- *   System overlays (battery dialogs, the keypad-lock card, the volume HUD, toasts)
+ *   System overlays (battery dialogs, errors, the keypad-lock card, the volume HUD, toasts)
  *   are on LVGL's top layer.
  */
 #pragma once
@@ -584,9 +584,14 @@ void ui_restart(void);
 void ui_shutdown_show(bool restart, int step);
 /* The charger went in or out: closes the battery warnings and says so in a toast. */
 void ui_charger_changed(void);
-/* powerd stopped charging for a fault: a toast to unplug the charger. */
+/* powerd stopped charging for a fault: an error, to unplug the charger. */
 void ui_charge_fault(void);
 void ui_toast_show(const char *text, uint16_t icon);
+/* An error over every screen until OK (fw89_error; doc/ui/README.md, "Errors"). */
+void ui_error_show(const char *text);
+bool ui_error_shown(void);
+void ui_error_close(void);
+void ui_error_key(const struct fw89_key *k);
 void ui_hud_show(unsigned level, unsigned max);
 void ui_lock_hint(bool unlocking);
 void ui_lock_hint_close(void);
@@ -609,7 +614,8 @@ bool ui_layer_transient(void);
 void ui_layer_rebuild(void);
 /* The status changed: the charging screen's clock and level, in place. */
 void ui_layer_status(void);
-/* Appends "+shutdown" (or "+restart"), "+lock", "+hud", "+toast" for what the layer shows. */
+/* Appends "+shutdown" (or "+restart"), "+error", "+lock", "+hud", "+toast" for what the
+ * layer shows. */
 void ui_layer_path(char *buf, size_t len);
 
 /* --- The SDK's state and events (ui/sdk) ---------------------------------------------------- */
