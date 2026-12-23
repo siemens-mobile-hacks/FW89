@@ -11,7 +11,7 @@ facts in [hw/](hw/README.md).
   ARM926EJ-S core; RAM is 16 MiB on the SGOLD2 phones and 8 MiB on the x65 (SGOLD) phones.
 - **Kernel.** NuttX underneath, but replaceable without touching anything above `os/` (D4).
 - **Language and license.** C17; FW89's own code is MIT (D5, D6). The images as a whole are not:
-  they link the GPL-2.0-only Java VM and the AGPL-3.0 telephony stack
+  they come with the GPL-2.0-only Java VM, and the SGOLD2 ones link the AGPL-3.0 telephony stack
   ([../THIRD_PARTY.md](../THIRD_PARTY.md)). No Siemens code or data in the repository.
 - **Testing.** Developed and accepted in pmb887x-emu, then tried on phones.
 
@@ -21,8 +21,8 @@ facts in [hw/](hw/README.md).
 apps/        the applications, built in or as packages               -> sdk/include/fw89 + POSIX
 ui/          LVGL port, app manager, theme, widgets, screens          -> platform API, lib, LVGL, sdk
 sdk/src/     the SDK's calls that need no UI (settings, files, TLS)   -> lib, service headers, platform API
-services/    audiod, mediad, powerd, storaged, telephony, javad, …    -> platform API, lib, codecs
-lib/         bus, settings store, safefile, text and code pages, tags, paths, elfload, appstore -> POSIX only
+services/    audiod, mediad, powerd, storaged, telephony, javad, …    -> platform API, lib, third_party
+lib/         bus, settings, safefile, text, tags, paths, midi, obex, elfload, appstore, … -> POSIX, lib
 platform/    display, input, DSP manager, power, flash map, GSM L1, SIM, glue -> hal API, hal/os.h
 hal/         register-level drivers (OS-agnostic)                    -> bsp register headers, hal/os.h
 os/nuttx/    NuttX custom chip "pmb887x", custom board, adapters    -> NuttX, hal, platform
@@ -36,11 +36,11 @@ os/bare/     hal/os.h for bare-metal tests                           -> hal
 | `platform/` | `hal/include/hal/*.h`, `hal/os.h` |
 | `os/nuttx/` | NuttX (`<nuttx/*>`, `<arch/*>`), `hal/`, `platform/` |
 | `lib/` | POSIX and other `lib/` only (lint rule `layering-lib`) |
-| `services/` | POSIX, `platform/` API, `lib/`, codecs (`audiod` only); `services/java` also the build's copy of phoneME's headers (`FW89_PHONEME/include`, outside the tree's sources) |
+| `services/` | POSIX, `platform/include/`, `lib/`, service headers, `third_party/` (codecs, for example); `services/java` also the build's copy of phoneME's headers (`FW89_PHONEME/include`, outside the tree's sources) |
 | `services/init` | as services, plus `ui/include/` (it starts the UI and passes it the UI's debug commands) and `sdk/include/fw89/` (the debug builds' TLS test server shares the SDK's TLS client: its random source, and the trust it gives the test CA) |
-| `ui/` | as services, plus LVGL and `sdk/` (ui/ implements the SDK's UI calls; `sdk/src/sdk_port.h`) |
+| `ui/` | as services, plus `ui/` and `sdk/` (ui/ implements the SDK's UI calls; `sdk/src/sdk_port.h`) |
 | `sdk/src` | POSIX, `lib/`, service headers (`services/*/include`), `platform/include/` (the RTC's state, for the TLS client's dates), `sdk/` (no UI), Mbed TLS and miniz (`fw89_inflate`) |
-| `apps/` | `sdk/include/fw89/*.h` and POSIX only |
+| `apps/` | `sdk/include/fw89/*.h`, POSIX and the app's own directory |
 
 **Where early boot code lives:** `head.S`, the watchdog service, and the clock, EBU and SDRAM
 setup touch registers, so they live in `hal/src/boot/`. Both `os/bare` and the NuttX chip use
@@ -70,10 +70,12 @@ The contract between the drivers and whatever OS is underneath. It is implemente
   `hal_irq_save/restore`.
 - **Time:** `hal_udelay`, `hal_msleep`, `hal_time_us`.
 - **Locks:**
-  - `hal_mutex_*` and `hal_sem_*`, with opaque fixed-size storage. A `static_assert` checks that
-    the OS types fit.
+  - `hal_mutex_*` and `hal_sem_*` (lock and wait also with a timeout), with opaque fixed-size
+    storage. A `static_assert` checks that the OS types fit.
   - `hal_sem_post` is safe in interrupts.
-- **Cache and DMA:** `hal_dcache_clean/invalidate(range)`, `hal_dma_alloc`.
+- **Cache and DMA:** `hal_dcache_clean/invalidate(range)`, `hal_code_sync` after code was written,
+  `hal_dma_alloc/free`, `hal_dma_reachable`.
+- **Sleep:** the `hal_os_sleep_*` hooks the sleep code asks for its limits ([sleep.md](sleep.md)).
 - **Diagnostics:** `hal_log(level, fmt, …)`, `hal_panic`.
 
 **Driver style:**
@@ -195,8 +197,9 @@ the emulator).
 
 ### S68 flash map
 
-The S68 is an ELKA phone like the EL71: the same ST M58PR512LE, bootcore and kept regions
-([hw/board-s68.md](hw/board-s68.md) facts 1–3). Its stock FFS partitions lie in
+The S68 is an ELKA phone like the EL71, with the same bootcore and kept regions
+([hw/board-s68.md](hw/board-s68.md) facts 1–3). The emulator's S68 has the same ST M58PR512LE; a
+physical one was found with two 32 MiB Intel dies on CS0 and CS2 (facts 82, 83). Its stock FFS partitions lie in
 the data region in another order (FFS_2 at A1C00000, FFS_0 at A21C0000, FFS_1 at A3C80000).
 
 | Region | Range | Use |
@@ -210,45 +213,25 @@ the data region in another order (FFS_2 at A1C00000, FFS_0 at A21C0000, FFS_1 at
 
 ### Flash map rules
 
-- **FW89's own layout (D8).** The stock partition table doesn't define FW89's regions (the stock
-  FFS volumes inside the data region are mounted in place). Only the kept regions
-  (BCORE, EELITE, EEFULL) are fixed; everything else is laid out here.
-- **Same slots on the phones of one image:** fw and apps sit at the same addresses, so most of the
-  image layout is shared. Only the data region's end and block size differ.
-- **Code and data never share a bank.** The fw banks are never programmed while FW89 runs (only
-  the crash writer touches EXIT, which lies outside them). Writing `/data` therefore
-  never stalls code fetches ([hw/nor-flash.md](hw/nor-flash.md) facts 7, 15).
-- **Calibration is read once.** EEFULL shares a bank with the end of the data region, so the
-  calibration FW89 needs from EELITE and EEFULL is read at boot and kept in RAM.
-- **The data region's erase block follows the board:** 256 KiB on the EL71, 128 KiB on the S75.
-- **The map is frozen per board** (its version is `map_version` in the board file, 5 on the SGOLD2
-  phones). Changing it requires a migration step, or `/data` is lost. A phone flashed with map 4 or
-  earlier has no such step: it is reflashed with the core and the apps file together, or the kit's
-  `_Full_` file.
+The rules (what is never written, why code and `/data` never share a partition, the frozen map, the
+calibration read once at boot) are in [storage.md](storage.md#rules), with the maps of the SGOLD
+phones and what to do about an [older map](storage.md#reflashing-from-an-older-map). Two more follow
+from the shared images:
+- **Same slots on the phones of one image:** fw and apps sit at the same addresses. Only the data
+  region and its erase block differ (256 KiB on the EL71, E71 and S68, 128 KiB on the S75).
+- **The apps area** lies within ARM `BL` reach (32 MiB) of the fw region, so installed ARM code
+  calls the firmware directly; boardgen and fw89img refuse a map that breaks this.
 
 ### The apps area
 
-- **The area (D43, D111)** is the apps regions together, one run from fw's end, in whole
-  read-while-write partitions and within ARM `BL` reach (32 MiB) of the fw region, so installed ARM
-  code calls the firmware directly; boardgen and fw89img refuse a map that breaks the reach. Most
-  apps and some large libraries (FFmpeg, the Java VM, CJK glyphs, dictionaries) are packages there
-  and not in the image (`FW89_PACKAGED` in `CMakeLists.txt`, D131); RAM-boot payloads have no apps
-  area and carry them inside. The image must fit the fw region, except where the board file allows
-  it to run on (`[flash] image_into_apps`, EL71 and E71): the apps area then starts at the erase
-  block after the image's end.
-- The flasher preinstalls packages ([the kit](development.md#the-hardware-kit)); on the phone only
-  the installer writes the area. On the SGOLD it is the stock firmware space FW89 doesn't use, per
-  stock layout ([hw/sgold-flash.md](hw/sgold-flash.md) fact 8; boardgen's `SGOLD_APPS`).
-  `apps_area_spans()` (`platform/apps_area.h`, `os/nuttx/boards/pmb887x/src/fw89_apps_area.c`) gives
-  the spans at run time; a RAM boot has none.
-- **The store (D114–D116)** is `lib/appstore` over the apps area: page-aligned records with commit
-  words, each a module linked in place (direct calls into the core and its libraries, every
-  relocation kept for moving and relinking), or a bundle's files. `apps_area_pieces()` cuts the
-  spans at read-while-write partitions: a piece whose partition holds nothing else is written at
-  run time, the rest only by the flasher (`fw89_apps_flash.c`). `sdk/src/store.c` mounts it when the
-  UI starts (relinking after a core update), serves `/app` (`fw89_appfs.c`) and runs installed
-  modules with their variables and hot code mapped at fixed addresses (0x9F000000–0x9FFFFFFF,
-  `platform/memprot.h`). Only FW89's own apps reach it (`fw89/system/store.h`, not exported).
+The apps regions together are one area for installed packages (D43, D111): most apps and some large
+libraries (FFmpeg, the Java VM, CJK glyphs, dictionaries) are there and not in the image
+(`FW89_PACKAGED` in `CMakeLists.txt`, D131). RAM-boot payloads have no apps area and carry them
+inside. The flasher preinstalls packages; on the phone only the installer writes the area. The
+format, what may be written at run time and how modules run are in [apps-store.md](apps-store.md).
+
+The image must fit the fw region, except where the board file allows it to run on (`[flash]
+image_into_apps`, EL71 and E71): the apps area then starts at the erase block after the image's end.
 
 ### Memory map at run time
 
@@ -256,10 +239,12 @@ the data region in another order (FFS_2 at A1C00000, FFS_0 at A21C0000, FFS_1 at
 |---|---|
 | `.text`, `.rodata`, fonts, assets | NOR, XIP, cached |
 | `.ramfunc` (PLL/EBU switch, SDRAM refresh, flash program/erase, crash writer) | SRAM (96 KiB at 0x80000), copied from flash |
-| L1 page table (16 KiB), exception stacks, LVGL draw buffers | SRAM |
-| hot interrupt code, `memcpy` | ITCM (8 KiB at 0x01000000) |
-| `.sdram_text`, flash images only: video, sound and Java hot code (970 KiB, D83) | SDRAM at 0xA8000000, copied from flash at boot |
-| `.data`, `.bss`, NuttX heap (~12 MiB free on a flash boot) | SDRAM, after `.sdram_text` |
+| vector page, L1 page table (16 KiB), boot and exception stacks, crash record, LVGL draw buffers, Helix's work buffer | SRAM |
+| nothing: enabled and mapped, but unused | ITCM (8 KiB at 0x01000000) |
+| `.sdram_text`, flash images only: hot code of the interrupts, `memcpy`, drawing and sound (about 250 KiB, D83) | SDRAM at 0xA8000000, copied from flash at boot |
+| `.data`, `.bss`, the L2 page tables | SDRAM, after `.sdram_text`; about 1 MiB with it |
+| NuttX heap | the rest of the SDRAM |
+| variables and hot code of running packages (video and Java among them) | allocated from the heap, mapped at 0x9F000000–0x9FFFFFFF ([apps-store.md](apps-store.md#running-an-installed-module)) |
 
 **MMU attributes:**
 - fw banks and the apps region: cacheable, read-only.
@@ -268,19 +253,8 @@ the data region in another order (FFS_2 at A1C00000, FFS_0 at A21C0000, FFS_1 at
 - Peripherals and DSP shared RAM: strongly ordered.
 
 Code runs from flash because copying all of it to RAM would cost about a third of 16 MiB and doesn't
-fit the 8 MiB phones. Only the code that the profiles show hot during playback and Java is copied
-(`.sdram_text`, D83).
-
-**Reads of `/data` without the lock.** Every program and erase of the data region, and the EXIT
-erase (`fw89_data_hold()`), runs under the MTD lock in `fw89_data.c`, and `g_seq` is odd meanwhile.
-A read copies from the uncached data banks without the lock when `g_seq` is even, no NOR operation
-is in progress (`hal_cfi_busy()`) and `g_seq` is unchanged after the copy, and reads under the lock
-otherwise. On ARMv5 a NuttX mutex is software atomics through veneers, and a mount makes many small
-reads. The crash writer masks interrupts for each operation and leaves every partition in read-array
-mode, so it needs no count. `fw89_sgold_storage.c` does the same on the S66 with `bus_lock` (which
-also covers every pool switch) and `bus_seq`: its writable mount verifies every read and checks the
-whole tree, about 200k reads, and may write (its repairs after a cut of power,
-[hw/sgold-ffs.md](hw/sgold-ffs.md)).
+fit the 8 MiB phones. Only the code that the profiles show hot is copied (D83). Reads of `/data` go
+without a lock where they can: [storage.md](storage.md#reading-without-the-lock).
 
 **S66 code space** is tight: the image runs in place from A0840000 to A0E00000, before the first
 data bank. On SGOLD images sieffs's mount and object layers (`sieffs_api.c`, `sieffs_object.c`)
@@ -360,10 +334,11 @@ the kit's files ([install.md](install.md)), which never contain the bootcore.
      comes up on a thread of its own while the storage mounts (`pmb887x_board.c`): its power-up
      is mostly waits (about 0.7 s on the S66's LR38826), so the boot image follows the mounts at
      once. The UI's theme is in `/data/fw89var/settings`, so the image itself waits for the mount.
-     `sgold: <volume> mount took N ms, at T ms` and `display: first frame at T ms` (from reset)
-     time it;
-   - DSP boot;
-   - finally `fw89_main` (`services/init`), which starts the services and the UI.
+     `sgold: <volume> mount took N ms, at T ms` (SGOLD) and `display: first frame at T ms` (from
+     reset) time it;
+   - finally `fw89_main` (`services/init`): storaged and powerd, then the UI with the boot screen,
+     then the DSP, audiod, mediad, telephony and the rest (`services/init/src`; on the SGOLD phones
+     storaged starts after the UI).
 
 ## 6. Subsystems
 
@@ -403,34 +378,21 @@ the kit's files ([install.md](install.md)), which never contain the bootcore.
 
 ### Storage
 
-How the volumes are chosen, written and repaired is in [storage.md](storage.md).
+Which volumes are mounted, how files are written and what is repaired is in
+[storage.md](storage.md).
 
-- **NOR:** `hal/cfi` (Intel/ST command set 0001 and the AMD set of the Spansion parts: buffered
-  program, block erase, suspend and resume, read-while-write per bank or partition) → a NuttX MTD
-  partition from the flash map → sieffs at `/data`.
-- **sieffs, the phones' own file system (D67, D68):** `third_party/sieffs` behind NuttX's
-  `fs/sieffs` (patch 0005). An installed image mounts the stock volumes it recognizes in the data
-  region, or one FW89 volume, `FFS_0`, over the whole region, in the phone's block layout (ELKA on
-  the EL71, SGOLD2 on the S75), laid out and written as the stock firmware does; only an entirely
-  erased region is formatted (D93). The layout keeps to the EL71's
-  program regions by itself ([hw/nor-flash.md](hw/nor-flash.md) fact 16). A small file costs its
-  bytes and one 32-byte index entry, a folder no block of its own; `statfs` counts 1 KiB blocks.
-  Names are up to 126 bytes and fold case (`FW89_NAME_MAX_DATA`).
-- **RAM boot** ([ramboot.md](ramboot.md)) mounts the phone's own three partitions where the
-  stock firmware keeps them, `/data` (`FFS_0`), `/cache` (`FFS_1`) and `/config` (`FFS_2`),
-  read-write; the NOR driver programs and erases only those volumes' blocks (D38).
-- `/rom` is the image's own read-only files (ROMFS, `fw89_rom.c`): FW89's MIDP 2.0 classes.
-  `/app` is the installed packages' files.
-- Caches (thumbnails, library index) are single pack files; files on `/data` are replaced, never
-  rewritten in place (D28, `lib/safefile`).
+- **NOR:** `hal/cfi` (the Intel/ST command set 0001 and the AMD set of the Spansion parts) → a NuttX
+  MTD partition from the flash map → `third_party/sieffs`, the phones' own file system, behind
+  NuttX's `fs/sieffs` (patch 0005) at `/data` (D67, D68). The NOR driver of a RAM boot programs and
+  erases only the stock volumes' blocks (D38, [ramboot.md](ramboot.md)).
 - **Card:** `hal/mmci` plus the SD protocol in `platform/sd` → block device `/dev/mmcsd0` → vfat
   with long names at `/card`, mounted and unmounted by storaged. The card is found by probing it at
   boot and on every card-detect edge (D25; [hw/mmci.md](hw/mmci.md)). Phones without a slot, such as
   the S68, keep media in `/data`, and the UI must not assume a card.
+- `/rom` is the image's own read-only files (ROMFS, `fw89_rom.c`), `/app` the installed packages'.
 - **USB:** on SGOLD2, powerd signals cable changes to storaged, whose worker offers the card and
   FAT16 views of the internal volumes as mass storage and publishes its state on the bus for
   `apps/usb` ([usb.md](usb.md)).
-- **Paths:** POSIX only, `/data` and `/card`; no drive letters (D17).
 
 ### DSP and audio
 
@@ -474,40 +436,18 @@ processing graph and the PMIC's paths and gains, as on the stock firmware
 FW89's own DSP code may load, and the synth's channel count. The command sequences are the
 script's.
 
-**audiod** ([audiod.md](audiod.md), [audiod-decoders.md](audiod-decoders.md)):
-- *Decoder registry:* one backend per format, ranked **FW89 DSP decoder > ARM decoder** (D11). A
-  format gets a DSP backend as soon as one passes its tests: FLAC (D55), MP3 (D108) and AAC-LC
-  (D122) have one, automatic wherever the DSP takes FW89 code.
-- *ARM decoders:*
-
-  | Format | Decoder |
-  |---|---|
-  | MP3, AAC-LC | Helix (D106), with the synthesis as DSP jobs where the DSP takes FW89 code |
-  | MPEG-2.5 MP3, HE-AAC, ADIF | AOSP/OpenCORE PacketVideo decoders (Apache-2.0, fixed point) |
-  | AMR | opencore-amr |
-  | Vorbis | Tremor (low-memory branch) |
-  | FLAC | dr_flac |
-  | WAV/IMA ADPCM | own code |
-
-- *Container:* an own MP4 demuxer.
-- *Output:* a fixed-point resampler to the DSP's 44.1 kHz I2S rate, then 640-word blocks to the
-  DSP.
-- *Buffering:* a 2 s PCM ring plus compressed read-ahead, so flash or card stalls don't cause
-  dropouts.
-- *Volume and EQ* run on the DSP (DSET_VOL, job-table biquads).
-- *Audio focus:* one player plus system beeps; a call has priority.
+**audiod** ([audiod.md](audiod.md)) decodes, reads ahead, resamples and sends blocks to the DSP.
+Each format has a decoder on the ARM and, where one passes its tests and the DSP takes FW89 code,
+one on the DSP that is preferred (D11): MP3, AAC-LC and FLAC. The formats and decoders are in
+[audiod-decoders.md](audiod-decoders.md). There is one player at a time plus system beeps, and a
+call has priority.
 
 ### Power
 
-**powerd** ([powerd.md](powerd.md)) handles:
-- the boot reason, from the PMIC; charger present at power-on → charge-only mode;
-- power-off: from the END menu, or at a critically low battery → sync files → DSP `PW_DOWN` → LCD
-  off → PMIC off;
-- the battery gauge, read from the ADC battery channel with the board's divider and EELITE
-  calibration (read only), through a voltage curve with smoothing;
-- the low-battery warning and shutdown;
-- the backlight timeout and brightness, and the keypad lock;
-- the CPU clock's governor and sleep ([sleep.md](sleep.md), [power-wakeups.md](power-wakeups.md)).
+**powerd** ([powerd.md](powerd.md)) has the boot reason and the charge-only mode, the battery gauge,
+warning and switch-off, the charging supervision, the backlight, the keypad lock and vibration. The
+CPU clock's governor and deep sleep are in [sleep.md](sleep.md), what wakes an idle phone in
+[power-wakeups.md](power-wakeups.md).
 
 **Charging** on real phones is safety-critical: conservative limits, temperature check, and owner
 review before any hardware test. In the emulator, charging is mostly unmodelled and is checked by
@@ -545,7 +485,7 @@ PMIC traces.
 - **Messages:** small (≤64 bytes) and fixed-format. They carry IDs and paths, never pointers into
   another service's memory.
 - **Patterns:** request/reply, plus publish/subscribe topics (`lib/bus/include/bus/types.h`:
-  battery, playback, settings, storage, media, telephony, Java).
+  battery, playback, settings, storage, media, telephony, Java, …).
 - **UI loop:** the UI thread drains its queue between LVGL timer runs.
 
 ### UI
@@ -555,7 +495,7 @@ PMIC traces.
   - **Several apps run at once (D20).** Each running app keeps its own screen stack. Going to
     the idle screen or switching apps pauses an app without closing it.
   - **The switcher** lists the running apps with their current screens; you switch to one or
-    close it. A limit on running apps (from the memory budget) closes the least recently used.
+    close it.
   - A system-modal layer for alerts, charging, low battery, keypad lock and calls.
 - **Chrome:** a status bar and a softkey bar.
 - **Theme:** generated from the design tokens (`doc/ui/tokens.json`), with two density classes:
@@ -598,8 +538,8 @@ The idle-screen widget, the side keys and the headset button send commands over 
   area, or run from a file. The firmware's exports are `sdk/exports-firmware.txt` and
   `sdk/exports-libc.txt`; `sdk/fw89_api_table.h` is the SDK as one function table, generated from
   the headers, and the build checks that it is complete.
-- **`lib/elfload`** handles ARM ELF relocations (ABS32, REL32, CALL, JUMP24, THM_CALL, RELATIVE,
-  GLOB_DAT, JUMP_SLOT) with an I-cache sync.
+- **`lib/elfload`** handles ARM ELF relocations (ABS32, REL32, TARGET1, PC24, CALL,
+  JUMP24, THM_CALL, V4BX) with an I-cache sync.
 - **An app's console command** (`struct fw89_app_def.command`): in debug builds
   `fw89 <id> ARGS...` reaches the app on the UI thread, started if need be.
 
@@ -607,7 +547,7 @@ The idle-screen widget, the side keys and the headset button send commands over 
 
 | Feature | Where |
 |---|---|
-| Telephony | GSM layer 1 and the Osmocom stack are in `third_party/siegsm`, FW89's port in `platform/gsm` and `os/nuttx/siegsm`, the service in `services/telephony` ([gsm.md](gsm.md), [gsm.md](gsm.md)) |
+| Telephony | GSM layer 1 and the Osmocom stack are in `third_party/siegsm`, FW89's port in `platform/gsm` and `os/nuttx/siegsm`, the service in `services/telephony` ([gsm.md](gsm.md)) |
 | Java | phoneME's CLDC 1.1 VM (`third_party/j2me`), its host javad (`services/java`) and FW89's own MIDP 2.0 (`services/java/midp`); the SDK's `fw89/java.h` runs programs and MIDlets for the Java app ([java.md](java.md)) |
 | Bluetooth | `services/bluetooth` over USART1 ([bluetooth.md](bluetooth.md)) |
 

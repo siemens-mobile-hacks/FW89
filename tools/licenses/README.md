@@ -6,7 +6,8 @@ shows and the text the licence screen scrolls. The build runs it (`apps/about/CM
 and `test/host/ui/CMakeLists.txt` for the host tests); nothing it makes is committed.
 
     gen_licenses.py --density regular|compact --out DIR [--nuttx-libs DIR] [--telephony] [--osmocom DIR]
-                    [--java] [--plain]
+                    [--java] [--helix] [--packaged LIST] [--plain]
+    gen_licenses.py --package NAME --out FILE
     gen_licenses.py --check
 
 The texts are stored as raw deflate (zlib level 9). A standard licence that components carry whole
@@ -23,8 +24,12 @@ shared texts back; About frees it when the screen goes. `--plain` also writes
 `licenses.toml` names the components: FW89 itself first, then the rows of `THIRD_PARTY.md` whose
 code or data is in the image, each with its licence files. A component can depend on the board's
 density (the regular screens' Noto fonts and Phosphor icons, the compact ones' pixel fonts), on
-telephony (Osmocom, from the fetched sources), or on a NuttX export library having members (NuttX
-apps). The texts are the files as they are, except that:
+telephony (Osmocom, from the fetched sources), on Java or Helix being built in, or on a NuttX export
+library having members (NuttX apps). One with a `package` key belongs to that package: when the
+image builds it as a package (`--packaged`), the package carries the text as `share/LICENSES.txt`
+(`--package`), and About lists it once the package is installed
+([../../doc/apps-store.md](../../doc/apps-store.md#what-the-image-ships-as-packages)). The texts are
+the files as they are, except that:
 
 - NuttX's `LICENSE` keeps the Apache-2.0 text and only the per-file notices of files whose
   objects are in the NuttX export's libraries (`--nuttx-libs`, by `arm-none-eabi-ar t`) or that
@@ -38,11 +43,12 @@ apps). The texts are the files as they are, except that:
   copies of GPL-2.0 are one.
 - A component with `notice = false` is not listed: its licence asks for no notice in a binary
   (`why` says which terms). These are zlib and lodepng (the Zlib licence: the notice is required
-  in source distributions only), bzip2 (likewise), stb_image and dr_flac (taken under their
-  public-domain alternatives) and the CC0 boot image. They stay in `THIRD_PARTY.md`.
-- In an image with the Java VM the entry of FW89 does not only
-  say "MIT": its text starts with the statement that the image contains phoneME (GPL-2.0-only)
-  and is therefore GPL-2.0 as a whole (D61), and the list shows "MIT; this image: GPL-2.0".
+  in source distributions only), bzip2 and FatFs (likewise), stb_image and dr_flac (taken under
+  their public-domain alternatives), and minih264e and the boot image (CC0). They stay in
+  `THIRD_PARTY.md`.
+- With `--java` FW89's own entry doesn't only say "MIT": its text starts with the statement that the
+  image contains phoneME (GPL-2.0-only) and is therefore GPL-2.0 as a whole (D61), and the list
+  shows "MIT; this image: GPL-2.0".
 
 The list ends with the DSP's startup code, which FW89 doesn't contain: the phone's own flash
 has it (D12).
@@ -54,7 +60,8 @@ has it (D12).
   `assets/fonts/pixel`, `assets/icons/phosphor`, `assets/images/boot`) has no licence file, or
   has one that no component shows, unless `[exempt]` names it with the reason;
 - a component's row is not in `THIRD_PARTY.md`, or a row whose place is in the tree is neither a
-  component nor in `[excluded]` with the reason.
+  component nor in `[excluded]` with the reason;
+- a submodule's row in `THIRD_PARTY.md` names another commit than the one git pins.
 
 So a new vendored component needs its licence file, its `THIRD_PARTY.md` row and its entry here.
 `test/host/tools/test_licenses.py` covers the rules and the packing.

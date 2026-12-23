@@ -104,20 +104,20 @@ passed over, not waited for. `CHECK_ALONE_JOBS=1` runs them one at a time after 
   after its test, never `build/<board>/flash.bin` and the like (`fw89.py flash --out FILE` names
   the flash, its data image and staging directory);
 - judges time by the phone (its clock, its trace times, its console output), not by the host's
-  clock: other jobs load the host. `tools/emu/emu.py` has the helpers, the STM's 1 MHz counter
-  read through the monitor: `PhoneDeadline(name, s)` (a limit of s seconds of the phone's time:
-  `while not d.expired()`), `phone_sleep(name, s)` (pauses between keys, a wait for the UI) and
-  `PhoneClock(name)` (`elapsed()`, a span measured on the phone). The emulator's clock follows
-  the instructions the phone runs (its `vcpu-timers`), so a starved phone's clock is slow too,
-  and never ahead of the host's: a phone-time limit is never shorter than the same host limit.
-  `emu.py serial --expect`, `emu.py wait`, `emu.py key`'s pause and a key script's `sleep` are
-  in the phone's time. While the STM can't be read (no instance yet, the monitor held by a
-  bench) or doesn't move (the emulator paused: gdb, `stop`) the host's time counts; a running
-  phone's STM always moves, even in WFI. A wait gives up anyway after 10 times its length of the
-  host's. Polling intervals stay host sleeps. A test that has to compare the phone with the host's
-  clock is written `emu_test --alone ...`: `nuttx-nsh` (its uptime check), the OBEX tests (the "+++"
-  guards and sieobex's timeouts), `power` (the start's `CLOCK_REALTIME`) and `cut-format`
-  (host-time pauses between its keys);
+  clock: other jobs load the host. `tools/emu/emu.py` has the helpers, the STM's 1 MHz counter read
+  through the monitor: `PhoneDeadline(name, s)` (a limit of s seconds of the phone's time: `while
+  not d.expired()`), `phone_sleep(name, s)` (pauses between keys, a wait for the UI) and
+  `PhoneClock(name)` (`elapsed()`, a span measured on the phone). The emulator's clock follows the
+  instructions the phone runs (its `vcpu-timers`), so a starved phone's clock is slow too, and never
+  ahead of the host's: a phone-time limit is never shorter than the same host limit. `emu.py serial
+  --expect`, `emu.py wait`, `emu.py key`'s pause and a key script's `sleep` are in the phone's time.
+  While the STM can't be read (no instance yet, the monitor held by a bench) or doesn't move (the
+  emulator paused: gdb, `stop`) the host's time counts; a running phone's STM always moves, even in
+  WFI. A wait gives up anyway after 10 times its length of the host's. Polling intervals stay host
+  sleeps. A test that has to compare the phone with the host's clock is written `emu_test --alone
+  ...`, for example `nuttx-nsh` (its uptime check), the OBEX tests (the "+++" guards and sieobex's
+  timeouts), `power` (the start's `CLOCK_REALTIME`) and `cut-format` (host-time pauses between its
+  keys);
 - ends every console pattern it reads a value from with the line's end, so that it can't match a
   line still being written;
 - runs its long, independent stages as parts (`--parts`, an argument `--part P`), so that the
@@ -147,9 +147,10 @@ Each violation is printed as `rule: path[:line]: message`.
 
 - **Exceptions** to `blob-size` and `blob-name` go in `scripts/blob-allowlist.txt`, one glob per
   line with the reason in a comment. There are no exceptions to `blob-hash`.
-- **`scripts/blob-hashes.txt`** holds the hashes of the EL71v45 DSP startup streams (the
-  containers and sparse images the bsp's `extract_dsp_firmware.pl` writes, and the bsp's own
-  `user-rom-siemens-080*.inc` copies). Add the hash of every vendor blob a new tool extracts.
+- **`scripts/blob-hashes.txt`** holds the hashes of the stock data the tools extract: the DSP
+  startup streams of the known firmware versions (as containers, as records and as the bsp's
+  `user-rom-siemens-*.inc` copies), the ring-tone table and the audio-routing scripts. Add the hash
+  of every vendor blob a new tool extracts.
 - **Self-tests:** each directory in `test/lint/` is a small repository tree with an `EXPECT` file
   naming the rules it must trip (or `pass` for the clean tree). `lint.py --self-test` scans each
   tree on its own and fails unless exactly the expected rules fire. A new rule gets a new case.
@@ -168,7 +169,8 @@ what the folders cover:
 | `platform/` | platform/input's state machine (`input_core.c`) and names, once per board against boardgen's `board.h`; platform/sd's CID, CSD and TRAN_SPEED decoding |
 | `boardgen/`, `fw89img/` | the board generator; fw89img's TypeScript tests with Node (one ctest per test file) and its typecheck. The tests on real fullflashes run when `FW89_FULLFLASH_EL71` / `FW89_FULLFLASH_S75` are set |
 | `flashmap/` | `platform/flashmap` on each board's tables with a RAM model of `hal/cfi` (`fake_cfi.c`, the chips of [hw/nor-flash.md](hw/nor-flash.md)): only the data region is handed out, any other address panics, the S75's parameter blocks erase as four. `test_cfi_amd` runs the real NOR driver and the flash map against a bus-level model of a phone's Spansion S29WS256N dies (`amd/amd_chip.c`), with the S75's RAM-boot rules: the ID, program and erase cycles, a protected sector, DQ5, write-buffer abort and time-out, reads of other banks while one is busy, and `hal_cfi_put` stopping every cycle outside the AMD sequences or the stock FFS volumes |
-| `lib/`, `media/`, `audio/`, `video/`, `java/`, `bluetooth/`, `usb/`, `sms/`, `browser/`, `powerd/`, `sdk/` | the libraries and services of those names |
+| `hal/`, `arch/`, `sieffs/`, `sgold_storage/` | register drivers on a fake register file, the chip's NuttX code, the file system, the SGOLD disk |
+| `lib/`, `media/`, `audio/`, `video/`, `encode/`, `java/`, `bluetooth/`, `usb/`, `sms/`, `browser/`, `powerd/`, `sdk/`, `apps/` | the libraries, services and apps of those names |
 | `ui/` | the UI rendered off-screen ([UI walks](#ui-walks)) |
 
 **Power cuts on the host** (`test/host/lib/cut.h`): tests of code that replaces files on
@@ -475,12 +477,12 @@ runtime and the bsp's DSP and EL71 audio drivers. Its `run.py` judges its TAP ou
 
 ## UI walks
 
-A walk file (`test/ui/<name>.walk`) drives the UI on the host and in the emulator: `cfg`, `status`
-and `alert` lines are the [debug commands](debug-console.md#ui-and-apps) `test-cfg`, `ui-status` and
-`ui-alert`, `key ROLE[:long]` presses a key by role (or `0`–`9`, `star`, `hash`), `expect PATH`
-checks `ui-state`'s path and `shot NAME` compares the screen exactly. A line `emu-only OP ARGS` runs
-only in the emulator, `host-only OP ARGS` only on the host (where most apps are stand-ins whose
-screen is `probe`).
+A walk file (`test/ui/<name>.walk`, or `test/emu/<name>.walk` for the emulator only) drives the UI
+on the host and in the emulator: `cfg`, `status` and `alert` lines are the [debug
+commands](debug-console.md#ui-and-apps) `test-cfg`, `ui-status` and `ui-alert`, `key ROLE[:long]`
+presses a key by role (or `0`–`9`, `star`, `hash`), `expect PATH` checks `ui-state`'s path and `shot
+NAME` compares the screen exactly. A line `emu-only OP ARGS` runs only in the emulator, `host-only
+OP ARGS` only on the host (where most apps are stand-ins whose screen is `probe`).
 
 - **Host** (`ui.<walk>.<board>` in ctest): `test/host/ui/runner.c` renders off-screen
   with a simulated clock and compares with `test/host/ui/goldens/<board>/<prefix>NAME.png`.
@@ -518,12 +520,12 @@ These have more to know about:
 |---|---|
 | `display_test.py` | runs `fw89 display-test`: both screenshots must equal `goldens/display-test.png`, and the PMIC and GPIO trace must show the backlight on, off and on (and, on the S75, the W2182 pins). Then the SIM PIN dialog over the idle screen and the dialler, active, incoming and ended call screens, set by hand with `ui-alert` and `ui-status`. Prints the panel id, the full-screen update time and the backlight sequence |
 | `nor_data.py [--runs N] [--seed S] [--only STEPS]` | `/data` ([hw/nor-flash.md](hw/nor-flash.md)): a directory pre-loaded with `mkdata` mounts and checks; files survive restarts and removals stick; the file-system overhead (`overhead:` lines); the read-while-write proof; `--runs` power cuts (default 20; check.sh uses 5): the VM is stopped at a random moment during `fs stress` and the next boot runs `fs verify`; then `fw89img verify` on the last flash. It prints the seed of the cut times; `--seed` repeats a run. `--only rate [--rate-seconds S]` measures the update rate instead |
-| `card_test.py [--only nocard,dir,image]` | without a card `/card` is absent and nothing waits; a directory card lists with the host's names and sizes, files match the manifest's CRC-32, read throughput through FAT and raw, and hot plug unmounts and remounts `/card`; on an image card a 5 MiB and a Cyrillic-named file survive a reboot, then `fsck.vfat -n` and an mtools copy check the image on the host. Work files go to `build/card-test-<board>/` |
+| `card_test.py [--only nocard,dir,image,mmc,mmchc,stack]` | without a card `/card` is absent and nothing waits; a directory card lists with the host's names and sizes, files match the manifest's CRC-32, read throughput through FAT and raw, and hot plug unmounts and remounts `/card`; on an image card a 5 MiB and a Cyrillic-named file survive a reboot, then `fsck.vfat -n` and an mtools copy check the image on the host; the same on an MMC card, byte and sector addressed; the [stack checks](debug-console.md#stacks). Work files go to `build/card-test-<board>/` |
 | `dsp_test.py [--only tone\|headset\|corrupted]` | `tone 440 3` in the WAV capture (440 Hz ±1 %, 3 s ±50 ms, no dropout over 5 ms), on the EL71 also two tones at steps 8 and 10 (6 dB apart ±1 dB), the loudspeaker and headset routes in the PMIC trace, and a flash whose DSP stream has one changed byte: refused, console still answering |
 | `key_log.py [--update]` | the key log in the ONLINE startup scenario (END held for 5 s), then every key of the board's table, END for 1.5 s and NAV_DOWN for 0.9 s; the log, times masked, must equal `goldens/key-log.txt`, and the long-press and repeat times are checked |
 | `settings_test.py` | the settings walk, then every setting changed by keys and read back with `fw89 sys` across a restart, the brightness as `LIGHT_PWM1` in the PMIC trace, the language in a screenshot, the volume as the level of confirm beeps in the WAV, then `fw89 sys reset` |
 | `idle_test.py` | the idle walk with the emulator-only `test/emu/idle-apps.walk` (every app from the menu, a song on the widget, a user wallpaper), the lock on the trace lines, the widget's play/pause on the WAV capture and the wallpaper over a reset |
-| `camera_photo_test.py`, `camera_record_cam_test.py`, `camera_bench_test.py --sections cif` (el71, e71) | photos at every size, quality and format against the input; a recording of the clip, with the frame rate and the per-picture split; the camera path alone and the sensor's frame period ([hw/camera-sensors.md](hw/camera-sensors.md)) |
+| `camera_photo_test.py`, `camera_record_cam_test.py`, `camera_bench_test.py --sections cif` (the first two el71 and e71, the last el71) | photos at every size, quality and format against the input; a recording of the clip, with the frame rate and the per-picture split; the camera path alone and the sensor's frame period ([hw/camera-sensors.md](hw/camera-sensors.md)) |
 | `ramboot_test.py` | RAM boot ([ramboot.md](ramboot.md)) |
 | `gsm_relay_test.py` | USSD and a voice call through an external relay (below) |
 

@@ -1,9 +1,9 @@
-# The debug console and the logs
+# The debug console
 
-What FW89 prints on the serial console, the commands a debug build takes there, and the logs and
-other files it keeps on the phone. Building and running images is in
-[development.md](development.md), the emulator driver that talks to this console in
-[testing.md](testing.md#emulator-driver).
+What FW89 prints on the serial console, the commands a debug build takes there, and the files FW89
+keeps for itself on the phone. The system log and crash reports are in [logs.md](logs.md), building
+and running images in [development.md](development.md), the emulator driver that talks to this
+console in [testing.md](testing.md#emulator-driver).
 
 ## Serial lines and the boot test
 
@@ -13,9 +13,9 @@ other files it keeps on the phone. Building and running images is in
 | `fw89_main: start board=<b> build=<release\|debug>` | `fw89_main`, first thing |
 | `fw89_main: bus OK` | a lib/bus call between two threads over NuttX's message queues worked |
 | `fw89_main: bus FAIL <step> <errno>` | it didn't (`open`, `thread`, `call` or `reply`) |
-| `storaged: no card answered (cd <high\|low>)`, `storaged: card <blocks> blocks <MiB> MiB <sdsc\|sdhc> clock <Hz> cid <mid> <oid> <pnm> (cd …)`, `storaged: mounted /card` | storaged's probe at start, before `bus OK`, and after each card-detect edge (`storaged: cd edge, level …`); also `card unusable <errno>`, `mount failed <errno>`, `card still there`, `card stopped answering (cd …)` (platform/sd's `sd: card stopped answering after …` before it), `probe again after the loss (<n>)`, `removed /card (<reason>)` (`services/storaged/include/storaged/storaged.h`); platform/sd's error lines (`sd: … failed …`, `sd: clock … after an error`) are limited to 8 per 10 s, then `sd: <n> more error lines in 10 s not shown` |
-| `dsp: booted mask 0x<id> stream <bytes> bytes sha256 <8 hex digits> in <us> us` or `dsp: refused: <reason>`, then `fw89_main: dsp <0\|-errno>` | the DSP's start from the image's own copy of the stream; a refused stream leaves the rest running |
+| `storaged: no card answered (cd <high\|low>)`, `storaged: card <blocks> blocks <MiB> MiB <sdsc\|sdhc> clock <Hz> cid <mid> <oid> <pnm> (cd …)`, `storaged: mounted /card` | storaged's probe at start, before `bus OK` (on SGOLD after the UI), and after each card-detect edge (`storaged: cd edge, level …`); also `card unusable <errno>`, `mount failed <errno>`, `card still there`, `card stopped answering (cd …)` (platform/sd's `sd: card stopped answering after …` before it), `probe again after the loss (<n>)`, `removed /card (<reason>)` (`services/storaged/include/storaged/storaged.h`); platform/sd's error lines (`sd: … failed …`, `sd: clock … after an error`) are limited to 8 per 10 s, then `sd: <n> more error lines in 10 s not shown` |
 | `display: <panel> <w>x<h>`, then `fw89_main: ui <0\|-errno>` | the UI started (`ui_start()`) |
+| `dsp: booted mask 0x<id> stream <bytes> bytes sha256 <8 hex digits> in <us> us` or `dsp: refused: <reason>`, then `fw89_main: dsp <0\|-errno>` | the DSP's start from the image's own copy of the stream; a refused stream leaves the rest running |
 | `input: END held at start, ignored until released`, `input: END released` | END, held since power-on, was let go. While END is down, the keys on its input line (KP_IN0: NAV_UP and SEND) are hidden too ([hw/keypad.md](hw/keypad.md) fact 6), so tests that press keys wait for the second line |
 
 `test/emu/nuttx_nsh.py --board B [--config nsh|fw89] [--debug]` builds with `fw89.py`, makes a
@@ -30,16 +30,17 @@ FW89_FULLFLASH_S75=… python3 test/emu/nuttx_nsh.py --board s75 --config fw89 -
 
 ## Debug commands
 
-Debug builds read commands from the serial console after `fw89_main: bus OK`, one per line:
-`fw89 <command> [args]` (the `fw89 ` is optional). They print `<command>: …` lines. The table is in
+Debug builds read commands from the serial console after `fw89_main: bus OK`, one per line: `fw89
+<command> [args]` (the `fw89 ` is optional). They print `<command>: …` lines. The table is in
 `services/init/src/debug_cmd.c`, the UI's commands in `ui/appmgr/core.c`, and an app can have one of
-its own (`struct fw89_app_def.command`); `fw89 help` lists them all. Release images have no console:
-obexd only serves AT and OBEX there.
+its own (`struct fw89_app_def.command`); `fw89 help` lists them all. The SGOLD debug image has no
+`bt`, `tone`, `dsp-*`, `w2182-*`, `power*`, `restart`, `rww` or `flash-refuse`. Release images have
+no console: obexd only serves AT and OBEX there.
 
 **Shell.** Every other line goes to NuttX's shell, NSH: `ls /data`, `cat
 /data/fw89var/logs/dmesg.log`, `cp`, `mv`, `rm`, `mkdir`, `rmdir`, `echo text > /tmp/f`, `hexdump FILE`
 (`xd` for a short dump), `cmp`, `du`, `df`, `mount`, `ps`, `kill`, `uptime`, `date`, `dmesg`,
-`ifconfig`, `env`, `set`, `cd` and `pwd`, pipes and redirections, `source FILE`; `nsh help` lists
+`ifconfig`, `env`, `set`, `cd` and `pwd`, redirections (no pipes), `source FILE`; `nsh help` lists
 them. A bare name that is also an FW89 command (`help`, `free`, `time`, …) stays FW89's; `nsh
 LINE` sends a line to NSH anyway (`nsh free` for NuttX's heap table, `nsh time CMD`). NSH has no
 `tail` or `head`: `cat` prints a whole file, `hexdump FILE skip=N count=M` a part of it, `ls -l`
@@ -55,13 +56,13 @@ of all of FW89, whose own paths are absolute. The phone's Terminal app takes FW8
 | Command | Does |
 |---|---|
 | `fs write\|check PATH SIZE SEED` | writes a file of SIZE pseudo-random bytes from SEED, or compares a file with it (`fs: write … ok`, `fs: check PATH ok\|bad\|missing`) |
-| `fs fill DIR N SIZE`, `fs rm PATH`, `fs ls DIR`, `fs df [PATH]` | N files `DIR/sNNN`; remove a file or a directory tree; list (`fs: ls NAME SIZE`, then `fs: ls done`); blocks used of `/data` or of PATH's file system (`fs: df blocks <n> used <n> bsize <bytes>`, then `fs: df avail <n>`: blocks a new file may take) |
+| `fs fill DIR N SIZE [MAX]`, `fs rm PATH`, `fs touch PATH`, `fs mv FROM TO`, `fs ls DIR`, `fs tree [DIR]`, `fs df [PATH]` | N files `DIR/sNNN` of SIZE bytes (or SIZE to MAX); remove a file or a directory tree; an empty new file; rename; list (`fs: ls NAME SIZE`, then `fs: ls done`), also with everything below; blocks used of `/data` or of PATH's file system (`fs: df blocks <n> used <n> bsize <bytes>`, then `fs: df avail <n>`: blocks a new file may take) |
 | `fs stress F`, `fs verify F` | rewrites F files round-robin through lib/safefile and, after each, saves its version in the lib/settings namespace `/data/fw89var/test/stress/settings`, until reset, printing `fs: stress <version>` after each; after a restart, reads each file and the settings with recovery (`fs: verify <k> <version> [tmp]\|missing\|BAD`, `fs: verify settings <version> [tmp]\|default\|BAD`, `fs: verify done …`) |
 | `fs rate SECONDS F` | the stress pattern in a fresh `/data/fw89var/test/rate` for SECONDS of phone time, printing the updates in each 5 s window (`fs: rate <s> <n>`, then `fs: rate done <n> in <ms>`) |
-| `logs flush` | writes the system log's RAM ring to `dmesg.log` now (`logs: flush <ret>`, 0 when written) |
-| `logs crash`, `logs assert` | `crash` stores to an unmapped address: a data abort, the panic, the report to the EXIT flash region, and the phone stops; `assert` fails an assertion in a task of its own, which only ends that task: `crash-<n>.log` a second later |
+| `logs flush` | writes the [system log](logs.md)'s RAM ring to `dmesg.log` now (`logs: flush <ret>`, 0 when written) |
+| `logs crash`, `logs assert` | `crash` stores to an unmapped address: a data abort, the panic, the report to flash ([logs.md](logs.md#where-a-panic-writes)), and the phone stops; `assert` fails an assertion in a task of its own, which only ends that task: `crash-<n>.log` a second later |
 | `dmesg` | the system log's RAM ring as text, oldest line first (also with no `/data` and no card) |
-| `card info` | storaged's state and platform/sd's counters: `card: info state <none\|mounted\|failed> error <e> blocks <n> sdhc <0\|1> clock <Hz> gen <n> cd <high\|low> probes <n> read <blocks> written <blocks> retries <n> errors <n> cd-events <n>` |
+| `card info` | storaged's state and platform/sd's counters: `card: info state <none\|mounted\|failed> error <e> blocks <n> sdhc <0\|1> mmc <0\|1> clock <Hz> gen <n> cd <high\|low> probes <n> read <blocks> written <blocks> retries <n> errors <n> cd-events <n>` |
 | `card sum PATH`, `card raw N` | CRC-32 (zlib's) of a file read in 32 KiB pieces, PATH may hold single spaces: `card: sum <size> <crc> us <us> kib/s <k>`; N blocks read from block 0 through platform/sd: `card: raw <n> us <us> kib/s <k>` (emulated time) |
 | `card fault N` | the next N transfer commands and CMD13s time out without reaching the card (`sd_inject_silence`): 1 or 2 is a retried error, 4 or more a card that stopped answering, which storaged unmounts and mounts again: `card: fault <n>` |
 | `card tree DIR` | every file under DIR (on `/card` or `/data`, single spaces allowed) with its size and CRC-32, and every folder: `card: tree <size> <crc> <path under DIR>`, `card: tree dir <path>`, then `card: tree done <files>` |
@@ -74,8 +75,8 @@ of all of FW89, whose own paths are absolute. The phone's Terminal app takes FW8
 
 | Command | Does |
 |---|---|
-| `tone FREQ SECONDS [VOLUME [speaker\|headset]]` | plays a sine of FREQ Hz computed on the ARM at 44.1 kHz mono through platform/dsp, at volume step 1–16 (default: the board's starting step) on the loudspeaker or the headset: `tone: start freq=… seconds=… volume=… output=…`, then `tone: done blocks=<n> underruns=<n> silence=<n>` or `tone: FAIL <step> <errno>`. Debug builds also play `tone 440 3` on the headset when the play/pause key is held, for runs without a console |
-| `play FILE [--backend NAME]`, `decode`, `audio`, `media status\|now\|rescan\|all N\|next\|prev\|resume\|stop` | audiod's player and decoders ([audiod.md](audiod.md), [audiod-decoders.md](audiod-decoders.md)) and mediad ([mediad.md](mediad.md)) |
+| `tone FREQ SECONDS [VOLUME [speaker\|headset [RATE [1\|2 [STEP2]]]]]` | plays a sine of FREQ Hz computed on the ARM through platform/dsp, at 44.1 kHz mono unless RATE and the channels say otherwise, at volume step 1–16 (default: the board's starting step) on the loudspeaker or the headset: `tone: start freq=… seconds=… volume=… output=…`, then `tone: done blocks=<n> underruns=<n> silence=<n>` or `tone: FAIL <step> <errno>`. Debug builds also play `tone 440 3` on the headset when the play/pause key is held, for runs without a console |
+| `play FILE [--backend NAME]`, `decode FILE [--backend NAME] [--time]`, `audio status\|stats\|lines\|play\|open\|srt …`, `media status\|now\|rescan\|all N\|next\|prev\|resume\|stop` | audiod's player and decoders ([audiod.md](audiod.md), [audiod-decoders.md](audiod-decoders.md)) and mediad ([mediad.md](mediad.md)) |
 | `mic [SECONDS]` | audiod's microphone capture: its level, pitch and continuity. A play request meanwhile must be refused (`-EBUSY`) |
 | `dsp-info` | `dsp-info: state=<0\|-errno> mask=0x<id> personality=<name> volume=<step> power=<on\|gated\|pw_down>`, the stream line (bytes, records, words, source address, boot time, SHA-256, accepted), a line per pipe (sent, rejected, timeouts, longest µs) and the PCM counters |
 | `dsp-power down\|wake` | PW_DOWN, or clock gating when the stream refuses it, and the wake-up: `dsp-power: <down\|wake> <0\|-errno>` |
@@ -83,7 +84,7 @@ of all of FW89, whose own paths are absolute. The phone's Terminal app takes FW8
 | `dsp-mem`, `dsp-bench` | the DSP's memory ([hw/dsp-memory-map.md](hw/dsp-memory-map.md)) and its codecs' speed ([dsp-phone-bench.md](dsp-phone-bench.md)) |
 | `w2182-audio`, `w2182-dump`, `audio-watch` | the W2182's registers and audio path ([hw/w2182.md](hw/w2182.md)) |
 | `ffbench FILE [RUNS]` | FFmpeg's decoding speed on a file (5 runs) |
-| `camera-dump`, `camera-bench`, `camera-record` | images with the direct camera: the sensor and the camera path ([hw/camera-sensors.md](hw/camera-sensors.md)) |
+| `camera-dump`, `camera-bench`, `camera-record` | images with the direct camera: the sensor, the capture path and recording ([camera.md](camera.md), [video-recording.md](video-recording.md)) |
 
 ### Telephony and network
 
@@ -93,26 +94,30 @@ of all of FW89, whose own paths are absolute. The phone's Terminal app takes FW8
 | `sim-pin PIN` | gives the SIM its PIN as an app does (`fw89_telephony_pin`): `sim-pin <0\|-errno>`; the card's answer follows as `telephony: pin ok\|wrong\|blocked` |
 | `sim atr\|status\|lose N\|pmic-stock` | starts the card now and shows its ATR; its state only; loses the answer to the next N commands; the stock's PMIC values on the S68 and S75 ([hw/sim.md](hw/sim.md) fact 20) |
 | `sms`, `cbch` | explicit message operations and the cell broadcast channel, for the two-phone tests ([gsm.md](gsm.md)) |
+| `radio [on\|off]` | GSM on or off, as Settings does: `radio: <on\|off> <0\|-errno>` |
 | `radio tx [on\|off]` | the bench's transmit switch: sets the setting `receive_only` (namespace `telephony`) for the next start: `telephony: transmit setting <on\|off> <0\|-errno> (from the next start)`, or for `on` `telephony: transmit setting refused (<why>, block <id>, <-errno>)` when the phone's IMEI wasn't read or its transmit calibration fails its check. Then `radio: tx <on\|off> now <ret>`: what this session may do. At every start `telephony: transmit <on\|off>` or `telephony: transmit refused (...)`. Test `test/emu/transmit_test.py` |
 | `telephony report [SECONDS\|off]` | services/telephony's report: `telephony: heap <s> used=… grown=… free=… largest=…` (used: heap in use; grown: signed change since telephony started, on the shared heap), `telephony: l1 requests … \| indications …`, in debug images `telephony: cell blocks …` (and the packet channel's lines while it runs), in release images `telephony: stack used=…`, and last `telephony: l1ctl tx=…`. Alone it prints the report once; with SECONDS (1–86400) every SECONDS from now on, `off` or 0 stops that (`telephony: report off <0\|-errno>`; -ENOTCONN when the stack never started). The start-up `telephony: summary` lines at 1, 5 and 30 s, and the report after an event that matters (`telephony: event …` and `telephony: state …` first; each kind at most once every ten minutes), come by themselves |
+| `telephony subrange up\|down`, `telephony afc learn`, `telephony afc OFFSET` | radio bench tests: one step of the E71's AFC sub-range and one sample of the AFC learning, **both saved in EEFULL** (the two fields of [D130 and D137](decisions.md)); a trial offset for the cell searches, 0 ends it ([hw/gsm-l1-rf-bright6pla.md](hw/gsm-l1-rf-bright6pla.md)) |
 | `cellmon` | the cell monitor ([gsm-cell-monitor.md](gsm-cell-monitor.md)): brings the app to the front and prints its lines, `cellmon: <label>: <value>` (`State`, `Cell`, `BSIC`, `PLMN`, `LAC`, `CI`, `RXLEV`, …, `NB 1` …) |
 | `cell-scan` | SGOLD debug image, the CX70 only: one receive-only look at the GSM cells around, about 35 s (`cell:` lines, [hw/gsm-l1-sgold.md](hw/gsm-l1-sgold.md); they tell where the phone is) |
 | `net status` | the network devices of `/proc/net/<name>` and the routes of `/proc/net/route/ipv4`: `net: if NAME ADDRESS/BITS STATE mtu N` per device (`lo`, GPRS's `fw89tun0`), `net: route ...` per route, `net: routes N`, `net: dns ADDRESS` (the DNS client's servers, `-` when none), `net: OK` |
-| `httpd [start [PORT]]\|stop\|status` | the test HTTP server on the loopback address with one built-in page (`httpd_page.h`): `httpd: listening 127.0.0.1:<port>` (PORT default 80), `httpd: running 127.0.0.1:<port> served <n>`, `httpd: stopped (<n> served)`, `httpd: FAIL ...` |
-| `bt` | Bluetooth ([bluetooth.md](bluetooth.md)) |
+| `httpd [start [--tls] [PORT]]\|stop\|status` | the test HTTP server on the loopback address with one built-in page (`httpd_page.h`), with `--tls` over the test CA's certificate: `httpd: listening 127.0.0.1:<port>` (PORT default 80), `httpd: running 127.0.0.1:<port> served <n>`, `httpd: stopped (<n> served)`, `httpd: FAIL ...` |
+| `bt [status\|on\|off\|dump\|bench BAUD]` | Bluetooth ([bluetooth.md](bluetooth.md)) |
 
 ### UI and apps
 
 | Command | Does |
 |---|---|
 | `ui-state` | `ui-state: <path> keys <n>`: what the UI shows and how many key releases it has handled. The path is `home`, `menu`, `switcher` or `<app>/<screen>`, plus what is over it: `+sheet`, `+dialog`, `+progress`, `+symbols`, `+poweroff`, `+lowbattery`, `+batteryempty`, `+boot`, `+shutdown`, `+charging`, `+lock`, `+hud`, `+toast` |
-| `test-cfg KEY=VALUE…` | UI test settings (`test-cfg: OK`): `trace=1` (prints `ui: key <type> <role>` per key, `ui: locked, key <code> blocked` per key press the keypad lock stops, and `ui: shown <path> keys <n>` whenever the screen has changed and is drawn), `noanim=1`, `hold=1`, `clock=HH:MM\|off`, `date=YYYY-MM-DD`, `lang=en\|ru`, `theme=dark\|light`, `build=fixed\|real` (About's commit and build date, for goldens) (`ui/appmgr/state.c`). The same `KEY=VALUE` lines are read at start from `/data/fw89var/fw89-test.cfg`, then `/card/fw89-test.cfg` |
-| `ui-status KEY=VALUE…` | the status the services will publish, set by hand: `batt=0..100`, `charging`, `card`, `play=none\|paused\|playing`, `locked`, `h24`, `registration=off\|searching\|unregistered\|registered\|roaming\|pin` (pin: the Enter PIN dialog), `signal=0..4`, `operator=NAME`, `call=none\|dialing\|alerting\|incoming\|active\|held\|ended`, `number=TEXT` (the other party), `cause=N` ([ui/README.md](ui/README.md), "Calls") |
-| `ui-alert low-battery N\|battery-empty N\|pin\|boot\|shutdown\|charging\|error TEXT\|none` | shows a system screen or dialog, or TEXT as an error (one word, `_` for a space) (`ui-alert: OK`) |
+| `test-cfg KEY=VALUE…` | UI test settings (`test-cfg: OK`): `trace=1` (prints `ui: key <type> <role>` per key, `ui: locked, key <code> blocked` per key press the keypad lock stops, and `ui: shown <path> keys <n>` whenever the screen has changed and is drawn), `noanim=1`, `hold=1`, `clock=HH:MM\|off`, `date=YYYY-MM-DD`, `lang=en\|ru`, `theme=dark\|light`, `build=fixed\|real` (About's commit and build date, for goldens), `free=fixed\|real` (the free space shown, likewise) (`ui/appmgr/state.c`). The same `KEY=VALUE` lines are read at start from `/data/fw89var/fw89-test.cfg`, then `/card/fw89-test.cfg` |
+| `ui-status KEY=VALUE…` | the status the services will publish, set by hand: `batt=0..100`, `charging`, `card`, `play=none\|paused\|playing`, `locked`, `h24`, `registration=off\|searching\|unregistered\|registered\|roaming\|pin\|gsm-off` (pin: the Enter PIN dialog), `limit=none\|registering\|failed\|no-transmit`, `signal=0..4`, `operator=NAME`, `call=none\|dialing\|alerting\|incoming\|active\|held\|ended`, `number=TEXT` (the other party), `cause=N` ([ui/README.md](ui/README.md), "Calls") |
+| `ui-alert low-battery N\|battery-empty N\|pin\|boot\|shutdown\|restart\|charging\|error TEXT\|none` | shows a system screen or dialog, or TEXT as an error (one word, `_` for a space) (`ui-alert: OK`) |
 | `sys [reset]` | every phone setting as `fw89_sys_get` gives it, `-` where there is none (`sys: language=<n> clock_24h=<n> …`, then `sys: OK`); `reset` is `fw89_sys_reset` (`sys: OK` or `sys: FAIL <errno>`) |
 | `wallpaper PATH\|default` | fits a JPEG or PNG to the screen and keeps it as the idle wallpaper (`/data/fw89var/settings/wallpaper`, the SDK's `fw89_wallpaper_set`), or goes back to the theme's: `wallpaper: OK` or `wallpaper: FAIL <errno>` |
 | `browser fetch URL`, `browser` | starts the browser if need be and loads URL, ending with `browser: OK` (its arrival is `browser: loaded <url> status=<n> bytes=<n> links=<n>` or `browser: failed <url> <why>`); an address it can't take ends with `browser: FAIL <why>`; without `fetch`, `browser: idle\|loading <url>` then `browser: OK` |
-| `java …`, `j2me list`, `j2me run JAR` | `java run JAR MAIN`, `stop` (`java: stop <ms> ms`, how long javad took to answer), `status`, `output`, and `jazelle …` ([java.md](java.md), "Jazelle"); `j2me run` brings the Java app to the front with the MIDlet |
+| `java …`, `j2me list`, `j2me run JAR` | `java run JAR MAIN`, `midlet PATH`, `stop` (`java: stop <ms> ms`, how long javad took to answer), `status`, `output`, and `jazelle …` ([java.md](java.md), "Jazelle"); `j2me run` brings the Java app to the front with the MIDlet |
+| `pictures`, `video`, `viewer`, `files`, `apps`, `about`, `terminal` | the app's own test commands, for the emulator tests: `open PATH` and `state` in the first three; a wrong argument prints the usage or fails |
+| `ui-cjk [show\|hide]`, `app-relink` | the state of the CJK font package and the widths of four test characters; links every installed module again, as after an update |
 | `key-log` | `key-log: on t=<ms> slider=<levels>`, then a line per `/dev/keys` event until `fw89 key-log off` (`key-log: off`): `key-log: <ms> <press\|release\|long> <key> <role>`, `key-log: <ms> repeat <key> <role> <n>`, `key-log: <ms> slider <levels>`. Keys have boardgen's (the bsp's) names, roles FW89's (`-` for none); slider levels are hex, bit n = `fw89_board_slider_gpio[n]` high |
 | `ui-pause`, `ui-resume` | stop and restart the UI's drawing and key handling; `display-test` and `key-log` pause it first, and it stays paused until `ui-resume` |
 
@@ -127,7 +132,7 @@ of all of FW89, whose own paths are absolute. The phone's Terminal app takes FW8
 | `ui-bench` | `ui-bench: full-screen list render+update avg <us> us (<n> frames/s), list step avg <us> us` and `ui-bench: heap <bytes> bytes, used <n>, max used <n>, frag <n> %` (LVGL's heap) |
 | `app-start-bench [ROUNDS]` | every packaged app and Files, Settings and Apps started ROUNDS times (default 3, the first round cold), each timed from the request to its first frame and to the UI taking keys again, with the package open's parts (record, data window, hot window); then the relink a new image brings. Lines `app-start: ...` on the console and in `/card/fw89var/logs/app-start.txt`. Without a console (the S66), a file `/card/fw89/app-start-bench.txt` holding ROUNDS starts it 10 s after start-up and is renamed to `.done` |
 | `gfx-stats [reset]` | the graphics path's cost by stage since the last reset, by the STM: `gfx-stats: window <ms> ms frames <n> (<x.y>/s)`, then for each stage used `gfx-stats: <stage> n <n> total <us> avg <us> max <us> us px <pixels> load <n> permille`, `gfx-stats: done`. The stages are described in `platform/include/platform/gfxstats.h`; `test/emu/gfx_stats.py` runs scenarios |
-| `gfx-proto [dma2d\|direct\|area\|yuv\|javalvgl on\|off]` | switches for display-path variants; all off unless the build had `FW89_GFX_PROTO=<mask>` in its environment (1 dma2d, 2 direct, 4 area, 8 yuv), for running the emulator tests with them on |
+| `gfx-proto [dma2d\|direct\|area\|yuv\|javalvgl on\|off]` | switches for display-path variants ([display-path.md](display-path.md)), and their state. `yuv` is on by default on the EL71 and E71, the rest off, unless the build had `FW89_GFX_PROTO=<mask>` in its environment (1 dma2d, 2 direct, 4 area, 8 yuv, 16 javalvgl) |
 | `gfx-argb [rgb]` | pauses the UI: one full-screen ARGB8888 picture sent 5 times converted by the CPU and 5 times as ARGB through the DIF's converting bit map: `gfx-argb: <w>x<h> conv avg <us> rgb565 avg <us> argb avg <us> runs 5`; leaves the DIF's picture on the screen (with `rgb` the CPU's) |
 
 ### System, power and memory
@@ -205,67 +210,16 @@ out anywhere else in the firmware's code.
 
 ## Logs on the phone
 
-Every image with `/data`, the SGOLD ones included, keeps in `/data/fw89var/logs` (the data drive's
-`fw89var/logs` folder in Files and over OBEX):
+Every image with `/data`, the SGOLD ones included, keeps its system log and crash reports in
+`/data/fw89var/logs`. [logs.md](logs.md) says what is in them, where a panic writes and how to find
+out why a phone stopped. To read them:
 
-| File | What |
-|---|---|
-| `dmesg.log`, `dmesg.old.log` | the system log: every line the serial console shows except the debug console's replies, stamped `YYYY-MM-DD HH:MM:SS up=S.mmm ` (wall clock UTC, uptime). At 128 KiB `dmesg.log` becomes `dmesg.old.log`. |
-| `crash-<n>.log` | a panic's report (copied from the EXIT region at the start after it; flash images) or an assertion's: time, task, `file:line`, registers, up to 128 stack words from sp, the 2 KiB of log before it and NuttX's dump. The last 4 are kept. |
-| `powerd-charge.log`, `powerd-charge.old.log` | the charging log ([powerd.md](powerd.md#charging-log)) |
-
-What `dmesg.log` holds: syslog (hal_log, NuttX, `syslog()` from interrupts and before the console
-exists), the early lines written straight to the UART (`FW89 …` banner, `board:`, `imei:`,
-`boot: …`, `PANIC stack overflow`), and what services print on stdout/stderr. Not in it: what the
-debug console's command thread prints (so `cat dmesg.log` doesn't feed itself), the OBEX/AT link's
-bytes, and the lines only the emulator's tests read (`platform_log_console()`): a quick key's
-`ui-stats: key`, most of charging's. Lines of different threads can be cut into each other as on
-the serial port. Developer → Logging turns both logs off (the file `/data/fw89var/logs/off`); crash
-reports are written all the same (`test/emu/logging_test.py`).
-
-The lines go to a 16 KiB RAM ring first (`os/nuttx/boards/pmb887x/src/fw89_logs.c`); a thread at
-priority 60 appends them every 30 s when there are any, at once at 4 KiB, and at switch-off or
-restart (powerd). Lines from before `/data` mounts wait in the ring. If the ring overflows, the file
-gets `[logs: N bytes lost]`. Two cases hold the lines back:
-
-- While a PC holds `/data` over USB nothing can be appended. The USB worker appends the ring just
-  before it hands `/data` over, so the PC sees the log up to then, and again on eject and unplug
-  (`platform_log_flush()`).
-- While a video plays (`platform_log_quiet()`, held by the video engine with its CPU level) the
-  thread appends only once 12 KiB wait: programming the NOR took 3–4 % of the ARM during playback in
-  the emulator.
-
-While `/data` is not a mounted sieffs (an unknown layout, a damaged volume, a format) but the
-card is mounted, the lines go to `/card/fw89var/logs/dmesg.log` instead, and back to `/data` once it
-mounts; the log says so at each switch (`logs: /data is not mounted: dmesg.log goes to
-/card/fw89var/logs until it is`, `logs: /data mounted: …`). With neither, the ring is still there:
-`fw89 dmesg` prints it, and Developer's System log page shows its newest lines
-(`fw89_system_log()`).
-
-**Reading them:** `cat /data/fw89var/logs/dmesg.log` on the debug console; on a release image, which
-has no console, copy them from the data drive with Files, USB or wired OBEX. In a Bluetooth Files
-session the top-level `Logs` folder opens this directory; choose read/write mode to change or delete
-files. NSH's own `dmesg` command is not this file (NuttX's RAM log isn't built).
-
-**Crashes.** A panic (data abort, an assertion in an interrupt or kernel thread) stops the phone. A
-flash image first writes the report to the stock's EXIT log and prints
-`crash: report written to EXIT, seq <n>, …, stopped` (or `crash: report not written to EXIT:
-<why>`); the PMIC watchdog then switches the phone off. At the next start the `logs` thread copies
-it to `crash-<n>.log`, logs `logs: crash report /data/fw89var/logs/crash-<n>.log from EXIT seq
-<n>: …` and marks the record checked; it also adds a turn-off record to EXIT at every start.
-`third_party/siesexit/build/siesexit-dump <flash.bin> <EXIT address> a|c --kind 0x89` (`make -C
-third_party/siesexit build/siesexit-dump`) lists EXIT the way the stock's Exit Info does.
-
-- A RAM boot has no crash writer: its panic report is lost (`crash: report kept in SRAM (no crash
-  writer in a RAM boot), stopped`); read the dump on the serial console.
-- Nor have the SGOLD images (`… (no crash writer on SGOLD), stopped`): FW89 doesn't write their
-  stock's EXIT log. An assertion's report still reaches `crash-<n>.log`.
-- An assertion in an ordinary thread (`DEBUGASSERT`, `assert`, `hal_panic`) ends its task
-  (`fw89_main`, with every service thread); the `logs` thread still writes `crash-<n>.log` within a
-  second, then the watchdog switches the phone off.
-
-`test/emu/logs_test.py` checks that the phone stops, and after two power cycles that
-`crash-1.log` and `crash-2.log` exist.
+- `cat /data/fw89var/logs/dmesg.log` on the console, or `fw89 dmesg` for what is still in RAM (also
+  without `/data` and a card). NSH's own `dmesg` command is not this log: NuttX's RAM log isn't
+  built.
+- On a release image, which has no console: Developer's System log page shows the newest lines; copy
+  the files from the data drive with Files, USB or wired OBEX. In a Bluetooth Files session the
+  top-level `Logs` folder opens the directory; choose read/write mode to change or delete files.
 
 ## Key-to-screen latency
 

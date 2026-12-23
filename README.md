@@ -12,14 +12,14 @@ and the Osmocom GSM stack.
 | --- | --- | --- |
 | EL71, E71 | `sgold2-240x320` | the full feature set; both have run on real phones |
 | S75, S68 | `sgold2-132x176` | the full feature set but for taking pictures on the S75 (the S68 has no camera); both have run on real phones |
-| S66 and other x65/x75 phones with the PMB8875 | `sgold-132x176` | emulator only; no telephony, browser or video ([doc/sgold-port.md](doc/sgold-port.md)) |
+| S66, S65, CX70 and other phones with the PMB8875 ([list](doc/sgold-port.md#phones)) | `sgold-132x176` | no telephony, Bluetooth or USB drive, among [other gaps](doc/sgold-parity.md); the S66 and CX70 have started on real phones, the others only in the emulator |
 
 One image serves every phone in its row: FW89 detects the phone at startup.
 
 **FW89 is experimental.** It is developed and accepted in the
 [pmb887x-emu](https://github.com/Azq2/pmb887x-emu) emulator, and much of it is unverified on real
-phones. Read [doc/hardware-bringup.md](doc/hardware-bringup.md) before trying it on one, and keep a
-full backup of its flash. Charging in particular has an
+phones. Read [doc/install.md](doc/install.md) before trying it on one, and keep a full backup of its
+flash. Charging in particular has an
 [open issue](doc/hw/charging-overvoltage.md).
 
 ## Build it and try it in the emulator
@@ -43,8 +43,10 @@ full backup of its flash. Charging in particular has an
 4. Start `build/el71/flash.bin` with the emulator's `siemens-el71` device, directly or with
    [tools/emu/emu.py](doc/testing.md#emulator-driver).
 
-The other phones work the same way: `--board e71`, `s75` or `s68`, each with its own dump. Keep the
-flash file private and use it only in the emulator: it contains data from your phone's backup.
+The E71, S75 and S68 work the same way: `--board e71`, `s75` or `s68`; the last two share an image
+and need both `FW89_FULLFLASH_S75` and `FW89_FULLFLASH_S68`. The S66 is described in
+[doc/sgold-port.md](doc/sgold-port.md#working-in-the-emulator). Keep the flash file private and use
+it only in the emulator: it contains data from your phone's backup.
 
 ## Documents
 
@@ -53,7 +55,8 @@ flash file private and use it only in the emulator: it contains data from your p
 - [doc/development.md](doc/development.md) and [doc/testing.md](doc/testing.md): building, adding
   code, checks and emulator tests.
 - [sdk/README.md](sdk/README.md) and [sdk/guide.md](sdk/guide.md): writing apps for FW89.
-- [doc/hardware-bringup.md](doc/hardware-bringup.md): FW89 on a real phone.
+- [doc/install.md](doc/install.md) and [doc/hardware-bringup.md](doc/hardware-bringup.md):
+  installing FW89 on a real phone, and what to check there.
 - [doc/roadmap.md](doc/roadmap.md): what is still open.
 - [AGENTS.md](AGENTS.md) and [BRIEF.md](BRIEF.md): the rules for everyone working on FW89, people
   and agents.
@@ -61,7 +64,7 @@ flash file private and use it only in the emulator: it contains data from your p
 ## License
 
 FW89's own code is MIT licensed ([LICENSE](LICENSE)). Third-party components keep their licenses;
-see [THIRD_PARTY.md](THIRD_PARTY.md). Every image contains phoneME, the Java VM (GPL-2.0-only), so
+see [THIRD_PARTY.md](THIRD_PARTY.md). Every image comes with phoneME, the Java VM (GPL-2.0-only), so
 **an image is GPL-2.0 as a whole** ([D61](doc/decisions.md), [java.md](doc/java.md)), and all but
 the SGOLD one the Osmocom telephony stack ([D66](doc/decisions.md)), which makes it AGPL-3.0. FW89
 never contains Siemens code: parts that cannot be rewritten, such as the DSP startup stream, are

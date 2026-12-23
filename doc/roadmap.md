@@ -9,7 +9,7 @@ when it is done.
 | Item | Where it stands |
 |---|---|
 | EDGE (EGPRS) | FW89 announces GPRS only. Needs the DSP's EDGE support and the emulator's silent EGPRS uplink fixed ([gsm.md](gsm.md)). Changes that assume GPRS only, such as `rlcmac-gprs-sns.patch`, must stay easy to undo |
-| SGOLD parity | the x65/x75 phones' image lacks telephony, Bluetooth, restart and more: [sgold-parity.md](sgold-parity.md) lists each difference with its plan, [sgold-port.md](sgold-port.md) the phones |
+| SGOLD parity | the x65/x75 phones' image lacks telephony, Bluetooth, battery protection and more: [sgold-parity.md](sgold-parity.md) lists each difference with its plan, [sgold-port.md](sgold-port.md) the phones |
 | FW89's own audio routing | the stock's audio routing script runs in FW89's interpreter (D85). A description of FW89's own would replace it, and the script would stay only as a test's reference ([hw/audio-scripts.md](hw/audio-scripts.md)) |
 | Apps from the internet | packages install from files only; an internet store needs a signed index ([apps-store.md](apps-store.md#open)) |
 | SSH and SFTP over the serial cable | worked out, not scheduled: [below](#ssh-and-sftp-over-the-serial-cable) |
@@ -18,6 +18,8 @@ when it is done.
 
 | Area | Limit |
 |---|---|
+| Battery on the SGOLD phones | **no warning of a low battery and no automatic switch-off when it is empty**: watch the level, and switch off or charge in time ([sgold-parity.md](sgold-parity.md#no-battery-protection)) |
+| Memory card on the SGOLD phones | read-only on the S66 and S65, none on the CX75 and M75 ([sgold-parity.md](sgold-parity.md)) |
 | SIM | FW89 can't enter a PUK: a blocked SIM needs another phone |
 | Data connection | an app can't tell a connection still coming up from no service, so a page asked for too early fails with *No such host* ([browser.md](browser.md#open)) |
 | Clock | nothing sets it by itself; without a set clock no `https://` page loads |
@@ -35,8 +37,13 @@ FW89 is accepted in the emulator, so these are the points where a phone may diff
   on the EL71 and S68 are paused, and the fix isn't bench-checked:
   [hw/charging-overvoltage.md](hw/charging-overvoltage.md) says what to verify first.
 - **Battery life and deep sleep:** the measurements to make are in [sleep.md](sleep.md#open).
-- **Watchdog turn-offs** seen on an S75, not explained:
-  [field report](logs.md#open).
+- **Watchdog turn-offs** seen on an S75, not explained: [logs.md](logs.md#open).
+- **Data:** after a transfer the uplink can stay silent for 20–25 s ([gsm.md](gsm.md#open)).
+- **Video:** the playback rates of H.263 and H.264 on the EL71, any playback rate on the S75, and
+  the recording rates of the current version; the direct (VUY) picture on the S75's panel
+  ([video.md](video.md), [display-path.md](display-path.md)).
+- **The PD161971A panel** of a prototype E71: its picture ([hw/display.md](hw/display.md)).
+- **USB:** listing and eject times, and PC writes on the S75 ([usb.md](usb.md#open)).
 - **Restart** ([hw/watchdog.md](hw/watchdog.md)), call audio and network features that the
   emulator's cell lacks, such as frequency hopping ([gsm.md](gsm.md)).
 - The procedure and its status per phone: [hardware-bringup.md](hardware-bringup.md).

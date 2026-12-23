@@ -94,13 +94,12 @@ in the tokens (the scaled CJK caption face is generated from it).
   any other key shows the overlay "Keypad locked, hold # to unlock" with a progress bar that
   fills during the hold. On the EL71, closing the slider locks (a setting) and opening it
   unlocks; locking this way goes to the idle screen and leaves apps running.
-- **Lists:** wrap around at both ends; scroll by whole rows; a 2–3 px scroll bar on the right and
-  a position counter (`3/10`) in the header when the list is longer than the screen. Digits 1–9
-  open rows directly in the main menu, Library and Settings. A row may lead with a picture
-  instead of an icon (`fw89_row.image`: a game's icon in Java): fitted to the cover
-  thumb's square (22/36 px) on a raised tile, a picture up to half that size grown by whole
-  pixels; the rows without one keep their icon centred in the same square
-  (`FW89_ROW_IMAGE`), so the text lines up.
+- **Lists:** wrap around at both ends; scroll by whole rows; a 2–3 px scroll bar on the right and a
+  position counter (`3/10`) in the header when the list is longer than the screen. Digits 1–9 open
+  rows directly in Library, Settings, Developer, Other and Speed dial. A row may lead with a picture
+  instead of an icon (`fw89_row.image`: a game's icon in Java): fitted to the cover thumb's square
+  (22/36 px) on a raised tile, a picture up to half that size grown by whole pixels; the rows
+  without one keep their icon centred in the same square (`FW89_ROW_IMAGE`), so the text lines up.
 - **Text that may not fit:** fixed interface text must fit (the fit check enforces it). Names
   from data (file names, tags, paths) end in an ellipsis and scroll sideways when their row is
   focused (28 px/s, 1.2 s pause at each end; LVGL `LV_LABEL_LONG_SCROLL`-style). Tag values are
@@ -163,6 +162,8 @@ The idle screen and the main menu are not apps.
     shell, without screenshots, has none.
   - Right softkey, or END held: back. A short END does nothing.
   - With no app running, it shows "No apps running" (no lone idle card).
+  - The switcher key does nothing while the progress of installing, updating or removing packages is
+    on the screen.
 - **Thumbnails** are snapshots taken when an app leaves the foreground, scaled to 66×88 (S75) or
   132×176 (EL71) RGB565: 11.6 KB or 46 KB per app, and one more for the idle screen.
 
@@ -224,8 +225,7 @@ is off the System log page says so. Last, Vibration test: pulses of 0.5 s at str
 and one of 3 s ([../powerd.md](../powerd.md#vibration)); leaving the page stops the motor, and a
 refused pulse shows its error number. Goldens `developer-*` (`test/ui/developer.walk`). Other lists
 remaining launchable apps, including About and the SIM menu when available. File viewers open from
-Files. The signal bars or airplane icon sit at the far left of the status bar. The Bluetooth symbol
-uses the accent colour when PAN is connected.
+Files.
 
 Camera → Settings (left softkey): Resolution, Quality, File format, Video size and Video format
 (MPEG-4 (MP4), the default, or Motion JPEG (AVI)) where video is available, and Save
@@ -637,31 +637,34 @@ The MIDlet suites and CLDC programs (`apps/j2me`; [../java.md](../java.md)). The
 
 | Id | Screen | Keys |
 |---|---|---|
-| `jars` | The jars in `/data/java`, `/data/Applications` and `/data/Games`, by name: the name (data) and the kind with its class (*MIDlet HelloMIDlet*, *CLDC HelloCLDC*). Each leads with the suite's own icon (`MIDlet-Icon`, or the icon of `MIDlet-1`, from the `.jad` or the jar's manifest), decoded in the background for the rows on screen; until then, and for a jar without one, the Java icon. Empty: *No programs in /data/java* | Centre runs the jar (a running one asks *Stop the program?* first). Left softkey: the MIDlet's options |
-| `midlet-options` | Centre on screen (Auto, On, Off) and Game size (128x128 … 176x220) | as lists |
+| `jars` | The jars in the folders `Java`, `Games` and `Applications` of the phone and the card (on the SGOLD phones also `/data/Java/jam`'s two), by name: the name (data) and the kind with its class (*MIDlet HelloMIDlet*, *CLDC HelloCLDC*). Each leads with the suite's own icon (`MIDlet-Icon`, or the icon of `MIDlet-1`, from the `.jad` or the jar's manifest), decoded in the background for the rows on screen; until then, and for a jar without one, the Java icon. Empty: *No Java games yet* and where to put them | Centre runs the jar (a running one asks *Stop the program?* first). Left softkey: the MIDlet's options |
+| `midlet-options` | Centre on screen (Automatic, On, Off), Scale to screen (Fit, Smooth, Whole steps only, Fill, Off), Game size (128x128 … 176x220) and Phone name (As the game asks, FW89, Siemens) | as lists |
 | `midlet` | The MIDlet's frame, full screen | every key is the MIDlet's; END goes to the idle screen, the MIDlet still running; END held goes back (and ends it) |
 | `output` | A CLDC program's output | Left softkey: Stop. Back |
 
 ### Settings
 
+The settings, the theme included, are files in `/data/fw89var/settings`. While one can't be read it
+is left alone: its defaults apply and changes to it are refused until the next start.
+
 | Id | Screen | Keys |
 |---|---|---|
 | `settings-list` | Sound, Display, Date and time, Language, Keypad lock, Storage, Processor, Reset settings, About, Apps (the installed packages) and, on phones where FW89 supports it, Bluetooth | centre or 1–9 for the first nine rows |
-| `bluetooth` | Live radio state, device search, the local address and up to eight nearby devices. Select a device to use its Bluetooth internet connection. | Up from Sound selects Bluetooth. Centre on the toggle switches power. Find devices starts a scan. Switch off to cancel discovery. |
-| `bt-pin` | Turn on Bluetooth tethering on Android. Enter the same PIN on both devices. The code is masked and forgotten on leaving the screen. | Enter 1–16 digits. Centre connects. Right softkey deletes a digit or cancels an empty entry. |
-| `bluetooth` during connection | Pairing and network setup progress, then the connected device and IPv4 address | Centre on the status row cancels, disconnects or retries. After failure, Find devices starts another scan. |
+| `bluetooth` | The radio's switch, Add device (the search), My device and the known devices. While a link is up: the device and the service, *Disconnect*, the IP addresses and, on a network link, the SSH server ([../bluetooth.md](../bluetooth.md#pair-and-select-a-service)) | Up from Sound selects Bluetooth in the Settings list. Centre on the switch turns the radio on or off; on *Cancel*, *Disconnect* or a failed link it cancels, disconnects or retries. In the search, the left softkey stops it or searches again |
+| `bt-device`, `bt-ssh`, `bt-pad` | One device's modes and options, the SSH server's access, the phone as a gamepad | as lists; the gamepad: joystick and 1–8 |
+| `bt-incoming`, `bt-paired` | A device's request to connect or pair, with the PIN (1–16 digits, shown as typed), and the result; over whatever is on screen | centre confirms, Clear erases a digit, END rejects |
 | `settings-scrolled` | The same list scrolled to the end (scroll bar and counter) | – |
 | `sound` | Media volume and Tones (15-step bars), Key clicks (toggle), Equalizer › (the presets, as in Music), Pause on unplug (toggle). The volume keys change Media from anywhere | Up/Down choose, Left/Right change, centre toggles |
 | `display` | Brightness (5 steps, applied at once), Backlight → timeout list, Theme wallpaper (back from a user picture, `fw89_wallpaper_set(NULL)`; a toast confirms), CPU in status bar and Free RAM (independent toggles, both off by default) | Left/Right brightness, centre on Backlight, Theme wallpaper or either toggle |
 | `backlight` | 10 s, 15 s, 30 s, 1 min, 2 min, 5 min | centre chooses |
 | `date-time` | Date ›, Time ›, 24-hour clock (toggle), Time zone (UTC offset) | centre edits; Left/Right on time zone: ±30 min |
 | `date`, `time` | Field editors: the focused field is in the accent colour with carets above and below; the weekday follows the date | Up/Down change, Left/Right move between fields, digits type a field; the right softkey is *Clear* while digits are being typed (erases the last one) and *Back* otherwise; left softkey or centre sets |
-| `language` | Interface: English, Русский (switches at once). Tags without encoding: Latin-1 or Windows-1251 (mediad's legacy-encoding setting) | centre chooses |
+| `language` | Interface: English, Русский (switches at once). Tags without encoding: Latin-1 or Windows-1251 (mediad's legacy-encoding setting). Text input: T9 prediction, learning and next word (toggles), My dictionary ([above](#predictive-text-t9)) | centre chooses |
 | `keypad-lock` | Lock automatically: Never, after 30 s, 1, 2 or 5 min; EL71 only: "Lock on close" for the slider | centre chooses |
 | `storage` | Phone memory and Memory card (phones with a slot): free space with a usage bar; Rescan music (mediad); Screenshots: where screenshots go, *Default* or the folder, chosen in the [folder picker](#folder-picker) (*Default* there: Screenshots on the card or the phone); Erase drives on installed images: a full-screen question, Next, then # erases. While it erases, formats and checks: *Erasing storage. Keep power connected.*, a progress bar, *Erasing 12 of 157 blocks* and, once three blocks have been timed, the time left from their average (*About 3 min left*, *Less than a minute left*), then *Formatting…* and *Checking…*, updated every 250 ms (`ui/port/sgold_format.c`, `erase_eta.c`); the screen stays lit at the normal level meanwhile (powerd's inhibit), and the done or failed screen times out as usual. The S66's setup at start uses the same screens. While a drive's last format was interrupted, a *Finish format* row asks about it again: the same full-screen question the UI shows once a boot when it is up, *The last format of drive /cache was interrupted, e.g. by a power loss. It is read-only for now. Formatting makes it usable but erases whatever it holds.*, Format or Not now; Format shows *Formatting…*, then *Drive /cache is formatted and ready to use.* (or that it could not) and OK | centre on Rescan, Screenshots, Erase drives or Finish format |
 | `processor` | Top speed: 208 MHz "Fastest (default)", 104 MHz "Saves battery" or 52 MHz "Saves the most" (the running clock's cap, `FW89_SYS_CPU_MAX_MHZ`; applied at once and at every start); the list row shows "Up to N MHz". SGOLD phones (flash and RAM boot) list 208 "Fastest", 104 "Default", 52 "Saves battery" and 26 MHz "Saves the most", 104 being the default; 208 is an entry like the others, with no warning. On S66 RAM, Processor is row 4 and the choice lasts until power-off. Holding `*` while switching on starts that one boot at 104 MHz on every phone (`cpu: * held at power-on, 104 MHz this boot`); the saved choice stays and applies again at the next start, and the held `*` is no key press until released | centre chooses |
 | `reset` | Settings' dialog: every setting back to its default; files, music and the time stay. A toast confirms | left softkey resets |
-| `about` | Logo, version; device (the phone and its chip), hardware ID, build (date and commit), free space on both drives, Battery › (voltage and level), Licenses ›. An app of its own (`apps/about`), opened from Settings | scroll |
+| `about` | Logo, version; device (the phone and its chip), IMEI, hardware ID, build (date and commit), the SIM's phone number or what is in place of it, free space on both drives, Battery › (voltage and level), Licenses ›. An app of its own (`apps/about`), opened from Settings | scroll |
 | `battery-history` | Battery level over the last 1, 6 or 24 hours. Green marks external power. Each point represents five minutes and the rightmost point shows the latest reading. The graph and usage counters survive a reboot. | Left/Right change the time range, centre or Details opens statistics |
 | `power-statistics` | Estimated time left, CPU idle and active time, and estimated shares of observed battery drain by activity | Up/Down scroll, Refresh updates the values |
 | `licenses` | Every component and its license, plus the DSP startup code | centre opens the text |
@@ -699,6 +702,12 @@ The MIDlet suites and CLDC programs (`apps/j2me`; [../java.md](../java.md)). The
 ### Status bar
 
 From left to right:
+- the signal: four bars of 2 px, as many lit as the level (0 to 4), the rest in the secondary
+  text colour (no service, or searching with nothing found: all dim; a cell camped on without a
+  registration, limited service or a phone that may not transmit, D38: all dim, at the camp's
+  level, which holds through a location update's attempts rather than dropping to none; no SIM:
+  no bars); with GSM turned off in the END menu, the
+  airplane (`airplane`, fill) in their place;
 - the clock (not on the idle screen, which has a big one; there the network's name instead
   while the phone is registered or roaming). Camped on a cell without a
   registration, the idle screen names the state instead, in the secondary colour: *Registering…*
@@ -706,13 +715,8 @@ From left to right:
   calls only), *Transmit off* when the session may not transmit (D38). The stock firmware does
   the same: its operator line reads *Network search* on a camp it may not register on, never the
   cell's name (stock EL71 v45 in the emulator, a forbidden network);
-- the signal: four bars of 2 px, as many lit as the level (0 to 4), the rest in the secondary
-  text colour (no service, or searching with nothing found: all dim; a cell camped on without a
-  registration, limited service or a phone that may not transmit, D38: all dim, at the camp's
-  level, which holds through a location update's attempts rather than dropping to none; no SIM:
-  no bars); with GSM turned off in the END menu, the
-  airplane (`airplane`, fill) in their place;
 - the CPU and free RAM readings enabled under Settings › Display (below);
+- the Bluetooth symbol while Bluetooth is on, in the accent colour while a device is connected;
 - the USB symbol while a PC uses the phone as a drive, until everything is saved (below);
 - play or pause while something is queued;
 - a lock while the keypad is locked;
@@ -769,9 +773,9 @@ type, centred: `*`, `**`, …, up to eight), then a message line in the secondar
   has no way to enter a PUK.
 - A good PIN: the dialog closes as the registration moves on (searching, then the network).
 - **Cancel** (right softkey, or END held; END goes to the idle screen) closes it; the phone runs
-  without the network, and the main menu's first row is then **Enter PIN** (icon `sim-card`) until
-  the card is unlocked. The dialog comes back by itself when the SIM asks again. The keypad does not
-  auto-lock under it.
+  without the network, and the first row of the main menu's *Other* is then **Enter PIN** (icon
+  `sim-card`) until the card is unlocked. The dialog comes back by itself when the SIM asks again.
+  The keypad does not auto-lock under it.
 
 ### Calls
 
@@ -933,7 +937,7 @@ WebP, transparent background) in [assets/images/boot/](../../assets/images/boot/
 
 ## Icons
 
-The two densities draw the same 88 icons (`assets/icons/phosphor/ICONS`, the names and numbers
+The two densities draw the same 89 icons (`assets/icons/phosphor/ICONS`, the names and numbers
 of `sdk/include/fw89/icons.h`) in two weights, bold and fill: the EL71 (`iconSource`
 `phosphor` in `tokens.json`) as Phosphor vectors converted to 4 bpp, the S75 (`iconSource`
 `pixel`) as FW89's own pixel art at 1 bpp.
@@ -1021,6 +1025,8 @@ which FW89 does not use).
   `…`, `–`, `·`, `×`. The power symbol in "Hold ⏻ to switch on" is the `power` icon, not a glyph.
 - A caption is 10 px, but its CJK fallback is a 12 px font in the same 12 px line: the ideographs'
   em box is 12 px tall, so the line height leaves no spare room.
+- CJK glyphs are in the removable `cjkfont` package of an installed image
+  ([../apps-store.md](../apps-store.md)). RAM-boot payloads have none.
 - CJK legibility on the S75's LCD at 12 px is **unverified**: nobody who reads CJK has judged it. A
   larger CJK line would change row heights.
-- The condensed clock needs only digits, `:`, `AM`, `PM`.
+- The condensed clock font needs only digits, `:`, `AM`, `PM` and the SIM PIN's `*`.

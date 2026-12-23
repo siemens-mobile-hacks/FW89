@@ -11,7 +11,7 @@ console commands and the tests.
 |---|---|
 | **Address** (`browser/address`, the app's first screen) | the current address; *Go* (left softkey or Centre) opens the multi-tap editor with it; a line under it says what was loaded last ("836 B · 4 links") or why nothing was. Starts at `https://example.com/`. |
 | **Editor** (`browser/editor`, the UI's own) | the address, up to 255 characters; Done validates it: `http://host[:port]/path` or `https://host[:port]/path`, the scheme may be left out (then `http`), fragments are dropped, the host is lower-cased, userinfo is ignored; the port defaults to 80, or 443 for `https`. Typing it: `:` is the 14th and `/` the 13th character of key 0 (the stock's punctuation key, `.,?!'"0+-()@/:_`), or the first two symbols of the `*` sheet; `?`, `=`, `+`, `&`, `%`, `#`, `@`, `~`, `_`, `-` and `.` are on the sheet's first two rows as well. |
-| **Page** (`browser/page`) | the page as text in a scrolling view (Up/Down: three lines); the header shows the address (an ellipsis when long) and a pill with the size, "https" for a page that came over TLS, the HTTP status when it isn't 200 ("HTTP 404") or "2/5" when the text runs over several pages (Left/Right turn them). *Links* (left softkey or Centre) opens a list of the numbered links (`browser/links`, up to 32: a sheet holds only 12); choosing one loads it, `http:` and `https:` alike. Right softkey or END held goes back to the address. |
+| **Page** (`browser/page`) | the page as text in a scrolling view (Up/Down: three lines); the header shows the address (an ellipsis when long) and a pill with the first that applies of "2/5" when the text runs over several pages (Left/Right turn them), the HTTP status when it isn't 200 ("HTTP 404"), "https" for a page that came over TLS, and the size. *Links* (left softkey or Centre) opens a list of the numbered links (`browser/links`, up to 32: a sheet holds only 12); choosing one loads it, `http:` and `https:` alike. Right softkey or END held goes back to the address. |
 
 A download runs on a thread behind the progress dialog (*Loading*, with *Resolving…*,
 *Connecting…*, *Securing…* for `https`, *Sending…*, *Receiving…* and the bytes so far; Cancel
@@ -149,15 +149,14 @@ the SDK's, so that an app needs no third-party header (the layering of `doc/arch
   (the bytes taken from the socket so far, for a caller's timeout); see
   [sdk/README.md](../sdk/README.md). There is no TLS thread: the app's own thread runs the handshake
   between its socket waits.
-- **A flight in one segment**: Mbed TLS hands each record to the socket on its own, and NuttX's TCP
-  without write buffering returns from a `send()` only when the data is acknowledged: a round trip
-  per record, more than a second each over GPRS. The session keeps the records Mbed TLS writes (512
+- **A flight in one segment**: Mbed TLS hands each record to the socket on its own; sent like that,
+  each becomes a small segment, slow over GPRS. The session keeps the records Mbed TLS writes (512
   bytes, a flight; a larger record goes out alone) and sends them together when Mbed TLS wants to
   read, at the end of the handshake, and after each `fw89_tls_write`, read and close.
 - **The trace** (debug images): a line per handshake state done, `tls: <state> done at +<ms>,
   busy <ms>, rx <bytes>` (from the first step; busy is the time in the state's steps without the
   socket's waits, other threads' time included), `tls: send <n> B at +<ms>, taken in <ms>` for
-  each segment before the end (the time is the acknowledgement's), and `tls: handshake <version>
+  each segment before the end, and `tls: handshake <version>
   <suite> in <ms>, busy <ms>`; the browser adds `browser: timeline dns <ms> connect <ms> tls
   <ms> request <ms> answer <ms> end <ms> (err <n>)` (each from the fetch's start, -1 when not
   reached).
@@ -198,16 +197,17 @@ the SDK's, so that an app needs no third-party header (the layering of `doc/arch
 ## The network configuration
 
 `os/nuttx/boards/pmb887x/configs/common/net.defconfig`, included by the `fw89*` defconfig fragments
-(release and debug, flash and RAM boot), not by `nsh` or `bare`: IPv4, TCP, UDP, the loopback
-device, `/dev/net/tun`, `NET_ROUTE` with a small RAM routing table, `NET_SOCKOPTS`, the DNS client
-(`NETDB_DNSCLIENT`), the I/O buffer pool at 64 (a 1500-byte TUN packet is 9), the low priority work
-queue the TUN driver transmits from, and `CONFIG_ALLOW_BSD_COMPONENTS`, without which NuttX compiles
-no TUN driver (it is BSD-3-Clause; nothing else the switch gates is selected, THIRD_PARTY.md).
-`NETDEV_LATEINIT`: the chip has no Ethernet driver for `arm_netinitialize()`. The DNS client's
-nameserver is `telephony.defconfig`'s until the PDP context is up: the modem app adds the DNS
-servers of the context's PCO when the TUN device comes up
-(`third_party/siegsm/third_party/osmocom/port/inproc/l23_pdp.c`, which reads the PCO the SM's
-activate-accept carries and hands the servers to `os/nuttx/siegsm/net.c` through SieGSM's
+(release and debug, flash and RAM boot) and the SGOLD image's, not by `nsh` or `bare`: IPv4, TCP,
+UDP, the loopback device, `/dev/net/tun`, `NET_ROUTE` with a small RAM routing table,
+`NET_SOCKOPTS`, the DNS client (`NETDB_DNSCLIENT`), TCP write buffers (4 KiB a connection, so that a
+non-blocking `send()` doesn't wait for the other side), the I/O buffer pool at 96 (about ten full
+packets), the low priority work queue the TUN driver transmits from, and
+`CONFIG_ALLOW_BSD_COMPONENTS`, without which NuttX compiles no TUN driver (it is BSD-3-Clause;
+nothing else the switch gates is selected, THIRD_PARTY.md). `NETDEV_LATEINIT`: the chip has no
+Ethernet driver for `arm_netinitialize()`. The DNS client's nameserver is `telephony.defconfig`'s
+until the PDP context is up: the modem app adds the DNS servers of the context's PCO when the TUN
+device comes up (`third_party/siegsm/third_party/osmocom/port/inproc/l23_pdp.c`, which reads the PCO
+the SM's activate-accept carries and hands the servers to `os/nuttx/siegsm/net.c` through SieGSM's
 `siegsm_net_dns_server()`; the built-in cell's resolver is 10.0.2.3, `fw89 net status` lists it as
 `net: dns ADDRESS`). The same file caps SNDCP's uplink N201-U at 240 bytes for the built-in cell,
 which drops longer uplink LLC frames ([emu-gaps](emu-gaps/README.md#fixed-upstream)).
@@ -290,7 +290,7 @@ net: OK
   (check.sh's `gprs-ip` row; [Over GPRS](#over-gprs) has the server's time limit). The browser
   hasn't been tried on the Osmocom network with a GGSN ([gsm.md](gsm.md)).
   With `FW89_GSMTAP` set in the environment the emulator also sends the air's frames as GSMTap to
-  127.0.0.1 (`tmp/gsmtap_collect.py`-style collectors listen there), for decoding the RLC/MAC blocks
+  127.0.0.1 (`tools/gsmnet/gsmtap.py capture` records them), for decoding the RLC/MAC blocks
   of a failed load.
 
 ```sh

@@ -1,19 +1,21 @@
 # FW89 documents
 
-The index of everything written about FW89, by subject. New here? Read
+The index of every document about FW89, by subject. New here? Read
 [architecture.md](architecture.md), then [development.md](development.md). A new document gets its
-line here.
+line here; one about the hardware gets it in [hw/README.md](hw/README.md).
 
 ## The project
 
 | Document | What it covers |
 |---|---|
 | [../README.md](../README.md) | what FW89 is, the phones, building and trying it |
-| [../AGENTS.md](../AGENTS.md), [../BRIEF.md](../BRIEF.md) | the rules for everyone, and how an agent works on a task |
-| [architecture.md](architecture.md) | layers, boards, flash and memory maps, start-up, subsystems |
+| [../AGENTS.md](../AGENTS.md) | the rules for everyone who changes the code |
+| [../BRIEF.md](../BRIEF.md) | how an agent works on one task |
+| [architecture.md](architecture.md) | layers, boards, memory maps, start-up, subsystems |
 | [decisions.md](decisions.md) | the design decisions (D1, D2, …) and their reasons |
 | [roadmap.md](roadmap.md) | what is still open |
 | [../THIRD_PARTY.md](../THIRD_PARTY.md) | every dependency, its license and revision; the license policy |
+| [related-projects.md](related-projects.md) | projects and references outside this repository |
 
 ## Building and testing
 
@@ -21,10 +23,8 @@ line here.
 |---|---|
 | [development.md](development.md) | setup, building, adding code, the hardware kit, worktrees |
 | [testing.md](testing.md) | the check script, lint, host tests, the emulator driver and its tests, gdb |
-| [debug-console.md](debug-console.md) | serial output, debug commands, logs and FW89's files on the phone |
-| [ramboot.md](ramboot.md) | running FW89 from RAM over the cable, without flashing |
-| [paging.md](paging.md) | RAM-boot images whose code is loaded from the card on demand |
-| [emu-gaps/README.md](emu-gaps/README.md) | what the emulator doesn't model or gets wrong |
+| [debug-console.md](debug-console.md) | serial output, the debug commands, FW89's own files on the phone |
+| [emu-gaps/README.md](emu-gaps/README.md) | what the emulator doesn't model or gets wrong, one file per problem |
 | [../tools/fw89img/README.md](../tools/fw89img/README.md) | the image tool: image layout, kept regions, emulator flashes |
 | [../tools/boardgen/README.md](../tools/boardgen/README.md) | the generator of board data from `boards/*.toml` |
 | [../tools/licenses/README.md](../tools/licenses/README.md) | the license texts About shows |
@@ -33,13 +33,17 @@ line here.
 
 | Document | What it covers |
 |---|---|
-| [hardware-bringup.md](hardware-bringup.md) | the steps for trying FW89 on a phone, their risks and status |
-| [install.md](install.md) | flash installs on the EL71, E71, S75 and S68 |
-| [s66-installation.md](s66-installation.md), [s66-flasher.md](s66-flasher.md) | installing on the S66 |
-| [hardware-bringup.md](hardware-bringup.md) | the handset test checklist outside GSM |
-| [hardware-profiling.md](hardware-profiling.md), [dsp-phone-bench.md](dsp-phone-bench.md) | measuring playback on a phone |
-| [uart-probe.md](uart-probe.md) | the serial transfer diagnostic |
-| [field-reports/](field-reports/) | what logs from real phones showed |
+| [install.md](install.md) | backing up, trying from RAM, installing, updating, going back to the stock firmware |
+| [s66-installation.md](s66-installation.md) | what an installation changes on the S66 |
+| [s66-flasher.md](s66-flasher.md) | the steps for installing on the S66 with the web flasher |
+| [hardware-bringup.md](hardware-bringup.md) | the hardware test checklist |
+| [ramboot.md](ramboot.md) | running FW89 from RAM: building, loading, what it may write |
+| [paging.md](paging.md) | RAM-boot images whose code is loaded from the card on demand |
+| [logs.md](logs.md) | the system log, crash reports, why a phone went off |
+| [hardware-profiling.md](hardware-profiling.md) | where video playback spends its time on a phone |
+| [dsp-phone-bench.md](dsp-phone-bench.md) | how much ARM time playback leaves, by decoder |
+| [uart-probe.md](uart-probe.md) | testing the serial cable's transfers |
+| [../tools/ramboot/s75-usb/README.md](../tools/ramboot/s75-usb/README.md) | finding out why an S75 doesn't appear on USB |
 
 ## Apps and the UI
 
@@ -47,6 +51,7 @@ line here.
 |---|---|
 | [ui/README.md](ui/README.md) | every screen and key, the status bar, theme, icons, fonts |
 | [ui/stock-t9.md](ui/stock-t9.md) | how the stock's predictive editor behaves |
+| [display-path.md](display-path.md) | the ways from pixels to the panel, and measuring them |
 | [../sdk/README.md](../sdk/README.md) | the SDK's calls |
 | [../sdk/guide.md](../sdk/guide.md) | building programs, apps and packages |
 | [apps-store.md](apps-store.md) | installed packages: the apps area, its format, linking, installing |
@@ -54,24 +59,37 @@ line here.
 | [../apps/terminal/README.md](../apps/terminal/README.md) | the Terminal app's commands |
 | [gsm-cell-monitor.md](gsm-cell-monitor.md) | the Cell monitor app |
 
-## Sound, music and video
+## Sound, pictures and video
 
 | Document | What it covers |
 |---|---|
 | [audiod.md](audiod.md) | the audio service |
-| [audiod-decoders.md](audiod-decoders.md) | the decoder registry and the ARM decoders |
-| [mp3-dsp.md](mp3-dsp.md), [aac-dsp.md](aac-dsp.md) | MP3 and AAC synthesis on the DSP |
-| [mediad.md](mediad.md) | the music library, tags, covers, pictures |
-| [video.md](video.md), [video-audio-dsp.md](video-audio-dsp.md) | the video player, and its sound on the DSP |
+| [audiod-decoders.md](audiod-decoders.md) | the audio formats and their decoders |
+| [mediad.md](mediad.md) | the music library, tags, covers, playlists and the queue |
+| [pictures.md](pictures.md) | the picture decoders and the viewer |
+| [camera.md](camera.md) | taking photos, the camera driver, checking a phone |
+| [video.md](video.md) | playing videos: formats, memory, speed, converting files |
+| [video-recording.md](video-recording.md) | recording videos |
+
+## The DSP
+
+| Document | What it covers |
+|---|---|
+| [dsp-manager.md](dsp-manager.md) | starting, sharing and recovering the DSP |
+| [dsp-toolchain.md](dsp-toolchain.md) | writing and testing code for the TeakLite |
+| [mp3-dsp.md](mp3-dsp.md) | MP3 on the DSP, and direct output |
+| [aac-dsp.md](aac-dsp.md) | AAC-LC on the DSP |
+| [video-audio-dsp.md](video-audio-dsp.md) | the DSP's interpolation filter for sound, for files and videos |
 
 ## Java
 
 | Document | What it covers |
 |---|---|
 | [java-games.md](java-games.md) | putting games on the phone and how they show |
-| [java.md](java.md) | the VM, MIDP and their port |
-| [java-display.md](java-display.md) | drawing |
-| [java-siemens-api.md](java-siemens-api.md), [java-siemens-keys.md](java-siemens-keys.md) | the Siemens classes and keys |
+| [java.md](java.md) | the VM, FW89's MIDP classes, speed and tests |
+| [java-display.md](java-display.md) | how a MIDlet's frame reaches the panel |
+| [java-siemens-api.md](java-siemens-api.md) | the Siemens classes and the JSRs beside MIDP |
+| [java-siemens-keys.md](java-siemens-keys.md) | the stock's key codes, canvas sizes and properties |
 | [java-vendor-api.md](java-vendor-api.md) | Nokia, Samsung, Motorola and LG classes and keys |
 | [java-missing-classes.md](java-missing-classes.md) | stock classes FW89 doesn't have |
 
@@ -79,12 +97,12 @@ line here.
 
 | Document | What it covers |
 |---|---|
-| [gsm.md](gsm.md) | the GSM and GPRS implementation and its tests |
-| [gsm.md](gsm.md) | the telephony design and its phases |
-| [gsm.md](gsm.md) | what FW89 gives the SieGSM stack |
-| [sms-dat.md](sms-dat.md) | the stock's message store |
-| [bluetooth.md](bluetooth.md), [bluetooth.md](bluetooth.md) | Bluetooth, and what is planned for it |
+| [gsm.md](gsm.md) | GSM and GPRS: the stack, behaviour, tests, limits |
+| [gsm-test-network.md](gsm-test-network.md) | the emulator's cell and a local Osmocom network |
+| [sms-dat.md](sms-dat.md) | the stock's message store, SIM messages |
+| [bluetooth.md](bluetooth.md) | Bluetooth for the user, and testing it |
 | [pan-ssh.md](pan-ssh.md) | SSH over Bluetooth |
+| [usb.md](usb.md) | the phone as a disk on USB |
 | [obex.md](obex.md) | file access over the data cable |
 
 ## Power and storage
@@ -100,8 +118,8 @@ line here.
 
 | Document | What it covers |
 |---|---|
-| [hw/README.md](hw/README.md) | the hardware facts, one file per topic, with their sources |
-| [stock-analysis.md](stock-analysis.md) | the tools that read what each stock firmware supports |
+| [hw/README.md](hw/README.md) | the index of the hardware facts, one file per topic, with their sources |
+| [sgold-port.md](sgold-port.md) | the SGOLD phones (PMB8875): which models run what |
+| [sgold-parity.md](sgold-parity.md) | what the SGOLD phones don't have yet |
+| [stock-analysis.md](stock-analysis.md) | how to find out what each stock firmware supports |
 | [stock-code.md](stock-code.md) | vendor code taken from the user's fullflash at build time |
-| [research/flash-and-boot.md](hw/flash-and-boot.md) | the stock's flash layout and boot |
-| [sgold-port.md](sgold-port.md), [sgold-parity.md](sgold-parity.md) | the x65/x75 phones (PMB8875): status, and the differences from the other images |

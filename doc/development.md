@@ -1,7 +1,7 @@
 # Development
 
 How to set up a machine, build FW89, add code to it, make the hardware kit and work in worktrees.
-Checks and emulator tests are in [testing.md](testing.md), the serial console and the logs in
+Checks and emulator tests are in [testing.md](testing.md), the serial console in
 [debug-console.md](debug-console.md), the rules in [../AGENTS.md](../AGENTS.md).
 
 ## Setup
@@ -129,7 +129,9 @@ python3 tools/fw89.py clean [--board el71] [--debug|--release]
 - `flash` and `run` take `--base FILE` instead of the environment variable, and `--debug` and
   `--config` like `build`. `flash` also takes `--package FILE` (an app package to preinstall) and
   `--no-default-packages`: installed images keep most apps and some libraries as packages in the
-apps area (`FW89_PACKAGED_APPS` in `CMakeLists.txt`, `OUT/packages/`), which `flash` preinstalls.
+  apps area (`FW89_PACKAGED_APPS` in `CMakeLists.txt`, `OUT/packages/`), which `flash` preinstalls
+  ([apps-store.md](apps-store.md)). `--install-out` and `--apps-out` write the install files of
+  [install.md](install.md).
 
 **The data image.** `flash`, `run` and `mkdata` build `build/tools/mksieffs` (the sieffs driver's
 own `tools/sieffsimg`; only what is committed in `third_party/sieffs` is built) and make a sieffs
@@ -288,7 +290,9 @@ Both include `configs/common/base.defconfig` (every FW89 NuttX config), the boar
 in both. Every config uses NuttX's own libm (`CONFIG_LIBM`), so `<math.h>` is in the export:
 the default would link newlib's libm, whose header the userland can't see.
 
-Every image has every feature: telephony, Java, Bluetooth and the rest are not build options.
+Telephony, Java, Bluetooth and the rest are not build options: every image of a chip family has all
+the family supports. The SGOLD image has no telephony, Bluetooth or USB drive
+([sgold-parity.md](sgold-parity.md)).
 
 ### Compiler flags and layers
 
@@ -342,11 +346,10 @@ The build downloads nothing: every input is a submodule, in the tree, or fetched
 
 ### Telephony (in every image)
 
-Every image of FW89's userland has the Osmocom stack: OsmocomBB's layer23 with libosmo-gprs and
-libosmocore as one app that does GSM service and GPRS. Such an image is AGPL-3.0 as a whole. The
+Every SGOLD2 image of FW89's userland has the Osmocom stack: OsmocomBB's layer23 with libosmo-gprs
+and libosmocore as one app that does GSM service and GPRS. Such an image is AGPL-3.0 as a whole. The
 stack and its layer 1 are in [SieGSM](../third_party/siegsm/README.md), FW89's sibling library;
-FW89's side of it is in [gsm.md](gsm.md) and what it does on the network in
-[gsm.md](gsm.md).
+FW89's side of it and what it does on the network are in [gsm.md](gsm.md).
 
 The build needs the Osmocom sources and stops with a hint without them:
 
@@ -471,7 +474,7 @@ supported phones.
   (`vkp/`).
 - **Flash** files go in `flasher/<image>/`: debug images unless `--release` is given; the S66 always
   uses release. A shared image's install is two files, always written together
-  ([flasher](install.md#the-apps-area-file-d111)): the core, the image itself,
+  ([install.md](install.md#the-apps-area-file-d111)): the core, the image itself,
   `FW89-<revision>_<PHONES>_From_0008.bin`, written at 0x80000; and the apps area,
   `FW89-<revision>_<PHONES>_Apps1_From_<addr>.bin`, the preinstalled packages and otherwise erased,
   to the end of the apps area (`tools/apps_image.py`). The kit also writes both as one file,

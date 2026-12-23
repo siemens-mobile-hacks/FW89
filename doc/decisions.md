@@ -48,7 +48,7 @@ work, as in `tools/fw89img`.
 ## D6. FW89's code is MIT; dependencies are permissive first
 
 GPL code is used only when nothing permissive exists and the owner agrees. The images are not
-permissive as a whole: every one contains phoneME (GPL-2.0-only, D61) and those with telephony
+permissive as a whole: every one comes with phoneME (GPL-2.0-only, D61) and those with telephony
 Osmocom code (AGPL-3.0, D66). Policy and components: [../THIRD_PARTY.md](../THIRD_PARTY.md).
 
 ## D7. Hardware data comes from the pmb887x projects; FW89 writes its own drivers
@@ -174,8 +174,9 @@ Details: [ui/README.md](ui/README.md#conventions).
 
 ## D21. The UI takes its look from the design tokens
 
-Colours, sizes, type styles and timings are in `ui/tokens.json`, from which the theme is generated
-(`tools/ui/gen_theme.py`), so that a rework of the look stays cheap. See [ui/README.md](ui/README.md#look).
+Colours, sizes, type styles and timings are in [ui/tokens.json](ui/tokens.json), from which the
+theme is generated (`tools/ui/gen_theme.py`), so that a rework of the look stays cheap. See
+[ui/README.md](ui/README.md#look).
 
 ## D22. FW89's DSP code and commands stay in ranges the stock streams leave free
 
@@ -703,9 +704,9 @@ stock's configuration aren't written: their meaning is unknown and the probe ran
 ## D83. Flash images run hot code from SDRAM; every build checks for stack overflows
 
 A flash image copies the code that profiling shows hot (video, sound, Java, interrupt entry,
-`memcpy`) to SDRAM at start, for about 1 MB of RAM. It is a list of archive members in the linker
-script, `.sdram_text`, not annotations in the sources. Loading it only while it is needed would save
-that RAM and is wanted later.
+`memcpy`) to SDRAM at start, about 250 KiB. It is a list of archive members in the linker script,
+`.sdram_text`, not annotations in the sources. Loading it only while it is needed would save that RAM
+and is wanted later.
 
 Every build checks each thread's stack at a context switch (64 bytes in release, 256 in debug) and
 stops the phone on an overflow. An MMU guard page per stack was rejected: it needs 4 KiB pages over
@@ -714,8 +715,8 @@ the heap. **A crash never restarts a phone**, it stops it: [logs.md](logs.md).
 
 ## D84. One image per screen size; the phone is detected at start
 
-`boards/images.toml` lists the images: `sgold2-132x176` (S75, S68), `sgold2-240x320` (EL71, E71) and
-`sgold-132x176` (the PMB8875 phones). Each has every feature and the drivers of all its phones.
+There are three images: `sgold2-132x176` (S75, S68) and `sgold2-240x320` (EL71, E71), listed in
+`boards/images.toml`, and `sgold-132x176` (the PMB8875 phones), defined in `tools/fw89.py`. Each has every feature and the drivers of all its phones.
 
 - **Detection is read-only and comes before any board-specific write:** chip ID, flash dies, straps,
   bootcore. No match, or several, prints "Invalid HW" and switches the phone off.
