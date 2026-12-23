@@ -210,7 +210,7 @@ def exercise(name, flash, ram=None):
         screen('picture')
 
     run(*EMU, 'start', name, '--device', 'siemens-s66', '--flash', flash, '--rw', '--serial',
-        '--battery', '3700', '--sim', 'none',
+        '--battery', '3900', '--sim', 'none',
         '--trace-io', 'GPIO,PMIC,EBU,CGU,SCU' if ram else 'GPIO,PMIC',
         '--trace-time', *(['--wait-serial'] if ram else []))
     try:
@@ -240,10 +240,10 @@ def exercise(name, flash, ram=None):
                        'sgold: DSP mask 0602 accepted 20 records, branch 0020', 'fw89_main: dsp 0',
                        'light: read 07=0d 12=40 13=40 14=20')):
             require(marker in log, f'missing {marker}')
-        # The test's explicit 3700 mV through this phone's EELITE calibration: 3604 mV before
-        # the emulator's ADC loaded its inputs (pmb887x-emu c8219da7), 3592 mV after.
+        # The test's explicit 3900 mV through this phone's EELITE calibration, above the low
+        # alert, whose dialog would take the keys.
         battery = re.search(r'powerd: S66 battery mv=(\d+) percent=\d+', log)
-        require(ram or (battery and 3560 <= int(battery.group(1)) <= 3640),
+        require(ram or (battery and 3744 <= int(battery.group(1)) <= 3824),
                 f'S66 battery reading: {battery.group(0) if battery else "none"}')
         # The emulator seeds a running, valid counter at its first start (doc/hw/rtc.md fact 12).
         require(re.search(r'rtc: 32 kHz clock (started|running), time ok', log),
