@@ -70,6 +70,8 @@ static struct {
 } pad;
 enum { DEFAULT_BAUD = 1625000, SAFE_BAUD = 921600, RESET_BAUD = 115200 };
 enum { IDLE_WAIT_MS = 60000 };
+enum { MAX_MISSES = 6 }; /* an absent peer is paged every 21 minutes, and when the screen lights up */
+enum { SEARCH_TRIES = 3, SEARCH_RETRY_MS = 1500 };
 enum { COMMAND_MS = 2500, VERSION_MS = 500, BAUD_SETTLE_MS = 20 };
 static unsigned benchmark_baud, active_baud, trial_baud;
 static uint32_t listen_until;
@@ -659,7 +661,7 @@ int bluetooth_answer(unsigned id, unsigned mode, const char *pin) {
 		approved = pin_request ? BT_PAIR_ONLY : mode;
 		memcpy(offer_pin, pin, strlen(pin) + 1);
 	}
-	pthread_mutex_unlock(&lock);
+	unlock_and_wake();
 	return rc;
 }
 
@@ -1178,7 +1180,7 @@ static int inquiry(struct peer *peers, unsigned *cursor) {
 		if (p.event == INQUIRY_DONE) {
 			if (p.len != 1 || p.data[0]) {
 				printf("bluetooth: inquiry ended len %u status 0x%02x\n", p.len, p.data[0]);
-				return -EIO;
+				return -EAGAIN;
 			}
 			pthread_mutex_lock(&lock);
 			unsigned count = seen;
@@ -1207,11 +1209,25 @@ static int inquiry(struct peer *peers, unsigned *cursor) {
 	return rc;
 }
 
+/* A search the controller gave up is tried again after a pause, and costs only the search. */
 static int discover(void) {
 	struct peer peers[BT_DEVICES];
-	unsigned cursor = 0;
+	unsigned cursor = 0, failed = 0;
 	for (;;) {
 		int rc = inquiry(peers, &cursor);
+		if (rc == -EAGAIN) {
+			if (++failed == SEARCH_TRIES)
+				return 0;
+			struct packet p;
+			uint32_t deadline = now() + SEARCH_RETRY_MS;
+			do
+				rc = receive(&p, deadline, false, RX_SEARCH);
+			while (!rc && state() == BT_SCANNING);
+			if (rc != -ETIMEDOUT)
+				return rc == -EINTR ? 0 : rc;
+			continue;
+		}
+		failed = 0;
 		pthread_mutex_lock(&lock);
 		bool again = continuous && !stop_search && snapshot.state == BT_SCANNING;
 		pthread_mutex_unlock(&lock);
@@ -1267,6 +1283,21 @@ static void reconnect(void) {
 		}
 	}
 	pthread_mutex_unlock(&lock);
+}
+
+void bluetooth_screen_on(void) {
+	pthread_mutex_lock(&lock);
+	bool due = false;
+	if (idle())
+		for (unsigned i = 0; i < MAX_BONDS; i++)
+			if (misses[i] && outgoing(i)) {
+				retry_at[i] = now();
+				due = true;
+			}
+	if (due)
+		unlock_and_wake();
+	else
+		pthread_mutex_unlock(&lock);
 }
 
 /* How long the idle worker may wait for the controller: until the listener ends or the next
@@ -1426,7 +1457,7 @@ static void *worker(void *arg) {
 					if (connected || !automatic)
 						misses[i] = 0;
 					retry_at[i] = now() + (connected ? 3000u : 20000u << misses[i]);
-					if (automatic && !connected && misses[i] < 4)
+					if (automatic && !connected && misses[i] < MAX_MISSES)
 						misses[i]++;
 				}
 				/* Absence is routine during a background reconnect. */
@@ -1924,7 +1955,7 @@ int bluetooth_gamepad(int x, int y, unsigned buttons) {
 		memcpy(pad.reports[pad.head++ % 16], pad.current, 3);
 		rc = 0;
 	}
-	pthread_mutex_unlock(&lock);
+	unlock_and_wake();
 	return rc;
 }
 
@@ -2065,7 +2096,10 @@ int bluetooth_transfer(unsigned id, bool cancel) {
 		else if (cancel)
 			snapshot.link = BT_DISCONNECTING;
 	}
-	pthread_mutex_unlock(&lock);
+	if (cancel)
+		unlock_and_wake();
+	else
+		pthread_mutex_unlock(&lock);
 	return rc;
 }
 

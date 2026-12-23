@@ -20,7 +20,7 @@ from uidemo import EMU, ROOT, Phone, emu_ok, run
 
 sys.path.insert(0, str(ROOT / 'tools/emu'))
 from bt_nap import Nap  # noqa: E402
-from bt_peer import peer, read  # noqa: E402
+from bt_peer import command, controller, peer, read  # noqa: E402
 import emu  # noqa: E402
 
 
@@ -648,30 +648,47 @@ def interrupt_and_send(phone, keys, pc, known=None):
 
 def incoming_pair(phone, keys, pc, address, connect):
     pc.sock.settimeout(25)
+    page = address + bytes.fromhex('18cc0100000001')
 
-    def request():
+    def request(caller=pc):
         start = phone.size()
-        pc.command(0x0405, address + bytes.fromhex('18cc0100000001'))
-        while pc.handle is None:
-            pc.pump()
+        caller.command(0x0405, page)
+        while caller.handle is None:
+            caller.pump()
         assert phone.wait(re.compile(rb'ui: shown bt-incoming(?:\+toast)? keys '), start)
-        assert not pc.encrypted
+        assert not caller.encrypted
 
-    def closed():
-        pc.disconnecting = True
-        while pc.handle is not None:
-            pc.pump()
-        pc.disconnecting = False
+    def closed(caller=pc):
+        caller.disconnecting = True
+        while caller.handle is not None:
+            caller.pump()
+        caller.disconnecting = False
 
     keys('end')
-    request()
-    pc.signal(2, 19, words(1, 64))
-    assert pc.recv(1) == bytes([3, 19]) + words(8, 0, 64, 1, 2)
-    assert emu_ok('shot', phone.name, phone.log.parent / 'incoming-empty.png')
-    keys('soft_right')
-    closed()
-    assert pc.key is None
-    print('PASS incoming request rejected before pairing')
+    # Rejecting an address mutes it for five minutes, so another device than the PC gets it.
+    with controller(pc.sock.getpeername()) as sock:
+        sock.settimeout(25)
+        other = PC(sock, command(sock, 0x1009), '1234')
+        request(other)
+        other.signal(2, 19, words(1, 64))
+        assert other.recv(1) == bytes([3, 19]) + words(8, 0, 64, 1, 2)
+        assert emu_ok('shot', phone.name, phone.log.parent / 'incoming-empty.png')
+        keys('soft_right')
+        closed(other)
+        assert other.key is None
+        print('PASS incoming request rejected before pairing')
+        start = phone.size()
+        try:
+            other.command(0x0405, page)
+            while other.handle is None:
+                other.pump()
+        except RuntimeError as exc:
+            assert str(exc).startswith('HCI event 3: 0f'), exc
+        else:
+            raise AssertionError('a rejected address got through')
+        emu.phone_sleep(phone.name, 1)
+        assert b'ui: shown bt-incoming' not in phone.log.read_bytes()[start:]
+        print('PASS rejected address stays muted')
     request()
     # Initiate authentication on the PC while the phone is still awaiting consent.
     pc.defer_pin = True
@@ -1279,7 +1296,6 @@ def main():
             return restart(args, flash)
         with peer(Path(tmp) / 'net', expose_socket=True) as (path, sock):
             if args.audio and args.audio.startswith('headphones'):
-                from bt_peer import command
                 command(sock, 0x0c24, bytes.fromhex('180404'))  # Audio, headphones
             device = 'siemens-' + args.board + ('+ov9650' if args.open_camera else '')
             card = ['--sdcard', args.music_card.resolve()] if args.music_card else []

@@ -58,6 +58,9 @@ deep sleep ([field report](field-reports/2026-12-23-s75-battery.md)). Now it sle
 Bluetooth off ([hw/bluetooth.md](hw/bluetooth.md#controller-sleep)). Emulated S75, GSM off, screen
 dark, 15 s: 95 % off and 95 % on; before the change 0 % on.
 
+With a quiet PAN connected: 85 % on the EL71, 84 % on the S75 (`bluetooth_test.py`). Until then an open
+link polled every millisecond.
+
 ## What stays periodic
 
 - **The PMIC watchdog's check, every 2.2 s** (`WATCHDOG_CHECK_MS`): the stock serves the PMIC

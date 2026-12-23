@@ -209,7 +209,8 @@ paired devices are handled independently. The switch is on by
 default. FW89 tries saved devices on startup, after a radio timeout or
 when rediscovered. If the peer ends an established session, FW89 pauses
 outgoing automatic attempts for that peer until Bluetooth or the phone
-restarts. Manual connections and incoming requests remain available. A failed page can be retried after 20 seconds. A manual
+restarts. Manual connections and incoming requests remain available. A failed page can be retried after 20 seconds.
+Each further miss doubles the pause, up to 21 minutes. Turning the screen on tries again at once. A manual
 Disconnect pauses automatic reconnection to that peer until the radio is
 restarted or the user reconnects. Turning off Auto-connect persists across
 restarts. Preferences live in `/data/fw89var/settings/pan.peers`. Older
@@ -423,7 +424,7 @@ below in a separate run. Each invocation brings up its own isolated PC and radio
 | `--trial 1625000` | Select the rate in Settings, verify the active rate, then exercise FTP |
 | `--reconnect` | Separate SDP connection, bonded reconnect, header-first upload, abort and replace |
 | `--restart` | Check the on and off preferences across three boots of a disposable flash |
-| `--incoming` | Reject from idle, pair only, discover profiles, send from Files and accept read-only sharing on the same bond |
+| `--incoming` | Reject another device from idle and refuse its next call, pair only, discover profiles, send from Files and accept read-only sharing on the same bond |
 | `--readonly` | Check read-only listings, allow downloads and refuse changes before switching to write access |
 | `--network local`, `--network reverse` | DHCP, routes, OpenSSH key login and shutdown. Reverse also uses simulated DNS and HTTP |
 | `--gamepad` | HID direction and button presses, releases on task switch, prompt-free host reconnect |

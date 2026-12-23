@@ -5,6 +5,7 @@
 #include "link.h"
 #include <audiod/aacenc.h>
 #include "sbc_encoder.h"
+#include <platform/bluetooth.h>
 #include <errno.h>
 #include <pthread.h>
 #include <stdio.h>
@@ -104,6 +105,7 @@ static int enqueue(const int16_t *samples, size_t words, bool bands) {
 				memcpy(s->queue, samples + first, (words - first) * sizeof(*samples));
 			s->head += words;
 			pthread_mutex_unlock(&mu);
+			platform_bt_kick();
 			return 0;
 		}
 		if (i == 100) {
@@ -236,6 +238,7 @@ static bool sink_level(struct stream *s, unsigned level) {
 /* Once the sink has taken over volume, keep it synchronized on PCM
  * tracks too. Apply digital attenuation until the exact level is known. */
 uint16_t bt_audio_gain(unsigned level, uint16_t digital) {
+	bool send = false;
 	pthread_mutex_lock(&mu);
 	struct stream *s = stream;
 	if (s && s->playing && s->volume_state == VOL_READY && level <= 20) {
@@ -245,9 +248,12 @@ uint16_t bt_audio_gain(unsigned level, uint16_t digital) {
 		} else {
 			s->volume = target;
 			s->volume_state = VOL_SEND;
+			send = true;
 		}
 	}
 	pthread_mutex_unlock(&mu);
+	if (send)
+		platform_bt_kick();
 	return digital;
 }
 
@@ -278,6 +284,7 @@ int bt_audio_write_aac(const uint8_t *data, size_t bytes, unsigned level) {
 			memcpy(s->pending, data, bytes);
 			s->pending_bytes = bytes;
 			pthread_mutex_unlock(&mu);
+			platform_bt_kick();
 			return 0;
 		}
 		if (i == 150) {
@@ -285,7 +292,10 @@ int bt_audio_write_aac(const uint8_t *data, size_t bytes, unsigned level) {
 			pthread_mutex_unlock(&mu);
 			return -ETIMEDOUT;
 		}
+		bool send = s->volume_state == VOL_SEND;
 		pthread_mutex_unlock(&mu);
+		if (send)
+			platform_bt_kick();
 		nanosleep(&(struct timespec){.tv_nsec = 2000000}, NULL);
 	}
 }
@@ -303,6 +313,15 @@ void avdtp_reset(void) {
 		aacenc_close(s->aac);
 		free(s);
 	}
+}
+
+bool avdtp_pending(void) {
+	pthread_mutex_lock(&mu);
+	struct stream *s = stream;
+	bool some = s && s->playing && (s->length || s->pending_bytes ||
+	            (s->head - s->tail) / 2 >= (s->aac ? 1024u : 128u));
+	pthread_mutex_unlock(&mu);
+	return some;
 }
 
 bool avdtp_open(void) {

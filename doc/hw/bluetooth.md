@@ -97,11 +97,21 @@ The stock uses TI's HCILL for this and FW89 does the same:
 5. The idle worker waits for the controller, for a request (`platform_bt_kick()`) or for the next
    reconnect or listener deadline. Its earlier 50 ms poll alone kept the phone out of deep sleep.
 
-An open link still polls every millisecond (`bt_link_run()`), so a connected phone doesn't enter
-deep sleep.
+An open link waits the same way (`link_wait()`): for the controller, a request, a packet on the PAN's
+TAP, audio or a deadline, and at most 1 s. After 5 s without ACL traffic FW89 asks for sniff mode:
+Write Link Policy `0x080D` (sniff only), then Sniff Mode `0x0803`, 400 to 800 slots (250 to 500 ms),
+attempt 4, timeout 1. Traffic ends it with `0x0804`. A gamepad link never asks. The bsp's
+`unit/bt/policy.c` enters and leaves sniff mode on a real EL71, with 80 to 160 slots. The first Mode
+Change or refusal of a link logs `bluetooth: sniff status=<hci> interval=<slots>`. A refusal is final
+for that link and doesn't end it.
+
+Not known: whether the real controller sleeps between sniff intervals, and whether it sleeps on an
+open link without sniff mode. The emulator's controller sleeps on any quiet link, and btvirt refuses
+the sniff commands, so there only the host test covers an accepted sniff mode.
 
 `test/emu/bt_sleep_test.py` measures the sleep with Bluetooth off and on, and has another
-controller connect while the phone sleeps.
+controller connect while the phone sleeps. `test/emu/bluetooth_test.py` measures it with a quiet PAN
+connected and then loads a page over it.
 
 ## Diagnostics
 

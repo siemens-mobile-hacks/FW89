@@ -17,6 +17,8 @@ from pathlib import Path
 
 from PIL import Image
 
+from bt_sleep_test import SCCU_PCT, residency
+from sccu_sleep_test import Console
 from uidemo import EMU, ROOT, Phone, emu_ok, run
 
 sys.path.insert(0, str(ROOT / 'tools/emu'))
@@ -119,6 +121,29 @@ def browse(phone):
     check_screen(phone, 'page')
 
 
+def idle_link(phone):
+    """The screen dark and the PAN connected but quiet: the phone sleeps, and the link still works."""
+    c = Console(phone.name)
+    start = phone.size()
+    assert c.send('fw89 radio off', 'radio: off 0')
+    if err := phone.command('test-cfg hold=0'):
+        raise RuntimeError(err)
+    assert c.send('fw89 powerd set backlight 5', 'powerd: set')
+    if not phone.wait(re.compile(rb'powerd: screen off'), start, 60):
+        raise RuntimeError('the screen stayed on')
+    pct = residency(c, 'connected')
+    if pct is None or pct < SCCU_PCT:
+        raise RuntimeError(f'sccu {pct} % with an idle link')
+    if b'bluetooth: sniff status=' not in phone.log.read_bytes():
+        raise RuntimeError('no sniff mode asked for')
+    if err := phone.command('test-cfg hold=1'):
+        raise RuntimeError(err)
+    assert c.send('fw89 powerd set backlight 60', 'powerd: set')
+    network(phone, True)
+    browse(phone)
+    print('PASS sleep on an idle link, and the link after it')
+
+
 def walk(phone, path, addr):
     if not phone.wait(re.compile(rb'fw89_main: ui 0\r?\n'), 0, 90):
         raise RuntimeError(f'UI did not start, see {phone.log}')
@@ -195,6 +220,7 @@ def walk(phone, path, addr):
     check_ssh_stopped(phone)
     keys('up', 'up', 'up')
     browse(phone)
+    idle_link(phone)
     keys('end', expected='home')
     # The menu remembers Settings. Returning to it keeps Disconnect selected.
     keys('center', 'center')
@@ -238,7 +264,7 @@ def main():
                  '--base', base, '--out', flash])
         with peer(Path(tmp) / 'network', nap_pin='1234') as (path, addr):
             run(EMU + ['start', args.name, '--device', 'siemens-' + args.board, '--flash', flash.resolve(),
-                       '--serial', '--gsm', 'off', '--bt-socket', path])
+                       '--serial', '--accessory', 'none', '--gsm', 'off', '--bt-socket', path])
             try:
                 walk(Phone(args.name, args.board), path, addr)
             finally:

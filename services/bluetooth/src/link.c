@@ -20,7 +20,9 @@ enum {
 	ACL_SIZE = 339, CREDITS = 6, NO_HANDLE = 0xffff,
 	CREATE = 0x405, DISCONNECT = 0x406, CANCEL = 0x408, REJECT = 0x40a,
 	KEY_REPLY = 0x40b, KEY_NEG = 0x40c, PIN = 0x40d, PIN_NEG = 0x40e, AUTH = 0x411, ENCRYPT = 0x413,
-	REMOTE_NAME = 0x419,
+	REMOTE_NAME = 0x419, SNIFF = 0x803, EXIT_SNIFF = 0x804, LINK_POLICY = 0x80d,
+	SNIFF_AFTER_MS = 5000,
+	WAIT_MS = 1000, /* bounds what a missed wake-up can cost */
 };
 
 /* A peer's packet this side can't take: the line says which check it was. */
@@ -29,6 +31,7 @@ static int protocol_error(int line) {
 	return -EPROTO;
 }
 
+enum sniff { SNIFF_OFF, SNIFF_ASKED, SNIFF_ON, SNIFF_LEAVING, SNIFF_REFUSED };
 enum phase { PAGE, AUTHENTICATE, SECURE, CHANNEL, CONFIG, NETWORK, ONLINE, AUTHORIZE };
 struct channel {
 	uint16_t local, remote, mtu;
@@ -57,6 +60,9 @@ struct link {
 	unsigned credits;
 	bool media_packet, audio_busy;
 	uint32_t audio_since, credit_warning;
+	enum sniff sniff;
+	bool traffic, sniff_said;
+	uint32_t traffic_at;
 	bool rx_ready, tx_ready, pan, active, closing;
 	uint8_t rx[MTU + 4], tx[MTU + 4];
 	size_t got, needed, sent, total;
@@ -82,6 +88,11 @@ static uint32_t tick(void) {
 static void delay(void) {
 	struct timespec t = {.tv_nsec = 1000000};
 	nanosleep(&t, NULL);
+}
+
+static void traffic(struct link *l) {
+	l->traffic = true;
+	l->traffic_at = tick();
 }
 
 static void erase_pin(void *p, size_t size) {
@@ -196,6 +207,7 @@ static int transmit(struct link *l) {
 	put(frame + 3, n);
 	memcpy(frame + 5, l->tx + l->sent, n);
 	l->credits--;
+	traffic(l);
 	if (!l->credits && l->media_packet)
 		l->credit_warning = tick() + 500;
 	l->sent += n;
@@ -679,6 +691,7 @@ static int channel_data(struct link *l, uint16_t cid, const uint8_t *p, size_t n
 static int fragment(struct link *l, uint16_t flags, const uint8_t *p, size_t n) {
 	if ((flags & 0xfff) != l->handle)
 		return 0;
+	traffic(l);
 	if ((flags & 0x3000) != 0x1000) {
 		if (n < 4 || get(p) > MTU || l->got)
 			return protocol_error(__LINE__);
@@ -702,6 +715,62 @@ static int encrypt_link(struct link *l) {
 	l->phase = SECURE;
 	put(params, l->handle);
 	return send_cmd(ENCRYPT, params, sizeof(params));
+}
+
+static bool may_sniff(const struct link *l) {
+	/* A game can't wait for the next sniff interval. */
+	return l->phase == ONLINE && l->request->mode != BT_GAMEPAD;
+}
+
+/* An idle link goes into sniff mode, so that the controller can sleep between the intervals. Any
+ * traffic ends it. */
+static int save_power(struct link *l) {
+	uint8_t p[4];
+	put(p, l->handle);
+	if (l->sniff == SNIFF_ON && l->traffic) {
+		l->sniff = SNIFF_LEAVING;
+		return send_cmd(EXIT_SNIFF, p, 2);
+	}
+	if (l->sniff == SNIFF_OFF && may_sniff(l) && tick() - l->traffic_at >= SNIFF_AFTER_MS) {
+		l->sniff = SNIFF_ASKED;
+		put(p + 2, 4); /* sniff mode allowed */
+		return send_cmd(LINK_POLICY, p, 4);
+	}
+	return 0;
+}
+
+static void sniff_result(struct link *l, uint8_t status, unsigned interval) {
+	if (status)
+		l->sniff = SNIFF_REFUSED;
+	if (l->sniff_said)
+		return;
+	l->sniff_said = true;
+	printf("bluetooth: sniff status=%02x interval=%u\n", status, interval);
+}
+
+/* The answer to one of save_power()'s commands. Only a link's comfort: it never ends the link. */
+static int sniff_answer(struct link *l, unsigned op, uint8_t status) {
+	if (op == EXIT_SNIFF) {
+		if (status) {
+			l->sniff = SNIFF_OFF;
+			l->traffic_at = tick();
+		}
+	} else if (status) {
+		sniff_result(l, status, 0);
+	} else if (op == LINK_POLICY) {
+		uint8_t p[10];
+		put(p, l->handle);
+		put(p + 2, 800); /* 500 ms at most, 250 ms at least */
+		put(p + 4, 400);
+		put(p + 6, 4);
+		put(p + 8, 1);
+		return send_cmd(SNIFF, p, sizeof(p));
+	}
+	return 0;
+}
+
+static bool sniff_command(unsigned op) {
+	return op == SNIFF || op == EXIT_SNIFF || op == LINK_POLICY;
 }
 
 static int event(struct link *l, uint8_t code, const uint8_t *p, size_t n) {
@@ -815,6 +884,8 @@ static int event(struct link *l, uint8_t code, const uint8_t *p, size_t n) {
 		put(r + 2, CID);
 		return signal_send(l, 2, 1, r, 4);
 	case 14:
+		if (n >= 4 && sniff_command(get(p + 1)))
+			return sniff_answer(l, get(p + 1), p[3]);
 		if (n >= 4 && get(p + 1) == REMOTE_NAME) {
 			l->naming = false;
 			break;
@@ -826,6 +897,8 @@ static int event(struct link *l, uint8_t code, const uint8_t *p, size_t n) {
 			return encrypt_link(l);
 		break;
 	case 15:
+		if (n >= 4 && sniff_command(get(p + 2)))
+			return sniff_answer(l, get(p + 2), p[0]);
 		if (n >= 4 && get(p + 2) == REMOTE_NAME) {
 			if (p[0])
 				l->naming = false;
@@ -846,6 +919,18 @@ static int event(struct link *l, uint8_t code, const uint8_t *p, size_t n) {
 					l->credits = CREDITS;
 			}
 		}
+		break;
+	case 20: /* Mode Change, also when the peer asked for it */
+		if (n != 6 || get(p + 1) != l->handle)
+			break;
+		if (!p[0] && p[3] == 0) {
+			l->sniff = SNIFF_OFF;
+			l->traffic_at = tick();
+			break;
+		}
+		l->sniff = SNIFF_ON;
+		l->traffic = false;
+		sniff_result(l, p[0], get(p + 4));
 		break;
 	case 24: /* Link Key Notification */
 		if (n != 23 || memcmp(p, req->remote, 6))
@@ -990,6 +1075,30 @@ static int read_frame(struct link *l) {
 	return rc ? rc : 1;
 }
 
+static void until(unsigned *wait, uint32_t deadline) {
+	int32_t left = (int32_t)(deadline - tick());
+	if (left < (int32_t)*wait)
+		*wait = left > 1 ? left : 1;
+}
+
+/* How long the link may wait for the controller. Requests, packets to send and audio end the wait
+ * with platform_bt_kick(). */
+static unsigned link_wait(const struct link *l) {
+	/* The encoder can hold back a packet although it took samples. */
+	if (l->credits && avdtp_pending())
+		return 1;
+	unsigned wait = WAIT_MS;
+	if (l->phase != ONLINE)
+		until(&wait, l->deadline);
+	if (l->naming)
+		until(&wait, l->name_deadline);
+	if (l->credit_warning)
+		until(&wait, l->credit_warning);
+	if (l->sniff == SNIFF_OFF && may_sniff(l))
+		until(&wait, l->traffic_at + SNIFF_AFTER_MS);
+	return wait;
+}
+
 int bt_link_run(struct bt_request *req) {
 	if (bt_link_cancelled())
 		return 0;
@@ -1002,6 +1111,7 @@ int bt_link_run(struct bt_request *req) {
 	l->handle = NO_HANDLE;
 	l->credits = CREDITS;
 	l->deadline = tick() + 15000;
+	l->traffic_at = tick();
 	uint8_t create[13] = {0};
 	memcpy(create, req->remote, 6);
 	put(create + 6, 0xcc18);
@@ -1069,8 +1179,10 @@ int bt_link_run(struct bt_request *req) {
 			before = l->credits;
 			rc = transmit(l);
 		} while (!rc && l->credits && l->credits < before);
+		if (!rc)
+			rc = save_power(l);
 		if (!rc && !received)
-			platform_bt_wait(1, 1);
+			platform_bt_wait(1, link_wait(l));
 	}
 	if (rc == -ETIMEDOUT && l->phase == PAGE)
 		puts("bluetooth: the device did not answer");

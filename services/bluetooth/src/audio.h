@@ -8,6 +8,8 @@ int avdtp_command(const uint8_t *in, size_t n, uint8_t out[20], bool media);
 int avdtp_refuse(const uint8_t *p, uint8_t *out);
 bool avdtp_open(void);
 int avdtp_packet(uint8_t *out, size_t mtu);
+/* Whether avdtp_packet() has something to work on. */
+bool avdtp_pending(void);
 void avdtp_reset(void);
 
 struct avdtp_client {

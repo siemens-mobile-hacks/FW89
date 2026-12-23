@@ -3,6 +3,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <net/if.h>
+#include <poll.h>
 #include <netinet/in.h>
 #include <stdbool.h>
 #include <string.h>
@@ -11,11 +12,13 @@
 #include <time.h>
 #include <unistd.h>
 
+#include <nuttx/fs/fs.h>
 #include <nuttx/net/dns.h>
 #include <nuttx/net/ioctl.h>
 #include <net/route.h>
 #include <nuttx/net/tun.h>
 
+#include <platform/bluetooth.h>
 #include <platform/pan_net.h>
 
 static int tap = -1, ctl = -1;
@@ -24,6 +27,24 @@ static unsigned routes;
 static uint32_t gateway;
 static struct sockaddr_in previous, resolver;
 static bool up, dns_set;
+
+static void packet_ready(struct pollfd *fds) {
+	fds->revents = 0;
+	platform_bt_kick();
+}
+
+/* Set while the TAP is open: the worker waits for its controller, not for the TAP. */
+static struct pollfd ready = {.events = POLLIN, .cb = packet_ready};
+
+static int watch(bool on) {
+	struct file *file;
+	int rc = file_get(tap, &file);
+	if (rc < 0)
+		return rc;
+	rc = file_poll(file, &ready, on);
+	file_put(file);
+	return rc;
+}
 
 uint64_t pan_net_time_ms(void) {
 	struct timespec t;
@@ -87,8 +108,10 @@ void pan_net_close(void) {
 	}
 	if (ctl >= 0)
 		close(ctl);
-	if (tap >= 0)
+	if (tap >= 0) {
+		watch(false);
 		close(tap);
+	}
 	ctl = tap = -1;
 }
 
@@ -106,6 +129,8 @@ int pan_net_open(const uint8_t mac[6], const struct pan_lease *lease) {
 		rc = -errno;
 		goto fail;
 	}
+	if ((rc = watch(true)) < 0)
+		goto fail;
 	memcpy(ifname, req.ifr_name, sizeof(ifname));
 	ctl = socket(AF_INET, SOCK_DGRAM, 0);
 	if (ctl < 0) {

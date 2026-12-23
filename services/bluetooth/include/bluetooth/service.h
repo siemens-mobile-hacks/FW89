@@ -69,6 +69,8 @@ int bluetooth_connect(const char *address, const char *pin);
 int bluetooth_share(const char *address, const char *pin, unsigned mode);
 int bluetooth_disconnect(void);
 void bluetooth_restore(void);
+/* Pages the absent peers now, not at the end of their long back-off. Any thread. */
+void bluetooth_screen_on(void);
 void bluetooth_shutdown(void);
 
 /* NULL stops the server. */

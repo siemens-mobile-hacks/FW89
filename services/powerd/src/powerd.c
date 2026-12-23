@@ -736,6 +736,8 @@ static void apply(uint32_t act, uint32_t now) {
 		backlight(true, now);
 		say("screen %s level=%u", policy_screen_name(s.state), s.level);
 		publish(POWERD_EVT_SCREEN, &s, sizeof(s));
+		if (s.state == POWERD_SCREEN_ON)
+			bluetooth_screen_on();
 		powerd_io_tidy(s.state == POWERD_SCREEN_OFF && !P.playing);
 		if (s.state == POWERD_SCREEN_OFF) {
 			P.dsp_next = now;

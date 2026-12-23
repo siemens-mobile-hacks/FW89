@@ -45,7 +45,8 @@ static atomic_int switches, pad_class, cancelled;
 static bool scanned;
 static _Atomic unsigned scan_enable;
 static atomic_int elapsed, sleep_modes;
-static atomic_bool refuse_sleep;
+static atomic_bool refuse_sleep, refuse_sniff, nudge;
+static atomic_int sniffs, unsniffs, failed_inquiries;
 /* 1: an ACL frame without a link, 2: bytes that start no frame, 3: the frame before the next
    command's reply. */
 static atomic_int stray;
@@ -307,6 +308,24 @@ int platform_bt_write(const uint8_t *data, size_t size) {
 		done[3] = refuse_sleep;
 		event(14, done, 4);
 		break;
+	case 0x080d:
+		assert(size == 8 && !memcmp(data + 4, (uint8_t[]){1, 0, 4, 0}, 4));
+		event(14, done, 6);
+		break;
+	case 0x0803:
+		assert(size == 14 && data[4] == 1);
+		sniffs++;
+		status[0] = refuse_sniff;
+		event(15, status, sizeof(status));
+		if (!refuse_sniff)
+			event(20, (uint8_t[]){0, 1, 0, 2, 0x20, 3}, 6);
+		break;
+	case 0x0804:
+		assert(size == 6 && data[4] == 1);
+		unsniffs++;
+		event(15, status, sizeof(status));
+		event(20, (uint8_t[]){0, 1, 0, 0, 0, 0}, 6);
+		break;
 	case 0x0409:
 	case 0x0405: {
 		uint8_t complete[] = {0,1,0,10,20,30,40,50,60,1,0};
@@ -399,6 +418,11 @@ int platform_bt_write(const uint8_t *data, size_t size) {
 		event(15, status, sizeof(status));
 		if (mode == 1)
 			break;
+		if (failed_inquiries) {
+			failed_inquiries--;
+			event(1, (uint8_t[]){0x0c}, 1);
+			break;
+		}
 		uint8_t result[15] = {1, 10, 20, 30, 40, 50, 60, 1};
 		if (rounds) {
 			int round = rounds++;
@@ -477,6 +501,8 @@ int platform_bt_read(uint8_t *out, size_t size) {
 		int reason = atomic_exchange(&remote_reason, 0);
 		if (reason) {
 			event(5, (uint8_t[]){0,1,0,reason}, 4);
+		} else if (atomic_exchange(&nudge, false)) {
+			acl((const uint8_t[]){1, 0, 77, 0, 0}, 5, 0x20);
 		} else if (atomic_exchange(&incoming, 0)) {
 			event(4, (uint8_t[]){10,20,30,40,50,60,0,0,0,1}, 10);
 		} else if (online && mode == 5) {
@@ -885,6 +911,71 @@ static void remote_test(void) {
 	bt_media_handler(NULL);
 }
 
+static void reach(atomic_int *count, int value) {
+	for (int i = 0; i < 300 && *count != value; i++)
+		nanosleep(&(struct timespec){.tv_nsec = 10000000}, NULL);
+	assert(*count == value);
+}
+
+/* On an idle link, with the service on and connected to its saved network. */
+static void test_idle_link(void) {
+	sniffs = unsniffs = 0;
+	nanosleep(&(struct timespec){.tv_nsec = 100000000}, NULL);
+	longest_wait = 0;
+	nanosleep(&(struct timespec){.tv_nsec = 100000000}, NULL);
+	assert(longest_wait > 500 && longest_wait <= 1000 && !sniffs);
+	elapsed += 6;
+	reach(&sniffs, 1);
+	elapsed += 6;
+	nanosleep(&(struct timespec){.tv_nsec = 100000000}, NULL);
+	assert(sniffs == 1 && !unsniffs);
+	nudge = true;
+	reach(&unsniffs, 1);
+	refuse_sniff = true;
+	elapsed += 6;
+	reach(&sniffs, 2);
+	/* A controller that refuses is asked once a link, and the link stays. */
+	nudge = true;
+	nanosleep(&(struct timespec){.tv_nsec = 100000000}, NULL);
+	elapsed += 6;
+	nanosleep(&(struct timespec){.tv_nsec = 100000000}, NULL);
+	assert(sniffs == 2 && unsniffs == 1 && wait_link(FW89_BT_CONNECTED).ip[0]);
+	refuse_sniff = false;
+}
+
+/* A lit screen pages an absent peer before its back-off ends. */
+static void test_screen_on(void) {
+	bluetooth_shutdown();
+	mode = MISSED_PAGE;
+	bluetooth_restore();
+	reach(&mode, 0);
+	struct fw89_bluetooth_status s = {0};
+	for (int i = 0; i < 100 && s.link != FW89_BT_CONNECTED; i++) {
+		bluetooth_screen_on();
+		nanosleep(&(struct timespec){.tv_nsec = 10000000}, NULL);
+		fw89_bluetooth_status(&s);
+	}
+	assert(s.link == FW89_BT_CONNECTED);
+}
+
+/* The search is repeated and, failing again, ends. Bluetooth stays on. */
+static void test_failed_search(void) {
+	for (int fail = 1; fail <= 3; fail += 2) {
+		failed_inquiries = fail;
+		assert(!fw89_bluetooth_discover());
+		struct fw89_bluetooth_status s;
+		for (int i = 0; i < 100; i++) {
+			fw89_bluetooth_status(&s);
+			if (s.state != FW89_BT_SCANNING)
+				break;
+			elapsed++;
+			nanosleep(&(struct timespec){.tv_nsec = 50000000}, NULL);
+		}
+		assert(s.state == FW89_BT_READY && !s.error && !failed_inquiries);
+		assert(s.count == (fail == 1));
+	}
+}
+
 int main(void) {
 	/* Left by a run that failed. */
 	unlink("test-pan.bin.ssh");
@@ -1020,6 +1111,8 @@ int main(void) {
 		nanosleep(&(struct timespec){.tv_nsec = 10000000}, NULL);
 	}
 	wait_link(FW89_BT_CONNECTED);
+	test_idle_link();
+	test_screen_on();
 	unsigned last, used, reported;
 	char name[64];
 	assert(fw89_bluetooth_preferences(peer, -1, &last, &used, &reported, name, sizeof(name)) == 1);
@@ -1099,7 +1192,7 @@ int main(void) {
 	nanosleep(&(struct timespec){.tv_nsec = 100000000}, NULL);
 	assert(!fw89_bluetooth_enable(false));
 	assert(!wait_for(FW89_BT_OFF).address[0]);
-	assert(closed == 8);
+	assert(closed == 9);
 	bluetooth_restore();
 	assert(wait_for(FW89_BT_OFF).state == FW89_BT_OFF);
 	mode = 0;
@@ -1367,6 +1460,11 @@ int main(void) {
 	bluetooth_restore();
 	wait_for(FW89_BT_READY);
 	assert(fw89_bluetooth_speed(0) == 1625000);
+	assert(!fw89_bluetooth_enable(false));
+	wait_for(FW89_BT_OFF);
+	assert(!fw89_bluetooth_enable(true));
+	wait_for(FW89_BT_READY);
+	test_failed_search();
 	assert(!fw89_bluetooth_enable(false));
 	wait_for(FW89_BT_OFF);
 	/* A controller without the sleep works; an idle worker doesn't poll it. */
