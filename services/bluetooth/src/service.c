@@ -1176,8 +1176,10 @@ static int inquiry(struct peer *peers, unsigned *cursor) {
 		if (p.event == RESULT || p.event == RESULT_RSSI || p.event == EXTENDED_RESULT)
 			found(peers, &p);
 		if (p.event == INQUIRY_DONE) {
-			if (p.len != 1 || p.data[0])
+			if (p.len != 1 || p.data[0]) {
+				printf("bluetooth: inquiry ended len %u status 0x%02x\n", p.len, p.data[0]);
 				return -EIO;
+			}
 			pthread_mutex_lock(&lock);
 			unsigned count = seen;
 			pthread_mutex_unlock(&lock);
