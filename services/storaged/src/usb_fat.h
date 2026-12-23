@@ -4,8 +4,6 @@
 #include <ffconf.h>
 #undef FF_USE_MKFS
 #define FF_USE_MKFS 1
-#undef FF_USE_EXPAND
-#define FF_USE_EXPAND 1
 #undef FF_USE_LABEL
 #define FF_USE_LABEL 1
 #undef FF_CODE_PAGE

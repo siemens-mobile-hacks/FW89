@@ -296,6 +296,9 @@ int fw89_main(int argc, char *argv[]) {
 		telephony_start();
 #endif
 	}
+#if !defined(FW89_SGOLD_FULL) && !defined(FW89_RAMBOOT)
+	storaged_usb_start();
+#endif
 	int obex = obexd_init(platform_board_name());
 	if (obex < 0)
 		printf("fw89_main: obexd %d\n", obex);

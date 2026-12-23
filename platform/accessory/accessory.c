@@ -78,10 +78,12 @@ static bool matches(const struct code *c, uint32_t l) {
 	       level(c->rts, tx) == !!(l & ACCESSORY_RTS) && level(c->dcd, tx) == !!(l & ACCESSORY_DCD);
 }
 
-bool accessory_usb_candidate(void) {
-	/* S75v47 reads RX during cable identification (doc/hw/usb.md).
-	 * The other SGOLD2 boards route USB through different contacts. */
-	return !fw89_board_is(FW89_PHONE_S75) || !hal_gpio_read(FW89_GPIO_AC_RX);
+enum accessory_usb_path accessory_usb_sample(void) {
+	if (!fw89_board_is(FW89_PHONE_S75))
+		return ACCESSORY_USB_DEDICATED;
+	/* S75v47 code 77 at A032CBB8. The UART still owns TX. */
+	uint32_t inputs = ACCESSORY_RX | ACCESSORY_CTS | ACCESSORY_RTS | ACCESSORY_DCD;
+	return (accessory_lines() & inputs) ? ACCESSORY_USB_WAIT : ACCESSORY_USB_CANDIDATE;
 }
 
 bool accessory_uart_peer(void) {

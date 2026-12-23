@@ -14,9 +14,12 @@ struct usb_disk {
 	void (*release)(void *ctx);
 	uint32_t sense;
 	bool ejected;
+	bool opening; /* answers "becoming ready" */
 };
 
 void usb_card_open(struct usb_disk *disk);
 bool usb_card_changed(void);
-void usb_files_open(struct usb_disk *disk, const char *path);
+/* Lists every file, which takes seconds. Calls idle between files and gives up once it returns false.
+ * No file disk may transfer until all of them are open: they share one FatFs. */
+void usb_files_open(struct usb_disk *disk, const char *path, bool (*idle)(void *), void *arg);
 bool usb_msc_poll(struct usb_disk *disks, unsigned count);

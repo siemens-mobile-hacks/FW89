@@ -64,4 +64,7 @@ void storaged_get(struct storaged_card *card);
 /* Called by powerd with the settled USB supply state, also at startup. */
 void storaged_usb(bool attached);
 
+/* USB waits for this: its host takes the internal files away from everything still starting. */
+void storaged_usb_start(void);
+
 #endif

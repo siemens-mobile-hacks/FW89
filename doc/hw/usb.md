@@ -93,8 +93,9 @@ before starting SIM, audio or charger detection. The RF driver owns 08.
 Cable handling only changes the USB bits in 07. The analog effect of
 initializing the regulator earlier is unverified.
 Keep the BSP's address enable bit and mass storage endpoint layout.
-Leave accessory pins as inputs. A [DCA-540 cable](https://pinoutguide.com/CellularPhones-A-N/siemens_dca-540_cable_pinout.shtml)
-can ground pins 5, 6 and 7.
+Leave accessory pins as inputs, except DCD during USB. A [DCA-540 cable](https://pinoutguide.com/CellularPhones-A-N/siemens_dca-540_cable_pinout.shtml)
+can ground pins 5, 6 and 7. The stock does drive DCD, see
+[its cable driver](#the-stocks-cable-driver-and-dcd).
 
 In build 53c1aa0e, after three quiet seconds at address zero without
 SETUP, the S75 retried once via Z1501. With the PHY off
@@ -119,14 +120,22 @@ A0234F20 and A0234F30. In order, USB_CLC is 0x100 (A0226354),
 SERIAL_EN goes low (A0226360), USB_CFG is 3 (A0226368), USB_CONTROL
 is 1 (A022636C) and the device address is zero (A0226374).
 The PMIC trace then shows SUPPLY_ENABLE_2 going from 09 to 0B.
-FW89 keeps DCD as an input because USB charging alone does not identify
-the accessory. It keeps the BSP endpoint setup and address enable bit.
+FW89 drives DCD the same way once the connector shows code 77. It keeps the BSP endpoint setup and address enable bit.
 
 USB_PHY_CONTROL line state and suspend, USB_EVENT_INT_STATUS and the
 frame number are from the BSP PMB8876 register definitions at USB offsets
 0x2FC, 0x198 and 0x400, respectively. Line encodings are
 SE0, J, K and SE1 (bits 3:2). Logs report sampled states, not every edge.
 
+
+`usb: history` follows `configured` and `unconfigured detach`. It lists the
+line's changes as milliseconds since the pull-up request and the new state
+(the first eight; `changes` counts all), the first reset and SETUP seen (-1
+for none) and register 07 read before the supply is switched off. The first
+entry is the line before the request. Sampling is continuous for 2 ms after
+it, then at least every 10 ms until configuration or detach. The emulator gives
+`0:J 100:SE0 110:J changes=3 reset=100 setup=110` with a host and
+`0:J changes=1 reset=-1 setup=-1` without one.
 
 In `usb: configured`, `idle` and `unconfigured detach`, `seen` is a bitmask
 of sampled line states in that order. `events` accumulates event flags
@@ -233,9 +242,8 @@ The later mode change on a responding host belongs to Siemens Connectivity.
 FW89 stays in mass storage mode.
 
 The TX interval precedes USB and is part of accessory identification.
-It cannot supply the idle bias after Z1501 is isolated. A grounded DCD
-or a host driving reset can oppose a push-pull output. FW89 keeps the
-connector inputs passive during USB handover and leaves D+ bias to R1530.
+It cannot supply the idle bias after Z1501 is isolated. A host driving reset can
+oppose a push-pull output. FW89 leaves D+ bias to R1530.
 
 ### S75v47 connection control
 
@@ -254,9 +262,8 @@ trace PCs. The following entry points are named in the project.
 * Message 1A50 at A0324528 requests `acc_phy_set_dcd_level`
   (A03789EC). It checks ownership and the previous level before
   calling gpio_resource_set_level for resource 90 at A0378A58.
-  The trace identifies DCD at A01CD9D4. This is independent of
-  the PMIC switch. A write to X1504 pin 7 is unsafe to infer from
-  the charger status alone.
+  The trace identifies DCD at A01CD9D4. See
+  [the cable driver](#the-stocks-cable-driver-and-dcd).
 * A01C5FB4 starts the controller at A0226058.
   `usb_device_set_connected` (A0D00180) requests disconnect at
   A0D00196 or connect at A0D001A8 through A0D1E284 and the A0FCBB74
@@ -298,12 +305,11 @@ Two separate failure modes were reproduced in emulator 631b8405c5.
   waiting for OBEX packets and did not answer AT. There need never be
   two successive samples of an empty connector.
 
-FW89 now leaves SERIAL_EN in its previous UART configuration until USB
-handover. On S75, require three low RX samples spaced by 10 ms after
-power has settled. An idle serial adapter drives RX high. Native USB
+FW89 leaves SERIAL_EN in its previous UART configuration until USB
+handover. On S75 an idle serial adapter drives RX high. Native USB
 has D− low before attachment ([accessory codes](accessory.md), S75v47
-A01C9EE0, A032CB64 above). Recheck on a fresh insertion. The other
-boards have different routing. When taking the connector, signal
+A01C9EE0, A032CB64). The other boards have different routing.
+When taking the connector, signal
 the OBEX reader to close the old session, discard partial input and
 restore the startup baud. `test/emu/usb_test.py --board s75 --name
 usb-uart --uart-swap` checks the pin sequence and reconnects FlexMem.
@@ -356,8 +362,43 @@ the later path at A032CC5C. Values below are hex.
 
 These are the emulator's accessory codes. Its desktop charger and UART
 profiles do not assert VBUS. A low RX alone cannot identify a native
-cable. FW89 also requires USB power. Its RX gate is a UART safeguard,
-not a reproduction of the entire accessory protocol.
+cable. FW89 also requires USB power.
+
+**Holding the inputs steady.** Repeated the stock 25-ID run above with
+usb-cable and the same virtual host throughout the insertion. At A01CD9F0
+after the GPIO load at A01CD9EC, changed only R0 bit 9 on each read
+returning to A01C9EC4 (CTS), A01C9F10 (DCD), A01C9EF8 (RTS) or
+A01C9EE0 (RX). This tests the stock decision with power present. It
+cannot establish the electrical levels on a physical handset.
+
+| Inputs held high (others low) | A032CBBC input → result | 07=0B at A01F2A4C and host SETUP |
+|---|---|---|
+| none | 77 → 09 | yes, then address 1 |
+| CTS | 66 → 0A | no |
+| DCD | 55 → 0B | no |
+| RTS | 33 → 13 | no |
+| RX | FF → 06 | no |
+| CTS and DCD | 44 → 0B | no |
+| CTS, DCD and RTS | did not reach A032CBBC | no |
+
+For 66 and 55 the debugger hit A032CBBC repeatedly (21 and 19 times
+respectively before stopping those runs). In separate runs substituting
+6 or 5 only on the initial packed samples at A032C9FC and A032CBA4,
+stock later accepted 7 and attached without another power edge.
+
+**Cable change with continuous power.** Reproduced on 4cb64ba2 with
+emulator 631b8405c5. Set fake-charger usb with data-cable selected, open
+FlexMem, then switch directly to usb-cable with power still asserted.
+GPIO reads showed RX, CTS, RTS and DCD low. After ten phone seconds
+07 was still 09 and there had been no SERIAL_EN write. The power
+service had no new charger edge and the USB worker had already exited.
+This is distinct from the earlier physical failure with 07=0B.
+
+While power is present on S75, keep looking for the four low inputs
+of code 77 without changing TX or DCD. Require a quiet UART and stable
+inputs across 200 ms, based on the delay before A032CB64. This check
+is passive. A single high sample can defer attachment without losing
+the insertion. Only apply this test before switching away from UART.
 
 **Device open and close.** The following calls were observed on the
 USB path, including indirect targets verified in the debugger.
@@ -412,3 +453,41 @@ a host. Removing the host and allowing 0B did the same. In each case
 a debugger sample about 1.5 s after insertion read CFG 3, PHY 05
 (J), address 0. A responding host gave 3, 04 (J), 1. See the
 [model boundary](../emu-gaps/2026-12-21-s75-usb-attachment.md).
+
+### The stock's cable driver and DCD
+
+Compared every PMIC, GPIO, SCU, CGU and USB register written before the first
+07=0B in the saved S75v40 and v47 traces, FW89's and the RAM probe's
+(2026-12-22). Leaving out the display, camera, audio, Bluetooth, RF and USB
+endpoint settings, the stock sets two things neither FW89 nor the probe did.
+
+- PMIC 58 = 02 (OUTPORT). On the S75 it only reaches SW_TP1342.
+- **AC_DCD = 0500, then 0700**, i.e. driven low and then high. The second
+  write comes 54 µs (v47) and 47 µs (v40) before SERIAL_EN goes low.
+
+In S75v47 the high level comes from the USB cable's own driver. The process
+table entry holding FUN_A0324444 (pointer at A043611C) has the name
+`WAS_USBCableController` at A0436128. The function answers message 1A56
+with the string `DCA-540` (A03247E0). Its case for 1A50 only calls
+`acc_phy_set_dcd_level(1)`. DCD is an input again on removal (A01CD998).
+
+Rechecked for the affected phone on both of its backups (May 2009 and August
+2010). All saved stock S75 traces that switch to USB drive DCD first, with
+PMIC ID 85 or 25, with and without a PC. A start with the cable connected does the
+same, but 0700 comes 174 ms (2009) and 166 ms (2010) before SERIAL_EN. The
+sender at A02B7CB0–A02B7CCC posts 1A50 whenever the cable driver's link opens.
+It checks only that the driver's process exists, not a pin level or a PC. The
+affected phone logs RX, CTS, RTS and DCD low with TX high for the owner's
+cable, which are the stock's levels for code 77. No pin voltage was measured
+on a phone.
+
+The stock EL71 and S68, started with a USB cable in the same emulator, leave
+DCD an input (0003) and still switch to USB (07=0B). The step belongs to the S75, so the cable
+does not need it on every phone. What DCD does at the far end is unknown.
+Published DCA-540 pinouts disagree: pins 5, 6 and 7 tied to ground, or through
+10 kΩ. The stock drives the pin with a plain push-pull output either way.
+
+**FW89 does the same on the S75** (approved by the owner on 2026-12-22), only
+after code 77 and with USB power. DCD returns to its earlier setting on unplug or
+a failed start. The difference is a candidate, not a proven cause. The emulator
+does not model DCD's effect. Not tried on a phone yet.

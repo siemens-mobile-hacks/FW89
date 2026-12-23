@@ -6099,8 +6099,11 @@ host resets until physical detach.
 exclusive write access in normal use and a specific reason for any read-only disk.*
 
 On USB power, check for a serial adapter on the S75 before starting the
-[PMB8876 device controller](hw/usb.md). Leave a powered UART adapter
-in serial mode for this insertion. Once USB takes the connector, wake
+[PMB8876 device controller](hw/usb.md). Keep a powered UART adapter
+in serial mode while present. Recheck the S75 connector while powered
+so a cable change can start USB even without a new charger event.
+Require stable native cable inputs and no received UART data during
+that check. Once USB takes the connector, wake
 the OBEX reader to end any previous serial session. Wait for the
 host to select a configuration before taking storage away from the phone.
 Announce one removable logical unit per internal sieffs mount (data, cache,
@@ -6116,7 +6119,9 @@ or on disconnect if the host did not eject it.
   changes so an active SIM keeps its supply. Release the
   console pins for the full disconnect interval, isolate the serial
   switch, enable the PHY and prepare endpoint zero before the pull-up.
-  Restore the pins on detach. Leave the accessory ID pins as inputs.
+  Restore the pins on detach. Leave the accessory ID pins as inputs, except
+  DCD on the S75, which goes high before USB [as the stock's cable driver
+  has it](hw/usb.md#the-stocks-cable-driver-and-dcd).
   Set the 104 MHz PLL at boot. On S75 keep phase 4 at 96 MHz and divide
   by two for USB, as in both [stock backups](hw/usb.md#two-stock-backups-of-the-affected-s75).
   Keep USBHS1 asserted while waiting for a host. Other models switch phase 4
@@ -6140,6 +6145,12 @@ or on disconnect if the host did not eject it.
   RAM and spill large transfers to a temporary file on the same volume. On
   synchronize, eject or disconnect, check cluster chains, stage changed
   files and apply renames and deletions. The host never gets raw internal flash access.
+- Build the views after the host configures the device, in a thread below the UI and only once
+  the phone has started. Answer the host meanwhile: these disks report "becoming ready". Make each
+  view larger than its volume, since clusters round up thousands of small files, and mark the
+  surplus clusters bad so the host sees the volume's own free space. Write its folders directly:
+  FatFs searches a folder again for every new file. Every file gets a long name and a counted
+  short name (`~000001A`).
   Free space is approximate. Staging needs extra room and replacing several
   files is not atomic. Eject before unplugging so the PC flushes its own
   writes and can report errors. Reformatting these virtual disks is unsupported.

@@ -1,5 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /* PMB8876 device mode. See doc/hw/usb.md and the MIT pmb887x-dev lib/usb.c. */
+#include <stdio.h>
+
 #include <board.h>
 #include <hal/gpio.h>
 #include <hal/os.h>
@@ -31,6 +33,15 @@ static unsigned checks;
 static uint32_t started;
 static unsigned ep0_out, ep0_in, events, lines, first_setup;
 static bool tracing, configured;
+/* The line's changes from just before the pull-up request to configuration or detach. */
+static struct {
+	uint32_t ms;
+	uint8_t line;
+} changes[8];
+static unsigned change_count;
+static uint8_t last_line;
+static int reset_ms, setup_ms;
+static const char *const line_names[] = {"SE0", "J", "K", "SE1"};
 
 static hal_sem_t control;
 
@@ -48,28 +59,58 @@ void usb_wait(void) {
 	hal_irq_disable(VIC_USB_IRQ);
 }
 
+static void sample_line(void) {
+	unsigned line = (USB_PHY_CONTROL & USB_PHY_CONTROL_LINE_STATE) >> USB_PHY_CONTROL_LINE_STATE_SHIFT;
+	lines |= 1u << line;
+	if (change_count && line == last_line)
+		return;
+	if (change_count < ARRAY_SIZE(changes)) {
+		changes[change_count].ms = stopwatch_elapsed_ms(started);
+		changes[change_count].line = line;
+	}
+	change_count++;
+	last_line = line;
+}
+
 static void sample_bus(void) {
 	unsigned status = USB_GLOBAL_INT_STATUS;
 	if (first_setup == 0xffff && (status & USB_GLOBAL_INT_STATUS_EP0_OUT) &&
 	    (USB_EP_CONFIG(EP0_OUT_SLOT) & USB_EP_CONFIG_SETUP))
 		first_setup = (USB_SETUP_PACKET(0) << 8) | USB_SETUP_PACKET(1);
+	if (setup_ms < 0 && first_setup != 0xffff)
+		setup_ms = stopwatch_elapsed_ms(started);
 	ep0_out += !!(status & USB_GLOBAL_INT_STATUS_EP0_OUT);
 	ep0_in += !!(status & USB_GLOBAL_INT_STATUS_EP0_IN);
 	events |= USB_EVENT_INT_STATUS;
-	lines |= 1u << ((USB_PHY_CONTROL & USB_PHY_CONTROL_LINE_STATE) >> USB_PHY_CONTROL_LINE_STATE_SHIFT);
+	if (reset_ms < 0 && (events & USB_EVENT_INT_STATUS_RESET))
+		reset_ms = stopwatch_elapsed_ms(started);
+	sample_line();
 }
 
 static void report_bus(const char *stage) {
-	static const char *const states[] = {"SE0", "J", "K", "SE1"};
 	unsigned phy = USB_PHY_CONTROL;
 	unsigned line = (phy & USB_PHY_CONTROL_LINE_STATE) >> USB_PHY_CONTROL_LINE_STATE_SHIFT;
 	hal_log(HAL_LOG_INFO, "usb: %s ms=%u line=%s seen=%x phy=%x events=%x ep0=%u/%u setup=%04x addr=%x frame=%x",
-	        stage, (unsigned)stopwatch_elapsed_ms(started), states[line], lines, phy, events,
+	        stage, (unsigned)stopwatch_elapsed_ms(started), line_names[line], lines, phy, events,
 	        ep0_out, ep0_in, first_setup, (unsigned)USB_DEVICE_ADDRESS, (unsigned)USB_FRAME_NUMBER);
 }
 
-/* S75v40 A01CBEC4, A01CBBEC. Keep DCD an input since X1504 pin 7
- * can be grounded. Never drive a UART character into D+ during USB. */
+/* Call before the supply changes: the readback tells whether the pull-up stayed requested. */
+static void report_history(void) {
+	char text[96];
+	unsigned used = 0, kept = MIN(change_count, ARRAY_SIZE(changes));
+	uint8_t supply = 0;
+	int rc = hal_pmic_read(D1094XX_SUPPLY_ENABLE_2, &supply);
+	text[0] = 0;
+	for (unsigned i = 0; i < kept && used < sizeof(text); i++)
+		used += snprintf(text + used, sizeof(text) - used, " %u:%s", (unsigned)changes[i].ms,
+		                 line_names[changes[i].line]);
+	hal_log(HAL_LOG_INFO, "usb: history%s changes=%u reset=%d setup=%d supply=%02x read=%d", text,
+	        change_count, reset_ms, setup_ms, supply, rc);
+}
+
+/* S75v40 A01CBEC4, A01CBBEC. DCD goes low here and high right before the switch, as the stock's
+ * DCA-540 driver has it (doc/hw/usb.md). Never drive a UART character into D+ during USB. */
 static void s75_release_uart(void) {
 	for (unsigned i = 0; i < ARRAY_SIZE(serial_pins); i++)
 		saved_serial[i] = hal_gpio_get_config(serial_pins[i]);
@@ -81,6 +122,8 @@ static void s75_release_uart(void) {
 	hal_gpio_config(FW89_GPIO_SERIAL_EN, HAL_GPIO_MANUAL | HAL_GPIO_OUTPUT | HAL_GPIO_HIGH);
 	hal_msleep(5);
 	hal_gpio_config(FW89_GPIO_AC_RTS, HAL_GPIO_IN_ALT(2));
+	hal_gpio_config(FW89_GPIO_AC_DCD, HAL_GPIO_MANUAL | HAL_GPIO_OUTPUT);
+	hal_msleep(5);
 }
 
 static void enable_phy(void) {
@@ -97,6 +140,7 @@ bool usb_device_init(void) {
 	USB_CLC = 1 << MOD_CLC_RMC_SHIFT;
 	if (s75) {
 		/* S75v40 A02243B8–A02243D8, also seen on v52 (doc/hw/usb.md). */
+		hal_gpio_config(FW89_GPIO_AC_DCD, HAL_GPIO_MANUAL | HAL_GPIO_OUTPUT | HAL_GPIO_HIGH);
 		enable_phy();
 	} else {
 		USB_CONTROL = 0;
@@ -111,18 +155,27 @@ bool usb_device_init(void) {
 
 /* The BSP calls this after preparing EP0. Stock S75 asserts USBHS1 last. */
 bool usb_device_attach(void) {
+	if (!tracing) {
+		started = hal_stm_us();
+		sample_line();
+	}
 	if (hal_pmic_usb(true) < 0)
 		return false;
 	if (!fw89_board_is(FW89_PHONE_S75))
 		enable_phy();
+	/* A PC has seen the pull-up for under 1 ms. A host's reset comes 100 ms later at the earliest. */
+	for (uint32_t t = hal_stm_us(); !tracing && hal_stm_us() - t < 2000;)
+		sample_line();
 	return true;
 }
 
 void usb_stop(void) {
 	hal_irq_disable(VIC_USB_IRQ);
 	hal_sem_destroy(&control);
-	if (tracing && !configured)
+	if (tracing && !configured) {
 		report_bus("unconfigured detach");
+		report_history();
+	}
 	tracing = false;
 	USB_GLOBAL_INT_ENABLE = 0;
 	if (hal_pmic_usb(false) < 0)
@@ -148,11 +201,12 @@ bool usb_start(unsigned units) {
 	saved_pin = hal_gpio_get_config(FW89_GPIO_SERIAL_EN);
 	hal_msleep(1);
 	usb_set_identity(&identity);
+	ep0_out = ep0_in = events = lines = change_count = 0;
+	first_setup = 0xffff;
+	reset_ms = setup_ms = -1;
+	configured = false;
 	if (usb_msc_start(units - 1)) {
-		started = idle_since = hal_stm_us();
-		ep0_out = ep0_in = events = lines = 0;
-		first_setup = 0xffff;
-		configured = false;
+		idle_since = hal_stm_us();
 		tracing = true;
 		hal_log(HAL_LOG_INFO, "usb: clock osc=%x con0=%x con2=%x con3=%x clc=%x ctrl=%x cfg=%x",
 		        (unsigned)CGU_OSC, (unsigned)CGU_CON0, (unsigned)CGU_CON2, (unsigned)CGU_CON3,
@@ -184,7 +238,7 @@ static bool retry_attach(void) {
 }
 
 bool usb_configured(void) {
-	if (checks < 2)
+	if (!configured)
 		sample_bus();
 	if (checks < 2 && control_pending())
 		idle_since = hal_stm_us();
@@ -198,6 +252,7 @@ bool usb_configured(void) {
 		configured = true;
 		checks = 2;
 		report_bus("configured");
+		report_history();
 	}
 	if (checks < 2 && stopwatch_elapsed_ms(idle_since) >= 3000) {
 		report_bus("idle");
