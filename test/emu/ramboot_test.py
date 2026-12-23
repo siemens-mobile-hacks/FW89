@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""RAM-boot acceptance in the emulator's serial-boot mode (doc/ramboot.md,
-doc/ramboot.md).
+"""RAM-boot acceptance in the emulator's serial-boot mode (doc/ramboot.md).
 
 For one board, each payload on a fresh copy of the user's fullflash that the emulator opens
 read-write (emu.py start --rw --serial --wait-serial: it waits in the boot ROM's UART mode and
