@@ -10,6 +10,7 @@
 
 #include <nuttx/kthread.h>
 
+#include <platform/logs.h>
 #include <platform/pmic.h>
 #include <platform/power.h>
 #include <platform/watchdog.h>
@@ -55,6 +56,7 @@ static int watchdog_thread(int argc, char *argv[]) {
 			next = now; /* a stall: no burst of checks to catch up */
 		clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &next, NULL);
 	}
+	platform_log_last_words();
 	return 0;
 }
 #endif

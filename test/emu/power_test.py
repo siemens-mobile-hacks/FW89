@@ -468,7 +468,7 @@ def main():
     name = a.name or f'power-test-{a.board}'
     phone = Phone(name, a.board, Path(a.shots))
     failures = []
-    start = EMU + ['start', name, '--device', f'siemens-{a.board}', '--flash', flash, '--serial',
+    start = EMU + ['start', name, '--device', f'siemens-{a.board}', '--flash', flash, '--rw', '--serial',
                    '--trace-io', 'PMIC,GPIO,RTC,LCD0', '--trace-time']
     started = int(time.time())
     run(start)
@@ -518,6 +518,12 @@ def main():
         elif reset(phone, failures, 'second reset') is None:
             raise StopIteration
         check_hang(phone, failures)
+        # dmesg.log names the hung client: the next start's log is all a phone's owner has.
+        emu_ok('stop', name)
+        if b'wdt: wdt-hang missed its heartbeat' in (ROOT / 'build/run' / name / 'flash.bin').read_bytes():
+            print('hang: the reason is in dmesg.log', flush=True)
+        else:
+            failures.append('hang: the reason did not reach dmesg.log before the switch-off')
         check_window(phone, failures)
     except StopIteration:
         pass

@@ -94,6 +94,7 @@
 #define CRASH_TRIES  3u
 #define CRASH_SETTLE 500u  /* ms for the dump of a thread that asserted */
 #define UNLOGGED_MAX 4
+#define LAST_WORDS_PRIO 219 /* above powerd, below the watchdog */
 
 #define CRASH_MAGIC 0x48535243u /* "CRSH" */
 /* fs/sieffs (NuttX patch 0005) reports this f_type; it keeps the define private. */
@@ -123,6 +124,8 @@ static uint8_t g_ring_buf[RING_SIZE];
 static struct logring g_ring = {.buf = g_ring_buf, .size = RING_SIZE};
 static volatile uint32_t g_pos;           /* the writer's position in the ring */
 static volatile uint32_t g_pending_since; /* uptime ms of the oldest line not yet written */
+static volatile bool g_last_words;        /* platform_log_last_words(): no waiting for a batch */
+static pid_t g_writer;
 static volatile int g_quiet;              /* platform_log_quiet() holds */
 static volatile pid_t g_unlogged[UNLOGGED_MAX];
 static mutex_t g_lock = NXMUTEX_INITIALIZER;
@@ -891,6 +894,7 @@ static int writer(int argc, char *argv[]) {
 		/* Held: write only before the ring would overwrite unwritten lines. */
 		bool due = g_quiet > 0 ? pending >= RING_SIZE - BATCH_BYTES
 		                       : pending >= BATCH_BYTES || now - g_pending_since >= BATCH_MS;
+		due |= g_last_words;
 		int ret = 0;
 		if (pending && due) {
 			ret = flush_locked();
@@ -930,6 +934,14 @@ void platform_log_quiet(bool on) {
 		nxsem_post(&g_wake);
 }
 
+void platform_log_last_words(void) {
+	if (!g_started)
+		return;
+	g_last_words = true;
+	nxsched_set_param(g_writer, &(struct sched_param){.sched_priority = LAST_WORDS_PRIO});
+	nxsem_post(&g_wake);
+}
+
 void fw89_logs_initialize(void) {
 	logfmt_resync(&g_fmt);
 	panic_notifier_chain_register(&g_panic_nb);
@@ -938,5 +950,6 @@ void fw89_logs_initialize(void) {
 		syslog(LOG_ERR, "logs: thread failed %d\n", ret);
 		return;
 	}
+	g_writer = ret;
 	g_started = true;
 }

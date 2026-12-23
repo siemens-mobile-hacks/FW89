@@ -37,6 +37,10 @@ int platform_log_set(bool on);
    negative errno when /data can't take it (the lines stay in the ring). */
 int platform_log_flush(void);
 
+/* The watchdog is about to switch the phone off: the writer saves the ring now, above whichever
+   thread hangs. Doesn't wait; lost if that thread holds /data. */
+void platform_log_last_words(void);
+
 /* Holds (true) or releases (false) the writer's appends while media plays: they wait until the
    last hold goes, unless the ring would otherwise drop lines. Counted; platform_log_flush and
    crash reports still write at once. */

@@ -257,6 +257,9 @@ __attribute__((weak)) void platform_log_quiet(bool on) {
 	(void)on;
 }
 
+__attribute__((weak)) void platform_log_last_words(void) {
+}
+
 __attribute__((weak)) int platform_log_dir(void) {
 	return -ENOSYS;
 }
