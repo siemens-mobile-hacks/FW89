@@ -178,7 +178,13 @@ def exercise(name, flash, payload, cycles, profile, all_keys, artifacts):
         else:
             require(f'light: read {on}' in log, 'wrong light readback')
             require('shell: backlight failed' not in log, 'backlight failed')
-        light = stock_light.classify(stock_light.parse((path / 'trace.log').read_text(errors='replace')))
+        # The emulator buffers the trace: its file can end before what the console already shows.
+        deadline = time.monotonic() + 20
+        while True:
+            light = stock_light.classify(stock_light.parse((path / 'trace.log').read_text(errors='replace')))
+            if light and light['keypad_follows'] or time.monotonic() > deadline:
+                break
+            time.sleep(0.2)
         require(light and (light['boost'], light['level'], light['control_before'],
                            light['keypad_follows']) == ('vboost', level, master, True),
                 f'light path differs from the stock: {light}')
