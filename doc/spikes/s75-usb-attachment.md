@@ -1,5 +1,8 @@
 # Separating S75 attachment from USB storage
 
+See the [S75 USB handoff](../field-reports/2026-12-22-s75-usb-handoff.md)
+for the latest physical failure, flash record and offline reproduction.
+
 **Current status.** The [powered cable swap](#powered-cable-swap)
 now reaches writable storage in the emulator. Physical S75 enumeration
 remains open. The owner has deferred electrical checks. The RAM controls
