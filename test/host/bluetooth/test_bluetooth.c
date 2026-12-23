@@ -60,7 +60,7 @@ int __wrap_clock_gettime(clockid_t clock, struct timespec *t) {
 
 enum {
 	REAUTH = 9, REAUTH_FAILED, REAUTH_WRONG_HANDLE, REAUTH_PIN, REAUTH_WRONG_PEER,
-	REMOTE_ENCRYPT, MANY_DEVICES, EARLY_KEY, PAN_DISCOVERY, LOST_KEY, MISSED_PAGE,
+	REMOTE_ENCRYPT, MANY_DEVICES, EARLY_KEY, PAN_DISCOVERY, LOST_KEY, MISSED_PAGE, REFUSED,
 };
 
 int platform_bt_set_baud(uint32_t rate) {
@@ -188,11 +188,16 @@ int platform_bt_write(const uint8_t *data, size_t size) {
 					incoming = 1;
 					return 0;
 				}
-				uint8_t reject[] = {12,0,1,0, 3,21,8,0, 0,0,65,0,2,0,0,0};
+				uint8_t reject[] = {12,0,1,0, 3,21,8,0, 0,0,0,0,2,0,0,0};
 				acl(reject, sizeof(reject), 0x20);
 				return 0;
 			}
 			assert(data[13] == 15);
+			if (mode == REFUSED) { /* without channel ids, as some stacks refuse */
+				uint8_t refuse[] = {12,0,1,0, 3,1,8,0, 0,0,0,0,4,0,0,0};
+				acl(refuse, sizeof(refuse), 0x20);
+				return 0;
+			}
 			if (mode == PAN_DISCOVERY) {
 				uint8_t open[] = {8,0,1,0, 2,9,4,0, 1,0,66,0};
 				acl(open, sizeof(open), 0x20);
@@ -216,7 +221,9 @@ int platform_bt_write(const uint8_t *data, size_t size) {
 			}
 			pan_configure();
 		} else if (mode == PAN_DISCOVERY && data[9] == 4 && data[10] == 10) {
-			uint8_t config[] = {18,0,1,0, 4,3,4,0,65,0,0,0, 5,10,6,0,65,0,0,0,0,0};
+			/* The first answer to our configuration is "pending". */
+			uint8_t config[] = {28,0,1,0, 5,10,6,0,65,0,0,0,4,0, 4,3,4,0,65,0,0,0,
+			                    5,10,6,0,65,0,0,0,0,0};
 			uint8_t browse[] = {18,0,65,0, 6,0,1,0,13, 0x35,3,0x19,0x10,2, 0xff,0xff,0x35,3,9,0,1,0};
 			acl(config, sizeof(config), 0x20);
 			acl(browse, sizeof(browse), 0x20);
@@ -471,6 +478,14 @@ static struct fw89_bluetooth_status wait_link(enum fw89_bt_link link) {
 	fprintf(stderr,"waiting for %d saw %d link error %d, state %d err %d, mode %d\n",link,s.link,s.link_error,s.state,s.error,mode);
 	assert(0);
 	return s;
+}
+
+static void test_refusal(void) {
+	uint8_t out[20];
+	assert(avdtp_refuse((uint8_t[]){0x50, 3, 4, 4}, out) == 4);
+	assert(!memcmp(out, (uint8_t[]){0x53, 3, 0, 0x31}, 4));
+	assert(avdtp_refuse((uint8_t[]){0x20, 6, 4}, out) == 3);
+	assert(!memcmp(out, (uint8_t[]){0x23, 6, 0x31}, 3));
 }
 
 static void test_headphone_codecs(void) {
@@ -853,6 +868,7 @@ int main(void) {
 	for (unsigned i = 0; i < sizeof(attributes); i++)
 		assert(bt_sdp_profiles(attributes, i) == -EPROTO);
 	assert(!bt_sdp_profiles((uint8_t[]){0x36,0,0}, 3));
+	test_refusal();
 	test_headphone_codecs();
 	test_passthrough();
 	test_sbc_packets();
@@ -898,6 +914,9 @@ int main(void) {
 	mode = 3;
 	assert(!fw89_bluetooth_connect(peer, "0123"));
 	assert(wait_link(FW89_BT_LINK_ERROR).link_error == -EACCES);
+	mode = REFUSED;
+	assert(!fw89_bluetooth_connect(peer, "0123"));
+	assert(wait_link(FW89_BT_LINK_ERROR).link_error == -ECONNREFUSED);
 	mode = 4;
 	assert(!fw89_bluetooth_connect(peer, "0123"));
 	assert(wait_link(FW89_BT_LINK_ERROR).link_error == -EPROTO);

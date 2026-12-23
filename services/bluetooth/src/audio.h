@@ -4,6 +4,8 @@
 #include <stdbool.h>
 
 int avdtp_command(const uint8_t *in, size_t n, uint8_t out[20], bool media);
+/* A refusal (Bad State) of the command p, of at least two bytes: its size in out. */
+int avdtp_refuse(const uint8_t *p, uint8_t *out);
 bool avdtp_open(void);
 int avdtp_packet(uint8_t *out, size_t mtu);
 void avdtp_reset(void);

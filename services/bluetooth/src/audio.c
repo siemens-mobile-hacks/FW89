@@ -367,6 +367,16 @@ static void set_playing(bool playing) {
 	bt_link_update(playing ? BT_CONNECTED : BT_CONFIGURING, NULL);
 }
 
+int avdtp_refuse(const uint8_t *p, uint8_t *out) {
+	size_t i = 2;
+	out[0] = (p[0] & 0xf0) | 3;
+	out[1] = p[1];
+	if (p[1] == 3 || p[1] == 5 || p[1] == 7 || p[1] == 9)
+		out[i++] = 0; /* no category or stream to blame */
+	out[i++] = 0x31;
+	return i;
+}
+
 int avdtp_command(const uint8_t *p, size_t n, uint8_t out[20], bool media) {
 	if (n < 2 || (p[0] & 15))
 		return -EPROTO;

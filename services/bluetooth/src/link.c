@@ -385,8 +385,12 @@ static int incoming(struct link *l, uint8_t code, uint8_t id, const uint8_t *p, 
 		c->tx = true;
 		return signal_send(l, 5, id, rsp, 6);
 	}
-	if (n < 6 || id != 10 + i || get(p + 4))
+	if (n < 6 || id != 10 + i)
 		return protocol_error(__LINE__);
+	if (get(p + 4) == 4) /* pending: the answer follows */
+		return 0;
+	if (get(p + 4))
+		return -EPROTONOSUPPORT;
 	c->rx = true;
 	return 0;
 }
@@ -399,12 +403,14 @@ static int open_service(struct link *l, unsigned i) {
 
 static int accept_service(struct link *l, unsigned id, const uint8_t *p, size_t n) {
 	unsigned i = l->opening;
-	if (!i || n != 8 || id != 20 + i || get(p + 2) != CID + i)
+	if (!i || n != 8 || id != 20 + i)
 		return protocol_error(__LINE__);
 	if (get(p + 4) == 1)
 		return 0;
-	if (get(p + 4) || get(p) < CID)
+	if (get(p + 4)) /* the channel ids mean nothing in a refusal */
 		return -ECONNREFUSED;
+	if (get(p + 2) != CID + i || get(p) < CID)
+		return protocol_error(__LINE__);
 	struct channel *c = &l->channels[i];
 	*c = (struct channel){.local = CID + i, .remote = get(p), .mtu = 672};
 	uint8_t cfg[] = {0,0,0,0,1,2,0,0};
@@ -424,12 +430,14 @@ static int signal_one(struct link *l, uint8_t code, uint8_t id, const uint8_t *p
 	case 1:
 		return -EPROTONOSUPPORT;
 	case 3:
-		if (n != 8 || id != 1 || l->phase != CHANNEL || get(p + 2) != CID)
+		if (n != 8 || id != 1 || l->phase != CHANNEL)
 			return protocol_error(__LINE__);
 		if (get(p + 4) == 1)
 			return 0;
-		if (get(p + 4) || get(p) < 0x40)
+		if (get(p + 4)) /* the channel ids mean nothing in a refusal */
 			return -ECONNREFUSED;
+		if (get(p + 2) != CID || get(p) < 0x40)
+			return protocol_error(__LINE__);
 		l->cid = get(p);
 		l->phase = CONFIG;
 		put(r, l->cid);
@@ -569,8 +577,12 @@ static int channel_data(struct link *l, uint16_t cid, const uint8_t *p, size_t n
 			/* A sink can discover our endpoints while our own transaction
 			 * is outstanding. Only allow queries until setup completes. */
 			bool query = p[1] == 1 || p[1] == 2 || p[1] == 12;
-			if (l->control_size || (l->phase != ONLINE && !(negotiating && query)))
+			if (l->control_size)
 				return protocol_error(__LINE__);
+			if (l->phase != ONLINE && !(negotiating && query)) {
+				l->control_size = avdtp_refuse(p, l->control_reply);
+				return 0;
+			}
 			int len = avdtp_command(p, n, l->control_reply, l->channels[2].tx && l->channels[2].rx);
 			if (len < 0)
 				return len;
@@ -1063,7 +1075,8 @@ int bt_link_run(struct bt_request *req) {
 	if (rc == -ETIMEDOUT && l->phase == PAGE)
 		puts("bluetooth: the device did not answer");
 	else if (rc)
-		printf("bluetooth: link phase %u error %d\n", (unsigned)l->phase, rc);
+		printf("bluetooth: link phase %u mode %d error %d\n", (unsigned)l->phase,
+		        (int)l->request->mode, rc);
 	if (l->pan)
 		bt_pan_stop();
 	if (l->active) {
