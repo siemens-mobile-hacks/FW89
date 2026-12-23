@@ -83,6 +83,7 @@ static char path[PATH_SIZE];
 static uint8_t work[4096];
 static bool (*idle)(void *);
 static void *idle_arg;
+static bool stopped;
 
 DSTATUS disk_status(BYTE drive) {
 	return drive || !active ? STA_NOINIT : 0;
@@ -355,7 +356,144 @@ static bool append(size_t end, const char *name) {
 	return true;
 }
 
-static bool export_tree(unsigned depth) {
+static struct entry *lookup(const struct tree *tree, const char *name) {
+	uint32_t hash = path_hash(name);
+	for (struct entry *e = tree->buckets[hash % ARRAY_SIZE(tree->buckets)]; e; e = e->chain)
+		if (e->hash == hash && same_path(e->path, name))
+			return e;
+	return NULL;
+}
+
+/* The view's folders are written directly: FatFs searches a folder up to three times for each new
+ * file, which took three quarters of the time with thousands of files. */
+struct folder {
+	uint32_t first, cluster; /* 0 for the root */
+	unsigned entries, names;
+};
+
+static uint32_t next_cluster;
+
+static uint8_t *fat_entry(uint32_t cluster) {
+	return cached(fs.fatbase + cluster / 256)->bytes + 2 * (cluster % 256);
+}
+
+static void put16(uint8_t *p, unsigned n) {
+	p[0] = n;
+	p[1] = n >> 8;
+}
+
+/* A chain of consecutive clusters. */
+static bool allocate(uint32_t count, uint32_t *first) {
+	if (count > fs.n_fatent - next_cluster)
+		return false;
+	*first = next_cluster;
+	for (; count; count--, next_cluster++)
+		put16(fat_entry(next_cluster), count > 1 ? next_cluster + 1 : 0xffff);
+	return true;
+}
+
+static bool grow(struct folder *f) {
+	uint32_t cluster;
+	if (!allocate(1, &cluster))
+		return false;
+	memset(work, 0, SECTOR);
+	for (unsigned i = 0; i < fs.csize; i++)
+		if (disk_write(0, work, fs.database + (cluster - 2) * fs.csize + i, 1) != RES_OK)
+			return false;
+	if (f->cluster)
+		put16(fat_entry(f->cluster), cluster);
+	else
+		f->first = cluster;
+	f->cluster = cluster;
+	return true;
+}
+
+static uint8_t *next_entry(struct folder *f) {
+	unsigned n = f->entries, sector;
+	if (f->cluster) {
+		n %= fs.csize * 16;
+		if (!n && f->entries && !grow(f))
+			return NULL;
+		sector = fs.database + (f->cluster - 2) * fs.csize + n / 16;
+	} else {
+		if (n == fs.n_rootdir)
+			return NULL;
+		sector = fs.dirbase + n / 16;
+	}
+	f->entries++;
+	return cached(sector)->bytes + n % 16 * 32;
+}
+
+static bool short_entry(struct folder *f, const char name[11], bool dir, uint32_t cluster, uint32_t size) {
+	uint8_t *p = next_entry(f);
+	if (!p)
+		return false;
+	memcpy(p, name, 11);
+	p[11] = dir ? AM_DIR : AM_ARC;
+	put16(p + 24, (FF_NORTC_YEAR - 1980) << 9 | FF_NORTC_MON << 5 | FF_NORTC_MDAY);
+	put16(p + 26, cluster);
+	put16(p + 28, size);
+	put16(p + 30, size >> 16);
+	return true;
+}
+
+/* The name in UTF-16, or 0 if FAT can't have it. */
+static unsigned long_name(const char *s, uint16_t *out) {
+	unsigned n = 0;
+	while (*s) {
+		uint8_t c = *s++;
+		int more = c >= 0xf0 ? 3 : c >= 0xe0 ? 2 : c >= 0xc0 ? 1 : 0;
+		if (c < ' ' || c == 0x7f || (c >= 0x80 && c < 0xc2) || c > 0xf4)
+			return 0;
+		uint32_t u = more ? c & (0x3f >> more) : c;
+		for (int i = more; i; i--, s++) {
+			if ((*s & 0xc0) != 0x80)
+				return 0;
+			u = u << 6 | (*s & 0x3f);
+		}
+		if ((more == 2 && u < 0x800) || (more == 3 && (u < 0x10000 || u > 0x10ffff)) ||
+		        (u >= 0xd800 && u < 0xe000) || n + 1 + (u > 0xffff) > FF_MAX_LFN)
+			return 0;
+		if (u > 0xffff) {
+			out[n++] = 0xd7c0 + (u >> 10);
+			u = 0xdc00 | (u & 0x3ff);
+		}
+		out[n++] = u;
+	}
+	return n;
+}
+
+/* Every file gets a long name, with a short name that is just the folder's count: "~000001A". */
+static bool is_short_name(const char *name) {
+	return name[0] == '~' && strlen(name) == 8 && strspn(name + 1, "0123456789ABCDEFabcdef") == 7;
+}
+
+static bool named_entry(struct folder *f, const uint16_t *name, unsigned length, bool dir,
+                        uint32_t cluster, uint32_t size) {
+	static const uint8_t places[13] = {1, 3, 5, 7, 9, 14, 16, 18, 20, 22, 24, 28, 30};
+	char alias[12];
+	snprintf(alias, sizeof(alias), "~%07X   ", f->names++ & 0xfffffff);
+	uint8_t sum = 0;
+	for (unsigned i = 0; i < 11; i++)
+		sum = (sum >> 1 | sum << 7) + alias[i];
+	unsigned parts = (length + 12) / 13;
+	for (unsigned part = parts; part; part--) {
+		uint8_t *p = next_entry(f);
+		if (!p)
+			return false;
+		p[0] = part | (part == parts ? 0x40 : 0);
+		p[11] = 0x0f;
+		p[13] = sum;
+		for (unsigned i = 0; i < 13; i++) {
+			unsigned at = (part - 1) * 13 + i;
+			put16(p + places[i], at < length ? name[at] : at == length ? 0 : 0xffff);
+		}
+	}
+	return short_entry(f, alias, dir, cluster, size);
+}
+
+static bool export_tree(struct folder *folder, unsigned depth) {
+	static uint16_t name[FF_MAX_LFN];
 	if (depth > MAX_DEPTH)
 		return false;
 	DIR *dir = opendir(path);
@@ -366,6 +504,7 @@ static bool export_tree(unsigned depth) {
 	struct dirent *de;
 	for (;;) {
 		if (!idle(idle_arg)) {
+			stopped = true;
 			ok = false;
 			break;
 		}
@@ -378,7 +517,8 @@ static bool export_tree(unsigned depth) {
 		if (!strcmp(de->d_name, ".") || !strcmp(de->d_name, ".."))
 			continue;
 		struct stat st;
-		if (!append(end, de->d_name)) {
+		unsigned length = is_short_name(de->d_name) ? 0 : long_name(de->d_name, name);
+		if (!length || !append(end, de->d_name)) {
 			printf("usb: cannot represent %s/%s\n", path, de->d_name);
 			continue;
 		}
@@ -393,28 +533,28 @@ static bool export_tree(unsigned depth) {
 			ok = false;
 			break;
 		}
-		bool isdir = S_ISDIR(st.st_mode);
-		const char *name = relative(path);
-		FRESULT result = isdir ? f_mkdir(name) : f_open(&file, name, FA_WRITE | FA_CREATE_NEW);
-		if (result == FR_INVALID_NAME || result == FR_EXIST) {
+		if (lookup(&active->files, path)) {
 			printf("usb: cannot represent %s\n", path);
 			path[end] = 0;
 			continue;
 		}
-		if (result != FR_OK) {
-			ok = false;
-			break;
-		}
-		struct entry *e = add(&active->files, isdir, st.st_size);
+		bool isdir = S_ISDIR(st.st_mode);
+		uint32_t size = isdir ? 0 : st.st_size, cluster = 0;
+		struct entry *e = add(&active->files, isdir, size);
 		ok = e != NULL;
-		if (isdir)
-			ok = ok && export_tree(depth + 1);
-		else {
-			if (ok && e->size)
-				ok = f_expand(&file, e->size, 1) == FR_OK &&
-				     extent(e, file.obj.sclust, (e->size + SECTOR - 1) / SECTOR, 0);
-			if (f_close(&file) != FR_OK)
-				ok = false;
+		if (isdir) {
+			struct folder child = {0};
+			ok = ok && grow(&child) &&
+			     named_entry(folder, name, length, true, child.first, 0) &&
+			     short_entry(&child, ".          ", true, child.first, 0) &&
+			     short_entry(&child, "..         ", true, folder->first, 0) &&
+			     export_tree(&child, depth + 1);
+		} else {
+			uint32_t bytes = fs.csize * SECTOR;
+			if (ok && size)
+				ok = allocate(size / bytes + !!(size % bytes), &cluster) &&
+				     extent(e, cluster, (size + SECTOR - 1) / SECTOR, 0);
+			ok = ok && named_entry(folder, name, length, false, cluster, size);
 		}
 		if (!ok)
 			break;
@@ -422,14 +562,6 @@ static bool export_tree(unsigned depth) {
 	}
 	closedir(dir);
 	return ok;
-}
-
-static struct entry *lookup(const struct tree *tree, const char *name) {
-	uint32_t hash = path_hash(name);
-	for (struct entry *e = tree->buckets[hash % ARRAY_SIZE(tree->buckets)]; e; e = e->chain)
-		if (e->hash == hash && same_path(e->path, name))
-			return e;
-	return NULL;
 }
 
 /* Reject cycles, shared clusters and chains inconsistent with the length.
@@ -708,30 +840,17 @@ static void release(void *ctx) {
 
 /* The disk is larger than the volume, for what clusters round up. Mark the surplus as bad, so
  * that the host sees the free space the volume really has. */
-static bool limit_free(uint32_t bytes) {
-	uint32_t left = bytes / (fs.csize * SECTOR), size = fs.fsize, first = fs.fatbase;
-	uint8_t fat[SECTOR];
-	for (uint32_t cluster = 2; cluster < fs.n_fatent;) {
-		uint32_t sector = cluster / 256;
-		if (disk_read(0, fat, first + sector, 1) != RES_OK)
-			return false;
-		bool changed = false;
-		for (; cluster < fs.n_fatent && cluster / 256 == sector; cluster++) {
-			uint8_t *entry = fat + 2 * (cluster % 256);
-			if (entry[0] || entry[1])
-				continue;
-			if (left) {
-				left--;
-				continue;
-			}
-			entry[0] = 0xf7;
-			entry[1] = 0xff;
-			changed = true;
-		}
-		if (changed && (disk_write(0, fat, first + sector, 1) != RES_OK ||
-		                disk_write(0, fat, first + size + sector, 1) != RES_OK))
-			return false;
+static bool finish_fat(uint32_t bytes) {
+	uint32_t left = bytes / (fs.csize * SECTOR);
+	for (uint32_t c = next_cluster; c < fs.n_fatent; c++) {
+		if (left)
+			left--;
+		else
+			put16(fat_entry(c), 0xfff7);
 	}
+	for (uint32_t i = 0; i < fs.fsize; i++)
+		if (disk_write(0, cached(fs.fatbase + i)->bytes, fs.fatbase + fs.fsize + i, 1) != RES_OK)
+			return false;
 	return true;
 }
 
@@ -741,6 +860,7 @@ void usb_files_open(struct usb_disk *disk, const char *root, bool (*poll)(void *
 		return;
 	idle = poll;
 	idle_arg = arg;
+	stopped = false;
 	active = calloc(1, sizeof(*active));
 	if (!active)
 		return;
@@ -765,16 +885,19 @@ void usb_files_open(struct usb_disk *disk, const char *root, bool (*poll)(void *
 	active->first_data = active->sectors;
 	active->pages = calloc((active->sectors + PAGE - 1) / PAGE, sizeof(*active->pages));
 	MKFS_PARM cfg = {
-	        .fmt = FM_SFD | FM_FAT, .n_fat = 2, .au_size = active->sectors > 128000 ? 2048 : active->sectors > 60000 ? 1024 : 512};
+	        .fmt = FM_SFD | FM_FAT, .n_fat = 2, .n_root = 1024,
+	        .au_size = active->sectors > 128000 ? 2048 : active->sectors > 60000 ? 1024 : 512};
 	strcpy(path, root);
 	bool ok = active->pages && f_mkfs("", &cfg, work, sizeof(work)) == FR_OK &&
 	          f_mount(&fs, "", 1) == FR_OK && fs.fs_type == FS_FAT16 &&
-	          f_setlabel(root + 1) == FR_OK && export_tree(0) &&
-	          limit_free(st.f_bfree * st.f_bsize) &&
-	          locate(&active->files, &active->locations, &active->location_count);
+	          f_setlabel(root + 1) == FR_OK;
 	f_mount(NULL, "", 0);
+	next_cluster = 2;
+	struct folder top = {.entries = 1}; /* the label */
+	ok = ok && export_tree(&top, 0) && finish_fat(st.f_bfree * st.f_bsize) &&
+	          locate(&active->files, &active->locations, &active->location_count);
 	if (!ok) {
-		printf("usb: export %s failed at %s\n", root, path);
+		printf("usb: export %s %s at %s\n", root, stopped ? "stopped" : "failed", path);
 		release(active);
 		return;
 	}

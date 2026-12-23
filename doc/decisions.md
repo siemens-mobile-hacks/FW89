@@ -6148,7 +6148,9 @@ or on disconnect if the host did not eject it.
 - Build the views after the host configures the device, in a thread below the UI and only once
   the phone has started. Answer the host meanwhile: these disks report "becoming ready". Make each
   view larger than its volume, since clusters round up thousands of small files, and mark the
-  surplus clusters bad so the host sees the volume's own free space.
+  surplus clusters bad so the host sees the volume's own free space. Write its folders directly:
+  FatFs searches a folder again for every new file. Every file gets a long name and a counted
+  short name (`~000001A`).
   Free space is approximate. Staging needs extra room and replacing several
   files is not atomic. Eject before unplugging so the PC flushes its own
   writes and can report errors. Reformatting these virtual disks is unsupported.

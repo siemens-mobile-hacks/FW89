@@ -167,6 +167,8 @@ int main(void) {
 	assert(!mkdir("data/Folder", 0700) && !mkdir("data/Folder/sub", 0700));
 	put("data/Folder/sub/track.txt", "deep");
 	put("data/invalid:name", "kept");
+	put("data/~000000a", "kept"); /* would match a short name */
+	put("data/\xf0\x9f\x98\x80 smile", "emoji");
 	assert(!symlink("absent", "data/unresolved"));
 	struct usb_disk disk = {.label = "data"};
 	usb_files_open(&disk, "data", poll, &disk);
@@ -225,6 +227,9 @@ int main(void) {
 	}
 	assert(!rmdir("data/FOLDER/Sub") && !rmdir("data/FOLDER"));
 	check("data/invalid:name", "kept");
+	check("data/~000000a", "kept");
+	check("data/\xf0\x9f\x98\x80 smile", "emoji");
+	assert(!unlink("data/~000000a") && !unlink("data/\xf0\x9f\x98\x80 smile"));
 	assert(!unlink("data/invalid:name") && !unlink("data/unresolved"));
 	check("data/Music/Track 01.txt", "content");
 	FILE *large = fopen("data/large.bin", "rb");
