@@ -2,10 +2,16 @@
 /*
  * Text view (licence texts; the mockups' .lt) and the empty state (.empty).
  */
+#include <string.h>
+
 #include "ui/core.h"
 
+/* A label longer than this is cut at its next line end. LVGL measures a label from its top for
+ * every redraw: one label for the whole system log took 175 ms per key at its end. */
+#define PART_BYTES 400u
+
 struct text_w {
-	lv_obj_t *label, *thumb;
+	lv_obj_t *text, *thumb;
 	int32_t height; /* of the text */
 	enum ui_type font;
 };
@@ -17,13 +23,26 @@ static void place(fw89_screen *s) {
 		s->text_scroll = max;
 	if (s->text_scroll < 0)
 		s->text_scroll = 0;
-	lv_obj_set_y(w->label, -s->text_scroll);
+	lv_obj_set_y(w->text, -s->text_scroll);
 	if (w->thumb) {
 		int32_t th = (vh * vh + w->height / 2) / w->height;
 		if (th < 8)
 			th = 8;
 		lv_obj_set_height(w->thumb, th);
 		lv_obj_set_y(w->thumb, max > 0 ? ((vh - th) * s->text_scroll + max / 2) / max : 0);
+	}
+}
+
+static void add_parts(lv_obj_t *box, enum ui_type font, const char *text) {
+	for (const char *end; text; text = end) {
+		size_t n = strlen(text);
+		end = n > PART_BYTES ? strchr(text + PART_BYTES, '\n') : NULL;
+		if (end)
+			n = (size_t)(end++ - text);
+		lv_obj_t *label = ui_label(box, font, UI_C_TEXT2, NULL);
+		lv_label_set_text_fmt(label, "%.*s", (int)n, text);
+		ui_label_wrap(label, 0);
+		lv_obj_set_width(label, LV_PCT(100));
 	}
 }
 
@@ -39,14 +58,14 @@ void ui_textview_build(fw89_screen *s, const char *text) {
 	lv_obj_set_size(area, UI_SCREEN_W, ui_body_height(s));
 	lv_obj_add_event_cb(area, on_delete, LV_EVENT_DELETE, w);
 	w->font = s->text_log ? UI_T_SMALL : UI_T_CAPTION;
-	w->label = ui_label(area, w->font, UI_C_TEXT2, text);
-	ui_label_wrap(w->label, 0);
-	lv_obj_set_width(w->label, UI_SCREEN_W);
-	lv_obj_set_style_pad_left(w->label, UI_PAD, 0);
-	lv_obj_set_style_pad_right(w->label, UI_PAD + UI_SCROLLBAR + 2, 0);
-	lv_obj_set_style_pad_ver(w->label, UI_SPACE_S, 0);
-	lv_obj_update_layout(w->label);
-	w->height = lv_obj_get_height(w->label);
+	w->text = ui_col(area, 0);
+	lv_obj_set_size(w->text, UI_SCREEN_W, LV_SIZE_CONTENT);
+	lv_obj_set_style_pad_left(w->text, UI_PAD, 0);
+	lv_obj_set_style_pad_right(w->text, UI_PAD + UI_SCROLLBAR + 2, 0);
+	lv_obj_set_style_pad_ver(w->text, UI_SPACE_S, 0);
+	add_parts(w->text, w->font, text ? text : "");
+	lv_obj_update_layout(w->text);
+	w->height = lv_obj_get_height(w->text);
 	if (w->height > ui_body_height(s)) {
 		lv_obj_t *bar = ui_box(area);
 		lv_obj_set_size(bar, UI_SCROLLBAR, ui_body_height(s));
