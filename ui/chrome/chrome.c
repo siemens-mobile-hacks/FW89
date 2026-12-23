@@ -290,6 +290,8 @@ void ui_statusbar_update(lv_obj_t *bar) {
 		bluetooth_symbol(bar, px);
 		used += px;
 	}
+	if (ui_status.usb)
+		ui_icon(bar, FW89_ICON_USB | FW89_ICON_FILL, UI_IS_STATUS, UI_C_TEXT);
 	if (ui_status.playing >= 0)
 		ui_icon(bar, (ui_status.playing ? FW89_ICON_PLAY : FW89_ICON_PAUSE) | FW89_ICON_FILL,
 		        UI_IS_STATUS, UI_C_TEXT);
@@ -297,7 +299,7 @@ void ui_statusbar_update(lv_obj_t *bar) {
 		ui_icon(bar, FW89_ICON_LOCK_SIMPLE | FW89_ICON_FILL, UI_IS_STATUS, UI_C_TEXT);
 	if (ui_status.card)
 		ui_icon(bar, FW89_ICON_SIM_CARD | FW89_ICON_FILL, UI_IS_STATUS, UI_C_TEXT);
-	used += px * ((ui_status.playing >= 0) + ui_status.locked + ui_status.card + 1);
+	used += px * ((ui_status.playing >= 0) + ui_status.locked + ui_status.card + ui_status.usb + 1);
 	if (!UI_DENSITY_COMPACT) {
 		snprintf(buf, sizeof(buf), "%u%%", ui_status.battery);
 		ui_label(bar, UI_T_CAPTION_STRONG, UI_C_TEXT, buf);

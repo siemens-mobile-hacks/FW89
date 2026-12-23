@@ -1,4 +1,5 @@
 /* SPDX-License-Identifier: MIT */
+#include <errno.h>
 #include <pthread.h>
 #include <sched.h>
 #include <stdio.h>
@@ -18,9 +19,30 @@
 /* Below the UI, as other background file work (D127). The caller, powerd, runs above it. */
 #define USB_PRIORITY 80
 
+#define REPORT_MS    250
+#define QUIET_MS     1500 /* without a write: the PC has nothing more to send */
+#define EJECTED_MS   1000 /* the PC still asks about a disk it ejected */
+#define RECONNECT_MS 500  /* for the PC to notice */
+
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 static bool running, present, started;
 static unsigned generation;
+static struct storaged_usb_status status;
+static enum storaged_usb_action wanted; /* 0 for none */
+static uint32_t reported;
+
+static struct {
+	unsigned id, count;
+	struct usb_disk disks[4];
+	uint64_t bytes; /* on the volumes, for the listing's progress */
+	bool attached;
+} host;
+
+static uint32_t now_ms(void) {
+	struct timespec t;
+	clock_gettime(CLOCK_MONOTONIC, &t);
+	return (uint32_t)t.tv_sec * 1000u + (uint32_t)(t.tv_nsec / 1000000);
+}
 
 static bool connected(unsigned id) {
 	pthread_mutex_lock(&lock);
@@ -29,90 +51,226 @@ static bool connected(unsigned id) {
 	return active;
 }
 
-struct opening {
-	unsigned id, count;
-	struct usb_disk *disks;
-};
+static enum storaged_usb_action wish(void) {
+	pthread_mutex_lock(&lock);
+	enum storaged_usb_action action = wanted;
+	pthread_mutex_unlock(&lock);
+	return action;
+}
+
+/* The numbers, a few times a second. */
+static void report(void) {
+	uint32_t now = now_ms();
+	if (now - reported < REPORT_MS)
+		return;
+	reported = now;
+	pthread_mutex_lock(&lock);
+	struct storaged_usb_status old = status;
+	status.files = usb_work.files;
+	status.read_kib = usb_work.read / 2;
+	status.written_kib = usb_work.written / 2;
+	status.unsaved_kib = (usb_work.unsaved + 1) / 2;
+	if (status.phase == STORAGED_USB_SAVING) {
+		status.writes = status.writes || usb_work.total;
+		uint8_t percent = usb_work.total ? (uint64_t)usb_work.done * 100 / usb_work.total : 0;
+		/* The plan gets more exact on the way. */
+		status.percent = percent > status.percent ? percent : status.percent;
+	} else if (status.phase == STORAGED_USB_LISTING) {
+		uint64_t percent = host.bytes ? usb_work.listed * 100 / host.bytes : 0;
+		status.percent = percent < 99 ? percent : 99;
+	}
+	struct storaged_usb_status new = status;
+	pthread_mutex_unlock(&lock);
+	if (memcmp(&old, &new, sizeof(new)))
+		usb_publish(&new);
+}
+
+/* lock held. */
+static void set_phase(enum storaged_usb_phase phase) {
+	if (status.phase == phase)
+		return;
+	status.phase = phase;
+	status.percent = 0;
+	status.writes = false;
+	usb_publish(&status);
+}
+
+static void enter(enum storaged_usb_phase phase) {
+	pthread_mutex_lock(&lock);
+	set_phase(phase);
+	pthread_mutex_unlock(&lock);
+}
 
 /* The PC must get answers while the files are listed: Linux gives up on a disk after about 20 s. */
 static bool serve(void *arg) {
-	struct opening *o = arg;
-	while (connected(o->id)) {
-		if (!usb_configured() || !usb_msc_poll(o->disks, o->count))
+	(void)arg;
+	report();
+	while (connected(host.id) && !wish()) {
+		if (!usb_configured() || !usb_msc_poll(host.disks, host.count))
 			return true;
 	}
 	return false;
 }
 
+static void save_step(void) {
+	report();
+	/* A PC that reads the card all the time must not hold up the save. */
+	for (unsigned i = 0; i < 8 && host.attached && connected(host.id) && usb_configured(); i++)
+		if (!usb_msc_poll(host.disks, host.count))
+			break;
+}
+
+static void save(struct usb_disk *d) {
+	if (!d->sync || !d->dirty(d->ctx))
+		return;
+	pthread_mutex_lock(&lock);
+	enum storaged_usb_phase before = status.phase;
+	set_phase(STORAGED_USB_SAVING);
+	pthread_mutex_unlock(&lock);
+	uint32_t start = now_ms();
+	d->opening = true;
+	usb_work.done = usb_work.total = 0;
+	usb_work.step = save_step;
+	bool ok = d->sync(d->ctx);
+	usb_work.step = NULL;
+	d->opening = false;
+	printf("usb: %s %s in %lu ms\n", d->label, ok ? "saved" : "sync failed", (unsigned long)(now_ms() - start));
+	pthread_mutex_lock(&lock);
+	status.failures += !ok;
+	/* Without the cable nothing else follows, the next disk's save is shown as the same one. */
+	if (host.attached)
+		set_phase(before);
+	pthread_mutex_unlock(&lock);
+}
+
+static void release(struct usb_disk *d) {
+	if (d->release)
+		d->release(d->ctx);
+	d->release = NULL;
+	d->sync = NULL;
+}
+
+/* Saves what the PC ejected or stopped. True if a disk went back to the phone. */
+static bool flush(void) {
+	bool gone = false;
+	for (unsigned i = 0; i < host.count; i++) {
+		struct usb_disk *d = &host.disks[i];
+		if (!d->flush)
+			continue;
+		d->flush = false;
+		save(d);
+		if (d->ejected) {
+			release(d);
+			gone = true;
+		}
+	}
+	return gone;
+}
+
+static bool all_ejected(void) {
+	unsigned ejected = 0;
+	for (unsigned i = 0; i < host.count; i++) {
+		ejected += host.disks[i].ejected;
+		if (host.disks[i].sectors && !host.disks[i].ejected)
+			return false;
+	}
+	return ejected;
+}
+
+static void open_disks(const char *const *mounts, bool card) {
+	printf("usb: host configured %u disks\n", host.count);
+	usb_work.files = 0;
+	usb_work.listed = 0;
+	enter(STORAGED_USB_LISTING);
+	if (card)
+		usb_card_open(host.disks);
+	/* The host sees the files as they are now, and the log's writer waits until it is done. */
+	platform_log_flush();
+	for (unsigned i = card; i < host.count; ++i)
+		host.disks[i].opening = true;
+	for (unsigned i = card; i < host.count && serve(NULL); ++i)
+		usb_files_open(&host.disks[i], mounts[i], serve, NULL);
+	for (unsigned i = card; i < host.count; ++i)
+		host.disks[i].opening = false;
+	for (unsigned i = 0; i < host.count; ++i)
+		printf("usb: %s %lu sectors %s\n", host.disks[i].label,
+		        (unsigned long)host.disks[i].sectors, host.disks[i].writable ? "rw" : "ro");
+}
+
 static void session(unsigned id) {
 	static const char *const paths[] = {"/data", "/cache", "/config"};
 	const char *mounts[4];
-	struct usb_disk disks[4] = {0};
 	struct platform_board_device dev;
 	platform_board_device(&dev);
+	memset(&host, 0, sizeof(host));
+	host.id = id;
 	unsigned n = dev.has_card;
 	if (dev.has_card)
-		disks[0].label = "SDCARD";
+		host.disks[0].label = "SDCARD";
 	for (unsigned i = 0; i < 3; ++i) {
 		struct statfs st;
 		if (!statfs(paths[i], &st) && st.f_type == 0x53494546) {
 			mounts[n] = paths[i];
-			disks[n++].label = paths[i] + 1;
+			host.disks[n++].label = paths[i] + 1;
+			host.bytes += (uint64_t)(st.f_blocks - st.f_bfree) * st.f_bsize;
 		}
 	}
+	host.count = n;
 	if (!n || !usb_start(n)) {
 		printf("usb: start failed (%u disks)\n", n);
 		return;
 	}
+	host.attached = true;
 	obexd_serial_detached();
 	printf("usb: pull-up requested, waiting for host\n");
 	bool opened = false;
-	unsigned ejected = 0;
+	uint32_t written = usb_work.written, last_write = now_ms() - QUIET_MS, gone_at = 0;
 	while (connected(id)) {
+		if (wish()) {
+			if (!opened || now_ms() - last_write >= QUIET_MS)
+				break;
+			enter(STORAGED_USB_FINISHING);
+		}
+		if (!all_ejected())
+			gone_at = 0;
+		else if (!gone_at)
+			gone_at = now_ms() | 1;
+		else if (now_ms() - gone_at >= EJECTED_MS)
+			break;
 		if (usb_configured()) {
 			if (!opened) {
-				printf("usb: host configured %u disks\n", n);
-				if (dev.has_card)
-					usb_card_open(disks);
-				/* The host sees the files as they are now, and the log's writer waits until it is done. */
-				platform_log_flush();
-				struct opening opening = {id, n, disks};
-				for (unsigned i = dev.has_card; i < n; ++i)
-					disks[i].opening = true;
-				for (unsigned i = dev.has_card; i < n && connected(id); ++i)
-					usb_files_open(&disks[i], mounts[i], serve, &opening);
-				for (unsigned i = dev.has_card; i < n; ++i)
-					disks[i].opening = false;
-				for (unsigned i = 0; i < n; ++i)
-					printf("usb: %s %lu sectors %s\n", disks[i].label,
-					        (unsigned long)disks[i].sectors, disks[i].writable ? "rw" : "ro");
+				open_disks(mounts, dev.has_card);
+				if (wish() || !connected(id))
+					break;
 				opened = true;
+				report();
+				enter(STORAGED_USB_CONNECTED);
 			}
 			if (dev.has_card && usb_card_changed()) {
-				disks[0] = (struct usb_disk){.label = "SDCARD", .sense = 0x062800};
-				usb_card_open(disks);
+				host.disks[0] = (struct usb_disk){.label = "SDCARD", .sense = 0x062800};
+				usb_card_open(host.disks);
 			}
-			bool busy = usb_msc_poll(disks, n);
-			unsigned gone = 0;
-			for (unsigned i = 0; i < n; ++i)
-				gone += disks[i].ejected;
-			if (gone > ejected)
+			bool busy = usb_msc_poll(host.disks, n);
+			if (flush())
 				platform_log_flush();
-			ejected = gone;
+			if (usb_work.written != written) {
+				written = usb_work.written;
+				last_write = now_ms();
+			}
+			report();
 			if (busy)
 				continue;
 		}
 		usb_wait();
 	}
+	host.attached = false;
 	usb_stop();
 	for (unsigned i = 0; i < n; ++i) {
-		struct usb_disk *d = &disks[i];
-		if (!d->ejected && d->release) {
-			if (d->sync && !d->sync(d->ctx))
-				printf("usb: %s sync failed on unplug\n", d->label);
-			d->release(d->ctx);
-		}
+		save(&host.disks[i]);
+		release(&host.disks[i]);
 	}
+	reported = now_ms() - REPORT_MS;
+	report();
 	printf("usb: detached\n");
 	platform_log_flush();
 }
@@ -120,11 +278,11 @@ static void session(unsigned id) {
 static bool wait_for_usb(unsigned id) {
 	/* The charger can stay present across a cable swap. Serial data may
 	 * also sample low, so require a quiet 200 ms window (doc/hw/usb.md). */
-	enum { SAMPLE_MS = 10, QUIET_MS = 200 };
+	enum { SAMPLE_MS = 10, SILENT_MS = 200 };
 	const struct timespec poll = {.tv_nsec = 100000000L};
 	const struct timespec sample = {.tv_nsec = SAMPLE_MS * 1000000L};
 	unsigned reads = obexd_serial_reads(), stable = 0;
-	while (connected(id)) {
+	while (connected(id) && !wish()) {
 		enum accessory_usb_path path = accessory_usb_sample();
 		if (path == ACCESSORY_USB_DEDICATED)
 			return true;
@@ -132,7 +290,7 @@ static bool wait_for_usb(unsigned id) {
 		if (path == ACCESSORY_USB_WAIT || now != reads) {
 			reads = now;
 			stable = 0;
-		} else if (++stable == 1 + QUIET_MS / SAMPLE_MS) {
+		} else if (++stable == 1 + SILENT_MS / SAMPLE_MS) {
 			return true;
 		}
 		if (nanosleep(stable ? &sample : &poll, NULL) < 0)
@@ -157,16 +315,34 @@ static void try_usb(unsigned id) {
 
 static void *worker(void *arg) {
 	(void)arg;
+	unsigned seen = 0;
 	pthread_mutex_lock(&lock);
 	while (present) {
 		unsigned id = generation;
+		if (id != seen)
+			usb_work.read = usb_work.written = 0;
+		seen = id;
 		pthread_mutex_unlock(&lock);
 		try_usb(id);
 		pthread_mutex_lock(&lock);
-		if (generation == id)
+		enum storaged_usb_action action = wanted;
+		if (started)
+			wanted = 0;
+		if (!started)
 			break;
+		if (generation != id) {
+			set_phase(STORAGED_USB_OFF);
+		} else if (action == STORAGED_USB_SYNC) {
+			set_phase(STORAGED_USB_RECONNECTING);
+			pthread_mutex_unlock(&lock);
+			nanosleep(&(struct timespec){.tv_nsec = RECONNECT_MS * 1000000L}, NULL);
+			pthread_mutex_lock(&lock);
+		} else {
+			break;
+		}
 	}
 	running = false;
+	set_phase(present && status.phase != STORAGED_USB_OFF ? STORAGED_USB_DISCONNECTED : STORAGED_USB_OFF);
 	pthread_mutex_unlock(&lock);
 	return NULL;
 }
@@ -194,10 +370,13 @@ static void start_worker(void) {
 
 void storaged_usb(bool attached) {
 	pthread_mutex_lock(&lock);
-	if (present != attached)
+	if (present != attached) {
 		generation++;
-	present = attached;
-	start_worker();
+		present = attached;
+		if (!running)
+			set_phase(STORAGED_USB_OFF);
+		start_worker();
+	}
 	pthread_mutex_unlock(&lock);
 }
 
@@ -206,4 +385,34 @@ void storaged_usb_start(void) {
 	started = true;
 	start_worker();
 	pthread_mutex_unlock(&lock);
+}
+
+void storaged_usb_get(struct storaged_usb_status *out) {
+	pthread_mutex_lock(&lock);
+	*out = status;
+	pthread_mutex_unlock(&lock);
+}
+
+int storaged_usb_action(enum storaged_usb_action action) {
+	int ret = -EAGAIN;
+	pthread_mutex_lock(&lock);
+	if (action != STORAGED_USB_DISCONNECT && action != STORAGED_USB_SYNC)
+		ret = -EINVAL;
+	else if (started && (status.phase == STORAGED_USB_CONNECTED ||
+	        (action == STORAGED_USB_DISCONNECT &&
+	                (status.phase == STORAGED_USB_LISTING || status.phase == STORAGED_USB_RECONNECTING)))) {
+		wanted = action;
+		ret = 0;
+	}
+	pthread_mutex_unlock(&lock);
+	return ret;
+}
+
+bool storaged_usb_finish(void) {
+	pthread_mutex_lock(&lock);
+	started = false;
+	wanted = STORAGED_USB_DISCONNECT;
+	bool done = !running;
+	pthread_mutex_unlock(&lock);
+	return done;
 }

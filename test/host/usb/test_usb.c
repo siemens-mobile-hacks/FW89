@@ -289,6 +289,57 @@ static void filled(const char *name, unsigned seed, unsigned size) {
 	assert(fgetc(f) == EOF && !fclose(f));
 }
 
+static struct usb_disk *saved;
+static unsigned steps, idle_steps; /* at the end of the progress already */
+static uint32_t progress;
+
+/* In the background: progress only goes up, and the PC can't start a second save meanwhile. */
+static void step(void) {
+	assert(usb_work.done >= progress && usb_work.done <= usb_work.total);
+	if (usb_work.done == usb_work.total)
+		idle_steps++;
+	progress = usb_work.done;
+	if (steps++ % 16)
+		return;
+	command[19] = 0;
+	assert(!request(saved, 0x35, false, 0) && saved->sense == 0x020401);
+}
+
+static void background_save(void) {
+	assert(!mkdir("data", 0700));
+	put("data/deleted.txt", "x");
+	blocks = 45056;
+	struct usb_disk disk = {.label = "data"};
+	usb_files_open(&disk, "data", poll, &disk);
+	FATFS host;
+	assert(f_mount(&host, "", 1) == FR_OK && f_unlink("deleted.txt") == FR_OK);
+	for (unsigned i = 0; i < 20; i++) {
+		char name[16];
+		snprintf(name, sizeof(name), "small%u", i);
+		fill(name, i, 700, true);
+	}
+	fill("first.bin", 1, 300000, true);
+	fill("second.bin", 2, 100, true);
+	assert(f_mount(NULL, "", 0) == FR_OK && request(&disk, 0x28, true, 512) && request(&disk, 0x2a, false, 512));
+	assert(disk.dirty(disk.ctx));
+	saved = &disk;
+	usb_work.step = step;
+	assert(disk.sync(disk.ctx));
+	usb_work.step = NULL;
+	assert(steps > 600 && idle_steps < 60 && usb_work.total && usb_work.done == usb_work.total && !disk.dirty(disk.ctx));
+	disk.release(disk.ctx);
+	filled("data/first.bin", 1, 300000);
+	filled("data/second.bin", 2, 100);
+	assert(access("data/deleted.txt", F_OK));
+	for (unsigned i = 0; i < 20; i++) {
+		char name[24];
+		snprintf(name, sizeof(name), "data/small%u", i);
+		filled(name, i, 700);
+		assert(!unlink(name));
+	}
+	assert(!unlink("data/first.bin") && !unlink("data/second.bin") && !rmdir("data"));
+}
+
 /* A phone with 27 MB: two files of 10 MB can't be on it twice, nor one of them. */
 static void large_files(void) {
 	enum { MB = 1024 * 1024 };
@@ -431,8 +482,11 @@ int main(void) {
 	assert(fgetc(large) == EOF && !fclose(large));
 	assert(access("data/gone", F_OK) && access("data/old.txt", F_OK));
 	command[19] = 2;
-	assert(request(&disk, 0x1b, false, 0) && !owned && disk.ejected);
+	assert(request(&disk, 0x1b, false, 0) && disk.ejected && disk.flush);
 	assert(!request(&disk, 0, false, 0));
+	assert(disk.sync(disk.ctx) && !disk.dirty(disk.ctx));
+	disk.release(disk.ctx);
+	assert(!owned && !usb_work.unsaved);
 
 	busy = true;
 	disk = (struct usb_disk){.label = "data"};
@@ -449,6 +503,8 @@ int main(void) {
 	busy = false;
 	many_files();
 	large_files();
+	quota = 0;
+	background_save();
 	random_files(30, 0);
 	random_files(150, 500);
 	assert(!chdir("..") && !rmdir(dir));

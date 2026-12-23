@@ -77,6 +77,7 @@
 #include "bus/types.h"
 #include "fw89_api_table.h"
 #include "sdk_port.h"
+#include "storaged/storaged.h"
 #include "telephony/telephony.h"
 #include "lodepng.h"
 #include "lvgl.h"
@@ -201,7 +202,8 @@ static uint16_t buf1[UI_SCREEN_W * BUF_ROWS], buf2[UI_SCREEN_W * BUF_ROWS];
 static int failures;
 
 /* The telephony stand-in ("svc telephony"): its requests, in order, for "saw". */
-static struct bus *tel_bus, *powerd_bus;
+static struct bus *tel_bus, *powerd_bus, *storaged_bus;
+static struct storaged_usb_status usb;
 static char tel_ops[32][48];
 static unsigned tel_n;
 static int tel_reply; /* the call requests' answer: 0 or -errno ("svc telephony refuse") */
@@ -319,8 +321,75 @@ static void powerd_serve(void) {
 	}
 }
 
+static void storaged_serve(void) {
+	struct bus_msg m;
+
+	while (bus_recv(storaged_bus, &m, BUS_FOREVER) >= 0) {
+		if (m.h.kind != BUS_K_REQUEST && m.h.kind != BUS_K_CALL)
+			continue;
+		pthread_mutex_lock(&tel_lock);
+		if (m.h.type == STORAGED_REQ_USB) {
+			bus_reply(storaged_bus, &m, 0, &usb, sizeof(usb));
+		} else if (m.h.type == STORAGED_REQ_USB_ACTION) {
+			if (tel_n < sizeof(tel_ops) / sizeof(tel_ops[0]))
+				snprintf(tel_ops[tel_n++], sizeof(tel_ops[0]), "usb %s",
+				        m.data[0] == STORAGED_USB_SYNC ? "sync" : "disconnect");
+			bus_reply(storaged_bus, &m, 0, NULL, 0);
+		} else {
+			bus_reply(storaged_bus, &m, -ENOSYS, NULL, 0);
+		}
+		pthread_mutex_unlock(&tel_lock);
+	}
+}
+
+/* "usb PHASE [KEY=N ...]": storaged's event; the numbers stay for the next one. "lost" as the first
+   key: the event doesn't arrive. */
+static bool usb_event(int ac, char *av[]) {
+	static const char *const phases[] = {"off", "listing", "connected", "finishing", "saving",
+	                                     "reconnecting", "disconnected"};
+	struct bus_msg m = {.h = {.sender = BUS_EP_STORAGED, .kind = BUS_K_EVENT, .type = STORAGED_EVT_USB}};
+	bool ok = false, lost = false;
+
+	pthread_mutex_lock(&tel_lock);
+	for (uint8_t i = 0; i < sizeof(phases) / sizeof(phases[0]); i++) {
+		if (!strcmp(av[1], phases[i])) {
+			if (usb.phase != i)
+				usb.percent = usb.writes = 0;
+			usb.phase = i;
+			ok = true;
+		}
+	}
+	for (int i = 2; ok && i < ac; i++) {
+		char *eq = strchr(av[i], '=');
+		uint32_t n = eq ? (uint32_t)strtoul(eq + 1, NULL, 10) : 0;
+		if (!strcmp(av[i], "lost"))
+			lost = true;
+		else if (!strncmp(av[i], "percent=", 8))
+			usb.percent = (uint8_t)n;
+		else if (!strncmp(av[i], "writes=", 7))
+			usb.writes = n;
+		else if (!strncmp(av[i], "failures=", 9))
+			usb.failures = (uint16_t)n;
+		else if (!strncmp(av[i], "files=", 6))
+			usb.files = n;
+		else if (!strncmp(av[i], "read=", 5))
+			usb.read_kib = n;
+		else if (!strncmp(av[i], "written=", 8))
+			usb.written_kib = n;
+		else if (!strncmp(av[i], "unsaved=", 8))
+			usb.unsaved_kib = n;
+		else
+			ok = false;
+	}
+	memcpy(m.data, &usb, sizeof(usb));
+	pthread_mutex_unlock(&tel_lock);
+	if (ok && !lost)
+		ui_sdk_bus_in(&m);
+	return ok;
+}
+
 /* The bus's queues outlive the process unless unlinked: at exit, and on a crash or a kill. */
-static char queue_names[6][48];
+static char queue_names[8][48];
 
 static void unlink_queues(void) {
 	for (unsigned i = 0; i < sizeof(queue_names) / sizeof(queue_names[0]); i++)
@@ -336,14 +405,15 @@ static void unlink_queues_and_die(int sig) {
 
 static int standin_start(void) {
 	static const int fatal[] = {SIGINT, SIGTERM, SIGHUP, SIGSEGV, SIGBUS, SIGABRT, SIGFPE, SIGILL};
-	static const enum bus_endpoint eps[] = {BUS_EP_TELEPHONY, BUS_EP_UI, BUS_EP_POWERD};
+	static const enum bus_endpoint eps[] = {BUS_EP_TELEPHONY, BUS_EP_UI, BUS_EP_POWERD,
+	                                          BUS_EP_STORAGED};
 	char prefix[32];
 	pthread_t th;
 
 	snprintf(prefix, sizeof(prefix), "/fw89uh%d.", (int)getpid());
 	if (bus_set_prefix(prefix) < 0)
 		return -1;
-	for (unsigned i = 0; i < 3; i++) {
+	for (unsigned i = 0; i < 4; i++) {
 		snprintf(queue_names[2 * i], sizeof(queue_names[0]), "%s%s", prefix,
 		         bus_endpoint_name(eps[i]));
 		snprintf(queue_names[2 * i + 1], sizeof(queue_names[0]), "%s%s.r", prefix,
@@ -360,6 +430,10 @@ static int standin_start(void) {
 	pthread_detach(th);
 	powerd_bus = bus_open(BUS_EP_POWERD, 0);
 	if (!powerd_bus || pthread_create(&th, NULL, (void *(*)(void *))powerd_serve, NULL) != 0)
+		return -1;
+	pthread_detach(th);
+	storaged_bus = bus_open(BUS_EP_STORAGED, 0);
+	if (!storaged_bus || pthread_create(&th, NULL, (void *(*)(void *))storaged_serve, NULL) != 0)
 		return -1;
 	pthread_detach(th);
 	sdk_port_init(bus_open(BUS_EP_UI, 0));
@@ -780,6 +854,10 @@ int main(int argc, char *argv[]) {
 				ui_sdk_bus_in(&m);
 				advance(100);
 			}
+		} else if (!strcmp(av[0], "usb") && ac >= 2) {
+			if (!usb_event(ac, av))
+				fail(walk, lineno, "unknown USB state");
+			advance(300);
 		} else if (!strcmp(av[0], "pin") && ac == 3) {
 			static const char *const results[] = {"ok", "wrong", "blocked", "error", "asked"};
 			struct bus_msg m = {.h = {.sender = BUS_EP_TELEPHONY, .kind = BUS_K_EVENT,

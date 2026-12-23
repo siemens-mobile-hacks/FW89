@@ -212,7 +212,7 @@ static void close_app(struct fw89_app *a) {
 	free_screens(a);
 	if (a->def->destroy)
 		a->def->destroy(a);
-	a->running = a->keep = false;
+	a->running = a->keep = a->pinned = false;
 	a->label[0] = 0;
 	a->data = NULL;
 	a->ret = NULL;
@@ -1369,7 +1369,7 @@ static void sw_body(fw89_screen *s, lv_obj_t *body) {
 		lv_obj_set_style_max_width(w, LV_PCT(100), 0);
 		lv_label_set_long_mode(w, LV_LABEL_LONG_MODE_DOTS);
 	}
-	bool stop = run[sw_focus] != &idle_card;
+	bool stop = run[sw_focus] != &idle_card && !run[sw_focus]->pinned;
 	if (UI_DENSITY_COMPACT)
 		sw_hints(nm, stop);
 	else
@@ -1445,7 +1445,7 @@ static bool sw_key(const struct fw89_key *k) {
 		return true;
 	}
 	if (press && k->code == FW89_KC_HASH) {
-		if (run[sw_focus] != &idle_card) {
+		if (run[sw_focus] != &idle_card && !run[sw_focus]->pinned) {
 			close_app(run[sw_focus]);
 			sw_redraw();
 		}
@@ -1482,6 +1482,20 @@ static bool sw_key(const struct fw89_key *k) {
 			break;
 	}
 	return true;
+}
+
+void ui_app_pin(fw89_app *app, bool on) {
+	app->pinned = app->keep = on;
+}
+
+void ui_app_end(fw89_app *app) {
+	ui_app_pin(app, false);
+	if (app->top && !app->top->below)
+		fw89_screen_pop(app->top);
+	else
+		fw89_app_close(app);
+	if (sw_open)
+		sw_redraw();
 }
 
 static const struct fw89_screen_def sw_def = {.id = "switcher", .build = sw_build};
@@ -2032,6 +2046,7 @@ uint32_t ui_appmgr_tick(void) {
 	}
 	next = ui_tick_min(next, ui_call_tick());
 	next = ui_tick_min(next, ui_ussd_tick());
+	next = ui_tick_min(next, ui_usb_tick());
 #ifdef FW89_UI_BLUETOOTH
 	next = ui_tick_min(next, ui_bt_tick());
 #endif

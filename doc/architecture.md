@@ -428,7 +428,8 @@ How the volumes are chosen, written and repaired is in [storage.md](storage.md).
   boot and on every card-detect edge (D25; [hw/mmci.md](hw/mmci.md)). Phones without a slot, such as
   the S68, keep media in `/data`, and the UI must not assume a card.
 - **USB:** on SGOLD2, powerd signals cable changes to storaged, whose worker offers the card and
-  FAT16 views of the internal volumes as mass storage ([hw/usb.md](hw/usb.md)).
+  FAT16 views of the internal volumes as mass storage and publishes its state on the bus for
+  `apps/usb` ([usb.md](usb.md)).
 - **Paths:** POSIX only, `/data` and `/card`; no drive letters (D17).
 
 ### DSP and audio

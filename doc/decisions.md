@@ -1282,6 +1282,10 @@ unplugging.
   files; the PC never writes the internal flash directly.
 - A disk that can't be claimed is shown read-only, with the reason in the log.
 - A write that a volume refuses costs the files it belongs to, not the session.
+- An eject is answered at once and the phone saves afterwards, because a PC gives up on a command after
+  30 to 60 s and saving can take longer. What such a save loses is shown on the phone.
+- Disconnect on the phone, Cancel during the listing and an eject of every disk end the connection
+  until the cable is out and in again.
 - The connector follows the stock's order. A powered serial adapter keeps the port.
 
 [usb.md](usb.md), [hw/usb.md](hw/usb.md)

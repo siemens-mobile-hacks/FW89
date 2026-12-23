@@ -23,6 +23,7 @@ USB runs on installed SGOLD2 images only. RAM boots and SGOLD phones don't start
 | Controller, serial switch, line samples | `hal/src/usb/usb.c` |
 | PMIC supply bits | `hal/src/pmic/pmic.c` |
 | Connector inputs | `platform/accessory/accessory.c` |
+| The screen and its actions | `apps/usb/usb.c`, [ui/README.md](ui/README.md#usb-drive) |
 | Ending the serial session | `services/obexd/src/obexd.c` (`obexd_serial_detached()`) |
 
 The worker is a kernel thread of priority 80, below the UI and powerd: building a view reads
@@ -77,6 +78,18 @@ what the PC had already sent, but the PC may still hold unwritten data: eject fi
 The system log's ring is written to `/data` just before the hand-over, after each eject and at the
 end ([logs.md](logs.md)).
 
+## Ending and synchronizing
+
+- **Eject on the PC** is answered at once. The phone saves afterwards, with progress on its screen.
+  While one disk is saved the others go on, except that a synchronize has to wait.
+- **Disconnect USB** on the phone, **Cancel** during the listing and an eject of every disk end the
+  connection until the cable is out and in again.
+- **Sync now** detaches, saves and attaches again: a FAT host has no other way to learn of changes.
+- Disconnect and Sync now first wait until the PC has not written for 1.5 s. The phone can't know what
+  the PC still holds in its own cache: eject there first.
+- What a save lost is an error dialog on the phone.
+- A switch-off or restart ends the connection and waits up to three minutes for the save.
+
 ## The FAT16 view of a sieffs volume
 
 A PC can't mount sieffs, and it never gets raw access to the internal flash. The worker builds a
@@ -101,7 +114,7 @@ cluster chains, stages the changed files, then applies renames and deletions:
 
 - A new file that fills one temporary file is trimmed and renamed, so it needs no room twice.
 - A write the volume refuses costs only the files it belongs to: they stay as they were, the others
-  are saved, and the synchronize or eject reports an error. Nothing is saved if such a file holds
+  are saved. A synchronize reports the error to the PC, a save after an eject shows it on the phone. Nothing is saved if such a file holds
   data of one the PC renamed or deleted.
 - What the PC deletes frees room only at the next synchronize or eject.
 - Replacing several files isn't atomic. Temporary files left by a power cut are deleted at the next
@@ -117,8 +130,8 @@ cluster chains, stages the changed files, then applies renames and deletions:
 | 8,000 files in one folder, without a `stat()` per file | 21 s down to 1.3 s | emulator |
 | Eject after writing 4.8 MB | 74 s | emulator, whose flash takes about 25 KB/s |
 
-A PC gives a command 30 to 60 s, so a slow eject can end in an error on the PC while the phone goes
-on saving. Wait until the phone has its disks back (`usb: detached`) before switching it off.
+Two megabytes from RAM take longer to save than the 30 to 60 s a PC gives a command, which is why an
+eject doesn't wait for the save.
 
 ## Log lines
 

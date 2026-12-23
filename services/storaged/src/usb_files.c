@@ -36,6 +36,7 @@
 #define RESERVE     (128 * 1024) /* of the volume's free space, for names and moves */
 #define ARRAY_SIZE(a) (sizeof(a) / sizeof((a)[0]))
 #define TREE_BYTES  (2 * 1024 * 1024)
+#define FILE_WORK   4 /* creating, renaming or deleting a file takes about as long as these sectors */
 
 /* A temporary file. Its sectors follow each other on the disk from FIRST, except in a mixed one. */
 struct segment {
@@ -86,6 +87,7 @@ struct volume {
 	unsigned location_count;
 	struct block **pages;
 	uint32_t sectors, first_data;
+	uint32_t unsaved; /* data sectors since the last save */
 	size_t tree_left;
 	struct segment *segments, *mixed, *writing;
 	struct segment *draining; /* takes over a run that is in RAM */
@@ -95,7 +97,10 @@ struct volume {
 	uint8_t boot[SECTOR];
 };
 
+struct usb_work usb_work;
+
 static struct volume *active;
+static struct volume *saving;
 static struct segment lost;
 static unsigned resident;
 static int reader = -1;
@@ -109,6 +114,16 @@ static uint8_t work[4096];
 static bool (*idle)(void *);
 static void *idle_arg;
 static bool stopped;
+
+/* The step can answer reads and writes of the other volumes. */
+static void step(uint32_t work_done) {
+	if (!saving || active != saving)
+		return;
+	usb_work.done = MIN(usb_work.done + work_done, usb_work.total);
+	if (usb_work.step)
+		usb_work.step();
+	active = saving;
+}
 
 DSTATUS disk_status(BYTE drive) {
 	return drive || !active ? STA_NOINIT : 0;
@@ -339,6 +354,7 @@ static bool drain(uint32_t n) {
 		if (!s)
 			return false;
 		active->draining = s;
+		step(1);
 	}
 	return true;
 }
@@ -517,6 +533,12 @@ static bool transfer(void *ctx, bool write, uint32_t lba, unsigned count, void *
 	if (!active->claimed || active->failed)
 		return false;
 	active->dirty = true;
+	for (unsigned i = 0; i < count; i++) {
+		if (lba + i >= active->first_data && lba + i < active->sectors && !cached(lba + i)) {
+			active->unsaved++;
+			usb_work.unsaved++;
+		}
+	}
 	if (data)
 		return disk_write(0, data, lba, count) == RES_OK;
 	refuse(lba, count);
@@ -802,6 +824,8 @@ static bool export_tree(struct folder *folder, unsigned depth) {
 			size = 0;
 		struct entry *e = add(&active->files, isdir, size);
 		ok = e != NULL;
+		usb_work.files += !isdir;
+		usb_work.listed += size;
 		if (isdir) {
 			struct folder child = {0};
 			ok = ok && grow(&child) &&
@@ -877,6 +901,7 @@ static bool scan(struct tree *tree, uint8_t *used, unsigned depth) {
 	size_t end = strlen(path);
 	bool ok = true;
 	while (ok) {
+		step(0);
 		if (f_readdir(&dir, &info) != FR_OK) {
 			ok = false;
 			break;
@@ -949,6 +974,7 @@ static bool cut(struct segment *s, uint32_t at) {
 			ok = tail && read_sector(s->first + slot, work) && append_sector(tail, b, work, b->original);
 			if (tail && !tail->live)
 				remove_segment(tail);
+			step(1);
 		}
 		if (ok)
 			ok = write_to(s) && ftruncate(active->fd, (off_t)from * SECTOR) == 0;
@@ -987,6 +1013,7 @@ static struct segment *gather(const struct entry *e) {
 			struct block *b = block_at(r->first + i);
 			bool original = b && (b->original || (!b->bytes && !b->segment));
 			ok = b && read_sector(r->first + i, work) && append_sector(s, b, work, original);
+			step(1);
 		}
 		done += r->count;
 	}
@@ -1041,10 +1068,44 @@ static void forget(struct tree *tree, struct entry *e) {
 	free_entries(&one);
 }
 
+/* The sectors that saving a changed file has to write, as far as that is known beforehand. */
+static uint32_t sectors_to_write(const struct entry *e) {
+	const struct extent *r = e->runs;
+	if (!r)
+		return 0;
+	struct block *b = cached(r->first);
+	bool in_place = !r->next && b && !b->original && (!b->segment || (b->segment != &lost && !b->segment->mixed));
+	if (!in_place)
+		return sectors_of(e);
+	/* One that shares a segment with data before it is moved out: prepare(). RAM is drained first. */
+	struct block *before = cached(r->first - 1);
+	bool moved = b->segment ? b->slot > 0 : active->draining && before && !before->original;
+	uint32_t n = moved ? r->count : 0;
+	for (uint32_t i = 0; i < r->count; i++) {
+		b = cached(r->first + i);
+		n += b && b->bytes;
+	}
+	return n;
+}
+
+static void plan(const struct tree *tree) {
+	uint32_t total = 0;
+	for (const struct entry *e = tree->first; e; e = e->next)
+		if (e->changed)
+			total += 2 * FILE_WORK + sectors_to_write(e);
+	for (const struct entry *e = active->files.first; e; e = e->next)
+		total += lookup(tree, e->path) ? 0 : FILE_WORK;
+	usb_work.total = usb_work.done + total;
+}
+
 /* Files that can't be completed, for a failed write or no room, are left as they were on the volume. */
 static bool prepare(struct tree *tree, const struct location *locations, unsigned count, bool *whole) {
-	for (struct entry *e = tree->first; e; e = e->next)
+	for (struct entry *e = tree->first; e; e = e->next) {
 		e->changed = !e->directory && !unchanged(e, lookup(&active->files, e->path));
+		step(0);
+	}
+	active->draining = active->segments;
+	plan(tree);
 	for (struct segment *next, *s = active->segments; s; s = next) {
 		next = s->next;
 		if (!s->mixed && !s->trimmed) {
@@ -1053,6 +1114,7 @@ static bool prepare(struct tree *tree, const struct location *locations, unsigne
 		}
 	}
 	active->draining = NULL;
+	plan(tree); /* again, now that each file is in its segments */
 	/* From the end of each segment, which leaves the first file in place. */
 	while (count--) {
 		struct extent *r = locations[count].run;
@@ -1069,7 +1131,10 @@ static bool prepare(struct tree *tree, const struct location *locations, unsigne
 	}
 	for (struct entry *next, *e = tree->first; e; e = next) {
 		next = e->next;
-		if (!e->changed || stage(e))
+		if (!e->changed)
+			continue;
+		step(FILE_WORK);
+		if (stage(e))
 			continue;
 		struct entry *old = lookup(&active->files, e->path);
 		printf("usb: cannot save %s\n", e->path);
@@ -1142,13 +1207,17 @@ static bool install(struct tree *tree, bool *whole) {
 		e->segment->gone = true;
 		if (replace && unlink(backup) < 0)
 			return false;
+		step(FILE_WORK);
 	}
 	/* A folder can still hold what the disk couldn't show. */
 	for (struct entry *e = active->files.first; e; e = e->next) {
-		if (!lookup(tree, e->path) && (e->directory ? rmdir(e->path) : unlink(e->path)) < 0 && errno != ENOENT) {
+		if (lookup(tree, e->path))
+			continue;
+		if ((e->directory ? rmdir(e->path) : unlink(e->path)) < 0 && errno != ENOENT) {
 			printf("usb: cannot delete %s: %d\n", e->path, errno);
 			*whole = false;
 		}
+		step(FILE_WORK);
 	}
 	return true;
 }
@@ -1199,16 +1268,27 @@ static bool import(void) {
 }
 
 static bool sync_volume(void *ctx) {
-	active = ctx;
+	saving = active = ctx;
+	usb_work.done = usb_work.total = 0;
 	/* The first import can make room for the files it had to leave out. */
-	for (unsigned i = 0; i < 2 && active->dirty; i++)
-		if (!import())
-			return false;
-	return !active->dirty;
+	bool ok = true;
+	for (unsigned i = 0; ok && i < 2 && active->dirty; i++)
+		ok = import();
+	saving = NULL;
+	if (!ok || active->dirty)
+		return false;
+	usb_work.unsaved -= active->unsaved;
+	active->unsaved = 0;
+	return true;
+}
+
+static bool is_dirty(void *ctx) {
+	return ((struct volume *)ctx)->dirty;
 }
 
 static void release(void *ctx) {
 	struct volume *v = active = ctx;
+	usb_work.unsaved -= v->unsaved;
 	close_reader();
 	free_entries(&v->files);
 	free(v->locations);
@@ -1324,5 +1404,6 @@ void usb_files_open(struct usb_disk *disk, const char *root, bool (*poll)(void *
 	disk->writable = active->claimed;
 	disk->transfer = transfer;
 	disk->sync = sync_volume;
+	disk->dirty = is_dirty;
 	disk->release = release;
 }

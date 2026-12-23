@@ -132,6 +132,7 @@ struct ui_status {
 	uint8_t battery; /* percent */
 	bool charging;
 	bool card;
+	bool usb;       /* a PC uses the phone as a drive (ui/sdk/usb.c) */
 	int8_t playing; /* -1 nothing queued, 0 paused, 1 playing */
 	bool locked;
 	bool h24;
@@ -341,6 +342,7 @@ struct fw89_app {
 	bool unload;                    /* closed: its module goes at the next tick */
 	void *data;
 	bool running, keep;
+	bool pinned; /* ui_app_pin */
 	struct fw89_app *ret; /* where backing out of it returns, if still running */
 	struct fw89_screen *top;
 	uint32_t used;   /* order of use, for the switcher */
@@ -439,6 +441,15 @@ void ui_sdk_app_closed(fw89_app *app);
 void ui_sdk_forget_code(uintptr_t start, uintptr_t end);
 /* The running app's handle (for a console command of its own), NULL when it doesn't run. */
 fw89_app *ui_app_running(const char *id);
+/* Pinned, an app can be left but not closed by the user. */
+void ui_app_pin(fw89_app *app, bool on);
+/* Closes an app that has nothing more to show; in front, the one before it comes back. */
+void ui_app_end(fw89_app *app);
+
+/* The USB drive (ui/sdk/usb.c): STORAGED_EVT_USB, and what a lost one leaves to do. */
+struct bus_msg;
+void ui_usb_in(const struct bus_msg *m);
+uint32_t ui_usb_tick(void);
 
 /* The wallpaper (ui/appmgr/wallpaper.c): the user's picture if one is set, else the theme's. */
 #define UI_WALLPAPER_FILE FW89_VAR_SETTINGS "/wallpaper"
