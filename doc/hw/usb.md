@@ -298,12 +298,11 @@ Two separate failure modes were reproduced in emulator 631b8405c5.
   waiting for OBEX packets and did not answer AT. There need never be
   two successive samples of an empty connector.
 
-FW89 now leaves SERIAL_EN in its previous UART configuration until USB
-handover. On S75, require three low RX samples spaced by 10 ms after
-power has settled. An idle serial adapter drives RX high. Native USB
+FW89 leaves SERIAL_EN in its previous UART configuration until USB
+handover. On S75 an idle serial adapter drives RX high. Native USB
 has D− low before attachment ([accessory codes](accessory.md), S75v47
-A01C9EE0, A032CB64 above). Recheck on a fresh insertion. The other
-boards have different routing. When taking the connector, signal
+A01C9EE0, A032CB64). The other boards have different routing.
+When taking the connector, signal
 the OBEX reader to close the old session, discard partial input and
 restore the startup baud. `test/emu/usb_test.py --board s75 --name
 usb-uart --uart-swap` checks the pin sequence and reconnects FlexMem.
@@ -356,8 +355,43 @@ the later path at A032CC5C. Values below are hex.
 
 These are the emulator's accessory codes. Its desktop charger and UART
 profiles do not assert VBUS. A low RX alone cannot identify a native
-cable. FW89 also requires USB power. Its RX gate is a UART safeguard,
-not a reproduction of the entire accessory protocol.
+cable. FW89 also requires USB power.
+
+**Holding the inputs steady.** Repeated the stock 25-ID run above with
+usb-cable and the same virtual host throughout the insertion. At A01CD9F0
+after the GPIO load at A01CD9EC, changed only R0 bit 9 on each read
+returning to A01C9EC4 (CTS), A01C9F10 (DCD), A01C9EF8 (RTS) or
+A01C9EE0 (RX). This tests the stock decision with power present. It
+cannot establish the electrical levels on a physical handset.
+
+| Inputs held high (others low) | A032CBBC input → result | 07=0B at A01F2A4C and host SETUP |
+|---|---|---|
+| none | 77 → 09 | yes, then address 1 |
+| CTS | 66 → 0A | no |
+| DCD | 55 → 0B | no |
+| RTS | 33 → 13 | no |
+| RX | FF → 06 | no |
+| CTS and DCD | 44 → 0B | no |
+| CTS, DCD and RTS | did not reach A032CBBC | no |
+
+For 66 and 55 the debugger hit A032CBBC repeatedly (21 and 19 times
+respectively before stopping those runs). In separate runs substituting
+6 or 5 only on the initial packed samples at A032C9FC and A032CBA4,
+stock later accepted 7 and attached without another power edge.
+
+**Cable change with continuous power.** Reproduced on 4cb64ba2 with
+emulator 631b8405c5. Set fake-charger usb with data-cable selected, open
+FlexMem, then switch directly to usb-cable with power still asserted.
+GPIO reads showed RX, CTS, RTS and DCD low. After ten phone seconds
+07 was still 09 and there had been no SERIAL_EN write. The power
+service had no new charger edge and the USB worker had already exited.
+This is distinct from the earlier physical failure with 07=0B.
+
+While power is present on S75, keep looking for the four low inputs
+of code 77 without changing TX or DCD. Require a quiet UART and stable
+inputs across 200 ms, based on the delay before A032CB64. This check
+is passive. A single high sample can defer attachment without losing
+the insertion. Only apply this test before switching away from UART.
 
 **Device open and close.** The following calls were observed on the
 USB path, including indirect targets verified in the debugger.

@@ -81,16 +81,33 @@ static void session(unsigned id) {
 	printf("usb: detached\n");
 }
 
-static void try_usb(unsigned id) {
-	/* A powered serial cable idles high. Decide once per insertion so a
-	 * later run of low UART data bits cannot steal an OBEX transfer. */
-	const struct timespec delay = {.tv_nsec = 10000000L};
-	for (unsigned i = 0; i < 3; i++) {
-		if (i)
-			nanosleep(&delay, NULL);
-		if (!connected(id) || !accessory_usb_candidate())
-			return;
+static bool wait_for_usb(unsigned id) {
+	/* The charger can stay present across a cable swap. Serial data may
+	 * also sample low, so require a quiet 200 ms window (doc/hw/usb.md). */
+	enum { SAMPLE_MS = 10, QUIET_MS = 200 };
+	const struct timespec poll = {.tv_nsec = 100000000L};
+	const struct timespec sample = {.tv_nsec = SAMPLE_MS * 1000000L};
+	unsigned reads = obexd_serial_reads(), stable = 0;
+	while (connected(id)) {
+		enum accessory_usb_path path = accessory_usb_sample();
+		if (path == ACCESSORY_USB_DEDICATED)
+			return true;
+		unsigned now = obexd_serial_reads();
+		if (path == ACCESSORY_USB_WAIT || now != reads) {
+			reads = now;
+			stable = 0;
+		} else if (++stable == 1 + QUIET_MS / SAMPLE_MS) {
+			return true;
+		}
+		if (nanosleep(stable ? &sample : &poll, NULL) < 0)
+			stable = 0;
 	}
+	return false;
+}
+
+static void try_usb(unsigned id) {
+	if (!wait_for_usb(id))
+		return;
 #ifdef CPU_SCCU_SLEEP
 	cpu_sleep_veto(CPU_SLEEP_VETO_USB, true);
 #endif

@@ -34,5 +34,10 @@ enum accessory_kind accessory_detect(void);
    (doc/hw/clocks.md fact 38; platform/cpu.h). */
 bool accessory_uart_peer(void);
 
-/* Sample while UART still owns the pins. S75 D- shares RX, high on an idle serial adapter. */
-bool accessory_usb_candidate(void);
+/* Sample only before handover, while the UART side of the switch is connected. */
+enum accessory_usb_path {
+	ACCESSORY_USB_DEDICATED,
+	ACCESSORY_USB_WAIT,
+	ACCESSORY_USB_CANDIDATE,
+};
+enum accessory_usb_path accessory_usb_sample(void);
