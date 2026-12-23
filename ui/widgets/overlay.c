@@ -7,9 +7,14 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "emoji_page.h"
 #include "ui/core.h"
+#ifdef FW89_CJK_PACKAGE
+#include "ui/emoji_font.h"
+#endif
 
 #define SYM_COLS 7
+#define SYM_MAX  48
 
 lv_obj_t *ui_overlay_area(lv_obj_t *parent, bool scrim, lv_flex_align_t place) {
 	lv_obj_t *a = ui_box(parent);
@@ -34,12 +39,14 @@ static lv_obj_t *card(lv_obj_t *area, int32_t width) {
 }
 
 static enum ui_color tone_color(uint8_t tone) {
-	return tone == FW89_TONE_DANGER ? UI_C_DANGER : tone == FW89_TONE_WARN ? UI_C_WARN : UI_C_ACCENT;
+	return tone == FW89_TONE_DANGER ? UI_C_DANGER
+	       : tone == FW89_TONE_WARN ? UI_C_WARN
+	                                : UI_C_ACCENT;
 }
 
 /* A text of at most `lines` lines, ending in an ellipsis. */
-static lv_obj_t *clamped(lv_obj_t *parent, enum ui_type t, enum ui_color c, const char *text,
-        int lines) {
+static lv_obj_t *clamped(
+        lv_obj_t *parent, enum ui_type t, enum ui_color c, const char *text, int lines) {
 	lv_obj_t *l = ui_label(parent, t, c, text);
 	lv_obj_set_width(l, LV_PCT(100));
 	ui_label_wrap(l, lines);
@@ -70,7 +77,8 @@ lv_obj_t *ui_dialog_card(lv_obj_t *area, uint16_t icon, enum ui_color tone, cons
 static lv_obj_t *meta(lv_obj_t *parent, const char *a, const char *b) {
 	lv_obj_t *m = ui_row(parent, UI_SPACE_S);
 	lv_obj_set_width(m, LV_PCT(100));
-	lv_obj_set_flex_align(m, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+	lv_obj_set_flex_align(
+	        m, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
 	ui_label(m, UI_T_CAPTION, UI_C_TEXT2, a);
 	if (b)
 		ui_label(m, UI_T_CAPTION, UI_C_TEXT2, b);
@@ -153,8 +161,8 @@ static unsigned sheet_window(const struct ui_sheet *sh, unsigned *first) {
 
 static lv_obj_t *sheet_row(lv_obj_t *rows, const struct ui_sheet *sh, unsigned i) {
 	unsigned idx = sh->first + i;
-	struct fw89_row r = {.kind = FW89_ROW_SINGLE, .icon = FW89_ICON_NONE, .usage = -1,
-	        .label = sh->items[idx]};
+	struct fw89_row r = {
+	        .kind = FW89_ROW_SINGLE, .icon = FW89_ICON_NONE, .usage = -1, .label = sh->items[idx]};
 	return ui_row_create_at(rows, &r, idx == sh->focus, true, 0, (int32_t)i * UI_ROW_SINGLE);
 }
 
@@ -176,7 +184,7 @@ static void sheet_rows(struct ui_sheet *sh, lv_obj_t *rows) {
 		lv_obj_set_size(th, UI_SCROLLBAR, (nn * nn * UI_ROW_SINGLE + c / 2) / c);
 		/* s0 / (c - n) * (n - n * n / c) * row */
 		lv_obj_set_y(th, (int32_t)(((int64_t)s0 * (nn * c - nn * nn) * UI_ROW_SINGLE +
-		                               (int64_t)(c - nn) * c / 2) /
+		                                   (int64_t)(c - nn) * c / 2) /
 		                           ((int64_t)(c - nn) * c)));
 		lv_obj_set_style_radius(th, 2, 0);
 		ui_set_bg(th, UI_C_TEXT2, LV_OPA_COVER);
@@ -219,28 +227,48 @@ static void sheet_moved(fw89_screen *s, unsigned from) {
 	ui_changed();
 }
 
-/* The symbols the editor may insert (a FAT name refuses some), as indices into mt_symbols. */
-static unsigned symbol_list(fw89_screen *s, unsigned *idx) {
+_Static_assert(sizeof(emoji) / sizeof(emoji[0]) <= SYM_MAX, "SYM_MAX");
+
+static bool emoji_offered(fw89_screen *s) {
+#ifdef FW89_CJK_PACKAGE
+	return ui_editor_prose(s) && ui_emoji_ready();
+#else
+	(void)s;
+	return false;
+#endif
+}
+
+/* The symbols of the sheet's page that the editor may insert (a FAT name refuses some). */
+static unsigned symbol_list(fw89_screen *s, const char *sym[SYM_MAX]) {
 	const struct mt *m = ui_editor_mt(s);
-	unsigned n = 0;
-	for (unsigned i = 0; i < mt_symbol_count; i++)
-		if (!m || mt_symbol_allowed(m, mt_symbols[i]))
-			idx[n++] = i;
+	const char *const *all = s->sym_emoji ? emoji : mt_symbols;
+	unsigned count = s->sym_emoji ? sizeof(emoji) / sizeof(emoji[0]) : mt_symbol_count, n = 0;
+	for (unsigned i = 0; i < count && n < SYM_MAX; i++)
+		if (!m || mt_symbol_allowed(m, all[i]))
+			sym[n++] = all[i];
 	if (s->sym_focus >= n)
 		s->sym_focus = 0;
 	return n;
 }
 
 static void build_symbols(fw89_screen *s, lv_obj_t *area) {
-	lv_obj_t *pop = sheet_frame(area, ui_tr("ui.symbols"));
+	char title[64];
+	if (s->sym_emoji)
+		snprintf(title, sizeof(title), "%s", ui_tr("ui.emoji"));
+	else if (emoji_offered(s))
+		snprintf(title, sizeof(title), "%s (* %s)", ui_tr("ui.symbols"), ui_tr("ui.emoji"));
+	else
+		snprintf(title, sizeof(title), "%s", ui_tr("ui.symbols"));
+	lv_obj_t *pop = sheet_frame(area, title);
 	lv_obj_t *grid = ui_box(pop);
 	int32_t cw = (UI_SCREEN_W - 2 * UI_PAD - (SYM_COLS - 1)) / SYM_COLS, ch = UI_ROW_SINGLE - 2;
-	unsigned idx[mt_symbol_count], n = symbol_list(s, idx);
+	const char *sym[SYM_MAX];
+	unsigned n = symbol_list(s, sym);
 	unsigned rows = (n + SYM_COLS - 1) / SYM_COLS;
 	lv_obj_set_size(grid, UI_SCREEN_W, (int32_t)rows * (ch + 1) - 1 + UI_SPACE_S);
 	for (unsigned i = 0; i < n; i++) {
 		bool f = i == s->sym_focus;
-		lv_obj_t *cell = ui_label(grid, UI_T_BODY, f ? UI_C_ON_ACCENT : UI_C_TEXT, mt_symbols[idx[i]]);
+		lv_obj_t *cell = ui_label(grid, UI_T_BODY, f ? UI_C_ON_ACCENT : UI_C_TEXT, sym[i]);
 		lv_obj_set_size(cell, cw, ch);
 		lv_obj_set_pos(cell, UI_PAD + (int32_t)(i % SYM_COLS) * (cw + 1),
 		        (int32_t)(i / SYM_COLS) * (ch + 1));
@@ -378,8 +406,8 @@ static bool progress_key(fw89_screen *s, const struct fw89_key *k) {
 }
 
 static bool symbols_key(fw89_screen *s, const struct fw89_key *k) {
-	unsigned idx[mt_symbol_count];
-	unsigned n = symbol_list(s, idx), f = s->sym_focus;
+	const char *sym[SYM_MAX];
+	unsigned n = symbol_list(s, sym), f = s->sym_focus;
 	if (nav(k)) {
 		switch (k->role) {
 			case FW89_ROLE_LEFT:
@@ -406,9 +434,13 @@ other:
 	if (k->role == FW89_ROLE_CENTER || k->role == FW89_ROLE_SOFT_LEFT) {
 		ui_screen_overlay_close(s);
 		if (s->term)
-			ui_term_insert(s, mt_symbols[idx[f]]);
+			ui_term_insert(s, sym[f]);
 		else
-			ui_editor_insert(s, mt_symbols[idx[f]]);
+			ui_editor_insert(s, sym[f]);
+	} else if (k->code == FW89_KC_STAR && !s->sym_emoji && emoji_offered(s)) {
+		s->sym_emoji = true;
+		s->sym_focus = 0;
+		ui_overlay_build(s);
 	} else if (k->role == FW89_ROLE_SOFT_RIGHT || k->role == FW89_ROLE_END ||
 	           k->code == FW89_KC_STAR) {
 		ui_screen_overlay_close(s);
@@ -470,8 +502,8 @@ void fw89_dialog_show(fw89_screen *s, const struct fw89_dialog *d) {
 	open_overlay(s, UI_OV_DIALOG);
 }
 
-void fw89_progress_show(fw89_screen *s, uint16_t icon, const char *title,
-        void (*cancelled)(fw89_screen *s)) {
+void fw89_progress_show(
+        fw89_screen *s, uint16_t icon, const char *title, void (*cancelled)(fw89_screen *s)) {
 	if (s->ov != UI_OV_NONE)
 		ui_screen_overlay_close(s);
 	s->progress.icon = icon;
@@ -485,12 +517,12 @@ static bool same(const char *a, const char *b) {
 	return (!a || !*a) ? (!b || !*b) : b && !strcmp(a, b);
 }
 
-void fw89_progress_update(fw89_screen *s, const char *item, const char *counts, unsigned percent,
-        const char *bytes) {
+void fw89_progress_update(
+        fw89_screen *s, const char *item, const char *counts, unsigned percent, const char *bytes) {
 	if (s->ov != UI_OV_PROGRESS)
 		return;
-	/* Polled callers (fw89_store_run, ten times a second) mostly repeat it: a rebuild costs a redraw
-	   of the dialog, CPU the work it shows needs. */
+	/* Polled callers (fw89_store_run, ten times a second) mostly repeat it: a rebuild costs a
+	   redraw of the dialog, CPU the work it shows needs. */
 	struct ui_progress_state *p = &s->progress;
 	if (percent == p->percent && same(p->item, item) && same(p->counts, counts) &&
 	        same(p->bytes, bytes))
@@ -521,5 +553,6 @@ void fw89_progress_close(fw89_screen *s) {
 
 void ui_symbols_open(fw89_screen *s) {
 	s->sym_focus = 0;
+	s->sym_emoji = false;
 	open_overlay(s, UI_OV_SYMBOLS);
 }

@@ -280,10 +280,11 @@ static int command(int argc, char *argv[]) {
 #else
 		const char *state = "builtin";
 #endif
-		printf("ui-cjk: %s 65e5=%u d55c=%u 2192=%u\n", state,
+		printf("ui-cjk: %s 65e5=%u d55c=%u 2192=%u 1f600=%u\n", state,
 		        lv_font_get_glyph_width(UI_FONT_BODY, 0x65E5, 0),
 		        lv_font_get_glyph_width(UI_FONT_BODY, 0xD55C, 0),
-		        lv_font_get_glyph_width(UI_FONT_BODY, 0x2192, 0));
+		        lv_font_get_glyph_width(UI_FONT_BODY, 0x2192, 0),
+		        lv_font_get_glyph_width(UI_FONT_BODY, 0x1F600, 0));
 		return 0;
 	}
 	if (!strcmp(cmd, "app-relink")) {

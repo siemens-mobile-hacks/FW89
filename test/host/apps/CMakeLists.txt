@@ -63,7 +63,7 @@ foreach(t music_library video_app pictures_app)
 endforeach()
 
 # The organizer apps that keep files, on the same stand-ins and the SDK's own files (fw89/fs.h).
-foreach(t notes calendar_app documents_app folder_name)
+foreach(t notes calendar_app documents_app folder_name open_file)
 	add_executable(test_${t} test_${t}.c "${FW89_ROOT}/sdk/src/fs.c"
 		"${FW89_ROOT}/lib/safefile/src/safefile.c" "${FW89_ROOT}/lib/path/src/path.c")
 	set_target_properties(test_${t} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)

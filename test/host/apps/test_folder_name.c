@@ -9,6 +9,11 @@
 
 #include "../../../ui/sdk/folder_pick.c"
 
+int fw89_file_kind(const char *name) {
+	(void)name;
+	return FW89_FILE_OTHER;
+}
+
 void fw89_status_get(struct fw89_status *out) {
 	*out = (struct fw89_status){.card = FW89_CARD_MOUNTED};
 }

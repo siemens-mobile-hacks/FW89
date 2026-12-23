@@ -4,8 +4,8 @@
 
   tools/fonts/check_glyphs.py
 
-The text: every string of assets/strings/*.toml and every string literal in ui/ and apps/. The
-fonts, per density: the enabled ranges of tools/fonts/fonts.toml, as far as the fonts the density
+The text: every string of assets/strings/*.toml and every string literal in the .c files of
+ui/ and apps/ (ui/widgets/emoji_page.h is drawn by the emoji library). The fonts, per density: the enabled ranges of tools/fonts/fonts.toml, as far as the fonts the density
 is built from (its fontSource in doc/ui/tokens.json) have them. "noto": the subset fonts in
 assets/fonts, what tools/fonts/build_fonts.py converts. "pixel": the faces of tools/fonts/pixel.toml that
 build_pixel_fonts.py converts, a character counting when every text style's faces have it (CJK:

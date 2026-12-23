@@ -83,5 +83,16 @@ const char *fw89_path_name(const char *path);
 size_t fw89_path_parent_len(const char *path);
 /* The extension without the dot, or "". */
 const char *fw89_path_ext(const char *path);
+/* What a file is by its name's extension (SDK 0.68). Kinds this phone has no app for are
+   FW89_FILE_OTHER. */
+enum fw89_file_kind {
+	FW89_FILE_OTHER,
+	FW89_FILE_AUDIO,
+	FW89_FILE_VIDEO,
+	FW89_FILE_PICTURE,
+	FW89_FILE_DOCUMENT, /* PDFs and archives */
+	FW89_FILE_PROGRAM,  /* what runs or installs: .elf, .pkg89, .jar, .jad */
+};
+int fw89_file_kind(const char *name);
 /* True if path is dir or inside it. */
 bool fw89_path_within(const char *path, const char *dir);

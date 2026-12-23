@@ -39,23 +39,6 @@ struct walk {
 	        last[MUSIC_NAME_MAX + 1], pick[MUSIC_NAME_MAX + 1], at[MUSIC_NAME_MAX + 1];
 };
 
-/* Files' list of audio files (apps/files, files_is_audio). */
-bool music_is_audio(const char *name) {
-	static const char *const ext[] = {
-	        "mp3", "m4a", "aac", "wav", "amr", "awb",
-#if !defined(FW89_SGOLD_FULL) || !defined(FW89_RAMBOOT)
-	        "flac", "ogg", "oga", "mid", "midi", "kar",
-#endif
-	};
-	const char *dot = strrchr(name, '.');
-	if (!dot)
-		return false;
-	for (size_t i = 0; i < sizeof(ext) / sizeof(ext[0]); i++)
-		if (!strcasecmp(dot + 1, ext[i]))
-			return true;
-	return false;
-}
-
 static int order(const char *a, const char *b) {
 	int c = fw89_collate(a, b);
 	return c ? c : strcmp(a, b);
@@ -96,7 +79,8 @@ static int walk(struct music_folder *f, struct walk *w, uint32_t at_ix) {
 	struct dirent *e;
 	while (w->n < MUSIC_FOLDER_MAX && (e = readdir(d))) {
 		const char *name = e->d_name;
-		if (e->d_type == DT_DIR || !music_is_audio(name) || strlen(name) > MUSIC_NAME_MAX)
+		if (e->d_type == DT_DIR || fw89_file_kind(name) != FW89_FILE_AUDIO ||
+		        strlen(name) > MUSIC_NAME_MAX)
 			continue;
 		uint32_t k = w->n++;
 		int c = order(name, f->name);

@@ -66,6 +66,9 @@ enum fw89_size {
 
 /* Pixels of a theme size on this phone (132x176 compact or 240x320 regular). */
 int fw89_ui_size(int size);
+/* Pixels of a gap (enum fw89_gap). A FW89_EL_CARD box has FW89_GAP_M of padding all around.
+   (SDK 0.68) */
+int fw89_ui_gap(int gap);
 
 /* --- Chrome ------------------------------------------------------------------------------- */
 
@@ -212,6 +215,9 @@ enum fw89_text_style {
 int fw89_text_width(int style, const char *text, size_t len);
 /* The height of a line of a style: a text element's height (SDK 0.29). */
 int fw89_text_line(int style);
+/* The lines that text takes when a FW89_EL_WRAP element width pixels wide draws it; the widest of
+   them in *widest if not NULL. No text is no lines. (SDK 0.68) */
+int fw89_text_lines(int style, const char *text, int width, int *widest);
 
 enum fw89_icon_size {
 	FW89_ICONSIZE_SMALL,
@@ -232,7 +238,7 @@ enum fw89_icon_size {
  *   END     boxes: their elements at the end across (right in a column); text: the full width,
  *           right-aligned
  *   DATA    text: data (ellipsis, scrolls sideways when the panel is in front)
- *   WRAP    text: wraps (up to three lines, then an ellipsis)
+ *   WRAP    text: wraps (up to three lines, or fw89_el_set_lines, then an ellipsis)
  *   HIDDEN  takes no space until shown (fw89_el_set_hidden)
  */
 #define FW89_EL_ROW    0x001
@@ -269,6 +275,11 @@ fw89_el fw89_el_image(fw89_screen *s, fw89_el parent, unsigned flags, const uint
 /* A progress bar, value of max; width: pixels, or 0 for FW89_EL_FILL / FW89_EL_GROW. */
 fw89_el fw89_el_bar(
         fw89_screen *s, fw89_el parent, unsigned flags, int width, unsigned value, unsigned max);
+
+/* A box's width in pixels, its padding included; 0 for as wide as its elements. (SDK 0.68) */
+void fw89_el_set_width(fw89_screen *s, fw89_el el, int width);
+/* The most lines of a FW89_EL_WRAP text; 0 for as many as it takes. (SDK 0.68) */
+void fw89_el_set_lines(fw89_screen *s, fw89_el el, unsigned lines);
 
 /* Changes an element in place (and on screen if it is in front). */
 void fw89_el_set_text(fw89_screen *s, fw89_el el, const char *text);
@@ -307,8 +318,11 @@ int fw89_copy_text(const char *text);
 /* Like fw89_editor_push, with optional prediction and learning for ordinary prose.
    Never use for secrets. Numeric fields, extensions and FAT names always use multi-tap. */
 fw89_screen *fw89_prose_push(fw89_app *app, const struct fw89_editor_def *def, void *ctx);
+/* Like fw89_editor_push for a password: it shows stars, except for the letter being chosen.
+   (SDK 0.68) */
+fw89_screen *fw89_secret_push(fw89_app *app, const struct fw89_editor_def *def, void *ctx);
 
-/* --- Folder picker (SDK 0.55) ------------------------------------------------------------- */
+/* --- Folder and file picker (SDK 0.55) ---------------------------------------------------- */
 
 /*
  * A screen that chooses a folder (doc/ui/README.md, "Folder picker"): the drives (the phone, and
@@ -331,6 +345,9 @@ struct fw89_folder_pick {
 
 /* Pushes the picker onto app; ctx goes to done. NULL when out of memory. */
 fw89_screen *fw89_folder_pick(fw89_app *app, const struct fw89_folder_pick *def, void *ctx);
+/* The same screen to choose a file: files come after the folders, Centre or Right on one chooses
+   it, and done gets its path. select, reset and new_folder aren't used. (SDK 0.68) */
+fw89_screen *fw89_file_pick(fw89_app *app, const struct fw89_folder_pick *def, void *ctx);
 /* "Memory card/Pictures" for "/card/Pictures": a path as the picker and Files show it. */
 void fw89_folder_display(char *buf, size_t len, const char *path);
 

@@ -287,18 +287,7 @@ void files_open_entry(fw89_screen *s, unsigned row) {
 
 void files_open_file(fw89_screen *s, const char *p) {
 	const char *name = fw89_path_name(p);
-	if (files_is_audio(name)) {
-		/* The folder becomes the queue; Now playing opens in Music and Back returns here. A file
-		 * outside the library plays alone. Music gets the path either way, to show the song before
-		 * mediad and audiod report it. */
-		char arg[FOP_PATH_MAX + 16];
-		int r = fw89_media_play_file(p);
-		snprintf(arg, sizeof(arg), "%s:%s", r == 0 ? "now-song" : "now-playing", p);
-		if (r >= 0)
-			fw89_app_start("music", arg);
-		else
-			fw89_toast(fw89_tr("files.cant_play"), FW89_ICON_WARNING | FW89_ICON_FILL);
-	} else if ((files_is_program(name) || !strncmp(p, "/app/bin/", 9)) && fw89_module_kind(p) > 0) {
+	if ((files_is_program(name) || !strncmp(p, "/app/bin/", 9)) && fw89_module_kind(p) > 0) {
 		/* An FW89 program (D111): a console one runs in the terminal, an app on its own. */
 		char why[160] = "";
 		int kind = fw89_module_kind(p);
@@ -327,20 +316,13 @@ void files_open_file(fw89_screen *s, const char *p) {
 			fw89_app_start("j2me", p);
 		else
 			files_ask_install(s, p);
-	} else if (files_is_document(name)) {
-		fw89_app_start("documents", p);
-#if !defined(FW89_SGOLD_FULL) || !defined(FW89_RAMBOOT)
-	} else if (fw89_video_name(name) || fw89_video_probe(p)) {
-		/* A video, by its extension or its first bytes; Back from the player returns here. */
-		fw89_app_start("video", p);
-#endif
-	} else if (fw89_picture_name(name) ||
-	           fw89_picture_probe(p, &(struct fw89_picture_info){0}) == 0) {
-		/* A picture, by its extension or its first bytes; Back from the viewer returns here. */
-		fw89_app_start("pictures", p);
 	} else {
-		/* Anything else in the viewer: text if it reads as text, hex rows if not. */
-		fw89_app_start("viewer", p);
+		/* Back from the app that shows it returns here. */
+		int r = fw89_open_file(p);
+		if (r == -ENOTSUP) /* an .elf that isn't FW89's */
+			fw89_app_start("viewer", p);
+		else if (r < 0 && fw89_file_kind(name) == FW89_FILE_AUDIO)
+			fw89_toast(fw89_tr("files.cant_play"), FW89_ICON_WARNING | FW89_ICON_FILL);
 	}
 }
 
