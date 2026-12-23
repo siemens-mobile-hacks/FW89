@@ -94,7 +94,8 @@ Cable handling only changes the USB bits in 07. The analog effect of
 initializing the regulator earlier is unverified.
 Keep the BSP's address enable bit and mass storage endpoint layout.
 Leave accessory pins as inputs. A [DCA-540 cable](https://pinoutguide.com/CellularPhones-A-N/siemens_dca-540_cable_pinout.shtml)
-can ground pins 5, 6 and 7.
+can ground pins 5, 6 and 7. The stock does drive DCD, see
+[its cable driver](#the-stocks-cable-driver-and-dcd).
 
 In build 53c1aa0e, after three quiet seconds at address zero without
 SETUP, the S75 retried once via Z1501. With the PHY off
@@ -127,6 +128,15 @@ frame number are from the BSP PMB8876 register definitions at USB offsets
 0x2FC, 0x198 and 0x400, respectively. Line encodings are
 SE0, J, K and SE1 (bits 3:2). Logs report sampled states, not every edge.
 
+
+`usb: history` follows `configured` and `unconfigured detach`. It lists the
+line's changes as milliseconds since the pull-up request and the new state
+(the first eight; `changes` counts all), the first reset and SETUP seen (-1
+for none) and register 07 read before the supply is switched off. The first
+entry is the line before the request. Sampling is continuous for 2 ms after
+it, then at least every 10 ms until configuration or detach. The emulator gives
+`0:J 100:SE0 110:J changes=3 reset=100 setup=110` with a host and
+`0:J changes=1 reset=-1 setup=-1` without one.
 
 In `usb: configured`, `idle` and `unconfigured detach`, `seen` is a bitmask
 of sampled line states in that order. `events` accumulates event flags
@@ -254,9 +264,8 @@ trace PCs. The following entry points are named in the project.
 * Message 1A50 at A0324528 requests `acc_phy_set_dcd_level`
   (A03789EC). It checks ownership and the previous level before
   calling gpio_resource_set_level for resource 90 at A0378A58.
-  The trace identifies DCD at A01CD9D4. This is independent of
-  the PMIC switch. A write to X1504 pin 7 is unsafe to infer from
-  the charger status alone.
+  The trace identifies DCD at A01CD9D4. See
+  [the cable driver](#the-stocks-cable-driver-and-dcd).
 * A01C5FB4 starts the controller at A0226058.
   `usb_device_set_connected` (A0D00180) requests disconnect at
   A0D00196 or connect at A0D001A8 through A0D1E284 and the A0FCBB74
@@ -446,3 +455,30 @@ a host. Removing the host and allowing 0B did the same. In each case
 a debugger sample about 1.5 s after insertion read CFG 3, PHY 05
 (J), address 0. A responding host gave 3, 04 (J), 1. See the
 [model boundary](../emu-gaps/2026-12-21-s75-usb-attachment.md).
+
+### The stock's cable driver and DCD
+
+Compared every PMIC, GPIO, SCU, CGU and USB register written before the first
+07=0B in the saved S75v40 and v47 traces, FW89's and the RAM probe's
+(2026-12-22). Leaving out the display, camera, audio, Bluetooth, RF and USB
+endpoint settings, the stock sets two things neither FW89 nor the probe did.
+
+- PMIC 58 = 02 (OUTPORT). On the S75 it only reaches SW_TP1342.
+- **AC_DCD = 0500, then 0700**, i.e. driven low and then high. The second
+  write comes 54 µs (v47) and 47 µs (v40) before SERIAL_EN goes low.
+
+In S75v47 the high level comes from the USB cable's own driver. The process
+table entry holding FUN_A0324444 (pointer at A043611C) has the name
+`WAS_USBCableController` at A0436128. The function answers message 1A56
+with the string `DCA-540` (A03247E0). Its case for 1A50 only calls
+`acc_phy_set_dcd_level(1)`. DCD is an input again on removal (A01CD998).
+
+The stock EL71 and S68, started with a USB cable in the same emulator, leave
+DCD an input (0003) and still switch to USB (07=0B). The step belongs to the S75, so the cable
+does not need it on every phone. What DCD does at the far end is unknown.
+Published DCA-540 pinouts disagree: pins 5, 6 and 7 tied to ground, or through
+10 kΩ. The stock drives the pin with a plain push-pull output either way.
+
+**FW89 keeps DCD an input.** Following the stock would drive a pin that the
+cable may ground, which needs the owner's approval. The difference is a
+candidate, not a proven cause. The emulator does not model DCD's effect.

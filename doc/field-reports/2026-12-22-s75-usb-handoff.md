@@ -11,6 +11,18 @@ deferred electrical measurements and wants to avoid further trial flashes,
 cable modifications, RAM-loader swaps and difficult log retrieval. Continue
 offline first. Give host paths, never send binaries or private dumps.
 
+**Continued on 2026-12-22, branch `fw89-s75-usb-idle`.** The stock's DCA-540
+driver raises DCD right before USB on the S75. FW89 and the RAM probe left it
+an input ([evidence](../hw/usb.md#the-stocks-cable-driver-and-dcd)). FW89 still
+does, as advised below. Changing that is the owner's decision. `usb: history`
+records the line for the whole session (next step 2), run only in the emulator.
+
+One earlier log entry reads differently with this in mind. In
+`20261221/13/dmesg.log` at 11.290 s a session without a cable (CTS, RTS and
+DCD high) read J at once. With the PC attached every sample is SE0. D+ can
+read high on this phone. The log cannot tell the pull-up from charge left on
+the open line.
+
 ## Latest physical evidence
 
 The owner supplied two system-log photos after the build below. The phone
