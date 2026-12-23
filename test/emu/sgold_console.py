@@ -4,7 +4,7 @@
 
   test/emu/sgold_console.py --board s66|cx70 --name N [--no-build]
 
-FW89's commands, the UI's and NSH's answer as on SGOLD2 (doc/development.md "Debug commands"), a
+FW89's commands, the UI's and NSH's answer as on SGOLD2 (doc/debug-console.md "Debug commands"), a
 command only SGOLD2 has is unknown, and nothing overflows a stack. On the CX70 "cell-scan" finds the
 emulator's cell, twice, which needs the radio switched off properly in between.
 """

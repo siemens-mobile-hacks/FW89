@@ -1,5 +1,8 @@
 # Battery voltage: ADC and calibration
 
+How the battery's voltage and the board's temperature are measured, and how the stock's battery
+gauge works. FW89's gauge is in [../powerd.md](../powerd.md#battery-gauge).
+
 ## Summary
 
 The battery voltage reaches the PMB8876's measurement ADC (0xF4C00000, the stock firmware's
@@ -28,13 +31,13 @@ Results in the emulator (battery input emulated at 3700 mV): EL71 3715 mV, S75 3
 | 7 | EELITE block 67 is the ADC ("AMC") calibration block; its version byte is 0 for an older layout and 1 for the one below. | el71, s75 | Ghidra /es89/EL71 FUN_a01ae194 (block 0x43 at A01AE1DC, message "Calibration Block") | from stock code |
 | 8 | Layout version 1: byte 6 = number of calibration entries, byte 9 = n, entries from offset 0x1C + 4·n; each entry is type (1 byte), 1 byte, length (2 bytes), data. | el71, s75 | Ghidra /es89/EL71 FUN_a01ae000, FUN_a01ae568, getter FUN_a01ae520 | from stock code; both fullflashes parse this way |
 | 9 | Entry type 0 is the battery channel: data = gain (u16, per 1000 codes), offset (u16, mV), and mV = code · gain / 1000 − offset. Type 2 is offset − code · gain / 1000; types 1, 3, 4 feed a temperature table. | el71 | Ghidra /es89/EL71 FUN_a01b11d0 (type 0), FUN_a01b0d34 and FUN_a01b0d7c (type 2) | from stock code |
-| 10 | Values in the fullflashes used here: EL71 gain 3004, offset 6447; S75 gain 2987, offset 6419 (both version 1). The owner's S75 (SW v47) logged the same 2987 / 6419 in RAM boot (`power: battery calibration v1 gain 2987 offset 6419`), and its own backup's block 67 holds them, so FW89 read the right block on hardware. But the S75v40 fullflash, from another phone with a different EELITE, has the very same numbers, so they may be per model or per batch rather than per phone; that they are a factory calibration of each phone is no longer assumed. | el71, s75 | `test/host/platform/test_power.c` with `FW89_FULLFLASH_*` and on the owner's S75 v47 backup; owner's log 2026-12-06 | verified (fullflash, hardware); "per phone" doubtful |
-| 11 | *Answered 2026-12-14:* the stock subtracts the ADC's offset from the battery's code too. One offset serves channels 0–5: AMC result entry 0x14 (+0xA0, channel 4's column 0), the mean of an inverted pair less 0x800, clamped to ±30 with a non-fatal pickoff (0xE above, 0xF below), subtracted from every channel's code before its conversion (start-up FUN_a01ae79c, cycle FUN_a01ad018; fact 30). FW89 takes the offset from the battery's own pair, (normal + inverted) / 2 − 0x800, clamps it to ±30 as the stock does and subtracts it from the normal code (`platform/power/battery.c`). The one difference: the stock's offset comes from channel 4's pair, FW89's from the battery's; with fact 5 they are the same, and in the emulator both are 0. | el71, s75 | Ghidra /es89/EL71 FUN_a01ae79c, FUN_a01ad018 | from stock code |
-| 12 | The EELITE partition: SG layout (S75: 128 KiB, header "EELITE" at the start, 16-byte index entries from the end, data with a trailing version byte, first valid entry counts) and NSG layout (EL71: 256 KiB, header in the last 32 bytes of the fourth 64 KiB block, 32-byte entries, blocks up to 16 bytes stored inline, the last valid entry counts). Entry states masked with 0xAAAAAAAA: 0xAAAAAA80 valid. *Corrected 2026-12-19 (D132):* the stock's mount keeps the **first** valid copy it finds and rounds a state word to its pair instead of masking it (0xFFFFFFC0 valid; eefull-write.md facts 3 and 12). Blocks over 16 bytes take whole KiB units with no tail. FW89 reads through sieeeprom (its `doc/format.md`). | el71, s75 | bsp `unit/eeprom.c` (MIT); FW89's own reader `platform/power/eelite.c`, checked on both fullflashes; Ghidra (EL71) for the correction | verified (fullflash) |
+| 10 | Values in the fullflashes used here: EL71 gain 3004, offset 6447; S75 gain 2987, offset 6419 (both version 1). The owner's S75 (SW v47) logged the same 2987 / 6419 in RAM boot (`power: battery calibration v1 gain 2987 offset 6419`), and its own backup's block 67 holds them, so FW89 read the right block on hardware. But the S75v40 fullflash, from another phone with a different EELITE, has the very same numbers, so they may be per model or per batch rather than per phone. | el71, s75 | `test/host/platform/test_power.c` with `FW89_FULLFLASH_*` and on the owner's S75 v47 backup; owner's log 2026-12-06 | verified (fullflash, hardware); "per phone" doubtful |
+| 11 | The stock subtracts the ADC's offset from the battery's code too. One offset serves channels 0–5: AMC result entry 0x14 (+0xA0, channel 4's column 0), the mean of an inverted pair less 0x800, clamped to ±30 with a non-fatal pickoff (0xE above, 0xF below), subtracted from every channel's code before its conversion (start-up FUN_a01ae79c, cycle FUN_a01ad018; fact 30). FW89 takes the offset from the battery's own pair, (normal + inverted) / 2 − 0x800, clamps it to ±30 as the stock does and subtracts it from the normal code (`platform/power/battery.c`). The one difference: the stock's offset comes from channel 4's pair, FW89's from the battery's; with fact 5 they are the same, and in the emulator both are 0. | el71, s75 | Ghidra /es89/EL71 FUN_a01ae79c, FUN_a01ad018 | from stock code |
+| 12 | The EELITE partition: SG layout (S75: 128 KiB, header "EELITE" at the start, 16-byte index entries from the end, data with a trailing version byte, first valid entry counts) and NSG layout (EL71: 256 KiB, header in the last 32 bytes of the fourth 64 KiB block, 32-byte entries, blocks up to 16 bytes stored inline, the stock's mount keeps the **first** valid copy it finds). A state word is rounded to its pair, not masked (0xFFFFFFC0 valid; eefull-write.md facts 3 and 12, D132). Blocks over 16 bytes take whole KiB units with no tail. FW89 reads through sieeeprom (its `doc/format.md`). | el71, s75 | bsp `unit/eeprom.c` (MIT); FW89's reader `platform/power/eelite.c`, checked on both fullflashes; Ghidra (EL71) for the first valid copy and the state words | verified (fullflash) |
 
 ## Facts: the stock's battery gauge
 
-Read in Ghidra /es89/EL71 and in the emulated RAM of both stock firmwares (T4.3: stock started
+Read in Ghidra /es89/EL71 and in the emulated RAM of both stock firmwares (stock started
 with the data cable, RAM read 30 s after start with `emu.py mon NAME xp` and `pmemsave`). The
 "battery indicator" process is AKKU_ANZEIGE (process table A01D7284).
 
@@ -56,8 +59,8 @@ with the data cable, RAM read 30 s after start with `emu.py mon NAME xp` and `pm
 | 26 | **The empty state ends when charging starts:** FUN_a01a3978 (from the battery process's handler FUN_a01a98d4; it sets a "charging started" flag at +0x28 of its block the first time) calls FUN_a01a9724, which sends low off and empty off (fact 25) and sets the state byte to 3. Nothing in the functions read here clears the empty state on a rising voltage: without a charger the capacity only falls (fact 17). FUN_a01a92b0 sends empty on again every 20 counts and after 60 sends MODEMAN_SendCmd (most likely the switch-off). | el71 | Ghidra FUN_a01a3978, FUN_a01a9724, FUN_a01a92b0 | from stock code; "charger connected" and "switch-off": inference |
 | 27 | **The stock S68 at the emulator's battery** (S68 v31, the owner's fullflash; emulator 3700 mV on M_1): its start-up conversion reads 0xD37/0x2C9 as FW89's does (3631 mV through this phone's calibration, gain 2931, offset 6284), then the stale 0xF1A (fact 3). RamCap (A8D036D6, swilib v52 address, the same layout in v31) is 2 at 60 s and still 2 at 596 s; the idle screen's battery icon shows a sliver; no warning on screen, no switch-off in 10 minutes. 2 % is what facts 15–18 give for 3631 mV with its adapted idle cut-off 3529 mV ([board-s68.md](board-s68.md) fact 17). | s68 | emulator, `--trace-io ADC`; RAM A8D036D0–A8D036E2; screenshots | verified (emulated) |
 | 37 | **What the stock's empty test compares.** Each measurement (FUN_a01a97ac → FUN_a01a9254) sets the voltage the capacity (fact 17) and the empty test (fact 20) use, A8D83792: while the stored capacity A8D8378A is above 9, the **average of the current load class** (FUN_a01a8ec0: the class's value at A8E0734C + 0x18 · class, + 3000 mV; class 0 under load, class 1 without, from the flag at +0xD0 of the AMC results, FUN_a01a7a18, kept in A8E07367); at 9 or below the latest reading A8D83790 itself (AMC result entry 7 of channel 0, 6 with a charger, plus the word at *A8D837B4; FUN_a01a88bc, FUN_a01a8838). FUN_a01a4318 then compares it with the loaded cut-off (A8D8385A) under load, else the idle one (A8D83858). So above capacity 9 the stock never compares a single reading under load with its loaded cut-off. | el71 | Ghidra FUN_a01a9254, FUN_a01a8ec0, FUN_a01a4318, FUN_a01a88bc, FUN_a01a8838, FUN_a01a7a18 | from stock code |
-| 38 | **The class averages are slew-limited** (FUN_a01a9464 → FUN_a01a8e1c every measurement, for the current class only): readings outside about 3000–4500 mV are skipped; d = reading − 3000 − average. Falling (FUN_a01a8c50): d is clamped to −max; beyond −threshold only factor % of the excess counts, d' = −threshold + (d + threshold) · factor / 100 (the divide at A0FBC5BC is `__rt_sdiv`, divisor in r0); average + d' goes into a ring of 10, and the average is the ring's sum / 10. Rising (FUN_a01a8d3c) the same with its own limits. Table A01D9304, 0x18 bytes per class: under load max fall 200, max rise 100 mV, thresholds 20 / 40 mV, factors 10 / 20 %; without load 100, 50, 10 / 20, 10 / 20. So a reading far below moves the loaded average by at most (20 + 18) / 10 ≈ 3.8 mV per measurement (idle ≈ 1.9 mV) at first: a sudden sag of 300 mV takes dozens of measurements to show (fact 22: one a minute above capacity 10). *Added 2026-12-19, from this description (FW89's model of it, `services/powerd/src/gauge.c`, simulated):* once the ring holds only falling entries the steps grow, idle to about 4 mV per 5 s tick: a lasting drop of 60 mV is 27 mV in after a minute and complete after two, 300 mV is 80 mV in after two minutes and 206 after five; a 1-minute sag of 80 mV moves the idle average 31 mV, recovered within 4 minutes. Fields +0x0C..+0x16 restart a class at the other class's average when that is 50 mV or more below it, under a condition on the charger flag (FUN_a01a8b44); not traced further. | el71 | Ghidra FUN_a01a9464, FUN_a01a8e1c, FUN_a01a8c50, FUN_a01a8d3c, FUN_a01a8b44; bytes A01D9300–A01D932F | from stock code |
-| 39 | **The owner's EL71 switched off at 70 % under FW89's load** (RAM boot f9b8b383, 2026-12-12, no charger; screen on, playback tries, the receiver scanning, 208 MHz without sleep): rested 3887 mV at the start, then under load 3577, 3478, 3437, 3388, 3368 mV over about 40 minutes, powerd's learned offset 151 mV and estimate 3668 mV at the end; FW89 then took the median reading under load against the loaded cut-off 3400 mV (fact 19) and switched off. An earlier session: rested 3934 mV, under load 3707–3580 mV, offsets learned 125, 235, 261 mV. | el71 | owner's log 2026-12-12 | verified (hardware: values) |
+| 38 | **The class averages are slew-limited** (FUN_a01a9464 → FUN_a01a8e1c every measurement, for the current class only): readings outside about 3000–4500 mV are skipped; d = reading − 3000 − average. Falling (FUN_a01a8c50): d is clamped to −max; beyond −threshold only factor % of the excess counts, d' = −threshold + (d + threshold) · factor / 100 (the divide at A0FBC5BC is `__rt_sdiv`, divisor in r0); average + d' goes into a ring of 10, and the average is the ring's sum / 10. Rising (FUN_a01a8d3c) the same with its own limits. Table A01D9304, 0x18 bytes per class: under load max fall 200, max rise 100 mV, thresholds 20 / 40 mV, factors 10 / 20 %; without load 100, 50, 10 / 20, 10 / 20. So a reading far below moves the loaded average by at most (20 + 18) / 10 ≈ 3.8 mV per measurement (idle ≈ 1.9 mV) at first: a sudden sag of 300 mV takes dozens of measurements to show (fact 22: one a minute above capacity 10). From FW89's model of it (`services/powerd/src/gauge.c`, simulated): once the ring holds only falling entries the steps grow, idle to about 4 mV per 5 s tick: a lasting drop of 60 mV is 27 mV in after a minute and complete after two, 300 mV is 80 mV in after two minutes and 206 after five; a 1-minute sag of 80 mV moves the idle average 31 mV, recovered within 4 minutes. Fields +0x0C..+0x16 restart a class at the other class's average when that is 50 mV or more below it, under a condition on the charger flag (FUN_a01a8b44); not traced further. | el71 | Ghidra FUN_a01a9464, FUN_a01a8e1c, FUN_a01a8c50, FUN_a01a8d3c, FUN_a01a8b44; bytes A01D9300–A01D932F | from stock code |
+| 39 | **The owner's EL71 switched off at 70 % under FW89's load** (RAM boot f9b8b383, 2026-12-12, no charger; screen on, playback tries, the receiver scanning, 208 MHz without sleep): rested 3887 mV at the start, then under load 3577, 3478, 3437, 3388, 3368 mV over about 40 minutes, powerd's learned offset 151 mV and estimate 3668 mV at the end; that image compared the median reading under load with the loaded cut-off 3400 mV (fact 19). An earlier session: rested 3934 mV, under load 3707–3580 mV, offsets learned 125, 235, 261 mV. | el71 | owner's log 2026-12-12 | verified (hardware: values) |
 | 40 | **The gauge's tick and the voltage it reads.** The gauge process (receiver 0x40B8, handler FUN_a01a98d4) runs FUN_a01a97ac on message 0xD every 5 s: the counter A8E0736E += 5; A8D83790 = FUN_a01a8838: GetAkku(0, 6) with a charger (A8D837A4 set), GetAkku(0, 7) without, i.e. the AMC cycle's lowest no-load battery sample with a charger and the highest without ([charging.md](charging.md) fact 54); a value outside 2900–5499 mV is replaced by the previous one, then by the cycle's mean GetAkku(0, 3), then by 4200. The class average of the current load class (fact 38) is updated from it **every tick** (FUN_a01a9464 → FUN_a01a8e1c, with the charger flag as the restart condition's third input). A capacity **measurement** (state 2, FUN_a01a9254, fact 37) comes when the counter reaches the period A8E0736C: 60 s, or 5 s at capacity 10 or below (FUN_a01a9200). | el71 | Ghidra FUN_a01a98d4, FUN_a01a97ac, FUN_a01a8838, FUN_a01a9464, FUN_a01a9200, FUN_a01a91c0 | from stock code |
 | 41 | **A measurement only lowers the capacity, with or without a charger.** FUN_a01a86c8 (and FUN_a01a88bc at start) stores the curve's capacity (fact 17) only when it is below the stored A8D8378A; there is no charger branch. The charging-capacity model is compiled out in EL71v45: FUN_a01a65fc returns 0 and FUN_a01a6618 0xFFFF, so FUN_a01a85d0 always uses the curve. **So while charging the level never rises from the voltage.** | el71 | Ghidra FUN_a01a86c8, FUN_a01a88bc, FUN_a01a85d0, FUN_a01a65fc, FUN_a01a6618 | from stock code |
 | 42 | **Charger in** (message 6, FUN_a01a3978, once while A8D837A4 is clear): the flag is set; a capacity below 7 becomes 7 (FUN_a01a85bc) and the gauge voltage A8D83792 gets +30 mV; the warnings are cleared and the gauge goes to state 3 (FUN_a01a9724: period 60 s); then a measurement at A8D83792 (lowers only), the result kept in A8D83794 as the **plug-in capacity**, the previous status A8E07334 = 2, and both class averages restart at A8D83792 (plus the table A01D9300 per class, FUN_a01a8b44). | el71 | Ghidra FUN_a01a3978, FUN_a01a9724, FUN_a01a8b44 | from stock code |
@@ -67,7 +70,7 @@ with the data cable, RAM read 30 s after start with `emu.py mon NAME xp` and `pm
 
 ## Facts: the board temperature (AMC channel 3)
 
-Traced 2026-12-11 for the transmit power's temperature state ([gsm-l1-calibration.md](gsm-l1-calibration.md)
+Traced for the transmit power's temperature state ([gsm-l1-calibration.md](gsm-l1-calibration.md)
 facts 28, 33, 38), in Ghidra /es89/EL71 (read only), in the flashes and in the emulator with
 `--trace-io ADC --trace-time` on the stock EL71v45 and S75v40 (data cable, the emulator's default
 inputs). No value is recorded here; the tests read them from the flash at run time.
@@ -91,27 +94,26 @@ S75v40lg1, 13 s.
 **FW89's temperature** (`hal/src/adc/adc.c` `hal_adc_measure_temperature`,
 `platform/power/temperature.c`, `power.c`): fact 29's pair under the ADC's lock (so the battery and
 the temperature never convert together), fact 30's offset from the pair itself, fact 32's type 3
-entry (the last one) and fact 33's table and search. The table is the image's own copy, bundled
-from the base at build time (found by shape and SHA-256; `ntc-table`, type 3;
-`tools/embedded_audio.py`, D124), in RAM payloads too; the phone's firmware is not read for it. Layer 1 reads it every 30 s
-(fact 31) and runs fact 34's monitor ([gsm-l1-calibration.md](gsm-l1-calibration.md) fact 28).
-FW89 converts once per reading where the stock averages a cycle's triggered samples. `fw89
-power-info` and `fw89 telephony report` print it.
+entry (the last one) and fact 33's table and search. The table is the image's own copy, bundled from
+the base at build time (found by shape and SHA-256; `ntc-table`, type 3; `tools/embedded_audio.py`,
+D124), in RAM payloads too; the phone's firmware is not read for it. Layer 1 reads it every 30 s
+(fact 31) and runs fact 34's monitor ([gsm-l1-calibration.md](gsm-l1-calibration.md) fact 28). FW89
+converts once per reading where the stock averages a cycle's triggered samples. `fw89 power-info`
+and `fw89 telephony report` print it.
 
-**FW89's gauge** (`services/powerd`, T4.3) uses facts 15–19 per board: the board overlay's
-`[battery]` table holds the idle curve and the default idle cut-off (`boards/*.toml`), FW89
-computes capacity and the shown level as the stock does, measures it as the stock does (every
-60 s, every 5 s at capacity 10 or below, only lowering it; facts 17, 22, 40) from the stock's
-class average without load (fact 38) of its estimate,
-and calls the battery empty only at the cut-off, held for a while (the idle one for a reading
-without load or for the estimate once the level is 0; at any load only at the stock's lowest
-loaded cut-off, `cutoff_floor_mv`; facts 19, 37–39), keeping it empty until the charger changes
-(facts 20, 26); a low level
-above the cut-off, down to 0 %, is only low (fact 21). It doesn't use the loaded curve, the adapted cut-off or the battery type
-(FW89 has no battery identification): the curve is the one the stock picks in the emulator.
-Since fact 24 the voltage it maps is an estimate of the unloaded voltage, with the drop under
-load learned at the start, at changes of load and at steps, and corrected by rested readings
-(D141; [../powerd.md](../powerd.md), "Battery gauge").
+**FW89's gauge** (`services/powerd`) uses facts 15–19 per board: the board overlay's `[battery]`
+table holds the idle curve and the default idle cut-off (`boards/*.toml`), FW89 computes capacity
+and the shown level as the stock does, measures it as the stock does (every 60 s, every 5 s at
+capacity 10 or below, only lowering it; facts 17, 22, 40) from the stock's class average without
+load (fact 38) of its estimate, and calls the battery empty only at the cut-off, held for a while
+(the idle one for a reading without load or for the estimate once the level is 0; at any load only
+at the stock's lowest loaded cut-off, `cutoff_floor_mv`; facts 19, 37–39), keeping it empty until
+the charger changes (facts 20, 26); a low level above the cut-off, down to 0 %, is only low (fact
+21). It doesn't use the loaded curve, the adapted cut-off or the battery type (FW89 has no battery
+identification): the curve is the one the stock picks in the emulator. The voltage it maps is an
+estimate of the unloaded voltage, with the drop under load learned at the start, at changes of load
+and at steps, and corrected by rested readings (D141; [../powerd.md](../powerd.md), "Battery
+gauge").
 
 ## Sequence
 
@@ -126,7 +128,7 @@ load learned at the start, at changes of load and at steps, and corrected by res
 - The hardware's real battery reading: compare `fw89 power-info` with a multimeter on a phone.
 - Whether the battery's pair and channel 4's pair give the same offset on a phone (fact 11):
   `fw89 power-info` prints both pairs.
-- The temperature input and the charger's current (types 1–4) are not used in v1.
+- The charger's current (CHARGE_STATUS, [charging.md](charging.md) fact 19) is not used.
 - Which battery type (fact 14) real phones report, and whether the stock switches curves at run
   time: FW89 uses the curve the stock picked in the emulator on each phone. Check with the
   stock's type variable on hardware before trusting the gauge's low end.

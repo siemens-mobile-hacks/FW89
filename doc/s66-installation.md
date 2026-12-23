@@ -1,12 +1,15 @@
 # Installing FW89 on the S66
 
+What an installation changes in the S66's flash, what must never be written, and what the optional
+single disk replaces. The steps with the flasher are in [s66-flasher.md](s66-flasher.md); the
+general rules for every phone are in [install.md](install.md#read-this-first).
+
 ## Recommendation
 
-Start with the standalone emulator fullflash using the original three stock
-volumes. Use the owner’s own S66 backup for each installation. Keep a separate
-untouched copy. Creating one larger disk is a separate, destructive
-choice. Neither procedure has been qualified on a physical phone. See the
-[Flasher instructions](s66-flasher.md) for private buffers and readback checks.
+Try the emulator fullflash with the original three stock volumes first. Use the phone's own backup
+for each installation and keep a separate untouched copy. Creating one larger disk is a separate,
+destructive choice. An installed FW89 has run on the owner's S66; the disk reset and the rollback
+have been tested in the emulator only.
 
 The target is the 32 MiB S66, BC65, hardware ID 333. The map below is specific
 to the checked S66 layout. Other phones, including S68, require their own maps.
@@ -35,7 +38,7 @@ written wholesale to a phone**.
 
 ## Preflight on the host
 
-Run these commands in the SGOLD checkout with a verified stock S66 dump and a
+Run these commands in the FW89 tree with a verified stock S66 dump and a
 private output directory. The first command validates the model, EEPROM and
 block tables, then emits a read-only map and reference hashes. The rehearsal
 uses temporary copies and deletes them on exit.
@@ -54,12 +57,11 @@ python3 -m tools.sgold.rehearse_volume "$FW89_FULLFLASH_S66"
    journal and export a complete readable tree. If a volume is damaged, retain
    the raw backup for recovery. Missing filesystems can be initialized later.
    Reject unknown hardware and partition layouts.
-3. Prepare a private package and its reverse from this exact base. Check the
-   hashes for both complete images and every individual Flasher buffer. Rehearse both directions offline and in the emulator.
+3. Prepare a private package and its reverse from this exact base. Check the hashes for both
+   complete images and every individual Flasher buffer. Rehearse both directions offline and in the
+   emulator.
 4. Verify an independent recovery connection with the BSP RAM diagnostic.
-   Retain the stock bootcore and an offline restore path. Use stable power and
-   defer any hardware writes until the owner is present and approves the
-   specific package.
+   Retain the stock bootcore and an offline restore path. Use stable power.
 
 ## A. Replace the OS while keeping the stock volumes
 
@@ -92,12 +94,11 @@ creates a fresh FW89 filesystem on the internal chip. It leaves the removable
 card alone. See [startup and confirmation](s66-flasher.md#what-happens-on-startup)
 for the user interface.
 
-The disk uses **139 × 128 KiB = 17.375 MiB raw** (D116; the owner's decision of 2026-12-18,
-D114's amendment). This includes the 109 original filesystem sectors and 30 more sectors
-(3.75 MiB) of obsolete stock code. The spare block, record tables, configuration and cache
-reduce usable file space. The runs appear in order in `maximum_runs` from `layout_plan.py`;
-every layout A phone (S65, S66, SP65, CX65, CX70, M65, C65, C6V, C72, SL65) gets the same disk
-(boardgen's `SGOLD_DISK`).
+The disk uses **139 × 128 KiB = 17.375 MiB raw** ([D116](decisions.md)). This includes the 109
+original filesystem sectors and 30 more sectors (3.75 MiB) of obsolete stock code. The spare block,
+record tables, configuration and cache reduce usable file space. The runs appear in order in
+`maximum_runs` from `layout_plan.py`; every layout A phone (S65, S66, SP65, CX65, CX70, M65, C65,
+C6V, C72, SL65) gets the same disk (boardgen's `SGOLD_DISK`).
 
 | Raw offset range | Logical sectors | Previous use |
 |---|---:|---|
@@ -120,15 +121,12 @@ volume signature. An interrupted format can leave the layout incomplete.
   the tables and any space at the end of the body share banks with running
   code. All 48 sectors are reserved. The linker and image tools enforce the
   exclusive E00000 limit.
-* 1000000–17E0000 (62 sectors, 7.875 MiB) is the apps area (D111), on the stock
-  layout and with the disk alike. It includes the two sectors 1180000–11C0000
-  that once held the S66's [DSP routing table and boot stream](hw/sgold-s66-dsp.md)
-  (119D838–11A04DE, 11A8886–11AAC6E): since D111 every SGOLD image and RAM
-  payload carries both, taken from the donor fullflash at build time, and
-  nothing reads these sectors any more (checked 2026-12-18: the only flash
-  reads of the stock's audio data were the host tools reading a fullflash).
-  The image leaves FFmpeg out (D111): the Video app plays only once `ffmpeg.elf`
-  (`tools/sdk/ffmpeg_package.py`, about 1.6 MiB) is installed there from Files or
+* 1000000–17E0000 (62 sectors, 7.875 MiB) is the apps area (D111), on the stock layout and with the
+  disk alike. It includes the two sectors 1180000–11C0000 that hold the stock's [DSP routing table
+  and boot stream](hw/sgold-s66-dsp.md) (119D838–11A04DE, 11A8886–11AAC6E). Every SGOLD image and
+  RAM payload carries both, taken from the donor fullflash at build time, so nothing on the phone
+  reads these sectors. The image leaves FFmpeg out (D111): the Video app plays only once
+  `ffmpeg.elf` (`tools/sdk/ffmpeg_package.py`, about 1.6 MiB) is installed there from Files or
   Terminal. Without it a video says "Install FFmpeg (ffmpeg.elf) to play videos".
 * 17E0000–1800000 is FW89's crash log (D117).
 
@@ -138,7 +136,7 @@ reset.
 
 ### The disk from before 2026-12-18
 
-Earlier builds made a 201-sector disk (25.125 MiB) that also took the apps area's
+Old builds made a 201-sector disk (25.125 MiB) that also took the apps area's
 range. FW89 recognises it by the FW89 tag in those sectors, mounts it read-write
 as before and leaves the phone without apps area. At start it says so ("Phone
 memory has the old layout…"), and Erase drives offers to replace it ("…in the
@@ -164,12 +162,11 @@ backup. Recover the contents of the five changed runs (`CHANGED_RANGES`) and the
 firmware windows before booting stock. Verify the entire 32 MiB readback against the backup. This
 discards changes since the backup.
 
-### Scope of the earlier offline rehearsal
+### What the offline rehearsal covers
 
 `rehearse_volume.py` tests a smaller 109-sector arrangement using only the
-three original volumes (`proposed_single_volume` in the JSON). It copied
-539 Data, 17 Cache and 60 Config files, checked paths and hashes and
-restored the original image exactly. It omits proprietary metadata,
+three original volumes (`proposed_single_volume` in the JSON). It copies every
+Data, Cache and Config file, checks paths and hashes and restores the original
+image. It omits proprietary metadata,
 timestamps, attributes and record IDs. Its output is unsuitable for the
-139-sector disk. The cable RAM diagnostic still accesses stock storage
-read-only. Physical power-loss recovery remains untested.
+139-sector disk. Physical power-loss recovery remains untested.

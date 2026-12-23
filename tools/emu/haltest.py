@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""Run FW89's bare-metal HAL tests (test/hal/) in the emulator (doc/tasks/T2.3-hal-test-harness.md).
+"""Run FW89's bare-metal HAL tests (test/hal/) in the emulator (doc/testing.md).
 
 For one board: builds a test image with the selected suites (os/bare/build.sh haltest, as
 build/<board>/<name>.img), writes it into a copy of the user's fullflash with fw89img, boots it

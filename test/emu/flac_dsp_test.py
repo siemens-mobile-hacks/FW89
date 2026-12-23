@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""Acceptance run of the DSP FLAC decoder (T5.1d, doc/audiod-decoders.md "FLAC on the DSP").
+"""Acceptance run of the DSP FLAC decoder (doc/audiod-decoders.md "FLAC on the DSP").
 
 EL71 and E71 enable DSP FLAC. S75 and S68 keep the ARM decoder. The fixtures are
 test/fixtures/audio/gen.sh's FLAC streams and a 1 kHz sine at 44.1 kHz stereo, in /data/flac.

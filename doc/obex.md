@@ -3,8 +3,8 @@
 FW89 answers a PC on the data cable the way a Siemens phone does: AT commands, then the Siemens
 "FlexMem" OBEX file service, so that the PC tools made for the stock phones (sieobex,
 node-sie-serial, obexftp, SiMoCo and the like) can browse, read and write the phone's files.
-Decision: [D71](decisions.md). Everything below was measured on the stock EL71v45 and S75v40 in
-the emulator (pmb887x-emu) unless it says otherwise.
+Everything below was measured on the stock EL71v45 and S75v40 in the emulator (pmb887x-emu) unless
+it says otherwise.
 
 | Part | Where |
 |---|---|
@@ -38,20 +38,16 @@ The UART is shared by the debug console, the system's log and a PC tool:
     probe sends) is an AT command and answered on the port;
   - any other line goes to the debug command loop (debug builds, `obexd_readline()` in
     services/init/src/debug_cmd.c) or is dropped (release builds, obexd's own thread).
-- **The log is muted** from the first AT command until 10 s after the last one, and for the whole
-  of an OBEX session; a console line unmutes it at once. The mute starts as soon as a line is
-  known to be an AT command (`obex_link_at_coming()`), before its echo. If a UART read ends
-  after the initial `A`, the log is muted provisionally for up to 100 ms. A following `T`
-  confirms the command and any other letter cancels the provisional mute. Muted only after the
-  answer, the first command's echo and answer had the log between them (the Osmocom stack's
-  layer23 lines at start, which go to stderr, so through the gate, from a thread above obexd's
-  priority). A tool's dialogue therefore sees only its
-  answers, and a person typing `fw89 ...` sees the log as before.
+- **The log is muted** from the first AT command until 10 s after the last one, and for the whole of
+  an OBEX session; a console line unmutes it at once. The mute starts as soon as a line is known to
+  be an AT command (`obex_link_at_coming()`), before its echo. If a UART read ends after the initial
+  `A`, the log is muted provisionally for up to 100 ms. A following `T` confirms the command and any
+  other letter cancels the provisional mute. A tool's dialogue therefore sees only its answers, and
+  a person typing `fw89 ...` sees the log as before.
 - **Output:** in AT mode LF becomes CR LF on the way out (OPOST, ONLCR), so the link's CR LF is
   written as LF; in OBEX mode OPOST is off and the bytes go out untouched.
-- **The receive buffer holds a whole OBEX request** (`CONFIG_UART0_RXBUFSIZE=9216`): with the
-  256-byte default an 8 KiB PUT lost bytes whenever obexd was held off for 22 ms, and sieobex
-  waited 15 s for an answer that never came.
+- **The receive buffer holds a whole OBEX request** (`CONFIG_UART0_RXBUFSIZE=9216`): with
+  NuttX's 256-byte default an 8 KiB PUT loses bytes whenever obexd is held off for 22 ms.
 
 The boot loader's use of the port is untouched: obexd starts long after the bootcore and the
 RAM-boot loader have finished with it. The emulator tests that drive the console (`emu.py serial
@@ -81,12 +77,11 @@ A letter can't start an OBEX request, and with no session open no packet is expe
 
 The stock phones start the port autobauding (`AT+IPR?` is 0) and take a fixed speed from
 `AT+IPR=<n>`; FW89 starts at 115200 and takes the same command with the same answers, and offers
-faster speeds than any stock firmware has. Stock facts: [hw/usart-speed.md](hw/usart-speed.md);
-decisions: [D128](decisions.md), [D129](decisions.md).
+faster speeds than any stock firmware has. Stock facts: [hw/usart-speed.md](hw/usart-speed.md).
 
 | Client sends | Stock | FW89 |
 |---|---|---|
-| `AT+IPR=?` | NewSGold (EL71, E71, S75, S68): `+IPR: (0,1200,2400,4800,9600,19200,38400,57600,115200,200000,230400,400000,460800,526600,614400,737300,812500,921600)`; SGOLD (S65, S66, CX70): the same up to 460800 | on both families the NewSGold list, then 1228800, 1500000, 1625000, 2000000, 3000000 and 3250000 (D129), less any speed the USART can't make within 1 % (none at FW89's clock, table below) |
+| `AT+IPR=?` | NewSGold (EL71, E71, S75, S68): `+IPR: (0,1200,2400,4800,9600,19200,38400,57600,115200,200000,230400,400000,460800,526600,614400,737300,812500,921600)`; SGOLD (S65, S66, CX70): the same up to 460800 | on both families the NewSGold list, then 1228800, 1500000, 1625000, 2000000, 3000000 and 3250000 less any speed the USART can't make within 1 % (none at FW89's clock, table below) |
 | `AT+IPR?` | `+IPR: 0` after start, then the speed set | same |
 | `AT+IPR=<n>`, n listed | OK at the old speed; the new speed about 44 ms after the answer has left | OK at the old speed; the new speed 40 ms after the answer has drained |
 | `AT+IPR=<n>`, n not listed (12345, 1000000; anything above 921600; 921600 on SGOLD) | ERROR | ERROR for what FW89 doesn't list (12345, 1000000, 1600000) |
@@ -146,8 +141,8 @@ side, and a client that loses bytes there steps down (sieobex does).
 **Transfers in the emulator** (256 KiB, push / pull, host clock; the emulator paces the phone's
 side at the programmed speed): FW89 EL71 29.6 / 23.1 s at 115200, 10.8 / 3.1 s at 921600; FW89
 S66 59.5 / 23.3 s at 115200, 34.9 / 6.1 s at 460800 (pushes wait for the flash). The stock EL71v45:
-24.0 / 23.1 s at 115200, 7.0 / 6.0 s at 460800, 4.5 / 3.1 s at 921600. With D129 (sieobex's
-tests/hw scripts on the emulator): FW89 EL71 23.3 / 23.1 s at 115200, 3.4 / 3.1 s at 921600,
+24.0 / 23.1 s at 115200, 7.0 / 6.0 s at 460800, 4.5 / 3.1 s at 921600. With sieobex's
+tests/hw scripts on the emulator: FW89 EL71 23.3 / 23.1 s at 115200, 3.4 / 3.1 s at 921600,
 1.7 / 1.4 s at 3250000; FW89 S66 24.8 / 23.2 s, 4.5 / 3.2 s, 3.6 / 1.3 s.
 
 ## Folders
@@ -155,10 +150,10 @@ tests/hw scripts on the emulator): FW89 EL71 23.3 / 23.1 s at 115200, 3.4 / 3.1 
 | OBEX root folder | FW89 | Listed when |
 |---|---|---|
 | Data | /data | always |
-| Cache | /cache | mounted (RAM boot: the phone's FFS_1, D68) |
-| Config | /config | mounted (RAM boot: FFS_2) |
+| Cache | /cache | mounted |
+| Config | /config | mounted |
 | MMCard | /card | a card is mounted (storaged) |
-| Apps | /app, read-only (D111): bin and lib, the installed programs and libraries as .elf files; packages, every installed package as a .pkg89 that installs again; share, the packages' files | the apps area is mounted |
+| Apps | /app, read-only: bin and lib, the installed programs and libraries as .elf files; packages, every installed package as a .pkg89 that installs again; share, the packages' files | the apps area is mounted |
 
 The stock lists Cache, Config and Data always, and MMCard last when a card is in. Root entries
 are `modified="19970101T000000" user-perm="W"` with `group-perm="W"` (MMCard: `"RW"`). Folders
@@ -186,7 +181,7 @@ stock firmware uses its own reserve and reports bytes (EL71 Data 17,573,880).
 | GET file | A0 + LENGTH + END-OF-BODY when it fits, else 90 packets of 8192 bytes of body. Offset parameter (0x37) starts later. Missing file C4, a folder C3. |
 | GET without headers | A0 |
 | GET of another type | C3 |
-| PUT | creates or replaces; TIME ignored (the file gets the time of the PUT); an empty END-OF-BODY makes an empty file. No NAME: C3. A PUT whose write fails (E0 or any other error) removes what it wrote, so nothing cut short looks like a whole file; an ABORT keeps it (FW89's rule, 2026-12-11: the stock's for a failed write is not known) |
+| PUT | creates or replaces; TIME ignored (the file gets the time of the PUT); an empty END-OF-BODY makes an empty file. No NAME: C3. A PUT whose write fails (E0 or any other error) removes what it wrote, so nothing cut short looks like a whole file; an ABORT keeps it (FW89's rule: the stock's for a failed write is not known) |
 | Delete (PUT-final, NAME, no body) | file or empty folder A0; missing C4; non-empty folder CC; Data, Cache, Config, MMCard C4 |
 | Move/copy (0x34 "move"/"copy", 0x35, 0x36) | absolute paths only (`/Data/...`, else C4); target exists C3; missing source C4; folders move; copy copies files; across volumes a move copies and deletes |
 | Attributes (0x38) | A0 when the target exists, no effect |
@@ -207,13 +202,12 @@ versions fit, and writes over the old file directly. A `FW89BT.TMP` left by a po
 it is deleted.
 
 Errors map: ENOENT, ENOTDIR, ENAMETOOLONG, EINVAL → C4; ENOTEMPTY → CC; EEXIST, EACCES, EPERM,
-EROFS, EISDIR, EBUSY → C3; ENOSPC, EFBIG → E0 (Database full); anything else D0. ENOMEM from
-writing a file (a PUT, or the copy of a move or copy between volumes) is E0 as well: in a
-RAM-boot image the phone's FFS keeps its changes in RAM (D68), and a write past that RAM gets
-ENOMEM; the server's own allocations failing stay D0. A PUT with a LENGTH header larger than the
-target volume's free space (`statfs`'s `f_bavail` × `f_bsize`, which in a RAM-boot image counts
-the RAM left for changes) is answered E0 before the file is made, so no partial file is left; one without LENGTH that runs
-out of room part-way is answered E0 and its file removed. A packet whose length doesn't match what arrived is C0; one longer
+EROFS, EISDIR, EBUSY → C3; ENOSPC, EFBIG → E0 (Database full); anything else D0. ENOMEM from writing
+a file (a PUT, or the copy of a move or copy between volumes) is E0 as well: sieffs reports a volume
+without room that way. The server's own allocations failing stay D0. A PUT with a LENGTH header
+larger than the target volume's free space (`statfs`'s `f_bavail` × `f_bsize`) is answered E0 before
+the file is made, so no partial file is left; one without LENGTH that runs out of room part-way is
+answered E0 and its file removed. A packet whose length doesn't match what arrived is C0; one longer
 than the max packet is read to its end and answered CD. A packet that stops arriving is dropped
 after 5 s.
 
@@ -246,8 +240,8 @@ a missing file and for a folder without -r, rm -r, a file to and from the card.
 
 | | Stock EL71v45 / S75v40 | FW89 |
 |---|---|---|
-| Root folders | Cache, Config, Data (MMCard with a card) | Data and MMCard (Cache, Config in RAM boot) |
-| Capacity | its own byte count (EL71 Data 16.8 MB, S75 25.8 MB) | `statfs` of /data in KiB (before sieffs `ce23537`, flash images reported EL71 36.5 MB and S75 37.0 MB) |
+| Root folders | Cache, Config, Data (MMCard with a card) | the same, and Apps |
+| Capacity | its own byte count (EL71 Data 16.8 MB, S75 25.8 MB) | `statfs` of /data in KiB |
 | Push speed, emulator | 10.9 KB/s | 11.1 KB/s |
 | After a speed the cable can't carry | deaf until a cable change or a restart | 115200 again within 3 s |
 | Hidden folders (Data/System) | `user-perm="WD"` | `RWD`: sieffs doesn't expose the hidden attribute |
@@ -260,7 +254,7 @@ a missing file and for a folder without -r, rm -r, a file to and from the card.
 | Printable garbage before `AT` (`+++AT`) | not echoed | echoed |
 | Attributes parameter | sets read-only | accepted, no effect |
 | CONNECT with an unknown target | not tried on the stock | C3 |
-| A PUT abandoned midway (DISCONNECT or the cable gone before the final packet) | the partial file stays (owner, 2026-12-12) | the same: the partial file stays, listed with the bytes received |
+| A PUT abandoned midway (DISCONNECT or the cable gone before the final packet) | the partial file stays (seen by the owner) | the same: the partial file stays, listed with the bytes received |
 
 ## Tests
 

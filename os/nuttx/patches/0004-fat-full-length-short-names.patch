@@ -10,7 +10,7 @@ characters, counting the dot, so a full 8.3 name such as "hellodec.elf" (8 + dot
 looked for among long-name entries only. A file that mtools or Windows stored as a plain 8.3
 entry (no long-name entry, lower case in the NT flags) was not found: ENOENT. fat_parsesfname()
 enforces 8 + 3 itself, so the gate only has to admit the dot. Found by S9.1
-(doc/spikes/S9.1-app-load-speed.md); tested by test/emu/card_test.py's image card.
+(doc/apps-store.md); tested by test/emu/card_test.py's image card.
 
 --- a/fs/fat/fs_fat32dirent.c
 +++ b/fs/fat/fs_fat32dirent.c

@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 #
-# The idle screen and the main menu with the phone's apps and services (doc/tasks/T6.1-idle-menu.md),
+# The idle screen and the main menu with the phone's apps and services (doc/ui/README.md),
 # run by test/emu/idle_test.py after test/ui/idle.walk, with test tracks in
 # /data/music/samples and a card holding two pictures (idle_test.py makes them). Emulator-only
 # ("fw89", "ui" and "sleep" steps); playback is paused at 0:00 before every shot of a song.

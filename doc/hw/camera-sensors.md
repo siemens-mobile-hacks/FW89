@@ -3,13 +3,12 @@
 ## Summary
 
 The stock's startup tables run every EL71/E71 sensor below its datasheet's SXGA frame rate: the
-OmniVision OV9650 and OV9655 with 320 dummy pixels a line (12.4 frames/s), the Micron MT9M111
-with blanking that makes a frame 69 ms (14.5 frames/s). For video and the viewfinder FW89
-switches to the datasheets' own SXGA timing (`siecamera_video_timing`, D140 amendment
-2026-12-20): at least 15 frames/s with the same 1280 x 1024 read-out, so the CIF's geometry, the
-field of view and the conversion stay as they are. Stills and raw dumps go back to the stock's
-timing first. The exposure and the flicker filter's step are counted in rows, so both are
-rescaled at each switch to keep their time.
+OmniVision OV9650 and OV9655 with 320 dummy pixels a line (12.4 frames/s), the Micron MT9M111 with
+blanking that makes a frame 69 ms (14.5 frames/s). For video and the viewfinder FW89 switches to the
+datasheets' own SXGA timing (`siecamera_video_timing`, D140): at least 15 frames/s with the same
+1280 x 1024 read-out, so the CIF's geometry, the field of view and the conversion stay as they are.
+Stills and raw dumps go back to the stock's timing first. The exposure and the flicker filter's step
+are counted in rows, so both are rescaled at each switch to keep their time.
 
 ## Sources
 
@@ -17,8 +16,8 @@ rescaled at each switch to keep their time.
   version 1.1, 2004-12-07 (cdn.hackaday.io/files/274271173436768/OV9650impguide.pdf).
 - [OV9650-DS] OmniVision, *OV9650 Color CMOS SXGA CameraChip* datasheet, version 1.91,
   2005-01-28 (cdn.hackaday.io/files/274271173436768/OV9650-1.pdf), register table.
-- [OV9655-DS] OmniVision, *OV9655 Color CMOS SXGA (1.3 MegaPixel) OmniPixel CameraChip*
-  datasheet, version 1.3, 2005-12-15 (kolegite.com/EE_library/datasheets_and_manuals/ov9655_full.pdf).
+- [OV9655-DS] OmniVision, *OV9655 Color CMOS SXGA (1.3 MegaPixel) OmniPixel CameraChip* datasheet,
+  version 1.3, 2005-12-15 (kolegite.com/EE_library/datasheets_and_manuals/ov9655_full.pdf).
 - [MT9M111-DG] Micron, *MT9M111 Developer Guide*, Rev. A 9/07
   (files.niemo.de/aptina_pdfs/MT9M111_DG_A.book.pdf).
 - [MT9M111-DS] Micron, *MT9M111 SOC Megapixel Digital Image Sensor* datasheet, Rev. C 10/04,
@@ -40,7 +39,7 @@ rescaled at each switch to keep their time.
 | 8 | MT9M111: no PLL, the sensor clock is CLKIN/2 at full power; a full-power row is (1288 + horizontal blanking) sensor clocks, a frame (1032 + vertical blanking) rows. The least full-power horizontal blanking is 202; the least vertical blanking R34:0[2:0]+1. | el71 | [MT9M111-DG] "Clocks and Blanking", Table 8, Table 9 | datasheet |
 | 9 | MT9M111 contexts: R0xC8 (GCCR) bit 3 picks the read mode (context A R0x21, default 0x040C, skips 2x: 640 x 512; context B R0x20, full resolution), bit 1 the vertical blanking (A R0x08, B R0x06), bit 0 the horizontal (A R0x07, B R0x05). Reset selects A for everything. | el71 | [MT9M111-DG] "Preview and Snapshot Modes", Table 5; [MT9M111-DS] R200:2 | datasheet |
 | 10 | The stock's MT9M111 tables write HBLANK B 0x00EC (236), VBLANK B 0x0036 (54), HBLANK A 0x0072, VBLANK A 0x0236 (566), read modes B 0x0300 and A 0x040C, CLKIN 48 MHz. With B: 1524 clocks of 41.7 ns, 63.5 us a row, 1086 rows: 69.0 ms (14.5 frames/s). A at low power has the same row time and frame time. | el71 | stock tables 0 and 13; fact 8 | from stock code; times computed |
-| 11 | The stock's flicker zone-4 shutter widths (page 2 R0x57..R0x5A: 524, 629, 524, 629 rows) are 33.3 ms (4/120 s) and 40.0 ms (4/100 s) at a 63.5 us row, so the stock's row is context B's full-power one: FW89 reads 1280-wide frames, so the read mode is B. Which GCCR bits the stock sets is not known: it starts a camera-control sequencer program (page 2 R0xCC = 4, R0xCB = 1, R0xD2 = 0x7F) that the public documents do not describe. | el71 | [MT9M111-DG] "AE Zones"; stock table 1; FW89 stills on the owner's handset (doc/decisions.md D138) | inference |
+| 11 | The stock's flicker zone-4 shutter widths (page 2 R0x57..R0x5A: 524, 629, 524, 629 rows) are 33.3 ms (4/120 s) and 40.0 ms (4/100 s) at a 63.5 us row, so the stock's row is context B's full-power one: FW89 reads 1280-wide frames, so the read mode is B. Which GCCR bits the stock sets is not known: it starts a camera-control sequencer program (page 2 R0xCC = 4, R0xCB = 1, R0xD2 = 0x7F) that the public documents do not describe. | el71 | [MT9M111-DG] "AE Zones"; stock table 1; FW89 stills on the owner's handset ([../camera.md](../camera.md)) | inference |
 | 12 | MT9M111 low light: AE zones 1-24 lengthen the shutter in steps of 1/100 or 1/120 s; the zone limit R55:2 (R0x237) sets the lowest frame rate. The stock writes R0x237 0x0200 and R0x282 0x03FC, the guide's "alternate night mode": the frame rate may halve in the dark. | el71 | [MT9M111-DG] "Frame Rate and Day/Night Mode Exposure"; stock table 8 | datasheet; from stock code |
 | 13 | MT9M111 exposure (R9:0 shutter width) and the zone-4 widths are in rows: a new row time changes their time unless they are rescaled. | el71 | [MT9M111-DG] "Exposure and Sensor Context Switching" | datasheet |
 
@@ -58,14 +57,15 @@ sooner (more noise) until the sensor lowers its frame rate: night mode on the Om
 (chosen by FW89; the stock leaves it off but runs slower), the stock's own AE zone limit on the
 MT9M111. A recording's pictures carry their times, so a lower rate in the dark plays correctly.
 
-**What is verified where.** In the emulator (OV9650 model, `siemens-el71+ov9650` and
-`siemens-e71`): the dummy pixel change and the frame period (`fw89 camera-bench cif`: 66.3 ms
-measured, 66.5 by the registers; `camera: stream N frames, X ms apart` at each stop), stills at
-the stock's timing, recordings at 14.3-14.7 frames/s at 176 x 144. The model has no exposure,
-gain, night mode or banding ([../emu-gaps/2026-12-20-ov9650-no-exposure.md](../emu-gaps/2026-12-20-ov9650-no-exposure.md)), so the rescaled
-values are checked only as register values (siecamera's and FW89's host tests). The OV9655 and
-the MT9M111 are not modelled: only a handset shows their frame period, the exposure after a
-switch and the behaviour in the dark.
+**What is verified where.** In the emulator (OV9650 model, `siemens-el71+ov9650` and `siemens-e71`):
+the dummy pixel change and the frame period (`fw89 camera-bench cif`: 66.3 ms measured, 66.5 by the
+registers; `camera: stream N frames, X ms apart` at each stop), stills at the stock's timing,
+recordings at 14.3-14.7 frames/s at 176 x 144. The model has no exposure, gain, night mode or
+banding
+([../emu-gaps/2026-12-20-ov9650-no-exposure.md](../emu-gaps/2026-12-20-ov9650-no-exposure.md)), so
+the rescaled values are checked only as register values (siecamera's and FW89's host tests). The
+OV9655 and the MT9M111 are not modelled: only a handset shows their frame period, the exposure after
+a switch and the behaviour in the dark.
 
 ## Open questions
 

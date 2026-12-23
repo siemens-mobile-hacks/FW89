@@ -1,9 +1,9 @@
 # Sirius display and input observations
 
-Emulator only, [stock controls](sgold-stock.md) CX75 v25 and alternate M75.
-Trace GPIO, DIF, I2C, KEYPAD and PMIC with GIMMICK and LCD0 transaction
-logs on disposable stock copies. Addresses below are PCs in that order.
-All numbers in register descriptions are hexadecimal.
+The CX75 and M75 (the bsp's "Sirius" boards): straps, display bridge, panels and SDRAM window.
+Emulator only, [stock controls](sgold-stock.md) CX75 v25 and alternate M75. Trace GPIO, DIF, I2C,
+KEYPAD and PMIC with GIMMICK and LCD0 transaction logs on disposable stock copies. Addresses below
+are PCs in that order. All numbers in register descriptions are hexadecimal.
 
 * BSP siemens-sgl-sirius and model overlays connect PMB8875 to 16 MiB
   SDRAM, 32 MiB CS0 0089:880D NOR and S1D13732. P68/67/66/69..72 read

@@ -1,13 +1,25 @@
-# BlueZ btvirt reports page-only devices in inquiry
+# btvirt reports page-only devices in an inquiry
 
-On 2026-12-21 the S75 on pmb887x-emu dd0ab6e4fe was connected to an
-isolated BlueZ btvirt peer at /workspace/pmb887x-emu-bt/build/bluez.
-Turn Bluetooth on, open My device and turn Discoverable off. From a
-second virtual controller call inquire(path) from tools/emu/bt_peer.py.
-The phone still appears, including its edited name.
+- Project: BlueZ's virtual radio `btvirt`, not the emulator
+- Phones: s75 (any with a BRF6150)
+- Status: open
 
-The host controller test verifies HCI Write Scan Enable goes from 3 to 2
-when hidden and back to 3 when visible. Bit 0 controls inquiry scan. Bit
-1 allows paging a known address. In the virtual radio's emulator/btdev.c
-around line 1044, inquiry results are filtered on bit 1, the same bit
-as paging around line 1562. Verify discoverability over a physical radio.
+## What happens
+
+A phone with Discoverable off still appears in an inquiry, with its edited name. btvirt's
+`emulator/btdev.c` filters inquiry results on bit 1 of the scan enable, the bit for paging.
+
+## What should happen
+
+Bit 0 controls inquiry scan, bit 1 allows paging a known address. FW89's HCI Write Scan Enable goes
+from 3 to 2 when hidden and back to 3 when visible (checked by the host controller test), so a
+hidden phone must not answer an inquiry.
+
+## Minimal reproducer
+
+Turn Bluetooth on, open My device and turn Discoverable off. From a second virtual controller call
+`inquire(path)` of `tools/emu/bt_peer.py`.
+
+## Effect on FW89
+
+Discoverability can be checked only over a physical radio.

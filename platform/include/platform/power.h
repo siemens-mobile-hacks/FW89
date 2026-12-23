@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * Battery voltage and switching off (doc/architecture.md section 6, "Power";
- * doc/hw/battery.md). powerd (T4.3) builds the gauge and the policies on top.
+ * doc/hw/battery.md). powerd builds the gauge and the policies on top.
  */
 #pragma once
 
@@ -215,7 +215,7 @@ void power_charger_service(void);
 /* Whether the start read succeeded, and the current state. */
 bool power_charger_known(void);
 enum power_charger power_charger(void);
-/* The next queued event, for powerd (T4.3). Returns false if the timeout passed first. */
+/* The next queued event, for powerd. Returns false if the timeout passed first. */
 bool power_charger_wait(struct power_charger_event *ev, uint32_t timeout_ms);
 enum power_start power_start_reason(void);
 

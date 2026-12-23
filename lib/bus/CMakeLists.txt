@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 #
 # lib/bus: POSIX only (message queues, pthreads, clocks). Used by the host tests now and by the
-# firmware build (T2.2) later. The consumer links the thread library (the host tests do).
+# firmware build. The consumer links the thread library (the host tests do).
 add_library(fw89_bus STATIC
 	src/bus.c
 )

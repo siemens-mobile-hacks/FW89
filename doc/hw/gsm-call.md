@@ -1,6 +1,9 @@
 # Stock call control on EL71
 
-EL71 v45, Ghidra /es89/EL71. Function names below describe the observed
+What the stock does around calls: DTMF, hold and conference notifications, signalling blocks,
+emergency numbers, the SMS transaction and the display without a registration.
+
+EL71 v45, Ghidra. Function names below describe the observed
 actions. The CCALA traces at the end of each function identify the events.
 
 | Address | Descriptive name | Evidence |
@@ -189,8 +192,7 @@ strings and callback addresses. The terminating control process
   State 1 handles release event 100 at A0E2E288. A0E2E4FC
   `sms_cpt_request_release` calls A0DA36C0 once and enters state 3.
   On the circuit path A0D9EBC0 `sms_send_mm_release` posts one message
-  20000002 hex to the MM process 4064. The duplicate MM release found
-  in the FW89 Layer 23 adapter has no counterpart on this path.
+  20000002 hex to the MM process 4064.
 
 The `osmocom.sms_rp` host test uses the patched phone handler, CP and RP
 state machines, transaction list and event loop. Its simulated MM peer
@@ -215,15 +217,14 @@ passing an originating transaction's report to the upstream relay.
 The latter goes idle on receipt of RP-ACK or RP-ERROR. A reply about
 another reference must leave the pending submission and timer intact.
 
-`osmocom.sms_rp` reproduces this with RP-MR 23 in flight. Before the
-guard an RP-ERROR for 22 invoked completion for 23. The test injects
+`osmocom.sms_rp` checks this with RP-MR 23 in flight. The test injects
 RP-ERROR, RP-ACK and RP-DATA for 22, verifies the CP acknowledgements
 and exact RP-ERROR frames, and checks the unchanged relay expiry.
 It finishes with the correct RP-ACK, a matching rejection, an MM error
 or an MM release. Each leaves the transaction list empty and permits
 the next submission.
 
-## Without a registration (stock EL71 v45, emulator, 2026-12-19)
+## Without a registration (stock EL71 v45, emulator)
 
 The stock EL71 v45 ran in the emulator on its built-in cell 001-01, with a virtual SIM of
 operator 262-01 whose EF_FPLMN (3F00/7F20/6F7B) lists 001-01, so the cell is camped on but may

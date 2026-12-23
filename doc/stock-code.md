@@ -1,12 +1,12 @@
 # Stock code in use
 
-Vendor code that FW89 runs, copied from the user's fullflash at build time into the `stock`
-flash region and never committed ([decisions.md](decisions.md) D1, D12, D19). Every entry has a
-plan to replace it, except the DSP startup stream, which is kept permanently (D12).
+Vendor code that FW89 runs. `tools/fw89.py` takes it from the user's fullflash at build time; it is
+never committed ([decisions.md](decisions.md) D1, D12, D19).
 
-| Name | Phones | Source (firmware, address, size) | Accepted SHA-256 | Why it is needed | Replaced by |
+| Name | Phones | Source | Accepted SHA-256 | Why it is needed | Replaced by |
 |---|---|---|---|---|---|
-| DSP startup stream | el71, s75 | EL71v45 0xA0C83C18; S75 from S0.2 | in `boards/*.toml` | DSP runtime code (D12) | permanent |
+| DSP startup stream | all | each phone's fullflash, at `[dsp] stream` of its board file, copied into the image as `gen/fw89_dsp_stream.h` by `tools/dsp_bundle.py` | in `boards/*.toml` | the DSP's runtime code (D12) | nothing: permanent |
 
-A task that adds a stock routine adds its row here, its hash to the board overlay, and a roadmap
-task (or an existing one) that replaces it.
+FW89 runs no other stock routine. A change that adds one adds its row here with its source address,
+its hash to the board overlay, and what would replace it. Its symbols are named `stock_code_…`, so
+that `tools/ramboot/check_flash_writes.py` finds them in a RAM-boot image.

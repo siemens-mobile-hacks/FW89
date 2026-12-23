@@ -3,7 +3,7 @@
  * mediad's core on the host without audio files: a synthetic 5,000-track index built, sorted,
  * paged and looked up; the queue (shuffle, repeat, gapless preload, persistence, remapping);
  * bus messages, also through lib/bus; playlist paths; a power cut (cut.h) at every step of each
- * file mediad replaces on /data. Prints the memory figures for the T5.3 report.
+ * file mediad replaces on /data. Prints the memory figures of doc/mediad.md.
  * Usage: test_mediad WORKDIR
  */
 #include <errno.h>

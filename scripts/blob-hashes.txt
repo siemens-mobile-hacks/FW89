@@ -1,6 +1,6 @@
 # SHA-256 of vendor data that must never be committed. scripts/lint.py refuses any file with one
 # of these hashes. Format: <sha256> <description>. Add the hash of every vendor blob a tool
-# extracts (for example the S75 startup stream once S0.2 finds it).
+# extracts (for example the S75 startup stream).
 #
 # EL71v45 DSP startup-stream containers, as written by the bsp's
 # tools/dsp/extract_dsp_firmware.pl (container.bin, pram.bin, dram.bin).
@@ -11,7 +11,7 @@ e8c1e3dd24bc5814349e15d35405751c5e9f6bfe6b5ae7b935859e7fcb50dc7b EL71v45 mask 08
 2fe0576add776a29994cbe1f5fd14b63139fcad5c88f05049bd70b63839674b2 EL71v45 mask 0801 pram.bin
 800f0be08c69b165d33b8a3b8a8bcb5526dab1b833139c83c40f9f2ca274b125 EL71v45 mask 0801 dram.bin
 
-# S75v40 DSP startup-stream containers (S0.2). The mask 0800 stream at A0CBE7B0 is byte-identical
+# S75v40 DSP startup-stream containers. The mask 0800 stream at A0CBE7B0 is byte-identical
 # to EL71v45's (same three hashes as above), and the mask 0801 dram.bin equals EL71v45's.
 c7e5cd6a4ca0e5fb52810a3c783b8c28d1898150ee5a866522dfe5ac3a49977b S75v40 mask 0801 container.bin (A0CBF584)
 ce623da5cdda96764c4c69ef924e873d61f4c75cad40ef67c83b5828c26d4811 S75v40 mask 0801 pram.bin

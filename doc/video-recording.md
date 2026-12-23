@@ -1,0 +1,136 @@
+# Video recording
+
+How the Camera records video: the formats, how pictures and sound are timed and written, what a
+power cut leaves, measured rates and how to test. The camera itself is in [camera.md](camera.md);
+only the EL71 and E71 can record.
+
+The SDK's `fw89_camera_record_*` (`sdk/src/camera.c`, `fw89/system/camera.h`) runs in the Camera's
+worker thread. It takes pictures from the camera session and sound from audiod's capture, and
+`enc_rec` (`services/encode/src/rec.c`) times, encodes and muxes them.
+
+## Formats
+
+Camera → Settings → Video format:
+
+| | MPEG-4 (MP4), the default | Motion JPEG (AVI) |
+|---|---|---|
+| Picture | MPEG-4 Part 2 Simple Profile, level 3 | baseline JPEG 4:2:0, quality 80 |
+| Sound | AAC-LC, mono, 8 kHz, 16 kbit/s | IMA ADPCM, mono, 8 kHz, 32 kbit/s |
+| Frame rate | variable: each picture has its own duration | constant 15 fps, with empty chunks that repeat a picture |
+| 6 s, 176 × 144; 320 × 240 | 32 KB; 62 KB | 503 KB; 552 KB |
+| For | small files, players on phones and computers | programs that need every frame to be a picture |
+
+**Sizes** (Settings → Video size): 176 × 144 (default) or 320 × 240. The camera always delivers
+320 × 240. The small size is its centre 293 × 240, scaled 3/5 by nearest neighbour.
+
+**Rate:** at most 15 fps (`FW89_RECORD_FPS`), on a fixed schedule of slots. A phone that can't keep
+up records fewer pictures; each carries its capture time, so playback speed is right.
+
+**Why these codecs.** MPEG-4 Part 2 is the fastest inter-frame codec found for this ARM.
+PacketVideo's H.264 encoder makes 14 to 19 % smaller files but takes 2.6 to 2.9 times as long per
+picture, minih264e about 3 times and VP8 3.3 to 3.7 times. The stock records with the same
+PacketVideo encoder, as H.263 with AMR in 3GP ([hw/camera-stock.md](hw/camera-stock.md)). AMR and
+uncompressed sound were ruled out by the owner. `tools/video/reccodecs/run.sh` repeats the
+comparison.
+
+## Encoding
+
+- **MPEG-4** (`services/encode/src/m4v.c`) drives PacketVideo's encoder
+  (`third_party/codecs/pvm4venc`, Apache-2.0, unchanged): a constant quantiser (8 at 176 × 144, 6 at
+  320 × 240), half-pel search, AC prediction, one motion vector a macroblock, no resync markers, no
+  scene detection, no frame skipping. It needs 216 or 496 KB of work memory, all taken when it
+  starts.
+- When a picture doesn't fit its buffer it is coded again at a higher quantiser, as a key frame,
+  because the encoder's reference may hold the failed picture. A JPEG that doesn't fit is coded
+  again at half the quality, down to 10.
+- Sound comes from audiod's capture ([audiod.md](audiod.md), "Capture") in 20 ms blocks and is
+  aligned by capture times. AAC's delay (1,760 samples) is trimmed. A lost block becomes silence, an
+  overlap is cut, so sound stays within 10 ms of its place.
+- Capture has the audio path to itself: playback stops and is refused meanwhile. If the microphone
+  is busy the video is recorded without sound and the screen says so.
+- `services/encode` is compiled as ARM code. minih264e stays in it, unused by the recorder.
+
+## The camera while recording
+
+The camera interface runs continuously into three DMA buffers (`siecamera_stream_*`), and its frame
+interrupt marks the newest. Coding works on one buffer while the camera writes the next. Without the
+interrupt the recorder falls back to single frames. The preview is refreshed every eighth picture,
+because converting it costs about as much as coding a 176 × 144 picture.
+
+**Memory while recording:** the encoder's work memory, a 128 KB fragment buffer, 48 KB of sound (3
+s) and three camera buffers of 115,200 bytes. AVI takes 35 KB of writer state and a small JPEG
+buffer in place of the MPEG-4 encoder's memory.
+
+## Files and power cuts
+
+**MP4** is fragmented: `ftyp` and a `moov` with empty tables come first, then one `moof` + `mdat`
+per fragment. A fragment starts at a key frame, every 2 s (`FW89_RECORD_KEY_MS`), and holds at most
+64 samples a track. It is built in RAM, written whole and followed by `fsync`. **A power cut or a
+full card keeps every complete fragment**, so at most about the last two seconds are lost. Stopping
+writes the last fragment; nothing has to be rewritten.
+
+**AVI** uses OpenDML indexes only. Index chunks (1,024 entries, a new segment every 900 frames) are
+reserved at full size, and every 2 s the buffer is written, the new index entries and the header's
+changed fields are rewritten in place and the file is synced. A file cut anywhere plays to within
+about 2 s of the cut (checked with FFmpeg; VLC not checked). After 1,000 MiB the file goes on in a
+new RIFF part; at 4,000 MiB recording ends (`-EFBIG`). There is no old-style `idx1`, so AVI 1.0
+players can't seek.
+
+**Where:** `VID_NNNN.mp4` or `.avi` in `Videos` on the card, `/data/Videos` without a card, or the
+folder chosen in Settings → Save location. A chosen folder that is gone falls back to the default
+and the screen says so. A recording without a single picture is deleted.
+
+**What ends a recording**, each time with a complete file and the reason on the screen: less than 1
+MB free, a battery at 10 % or less while not charging, the card removed, a call taking the
+microphone, and leaving the Camera.
+
+## Measured
+
+**Emulator** (`siemens-el71+ov9650`, memory timing, `test/emu/camera_record_cam_test.py`):
+
+| | File's fps, EL71; E71 | Recorder busy |
+|---|---|---|
+| MP4 176 × 144 | 14.1; 14.7 | 43 % |
+| MP4 320 × 240 | 11.2; 11.7 | 98 % |
+| AVI 176 × 144 | 13.7; 14.3 | 85 % |
+| AVI 320 × 240 | 5.9; 6.2 | 99 % |
+
+**Handset** (the owner's EL71, a version from before continuous capture and the faster read-out),
+time per picture:
+
+| | 176 × 144 | 320 × 240 |
+|---|---:|---:|
+| MP4 | 173 ms | 262 ms |
+| AVI | 162 ms | 236 ms |
+
+The current version hasn't been measured on a phone. Estimates from the emulator, at 3 to 4 times
+slower:
+
+| | 176 × 144 | 320 × 240 |
+|---|---|---|
+| MP4 | 8.9 to 11.9 fps | 2.9 to 3.9 fps |
+| AVI | 4.3 to 5.7 fps | 1.5 to 2.1 fps |
+
+## Tests and console commands
+
+Debug images:
+
+- `fw89 camera-record SECONDS [SIZE] [test|camera] [PREVIEW] [mp4|avi]` records from the camera or
+  from a test pattern; PREVIEW is the number of pictures between two previews (0: none).
+- `fw89 camera-bench [SECTION…]` times the encoders; sections `still`, `video176`, `video320`,
+  `audio`, `cif`.
+- At the end the recorder prints totals (`record: mp4 176x144, … pictures`) and `record: per picture
+  X ms: capture …, convert …, encode …, write …, sound …, preview …, pacing …`. `silence` counts
+  samples filled in for lost sound, `cut` samples trimmed, at the start for instance.
+
+Emulator: `test/emu/camera_record_test.py` (test pattern and tone; the player then plays the file),
+`camera_record_cam_test.py` (the modelled camera), `camera_bench_test.py`, `mic_test.py`. The
+emulated microphone falls behind on a busy host
+([emu-gaps](emu-gaps/2026-12-19-mic-clock-under-load.md)). Host: `test/host/encode/check_rec.py`
+(sound 18 to 20 ms before the picture, within 67 ms; cut files), `check_h264.py`.
+
+## Open
+
+- Frame rates, the microphone's level and the sound's alignment of the current version on an EL71.
+- The CIF's format 4, which the stock records from, has an unknown layout. `fw89 camera-dump 4`
+  writes one raw frame of it.

@@ -15,7 +15,7 @@ export const KEPT_NAMES = ['BCORE', 'EELITE', 'EEFULL'] as const;
 const SINGLE_KINDS: RegionKind[] = ['fw', 'data'];
 // The bootcore jumps through the word at 0xA0080038 (doc/hw/boot-handover.md).
 export const FW_SLOT_OFFSET = 0x80000;
-// Installed packages call the firmware and are called by it with ARM BL (D43, D111, S9.2).
+// Installed packages call the firmware and are called by it with ARM BL (D43, D111).
 export const BL_REACH = 32 * 0x100000;
 // The image header has room for this many regions (header.ts): all of a one-board image's, only
 // IMAGE_KINDS of a shared image's. A board itself may have a few more.
@@ -37,7 +37,7 @@ export interface Board {
 	flash: { base: number; size: number; block: number; mapVersion: number; imageIntoApps: boolean };
 	regions: Region[];
 	bootcore: { name: string; version: number };
-	// 0 when the board file doesn't give one (T1.3 settles the EL71's).
+	// 0 when the board file doesn't give one.
 	hardwareId: number;
 	// The id of the image the board shares with other phones (boards/images.toml, D84): the
 	// firmware finds the phone at start, so the image header names the image, not the board.

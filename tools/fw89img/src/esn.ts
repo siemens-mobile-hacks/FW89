@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// The emulator's ESN sidecar (doc/research/emulator-audit.md, "ESN"). The emulator can't identify
+// The emulator's ESN sidecar (doc/testing.md, "ESN"). The emulator can't identify
 // a flash whose firmware slot was replaced, so tools/emu/emu.py reads ESN and IMEI from the
 // sidecar next to it and passes them explicitly.
 import { existsSync } from 'node:fs';

@@ -323,7 +323,7 @@ static void unload_closed(void) {
 static uint32_t g_load_ms; /* the last load_package's time, for the start-time benchmark */
 
 /* Not installed (D131, owner 2026-12-18: no package copies on the card): says so. The internet
-   store will offer it (doc/store-plan.md); a file the user opens in Files, or `install FILE` in
+   store will offer it (doc/apps-store.md); a file the user opens in Files, or `install FILE` in
    the terminal, installs one meanwhile. */
 static int package_missing(struct fw89_app *a) {
 	(void)a;

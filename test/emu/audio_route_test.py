@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""Audio routing acceptance (T4.6b, D85): FW89's script requests against the stock's script.
+"""Audio routing acceptance (D85): FW89's script requests against the stock's script.
 
 FW89's debug image runs in the emulator with `--trace-io DSP,PMIC --trace-time` and plays:
   - tones through the PCM player ("fw89 tone"), on the loudspeaker: every rate family (32, 44.1
@@ -10,7 +10,7 @@ FW89's debug image runs in the emulator with `--trace-io DSP,PMIC --trace-time` 
   - EL71: the headset tone (--accessory headset-stereo, the play/pause key; the console is gone).
 For each one the trace's PMIC audio writes (0x40-0x5C) and pipe 1/2 DSP commands are compared
 with tools/audio_scripts.py's simulation of the same requests on the base fullflash's script
-(its Sim, which T4.6c's oracle also uses), as two ordered streams (doc/hw/audio-scripts.md
+(its Sim), as two ordered streams (doc/hw/audio-scripts.md
 fact 26). The player's own commands (DCONF_PCMA with word 2 set, the synth's waves) are left
 out of both. One simulation runs through a session, so the state the stock keeps between
 requests (the ASP rule's last result, JTAB counters 6 and 7) carries over as on the phone.

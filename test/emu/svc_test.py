@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""The SVC dispatch test (T4.4) in the emulator: NuttX's own SVC handler, no foreign-SWI hook (D17).
+"""The SVC dispatch test in the emulator: NuttX's own SVC handler, no foreign-SWI hook (D17).
 
 Builds FW89's debug image, makes a flash from the user's fullflash, boots it with the serial
 console and runs services/init/src/svc_test.c:

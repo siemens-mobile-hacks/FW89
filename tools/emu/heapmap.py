@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""The heap of a running emulator instance, block by block (doc/development.md, "The heap, block
-by block").
+"""The heap of a running emulator instance, block by block (doc/testing.md, "The heap,
+block by block").
 
 Saves the heap through the monitor (pmemsave) while the phone is stopped, walks NuttX's heap
 nodes (mm/mm_heap: an 8-byte header of the preceding node's size and this one's, bit 0 set when

@@ -3,7 +3,7 @@
  * The display (doc/architecture.md section 6, "Display"): the panel in its upright orientation
  * as RGB565 pixels, drawn by DMA one rectangle at a time, and its backlight.
  *
- * This is the interface LVGL's port (T4.2) uses directly: its flush callback passes the area and
+ * This is the interface LVGL's port uses directly: its flush callback passes the area and
  * the buffer to display_flush_async() and calls lv_display_flush_ready() from the done callback.
  * There is no full framebuffer; the panel's own memory keeps the picture.
  *
@@ -58,7 +58,7 @@ int display_flush(int x1, int y1, int x2, int y2, const uint16_t *px);
 int display_flush_copy(int x1, int y1, int x2, int y2, const uint16_t *px, uint16_t *copy);
 /*
  * The same from ARGB8888 words (0xAARRGGBB, alpha ignored): the DIF's bit map makes the RGB565
- * (hal_dif_write_argb_async; EL71 hardware and all three emulators, doc/spikes/S-display-path.md).
+ * (hal_dif_write_argb_async; EL71 hardware and all three emulators, doc/display-path.md).
  */
 int display_flush_argb_async(
         int x1, int y1, int x2, int y2, const uint32_t *px, display_done_fn done, void *arg);

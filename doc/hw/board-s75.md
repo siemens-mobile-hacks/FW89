@@ -1,23 +1,23 @@
-# S75 board (from the service schematic)
+# S75 board
+
+What the S75's service schematic says about the parts FW89 drives, with the hardware observations
+that go with it. The last section checks every pin in FW89's generated board data against the
+schematic.
 
 ## Summary
 
-What the S75's service schematic says about the parts FW89 v1 drives. The last section checks every
-pin in FW89's generated board data (`tools/boardgen/boardgen.py --board s75`) against the
-schematic.
-
-The big difference from the EL71: the S75's **display and digital audio don't connect to the
-SGOLD2 directly**. They pass through an ATI Imageon W2182 multimedia chip (D5400), which also runs
-the camera and the LED flash (facts 25–32). The flash LED shares the backlight's boost converter
-and lights whenever the W2182's GPIO3 is high; an S75 with a powered but unconfigured W2182 lit it
-(facts 45–47). On the real phone, FW89 has to power the W2182, take it
-out of reset and put it in bypass before the LCD or the PMIC's I2S link works. The emulator has no
-W2182 and wires both straight to the SGOLD2
+The big difference from the EL71: the S75's **display and digital audio don't connect to the SGOLD2
+directly**. They pass through an ATI Imageon W2182 multimedia chip (D5400), which also runs the
+camera and the LED flash (facts 25–32). The flash LED shares the backlight's boost converter and
+lights whenever the W2182's GPIO3 is high; an S75 with a powered but unconfigured W2182 lit it
+(facts 45–47). On the real phone FW89 powers the W2182, takes it out of reset and sets it up before
+the LCD or the PMIC's I2S link works ([w2182.md](w2182.md)). The emulator has no W2182 and wires
+both straight to the SGOLD2
 ([../emu-gaps/2026-12-06-s75-w2182-missing.md](../emu-gaps/2026-12-06-s75-w2182-missing.md)).
 
-Otherwise the S75 agrees with the bsp. The card detect is active-low as the emulator models it
-(fact 13). It has one speaker for calls and ringing (fact 34). GPIO 17, which the bsp calls
-`LIGHT_PWM3`, is the IrDA transmitter (fact 40).
+Otherwise the S75 agrees with the board data (hwdb's `siemens-s75.toml`, "the bsp" below). The card
+detect is active-low as the emulator models it (fact 13). It has one speaker for calls and ringing
+(fact 34). GPIO 17, which the bsp calls `LIGHT_PWM3`, is the IrDA transmitter (fact 40).
 
 ## Sources
 
@@ -96,7 +96,7 @@ drawing.
 | 28 | The W2182 drives the display: DISP_D0–7, DISP_CS1, DISP_CD, DISP_WR, DISP_RD, DISP_RESET1, DISP_VD. So the LCD's reset is a W2182 output. | s75 | p28/sheet54 | schematic |
 | 29 | The digital audio passes through the W2182: the SGOLD2's I2S2 lines (named I2S2_CLK0_TX, I2S2_CLK1_RX, I2S2_RX, I2S2_TX, I2S2_WA0_TX, I2S2_WA1_RX) go to the W2182, and the W2182 connects to the PMIC's RXCLO/RXWAO/RXDAO and TXCLO/TXWAO/TXDAO. | s75 | p28/sheet54; p8/sheet10; p11/sheet13 | schematic |
 | 30 | The camera (CAM_* nets), the LED flash controls `LED_FL_EN` and `LED_FL_TRIG`, and `EXT_FL_TRIG` are W2182 signals too. | s75 | p28/sheet54; p26/sheet49 | schematic |
-| 31 | So, on real hardware, showing anything on the LCD or playing audio through the PMIC needs MM_EN high, DIF_RESET released, and the W2182 set to pass the SGOLD2's display and I2S traffic through (presumably what DIF_BYPASS selects, plus W2182 registers). How the stock firmware does it is not known. | s75 | facts 25–29 | inference |
+| 31 | So, on real hardware, showing anything on the LCD or playing audio through the PMIC needs MM_EN high, DIF_RESET released, and the W2182 set to pass the SGOLD2's display and I2S traffic through (DIF_BYPASS high plus W2182 registers). The set-up and what the stock writes: [w2182.md](w2182.md) facts 40–48 (panel) and 65–66 (I2S). | s75 | facts 25–29; w2182.md | inference; the panel path verified (hardware) |
 | 32 | The bsp (`siemens-sg2-x75.toml`, `siemens-s75.toml`) has no W2182 and no aliases for GPIO 87 or 89; it wires LCD0 to the DIF with RESET = DIF_RESET1 (a test pad on this board) and the PMIC's I2S straight to the DSP. The C81 board file, also a W2182 phone, does name them: `CIF_HSYNC = "DIF_BYPASS"`, `CLKOUT2 = "DIF_RESET"`. | s75 | bsp files | schematic |
 
 ### Audio
@@ -106,9 +106,9 @@ drawing.
 | 33 | The SGOLD2's earpiece driver isn't used: EP_P1-1 goes only to SW_TP1015 and EP_N1 is unconnected. EP_PA1-1 and EP_PA2 feed the PMIC's LINEB/LINEA as `VAFL`/`VAFR` through C1073/C1072 100N; EPREF-1 is on SW_TP1043. | s75 | p8/sheet10; p11/sheet13 | schematic |
 | 34 | One speaker (sheet17 "SPEAKER SOLUTION 1"): PMIC MONO1_OUT/MONO2_OUT (bridged) → R1701/R1702 0R → XG1702/XG1703. It serves both calls and ringing (inference: there's no other speaker output). The bsp agrees: a LOUDSPEAKER on PMIC:MONO and no RECEIVER. | s75 | p15/sheet17; bsp `siemens-sg2-x75.toml` | schematic |
 | 48 | The PMIC's audio inputs that **don't** pass the W2182: LINEA = `VAFR` and LINEB = `VAFL` (the SGOLD2's AFE line outputs EP_PA2/EP_PA1-1, fact 33), and RINGIN = `PM_RINGIN`, the SGOLD2's RF_STR1 ball (GPIO 57). The PMIC's I2S nets (I2S2_RXCLO/RXWAO/RXDAO, TXCLO/TXWAO/TXDAO) appear only on sheets 13 and 54, the SGOLD2's I2S2 nets only on sheets 10 and 54 (net index, p2): every I2S sample reaches the PMIC through the W2182 (fact 29). | s75 | p11/sheet13; p8/sheet10; p2 index | schematic |
-| 49 | **Hardware, owner's S75, run 7 (2026-12-06, W2182 unpowered):** `fw89 tone` and an MP3 from the RS-MMC card played on the SGOLD2 side as in the emulator (DSP block requests, no underruns, every PMIC write a stock one), but nothing came from the speaker. With the W2182 unpowered the I2S link to the PMIC (fact 48) is open. | s75 | owner's report via the coordinator; fact 48 | verified (hardware); cause: schematic |
-| 50 | The stock S75 (v40, emulator) uses RINGIN once in the first 45 s: at 9.848 s MONO_CONTROL = 0x04 (RINGIN) with GAIN_0 0x1C then 0x24, at 10.680 s back to 0x00. DAC_CONTROL stays 0x00 (no I2S playback). GPIO 57 is ALT2 output from 0.187 s (which peripheral drives it there isn't known). Its switch-on melody (4.72 s) goes through I2S (MONO_CONTROL 0x01, DAC_CONTROL 0x72). Digit keys pressed at the idle screen (about 40 s) made no PMIC audio writes, and LINEA/LINEB were never routed. | s75 | stock S75 v40 in the emulator, `--trace-io PMIC,GPIO`, 2026-12-06 (PCs A01CBBEC for GPIO 57) | from stock code (trace) |
-| 113 | **Stock v47's audio, outside the W2182** (plain emulator, [w2182.md](w2182.md) fact 61): the switch-on melody's PMIC writes are v40's (fact 50); at its stop the stock parks the I2S2 pins as GPIOs (CLK0, TX, CLK1 low, WA0, WA1 high, RX input; PC A01CD998) before the gains are muted, which FW89 now does too (`hal_dsp_i2s_park()`); RINGIN again at 10.87 s; digit keys at idle make no audio write. Ringtone previews weren't reached (the emulator's accessory reads as a car kit). | s75 | stock v47 in the emulator, `--trace-io PMIC,GPIO,CGU`, 2026-12-11 | from stock code (trace) |
+| 49 | **On a physical S75 with the W2182 unpowered,** `fw89 tone` and an MP3 from the RS-MMC card played on the SGOLD2 side as in the emulator (DSP block requests, no underruns, every PMIC write a stock one), but nothing came from the speaker. With the W2182 unpowered the I2S link to the PMIC (fact 48) is open. | s75 | observed on the phone; fact 48 | verified (hardware); cause: schematic |
+| 50 | The stock S75 (v40, emulator) uses RINGIN once in the first 45 s: at 9.848 s MONO_CONTROL = 0x04 (RINGIN) with GAIN_0 0x1C then 0x24, at 10.680 s back to 0x00. DAC_CONTROL stays 0x00 (no I2S playback). GPIO 57 is ALT2 output from 0.187 s (which peripheral drives it there isn't known). Its switch-on melody (4.72 s) goes through I2S (MONO_CONTROL 0x01, DAC_CONTROL 0x72). Digit keys pressed at the idle screen (about 40 s) made no PMIC audio writes, and LINEA/LINEB were never routed. | s75 | stock S75 v40 in the emulator, `--trace-io PMIC,GPIO` (PCs A01CBBEC for GPIO 57) | from stock code (trace) |
+| 113 | **Stock v47's audio, outside the W2182** (plain emulator, [w2182.md](w2182.md) fact 61): the switch-on melody's PMIC writes are v40's (fact 50); at its stop the stock parks the I2S2 pins as GPIOs (CLK0, TX, CLK1 low, WA0, WA1 high, RX input; PC A01CD998) before the gains are muted, as FW89 does (`hal_dsp_i2s_park()`); RINGIN again at 10.87 s; digit keys at idle make no audio write. Ringtone previews weren't reached (the emulator's accessory reads as a car kit). | s75 | stock v47 in the emulator, `--trace-io PMIC,GPIO,CGU` | from stock code (trace) |
 | 114 | **The I2S path's W2182 balls** (refines fact 29): the SGOLD2's I2S2 lines reach the chip's GPIOC port (CLK0_TX GPIOC2 E18, WA0_TX GPIOC3 D18, TX GPIOC4 E15, CLK1_RX GPIOC5 E16, WA1_RX GPIOC6 B15, RX GPIOC7 A15), the PMIC's lines leave from its GPIOD port (RXCLO GPIOD0 W2, RXWAO GPIOD1 V1, RXDAO GPIOD2 V2, TXCLO GPIOD4 W4, TXWAO GPIOD5 V3, TXDAO GPIOD6 V4). The chip's routing between the two ports: [w2182.md](w2182.md) facts 65-66. | s75 | p28/sheet54 (rendered crop of the GPIO block) | schematic |
 | 35 | Headset: PMIC STEREO1_OUT, STEREO2_OUT and PHANTOM_BUF_OUT → IO connector pins 8, 10, 9; headset microphone MICEA (12) and MICEB (14). The PMIC's MIC1A/MIC1B are wired through 33N (unlike the EL71). No headset-detect pin: detection goes through the IO connector's serial lines, as on the EL71. | s75 | p13/sheet15; p11/sheet13 | schematic (detection: inference) |
 
@@ -121,7 +121,7 @@ drawing.
 | 38 | Vibra: PMIC `VDD_VIBRA` → connector XG2100 (2 contacts), with RB548W V2100 across it. | s75 | p17/sheet21 | schematic |
 | 45 | LED flash (sheet49 "LED FLASHLIGHT"): VBOOST → R4903 10R → flash LED V4902 (LTW-591DS) → MOSFET V4903 (FDC633) → R4904 56R → GND. V4903's gate is `LED_FL_EN` through R4901 2K7, with R4902 100K to GND. A second FDC633, V4904, adds R4907 11R in parallel to the 56R; its gate is `LED_FL_TRIG` through R4909 2K7, with R4908 100K to GND. In the BC846S V4901, one transistor (base `LED_FL_OFF`, T_OUT0, through R4900 2K7) pulls V4904's gate low; the other (base on the 56R node) pulls V4903's gate down, a current limit of about 0.65 V / 56R ≈ 12 mA without V4904 (inference). So **the LED lights whenever LED_FL_EN is high and VBOOST is up**; `LED_FL_OFF` can only cut the flash path, not the steady one. | s75 | p26/sheet49 | schematic (current limit: inference) |
 | 46 | `LED_FL_EN` is the W2182's **GPIO3** (ball B1), `LED_FL_TRIG` its GPIO17 (J2) and `EXT_FL_TRIG` its GPIO18 (K2). Sheet49 prints DSPIN1 under LED_FL_TRIG, a label from the EL71's version of the sheet (there LED_FL_EN is DSPIN1, GPIO 63, and LED_FL_TRIG is I2S1_CLK1, GPIO 112: [board-el71.md](board-el71.md) fact 52); on the S75 the SGOLD2's DSPIN1 is `MM_INT1` (fact 26) and GPIO 112 is `MM_EN` (fact 25). No SGOLD2 pin and no PMIC output can switch the LED on; the PMIC reaches it only through VBOOST, which LIGHT_CONTROL's LED2 bit (`EXTBOOST_EN`) starts together with the backlight (fact 37). | s75 | p28/sheet54; p26/sheet49 | schematic |
-| 47 | **Hardware, owner's S75, run 6 (2026-12-06):** the camera flash LED came on steadily at the moment the screen backlight did and stayed on until the battery was taken out. FW89 had powered the W2182 (MM_EN high, its reset released, DIF_BYPASS high; [display.md](display.md) fact 31) without the stock's register set-up, then switched the backlight on (LIGHT_CONTROL 0x3E). Runs 1–5 ran the same W2182 step but never reached the backlight, and the owner saw no light. So the W2182 at its reset state (core powered, not set up) holds GPIO3 high, as an output or through a pull-up stronger than the 100K (inference). Since then the boost starts only after FW89 read the W2182's GPIO3 back as an output driven low, otherwise the W2182 is powered down (D46; [w2182.md](w2182.md) "Sequence", [../ramboot.md](../ramboot.md) "S75 display: the boost gate"). | s75 | owner's report via the coordinator; facts 37, 45, 46 | verified (hardware); cause: inference |
+| 47 | **An unconfigured W2182 lights the flash LED.** On a physical S75 the camera flash LED came on steadily at the moment the screen backlight did and stayed on until the battery was taken out, with the W2182 powered (MM_EN high, its reset released, DIF_BYPASS high; [display.md](display.md) fact 31) but without the stock's register set-up, and the backlight boost on (LIGHT_CONTROL 0x3E). Without the backlight the same W2182 step shows no light. So the W2182 at its reset state (core powered, not set up) holds GPIO3 high, as an output or through a pull-up stronger than the 100K (inference). So FW89 starts the boost only after it read the W2182's GPIO3 back as an output driven low; otherwise the W2182 is powered down (D46; [w2182.md](w2182.md) "Sequence", [../ramboot.md](../ramboot.md) "S75 display: the boost gate"). | s75 | observed on the phone; facts 37, 45, 46 | verified (hardware); cause: inference |
 
 ### Serial port, IrDA, test points, JTAG
 
@@ -137,11 +137,11 @@ drawing.
 
 | # | Fact | Phones | Source | Confidence |
 |---|---|---|---|---|
-| 44 | One Intel PF38F4460LVYTB0 stack (D1250): F1_CE = CS0_FLASH, F2_CE = CS2_FLASH, F3_CE = CS3_MEMORY, R1_CS = CS1_SDRAM, F_RST = FLASH_RESET, F_CLK = BFCLKO, F_WP1/2 R1252 100K, F_VPP R1254 10K. This confirms the second flash die on CS2, which [../research/flash-and-boot.md](../research/flash-and-boot.md) marks as assumed and the bsp models (CS0 0x880D, CS2 0x881C). | s75 | p10/sheet12 | schematic |
+| 44 | One Intel PF38F4460LVYTB0 stack (D1250): F1_CE = CS0_FLASH, F2_CE = CS2_FLASH, F3_CE = CS3_MEMORY, R1_CS = CS1_SDRAM, F_RST = FLASH_RESET, F_CLK = BFCLKO, F_WP1/2 R1252 100K, F_VPP R1254 10K. The second flash die is on CS2; the bsp models CS0 0x880D and CS2 0x881C. Other S75 carry other dies ([flash-chips.md](flash-chips.md)). | s75 | p10/sheet12 | schematic |
 
 ## Cross-check with FW89's board data
 
-Pins in `tmp/gen/s75/board.h` (boardgen from `boards/s75.toml` and the bsp), against p8/sheet10
+Pins in the generated `board.h` (`tools/boardgen/boardgen.py --board s75`), against p8/sheet10
 unless noted. Keypad pins 0–4 and 7–10 agree as on the EL71.
 
 | GPIO | FW89 name | SGOLD2 pin (ball) | Schematic net | Result |
@@ -170,35 +170,24 @@ unless noted. Keypad pins 0–4 and 7–10 agree as on the EL71.
 | 87, 89 | (none) | CIF_HSYNC, CLKOUT2 | **DIF_BYPASS, DIF_RESET** | **missing** in the bsp (fact 32) |
 
 Other board data:
-- **LCD0:** `boards/s75.toml` (via the bsp) puts the SSD1286 on the DIF with RESET = DIF_RESET1.
-  On this board DIF_RESET1 is a test pad and the panel sits behind the W2182 (facts 23–28). This
-  is fine in the emulator, but a driver written against it won't light the real screen.
+- **LCD0:** `boards/s75.toml` (via the bsp) puts the SSD1286 on the DIF with RESET = DIF_RESET1. On
+  this board DIF_RESET1 is a test pad and the panel sits behind the W2182 (facts 23–28). This works
+  in the emulator; on the phone `hal/src/dif/w2182.c` and `hal/src/w2182/` drive the chip.
 - **Audio:** the bsp's PMIC I2S on `DSP:I2S2_*` skips the W2182 (fact 29).
 - **Keys:** positions agree (facts 4, 6, 7); [1,6]/[2,6] are labelled OPERATOR/TASK on the keypad.
 - **ADC:** `M_1` 330k/220k agrees (fact 14).
 - **Flash:** CS0 + CS2 agree (fact 44).
 
-## Charging and Bluetooth in the stock (2026-12-15)
+## Charging and Bluetooth in the stock
 
 | # | Fact | Source | Confidence |
 |---|---|---|---|
 | 115 | **Charging:** the S75's stock (v47 and v52) carries the EL71's battery rows (A041A60C, A041AB54), supply records (A03F7304, A03F7864) and profile (A03F74F8, A03F7A58) unchanged, and its state machine is the EL71's logic; the request-to-code thresholds are the EL71's (v47 A01C9A50); `PASIC_SetChargeCurrent` (v47 A01F2E14, v52 A01F2F1C) uses the EL71's codes and bits but writes CHARGE_CONTROL once, as a whole value. Details: [charging.md](charging.md) facts 62-66. FW89 charges on the S75 with that one-write form. | S75v47 disassembly, raw bytes of S75v52 | from stock code; bus bytes: inference |
-| 116 | **Bluetooth's start is not in the stock's trace:** S75v52 in the emulator never starts the controller (40 s, `--gsm off`): PMIC 0x58 = 02 once in `pasic_init`'s burst, `CLK32K_EN` never set, the BT pins at their start-up table's values (16 input, 18 output high, 19 input, 110 output high; GPIO 55 `IR_SEL` output high), USART1 idle. FW89 drives the S75 with the EL71's sequence; unverified ([bluetooth.md](bluetooth.md); [the emulator's part, fixed](../emu-gaps/README.md#fixed-upstream)). | stock trace | verified (emulated); FW89's sequence: inference |
+| 116 | **Bluetooth starts only when the user turns it on:** at boot (40 s, `--gsm off`) S75v52 writes PMIC 0x58 = 02 once in `pasic_init`'s burst, never sets `CLK32K_EN` and leaves the BT pins at their start-up table's values (16 input, 18 output high, 19 input, 110 output high; GPIO 55 `IR_SEL` output high), USART1 idle. The activation from the menu is traced in [bluetooth-stock.md](bluetooth-stock.md). FW89 drives the S75 with the EL71's sequence ([bluetooth.md](bluetooth.md)), which works on a physical S75. | stock trace | verified (emulated); FW89's sequence: verified (hardware) |
 
 ## Open questions
 
-- How the W2182 is set up for bypass and what the stock firmware writes to it (fact 31),
-  including the level it gives GPIO3 (`LED_FL_EN`, fact 46). This blocks the S75 display, audio
-  and any use of the backlight on hardware (fact 47), not in the emulator. The emulator can't
-  show it: the stock polls the W2182 at 0xFA0F0000, gets 0 and gives up (v40 PC A02AF1F4,
-  18557 reads), so its set-up writes never run there. The stock pin sequence is
-  in [display.md](display.md) facts 28–31; its register writes through the MMICIF are not
-  decoded yet.
-- Whether DIF_BYPASS high or low selects bypass. The stock firmware drives it high once it has
-  set the W2182 up and goes back to the DIF ([display.md](display.md) fact 30), so high is
-  likely.
-- The `SERIAL_EN` level that enables the serial switch (as on the EL71).
 - A sound path without the W2182 (fact 48): the AFE line (LINEA/B) needs the stock S75's AFE and
-  PMIC values for it, which a trace of a stock call would show (the emulator has no documented
-  voice call); RINGIN needs the peripheral behind GPIO 57's ALT2. The AFE runs at 8 kHz (the bsp's
-  EL71 AFE test), so it would carry beeps and voice, not music.
+  PMIC values for it, which a trace of a stock call would show (the emulator has no documented voice
+  call); RINGIN needs the peripheral behind GPIO 57's ALT2. The AFE runs at 8 kHz (the bsp's EL71
+  AFE test), so it would carry beeps and voice, not music.

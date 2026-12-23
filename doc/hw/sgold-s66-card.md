@@ -1,21 +1,19 @@
 # S66 removable storage controller
 
-The S66's RS-MMC slot hangs off a card controller inside its display bridge,
+The RS-MMC slot of the S66 and S65: the card controller in their display bridge, the stock's use of
+it, and FW89's driver. The S66's slot hangs off a card controller inside its display bridge,
 the Epson S1D13716 on the serial DIF (the R65 BSP names the chip). This is
 separate from the internal FFS volumes in [sgold-ffs.md](sgold-ffs.md) and has
 nothing in common with the PMB8876 MMCI ([mmci.md](mmci.md)).
 
-Sources: Ghidra on the Cingular S66 stock image (project `/S66`, ARM v5T
-little-endian, base A0000000); traces of the same unmodified image in the
-emulator; the S65 schematic in the reference set (R65 board, sheets 10 and
-35); Epson's public
-[S1D13719 Hardware Functional Specification, Rev. 1.6](https://global-origin.epson.com/products_and_drivers/semicon/pdf/id003185.pdf),
-a sibling chip whose card and clock registers match the stock's use
-(fact 41; no S1D13716 document was found). The
-emulator's S1D13716 returns 0 for every register read, so read-modify-write
-values in a trace are the model's. Masks and constants below come from the
-code. No card insertion or transfer has been observed: the emulator has no
-card behind this bridge ([gap](../emu-gaps/2026-12-13-s66-mmc.md)).
+Sources: Ghidra on the Cingular S66 stock image (project `/S66`, ARM v5T little-endian, base
+A0000000); traces of the same unmodified image in the emulator; the S65 schematic in the reference
+set (R65 board, sheets 10 and 35); Epson's public [S1D13719 Hardware Functional Specification, Rev.
+1.6](https://global-origin.epson.com/products_and_drivers/semicon/pdf/id003185.pdf), a sibling chip
+whose card and clock registers match the stock's use (fact 41; no S1D13716 document was found). The
+emulator's S1D13716 returns 0 for every register read, so read-modify-write values in a trace are
+the model's. Masks and constants below come from the code. The emulator has no card behind this
+bridge ([gap](../emu-gaps/2026-12-13-s66-mmc.md)).
 
 Numbers for registers, values and addresses are hexadecimal. Command
 numbers, counts and rates are decimal. "Tick" is the stock OS tick of
@@ -295,11 +293,9 @@ numbers, counts and rates are decimal. "Tick" is the stock OS tick of
     stock S66 trace (60 s) writes neither 0004 nor 0016, and its only write
     outside the S1D13719's set is 0180 |= 0800, once per wake (0.901290 s,
     9.295831 s).
-42. **FW89 before this fix** never enabled CLK32K on the S65 or S66: the
-    only user, hal_clk32_request, is built for the SGOLD2 phones. The
-    bridge ran its panel in LCD bypass, which needs no system clock, and
-    0000 read correctly, but with no CLKI the PLL had no reference. This
-    matches the owner's second log: every 6xxx register read 0000, also
+42. **Without CLK32K** the bridge still runs its panel in LCD bypass, which
+    needs no system clock, and 0000 reads correctly, but the PLL has no
+    reference. On the owner's S66 every 6xxx register then read 0000, also
     right after FW89 wrote it.
 
 43. **Card detect and pins.** On the S65 schematic (sheet 35) MMC_CD goes
@@ -308,7 +304,7 @@ numbers, counts and rates are decimal. "Tick" is the stock OS tick of
     So a seated card grounds MMC_CD through its own VSS1–VSS2 link and the
     220 k pull-up (fact 13) reads high with no card. The S1D13719's SDCD#
     and SDWP pins have pull-downs of 30–144 kΩ (60 typical, its table
-    6-3). On the owner's S66 (third and fourth logs below, empty slot) 6004 read 0000 with 6002 at
+    6-3). On the owner's S66 with an empty slot, 6004 read 0000 with 6002 at
     its reset value 00FF, and 0019 (SDCD#, SDCMD, SDDAT0 high) after the
     stock's 6002=00E2: the 6002 bits that E2 clears (0, 2, 3, 4) are the
     6004 bits of SDCD#, SDCLK, SDCMD and SDDAT0, and SDCLK is driven low.
@@ -319,7 +315,7 @@ numbers, counts and rates are decimal. "Tick" is the stock OS tick of
     pull-ups go to MMC_VCC, fact 13). MMC_CD also has a 10 nF capacitor
     (C3583) to ground at the bridge side, so with the 220 k it rises with a
     time constant of about 2.2 ms once a pull-down lets go.
-44. **S1D13719 bits behind the third log**: 6000 bit 3 (software reset),
+44. **S1D13719 bits behind the readings below**: 6000 bit 3 (software reset),
     600C (all bits) and 0114 (camera control) are write-only, so 6000=0009
     reading 0001, 600C reading 0000 and 0114 reading 0000 are expected.
     6106: bit 7 reserved, bit 6 SDCD# as sampled, bit 5 Data Writable,
@@ -347,79 +343,37 @@ numbers, counts and rates are decimal. "Tick" is the stock OS tick of
 46. **R3 and the CRC flag.** The controller has no switch for the
     response CRC check (S1D13719 6102, bits 5-3 reserved), so an R3, whose
     CRC field is all ones, ends with 6106 bit 1 set: the owner's card
-    answered CMD1 with 6106=0022 and 6008=0060 (fifth log). `A1395B98`
+    answered CMD1 with 6106=0022 and 6008=0060. `A1395B98`
     reads the response whatever 6106 says (`A1395470` calls
     `mmc_read_response`) and passes the 6106 & 0F result as a flag; the
     init state machine `A11C2BBC` checks that flag in its CMD2, CMD3 and
     CMD9 states but not in its CMD1 state (state 5), which looks only at
     byte 0 (3F) and the OCR's ready bit.
 
-## Owner hardware log
+## Seen on the owner's S66
 
-The first owner build (RAM boot, `fw89-s66-card-ro-906d85ca`) logged:
-register 0000 = 706A (identity check passes); 6004 = 0000 before power-on;
-power-on and the 390 kHz clock (field E) done; CMD0 and an unanswered CMD8
-both completed with 6104 = 0, 6106 = 0000 and a response of zeros. 6106
-reading 0000 rather than 20 (idle, fact 24) after a command isn't
-explained: either the controller reports nothing there, or reads of the
-6xxx block return 0. The next build logs a read-back of 6000, 6002, 6004,
-6100, 6102 and 6106 after power-on and the raw 6104, 6106, 6008 and 6004
-after every command to tell these apart.
+Readings of FW89's RAM-boot and release builds on one phone. The names of the bits are in facts 43
+and 44.
 
-The second owner build (flash image `d45b905a`, release) answered it: 0000
-read 706A, but 6000, 6002, 6004, 6100, 6102 and 6106 all read 0000 after
-power-on, although FW89 had written 6000=0009, 6002=00E2 and the 6100
-clock field; every command came back with 6104, 6106, 6008, 6004 and the
-response all zero. So the card block took no writes and returned zeros:
-fact 42. MMC_CD read low ("card in") only because 6004 read 0. storaged
-printed "no card (cd low)", meaning no card answered; it now says
-"no card answered".
+| Condition | Readings |
+|---|---|
+| any | 0000 = 706A, so the identity check (fact 7) passes |
+| no CLK32K | 6000, 6002, 6004, 6100, 6102 and 6106 read 0000 after being written, and every command returns zeros: the card block takes no writes (fact 42). MMC_CD then seems low only because 6004 reads 0 |
+| CLK32K on, before power-on | CGU_CON2 bit 24 set, the PLL registers read back as written, 0014 = 06C0 (memory idle), 6002 = 00FF, 6004 = 0000 |
+| slot empty, after power-on | 6000 = 0001, 6002 = 00E2, 6004 = 0019, 6100 = 00E0, 6102 = 0001, 6106 = 00E0 |
+| slot empty, card supply off (6002 = 00FE) | 6004 = 0000 a few µs after the write and 0001 some ms later (fact 43's 10 nF charging); SDCMD and SDDAT0 read 0, after 00E2 1 |
+| slot empty, commands sent anyway | CMD0: 6008 = 03C3, then 0240; CMD1, CMD8 and CMD55: 6008 = 0260 or 0261 with 6106 = 00E4 (no start bit within 64 clocks). The controller clocks every command out at field E, and nothing answers |
+| card in | MMC_CD low with 6002 = 00FE; after power-on 6004 = 0018 and SDCMD high (supply up); CMD0: 6106 = 0020; CMD1 00FF8000: 6008 = 0060, 6106 = 0022, an R3 whose CRC the controller flags (fact 46). CMD8 and CMD55 after that got no answer (6106 = 0024), as an MMC card in that state gives |
 
-The third owner build (RAM boot, `d73dc087`, with CLK32K) was first
-reported with a card in the slot; the owner later said the slot was
-empty in the day's later tests, and its detect reads the same as the
-fourth log's, which ran with no card. CGU_CON2 bit 24 set; the PLL registers read back as written and
-0014 read 06C0 (memory idle); the self-test said "writes stick". Before
-power-on: 6002=00FF, 6004=0000. After 6002=00E2, 6102 bit 6 cleared, the
-init clocks and 6100=00E0: 6000=0001, 6002=00E2, 6004=0019, 6100=00E0,
-6102=0001, 6106=00E0. Every command then failed at once with 6104=0000,
-6008=0000 and a zero response: FW89, like the stock (fact 16), launched
-nothing while 6004 bit 0 was set, so no command reached the card. By
-fact 43 the detect said "no card", and the "card in" of the earlier logs
-was 6002's pull-downs (or the dead block).
-
-The fourth owner build (RAM boot, `3fb2123d`) ran with the slot empty
-(the owner, afterwards) and sent the commands regardless of the detect. "controller up" read 6004=0000 a few µs after 6002=00FE, and
-the power-on log 6004=0001 with the same 00FE some ms later: fact 43's
-10 nF still charging at the first read. With the card off (00FE) SDCMD
-and SDDAT0 read 0, after 00E2 1. 6008 after each command, by fact 44:
-CMD0 03C3 (raw SDCD# high, detect change, clock change, command sent,
-eight clocks, reset: the set-up's flags not yet cleared), then 0240
-(command sent); CMD1, CMD8 and CMD55 0260 or 0261 (command sent, response
-phase over) with 6106=00E4, bit 2: no start bit within 64 clocks. The
-controller clocked every command out at field E, the stock's own
-identification setting (fact 30), and nothing answered on SDCMD, as
-expected with no card. MMC_CD read high throughout, with the card supply
-off and on: the detect works as fact 43 reads it. So far no log has had
-a card in the slot with the block clocked.
-
-The fifth owner build (RAM boot, `041778b8`, card in, 460800 baud) had
-"controller up" read MMC_CD low (card in) with 6002=00FE; after power-on
-6004=0018 and the MMC_VCC probe read SDCMD high (supply up). CMD0 went out
-(6106=0020); CMD1 00FF8000 ended with 6008=0060 (command sent, response
-phase done) and 6106=0022, response CRC error: the card answered, with
-an R3 (fact 46). FW89 failed every 6106 error bit, also on an R3, and
-took it as no answer; the SD fallback's CMD8 and CMD55 then got no
-answer (6106=0024, Response Over), as an MMC card in that state gives.
-Detect, power, clock and command issue work.
+So detect, power, clock and command issue work.
 
 ## FW89 driver
 
-`hal/src/mmci/s1d13716_mmc.c` implements [hal/mmci.h](../../hal/include/hal/mmci.h)
-for the SGOLD full build, whose boards are the S66 and the S65 (boardgen's
-`R65_CARD`, facts 35–37); the bootcore's model string tells them apart. It's built with platform/sd and the vfat card
-(`configs/common/card.defconfig`). The board gets `.has_card` from boardgen
-and storaged mounts /card. Differences from the stock:
+`hal/src/mmci/s1d13716_mmc.c` implements [hal/mmci.h](../../hal/include/hal/mmci.h) for the SGOLD
+full build, whose boards are the S66 and the S65 (boardgen's `R65_CARD`, facts 35–37); the
+bootcore's model string tells them apart. It's built with platform/sd and the vfat card
+(`configs/common/card.defconfig`). The board gets `.has_card` from boardgen and storaged mounts
+/card. Differences from the stock:
 
 * The SGOLD builds have no debug console, so storaged watches the card
   for 60 s after the boot probe: once a second "storaged: pins <s>" with
@@ -459,8 +413,8 @@ and storaged mounts /card. Differences from the stock:
   without the memory test and with the card power moved to
   `hal_mmci_power_on`. The PLL starts with 0014 bit 0 set and the bridge
   held for 25 ticks, the stock's longer wait (fact 6) and over fact 41's
-  100 ms; before, FW89 handed the bridge to the display during the wait,
-  which cleared power save at once. The other calls of fact 6 are pin and
+  100 ms. The bridge must not go back to the display during that wait, which
+  would clear power save at once. The other calls of fact 6 are pin and
   DIF set-up that the display and the session already do.
 * Self-test: at every power-on, before the card's power, 600A is written
   0070 and then 0100 (the stock's values; no bridge interrupt reaches the
@@ -495,22 +449,18 @@ and storaged mounts /card. Differences from the stock:
   A response counts as missing when 6008 has no response event (bit 5)
   once it has shown one since power-on; before that, when an R3 doesn't
   start with 3F, a short response doesn't start with its index, or a long
-  response is all zeros. The first owner build took the unanswered CMD8
-  as answered with 00000000; platform/sd's SD probe then gave up with
-  -EMEDIUMTYPE (-124).
-* The first owner build has `CONFIG_FW89_CARD_READONLY`: /dev/mmcsd0
-  refuses writes, so /card is mounted read-only. The write path follows
+  response is all zeros.
+* SGOLD images are built with `CONFIG_FW89_CARD_READONLY`: /dev/mmcsd0
+  refuses writes, so /card is mounted read-only ([D109](../decisions.md)). The write path follows
   fact 27 and passes the host test, but hasn't run on a phone.
 
-Every step logs a "s66 card:" line: CGU_CON2 and GPIO61 after CLK32K, the
-bridge identity, 0002, 0004, 0006, 0180, 0300 and 030C, 0000–0018 before
-and after the PLL start, the card block before it's enabled, every register write of the set-up, power-on and
-power-off with the value read back after it ("REG <- VALUE, reads X"), the
-end of every wait with its time, the self-test, the controller and
-detect level, power with the read-back above, each command with the raw
-6104, 6106, 6008 and 6004 and the response, the clock fields and the first
-read. storaged then logs the size
-and the mount.
+Every step logs a "s66 card:" line: CGU_CON2 and GPIO61 after CLK32K, the bridge identity, 0002,
+0004, 0006, 0180, 0300 and 030C, 0000–0018 before and after the PLL start, the card block before
+it's enabled, every register write of the set-up, power-on and power-off with the value read back
+after it ("REG <- VALUE, reads X"), the end of every wait with its time, the self-test, the
+controller and detect level, power with the read-back above, each command with the raw 6104, 6106,
+6008 and 6004 and the response, the clock fields and the first read. storaged then logs the size and
+the mount.
 
 ## Not known
 
@@ -519,14 +469,14 @@ and the mount.
 * Whether the bridge's SDCLK reaches the slot: no register shows it.
 * No S66 schematic is in the reference set; the S65's is the only source
   for the slot wiring.
-* Whether a card answers: no owner log has had a card in the slot with
-  the bridge's CLKI running.
+* Whether a card works all the way: the last log with a card stops at its
+  CMD1 answer. No log yet shows a card identified, read and mounted.
 * What the 6002 bits (fact 43 is an inference) and 0180 do (neither is
   in the S1D13719), and how far
   the S1D13716 differs from the S1D13719 elsewhere (0110, 0114 and 0100
   are camera registers there, 0A00–0A04 the interrupt registers).
 * Whether the S1D13716 needs the software reset of fact 41 when its
-  hardware reset ran without CLKI: FW89 now starts CLKI before the reset,
+  hardware reset ran without CLKI: FW89 starts CLKI before the reset,
   as the stock does, so this only matters if the display init is changed.
 * What `A096E72C`, `A096E710` and `A096E748` write (fact 3): a register
   from RAM tables, set to 0, 1000 or ORed; perhaps the bridge interrupt's

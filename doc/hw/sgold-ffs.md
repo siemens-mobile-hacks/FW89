@@ -1,9 +1,10 @@
-# S66 stock filesystems (P11)
+# SGOLD stock file systems
 
-The measurements below used a read-only copy of the owner's 32 MiB Cingular S66
-backup dated 2026-08-30. Addresses are file offsets in hex. Add A0000000 for NOR.
-This describes the tested S66 only. No card controller, write, erase, recovery or
-other model's layout is inferred from these observations.
+The on-flash format of the SGOLD stocks' three volumes, their sector maps per phone, and how FW89
+recognises and repairs them. What FW89 puts where: [../storage.md](../storage.md).
+
+Facts 1–3 were measured on a read-only copy of the owner's 32 MiB Cingular S66 backup dated
+2026-08-30 and describe that S66 only. Addresses are file offsets in hex. Add A0000000 for NOR.
 
 1. The table recorded in [sgold-flash.md](sgold-flash.md) has 2C-byte entries.
    At +00 is the pointer to the NUL-terminated volume name, at +14 the block
@@ -22,9 +23,7 @@ other model's layout is inferred from these observations.
    words are state, record ID, byte count and offset from block start. The
    observed states are FFFFFFC0 (live), FFFFFF00 (deleted) and FFFFFFFF
    (end). The highest live IDs are 22663, 467 and 1575 decimal. No live ID
-   repeats within a volume. The SGOLD2 record scanner in SieFFS 8a16ce4
-   reports 21102, 156 and 1572 live records but no root children. The object
-   format is different.
+   repeats within a volume. The object format differs from the SGOLD2's.
 
 3. The node-sie-ffs SGOLD format description in src/filesystem/sgold.ts,
    checked against the copy, describes 16-bit IDs. The config record ID 0
@@ -44,9 +43,6 @@ other model's layout is inferred from these observations.
 | FFS | 118 | 539 | 124 | 10426 |
 | FFS_B | 10 | 17 | 10 | 67 |
 | FFS_C | 17 | 60 | 17 | 768 |
-
-The stock volumes have no writer. Temporary application directories are separate
-RAM filesystems. Their contents do not survive reset.
 
 ## Stock reader verification
 
@@ -84,13 +80,14 @@ A0000000. These are virtual addresses. No firmware bytes form part of the driver
   regular file headers in total have no next part and no live data record at
   ID + 1. The independent node-sie-ffs reader returns length zero on each.
   A missing data record in a multipart file is still an error.
+* A15EDAF8–A15EDB1C returns an empty name for lengths up to 16 and takes
+  a name from the byte after that fixed prefix otherwise.
 
 ## Other SGOLD backups checked
 
 The same descriptor structure was found on these read-only copies. Offsets
 are in hex and counts are decimal. Each volume used 128 KiB erase blocks.
-A name alone does not establish the correct block order. Only the S66 layout
-above is used in FW89.
+A name alone does not establish the correct block order.
 
 | Model | FFS entry | FFS pairs | Count | FFS_B pairs (4) | FFS_C pairs (16) |
 | --- | --- | --- | ---: | --- | --- |
@@ -100,10 +97,8 @@ above is used in FW89.
 | CX75 | 21D8D4 | 21D600 | 72 | 21D560 | 21D580 |
 | M75 | 21D800 | 21D52C | 72 | 21D48C | 21D4AC |
 | SK65, SK65 RU | 21D774 | 21CD28 | 311 | 21CC88 | 21CCA8 |
-* A15EDAF8–A15EDB1C returns an empty name for lengths up to 16 and takes
-  a name from the byte after that fixed prefix otherwise.
 
-## Sector maps of every SGOLD stock (2026-12-17)
+## Sector maps of every SGOLD stock
 
 tools/re/stock_volumes.py reads the table above out of each 32 or 64 MiB SGOLD
 fullflash (the "BCORE" entry anchors it) and joins each volume's blocks into
@@ -147,7 +142,7 @@ pointer bounds-checked against the flash, lists exactly the map's blocks for
 FFS, FFS_B and FFS_C, and none in FW89's windows. Otherwise (an extended FFS, a
 table without a volume, no map) nothing of the flash is mounted, the NOR guard
 stays closed, the reason is logged and /data, /cache and /config are RAM file
-systems: the UI starts as on a RAM boot and nothing persists. FW89 writes only
+systems: the UI starts and nothing persists. FW89 writes only
 the mounted volumes' sectors: hal_cfi_writable() takes the S66's fixed layout A ranges once
 the storage found map a, and a layout B map's runs minus BCORE, both EELITE
 and EEFULL positions and FW89's windows otherwise. On a die FW89's NOR driver
@@ -240,7 +235,4 @@ was lost or added. SieFFS on each post-run image found all 447 records,
 no pending repairs and all 45 expected paths with the same lengths and
 FNV-1a checksums. This exercises one recovery case, not the complete
 set of operations or power cuts. Stock changed other areas in the
-disposable copies. The FW89 shutdown test separately verified that its
-actual post-run flash restores byte-for-byte to the original 32 MiB.
-The S66 RAM image mounts the three stock volumes read-write since 2026-12-13
-(decisions.md D38, last amendment).
+disposable copies.

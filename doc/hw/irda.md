@@ -1,5 +1,7 @@
 # Infrared data port (IrDA)
 
+The stock's infrared port on SGOLD and SGOLD2 phones, as a reference for a driver. FW89 has none.
+
 ## Summary
 
 Stock infrared data uses **USART1 in SIR mode** at up to 115,200 bit/s. The optical module
@@ -11,7 +13,7 @@ at `0xF7400000` has no call or register access in these activation paths. Its ba
 appears in platform data on later SGOLD2 images (for example S75 `A041D6F0`).
 
 All 31 checked images contain a SIR activation path. **EL71 has no factory optical module**,
-as confirmed by the owner and the service diagrams. Populate the FW89 IrDA capability from
+as a physical phone and the service diagrams show. Populate the FW89 IrDA capability from
 the actual board wiring and transceiver, including supported revisions and hardware mods.
 Keep GPIO and USART1 available to their existing board owners where the capability is absent.
 
@@ -31,7 +33,7 @@ it can also describe boards whose vendor part number is unknown.
 | C72, CF75 | Present. CIM80S7B on the IrDA sheet of `TD_Repair_C72 Diagram Set_R1.0.pdf` and `CF75_schematics.PDF` (local service PDFs). | GPIO 57, five-edge |
 | CX75, M75 | Present. CIM80S7B on both diagrams. The joint CX75/M75 service documentation describes the low-power port. [CX75 service diagram, p18](https://firmware.center/firmware/Siemens/CX75%20%28Phoenix%29/Service%20Docs/TD_Repair_CX75%20Diagram%20Set_R1%5B1%5D.0.PDF#page=18), [M75 service diagram, IrDA sheet](https://www.eserviceinfo.com/preview_html.php?fileid=24046&previewid=11704), [CX75/M75 service documentation](https://www.manualzz.com/doc/24434776/siemens-cx75--m75-mobile-phone-service-repair-documentation) | GPIO 57, five-edge |
 | C75, ME75, SK65, SL65 | Present. See the C75 Aries service diagram hierarchy (IRDA 2650–2699), [ME75 user guide](https://www.mobilgyujtemeny.hu/letolt/User%20manual/Siemens/siemens_me75_usermanual_en.pdf#page=49), [SK65 operating manual](https://manualzz.com/doc/58772774/siemens-mobile-sk65-operating-manual), and [SL65 service repair documentation](https://www.manualslib.com/manual/2121968/Siemens-Sl65.html). Exact module part numbers are unverified here. | GPIO 57, five-edge |
-| EL71, E71, S68 | No factory port. EL71 owner and logic diagrams, E71 diagram sets and connectivity menu documentation, S68 schematic fact 58. [EL71 board](board-el71.md), [E71 board](board-e71.md), [E71 user guide](https://www.manualslib.com/manual/1283818/Benq-Siemens-E71.html?page=67), [S68 board](board-s68.md) | Inherited GPIO 55 code |
+| EL71, E71, S68 | No factory port. EL71 phone and logic diagrams, E71 diagram sets and connectivity menu documentation, S68 schematic fact 58. [EL71 board](board-el71.md), [E71 board](board-e71.md), [E71 user guide](https://www.manualslib.com/manual/1283818/Benq-Siemens-E71.html?page=67), [S68 board](board-s68.md) | Inherited GPIO 55 code |
 | C81, M81, SL75 | Retail models lack a port. The C81 diagram has inherited IR net names. [C81 specifications](https://www.teltarif.de/handy/benq-siemens/c81/), [M81 launch specifications](https://mobilegazette.com/benq-siemens-m81-06x06x13.htm), [S75 and SL75 launch coverage](https://www.gsmarena.com/siemens_announces_s75_and_sl75-news-129.php) | Inherited GPIO 55 code |
 | C6V (CV65) | Present. The Siemens C65/CV65/CT65 guide shows the optical port and describes IrDA activation. The exact transceiver in the analyzed C6V variant is unverified. [Siemens user guide](https://www.manualslib.com/manual/318745/Siemens-C65.html) | GPIO 57, short |
 | CL61 | One documented prototype lacks IrDA. Population of other prototypes is unverified. [CL61 prototype hardware record](https://www.siesam.de/index.php?func=2&grp_id=600&han_id=1164&point=content_handy.php) | GPIO 55, five-edge |
@@ -223,7 +225,7 @@ SGOLD2 table to the GPIO registers, see `es89/EL71` at
 ## Verification and open points
 
 - Ghidra activation and GPIO routing were checked in the 31 indexed images. The S75
-  stock MMIO sequence was reproduced in pmb887x-emu at `902ba35e62`. The S66v34 clean stock
+  stock MMIO sequence was reproduced in pmb887x-emu. The S66v34 clean stock
   emulator trace covers SD high at boot (`A1009F8C`), and Ghidra supplies the
   S66 startup and teardown paths.
 - Verify electrical startup timing on stock S66/C6V and measure the SIR pulse

@@ -19,5 +19,5 @@ Local changes (SHA-256 of the changed file
 FW89 compiles it in services/mediad/src/picture/webp.c with SIMPLEWEBP_DISABLE_STDIO and
 -fwrapv (as stb_image), reading through FW89's own input callbacks.
 
-Why not libwebp: its decoder is 53 KB of Thumb code where SimpleWebP is 25 KB (doc/mediad.md,
-"Pictures"); libwebp is the better-fuzzed choice if that ever matters more than 28 KB.
+Why not libwebp: its decoder is 53 KB of Thumb code where SimpleWebP is 25 KB (doc/pictures.md);
+libwebp is the better-fuzzed choice if that ever matters more than 28 KB.

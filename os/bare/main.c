@@ -1,8 +1,8 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * Bare-metal first light (task T1.3): banner, SDRAM test, .data and .bss, then a heartbeat. The
+ * Bare-metal first light: banner, SDRAM test, .data and .bss, then a heartbeat. The
  * serial lines are matched by test/emu/bare_hello.py; their format is in
- * doc/tasks/T1.3-bare-hello.md.
+ * doc/ramboot.md.
  *
  * The RAM-boot build (os/bare/build.sh --ram, doc/ramboot.md) runs from SDRAM: it adds
  * " ram-boot (flash read-only)" to the banner, tests only the SDRAM above its own image and keeps

@@ -1,13 +1,14 @@
 # Radio capabilities the stock firmware announces
 
+What the EL71 and S75 stock tell the network they can do, and what FW89 announces.
+
 ## Summary
 
 What the stock firmware tells the network about the phone in its GPRS Attach Request (MS network
 capability and MS Radio Access Capability, 3GPP TS 24.008 §10.5.5.12, §10.5.5.12a). This is a
-statement of what the hardware and the stock protocol stack support, and a starting point for
-what FW89's G1/G2 stack announces (since 2026-12-11 GPRS multislot class 1, A5/1, GEA/0 only:
-`third_party/osmocom/patches/gmm-ms-capabilities.patch`, as its layer 1 uses one timeslot and
-its LLC does not cipher; its classmarks offer A5/1 only, `patches/mobile-no-a5-2.patch`). Both phones are GPRS **and EDGE** multislot class 10 with
+statement of what the hardware and the stock protocol stack support. FW89 announces GPRS multislot
+class 1, A5/1 and GEA/0 only, because its layer 1 uses one timeslot and its LLC doesn't cipher
+(SieGSM's `gmm-ms-capabilities.patch`; the classmarks' A5/1: `mobile-no-a5-2.patch`). Both phones are GPRS **and EDGE** multislot class 10 with
 8PSK uplink. The EL71 offers only A5/1 for ciphering; the S75 offers A5/1 and A5/2. Neither offers
 A5/3. Both offer GEA/1, GEA/2 and GEA/3.
 
@@ -23,12 +24,12 @@ A5/3. Both offer GEA/1, GEA/2 and GEA/3.
 | 5 | GPRS ciphering: GEA/1, GEA/2, GEA/3 | el71, s75 | emulator trace | verified |
 | 6 | Release 99 or later; GERAN feature package 1; DARP phase I; no DTM, HSCSD, ECSD, multiple TBF, UMTS | el71, s75 | emulator trace | verified |
 | 7 | MT SMS over dedicated channels and over GPRS; PFC (packet flow) procedures supported | el71, s75 | emulator trace | verified |
-| 8 | On a DCS1800 cell the attach lists GSM E (900) and DCS1800 only; PCS1900 support is seen only by registration on a 1900 cell (`doc/research/emulator-gsm.md` §2.1) | el71, s75 | emulator trace | verified |
+| 8 | On a DCS1800 cell the attach lists GSM E (900) and DCS1800 only; PCS1900 support is seen only by registration on a 1900 cell ([test networks](../gsm-test-network.md#stock-registration-operator-and-bands)) | el71, s75 | emulator trace | verified |
 | 9 | Speech codecs offered for a call, in preference order: AMR, EFR, HR, FR (osmo-msc's reading of the call's bearer capability) | el71, s75 | emulator trace, Osmocom network (below) | verified |
 
 "Verified" means seen in the stock firmware's own messages in the emulator. The values are the
 firmware's claims; whether, for example, the RF hardware's 8PSK path works was not tested (the
-emulator's air interface, `qemu/hw/gsm/`, has no 8PSK; see the research doc §4).
+emulator's air interface, `qemu/hw/gsm/`, has no 8PSK).
 
 **Emulator trace.** Stock EL71v45 and S75v40 on the built-in cell, the GPRS attach script, GSMTAP
 captured; the uplink LLC frames are reassembled and the Attach Request is decoded with Wireshark:

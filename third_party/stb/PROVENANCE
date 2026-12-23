@@ -19,7 +19,7 @@ Local changes (SHA-256 of the changed file
   a bounds fix.
 
 FW89 compiles it in services/mediad/src/picture/stb.c (its decoders for
-progressive JPEG, GIF, BMP, TGA and PNM; doc/mediad.md, "Pictures") with STBI_NO_STDIO,
+progressive JPEG, GIF, BMP, TGA and PNM; doc/pictures.md) with STBI_NO_STDIO,
 STBI_NO_LINEAR, STBI_NO_HDR, STBI_NO_SIMD, STBI_NO_FAILURE_STRINGS, STBI_NO_THREAD_LOCALS,
 STBI_ONLY_JPEG/GIF/BMP/TGA/PNM and STBI_MAX_DIMENSIONS 16384, and with -fwrapv: the IDCT's int
 arithmetic overflows on damaged data, and its results are clamped.

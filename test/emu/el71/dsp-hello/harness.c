@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 /*
- * S0.3 DSP harness (doc/spikes/S0.3-dsp-toolchain.md). A bare-metal program in FW89's firmware
+ * DSP toolchain harness (doc/dsp-toolchain.md). A bare-metal program in FW89's firmware
  * slot that boots the DSP with the stock startup stream run.py stores in the erased apps area,
  * adds FW89's own records, and checks:
  *   - which FW89 boot records survive the stock start code;

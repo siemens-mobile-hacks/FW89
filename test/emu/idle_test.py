@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
 """Acceptance run of the idle screen, the main menu and the keypad lock
-(doc/tasks/T6.1-idle-menu.md) on the phone as built: the debug image with the generated fixtures in
+(doc/ui/README.md) on the phone as built: the debug image with the generated fixtures in
 /data/music/samples (tools/fw89.py flash) and a directory card holding two pictures made here.
 
 One instance, in this order:

@@ -11,8 +11,8 @@ License:   MIT, see LICENSE
 
 Local changes: tinfl_decompress in miniz.c constructs the fixed Huffman
 tables directly and reuses them within a stream until a dynamic block
-replaces them. See the FW89 comments, doc/spikes/2026-12-16-j2me-startup.md
-and doc/spikes/2026-12-16-j2me-images.md.
+replaces them. See the FW89 comments and doc/java.md,
+"Drawing and images".
 
 FW89 uses only tinfl for services/mediad/src/picture/png.c (streaming) and
 services/java/src/inflate.c (PNG and ZIP). Compiled with MINIZ_NO_STDIO,

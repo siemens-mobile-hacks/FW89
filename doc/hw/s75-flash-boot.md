@@ -1,8 +1,11 @@
 # S75 cold boot on the two flash populations
 
+The S75 comes with an Intel or a Spansion flash pair. This covers how the stock identifies them,
+their timings and mapping, and the volatile sector protection the Spansion pair starts with.
+
 ## Volatile sector protection
 
-The S75 HWID 400 boot log from a6dabccb reports 228, 16 and 46 protected
+The boot log of the owner's S75 (HWID 400) reports 228, 16 and 46 protected
 physical sectors in FFS_0, FFS_1 and FFS_2 on two Spansion dies. Autoselect
 reports DYB and PPB together. The log alone cannot distinguish them.
 
@@ -73,7 +76,7 @@ siemens-s75+spansion, --trace 'FLASH*,EBU'. Values below are hex.
 
 Both traces have the same 32 MiB windows A0000000 and A2000000, CS1 SDRAM
 at A8000000, SDRMOD 33, SDRMCON 00D7A870, refresh count 19 and CS3 setup.
-No new strap, CPU or SDRAM profile was observed. The handset log s75-jazelle.log
+No new strap, CPU or SDRAM profile was observed. The owner's handset
 reports HWID 400 and two 32 MiB CFI 0002 dies with 0001:227E:2230. Keep the
 BC75 0202 and HWID checks and require the extended ID on both dies. Other
 table entries need independent board evidence before enabling them.

@@ -1,390 +1,197 @@
 # Bluetooth on the EL71, E71, S75 and S68
 
-FW89 uses the BRF6150 and USART1 on these four boards. The original 115200 transport was
-verified on the owner's EL71 (2026-12-15). On the S75, hardware tests with a PC exercised file transfer, Gamepad,
-PAN in both directions and PC audio. Headphone playback on the physical
-phone needs a retest after the audio fixes. E71 and S68 hardware tests are pending. The native pmb887x-emu at `902ba35e62` models the
-BRF6150 on all four and completes each stock startup. Stock EL71 and E71
-start during boot. S75 and S68 start when enabled from Connectivity.
-Each FW89 start logs `bluetooth: controller ready …` or `bluetooth: start
-failed … step=… error=…` in `dmesg.log`.
+What Bluetooth does in FW89 for the user, how to use it from a PC or an Android phone, and how to
+test it in the emulator. All four boards have a BRF6150 on USART1.
 
-See [the stock Bluetooth guide](hw/bluetooth-stock.md) for controller setup,
-power management, board differences, and the live SDP comparison. See
-[the FW89 UART driver notes](hw/bluetooth.md) for the current implementation.
+The UART driver, controller sleep and the DSP audio path are in [hw/bluetooth.md](hw/bluetooth.md);
+the stock firmware's controller set-up, power management and SDP records in
+[hw/bluetooth-stock.md](hw/bluetooth-stock.md).
 
-## Try a faster controller link
+**Test status on phones.** EL71: the controller and PAN with an Android phone work. S75: file
+transfer, Gamepad, PAN in both directions and PC audio were exercised with a PC. Headphone playback
+needs a retest. E71 and S68 are untested. Everything else below was tested in the emulator only.
 
-With Bluetooth on and idle, open **Bluetooth → My device → UART speed**.
-The row shows the active rate. Try 1625000 first, wait for verification,
-then reconnect and transfer the same file. This changes the internal serial
-link between the phone and controller. The radio and peer can still limit
-throughput. Turning Bluetooth off and on or restarting the phone restores
-normal startup. Check the rate with `fw89 bt status` or in the controller
-ready log. Multi-request OBEX transfers log payload bytes and elapsed ms.
-
-## Reproduce with virtual devices
-
-Use a matching EL71 backup and a BlueZ `btvirt` with private socket support
-(`-s[path]`). Set `BTVIRT` to the executable if it is unavailable on PATH.
-Run the following commands from the FW89 tree, with the firmware Python
-environment active. Supply your own paths.
-
-```sh
-export PMB887X_EMU=/path/to/pmb887x-emu/build/pmb887x-emu
-export FW89_FULLFLASH_EL71=/path/to/EL71v45.bin
-python3 tools/fw89.py build --board el71 --debug
-python3 tools/fw89.py flash --board el71 --debug
-python3 tools/emu/bt_peer.py --dir /tmp/fw89-private-pan --nap-pin 1234
-```
-
-Choose a new directory for the peer. In a second shell with the same environment
-run the command below. The virtual network is isolated. The test PIN is for
-this fixture only.
-
-```sh
-python3 tools/emu/emu.py start el71-pan --device siemens-el71 \
-    --flash build/el71-debug/flash.bin --serial --gsm off \
-    --bt-socket /tmp/fw89-private-pan/bt-server-bredr
-```
-
-Open Settings → Bluetooth → Add device, select FW89-peer and confirm.
-Enter the test PIN when asked. After pairing, choose Use tethering →
-Connect and wait for an IPv4 address.
-Open `http://fw89.test/` in Browser. The peer supplies a simulated Internet
-destination. No real Internet traffic or physical Bluetooth adapter is required.
-Return to Bluetooth to disconnect or switch the radio off. Stop the test with
-`python3 tools/emu/emu.py stop el71-pan` and stop the peer with Ctrl-C.
-
-## Use a physical Bluetooth adapter from Pipod
-
-Use a trusted worktree shared with the Linux desktop, Python 3.13 or newer
-with OpenSSL PSK support on both sides, and a pmb887x-emu build with
-`brf6150.external-radio` support (tested at `dd0ab6e4fe`). The desktop
-needs BlueZ `btmgmt` and `btproxy` in `/usr/bin` and exactly one Realtek
-`0bda:8771` USB adapter. By default FW89 takes exclusive use of that adapter for up
-to 20 minutes. Its desktop connections will drop. Use a wired keyboard.
-
-In Pipod, build the debug flash as above, then start the guest with a fresh
-run name. It prints the relay PID and logs to `tmp/bt-radio-guest.log`.
-
-```sh
-python3 -I tools/emu/bt_radio.py guest --background \
-    --flash build/el71-debug/flash.bin --name el71-radio
-```
-
-On the desktop, run this from the same worktree as your regular user.
-Keep the terminal open. The helper uses sudo for the BlueZ commands.
-
-```sh
-python3 -I tools/emu/bt_radio.py host
-```
-
-In the default single-run mode the host listens on loopback for three minutes. Pipod connects through
-`host.docker.internal` using TLS 1.3 and a one-time key in
-`tmp/bt-radio.session`. The helper removes the file after the handshake.
-The emulator starts when the controller is ready. Enable Bluetooth in FW89.
-Peers see the adapter's real address and may remember its desktop icon.
-Pairing can replace an existing desktop bond. The emulator uses a disposable
-flash copy, so a new run may require pairing again.
-
-For Android testing, if the desktop already has an authorized USB debugging
-connection, check it from Pipod with `adb -H host.docker.internal -P 5037 -d get-state`.
-The desktop ADB server can stay on loopback.
-
-Stop with `python3 tools/emu/emu.py stop el71-radio` in Pipod or Ctrl-C
-on the desktop. The host attempts to restore the previous power state.
-To cancel a guest still waiting for the host, send SIGTERM to its printed PID.
-
-For repeated tests run `python3 -I tools/emu/bt_radio.py host --hours 12`
-on the desktop. This reserves the controller across guest restarts for up to
-12 hours. Each guest gets a fresh TLS handshake. The adapter remains unavailable
-to desktop Bluetooth until the timer expires or you press Ctrl-C. The helper
-does not change the desktop sudo timeout. Restoring power may require sudo again.
-
-## Android test plan
-
-On an Android device that supports Bluetooth tethering, turn it on under
-Hotspot & tethering. Keep the phone visible while searching from FW89. Choose
-the Android device in Settings → Bluetooth → Use tethering and press Connect.
-If prompted, enter the same PIN on both devices and approve network access. Verify the
-assigned address, DNS, an external web page, disconnect and reconnection.
-Use a phone with legacy PIN support.
+Each start logs `bluetooth: controller ready …` or `bluetooth: start failed … step=… error=…` in
+`dmesg.log`.
 
 ## Pair and select a service
 
-The Bluetooth screen lists saved devices and remembers the radio switch
-across restarts. Open **My device** to edit the advertised name (up to
-63 UTF-8 bytes), see the Bluetooth address or
-change visibility. Hidden devices can still accept a connection from
-someone who knows the address. These settings persist across restarts.
+The Bluetooth screen lists saved devices and keeps the radio switch across restarts. **My device**
+has the advertised name (up to 63 UTF-8 bytes), the address and the visibility, also kept. A hidden
+phone can still accept a connection from someone who knows its address.
 
-**Add device** starts a fresh Bluetooth Classic inquiry and excludes saved
-devices. The first inquiry lasts 10.24 seconds, subsequent ones 20.48 seconds,
-followed by name lookups. While Add device is open, FW89 repeats inquiry,
-keeps the results in order and retries missing names. Stop pauses discovery
-and keeps the list. BLE-only devices cannot appear. Select a result
-without waiting for the search to finish. Cancel returns to the same results.
-**Search again** replaces the list. Back out of Add device to discard it.
+**Add device** runs a Bluetooth Classic inquiry without the saved devices: first 10.24 s, then
+20.48 s each, followed by name lookups, repeated while the screen is open. Stop pauses it and keeps
+the list; **Search again** replaces it. A result can be selected before the search ends. BLE-only
+devices can't appear.
+
+### PINs
+
+The BRF6150 knows legacy pairing only: no Secure Simple Pairing, no numeric comparison. Wait for a
+PIN request. If the other device shows a PIN, type it on FW89 with its leading zeroes. If both ask
+for one, press Generate or enter the same 1–16 digits on both. Clear removes a digit, Center
+confirms. The field shows the digits, so use a fresh, unpredictable PIN somewhere private. A PC that
+supports only modern pairing can't make the first bond.
+
+The phone keeps up to 64 link keys in `/data/fw89var/settings/pan.keys`, indexed by local and remote
+address, and no PIN. **Pair again** makes a new key, **Forget** removes the bond and its
+preferences. At 64, forget a device before adding another.
 
 ### Start from the PC
 
-With Bluetooth on and idle, connect from the other device. Check its address in
-the Bluetooth request on the phone. Reject with the right softkey or End.
-Reject or Disconnect blocks incoming attempts from that address for five
-minutes. Starting a connection to it on the phone clears the block early.
-For an unknown device, approve pairing first. After success, **Connect**
-uses the saved mode or opens the mode picker. Center opens the device
-menu and **Close** returns to the previous app.
-For a paired device, FW89 accepts the selected incoming mode automatically
-after authenticating the saved key. If no incoming mode is selected,
-use Left and Right to choose the service and press **Accept**.
-An incoming page that reaches FW89 during Search interrupts the search.
-For the best chance of discovery, search from only one side at a time.
+With Bluetooth on and idle, connect from the other device and check its address in the request on
+the phone. Reject (right softkey or End) or Disconnect blocks that address for five minutes; starting
+a connection to it on the phone ends the block.
+
+- An unknown device is paired first. Then **Connect** uses the saved mode or opens the picker, Center
+  opens the device menu, and **Close** returns to the previous app.
+- A paired device's selected incoming mode is accepted automatically after its key is authenticated.
+  Without a selected mode, choose the service with Left and Right and press **Accept**.
+- An incoming page interrupts a search on the phone. Search from one side at a time.
 
 ### Start from the phone
 
-Open Settings → Bluetooth → Add device. Select the device, confirm pairing
-and enter digits only if asked. Recognized headphones connect automatically.
-While connecting or connected, the peer row shows the name above the
-Bluetooth address. An unknown peer shows its address until the name arrives.
-During a connection, scroll past the link details to **My device** and
-**Known devices**. The active peer is marked **Connected**. Opening a
-saved device leaves the current link in place.
-
-Open a device under **Known devices**. **Mode** saves your selection
-without starting a connection. Choose **Connect** to use it. If you
-haven’t chosen a mode, **Connect** asks which one to start. For file
-sharing, select **Read only** or **Read and write** inside **Share files**.
-Change the headphone codec in the device menu after a successful connection.
-
-If a device still shows its address, FW89 tries to read its name on
-the encrypted connection and saves it with the paired device. A device
-that declines or skips the name request can still pair. Reconnecting or
-finding it in a later search can fill in the name without pairing again.
+Open Settings → Bluetooth → Add device, select the device, confirm pairing and enter digits only if
+asked. Recognised headphones connect automatically. For a saved device, **Mode** stores the choice
+without connecting and **Connect** uses it. During a connection the known devices stay reachable;
+opening one leaves the link in place, and a new service asks before it ends the current one.
 
 | Select on FW89 | Where to start the connection |
 | --- | --- |
-| Share files → Read only or Read and write | Browse the phone from the computer's Bluetooth file browser. |
-| Local network → Local network | Join the phone's network from the PC. This leaves Internet routing unchanged. |
-| Local network → PC as gateway | Join from the PC. Configure the PC to route traffic and serve DNS. |
-| Use tethering | Enable Bluetooth tethering on Android or sharing on a computer, then press Connect on FW89. |
-| Gamepad | Select FW89 in the host's Bluetooth settings. |
-| Play audio on PC | Connect to the phone from the PC’s Bluetooth settings. |
-| Headphones | Make the headset available and select it on FW89. |
+| Share files → Read only or Read and write | The computer's Bluetooth file browser |
+| Local network → Local network | Join from the PC; Internet routing stays unchanged |
+| Local network → PC as gateway | Join from the PC, which must route traffic and serve DNS |
+| Use tethering | Enable tethering on Android or sharing on a computer, then Connect on FW89 |
+| Gamepad | Select FW89 in the host's Bluetooth settings |
+| Play audio on PC | Connect to the phone from the PC's Bluetooth settings |
+| Headphones | Make the headset available and select it on FW89 |
 
-The waiting screen gives the other device five minutes to connect and
-shows the remaining time. Only the selected Bluetooth address can connect.
-Profile data requires authentication and encryption. Press Center on a
-peer under **Known devices** to open its menu. Switching to a new service asks before
-ending the current one. Cancel keeps the current connection.
+The waiting screen gives the other device five minutes and shows the time left. Only the selected
+address can connect, and profile data requires authentication and encryption.
 
-The BRF6150 uses legacy pairing. It cannot do Secure Simple Pairing or numeric
-comparison. Wait for a PIN request. If the other device displays a PIN,
-type it into the outlined field on FW89, including leading zeroes. If both
-devices ask you to choose, press Generate on FW89 or enter the same 1–16
-digits on both. Clear removes one digit. Confirm with Center. Saved keys
-are reused without asking for a PIN. The field shows the digits. Use a fresh,
-unpredictable PIN somewhere private. A PC that only supports modern pairing
-cannot establish the first bond this way.
+After pairing FW89 looks up the device's profiles for up to five seconds. **Mode → Refresh
+profiles** repeats it; **Other modes** lists what wasn't advertised, because file browsers and HID
+hosts may advertise nothing. A device that shows its address instead of a name gets the name on a
+later encrypted connection or search.
 
-The [proposed Bluetooth roadmap](bluetooth-plan.md) lists the planned next steps.
+### Auto-connect
 
-The phone stores up to 64 link keys in `/data/fw89var/settings/pan.keys`,
-indexed by local and remote controller address. It saves no PIN. Saved devices appear on the main screen.
-Use **Pair again** for a new pairing or **Forget** to remove the bond
-and preferences. At capacity forget a device before adding another.
+Every saved device has the switch, on by default. It controls outgoing connections for Use tethering
+and Headphones; incoming connections don't depend on it. FW89 tries at startup, after a radio
+timeout and when the device is found again.
 
-FW89 checks profiles on the encrypted pairing link for up to five seconds.
-This check is optional and does not delay the device menu. Recognized
-headphones go directly to audio setup. To repeat the lookup, open
-**Mode → Refresh profiles**. Advertised, previously used and selected modes
-appear first. **Other modes** lists the remaining options. When there is no
-profile information the picker shows all candidates. File browsers and HID
-hosts may not advertise a service. A shared network may lack Internet access.
-
-Every saved device has an **Auto-connect** switch. It controls outgoing
-connections in Use tethering and Headphones. Incoming connections from
-paired devices are handled independently. The switch is on by
-default. FW89 tries saved devices on startup, after a radio timeout or
-when rediscovered. If the peer ends an established session, FW89 pauses
-outgoing automatic attempts for that peer until Bluetooth or the phone
-restarts. Manual connections and incoming requests remain available. A failed page can be retried after 20 seconds.
-Each further miss doubles the pause, up to 21 minutes. Turning the screen on tries again at once. A manual
-Disconnect pauses automatic reconnection to that peer until the radio is
-restarted or the user reconnects. Turning off Auto-connect persists across
-restarts. Preferences live in `/data/fw89var/settings/pan.peers`. Older
-outgoing PAN settings migrate the first time the phone restores them.
-
-During a multi-packet file download, Bluetooth settings shows the percentage
-beside the connected device. It measures how much of the file FW89 has
-prepared for the peer. The first GET response includes the file length.
-The debug command `fw89 bt status` shows the percentage while active.
-The log records the body bytes, negotiated packet and frame limits, elapsed
-milliseconds and time spent processing requests, without recording filenames.
-
-### Reopening a file browser
-
-A fresh OBEX CONNECT starts at the drive list. A browser reusing an
-existing session can go there with SETPATH and an empty Name. FW89 accepts
-both a zero-length Name and a single UTF-16 terminator. In the Bluetooth
-log, CONNECT and SETPATH show the result and folder depth without names.
-Depth 0 is the drive list, 1 is a drive and 2 is a folder inside a drive.
-An ordinary folder listing stays in the current directory.
-
-### Send a file
-
-With Bluetooth on, select a file in Files, choose
-**Options → Send via Bluetooth** and select a paired recipient. Pair new
-recipients in Settings first. If another service is active, choose **Send**
-to end it and transfer the file. **Cancel** leaves it running. When idle,
-selecting the recipient starts the transfer immediately. The phone looks up the Object Push service
-and sends only the selected file. Accept the transfer on the receiver if
-it asks. Cancel stops the transfer. A receiver can decline the file or
-lack Object Push support. A confirmed unsupported recipient stays hidden
-until another successful profile search. A successful send requires the final OBEX
-response. The file browser on the phone is never opened to the receiver.
-
-### Android as the gamepad host
-
-Select the Android device on FW89, choose Gamepad and wait for the host.
-While waiting, FW89 advertises the Bluetooth Peripheral / Gamepad class.
-On Android, open Pair new device and tap FW89. Enter the same PIN when
-prompted. Android starts the connection. For an existing pairing, select
-Gamepad on FW89 and reconnect on Android. If one side has lost its
-key, forget the old pairing on both devices before starting a new one.
-
-### Finding a Linux computer
-
-Check `bluetoothctl show` on the PC. If Discoverable is off, run
-`bluetoothctl discoverable on` and then start Search on FW89. BlueZ can
-[time out visibility](https://bluez.readthedocs.io/en/latest/adapter-api/)
-after three minutes. Restore the previous setting after pairing.
-Alternatively, leave FW89 idle with Bluetooth on and start pairing from KDE.
+- A failed page is retried after 20 s, and each further miss doubles the pause, up to 21 minutes.
+  Turning the screen on tries again at once.
+- If the peer ends an established session, automatic attempts pause until Bluetooth or the phone
+  restarts. A manual Disconnect pauses them until the radio restarts or the user reconnects.
+- Preferences are in `/data/fw89var/settings/pan.peers`.
 
 ## PC services
 
-* **Share files** offers read-only and read/write modes. Use a Bluetooth File
-  Transfer client to browse the phone. SDP advertises FTP (0x1106) on RFCOMM
-  channel 1. Object Push alone cannot browse. Data and mounted MMCard are
-  available. **Data/fw89var** follows the selected access mode, including
-  settings, Bluetooth keys, and crash reports under **Data/fw89var/logs**.
-  Only grant access to trusted peers. Write mode
-  permits creation, replacement and deletion. An interrupted upload leaves
-  the original file in place. FW89 stages the upload in `FW89BT.TMP`.
-  On a filesystem that refuses rename over an existing file, FW89 moves
-  the original to `FW89BT.BAK.<name>` before installing the complete upload
-  and restores it if installation fails. If the power goes between the two
-  renames, the next listing of the folder in a read/write session restores
-  the original. A name too long for the prefix uses `FW89BT00.BAK` to
-  `FW89BT99.BAK`, which aren't restored by themselves. Names starting with
-  `FW89BT` are private to the transfer: Bluetooth hides them, the data cable
-  and Files show them.
-* **Local network** and **PC as gateway** make the phone a NAP.
-  Join from the PC as PANU and use DHCP. See [SSH and routing](pan-ssh.md).
-  **Use tethering** keeps the outgoing PANU path for Android tethering.
-* **Gamepad** exposes a Classic HID gamepad. Once connected open Gamepad
-  on the phone. Use the D-pad for two axes and 1–8 for buttons. Back releases
-  held controls.
-* **Headphones** makes FW89 initiate A2DP to the chosen sink. Put the
-  headset in pairing mode first. FW89 can use SBC or AAC-LC.
-  After negotiation the device menu offers **Audio codec**. Automatic
-  checks the current track at connection time. It prefers MPEG-4 AAC-LC
-  when a stereo AAC track with flat EQ matches the advertised rate and
-  bitrate, otherwise SBC. Starting a track keeps the negotiated stream. For an SBC headset, **SBC Economy** uses less bandwidth,
-  **SBC** balances bandwidth and quality, and **SBC High** favors quality.
-  The other choices reflect compatible endpoints. Changing
-  the preference reconnects a live headset and saves the preference per
-  bond. A rejected codec can fall back to the other supported format.
-  The connected screen shows the negotiated codec and sample rate.
-  For **Play audio on PC**, have the computer configure and open
-  the stream. FW89 requests Start once the media channel is ready. It also
-  accepts Start from the computer. Once connected start playback in Music. Supported settings
-  are 44.1 or 48 kHz stereo, SBC (16 blocks, 8 subbands, loudness, stereo or
-  joint stereo, bitpool 2–53) or AAC-LC (MPEG-2 or MPEG-4). Stop the track
-  before switching routes. Calls and MIDI are outside
-  this playback path.
+- **Share files** is an OBEX File Transfer server (0x1106, RFCOMM channel 1), read-only or
+  read/write. It offers Data and a mounted MMCard. **Data/fw89var follows the selected access mode,
+  including settings, Bluetooth keys and the crash reports in `Data/fw89var/logs`: grant access only
+  to trusted peers.** Write mode permits creation, replacement and deletion.
+  - An interrupted upload leaves the original in place: the upload is staged in `FW89BT.TMP`. Where
+    the filesystem refuses to rename over a file, the original first moves to `FW89BT.BAK.<name>` and
+    returns if the installation fails; after a power loss between the renames the next listing of the
+    folder in a read/write session restores it. A name too long for the prefix uses `FW89BT00.BAK` to
+    `FW89BT99.BAK`, which are not restored by themselves.
+  - Names starting with `FW89BT` are hidden over Bluetooth; the data cable and Files show them.
+  - OBEX CONNECT, or SETPATH with an empty name, goes to the drive list. The log shows the folder
+    depth without names: 0 drive list, 1 drive, 2 folder.
+  - Multi-request transfers log body bytes, packet limits and elapsed ms, without file names.
+    Settings and `fw89 bt status` show a download's percentage.
+- **Local network** and **PC as gateway** make the phone a NAP: join as PANU and use DHCP. **Use
+  tethering** is the outgoing PANU. See [pan-ssh.md](pan-ssh.md).
+- **Gamepad** is a Classic HID gamepad. Open Gamepad on the phone: the D-pad gives two axes, 1–8 the
+  buttons, Back releases held controls.
+- **Headphones** makes FW89 open A2DP to the chosen sink; **Play audio on PC** lets the computer
+  configure and open the stream. See [Audio](#audio).
 
-For passthrough with headphones already connected, select **AAC** under
-**Audio codec** before playing a compatible M4A or ADTS file. Keep EQ flat.
-FW89 can forward stereo AAC-LC at 44.1 or 48 kHz when the endpoint accepts
-MPEG-4 LC with variable bitrate and confirms the phone's absolute volume
-over the encrypted control channel. The system log prints
-`bluetooth: AAC passthrough` when the first original frame is sent.
-An AAC label alone describes the radio codec. The phone can also encode
-AAC from decoded audio, for example after turning EQ on or seeking into a
-frame. When passthrough is unavailable, the current stream stays connected.
+### Send a file
 
-While connected in Headphones or PC audio, a peer can open the AVRCP
-control channel on the encrypted link. FW89 advertises AVRCP target and controller
-roles and accepts Play, Pause, Stop, Next, Previous and volume up/down
-pass-through commands. Play resumes the current player. Next and Previous
-use the Music queue. The remote can close its control channel while sound
-continues. FW89 sends absolute volume for AAC passthrough. Browsing and
-track metadata are unsupported.
+In Files choose **Options → Send via Bluetooth** and a paired recipient. If another service is
+active, **Send** ends it and **Cancel** leaves it running. FW89 looks up Object Push and sends only
+that file; it counts as sent after the final OBEX response. A recipient confirmed not to support
+Object Push stays hidden until another profile search succeeds.
 
-SBC packets carry up to three complete frames, bounded by the peer's
-media MTU and the PCM already queued. Each frame advances the RTP
-timestamp by 128 samples. A block of 384 stereo samples at bitpool 47
-fits a single controller buffer even in joint stereo. FW89 uses the
-nearest permitted bitpool to the target (35 for Economy, 47 for
-Automatic or SBC, 53 for High). High typically fits two frames per packet.
-AAC uses one timestamp for all fragments of the same access unit.
-The system log records the codec and sample rate at Start. On the phone,
-a steady supply of controller credits can keep the worker running without
-blocking. It yields after each complete media packet. If the queue stays
-busy for 50 ms, it sleeps briefly to give the background decoder time too.
+### Audio
 
-## Linux file browsing
+44.1 or 48 kHz stereo; SBC (16 blocks, 8 subbands, loudness, stereo or joint stereo, bitpool 2–53)
+or AAC-LC (MPEG-2 or MPEG-4). Calls and MIDI don't use this path. Stop the track before switching
+routes.
 
-Select the PC on the phone and choose **Share files**, then **Read only**
-or **Read and write**. Start browsing from the PC while the countdown is visible.
-Enter a PIN only when requested.
+- **Audio codec** in the device menu: Automatic takes AAC when the current track is stereo AAC-LC
+  with a flat EQ that fits the endpoint's rate and bitrate, otherwise SBC. SBC Economy, SBC and SBC
+  High aim at bitpool 35, 47 and 53. A change reconnects a live headset and is saved per bond. A
+  rejected codec falls back to the other one.
+- **AAC passthrough** sends the file's own AAC-LC frames when the endpoint accepts MPEG-4 LC with
+  variable bitrate and confirms absolute volume over AVRCP. Select **AAC** before playing and keep
+  the EQ flat. The log prints `bluetooth: AAC passthrough` at the first original frame. Otherwise,
+  for example with an EQ or after a seek into a frame, the phone encodes AAC from decoded audio.
+- SBC packets carry up to three frames, bounded by the media MTU and the PCM queued. The worker
+  yields after each media packet, and sleeps briefly when the queue stays busy for 50 ms, so that the
+  decoder gets time.
+- **AVRCP**: target and controller; Play, Pause, Stop, Next, Previous and volume. Next and Previous
+  use the Music queue. No browsing, no track metadata.
 
-Start `obexctl` in the user session with a Bluetooth pairing agent running.
-In BlueZ 5.85, substitute the phone address shown in Settings and a writable
-local destination. The colon marks the **local** file.
+## A faster or slower controller link
+
+The link to the controller starts at 115200 baud and runs at 1625000, with 921600 and then 115200 as
+fallbacks. With Bluetooth on and idle, **Bluetooth → My device → UART speed** tries another rate and
+verifies it; the choice lasts until Bluetooth or the phone restarts. `fw89 bt status` shows the rate. The radio
+and the peer can still limit the throughput. Measurements: [hw/bluetooth.md](hw/bluetooth.md#uart-speed-checks).
+
+## Using an Android phone
+
+- **Tethering:** turn Bluetooth tethering on under Hotspot & tethering, choose the device on FW89,
+  then Use tethering → Connect. Check the address, DNS, an external page, disconnect and
+  reconnection. The Android phone must support legacy PINs.
+- **Gamepad host:** choose Gamepad on FW89 first; it then advertises the Peripheral/Gamepad class.
+  Pair from Android, which starts the connection. If one side lost its key, forget the pairing on
+  both.
+
+## Using a Linux PC
+
+If `bluetoothctl show` says Discoverable is off, run `bluetoothctl discoverable on` before searching
+from FW89; BlueZ [ends the visibility](https://bluez.readthedocs.io/en/latest/adapter-api/) after
+three minutes. Or leave FW89 idle and start pairing from the PC. `bluetoothctl info ADDRESS` must say
+**Bonded: yes** for later connections without a PIN. The commands below were used with BlueZ 5.85;
+replace the example address.
+
+### Linux file browsing
+
+Choose **Share files** on the phone, then connect while the countdown runs. `obexctl` runs in the
+user session with a pairing agent. The colon marks the local file:
 
 ```text
 connect 00:AA:01:01:00:42 ftp
 ls
 cd Data
-ls
 cp known.txt :/home/test/known.txt
+cp :/home/test/known.txt copy.txt
 disconnect
 ```
 
-Wait for each operation to complete. On the first connection, enter the
-same digits in the PC's pairing prompt. SDP can finish while that prompt
-is open. FW89 replies to an early RFCOMM channel request with L2CAP
-Authentication Pending and completes it after encryption starts.
-In read/write mode, `cp :/home/test/known.txt copy.txt` uploads a file.
+Wait for each operation. `mkdir` also enters the new directory. Close the first client and authorise
+a new session on the phone before switching clients.
 
-Close the first client and authorize a new session on the phone before
-switching clients. KDE's BlueDevil FTP worker accepts addresses with
-hyphens. With the BlueDevil module loaded in kded6, use
-`kioclient ls obexftp://00-aa-01-01-00-42/Data/` and
-`kioclient copy obexftp://00-aa-01-01-00-42/Data/known.txt file:///home/test/copied.txt`.
-Check the command's exit status and compare the downloaded bytes.
+KDE's BlueDevil takes addresses with hyphens and needs its module loaded in kded6:
 
-If the copy appears stuck, monitor the user session with
-`gdbus monitor --session --dest org.bluez.obex` before starting the copy.
-Follow the transfer object for the destination filename. With BlueDevil
-6.6.7 and BlueZ 5.85, a 64 KiB copy exited normally. For 0, 1 and 22 bytes
-the files matched, but `kioclient` could still be waiting after BlueZ
-reported `complete` and removed the object. Sending the length separately
-did not resolve this. BlueDevil queues its status listener after requesting
-the download, so it can miss a fast completion. For small files, close the
-KDE session, authorize the PC again and use the `obexctl` sequence above.
-All three sizes completed there with matching SHA-256 sums.
+```sh
+kioclient ls obexftp://00-aa-01-01-00-42/Data/
+kioclient copy obexftp://00-aa-01-01-00-42/Data/known.txt file:///home/test/copied.txt
+```
 
-## Linux network, gamepad and audio
+With BlueDevil 6.6.7 a 64 KiB copy ends normally, but `kioclient` can wait forever after a file of a
+few bytes that did arrive: BlueDevil starts listening for the status after asking for the download
+and misses a fast completion. FW89 can't fix that by sending the length separately. Use `obexctl` for
+small files. `gdbus monitor --session --dest org.bluez.obex` shows the transfer.
 
-Select the intended service on the phone before connecting. With a saved
-bond on both sides the PIN field stays hidden. Check
-`bluetoothctl info 00:AA:01:01:00:42` for **Bonded: yes**. For Linux
-BlueZ 5.85 use the full service UUID in the interactive bluetoothctl
-prompt. Replace the example address with the phone's address.
+### Linux network, gamepad and audio
+
+Select the service on the phone first, then connect with its UUID:
 
 | Phone mode | bluetoothctl command |
 | --- | --- |
@@ -392,12 +199,9 @@ prompt. Replace the example address with the phone's address.
 | Gamepad | `connect 00:AA:01:01:00:42 00001124-0000-1000-8000-00805f9b34fb` |
 | Play audio on PC | `connect 00:AA:01:01:00:42 0000110a-0000-1000-8000-00805f9b34fb` |
 
-The PC can cache services from an earlier mode. A generic connect may
-then try the wrong one. Use `sdptool browse 00:AA:01:01:00:42` to see
-the current record. For PAN, if Network1 is registered and bluetoothctl
-reports busy after disconnect, check the interface state before retrying.
-On an isolated guest with adapter hci0 and no network manager, this
-request returned `bnep0`.
+The PC may cache the services of an earlier mode, and a generic connect then tries the wrong one;
+`sdptool browse ADDRESS` shows the current record. If bluetoothctl reports busy after a PAN
+disconnect, check the interface, then ask BlueZ directly:
 
 ```sh
 gdbus call --system --dest org.bluez \
@@ -405,86 +209,112 @@ gdbus call --system --dest org.bluez \
   --method org.bluez.Network1.Connect nap
 ```
 
-Request DHCP on the new interface without replacing the PC's default
-route. See [PAN and SSH](pan-ssh.md). For Gamepad, open the Gamepad row
-on the phone, then use `evtest` on the FW89 input device. Check that
-opening Running apps releases a held button. For Play audio on PC, select an
-output on the PC before connecting. Check `wpctl status` for the phone
-stream and its output. The sink can suspend if no output is available.
+Request DHCP on the new interface without replacing the PC's default route. Check the gamepad with
+`evtest`, including that Running apps releases a held button. For audio, select an output on the PC
+before connecting and check it with `wpctl status`.
 
-## Emulator checks
+## Testing in the emulator
 
-With the debug build and environment above, run
-`python3 test/emu/bluetooth_files_test.py --no-build`. Repeat with each option
-below in a separate run. Each invocation brings up its own isolated PC and radio.
+The BRF6150 model runs on all four boards. The peers are virtual, so these tests establish neither
+interoperability with real clients nor radio behaviour.
+
+### Virtual peer
+
+It needs BlueZ's `btvirt` with private socket support (`-s[path]`), on `PATH` or in `BTVIRT`.
+
+```sh
+export PMB887X_EMU=/path/to/pmb887x-emu/build/pmb887x-emu
+export FW89_FULLFLASH_EL71=/path/to/EL71v45.bin
+python3 tools/fw89.py build --board el71 --debug
+python3 tools/fw89.py flash --board el71 --debug
+python3 tools/emu/bt_peer.py --dir /tmp/fw89-private-pan --nap-pin 1234    # a new directory
+# in a second shell
+python3 tools/emu/emu.py start el71-pan --device siemens-el71 \
+    --flash build/el71-debug/flash.bin --serial --gsm off \
+    --bt-socket /tmp/fw89-private-pan/bt-server-bredr
+```
+
+Add the device FW89-peer, enter the test PIN, choose Use tethering → Connect and open
+`http://fw89.test/`: the peer simulates the Internet.
+
+### A Linux desktop's Bluetooth stack
+
+To put native BlueZ clients on the same virtual radio, run `btvirt` with both a VHCI controller and
+the socket server, in a Linux guest whose kernel has `/dev/vhci` (`hci_vhci`), `rfcomm`, `bnep` and
+`hidp` or `uhid`, and pass the socket to `emu.py start --bt-socket`. Don't run `bt_peer.py` with it.
+
+```sh
+radio=$(mktemp -d "$PWD/tmp/bt.XXXXXX")
+"$BTVIRT" -B -l1 -s"$radio"           # socket: $radio/bt-server-bredr
+```
+
+Start a KeyboardDisplay agent and make it the default *after* loading KDE's BlueDevil module, and
+start pairing with an FTP connect: an explicit `bluetoothctl pair` can hit a
+[btvirt collision](emu-gaps/2026-12-19-btvirt-pairing.md). Pairing through FTP made a key that Linux
+didn't keep; pairing started by FW89's PAN did. Captures may hold pairing material: keep them private.
+
+FTP (read-only, read/write, Unicode names, cancelled replacement), PAN both ways, SSH, the gamepad
+and SBC to PipeWire passed this way on the EL71. Playback had pauses of up to 191 ms, traced to
+[flash programming in the emulator](emu-gaps/2026-12-18-flash-programs-slow.md#real-time-bluetooth-playback-on-el71-2026-12-20).
+
+### A physical adapter
+
+`tools/emu/bt_radio.py` lends a desktop's Realtek `0bda:8771` USB adapter to the emulator in a
+container. Both sides need Python 3.13 with OpenSSL PSK support and share a trusted worktree; the
+desktop needs `btmgmt` and `btproxy` in `/usr/bin`, the emulator `brf6150.external-radio`. The
+desktop's own Bluetooth connections drop: use a wired keyboard.
+
+```sh
+# in the container; prints the relay's PID, logs to tmp/bt-radio-guest.log
+python3 -I tools/emu/bt_radio.py guest --background --flash build/el71-debug/flash.bin --name el71-radio
+# on the desktop, same worktree, as the regular user (uses sudo for BlueZ)
+python3 -I tools/emu/bt_radio.py host [--hours 12]
+```
+
+The host listens on loopback for three minutes; the guest connects through `host.docker.internal`
+with TLS 1.3 and a one-time key in `tmp/bt-radio.session`, which is removed after the handshake. A
+single run holds the adapter for up to 20 minutes, `--hours` across guest restarts. Peers see the
+adapter's real address, and pairing can replace a bond of the desktop. Stop with
+`emu.py stop el71-radio` or Ctrl-C on the desktop, which tries to restore the adapter's power state.
+An Android phone attached to the desktop is reachable with `adb -H host.docker.internal -P 5037 -d`.
+
+### Automated checks
+
+`python3 test/emu/bluetooth_files_test.py --no-build` with one option per run; each starts its own PC
+and radio:
 
 | Option | Check |
 | --- | --- |
-| no option, or `--baud 3250000` | FTP browse, Data/fw89var access, Unicode filename, 32 KiB round trip, delete |
-| `--trial 1625000` | Select the rate in Settings, verify the active rate, then exercise FTP |
+| none, or `--baud 3250000` | FTP browse, Data/fw89var access, Unicode name, 32 KiB round trip, delete |
+| `--trial 1625000` | The rate selected in Settings, then FTP |
 | `--reconnect` | Separate SDP connection, bonded reconnect, header-first upload, abort and replace |
-| `--restart` | Check the on and off preferences across three boots of a disposable flash |
-| `--incoming` | Reject another device from idle and refuse its next call, pair only, discover profiles, send from Files and accept read-only sharing on the same bond |
-| `--readonly` | Check read-only listings, allow downloads and refuse changes before switching to write access |
-| `--network local`, `--network reverse` | DHCP, routes, OpenSSH key login and shutdown. Reverse also uses simulated DNS and HTTP |
-| `--gamepad` | HID direction and button presses, releases on task switch, prompt-free host reconnect |
-| `--audio sbc`, `--audio aac` | PC initiates at 48 kHz SBC or 44.1 kHz AAC. Check RTP sequence, timestamps and decoded tone from a 44.1 kHz file and host reconnect |
-| `--audio headphones-aac`, `--audio headphones-sbc` | Phone-initiated playback with SBC acceptance or rejection and AAC fallback |
+| `--restart` | On and off preferences over three boots; Object Push with the saved bond |
+| `--incoming` | Reject and block, pair only, profile search, send from Files, read-only sharing |
+| `--readonly` | Listings and downloads allowed, changes refused, then a confirmed switch to write access |
+| `--network local`, `--network reverse` | DHCP, routes, OpenSSH key login, shutdown; reverse adds DNS and HTTP |
+| `--gamepad` | Directions, buttons, release on a task switch, reconnect without a prompt |
+| `--audio sbc`, `--audio aac` | The PC starts: RTP sequence, timestamps, decoded tone, reconnect |
+| `--audio headphones-sbc`, `--audio headphones-aac` | The phone starts: SBC, or SBC refused and AAC |
 
-The incoming test checks that canceling a file send leaves the current
-folder accessible and confirming it sends the selected bytes without a
-new PIN. The Gamepad, PC audio and local PAN tests also send over an
-existing session. The restart test uses the saved pairing for Object Push
-on the second boot. The read-only test grants write access only after
-confirming a service switch.
+More options for the audio cases:
 
-Run `python3 test/emu/bluetooth_test.py --no-build` for outgoing PAN and
-`python3 test/emu/bluetooth_speed_test.py --no-build` for the UART benchmark.
-For a minute of playback, add `--sustained` to any `--audio` case.
-Use `--play-seconds 155` to cross the reported two-minute dropout. For
-example, after building the debug firmware, run
-`python3 test/emu/bluetooth_files_test.py --board el71 --no-build --audio sbc --sustained`.
-The receiver checks the RTP sequence and timestamps, decodes the stream
-with FFmpeg and counts positive zero crossings in each quarter second
-after priming. The phone must report zero output underruns. The largest
-packet interval uses host time and is diagnostic. A complete recording
-can still contain packets that arrived too late for live playback.
+- `--sustained` plays a minute, `--play-seconds N` longer. The receiver decodes with FFmpeg and the
+  phone must report zero underruns. The largest packet interval is host time, for information.
+- `--music-card IMAGE` plays a card's one visible root file (at least 65 s of stereo music without
+  silence) and checks Now Playing, the position, underruns and heartbeat gaps. `--open-camera` opens
+  the viewfinder after 15 s; `--arm` turns the DSP decoders off; `--cpu-max 52` is an overload test.
+- `--expect-direct mp3|aac`, `--passthrough FILE`, `--reject-volume`: see
+  [hw/bluetooth.md](hw/bluetooth.md#dsp-path-for-headset-playback).
+- `fw89 dsp-info` shows `busy` (frames done on the ARM because the DSP was taken) and `reused`
+  (frames that used the DSP's saved filter history).
 
-The virtual endpoints do not exercise native desktop clients or a real radio. Check those separately before relying on interoperability.
+`test/emu/bluetooth_test.py` checks the outgoing PAN, `bluetooth_speed_test.py` the UART rates and
+`bt_sleep_test.py` the sleep. `scripts/check.sh` has rows `bluetooth` and `bluetooth-*`.
 
-Use a card image with one visible root entry, for example `/concert.mp3`,
-`/concert.m4a` or `/concert.flac`. For SBC the test also checks that
-`fw89 dsp-info` reports offloaded frames and no DSP command errors.
-The SBC elapsed and maximum times include transfers for admitted jobs.
-`busy` counts frames diverted to ARM because another job held the lock.
-`reused` counts frames that used the DSP's saved filter history. Use
-these times to assess latency. ARM CPU usage needs a separate measurement.
-Use at least 65 seconds of stereo music without silent passages. The
-emulator copies the image. The test opens the file from Files, checks
-that Music shows Now Playing, then verifies playback position, decoded
-audio, underruns and watchdog heartbeat gaps. With `--open-camera` it
-opens the OV9650 viewfinder after 15 seconds of playback.
+## Open
 
-```sh
-python3 test/emu/bluetooth_files_test.py --board el71 --no-build \
-    --audio headphones-sbc --music-card /path/to/card.img --open-camera
-```
-
-Add `--arm` to leave the DSP decoders disabled on this test boot. Without
-Camera the test presses Volume Down, Volume Up and Back during playback
-and requires each handler to complete in under 500 ms. The short tone tests
-check AVRCP responses, pause, volume changes and resuming the stream.
-
-Repeat with `--audio headphones-aac` for AAC fallback, or omit `--open-camera`
-for playback alone. Add `--sustained` for 60 seconds instead of 45.
-To exercise the decoder's overload handling, use `--cpu-max 52` without
-`--open-camera`. Run both headphone codecs.
-
-With the original Bluetooth code from f040ab99, AAC and the 52 MHz cap,
-the EL71 emulator (dd0ab6e4fe) sent 45 seconds of RTP audio while Now
-Playing stayed at 0:00 and console queries timed out. The same MP3 and
-clock cap with the worker yielding between packets gave 45 seconds of
-playback with zero decoder underruns on both codecs. The longest UI
-heartbeat gap was 595 ms with AAC and 606 ms with SBC. The clock cap is
-a stress test. The original handset log reported a watchdog power-off
-but did not record the negotiated codec or the stalled thread.
+- Hardware tests of the E71 and S68; headphone playback on a phone; long playback and Android
+  tethering beyond the first check.
+- Bluetooth voice (HFP and the PCM path) isn't implemented.
+- SGOLD phones have a BlueMoon controller, which FW89 doesn't drive.
+- A complete graphical KDE session (Dolphin) and AAC with PipeWire are untested.

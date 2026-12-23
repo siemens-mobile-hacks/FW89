@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * The system log and crash reports in PLATFORM_LOG_DIR (doc/decisions.md D101, D113;
- * doc/development.md "Logs"): what reaches the serial console (syslog, the banner, and services'
+ * doc/debug-console.md "Logs on the phone"): what reaches the serial console (syslog, the banner, and services'
  * stdio) is kept in a RAM ring and appended to dmesg.log there by a low-priority thread.
  */
 #ifndef FW89_PLATFORM_LOGS_H

@@ -1,8 +1,8 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * mediad's core, independent of the bus and of NuttX: the library scan and index, thumbnails,
- * playlists and the play queue. The service glue (with T4.1's lib/bus and settings, T3.4's
- * card events and T5.2's audiod) calls these functions from mediad's thread; see doc/mediad.md.
+ * playlists and the play queue. The service glue (with lib/bus and settings, storaged's
+ * card events and audiod) calls these functions from mediad's thread; see doc/mediad.md.
  */
 #ifndef FW89_MEDIAD_MEDIAD_H
 #define FW89_MEDIAD_MEDIAD_H
@@ -44,7 +44,7 @@ struct mediad_now {
 	uint8_t repeat;
 };
 
-/* What mediad asks of the player (audiod, T5.2). */
+/* What mediad asks of the player (audiod). */
 struct mediad_player_ops {
 	void (*play)(void *ctx, uint32_t track, const char *path, uint32_t start_ms);
 	/* The track to continue with when the current one ends (gapless); MDX_NONE: none. */

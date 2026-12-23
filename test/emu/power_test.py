@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
 """Acceptance run of the RTC, battery ADC, PMIC core, charger set-up, watchdog policy and
-power-off (doc/tasks/T3.5-rtc-adc-pmic.md, T3.5b-charging-switch-off.md).
+power-off (doc/hw/pmic.md, "Switching off").
 
 For one board: builds FW89's debug image, makes a flash from the user's fullflash and boots it
 with the serial console and the PMIC, GPIO and RTC I/O traces. One instance, three starts:
@@ -13,7 +13,7 @@ with the serial console and the PMIC, GPIO and RTC I/O traces. One instance, thr
      driven low and never high, the IRQ masks 0x0A/0x40, CHARGE_CONTROL bit 3 cleared by one
      read-modify-write and no other write of CHARGE_CONTROL; no charger (the emulator has none)
      and the start reason "key" (the emulator holds END at power-on).
-     The boot screen (T6.4) is up from right after powerd's start ("ui: shown home+boot" before
+     The boot screen is up from right after powerd's start ("ui: shown home+boot" before
      "fw89_main: dsp") until the start is done (the idle screen after "fw89_main: mediad").
   2. After a system reset: CLOCK_REALTIME is the RTC's counter again, still the time set before
      the reset (the emulator keeps the RTC's registers across resets since pmb887x-emu

@@ -18,7 +18,7 @@
 #define HAL_DSP_SHARED_WORDS 0xC00u
 #define HAL_DSP_SHARED_DSP   0xD000u
 
-/* Boot pipe record types (doc/research/dsp.md, "Boot"; mask ROM P:2040-2086). */
+/* Boot pipe record types (doc/hw/dsp-boot.md, "Boot records and commands"; mask ROM P:2040-2086). */
 enum hal_dsp_boot {
 	HAL_DSP_PLOAD = 0,
 	HAL_DSP_DLOAD = 1,

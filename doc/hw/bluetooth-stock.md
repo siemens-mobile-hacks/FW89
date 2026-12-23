@@ -7,8 +7,8 @@ board capability, controller transport, factory data, power, audio, and the host
 services. One stock image per model or distinct development build was surveyed,
 using the same 31-image corpus and Ghidra projects as [IrDA](irda.md#ghidra-reference-index).
 The live results below used stock firmware on copies of the dumps and an isolated
-virtual Bluetooth Classic peer. The current FW89 driver is described separately
-in [Bluetooth UART](bluetooth.md) and the [Bluetooth service notes](../bluetooth.md).
+virtual Bluetooth Classic peer. FW89's own driver is in [Bluetooth UART](bluetooth.md), its services
+in [Bluetooth](../bluetooth.md).
 
 The main controller families are **Texas Instruments BRF6150** on SGOLD2 and
 **Infineon PMB8761 BlueMoon Single Cellular** on Bluetooth-equipped SGOLD.
@@ -129,7 +129,7 @@ specific to the TI path. [Texas Instruments Enhanced HCILL application note](htt
 | Stock run | OUTPORT release → first `FF36` | Runtime evidence |
 |---|---|---|
 | EL71v45, boot | 1.726159699 → 1.798710991 s | Script completed, address/name configured and scan enabled. RX/TX HCILL `30 → 31`. |
-| E71v45, boot | 2.913492594 → 2.986052610 s | Script completed on emulator `902ba35e62` with the BRF6150 board model. Verified live SDP. |
+| E71v45, boot | 2.913492594 → 2.986052610 s | Script completed on the emulator's BRF6150 board model. Verified live SDP. |
 | S75v52, Connectivity → Bluetooth On | 133.229601376 → 133.302187165 s | After RX `30` and TX `31`, USART1 CLC gated at 133.460546914 s. Restored at 133.517318182 s, then TX `32`, RX `33`, Write Scan Enable. |
 | S68v52, Connectivity → Bluetooth On | 130.130452183 → 130.203038597 s | Same baud change, service-pack completion, idle sleep and host wake. |
 
@@ -226,7 +226,7 @@ is at EL71 `A0B53CD8`.
   the actual slot width, role, polarity and prefill against a phone trace
   before using it for calls. The current emulator BRF6150 model accepts mono
   8 kHz on its PCM endpoint. Physical PCM routing still needs measurement. See `qemu/hw/bluetooth/brf6150/brf6150.c`
-  at emulator revision `902ba35e62` and the related board diagrams.
+  and the related board diagrams.
 - **Stereo media** uses A2DP Source over AVDTP and L2CAP PSM `0x0019`, with
   encoded audio on ACL. Implement mandatory SBC interoperability through
   the playback and media transport layers. AVRCP/AVCTP is the distinct
@@ -304,9 +304,9 @@ The six legacy EELITE 218 positions are S65 `A0FE2D24`, S66 `A0FE3064`,
 SP65 `A0FE2D3C`, CX75 `A0022D34`, M75 `A00231E8` and SK65 `A0023700`
 in the selected images. Positions are provenance, not stable lookup offsets.
 
-## Verification and remaining work
+## Reproducing the results, and what is unverified
 
-- The four stock starts used pmb887x-emu `902ba35e62` with stock dumps copied
+- The four stock starts used pmb887x-emu with stock dumps copied
   by `tools/emu/emu.py`. Trace with `--trace-io USART1,GPIO,PMIC,CGU --trace-time`.
   Boot EL71/E71, or open **Settings → Connectivity → Bluetooth** and select
   **On** on S75/S68. Decode host bytes from TXB and controller bytes from RXB,

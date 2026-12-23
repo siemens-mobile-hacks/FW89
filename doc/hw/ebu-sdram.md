@@ -16,7 +16,7 @@ The stock firmware does it in this order, after the EBU clock is at 104 MHz
    the Intel pair. For two Spansion dies see [S75 cold boot](s75-flash-boot.md).
 
 Every EBU write that affects a chip select code may be fetched through runs from internal SRAM.
-FW89 keeps that rule and runs all of it from SRAM (architecture §5).
+FW89 keeps that rule and runs all of it from SRAM.
 
 Trace names are defined in [boot-handover.md](boot-handover.md#how-the-state-was-captured). Two
 more runs were used here:
@@ -49,6 +49,10 @@ Field names follow bsp `lib/gen/pmb8876_regs.h`.
 | 8 | CS5 is set up as a second SDRAM view (ADDRSEL5 = 0xA8000030, BUSCON5 = 0x30420200) but never enabled during boot. | el71, s75 | gdb-post | verified |
 | 9 | The stock waits for nothing between reset and the SDRAM mode-register write except the SDRSTAT busy poll. The SDRAM's power-up wait is covered by the time since reset (≥ 120 ms). | el71, s75 | trace-el71 | inference |
 | 10 | The SDRAM size isn't probed by the stock firmware: 16 MiB is fixed by ADDRSEL1's mask. The bsp preloader probes AWIDTH and size instead (`sdram.c:59-93`). | el71, s75 | trace; bsp | from stock code |
+
+The bootcore can probe two SDRAM geometries (EL71 FUN_a0002578, called only from
+`cgu_initialize_early`, A0017744, on bootcore paths): SDRMCON0 0x208D1070 and 0x00891C70, SDRMOD0
+0x23, test pattern 5555/CAFE. Some EL71 boards may therefore carry another SDRAM die (inference).
 
 ## Facts: flash timings
 
@@ -102,13 +106,13 @@ on.
 8. Write the SDRAM block of step 3 again (same values).
 9. CS3 = 0xC0000000 window (fact 21).
 
-**For FW89 (T1.3):**
+**For FW89:**
 - The minimum to get working SDRAM is steps 2–3, from SRAM, after the EBU clock is final.
 - Burst flash (steps 5–6) is a speed-up and can follow later. It needs the matching RCR write,
   or the flash and the EBU disagree about the read mode.
 - On the S75, step 7 is needed before anything above 0xA2000000 is read.
 
-### FW89's implementation (T1.3)
+### FW89's implementation
 
 `hal/src/boot/ebu.c` writes steps 1–3 and 5–9 above with the recorded values, from SRAM, right
 after the clock switch. It leaves out:
@@ -127,7 +131,7 @@ at `fw89_os_start`; CGU differs only in CLK48M and the DMA clock, which FW89 kee
 [clocks.md](clocks.md)). SDRMREF0 reads back 0xA19 there after a write of 0x19, which supports
 fact 6a. The emulator logs `program read configuration register: 5003` (el71) and `20C3` (s75).
 
-**Deliberate deviation from fact 18 (2026-12-17):** FW89 sets BUSCON2's WRITE bit (fact 19) on
+**Deliberate deviation from fact 18:** FW89 sets BUSCON2's WRITE bit (fact 19) on
 the Intel pair's asynchronous CS2, so BUSCON2 = 0x80522601 instead of the stock's writable
 0x00522601 (and instead of the post-init dump above). The sequence is understood: every flash store
 in FW89 goes through `hal_cfi_put()` (`hal/src/cfi/cfi_bus.c`), which clears WRITE on the window

@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * NuttX's ARM926 range clean (arch/arm/src/arm/arm_cache.S) leaves the cleaned lines in the
- * write buffer; a DMA master reading memory needs them drained first (S0.1, section 5).
+ * write buffer; a DMA master reading memory needs them drained first (section 5).
  */
 #include <nuttx/config.h>
 

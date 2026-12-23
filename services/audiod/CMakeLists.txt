@@ -6,8 +6,8 @@ if(FW89_SGOLD_SHELL)
 	return()
 endif()
 #
-# services/audiod (doc/audiod.md): the decoder registry and ARM fallback decoders (T5.1), the
-# player and its bus service (T5.2). fw89_audiod is POSIX only and builds for the host tests
+# services/audiod (doc/audiod.md): the decoder registry and ARM fallback decoders, the
+# player and its bus service. fw89_audiod is POSIX only and builds for the host tests
 # too (FW89_AUDIOD_HOST); fw89_audiod_dsp is the phone's output through platform/dsp.h.
 # FW89_AUDIOD_FLAGS (a list) is added to FW89's own audiod sources.
 add_subdirectory(decoder)

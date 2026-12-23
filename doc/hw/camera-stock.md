@@ -1,5 +1,8 @@
 # Stock camera hardware on EL71, S75 and S66
 
+How the stock firmware drives the cameras of the EL71, S75 and S66: wiring, probes, capture, encoding and
+the addresses this was read from. FW89's own camera is in [../camera.md](../camera.md).
+
 | Handset | Sensor bus and power | Pixel route | Still capture | Flash |
 |---|---|---|---|---|
 | EL71 HWID 0x28 | PMB8876 camera I²C, GPIO113 enables 2.9 V, CLKOUT2 supplies MCLK | Sensor 8-bit parallel → PMB8876 CIF → SDRAM | CIF capture buffers, host-side image processing | GPIO63 enable, GPIO112 trigger |
@@ -120,20 +123,20 @@ The register mask literals are at `A0603734..A060374C`. The firmware ISR at `A06
 
 Stock viewfinder and recording both start CIF mode 3, after queue setup and a successful crop/format write (`A051A890` for viewfinder, `A051AD98` for recording). Recording first selects sensor mode 6 through vtable +0x20. The still preparation at `A051AA98` stops the stream, changes sensor mode to 3, 4 or 5 according to request flags, configures the crop and one still buffer, clears the callbacks, then selects CIF mode 2. The actual trigger at `A051AD50` installs the frame callback and writes CIF mode 1 with the queued addresses. The cancel/reset path at `A051AFC4` stops, drains and restores sensor mode 0. These are distinct transitions, so mode 2 is a preparation state, while mode 1 takes the single frame.
 
-For a 320 × 240 still, A0819A74 has 1280 × 1024 input and a centered 1280 × 960 crop (Y=32). A051A14C normalizes **before** calling camdrv_configure_cif A0519EEC, so format 4 has already become 2. After crop programming, slot +0x2C returns 2 for all three sensors (A06E9360/A06E9C1C/A06EA5B4), passed to A0603350 (+0x24 bits 8:7). A06031FC writes 2 for format 4 or **1 otherwise** to +0x20 bits 11:10, then A060326C clears bit 9. The queued addresses come from camdrv_queue_planar_buffer A0519C78 and camdrv_frame_bytes A0519C3C. FW89's 320 × 240 setup writes the same values to every register as this path (checked through A0519EEC → A0603CE8, A0603350(2), A06031FC(1), A060326C(0), and A060397C/A0602AC8 loading +0x2C..+0x38 from the A06038EC descriptor). The stock frame consumer behind the completion callback was not found (frames go to CamAE through MOPI; the display merge client uses format 7 through A051DD28), so how the stock reads format 2 is not established from code. The still trigger `A051AD50` (called from `A04B95A8` and `A04B9FAC`) installs the CIF completion callback `A0519E38` (literal at `A051A138`) and stores the client's handler at context +0x58; for completion code 2 `A0519E38` copies the 0x18-byte frame descriptor (`A058C0B4`) and calls that handler, which is `A04B9520` (literal at `A04B9BC4`): it posts the 0x20-byte descriptor as MOPI message 0x3402 and does not touch the pixels (read 2026-12-19, Ghidra /EL71, read only). The layout below is from hardware.
+For a 320 × 240 still, A0819A74 has 1280 × 1024 input and a centered 1280 × 960 crop (Y=32). A051A14C normalizes **before** calling camdrv_configure_cif A0519EEC, so format 4 has already become 2. After crop programming, slot +0x2C returns 2 for all three sensors (A06E9360/A06E9C1C/A06EA5B4), passed to A0603350 (+0x24 bits 8:7). A06031FC writes 2 for format 4 or **1 otherwise** to +0x20 bits 11:10, then A060326C clears bit 9. The queued addresses come from camdrv_queue_planar_buffer A0519C78 and camdrv_frame_bytes A0519C3C. FW89's 320 × 240 setup writes the same values to every register as this path (checked through A0519EEC → A0603CE8, A0603350(2), A06031FC(1), A060326C(0), and A060397C/A0602AC8 loading +0x2C..+0x38 from the A06038EC descriptor). The stock frame consumer behind the completion callback was not found (frames go to CamAE through MOPI; the display merge client uses format 7 through A051DD28), so how the stock reads format 2 is not established from code. The still trigger `A051AD50` (called from `A04B95A8` and `A04B9FAC`) installs the CIF completion callback `A0519E38` (literal at `A051A138`) and stores the client's handler at context +0x58; for completion code 2 `A0519E38` copies the 0x18-byte frame descriptor (`A058C0B4`) and calls that handler, which is `A04B9520` (literal at `A04B9BC4`): it posts the 0x20-byte descriptor as MOPI message 0x3402 and does not touch the pixels. The layout below is from hardware.
 
 The stock geometry table is `A0819A34` with 0x20-byte stride (`A051AFB8` and the loaded pointer at `A8F5918C`). Input width and height are LE32 at +8/+0xC. The stock default requested format is 4 (`A051A14C`), with the large-area fallback in `A0603B40`. The callbacks installed by `A0603E34/A0603E44/A0603E50` carry the frame completion, buffer-pressure and error contexts respectively. Sensor-mode transitions are exposed by relative vtable slot +0x20 (`A06E91C0` for OV9650, `A06E9A7C` for OV9655, `A06EA3F0` for MT9M111).
 
 ### What the CIF writes (format 2)
 
-The bsp names CTRL bits 7:5 = 2 `MBL420` (lib/data/modules/CIF.cfg, commit `dcbb44a`). An EL71 with sensor 10 captured frames with exactly the stock's register values above (owner's handset, 2026-12-19: 320 × 240 BMPs that FW89 saved by reading the frames as I420, then 1280 × 1024 stills read with the first version of the layout below). Per pair of rows, 3W bytes:
+The bsp names CTRL bits 7:5 = 2 `MBL420` (lib/data/modules/CIF.cfg, commit `dcbb44a`). An EL71 with sensor 10 captured frames with exactly the stock's register values above (owner's handset: 320 × 240 frames and 1280 × 1024 stills). Per pair of rows, 3W bytes:
 
 - bytes 0 .. W-1: the first row's luma;
 - bytes W .. 3W-1: W/16 groups of 32 bytes, one per 16 pixels of the second row: their 16 luma samples, 8 Cb, 8 Cr (for the stock's setup of the MT9M111; the first 8 are the chroma the sensor sends first).
 
 This is also the bsp's reading, from its hardware probes on an OV9650 (unit/cif/input.c `mbl420_chroma`, commit `dcbb44a`: "per line pair the even luma line, then per 16 pixels 16 odd-line luma, 8 Cb and 8 Cr bytes").
 
-Evidence: in the 320 × 240 frames, autocorrelation 0.995 at a lag of 960 bytes and about 0.12 at 320 and 640; the luma bursts match the luma row above to 0.1 of a level; the pattern holds over all 120 periods, so the write is linear from +0x2C and +0x30/+0x34 are unused. Inside each 16-byte chroma burst the two halves are the two planes: over every group, the 8-sample means of the first halves of neighbouring bursts correlate 0.77 to 0.93 and the two halves of one burst -0.13 to -0.90 (five pictures; doc/format.md in siecamera has the table). The first version of the decoder (2026-12-19) read each burst as 16 samples of one plane: in its 1280 × 1024 stills Cb and Cr were equal to within 0.5 of a level in every 16-column block while neighbouring blocks differed by 3 to 8 levels (green and magenta stripes); read as halves, the steps fall to 0.2 to 0.4 levels. A fingertip in one still comes out with Cb 121, Cr 131 (skin) with Cb first, teal with Cr first. The frame is 4:2:0: the first row of each pair carries no chroma. siecamera (`third_party/siecamera`, `doc/format.md`) decodes it; `tools/siecamera_raw.py render IMG.bmp --from-bmp` reproduces the decode from the I420 BMPs and `unstripe` repairs the striped stills.
+Evidence: in the 320 × 240 frames, autocorrelation 0.995 at a lag of 960 bytes and about 0.12 at 320 and 640; the luma bursts match the luma row above to 0.1 of a level; the pattern holds over all 120 periods, so the write is linear from +0x2C and +0x30/+0x34 are unused. Inside each 16-byte chroma burst the two halves are the two planes: over every group, the 8-sample means of the first halves of neighbouring bursts correlate 0.77 to 0.93 and the two halves of one burst -0.13 to -0.90 (five pictures; doc/format.md in siecamera has the table). Read as 16 samples of one plane instead, a burst gives green and magenta stripes: in 1280 × 1024 stills Cb and Cr are then equal to within 0.5 of a level in every 16-column block while neighbouring blocks differ by 3 to 8 levels; read as halves, the steps are 0.2 to 0.4 levels. A fingertip in one still comes out with Cb 121, Cr 131 (skin) with Cb first, teal with Cr first. The frame is 4:2:0: the first row of each pair carries no chroma. siecamera (`third_party/siecamera`, `doc/format.md`) decodes it;
 
 ### Register names and the bsp's probes
 
@@ -149,7 +152,7 @@ The bsp (commit `dcbb44a`, unit/cif/*.c, run on a PMB8876 board with an OV9650) 
 | ERRIRQSM/SS/SC (0x90..0x98) | SM = 6 | INPUT_END (0), OVERRUN (1), UNK2 (2) |
 | RIS/IMSC/MIS/ICR/ISR (0xA0..0xB0) | IMSC = 7 | MBL (each 16 output lines), FRAME, ERR |
 
-What the probes established that bears on format 2 (unit/cif/format.c, input.c): MBL420 writes W × H × 3/2 bytes into one buffer and raises MBL every 16 lines; with Y_ONLY it keeps the 3W stride per pair and leaves the pair's last W bytes unwritten; FORMAT 4 (PLANAR420) writes three planes with PLANES = THREE; ORDER = YCRYCB swaps Cb and Cr, ORDER = CBYCRY and CBCR_FIRST shift the byte phase (luma taken from chroma positions), ORDER 3 behaves as YCBYCR; CHROMA_FLT filters chroma horizontally (changes it at colour edges only); INPUT_CONFIG MODE 3 and 0 write nothing. FW89's values match the stock's in every field; no register mismatch explains the stripes, which came from the decoder. siecamera mirrors these names in `src/cif_regs.h`.
+What the probes established that bears on format 2 (unit/cif/format.c, input.c): MBL420 writes W × H × 3/2 bytes into one buffer and raises MBL every 16 lines; with Y_ONLY it keeps the 3W stride per pair and leaves the pair's last W bytes unwritten; FORMAT 4 (PLANAR420) writes three planes with PLANES = THREE; ORDER = YCRYCB swaps Cb and Cr, ORDER = CBYCRY and CBCR_FIRST shift the byte phase (luma taken from chroma positions), ORDER 3 behaves as YCBYCR; CHROMA_FLT filters chroma horizontally (changes it at colour edges only); INPUT_CONFIG MODE 3 and 0 write nothing. FW89's values match the stock's in every field. siecamera mirrors these names in `src/cif_regs.h`.
 
 Chroma order, from the stock's tables (the images cannot tell Cb from Cr):
 
@@ -157,9 +160,9 @@ Chroma order, from the stock's tables (the images cannot tell Cb from Cr):
 |---|---|---|
 | 9 OV9650 (EL71 `A12EC84C`, E71 `A12E0064`) | TSLB 0x3A = 0x0D, COM13 0x3D = 0x92, COM15 0x40 = 0xC1 | UYVY: Cb first, full range (COM15 bits 7:6 = 11) |
 | 8 OV9655 (E71 `A12E014C`) | TSLB 0x3A = 0x8C, COM13 0x3D = 0x99, COM15 0x40 = 0xC0 | Cr first (TSLB bit 3 with COM13 bit 0), full range. Needs one hardware dump. |
-| 10 MT9M111/AU70C | the startup tables never write page 1 0x08, 0x3A or 0x9B | the reset default, Cb first (as Linux's mt9m111 driver documents it); confirmed by the 2026-12-19 stills (a fingertip has skin chroma only with Cb first). |
+| 10 MT9M111/AU70C | the startup tables never write page 1 0x08, 0x3A or 0x9B | the reset default, Cb first (as Linux's mt9m111 driver documents it); confirmed by stills from the owner's EL71 (a fingertip has skin chroma only with Cb first). |
 
-With INPUT_CONFIG ORDER = YCBYCR the first half of each chroma burst is the sensor's first chroma byte. The 1280 × 1024 stills of 2026-12-19 confirm Cb first for sensor 10 (skin tones). FW89 converts as full-range BT.601 (JFIF).
+With INPUT_CONFIG ORDER = YCBYCR the first half of each chroma burst is the sensor's first chroma byte. The stills confirm Cb first for sensor 10. FW89 converts as full-range BT.601 (JFIF).
 
 ### Still sizes
 
@@ -178,7 +181,7 @@ CamAE offers five still sizes (`A08548A8`: `E_CAMAE_RESOLUTION_PREMIUM/HIGH/MEDI
 
 The stock encodes stills in software on the ARM with IJG libjpeg 6b. Its message table is at `A10B4818..` (compressor messages such as "Caution: quantization tables are too coarse for baseline JPEG" at `A10B5129`). `A0D6FC80` is jpeg_set_quality's shape: it adds the luminance table `A0FF72A0` (the standard's table as 32-bit words, 16, 11, 10, 16, 24, 40 …) and the chrominance table `A0FF73A0` through `A0D6FB30`. `A0D119CC` runs a compression: create (library version 62, structure size 0x164, `A0D6F4BC`), defaults (`A0D700C0`), quality, start, then a scanline loop. A second branch repeats the encode at lower qualities until the file fits a limit in KiB. Its callers `A0D11D8C` and `A0D18DB0` are reached only through the object service's converter tables at `A0FF1848/A0FF1854` and `A0FF20E0/A0FF20EC` (entries `0x8200, operation, handler`), next to the type strings "image/jpeg image/x-siemens-pict" and "image/jpeg image/x-siemens-rgb". No DSP call was found in this path and no code refers to the string "e_obs_err_no_prog_jpeg" (`A0CC50E0`), so the DSP's part, if any, is not established. The CIF and the sensors produce only raw YCbCr.
 
-### Video recording (EL71 v45, SE89 dump, 2026-12-19)
+### Video recording (EL71 v45, SE89 dump)
 
 Read-only analysis of `/es89/EL71`; nothing was renamed or saved. Confidence: the strings and
 constants are certain; the meaning of the unnamed parameter fields is marked as inferred.
@@ -249,7 +252,7 @@ constants are certain; the meaning of the unnamed parameter fields is marked as 
 - **Storage.** CamAE_Video_Initialise checks the target folder on the card
   (`CAM_AE_STORAGE_MEDIUM_MMC`, `A0854AA4`) through CamAE_Video_CheckPath (`A067B9B4`), which
   creates it when missing.
-- **Where photos and videos go (2026-12-19, read only).** The stock has one choice for both, a
+- **Where photos and videos go.** The stock has one choice for both, a
   storage medium, not a folder. The medium names are the strings `CAM_AE_STORAGE_MEDIUM_MMC` and
   `CAM_AE_STORAGE_MEDIUM_FFS` (`A087935C`, `A0879376`); the medium table at `A0854832` has 3-byte
   entries, medium 0 the phone's FFS and 1 the card. `A067B148` probes each medium's availability
@@ -259,7 +262,7 @@ constants are certain; the meaning of the unnamed parameter fields is marked as 
   the current medium (`A8E376C8`) to 3. The folders themselves are fixed, from the well-known
   folder table around `A083263E` (`0:\Pictures`, `0:\Videos`, the same names on the card). FW89's
   Camera has one *Save location* for photos and videos alike, a folder rather than a medium
-  (D140, amended 2026-12-19).
+  (D140).
 - **Format 4.** Its byte layout is still unknown: the CIF's consumer of format-4 frames in the
   recording path (`camdrv_start_recording`, `A051AD98`, and the frame callback it installs) was not
   traced to its reader. FW89 records from format 2 instead (D140): MPEG-4 Part 2 at 176 × 144
@@ -604,21 +607,10 @@ Additional helpers confirmed by the probe and setup callers
 
 ## FW89 handset checks for EL71 and E71
 
-1. [Back up the fullflash](../ramboot.md) before the first write-enabled RAM boot. RAM boot can write to phone storage. Use the debug RAM image for the correct model, or install the matching Camera package with the flash build. Check the v45 stock inputs with `python3 tools/re/stock_camera.py --check` with both fullflash variables set. The build accepts only the verified list and script hashes for that phone. A missing profile leaves the camera unavailable.
-2. Capture serial output from launch. Open **Other → Camera**, or use the EL71 camera key. dmesg shows `camera: sensor N NAME, M MHz` (9 or 10 on EL71; 8, 9 or 10 on E71), `camera: NAME tables … applied, N writes` and `camera: CIF crop 0,32 1280x960 -> 320x240 reduced format 2 ctrl … input …`. A failed earlier candidate is normal. A zero CIF ID is the [emulator result](../emu-gaps/README.md#fixed-upstream).
-3. With the Camera open, run `fw89 camera-dump` (320 × 240), then `fw89 camera-dump 0` (1280 × 1024) and `fw89 camera-dump 1` (the 1280 × 960 frame behind 640 × 480), pointing at a chart with red, green, blue, white and black patches. Each prints its file, `/card/fw89var/camera/dump-NNN-WxH.raw` (or under /data/fw89var without a card). `third_party/siecamera/tools/siecamera_raw.py render FILE --out DIR` writes every interpretation; `line420-cb-*.png` must show the chart in its colours (if `line420-cr` does, the sensor sends Cr first: report which sensor). `info FILE` lists the CIF's and the sensor's registers.
-4. Check the preview's colours and orientation. Press the centre key: a JPEG at the size chosen in **Settings** (left soft key; default 1280 × 1024) goes to `/card/Pictures/IMG_NNNN.jpg`, or `/data/Pictures` without a card. dmesg shows `camera: still WxH JPEG qN: capture N ms, encode N ms`. Take one at each size; check that they open on a computer. Settings → File format also offers BMP (24-bit, `IMG_NNNN.bmp`) on every build; take one at 1280 × 1024 and check that it opens in Pictures.
-5. Exit and reopen. Exit must be prompt, without the former 245 ms wait for the frame in progress. Confirm the card and PMIC still work and GPIO113 drops on exit. Keep any startup register, frame timeout or CIF error log. A drain timeout blocks further opens until reboot to keep the DMA allocation isolated.
+The steps are in [../camera.md](../camera.md), "Checking a phone (EL71, E71)".
 
-Send the dump files, the JPEGs and dmesg.
+## Checked twice, and unexplained
 
-### Corrections from the 2026-12-19 review
+Confirmed in Ghidra on EL71 and E71 v45: the flag-4 read path forces MRPSCTRL = 1 (`A057AD4C`); i2c_init is `A04F956C`; `A01AA618` is called only from `A01A4880`; `A06031FC` inserts +0x20 bits 11:10; the Micron modes 4/5 (`A06EA318`); OV9650/OV9655 modes 4 and 5 with flag bit 1 write tables 26 then 22 (`A06E9058`, `A06E9914`); gpio_resource_acquire starts at `A04D17E0`; the RAM descriptors equal the ROM at `A12EC84C`; the S66 OV9640 probe and the S75 OV9650 probe.
 
-Checked against EL71 and E71 v45 in Ghidra. Wrong before this review:
-
-- OV9650/OV9655 modes 4 and 5 with flag bit 1 write tables 26 then **22**, not 26 and 28 (`A06E9058`, `A06E9914`). The older text, tables "15/24, 25/26, 22/27", was also wrong.
-- The capture descriptor holds three plane addresses and the total byte count, not "four output address words" (`A06038EC`, `A0519C78`).
-- gpio_resource_acquire starts at `A04D17E0`, not `A04D181C`.
-- FW89 read the frame as planar I420 with studio-range levels; the CIF writes format 2 as above, and the stock's sensor setup is full range.
-
-Confirmed: the flag-4 read path forces MRPSCTRL = 1 (`A057AD4C`); i2c_init is `A04F956C`; `A01AA618` is called only from `A01A4880`; `A06031FC` inserts +0x20 bits 11:10; the Micron modes 4/5 (`A06EA318`); the RAM descriptors equal the ROM at `A12EC84C`; the S66 OV9640 probe and the S75 OV9650 probe. Not explained: a flag-4 read-modify-write block at `A057AFB0`. The S75 and S66 rows of the verification branch other than those two probes were not rechecked.
+Not explained: a flag-4 read-modify-write block at `A057AFB0`. The other S75 and S66 rows were read once.

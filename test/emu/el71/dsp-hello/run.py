@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""S0.3 DSP harness: assemble FW89's hello routines, build the bare-metal harness into an EL71
+"""DSP toolchain harness: assemble FW89's hello routines, build the bare-metal harness into an EL71
 emulator flash, run it, and check the TAP result and the stock PCM tone in the captured audio.
 
 Needs FW89_FULLFLASH_EL71 (exits 77, "skip", without it) and the Teakra tools

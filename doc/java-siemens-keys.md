@@ -1,18 +1,16 @@
 # The stock Siemens phones' keys and canvas for a MIDlet (facts)
 
-These are the facts behind FW89's Siemens key set (`fw89.midp.Keys`,
-[java-vendor-api.md](java-vendor-api.md), [decisions.md](decisions.md) D73) and its canvas
-sizes (D74).
+What the stock firmware gives a MIDlet: key codes, canvas sizes and system properties. FW89's
+Siemens key set (`fw89.midp.Keys`, [java-vendor-api.md](java-vendor-api.md#key-codes),
+[D73](decisions.md)) and its canvases ([D74](decisions.md)) follow it.
 
-**Source.** The stock firmwares S75v40 and EL71v45 were booted in the emulator (pmb887x).
-They ran a key-echo MIDlet written for the purpose: it logs `keyPressed`, `keyReleased`,
-`keyRepeated`, `getGameAction`, `getKeyName` and `getKeyCode`, the life-cycle calls and the
-system properties. It was installed into a copy of each fullflash's FFS under
-`/Games/KeyEcho` and started from the stock Games menu. Keys were pressed through the
-emulator, and the MIDlet's screen was read from screenshots. No firmware code was read. One
-supporting observation: the EL71v45's ROMized Java data holds an int array at 0xA046326C
-that contains `-1, -59, -60, -61, -62, -26`, in that order, next to small integers. That is
-consistent with the table below, but it is not the source of it.
+**Source.** The stock firmwares S75v40 and EL71v45, booted in the emulator (pmb887x), ran a key-echo
+MIDlet written for the purpose, installed into a copy of each fullflash's FFS under
+`/Games/KeyEcho`. It logs `keyPressed`, `keyReleased`, `keyRepeated`, `getGameAction`, `getKeyName`,
+`getKeyCode`, the life-cycle calls and the system properties; its screen was read from screenshots.
+No firmware code was read. Consistent with the table, but not its source: the EL71v45's ROMized Java
+data holds an int array at 0xA046326C with `-1, -59, -60, -61, -62, -26`, in that order, next to
+small integers.
 
 ## Key codes (S75v40 and EL71v45 alike)
 
@@ -35,34 +33,32 @@ consistent with the table below, but it is not the source of it.
 | browser (S75) | -17 | 0 | throws | no; the MIDlet is ended |
 | music, play/pause | not delivered | | | the music player opens over the paused MIDlet |
 
-- `getKeyCode`: UP -59, DOWN -60, LEFT -61, RIGHT -62, FIRE -26; GAME_A to GAME_D 49, 51, 55
-  and 57 (the digits 1, 3, 7 and 9).
+- `getKeyCode`: UP -59, DOWN -60, LEFT -61, RIGHT -62, FIRE -26; GAME_A to GAME_D 49, 51, 55 and 57
+  (the digits 1, 3, 7 and 9).
 - The soft keys report FIRE as well as the centre key.
 - `hasRepeatEvents()` is true. A held key repeats about every 0.4 s, after about 0.4 s.
 - A canvas in full-screen mode also gets -1, -4 and -26.
 - **End:** on the S75 the MIDlet gets `keyPressed(-12)`, then `pauseApp`, `hideNotify`,
   `showNotify`, `destroyApp` and `hideNotify`. On the EL71 it gets `destroyApp` first, then
-  `keyPressed(-12)`. (The emulator shows the camera key failing with "An error occurred!"
-  because it has no camera.)
+  `keyPressed(-12)`. (The emulator shows the camera key failing with "An error occurred!" because it
+  has no camera.)
 
-FW89 gives a Siemens-set suite the same codes for the keys its UI passes on: the soft keys,
-the joystick, the digits, `*`, `#`, Send and the volume keys. FW89 gives the same game
-actions and the same names. The End key leaves the MIDlet, as before. The camera and side
-keys are not passed on.
+**FW89** gives a suite of the Siemens set the same codes, game actions and names for the keys its UI
+passes on: the soft keys, the joystick, the digits, `*`, `#`, Send and the volume keys. The End key
+leaves the MIDlet. The camera and side keys aren't passed on.
 
 ## A GameCanvas that suppresses key events (S68 v31)
 
-The stock S68 v31 does not suppress keys. Its own Chess Master (Gameloft, in the owner's FFS
-under `/Games/ChessMaster`) makes its `GameCanvas` with `suppressKeyEvents` true. It never
-calls `getKeyStates()` and reads every key in `keyPressed`. Its code compares the codes with
--1, -4, -26 and -59 to -62, the table above. In the emulator, started from the stock Games
-menu, it answers "Enable Sound?" with the right soft key and leaves "Press any key" on the
-joystick centre. Up and left then move through its menus, and a game is played with the
-joystick. So the soft keys, the centre and the arrows all reach a suppressed canvas. The
-codes the S68 gives were not echoed one by one: Chess Master working with the Siemens set is
-consistent with the S75's and EL71's table, but is not a measurement of it. FW89 suppresses
-nothing for a Siemens-set suite either; other sets get MIDP 2.0's rule, the game keys only,
-never the soft keys (`GameCanvas.keyEvent`).
+The stock S68 v31 doesn't suppress keys. Its own Chess Master (Gameloft, in the owner's FFS under
+`/Games/ChessMaster`) makes its `GameCanvas` with `suppressKeyEvents` true, never calls
+`getKeyStates()`, and reads every key in `keyPressed`, comparing with -1, -4, -26 and -59 to -62. In
+the emulator it answers "Enable Sound?" with the right soft key, leaves "Press any key" on the
+joystick centre, and its menus and a game work with the joystick. So the soft keys, the centre and
+the arrows all reach a suppressed canvas. The S68's codes weren't echoed one by one: the game
+working is consistent with the table above, but not a measurement of it.
+
+FW89 suppresses nothing for a suite of the Siemens set either. Other sets get MIDP 2.0's rule: the
+game keys only, never the soft keys (`GameCanvas.keyEvent`).
 
 ## Canvas size
 
@@ -76,5 +72,5 @@ Each switch calls `sizeChanged`. A canvas without commands is the normal size to
 ## System properties
 
 `microedition.platform` is `SIE-S75/40` on the S75 and `SIE-EL71/45` on the EL71.
-`microedition.locale` is `en`, `microedition.encoding` is `ISO8859_1`, and the profiles are
-MIDP-2.0 and CLDC-1.1. `com.siemens.IMEI` is the phone's IMEI (15 digits).
+`microedition.locale` is `en`, `microedition.encoding` is `ISO8859_1`, and the profiles are MIDP-2.0
+and CLDC-1.1. `com.siemens.IMEI` is the phone's IMEI (15 digits).

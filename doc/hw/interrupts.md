@@ -3,11 +3,11 @@
 ## Summary
 
 FW89 on NuttX puts its exception vectors at **0xFFFF0000** (SCTLR.V = 1) and leaves **virtual
-address 0 unmapped**. The reason is that, once SCU_ROMAMCR bit 0 is cleared, physical address 0 is not a
-private vector page. It is a mirror of internal SRAM: the same bytes as 0x00080000, where FW89
-keeps its L1 page table. The stock firmware avoids this by enabling ITCM at 0 first; FW89 keeps
-ITCM at 0x01000000, like the bsp. FW89 currently leaves ROMAMCR set (the boot ROM stays visible at
-PA 0), which doesn't matter while VA 0 is unmapped.
+address 0 unmapped**. The reason is that, once SCU_ROMAMCR bit 0 is cleared, physical address 0 is
+not a private vector page. It is a mirror of internal SRAM: the same bytes as 0x00080000, where FW89
+keeps its L1 page table. The stock firmware avoids this by enabling ITCM at 0 first; FW89 keeps ITCM
+at 0x01000000, like the bsp. FW89 currently leaves ROMAMCR set (the boot ROM stays visible at PA 0),
+which doesn't matter while VA 0 is unmapped.
 
 The bare-metal programs (`os/bare`, no MMU) instead move ITCM to address 0 and keep low vectors
 there, as the stock firmware does (fact 11).
@@ -40,7 +40,7 @@ CURRENT register opens a priority frame and ACK closes it, separately for IRQ an
 
 ## Sequence
 
-The address-0 probe (facts 1–3), run on the bare image of T1.3, which leaves ROMAMCR and the MMU
+The address-0 probe (facts 1–3), run on the bare image (`os/bare`), which leaves ROMAMCR and the MMU
 alone:
 
 ```

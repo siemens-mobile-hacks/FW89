@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: MIT
 #
-# Generates the audio decoder fixtures (T5.1) into OUTDIR from synthetic signals: a chirp
+# Generates the audio decoder fixtures into OUTDIR from synthetic signals: a chirp
 # sweep, tones, short noise bursts (transients), background noise and a silent gap, mono and
 # stereo, 8-48 kHz. Nothing is downloaded and nothing generated is committed.
 #
@@ -69,7 +69,7 @@ ff -i src/48k_st.wav -c:a flac -sample_fmt s32 -bits_per_raw_sample 24 flac_24_4
 ff -i src/8k_mo.wav -c:a flac flac_16_8k_mo.flac
 python3 "$here/variants.py" id3 flac_16_8k_mo.flac flac_id3_8k_mo.flac
 # Every channel assignment, LPC up to order 32 (outside the subset), fixed predictors only,
-# 8-bit samples, and flacgen.py's streams of rarely used coding choices (the DSP decoder, T5.1d).
+# 8-bit samples, and flacgen.py's streams of rarely used coding choices (the DSP decoder).
 ff -i src/44k_st.wav -c:a flac -ch_mode left_side flac_ls_44k_st.flac
 ff -i src/44k_st.wav -c:a flac -ch_mode right_side flac_rs_44k_st.flac
 ff -i src/32k_st.wav -c:a flac -ch_mode indep flac_indep_32k_st.flac

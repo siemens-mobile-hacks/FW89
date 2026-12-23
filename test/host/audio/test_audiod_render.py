@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""The host pipeline, audiod_render (T5.2): output rates, pitch through the resampler, the EQ
+"""The host pipeline, audiod_render: output rates, pitch through the resampler, the EQ
 presets' measured gains against their design, seeking, and the volume curve, on generated WAV
 fixtures (and an MP3 when lame is installed).
 

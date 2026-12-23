@@ -46,8 +46,8 @@
 /*
  * Message types: X(name, value). Blocks:
  *   0x00xx lib/bus             0x01xx lib/settings       0x02xx powerd
- *   0x03xx mediad              0x04xx audiod (T5.2)      0x05xx decoders (T5.1, T5.1d)
- *   0x06xx storaged (T3.4)     0x07xx timed              0x08xx ui and the SDK (T4.2, T4.4)
+ *   0x03xx mediad              0x04xx audiod      0x05xx decoders
+ *   0x06xx storaged     0x07xx timed              0x08xx ui and the SDK
  *   0x09xx telephony           0x0Axx javad (J2ME)          0x0Bxx-0xEFxx free
  *   0xF0xx-0xFFxx tests
  */

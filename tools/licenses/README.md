@@ -9,22 +9,21 @@ and `test/host/ui/CMakeLists.txt` for the host tests); nothing it makes is commi
                     [--java] [--plain]
     gen_licenses.py --check
 
-The texts are stored as raw deflate (zlib level 9). A standard licence that components carry
-whole (Apache-2.0, GPL-2.0, LGPL-2.1, GPL-3.0, AGPL-3.0, MPL-2.0: `SHARED` in the script, from its
-first line to its end) is stored once, however many components or files have it, when the
-copies are the same with whitespace ignored; a component's text keeps a 3-byte reference in its
-place. `fw89_license_unpack(i, ...)`, in the generated C, unpacks a text with `fw89_inflate`
-(SDK 0.12, lodepng's inflate) and puts the shared texts back; About frees it when the screen
-goes. `--plain` also writes `fw89_licenses_plain.c`, the texts as shown:
-`test/host/ui/test_licenses.c` (ctest `ui.licenses.<board>`) unpacks every one and compares it
-with that, byte for byte.
+The texts are stored as raw deflate (zlib level 9). A standard licence that components carry whole
+(Apache-2.0, GPL-2.0, LGPL-2.1, GPL-3.0, AGPL-3.0, MPL-2.0: `SHARED` in the script, from its first
+line to its end) is stored once, however many components or files have it, when the copies are the
+same with whitespace ignored; a component's text keeps a 3-byte reference in its place.
+`fw89_license_unpack(i, ...)`, in the generated C, unpacks a text with `fw89_inflate` and puts the
+shared texts back; About frees it when the screen goes. `--plain` also writes
+`fw89_licenses_plain.c`, the texts as shown: `test/host/ui/test_licenses.c` (ctest
+`ui.licenses.<board>`) unpacks every one and compares it with that, byte for byte.
 
 ## What it lists
 
-`licenses.toml` names the components: FW89 itself first, then the rows of `THIRD_PARTY.md`
-whose code or data is in the image, each with its licence files. A component can depend on the
-board's density (the EL71's Noto fonts and Phosphor icons, the S75's pixel fonts), on a telephony
-build (Osmocom, from the fetched sources), or on a NuttX export library having members (NuttX
+`licenses.toml` names the components: FW89 itself first, then the rows of `THIRD_PARTY.md` whose
+code or data is in the image, each with its licence files. A component can depend on the board's
+density (the regular screens' Noto fonts and Phosphor icons, the compact ones' pixel fonts), on
+telephony (Osmocom, from the fetched sources), or on a NuttX export library having members (NuttX
 apps). The texts are the files as they are, except that:
 
 - NuttX's `LICENSE` keeps the Apache-2.0 text and only the per-file notices of files whose
@@ -41,7 +40,7 @@ apps). The texts are the files as they are, except that:
   (`why` says which terms). These are zlib and lodepng (the Zlib licence: the notice is required
   in source distributions only), bzip2 (likewise), stb_image and dr_flac (taken under their
   public-domain alternatives) and the CC0 boot image. They stay in `THIRD_PARTY.md`.
-- In an image with the Java VM (every FW89 image, D66) the entry of FW89 does not only
+- In an image with the Java VM the entry of FW89 does not only
   say "MIT": its text starts with the statement that the image contains phoneME (GPL-2.0-only)
   and is therefore GPL-2.0 as a whole (D61), and the list shows "MIT; this image: GPL-2.0".
 

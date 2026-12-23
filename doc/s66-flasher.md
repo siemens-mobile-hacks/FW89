@@ -1,10 +1,13 @@
 # S66 with Siemens web-tools Flasher
 
-This kit is experimental. It was designed for the 32 MiB S66 with BC65 0200
-and hardware ID 333. Testing is in the emulator. The ability to bypass the
-cable loader on an actual handset, write its protected sectors and recover
-from an interrupted write remains unverified. Use a fully charged battery. Keep the original backup on a
-second device. Do not use another handset's backup.
+How to make the install files for an S66 from its own backup, write them, and go back to the stock
+firmware. The flash map and the reasons are in [s66-installation.md](s66-installation.md).
+
+This kit is experimental. It is for the 32 MiB S66 with BC65 0200 and hardware ID 333. The files are
+tested in the emulator. An installed FW89 has run on the owner's S66, and a loader with that phone's
+own key connected to it again ([hw/uart-boot.md](hw/uart-boot.md) fact 29). Recovery from an
+interrupted write on a phone remains unverified. Use a fully charged battery. Keep the original
+backup on a second device. Do not use another handset's backup.
 
 ## Build outputs
 
@@ -17,7 +20,7 @@ Set `FW89_FULLFLASH_S66` to the verified stock backup before building. The
 firmware then embeds the validated S66 DSP stream and audio routing data.
 Use `FW89_AUDIO_S66` to choose a separate S66 stock backup for those resources.
 The build fails without either variable: no image reads the stock's audio sectors
-(1180000–11C0000), which are apps area now (D114's amendment of 2026-12-18).
+(1180000–11C0000), which belong to the apps area.
 The installer checks the resource hashes in whichever source the build uses.
 
 Setting `FW89_FULLFLASH_S66` also generates `private/install`,
@@ -66,6 +69,9 @@ body sector includes any remaining original bytes from the backup.
 | 1 | 1-body_From_0084.bin | 0x00840000 | Entire file as listed in README | 0x00000000 |
 | 2 | 2-startup_From_0008.bin | 0x00080000 | 0x00020000 | 0x00000000 |
 
+If the backup has stock bytes in FW89's crash log sector, the kit adds
+`3-crashlog_From_017E.bin` (one erased sector at 0x017E0000). Write it last; the README lists it.
+
 Do not add A0000000 to the address. Do not include the gap between the two
 files. The **last accessed** label is informational. **Size** controls the
 write length. Keep power stable. Read back and compare the first range before
@@ -87,15 +93,14 @@ I/O error blocks erasure. The firmware also checks for a fresh battery
 reading above the gauge’s empty range and checks each erase block for
 protection. These checks cannot guarantee sustained voltage during an erase.
 
-To deliberately start over, use **Settings → Storage → Erase drives** or
-the boot prompt. Continue to the warning, then press **#** to erase. Cancel
-before # to keep the files. Wait for completion, switch off and restart.
-The single disk uses 139 sectors of 128 KiB each, including space formerly
-occupied by stock code, beside the 7.875 MiB apps area. Filesystem overhead
-reduces the 17.375 MiB raw capacity. A disk made before 2026-12-18 (201
-sectors, no apps area) keeps working; Erase drives replaces it
-([S66 installation](s66-installation.md#the-disk-from-before-2026-12-18)). This erases all internal files and settings. It does not migrate
-files or erase a removable card. The cable RAM image has no such command.
+To deliberately start over, use **Settings → Storage → Erase drives** or the boot prompt. Continue
+to the warning, then press **#** to erase. Cancel before # to keep the files. Wait for completion,
+switch off and restart. The single disk uses 139 sectors of 128 KiB each, including space formerly
+occupied by stock code, beside the 7.875 MiB apps area. Filesystem overhead reduces the 17.375 MiB
+raw capacity. The old 201-sector disk, which has no apps area, keeps working; Erase drives replaces
+it ([S66 installation](s66-installation.md#the-disk-from-before-2026-12-18)). This erases all
+internal files and settings. It does not migrate files or erase a removable card. The cable RAM
+image has no such command.
 
 If a speed chosen in **Settings → Processor** (208 MHz, for example) keeps
 the phone from starting properly, hold **\*** while switching on: that start
@@ -107,8 +112,8 @@ start, so choose another one in Settings during the 104 MHz start.
 If the three original disks are still intact, the files in
 `private/undo-os-only` reverse the firmware installation. Write all of them:
 the last one, `apps_From_0100`, puts back the part of the stock OS that
-FW89's installed packages replace. Kits made before 2026-12-22 lack it. Make
-new buffers from the same backup before using their undo. Test the
+FW89's installed packages replace. If a kit lacks that file, make new buffers
+from the same backup before using its undo. Test the
 result on a private copy first. Recover newer files before any rollback.
 
 **After starting a format, even if interrupted, OS-only undo is unsafe.**

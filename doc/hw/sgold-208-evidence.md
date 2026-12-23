@@ -1,11 +1,12 @@
 # S-Gold 208 MHz evidence and the S66 cable path
 
+Community patches that run a PMB8875 at 208 MHz, what they change, and what they don't prove for the
+S66. FW89's own switch is in [sgold-s66-clocks.md](sgold-s66-clocks.md#208-mhz).
+
 The C75v22 community patch has a credible path to 208 MHz and a user
 success report. It selects a doubled phase for AHB, leaves the main PLL
 alone and changes external memory configuration. No evidence here
-qualifies this mode on the S66. The S66 hardware run with FW89 08b9a599
-stopped **before** the 104 MHz transition. Its first image check at
-26 MHz and straps 46/46 passed.
+qualifies this mode on the S66.
 
 ## Which hardware was identified
 
@@ -33,7 +34,7 @@ independent timing measurement or sustained memory test accompanies it.
 The later discussion in `viewtopic5ff9.html` mentions differing benchmark
 results on M65 and CF75 running C75 firmware, which are different boards.
 
-For the 2026-12-13 comparison, the local C75v22 reference
+The local C75v22 reference
 `ps2_helper_patch_src/VKP/C75v22/FF.bin` (SHA-256 prefix
 `456a6691b4f57fc2`) matched the original words at **all four** patch
 sites below. This identifies the relevant routines without establishing
@@ -93,7 +94,6 @@ with mode 33 (CAS 3, burst 8). Its memory and the stock cold setup
 differ. The C75 startup hook cannot establish that changing either
 controller in place would preserve those bytes. A different ARM clock
 also requires independent supply, thermal and sustained timing evidence.
-No supply changes or clock transitions were made for this comparison.
 
 ## S66 layout check before any transition
 
@@ -107,21 +107,20 @@ This yields 0087CFFF, 008FDFFF, 0097EFFF or 009FFFFF. AWIDTH and PAGEM
 must agree. The emulator selected width 0. The S66 stock cold setup
 uses AWIDTH 2, which does not prove the physical cable probe selected 2.
 
-FW89 5d43e112 retains the initial guard and reports its register snapshot
-before the transition. The first 08b9a599 rejection alone cannot identify
-which condition failed. An actual mismatch needs its own explanation
-before any check is changed.
+FW89 checks this layout before any transition and logs its register snapshot
+([sgold-s66-clocks.md](sgold-s66-clocks.md#cable-fallback-and-experimental-speed)). A mismatch
+needs its own explanation before any check is changed.
 
-## S65 family and FW89's flash image (2026-12-17)
+## S65 family and FW89's flash image
 
-The same topic (`dsc.txt`) has the S65-family attempts: a CX70v56 and an S65v58 patch raise the
-PLL itself (CGU_OSC ratio, "slow" 020880E3 and "high" 010780E3 at CX70 A082DBFC), which also
-speeds up FPI1 and breaks the UARTs (the S65v58 "UART slow-down" companion patch at A1261D38 and
-A1261548); CPUClockTool.elf sets 52–136 MHz that way. None of them selects phase 2, and no S65 or
-S66 user report of 208 MHz was found locally. The phase 2 patches (C75v22 "works well",
-CX75v13 v1.02) are the PMB8875 evidence; FW89's flash image follows them and keeps the PLL and the
-EBU at 104 MHz ([sgold-s66-clocks.md](sgold-s66-clocks.md) "208 MHz"). The owner reports 208 MHz
-as known to work on the S66 and S65. The first FW89 hardware run at 208 MHz (S66, image
-d45b905a, 2026-12-18) crashed; that image had left the patches' SDRAM mode change out. All three
-patches above set burst length 1 beside the cleared SDCMSEL (C75 20, CX75 30), so since then FW89
-does too, keeping the S66's CAS 2, and checks NOR and SDRAM right after the switch.
+The same topic (`dsc.txt`) has the S65-family attempts: a CX70v56 and an S65v58 patch raise the PLL
+itself (CGU_OSC ratio, "slow" 020880E3 and "high" 010780E3 at CX70 A082DBFC), which also speeds up
+FPI1 and breaks the UARTs (the S65v58 "UART slow-down" companion patch at A1261D38 and A1261548);
+CPUClockTool.elf sets 52–136 MHz that way. None of them selects phase 2, and no S65 or S66 user
+report of 208 MHz was found locally. The phase 2 patches (C75v22 "works well", CX75v13 v1.02) are
+the PMB8875 evidence; FW89's flash image follows them and keeps the PLL and the EBU at 104 MHz
+([sgold-s66-clocks.md](sgold-s66-clocks.md) "208 MHz"). The owner reports 208 MHz as known to work
+on the S66 and S65. All three patches above set burst length 1 beside the cleared SDCMSEL (C75 20,
+CX75 30); FW89 does too, keeping the S66's CAS 2, and checks NOR and SDRAM right after the switch.
+On the owner's S66 that check fails for the NOR
+([sgold-s66-clocks.md](sgold-s66-clocks.md#208-mhz)).

@@ -47,7 +47,7 @@
 _Static_assert(DIRECT_TAKE == DIRECT_REQ + 1 && DIRECT_ACK == DIRECT_REQ + 2 &&
                        DIRECT_GAIN == DIRECT_REQ + 3 && DIRECT_REQ >= 0x560u &&
                        DIRECT_GAIN <= 0x569u,
-        "direct output's shared words in 0x560-0x569 (doc/hw/dsp-memory-map.md fact 29)");
+        "direct output's shared words in 0x560-0x569 (doc/hw/dsp-memory-map.md fact 36)");
 _Static_assert(FIFO_WORDS >= 2u * GRANULE + BLOCK_MAX, "a granule fits beside a block");
 
 /* audiod's output thread drives the stream; power_off() stops it from another thread, so every

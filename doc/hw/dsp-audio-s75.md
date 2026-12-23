@@ -1,10 +1,10 @@
 # DSP audio on the S75 (plain PCM)
 
-## Summary
+How the stock S75 plays PCM through the DSP, and where it differs from the EL71
+([dsp-audio-el71.md](dsp-audio-el71.md)). Volume curve and routing are in
+[audio-scripts.md](audio-scripts.md); EQ and AMR were not analysed on the S75.
 
-Scope (D11): only the stream and the plain PCM playback sequence. The S75's volume curve, EQ,
-routing and AMR are out of scope; the few S75 values that turned up anyway are listed for
-comparison, without analysis.
+## Summary
 
 The stock S75 plays WAV files with **the same commands, buffer and completion protocol as the
 EL71** ([dsp-audio-el71.md](dsp-audio-el71.md)). It uses the same 0801 command IDs (no
@@ -17,10 +17,12 @@ differences:
 - it sends one extra JTAB parameter update after DSET_MIC_MODE;
 - its PMIC set-up also writes I2S_TX_CONTROL and uses MONO_CONTROL = 0x01.
 
-A 22.05 kHz mono WAV produced a clean 440 Hz tone in the emulator. On the phone the I2S path to
-the PMIC runs through the W2182 ([board-s75.md](board-s75.md) facts 29, 48): with the chip in the
-display's pin bypass FW89's tones are silent, also with the stock's clock writes ([w2182.md](w2182.md) facts 51-57, hardware steps 5 and 6). Outside the chip (pins, PMIC, DSP) FW89's tone matches the stock's switch-on melody (w2182.md fact 56). MP3 playback halts the stock
-S75 in the emulator before or during the DSP start ([emu-gaps/2026-12-06-s75-mp3-playback-halts.md](../emu-gaps/2026-12-06-s75-mp3-playback-halts.md)).
+A 22.05 kHz mono WAV produced a clean 440 Hz tone in the emulator. On the phone the I2S path to the
+PMIC runs through the W2182 ([board-s75.md](board-s75.md) facts 29, 48), which needs its I2S routing
+set ([w2182.md](w2182.md) fact 66; sound on hardware: fact 68). FW89's display start does that
+(`hal/src/dif/w2182.c`). MP3 playback halts the stock S75 in the emulator before or during the DSP
+start
+([emu-gaps/2026-12-06-s75-mp3-playback-halts.md](../emu-gaps/2026-12-06-s75-mp3-playback-halts.md)).
 
 ## Facts
 
@@ -38,14 +40,14 @@ command from PC A0A5C4F6.
 | 7 | **Stereo graph (44.1 kHz):** each per-channel block appears twice (0x16 ×2, coefficient blocks 0x09/0x0A with the same values, 0x17 ×2, 0x59 as 0xD9/0xDA), plus **0x5B `AC44`** (= 44100), 0x02, 0x39, 0x3A, 0x3B, 0x3C, 0xDE `FFFF 0005` (0x5E with bit 7 set), 0xDF, 0x86 `0000`. | s75 | trace T-S75-WAV 122.887233–122.887916 s | verified (traffic) |
 | 8 | **Block type 0x5B carries the input sample rate in Hz:** `5622` (22050) for the 22.05 kHz WAV and MP3, `AC44` (44100) for 44.1 kHz, `1F40` (8000) for AMR, `3E80` (16000) for the switch-on melody. | s75 | traces T-S75-WAV, T-S75-MP3 (4.741865 s, 73.082963 s), T-S75-AMR 62.858323 s | verified (traffic) |
 | 9 | **Differences from the EL71's PCM start:** DCONF_LIB mono word 3 = 0x0008 (EL71 0x8008); DSET_VOL default step 12 (EL71 10); after DSET_MIC_MODE an extra 43 `FFFE 4018 0C47` (or `… 0333` at the switch-on melody); the S75 graph (facts 6–8). Command IDs, pipe use, DCONF_2S, DCONF_PCMA, buffer and flag 8 are the same. | s75, el71 | traces T-S75-WAV vs T-EL71 | verified (emulated) |
-| 10 | **PMIC at start (22.05 kHz):** 0x5B I2S_RX_CONTROL = 0x72; **0x5C I2S_TX_CONTROL = 0x72** (EL71 doesn't write it); 0x5A = 0x03; 0x59 = 0x60 (0x70 at 44.1 kHz, as on the EL71); 0x52 = 0x72 (0x70 then 0x72 at 44.1 kHz); 0x4F = 0x03; **0x42 MONO_CONTROL = 0x01** (EL71 0x02); after DSET_MIC_MODE 0x50 = 0x8F. Listed for FW89's PCM bring-up, not analysed (routing is out of S75 scope). | s75 | trace T-S75-WAV 63.543694–63.742662 s, 122.887994–123.082662 s | verified (emulated) |
+| 10 | **PMIC at start (22.05 kHz):** 0x5B I2S_RX_CONTROL = 0x72; **0x5C I2S_TX_CONTROL = 0x72** (EL71 doesn't write it); 0x5A = 0x03; 0x59 = 0x60 (0x70 at 44.1 kHz, as on the EL71); 0x52 = 0x72 (0x70 then 0x72 at 44.1 kHz); 0x4F = 0x03; **0x42 MONO_CONTROL = 0x01** (EL71 0x02); after DSET_MIC_MODE 0x50 = 0x8F. | s75 | trace T-S75-WAV 63.543694–63.742662 s, 122.887994–123.082662 s | verified (emulated) |
 | 11 | At boot the S75 plays the switch-on melody through 45/49 `0140 4CAD …` with flag 9 every 20 ms, as the EL71 does ([dsp-memory-map.md](dsp-memory-map.md) fact 16). | s75 | trace T-S75-MP3 4.741527–6.808816 s (flag 9: 96 sets, 20.02 ms) | verified (emulated) |
-| 12 | (Out of scope, for reference) AMR voice memos also play through command 25 `0200 …` with flag 13 every 20 ms. Unlike the EL71, the S75 routes them through I2S (37 `000C 0001 0007 0037 1010 0659 1040 0659 0015 0710 0808`) with a 0x5B `1F40` graph node, not the AFE. | s75 | trace T-S75-AMR 62.857553–63.055180 s (flag 13: 439 sets, 20.00 ms) | verified (emulated) |
+| 12 | AMR voice memos also play through command 25 `0200 …` with flag 13 every 20 ms. Unlike the EL71, the S75 routes them through I2S (37 `000C 0001 0007 0037 1010 0659 1040 0659 0015 0710 0808`) with a 0x5B `1F40` graph node, not the AFE. | s75 | trace T-S75-AMR 62.857553–63.055180 s (flag 13: 439 sets, 20.00 ms) | verified (emulated) |
 | 13 | **44.1 kHz mono WAV start:** as fact 2 with the mono DCONF_LIB (word 3 = 0x0008), 45 `0280 D6DB …` and the 44.1 kHz profile; graph records `0002 6016 1430`; `000B 6109 864A 8671 79B6 73BC 79B6 A40F A341 6366 54A2 6FA0`; `000A 6260 01C2 FF38 0025 8CCC 0198 032F 7F8B 0001 0005`; `0002 6315 4000`; `0002 6417 32B7`; `0002 655B AC44`; `000D 6639 0C06 3000 0005 0050 0000 FE70 4000 00A0 001E FE8E 0010 0006`; `0001 673B`; `0015 6859 0000 2000 0000 0000 0000 0000 7FFF 2000 0000 0000 0000 0000 7FFF 2000 0000 0000 0000 0000 7FFF 0000`; `0003 695E FFFF 0005`; `0002 6A06 0000`; `0001 0000`; `0002 0107 0000`; `0002 0218 0333`; `0002 0303 0003`; `000B 410C 8000 BA16 7FFF 320E 7FFF A460 AEDC 693A 4DFC 7FFF`; after 25: `0002 4204 0003`, `0001 803F`. PMIC: 0x5B, 0x5C = 0x72, 0x5A = 0x03, 0x59 = 0x70, 0x52 = 0x72 (twice), 0x4F = 0x03, 0x42 = 0x01, then 37, 40 (step 12); 0.2 s later 42 `0000`, 0x50 = 0x8F, 43 `FFFE 4018 0C47`, start. Stop as fact 5. | s75 | trace T-S75-WAV2 32.165148–32.363538 s (start), 38.737196–38.738922 s (stop) | verified (emulated) |
 | 14 | **Fade-in:** with this graph the output stays about 24 dB down (−48 dBFS for the 0.5-amplitude test tone) for 0.8 s, then rises by about 2 dB per 100 ms to its level (−24 dBFS) at about 1.8 s. The stock player's capture and FW89's (same commands, sent without the 0.2 s pause) show the same curve. Which node does it (0x39?) is open. | s75 | WAVs of T-S75-WAV2 and FW89 run F-S75 (levels per 100 ms) | verified (emulated) |
 | 15 | FW89 plays `fw89 tone 440 3` with the sequence above: 440.0 Hz, 2.998 s, no dropout, no underrun; a stream with one changed byte is refused before the DSP is started. | s75 | FW89 run F-S75 (`test/emu/dsp_test.py --board s75`) | verified (emulated) |
 
-### T5.2: stereo and the graphs per rate
+### Stereo and the graphs per rate
 
 Trace T-S75-ST ([dsp-boot.md](dsp-boot.md#how-the-traces-were-made)): the stock Media player on
 4 s WAVs, 440 Hz left and 880 Hz right (stereo) or 440 Hz (mono), amplitude 0.5, at the default
@@ -60,23 +62,22 @@ step 12, from the card.
 
 ## Sequence (plain PCM on the S75)
 
-As on the EL71 ([dsp-audio-el71.md](dsp-audio-el71.md#sequence-fw89-pcm-playback-from-the-stock-order)),
-with these S75 values:
+As on the EL71
+([dsp-audio-el71.md](dsp-audio-el71.md#sequence-fw89-pcm-playback-from-the-stock-order)), with these
+S75 values:
 - DCONF_LIB mono word 3 = 0x0008;
 - graph with a 0x5B node carrying the rate;
 - `43 FFFE 4018 0C47` after DSET_MIC_MODE;
 - PMIC writes of fact 10.
 
-FW89 sends the S75's own graph for the channel count and rate (facts 13, 17, 18). Whether the
-S75 also plays with the EL71 graph is untested (open question 2).
+FW89 sends the S75's own graph for the channel count and rate (facts 13, 17, 18), from the phone's
+audio script.
 
 ## What the emulator doesn't model for S75 audio
 
-Observed in this task (D11 asks for the list):
-
 1. **Stock MP3 playback halts the S75.** With an 8 kHz MP3 it halts before any DSP command; with a
-   22.05 kHz MP3, right after DSET_VOL. The firmware ends in its wait loop with interrupts off,
-   with no CPU exception and no unmodelled-register access logged. Cause unknown: written up in
+   22.05 kHz MP3, right after DSET_VOL. The firmware ends in its wait loop with interrupts off, with
+   no CPU exception and no unmodelled-register access logged. Cause unknown: written up in
    [../emu-gaps/2026-12-06-s75-mp3-playback-halts.md](../emu-gaps/2026-12-06-s75-mp3-playback-halts.md).
    WAV and AMR play.
 2. **PMIC I2S capture:** the emulator logs `[PMIC]: unimp: I2S capture` when the S75 starts the
@@ -86,15 +87,8 @@ Observed in this task (D11 asks for the list):
    exits with "Unknown debug channel name". The x75 board file declares no separate amplifier, so
    amplifier enable/standby lines (if the S75 has them) are not modelled or not visible.
 
-Volume, EQ and routing on the S75 were not examined (D11). FW89's S75 gain table assumes 3 dB per
-step around the one known point (step 12 = 0x0F); the headset uses the loudspeaker graph.
-
 ## Open questions
 
 1. The S75 MP3 halt (emu gap above): until fixed, S75 traces of the stock MP3 path end after the
    DSP set-up commands.
-2. Whether the S75 PCM path works with FW89's own (or the EL71's) JTAB graph instead of the S75
-   graph. The task's optional check, a scratch bsp `dsp-hle-i2s-playback` copy loading the S75
-   stream, was not run: the bsp has no S75 audio board file, and `tools/unit.py` writes into
-   `/workspace/pmb887x-emu` (outside this worktree).
 3. The fade-in of fact 14: which graph node makes it, and whether the hardware does it too.

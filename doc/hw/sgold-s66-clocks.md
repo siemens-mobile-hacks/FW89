@@ -1,22 +1,23 @@
 # S66 stock clocks and supply
 
-**Use 104 MHz for the active ARM clock on this S66.** The Cingular stock
-firmware reached 104 MHz and reduced the CPU clock to 26 or 52 MHz while
-waiting for interrupts. The PLL, AHB and peripheral clocks did not follow
-those idle divisions.
+The clocks and supply of the S66 (and S65) as the stock runs them, and how FW89 switches the CPU
+between 26 and 208 MHz.
 
-[Siemens S65 Service Repair Documentation, Level 2.5e, release 1.0, §5.2.1, p. 19](https://firmware.center/firmware/Siemens/S65%20%28Penelope%29/Service%20Docs/S65%20-%20SRD%20L2.5e.pdf#page=19)
-identifies SGOLDlite PMB8875 and rates its ARM926EJ-S up to 125 MHz and
-TEAKLite DSP at 104 MHz. The S66 has the same processor family, with
-CHIPID 1A05 on the [tested hardware](sgold-startup.md). The 125 MHz
-processor rating does not qualify the entire S66 board at that speed.
-208 MHz exceeds that rating by 66%. Increasing this PLL would also
-change the memory and peripheral clocks derived from it. No higher-speed
-or physical tests were made.
+**The stock runs the ARM at 104 MHz** and divides the CPU clock to 26 or 52 MHz while waiting for
+interrupts; the PLL, AHB and peripheral clocks don't follow those divisions. FW89's default is 104
+MHz. 208 MHz is an option outside the chip's rating ("208 MHz" below).
+
+[Siemens S65 Service Repair Documentation, Level 2.5e, release 1.0, §5.2.1, p.
+19](https://firmware.center/firmware/Siemens/S65%20%28Penelope%29/Service%20Docs/S65%20-%20SRD%20L2.5e.pdf#page=19)
+identifies SGOLDlite PMB8875 and rates its ARM926EJ-S up to 125 MHz and TEAKLite DSP at 104 MHz. The
+S66 has the same processor family, with CHIPID 1A05 on the [tested hardware](sgold-startup.md). The
+125 MHz processor rating does not qualify the entire S66 board at that speed. 208 MHz exceeds that
+rating by 66%. Increasing this PLL would also change the memory and peripheral clocks derived from
+it.
 
 ## Evidence
 
-On 2026-12-13 the [stock S66 control](sgold-stock.md), SHA-256 prefix
+The [stock S66 control](sgold-stock.md), SHA-256 prefix
 `c965c3c0dee4e2fe`, ran on isolated copies under `siemens-s66` without
 a SIM. The host checkouts were pmb887x-emu 1c52d6433a and QEMU
 8d09f959fd. Reproduce from the firmware root with `tools/emu/emu.py start`,
@@ -87,8 +88,7 @@ cannot establish the speed of foreground work.
   F0000080 = A0000021, BUSCON0 F00000C0 = A2520E00 (burst flash,
   synchronous wait), BUSAP0 F0000100 = 89321220. This is distinct
   from a conservative asynchronous NOR mapping. The whole sequence, its
-  stock functions and FW89's flash boot, which before 2026-12-17 kept NOR
-  on the slowest asynchronous alias: [sgold-startup.md](sgold-startup.md)
+  stock functions and FW89's flash boot: [sgold-startup.md](sgold-startup.md)
   fact 9.
 - The same PCs complete the second SDRAM pass at 0.120233101 s.
   CS1 F0000088 = A8000031, BUSCON1 F00000C8 = 40720200 (SDRAM
@@ -131,16 +131,15 @@ back at 37.422932830 s. The CPU waits do not rewrite register 09.
 No inference about actual rail voltage follows from a register value
 alone.
 
-[Siemens S65 §6.1.2.11, p. 27](https://firmware.center/firmware/Siemens/S65%20%28Penelope%29/Service%20Docs/S65%20-%20SRD%20L2.5e.pdf#page=27)
-lists nominal 1.5 V UC and DSP domains and 1.8 V memory domains on
-that design. These are reference values for the S65. No S66 rail was
-measured and there is no evidence for raising supply voltage.
+[Siemens S65 §6.1.2.11, p.
+27](https://firmware.center/firmware/Siemens/S65%20%28Penelope%29/Service%20Docs/S65%20-%20SRD%20L2.5e.pdf#page=27)
+lists nominal 1.5 V UC and DSP domains and 1.8 V memory domains on that design. These are reference
+values for the S65. No S66 rail was measured and there is no evidence for raising supply voltage.
 
 ## FW89 S66 application RAM path
 
 The full S66 RAM image selects the stock 104 MHz PLL output once.
-The cable loader and first image check run at 26 MHz. The older
-`50c5d2a3` payload also stays there after the first image check. Bare,
+The cable loader and first image check run at 26 MHz. Bare,
 NSH and the diagnostic shell keep their original clock setup.
 
 The cable path enters with IRQ and FIQ masked, the stack in internal
@@ -182,17 +181,14 @@ serial output is guaranteed in that case.
 
 With FPI1 at 52 MHz FW89 reprograms USART0 for the detected cable baud.
 FPI2 stays at 26 MHz for I²C, STM and GPTU0. CRC check b verifies all
-payload pages at the new clock before entering NuttX. In the first
-emulator test, checks a and b covered the same 684 pages, GPTU0 measured
-26,000,500 Hz against STM and NOR remained identical. These checks cannot
+payload pages at the new clock before entering NuttX. These checks cannot
 qualify SDRAM margins, rail voltages or the watchdog on a physical board.
 
 The three standard Settings rates use CGU_CON2 bits 1300 (hex). 104, 52 and 26 MHz use
 0100, 1100 and 1300 respectively. Readback precedes publication to the UI.
 A new statistics interval starts at each change. All other clock domains
 retain their boot settings. Choosing 26 MHz in Settings still runs the
-bus at its new rate. Use the earlier image to test the original cable
-boot clock and bus setup.
+bus at its new rate.
 
 ## Cable fallback and experimental speed
 
@@ -222,7 +218,7 @@ the published rating. See [C75 evidence and limits](sgold-208-evidence.md).
 
 ## Clock switching
 
-Ghidra on the Cingular control (above), 2026-12-17; addresses and values hexadecimal.
+Ghidra on the Cingular control (above); addresses and values hexadecimal.
 
 - **Domain table.** FUN_a082df78 indexes seven 28-byte clock domains at A083964C (literal at
   A082DFB4). FUN_a082df4c maps a domain's setting (0–5) to one of its 14-byte configurations
@@ -288,19 +284,16 @@ meaning. FPI1, FPI2, fSYS and the DSP keep their sources; whatever is clocked by
 runs twice as fast. The emulator models neither SDCMSEL nor the EBU's clock domains, so it cannot
 test the bus side; the 208 MHz rate itself is outside the PMB8875's 125 MHz rating (above).
 
-**The first hardware run crashed (2026-12-18).** The owner's S66 with image d45b905a (main
-46d9e58f with fw89-s66-light, NOR in burst mode) stopped when 208 MHz was chosen in Settings. That
-image cleared SDCMSEL but kept SDRMOD 23 (burst length 8). Every PMB8875 patch known to work
-pairs the cleared SDCMSEL with burst length 1 (C75v22 SDRMOD 20, CX75v25 `notlmb` 30, the `lmb`
-variant replacing SDRMCON as well; [sgold-208-evidence.md](sgold-208-evidence.md)); none keeps
-burst 8. SDRMOD's burst length is the EBU's own access pattern as well as the SDRAM's mode, so
-it is not a property of one board's memory. Since then FW89 follows the patches: entering 208 MHz
-it writes SDRMOD0/1 with the burst length 1 and the CAS latency kept (23 → 20 on the S66, the
-C75's value), waits for SDRSTAT.SDRM_BUSY (the controller's mode set) and restores the old
-values, then SDCMSEL, when it leaves. Whether that was the crash's cause is not known without the
-owner's log.
+**SDRAM burst length 1.** Every PMB8875 patch known to work pairs the cleared SDCMSEL with burst
+length 1 (C75v22 SDRMOD 20, CX75v25 `notlmb` 30, the `lmb` variant replacing SDRMCON as well;
+[sgold-208-evidence.md](sgold-208-evidence.md)). SDRMOD's burst length is the EBU's own access
+pattern as well as the SDRAM's mode, so it isn't a property of one board's memory. Entering 208 MHz
+FW89 writes SDRMOD0/1 with the burst length 1 and the CAS latency kept (23 → 20 on the S66, the
+C75's value) and waits for SDRSTAT.SDRM_BUSY (the controller's mode set); leaving, it restores the
+old values, then SDCMSEL. An image that cleared SDCMSEL but kept burst length 8 stopped on a real
+S66 when 208 MHz was chosen; whether that was the cause isn't known.
 
-**The switch checks itself (2026-12-18).** `hal_clock_run()` (hal/src/boot/sgold.c) moves to a
+**The switch checks itself.** `hal_clock_run()` (hal/src/boot/sgold.c) moves to a
 768-byte stack in SRAM, cleans the whole D-cache, reads four NOR lines (code and read-only data
 of the image) and checks a 128-byte SDRAM probe at 104 MHz, switches as above, and checks again
 before anything else runs: the four NOR lines through fresh line fills against the values read
@@ -318,37 +311,38 @@ CGU_OSC, SCU_EBUCLC1/2. In the emulator (pmb887x-emu 2f6ddc8e2e): `to 208 MHz fr
 4b43 a2520e00 mod 23/23 …`, then at the switch `ebu 1000000 … mod 20/20 … cgu 22000812/420002/
 2000e122`, 207.9 MHz measured.
 
-**The owner's S66: the NOR fails at 208 MHz, nothing else (2026-12-18, kit 06e638b6).** The
-fail-safe worked: `cpu: 208 MHz failed (04: flash), cap 104 MHz`, the phone running on at 104.
-Before: `ebu 5000040 4b43 a2520e00 mod 23/23 con 20d52070/208d1070 cgu 22000012/220002/2000f322/
-30101 clc 0/10` (CON2's divider 1300 is the governor's 26 MHz idle at that moment); at the switch:
-`ebu 1000040 … mod 20/20 … cgu 22000812/420002/2000e122/30505`. Every write is the one meant:
-SDCMSEL cleared (5000040 → 1000040), burst length 1 (23 → 20), phase 2 byte 08, OSC's phase 2
-power and bypass bits (0x404, as the patches), CPU undivided (E122), AHB on phase 2 (420002), and
-CON2's EBU_CLKSEL still 2 (PLL; bsp CGU.cfg bits 6:4). The SDRAM word, line and guard checks
-passed at 208 MHz and the NOR lines failed; back on the PLL the NOR read right again (no 80).
+**Hardware: on the owner's S66 the NOR fails at 208 MHz, nothing else** (kit 06e638b6, profile 0
+below). The fail-safe worked: `cpu: 208 MHz failed (04: flash), cap 104 MHz`, the phone running on
+at 104. Before: `ebu 5000040 4b43 a2520e00 mod 23/23 con 20d52070/208d1070 cgu
+22000012/220002/2000f322/ 30101 clc 0/10` (CON2's divider 1300 is the governor's 26 MHz idle at that
+moment); at the switch: `ebu 1000040 … mod 20/20 … cgu 22000812/420002/2000e122/30505`. Every write
+is the one meant: SDCMSEL cleared (5000040 → 1000040), burst length 1 (23 → 20), phase 2 byte 08,
+OSC's phase 2 power and bypass bits (0x404, as the patches), CPU undivided (E122), AHB on phase 2
+(420002), and CON2's EBU_CLKSEL still 2 (PLL; bsp CGU.cfg bits 6:4). The SDRAM word, line and guard
+checks passed at 208 MHz and the NOR lines failed; back on the PLL the NOR read right again (no 80).
 EBU_CON's BUSCLK and BFCON's EXTCLOCK divide the **LMB** clock (bsp EBU.cfg), not the EBU_CLKSEL
 source; if the LMB follows the AHB, phase 2 doubles the S66's burst flash clock (EXTCLOCK 1, LMB/2:
-52 → 104 MHz) with RCR 20CF's latency set for 52 MHz, past what the 880D's burst read allows,
-while the SDRAM (BUSCLK LMB/2) would run at 104 MHz with its 52 MHz timings, which it can
-(SDRMREF's refresh then comes twice as often). That fits a NOR-only failure; it is the working
-hypothesis, not a measurement. The C75/CX75 patches don't change BFCON; their phones' flash and
-BFCON were not compared.
+52 → 104 MHz) with RCR 20CF's latency set for 52 MHz, past what the 880D's burst read allows, while
+the SDRAM (BUSCLK LMB/2) would run at 104 MHz with its 52 MHz timings, which it can (SDRMREF's
+refresh then comes twice as often). That fits a NOR-only failure; it is the working hypothesis, not
+a measurement. The C75/CX75 patches don't change BFCON; their phones' flash and BFCON were not
+compared.
 
-**Two NOR profiles (2026-12-18).** The switch now tries the patches' setup first (profile 0); if
-only the NOR check fails it goes back to the PLL, checks again and tries profile 1: BFCON's
-EXTCLOCK one step slower (LMB/2 → LMB/4; LMB → LMB/2) and, where clock feedback's DTALTNCY is the
-field's 2 × (EXTCLOCK + 1), that latency with it (4B43 → 8BC3). A burst flash clock that doubles
-with the AHB is then 52 MHz again; one that doesn't runs at 26 MHz, slower but in spec. SDRAM keeps
-its clocks in both: slowed, its refresh would be too. Leaving 208 MHz restores BFCON. The profile
-that worked is tried first next time. After each attempt the governor logs `cpu: 208 MHz ebu
-profile P tried F nor A want W got G`: the profile, the faults of the profiles before it (a byte
-each) and the first NOR word that read back different, so a failure on the phone says whether the
-NOR returns shifted data (latency) or garbage. Not yet run on hardware; the emulator models no EBU
-clock domains, so it checks the sequence only: profile 0 as before, and a build forced to start at
-profile 1 switches with BFCON 8BC3 and passes the checks and `test/emu/cpu_star_test.py`.
+**Two NOR profiles.** The switch tries the patches' setup first (profile 0); if only the NOR check
+fails it goes back to the PLL, checks again and tries profile 1: BFCON's EXTCLOCK one step slower
+(LMB/2 → LMB/4; LMB → LMB/2) and, where clock feedback's DTALTNCY is the field's 2 × (EXTCLOCK + 1),
+that latency with it (4B43 → 8BC3). A burst flash clock that doubles with the AHB is then 52 MHz
+again; one that doesn't runs at 26 MHz, slower but in spec. SDRAM keeps its clocks in both: slowed,
+its refresh would be too. Leaving 208 MHz restores BFCON. The profile that worked is tried first
+next time. After each attempt the governor logs
+`cpu: 208 MHz ebu profile P tried F nor A want W got G`: the profile, the faults of the profiles
+before it (a byte each) and the first NOR word that read back different, so a failure on the phone
+says whether the NOR returns shifted data (latency) or garbage. Profile 1 has not run on hardware;
+the emulator models no EBU clock domains, so it checks the sequence only: profile 0 as before, and a
+build forced to start at profile 1 switches with BFCON 8BC3 and passes the checks and
+`test/emu/cpu_star_test.py`.
 
-**A stop within 30 s is not repeated (2026-12-18).** A check can't catch a core that fails at
+**A stop within 30 s is not repeated.** A check can't catch a core that fails at
 208 MHz later, or a bus that hangs. 208 MHz is applied as a trial: the system settings' key
 `cpu_208_trial` is set before the switch and cleared 30 s later (`cpu: 208 MHz ran 30 s, kept`).
 A start that finds it set with the cap at 208 starts at 104 MHz, sets the cap back and logs

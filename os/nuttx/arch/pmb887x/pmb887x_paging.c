@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * Demand paging of a RAM-boot image's paged section (D89, doc/spikes/S-demand-paging.md).
+ * Demand paging of a RAM-boot image's paged section (D89, doc/paging.md).
  *
  * ld.script links the big optional libraries at PMB887X_PAGED_VBASE, which is no RAM, and loads
  * them after .data. Every page of that range starts unmapped. Resident (from boot): a fault maps

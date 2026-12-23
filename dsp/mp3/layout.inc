@@ -78,7 +78,7 @@
 .equ FIFO_WORDS 0880
 .equ FIFO_END 7380
 
-// Shared words of direct output (doc/hw/dsp-memory-map.md fact 29)
+// Shared words of direct output (doc/hw/dsp-memory-map.md fact 36)
 .equ REQ D560				// block requests the ARM made (a count)
 .equ TAKE D561				// FIFO words the request takes; zeros fill the rest of the block
 .equ ACK D562				// the last request answered

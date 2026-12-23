@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 #
-# services/telephony (S8.3, D30, D64): starts OsmocomBB's layer23 app from third_party/siegsm:
+# services/telephony (D30, D64): starts OsmocomBB's layer23 app from third_party/siegsm:
 # the mobile app with the modem app's GPRS stack in it. Built only with FW89_TELEPHONY (every
 # tools/fw89.py image); without it this directory adds nothing.
 if(NOT FW89_TELEPHONY)

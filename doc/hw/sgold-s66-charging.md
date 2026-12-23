@@ -1,11 +1,12 @@
 # S66 and S65 charging
 
 The SGOLD stocks' charging, function by function against the EL71's ([charging.md](charging.md)
-facts 1–75), and what FW89 does with it. Addresses are S66v34's (the same as the Cingular image in
-Ghidra at every address cited); the S65's are S65v58's where given. Sources: Ghidra headless
-(`tools/re/ghidra_facts.sh`) on /workspace/ghidra-projects/S66 and S65, raw disassembly of the
-dumps, the extractor `tools/re/stock_charging.py` over every SGOLD dump, and a stock trace in the
-emulator with its charger (2026-12-18, below). No code is transcribed and no table is committed.
+facts 1–75), and FW89's hardware side of it. FW89's charging states and thresholds are in
+[../powerd.md](../powerd.md#charging-supervision). Addresses are S66v34's (the same as the Cingular
+image in Ghidra at every address cited); the S65's are S65v58's where given. Sources: Ghidra
+headless (`tools/re/ghidra_facts.sh`) on /workspace/ghidra-projects/S66 and S65, raw disassembly of
+the dumps, the extractor `tools/re/stock_charging.py` over every SGOLD dump, and a stock trace in
+the emulator with its charger (below). No code is transcribed and no table is committed.
 
 ## Summary
 
@@ -40,7 +41,7 @@ C72, C75, CF75, CX75, M75, ME75) has the same data apart from the pulse length (
 | 16 | **Full** (A0AA6C78): the pulsed path at duty ≤ 20, the others at request 0. In the trace the duty fell 5 a check to 25 and the next check went to state 1 with GPIO 44 low and no register write. | s66 | Ghidra; trace 438 s | verified (emulated) |
 | 17 | **Unplugged** in state 7 the stock stayed in state 7 for 40 s with no supply-gone event reaching the battery process; whether that is the stock or the emulator's accessory side is open. | s66 | trace 528.8 s | observed (emulated) |
 
-## The trace (2026-12-18)
+## The trace
 
 pmb887x-emu 2f6ddc8e, device `siemens-s66`, the S66v34 dump; the charger toggled with
 `qom-set /machine/peripheral/PMIC charger true`, the battery voltage with
@@ -52,7 +53,7 @@ current. A short S65v58 run showed the same set-up and the 0x00 write; its pulse
 
 ## CX70
 
-CX70v56 (the lg3 dump) against S66v34, 2026-12-22. `stock_charging.py --check` and
+CX70v56 (the lg3 dump) against S66v34. `stock_charging.py --check` and
 `stock_battery.py --check` pass on it. Compared by instruction, with branch and literal addresses
 masked:
 
@@ -78,7 +79,7 @@ with its battery readings plausible, but never with a wall charger.
 A supply on the PMIC's USB bit (IRQ_STATUS_2 = 10) is refused ("unsupported"), as on SGOLD2 (D98).
 What is known about it:
 
-- The CX70v56 stock in an emulator changed to raise that bit (2026-12-22) wrote CHARGE_CONTROL = 93
+- The CX70v56 stock in an emulator changed to raise that bit wrote CHARGE_CONTROL = 93
   (400 mA, bit 4) once and held GPIO 44 high without pulses: supply class 2 of fact 12's table. That
   is the stock's code on a made-up signal, not a phone.
 - A real CX70 with a third-party DCA-510 type cable, which its stock doesn't recognise as an

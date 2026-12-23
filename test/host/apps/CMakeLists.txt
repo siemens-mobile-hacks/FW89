@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 #
 # Apps' own logic that needs no UI, with ASan and UBSan: the Files app's operation thread
-# (apps/files/fop.c, T6.2), and the viewer's (apps/viewer/tv.c).
+# (apps/files/fop.c), and the viewer's (apps/viewer/tv.c).
 enable_language(C)
 find_package(Threads REQUIRED)
 set(APPS_SANITIZE -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer)

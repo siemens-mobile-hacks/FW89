@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Command 53 HELLO_SUM (FW89 spike S0.3).
+// Command 53 HELLO_SUM.
 //   parameters: n (0..26), then n 16-bit values
 //   reply:      pipe[1] = low word, pipe[2] = high word of the unsigned sum; ack -53
 //               n > 26 is rejected (ack 0)

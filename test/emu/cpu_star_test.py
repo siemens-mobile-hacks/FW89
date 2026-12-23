@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""* held at power-on: 104 MHz for that boot only (doc/hw/keypad.md fact 16).
+"""* held at power-on: 104 MHz for that boot only (doc/hw/keypad.md fact 20).
 
 On a copy of the board's fullflash with FW89 installed, three boots of the same flash:
   1. the cap at 208 MHz: chosen in Settings → Processor on SGOLD phones, the default on SGOLD2;

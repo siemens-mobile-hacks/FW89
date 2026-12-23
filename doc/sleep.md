@@ -1,0 +1,286 @@
+<!-- SPDX-License-Identifier: MIT -->
+# CPU clock governor and deep sleep
+
+How FW89 picks the CPU's clock while it runs and while it waits, and how it stops the clocks
+between paging blocks. The hardware and the stock's sequences are in
+[hw/clocks.md](hw/clocks.md) (its facts are cited here as "fact N"); what wakes an idle phone is in
+[power-wakeups.md](power-wakeups.md). The interface is `platform/include/platform/cpu.h`, the code
+`platform/cpu`, `hal/src/boot/clock.c` and `hal/src/sccu`. Decisions: D65, D70, D86.
+
+| State | Clocks | When |
+|---|---|---|
+| Running | 208 MHz, or the user's cap | any thread or handler runs |
+| Idle at 208, 104 or 52 MHz | the CPU divider alone | the idle thread waits and a client asked for that level |
+| Idle at 6.5 MHz | AHB and EBU on the 26 MHz oscillator, SDRAM in self-refresh | the idle thread waits, no request, no DMA |
+| SCCU sleep | oscillator and PLL off, CPU and GSM timer stopped | as above, and the next event is more than 8 TDMA frames away |
+
+The SGOLD boards have the CPU divider only (26, 52, 104 MHz, and 208 MHz as an option,
+[hw/sgold-s66-clocks.md](hw/sgold-s66-clocks.md)) and no SCCU sleep.
+
+## The running clock and its cap
+
+All SGOLD2 phones run at 208 MHz: `hal_boot_early()` ends there, with the stock EL71's mode
+(facts 8, 9; the register steps are in [hw/clocks.md](hw/clocks.md) "Sequence"). fSYS, FPI1 and
+AHB_PER stay at 52 MHz and the EBU at 104 MHz, so no peripheral clock, baud rate or flash timing
+depends on the running clock, and time follows the STM (D47). The stock S75 and S68 never select
+208 MHz (facts 10, 21, 22); FW89 runs them at it all the same.
+
+The user can cap it: Settings > Processor offers 208 MHz (default), 104 MHz and "52 MHz (best
+effort)", kept as `cpu_max_mhz` in the UI's "system" settings (`FW89_SYS_CPU_MAX_MHZ`) and applied
+when the UI starts. `fw89 cpu max [208|104|52]` sets it until the next start. The switches
+themselves are in [hw/clocks.md](hw/clocks.md#the-running-clocks-cap).
+
+Two clients lift the running clock to 104 MHz through a 52 MHz cap; every other request concerns
+the waits only:
+
+- **`CPU_CLIENT_SIM`:** from the start of each ATR and APDU to its end (`cpu-info: clock cap=52
+  run=104`). hal/src/sim also takes every received byte in the module's interrupt into a 512-byte
+  ring (the stock's IMSC = ERR | OK, gsm-l1-calibration.md facts 12, 15), so a reader that is held
+  off loses nothing. Polling the bytes, one every 118 µs, doesn't survive a preemption: the stack
+  then resets the card.
+- **`CPU_CLIENT_RADIO`:** as long as a dedicated or packet channel is open. The scan and the camp
+  stay at the cap.
+
+**What a cap costs** (emulator, EL71 debug image; the share of a sample's length that `fw89 decode
+FILE --time` takes for assets/samples):
+
+| Decoder (sample) | 208 MHz | 104 MHz | 52 MHz |
+|---|---|---|---|
+| pvmp3 (01-morning-waltz.mp3) | 9.7 % | 19.6–19.9 % | 40.4 % |
+| pvaac (02-sunrise-parade.m4a) | 11.2 % | 22.6–22.8 % | 57.2 % |
+| tremor (06-blue-hour.ogg) | 13.0 % | 32.0–32.2 % | 51.7 % |
+| opencore-amrnb (05-night-bells.amr) | 4.6 % | 7.7–7.8 % | 15.1 % |
+| flac-dsp (03-spring-sea.flac) | 4.8 % | 5.4–6.5 % | 7.6 % |
+
+At 104 MHz registration, GPRS and calls work as at 208, and Java runs at half the speed (the EL71's
+debug VM needs about 80 % of 208 MHz for a 100 ms tick MIDlet). At 52 MHz GPRS takes twice as long,
+and in the emulator GPRS after a call fails on the EL71, S75 and S68: it is not proven at that cap.
+Boots at 104 and at 52 MHz bring the SIM up once and register (8 of 8 on each of the three boards).
+
+## The idle levels
+
+NuttX's `up_idle()` masks IRQ and calls `cpu_idle()`, which waits through `hal_clock_wait()` at the
+lowest level allowed. The levels are the stock's (facts 13, 14, 16).
+
+- **Back at the running clock before any handler.** IRQ and FIQ stay masked across the wait, the
+  clock and SDRAM are restored, and the interrupt is taken after `up_idle()` unmasks. No handler
+  ever runs slower than the running clock, and nothing is restored in the IRQ entry.
+- **No peripheral clock changes** ([hw/clocks.md](hw/clocks.md) "Clock dependencies").
+- **A running DMA channel forbids self-refresh:** the 6.5 MHz level falls back to 52 MHz while
+  DMAC_EN_CHAN shows one, checked in the HAL with IRQ masked.
+- **Requests:** a client asks for a minimum idle level (`cpu_request()`); the highest wins, never
+  above the running clock. The policy keeps the resulting level, so the idle path reads one byte.
+- NuttX's own PM framework (`CONFIG_PM`) is not used: it decides over seconds, the stock at every
+  idle entry.
+
+| Client | Request | While |
+|---|---|---|
+| audio | 52 MHz | the DSP (or the SGOLD's output) plays |
+| java | 52 MHz | a suite runs and is shown; a minimized run holds nothing (`fw89_java_shown`), and the MIDlet sees no change. A call or the switcher in front is not minimized |
+| video | 208 MHz | a video plays, so a frame's decode never starts with a switch up; dropped at pause, the end and close |
+| camera | 52 MHz | the camera interface writes SDRAM on its own |
+| l1 | a higher level | the scan, the synchronisation and a dedicated or packet channel; **nothing while camped** |
+| radio, sim | 104 MHz | as above: these also lift the running clock |
+
+The UI holds nothing: its timers wake the CPU at full speed, and the display's DMA is covered by
+the DMA rule. A floor changes only the waits, never the speed code runs at. JBenchmark on the
+emulated S75 scores the same with the governor on and off.
+
+`fw89 governor on|off` switches the governor at run time (on at boot); off, the idle thread waits
+at the running clock. `fw89 cpu-info [reset]` prints the time and waits per level, the switches and
+their worst times, the requests, the cap and the real clocks from the CGU registers
+(`cpu-info: clock cap=104 run=104 cpu_mhz=104 ahb_mhz=104 fpi1_mhz=52`).
+
+## The SCCU sleep
+
+The stock's deepest idle state (facts 27–50), on the SGOLD2 phones, on at boot. `fw89 sleep off`
+turns it off until the next start. A phone that turns off by itself with the screen off (the PMIC
+watchdog) would be a sign to do that.
+
+**When.** The idle thread sleeps when all of this holds, with the screen on or off:
+
+- the policy allows the 6.5 MHz level and no DMA channel runs;
+- no veto: `fw89 sleep off`, a UART peer on the connector (`accessory_uart_peer()`: the stock
+  doesn't sleep with a data cable, a USB cable or a boot box either, fact 48), or USB, which needs
+  the PLL even while it waits for a bus reset;
+- the 32 kHz reference has been measured (facts 27, 28, 41);
+- the Bluetooth controller is asleep or off ([hw/bluetooth.md](hw/bluetooth.md#controller-sleep));
+- every client leaves more than 8 frames (`HAL_SCCU_MIN_FRAMES`).
+
+**The clients** are the stock's three (fact 30):
+
+| Client | Limit |
+|---|---|
+| PMIC watchdog | toggled right before the sleep if 450 ms have passed since the last toggle; no sleep goes past 2.2 s after it (`hal_pmic_wdt_sleep_us()`) |
+| OS | two TDMA frames (9.23 ms) before the first OS timer (`hal_os_sleep_budget_us()`) |
+| Layer 1 | the frames to its next scheduled receive, less 2 (`gsm_l1_sleep_frames()`); nothing while it has a dedicated, packet or synchronisation job |
+
+FW89 adds one limit the stock doesn't have: the watchdog policy's 5 s lease
+([hw/watchdog.md](hw/watchdog.md), "FW89's policy"). A lease that runs out stops the serving for
+good and its renewal runs only after the wake-up, so a sleep ends 200 ms before it would run out
+(`HAL_PMIC_WDT_LEASE_MARGIN_US`).
+
+**How.** `hal_sccu_sleep(frames)` runs the stock's routine (facts 31, 33) from SRAM with its values.
+As in the stock it is aligned to the frame: layer 1's mid-frame interrupt off, one 6.5 MHz wait, and
+the sleep only if that wait ended on the frame interrupt, which is consumed. Every client is told
+the frames slept plus that frame. The one-time set-up is the stock's per phone (facts 34, 42).
+
+- **The tick** (GPTU0) is paused across the sleep; afterwards the missed ticks run and the timers
+  that are due expire, as the stock adds the frames to its tick count.
+- **The time:** the sleep measures the real time from the GSM timer (the frames slept plus the TPU
+  counter's difference, fact 43) and adds to `hal/stm.h`'s time only what the STM didn't count. That
+  is right whether the STM stops with the oscillator (as the stock assumes and the emulator does,
+  fact 44) or not.
+- **The frame timing:** a sleep's length comes from the 32 kHz clock, so the phone's frame grid
+  drifts from the cell's (fact 46). Layer 1 corrects it as the stock does, once per paging period
+  from the block it reads (fact 47): `gsm_l1_slept()` counts the skipped frames towards the timing
+  tracker's and the AFC loop's updates. Without it every own paging block fails after about 840
+  sleeps.
+- **Paging and BCCH blocks end early,** as the stock's: after the first and the second burst layer 1
+  asks the DSP whether it has decoded the block, and leaves the other bursts to the air
+  (gsm-l1-dsp.md fact 61).
+- The paging plan also holds with AGCH-reserved blocks (BS_AG_BLKS_RES ≠ 0) and in limited service.
+
+Not built into RAM-booted debug images (`CPU_SCCU_SLEEP`): the EL71's SRAM has no room for the
+routine, and a RAM boot comes over a cable or the boot box, with which there is no sleep anyway.
+
+### With layer 1 off
+
+The stock has no counterpart. When layer 1 releases the TPU, platform/cpu runs the TPU's frame
+counter in its place, with no frame program and no RF, because the sleep's entry and exit need the
+frame interrupt (facts 29, 33). RF set-up reserves the TPU before it initialises the transceiver
+(`cpu_sleep_radio()`), and during a search or any other layer-1 operation only layer 1 may offer
+frames: a missing cell alone never overrides its veto.
+
+- **Length:** the OS's next timer and the PMIC watchdog, at most 476 frames (2.2 s). Longer sleeps
+  would need the PMIC watchdog's period changed, which the stock never does (watchdog.md fact 12),
+  or the watchdog off, which the hang protection forbids.
+- **Wake sources:** the OS timer, the watchdog, keys (HWWAKEUP KPD_EN), the RTC (RTC_EN, with the
+  RTC interrupt enabled too, fact 50), the SIM (SIM_EN), and the charger and accessory interrupts
+  (bit 16, on the S75 EXT_EN).
+- **The 32 kHz reference** is measured again every 15 minutes and when the board temperature moved
+  more than 5 °C (powerd passes it every 5 s, `cpu_sleep_temperature()`; its first sample enables
+  this mode).
+- **The clock:** after a new valid reference, every 2 minutes, and after sleeps of at least 1 s, the
+  next idle pass reads the RTC's CNT and T14 and corrects CLOCK_REALTIME only. The SGOLD2 RTC has no
+  documented trim, so software accumulates the crystal's error from REFOUT between samples (facts
+  41, 46); setting the time resets it.
+
+### Differences from the stock
+
+- After a paging block the stock sends BB_OFF and IDLE and measures the neighbours at every other
+  wake-up (fact 39, gsm-l1-dsp.md fact 61). FW89 measures in the three frames after every block and
+  leaves the DSP in its receive state; the stock's order in a wake-up that measures isn't traced.
+- FW89's DSP has decoded a block after two bursts, the stock's after one. The cause is FW89's
+  receive path (gsm-l1.md fact 27), not the sleep.
+- The watchdog's lease, above, and the debug images' CPU-load count (`CONFIG_SCHED_CPULOAD_EXTCLK`,
+  fed from the tick interrupt), which counts a sleep as idle time.
+- The E71 is built like the EL71 (D-cache steps, HWWAKEUP), but its stock was not traced.
+
+### Counters
+
+`fw89 sleep` prints: on or off, the vetoes, `client` (layer 1 gives frames), `timer` (the TPU runs
+without layer 1), the reference's state and `rtc_syncs`; the sleeps, `early` (ended by another
+interrupt), `abandoned` (the CPU clock didn't stop), `missed` (the wait before it didn't end on the
+frame interrupt), the longest, the time asleep, `stm_lost_ms`, and the refused sleeps by reason
+(`short_os`, `short_wdt`, `short_bt`) with the timers that caused most of them; then layer 1's blocks
+(decoded, bad CRC, lost) and timing moves. `fw89 cpu-info` has a `level=sccu` line. powerd logs an
+hourly summary ([powerd.md](powerd.md#power-summary)).
+
+## Tests and results
+
+| Test | Checks |
+|---|---|
+| HAL suites `clock` and `sim` | every level, the restore before the handler, SDRAM's contents, the caps |
+| `test/emu/cpu_test.py` | idle residency, governor off and on, audiod's request without underruns |
+| `test/emu/java_hidden_test.py` | javad's request goes while a MIDlet is minimized and comes back |
+| `test/emu/sccu_sleep_test.py` (`sccu-sleep`; `--soak-ms` for longer runs) | the stock's sleeps traced, then FW89's camped, screen on and off |
+| `test/emu/sccu_off_test.py` | GSM off: sleeps, watchdog gaps, time, key and charger wake, then GSM again through DRX |
+
+`sccu_sleep_test.py`, no data cable, stock 120 s, FW89 300 s with the screen on and 600 s off:
+
+| | EL71 | S75 | S68 |
+|---|---|---|---|
+| stock: sleeps, median frames asked, oscillator off | 184, 95, 64.3 % | 267, 95, 91.2 % | 267, 95, 89.9 % |
+| FW89, screen on / off: SCCU residency | 87 / 88 % | 87 / 87 % | 87 / 88 % |
+| FW89, screen off: sleeps / paging periods | 1548 / 1275 | 1551 / 1277 | 1549 / 1276 |
+| FW89, on / off: own blocks decoded; bad CRC, lost | 640 / 1277; 0, 0 | 642 / 1280; 0, 0 | 641 / 1277; 0, 0 |
+| FW89, on / off: abandoned sleeps | 0 / 0 | 1 / 0 | 0 / 0 |
+| FW89: PMIC watchdog gaps (emulator's window 0.372–2.954 s) | 0.45–0.91 s | 0.45–0.92 s | 0.45–0.49 s |
+| FW89, screen off: blocks ended after 1 / 2 bursts | 13 / 1284 | 13 / 1287 | 13 / 1284 |
+
+The clock stays within 1 s of the RTC. The stock EL71's lower figure is its two long awake
+stretches (fact 38). About one sleep in five ends at an OS timer (the watchdog's check, powerd's
+battery reading), as the stock's own timers would. In 30-minute runs (3825 paging periods) every
+own paging block decoded on all three phones. With the sleep off the watchdog's toggles are
+0.58–2.18 s apart.
+
+The emulator models neither current nor SDRAM self-refresh
+([emu-gaps/2026-12-10-sdram-self-refresh.md](emu-gaps/2026-12-10-sdram-self-refresh.md)), and it runs
+the same number of instructions per second at every clock.
+
+## Open
+
+- About one 6.5 MHz wait per sleep ends on another interrupt than the frame's (`missed`), so the
+  sleep starts a frame later. Which interrupt isn't traced.
+- About one sleep in 3500 is abandoned; the blocks around it decode.
+- Everything about current, and the points below, is unverified on a phone.
+
+### Hardware check: the governor
+
+1. Charge the phone full, take the charger off and let it rest for 15 minutes.
+2. Boot the image, no SIM needed. Close the kit's terminal session except for the console.
+3. `fw89 governor off`, then `fw89 powerd status`: note `mv=` and `percent=`. Leave the phone on the
+   home screen until `screen=off`, then untouched for **2 hours**.
+4. `fw89 powerd status` again, and `fw89 cpu-info` (with the governor off, `switches=0`).
+5. Recharge full, rest 15 minutes, boot again, and repeat 3–4 with `fw89 governor on`.
+6. Compare the two drops. Doing "on" first one day and "off" first the next cancels the battery's
+   own drift.
+
+Expect a smaller drop with the governor on; its size isn't known. A difference below 10 mV or one
+percent over 2 h is within the gauge's noise; then run 4 hours. A hang or a reset during step 5, or
+wrong colours or garbage when the screen lights again, points at the self-refresh or the EBU switch:
+keep the console log. Only hardware can also show the real switch times (cpu-info's
+`worst_down_us`/`worst_up_us`) and the S75 and S68 at 6.5 MHz from 208 MHz (their stock switches from
+104 MHz).
+
+### Hardware check: current
+
+An ammeter in series with the battery's + terminal (or a bench supply at 3.8 V on the battery
+contacts), averaging over at least 60 s; the stock, and FW89 with `fw89 sleep off` and on:
+
+1. SIM in, on the network, no cable, no headset, no card activity. Boot, wait for the idle screen
+   and registration, then 2 minutes more.
+2. Screen on: the average over 60 s while the backlight is on.
+3. Screen off: wait 30 s, then the average over 5 minutes.
+4. FW89: plug the data cable and note `fw89 sleep` and `fw89 cpu-info` (`veto=cable` while plugged is
+   expected; the counts cover the time unplugged).
+5. After 30 minutes unplugged the phone must still be on (the PMIC watchdog served).
+
+Expect FW89 with the screen off close to the stock. `fw89 sleep off` lasts until the next start and
+needs the console, so set it before unplugging.
+
+### Hardware check: the STM across a sleep
+
+Settles fact 44; FW89's time is right either way.
+
+1. Debug image, SIM in, on the network, data cable plugged: `fw89 cpu-info reset`, then `fw89 time`
+   (note `now` and `rtc`).
+2. Unplug the cable, let the screen go off, wait 10 minutes.
+3. Plug the cable; at once `fw89 time` and `fw89 sleep`.
+4. Δnow − Δrtc must be within ±2 s. Then compare `ms=` with `stm_lost_ms=`: equal within 1 %, the STM
+   stops while the oscillator is off; 0, it runs on; in between, it runs slower.
+
+### Hardware check: GSM off, and Bluetooth
+
+- GSM off: current, the crystal correction over time and temperature, key, charger and RTC wake with
+  the screen off, and an hour without a watchdog shutdown.
+- Bluetooth on (an S75 with GSM off once lost about 6.5 % an hour overnight because Bluetooth kept it
+  out of deep sleep; the fix is verified in the emulator only):
+  - the log has `controller ready ... sleep=on`; `refused` means the phone still can't sleep with
+    Bluetooth on;
+  - after a night, `powerd: use` lines with a high `sleep` share;
+  - a paired device still connects while the screen is dark, with no `bt: dump`;
+  - with a device connected and quiet, `bluetooth: sniff status=00` and a high `sleep` share;
+  - attempts to reach an absent paired device back off to 21 minutes, and the screen turning on
+    tries at once.

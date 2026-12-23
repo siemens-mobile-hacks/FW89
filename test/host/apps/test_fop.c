@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * apps/files/fop.c on the host (T6.2): scan, the space a copy needs, free names, copy, move and
+ * apps/files/fop.c on the host: scan, the space a copy needs, free names, copy, move and
  * delete of trees on the operation thread, and that a copy which fails or is cancelled leaves
  * nothing at its destination.
  *

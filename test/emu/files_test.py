@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""Acceptance run of the Files app (doc/tasks/T6.2-file-manager.md) on the phone as built: the
+"""Acceptance run of the Files app (doc/ui/README.md) on the phone as built: the
 debug image and a 128 MiB
 FAT32 card image made here (make_card: Latin, Cyrillic, CJK and Hangul names, WAV songs, fixed
 dates).

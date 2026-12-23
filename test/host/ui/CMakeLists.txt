@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 #
-# The UI on the host (T4.2, T4.4, T6.1): per board, ui_host_<board> renders test/ui/shell.walk
+# The UI on the host: per board, ui_host_<board> renders test/ui/shell.walk
 # (the shell around Developer and a stand-in Messages: the switcher, the HUD, END, the power
 # screens; "shell-") and test/ui/idle.walk (the idle screen, menu and keypad lock; "idle-")
 # off-screen and compares each screenshot with test/host/ui/goldens/<board>/ exactly; the
@@ -14,7 +14,7 @@
 # services/telephony on the host bus ("svc telephony", "saw" in runner.c); so does
 # test/ui/power-menu.walk (the idle screen's END menu, GSM off and on, END held: "power-") and
 # test/ui/developer.walk (Developer → System log and Logging: "developer-").
-# ui_settings_<board> has the apps settings and about (T6.3) and renders test/ui/settings.walk
+# ui_settings_<board> has the apps settings and about and renders test/ui/settings.walk
 # ("settings-"), with the licence data tools/licenses makes for the board's density (no NuttX
 # objects on the host, so only NuttX's general notices). ui.licenses.<board> unpacks every
 # packed licence text and compares it with the plain one (test_licenses.c).

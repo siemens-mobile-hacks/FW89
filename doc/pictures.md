@@ -1,0 +1,123 @@
+# Pictures
+
+How FW89 decodes pictures for the Pictures viewer, wallpapers and Java: the decoders, their limits
+and memory, the viewer's behaviour, speed and tests. The viewer's screens and keys are in
+[ui/README.md](ui/README.md), "Pictures". Covers and wallpaper fitting are in
+[mediad.md](mediad.md).
+
+The calls are `mediad/picture.h` in `services/mediad`, and the same as `fw89/picture.h` in the SDK:
+
+- `pic_probe` tells what a file is from its first bytes.
+- `pic_open` decodes it to RGB565, fitted into a box with its aspect kept and never enlarged.
+- `pic_next` gives an animation's next frame.
+
+They run on the caller's thread; a progress callback (0 to 1000) can cancel.
+
+| Option | Effect |
+|---|---|
+| `crop` | decodes only a rectangle of the picture, in its own pixels before any Exif turn. Every decoder takes it; JPEG skips what lies outside |
+| `PIC_OPEN_PREVIEW` | only a JPEG's Exif thumbnail; `-ENOENT` without one |
+| `PIC_OPEN_NATIVE` | a JPEG at libjpeg-turbo's own M/8 scale without a second scaling: up to about twice the box |
+
+## Decoders
+
+One small decoder per format, each feeding one row-streaming box filter, so only the fitted copy
+stays in memory.
+
+| Format | Decoder | Licence | Code (EL71) | Kinds |
+|---|---|---|---|---|
+| JPEG | libjpeg-turbo 3.2.1, decoder only | IJG | 87 KB, ARM code at `-O2` | baseline, extended, progressive; Huffman and arithmetic; any sampling; greyscale, YCbCr, RGB, CMYK; Exif orientation. Not 12-bit, lossless or hierarchical |
+| PNG | FW89's own on miniz's tinfl | MIT | 3.0 KB + 8.2 KB shared with Java | every colour type and depth, tRNS; rows streamed; Adam7 whole |
+| GIF | FW89's own (`gif.c`) | MIT | 3.6 KB | transparency, disposal 1 to 3, local palettes, interlacing, animation |
+| BMP, TGA, PNM (P5, P6) | stb_image 2.34 | MIT or public domain | 8.2 KB | decoded whole |
+| WebP | SimpleWebP | BSD-3-Clause | 25.8 KB | lossy, lossless, alpha; not animated |
+| WBMP, ICO, CUR | FW89's own | MIT | 0.4 KB | an ICO's largest entry, PNG or BMP |
+
+- **JPEG** decodes at the smallest M/8 scale that covers the box, with the fast integer transform
+  and plain upsampling, which the box filter averages away. It is the one JPEG decoder for pictures,
+  covers and Java. A smaller decoder such as TJpgDec is no replacement: Siemens phones' own photos
+  use one Huffman table pair for all three components, which it refuses.
+- **GIF:** a still streams its rows, an interlaced one in bands of 1 MB, reading the file once a
+  band. An animation keeps one RGB565 canvas of its size.
+- **SimpleWebP** is the smallest usable decoder. If it shows more bugs, libwebp's decoder costs 28
+  KB more and is the better fuzzed one.
+- LVGL's decoders aren't used: they decode whole pictures, and `services/` may not include LVGL.
+
+## Limits and errors
+
+Checked before anything is allocated:
+
+| Limit | Result |
+|---|---|
+| a side over 16,384; over 64 MP streamed (baseline JPEG, PNG, WBMP, still GIF); over 4 MP for decoders that hold the whole picture, animated GIFs too | `-EFBIG`, "Picture too large" |
+| the decoder's estimate doesn't fit one free block, or less than 1.5 MB is free besides it, anywhere | `-ENOMEM`, "Not enough memory" |
+| a file that is damaged or ends early | `-EBADMSG`; a JPEG shows the rows it got and the rest grey |
+
+- **JPEG heap:** libjpeg-turbo's allocations are counted and capped: 16 MiB for a picture
+  (`PIC_JPEG_HEAP`), 1.5 MiB for a cover, 4 MiB for Java. A baseline photo of any size needs only a
+  few rows; a progressive one keeps every coefficient, about 3 bytes a pixel. A progressive photo
+  past the cap or the free heap shows its Exif thumbnail, marked as a preview; without one, "Picture
+  too large".
+- **JPEG errors** return through `setjmp`/`longjmp`, never `abort()`. On the phone these are FW89's
+  own (`third_party/libjpeg-turbo/fw89/jfw89jmp.S`): NuttX has none here, and GCC's builtins don't
+  switch between libjpeg's ARM code and Thumb callers. Warnings don't fail a decode.
+
+Peak heap on the host (x86-64):
+
+| Picture | Box of 240 | Box of 1024 |
+|---|---:|---:|
+| JPEG baseline 4000 × 3000 | 119 KB | 1.6 MB |
+| JPEG progressive 1280 × 1024 | 4.0 MB | 5.6 MB |
+| JPEG progressive 2000 × 1500 | 8.9 MB | 10.4 MB |
+| PNG RGB 4000 × 3000 | 189 KB | 1.6 MB |
+| PNG RGBA 2000 × 2000 | 174 KB | 2.1 MB |
+| WebP lossy 2000 × 1500 | 7.3 MB | 8.7 MB |
+| WebP lossless 1000 × 1000 | 4.6 MB | 6.4 MB |
+| GIF 240 × 320, 10 frames | 266 KB | 335 KB |
+| GIF 2000 × 2000, interlaced | 1.2 MB | 3.2 MB |
+| BMP 1600 × 1200 | 5.6 MB | 7.0 MB |
+| TGA 1000 × 1000 | 3.0 MB | 4.8 MB |
+
+So a phone refuses a WebP of a few megapixels with "Not enough memory" instead of failing half way.
+
+## The viewer
+
+- **Nothing slow runs on the UI thread.** Probing and the folder's list run on threads, decoding at
+  priority 95, below the UI and powerd (100). The progress dialog appears only when nothing is on
+  the screen and redraws at most every 250 ms: decoding at a higher priority starves powerd until
+  the watchdog switches the phone off.
+- **Neighbours** are decoded while idle, with up to 640 KB of fitted copies kept, so stepping shows
+  them at once.
+- **Zooming** draws the fitted copy enlarged at once, then replaces it with a sharper decode: the
+  whole picture when it is at most four screens, else a window of 1.5 screens around the view,
+  decoded again when a pan leaves it.
+- **Keys:** Centre switches between Fit and 1:1 (2:1 for a picture that fits), `7` zooms in, `*`
+  out, `#` or `9` toggles full screen.
+- **Files has no thumbnails:** they would cost a decode of every picture in a folder and a cache of
+  about 2.6 KB a picture.
+
+## Speed
+
+Emulator with memory timing; not measured on a phone:
+
+| Picture | EL71 | S75 |
+|---|---:|---:|
+| 1280 × 1024 camera photo, to the screen | 1.21 s | 0.83 s |
+| the same, 1:1 sharp | 0.47 s | 0.32 s |
+| 12 MP baseline photo: its Exif thumbnail | 0.16 s | 0.23 s |
+| 12 MP baseline photo: whole | 4.05 s | 4.14 s |
+| 12 MP baseline photo: 1:1 sharp | 1.57 s | 1.34 s |
+
+`fw89 pictures state` prints the last decode's time and peak heap.
+
+## Security and tests
+
+- `third_party/` holds two fixes for bugs FW89's fuzzing found: SimpleWebP read past its input at
+  the end of a file, and stb_image 2.34 refuses some valid progressive JPEGs (its JPEG code isn't
+  compiled here). Keep them when updating.
+- Units with inverse transforms build with `-fwrapv`, because damaged data overflows their
+  arithmetic before it is clamped. `STBI_MAX_DIMENSIONS` is set to the side limit.
+- **Host** (`test/host/media/test_pictures.py`): every format and kind against Pillow, cut and
+  oversized files, cancelling, crop, preview, peak heap. `FW89_PICTURE_FUZZ=N` runs N mutations of
+  each file. `ui.pictures.<board>` checks the screens.
+- **Emulator:** `test/emu/pictures_test.py` (EL71, S75).

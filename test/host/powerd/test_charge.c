@@ -298,7 +298,7 @@ static struct amc_cycle pulse_cycle(int duty, int on, int rest, uint32_t t0) {
 
 /* The EL71 event (charging-overvoltage.md): duty at the cap of 95, one tick off in 22. As the
    stock's mode 2 (fact 75) the cycle's lowest sample is the one at the end of an off tick, when a
-   battery slot falls there: 4.6 ms of rest, not D99's 10 ms. At duty 100 every sample is in the
+   battery slot falls there: 4.6 ms of rest, not 10 ms. At duty 100 every sample is in the
    current (fact 55). */
 static void test_cycle_duty(void) {
 	struct amc_cycle c = pulse_cycle(95, 4300, 4150, 0);

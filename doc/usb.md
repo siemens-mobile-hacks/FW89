@@ -1,0 +1,154 @@
+# USB: the phone as a disk
+
+How FW89 uses the phone's USB port: when it takes the connector from the serial port, which disks a
+PC sees, how the phone's own file system is shown as FAT, and what the log says. Hardware facts, the
+stock's sequence and the traces are in [hw/usb.md](hw/usb.md). The serial side of the same connector
+is in [obex.md](obex.md). The rule in force is [D145](decisions.md).
+
+USB runs on installed SGOLD2 images only. RAM boots and SGOLD phones don't start the worker.
+
+| Phone | Status |
+|---|---|
+| S75 | works on the owner's phone (build 00c272d3) |
+| E71 | works on one phone (hwid 413, build b65c2d6a) |
+| EL71, S68 | emulator only |
+
+## Code
+
+| Part | Source |
+|---|---|
+| Cable detection, session, handing the disks over | `services/storaged/src/usb_worker.c` |
+| SCSI commands | `services/storaged/src/msc.c` |
+| The FAT view of an internal volume | `services/storaged/src/usb_files.c` |
+| Controller, serial switch, line samples | `hal/src/usb/usb.c` |
+| PMIC supply bits | `hal/src/pmic/pmic.c` |
+| Connector inputs | `platform/accessory/accessory.c` |
+| Ending the serial session | `services/obexd/src/obexd.c` (`obexd_serial_detached()`) |
+
+The worker is a kernel thread of priority 80, below the UI and powerd: building a view reads
+thousands of folder entries, and at powerd's priority it froze the screen.
+
+## Taking the connector
+
+USB and the serial port share the connector's pins through a switch
+([hw/usb.md](hw/usb.md#s75-attach-path)).
+
+1. The worker starts looking when powerd reports USB power.
+2. On the S75 it waits for the inputs of a native cable (RX, CTS, RTS and DCD all low, the stock's
+   code 77) and no received serial data for 200 ms in a row. The check is passive and goes on as
+   long as there is power, so a cable swap without a new charger event still starts USB, and a
+   powered serial adapter keeps the serial port. The other phones have a separate path and need no
+   such check.
+3. It ends the OBEX/AT session: the reader drops partial input and goes back to the startup baud
+   rate.
+4. It releases the console pins, isolates the serial switch, enables the PHY, prepares endpoint zero
+   and only then asks for the pull-up. On the S75 DCD goes low, then high, just before, as the
+   stock's cable driver has it. The other accessory pins stay inputs, because a cable may ground
+   them.
+5. It waits for the host to choose a configuration. **Until then the phone keeps its disks**, so a
+   charger doesn't take them away.
+
+If the bus stays silent at address zero for 3 s, phones other than the S75 try once more. The S75
+keeps the pull-up on until the cable goes, as its stock does. A configured session survives host
+resets and ends only when the cable is pulled.
+
+During the session the worker vetoes the SCCU sleep ([D86](decisions.md)). The USB clock is phase 4
+of the PLL, shared with the card and the camera: phones other than the S75 switch it to 48 MHz under
+the card lock, which limits the card to 12 MHz; the S75 keeps 96 MHz divided by two. Only the USB
+bits of SUPPLY_ENABLE_2 change, so the SIM's supply isn't touched.
+
+## The disks
+
+A PC sees one removable disk for the card slot (phones with a slot; an empty slot reports no medium)
+and one for each mounted sieffs volume: data, and cache and config where present. All are writable
+unless there is a logged reason.
+
+**The card** is unmounted and handed over as raw sectors. It is read-only for the PC if it can't be
+unmounted after half a second of retries, or if the pager runs code from it: changed sectors could
+replace running code.
+
+**An internal volume** is claimed, so nothing on the phone reads or writes it during the session. A
+busy claim is retried for half a second; an open writer or a read-only mount makes the disk
+read-only. Each disk decides separately.
+
+A disk returns to the phone on eject, or when the cable is pulled. Pulling it without ejecting saves
+what the PC had already sent, but the PC may still hold unwritten data: eject first.
+
+The system log's ring is written to `/data` just before the hand-over, after each eject and at the
+end ([logs.md](logs.md)).
+
+## The FAT16 view of a sieffs volume
+
+A PC can't mount sieffs, and it never gets raw access to the internal flash. The worker builds a
+sparse FAT16 image:
+
+- FAT tables and folders are made up from the volume's folders; file sectors are read from the
+  phone's files when the PC asks.
+- The view is larger than the volume (1.25 times, at least 128,000 sectors), because clusters round
+  up thousands of small files. The surplus clusters are marked bad, so the PC sees the volume's own
+  free space, less 128 KiB. The figure is approximate.
+- Every file has a long name and a counted short name (`~000001A`). Entries FAT can't represent and
+  dangling ones are skipped, logged, and stay on the phone.
+- The folders are written directly, not through FatFs, which searches a folder again for every new
+  file. Sizes come from the directory read (`usb_volume_entry()`), not from a `stat()` per file.
+- Building runs after the host has configured the device and once the phone has started. Meanwhile
+  the disk answers "becoming ready"; Linux gives up on a disk that doesn't answer at all after about
+  20 s.
+
+**Writes** are kept in RAM (up to 4096 sectors, 2 MiB). Larger transfers spill to the same volume,
+each run of sectors into its own `.fw89-N.t`. On synchronize, eject or unplug the worker checks the
+cluster chains, stages the changed files, then applies renames and deletions:
+
+- A new file that fills one temporary file is trimmed and renamed, so it needs no room twice.
+- A write the volume refuses costs only the files it belongs to: they stay as they were, the others
+  are saved, and the synchronize or eject reports an error. Nothing is saved if such a file holds
+  data of one the PC renamed or deleted.
+- What the PC deletes frees room only at the next synchronize or eject.
+- Replacing several files isn't atomic. Temporary files left by a power cut are deleted at the next
+  connection.
+- Reformatting these disks from the PC isn't supported.
+
+## Speed
+
+| What | Time | Where |
+|---|---|---|
+| First listing of all disks, 10,506 files on `/data` | about 32 s, 27 s of it `/data` | owner's S75, before the two changes below |
+| The same with folders written directly | 10–12 s down to 4 s | emulator |
+| 8,000 files in one folder, without a `stat()` per file | 21 s down to 1.3 s | emulator |
+| Eject after writing 4.8 MB | 74 s | emulator, whose flash takes about 25 KB/s |
+
+A PC gives a command 30 to 60 s, so a slow eject can end in an error on the PC while the phone goes
+on saving. Wait until the phone has its disks back (`usb: detached`) before switching it off.
+
+## Log lines
+
+| Line | Meaning |
+|---|---|
+| `usb: pull-up requested, waiting for host` | the PMIC bit was written and read back; not that the PC saw it |
+| `usb: host configured N disks` | the PC chose a configuration |
+| `usb: <label> <sectors> sectors rw\|ro` | a disk is ready |
+| `usb: <root> read-only: claim <n>` | why a disk is read-only |
+| `usb: missing …`, `cannot represent …`, `cannot save …` | an entry skipped, a file not saved |
+| `usb: detached` | the session is over, the phone has its disks |
+| `usb: waiting`, `history`, `configured`, `idle`, `unconfigured detach`, `clock`, `serial` | attachment diagnosis, explained in [hw/usb.md](hw/usb.md#diagnosing-a-stalled-attachment) |
+
+`usb: history` shows whether the line ever idled at J, was reset and saw a SETUP.
+
+## Tests
+
+`test/emu/usb_test.py --board <b>` checks enumeration, reads, writes, eject and reconnecting.
+`--no-host` leaves out the PC, and `--uart-swap` changes between a serial and a USB cable and checks
+OBEX afterwards. The emulator always shows an idle J, even with the pull-up suppressed, so it can't
+reproduce an electrical failure to attach
+([gap](emu-gaps/2026-12-21-s75-usb-attachment.md)).
+
+To find out whether an S75 attaches at all without FW89's storage, run the RAM probe in
+[tools/ramboot/s75-usb](../tools/ramboot/s75-usb/README.md).
+
+## Open
+
+- The owner's S75 enumerated with the first build that drives DCD. That DCD was the cause is likely,
+  not proven, and what the pin does at the far end is unknown.
+- The listing and eject times of the current code haven't been measured on a phone.
+- PC writes, a safe eject and serial OBEX afterwards aren't recorded separately for the owner's S75;
+  the report is that USB works.

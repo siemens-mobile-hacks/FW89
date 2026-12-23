@@ -41,7 +41,7 @@ add_compile_definitions(__NuttX__)
 set(CMAKE_C_FLAGS_RELEASE "-Os -g -DNDEBUG")
 set(CMAKE_C_FLAGS_DEBUG "-Og -g -DFW89_DEBUG=1 -DSIEGSM_DEBUG=1")
 
-# Targets compiled as ARM instead of Thumb: everything defined under third_party/codecs/ (T5.1),
+# Targets compiled as ARM instead of Thumb: everything defined under third_party/codecs/,
 # plus the targets named here.
 set(FW89_ARM_CODE)
 
@@ -126,7 +126,7 @@ if(FW89_BOARD STREQUAL "s66")
 	fw89_add_layer(ui ui)
 	fw89_add_layer(services/init init)
 else()
-# T5.1's decoders: third_party/codecs/ defines the decoder libraries (as ARM code, above);
+# The decoders: third_party/codecs/ defines the decoder libraries (as ARM code, above);
 # services/audiod/ (found by the services glob) builds the registry on top of them.
 # pvmp3 and PV aacdec are C++ (no exceptions, RTTI or C++ runtime); the image still links as C.
 if(EXISTS "${FW89_ROOT}/third_party/codecs/CMakeLists.txt")
@@ -224,12 +224,12 @@ if(FW89_RAMBOOT)
 	endif()
 endif()
 
-# Telephony (D30, S8.3, D64, D66): every image of tools/fw89.py has it, RAM-boot payloads too. The Osmocom upper stack (third_party/siegsm/third_party/osmocom) with its one app, the mobile app
+# Telephony (D30, D64, D66): every image of tools/fw89.py has it, RAM-boot payloads too. The Osmocom upper stack (third_party/siegsm/third_party/osmocom) with its one app, the mobile app
 # with the modem app's GPRS stack in it (GSM service and GPRS data), started by
 # services/telephony. A firmware with it is AGPL-3.0 as a whole.
 option(FW89_TELEPHONY "Link the Osmocom stack and services/telephony (every fw89.py image)" OFF)
 if(FW89_TELEPHONY)
-	# The in-process stack with FW89's NuttX port of it (doc/siegsm-port.md).
+	# The in-process stack with FW89's NuttX port of it (doc/gsm.md).
 	set(OSMO_PORT inproc)
 	set(SIEGSM_OSMO_PORT_DIR "${CMAKE_CURRENT_SOURCE_DIR}/os/nuttx/siegsm")
 	add_subdirectory(third_party/siegsm)

@@ -1,5 +1,8 @@
 # EL71, E71, S75 and S68 Bluetooth UART
 
+FW89's UART driver for the Bluetooth controller, its sleep protocol, and the DSP path that feeds
+wireless audio. User-visible behaviour and tests are in [../bluetooth.md](../bluetooth.md).
+
 The driver in `hal/src/usart/bt_uart.c` serves the EL71, the E71, the S75 and
 the S68, which have the same BRF6150 wiring
 ([board-e71.md](board-e71.md) facts 6-9, [board-s75.md](board-s75.md) facts
@@ -15,8 +18,7 @@ the initial HCI Reset command belong to that thread.
 
 The EL71 board notes [identify the PMIC reset and pin assignments](board-el71.md);
 the E71's schematic has the same nets ([board-e71.md](board-e71.md) facts 6, 7).
-The BSP's `lib/data/pmb8876.cfg` gives the alternate functions. The emulator
-BSP at revision 7a6bccba5d connects a BRF6150 to USART1.
+The BSP's `lib/data/pmb8876.cfg` gives the alternate functions.
 
 | Signal at the phone | GPIO | Mode |
 |---|---:|---|
@@ -33,17 +35,15 @@ permits those two values for this controller on EL71 and E71.
 ## The S75 and S68
 
 The stock S75v52 and S68v52 start their BRF6150 when the user enables Bluetooth
-under **Settings → Connectivity**. In pmb887x-emu `902ba35e62` both switch from
+under **Settings → Connectivity**. In the emulator both switch from
 115200 to 921600, execute the factory setup and negotiate HCILL sleep and wake.
 The S75 trace keeps optical shutdown GPIO 55 high while Bluetooth owns the
 shared USART1 path. The S68 and S75 use the same controller and UART route as
 the EL71. See [the stock startup trace and Ghidra references](bluetooth-stock.md#brf6150-boot-run-and-sleep).
 
-FW89 starts plain H4 at 115200 on both boards and then requests 1625000.
-Physical operation remains unverified for FW89 on these phones. The local names
-are `FW89 S75` and `FW89 S68`. The RAM-boot PMIC filter originally learned
-OUTPORT `0x02` from an idle trace. Stock activation supplies the missing
-`0x06` release evidence for a future RAM whitelist update.
+FW89 starts plain H4 at 115200 on both boards and then requests 1625000. It works on a physical S75;
+the S68 is unverified. The local names are `FW89 S75` and `FW89 S68`. The stock's activation writes
+OUTPORT `0x06` on these phones too; an idle trace shows only `0x02`.
 
 ## Operation and limits
 
@@ -55,8 +55,8 @@ panel session ([w2182.md](w2182.md) facts 26, 40), so both drivers go through
 like the stock's clock-manager clients (inference): the driver's first open takes a hold it never gives back, and the
 W2182's bypass then no longer clears the bit. The driver holds reset low for 10 ms, selects 115200 baud 8N1 with hardware
 RTS/CTS and releases reset. After 80 ms it waits for active CTS, with a
-250 ms deadline measured from release. The BRF6150 model at QEMU 650b85d36e
-takes 72.5 ms to boot and defaults to plain H4 with sleep disabled. FW89 sends the baud command without a vendor patch. Closing disables RX interrupts, holds
+250 ms deadline measured from release (90 ms on a physical EL71, 72.5 ms in the emulator). The
+controller defaults to plain H4 with sleep disabled. FW89 sends the baud command without a vendor patch. Closing disables RX interrupts, holds
 reset low, stops USART1 and restores all four pins. Startup failures after
 pin reconfiguration follow that same cleanup path.
 
@@ -68,13 +68,9 @@ failure. A stuck transmit FIFO fails after 250 ms without progress.
 
 The tests `hal.test_bluetooth_uart_sgold2-240x320` and
 `hal.test_bluetooth_uart_sgold2-132x176` exercise the transport on simulated
-registers, on every board of each image. The emulator returned a Bluetooth address through
-the integrated service. A physical EL71 reached Ready and PAN with the CLK32
-setup below, and the owner confirmed Bluetooth working on their EL71
-(2026-12-15). FW89 on the E71 remains unverified on hardware. The current emulator
-BRF6150 model completed the E71 stock initialization and live SDP query. Vendor
-initialization and Bluetooth voice routing remain open for FW89. Controller sleep is
-[below](#controller-sleep), so far only tested in the emulator.
+registers, on every board of each image. Bluetooth works on a physical EL71 and S75; the E71 and S68
+are unverified on hardware. FW89 doesn't send the stock's vendor initialisation and has no Bluetooth
+voice routing. [Controller sleep](#controller-sleep) has only been tested in the emulator.
 
 ## Controller sleep
 
@@ -95,7 +91,7 @@ The stock uses TI's HCILL for this and FW89 does the same:
 4. A write to a sleeping controller sends `32` first, up to three times 100 ms apart, and then fails with
    a `bt: dump wake`.
 5. The idle worker waits for the controller, for a request (`platform_bt_kick()`) or for the next
-   reconnect or listener deadline. Its earlier 50 ms poll alone kept the phone out of deep sleep.
+   reconnect or listener deadline. A 50 ms poll would keep the phone out of deep sleep.
 
 An open link waits the same way (`link_wait()`): for the controller, a request, a packet on the PAN's
 TAP, audio or a deadline, and at most 1 s. After 5 s without ACL traffic FW89 asks for sniff mode:
@@ -131,8 +127,7 @@ service from the debug console (debug images only).
 
 ## Stock EL71 v45 start, traced in the emulator
 
-Emulator trace of unmodified EL71v45 (`--trace-io USART1,PMIC,GPIO,SCU,CGU`,
-2026-12-13). Stock starts the controller during boot, about 2.2 s in:
+Emulator trace of unmodified EL71v45 (`--trace-io USART1,PMIC,GPIO,SCU,CGU`). Stock starts the controller during boot, about 2.2 s in:
 
 | Time (s) | Access | Code |
 |---|---|---|
@@ -149,15 +144,10 @@ The EL71 stock USART1 driver at 0xA0533BEC–0xA0535500 has handlers for RX,
 autobaud start and autobaud detection. FW89's divider (CLC RMC 1, BG 27,
 FDV 0x1FC) gives the same 115200 baud. FW89 sends HCI Reset first, then changes baud with 0xFF36.
 
-On the phone, FW89 9915e5ad without CLK32 released reset and saw CTS after
-130 ms. It sent HCI Reset (4 bytes left the FIFO) and received nothing in 2.5 s:
-no bytes, no framing or overrun error. The emulator's BRF6150 answers without
-CLK32, so emulator runs could not show this.
-
-FW89 badc9a8b, with CLK32 enabled before reset, on the same EL71
-(2026-12-13): CTS after 90 ms, HCI Reset and setup succeeded, the service
-reached Ready, and PAN to an Android phone worked. `CGU_CON2` read 21002023
-and GPIO 61 read 0x220 (ALT1 output, CLK32).
+**The controller needs CLK32.** On a physical EL71 without it, CTS comes after 130 ms, HCI Reset goes
+out and nothing comes back in 2.5 s: no bytes, no framing or overrun error. With it, CTS comes after
+90 ms and the setup succeeds (`CGU_CON2` = 21002023, GPIO 61 = 0x220). The emulator's BRF6150 answers
+without CLK32, so an emulator run can't show the fault.
 
 ## DSP path for headset playback
 
@@ -213,7 +203,7 @@ requires active direct output, positive synthesis counts and zero
 decoder PCM readback. On hardware also measure UI latency, CPU and
 disconnects. Emulation cannot establish these on the handset.
 
-### Other paths investigated
+### Limits of the DSP program space
 
 - AAC synthesis ends at P:1E61 (exclusive), SBC occupies P:1E64–1EAF
   and the synthesis worker starts at P:1EB1. The gaps leave four
@@ -226,6 +216,7 @@ disconnects. Emulation cannot establish these on the handset.
   The existing FLAC path reads each chunk before reusing that memory.
   A direct path would need different staging, retained partial frames,
   gain and a new decoder output contract.
+
 ### AAC passthrough
 
 The seekable AAC-LC reader checks the AudioSpecificConfig, channel count,
@@ -240,7 +231,7 @@ The MPEG-4 LC variable bitrate limit is the smaller of 327680 bit/s and
 the endpoint's nonzero maximum. The 44.1 kHz stereo concert M4A averages
 129923 bit/s with access units up to 894 bytes. Check each access unit
 against the limit for 1024 samples. PCM transcoding stays at 128 kbit/s or
-the lower configured bitrate. MPEG-2 stays on the existing encoder path.
+the lower configured bitrate. MPEG-2 is never passed through.
 
 The controller sends SetAbsoluteVolume on the encrypted AVRCP channel.
 It requires a matching transaction label, accepted response, Bluetooth SIG
@@ -258,17 +249,14 @@ changes. Add `--reject-volume` for the fallback test.
 Joint-stereo presets at 44.1 kHz, 16 blocks and 8 subbands use
 bitpools 35, 47 and 53 (about 229, 295 and 328 kbit/s). Respect the
 sink's negotiated limits. Bitpool 53 needs smaller packet groups to
-stay within a single 339-byte ACL buffer. Lower bitpool alone leaves
-the analysis filter work unchanged. AAC encoding needs a separate
-implementation and memory budget.
+stay within a single 339-byte ACL buffer. A lower bitpool leaves
+the analysis filter's work unchanged.
 
 ## UART speed checks
 
-RFCOMM file transfers use polling for ACL writes. In three encrypted
-256 KiB EL71 emulator transfers at 921600 baud, median upload throughput
-was 62.4 KiB/s before the speed selector, 59.4 with interrupt refills
-and 62.4 with polling restored. This measures guest time. It cannot
-rule out a physical framing fault.
+RFCOMM file transfers use polling for ACL writes: over three encrypted 256 KiB EL71 emulator
+transfers at 921600 baud the median upload was 62.4 KiB/s with polling and 59.4 with interrupt
+refills (guest time).
 
 For other H4 writes longer than the eight-byte FIFO, the writer fills the FIFO
 then sleeps. USART1 TX IRQ 26 refills it when two or fewer bytes remain.
@@ -278,10 +266,9 @@ refill stalls for 60 ms, the writer disarms TX under the IRQ lock and
 polls from the first byte still owed for the rest of this session.
 `bt: close` reports `tx_refills` and `bt: tx irq` marks a fallback.
 
-
 After the vendor command completes, FW89 changes the divider with the FIFO
 empty and verifies communication by reading the controller address. If normal
-startup fails, it resets the controller and retries at 115200. At FPI1 = 52 MHz
+startup fails, it resets the controller and retries at 921600, then at 115200. At FPI1 = 52 MHz
 the divider input is 3.25 MHz. BG = 0 and FDV = 0 (unity) reach that ceiling.
 Use `fw89 bt bench BAUD` with Bluetooth off in a debug build. Turn it off
 between rates. The benchmark writes and reads back 32 full 248-byte local
@@ -298,13 +285,11 @@ verified payload bytes in the emulator were as follows.
 The same sweep passed at 1.5, 1.625, 2 and 3 Mbaud. HCI timings measure the
 controller transport. File transfers also include radio scheduling, RFCOMM,
 OBEX request latency and flash operations. The emulator does not establish
-electrical margins or the physical controller's supported rates. The EL71 handset owner reported a successful 1625000 trial.
+electrical margins or the physical controller's supported rates. 1625000 worked on a physical EL71.
 
 The Settings trial resets the idle controller and runs the same 15,872-byte
 readback before enabling scans. A failed trial resets both ends and retries
-at 1625000, then 921600 and 115200 if needed. No rate override is saved. Seven EL71
-controller starts in the 2026-12-21 handset logs reported 921600. The
-1625000 default divides
+at 1625000, then 921600 and 115200 if needed. No rate override is saved. The 1625000 default divides
 the 3.25 MHz input by two without fractional rounding.
 
 One encrypted EL71 emulator run used 32 KiB in each direction. At 921600

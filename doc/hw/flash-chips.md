@@ -1,5 +1,7 @@
 # Flash chips of the stocks
 
+Which NOR dies the stock firmwares accept, with which timings, and which of them FW89 drives.
+
 ## Summary
 Every stock looks its probed NOR dies up in a fixed table and runs only with a die or die pair from
 it, at timings chosen by the dies, not by the phone. FW89 starts on any die layout the phone's
@@ -7,7 +9,7 @@ flash map has (one 64 MiB die, or two of 32 MiB, on the SGOLD2; one 32 MiB die, 
 SGOLD) whose dies its NOR driver programs (CFI command sets 0001, 0200 and 0002): every chip of
 every supported stock's table that fits, and other compatible ones fitted to the phone. It runs
 the dies the stocks time alike with those timings and every other one on the slowest asynchronous
-timing (D84 amendment 2026-12-16). How the stock identifies a die: [nor-flash.md](nor-flash.md)
+timing ([D84](../decisions.md)). How the stock identifies a die: [nor-flash.md](nor-flash.md)
 facts 22-26; the S75's: [s75-flash-boot.md](s75-flash-boot.md); the SGOLD layouts:
 [sgold-flash.md](sgold-flash.md). `tools/re/stock_flash.py` reads the table from a fullflash and
 checks the board data against it.
@@ -24,7 +26,7 @@ checks the board data against it.
 | 7 | **880D + 880D**: as fact 6 on CS0, and CS2 in burst too: BUSCON2 A2520E00, BUSAP2 89221222, RCR 20C3 written a second time through CS2's window; CS6 A2000021 / 80520600 (EL71/E71: 00520600) / 45F15222. | el71, e71, s75, s68 | as fact 5 | verified (emulator) |
 | 8 | **Two S29WS256N (0001:227E:2230)**: BUSAP0 and BUSAP2 875A1222, both dies in burst, BFCON 4F43, the AMD configuration register 1FCB written to each die (no Intel RCR); CS4 and CS6 80520600 / 85B15222. | el71, e71, s75, s68 | as fact 5; s75-flash-boot.md | verified (emulator) |
 | 9 | **A die outside the table, or in a position the table doesn't pair** (nor-flash.md fact 24): the stock stops at its probe. 881C on CS0 (881C + 880D): every SGOLD2 stock exits at about 0.12 s (EL71v45 PC A08793DC). 0089:881C or 0089:8819 alone: every SGOLD stock exits at 0.12 s. Nothing in the stocks falls back to a generic CFI chip. | all | as fact 5 | verified (emulator) |
-| 10 | **SGOLD timings**: 880D alone: AS0 A0000021, BUSCON0 A2520E00, BUSAP0 89321220, RCR 20CF; CS4 A0000021 / 80520600 / 89725220 (S66v34, C75v24, CX75v25). The S29WS256N alone: C75v24 and CX75v25 BUSAP0 81B21220 and one AMD configuration write; S66v34 exits right after "autoselect mode" at PC A082CF4C, 0.12 s ([../emu-gaps/sgold-s29ws256n-autoselect.md](../emu-gaps/2026-12-17-sgold-s29ws256n-autoselect.md)). SK65v50: 880D + 881C runs (CS2 A2000021 / 0052266F); 880D + 880D, the Spansion pair and 880D + 8819 stop at about 0.95 s at PC A0972F0C, after the flash set-up. Since 2026-12-17 FW89's flash boot (`hal_sgold_start`) writes the stocks' set-up for every die and pair the SGOLD stocks drive ([sgold-startup.md](sgold-startup.md) facts 9-10, `hal/src/boot/sgold_flash.h`, `tools/re/sgold_ebu.py --check`); a die no stock drives stays on the slowest asynchronous alias CS4 (BUSCON 80520637, BUSAP FFFFFFFF), as all did before, which made the S66 slow. | s66, c75, cx75, sk65 | as fact 5 | verified (emulator) |
+| 10 | **SGOLD timings**: 880D alone: AS0 A0000021, BUSCON0 A2520E00, BUSAP0 89321220, RCR 20CF; CS4 A0000021 / 80520600 / 89725220 (S66v34, C75v24, CX75v25). The S29WS256N alone: C75v24 and CX75v25 BUSAP0 81B21220 and one AMD configuration write; S66v34 exits right after "autoselect mode" at PC A082CF4C, 0.12 s ([../emu-gaps/sgold-s29ws256n-autoselect.md](../emu-gaps/2026-12-17-sgold-s29ws256n-autoselect.md)). SK65v50: 880D + 881C runs (CS2 A2000021 / 0052266F); 880D + 880D, the Spansion pair and 880D + 8819 stop at about 0.95 s at PC A0972F0C, after the flash set-up. FW89's flash boot (`hal_sgold_start`) writes the stocks' set-up for every die and pair the SGOLD stocks drive ([sgold-startup.md](sgold-startup.md) facts 9-10, `hal/src/boot/sgold_flash.h`, `tools/re/sgold_ebu.py --check`); a die no stock drives stays on the slowest asynchronous alias CS4 (BUSCON 80520637, BUSAP FFFFFFFF), which is slow. | s66, c75, cx75, sk65 | as fact 5 | verified (emulator) |
 | 11 | **FW89's NOR driver** programs command sets 0001, 0200 and 0002 (`hal/include/hal/cfi.h`, `hal/src/cfi/cfi.c` read_query) and refuses 0003 and every other one. Its flash map refuses a data region whose blocks aren't whole erase blocks of one die, or that shares a read-while-write partition with the code FW89 runs from the flash (the fw and apps regions, A0080000-A17FFFFF; `platform/flashmap/flashmap.c` flashmap_init): such a region stays unmounted, the start goes on. A die without partitions (the emulator's 0089:8819 and 881C, PRI v1.3 without partition records) under the code would otherwise stop the code at the first program: `siemens-s75+flash-0089.8819-0089.881c` stopped the CPU at PC A15706CC (apps region) right after FW89's first unlock at A1800000, before the guard. | all | source; emulator, `tools/emu/emu.py start … --device siemens-s75+flash-0089.8819-0089.881c --trace FLASH*` | verified (host tests: flashmap.*; emulator) |
 | 12 | **FW89's detection** (`hal/src/board/board_match.c`): a board's `[detect] flash` names die sizes per chip select (`* 64M`, `* 32M`), any die with a drivable command set fits; an exact `VVVV:DDDD` narrows it. The timings: `hal_board_flash_timing()` classifies the dies (facts 5-8: SINGLE_BURST, INTEL_PAIR, INTEL_PAIR_BURST, SPANSION_PAIR) or ASYNC, and `hal_boot_ebu_select()` (`hal/src/boot/ebu.c`) takes the profile, the S68's burst values on the S68 and the EL71's on the others (the S75 stock has none of its own). ASYNC: CS0 and CS2 at BUSCON 80520637, BUSAP FFFFFFFF, no burst, no read configuration; the restart (`hal_scu_reset`) with BUSAP FFFFFFFF. | el71, e71, s75, s68 | source; `test/host/hal/test_board_match.c`; `test/emu/board_detect_test.py` | verified (emulator) |
 
@@ -40,7 +42,9 @@ checks the board data against it.
 | 0089:8862, 8864, 8866 (W18) | SGOLD layout A | 0003 (8862) | no: command set 0003 isn't driven; sizes 4-16 MiB fit no layout |
 | 0089:880B, 880C, 880F, 8810; 0020:880D, 8810; 0001:227E:2204, 2218, 2223; 00EC:22FC, 22FD; 0022:8820 | see facts 2-3 | not known (no source) | yes if the die reports 0001, 0200 or 0002 and the layout's size; SGOLD: 880C, 880F, 2204, 2218 and 22FC:0400 in burst with the stocks' values (sgold-startup.md fact 10), the rest asynchronous; refused otherwise |
 
-## Sequence
+### Timings
+How FW89 picks them at start:
+
 1. The probe (`hal/src/boot/flash_id.S`, nor-flash.md fact 26) reads CS0's, CS2's and CS3's CFI
    command set, IDs and size.
 2. `hal_board_match()` keeps the boards whose chip, die sizes, drivable command sets, hardware ID
@@ -58,6 +62,6 @@ checks the board data against it.
 
 ## Open questions
 - Whether a die larger than the phone's map (a 64 MiB die on an SGOLD, 128 MiB 0089:88B0 on the
-  SGOLD2) should be accepted with its first part used: refused today (proposed decision, D84).
+  SGOLD2) should be accepted with its first part used: refused today.
 - The command sets and geometries of the chips of facts 2-3 without a source.
 - Whether S66v34 accepts the S29WS256N on hardware (fact 10, the emulator gap).

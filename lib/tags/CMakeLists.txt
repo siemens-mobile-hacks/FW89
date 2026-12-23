@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 #
-# lib/tags: POSIX, lib/text and lib/midi only. Used by the host tests now and by the firmware build (T2.2)
+# lib/tags: POSIX, lib/text and lib/midi only. Used by the host tests and the firmware build
 # later.
 add_library(fw89_tags STATIC
 	src/id3.c

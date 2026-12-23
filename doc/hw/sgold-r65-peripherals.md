@@ -1,10 +1,11 @@
 # Further R65 display and input observations
 
-Stock inputs are the [audited originals](sgold-stock.md). Reproduce on
-individual disposable copies as in [S66](sgold-s66-peripherals.md), with
-trace-io GPIO,DIF,KEYPAD,I2C,PMIC and trace-log GIMMICK,LCD0. These
-are emulator results. Each table entry is the first guest PC writing
-the indicated register. GPIO52 is the display reset pin.
+Display bridge, panel, keypad and light start-up of the stock S65, CX65, CX70, C75 and ME75; the
+S66's are in [sgold-s66-peripherals.md](sgold-s66-peripherals.md). Stock inputs are the [audited
+originals](sgold-stock.md). Reproduce on individual disposable copies as in
+[S66](sgold-s66-peripherals.md), with trace-io GPIO,DIF,KEYPAD,I2C,PMIC and trace-log GIMMICK,LCD0.
+These are emulator results. Each table entry is the first guest PC writing the indicated register.
+GPIO52 is the display reset pin.
 
 | Phone | I²C RTB | Keypad CON | GPIO52 | DIF CLC | DIF TB |
 |---|---|---|---|---|---|

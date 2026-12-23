@@ -180,7 +180,7 @@ export interface EntryForms {
 	entry: number;
 }
 
-// How the bootcore enters a firmware slot (doc/research/flash-and-boot.md, "How the firmware is
+// How the bootcore enters a firmware slot (doc/hw/flash-and-boot.md, "How the firmware is
 // started"): through the pointer at 0x38, which may lead to the trampoline at 0x00.
 export function entryForms(slot: Uint8Array, slotAddress: number): EntryForms {
 	const v = view(slot);

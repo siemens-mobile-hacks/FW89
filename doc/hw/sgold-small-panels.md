@@ -147,7 +147,7 @@ listed under open questions.
 
 ## CX70
 
-CX70v56 (a tester's phone and the dump, 2026-12-22). The type table is at A1231D18 (fact 4's codes).
+CX70v56 (a tester's phone and the dump). The type table is at A1231D18 (fact 4's codes).
 Its detection (A11A8F38-A11A900C, types 0, 4, 5 and 6) reads GPIO26 as an input, about 18 ms after
 each step: RS (GPIO25) low, RS high, the data line (GPIO24) low, then high.
 

@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 #
-# Bare-metal ARM926EJ-S (ARMv5TE, ARM mode) with newlib, for the decoder bench (T5.1). The
-# firmware's own toolchain file comes with T2.2.
+# Bare-metal ARM926EJ-S (ARMv5TE, ARM mode) with newlib, for the decoder bench. The
+# firmware has its own toolchain file.
 set(CMAKE_SYSTEM_NAME Generic)
 set(CMAKE_SYSTEM_PROCESSOR arm)
 set(CMAKE_C_COMPILER arm-none-eabi-gcc)

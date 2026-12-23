@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""Acceptance run of the DSP manager and PCM output (doc/tasks/T3.6-dsp-manager-pcm.md).
+"""Acceptance run of the DSP manager and PCM output (doc/dsp-manager.md).
 
 For one board: builds FW89's debug image, makes a flash from the user's fullflash and runs
   - tone: "fw89 tone 440 3" captured as WAV: 440 Hz +-1 %, 3 s +-50 ms, no dropout over 5 ms

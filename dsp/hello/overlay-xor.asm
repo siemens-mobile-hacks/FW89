@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Command 54, overlay variant A: XOR of the values (FW89 spike S0.3).
+// Command 54, overlay variant A: XOR of the values.
 //   parameters: n (0..26), then n 16-bit values
 //   reply:      pipe[1] = XOR of the values, pipe[2] = 0x00A1 (variant A); ack -54
 // Loaded at run time with WRITE_PROG, together with its route.

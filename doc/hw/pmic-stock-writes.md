@@ -2,24 +2,26 @@
 
 ## Summary
 
+The register names are the bsp's old ones ([pmic.md](pmic.md), "Register names").
+
 Every value the stock firmware was seen writing to each D1094 register ([pmic.md](pmic.md)), per
-phone (S75, EL71, S68), over a whole session: boot, idle with keys, the backlight fade, WAV playback at every
-loudspeaker volume step, and switch-off. RAM-boot images may only make writes from this table
-(D38): `hal/src/pmic/pmic_allow.c` lists the subset FW89 needs, `hal/i2c` refuses anything else,
-and `test/emu/ramboot_test.py` checks every PMIC write in its traces against this table. Its
+phone (S75, EL71, S68), over a whole session: boot, idle with keys, the backlight fade, WAV playback
+at every loudspeaker volume step, and switch-off. RAM-boot images may only make writes from this
+table (D38): `hal/src/pmic/pmic_allow.c` lists the subset FW89 needs, `hal/i2c` refuses anything
+else, and `test/emu/ramboot_test.py` checks every PMIC write in its traces against this table. Its
 value columns are read by that test: two hex digits, `lo-hi` for every value in between, `lo-hi/2`
 for every second one, `—` for none.
 
 ## How the traces were made
 
-- **S-S75, S-EL71** (T7.5): `tools/emu/emu.py start ramboot-trace-<board> --device siemens-<board>
+- **S-S75, S-EL71**: `tools/emu/emu.py start ramboot-trace-<board> --device siemens-<board>
   --flash <owner's fullflash> --trace-io PMIC --trace-time --sdcard <dir> --wav`, data cable. The
   card's `Music/` held a 20 s 440 Hz 44.1 kHz mono WAV, opened from the stock Media player
   (Options, Open..., the card's Music folder). Keys: the navigation keys at idle, 70 s idle (the
   backlight fades), then playback with volume down to the minimum and up to the maximum one step
   at a time (S75 over seven playbacks, EL71 three), Stop, and END held 5 s at idle with 40 s more
   traced. The PMIC trace line has no writer address.
-- **S-S68** (2026-12-10, the S68 bring-up, D69): the same session on the stock S68v52 (English
+- **S-S68**: the same session on the stock S68v52 (English
   language pack, `S68v52_en.bin`; `--device siemens-s68 --trace-io PMIC --trace-time --wav`). The
   S68 has no card: playback was the WAV "Lama Down" and a MIDI file from My stuff > Sounds in phone
   memory, the volume swept with the side keys (down to the minimum, then up one step at a time;
@@ -32,7 +34,7 @@ for every second one, `—` for none.
   the emulator's sleep stall ([emu gap](../emu-gaps/README.md#fixed-upstream));
   no headset playback, volume steps or 43 = 01. Not traced on the S68: headset playback, calls,
   ringing, vibra and charging. The vibra range below comes from the stock writer.
-- **S-RF** (2026-12-10, radio on in RAM boot): a network start on each stock phone, 60 s from
+- **S-RF**: a network start on each stock phone, 60 s from
   power-on on the emulator's built-in cell (`emu.py start rfon-stock-<board>-cell --device
   siemens-<board> --flash <fullflash> --trace-io PMIC --trace-time`; EL71v45, S75v40, S68v52).
   All three registered (the idle screen shows "CC 001 NC 01", the EL71 and S75 with GPRS). The
@@ -41,11 +43,11 @@ for every second one, `—` for none.
   1.268 s (EL71), 1.105 s (S75), 1.106 s (S68). Nothing more to 0x08 or 0x0B in the 60 s. The
   EL71 run again with `--gsm off` (no network) wrote the same values at the same times: the
   stock turns the rails on at start whether or not it finds a network. The SIM's supply is
-  SUPPLY_ENABLE_1 bit 4 (the bsp's `VAUDREGA_EN`), 0x0D → 0x1D at the card's activation and back
-  at its deactivation, with SUPPLY_MODE bit 1 ([sim.md](sim.md) facts 1–4; corrected
-  2026-12-11: earlier this said bits 2 and 3, and 0x1D was read as "audio regulator A on").
-- Values marked in the Source column come from earlier traces in [dsp-audio-el71.md](dsp-audio-el71.md)
-  and [dsp-audio-s75.md](dsp-audio-s75.md) (their "How the traces were made").
+  SUPPLY_ENABLE_1 bit 4 (`VAUDREGA_EN` in the bsp's old names), 0x0D → 0x1D at the card's activation
+  and back at its deactivation, with SUPPLY_MODE bit 1 ([sim.md](sim.md) facts 1–4).
+- Values marked in the Source column come from earlier traces in
+  [dsp-audio-el71.md](dsp-audio-el71.md) and [dsp-audio-s75.md](dsp-audio-s75.md) (their "How the
+  traces were made").
 
 ## Facts
 
@@ -98,7 +100,7 @@ for every second one, `—` for none.
 
 - The stock player starts at step 12 on the S75 (8F) and step 10 on the EL71 (88); presses past
   either end write nothing. The S75 writes only 0x50 per step; the EL71 writes the key click
-  (42 = 0A, 44 = 62) first. The S75 codes are new: 0x23 down to 0x07 in steps of 2 below mute,
+  (42 = 0A, 44 = 62) first. The S75 codes run from 0x23 down to 0x07 in steps of 2 below mute,
   the values the S75 script gives (audio-scripts.md fact 50). The EL71 codes are fact 38's.
 - **Playback start:** S75 `5B=72 5C=72 5A=03 59=70 52=72 52=72 4F=03 42=01`, 0x50 about 0.2 s
   later; EL71 `5B=72 5A=03 59=70 52=72 4F=03 42=02 50=<gain>` together.
@@ -106,14 +108,17 @@ for every second one, `—` for none.
   56, 49, 4D, 57, 4F, 55, 4D = 00; EL71 the same without 40 and 41 and with 5A = 03 after 52.
 - **S68:** the player starts at step 7 (96); the switch-on and switch-off tunes write 92, short
   system tones 96 with 40 = 16. Ringtones > Volume levels 0-5 write B9, A0, 9A, 92, 8A, 84. Each
-  press writes the key click first, as on the EL71. Playback start is the EL71's sequence with
-  59 = 60; stop is the EL71's. Switch-off: 06 = 0D, the tune, then 0E = 14 and 0.6 s later 44 = 24,
-  46 = 5F, 42 = 08. 0x58 toggles 02/06 at the stock's Bluetooth start, about 2.2 s into boot ([bluetooth.md](bluetooth.md)). The E71v45 does the same at 2.41 s ([board-e71.md](board-e71.md) fact 8).
+  press writes the key click first, as on the EL71. Playback start is the EL71's sequence with 59 =
+  60; stop is the EL71's. Switch-off: 06 = 0D, the tune, then 0E = 14 and 0.6 s later 44 = 24, 46 =
+  5F, 42 = 08. 0x58 toggles 02/06 at the stock's Bluetooth start, about 2.2 s into boot
+  ([bluetooth.md](bluetooth.md)). The E71v45 does the same at 2.41 s ([board-e71.md](board-e71.md)
+  fact 8).
 - **Switch-off:** S75 06 = 0D, the tune, then (about 30 s later) 44 = 24, 46 = 5F, 42 = 08, no
   POWER write; EL71 06 = 0D, the tune, 14 = 3A, 0E = 14, then 44, 46, 42 as on the S75
   ([pmic.md](pmic.md) facts 13-14).
 
-Confidence: verified (emulated), traces S-S75 and S-EL71 (2026-12-06), S-S68 and S-RF (2026-12-10), every value seen written.
+Confidence: verified (emulated), traces S-S75 and S-EL71 (2026-12-06), S-S68 and S-RF (2026-12-10),
+every value seen written.
 
 ## S66 diagnostic light subset
 
@@ -159,7 +164,7 @@ Use the same diagnostic light write subset as S66.
 
 ### SGOLD user-requested switch-off
 
-On 2026-12-13 a disposable copy of the Cingular S66 in sgold-stock.md
+A disposable copy of the Cingular S66 in sgold-stock.md
 ran with `--device siemens-s66 --sim none --trace-io I2C,PMIC --trace-time`.
 After “Please insert your SmartChip”, the emulated red End key
 (`emu.py key NAME f4:7200`) triggered stock shutdown. Stock wrote 0E=10 at
@@ -182,13 +187,13 @@ clear or IRQE only while BB is set, the same completion as A09708AC–A09708F0 (
 when the bus is already idle"). Then it clears IRQE and IRQD and releases the controller.
 Only one other site calls it (A1131FCC).
 
-Traces with End held 7.2 s at the idle screen (`--sim virtual`, `--trace-io PMIC`): the
-S66 (kit dump ef21751c, emulator 94f78e70) wrote its switch-off tune's audio registers,
-07=0D, then 0E=14 alone at 418.866 s, and the emulator stopped at that write. The S65
-(S65v58, emulator 2f6ddc8e, whose D1094 model switches off on POWEROFF) lit the display
-at its user level (07=0D, 12=13=28) at the key, played the same tune and wrote 0E=14
-alone at 690.320 s, 6.4 s later, then stopped. Neither stock turns the light off or touches the watchdog's POWER
-bits first: 0E=10 at boot and 0E=14 both select WDT_TIME 3 s.
+Traces with End held 7.2 s at the idle screen (`--sim virtual`, `--trace-io PMIC`): the S66 (kit
+dump ef21751c, emulator 94f78e70) wrote its switch-off tune's audio registers, 07=0D, then 0E=14
+alone at 418.866 s, and the emulator stopped at that write. The S65 (S65v58, emulator 2f6ddc8e,
+whose D1094 model switches off on POWEROFF) lit the display at its user level (07=0D, 12=13=28) at
+the key, played the same tune and wrote 0E=14 alone at 690.320 s, 6.4 s later, then stopped. Neither
+stock turns the light off or touches the watchdog's POWER bits first: 0E=10 at boot and 0E=14 both
+select WDT_TIME 3 s.
 
 The same on the other SGOLD stocks, emulator 2f6ddc8e, `--sim virtual`, End pressed once to
 leave the screensaver and then held 10 s: CX70v56 (0E=14 at 560.803 s), CF75v23 (547.008),
@@ -203,17 +208,13 @@ ME75 (a near-blank idle screen; End had no effect in 15 minutes).
 with `tools/boardgen/r65_stock.py` R65_POWEROFF, the traced boards, from which the board
 descriptor's `power_off` comes.
 
-FW89 sends this command only for a user-requested switch-off on a board with `power_off`,
-after reading a type 0 D1094 ID (FC or 94). Elsewhere it stops serving the PMIC watchdog,
-which switches off within 3 s. Until 2026-12-18 its flash image read the ID with the generic
-`read_bytes()`, whose receive fails on the owner's S66 (see the
-[emulator gap](../emu-gaps/2026-12-13-s66-i2c-generic-read.md)). It also waited for IRQE
-unconditionally, which fails on an idle bus. So the request failed before reaching the
-PMIC, and the phone kept running: "power: S66 PMIC switch-off request failed" on the
-owner's S66, build 90564586. The ID now goes through `s66_transfer()` and the write ends
-with `s66_stop()`, as `i2c_write_polled` does. A failure logs the phase and SYSCON. This
-does not qualify restart, charging, battery measurement, other supplies or any other
-model's shutdown sequence.
+FW89 sends this command only for a user-requested switch-off on a board with `power_off`, after
+reading a type 0 D1094 ID (FC or 94). Elsewhere it stops serving the PMIC watchdog, which switches
+off within 3 s. The ID is read through `s66_transfer()` and the write ends with `s66_stop()`, as
+`i2c_write_polled` does: the generic `read_bytes()` fails on a physical S66 (see the [emulator
+gap](../emu-gaps/2026-12-13-s66-i2c-generic-read.md)), and so does an unconditional wait for IRQE on
+an idle bus. A failure logs the phase and SYSCON. This does not qualify restart, charging, battery
+measurement, other supplies or any other model's shutdown sequence.
 
 ### S66 stock mono output
 
@@ -231,11 +232,6 @@ microphone, charger and vibrator controls are outside this test.
 
 ### S66 RAM light read and stop handshake
 
-The owner's physical dd451c95 NSH run reported LR38826 ready, pattern
-success (143,775 us) and light failure. The trimmed UI displayed a dim
-frame, exited with EIO and continued logging keypad interrupts. Neither
-log identifies a physical PMIC ID or a particular failed bus phase.
-
 On the stock S66 Cingular control, I2C v1 at F4800000, trace time
 0.155060–0.155155 s, A15472C0 loads RTB with 0062, A15472D8 selects
 two bytes and A15472F8 starts master activity. A0970954 sees SYSCON
@@ -251,23 +247,21 @@ At 0.767373–0.767446 s the stock 14=20 transfer uses RTB 1462 and
 CI=2, count 2 at A0970690, CI=1 at A0970754, payload 20 at A0970760
 and count 1 at A0970690. A09708D0 releases BUM, A09708D8 sees IRQE,
 then A0970904 and A0970918 clear IRQE and IRQD. This establishes the
-bus protocol only. The S66 PMIC ID and light write allowlist are unchanged.
+bus protocol only.
 
 ### S66 STOP when the bus is already idle
 
-The physical fb6c33e7 UI reached the STOP wait after reading register 07.
-NSH reached it during its second register 00 read. Both reported SYSCON
-02080028 after consuming the byte. This is master mode with STP, IRQD and
-LRB set, CO zero, bus busy (BB) and master busy (BUM) clear, and no IRQE.
-The earlier receive count check had already passed. LRB on a terminal read
-can reflect the master's own NACK. Transmit and address ACK checks still apply.
+On a physical S66 a read can reach the STOP wait with SYSCON 02080028 after consuming the byte (seen
+after registers 07 and 00). This is master mode with STP, IRQD and LRB set, CO zero, bus busy (BB)
+and master busy (BUM) clear, and no IRQE. LRB on a terminal read can reflect the master's own NACK.
+Transmit and address ACK checks still apply.
 
 Read-only Ghidra inspection of the Cingular S66 ARM handler confirms that
 A09708AC–A09708BC tests BB (bit 4). If clear, it goes straight to A09708F4.
 Otherwise it requests CLRBUM at A09708D0 and checks BB at A09708D8–A09708E0
 and IRQE (bit 7) at A09708E4–A09708F0. The loop ends when BB clears or
 IRQE sets. The common tail clears IRQE then IRQD at A0970904 and A0970918.
-This explains why the earlier unconditional IRQE wait failed on an idle bus.
+So an unconditional IRQE wait fails on an idle bus.
 The stock emulator ID read at 0.155155829 s had both idle and IRQE, so
 the emulator alone does not exercise the physical idle-only completion.
 
@@ -277,25 +271,20 @@ of 07 is logged separately before the remaining PWM and control reads.
 Supply settings remain untouched. A successful transfer does not prove
 that the physical backlight is on.
 
-### S66 RAM NSH pulse diagnostic only
+### S66 light sequence and pulse
 
-The physical S66 running 58ae8968 identified FC twice and read back 07=09,
-12=40, 13=40 and 14=20 with the pattern visible under external light.
-For this one diagnostic use `FW89_S66_PULSE=1 python3 test/emu/sgold_nsh.py
---board s66 --name s66-pulse`. Its separate build/s66-ram-pulse image
-uses the stock enable sequence above, after verifying dark PWM levels,
-master state, FC and the exact initial supply value. In the Cingular
-stock shutdown trace sgp-stock the idle fade ends with 12=00, 13=00,
-07=09 at 79.121477551, 79.121574470 and 79.121671361 s. The pulse
-uses this order after three seconds or immediately on readback failure.
-It checks the restored register values. No supply writes are added to
-the normal NSH, UI or flash images.
-
-### S66 RAM shell and regular RAM NSH
-
-On the physical S66, 765c140d lit the pattern for the pulse, then reported
-`active=1 restored=1`. The S66 RAM shell and regular RAM NSH use the same
-guards and cleanup. The input thread turns the light off after 15 seconds
-idle. A key still reaches its consumer and wakes the light. Failed transfers
-disable automatic attempts for the rest of that boot. Since 2026-12-16 every SGOLD board and build
+A physical S66 identifies as FC and reads back 07=09, 12=40, 13=40 and 14=20 with the pattern
+visible under external light only: without VBOOST_EN (07=0D) the display stays dark. With the stock
+enable sequence above it lights and is restored (`active=1 restored=1`). Every SGOLD board and build
 uses this boost path, as each stock does ([backlight.md](backlight.md) fact 3).
+
+In the Cingular stock shutdown trace the idle fade ends with 12=00, 13=00, 07=09 at 79.121477551,
+79.121574470 and 79.121671361 s. The
+pulse below ends in this order, also at once when a readback fails.
+
+The RAM images set the light only after verifying dark PWM levels, master state, FC and the exact
+initial supply value, and check the restored register values afterwards. Their input thread turns
+the light off after 15 seconds idle; a key still reaches its consumer and wakes the light. Failed
+transfers disable automatic attempts for the rest of that boot. `FW89_S66_PULSE=1 python3
+test/emu/sgold_nsh.py --board s66 --name s66-pulse` builds a single three-second pulse for diagnosis
+(build/s66-ram-pulse).

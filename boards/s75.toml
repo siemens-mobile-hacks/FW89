@@ -3,7 +3,7 @@
 # FW89 board overlay for the S75. Format: tools/boardgen/README.md (all keys) and
 # tools/fw89img/README.md, "Board files" (the keys fw89img reads).
 # The flash map is FW89's own (doc/decisions.md D8, doc/architecture.md section 4); only the kept
-# regions come from the stock layout (doc/research/flash-and-boot.md).
+# regions come from the stock layout (doc/hw/flash-and-boot.md).
 
 bsp = "siemens-s75"
 hardware_id = 400          # 400 + HW_DET_MOB_TYPE4..1, the only value the stock firmware accepts
@@ -15,7 +15,7 @@ size = 0x4000000           # 64 MiB, two 32 MiB Intel chips
 block = 0x20000            # 128 KiB erase blocks
 map_version = 5            # 2: the apps region (D43); 3: fw shrinks to 7.5 MiB, apps below it (D111);
                            # 4: one apps area, its second range went to /data (D114)
-                           # 5: no stock or crashlog region, apps A0800000-A0FFFFFF (D-next)
+                           # 5: no stock or crashlog region, apps A0800000-A0FFFFFF (D136)
 
 [[flash.region]]
 name = "BCORE"
@@ -145,7 +145,7 @@ width = 132                # the bsp's LCD0 doesn't give the size
 height = 176
 
 [adc]
-battery = "M_1"            # 330k/220k divider (doc/research/hardware.md)
+battery = "M_1"            # 330k/220k divider (doc/hw/board-s75.md fact 14)
 
 # Key roles (architecture section 6, "Input"; D20): role = the bsp's key name.
 [keys]

@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * audiod on the host (T5.2): output rates, the resampler, EQ, volume curve and beeps; the
+ * audiod on the host: output rates, the resampler, EQ, volume curve and beeps; the
  * read-ahead with a storage stall; the player's state machine (open, play, pause, seek, stop,
  * gapless, rate changes, errors); and the bus service with its settings and accessory polling.
  *

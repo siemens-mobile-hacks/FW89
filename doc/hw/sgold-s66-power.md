@@ -1,11 +1,14 @@
-# S66 battery display
+# S66 battery reading, restart boundary and RAM shutdown
+
+How the stock S66 turns the battery ADC into a voltage and a level, and what FW89's S66 restart and
+RAM-build switch-off do.
 
 The S66 Cingular stock image was imported as ARM little endian at A0000000 in
 Ghidra 12.1.3. The addresses below refer to that image only. The check used
 disposable emulator copies, SIM absent, no charger. For the other voltages a
 temporary board extending siemens-s66 changed only the M_1 divider input
 (330 kΩ / 220 kΩ). No charging, battery protection or restart policy follows
-from these display measurements.
+from these display measurements; charging is in [sgold-s66-charging.md](sgold-s66-charging.md).
 
 ## Conversion
 
@@ -71,7 +74,7 @@ The RAM build has no powerd. The UI requests audio stop, finishes the
 shutdown screen and syncs the filesystems. The stock volumes remain
 read-only. Under the PMIC lock the cable path restores the backlight,
 disarms automatic wake and checks ID FC before the
-[stock POWER transaction](pmic-stock-writes.md#s66-user-requested-switch-off).
+[stock POWER transaction](pmic-stock-writes.md#sgold-user-requested-switch-off).
 The external watchdog is then left unserviced even if the PMIC command
 failed. An emulator trace can verify the request, not the loss of power.
 No charging, radio or restart action is part of this menu.

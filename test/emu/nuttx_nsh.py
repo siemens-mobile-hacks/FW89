@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""Acceptance run of the NuttX port (doc/tasks/T2.1-nuttx-port.md) and of FW89's image
-(doc/tasks/T2.2-build-pipeline.md) in the emulator.
+"""Acceptance run of the NuttX port (doc/debug-console.md) and of FW89's image
+(doc/debug-console.md) in the emulator.
 
 For one board and configuration: builds the image (tools/fw89.py build) and a flash from the
 user's fullflash, boots it with the serial console and a GPIO trace, and checks

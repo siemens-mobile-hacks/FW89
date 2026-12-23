@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 """FLAC streams with the coding choices encoders rarely make (standard library only).
 
-The DSP FLAC decoder (T5.1d) has a path for each of these, and dr_flac decodes them all:
+The DSP FLAC decoder has a path for each of these, and dr_flac decodes them all:
 escape-coded residual partitions (raw bits 0 to 17), the 5-bit Rice parameters of method 1,
 wasted bits, verbatim and constant subframes in every channel assignment, odd and variable block
 sizes, 8-, 12- and 16-bit samples, partition order 8 and LPC with shifts 0 and 15.

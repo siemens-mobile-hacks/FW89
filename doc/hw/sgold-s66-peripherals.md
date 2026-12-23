@@ -1,5 +1,8 @@
 # S66 serial display and keys
 
+How the stock S66 drives its serial display, keypad and pixel DMA, and how it switches the panel
+off.
+
 Source is the S66 Cingular original in [the stock audit](sgold-stock.md),
 PMB8875 register names and the siemens-s66 → siemens-s65 → siemens-sgl-r65
 wiring in the pinned BSP. Replay on a disposable copy with emu.py start,
@@ -46,15 +49,14 @@ GPIO26 DISPLAY_CS1 is the panel's active-low select in addition to bridge
 routing on GPIO55. A100A210 selects input 0300 during identification
 (660..733 ms), then returns it to 0700. A100A308 pulses it high then low
 before each A0B30E38 command word. It stays low through the pixel burst
-and returns high at 1.362579 s. The first diagnostic with GPIO26 held high
-only saw CD transitions and a black panel.
+and returns high at 1.362579 s. With GPIO26 held high the panel sees only CD
+transitions and stays black.
 
 ## S66 pixel DMA
 
-On 2026-12-13 two stock runs used the Cingular input above (SHA-256 prefix
-`c965c3c0dee4e2fe`), no SIM, `--trace-time --trace-io DMAC,DIF,GPIO
---trace-log LCD0`. The longer run covered 35 s of phone time. Ghidra
-(ARM little-endian v5T, ROM based at A0000000) confirmed the register
+From stock runs of the Cingular input above (SHA-256 prefix `c965c3c0dee4e2fe`),
+no SIM, `--trace-time --trace-io DMAC,DIF,GPIO --trace-log LCD0`, up to 35 s of
+phone time. Ghidra (ARM little-endian v5T, ROM based at A0000000) confirms the register
 offsets and ordering at A0B3200C, A0B328D8..A0B328E8,
 A1131594..A11315B4, A1131704..A113170C and A15EF22C..A15EF244.
 The register names and bit fields below use BSP `lib/gen/pmb8875_regs.h`.
@@ -120,20 +122,14 @@ Its 990 words fit 15 rows of 132 pixels. The preceding cursor commands
 were 0600 and 0702. There is no evidence here for odd pixel counts,
 unaligned source addresses or a programmable source stride.
 
-For a future FW89 experiment, start with a contiguous, word-aligned full
-frame, account for cache coherency of both pixels and descriptors, and
-keep the buffer stable until completion. Preserve the command path and
-the existing per-word path for noncontiguous or odd-sized updates.
-Bound the wait and handle errors. Compare a known pattern with CPU output
-and measure CPU occupancy separately from elapsed time. The serial wire
-time still applies to DMA. These observations cover S66 only.
+These observations cover the S66 only. The serial wire time applies to DMA too.
 
 ## Switch-off
 
-Both stocks switch the LR38826 off before the PMIC's POWER write (2026-12-18, S66v34 and
-S65v58 in pmb887x-emu 2f6ddc8e2e, End held 7.2 s at the idle screen, `--trace-io
-DIF,GPIO,PMIC,I2C,KEYPAD --trace-time`). Times are before 0E = 14 (pmic-stock-writes.md
-"SGOLD user-requested switch-off") on the S66; the S65's are the same to about 20 µs.
+Both stocks switch the LR38826 off before the PMIC's POWER write (S66v34 and S65v58 in pmb887x-emu
+2f6ddc8e2e, End held 7.2 s at the idle screen, `--trace-io DIF,GPIO,PMIC,I2C,KEYPAD --trace-time`).
+Times are before 0E = 14 (pmic-stock-writes.md "SGOLD user-requested switch-off") on the S66; the
+S65's are the same to about 20 µs.
 
 | Before 0E = 14 | What |
 |---|---|
@@ -172,18 +168,11 @@ waits, the reset and then 0E = 14. What the panel shows after its reset falls ca
 the emulator, which stops at POWEROFF; on hardware the screen should go dark before the supply
 drops, instead of the last picture fading out.
 
-## RAM UI
+## On hardware
 
-Emulator S66 at 26 MHz, fixed nine-item diagnostic launcher, no animation.
-The RAM UI sends the screen by serial DIF polling into a single 46,464-byte
-screen-sized partial-render buffer, keeps the scrollbar layer stable,
-averages four-pixel RGB565 thumbnails and reuses launcher tiles. The app
-build uses the same buffer and launcher code with a different menu.
+On the owner's S66 the panel shows FW89's picture. The light needs the PMIC's transfer handshake and
+the stock's order for both PWM channels ([pmic-stock-writes.md](pmic-stock-writes.md)).
 
-Retained tiles belong to the current launcher only. The app table bounds
-their number. A list rebuild or screen teardown releases them. First wrap
-still creates the previously unseen rows. Leaving Home still takes a
-switcher preview. The compact preview uses the same rounded box filter
-without integer division. A six-cycle RAM shell run with all 24 keys
-passed pixel comparisons and heap recovery, with at least 7,341,368 bytes
-free and peak UI stack 6,268 of 16,336 bytes.
+## FW89's drawing
+
+FW89 renders into one 46,464-byte screen-sized buffer and sends it by serial DIF polling.

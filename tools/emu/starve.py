@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
 """Starves emulator instances, as a niced job on a saturated host: a test's limits must be in
-the phone's time (doc/development.md, "Emulator tests in check.sh") to pass under it.
+the phone's time (doc/testing.md, "Emulator tests in check.sh") to pass under it.
 
   tools/emu/starve.py PREFIX [--run MS] [--stop MS]
 

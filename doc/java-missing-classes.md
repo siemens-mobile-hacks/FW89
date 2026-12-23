@@ -1,66 +1,37 @@
 # EL71 Java classes absent from FW89
 
-The EL71 v45 comparison found **632 named classes absent from FW89**.
-No eligible suite in the sample referenced one of these classes without
-also supplying it. This is a static class-name check. The sample excludes
-`bsReader`.
+The **632 named classes** of the stock EL71 v45 that FW89 does not have, by package, with what each
+group belongs to. Use it to see whether a suite that ends with `NoClassDefFoundError` needs a class
+the stock has. It compares names only: it doesn't show that a call is executed, find names built at
+run time, or prove that a class FW89 does have behaves as the stock's.
 
-## Impact on the tested applications
+## Which of them suites need
 
-| Input | What the class files reference |
-| --- | --- |
-| 96 readable JARs from the 231-entry game list | No external reference to the 632 names below. The unreadable or unavailable entries are untested. |
-| 57 unpacked application trees | `ESC.jar`, `ESC (1).jar` and `ESC (2).jar` reference `java.security.MessageDigest`. These are three copies or variants of one title. |
-| `Wolf5.jar` in the unpacked sample | Supplies 38 of the listed names itself. They are absent from FW89 but available to that suite. |
+None, as far as the sample shows: no suite in it names one of these classes without supplying it
+itself. The sample is the 96 readable jars of the 231-entry game list and 57 unpacked application
+trees, without `bsReader`. `Wolf5.jar` supplies 38 of the names itself.
 
-**MessageDigest** was the only external gap in the initial scan.
-FW89 now provides the EL71 methods `getInstance(String)`,
-`update(byte[], int, int)`, `digest(byte[], int, int)` and `reset()`,
-along with `GeneralSecurityException`, `NoSuchAlgorithmException` and
-`DigestException`. The CLDC class uses Mbed TLS through a native method.
-Each Java instance holds its own state. Supported names are SHA, SHA-1,
-SHA1, SHA-256 and SHA256, ignoring case. Other names raise
-`NoSuchAlgorithmException`. The class references alone do not tell us
-which algorithm ESC requests or whether the application runs successfully.
+`java.security.MessageDigest`, which ESC names, is there: `getInstance(String)`,
+`update(byte[], int, int)`, `digest(byte[], int, int)` and `reset()`, on Mbed TLS, for SHA, SHA-1,
+SHA1, SHA-256 and SHA256, ignoring case; other names throw `NoSuchAlgorithmException`. The Siemens
+SATSA `MessageDigest` below is another class.
 
-The separate Siemens SATSA `MessageDigest` below has a different package
-and remains absent. The Java provider does not change TLS policy.
-
-The [narrower member audit](java-siemens-api.md#el71-signature-audit)
-checked `javax.*` and `com.siemens.mp.*`. It did not cover `java.security`.
-The wider check here compares constant-pool class references with class
-definitions supplied by the same suite and by FW89. It does not execute
-each call, resolve reflective strings or prove that every method works.
-The reference counts are for this sample only. Files excluded from the
-[corpus](java.md#games) remain excluded from compatibility priorities.
-
-## What was compared
-
-Snapshot after adding the digest API on 2026-12-16. Use
-[phoneme-class-extractor](https://github.com/siemens-mobile-hacks/phoneme-class-extractor)
-revision `179e22e2` in a local checkout with the owner's EL71 v45 image.
-Only declarations and class names are needed. Keep all generated files
-under the worktree's ignored `tmp/` directory.
+## The comparison
 
 | EL71 inventory | Count |
 | --- | ---: |
-| Names also supplied by FW89 | 268 |
+| Names FW89 also has | 268 |
 | Java, Java ME, XML and related packages missing | 81 |
 | Siemens packages missing outside `com.siemens.mp.app` | 255 |
 | Sun runtime and provider classes missing | 35 |
 | Siemens application classes missing under `com.siemens.mp.app` | 261 |
-| Unresolved extractor placeholders | 202 |
+| Unresolved extractor placeholders (`unknown/Class<number>`, no name to compare) | 202 |
 | Total extracted entries | 1,102 |
 
-The 202 `unknown/Class<number>` entries have no reliable binary name.
-They cannot be matched by name or treated as 202 separate API requests.
-The two FW89 archives together contain 386 distinct class names, including
-118 absent under that name from the EL71 extraction. FW89's built-in
-classes gave the same comparison for the regular and compact debug and
-release builds.
-
-To repeat after building the firmware, set `EXTRACTOR` to the local checkout
-and run from the FW89 root.
+The list below is grouped by hand from the output of this script. The inventory comes from
+[phoneme-class-extractor](https://github.com/siemens-mobile-hacks/phoneme-class-extractor) (revision
+`179e22e2`) and the user's own EL71 v45 fullflash; the generated files stay in `tmp/`. Set
+`EXTRACTOR` to its checkout, build the firmware, and run from the FW89 root:
 
 ```sh
 python3 "$EXTRACTOR/phoneme_rom_extract.py" "$FW89_FULLFLASH_EL71" \
@@ -83,15 +54,12 @@ for name in missing:
 PYTHON
 ```
 
-## Checking a suite against the list
+### Checking suites against the list
 
-To repeat the dependency check, set `GAMES_CSV` to a corpus CSV with a
-`path` column and `MIDLETS` to the directory containing unpacked suites
-named `*.jar`. Save the Python block above as `tmp/inventory_el71.py`
-and append this code. Run `PYTHONPATH=test/emu python3 tmp/inventory_el71.py`
-from the repository root. The two sets separate names supplied by the
-suite from external dependencies. Unreadable inputs and empty suites
-do not count as checked.
+This prints, for each suite, how many of the missing names it supplies itself and which it expects
+from the phone. Save the Python block above as `tmp/inventory_el71.py`, append this one, set
+`GAMES_CSV` to a corpus CSV with a `path` column and `MIDLETS` to a directory of unpacked suites
+named `*.jar`, and run `PYTHONPATH=test/emu python3 tmp/inventory_el71.py`.
 
 ```python
 import csv
@@ -137,11 +105,9 @@ check(Path(os.environ['MIDLETS']).glob('*.jar'))
 
 ## Named classes by package
 
-Join a package and a simple name with a dot. The dollar sign is part of
-a nested class's binary name. Each explanation describes the current
-implementation gap or the role of the stock component. Where only the
-package is known, the grouping does not imply that every class was a
-public API or that its behavior was recovered.
+Join a package and a simple name with a dot; the dollar sign is part of a nested class's name. A
+class listed here isn't necessarily a public API: where only the package is known, the grouping is a
+guess.
 
 ### Cryptography and certificate handling (33)
 

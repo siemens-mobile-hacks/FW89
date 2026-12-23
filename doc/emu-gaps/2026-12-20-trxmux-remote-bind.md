@@ -1,19 +1,27 @@
 # A remote trxmux address is also used as the local bind address
 
-On pmb887x-emu dd0ab6e4fe, start an EL71 with an isolated Osmocom
-network at 192.0.2.2 and the emulator host at 192.0.2.1. With a test
-flash at the path below, run
+- Phones: all
+- Status: open, seen in the source of 631b8405c5
 
-```
-python3 tools/emu/emu.py start remote-mux --device siemens-el71 \
-    --flash build/run/before.bin --serial --gsm trxmux:192.0.2.2:5750
-```
+## What happens
 
-The emulator exits before boot with
+`gsm_osmotrx_open_socket` (`qemu/hw/gsm/gsm-osmotrx.c`) uses the configured peer address both in the
+local address passed to `bind` and in the remote one passed to `connect`. With the Osmocom network
+on another host the emulator exits before boot:
 `gsm-osmotrx: cannot bind 192.0.2.2:0: Cannot assign requested address`.
-In qemu/hw/gsm/gsm-osmotrx.c, gsm_osmotrx_open_socket uses the
-configured peer address in the local sockaddr passed to bind as well
-as the remote one passed to connect. The mux client needs a local
-source address and an independent destination. The ordinary local
-127.0.0.1 mux endpoint works. This failure occurs before any handset
-radio code runs.
+
+## What should happen
+
+The mux client has a local source address of its own.
+
+## Minimal reproducer
+
+With the network at 192.0.2.2 and the emulator host at 192.0.2.1:
+
+```sh
+python3 tools/emu/emu.py start remote-mux --device siemens-el71 --flash <fullflash> --serial --gsm trxmux:192.0.2.2:5750
+```
+
+## Effect on FW89
+
+The Osmocom network must run on the emulator's host, or its mux port must be exposed on 127.0.0.1.

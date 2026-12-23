@@ -16,7 +16,7 @@ SINGLE_KINDS = ('fw', 'data')
 # The apps area may be several regions (D111; the EL71/E71's two touch, one run since map 5).
 MULTI_KINDS = ('apps',)
 FW_SLOT_OFFSET = 0x80000
-# Installed packages call the firmware and are called by it with ARM BL (D43, D111, S9.2).
+# Installed packages call the firmware and are called by it with ARM BL (D43, D111).
 BL_REACH = 32 << 20
 # The image header lists at most 10 regions: all of a one-board image's, only the shared kinds
 # of an image of several boards (fw89img checks when it writes one).

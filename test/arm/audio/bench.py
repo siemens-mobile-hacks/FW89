@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""ARM bench of audiod's decoders (T5.1): size, memory and an emulator speed estimate.
+"""ARM bench of audiod's decoders: size, memory and an emulator speed estimate.
 
   bench.py [--opt -O2 -Os] [--fixtures DIR] [--no-speed]
 

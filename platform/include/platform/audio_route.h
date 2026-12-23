@@ -14,7 +14,7 @@
  * Requests run in the caller's thread, one at a time. Open and close wait out the script's waits
  * (nothing plays then). A volume change returns at its first wait and the rest runs from
  * audio_route_poll(), which the players call with every block, or before the next request
- * (doc/architecture.md, "Audio routing").
+ * (doc/audiod.md, "Routing").
  */
 #pragma once
 

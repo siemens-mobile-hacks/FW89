@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""Acceptance run of the media player (doc/tasks/T5.4-player.md): the generated fixtures, the
+"""Acceptance run of the media player (doc/mediad.md): the generated fixtures, the
 Music app's screens and card playback, on the phone as built (tools/fw89.py flash puts the
 samples in /data/music/samples).
 

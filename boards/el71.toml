@@ -3,7 +3,7 @@
 # FW89 board overlay for the EL71. Format: tools/boardgen/README.md (all keys) and
 # tools/fw89img/README.md, "Board files" (the keys fw89img reads).
 # The flash map is FW89's own (doc/decisions.md D8, doc/architecture.md section 4); only the kept
-# regions come from the stock layout (doc/research/flash-and-boot.md).
+# regions come from the stock layout (doc/hw/flash-and-boot.md).
 
 bsp = "siemens-el71"
 hardware_id = 408          # 400 + HW_DET_MOB_TYPE4..1, the only value the stock firmware accepts
@@ -14,7 +14,7 @@ base = 0xA0000000
 size = 0x4000000           # 64 MiB, one ST M58PR512LE
 block = 0x40000            # 256 KiB erase blocks
 map_version = 5            # 2: the apps region (D43); 3: fw shrinks to 7.5 MiB, apps below it (D111);
-                           # 5: no stock or crashlog region, one apps run A0800000-A17FFFFF (D-next)
+                           # 5: no stock or crashlog region, one apps run A0800000-A17FFFFF (D136)
 # Until FFmpeg is a package the image (8.0 MiB) may run past the fw region; the apps area
 # then starts at the erase block after the image's end (D111).
 image_into_apps = true
@@ -47,7 +47,7 @@ size = 0x800000
 
 # Installed packages (D43, D111): partition 2, 8 MiB within direct-call reach of fw, below
 # /data; with apps_low, one contiguous run, one store (the apps area). Later (D114 map 4,
-# D-next): once the release image fits the fw region this goes to /data, and the apps area
+# D136): once the release image fits the fw region this goes to /data, and the apps area
 # is A0800000-A0FFFFFF as on the S75 and S68.
 [[flash.region]]
 name = "apps"
@@ -125,10 +125,10 @@ flash = [
 	["* 32M", "* 32M"],
 ]
 
-# The DSP startup stream (doc/decisions.md D12, doc/research/dsp.md), bundled into the image (D124).
+# The DSP startup stream (doc/decisions.md D12, doc/hw/dsp-boot.md), bundled into the image (D124).
 [dsp]
 mask = 0x0801
-personality = "el71-0801"  # the DCONF/DSET sequence (architecture section 6, S0.2)
+personality = "el71-0801"  # the DCONF/DSET sequence (architecture section 6)
 stream = 0xA0C83C18
 stream_sha256 = [
 	"e8c1e3dd24bc5814349e15d35405751c5e9f6bfe6b5ae7b935859e7fcb50dc7b", # EL71v45 (also v22, v31, v41)
@@ -155,7 +155,7 @@ driver = "jbt6k71"         # the bsp's LCD0; 240x320, mounted rotated by 180 deg
 backlight = "pmic"
 
 [adc]
-battery = "M_1"            # 330k/220k divider (doc/research/hardware.md)
+battery = "M_1"            # 330k/220k divider (doc/hw/board-el71.md fact 23)
 
 # Key roles (architecture section 6, "Input"; D20): role = the bsp's key name.
 [keys]

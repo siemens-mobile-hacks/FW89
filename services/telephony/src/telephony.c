@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * services/telephony (S8.3, D30): runs OsmocomBB's layer23 app, "both" (the mobile app with the
+ * services/telephony (D30): runs OsmocomBB's layer23 app, "both" (the mobile app with the
  * modem app's GPRS stack, D64), in its own thread on the configuration
  * /data/fw89var/telephony/both.cfg.
  * Every image has it (D66), which makes the image AGPL-3.0 as a whole.

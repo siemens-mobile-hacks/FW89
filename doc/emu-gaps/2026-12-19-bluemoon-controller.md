@@ -1,28 +1,28 @@
-# PMB8761 BlueMoon is absent from the SGOLD emulator
+# The PMB8761 BlueMoon is absent from the SGOLD boards
 
-- Stock examples — S65 and S66
-- Emulator — `/workspace/pmb887x-emu-latest/build/pmb887x-emu` at `902ba35e62`
-- Status — open
+- Phones: s65, s66 and the other SGOLD phones with a BlueMoon
+- Status: open, seen in the source and board files of 631b8405c5 (hwdb describes the chip and pins;
+  qemu models only the BRF6150)
 
-The BSP describes the PMB8761 hardware and the SGOLD board pins. QEMU's Bluetooth
-device implementation models BRF6150. The S65 and S66 runtime board profiles lack
-a BlueMoon UART and PCM endpoint for the stock PMB8761 transport.
+## What happens
 
-## Reproduce
+The S65 and S66 boards have no BlueMoon UART and PCM endpoint for the stock's PMB8761 transport. The
+boot trace shows OUTPORT `0x02` and an idle USART1.
+
+## What should happen
+
+In the stock, **More Settings → Connectivity → Bluetooth** enables the controller: the reset
+transition, the controller's CTS and its HCI replies follow. A model would allow testing the stock's
+reset and flow sequence, baud negotiation, wake signals and headset PCM
+([../hw/bluetooth-stock.md](../hw/bluetooth-stock.md#bluemoon-transport)).
+
+## Minimal reproducer
 
 ```sh
-python3 tools/emu/emu.py start s66-bt --device siemens-s66 \
-    --flash /workspace/fullflashes/clean-fullflashes/S66v34.bin \
+python3 tools/emu/emu.py start s66-bt --device siemens-s66 --flash <copy of S66v34> \
     --gsm off --sim virtual --trace-io USART1,GPIO,PMIC --trace-time
 ```
 
-The boot trace shows OUTPORT `0x02` and an idle USART1. In stock,
-**More Settings → Connectivity → Bluetooth** enables the controller.
-When reproducing an activation, check for the reset transition, the
-controller's CTS and HCI replies. The local model provides the USART and PMIC
-writes. The controller response and synchronous PCM path require a BlueMoon
-endpoint.
+## Effect on FW89
 
-A model would allow testing the stock reset and flow sequence, baud
-negotiation, wake signals and headset PCM, independent of the TI BRF6150
-behavior. See [BlueMoon transport evidence](../hw/bluetooth-stock.md#bluemoon-transport).
+Bluetooth on the SGOLD phones can't be developed or tested in the emulator.

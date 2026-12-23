@@ -12,7 +12,7 @@ endif()
 # commands from the console (src/debug_cmd.c; power and time in src/power_cmd.c); the display
 # test calls the display and DSP platform APIs (platform/include), which the chip's NuttX library
 # provides. The /data tests (src/data_test.c) write through lib/safefile and lib/settings.
-# src/svc_test.c is the SVC behaviour test (T4.4, D17). src/net_cmd.c ("fw89 net status") and
+# src/svc_test.c is the SVC behaviour test (D17). src/net_cmd.c ("fw89 net status") and
 # src/httpd.c ("fw89 httpd", the browser's test page on the loopback address) need the network
 # stack every FW89 configuration has (configs/common/net.defconfig).
 # Builds with Java carry the MIDP classes as the ROMFS image the board mounts on /rom

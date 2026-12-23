@@ -33,7 +33,7 @@ export function readBootcore(data: Uint8Array): Bootcore {
 	return bootcore;
 }
 
-// The stock firmware's model and vendor records (doc/research/flash-and-boot.md, "Emulator model
+// The stock firmware's model and vendor records (doc/hw/flash-and-boot.md, "Emulator model
 // detection").
 export const MODEL_RECORD = 0x8FC70;
 const VENDOR_RECORD = 0x8FC80;

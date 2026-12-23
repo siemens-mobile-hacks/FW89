@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""Acceptance run of the bare-metal first light (doc/tasks/T1.3-bare-hello.md) in the emulator.
+"""Acceptance run of the bare-metal first light (doc/ramboot.md) in the emulator.
 
 For one board: builds the image (os/bare/build.sh) and a flash from the user's fullflash, boots
 it with the serial console and a GPIO trace, and checks

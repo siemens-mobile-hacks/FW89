@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 #
 # lib/settings: POSIX, lib/bus, lib/safefile and lib/text only. Used by the host tests now and by the firmware
-# build (T2.2) later.
+# build later.
 add_library(fw89_settings STATIC
 	src/settings.c
 )

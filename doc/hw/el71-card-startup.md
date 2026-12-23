@@ -1,10 +1,10 @@
 # EL71v45 stock startup and FAT32 allocation units
 
-On 13 December 2026 an EL71 stayed at the BenQ-Siemens logo for about two
-minutes, then reported stock exit 9 in `modeman_sm`, `P:43 A:0 CAF:3`, checksum
-`0x8A01`. The emulator reproduced this before FW89's loader tried to open the
-image. The physical card's allocation unit size and the initiating cause on
-that particular card remain unknown.
+A large FAT32 card with small allocation units can stop the stock firmware during
+startup, before FW89's card-boot loader runs. The stock stays at the BenQ-Siemens logo
+for about two minutes, then reports exit 9 in `modeman_sm`, `P:43 A:0 CAF:3`, checksum
+`0x8A01`. Seen on one EL71 and reproduced in the emulator with 1 KiB clusters. That
+phone's card wasn't examined, so its cause is unknown.
 
 ## Stock evidence
 
@@ -48,10 +48,10 @@ seconds from startup. Successful runs reached both image checks and the UI.
 | 32 GiB | 1 KiB | `ff308f30`, contiguous | 152.446, stock exit 9 | none |
 | 32 GiB | 1 KiB | stock with 10541 only, no FW89 hook or file | 152.446, stock exit 9 | none |
 
-The fragmented run kept 5,180 KiB resident after boot because there were too
-many extents for paging. The stock exit preceded this decision. The earlier
-[10541 large-read problem](boot-handover.md#the-damaged-card-loads-evgrs-patch-10541-on-an-sdhc-card)
-arose after file open and was a different failure.
+The fragmented run kept 5,180 KiB resident after boot because there were too many extents for
+paging. The [10541 large-read
+problem](boot-handover.md#the-damaged-card-loads-evgrs-patch-10541-on-an-sdhc-card) arises after
+file open and is a different failure.
 
 A spare FAT32 card with 32 KiB allocation units is a useful control for the
 physical phone. These measurements do not establish that any particular

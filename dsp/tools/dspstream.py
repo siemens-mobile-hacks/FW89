@@ -6,7 +6,7 @@ A container is a sequence of little-endian 16-bit words: records `0 addr len wor
 `1 addr len words…` (DLOAD), optionally closed by `2 addr` (BRANCH), as stored in the stock
 firmware (doc/hw/dsp-boot.md facts 7–8).
 
-FW89's DSP code is split in two (doc/spikes/S0.3-dsp-toolchain.md):
+FW89's DSP code is split in two (doc/dsp-toolchain.md):
   boot records     DLOAD records and PLOADs of command routes (trampolines of IDs 53–66),
                    sent after the stock stream's records and before its BRANCH;
   runtime records  program code, copied into P-RAM with WRITE_PROG (ID 34) after the BRANCH,

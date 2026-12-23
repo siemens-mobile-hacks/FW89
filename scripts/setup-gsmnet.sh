@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 #
 # Sets up the Osmocom GSM/GPRS network of tools/gsmnet/gsmnet.py on a fresh development VM
-# (doc/research/emulator-gsm.md §1.2): checks that the kernel has SCTP and TUN, installs Osmocom's
+# (doc/gsm-test-network.md, "What it needs"): checks that the kernel has SCTP and TUN, installs Osmocom's
 # packages and the emulator's runtime libraries, lets osmo-ggsn make apn0, routes its pool out,
 # and builds the patched osmo-sgsn into build/gsmnet-sgsn/. Idempotent; the routing part is lost on
 # every guest boot, so rerun it after a restart. Needs passwordless sudo.

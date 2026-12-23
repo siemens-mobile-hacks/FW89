@@ -1,0 +1,154 @@
+# Logs and crash reports
+
+What FW89 keeps about its own running on the phone: the system log, crash reports and the turn-off
+reason, how they are written, and how to use them to find out why a phone stopped. The commands and
+the serial lines are in [debug-console.md](debug-console.md), the charging log in
+[powerd.md](powerd.md#charging-log). Rules in force: [D101 and D143](decisions.md).
+
+Everything is under `/data/fw89var/logs` (`PLATFORM_LOG_DIR`, `platform/logs.h`):
+
+| File | What | Kept |
+|---|---|---|
+| `dmesg.log`, `dmesg.old.log` | the system log | 2 × 128 KiB |
+| `crash-<n>.log` | one crash report, about 12 KiB | the last 4 |
+| `powerd-charge.log`, `powerd-charge.old.log` | the charging log | 2 × 64 KiB |
+| `off` | the switch: while it exists, the system and charging logs aren't written | – |
+
+Release and debug images log the same way; a release image prints less, so it logs less. The folder
+is made only when `/data` is a mounted sieffs: a `mkdir` on an unmounted `/data` would make a node
+in NuttX's pseudo file system that blocks the next mount.
+
+## The system log
+
+**In it:** what the serial console shows: syslog and `hal_log` lines from any context, the early
+UART lines (banner, `board:`, `imei:`, `boot:`), and what services print, also while OBEX mutes the
+console. **Not in it:** the replies of the debug console's command thread (`cat dmesg.log` must not
+feed itself), the OBEX/AT link's bytes, and lines written with `platform_log_console()`, which only
+the emulator's tests read. A key's `ui-stats:` line is logged only from 300 ms between scan and
+frame.
+
+Each line is stamped `YYYY-MM-DD HH:MM:SS up=S.mmm ` (wall clock UTC, uptime). Uptime is the one to
+order events by: the clock may not be set.
+
+**Path of a line.** The console's three output paths copy it into a 16 KiB RAM ring with interrupts
+off for the copy only, so logging works from interrupts, with locks held, before the OS runs and in
+a panic. The ring is pure C (`platform/logs/logring.c`); the glue is
+`os/nuttx/boards/pmb887x/src/fw89_logs.c`. The kernel thread `logs` (priority 60, below the
+services) appends it to the file:
+
+| When | |
+|---|---|
+| 4 KiB wait, or the oldest waiting line is 30 s old | normal running |
+| 12 KiB wait | while a video plays (`platform_log_quiet()`): programming the flash took 3–4 % of the ARM in the emulator |
+| `platform_log_flush()` | switch-off, restart, before and after `/data` goes to a PC, `fw89 logs flush` |
+| `platform_log_last_words()` | the watchdog is about to give up: the thread rises above every hung thread (219) and saves the ring at once |
+
+It opens, appends and closes each time, so it never holds a file across an unmount. Lines from
+before the mount wait in the ring. If it overflows, the oldest are lost and the file says
+`[logs: N bytes lost]`. A write refused because a PC holds `/data` is kept and tried again. Without
+a mounted `/data`, the log goes to `/card/fw89var/logs` until there is one.
+
+**Wear.** A start writes about 14 KiB (S75 debug). Idle in the emulator writes about 0.2 KiB a
+minute, at most two appends a minute, or about 0.3 MB a day: about one block erase a day, spread
+over `/data`, against 100,000 cycles a block. Idle hasn't been measured for longer than seconds, nor
+on a phone.
+
+**The switch** is Developer → Logging (`FW89_SYS_LOGGING`, on by default, back on with Reset
+settings). It is a file, not a setting, because the log starts before the settings do. Crash reports
+are written all the same.
+
+## Crashes
+
+**A crash stops the phone; FW89 never restarts by itself after one** ([D83](decisions.md)). A
+restart would also be unsafe on the EL71, which must first switch off VBOOST (it feeds the flash
+LED) over the PMIC's locked I2C, and a panic can't do that.
+
+| What happens | Report | How the phone stops |
+|---|---|---|
+| A panic: a CPU fault, an assertion in an interrupt or a kernel thread | written to flash at once, copied to `crash-<n>.log` at the next start | the PMIC watchdog switches it off |
+| An assertion in an ordinary thread (`assert`, `DEBUGASSERT`, `hal_panic`) | `crash-<n>.log` within a second: NuttX ends only that task (all of `fw89_main`), and `logs` lives on | the watchdog switches it off |
+| A hang | none; the log's last lines, saved by `platform_log_last_words()`, name the client that missed its heartbeat | the watchdog switches it off |
+| The CPU stops altogether | nothing; up to 30 s of log are lost | the PMIC watchdog switches it off |
+| A panic in a RAM boot | none: it is kept in SRAM and lost with the power; read the console | the PMIC watchdog |
+
+A report holds the time, task, `file:line` and message, the registers, up to 128 stack words, the 2
+KiB of log before it and up to 6 KiB of NuttX's dump. It is collected in `.sram_noinit` with a magic
+and a CRC-32.
+
+### Where a panic writes
+
+| Phones | Place |
+|---|---|
+| EL71, E71, S68, S75 | the stock's own EXIT region, in the stock's format ([hw/exit-crashlog.md](hw/exit-crashlog.md)) |
+| SGOLD phones | a crash log sector of FW89's, not the stock's EXIT ([hw/sgold-flash.md](hw/sgold-flash.md#crash-log)) |
+
+The format is read and written by **siesexit** (`third_party/siesexit`), the policy is in
+`platform/logs/exitlog.c`, the flash side in `exitflash.c` and `hal/src/cfi/cfi_crash.c`. Rules:
+
+- Every write is one the stock accepts and leaves at least 0xFDC bytes free, so a stock firmware
+  installed later keeps the log. Short of room, only the exit record is written, not the report.
+- **The panic-time writer never erases.** It uses no malloc and no lock, runs its program steps from
+  SRAM with interrupts masked, and refuses any address outside the region. EEFULL, which shares the
+  S75's last bank, is never touched. If the panic interrupted a flash operation, it waits up to 1 s.
+- **At the next start** the `logs` thread copies each unchecked FW89 record to `crash-<n>.log` and
+  marks it checked. On SGOLD2 it also adds a turn-off record with the PMIC's reason, and compacts
+  the region when it is nearly full. A compaction's erase holds `/data`'s MTD lock, because the
+  region shares a read-while-write partition with the end of `/data`.
+- A RAM-boot image contains none of this code (`tools/ramboot/check_flash_writes.py`).
+
+Lines:
+
+```
+crash: report written to EXIT, seq <n>, <n> bytes in <us> us (…), stopped
+crash: exit record written to EXIT, seq <n>, no room for the report …
+crash: report not written to EXIT: <why>
+logs: crash report /data/fw89var/logs/crash-<n>.log from EXIT seq <n>: <task> pc <pc> <where>
+logs: EXIT <n> crash(es) copied, turn-off seq …, firmware info …, … bytes free
+```
+
+**Crash sound.** At the end of a panic an SGOLD2 flash image plays two clicks 150 ms apart on the
+PMIC's key-click generator, a tone of its own so that it can be told from the stock's
+([hw/pmic.md](hw/pmic.md#crash-sound), `hal/src/pmic/pmic_crash_beep.c`). `fw89 crash-beep` plays it
+without a crash. RAM boots don't: it writes a PMIC value the stock never writes
+([D38](decisions.md)). How it sounds on a phone isn't recorded.
+
+## Why did the phone go off?
+
+1. Read `dmesg.log` around the last start. `last turn-off 0x<mask> <name>` is the PMIC's
+   TURNOFF_REASON, a bit mask ([hw/pmic.md](hw/pmic.md)). `0x02 watchdog-max` means nobody served
+   the PMIC watchdog: a crash, a hang, or a CPU that stopped.
+2. Look for `logs: crash report`: a crash. Read that file.
+3. Without one, look at the last lines before that start. A `wdt:` line names the thread that hung.
+4. If the log just ends, the CPU stopped, or the hang was on a build without
+   `platform_log_last_words()`. The end of the log is up to 30 s before the end of the session.
+5. For a phone that can't start, read EXIT from a flash dump:
+   `third_party/siesexit/build/siesexit-dump <flash.bin> <EXIT address> a|c --kind 0x89`
+   (`a` for the EL71, E71 and S68, `c` for the S75).
+
+Lines that look bad and aren't: `sim: no ATR` without a SIM, `PW_DOWN refused` at switch-off (the
+DSP's clock is gated instead), and a clock at 1970 or 00:00 after the battery was out.
+
+## Open
+
+- **Unexplained watchdog turn-offs on the owner's S75.** In a log of 30 starts, nine report
+  `watchdog-max`.
+  - Six were on build 0690e914, whose USB worker listed files at powerd's priority for longer than
+    powerd's 10 s heartbeat. That fits, and the worker now runs below; one start since isn't enough
+    to call it confirmed.
+  - **Two followed a requested switch-off.** The last line is `powerd: sync`, the PMIC didn't get
+    POWEROFF, and the phone went off about 3 s late. Every wait between the two is bounded and the
+    watchdog's thread runs through them, so the CPU stopped; where is unknown.
+  - **One** (build e1af041a) had no charger at the start and no known cause.
+- `light: wake error` was seen once on that phone: the backlight level read back 0x20 for 0x28 while
+  lit. Only a warning; the cause is unknown.
+- Bluetooth `link phase 3 error -71` was seen three times there. Refusals without channel ids and
+  "pending" answers were taken for protocol errors; that is the likely cause, not a proven one. The
+  line now names the check that failed.
+- What bit 3 of TURNOFF_REASON records on the S75.
+- SGOLD phones have no turn-off record and no crash sound ([sgold-parity.md](sgold-parity.md)).
+
+## Tests
+
+`test/emu/logs_test.py` (crash, stop, reports after a power cycle), `test/emu/logging_test.py` (the
+switch), `test/host` `test_logring` and `test_exitlog`, and siesexit's own `make test` (a power cut
+at every program and erase).

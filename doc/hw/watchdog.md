@@ -23,12 +23,14 @@ The bsp toggles every 550 ms, validated on hardware.
 
 **FW89:**
 - drives the pin as one of its first actions;
-- toggles it at a fixed period of about **1 s**, inside the known-good range of 550 ms (bsp) to
+- toggles it every 1 s from the tick interrupt during the boot, then at the stock's period from the
+  watchdog thread's check (deadlines 2.18 s apart), inside the known-good range of 550 ms (bsp) to
   2.2 s (stock);
-- never toggles sooner than 450 ms after the last toggle.
+- never toggles sooner than 450 ms after the last toggle, except to switch the phone off.
 
-The emulator doesn't model the PMIC watchdog, so none of this can be checked there beyond the
-GPIO trace. Who serves it and what happens on a hang: "FW89's policy" below.
+The emulator models the PMIC watchdog with a window of its own choice (fact 23), so it shows a
+missing or grossly mistimed toggle, not the real limits. Who serves it and what happens on a hang:
+"FW89's policy" below.
 
 Trace names are defined in [boot-handover.md](boot-handover.md#how-the-state-was-captured).
 trace-el71 ran for 66.7 s of emulated time and trace-s75 for 161 s.
@@ -59,12 +61,12 @@ trace-el71 ran for 66.7 s of emulated time and trace-s75 for 161 s.
 | 15 | A service is one toggle of DSPOUT1 bit 9 (DATA). The stock timestamps every toggle with STM_TIM0 at 1 MHz. | el71, s75 | Ghidra /es89/EL71 A04D1C74; trace | from stock code; verified in emulator |
 | 16 | Stock service period: 2 200 000 µs. Measured toggles: el71 at 0.12127 (init), 2.32472, 4.52626, 6.72780, 8.93052 s; the first gap is 2.2035 s, then 2.2015 s. s75 is the same. | el71, s75 | Ghidra /es89/EL71 constant 0x2191C0 at A04D2018, A04D1F94; trace-el71, trace-s75 (32 and 75 PM_WADOG writes) | verified (emulated) |
 | 17 | Stock minimum gap: the stock never toggles sooner than 450 000 µs after the previous toggle, and busy-waits until 450 ms have passed if asked to serve earlier. | el71 | Ghidra /es89/EL71 constant 0x6DDD0 at A04D1D3C, A04D1E3C, A04D1E90, A04D1EF4, A04D2034; wait at A04D2048 | from stock code |
-| 18 | The stock also has a path that toggles the pin every 112.5 ms without end (constant 0x1B774). The stock enters it when its switch-off request fails and at the end of a fatal exit; both firmwares reached it at switch-off in the emulator ([pmic.md](pmic.md) facts 10–14). It breaks the minimum window, which suggests that serving too fast is used to make the PMIC switch the phone off on purpose. | el71, s75 | Ghidra /es89/EL71 A04D1ED4; S75 fullflash A01CC23C; stock traces (T3.5b) | from stock code; verified (emulated); the purpose is an inference |
+| 18 | The stock also has a path that toggles the pin every 112.5 ms without end (constant 0x1B774). The stock enters it when its switch-off request fails and at the end of a fatal exit; both firmwares reached it at switch-off in the emulator ([pmic.md](pmic.md) facts 10–14). It breaks the minimum window, which suggests that serving too fast is used to make the PMIC switch the phone off on purpose. | el71, s75 | Ghidra /es89/EL71 A04D1ED4; S75 fullflash A01CC23C; stock traces | from stock code; verified (emulated); the purpose is an inference |
 | 19 | The bsp serves the PMIC watchdog every 550 ms (toggle, guarded by elapsed time), validated on hardware. If the pin is not already a software-controlled output, it first sets it to output high; it keeps an existing output level because "changing it here can reset the PMIC". | PMB8876 phones | bsp `lib/wdt.c:91-110, 133-146`; `loaders/flasher89/src/platform.c:7` | verified (bsp, hardware) |
 | 20 | One saved PMIC reset dump (D1094EC) has TURNOFF_REASON = 0x08. The source reads it as code 8 (WATCHDOG_MAX_TIME), but the register is a bit mask that the stock decodes 0x08 → 6 "by register" and 0x02 → 8 "watchdog max" ([pmic.md](pmic.md) fact 20), so the dump doesn't show a watchdog turn-off. Whether the register records watchdog turn-offs on real hardware is open. | D1094EC | `new-doc/siemens_community_docs/pmb887x-dev_unit_pmic_PASIC.md`, reset dump table (register 0x05); pmic.md fact 20 | verified (hardware dump: value); meaning corrected from stock code |
 | 21 | Window: the minimum lies at or below 450 ms (stock never goes below it; bsp 550 ms works). The maximum lies at or above 2.2 s (stock period) and is probably 3 s (WDT_TIME = "3S"). The exact limits are not known. | el71, s75 | facts 11, 16, 17, 19 | inference |
 | 22 | The stock toggles every 2.2 s, so the same edge direction comes back only every 4.4 s, which is longer than a 3 s maximum. If WDT_TIME = 3 s is right, then the PMIC counts both edges. | el71, s75 | facts 11, 16 | inference |
-| 23 | The PMIC watchdog isn't modelled in the emulator: a wrong period or a missing toggle doesn't reset the emulated phone. | — | [../emu-gaps/README.md](../emu-gaps/README.md) "Known before work started" (T0.2 writes it up) | verified |
+| 23 | The emulator models the PMIC watchdog with a window of 372 ms to 2954 ms; these limits are the model's, not a measurement of the chip. An SCU_RST_CON restart resets the PMIC model too, so the window can't trip across a restart. | — | `test/emu/sccu_sleep_test.py`; [emu gap](../emu-gaps/2026-12-11-restart-hides-pmic-window.md) | verified (emulator) |
 
 ## Facts: the stock's restart (SCU reset)
 
@@ -72,7 +74,7 @@ trace-el71 ran for 66.7 s of emulated time and trace-s75 for 161 s.
 |---|---|---|---|---|
 | 24 | **The stock restarts with a hardware reset through the SCU, not a watchdog.** Its reset routine (A07FD690, reached through A0549EBC with r0 = 0): IRQ/FIQ masked (A07FCA28); ENDINIT cleared by a password access and a modify access of WDTCON0 with ENDINIT = 0 (A07FD6D0, the fact 4 sequence); `SCU_BOOT_FLAG` (0xF4400078) = 0; `SCU_RST_CON` (0xF4400014) = 0, i.e. SWBOOT = 0, the boot configuration from the pins; then ENDINIT set again (reached only if the reset didn't happen). A0018434 writes the same two registers, clearing ENDINIT first only if it is set. | el71 | Ghidra /es89/EL71 A07FD690–A07FD6C8, A07FD6D0–A07FD71C, A0018434–A0018458; register names: bsp `lib/gen/pmb8876_regs.h` (SCU + 0x14 RST_CON, + 0x78 BOOT_FLAG) | from stock code |
 | 25 | Its callers: A04D2794 stores a reason record (fact 31), runs A0548770 (fact 27) and A054875C (facts 28-30) and then the reset; A04D2794 is called by the stock's fatal exit (A04D22B4) and by A0549404, the stock's start-mode state machine ("restart into mode X"). | el71 | Ghidra /es89/EL71 | from stock code |
-| 26 | The emulator takes a write of SCU_RST_CON while ENDINIT is clear as a hardware reset (`qemu_system_reset_request`, the next RST_SR with HDRST): every model is reset (CGU, EBU, GPIO, the flash), and the boot ROM and the bootcore start the flash's firmware again. Which blocks a real RST_CON reset resets is not known; the stock's own preparation (facts 27-30) puts the clocks and the flash timing back first, as if it couldn't rely on it. FW89's `hal_scu_reset()` (`hal/src/boot/wdt.c`) does facts 27-30 and 24 since 2026-12-11 (before, only fact 24's register writes, after a DSP power-down). | el71 | pmb887x-emu `qemu/hw/arm/pmb887x/scu.c` (SCU_RST_CON write); `test/emu/restart_test.py`, `test/emu/power_menu_test.py` | verified (emulated) |
+| 26 | The emulator takes a write of SCU_RST_CON while ENDINIT is clear as a hardware reset (`qemu_system_reset_request`, the next RST_SR with HDRST): every model is reset (CGU, EBU, GPIO, the flash), and the boot ROM and the bootcore start the flash's firmware again. Which blocks a real RST_CON reset resets is not known; the stock's own preparation (facts 27-30) puts the clocks and the flash timing back first, as if it couldn't rely on it. FW89's `hal_scu_reset()` (`hal/src/boot/wdt.c`) does facts 27-30 and 24. | el71 | pmb887x-emu `qemu/hw/arm/pmb887x/scu.c` (SCU_RST_CON write); `test/emu/restart_test.py`, `test/emu/power_menu_test.py` | verified (emulated) |
 | 27 | **Before its reset the stock stops itself** (A0548770): IRQ and FIQ masked (A07FCA78, A07FCA98); all 159 VIC_CON registers 0 (A05485BC); a crash record copied into SRAM at 0x80040 (A04D2C34, stock-internal); D-cache cleaned (test-and-clean loop) and switched off (A07FD48C, SCTLR bit 2); I-cache off (A07FD3D0, bit 12); MMU off (A054695C, bit 0); DTCM disabled (A07FE4E0: bit 0 of the DTCM region register, read by A07FD250, written by A07FD25C). The stock sends the DSP nothing and leaves the PMIC alone. | el71 | Ghidra /es89/EL71 A0548770–A0548794, A07FE4E0–A07FE500 | from stock code |
 | 28 | **PM_WADOG hand-over** (A04D1E5C, first in A054875C): if at least 450 000 µs have passed since the last toggle, toggle; busy-wait until 450 000 µs have passed since the last toggle (A04D2048); if the pin's DATA bit is then high, toggle again (to low) and wait another 450 000 µs. So **at the reset the pin is low and its last edge at least 450 ms old**, whatever the level and timing before: the reset's tristate (pull-down, fact 13) makes no edge, and the stock's take-over after the reset (low, then high, fact 14) makes its first edge at least 450 ms plus the boot time after the last one, outside the window's minimum (fact 21). Emulated: the pin set low (0x0D00, PC A04D1CAC) at 37.2639 s, the next step at 37.7139 s (450.0 ms). | el71 | Ghidra /es89/EL71 A04D1E5C–A04D1EC0, A04D2048; trace below | from stock code; verified (emulated) |
 | 29 | **Flash and RF_CLK** (SRAM routine 0x8AA88, copied from flash A12E08EC; called by A0545A20 with IRQ masked): GPIO pin 59 (RF_CLK, 0xF430010C) = 0x100 (manual input), 0x500 (manual output low); EBU_BUSCON0 = 0x80520600 (asynchronous demultiplexed, 16 bit, CMULT 1, write-protected), EBU_BUSAP0 = the slowest timing; if a byte of the stock's flash table is non-zero (0x83BC4 on the EL71, 0x17 there) BUSCON2/BUSAP2 the same; RF_CLK = 0x2100 (input, pull-up), 0x100; a 100-iteration delay. BUSAP: **0xFFFFFFFF on the EL71 and S68, 0x88F21000 on the S75**. The same routine is at S75v40 A13A3FCC (table byte at 0x8317C) and in the owner's S68v31 at A10797CC (0x8267C). | el71, s75, s68 | fullflash disassembly at those addresses; trace below (EL71: BUSCON0/BUSAP0 and BUSCON2/BUSAP2 written, 37.7139 s, PCs 0008AA90–0008AAD4) | from stock code; verified (emulated, el71) |
@@ -82,16 +84,16 @@ trace-el71 ran for 66.7 s of emulated time and trace-s75 for 161 s.
 | 33 | **END released across reset.** In both RAM restart traces below the stock firmware sampled KP_IN0 high after SCU reset. On EL71 the stock then requested PMIC switch-off. | el71, s68 | EL71v45 A05183C4, S68v52 A01CC4A8, GPIO 0xF4300020. EL71 PMIC register 0x0E | verified in emulator |
 | 34 | **Normal startup with END released.** A valid request for mode 0x12 changes the post-reset outcome in otherwise identical stock-only controls. See the paired traces below. | el71, s68 | EL71v45 A0548AB4, A0549744, PMIC 0x0E. S68v52 A01FB554, A01FC1E4, PM_WADOG 0xF4300118 | verified in emulator |
 
-Trace of facts 28-30 (2026-12-11): the stock EL71v45 in the emulator, `emu.py start NAME --device
-siemens-el71 --flash $FW89_FULLFLASH_EL71 --trace-io SCU,CGU,EBU,GPIO --trace-time`, at about 30 s
+Trace of facts 28-30: the stock EL71v45 in the emulator, `emu.py start NAME --device siemens-el71
+--flash $FW89_FULLFLASH_EL71 --trace-io SCU,CGU,EBU,GPIO --trace-time`, at about 30 s
 `emu.py mon NAME "gdbserver tcp:127.0.0.1:PORT"`, then gdb sets CPSR 0x600000D3, LR 0xA0549EBC and
 PC 0xA054875C (A0548770's CP15 steps aren't in the I/O trace) and detaches. The writes, in order:
 PM_WADOG 0x0D00; 450 ms later RF_CLK 0x100, 0x500; BUSCON0 0x80520600, BUSAP0 0xFFFFFFFF, BUSCON2
-0x80520600, BUSAP2 0xFFFFFFFF; RF_CLK 0x2100, 0x100; CGU_CON1/2/3 0; WDTCON0 0xED6800F9,
-0xED6800F2; SCU_BOOT_FLAG 0; SCU_RST_CON 0; then the boot ROM (WDTCON0 0xFFFC00F0, BOOT_FLAG 1,
-BUSCON0 0x80500600) and the stock starts again, takes PM_WADOG over and toggles it once.
-This trace skipped the normal-mode request (fact 34). (Entering at A04D2794 instead ended in the stock's
-own reset stub without a boot ROM pass, through its record check: not a usable path for the trace.)
+0x80520600, BUSAP2 0xFFFFFFFF; RF_CLK 0x2100, 0x100; CGU_CON1/2/3 0; WDTCON0 0xED6800F9, 0xED6800F2;
+SCU_BOOT_FLAG 0; SCU_RST_CON 0; then the boot ROM (WDTCON0 0xFFFC00F0, BOOT_FLAG 1, BUSCON0
+0x80500600) and the stock starts again, takes PM_WADOG over and toggles it once. This trace skipped
+the normal-mode request (fact 34). (Entering at A04D2794 instead ended in the stock's own reset stub
+without a boot ROM pass, through its record check: not a usable path for the trace.)
 
 ### Restart data and the key decision (facts 31–32)
 
@@ -154,7 +156,7 @@ boot to the user interface. Neither trace measures the physical PMIC window.
 
 ### Paired stock restart controls (fact 34)
 
-On 2026-12-13, two independent copies per board started without a SIM. After
+Two independent copies per board started without a SIM. After
 the startup key was released, the debugger stopped at the next PM_WADOG
 write. Each pair entered the same stock pre-reset routine, changing only
 the SRAM record. KP_IN0 read 0xA300 (END up) after all four resets.
@@ -169,7 +171,6 @@ at A0549744. S68v52 decoded the fields at A8D67858 as `00 01 00 00` or
 `01 12 01 00`, respectively, with the selector input at A8D67840.
 Both normal requests reached the stock insert-SIM screen. A retained image on
 the cleared EL71 shows why a screenshot alone cannot prove a successful start.
-See the [reproducer](../research/stock-restart-controls.md).
 
 FW89 uses the cold default 1 as the previous mode, requests normal mode 0x12
 with flag 1 and argument zero, and calculates both XOR bytes (fact 32).
@@ -178,122 +179,87 @@ S75 and flash builds retain the cleared slots. The comparison covers EL71v45
 and S68v52 in the emulator. S68v31 has the same format by inspection only.
 No physical restart result or PMIC watchdog timing is established by this test.
 
-### What differed in FW89's restart before 2026-12-11
+To reproduce the pairs, use a fresh emulator copy of the same stock flash per run. For EL71v45 start
+the emulator and wait for `Startup: ONLINE deactivated` in its trace:
 
-The owner's EL71 (RAM boot, FW89 ae6178fc) didn't come back after *Restart*: neither FW89 nor the
-stock started. Its console ended with `dsp: PW_DOWN refused (-5, D:7CA6 = 0xffff), clock gated
-inst`: the DSP line was cut by the reset (the console wasn't drained; IRQs masked at the reset
-left the serial driver's buffer unsent) and the bsp host then saw a NUL (the line going low at the
-reset) with that line unfinished ("unexpected completion byte inside test output"). So the reset
-happened; the phone then stayed off. D:7CA6 = 0xFFFF is the mask ROM's negative state word that
-makes it refuse PW_DOWN (dsp-boot.md fact 13), not unreadable memory, and the refusal path is
-bounded (two pipe commands, 20 ms each). Against facts 27-31 the old FW89 reset:
-- **left PM_WADOG at any level, toggled up to 1 s before.** If the pin was high, the reset's
-  tristate makes a falling edge, and the stock's take-over makes a rising one about 0.12 s later;
-  if low, the take-over's edge comes 0.12 s plus up to 1 s after FW89's last one. Either way it
-  can fall below the window's minimum (fact 21), and the PMIC then switches the phone off
-  (TURNOFF_REASON bit 2, 0x04, "watchdog min", pmic.md fact 20), which matches "nothing starts".
-  This is the leading suspect: about two restarts in three would hit it.
-- left the CPU at 208 MHz and the EBU on the PLL, CS0 with FW89's timing, the caches and MMU on.
-  Harmless if RST_CON resets the CGU and EBU, as in the emulator; not known for hardware (fact 26).
-- left FW89's page table at 0x80000, which the stock reads as its restart record (fact 31). In
-  the emulator FW89 leaves `11 50 08 00 00 00 00` there, which fails the stock's check, so the
-  stock falls back to its default record, which can select switch-off with END up (fact 34).
-- left powerd's stack near full: a crash dump from the same phone showed powerd at 7708 of 8168
-  bytes; settings writes on powerd's thread reach sieffs' rename (1.6 KB frames). The restart path
-  itself measures 5632 bytes in the emulator after two settings writes (powerd now has 16 KiB).
-
-The emulator can't settle it: the PMIC watchdog isn't modelled
-([../emu-gaps/2026-12-11-restart-hides-pmic-window.md](../emu-gaps/2026-12-11-restart-hides-pmic-window.md)),
-and the older EL71 traces showed the stock taking PM_WADOG over, toggling it once
-and remaining in its idle loop. The later trace shows a switch-off request (fact 33)
-([../research/stock-restart-controls.md](../research/stock-restart-controls.md)).
-From the FW89 flash image the restart starts FW89 again on all three boards.
-
-### EL71 restart report 2026-12-13
-
-The owner ran kit `ce611d9` over the cable, with the SD boot patch and Evgr's 10541
-installed and a card containing a valid `fw89.img`. After *Restart* the screen stayed
-black, then the owner heard a crash sound. A possible flash LED pulse lasting less
-than a second was also reported, with uncertainty. The last console lines were
-
-```text
-powerd: restart request
-powerd: sync
-powerd: stack 3552 of 16360 before the restart
-power: restart: SCU reset as the stock's (PM_WADOG low >= 450 ms, caches and MMU off, flash async, clocks on the oscillator)
+```sh
+E="python3 tools/emu/emu.py"
+$E start rst --device siemens-el71 --flash "$FW89_FULLFLASH_EL71" --sim none --rw \
+  --trace-io SCU,GPIO,PMIC --trace-time
+$E mon rst "gdbserver tcp:127.0.0.1:23889"
 ```
 
-This leaves 12,808 bytes of powerd stack at the report. The method line in
-`platform/power/power.c` precedes the console drain and `hal_scu_reset()`. Neither
-the line nor the sound locates the failure relative to the reset or the SD hook.
+Then in `gdb-multiarch`, with zero for both values in the cleared control and the values below in
+the other (the eighth byte is zero in both; FW89 itself writes only seven bytes):
 
-On a reset the boot ROM starts from flash (facts 24–26). The cable loader does a
-single upload followed by console forwarding (kit `ram89/ram89.mjs`, `el71.sh`).
-The EL71v45 stock start-mode decision at A0548AB4 ([charging fact 25](charging.md))
-matters here. The MMI handler A0506E50 calls the startup CSM creator A05C0B3C in
-normal mode 0x12, with separate paths for charge-only and RTC. The SD patch hooks
-the creator's onCreate slot A083054C to A1400000 (kit `vkp/NOTES.md`, startup CSM
-slots). Thus normal startup can load the card before the animation. A dark screen
-doesn't distinguish these stages. The card boot console uses 115200 baud even when
-the preceding cable upload used the kit default of 1625000.
-
-The flash and display share VBOOST ([board facts 49, 52, 63](board-el71.md)).
-The old EL71 trace shows PWM1 zero before LED2 disable, without verification.
-FW89 now uses `hal_light_boost_off()` before reset. It disables LED2, allows 20 ms
-for any lit backlight to drain the supply, writes both PWM levels to zero and
-checks LED2 by reading LIGHT_CONTROL ([display facts 34–35](display.md),
-[PMIC fact 28](pmic.md)). A failed check selects switch-off. This guards the pin
-transition. Readback cannot establish the capacitor voltage or identify the cause
-of the sound. The subsequent mode request (fact 34) changes the SRAM record independently
-of this light guard. The SCU sequence stays the same.
-
-The [emulator controls](../research/stock-restart-controls.md)
-cannot establish whether the phone reached the hook. The [PMIC window](../emu-gaps/2026-12-11-restart-hides-pmic-window.md)
-also remains untested on this path. Useful hardware evidence would be the next
-PMIC turn-off reason and a passive 115200-baud capture after the reset. A stock
-startup control with the same card but `fw89.img` temporarily renamed while off
-would separate loading that image from earlier steps, without changing flash.
-
-### S68 restart report 2026-12-13
-
-The owner's S68 (HWID 404, cable RAM boot of `ce611d92`, no SIM) stayed black
-and silent after *Restart*. The owner released END. The next power-key start
-went to the stock Siemens firmware.
-The last two console lines were
-
-```text
-powerd: stack 5664 of 16360 before the restart
-power: restart: SCU reset as the stock's (PM_WADOG low >= 450 ms, caches and MMU off, flash async, clocks on the oscillator)
+```gdb
+set architecture arm
+target remote 127.0.0.1:23889
+tbreak *0xa04d1cac
+continue
+set {unsigned int}0x80000=0x01050401
+set {unsigned int}0x80004=0x00480049
+set {unsigned int}0x81000=0x01050401
+set {unsigned int}0x81004=0x00480049
+set $cpsr=0x600000df
+set $lr=0xa0549ebc
+set $pc=0xa054875c
+tbreak *0xa0548ab4
+continue
+x/2bx 0xa8e29990
+tbreak *0xa0549744
+continue
+x/2bx 0xa8e29990
+detach
 ```
 
-That leaves 10,696 bytes of powerd stack at the report. As on the EL71, the
-method line comes **before** the console drain, watchdog handover and SCU write.
-This build's restart path makes no PMIC switch-off request. The S68 has no SD
-boot stage. The later EL71 boost check leaves the S68 path unchanged.
+For S68v52 use `siemens-s68` and its own flash, break first at A018E35C, write only the lower slot,
+set LR to A01FC95C and PC to A01FB37C, and break at the selector A01FB554 (input at A8D67840, the
+four decoded bytes at A8D67858). After detaching, read SCU_RST_CON, KP_IN0, PMIC POWER and the
+intervals of the writes to 0xF4300118 in `build/run/rst/trace.log`; stop the instance with
+`python3 tools/emu/emu.py stop rst`.
 
-After a successful reset the expected destination is the firmware in flash.
-The cable loader sends the UART wake-up bytes for the initial upload and then
-forwards the console ([RAM boot](../ramboot.md)). The cable alone gives no
-evidence that the ROM entered serial download. The power key working later is
-consistent with a switch-off, including a PMIC watchdog timeout after a stall
-on either side of the SCU write. The RAM restart test in `test/emu/restart_test.py`
-checks for a boot ROM pass and continued stock PM_WADOG service on the S68.
-It cannot test the physical PMIC window (fact 23).
+### Restarts on physical phones
 
-The stock may have chosen to switch off after reset. With the SRAM slots
-cleared and END up, the cold-start decision can return mode 0 (facts 31–32,
-[charging facts 23–25](charging.md)). The EL71 emulator trace shows a
-switch-off request in this situation (fact 33). The S68 hardware report
-alone cannot distinguish that path from a watchdog timeout. The S68v52
-control reproduces the switch-off loop with the cleared record (fact 34).
+A restart of a cable RAM boot has failed on two physical phones, and the cause is open. From the
+FW89 flash image the restart starts FW89 again on EL71, S75 and S68 (emulated).
 
-The session's initial `0x08` turn-off reason predates this failure. The first
-subsequent start ran stock, so there is no FW89 startup log of the immediate
-turn-off reason. Another power cycle can change the evidence.
-Single bits `0x02`, `0x04` and `0x08` indicate watchdog maximum
-time, watchdog minimum time and shutdown by register respectively. Several bits
-can be set together ([PMIC facts 20–21](pmic.md)).
+| Phone | Image | Seen after *Restart* |
+|---|---|---|
+| EL71v45, SD boot patch and Evgr's 10541, card with a valid `fw89.img` | kit `ce611d9`, cable | Black screen, then a crash sound; possibly a flash LED pulse under a second (uncertain) |
+| S68, HWID 404, no SIM | `ce611d92`, cable | Black and silent; the next power-key start ran the stock |
+
+Both consoles ended with `power: restart: SCU reset as the stock's (...)`. `platform/power/power.c`
+logs that line **before** the console drain, the watchdog hand-over and `hal_scu_reset()`, so it
+doesn't show whether the reset happened. Both images predate the normal-mode record (fact 34), and
+the EL71's predates the boost guard below. Candidates:
+
+- **The stock chose to switch off.** With the SRAM slots cleared and END up, the cold-start decision
+  can return mode 0 (facts 31–34, [charging facts 23–25](charging.md)); the emulated controls
+  reproduce it. The normal-mode record addresses this.
+- **The PMIC's window** tripped on a stall or an edge around the reset. The emulator can't show it
+  (fact 23).
+- **What a real RST_CON resets** is unknown (fact 26).
+
+On the EL71 a normal startup can load the card's image before any animation: the MMI handler
+A0506E50 calls the startup CSM creator A05C0B3C in normal mode 0x12 (separate paths for charge-only
+and RTC), and the SD patch hooks its onCreate slot A083054C to A1400000. So a dark screen doesn't
+tell these stages apart. The card boot console uses 115200 baud even after a cable upload at the
+kit's 1625000. The cable alone gives no evidence that the ROM entered serial download.
+
+Useful evidence from a phone: the PMIC turn-off reason at the very next start (another power cycle
+can change it; bits in [PMIC facts 20–21](pmic.md)) and a passive 115200-baud capture after the
+reset. On the EL71 a stock start with the same card but `fw89.img` renamed while off separates
+loading that image from the earlier steps, without changing the flash.
+
+**Boost off before the reset (EL71).** The flash and the display share VBOOST ([board facts 49, 52,
+63](board-el71.md)). `hal_light_boost_off()` runs before the reset: it disables LED2, allows 20 ms
+for any lit backlight to drain the supply, writes both PWM levels to zero and checks LED2 by reading
+LIGHT_CONTROL ([display facts 34–35](display.md), [PMIC fact 28](pmic.md)). A failed check selects
+switch-off. This guards the pin transition; the readback can't establish the capacitor's voltage.
+
+`test/emu/restart_test.py` checks the EL71's light shutdown before the reset, the boot ROM pass and
+continued stock PM_WADOG service on an unpatched flash.
 
 ## How long FW89 has
 
@@ -301,7 +267,7 @@ can be set together ([PMIC facts 20–21](pmic.md)).
 |---|---|---|
 | SCU | Disable (or serve) within **≈ 2.88 s of the jump**: 3.0 s after reset minus the boot ROM's time. The emulated boot ROM uses 120 ms; on hardware the boot ROM time is unknown ([boot-handover.md](boot-handover.md) open questions). FW89 disables it in its first few hundred instructions, as the stock does. | verified (emulated); hardware margin unknown |
 | PMIC, first action | The stock drives the pin 0.34 ms after the jump. When the PMIC's window starts (power-on or first edge), and so how long FW89 could wait, is unknown. FW89 takes the pin as early as the stock: output low, then high, right after the SCU watchdog is off and before the clock and SDRAM set-up. | verified (stock timing); the window start is unknown |
-| PMIC, after that | Toggle at least every 2.2 s, at most every 450 ms. Proposed: every 1 s, from a timer, guarded by an STM timestamp so that no two toggles come less than 450 ms apart (for example after a missed tick or a manual serve). | inference from facts 16–21 |
+| PMIC, after that | Toggle at least every 2.2 s, at most every 450 ms, guarded by an STM timestamp ("FW89's policy"). | inference from facts 16–21 |
 
 ## Sequence
 
@@ -323,40 +289,40 @@ FW89's first steps:
 4. Clocks, SDRAM, and so on ([clocks.md](clocks.md), [ebu-sdram.md](ebu-sdram.md)). A busy-wait
    anywhere in early boot (PLL lock, SDRAM busy) has to stay well under the PMIC period, or serve
    the watchdog while waiting.
-5. From then on, toggle DSPOUT1 bit 9 about every 1 s, never sooner than 450 ms after the last
+5. From then on, toggle DSPOUT1 bit 9 at least every 2.2 s, never sooner than 450 ms after the last
    toggle.
 
-**FW89 (T1.3):** `hal/src/boot/wdt.c` does steps 2 and 3 in `hal_boot_early()`, before the
+**FW89:** `hal/src/boot/wdt.c` does steps 2 and 3 in `hal_boot_early()`, before the
 clocks; STM_CLC is set to 1 MHz first so the take-over has a timestamp. `hal_pmic_wdt_poll()`
 toggles when 1 s has passed since the last toggle and does nothing before that, so no two toggles
 come closer than 1 s; callers poll it at least every 1.2 s (the SDRAM test every 64 Ki words).
-In the emulator the GPIO trace shows intervals of 1.000–1.007 s on both phones
-(`test/emu/bare_hello.py`).
+In the emulator the GPIO trace shows intervals of 1.000–1.007 s (`test/emu/bare_hello.py`).
 
 ## FW89's policy
 
-Who serves the PMIC watchdog, and what happens on a hang (T3.5; `platform/watchdog.h`,
+Who serves the PMIC watchdog, and what happens on a hang (D34; `platform/watchdog.h`,
 `hal/wdt.h`, `CONFIG_FW89_WATCHDOG`, on in the FW89 configurations):
 
 - **The pin is toggled at the stock's period:** the watchdog thread's check, at deadlines 2.18 s
   apart so that the wake-up's latency keeps the gap within 2.2 s (`hal_pmic_wdt_serve()`: a toggle
-  if 450 ms have passed since the last, facts 16–17), and
-  before an SCCU sleep as the stock's watchdog client ([clocks.md](clocks.md) fact 30). Until the
-  check's first toggle, during the boot, the NuttX tick interrupt polls it (`hal_pmic_wdt_tick()`, a toggle
-  when 1 s has passed). Busy-waits with interrupts off poll it too (`hal_pmic_wdt_poll()`, the RTC's
-  700 ms oscillator start, [rtc.md](rtc.md)).
+  if 450 ms have passed since the last, facts 16–17), and before an SCCU sleep as the stock's
+  watchdog client ([clocks.md](clocks.md) fact 30). Until the check's first toggle, during the boot,
+  the NuttX tick interrupt polls it (`hal_pmic_wdt_tick()`, a toggle when 1 s has passed).
+  Busy-waits with interrupts off poll it too (`hal_pmic_wdt_poll()`, the RTC's 700 ms oscillator
+  start, [rtc.md](rtc.md)).
 - **It toggles only under a lease.** `hal_pmic_wdt_lease(us)` lets it serve for that long.
   `up_timer_initialize()` gives the start-up 30 s (`WATCHDOG_BOOT_LEASE_MS`). After that the
-  **watchdog thread** (priority 220, above every FW89 thread; `pmb887x_power.c`) renews it for
-  5 s (`WATCHDOG_LEASE_MS`) every 2.18 s (`WATCHDOG_CHECK_MS`, the stock's serving period, facts
-  16–17, less the wake-up's latency), but only while every registered client has beaten within its timeout. A client that
-  waits for events calls `watchdog_idle()` before the wait (its beat, then idle): the check skips
-  it until its next beat, so it need not wake to beat ([power-wakeups.md](../power-wakeups.md)).
-- **Idle clients** (D34, owner 2026-12-19): an idle client still hangs in its wait when a wake-up
-  is lost, an event source stops or a producer dies. It gives the watchdog its event source
-  (`watchdog_source()`: `pending()`, whether input waits for it, asked without `poll()`:
-  `bus_pending()` and `FIONREAD`, because the keys device has one poll slot, the UI's, and a
-  second poller took it; `ping()`, a wake through that source), and the 2.2 s check covers it two ways:
+  **watchdog thread** (priority 220, above every FW89 thread; `pmb887x_power.c`) renews it for 5 s
+  (`WATCHDOG_LEASE_MS`) every 2.18 s (`WATCHDOG_CHECK_MS`, the stock's serving period, facts 16–17,
+  less the wake-up's latency), but only while every registered client has beaten within its timeout.
+  A client that waits for events calls `watchdog_idle()` before the wait (its beat, then idle): the
+  check skips it until its next beat, so it need not wake to beat
+  ([power-wakeups.md](../power-wakeups.md)).
+- **Idle clients:** an idle client still hangs in its wait when a wake-up is lost, an event source
+  stops or a producer dies. It gives the watchdog its event source (`watchdog_source()`:
+  `pending()`, whether input waits for it, asked without `poll()`: `bus_pending()` and `FIONREAD`,
+  because the keys device has one poll slot, the UI's; `ping()`, a wake through that source), and
+  the 2.2 s check covers it two ways:
   - **unanswered work:** input seen waiting at a check, with no beat since, for
     `WATCHDOG_EVENT_MS` (10 s): `wdt: <name>: event not handled for <n> ms, switching off`;
   - **liveness ping:** an idle client without a beat for `WATCHDOG_PING_MS` (3 min) gets a ping
@@ -368,17 +334,18 @@ Who serves the PMIC watchdog, and what happens on a hang (T3.5; `platform/watchd
   the ping is `ui_port_wake()`) and powerd (bus, charger pipe; the ping an empty charger record).
   `fw89 wdt-hang event` and `fw89 wdt-hang ping` register an idle client that hangs each way.
 - **Clients:** a thread whose hang should end in a switch-off calls
-  `watchdog_register(name, timeout_ms)` and `watchdog_beat()` in its loop. v1: the UI thread
-  (20 s, `ui/port/port_nuttx.c`); powerd and the other services register when they exist.
-- **On a hang:** when a client misses its timeout, the watchdog thread first logs
-  `wdt: <name> missed its heartbeat for <n> ms, switching off`, then stops serving for good
-  (`hal_pmic_wdt_stop()`). The toggling stops, and the PMIC switches the phone off after its
-  maximum time (≤ 3 s, fact 21): turn-off reason 8 (TURNOFF_REASON bit 1, 0x02, [pmic.md](pmic.md) fact 20) at the next start, shown by `fw89 power-info`
-  and the start log. If the watchdog thread itself can't run (a higher-priority thread or the
-  kernel stuck, interrupts off for good), the lease runs out and the same happens without the log
-  line ("wdt: lease ran out" if it runs late). A renewal more than half a lease (2.5 s) after the
-  one before logs `wdt: lease renewed late, <n> ms after the last (lease 5000 ms)`: the warning
-  a starved watchdog thread gives before a longer stall switches the phone off silently.
+  `watchdog_register(name, timeout_ms)` and `watchdog_beat()` in its loop. Today: the UI thread
+  (20 s, `ui/port/port_nuttx.c`) and powerd (10 s).
+- **On a hang:** when a client misses its timeout, the watchdog thread first logs `wdt: <name>
+  missed its heartbeat for <n> ms, switching off`, then stops serving for good
+  (`hal_pmic_wdt_stop()`). The toggling stops, and the PMIC switches the phone off after its maximum
+  time (≤ 3 s, fact 21): turn-off reason 8 (TURNOFF_REASON bit 1, 0x02, [pmic.md](pmic.md) fact 20)
+  at the next start, shown by `fw89 power-info` and the start log. If the watchdog thread itself
+  can't run (a higher-priority thread or the kernel stuck, interrupts off for good), the lease runs
+  out and the same happens without the log line ("wdt: lease ran out" if it runs late). A renewal
+  more than half a lease (2.5 s) after the one before logs `wdt: lease renewed late, <n> ms after
+  the last (lease 5000 ms)`: the warning a starved watchdog thread gives before a longer stall
+  switches the phone off silently.
 - **Worst case** from a hang to the switch-off: timeout + 2.2 s check + the PMIC's maximum
   (≤ 3 s) after the last check's toggle: about 25 s for the UI. Hung in its wait: 10 s + 2.2 s
   check + the same tail with input waiting (about 15 s), or up to 3 min + 5 s + 2.2 s and the
@@ -391,11 +358,12 @@ Who serves the PMIC watchdog, and what happens on a hang (T3.5; `platform/watchd
   the CPU busy for seconds at a time and would otherwise switch the phone off.
 - **Not a reset.** The D1094 switches the phone off; it does not restart it. The user presses END.
 
-Checked in the emulator on both phones (`test/emu/power_test.py`): intervals 1.000–1.007 s while
-the tick serves at the boot; awake after it, the check's 0.58–2.18 s (EL71, `fw89 sleep off`, 60 s),
-and 0.45–0.92 s while the phone sleeps (`test/emu/sccu_sleep_test.py`, before each sleep); `fw89 wdt-hang 1000` names the client and the last toggle comes 0.8–0.9 s (trace time) after
-the registration; after the switch-off request the toggles come every 112.5 ms. The emulator doesn't
-switch off in either case ([../emu-gaps/2026-12-06-pmic-d1094xx.md](../emu-gaps/2026-12-06-pmic-d1094xx.md)).
+Checked in the emulator on the EL71 and the S75 (`test/emu/power_test.py`): intervals 1.000–1.007 s
+while the tick serves at the boot; awake after it, the check's 0.58–2.18 s (EL71, `fw89 sleep off`,
+60 s), and 0.45–0.92 s while the phone sleeps (`test/emu/sccu_sleep_test.py`, before each sleep);
+`fw89 wdt-hang 1000` names the client and the last toggle comes 0.8–0.9 s (trace time) after the
+registration; after the switch-off request the toggles come every 112.5 ms. What the emulator's PMIC
+doesn't do: [emu gap](../emu-gaps/2026-12-06-pmic-d1094xx.md).
 
 ## Open questions
 

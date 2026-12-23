@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-# The Files app (T6.2) on both phones, run by test/emu/files_test.py, which does the "@" lines.
+# The Files app on both phones, run by test/emu/files_test.py, which does the "@" lines.
 # The card: Downloads (empty) and Music (test/emu/files_test.py, TREE). Music lists Albums, Кино,
 # Подкасты, Björk – Jóga.wav, cover.jpg, notes.txt, Road trip.m3u, Земфира – Хочешь.wav,
 # 宇多田ヒカル – 花束を君に.wav, 방탄소년단 – 봄날.wav.

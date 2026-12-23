@@ -3,7 +3,7 @@
 # CMake toolchain for FW89's firmware userland (the top-level CMakeLists.txt): arm-none-eabi-gcc
 # for the ARM926EJ-S, Thumb by default. tools/fw89.py passes it as CMAKE_TOOLCHAIN_FILE.
 # Headers come only from the NuttX export and GCC's own include directory (-nostdinc, set in
-# CMakeLists.txt), never from newlib (doc/spikes/S0.1-nuttx.md, export caveat 4).
+# CMakeLists.txt), never from newlib (doc/development.md, export caveat 4).
 
 set(CMAKE_SYSTEM_NAME Generic)
 set(CMAKE_SYSTEM_PROCESSOR arm)

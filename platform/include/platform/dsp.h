@@ -2,7 +2,7 @@
 /*
  * The DSP manager (doc/architecture.md section 6, "Audio"; decisions D12, D22, D23): boots the
  * stock startup stream the image carries (D12, D124), runs commands on the three pipes and plays
- * PCM. audiod (T5.2) is its user; the debug commands `fw89 tone` and `fw89 dsp-info` use it too.
+ * PCM. audiod is its user; the debug commands `fw89 tone` and `fw89 dsp-info` use it too.
  *
  * Functions return 0 or a negative errno. Not from interrupt context.
  */

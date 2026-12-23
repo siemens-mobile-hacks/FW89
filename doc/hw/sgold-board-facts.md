@@ -3,8 +3,8 @@
 ## Summary
 
 What each SGOLD (PMB8875) phone's stock firmware does for five things that differ between boards,
-found once in the S66 stock in Ghidra and then read from every stock by an extractor in
-`tools/re/` whose `--check` compares it with FW89's board data ([../stock-analysis.md](../stock-analysis.md)).
+found once in the S66 stock in Ghidra and then read from every stock by an extractor in `tools/re/`
+whose `--check` compares it with FW89's board data ([../stock-analysis.md](../stock-analysis.md)).
 The per-board tables the checks use are in `tools/boardgen/r65_stock.py`.
 
 | Topic | Extractor | Checked against | Result over the 94 SGOLD dumps |
@@ -15,12 +15,12 @@ The per-board tables the checks use are in `tools/boardgen/r65_stock.py`.
 | Light | `stock_light.py` (emulator, one dump per phone) | `R65_LIGHT` | every stock that lights switches VBOOST_EN; first level 40 (M75 fades in to 24); M65 and SP65 don't reach their light-on |
 | Loudspeaker | none yet | | not extracted: no stock enables it in a boot without a sound (facts 25-26) |
 
-Dumps: the clean S65v58, S66v34, CX65v50, CX70v56, M65v58, C65v56, C72v22, C75v24, CF75v23,
-ME75v22, CX75v13, CX75v25, M75v25, SK65v50 and SL65v53 of `/workspace/fullflashes/clean-fullflashes`,
-and the owner's other dumps (94 distinct SGOLD dumps of 16 models, SP65 and C6V among them; one
-CF75 dump with an erased model string is skipped). Addresses without a phone are the S66 stock
-of the Ghidra project `S66` (program `s66.bin`); S66v34 has the same addresses for every fact
-below. Numbers are hexadecimal unless they are counts.
+Dumps: the clean S65v58, S66v34, CX65v50, CX70v56, M65v58, C65v56, C72v22, C75v24, CF75v23, ME75v22,
+CX75v13, CX75v25, M75v25, SK65v50 and SL65v53 of `/workspace/fullflashes/clean-fullflashes`, and the
+owner's other dumps (94 distinct SGOLD dumps of 16 models, SP65 and C6V among them; one CF75 dump
+with an erased model string is skipped). Addresses without a phone are the S66 stock of the Ghidra
+project `S66` (program `s66.bin`); S66v34 has the same addresses for every fact below. Numbers are
+hexadecimal unless they are counts.
 
 ## Facts
 
@@ -79,7 +79,7 @@ SP65 and C6V dumps (on `siemens-s65` and `siemens-c65`) and the M75 alternate im
 | 25 | The bsp drives every SGOLD board's loudspeaker from the PMIC's mono output (`LOUDSPEAKER` `port = { in = "PMIC:MONO" }` in `include/siemens-sgl-r65.toml` and `include/siemens-sgl-sirius.toml`; the C72 changes only the gain). The S66 stock switches it with MONO_CONTROL (42) = 02 and AMPLIFIER_GAIN_4_5 (50), its I2S pins GPIO 31-34 aside ([pmic-stock-writes.md](pmic-stock-writes.md), "S66 stock mono output"). | all SGOLD (bsp); s66 (stock) | bsp; pmic-stock-writes.md | bsp data; s66 verified (emulator) |
 | 26 | In the light runs no stock enables the loudspeaker: each writes MONO_CONTROL = 00 and AMPLIFIER_GAIN_4_5 = 39 once at start-up and nothing else to them (SP65 also 42 = 08). A per-stock answer needs a run that plays a sound. | as fact 21 | `stock_light.py` traces | verified (emulator) |
 
-Ghidra names given in project `S66` (2026-12-17): `keypad_select_table` A0BB2774,
+Ghidra names in project `S66`: `keypad_select_table` A0BB2774,
 `keypad_lookup_code` A15C89FC, `battery_calibration_load` A1021CA8. The card routines of facts
 1-3 already had their names ([sgold-s66-card.md](sgold-s66-card.md)).
 

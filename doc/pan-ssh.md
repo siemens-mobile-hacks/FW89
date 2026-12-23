@@ -1,5 +1,8 @@
 # SSH over Bluetooth PAN
 
+How to reach the phone's SSH server over a Bluetooth network, directly from a PC or through an
+Android phone. Pairing and modes are in [bluetooth.md](bluetooth.md).
+
 ## Direct PC connection
 
 In [Bluetooth Settings](bluetooth.md) open **Local network** and choose
@@ -26,6 +29,8 @@ After an address appears, open SSH server and switch it on. Use
 `ssh -p 2222 fw89@192.168.89.1` from the directly connected PC, or substitute
 the phone's assigned IP for an outgoing PAN. The login provides full NSH
 access. Check the host key and stop the server when finished.
+The phone's host key is `/data/fw89var/settings/ssh.host`; treat it as private.
+SSH is opt-in for each network session, and dropping PAN stops it.
 
 The phone generates a password automatically on first start. **Show** reveals
 the current password and **Hide** clears the display. Enter it only at the PC's
@@ -64,5 +69,5 @@ The PC must be able to reach Android on TCP 2222 and Android must be able
 to reach the PAN client. Wi-Fi client isolation may prevent this. Stop
 the relay with Ctrl+C when done.
 
-SSH and SFTP over the serial cable are designed but tabled: see
+There is no SSH or SFTP over the serial cable; a design is in
 [roadmap.md](roadmap.md#ssh-and-sftp-over-the-serial-cable).

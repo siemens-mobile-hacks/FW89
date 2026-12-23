@@ -16,7 +16,7 @@ size = 0x4000000           # 64 MiB, one ST M58PR512LE (doc/hw/board-s68.md fact
 block = 0x40000            # 256 KiB erase blocks
 map_version = 5            # 2: the apps region (D43); 3: fw shrinks to 7.5 MiB, apps below it (D111);
                            # 4: one apps area, its second range went to /data (D114)
-                           # 5: no stock or crashlog region, apps A0800000-A0FFFFFF (D-next)
+                           # 5: no stock or crashlog region, apps A0800000-A0FFFFFF (D136)
 
 [[flash.region]]
 name = "BCORE"

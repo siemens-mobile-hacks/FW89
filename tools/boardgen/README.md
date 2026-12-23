@@ -1,9 +1,10 @@
 # boardgen
 
-Turns FW89 board overlays (`boards/<board>.toml`) plus their bsp boards into C tables, a NuttX
-defconfig fragment and `flashmap.json` (task T1.2, architecture section 3), for one flash image:
-one board, or the boards of an image of `boards/images.toml` (D84). Python 3.11 or newer,
-standard library only.
+Turns FW89 board overlays (`boards/<board>.toml`) plus their boards in hwdb ("the bsp board" below)
+into C tables, a NuttX defconfig fragment and `flashmap.json`, for one flash image: one board, or
+the boards of an image of `boards/images.toml` (D84). How the firmware uses them is in
+[../../doc/architecture.md](../../doc/architecture.md#3-boards). Python 3.11 or newer, standard
+library only.
 
 ```sh
 python3 tools/boardgen/boardgen.py --board el71 --out build/el71/gen
@@ -13,17 +14,17 @@ python3 tools/boardgen/boardgen.py --board s75 --check        # check only, writ
 ```
 
 `--board B` alone makes an image of B only (the RAM payloads, nsh, bare and the host tests);
-`--image I` the image I with every board it lists; both, B's files as the image I has them
-(its `flashmap.json` names the image).
+`--image I` the image I with every board it lists; both, B's files as the image I has them (its
+`flashmap.json` names the image).
 
 ## Images (`boards/images.toml`)
 
 ```toml
-phones = ["el71", "s75", "s68"]        # enum fw89_phone, numbered from 1; only ever appended
+phones = ["el71", "s75", "s68", ...]   # enum fw89_phone, numbered from 1; only ever appended
 
-[image.el71]
-boards = ["el71"]
-id = "el71"                             # 1-8 characters: the image header's name, FW89_IMAGE_ID
+[image."sgold2-240x320"]
+boards = ["el71", "e71"]
+id = "240x320"                          # 1-8 characters: the image header's name, FW89_IMAGE_ID
 
 [image."sgold2-132x176"]
 boards = ["s75", "s68"]
@@ -32,24 +33,25 @@ id = "132x176"
 
 One image carries every board it lists; the firmware finds the phone at start
 (`hal/src/board/board_detect.c`) and `fw89_board()` gives its descriptor. What C code needs at
-compile time must be the same for every board of an image, or boardgen refuses it: the CPU, the
-RAM size, the panel's size, the backlight, the PMIC and its I2C address, the flash base and size,
-the fw and apps regions, and a GPIO name's pin where two boards both have it.
+compile time must be the same for every board of an image, or boardgen refuses it: the CPU, the RAM
+size, the panel's size, the backlight, the PMIC and its I2C address, the flash base and size, the fw
+and apps regions, and a GPIO name's pin where two boards both have it.
 
 Options: `--boards DIR` (default `boards/`), `--hwdb DIR` (default the submodule
-`third_party/hwdb`). Errors print `boardgen: error: <file>: <message>` and exit 1. Files
-whose contents haven't changed are not rewritten, so their timestamps stay.
+`third_party/hwdb`). `--image-into-apps` lets the image run into the apps area on every board (debug
+builds). Errors print `boardgen: error: <file>: <message>` and exit 1. Files whose contents haven't
+changed are not rewritten, so their timestamps stay.
 
 ## What it reads
 
 - **The overlay** `boards/<board>.toml`. The board name is 1–8 of `a-z 0-9 _` (it goes into the
   image header and C macro names).
 - **The images** `boards/images.toml` (above); a `--boards` directory without one uses FW89's.
-- **The bsp board** it names, from `third_party/hwdb/board/`, with its `extends` chain
-  and each file's `[board] mixins` (merged after its base, before the file itself) resolved as
-  hwdb's `Sie::BoardMetadata` does: tables merge key by key, arrays of tables are
-  concatenated, other values in a later file replace earlier ones. hwdb's multi-line inline
-  tables (TOML 1.1) are joined first, since `tomllib` reads TOML 1.0.
+- **The bsp board** it names, from `third_party/hwdb/board/`, with its `extends` chain and each
+  file's `[board] mixins` (merged after its base, before the file itself) resolved as hwdb's
+  `Sie::BoardMetadata` does: tables merge key by key, arrays of tables are concatenated, other
+  values in a later file replace earlier ones. hwdb's multi-line inline tables (TOML 1.1) are joined
+  first, since `tomllib` reads TOML 1.0.
 - **The CPU's GPIO numbers** from `soc/pmb887x/<cpu>.cfg` (`.gpio` lines), and the board's GPIO
   names from its `[gpio.aliases]`, as hwdb's `gen_headers.pl` resolves them.
 - **The flash chips' geometry** from hwdb's CFI dumps, `chip/flash/cfi/<vid>-<pid>.hex`, for each
@@ -60,18 +62,18 @@ Nothing in the submodule is written or run.
 ## Overlay keys
 
 The keys fw89img reads (`[flash]`, `[[flash.region]]`, `[bootcore]`, `[dsp]` mask, stream and
-hashes, `[audio]` script, hashes and lengths, `hardware_id`) are described in [../fw89img/README.md](../fw89img/README.md#board-files).
-boardgen adds:
+hashes, `[audio]` script, hashes and lengths, `hardware_id`) are described in
+[../fw89img/README.md](../fw89img/README.md#board-files). boardgen adds:
 
 ```toml
 bsp = "siemens-el71"       # the bsp board (third_party/hwdb/board/<bsp>.toml)
-hardware_id = 407          # optional; T1.3 sets it
+hardware_id = 408          # optional: the value the start checks
 
 [dsp]
-personality = "el71-0801"  # the DSP command sequence for the stream (architecture section 6)
+personality = "el71-0801"  # the DSP command sequence for the stream (doc/hw/dsp-audio-el71.md)
 
 [panel]
-driver = "jbt6k71"         # jbt6k71 or ssd1286; must be the bsp's LCD0 type
+driver = "jbt6k71"         # one of PANELS in overlay.py; must be the bsp's LCD0 type
 backlight = "pmic"
 width = 240                # optional when the bsp's LCD0 gives them; must agree if both do
 height = 320
@@ -89,7 +91,7 @@ battery = "M_1"            # the ADC input of the battery; the bsp's part on it 
 
 [keys]                     # role = the bsp's key name (matrix or END_KEY)
 soft_left = "SOFT_LEFT"    # required: soft_left, soft_right, center, up, down, left, right,
-app_switcher = "PTT"       #   end, app_switcher, play_pause, volume_up, volume_down
+app_switcher = "BROWSER"   #   end, app_switcher, play_pause, volume_up, volume_down
 camera = "CAMERA"          # optional: send, camera, music
 
 [slider]                   # optional: the slider's position switches, by GPIO name
@@ -98,6 +100,10 @@ gpio = ["OPEN_CLOSE_SW1", "OPEN_CLOSE_SW2"]
 [card]                     # required when the bsp board has an SD_SLOT, refused otherwise
 detect = "high"            # MMC_CD's level with a card: "high" or "low"
 detect_needs_power = true  # the level is valid only while MMC_VCC_EN powers the card
+
+[charging]                 # required: charging as the stock does (doc/hw/charging.md)
+enabled = true
+charge_control_write = "clear_set"  # CHARGE_CONTROL: "clear_set" or "value" (facts 48, 66)
 
 [detect]                   # required: the flash the start's ID probe finds (D84)
 flash = [                  # die sets [CS0, CS2] ("CS3" may follow): "VVVV:DDDD <size>M", "* <size>M"
@@ -113,6 +119,16 @@ supplies_card = [0x0D, 0x1D]  # SUPPLY_ENABLE_1, the SIM's supply off and on
 switch_mux_5_mask = 0x3F
 # ... and one entry with unknown = true in place of types: an identification it doesn't know
 
+[[stock_ffs]]              # required: each stock file system volume (doc/storage.md); a RAM boot
+name = "FFS_0"             #   programs and erases only these
+mount = "/data"
+layout = "sgold2"
+start = 0xA1C00000
+blocks = 222
+ids = 0xFFFA
+first = 32                 # optional, as is `records`
+chunk = 2048
+
 [battery]                  # required: the gauge (doc/hw/battery.md facts 15-19)
 curve = [[3398, 1000], [3590, 970], [4141, 0]]  # [mV, used capacity per mille], rising in mV,
 cutoff_mv = 3480           #   used falling to 0; the battery is empty at cutoff_mv
@@ -124,20 +140,21 @@ Unknown keys are refused, so typos don't go unnoticed.
 
 ## Checks
 
-On top of fw89img's flash-map rules (no gaps or overlaps, regions aligned to `block`, the map
-covers the flash, an `[exit]` table (`layout = "a-half"` or `"contiguous"`) that needs a spare region named EXIT, BCORE/EELITE/EEFULL kept, exactly one fw and one data region and at least one
-apps region, fw at base + 0x80000, every apps region within 32 MiB of fw, at most 10 regions;
+On top of fw89img's flash-map rules (no gaps or overlaps, regions aligned to `block`, the map covers
+the flash, an `[exit]` table (`layout = "a-half"` or `"contiguous"`) that needs a spare region named
+EXIT, BCORE/EELITE/EEFULL kept, exactly one fw and one data region and at least one apps region, fw
+at base + 0x80000, every apps region within 32 MiB of fw, at most 10 regions;
 `[flash] image_into_apps = true` lets the image run past fw into the apps region right after it,
 whose apps area then starts after the image's end, D111):
 
-- `[flash] size` is the sum of the bsp's flash chips and `block` is their largest erase block
-  (256 KiB on the EL71's M58PR512LE, 128 KiB on the S75's Intel chips, whose four 32 KiB
-  parameter blocks fall inside the data region);
+- `[flash] size` is the sum of the bsp's flash chips and `block` is their largest erase block (256
+  KiB on the EL71's M58PR512LE, 128 KiB on the S75's Intel chips, whose four 32 KiB parameter blocks
+  fall inside the data region);
 - `dsp.mask` is the bsp's `[dsp] rom_version`; accepted hashes need a stream address;
 - `[audio]` (optional): accepted script hashes need a script address and one length in
   `script_words` each; they go into the board's descriptor (`audio_script_addr`,
-  `audio_script_hashes`, `audio_script_sha256`, `audio_script_words`), so a shared image picks
-  the script of the phone it starts on;
+  `audio_script_hashes`, `audio_script_sha256`, `audio_script_words`), so a shared image picks the
+  script of the phone it starts on;
 - the panel driver is the bsp's LCD0 type, the size is known, the rotation a multiple of 90;
 - every required key role is set, names a key the board has, and no key has two roles;
 - every bsp key has a FW89 key code, uses matrix lines the board has, and the digits, `*` and `#`
@@ -165,8 +182,8 @@ whose apps area then starts after the image's end, D111):
 
 **ADC values:** the channels come from the bsp's analog parts whose port is an ADC input
 (`"ADC:M<n>"`): a `voltage-divider` (input -[r1]- ADC -[r2]- GND, its input the `battery` part's
-voltage) or a `resistor` to ground. `value` is the bsp's emulated input: the resistance in ohms
-for a resistor channel, the input voltage in mV for a divider. Firmware must not treat it as a
+voltage) or a `resistor` to ground. `value` is the bsp's emulated input: the resistance in ohms for
+a resistor channel, the input voltage in mV for a divider. Firmware must not treat it as a
 calibration.
 
 ## Tests
@@ -176,14 +193,14 @@ calibration.
 
 - `test_golden`: for every board, every GPIO equals the bsp's `lib/gen/board_siemens_*.h` (resolved
   through `pmb8876_regs.h`), with no extra names; the panel, card slot and CPU match that header.
-  That header has no keys or ADC data, so the key matrix, matrix lines, END key and ADC channels
-  are compared with the bsp TOMLs read line by line. Values are read back from a host program
-  compiled against the generated files. The flash maps are checked against the tables in
-  doc/architecture.md section 4. `board.c` also compiles for the ARM926 with `-Werror`. Each
-  board's descriptor in a shared image equals the one of its own image.
+  That header has no keys or ADC data, so the key matrix, matrix lines, END key and ADC channels are
+  compared with the bsp TOMLs read line by line. Values are read back from a host program compiled
+  against the generated files. The flash maps are checked against the tables in doc/architecture.md
+  section 4. `board.c` also compiles for the ARM926 with `-Werror`. Each board's descriptor in a
+  shared image equals the one of its own image.
 - `test_schema`: broken overlays (flash map, block size, roles, panel, DSP mask, ADC, slider,
-  unknown keys) are refused with the expected message; the bsp reader's inline-table joining,
-  merge and extends chain.
+  unknown keys) are refused with the expected message; the bsp reader's inline-table joining, merge
+  and extends chain.
 
 fw89img's `board` test also runs boardgen and checks that `flashmap.json` loads exactly like the
 TOML.

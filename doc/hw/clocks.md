@@ -2,7 +2,10 @@
 
 ## Summary
 
-FW89 starts with every clock domain on the 26 MHz oscillator ([boot-handover.md](boot-handover.md)).
+The SGOLD2's PLL and clock domains, the stock's idle and sleep states, and the register steps FW89
+takes. What FW89 does with them (the CPU clock governor and the deep sleep) is in
+[../sleep.md](../sleep.md). FW89 starts with every clock domain on the 26 MHz oscillator
+([boot-handover.md](boot-handover.md)).
 
 **The working setup** is used by the stock firmware on both phones and by the bsp's validated
 flasher89:
@@ -11,9 +14,9 @@ flasher89:
 - fSYS, FPI1 and AHB_PER at 52 MHz;
 - STM at 1 MHz.
 
-**Optionally**, the CPU and AHB go to 208 MHz through phase shifter 2, with the EBU kept at
-104 MHz. The stock EL71 does this about 2 s after boot; the stock S75 never does, so on the S75
-it is not verified.
+**208 MHz:** the CPU and AHB go to 208 MHz through phase shifter 2, with the EBU kept at 104 MHz.
+The stock EL71 does this about 2 s after boot; the stock S75 and S68 never do. FW89 runs every
+SGOLD2 phone at 208 MHz (D65).
 
 **Order:**
 1. Lock the PLL while it is bypassed.
@@ -52,7 +55,7 @@ Trace names (trace-el71, trace-s75, gdb dumps) are defined in
 | 14 | The idle level is CPU = 26 MHz / 4 = **6.5 MHz**, AHB = EBU = 26 MHz. CON1's FPI1 and fSYS fields and CON3 are not written: **fSYS, FPI1 and AHB_PER stay at PLL / 2 = 52 MHz**, FPI2 on the oscillator, the DSP on PHASE1 and the MS clock on the PLL; the PLL stays locked. Fact 11's "AHB → oscillator" changes no peripheral clock (table under "Idle"). | el71, s75, s68 | trace-idle (`fCPU`/`fAHB` lines only; no `fSYS` line at the switch); fact 13's values | verified (emulated) |
 | 15 | **Back to full speed before any handler:** the routine is entered with IRQ and FIQ masked (CPSR 0x600001DF at TCM 0x1424 on the el71, called from the idle task at A04D8070, which masks through A07FCA28). The wait for interrupt ends on the pending interrupt, the clock and SDRAM are restored, and the interrupt is taken after the caller unmasks. The IRQ entry restores nothing. | el71 | gdb breakpoint at 0x1424; Ghidra-free disassembly of A04D7F78–A04D8110, A07FCA28–A07FCA5C | verified (emulated) |
 | 16 | **A lighter idle** when the sleep-veto word (SDRAM 0xA8D956FC, the pointer at A04D6C18 + 0x4BC) has a bit of 0x1004: A04D7CF4 jumps to TCM 0x1420 instead. el71: a plain wait for interrupt at 208/104 MHz. s75: CON2 = (CON2 & ~0x1300) \| 0x1100 (CPU / 2 = 52 MHz) around the wait, no self-refresh (traced 278 times in 69 s). The word is set and cleared bitwise by A04D66C4/A04D66F8 and A04D6BC4/A04D6BE8; values seen 0x00000000–0x48582000 (bit 0x1000 often, bit 0x4 once). Which driver owns which bit is not identified. | el71, s75 | disassembly A04D7CF4–A04D7D10, A07FEBF4/A07FEBFC veneers, TCM 0x1420; gdb write watchpoint on 0xA8D956FC (90 s) | verified (emulated) |
-| 17 | The idle task picks a mode from the byte at 0x81030+0x54 (0–6): modes 1, 2 and 4 take fact 13/16's switch (mode 2 after a test of the SCCU's reference measurement, A054ED6C, A054EDB0), mode 3 is the SCCU sleep, 5 and 6 are special (facts 27–29 under "SCCU sleep", which correct this fact's first version). In 69 s with the emulator's cell and the data cable, the SCCU sees only SLPCTRL.REFEN toggling (0x21/0x20, about 4200 writes) and its one-time set-up; no oscillator-off sleep. | el71, s75 | disassembly A04D7F78–A04D8110; trace-idle (SCCU) | verified (emulated) |
+| 17 | The idle task picks a mode from the byte at 0x81030+0x54 (0–6): modes 1, 2 and 4 take fact 13/16's switch (mode 2 after a test of the SCCU's reference measurement, A054ED6C, A054EDB0), mode 3 is the SCCU sleep, 5 and 6 are special (facts 27–29 under "SCCU sleep"). In 69 s with the emulator's cell and the data cable, the SCCU sees only SLPCTRL.REFEN toggling (0x21/0x20, about 4200 writes) and its one-time set-up; no oscillator-off sleep. | el71, s75 | disassembly A04D7F78–A04D8110; trace-idle (SCCU) | verified (emulated) |
 | 18 | **Residency** (stock, 69 s from power-on, the emulator's cell): el71 83.6 % at 6.5 MHz (26 328 waits, median 1.78 ms, longest 4.13 ms); s75 80.8 % (median 0.81 ms, longest 4.11 ms); s68 67.5 % (45 s). No wait is longer than a TDMA frame (4.615 ms): the stock idles at 6.5 MHz between layer 1's frame interrupts, it holds no request for layer 1 while camped. | el71, s75, s68 | trace-idle, `fCPU` lines | verified (emulated) |
 | 19 | Switch times in the emulator: about 0.27 µs from self-refresh entry to the AHB switch and 0.15 µs from the AHB's return to the self-refresh exit. Emulated time is not cycle-accurate; there is no hardware value. | el71, s75 | trace-idle (EBU + CGU timestamps) | emulated only |
 | 20 | The stock el71 also changes the running clock: 208 MHz from 2.07 to 12.76 s and for 4 ms at 44.80 s (fact 8's sequence, PC A054E844), 104 MHz otherwise (CON1 = 0x00220002 at A054E790). | el71 | trace-idle | verified (emulated) |
@@ -92,16 +95,15 @@ Values are identical on both phones.
 - Step 8: keep CLK48M as the USB driver needs it.
 - Step 11: the stock disables the DMA clock here. FW89 uses DMA for the display, so it leaves the
   clock on (CGU_CON3 bit 28 clear).
-- Move to 208 MHz only after SDRAM works, using fact 8's order (EBU to the PLL first), and only on
-  the EL71 until the S75 is verified.
+- Move to 208 MHz only after SDRAM works, using fact 8's order (EBU to the PLL first).
 
-**FW89 at 208 MHz (D65), `hal_boot_clock_208()`:** after the EBU sequence, on both phones: SDRAM
-self-refresh entry, CGU_CON2.EBU_CLKSEL = PLL, SCU_EBUCLC2 bit 0 and wait for bit 4 (the bsp's
+**FW89 at 208 MHz (D65), `hal_boot_clock_208()`:** after the EBU sequence, on every SGOLD2 phone:
+SDRAM self-refresh entry, CGU_CON2.EBU_CLKSEL = PLL, SCU_EBUCLC2 bit 0 and wait for bit 4 (the bsp's
 handshake), self-refresh exit, CGU_OSC |= PHASE2 power-up and bypass-off, CGU_CON1.AHB_CLKSEL =
-PHASE2. After the switch CGU_OSC = 0x01070505, CON1 = 0x00420002, CON2 = 0x00002020, CPU = AHB =
-208 MHz, EBU 104 MHz, fSYS = FPI1 = AHB_PER = 52 MHz.
+PHASE2. After the switch CGU_OSC = 0x01070505, CON1 = 0x00420002, CON2 = 0x00002020, CPU = AHB = 208
+MHz, EBU 104 MHz, fSYS = FPI1 = AHB_PER = 52 MHz.
 
-**FW89 (T1.3), `hal/src/boot/clock.c`:** steps 1–7, 9, 10 and 12 with the PLL change above, from SRAM,
+**FW89, `hal/src/boot/clock.c`:** steps 1–7, 9, 10 and 12 with the PLL change above, from SRAM,
 followed directly by the EBU sequence ([ebu-sdram.md](ebu-sdram.md)). Without step 8, CLK48M stays
 on its handover source (the oscillator, CGU_CON2 = 0x00002070 at the end); without step 11 the DMA
 clock stays on (CGU_CON3 = 0x00000302). STM_CLC (step 14) is written earlier, before the PMIC
@@ -155,39 +157,20 @@ no flash access. Everything clocked from the PLL's divider or the oscillator kee
 baud rate, I2C or MMCI timing, tick or display bus changes, and nothing has to be re-derived.
 
 **FW89 (D70):** `hal_clock_wait()` (hal/src/boot/clock.c) is steps 1-7 as one asm block in
-`.ramfunc` (SRAM; NuttX's page tables are in SRAM too, so a TLB walk touches no SDRAM). FW89's
-CON2 has EBU_CLKSEL = PLL (D65), so step 3 is the el71's 0x1370 form on every board. The stock's
-jump to a cache-line-aligned wait instruction in TCM (0x1400–0x1418) is not copied: FW89's code
-is in SRAM, not TCM, and why the stock does it is not known. Other levels, for requests (fact 16):
-52 MHz (CPU / 4) and 104 MHz (CPU / 2) change only the divider, as the stock S75's light idle;
-208 MHz is a plain wait, as the stock EL71's. Under a cap the AHB is at 104 MHz ("The running
-clock's cap"), and the divider is CPU / 2 for 52 MHz and none for 104. The 6.5 MHz level falls back to 52 MHz while
-DMAC_EN_CHAN shows a running channel (the display's and the card's DMA): FW89 checks the
-hardware where the stock has its veto word.
-
-**Hardware check for the owner** (D70; the emulator models neither current nor self-refresh,
-[../emu-gaps/2026-12-10-sdram-self-refresh.md](../emu-gaps/2026-12-10-sdram-self-refresh.md)):
-1. Charge the phone full, take the charger off and let it rest for 15 minutes.
-2. Boot the image (RAM boot from the kit, or the flashed debug image), no SIM card needed. Close
-   the kit's terminal session except for the console.
-3. `fw89 governor off`, then `fw89 powerd status`: note `mv=` and `percent=`. Leave the phone on
-   the home screen until `screen=off` (the backlight's timeout), then untouched for **2 hours**.
-4. `fw89 powerd status` again (note `mv=`, `percent=`) and `fw89 cpu-info` (with the governor
-   off, `switches=0`).
-5. Recharge full, rest 15 minutes, boot again, and repeat 3-4 with `fw89 governor on`.
-   `fw89 cpu-info` at the end should show most of the time at `level=6.5`.
-6. Compare the two drops (mV and percent over the same 2 h, from the same full charge). Doing
-   "on" first one day and "off" first the next cancels the battery's own drift.
-
-**What to expect:** with the governor on, a smaller drop. The size isn't known: there is no
-current figure for a PMB8876 at 208 MHz in WFI against 6.5 MHz with SDRAM in self-refresh. A
-difference below 10 mV or one percent over 2 h is within the gauge's noise; then run 4 hours.
-A hang or a reset during step 5, or wrong colours or garbage on the screen when it lights again,
-point at the self-refresh or the EBU switch: report the console log.
+`.ramfunc` (SRAM; NuttX's page tables are in SRAM too, so a TLB walk touches no SDRAM). FW89's CON2
+has EBU_CLKSEL = PLL (D65), so step 3 is the el71's 0x1370 form on every board. The stock's jump to
+a cache-line-aligned wait instruction in TCM (0x1400–0x1418) is not copied: FW89's code is in SRAM,
+not TCM, and why the stock does it is not known. Other levels, for requests (fact 16): 52 MHz (CPU /
+4) and 104 MHz (CPU / 2) change only the divider, as the stock S75's light idle; 208 MHz is a plain
+wait, as the stock EL71's. Under a cap the AHB is at 104 MHz ("The running clock's cap"), and the
+divider is CPU / 2 for 52 MHz and none for 104. The 6.5 MHz level falls back to 52 MHz while
+DMAC_EN_CHAN shows a running channel (the display's and the card's DMA): FW89 checks the hardware
+where the stock has its veto word. The policy, the requests and the hardware check of the saving are
+in [../sleep.md](../sleep.md).
 
 **Only on hardware:** the current saved; that SDRAM keeps its contents across self-refresh
 with the EBU at 26 MHz (the emulator never forgets); the real switch times (cpu-info's
-`worst_down_us`/`worst_up_us`; the emulator reports 0-1 µs); the S75 and S68 at this level from
+`worst_down_us`/`worst_up_us`; the emulator reports 0–1 µs); the S75 and S68 at this level from
 FW89's 208 MHz (their stock switches from 104 MHz).
 
 ## SCCU sleep
@@ -198,43 +181,39 @@ that a client of the idle task has announced. The stock enters it only without t
 
 **How it was captured (trace-sccu, 2026-12-12):** stock EL71v45, S75v40 and S68v52 on copies, the
 built-in cell, no data cable, about 92 s each: `emu.py start NAME --device siemens-<board> --flash
-<copy> --accessory none --trace-io SCCU,CGU,EBU,TPU,GPIO,KEYPAD,SCU,GPTU0,GPTU1 --trace-time`,
-with `PMB887X_EMU=/workspace/pmb887x-emu-next/build/pmb887x-emu` (pmb887x-emu 6c57ccee4a, qemu
+<copy> --accessory none --trace-io SCCU,CGU,EBU,TPU,GPIO,KEYPAD,SCU,GPTU0,GPTU1 --trace-time`, with
+`PMB887X_EMU=/workspace/pmb887x-emu-next/build/pmb887x-emu` (pmb887x-emu 6c57ccee4a, qemu
 8d09f959fd); the TCM (0–0x3FFF) saved through the monitor (`pmemsave`) at 75 s. The EL71's TCM
-0x1400–0x183F is byte-identical to Ghidra /es89/EL71's; the S75's and S68's routines were read
-from their dumps. Counted with a script over the trace (SCCU writes per sleep, TDMINI, TDMOUT,
-UCSLP/UCWUP times). **This emulator doesn't freeze the GSM timer during the sleep**
-([../emu-gaps/2026-12-12-gsm-timer-runs-during-sccu-sleep.md](../emu-gaps/README.md#fixed-upstream)):
-every sleep ends after about two frames, so the sequence and the values below are verified, the
-sleep lengths only as asked, and no residency is known.
+0x1400–0x183F is byte-identical to Ghidra /es89/EL71's; the S75's and S68's routines were read from
+their dumps. Counted with a script over the trace (SCCU writes per sleep, TDMINI, TDMOUT,
+UCSLP/UCWUP times). This emulator didn't freeze the GSM timer during the sleep, so every sleep ended
+after about two frames: trace-sccu verifies the sequence and the values, not lengths or residency.
 
-**trace-sccu2 (2026-12-19), facts 38–45:** the same, with the emulator that freezes the GSM timer
-(pmb887x-emu 902ba35e62, the default of tools/emu/emu.py), 600 s each, `--trace-io
+**trace-sccu2 (2026-12-19), facts 38–45:** the same, with an emulator that freezes the GSM timer
+(pmb887x-emu 902ba35e62), 600 s each, `--trace-io
 SCCU,TPU,GPIO,SCU --trace-time`, counted with the same script.
 
 | # | Fact | Phones | Source | Confidence |
 |---|---|---|---|---|
 | 27 | **The idle task's modes** (byte 0x81030+0x54, dispatch at A04D7FF4): 0 nothing; 1 and 4 the light idle (A04D7CF4, facts 13 and 16); **2 waits for the SCCU's reference measurement:** when A054ED6C finds it valid (SCCU_SLPCTRL REFEN and REFERR clear, SCCU_REF bit 23 set, REF.REFOUT > 0x10) mode 3 is set; when A054EDB0 finds it failed (REFERR, or REFEN clear without a valid result) a counter at +0x68 counts (an error report through A04D319C from 10) and the measurement restarts (A054ED34); then the light idle either way; **3 is the SCCU sleep** (A04D7DF4, fact 29); 5 (from 4, A04D8724 with a frame count) masks every TPU interrupt (A054EC44), serves the watchdog (A04D1BD4), lets the task sleep 21 ticks, then sleeps the given frames (at most 0x2000) through fact 31's routine (A04D7CAC) and goes to mode 4; 6 (A04D87B0, from 1, 3 or 4) runs A054E458 once after a 10-tick pause and returns to the saved mode (+0x55). init_ddps (A04D81B4) sets mode 1. | el71 | Ghidra /es89/EL71 A04D7F78–A04D8110, A04D7C90–A04D7CEC, A04D8518–A04D8800, A054ED34–A054EDF8 | from stock code |
-| 28 | **Layer 1 drives the mode** through set_ddps_mode (A04D85D8; its wrappers A0985138, A098515A, A0985164 pass 1, 2, 3). With 1 (in any mode from 1 on) it restarts the reference measurement (A054ED34: SCCU_SLPCTRL &= ~SLPRST, &= ~SLPSTP, &= ~REFEN, \|= REFEN; traced 0x20/0x21 writes) and sets mode 2. Traced: layer 1 does this in **every frame** except in six stretches of 508–1912 frames (EL71, 14 161 calls in 90 s, LR A04D8674; S75 13 273, S68 10 652). The emulator's measurement takes 16 × 60 000 SCCU clocks, longer than a frame, so the sleeps come only in those stretches. | el71, s75, s68 | Ghidra A04D85D8–A04D8694, A0985138–A098516C; trace-sccu (SCCU_SLPCTRL writes at PC A054ED40 by LR) | from stock code; verified (emulated) |
+| 28 | **Layer 1 drives the mode** through set_ddps_mode (A04D85D8; its wrappers A0985138, A098515A, A0985164 pass 1, 2, 3). With 1 (in any mode from 1 on) it restarts the reference measurement (A054ED34: SCCU_SLPCTRL &= ~SLPRST, &= ~SLPSTP, &= ~REFEN, \|= REFEN; traced 0x20/0x21 writes, LR A04D8674) and sets mode 2. It does this in every frame while it searches and synchronises, and not while it is camped (fact 41). The emulator's measurement takes 16 × 60 000 SCCU clocks, longer than a frame, so no sleep comes in those stretches. | el71, s75, s68 | Ghidra A04D85D8–A04D8694, A0985138–A098516C; trace-sccu (SCCU_SLPCTRL writes at PC A054ED40 by LR) | from stock code; verified (emulated) |
 | 29 | **Mode 3** (A04D7DF4, IRQ and FIQ masked by the idle task): (1) the sleep-veto word (fact 16, A04D6C5C) with bits 0x8000000A and 0xE80 ignored must be 0, else the light idle; bit 30 (0x40000000) is layer 1's: its A0985142 clears it (A04D6BCC, allowing a sleep), A098514E sets it (A04D6BA8), and every SCCU sleep sets it again on the way out (A04D7F0C), so each sleep needs layer 1's permission anew. (2) N = the smallest frame count the three clients announce (A04D7D6C, fact 30; at most 0x21D = 541; layer 1's minus 2); **N < 8: the light idle instead**. (3) TPU_SRC1 (INT1, the mid-frame interrupt) off: SRE cleared, CLRR (A054ED14). (4) One 6.5 MHz idle wait (TCM 0x1424, fact 13), then if TPU_SRC0 (INT0, the frame start) is pending it is cleared (CLRR) and the sleep goes on; if not, no sleep (A054EC1C). **So a sleep always starts right at a frame start, the frame interrupt consumed.** (5) The routine of fact 31 for N − 1 frames (thunk A07FEBEC to TCM 0x1530), result S. (6) Every client's wake callback with S + 1 (A04D7D14): the frames slept plus the consumed frame. (7) Statistics in µs at 4615 per frame (0x1207 at A04D8254). (8) TPU_SRC1 on again (A054ECF4), veto bit 30 set. | el71 | Ghidra A04D7DF4–A04D7F24, A04D7D14–A04D7DF0, A054EC1C–A054ED30, A04D6BA8–A04D6BEC; trace-sccu (TPU_SRC0 CLRR at PC A054EC38, TPU_SRC1 at A054ECF8–A054ED0C) | from stock code; verified (emulated) |
 | 30 | **The three clients** (table at 0x81030, 28 bytes each: next-event function, wake callback, two counters, a name; registered by A04D8128): **0 "WADO"**, the PMIC watchdog (A04D1EE4, A04D1F20): if 450 000 µs have passed since the last toggle it toggles now (A04D1C74) and allows 476 frames (0x1DC, 2.197 s), else (2 200 000 µs − elapsed) / 4615 frames; on the wake-up it moves the last toggle's STM timestamp back by the frames × 4615 µs, so it counts the sleep as time passed **as if the STM had stood still**. **1 "NUS-Tick"**, the OS timer (A009CE44, A009CEC4): the ticks to the first OS timer minus 2 (none: no limit); on the wake-up the frames are added to the tick count and due timers expire, **so the stock's OS tick is one TDMA frame**. **2 "L1"** (A09844BE, A09841B0, Thumb; registered by A08E80FA): 459 frames (0x1CB) if the word at SDRAM 0xA8EA2F18 is set, else the frames to its next scheduled receive, from the position in the 51-multiframe (A0983A56); on the wake-up the frame number (T1, T2, T3 and the multiframe counters) is advanced by the frames. | el71 | Ghidra init_ddps A04D81B4–A04D8244 (names "WADO", "NUS-Tick" at A04D825C/A04D826C), A08E80FA–A08E8122 ("L1" at A08E815C), the functions named | from stock code |
 | 31 | **The sleep routine** (TCM 0x1530 el71, 0x1554 s75, 0x1530 s68; entered with r0 = the frames to sleep, IRQ and FIQ masked; nothing in it touches SDRAM or the flash): EL71 only: D-cache cleaned and off (A07FD48C: test-and-clean until done, SCTLR.C cleared), cleaned again (A07FD524). Then: (a) drain the write buffer (A07FD154); (b) SDRAM into self-refresh (EBU_SDRMREF0 \|= SELFREN, wait SELFRENST, clear SELFREN, as fact 13); (c) CGU_CON1 &= ~0x03700003 (AHB and FPI1 on the oscillator, the FPI2 bits clear); (d) CGU_CON2 = (CON2 & ~0x300) \| 0x30001377 (DSP clock off, EBU on the AHB, CPU / 4, MS clock off); (e) SCCU_TDMINI = frames − 1; SCCU_SLPCTRL \|= SLPEN; wait while SCCU_SCCUCLKSTA.GSMCLK (bit 1) is set; (f) CGU_CON1 &= ~0x30000 (fSYS on the oscillator); (g) CGU_SRC: SRE cleared, then CLRR; (h) (EL71: hook [0x31CC] if [0x31C8+0x14]); SCCU_SCCTRL \|= UCSLP; wait while SCCUCLKSTA.CPUCLK (bit 0) is set, at most 10 000 polls (fact 33); (i) CGU_OSC &= ~0x1F1F (PLL and phase outputs off, bypassed); (j) wait for interrupt (TCM 0x1404: drain, WFI). | el71, s75, s68 | TCM dumps (el71 identical to Ghidra 0x1530–0x1804; s75 0x1554–0x17CC; s68 0x1530–0x17A8, the s75's instructions); trace-sccu | verified (emulated) |
 | 32 | **Traced values** (EL71, at 104 MHz: the sleeps came after 12.76 s, fact 20): CON1 0x00220003 → 0x00020000 → 0x00000000 and back to 0x00020000 → 0x00220003; CON2 0x1000F127 → 0x3000F377 → 0x1000F127; CGU_OSC 0x00030101 → 0x00030000 → 0x00030001 (lock) → 0x00030101; SDRMREF0 0x0A19 → 0x1A19 → 0x0A19, 0x0E19 → 0x0A19; SCCU_SLPCTRL 0x20 → 0x22; CGU_SRC 0x1000 → 0 → 0x4000, then 0x3000/0x7000. The CPU's own SCCUCLKSTA polls: CPUCLK clears 92 µs (three 32 kHz periods) after UCSLP. | el71, s75, s68 | trace-sccu (first sleep at 14.801 s on the el71, PCs 0x15A8–0x1800) | verified (emulated) |
 | 33 | **The way out** (from TCM 0x16FC): SCCU_SCCTRL \|= UCWUP; (EL71: hook +8); wait for CPUCLK; CGU_OSC \|= PLL_POWER_UP, wait for CGU_STAT.LOCK, \|= PLL_BYPASS_N, then the saved CGU_OSC; CGU_CON1 \|= the saved fSYS bits (0x30000); (EL71: hook +0xC); **if SCCU_WAKE_SRC is pending (the SCCU's pre-wake-up): CLRR and wait for interrupt again** (the TPU's frame interrupt when the GSM timer runs again); **if TPU_SRC0 is not pending (woken early, by a key, the RTC or another interrupt): SCCU_SLPCTRL \|= SLPSTP, wait for GSMCLK**; CON1 and CON2 back; SDRAM out of self-refresh; (EL71: D-cache invalidated and on, A07FD464); CGU_SRC SRE and CLRR; return SCCU_TDMOUT + 1. **If CPUCLK doesn't clear in 10 000 polls** the sleep is abandoned: UCWUP, wait for CPUCLK, CON1/CON2 and SDRAM back, CGU_SRC on, SLPSTP, wait for GSMCLK, return TDMOUT + 1. | el71, s75, s68 | TCM dumps 0x1600–0x1800 (el71), 0x1604–0x17CC (s75); trace-sccu | from stock code; verified (emulated) except the pre-wake-up path |
-| 34 | **One-time set-up** (A054EB94, from A04D7B98, 0.27 s): SCCU_HWWAKEUP = 0x00010700 (RTC_EN, KPD_EN, SIM_EN and bit 16; the S75 0x00011700, also EXT_EN); SCCU_SPCR = 0x40 (DREN), 0xC0, 0x50; SCCU_WAIT = 0x0001003F (WAIT 0x3F, PREWUP 1: the pre-wake-up two frames before the end); SCCU_WAKE_SRC = 0x1000 (SRE), 0x5000 (CLRR). VIC line 64. SCCU_NQTZ and SCCU_REFIN are never written (reset values: NQTZ 0x97, 151 periods of 32 768 Hz per frame, 4.608 ms). The SCCU's wake-up interrupt is handled in TCM (WAKE_SRC 0x7000 at PC 0x8F4). | el71, s75, s68 | trace-sccu (el71 PCs A054EBB4–A054EC08; s75 A02332A0–A02332F4; s68 A01FFC00–A01FFC54); emulator reset values (`sccu.c`) | verified (emulated) |
-| 35 | **Sleep lengths asked while camped** (TDMINI + 1, frames): el71 7–93, median 47; s75 7–93, median 43; s68 7–93, median 60; 93 (0.43 s) the most frequent on all three, just under the paging period of 102 frames (gsm-l1.md fact 18) less the wake-up margins. First sleep at 14.80 s (el71), 23.20 s (s75), 16.56 s (s68); 260, 274 and 191 sleeps in the 77, 69 and 75 s after it. | el71, s75, s68 | trace-sccu | verified (emulated) |
-| 36 | **Residency: unknown.** The sleeps asked add up to 79 % (el71), 88 % (s75) and 68 % (s68) of the time after the first sleep, but in this emulator each ends after about two frames (9.2 ms) and the stock resynchronises to the cell every 13–17 s, with no sleep meanwhile: the oscillator was off for 2.6 %, 2.7 % and 1.9 %. Neither number is the phone's. | el71, s75, s68 | trace-sccu; the emu gap | emulated only |
+| 34 | **One-time set-up** (A054EB94, from A04D7B98, 0.27 s; SCU_CLC and HWACTDI come first, fact 42): SCCU_HWWAKEUP = 0x00010700 (RTC_EN, KPD_EN, SIM_EN and bit 16; the S75 0x00011700, also EXT_EN); SCCU_SPCR = 0x40 (DREN), 0xC0, 0x50; SCCU_WAIT = 0x0001003F (WAIT 0x3F, PREWUP 1: the pre-wake-up two frames before the end); SCCU_WAKE_SRC = 0x1000 (SRE), 0x5000 (CLRR). VIC line 64. SCCU_NQTZ and SCCU_REFIN are never written (reset values: NQTZ 0x97, 151 periods of 32 768 Hz per frame, 4.608 ms). The SCCU's wake-up interrupt is handled in TCM (WAKE_SRC 0x7000 at PC 0x8F4). | el71, s75, s68 | trace-sccu (el71 PCs A054EBB4–A054EC08; s75 A02332A0–A02332F4; s68 A01FFC00–A01FFC54); emulator reset values (`sccu.c`) | verified (emulated) |
 | 37 | **The PMIC watchdog across a sleep:** the stock serves it right before a sleep if 450 ms have passed, and no sleep is longer than its next due toggle (fact 30, client 0), so no toggle is ever late and none comes sooner than 450 ms; at most 476 frames (2.197 s) pass without a toggle. Traced PM_WADOG gaps stay at 2.20 s at most (el71, s75, s68). | el71, s75, s68 | facts 30, 29; trace-sccu (GPIO DSPOUT1 writes) | from stock code; verified (emulated) |
-| 38 | **Re-check with the GSM timer frozen** (trace-sccu2, below; 600 s each): the stock sleeps 1077 times (el71), 1317 (s75), 1375 (s68); TDMINI + 1 asked median 95 frames, 7–96; TDMOUT + 1 equal to it, with the pre-wake-up, in 1075 of 1077 (el71), 1316 of 1317 (s75) and 1373 of 1375 (s68). Each cycle: UCSLP → UCWUP median 430.1 ms (93 frames, the pre-wake-up two frames before the end), then awake until the next paging block: one sleep per 102-frame paging period (BS_PA_MFRMS 2, the emulator's cell). **Residency** (oscillator off, from the first sleep): 75.4 % (el71; two awake stretches of 35 s and 67 s, from 20.5 s and 138 s), 88.3 % (s75), 90.8 % (s68). Supersedes facts 35 and 36. | el71, s75, s68 | trace-sccu2 | verified (emulated) |
+| 38 | **How the stock sleeps while camped** (trace-sccu2, 600 s each): the stock sleeps 1077 times (el71), 1317 (s75), 1375 (s68); TDMINI + 1 asked median 95 frames, 7–96; TDMOUT + 1 equal to it, with the pre-wake-up, in 1075 of 1077 (el71), 1316 of 1317 (s75) and 1373 of 1375 (s68). Each cycle: UCSLP → UCWUP median 430.1 ms (93 frames, the pre-wake-up two frames before the end), then awake until the next paging block: one sleep per 102-frame paging period (BS_PA_MFRMS 2, the emulator's cell). **Residency** (oscillator off, from the first sleep): 75.4 % (el71; two awake stretches of 35 s and 67 s, from 20.5 s and 138 s), 88.3 % (s75), 90.8 % (s68). First sleep at 14.80 s (el71), 23.20 s (s75), 16.56 s (s68) in trace-sccu. | el71, s75, s68 | trace-sccu2 | verified (emulated) |
 | 39 | **The frames after a wake-up** (TPU programs per frame, the first frame interrupt after the sleep = W): W runs the idle program (0x4001), W + 1 the RF initialisation (0x400A), W + 2 the receive of the own paging block. The stock received one burst of each paging block in the trace and monitored the neighbour group at every other wake-up. | el71, s75, s68 | trace-sccu2 (TPU) | verified (emulated); one burst: the DSP decoded the block from it (gsm-l1-dsp.md fact 61) |
 | 40 | **A wake-up before the end** (a key): the CPU clock comes back, TPU_SRC0 isn't pending, and the routine sets SLPSTP at TCM 0x17AC (el71), 0x176C (s75), 0x1748 (s68), then waits for GSMCLK. Every sleep (full or early) gives the next frame interrupt TDMOUT + 2 frames after the consumed one. | el71, s75, s68 | trace-sccu2 (SCCU_SLPCTRL writes by PC; a key pressed during a sleep) | verified (emulated) |
-| 41 | **The reference measurement, with the cell held:** layer 1 restarts it (fact 28) in every frame only while it searches and synchronises (el71 1.59–6.48 s, SCCU_SLPCTRL writes at A054ED40, A054ED4C, A054ED58, A054ED64 from LR A04D8674); afterwards the idle task reads SCCU_REF once (el71 8.53 s: 0x008005E0, REFPOS 0x80, REFOUT 0x5E0), finds it valid (fact 27) and sleeps from then on. Fact 28's "every frame" was the cell lost every 15 s. Its clock: SCU_CLC (below) with RMC 2; the emulator's calibration expects 13 MHz, REFPOS 128. | el71 (s75, s68 the same counts) | trace-sccu2 (SCCU) | verified (emulated) |
-| 42 | **The one-time set-up's order** (corrects fact 34): **SCU_CLC = 0x200** (the SCCU's module clock, RMC 2) at A054EBA0 (el71, LR A04D7C64, 0.27 s; s75 A023328C, LR A01CFA14, 0.188 s; s68 A01FFBEC, LR A0193C50, 0.268 s); then SCCU_SLPCTRL = 0x20 (**HWACTDI**) A054EBAC; HWWAKEUP 0x00010700 A054EBB4; SPCR 0x40 A054EBBC; WAIT 0x0001003F A054EBC4; SPCR 0xC0 A054EB80, 0x50 A054EB8C; WAKE_SRC 0x1000 A054EBFC, 0x5000 A054EC08. Without SCU_CLC the measurement never completes (REFERR); without HWACTDI the sleep starts only at the frame's end (fact 43). | el71; s75, s68 (SCU_CLC; the rest not re-checked) | trace-sccu2 (SCU, SCCU writes by PC) | verified (emulated) |
+| 41 | **The reference measurement, with the cell held:** layer 1 restarts it (fact 28) in every frame only while it searches and synchronises (el71 1.59–6.48 s, SCCU_SLPCTRL writes at A054ED40, A054ED4C, A054ED58, A054ED64 from LR A04D8674); afterwards the idle task reads SCCU_REF once (el71 8.53 s: 0x008005E0, REFPOS 0x80, REFOUT 0x5E0), finds it valid (fact 27) and sleeps from then on. Its clock: SCU_CLC (below) with RMC 2; the emulator's calibration expects 13 MHz, REFPOS 128. | el71 (s75, s68 the same counts) | trace-sccu2 (SCCU) | verified (emulated) |
+| 42 | **The one-time set-up's order** (with fact 34's values): **SCU_CLC = 0x200** (the SCCU's module clock, RMC 2) at A054EBA0 (el71, LR A04D7C64, 0.27 s; s75 A023328C, LR A01CFA14, 0.188 s; s68 A01FFBEC, LR A0193C50, 0.268 s); then SCCU_SLPCTRL = 0x20 (**HWACTDI**) A054EBAC; HWWAKEUP 0x00010700 A054EBB4; SPCR 0x40 A054EBBC; WAIT 0x0001003F A054EBC4; SPCR 0xC0 A054EB80, 0x50 A054EB8C; WAKE_SRC 0x1000 A054EBFC, 0x5000 A054EC08. Without SCU_CLC the measurement never completes (REFERR); without HWACTDI the sleep starts only at the frame's end (fact 43). | el71; s75, s68 (SCU_CLC; the rest not re-checked) | trace-sccu2 (SCU, SCCU writes by PC) | verified (emulated) |
 | 43 | **HWACTDI and one sleep, traced** (el71, the first): TDMINI 0x15; SLPEN at 14.28898 s and GSMCLK clear 84 µs later (14.28906), not at the frame's end; UCSLP 14.28907; UCWUP 14.38223 (the pre-wake-up); CPUCLK back 14.38931; SCCU_WAKE_SRC pending: CLRR and WFI; TPU_SRC0 at 14.39513; TDMOUT 0x15. **The GSM timer stands still for TDMOUT + 1 frames:** the air moved on by them plus the frame in progress. Without HWACTDI the emulator stopped the GSM clock at the frame's end and raised INT0 at the sleep's start, so the frame interrupt was pending through the sleep and the way out ran without the GSM clock. | el71 | trace-sccu2; FW89's first try (hal/src/sccu) | verified (emulated) |
-| 44 | **The STM across the sleep, in the emulator:** it doesn't count while the oscillator is off: FW89 measured 82.4 s missing from the STM of 83.7 s asleep (el71, the real time from the GSM timer's frames and counter, fact 43). The stock assumes the same (fact 30, the watchdog client). **On the phone: not known** (the task file's hardware test); FW89 adds only the difference it measures, so it is right either way (hal/stm.h). | el71, s75, s68 | FW89 `fw89 sleep` (stm_lost_ms); fact 30 | emulated; hardware open |
+| 44 | **The STM across the sleep, in the emulator:** it doesn't count while the oscillator is off: FW89 measured 82.4 s missing from the STM of 83.7 s asleep (el71, the real time from the GSM timer's frames and counter, fact 43). The stock assumes the same (fact 30, the watchdog client). **On the phone: not known** (hardware test in [../sleep.md](../sleep.md#hardware-check-the-stm-across-a-sleep)); FW89 adds only the difference it measures, so it is right either way (hal/stm.h). | el71, s75, s68 | FW89 `fw89 sleep` (stm_lost_ms); fact 30 | emulated; hardware open |
 | 45 | **The PMIC watchdog over 600 s of sleeps:** PM_WADOG gaps 2.210 s (el71) and 2.202 s (s75, s68) at most. The emulator's PMIC turns the phone off after 2954 ms without a toggle or a toggle sooner than 372 ms after the last (pmb887x-emu `hw/pmic/d1094xx`); the stock stays inside. | el71, s75, s68 | trace-sccu2 (GPIO DSPOUT1) | verified (emulated) |
 | 46 | **The timing across sleeps drifts, and the stock corrects it.** In the emulator a sleep lasts TDMOUT + 1 frames of NQTZ/32 768 Hz + REFOUT/(16 × 13 MHz) each (pmb887x-emu `sccu.c`), with REF 0x5E0 4 615 385.065 ns, 0.45 ns longer than the GSM frame, so the phone's frame grid falls behind the cell's by about 43 ns per 95-frame sleep (on a phone the 32 kHz crystal's error adds far more). The stock shortens one frame now and then while camped: TPU_CORRECTION = 0x270D (the length less one: 9998 ticks, two short) at 63.6, 74.0, 83.9, 93.7, 103.6 s (el71), written by A098489C (the frame commit: OVERFLOW plus the adjustment accumulated at SRAM 0x315A), the adjustment added by A0984810 (28 callers); camped and sleeping, the one caller is FUN_a0a78b9c (fact 47). Without the correction FW89 lost every own paging block to a bad CRC after about 840 sleeps (≈ 36 µs, 10 bits; el71, from the 7th minute). | el71 | trace-sccu3 (TPU writes by PC, 110 s); Ghidra /EL71 A098489C, A0984810 (read only); FW89 `fw89 sleep` (crc_bad) | verified (emulated) |
-| 47 | **Asleep, the stock corrects the frame timing once per paging period, from the one block it reads, by the downlink timing tracking of gsm-l1.md fact 26; nothing specific to the 32 kHz clock.** gdb at A0984810 over 240 s of the stock camped and sleeping (el71, no accessory, BS_PA_MFRMS 2): 454 calls (one per 0.47 s paging period), every one from A0A78BD2 in FUN_a0a78b9c (LR A0A78BD7), 440 with 0 and 14 with −2; no other of its 28 callers ran. FUN_a0a78b74 ran once before each (from A0A6F42E, LR A0A6F4CF, the idle block handler of job types 1 and 4; the update from A0A6F530): one sample per update, quality 811, the timing word 0 or −2. So the drift a sleep leaves (fact 46) is measured by the DSP's timing of the next paging block and put whole on the frame after the update; the 32 kHz clock's own error is only the reference measurement's to correct (facts 28, 41). **FW89** (siegsm 2ebb408): the tracker of fact 26 counts its 51 × BS_PA_MFRMS frames at the camped mid-frame interrupts, and a sleep skips all but about 7 of them, so the update came about every 15 paging periods: `gsm_l1_slept()` now adds the slept frames to that count and to the AFC loop's (D137), one update per paging period as the stock. | el71 | gdb on the stock (break A0984810, A0A78B74, A0A78B9C); Ghidra /EL71 (read only) | verified (emulated) |
+| 47 | **Asleep, the stock corrects the frame timing once per paging period, from the one block it reads, by the downlink timing tracking of gsm-l1.md fact 26; nothing specific to the 32 kHz clock.** gdb at A0984810 over 240 s of the stock camped and sleeping (el71, no accessory, BS_PA_MFRMS 2): 454 calls (one per 0.47 s paging period), every one from A0A78BD2 in FUN_a0a78b9c (LR A0A78BD7), 440 with 0 and 14 with −2; no other of its 28 callers ran. FUN_a0a78b74 ran once before each (from A0A6F42E, LR A0A6F4CF, the idle block handler of job types 1 and 4; the update from A0A6F530): one sample per update, quality 811, the timing word 0 or −2. So the drift a sleep leaves (fact 46) is measured by the DSP's timing of the next paging block and put whole on the frame after the update; the 32 kHz clock's own error is only the reference measurement's to correct (facts 28, 41). **FW89:** the tracker of fact 26 counts its 51 × BS_PA_MFRMS frames at the camped mid-frame interrupts, of which a sleep skips all but about 7, so `gsm_l1_slept()` adds the slept frames to that count and to the AFC loop's (D137): one update per paging period, as the stock. | el71 | gdb on the stock (break A0984810, A0A78B74, A0A78B9C); Ghidra /EL71 (read only) | verified (emulated) |
 | 48 | **No sleep with a UART accessory.** The stock EL71 in the emulator, camped, `--trace-io SCCU,GPIO`, 160 s each: data cable, USB cable and boot box 0 sleeps (no UCSLP), no accessory 191. Which bit of its sleep-veto word the accessory sets is not traced; the behaviour is what FW89 follows (`accessory_uart_peer()`, CPU_SLEEP_VETO_CABLE). | el71 | emulator runs 2026-12-19 (`--accessory data-cable`, `usb-cable`, `boot-box`, `none`) | verified (emulated) |
 | 49 | **Modes 4 and 5 are command-driven.** At initialization (second argument 0), A04AF6A8 calls init_ddps then selects mode 4 through A04D8518 when the third argument masked by 0x7F is 0x16. Otherwise it calls A04D8C48. A04D8C7C handles a four-byte request, passing byte 1 and bytes 2–3 (little endian) to A04D8724. Only byte 1 = 1 in mode 4 stores that frame count at +0x60 and selects mode 5. The caller supplies the count, with the sleep limit in fact 27. There is no fixed GSM-off interval here. | el71 | Ghidra /es89/EL71 xrefs A04D8518, A04D8724, A04D8C7C, EL71v45 A04AF6A8–A04AF6F0, A04D8518–A04D8534, A04D8778–A04D8798, A04D8C48–A04D8CC4 | from stock code |
 | 50 | **RTC wake with GSM off.** RTC_EN lets the hardware wake signal restart the clock. WFI also needs the RTC interrupt (VIC 46, RTC_SRC at F47000F0, SRE and CLRR). S68, no accessory, screen off: with only RTC_EN the alarm latched ALARMIR and the sleep ran its full count. With the interrupt enabled, TDMINI 0xD4 at 16.322 s, UCWUP at 17.001, SLPSTP at 17.008, TDMOUT 0x94 and RTC_SRC acknowledged at 17.010: 149 of 213 frames. To repeat on a disposable emulator instance, trace SCCU,TPU,RTC,GPIO, pause the CPU, open SCU_RTCIF (0xAA), save RTC_ALARM and ISNC, set ALARM to CNT + 3 and ISNC to ALARMIE (0x400), close RTCIF and resume. Restore the saved registers after the alarm. FW89 leaves the retained ALARM marker alone. | s68 | bsp pmb8876_regs.h, pmb887x-emu-latest RTC and SCCU traces, 2026-12-20 | verified (emulated) |
@@ -242,9 +221,8 @@ SCCU,TPU,GPIO,SCU --trace-time`, counted with the same script.
 **What isn't known:** bit 16 of SCCU_HWWAKEUP (the emulator calls it ICU_EN) and bits 4 and 7 of
 SCCU_SPCR; why the EL71 turns the D-cache off around the sleep and the S75 and S68 don't; whether
 the STM stops during the sleep on a phone (fact 44; FW89 is right either way); what the word at
-0xA8EA2F18 is (layer 1's 459-frame limit); how long the real reference measurement takes; why
-whether the S75's and S68's stocks
-correct the timing the same way (fact 47 is the EL71's).
+0xA8EA2F18 is (layer 1's 459-frame limit); how long the real reference measurement takes;
+whether the S75's and S68's stocks correct the timing the same way (fact 47 is the EL71's).
 
 ## The running clock's cap
 
@@ -278,20 +256,14 @@ running switch, as in the stock's (fact 23).
 real clocks (`cpu-info: clock cap=104 run=104 cpu_mhz=104 ahb_mhz=104 fpi1_mhz=52`), from the CGU
 registers (`hal_clock_ahb_hz()`, the divider); `fw89 power audit` prints the same lines, and
 cpu_stats carries the cap for the Processor widget. The DSP's and the W2182's CGU_CON2 writers
-change other fields (the DSP and CLK32 enables); the W2182's now masks interrupts as
-`hal_clock_ms_pll()` and the DSP's do, so a cap change can't be lost to a preempted
+change other fields (the DSP and CLK32 enables); all of them mask interrupts, as
+`hal_clock_ms_pll()` does, so a cap change can't be lost to a preempted
 read-modify-write.
 
-**The SIM at a low clock** (D70): before, the card's T=0 bytes were polled with interrupts on, one
-every 118 µs (32 clocks per ETU, 12 ETU per byte), and with the old 52 MHz cap (the CPU divider
-/ 4 on the 208 MHz AHB) all of 8 boots reset the card, one fatally. Now hal/src/sim takes every
-byte in the module's OK interrupt into a ring (the stock's IMSC = ERR | OK, gsm-l1-calibration.md
-facts 12 and 15), and platform/sim asks the governor for 104 MHz around each ATR and APDU
-(`CPU_CLIENT_SIM`, the only request that lifts the running clock and not only the waits;
-`cpu-info: request ... sim=104` during an exchange). The emulator's card waits for RXB to be read,
-so it can't show an overrun either way ([../emu-gaps/2026-12-11-sim-card-waits-for-rxb.md](../emu-gaps/2026-12-11-sim-card-waits-for-rxb.md)).
+The requests that lift the clock through the cap, and what the cap costs, are in
+[../sleep.md](../sleep.md#the-running-clock-and-its-cap).
 
-**Verified in the emulator** (2026-12-11, debug images, the built-in cell):
+**Verified in the emulator** (debug images, the built-in cell):
 
 | Check | EL71 | S75 | S68 |
 |---|---|---|---|
@@ -305,76 +277,7 @@ so it can't show an overrun either way ([../emu-gaps/2026-12-11-sim-card-waits-f
 
 At 52 MHz GPRS works before the call but takes twice as long (TCP connect about 4 s against 2 s
 at 104 and 208); after the call no page loads (on the EL71 the stack makes no packet access; on
-the S75 "PDCH channel establishment failed", then T3190). Not investigated further: GPRS after a
-call is not proven at 52 MHz. The 8 boots at 52 MHz were also clean with the interrupt-driven
-receive alone (the lift disabled) and with neither (the polled receive, no lift): the stock's
-52 MHz state (AHB 104) left the polled receive enough time where the old cap (AHB 208, CPU / 4)
-did not.
-
-**What the cap costs** in the emulator's own time (qemu advances one CPU period per
-instruction), EL71 debug, `fw89 decode FILE --time` of the sample music (assets/samples), the
-share of the sample's length:
-
-| Decoder (sample) | 208 MHz | 104 MHz | 52 MHz |
-|---|---|---|---|
-| pvmp3 (01-morning-waltz.mp3) | 9.7 % | 19.6-19.9 % | 40.4 % |
-| pvaac (02-sunrise-parade.m4a) | 11.2 % | 22.6-22.8 % | 57.2 % |
-| tremor (06-blue-hour.ogg) | 13.0 % | 32.0-32.2 % | 51.7 % |
-| opencore-amrnb (05-night-bells.amr) | 4.6 % | 7.7-7.8 % | 15.1 % |
-| flac-dsp (03-spring-sea.flac) | 4.8 % | 5.4-6.5 % | 7.6 % |
-
-flac-dsp's DSP part does not slow with the ARM. Why tremor at 104 MHz takes 2.5 times its
-208 MHz time (twice in a row) where the others take 2 is not known. A minimized tick MIDlet
-(`test/emu/java_hidden_test.py` with the cap at 104) keeps time on the S75 (20 ticks in
-2200-2260 ms) and not on the EL71 (4050-4600 ms: its debug VM needs about 80 % of 208 MHz, D70).
-
-**Hardware check for the owner (the S68's undervoltage, D45):** the owner's S68 switched off with
-the PMIC's REG1 undervoltage under load (pmic.md fact 22, `fw89 power audit`). To test whether
-the 104 MHz state avoids it: Settings > Processor > 104 MHz (it is saved and applied at the next
-boot too), then `fw89 power audit` or `fw89 cpu-info`, which must show
-`cpu-info: clock cap=104 run=104 cpu_mhz=104 ahb_mhz=104 fpi1_mhz=52` (and `cpu: max=104`); then
-the load that switched it off (the MIDlet run). With the cap at 52 the lines read `cap=52 run=52
-cpu_mhz=52 ahb_mhz=104`, and `run=104` while the SIM is being read. A hang or garbage on the
-screen right after the change in Settings points at the switch (fact 23); report the console
-log.
-
-## Video and the clock
-
-While a video plays, the engine (services/video) holds `CPU_CLIENT_VIDEO` (`cpu-info`'s
-`video=208`): the idle thread's waits stay at the running clock, so a frame's decode never
-starts with a switch up. Like Java's it is a floor for the waits only and never lifts the clock
-above the user's cap (52 or 104 MHz in Settings, Processor); it is dropped at pause, the end
-and close. Decoding keeps the CPU busy anyway, so it matters only between frames.
-
-## Java and the clock
-
-`cpu-info`'s `java=52` is javad's floor for the **idle waits** (D70), not the speed Java runs
-at: `hal_clock_wait()` restores CGU_CON1 and CON2 before the interrupt is taken, so every
-instruction outside a wait runs at the running clock (`running … mhz=208`). The owner's log
-with Chess Master (`level=52 … ms=2003`, `running ms=18328 pct=10`) is 2 s of waits at 52 MHz
-and 18 s of work at 208 MHz since boot. In the emulator JBenchmark 1.0.3 on the S75 is "running"
-97-98 % of the time with 2 % of waits (about 600, 1 µs down and up each) and scores 1746 with
-the governor on and 1769 with it off (1760 in a third run): the same within noise. (The
-emulator runs the same instructions per second at every clock, so it can't show a clock's
-effect; cpu-info shows there is none to show.) A higher Java floor would make only those waits
-cost more current. The stock S68 holds no floor at all for Java (fact 22). FW89 holds it only
-while the run is shown: minimized, `java=-` and the waits go to 6.5 MHz (tick.jar in the
-emulator: EL71 20 % of the time at 52 MHz shown, 22-23 % at 6.5 MHz minimized; S75 and S68
-71 % and 74 %; its 100 ms thread kept time, 2130-2200 ms per 20 ticks against 2200-2340
-shown; `test/emu/java_hidden_test.py`).
-
-**D65 on the S68, for the owner.** The stock S68 never selects 208 MHz, neither in boot and
-idle (fact 21) nor for a MIDlet (fact 22); the S75 neither (fact 10); only the EL71 does
-(fact 20). FW89 runs the S68 at 208 MHz all the time (D65). The owner's S68 switched itself
-off during a Java game with TURNOFF_REASON "undervoltage REG1" ([pmic.md](pmic.md) facts
-22-23). REG1 (2.9 V) does not feed the CPU core, which is on the step-down's 1.5 V
-([board-s68.md](board-s68.md) fact 84); it feeds the display and the SIM and MMC pads. A link
-through the battery is possible (a faster core draws more battery current, and REG1 is a
-regulator from the battery that drops out when the battery sags) but is not shown. A check
-would need an S68 image whose `hal_boot_early()` stops at 104 MHz (not made: D65 stands until
-the owner decides): the same Java game played as long as the 208 MHz run lasted; a REG1
-turn-off at 104 MHz would clear the clock, none would point at it. D65's S68 entry is the
-owner's to reconsider.
+the S75 "PDCH channel establishment failed", then T3190). GPRS after a call is not proven at 52 MHz.
 
 ## Compared with the bsp (flasher89, validated on hardware)
 
@@ -398,9 +301,15 @@ owner's to reconsider.
 - The meaning of the SCU_EBUCLC1/EBUCLC2 bits beyond "bit 0 requests, bit 4 is ready". Both work
   (stock, bsp); the difference between them is unknown.
 - Which stock drivers set which bits of the sleep-veto word (fact 16) besides layer 1's bit 30
-  (fact 29). The SCCU sleep's own open points are under "SCCU sleep"; FW89's version
-  ([T4.3c](../tasks/T4.3c-sccu-deep-sleep.md), D86) waits for the emulator to freeze the GSM
-  timer during the sleep.
+  (fact 29). The SCCU sleep's own open points are under "SCCU sleep".
 - Why the stock's wait instruction is reached through a jump to TCM 0x1400 (fact 13's step 5).
-- Whether the S75 hardware runs reliably at 208 MHz. Its stock firmware never uses it; the owner
-  says it does, and FW89 runs it there (D65).
+- Whether the S75 and S68 run reliably at 208 MHz over time. Their stocks never use it (facts 10,
+  21, 22); FW89 runs them there (D65).
+- Whether the clock has a part in an S68's switch-off with TURNOFF_REASON "undervoltage REG1" during
+  a Java game ([pmic.md](pmic.md) facts 22–23). REG1 (2.9 V) feeds the display and the SIM and MMC
+  pads, not the CPU core, which is on the step-down's 1.5 V ([board-s68.md](board-s68.md) fact 84).
+  A link through the battery is possible (a faster core draws more, and REG1 drops out when the
+  battery sags) but not shown. The check: Settings > Processor > 104 MHz (saved, and applied at the
+  next boot), then `fw89 cpu-info` must show `cap=104 run=104 cpu_mhz=104 ahb_mhz=104 fpi1_mhz=52`;
+  then play the same game for as long as the 208 MHz run lasted. A REG1 turn-off at 104 MHz clears
+  the clock; none points at it. The boot still passes through 208 MHz before the cap is applied.

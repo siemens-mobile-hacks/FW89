@@ -1,8 +1,7 @@
 # The stock T9 editor (EL71 v45, x75 family)
 
-Facts about the predictive editor of the Siemens x75 stock firmware, gathered on 2026-12-19 for
-the T9 keys task. They come from the stock's English language pack in the SE89 dump (Ghidra
-`/es89/EL71`, read only, nothing saved) and from the public user guides of the S75, SL75 (the
+Facts about the predictive editor of the Siemens x75 stock firmware. They come from the English
+language pack of the EL71 v45 firmware and from the public user guides of the S75, SL75 (the
 EL71) and CX65. The stock texts are paraphrased here; none is copied. What FW89 does with them is
 in [README.md](README.md#predictive-text-t9) and D139.
 
@@ -20,12 +19,11 @@ in [README.md](README.md#predictive-text-t9) and D139.
 | 8 | A short `#` cycles abc, Abc, T9abc, T9Abc and 123, and the mode shows on the top line ("T9Abc"). A held `#` lists every input mode. | S75 guide |
 | 9 | A short `*` opens the special characters; a held `*` opens the input menu: input language, mark text, copy and insert, and "Text input with T9". | S75 and SL75 guides |
 | 10 | Whether editors start in T9 is a setting ("T9 preferred"), with the T9 language and the T9 database's import and export next to it. | language pack `0xa15c1327`, `0xa15d3101`, `0xa15e835f` |
-| 11 | In multi-tap `1` is space and a second `1` a line break. | S75 guide (doc/ui/README.md, "Keys", has the stock tables) |
+| 11 | In multi-tap `1` is space and a second `1` a line break. | S75 guide ([README.md](README.md#multi-tap-editor) has the stock tables) |
 
 ## The input variants list
 
-The stock's held `#` list as far as the sources show it, and what FW89 does (D139, owner note of
-2026-12-19: "Yes, as long as it matches stock"):
+The stock's held `#` list as far as the sources show it, and what FW89 does, which matches it (D139):
 
 | What | Stock | FW89 |
 |---|---|---|
@@ -36,7 +34,7 @@ The stock's held `#` list as far as the sources show it, and what FW89 does (D13
 | On select | the editor continues in that variant (guide; not traced in code) | sets the case and turns T9 on or off (kept for later editors, as `#`); `123` keeps T9 as it was |
 
 The guides name no `ABC` variant in the x75 editor, so the list has none. The English language
-pack (Ghidra `/EL71`, the EL71 v45 program, read only) has no strings for the list: the mode names are not text there (the `abc`, `Abc`, `ALPHA`
+pack has no strings for the list: the mode names are not text there (the `abc`, `Abc`, `ALPHA`
 strings near `0xa15e05a5` are the browser's input labels, and `0xa15f4fd8` onward lists the
 Chinese input methods, T9 Pinyin to T9 English). Two strings, "T9 off ... T9" and
 "T9 ... T9 off" (`0xa15c1506`, `0xa15c1514`), may belong to a T9 switch but were not traced.

@@ -7,7 +7,7 @@ needs only gcov (GCC 9 or later) and the standard library.
 
   scripts/coverage.py [--build build/host] [--uncovered] [--min PERCENT]
 
---min makes it fail below PERCENT; without it the report is informational (the T4.1 target is
+--min makes it fail below PERCENT; without it the report is informational (the target is
 80 %).
 """
 

@@ -23,7 +23,7 @@ reach, resolves each one with the compiler's own search path (-iquote, -I, -isys
 
 Headers outside ROOT (the export's POSIX headers, GCC's) are always allowed. NuttX's POSIX
 headers include <nuttx/...> themselves, so include paths alone can't keep NuttX out
-(doc/spikes/S0.1-nuttx.md, export caveat 5); this reads the text instead of the preprocessor's
+(doc/development.md, export caveat 5); this reads the text instead of the preprocessor's
 output, which also catches an include the preprocessor skips because its guard is already set.
 Lines inside #if blocks count too. scripts/lint.py checks the same rules over the whole tree.
 """

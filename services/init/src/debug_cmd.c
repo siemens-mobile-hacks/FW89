@@ -46,7 +46,7 @@
 #define MAX_ARGS 32
 
 /* Commands run on their own thread: the init task's 4 KiB stack was too small for a FLAC decode
-   (doc/spikes/S9.1-app-load-speed.md), which then corrupted the heap. */
+   (doc/apps-store.md), which then corrupted the heap. */
 #define CMD_STACK_SIZE (32 * 1024)
 /* A command that takes the thread's high-water mark above this prints a warning. */
 #define CMD_STACK_WARN (CMD_STACK_SIZE * 3 / 4)
@@ -830,7 +830,7 @@ static int gfx_argb_cmd(int argc, char *argv[]) {
 	return 0;
 }
 
-/* "gfx-proto [NAME on|off]": the spike's prototype switches (doc/spikes/S-display-path.md). */
+/* "gfx-proto [NAME on|off]": the spike's prototype switches (doc/display-path.md). */
 static int gfx_proto_cmd(int argc, char *argv[]) {
 	if (argc == 3 && (!strcmp(argv[2], "on") || !strcmp(argv[2], "off")) &&
 	        gfx_proto_set(argv[1], !strcmp(argv[2], "on")) < 0) {

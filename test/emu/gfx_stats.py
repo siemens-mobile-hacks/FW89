@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
 """Per-frame graphics cost by stage ("fw89 gfx-stats", debug image) in the emulator, for the
-display-path spike (doc/spikes/S-display-path.md). Boots the debug image with game.jar (a
+display-path spike (doc/display-path.md). Boots the debug image with game.jar (a
 GameCanvas redrawing the whole screen every 50 ms) and a card with view.mp4 (240 x 180, 15
 frames/s), then for each prototype setting ("fw89 gfx-proto"):
   - idle: the idle screen for IDLE_S (the clock's tick and the status bar);

@@ -140,7 +140,7 @@ HAL_CSRCS += tpu.c sccu.c rf.c rf_bright.c afc.c sim.c jazelle.c jazelle_vm.c ja
 HAL_CSRCS += pmic_type.c pmic_crash_beep.c pmic_ringin.c pmic_charge_tick.c dma.c
 CHIP_CSRCS += $(HAL_CSRCS)
 # The SIM card's protocol on hal/sim's line (platform/sim), and SieGSM's port for it and for
-# layer 1 (platform/gsm, doc/siegsm-port.md).
+# layer 1 (platform/gsm, doc/gsm.md).
 CHIP_CSRCS += card.c pps.c
 CHIP_CSRCS += siegsm_os.c siegsm_cpu.c siegsm_simhw.c siegsm_l1hw.c rf_detect.c eefull_write.c
 CHIP_CSRCS += sieeeprom_check.c sieeeprom_write.c

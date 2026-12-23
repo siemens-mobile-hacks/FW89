@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * Debug commands for /data (task T3.1, test/emu/nor_data.py), also used on /card (T3.4,
- * test/emu/card_test.py):
+ * Debug commands for /data (test/emu/nor_data.py), also used on /card
+ * (test/emu/card_test.py):
  *
  *   fw89 fs write PATH SIZE SEED   a file of SIZE pseudo-random bytes from SEED (write, fill
  *                                  and touch make the missing folders of PATH or DIR)

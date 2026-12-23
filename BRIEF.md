@@ -1,127 +1,73 @@
-# FW89 task agent brief (read fully before starting)
+# FW89 task agent brief
 
-FW89 is an open-source replacement firmware for Siemens phones on the PMB887x baseband. Version 1
-is a media player with the phone shell around it, on the EL71 and the S75, in the pmb887x-emu
-emulator.
+How an agent works on one task of FW89, beside the rules in [AGENTS.md](AGENTS.md). Read both fully
+before starting, then the documents of your subject ([doc/README.md](doc/README.md) is the index).
 
-You work on **one task**, named in your prompt, in your **own git worktree**. Other agents work on
-other tasks at the same time; at most three run at once.
+You work on **one task**, given in your prompt. Other agents work on other tasks at the same time.
+The decisions in [doc/decisions.md](doc/decisions.md) are settled: don't propose to change them in
+passing. If your task shows that one is wrong, say so in your report with the evidence.
 
-**Read first:**
-1. [AGENTS.md](AGENTS.md): the rules.
-2. This file.
-3. Your task brief in `doc/tasks/`.
-4. The documents the brief points to: usually [doc/architecture.md](doc/architecture.md) and
-   files in [doc/research/](doc/research/).
+## Your tree
 
-The owner's decisions are in [doc/decisions.md](doc/decisions.md). They are settled: do not
-propose to change them in passing. If your task shows that one is wrong, say so in your report
-with the evidence.
+- **Work in your own git worktree** if the coordinator gave you one or your task needs one:
 
-## Your worktree
-
-- **Setup** (the coordinator may already have done this):
   ```sh
   git -C /workspace/FW89 worktree add -b fw89-<name> /workspace/FW89-wt/<name> main
+  cd /workspace/FW89-wt/<name> && scripts/worktree-setup.sh
   ```
-  Then run `scripts/worktree-setup.sh` in the new worktree. It fetches the submodules, sharing
-  objects with the main tree, and creates `tmp/`. Run `scripts/setup-toolchain.sh` if the
-  compiler or `.venv` is missing; each worktree has its own `.venv`.
-- **The main tree `/workspace/FW89` is read-only for you.** So are the other worktrees and every
-  project outside FW89 (pmb887x-emu, es89, node-sie-*, …).
-- **Temporary files** go in your worktree's `tmp/` (gitignored). Never write into `/tmp` or other
-  projects.
+
+  Run `scripts/setup-toolchain.sh` if the compiler or the venv is missing: the container sometimes
+  loses packages ([doc/development.md](doc/development.md#worktrees)).
+- **Everything else is read-only for you:** the main tree `/workspace/FW89`, the other worktrees and
+  every project outside FW89 (pmb887x-emu, es89, node-sie-*, …).
+- **Temporary files** go in your tree's `tmp/` (gitignored), never into `/tmp` or other projects.
 
 ## Inputs you can use
 
 | What | Where |
 |---|---|
-| EL71 fullflash (stock v45) | `FW89_FULLFLASH_EL71=/workspace/es89/EL71v45.bin` |
-| S75 fullflash (stock v40) | `FW89_FULLFLASH_S75=/workspace/fullflashes/S75v40lg1.bin` |
-| Emulator | `/workspace/pmb887x-emu-latest/build` (upstream master, real flash program/erase times), the default of `tools/emu/emu.py`: leave `PMB887X_EMU` unset (AGENTS.md, Emulator; docs: `/workspace/pmb887x-emu/docs/usage.md`) |
-| bsp (board data, registers, validated tests) | `third_party/bsp` after T0.1; before that `/workspace/pmb887x-emu/bsp` |
-| Schematics (reference only, never copied into the repo) | `/workspace/reference/schematic/<MODEL>_schem/` (about 50 models; index and readability in `doc/research/schematics.md`). Facts already extracted: `doc/hw/board-el71.md`, `doc/hw/board-s75.md`. `pdftotext -layout` reads the text-based PDFs; confirm pins on rendered crops. Cite page, sheet and net names. |
-| Stock firmware in Ghidra | MCP program `/es89/EL71`: the SE89 dump `EL71_2022-01-29_22-45-49.bin` (MD5 45b9ff28…), EL71v45 code with 32 patched 4 KiB code pages, so v45 addresses resolve. Name definitely identified functions and save, as AGENTS.md says; no other changes. The other projects (`EL71`, `S75v47`, `S66`, …) are listed in AGENTS.md; names there go through a headless run that saves. |
-| Toolchain | `scripts/setup-toolchain.sh` (from T0.1) installs `arm-none-eabi-gcc`, newlib, CMake and the Python venv. The container doesn't have them by default and sometimes loses packages: rerun the script. |
-| Emulator driver | `tools/emu/emu.py` (from T0.2). Before T0.2 lands, run the emulator directly on a copy in your `tmp/`. **Don't run** `/workspace/es89/tools/emu.py`: it writes its run state into es89. |
-
-**Fullflash files are never written.** Every tool works on a copy. Never pass `--rw` with an
-original.
+| Fullflashes | `FW89_FULLFLASH_EL71=/workspace/es89/EL71v45.bin`, `FW89_FULLFLASH_S75=/workspace/fullflashes/S75v40lg1.bin`; the other phones' and the emulator bases in the hardware kit's `kit.env` ([doc/development.md](doc/development.md#the-hardware-kit)). **Never written:** every tool works on a copy. Never pass `--rw` with an original. |
+| Emulator | the default of `tools/emu/emu.py`: leave `PMB887X_EMU` unset ([doc/testing.md](doc/testing.md#emulator-driver)). Its own documentation: `/workspace/pmb887x-emu/docs/usage.md` |
+| Board data, registers, validated tests | `third_party/bsp`, `third_party/hwdb` |
+| Schematics (reference only, never copied into the repo) | `/workspace/reference/schematic/<MODEL>_schem/`, about 50 models. `pdftotext -layout` reads the text-based PDFs; confirm pins on rendered crops. Cite page, sheet and net names. Facts already extracted: `doc/hw/board-*.md` |
+| Stock firmware in Ghidra | the projects AGENTS.md lists. The MCP program `/es89/EL71` is the SE89 dump `EL71_2022-01-29_22-45-49.bin` (MD5 45b9ff28…): EL71v45 code with 32 patched 4 KiB code pages, so v45 addresses resolve. Name definitely identified functions and save; no other changes |
 
 ## Rules (in addition to AGENTS.md)
 
-**Scope and records**
-- **Stay in scope.** Problems outside your task go into your final report, one line each; don't
-  fix them.
-- **Facts only from the stock firmware.** Anything you learn from Ghidra or a disassembly goes
-  into `doc/hw/<topic>.md` with the addresses it came from, before you write code that depends on
-  it. Never copy decompiled code.
-- **Emulator problems:**
-  - Write the problem up in `doc/emu-gaps/<date>-<topic>.md` (template in
-    `doc/emu-gaps/README.md`) and name it in your report.
-  - Stop work on that item. Don't add workarounds or special cases for the emulator.
-  - Don't contact the emulator or bsp projects.
-- **Decisions:** if your task requires a design decision the architecture doesn't cover, take the
-  simplest option that keeps the layering rules. Record it under "Proposed decisions" in your
+- **Stay in scope.** Problems outside your task go into your final report, one line each; don't fix
+  them.
+- **Facts first.** What you learn from the stock firmware goes into `doc/hw/<topic>.md` with its
+  addresses before you write code that depends on it.
+- **Emulator problems:** the write-up is `doc/emu-gaps/<date>-<topic>.md` (template in
+  [doc/emu-gaps/README.md](doc/emu-gaps/README.md)); name it in your report.
+- **Decisions:** if your task needs a design decision the architecture doesn't cover, take the
+  simplest option that keeps the layering rules and record it under "Proposed decisions" in your
   report; the coordinator adds accepted ones to `doc/decisions.md`.
-
-**Code**
-- **Style:** C17, `SPDX-License-Identifier: MIT` in every file, and the style in `.clang-format`
-  and `.editorconfig` (from T0.1): tabs, 100 columns.
-- **Comments:** only where the intent is not obvious.
-- **Layering:** keep to the table in [doc/architecture.md](doc/architecture.md#layers).
-  `scripts/check.sh` enforces it.
-- **No Siemens data in the repo:** no fullflash pieces, DSP streams or EEPROM dumps. Tests read
-  them from `FW89_FULLFLASH_*` at run time and skip when the variable is unset.
-
-**Shell, emulator and checks**
-- Before each shell command, say in one sentence what it does and why.
-- **Emulator instances:**
-  - Prefix instance names with your worktree name.
-  - Stop every instance you start.
-  - Boot both phones when your task touches anything board-specific.
-- **Checks:** while working, only the build of the board you changed and the tests that cover
-  the change (`CHECK_TESTS="name ..." CHECK_BOARDS=el71 scripts/check.sh build emu`, or the test
-  script itself with `--no-build`); nothing that takes more than a few minutes. **Never run
-  the full `scripts/check.sh`,** and don't rerun main's failures to prove they aren't yours: the
-  coordinator runs the full check after you hand off (AGENTS.md, Emulator). Before handing off,
-  run lint, the host tests your change touches and the emulator tests that cover it, and list
-  them in your report. Regenerate only the goldens your change alters. check.sh runs up to
-  `CHECK_JOBS` jobs at once (default half the cores; `CHECK_JOBS=1` runs one at a time, for
-  debugging). doc/development.md, "Checks".
-- **Adding an emulator test** is one line in `emu_tests` of `scripts/check.sh`:
-  `emu_test NAME BOARDS PATTERN SCRIPT [ARGS...]` (check.sh adds `--board B --name <tree>-NAME-B`;
-  log `build/check-emu-B-NAME.log`; `PATTERN` picks the lines it prints). The tests run in
-  parallel, so a test takes `--no-build` and builds nothing shared (anything new it needs goes into
-  `emu_prepare`), writes only files named after its `--name` or its test (`fw89.py flash --out`),
-  and judges time by the phone's clock or output, never by the host's (a test that must compare
-  with the host's clock is `emu_test --alone ...` and runs on its own; doc/development.md,
-  "Emulator tests in check.sh"). When you merge main, convert other tasks' test lines to this
-  format.
+- **Style:** `.clang-format` and `.editorconfig` (tabs, 100 columns).
+- **Stock data in tests:** tests read it from `FW89_FULLFLASH_*` at run time and skip when the
+  variable is unset.
+- **Emulator instances:** start instance names with your tree's directory name, stop every instance
+  you start, and boot a phone of each screen size when your task touches anything board-specific.
+- **Before handing off,** run lint, the host tests your change touches and the emulator tests that
+  cover it, and list them in your report. Regenerate only the goldens your change alters. How to
+  run them, and how to add an emulator test: [doc/testing.md](doc/testing.md).
 
 ## Conventions
 
-These names are fixed so that tasks fit together. If a task introduces one of them, it uses
-exactly these names.
-
 | What | Name |
 |---|---|
-| Build | `python3 tools/fw89.py build --board el71|s75 [--debug]` → `build/<board>/fw89-<board>.img` and `.elf` |
-| Emulator flash | `tools/fw89img/fw89img build-flash --board el71 --base $FW89_FULLFLASH_EL71 --image … --out build/el71/flash.bin` (or `python3 tools/fw89.py flash --board el71` from T2.2) |
-| Emulator driver | `python3 tools/emu/emu.py start NAME --device siemens-el71 --flash FILE [--serial] [--wav] [--sdcard DIR\|IMG] [--accessory A] [--trace-io CH]`, then `serial`, `key`, `shot`, `script`, `wait`, `mon`, `stop` on NAME |
-| Serial pass/fail lines | Debug output that a test matches starts with a fixed tag and is documented in the brief that defines it, for example `FW89 …` (banner), `SDRAM OK`, `HB <n>` |
-| All checks | `scripts/check.sh` (tiers: lint, build, host tests, emulator tests) |
+| Image | `python3 tools/fw89.py build --board BOARD [--debug]` → `build/BOARD/fw89-BOARD.img` and `.elf` (`-debug` folder for `--debug`) |
+| Emulator flash | `python3 tools/fw89.py flash --board BOARD [--debug]` → `flash.bin` beside the image |
+| Emulator devices | `siemens-<phone>`, for example `siemens-el71` |
+| Serial lines a test matches | start with a fixed tag and are documented in [doc/debug-console.md](doc/debug-console.md) or the document of their subject |
 | Host tests | `test/host/`, run by ctest |
-| Emulator tests | `test/emu/<board>/`; committed goldens in `test/emu/<board>/goldens/` |
-| Docs | hardware facts `doc/hw/`, emulator gaps `doc/emu-gaps/`, spike results `doc/spikes/`, UI design `doc/ui/` |
-| Board names | `el71`, `s75` (emulator devices `siemens-el71`, `siemens-s75`) |
+| Emulator tests | `test/emu/`; goldens in `test/emu/<board>/goldens/` |
 
 ## Final report (your last message)
 
 1. What you did, and the commits on your branch.
 2. How you checked it: commands and results, screenshot or WAV paths.
 3. What does not work yet, and why.
-4. Emulator gaps written up (file names).
-5. Hardware facts written up (file names).
-6. Proposed decisions.
-7. Problems noticed outside your task, one line each.
+4. Emulator gaps and hardware facts written up (file names).
+5. Proposed decisions.
+6. Problems noticed outside your task, one line each.

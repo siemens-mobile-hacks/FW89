@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""ARM instruction counts of audiod's resampler and EQ (T5.2), as bench.py does for the
+"""ARM instruction counts of audiod's resampler and EQ, as bench.py does for the
 decoders: dspbench.elf under qemu-arm user mode, guest instructions counted by icount.py, the
 "none" run (signal generation and copying) subtracted from the resampler's, the resampler's
 from the whole path's for the EQ (which runs at the output rate), per second of audio.

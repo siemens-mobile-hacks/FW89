@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""Settings and About in the emulator (doc/tasks/T6.3-settings-about.md, "Acceptance").
+"""Settings and About in the emulator (doc/ui/README.md, "Settings").
 
 One instance per board, FW89's debug image on the user's fullflash, with the serial console, the
 PMIC trace and the audio captured as WAV:

@@ -12,7 +12,7 @@ compares them with boardgen's R65 table, and the SGOLD2 stocks' own ID (fact 8) 
 `hardware_id` of `boards/<model>.toml` as 400 + value − 32.
 
 Dumps (SHA-256 prefix): S66 Cingular `c965c3c0dee4e2fe` (Ghidra project `S66`, program
-`/s66.bin`, analysed 2026-12-16), and the clean S66v34, S65v58, CX65v50, CX70v56, M65v58,
+`/s66.bin`), and the clean S66v34, S65v58, CX65v50, CX70v56, M65v58,
 C75v24, ME75v22, CX75v25, M75v25, SK65v50, EL71v45, S75v52 of
 `/workspace/fullflashes/clean-fullflashes`.
 
@@ -20,7 +20,7 @@ C75v24, ME75v22, CX75v25, M75v25, SK65v50, EL71v45, S75v52 of
 
 | # | Fact | Phones | Source | Confidence |
 |---|---|---|---|---|
-| 1 | A raw read of the straps right after reset differs from the stock's: the owner's flashed S66 read `07`, the stock and the RAM boot that sets the pins up `46`. | s66 | owner's handset 2026-12-16 ("Invalid HW: … hwid straps 7"), [sgold-startup.md](sgold-startup.md) physical retry | verified |
+| 1 | A raw read of the straps right after reset differs from the stock's: the owner's flashed S66 read `07`, the stock and the RAM boot that sets the pins up `46`. | s66 | owner's handset ("Invalid HW: … hwid straps 7"), [sgold-startup.md](sgold-startup.md#s66-cable-strap-sampling) | verified |
 | 2 | The stock's strap table has eight 8-byte entries, GPIO 68, 67, 66, 69, 70, 71, 72, 73 (MOB_TYPE1-5, RF_TYPE, BAND_SEL, EXT_STEPUP) with setup value 0100 (input, manual, no pull); a second table with the same pins holds 0500. The bits pack in that order, pin 68 as bit 0. | all SGOLD | S66 `hwid_read_straps` A140C068, table A14FF304 and A14FF344; same tables in every SGOLD dump (`stock_hwid.py`) | from stock code |
 | 3 | Before the pins, `hwid_read_straps` takes a halfword at A0080210 (in the stock's firmware area) as the straps when it is neither FFFF nor FFFE. | s66 | A140C090-A140C0AC | from stock code |
 | 4 | `hwid_init` (A140BE80, called at A12572CC) stores the mobile type `straps & 0x1F` at record A847AD6C+0x2A, bit 5 as +0x2C (1 set, 2 clear), bit 6 as +0x2D and the hardware ID of `hwid_from_mobile_type` (A140BFB8) at +0x28. The S66 stock stores types 1-3 as 0 and 8-10 as 7; the other SGOLD stocks store the type as it is. | all SGOLD | S66 A140BE80-A140BEF4; writers in each dump (`stock_hwid.py`, `type_folding`) | from stock code |

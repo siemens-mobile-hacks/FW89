@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 #
-# S0.3 DSP harness: a bare-metal program for FW89's firmware slot, built on the bsp's test support
+# DSP toolchain harness: a bare-metal program for FW89's firmware slot, built on the bsp's test support
 # and EL71 audio driver (MIT, linked unchanged from third_party/bsp). Run it with run.py.
 # FW89_DSP_GENERATED is the directory with the headers dspstream.py generates from dsp/hello/.
 cmake_minimum_required(VERSION 3.15)

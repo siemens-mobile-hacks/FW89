@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * The bare-metal HAL test framework (doc/development.md, "HAL tests"). Results go to USART0 as
+ * The bare-metal HAL test framework (doc/testing.md, "HAL tests"). Results go to USART0 as
  * TAP version 13 in the bsp unit tests' format, which third_party/bsp/unit/tap-result.awk and
  * tools/emu/haltest.py read:
  *

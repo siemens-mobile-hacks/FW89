@@ -121,7 +121,7 @@ int video_frame(struct video *v, uint16_t *dst, int stride, uint32_t *seq);
 void video_get_stats(struct video *v, struct video_stats *out);
 
 /*
- * The DIF's colour conversion (prototype "yuv", doc/spikes/S-display-path.md): while on, frames
+ * The DIF's colour conversion (prototype "yuv", doc/display-path.md): while on, frames
  * of video-level sources are made as words 0x00YYUUVV instead of RGB565 (video_frame still gives
  * RGB565, converting them on the CPU).
  */

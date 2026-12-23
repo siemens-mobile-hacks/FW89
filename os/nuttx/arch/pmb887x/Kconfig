@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 #
 # FW89's out-of-tree NuttX chip for the Infineon PMB887x (ARM926EJ-S). NuttX sources it through
-# CONFIG_ARCH_CHIP_CUSTOM_DIR; see doc/development.md, "NuttX image".
+# CONFIG_ARCH_CHIP_CUSTOM_DIR; see doc/development.md, "NuttX side".
 #
 
 config PMB887X

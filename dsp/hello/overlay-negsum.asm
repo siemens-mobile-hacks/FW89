@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Command 54, overlay variant B: negated sum of the values (FW89 spike S0.3).
+// Command 54, overlay variant B: negated sum of the values.
 //   parameters: n (0..26), then n 16-bit values
 //   reply:      pipe[1] = low word of -(sum), pipe[2] = 0x00B2 (variant B); ack -54
 // Loaded at run time with WRITE_PROG over variant A. The route of ID 54 stays as A loaded it.

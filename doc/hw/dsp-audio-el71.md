@@ -1,5 +1,8 @@
 # DSP audio on the EL71
 
+The DSP commands, processing graphs, PMIC writes and buffer protocol with which the stock EL71 plays
+PCM and AMR and records the microphone.
+
 ## Summary
 
 The stock EL71 plays PCM through the 0801 stream's audio commands:
@@ -17,8 +20,8 @@ channel count and the rate, not on the file format (facts 42–49).
 
 Stop is a fixed sequence that returns the DSP to an 8 kHz voiceband idle profile. Pause is a stop
 followed by a full restart. AMR-NB voice memos are decoded **on the DSP** by the mask ROM (command
-25, mode 0x0200), with the ARM feeding one storage-format frame every 20 ms. FW89 can use the same
-path to play `.amr` files.
+25, mode 0x0200), with the ARM feeding one storage-format frame every 20 ms. FW89 decodes `.amr`
+files on the ARM instead.
 
 ## Facts
 
@@ -38,8 +41,8 @@ pipe ([dsp-boot.md](dsp-boot.md) fact 10). Parameter words are hex, in order.
 | 6 | **DCONF_LIB** forms. Mono: `0004 003E 0010 8008 00A0 00A0 00A0 0960 0000 06A5 0004 0000 0004 0000`. Stereo: `0004 003E 0020 8008 00A0 00A0 00A0 0960 0001 0400 0004 0000 0004 0005`. The stock firmware first sends `0000 0000 0000 0000 00A0 00A0 00A0 0960 0000 05DC 0000 0000 0004 0000` once after boot and the mono form at the switch-on melody. | el71 | trace T-EL71 (all starts), boot at 3.384748 s | verified |
 | 7 | **Rates and formats seen working** (file → profile, buffer, PMIC 0x59, flag-8 period): 8 kHz mono → 32 kHz family, 160, 0x60, 20.0 ms; 22.05 kHz mono → 32 kHz family, 160, 0x60, 7.0–7.3 ms; ≈24 kHz mono → 32 kHz family, 160, 0x60, 6.5 ms; 32 kHz stereo → 32 kHz family, 640, 0x60, 9.95 ms; 44.1 kHz mono → 44.1, 640, 0x70, 14.51 ms; 44.1 kHz stereo → 44.1, 640, 0x70, 7.25 ms; 48 kHz mono → 48, 640, 0x80, 13.31 ms; 48 kHz stereo → 48, 640, 0x80, 6.67 ms. Each period equals buffer words ÷ (rate × channels). | el71 | trace T-EL71 113–237 s (decoded per start); untraced 44.1 kHz stereo run: captured WAV is 440 Hz for the file's 18 s | verified (emulated) |
 | 8 | **Block protocol:** one buffer, refilled whole. The DSP requests the next block with ARM interrupt VIC 0x3A (source in SCU_DSP_SRC1); the ARM writes `len` words from D:D6DB and sets COM_SET bit 8 (flag 8). No other shared word is written per block. | el71 | trace T-EL71 183.45–183.53 s and 131.99–132.05 s (ARM writes 0x6DB–0x77A or 0x6DB–0x95A, then flag 8 at PC A0985F76); bsp `el71.c:320-323` (buffer offset, response flag BIT(8)) | verified (emulated) |
-| 9 | With identical commands and per-block writes, 8 kHz and 22.05 kHz files give flag-8 periods of 20.0 ms and about 7.2 ms. How the DSP learns the input rate below 32 kHz is not visible in the ARM-side traces (open question 1). | el71 | trace T-EL71 154.15 s vs 183.40 s (commands identical, only PCM data differs) | verified (observation) |
-| 10 | **Stereo sample order:** interleaved 16-bit words (stereo form, TXCONF 0x0010). Which word is left was not checked (open question 2). | el71 | trace T-EL71 | inference |
+| 9 | With identical commands and per-block writes, 8 kHz and 22.05 kHz files give flag-8 periods of 20.0 ms and about 7.2 ms. How the DSP learns the input rate below 32 kHz is not visible in the ARM-side traces (fact 52; open question 1). | el71 | trace T-EL71 154.15 s vs 183.40 s (commands identical, only PCM data differs) | verified (observation) |
+| 10 | **Stereo sample order:** interleaved 16-bit words (stereo form, TXCONF 0x0010). The first word is the left channel (fact 50). | el71 | trace T-EL71 | inference |
 | 11 | **Stop sequence:** 45 `len D6DB 0000 0400` [2]; 25 `0000 0000 0000 7FFF 0000 7FFF 0000` [2]; 40 `0000 0000 0010 0001`; 42 `0001`; 43 `0001 0001`; 36 `0000 0000 0000`; 45 `0240 D6DB 0000 0000` [2]; 49 `0140 4CAD 0000 05DD` [2]; 37 ×4 (voiceband idle profiles `0000 8004 …`, `0000 8002 …`, `0000 8001 …`, `0000 2007 0…`); 44 `0001 0000 0001 0000 00A0 00A0 00A0 0960 0000 0000 0000 0000 0004 0000`; 50 `0008 0000` [2]; 50 `0004 0000` [2]. Then the DSP clock is gated ([dsp-boot.md](dsp-boot.md) fact 13). | el71 | trace T-EL71-1 93.552824–93.553211 s; T-EL71 every stop | verified (emulated) |
 | 12 | **PMIC (D1094xx) at start**, loudspeaker: 0x5B I2S_RX_CONTROL = 0x72; 0x5A STEREO_MODE = 0x03; 0x59 SAMPLE_RATE = 0x60 / 0x70 / 0x80 (DAC code 6/7/8 for the 32/44.1/48 kHz families); 0x52 DAC_CONTROL = 0x72; 0x4F SWITCH_MUX_4 = 0x03; 0x42 MONO_CONTROL = 0x02; 0x50 AMPLIFIER_GAIN_4_5 = 0x80 \| gain (0x88 at volume step 10). | el71 | trace T-EL71 131.987339–131.987574 s and every start | verified (emulated) |
 | 13 | **PMIC at stop:** 0x50 = 0xB9 and 0x53 = 0xB9 (gain 0x39 = mute); 0x42, 0x43, 0x4B, 0x52 = 0; 0x5A = 0x03; 0x48, 0x4C (twice each), 0x4A, 0x4E, 0x56, 0x49, 0x4D, 0x57, 0x4F, 0x55, 0x4D = 0. | el71 | trace T-EL71 132.148076–132.150467 s | verified (emulated) |
@@ -53,7 +56,7 @@ pipe ([dsp-boot.md](dsp-boot.md) fact 10). Parameter words are hex, in order.
 | 16 | DSET_VOL (40) = `flags 0000 0010 step`. While playing, flags = 0x4000. The stop sequence sends `0000 0000 0010 0001`. | el71 | traces T-EL71, T-EL71-1; bsp `el71.c:74,236,275` | verified |
 | 17 | The volume keys change only `step`, one per key press (seen 8, 9, 10, 11, 12; the player starts at 10). Each change is a single DSET_VOL with no other DSP command. | el71 | trace T-EL71-1 102.83–108.68 s | verified (emulated) |
 | 18 | Word 2 = 0x0010 suggests 16 steps (range 1–16). The UI's lowest step maps to PMIC gain 0x39 (mute). | el71 | traces; bsp `el71.c` | inference (range) |
-| 19 | The PMIC gain (reg 0x50 bits 0–5) is set together with the start: 0x08 at step 10. Gain per step for the other steps was not tabulated (open question 3). | el71 | trace T-EL71 | verified (one point) |
+| 19 | The PMIC gain (reg 0x50 bits 0–5) is set together with the start: 0x08 at step 10. The other steps: facts 38–39. | el71 | trace T-EL71 | verified (one point) |
 
 ### DCONF_JTAB (processing graph)
 
@@ -72,7 +75,7 @@ pipe ([dsp-boot.md](dsp-boot.md) fact 10). Parameter words are hex, in order.
 | 25 | The stock firmware decodes AMR-NB voice memos **on the DSP**. Command 25 (a mask ROM handler: IDs 1–34 don't go through the stream) with `0200 0000 0000 0000 7FFF 0000 0000` starts decoding. `0000` (one word) ends it, followed by the stop sequence. | el71 | trace T-EL71 212.879757 s (start), 213.438569 s (end) | verified (emulated: the captured WAV holds speech-like audio) |
 | 26 | AMR start: 41 `2000 2000`; 44 `0004 0000 0004 0000 00A0 00A0 00A0 0960 0000 0000 0006 0000 0006 0000`; graph (fact 23) and 43 `0001 803F`; 44 `0004 003E 0004 8008 00A0 00A0 00A0 0960 0000 0000 0006 0000 0006 0000`; 37 `0060 8004 0000 0023 4A80 0022 1C36 0…` (20 words, AFE line profile); 37 `0000 4000 0…` (11 words); 40 `4000 0000 0010 000A`; 42 `0000`; 25 `0200 …` (fact 25). No DCONF_PCMA: the output goes through the AFE at 8 kHz, not I2S. | el71 | trace T-EL71 212.879297–212.879757 s | verified (emulated) |
 | 27 | Frames: every 20 ms the ARM writes one AMR-NB frame as stored in the `.amr` file (header byte + 12, 13, 15, 17, 19, 20, 26 or 31 bytes for modes 4.75–12.2, 5 for SID) from shared byte offset 0x202 (D:D101), then sets COM_SET bit 13 (flag 13). | el71 | trace T-EL71 (flag 13: 28 sets, 20.00 ms median, PC A0985F76) | verified (emulated) |
-| 28 | FW89 can play `.amr` files with this path (stream-independent mask ROM decoder, ARM only copies frames). | el71 | facts 25–27 | inference |
+| 28 | `.amr` files could be played with this path (stream-independent mask ROM decoder, the ARM only copies frames). FW89 doesn't use it. | el71 | facts 25–27 | inference |
 
 ### Clock and load
 
@@ -81,9 +84,10 @@ pipe ([dsp-boot.md](dsp-boot.md) fact 10). Parameter words are hex, in order.
 | 29 | The DSP runs at PHASE1 = 138.67 MHz while active (CGU_CON2 DSP_CLKSEL = 3) and is gated off (DSP_CLKSEL = 7) between jobs. | el71 | [dsp-boot.md](dsp-boot.md) facts 3, 13; [clocks.md](clocks.md) fact 3 | verified (emulated) |
 | 30 | DSP load idle vs playing was **not measured**: the emulator's traces show no DSP cycle or idle counters (open question 5). | el71 | – | open |
 
-### T3.6: interrupts, PMIC paths, volume, headset
+### Interrupts, PMIC paths, volume, headset
 
-Traces T-EL71-HS, T-EL71-GPIO and FW89 runs F-EL71 ([dsp-boot.md](dsp-boot.md#how-the-traces-were-made)).
+Traces T-EL71-HS, T-EL71-GPIO and FW89 runs F-EL71
+([dsp-boot.md](dsp-boot.md#how-the-traces-were-made)).
 
 | # | Fact | Phones | Source | Confidence |
 |---|---|---|---|---|
@@ -96,15 +100,16 @@ Traces T-EL71-HS, T-EL71-GPIO and FW89 runs F-EL71 ([dsp-boot.md](dsp-boot.md#ho
 | 37 | **I2S2 pins at each audio start** (both phones): for GPIO 31, 32, 33, 34, 102, 103 in turn the stock reads the pin, writes it back with ENAQ set, then writes 0x00002410 (output ALT0, peripheral-controlled, pull-up) or, for RX (32), 0x00002001 (input ALT0, pull-up). | el71, s75 | traces T-EL71-GPIO, T-S75-GPIO (EL71 PCs A04D186C/A04D1878/A04D1884) | verified (emulated) |
 | 38 | **Loudspeaker gain per step** (0x50 = 0x80 \| code): step 1 → 0x39 (mute, DSET_VOL flags 0x0000), steps 2–16 → 0x18, 0x16, 0x14, 0x12, 0x10, 0x0E, 0x0C, 0x0A, 0x08, 0x07, 0x06, 0x05, 0x04, 0x03, 0x02 (seen for steps 7–13; the rest of the list is the bsp's `SPEAKER_GAIN_CODES`, consistent with every value seen). Before each change the stock also writes 0x42 = 0x0A and 0x44 = 0x62 (the key click), not part of the volume. Captured levels of the 0.5-amplitude test WAV: step 7 −35.9, 8 −32.9, 9 −29.9, 10 −26.9, 11 −25.4, 12 −23.9, 13 −22.4 dBFS: **3.0 dB per step up to step 10, 1.5 dB above**. DSET_VOL's step word changes nothing in the capture: the level comes from the PMIC code alone. FW89 measured step 8 → 10 as 6.00 dB. | el71 | trace T-EL71-HS (volume keys before the plug) and its WAV; bsp `unit/dsp/audio/board/siemens/el71.c` (table); FW89 run F-EL71 | verified (emulated; the real D1094's step size is unknown) |
 | 39 | **Headset gain per step** (0x53 = 0x80 \| code): step 1 → 0x39, steps 2–16 → 0x31 − 2·step (0x2D … 0x1D at step 10 … 0x11 at step 16): 3.0 dB per step (captured: step 2 −60.1 dBFS … step 16 −18.1 dBFS). | el71 | trace T-EL71-HS (volume keys after the plug) and its WAV | verified (emulated) |
-| 40 | **44.1 kHz mono loudspeaker graph** (DCONF_JTAB records, one per command): `0002 6016 1430`; `000B 6108 8574 8104 7A51 7DFE 7AC7 C96C E7B4 3AD7 1E7D 7FFF`; `000A 6260 01C2 FF38 0025 8CCC 0198 032F 7F8B 0001 0005`; `0002 6317 32B7`; `000B 640A CD78 EB85 3F1C 1BAA 65E1 BF98 E560 2F3F 0658 782A`; `0002 6515 7FFF`; `0015 6659 0000 2000 0000 0000 0000 0000 7FFF 2000 0000 0000 0000 0000 7FFF 2000 0000 0000 0000 0000 7FFF 0000`; `0003 675E FFFF 0005`; `0002 6806 0000`; `0001 0000`; `0002 0107 0000`; `0002 0203 0003`; `000B 400C B087 BA16 4F79 320E 4F79 AFE0 AEDC 5C05 4DFC 6FEF`. Word 0 counts the words after it, so the 0x59 record ends with a 0x0000 the decoded listings of earlier traces dropped. FW89 sends this graph at 32, 44.1 and 48 kHz (only 44.1 kHz was traced; other rates untested). | el71 | trace T-EL71-HS 31.546005–31.546214 s (pipe 1 words read from the shared-RAM writes) | verified (emulated) |
-| 41 | **Block requests at start (T3.6):** after the first block (written before the start command), the DSP asks for the next ones 0.3, 1.1 and 5.8 ms apart, then every 14.5 ms (44.1 kHz mono, 640 words): it holds about four blocks. So a stop right after the last block cuts about four blocks (≈ 60 ms) of sound; FW89 answers six more requests with silence before the stop sequence and the capture then holds the whole tone (3.000 s requested, 2.998–2.999 s measured, no dropout). The capture ends with a DC step and ramp of up to −29 dBFS over about 13 ms after the stop. | el71, s75 | trace T-EL71-HS 31.5468 s (flag 8 times); FW89 runs F-EL71, F-S75 and their WAVs | verified (emulated) |
+| 40 | **44.1 kHz mono loudspeaker graph** (DCONF_JTAB records, one per command): `0002 6016 1430`; `000B 6108 8574 8104 7A51 7DFE 7AC7 C96C E7B4 3AD7 1E7D 7FFF`; `000A 6260 01C2 FF38 0025 8CCC 0198 032F 7F8B 0001 0005`; `0002 6317 32B7`; `000B 640A CD78 EB85 3F1C 1BAA 65E1 BF98 E560 2F3F 0658 782A`; `0002 6515 7FFF`; `0015 6659 0000 2000 0000 0000 0000 0000 7FFF 2000 0000 0000 0000 0000 7FFF 2000 0000 0000 0000 0000 7FFF 0000`; `0003 675E FFFF 0005`; `0002 6806 0000`; `0001 0000`; `0002 0107 0000`; `0002 0203 0003`; `000B 400C B087 BA16 4F79 320E 4F79 AFE0 AEDC 5C05 4DFC 6FEF`. Word 0 counts the words after it, so the 0x59 record ends with a 0x0000 the decoded listings of earlier traces dropped. The 48 kHz mono graph is the same, the 32 kHz one differs (fact 46). | el71 | trace T-EL71-HS 31.546005–31.546214 s (pipe 1 words read from the shared-RAM writes) | verified (emulated) |
+| 41 | **Block requests at start:** after the first block (written before the start command), the DSP asks for the next ones 0.3, 1.1 and 5.8 ms apart, then every 14.5 ms (44.1 kHz mono, 640 words): it holds about four blocks. So a stop right after the last block cuts about four blocks (≈ 60 ms) of sound; FW89 answers six more requests with silence before the stop sequence and the capture then holds the whole tone (3.000 s requested, 2.998–2.999 s measured, no dropout). The capture ends with a DC step and ramp of up to −29 dBFS over about 13 ms after the stop. | el71, s75 | trace T-EL71-HS 31.5468 s (flag 8 times); FW89 runs F-EL71, F-S75 and their WAVs | verified (emulated) |
 
-### T5.2: stereo and the graphs per rate
+### Stereo and the graphs per rate
 
-Traces T-EL71-ST, T-EL71-ST2, T-EL71-ST-HS, T-EL71-ST-HS3 ([dsp-boot.md](dsp-boot.md#how-the-traces-were-made)):
-the stock Media player on 4 s test files, 440 Hz in the left channel and 880 Hz in the right
-(stereo) or 440 Hz (mono), amplitude 0.5, at the default step 10. Records are written as in
-fact 40: one DCONF_JTAB command each, word 0 counting the words after it.
+Traces T-EL71-ST, T-EL71-ST2, T-EL71-ST-HS, T-EL71-ST-HS3
+([dsp-boot.md](dsp-boot.md#how-the-traces-were-made)): the stock Media player on 4 s test files, 440
+Hz in the left channel and 880 Hz in the right (stereo) or 440 Hz (mono), amplitude 0.5, at the
+default step 10. Records are written as in fact 40: one DCONF_JTAB command each, word 0 counting the
+words after it.
 
 | # | Fact | Phones | Source | Confidence |
 |---|---|---|---|---|
@@ -119,9 +124,17 @@ fact 40: one DCONF_JTAB command each, word 0 counting the words after it.
 | 50 | **Channel order:** the first word of each interleaved pair is the left channel. Captures of the 440 Hz-left/880 Hz-right files hold 440 Hz in the left and 880 Hz in the right channel at 32, 44.1 and 48 kHz on the loudspeaker and at 32 and 44.1 kHz on the headset (the stock player passes the files' sample order through). | el71 | WAVs of T-EL71-ST (4.5–16.5 s) and T-EL71-ST-HS3 (9–17 s) | verified (emulated) |
 | 51 | **Captured levels** at step 10, loudspeaker, of the 0.5-amplitude tones (left/right): 32 kHz stereo −23.8/−23.0, 44.1 kHz stereo −22.7/−22.5, 48 kHz stereo −27.0/−27.3, 32 kHz mono −26.1, 48 kHz mono −26.9 dBFS. Headset step 10: 32 kHz stereo −36.1/−36.1, 44.1 kHz stereo −33.8/−33.5 dBFS. So the graphs shape the response per rate; the coefficient format is still not decoded (open question 4). | el71 | the same WAVs, 1 s windows | verified (emulated) |
 | 52 | **The script's rate profiles.** The media player's DCONF_2S data (opcode 25) is a run of fact 3's 11-word profiles, separated by `0419 4A17`. Nine are mono (TXCONF 0710) and the next are stereo (0010), in the selector's rate order 8, 11.025, 12, 16, 22.05, 24, 32, 44.1 and 48 kHz. All seven rates up to 32 kHz have the 32 kHz family's `1010 0659 1040 0659`; 44.1 kHz has `11B9 7EF4 11B9 1FBD` and 48 kHz `1018 0659 1060 0659`. So below 32 kHz the I2S runs at 32 kHz and the DSP converts the rate (facts 5, 9). The S75, S68 and E71 hold the same 24 records. | el71, s75, s68, e71 | fullflash words: EL71 A08131A4–A08136AE, S75 A03FB58A–A03FBC3A, S68 A03BF8F8–A03BFE02, E71 A080C076–A080C370 | verified (static) |
-| 53 | **16 to 24 kHz play at the file's rate with 640-word blocks.** FW89's player started through the stock script with the 16, 22.05 and 24 kHz selectors fills D:D6DB in 640-word blocks (the stock uses 160 for mono below 32 kHz). A tone per rate came out at its own frequency for its whole two seconds, with no underrun; MP3s at 22.05 kHz mono play the same way (D108's direct output). At 8, 11.025 and 12 kHz the request count is right and nothing underruns, but the capture misses the tone or cuts it short (open question 1). | el71 | emulator, a tone per rate through `platform/dsp/pcm.c`; `test/emu/mp3_dsp_test.py` | verified (emulated) for 16–24 kHz |
+| 53 | **16 to 24 kHz play at the file's rate with 640-word blocks.** FW89's player started through the stock script with the 16, 22.05 and 24 kHz selectors fills D:D6DB in 640-word blocks (the stock uses 160 for mono below 32 kHz). A tone per rate came out at its own frequency for its whole two seconds, with no underrun; MP3s at 22.05 kHz mono play the same way (direct output). At 8, 11.025 and 12 kHz the request count is right and nothing underruns, but the capture misses the tone or cuts it short (open question 1). | el71 | emulator, a tone per rate through `platform/dsp/pcm.c`; `test/emu/mp3_dsp_test.py` | verified (emulated) for 16–24 kHz |
 | 54 | **DSET_SCAL doesn't scale media playback.** Command 41's mask ROM handler (P:471C–4727) stores its two words at D:ECF8 and D:ECFB; during playback they read 0x2000 and 0x2000, with ECF9–ECFA at 0. The readers are the mask ROM scale blocks at P:E3AA–E3D7, which take 0x2000 as unity (Q13). The media graphs (facts 43–48) don't run them: a DSET_SCAL of 0x1000/0x3000 sent during playback leaves the captured level unchanged. Media volume is the PMIC gain code alone (facts 38–39). | el71 | emulator: `fw89 dsp-mem` reads, a DSET_SCAL sent during a tone; mask ROM disassembly | verified (emulated) |
 | 55 | **A block request is left while flag 8 is still set.** The PCM player's request op (EL71 A06E47FE, its ops table filled at A06E4D88 with the player's flag, 8) first reads COM_STATUS (0xF6000024) for that flag through A0985FC0. If the flag is set (the DSP hasn't taken the last block), it does nothing for that request: no write to D:D6DB, no flag, no retry. Otherwise it copies the next block from its own buffer into D:D6DB and sets flag 8 (A0985F34, COM_SET 0xF600001C). Only the first block, written by the start routine A06E48C0 before 45, skips the check (a word at A8F02550 set to 1 there and cleared by the request op). The MIDI frames (flag 10) and AMR frames (flag 13, A06E05AC) follow the same rule. Flag clear is A0985F7A (COM_CLR 0xF6000020). So the stock never writes D:D6DB twice between two takes by the DSP. | el71, s75, s68 | EL71 Ghidra (addresses in the row); S75v47 the same op at A0310554 (flag reader A09A2D4A), S68v52 at A0305FCE (flag reader A0B25756), `tools/re/ghidra_facts.sh` | verified (static) |
+
+### Microphone
+
+| # | Fact | Phones | Source | Confidence |
+|---|---|---|---|---|
+| 56 | **The stock sound recorder records AMR through the DSP's voice memo.** Organizer > Sound recorder, Record (EL71v45, emulator with `--mic` and `tools/emu/micfeed.py` feeding a 1 kHz tone at −12 dBFS): the script's "on" (audio-scripts.md fact 62) then VM_CMD 25 on pipe 2 `4100 7FFF 0000 0000 0000 0000 0000` starts it; stop is 25 `0000 7FFF 0000 …`, then the normal off sequence. No PMIC write at record start. Every 20 ms the DSP sets COM flag 0x4000; the ARM reads the AMR frame from shared word 0xF0 (DSP_RAM byte offset 0x1E0; header 0x24, mode 4 = 7.95 kbit/s) and clears the flag with COM_CLEAR. The recording played back holds the 1 kHz tone (11.8–18.0 s of the playback capture, −36.6 dBFS). | el71 | trace 47.806733–47.807040 s (start), 54.132309 s (stop); flag read PC A0986010 (LR A0985FC9), clear A0985FBC, frame readers A06E0DB8 / A058C0DC | verified (emulated) |
+| 57 | **Mask ROM 0801's voice memo.** VM_CMD's handler P:2AF9 stores the mode word at D:0090/0091; the dispatcher (P:683A–6899) sends bits 8–9 to P:68A6: bit 8 record (P:6A58), bit 9 play (P:6B05). Bits 12–14 are the AMR mode. Record encodes the 160-word uplink PCM block at **D:3C0E** (20 ms at 8 kHz, copied from D:3CAE by P:68ED) with work at D:3A6B–3AC8, and writes the frame for the ARM at D:EDB0 (shared word 0xF0). So the microphone's 8 kHz PCM is in D:3C0E while a recording runs, readable with READ_DSP (33) on each flag 0x4000. The work range overlaps the DSP decoders' D:3800–3A7F. | el71 | mask ROM 0801 disassembly (addresses in the row) | from mask ROM code; the PCM read: fact 58 |
+| 58 | **The microphone's PCM is read from D:3C0E** while the voice memo records (fact 57): FW89 sends the sound recorder's routing request (Format AMR, Action Record, SMVoice Freq08, Volume Step1; [audio-scripts.md](audio-scripts.md) fact 62), then VM_CMD 25 `4100 7FFF 0000 0000 0000 0000 0000` on pipe 2, polls COM flag 0x4000 every 4 ms, reads the 160 words at D:3C0E with READ_DSP (33) and clears the flag; stop is VM_CMD `0000 7FFF …` and the routing script's off. With `tools/emu/micfeed.py` feeding a 1 kHz tone at −12 dBFS: 500 blocks in 9980 ms, none lost, 1000 Hz, RMS 8111 (peak 12616); the first block reads a constant −608 (the uplink settling). One READ_DSP of the block takes at most 56 µs. | el71 | FW89 `fw89 mic 10` (test/emu/mic_test.py); platform/dsp/mic.c | verified (emulated) |
 
 ## Sequence (FW89 PCM playback, from the stock order)
 
@@ -140,11 +153,9 @@ fact 40: one DCONF_JTAB command each, word 0 counting the words after it.
 10. Stop: answer a few more requests with silence (fact 41), then the fact 11 sequence and the
     fact 13 PMIC writes.
 
-FW89 sends the stock script's requests (`platform/dsp/routing.c`, D85) around `platform/dsp/pcm.c`'s
-own commands; the headset variant is facts 34–35, 39 and 48–49.
-| 56 | **The stock sound recorder records AMR through the DSP's voice memo.** Organizer > Sound recorder, Record (EL71v45, emulator with `--mic` and `tools/emu/micfeed.py` feeding a 1 kHz tone at −12 dBFS): the script's "on" (audio-scripts.md fact 62) then VM_CMD 25 on pipe 2 `4100 7FFF 0000 0000 0000 0000 0000` starts it; stop is 25 `0000 7FFF 0000 …`, then the normal off sequence. No PMIC write at record start. Every 20 ms the DSP sets COM flag 0x4000; the ARM reads the AMR frame from shared word 0xF0 (DSP_RAM byte offset 0x1E0; header 0x24, mode 4 = 7.95 kbit/s) and clears the flag with COM_CLEAR. The recording played back holds the 1 kHz tone (11.8–18.0 s of the playback capture, −36.6 dBFS). | el71 | trace 47.806733–47.807040 s (start), 54.132309 s (stop); flag read PC A0986010 (LR A0985FC9), clear A0985FBC, frame readers A06E0DB8 / A058C0DC | verified (emulated) |
-| 57 | **Mask ROM 0801's voice memo.** VM_CMD's handler P:2AF9 stores the mode word at D:0090/0091; the dispatcher (P:683A–6899) sends bits 8–9 to P:68A6: bit 8 record (P:6A58), bit 9 play (P:6B05). Bits 12–14 are the AMR mode. Record encodes the 160-word uplink PCM block at **D:3C0E** (20 ms at 8 kHz, copied from D:3CAE by P:68ED) with work at D:3A6B–3AC8, and writes the frame for the ARM at D:EDB0 (shared word 0xF0). So the microphone's 8 kHz PCM is in D:3C0E while a recording runs, readable with READ_DSP (33) on each flag 0x4000. The work range overlaps the DSP decoders' D:3800–3A7F. | el71 | mask ROM 0801 disassembly (addresses in the row) | from mask ROM code; the PCM read: fact 58 |
-| 58 | **The microphone's PCM is read from D:3C0E** while the voice memo records (fact 57): FW89 sends the sound recorder's routing request (Format AMR, Action Record, SMVoice Freq08, Volume Step1; [audio-scripts.md](audio-scripts.md) fact 62), then VM_CMD 25 `4100 7FFF 0000 0000 0000 0000 0000` on pipe 2, polls COM flag 0x4000 every 4 ms, reads the 160 words at D:3C0E with READ_DSP (33) and clears the flag; stop is VM_CMD `0000 7FFF …` and the routing script's off. With `tools/emu/micfeed.py` feeding a 1 kHz tone at −12 dBFS: 500 blocks in 9980 ms, none lost, 1000 Hz, RMS 8111 (peak 12616); the first block reads a constant −608 (the uplink settling). One READ_DSP of the block takes at most 56 µs. | el71 | FW89 `fw89 mic 10` (test/emu/mic_test.py), 2026-12-19; platform/dsp/mic.c | verified (emulated) |
+The graphs and PMIC writes come from the stock's audio script (`platform/dsp/routing.c`,
+[audio-scripts.md](audio-scripts.md)); `platform/dsp/pcm.c` adds only the buffer commands. The
+headset variant is facts 34–35, 39 and 48–49.
 
 ## Open questions
 
@@ -154,15 +165,13 @@ own commands; the headset variant is facts 34–35, 39 and 48–49.
    DSP or set by a code path not in the trace. The script's profiles run the I2S at 32 kHz for
    every rate below it (fact 52). 16 to 24 kHz play correctly through FW89's player (fact 53);
    8 to 12 kHz don't show up whole in the emulator's capture, cause not known. FW89 resamples on
-   the ARM to 32, 44.1 or 48 kHz except for MP3's direct output at 16 to 24 kHz.
-2. **Stereo channel order:** settled, left first (fact 50).
-3. **Volume curve:** settled for the emulator (facts 38–39); the real D1094's gain step per code
-   is unknown, so hardware levels may differ.
+   the ARM to 32, 44.1 or 48 kHz except for direct output at 16 to 24 kHz.
+3. **Volume curve** (facts 38–39): the real D1094's gain step per code is unknown, so hardware
+   levels may differ.
 4. **JTAB coefficient format and EQ band count:** needs the mask ROM's block handlers (dispatch
    table D:519D) read for types 0x51/0x0B/0x0C, and the player's EQ presets traced.
 5. **DSP load:** needs a DSP-side idle counter or instruction count from the emulator.
-6. **Headset routing:** traced (facts 34–35, 39, 48–49). Open: the purpose of the later 0x40
+6. **Headset routing** (facts 34–35, 39, 48–49): the purpose of the later 0x40
    write and the 43 `FFF7 …` updates.
-7. **Graphs at 32 and 48 kHz:** settled (facts 43–48); FW89 sends the stock graph of each rate.
 8. **DC ramp after the stop** (fact 41): emulator artefact or the DAC's real behaviour; not
    decided.

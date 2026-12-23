@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""Acceptance runs of the memory card (doc/tasks/T3.4-sd-card.md) in the emulator, for one board.
+"""Acceptance runs of the memory card (doc/hw/mmci.md) in the emulator, for one board.
 
 Builds FW89's debug image (unless --no-build) and the card fixtures (test/fixtures/card/gen.py),
 then runs, each on a fresh boot:

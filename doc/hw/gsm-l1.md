@@ -1,5 +1,8 @@
 # GSM layer 1: timing, TPU and interrupts
 
+The TPU, its event windows and interrupts, the stock's layer 1 schedules (search, camp, dedicated,
+packet, broadcast), idle neighbour ranking and paging, with what FW89 does about each.
+
 ## Summary
 
 FW89's layer 1 runs the radio frame by frame with the TPU (time processing unit). The TPU counts
@@ -16,23 +19,23 @@ rest:
 - [gsm-l1-dsp.md](gsm-l1-dsp.md): DSP commands, shared-RAM buffers, results and ciphering;
 - [gsm-l1-calibration.md](gsm-l1-calibration.md): calibration blocks, IMEI and SIM.
 
-FW89's own code that follows these facts is `test/emu/gsm-sync/gsm_sync.c`. On both phones it finds
-the emulator's cell and prints its BSIC and frame number.
+FW89's code that follows these facts is SieGSM's `platform/gsm-l1`; its test
+`test/emu/gsm-sync/gsm_sync.c` ("FW89's test" below) is the smallest form: it finds the emulator's
+cell and prints its BSIC and frame number.
 
 **Traces used throughout:**
 
-| Name | Command (pmb887x-emu ef7555cf19, `tools/emu/emu.py`) |
+| Name | Command (`tools/emu/emu.py`) |
 |---|---|
-| **T-EL71-IDLE** | `start gsml1-el71 --device siemens-el71 --flash /workspace/es89/EL71v45.bin --accessory data-cable --trace-io TPU,AFC,RF,SIM,GPRSCU,DSP,VIC --trace-time`, about 45 s emulated: boot, cell search, camping on 001-01 (screen "CC 001 NC 01", GPRS icon) |
-| **T-S75-IDLE** | the same for `--device siemens-s75 --flash /workspace/fullflashes/S75v40lg1.bin`, with `GPIO` added; camped ("CC 001 NC 01") |
+| **T-EL71-IDLE** | `start gsml1-el71 --device siemens-el71 --flash EL71v45.bin --accessory data-cable --trace-io TPU,AFC,RF,SIM,GPRSCU,DSP,VIC --trace-time`, about 45 s emulated: boot, cell search, camping on 001-01 (screen "CC 001 NC 01", GPRS icon) |
+| **T-S75-IDLE** | the same for `--device siemens-s75 --flash S75v40lg1.bin`, with `GPIO` added; camped ("CC 001 NC 01") |
 | **T-EL71-SIM** | EL71 as above with `--trace-io I2C,SIM,USART1` |
 | **T-EL71-PMIC** | EL71 as above with `--trace-io PMIC` |
-| **gsm-sync** | `test/emu/gsm-sync/run.py` on both phones |
-| **T-EL71-TCH** | the stock EL71 on the Osmocom network (`tools/gsmnet/gsmnet.py start --cells 2`, `emu.py start … --accessory data-cable --trace-io TPU,DSP --trace-time --gsm trxmux --sim-imsi 001010000001000`), `ATD1001;` twice: 57.16 s and 210.86 s emulated. The BSC assigned TCH/F on timeslot 2 both times. Taken 2026-12-09 (`tmp/stock-a.trace` of the tch worktree, not committed) |
-| **T-EL71-IDLE-IO** | as T-EL71-IDLE with `--trace TPU,DSP,SIM,RF --trace-time` (register accesses too), about 10 s emulated: register accesses of the DSP shared RAM, the SIM and the TPU event log. Taken 2026-12-07 for the GSM task; the built-in cell on DCS1800 512, and the same with `--gsm-arfcn 700` and `--gsm-arfcn 30` |
+| **gsm-sync** | `third_party/siegsm/test/emu/gsm-sync/run.py` on both phones |
+| **T-EL71-TCH** | the stock EL71 on the Osmocom network (`tools/gsmnet/gsmnet.py start --cells 2`, `emu.py start … --accessory data-cable --trace-io TPU,DSP --trace-time --gsm trxmux --sim-imsi 001010000001000`), `ATD1001;` twice: 57.16 s and 210.86 s emulated. The BSC assigned TCH/F on timeslot 2 both times |
+| **T-EL71-IDLE-IO** | as T-EL71-IDLE with `--trace TPU,DSP,SIM,RF --trace-time` (register accesses too), about 10 s emulated: register accesses of the DSP shared RAM, the SIM and the TPU event log. The built-in cell on DCS1800 512, and the same with `--gsm-arfcn 700` and `--gsm-arfcn 30` |
 
-Times in the facts are emulated seconds from reset. The traces themselves stay in `tmp/` and are not
-committed. Emulated time is not hardware time: the latencies below are lower bounds. They show the
+Times in the facts are emulated seconds from reset. The traces are not kept. Emulated time is not hardware time: the latencies below are lower bounds. They show the
 structure, not what a phone achieves.
 
 ## Facts
@@ -54,7 +57,7 @@ structure, not what a phone achieves.
 
 ### Event windows
 
-All from T-EL71-IDLE, decoded at each TGER write (`tmp/l1trace.py tpu`). `rfN` is trigger N; bank-1
+All from T-EL71-IDLE, decoded at each TGER write. `rfN` is trigger N; bank-1
 windows use triggers + 20. The same windows appear in T-S75-IDLE.
 
 | # | Fact | Phones | Source | Confidence |
@@ -67,25 +70,24 @@ windows use triggers + 20. The same windows appear in T-S75-IDLE.
 | 16 | **Normal-burst receive** (BCCH/CCCH, from 7.09 s, TGER 0x8000C801/0x8000C401/0x80004001): group 10: channel 0x003C, gain 0x00EA, RXON 0x01BE, EQON 0x0256, clear 0x075A/0x075C. Group 11: up to three neighbour monitors at bases 0x0A60, 0x1050, 0x1640 (same offsets as fact 13). Group 15: T_OUT12 0x1A90, ADCTRIG 0x1B4E, GP0 0x1C16. | el71 | T-EL71-IDLE | verified |
 | 17 | **Transmit** (RACH at 8.0813 s, TGER 0x8010C44B): receive part as fact 16 in group 10, then group 1: R1 (slot 4) at 0x0EF4, TXON 0x0F34, T_OUT0 0x0F8C, CODON 0x0FFE, trigger bit 25 0x1014. Band select: group 2 sets T_OUT8 (RF_BAND_SW) at 0x1028, group 3 clears it at 0x102A. Groups 20/21: decoder 22 clear / 21 set, R3 telegrams (slots 14/15) at 0x1066/0x1068. Trigger 48 at 0x1076. T_OUT2 (group 2) or T_OUT3 (group 3) at 0x10C0. Trigger 49 at 0x1372. R4 at 0x13AA. T_OUT2,3 clear 0x13AC, TXON clear 0x13C6, CODON clear 0x13C8, then decoder 22, T_OUT0, T_OUT8 and bit 25 clear at 0x13CA. Groups 2/3 and 20/21 pick the band: GSM or DCS. TXON lasts 0x13C6 − 0x0F34 = 1170 ticks (146 bits). | el71 | T-EL71-IDLE | verified |
 | 18 | The SDCCH phase alternates receive and transmit windows (TGER 0x80004441 / 0x8010C44B, 8.04–9.54 s). In idle the paging block is read every 102 frames. **A normal burst's transmit window** (the stock's first SDCCH burst, 8.4107 s) is the access burst's (fact 17) up to 0x10C0; then bit 11 set at 0x132A and cleared at 0x1334, decoder 10 set at 0x13F2, trigger 49 at 0x1552, R4 at 0x158A, T_OUT2,3 clear 0x158C, TXON clear 0x15A6, CODON clear 0x15A8, decoder 22, T_OUT0 and R4 clear at 0x15AA. TXON lasts 0x15A6 − 0x0F34 = 1646 ticks (206 bits) and CODON 0x15A8 − 0x0FFE = 1450 ticks (181 bits); the serving-cell monitor (0x1C52–0x20D0, slots 3 and 2) follows in the same frame. | el71 | T-EL71-IDLE (the io log at 8.4107–8.4136 s) | verified |
-
-#| 23 | **A traffic channel keeps the windows and moves the frame.** The stock starts the channel in the frame interrupt of T3 28, six frames after the receive of the last SDCCH block (T3 22): BB_OFF, the uplink buffer filled with a fill frame, TCH_26 ([gsm-l1-dsp.md](gsm-l1-dsp.md) fact 34), and in the same interrupt CORRECTION = 0x30D3 (PC A098489C, 13 us after the command's first word): the frame starting then lasts 12 500 ticks, so every frame interrupt after it falls on timeslot 2 of the air's frame, and the window is the dedicated mode's own, tick for tick: bank 0 EAPB 0x000-0x07B and bank 1 0x0FF-0x17A, TGER 0x8010C44B, INT1 0x2328. Receive in group 10 (channel telegram at 0x003C, gain 0x00EA, RXON 0x01BE, EQON 0x0256, off 0x075A/0x075C) with R4 at 0x075A; then an ADVANCE event for group 1 (0 at TA 0); transmit in group 1 from RF slot 5 at 0x0EF4, TXON 0x0F34, CODON 0x0FFE, the normal burst's end at 0x15AA (fact 18); the serving cell's monitor in group 6 at 0x1C52-0x20D0. No event lies after 0x20D0 and the ADC, GP0, band and PA events of the transmit window (fact 17) are all there: every frame receives, transmits and measures, and the idle frame of the traffic multiframe is transmitted like the others. The release (call 1, network's channel release): IDLE at 87.979378 s (PC A0A74DBA), CORRECTION = 0x445B at the next frame interrupt (87.984043 s), a frame of 17 500 ticks from timeslot 2, which ends on timeslot 0 of the frame after the next; then BCCH receives again from 88.107 s. | el71 | T-EL71-TCH (`tmp/tpuwin.py`) | verified |
-| 24 | FW89's `l1_tch.c` does the same: TCH_26 and CORRECTION = 10 000 + 1250·tn − 1 in the frame interrupt once the DSP took BB_OFF; IDLE at the release and CORRECTION = 10 000 + 1250·(8 − tn) − 1 at the next frame start, with the frame number moved past the skipped frame. With the windows left on timeslot 0 instead (no correction) the bursts would go out on the access channel's timeslot; with the correction, Osmocom's BSC logs the assignment as done (`test/emu/gsmnet_call.py`). | el71 | test/emu/gsmnet_call.py | verified in the emulator |
+| 23 | **A traffic channel keeps the windows and moves the frame.** The stock starts the channel in the frame interrupt of T3 28, six frames after the receive of the last SDCCH block (T3 22): BB_OFF, the uplink buffer filled with a fill frame, TCH_26 ([gsm-l1-dsp.md](gsm-l1-dsp.md) fact 34), and in the same interrupt CORRECTION = 0x30D3 (PC A098489C, 13 us after the command's first word): the frame starting then lasts 12 500 ticks, so every frame interrupt after it falls on timeslot 2 of the air's frame, and the window is the dedicated mode's own, tick for tick: bank 0 EAPB 0x000-0x07B and bank 1 0x0FF-0x17A, TGER 0x8010C44B, INT1 0x2328. Receive in group 10 (channel telegram at 0x003C, gain 0x00EA, RXON 0x01BE, EQON 0x0256, off 0x075A/0x075C) with R4 at 0x075A; then an ADVANCE event for group 1 (0 at TA 0); transmit in group 1 from RF slot 5 at 0x0EF4, TXON 0x0F34, CODON 0x0FFE, the normal burst's end at 0x15AA (fact 18); the serving cell's monitor in group 6 at 0x1C52-0x20D0. No event lies after 0x20D0 and the ADC, GP0, band and PA events of the transmit window (fact 17) are all there: every frame receives, transmits and measures, and the idle frame of the traffic multiframe is transmitted like the others. The release (call 1, network's channel release): IDLE at 87.979378 s (PC A0A74DBA), CORRECTION = 0x445B at the next frame interrupt (87.984043 s), a frame of 17 500 ticks from timeslot 2, which ends on timeslot 0 of the frame after the next; then BCCH receives again from 88.107 s. | el71 | T-EL71-TCH | verified |
+| 24 | FW89's `l1_tch.c` does the same: TCH_26 and CORRECTION = 10 000 + 1250·tn − 1 in the frame interrupt once the DSP took BB_OFF; IDLE at the release and CORRECTION = 10 000 + 1250·(8 − tn) − 1 at the next frame start, with the frame number moved past the skipped frame. With the windows left on timeslot 0 instead (no correction) the bursts would go out on the access channel's timeslot; with the correction, Osmocom's BSC logs the assignment as done (`gsmnet_call.py`). | el71 | `gsmnet_call.py` | verified in the emulator |
 | 25 | **The ramp RAM** follows the 40 telegram slots: TPU RAM word 224 (0xF6401380) on, 0xD8 bytes (54 words) per uplink timeslot, one APC DAC value per word: a zero, 16 rising values, two zeros, 16 falling values, a zero, then a multislot transition run. The stock writes it at the frame start of every transmitting frame (PC A0A72652, LR A0984EDB in the frame interrupt); RF triggers 48 and 49 of the transmit window (fact 17) are taken to send its two runs (inference: the emulator ignores them). FW89 writes the first timeslot's the same way (`hal_tpu_ramp()`, `l1_tx_frame_ramp()`). | el71, s75 | [gsm-l1-calibration.md](gsm-l1-calibration.md) fact 36; T-G6-EL71, T-G6-S75 | verified (trace) |
-| 26 | **The idle camp's downlink timing tracking.** Tracker T at A8EF4CD8 (pointer A0A78C88). Per received burst the block handler FUN_a0a6ec3a (job type at A8EF44EC+6: 1 level and timing, 2 level only, 3 level, AFC sample and timing) reads the channel copy's quality (+0x8F, × 0x7777 >> 16, A0B201AC) and timing word (+0x8C, A0B2019E) and calls FUN_a0a78b74(quality, toa): **when quality > 0x140, T+0x1C += toa and T+0x20 += 1** (T+0x14 keeps the minimum quality; A0B24548 gets both). The idle step A0A6ED66 (types 1 and 3; type 3 also runs the AFC update A0A7766A) and A0A6F530 call FUN_a0a78b9c, the update: **mean = (s16)sum / (s16)count, truncated (`__rt_sdiv` A0C195F0), 0 without samples**, then always FUN_a0984810(mean) and its bookkeeping (T+6 a skip counter, T+2/T+4 −= mean, T+0x14 = 5000). FUN_a0984810 adds the mean to the frame-timing struct A8EA2F40 +6 (and to +0xA when \|mean\| < [A0984A28]; +0x12 = \|mean\|); `tpu_frame_schedule_commit` A0984836 in the next frame interrupt writes CORRECTION = OVERFLOW + that sum at **A098489C** and clears it: the frame after the update is mean ticks longer. The same A0984810 → A098489C path carries the neighbour-timing moves (FUN_a0a6eae0/eaf0/eb7c/ebf4) and the sleep's frame-timing correction. In the emulator (EL71 v45, ARFCN 30) the stock writes 0x270E at 40.07 s and 0x2710 at 40.55 s: a one-tick dither around a zero the timing word resolves to about a tenth of a tick (the frame start's phase against the air: 9440.25 ticks). **FW89** (`l1_timing.c`, `l1_camp.c`, 2026-12-19): one sample per received serving-cell block (the stock's are per burst), the update every 51 n frames with the AFC's, CORRECTION = 10 000 + mean through `l1hw_tpu_frame_ticks()`; held on a dedicated or the packet channel. Its CORRECTION alternates 0x270E/0x2710 every 102 frames in the emulator (phase 9440.35/9439.35: it dithers where the stock did once, the sub-tick phase being where each firmware started its TPU); before, it never moved after the SCH. Lines: `telephony: l1 afc track … timing=mean/samples frame_moves= frame_moved=`. | el71 | Ghidra FUN_a0a78b74, FUN_a0a78b9c, FUN_a0984810, A0984836, FUN_a0a6ec3a, A0A6ED66; emulator TPU traces (afc-dedicated, 2026-12-19) | from stock code; verified (emulator) |
-| 27 | **The dedicated and packet channels' variant** (not in FW89): FUN_a0a789de(q, toa) sums toa into T+0x30 and counts into T+0x2C when q > 0x140, capped at 26 000 (0x6590); the mean is the sum shifted by T+0x38 into T+0x34; FUN_a0a78a52 adds the step T+0x24 to T+0x28 and, once that reaches 0x138, moves the frame by +2 ticks when the mean is ≥ 4 and −2 when ≤ −4. Mode setters: A0A78AF6 (mode 1, step 1), A0A78B0C (2, step 9), A0A78B22 (3, step 16), A0A78B38 (6, step 1), A0A78B4E (5, T+6 = 2). Fed by A0BAE12E, A0B18FD2, A0BAE610 (through A0A78AB8) and the packet path A0BAFE66 (A0A78ACC). Which mode each channel uses is not traced. **Open: words 0x88 and 0x89** of channel 0 read about +15 and −15 in FW89's camp where the stock's read −1 and +1, at either of FW89's whole-tick timing states, so they are not the burst position. Ruled out: the receive window's events (identical, tick for tick), the CCH_RX parameters, the SCH arithmetic (fact 54 of gsm-l1-dsp.md), words 0x57A–0x57C (the audio path's, gsm-l1-dsp.md fact 19). Left: the camp gain (FW89's level 0x416, the stock's 0x3BD), the stock's 13 DEC_INIT absent in FW89, words 0x8D/0x92 (stock 4, FW89 0) and 0x8E/0x93 (0xF001 against 0xF000). | el71 | Ghidra FUN_a0a789de, FUN_a0a78a52, A0A78AF6–A0A78B4E; emulator DSP RAM dumps | from stock code; open (0x88/0x89) |
-| 28 | **The uplink window templates.** Each phone's stock keeps its transmit events as tables (op, tick, triggers; u16 each): EL71 v45 at A0CB9C16 (normal burst) and A0CB9D60 (access burst), S75 v40 at A0CF11A2/A0CF12EC, E71 v45 at A0CAD1EA/A0CAD340 (the next ones are the same with RF slots 0x20…, and a variant with the band groups swapped). Both bands' events are in each table; group 2 holds GSM900's (T_OUT8 set at 0x1028, the band pin T_OUT2 at 0x10C0), group 3 DCS1800's (T_OUT8 cleared at 0x102A, T_OUT3 at 0x10C0), the frame's TGER picks one (traced on ARFCN 30 and 600: 0x8010C44B on DCS). R3 and the PA strobe (decoder 22 cleared) are in group 20 on both bands; group 21's copies (decoder 21 set, R3's next slot, 2 ticks later) were not enabled on either band. Ticks (EL71 / S75 / E71): R1 0x0EF4/0x0EF8/0x0EF8, TXON 0x0F34/0x0F38/0x0F38, T_OUT0 0x0F8C all, CODON 0x0FFE/0x1002/0x0FE4, trigger 25 at T_OUT8 − 0x14, T_OUT8 0x1028/0x102C/0x102C (DCS +2), PA 0x102C/0x1030/0x1030, R3 0x1066/0x106A/0x0FEE, ramp 0x1076/0x107A/0x1072, band pins 0x10C0 both / 0x10C4, 0x10C6 / 0x10C4, 0x10C6, ramp down 0x1372/0x1376/0x1370 (normal 0x1552/0x1556/0x1550), TXOFF 0x13C6/0x13CA/0x13CA (normal 0x15A6/0x15AA/0x15AA), R4 0x1C before it (E71: R6 0x22 and R4 0x0A), T_OUT2/3 cleared 0x1A before it, CODON off 2 after, and 4 after it decoder 22, T_OUT0, T_OUT8 and trigger 25 cleared. A normal burst adds T_OUT12 set at 0x0F2E and cleared at 0x1334 and ADC reads at 0x0FEC (E71 0x0FD4, group 15) and 0x132A (group 1), decoder 10 at 0x13F2 (group 15); an access burst has none of these. **FW89 differed until 2026-12-19**: T_OUT8 in group 3 on GSM900, no trigger 25 and no T_OUT12 (both event slots empty), T_OUT8 never cleared after the burst, R4 cleared a second time at the end, the ADC and 0x0F2E events in the access burst, 0x132A/0x13F2 in each other's groups, and the S75 on the EL71's ticks (4 early, the DCS band pin 6). Now `l1_windows.c` follows the tables (port `l1hw_rf_tx_layout()`), and the emulator's first access and normal bursts match the stock's event for event on GSM900 and DCS1800 (EL71), the RF telegrams (R1 0x009881, R3 0x3F81, one R4), the ramp RAM (0xBA … 0x5AA) and the DSP's RACH words (0xC8 = 1, 0xC9, 0xCA, 0xCC = 0, 0xCB the RA) too. | el71, s75, e71 | flash bytes at the addresses given; emulator TPU/RF/DSP traces (afc-dedicated, 2026-12-19) | from stock data; verified (emulator) |
-| 29 | **The timing advance is an ADVANCE event**, not moved ticks: each transmit window has `TA g1` before its events and another `TA g1 t0` after them (before the monitor). A0BAD9C0 → `l1_apply_timing_advance` A0B1ED44 → `tpu_write_tx_advance` A0A73FC6 stores −8 × TA at 0x3178, and FUN_a0a724a4 writes it into the ADVANCE event's tick (15 bits) when the window is copied: the TPU adds an ADVANCE's tick to the following events (fact 4; the emulator's `tpu.c` replaces the offset with each ADVANCE), so the burst goes out 8 ticks (one bit, 3.69 µs) earlier per TA step. **FW89 added +8 × TA to every tick until 2026-12-19: a burst 2 × TA bits late** on any channel with TA > 0 (RACH is always TA 0). Now `l1_win_tx()` emits ADVANCE(−8 × TA), the events at their nominal ticks, ADVANCE(0). | el71 | Ghidra A0A73FC6, FUN_a0a724a4, A0B1ED44; emulator `tpu.c` | from stock code |
+| 26 | **The idle camp's downlink timing tracking.** Tracker T at A8EF4CD8 (pointer A0A78C88). Per received burst the block handler FUN_a0a6ec3a (job type at A8EF44EC+6: 1 level and timing, 2 level only, 3 level, AFC sample and timing) reads the channel copy's quality (+0x8F, × 0x7777 >> 16, A0B201AC) and timing word (+0x8C, A0B2019E) and calls FUN_a0a78b74(quality, toa): **when quality > 0x140, T+0x1C += toa and T+0x20 += 1** (T+0x14 keeps the minimum quality; A0B24548 gets both). The idle step A0A6ED66 (types 1 and 3; type 3 also runs the AFC update A0A7766A) and A0A6F530 call FUN_a0a78b9c, the update: **mean = (s16)sum / (s16)count, truncated (`__rt_sdiv` A0C195F0), 0 without samples**, then always FUN_a0984810(mean) and its bookkeeping (T+6 a skip counter, T+2/T+4 −= mean, T+0x14 = 5000). FUN_a0984810 adds the mean to the frame-timing struct A8EA2F40 +6 (and to +0xA when \|mean\| < [A0984A28]; +0x12 = \|mean\|); `tpu_frame_schedule_commit` A0984836 in the next frame interrupt writes CORRECTION = OVERFLOW + that sum at **A098489C** and clears it: the frame after the update is mean ticks longer. The same A0984810 → A098489C path carries the neighbour-timing moves (FUN_a0a6eae0/eaf0/eb7c/ebf4) and the sleep's frame-timing correction. In the emulator (EL71 v45, ARFCN 30) the stock writes 0x270E at 40.07 s and 0x2710 at 40.55 s: a one-tick dither around a zero the timing word resolves to about a tenth of a tick (the frame start's phase against the air: 9440.25 ticks). **FW89** (`l1_timing.c`, `l1_camp.c`): one sample per received serving-cell block (the stock's are per burst), the update every 51 n frames with the AFC's, CORRECTION = 10 000 + mean through `l1hw_tpu_frame_ticks()`; held on a dedicated or the packet channel. Its CORRECTION alternates 0x270E/0x2710 every 102 frames in the emulator (phase 9440.35/9439.35: it dithers where the stock did once, the sub-tick phase being where each firmware started its TPU). Lines: `telephony: l1 afc track … timing=mean/samples frame_moves= frame_moved=`. | el71 | Ghidra FUN_a0a78b74, FUN_a0a78b9c, FUN_a0984810, A0984836, FUN_a0a6ec3a, A0A6ED66; emulator TPU traces | from stock code; verified (emulator) |
+| 27 | **The dedicated and packet channels' variant** (not in FW89): FUN_a0a789de(q, toa) sums toa into T+0x30 and counts into T+0x2C when q > 0x140, capped at 26 000 (0x6590); the mean is the sum shifted by T+0x38 into T+0x34; FUN_a0a78a52 adds the step T+0x24 to T+0x28 and, once that reaches 0x138, moves the frame by +2 ticks when the mean is ≥ 4 and −2 when ≤ −4. Mode setters: A0A78AF6 (mode 1, step 1), A0A78B0C (2, step 9), A0A78B22 (3, step 16), A0A78B38 (6, step 1), A0A78B4E (5, T+6 = 2). Fed by A0BAE12E, A0B18FD2, A0BAE610 (through A0A78AB8) and the packet path A0BAFE66 (A0A78ACC). Which mode each channel uses is not known (gsm-l1-rf.md fact 52). **Open: words 0x88 and 0x89** of channel 0 read about +15 and −15 in FW89's camp where the stock's read −1 and +1, at either of FW89's whole-tick timing states, so they are not the burst position. Ruled out: the receive window's events (identical, tick for tick), the CCH_RX parameters, the SCH arithmetic (fact 54 of gsm-l1-dsp.md), words 0x57A–0x57C (the audio path's, gsm-l1-dsp.md fact 19). Left: the camp gain (FW89's level 0x416, the stock's 0x3BD), words 0x8D/0x92 (stock 4, FW89 0) and 0x8E/0x93 (0xF001 against 0xF000). | el71 | Ghidra FUN_a0a789de, FUN_a0a78a52, A0A78AF6–A0A78B4E; emulator DSP RAM dumps | from stock code; open (0x88/0x89) |
+| 28 | **The uplink window templates.** Each phone's stock keeps its transmit events as tables (op, tick, triggers; u16 each): EL71 v45 at A0CB9C16 (normal burst) and A0CB9D60 (access burst), S75 v40 at A0CF11A2/A0CF12EC, E71 v45 at A0CAD1EA/A0CAD340 (the next ones are the same with RF slots 0x20…, and a variant with the band groups swapped). Both bands' events are in each table; group 2 holds GSM900's (T_OUT8 set at 0x1028, the band pin T_OUT2 at 0x10C0), group 3 DCS1800's (T_OUT8 cleared at 0x102A, T_OUT3 at 0x10C0), the frame's TGER picks one (traced on ARFCN 30 and 600: 0x8010C44B on DCS). R3 and the PA strobe (decoder 22 cleared) are in group 20 on both bands; group 21's copies (decoder 21 set, R3's next slot, 2 ticks later) were not enabled on either band. Ticks (EL71 / S75 / E71): R1 0x0EF4/0x0EF8/0x0EF8, TXON 0x0F34/0x0F38/0x0F38, T_OUT0 0x0F8C all, CODON 0x0FFE/0x1002/0x0FE4, trigger 25 at T_OUT8 − 0x14, T_OUT8 0x1028/0x102C/0x102C (DCS +2), PA 0x102C/0x1030/0x1030, R3 0x1066/0x106A/0x0FEE, ramp 0x1076/0x107A/0x1072, band pins 0x10C0 both / 0x10C4, 0x10C6 / 0x10C4, 0x10C6, ramp down 0x1372/0x1376/0x1370 (normal 0x1552/0x1556/0x1550), TXOFF 0x13C6/0x13CA/0x13CA (normal 0x15A6/0x15AA/0x15AA), R4 0x1C before it (E71: R6 0x22 and R4 0x0A), T_OUT2/3 cleared 0x1A before it, CODON off 2 after, and 4 after it decoder 22, T_OUT0, T_OUT8 and trigger 25 cleared. A normal burst adds T_OUT12 set at 0x0F2E and cleared at 0x1334 and ADC reads at 0x0FEC (E71 0x0FD4, group 15) and 0x132A (group 1), decoder 10 at 0x13F2 (group 15); an access burst has none of these. **FW89**'s `l1_windows.c` follows the tables (port `l1hw_rf_tx_layout()`): in the emulator its first access and normal bursts match the stock's event for event on GSM900 and DCS1800 (EL71), as do the RF telegrams (R1 0x009881, R3 0x3F81, one R4), the ramp RAM (0xBA … 0x5AA) and the DSP's RACH words. | el71, s75, e71 | flash bytes at the addresses given; emulator TPU/RF/DSP traces | from stock data; verified (emulator) |
+| 29 | **The timing advance is an ADVANCE event**, not moved ticks: each transmit window has `TA g1` before its events and another `TA g1 t0` after them (before the monitor). A0BAD9C0 → `l1_apply_timing_advance` A0B1ED44 → `tpu_write_tx_advance` A0A73FC6 stores −8 × TA at 0x3178, and FUN_a0a724a4 writes it into the ADVANCE event's tick (15 bits) when the window is copied: the TPU adds an ADVANCE's tick to the following events (fact 4; the emulator's `tpu.c` replaces the offset with each ADVANCE), so the burst goes out 8 ticks (one bit, 3.69 µs) earlier per TA step. `l1_win_tx()` does the same: ADVANCE(−8 × TA), the events at their nominal ticks, ADVANCE(0). (Adding to each tick instead makes the burst late.) | el71 | Ghidra A0A73FC6, FUN_a0a724a4, A0B1ED44; emulator `tpu.c` | from stock code |
 
 ## Interrupts and latency
 
 | # | Fact | Phones | Source | Confidence |
 |---|---|---|---|---|
 | 19 | The stock routes no source to FIQ: no VIC_CON write sets the FIQ bit (bit 8), and the FIQ registers are never read. The TPU lines are ordinary IRQs: TPU_INT0 (VIC 119), TPU_INT1 (VIC 120) and VIC 114 (GP1, raised about 1435 times), all at priority 8. For comparison: DSP lines and USART RX 0x0A, SCCU 0x0B, USB/CGU/GPTU0 0x0E ([interrupts.md](interrupts.md): bits 3:0 priority, higher wins). | el71 | T-EL71-IDLE (`VIC`) | verified |
-| 20 | The stock's frame work runs in two places: in the TPU interrupt shortly after frame start, which publishes the next window, and in the INT1 handler at tick 9000. From 2 s on, the next frame's TGER write lands at median tick 65 (30 µs after frame start), 99th percentile tick 446 (206 µs), maximum tick 811 (374 µs). The INT1 handler's TGER write is at tick 9003–9010. One mid-frame republish happens at tick 7213 (PC A0A73F30). A window must be complete before the frame ends (tick 9999). The hard deadline is the end of the frame; the first event the window needs is at tick 0x003C (fact 16). | el71 | T-EL71-IDLE; `tmp/latency.py` (COUNTER read nearest the write) | verified (emulated time) |
+| 20 | The stock's frame work runs in two places: in the TPU interrupt shortly after frame start, which publishes the next window, and in the INT1 handler at tick 9000. From 2 s on, the next frame's TGER write lands at median tick 65 (30 µs after frame start), 99th percentile tick 446 (206 µs), maximum tick 811 (374 µs). The INT1 handler's TGER write is at tick 9003–9010. One mid-frame republish happens at tick 7213 (PC A0A73F30). A window must be complete before the frame ends (tick 9999). The hard deadline is the end of the frame; the first event the window needs is at tick 0x003C (fact 16). | el71 | T-EL71-IDLE (COUNTER read nearest the write) | verified (emulated time) |
 | 21 | FW89's test publishes every window from the INT0 interrupt (VIC 119, priority 8). Measured by reading COUNTER: the handler is entered at tick ≤ 2 and its last TGER write is done by tick 48 at most, 36 on average (22 µs emulated). | el71, s75 | gsm-sync diagnostics | verified (emulated time) |
-| 22 | **A transmit block's frames** (T-EL71-IDLE): the uplink block's words go to the DSP at the start of T3 36 (8.3998 s), CCH_TX at the start of T3 37 (8.4044 s, its frame carries no transmit window), and the transmit windows (TXON 0x0F34, CODON 0x0FFE) are in the four frames after it, T3 38-41 (8.4090-8.4248 s), which is where the DSP puts the bursts (fact 18's window). The emulator's BTS credits an uplink burst to the frame before the phone's: the stock's SABM lands on its SDCCH/4 block 37-40. FW89's camp publishes at INT1, so a window decided for `fn + 1` there runs in that frame's successor, and the stock's rule comes out of the plain block position. **Both RF banks carry the transmit slots** (the stock: R1 0x00045EF1 in slots 4 and 24, R3 0x0001FC0B 170 µs later; [gsm-l1-rf.md](gsm-l1-rf.md) fact 9): with the slots written into one bank only, the bursts in the other bank's frames went out on the receive tuning and were lost, and the first SABM after a RACH lost its second and fourth burst that way (the emulator's air drops symbols without a transmit tuning). | el71 | T-EL71-IDLE; emulator `--trace-log TPU --trace-io DSP --trace DSP.TCG` on the gsm-l1 test (`tmp/cmds.py`, `tmp/burstbits.py`, `tmp/xcch_check.py`) | verified |
-| 30 | **The idle monitor rotation: each round the BA list once, then the serving cell** (task s75-eefull, 2026-12-19). Each idle monitor (three per monitor frame, two banks of three 0x12-byte slots at A8F1CA10, the ARFCN at +2; FUN_a0b1d908 fills them) takes its carrier from FUN_a0b1cea4: five lists of 0x18 bytes at A8F1B788 (+4 the round's quota, +6 the list's rotating index, +8 its size, +0x10 its items, +0x14 the carrier table: ARFCN in bits 0–10). It takes the current list (index A8F1C82E) while its quota lasts, counting it down, and moves to the next list with quota when it reaches 0; **past the last list (index 5) it takes list 0, which holds the serving cell** (one item: in the emulator the carrier 0x08AF, ARFCN 0xAF = A8F1E75C). The round is set up by FUN_a0b1cdde (from FUN_a0b1d84a ← FUN_a0a6f754 ← FUN_a0a6f262, a handler of the idle table at A0C6A488, entry at A0C6A544): FUN_a0b1c9ac clears every quota, gives the neighbour list in use (A8F1C82F: list 1 when it has items, else list 3; FUN_a0b1d230/FUN_a0b1d262) **its size as quota**, list 0 its size, then FUN_a0b1cdde clears list 0's quota and caps the neighbour quota at **6** while bit 0 of A8F1CADC \| A8F1CAE0 is clear (the stock camped in the emulator: 0 and 0x2822). So a round measures up to six BA carriers once each, continuing the list's rotation from round to round, and **every later monitor of the round measures the serving cell**. The serving cell's results go to the same handlers as the neighbours' (FUN_a0bb4cd8 from `l1_consume_tagged_monitor` A0B1D99A, FUN_a0bb4d66 from A0B1DB2A: the serving ARFCN branch, A8F1E768 when the serving record's count A8F1E5C8 is 1); the paging block's own bursts feed it too (FUN_a0b22c9a from the burst handlers FUN_a0a6ec3a and FUN_a0a6f42e, word 0x8A >> 2 through FUN_a0b20142). **The round's length**: in the emulator (stock EL71v45, built-in cell, BS_PA_MFRMS 2) the round counter (A8F1C850 high nibble, + 1 per FUN_a0b1cdde) steps every 0.94 s of STM time (11 rounds measured, 0.80–0.95 s with the polling's jitter), i.e. **every 204 frames**: four multiframes or two paging periods of this cell, not told apart (only BS_PA_MFRMS 2 was available). With the built-in cell's empty BA list every monitor slot measured the serving cell (all six slots 0x00AF). **FW89** (siegsm `l1_camp.c`, 2026-12-19): the free frames of the idle camp measure, in rounds of 204 frames, the next min(BA size, 6) neighbours, three a frame, the spare slots of the round's last neighbour frame and every later free frame's monitor the serving cell (its level to RXLEV and to the AFC learning's level variability), on every board; host `test_l1_camp_tx` (`check_monitor_round`). Before, the serving cell was measured only without neighbours, so with them the learning's level variability was never fed (gsm-l1-rf.md fact 50). A neighbour's NEIGH_PM_IND still averages 8 of its samples. | el71 | Ghidra /EL71 FUN_a0b1cea4, FUN_a0b1d908, FUN_a0b1cdde, FUN_a0b1c9ac, FUN_a0b1d230, FUN_a0b1d262, FUN_a0b1d84a, A0B1DB2A, FUN_a0bb4cd8, FUN_a0bb4d66, FUN_a0b22c9a, FUN_a0a6ec3a, FUN_a0a6f42e, FUN_a0b20142; emulator RAM (`mon xp` A8F1B788, A8F1CA10, A8F1C82E, A8F1C850, A8F1CADC; STM_TIM0) | from stock code; verified (emulated RAM) |
-| 31 | **PCS 1900 transmits in DCS 1800's band group, GSM 850 in GSM 900's.** TGER is the OR of the words at 0x3184 and 0x3188. The window builders take the first from the group table at A0CAFB30 (pointer at A8EA2F68) by layer 1's band index (0 GSM 900, 1 DCS 1800, 2 PCS 1900, 3 GSM 850); its transmit words are +0x78 0x80100007 (band 0), +0x7C 0x8010000B (band 1) and +0x80 0x8010000B (band 2), and band 3 takes band 0's (FUN_a0a73ffa). The multislot builder FUN_a0a72830 ORs +0xEC = 0x4 (group 2) for bands 0 and 3 and +0xF0 = 0x8 (group 3) for the others. So PCS 1900 clears T_OUT8 and sets T_OUT3 (fact 28). FW89 used group 2 for it until 2026-12-22. Not checked on the S75 and E71, whose templates have the same two groups. | el71 | Ghidra /es89/EL71, the addresses given | from stock code; not traced on PCS 1900 |
+| 22 | **A transmit block's frames** (T-EL71-IDLE): the uplink block's words go to the DSP at the start of T3 36 (8.3998 s), CCH_TX at the start of T3 37 (8.4044 s, its frame carries no transmit window), and the transmit windows (TXON 0x0F34, CODON 0x0FFE) are in the four frames after it, T3 38-41 (8.4090-8.4248 s), which is where the DSP puts the bursts (fact 18's window). The emulator's BTS credits an uplink burst to the frame before the phone's: the stock's SABM lands on its SDCCH/4 block 37-40. FW89's camp publishes at INT1, so a window decided for `fn + 1` there runs in that frame's successor, and the stock's rule comes out of the plain block position. **Both RF banks carry the transmit slots** (R1 0x00045EF1 in slots 4 and 24, R3 0x0001FC0B 170 µs later; [gsm-l1-rf.md](gsm-l1-rf.md) fact 9): with the slots written into one bank only, the bursts in the other bank's frames go out on the receive tuning and are lost. | el71 | T-EL71-IDLE; emulator `--trace-log TPU --trace-io DSP --trace DSP.TCG` on the gsm-l1 test | verified |
+| 30 | **The idle monitor rotation: each round the BA list once, then the serving cell.** Each idle monitor (three per monitor frame, two banks of three 0x12-byte slots at A8F1CA10, the ARFCN at +2; FUN_a0b1d908 fills them) takes its carrier from FUN_a0b1cea4: five lists of 0x18 bytes at A8F1B788 (+4 the round's quota, +6 the list's rotating index, +8 its size, +0x10 its items, +0x14 the carrier table: ARFCN in bits 0–10). It takes the current list (index A8F1C82E) while its quota lasts, counting it down, and moves to the next list with quota when it reaches 0; **past the last list (index 5) it takes list 0, which holds the serving cell** (one item: in the emulator the carrier 0x08AF, ARFCN 0xAF = A8F1E75C). The round is set up by FUN_a0b1cdde (from FUN_a0b1d84a ← FUN_a0a6f754 ← FUN_a0a6f262, a handler of the idle table at A0C6A488, entry at A0C6A544): FUN_a0b1c9ac clears every quota, gives the neighbour list in use (A8F1C82F: list 1 when it has items, else list 3; FUN_a0b1d230/FUN_a0b1d262) **its size as quota**, list 0 its size, then FUN_a0b1cdde clears list 0's quota and caps the neighbour quota at **6** while bit 0 of A8F1CADC \| A8F1CAE0 is clear (the stock camped in the emulator: 0 and 0x2822). So a round measures up to six BA carriers once each, continuing the list's rotation from round to round, and **every later monitor of the round measures the serving cell**. The serving cell's results go to the same handlers as the neighbours' (FUN_a0bb4cd8 from `l1_consume_tagged_monitor` A0B1D99A, FUN_a0bb4d66 from A0B1DB2A: the serving ARFCN branch, A8F1E768 when the serving record's count A8F1E5C8 is 1); the paging block's own bursts feed it too (FUN_a0b22c9a from the burst handlers FUN_a0a6ec3a and FUN_a0a6f42e, word 0x8A >> 2 through FUN_a0b20142). **The round's length**: in the emulator (stock EL71v45, built-in cell, BS_PA_MFRMS 2) the round counter (A8F1C850 high nibble, + 1 per FUN_a0b1cdde) steps every 0.94 s of STM time (11 rounds measured, 0.80–0.95 s with the polling's jitter), i.e. **every 204 frames**: four multiframes or two paging periods of this cell, not told apart (only BS_PA_MFRMS 2 was available). With the built-in cell's empty BA list every monitor slot measured the serving cell (all six slots 0x00AF). **FW89** (`l1_camp.c`): the free frames of the idle camp measure, in rounds of 204 frames, the next min(BA size, 6) neighbours, three a frame, the spare slots of the round's last neighbour frame and every later free frame's monitor the serving cell (its level to RXLEV and to the AFC learning's level variability), on every board; host `test_l1_camp_tx` (`check_monitor_round`). A neighbour's NEIGH_PM_IND still averages 8 of its samples. | el71 | Ghidra /EL71 FUN_a0b1cea4, FUN_a0b1d908, FUN_a0b1cdde, FUN_a0b1c9ac, FUN_a0b1d230, FUN_a0b1d262, FUN_a0b1d84a, A0B1DB2A, FUN_a0bb4cd8, FUN_a0bb4d66, FUN_a0b22c9a, FUN_a0a6ec3a, FUN_a0a6f42e, FUN_a0b20142; emulator RAM (`mon xp` A8F1B788, A8F1CA10, A8F1C82E, A8F1C850, A8F1CADC; STM_TIM0) | from stock code; verified (emulated RAM) |
+| 31 | **PCS 1900 transmits in DCS 1800's band group, GSM 850 in GSM 900's.** TGER is the OR of the words at 0x3184 and 0x3188. The window builders take the first from the group table at A0CAFB30 (pointer at A8EA2F68) by layer 1's band index (0 GSM 900, 1 DCS 1800, 2 PCS 1900, 3 GSM 850); its transmit words are +0x78 0x80100007 (band 0), +0x7C 0x8010000B (band 1) and +0x80 0x8010000B (band 2), and band 3 takes band 0's (FUN_a0a73ffa). The multislot builder FUN_a0a72830 ORs +0xEC = 0x4 (group 2) for bands 0 and 3 and +0xF0 = 0x8 (group 3) for the others. So PCS 1900 clears T_OUT8 and sets T_OUT3 (fact 28). FW89 does the same. Not checked on the S75 and E71, whose templates have the same two groups. | el71 | Ghidra, the addresses given | from stock code; not traced on PCS 1900 |
 
 ## Sequence
 
@@ -112,31 +114,22 @@ A cell search as the stock does it (T-EL71-IDLE) and as `gsm_sync.c` repeats it.
     CCH_RX.
 
 11. The packet channel ([gsm-l1-dsp.md](gsm-l1-dsp.md) sequence 8, facts 38–43): as the stock,
-    the DSP's packet mode carries it from one PDCH command, CS-1 only, and the TPU frame runs on
+    the DSP's packet mode carries it from one PDCH command, and the TPU frame runs on
     the timeslot (as for a traffic channel, fact 23), so the windows keep timeslot 0's places:
     the receive and the monitor in every frame, the transmit in the four frames of a block
     whose uplink record is set. Every block is received and the uplink goes in consecutive
-    blocks. (Before 2026-12-11: CCH_RX and CCH_TX per block with the windows moved by
-    7 × 1250 ticks, two downlink blocks of three and one uplink block a period, gsm-l1-dsp.md
-    facts 27–33.) A release of the channel keeps a control block still waiting (data blocks
-    are dropped) and ends after it with BB_OFF, then the frame back on timeslot 0: the final Packet
-    Downlink Ack/Nack is asked for a few frames before the upper layers let the channel go,
-    with a T3192 of 0 ms (libosmo-gprs's default: SI13 didn't reach RLC/MAC until 2026-12-11; the
-    cell broadcasts 1.5 s, which the stack now keeps); dropped, the network kept the downlink TBF, resent its last
-    block, and addressed the next uplink assignment to that TFI, which the stack no longer
-    knew, so the page never went (the intermittent GPRS failure of `telephony.py --both`,
-    traced over GSMTap on 2026-12-10). A RESET_REQ keeps the channel running
+    blocks. A release of the channel keeps a control block still waiting (data blocks are dropped)
+    and ends after it with BB_OFF, then the frame back on timeslot 0. The final Packet Downlink
+    Ack/Nack is asked for a few frames before the upper layers let the channel go; if it were
+    dropped, the network would keep the downlink TBF and address the next uplink assignment to a
+    TFI the stack no longer knows. A RESET_REQ keeps the channel running
     until a block is read and stops the DSP right after it (BB_OFF, the frame back); requests
-    wait for it. The stock's `mobile` app asks for that reset before every cell
-    search (`modem_sync_to_cell`, after every TBF release): while the layer is camped
-    (`gsm_l1_camped()`) the telephony service holds the reset and answers the FBSB_REQ that
-    follows, for the same cell, without a search, then replays the BCCH's cached SI1, SI3, SI4
-    and SI13 to layer23 (`services/telephony/src/l1.c`; the cell did not change, so the cached
-    blocks are as good as new ones and the stack is ready at once instead of after a search).
-    Access bursts go out in T3 14–36 of the uplink's timeslot 0 only (`l1_rach_frame_ok()`):
-    the built-in cell takes a burst in T3 0–13 or 37–50 for an SDCCH/4 burst and drops it,
-    combined channel or not (traced: every request at T3 2, 3, 12 or 43 never arrived, the one
-    after it did), and a live network loses nothing: the next frame is taken.
+    wait for it. OsmocomBB's app asks for that reset before every cell search
+    (`modem_sync_to_cell`, after every TBF release): while the layer is camped
+    (`gsm_l1_camped()`) `src/l1.c` holds the reset and answers the FBSB_REQ that follows, for the
+    same cell, without a search, then replays the BCCH's cached SI1, SI3, SI4 and SI13 to layer 23.
+    Access bursts on a combined cell go out in T3 4–5, 14–36 and 45–46 of the uplink's timeslot 0
+    only (`l1_rach_frame_ok()`); the others belong to the SDCCH/4 there.
 
 12. A traffic channel (`l1_tch.c`, fact 23): the assignment's DM_EST_REQ names it (chan_nr 0x08 | tn).
     The frame interrupt sends BB_OFF, then TCH_26 once the DSP took it, and moves the frame onto
@@ -150,19 +143,16 @@ A cell search as the stock does it (T-EL71-IDLE) and as `gsm_sync.c` repeats it.
 ## Comparison with the bsp
 
 The bsp's `unit/dsp/hle/gsm-l1/gsm-l1.c` and `board/siemens-x85.c` (MIT) reproduce the same trace.
-The bsp and FW89's test differ as follows; each difference is explained:
+Where they differ from the stock:
 
-| bsp | stock (T-EL71-IDLE) | FW89 gsm-sync | Why |
-|---|---|---|---|
-| boots from its embedded `user-rom*.inc` | stock stream from flash | stock stream bundled in the image (D12, D29, D124) | FW89 must not ship Siemens DSP code |
-| channel telegrams from a copy of the stock table at A0CAFCDA | table | computed (gsm-l1-rf.md fact 6) | no Siemens tables in FW89 |
-| AGC and AFC from EELITE 55/56/58/285/306 | EELITE and EEFULL blocks | AGC per channel from EELITE 55/56/58/285 (EL71, S75; gsm-l1-rf.md fact 22), the S68 fixed gains; AFC 0x4800 | the AFC start value from EEFULL 5439 and EELITE 306 not yet (gsm-l1-rf.md fact 23) |
-| 13 DEC_INIT profiles, MODU_INIT with the phone's I/Q offsets | the same | no DEC_INIT, MODU_INIT offsets 0 | DEC_INIT is speech decoding; the offsets are per phone (gsm-l1-dsp.md fact 3) |
-| initial FCCH search with FC_INIT mode 1 (0x21), then a refinement with mode 0 (0x23) | only mode 0 (`0000 0073 0023`) seen | mode 0 only, as the stock | the stock trace never shows mode 1 |
-| sets COM flag 7 before an FCCH search; increments shared word 0x500 before BB_OFF | neither (COM_SET only 0x0001/2/4/0x200; word 0x500 written once, at boot) | neither | not in the stock |
-| 16 scan passes, stride 8 (each channel about twice) | about 4.4 measurements per channel in 4.9 s | one pass, stride 4 (each channel once, 2.25 s) | enough for the emulator's one cell |
-| RF init sends R6 slots 0–7 | R6 slots 0–7; slots 5–7 differ between EL71 and S75 | R6 slots 0, 1, 2, 4 only | slots 5–7 are per phone (gsm-l1-rf.md fact 8) |
-| phase tick = (start mod 1250) × 8 − 72 | from (word 90 − 6) × 8 plus frame-state terms (Ghidra `dsp_fc_get_start_adjusted` A0A754F4, `l1_sync_fc_result_process` A0A6BD5A) | bsp's formula | the stock's other terms are not resolved (open question 2) |
+| bsp | stock (T-EL71-IDLE) | FW89 |
+|---|---|---|
+| boots from its embedded `user-rom*.inc` | stock stream from flash | the stream bundled in the image (D12, D29, D124) |
+| channel telegrams from a copy of the stock table at A0CAFCDA | table | computed (gsm-l1-rf.md fact 6): no Siemens tables in FW89 |
+| initial FCCH search with FC_INIT mode 1 (0x21), then a refinement with mode 0 (0x23) | only mode 0 (`0000 0073 0023`) seen | mode 0 |
+| sets COM flag 7 before an FCCH search; increments shared word 0x500 before BB_OFF | neither (COM_SET only 0x0001/2/4/0x200; word 0x500 written once, at boot) | neither |
+| 16 scan passes, stride 8 (each channel about twice) | about 4.4 measurements per channel in 4.9 s | four passes with the AGC, one without |
+| phase tick = (start mod 1250) × 8 − 72 | from (word 90 − 6) × 8 plus frame-state terms (Ghidra `dsp_fc_get_start_adjusted` A0A754F4, `l1_sync_fc_result_process` A0A6BD5A) | the bsp's formula; the stock's other terms are not resolved (open question 2) |
 
 ## Cell broadcast on EL71
 
@@ -189,7 +179,7 @@ with the current configuration. An identical configuration leaves
 reception alone. A change sends 0x0D followed by 0x0B with the replacement
 configuration.
 
-#### Layer 1 receive schedule
+### Layer 1 receive schedule
 
 In the EL71 Ghidra project, A098466A (`l1_create_state_machine`)
 registers 0x4040 as L1_STATE_MACHINE. A0984552
@@ -243,7 +233,7 @@ On an SDCCH/8 cell the CBCH block at frames 8–11 overlaps the end
 of the CCCH block starting at frame 6. A receiver that listens to all
 CCCH blocks needs an explicit paging and access policy there.
 
-#### CBCH slot correction on EL71
+### CBCH slot correction on EL71
 
 A0982436 passes the relative timeslot expressed in TPU ticks to
 A0A719F0. The first halfword of the queued job at A8EF44EC holds this
@@ -265,7 +255,7 @@ carries CCCH, leaving TN1–3. OsmoBSC 1.15.0 `gsm_bts_get_cbch`
 in `bts.c` searches only TN0–3. Configuring TN4 produced SI4 without
 a CBCH description and the BSC rejected the broadcast command.
 
-In the local two-cell `hrone-a` EL71 DSP trace, the SI3 control
+In an EL71 DSP trace on a two-cell Osmocom network, the SI3 control
 description at F60011C0 (7.093121 s) has CCCH_CONF 1 and
 BS_AG_BLKS_RES 1. The first CCCH block is reserved for grants
 ([TS 45.002 section 6.5](https://www.etsi.org/deliver/etsi_TS/145000_145099/145002/08.00.00_60/ts_145002v080000p.pdf#page=56)).
@@ -276,7 +266,33 @@ five seconds after access (`gsm48_rr.c`, both calls to
 using this block for CBCH. A zero grant reservation leaves possible
 paging at frame 6.
 
-#### CBCH decoder and delivery on EL71
+### Paging overlap with CBCH on EL71
+
+EL71 v45 `l1_start_idle_paging` at A0B1F288 uses the nine block
+start frames at A0C82D9C (6, 12, 16, 22, 26, 32, 36, 42, 46).
+Offset 0x16 selects nine blocks when zero and three otherwise.
+Offset 0x19 is the primary block index. For the extended page the
+routine adds two to that index. Each wrap increments the multiframe
+and resumes after the reserved blocks at offset 0x15.
+
+A098313C `l1_set_paging_frames` takes the period at 0x14 (2 through
+9 multiframes) and the primary multiframe at 0x18. A8EA27E0 receives
+51 times the period. A8EA27DC and A8EA27DE hold the normal and extended
+start frames minus one, each relative to its multiframe. A8EA286C
+enables normal paging. A09831BE sets A8EA2874 to arm the extended
+position separately. A098254C runs the due page before selector 5,
+calls A0982436 with 4 or 3 respectively and clears A8EA2874 after
+the extended position. Reserving both possible positions conservatively
+also protects an extended page when its trigger has not been decoded.
+
+A0B1F288 installs both positions from the idle cell parameters in
+one call to A098313C. In FW89 the serving SI3 can be selected again
+before L1 finishes returning from a neighbour search. The scheduler
+discards paging updates outside camp. Wait for serving synchronisation
+before advertising these positions to L1, even when the ARFCN and
+paging group have stayed the same.
+
+### CBCH decoder and delivery on EL71
 
 The following addresses and function names are from the stock EL71
 Ghidra project. This is a static trace. Live CBCH timing on a handset
@@ -313,7 +329,7 @@ remains unverified.
   passes data to A0D9A914 (`rr_cbch_process_block`) when A8EFA864
   is zero. A0D44E3A (`rr_cbch_error_ind`) calls A0D9ABC4 instead.
 
-#### Block and subscription checks
+### Block and subscription checks
 
 * A0E28E88 (`cb_decode_block_header`) requires bits 6–5 to be 01.
   Bit 4 marks the final block. Sequence numbers 0–3 carry text, 8
@@ -339,9 +355,142 @@ remains unverified.
   group 2 selects that bit plus 16, and group 15 accepts a nonzero
   mask. Other groups fail without the wildcard.
 
-## Dedicated monitor timing on EL71
+### CBCH early completion on EL71
 
-In the SE89 image, `l1_select_dedicated_schedules` (A0BADC94) selects by
+A0D9A914 handles a null block (sequence 15), the final block and
+rejected page headers. A0D9ABC4 (`rr_cbch_process_error`) handles
+reception errors. A0D9A884 (`cb_remaining_pages`) derives the page
+count remaining from octet 6 of the page header and the block index.
+A0D9A2B2 calls A0D9A1DE (`cb_request_schedule_update`) and A0D9A8FC
+(`cb_clear_partial_page`). The former sends 0x30000048 to 0x4066
+unless the count is zero and block 3 has already arrived.
+
+The state 2 entry at A100C40C dispatches message 0x48 to A0D44EAE
+(`rr_cbch_forward_schedule_update`). It forwards the count to 0x4040
+as request 0x0C. A098366C reduces the schedule to one position, resets
+the cursor and stores the count. For zero, A098254C restores the
+four-position schedule at the next first position. This permits
+dropping the unused tail of a page without losing the next first
+block. Nonzero counts can suppress entire later pages and require
+additional handling.
+
+### Whole-page skips and schedule messages on EL71
+
+A0D9A914 branches to case 2 when A0D40CB4 rejects a page header by
+subscription or duplicate match. The latter records repeated first
+pages via A0D9A2D6 (`cb_count_rejected_first_page`). For a valid new
+header at block zero, A0D9A884 returns the low nibble of header byte
+5 minus the high nibble, the number of pages after this page. The
+0x48 update reaches A098366C. While the count is nonzero A098254C
+decrements it on each scheduled first block, even in the conflict
+path, and does not start decoder 5. The first opportunity after the
+count runs out restores the four-block schedule.
+
+Sequence 8 has a different path. In this EL71 build the only callers
+of A0D9A1D8 (`cb_schedule_decode_stub`), A0D9A2A8
+(`cb_schedule_context_stub`) and A0D9A1DC (`cb_schedule_append_stub`)
+are in A0D9A914 at A0D9AA92, A0D9AA9A and A0D9AAB6 respectively.
+The first returns 3, the second returns zero and the last does nothing.
+Case 5 therefore reaches A0D9A2BE (`cb_reset_schedule_reception`)
+and requests zero more pages to skip. This build ignores schedule
+payloads and listens again at the next first block.
+
+### Broadcast payload lifetime on EL71
+
+On completion A0D9A914 (`rr_cbch_process_block`) calls A0D40D48
+(`cb_deliver_received_page`). A0D9A3B8 (`cb_copy_page_payload`)
+copies 82 bytes from A8F36B10 into the page's own buffer at the
+pointer in offset 12. Delivery to `cb_match_subscriptions` follows
+the copy. The partial receive context and a delivered page have
+separate storage. These functions do not set a lifetime for the
+SieGSM API's latest complete bulletin.
+
+## Idle camp on EL71
+
+### Idle synchronisation between scheduled jobs on EL71
+
+EL71 v45 A0B1AEA8, A0B1AEF6 and A0B1AF1C pass cell records and
+modes 3, 5 and 1 respectively to A0983900 `l1_queue_idle_sync`.
+It stores the cell at A8EA27FC and the mode at A8EA27C6 and sets
+A8EA27C4. A0983918 `l1_cancel_queued_idle_sync` clears that flag.
+
+With a pending request A098254C recomputes the schedule. It takes
+the minimum frame distance at A8EA2872 + 8 × index across enabled
+jobs 0 through 8, including CBCH (5). The sentinel 0x7FFF becomes
+zero. It starts sync only when the current job is -1, the distance
+is zero or greater than 17 and A8EF44DA, A8EA2810, A8EA2818 and
+A8EA27F2 are clear. A0A71748 selects the queued record separately
+from the serving pointer A8EF4440. A0A6FB0C `l1_start_idle_sync`
+logs `aufsync` and enters A0A6C8B8.
+
+For unknown timing (record +0x10 equals 0xFFFF), A0A6C710 clears
+the unsuccessful-window counter and selects A0A6C61A
+`l1_idle_sync_init_fc`. This sets up the band and channel and calls
+A0A74E5E `dsp_fc_prepare` (signals 0x80) before A0A74E70
+`dsp_fc_init(0, 0x21, 0x73)`. The latter writes command 1 and
+serialises the parameters as (first argument == 0), third argument,
+second argument. The idle neighbour words are 1, 0x73, 0x21.
+The initial acquisition trace uses 0, 0x73, 0x23.
+A0A6C57E schedules INT1 at 5000. A0A754E6 masks the low two
+status bits from A0A754C6, which consults COM_STATUS bits 3 and
+4 before reading the result.
+A0A6C4DE `l1_idle_sync_check_fc` repeats the window until detection
+or the twelfth failure. A0A6C3C4 reports failure and calls
+`SwitchToIdle`. A0A6C33E schedules the inverse correction after
+the SCH window and A0A6C31C returns to idle. The 12-window limit
+applies to this idle search, independently of initial cell selection.
+
+### Idle neighbour ranking on EL71
+
+Ghidra, EL71 v45. These are the ordinary idle selection
+paths. The packet branch at A0E39F1C also dispatches to A0EFB724.
+
+* A0DAD2C6 stores the signed reselection offset in dB at cell offset
+  0x15, ten times the temporary offset at 0x17 and penalty time at
+  0x1B. A0DAD38E `rr_cell_normalize_penalty` maps 70 to 255.
+  Penalty 31 clears the temporary term and negates the signed offset.
+* A0DAC56A `rr_cell_calculate_c1` subtracts the positive part of
+  allowed transmit power minus handset power from the reception margin.
+  A0DAC5F0 `rr_cell_calculate_c2` preserves C1 in r0 and stores C2
+  through r1's original destination. C2 adds the signed offset and
+  subtracts the temporary term only while age at 0x20 is strictly
+  below 20 times (penalty time + 1).
+* A0DAFCAE clears age on insertion into the monitored set. A0DAFD0E
+  clears it on removal. A0DB0528 sets the serving age to 620.
+  A0DAF416 `rr_update_cell_ages` accounts for each elapsed 216-frame interval. A0DAF4CC
+  `rr_cell_age_tick` saturates the age at 620 and decrements a separate
+  positive holdoff at 0x1E.
+* A0DB0342 `rr_cell_compare_candidate` requires C1 above zero. It checks the holdoff and compares
+  C2 against the best score with an adjustment when the LAC at 0x22
+  changes. A0E39E34 `rr_idle_rank_neighbours` clears byte 0x18 when the candidate fails and
+  increments it on successive wins. A0E39F48 passes the larger of
+  four and the integer quotient of 25 by the paging period (2 to 9,
+  default 3). A0FBC694 divides r1 by r0. FW89 counts fresh measurement
+  sets. Their cadence relative to stock still needs a two-signal test.
+
+## Dedicated channels on EL71
+
+### Timing advance at dedicated assignment
+
+EL71 v45 A0BAD9C0 reads the new channel's timing advance at offset
+0x13E and calls A0B1ED44 `l1_apply_timing_advance` at A0BAD9F2.
+The latter skips 0x7F, bounds other values to 63, calls A0A73FC6
+`tpu_write_tx_advance` with minus eight ticks per bit and updates the
+channel chain through A0DAD7BA `l1_set_context_timing_advance`.
+A0BAE506 uses the same field in the SACCH header. A0B1EA80
+`l1_adjust_frame_for_timeslot` uses the previous applied TN and steps
+the frame counter when the correction wraps below zero.
+
+Layer23's `gsm48_rr_activate_channel` requests timing and power before
+DM EST, so DM EST must not zero it. A failed assignment can send DM REL
+and restore the previous control channel in the same scheduler turn
+(`gsm48_rr_rel_cnf`). The previous shifted frame must be undone before
+SDCCH takes over (host-tested). Physical burst
+placement with propagation delay remains unmeasured.
+
+### Dedicated monitor timing on EL71
+
+In EL71v45, `l1_select_dedicated_schedules` (A0BADC94) selects by
 channel type at +1A, subchannel at +1C and timeslot at +1D.
 `l1_run_active_frame_schedules` (A0B1A998) and `l1_run_frame_schedule`
 (A0B1AA48) index halfword schedules using the period at +8, phase at
@@ -402,22 +551,12 @@ handlers alternate with twelve calls each per 104 frames. A0BAE506
 (`l1_submit_sacch_with_power_and_ta`) prepares SACCH at relative
 position 10 or 23 respectively. A0BAE4AC takes the result at 91 or 0.
 
-The 2026-12-16 two-cell stock run `half1` used `--codecs hr` and
-`stock_check.py --skip sms,gprs --call-seconds 5` with DSP I/O tracing
-on each emulator. Both BSC channels were TCH_H, TN2, subslot 0,
-SPEECH_V1. The call stayed active through the check. EL71 at 33.336769 s
-(PC A0A750D6) and S75 at 35.432445 s (PC A0A5B26E) wrote CHT 9 to
-F600100C, TN 2 to F6001014 and PAR3 0 to F6001018. In `half2`, a VTY
-move to subslot 1 timed out in WAIT_RLL_RTP_ESTABLISH. Neither phone
-issued a second TCH_26 command.
-
-In `half4` both cells used a fixed TCH/H on timeslot 2. The BSC
-activated subslot 0 before dialling, leaving subslot 1 for the call.
-Both subscriber records showed TCH_H, TN2, subslot 1, SPEECH_V1 and
-the EL71 reported an active call. EL71 at 29.690610 s (A0A750D6,
-A0A750EC) and S75 at 30.457069 s (A0A5B26E, A0A5B284) wrote CHT 9
-and PAR3 1. TN remained 2 on both. This confirms the subchannel
-parameter independently of timeslot and mode.
+Two stock calls on the Osmocom network (`--codecs hr`) confirm the parameters. `half1`: TCH_H, TN2,
+subslot 0, SPEECH_V1; EL71 at 33.336769 s (PC A0A750D6) and S75 at 35.432445 s (PC A0A5B26E) wrote
+CHT 9 to F600100C, TN 2 to F6001014 and PAR3 0 to F6001018. `half4`: a fixed TCH/H on timeslot 2 with
+subslot 0 taken, so the call got subslot 1; EL71 at 29.690610 s (A0A750D6, A0A750EC) and S75 at
+30.457069 s (A0A5B26E, A0A5B284) wrote CHT 9 and PAR3 1, TN still 2. A VTY move to subslot 1 during
+a call timed out in WAIT_RLL_RTP_ESTABLISH; neither phone issued a second TCH_26.
 
 For type 2, read the speech count at each fourth traffic position in
 the 26-frame cycle, accounting for the two SACCH/idle positions. In
@@ -435,194 +574,6 @@ including 25. The speech subsets end at air positions 6 and 58 for
 the first channel and 20 and 72 for the second, modulo 104. Exclude
 speech replaced by FACCH from SUB per [TS 45.008 sections 8.3 and
 8.4](https://www.etsi.org/deliver/etsi_ts/145000_145099/145008/09.02.00_60/ts_145008v090200p.pdf#page=50).
-
-### FACCH result acknowledgement
-
-A0C80422 schedules A0BAE070 at positions 4, 8, 12, 17, 21 and 25
-modulo 26 on TCH/F. Both half-rate schedules retain only 8, 17 and 25.
-`l1_take_facch_result` (A0BAE070) tests presence via A0A75C3E. All
-paths converge on A0A75C6E after A0A714A4, including speech with no
-FACCH. The ARM writes status 3 to F6001286 at A0A75C72 even if the
-presence word at F6001282 is zero. It leaves presence unchanged.
-
-On EL71 from the first CHT 9 command through teardown, the `half1`
-trace has 264 writes to F6001286 and only 10 reads there. The first
-four writes occur at 33.374763, 33.411685, 33.453224 and 33.494763 s,
-eight, nine and nine TDMA frames apart. The `half4` trace has 200
-writes and 10 reads. A speech interval therefore requires an
-acknowledgement even when no control block was returned.
-
-## Open questions
-
-1. Decoder codes 21 and 22 and triggers 48 and 49 in the transmit window (fact 17): probably the
-   PA ramp. The emulator models none of them (doc/emu-gaps/2026-12-06-tpu-tx-decoders.md).
-2. The stock's FCCH-to-tick formula: CORRECTION 0x10E7 for start 0x2E15. The bsp formula gives
-   0x10CF, 24 ticks (3 bits) earlier. On hardware, measure the SCH equalizer position
-   (word 103) with both.
-3. The real latency budget on hardware: emulated time runs the handler too fast. The stock's
-   design suggests the budget: the window is published within about 400 µs of frame start, and
-   the second handler runs at tick 9000.
-4. Group 14 is enabled in most windows (TGER bit 14), but no event uses it.
-
-#### Paging overlap with CBCH on EL71
-
-EL71 v45 `l1_start_idle_paging` at A0B1F288 uses the nine block
-start frames at A0C82D9C (6, 12, 16, 22, 26, 32, 36, 42, 46).
-Offset 0x16 selects nine blocks when zero and three otherwise.
-Offset 0x19 is the primary block index. For the extended page the
-routine adds two to that index. Each wrap increments the multiframe
-and resumes after the reserved blocks at offset 0x15.
-
-A098313C `l1_set_paging_frames` takes the period at 0x14 (2 through
-9 multiframes) and the primary multiframe at 0x18. A8EA27E0 receives
-51 times the period. A8EA27DC and A8EA27DE hold the normal and extended
-start frames minus one, each relative to its multiframe. A8EA286C
-enables normal paging. A09831BE sets A8EA2874 to arm the extended
-position separately. A098254C runs the due page before selector 5,
-calls A0982436 with 4 or 3 respectively and clears A8EA2874 after
-the extended position. Reserving both possible positions conservatively
-also protects an extended page when its trigger has not been decoded.
-
-A0B1F288 installs both positions from the idle cell parameters in
-one call to A098313C. In FW89 the serving SI3 can be selected again
-before L1 finishes returning from a neighbour search. The scheduler
-discards paging updates outside camp. Wait for serving synchronisation
-before advertising these positions to L1, even when the ARFCN and
-paging group have stayed the same.
-
-#### Idle synchronisation between scheduled jobs on EL71
-
-EL71 v45 A0B1AEA8, A0B1AEF6 and A0B1AF1C pass cell records and
-modes 3, 5 and 1 respectively to A0983900 `l1_queue_idle_sync`.
-It stores the cell at A8EA27FC and the mode at A8EA27C6 and sets
-A8EA27C4. A0983918 `l1_cancel_queued_idle_sync` clears that flag.
-
-With a pending request A098254C recomputes the schedule. It takes
-the minimum frame distance at A8EA2872 + 8 × index across enabled
-jobs 0 through 8, including CBCH (5). The sentinel 0x7FFF becomes
-zero. It starts sync only when the current job is -1, the distance
-is zero or greater than 17 and A8EF44DA, A8EA2810, A8EA2818 and
-A8EA27F2 are clear. A0A71748 selects the queued record separately
-from the serving pointer A8EF4440. A0A6FB0C `l1_start_idle_sync`
-logs `aufsync` and enters A0A6C8B8.
-
-For unknown timing (record +0x10 equals 0xFFFF), A0A6C710 clears
-the unsuccessful-window counter and selects A0A6C61A
-`l1_idle_sync_init_fc`. This sets up the band and channel and calls
-A0A74E5E `dsp_fc_prepare` (signals 0x80) before A0A74E70
-`dsp_fc_init(0, 0x21, 0x73)`. The latter writes command 1 and
-serialises the parameters as (first argument == 0), third argument,
-second argument. The idle neighbour words are 1, 0x73, 0x21.
-The initial acquisition trace uses 0, 0x73, 0x23.
-A0A6C57E schedules INT1 at 5000. A0A754E6 masks the low two
-status bits from A0A754C6, which consults COM_STATUS bits 3 and
-4 before reading the result.
-A0A6C4DE `l1_idle_sync_check_fc` repeats the window until detection
-or the twelfth failure. A0A6C3C4 reports failure and calls
-`SwitchToIdle`. A0A6C33E schedules the inverse correction after
-the SCH window and A0A6C31C returns to idle. The 12-window limit
-applies to this idle search, independently of initial cell selection.
-
-#### CBCH early completion on EL71
-
-A0D9A914 handles a null block (sequence 15), the final block and
-rejected page headers. A0D9ABC4 (`rr_cbch_process_error`) handles
-reception errors. A0D9A884 (`cb_remaining_pages`) derives the page
-count remaining from octet 6 of the page header and the block index.
-A0D9A2B2 calls A0D9A1DE (`cb_request_schedule_update`) and A0D9A8FC
-(`cb_clear_partial_page`). The former sends 0x30000048 to 0x4066
-unless the count is zero and block 3 has already arrived.
-
-The state 2 entry at A100C40C dispatches message 0x48 to A0D44EAE
-(`rr_cbch_forward_schedule_update`). It forwards the count to 0x4040
-as request 0x0C. A098366C reduces the schedule to one position, resets
-the cursor and stores the count. For zero, A098254C restores the
-four-position schedule at the next first position. This permits
-dropping the unused tail of a page without losing the next first
-block. Nonzero counts can suppress entire later pages and require
-additional handling.
-
-## Idle neighbour ranking on EL71
-
-Ghidra, EL71 v45, 2026-12-16. These are the ordinary idle selection
-paths. The packet branch at A0E39F1C also dispatches to A0EFB724.
-
-* A0DAD2C6 stores the signed reselection offset in dB at cell offset
-  0x15, ten times the temporary offset at 0x17 and penalty time at
-  0x1B. A0DAD38E `rr_cell_normalize_penalty` maps 70 to 255.
-  Penalty 31 clears the temporary term and negates the signed offset.
-* A0DAC56A `rr_cell_calculate_c1` subtracts the positive part of
-  allowed transmit power minus handset power from the reception margin.
-  A0DAC5F0 `rr_cell_calculate_c2` preserves C1 in r0 and stores C2
-  through r1's original destination. C2 adds the signed offset and
-  subtracts the temporary term only while age at 0x20 is strictly
-  below 20 times (penalty time + 1).
-* A0DAFCAE clears age on insertion into the monitored set. A0DAFD0E
-  clears it on removal. A0DB0528 sets the serving age to 620.
-  A0DAF416 `rr_update_cell_ages` accounts for each elapsed 216-frame interval. A0DAF4CC
-  `rr_cell_age_tick` saturates the age at 620 and decrements a separate
-  positive holdoff at 0x1E.
-* A0DB0342 `rr_cell_compare_candidate` requires C1 above zero. It checks the holdoff and compares
-  C2 against the best score with an adjustment when the LAC at 0x22
-  changes. A0E39E34 `rr_idle_rank_neighbours` clears byte 0x18 when the candidate fails and
-  increments it on successive wins. A0E39F48 passes the larger of
-  four and the integer quotient of 25 by the paging period (2 to 9,
-  default 3). A0FBC694 divides r1 by r0. FW89 counts fresh measurement
-  sets. Their cadence relative to stock still needs a two-signal test.
-
-#### Whole-page skips and schedule messages on EL71
-
-A0D9A914 branches to case 2 when A0D40CB4 rejects a page header by
-subscription or duplicate match. The latter records repeated first
-pages via A0D9A2D6 (`cb_count_rejected_first_page`). For a valid new
-header at block zero, A0D9A884 returns the low nibble of header byte
-5 minus the high nibble, the number of pages after this page. The
-0x48 update reaches A098366C. While the count is nonzero A098254C
-decrements it on each scheduled first block, even in the conflict
-path, and does not start decoder 5. The first opportunity after the
-count runs out restores the four-block schedule.
-
-Sequence 8 has a different path. In this EL71 build the only callers
-of A0D9A1D8 (`cb_schedule_decode_stub`), A0D9A2A8
-(`cb_schedule_context_stub`) and A0D9A1DC (`cb_schedule_append_stub`)
-are in A0D9A914 at A0D9AA92, A0D9AA9A and A0D9AAB6 respectively.
-The first returns 3, the second returns zero and the last does nothing.
-Case 5 therefore reaches A0D9A2BE (`cb_reset_schedule_reception`)
-and requests zero more pages to skip. This build ignores schedule
-payloads and listens again at the next first block.
-
-### Packet frame numbers at hyperframe rollover
-
-EL71 A0D8D13E uses the 52-frame packet multiframe and groups of
-13 frames, writes the adjusted frame modulo 0x297000 through its
-argument and returns an index modulo 12. A0D8FF8C
-(`gsm_forward_frame_distance`) subtracts the second frame from the
-first and adds 0x297000 if the result is negative. A0D902D4 also
-reduces a stored frame plus a displacement modulo 0x297000.
-
-SieGSM keeps a running frame counter for the TPU. At the packet
-interface, frame zero follows 2715647. A near-future request across
-that boundary must still reach the DSP before its block, and a late
-one from the previous hyperframe must remain late.
-
-### Timing advance at dedicated assignment
-
-EL71 v45 A0BAD9C0 reads the new channel's timing advance at offset
-0x13E and calls A0B1ED44 `l1_apply_timing_advance` at A0BAD9F2.
-The latter skips 0x7F, bounds other values to 63, calls A0A73FC6
-`tpu_write_tx_advance` with minus eight ticks per bit and updates the
-channel chain through A0DAD7BA `l1_set_context_timing_advance`.
-A0BAE506 uses the same field in the SACCH header. A0B1EA80
-`l1_adjust_frame_for_timeslot` uses the previous applied TN and steps
-the frame counter when the correction wraps below zero.
-
-Layer23's `gsm48_rr_activate_channel` requests timing and power before
-DM EST. Zeroing timing in DM EST discarded that request on both
-initial and replacement channels. A failed assignment can send DM REL
-and restore the previous control channel in the same scheduler turn
-(`gsm48_rr_rel_cnf`). The previous shifted frame must be undone before
-SDCCH takes over. Host checks exercise that order. Physical burst
-placement with propagation delay remains unmeasured.
 
 ### Half-rate subset quality on EL71
 
@@ -656,7 +607,8 @@ timeslot phase is a multiple of 13, which preserves that set.
 A0C80692 and A0C80832 both call it at 5, 14 and 23. The half-rate
 phase rounds the timeslot down to even before multiplying by 13.
 
-The 2026-12-16 stock EL71 `half1-a` and `half4-a` DSP traces start
+The stock EL71's `half1` and `half4` DSP traces
+([above](#half-rate-schedule-selection)) start
 TCH_26 on TN2 with word 2 equal to 88 and 6 respectively. For each
 subsequent write, subtract the initial 2/8-frame extension before
 rounding elapsed time to frames. Add this count to word 2 minus one
@@ -667,25 +619,6 @@ The full-rate trace in [DSP facts 34 and 36](gsm-l1-dsp.md) has
 word 2 equal to 54 and the first request four frames later, position 5.
 These are preparation times, distinct from result availability.
 
-### First SACCH result on a traffic channel
-
-EL71 A0BADABA `l1_activate_dedicated_schedules` clears A8F43594 when activating dedicated schedules.
-A0BAE506 sets it to FFFF at SACCH preparation, position 10 or
-23 relative to the channel's timeslot pair. A0BAE4AC writes 3 to
-the result status even if the flag is clear. In that case it skips
-the status read, payload, quality and indication.
-
-In `half1-a`, TCH_26 at 33.336769 s precedes the FACCH request at
-33.402458 s by 13.983 frames after subtracting the TN2 extension.
-The first F60012A2 acknowledgement at 33.476304 s has no preceding
-status read. From 33.956304 s the reads repeat at 480 ms intervals.
-In `half4-a`, the initial acknowledgement at 29.788613 s also has
-no read. The first F6001252 preparation at 29.894781 s precedes the
-first read at 30.268612 s. Across both runs 39 acknowledgements have
-37 reads. Their schedule positions are 13 and 26 respectively on TN2,
-one after the fourth burst. On FW89 the mid-frame result interrupt
-runs before that following frame starts, as for FACCH.
-
 ### Idle FACCH buffer on EL71
 
 A0BAEE3E calls A0BAF0FA during channel configuration. Its A0BAE10A
@@ -695,7 +628,7 @@ preparation schedule. A0BAE0C2 writes each scheduled buffer even
 when there is no control traffic. It requests a transmission for type
 zero or when A0BB0968 returns nonzero.
 
-In the EL71 `half1-a` and `half4-a` traces, count complete sets of
+In the EL71 `half1` and `half4` traces, count complete sets of
 twelve writes ending at F600123A by A062C6AC, including setup.
 255 and 189 respectively contained the LAPDm fill frame, bytes 01
 03 01 followed by twenty 2B bytes and a zero padding byte. None
@@ -703,15 +636,40 @@ had a following F6001238 request. Both calls had eleven other
 blocks, each with a request, each followed at the next opportunity
 by fill. For full rate see [DSP facts 34 and 36](gsm-l1-dsp.md).
 
-### Broadcast payload lifetime on EL71
+### FACCH result acknowledgement
 
-On completion A0D9A914 (`rr_cbch_process_block`) calls A0D40D48
-(`cb_deliver_received_page`). A0D9A3B8 (`cb_copy_page_payload`)
-copies 82 bytes from A8F36B10 into the page's own buffer at the
-pointer in offset 12. Delivery to `cb_match_subscriptions` follows
-the copy. The partial receive context and a delivered page have
-separate storage. These functions do not set a lifetime for the
-SieGSM API's latest complete bulletin.
+A0C80422 schedules A0BAE070 at positions 4, 8, 12, 17, 21 and 25
+modulo 26 on TCH/F. Both half-rate schedules retain only 8, 17 and 25.
+`l1_take_facch_result` (A0BAE070) tests presence via A0A75C3E. All
+paths converge on A0A75C6E after A0A714A4, including speech with no
+FACCH. The ARM writes status 3 to F6001286 at A0A75C72 even if the
+presence word at F6001282 is zero. It leaves presence unchanged.
+
+On EL71 from the first CHT 9 command through teardown, the `half1`
+trace has 264 writes to F6001286 and only 10 reads there. The first
+four writes occur at 33.374763, 33.411685, 33.453224 and 33.494763 s,
+eight, nine and nine TDMA frames apart. The `half4` trace has 200
+writes and 10 reads. A speech interval therefore requires an
+acknowledgement even when no control block was returned.
+
+### First SACCH result on a traffic channel
+
+EL71 A0BADABA `l1_activate_dedicated_schedules` clears A8F43594 when activating dedicated schedules.
+A0BAE506 sets it to FFFF at SACCH preparation, position 10 or
+23 relative to the channel's timeslot pair. A0BAE4AC writes 3 to
+the result status even if the flag is clear. In that case it skips
+the status read, payload, quality and indication.
+
+In `half1`, TCH_26 at 33.336769 s precedes the FACCH request at
+33.402458 s by 13.983 frames after subtracting the TN2 extension.
+The first F60012A2 acknowledgement at 33.476304 s has no preceding
+status read. From 33.956304 s the reads repeat at 480 ms intervals.
+In `half4`, the initial acknowledgement at 29.788613 s also has
+no read. The first F6001252 preparation at 29.894781 s precedes the
+first read at 30.268612 s. Across both runs 39 acknowledgements have
+37 reads. Their schedule positions are 13 and 26 respectively on TN2,
+one after the fourth burst. On FW89 the mid-frame result interrupt
+runs before that following frame starts, as for FACCH.
 
 ### SACCH power and timing orders on EL71
 
@@ -747,11 +705,59 @@ is 201, 209, 207, 202. A0BAE592
 `l1_submit_sdcch_sacch_with_power_and_ta` and A0BAE506 use the
 snapshot from A0B1EBDA and the applied advance at context +0x13E.
 
-The 2026-12-16 EL71 `half1-a` and `half4-a` DSP traces pair
+The EL71's `half1` and `half4` DSP traces pair
 F60012A4 reads with F6001252 writes. At each of nine power order
 changes, the immediately following transmitted header still reported
 the previous level. At the eight changes with another report in the
 recording, that next report caught up. Timing advance stayed at zero.
+
+## Packet channel on EL71
+
+### Packet starting times on EL71
+
+Ghidra on EL71 v45 identifies A0E118E0 `grr_set_tbf_starting_time`.
+An absent starting time uses the receive time with a clear presence
+flag. A present starting time sets that flag and takes one of two paths.
+
+* Relative values use A0E3D40E `rr_expand_relative_tbf_time`. It adds
+  four frames per block and one extra per group of three, then chooses
+  a four- or five-frame offset from the current phase modulo 13.
+* An absolute time goes through A0E3D3F6 `rr_expand_absolute_tbf_time`
+  and A0E3D3C8 `rr_expand_starting_time`. A0D830B4 splits a frame
+  number into groups of 1,326 and a remainder, A0D830CA combines
+  them, and A0D83058 adds the resulting time with normalization.
+  A0E105FC also calls A0E3D3C8 on the assignment path from A0E10688.
+
+A0E3D348 `rr_starting_time_delay` reduces the current FN modulo 0xA5C0
+(42,432). A numerically later target contributes its forward difference
+only below 0x7C50 (31,824). A smaller target is in the next period when
+the backwards difference exceeds 0x2970 (10,608). Equal times and older
+targets give zero delay. The two branches are equivalent to accepting
+a forward distance modulo 42,432 strictly below 31,824. This is specific
+to a starting time. A request reference instead identifies an earlier
+access burst.
+
+The host tests `osmocom.rlcmac_sba_cycle` and
+`osmocom.rlcmac_sba_wrap` reuse the S75 TN7 Immediate Assignment
+with its 16-bit starting time set to zero. Sent 35 frames before the
+reduced period or the hyperframe ends, the grant is for FN 42432 or
+FN 0 respectively; the request-reference expansion would give 2673216 and
+2630784, and no Packet Resource Request. `osmocom.rlcmac_sba_boundary`
+also checks both sides of the cutoff and elapsed grants.
+
+### Packet frame numbers at hyperframe rollover
+
+EL71 A0D8D13E uses the 52-frame packet multiframe and groups of
+13 frames, writes the adjusted frame modulo 0x297000 through its
+argument and returns an index modulo 12. A0D8FF8C
+(`gsm_forward_frame_distance`) subtracts the second frame from the
+first and adds 0x297000 if the result is negative. A0D902D4 also
+reduces a stored frame plus a displacement modulo 0x297000.
+
+SieGSM keeps a running frame counter for the TPU. At the packet
+interface, frame zero follows 2715647. A near-future request across
+that boundary must still reach the DSP before its block, and a late
+one from the previous hyperframe must remain late.
 
 ### Circuit paging during packet transfer on EL71
 
@@ -828,35 +834,15 @@ active blocks in PHASE_RELEASE, matching confirmations by the requested
 frame. This describes queue ownership. It does not establish that a
 specific transmitted response reached the BTS.
 
-## Packet starting times on EL71
+## Open questions
 
-Ghidra on EL71 v45 identifies A0E118E0 `grr_set_tbf_starting_time`.
-An absent starting time uses the receive time with a clear presence
-flag. A present starting time sets that flag and takes one of two paths.
-
-* Relative values use A0E3D40E `rr_expand_relative_tbf_time`. It adds
-  four frames per block and one extra per group of three, then chooses
-  a four- or five-frame offset from the current phase modulo 13.
-* An absolute time goes through A0E3D3F6 `rr_expand_absolute_tbf_time`
-  and A0E3D3C8 `rr_expand_starting_time`. A0D830B4 splits a frame
-  number into groups of 1,326 and a remainder, A0D830CA combines
-  them, and A0D83058 adds the resulting time with normalization.
-  A0E105FC also calls A0E3D3C8 on the assignment path from A0E10688.
-
-A0E3D348 `rr_starting_time_delay` reduces the current FN modulo 0xA5C0
-(42,432). A numerically later target contributes its forward difference
-only below 0x7C50 (31,824). A smaller target is in the next period when
-the backwards difference exceeds 0x2970 (10,608). Equal times and older
-targets give zero delay. The two branches are equivalent to accepting
-a forward distance modulo 42,432 strictly below 31,824. This is specific
-to a starting time. A request reference instead identifies an earlier
-access burst.
-
-The host tests `osmocom.rlcmac_sba_cycle` and
-`osmocom.rlcmac_sba_wrap` reuse the S75 TN7 Immediate Assignment
-with its 16-bit starting time set to zero. Sent 35 frames before the
-reduced period or the hyperframe ends, the grant is for FN 42432 or
-FN 0 respectively. The original RACH expansion produced 2673216 and
-2630784. Neither sent the Packet Resource Request. The stock calculation
-uses the requested block in both cases. `osmocom.rlcmac_sba_boundary`
-also checks both sides of the cutoff and elapsed grants.
+1. What decoder codes 21 and 22 do in the transmit window (fact 17). Triggers 48 and 49 are taken to
+   send the PA ramp (fact 25). The emulator models none of them
+   ([gap](../emu-gaps/2026-12-06-tpu-tx-decoders.md)).
+2. The stock's FCCH-to-tick formula: CORRECTION 0x10E7 for start 0x2E15. The bsp formula gives
+   0x10CF, 24 ticks (3 bits) earlier. On hardware, measure the SCH equalizer position
+   (word 103) with both.
+3. The real latency budget on hardware: emulated time runs the handler too fast. The stock's
+   design suggests the budget: the window is published within about 400 µs of frame start, and
+   the second handler runs at tick 9000.
+4. Group 14 is enabled in most windows (TGER bit 14), but no event uses it.

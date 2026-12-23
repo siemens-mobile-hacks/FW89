@@ -25,7 +25,7 @@ while each clip plays and prints the hottest functions of the debug ELF (`prof: 
 The PC is the one QEMU last stored, so it is resolved to functions only (doc/video.md).
 --full starts in full screen (landscape pictures turned a quarter on the EL71).
 --smooth requests lower-resolution decoding where possible.
---speed-set uses the matched 320 and 160 wide clips from doc/spikes/2026-12-19-video-speed.md.
+--speed-set uses the matched 320 and 160 wide clips from doc/video.md.
 --phone-set compares small Microsoft Video 1 encodes with mono AAC and IMA ADPCM.
 --el71-set converts the same HEVC input to 320x240 at several rates. Use with --full.
 --el71-fast compares native and phone-rotated MS Video 1 at 25 fps with IMA and AAC.

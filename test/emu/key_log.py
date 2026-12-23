@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""Keypad acceptance run (doc/tasks/T3.3-keypad.md) in the emulator.
+"""Keypad acceptance run (doc/hw/keypad.md) in the emulator.
 
 Builds FW89's debug image (tools/fw89.py build --debug: the debug commands, services/init) and a
 flash from the user's fullflash, and boots it in the emulator's ONLINE startup scenario (END held

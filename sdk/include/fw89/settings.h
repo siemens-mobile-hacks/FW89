@@ -60,7 +60,7 @@ int fw89_settings_set_str(fw89_settings *st, uint16_t id, const char *value);
 int fw89_settings_reset(fw89_settings *st);
 
 /*
- * The phone's settings (Settings, T6.3). Each is an int; a change applies at once and sends
+ * The phone's settings (Settings). Each is an int; a change applies at once and sends
  * FW89_EV_SETTING. The owning service keeps each one; those whose service hasn't landed yet
  * return -ENOSYS (sdk/README.md lists which).
  */

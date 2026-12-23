@@ -1,5 +1,8 @@
 # GSM layer 1: calibration, IMEI and SIM
 
+Which calibration blocks the stock's layer 1 reads, their layouts, how it computes gain, modulation
+and transmit power from them, and what FW89 does with them; plus the SIM module's basics.
+
 ## Summary
 
 A phone's RF calibration lives in its EEPROM (the EELITE and EEFULL partitions of the flash; FW89
@@ -10,8 +13,8 @@ keeps them unchanged, [nor-flash.md](nor-flash.md)). The receiver needs four thi
 - the AGC thresholds;
 - the AFC curve.
 
-The transmitter needs power and ramp tables (facts 18–21: the stock's loaders and block layouts
-are mapped; FW89's own use of them is G6, hardware only). The IMEI comes from the
+The transmitter needs the modulator's words (facts 40–43) and power and ramp tables (facts 18–21,
+30–38; FW89's use of them: facts 27–29). The IMEI comes from the
 bootcore or from encrypted EEPROM blocks, and the flash's OTP holds it too. The SIM is a T=0 smart
 card on the SIM module at 0xF1300000, clocked at FPI1 / 4 / RMC.
 
@@ -31,32 +34,65 @@ Trace names are defined in [gsm-l1.md](gsm-l1.md#summary).
 | 4 | **EELITE 56** (channel corrections), 648 bytes: 4 bands × 156 bytes. Each band: 24 bytes, then 3 range records. A record is u16 point count (2–12), u16, 12 × u16 ARFCN, 12 × s16 correction. The points run from the band's first channel to its last, in channel order (GSM900 starts at 975). Between points the correction is interpolated linearly, rounded down. | el71, s75 | bsp `siemens-x85.c:63-73,279-415` | from stock code |
 | 5 | **EELITE 285** (thresholds): u16 format, 8 bytes, u16 monitor offset (≥ 800; offset − 800 is the monitor reference), u16 range count, u16, then for each band ranges 0 and 2 as (s16, s16) enter/leave pairs, then 40 bytes. | el71, s75 | bsp `siemens-x85.c:82-96,435-464` | from stock code |
 | 6 | **EELITE 306** (AFC, version 1): u16 format (1), 16 bytes, u16 point count (6), 2 bytes, s16 first frequency / 64 (its PNM value is 0), then 5 × (u16 PNM value, s16 frequency / 64), then 176 bytes. Both columns increase strictly. The stock's per-phone AFC start value (gsm-l1-rf.md fact 4) is consistent with a value from this curve or from the learned value in EEFULL 5437 (the bsp names 5437 "learned AFC state"). | el71, s75 | bsp `siemens-x85.c:98-106,466-502,516` | from stock code (layout); inference (5437) |
-| 7 | The per-phone DSP set-up values (MODU_INIT's I/Q offsets, amplitudes and UNK8) come from **EELITE 65** (the modulator, facts 40–43; found 2026-12-15). R6 slots 5–7 come from EELITE 27 (gsm-l1-rf.md fact 25). | el71, s75, s68 | Ghidra `dsp_modu_init` A0A74CAC, `dsp_load_start_parameters_and_boot` A09852CA | verified |
-### The modulator (EELITE 65), 2026-12-15
+| 7 | The per-phone DSP set-up values (MODU_INIT's I/Q offsets, amplitudes and UNK8) come from **EELITE 65** (the modulator, facts 40–43). R6 slots 5–7 come from EELITE 27 (gsm-l1-rf.md fact 25). | el71, s75, s68 | Ghidra `dsp_modu_init` A0A74CAC, `dsp_load_start_parameters_and_boot` A09852CA | verified |
 
-Read in Ghidra /EL71 of the es89 project (read only apart from the names, which are the
-project's now).
+### The modulator (EELITE 65)
 
 | # | Fact | Phones | Source | Confidence |
 |---|---|---|---|---|
 | 40 | **The block.** `dsp_load_start_parameters_and_boot` A09852CA asks for EELITE block 0x41 (65) with `GetEELiteBlockInfo`: version 6 and size 0x18, else outside service mode the stock stops (pickoff 0xB, 0xC or 0xD; in service mode it keeps the default table). Found: `DAT_a8ea30bc` points at the block, or at the default table A0C499D8 (ten zero words, then 250, 250: the amplitudes). Then it boots the DSP. | el71 | Ghidra A09852CA; bytes A0C499D8 | from stock code |
 | 41 | **The words.** `dsp_modu_init(band)` A0A74CAC (command 2, pipe 0) writes, as MODU_INIT's nine parameters: IOFFS, QOFFS = the block's words 2·band + 2 and 2·band + 3 for band 0–2 (GSM 900, DCS 1800, PCS 1900), and for any other band (GSM 850) the words 0 and 1; IAMP, QAMP = words 8, 9; GMSK_FREQ = word 10; DUMMY = 0x15; IQ_SETUP = `dsp_get_iq_setup` A09847F0 (A8EA2F78; 0 at the first MODU_INIT, 1 after the I/Q swaps, as T-EL71-IDLE shows); UNK8 = word 11; and the constant 8. | el71 | Ghidra A0A74CAC, A09847F0 | from stock code; the trace's values match the block |
 | 42 | **When.** Band 0 with the set-up (`dsp_initialize_runtime_0801` A0985180 calls it with 0 after the thirteen DEC_INITs, then RF_ADAPT), and again after the I/Q swaps (`dsp_apply_iq_swaps_and_modu_init` A0984738, with IQ_SETUP 1). On a change of band the hook `rf_apply_band_modulator_settings` A0BADF62 (reached through the pointer at A0BADD94 in the callback A0BADABA) sends the I/Q swap for the band and `dsp_modu_init_for_band` A09847F6: MODU_INIT again when the byte at A8EF444C + 3 (the band, the same order as fact 18) differs from the one sent last (A8EA2F34). The band's I/Q swap 1 and 2 are A8EA2F70 + band and + 2 + band (`dsp_iq_swap_1_for_band` A09847B8, `dsp_iq_swap_2_for_band` A0984786). | el71 | Ghidra A098519E, A0984738, A0BADF62, A09847F6, A09847B8 | from stock code |
-| 43 | **The blocks in three flashes** (`tools/re/eelite_dump.py`, a port of `eelite.c`; values read, not kept): EL71v45, S75v40lg1 and S68v52 all have EELITE 65 version 6, 24 bytes. EL71v45's three band pairs are equal and are the I/Q offsets of T-EL71-IDLE and of FW89's old fixed table; the S75's are another, and its UNK8 differs too. So FW89's one table for every phone sent the EL71's modulation on the S75. | el71, s75, s68 | the three flashes | from flash data |
+| 43 | **The blocks in three flashes** (`tools/re/eelite_dump.py`, a port of `eelite.c`; values read, not kept): EL71v45, S75v40lg1 and S68v52 all have EELITE 65 version 6, 24 bytes. EL71v45's three band pairs are equal and are the I/Q offsets of T-EL71-IDLE; the S75's are another, and its UNK8 differs too. So one table can't serve every phone. | el71, s75, s68 | the three flashes | from flash data |
 
-FW89 (2026-12-15): `third_party/siegsm/platform/gsm-l1/l1_modu_cal.[ch]` holds the block's check
+FW89: `third_party/siegsm/platform/gsm-l1/l1_modu_cal.[ch]` holds the block's check
 and the word selection (pure, for `test_l1_modu.c`); `l1_dsp.c` reads the block with
 `l1_find_blocks()` at the layer's start and refuses to start layer 1 without it (−ENOENT,
 −EINVAL; the log says `gsm-l1: EELITE 65 unusable`), as the stock stops. The first two
 MODU_INITs carry band 0's pair; after a search `l1_dsp_rearm_modulator(band)` sends the one of
 the cell's band. Host test `test_l1_modu_<board>`: the word selection on a built block, and with
 `FW89_FULLFLASH_<BOARD>` the phone's own block (version 6, 24 bytes, found by `eelite_find`).
-`gsm-l1` passes on EL71v45 and S75v40lg1 in the emulator with it.
 
-### Receiver gain and the optional DSP reference (corrected 2026-12-16)
+### MODU_INIT constants by transmitter
 
-The earlier AFC attribution conflated receiver gain selection with oscillator tracking.
-See the separate AFC path at A0B2110A below.
+Fact 41 describes EL71 v45. The sixth and ninth parameters are
+immediate constants in the stock MODU_INIT writer, independent of
+EELITE 65 and the selected band. The two addresses below load the
+values stored at command offsets +12 and +18 respectively.
+
+| Model | Sixth parameter | Ninth parameter |
+| --- | --- | --- |
+| EL71 v45 | 21 at A0A74D26 | 8 at A0A74D36 |
+| E71 v45 | 24 at A0A6AF7A | 10 at A0A6AF8A |
+| S75 v40 | 21 at A0A5AEBE | 10 at A0A5AECE |
+| S75 v47 | 21 at A0A5ABE2 | 10 at A0A5ABF2 |
+| S75 v52 | 21 at A0A5B7E6 | 10 at A0A5B7F6 |
+| S68 v52 | 21 at A0B58E22 | 10 at A0B58E32 |
+
+Select both values with the transmitter layout at startup and on
+rearm. S68 uses EL71 window events but its own ninth parameter.
+The eighth parameter remains the last word of EELITE 65.
+
+### E71 access timing comparison
+
+DCS 512, OsmoBTS-TRX, one stock E71 v45 donor in the emulator. TRXD arrival times are signed units of
+1/256 symbol. Each run used the same E71 TPU events, including
+CODON at 0x0FE4, and the eight-bit RACH layout of [DSP fact 17](gsm-l1-dsp.md).
+
+| E71 run | Access bursts | Arrival time | Outcome |
+| --- | ---: | ---: | --- |
+| Stock v45 | 1 | −128 | Registered, AT+CREG? returned 0,1 |
+| FW89 with EL71 parameters | 19 | −832 | No grant despite valid access bytes and BSIC |
+| FW89 with E71 parameters | 5 | −64 | Registered, full-rate call, normal release, GPRS attach |
+
+The two parameter changes together moved the access burst by three
+symbols. The traces do not isolate the effect of the ninth parameter.
+No extra offset was added for the remaining quarter-symbol difference.
+This comparison tests the virtual air interface, not a physical RF path.
+
+### Receiver gain and the optional DSP reference
+
+This is gain selection, not oscillator tracking; the AFC path is [below](#afc-measurement-path-on-el71).
 
 | # | Fact | Phones | Source | Confidence |
 |---|---|---|---|---|
@@ -68,7 +104,7 @@ See the separate AFC path at A0B2110A below.
 
 | # | Fact | Phones | Source | Confidence |
 |---|---|---|---|---|
-| 8 | The emulator finds a fullflash's IMEI in three places, in this order: 15 ASCII digits at a version-dependent offset in the bootcore; EEPROM block 76, encrypted (`imeiCipherDecrypt`); EEPROM block 5009, encrypted (full block). It also writes the IMEI, with the ESN, into the flash's OTP (`otp1`) for the stock firmware. The stock firmware stops (black screen) when the OTP doesn't match the flash's security records. | el71, s75 | emulator `src/siemens/fullflash.cpp:135-299`; [../research/emulator-audit.md](../research/emulator-audit.md#esn) | inference (emulator model) |
+| 8 | The emulator finds a fullflash's IMEI in three places, in this order: 15 ASCII digits at a version-dependent offset in the bootcore; EEPROM block 76, encrypted (`imeiCipherDecrypt`); EEPROM block 5009, encrypted (full block). It also writes the IMEI, with the ESN, into the flash's OTP (`otp1`) for the stock firmware. The stock firmware stops (black screen) when the OTP doesn't match the flash's security records. | el71, s75 | emulator `src/siemens/fullflash.cpp:135-299`; [testing.md](../testing.md#emulator-driver) | inference (emulator model) |
 | 9 | The stock reads the IMEI it uses from the flash's OTP (the protection register on an Intel/ST die, the Secured Silicon sector on an AMD one), 14 BCD digits and the Luhn digit computed: [imei.md](imei.md). FW89 reads it the same way at boot and gives it to the Osmocom layer 3 (identity requests). Whether the stock also compares it with the bootcore and EEPROM copies of fact 8 is not traced. | el71, s75, s68 | [imei.md](imei.md) | from stock code |
 
 ### SIM
@@ -86,8 +122,8 @@ See the separate AFC path at A0B2110A below.
 
 ### Transmit power, ramps, the AFC model and the other loaders
 
-Facts 18–26 come from the owner's static and dynamic analysis of the EL71 stock firmware in
-Ghidra and the emulator ([gist 4207d24b](https://gist.github.com/Azq2/4207d24b705ea1881404cf8cec5cbc76),
+Facts 18–26 come from a static and dynamic analysis of the EL71 stock firmware in Ghidra and the
+emulator ([gist 4207d24b](https://gist.github.com/Azq2/4207d24b705ea1881404cf8cec5cbc76),
 "EL71: GSM stack calibrations"): every loader and consumer disassembled, the blocks present
 in the phone taken from the EELITE table at A007F400 (32-byte slots: flags, id | version << 24,
 size, offset; flag C0FFFFFF marks the live entry), and the accesses confirmed in emulator runs
@@ -105,17 +141,17 @@ size, offset; flag C0FFFFFF marks the live entry), and the accesses confirmed in
 | 25 | **AGC on EL71**: RF variant (DAT_A8EA2F7A, set by the HD155153NP driver at registration) is always 0, so the variant-1 blocks (16–26, 156, 157) are never requested; facts 3–5 describe variant 0 (format version 0x10; versions 10–15 are the old CX75 format). The AGC temperature compensation uses AMC channel 3 with thresholds in firmware, not EEPROM. **EELITE 299** (absent): the band mask, default 0x1B; bits 0 and 1 are checked in the AGC (`rf_load_band_mask` A0982340). On GSM 850 the EL71 neither registers nor transmits (no ramp build in 240 s): the band is switched off by the band settings, so without APC block 4 nothing is transmitted. | el71 | `gsm-creg` on GSM 900, DCS 1800, PCS 1900, GSM 850 |
 | 26 | **Not calibration**: EELITE 65 (version 6, 0x18) the DSP start parameters (A09852CA, MODEM clock client); EELITE 143 `MON_CR1..4` and the PCL routes (`pcl_monitor_initialize`); EEFULL 5005, 5028, 5029, 5037, 5038, 5079, 5097, 5417 protocol-stack data (module `pmdata`, A0940D8E). While in a network (`gsm-ppp`) the GSM stack wrote no calibration block; every EEFULL write came from other modules. The emulator's stock run `e2e/gsm-ppp` (`tools/unit.py -d siemens-el71 -f EL71.bin -u e2e/gsm-ppp`: AT over the serial port, GPRS attach, PPP, ping, HTTP 200) passes on the built-in cell at ARFCN 512: 153 ramp builds, one PDCH. | el71 | Ghidra; emulator e2e |
 
-### The stock's transmit power chain (G6, 2026-12-11)
+### The stock's transmit power chain
 
-How the stock turns a power control level into each burst's ramp, traced in Ghidra /es89/EL71
-(read only) and in the emulator with `--trace-io TPU,RF --trace-time` on the built-in cell (EL71v45
+How the stock turns a power control level into each burst's ramp, traced in Ghidra
+and in the emulator with `--trace-io TPU,RF --trace-time` on the built-in cell (EL71v45
 on DCS 512 and GSM 900 ARFCN 30, S75v40 on DCS 512; both at MS_TXPWR_MAX_CCH 5, the cell's fixed
 value, pmb887x-emu `gsm-bts.c`). The loader A0A76784 is not a function in the Ghidra program; it
 was read from the flash with objdump (Thumb). Layouts and rules only; the values are each phone's.
 
 | # | Fact | Where | Source |
 |---|---|---|---|
-| 30 | **The loader's checks** (A0A76784, state at 0xA8EF4A8C; block ids from table A0C6B5A0, variant 0: 5, 6, 7, …, 15). APC blocks 1–4: 0x334 (GMSK and 8-PSK) or 0x19A (GMSK only), pointers at +0x44…+0x50; a band without one has no table and its ramp build stops (`FUN_a0a76e78`, a fatal pickoff: the stock never transmits there, fact 25). Block 5: 0x100, 0x200 or 0x400, 0x400 marking two sets (+0x34). Block 6: any multiple of 32. Block 7: 0x3CC, 0x798 or 0xF30; two sets with a block 7 that isn't 0xF30 give a non-fatal pickoff and set 0 only. Blocks 8–11 0x180 or 0xC0, 12–14 the multislot weights (fact 20). Block 15 (fact 33), block 28 (absent in every flash looked at). The flashes have: EL71v45 1–3 0x334, no 4, 5 0x400, 6 0x5800, 7 0xF30, 12–14, 15, 27; S75v40 and the owner's v47 1–3 0x334, no 4, 5 0x200, 6 0x2C00, 7 0x798, 8–10 0x180, 12–14, 15, 27; S68v52 1–3 0x19A, 5 0x100, 6 0x18E0, 7 0x798, 8–10, no 13 or 14, no 27 (its chip is the HD155165BP, board-s68.md facts 73–77). Map flags seen: none, bit 15, bits 15 and 14, bits 15, 14 and 12; no profile index above 193 of 205. | EL71v45, S75v40/v47, S68v52 | objdump of A0A76784; the EELITE indexes of the four flashes (`tmp/g6/txinfo`, sizes and flags only) | from stock code |
+| 30 | **The loader's checks** (A0A76784, state at 0xA8EF4A8C; block ids from table A0C6B5A0, variant 0: 5, 6, 7, …, 15). APC blocks 1–4: 0x334 (GMSK and 8-PSK) or 0x19A (GMSK only), pointers at +0x44…+0x50; a band without one has no table and its ramp build stops (`FUN_a0a76e78`, a fatal pickoff: the stock never transmits there, fact 25). Block 5: 0x100, 0x200 or 0x400, 0x400 marking two sets (+0x34). Block 6: any multiple of 32. Block 7: 0x3CC, 0x798 or 0xF30; two sets with a block 7 that isn't 0xF30 give a non-fatal pickoff and set 0 only. Blocks 8–11 0x180 or 0xC0, 12–14 the multislot weights (fact 20). Block 15 (fact 33), block 28 (absent in every flash looked at). The flashes have: EL71v45 1–3 0x334, no 4, 5 0x400, 6 0x5800, 7 0xF30, 12–14, 15, 27; S75v40 and v47 1–3 0x334, no 4, 5 0x200, 6 0x2C00, 7 0x798, 8–10 0x180, 12–14, 15, 27; S68v52 1–3 0x19A, 5 0x100, 6 0x18E0, 7 0x798, 8–10, no 13 or 14, no 27 (its chip is the HD155165BP, board-s68.md facts 73–77). Map flags seen: none, bit 15, bits 15 and 14, bits 15, 14 and 12; no profile index above 193 of 205. | EL71v45, S75v40/v47, S68v52 | objdump of A0A76784; the EELITE indexes of the four flashes (sizes and flags only) | from stock code |
 | 31 | **The level the burst takes** (`FUN_a0b1ec72`): the ordered PCL through table A0C82D06 [band × 32 + (PCL & 31)], then the ramp build (fact 37) for slot 0. The table is the band's class limits: GSM 900 and GSM 850 0–5 → 5, 6–18 as they are, 19–31 → 19; DCS 1800 0–15 as they are, 16–28 → 15, 29–31 → 0; PCS 1900 0–15 as they are, 16–21 → 15, 22–31 → 0. Callers: the access burst with MS_TXPWR_MAX_CCH (`FUN_a0bae8ec`, DAT_A8F435CE), the dedicated channel's start (`FUN_a0bad9c0`), `FUN_a0badc00`, the traffic channel's start (`FUN_a0baeebc`) and A0BAEC3E; GPRS through A0BB0FB6, A0BB135A, A0BB13D2. | el71 | Ghidra | from stock code |
 | 32 | **The channel's correction** (`FUN_a0a7742c`, hook 0x31A0, from A0984CF6 for every transmit packet): block 7 byte [set × 0x798 + modulation × 0x3CC + channel index] (fact 34), its high nibble when RF_ANT_DET is high, else the low one; sign and magnitude (bit 3 the sign, bits 2:0 DAC index steps). Only for a map entry with bit 12 (fact 33) and a profile top ≠ 0: the top DAC value becomes APC[modulation × 205 + top + correction], written over rise[15] (TPU 0x13C0 for slot 0, `FUN_a0a727e4`). | el71 | Ghidra | from stock code |
 | 33 | **The profile** (`FUN_a0a76f50`): v = block 5 u16 [set × 0x200 + modulation × 0x100 + band × 0x40 + PCL × 2]; profile = (v & 0xFFF) + shift, the shift by bits 15:14: 0 none, bit 15 alone the temperature state, bit 14 alone the battery state, both 3 × battery + temperature. The states come from block 15 (six u16: temperature low, high, step in 0.1 K; battery low, high, step in mV; defaults 2830/3180/10 and 3600/3900/50) through the AMC monitor A01AEE50 (channel 3, callback A0A76776 → +0x10; channel 0, callback A0A76768 → +0x14), each clamped to 2. The monitor (`FUN_a01af13c`), with B = 2·low − high, W = high − low, h = step and v = max(reading, B): lower = W × state + B − h; v < lower → state = (v − B + h) / W; v > lower + W + 2h → state = (v − B + h − 1) / W; else unchanged. It starts at 0. State 0 is below the low threshold, 1 between the two, 2 above the high one (the flashes' block 15 differ from the firmware defaults quoted here). The reading is AMC result entry 0x13, the cycle's mean of channel 3 converted to 0.1 K ([battery.md](battery.md) facts 31–34). Profile: block 6 + 32 × profile: 16 rising DAC indices, 16 falling; byte 15 the top. | el71 | Ghidra | from stock code |
@@ -123,30 +159,30 @@ was read from the flash with objdump (Thumb). Layouts and rules only; the values
 | 35 | **The set** (with two sets and no block 28): 1 when the slider's state (DAT_A8D86EE0, `FUN_a04b8590`; keypad.md fact 15) is 1 and RF_ANT_DET (GPIO 48, `gpio_resource_read_level` resource 0x6D, `FUN_a0a743ba`) is 0; otherwise 0. The emulator's slider is state 1, so its EL71 uses set 1 (fact 21). | el71 | Ghidra | from stock code |
 | 36 | **The ramp RAM.** `FUN_a0a72638` (hook PTR 0x319C, installed by A0A726E6, run in `tpu_frame_irq_callback`, LR A0984EDB) writes each slot whose rise[15] ≠ 0 at TPU 0xF6401380 + slot × 0xD8: +0 a zero word, +4…+0x40 the 16 rising values, +0x44 and +0x48 zero, +0x4C…+0x88 the 16 falling values, +0x8C zero, then a transition run for slots 0–2 in multislot. One u32 word per value. It runs at the frame start of the frame whose window transmits: EL71 DCS 512 first at 8.0905 s, the burst's R1 0x008BDE at 8.0923 s, R3 0x003F81 170 µs after it and R4 = 0 554 µs after it; again for every transmitting frame (8.2936 s, …). The RF triggers 48 and 49 of the transmit window (gsm-l1.md fact 17), its only events past the 40 telegram slots, are taken to send the two runs (inference; the emulator ignores them, [../emu-gaps/2026-12-06-tpu-tx-decoders.md](../emu-gaps/2026-12-06-tpu-tx-decoders.md)). `FUN_a0a76f18` only queues trace messages (0x4030). | el71, s75 | T-G6-EL71 (`TPU_RAM+0x380`…`+0x408`, PC A0A72652–A0A72674); T-G6-S75 7.864 s (PC A0A5878E, LR A09A2313) | verified (trace) |
 | 37 | **The build** (`FUN_a0a76fc8`, from A0984CB6): clears 11 windows × 16 u16 at DAT_A8EF4B04; per slot window 3·slot the rising DAC values and 3·slot + 1 the falling, each APC[modulation × 205 + profile index]; multislot adds window 3k + 2 through blocks 12–14. A0984CB6 keeps each slot's top index (byte 15) at TCM 0x31AF. | el71 | Ghidra | from stock code |
-| 38 | **The model against the traces** (`tmp/g6/ramp`, FW89's `l1_txpwr.c` on the flash's own blocks): the stock's ramp RAM equals FW89's ramp for EL71 DCS 512 PCL 5 (set 1, map flag bit 15 only), EL71 GSM 900 ARFCN 30 PCL 5 (set 1, flags 15 and 14 and 12: the channel's correction changes the top; set 0 would give another top value) and S75 DCS 512 PCL 5 (one set), always with **temperature state 0** and on GSM 900 battery state 1 or 2 (the same profile there). State 0 there is an emulator artefact: the stock's channel 3 reads the stale code of its unmodelled triggered conversions, 243.0 K, whatever the input ([battery.md](battery.md) fact 36, [../emu-gaps/2026-12-11-stock-temperature-stale.md](../emu-gaps/README.md#fixed-upstream)); at the emulator's default input a correct reading is about 22 °C, state 1. `tx_power_test.py` therefore sets the input to what the stock reads. | el71, s75 | T-G6-EL71, T-G6-EL71-G30, T-G6-S75 | verified (trace) |
-| 47 | **Power change boundary.** [TS 45.008 §§4.7 and 8.4.1](https://www.etsi.org/deliver/etsi_ts/145000_145099/145008/09.02.00_60/ts_145008v090200p.pdf#page=54) starts the SDCCH/4 report at FN modulo 102 = 37 and SDCCH/8 at 12 regardless of subchannel. TCH/F uses 13 × TN modulo 104. The nominal step is 2 dB per 60 ms. See the [stock preparation frames](gsm-l1.md#sacch-power-and-timing-orders-on-el71) for the per-channel timing in the driver. A new channel takes its ordered level immediately. The local two-cell network sent EL71 successive levels 7 through 15 in SACCH, and the uplink headers followed. This verifies the orders and signalling only. | el71 | night7-pair-el71, FN 3652–6980 and TS 45.008 | standard and serial trace |
+| 38 | **The model against the traces** (FW89's `l1_txpwr.c` on the flash's own blocks): the stock's ramp RAM equals FW89's ramp for EL71 DCS 512 PCL 5 (set 1, map flag bit 15 only), EL71 GSM 900 ARFCN 30 PCL 5 (set 1, flags 15 and 14 and 12: the channel's correction changes the top; set 0 would give another top value) and S75 DCS 512 PCL 5 (one set), always with **temperature state 0** and on GSM 900 battery state 1 or 2 (the same profile there). State 0 there comes from the stock's reading of 243.0 K in that emulator build; at the emulator's default input a correct reading is about 22 °C, state 1. `tx_power_test.py` therefore sets the input to what the stock reads. | el71, s75 | T-G6-EL71, T-G6-EL71-G30, T-G6-S75 | verified (trace) |
+| 47 | **Power change boundary.** [TS 45.008 §§4.7 and 8.4.1](https://www.etsi.org/deliver/etsi_ts/145000_145099/145008/09.02.00_60/ts_145008v090200p.pdf#page=54) starts the SDCCH/4 report at FN modulo 102 = 37 and SDCCH/8 at 12 regardless of subchannel. TCH/F uses 13 × TN modulo 104. The nominal step is 2 dB per 60 ms. See the [stock preparation frames](gsm-l1.md#sacch-power-and-timing-orders-on-el71) for the per-channel timing in the driver. A new channel takes its ordered level immediately. On the Osmocom test network the EL71 got successive levels 7 through 15 in SACCH, and the uplink headers followed. This verifies the orders and signalling only. | el71 | TS 45.008; serial trace | standard and serial trace |
 
 Traces (not kept; rerun with `tools/emu/emu.py start <name> --device siemens-<board> --flash <flash>
 --accessory data-cable --trace-io TPU,RF --trace-time [--gsm-arfcn 30]`): T-G6-EL71 (EL71v45, DCS
 512), T-G6-EL71-G30 (GSM 900 30), T-G6-S75 (S75v40lg1, DCS 512). `test/emu/tx_power_test.py`
 makes the stock's trace again for every comparison.
 
-### FW89's transmitter (G6, 2026-12-11)
+### FW89's transmitter
 
-What FW89's layer 1 sends when it transmits, and where each value comes from. The transmit
-switch's rules are unchanged (D38): RAM-boot images receive only by default, and `fw89 radio tx on`
-is refused when a block below fails its check; nothing falls back to fixed values.
+What FW89's layer 1 sends when it transmits, and where each value comes from. When a block below
+fails its check, the phone doesn't transmit and `fw89 radio tx on` is refused; nothing falls back to
+fixed values.
 
 | # | Fact | Phones | Source | Confidence |
 |---|---|---|---|---|
-| 27 | **The level.** `L1CTL_PARAM_REQ` (after its `l1ctl_info_ul` header; until G6 FW89 read the header's zero bytes as TA and power, so no level or TA ever arrived) gives the ordered PCL. An access burst takes the level layer23 requests, MS_TXPWR_MAX_CCH (fact 31). A dedicated channel starts at the last ordered level. During dedicated operation the [EL71 SACCH schedules](gsm-l1.md#sacch-power-and-timing-orders-on-el71) determine when to accept a new target, take a power step and capture the level for the uplink report. The [built-in cell](../emu-gaps/2026-12-11-no-power-control-orders.md) never orders a change. The band's limits are the stock's table (fact 31). `fw89 telephony report` prints the level the bursts take (`power=`). | el71, s75 | `services/telephony/src/l1.c`; `platform/gsm-l1/l1_txpower.c`, `l1_txpwr.c` | from FW89 code; verified (emulator, access burst) |
-| 28 | **The ramp.** For every transmitting frame layer 1 computes the stock's ramp from the phone's blocks 1–7 and 15 (facts 30–35: profile by level, set, temperature and battery state, the channel's correction of the top) and writes it to TPU RAM 0x380 at the frame's start, as the stock's slot 0 (fact 36; `hal_tpu_ramp()`). The set: slider state 1 (pins 99 high, 39 low) and RF_ANT_DET low. The battery state: the stock's monitor (fact 33) on `power_battery_read()` every 10 s, from state 0. **The temperature state** (since 2026-12-11, the owner's "yes", D38): the stock's monitor on the board temperature in 0.1 K, read every 30 s (the stock's AMC cycle) from AMC channel 3's sensor with the phone's EELITE 67 type 3 entry and the stock's NTC table ([battery.md](battery.md) facts 28–36, `power_temperature_read()`), from state 0. It is held at 0, and `fw89 telephony report` says why (`telephony: l1 tx temperature=… state=0 <why>`), when block 67 has no usable type 3 entry, no NTC table with the accepted hash is found (stock region; in a RAM boot the stock firmware), block 15's temperature thresholds are refused as the stock's registration refuses them (high ≤ low, or high − low ≤ 2 × step), or the first conversion fails. A band without an APC table (GSM 850 on all three phones) gets no transmit window. R3 stays 0x3F81 (gsm-l1-rf.md fact 26), and R6 sub-registers 4–7 carry the block 27 pairs (gsm-l1-rf.md fact 25). Only GMSK, one timeslot: blocks 8–14 (multislot) are not used. | el71, s75 | `platform/gsm-l1/l1_txpower.c`, `l1_txpwr.c`; `hal/src/tpu/tpu.c`, `hal/src/rf/rf.c`; `test/emu/tx_power_test.py` | verified (emulator: ramp RAM, R1, R3, R4 and their times equal the stock's, EL71 and S75 on DCS 512 and GSM 900 30) |
+| 27 | **The level.** `L1CTL_PARAM_REQ` (after its `l1ctl_info_ul` header) gives the ordered PCL. An access burst takes the level layer23 requests, MS_TXPWR_MAX_CCH (fact 31). A dedicated channel starts at the last ordered level. During dedicated operation the [EL71 SACCH schedules](gsm-l1.md#sacch-power-and-timing-orders-on-el71) determine when to accept a new target, take a power step and capture the level for the uplink report. The [built-in cell](../emu-gaps/2026-12-11-no-power-control-orders.md) never orders a change. The band's limits are the stock's table (fact 31). `fw89 telephony report` prints the level the bursts take (`power=`). | el71, s75 | SieGSM `src/l1.c`; `platform/gsm-l1/l1_txpower.c`, `l1_txpwr.c` | from FW89 code; verified (emulator, access burst) |
+| 28 | **The ramp.** For every transmitting frame layer 1 computes the stock's ramp from the phone's blocks 1–7 and 15 (facts 30–35: profile by level, set, temperature and battery state, the channel's correction of the top) and writes it to TPU RAM 0x380 at the frame's start, as the stock's slot 0 (fact 36; `hal_tpu_ramp()`). The set: slider state 1 (pins 99 high, 39 low) and RF_ANT_DET low. The battery state: the stock's monitor (fact 33) on `power_battery_read()` every 10 s, from state 0. **The temperature state**: the stock's monitor on the board temperature in 0.1 K, read every 30 s (the stock's AMC cycle) from AMC channel 3's sensor with the phone's EELITE 67 type 3 entry and the stock's NTC table ([battery.md](battery.md) facts 28–36, `power_temperature_read()`), from state 0. It is held at 0, and `fw89 telephony report` says why (`telephony: l1 tx temperature=… state=0 <why>`), when block 67 has no usable type 3 entry, no NTC table with the accepted hash is found (stock region; in a RAM boot the stock firmware), block 15's temperature thresholds are refused as the stock's registration refuses them (high ≤ low, or high − low ≤ 2 × step), or the first conversion fails. A band without an APC table (GSM 850 on all three phones) gets no transmit window. R3 stays 0x3F81 (gsm-l1-rf.md fact 26), and R6 sub-registers 4–7 carry the block 27 pairs (gsm-l1-rf.md fact 25). Only GMSK, one timeslot: blocks 8–14 (multislot) are not used. | el71, s75 | `platform/gsm-l1/l1_txpower.c`, `l1_txpwr.c`; `hal/src/tpu/tpu.c`, `hal/src/rf/rf.c`; `test/emu/tx_power_test.py` | verified (emulator: ramp RAM, R1, R3, R4 and their times equal the stock's, EL71 and S75 on DCS 512 and GSM 900 30) |
 | 29 | **The check** (`l1_tx_cal_check()`, the switch's condition): blocks 1–3 (0x334 or 0x19A), 4 optional, 5, 6, 7 version 'K' with the stock's sizes (fact 30), every band-0–2 map entry's profile within block 6, 15 (0x0C), and 27 version 1 (0x1C). The S68 fails it (no block 27; its HD155165BP's power control is not known), so it stays receive-only: FW89 has no facts for its ramp. FW89 also reads EELITE 55, 56, 58 and 285 for its AGC and 67 for the battery and the board temperature (types 0 and 3). | el71, s75, s68 | `platform/gsm-l1/l1_txpwr.c`; `test/host/platform/test_l1_agc.c` | from FW89 code |
 
 ### AFC measurement path on EL71
 
-Stock Ghidra cross-references distinguish oscillator tracking from the
-per-frame DSP state in facts 44–46.
+Oscillator tracking is separate from the receive gain of facts 44–46. The loop itself is in
+[gsm-l1-rf.md](gsm-l1-rf.md) facts 36–52.
 
 * `afc_load_calibration` (A0B21B86) calls `afc_load_oscillator_parameters`
   (A0BB2BD8, EEFULL 5439). The selector from fact 24 defaults to 2 and
@@ -214,50 +250,7 @@ Receive calibration, as the bsp applies it:
 
 ## Open questions
 
-1. Transmit power: answered for one timeslot (facts 30–38, G6). Open: the stock's rule for an
-   order on a dedicated channel (when it applies, in steps or at once); the multislot transition
-   run (blocks 12–14) and 8-PSK; the board temperature's state on hardware against the stock's (the emulator can't show the stock's, [battery.md](battery.md) fact 36).
-2. MODU_INIT's I/Q offsets: answered (facts 40–43: EELITE 65). Open in them: what UNK8 and IQ_SETUP do in the DSP, and which callback A0BADABA is (no static caller: it is reached through a table).
+1. Transmit power: the multislot transition run (blocks 12–14) and 8-PSK; the board temperature's state on hardware against the stock's (the emulator can't show the stock's, [battery.md](battery.md) fact 36).
+2. MODU_INIT (facts 40–43): what UNK8 and IQ_SETUP do in the DSP, and which callback A0BADABA is (no static caller: it is reached through a table).
 3. Whether the stock compares the OTP's IMEI with the bootcore and EEPROM copies (fact 9).
 4. The SIM supply voltage (1.8/3 V class selection) and its PMIC register.
-
-### MODU_INIT constants by transmitter, 2026-12-20
-
-Fact 41 describes EL71 v45. The sixth and ninth parameters are
-immediate constants in the stock MODU_INIT writer, independent of
-EELITE 65 and the selected band. The two addresses below load the
-values stored at command offsets +12 and +18 respectively.
-
-| Model | Sixth parameter | Ninth parameter |
-| --- | --- | --- |
-| EL71 v45 | 21 at A0A74D26 | 8 at A0A74D36 |
-| E71 v45 | 24 at A0A6AF7A | 10 at A0A6AF8A |
-| S75 v40 | 21 at A0A5AEBE | 10 at A0A5AECE |
-| S75 v47 | 21 at A0A5ABE2 | 10 at A0A5ABF2 |
-| S75 v52 | 21 at A0A5B7E6 | 10 at A0A5B7F6 |
-| S68 v52 | 21 at A0B58E22 | 10 at A0B58E32 |
-
-Select both values with the transmitter layout at startup and on
-rearm. S68 uses EL71 window events but its own ninth parameter.
-The eighth parameter remains the last word of EELITE 65.
-
-### E71 access timing comparison
-
-DCS 512, BSIC 47, OsmoBTS-TRX, the same stock E71 v45 donor and
-pmb887x-emu dd0ab6e4fe. TRXD arrival times are signed units of
-1/256 symbol. Each run used the same E71 TPU events, including
-CODON at 0x0FE4. The FW89 rows both include the corrected eight-bit
-RACH layout from [DSP fact 17](gsm-l1-dsp.md).
-
-| E71 run | Access bursts | Arrival time | Outcome |
-| --- | ---: | ---: | --- |
-| Stock v45 | 1 | −128 | Registered, AT+CREG? returned 0,1 |
-| FW89 with EL71 parameters | 19 | −832 | No grant despite valid access bytes and BSIC |
-| FW89 with E71 parameters | 5 | −64 | Registered, full-rate call, normal release, GPRS attach |
-
-The two parameter changes together moved the access burst by three
-symbols. The traces do not isolate the effect of the ninth parameter.
-No extra offset was added for the remaining quarter-symbol difference.
-The corrected E71 call reached MNCC CONNECT ACK, returned to idle
-with cause 16 and reported zero bad traffic blocks. This comparison
-tests the virtual air interface, not a physical RF path.

@@ -1,30 +1,32 @@
-# One-phase GPRS reservations outlive a class update
+# osmo-pcu: one-phase GPRS reservations outlive a multislot class update
 
-- Emulator: /workspace/pmb887x-emu-latest, commit 902ba35e62 (qemu f0a9edbadf, bsp cc9194c),
-  rechecked 2026-12-19: not rerun (needs the two-cell Osmocom network); can't tell.
+- Project: OsmoPCU 1.5.3, not the emulator
+- Phones: el71, s75
+- Status: open; needs the two-cell Osmocom network
 
-EL71 and S75 debug images with SieGSM 016bc8b, two local cells,
-OsmoPCU 1.5.3. Start with the test network stopped and both donor
-paths configured. Run the following alone.
+## What happens
+
+The first uplink is assigned before the PCU knows the multislot class. Both PCUs initially used Rx=4
+and Tx=4, then logged downlink class 1/0 and updated the MS class from 0 to 1. Their downlink
+assignments still had mask 3C hex (TN2–5), more than the single receive slot the phones advertise.
+In `src/gprs_ms.c`, `ms_set_ms_class` updates only the class field; in `src/alloc_algo.cpp`,
+algorithm B reads both stored reservations and calls `find_multi_slots` only if one is absent. The
+attach still succeeds (PDP Context Accept).
+
+## What should happen
+
+A reservation follows the class once it is known.
+
+## Minimal reproducer
+
+With EL71 and S75 debug images and the test network stopped:
 
 ```sh
 python3 third_party/siegsm/test/emu/gsmnet_access.py --no-build --one-phase --packet
 grep -hE 'Rx=|MS class|Allocated: .*slots' build/gsmnet/logs/pcu?.log
 ```
 
-The first uplink is assigned before the PCU knows the multislot
-class. In the paired SMS report run with PCU tracing, both PCUs
-initially used Rx=4 and Tx=4 and granted uplink mask 10 hex. Both
-then logged downlink class 1/0 and updated the MS class from 0 to 1.
-Their downlink assignments still had mask 3C hex (TN2–5). This
-exceeds the single receive slot advertised by the phones. Both
-phones reported the common TN4 and PDP Context Accept.
+## Effect on FW89
 
-The matching 1.5.3 sources explain the sequence. In `src/gprs_ms.c`
-lines 619–629, `ms_set_ms_class` updates the class field. In
-`src/alloc_algo.cpp` lines 770–790, algorithm B reads both stored
-reservations and calls `find_multi_slots` only if one is absent.
-The test reports the wider grant separately from the capability and
-checks the handset selection against both actual masks. A successful
-attach does not verify reception on all four slots. No PCU settings
-or driver scheduling rules were changed to force this result.
+The test reports the wider grant separately from the capability and checks the phone's selection
+against both masks. A successful attach doesn't show reception on all four slots.

@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: MIT */
-/* What Osmocom's configure scripts would find on FW89's NuttX (S8.3). */
+/* What Osmocom's configure scripts would find on FW89's NuttX. */
 #pragma once
 
 #define PACKAGE_VERSION "fw89-s8.3"

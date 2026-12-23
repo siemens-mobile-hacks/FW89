@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""Acceptance run of audiod (doc/tasks/T5.2-audiod.md, doc/audiod.md "Tests").
+"""Acceptance run of audiod (doc/audiod.md, "Tests").
 
 Fixtures are made from synthetic signals (ffmpeg, lame, flac, oggenc and test/host's amrtool),
 loaded into /data (tools/fw89.py flash --data-dir), played with `fw89 audio` and captured as WAV.

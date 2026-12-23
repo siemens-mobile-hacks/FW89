@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""UI walks (test/ui/*.walk) in the emulator, with screenshot goldens (T4.2, T4.4).
+"""UI walks (test/ui/*.walk) in the emulator, with screenshot goldens.
 
 Builds FW89's debug image, makes a flash from the user's fullflash, boots it with the serial
 console and runs the walks one after the other (default test/ui/shell.walk): "cfg", "status"

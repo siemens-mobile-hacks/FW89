@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * No anti-aliased text or icon pixels on a pixel density (D35, T4.2b): every glyph of every
+ * No anti-aliased text or icon pixels on a pixel density (D35): every glyph of every
  * compact text style (with its CJK fallback) and of every icon font is drawn by LVGL in the
  * theme's text colours on the theme's backgrounds, screen by screen, and each screen may hold only
  * those two colours. Also checks that each font, and the fallback a glyph comes from, is 1 bpp.

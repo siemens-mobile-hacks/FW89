@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * fw89 svc-test switch|foreign: the SVC dispatch test (T4.4, test/emu/svc_test.py). The SVC
+ * fw89 svc-test switch|foreign: the SVC dispatch test (test/emu/svc_test.py). The SVC
  * handler is NuttX's own (D17): arm_syscall() takes the command from r0 and ignores the immediate.
  *   switch   two threads hand a semaphore back and forth; every block is NuttX's svc with
  *            SYS_switch_context, so the round trips show its own SVCs work

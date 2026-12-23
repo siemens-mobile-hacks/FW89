@@ -1,13 +1,13 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * Debug commands for the memory card (task T3.4, test/emu/card_test.py):
+ * Debug commands for the memory card (test/emu/card_test.py):
  *
  *   fw89 card info        storaged's state and platform/sd's counters
  *   fw89 card sum PATH    CRC-32 (zlib's) of a file, read in 32 KiB pieces, with the time taken;
  *                         PATH may contain single spaces
  *   fw89 card raw N       reads N blocks from block 0 through platform/sd, with the time taken
  *   fw89 card tree DIR    every file under DIR (on /card or /data) with its size and CRC-32,
- *                         and every folder; DIR may hold single spaces (T6.2, files_test.py)
+ *                         and every folder; DIR may hold single spaces (files_test.py)
  *   fw89 card fault N     the next N transfer commands and CMD13s time out as if the card had
  *                         stopped answering (platform/sd's sd_inject_silence; video_test.py)
  *

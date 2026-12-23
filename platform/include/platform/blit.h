@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * RGB565 rectangle copies and fills by the PL080 (hal/dma.h; spike prototype "dma2d",
- * doc/spikes/S-display-path.md). Blocking: the calling thread sleeps while the DMA runs, so other
+ * doc/display-path.md). Blocking: the calling thread sleeps while the DMA runs, so other
  * threads get the CPU. Any thread; calls are serialised. Cache maintenance is done here.
  * Strides are in pixels. Returns 0 or a negative errno (then nothing was written: the caller
  * copies by CPU).

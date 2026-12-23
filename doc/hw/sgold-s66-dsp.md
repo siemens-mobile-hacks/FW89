@@ -1,5 +1,8 @@
 # S66 DSP startup
 
+The SGOLD phones' DSP (mask 0602): startup, speaker output in IMA ADPCM, AMR and the MIDI
+synthesiser, as traced on the stock S66, with FW89's test results.
+
 Source: the Cingular S66 control in [sgold-flash.md](sgold-flash.md)
 under pmb887x-emu, device siemens-s66, no SIM, GSM off, timed IO trace
 of DSP, CGU and SCU. All addresses below are hexadecimal. Capture times
@@ -23,8 +26,7 @@ are seconds of guest time. No image or stream is distributed here.
    including headers exactly match the transfers from the four PCs above.
    SHA-256 of the 9192 bytes is
    `63b53f6e21d9670d38a3f469e773bbbefae2bc24cb6849e6f74910ff866a6fce`.
-   The two-window FW89 package leaves this part of the user's own
-   flash intact. Reject any other stream or mask before sending records.
+   Reject any other stream or mask before sending records.
 4. The stock branch submission was at 0.914908909 and the flag was clear
    at 0.914971743. A082C336 then clears 768 shared halfwords from
    F6001000 to F60015FE inclusive. A142AF28–A142AF30 fill the last
@@ -112,8 +114,7 @@ in the same boot returned success on both starts and stops, 100 packets
 each. The emulator WAV capture downmixed to 8 kHz mono had a 440 Hz peak
 in all eight full half-second FFT windows, mean −19.7 dB and peak −15.5 dB.
 The emulator's NOR copy matched the installation after shutdown. This
-validates only the 16 kHz mono packet path. There is no boot tone or test
-payload in the release. The player integration below was tested separately.
+validates only the 16 kHz mono packet path. The player integration below was tested separately.
 
 ## S66 player output
 
@@ -148,12 +149,9 @@ the headset, MIDI or actual acoustic levels.
 ## Cable library and AMR
 
 The Cingular control has 25 AMR files, 8 WAV files and 23 MIDI files in
-the stock Sounds directory. On S66 RAM build `f9b7ecd5` the library
-offered all 56. Its speaker backend had no MIDI synthesizer then, and the S66
-RAM filter excluded MIDI from playback in Files, folder queues and the index;
-the library screen in that RAM test expected 33 tracks.
+the stock Sounds directory.
 
-On the same unfiltered build, opening the first AMR file from Files in
+On a RAM boot of the S66, opening the first AMR file from Files in
 the emulator enabled the speaker at 60.740 s (PMIC 50 = 83). Manual
 shutdown muted it at 68.772 s (50 = B9) then requested power off at
 69.544 s (0E = 14). The console reported no playback errors and the
@@ -195,11 +193,11 @@ enabled time at PMIC register 50, the order of 83/B9 switches and the
 captured spectrum. Each tone must have at least four half-second windows
 with more than 99% power within 4 Hz of its expected peak.
 
-| S66 emulator run on 2026-12-13 | Inputs | Speaker enabled |
+| S66 emulator run | Inputs | Speaker enabled |
 | --- | --- | ---: |
-| 104 MHz, f9b7ecd5 | 16 and 8 kHz WAV, 44.1 kHz stereo MP3 at 128 kbit/s, 48 kHz WAV | 11.996 s |
-| 208 MHz, f9b7ecd5, user confirmation in emulator | Same full-rate playlist | 11.998 s |
-| 26 MHz, guard rejection test copy of f9b7ecd5 | Same first two files, 16 kHz mono MP3 at 32 kbit/s and 16 kHz mono WAV | 12.000 s |
+| 104 MHz | 16 and 8 kHz WAV, 44.1 kHz stereo MP3 at 128 kbit/s, 48 kHz WAV | 11.996 s |
+| 208 MHz, confirmed by the user in the emulator | Same full-rate playlist | 11.998 s |
+| 26 MHz, `--low-rate` | Same first two files, 16 kHz mono MP3 at 32 kbit/s and 16 kHz mono WAV | 12.000 s |
 
 All three captures passed at 440, 660, 520 and 780 Hz and the entire
 post-run NOR copy was byte-identical to its input. The 26 MHz trace shows
@@ -208,13 +206,13 @@ F45000A0 received 01070101 and F45000AC received 20000002. The 208 MHz
 run additionally selected phase 2 at F45000A8 with 00420002 before
 playback. The integrated output is always 16 kHz mono.
 
-An earlier 26 MHz trial took 9.98 s for the 3 s stereo MP3 at 44.1 kHz
+At 26 MHz the player took 9.98 s for the 3 s stereo MP3 at 44.1 kHz
 and 3.34 s for the 3 s WAV at 48 kHz. Use the low-rate fixtures for a
 real-time check at that CPU speed. These emulator measurements establish
 neither the acoustic level of a physical speaker nor silicon stability
 above the rated clock.
 
-## Handset speaker results, 2026-12-13
+## Handset speaker results
 
 On the owner's S66 (hwid 333, cable RAM boot at 26 MHz) the generic
 `read_bytes()` I²C read of PMIC register 00 failed on every attempt,
@@ -225,21 +223,20 @@ writes and the readback
 ([emulator gap](../emu-gaps/2026-12-13-s66-i2c-generic-read.md)).
 
 With a weak battery the phone switched off silently within about a
-second of the speaker route starting (`s66-diag-2` to `-5` logs). Polled
+second of the speaker route starting. Polled
 traces showed the CPU clock switch completing and then everything,
 timer interrupt included, stopping at once. That points to power loss,
-not a hang. With a better battery
-(`FW89-hw/logs/s66-diag-8.log`) five plays ran with every DSP command
+not a hang. With a better battery five plays ran with every DSP command
 acknowledged, 50–52 refill interrupts per second, 50=83 on and 50=B9
 off, no write errors, and normal power-off. Use a well-charged, healthy
 cell for speaker tests.
 
-## Stock MIDI, 2026-12-17
+## Stock MIDI
 
 The Cingular control under the emulator (siemens-s66, virtual SIM, GSM off,
 `--trace-io DSP,PMIC,CGU,SCU --trace-time`) played the stock file
-"Siemens mobile.mid" from My Media → Audio → Cosmos at 159.74 s (on
-2026-12-18 the S66 v34 control did the same from Favorites → Options →
+"Siemens mobile.mid" from My Media → Audio → Cosmos at 159.74 s (the
+S66 v34 control did the same from Favorites → Options →
 Ring Tones → More Tones → Startup Melody). The 0602 DSP synthesises MIDI
 itself, as the 0801 does on SGOLD2 ([dsp-midi.md](dsp-midi.md)), with its
 own bank and record format. Times are seconds of guest time, values
@@ -338,8 +335,8 @@ mobile.mid" with all 756 records of the stock's run, the same and in the
 same order, each within one 5 ms slot of the stock's. With the stock's gain
 (command 28 first word 4000) the two captures' levels differ by 0.07 dB, and
 their energy in 0–250 Hz, 250–1000 Hz, 1–4, 4–8 and 8–24 kHz by under 0.1 dB.
-Before FW89 sent the 612F words of item 2 (it sent the PCM ones) the same
-records came out with 2–8 dB more or less in those bands.
+With the PCM path's 612F words instead of item 2's the same records came out with
+2–8 dB more or less in those bands.
 
 ### Speaker response in the emulator
 
@@ -360,7 +357,7 @@ with a different gain in register 50 (S66 media playback: 83).
 
 ### CX70
 
-The CX70v56 stock (lg3 dump, `--device siemens-cx70`, 2026-12-22) drives the same route at its
+The CX70v56 stock (lg3 dump, `--device siemens-cx70`) drives the same route at its
 start-up sound: 5B/5C = 72, 5A = 03, 59 = 30, 52 = 72, 4F = 03, 42 = 02, 50 = 8B at 3.979 s, and
 50 = B9, 42 = 00, 52 = 00, 4F = 00 to switch it off. A key press clicks as on the S66 (44 = 79,
 46 = 67, 42 = 08, 44 = 62). Its route tables are not the S66's bytes; FW89 plays it with the S66's.

@@ -3,7 +3,7 @@
  * SieGSM's radio port (third_party/siegsm/include/siegsm/port/l1hw.h) on FW89: the TPU, RF and
  * AFC drivers of hal/, the DSP manager (platform/dsp.h), the board's EELITE and EEFULL regions,
  * its GPIOs and the power readings; the CPU governor is siegsm_cpu.c's. The port mirrors the
- * drivers one to one, so this file only forwards (doc/siegsm-port.md).
+ * drivers one to one, so this file only forwards (doc/gsm.md).
  */
 #include <errno.h>
 #include <stddef.h>

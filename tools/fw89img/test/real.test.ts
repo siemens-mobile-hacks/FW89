@@ -11,7 +11,7 @@ import { dummyElf, fileHash, runTool, tmpDir } from './helpers.ts';
 const MiB = 0x100000;
 const KiB = 0x400;
 
-// doc/research/flash-and-boot.md
+// doc/hw/flash-and-boot.md
 const EL71 = {
 	bootcore: { name: 'BC85', version: 0x0300 },
 	entry: { pointer: 0xA0090000, cjkt: true, entry: 0xA0090000 },

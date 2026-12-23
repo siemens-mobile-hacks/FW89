@@ -23,7 +23,7 @@
   emu.py esn BASE --device D [--out FLASH.esn]
 
 Run state lives in build/run/NAME/. The given flash and card image are copied there first, so
-they are never modified. See doc/development.md, "Emulator driver".
+they are never modified. See doc/testing.md, "Emulator driver".
 
 A device D+VARIANT is the emulator's board D with other flash chips (FLASH_VARIANTS): a board file
 of its own, build/run/NAME/board.toml, extends the emulator's and replaces each flash peripheral's
@@ -246,7 +246,7 @@ def monitor(name, line, timeout=10.0):
 # --- the phone's time ----------------------------------------------------------------------------
 # The emulator's clock runs by the instructions the phone executes (vcpu-timers): a loaded host
 # slows the phone and its clock alike, so a limit in the phone's time means the same work whatever
-# the load. doc/development.md, "Emulator tests in check.sh".
+# the load. doc/testing.md, "Emulator tests in check.sh".
 
 STM_TIM0 = 0xF4B00010  # the STM's free-running 1 MHz counter (hal/src/stm/stm.c, the stock's too)
 # A limit in the phone's time also ends after this many times its length in the host's.
@@ -589,7 +589,7 @@ def start(name, device, flash, serial=False, wav=False, sdcard=None, accessory=N
         args.append('--rw')
 
     # The emulator ignores a sidecar when it can't identify the flash from the model records at
-    # 0x8FC70, which lie in the firmware slot (doc/research/emulator-audit.md), so ESN and IMEI are
+    # 0x8FC70, which lie in the firmware slot (doc/testing.md), so ESN and IMEI are
     # passed explicitly. imei and esn (a test's own identity, doc/hw/imei.md) win over a sidecar:
     # the emulator then builds the OTP from them alone.
     # otp1 (hex) is the IMEI area's raw bytes instead (FFFFFFFFFFFFFFFF: blank, doc/hw/imei.md):
@@ -653,7 +653,7 @@ def start(name, device, flash, serial=False, wav=False, sdcard=None, accessory=N
         start_bridge(name)
         args += ['--serial', f'unix:{d / "serial.sock"}']
     # Serial-boot mode: a stub waits for the first byte on USART0, then enters the boot ROM, which
-    # loads a program over the serial line (the bsp's boot.sh, doc/research/emulator.md).
+    # loads a program over the serial line (the bsp's boot.sh, doc/testing.md).
     if wait_serial:
         args.append('--wait-for-serial')
     # What the camera's lens sees: image:PNG, video:FILE (looped in guest time) or webcam; dark

@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * Demand paging of a RAM-boot image's paged libraries from fw89.img on the memory card (D89,
- * doc/spikes/S-demand-paging.md), implemented by the chip port (pmb887x_paging.c). A flash image
+ * doc/paging.md), implemented by the chip port (pmb887x_paging.c). A flash image
  * has nothing paged: its state is PAGING_NONE and the calls do nothing.
  */
 #pragma once

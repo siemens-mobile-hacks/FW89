@@ -1,24 +1,28 @@
 # Hardware facts
 
-What FW89 knows about the hardware, one file per topic, written while working. Code that depends on
-a fact cites the file it comes from. [driver-status.md](driver-status.md) sums up, per phone and
-driver, where FW89 stands against the stocks and what is left.
+What FW89 knows about the hardware and about how the stock firmware drives it, one file per topic.
+Code that depends on a fact cites the file and the fact's number, so numbers never change: a dropped
+fact leaves a gap, a new one takes the next number.
+
+[driver-status.md](driver-status.md) sums up where FW89's drivers stand on each phone.
 
 ## Rules
 
 - **Facts only** ([../decisions.md](../decisions.md) D14).
-  - Write down what the hardware needs: register order, values, delays, command formats, which
-    pins do what.
+  - Write down what the hardware needs: register order, values, delays, command formats, which pins
+    do what.
   - Never write how the stock firmware's code is structured, and never copy decompiled code.
 - **Every fact names its source:**
   - Ghidra (program `/es89/EL71`, function and address);
   - a disassembly (file and address);
-  - a bsp file (path and line);
-  - a datasheet (title and page);
-  - an emulator trace (command line).
+  - a hwdb or bsp file (path and line);
+  - a service schematic (file, PDF page, sheet) or a datasheet (title and page);
+  - an emulator trace (command line);
+  - a log or an observation from a physical phone.
 - **Say how sure you are:**
-  - *verified* — seen working, in the emulator or on hardware;
-  - *from stock code* — read in the stock firmware, not yet tried;
+  - *verified* — seen working; say whether in the emulator or on hardware;
+  - *from stock code* — read in the stock firmware or in a trace of it, not yet tried;
+  - *schematic* — drawn in the service schematic, not yet tried;
   - *inference* — concluded, not seen.
 - **Board differences:** a fact that differs between phones gets a row per phone (`el71`, `s75`).
 
@@ -27,8 +31,10 @@ driver, where FW89 stands against the stocks and what is left.
 ```markdown
 # <Topic>
 
+One or two sentences: what this file covers.
+
 ## Summary
-One paragraph: what FW89 has to do.
+What FW89 has to do.
 
 ## Facts
 | # | Fact | Phones | Source | Confidence |
@@ -41,31 +47,114 @@ Step-by-step, where order matters.
 ## Open questions
 ```
 
-## Expected files
+## Index
 
-| File | From task |
+### Phones and boards
+
+| File | What |
 |---|---|
-| `boot-handover.md`, `clocks.md`, `watchdog.md`, `ebu-sdram.md` | T0.4 |
-| `board-el71.md`, `board-s75.md` (service-schematic facts and pin cross-check) | schematics research |
-| `dsp-boot.md`, `dsp-audio-el71.md`, `dsp-audio-s75.md`, `dsp-memory-map.md` | S0.2 |
-| `dsp-aac-el71.md` (where the stock firmware decodes AAC, and its ADIF files) | AAC on the DSP |
-| `audio-scripts.md` (the stock audio routing scripts and their interpreter) | S-audio-scripts |
-| `interrupts.md`, `timers.md`, `usart.md` | T2.1 |
-| `usart-speed.md` (`AT+IPR` and the port's speed on the stock firmware) | fw89-obex-speed (D128) |
-| `nor-flash.md` | T3.1 |
-| `display.md` | T3.2 |
-| `w2182.md` (the S75's W2182: power, host bus, GPIO set-up) | T3.2c |
-| `camera-stock.md`, `camera-sensors.md` (the sensors' frame timing for video, from datasheets) | D138, D140 |
-| `keypad.md` | T3.3 |
-| `mmci.md` | T3.4 |
-| `pmic.md`, `battery.md`, `rtc.md` | T3.5 |
-| [bluetooth-stock.md](bluetooth-stock.md) | Stock Bluetooth board, controller and profile survey across 31 SGOLD-family images |
-| [irda.md](irda.md) | Stock infrared hardware, SIR transport and Ghidra index for 31 SGOLD-family images |
-| [vibra.md](vibra.md) | Stock vibration driver, calibration and PMIC coverage on EL71, S75, E71 and S66 |
-| `radio-capabilities.md` (what the stock firmware announces to the network) | S8.1 |
-| `gsm-l1.md` (TPU, interrupts, sequence), `gsm-l1-rf.md`, `gsm-l1-rf-bright6pla.md` (the E71's transceiver), `gsm-l1-dsp.md`, `gsm-l1-calibration.md` (also IMEI and SIM) | S8.2 |
-| `sim.md` (the card's supply, activation, retries; all three phones) | SIM on hardware |
-| `exit-crashlog.md` (the stock's EXIT region: crash and turn-off record format, writers, readers) | EXIT research |
-| `imei.md` (the IMEI in the flash's OTP: where, how the stock reads it, FW89's read) | IMEI, About |
-| `eefull-write.md` (a new EEFULL block copy the stock's way: the NSG layout, the write order, the stock's reclaim and duplicate rule, FW89's one write, EEFULL 5436's sub-range; the whole format is in sieeeprom's `doc/format.md`) | D130, D132 |
-| `uart-boot.md`, `s75-hardware-run-1.md`, `el71-hardware-run-1.md` (the owner's hardware runs) | T7.5, H1 |
+| [platform.md](platform.md) | the chips, the memory map, the phone families, register documentation |
+| [board-el71.md](board-el71.md), [board-e71.md](board-e71.md), [board-s75.md](board-s75.md), [board-s68.md](board-s68.md) | the four PMB8876 boards: schematic facts, pins, differences |
+| [driver-status.md](driver-status.md) | FW89's drivers per phone, and what was seen on real phones |
+| [schematics.md](schematics.md) | index of the service schematics, how to read them |
+| [stock-firmware.md](stock-firmware.md) | structure of the stock EL71 firmware: tasks, boot order, where components lie |
+| [firmware-versions.md](firmware-versions.md) | stock versions, their audio scripts and DSP streams, which ones FW89 accepts |
+| [el71-hardware-run-1.md](el71-hardware-run-1.md), [s75-hardware-run-1.md](s75-hardware-run-1.md) | facts from the first runs on physical phones |
+
+### Start, clocks and CPU
+
+| File | What |
+|---|---|
+| [boot-handover.md](boot-handover.md) | the state the bootcore leaves, hardware ID |
+| [uart-boot.md](uart-boot.md) | booting over the serial cable: boot ROM and preloader |
+| [clocks.md](clocks.md) | PLL, clock domains, sleep modes |
+| [ebu-sdram.md](ebu-sdram.md) | external bus: flash timings and SDRAM |
+| [watchdog.md](watchdog.md) | the SCU watchdog and the PMIC's |
+| [interrupts.md](interrupts.md), [timers.md](timers.md) | vectors, VIC, FIQ; system tick and clock source |
+| [rtc.md](rtc.md) | the real-time clock |
+
+### Flash and card
+
+| File | What |
+|---|---|
+| [nor-flash.md](nor-flash.md), [flash-chips.md](flash-chips.md) | commands, partitions, protection; the dies the stocks know and their timings |
+| [s75-flash-boot.md](s75-flash-boot.md) | the S75's Intel and Spansion dies at a cold boot |
+| [eefull-write.md](eefull-write.md) | writing an EEPROM block the stock's way |
+| [exit-crashlog.md](exit-crashlog.md) | the stock's crash and turn-off log |
+| [imei.md](imei.md) | where the IMEI is and how it is read |
+| [mmci.md](mmci.md), [el71-card-startup.md](el71-card-startup.md) | the memory card; the stock's start with large clusters |
+
+The stock's flash layout is in [../research/flash-and-boot.md](flash-and-boot.md).
+
+### Display, lights, keys and camera
+
+| File | What |
+|---|---|
+| [display.md](display.md) | the DIF, pixel DMA, the panels and their sequences |
+| [w2182.md](w2182.md), [s75-s68-panels.md](s75-s68-panels.md) | the S75's multimedia chip; the panel variants |
+| [backlight.md](backlight.md) | how each phone lights its display and keypad |
+| [keypad.md](keypad.md), [el71-key-latency.md](el71-key-latency.md) | keypad, END, slider, key codes; key-to-screen time |
+| [vibra.md](vibra.md) | the vibration motor |
+| [camera-stock.md](camera-stock.md), [camera-sensors.md](camera-sensors.md) | camera hardware; the sensors' frame timing |
+| [stock-video-rotation.md](stock-video-rotation.md) | how the stock's player rotates video |
+
+### Power
+
+| File | What |
+|---|---|
+| [pmic.md](pmic.md), [pmic-stock-writes.md](pmic-stock-writes.md) | the PMIC; every register value the stocks write |
+| [battery.md](battery.md) | battery voltage, calibration, temperature, the gauge's curves |
+| [charging.md](charging.md) | charger detection, the charging algorithm, the start reason |
+| [charging-overvoltage.md](charging-overvoltage.md) | **open safety issue**: battery overvoltage while charging |
+
+### Audio and DSP
+
+| File | What |
+|---|---|
+| [dsp-boot.md](dsp-boot.md), [dsp-memory-map.md](dsp-memory-map.md) | starting the DSP with the stock's stream; its memory |
+| [dsp-audio-el71.md](dsp-audio-el71.md), [dsp-audio-s75.md](dsp-audio-s75.md) | the DSP's sound commands |
+| [audio-scripts.md](audio-scripts.md) | the stock's routing scripts and their interpreter |
+| [dsp-midi.md](dsp-midi.md), [srt.md](srt.md) | MIDI synthesis; ring and signal tones |
+| [dsp-aac-el71.md](dsp-aac-el71.md) | where the stock decodes AAC |
+
+### Serial, USB, Bluetooth and infrared
+
+| File | What |
+|---|---|
+| [usart.md](usart.md), [usart-speed.md](usart-speed.md) | the serial port; speed changes with `AT+IPR` |
+| [accessory.md](accessory.md) | telling accessories apart on the connector |
+| [usb.md](usb.md) | the USB controller and connector sequence |
+| [bluetooth.md](bluetooth.md), [bluetooth-stock.md](bluetooth-stock.md) | the controller's UART and sleep; the stock's set-up on every phone |
+| [irda.md](irda.md) | the infrared port |
+
+### GSM and SIM
+
+| File | What |
+|---|---|
+| [gsm-l1.md](gsm-l1.md) | layer 1: timing, TPU, interrupts |
+| [gsm-l1-dsp.md](gsm-l1-dsp.md) | layer 1: the DSP's commands and results |
+| [gsm-l1-rf.md](gsm-l1-rf.md), [gsm-l1-rf-bright6pla.md](gsm-l1-rf-bright6pla.md) | the transceivers |
+| [gsm-l1-calibration.md](gsm-l1-calibration.md) | the calibration blocks |
+| [gsm-l1-sgold.md](gsm-l1-sgold.md) | layer 1 on the PMB8875 |
+| [gsm-call.md](gsm-call.md) | the stock's call control |
+| [radio-capabilities.md](radio-capabilities.md) | what the stock announces to the network |
+| [sim.md](sim.md) | the SIM's supply, activation and protocol |
+
+### Java
+
+| File | What |
+|---|---|
+| [stock-java.md](stock-java.md) | the stock's Java VM |
+
+### SGOLD phones (PMB8875)
+
+| File | What |
+|---|---|
+| [sgold-board-facts.md](sgold-board-facts.md), [sgold-hwid.md](sgold-hwid.md), [sgold-generic.md](sgold-generic.md) | the boards; the hardware check; phones without a board |
+| [sgold-startup.md](sgold-startup.md), [sgold-s66-clocks.md](sgold-s66-clocks.md), [sgold-208-evidence.md](sgold-208-evidence.md) | start-up, clocks, 208 MHz |
+| [sgold-flash.md](sgold-flash.md), [sgold-ffs.md](sgold-ffs.md) | flash layouts, the stock file systems |
+| [sgold-small-panels.md](sgold-small-panels.md), [sgold-r65-peripherals.md](sgold-r65-peripherals.md), [sgold-sirius.md](sgold-sirius.md), [sgold-s66-peripherals.md](sgold-s66-peripherals.md) | displays and keys |
+| [sgold-s66-power.md](sgold-s66-power.md), [sgold-s66-charging.md](sgold-s66-charging.md) | battery, restart, charging |
+| [sgold-s66-dsp.md](sgold-s66-dsp.md), [sgold-s66-card.md](sgold-s66-card.md) | the DSP; the memory card's controller |
+| [sgold-sk65.md](sgold-sk65.md) | the SK65 |
+| [sgold-stock.md](sgold-stock.md), [sgold-ui-speed.md](sgold-ui-speed.md) | the stocks in the emulator; UI speed |

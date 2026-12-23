@@ -12,7 +12,7 @@
   tools/fw89.py mkdata --board B [--debug] (--out IMG [--dir DIR] | --empty)
   tools/fw89.py clean [--board B] [--debug]
 
-build (config fw89, the default), following doc/spikes/S0.1-nuttx.md:
+build (config fw89, the default), following doc/development.md:
   1. boardgen into OUT/gen;
   2. a NuttX build tree OUT/nuttx-<cfg>/: git archive copies of third_party/nuttx, nuttx-apps
      and sieffs (at fs/sieffs/sieffs, which FW89's patch 0005 compiles), with every
@@ -57,7 +57,7 @@ in flasher/s66 beneath it. It needs FW89_FULLFLASH_S66 (or FW89_AUDIO_S66): the 
 that fullflash's audio route, DSP stream and MIDI bank and fails to build without it (D118);
 the private install and undo files go next to the archive (doc/s66-flasher.md). Use flash --board s66 to overlay
 it on a stock S66 emulator copy. This preserves the existing filesystems and requires a
-new output path (doc/spikes/sgold-full.md). With --ram it makes the S66 application cable image in
+new output path (doc/sgold-port.md). With --ram it makes the S66 application cable image in
 build/sgold-132x176-ram/fw89-s66.bin, which bundles the same resources and needs the same
 fullflash: neither reads audio data from the phone's flash.
 It has phoneME's CLDC 1.1 VM with javad (services/java), FW89's host of it (D61):
@@ -560,7 +560,7 @@ def unpack_export(tree, logfile):
     packages[0].unlink()
     export = tree / 'export'
     if not (export / 'libs/libboard.a').exists():
-        raise BuildError('the export has no libboard.a (doc/spikes/S0.1-nuttx.md, caveat 2)')
+        raise BuildError('the export has no libboard.a (doc/development.md, caveat 2)')
     return export
 
 
@@ -589,7 +589,7 @@ def build_export(out, board, cfg, gen, fresh, jobs, logfile, incremental):
     prepare_tree(tree, cfg, gen, fresh, logfile)
 
     # The export leaves out the chip's head object and, unless the final link step ran,
-    # libboard.a (doc/spikes/S0.1-nuttx.md, "make export rather than an external apps
+    # libboard.a (doc/development.md, "make export rather than an external apps
     # directory", caveats 1 and 2), so both are built first.
     log(f'NuttX make export ({board} {cfg})')
     nuttx = tree / 'nuttx'

@@ -1,47 +1,43 @@
-# Stock firmware versions in the owner's fullflashes
+# Stock firmware versions
 
-## Summary
+Which stock firmware versions of the SGOLD2 phones exist, where their audio routing script
+([audio-scripts.md](audio-scripts.md)) and mask 0801 DSP startup stream ([dsp-boot.md](dsp-boot.md))
+are, and which ones FW89 accepts. It comes from a scan of a collection of Siemens fullflashes and
+backups with `tools/fw_scan.py`. The page gives versions, addresses and hashes only. Files are
+counted, never named: their names carry phone identifiers.
 
-The owner keeps several hundred Siemens fullflashes and backups. `tools/fw_scan.py` reads each
-one (read-only) and identifies the model, the software version and the bootcore. It also finds
-the audio routing script ([audio-scripts.md](audio-scripts.md)) and the mask 0801 DSP startup
-stream ([dsp-boot.md](dsp-boot.md)) the way FW89 finds them, and checks whether the script
-interpreter is the EL71v45 code. This page lists what it found. It gives versions, addresses and
-hashes only. Files are counted, never named: their names carry phone identifiers.
-
-The result for FW89: every released EL71, S75 and S68 version in the collection runs the same
-interpreter core as EL71v45. All dumps of one version agree on the script and the stream.
-Eighteen versions of the three phones carry a script (with the owner's S68v31). The boards'
-`[audio] script_sha256` now accept 17 of them, through 11 distinct scripts. Not accepted: S75
-v24 (an older interpreter build) and the v00/v02 prototypes, which carry no script.
+Every released EL71, S75 and S68 version from the scan, except S75 v24 and v26, runs the same
+interpreter core as EL71v45, and all dumps of one version agree on the script and the stream.
+`[audio] script_sha256` in `boards/*.toml` accepts 11 distinct scripts, which cover 17 of the 18
+versions of the three phones that carry one. Not accepted: S75 v24 (an older interpreter build) and
+the v00/v02 prototypes, which carry no script.
 
 ## Method
 
-`tools/fw_scan.py scan DIR... --json OUT` and `tools/fw_scan.py summary OUT` (run 2026-12-12 over
-the owner's two fullflash folders: 382 files of at least 1 MiB). The fields come from these places:
+`tools/fw_scan.py scan DIR... --json OUT` and `tools/fw_scan.py summary OUT`, over 382 files of at
+least 1 MiB. The fields come from these places:
 
 - **Container:** an x65flasher `.fbk` backup has a 16-byte header (`FBK\0`, u32 1, u32 base
   A0000000, u32 size) before the flash bytes. Every other file is a raw image from A0000000.
-- **Bootcore:** the name at 0x870 or 0xC70 and the version at 0x200 or 0x1200, followed by
-  `LS`. These are the places tools/fw89img and FW89's board detection read (D84).
-- **Model record:** the model (16 bytes, NUL-padded) just before `SIEMENS` at 0x8FC80 on SGOLD
-  and SGOLD2 images, or at 0x7FF80 on E-GOLD images. The language pack name (`lg1`, …) is 0x10
-  before the model, and the software version byte is 0x30 before `SIEMENS`, read as hex: 0x45
-  is v45.
-- **Family:** the model's bsp board file (pmb887x-emu bsp `lib/data/board/siemens-*.toml`, the
-  base it includes). If the model has none, the bootcore decides: BC65 is SGOLD, BC75 and BC85
-  are SGOLD2.
-- **Script:** `tools/audio_scripts.py find_scripts()`, hashed over the length in the firmware's
-  own table, as fw89img does.
+- **Bootcore:** the name at 0x870 or 0xC70 and the version at 0x200 or 0x1200, followed by `LS`.
+  These are the places tools/fw89img and FW89's board detection read (D84).
+- **Model record:** the model (16 bytes, NUL-padded) just before `SIEMENS` at 0x8FC80 on SGOLD and
+  SGOLD2 images, or at 0x7FF80 on E-GOLD images. The language pack name (`lg1`, …) is 0x10 before
+  the model, and the software version byte is 0x30 before `SIEMENS`, read as hex: 0x45 is v45.
+- **Family:** the model's bsp board file (`siemens-*.toml`, the base it includes). If the model has
+  none, the bootcore decides: BC65 is SGOLD, BC75 and BC85 are SGOLD2.
+- **Script:** `tools/audio_scripts.py find_scripts()`, hashed over the length in the firmware's own
+  table, as fw89img does.
 - **Stream:** a record chain from a 256-word PLOAD to P:0000 up to a BRANCH, with at least 4000
-  program words, hashed as `[dsp] stream_sha256` is. The build's `tools/dsp_bundle.py` (`find_stream()`) uses this rule; the run-time `dsp_stream_search()` it replaced (D12, 2026-12-14) did too. The
-  0800 stream starts with a short PLOAD to P:0006 and is not listed.
+  program words, hashed as `[dsp] stream_sha256` is. The build's `tools/dsp_bundle.py`
+  (`find_stream()`) uses this rule. The 0800 stream starts with a short PLOAD to P:0006 and is not
+  listed.
 - **Code:** the EL71v45 interpreter core (A0510B00–A05123BD, from audio_routing_get_script_version
-  to the end of audio_routing_get_selector_value) and the executor (A04B33E0–A04B383B) are
-  placed in the file by exact 16-byte pieces. Each 128-byte block is aligned on its own, and the
-  file's halfwords are compared with them. Both halves of a BL count as equal. The reference's
-  literal-pool words (the targets of its PC-relative `ldr`) are left out. 100% means the same
-  code apart from branch offsets and literal pools.
+  to the end of audio_routing_get_selector_value) and the executor (A04B33E0–A04B383B) are placed in
+  the file by exact 16-byte pieces. Each 128-byte block is aligned on its own, and the file's
+  halfwords are compared with them. Both halves of a BL count as equal. The reference's literal-pool
+  words (the targets of its PC-relative `ldr`) are left out. 100% means the same code apart from
+  branch offsets and literal pools.
 
 ## Facts
 
@@ -55,42 +51,45 @@ the owner's two fullflash folders: 382 files of at least 1 MiB). The fields come
 | 6 | **The script header's version word grows with the software version:** EL71 v12 1F, v22 21, v31 22, v41 and v45 25; S68 v31 16, v38 1B, v47 and v52 1E; S75 v24 29, v26 to v32 2A, v35 2C, v40 2D, v42 to v52 2E. Word 1 (hardware ID): EL71 28, S68 24, S75 20, SL75 2E, C81 2C, M81 25, C68 2D. Versions that share the version word share the script: EL71 v41 = v45, S68 v47 = v52, S75 v42 and v52 = v47, S75 v26 = v31 = v32. | sgold2 | scan | verified |
 | 7 | **Older 0801 streams follow dsp-boot.md fact 25:** S75 v31/v32 (= S68v31's stream), S75 v35, S75 v24 and EL71 v12 each have the same container layout as S75v40's or EL71v45's stream (the same DLOAD destinations, BRANCH P:0020, 34–36 records). Of the 32 trampolines at P:1FC0 only IDs 51 and 52, which point into the stream's own code, differ. The program ends earlier (P:1868–P:195C), and D-RAM differs in at most 5 of 452 words. EL71 v22 to v45 and S68 v38 to v52 share their phone's accepted stream. | el71, s75, s68 | `tools/fw_scan.py` stream records compared with S75v40 and EL71v45 | from stock data |
 | 8 | **SGOLD (x65) firmware** (S65, CX65, CX70, CX75, C75, CF75, M75, SL65, …) holds the command names (`ASetAmpG`, `CallSubC`, `DConfJTab`, `ExtLSMic`), but no script with the format words 2, 22, 1, 4, and its code shares about 12% with the EL71v45 core. Its interpreter is another generation. | sgold | scan | verified |
-| 9 | **The MIDI bank's address tells the EL71 version, and vkp patches can change the script.** The stock MIDI bank (dsp-midi.md fact 3, its SHA-256) is at 0xA086BA64 in all 12 EL71v45 dumps and in no other version (v41 0xA0869520, v31 0xA0865F68, v22 0xA085E084, v12 0xA085E238); each version has exactly one script candidate by the format words, at the address in the table below. Two speaker patches made for the owner's EL71v45 (2026-11-10/11, kept outside the repository: a speaker gain boost and a flat-speaker EQ cancel) rewrite the speaker's gain ladder at 0xA0817C24–0xA0817D1E, inside the v45 script (0xA081112E, 0x3836 words): the script's hash becomes 9e20ae11… or b6444af5… instead of c3151985…, so FW89 accepts no script in that firmware. Patch 10541 (SDHC) and FW89's card-boot vkp change nothing in it. | el71 | the dumps; the vkp files' addresses applied to EL71v45 and hashed | verified (data); which patch the owner's phone carries: open |
+| 9 | **The MIDI bank's address tells the EL71 version, and vkp patches can change the script.** The stock MIDI bank (dsp-midi.md fact 3, its SHA-256) is at 0xA086BA64 in all 12 EL71v45 dumps and in no other version (v41 0xA0869520, v31 0xA0865F68, v22 0xA085E084, v12 0xA085E238); each version has exactly one script candidate by the format words, at the address in the table below. Two speaker patches for EL71v45 (kept outside the repository: a speaker gain boost and a flat-speaker EQ cancel) rewrite the speaker's gain ladder at 0xA0817C24–0xA0817D1E, inside the v45 script (0xA081112E, 0x3836 words): the script's hash becomes 9e20ae11… or b6444af5… instead of c3151985…, so FW89 accepts no script in that firmware. Patch 10541 (SDHC) and FW89's card-boot vkp change nothing in it. | el71 | the dumps; the vkp files' addresses applied to EL71v45 and hashed | verified (data) |
 
 ## EL71, S75 and S68 versions
 
-"Dumps": files of that version. Hashes are SHA-256 prefixes; the full ones are in the boards'
-lists. Code: interpreter core / executor (fact 4, 5).
+"Dumps": files of that version. Hashes are SHA-256 prefixes; the full ones are in the boards' lists.
+Code: interpreter core / executor (fact 4, 5).
 
 | Phone | SW | Dumps | Script | Words | Hdr ver | Script hash | Accepted | 0801 stream | Stream hash | Accepted | Code |
 |---|---|---|---|---|---|---|---|---|---|---|---|
 | EL71 | v00 | 1 | none | | | | | A0C8D3CC | 79919284 | no | 80.0 / 81.3 |
-| EL71 | v12 | 1 | A080135A | 0x37DA | 1F | 32112aad | yes (new) | A0C6EF1C | ad794220 | **no** (FW89 loads its own DSP code on the EL71: not checked against this stream) | 100 / 99.6 |
-| EL71 | v22 | 1 | A08036BE | 0x37F1 | 21 | 98573ed4 | yes (new) | A0C70098 | e8c1e3dd | yes | 100 / 99.6 |
-| EL71 | v31 | 1 | A080B5AE | 0x37F1 | 22 | e777eaa6 | yes (new) | A0C7B34C | e8c1e3dd | yes | 100 / 99.8 |
+| EL71 | v12 | 1 | A080135A | 0x37DA | 1F | 32112aad | yes | A0C6EF1C | ad794220 | **no** (FW89 loads its own DSP code on the EL71: not checked against this stream) | 100 / 99.6 |
+| EL71 | v22 | 1 | A08036BE | 0x37F1 | 21 | 98573ed4 | yes | A0C70098 | e8c1e3dd | yes | 100 / 99.6 |
+| EL71 | v31 | 1 | A080B5AE | 0x37F1 | 22 | e777eaa6 | yes | A0C7B34C | e8c1e3dd | yes | 100 / 99.8 |
 | EL71 | v41 | 8 | A080EC66 | 0x3836 | 25 | c3151985 | yes (= v45) | A0C8080C | e8c1e3dd | yes | 100 / 99.8 |
 | EL71 | v45 | 12 | A081112E | 0x3836 | 25 | c3151985 | yes | A0C83C18 | e8c1e3dd | yes | 100 / 100 |
 | S68 | v02 | 1 | none | | | | | A0C46F50 | e472d85f | no | 80.0 / 66.9 |
-| S68 | v31 | (owner's) | A03BC952 | 0x3899 | 16 | 9f98e356 | yes | A0DB92FC | bd3e715d | yes | |
-| S68 | v38 | 1 | A03BE772 | 0x38CB | 1B | e4e273bb | yes (new) | A0DBDEE8 | c7e5cd6a | yes | 100 / 99.6 |
+| S68 | v31 | – | A03BC952 | 0x3899 | 16 | 9f98e356 | yes | A0DB92FC | bd3e715d | yes | |
+| S68 | v38 | 1 | A03BE772 | 0x38CB | 1B | e4e273bb | yes | A0DBDEE8 | c7e5cd6a | yes | 100 / 99.6 |
 | S68 | v47 | 1 | A03BD4EE | 0x3A13 | 1E | 1119f9c1 | yes (= v52) | A0DBD180 | c7e5cd6a | yes | 100 / 99.6 |
 | S68 | v52 | 2 | A03BD822 | 0x3A13 | 1E | 1119f9c1 | yes | A0DBD9C4 | c7e5cd6a | yes | 100 / 99.6 |
 | S75 | v24 | 1 | A03F67DE | 0x3AC4 | 29 | d4a86051 | **no** (older interpreter, fact 4) | A0CC4968 | 930f50c4 | no | 95.6 / 81.3 |
 | S75 | v26 | 1 | A0DDB99E | 0x3B0F | 2A | d59399ea | (= v31) | A11B861C | bd3e715d | (= v31) | 95.6 / 81.3 |
-| S75 | v31 | 1 | A03F8522 | 0x3B0F | 2A | d59399ea | yes (new) | A0CBB448 | bd3e715d | yes (new) | 100 / 97.6 |
-| S75 | v32 | 3 | A03F8DA2 | 0x3B0F | 2A | d59399ea | yes (new) | A0CBC2E4 | bd3e715d | yes (new) | 100 / 97.6 |
-| S75 | v35 | 3 | A03F9116 | 0x3B57 | 2C | b29f7426 | yes (new) | A0CBCB30 | 0b460f72 | yes (new) | 100 / 97.6 |
+| S75 | v31 | 1 | A03F8522 | 0x3B0F | 2A | d59399ea | yes | A0CBB448 | bd3e715d | yes | 100 / 97.6 |
+| S75 | v32 | 3 | A03F8DA2 | 0x3B0F | 2A | d59399ea | yes | A0CBC2E4 | bd3e715d | yes | 100 / 97.6 |
+| S75 | v35 | 3 | A03F9116 | 0x3B57 | 2C | b29f7426 | yes | A0CBCB30 | 0b460f72 | yes | 100 / 97.6 |
 | S75 | v40 | 8 | A03F95E2 | 0x3B27 | 2D | 49a32346 | yes | A0CBF584 | c7e5cd6a | yes | 100 / 97.6 |
 | S75 | v42 | 2 | A03F76FE | 0x3B90 | 2E | 7dc9f2a9 | yes (= v47) | A0CBBB74 | c7e5cd6a | yes | 100 / 97.6 |
 | S75 | v47 | 11 | A03F8CF2 | 0x3B90 | 2E | 7dc9f2a9 | yes | A0CBE718 | c7e5cd6a | yes | 100 / 97.6 |
 | S75 | v52 | 1 | A03F9252 | 0x3B90 | 2E | 7dc9f2a9 | yes (= v47) | A0CBF610 | c7e5cd6a | yes | 100 / 97.6 |
 
-The S68v31 row is the owner's phone (dsp-boot.md fact 25, D85); the scanned folders hold no S68v31
-dump. Each newly accepted script was cross-tested, `test/host/tools/test_route_script.py` with
-`FW89_FULLFLASH_<B>` set to one dump of the version: 624 request sequences each, the C
-interpreter and `audio_scripts.py` gave the same writes and commands (2026-12-12). EL71 v12, v22,
-v31 and S68 v38 are single dumps. They are accepted because their scripts fit the version series
-of fact 6, decode without errors in the cross-test and come with an unmodified interpreter.
+The S68v31 row comes from a phone outside the scanned folders (dsp-boot.md fact 25, D85). Every
+accepted script passes `test/host/tools/test_route_script.py` with `FW89_FULLFLASH_<B>` set to a
+dump of the version: over 624 request sequences the C interpreter and `audio_scripts.py` give the
+same writes and commands. EL71 v12, v22, v31 and S68 v38 are single dumps. They are accepted because
+their scripts fit the version series of fact 6, decode without errors and come with an unmodified
+interpreter.
+
+**E71:** v45 is the only version FW89 has data for: script at 0xA080A686, 0x3343 words, stream
+e8c1e3dd at 0xA0C77414 ([board-e71.md](board-e71.md)). It is not part of the scan.
 
 ## Other SGOLD2 models
 
@@ -114,9 +113,9 @@ of fact 6, decode without errors in the cross-test and come with an unmodified i
 | S120 (prototype) | v00 | 1 | none | | 55.1 / 38.9 | 31d9b6e5, e472d85f |
 | X75 (prototype) | v00 | 3 | none | | 19.2 / – | 1d30512b (one) |
 
-No E71 or CL61 firmware is in the collection.
+No E71 or CL61 firmware was in the scanned folders.
 
-## The collection
+## The scanned files
 
 382 files of at least 1 MiB (the rest are notes, ESN files and tools):
 

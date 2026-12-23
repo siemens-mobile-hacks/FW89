@@ -1,9 +1,8 @@
 # Stock analysis per phone
 
 What a board accepts and how it drives its hardware comes from that phone's stock firmware, read
-over the owner's dumps by a tool, not from one emulator profile or one handset (D84 amendment
-2026-12-16). Before this, each new phone met "Invalid HW" or a dark screen first and was fixed
-afterwards, one handset at a time. This page is the procedure that avoids it.
+over the owner's dumps by a tool, not from one emulator profile or one handset. This page is the
+procedure for a new topic, phone or stock version.
 
 ## Inputs
 
@@ -34,10 +33,10 @@ board data before anything is flashed.
 
 | Topic | Extractor | Checked against | State |
 |---|---|---|---|
-| Hardware check (straps, mobile type, stock ID) | `tools/re/stock_hwid.py` | boardgen `R65` | SGOLD checked; SGOLD2 reported ([hw/sgold-hwid.md](hw/sgold-hwid.md)) |
+| Hardware check (straps, mobile type, stock ID) | `tools/re/stock_hwid.py` | boardgen `R65` | SGOLD checked; SGOLD2 reported only ([hw/sgold-hwid.md](hw/sgold-hwid.md)) |
 | Flash chips the stock supports | `tools/re/stock_flash.py` | overlay `[detect] flash`, boardgen dies | every dump checked; boards by layout and command set ([hw/flash-chips.md](hw/flash-chips.md)) |
-| Backlight path (which switch starts VBOOST, master, PWM order) | `tools/re/stock_light.py` (trace-based: the EL71/E71 choice is initialised data, [hw/backlight.md](hw/backlight.md) fact 2) | overlay `[light]`, boardgen R65 boards | checked on every stock that reaches light-on in the emulator; 2026-12-17 over the 79 distinct SGOLD dumps of the local fullflash folders: 71 VBOOST_EN, none LED2, 8 not classified (no light-on within 45 s, an emulator start timeout, or a first light-on at the user's level 1 with 07 outside the 50 ms window) |
-| Bootcore service hook (header address, boot key in EELITE) | `tools/re/stock_bootsvc.py` | `FW89_HOOK` in the tool, kept in step with `platform/power/bootsvc.c` and its placement | SGOLD checked (header 0xA0080100, EELITE 0xA0FE0000 or 0xA0020000); EL71/E71 checked (0xA008FE00); S75 (0xA0080100) and S68 (0xA008FE00) reported: FW89's 132x176 SGOLD2 image has no hook ([hw/uart-boot.md](hw/uart-boot.md) facts 20-28) |
+| Backlight path (which switch starts VBOOST, master, PWM order) | `tools/re/stock_light.py` (trace-based: the EL71/E71 choice is initialised data, [hw/backlight.md](hw/backlight.md) fact 2) | overlay `[light]`, boardgen R65 boards | checked on every stock that reaches light-on in the emulator. Of 79 distinct SGOLD dumps: 71 VBOOST_EN, none LED2, 8 not classified (no light-on within 45 s, an emulator start timeout, or a first light-on at the user's level 1 with 07 outside the 50 ms window) |
+| Bootcore service hook (header address, boot key in EELITE) | `tools/re/stock_bootsvc.py` | `FW89_HOOK` in the tool, kept in step with `platform/power/bootsvc.c` and its placement | checked on every phone: header 0xA0080100 on the SGOLD phones and the S75, 0xA008FE00 on the EL71, E71 and S68; EELITE at 0xA0FE0000 or 0xA0020000 on SGOLD, 0xA0040000 on SGOLD2 ([hw/uart-boot.md](hw/uart-boot.md) facts 20-31) |
 
 ## Running it
 
@@ -55,6 +54,5 @@ A new phone or a new stock version: add its dump, run the checks, then build.
 
 A project for a phone is prepared like `EL71` (`/workspace/ghidra-load/prepare-project.sh`: the
 wiki's analysis options, IO region, RAM dump, swilib types and symbols), then auto-analysed
-headless. The `S66` project was only imported; it was auto-analysed on 2026-12-16 without the
-wiki's options (embedded media on). The other SGOLD phones have no project yet: the extractors
-work on the dumps alone, and a project is made when a topic needs one.
+headless. The `S66` project was analysed without the wiki's options. The extractors work on the
+dumps alone and need no project.

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
 """Demand paging of a RAM-boot image from fw89.img on the card (D89,
-doc/spikes/S-demand-paging.md), in the emulator's serial-boot mode, for one board.
+doc/paging.md), in the emulator's serial-boot mode, for one board.
 
 The debug payload is loaded over the cable by boot.sh (as test/emu/ramboot_test.py does) with a
 directory card holding the same payload as fw89.img and short audio files. Checks:

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""powerd in the emulator (doc/tasks/T4.3-powerd.md, doc/powerd.md), for one board.
+"""powerd in the emulator (doc/powerd.md), for one board.
 
 The emulator's charger delivers no current and its battery doesn't respond to it
 (doc/emu-gaps/2026-12-14-charging-supervision.md), so the battery levels and the charger are
@@ -28,7 +28,7 @@ tools/emu/emu.py's BATTERY_MV, above every board's low alert. Three instances ru
     4. A charger (faked): "ui: battery N charging", the charging toast. Screenshot.
     5. Low battery (faked voltage): "powerd: alert low", the dialog. Screenshot. OK closes it;
        back above 10 % and low again while the boot screen is up ("ui-alert boot"): the dialog
-       waits for the boot screen to close (T6.4). Then empty (the idle cut-off, held for 30 s of
+       waits for the boot screen to close. Then empty (the idle cut-off, held for 30 s of
        the phone's time): "powerd: alert empty", the countdown dialog (screenshot), the UI's switch-off after it,
        "powerd: shutdown request", "powerd: sync", "power: off", and in the trace
        SUPPLY_ENABLE_1 = 0x0D, the backlight off, then POWER = POWEROFF.
@@ -37,7 +37,7 @@ tools/emu/emu.py's BATTERY_MV, above every board's low alert. Three instances ru
     6. "powerd: start mode=charge reason=charger", the UI before the DSP, the charging screen
        (screenshot) with its pulse, no "fw89_main: dsp" until END is held. The backlight times
        out (5 s set over the bus), the pulse stops while dark, and a key only lights the screen
-       again (T6.4). END held: "powerd: switch on", the boot screen until the DSP, audiod and
+       again. END held: "powerd: switch on", the boot screen until the DSP, audiod and
        mediad have started, then the home screen.
     7. After a reset (charge-only again): the charger taken out ("fake-charger none") switches
        the phone off: "powerd: shutdown charger-removed", "power: off".

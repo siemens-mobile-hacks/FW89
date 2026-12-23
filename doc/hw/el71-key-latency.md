@@ -1,8 +1,11 @@
 # EL71 key latency
 
+How long a key press takes until the picture is on the EL71's display, on the phone and in the
+emulator, and how to measure it again.
+
 ## Measurements on the phone
 
-The owner's EL71 (HWID 408, debug image 7bcc2e0d, 208 MHz, two boots on 2026-12-20 with GSM off),
+The owner's EL71 (HWID 408, debug image 7bcc2e0d, 208 MHz, GSM off),
 from the image's own `ui-stats:` lines (one per frame drawn after a key; fields as in
 [sgold-ui-speed.md](sgold-ui-speed.md)). 739 frames: median 68 ms, 90th percentile 155 ms,
 largest 762 ms. Averages by key:

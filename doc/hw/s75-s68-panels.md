@@ -1,8 +1,9 @@
 # S75 and S68 display variants
 
-Ghidra S75v47 and S68v52, ARM little endian. Values are hexadecimal except
-times, counts and coordinates. See [display facts 39–41](display.md) and
-[W2182 facts 38 and 42](w2182.md) for detection and the v40 bus trace.
+How the stock S75 and S68 pick their panel driver, and the command sequences of the S75's PCF8882
+and LR38826A. From Ghidra S75v47 and S68v52, ARM little endian. Values are hexadecimal except times,
+counts and coordinates. See [display facts 39–41](display.md) and [W2182 facts 38 and 42](w2182.md)
+for detection and the v40 bus trace.
 
 ## Selection
 

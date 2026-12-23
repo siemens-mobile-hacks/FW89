@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * NuttX's shell (NSH, apps/nshlib) for the debug console: cat, ls, cp, ps, free, df, mount,
- * hexdump... (doc/development.md, "Debug commands"; D100). One session lives for the whole run, so
+ * hexdump... (doc/debug-console.md, "Debug commands"; D100). One session lives for the whole run, so
  * cd and set carry over from line to line; its commands run on the calling thread and write to
  * the console (stdout, stderr).
  */

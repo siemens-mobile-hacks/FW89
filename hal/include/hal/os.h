@@ -66,7 +66,7 @@ void hal_os_wakeups_reset(void);
 
 /*
  * Locks with opaque storage. HAL_OS_OPAQUE_SIZE covers the OS's semaphore and mutex types in
- * every configuration S0.1 measured; the OS adapter checks it with static_assert.
+ * every NuttX configuration measured; the OS adapter checks it with static_assert.
  */
 #define HAL_OS_OPAQUE_SIZE  48
 #define HAL_OS_OPAQUE_ALIGN 8

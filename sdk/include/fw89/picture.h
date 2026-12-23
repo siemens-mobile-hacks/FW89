@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * Picture files (the Pictures viewer; doc/mediad.md, "Pictures"): JPEG (baseline and
+ * Picture files (the Pictures viewer; doc/pictures.md): JPEG (baseline and
  * progressive), PNG, GIF (animated), WebP (lossy and lossless, not animated), BMP, WBMP, TGA,
  * PNM (P5, P6) and ICO, decoded into an RGB565 copy no larger than a box.
  *

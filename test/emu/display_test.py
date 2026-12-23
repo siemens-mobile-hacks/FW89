@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""Acceptance run of the display (doc/tasks/T3.2-display.md) in the emulator.
+"""Acceptance run of the display (doc/hw/display.md) in the emulator.
 
 For one board: builds FW89's debug image (tools/fw89.py build --debug), makes a flash from the
 user's fullflash, boots it with the serial console and a PMIC and GPIO trace, sends

@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 #
-# audiod's decoder registry and the ARM fallback decoders (T5.1). POSIX only, plus lib/tags
+# audiod's decoder registry and the ARM fallback decoders. POSIX only, plus lib/tags
 # and the vendored codecs, so it builds for the host tests and for the phone. Needs the
 # fw89_tags target. FW89_DEC_FLAGS (a list) is added to FW89's own decoder sources.
 option(FW89_DEC_MP3 "MP3 decoding" ON)

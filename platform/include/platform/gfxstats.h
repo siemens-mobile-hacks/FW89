@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * The graphics path's cost by stage (debug builds on the phones; doc/spikes/S-display-path.md):
+ * The graphics path's cost by stage (debug builds on the phones; doc/display-path.md):
  * each stage adds its STM time and pixels to a counter, and "fw89 gfx-stats" prints the counters
  * since the last reset, one line per stage that ran:
  *

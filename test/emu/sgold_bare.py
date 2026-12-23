@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""Shared bare flash launch and S66 cable diagnostics. See doc/spikes/sgold-bare.md."""
+"""Shared bare flash launch and S66 cable diagnostics. See doc/sgold-port.md."""
 import argparse
 import filecmp
 import hashlib

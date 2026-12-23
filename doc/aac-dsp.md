@@ -1,26 +1,28 @@
 # AAC-LC synthesis on the TeakLite DSP
 
+FW89 decodes AAC-LC as it does MP3: Helix unpacks the bitstream on the ARM, and the DSP does the
+rest and usually plays the result itself. This covers what is AAC's own; the worker, direct output
+and the driver are MP3's ([mp3-dsp.md](mp3-dsp.md)).
+
 ## What runs where
 
-On EL71, E71, S75 and S68 the `aac-dsp` backend (ADTS) and `m4a-dsp` (MP4) are the automatic
-choice for AAC-LC, in files and video soundtracks alike (D122). This follows MP3's approach
-([mp3-dsp.md](mp3-dsp.md), D108), which follows cx75_helix_decoder's.
-[Helix](../third_party/codec-helix) runs on the ARM for the bitstream only: the ICS info, scale
-factors, TNS and stereo side information, and Huffman decoding. Each frame's channel element then
-goes to the DSP as one job. The DSP does **dequantization, mid/side and intensity stereo, TNS,
-the IMDCT, windowing and the overlap**, and returns 16-bit PCM or plays it itself.
+On EL71, E71, S75 and S68 the `aac-dsp` backend (ADTS) and `m4a-dsp` (MP4) are the automatic choice
+for AAC-LC, in files and video soundtracks alike (D122). [Helix](../third_party/codec-helix) runs on
+the ARM for the bitstream only: the ICS info, scale factors, TNS and stereo side information, and
+Huffman decoding. Each frame's channel element then goes to the DSP as one job. The DSP does
+**dequantization, mid/side and intensity stereo, TNS, the IMDCT, windowing and the overlap**, and
+returns 16-bit PCM or plays it itself.
 
 HE-AAC (SBR, parametric stereo) and ADIF stay on PacketVideo's `pvaac` (D106): `helix_open()`
 refuses them, and the registry goes on to the next backend. `helix-aac`, `helix-m4a` (Helix alone,
-on the ARM) and `pvaac` can still be chosen by name. `audio.dsp_decoders=0` in a debug build turns
-FW89's DSP decoders off.
+on the ARM) and `pvaac` can still be chosen by name ([audiod-decoders.md](audiod-decoders.md)).
 
 [dec_aac.c](../services/audiod/decoder/src/dec_aac.c) does the framing, the MP4 edit lists
 (gapless trimming) and seeking, as for `helix-aac`.
 [aac_helix_dsp.c](../services/audiod/decoder/src/aac_helix_dsp.c) plugs into Helix's
-`AACSetDsp()` hooks and builds the jobs. With a supported EQ, the PCM stays on the DSP and plays
-from there ([mp3-dsp.md](mp3-dsp.md) "Direct output"). Otherwise it comes back to the ARM.
-Video soundtracks take the readback path, never direct output, as for MP3 (owner, 2026-12-18).
+`AACSetDsp()` hooks and builds the jobs. The PCM stays on the DSP and plays from there
+([direct output](mp3-dsp.md#direct-output)) or comes back to the ARM. Video soundtracks always take
+the readback path, as for MP3.
 
 ## One job
 
@@ -34,14 +36,13 @@ The data follows the header.
 
 - **Quantized path.** Helix's `dequantize()` hook offers every channel element without PNS: its
   scale factor bands in window groups, its stereo bands and its TNS filters with their LPC
-  coefficients. Helix's fork (codec-helix 714eff8) adds TNS, short blocks and pulse data to the
-  hook. Pulses are already in the quantized values. Each band becomes a 3-word segment: its first
-  coefficient and window count, its length, and the gain sf − 100. Each value becomes one word,
-  sign and magnitude.
+  coefficients. Pulses are already in the quantized values. Each band becomes a 3-word segment: its
+  first coefficient and window count, its length, and the gain sf − 100. Each value becomes one
+  word, sign and magnitude.
   - A magnitude above 351 is sent as a patch with its value, computed on the ARM
     (`aac_synth_big()`, an integer cube root).
   - A band whose gain is below −76 gives zeros and is left out; its patches stay.
-  - The DSP dequantizes as 2^(gain/4) × q^(4/3): a 256-entry q^(4/3) table in Q19, a Q14 fraction
+  - The DSP dequantizes as 2^(gain/4) × q^(4/3): a q^(4/3) table in Q19, a Q14 fraction
     for gain mod 4 and a shift.
   - Then come mid/side and intensity stereo, as Helix's `StereoProcess()` orders them: the
     intensity factor 2^(−sf/4) as Q14 and a shift, with the sign. Then TNS: Helix's
@@ -59,7 +60,7 @@ The IMDCT is a DCT-IV of 1024 or 8 × 128 coefficients. It runs as a pre-twiddle
 exp(−iπ(k + 1/4)/M), a complex radix-2 FFT of M/2 and a post-twiddle by exp(−iπk/M). The
 transform's input is shifted by a fixed exponent per block length (−1 long, +2 short), so full
 scale leaves the FFT at 2^27. That gives 16 times headroom for the overlap's aliasing and coding
-noise, and a peak-based block exponent was dropped: it cost up to 21 LSB against Helix.
+noise. A peak-based block exponent instead costs up to 21 LSB against Helix.
 
 The windows are the sine and KBD windows of the standard, in Q15; they are computed by
 [aac_tables.py](../dsp/aac/aac_tables.py). Each window sequence (long, start, eight short, stop)
@@ -75,7 +76,8 @@ is one shift:
 Against FFmpeg the model measures 78.5–79.0 dB on the LC fixtures (Helix 86.6–90.4 dB,
 PacketVideo lower), at most 5 LSB. Against Helix it is within 6 LSB (PNS included);
 `test_bounded_error` allows 8.
-16-bit twiddles and windows cost most of it; the half-scale overlap costs 1.6 dB.
+16-bit twiddles and windows cost most of it; the half-scale overlap costs 1.6 dB. The DSP's 36-bit
+accumulators and its memory leave no room for wider ones.
 
 ## Fallback and ownership
 
@@ -98,14 +100,14 @@ Each frame plays in two halves of at most 512 frames, so that a half fits the FI
 
 Gapless trimming and seeks set head and the frame counts, as for MP3 granules. A frame that fails
 plays silence. Everything else, the FIFO, the gain, leaving direct output and a busy DSP, is
-MP3's ([mp3-dsp.md](mp3-dsp.md) "Direct output"). That includes the gap of about 31 ms when a
-packet channel starts, which the owner accepted (D108).
+MP3's ([mp3-dsp.md](mp3-dsp.md#direct-output)), with the same gap of about 31 ms when a packet
+channel starts.
 
 ## Memory
 
 | DSP words | Use |
 | --- | --- |
-| P:1A5E–1E60 | the job program, in the codec overlay shared with FLAC and MP3 (FIR's code from 1E86) |
+| P:1A5E–1E60 | the job program, in the codec overlay shared with FLAC and MP3 (EQ, FIR or SBC code follows from 1E64) |
 | P:1EB1–1FBF | MP3's worker, which runs AAC's jobs too |
 | D:0A00–11FF | overlap, two channels of 1024 16-bit values |
 | D:1200–19FF | channel 0's coefficients, 1024 32-bit values |
@@ -133,7 +135,7 @@ The ranges are in [dsp-memory-map.md](hw/dsp-memory-map.md) fact 39.
 [dsp_aac_code.h](../platform/dsp/dsp_aac_code.h) and the C model's
 [tables](../services/audiod/decoder/src/aac_synth_tables.h).
 
-## Reproducing the checks
+## Tests
 
 - `dsp.aac_teakra` (host, after `dsp/tools/build-teakra.sh`) runs random jobs and the jobs of a
   real stream through the DSP program in Teakra and compares the PCM with the C model. The
@@ -151,4 +153,19 @@ The ranges are in [dsp-memory-map.md](hw/dsp-memory-map.md) fact 39.
 
 ## Measurements
 
-See D122 for the ARM load per bitrate.
+ARM load while playing a 20 s stereo stream through audiod (EL71 emulator, debug image, GSM off;
+`cpu-info` running time over 12 s, one run each, about ±1 point). The emulator's ARM takes 2–3 times
+the phone's time, so only the ratios carry over:
+
+| File | m4a-dsp, flat EQ (direct output) | m4a-dsp, readback, EQ on the ARM | helix-m4a |
+|---|---:|---:|---:|
+| 48 kbit/s, 22.05 kHz | 5 % | 14 % | 10 % |
+| 64 kbit/s, 44.1 kHz | 6 % | 13 % | 10 % |
+| 128 kbit/s, 44.1 kHz | 8 % | 15 % | 11 % |
+| 256 kbit/s, 44.1 kHz | 10 % | 17 % | 12 % |
+
+A video soundtrack (`video_bench.py` m4v-qvga-aac.mp4, 96 kbit/s stereo, 10 s) keeps the ARM busy
+for 8254 ms with the DSP jobs and 7753 ms with `audio.dsp_decoders = 0` (another pair: 8212 and
+8130 ms). So the jobs save nothing under video in the emulator: the readback and the waits cost what
+the synthesis saves. Nothing here has been measured on a phone; measure before changing the choice
+for video ([dsp-phone-bench.md](dsp-phone-bench.md)).

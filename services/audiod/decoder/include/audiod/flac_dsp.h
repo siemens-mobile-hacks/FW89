@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * The "flac-dsp" backend (T5.1d, doc/audiod-decoders.md "FLAC on the DSP"): the ARM reads and
+ * The "flac-dsp" backend (doc/audiod-decoders.md "FLAC on the DSP"): the ARM reads and
  * checks the frames (sync code, header CRC-8, frame CRC-16) and a frame decoder behind
  * struct dec_flac_dsp_ops turns each into PCM. On the phone that is FW89's TeakLite code
  * (platform/dsp.h dsp_flac_decode(), registered by audiod's out_dsp.c); the host tests plug in a

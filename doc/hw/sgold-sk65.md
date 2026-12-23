@@ -1,5 +1,6 @@
-# SK65 emulator diagnostic
+# SK65 board facts
 
+Flash, display, keypad expander, layouts and slider of the SK65 and SK65 RU, from the emulator only.
 [Stock v50](sgold-stock.md), same 64 MiB base on siemens-sk65 and
 siemens-sk65ru. Numbers below are hexadecimal unless noted.
 
@@ -38,8 +39,7 @@ siemens-sk65ru. Numbers below are hexadecimal unless noted.
    are SK65-US followed by zero, or SK65-RU followed by zero. The
    length at 5C refers to the shared image alone. Its SHA and CRCs
    remain intact. A plain shared payload defaults to the US layout.
-7. The cable package ends at A808B76C in the pilot. BSS spans A80890A0
-   to A80EEA90, so capture layout during early board detection alongside
-   the other facts in retained internal SRAM. The cable loader must pass
-   the full package. Both Hall signals are active low. The emulator starts
+7. In the cable package the trailer lies where BSS starts, so the layout is
+   captured during early board detection into retained internal SRAM. The
+   cable loader must pass the full package. Both Hall signals are active low. The emulator starts
    open (P3/P5 levels 1/0), moves through 1/1, then reaches 0/1 closed.

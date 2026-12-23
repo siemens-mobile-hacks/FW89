@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * LVGL's configuration for FW89 (T4.2), the same on the phones and in the host tests except where
+ * LVGL's configuration for FW89, the same on the phones and in the host tests except where
  * FW89_HOST says otherwise. Everything not set here takes LVGL's default
  * (third_party/lvgl/include/lvgl/config/lv_conf_internal.h).
  *

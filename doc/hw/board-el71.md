@@ -1,26 +1,26 @@
-# EL71 board (from the service schematic)
+# EL71 board
+
+What the EL71's service schematic says about the parts FW89 drives: keypad and side keys, END,
+slider, memory card, battery measurement, PMIC, LCD, audio, vibra, lights, serial port, test points
+and memory. The last section checks every pin in FW89's generated board data against the schematic.
 
 ## Summary
 
-What the EL71's service schematic says about the parts FW89 v1 drives: keypad and side keys, END,
-slider, memory card, battery measurement, PMIC, LCD, audio, vibra, lights, serial port, test points
-and memory. The last section checks every pin in FW89's generated board data
-(`tools/boardgen/boardgen.py --board el71`) against the schematic.
+The schematic and the board data (hwdb's `siemens-el71.toml`, "the bsp" below) agree. What to know:
 
-Most of it agrees with the bsp. The differences that matter:
-- The **card detect works the other way round** from the emulator: high with a card, and only
-  while the card is powered (facts 20–22).
-- The bsp's **slider switch names were swapped** against the schematic until bsp 8bf8f314 (fact 13).
-- The keys at matrix [1,6] and [2,6] have **different names** in the schematic (fact 6).
+- The **card detect** is high with a card, and only while the card is powered (facts 20–22): the
+  opposite level to the S75's.
+- The **slider** board has one hall switch, on GPIO 99 (OPEN_CLOSE_SW1); the source of
+  OPEN_CLOSE_SW2, GPIO 39, is not drawn (facts 10–13).
+- The key at [1,6] is labelled DIRECT LINE and the one at [2,6] MUSIC (fact 6).
 - The display and keypad **backlights need the PMIC's boost converter** (VBOOST), which is enabled
   by a PMIC output and can be cut by `LED_FL_OFF` (facts 48–50).
-- The **serial port** reaches the connector only through a switch enabled by `SERIAL_EN`
-  (fact 58).
+- The **serial port** reaches the connector only through a switch enabled by `SERIAL_EN` (fact 58).
 
 ## Sources
 
-All facts come from `/workspace/reference/schematic/EL71_schem/TD_Repair_EL71 Diagram
-Set_R1.0.pdf` (37 pages, text-searchable; schematics are never copied into the repo), read with
+All facts come from `/workspace/reference/schematic/EL71_schem/TD_Repair_EL71 Diagram Set_R1.0.pdf`
+(37 pages, text-searchable; schematics are never copied into the repo), read with
 `pdftotext -layout` and checked against renders of the sheet regions. It holds two boards:
 
 | PDF pages | Board | Sheets used here |
@@ -30,7 +30,7 @@ Set_R1.0.pdf` (37 pages, text-searchable; schematics are never copied into the r
 
 Source column: `p6/sheet10` means PDF page 6, sheet 10 of that board. Ball names are the SGOLD2
 (D1000, `PMB8876X-V2.1_J11`) package balls; GPIO numbers are the bsp's
-(`third_party/bsp/lib/data/pmb8876.cfg`).
+(`third_party/hwdb/soc/pmb887x/pmb8876.cfg`).
 
 **Confidence** for schematic facts: *schematic* means drawn in the service schematic and not yet
 tried; it ranks with *from stock code* in [README.md](README.md). *inference* means concluded from
@@ -47,8 +47,8 @@ the drawing.
 | 3 | The slider board holds the navigation, soft, call and END keys (sheet29, SG29xx). Column KP_OUT3: KP_IN0 NAV_UP (SG2903), KP_IN1 NAV_RIGHT (SG2908), KP_IN2 NAV_CENTER (SG2913), KP_IN3 NAV_LEFT (SG2918), KP_IN4 NAV_DOWN (SG2922). | el71 | p33/sheet29 (slider board) | schematic |
 | 4 | Column KP_IN5_OUT6: KP_IN0 SEND (SG2900), KP_IN1 "DIRECT LINE" (SG2904), KP_IN2 MUSIC (SG2909), KP_IN3 SOFT_LEFT (SG2901), KP_IN4 SOFT_RIGHT (SG2902). | el71 | p33/sheet29 | schematic |
 | 5 | END (SG2930) connects `KP_ON_OFF` to GND; it is not in the matrix. KP_ON_OFF goes to the PMIC's ON_OFF input (ball M10) with R1303 330K to BATT+; the PMIC's ON_OFF_OUT (M11) drives `KP_IN0`. Test points TP2900 (slider) and TP1301 (main board) are on KP_ON_OFF. | el71 | p33/sheet29; p9/sheet13 | schematic |
-| 6 | The bsp names [1,6] (KP_IN1 × KP_IN5_OUT6) MUSIC and [2,6] PLAY_PAUSE; the schematic labels them DIRECT LINE and MUSIC. The positions agree, the names don't. The stock key table settles it: the schematic is right and the bsp's names are shifted by one key ([keypad.md](keypad.md) fact 19). | el71 | p33/sheet29; bsp `siemens-el71.toml:248-249` | schematic |
-| 7 | Side keys: KP_IN1–KP_IN4 also go to the camera flex connector X3500 (fact 8); the switches to GND sit on that flex and are not drawn. The bsp's [n,10] keys (CAMERA, PTT, VOLUME_UP, VOLUME_DOWN on KP_IN1–4 to GND) fit this wiring; their names can't be checked in the schematic. | el71 | p18/sheet35 | schematic (names: not in source) |
+| 6 | [1,6] (KP_IN1 × KP_IN5_OUT6) is labelled DIRECT LINE and [2,6] MUSIC. The bsp calls them BROWSER and MUSIC; the stock key table agrees with the schematic ([keypad.md](keypad.md) fact 19). | el71 | p33/sheet29; `siemens-el71.toml` `[peripheral.KEYPAD_MATRIX]` | schematic |
+| 7 | Side keys: KP_IN1–KP_IN4 also go to the camera flex connector X3500 (fact 8); the switches to GND sit on that flex and are not drawn. The bsp's [n,10] keys (CAMERA, PLAY_PAUSE, VOLUME_UP, VOLUME_DOWN on KP_IN1–4 to GND) fit this wiring; their names can't be checked in the schematic. | el71 | p18/sheet35 | schematic (names: not in source) |
 | 8 | X3500 pins: KP_IN1 23, KP_IN2 24, KP_IN3 17, KP_IN4 18. | el71 | p18/sheet35 | schematic |
 | 9 | The slider connector X2201 (main board, 40 pins) carries KP_IN0–4 (pins 27–31), KP_OUT3 (15), KP_IN5_OUT6 (16) and KP_ON_OFF (17), so all slider keys and END are on the slider board. | el71 | p14/sheet22 | schematic |
 
@@ -59,8 +59,8 @@ the drawing.
 | 10 | The slider board has one hall switch, S3251 (SH248CSP). Its output drives `OPEN_CLOSE_SW1` through R3254 10R, with R3252 100K pull-up to 2.65V; supply through R3253 33R from 2.65V. | el71 | p32/sheet28 "OPEN_CLOSE_DETECTION" (slider board) | schematic |
 | 11 | `OPEN_CLOSE_SW1` reaches the SGOLD2 at DIF_HD (ball B4, GPIO 99), through slider connector X2200 pin 21 / X2201 pin 38. | el71 | p6/sheet10; p31; p14/sheet22 | schematic |
 | 12 | `OPEN_CLOSE_SW2` is on MMCI_DAT1 (ball D12, GPIO 39) and on X2201 pin 19, but the slider board's X2200 doesn't carry it. Its source (a second sensor on the slider flex, or nothing) is not drawn. No pull-up is drawn on the main board. | el71 | p6/sheet10; p14/sheet22; p31 | schematic |
-| 13 | **Discrepancy:** the bsp aliases MMCI_DAT1 = OPEN_CLOSE_SW1 and DIF_HD = OPEN_CLOSE_SW2 (`siemens-el71.toml:228-229`), the reverse of facts 11–12. Its fixed input `OPEN_CLOSE_SW2 = 1` is pin 99, which the schematic calls SW1 (the hall switch). See [../emu-gaps/2026-12-06-el71-board-names.md](../emu-gaps/README.md#fixed-upstream); fixed in bsp 8bf8f314 (FW89 from 43e8e23). | el71 | as above | schematic |
-| 14 | Hall switch output polarity is not drawn: whether high means open or closed is still open (as in the slider emulator gap). | el71 | – | – |
+| 13 | The bsp has the schematic's names: DIF_HD (GPIO 99) = OPEN_CLOSE_SW1, MMCI_DAT1 (GPIO 39) = OPEN_CLOSE_SW2. Its slider sensor drives SW2 as "open" and SW1 as "closed", with the note that the stock locks the keys when SW1 is low and SW2 high. | el71 | `third_party/hwdb/board/siemens-el71.toml` `[gpio.aliases]`, `[peripheral.SLIDER]` | schematic (names); the sensor's levels: emulator model |
+| 14 | Hall switch output polarity is not drawn: whether high means open or closed is open. | el71 | – | – |
 
 ### Memory card
 
@@ -73,7 +73,7 @@ the drawing.
 | 19 | The SGOLD2's MMC pad supply VDDP_MMC (ball A13) is on the always-on 2.9V rail (PMIC VREG1), not on MMC_VCC. | el71 | p7/sheet11 | schematic |
 | 20 | Card detect: socket pin 2 (CD/DAT3) → filter D1/D3 → R4807 360K → `MMCI_CD`, with R4806 470K to GND and C4806 18P. MMCI_CD is FCDP_RB (ball G2, GPIO 77, the bsp's `MMC_CD`). | el71 | p21/sheet48; p6/sheet10 | schematic |
 | 21 | So a card pulls MMCI_CD **high** through its own DAT3 pull-up (SD spec: 10–90 kΩ inside the card), and only while MMC_VCC is on; without a card, or with the card unpowered, R4806 holds it low. With a 50 kΩ card pull-up the pin sees about 2.9 × 470 / 880 ≈ 1.5 V. | el71 | as above | inference |
-| 22 | **Discrepancy:** the emulator's `sd-slot` drives MMC_CD low with a card and high without, on every board (`qemu/hw/sd/sd-slot.c:64`, audit [../research/emulator-audit.md](../research/emulator-audit.md) "Card detect"). See [../emu-gaps/2026-12-06-el71-card-detect-polarity.md](../emu-gaps/README.md#fixed-upstream). | el71 | as above | schematic |
+| 22 | The emulator models this for the EL71: its `sd-slot` has `cd-active-high` and `cd-pull-up` set, where the S75's drives MMC_CD low with a card. | el71 | `siemens-el71.toml` `[peripheral.SD_SLOT]` | emulator board data |
 
 ### Battery, charger and analog inputs
 
@@ -130,8 +130,8 @@ the drawing.
 | 50 | So the backlight needs, besides LIGHT_PWM1/2: EXTBOOST_EN high (PMIC LED2 register), and not both VSIM1CTRL and `LED_FL_OFF` (T_OUT0, GPIO 43) high. The PMIC's LED1 (M7) is unused (R1309 is on LED2). | el71 | p9/sheet13 | inference |
 | 51 | `LIGHT_PWM3` (USART1_TXD, ball G18, GPIO 17) switches V2404 (SI1902DL/FDG6303N) that pulls the `LED` net through R2417 270R; LED goes to slider connector X2201 pin 25 ("SLI_LED"). | el71 | p16/sheet24; p6/sheet10; p14/sheet22 | schematic |
 | 52 | LED flash: FDC633 V4903/V4904 switched by `LED_FL_EN` (DSPIN1, GPIO 63) and `LED_FL_TRIG` (I2S1_CLK1, GPIO 112) through BC846S V4901, cut by `LED_FL_OFF`; cathode `FLASH_LED_K` on camera flex X3500 pins 14/15. | el71 | p22/sheet49; p18/sheet35 | schematic |
-| 63 | **Stock rest state of the LED switches on VBOOST** (traced): GPIO 112 `LED_FL_TRIG` manual output low at 0.136 s (PC A04D1774), then at 1.253 s ALT4 at level low (PC A04D1884); GPIO 63 `LED_FL_EN` manual input with pull-down, then manual output low at 1.253 s (PCs A04D1878, A04D1884); GPIO 17 `LIGHT_PWM3` (slider LED, fact 51) manual output low at 0.136 s and again at 1.253 s. Both flash MOSFET gates also have 100K pull-downs (R4902, R4908; the EL71's torch sense resistor R4904 is 75R, the S75's 56R). FW89 (every EL71 build) puts the three pins in manual output low in `hal_light_init()`, before the boost can start; the HAL suite `light` and `ramboot_test.py` check it. | el71 | stock EL71 in the emulator, `--trace-io GPIO,PMIC`, 2026-12-06; p22/sheet49 | from stock code (trace) |
-| 113 | **Memory card boot: the lights go off before the hand-over.** The card-boot patch (FW89-hw `vkp/`, EL71 v45) calls the stock's own light-off steps once it has accepted `fw89.img`, as on the S75 ([w2182.md](w2182.md) fact 50): the backlight boost-off 0xA051947C (LIGHT_CONTROL = 0x3A) and the PWM write 0xA04FBA84 for PWM1 and PWM2 with level 0, the same code as the S75 v47's 0xA02107BC and 0xA01F3014 (light state 0xA8E0A95C). In the emulator the three writes land at 5.857 s, 79 ms before the patch's first clock change; FW89 then reads the boost back off, puts GPIO 17, 63 and 112 in output low (6.678 s) and lights its own backlight (7.228 s). `test/emu/sdboot_test.py --board el71` checks this order and that GPIO 17, 63 and 112 are never driven high. | el71 | FW89-hw `vkp/NOTES.md` (capstone over EL71v45 and S75v47); emulator `--trace-io PMIC,GPIO,CGU,USART0`, 2026-12-11 | from stock code; trace (emulator) |
+| 63 | **Stock rest state of the LED switches on VBOOST** (traced): GPIO 112 `LED_FL_TRIG` manual output low at 0.136 s (PC A04D1774), then at 1.253 s ALT4 at level low (PC A04D1884); GPIO 63 `LED_FL_EN` manual input with pull-down, then manual output low at 1.253 s (PCs A04D1878, A04D1884); GPIO 17 `LIGHT_PWM3` (slider LED, fact 51) manual output low at 0.136 s and again at 1.253 s. Both flash MOSFET gates also have 100K pull-downs (R4902, R4908; the EL71's torch sense resistor R4904 is 75R, the S75's 56R). FW89 (every EL71 build) puts the three pins in manual output low in `hal_light_init()`, before the boost can start; the HAL suite `light` and `ramboot_test.py` check it. | el71 | stock EL71 in the emulator, `--trace-io GPIO,PMIC`; p22/sheet49 | from stock code (trace) |
+| 113 | **Memory card boot: the lights go off before the hand-over.** The card-boot patch (FW89-hw `vkp/`, EL71 v45) calls the stock's own light-off steps once it has accepted `fw89.img`, as on the S75 ([w2182.md](w2182.md) fact 50): the backlight boost-off 0xA051947C (LIGHT_CONTROL = 0x3A) and the PWM write 0xA04FBA84 for PWM1 and PWM2 with level 0, the same code as the S75 v47's 0xA02107BC and 0xA01F3014 (light state 0xA8E0A95C). In the emulator the three writes land at 5.857 s, 79 ms before the patch's first clock change; FW89 then reads the boost back off, puts GPIO 17, 63 and 112 in output low (6.678 s) and lights its own backlight (7.228 s). `test/emu/sdboot_test.py --board el71` checks this order and that GPIO 17, 63 and 112 are never driven high. | el71 | FW89-hw `vkp/NOTES.md` (capstone over EL71v45 and S75v47); emulator `--trace-io PMIC,GPIO,CGU,USART0` | from stock code; trace (emulator) |
 | 64 | VBOOST feeds only LEDs (net index p2; pages 14, 17, 18, 29, 31, 32): the display backlight, the keypad lights, the slider connector and the camera flex (the flash LED's anode; its cathode `FLASH_LED_K` returns to sheet49). Their switches are the PMIC's LIGHT_PWM1/2 sinks and the SGOLD2 pins of fact 63. The other pins the stock drives as outputs in its first 2 s and FW89 leaves alone (18 BT_RTS, 20/21 SSC1, 40/41 MMCI_DAT2/3, 50 PM_RF2_EN, 53 SERIAL_EN, 55 T_OUT12, 90 CIF_RESET, 96 DIF_CS2, 107/109 USIF, 110 BT_TX, 111 IRDA_RX, 113 CIF_PD) switch none of them. | el71 | schematic; the trace of fact 63 compared with FW89's RAM-boot trace | schematic (the other pins: inference from their nets) |
 | 53 | Vibra: the PMIC's VIBRA regulator output `VDD_VIBRA` (F1) → slider connector X2201 pin 24; on/off and strength are PMIC registers only. | el71 | p9/sheet13; p14/sheet22 | schematic |
 
@@ -143,22 +143,22 @@ the drawing.
 | 55 | Test pads "Bootpunkte für Fertigung" (production boot points): TP1550 on TX (pin 3), TP1551 on RX (pin 4), TP1552 on POWER (pin 7), TP1553 BATT+, TP1554 GND. | el71 | p11/sheet15 | schematic |
 | 56 | Connector side → phone side through Z1501 (EMIF05MUX02): RTS → AC_RTS, CTS → AC_CTS, TX → AC_TX, RX → AC_RX, DCD → AC_DCD. AC_TX/AC_RX are USART0_TXD (G4, GPIO 12) / USART0_RXD (G1, GPIO 11); AC_CTS is USART0_RTS (H4, GPIO 13) and AC_RTS is USART0_CTS (G3, GPIO 14) (crossed, as in the bsp); AC_DCD is DSPOUT0 (F1, GPIO 15). | el71 | p11/sheet15; p6/sheet10 | schematic |
 | 57 | USB shares the RTS/CTS contacts: USB_D+ and USB_D- (SGOLD2 U11/V11) through R1531/R1532 0R, USB_MODE through R1530 1K5. | el71 | p11/sheet15 | schematic |
-| 58 | Z1501's EN pin is `SERIAL_EN` (T_OUT10, ball A16, GPIO 53); VCC 2.65V, VBAT BATT+. The serial lines reach the connector only while the switch is enabled; its level for "on" and its state after reset are not drawn. FW89 never drives SERIAL_EN today; the boot ROM's serial boot works on real phones, so the switch passes at least then. | el71 | p11/sheet15; p6/sheet10 | schematic; on/off level: open |
-| 114 | The EL71 v45 stock drives `SERIAL_EN` as a manual output, high, at 0.136 s (PC A04D1774) and writes it no more before its memory card boot's hand-over (5.9 s); neither the card-boot patch nor FW89 writes it. So after a card boot the serial switch is as the stock left it, and the console at 115200 ([usart.md](usart.md) fact 7) reaches the connector if high is the switch's "on" level (fact 58). | el71 | emulator `--trace-io GPIO`, card boot, 2026-12-11 | trace (emulator); the on level: open |
+| 58 | Z1501's EN pin is `SERIAL_EN` (T_OUT10, ball A16, GPIO 53); VCC 2.65V, VBAT BATT+. The serial lines reach the connector only while the switch is enabled; its level for "on" and its state after reset are not drawn. The boot ROM's serial boot works on real phones, so the switch passes after reset. The stock holds it high, and low only while USB is attached (fact 114, [usb.md](usb.md)), so high is most likely "on" (inference). FW89 drives it only around USB (`hal/src/usb/usb.c`) and restores it on detach. | el71 | p11/sheet15; p6/sheet10 | schematic; on level: inference |
+| 114 | The EL71 v45 stock drives `SERIAL_EN` as a manual output, high, at 0.136 s (PC A04D1774) and writes it no more before its memory card boot's hand-over (5.9 s); the card-boot patch doesn't write it, and FW89 only for USB. So after a card boot the serial switch is as the stock left it, and the console at 115200 ([usart.md](usart.md) fact 7) reaches the connector if high is the switch's "on" level (fact 58). | el71 | emulator `--trace-io GPIO`, card boot | trace (emulator); the on level: open |
 | 59 | JTAG: TDI (D19) → `DB_TDI`, TMS (F16) → `DB_TMS`, TCK (E16) → `DB_TCK`, TRST (C19) → `DB_TRST`, each with a pad SW_TP1070/1072/1073/1074; TDO (E17) only on SW_TP1071, RTCK (D18) on SW_TP1075. The DB_* nets end at the top sheet; the debug-connector sheet is EMPTY, so only pads remain. TRIG_IN, MON1, MON2 and the ETM trace pins have pads SW_TP1022–1034. | el71 | p6/sheet10; p4 contents | schematic |
-| 60 | Hardware ID straps: only HW_DET_MOB_TYPE4 (TRACEPKT0, R9) has a pull-up (R1044 100K to 2.65V); TYPE1–3, HW_DET_BLUETOOTH and HW_DET_BAND_SEL are pulled down by 100K (R1045–R1047, R1052, R1054). Note "Swift 0001 (1001)". So the ID is 400 + 8 = 408, as `boards/el71.toml` says (the bsp's comment "HWID 407" is a typo; its values give 408). | el71 | p6/sheet10 | schematic |
+| 60 | Hardware ID straps: only HW_DET_MOB_TYPE4 (TRACEPKT0, R9) has a pull-up (R1044 100K to 2.65V); TYPE1–3, HW_DET_BLUETOOTH and HW_DET_BAND_SEL are pulled down by 100K (R1045–R1047, R1052, R1054). Note "Swift 0001 (1001)". So the ID is 400 + 8 = 408, as `boards/el71.toml` and the bsp say. | el71 | p6/sheet10 | schematic |
 
 ### Flash and SDRAM
 
 | # | Fact | Phones | Source | Confidence |
 |---|---|---|---|---|
-| 61 | One multi-chip package D1250, labelled "512MB/128MB" (512 Mbit flash, 128 Mbit SDRAM = 64 MiB + 16 MiB), no part number printed. F1_CE = CS0_FLASH, F2_CE = CS2_FLASH, F3_CE = CS3_MEMORY, D1_CS = CS1_SDRAM; F_CLK = BFCLKO, WAIT, ADV; F_RST = FLASH_RESET (from PMIC RESET2_N); F_WP via R1252 100K and F_VPP via R1254 10K to 1.8V_MEM2. Consistent with one ST M58PR512LE on CS0 and SDRAM on CS1 ([../research/flash-and-boot.md](../research/flash-and-boot.md), [ebu-sdram.md](ebu-sdram.md)); CS2 and CS3 are routed but unused by the stock firmware. | el71 | p8/sheet12 | schematic |
+| 61 | One multi-chip package D1250, labelled "512MB/128MB" (512 Mbit flash, 128 Mbit SDRAM = 64 MiB + 16 MiB), no part number printed. F1_CE = CS0_FLASH, F2_CE = CS2_FLASH, F3_CE = CS3_MEMORY, D1_CS = CS1_SDRAM; F_CLK = BFCLKO, WAIT, ADV; F_RST = FLASH_RESET (from PMIC RESET2_N); F_WP via R1252 100K and F_VPP via R1254 10K to 1.8V_MEM2. Consistent with one 64 MiB die on CS0 and SDRAM on CS1 ([flash-chips.md](flash-chips.md), [ebu-sdram.md](ebu-sdram.md)); CS2 and CS3 are routed but unused by the stock firmware. | el71 | p8/sheet12 | schematic |
 | 62 | Flash and SDRAM run from 1.8V_MEM2 (FVCC, DVCC, VCCQ); SVCC from 1.8V_MEM1. | el71 | p8/sheet12 | schematic |
 
 ## Cross-check with FW89's board data
 
-Pins in `tmp/gen/el71/board.h` (boardgen from `boards/el71.toml` and the bsp), against
-p6/sheet10 unless noted.
+Pins in the generated `board.h` (`tools/boardgen/boardgen.py --board el71`), against p6/sheet10
+unless noted.
 
 | GPIO | FW89 name | SGOLD2 pin (ball) | Schematic net | Result |
 |---|---|---|---|---|
@@ -168,7 +168,7 @@ p6/sheet10 unless noted.
 | 16–19 | BT_RX, LIGHT_PWM3, BT_RTS, BT_CTS | USART1_RXD, TXD, RTS, CTS | same | agrees |
 | 31–34 | I2S_CLK, PM_I2S_ADC, I2S_DAC, I2S_WA0 | I2S2_CLK0, RX, TX, WA0 | I2S2_RXCLO, I2S2_TXDAO, I2S2_RXDAO, I2S2_RXWAO | agrees (named from the PMIC side) |
 | 35–38 | BT_PCM_* | I2S1_CLK0, RX, TX, WA0 | same | agrees |
-| 39 | OPEN_CLOSE_SW1 | MMCI_DAT1 (D12) | **OPEN_CLOSE_SW2** | **differs** (fact 13) |
+| 39 | OPEN_CLOSE_SW2 | MMCI_DAT1 (D12) | OPEN_CLOSE_SW2 | agrees (fact 12) |
 | 43 | LED_FL_OFF | T_OUT0 | LED_FL_OFF | agrees; also gates the backlight boost (fact 49) |
 | 44–46, 48, 50, 51 | PM_CHARGE_UC, RF_FE_CTR_GSM/DCS, RF_ANT_DET, PM_RF2_EN, RF_BAND_SW | T_OUT1–3, 5, 7, 8 | same | agrees |
 | 52, 54 | I2C_2_DAT, I2C_2_CLK | T_OUT9, T_OUT11 | same (camera flex X3500 pins 36/35) | agrees |
@@ -179,31 +179,27 @@ p6/sheet10 unless noted.
 | 62 | PM_WADOG | DSPOUT1 | PM_WADOG | agrees |
 | 63 | LED_FL_EN | DSPIN1 | LED_FL_EN | agrees |
 | 66–70, 72 | HW_DET_* | PIPESTAT0–2, TRACEPKT0, 1, 3 | same | agrees; values give 408 (fact 60) |
-| 77 | MMC_CD | FCDP_RB (G2) | MMCI_CD | name agrees; **polarity differs** in the emulator (fact 22) |
-| 99 | OPEN_CLOSE_SW2 | DIF_HD (B4) | **OPEN_CLOSE_SW1** | **differs** (fact 13) |
+| 77 | MMC_CD | FCDP_RB (G2) | MMCI_CD | agrees; high with a card (facts 20–22) |
+| 99 | OPEN_CLOSE_SW1 | DIF_HD (B4) | OPEN_CLOSE_SW1 | agrees (fact 11) |
 | 110 | BT_TX | IRDA_TX | BT_TX | agrees |
 | 112 | LED_FL_TRIG | I2S1_CLK1 | LED_FL_TRIG | agrees |
 
 Other board data:
-- **Keys:** every matrix position in `fw89_board_keys` exists in the schematic. Since bsp
-  ed6d39f the names agree too (fact 6): [1,6] `BROWSER` (the DIRECT LINE key, the app switcher),
-  [2,6] `MUSIC`, [2,10] `PLAY_PAUSE`; before, the bsp called them MUSIC, PLAY_PAUSE and PTT.
-  The side keys [1..4,10] are named from the stock key codes in [keypad.md](keypad.md) fact 19.
-  FW89 gives play/pause to [2,6] and the music role to the push-to-talk key [2,10] (D20, owner
-  2026-12-19), the other way round from the bsp's names.
+- **Keys:** every matrix position in `fw89_board_keys` exists in the schematic, and the names agree
+  (fact 6): [1,6] `BROWSER` (the DIRECT LINE key, FW89's app switcher), [2,6] `MUSIC`, [2,10]
+  `PLAY_PAUSE`. The side keys [1..4,10] are named from the stock key codes in [keypad.md](keypad.md)
+  fact 19. FW89 gives play/pause to [2,6] and the music role to the push-to-talk key [2,10] (D20),
+  the other way round from the bsp's names.
 - **END:** `FW89_BOARD_END_GPIO 0` (KP_IN0 via the PMIC's ON_OFF_OUT) agrees (fact 5).
-- **Slider:** `fw89_board_slider_gpio` = {99, 39} (SW1, SW2) lists both pins, so the old name swap
-  didn't change FW89's behaviour; only pin 99 is driven by the slider board's hall switch (facts
-  10–12).
+- **Slider:** `fw89_board_slider_gpio` lists both pins, 99 (SW1) and 39 (SW2); only pin 99 is driven
+  by the slider board's hall switch (facts 10–12).
 - **ADC:** `M_1` 330k/220k agrees (fact 23); M_0, M_7 and M_9 agree in kind (facts 24–26).
 - **LCD0:** CS = DIF_CS1, CD, WR, RD, RESET = DIF_RESET1 agree (fact 41).
-- **PMIC:** address 0x31 and revision 0xED can't be checked (fact 33); `backlight = "pmic"`
-  agrees, with the boost condition of fact 50.
+- **PMIC:** address 0x31 and revision 0xED can't be checked (fact 33); `backlight = "pmic"` agrees,
+  with the boost condition of fact 50.
 - **Flash/SDRAM:** sizes and chip selects agree (fact 61).
 
 ## Open questions
 
 - Where `OPEN_CLOSE_SW2` comes from, and which level of SW1 means "open" (facts 12, 14).
-- The level of `SERIAL_EN` that enables the serial switch, and its state after reset (fact 58):
-  needed by T7.4 before relying on the serial console on hardware.
 - What VSIM1CTRL is used for besides the boost gate (fact 49); whether the stock firmware sets it.

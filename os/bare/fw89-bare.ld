@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * Linker script of the bare-metal image (task T1.3; doc/architecture.md section 4, "Image layout"
+ * Linker script of the bare-metal image (doc/architecture.md section 4, "Image layout"
  * and "Memory map at run time").
  *
  * - .text runs in place from the fw region at 0xA0080000. Its first 0x100 bytes are only

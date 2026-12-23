@@ -7,7 +7,7 @@
 #
 # ARCH_CHIP_CUSTOM and the two *_RELPATH options are implied by other options, but configure.sh
 # copies the chip and board Kconfig and makes the include/arch links before olddefconfig runs,
-# so they are spelled out (doc/spikes/S0.1-nuttx.md, section 1).
+# so they are spelled out (doc/development.md, "NuttX side").
 #
 # LIBM: NuttX's own math library and <math.h>. The default, the toolchain's, would link newlib's
 # libm, whose header the FW89 userland can't see (it compiles with -nostdinc).

@@ -2,7 +2,7 @@
 /*
  * Picture files for showing (the Pictures viewer, the wallpaper): JPEG, PNG, GIF (animated),
  * WebP, BMP, WBMP, TGA, PNM and ICO, decoded into a copy no larger than a box, as RGB565
- * (doc/mediad.md, "Pictures"). The decoders read the file in pieces and scale on the fly where
+ * (doc/pictures.md). The decoders read the file in pieces and scale on the fly where
  * the format lets them (JPEG with its 1/8..8/8 scaling, PNG that isn't interlaced, WBMP); the
  * others are decoded whole first, after a check that the memory is there. A progressive JPEG
  * needs its coefficients whole; when they don't fit, its Exif thumbnail stands in (PIC_F_PREVIEW).

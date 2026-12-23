@@ -2,9 +2,10 @@
 # Building programs, apps and packages
 
 Apps in `apps/` are linked into the image (sdk/README.md). The same SDK also builds **modules**
-that the phone loads by itself (D111): a console program, a UI app or a library, each one
+that the phone loads by itself: a console program, a UI app or a library, each one
 relocatable ARM `.elf` file. You can open a module from Files or the terminal to run it from RAM,
-or install it, alone or in a **package** (`.pkg89`, several modules and their resources).
+or install it, alone or in a **package** (`.pkg89`, several modules and their resources). How the
+phone stores, links and runs them is in [../doc/apps-store.md](../doc/apps-store.md).
 
 Everything here goes through `tools/sdk/fw89pkg.py` and a firmware build's SDK directory,
 `build/<image>/sdk` (`tools/fw89.py build` makes it): its `include/` (POSIX from NuttX and the
@@ -92,13 +93,13 @@ such threads and says which app they belong to if they don't end.
 
 ## Recording sound
 
-The microphone is `fw89/audio.h`'s capture (SDK 0.53, doc/audiod.md "Capture"): 8 kHz mono
-16-bit PCM in 20 ms blocks, each with the `CLOCK_MONOTONIC` time the phone saw it, so a recorder
-can line the sound up with pictures or notice a lost block (a jump in the times). Capturing has
-the audio path to itself: it stops playback, playback and beeps are refused (-EBUSY) until it
+The microphone is `fw89/audio.h`'s capture (SDK 0.53, [../doc/audiod.md](../doc/audiod.md)): 8 kHz
+mono 16-bit PCM in 20 ms blocks, each with the `CLOCK_MONOTONIC` time the phone saw it, so a
+recorder can line the sound up with pictures or notice a lost block (a jump in the times). Capturing
+has the audio path to itself: it stops playback, playback and beeps are refused (-EBUSY) until it
 stops, and a call ends it (`read` returns -EINTR). The capture calls are the exception to the
-UI-thread rule above: `read` blocks, so a UI app reads on a thread of its own, and start and
-stop may come from that thread too.
+UI-thread rule above: `read` blocks, so a UI app reads on a thread of its own, and start and stop
+may come from that thread too.
 
 ```c
 fw89_capture *mic;
@@ -142,40 +143,49 @@ Info show the title, else the id; the terminal, the logs and `/app` keep the ids
 line of 1–95 bytes of UTF-8. A package's title is its main module's (its first program or app,
 else its first module): `pkg --title` writes it there and into the package's `manifest` as a
 `title=` line; without `--title`, `pkg` copies the main module's. A module or package without one
-shows its id, as before.
+shows its id.
 
 ## Installing
 
-On the phone, opening an `.elf` runs it, wherever it is: in Files a UI app opens and a console
-program runs in the terminal; in the terminal a path (`/data/x.elf`, `x.elf`, `./x.elf`) runs it,
-and an installed program or app runs by its bare name, with or without `.elf`. Installing is
-asked for: Files offers **Install** in the options of an `.elf` or `.pkg89` outside `/app` (and
-opening a `.pkg89` asks to install it, except one in `/app/packages`, which shows its details);
-the terminal has `install FILE`, `uninstall NAME` and `packages`. Installed modules show in Files
-under `/app` (programs in `bin`, libraries in `lib`, packages in `packages`, Uninstall in their
-options: on a `.pkg89` the whole package, on an `.elf` that module),
-UI apps in the Apps menu (key 1), and everything in Settings → Apps, where each can be
-uninstalled. Every installed package, a lone `.elf` too, is also `/app/packages/<name>.pkg89`:
-copied to the phone, the card or over the cable (the OBEX folder Apps), it installs again on this
-phone or another. `uninstall NAME` in the terminal removes package NAME if there is one, else
-module NAME (`NAME.pkg89` and `NAME.elf` say which). Uninstalling a package removes its modules
-and files, but keeps a library another package still uses. Every install, update and uninstall
-closes every installed app and program that runs first, since a write may move any module's code
-(if one doesn't close within 10 s, nothing changes); the confirmation in Files and Settings →
-Apps says which ones it closes, and the terminal prints what it closed. FW89's own apps are never
-closed, but what the firmware itself does with an installed library is stopped too: music
-playing through the codecs package stops where it is (Play resumes it), a running MIDlet ends.
-The store refuses a library others use and a package that doesn't fit. A module whose
-provider is missing installs and waits for it; one whose import the firmware no longer has
-"needs a rebuild". After a firmware update every installed module is relinked at the first
-start: nothing needs reinstalling. For the emulator, `tools/fw89.py flash --package FILE` puts
-packages into the flash it makes, as the phone would install them.
+**Running.** On the phone, opening an `.elf` runs it, wherever it is. In Files a UI app opens and a
+console program runs in the terminal. In the terminal a path (`/data/x.elf`, `x.elf`, `./x.elf`)
+runs it, and an installed program or app runs by its bare name, with or without `.elf`.
+
+**Installing is asked for.** Files offers **Install** in the options of an `.elf` or `.pkg89`
+outside `/app`. Opening a `.pkg89` asks to install it, except one in `/app/packages`, which shows
+its details. The terminal has `install FILE`, `uninstall NAME` and `packages`. For the emulator,
+`tools/fw89.py flash --package FILE` puts packages into the flash it makes, as the phone would
+install them.
+
+**Where it shows.** Installed modules are in Files under `/app` (programs in `bin`, libraries in
+`lib`, packages in `packages`), UI apps in the Apps menu (key 1), and everything in Settings → Apps.
+Every installed package, a lone `.elf` too, is also `/app/packages/<name>.pkg89`: copied to the
+phone, the card or over the cable (the OBEX folder Apps), it installs again on this phone or
+another.
+
+**Uninstalling.** Settings → Apps uninstalls anything. In Files, Uninstall is in the options: on a
+`.pkg89` for the whole package, on an `.elf` for that module. `uninstall NAME` removes package
+NAME if there is one, else module NAME (`NAME.pkg89` and `NAME.elf` say which). Uninstalling a
+package removes its modules and files, but keeps a library another package still uses.
+
+**What it closes.** Every install, update and uninstall first closes every installed app and program
+that runs, since a write may move any module's code. If one doesn't close within 10 s, nothing
+changes. The confirmation in Files and Settings → Apps says which ones it closes, and the terminal
+prints what it closed. FW89's built-in apps are never closed, but what the firmware itself does with
+an installed library is stopped too: music playing through the codecs package stops where it is
+(Play resumes it), and a running MIDlet ends.
+
+**What is refused.** The store refuses to remove a library others use, and a package that doesn't
+fit. A module whose provider is missing installs and waits for it. One whose import the firmware no
+longer has "needs a rebuild". After a firmware update every installed module is relinked at the
+first start: nothing needs reinstalling.
 
 ## Hot code
 
 Installed packages run from flash; their hot code is copied to SDRAM when the module starts
-(it stays in flash when memory is short) and runs there, at about twice the speed. `FW89_HOT` marks a function hot, `FW89_COLD` keeps one in
-flash whatever the measurements say. Without marks, the choice comes from a benchmark:
+(it stays in flash when memory is short) and runs there. How much that gains depends on the code, so
+measure it. `FW89_HOT` marks a function hot, `FW89_COLD` keeps one in flash whatever the
+measurements say. Without marks, the choice comes from a benchmark:
 
 ```sh
 test/emu/java_bench.py --board el71 --profile 4000 --samples-out samples.txt
