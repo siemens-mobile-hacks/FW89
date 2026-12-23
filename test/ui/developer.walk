@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 #
-# Developer → System log and Logging (doc/ui/README.md, "Main menu"; decisions D143): the log in
+# Developer → System log, Logging and Vibration test (doc/ui/README.md, "Main menu"; decisions D143): the log in
 # the small font from its end, the switch, and the page while logging is off. ctest
 # ui.developer.<board>; shots goldens/<board>/developer-NAME.png.
 cfg noanim=1 hold=1 clock=14:41 date=2026-12-21 lang=en theme=dark
@@ -46,3 +46,25 @@ key soft_right
 key 2
 expect developer/developer
 shot rows-ru
+# Vibration test: a refused pulse says why, then each row's pulse; leaving the page stops it.
+cfg lang=en
+key 4
+expect developer/developer-vibration
+shot vibration
+key 1                         # no powerd yet
+expect developer/developer-vibration+error
+shot vibration-failed
+key center
+expect developer/developer-vibration
+svc telephony
+key 1
+saw vibrate 30 500
+key 2
+saw vibrate 60 500
+key 3
+saw vibrate 100 500
+key 4
+saw vibrate 100 3000
+key soft_right
+saw vibrate 0 0
+expect developer/developer

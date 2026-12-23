@@ -1041,6 +1041,12 @@ log_empty = "No log in this image"
 log_off = "Logging is off. Turn it on in Developer."
 logging = "Logging"
 logging_failed = "Could not save the setting"
+vibra = "Vibration test"
+vibra_weak = "Weak"
+vibra_medium = "Medium"
+vibra_strong = "Strong"
+vibra_long = "3 seconds"
+vibra_failed = "Can't vibrate"
 
 [cellmon]
 name = "Cell monitor"

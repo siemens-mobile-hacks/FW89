@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 #include <errno.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -66,8 +67,53 @@ static bool log_key(fw89_screen *s, const struct fw89_key *k) {
 static const struct fw89_screen_def log_def = {
         .id = "developer-log", .build = log_build, .key = log_key};
 
+static const struct {
+	const char *label;
+	uint8_t strength;
+	uint16_t ms;
+} pulses[] = {
+        {"developer.vibra_weak", 30, 500},
+        {"developer.vibra_medium", 60, 500},
+        {"developer.vibra_strong", 100, 500},
+        {"developer.vibra_long", 100, 3000},
+};
+
+static void vibra_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
+	(void)s;
+	r->icon = FW89_ICON_DEVICE_MOBILE;
+	r->label = fw89_tr(pulses[i].label);
+}
+
+static void vibra_build(fw89_screen *s) {
+	fw89_title(s, fw89_tr("developer.vibra"));
+	fw89_list(s, sizeof(pulses) / sizeof(pulses[0]), FW89_ROW_MENU, vibra_row, 0);
+	fw89_list_digits(s, true);
+	fw89_softkeys(s, NULL, FW89_ICON_CHECK, fw89_tr("ui.back"));
+}
+
+static void vibra_activate(fw89_screen *s, unsigned row) {
+	int ret = fw89_app_vibrate(fw89_screen_app(s), pulses[row].strength, pulses[row].ms);
+	if (ret < 0) {
+		char text[96];
+		snprintf(text, sizeof(text), "%s (%d)", fw89_tr("developer.vibra_failed"), ret);
+		fw89_error(text);
+	}
+}
+
+static void vibra_destroy(fw89_screen *s) {
+	fw89_app_vibrate(fw89_screen_app(s), 0, 0);
+}
+
+static const struct fw89_screen_def vibra_def = {.id = "developer-vibration",
+        .build = vibra_build, .activate = vibra_activate, .destroy = vibra_destroy};
+
 static void developer_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	(void)s;
+	if (i == count + 2) {
+		r->icon = FW89_ICON_DEVICE_MOBILE;
+		r->label = fw89_tr("developer.vibra");
+		return;
+	}
 	if (i == count + 1) {
 		r->icon = FW89_ICON_FILE_TEXT;
 		r->label = fw89_tr("developer.logging");
@@ -89,13 +135,15 @@ static void developer_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 
 static void developer_build(fw89_screen *s) {
 	fw89_title(s, fw89_tr("developer.name"));
-	fw89_list(s, count + 2, FW89_ROW_MENU, developer_row, 0);
+	fw89_list(s, count + 3, FW89_ROW_MENU, developer_row, 0);
 	fw89_list_digits(s, true);
 	fw89_softkeys(s, NULL, FW89_ICON_CHECK, fw89_tr("ui.back"));
 }
 
 static void developer_activate(fw89_screen *s, unsigned row) {
-	if (row == count + 1) {
+	if (row == count + 2)
+		fw89_screen_push(fw89_screen_app(s), &vibra_def, NULL);
+	else if (row == count + 1) {
 		if (fw89_sys_set(FW89_SYS_LOGGING, !logging()) < 0)
 			fw89_error(fw89_tr("developer.logging_failed"));
 		fw89_screen_rebuild(s);

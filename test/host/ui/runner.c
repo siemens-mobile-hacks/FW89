@@ -35,6 +35,7 @@
  *   svc telephony        a stand-in for services/telephony on the host bus: it answers the PIN,
  *                        call and radio requests with 0 and queues what it got ("radio off");
  *                        and one for powerd, which queues "screen off" (POWERD_REQ_SCREEN_OFF)
+ *                        and "vibrate STRENGTH MS" (POWERD_REQ_VIBRATE)
  *                        and ignores the rest
  *   svc telephony refuse ERRNO|0  from now on the stand-in answers the call requests with
  *                        -ERRNO (ENETDOWN, ENETUNREACH, ENOTCONN), or 0 again
@@ -301,8 +302,20 @@ static void powerd_serve(void) {
 				snprintf(tel_ops[tel_n++], sizeof(tel_ops[0]), "screen off");
 			pthread_mutex_unlock(&tel_lock);
 		}
+		int status = -ENOSYS;
+		if (m.h.type == POWERD_REQ_VIBRATE && n >= (ssize_t)sizeof(struct powerd_req)) {
+			struct powerd_req req;
+
+			memcpy(&req, m.data, sizeof(req));
+			pthread_mutex_lock(&tel_lock);
+			if (tel_n < sizeof(tel_ops) / sizeof(tel_ops[0]))
+				snprintf(tel_ops[tel_n++], sizeof(tel_ops[0]), "vibrate %d %d",
+				        (int)req.id, (int)req.value);
+			pthread_mutex_unlock(&tel_lock);
+			status = 0;
+		}
 		if (m.h.kind == BUS_K_REQUEST || m.h.kind == BUS_K_CALL)
-			bus_reply(powerd_bus, &m, -ENOSYS, NULL, 0);
+			bus_reply(powerd_bus, &m, status, NULL, 0);
 	}
 }
 

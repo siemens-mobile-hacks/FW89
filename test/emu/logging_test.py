@@ -153,7 +153,7 @@ class Test:
 
     def switch(self):
         p = self.phone
-        for k in ('center', '2', 'up', 'center'):
+        for k in ('center', '2', '3'):
             self.step(p.key(k))
         if p.path != 'developer/developer':
             raise Failed(f'front is {p.path}, expected developer/developer')
