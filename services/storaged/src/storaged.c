@@ -117,7 +117,7 @@ static void tell_paging(void) {
 	pthread_mutex_unlock(&g_paging);
 }
 
-#ifndef FW89_SGOLD_FULL
+#ifdef STORAGED_HAS_USB
 static uint32_t usb_generation;
 
 void usb_publish(const struct storaged_usb_status *status) {
@@ -280,7 +280,7 @@ static void *request_thread(void *arg) {
 			struct storaged_card card;
 			storaged_get(&card);
 			bus_reply(g_bus, &msg, 0, &card, sizeof(card));
-#ifndef FW89_SGOLD_FULL
+#ifdef STORAGED_HAS_USB
 		} else if (msg.h.type == STORAGED_REQ_USB) {
 			struct storaged_usb_status usb;
 			storaged_usb_get(&usb);

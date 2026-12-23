@@ -271,19 +271,21 @@ diff --git a/fs/sieffs/sieffs_vfs.c b/fs/sieffs/sieffs_vfs.c
    if (ret == OK)
      {
        fs->opened++;
-@@ -700,6 +831,11 @@
+@@ -700,6 +831,13 @@
    if (last)
      {
        ret = sieffs_errno(fs, sieffs_close(&sf->file));
++#ifndef CONFIG_PMB887X_SGOLD_FULL
 +      if (sf->usb != NULL)
 +        {
 +          usb_snapshot_close(&fs->usb, sf->usb);
 +        }
++#endif
 +
        fs->writers -= sf->piece != NULL;
        fs->opened--;
      }
-@@ -726,12 +862,18 @@
+@@ -726,12 +864,18 @@
    FAR struct sieffs_file_s *sf = filep->f_priv;
    ssize_t ret;
  
@@ -303,7 +305,7 @@ diff --git a/fs/sieffs/sieffs_vfs.c b/fs/sieffs/sieffs_vfs.c
    sf->file.pos = filep->f_pos;
    ret = sieffs_read(&sf->file, buffer, buflen);
    if (ret > 0)
-@@ -768,7 +910,13 @@
+@@ -768,7 +912,13 @@
      }
  
    sf->file.pos = filep->f_pos;
@@ -318,7 +320,7 @@ diff --git a/fs/sieffs/sieffs_vfs.c b/fs/sieffs/sieffs_vfs.c
    if (ret > 0)
      {
        filep->f_pos = sf->file.pos;
-@@ -789,7 +937,7 @@
+@@ -789,7 +939,7 @@
    FAR struct sieffs_file_s *sf = filep->f_priv;
    int ret;
  
@@ -327,7 +329,7 @@ diff --git a/fs/sieffs/sieffs_vfs.c b/fs/sieffs/sieffs_vfs.c
    if (ret < 0)
      {
        return ret;
-@@ -830,7 +978,14 @@
+@@ -830,7 +980,14 @@
      }
  
    sieffs_clock(fs);
@@ -343,7 +345,7 @@ diff --git a/fs/sieffs/sieffs_vfs.c b/fs/sieffs/sieffs_vfs.c
    nxmutex_unlock(&fs->lock);
    return ret;
  }
-@@ -940,7 +1095,7 @@
+@@ -940,7 +1097,7 @@
      }
  
    sieffs_path(sd->path, relpath);
@@ -352,7 +354,7 @@ diff --git a/fs/sieffs/sieffs_vfs.c b/fs/sieffs/sieffs_vfs.c
    if (ret < 0)
      {
        fs_heap_free(sd);
-@@ -998,13 +1153,19 @@
+@@ -998,13 +1155,19 @@
    sieffs_dirent_t de;
    int ret;
  
@@ -374,7 +376,7 @@ diff --git a/fs/sieffs/sieffs_vfs.c b/fs/sieffs/sieffs_vfs.c
    nxmutex_unlock(&fs->lock);
    if (ret < 0)
      {
-@@ -1021,8 +1182,8 @@
+@@ -1021,8 +1184,8 @@
    return OK;
  }
  
@@ -385,7 +387,7 @@ diff --git a/fs/sieffs/sieffs_vfs.c b/fs/sieffs/sieffs_vfs.c
   * again for each. A path is found by the hash its entry holds, so only an
   * entry with another hash than its name's can be one no path leads to:
   * its type is DTYPE_UNKNOWN. Returns 1, 0 at the end, or a negated errno.
-@@ -1052,7 +1213,7 @@
+@@ -1052,7 +1215,7 @@
        sd->base.fd_root->u.i_mops == &g_sieffs_operations)
      {
        fs  = sd->base.fd_root->i_private;
@@ -394,7 +396,7 @@ diff --git a/fs/sieffs/sieffs_vfs.c b/fs/sieffs/sieffs_vfs.c
      }
  
    if (ret < 0)
-@@ -1061,7 +1222,18 @@
+@@ -1061,7 +1224,18 @@
        return ret;
      }
  
@@ -414,7 +416,7 @@ diff --git a/fs/sieffs/sieffs_vfs.c b/fs/sieffs/sieffs_vfs.c
    if (ret > 0)
      {
        strlcpy(entry->d_name, de.name, sizeof(entry->d_name));
-@@ -1105,7 +1277,7 @@
+@@ -1105,7 +1279,7 @@
    sieffs_dir_t again;
    int ret;
  
@@ -423,7 +425,7 @@ diff --git a/fs/sieffs/sieffs_vfs.c b/fs/sieffs/sieffs_vfs.c
    if (ret < 0)
      {
        return ret;
-@@ -1552,39 +1724,45 @@
+@@ -1552,39 +1726,45 @@
  
  static int sieffs_nameop(FAR struct inode *mountpt, FAR const char *relpath,
                           CODE int (*op)(FAR sieffs_volume_t *,
@@ -475,7 +477,7 @@ diff --git a/fs/sieffs/sieffs_vfs.c b/fs/sieffs/sieffs_vfs.c
  }
  
  /****************************************************************************
-@@ -1602,14 +1780,16 @@
+@@ -1602,14 +1782,16 @@
  
    sieffs_path(old, oldrelpath);
    sieffs_path(new, newrelpath);
@@ -494,7 +496,7 @@ diff --git a/fs/sieffs/sieffs_vfs.c b/fs/sieffs/sieffs_vfs.c
    nxmutex_unlock(&fs->lock);
    return ret;
  }
-@@ -1671,7 +1851,7 @@
+@@ -1671,7 +1853,7 @@
      }
  
    sieffs_path(path, relpath);
