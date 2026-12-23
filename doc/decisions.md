@@ -359,10 +359,10 @@ flat bands cost nothing. Unplugging the headset pauses and moves the output to t
 
 ## D41. mediad is a service that owns the music library and the play queue
 
-It runs at priority 90, below the UI, indexes `/card` and `/data/music`, rescans when the card
-changes and drives audiod without gaps. Apps read names and covers from its index and cover files,
-so messages carry only ids. Closing Music pauses playback and keeps the queue. The SDK's 15 volume
-steps map onto audiod's 0 to 20 with rounding. [mediad.md](mediad.md#the-service)
+It runs at priority 90, below the UI, indexes `/card`, `/data/music` and `/data/Sounds`, rescans
+when the card changes and drives audiod without gaps. Apps read names and covers from its index and
+cover files, so messages carry only ids. Closing Music pauses playback and keeps the queue. The
+SDK's 15 volume steps map onto audiod's 0 to 20 with rounding. [mediad.md](mediad.md#the-service)
 
 ## D42. SUPPLY_ENABLE_1 is written as the stock's whole value
 

@@ -47,8 +47,8 @@ are counted in rows, so both are rescaled at each switch to keep their time.
 
 | Sensor | Video (viewfinder, recording) | Frame | Stills, dumps |
 |---|---|---|---|
-| OV9650 | EXHCH, EXHCL 0 (EXHCH[3:0] kept); MBD x 1840/1520 (75); COM11 \| 0xA0 (night mode, at most half the rate); AEC x 1840/1520 | 66.5 ms, 15.04 frames/s; 133 ms in the dark | the stock's values back, ADVFL/ADVFH 0, AEC x 1520/1840; the next frame skipped |
-| OV9655 | EXHCH[7:4], EXHCL 0; COM11 \| 0xA0; AEC rescaled | 66.5 ms | as the OV9650 |
+| OV9650 | EXHCH, EXHCL 0 (EXHCH[3:0] kept); MBD x 1840/1520 (75); COM11 = (COM11 & 0x1F) \| 0xA0 (night mode, at most half the rate); AEC x 1840/1520 | 66.5 ms, 15.04 frames/s; 133 ms in the dark | the stock's values back, ADVFL/ADVFH 0, AEC x 1520/1840; the next frame skipped |
+| OV9655 | EXHCH[7:4], EXHCL 0; COM11 = (COM11 & 0x1F) \| 0xA0; AEC rescaled | 66.5 ms | as the OV9650 |
 | MT9M111 | HBLANK B 202, VBLANK B and A 22; zone-4 widths and R9:0 x 1524/1490 | 2 x 1490 x 1054 / 48 MHz = 65.4 ms, 15.3 frames/s; in the dark down to about half (the stock's AE limit) | the stock's values back, R9:0 x 1490/1524; the next frame skipped |
 
 **Exposure.** A shorter frame leaves a shorter longest exposure at full frame rate: OV9650 66.5

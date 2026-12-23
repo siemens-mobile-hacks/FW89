@@ -5,7 +5,7 @@ below the output's: when it runs, the DSP code, what it saves and how to test it
 from the stock PCM graph that drives the speaker and headset.
 
 audiod resamples with SpeexDSP. On the EL71, E71, S75 and S68 it offers SpeexDSP's 64-tap filter to
-the DSP, for videos' feeds and for files. At 22.05 kHz stereo that is 5.64 million
+the DSP, for videos' feeds and for MP3, AAC and M4A files. At 22.05 kHz stereo that is 5.64 million
 multiply-accumulates a second. MP3 and AAC-LC decoding on the DSP are other jobs
 ([mp3-dsp.md](mp3-dsp.md), [aac-dsp.md](aac-dsp.md)).
 
@@ -23,7 +23,9 @@ A phone's log shows filter commands timing out
   Below that the ARM filters, so that starts and short refills don't wait for DSP commands.
 - **Fallback:** if the packet channel needs the shared memory or a call claims it, the callback
   returns how many inputs it finished and SpeexDSP goes on from there on the ARM. History and phase
-  always stay on the ARM. A transport error turns the filter off until the DSP restarts.
+  always stay on the ARM. The ARM also filters while the DSP's equaliser is active. The Bluetooth
+  SBC analysis shares command 57 and the coefficient memory, so changing between them loads the code
+  again. A transport error turns the filter off until the DSP restarts.
 
 A debug image reads `audio.dsp_decoders` in `/data/fw89var/fw89-test.cfg`, then
 `/card/fw89-test.cfg`, at start:

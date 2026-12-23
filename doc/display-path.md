@@ -23,9 +23,11 @@ twice: into the app's image and into the draw buffer.
 
 **The cover check** (`direct_fails`, `ui/widgets/panel.c`) allows a shortcut only if the picture's
 rectangle is drawn unscaled, isn't clipped by a parent and has nothing above it: no sibling, no
-layer. Anything LVGL drew over the picture without the check seeing it would be overwritten. The
+layer. The picture's screen must be the one in front, with no overlay or menu open and no animation
+running. Anything LVGL drew over the picture without the check seeing it would be overwritten. The
 console prints each change once: `gfx-java:`, `gfx-direct:`, `gfx-yuv:` or `gfx-rgb:` with `on`,
-`direct` or the reason (`covered`, `covered by a layer`, `clipped`, `flush`, …).
+`direct` or the reason (`not in front`, `layer`, `animation`, `covered`, `covered by a layer`,
+`clipped`, `flush`, …).
 
 A shortcut runs on the UI thread, which waits for the transfer (about 15 ms for a full screen in the
 emulator), so two threads never use the DIF at once.

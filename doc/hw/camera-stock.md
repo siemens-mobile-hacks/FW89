@@ -136,7 +136,7 @@ The bsp names CTRL bits 7:5 = 2 `MBL420` (lib/data/modules/CIF.cfg, commit `dcbb
 
 This is also the bsp's reading, from its hardware probes on an OV9650 (unit/cif/input.c `mbl420_chroma`, commit `dcbb44a`: "per line pair the even luma line, then per 16 pixels 16 odd-line luma, 8 Cb and 8 Cr bytes").
 
-Evidence: in the 320 × 240 frames, autocorrelation 0.995 at a lag of 960 bytes and about 0.12 at 320 and 640; the luma bursts match the luma row above to 0.1 of a level; the pattern holds over all 120 periods, so the write is linear from +0x2C and +0x30/+0x34 are unused. Inside each 16-byte chroma burst the two halves are the two planes: over every group, the 8-sample means of the first halves of neighbouring bursts correlate 0.77 to 0.93 and the two halves of one burst -0.13 to -0.90 (five pictures; doc/format.md in siecamera has the table). Read as 16 samples of one plane instead, a burst gives green and magenta stripes: in 1280 × 1024 stills Cb and Cr are then equal to within 0.5 of a level in every 16-column block while neighbouring blocks differ by 3 to 8 levels; read as halves, the steps are 0.2 to 0.4 levels. A fingertip in one still comes out with Cb 121, Cr 131 (skin) with Cb first, teal with Cr first. The frame is 4:2:0: the first row of each pair carries no chroma. siecamera (`third_party/siecamera`, `doc/format.md`) decodes it;
+Evidence: in the 320 × 240 frames, autocorrelation 0.995 at a lag of 960 bytes and about 0.12 at 320 and 640; the luma bursts match the luma row above to 0.1 of a level; the pattern holds over all 120 periods, so the write is linear from +0x2C and +0x30/+0x34 are unused. Inside each 16-byte chroma burst the two halves are the two planes: over every group, the 8-sample means of the first halves of neighbouring bursts correlate 0.77 to 0.93 and the two halves of one burst -0.13 to -0.90 (five pictures; the table is in [siecamera's format.md](../../third_party/siecamera/doc/format.md)). Read as 16 samples of one plane instead, a burst gives green and magenta stripes: in 1280 × 1024 stills Cb and Cr are then equal to within 0.5 of a level in every 16-column block while neighbouring blocks differ by 3 to 8 levels; read as halves, the steps are 0.2 to 0.4 levels. A fingertip in one still comes out with Cb 121, Cr 131 (skin) with Cb first, teal with Cr first. The frame is 4:2:0: the first row of each pair carries no chroma. siecamera (`third_party/siecamera`, `doc/format.md`) decodes it;
 
 ### Register names and the bsp's probes
 
@@ -175,7 +175,7 @@ CamAE offers five still sizes (`A08548A8`: `E_CAMAE_RESOLUTION_PREMIUM/HIGH/MEDI
 | 2 | 320 × 240 | 1280 × 960 at y = 32 | scaled, format 2, 115200 bytes |
 | 6 | 176 × 144 | 1252 × 1024 at x = 14 | scaled, area under 0x6300: format 4 |
 
-160 × 120 maps to row 6 (format 4, whose layout is unknown) and 240 × 320 to row 1. FW89 offers the four others, not 160 × 120 (D138). The stock's default size was not found. A still without flash selects sensor mode 3, which keeps the setup (`A051AA98`; modes 4 and 5 follow flash flags 0 and 1).
+160 × 120 maps to row 6 (format 4) and 240 × 320 to row 1. FW89 offers the four others, not 160 × 120 (D138). The stock's default size was not found. A still without flash selects sensor mode 3, which keeps the setup (`A051AA98`; modes 4 and 5 follow flash flags 0 and 1).
 
 ### Stock JPEG encoding
 
@@ -263,9 +263,10 @@ constants are certain; the meaning of the unnamed parameter fields is marked as 
   folder table around `A083263E` (`0:\Pictures`, `0:\Videos`, the same names on the card). FW89's
   Camera has one *Save location* for photos and videos alike, a folder rather than a medium
   (D140).
-- **Format 4.** Its byte layout is still unknown: the CIF's consumer of format-4 frames in the
-  recording path (`camdrv_start_recording`, `A051AD98`, and the frame callback it installs) was not
-  traced to its reader. FW89 records from format 2 instead (D140): MPEG-4 Part 2 at 176 × 144
+- **Format 4.** Three planes, by the bsp's probe (above, "Register names and the bsp's probes"): W × H
+  bytes at +0x2C and W × H / 4 each at +0x30 and +0x34. The order of the samples inside the planes
+  hasn't been checked on a phone. The stock's reader of these frames in the recording path
+  (`camdrv_start_recording`, `A051AD98`, and the frame callback it installs) was not traced. FW89 records from format 2 instead (D140): MPEG-4 Part 2 at 176 × 144
   (cropped from the 320 × 240 row) with AAC-LC 8 kHz in fragmented MP4, encoded on the ARM by
   `services/encode` with PacketVideo's encoder (MPEG-4 mode rather than the stock's H.263 short
   header); the stock's H.263 + AMR 3GP is not reproduced.

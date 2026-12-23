@@ -30,7 +30,7 @@ on the way.
 - MP3 (with ID3v2.2/2.3/2.4 at the start or the end, ID3v1/1.1, and an APEv2 footer skipped);
 - AAC in ADTS; MP4/M4A (`ilst`);
 - FLAC (Vorbis comments, `PICTURE`); Ogg Vorbis (comments, `METADATA_BLOCK_PICTURE`);
-- WAV (`LIST/INFO` and an `id3 ` chunk); AMR-NB and AMR-WB.
+- WAV (`LIST/INFO` and an `id3 ` chunk); AMR-NB and AMR-WB; MIDI.
 
 **Stream info:** duration, bitrate, sample rate and channels come from Xing/VBRI headers or a CBR
 estimate for MP3, ADTS frames, `mvhd`/`stsd`, STREAMINFO, the Vorbis id header with the last
@@ -100,20 +100,22 @@ A track without a title tag is titled with its file name minus the extension
 
 ## Scanning
 
-`mediad_scan_start` and then `mediad_scan_step(md, budget)` until it returns 0. Each step handles
-up to `budget` files, so the service thread can answer requests between steps. The glue runs it
-at a low priority.
+`mediad_scan_start` and then `mediad_scan_step(md, budget)` until it returns 0. Each step handles up
+to `budget` files and directory entries, so the service thread can answer requests between steps.
+The glue runs it at a low priority.
 
-- **Roots:** up to 4 (`/card`, `/data/music`).
+- **Roots:** up to 4 (`/card`, `/data/music` and `/data/Sounds`).
   - Directories up to 12 deep; names starting with `.` are skipped, and so is a path longer than
     the system takes (NuttX's `CONFIG_PATH_MAX`, 256 bytes). Any other error in reading the card
     ends the scan, and the old index stays.
-  - Audio is recognised by extension: mp3, m4a, m4b, mp4, aac, flac, ogg, oga, wav, amr, awb.
+  - Audio is recognised by extension: mp3, m4a, m4b, mp4, aac, flac, ogg, oga, wav, amr, awb, mid,
+    midi, kar. The SGOLD's RAM boot leaves out flac, ogg and oga.
   - `.m3u` and `.m3u8` files become playlists.
 - **Incremental:** a file whose path, size and mtime match the old index is copied from it without
   being opened. Only its folder image is re-checked, so a `folder.jpg` added later is picked up.
-- **Folder images:** cover, folder, front or albumart with a `.jpg`, `.jpeg` or `.png` extension,
-  in that order. They are used when a file has no embedded picture.
+- **Folder images:** the first of `cover.jpg`, `folder.jpg`, `front.jpg`, `albumart.jpg`,
+  `cover.jpeg`, `folder.jpeg`, `cover.png`, `folder.png` and `front.png`. They are used when a file
+  has no embedded picture.
 - **Cover keys:** a cover's key is the FNV-1a hash of the picture bytes. Identical pictures are
   decoded once, and so are the tracks of an album that carry the same picture: the (album,
   picture length) shortcut skips even the hashing.
@@ -144,9 +146,10 @@ A pack made for other sizes is deleted when mediad starts.
 
 **Decoding:**
 - **JPEG:** libjpeg-turbo (`third_party/libjpeg-turbo`, its heap through mediad's counted
-  allocator). It decodes at the smallest of its M/8 scales whose crop still covers the player
-  size, so a 2000×2000 cover decodes at 250×250. A progressive cover's coefficients must fit in
-  1.5 MiB (about 700×700 at 4:2:0) with 1.5 MiB of the heap to spare; CMYK covers are left out.
+  allocator). It decodes at the smallest of its M/8 scales whose crop still covers the player size,
+  so a 2000×2000 cover decodes at 250×250. A progressive cover's coefficients must fit in 1.5 MiB
+  (about 700×700 at 4:2:0) with 1.5 MiB of the heap to spare. A cover that is still over 1024×1024
+  pixels after scaling, and CMYK covers, are left out.
 - **PNG:** lodepng needs the whole file and the whole image in memory. mediad first checks the
   size in the IHDR chunk (the first 24 bytes) against `thumb_png_max_pixels` (default 256×256),
   then reads the file into one buffer of its known size.
@@ -170,8 +173,8 @@ largest RGBA one). `mediatool fit` and `test_library.Fit` check the crop on the 
 decoders refuse (other formats, larger progressive or CMYK JPEGs, larger PNGs) goes to the
 [picture decoders](pictures.md), decoded to the cover size, then cropped the same way.
 
-**Budget:** `thumb_pack_budget` (default 4 MiB). Past it, new covers are stored without the
-player size (`mask` 3); the player can then decode that one cover live.
+**Budget:** `thumb_pack_budget` (default 4 MiB). Past it, new covers are stored without the player
+size (`mask` 3); the player then shows the next smaller size (`fw89_media_cover`).
 
 **LVGL's decoders** aren't used: `services/` may not include LVGL (architecture §2), its JPEG
 decoder is built without the scaling that keeps big covers cheap, and its lodepng is tied to LVGL's
@@ -243,15 +246,17 @@ header in a 64-byte message (static_assert).
 | Request | Payload → reply |
 |---|---|
 | `STATUS` | → generation, tracks, files scanned so far, scanning |
-| `RESCAN` | start a scan (`EBUSY` while one runs) |
+| `RESCAN` | start a scan; while one runs, the service queues another after it (the core alone answers `EBUSY`) |
 | `COUNT`, `PAGE` | view, parent, offset, n → total and up to 9 ids |
 | `QUEUE_SET` | a view (with parent) becomes the queue; play from offset |
 | `QUEUE_ADD` | track id; at the end, or after the current track (`flag`, "Play next") |
 | `QUEUE_REMOVE`, `QUEUE_JUMP` | position in play order |
 | `QUEUE_CLEAR`, `NEXT`, `PREV` | – |
 | `SHUFFLE`, `REPEAT` | flag |
+| `PLAY`, `STOP` | resume the current track where it stopped; stop there |
+| `LEGACY` | `flag`: set or read the legacy encoding |
 | `NOW` | → generation, track, position, length, elapsed ms, state, shuffle, repeat |
-| `QUEUE_SAVE` | name (NUL-terminated, no `/`, not starting with `.`) → `<playlist_dir>/<name>.m3u8` |
+| `QUEUE_SAVE` | name (NUL-terminated, under 48 bytes, no `/`, not starting with `.`; an empty queue is refused) → `<playlist_dir>/<name>.m3u8` |
 
 Views are the ten `enum mdx_view` values. In addition, `MEDIAD_V_QUEUE` (32) lists the queue in
 play order, and `MEDIAD_V_PLAYLIST_TRACKS` (33, with the playlist id as parent) lists a playlist.
@@ -280,10 +285,10 @@ both decoders. Stacks and static data are not included.
   `tx_fold`. The Files app (`folder` screen: "sorted by name with numbers in order") uses the
   same `tx_collate`.
 - **Paths:** `md_path_normalize` is `path_normalize` from `lib/path` for absolute paths.
-- **Bus:** the message types are `MEDIAD_REQ_*` (0x0301-0x030F) and `MEDIAD_EVT_*` (0x0340,
-  0x0341) in lib/bus's registry (`bus/types.h`). `struct mediad_msg` is the payload of a bus
-  message (at most `BUS_PAYLOAD_MAX`, 56 bytes); its `type` repeats the bus header's. Events go
-  to `BUS_TOPIC_MEDIA`.
+- **Bus:** the message types are `MEDIAD_REQ_*` (0x0301–0x0312) and `MEDIAD_EVT_*` (0x0340, 0x0341)
+  in lib/bus's registry (`bus/types.h`). `struct mediad_msg` is the payload of a bus message (at
+  most `BUS_PAYLOAD_MAX`, 56 bytes); its `type` repeats the bus header's. Events go to
+  `BUS_TOPIC_MEDIA`.
 - **Settings:** the legacy encoding (`TAGS_LEGACY_LATIN1` or `TAGS_LEGACY_CP1251`) is the
   daemon's (`mediad/daemon.h`), in the `SETTINGS_NS_MEDIA` namespace "media": `legacy`, and
   `index_legacy`, the encoding of the last complete scan. `MEDIAD_REQ_LEGACY` sets it (`u.item.flag`
@@ -298,16 +303,17 @@ both decoders. Stacks and static data are not included.
 
 `services/mediad/src/daemon.c` (`mediad/daemon.h`) runs the core on target. `fw89_main` starts it
 after audiod, at priority 90 (below the UI's 100), with a 16 KiB stack.
-- **Roots and cache:** `/card` and `/data/music` are indexed into `/data/fw89var/cache/mediad`
-  (`library.idx`, `thumbs.pack`, `queue.*`). Playlists are saved in `/data/music`. Covers are
-  packed at the theme's three sizes (`ui_cover_sizes`): 36/52/128 px on the EL71 and 22/28/56 px
-  on the S75.
+- **Roots and cache:** `/card`, `/data/music` and `/data/Sounds` are indexed into
+  `/data/fw89var/cache/mediad` (`library.idx`, `thumbs.pack`, `queue.*`). Playlists are saved in
+  `/data/music`. Covers are packed at the theme's three sizes (`ui_cover_sizes`): 36/52/128 px on
+  the EL71 and 22/28/56 px on the S75.
 - **Scanning:** at start, on `MEDIAD_REQ_RESCAN`, and when storaged reports a card mounted or
   removed. One `mediad_scan_step` runs whenever no request is waiting.
 - **The player:** the glue backs `mediad_player_ops` with audiod. Play opens slot 0 and preload
-  opens slot 1 (gapless). It remembers the number of the track it opened and ignores audiod's
-  events about any other track. So a replaced track's late events, or a file another client
-  opened, don't move the queue. Another client's track stops the queue where it is.
+  opens slot 1 (gapless). It remembers the number of the track it opened and ignores audiod's events
+  about any other track. So a replaced track's late events, or a file another client opened, don't
+  move the queue. Another client's track stops the queue: the track stays, its position goes back to
+  0.
   - When audiod ends without a preloaded track (after a skip, for example), the glue resumes
     the next track itself.
   - An open that fails is reported as `MEDIAD_PE_FAILED` after the request returns.
@@ -330,8 +336,9 @@ after audiod, at priority 90 (below the UI's 100), with a 16 KiB stack.
   and every 60 s while playing.
 - **Events:** `MEDIAD_EVT_LIBRARY` after a scan writes a new index, and `MEDIAD_EVT_NOW`. The UI
   turns them into `FW89_EV_MEDIA`, and the SDK reopens the index.
-- **Quiet:** the service prints nothing. The emulator tests fail on asynchronous lines, so
-  `fw89 media status|now|rescan|all N|next|prev|resume` (debug builds) asks over the bus.
+- **Quiet:** the service prints only failed scans (`mediad: scan …`). The emulator tests fail on
+  asynchronous lines, so `fw89 media status|now|rescan|all N|next|prev|resume|stop` (debug builds)
+  asks over the bus.
 
 ### Emulator results (`test/emu/player_test.py`)
 

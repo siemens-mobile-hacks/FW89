@@ -12,7 +12,8 @@ Three things keep a cursor move short:
 3. **Feed pixels through the DIF's TX FIFO** (DIF_FSTAT.TXFFL), as the stock's DMA does (TXFCON
    0101, [sgold-s66-peripherals.md](sgold-s66-peripherals.md) "S66 pixel DMA"). Waiting for
    DIF_CON.BSY after every word leaves the wire idle between words: at 26 MHz a frame took 72 ms,
-   where its wire time at BR = 1 is 28.6 ms.
+   where its wire time at BR = 1 is 28.6 ms. The small panels
+   ([sgold-small-panels.md](sgold-small-panels.md)) still wait for BSY.
 
 Medians of 6 moves right in the main menu, in the emulator (`test/emu/sgold_menu_bench.py`,
 pmb887x-emu 2f6ddc8e2e, `PMB887X_MEMORY_TIMING=1`, S66v34, release image `sgold-132x176`), in ms:
@@ -33,9 +34,10 @@ The stock S66 sends partial updates too (15 rows in 2.4 ms by DMA, the same file
 invalidate 13–17 k pixels in 4–6 areas a move; measured without the FIFO change: render 42–57 ms,
 flush 19–25 ms at 104 MHz.
 
-**On a phone** the release image prints one line per frame drawn after a key:
+**On a phone** the release image prints one line on the serial console per frame drawn after a key
+(in the phone's log only when queued, handle, render and flush add up to 300 ms or more):
 
-    ui-stats: key right handle 1.6 wait 0.0 render 9.9 flush 5.9 total 17.6 ms px 4616 areas 3 cpu 104 MHz
+    ui-stats: key right handle 1.6 wait 0.0 render 9.9 flush 5.9 total 17.6 ms px 4616 areas 3 cpu 104 MHz queued N.N ms
 
 | Field | Time (the STM's) |
 |---|---|
@@ -44,4 +46,5 @@ flush 19–25 ms at 104 MHz.
 | render | LVGL drawing |
 | flush | the DIF transfer, synchronous on the SGOLD |
 | total | from the key's arrival to the end of the flush |
-| cpu | the running clock (`cpu_clocks()`) |
+| cpu | the running clock (`cpu_clocks()`); 0 in the RAM boot |
+| queued | before `total`: from the key's scan to its arrival on the UI thread |

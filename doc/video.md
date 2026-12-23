@@ -25,9 +25,9 @@ overloaded on a phone.
 | Sound, decoded by audiod | AAC (LC, HE, HE v2; mono and stereo), MP3, AMR-NB, AMR-WB |
 | Sound, decoded by the player | Opus, Vorbis, FLAC, AC-3, PCM (8 to 32-bit, float, A-law, µ-law, DVD, Blu-ray), ADPCM (IMA, MS, QuickTime, Flash) |
 
-- **Refused:** 10-bit H.264 and HEVC, VP9, AV1 and WMV (*This video's format isn't supported*); a
-  picture over 2048 × 2048 pixels or too large for the memory (*Video too large*, see
-  [Memory](#memory)).
+- **Refused:** 10-bit H.264 and HEVC, 8-bit Microsoft Video 1, VP9, AV1 and WMV (*This video's
+  format isn't supported*); a picture over 2048 × 2048 pixels or too large for the memory (*Video
+  too large*, see [Memory](#memory)).
 - **Played silently**, on the system clock, with the toast *No sound: <codec>*: MP2, E-AC-3, DTS,
   TrueHD, WMA, ALAC, and AAC with more than two channels.
 - **Tracks:** the first video stream with a decoder (never a cover or attached picture), and the
@@ -41,8 +41,9 @@ overloaded on a phone.
   tables on the stack, so it must not run on a caller's thread: it overflowed the UI's 16 KB stack
   into another thread's. FFmpeg is configured without threads, so only one video is open at a time.
 - **The app's timer** copies or sends the newest picture. It runs every 20 ms, every 40 ms for
-  compact or full-screen playback at up to 12 fps without the overlay, and every 10 ms above 25 fps
-  when the picture goes straight to the panel.
+  compact or full-screen playback at up to 12 fps without the overlay, and every 10 ms while playing
+  above 25 fps if the picture has over 16K pixels, isn't turned or made smaller, and neither the
+  overlay nor the time covers it.
 - **Reading:** four windows of 32 KB, starting at 4 KB file boundaries and aligned in memory to a
   cache line so that the card's DMA writes into them directly. Four, because an MP4 whose sound
   follows its picture is read in two places at once.
@@ -58,6 +59,10 @@ overloaded on a phone.
 - **AVI timestamps:** the AVI demuxer gives B-frames their decoding time and leaves the others
   without one. If the first packet after a start or seek has no time, every packet's decoding time
   joins the calibration, and once a packet with a time appears the first offset holds.
+- **Leaving the player** for another app closes the file; coming back opens it again, paused at the
+  same position. A call and unplugging the headset pause the video, and it stays paused.
+- **The FFmpeg package** is opened with the first video and closed after the last. Meanwhile the
+  store can't write to it.
 - **Profiles and levels** in Info come from `services/video/src/profile.c`, because FFmpeg's
   `CONFIG_SMALL` leaves its own names out. HE-AAC signalled implicitly shows as LC, and AAC in a
   transport stream shows no profile.
@@ -78,11 +83,16 @@ and the file is read once.
   of stereo sound, 7 to 15 times the integer ones.
 - **More than two channels** are mixed to stereo: front at full level, centre and surround at
   −3 dB, LFE left out, scaled so that nothing clips.
+- **Start:** if the sound's read-ahead is full before the first video packet arrives, the sound
+  starts alone and the first picture waits for its time. A shorter sound-only beginning is skipped:
+  playback starts at the first picture.
+- **Another client that takes audiod** leaves the video playing silently on the system clock.
 - **Reserves:** a feed keeps 600 ms of PCM ahead before audiod lowers its decoder's priority (a
   music file 300 ms). Sound the engine decodes itself runs 150 ms ahead of the picture, or 300 ms at
-  rates up to 22.05 kHz and for 32 kHz H.263 at 25 fps and more; Microsoft Video 1 at 25 fps with 32
-  kHz sound reads 100 ms ahead after its start. Why 24 kHz stays at 150 ms, and the DSP's share of
-  the resampling: [video-audio-dsp.md](video-audio-dsp.md).
+  rates up to 22.05 kHz, for 32 kHz H.263 at 25 fps and more, and for H.263 whose decode takes 65 %
+  of the frame time or more; Microsoft Video 1 at 25 fps with 32 kHz sound reads 100 ms ahead after
+  its start. Why 24 kHz stays at 150 ms, and the DSP's share of the resampling:
+  [video-audio-dsp.md](video-audio-dsp.md).
 - **Native FLAC:** with `audio.dsp_decoders = 2` in a debug image's test configuration, FLAC of one
   or two channels, 4 to 16 bits, blocks up to 4,608 samples and frames up to 20,464 bytes goes to
   audiod undecoded.
@@ -99,17 +109,22 @@ up, pictures are dropped.
 |---|---|
 | 40 ms | skips pictures no other picture needs |
 | 150 ms | also skips the loop filter |
-| 300 ms | jumps to the newest key frame that is due in the read-ahead |
+| 300 ms | jumps to the newest key frame in the read-ahead that is due within the next 150 ms |
 | 1 s | decodes key frames only, if they come at least every 2 s |
 
-After 12 pictures on time it relaxes one step. A picture is shown when it is up to 120 ms late;
-after 500 ms without a picture up to 250 ms; and with sparse key frames after 100 ms at any lag.
+From 120 ms late, the codecs that can change to the clock-based policy (below) may jump too if key
+frames are at most 2 s apart: with the short sound reserve (see [Sound](#sound)) to a key due within
+one decode time, and H.263 already skipping the loop filter to a key that is due now. After 12
+pictures less than 10 ms late the policy relaxes one step; after a single one for reordered MPEG-4
+and MPEG-1/2, and when leaving keys-only decoding without reordering. A picture is shown when it is
+up to 120 ms late; after 500 ms without a picture up to 250 ms; and with sparse key frames after 100
+ms at any lag.
 
 **The clock-based policy** is used for H.264, HEVC, VP8 and MJPEG from the start. MPEG-4 Part 2,
 DivX 3, MS-MPEG-4 v2, H.263, Sorenson, Microsoft Video 1 and Theora switch to it when their pictures
 aren't reordered, two in a row are over 120 ms late and the average decode takes longer than a frame
-interval (Microsoft Video 1 also needs key frames at most 2 s apart). A brief stall therefore
-doesn't change how a clip is decoded.
+interval (Microsoft Video 1 also needs key frames at most 2 s apart). Without a known frame rate
+they never switch. A brief stall therefore doesn't change how a clip is decoded.
 
 1. Past 20 ms late, skip pictures no other picture needs. Past 120 ms, skip the loop filter too.
    Show a picture 120 to 250 ms late only if the last one was at least 100 ms ago; discard older
@@ -119,7 +134,7 @@ doesn't change how a clip is decoded.
    H.263 and H.264 without reordering may start the next key up to three decode times early, and
    H.264 with a reorder depth of two or more, an estimate of 500 ms or more and keys at least 1 s
    apart up to 850 ms early, looking through 28 packets. A picture that is ready early waits for its
-   time.
+   time. MJPEG can start at any picture: it budgets one decode and jumps without a flush.
 3. While skipping the loop filter, keep 16 video packets queued so that a due key frame is visible.
 4. When a picture more than 300 ms late is followed by a later one, give the prediction chain up:
    discard packets at playback speed, keep the sound fed and resume at a key frame. No second jump
@@ -141,11 +156,13 @@ key frame. With keys 5 to 10 s apart that is a long hold; a key every 1 to 2 s a
   view with its pixel aspect, by nearest neighbour from pixel centres, BT.601 to RGB565. It has fast
   paths for the native size, 3:2, 2×, a 4:3 reduction, a quarter turn at native size and RGB555.
 - **Full screen** (`#`) turns a landscape picture a quarter counter-clockwise, as the stock player
-  does ([hw/stock-video-rotation.md](hw/stock-video-rotation.md)); portrait pictures stay upright.
-  The time and progress bar appear only while scrubbing and for 2 s after a seek, play or pause.
+  does ([hw/stock-video-rotation.md](hw/stock-video-rotation.md)), and a square one too, which the
+  stock doesn't; portrait pictures stay upright. The time and progress bar appear only while
+  scrubbing and for 2 s after a seek, play or pause.
 - **Larger than the screen:** when the long side is at least twice the screen's, MPEG-4 Part 2,
-  H.263, MJPEG and MPEG-1/2 are decoded at half size (a quarter at four times). Info says *shown at
-  half size or less*. H.264, HEVC, VP8 and Microsoft Video 1 have no such reduction.
+  H.263, Sorenson, DivX 3, MS-MPEG-4, MJPEG and MPEG-1/2 are decoded at half size (a quarter at four
+  times). Info says *shown at half size or less*. H.264, HEVC, VP8 and Microsoft Video 1 have no
+  such reduction.
 - **Smoother video** (an option, saved) allows the reduction down to a long side of 160 pixels;
   **Full detail** restores the normal rule. Changing it can jump back to the previous key frame.
 - **Compact view** (`0`, until the player closes) limits each side to 160 pixels or the source's
@@ -157,9 +174,10 @@ key frame. With keys 5 to 10 s apart that is a long hold; a key every 1 to 2 s a
 
 ## Display path
 
-A picture nothing covers goes straight from the engine's buffer to the panel. When the time, the
-overlay, a toast or a dialog covers it, it goes as RGB565 through LVGL. How the direct path works,
-its checks and its measurements: [display-path.md](display-path.md).
+A picture nothing covers goes straight from the engine's buffer to the panel. When the overlay, a
+toast, a dialog or the time covers it, it goes as RGB565 through LVGL. The time doesn't cover it
+while playing if it fits in the black bar beside the picture. How the direct path works, its checks
+and its measurements: [display-path.md](display-path.md).
 
 | Phone | Default |
 |---|---|
@@ -172,9 +190,9 @@ its checks and its measurements: [display-path.md](display-path.md).
   RGB565.
 - The decoder waits up to 30 ms for the UI to take a VUY picture of 25 fps H.263, up to 20 ms from
   there to 30 fps, and not at all when it is overloaded.
-- **Microsoft Video 1** reports the blocks that changed, so only those are converted; more than 20 %
-  changed, or no history, converts the whole picture. The engine lets go of the shown picture before
-  the next packet, otherwise FFmpeg copies the whole picture each time.
+- **Microsoft Video 1** reports the blocks that changed, so only those are converted; no history, or
+  more than 20 % changed in an upright picture, converts the whole picture. The engine lets go of
+  the shown picture before the next packet, otherwise FFmpeg copies the whole picture each time.
 
 ## Memory
 
@@ -190,18 +208,19 @@ rest of the phone, in blocks of any size. Otherwise: *Video too large*, and on t
 | Codec | Pictures |
 |---|---|
 | H.264 | The DPB from the SPS (`max_dec_frame_buffering`, else the level's at this size, at most 16), never more than references plus reordered pictures; plus 3 (the new one, the one released late, the one shown). 10 if the SPS can't be read |
-| HEVC | `sps_max_dec_pic_buffering` plus 2; 18 without a readable SPS or level |
-| MPEG-4 Part 2, H.263, Sorenson, DivX 3, MS-MPEG-4 | 4 |
+| HEVC | `sps_max_dec_pic_buffering`, at most what the level allows, plus 2; 18 without a readable SPS or level |
+| MPEG-4 Part 2, H.263, Sorenson, DivX 3, MS-MPEG-4, MPEG-1/2 | 4 |
+| Theora | 4, and 1,280 KB of tables |
 | Microsoft Video 1 | 2, and 32 KB |
 | MJPEG | 2, and two buffers of a frame's size |
-| VP8, VP6 | 6 |
+| VP8, VP6 | 6 (VP6 with alpha 10) |
 
 A picture is FFmpeg's padded planes and the codec's tables per macroblock. H.264 adds 820 KB of
 tables and 192 bytes a macroblock.
 
 **Buffers:** video packets for 3 s at the stream's bit rate (384 KB to 1.5 MB), sound for 4 s (64 to
-256 KB), 256 bytes more per queued packet, the feed (128 KB), two pictures of the screen's size and
-384 KB for the rest.
+256 KB), the larger figures when the bit rate isn't known, 256 bytes more per queued packet, the
+feed (128 KB), two pictures of the screen's size and 384 KB for the rest.
 
 `ctest video.memory` compares the estimate with the decoder's real peak for 72 clips; it is never
 below it (1.02 to 1.99 times). Estimates with the margin, in MB, EL71; S75:
@@ -340,7 +359,7 @@ would add 188 KB only for more than two channels.
 
 `python3 tools/video/convert.py [--preset NAME] input output.mkv` converts with the computer's
 FFmpeg. It keeps the display aspect, takes the first picture and sound track, writes 32 kHz mono
-sound and never replaces a file.
+sound and never replaces a file; the output must be a new `.mkv`.
 
 | Preset | Picture | Sound | For |
 |---|---|---|---|
@@ -356,8 +375,8 @@ sound and never replaces a file.
 | `el71-h264` | H.264 Baseline, 240 × 320 turned, 12 fps, one reference, no deblocking | AAC | |
 
 - **Turned files** are stored counter-clockwise for the EL71's panel, so the phone reads whole rows
-  and neither scales nor turns. They look sideways on a computer; `--no-rotate` keeps them
-  landscape.
+  and neither scales nor turns. They look sideways on a computer; `--no-rotate` (`el71-hq`,
+  `el71-h264` and `el71-fast`) keeps them landscape.
 - `--fps N` (1 to 30) and `--audio aac|ima` override the preset. IMA ADPCM takes about 16 KB/s
   against AAC's 6 but costs the phone less.
 - For `el71-hq`: `--no-pad` leaves the black bars out of a wide picture, `--h263-q 2..31` trades
@@ -384,12 +403,13 @@ For files made otherwise: MPEG-4 Part 2 without B-frames at 320 × 240 or less, 
 - **Host:** `ctest -R 'video\.'`: `video.engine` (containers and codecs against the system's ffmpeg,
   A/V sync within 100 ms, drops, pacing, seek, damaged files; `FW89_VIDEO_FUZZ=300` for a longer
   fuzz), `video.memory`, `video.vuy`, `video.opus_silk`, and the assembly against C under qemu-arm
-  (`video.arm_blocks`, `arm_simple_idct`, `arm_xvid_idct`, `arm_h264`, `arm_vscale`). `ctest
-  ui.video.<board>` checks the screens.
-- **Emulator:** `test/emu/video_test.py --board el71|s75`; `--only` takes `codecs`, `orient`,
-  `stack`, `deep`, `modes`, `summary`, `opus`, `aac`, `fir`, `drops` or `overlay`. `--yuv` runs it
-  with the colour matrix on. `--files DIR [--seconds N] [--icount]` plays a folder of your own
-  files; never commit them.
+  (`video.arm_blocks`, `arm_simple_idct`, `arm_xvid_idct`, `arm_h264`, `arm_hpel_avg`,
+  `arm_vscale`). `ctest ui.video.<board>` checks the screens.
+- **Emulator:** `test/emu/video_test.py --board el71|s75`; `--only` takes `codecs`, `large`,
+  `modes`, `summary`, `opus`, `aac`, `fir`, `drops`, `overlay` or `cardloss`. The run without it
+  also checks the turn's direction and the stacks on deeply nested files. `--yuv` runs it with the
+  colour matrix on. `--files DIR [--seconds N] [--icount]` plays a folder of your own files; never
+  commit them.
 
 ## Not done
 

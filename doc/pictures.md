@@ -49,7 +49,7 @@ Checked before anything is allocated:
 
 | Limit | Result |
 |---|---|
-| a side over 16,384; over 64 MP streamed (baseline JPEG, PNG, WBMP, still GIF); over 4 MP for decoders that hold the whole picture, animated GIFs too | `-EFBIG`, "Picture too large" |
+| a side over 16,384; over 64 MP streamed (baseline JPEG, PNG, WBMP, still GIF); over 4 MP for decoders that hold the whole picture, interlaced PNGs and animated GIFs too | `-EFBIG`, "Picture too large" |
 | the decoder's estimate doesn't fit one free block, or less than 1.5 MB is free besides it, anywhere | `-ENOMEM`, "Not enough memory" |
 | a file that is damaged or ends early | `-EBADMSG`; a JPEG shows the rows it got and the rest grey |
 
@@ -83,11 +83,11 @@ So a phone refuses a WebP of a few megapixels with "Not enough memory" instead o
 ## The viewer
 
 - **Nothing slow runs on the UI thread.** Probing and the folder's list run on threads, decoding at
-  priority 95, below the UI and powerd (100). The progress dialog appears only when nothing is on
-  the screen and redraws at most every 250 ms: decoding at a higher priority starves powerd until
-  the watchdog switches the phone off.
-- **Neighbours** are decoded while idle, with up to 640 KB of fitted copies kept, so stepping shows
-  them at once.
+  priority 95, below the UI (100) and powerd (215). The progress dialog appears after 300 ms, only
+  when nothing is on the screen, and redraws at most every 250 ms. Keep decoding below the UI, so
+  that keys stay quick.
+- **Neighbours** are decoded while idle, with up to four fitted copies of together 640 KB kept, so
+  stepping shows them at once.
 - **Zooming** draws the fitted copy enlarged at once, then replaces it with a sharper decode: the
   whole picture when it is at most four screens, else a window of 1.5 screens around the view,
   decoded again when a pan leaves it.

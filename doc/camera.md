@@ -52,16 +52,16 @@ heap.
 Files are `IMG_NNNN.jpg` or `.bmp` in `Pictures` on the card, `/data/Pictures` without one, or the
 folder from Settings → Save location; a missing folder falls back to the default with a note.
 Settings live in the namespace `app-camera`: resolution, quality, file format, video format, video
-size, save location.
+size, save location, and whether the viewfinder takes photos or videos.
 
 ## The app
 
 - The worker's priority is 90, below the UI's 100, so keys stay quick. The viewfinder shows at most
   8 pictures a second and stops while Settings is open.
 - Viewfinder and recording use the sensors' faster read-out; stills go back to the stock's timing
-  and skip one frame.
+  and skip one frame when that changed it.
 - Leaving aborts the frame in progress instead of waiting for it, which in the dark can take a
-  quarter of a second.
+  quarter of a second. A photo that is being saved is finished first.
 - **Closing** stops the stream and drains the CIF while the sensor still clocks it, then powers the
   sensor down. A CIF that doesn't stop may still be writing to memory: its buffer stays allocated,
   and each later open powers the sensor and drains again, returning `-EBUSY` until it stops.
@@ -97,12 +97,13 @@ size, save location.
    failed earlier sensor is normal. A CIF ID of zero is an error on a phone.
 3. With the Camera open, point it at a chart with red, green, blue, white and black patches and run
    `fw89 camera-dump` (320 × 240), `fw89 camera-dump 0` (1280 × 1024) and `fw89 camera-dump 1` (1280
-   × 960). Files go to `/card/fw89var/camera`, or `/data/fw89var` without a card.
+   × 960). Files go to `/card/fw89var/camera`, or `/data/fw89var/camera` without a card.
    `third_party/siecamera/tools/siecamera_raw.py render FILE --out DIR` writes every reading of the
    pixels. `line420-cb-*.png` must show the right colours; if `line420-cr` does, that sensor sends
    Cr first. `info FILE` lists the CIF's and the sensor's registers.
-4. Take a picture at each size, and one BMP at 1280 × 1024. The log shows `camera: still WxH JPEG
-   qN: capture N ms, encode N ms`. Open them on a computer.
+4. Take a picture at each size, and one BMP at 1280 × 1024. The log shows `camera: picture WxH:
+   capture N ms, use N ms (0)`; "use" is encoding and writing, and the number in brackets an error.
+   Open them on a computer.
 5. Leave and reopen the Camera. Leaving must be prompt; GPIO 113 (the sensor's supply) must drop.
    Keep any drain or frame time-out from the log.
 

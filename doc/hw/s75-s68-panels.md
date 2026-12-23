@@ -10,8 +10,9 @@ for detection and the v40 bus trace.
 * S75 HWID 400 is PCB 0x20. With W2182, a/b = 11 selects SSD1286, 01
   LR38826A, 00 PCF8882. FW89 prints the equivalent direct-bus bits in
   measurement order, respectively 111, 010 and 001. An unknown defaults to
-  SSD1286. The second S75's 05095e97 log reports W2182 574B1002, a/b 00,
-  bypass enabled, display 001, then ENODEV before the light enable.
+  SSD1286. A second S75's log shows W2182 ID 574B1002, a/b 00, bypass
+  enabled and display 001: it has the PCF8882. That build had no driver for
+  it and stopped with ENODEV before switching the light on.
 * The main table A041C910 has a 96-byte stride. A02B0600 and A02B0650
   use the pointer at A02B0878. The dispatchers at A02B0614 and A02B0664
   use the separate table A041CA90 at A02B087C. A name in the second table

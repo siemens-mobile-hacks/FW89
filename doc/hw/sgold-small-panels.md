@@ -86,7 +86,8 @@ The board data (`tools/boardgen/r65_display.py`) is confirmed by the stocks for 
 c65/c6v/c72 `('s1d13716', False, 'lh15kah2', 130, 130)`, sl65 `('s1d13716', False, 'l2f50250',
 130, 130)`, cf75 `('s1d13716', False, 's6b33b2', 128, 160)`. The board table has one panel per
 board. The other panels these stocks select (C65 code 29 and 2F, C72 code 36, CF75 code 37) are
-listed under open questions.
+listed under open questions. FW89 logs the straps (`sgold: display straps …`) but always drives the
+board's panel.
 
 ### Bridge setup (all five)
 
@@ -106,11 +107,11 @@ listed under open questions.
 | Reset | GPIO52 output low; 1.9 ms later DIF 16-bit with BR 3; GPIO52 high 4.6 ms after it went low | then 23.1 ms |
 | Word framing | each word: GPIO26 and GPIO58 high, then low, RS (GPIO25) high, the word, wait for DIF not busy | — |
 | Init | 8000 0682 0101 0082 8100 0117 0000 0000 009D 0E03 7100 (C72 4A00) 0400 0500 502E 0000 0015 1AA0 0003 070B 0F13 171B 1F23 272B 2F33 373B 303F C000 0307 0B0F 1317 1B1F 2327 2B2F 3337 3B50 3FE0 0003 070B 0F13 171B 1F23 272B 2F33 373B 703F | no waits inside |
-| Display on | C65: 1851 0401 0500 after the list; C72: 1851 124A after the first frame | — |
+| Display on | C65: 1851 0401 0500 after the list; C72: 1851 124A after the first frame. FW89 sends 1851 after the list on all three and no 124A | — |
 | Window | 04xx X start, 05xx Y start, 06xx X end, 07xx Y end (inclusive), then 1B00; full frame: 0401 0500 0682 0781 1B00 | — |
 | Pixels | RS low, RGB565 16-bit words, MSB first, row by row from the window's start | — |
 | Visible area | GRAM columns 1..130, rows 0..129 (the stock never writes column 0 or 131) | — |
-| Refresh | every few seconds the init list again, with words 11-17 changed to 5600 (C72 4A00) 041A 0500 512E 0000 00A0 (fact 14) | — |
+| Refresh | every few seconds the init list again, with words 11-17 changed to 5600 (C72 4A00) 041A 0500 512E 0000 00A0 (fact 14). FW89 doesn't send it | — |
 
 ### Code 2A, 130x130 (SL65; bsp L2F50250)
 

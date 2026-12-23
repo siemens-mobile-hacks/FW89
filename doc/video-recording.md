@@ -116,7 +116,8 @@ slower:
 Debug images:
 
 - `fw89 camera-record SECONDS [SIZE] [test|camera] [PREVIEW] [mp4|avi]` records from the camera or
-  from a test pattern; PREVIEW is the number of pictures between two previews (0: none).
+  from a test pattern; PREVIEW is the number of pictures between two previews (0, the default:
+  none).
 - `fw89 camera-bench [SECTION…]` times the encoders; sections `still`, `video176`, `video320`,
   `audio`, `cif`.
 - At the end the recorder prints totals (`record: mp4 176x144, … pictures`) and `record: per picture
@@ -132,5 +133,6 @@ emulated microphone falls behind on a busy host
 ## Open
 
 - Frame rates, the microphone's level and the sound's alignment of the current version on an EL71.
-- The CIF's format 4, which the stock records from, has an unknown layout. `fw89 camera-dump 4`
-  writes one raw frame of it.
+- The CIF's format 4, which the stock records from, is three planes
+  ([hw/camera-stock.md](hw/camera-stock.md)); the order of the samples inside them hasn't been
+  checked on a phone. FW89's streams refuse it. `fw89 camera-dump 4` writes one raw frame of it.
