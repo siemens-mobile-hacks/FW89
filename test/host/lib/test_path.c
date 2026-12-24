@@ -49,6 +49,10 @@ static void test_normalize(void) {
 	NORM("../a/..", "..");
 	NORM("../a/../..", "../..");
 	NORM("a//b/./c/", "a/b/c");
+	NORM("//a./..", "/");
+	NORM("/data//x./../y", "/data/y");
+	NORM("b//a./..", "b");
+	NORM("b//a./../c", "b/c");
 }
 
 static void test_join(void) {

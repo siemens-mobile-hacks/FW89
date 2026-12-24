@@ -1,0 +1,130 @@
+SPDX-License-Identifier: Apache-2.0
+FW89 patch for NuttX 13.1.1 (third_party/nuttx), applied by tools/fw89.py to the NuttX build
+copy; the submodule stays unmodified (doc/decisions.md D28, doc/development.md "NuttX patches").
+
+fs/fat: a directory isn't moved into itself (EINVAL), and one that moves gets the ".." of its new
+parent.
+
+Why: the VFS compares the paths as text, so "/card/A" to "/card/a/b/C" made a loop no path leads to,
+and its files were lost. A ".." that leads to the old parent is an error to a PC's disk check.
+
+diff --git a/fs/fat/fs_fat32.c b/fs/fat/fs_fat32.c
+--- a/fs/fat/fs_fat32.c
++++ b/fs/fat/fs_fat32.c
+@@ -3798,6 +3798,9 @@
+   FAR struct fat_shared_s *shared;
+   off_t oldsector;
+   off_t newsector;
++  off_t oldparent;
++  off_t newparent;
++  off_t dircluster = 0;
+   uint16_t oldindex;
+   uint16_t newindex;
+   uint8_t *direntry;
+@@ -3873,10 +3876,21 @@
+ 
+   direntry = &fs->fs_buffer[dirinfo.fd_seq.ds_offset];
+   memcpy(dirstate, &direntry[DIR_ATTRIBUTES], DIR_SIZE - DIR_ATTRIBUTES);
++  oldparent = dirinfo.dir.fd_startcluster;
++  if (DIR_GETATTRIBUTES(direntry) & FATATTR_DIRECTORY)
++    {
++      dircluster = ((off_t)DIR_GETFSTCLUSTHI(direntry) << 16) |
++                   DIR_GETFSTCLUSTLO(direntry);
++    }
+ 
+-  /* Now find the directory where we should create the newpath object */
++  /* Now find the directory where we should create the newpath object.
++   *
++   * FW89: a directory never goes into itself.  The VFS compares the paths,
++   * but a name leads here in any case, and by its short alias.
++   */
+ 
+-  ret = fat_finddirentry(fs, &dirinfo, newrelpath);
++  ret = fat_findoutside(fs, &dirinfo, newrelpath, dircluster);
++  newparent = dirinfo.dir.fd_startcluster;
+ 
+   /* FW89: names are found whatever their case, so the new name may find the
+    * old entry itself: a new case of the same name. The entry is then written
+@@ -3977,6 +3991,32 @@
+         }
+     }
+ 
++  /* FW89: the ".." of a directory that moved leads to its new parent, 0 for
++   * the root.
++   */
++
++  if (dircluster != 0 && newparent != oldparent)
++    {
++      ret = fat_fscacheread(fs, fat_cluster2sector(fs, dircluster));
++      if (ret < 0)
++        {
++          goto errout_with_lock;
++        }
++
++      direntry = &fs->fs_buffer[DIR_SIZE];
++      if (direntry[DIR_NAME] == '.' && direntry[DIR_NAME + 1] == '.')
++        {
++          if (fs->fs_type == FSTYPE_FAT32 && newparent == fs->fs_rootbase)
++            {
++              newparent = 0;
++            }
++
++          DIR_PUTFSTCLUSTHI(direntry, newparent >> 16);
++          DIR_PUTFSTCLUSTLO(direntry, newparent);
++          fs->fs_dirty = true;
++        }
++    }
++
+   /* Write the old entry to disk and update FSINFO if necessary */
+ 
+   ret = fat_updatefsinfo(fs);
+diff --git a/fs/fat/fs_fat32.h b/fs/fat/fs_fat32.h
+--- a/fs/fat/fs_fat32.h
++++ b/fs/fat/fs_fat32.h
+@@ -1099,6 +1099,9 @@
+ EXTERN int    fat_finddirentry(FAR struct fat_mountpt_s *fs,
+                                FAR struct fat_dirinfo_s *dirinfo,
+                                FAR const char *path);
++EXTERN int    fat_findoutside(FAR struct fat_mountpt_s *fs,
++                              FAR struct fat_dirinfo_s *dirinfo,
++                              FAR const char *path, off_t avoid);
+ EXTERN int    fat_dirnamewrite(FAR struct fat_mountpt_s *fs,
+                                FAR struct fat_dirinfo_s *dirinfo);
+ EXTERN int    fat_dirwrite(FAR struct fat_mountpt_s *fs,
+diff --git a/fs/fat/fs_fat32dirent.c b/fs/fat/fs_fat32dirent.c
+--- a/fs/fat/fs_fat32dirent.c
++++ b/fs/fat/fs_fat32dirent.c
+@@ -2762,6 +2762,21 @@
+                      FAR struct fat_dirinfo_s *dirinfo,
+                      FAR const char *path)
+ {
++  return fat_findoutside(fs, dirinfo, path, 0);
++}
++
++/****************************************************************************
++ * Name: fat_findoutside
++ *
++ * Description: FW89: fat_finddirentry() for a path that must not lead
++ *   through the directory at cluster 'avoid': -EINVAL then.  0 is none.
++ *
++ ****************************************************************************/
++
++int fat_findoutside(FAR struct fat_mountpt_s *fs,
++                    FAR struct fat_dirinfo_s *dirinfo,
++                    FAR const char *path, off_t avoid)
++{
+   FAR uint8_t *direntry;
+   off_t cluster;
+   char terminator;
+@@ -2901,6 +2916,11 @@
+           ((uint32_t)DIR_GETFSTCLUSTHI(direntry) << 16) |
+           DIR_GETFSTCLUSTLO(direntry);
+ 
++      if (avoid != 0 && cluster == avoid)
++        {
++          return -EINVAL;
++        }
++
+       /* Then restart scanning at the new directory, skipping over both the
+        * '.' and '..' entries that exist in all directories EXCEPT the root
+        * directory.

@@ -20,6 +20,9 @@ bool phone;
 
 static uint8_t flash_bytes[BLOCK * BLOCKS];
 static uint32_t keys[SLOTS], vals[SLOTS];
+static uint8_t after_cut[sizeof(flash_bytes)];
+static unsigned cut_at; /* the power goes before this operation from now, 0 for never */
+static bool was_cut;
 static sieffs_block_t blocks[BLOCKS];
 static sieffs_volume_t vol;
 static struct usb_snapshot snapshot;
@@ -44,8 +47,16 @@ static int fl_read(sieffs_flash_t *f, uint32_t off, void *buf, uint32_t len) {
 	return 0;
 }
 
+static void operation(void) {
+	if (cut_at && !--cut_at) {
+		memcpy(after_cut, flash_bytes, sizeof(flash_bytes));
+		was_cut = true;
+	}
+}
+
 static int fl_program(sieffs_flash_t *f, uint32_t off, const void *buf, uint32_t len) {
 	(void)f;
+	operation();
 	for (uint32_t i = 0; i < len; i++)
 		flash_bytes[off + i] &= ((const uint8_t *)buf)[i];
 	return 0;
@@ -53,6 +64,7 @@ static int fl_program(sieffs_flash_t *f, uint32_t off, const void *buf, uint32_t
 
 static int fl_erase(sieffs_flash_t *f, uint32_t block) {
 	(void)f;
+	operation();
 	memset(flash_bytes + block * BLOCK, 0xff, BLOCK);
 	return 0;
 }
@@ -60,7 +72,7 @@ static int fl_erase(sieffs_flash_t *f, uint32_t block) {
 static sieffs_flash_t flash = {.read = fl_read, .program = fl_program, .erase = fl_erase,
         .block_size = BLOCK, .nblocks = BLOCKS};
 
-void volume_mount(bool fresh) {
+static void mount(bool fresh) {
 	static uint8_t *scratch;
 	if (fresh)
 		memset(flash_bytes, 0xff, sizeof(flash_bytes));
@@ -70,12 +82,34 @@ void volume_mount(bool fresh) {
 	        .index = {keys, vals, SLOTS}, .blocks = blocks, .scratch = scratch,
 	        .scratch_size = sieffs_scratch_size(), .id_limit = 0xfffa};
 	assert(!writers && !claimed);
-	if (!fresh)
+	if (!fresh && vol.flash)
 		assert(!sieffs_unmount(&vol));
 	assert(!sieffs_mount(&vol, &flash, &cfg));
 	if (fresh)
 		assert(!sieffs_format(&vol));
-	assert(!vol.readonly && !vol.repairs && !vol.mended);
+	assert(!vol.readonly);
+}
+
+void volume_mount(bool fresh) {
+	mount(fresh);
+	assert(!vol.repairs && !vol.mended);
+}
+
+void volume_cut(unsigned operations) {
+	cut_at = operations;
+	was_cut = false;
+}
+
+/* The volume as it is found after the cut. False if there were not as many operations. */
+bool volume_after_cut(void) {
+	cut_at = 0;
+	if (!was_cut)
+		return false;
+	assert(!writers && !claimed && !sieffs_unmount(&vol));
+	memcpy(flash_bytes, after_cut, sizeof(flash_bytes));
+	memset(&vol, 0, sizeof(vol));
+	mount(false);
+	return true;
 }
 
 static int fail(int r) {

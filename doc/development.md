@@ -238,6 +238,9 @@ header saying what it changes and why, and must be rebased when the NuttX pin mo
 | `0017-sieffs-extents.patch` | `platform_volume_extents()`: where an open file of `/data` lies in the flash | the updater reads an update file in place, with no file system ([updates.md](updates.md)) |
 | `0018-fat-open-dirs.patch` | FAT isn't unmounted while a directory is open; one left open by a forced unmount fails with ENODEV | handing the card to a PC, or pulling it, during a listing crashed the phone |
 | `0019-fat-rename-case.patch` | `fs/fat`: a rename keeps the new name's lower case flags | `note.txt` renamed to `note.mj` was listed as `NOTE.MJ` |
+| `0020-fat-any-case.patch` | `fs/fat`: a name is found in any case (ASCII, Latin-1, Greek, Cyrillic), by its long and its short name; one in the same case is preferred | `Photos` and `photos` could both be made, which a PC takes for a damaged card, and `Music` didn't find a PC's `MUSIC` |
+| `0021-fat-move-directory.patch` | `fs/fat`: a directory isn't moved into itself under another spelling of its path (`EINVAL`), and its `..` follows a move | the files in it were lost; a PC's disk check reported the old `..` |
+| `0022-fat-root-long-names.patch` | `fs/fat`: long names whose entries cross a sector of a FAT12/16 root directory | creating one failed with `ENOENT` and left a part of the name behind |
 
 To make or rebase a patch, change a scratch copy of the NuttX files and write a `diff -u` with
 `a/` and `b/` prefixes relative to NuttX's top directory below the header.

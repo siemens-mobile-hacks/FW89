@@ -23,6 +23,8 @@ void usb_stall(void);
  * opened again. */
 int usb_volume_claim(const char *mount, bool claim);
 
+#define USB_VOLUME_NAME_MAX 126 /* UTF-16 units of a name on such a volume */
+
 /* Changes of the PC's, for the claiming thread. FROM and PATH start with MOUNT. A file the phone
  * changed too stays, renamed to "name (phone).ext". Returns 1 then, 0, or a negated errno. */
 enum usb_change {

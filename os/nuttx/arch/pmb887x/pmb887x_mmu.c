@@ -210,7 +210,13 @@ static bool in_ram(uint32_t va, uint32_t size) {
 		        va - m->base <= m->size - size)
 			return true;
 	}
+#ifdef CONFIG_PMB887X_SGOLD_DIAG
+	/* The part the image isn't linked for, mapped at start and in the heap. */
+	const uint32_t ram = fw89_board()->ram_size, at = va - CONFIG_RAM_START;
+	return ram > CONFIG_RAM_SIZE && at < ram && size <= ram - at;
+#else
 	return false;
+#endif
 }
 
 /* The small-page entry that maps PA like section entry SECT does. */

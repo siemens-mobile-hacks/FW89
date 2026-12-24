@@ -16,6 +16,8 @@
 #define LARGEST 80000 /* more than the phone copies */
 
 void volume_mount(bool fresh);
+void volume_cut(unsigned operations);
+bool volume_after_cut(void);
 
 struct content {
 	uint8_t *bytes; /* NULL: no such file */
@@ -494,11 +496,271 @@ static void cases(void) {
 	volume_mount(false);
 }
 
+static void open_disk(void) {
+	disk = (struct usb_disk){.label = "data"};
+	usb_files_open(&disk, "/data", poll, NULL);
+	assert(disk.writable && f_mount(&host, "", 1) == FR_OK);
+}
+
+/* A save that has to leave something out, and says so. */
+static void save_part(void) {
+	dirty();
+	assert(!disk.sync(disk.ctx) && disk.dirty(disk.ctx) && f_mount(&host, "", 1) == FR_OK);
+}
+
+static void is_pc(const char *name, const char *text) {
+	char buf[64] = {0};
+	FIL f;
+	UINT n;
+	assert(f_open(&f, name, FA_READ) == FR_OK && f_read(&f, buf, sizeof(buf) - 1, &n) == FR_OK && f_close(&f) == FR_OK);
+	assert(!strcmp(buf, text));
+}
+
+/* What the volume can't take costs only itself. */
+static void left_out(void) {
+	volume_mount(true);
+	write_phone("/data/a.txt", "a");
+	write_phone("/data/b.txt", "b");
+	open_disk();
+	char name[202], deep[90] = "", fits[127];
+	memset(name, 'n', sizeof(name) - 2);
+	name[sizeof(name) - 2] = 0;
+	memset(fits, 'f', 126);
+	fits[126] = 0;
+	write_pc("first.txt", "first");
+	write_pc(name, "too long");
+	write_pc(fits, "just fits");
+	write_pc("a.txt", "new a");
+	name[0] = 'd';
+	assert(f_mkdir(name) == FR_OK);
+	/* So many files that the folder has several clusters. */
+	for (unsigned i = 0; i < 40; i++) {
+		char inside[240];
+		snprintf(inside, sizeof(inside), "%s/a file in it %u", name, i);
+		write_pc(inside, "inside");
+	}
+	for (unsigned i = 0; i < 35; i++) {
+		strcat(deep, i ? "/d" : "d");
+		assert(f_mkdir(deep) == FR_OK);
+	}
+	strcat(deep, "/x");
+	write_pc(deep, "deep");
+	write_pc("last.txt", "last");
+	save_part();
+	is("/data/first.txt", "first");
+	is("/data/a.txt", "new a");
+	is("/data/last.txt", "last");
+	char full[140];
+	snprintf(full, sizeof(full), "/data/%s", fits);
+	is(full, "just fits");
+	/* The phone's file, in folders whose clusters come before those of the ones they are in: were
+	 * they passed over, the file would be lost. */
+	assert(f_mkdir("inner") == FR_OK && f_mkdir("outer") == FR_OK && f_rename("b.txt", "inner/b.txt") == FR_OK);
+	assert(f_rename("inner", "outer/inner") == FR_OK);
+	name[0] = 'o';
+	assert(f_rename("outer", name) == FR_OK);
+	save_part();
+	is("/data/b.txt", "b");
+	assert(f_rename(name, "outer") == FR_OK && f_rename("outer/inner/b.txt", "b.txt") == FR_OK);
+	assert(f_unlink("outer/inner") == FR_OK && f_unlink("outer") == FR_OK);
+	name[0] = 'd';
+	/* The PC still has them, and goes on. */
+	is_pc(deep, "deep");
+	write_pc("later.txt", "later");
+	save_part();
+	is("/data/later.txt", "later");
+	assert(f_rename(name, "folder") == FR_OK);
+	name[0] = 'n';
+	assert(f_rename(name, "short.txt") == FR_OK && f_rename(deep, "deep.txt") == FR_OK);
+	for (char *p; (p = strrchr(deep, '/'));) {
+		*p = 0;
+		assert(f_unlink(deep) == FR_OK);
+	}
+	do_save();
+	is("/data/short.txt", "too long");
+	is("/data/deep.txt", "deep");
+	is("/data/folder/a file in it 39", "inside");
+	/* The only copy of the phone's file stays where it is. */
+	assert(f_rename("b.txt", name) == FR_OK);
+	save_part();
+	is("/data/b.txt", "b");
+	is_pc(name, "b");
+	disconnect();
+	volume_mount(false);
+	is("/data/b.txt", "b");
+}
+
+/* A host writes the clusters of a file, its size and its data in any order. */
+static void unfinished(void) {
+	static char big[5000];
+	memset(big, 'z', sizeof(big) - 1);
+	for (unsigned longer = 0; longer < 2; longer++) {
+		volume_mount(true);
+		write_phone("/data/old.txt", "old");
+		open_disk();
+		write_pc("new.txt", big);
+		write_pc("old.txt", big);
+		write_pc("other.txt", "other");
+		f_mount(NULL, "", 0);
+		uint8_t sector[512];
+		unsigned found = 0;
+		for (uint32_t lba = 1; found < 2; lba++) {
+			assert(lba < 2000 && disk.transfer(disk.ctx, false, lba, 1, sector));
+			for (unsigned i = 0; i < 512; i += 32) {
+				uint8_t *e = sector + i;
+				if (e[11] != 0x20 || (e[28] | e[29] << 8) != 4999 || e[30] || e[31])
+					continue;
+				e[29] = longer ? 0xff : 0;
+				found++;
+				assert(disk.transfer(disk.ctx, true, lba, 1, sector));
+			}
+		}
+		assert(f_mount(&host, "", 1) == FR_OK);
+		save_part();
+		is("/data/other.txt", "other");
+		is("/data/new.txt", NULL);
+		is("/data/old.txt", "old");
+		f_mount(NULL, "", 0);
+		for (uint32_t lba = 1; found; lba++) {
+			assert(lba < 2000 && disk.transfer(disk.ctx, false, lba, 1, sector));
+			for (unsigned i = 0; i < 512; i += 32) {
+				uint8_t *e = sector + i;
+				if (e[11] != 0x20 || e[28] != (4999 & 0xff) || e[29] != (longer ? 0xff : 0) || e[30] || e[31])
+					continue;
+				e[29] = 4999 >> 8;
+				found--;
+				assert(disk.transfer(disk.ctx, true, lba, 1, sector));
+			}
+		}
+		assert(f_mount(&host, "", 1) == FR_OK);
+		do_save();
+		is("/data/new.txt", big);
+		is("/data/old.txt", big);
+		disconnect();
+		volume_mount(false);
+	}
+}
+
+/* A folder where a file was and the other way round, in one save. */
+static void other_kind(void) {
+	volume_mount(true);
+	write_phone("/data/file", "file");
+	phone = true;
+	assert(!mkdir("/data/folder", 0777) && !mkdir("/data/folder/sub", 0777) && !mkdir("/data/shared", 0777));
+	phone = false;
+	write_phone("/data/folder/sub/x.txt", "x");
+	write_phone("/data/folder/y.txt", "y");
+	write_phone("/data/shared/pc.txt", "pc");
+	open_disk();
+	write_phone("/data/shared/phone.txt", "phone");
+	/* The file goes into the folder that takes its name. */
+	assert(f_rename("file", "tmp") == FR_OK && f_mkdir("FILE") == FR_OK && f_rename("tmp", "FILE/file") == FR_OK);
+	assert(f_rename("folder/y.txt", "y.txt") == FR_OK && f_unlink("folder/sub/x.txt") == FR_OK);
+	assert(f_unlink("folder/sub") == FR_OK && f_unlink("folder") == FR_OK);
+	write_pc("folder", "now a file");
+	assert(f_unlink("shared/pc.txt") == FR_OK && f_unlink("shared") == FR_OK);
+	write_pc("shared", "too");
+	write_pc("other.txt", "other");
+	do_save();
+	is("/data/file/file", "file");
+	is("/data/folder", "now a file");
+	is("/data/y.txt", "y");
+	is("/data/shared", "too");
+	is("/data/shared (phone)/phone.txt", "phone");
+	is("/data/shared (phone)/pc.txt", NULL);
+	is("/data/other.txt", "other");
+	is("/data/file (phone)", NULL);
+	/* And back, over files the last save made. */
+	assert(f_unlink("folder") == FR_OK && f_mkdir("folder") == FR_OK);
+	write_pc("folder/z.txt", "z");
+	do_save();
+	is("/data/folder/z.txt", "z");
+	disconnect();
+	volume_mount(false);
+	is("/data/folder/z.txt", "z");
+}
+
+static void no_leftovers(unsigned backups) {
+	DIR *d = opendir("/data");
+	for (struct dirent *e; (e = readdir(d));) {
+		assert(strncmp(e->d_name, ".fw89-", 6));
+		backups -= !strncmp(e->d_name, "USB backup", 10);
+	}
+	assert(!backups && !closedir(d));
+}
+
+/* The power goes at each step of a save: every file has its old or its new contents. */
+static void cuts(void) {
+	unsigned at = 1, old = 0;
+	for (bool reached = true; reached; at++) {
+		volume_mount(true);
+		phone = true;
+		assert(!mkdir("/data/Docs", 0777));
+		phone = false;
+		write_phone("/data/Docs/a.txt", "old a");
+		write_phone("/data/b.txt", "old b");
+		open_disk();
+		write_pc("Docs/a.txt", "new a");
+		write_pc("b.txt", "new b");
+		dirty();
+		volume_cut(at);
+		assert(disk.sync(disk.ctx));
+		disk.release(disk.ctx);
+		reached = volume_after_cut();
+		open_disk();
+		disconnect();
+		no_leftovers(0);
+		struct content a = load("/data/Docs/a.txt"), b = load("/data/b.txt");
+		assert(a.size == 5 && b.size == 5 && !memcmp(a.bytes + 3, " a", 2) && !memcmp(b.bytes + 3, " b", 2));
+		assert(!memcmp(a.bytes, "old", 3) || !memcmp(a.bytes, "new", 3));
+		assert(!memcmp(b.bytes, "old", 3) || !memcmp(b.bytes, "new", 3));
+		old += a.bytes[0] == 'o';
+		free(a.bytes);
+		free(b.bytes);
+		/* What the cut left is in nobody's way. */
+		open_disk();
+		write_pc("Docs/a.txt", "next");
+		write_pc("b.txt", "next");
+		do_save();
+		is("/data/Docs/a.txt", "next");
+		is("/data/b.txt", "next");
+		disconnect();
+	}
+	assert(at > 20 && old > 5 && old < at - 5);
+}
+
+/* Backups nothing is known about, as older versions left them. */
+static void old_backups(void) {
+	volume_mount(true);
+	write_phone("/data/a.txt", "a");
+	write_phone("/data/.fw89-1.b", "one");
+	write_phone("/data/.fw89-2.b", "two");
+	write_phone("/data/.fw89-2.t", "new two");
+	write_phone("/data/.fw89-3.t", "unfinished");
+	open_disk();
+	for (unsigned i = 0; i < 3; i++) {
+		write_pc("a.txt", "new a");
+		write_pc("b.txt", "b");
+		do_save();
+	}
+	disconnect();
+	no_leftovers(3);
+	is("/data/USB backup 1", "one");
+	is("/data/USB backup 2", "two");
+	is("/data/USB backup 3", "new two");
+	is("/data/a.txt", "new a");
+}
+
 int main(int argc, char *argv[]) {
 	unsigned sessions = argc > 1 ? (unsigned)atoi(argv[1]) : 100;
 	if (argc > 2)
 		seed = (uint32_t)strtoul(argv[2], NULL, 0);
 	cases();
+	left_out();
+	unfinished();
+	other_kind();
+	cuts();
+	old_backups();
 	volume_mount(true);
 	fuzz = true;
 	for (unsigned s = 0; s < sessions; s++) {

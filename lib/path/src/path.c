@@ -29,21 +29,22 @@ int path_normalize(char *path) {
 		while (*end && *end != '/')
 			end++;
 		size_t n = (size_t)(end - in);
+		const bool up = is_dotdot(in, n); /* the move below can overwrite it */
 		if (n == 1 && in[0] == '.') {
 			/* nothing */
-		} else if (is_dotdot(in, n) && len > fixed) {
+		} else if (up && len > fixed) {
 			size_t p = len;
 			while (p > fixed && out[p - 1] != '/')
 				p--;
 			len = p > 0 ? p - 1 : 0;
-		} else if (is_dotdot(in, n) && abs) {
+		} else if (up && abs) {
 			return -EINVAL;
 		} else {
 			if (len > 0)
 				out[len++] = '/';
 			memmove(out + len, in, n);
 			len += n;
-			if (is_dotdot(in, n))
+			if (up)
 				fixed = len;
 		}
 		in = end;

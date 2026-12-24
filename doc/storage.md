@@ -209,7 +209,8 @@ If the scan fills the index, the mount is retried with twice the slots.
 ### Behaviour applications see
 
 - **Names** fold case; the case last given is kept. sieffs takes up to 126 UTF-16 units. FW89's own
-  code keeps to 126 bytes on `/data` (`FW89_NAME_MAX_DATA`).
+  code keeps to 126 bytes on `/data` (`FW89_NAME_MAX_DATA`). On a card with names that differ only in
+  case, as Linux can make them, the one written the same way is taken.
 - **A new file is written at its first `fsync` or its close.** Until then `stat` and `readdir` don't
   find it, though its name is taken. An existing file's new size is likewise visible only after
   `fsync` or close. The number of flash writes doesn't depend on how small the application's

@@ -23,6 +23,10 @@
    a program that never waits must starve nothing else. */
 #define PROGRAM_PRIORITY 40
 
+/* The stack a program may ask for, as tools/sdk/fw89pkg.py checks it. */
+#define PROGRAM_STACK_MIN 4096
+#define PROGRAM_STACK_MAX (1u << 20)
+
 struct program_spawn {
 	const char *name;
 	int (*entry)(int argc, char **argv);
@@ -33,7 +37,8 @@ struct program_spawn {
 };
 
 /* Starts a program: its pid, or -ENOMEM (no memory for the stack, or no page table for the
- * guard), -EAGAIN (PROGRAM_MAX already run), another negative errno from the spawn. */
+ * guard), -EINVAL (a stack outside the limits above), -EAGAIN (PROGRAM_MAX already run), another
+ * negative errno from the spawn. */
 int program_spawn(const struct program_spawn *spawn);
 
 /* Asks the program to stop (Ctrl-C); program_poll() tells when it has. 0 or -ESRCH. */

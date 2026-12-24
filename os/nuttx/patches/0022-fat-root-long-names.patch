@@ -1,0 +1,26 @@
+SPDX-License-Identifier: Apache-2.0
+FW89 patch for NuttX 13.1.1 (third_party/nuttx), applied by tools/fw89.py to the NuttX build
+copy; the submodule stays unmodified (doc/decisions.md D28, doc/development.md "NuttX patches").
+
+fs/fat: long names in the root directory of FAT12/16 whose entries cross a sector.
+
+Why: the entry's index was computed from cluster 0, which that directory doesn't have. A new file or
+folder failed with ENOENT at about every sixth name, and left a part of the name behind.
+
+diff --git a/fs/fat/fs_fat32dirent.c b/fs/fat/fs_fat32dirent.c
+--- a/fs/fat/fs_fat32dirent.c
++++ b/fs/fat/fs_fat32dirent.c
+@@ -2557,9 +2557,12 @@
+ 
+   /* ds_lfnoffset is the offset in the sector. However fd_index is used as
+    * index for the entire cluster. We need to add that offset
++   *
++   * FW89: the root directory of FAT12/16 has no cluster.
+    */
+ 
+-  startsector = fat_cluster2sector(fs, dirinfo->dir.fd_currcluster);
++  startsector = dirinfo->dir.fd_currcluster == 0 ? fs->fs_rootbase :
++                fat_cluster2sector(fs, dirinfo->dir.fd_currcluster);
+   dirinfo->dir.fd_index += (dirinfo->dir.fd_currsector - startsector) *
+                            DIRSEC_NDIRS(fs);
+ 
