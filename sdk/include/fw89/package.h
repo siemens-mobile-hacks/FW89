@@ -10,6 +10,7 @@
  *   FW89_LIBRARY("readers", "2.0");             a library: FW89_EXPORT each function it offers
  *   FW89_STACK(32768);                          a console program's stack, in bytes (16384 if not)
  *   FW89_REQUIRES("readers", "2.0");            a provider and its minimum version ("core" too)
+ *   FW89_USES("ffmpeg");                        a library it opens by itself while it runs
  *   FW89_EXPORT(readers_open);                  a library's export
  *   FW89_TITLE("Readers");                      the friendly name the phone's lists show
  *   FW89_HIDDEN;                                a UI app only other apps open: not in the Apps menu
@@ -41,6 +42,7 @@
 #define FW89_LIBRARY(name, version)       FW89_PACKAGE(name, version, "library", "")
 #define FW89_STACK(bytes)                 FW89_MANIFEST_RECORD("stack=" #bytes "\0")
 #define FW89_REQUIRES(provider, version)  FW89_MANIFEST_RECORD("requires=" provider ">=" version "\0")
+#define FW89_USES(library)                FW89_MANIFEST_RECORD("uses=" library "\0")
 #define FW89_TITLE(text)                  FW89_MANIFEST_RECORD("title=" text "\0")
 #define FW89_HIDDEN                       FW89_MANIFEST_RECORD("hidden=1\0")
 #define FW89_EXPORT(symbol)                                                                       \

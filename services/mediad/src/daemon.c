@@ -165,6 +165,7 @@ static void op_preload(void *ctx, uint32_t track, const char *path) {
 		struct audiod_msg m = {.u.value = d->atrack};
 		audiod_client_call(d->bus, AUDIOD_REQ_CANCEL_NEXT, &m, sizeof(m.u.value), NULL, CALL_MS);
 		d->preloaded_for = 0;
+		d->next_on_card = false;
 	}
 	d->preload_set = track != MDX_NONE && !d->at_end && d->atrack;
 	if (!d->preload_set)
@@ -469,7 +470,12 @@ static void storage_in(struct daemon *d, const struct bus_msg *m) {
 		case STORAGED_EVT_REMOVED:
 		case STORAGED_EVT_FAILED:
 			memcpy(&card, m->data, sizeof(card));
-			if (card.state == STORAGED_USB || (m->h.type == STORAGED_EVT_FAILED && !d->card_away))
+			if (card.state == STORAGED_USB) {
+				if (!d->card_away)
+					leave_card(d);
+				break;
+			}
+			if (m->h.type == STORAGED_EVT_FAILED && !d->card_away)
 				break;
 			d->card_away = false;
 			scan_start(d);
@@ -531,6 +537,8 @@ static int setup(struct daemon *d) {
 		return -ENOMEM;
 	if (d->set && settings_get_int(d->set, KEY_INDEX_LEGACY) != d->legacy)
 		mediad_set_legacy(d->md, d->legacy, true);
+	/* Asked after subscribing: a PC may have taken the card while the phone only charged. */
+	d->card_away = d->cfg.card_away && d->cfg.card_away();
 	scan_start(d);
 	return 0;
 }

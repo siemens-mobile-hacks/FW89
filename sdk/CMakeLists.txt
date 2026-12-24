@@ -225,9 +225,14 @@ function(fw89_app_package name)
 		set(elf "${dir}/obj/${name}/${name}.elf")
 	endif()
 	fw89_package_title(${name} title)
+	set(uses)
+	get_property(used GLOBAL PROPERTY FW89_PACKAGE_USES_${name})
+	foreach(lib IN LISTS used)
+		list(APPEND uses --uses ${lib})
+	endforeach()
 	add_custom_command(OUTPUT "${elf}"
 		COMMAND ${FW89_PYTHON} "${FW89_ROOT}/tools/sdk/fw89pkg.py" elf --sdk "${FW89_OUT}/sdk"
-			--name ${name} --version 1.0 --kind ui --entry fw89_app_${name} --firmware ${title} ${hidden}
+			--name ${name} --version 1.0 --kind ui --entry fw89_app_${name} --firmware ${title} ${hidden} ${uses}
 			-o "${elf}" ${objs} ${lib_objs}
 		COMMAND_EXPAND_LISTS
 		DEPENDS ${objs} ${P_LIBS} "${FW89_OUT}/sdk/exports.txt" "${FW89_OUT}/sdk/exports-firmware.txt"
@@ -289,7 +294,7 @@ if(FW89_VIDEO_ENGINE_PACKAGE)
 		COMMAND ${fw89pkg} cc --sdk "${sdk_out}" -Wall -Werror ${engine_defs}
 			-c "${FW89_ROOT}/services/video/src/package.c" -o "${dir}/obj/video/package.o"
 		COMMAND ${fw89pkg} elf --sdk "${sdk_out}" --firmware ${title}
-			--hot "${FW89_ROOT}/services/video/videoengine.hot"
+			--hot "${FW89_ROOT}/services/video/videoengine.hot" --uses ffmpeg
 			-o "${elf}" "${dir}/obj/video/package.o"
 			"$<TARGET_FILE:fw89_video>" "$<TARGET_FILE:fw89_video_names>"
 			"$<TARGET_FILE:fw89_codec_tremor>" "$<TARGET_FILE:fw89_codec_opus>"
@@ -302,6 +307,7 @@ if(FW89_VIDEO_ENGINE_PACKAGE)
 	add_custom_target(fw89_videoengine_elf DEPENDS "${elf}")
 	add_dependencies(fw89_videoengine_elf fw89_sdk_dir)
 	set_property(GLOBAL PROPERTY FW89_PACKAGE_EXTRA_video "${elf}")
+	set_property(GLOBAL PROPERTY FW89_PACKAGE_USES_video videoengine)
 	set_property(GLOBAL PROPERTY FW89_PACKAGE_EXTRA_TARGET_video fw89_videoengine_elf)
 endif()
 
@@ -336,6 +342,7 @@ if(TARGET fw89_javavm)
 	add_custom_target(fw89_javavm_elf DEPENDS "${elf}")
 	add_dependencies(fw89_javavm_elf fw89_sdk_dir)
 	set_property(GLOBAL PROPERTY FW89_PACKAGE_EXTRA_j2me "${elf}")
+	set_property(GLOBAL PROPERTY FW89_PACKAGE_USES_j2me javavm)
 	set_property(GLOBAL PROPERTY FW89_PACKAGE_EXTRA_TARGET_j2me fw89_javavm_elf)
 endif()
 

@@ -64,7 +64,14 @@ static int span_of(const struct appstore *s, uint32_t addr) {
 	return -1;
 }
 
+/* A store in memory (appstore_env.grab): no spans, each record in a block of its own. */
+static bool in_memory(const struct appstore *s) {
+	return s->e.grab != NULL;
+}
+
 static bool readonly_at(const struct appstore *s, uint32_t addr) {
+	if (in_memory(s))
+		return false;
 	int k = span_of(s, addr);
 	return k < 0 || s->f.span[k].readonly;
 }
@@ -263,6 +270,20 @@ static struct appstore_module *live_named(struct appstore *s, const char *name, 
 	return NULL;
 }
 
+/* Library NAME as a module of S links to it: S's own, else its outer stores'. *IN: whose it is. */
+static struct appstore_module *provider_named(struct appstore *s, const char *name,
+        struct appstore **in) {
+	for (; s; s = s->e.outer) {
+		struct appstore_module *p = live_named(s, name, true);
+		if (p) {
+			if (in)
+				*in = s;
+			return p;
+		}
+	}
+	return NULL;
+}
+
 /* "requires=provider>=version" records of a manifest: the I-th provider and minimum. */
 static bool requirement(const char *manifest, uint32_t len, unsigned i, char *provider,
         char *min) {
@@ -289,7 +310,7 @@ static const char *missing_provider(struct appstore *s, const char *manifest, ui
 		if (!strcmp(buf, "core")) {
 			have = s->e.core_version;
 		} else {
-			struct appstore_module *p = live_named(s, buf, true);
+			struct appstore_module *p = provider_named(s, buf, NULL);
 			have = p && (p->state == APPSTORE_READY || p->state == APPSTORE_STALE) ? p->version
 			                                                                       : NULL;
 		}
@@ -314,8 +335,9 @@ static bool depends_on(struct appstore *s, const struct appstore_module *m, cons
 	for (unsigned i = 0; requirement(m->manifest, m->manifest_len, i, provider, min); i++) {
 		if (!strcmp(provider, name))
 			return true;
-		struct appstore_module *p = live_named(s, provider, true);
-		if (p && depends_on(s, p, name, depth + 1))
+		struct appstore *in;
+		struct appstore_module *p = provider_named(s, provider, &in);
+		if (p && depends_on(in, p, name, depth + 1))
 			return true;
 	}
 	return false;
@@ -348,7 +370,7 @@ static void compute_states(struct appstore *s) {
 					char name[NAME_FIELD];
 					memcpy(name, pv[k].name, NAME_FIELD);
 					name[APPSTORE_NAME_MAX] = 0;
-					struct appstore_module *p = live_named(s, name, true);
+					struct appstore_module *p = provider_named(s, name, NULL);
 					if (!p || p->seq != pv[k].seq || p->state != APPSTORE_READY)
 						st = APPSTORE_STALE;
 				}
@@ -440,6 +462,9 @@ int appstore_mount(struct appstore *s, const struct appstore_flash *f,
 		        f->span[k].size % f->span[k].block)
 			return fail(s, -EINVAL, "span %u is not in whole blocks", k);
 	int ret = scan(s);
+	/* Apart from the outer stores' numbers: a provider is recognised by its own. */
+	if (in_memory(s))
+		s->next_seq = 0x80000000u;
 	if (!ret)
 		ret = settle(s);
 	/* A module that can't be relinked keeps its state (waiting, needs rebuild); the rest mount. */
@@ -593,6 +618,8 @@ static int prepare_run(struct appstore *s, struct space *sp, uint32_t addr, uint
 void appstore_space(const struct appstore *s, uint32_t *free_bytes, uint32_t *total) {
 	*total = 0;
 	*free_bytes = 0;
+	if (in_memory(s))
+		return;
 	for (unsigned k = 0; k < s->f.nspans; k++) {
 		*total += s->f.span[k].size;
 		if (!s->f.span[k].readonly)
@@ -652,7 +679,7 @@ static int add_provider(struct build *b, const char *name) {
 	for (unsigned i = 0; i < b->nprov; i++)
 		if (!strcmp(b->prov[i].name, name))
 			return 0;
-	struct appstore_module *p = live_named(b->s, name, true);
+	struct appstore_module *p = provider_named(b->s, name, NULL);
 	if (!p || b->nprov == PROVIDERS)
 		return -ENOENT;
 	memset(&b->prov[b->nprov], 0, sizeof(b->prov[0]));
@@ -672,7 +699,8 @@ static int resolve(struct build *b, const char *name, const char *provider,
 		        out);
 		return ret;
 	}
-	struct appstore_module *p = live_named(s, provider, true);
+	struct appstore *in;
+	struct appstore_module *p = provider_named(s, provider, &in);
 	if (!p || (p->state != APPSTORE_READY && p->state != APPSTORE_STALE)) {
 		if (!b->waiting)
 			snprintf(b->missing, sizeof(b->missing), "%s", provider);
@@ -681,7 +709,7 @@ static int resolve(struct build *b, const char *name, const char *provider,
 	}
 	if (add_provider(b, provider))
 		return -ENOENT;
-	return appstore_export(s, p, name, &out->addr);
+	return appstore_export(in, p, name, &out->addr);
 }
 
 static int link_resolve(void *ctx, const char *name, const char *provider,
@@ -797,7 +825,9 @@ static int write_record(struct appstore *s, uint32_t addr, uint8_t *buf, struct 
 	uint32_t spared = h->size - (h->used - HDR_OFF + 4);
 	s->work.bytes = s->work.bytes > spared ? s->work.bytes - spared : 0;
 	int ret = 0;
-	for (uint32_t o = HDR_OFF; !ret && o < h->used; o = (o / APPSTORE_PAGE + 1) * APPSTORE_PAGE) {
+	if (in_memory(s)) /* BUF is the record's own block */
+		worked(s, 0, h->used - HDR_OFF);
+	for (uint32_t o = HDR_OFF; !in_memory(s) && !ret && o < h->used; o = (o / APPSTORE_PAGE + 1) * APPSTORE_PAGE) {
 		uint32_t end = (o / APPSTORE_PAGE + 1) * APPSTORE_PAGE;
 		ret = program(s, addr + o, buf + o, up((end < h->used ? end : h->used) - o, 4));
 	}
@@ -811,6 +841,12 @@ static int write_record(struct appstore *s, uint32_t addr, uint8_t *buf, struct 
 	        memcmp(hdr_at(s, addr), h, sizeof(*h)) != 0)
 		return fail(s, -EIO, "the record at %08lx reads back wrong", (unsigned long)addr);
 	static const uint32_t zero = 0;
+	if (in_memory(s)) {
+		memcpy(buf + COMMIT_OFF, &zero, 4);
+		worked(s, 0, 4);
+		s->e.seal(s->e.ctx, addr, h->size);
+		return 0;
+	}
 	ret = program(s, addr + COMMIT_OFF, &zero, 4);
 	if (ret)
 		return fail(s, ret, "commit at %08lx failed", (unsigned long)addr);
@@ -823,6 +859,7 @@ static int add_record(struct appstore *s, uint32_t addr) {
 		return fail(s, -ENOSPC, "more than %d records", APPSTORE_MAX);
 	fill(s, &s->rec[i], addr);
 	s->live[i] = 1;
+	s->grabbed = 0;
 	if (i == s->n)
 		s->n++;
 	return (int)i;
@@ -832,8 +869,25 @@ static int add_record(struct appstore *s, uint32_t addr) {
  * EXCEPT). Returns the address or 0 (error[] says why). */
 static int move_record(struct appstore *s, unsigned i, uint32_t avoid_from, uint32_t avoid_to);
 
+/* Gives back the block of a record that was never finished. */
+static void ungrab(struct appstore *s) {
+	if (s->grabbed)
+		s->e.drop(s->e.ctx, s->grabbed, s->grabbed_size);
+	s->grabbed = 0;
+}
+
 static uint32_t allocate(struct appstore *s, uint32_t size, int except) {
 	struct space sp;
+	if (in_memory(s)) {
+		ungrab(s);
+		s->grabbed = s->e.grab(s->e.ctx, size);
+		s->grabbed_size = size;
+		if (s->grabbed)
+			expect(s, 0, size);
+		else
+			fail(s, -ENOMEM, "needs %lu KiB of memory", (unsigned long)(size / 1024));
+		return s->grabbed;
+	}
 	if (space_init(s, &sp, 0, 0))
 		return 0;
 	unsigned erases;
@@ -902,6 +956,16 @@ static uint32_t allocate(struct appstore *s, uint32_t size, int except) {
 	return 0;
 }
 
+/* Where a record of SIZE bytes for ADDR is built: its own block in memory, else a buffer. */
+static uint8_t *build_buffer(struct appstore *s, uint32_t addr, uint32_t size) {
+	return in_memory(s) ? (uint8_t *)(uintptr_t)at(s, addr) : malloc(size);
+}
+
+static void build_buffer_free(struct appstore *s, uint8_t *buf) {
+	if (!in_memory(s))
+		free(buf);
+}
+
 /* Room outside [from, to) without compaction: for moving a record out of the way. */
 static uint32_t allocate_outside(struct appstore *s, uint32_t size, uint32_t from, uint32_t to) {
 	struct space sp;
@@ -922,6 +986,13 @@ static uint32_t allocate_outside(struct appstore *s, uint32_t size, uint32_t fro
 /* --- Linking a stored record again -------------------------------------------------------------- */
 
 static int retire(struct appstore *s, unsigned old) {
+	if (in_memory(s)) {
+		uint32_t addr = s->rec[old].addr, size = s->rec[old].size;
+		s->live[old] = 0;
+		memset(&s->rec[old], 0, sizeof(s->rec[old]));
+		s->e.drop(s->e.ctx, addr, size);
+		return 0;
+	}
 	int ret = mark_dead(s, &s->rec[old]);
 	if (ret)
 		return fail(s, ret, "can't retire %s", s->rec[old].name);
@@ -1001,12 +1072,14 @@ static int rewrite(struct appstore *s, unsigned i, uint32_t avoid_from, uint32_t
 	                         : allocate(s, h.size, (int)i);
 	if (!addr) {
 		free(conv);
-		return -ENOSPC;
+		return in_memory(s) ? -ENOMEM : -ENOSPC;
 	}
+	if (in_memory(s))
+		h.hot_va = addr + h.hot_off;
 	m = &s->rec[i];
 	oh = hdr_of(s, m);
 	block = conv ? conv : at(s, m->addr + oh->relocs_off);
-	uint8_t *buf = malloc(h.size);
+	uint8_t *buf = build_buffer(s, addr, h.size);
 	uint32_t *addr_of = calloc(h.nimports ? h.nimports : 1, sizeof(uint32_t));
 	int ret = buf && addr_of ? 0 : fail(s, -ENOMEM, "out of memory");
 	if (!ret) {
@@ -1114,7 +1187,7 @@ static int rewrite(struct appstore *s, unsigned i, uint32_t avoid_from, uint32_t
 		memset(buf, 0xFF, HDR_OFF);
 		ret = write_record(s, addr, buf, &h);
 	}
-	free(buf);
+	build_buffer_free(s, buf);
 	if (ret)
 		return ret;
 	int n = add_record(s, addr);
@@ -1172,7 +1245,7 @@ int appstore_relink(struct appstore *s) {
 				char name[NAME_FIELD];
 				memcpy(name, pv[k].name, NAME_FIELD);
 				name[APPSTORE_NAME_MAX] = 0;
-				struct appstore_module *p = live_named(s, name, true);
+				struct appstore_module *p = provider_named(s, name, NULL);
 				if (p && p != m && p->state == APPSTORE_STALE)
 					provider_stale = true;
 			}
@@ -1191,6 +1264,7 @@ int appstore_relink(struct appstore *s) {
 			break;
 	}
 	compute_states(s);
+	ungrab(s);
 	if (s->e.relinking)
 		s->e.relinking(s->e.ctx, total, total);
 	return first;
@@ -1202,6 +1276,7 @@ static int finish(struct appstore *s, int ret) {
 	if (s->moved)
 		appstore_relink(s);
 	s->moved = false;
+	ungrab(s);
 	return ret;
 }
 
@@ -1284,8 +1359,9 @@ static int install(struct appstore *s, const void *elf, size_t len, const char *
 	}
 	char provider[NAME_FIELD], min[16];
 	for (unsigned i = 0; requirement(m->manifest, (uint32_t)m->manifest_len, i, provider, min); i++) {
-		struct appstore_module *p = live_named(s, provider, true);
-		if (!strcmp(provider, name) || (p && depends_on(s, p, name, 0))) {
+		struct appstore *in;
+		struct appstore_module *p = provider_named(s, provider, &in);
+		if (!strcmp(provider, name) || (p && depends_on(in, p, name, 0))) {
 			ret = say(why, why_len, -ELOOP, "%s and %s need each other", name, provider);
 			goto out;
 		}
@@ -1310,16 +1386,25 @@ static int install(struct appstore *s, const void *elf, size_t len, const char *
 	uint32_t data_size = up(m->size[ELFLOAD_DATA], 4);
 	int except = old ? (int)(old - s->rec) : -1;
 	uint32_t data_va = window_slot(s, false, up(data_size, APPSTORE_PAGE), except);
-	uint32_t hot_va = window_slot(s, true, up(m->size[ELFLOAD_HOT], APPSTORE_PAGE), except);
+	/* In memory hot code stays in the record: the hot window is out of its branches' reach. */
+	uint32_t code_at = in_memory(s) ? s->e.data_window : s->f.nspans ? s->f.span[0].start : 0;
+	uint32_t hot_va = in_memory(s)
+	                          ? code_at + up(m->size[ELFLOAD_CODE], APPSTORE_PAGE)
+	                          : window_slot(s, true, up(m->size[ELFLOAD_HOT], APPSTORE_PAGE), except);
 	if ((data_size && !data_va) || (m->size[ELFLOAD_HOT] && !hot_va)) {
 		ret = say(why, why_len, -ENOSPC, "%s: no room for its variables", name);
 		goto out;
 	}
-	if (!s->f.nspans) {
+	if (!s->f.nspans && !in_memory(s)) {
 		ret = say(why, why_len, -ENOSPC, "there is no apps area");
 		goto out;
 	}
-	uint8_t *code = malloc(m->size[ELFLOAD_CODE] ? m->size[ELFLOAD_CODE] : 1);
+	uint32_t scratch = m->size[ELFLOAD_CODE] ? m->size[ELFLOAD_CODE] : 1;
+	/* In memory the record takes this buffer's place once it is freed: with the room it needs
+	 * for the rest, or it finds the heap cut up right behind the code. */
+	if (in_memory(s))
+		scratch += m->size[ELFLOAD_HOT] + scratch / 8 + 2 * APPSTORE_PAGE;
+	uint8_t *code = malloc(scratch);
 	uint8_t *hot = malloc(m->size[ELFLOAD_HOT] ? m->size[ELFLOAD_HOT] : 1);
 	uint8_t *data = calloc(1, data_size ? data_size : 1);
 	struct elfload_link link = {.resolve = link_resolve,
@@ -1328,7 +1413,7 @@ static int install(struct appstore *s, const void *elf, size_t len, const char *
 	        .abi = s->e.abi,
 	        .abi_count = s->e.abi_count,
 	        .direct = 1};
-	link.base[ELFLOAD_CODE] = s->f.span[0].start;
+	link.base[ELFLOAD_CODE] = code_at;
 	link.base[ELFLOAD_HOT] = hot_va;
 	link.base[ELFLOAD_DATA] = data_va;
 	link.dst[ELFLOAD_CODE] = code;
@@ -1357,14 +1442,18 @@ static int install(struct appstore *s, const void *elf, size_t len, const char *
 		plan(&l, strings_len, (uint32_t)m->manifest_len,
 		        (uint32_t)(m->imports_len + m->exports_len), nexports, relocs_len, 0,
 		        m->size[ELFLOAD_CODE], m->size[ELFLOAD_HOT], data_init, 0);
+	/* The real link goes straight into the record: a big library doesn't fit twice. */
+	free(code);
+	free(hot);
 	if (!ret)
 		step(s, APPSTORE_STEP_ROOM);
 	uint32_t addr = ret ? 0 : allocate(s, l.size, -1);
 	if (!ret && !addr)
-		ret = say(why, why_len, -ENOSPC, "%s doesn't fit: %s", name, s->error);
+		ret = say(why, why_len, in_memory(s) ? -ENOMEM : -ENOSPC, "%s doesn't fit: %s", name,
+		        s->error);
 	if (!ret) {
 		step(s, APPSTORE_STEP_LINK);
-		buf = malloc(l.size);
+		buf = build_buffer(s, addr, l.size);
 		if (!buf)
 			ret = say(why, why_len, -ENOMEM, "%s: not enough memory to install (%lu KiB)", name,
 			        (unsigned long)(l.size / 1024));
@@ -1378,19 +1467,18 @@ static int install(struct appstore *s, const void *elf, size_t len, const char *
 		b.waiting = false;
 		b.missing[0] = 0;
 		link.base[ELFLOAD_CODE] = addr + l.code;
+		if (in_memory(s))
+			link.base[ELFLOAD_HOT] = hot_va = addr + l.hot;
+		link.dst[ELFLOAD_CODE] = buf + l.code;
+		link.dst[ELFLOAD_HOT] = buf + l.hot;
 		ret = elfload_link(m, &link);
 		if (!ret)
 			ret = b.err;
 		if (ret)
 			ret = say(why, why_len, ret, "%s can't be installed: %s", name, m->error);
 	}
-	if (!ret) {
-		memcpy(buf + l.code, code, m->size[ELFLOAD_CODE]);
-		memcpy(buf + l.hot, hot, m->size[ELFLOAD_HOT]);
+	if (!ret)
 		memcpy(buf + l.data, data, data_init);
-	}
-	free(code);
-	free(hot);
 	free(data);
 	if (ret)
 		goto out;
@@ -1502,7 +1590,7 @@ static int install(struct appstore *s, const void *elf, size_t len, const char *
 	else
 		say(why, why_len, 0, "%s %s installed", name, version);
 out:
-	free(buf);
+	build_buffer_free(s, buf);
 	free(b.site);
 	free(m);
 	return ret;
@@ -1528,8 +1616,9 @@ static int install_resources(struct appstore *s, const char *bundle, unsigned co
 	plan(&l, strings_len, 0, 0, 0, 0, count * (uint32_t)sizeof(struct sres), 0, 0, 0, bytes);
 	uint32_t addr = allocate(s, l.size, -1);
 	if (!addr)
-		return say(why, why_len, -ENOSPC, "%s's files don't fit: %s", bundle, s->error);
-	uint8_t *buf = malloc(l.size);
+		return say(why, why_len, in_memory(s) ? -ENOMEM : -ENOSPC, "%s's files don't fit: %s", bundle,
+		        s->error);
+	uint8_t *buf = build_buffer(s, addr, l.size);
 	if (!buf)
 		return say(why, why_len, -ENOMEM, "out of memory");
 	memset(buf, 0xFF, l.size);
@@ -1568,7 +1657,7 @@ static int install_resources(struct appstore *s, const char *bundle, unsigned co
 	h.res_off = l.res;
 	h.res_count = count;
 	int ret = write_record(s, addr, buf, &h);
-	free(buf);
+	build_buffer_free(s, buf);
 	if (ret)
 		return say(why, why_len, ret, "%s: %s", bundle, s->error);
 	int fresh = add_record(s, addr);
@@ -1635,18 +1724,37 @@ static int remove_record(struct appstore *s, unsigned i) {
 	return ret;
 }
 
-static bool used_by_others(struct appstore *s, const struct appstore_module *lib,
-        const struct appstore_module *except) {
+/* Whether M links to library LIB or opens it while it runs ("requires", "uses"). */
+static bool uses(const struct appstore_module *m, const char *lib) {
 	char provider[NAME_FIELD], min[16];
-	for (unsigned i = 0; i < s->n; i++) {
-		const struct appstore_module *m = &s->rec[i];
-		if (!s->live[i] || m == lib || m == except || m->kind == APPSTORE_RESOURCES)
-			continue;
-		for (unsigned k = 0; requirement(m->manifest, m->manifest_len, k, provider, min); k++)
-			if (!strcmp(provider, lib->name))
-				return true;
-	}
+	if (m->kind == APPSTORE_RESOURCES)
+		return false;
+	for (unsigned k = 0; requirement(m->manifest, m->manifest_len, k, provider, min); k++)
+		if (!strcmp(provider, lib))
+			return true;
+	const char *u;
+	for (unsigned k = 0; (u = appstore_manifest(m, "uses", k)) != NULL; k++)
+		if (!strcmp(u, lib))
+			return true;
 	return false;
+}
+
+static bool used_by_others(struct appstore *s, const struct appstore_module *lib) {
+	for (unsigned i = 0; i < s->n; i++)
+		if (s->live[i] && &s->rec[i] != lib && uses(&s->rec[i], lib->name))
+			return true;
+	return false;
+}
+
+/* BUNDLE's files, once nothing else of it is left. */
+static int remove_files_left(struct appstore *s, const char *bundle) {
+	for (unsigned i = 0; i < s->n; i++)
+		if (s->live[i] && s->rec[i].kind != APPSTORE_RESOURCES && !strcmp(s->rec[i].bundle, bundle))
+			return 0;
+	for (unsigned i = 0; i < s->n; i++)
+		if (s->live[i] && s->rec[i].kind == APPSTORE_RESOURCES && !strcmp(s->rec[i].name, bundle))
+			return remove_record(s, i);
+	return 0;
 }
 
 static int uninstall(struct appstore *s, const char *name, char *why, size_t why_len) {
@@ -1664,7 +1772,7 @@ static int uninstall(struct appstore *s, const char *name, char *why, size_t why
 	}
 	if (s->e.in_use && s->e.in_use(s->e.ctx, m))
 		return say(why, why_len, -EBUSY, "%s is running: close it first", name);
-	if (m->kind == APPSTORE_LIBRARY && used_by_others(s, m, NULL))
+	if (m->kind == APPSTORE_LIBRARY && used_by_others(s, m))
 		return say(why, why_len, -EBUSY, "%s is a library other packages use", name);
 	char bundle[NAME_FIELD];
 	snprintf(bundle, sizeof(bundle), "%s", m->bundle);
@@ -1677,19 +1785,13 @@ static int uninstall(struct appstore *s, const char *name, char *why, size_t why
 		for (unsigned i = 0; i < s->n; i++) {
 			struct appstore_module *l = &s->rec[i];
 			if (!s->live[i] || l->kind != APPSTORE_LIBRARY || strcmp(l->bundle, bundle) ||
-			        used_by_others(s, l, NULL) || (s->e.in_use && s->e.in_use(s->e.ctx, l)))
+			        used_by_others(s, l) || (s->e.in_use && s->e.in_use(s->e.ctx, l)))
 				continue;
 			if (!remove_record(s, i))
 				again = true;
 		}
 	}
-	bool left = false;
-	for (unsigned i = 0; i < s->n; i++)
-		if (s->live[i] && s->rec[i].kind != APPSTORE_RESOURCES && !strcmp(s->rec[i].bundle, bundle))
-			left = true;
-	for (unsigned i = 0; !left && i < s->n; i++)
-		if (s->live[i] && s->rec[i].kind == APPSTORE_RESOURCES && !strcmp(s->rec[i].name, bundle))
-			remove_record(s, i);
+	remove_files_left(s, bundle);
 	compute_states(s);
 	return say(why, why_len, 0, "%s uninstalled", name);
 }
@@ -1705,7 +1807,7 @@ static bool of_package(const struct appstore_module *m, const char *bundle) {
 static int uninstall_package(
         struct appstore *s, const char *bundle, char *why, size_t why_len) {
 	s->error[0] = 0;
-	bool found = false;
+	bool found = false, removed = false;
 	for (unsigned i = 0; i < s->n; i++) {
 		if (!s->live[i] || !of_package(&s->rec[i], bundle))
 			continue;
@@ -1720,20 +1822,23 @@ static int uninstall_package(
 	 * nothing of it is left. */
 	for (unsigned i = 0; i < s->n; i++) {
 		struct appstore_module *m = &s->rec[i];
-		if (s->live[i] && of_package(m, bundle) && m->kind != APPSTORE_RESOURCES &&
-		        m->kind != APPSTORE_LIBRARY && remove_record(s, i))
+		if (!s->live[i] || !of_package(m, bundle) || m->kind == APPSTORE_RESOURCES ||
+		        m->kind == APPSTORE_LIBRARY)
+			continue;
+		if (remove_record(s, i))
 			return say(why, why_len, -EIO, "%s", s->error);
+		removed = true;
 	}
 	for (bool again = true; again;) {
 		again = false;
 		for (unsigned i = 0; i < s->n; i++) {
 			struct appstore_module *m = &s->rec[i];
 			if (!s->live[i] || !of_package(m, bundle) || m->kind != APPSTORE_LIBRARY ||
-			        used_by_others(s, m, NULL))
+			        used_by_others(s, m))
 				continue;
 			if (remove_record(s, i))
 				return say(why, why_len, -EIO, "%s", s->error);
-			again = true;
+			again = removed = true;
 		}
 	}
 	const char *kept = NULL;
@@ -1744,6 +1849,8 @@ static int uninstall_package(
 		if (s->live[i] && of_package(&s->rec[i], bundle) && remove_record(s, i))
 			return say(why, why_len, -EIO, "%s", s->error);
 	compute_states(s);
+	if (kept && !removed)
+		return say(why, why_len, -EBUSY, "%s is a library other packages use", bundle);
 	if (kept)
 		return say(why, why_len, 0, "%s uninstalled, but %s stays: another package uses it", bundle,
 		        kept);
@@ -1752,6 +1859,96 @@ static int uninstall_package(
 
 int appstore_uninstall_package(struct appstore *s, const char *bundle, char *why, size_t why_len) {
 	return finish(s, uninstall_package(s, bundle, why, why_len));
+}
+
+/* Marks in SET what an uninstall of WHAT would leave without a library: the packages, whole, whose
+ * modules use library WHAT, or a library of package WHAT when it is only libraries; then theirs. */
+static void mark_users(const struct appstore *s, const char *what, bool package,
+        uint8_t set[APPSTORE_MAX]) {
+	uint8_t seed[APPSTORE_MAX] = {0};
+	memset(set, 0, APPSTORE_MAX);
+	for (unsigned i = 0; i < s->n; i++) {
+		const struct appstore_module *m = &s->rec[i];
+		if (!s->live[i] || m->kind == APPSTORE_RESOURCES ||
+		        strcmp(package ? m->bundle : m->name, what))
+			continue;
+		if (m->kind != APPSTORE_LIBRARY)
+			return;
+		seed[i] = 1;
+	}
+	for (bool again = true; again;) {
+		again = false;
+		for (unsigned l = 0; l < s->n; l++) {
+			if ((!seed[l] && !set[l]) || s->rec[l].kind != APPSTORE_LIBRARY)
+				continue;
+			for (unsigned i = 0; i < s->n; i++) {
+				if (!s->live[i] || set[i] || (package && seed[i]) || !uses(&s->rec[i], s->rec[l].name))
+					continue;
+				for (unsigned k = 0; k < s->n; k++)
+					if (s->live[k] && s->rec[k].kind != APPSTORE_RESOURCES &&
+					        !strcmp(s->rec[k].bundle, s->rec[i].bundle))
+						set[k] = 1;
+				again = true;
+			}
+		}
+	}
+}
+
+unsigned appstore_users(const struct appstore *s, const char *what, bool package,
+        const struct appstore_module **out, unsigned max) {
+	uint8_t set[APPSTORE_MAX];
+	unsigned n = 0;
+	mark_users(s, what, package, set);
+	for (unsigned i = 0; i < s->n; i++) {
+		if (!set[i] || (!package && !strcmp(s->rec[i].name, what)))
+			continue;
+		if (n < max)
+			out[n] = &s->rec[i];
+		n++;
+	}
+	return n;
+}
+
+int appstore_uninstall_users(struct appstore *s, const char *what, bool package, char *why,
+        size_t why_len) {
+	uint8_t set[APPSTORE_MAX];
+	int ret = 0;
+	s->error[0] = 0;
+	mark_users(s, what, package, set);
+	/* By name: a removal may move the others to other slots. */
+	char(*name)[NAME_FIELD] = calloc(APPSTORE_MAX, sizeof(*name));
+	unsigned n = 0;
+	if (!name)
+		return say(why, why_len, -ENOMEM, "out of memory");
+	/* Programs and apps first: a power cut then leaves no app without its library. */
+	for (unsigned pass = 0; pass < 2; pass++)
+		for (unsigned i = 0; !ret && i < s->n; i++) {
+			if (!set[i] || (s->rec[i].kind == APPSTORE_LIBRARY) != (pass == 1))
+				continue;
+			if (s->e.in_use && s->e.in_use(s->e.ctx, &s->rec[i]))
+				ret = say(why, why_len, -EBUSY, "%s is running: close it first", s->rec[i].name);
+			snprintf(name[n++], sizeof(*name), "%s", s->rec[i].name);
+		}
+	for (unsigned k = 0; !ret && k < n; k++) {
+		struct appstore_module *m = live_named(s, name[k], false);
+		char bundle[NAME_FIELD];
+		if (!m)
+			continue;
+		snprintf(bundle, sizeof(bundle), "%s", m->bundle);
+		ret = remove_record(s, (unsigned)(m - s->rec));
+		if (!ret)
+			ret = remove_files_left(s, bundle);
+		if (ret)
+			say(why, why_len, ret, "%s", s->error);
+	}
+	free(name);
+	compute_states(s);
+	if (ret)
+		return finish(s, ret);
+	if (package ? !appstore_has_package(s, what) : !live_named(s, what, false))
+		return finish(s, say(why, why_len, 0, "%s uninstalled", what));
+	return package ? appstore_uninstall_package(s, what, why, why_len)
+	               : appstore_uninstall(s, what, why, why_len);
 }
 
 /* --- Compaction ------------------------------------------------------------------------------- */
@@ -1833,6 +2030,13 @@ unsigned appstore_running(
 	return n;
 }
 
+bool appstore_has_package(const struct appstore *s, const char *bundle) {
+	for (unsigned i = 0; i < s->n; i++)
+		if (s->live[i] && !strcmp(s->rec[i].bundle, bundle))
+			return true;
+	return false;
+}
+
 const struct appstore_module *appstore_find(const struct appstore *s, const char *name) {
 	return live_named((struct appstore *)s, name, false);
 }
@@ -1890,6 +2094,25 @@ const uint8_t *appstore_resource(const struct appstore *s, const char *bundle, c
 
 /* --- Running ---------------------------------------------------------------------------------- */
 
+/* The library M was linked to as PROVIDER: another store may have got one of that name since. */
+static struct appstore_module *linked_provider(struct appstore *s, const struct appstore_module *m,
+        const char *provider, struct appstore **in) {
+	const struct sprovider *pv;
+	unsigned np = providers_of(s, m, &pv);
+	if (!strcmp(provider, "core"))
+		return NULL;
+	for (unsigned k = 0; k < np; k++) {
+		if (strncmp(pv[k].name, provider, NAME_FIELD))
+			continue;
+		for (*in = s; *in; *in = (*in)->e.outer) {
+			struct appstore_module *p = live_named(*in, provider, true);
+			if (p && p->seq == pv[k].seq)
+				return p;
+		}
+	}
+	return provider_named(s, provider, in);
+}
+
 static int open_one(struct appstore *s, struct appstore_module *m, unsigned depth) {
 	if (depth > APPSTORE_MAX)
 		return fail(s, -ELOOP, "a dependency loop");
@@ -1903,15 +2126,16 @@ static int open_one(struct appstore *s, struct appstore_module *m, unsigned dept
 	for (unsigned i = 0; !ret && requirement(m->manifest, m->manifest_len, i, provider, min); i++) {
 		if (!strcmp(provider, "core"))
 			continue;
-		struct appstore_module *p = live_named(s, provider, true);
-		ret = p ? open_one(s, p, depth + 1) : fail(s, -ENOENT, "%s is missing", provider);
+		struct appstore *in;
+		struct appstore_module *p = linked_provider(s, m, provider, &in);
+		ret = p ? open_one(in, p, depth + 1) : fail(s, -ENOENT, "%s is missing", provider);
 		if (!ret)
 			opened = i + 1;
 	}
 	if (!ret && m->data_size && s->e.map_data)
 		ret = s->e.map_data(s->e.ctx, m->data_va, up(m->data_size, APPSTORE_PAGE), at(s, m->data),
 		        m->data_init);
-	if (!ret && m->hot_size && s->e.map_hot) {
+	if (!ret && m->hot_size && s->e.map_hot && !in_memory(s)) {
 		ret = s->e.map_hot(s->e.ctx, m->hot_va, m->hot, up(m->hot_size, APPSTORE_PAGE));
 		if (ret && m->data_size && s->e.unmap)
 			s->e.unmap(s->e.ctx, m->data_va, up(m->data_size, APPSTORE_PAGE));
@@ -1919,9 +2143,10 @@ static int open_one(struct appstore *s, struct appstore_module *m, unsigned dept
 	if (ret) {
 		m->opened--;
 		for (unsigned i = 0; i < opened && requirement(m->manifest, m->manifest_len, i, provider, min); i++) {
-			struct appstore_module *p = strcmp(provider, "core") ? live_named(s, provider, true) : NULL;
+			struct appstore *in;
+			struct appstore_module *p = linked_provider(s, m, provider, &in);
 			if (p)
-				appstore_close(s, p);
+				appstore_close(in, p);
 		}
 		if (!s->error[0])
 			fail(s, ret, "%s: out of memory", m->name);
@@ -1938,14 +2163,15 @@ void appstore_close(struct appstore *s, const struct appstore_module *cm) {
 	struct appstore_module *m = (struct appstore_module *)cm;
 	if (m->opened <= 0 || --m->opened)
 		return;
-	if (m->hot_size && s->e.unmap)
+	if (m->hot_size && s->e.unmap && !in_memory(s))
 		s->e.unmap(s->e.ctx, m->hot_va, up(m->hot_size, APPSTORE_PAGE));
 	if (m->data_size && s->e.unmap)
 		s->e.unmap(s->e.ctx, m->data_va, up(m->data_size, APPSTORE_PAGE));
 	char provider[NAME_FIELD], min[16];
 	for (unsigned i = 0; requirement(m->manifest, m->manifest_len, i, provider, min); i++) {
-		struct appstore_module *p = strcmp(provider, "core") ? live_named(s, provider, true) : NULL;
+		struct appstore *in;
+		struct appstore_module *p = linked_provider(s, m, provider, &in);
 		if (p)
-			appstore_close(s, p);
+			appstore_close(in, p);
 	}
 }

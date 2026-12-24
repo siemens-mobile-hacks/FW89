@@ -325,7 +325,7 @@ static uint32_t g_load_ms; /* the last load_package's time, for the start-time b
 
 /* Not installed (D131, owner 2026-12-18: no package copies on the card): says so. The internet
    store will offer it (doc/apps-store.md); a file the user opens in Files, or `install FILE` in
-   the terminal, installs one meanwhile. */
+   the terminal, installs or runs one meanwhile. */
 static int package_missing(struct fw89_app *a) {
 	(void)a;
 	ui_error_show(ui_tr("ui.not_installed"));
@@ -385,6 +385,15 @@ int fw89_app_start_file(const char *path, const char *arg, char *why, size_t len
 			if (err < 0 && err != -EINPROGRESS)
 				snprintf(why, len, "%s: %s", a->def->id, ui_tr("program.cant_start"));
 			return err == -EINPROGRESS ? 0 : err;
+		}
+		/* The image has it built in (a RAM boot): the file's takes its place until it closes. */
+		if (a && a - apps < (ptrdiff_t)nbuiltin) {
+			if (a->running) {
+				snprintf(why, len, "%s: %s", ui_tr(a->def->name), ui_tr("ui.still_open"));
+				return -EBUSY;
+			}
+			err = load_package(a);
+			return err ? err : fw89_app_start(a->def->id, arg);
 		}
 		/* An installed app left running in the background comes to the front. */
 		for (unsigned i = 0; i < napps; i++) {

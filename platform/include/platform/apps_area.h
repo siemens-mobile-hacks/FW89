@@ -3,7 +3,7 @@
  * The apps area (D111): the flash spans where installed packages run in place. The board code
  * knows them: on the NewSGold, the board file's apps regions (the first starting at the image's
  * end when the image runs past the fw region, EL71/E71); on the SGOLD, the free stock space of
- * the phone's layout. A RAM boot has none (its core is not the one packages are linked to).
+ * the phone's layout. A RAM boot has none (its core is not the one packages are linked to): there they only run from memory.
  */
 #pragma once
 

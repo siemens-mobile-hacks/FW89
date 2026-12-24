@@ -305,6 +305,37 @@ key center
 @has /data/notes.txt
 @rm /data/notesa.txt
 
+# The cursor at the start: the right softkey cancels. Then another extension.
+key soft_left
+key down
+key down
+key down
+key down
+key down
+key down
+key center                      # Rename
+key up
+shot rename-cancel
+key soft_right
+expect files/folder
+@has /data/notes.txt
+key soft_left
+key down
+key down
+key down
+key down
+key down
+key down
+key center                      # Rename
+key down                        # to the end
+key soft_right
+key soft_right
+key soft_right
+key 6                           # m
+key center
+@has /data/notes.m
+@mv /data/notes.m /data/notes.txt ok
+
 # rename() on both drives (D28): a taken name is refused with EEXIST (17), in any case, and both
 # files stay; a new case of a file's own name renames it.
 @touch /card/Downloads/case.txt
@@ -314,6 +345,11 @@ key center
 @mv /card/Downloads/case.txt /card/Downloads/Case.TXT ok
 @ls /card/Downloads Case.TXT
 @ls /card/Downloads other.txt
+# A short name after a long one keeps its case (patch 0019).
+@touch /card/Downloads/alongername.txt
+@mv /card/Downloads/alongername.txt /card/Downloads/note.mj ok
+@ls /card/Downloads note.mj
+@rm /card/Downloads/note.mj
 @rm /card/Downloads/Case.TXT
 @rm /card/Downloads/other.txt
 @touch /data/case.txt

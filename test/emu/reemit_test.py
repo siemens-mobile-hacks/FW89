@@ -305,6 +305,9 @@ def main():
                           f'again: Files uninstalls {f.name}')
                     check(card_sum(f'/app/{where[f.name]}/{f.name}', 10) is None,
                           f'again: {f.name} is gone from /app')
+                    if head == 'ffmpeg':
+                        check(card_sum('/app/bin/video.elf', 10) is None,
+                              'again: the video app, which uses it, went with it')
                     start = mark()
                     send(f'fw89 files option /data/{f.name} files.install_package', r'files: (OK|FAIL)')
                     key('soft_left', 2)
@@ -314,6 +317,13 @@ def main():
                     time.sleep(1)
                     check(card_sum(f'/app/{where[f.name]}/{f.name}', 120) == sums[f.name],
                           f'again: /app/{where[f.name]}/{f.name} is the same file again')
+                    if head == 'ffmpeg':
+                        start = mark()
+                        send('fw89 files option /data/video.pkg89 files.install_package',
+                             r'files: (OK|FAIL)')
+                        key('soft_left', 2)
+                        check(bool(wait(r'store: videoengine installed', start, 300)),
+                              'again: and the video app is installed again')
                     kinds = {n: kind(e) for n, e in modules(f)}
                     if kinds.get(head) == 'ui':
                         start = mark()

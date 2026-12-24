@@ -5,7 +5,7 @@
   fw89pkg.py flags --sdk DIR                 the compiler flags of a module (for a Makefile)
   fw89pkg.py cc --sdk DIR [GCC ARGS...]      arm-none-eabi-gcc with those flags
   fw89pkg.py elf --sdk DIR -o OUT.elf|OUT.so [--name N --version V --kind console|ui|library
-                 --entry SYM --stack BYTES --requires P[>=V] --lib LIB.so --hot LIST --thumb
+                 --entry SYM --stack BYTES --requires P[>=V] --uses P --lib LIB.so --hot LIST --thumb
                  --firmware --title TEXT --hidden] INPUTS...
                                              a relocatable module (ld -r) from objects and
                                              archives, with its manifest and imports
@@ -149,10 +149,14 @@ def titles_of(man):
 
 def check_manifest(recs, where):
     """The manifest as a dict (requires as a list); raises Error for a bad one."""
-    out = {'requires': []}
+    out = {'requires': [], 'uses': []}
     for key, value in recs:
         if key == 'requires':
             out['requires'].append(parse_requires(value))
+        elif key == 'uses':
+            if not NAME.match(value):
+                raise Error(f'{where}: uses "{value}": bad library name')
+            out['uses'].append(value)
         elif key in ('title', 'hidden') and key in out:
             raise Error(f'{where}: manifest has "{key}" twice (FW89_{key.upper()} or --{key} once)')
         elif key in out:
@@ -383,6 +387,7 @@ def build_elf(args):
                  if (p, v) not in man['requires']]
         if args.firmware:
             extra.append(('firmware', '1'))
+        extra += [('uses', p) for p in args.uses]
         extra += title_records(args.title, 'module')
         if args.hidden:
             extra.append(('hidden', '1'))
@@ -569,6 +574,8 @@ def show(module, indent):
         print(f'{indent}{key}: {value}')
     for p, v in man['requires']:
         print(f'{indent}requires: {p}' + (f' >= {v}' if v else ''))
+    for p in man['uses']:
+        print(f'{indent}uses: {p}')
     by = {}
     for n, p in imports:
         by.setdefault(p, []).append(n)
@@ -677,6 +684,8 @@ def main(argv=None):
     sp.add_argument('--stack', type=int)
     sp.add_argument('--lib', action='append', default=[])
     sp.add_argument('--requires', action='append', default=[])
+    sp.add_argument('--uses', action='append', default=[], metavar='LIB',
+                    help='a library it opens by itself while it runs, without linking to it')
     sp.add_argument('--hot')
     sp.add_argument('--thumb', action='store_true', help='allow Thumb code (smaller, slower)')
     sp.add_argument('--firmware', action='store_true',

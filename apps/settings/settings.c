@@ -914,6 +914,8 @@ static void list_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 				fw89_format_size(d, sizeof(d), free_bytes);
 				snprintf(b, n, "%d %s · %s %s", fw89_store_count(),
 				        fw89_tr("settings.apps_installed"), d, fw89_tr("files.apps_free"));
+			} else if (fw89_store_count() > 0) {
+				snprintf(b, n, "%d %s", fw89_store_count(), fw89_tr("apps.in_memory"));
 			} else {
 				snprintf(b, n, "%s", fw89_tr("store.no_area"));
 			}

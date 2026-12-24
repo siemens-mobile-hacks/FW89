@@ -46,7 +46,8 @@ firmware into the app, which is all an FW89 app is.
 - If the image runs past the fw region, the area starts at the erase block after its end.
 - On SGOLD the area is known only once the storage has found the phone's layout
   ([storage.md](storage.md#flash-maps-of-the-sgold-phones)).
-- A RAM boot has no store: its core isn't the one the packages are linked to.
+- A RAM boot has no apps area: its core isn't the one the packages are linked to. Its packages run from
+  memory ([Without installing](#without-installing)).
 
 ### Pieces: what the phone may write
 
@@ -270,10 +271,33 @@ Uninstall rules:
 - `NAME.pkg89` is the whole package, `NAME.elf` or `NAME.so` that module, a bare `NAME` the package if there is
   one.
 - With an app or program go its package's libraries that nothing else uses.
-- A library in use is refused. A library that another package uses stays, with its package's files.
+- A library that others use: Files and Settings list the apps that use it and offer **Remove all**,
+  one job for the library and all of them (`FW89_STORE_JOB_UNINSTALL_USERS`). The terminal prints the
+  list and `uninstall -a NAME`, which does it. A library that another package uses stays when its own
+  package's app is uninstalled, with its package's files.
 
 Settings → Storage → Erase drives keeps installed packages
 ([storage.md](storage.md#erase-drives)).
+
+## Without installing
+
+Opening a `.pkg89` in Files asks **Run without installing** or **Install**. Running it links the
+package into RAM and writes no flash; it is gone after a restart. The terminal has
+`load FILE [name]`. A phone without an apps area (a RAM boot) offers only this. A `.pkg89` of packages
+asks which one to run.
+
+- **A second store** (`g_ram` in `sdk/src/store.c`) holds these packages, in the same record format as
+  the flash's. Its modules take precedence over installed ones of the same name, so an update can be
+  tried before it is installed. It uses the installed libraries too.
+- **Libraries.** What the package needs is looked for in memory, in the apps area, then as
+  `<library>.pkg89` in the file's folder or in the same collection. `--uses LIB` (`uses=` in the
+  manifest) names a library that the package can do without: it is brought along when it is there
+  (FFmpeg for the video engine), and its uninstall lists the package.
+- **Room.** The heap keeps 512 KiB free. When a package doesn't fit, those in memory that nothing runs
+  of leave (`store: j2me left memory to make room`), and it is tried once more. An app that is open in the
+  background counts as running: close it first.
+- **Uninstall** of a package in memory frees it and touches nothing else. Settings → Apps and `packages`
+  mark it as in memory.
 
 ## /app: the packages as files
 
@@ -307,7 +331,8 @@ AAC, FLAC, AMR-NB, MIDI). The rest is built as packages (`FW89_PACKAGED_APPS` in
   notes, converter, date_calc, stopwatch, countdown, gallery, world_time.
 - **Libraries:** ffmpeg, videoengine (in video), javavm (in j2me), codecs, cjkfont, t9en, t9ru.
 
-RAM boots and the S66 shell have no apps area and keep what they include built in.
+RAM boots and the S66 shell have no apps area and keep what they include built in, except that RAM
+boots leave out Java and FFmpeg, which would take 2.5 MB of the SDRAM.
 
 - **Stubs.** The image keeps a stub of each packaged app (`ui/appmgr/packaged.c`): id, name, icon
   and status line. The menu, the softkeys and `fw89_app_start` see the app as if it were built in.

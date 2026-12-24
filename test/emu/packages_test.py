@@ -27,7 +27,7 @@ First, with the SDK's examples in /data/pkg (--rw, so what the phone writes stay
     package) with no app open, Files' install screen says it stops the music
     (goldens/packages-install-stops.png); the install stops it where it was and succeeds, the
     queue resumes from there, and the terminal's uninstall says "Stopped music";
-  - the terminal refuses to uninstall textutil (shout uses it) and uninstalls hot; Files
+  - the terminal names what uses textutil (shout) and leaves it and uninstalls hot; Files
     uninstalls the package shout from /app/packages, textutil with it;
   - Files's install and the power cut run with the emulator's NOR times (the chip's):
     the UI answers during the install (its progress dialog: files-installing.png), no heartbeat
@@ -437,8 +437,8 @@ def main():
                   wait(r'terminal\| Stopped music$', start, 1),
                   'the terminal\'s uninstall stops the music too, and says so')
 
-            check(term('uninstall textutil', r'terminal\| textutil is a library other packages'),
-                  'the terminal refuses to uninstall a library in use')
+            check(term('uninstall textutil', r'terminal\| uninstall -a textutil'),
+                  'the terminal says what uses a library, and how to uninstall them together')
             check(term('uninstall hot', r'terminal\| hot uninstalled'),
                   'the terminal uninstalls hot')
             check(term('hot', r'terminal\| .*unknown command'), 'hot is gone')

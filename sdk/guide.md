@@ -159,7 +159,7 @@ console program runs in the terminal. In the terminal a path (`/data/x.elf`, `x.
 runs it, and an installed program or app runs by its bare name, with or without `.elf`.
 
 **Installing is asked for.** Files offers **Install** in the options of an `.elf`, `.so` or `.pkg89`
-outside `/app`. Opening a `.pkg89` asks to install it, except one in `/app/packages`, which shows
+outside `/app`. Opening a `.pkg89` asks whether to run it without installing or to install it, except one in `/app/packages`, which shows
 its details. The terminal has `install FILE`, `uninstall NAME` and `packages`. For the emulator,
 `tools/fw89.py flash --package FILE` puts packages into the flash it makes, as the phone would
 install them.

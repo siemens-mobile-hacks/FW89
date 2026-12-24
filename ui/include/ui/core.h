@@ -213,7 +213,7 @@ enum ui_overlay {
 	UI_OV_SYMBOLS
 };
 
-#define UI_SHEET_MAX 12
+#define UI_SHEET_MAX 24
 
 struct ui_list_state {
 	unsigned count;
@@ -256,7 +256,7 @@ struct ui_editor; /* ui/widgets/editor.c */
 /*
  * A multi-tap field (ui/widgets/mtline.c): the label with the text, the pending letter and the
  * cursor, while the screen that holds it is built. draw() shows a struct mt with an optional
- * coloured prefix (a prompt) and a dimmed suffix.
+ * coloured prefix (a prompt).
  */
 struct ui_mtfield {
 	lv_obj_t *inner, *label, *hl, *ul, *cursor;
@@ -269,8 +269,7 @@ struct ui_mtfield {
 /* The field's objects inside box, which sizes and styles it. */
 void ui_mtfield_init(struct ui_mtfield *f, lv_obj_t *box, unsigned lines);
 void ui_mtfield_draw(
-        struct ui_mtfield *f, const struct mt *m, const char *prefix, enum ui_color prefix_color,
-        const char *suffix);
+        struct ui_mtfield *f, const struct mt *m, const char *prefix, enum ui_color prefix_color);
 /* The strip under an input: the key's letters while one is pending, the key hints otherwise. */
 lv_obj_t *ui_mtstrip_create(lv_obj_t *parent);
 /* The key legend; hash and hold_hash replace the # and hold # hints when not NULL. */

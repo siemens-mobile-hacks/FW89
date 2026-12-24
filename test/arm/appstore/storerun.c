@@ -6,7 +6,11 @@
  *   storerun [--core-id N] [--core VERSION] [--cut N] [--relink] [--readonly K] [--head N] IMAGE
  *            COMMAND [, COMMAND]... | @FILE
  *     install FILE.elf [BUNDLE] | res BUNDLE NAME=FILE... | uninstall NAME | list | relink
- *     | compact | space | run NAME [ARGS...] | title NAME
+ *     | compact | space | run NAME [ARGS...] | title NAME | users NAME[.pkg89]
+ *     | uninstall-users NAME[.pkg89] | ram COMMAND
+ *
+ * "ram" does COMMAND in a store in memory, whose modules may use the area's libraries: it starts
+ * empty and ends with the program. Its blocks are checked: none leaks, none is freed twice.
  *
  * The area is two spans (256 KiB and 128 KiB, 64 KiB blocks), mounted at each start. Built for
  * the phone's CPU and run under qemu-arm with newlib's semihosting, the area, the data window and
@@ -37,23 +41,28 @@
 #define DATA_SIZE  0x20000u
 #define HOT_SIZE   0x10000u
 #define BLOCK      0x10000u
+#define RAM_SIZE   0x60000u
+#define PAGE       4096u
 
 #ifdef STORERUN_HOST
-static uint8_t flash_mem[FLASH_SIZE], data_mem[DATA_SIZE], hot_mem[HOT_SIZE];
+static uint8_t flash_mem[FLASH_SIZE], data_mem[DATA_SIZE], hot_mem[HOT_SIZE], ram_mem[RAM_SIZE];
 #define FLASH_BASE 0x08000000u
 #define DATA_BASE  0x09000000u
 #define HOT_BASE   0x09800000u
+#define RAM_BASE   0x0A000000u
 #else
 __asm__(".section .store_arena, \"awx\", %nobits\n"
         ".align 16\n"
         "flash_mem: .space 0x60000\n"
         "data_mem: .space 0x20000\n"
         "hot_mem: .space 0x10000\n"
+        "ram_mem: .space 0x60000\n"
         ".previous");
-extern uint8_t flash_mem[], data_mem[], hot_mem[];
+extern uint8_t flash_mem[], data_mem[], hot_mem[], ram_mem[];
 #define FLASH_BASE ((uint32_t)(uintptr_t)flash_mem)
 #define DATA_BASE  ((uint32_t)(uintptr_t)data_mem)
 #define HOT_BASE   ((uint32_t)(uintptr_t)hot_mem)
+#define RAM_BASE   ((uint32_t)(uintptr_t)ram_mem)
 #endif
 
 static const char *image;
@@ -244,6 +253,74 @@ static const struct {
 };
 #endif
 
+/* --- The store in memory --- */
+
+static struct appstore ram;
+static uint16_t ram_used[RAM_SIZE / PAGE]; /* a block's pages, at its first; the others' 1 */
+static bool ram_sealed[RAM_SIZE / PAGE];
+static uint32_t ram_limit = RAM_SIZE;
+
+static const uint8_t *ram_map(void *ctx, uint32_t addr) {
+	(void)ctx;
+	return ram_mem + (addr - RAM_BASE);
+}
+
+static uint32_t grab(void *ctx, uint32_t size) {
+	(void)ctx;
+	unsigned n = size / PAGE, run = 0;
+	if (!size || size % PAGE) {
+		printf("error: grab %lu\n", (unsigned long)size);
+		exit(3);
+	}
+	for (unsigned i = 0; i < ram_limit / PAGE; i++) {
+		run = ram_used[i] ? 0 : run + 1;
+		if (run < n)
+			continue;
+		unsigned at = i + 1 - n;
+		for (unsigned k = at; k <= i; k++)
+			ram_used[k] = 1, ram_sealed[k] = false;
+		ram_used[at] = (uint16_t)(n + 1);
+		memset(ram_mem + at * PAGE, 0x5A, size);
+		return RAM_BASE + at * PAGE;
+	}
+	return 0;
+}
+
+static unsigned ram_block(uint32_t addr, uint32_t size) {
+	unsigned at = (addr - RAM_BASE) / PAGE;
+	if (addr < RAM_BASE || addr - RAM_BASE >= RAM_SIZE || ram_used[at] != size / PAGE + 1) {
+		printf("error: no block %08lx+%lu\n", (unsigned long)addr, (unsigned long)size);
+		exit(3);
+	}
+	return at;
+}
+
+static void seal(void *ctx, uint32_t addr, uint32_t size) {
+	(void)ctx;
+	ram_sealed[ram_block(addr, size)] = true;
+}
+
+static void drop(void *ctx, uint32_t addr, uint32_t size) {
+	(void)ctx;
+	unsigned at = ram_block(addr, size);
+	memset(ram_mem + at * PAGE, 0xA5, size);
+	memset(&ram_used[at], 0, size / PAGE * sizeof(ram_used[0]));
+}
+
+/* Every block is a finished live record's. */
+static void ram_check(void) {
+	unsigned blocks = 0;
+	for (unsigned i = 0; i < RAM_SIZE / PAGE; i++) {
+		blocks += ram_used[i] > 1;
+		if (ram_used[i] > 1 && !ram_sealed[i])
+			printf("error: an unfinished block is left\n"), exit(3);
+	}
+	if (blocks != appstore_count(&ram)) {
+		printf("error: %u blocks for %u modules\n", blocks, appstore_count(&ram));
+		exit(3);
+	}
+}
+
 static int resolve_core(void *ctx, const char *name, int kind, struct elfload_symbol *out) {
 	(void)ctx, (void)kind;
 #ifdef STORERUN_HOST
@@ -301,6 +378,11 @@ static void unmap(void *ctx, uint32_t va, uint32_t size) {
 	        (unsigned long)size);
 }
 
+static bool in_use(void *ctx, const struct appstore_module *m) {
+	(void)ctx;
+	return m->opened > 0;
+}
+
 static void *read_file(const char *path, size_t *len) {
 	FILE *f = fopen(path, "rb");
 	if (!f)
@@ -320,9 +402,10 @@ static void *read_file(const char *path, size_t *len) {
 static void list(const struct appstore *s) {
 	for (unsigned i = 0; i < appstore_count(s); i++) {
 		const struct appstore_module *m = appstore_at(s, i);
+		uint32_t base = s == &ram ? RAM_BASE : FLASH_BASE;
 		printf("module %s %s kind %u state %s%s%s bundle %s seq %lu at %05lx size %lu\n", m->name,
 		        m->version, m->kind, appstore_state_name(m->state), m->missing[0] ? " " : "",
-		        m->missing, m->bundle, (unsigned long)m->seq, (unsigned long)(m->addr - FLASH_BASE),
+		        m->missing, m->bundle, (unsigned long)m->seq, (unsigned long)(m->addr - base),
 		        (unsigned long)m->size);
 		for (unsigned k = 0; k < m->res_count; k++) {
 			const uint8_t *bytes;
@@ -388,7 +471,26 @@ static int emit(struct appstore *s, const char *name, const char *out) {
 static int command(struct appstore *s, int argc, char **argv) {
 	char why[160] = "";
 	int ret = 0;
-	const char *cmd = argv[0];
+	const char *cmd = argc ? argv[0] : "";
+	if (!strcmp(cmd, "ram") && s != &ram) {
+		if (!ram.e.grab) {
+			struct appstore_flash fl = {.map = ram_map};
+			struct appstore_env env = s->e;
+			env.data_window = DATA_BASE + DATA_SIZE / 2;
+			env.data_window_size = DATA_SIZE / 2;
+			env.grab = grab;
+			env.seal = seal;
+			env.drop = drop;
+			env.outer = s;
+			ret = appstore_mount(&ram, &fl, &env, false);
+			printf("ram mount %d\n", ret);
+		}
+		ret = command(&ram, argc - 1, argv + 1);
+		ram_check();
+		return ret;
+	}
+	size_t clen = argc == 2 ? strlen(argv[1]) : 0;
+	bool pkg = clen > 6 && !strcmp(argv[1] + clen - 6, ".pkg89");
 	if (!strcmp(cmd, "install") && argc >= 2) {
 		size_t len;
 		void *elf = read_file(argv[1], &len);
@@ -431,6 +533,22 @@ static int command(struct appstore *s, int argc, char **argv) {
 	} else if (!strcmp(cmd, "uninstall-package") && argc == 2) {
 		ret = appstore_uninstall_package(s, argv[1], why, sizeof(why));
 		printf("uninstall-package %d: %s\n", ret, why);
+	} else if (!strcmp(cmd, "users") && argc == 2) {
+		const struct appstore_module *m[16];
+		if (pkg)
+			argv[1][clen - 6] = 0;
+		unsigned n = appstore_users(s, argv[1], pkg, m, 16);
+		printf("users %u:", n);
+		for (unsigned i = 0; i < n && i < 16; i++)
+			printf(" %s", m[i]->name);
+		printf("\n");
+	} else if (!strcmp(cmd, "uninstall-users") && argc == 2) {
+		if (pkg)
+			argv[1][clen - 6] = 0;
+		ret = appstore_uninstall_users(s, argv[1], pkg, why, sizeof(why));
+		printf("uninstall-users %d: %s\n", ret, why);
+	} else if (!strcmp(cmd, "limit") && argc == 2) {
+		ram_limit = (uint32_t)strtoul(argv[1], NULL, 0);
 	} else if (!strcmp(cmd, "open") && argc == 2) {
 		const struct appstore_module *m = appstore_find(s, argv[1]);
 		ret = m ? appstore_open(s, m) : -ENOENT;
@@ -555,6 +673,7 @@ int main(int argc, char **argv) {
 	        .data_window_size = DATA_SIZE,
 	        .hot_window = HOT_BASE,
 	        .hot_window_size = HOT_SIZE,
+	        .in_use = in_use,
 	        .map_data = map_data,
 	        .map_hot = map_hot,
 	        .unmap = unmap,

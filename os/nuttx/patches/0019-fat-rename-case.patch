@@ -1,0 +1,36 @@
+SPDX-License-Identifier: Apache-2.0
+FW89 patch for NuttX 13.1.1 (third_party/nuttx), applied by tools/fw89.py to the NuttX build
+copy; the submodule stays unmodified (doc/decisions.md D28, doc/development.md "NuttX patches").
+
+fs/fat: a renamed file keeps the case of its new name.
+
+Why: fat_rename() copied the old entry's lower case flags (DIR_NTRES) over the new entry's. A file
+with a long name has none, so "note.txt" renamed to "note.mj" was listed as "NOTE.MJ".
+
+diff --git a/fs/fat/fs_fat32.c b/fs/fat/fs_fat32.c
+--- a/fs/fat/fs_fat32.c
++++ b/fs/fat/fs_fat32.c
+@@ -3799,6 +3799,7 @@
+   uint16_t newindex;
+   uint8_t *direntry;
+   uint8_t dirstate[DIR_SIZE - DIR_ATTRIBUTES];
++  uint8_t ntres;
+   int ret;
+ 
+   /* Sanity checks */
+@@ -3928,10 +3929,14 @@
+       goto errout_with_lock;
+     }
+ 
+-  /* Copy the unchanged information into the new short file name entry. */
++  /* Copy the unchanged information into the new short file name entry.  The
++   * lower case flags are part of the new name.
++   */
+ 
+   direntry = &fs->fs_buffer[dirinfo.fd_seq.ds_offset];
++  ntres    = DIR_GETNTRES(direntry);
+   memcpy(&direntry[DIR_ATTRIBUTES], dirstate, DIR_SIZE - DIR_ATTRIBUTES);
++  DIR_PUTNTRES(direntry, ntres);
+   fs->fs_dirty = true;
+ 
+   /* The new short file name entry is still in the sector cache here.

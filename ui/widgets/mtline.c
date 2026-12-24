@@ -87,7 +87,7 @@ void ui_mtfield_init(struct ui_mtfield *f, lv_obj_t *box, unsigned lines) {
 }
 
 void ui_mtfield_draw(struct ui_mtfield *f, const struct mt *m, const char *prefix,
-        enum ui_color prefix_color, const char *suffix) {
+        enum ui_color prefix_color) {
 	if (!f->label)
 		return;
 	char *raw = f->raw, cmd[12];
@@ -113,12 +113,6 @@ void ui_mtfield_draw(struct ui_mtfield *f, const struct mt *m, const char *prefi
 	}
 	raw_cur = (uint32_t)tx_utf8_length(raw);
 	o = put(raw, o, sizeof(f->raw), m->text + cur, strlen(m->text + cur));
-	if (suffix && suffix[0]) {
-		color_cmd(cmd, UI_C_INPUT_PLACEHOLDER);
-		o = put_raw(raw, o, sizeof(f->raw), cmd);
-		o = put(raw, o, sizeof(f->raw), suffix, strlen(suffix));
-		o = put_raw(raw, o, sizeof(f->raw), "#");
-	}
 	if (!lv_label_get_recolor(f->label)) {
 		lv_label_set_text(f->label, m->text);
 		raw_cur = m->cur;

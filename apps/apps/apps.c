@@ -64,6 +64,7 @@ struct detail {
 	unsigned n;
 	const char *label[DETAIL_ROWS];
 	char value[DETAIL_ROWS][96];
+	bool memory; /* run from its file, not installed */
 };
 
 static void add(struct detail *d, const char *label, const char *value) {
@@ -117,6 +118,9 @@ static void fill(struct detail *d) {
 		snprintf(buf, sizeof(buf), "%s %s %s", provider, *min ? ">=" : "", min);
 		add(d, "apps.requires", buf);
 	}
+	d->memory = it.memory;
+	if (it.memory)
+		add(d, "apps.where", fw89_tr("apps.memory_only"));
 	if (it.flasher_only)
 		add(d, "apps.where", fw89_tr("apps.flasher_only"));
 }
@@ -132,7 +136,8 @@ static void detail_build(fw89_screen *s) {
 	fill(d);
 	fw89_title(s, d->title[0] ? d->title : d->name);
 	fw89_list(s, d->n, FW89_ROW_DOUBLE, detail_row, 0);
-	fw89_softkeys(s, fw89_tr("apps.uninstall"), FW89_ICON_NONE, fw89_tr("ui.back"));
+	fw89_softkeys(s, fw89_tr(d->memory ? "apps.remove" : "apps.uninstall"), FW89_ICON_NONE,
+	        fw89_tr("ui.back"));
 }
 
 static void uninstalled(fw89_screen *s, int ret, const char *why) {
@@ -145,25 +150,29 @@ static void uninstalled(fw89_screen *s, int ret, const char *why) {
 }
 
 static void uninstall_done(fw89_screen *s, bool left) {
+	const char *target = ((struct detail *)fw89_screen_ctx(s))->target;
+	char list[4];
 	if (left)
-		fw89_store_run(s, FW89_STORE_JOB_UNINSTALL, ((struct detail *)fw89_screen_ctx(s))->target,
-		        uninstalled);
+		fw89_store_run(s,
+		        fw89_store_users(target, list, sizeof(list)) ? FW89_STORE_JOB_UNINSTALL_USERS
+		                                                     : FW89_STORE_JOB_UNINSTALL,
+		        target, uninstalled);
 }
 
 static void ask_uninstall(fw89_screen *s) {
 	struct detail *d = fw89_screen_ctx(s);
-	char text[400], title[96];
+	char text[600], title[96];
 	if (fw89_store_title(d->target, title, sizeof(title)))
 		snprintf(title, sizeof(title), "%s", d->target);
-	fw89_store_close_note(text, sizeof(text));
-	size_t n = strlen(text);
-	snprintf(text + n, sizeof(text) - n, "\n%s", fw89_tr("files.uninstall_text"));
+	unsigned users = fw89_store_uninstall_text(d->target, text, sizeof(text));
 	struct fw89_dialog dlg = {.icon = FW89_ICON_TRASH,
 	        .tone = FW89_TONE_DANGER,
-	        .title = fw89_tr("files.uninstall_title"),
+	        .title = fw89_tr(d->memory ? "apps.remove_title" : "files.uninstall_title"),
 	        .name = title,
 	        .text = text,
-	        .left = fw89_tr("apps.uninstall"),
+	        .left = fw89_tr(users       ? "store.uninstall_all"
+	                        : d->memory ? "apps.remove"
+	                                    : "apps.uninstall"),
 	        .right = fw89_tr("ui.cancel"),
 	        .done = uninstall_done};
 	fw89_dialog_show(s, &dlg);
@@ -232,7 +241,10 @@ static void list_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 		char size[24];
 		fw89_format_size(size, sizeof(size), it.size);
 		snprintf(sub, sizeof(sub), "%s · %s",
-		        it.kind == FW89_STORE_FILES ? fw89_tr("apps.kind_files") : it.version, size);
+		        it.kind == FW89_STORE_FILES ? fw89_tr("apps.kind_files")
+		        : it.memory                 ? fw89_tr("apps.in_memory")
+		                                    : it.version,
+		        size);
 		r->sub = sub;
 	}
 }

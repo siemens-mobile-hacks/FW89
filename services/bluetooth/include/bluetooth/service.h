@@ -84,6 +84,8 @@ unsigned bluetooth_bonds(char *out, unsigned capacity);
 
 #define BT_PROFILES 9
 #define BT_PUSH 10
+/* Answers an incoming connection: it may send files this once, nothing else. */
+#define BT_RECEIVE 11
 
 /* Additional reported capabilities outside the eight selectable profiles. */
 #define BT_HAS_PUSH (1u << 8)
@@ -128,6 +130,12 @@ int bluetooth_local(char name[64], const char *set, int visible);
 int bluetooth_options(const char *address, int codec);
 
 bool bluetooth_paired_event(char peer[18]);
+
+/* System UI only: whether something new is to be said of a file a peer sends. *PERCENT: under
+ * 100 as it starts, 100 when it is there, or -1 when it was dropped; PATH is its. */
+bool bluetooth_inbox_event(char *path, unsigned size, int *percent);
+/* How much of a file that is arriving is there, -1 for none. */
+int bluetooth_inbox_percent(void);
 
 int bluetooth_mode(const char *address, int mode);
 

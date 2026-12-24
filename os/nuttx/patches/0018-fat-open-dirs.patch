@@ -21,20 +21,23 @@ diff --git a/fs/fat/fs_fat32.c b/fs/fat/fs_fat32.c
    nxmutex_unlock(&fs->fs_lock);
    return OK;
  
-@@ -2672,7 +2673,12 @@
+@@ -2672,7 +2673,15 @@
  static int fat_closedir(FAR struct inode *mountpt,
                          FAR struct fs_dirent_s *dir)
  {
 +  FAR struct fat_mountpt_s *fs = mountpt->i_private;
 +
    DEBUGASSERT(dir);
-+  nxmutex_lock(&fs->fs_lock);
++
++  /* A signal ends the wait, but the count has to go down */
++
++  while (nxmutex_lock(&fs->fs_lock) < 0);
 +  fs->fs_ndirs--;
 +  nxmutex_unlock(&fs->fs_lock);
    fs_heap_free(dir);
    return 0;
  }
-@@ -3306,7 +3312,7 @@
+@@ -3306,7 +3315,7 @@
        return ret;
      }
  

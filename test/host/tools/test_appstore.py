@@ -466,6 +466,111 @@ class AppStore(unittest.TestCase):
         self.assertIn('uninstall-package -2: one is not installed', out)
         self.assertEqual(modules(out), [])
 
+    def test_users(self):
+        """A library's users go with it, their packages whole: those that link to it, those that
+        only open it by name (uses), and their libraries' users in turn."""
+        img = self.image('users')
+        base = self.build('u-base', 'chain.c', defines=['-DLIB="base"', '-DVER="1.0"',
+                                                        '-DFN=base_fn'])
+        mid = self.build('u-mid', 'chain.c', defines=['-DLIB="mid"', '-DVER="1.0"', '-DFN=mid_fn',
+                                                      '-DNEEDS="base"', '-DNEEDS_FN=base_fn'],
+                         opts=['--lib', base])
+        top = self.build('u-top', 'chain.c', defines=['-DLIB="top"', '-DVER="1.0"', '-DFN=top_fn',
+                                                      '-DNEEDS="mid"', '-DNEEDS_FN=mid_fn'],
+                         opts=['--lib', mid])
+        user = self.build('u-pad1', 'pad.c', defines=['-DNAME="pad1"', '-DPAD=100'],
+                          opts=['--uses', 'base'])
+        other = self.build('u-pad2', 'pad.c', defines=['-DNAME="pad2"', '-DPAD=100'],
+                           opts=['--uses', 'mid'])
+        alone = self.build('u-pad3', 'pad.c', defines=['-DNAME="pad3"', '-DPAD=100'])
+        motd = self.tmp / 'users-motd.txt'
+        motd.write_text('x')
+        args = ['install', base, ',', 'install', mid, 'app', ',', 'install', other, 'app', ',',
+                'res', 'app', f'motd={motd}', ',', 'install', top, 'more', ',', 'install', user,
+                ',', 'install', alone, ',']
+        out = self.ok(img, *args, 'users', 'base', ',', 'users', 'base.pkg89', ',', 'users', 'top',
+                      ',', 'users', 'app.pkg89', ',', 'uninstall', 'base', ',',
+                      'uninstall-package', 'base', ',', 'list')
+        self.assertEqual(re.findall(r'^users .*', out, re.M),
+                         ['users 4: mid pad2 top pad1', 'users 4: mid pad2 top pad1', 'users 0:',
+                          'users 0:'])  # app has a program: it goes alone, its library may stay
+        self.assertIn('uninstall -16: base is a library other packages use', out)
+        self.assertIn('uninstall-package -16: base is a library other packages use', out)
+        self.assertEqual(len(modules(out)), 7)
+        for what in ('base', 'base.pkg89'):
+            copy = self.image('users-copy')
+            shutil.copy(img, copy)
+            out = self.ok(copy, 'open', 'pad2', ',', 'uninstall-users', what, ',', 'close', 'pad2',
+                          ',', 'users', what, ',', 'uninstall-users', what, ',', 'list')
+            self.assertIn('uninstall-users -16: pad2 is running: close it first', out)
+            self.assertIn('users 4:', out)
+            self.assertIn('uninstall-users 0: base uninstalled', out)
+            self.assertEqual(modules(out), [('pad3', '1.0', 'ready')])
+        # A module of a package whose own app uses it takes that package.
+        out = self.ok(img, 'uninstall-users', 'mid', ',', 'list')
+        self.assertIn('uninstall-users 0: mid uninstalled', out)
+        self.assertEqual(modules(out), [('base', '1.0', 'ready'), ('pad1', '1.0', 'ready'),
+                                        ('pad3', '1.0', 'ready')])
+
+    def test_in_memory(self):
+        """Packages run without installing them: a store in memory, its modules linked to its own
+        libraries first, then to the area's, which it never writes."""
+        img = self.image('memory')
+        old = self.build('mem-old', 'lib.c', defines=['-DPAD=8000'])
+        self.ok(img, 'install', old)
+        before = img.read_bytes()
+        motd = self.tmp / 'mem-motd.txt'
+        motd.write_text('in memory')
+        hot = self.build('hot', 'hot.c')
+        out = self.ok(img, 'ram', 'install', self.relocs(), ',', 'ram', 'install', hot, ',', 'ram',
+                      'res', 'relocs', f'motd.txt={motd}', ',', 'ram', 'run', 'relocs', 'first',
+                      ',', 'ram', 'run', 'hotprog', 'a', 'b', ',', 'ram', 'install', self.user(),
+                      ',', 'ram', 'run', 'user', ',', 'ram', 'list', ',', 'list')
+        self.assertIn('value 42\nbss 1 data 5\nthumb 1101 1102\nt2a 105\nrel32 1041 pc24 42 '
+                      'tail 58\nargs 2 first\nexit 3', out)
+        self.assertIn('hot 62 calls 2\nexit 0', out)
+        self.assertIn('lib 42 1\nexit 0', out)
+        self.assertIn('file motd.txt 9 in memory', out)
+        self.assertEqual(modules(out), [('hotprog', '1.0', 'ready'), ('mylib', '1.5', 'ready'),
+                                        ('relocs', '1', 'ready'), ('relocs', '1.0', 'ready'),
+                                        ('user', '1.0', 'ready')])
+        self.assertIn('writes 0', out)
+        self.assertEqual(img.read_bytes(), before)
+        # A library of its own takes the installed one's place once its user is closed; closed
+        # in between, the installed one is let go.
+        out = self.ok(img, 'ram', 'install', self.user(), ',', 'ram', 'open', 'user', ',', 'ram',
+                      'install', self.lib(), ',', 'ram', 'list', ',', 'ram', 'close', 'user', ',',
+                      'uninstall', 'mylib', ',', 'ram', 'relink', ',', 'ram', 'run', 'user', ',',
+                      'ram', 'uninstall', 'user', ',', 'ram', 'uninstall', 'mylib', ',', 'ram',
+                      'list')
+        self.assertIn('user 1.0 kind 1 state stale', out)
+        self.assertIn('uninstall 0: mylib uninstalled', out)
+        self.assertIn('relink 0', out)
+        self.assertIn('lib 42 1\nexit 0', out)
+        # Without memory, or a file that isn't a module, nothing is left behind.
+        out = self.store(img, 'limit', '0x4000', ',', 'ram', 'install', self.relocs(), ',', 'ram',
+                         'install', self.build('pad-big', 'pad.c', defines=['-DNAME="padbig"',
+                                                                            '-DPAD=56000']), ',',
+                         'ram', 'res', 'big', f'f={self.relocs()}', ',', 'ram', 'install', motd,
+                         ',', 'ram', 'list').stdout
+        self.assertIn("install -12: padbig doesn't fit", out)
+        self.assertNotIn('error:', out)
+
+    def test_in_memory_checked(self):
+        """The same under the sanitizers, with waiting modules, updates and files again."""
+        img = self.image('memory-host')
+        motd = self.tmp / 'mem2-motd.txt'
+        motd.write_text('x' * 5000)
+        res = ['ram', 'res', 'user', f'motd={motd}', ',']
+        out = self.ok(img, 'ram', 'install', self.user(), ',', 'ram', 'list', ',', 'ram',
+                      'install', self.lib(), ',', 'ram', 'install', self.lib(), ',', *res * 3,
+                      'ram', 'users', 'mylib', ',', 'ram', 'uninstall-users', 'mylib', ',', 'ram',
+                      'list', host=True)
+        self.assertIn('state waiting mylib', out)
+        self.assertIn('users 1: user', out)
+        self.assertIn('uninstall-users 0: mylib uninstalled', out)
+        self.assertEqual(out.count('module '), 1)
+
     def test_reemit(self):
         """/app's files (D111): a module gives back its .elf (a bundle's head too), every package
         its .pkg89 (a lone module's too). Their regions' bytes, manifest, imports and exports are
@@ -543,6 +648,20 @@ class AppStore(unittest.TestCase):
             r = self.fw89pkg('pkg', '-o', self.tmp / 'p.pkg89', '--name', 'p', '--version', '1',
                              '--res', f'{name}={motd}', textlib, check=good)
             self.assertEqual(r.returncode == 0, good, r.stderr)
+
+    def test_resource_looks_like_module(self):
+        """A resource can have a module's or a package's name."""
+        textlib = self.build('textlib', 'textlib.c')
+        data = self.tmp / 'data'
+        data.write_text('x')
+        out = self.tmp / 'r.pkg89'
+        self.fw89pkg('pkg', '-o', out, '--name', 'r', '--version', '1', '--res', f'a.so={data}',
+                     '--res', f'b.pkg89={data}', textlib)
+        sys.path.insert(0, str(ROOT / 'tools/appstore'))
+        import appstore
+        items = appstore.items_of(out)
+        self.assertEqual([i[0] for i in items], ['install', 'res'])
+        self.assertEqual([f[0] for f in items[1][2]], ['a.so', 'b.pkg89'])
 
     def test_collection(self):
         """fw89pkg.py collect: many packages in one .pkg89, libraries first, a lone module as a

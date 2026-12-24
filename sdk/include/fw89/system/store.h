@@ -35,6 +35,7 @@ struct fw89_store_item {
 	uint32_t data_size; /* variables, in RAM while open */
 	unsigned files;     /* FW89_STORE_FILES: how many */
 	bool open;          /* running (or a library of something running) */
+	bool memory;        /* run from its file, not installed: gone at a restart */
 	bool flasher_only;  /* in flash the phone doesn't write: only the flasher replaces it */
 };
 
@@ -61,7 +62,8 @@ struct fw89_store_pin {
 int fw89_store_pin(const struct fw89_store_pin *pin);
 /* Whether the phone has an apps area (none in a RAM boot). */
 bool fw89_store_available(void);
-/* Installed packages, libraries and bundles' files, by name. */
+/* Installed packages, libraries and bundles' files, by name, and those in memory
+ * (FW89_STORE_JOB_RUN), which hide installed ones of the same name. */
 int fw89_store_count(void);
 int fw89_store_item(int index, struct fw89_store_item *out);
 /* The friendly name (fw89/package.h FW89_TITLE, English), into OUT: of a package or
@@ -83,6 +85,13 @@ int fw89_store_install(const char *path, char *why, size_t len);
  * no other package uses, its files), else module NAME ("NAME.elf", "NAME.so": with an app or a program go
  * its bundle's libraries nothing else uses). */
 int fw89_store_uninstall(const char *name, char *why, size_t len);
+/* What an uninstall of library NAME, or of a package NAME of libraries only, would leave without
+ * it: how many modules, their packages whole, and in LIST their apps' names, "A, B, C". 0 for
+ * anything else. FW89_STORE_JOB_UNINSTALL_USERS uninstalls them with it. UI thread. */
+unsigned fw89_store_users(const char *name, char *list, size_t len);
+/* The text of the question before an uninstall of NAME: those users, what is closed first, what goes
+ * along. Returns fw89_store_users'. */
+unsigned fw89_store_uninstall_text(const char *name, char *text, size_t len);
 
 /*
  * The two calls above keep the store, in the caller's thread, for as long as the flash takes:
@@ -103,7 +112,27 @@ int fw89_store_uninstall(const char *name, char *why, size_t len);
  * A confirmation of a write says so with fw89_store_close_note; the
  * terminal names what it closed and stopped (fw89_store_job_closed).
  */
-enum fw89_store_job_kind { FW89_STORE_JOB_INSTALL, FW89_STORE_JOB_UNINSTALL, FW89_STORE_JOB_RELINK };
+enum fw89_store_job_kind {
+	FW89_STORE_JOB_INSTALL,
+	FW89_STORE_JOB_UNINSTALL,
+	FW89_STORE_JOB_RELINK,
+	FW89_STORE_JOB_UNINSTALL_USERS, /* with fw89_store_users */
+	/* Loads the .pkg89 at PATH into memory without installing it, or "PATH\nNAME" package NAME of
+	 * a collection: it is then as if installed, before one that is, until the phone restarts or
+	 * it is uninstalled. A library it needs that isn't there comes from the collection or from
+	 * <library>.pkg89 in the file's folder. Works without an apps area (a RAM boot). It closes only
+	 * what runs of that package. */
+	FW89_STORE_JOB_RUN,
+};
+/* The program or app of the last FW89_STORE_JOB_RUN that worked, and its FW89_MODULE_*; "" when it
+ * had only libraries. It runs by path: /app/bin/<name>. */
+const char *fw89_store_ran(int *kind);
+/* The packages with an app or a program in the collection at PATH, in *OUT (free it): how many, 0
+ * for a file that isn't a collection, or a negative errno. */
+struct fw89_store_member {
+	char name[32], title[48];
+};
+int fw89_store_members(const char *path, struct fw89_store_member **out);
 /* Starts a job on PATH (an install) or NAME (an uninstall): 0, -EBUSY while another runs, or
  * -ENOMEM. */
 int fw89_store_job_start(int kind, const char *arg);

@@ -51,7 +51,7 @@ const char *files_drive_name(int drive) {
 
 bool files_drive_ready(int drive) {
 	if (drive == DRIVE_APPS)
-		return fw89_store_available();
+		return fw89_store_available() || fw89_store_count() > 0;
 	if (drive == DRIVE_CACHE || drive == DRIVE_CONFIG) {
 		struct stat st;
 		return stat(roots[drive], &st) == 0 && S_ISDIR(st.st_mode);

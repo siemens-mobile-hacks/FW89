@@ -79,9 +79,6 @@ const struct hal_boot_otp *hal_boot_otp(void);
 uint32_t hal_boot_straps(void);
 uint32_t hal_boot_hwid(void);
 
-/* The mixed-signal domain's clock: the PLL (104 MHz) or the oscillator (26 MHz). */
-void hal_clock_ms_pll(bool on);
-
 /* Current clock frequencies in Hz, computed from the CGU registers. */
 uint32_t hal_clock_cpu_hz(void);
 uint32_t hal_clock_ahb_hz(void);

@@ -11,11 +11,14 @@
 #include <platform/ssh.h>
 #include <errno.h>
 #include <stdatomic.h>
+#include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <time.h>
 #include "audio.h"
 #include "sdp.h"
 #include "rfcomm.h"
+#include "inbox.h"
 #include <obex/packet.h>
 
 static const char *model = "s66";
@@ -203,7 +206,7 @@ int platform_bt_write(const uint8_t *data, size_t size) {
 	if (data[0] == 2) {
 		if (mode == PAN_DISCOVERY && size >= 10 && data[7] == 66) {
 			/* Public browse lists exactly one record, the PANU role. */
-			uint8_t reply[] = {7,0,1,0,15,0,12, 0x35,10,0x35,8,9,0,1,0x35,3,0x19,0x11,0x15,0};
+			uint8_t reply[] = {7,0,1,0,16,0,13, 0x36,0,10,0x35,8,9,0,1,0x35,3,0x19,0x11,0x15,0};
 			assert(size == 9 + sizeof(reply) && !memcmp(data + 9, reply, sizeof(reply)));
 			pan_configure();
 			return 0;
@@ -287,9 +290,10 @@ int platform_bt_write(const uint8_t *data, size_t size) {
 		event(14, done, 4);
 		break;
 	case 0x0c24:
-		assert(size == 7 && !data[6]);
-		pad_class = data[4] == 8 && data[5] == 5;
-		assert(pad_class || (data[4] == 4 && data[5] == 2));
+		assert(size == 7);
+		pad_class = data[4] == 8 && data[5] == 5 && !data[6];
+		/* A phone that takes files: senders leave out one that doesn't say so. */
+		assert(pad_class || (data[4] == 4 && data[5] == 2 && data[6] == 0x10));
 		event(14, done, 4);
 		break;
 	case 0xff36:
@@ -976,11 +980,115 @@ static void test_failed_search(void) {
 	}
 }
 
+/* One PUT packet to the receiver: NAME (NULL: none), LENGTH (0: none), N bytes of DATA. */
+static uint8_t put_part(struct inbox *b, bool final, const char *name, unsigned length,
+                        const char *data) {
+	uint8_t in[1024], utf16[700], out[16];
+	struct obex_builder o;
+	obex_build_start(&o, in, sizeof(in), OBEX_OP_PUT | (final ? OBEX_FINAL : 0));
+	if (name) {
+		int n = obex_utf8_to_utf16(name, utf16, sizeof(utf16) - 2);
+		assert(n >= 0);
+		utf16[n] = utf16[n + 1] = 0;
+		obex_build_hdr(&o, OBEX_HDR_NAME, utf16, n + 2);
+	}
+	if (length)
+		obex_build_hdr_u32(&o, OBEX_HDR_LENGTH, length);
+	if (data)
+		obex_build_hdr(&o, final ? OBEX_HDR_END_BODY : OBEX_HDR_BODY, data, strlen(data));
+	size_t n = obex_build_end(&o);
+	assert(n && inbox_request(b, in, n, out, 4096) == 3 && !out[1] && out[2] == 3);
+	return out[0];
+}
+
+static void holds(const char *path, const char *want) {
+	char got[64] = {0};
+	FILE *f = fopen(path, "rb");
+	assert(f && fread(got, 1, sizeof(got) - 1, f) == strlen(want) && !strcmp(got, want));
+	fclose(f);
+	assert(!unlink(path));
+}
+
+/* Another device sends files to the phone (Object Push). */
+static void inbox_test(void) {
+	char path[176];
+	int percent;
+	uint8_t out[640], connect[] = {OBEX_OP_CONNECT, 0, 7, 0x10, 0, 0x20, 0};
+	/* An aborted run's. */
+	assert(!system("rm -r -f test-card test-phone"));
+	assert(!mkdir("test-card", 0755) && !mkdir("test-phone", 0755));
+	struct inbox *b = inbox_open();
+	assert(inbox_request(b, connect, sizeof(connect), out, 4096) == 7);
+	assert(!memcmp(out, (uint8_t[]){0xa0, 0, 7, 0x10, 0, 0x10, 0}, 7));
+	assert(put_part(b, false, "Привет.txt", 6, NULL) == 0x90);
+	assert(put_part(b, false, NULL, 0, "abc") == 0x90);
+	assert(bluetooth_inbox_event(path, sizeof(path), &percent) && percent == 49);
+	assert(bluetooth_inbox_percent() == 49);
+	assert(put_part(b, true, NULL, 0, "def") == 0xa0);
+	assert(bluetooth_inbox_event(path, sizeof(path), &percent) && percent == 100);
+	assert(!strcmp(path, "test-card/Bluetooth/Привет.txt") && bluetooth_inbox_percent() == -1);
+	assert(!bluetooth_inbox_event(path, sizeof(path), &percent));
+	/* The same name again, in one packet, stays beside it. */
+	assert(put_part(b, true, "Привет.txt", 1, "2") == 0xa0);
+	holds("test-card/Bluetooth/Привет (2).txt", "2");
+	holds("test-card/Bluetooth/Привет.txt", "abcdef");
+	/* No way out of the folder, and only names a card takes. */
+	assert(put_part(b, true, "../..\\/data/a:b?.txt. ", 1, "x") == 0xa0);
+	holds("test-card/Bluetooth/a_b_.txt", "x");
+	assert(put_part(b, true, "..", 1, "x") == 0xa0);
+	holds("test-card/Bluetooth/file", "x");
+	char name[300];
+	memset(name, 'n', sizeof(name));
+	strcpy(name + 290, ".jpg");
+	assert(put_part(b, true, name, 1, "x") == 0xa0);
+	snprintf(path, sizeof(path), "test-card/Bluetooth/%.116s.jpg", name);
+	holds(path, "x");
+	assert(put_part(b, true, "empty", 0, "") == 0xa0);
+	holds("test-card/Bluetooth/empty", "");
+	/* A delete, a file with no room, and one cut short by the link leave nothing. */
+	assert(put_part(b, true, "gone", 0, NULL) == 0xc3);
+	assert(put_part(b, false, "big", 0xffffffff, "x") >= 0x90);
+	inbox_reset(b);
+	assert(put_part(b, false, "cut", 9, "x") == 0x90);
+	inbox_close(b);
+	assert(bluetooth_inbox_event(path, sizeof(path), &percent) && percent == -1);
+	assert(!rmdir("test-card/Bluetooth"));
+	/* Without a card, on the phone. */
+	assert(!rmdir("test-card"));
+	b = inbox_open();
+	assert(put_part(b, true, "a", 1, "x") == 0xa0);
+	holds("test-phone/Bluetooth/a", "x");
+	inbox_close(b);
+	assert(!rmdir("test-phone/Bluetooth") && !rmdir("test-phone"));
+	bluetooth_inbox_event(path, sizeof(path), &percent);
+
+	/* The service is told to every peer that comes in, also beside another one. */
+	uint8_t ask[] = {6, 0, 1, 0, 15, 0x35, 3, 0x19, 0x11, 5, 2, 0x7f, 0x35, 5, 0x0a, 0, 0, 0xff, 0xff, 0};
+	for (int mode = BT_BROWSE; mode <= BT_AUDIO; mode++) {
+		int n = bt_sdp(ask, sizeof(ask), out, 640, mode);
+		assert(n > 60 && out[0] == 7 && out[7] == 0x36);
+		assert(bt_sdp_push_channel(out + 7, out[5] << 8 | out[6]) < 0); /* every attribute */
+	}
+	uint8_t channel[] = {6, 0, 1, 0, 13, 0x35, 3, 0x19, 0x11, 5, 2, 0x7f, 0x35, 3, 9, 0, 4, 0};
+	assert(bt_sdp(channel, sizeof(channel), out, 640, BT_RECEIVE) > 0);
+	assert(bt_sdp_push_channel(out + 7, out[5] << 8 | out[6]) == INBOX_CHANNEL);
+	/* Let in only to send files, a peer can't browse them. */
+	struct rfcomm *r = rfcomm_open(false, false);
+	remote_frame(r, 3, 0x3f, NULL, 0, 0);
+	assert(rfcomm_next(r, out, 600) == 4 && out[1] == 0x73);
+	remote_frame(r, FILES_CHANNEL << 3 | 3, 0x3f, NULL, 0, 0);
+	assert(rfcomm_next(r, out, 600) == 4 && out[1] == 0x1f);
+	remote_frame(r, INBOX_CHANNEL << 3 | 3, 0x3f, NULL, 0, 0);
+	assert(rfcomm_next(r, out, 600) == 4 && out[1] == 0x73);
+	rfcomm_close(r);
+}
+
 int main(void) {
 	/* Left by a run that failed. */
 	unlink("test-pan.bin.ssh");
 	unlink("test-pan.bin.identity");
 	remote_test();
+	inbox_test();
 	push_test(false);
 	push_test(true);
 	uint8_t query[36], token[16] = {4};
