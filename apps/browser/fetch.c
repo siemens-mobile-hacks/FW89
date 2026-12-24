@@ -379,10 +379,12 @@ static void parse_headers(struct fetch_result *res, char *buf, size_t header_len
 	}
 }
 
-/* Decodes a chunked body in place; returns its length. An incomplete chunk ends the body. */
-static size_t dechunk(char *buf, size_t len) {
+/* Decodes a chunked body in place; returns its length. An incomplete chunk ends the body; whole:
+   the last chunk was there. */
+static size_t dechunk(char *buf, size_t len, bool *whole) {
 	size_t in = 0, out = 0;
 
+	*whole = false;
 	while (in < len) {
 		size_t size = 0;
 		bool any = false;
@@ -409,8 +411,10 @@ static size_t dechunk(char *buf, size_t len) {
 		if (in >= len)
 			break;
 		in++;
-		if (!size)
-			break; /* the last chunk; trailers are not read */
+		if (!size) {
+			*whole = true; /* the last chunk; trailers are not read */
+			break;
+		}
 		if (size > len - in) {
 			memmove(buf + out, buf + in, len - in);
 			out += len - in;
@@ -564,8 +568,13 @@ static void *run(void *arg) {
 	}
 	if (err)
 		goto out;
-	if (res->chunked)
-		res->len = dechunk(buf + header_len, res->len);
+	if (res->chunked) {
+		bool whole;
+		res->len = dechunk(buf + header_len, res->len, &whole);
+		res->incomplete = !whole && !res->no_body && !res->truncated;
+	} else {
+		res->incomplete = !res->no_body && !res->truncated && res->len < res->content_length;
+	}
 	if (res->len >= FETCH_MAX) {
 		res->len = FETCH_MAX;
 		res->truncated = true;

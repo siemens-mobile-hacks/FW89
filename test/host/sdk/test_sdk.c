@@ -7,6 +7,7 @@
  */
 #include <errno.h>
 #include <fcntl.h>
+#include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -342,6 +343,53 @@ static void test_beep(void) {
 	bus_close(ui);
 }
 
+/* audiod for test_audio_error: answers each status call with the next of TRACKS. */
+struct status_server {
+	struct bus *bus;
+	const uint32_t *tracks;
+	unsigned n;
+};
+
+static void *serve_status(void *arg) {
+	struct status_server *s = arg;
+	for (unsigned i = 0; i < s->n; i++) {
+		struct bus_msg msg;
+		struct audiod_status st = {.track = s->tracks[i]};
+		if (bus_recv(s->bus, &msg, 5000) < 0)
+			break;
+		CHECK_INT(msg.h.type, AUDIOD_REQ_STATUS);
+		CHECK_INT(bus_reply(s->bus, &msg, 0, &st, sizeof(st)), 0);
+	}
+	return NULL;
+}
+
+/* The state has the last error until a later track opens: also a failed open's, which leaves
+ * audiod at the track before. */
+static void test_audio_error(void) {
+	static const uint32_t tracks[] = {5, 5, 6, 7};
+	static const int32_t errors[] = {0, -ENOENT, -ENOENT, 0};
+	struct fw89_playback pb;
+	struct bus *ui = bus_open(BUS_EP_UI, 0), *audiod = bus_open(BUS_EP_AUDIOD, 0);
+	CHECK(ui && audiod);
+	if (!ui || !audiod)
+		return;
+	struct status_server s = {.bus = audiod, .tracks = tracks, .n = 4};
+	pthread_t thread;
+	CHECK_INT(pthread_create(&thread, NULL, serve_status, &s), 0);
+	sdk_port_init(ui);
+	for (unsigned i = 0; i < 4; i++) {
+		CHECK_INT(fw89_audio_state(&pb), 0);
+		CHECK_INT(pb.track, tracks[i]);
+		CHECK_INT(pb.error, errors[i]);
+		if (i == 0)
+			sdk_audio_error_heard(6, -ENOENT);
+	}
+	pthread_join(thread, NULL);
+	sdk_port_init(NULL);
+	bus_close(audiod);
+	bus_close(ui);
+}
+
 /* The sanitizers' own (their header isn't always installed). */
 int __sanitizer_install_malloc_and_free_hooks(void (*malloc_hook)(const volatile void *, size_t),
         void (*free_hook)(const volatile void *));
@@ -416,6 +464,7 @@ int main(int argc, char *argv[]) {
 	test_media(argv[1]);
 	test_names();
 	test_beep();
+	test_audio_error();
 	test_inflate();
 	return check_result("test_sdk");
 }

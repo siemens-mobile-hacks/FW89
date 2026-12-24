@@ -5,6 +5,7 @@ import binascii
 import bz2
 import gzip
 import io
+import random
 import struct
 import subprocess
 import sys
@@ -138,6 +139,10 @@ def main():
         spaced = pdf(glyphs=True).replace(b'(Page two', b'[(a)-250.5(b)-90.7(c)-.5(d)] TJ (Page two')
         (root / 'spaced.pdf').write_bytes(spaced)
         assert b'[1]a bcd' in run('spaced.pdf'), run('spaced.pdf')
+        # A page whose /Contents names an object that is the array of its streams.
+        listed = pdf().replace(b'/Contents [6 0 R]', b'/Contents 9 0 R')
+        (root / 'listed.pdf').write_bytes(listed + b'9 0 obj\n[6 0 R 5 0 R]\nendobj\n')
+        assert run('listed.pdf') == b'[0]Hello FW89\nPage two (end)\n[1]Page two (end)\n'
         nested = pdf(glyphs=True).replace(b'/Type/Page/', b'/Group<</Type/Group>>/Type/Page/')
         (root / 'glyphs.pdf').write_bytes(nested)
         assert run('glyphs.pdf') == b'[0]FW89\nNext\n[1]Page two (end)\n'
@@ -166,7 +171,7 @@ def main():
             z.writestr('other', data * 1024)
         assert run('a.zip', '-', '-1') == b'dir/a 11\nother 11264\n'
         run('a.zip', 'cancel', '-1', 'cancel', ok=False)
-        assert not (root / 'cancel/dir/a').exists()
+        assert (root / 'cancel').is_dir() and not (root / 'cancel/dir/a').exists()
         run('a.zip', 'one', '1')
         assert (root / 'one/other').read_bytes() == data * 1024
         assert not (root / 'one/dir').exists()
@@ -244,6 +249,15 @@ def main():
         (root / 'a.cpio').write_bytes(cpio(b'a', data) + cpio(b'TRAILER!!!', b''))
         run('a.cpio', 'cpio', '-1')
         assert (root / 'cpio/a').read_bytes() == data
+        # Cancelled while a compressed TAR's first entry is skipped: the file isn't read on.
+        noise = random.Random(1).randbytes(4 << 20)
+        for ext in ('gz', 'bz2'):
+            with tarfile.open(root / f'big.tar.{ext}', f'w:{ext}') as t:
+                entry = tarfile.TarInfo('big')
+                entry.size = len(noise)
+                t.addfile(entry, io.BytesIO(noise))
+            assert run('--stop', f'big.tar.{ext}') == b'big 4194304\ncancelled, read little\n', ext
+
         for name in ('../escape', 'dir/../escape', '/absolute', 'C:/drive', 'dir/.. /escape'):
             with zipfile.ZipFile(root / 'bad.zip', 'w') as z:
                 z.writestr(name, data)

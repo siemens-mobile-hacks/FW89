@@ -195,8 +195,9 @@ Always flash the core with the packages of the same build.
 - **Code and read-only data** run in place from the area, through the cache, like the core.
 - **Variables** have a fixed virtual address in 0x9F000000–0x9F7FFFFF. When the module opens, the
   store maps RAM pages there, copies `.data` and clears `.bss`. They are freed when it closes.
-- **Hot code** (`.fw89.hot`) has a fixed address in 0x9F800000–0x9FFFFFFF. It is copied to SDRAM
+- **Hot code** (`.fw89.hot`) has a fixed address in 0x9F800000–0x9FBFFFFF. It is copied to SDRAM
   when the module opens, or mapped from flash if memory is short.
+- Packages in memory have their variables in 0x9FC00000–0x9FFFFFFF.
 - A second instance of an open module is refused.
 - **Libraries** open with the first module that uses them. The core opens some itself:
 
@@ -396,7 +397,7 @@ records take 4,860 KiB and leave 11,524 of 16,384 KiB free on the EL71. On the S
 | Libraries the core keeps open | 4 |
 | `.elf` run from RAM | 4 MiB |
 | `.elf` or `.pkg89` installed | 8 MiB |
-| Variables and hot code of all open modules | 8 MiB of addresses each |
+| Variables / hot code of all installed modules | 8 MiB / 4 MiB of addresses |
 
 ## Tests and benchmarks
 

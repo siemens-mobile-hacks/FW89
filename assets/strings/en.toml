@@ -674,6 +674,7 @@ receiving = "Receiving…"
 links = "Links"
 links_count = { one = "{n} link", other = "{n} links" }
 cut = "Page cut at 64 KB"
+incomplete = "Page incomplete: the connection ended early"
 failed = "Can't load the page"
 no_host = "No such host"
 refused = "Connection refused"

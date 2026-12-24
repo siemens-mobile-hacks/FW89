@@ -252,6 +252,75 @@ class AppStore(unittest.TestCase):
         self.assertEqual(out.count('bss 1 data 5'), 2)
         self.assertEqual(out.count('unmap'), out.count('map data'))
 
+    def test_reset(self):
+        """An open module's variables as a fresh open leaves them, without mapping them again."""
+        mods = ['install', self.relocs(), ',', 'install', self.build('hot', 'hot.c')]
+        for host in (True, False):
+            img = self.image(f'reset-{host}')
+            self.ok(img, *mods, host=host)
+            out = self.ok(img, 'open', 'relocs', ',', 'data', 'relocs', ',', 'scribble', 'relocs',
+                          ',', 'reset', 'relocs', ',', 'data', 'relocs', ',', 'close', 'relocs',
+                          host=host)
+            fresh, again = re.findall(r'^data relocs (\w+)$', out, re.M)
+            self.assertNotEqual(fresh, '00000000')
+            self.assertEqual(fresh, again)
+            self.assertNotEqual(fresh, re.search(r'scribble relocs (\w+)', out)[1])
+            self.assertEqual((out.count('map data'), out.count('reset data'), out.count('unmap')),
+                             (1, 1, 1))
+        call = ['call', 'relocs', ',']
+        out = self.ok(img, 'open', 'relocs', ',', *call * 2, 'reset', 'relocs', ',', *call,
+                      'close', 'relocs')
+        self.assertEqual(re.findall(r'^bss (\d) data 5$', out, re.M), ['1', '2', '1'])
+        # Hot code stays as it is.
+        out = self.ok(img, 'open', 'hotprog', ',', 'call', 'hotprog', ',', 'reset', 'hotprog',
+                      ',', 'call', 'hotprog', ',', 'close', 'hotprog')
+        self.assertEqual(re.findall(r'^hot \d+ calls (\d)$', out, re.M), ['2', '2'])
+        # Not open: nothing to reset.
+        self.assertNotIn('reset data', self.ok(img, 'reset', 'relocs', ',', 'held', 'relocs'))
+
+    def test_reset_libraries(self):
+        """A library's variables too, unless something else has it open; the counts stay."""
+        img = self.image('reset-lib')
+        self.ok(img, 'install', self.lib(), ',', 'install', self.user())
+        call = ['call', 'user', ',']
+        calls = [*call * 2, 'reset', 'user', ',', *call]
+        out = self.ok(img, 'open', 'user', ',', 'held', 'user', ',', *calls, 'close', 'user', ',',
+                      'held', 'user', ',', 'uninstall', 'user', ',', 'uninstall', 'mylib')
+        self.assertIn('held: user mylib\n', out)
+        self.assertIn('held:\n', out)
+        self.assertEqual(re.findall(r'^lib 42 (\d)$', out, re.M), ['1', '2', '1'])
+        self.assertEqual(out.count('unmap'), out.count('map data'))
+        self.assertIn('uninstall 0: mylib uninstalled', out)
+        self.ok(img, 'install', self.lib(), ',', 'install', self.user())
+        out = self.ok(img, 'open', 'mylib', ',', 'open', 'user', ',', 'held', 'user', ',', *calls,
+                      'close', 'user', ',', 'data', 'mylib', ',', 'close', 'mylib', ',', 'data',
+                      'mylib')
+        self.assertIn('held: user\n', out)
+        self.assertEqual(re.findall(r'^lib 42 (\d)$', out, re.M), ['1', '2', '3'])
+        first, last = re.findall(r'^data mylib (\w+)$', out, re.M)
+        self.assertNotEqual(first, '00000000')
+        self.assertEqual(last, '00000000')
+        # Shared by two that are open: neither's alone, then the other's.
+        other = self.build('other', 'chain.c',
+                           defines=['-DLIB="other"', '-DVER="1.0"', '-DFN=other_fn',
+                                    '-DNEEDS="mylib"', '-DNEEDS_FN=mylib_twice'],
+                           opts=['--lib', self.lib()])
+        out = self.ok(img, 'install', other, ',', 'open', 'user', ',', 'open', 'other', ',',
+                      'held', 'user', ',', 'held', 'other', ',', 'close', 'user', ',', 'held',
+                      'other', ',', 'close', 'other', ',', 'uninstall', 'other')
+        self.assertEqual(re.findall(r'^held:(.*)$', out, re.M),
+                         [' user', ' other', ' other mylib'])
+        self.assertEqual(out.count('unmap'), out.count('map data'))
+        # From a store in memory, with its library in the apps area.
+        self.ok(img, 'uninstall', 'user')
+        ram = ['ram', 'call', 'user', ',']
+        out = self.ok(img, 'ram', 'install', self.user(), ',', 'ram', 'open', 'user', ',', 'ram',
+                      'held', 'user', ',', *ram * 2, 'ram', 'reset', 'user', ',', *ram, 'ram',
+                      'close', 'user')
+        self.assertIn('held: user mylib\n', out)
+        self.assertEqual(re.findall(r'^lib 42 (\d)$', out, re.M), ['1', '2', '1'])
+        self.assertEqual(out.count('unmap'), out.count('map data'))
+
     def test_waiting_then_linked(self):
         img = self.image('wait')
         out = self.store(img, 'install', self.user(), ',', 'list', ',', 'run', 'user').stdout
@@ -321,6 +390,23 @@ class AppStore(unittest.TestCase):
         out = self.ok(img, 'list', host=True, core=2, relink=True)
         self.assertEqual(modules(out), [('gone', '1.0', 'needs rebuild gone_in_v2'),
                                         ('mylib', '1.5', 'ready')])
+
+    def test_import_back(self):
+        """An update of a library that lacks a function its user needs, then one that has it."""
+        def base(ver, fn):
+            return self.build(f'back-{ver}', 'chain.c',
+                              defines=['-DLIB="base"', f'-DVER="{ver}"', f'-DFN={fn}'])
+        first = base('1.0', 'base_fn')
+        user = self.build('back-user', 'chain.c',
+                          defines=['-DLIB="mid"', '-DVER="1.0"', '-DFN=mid_fn', '-DNEEDS="base"',
+                                   '-DNEEDS_FN=base_fn'], opts=['--lib', first])
+        img = self.image('back')
+        out = self.ok(img, 'install', first, ',', 'install', user, ',', 'install',
+                      base('1.1', 'other_fn'), ',', 'relink', ',', 'list', host=True)
+        self.assertEqual(modules(out), [('base', '1.1', 'ready'),
+                                        ('mid', '1.0', 'needs rebuild base_fn')])
+        out = self.ok(img, 'relink', ',', 'install', base('1.2', 'base_fn'), ',', 'list', host=True)
+        self.assertEqual(modules(out), [('base', '1.2', 'ready'), ('mid', '1.0', 'ready')])
 
     def test_compaction_moves(self):
         img = self.image('compact')

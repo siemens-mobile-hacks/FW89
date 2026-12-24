@@ -103,20 +103,30 @@ static void show(fw89_screen *s, struct editor *e) {
 	}
 	if (e->date && !e->typed) {
 		snprintf(buf, sizeof(buf), "settings.weekdays.%d", weekday(e->v[0], e->v[1], e->v[2]));
-		fw89_el_set_text(s, e->sub, fw89_tr(buf));
+		fw89_el_set_text(s, e->sub, e->v[0] > days_in(e->v[1], e->v[2]) ? "-" : fw89_tr(buf));
 	}
 	fw89_softkeys(s, fw89_tr("settings.done"), FW89_ICON_CHECK,
 	        fw89_tr(e->typed ? "ui.clear" : "ui.back"));
 }
 
-/* Ends typing: a value out of range becomes the nearest one; the day follows the month. */
+/* Ends typing: a value out of range becomes the nearest one. */
 static void settle(struct editor *e) {
 	int lo, hi;
 	e->typed = 0;
 	for (int f = fields(e) - 1; f >= 0; f--) {
 		range(e, f, &lo, &hi);
+		/* The day may be there before its month: 31, then 03, while the clock is in February. */
+		if (e->date && f == 0)
+			hi = 31;
 		e->v[f] = clamp(e->v[f], lo, hi);
 	}
+}
+
+/* The same once the date is whole: the day follows the month. */
+static void settle_day(struct editor *e) {
+	settle(e);
+	if (e->date)
+		e->v[0] = clamp(e->v[0], 1, days_in(e->v[1], e->v[2]));
 }
 
 static void editor_build(fw89_screen *s) {
@@ -146,7 +156,7 @@ static void editor_build(fw89_screen *s) {
 }
 
 static void editor_set(fw89_screen *s, struct editor *e) {
-	settle(e);
+	settle_day(e);
 	struct fw89_datetime t;
 	fw89_now(&t);
 	if (e->date) {
@@ -175,9 +185,12 @@ static bool editor_key(fw89_screen *s, const struct fw89_key *k) {
 			e->before = e->v[e->field];
 		e->v[e->field] = e->typed ? e->v[e->field] * 10 + d : d;
 		if (++e->typed == width(e, e->field)) {
-			settle(e);
-			if (e->field < fields(e) - 1)
+			if (e->field < fields(e) - 1) {
+				settle(e);
 				e->field++;
+			} else {
+				settle_day(e);
+			}
 		}
 	} else if (k->role == FW89_ROLE_LEFT || k->role == FW89_ROLE_RIGHT) {
 		settle(e);
@@ -188,7 +201,7 @@ static bool editor_key(fw89_screen *s, const struct fw89_key *k) {
 		range(e, e->field, &lo, &hi);
 		int v = e->v[e->field] + (k->role == FW89_ROLE_UP ? 1 : -1);
 		e->v[e->field] = v > hi ? lo : v < lo ? hi : v;
-		settle(e);
+		settle_day(e);
 	} else if (k->role == FW89_ROLE_SOFT_RIGHT && e->typed) {
 		/* Clear: the last digit typed; with none left, the value from before. */
 		e->v[e->field] = --e->typed ? e->v[e->field] / 10 : e->before;

@@ -329,6 +329,7 @@ void ui_sdk_status_events(void) {
 		memset(&ev, 0, sizeof(ev));
 		ev.type = FW89_EV_PLAYBACK;
 		fw89_audio_state(&ev.u.playback);
+		ev.u.playback.error = 0; /* had its own event */
 		ev.u.playback.state = now.playing  ? FW89_PLAY_PLAYING
 		                      : now.queued ? FW89_PLAY_PAUSED
 		                                   : FW89_PLAY_STOPPED;
@@ -684,6 +685,7 @@ const struct fw89_now *ui_media_now(void) {
 
 int fw89_audio_state_cached(struct fw89_playback *out) {
 	*out = play_now;
+	out->error = sdk_audio_error_at(out->track);
 	return 0;
 }
 
@@ -737,6 +739,8 @@ static bool playback_in(const struct bus_msg *m) {
 		case AUDIOD_EVT_ERROR:
 			ev.u.playback = play_now;
 			ev.u.playback.error = a->u.error.error;
+			if (a->u.error.source == AUDIOD_ERROR_FILE || a->u.error.source == AUDIOD_ERROR_OUTPUT)
+				sdk_audio_error_heard(a->u.error.track, a->u.error.error);
 #if FW89_DEBUG
 			printf("audio: error %ld source=%u where=%u track=%lu\n", (long)a->u.error.error,
 			        (unsigned)a->u.error.source, (unsigned)a->u.error.where,

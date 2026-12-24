@@ -52,6 +52,19 @@ add_test(NAME apps.test_fetch COMMAND test_fetch)
 set_tests_properties(apps.test_fetch PROPERTIES ENVIRONMENT TIMEOUT 120
 	"ASAN_OPTIONS=detect_leaks=1:exitcode=99;UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1:exitcode=98")
 
+add_executable(test_tls_memory test_tls_memory.c ${FW89_TLS_ROOTS_C})
+set_target_properties(test_tls_memory PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+target_include_directories(test_tls_memory PRIVATE "${FW89_ROOT}/sdk/include"
+	"${FW89_ROOT}/platform/include" "${CMAKE_CURRENT_BINARY_DIR}")
+target_compile_definitions(test_tls_memory PRIVATE _POSIX_C_SOURCE=200809L _DEFAULT_SOURCE)
+target_compile_options(test_tls_memory PRIVATE -g -O1 -Wall -Wextra -Wshadow -Werror
+	${BROWSER_SANITIZE})
+target_link_options(test_tls_memory PRIVATE ${BROWSER_SANITIZE} -Wl,--wrap=calloc)
+target_link_libraries(test_tls_memory PRIVATE fw89_mbedtls Threads::Threads)
+add_test(NAME apps.test_tls_memory COMMAND test_tls_memory)
+set_tests_properties(apps.test_tls_memory PROPERTIES ENVIRONMENT
+	"ASAN_OPTIONS=detect_leaks=1:exitcode=99;UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1:exitcode=98")
+
 add_test(NAME apps.tls_roots_check COMMAND "${FW89_PYTHON}" "${FW89_ROOT}/tools/tls/gen_roots.py"
 	--check)
 add_test(NAME apps.tls_fixtures_check COMMAND "${FW89_PYTHON}"

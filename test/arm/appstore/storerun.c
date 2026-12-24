@@ -7,7 +7,9 @@
  *            COMMAND [, COMMAND]... | @FILE
  *     install FILE.elf [BUNDLE] | res BUNDLE NAME=FILE... | uninstall NAME | list | relink
  *     | compact | space | run NAME [ARGS...] | title NAME | users NAME[.pkg89]
- *     | uninstall-users NAME[.pkg89] | ram COMMAND
+ *     | uninstall-users NAME[.pkg89] | open NAME | call NAME [ARGS...] (its main, while open)
+ *     | reset NAME | held NAME | close NAME | data NAME (its variables' checksum)
+ *     | scribble NAME (over them) | ram COMMAND
  *
  * "ram" does COMMAND in a store in memory, whose modules may use the area's libraries: it starts
  * empty and ends with the program. Its blocks are checked: none leaks, none is freed twice.
@@ -360,6 +362,19 @@ static int map_data(void *ctx, uint32_t va, uint32_t size, const void *init, uin
 	return 0;
 }
 
+static void reset_data(void *ctx, uint32_t va, uint32_t size, const void *init, uint32_t init_len) {
+	(void)ctx;
+	uint8_t *p = window(va);
+	memset(p, 0, size);
+	memcpy(p, init, init_len);
+	printf("reset data %08lx %lu\n", (unsigned long)(va - DATA_BASE), (unsigned long)size);
+}
+
+static void print_held(void *ctx, struct appstore *s, const struct appstore_module *m) {
+	(void)ctx, (void)s;
+	printf(" %s", m->name);
+}
+
 static int map_hot(void *ctx, uint32_t va, uint32_t flash, uint32_t size) {
 	(void)ctx;
 	uint8_t *p = window(va);
@@ -557,6 +572,35 @@ static int command(struct appstore *s, int argc, char **argv) {
 		const struct appstore_module *m = appstore_find(s, argv[1]);
 		if (m)
 			appstore_close(s, m);
+	} else if ((!strcmp(cmd, "data") || !strcmp(cmd, "scribble")) && argc == 2) {
+		const struct appstore_module *m = appstore_find(s, argv[1]);
+		uint8_t *p = m && m->opened && m->data_size ? window(m->data_va) : NULL;
+		uint32_t sum = 5381;
+		for (uint32_t i = 0; p && i < m->data_size; i++) {
+			if (*cmd == 's')
+				p[i] = 0x5A;
+			sum = sum * 33 + p[i];
+		}
+		printf("%s %s %08lx\n", cmd, argv[1], p ? (unsigned long)sum : 0ul);
+	} else if (!strcmp(cmd, "reset") && argc == 2) {
+		const struct appstore_module *m = appstore_find(s, argv[1]);
+		if (m)
+			appstore_reset(s, m);
+	} else if (!strcmp(cmd, "held") && argc == 2) {
+		const struct appstore_module *m = appstore_find(s, argv[1]);
+		printf("held:");
+		if (m)
+			appstore_held(s, m, print_held, NULL);
+		printf("\n");
+	} else if (!strcmp(cmd, "call") && argc >= 2) {
+		const struct appstore_module *m = appstore_find(s, argv[1]);
+		if (!m || !m->opened) {
+			printf("error: %s is not open\n", argv[1]);
+			return -1;
+		}
+#ifndef STORERUN_HOST
+		printf("exit %d\n", ((int (*)(int, char **))(uintptr_t)m->entry)(argc - 1, argv + 1));
+#endif
 	} else if (!strcmp(cmd, "running")) {
 		const struct appstore_module *r[8];
 		unsigned n = appstore_running(s, r, 8);
@@ -675,6 +719,7 @@ int main(int argc, char **argv) {
 	        .hot_window_size = HOT_SIZE,
 	        .in_use = in_use,
 	        .map_data = map_data,
+	        .reset_data = reset_data,
 	        .map_hot = map_hot,
 	        .unmap = unmap,
 	        .progress = progress,

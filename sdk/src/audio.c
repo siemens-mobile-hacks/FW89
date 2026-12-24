@@ -21,6 +21,12 @@ static unsigned volume = 9;
 static bool volume_known;
 static unsigned tones = 8;
 
+/* audiod's last error of a file or the output: its status has none, only its event. */
+static struct {
+	uint32_t track;
+	int32_t error;
+} last_error;
+
 static unsigned to_audiod(unsigned level) {
 	return (level * AUDIOD_VOLUME_MAX + FW89_VOLUME_MAX / 2) / FW89_VOLUME_MAX;
 }
@@ -80,6 +86,16 @@ void sdk_audio_from_status(const struct audiod_status *st, struct fw89_playback 
 	out->duration_ms = st->duration_ms;
 }
 
+void sdk_audio_error_heard(uint32_t track, int32_t error) {
+	last_error.track = track;
+	last_error.error = error;
+}
+
+/* A file that didn't open leaves the status at the track before it. */
+int32_t sdk_audio_error_at(uint32_t track) {
+	return (int32_t)(track - last_error.track) > 0 ? 0 : last_error.error;
+}
+
 int fw89_audio_state(struct fw89_playback *out) {
 	struct audiod_status st;
 	int err = sdk_audio_call(AUDIOD_REQ_STATUS, NULL, 0, &st);
@@ -89,6 +105,7 @@ int fw89_audio_state(struct fw89_playback *out) {
 		return err;
 	}
 	sdk_audio_from_status(&st, out);
+	out->error = sdk_audio_error_at(out->track);
 	volume = out->volume;
 	volume_known = true;
 	return 0;

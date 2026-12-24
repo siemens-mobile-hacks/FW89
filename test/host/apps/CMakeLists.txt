@@ -63,11 +63,12 @@ foreach(t music_library video_app pictures_app)
 endforeach()
 
 # The organizer apps that keep files, on the same stand-ins and the SDK's own files (fw89/fs.h).
-foreach(t notes calendar_app documents_app folder_name open_file)
+foreach(t notes calendar_app documents_app folder_name open_file datetime browser_app)
 	add_executable(test_${t} test_${t}.c "${FW89_ROOT}/sdk/src/fs.c"
 		"${FW89_ROOT}/lib/safefile/src/safefile.c" "${FW89_ROOT}/lib/path/src/path.c")
 	set_target_properties(test_${t} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
 	target_include_directories(test_${t} PRIVATE "${FW89_ROOT}/apps/notes"
+		"${FW89_ROOT}/apps/settings" "${FW89_ROOT}/apps/browser"
 		"${FW89_ROOT}/apps/organizer" "${FW89_ROOT}/apps/documents"
 		"${FW89_ROOT}/sdk/include" "${FW89_ROOT}/sdk/src"
 		"${FW89_ROOT}/lib/safefile/include" "${FW89_ROOT}/lib/path/include")
@@ -78,6 +79,9 @@ foreach(t notes calendar_app documents_app folder_name open_file)
 	add_test(NAME apps.test_${t} COMMAND test_${t} "${CMAKE_CURRENT_BINARY_DIR}/work-${t}")
 	set_tests_properties(apps.test_${t} PROPERTIES TIMEOUT 300)
 endforeach()
+
+target_sources(test_browser_app PRIVATE "${FW89_ROOT}/apps/browser/html.c"
+	"${FW89_ROOT}/apps/browser/url.c")
 
 # The viewer's logic (apps/viewer/tv.c): text detection, decoding, wrapping and hex rows.
 add_executable(test_tv test_tv.c "${FW89_ROOT}/apps/viewer/tv.c")
@@ -99,7 +103,7 @@ add_executable(test_documents documents.c "${FW89_ROOT}/apps/documents/pdf.c"
 target_include_directories(test_documents PRIVATE "${FW89_ROOT}/apps/documents" "${FW89_ROOT}/sdk/include")
 target_compile_options(test_documents PRIVATE -g -O1 -Wall -Wextra -Werror ${APPS_SANITIZE})
 target_link_options(test_documents PRIVATE ${APPS_SANITIZE}
-	-Wl,--wrap=fopen,--wrap=pdf_text,--wrap=pthread_create)
+	-Wl,--wrap=fopen,--wrap=pdf_text,--wrap=pthread_create,--wrap=read)
 target_link_libraries(test_documents PRIVATE fw89_archive fw89_miniz fw89_mediad)
 add_test(NAME apps.documents COMMAND "${FW89_PYTHON}" "${CMAKE_CURRENT_SOURCE_DIR}/documents.py"
 	$<TARGET_FILE:test_documents>)

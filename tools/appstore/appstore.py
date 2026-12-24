@@ -35,8 +35,10 @@ THREADS = {'pthread_create': 'module_thread_create', 'pthread_exit': 'module_thr
 # program.c's stand-ins for a console program (sdk/src/program.c "tracked").
 TRACKED = {'calloc': 'program_calloc', 'free': 'program_free', 'malloc': 'program_malloc',
            'realloc': 'program_realloc', 'strdup': 'program_strdup', 'strndup': 'program_strndup'}
-# The windows of platform/memprot.h, halved as sdk/src/store.c does.
-WINDOW_START, WINDOW_END = 0x9F000000, 0xA0000000
+# (address, size) of installed packages' variables and hot code, as sdk/src/store.c store_env has
+# them. The rest, up to 0xA0000000, is for the variables of packages in memory.
+DATA_WINDOW = 0x9F000000, 0x800000
+HOT_WINDOW = 0x9F800000, 0x400000
 
 
 def storetool(build_dir=None):
@@ -103,10 +105,9 @@ def core_description(elf_path, version):
         for b in name.encode() + struct.pack('<II', addr, addr):
             h = ((h ^ b) * 16777619) & 0xFFFFFFFF
     core_id = h or 1
-    half = (WINDOW_END - WINDOW_START) // 2
     lines = [f'core-version {version}', f'core-id {core_id:#x}',
-             f'data-window {WINDOW_START:#x} {half:#x}',
-             f'hot-window {WINDOW_START + half:#x} {half:#x}']
+             'data-window {:#x} {:#x}'.format(*DATA_WINDOW),
+             'hot-window {:#x} {:#x}'.format(*HOT_WINDOW)]
     lines += [f'abi {n} {v} {m}' for n, v, m in abi]
     for name, addr, structs in exports:
         extra = f' {tracked[name]:#x}' if name in tracked else ''

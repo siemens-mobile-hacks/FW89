@@ -836,6 +836,12 @@ char *pdf_text(const struct pdf *d, unsigned page) {
 	struct span s = after(o->dict, "/Contents");
 	if (!s.p)
 		return NULL;
+	/* The array of a page's streams can be an object of its own. */
+	struct span ref = s;
+	int list = reference(&ref);
+	const struct object *l = list > 0 ? lookup(d, (unsigned)list) : NULL;
+	if (l && !l->stream.p)
+		s = l->dict;
 	skip(&s);
 	bool array = s.p < s.end && *s.p == '[';
 	if (array)

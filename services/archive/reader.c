@@ -5,11 +5,13 @@
 #include <fcntl.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
 #include "reader.h"
 
+#define INPUT_BLOCK  16384
 #define OUTPUT_LIMIT (128 * 1024 * 1024)
 #define ENTRY_LIMIT  2048
 
@@ -228,6 +230,60 @@ static int process(struct archive *a, const char *path, const char *dest, int in
 	return status == ARCHIVE_EOF && (!dest || created) ? 0 : -EINVAL;
 }
 
+/* The archive's file. Its reads fail once cancelled: libarchive unpacks a whole entry of a
+ * compressed TAR to skip it, without asking. */
+struct input {
+	int fd;
+	int64_t size;
+	bool (*cancel)(void *);
+	void *ctx;
+	char block[INPUT_BLOCK];
+};
+
+static ssize_t input_read(struct archive *a, void *ctx, const void **block) {
+	struct input *in = ctx;
+	if (in->cancel && in->cancel(in->ctx)) {
+		archive_set_error(a, ECANCELED, "cancelled");
+		return -1;
+	}
+	ssize_t n;
+	do
+		n = read(in->fd, in->block, sizeof(in->block));
+	while (n < 0 && errno == EINTR);
+	if (n < 0)
+		archive_set_error(a, errno, "read");
+	*block = in->block;
+	return n;
+}
+
+/* Bytes skipped; the rest of the request is read. */
+static int64_t input_skip(struct archive *a, void *ctx, int64_t request) {
+	(void)a;
+	struct input *in = ctx;
+	off_t at = lseek(in->fd, 0, SEEK_CUR);
+	if (at < 0 || request <= 0 || request > in->size - at)
+		return 0;
+	return lseek(in->fd, (off_t)request, SEEK_CUR) < 0 ? 0 : request;
+}
+
+static int64_t input_seek(struct archive *a, void *ctx, int64_t request, int whence) {
+	struct input *in = ctx;
+	off_t to = (off_t)request;
+	off_t at = to == request ? lseek(in->fd, to, whence) : -1;
+	if (at >= 0)
+		return at;
+	archive_set_error(a, EINVAL, "seek");
+	return ARCHIVE_FATAL;
+}
+
+static int open_input(struct archive *a, struct input *in) {
+	archive_read_set_read_callback(a, input_read);
+	archive_read_set_skip_callback(a, input_skip);
+	archive_read_set_seek_callback(a, input_seek);
+	archive_read_set_callback_data(a, in);
+	return archive_read_open1(a);
+}
+
 static int read_archive(const char *path, const char *dest, int index, char *folder,
         int (*visit)(void *, const char *, int64_t), bool (*cancel)(void *), void *ctx) {
 	if (!path || (!dest && !visit))
@@ -235,9 +291,17 @@ static int read_archive(const char *path, const char *dest, int index, char *fol
 	int fd = open(path, O_RDONLY);
 	if (fd < 0)
 		return -errno;
+	struct stat st;
 	struct archive *a = archive_read_new();
+	struct input *in = malloc(sizeof(*in));
 	int r = -ENOMEM;
-	if (a) {
+	if (a && in && fstat(fd, &st)) {
+		r = -errno;
+	} else if (a && in) {
+		in->fd = fd;
+		in->size = st.st_size;
+		in->cancel = cancel;
+		in->ctx = ctx;
 		archive_read_support_format_zip(a);
 		archive_read_support_format_tar(a);
 		archive_read_support_format_rar(a);
@@ -248,11 +312,14 @@ static int read_archive(const char *path, const char *dest, int index, char *fol
 		archive_read_support_filter_bzip2(a);
 		archive_read_support_filter_zstd(a);
 		archive_read_support_filter_compress(a);
-		r = archive_read_open_fd(a, fd, 16384) == ARCHIVE_OK
+		r = open_input(a, in) == ARCHIVE_OK
 		            ? process(a, path, dest, index, folder, visit, cancel, ctx)
 		            : -EINVAL;
-		archive_read_free(a);
+		if (r < 0 && cancel && cancel(ctx))
+			r = -ECANCELED;
 	}
+	archive_read_free(a);
+	free(in);
 	close(fd);
 	return r;
 }

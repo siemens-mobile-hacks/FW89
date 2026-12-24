@@ -40,6 +40,7 @@ struct browser {
 	unsigned redirects;
 	bool busy;  /* a download runs */
 	bool failed; /* the last download failed, or no page yet: error says why */
+	bool stopped; /* by the user: no failure */
 	char error[96];
 	char status[96]; /* the address screen's status line */
 	char url_text[URL_MAX + 8];
@@ -120,7 +121,9 @@ static const char *tls_error_text(uint8_t error) {
 }
 
 static const char *error_text(char *buf, size_t len, const struct fetch_result *r) {
-	if (r->status && r->reason[0])
+	if (r->err == -ECANCELED)
+		snprintf(buf, len, "%s", fw89_tr("browser.stopped"));
+	else if (!r->err && r->status) /* it came, but there is nothing to show */
 		snprintf(buf, len, "HTTP %d %s", r->status, r->reason);
 	else if (r->tls_error) /* TLS refused: fetch kept why */
 		snprintf(buf, len, "%s", tls_error_text(r->tls_error));
@@ -134,9 +137,6 @@ static const char *error_text(char *buf, size_t len, const struct fetch_result *
 				break;
 			case -ETIMEDOUT:
 				snprintf(buf, len, "%s", fw89_tr("browser.timeout"));
-				break;
-			case -ECANCELED:
-				snprintf(buf, len, "%s", fw89_tr("browser.stopped"));
 				break;
 			case -ENETUNREACH:
 			case -ENETDOWN:
@@ -165,6 +165,7 @@ static int start_fetch(struct browser *b, const struct url *u);
 
 static void fail(struct browser *b, const struct fetch_result *r, bool dialog) {
 	b->failed = true;
+	b->stopped = r->err == -ECANCELED;
 	error_text(b->error, sizeof(b->error), r);
 	snprintf(b->status, sizeof(b->status), "%s", b->error);
 	fw89_screen_rebuild(b->page);
@@ -185,6 +186,14 @@ static void fail(struct browser *b, const struct fetch_result *r, bool dialog) {
 
 		fw89_dialog_show(b->page, &d);
 	}
+}
+
+static char *plain_text(const char *body, const char *note) {
+	size_t n = strlen(body) + (note ? strlen(note) + 3 : 0) + 1;
+	char *text = malloc(n);
+	if (text)
+		snprintf(text, n, "%s%s%s%s", body, note ? "\n\n" : "", note ? note : "", note ? "\n" : "");
+	return text;
 }
 
 static void finish(struct browser *b) {
@@ -234,11 +243,13 @@ static void finish(struct browser *b) {
 	b->text = NULL;
 	if (r.body) {
 		bool html = !r.content_type[0] || strstr(r.content_type, "html");
+		const char *note = r.truncated    ? fw89_tr("browser.cut")
+		                   : r.incomplete ? fw89_tr("browser.incomplete")
+		                                  : NULL;
 
 		b->text = html ? html_to_text(r.body, r.len, &b->loading, &b->links,
-		                              fw89_tr("browser.links"),
-		                              r.truncated ? fw89_tr("browser.cut") : NULL)
-		               : strdup(r.body);
+		                         fw89_tr("browser.links"), note)
+		               : plain_text(r.body, note);
 		free(r.body);
 		if (!html)
 			b->links.count = 0;
@@ -311,7 +322,7 @@ static int start_fetch(struct browser *b, const struct url *u) {
 	}
 	b->loading = *u;
 	b->busy = true;
-	b->failed = false;
+	b->failed = b->stopped = false;
 	if (b->page)
 		fw89_screen_rebuild(b->page);
 	else
@@ -480,7 +491,10 @@ static void page_build(fw89_screen *s) {
 		return;
 	}
 	if (b->failed || !b->text) {
-		fw89_empty(s, FW89_ICON_WARNING | FW89_ICON_FILL, fw89_tr("browser.failed"), b->error);
+		if (b->stopped)
+			fw89_empty(s, FW89_ICON_GLOBE, b->error, NULL);
+		else
+			fw89_empty(s, FW89_ICON_WARNING | FW89_ICON_FILL, fw89_tr("browser.failed"), b->error);
 		fw89_softkeys(s, NULL, FW89_ICON_NONE, fw89_tr("ui.back"));
 		return;
 	}

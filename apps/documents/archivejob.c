@@ -1,0 +1,127 @@
+/* SPDX-License-Identifier: MIT */
+#include <errno.h>
+#include <pthread.h>
+#include <stdatomic.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <fw89/fw89.h>
+#include "archivejob.h"
+
+#define ARCHIVE_STACK 65536
+
+/* Shared by the app and the thread; the last of the two to let go frees it. */
+struct archive_job {
+	atomic_int refs;
+	atomic_bool done, cancel;
+	enum archive_action action;
+	int index;
+	char path[512], at[512];
+	struct archive_result result;
+};
+
+void archive_members_free(struct member *members, unsigned count) {
+	for (unsigned i = 0; i < count; i++)
+		free(members[i].name);
+	free(members);
+}
+
+static void archive_put(struct archive_job *j) {
+	if (atomic_fetch_sub(&j->refs, 1) != 1)
+		return;
+	archive_members_free(j->result.members, j->result.count);
+	free(j);
+}
+
+static int archive_visit(void *ctx, const char *name, int64_t size) {
+	struct archive_result *r = &((struct archive_job *)ctx)->result;
+	if (strlen(name) >= 256)
+		return -ENAMETOOLONG;
+	if (r->count % 32 == 0) {
+		void *m = realloc(r->members, (r->count + 32) * sizeof(*r->members));
+		if (!m)
+			return -ENOMEM;
+		r->members = m;
+	}
+	char *copy = strdup(name);
+	if (!copy)
+		return -ENOMEM;
+	r->members[r->count++] = (struct member){copy, size};
+	return 0;
+}
+
+static bool archive_cancelled(void *ctx) {
+	return atomic_load(&((struct archive_job *)ctx)->cancel);
+}
+
+static int archive_extract(struct archive_job *j) {
+	for (int i = 1; i <= 99; i++) {
+		int len = snprintf(j->result.dest, sizeof(j->result.dest), "%s/%s.out%d", j->at,
+		        fw89_path_name(j->path), i);
+		if (len >= (int)sizeof(j->result.dest))
+			return -ENAMETOOLONG;
+		int err = fw89_archive_read(j->path, j->result.dest, j->index, NULL, archive_cancelled, j);
+		if (err != -EEXIST)
+			return err;
+	}
+	return -EEXIST;
+}
+
+static void *archive_run(void *arg) {
+	struct archive_job *j = arg;
+	j->result.err = j->action == ARCHIVE_PACK   ? fw89_archive_zip(j->path, archive_cancelled, j)
+	                : j->action == ARCHIVE_LIST ? fw89_archive_read(j->path, NULL, -1,
+	                                                      archive_visit, archive_cancelled, j)
+	                                            : archive_extract(j);
+	atomic_store(&j->done, true);
+	archive_put(j);
+	return NULL;
+}
+
+struct archive_job *archive_job_start(
+        enum archive_action action, const char *path, const char *at, int index, int *err) {
+	struct archive_job *j = calloc(1, sizeof(*j));
+	if (!j || strlen(path) >= sizeof(j->path) || strlen(at) >= sizeof(j->at)) {
+		*err = j ? -ENAMETOOLONG : -ENOMEM;
+		free(j);
+		return NULL;
+	}
+	atomic_init(&j->refs, 2);
+	atomic_init(&j->done, false);
+	atomic_init(&j->cancel, false);
+	j->action = action;
+	j->index = index;
+	strcpy(j->path, path);
+	strcpy(j->at, at);
+	pthread_attr_t attr;
+	pthread_t t;
+	pthread_attr_init(&attr);
+	int r = pthread_attr_setstacksize(&attr, ARCHIVE_STACK);
+	if (!r)
+		r = pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
+	if (!r)
+		r = pthread_create(&t, &attr, archive_run, j);
+	pthread_attr_destroy(&attr);
+	*err = -r;
+	if (r) {
+		free(j);
+		return NULL;
+	}
+	return j;
+}
+
+bool archive_job_done(const struct archive_job *j) {
+	return atomic_load(&j->done);
+}
+
+void archive_job_finish(struct archive_job *j, struct archive_result *out) {
+	*out = j->result;
+	j->result.members = NULL;
+	j->result.count = 0;
+	archive_put(j);
+}
+
+void archive_job_drop(struct archive_job *j) {
+	atomic_store(&j->cancel, true);
+	archive_put(j);
+}

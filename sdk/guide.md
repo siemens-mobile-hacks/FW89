@@ -90,9 +90,11 @@ The rules of sdk/README.md hold: `fw89_*` calls only on the UI thread (a UI app'
 console program uses POSIX and the C library from its own task and must not call the UI.
 
 An app may detach a thread and close while it still runs (Browser does, for a name lookup): the
-module's code stays until the thread's start routine returns or calls `pthread_exit`. The thread
-must own its data and call nothing of the app's by then. An install or removal waits up to 30 s for
-such threads and says which app they belong to if they don't end.
+module's code stays, and its RAM stays mapped, until the thread's start routine returns or calls
+`pthread_exit`. But when the app is opened again before that, its variables are reset for the new
+start, so the thread must own its data and call nothing of the app's by then. The same goes for a
+library that only this app uses. An install or removal waits up to 30 s for such threads and says
+which app they belong to if they don't end.
 
 ## Recording sound
 

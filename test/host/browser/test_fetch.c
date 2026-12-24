@@ -63,6 +63,8 @@ enum answer {
 	A_CLOSE,     /* HTTP/1.0, no length: to the end of the connection */
 	A_BIG,       /* 80 KiB: more than the browser keeps */
 	A_GARBAGE,   /* not HTTP at all */
+	A_SHORT,     /* closed before Content-Length */
+	A_SHORT_CHUNKS, /* closed before the last chunk */
 	A_COUNT
 };
 
@@ -157,6 +159,12 @@ static void answer(int fd) {
 			}
 			break;
 		}
+		case A_SHORT:
+			say(fd, "HTTP/1.1 200 OK\r\nContent-Length: 5000\r\n\r\nhello");
+			break;
+		case A_SHORT_CHUNKS:
+			say(fd, "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nhello\r\n");
+			break;
 		case A_GARBAGE:
 			say(fd, "Just some text, no HTTP here.\n");
 			break;
@@ -239,7 +247,7 @@ static void test_answers(void) {
 	CHECK(!strcmp(res.content_type, "text/html; charset=utf-8"));
 	CHECK(res.content_length == strlen(BODY));
 	CHECK(res.len == strlen(BODY) && !strcmp(res.body, BODY));
-	CHECK(!res.chunked && !res.truncated && !res.no_body);
+	CHECK(!res.chunked && !res.truncated && !res.incomplete && !res.no_body);
 	CHECK(last_progress.total == strlen(BODY));
 	CHECK(last_progress.bytes == strlen(BODY));
 	free(res.body);
@@ -249,7 +257,7 @@ static void test_answers(void) {
 	free(res.body);
 	CHECK(get(A_LONG_HEADER, port, "/") == -E2BIG);
 	CHECK(get(A_CHUNKED, port, "/") == 0);
-	CHECK(res.status == 200 && res.chunked);
+	CHECK(res.status == 200 && res.chunked && !res.incomplete);
 	CHECK(res.len == 33 && !strcmp(res.body, "<html><body><p>phone!</p>\n</body>"));
 	free(res.body);
 
@@ -278,9 +286,17 @@ static void test_answers(void) {
 	free(res.body);
 
 	CHECK(get(A_BIG, port, "/big") == 0);
-	CHECK(res.status == 200 && res.truncated);
+	CHECK(res.status == 200 && res.truncated && !res.incomplete);
 	CHECK(res.len == FETCH_MAX && res.body[FETCH_MAX] == '\0');
 	CHECK(last_progress.bytes == FETCH_MAX);
+	free(res.body);
+
+	/* A connection that ends early: what came is kept, and marked. */
+	CHECK(get(A_SHORT, port, "/") == 0);
+	CHECK(res.incomplete && !res.truncated && !strcmp(res.body, "hello"));
+	free(res.body);
+	CHECK(get(A_SHORT_CHUNKS, port, "/") == 0);
+	CHECK(res.incomplete && !res.truncated && !strcmp(res.body, "hello"));
 	free(res.body);
 
 	CHECK(get(A_GARBAGE, port, "/") == 0);

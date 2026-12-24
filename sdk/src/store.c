@@ -124,6 +124,8 @@ static struct {
 	void *mem;
 } g_maps[MAPS];
 
+static void close_late(void);
+
 static void lock(void) {
 	if (g_depth && pthread_equal(g_owner, pthread_self())) {
 		g_depth++;
@@ -132,6 +134,7 @@ static void lock(void) {
 	pthread_mutex_lock(&g_lock);
 	g_owner = pthread_self();
 	g_depth = 1;
+	close_late();
 }
 
 static void pins_open(void);
@@ -139,17 +142,70 @@ static bool mounted(void);
 static struct appstore *store_of(const struct appstore_module *m);
 static bool g_pins_down; /* closed for a write: opened again as the store is left */
 
-/* Modules closed while a job kept the store (store_close): closed by whoever leaves it next. */
+/* Modules closed while a job kept the store, or while a thread they left behind (threads.c) still
+ * runs and may use their RAM (store_close): closed by whoever takes or leaves it next. */
 #define LATE_MAX 16
 static _Atomic(const void *) g_late[LATE_MAX];
 
+static bool put_late(const void *m) {
+	for (unsigned i = 0; i < LATE_MAX; i++) {
+		const void *none = NULL;
+		if (atomic_compare_exchange_strong(&g_late[i], &none, m))
+			return true;
+	}
+	return false;
+}
+
+static bool late(const void *m) {
+	for (unsigned i = 0; i < LATE_MAX; i++)
+		if (atomic_load(&g_late[i]) == m)
+			return true;
+	return false;
+}
+
+/* Whether M was one of them: only one caller gets true. */
+static bool take_late(const void *m) {
+	for (unsigned i = 0; i < LATE_MAX; i++) {
+		const void *was = m;
+		if (atomic_compare_exchange_strong(&g_late[i], &was, NULL))
+			return true;
+	}
+	return false;
+}
+
+struct left {
+	bool ram, thread;
+};
+
+static void look_left(void *ctx, struct appstore *s, const struct appstore_module *m) {
+	(void)s;
+	struct left *l = ctx;
+	l->ram |= m->data_size || m->hot_size;
+	l->thread |= module_thread_in(m->code, m->code + m->code_size) != 0;
+}
+
+/* A thread may be running, after M's app has closed, that uses RAM which goes with M: the thread
+ * was started in M or in a library only M keeps open. With the store locked. */
+static bool left_running(const struct appstore_module *m) {
+	struct left l = {0};
+	appstore_held(store_of(m), m, look_left, &l);
+	return l.ram && l.thread;
+}
+
+/* With the store locked. */
+static void close_late(void) {
+	for (unsigned i = 0; i < LATE_MAX; i++) {
+		const struct appstore_module *m = atomic_load(&g_late[i]);
+		if (m && !left_running(m)) {
+			atomic_store(&g_late[i], NULL);
+			appstore_close(store_of(m), m);
+		}
+	}
+}
+
 static void unlock(void) {
 	if (g_depth == 1)
-		for (unsigned i = 0; i < LATE_MAX; i++) {
-			const void *m = atomic_exchange(&g_late[i], NULL);
-			if (m)
-				appstore_close(store_of(m), m);
-		}
+		close_late();
 	if (g_depth == 1 && g_pins_down) {
 		g_pins_down = false;
 		pins_open();
@@ -177,6 +233,7 @@ static bool enter(void) {
 	}
 	g_owner = pthread_self();
 	g_depth = 1;
+	close_late();
 	return true;
 }
 
@@ -226,22 +283,27 @@ static struct appstore *store_with(const char *bundle) {
 	return g_ram && appstore_has_package(g_ram, bundle) ? g_ram : &g_s;
 }
 
-/* The programs and apps that run, of both. */
+/* The programs and apps that run, of both; not those only a thread is left of. */
 static unsigned any_running(const struct appstore_module **out, unsigned max) {
 	unsigned n = mounted() ? appstore_running(&g_s, out, max) : 0;
 	n = n < max ? n : max;
 	if (g_ram)
 		n += appstore_running(g_ram, out + n, max - n);
-	return n < max ? n : max;
+	n = n < max ? n : max;
+	unsigned kept = 0;
+	for (unsigned i = 0; i < n; i++)
+		if (!late(out[i]))
+			out[kept++] = out[i];
+	return kept;
 }
 
 /* Whether a module of this name is open in either. */
 static bool any_open(const char *name) {
 	const struct appstore_module *m = g_ram ? appstore_find(g_ram, name) : NULL;
-	if (m && m->opened > 0)
+	if (m && m->opened > 0 && !late(m))
 		return true;
 	m = g_ok ? appstore_find(&g_s, name) : NULL;
-	return m && m->opened > 0;
+	return m && m->opened > 0 && !late(m);
 }
 
 /* --- What the store needs ---------------------------------------------------------------------- */
@@ -563,13 +625,23 @@ static int map_data(void *ctx, uint32_t va, uint32_t size, const void *init, uin
 	return ret;
 }
 
+static void fill_data(void *mem, uint32_t size, const void *init, uint32_t init_len) {
+	memcpy(mem, init, init_len);
+	memset((uint8_t *)mem + init_len, 0, size - init_len);
+}
+
+/* At the address it runs at: the cache is by that address. */
+static void reset_data(void *ctx, uint32_t va, uint32_t size, const void *init, uint32_t init_len) {
+	(void)ctx;
+	fill_data((void *)(uintptr_t)va, size, init, init_len);
+}
+
 static int map_data_timed(uint32_t va, uint32_t size, const void *init, uint32_t init_len) {
 	size = up(size, MEMPROT_PAGE);
 	uint8_t *mem = memalign(MEMPROT_PAGE, size);
 	if (!mem)
 		return -ENOMEM;
-	memcpy(mem, init, init_len);
-	memset(mem + init_len, 0, size - init_len);
+	fill_data(mem, size, init, init_len);
 	int ret = remember(va, size, mem);
 	if (!ret)
 		ret = memprot_map(va, (uint32_t)(uintptr_t)mem, size, MEMPROT_RW);
@@ -970,6 +1042,7 @@ static struct appstore_env store_env(void) {
 	        .hot_window_size = RAM_WINDOW - MEMPROT_WINDOW_START - WINDOW_HALF,
 	        .in_use = in_use,
 	        .map_data = map_data,
+	        .reset_data = reset_data,
 	        .map_hot = map_hot,
 	        .unmap = unmap,
 	        .progress = progress,
@@ -2527,17 +2600,17 @@ static unsigned holders(void) {
 	return mask;
 }
 
-/* Has the UI thread stop what in the image still holds an installed library, and waits for it
- * to let go: 0, or -EBUSY with why. */
-static int stop_holders(char *why, size_t len) {
-	unsigned mask = holders();
+/* Has the UI thread stop what in the image still holds a library, of WHICH (1 << HOLD_*), and
+ * waits for it to let go: 0, or -EBUSY with why. */
+static int stop_holders(unsigned which, char *why, size_t len) {
+	unsigned mask = holders() & which;
 	if (!mask)
 		return 0;
 	g_close.stop = mask;
 	syslog(LOG_INFO, "store: stopping %x for the job\n", mask);
 	atomic_store(&g_close.phase, 3);
 	uint32_t t0 = now_ms();
-	while ((mask = holders()) != 0 && now_ms() - t0 < CLOSE_WAIT_MS)
+	while ((mask = holders() & which) != 0 && now_ms() - t0 < CLOSE_WAIT_MS)
 		usleep(50 * 1000);
 	atomic_store(&g_close.phase, 0);
 	if (!mask)
@@ -2597,18 +2670,24 @@ static int close_targets(char *why, size_t len) {
 		return -EBUSY;
 	}
 	int ret = close_collect() ? close_listed(why, len) : 0;
-	return ret ? ret : stop_holders(why, len);
+	return ret ? ret : stop_holders(~0u, why, len);
 }
 
 /* The installed module whose code a thread that a closed app left behind (threads.c) still runs. */
 static const char *thread_holder(bool memory) {
 	const char *name = NULL;
 	lock();
+	for (unsigned i = 0; i < LATE_MAX && !name; i++) {
+		const struct appstore_module *m = atomic_load(&g_late[i]);
+		if (m && left_running(m))
+			name = m->name;
+	}
 	for (unsigned k = 0; k < 2; k++) {
 		const struct appstore *s = k ? g_ram : &g_s;
 		for (unsigned i = 0; s && i < s->n && !name; i++) {
 			const struct appstore_module *m = &s->rec[i];
-			if (m->code_size && !(memory && m->opened) && module_thread_in(m->code, m->code + m->code_size))
+			if (m->code_size && !(memory && m->opened && !late(m)) &&
+			        module_thread_in(m->code, m->code + m->code_size))
 				name = m->name;
 		}
 	}
@@ -2635,6 +2714,23 @@ static bool package_has(const struct zip *z, const char *single, const char *nam
 	return z ? zip_has(z, name, false) : !strcmp(single, name);
 }
 
+/* Whether M, or a library in memory that it needs, needs a module of the package (package_has). */
+static bool needs_package(const struct appstore_module *m, const struct zip *z, const char *single,
+        unsigned depth) {
+	char provider[APPSTORE_NAME_MAX + 1];
+	const char *req;
+	for (unsigned pass = 0; pass < 2; pass++)
+		for (unsigned k = 0; (req = appstore_manifest(m, pass ? "uses" : "requires", k)); k++) {
+			snprintf(provider, sizeof(provider), "%.*s", (int)strcspn(req, ">"), req);
+			if (package_has(z, single, provider))
+				return true;
+			const struct appstore_module *l = appstore_find(g_ram, provider);
+			if (l && depth < 8 && needs_package(l, z, single, depth + 1))
+				return true;
+		}
+	return false;
+}
+
 /* Before package Z goes into memory: what runs of the package it stands in for, and of the one
  * in memory that it replaces with its users. A library the image holds from there is let go too. */
 static int close_package(const struct zip *z, const char *single, char *why, size_t len) {
@@ -2642,30 +2738,23 @@ static int close_package(const struct zip *z, const char *single, char *why, siz
 	g_close.nclosed = 0;
 	g_close.stopped = 0;
 	g_close.n = 0;
-	bool held = false;
+	unsigned held = 0;
 	lock();
 	unsigned n = any_running(r, CLOSE_MAX);
-	for (unsigned i = 0; i < n; i++) {
-		bool hit = package_has(z, single, r[i]->name);
-		char provider[APPSTORE_NAME_MAX + 1];
-		const char *req;
-		for (unsigned pass = 0; !hit && store_of(r[i]) == g_ram && pass < 2; pass++)
-			for (unsigned k = 0;
-			        !hit && (req = appstore_manifest(r[i], pass ? "uses" : "requires", k)); k++) {
-				snprintf(provider, sizeof(provider), "%.*s", (int)strcspn(req, ">"), req);
-				hit = package_has(z, single, provider);
-			}
-		if (hit)
+	for (unsigned i = 0; i < n; i++)
+		if (package_has(z, single, r[i]->name) ||
+		        (store_of(r[i]) == g_ram && needs_package(r[i], z, single, 0)))
 			close_add(r[i]->name, strlen(r[i]->name));
-	}
 	for (unsigned i = 0; i < HELD_MAX; i++) {
 		const struct appstore_module *m = g_held[i].m;
-		held |= m && store_of(m) == g_ram && package_has(z, single, m->name);
+		if (m && store_of(m) == g_ram &&
+		        (package_has(z, single, m->name) || needs_package(m, z, single, 0)))
+			held |= 1u << g_held[i].by;
 	}
 	unlock();
 	int ret = g_close.n ? close_listed(why, len) : 0;
 	if (!ret && held)
-		ret = stop_holders(why, len);
+		ret = stop_holders(held, why, len);
 	return ret ? ret : wait_threads(true, why, len);
 }
 
@@ -2685,17 +2774,18 @@ static int close_memory(char *why, size_t len) {
 	for (unsigned i = 0; i < n; i++)
 		if (job_targets(r[i]->name))
 			snprintf(hit[k++], sizeof(hit[0]), "%s", r[i]->name);
-	bool held = false;
+	unsigned held = 0;
 	for (unsigned i = 0; i < HELD_MAX; i++) {
 		const struct appstore_module *m = g_held[i].m;
-		held |= m && store_of(m) == g_ram && job_targets(m->name);
+		if (m && store_of(m) == g_ram && job_targets(m->name))
+			held |= 1u << g_held[i].by;
 	}
 	unlock();
 	g_close.n = 0;
 	for (unsigned i = 0; i < k; i++)
 		close_add(hit[i], strlen(hit[i]));
 	int ret = g_close.n ? close_listed(why, len) : 0;
-	return !ret && held ? stop_holders(why, len) : ret;
+	return !ret && held ? stop_holders(held, why, len) : ret;
 }
 
 static bool job_in_memory(void) {
@@ -2975,6 +3065,9 @@ int store_open(const char *name, int kind, struct store_run *run, char *why, siz
 		module_say(why, len, m->state == APPSTORE_WAITING ? "store.waiting" : "store.rebuild",
 		        name, 0, m->missing);
 		ret = -ENOEXEC;
+	} else if (take_late(m)) {
+		/* A thread it left still runs: the RAM stays, for a fresh start. */
+		appstore_reset(store_of(m), m);
 	} else if (m->opened) {
 		module_say(why, len, "store.already", name, 0, NULL);
 		ret = -EBUSY;
@@ -3039,15 +3132,13 @@ int store_relink_prepare(void) {
 }
 
 void store_close(const void *handle) {
-	/* The UI thread doesn't wait for a package on its way into memory. */
-	if (!enter()) {
-		for (unsigned i = 0; i < LATE_MAX; i++) {
-			const void *none = NULL;
-			if (atomic_compare_exchange_strong(&g_late[i], &none, handle))
-				return;
-		}
-		lock();
+	/* The UI thread doesn't wait for a package on its way into memory: the store's owner closes it. */
+	if (put_late(handle)) {
+		if (enter())
+			unlock();
+		return;
 	}
+	lock();
 	appstore_close(store_of(handle), handle);
 	unlock();
 }

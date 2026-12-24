@@ -3,6 +3,7 @@
 the apps-area files: one per contiguous run (one since flash map 5), erased, never covering a region
 that is not the apps area."""
 import json
+import re
 import subprocess
 import sys
 import tempfile
@@ -12,7 +13,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / 'tools'))
 sys.path.insert(0, str(ROOT / 'tools/boardgen'))
+sys.path.insert(0, str(ROOT / 'tools/appstore'))
 import apps_image  # noqa: E402
+import appstore  # noqa: E402
 import boardgen  # noqa: E402
 
 MiB = 0x100000
@@ -53,6 +56,24 @@ class AppsImage(unittest.TestCase):
                 flash=flash)
             self.assertEqual(sorted(p.name for p in Path(out).iterdir()), sorted(p.name for *_, p in files))
             return [(s, d, p.name) for s, d, p in files]
+
+    def test_windows(self):
+        """Packages put into an image use the same addresses as those the phone installs."""
+        store = (ROOT / 'sdk/src/store.c').read_text()
+        text = store + (ROOT / 'platform/include/platform/memprot.h').read_text()
+        macros = dict(re.findall(r'^#define (MEMPROT_WINDOW_\w+|WINDOW_HALF|RAM_WINDOW)\s+(.+)$',
+                                 text, re.M))
+
+        def value(expr):
+            while re.search(r'[A-Z]{3}', expr):
+                expr = re.sub(r'\b[A-Z][A-Z_]{2,}\b', lambda m: f'({macros[m[0]]})', expr)
+            return eval(re.sub(r'(0x[0-9A-Fa-f]+)u', r'\1', expr).replace('/', '//'))
+
+        def window(name):
+            return tuple(value(re.search(rf'^\s+\.{name}{field} = (.+),$', store, re.M)[1])
+                         for field in ('', '_size'))
+        self.assertEqual(appstore.DATA_WINDOW, window('data_window'))
+        self.assertEqual(appstore.HOT_WINDOW, window('hot_window'))
 
     def test_file(self):
         flash = bytearray(b'\x5a' * (64 * MiB))

@@ -75,11 +75,13 @@ allowed include there):
   text, `Accept-Encoding: identity`, `Connection: close`.
 - The answer: the status line and headers up to 4 KiB (Content-Length, Transfer-Encoding:
   chunked, Location, Content-Type); the body to Content-Length, chunked, or to the end of the
-  connection; at most 64 KiB (`FETCH_MAX`, `truncated` says so). Something that isn't HTTP is
+  connection; at most 64 KiB (`FETCH_MAX`, `truncated` says so). A connection that ends before
+  the length or the last chunk sets `incomplete`: the page has a note at its end. Something that isn't HTTP is
   shown as it came (`status` 0).
 - Timeouts: `SO_RCVTIMEO` in 250 ms waits, so that Cancel is heard within one, and 60 s without
   a byte from the server (`FETCH_TIMEOUT_MS`) is `-ETIMEDOUT` (*No answer in time*); a reset
-  after data is the end of that page. Cancel is `-ECANCELED`. The handshake's time and the
+  after data is the end of that page. Cancel is `-ECANCELED`: the page screen says *Stopped*, not
+  that the page failed. The handshake's time and the
   answer's are each counted from their own start (the answer's from the request sent), and over
   TLS every byte the client takes from the socket counts (`fw89_tls_received`), not only whole
   records: a record is up to 16 KiB, a minute of GPRS. The 60 s are for GPRS: in the emulator's
@@ -242,7 +244,7 @@ net: OK
     text, with ASan and UBSan.
   - `apps.test_fetch` (`test/host/browser/test_fetch.c`): the client against a server of the
     test's own (Content-Length, chunked, 302, 404, HTTP/1.0 to the end of the connection, 80 KiB
-    cut at 64 KiB, not HTTP, a timeout) and against the phone's test server (`httpd.c`, the
+    cut at 64 KiB, connections that end early, not HTTP, a timeout) and against the phone's test server (`httpd.c`, the
     same code), plus connection refused, a name that resolves to nothing, Cancel, and Cancel and
     `fetch_drop` while connecting (a loopback listener with a full backlog). Over
     TLS, against a Python TLS server (`test/host/browser/tls_server.py`) with the test
@@ -257,6 +259,8 @@ net: OK
     certificate text (a self-signed, expired, SHA-1, RSA-1024 one for another host: the
     reasons cut to fit, the bracket closed); the SDK's calls
     alone. `TEST_VERBOSE=1` prints each GET's result.
+  - `apps.test_browser_app` (`test/host/apps/test_browser_app.c`): what the page screen says of a
+    failure, of Cancel and of a page that came in part.
   - `apps.tls_roots_check`, `apps.tls_fixtures_check`: the generators' `--check`.
   - `ui.browser.<board>`: `test/ui/browser.walk` in the UI runner with `--httpd PORT` (the test
     server in-process, port 18080 for the EL71 and 18081 for the S75: the port is in the

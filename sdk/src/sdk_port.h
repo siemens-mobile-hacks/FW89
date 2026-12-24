@@ -72,6 +72,10 @@ struct audiod_status;
 struct fw89_playback;
 /* audiod's state as the SDK reports it (audio.c), for the UI's playback events. */
 void sdk_audio_from_status(const struct audiod_status *st, struct fw89_playback *out);
+/* An error event of audiod's for the file played or the output, and the error to report while its
+   status is at TRACK: 0 once a later track opened. */
+void sdk_audio_error_heard(uint32_t track, int32_t error);
+int32_t sdk_audio_error_at(uint32_t track);
 /* audiod's volume level (0-20) as an SDK step. */
 unsigned sdk_audio_volume_from(unsigned level);
 /* The volume audiod reported in an event, so fw89_audio_volume() needs no call. */

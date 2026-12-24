@@ -46,6 +46,7 @@ struct fetch_result {
 	uint32_t content_length; /* the header's value, 0 for none */
 	bool chunked;
 	bool truncated;    /* more than FETCH_MAX bytes came: the body is cut */
+	bool incomplete;   /* the connection ended before the length or the last chunk that it said */
 	bool no_body;      /* 1xx, 204, 304 or a HEAD-like answer: nothing to read */
 	int err;           /* 0, -ECANCELED, or the errno of the failure */
 	uint8_t tls_error; /* enum fw89_tls_error: why TLS refused (0: no TLS reason, the socket's) */

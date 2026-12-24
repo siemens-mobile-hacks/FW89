@@ -1029,6 +1029,47 @@ static int v2_block(struct appstore *s, const struct appstore_module *m,
 	return *out ? 0 : fail(s, -ENOMEM, "out of memory");
 }
 
+/* M's imports resolved now, into ADDR_OF (NULL: only whether they can be): 0 (also while a provider
+ * is missing: b->waiting), or an error with M's missing import: -ENOENT when a provider no longer
+ * has it, -EPROTO when it takes a newer structure than M was built with. */
+static int import_addresses(struct appstore *s, struct appstore_module *m, struct build *b,
+        uint32_t *addr_of) {
+	const struct hdr *h = hdr_of(s, m);
+	const char *imp = (const char *)at(s, m->addr + h->imports_off);
+	const char *abi = appstore_manifest(m, "abi", 0);
+	for (uint32_t k = 0; k < h->nimports; k++) {
+		const char *name = imp, *provider = imp + strlen(imp) + 1;
+		imp = provider + strlen(provider) + 1;
+		struct elfload_symbol sym;
+		int r = resolve(b, name, provider, &sym);
+		if (r == -ENOENT) {
+			snprintf(m->missing, sizeof(m->missing), "%s", name);
+			return fail(s, -ENOENT, "%s: %s no longer exports %s", m->name, provider, name);
+		}
+		if (r)
+			return fail(s, r, "%s: can't resolve %s", m->name, name);
+		for (unsigned bit = 0; bit < 64 && sym.structs >> bit; bit++) {
+			if (!(sym.structs >> bit & 1) || bit >= s->e.abi_count)
+				continue;
+			/* The module's manifest lists the versions it was built with. */
+			long v = elfload_abi_version(abi, s->e.abi[bit].name);
+			if (v < s->e.abi[bit].min || v > s->e.abi[bit].version) {
+				snprintf(m->missing, sizeof(m->missing), "%s", name);
+				return fail(s, -EPROTO, "%s: %s takes a newer struct %s", m->name, name,
+				        s->e.abi[bit].name);
+			}
+		}
+		if (addr_of)
+			addr_of[k] = sym.addr;
+	}
+	return 0;
+}
+
+static struct build relink_build(struct appstore *s, const struct appstore_module *m) {
+	return (struct build){.s = s, .kind = (int)hdr_of(s, m)->kind,
+	        .firmware = appstore_manifest(m, "firmware", 0) != NULL};
+}
+
 /* Writes record I again at a new place with its imports resolved now: a move (AVOID: the window
  * it leaves) or a relink. Each kept word is rebased by its regions' moves, an import's from the
  * addend it reads back with (relocs.h); a MAGIC_V2 record gets streams in place of its list. */
@@ -1095,45 +1136,21 @@ static int rewrite(struct appstore *s, unsigned i, uint32_t avoid_from, uint32_t
 			memcpy(buf, at(s, m->addr), oh->used);
 		}
 	}
-	struct build b = {.s = s, .kind = (int)h.kind, .firmware = appstore_manifest(m, "firmware", 0) != NULL};
+	struct build b = relink_build(s, m);
 	uint32_t old_base[ELFLOAD_REGIONS] = {m->addr + oh->code_off, oh->hot_va, oh->data_va};
 	uint32_t new_base[ELFLOAD_REGIONS] = {addr + h.code_off, h.hot_va, h.data_va};
 	uint32_t old_off[ELFLOAD_REGIONS] = {oh->code_off, oh->hot_off, oh->data_off};
 	uint32_t new_off[ELFLOAD_REGIONS] = {h.code_off, h.hot_off, h.data_off};
-	/* The imports again, in their veneers too. */
-	const char *imp = (const char *)at(s, m->addr + oh->imports_off);
-	for (uint32_t k = 0; !ret && k < h.nimports; k++) {
-		const char *name = imp, *provider = imp + strlen(imp) + 1;
-		imp = provider + strlen(provider) + 1;
-		struct elfload_symbol sym;
-		int r = resolve(&b, name, provider, &sym);
-		if (r == -ENOENT) {
+	if (!ret) {
+		ret = import_addresses(s, m, &b, addr_of);
+		if (ret == -ENOENT || ret == -EPROTO) {
 			m->state = APPSTORE_REBUILD;
 			m->broken = true;
-			snprintf(m->missing, sizeof(m->missing), "%s", name);
-			ret = fail(s, -ENOENT, "%s: %s no longer exports %s", m->name, provider, name);
-			break;
 		}
-		if (r) {
-			ret = fail(s, r, "%s: can't resolve %s", m->name, name);
-			break;
-		}
-		for (unsigned bit = 0; bit < 64 && sym.structs >> bit; bit++) {
-			if (!(sym.structs >> bit & 1) || bit >= s->e.abi_count)
-				continue;
-			/* The module's manifest lists the versions it was built with. */
-			const char *abi = appstore_manifest(m, "abi", 0);
-			long v = elfload_abi_version(abi, s->e.abi[bit].name);
-			if (v < s->e.abi[bit].min || v > s->e.abi[bit].version) {
-				m->state = APPSTORE_REBUILD;
-				m->broken = true;
-				snprintf(m->missing, sizeof(m->missing), "%s", name);
-				ret = fail(s, -EPROTO, "%s: %s takes a newer struct %s", m->name, name,
-				        s->e.abi[bit].name);
-			}
-		}
-		addr_of[k] = sym.addr;
-		uint32_t ven[2] = {0xE51FF004u, sym.addr};
+	}
+	/* The imports again, in their veneers too. */
+	for (uint32_t k = 0; !ret && k < h.nimports; k++) {
+		uint32_t ven[2] = {0xE51FF004u, addr_of[k]};
 		memcpy(buf + h.code_off + h.veneers + 8 * k, ven, 8);
 	}
 	if (!ret && b.waiting) {
@@ -1220,6 +1237,15 @@ unsigned appstore_stale(const struct appstore *s, uint32_t *bytes) {
 int appstore_relink(struct appstore *s) {
 	int first = 0;
 	uint32_t bytes;
+	compute_states(s);
+	/* A library may have got back what a module missed. */
+	for (unsigned i = 0; i < s->n; i++) {
+		struct appstore_module *m = &s->rec[i];
+		if (s->live[i] && m->broken) {
+			struct build b = relink_build(s, m);
+			m->broken = import_addresses(s, m, &b, NULL) != 0;
+		}
+	}
 	compute_states(s);
 	unsigned done = 0, total = appstore_stale(s, &bytes);
 	for (unsigned pass = 0; pass < APPSTORE_MAX; pass++) {
@@ -2159,19 +2185,60 @@ int appstore_open(struct appstore *s, const struct appstore_module *m) {
 	return open_one(s, (struct appstore_module *)m, 0);
 }
 
-void appstore_close(struct appstore *s, const struct appstore_module *cm) {
-	struct appstore_module *m = (struct appstore_module *)cm;
+/* Takes one opening of M back; FN for each module that is then no longer open. */
+static void let_go(struct appstore *s, struct appstore_module *m, appstore_fn *fn, void *ctx) {
 	if (m->opened <= 0 || --m->opened)
 		return;
-	if (m->hot_size && s->e.unmap && !in_memory(s))
-		s->e.unmap(s->e.ctx, m->hot_va, up(m->hot_size, APPSTORE_PAGE));
-	if (m->data_size && s->e.unmap)
-		s->e.unmap(s->e.ctx, m->data_va, up(m->data_size, APPSTORE_PAGE));
+	fn(ctx, s, m);
 	char provider[NAME_FIELD], min[16];
 	for (unsigned i = 0; requirement(m->manifest, m->manifest_len, i, provider, min); i++) {
 		struct appstore *in;
 		struct appstore_module *p = linked_provider(s, m, provider, &in);
 		if (p)
-			appstore_close(in, p);
+			let_go(in, p, fn, ctx);
 	}
+}
+
+/* let_go's counts back as they were. */
+static void take_back(struct appstore *s, struct appstore_module *m) {
+	if (m->opened++)
+		return;
+	char provider[NAME_FIELD], min[16];
+	for (unsigned i = 0; requirement(m->manifest, m->manifest_len, i, provider, min); i++) {
+		struct appstore *in;
+		struct appstore_module *p = linked_provider(s, m, provider, &in);
+		if (p)
+			take_back(in, p);
+	}
+}
+
+static void unmap_one(void *ctx, struct appstore *s, const struct appstore_module *m) {
+	(void)ctx;
+	if (m->hot_size && s->e.unmap && !in_memory(s))
+		s->e.unmap(s->e.ctx, m->hot_va, up(m->hot_size, APPSTORE_PAGE));
+	if (m->data_size && s->e.unmap)
+		s->e.unmap(s->e.ctx, m->data_va, up(m->data_size, APPSTORE_PAGE));
+}
+
+void appstore_close(struct appstore *s, const struct appstore_module *m) {
+	let_go(s, (struct appstore_module *)m, unmap_one, NULL);
+}
+
+void appstore_held(
+        struct appstore *s, const struct appstore_module *m, appstore_fn *fn, void *ctx) {
+	if (m->opened <= 0)
+		return;
+	let_go(s, (struct appstore_module *)m, fn, ctx);
+	take_back(s, (struct appstore_module *)m);
+}
+
+static void reset_one(void *ctx, struct appstore *s, const struct appstore_module *m) {
+	(void)ctx;
+	if (m->data_size && s->e.reset_data)
+		s->e.reset_data(s->e.ctx, m->data_va, up(m->data_size, APPSTORE_PAGE), at(s, m->data),
+		        m->data_init);
+}
+
+void appstore_reset(struct appstore *s, const struct appstore_module *m) {
+	appstore_held(s, m, reset_one, NULL);
 }

@@ -6,6 +6,16 @@
  */
 #include "sdk_stand_in_edit.h"
 
+#include <pthread.h>
+
+/* A thread that can't start, once no_thread is set. */
+static bool no_thread;
+static int start_thread(pthread_t *t, const pthread_attr_t *a, void *(*fn)(void *), void *arg) {
+	return no_thread ? EAGAIN : pthread_create(t, a, fn, arg);
+}
+#define pthread_create start_thread
+#include "../../../apps/documents/archivejob.c"
+#undef pthread_create
 #include "../../../apps/documents/documents.c"
 
 struct pdf {
@@ -20,8 +30,8 @@ struct pdf_job *pdf_job_start(const char *path, struct pdf *pdf, unsigned page,
 	(void)pdf;
 	(void)page;
 	(void)box;
-	*err = 0;
-	return (struct pdf_job *)&doc;
+	*err = no_thread ? -EAGAIN : 0;
+	return no_thread ? NULL : (struct pdf_job *)&doc;
 }
 bool pdf_job_done(const struct pdf_job *j) {
 	(void)j;
@@ -43,12 +53,18 @@ unsigned pdf_pages(const struct pdf *pdf) {
 void pdf_close(struct pdf *pdf) {
 	(void)pdf;
 }
+static atomic_bool slow_reads, slow_ends, slow_cancelled;
 int fw89_archive_read(const char *path, const char *dest, int index,
         int (*visitor)(void *ctx, const char *name, int64_t size), bool (*cancel)(void *ctx),
         void *ctx) {
-	(void)path;
 	(void)index;
-	(void)cancel;
+	if (strstr(path, "slow")) {
+		/* An entry that unpacks for long: it hears nothing of a cancel. */
+		atomic_store(&slow_reads, true);
+		while (!atomic_load(&slow_ends))
+			usleep(1000);
+		atomic_store(&slow_cancelled, cancel(ctx));
+	}
 	return dest ? -EIO : visitor(ctx, "a", 1);
 }
 int fw89_archive_zip(const char *path, bool (*cancel)(void *ctx), void *ctx) {
@@ -157,7 +173,38 @@ int main(void) {
 	retry(first, true);
 	CHECK(the_app.top == first);
 
+	/* A page job that can't start: the page shown and the keys stay. */
+	const struct fw89_key right = {.type = FW89_KEY_PRESS, .role = FW89_ROLE_RIGHT};
+	no_thread = true;
+	CHECK(key(first, &right) && !d->busy && !d->err && d->pdf && d->page == 0);
+	no_thread = false;
+	CHECK(key(first, &right) && d->page == 1);
+	finish();
+
+	/* Nor does an extraction that can't start hide the list. */
+	app->open(&the_app, "/data/b.zip");
+	finish();
+	no_thread = true;
+	start(d, EXTRACT);
+	CHECK(!d->busy && !d->err && d->count == 1);
+	no_thread = false;
+
+	/* An archive still being read is let go at once, for another document and at the close. */
+	alarm(20);
+	app->open(&the_app, "/data/slow.tar.gz");
+	while (!atomic_load(&slow_reads))
+		usleep(1000);
+	app->open(&the_app, "/data/b.zip");
+	finish();
+	CHECK(d->count == 1);
+	atomic_store(&slow_reads, false);
+	app->open(&the_app, "/data/slow.tar.gz");
+	while (!atomic_load(&slow_reads))
+		usleep(1000);
 	fw89_screen_pop(first);
 	app->destroy(&the_app);
+	atomic_store(&slow_ends, true);
+	usleep(200 * 1000);
+	CHECK(atomic_load(&slow_cancelled));
 	return failures != 0;
 }

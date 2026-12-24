@@ -150,6 +150,8 @@ struct appstore_env {
 	/* Maps SIZE bytes of RAM at VA for a module's variables: the first INIT_LEN from INIT, the
 	 * rest zero. 0 or a negative errno. */
 	int (*map_data)(void *ctx, uint32_t va, uint32_t size, const void *init, uint32_t init_len);
+	/* The same contents again in what map_data mapped there, which stays mapped. */
+	void (*reset_data)(void *ctx, uint32_t va, uint32_t size, const void *init, uint32_t init_len);
 	/* Maps hot code at VA: a RAM copy of SIZE bytes at FLASH if memory allows, the flash pages
 	 * themselves otherwise. Read-only and executable either way. */
 	int (*map_hot)(void *ctx, uint32_t va, uint32_t flash, uint32_t size);
@@ -267,6 +269,13 @@ void appstore_space(const struct appstore *s, uint32_t *free, uint32_t *total);
  * (counted). 0 or a negative errno (not READY, or out of memory). */
 int appstore_open(struct appstore *s, const struct appstore_module *m);
 void appstore_close(struct appstore *s, const struct appstore_module *m);
+/* FN for each module that appstore_close(M) would unmap: M and the libraries that nothing else has
+ * open, each in its store. FN opens and closes nothing. */
+typedef void appstore_fn(void *ctx, struct appstore *s, const struct appstore_module *m);
+void appstore_held(struct appstore *s, const struct appstore_module *m, appstore_fn *fn, void *ctx);
+/* The variables of open M, and of those libraries, as if M were closed and opened again; all stays
+ * mapped, and hot code is left alone. */
+void appstore_reset(struct appstore *s, const struct appstore_module *m);
 
 const char *appstore_state_name(int state);
 
