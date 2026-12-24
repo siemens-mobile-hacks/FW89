@@ -24,7 +24,7 @@ time_t test_time(time_t *t);
 static int64_t real_ms, mono_ms;
 static int32_t automatic = 1, zone;
 static unsigned sets, events, zones;
-static int64_t moved_by;
+static int64_t moved_by, profile_moved;
 
 int test_gettime(clockid_t c, struct timespec *ts) {
 	int64_t ms = c == CLOCK_REALTIME ? real_ms : mono_ms;
@@ -42,6 +42,10 @@ int test_settime(clockid_t c, const struct timespec *ts) {
 time_t test_time(time_t *t) {
 	assert(!t);
 	return real_ms / 1000;
+}
+
+void ui_sounds_clock_moved(int64_t seconds) {
+	profile_moved += seconds;
 }
 
 struct bus *sdk_port_bus(void) {
@@ -79,7 +83,7 @@ static void check_network(void) {
 	mono_ms = 100000;
 	real_ms = BUILD * 1000;
 	network_told(BUILD + 3600, 60, true, true);
-	assert(sets == 1 && real_ms == (BUILD + 3600) * 1000 + 500 && moved_by == 3600);
+	assert(sets == 1 && real_ms == (BUILD + 3600) * 1000 + 500 && moved_by == 3600 && profile_moved == 3600);
 	assert(zones == 1 && zone == 60 && events == 2);
 	/* As good as it was: nothing moves. */
 	network_told(BUILD + 3601, 60, true, true);
