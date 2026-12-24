@@ -110,7 +110,7 @@ struct fw89_media_group {
 	uint16_t year;              /* albums */
 	char name[FW89_MEDIA_TEXT]; /* "" for the unknown artist, album or genre; a folder's last part
 	                             */
-	char sub[FW89_MEDIA_TEXT];  /* albums: the artist; folders: the whole path */
+	char sub[FW89_MEDIA_TEXT];  /* albums: the artist; folders: the path, cut if longer */
 };
 
 #define FW89_STRUCT_V_MEDIA_STATUS 1

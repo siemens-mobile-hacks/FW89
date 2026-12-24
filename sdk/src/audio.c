@@ -84,6 +84,9 @@ void sdk_audio_from_status(const struct audiod_status *st, struct fw89_playback 
 	out->track = st->track;
 	out->position_ms = st->position_ms;
 	out->duration_ms = st->duration_ms;
+	/* A stop then leaves track 0, which is no return to the failed one. */
+	if ((int32_t)(st->track - last_error.track) > 0)
+		last_error.error = 0;
 }
 
 void sdk_audio_error_heard(uint32_t track, int32_t error) {

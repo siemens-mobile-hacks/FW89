@@ -84,7 +84,9 @@ int fw89_app_vibrate(fw89_app *app, unsigned strength, uint32_t ms);
 /* Restarts the phone as the END menu's Restart does: the shutdown screen, audio stopped, files
    synced, then powerd's reset. Returns at once; the phone goes on until then. (SDK 0.48) */
 void fw89_restart(void);
-/* Closes the app: destroys its screens, then calls its destroy. */
+/* Closes the app: destroys its screens, then calls its destroy. An app from a file may call it from
+   its own callback and start another app after it: its code and variables stay until the callback
+   has returned. Started again before that, it finds its variables as it left them. */
 void fw89_app_close(fw89_app *app);
 
 /*

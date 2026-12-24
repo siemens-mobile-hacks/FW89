@@ -20,7 +20,8 @@ add_executable(test_sdk test_sdk.c
 	"${FW89_ROOT}/sdk/src/text.c")
 set_target_properties(test_sdk PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
 target_include_directories(test_sdk PRIVATE "${FW89_ROOT}/sdk/include" "${FW89_ROOT}/sdk/src"
-	"${FW89_ROOT}/test/host/lib" "${FW89_ROOT}/platform/include" "${FW89_ROOT}/services/telephony/include")
+	"${FW89_ROOT}/test/host/lib" "${FW89_ROOT}/platform/include" "${FW89_ROOT}/services/telephony/include"
+	"${FW89_ROOT}/services/mediad/src")
 target_compile_definitions(test_sdk PRIVATE _POSIX_C_SOURCE=200809L)
 target_compile_options(test_sdk PRIVATE -g -O1 ${SDK_WARNINGS} ${SDK_SANITIZE})
 target_link_options(test_sdk PRIVATE ${SDK_SANITIZE})
@@ -53,3 +54,18 @@ add_test(NAME sdk.test_threads COMMAND test_threads)
 add_test(NAME sdk.api_table_check COMMAND "${FW89_PYTHON}" "${FW89_ROOT}/tools/sdk/gen_api_table.py" --check)
 add_test(NAME sdk.api_table_self_test
 	COMMAND "${FW89_PYTHON}" "${FW89_ROOT}/tools/sdk/gen_api_table.py" --self-test)
+
+# An app may include any public header alone (fw89/fw89.h).
+file(GLOB_RECURSE public_headers CONFIGURE_DEPENDS RELATIVE "${FW89_ROOT}/sdk/include"
+	"${FW89_ROOT}/sdk/include/fw89/*.h")
+set(header_srcs)
+foreach(header ${public_headers})
+	string(MAKE_C_IDENTIFIER "${header}" id)
+	set(src "${CMAKE_CURRENT_BINARY_DIR}/headers/${id}.c")
+	file(CONFIGURE OUTPUT "${src}" CONTENT "#include <${header}>\ntypedef int ${id}_alone;\n")
+	list(APPEND header_srcs "${src}")
+endforeach()
+add_library(sdk_headers_alone OBJECT ${header_srcs})
+set_target_properties(sdk_headers_alone PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
+target_include_directories(sdk_headers_alone PRIVATE "${FW89_ROOT}/sdk/include")
+target_compile_options(sdk_headers_alone PRIVATE ${SDK_WARNINGS})

@@ -32,6 +32,7 @@
 #include <time.h>
 
 #include "check.h"
+#include "internal.h"
 #include "sdk_port.h"
 
 static char settings_dir[512], apps_dir[512];
@@ -300,6 +301,37 @@ static void test_media(const char *dir) {
 	CHECK_STR(fw89_media_format_name(FW89_FMT_MP3), "MP3");
 }
 
+/* A folder's name is its path's last part also when the path is longer than the group's text. */
+static void test_media_folders(const char *dir) {
+	static const char *const folders[] = {"/card/Music",
+	        "/card/Музыка/Русский рок/Гражданская оборона/1989 - Русское поле экспериментов/Диск 2 - Бонусы"};
+	static const char *const names[] = {"Music", "Диск 2 - Бонусы"};
+	char path[600];
+	snprintf(path, sizeof(path), "%s/library.idx", dir);
+	struct mdxb *b = mdxb_new(2);
+	CHECK(b != NULL);
+	if (!b)
+		return;
+	for (unsigned i = 0; i < 2; i++) {
+		struct mdxb_entry e = {.folder = folders[i], .name = "a.mp3", .title = "", .artist = "",
+		        .album_artist = "", .album = "", .genre = ""};
+		CHECK_INT(mdxb_add(b, &e), 0);
+	}
+	CHECK_INT(mdxb_write(b, path, 1, NULL), 0);
+	mdxb_free(b);
+	sdk_media_set_dir(dir);
+	CHECK_INT(fw89_media_count(FW89_MV_FOLDERS, FW89_MEDIA_NONE), 2);
+	for (unsigned i = 0; i < 2; i++) {
+		struct fw89_media_group g;
+		uint32_t id;
+		CHECK_INT(fw89_media_ids(FW89_MV_FOLDERS, FW89_MEDIA_NONE, i, &id, 1), 1);
+		CHECK_INT(fw89_media_group(FW89_MV_FOLDERS, id, &g), 0);
+		CHECK_STR(g.name, names[i]);
+		CHECK(!strncmp(g.sub, folders[i], strlen(g.sub)));
+	}
+	sdk_media_close_index();
+}
+
 /* Names as Files sorts them: numbers by value, case and accents ignored, then bytes. */
 static void test_names(void) {
 	CHECK_INT(fw89_collate("Track 2.mp3", "Track 10.mp3"), -1);
@@ -364,20 +396,20 @@ static void *serve_status(void *arg) {
 }
 
 /* The state has the last error until a later track opens: also a failed open's, which leaves
- * audiod at the track before. */
+ * audiod at the track before or at none (0). A stop of the later one doesn't bring it back. */
 static void test_audio_error(void) {
-	static const uint32_t tracks[] = {5, 5, 6, 7};
-	static const int32_t errors[] = {0, -ENOENT, -ENOENT, 0};
+	static const uint32_t tracks[] = {5, 5, 6, 0, 7, 0};
+	static const int32_t errors[] = {0, -ENOENT, -ENOENT, -ENOENT, 0, 0};
 	struct fw89_playback pb;
 	struct bus *ui = bus_open(BUS_EP_UI, 0), *audiod = bus_open(BUS_EP_AUDIOD, 0);
 	CHECK(ui && audiod);
 	if (!ui || !audiod)
 		return;
-	struct status_server s = {.bus = audiod, .tracks = tracks, .n = 4};
+	struct status_server s = {.bus = audiod, .tracks = tracks, .n = 6};
 	pthread_t thread;
 	CHECK_INT(pthread_create(&thread, NULL, serve_status, &s), 0);
 	sdk_port_init(ui);
-	for (unsigned i = 0; i < 4; i++) {
+	for (unsigned i = 0; i < 6; i++) {
 		CHECK_INT(fw89_audio_state(&pb), 0);
 		CHECK_INT(pb.track, tracks[i]);
 		CHECK_INT(pb.error, errors[i]);
@@ -385,6 +417,10 @@ static void test_audio_error(void) {
 			sdk_audio_error_heard(6, -ENOENT);
 	}
 	pthread_join(thread, NULL);
+	/* A later track that only an event told of. */
+	sdk_audio_error_heard(8, -EIO);
+	sdk_audio_from_status(&(struct audiod_status){.track = 9}, &pb);
+	CHECK_INT(sdk_audio_error_at(0), 0);
 	sdk_port_init(NULL);
 	bus_close(audiod);
 	bus_close(ui);
@@ -462,6 +498,7 @@ int main(int argc, char *argv[]) {
 	test_audio();
 	test_sms_without_service();
 	test_media(argv[1]);
+	test_media_folders(argv[1]);
 	test_names();
 	test_beep();
 	test_audio_error();

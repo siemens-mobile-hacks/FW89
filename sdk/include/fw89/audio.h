@@ -61,7 +61,7 @@ int fw89_audio_pause(void);
 int fw89_audio_stop(void);
 int fw89_audio_seek(uint32_t ms);
 /* The current state; returns 0 or -ENOSYS (then only volume is filled in). A file that didn't open
-   leaves the track before it, with error set. */
+   leaves track 0 or the track before it, with error set until a later track opens. */
 int fw89_audio_state(struct fw89_playback *out);
 /* The state as of the last event the UI received: never waits for audiod. */
 int fw89_audio_state_cached(struct fw89_playback *out);

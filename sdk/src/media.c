@@ -16,6 +16,7 @@
 #include <mediad/index.h>
 #include <mediad/msg.h>
 #include <mediad/thumbs.h>
+#include <text/text.h>
 
 #include <fw89/audio.h>
 #include <fw89/media.h>
@@ -290,9 +291,11 @@ int fw89_media_group(int view, uint32_t id, struct fw89_media_group *out) {
 			struct mdx_folder f;
 			if (mdx_folder(&idx, id, &f) != MDX_OK)
 				return -ENOENT;
-			str(f.path, out->sub, sizeof(out->sub));
-			const char *slash = strrchr(out->sub, '/');
-			snprintf(out->name, sizeof(out->name), "%s", slash ? slash + 1 : out->sub);
+			static char path[MDX_PATH_MAX]; /* off the UI thread's stack */
+			str(f.path, path, sizeof(path));
+			const char *slash = strrchr(path, '/');
+			tx_utf8_copy(out->name, sizeof(out->name), slash ? slash + 1 : path);
+			tx_utf8_copy(out->sub, sizeof(out->sub), path);
 			out->songs = f.count;
 			return 0;
 		}
