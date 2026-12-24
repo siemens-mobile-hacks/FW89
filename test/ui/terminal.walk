@@ -42,11 +42,13 @@ emu-only shot fw89-power
 # A screenshot from the switcher: the * that closed it opens no symbols (host: held-keys.walk).
 emu-only key app_switcher
 emu-only key star
-emu-only await terminal/console
+# This run's card is only pretended (ui-status card=1), so the picture can't be saved.
+emu-only await terminal/console+error
+emu-only key center
+emu-only expect terminal/console
 type 3399
 key star:long
 key center
-emu-only await menu
 expect menu
 key soft_right
 expect home
