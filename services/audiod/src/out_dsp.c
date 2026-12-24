@@ -59,6 +59,37 @@ static uint64_t now_ns(void) {
 	return (uint64_t)t.tv_sec * 1000000000 + t.tv_nsec;
 }
 
+/* Where the output thread's time goes while the sound goes to Bluetooth, for a phone's log. What
+ * the others leave is waiting for the decoder. */
+static struct {
+	uint64_t since, samples, dsp, queue, idle;
+	struct cpu_snapshot cpu;
+} meter;
+
+enum { METER_MS = 10000, METER_MIN_MS = 1000 };
+
+static void meter_start(void) {
+	memset(&meter, 0, sizeof(meter));
+	meter.since = now_ns();
+	cpu_stats_snapshot(&meter.cpu);
+}
+
+static void meter_report(unsigned min_ms) {
+	unsigned ms = (unsigned)((now_ns() - meter.since) / 1000000);
+	if (ms < min_ms)
+		return;
+	struct cpu_snapshot cpu;
+	struct cpu_load load = {0};
+	cpu_stats_snapshot(&cpu);
+	cpu_load(&meter.cpu, &cpu, &load);
+	unsigned dsp = meter.dsp / 1000000, queue = meter.queue / 1000000, idle = meter.idle / 1000000;
+	unsigned known = dsp + queue + idle;
+	printf("audiod: bluetooth ms=%u played=%u dsp=%u queue=%u ahead=%u decoder=%u cpu=%u%%\n", ms,
+	        (unsigned)(meter.samples * 500 / wireless), dsp, queue, idle, ms > known ? ms - known : 0,
+	        load.pct);
+	meter_start();
+}
+
 /*
  * A DSP that hangs while the route opens fails the start with a timeout, and the manager restarts
  * it (D123). Without a second try the player would pause the track, and a video's sound would stay
@@ -86,6 +117,7 @@ static int o_start(void *ctx, unsigned int rate, unsigned int output, unsigned i
 	wireless = sink_rate();
 	if (wireless) {
 		next_sample = now_ns();
+		meter_start();
 		if (rate == wireless)
 			return 0;
 		wireless = 0;
@@ -123,19 +155,31 @@ static uint16_t digital_gain(unsigned level, uint16_t trim) {
 	return bt_audio_gain(level, gain);
 }
 
+static int bt_granule(const struct dsp_direct_granule *g, unsigned int *cookie, int16_t *out) {
+	uint64_t start = now_ns();
+	int n = dsp_pcm_bt_granule(g, cookie, out);
+	meter.dsp += now_ns() - start;
+	return n;
+}
+
 static void pace(size_t n) {
 	next_sample += (uint64_t)n * 500000000 / wireless;
 	uint64_t now = now_ns();
-	if (next_sample > now)
+	if (next_sample > now) {
 		nanosleep(&(struct timespec){.tv_nsec = next_sample - now}, NULL);
-	else if (now - next_sample > 100000000)
+		meter.idle += now_ns() - now;
+	} else if (now - next_sample > 100000000)
 		next_sample = now;
+	meter.samples += n;
+	meter_report(METER_MS);
 }
 
 static int wireless_write(const int16_t *s, size_t n, bool analyzed) {
 	if (wireless != (analyzed ? bt_sbc_rate() : bt_audio_rate()))
 		return -ENOTCONN;
+	uint64_t start = now_ns();
 	int rc = analyzed ? bt_audio_write_bands(s, n) : bt_audio_write(s, n);
+	meter.queue += now_ns() - start;
 	if (!rc)
 		pace(n);
 	return rc;
@@ -211,7 +255,7 @@ static int flac_group(void *ctx, unsigned head, unsigned frames) {
 	} else if (wireless != bt_sbc_rate()) {
 		s->err = -ENOTCONN;
 	} else {
-		int n = dsp_pcm_bt_granule(&g, s->cookie, bands);
+		int n = bt_granule(&g, s->cookie, bands);
 		s->err = n > 0 ? wireless_write(bands, n, true) : n;
 	}
 	if (!s->err)
@@ -256,7 +300,9 @@ static int o_direct_granule(void *ctx, const struct dec_direct_granule *g, unsig
 			return -ENOTSUP;
 		if (wireless != bt_audio_rate())
 			return -ENOTCONN;
+		uint64_t start = now_ns();
 		int rc = bt_audio_write_aac((const uint8_t *)g->job, g->head, wireless_level);
+		meter.queue += now_ns() - start;
 		if (!rc)
 			pace(2048);
 		return rc;
@@ -266,7 +312,7 @@ static int o_direct_granule(void *ctx, const struct dec_direct_granule *g, unsig
 	if (wireless) {
 		if (wireless != bt_sbc_rate())
 			return -ENOTCONN;
-		int n = dsp_pcm_bt_granule(&dg, cookie, bands);
+		int n = bt_granule(&dg, cookie, bands);
 		return n > 0 ? wireless_write(bands, n, true) : n;
 	}
 	return dsp_pcm_direct_granule(&dg, cookie);
@@ -300,6 +346,8 @@ static int o_direct_gain(void *ctx, uint16_t gain) {
 
 static int o_stop(void *ctx) {
 	(void)ctx;
+	if (wireless)
+		meter_report(METER_MIN_MS);
 	int err = wireless ? o_direct_end(ctx) : dsp_pcm_stop();
 	wireless = 0;
 	cpu_request(CPU_CLIENT_AUDIO, CPU_LEVEL_6M5);

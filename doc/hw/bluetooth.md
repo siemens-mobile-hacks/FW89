@@ -110,10 +110,13 @@ for that link and doesn't end it.
 An audio link sends `0xFF0C` with `00 00` (sleep off) with its first media packet and `01 01` again
 after 5 s without traffic or at the end of the link, so that the controller isn't woken for each
 packet. The phone doesn't enter deep sleep meanwhile. `00 00` is accepted by the emulator; no stock
-use of it is known, and a phone logs `controller sleep change refused` if it isn't. The end of each
-stretch of audio logs `bluetooth: audio packets=N ms=N writing=N ms slowest=N ms longest without
-credits=N ms awake=<0|1>`: a long write is a slow controller wake-up, a long wait without credits a
-slow radio.
+use of it is known, and a phone logs `controller sleep change refused` if it isn't. Every 10 s
+of audio and the end of a stretch log `bluetooth: audio packets=N ms=N writing=N ms slowest=N ms
+longest without credits=N ms awake=<0|1>`: a long write is a slow controller wake-up, a long wait
+without credits a slow radio. audiod logs `audiod: bluetooth ms=N played=N dsp=N queue=N ahead=N
+decoder=N cpu=N%` as often: `played` below `ms` is sound that falls behind, and the others are the
+output thread's time in the DSP, waiting for room in Bluetooth's queue, ahead of time, and waiting
+for the decoder.
 
 Not known: whether the real controller sleeps between sniff intervals, and whether it sleeps on an
 open link without sniff mode. The emulator's controller sleeps on any quiet link, and btvirt refuses

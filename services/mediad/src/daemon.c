@@ -470,6 +470,10 @@ static void scan_step(struct daemon *d) {
 		return;
 	d->scanning = false;
 	d->scan_result = r;
+	struct mediad_scan_stats st;
+	mediad_scan_stats(d->md, &st);
+	printf("mediad: scan %d in %u ms, %u files, %u read\n", r, (unsigned)st.elapsed_ms,
+	        (unsigned)st.files, (unsigned)st.parsed);
 	if (r == MEDIAD_EOK && d->set && settings_get_int(d->set, KEY_INDEX_LEGACY) != d->scan_legacy)
 		settings_set_int(d->set, KEY_INDEX_LEGACY, d->scan_legacy);
 	if (d->rescan)

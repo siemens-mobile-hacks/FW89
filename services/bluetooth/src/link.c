@@ -150,13 +150,18 @@ static void stream_started(struct link *l) {
 }
 
 /* Tells a slow controller wake-up (write) from a slow radio (credits) in a phone's log. */
+static void stream_report(struct link *l, uint32_t end) {
+	printf("bluetooth: audio packets=%u ms=%lu writing=%u ms slowest=%u ms longest without credits=%u ms awake=%d\n",
+	       l->stream_packets, (unsigned long)(end - l->stream_at), l->write_ms, l->slowest_write,
+	       l->longest_starved, l->request->kept_awake);
+}
+
 static void stream_ended(struct link *l) {
 	if (!l->streaming)
 		return;
 	l->streaming = false;
-	printf("bluetooth: audio packets=%u ms=%lu writing=%u ms slowest=%u ms longest without credits=%u ms awake=%d\n",
-	       l->stream_packets, (unsigned long)(l->traffic_at - l->stream_at), l->write_ms, l->slowest_write,
-	       l->longest_starved, l->request->kept_awake);
+	if (l->stream_packets)
+		stream_report(l, l->traffic_at);
 }
 
 static int transmit(struct link *l) {
@@ -262,6 +267,11 @@ static int transmit(struct link *l) {
 	if (!rc && l->media_packet && l->sent == l->total) {
 		l->media_packet = false;
 		l->stream_packets++;
+		if (tick() - l->stream_at >= 10000) {
+			stream_report(l, tick());
+			l->streaming = false;
+			stream_started(l);
+		}
 		/* No FIFO time slicing. With continuous credits even the RX wait
 		 * can return immediately. Let the UI run between packets, and the
 		 * lower-priority decoder refill if the queue never drains. */
