@@ -9,7 +9,7 @@
 #include <string.h>
 
 #include "html.h"
-#include "url.h"
+#include <fw89/system/url.h>
 
 static int failures;
 

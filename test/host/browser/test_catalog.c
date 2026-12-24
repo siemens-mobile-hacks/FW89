@@ -1,0 +1,33 @@
+/* SPDX-License-Identifier: MIT */
+#include <assert.h>
+#include <stdlib.h>
+#include <string.h>
+#include <fw89/system/catalog.h>
+
+#define HASH "1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef"
+#define FILE_FIELDS(ext)                                                        \
+	"\"name\":\"demo\",\"version\":\"1.0\",\"size\":3027118,\"sha256\":\"" HASH \
+	"\",\"url\":\"/files/" HASH ext "\""
+#define BUILD "\"build\":\"sgold2-240x320\","
+
+int main(void) {
+	struct catalog c;
+	char apps[] = "{\"schema\":1,\"total\":12,\"apps\":[{" FILE_FIELDS(
+	        ".pkg89") ",\"icon\":87,\"title\":\"Demo\",\"description\":\"hello\\nworld\","
+	                  "\"screenshots\":[\"/files/" HASH ".png\"]}]}";
+	assert(!fw89_catalog_read(&c, apps, strlen(apps), "sgold2-240x320", "EL71", false));
+	assert(c.count == 1 && c.total == 12 && c.items[0].file.size == 3027118);
+	assert(c.items[0].icon == 87 && c.items[0].nshots == 1);
+	assert(!strcmp(c.items[0].description, "hello\nworld"));
+	free(c.items);
+	char updates[] = "{\"schema\":1,\"updates\":[{" BUILD "\"models\":[\"e71\"]," FILE_FIELDS(
+	        ".upd89") "},{" BUILD
+	                  "\"models\":[\"el71\",\"e71\"]," FILE_FIELDS(
+	                          ".upd89") ",\"apps\":{" FILE_FIELDS(".pkg89") "}}]}";
+	assert(!fw89_catalog_read(&c, updates, strlen(updates), "sgold2-240x320", "EL71", true));
+	assert(c.count == 1 && c.items[0].bundle.size == 3027118);
+	free(c.items);
+	char invalid[] = "{\"schema\":1,\"apps\":[{\"url\":\"https://other.example/\"}]}";
+	assert(fw89_catalog_read(&c, invalid, strlen(invalid), "", "", false) < 0);
+	return 0;
+}

@@ -58,6 +58,7 @@ line here; one about the hardware gets it in [hw/README.md](hw/README.md).
 | [../sdk/README.md](../sdk/README.md) | the SDK's calls |
 | [../sdk/guide.md](../sdk/guide.md) | building programs, apps and packages |
 | [apps-store.md](apps-store.md) | installed packages: the apps area, its format, linking, installing |
+| [market.md](market.md) | App store, downloads and system updates |
 | [browser.md](browser.md) | the web browser, HTTPS and the network configuration |
 | [../apps/terminal/README.md](../apps/terminal/README.md) | the Terminal app's commands |
 | [gsm-cell-monitor.md](gsm-cell-monitor.md) | the Cell monitor app |

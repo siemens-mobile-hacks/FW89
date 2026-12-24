@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * A strict JSON reader (RFC 8259) for the files of themes, in one pass over the text. Strings are
+ * A strict JSON reader (RFC 8259) for themes and the catalog. Strings are NUL-terminated and
  * decoded in place, where they can only become shorter, so they stay valid as long as the text. The
  * names of the open objects' members are kept on a stack, so that a name used twice in an object is
  * found.
@@ -29,7 +29,7 @@ enum json_type {
 struct json_value {
 	enum json_type type;
 	struct json_string str; /* J_STRING */
-	int integer;            /* J_INTEGER, cut to 1000 */
+	int integer;            /* J_INTEGER, magnitude capped at INT_MAX */
 };
 
 /* The callbacks (each may be NULL) know their place in the text by a number, "where": the first
@@ -41,6 +41,8 @@ struct json {
 	/* After it. */
 	void (*member)(
 	        void *ctx, int where, const struct json_string *name, const struct json_value *v);
+	/* Where to read each element of an array of objects (default 0). */
+	int (*item)(void *ctx, int where);
 	/* After an element of an array. */
 	void (*element)(void *ctx, int where, const struct json_value *v);
 

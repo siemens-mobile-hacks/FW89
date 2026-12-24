@@ -14,9 +14,9 @@
 
 #include <fw89/fw89.h>
 
-#include "fetch.h"
+#include <fw89/system/fetch.h>
 #include "html.h"
-#include "url.h"
+#include <fw89/system/url.h>
 
 #define POLL_MS 200
 #define PAGE_MAX 8192 /* text per page: a label holds its text twice in LVGL's heap */
