@@ -160,7 +160,7 @@ static void draw_line(fw89_screen *s) {
 		lv_obj_set_style_text_font(t->f.label, font, 0);
 		t->f.scroll = 0;
 	}
-	ui_mtfield_draw(&t->f, &t->m, t->prompt, UI_C_ACCENT, NULL);
+	ui_mtfield_draw(&t->f, &t->m, t->prompt, UI_C_ACCENT);
 	int32_t line = lv_font_get_line_height(font);
 	int32_t lines = lv_obj_get_height(t->f.label) / line;
 	if (lines > 3)

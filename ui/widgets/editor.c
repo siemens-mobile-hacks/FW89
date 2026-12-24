@@ -28,8 +28,7 @@ struct ui_editor {
 	struct prediction *t9;
 	bool (*done)(fw89_screen *s, const char *text, const char **why);
 	int (*count)(const char *, unsigned *, unsigned *);
-	char *title, *ext;
-	unsigned ext_len;
+	char *title;
 	bool prose, selecting, secret;
 	unsigned anchor;
 	bool opened_empty;   /* the left softkey cancels while the field is empty */
@@ -130,6 +129,16 @@ static void strip(struct ui_editor *e) {
 	}
 }
 
+/* With the cursor at the start the right softkey leaves the editor. Prose stays: a held Clear
+ * must not drop a message with text after the cursor. */
+static bool nothing_to_clear(const struct ui_editor *e) {
+	return e->m.len == 0 || (e->m.cur == 0 && !e->prose);
+}
+
+static const char *right_key(const struct ui_editor *e) {
+	return !nothing_to_clear(e) ? "ui.clear" : e->m.len ? "ui.cancel" : "ui.back";
+}
+
 /* The left softkey in a predictive editor, as in the stock's T9 editor (doc/ui/stock-t9.md). */
 enum left {
 	LEFT_DONE,
@@ -165,7 +174,7 @@ static void draw_secret(struct ui_editor *e) {
 		}
 	}
 	*q = '\0';
-	ui_mtfield_draw(&e->f, &shown, NULL, UI_C_TEXT, NULL);
+	ui_mtfield_draw(&e->f, &shown, NULL, UI_C_TEXT);
 }
 
 static void redraw(fw89_screen *s) {
@@ -178,7 +187,7 @@ static void redraw(fw89_screen *s) {
 	if (e->secret)
 		draw_secret(e);
 	else
-		ui_mtfield_draw(&e->f, m, NULL, UI_C_TEXT, e->ext);
+		ui_mtfield_draw(&e->f, m, NULL, UI_C_TEXT);
 	if (e->prose) {
 		lv_obj_t *label = e->f.label;
 		lv_label_set_text_selection_start(
@@ -189,7 +198,7 @@ static void redraw(fw89_screen *s) {
 
 	char n[24];
 	ui_label_update(e->meta_l, e->selecting ? ui_tr("edit.mark") : mt_lang_label(m->lang));
-	unsigned used = m->len + e->ext_len, limit = m->max + e->ext_len;
+	unsigned used = m->len, limit = m->max;
 	if (e->count)
 		e->count(m->text, &used, &limit);
 	snprintf(n, sizeof(n), "%u/%u", used, limit);
@@ -208,7 +217,7 @@ static void redraw(fw89_screen *s) {
 	                               : cancel        ? "ui.cancel"
 	                                               : "ui.done"));
 	s->sk_icon = cancel ? FW89_ICON_X : FW89_ICON_CHECK;
-	ui_strset(&s->sk_right, ui_tr(m->len ? "ui.clear" : "ui.back"));
+	ui_strset(&s->sk_right, ui_tr(right_key(e)));
 	ui_screen_refresh_softkeys(s);
 	ui_changed();
 }
@@ -256,7 +265,6 @@ void ui_editor_free(fw89_screen *s) {
 		lv_free(e->t9);
 	}
 	lv_free(e->title);
-	lv_free(e->ext);
 	lv_free(e);
 	s->editor = NULL;
 }
@@ -302,7 +310,7 @@ static void save(fw89_screen *s, bool soft) {
 		fw89_screen_pop(s);
 		return;
 	}
-	snprintf(text, sizeof(text), "%s%s", e->m.text, e->ext ? e->ext : "");
+	snprintf(text, sizeof(text), "%s", e->m.text);
 	if (!e->done || e->done(s, text, &why)) {
 		fw89_screen_pop(s);
 		return;
@@ -722,7 +730,7 @@ bool ui_editor_key(fw89_screen *s, const struct fw89_key *k) {
 	}
 	switch (k->role) {
 		case FW89_ROLE_SOFT_RIGHT:
-			if (m->len == 0)
+			if (nothing_to_clear(e))
 				return !press; /* back: the convention pops the screen */
 			if (nav)
 				mt_erase(m);
@@ -767,7 +775,7 @@ static void editor_build(fw89_screen *s) {
 	fw89_title_pill(s, mode(e, pill, sizeof(pill)));
 	bool cancel = e->opened_empty && e->m.len == 0;
 	fw89_softkeys(s, ui_tr(cancel ? "ui.cancel" : "ui.done"),
-	        cancel ? FW89_ICON_X : FW89_ICON_CHECK, ui_tr(e->m.len ? "ui.clear" : "ui.back"));
+	        cancel ? FW89_ICON_X : FW89_ICON_CHECK, ui_tr(right_key(e)));
 	s->body = UI_BODY_EDITOR;
 }
 
@@ -783,23 +791,27 @@ static fw89_screen *push(
         fw89_app *app, const struct fw89_editor_def *def, void *ctx, enum input input) {
 	struct ui_editor *e = lv_malloc_zeroed(sizeof(*e));
 	LV_ASSERT_MALLOC(e);
-	unsigned ext_len = def->ext ? (unsigned)tx_utf8_length(def->ext) : 0;
-	unsigned max = def->max > ext_len ? def->max - ext_len : 1;
+	bool ext = def->ext && def->ext[0];
+	size_t size = (def->text ? strlen(def->text) : 0) + (ext ? strlen(def->ext) : 0) + 1;
+	char *whole = lv_malloc(size);
+	LV_ASSERT_MALLOC(whole);
+	lv_snprintf(whole, size, "%s%s", def->text ? def->text : "", ext ? def->ext : "");
 	e->secret = input == SECRET;
-	mt_init(&e->m, def->text ? def->text : "",
-	        ui_lang_get() == UI_LANG_RU && !e->secret ? MT_RU : MT_EN, max, def->fat_name);
+	mt_init(&e->m, whole, ui_lang_get() == UI_LANG_RU && !e->secret ? MT_RU : MT_EN,
+	        def->max ? def->max : 1, def->fat_name);
+	lv_free(whole);
+	if (ext)
+		e->m.cur = (unsigned)tx_utf8_length(def->text ? def->text : "");
 	if (e->secret) /* no capital where a sentence would have one */
 		e->m.mode = MT_LOWER;
 	if (def->digits)
 		mt_toggle_digits(&e->m);
-	e->prose = input == PROSE && !def->digits && !def->fat_name && !ext_len;
+	e->prose = input == PROSE && !def->digits && !def->fat_name && !ext;
 	if (HAS_T9 && e->prose && enabled(FW89_SYS_T9))
 		e->t9 = lv_malloc_zeroed(sizeof(*e->t9));
 	e->count = def->count;
 	e->done = def->done;
 	e->title = ui_strdup(def->title);
-	e->ext = ui_strdup(def->ext);
-	e->ext_len = ext_len;
 	e->opened_empty = !def->text || !def->text[0];
 	return ui_screen_push_with(app, &editor_def, ctx, e);
 }

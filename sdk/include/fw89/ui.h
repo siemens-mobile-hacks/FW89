@@ -298,7 +298,7 @@ void fw89_el_refresh_area(fw89_screen *s, fw89_el el, int x, int y, int w, int h
 struct fw89_editor_def {
 	const char *title;
 	const char *text; /* initial text */
-	const char *ext;  /* kept and shown dimmed after the text ("" for none); not editable */
+	const char *ext;  /* a file name's end, editable too: the cursor starts before it; "" for none */
 	unsigned max;     /* characters, extension included (255 for FAT long names) */
 	bool fat_name;    /* leave out \ / : * ? " < > | */
 	/* Left softkey or Centre, with the text and the extension. Return true to close the editor,

@@ -473,8 +473,8 @@ EL71's, as facts from its firmware (the addresses are below, under *Letters*).
 - *Header:* the title and the input-mode pill: `Abc`, `abc`, `ABC`, `123` (Russian letters:
   `Абв`, `абв`, `АБВ`).
 - *Field:* three lines, accent border. The name has a blinking cursor; the letter being chosen is
-  underlined on a tinted background. The extension is kept and shown dimmed after the cursor; it
-  can't be edited.
+  underlined on a tinted background. Renaming a file starts with the cursor before the extension,
+  which can be changed like the rest of the name.
 - *Below the field:* the alphabet (`EN`/`RU`) and a length counter out of 255 (FAT long names).
 - *Candidate strip:* while a key is cycling, all its characters, with the current one
   highlighted: one row, or two even ones when they don't fit (key 0's fifteen on both screens).
@@ -482,8 +482,8 @@ EL71's, as facts from its firmware (the addresses are below, under *Letters*).
   `.,!?`, `1` Space, and the holds with an underlined key: hold `#` `123`, hold `*` the code of
   the other alphabet (`RU` or `EN`). In a prose editor (above) `#` reads *T9 on* or *T9 off* and
   hold `#` *Modes*.
-- *Softkeys:* Done, the check icon, and on the right *Clear* while the field has text or *Back*
-  when it is empty.
+- *Softkeys:* Done, the check icon, and on the right *Clear*, *Cancel* while the cursor is at the start
+  of the text (it leaves without a change; not in a prose editor), or *Back* when the field is empty.
 - *Keys:*
   - 2–9: letters. A press within 1 s cycles to the next one; a pause or another key commits.
   - 0: the punctuation `.,?!'"0+-()@/:_`. 1: space, then `1`. (The stock's 1 has a newline between
