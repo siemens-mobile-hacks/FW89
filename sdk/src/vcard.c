@@ -1,0 +1,505 @@
+/* SPDX-License-Identifier: MIT */
+/* vCard 2.1, 3.0 and 4.0, as far as a contact here holds them. Adapted from 7cmOS sdk/src/vcard.c,
+ * which reads a whole card into memory; here a line at a time is enough, as photos are skipped. */
+#include <errno.h>
+#include <stdio.h>
+#include <string.h>
+#include <strings.h>
+#include <unistd.h>
+
+#include <text/text.h>
+
+#include <fw89/settings.h>
+
+#include "vcard.h"
+
+uint32_t vcard_crc32(uint32_t crc, const void *data, size_t len) {
+	static const uint32_t nibble[16] = {0x00000000, 0x1DB71064, 0x3B6E20C8, 0x26D930AC, 0x76DC4190,
+	        0x6B6B51F4, 0x4DB26158, 0x5005713C, 0xEDB88320, 0xF00F9344, 0xD6D6A3E8, 0xCB61B38C,
+	        0x9B64C2B0, 0x86D3D2D4, 0xA00AE278, 0xBDBDF21C};
+	const uint8_t *p = data;
+	crc = ~crc;
+	while (len--) {
+		crc ^= *p++;
+		crc = crc >> 4 ^ nibble[crc & 15];
+		crc = crc >> 4 ^ nibble[crc & 15];
+	}
+	return ~crc;
+}
+
+/* --- Lines -------------------------------------------------------------------------------- */
+
+void vcard_reader_init(struct vcard_reader *r, int fd, uint32_t pos) {
+	memset(r, 0, sizeof(*r));
+	r->fd = fd;
+	r->pos = pos;
+}
+
+static int peek(struct vcard_reader *r) {
+	if (r->at == r->have) {
+		if (r->err)
+			return -1;
+		ssize_t n;
+		do
+			n = read(r->fd, r->buf, sizeof(r->buf));
+		while (n < 0 && errno == EINTR);
+		if (n < 0)
+			r->err = -errno;
+		if (n <= 0)
+			return -1;
+		r->at = 0;
+		r->have = (uint16_t)n;
+	}
+	return r->buf[r->at];
+}
+
+static int take(struct vcard_reader *r) {
+	int c = peek(r);
+	if (c >= 0) {
+		r->crc = vcard_crc32(r->crc, &r->buf[r->at++], 1);
+		r->pos++;
+	}
+	return c;
+}
+
+static bool quoted_printable(const char *line, size_t len) {
+	static const char want[] = "QUOTED-PRINTABLE";
+	const char *colon = memchr(line, ':', len);
+	for (const char *p = line; colon && p + sizeof(want) - 1 <= colon; p++)
+		if (!strncasecmp(p, want, sizeof(want) - 1))
+			return true;
+	return false;
+}
+
+/* The next line with its continuations; what doesn't fit is dropped. False at the end. */
+static bool read_line(struct vcard_reader *r) {
+	size_t n = 0;
+	int c, last = 0;
+	r->cut_line = false;
+	r->line_pos = r->pos;
+	r->line_crc = r->crc;
+	while ((c = take(r)) >= 0) {
+		if (c == '\r' && peek(r) == '\n')
+			continue;
+		if (c == '\n') {
+			if (last == '=' && quoted_printable(r->line, n)) {
+				if (!r->cut_line)
+					n--;
+				last = 0;
+				continue;
+			}
+			int next = peek(r);
+			if (last && (next == ' ' || next == '\t')) {
+				take(r);
+				continue;
+			}
+			break;
+		}
+		last = c;
+		if (n + 1 < sizeof(r->line))
+			r->line[n++] = c ? (char)c : ' ';
+		else
+			r->cut_line = true;
+	}
+	r->line[n] = 0;
+	return r->pos != r->line_pos;
+}
+
+/* --- Values ------------------------------------------------------------------------------- */
+
+struct property {
+	char name[16];
+	bool cell, home, work, base64, quoted;
+	enum tx_enc charset; /* TX_UTF8 when none is given */
+	bool unknown_charset;
+	char *value;
+};
+
+static bool is(const char *s, size_t len, const char *want) {
+	return strlen(want) == len && !strncasecmp(s, want, len);
+}
+
+static void type(struct property *p, const char *s, size_t len) {
+	while (len) {
+		if (*s == ',' || *s == '"') {
+			s++;
+			len--;
+			continue;
+		}
+		size_t n = 0;
+		while (n < len && s[n] != ',' && s[n] != '"')
+			n++;
+		p->cell |= is(s, n, "CELL");
+		p->home |= is(s, n, "HOME");
+		p->work |= is(s, n, "WORK");
+		p->quoted |= is(s, n, "QUOTED-PRINTABLE");
+		p->base64 |= is(s, n, "BASE64");
+		s += n;
+		len -= n;
+	}
+}
+
+static void parameter(struct property *p, const char *s, size_t len) {
+	const char *eq = memchr(s, '=', len);
+	if (!eq) {
+		type(p, s, len);
+		return;
+	}
+	size_t key = (size_t)(eq - s);
+	const char *v = eq + 1;
+	size_t n = len - key - 1;
+	if (is(s, key, "TYPE")) {
+		type(p, v, n);
+	} else if (is(s, key, "ENCODING")) {
+		p->quoted |= is(v, n, "QUOTED-PRINTABLE");
+		p->base64 |= is(v, n, "BASE64") || is(v, n, "B");
+	} else if (is(s, key, "CHARSET")) {
+		if (is(v, n, "WINDOWS-1251") || is(v, n, "CP1251"))
+			p->charset = TX_CP1251;
+		else if (is(v, n, "ISO-8859-1") || is(v, n, "WINDOWS-1252") || is(v, n, "US-ASCII"))
+			p->charset = TX_LATIN1;
+		else
+			p->unknown_charset = !is(v, n, "UTF-8") && !is(v, n, "UTF8");
+	}
+}
+
+/* "group.NAME;PARAM=x;TYPE:value" */
+static bool split(char *line, struct property *p) {
+	memset(p, 0, sizeof(*p));
+	p->charset = TX_UTF8;
+	bool quote = false;
+	char *start = line;
+	unsigned part = 0;
+	for (char *s = line;; s++) {
+		if (!*s)
+			return false;
+		if (*s == '"')
+			quote = !quote;
+		if (quote || (*s != ':' && *s != ';'))
+			continue;
+		size_t len = (size_t)(s - start);
+		if (part++) {
+			parameter(p, start, len);
+		} else {
+			for (size_t i = len; i > 0; i--)
+				if (start[i - 1] == '.') {
+					len -= i;
+					start += i;
+					break;
+				}
+			if (!len)
+				return false;
+			/* A long name is none of those looked for. */
+			snprintf(p->name, sizeof(p->name), "%.*s", (int)len, start);
+		}
+		start = s + 1;
+		if (*s == ':') {
+			p->value = s + 1;
+			return true;
+		}
+	}
+}
+
+static int hex(char c) {
+	return c >= '0' && c <= '9'   ? c - '0'
+	       : c >= 'A' && c <= 'F' ? c - 'A' + 10
+	       : c >= 'a' && c <= 'f' ? c - 'a' + 10
+	                              : -1;
+}
+
+static void unquote(char *s) {
+	char *w = s;
+	while (*s) {
+		int a = s[0] == '=' ? hex(s[1]) : -1, b = a >= 0 ? hex(s[2]) : -1;
+		if (b < 0) {
+			*w++ = *s++;
+			continue;
+		}
+		int c = a << 4 | b;
+		if (c && c != '\r')
+			*w++ = (char)c;
+		s += 3;
+	}
+	*w = 0;
+}
+
+/* A line cut for its length can end inside a character. */
+static void trim_partial(char *s) {
+	size_t n = strlen(s), i = n;
+	while (i > 0 && n - i < 4 && ((uint8_t)s[i - 1] & 0xC0) == 0x80)
+		i--;
+	if (i > 0 && (uint8_t)s[i - 1] >= 0xC0 && !tx_utf8_valid(s + i - 1, n - i + 1))
+		s[i - 1] = 0;
+}
+
+/* The value as UTF-8, in place or in out. */
+static const char *decode(struct property *p, bool cut, char *out, size_t cap) {
+	if (p->quoted)
+		unquote(p->value);
+	if (cut && p->charset == TX_UTF8)
+		trim_partial(p->value);
+	size_t len = strlen(p->value);
+	enum tx_enc enc = p->charset;
+	if (enc == TX_UTF8) {
+		if (tx_utf8_valid(p->value, len))
+			return p->value;
+		/* Phones of the time wrote their own code page without saying so. */
+		int32_t cp1251 = 0;
+		fw89_sys_get(FW89_SYS_LEGACY_CP1251, &cp1251);
+		enc = cp1251 ? TX_CP1251 : TX_LATIN1;
+	}
+	out[0] = 0;
+	tx_append_utf8(enc, (const uint8_t *)p->value, len, out, cap);
+	return out;
+}
+
+/* Copies up to the next unescaped ';' if list is set, else all; returns what follows. */
+static const char *text(const char *s, char *out, size_t cap, bool list, bool lines) {
+	size_t n = 0;
+	bool full = false;
+	while (*s && !(list && *s == ';')) {
+		size_t len = 1;
+		char c = *s;
+		if (c == '\\' && s[1]) {
+			c = *++s;
+			if (c == 'n' || c == 'N')
+				c = '\n';
+		}
+		if ((uint8_t)c >= 0x80)
+			tx_utf8_decode((const uint8_t *)s, strlen(s), &len);
+		if (((uint8_t)c < 0x20 && !(lines && c == '\n')) || c == 0x7F)
+			c = ' ';
+		if (!(n == 0 && (c == ' ' || c == '\n'))) {
+			full |= n + len >= cap;
+			if (!full) {
+				memcpy(out + n, s, len);
+				if (len == 1)
+					out[n] = c;
+				n += len;
+			}
+		}
+		s += len;
+	}
+	while (n && (out[n - 1] == ' ' || out[n - 1] == '\n'))
+		n--;
+	out[n] = 0;
+	return *s ? s + 1 : s;
+}
+
+bool vcard_number(const char *s, char out[FW89_NUMBER_MAX + 1]) {
+	size_t n = 0;
+	bool digit = false;
+	if (!strncasecmp(s, "tel:", 4))
+		s += 4;
+	for (; *s && *s != ';'; s++) {
+		if (strchr(" -.()/\t", *s))
+			continue;
+		if (!strncmp(s, "\xC2\xA0", 2)) {
+			s++;
+			continue;
+		}
+		/* What follows a pause is dialled after the call connects, not part of the number. */
+		if (digit && strchr("pPwW,", *s))
+			break;
+		if (!((*s >= '0' && *s <= '9') || *s == '*' || *s == '#' || (*s == '+' && !n)))
+			return false;
+		if (n == FW89_NUMBER_MAX)
+			return false;
+		digit |= *s >= '0' && *s <= '9';
+		out[n++] = *s;
+	}
+	out[n] = 0;
+	return digit;
+}
+
+/* --- Cards -------------------------------------------------------------------------------- */
+
+struct names {
+	char n[97], org[97], nick[97];
+};
+
+static void add_number(struct vcard_reader *r, const struct property *p, const char *value,
+        struct fw89_contact *c) {
+	char number[FW89_NUMBER_MAX + 1];
+	if (!vcard_number(value, number)) {
+		r->cut |= *value != 0;
+		return;
+	}
+	for (unsigned i = 0; i < FW89_CONTACT_NUMBERS; i++) {
+		if (!strcmp(c->numbers[i].number, number))
+			return;
+		if (c->numbers[i].number[0])
+			continue;
+		strcpy(c->numbers[i].number, number);
+		c->numbers[i].kind = p->cell   ? FW89_NUMBER_MOBILE
+		                     : p->work ? FW89_NUMBER_WORK
+		                     : p->home ? FW89_NUMBER_HOME
+		                               : FW89_NUMBER_OTHER;
+		return;
+	}
+	r->cut = true;
+}
+
+static void add_property(
+        struct vcard_reader *r, struct property *p, struct fw89_contact *c, struct names *names) {
+	static const char *const known[] = {"FN", "N", "ORG", "NICKNAME", "TEL", "EMAIL", "NOTE"};
+	unsigned k = 0;
+	while (k < sizeof(known) / sizeof(known[0]) && strcasecmp(p->name, known[k]))
+		k++;
+	if (k == sizeof(known) / sizeof(known[0]) || p->base64 || p->unknown_charset)
+		return;
+	char utf8[1024];
+	const char *v = decode(p, r->cut_line, utf8, sizeof(utf8));
+	switch (k) {
+		case 0:
+			if (!c->name[0])
+				text(v, c->name, sizeof(c->name), false, false);
+			break;
+		case 1: {
+			char family[97], given[97], middle[97];
+			v = text(v, family, sizeof(family), true, false);
+			v = text(v, given, sizeof(given), true, false);
+			text(v, middle, sizeof(middle), true, false);
+			char full[sizeof(family) * 3];
+			snprintf(full, sizeof(full), "%s%s%s%s%s", given, *given && *middle ? " " : "", middle,
+			        (*given || *middle) && *family ? " " : "", family);
+			tx_utf8_copy(names->n, sizeof(names->n), full);
+			break;
+		}
+		case 2:
+			text(v, names->org, sizeof(names->org), true, false);
+			break;
+		case 3:
+			text(v, names->nick, sizeof(names->nick), false, false);
+			break;
+		case 4:
+			add_number(r, p, v, c);
+			break;
+		case 5:
+			if (!c->email[0])
+				text(v, c->email, sizeof(c->email), false, false);
+			break;
+		default:
+			if (!c->note[0])
+				text(v, c->note, sizeof(c->note), false, true);
+			break;
+	}
+}
+
+static bool finish(struct fw89_contact *c, const struct names *names) {
+	const char *const other[] = {names->n, names->nick, names->org, c->numbers[0].number, c->email};
+	for (unsigned i = 0; !c->name[0] && i < sizeof(other) / sizeof(other[0]); i++)
+		tx_utf8_copy(c->name, sizeof(c->name), other[i]);
+	return c->name[0] != 0;
+}
+
+int vcard_next(struct vcard_reader *r, struct fw89_contact *c) {
+	struct names names = {0};
+	unsigned nested = 0;
+	bool in = r->begun, agent = false;
+	memset(c, 0, sizeof(*c));
+	r->begun = r->cut = false;
+	if (in)
+		r->start = r->line_pos;
+	while (read_line(r)) {
+		char *line = r->line;
+		if (!r->line_pos && !strncmp(line, "\xEF\xBB\xBF", 3))
+			line += 3;
+		size_t len = strlen(line);
+		while (len && (line[len - 1] == ' ' || line[len - 1] == '\r'))
+			line[--len] = 0;
+		if (!in && !strncmp(line, VCARD_END_MARK, sizeof(VCARD_END_MARK) - 1))
+			return r->err;
+		if (!strcasecmp(line, "BEGIN:VCARD")) {
+			if (in && agent) {
+				nested++;
+				continue;
+			}
+			if (in) {
+				/* The card before it has no end. */
+				r->begun = true;
+				return -EBADMSG;
+			}
+			in = true;
+			r->start = r->line_pos;
+			continue;
+		}
+		if (!in)
+			continue;
+		if (!strcasecmp(line, "END:VCARD")) {
+			if (nested) {
+				nested--;
+				agent = false;
+				continue;
+			}
+			return r->err ? r->err : finish(c, &names) ? 1 : -EBADMSG;
+		}
+		struct property p;
+		if (nested || !split(line, &p))
+			continue;
+		agent = !strcasecmp(p.name, "AGENT");
+		add_property(r, &p, c, &names);
+	}
+	r->line[0] = 0;
+	return r->err ? r->err : in ? -EBADMSG : 0;
+}
+
+/* --- Writing ------------------------------------------------------------------------------ */
+
+struct writer {
+	char *buf;
+	size_t cap, n;
+	unsigned column;
+};
+
+static void put(struct writer *w, char c) {
+	if (w->n < w->cap)
+		w->buf[w->n] = c;
+	w->n++;
+	w->column++;
+}
+
+static void put_text(struct writer *w, const char *s, bool escape) {
+	for (; *s; s++) {
+		/* Folded between characters, before 75 bytes. */
+		if (w->column >= 70 && ((uint8_t)*s & 0xC0) != 0x80) {
+			put(w, '\r');
+			put(w, '\n');
+			w->column = 0;
+			put(w, ' ');
+		}
+		if (escape && strchr("\\,;\n", *s))
+			put(w, '\\');
+		put(w, *s == '\n' ? 'n' : *s);
+	}
+}
+
+static void put_line(struct writer *w, const char *key, const char *value, const char *tail) {
+	put_text(w, key, false);
+	put_text(w, value, true);
+	put_text(w, tail, false);
+	put(w, '\r');
+	put(w, '\n');
+	w->column = 0;
+}
+
+int vcard_write(const struct fw89_contact *c, char *buf, size_t cap) {
+	static const char *const tel[] = {[FW89_NUMBER_MOBILE] = "TEL;TYPE=CELL:",
+	        [FW89_NUMBER_HOME] = "TEL;TYPE=HOME:",
+	        [FW89_NUMBER_WORK] = "TEL;TYPE=WORK:",
+	        [FW89_NUMBER_OTHER] = "TEL;TYPE=VOICE:"};
+	struct writer w = {.buf = buf, .cap = cap};
+	put_line(&w, "BEGIN:VCARD", "", "");
+	put_line(&w, "VERSION:3.0", "", "");
+	put_line(&w, "FN:", c->name, "");
+	put_line(&w, "N:", c->name, ";;;;");
+	for (unsigned i = 0; i < FW89_CONTACT_NUMBERS; i++)
+		if (c->numbers[i].number[0])
+			put_line(&w, tel[c->numbers[i].kind], c->numbers[i].number, "");
+	if (c->email[0])
+		put_line(&w, "EMAIL:", c->email, "");
+	if (c->note[0])
+		put_line(&w, "NOTE:", c->note, "");
+	put_line(&w, "END:VCARD", "", "");
+	return w.n <= cap ? (int)w.n : -E2BIG;
+}

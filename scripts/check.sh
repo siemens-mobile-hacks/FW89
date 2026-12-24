@@ -591,6 +591,8 @@ emu_tests() {
 	emu_test settings 'el71 s75 s68' \
 		'^(defaults|changed|after restart|brightness|reset|volume|default volume|FAIL|PASS)' \
 		test/emu/settings_test.py --no-build
+	# contacts typed in and opened from the card, kept over a restart, the name on a call; 1000 of them
+	emu_test contacts 'el71 s75' '^(contacts_test|FAIL|PASS)' test/emu/contacts_test.py --no-build
 	# D148: a .7cscheme file opened from the card in Files, installed, kept over a restart, reset
 	emu_test themes 'el71 s75' '^(themes_test|FAIL|PASS)' test/emu/themes_test.py --no-build
 	# D103: with key clicks on, every key press writes the stock's click to the PMIC's key-click

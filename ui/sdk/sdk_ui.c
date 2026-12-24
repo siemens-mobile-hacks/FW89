@@ -36,6 +36,7 @@
 
 #include <fw89/bus.h>
 #include <fw89/canvas.h>
+#include <fw89/contacts.h>
 #include <fw89/device.h>
 #include <fw89/fs.h>
 #include <fw89/media.h>
@@ -867,7 +868,12 @@ void ui_sdk_bus_in(const struct bus_msg *m) {
 			if (!fw89_sms_get(0, &newest) && newest.id == ev.u.sms.id && newest.unread) {
 				ui_status.message = true;
 				ui_status_bar_changed();
-				ui_toast_show(ui_tr("messages.received"), FW89_ICON_ENVELOPE_SIMPLE);
+				char name[64], text[160];
+				bool known = fw89_contact_find(newest.number, name, sizeof(name), NULL) > 0 &&
+				             fw89_sms_named(newest.id) == 0;
+				snprintf(text, sizeof(text), "%s%s%s", ui_tr("messages.received"), known ? "\n" : "",
+				        known ? name : "");
+				ui_toast_show(text, FW89_ICON_ENVELOPE_SIMPLE);
 				ui_ring_message();
 			}
 			return;

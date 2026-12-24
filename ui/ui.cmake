@@ -76,6 +76,7 @@ set(FW89_UI_SOURCES
 	${FW89_UI_DIR}/widgets/list.c
 	${FW89_UI_DIR}/widgets/mtline.c
 	${FW89_UI_DIR}/widgets/terminal.c
+	${FW89_UI_DIR}/sdk/contact_pick.c
 	${FW89_UI_DIR}/sdk/folder_pick.c
 	${FW89_UI_DIR}/sdk/open_file.c
 	${FW89_UI_DIR}/sdk/sdk_ui.c

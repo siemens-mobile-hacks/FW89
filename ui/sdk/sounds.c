@@ -192,6 +192,8 @@ enum { R_NONE, R_TRY, R_MESSAGE, R_ALARM, R_CALL };
 static struct {
 	uint8_t what;
 	bool sounds;
+	bool refused; /* a recording has the sound: tried again, as a call ends it */
+	uint8_t use, level, flags;
 	bool vibrate;
 	bool vibrating;
 	uint32_t vibrate_ms; /* the next pulse */
@@ -217,7 +219,7 @@ static void stop(bool resume) {
 	if (ring.vibrating)
 		vibrate(0);
 	ring.what = R_NONE;
-	ring.vibrate = false;
+	ring.vibrate = ring.refused = false;
 	if (sdk_port_bus()) {
 		struct audiod_msg m = {.u.ring.flags = resume ? AUDIOD_RING_RESUME : 0};
 		bus_send(sdk_port_bus(), BUS_EP_AUDIOD, AUDIOD_REQ_RING, &m, sizeof(m.u.ring));
@@ -226,19 +228,28 @@ static void stop(bool resume) {
 	ui_power_ringing(false);
 }
 
+static int sound_use(int loops) {
+	char tone[FW89_RINGTONE_MAX];
+	fw89_ringtone_get(ring.use, tone, sizeof(tone));
+	int err = sound(tone, default_tone[ring.use], ring.level, loops, ring.flags);
+	ring.sounds = !err;
+	ring.refused = err == -EBUSY && loops < 0;
+	return err;
+}
+
 /* loops -1: until stop(). */
 static void start(uint8_t what, int use, unsigned level, bool rising, bool vibrates, int loops) {
-	char tone[FW89_RINGTONE_MAX];
 	int err = -ENOENT;
 
 	if (ring.vibrating)
 		vibrate(0);
-	fw89_ringtone_get(use, tone, sizeof(tone));
+	ring.use = (uint8_t)use;
+	ring.level = (uint8_t)level;
+	ring.flags = (rising ? AUDIOD_RING_RISING : 0) | (what == R_ALARM ? AUDIOD_RING_SPEAKER : 0);
+	ring.sounds = ring.refused = false;
 	if (level)
-		err = sound(tone, default_tone[use], level, loops,
-		        (rising ? AUDIOD_RING_RISING : 0) | (what == R_ALARM ? AUDIOD_RING_SPEAKER : 0));
+		err = sound_use(loops);
 	ring.what = what;
-	ring.sounds = !err;
 	/* The microphone or a call has the sound: the phone still calls for attention. */
 	ring.vibrate = vibrates || (level && err);
 	ring.vibrate_ms = ui_ms();
@@ -307,7 +318,7 @@ void ui_ring_silence(void) {
 		return;
 	if (ring.vibrating)
 		vibrate(0);
-	ring.vibrate = false;
+	ring.vibrate = ring.refused = false;
 	if (ring.sounds && sdk_port_bus())
 		bus_send(sdk_port_bus(), BUS_EP_AUDIOD, AUDIOD_REQ_RING, &m, sizeof(m.u.ring));
 	ring.sounds = false;
@@ -342,6 +353,8 @@ uint32_t ui_ring_tick(void) {
 	if (ring.vibrate) {
 		if ((int32_t)(ui_ms() - ring.vibrate_ms) >= 0) {
 			vibrate(1000);
+			if (ring.refused)
+				sound_use(-1);
 			ring.vibrate_ms = ui_ms() + 2500;
 		}
 		next = ui_tick_min(next, ring.vibrate_ms - ui_ms());

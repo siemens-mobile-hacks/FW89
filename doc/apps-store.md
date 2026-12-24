@@ -322,7 +322,7 @@ section, no debug sections, and a `.pkg89` stored without compression.
 ## What the image ships as packages
 
 The core keeps everything the phone needs to boot, make calls and recover with an empty apps area:
-drivers and services, telephony, messages, contacts and alarms, the UI shell, Settings, Files, the
+drivers and services, telephony, messages, contacts (the call screen and the dialler use them) and alarms, the UI shell, Settings, Files, the
 terminal and logs, the store, SSH, JPEG and PNG, and the decoders for ringtones and alerts (MP3,
 AAC, FLAC, AMR-NB, MIDI). The rest is built as packages (`FW89_PACKAGED_APPS` in `CMakeLists.txt`,
 `default`, `none` or a list; output in `OUT/packages/`):

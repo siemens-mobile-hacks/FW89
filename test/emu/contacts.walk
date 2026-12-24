@@ -1,0 +1,72 @@
+# SPDX-License-Identifier: MIT
+# Contacts (test/emu/contacts_test.py, which does the "@" lines): one typed in, a .vcf of the card
+# opened in Files, an export, a restart, and the name on an incoming call. The card: one.vcf.
+cfg noanim=1 hold=1 clock=14:41 date=2026-12-07 lang=en theme=dark
+status batt=100 charging=0 call=none
+key send
+expect dial
+key down                        # Contacts
+expect contacts/contacts
+key soft_left
+key center                      # New contact
+expect contacts/contact-edit
+key center
+key 2
+key 3
+key 2
+key 6
+key soft_left                   # Adam
+key down
+key center
+key 5
+key 5
+key 5
+key 0
+key 1
+key 0
+key 0
+key soft_left
+expect contacts/contact-edit
+shot edit
+key soft_left                   # Save
+@count 1
+key end
+key center
+key 0                           # Files
+expect files/drives
+key down
+key center
+expect files/folder
+key down                        # past the folder Many
+key center                      # one.vcf
+expect contacts/contacts-file
+key soft_left                   # Import
+@count 2
+key soft_right                  # Done: back to the folder
+expect files/folder
+key end
+@restart
+cfg noanim=1 hold=1 clock=14:41 date=2026-12-07 lang=en theme=dark
+status batt=100 charging=0
+@find 5550100 Adam
+@find 89161234567 Anna Smith
+@find 9161234568
+status call=incoming number=+79161234567
+expect call
+shot incoming
+status call=none
+@many
+@restart
+@timing
+cfg noanim=1 hold=1 clock=14:41 date=2026-12-07 lang=en theme=dark
+status batt=100 charging=0
+key end                         # @timing left Contacts in front
+key send
+key down
+expect contacts/contacts
+shot many
+key soft_left
+key down
+key down
+key center                      # Export
+@exported
