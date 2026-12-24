@@ -1,0 +1,101 @@
+/* SPDX-License-Identifier: MIT */
+/*
+ * Java on the host for test/ui/j2me-output.walk: the real javad with a model of the VM. The first
+ * run prints a line and goes on until it is stopped, the second ends without printing, the third
+ * prints while it runs and ends by itself. The UI's bus endpoint is opened here, and its events
+ * reach the apps at every tick, as ui/port does on the phone.
+ */
+#include <errno.h>
+#include <mqueue.h>
+#include <semaphore.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+
+#include "java/java.h"
+#include "java_internal.h"
+#include "sdk_port.h"
+#include "ui/core.h"
+
+int javad_start(void);
+
+uint32_t vm_last_ms;
+static sem_t stop;
+static int runs;
+
+static void print(struct bus *b, const char *line) {
+	java_output_write(line, strlen(line));
+	java_output_notify(b);
+}
+
+int vm_run(struct bus *b, const char *path, const char *main) {
+	(void)path, (void)main;
+	switch (++runs) {
+	case 1:
+		print(b, "a line of a running program\n");
+		sem_wait(&stop);
+		return -EINTR;
+	case 2:
+		return 0;
+	default:
+		print(b, "the only line\n");
+		usleep(200 * 1000); /* the UI has read it before the run is over */
+		return 0;
+	}
+}
+
+void vm_prepare(void) {
+	while (sem_trywait(&stop) == 0)
+		;
+}
+
+void vm_stop(void) {
+	sem_post(&stop);
+}
+
+void vm_shown(bool on) {
+	(void)on;
+}
+
+void midp_event_post(const struct midp_event *ev) {
+	(void)ev;
+}
+
+void midp_exit_post(void) {
+}
+
+bool midp_exit_requested(void) {
+	return false;
+}
+
+static char prefix[32];
+
+static void unlink_queues(void) {
+	static const enum bus_endpoint eps[] = {BUS_EP_UI, BUS_EP_JAVA};
+	char name[64];
+	for (unsigned i = 0; i < 4; i++) {
+		snprintf(name, sizeof(name), "%s%s%s", prefix, bus_endpoint_name(eps[i / 2]), i % 2 ? ".r" : "");
+		mq_unlink(name);
+	}
+}
+
+uint32_t __real_ui_core_tick(void);
+uint32_t __wrap_ui_core_tick(void);
+uint32_t __wrap_ui_core_tick(void) {
+	struct bus_msg m;
+	while (bus_recv(sdk_port_bus(), &m, 0) >= 0)
+		ui_sdk_bus_in(&m);
+	return __real_ui_core_tick();
+}
+
+__attribute__((constructor)) static void start(void) {
+	snprintf(prefix, sizeof(prefix), "/fw89jo%d.", (int)getpid());
+	sem_init(&stop, 0, 0);
+	if (bus_set_prefix(prefix) < 0)
+		abort();
+	atexit(unlink_queues);
+	sdk_port_init(bus_open(BUS_EP_UI, 0));
+	if (!sdk_port_bus() || bus_subscribe(sdk_port_bus(), BUS_TOPIC_JAVA) < 0 || javad_start() != 0)
+		abort();
+}
