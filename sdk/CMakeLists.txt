@@ -398,6 +398,7 @@ add_library(fw89_sdk_impl STATIC
 	src/program.c
 	src/threads.c
 	src/settings.c
+	src/pkgzip.c
 	src/store.c
 	src/surface.c
 	src/telephony.c

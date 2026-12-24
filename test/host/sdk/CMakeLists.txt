@@ -69,3 +69,15 @@ add_library(sdk_headers_alone OBJECT ${header_srcs})
 set_target_properties(sdk_headers_alone PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
 target_include_directories(sdk_headers_alone PRIVATE "${FW89_ROOT}/sdk/include")
 target_compile_options(sdk_headers_alone PRIVATE ${SDK_WARNINGS})
+
+# The packages' zip reader: one flipped bit in a stored or deflated member is found.
+add_executable(test_pkgzip test_pkgzip.c "${FW89_ROOT}/sdk/src/pkgzip.c")
+set_target_properties(test_pkgzip PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+target_include_directories(test_pkgzip PRIVATE "${FW89_ROOT}/sdk/src" "${FW89_ROOT}/test/host/lib")
+target_compile_definitions(test_pkgzip PRIVATE _POSIX_C_SOURCE=200809L)
+target_compile_options(test_pkgzip PRIVATE -g -O1 ${SDK_WARNINGS} ${SDK_SANITIZE})
+target_link_options(test_pkgzip PRIVATE ${SDK_SANITIZE})
+target_link_libraries(test_pkgzip PRIVATE fw89_miniz)
+add_test(NAME sdk.test_pkgzip COMMAND test_pkgzip "${CMAKE_CURRENT_BINARY_DIR}/pkgzip.zip")
+set_tests_properties(sdk.test_pkgzip PROPERTIES ENVIRONMENT
+	"ASAN_OPTIONS=detect_leaks=1:exitcode=99;UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1:exitcode=98")

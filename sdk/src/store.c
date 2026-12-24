@@ -52,8 +52,8 @@
 #include <fw89/system/store.h>
 #include <fw89/version.h>
 
-#include "miniz.h"
 #include "module.h"
+#include "pkgzip.h"
 #include "sdk_port.h"
 
 /* fw89_store_run's job (below): its screen, NULL once the user closed the dialog or its app went. */
@@ -107,8 +107,6 @@ static void name_list(const char *names, unsigned n, size_t size, bool shown, ch
 
 #define WINDOW_HALF ((MEMPROT_WINDOW_END - MEMPROT_WINDOW_START) / 2)
 #define MAPS        32
-#define PKG_MAX     (8u << 20)
-#define PKG_MEMBER_MAX 95 /* bytes of a name in a .pkg89, as fw89pkg.py has it */
 
 /* Recursive by hand: the NuttX configuration has no mutex types. */
 static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
@@ -1478,206 +1476,6 @@ static const char *stem(const char *path, char *out, size_t len) {
 	return out;
 }
 
-static uint32_t rd16(const uint8_t *p) {
-	return p[0] | (uint32_t)p[1] << 8;
-}
-
-static uint32_t rd32(const uint8_t *p) {
-	return rd16(p) | rd16(p + 2) << 16;
-}
-
-/* Up to LEN bytes of the file at offset OFF into BUF: how many, or -1. */
-static ssize_t read_at(int fd, uint32_t off, void *buf, size_t len) {
-	if (lseek(fd, (off_t)off, SEEK_SET) != (off_t)off)
-		return -1;
-	size_t got = 0;
-	while (got < len) {
-		ssize_t r = read(fd, (uint8_t *)buf + got, len - got);
-		if (r <= 0)
-			break;
-		got += (size_t)r;
-	}
-	return (ssize_t)got;
-}
-
-/* A zip, in memory (MEM) or LEN bytes at BASE of the file FD, of which only the central directory
- * is read: its members are read as they are asked for, so that a package that runs from memory
- * never is there twice. */
-struct zip {
-	const uint8_t *mem;
-	int fd;
-	uint32_t base, len;
-	uint8_t *dir; /* from the central directory on; not freed for one in memory */
-	uint32_t dir_at, count;
-};
-
-static bool zip_open(struct zip *z, const uint8_t *mem, size_t len) {
-	*z = (struct zip){.mem = mem, .fd = -1, .len = (uint32_t)len, .dir = (uint8_t *)(uintptr_t)mem};
-	for (size_t i = len >= 22 ? len - 22 : 0; i && i + 65558 >= len; i--)
-		if (rd32(mem + i) == 0x06054b50) {
-			z->count = rd16(mem + i + 10);
-			z->dir_at = rd32(mem + i + 16);
-			if (z->dir_at > len)
-				return false;
-			z->dir += z->dir_at;
-			return true;
-		}
-	return false;
-}
-
-/* 0, or a negative errno; zip_close closes FD, also after an error. The zips fw89pkg.py makes have
- * no comment at the end. */
-static int zip_open_file(struct zip *z, int fd, uint32_t base, uint32_t len) {
-	uint8_t end[22];
-	*z = (struct zip){.fd = fd, .base = base, .len = len};
-	if (len < sizeof(end) || read_at(fd, base + len - sizeof(end), end, sizeof(end)) != sizeof(end) ||
-	        rd32(end) != 0x06054b50)
-		return -ENOEXEC;
-	z->count = rd16(end + 10);
-	z->dir_at = rd32(end + 16);
-	if (z->dir_at > len || len - z->dir_at > 128u << 10)
-		return -ENOEXEC;
-	z->dir = malloc(len - z->dir_at);
-	if (!z->dir)
-		return -ENOMEM;
-	return read_at(fd, base + z->dir_at, z->dir, len - z->dir_at) == (ssize_t)(len - z->dir_at)
-	       ? 0
-	       : -EIO;
-}
-
-static void zip_close(struct zip *z) {
-	if (!z->mem)
-		free(z->dir);
-	if (z->fd >= 0)
-		close(z->fd);
-	*z = (struct zip){.fd = -1};
-}
-
-/* SIZE bytes of a member at AT into *DATA, and *FREE_ME from a file. */
-static int zip_bytes(const struct zip *z, uint32_t at, uint32_t size, const uint8_t **data,
-        uint8_t **free_me) {
-	*free_me = NULL;
-	*data = z->mem + at;
-	if (z->mem)
-		return 0;
-	*data = *free_me = malloc(size ? size : 1);
-	if (!*free_me)
-		return -ENOMEM;
-	for (uint32_t got = 0; got < size;) {
-		uint32_t n = size - got > 32768 ? 32768 : size - got;
-		if (read_at(z->fd, z->base + at + got, *free_me + got, n) != (ssize_t)n) {
-			free(*free_me);
-			*free_me = NULL;
-			return -EIO;
-		}
-		got += n;
-		atomic_fetch_add(&g_pr.read, n);
-	}
-	return 0;
-}
-
-/* A central directory entry: its name, and where its bytes are. *CD (from the directory's start)
- * moves to the next one. */
-struct zip_member {
-	char name[PKG_MEMBER_MAX + 1];
-	uint32_t method, at, csize, usize;
-};
-
-static int zip_next(const struct zip *z, uint32_t *cd, struct zip_member *m) {
-	uint32_t left = z->len - z->dir_at;
-	if (*cd > left || left - *cd < 46 || rd32(z->dir + *cd) != 0x02014b50)
-		return -EINVAL;
-	const uint8_t *e = z->dir + *cd;
-	uint8_t local[30];
-	uint32_t fn = rd16(e + 28), extra = rd16(e + 30), comment = rd16(e + 32), lh = rd32(e + 42);
-	m->method = rd16(e + 10);
-	m->csize = rd32(e + 20);
-	m->usize = rd32(e + 24);
-	if (fn + extra + comment > left - *cd - 46 || memchr(e + 46, 0, fn))
-		return -EINVAL;
-	if (fn > PKG_MEMBER_MAX)
-		return -ENAMETOOLONG;
-	memcpy(m->name, e + 46, fn);
-	m->name[fn] = 0;
-	*cd += 46 + fn + extra + comment;
-	if (lh > z->len || z->len - lh < 30)
-		return -EINVAL;
-	if (z->mem)
-		memcpy(local, z->mem + lh, sizeof(local));
-	else if (read_at(z->fd, z->base + lh, local, sizeof(local)) != sizeof(local))
-		return -EIO;
-	uint32_t header = 30 + rd16(local + 26) + rd16(local + 28);
-	if (rd32(local) != 0x04034b50 || header > z->len - lh)
-		return -EINVAL;
-	m->at = lh + header;
-	if (m->csize > z->len - m->at || m->usize > PKG_MAX)
-		return -EINVAL;
-	if (m->method != 0 && m->method != 8)
-		return -ENOTSUP;
-	return m->method == 0 && m->csize != m->usize ? -EINVAL : 0;
-}
-
-#define ZIP_CHUNK 16384
-
-/* Member M of a zip in a file, inflated into OUT as it is read. */
-static int zip_inflate_file(const struct zip *z, const struct zip_member *m, uint8_t *out) {
-	struct {
-		tinfl_decompressor d;
-		uint8_t in[ZIP_CHUNK];
-	} *w = malloc(sizeof(*w));
-	if (!w)
-		return -ENOMEM;
-	uint32_t in = 0, done = 0;
-	tinfl_status st = TINFL_STATUS_NEEDS_MORE_INPUT;
-	int ret = 0;
-	tinfl_init(&w->d);
-	while (!ret && st == TINFL_STATUS_NEEDS_MORE_INPUT && in < m->csize) {
-		uint32_t n = m->csize - in > ZIP_CHUNK ? ZIP_CHUNK : m->csize - in;
-		size_t used = n, got = m->usize - done;
-		if (read_at(z->fd, z->base + m->at + in, w->in, n) != (ssize_t)n) {
-			ret = -EIO;
-			break;
-		}
-		in += n;
-		st = tinfl_decompress(&w->d, w->in, &used, out, out + done, &got,
-		        TINFL_FLAG_USING_NON_WRAPPING_OUTPUT_BUF |
-		                (in < m->csize ? TINFL_FLAG_HAS_MORE_INPUT : 0));
-		done += (uint32_t)got;
-		atomic_fetch_add(&g_pr.read, n);
-	}
-	free(w);
-	return ret ? ret : st == TINFL_STATUS_DONE && done == m->usize ? 0 : -EINVAL;
-}
-
-/* The bytes of member M, m->usize of them: free *FREE_ME after use. */
-static int zip_read(const struct zip *z, const struct zip_member *m, const uint8_t **data,
-        uint8_t **free_me) {
-	uint8_t *packed;
-	if (!z->mem && m->method == 8) {
-		*data = *free_me = malloc(m->usize ? m->usize : 1);
-		int err = *free_me ? zip_inflate_file(z, m, *free_me) : -ENOMEM;
-		if (err) {
-			free(*free_me);
-			*free_me = NULL;
-		}
-		return err;
-	}
-	int ret = zip_bytes(z, m->at, m->csize, data, free_me);
-	if (ret || m->method == 0)
-		return ret;
-	packed = *free_me;
-	*free_me = malloc(m->usize ? m->usize : 1);
-	long got = *free_me ? fw89_inflate(*free_me, m->usize, *data, m->csize) : -ENOMEM;
-	free(packed);
-	if (got != (long)m->usize) {
-		free(*free_me);
-		*free_me = NULL;
-		return got < 0 ? (int)got : -EINVAL;
-	}
-	*data = *free_me;
-	return 0;
-}
-
 static bool is_share(const char *name) {
 	return !strncmp(name, "share/", 6) && name[6] && name[strlen(name) - 1] != '/';
 }
@@ -1727,6 +1525,15 @@ struct installing {
 	char bundle[APPSTORE_NAME_MAX + 1], last[APPSTORE_NAME_MAX + 1], msg[160];
 };
 
+/* RET of reading member NAME (NULL: the list of members), said in IN when the package is damaged. */
+static int member_ret(struct installing *in, const char *name, int ret) {
+	if (ret == -EBADMSG)
+		snprintf(in->msg, sizeof(in->msg), "the package is damaged: %s", name);
+	else if (ret == -EINVAL)
+		snprintf(in->msg, sizeof(in->msg), "the package is damaged");
+	return ret;
+}
+
 /* The bundle is the package's name (its "manifest", fw89pkg.py pkg), else what IN has. */
 static void manifest_name(const uint8_t *data, uint32_t size, struct installing *in) {
 	for (uint32_t k = 0; k + 5 < size; k++)
@@ -1751,18 +1558,17 @@ static int zip_look(const struct zip *z, struct installing *in, unsigned *nfiles
 	*packed = 0;
 	for (uint32_t i = 0, at = 0; i < z->count; i++) {
 		struct zip_member m;
-		const uint8_t *data;
-		uint8_t *mem;
+		struct zip_data d;
 		int ret = zip_next(z, &at, &m);
 		if (!ret && !strcmp(m.name, "manifest")) {
-			ret = zip_read(z, &m, &data, &mem);
+			ret = zip_read(z, &m, &d);
 			if (!ret) {
-				manifest_name(data, m.usize, in);
-				free(mem);
+				manifest_name(d.data, m.usize, in);
+				free(d.mem);
 			}
 		}
 		if (ret)
-			return ret;
+			return member_ret(in, m.name, ret);
 		if (is_share(m.name) && strchr(m.name + 6, '/')) {
 			snprintf(in->msg, sizeof(in->msg), "%s: files in subfolders aren't supported", m.name);
 			return -EINVAL;
@@ -1785,19 +1591,31 @@ static int install_zip(const struct zip *z, bool inner, struct installing *in) {
 		atomic_store(&g_pr.all, packed);
 	if (!ret && nfiles)
 		ret = shares_alloc(&files, nfiles);
+	/* For the flash all of it is read, and so checked, before anything is written. In memory, where
+	 * it wouldn't fit twice, what is there of a damaged package goes again (loaded). */
+	struct zip_data *all = NULL;
+	if (!ret && !in->from) {
+		char bad[PKG_MEMBER_MAX + 1];
+		ret = member_ret(in, bad, zip_read_all(z, &all, bad));
+	}
 	for (uint32_t i = 0, at = 0; !ret && i < z->count; i++) {
 		struct zip_member m;
-		const uint8_t *data;
-		uint8_t *mem;
+		struct zip_data d;
 		ret = zip_next(z, &at, &m);
 		/* For memory, the room below the module's file: what is linked from it, which stays, goes
 		 * there, and the file leaves no hole under it. */
 		void *room = !ret && in->from && is_module(m.name) ? malloc(m.usize) : NULL;
-		if (!ret)
-			ret = zip_read(z, &m, &data, &mem);
+		if (!ret && all) {
+			d = all[i];
+			all[i].mem = NULL;
+		} else if (!ret) {
+			ret = member_ret(in, m.name, zip_read(z, &m, &d));
+		}
 		free(room);
 		if (ret)
 			break;
+		const uint8_t *data = d.data;
+		uint8_t *mem = d.mem;
 		const char *name = m.name;
 		uint32_t size = m.usize;
 		if (packed && is_bundled(name)) {
@@ -1840,6 +1658,7 @@ static int install_zip(const struct zip *z, bool inner, struct installing *in) {
 			free(mem);
 		}
 	}
+	zip_free_all(z, all);
 	if (!ret && !done)
 		ret = -ENOEXEC;
 	if (ret == -ENAMETOOLONG)
@@ -1909,7 +1728,7 @@ static bool names_package(const char *arg, const char *name) {
  * starts at offset AT of the file. *APP: whether it has a program or an app. */
 static bool pkg_title_at(int fd, uint32_t start, bool *app, char *out, size_t len) {
 	static char buf[1024];
-	ssize_t n = read_at(fd, start, buf, sizeof(buf) - 1);
+	ssize_t n = zip_file_at(fd, start, buf, sizeof(buf) - 1);
 	*app = false;
 	if (n < 30 || rd32((uint8_t *)buf) != 0x04034b50 || rd16((uint8_t *)buf + 8) != 0)
 		return false;
@@ -1950,25 +1769,25 @@ static bool pkg_file_info(int fd, uint32_t start, char *out, size_t len) {
 /* A module file's .fw89.manifest section: its title records. */
 static bool elf_file_title(int fd, char *out, size_t len) {
 	uint8_t eh[52], sh[40];
-	if (read_at(fd, 0, eh, sizeof(eh)) != sizeof(eh) || memcmp(eh, "\177ELF\1\1", 6))
+	if (zip_file_at(fd, 0, eh, sizeof(eh)) != sizeof(eh) || memcmp(eh, "\177ELF\1\1", 6))
 		return false;
 	uint32_t shoff = rd32(eh + 32), shentsize = rd16(eh + 46), shnum = rd16(eh + 48),
 	         shstrndx = rd16(eh + 50);
 	if (shentsize != sizeof(sh) || shstrndx >= shnum ||
-	        read_at(fd, shoff + shstrndx * shentsize, sh, sizeof(sh)) != sizeof(sh))
+	        zip_file_at(fd, shoff + shstrndx * shentsize, sh, sizeof(sh)) != sizeof(sh))
 		return false;
 	uint32_t names = rd32(sh + 16), names_size = rd32(sh + 20);
 	for (uint32_t i = 1; i < shnum; i++) {
 		char name[16];
-		if (read_at(fd, shoff + i * shentsize, sh, sizeof(sh)) != sizeof(sh))
+		if (zip_file_at(fd, shoff + i * shentsize, sh, sizeof(sh)) != sizeof(sh))
 			return false;
 		uint32_t at = rd32(sh + 0);
-		if (at >= names_size || read_at(fd, names + at, name, sizeof(name)) != sizeof(name) ||
+		if (at >= names_size || zip_file_at(fd, names + at, name, sizeof(name)) != sizeof(name) ||
 		        memcmp(name, ".fw89.manifest", 15))
 			continue;
 		uint32_t size = rd32(sh + 20);
 		char *mf = size && size <= 4096 ? malloc(size + 1) : NULL;
-		bool ok = mf && read_at(fd, rd32(sh + 16), mf, size) == (ssize_t)size;
+		bool ok = mf && zip_file_at(fd, rd32(sh + 16), mf, size) == (ssize_t)size;
 		const char *t = NULL;
 		if (ok) {
 			mf[size] = 0;
@@ -2205,6 +2024,7 @@ static int source_open(const struct source *src, const char *name, struct zip *z
 		return ret;
 	}
 	ret = zip_open_file(z, fd, 0, (uint32_t)st.st_size);
+	z->read = &g_pr.read;
 	if (ret || !name || !src->collection)
 		return ret;
 	struct zip all = *z;
@@ -2219,7 +2039,11 @@ static int source_open(const struct source *src, const char *name, struct zip *z
 	z->dir = NULL;
 	if (ret || i > all.count)
 		return ret ? ret : -ENOENT;
-	return m.method ? -ENOTSUP : zip_open_file(z, fd, m.at, m.csize);
+	if (m.method)
+		return -ENOTSUP;
+	ret = zip_open_file(z, fd, m.at, m.csize);
+	z->read = &g_pr.read;
+	return ret;
 }
 
 static bool zip_has(const struct zip *z, const char *want, bool inner);
@@ -2266,10 +2090,12 @@ static int bring_libraries(const uint8_t *elf, size_t len, const struct zip *z,
 				err = load_package(src, &lib, sub);
 				src->depth--;
 			}
+			if (err == -EBADMSG && !pass)
+				snprintf(in->msg, sizeof(in->msg), "%s: %.100s", name, sub->msg);
 			free(sub);
 		}
 		zip_close(&lib);
-		if (err == -ENOMEM) {
+		if (err == -ENOMEM || (err == -EBADMSG && !pass)) {
 			ret = err;
 		} else if (err) {
 			/* One it only uses may be missing: the app says so when it wants it. */
@@ -2514,16 +2340,15 @@ static bool zip_has(const struct zip *z, const char *want, bool inner) {
 	for (uint32_t i = 0, at = 0; !found && i < z->count; i++) {
 		char buf[APPSTORE_NAME_MAX + 1];
 		struct zip_member m;
-		const uint8_t *data;
-		uint8_t *mem;
+		struct zip_data d;
 		struct zip one;
 		if (zip_next(z, &at, &m))
 			break;
 		if (is_module(m.name)) {
 			found = !strcmp(bare_name(m.name, buf, sizeof(buf)), want);
-		} else if (!inner && is_bundled(m.name) && !zip_read(z, &m, &data, &mem)) {
-			found = zip_open(&one, data, m.usize) && zip_has(&one, want, true);
-			free(mem);
+		} else if (!inner && is_bundled(m.name) && !zip_read(z, &m, &d)) {
+			found = zip_open(&one, d.data, m.usize) && zip_has(&one, want, true);
+			free(d.mem);
 		}
 	}
 	return found;

@@ -27,7 +27,7 @@ firmware into the app, which is all an FW89 app is.
 | The ELF linker | `lib/elfload` |
 | The spans and pieces of the area, and its writes | `fw89_apps_area.c`, `fw89_apps_flash.c`; `platform/apps_area.h` |
 | Page mappings and code protection | `platform/memprot.h` |
-| The phone's store: jobs, closing apps, titles | `sdk/src/store.c`; API `fw89/system/store.h` |
+| The phone's store: jobs, closing apps, titles | `sdk/src/store.c` (the zip reader: `sdk/src/pkgzip.c`); API `fw89/system/store.h` |
 | `/app` | `fw89_appfs.c`, NuttX patch `0012-fw89-appfs` |
 | Programs and apps from files | `sdk/src/program.c`, `platform/program.h` |
 | Host tools | `tools/sdk/fw89pkg.py`, `tools/appstore/`, `tools/apps_image.py` |
@@ -276,6 +276,11 @@ Files and Settings say beforehand what will be closed; the terminal prints it af
 job runs, the store's other calls answer at once as if nothing were installed, so no thread waits
 for the flash. A power cut leaves an uncommitted record, which the next mount skips.
 
+**A damaged `.pkg89`** is refused ("the package is damaged: javavm.so"): each member's CRC-32 is summed
+while it is read or unpacked. An install to the flash reads every member before it writes anything, so
+nothing of the package is installed. A package that runs from memory is read a member at a time, for
+the memory; what was already loaded of it goes again.
+
 **A `.pkg89` of packages** (`fw89pkg.py collect`) is one job over its members, libraries first. Each is
 installed as the package it is, and nothing remembers that they came together. If one fails, the
 message names it, and those before it stay installed. The file is read into RAM whole, at most
@@ -419,6 +424,7 @@ records take 4,860 KiB and leave 11,524 of 16,384 KiB free on the EL71. On the S
 | Test | What it covers |
 |---|---|
 | `test/host/tools/test_appstore.py` | the store under qemu-arm and ASan: install, waiting, relink, compaction, bundles, tombstones, conversion of old records, reading back; power cut at every write, no program into a block whose erase was cut; refuses any program the EL71's chip would refuse |
+| `test/host/sdk/test_pkgzip.c` | the zip reader: one flipped bit in a stored or deflated member, from memory and from a file |
 | `test/host/tools/test_elfload.py`, `test_apps_image.py` | the linker with sound and damaged files; the PC's apps image |
 | `test/emu/packages_test.py`, `programs_test.py` | install from the terminal and Files, run, uninstall; programs from RAM |
 | `test/emu/reemit_test.py` | every default package copied out of `/app` and compared |

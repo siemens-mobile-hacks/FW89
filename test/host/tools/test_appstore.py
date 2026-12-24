@@ -18,6 +18,7 @@ import sys
 import tempfile
 import unittest
 import zipfile
+import zlib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -753,6 +754,27 @@ class AppStore(unittest.TestCase):
         items = appstore.items_of(out)
         self.assertEqual([i[0] for i in items], ['install', 'res'])
         self.assertEqual([f[0] for f in items[1][2]], ['a.so', 'b.pkg89'])
+
+    def test_package_crc(self):
+        """The packer's CRCs are right, in a collection too, and the PC's installer refuses a
+        package with one flipped bit in a stored or deflated member."""
+        sys.path.insert(0, str(ROOT / 'tools/appstore'))
+        import appstore
+        pkg, both = self.tmp / 'crc.pkg89', self.tmp / 'crc-all.pkg89'
+        self.fw89pkg('pkg', '-o', pkg, '--name', 'crc', '--version', '1', self.relocs())
+        self.fw89pkg('collect', '-o', both, '--name', 'all', '--version', '1', pkg)
+        bad = self.tmp / 'crc-bad.pkg89'
+        for f, method in ((pkg, zipfile.ZIP_DEFLATED), (both, zipfile.ZIP_STORED)):
+            with zipfile.ZipFile(f) as z:
+                self.assertIsNone(z.testzip())
+                m = next(i for i in z.infolist() if i.filename != 'manifest')
+            self.assertEqual(m.compress_type, method)
+            appstore.items_of(f)
+            data = bytearray(f.read_bytes())
+            data[m.header_offset + 30 + len(m.filename) + m.compress_size // 2] ^= 0x10
+            bad.write_bytes(data)
+            with self.assertRaises((zipfile.BadZipFile, zlib.error)):
+                appstore.items_of(bad)
 
     def test_collection(self):
         """fw89pkg.py collect: many packages in one .pkg89, libraries first, a lone module as a
