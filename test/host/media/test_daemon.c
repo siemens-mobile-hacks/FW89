@@ -57,6 +57,12 @@ int test_clock(clockid_t id, struct timespec *ts) {
 
 /* --- audiod --------------------------------------------------------------------------------- */
 
+/* On a busy disk the real one takes longer than call() waits for an answer. */
+int fsync(int fd) {
+	(void)fd;
+	return 0;
+}
+
 static struct bus *ab;
 static pthread_mutex_t mu = PTHREAD_MUTEX_INITIALIZER;
 static uint32_t ids = UINT32_MAX - 2, cur; /* the numbers wrap during the test */
@@ -417,6 +423,10 @@ int main(int argc, char **argv) {
 	snprintf(cache, sizeof(cache), "%s/cache", argv[1]);
 	mkdir(root, 0755);
 	mkdir(cache, 0755);
+	/* A run that was stopped in test_card_drops() leaves the card's folder under its other name. */
+	snprintf(path, sizeof(path), "%s-away/s%02u.mp3", MEDIAD_ROOT_CARD, SONGS - 1);
+	unlink(path);
+	rmdir(MEDIAD_ROOT_CARD "-away");
 	mkdir(MEDIAD_ROOT_CARD, 0755);
 	static const char *const old[] = {"library.idx", "queue.m3u8", "queue.state"};
 	for (size_t i = 0; i < sizeof(old) / sizeof(old[0]); i++) {
