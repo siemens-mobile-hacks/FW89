@@ -34,6 +34,9 @@ bool dsp_sbc_analyze(const int16_t *pcm, const int16_t *history,
 static atomic_int mode, closed, incoming, key_replies, pin_rejections;
 static atomic_bool refuse_name;
 static atomic_bool rx_fault;
+/* 1: the controller answers no wake-up until its next reset, 2: nor any reset. */
+static atomic_int asleep, opens;
+static atomic_bool failed;
 static atomic_int denied, rounds;
 static atomic_bool disconnect_on_name;
 static atomic_int remote_reason;
@@ -159,6 +162,11 @@ int platform_bt_open(void) {
 	baud = requested_baud = 115200;
 	at = end = 0;
 	scanned = false;
+	opens++;
+	if (asleep == 2)
+		return -ETIMEDOUT;
+	asleep = 0;
+	failed = false;
 	return 0;
 }
 
@@ -201,6 +209,10 @@ static void pan_configure(void) {
 
 int platform_bt_write(const uint8_t *data, size_t size) {
 	int three = 3;
+	if (asleep) {
+		failed = true;
+		return -EIO;
+	}
 	if (data[0] == 1 && atomic_compare_exchange_strong(&stray, &three, 0))
 		acl((const uint8_t[200]){4, 4, 4}, 200, 0x20);
 	if (data[0] == 2) {
@@ -488,7 +500,7 @@ int platform_bt_write_polled(const uint8_t *data, size_t size) {
 
 int platform_bt_read(uint8_t *out, size_t size) {
 	assert(size);
-	if (atomic_exchange(&rx_fault, false))
+	if (failed || atomic_exchange(&rx_fault, false))
 		return -EIO;
 	if (at == end) {
 		at = end = 0;
@@ -980,6 +992,48 @@ static void test_failed_search(void) {
 	}
 }
 
+/* A controller that answers no wake-up is reset, at a lower rate, or ends in Error. */
+static void test_no_wake(const char *peer) {
+	assert(fw89_bluetooth_preferences(peer, 0, NULL, NULL, NULL, NULL, 0) >= 0);
+	for (int search = 0; search < 2; search++) {
+		assert(fw89_bluetooth_speed(0) == 1625000);
+		asleep = 1;
+		assert(!(search ? fw89_bluetooth_discover() : fw89_bluetooth_connect(peer, "0123")));
+		for (int i = 0; i < 300 && fw89_bluetooth_speed(0) != 921600; i++)
+			nanosleep(&(struct timespec){.tv_nsec = 5000000L}, NULL);
+		wait_for(FW89_BT_READY);
+		assert(fw89_bluetooth_speed(0) == 921600 && !asleep);
+		assert(!fw89_bluetooth_connect(peer, "0123"));
+		wait_link(FW89_BT_CONNECTED);
+		assert(!fw89_bluetooth_disconnect());
+		wait_link(FW89_BT_DISCONNECTED);
+		assert(!fw89_bluetooth_enable(false));
+		wait_for(FW89_BT_OFF);
+		assert(!fw89_bluetooth_enable(true));
+		wait_for(FW89_BT_READY);
+	}
+	/* The gamepad's device class is written while the phone listens. */
+	asleep = 1;
+	assert(!fw89_bluetooth_share(peer, "0123", BT_GAMEPAD));
+	for (int i = 0; i < 300 && !pad_class; i++)
+		nanosleep(&(struct timespec){.tv_nsec = 5000000L}, NULL);
+	assert(pad_class && !asleep);
+	wait_link(FW89_BT_LISTENING);
+	assert(!fw89_bluetooth_disconnect());
+	wait_link(FW89_BT_DISCONNECTED);
+	asleep = 2;
+	int before = opens;
+	assert(!fw89_bluetooth_discover());
+	wait_for(FW89_BT_ERROR);
+	nanosleep(&(struct timespec){.tv_nsec = 200000000L}, NULL);
+	assert(opens - before == 1 && wait_for(FW89_BT_ERROR).error == -ETIMEDOUT);
+	asleep = 0;
+	assert(!fw89_bluetooth_enable(false));
+	wait_for(FW89_BT_OFF);
+	assert(!fw89_bluetooth_enable(true));
+	wait_for(FW89_BT_READY);
+}
+
 /* One PUT packet to the receiver: NAME (NULL: none), LENGTH (0: none), N bytes of DATA. */
 static uint8_t put_part(struct inbox *b, bool final, const char *name, unsigned length,
                         const char *data) {
@@ -1045,6 +1099,19 @@ static void inbox_test(void) {
 	holds(path, "x");
 	assert(put_part(b, true, "empty", 0, "") == 0xa0);
 	holds("test-card/Bluetooth/empty", "");
+	/* A name starts another file without an ABORT (L51), also after a refusal and when it is the
+	 * same name, as in lib/obex. */
+	assert(put_part(b, false, "one", 100, "ONE") == 0x90);
+	assert(put_part(b, true, "two", 3, "TWO") == 0xa0);
+	holds("test-card/Bluetooth/two", "TWO");
+	assert(put_part(b, false, "same", 6, "abc") == 0x90);
+	assert(put_part(b, true, "same", 0, "def") == 0xa0);
+	holds("test-card/Bluetooth/same", "def");
+	const uint8_t bad[] = {OBEX_OP_PUT, 0, 6, OBEX_HDR_BODY, 0, 99};
+	assert(inbox_request(b, bad, sizeof(bad), out, 4096) == 3 && out[0] == 0xc0);
+	assert(put_part(b, false, NULL, 0, "x") == 0xc3);
+	assert(put_part(b, true, "next", 1, "x") == 0xa0);
+	holds("test-card/Bluetooth/next", "x");
 	/* A delete, a file with no room, and one cut short by the link leave nothing. */
 	assert(put_part(b, true, "gone", 0, NULL) == 0xc3);
 	assert(put_part(b, false, "big", 0xffffffff, "x") >= 0x90);
@@ -1369,6 +1436,7 @@ int main(void) {
 	assert(fw89_bluetooth_transfer(transfer, false) == -ECANCELED);
 	/* Legacy bonding can ask for a key before assigning a handle. */
 	mode = EARLY_KEY;
+	key_replies = 2; /* the cancelled push may have got as far as its key */
 	assert(!fw89_bluetooth_bond(peer, true));
 	id = offer(false);
 	assert(key_replies == 2);
@@ -1573,6 +1641,7 @@ int main(void) {
 	assert(!fw89_bluetooth_enable(true));
 	wait_for(FW89_BT_READY);
 	test_failed_search();
+	test_no_wake(peer);
 	assert(!fw89_bluetooth_enable(false));
 	wait_for(FW89_BT_OFF);
 	/* A controller without the sleep works; an idle worker doesn't poll it. */

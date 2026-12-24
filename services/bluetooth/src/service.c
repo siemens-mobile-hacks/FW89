@@ -1520,13 +1520,16 @@ static void *worker(void *arg) {
 				break;
 			}
 		}
-		/* A latched UART error survives link teardown, and after a byte that
-		 * starts no frame the stream has lost its place. Start a fresh H4
-		 * stream at a lower rate, never replaying the failed operation. */
+		if (!rc && state() == BT_SCANNING)
+			rc = discover();
+		/* A latched UART error, also a controller that didn't wake for a write,
+		 * survives link teardown, and after a byte that starts no frame the stream
+		 * has lost its place. Start a fresh H4 stream at a lower rate, never
+		 * replaying the failed operation. After the lowest rate it is an error. */
 		if ((rc == -EIO || rc == -EPROTO) && !benchmark_baud) {
 			pthread_mutex_lock(&lock);
 			unsigned retry = 0;
-			if (idle() && active_baud > RESET_BAUD) {
+			if ((snapshot.state == BT_READY || snapshot.state == BT_SCANNING) && active_baud > RESET_BAUD) {
 				retry = active_baud > DEFAULT_BAUD ? DEFAULT_BAUD :
 				        active_baud > SAFE_BAUD ? SAFE_BAUD : RESET_BAUD;
 				snapshot.state = BT_STARTING;
@@ -1552,8 +1555,7 @@ static void *worker(void *arg) {
 			gamepad = false;
 			platform_bt_close();
 			rc = start_transport(trial);
-		} else if (state() == BT_SCANNING)
-			rc = discover();
+		}
 	}
 	if (rc && rc != -ECANCELED) {
 		printf("bluetooth: stopped with error %d\n", rc);

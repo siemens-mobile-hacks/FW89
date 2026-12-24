@@ -270,7 +270,12 @@ static void test_sleep(void) {
 	assert(platform_bt_write((const uint8_t *)"ABC", 3) == 0 && wake_tries == 1);
 	receive_byte(0x30);
 	answer = false;
-	assert(platform_bt_write((const uint8_t *)"ABC", 3) == -ETIMEDOUT && wake_tries == 4);
+	assert(platform_bt_write((const uint8_t *)"ABC", 3) == -EIO && wake_tries == 4);
+	assert(platform_bt_read(b, 1) == -EIO); /* until the port is opened again */
+	platform_bt_close();
+	USART_TXB(USART1) = 0;
+	assert(platform_bt_open() == 0 && platform_bt_read(b, 1) == 0);
+	assert(platform_bt_write((const uint8_t *)"ABC", 3) == 0);
 
 	/* A kick ends the next wait. */
 	uint32_t t = now;
@@ -381,7 +386,7 @@ int main(void) {
 	assert(platform_bt_open() == 0 && platform_bt_read(b, 1) == 0);
 	USART_FSTAT(USART1) = 8u << USART_FSTAT_TXFFL_SHIFT;
 	assert(platform_bt_set_baud(921600) == -EBUSY);
-	assert(platform_bt_write(b, 1) == -ETIMEDOUT);
+	assert(platform_bt_write(b, 1) == -EIO && platform_bt_read(b, 1) == -EIO);
 	platform_bt_close();
 	platform_bt_close();
 	stopped();

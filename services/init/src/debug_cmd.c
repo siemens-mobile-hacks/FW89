@@ -321,12 +321,14 @@ static int obex_cmd(int argc, char *argv[]) {
 /* sim-pin PIN: gives the SIM its PIN as an app does (TELEPHONY_REQ_PIN on the bus, what
    fw89_telephony_pin sends); the card's answer is on the console ("telephony: pin ..."). */
 static int sim_pin_cmd(int argc, char *argv[]) {
-	struct bus *b = bus_open(BUS_EP_TEST0, 0);
 	struct telephony_pin p = {{0}};
 	struct bus_msg reply;
 	size_t n;
 
-	if (argc != 2 || !b)
+	if (argc != 2)
+		return -1;
+	struct bus *b = bus_open(BUS_EP_TEST0, 0);
+	if (!b)
 		return -1;
 	n = strlen(argv[1]);
 	memcpy(p.pin, argv[1], n < sizeof(p.pin) ? n : sizeof(p.pin) - 1);
@@ -438,7 +440,6 @@ static int call_cmd(int argc, char *argv[]) {
 	        {"hangup", TELEPHONY_CALL_HANGUP, false}, {"reject", TELEPHONY_CALL_REJECT, false},
 	        {"clear", TELEPHONY_CALL_CLEAR, false}, {"dtmf", TELEPHONY_CALL_DTMF, true},
 	        {"hold", TELEPHONY_CALL_HOLD, false}, {"retrieve", TELEPHONY_CALL_RETRIEVE, false}};
-	struct bus *b = bus_open(BUS_EP_TEST0, 0);
 	struct telephony_call_req c = {0};
 	struct bus_msg reply;
 	size_t n;
@@ -446,7 +447,10 @@ static int call_cmd(int argc, char *argv[]) {
 
 	while (i < sizeof(ops) / sizeof(ops[0]) && (argc < 2 || strcmp(argv[1], ops[i].name)))
 		i++;
-	if (i == sizeof(ops) / sizeof(ops[0]) || argc != (ops[i].text ? 3 : 2) || !b)
+	if (i == sizeof(ops) / sizeof(ops[0]) || argc != (ops[i].text ? 3 : 2))
+		return -1;
+	struct bus *b = bus_open(BUS_EP_TEST0, 0);
+	if (!b)
 		return -1;
 	c.op = ops[i].op;
 	if (ops[i].text) {

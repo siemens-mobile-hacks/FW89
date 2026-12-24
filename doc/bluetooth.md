@@ -122,7 +122,8 @@ device class, without which senders leave the phone out.
   too, also while it uses that service. This doesn't change the saved service.
 - Files go to `Bluetooth` on the memory card, or on the phone without one. A name that exists gets
   " (2)"; nothing is replaced. The file has the name `receiving.part` until it is complete, and an
-  interrupted one is deleted. It stops when under 64 KiB would stay free. A notice names the file as it starts and when it is there.
+  interrupted one is deleted, also when the sender starts another file without ending it. It stops
+  when under 64 KiB would stay free. A notice names the file as it starts and when it is there.
 - The first transfer pairs the devices. While the phone looks up the new device's services, one that
   sends at the same moment may have to try again.
 
@@ -157,8 +158,9 @@ routes.
 
 The link to the controller starts at 115200 baud and runs at 1625000, with 921600 and then 115200 as
 fallbacks. With Bluetooth on and idle, **Bluetooth → My device → UART speed** tries another rate and
-verifies it; the choice lasts until Bluetooth or the phone restarts. `fw89 bt status` shows the
-rate. The radio and the peer can still limit the throughput. Measurements:
+verifies it; the choice lasts until Bluetooth or the phone restarts. A controller that stops answering
+is reset and goes on at the next lower rate; after 115200 Bluetooth shows an error. `fw89 bt status`
+shows the rate. The radio and the peer can still limit the throughput. Measurements:
 [hw/bluetooth.md](hw/bluetooth.md#uart-speed-checks).
 
 ## Using an Android phone

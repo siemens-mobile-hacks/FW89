@@ -65,7 +65,7 @@ The RX interrupt drains bytes into a 1 KiB ring. If the ring fills, the
 driver masks RX interrupts and lets hardware stop the sender at three of
 eight FIFO slots. A subsequent read makes room and unmasks RX. A framing
 error or overrun fails the stream. The service must close and reopen on
-failure. A stuck transmit FIFO fails after 250 ms without progress.
+failure. A stuck transmit FIFO fails after 250 ms without progress, and fails the stream too.
 
 The tests `hal.test_bluetooth_uart_sgold2-240x320` and
 `hal.test_bluetooth_uart_sgold2-132x176` exercise the transport on simulated
@@ -90,7 +90,10 @@ The stock uses TI's HCILL for this and FW89 does the same:
    The controller's `32` ends the sleep. The stopped USART loses that byte, so the driver
    answers `33` on the edge alone. The bsp's `unit/bt/power.c` does the same on a real EL71.
 4. A write to a sleeping controller sends `32` first, up to three times 100 ms apart, and then fails with
-   a `bt: dump wake`.
+   a `bt: dump wake`. That fails the stream: the service resets the controller and starts it again at the
+   next lower rate (1625000, 921600, 115200). When it doesn't start, or fails at 115200, Bluetooth ends in
+   Error. The stock sends `32` once (EL71 `A052A2C8`) and keeps the packet until the controller is awake
+   (`A0527BD4`); no retry or timeout was found in that path.
 5. The idle worker waits for the controller, for a request (`platform_bt_kick()`) or for the next
    reconnect or listener deadline. A 50 ms poll would keep the phone out of deep sleep.
 

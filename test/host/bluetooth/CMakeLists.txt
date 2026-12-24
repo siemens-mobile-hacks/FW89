@@ -19,6 +19,23 @@ target_link_libraries(test_bluetooth PRIVATE pthread fw89_aacenc fw89_safefile f
 target_link_options(test_bluetooth PRIVATE -fsanitize=address,undefined -Wl,--wrap=clock_gettime)
 add_test(NAME bluetooth.controller COMMAND test_bluetooth)
 
+add_executable(test_bluetooth_link test_link.c
+	"${FW89_ROOT}/services/bluetooth/src/sbc_encoder.c" "${sbc}/src/bits.c"
+	"${FW89_ROOT}/services/bluetooth/src/audio.c"
+	"${FW89_ROOT}/services/bluetooth/src/sdp.c"
+	"${FW89_ROOT}/services/bluetooth/src/rfcomm.c"
+	"${FW89_ROOT}/services/bluetooth/src/inbox.c")
+target_include_directories(test_bluetooth_link PRIVATE "${sbc}/include" "${sbc}/src"
+	"${FW89_ROOT}/services/bluetooth/src" "${FW89_ROOT}/services/bluetooth/include"
+	"${FW89_ROOT}/platform/include")
+target_compile_definitions(test_bluetooth_link PRIVATE _POSIX_C_SOURCE=200809L _DEFAULT_SOURCE
+	INBOX_CARD="link-card" INBOX_PHONE="link-phone")
+target_compile_options(test_bluetooth_link PRIVATE -Wall -Wextra -Werror -UNDEBUG
+	-fsanitize=address,undefined -fno-sanitize-recover=all)
+target_link_libraries(test_bluetooth_link PRIVATE pthread fw89_aacenc fw89_safefile fw89_obex)
+target_link_options(test_bluetooth_link PRIVATE -fsanitize=address,undefined)
+add_test(NAME bluetooth.link COMMAND test_bluetooth_link)
+
 add_executable(test_bluetooth_pan test_pan.c "${FW89_ROOT}/services/bluetooth/src/pan.c")
 target_include_directories(test_bluetooth_pan PRIVATE "${FW89_ROOT}/services/bluetooth/include"
 	"${FW89_ROOT}/platform/include")

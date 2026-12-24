@@ -23,6 +23,7 @@ static void outs(struct obex_link *l, const char *s) {
 /* --- speed (doc/hw/usart-speed.md) ------------------------------------------------------------ */
 
 static void info(struct obex_link *l, const char *text);
+static void send_frame(struct obex_link *l, uint8_t ch, const uint8_t *p, size_t n);
 
 static int offered(const struct obex_link *l, uint32_t baud) {
 	for (size_t i = 0; i < l->cfg.nspeeds; i++)
@@ -108,6 +109,16 @@ static int ipr(struct obex_link *l, const char *arg) {
 /* --- AT ----------------------------------------------------------------------------------------- */
 
 static void info(struct obex_link *l, const char *text) {
+	if (l->mode == OBEX_LINK_BFB) {
+		char line[OBEX_LINE_MAX + 4];
+		size_t len = (size_t)snprintf(line, sizeof(line), "\r\n%s\r\n", text);
+		if (len >= sizeof(line))
+			len = sizeof(line) - 1;
+		for (size_t at = 0; at < len; at += BFB_FRAME_MAX)
+			send_frame(l, BFB_CH_AT, (const uint8_t *)line + at,
+			        len - at < BFB_FRAME_MAX ? len - at : BFB_FRAME_MAX);
+		return;
+	}
 	if (l->verbose)
 		outs(l, "\r\n");
 	outs(l, text);
@@ -552,7 +563,8 @@ static void bfb_at(struct obex_link *l, const uint8_t *p, size_t n) {
 		return;
 	}
 	l->pending = 0;
-	if (at_start(cmd) && at_commands(l, cmd + 2) == AT_OK) {
+	const char *at = at_start(cmd);
+	if (at && at_commands(l, at + 2) == AT_OK) {
 		send_frame(l, BFB_CH_AT, ok, sizeof(ok) - 1);
 		if (l->pending)
 			switch_speed(l, l->pending);

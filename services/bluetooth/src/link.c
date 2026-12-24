@@ -308,7 +308,7 @@ static int incoming(struct link *l, uint8_t code, uint8_t id, const uint8_t *p, 
 		unsigned psm = get(p);
 		/* The peer sends a file although it was let in for another service. */
 		if (psm == 3 && l->request->incoming && l->request->mode >= BT_LOCAL &&
-		    l->request->mode <= BT_AUDIO && !l->channels[1].remote) {
+		    l->request->mode <= BT_AUDIO && !l->channels[1].remote && !l->channels[FILE_SLOT].remote) {
 			l->request->mode = BT_BROWSE;
 			l->request->push_only = true;
 			if (l->phase == ONLINE)
@@ -394,11 +394,11 @@ static int incoming(struct link *l, uint8_t code, uint8_t id, const uint8_t *p, 
 			l->request->peer_closed = true;
 			return -ECONNRESET;
 		}
-		if (i && l->request->mode != BT_PUSH) {
+		if (!i) {
+			l->reply = 0;
+		} else if (l->request->mode != BT_PUSH && !l->channels[FILE_SLOT].remote) {
 			rfcomm_close(l->rf);
 			l->rf = NULL;
-		} else {
-			l->reply = 0;
 		}
 		*c = (struct channel){0};
 		return signal_send(l, 7, id, p, n);

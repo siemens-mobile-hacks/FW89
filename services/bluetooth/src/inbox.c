@@ -211,6 +211,15 @@ static uint8_t put(struct inbox *b, const uint8_t *in, size_t len) {
 	return rsp ? rsp : OBEX_RSP_SUCCESS;
 }
 
+static bool has_name(const uint8_t *in, size_t len) {
+	size_t at = 3;
+	struct obex_hdr h;
+	while (obex_hdr_next(in, len, &at, &h) > 0)
+		if (h.id == OBEX_HDR_NAME)
+			return true;
+	return false;
+}
+
 size_t inbox_request(struct inbox *b, const uint8_t *in, size_t len, uint8_t *out,
                      unsigned max_packet) {
 	uint8_t rsp;
@@ -232,6 +241,10 @@ size_t inbox_request(struct inbox *b, const uint8_t *in, size_t len, uint8_t *ou
 			break;
 		case OBEX_OP_PUT:
 		case OBEX_OP_PUT | OBEX_FINAL:
+			/* A name starts another file, also when the last one was refused or never got its final
+			 * packet. */
+			if (has_name(in, len))
+				drop(b);
 			if (b->failed) {
 				rsp = OBEX_RSP_FORBIDDEN;
 				b->failed = !(in[0] & OBEX_FINAL);

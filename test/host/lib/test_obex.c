@@ -1219,6 +1219,10 @@ static void test_link_raw(void) {
 	obex_server_free(&s);
 }
 
+#define IPR_LIST                                                                              \
+	"+IPR: (0,1200,2400,4800,9600,19200,38400,57600,115200,200000,230400,400000,460800,526600," \
+	"614400,737300,812500,921600)"
+
 static void test_link_bfb(void) {
 	struct obex_server s;
 	struct obex_link l;
@@ -1282,6 +1286,32 @@ static void test_link_bfb(void) {
 	wire[10] ^= 1;
 	feed(&l, wire, n, t);
 	CHECK_INT(port_len, 0);
+	/* A query's answer comes in AT frames too, a long one in several. */
+	struct {
+		const char *cmd, *answer;
+	} queries[] = {{"AT+CGMM\r", "\r\nEL71\r\n\r\nOK\r\n"},
+	        {"\x08" "AT^SIFS\r", "\r\n^SIFS: WIRE\r\n\r\nOK\r\n"},
+	        {"AT+IPR=?\r", "\r\n" IPR_LIST "\r\n\r\nOK\r\n"}};
+	for (size_t q = 0; q < sizeof(queries) / sizeof(queries[0]); q++) {
+		char text[512];
+		size_t got = 0, framed = 0;
+		port_len = 0;
+		n = bfb_encode_frame(BFB_CH_AT, (const uint8_t *)queries[q].cmd, strlen(queries[q].cmd), wire,
+		        sizeof(wire));
+		feed(&l, wire, n, t);
+		bfb_frame_rx_init(&fr);
+		for (size_t i = 0; i < port_len; i++)
+			if (bfb_frame_rx_byte(&fr, port[i], &ch, &payload, &len)) {
+				CHECK_INT(ch, BFB_CH_AT);
+				memcpy(text + got, payload, len);
+				got += len;
+				framed += 3u + len;
+			}
+		text[got] = 0;
+		CHECK_STR(text, queries[q].answer);
+		CHECK_INT(framed, port_len);
+	}
+	port_len = 0;
 	/* Leaving: the AT frame of obexftp and siefs. */
 	feed(&l, "\x06\x0A\x0C" "at^sbfb=0\r", 13, t);
 	CHECK(port_is("\x06\x06\x00\r\nOK\r\n"));
@@ -1291,10 +1321,6 @@ static void test_link_bfb(void) {
 	obex_link_free(&l);
 	obex_server_free(&s);
 }
-
-#define IPR_LIST                                                                              \
-	"+IPR: (0,1200,2400,4800,9600,19200,38400,57600,115200,200000,230400,400000,460800,526600," \
-	"614400,737300,812500,921600)"
 
 /* AT+IPR and the BFB speed frame as the stock answers them (doc/hw/usart-speed.md), and every way
    back to the start speed. */
