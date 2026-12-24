@@ -21,7 +21,7 @@ enum {
 	CREATE = 0x405, DISCONNECT = 0x406, CANCEL = 0x408, ACCEPT = 0x409, REJECT = 0x40a,
 	KEY_REPLY = 0x40b, KEY_NEG = 0x40c, PIN = 0x40d, PIN_NEG = 0x40e, AUTH = 0x411, ENCRYPT = 0x413,
 	REMOTE_NAME = 0x419, SNIFF = 0x803, EXIT_SNIFF = 0x804, LINK_POLICY = 0x80d,
-	SLEEP_MODE = 0xff0c,
+	SLEEP_MODE = 0xff0c, LINK_QUALITY = 0x1403, RSSI = 0x1405, ROLE = 0x809,
 	SNIFF_AFTER_MS = 5000,
 	WAIT_MS = 1000, /* bounds what a missed wake-up can cost */
 };
@@ -69,7 +69,9 @@ struct link {
 	uint32_t traffic_at;
 	bool streaming, sleep_asked, sleep_refused;
 	uint32_t stream_at, starved_at;
-	unsigned stream_packets, slowest_write, write_ms, longest_starved;
+	unsigned stream_packets, slowest_write, write_ms, longest_starved, starved_ms;
+	bool ask_radio;
+	int radio[3];
 	bool rx_ready, tx_ready, pan, active, closing;
 	uint8_t rx[MTU + 4], tx[MTU + 4];
 	size_t got, needed, sent, total;
@@ -146,14 +148,14 @@ static void stream_started(struct link *l) {
 		return;
 	l->streaming = true;
 	l->stream_at = tick();
-	l->stream_packets = l->slowest_write = l->write_ms = l->longest_starved = 0;
+	l->stream_packets = l->slowest_write = l->write_ms = l->longest_starved = l->starved_ms = 0;
 }
 
 /* Tells a slow controller wake-up (write) from a slow radio (credits) in a phone's log. */
 static void stream_report(struct link *l, uint32_t end) {
-	printf("bluetooth: audio packets=%u ms=%lu writing=%u ms slowest=%u ms longest without credits=%u ms awake=%d\n",
+	printf("bluetooth: audio packets=%u ms=%lu writing=%u ms slowest=%u ms longest without credits=%u ms all=%u ms awake=%d\n",
 	       l->stream_packets, (unsigned long)(end - l->stream_at), l->write_ms, l->slowest_write,
-	       l->longest_starved, l->request->kept_awake);
+	       l->longest_starved, l->starved_ms, l->request->kept_awake);
 }
 
 static void stream_ended(struct link *l) {
@@ -269,6 +271,7 @@ static int transmit(struct link *l) {
 		l->stream_packets++;
 		if (tick() - l->stream_at >= 10000) {
 			stream_report(l, tick());
+			l->ask_radio = true;
 			l->streaming = false;
 			stream_started(l);
 		}
@@ -826,6 +829,26 @@ static void sleep_answer(struct link *l, uint8_t status) {
 	printf("bluetooth: controller sleep change refused, status=%02x\n", status);
 }
 
+/* Three questions, each asked by the answer to the one before. A refusal counts as -1000. */
+static bool radio_answer(struct link *l, unsigned op, uint8_t status, int value, int *rc) {
+	static const uint16_t ops[] = {LINK_QUALITY, RSSI, ROLE};
+	unsigned i = 0;
+	while (i < 3 && ops[i] != op)
+		i++;
+	if (i == 3)
+		return false;
+	l->radio[i] = status ? -1000 : op == RSSI ? (int8_t)value : value;
+	if (i < 2) {
+		uint8_t handle[2];
+		put(handle, l->handle);
+		*rc = send_cmd(ops[i + 1], handle, 2);
+	} else {
+		printf("bluetooth: radio quality=%d rssi=%d role=%d\n", l->radio[0], l->radio[1],
+		       l->radio[2]);
+	}
+	return true;
+}
+
 /* An idle link goes into sniff mode, so that the controller can sleep between the intervals. Any
  * traffic ends it. */
 static int save_power(struct link *l) {
@@ -839,6 +862,10 @@ static int save_power(struct link *l) {
 		l->sniff = SNIFF_ASKED;
 		put(p + 2, 4); /* sniff mode allowed */
 		return send_cmd(LINK_POLICY, p, 4);
+	}
+	if (l->ask_radio) {
+		l->ask_radio = false;
+		return send_cmd(LINK_QUALITY, p, 2);
 	}
 	return audio_link(l) ? keep_awake(l) : 0;
 }
@@ -885,6 +912,7 @@ static int accept_page(const uint8_t *remote) {
 }
 
 static int event(struct link *l, uint8_t code, const uint8_t *p, size_t n) {
+	int rc = 0;
 	struct bt_request *req = l->request;
 	uint8_t r[23] = {0};
 	if (l->phase == AUTHORIZE && (code == 6 || code == 8 || code == 24))
@@ -1010,6 +1038,8 @@ static int event(struct link *l, uint8_t code, const uint8_t *p, size_t n) {
 			sleep_answer(l, p[3]);
 			break;
 		}
+		if (n >= 4 && radio_answer(l, get(p + 1), p[3], n >= 7 ? p[6] : 0, &rc))
+			return rc;
 		if (n >= 4 && sniff_command(get(p + 1)))
 			return sniff_answer(l, get(p + 1), p[3]);
 		if (n >= 4 && get(p + 1) == REMOTE_NAME) {
@@ -1028,6 +1058,8 @@ static int event(struct link *l, uint8_t code, const uint8_t *p, size_t n) {
 				sleep_answer(l, p[0]);
 			break;
 		}
+		if (n >= 4 && p[0] && radio_answer(l, get(p + 2), p[0], 0, &rc))
+			return rc;
 		if (n >= 4 && sniff_command(get(p + 2)))
 			return sniff_answer(l, get(p + 2), p[0]);
 		if (n >= 4 && get(p + 2) == REMOTE_NAME) {
@@ -1047,8 +1079,10 @@ static int event(struct link *l, uint8_t code, const uint8_t *p, size_t n) {
 			return protocol_error(__LINE__);
 		for (unsigned i = 1; i < n; i += 4) {
 			if (get(p + i) == l->handle) {
-				if (!l->credits)
+				if (!l->credits) {
 					longest(&l->longest_starved, l->starved_at);
+					l->starved_ms += tick() - l->starved_at;
+				}
 				l->credits += get(p + i + 2);
 				if (l->credits)
 					l->credit_warning = 0;

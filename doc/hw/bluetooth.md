@@ -112,8 +112,10 @@ after 5 s without traffic or at the end of the link, so that the controller isn'
 packet. The phone doesn't enter deep sleep meanwhile. `00 00` is accepted by the emulator; no stock
 use of it is known, and a phone logs `controller sleep change refused` if it isn't. Every 10 s
 of audio and the end of a stretch log `bluetooth: audio packets=N ms=N writing=N ms slowest=N ms
-longest without credits=N ms awake=<0|1>`: a long write is a slow controller wake-up, a long wait
-without credits a slow radio. audiod logs `audiod: bluetooth ms=N played=N dsp=N queue=N ahead=N
+longest without credits=N ms all=N ms awake=<0|1>`: a long write is a slow controller wake-up, a long
+wait without credits (`all`: the sum) a slow radio. `bluetooth: radio quality=N rssi=N role=N` follows:
+the controller's Get Link Quality (255 is best), Read RSSI (0: in the receiver's golden range) and Role
+Discovery (0: the phone is master); -1000 is a refusal. audiod logs `audiod: bluetooth ms=N played=N dsp=N queue=N ahead=N
 decoder=N cpu=N%` as often: `played` below `ms` is sound that falls behind, and the others are the
 output thread's time in the DSP, waiting for room in Bluetooth's queue, ahead of time, and waiting
 for the decoder.
