@@ -18,6 +18,11 @@ struct download {
 };
 
 static int begin(struct download *d, const char *base, const char *name, unsigned size) {
+	if (snprintf(d->path, sizeof(d->path), "%s%s", base, name) >= (int)sizeof(d->path))
+		return -ENAMETOOLONG;
+	struct stat st;
+	if (!stat(d->path, &st))
+		return -EEXIST;
 	uint64_t avail, total;
 	if (!fw89_fs_space(base, &avail, &total, NULL) || avail < size)
 		return -ENOSPC;
@@ -25,14 +30,11 @@ static int begin(struct download *d, const char *base, const char *name, unsigne
 	snprintf(dir, sizeof(dir), "%s/Downloads", base);
 	if (mkdir(dir, 0777) < 0 && errno != EEXIST)
 		return -errno;
-	if (snprintf(d->path, sizeof(d->path), "%s%s", base, name) >= (int)sizeof(d->path))
-		return -ENAMETOOLONG;
-	struct stat st;
-	if (!stat(d->path, &st))
-		return -EEXIST;
 	snprintf(d->part, sizeof(d->part), "%s%s", base, STORE_PART);
 	d->fd = open(d->part, O_CREAT | O_EXCL | O_WRONLY, 0666);
-	return d->fd < 0 ? -errno : 0;
+	if (d->fd < 0)
+		return errno == EEXIST ? -EBUSY : -errno;
+	return 0;
 }
 
 void *fw89_download_begin(
@@ -41,9 +43,11 @@ void *fw89_download_begin(
 	if (!d)
 		return NULL;
 	int ret = card ? begin(d, FW89_DIR_CARD, name, size) : -ENODEV;
-	if (ret && ret != -EEXIST)
+	if (ret && ret != -EEXIST && ret != -EBUSY)
 		ret = begin(d, FW89_DIR_DATA, name, size);
 	if (ret) {
+		if (ret == -EEXIST)
+			strcpy(path, d->path);
 		free(d);
 		errno = -ret;
 		return NULL;

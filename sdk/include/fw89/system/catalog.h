@@ -11,7 +11,7 @@ struct catalog_file {
 
 struct catalog_item {
 	struct catalog_file file, bundle;
-	const char *description, *release;
+	const char *description, *release, *filename;
 	const char *shots[8];
 	unsigned nshots;
 	uint16_t icon;

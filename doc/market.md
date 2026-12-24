@@ -13,13 +13,16 @@ preview on demand.
 **System updates** has the latest stable and testing releases, each channel's
 history and a list of one-off builds. A different Git revision can be older.
 Check the release and version before installing. A release can offer a
-matching bundle of apps as a separate package under Options. Installing the
+matching bundle of apps as a separate package under Options. The details
+show its size separately. One-off builds show the uploaded filename so
+you can distinguish builds in the same folder. Installing the
 firmware alone leaves the installed apps in place for the new core to relink.
 
 ## Downloads
 
 - **Download only** keeps a file in Downloads with its name, version and a
-  digest prefix. Open it later in Files. The store never deletes that copy.
+  digest prefix. Open it later in Files. Saving again to the same destination
+  shows where the file is. The store never deletes that copy.
 - **Install** downloads a temporary copy, checks it and asks
   before installing. Cancel removes that copy. The [package installer](apps-store.md)
   removes its temporary copy when its job finishes, even if the store closed.

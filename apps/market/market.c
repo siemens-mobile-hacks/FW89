@@ -132,17 +132,22 @@ static void confirm(fw89_screen *s, bool yes) {
 	m->path[0] = 0;
 }
 
+static void location(fw89_screen *s, struct market *m, bool exists) {
+	char *name = strrchr(m->path, '/');
+	*name++ = 0;
+	fw89_dialog_show(
+	        s, &(struct fw89_dialog){.title = fw89_tr(exists ? "market.exists" : "market.saved"),
+	                   .name = m->path,
+	                   .text = name,
+	                   .icon = exists ? FW89_ICON_INFO : FW89_ICON_CHECK,
+	                   .left = fw89_tr("ui.ok")});
+	m->path[0] = 0;
+}
+
 static void downloaded(fw89_screen *s) {
 	struct market *m = state(s);
 	if (m->action == SAVE) {
-		char *name = strrchr(m->path, '/');
-		*name++ = 0;
-		fw89_dialog_show(s, &(struct fw89_dialog){.title = fw89_tr("market.saved"),
-		                            .name = m->path,
-		                            .text = name,
-		                            .icon = FW89_ICON_CHECK,
-		                            .left = fw89_tr("ui.ok")});
-		m->path[0] = 0;
+		location(s, m, false);
 		return;
 	}
 	if (m->action == PREVIEW) {
@@ -180,11 +185,11 @@ static void downloaded(fw89_screen *s) {
 }
 
 static void failed(int err) {
-	fw89_error(fw89_tr(err == -ENOSPC    ? "market.space"
-	                   : err == -EEXIST  ? "market.exists"
-	                   : err == -EBADMSG ? "market.verify"
-	                   : err == -ENOMEM  ? "browser.no_memory"
-	                                     : "market.failed"));
+	fw89_error(fw89_tr(err == -ENOSPC                    ? "market.space"
+	                   : err == -EBUSY || err == -EEXIST ? "market.busy"
+	                   : err == -EBADMSG                 ? "market.verify"
+	                   : err == -ENOMEM                  ? "browser.no_memory"
+	                                                     : "market.failed"));
 }
 
 static void tick(void *ctx) {
@@ -326,7 +331,10 @@ static void transfer(fw89_screen *s, enum action action, unsigned shot) {
 	fw89_status_get(&st);
 	m->download = fw89_download_begin(st.card == FW89_CARD_MOUNTED, name, size, sha, m->path);
 	if (!m->download) {
-		failed(-errno);
+		if (errno == EEXIST && action == SAVE)
+			location(s, m, true);
+		else
+			failed(-errno);
 		return;
 	}
 	start(m, s, url, size);
@@ -379,16 +387,29 @@ static bool market_key(fw89_app *app, const struct fw89_key *k) {
 static void detail_build(fw89_screen *s) {
 	struct market *m = state(s);
 	struct catalog_item *i = m->item;
-	char size[24], text[2048];
+	char size[24], bundle[128] = "";
 	fw89_format_size(size, sizeof(size), i->file.size);
 	fw89_title_data(s, i->file.title);
-	snprintf(text, sizeof(text), "%s · %s\n%s%s%s\n%s", i->file.version, size, i->release,
-	        *i->release ? "\n" : "",
-	        m->channel >= 0 && !strcmp(i->file.version, m->device.commit)
-	                ? fw89_tr("market.current")
-	                : "",
-	        i->description);
-	fw89_textview(s, text);
+	if (i->bundle.url) {
+		char bytes[24];
+		fw89_format_size(bytes, sizeof(bytes), i->bundle.size);
+		snprintf(bundle, sizeof(bundle), "%s · %s\n", fw89_tr("market.bundle"), bytes);
+	}
+	const char *filename = i->filename ? i->filename : "";
+	const char *current = m->channel >= 0 && !strcmp(i->file.version, m->device.commit)
+	                              ? fw89_tr("market.current")
+	                              : "";
+	size_t len = strlen(i->file.version) + strlen(size) + strlen(i->release) + strlen(filename) +
+	             strlen(current) + strlen(bundle) + strlen(i->description) + 16;
+	char *text = malloc(len);
+	if (text) {
+		snprintf(text, len, "%s · %s\n%s%s%s%s%s%s%s\n%s", i->file.version, size, i->release,
+		        *i->release ? "\n" : "", filename, *filename ? "\n" : "", current,
+		        *current ? "\n" : "", bundle, i->description);
+		fw89_textview(s, text);
+		free(text);
+	} else
+		fw89_textview(s, fw89_tr("browser.no_memory"));
 	fw89_softkeys(s, fw89_tr("ui.options"), FW89_ICON_CHECK, fw89_tr("ui.back"));
 }
 
@@ -411,7 +432,7 @@ static void list_row(fw89_screen *s, unsigned n, struct fw89_row *r) {
 	static char sub[128];
 	char size[24];
 	fw89_format_size(size, sizeof(size), i->file.size);
-	r->label = m->channel >= 0 ? i->release : i->file.title;
+	r->label = i->filename ? i->filename : m->channel >= 0 ? i->release : i->file.title;
 	r->flags = FW89_ROW_DATA | FW89_ROW_DATA2;
 	r->icon = m->channel >= 0 ? FW89_ICON_DEVICE_MOBILE : i->icon;
 	snprintf(sub, sizeof(sub), "%s · %s", i->file.version, size);

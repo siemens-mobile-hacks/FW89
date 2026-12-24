@@ -92,6 +92,8 @@ static void member(
 		return;
 	if (json_is(key, "description"))
 		i->description = s;
+	if (r->updates && json_is(key, "filename") && *s)
+		i->filename = s;
 	if (json_is(key, "release"))
 		i->release = s;
 	if (json_is(key, "build"))

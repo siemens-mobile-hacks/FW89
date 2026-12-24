@@ -9,7 +9,8 @@
 #define STORE_PACKAGE "/Downloads/.fw89-install.pkg89"
 #define STORE_SHOT    "/Downloads/.fw89-preview.png"
 
-/* A transaction keeps its partial file private until the digest matches. */
+/* A transaction keeps its partial file private until the digest matches.
+   On EEXIST, path identifies the existing destination. */
 void *fw89_download_begin(
         bool card, const char *name, unsigned size, const char *sha, char path[DOWNLOAD_PATH]);
 int fw89_download_write(void *ctx, const char *data, size_t len);

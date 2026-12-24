@@ -64,3 +64,10 @@ target_compile_options(test_catalog PRIVATE -Wall -Wextra -Werror ${BROWSER_SANI
 target_link_options(test_catalog PRIVATE ${BROWSER_SANITIZE})
 target_link_libraries(test_catalog PRIVATE fw89_text)
 add_test(NAME apps.test_catalog COMMAND test_catalog)
+
+add_executable(test_download test_download.c)
+target_include_directories(test_download PRIVATE "${FW89_ROOT}/sdk/include")
+target_compile_options(test_download PRIVATE -Wall -Wextra -Werror ${BROWSER_SANITIZE})
+target_link_options(test_download PRIVATE ${BROWSER_SANITIZE})
+target_link_libraries(test_download PRIVATE fw89_mbedtls)
+add_test(NAME apps.test_download COMMAND test_download)
