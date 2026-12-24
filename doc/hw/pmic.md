@@ -157,8 +157,8 @@ alive. `power_off()` (`platform/power/power.c`) does this on the SGOLD2 phones (
 the end of its switch-off ([../powerd.md](../powerd.md)); the UI asks powerd and calls it itself
 only when powerd doesn't answer:
 
-1. Stop flash writes (at most 5 s for a running operation) and PCM; DSP standby
-   (`dsp_power_down()`, PW_DOWN).
+1. End the charge current (`power_charge_end()`, FW89's own step). Stop flash writes (at most 5 s
+   for a running operation) and PCM; DSP standby (`dsp_power_down()`, PW_DOWN).
 2. SUPPLY_ENABLE_1 = the type's "card off" value: 0x0D (facts 13, 14), for an unknown identification
    0x00 on the EL71 and 0x05 on the E71.
 3. Backlight off; panel to sleep.
