@@ -11,5 +11,7 @@ foreach(test test_screen test_audio test_audio_scripts test_video_audio test_pla
 		COMMAND "${FW89_PYTHON}" -B -m unittest -v ${test}
 		WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
 endforeach()
-add_test(NAME tools.test_gsmnet COMMAND "${FW89_PYTHON}" -B -m unittest -v test_gsmnet
-	WORKING_DIRECTORY "${SIEGSM}/test/host/tools")
+foreach(test test_gsmnet test_hostnet)
+	add_test(NAME tools.${test} COMMAND "${FW89_PYTHON}" -B -m unittest -v ${test}
+		WORKING_DIRECTORY "${SIEGSM}/test/host/tools")
+endforeach()
