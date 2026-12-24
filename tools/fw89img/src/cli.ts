@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: MIT
-import { copyFileSync, existsSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { type Board, DEFAULT_BOARDS, IMAGE_KINDS, loadBoard, loadFlashmap, offsetOf, regionOf } from './board.ts';
-import { findSidecar } from './esn.ts';
 import { buildFlash, mismatchText, verifyKept } from './flash.ts';
 import { readHeader, versionText } from './header.ts';
 import { headerFields, makeImage, readElf } from './image.ts';
@@ -160,7 +159,7 @@ function cmdBuildFlash(values: Values, io: Io, board: Board): void {
 
 	const installOut = values['install-out'];
 	const inputs: Record<string, string | undefined> = {
-		base: basePath, image: imagePath, 'data image': dataPath, 'base sidecar': `${basePath}.esn`,
+		base: basePath, image: imagePath, 'data image': dataPath,
 	};
 	const also = (values.also ?? []).map((arg, i) => {
 		const eq = arg.indexOf('=');
@@ -174,7 +173,6 @@ function cmdBuildFlash(values: Values, io: Io, board: Board): void {
 		guardOut(installOut, inputs);
 	if (out !== undefined) {
 		guardOut(out, inputs);
-		guardOut(`${out}.esn`, { ...inputs, 'flash output': out, 'install output': installOut });
 		if (installOut !== undefined && sameFile(out, installOut))
 			fail('--out and --install-out must be different files');
 	}
@@ -208,17 +206,6 @@ function cmdBuildFlash(values: Values, io: Io, board: Board): void {
 			fail(`after writing: ${mismatchText(mismatches)}; the output was deleted`);
 	});
 
-	const esnOut = `${out}.esn`;
-	const sidecar = findSidecar(basePath, sha256(base));
-	if (sidecar) {
-		copyFileSync(sidecar, esnOut);
-		lines.push(`esn      ${esnOut} (from ${sidecar})`);
-	} else {
-		rmSync(esnOut, { force: true });
-		io.err(`fw89img: warning: no ESN sidecar for the base (neither ${basePath}.esn nor emu.py's cache); `
-			+ `FW89 boots without one, but to keep the phone's identity run:\n`
-			+ `  python3 tools/emu/emu.py esn ${basePath} --device siemens-${board.name} --out ${esnOut}\n`);
-	}
 	io.out(`${lines.join('\n')}\nwrote ${out}\n`);
 }
 

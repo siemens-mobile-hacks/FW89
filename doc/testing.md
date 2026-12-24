@@ -325,16 +325,11 @@ $E stop emu-el71
 - **Hot plug:** the memory card and the accessory can change while the phone runs:
   `mon NAME qom-set /machine/peripheral/SD_SLOT inserted false|true` and
   `mon NAME qom-set /machine/peripheral/IO_CONNECTOR accessory headset-stereo`.
-- **ESN:** for a stock fullflash without `<flash>.esn`, the first start lets the emulator search for
-  the ESN; the driver keeps the sidecar in `build/cache/esn/<sha256>.esn`. When a sidecar exists
-  (`<flash>.esn`, else the cache entry for the flash), the driver passes its ESN and IMEI with
-  `--siemens-esn`/`--siemens-imei`. Tools that build a flash from a base run
-  `emu.py esn BASE --device D --out <flash>.esn` (or call `emu.ensure_esn`), because the emulator
-  can't identify a flash whose firmware slot was replaced and ignores a sidecar next to it. FW89
-  doesn't need a sidecar: without one the emulator's OTP holds its default test identity (IMEI
-  490154203237518, ESN 12345678), which FW89 reads as its IMEI. The tests that show the IMEI
-  (settings, imei) pass test values with `--siemens-imei I --siemens-esn E`, so no phone's own IMEI
-  reaches a screenshot or golden.
+- **ESN and IMEI:** an FW89 flash needs none given: the emulator's OTP then holds its default test
+  identity (IMEI 490154203237518, ESN 12345678), which FW89 reads as its IMEI. A stock fullflash must
+  match its own ESN, which the emulator searches for at the first start; the driver keeps the result
+  in `build/cache/esn/<sha256>.esn` and puts it next to the run's copy, so that later starts don't
+  search. Tests of the IMEI pass values with `--siemens-imei I --siemens-esn E`.
 
 **Interactive serial console** (for example NSH), in a real terminal:
 

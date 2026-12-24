@@ -56,7 +56,6 @@ import sys
 import termios
 import threading
 import time
-import tomllib
 import tty
 import zlib
 from pathlib import Path
@@ -372,7 +371,7 @@ def find_sidecar(flash):
 
 def ensure_esn(base, device):
     """Returns the cached sidecar of a stock fullflash, letting the emulator search for the ESN
-    first if needed. Tools that build a flash from BASE copy it to <flash>.esn."""
+    first if needed."""
     cached = esn_cache_path(base)
     if not cached.exists():
         name = f'{ROOT.name}-esn-{cached.stem[:12]}'
@@ -588,10 +587,9 @@ def start(name, device, flash, serial=False, wav=False, sdcard=None, accessory=N
     if rw:
         args.append('--rw')
 
-    # The emulator ignores a sidecar when it can't identify the flash from the model records at
-    # 0x8FC70, which lie in the firmware slot (doc/testing.md), so ESN and IMEI are
-    # passed explicitly. imei and esn (a test's own identity, doc/hw/imei.md) win over a sidecar:
-    # the emulator then builds the OTP from them alone.
+    # A stock fullflash's sidecar saves the emulator the search for its ESN. An FW89 flash needs
+    # neither: the emulator gives it its default identity. With imei and esn (a test's own
+    # identity, doc/hw/imei.md) the emulator builds the OTP from them alone.
     # otp1 (hex) is the IMEI area's raw bytes instead (FFFFFFFFFFFFFFFF: blank, doc/hw/imei.md):
     # then no --siemens-* option, as either makes the emulator rebuild OTP1 from an IMEI, and the
     # ESN's OTP0 stays blank.
@@ -607,9 +605,7 @@ def start(name, device, flash, serial=False, wav=False, sdcard=None, accessory=N
         esn_note = f'{esn or "default"}, IMEI {imei or "default"} given'
     elif sidecar:
         shutil.copyfile(sidecar, str(copy) + '.esn')
-        ident = tomllib.loads(sidecar.read_text())
-        args += ['--siemens-esn', ident['ESN'], '--siemens-imei', ident['IMEI']]
-        esn_note = f'{ident["ESN"]} from {sidecar}'
+        esn_note = f'from {sidecar}'
     else:
         esn_note = 'none: the emulator searches for it'
     if bt_socket:
@@ -708,7 +704,7 @@ def start(name, device, flash, serial=False, wav=False, sdcard=None, accessory=N
         tmp.replace(cached)
         esn_note = f'searched, cached as {cached.relative_to(ROOT)}'
     elif not sidecar:
-        esn_note = 'unknown: the emulator could not identify the flash and uses its default'
+        esn_note = "the emulator's default"
     print(f'started {name} pid {p.pid} in {time.monotonic() - t0:.1f} s; ESN: {esn_note}')
 
 
@@ -982,7 +978,7 @@ def parser():
     p = sub.add_parser('esn', help='cache the ESN sidecar of a stock fullflash')
     p.add_argument('base')
     p.add_argument('--device', required=True)
-    p.add_argument('--out', help='also copy the sidecar here (e.g. FLASH.esn)')
+    p.add_argument('--out', help='also copy the sidecar here')
 
     p = sub.add_parser('_bridge')
     p.add_argument('name')

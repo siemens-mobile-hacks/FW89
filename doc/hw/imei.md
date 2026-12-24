@@ -105,10 +105,10 @@ configuration, or the test IMEI 358900000000890 when it is unknown (`telephony: 
 (<why>), using the test IMEI ...`). That test IMEI is not Luhn-valid (its check digit
 would be 2).
 
-In the emulator the OTP holds what `--siemens-imei`/`--siemens-esn` give, else a sidecar's
-identity, else the emulator's default (IMEI 490154203237518, ESN 12345678) when it can't identify
+In the emulator the OTP holds what `--siemens-imei`/`--siemens-esn` give, else a stock fullflash's
+own identity, else the emulator's default (IMEI 490154203237518, ESN 12345678) when it can't identify
 the flash, which is always so for an FW89 image (its firmware slot is replaced; pmb887x-emu
-`src/main.cpp`, the `--siemens-*` options and `recoverOtp`). FW89 needs no `.esn` sidecar.
+`src/main.cpp`, the `--siemens-*` options and `recoverOtp`).
 `test/emu/imei_test.py` passes the test IMEI 001010123456780 (test TAC 00101).
 
 ## Open questions

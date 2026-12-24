@@ -84,9 +84,6 @@ tools/fw89img/fw89img build-flash --board el71 --base "$FW89_FULLFLASH_EL71" \
   TypeScript), and `@sie-js/fw`, whose `analyzeFlashLayout()` reads the stock firmware's whole
   region table for `inspect` (`@sie-js/ffs` finds only the FFS partitions). `build-flash`,
   `mkimage` and `verify` never import it.
-- **ESN:** `build-flash` copies the base's sidecar (`BASE.esn`, else `build/cache/esn/`) to
-  `OUT.esn`. Run `python3 tools/emu/emu.py esn BASE --device siemens-<board>` once per base to
-  fill the cache.
 
 ## Building FW89
 

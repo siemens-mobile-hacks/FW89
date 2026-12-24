@@ -207,8 +207,6 @@ def main_learn(a):
             emu_ok('stop', a.name)
         written = Path(tmp) / 'written.bin'
         shutil.copyfile(run_dir / 'flash.bin', written)
-        if dest.with_suffix('.bin.esn').exists():
-            shutil.copyfile(dest.with_suffix('.bin.esn'), written.with_suffix('.bin.esn'))
         check = check_flash_sg if b == 's75' else check_flash_nsg
         now = check(before, written.read_bytes(), regs)
         if now[LEARN_AT + 1] != saved:
@@ -277,8 +275,6 @@ def main():
             emu_ok('stop', a.name)
         written = Path(tmp) / 'written.bin'
         shutil.copyfile(run_dir / 'flash.bin', written)
-        if dest.with_suffix('.bin.esn').exists():
-            shutil.copyfile(dest.with_suffix('.bin.esn'), written.with_suffix('.bin.esn'))
         after = written.read_bytes()
         record, word = check_flash(before, after, regs)
         now = start_of(after[at:at + size])

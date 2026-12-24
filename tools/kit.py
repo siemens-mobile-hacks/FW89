@@ -211,8 +211,7 @@ def build_flash(image, phones, out, logs, env, debug):
         cmd += ['--also', f'{p}={base(env, p)}']
     apps_log = log.with_name(f'apps-{image}.log')
     failed = run(cmd, apps_log, env)
-    for f in (flash, flash.with_name(flash.name + '.esn')):
-        f.unlink(missing_ok=True)
+    flash.unlink(missing_ok=True)
     if failed:
         raise KitError(f'{image}: the apps-area file failed, see {apps_log}')
     full = f'FW89-{env["FW89_KIT_REV"]}_{phone_names}_Full_From_{start >> 16:04X}.bin'

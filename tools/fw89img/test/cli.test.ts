@@ -46,8 +46,7 @@ test('build-flash writes the flash, verify passes on it, the base is unchanged',
 	const r = runTool(['build-flash', '--board', 'test', '--boards', boards, '--base', base, '--image', image, '--out', out]);
 	assert.equal(r.status, 0, r.stderr);
 	assert.match(r.stdout, /wrote .*flash\.bin/);
-	assert.match(r.stderr, /warning: no ESN sidecar/);
-	assert.ok(!existsSync(`${out}.esn`));
+	assert.equal(r.stderr, '');
 	assert.deepEqual(readdirSync(dir).filter((f) => f.includes('partial')), []);
 	assert.ok(readFileSync(out).subarray(0x100000, 0x160000).every((b) => b === 0xFF), 'the apps area is erased');
 
@@ -80,16 +79,6 @@ test('build-flash --install-out writes fw and the erased apps area, one run from
 
 	const old = runTool(['build-flash', '--board', 'test', '--boards', boards, '--base', base, '--image', image, '--stock-midi-bank']);
 	assert.equal(old.status, 2, 'flash map 5 has no stock region to copy a bank into');
-});
-
-test('build-flash copies the base\'s ESN sidecar next to the output', () => {
-	const { boards, dir, base, image } = setup();
-	writeFileSync(`${base}.esn`, 'ESN = "12345678"\nIMEI = "490154203237518"\n');
-	const out = join(dir, 'flash.bin');
-	const r = runTool(['build-flash', '--board', 'test', '--boards', boards, '--base', base, '--image', image, '--out', out]);
-	assert.equal(r.status, 0, r.stderr);
-	assert.equal(readFileSync(`${out}.esn`, 'utf8'), readFileSync(`${base}.esn`, 'utf8'));
-	assert.doesNotMatch(r.stderr, /ESN/);
 });
 
 test('--out that is the base, a symlink or a hard link to it is refused', () => {
@@ -242,11 +231,6 @@ test('outputs cannot replace secondary backups or each other', () => {
 		assert.match(r.stderr, /refusing to overwrite an input/);
 		assert.equal(fileHash(other), baseHash);
 	}
-	const esn = other + '.esn';
-	linkSync(base, esn);
-	const sidecar = runTool([...args, '--out', other]);
-	assert.match(sidecar.stderr, /refusing to overwrite an input/);
-	assert.equal(fileHash(esn), baseHash);
 	const r = runTool([...args, '--out', image + '.out', '--install-out', image + '.out']);
 	assert.equal(r.status, 1);
 	assert.match(r.stderr, /must be different files/);

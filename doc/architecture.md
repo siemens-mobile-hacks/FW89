@@ -283,8 +283,6 @@ export, and makes the image from the ELF (`fw89img mkimage`). The steps are in
    (erased, or a data image: `--data-image`). FW89 formats an empty data region at its first boot.
 4. Verify that the kept regions (BCORE, EELITE, EEFULL) are byte-identical to the base.
    Refuse to write the output otherwise.
-5. Put the emulator's `.esn` sidecar next to the output: the base's own, or the one cached for
-   the base's hash.
 
 The image carries the DSP startup stream, audio script and other stock data it uses (D124); nothing
 of it goes into the flash outside the image. **For real phones,** the same regions are written from

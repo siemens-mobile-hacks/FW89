@@ -84,10 +84,6 @@ overrides it (dirty only with `--dirty`). The version defaults to 0.0.0.
    and `--data-image` (if given; it must fit) to data. The apps regions (D43, D111) are left
    erased.
 5. Checks the kept regions against the base, in memory and again on the written file.
-6. Copies the base's ESN sidecar to `OUT.esn`: `BASE.esn` if it exists, else
-   `build/cache/esn/<sha256 of base>.esn`, the cache `tools/emu/emu.py esn` fills. Without one it
-   warns, prints the `emu.py esn` command, and removes a stale `OUT.esn`. FW89 boots without an
-   ESN; the sidecar keeps the emulated phone's identity (doc/testing.md, "ESN").
 
 **`verify`** is step 5 on its own: the flash and the base have the same size, and every kept
 region is identical. It reports the first differing address and the number of differing bytes
