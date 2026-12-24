@@ -88,6 +88,25 @@ expect settings/theme-keep+toast
 key soft_left                # Keep
 expect settings/settings
 shot kept
+# A new version of the scheme in use is on trial too, and the old file stays until Keep
+ui settings open theme:{root}/test/ui/themes/terra-2.7cscheme
+expect settings/theme-install
+key soft_left
+expect settings/theme-keep
+shot update
+key end                      # a "no": the old colours at once
+expect home
+shot update-end
+key center
+expect menu
+key hash
+wait 1000
+expect settings/settings
+ui settings open theme:{root}/test/ui/themes/terra-2.7cscheme
+key soft_left
+expect settings/theme-keep
+wait 16000
+expect settings/settings
 key 2
 key down
 key down
@@ -118,4 +137,42 @@ key center
 ui settings open theme:/nowhere.7cscheme
 expect settings/theme+error
 key center
+expect settings/theme
+# --- A new version kept: its file replaces the old one
+ui settings open theme:{root}/test/ui/themes/terra.7cscheme
+key soft_left
+key soft_left
+expect settings/theme
+ui settings open theme:{root}/test/ui/themes/terra-2.7cscheme
+key soft_left
+expect settings/theme-keep
+key soft_left
+expect settings/theme
+key down
+shot updated
+key soft_left
+key down
+key center
+expect settings/theme-info
+shot updated-info
+key soft_right
+key soft_left
+key up
+key center
+expect settings/theme+dialog
+key soft_left
+expect settings/theme
+# --- An id that ends as the files do is listed, and can be deleted
+ui settings open theme:{root}/test/ui/themes/suffix.7cscheme
+key soft_left
+expect settings/theme-keep
+key soft_right
+expect settings/theme
+key down
+shot suffix
+key soft_left
+key up
+key center
+expect settings/theme+dialog
+key soft_left
 expect settings/theme

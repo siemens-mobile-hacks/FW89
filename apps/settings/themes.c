@@ -106,22 +106,12 @@ static bool trial_key(fw89_screen *s, const struct fw89_key *k) {
 static const struct fw89_screen_def trial_def = {
         .id = "theme-keep", .build = trial_build, .key = trial_key, .destroy = trial_destroy};
 
-static void apply(fw89_app *app, unsigned index, bool light, fw89_screen *installer) {
-	if (fw89_theme_builtin(index)) {
-		int ret = fw89_theme_apply(index, light);
-		if (ret < 0)
-			show_error(ret);
-		return;
-	}
+/* The screen of the trial that has begun. */
+static void trial_push(fw89_app *app, fw89_screen *installer) {
 	struct trial *t = calloc(1, sizeof(*t));
-	int ret = t ? fw89_theme_trial(index, light) : -ENOMEM;
-	if (ret < 0) {
-		free(t);
-		show_error(ret);
-		return;
-	}
-	t->installer = installer;
-	fw89_screen *s = fw89_screen_push(app, &trial_def, t);
+	if (t)
+		t->installer = installer;
+	fw89_screen *s = t ? fw89_screen_push(app, &trial_def, t) : NULL;
 	if (s)
 		t->timer = fw89_timer_start(app, 500, true, trial_tick, s);
 	else
@@ -131,6 +121,16 @@ static void apply(fw89_app *app, unsigned index, bool light, fw89_screen *instal
 	fw89_theme_cancel();
 	if (s)
 		fw89_screen_pop(s);
+	show_error(-ENOMEM);
+}
+
+static void apply(fw89_app *app, unsigned index, bool light, fw89_screen *installer) {
+	bool builtin = fw89_theme_builtin(index);
+	int ret = builtin ? fw89_theme_apply(index, light) : fw89_theme_trial(index, light);
+	if (ret < 0)
+		show_error(ret);
+	else if (!builtin)
+		trial_push(app, installer);
 }
 
 /* The scheme in the variant asked for, or in the one it has. */
@@ -167,7 +167,7 @@ static void details_build(fw89_screen *s) {
 	const struct fw89_theme_info *i = &d->info;
 	bool both = i->modes == (FW89_THEME_DARK | FW89_THEME_LIGHT);
 	int parent = fw89_theme_find(i->parent);
-	char modes[64], text[900] = "";
+	char modes[64], text[1000] = "";
 	snprintf(modes, sizeof(modes), "%s%s%s",
 	        i->modes & FW89_THEME_DARK ? fw89_tr("theme.dark") : "", both ? ", " : "",
 	        i->modes & FW89_THEME_LIGHT ? fw89_tr("theme.light") : "");
@@ -199,12 +199,17 @@ static bool install_key(fw89_screen *s, const struct fw89_key *k) {
 		return false;
 	struct details *d = fw89_screen_ctx(s);
 	fw89_app *app = fw89_screen_app(s);
+	/* Opened during this scheme's trial, whose screen is still there. */
+	bool on_trial = fw89_theme_trial_seconds() &&
+	                !strcmp(fw89_theme_scheme_id(fw89_theme_selected(NULL)), d->info.id);
 	int ret = fw89_theme_install(d->path);
 	int index = ret < 0 ? ret : fw89_theme_find(d->info.id);
-	bool light;
-	bool in_use = index >= 0 && fw89_theme_selected(&light) == (unsigned)index;
-	if (index >= 0 && !in_use) {
-		apply_any(app, (unsigned)index, light, s);
+	if (index >= 0 && !on_trial) {
+		bool light;
+		if (fw89_theme_selected(&light) == (unsigned)index)
+			trial_push(app, s); /* a new version of the scheme in use */
+		else
+			apply_any(app, (unsigned)index, light, s);
 		return true;
 	}
 	fw89_screen_pop(s);

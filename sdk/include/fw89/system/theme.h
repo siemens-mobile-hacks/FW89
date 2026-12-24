@@ -33,8 +33,9 @@ int fw89_theme_info(unsigned index, struct fw89_theme_info *info);
 /* Reads a .7cscheme file: -EBADMSG or -EINVAL if it isn't a valid one, -EPROTONOSUPPORT for
    another version of the format, -EFBIG over 64 KiB. */
 int fw89_theme_file_info(const char *path, struct fw89_theme_info *info);
-/* Installs it, in place of an installed scheme with its id; if that one is in use, the
-   new colours are shown at once. -ENOSPC when FW89_THEME_USER_MAX are installed. */
+/* Installs it, in place of an installed scheme with its id. If that one is in use, this starts the
+   new one's trial (fw89_theme_trial_seconds()), and the old file is replaced only by
+   fw89_theme_keep(). -ENOSPC when FW89_THEME_USER_MAX are installed. */
 int fw89_theme_install(const char *path);
 /* Copies the file of an installed scheme, as it came, to a folder: "ID.7cscheme", with a number
    when that exists. Its path is in path. */

@@ -343,6 +343,9 @@ read-only. FW89 doesn't format it by itself ([D125](decisions.md)):
 - Once a boot, after the boot screen and the PIN, the UI asks about each such drive: **Format** or
   **Not now**. Not now leaves it read-only until the next boot. Settings → Storage has a "Finish
   format" row while such a drive exists.
+- The press that lights a dark screen isn't an answer. A call, an error or a system dialog takes the
+  question away, and it is asked again afterwards. Erase drives is cancelled by them instead, until
+  the erase starts.
 - This covers `/data`, `/cache` and `/config`, the stock's volumes and FW89's own, on NewSGold and
   SGOLD. A drive that is read-only for another reason isn't offered.
 - `fw89_storage_cut.c` keeps each drive's mount options. `fw89_storage_format_cut()` mounts it again

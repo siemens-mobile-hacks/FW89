@@ -52,7 +52,7 @@ static struct {
 	uint32_t hud_until;
 	bool hud_shown;
 	lv_obj_t *hud_obj;
-	char toast[96];
+	char toast[UI_STR_LONGEST + 1];
 	uint16_t toast_icon;
 	uint32_t toast_until;
 	bool toast_shown;

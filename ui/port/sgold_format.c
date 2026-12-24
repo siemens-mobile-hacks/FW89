@@ -241,7 +241,27 @@ static bool power_ready(struct bus *bus) {
 	return status.battery.percent > 0;
 }
 
+/* Whether there is a key event in EV that answers a question. A press that lights a dark screen
+ * isn't one: what it answers wasn't to be seen. */
+static bool answer_key(int fd, int wdt, bool services, struct input_event *ev) {
+	watchdog_beat(wdt);
+	struct pollfd pfd = {.fd = fd, .events = POLLIN};
+	poll(&pfd, 1, 100);
+	ui_port_bus_in(services);
+	if (read(fd, ev, sizeof(*ev)) != sizeof(*ev))
+		return false;
+	struct fw89_key k = {.type = ev->type, .role = ev->role, .code = ev->key, .count = ev->value};
+	bool dark = ui_power.dark;
+	return ui_power_key(&k) && !dark && ev->type == INPUT_PRESS;
+}
+
+/* Something came that the question must not hide: a call, an error or a system dialog. */
+static bool interrupted(enum ui_sysmodal before) {
+	return ui_call_shown || ui_error_shown() || ui_sysmodal_get() != before;
+}
+
 void ui_format_run(int fd, int wdt, struct bus *bus) {
+	enum ui_sysmodal modal = ui_sysmodal_get();
 	lv_obj_t *panel = ui_box(lv_layer_top());
 	lv_obj_set_size(panel, UI_SCREEN_W, UI_SCREEN_H);
 	ui_set_bg(panel, UI_C_BG, LV_OPA_COVER);
@@ -256,13 +276,13 @@ void ui_format_run(int fd, int wdt, struct bus *bus) {
 		                                                 "settings.drive_replace",
 		        setup ? "settings.drive_create" : "settings.drive_next", cancel);
 	for (;;) {
-		watchdog_beat(wdt);
-		struct pollfd pfd = {.fd = fd, .events = POLLIN};
-		poll(&pfd, 1, 100);
+		/* After the erase the drives are gone, and the setup has no other services. */
+		bool services = !setup && !finished;
 		struct input_event ev;
-		if (read(fd, &ev, sizeof(ev)) != sizeof(ev) || ev.type != INPUT_PRESS)
+		bool key = answer_key(fd, wdt, services, &ev), call = services && interrupted(modal);
+		if (!key && !call)
 			continue;
-		bool back = ev.role == FW89_ROLE_SOFT_RIGHT || ev.role == FW89_ROLE_END;
+		bool back = call || ev.role == FW89_ROLE_SOFT_RIGHT || ev.role == FW89_ROLE_END;
 		bool next = ev.role == FW89_ROLE_SOFT_LEFT || ev.role == FW89_ROLE_CENTER;
 		if (finished || back) {
 			if (finished && !next && !back)
@@ -312,15 +332,13 @@ void ui_cut_prompt(void) {
 }
 
 bool ui_cut_due(void) {
-	if (setup)
+	enum ui_sysmodal m = ui_sysmodal_get();
+	/* After the UI is up: past the boot screen and the PIN, over at most a battery warning. */
+	if (setup || (m != UI_SYS_NONE && m != UI_SYS_LOW_BATTERY) || ui_call_shown || ui_error_shown())
 		return false;
 	if (cut_requested)
 		return true;
 	if (cut_looked || ui_power.starting)
-		return false;
-	enum ui_sysmodal m = ui_sysmodal_get();
-	/* After the UI is up: past the boot screen and the PIN, over at most a battery warning. */
-	if (m != UI_SYS_NONE && m != UI_SYS_LOW_BATTERY)
 		return false;
 	const char *points[FW89_STORAGE_CUT_MAX];
 	cut_looked = true;
@@ -337,27 +355,25 @@ static void fill_d(char *buf, size_t len, const char *fmt, const char *d) {
 
 static void cut_show(lv_obj_t *panel, int fd, const char *text, const char *point,
         const char *left, const char *right) {
-	char body[256];
+	char body[UI_STR_LONGEST + 32];
 	fill_d(body, sizeof(body), ui_tr(text), point);
 	show_body(panel, fd, body, left, right);
 	printf("ui: storage %s %s\n", text, point);
 	fflush(stdout);
 }
 
-/* The next press: 1 the left softkey or the centre, -1 the right softkey or END, 0 another. */
-static int cut_key(int fd, int wdt) {
+/* The answer: 1 the left softkey or the centre, -1 the right softkey or END, 0 when a call or a
+ * system dialog came instead. */
+static int cut_key(int fd, int wdt, enum ui_sysmodal modal) {
 	for (;;) {
-		watchdog_beat(wdt);
-		struct pollfd pfd = {.fd = fd, .events = POLLIN};
-		poll(&pfd, 1, 100);
 		struct input_event ev;
-		if (read(fd, &ev, sizeof(ev)) != sizeof(ev) || ev.type != INPUT_PRESS)
-			continue;
-		if (ev.role == FW89_ROLE_SOFT_LEFT || ev.role == FW89_ROLE_CENTER)
+		bool key = answer_key(fd, wdt, true, &ev);
+		if (interrupted(modal))
+			return 0;
+		if (key && (ev.role == FW89_ROLE_SOFT_LEFT || ev.role == FW89_ROLE_CENTER))
 			return 1;
-		if (ev.role == FW89_ROLE_SOFT_RIGHT || ev.role == FW89_ROLE_END)
+		if (key && (ev.role == FW89_ROLE_SOFT_RIGHT || ev.role == FW89_ROLE_END))
 			return -1;
-		return 0;
 	}
 }
 
@@ -373,6 +389,7 @@ static void *cut_format(void *arg) {
 void ui_cut_run(int fd, int wdt, struct bus *bus) {
 	const char *points[FW89_STORAGE_CUT_MAX];
 	unsigned n = fw89_storage_cut(points, FW89_STORAGE_CUT_MAX);
+	enum ui_sysmodal modal = ui_sysmodal_get();
 	bool from_settings = cut_requested;
 	cut_requested = false;
 	if (!n)
@@ -383,9 +400,15 @@ void ui_cut_run(int fd, int wdt, struct bus *bus) {
 	for (unsigned i = 0; i < n; i++) {
 		cut_show(panel, fd, "settings.cut_found", points[i], "settings.cut_format",
 		        "settings.cut_later");
-		int key;
-		while (!(key = cut_key(fd, wdt)))
-			;
+		int key = cut_key(fd, wdt, modal);
+		if (!key) {
+			/* Asked again when that is over. */
+			cut_requested = from_settings;
+			cut_looked = false;
+			printf("ui: storage question put off\n");
+			fflush(stdout);
+			break;
+		}
 		if (key < 0) {
 			syslog(LOG_INFO, "ui: %s: the user chose not to format it now, read-only\n",
 			        points[i]);
@@ -400,8 +423,7 @@ void ui_cut_run(int fd, int wdt, struct bus *bus) {
 		printf("ui: storage cut format %s %d\n", points[i], ret);
 		cut_show(panel, fd, ret ? "settings.cut_failed" : "settings.cut_done", points[i], NULL,
 		        "ui.ok");
-		while (!cut_key(fd, wdt))
-			;
+		cut_key(fd, wdt, modal);
 	}
 	lv_obj_delete(panel);
 	/* Settings > Storage's row goes with the last drive formatted. */

@@ -787,7 +787,7 @@ static void package_chosen(fw89_screen *s, bool left) {
 
 void files_ask_install_package(fw89_screen *s, const char *path) {
 	struct files *f = files_of(s);
-	char meta[48], free_s[24], text[400], title[96];
+	char meta[80], free_s[24], text[400], title[96];
 	uint32_t free_bytes, total;
 	if (path != f->dialog_path)
 		snprintf(f->dialog_path, sizeof(f->dialog_path), "%s", path);

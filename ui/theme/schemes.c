@@ -36,6 +36,8 @@ static struct {
 	lv_timer_t *timer; /* while a trial runs */
 	uint32_t start;
 	char before[UI_THEME_VARIANT_MAX];
+	char *file; /* the new version of the scheme before, written when it is kept; or NULL */
+	size_t size;
 } trial;
 
 struct installed {
@@ -172,12 +174,13 @@ static int compare_installed(const void *a, const void *b) {
 
 /* The id in a file name of SCHEMES_DIR: "ID.7cscheme", or its .tmp of an update that was cut. */
 static bool id_of(const char *name, char *id) {
-	const char *dot = strstr(name, SUFFIX);
-	if (!dot || dot == name || dot - name >= FW89_THEME_ID_MAX ||
-	        (dot[sizeof(SUFFIX) - 1] && strcmp(dot + sizeof(SUFFIX) - 1, ".tmp")))
+	size_t n = strlen(name), suffix = strlen(SUFFIX), tmp = strlen(".tmp");
+	if (n > tmp && !strcmp(name + n - tmp, ".tmp"))
+		n -= tmp;
+	if (n <= suffix || n - suffix >= FW89_THEME_ID_MAX || memcmp(name + n - suffix, SUFFIX, suffix))
 		return false;
-	memcpy(id, name, (size_t)(dot - name));
-	id[dot - name] = '\0';
+	memcpy(id, name, n - suffix);
+	id[n - suffix] = '\0';
 	return true;
 }
 
@@ -352,6 +355,8 @@ static void trial_end(void) {
 	if (trial.timer)
 		lv_timer_delete(trial.timer);
 	trial.timer = NULL;
+	free(trial.file);
+	trial.file = NULL;
 }
 
 static int keep(void) {
@@ -391,6 +396,20 @@ static void trial_over(lv_timer_t *t) {
 	fw89_theme_cancel();
 }
 
+/* The colours in use are on trial from now on, instead of "before" or of what an earlier trial
+   goes back to. */
+static void trial_start(const char *before) {
+	if (!trial.timer) {
+		strcpy(trial.before, before);
+		trial.timer = lv_timer_create(trial_over, FW89_THEME_TRIAL_S * 1000, NULL);
+	}
+	lv_timer_reset(trial.timer);
+	trial.start = ui_ms();
+	free(trial.file);
+	trial.file = NULL;
+	ui_rebuild_all();
+}
+
 int fw89_theme_trial(unsigned index, bool light) {
 	const char *id = fw89_theme_scheme_id(index);
 	char before[UI_THEME_VARIANT_MAX];
@@ -401,20 +420,26 @@ int fw89_theme_trial(unsigned index, bool light) {
 	int ret = show(id, light);
 	if (ret < 0)
 		return ret;
-	if (!trial.timer) {
-		strcpy(trial.before, before);
-		trial.timer = lv_timer_create(trial_over, FW89_THEME_TRIAL_S * 1000, NULL);
-	}
-	lv_timer_reset(trial.timer);
-	trial.start = ui_ms();
-	ui_rebuild_all();
+	trial_start(before);
 	return 0;
+}
+
+static int write_installed(const char *id, const char *json, size_t size) {
+	char to[PATH_LEN];
+	file_path(to, id);
+	int ret = safefile_mkdirs(SCHEMES_DIR);
+	if (ret >= 0)
+		ret = safefile_replace(to, json, size);
+	listed = false;
+	return ret;
 }
 
 int fw89_theme_keep(void) {
 	if (!trial.timer)
 		return -ENOENT;
-	int ret = keep();
+	int ret = trial.file ? write_installed(T.id, trial.file, trial.size) : 0;
+	if (ret >= 0)
+		ret = keep();
 	if (ret < 0)
 		fw89_theme_cancel();
 	else
@@ -438,6 +463,17 @@ int fw89_theme_file_info(const char *path, struct fw89_theme_info *info) {
 	return ret;
 }
 
+/* Whether the scheme is the one shown after a restart, whatever is on trial; its variant in kept. */
+static bool is_kept(const char *id, char *kept) {
+	size_t n = strlen(id);
+	ui_color_argb(0);
+	if (trial.timer)
+		strcpy(kept, trial.before);
+	else
+		variant_text(kept);
+	return !strncmp(kept, id, n) && kept[n] == '/';
+}
+
 int fw89_theme_install(const char *path) {
 	size_t size;
 	int ret;
@@ -452,16 +488,23 @@ int fw89_theme_install(const char *path) {
 		ret = ui_scheme_parse(copy, size, s);
 	}
 	free(copy);
+	char kept[UI_THEME_VARIANT_MAX];
+	if (!ret && is_kept(s->info.id, kept) && fw89_theme_find(s->info.id) >= 0) {
+		/* The old file is the way back until the new colours are confirmed. */
+		bool light = strcmp(s->info.id, T.id) ? !strcmp(strrchr(kept, '/'), "/light") : T.light;
+		if (!(s->info.modes & 1u << light))
+			light = !light;
+		use(s->palette[light], s->info.id, light);
+		trial_start(kept);
+		trial.file = json;
+		trial.size = size;
+		free(s);
+		return 0;
+	}
 	if (!ret && fw89_theme_find(s->info.id) < 0 && nlist >= FW89_THEME_USER_MAX)
 		ret = -ENOSPC;
-	if (!ret) {
-		char to[PATH_LEN];
-		file_path(to, s->info.id);
-		ret = safefile_mkdirs(SCHEMES_DIR);
-		if (ret >= 0)
-			ret = safefile_replace(to, json, size);
-		listed = false;
-	}
+	if (!ret)
+		ret = write_installed(s->info.id, json, size);
 	if (ret >= 0 && !strcmp(s->info.id, T.id)) {
 		if (show(T.id, T.light) < 0)
 			ret = fw89_theme_reset();

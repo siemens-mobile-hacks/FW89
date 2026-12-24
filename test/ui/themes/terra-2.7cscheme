@@ -1,0 +1,31 @@
+{
+	"schema_version": 1,
+	"id": "user.terra",
+	"name": "Terra",
+	"author": "FW89",
+	"version": "2.0",
+	"license": "MIT",
+	"description": "Clay and sand.",
+	"inherits": "builtin.nordic_mint",
+	"common": {
+		"terminal.background": "#101010",
+		"future.token": "#123456"
+	},
+	"variants": {
+		"dark": {
+			"surface.primary": "#0F1A2B",
+			"surface.secondary": "#182742",
+			"surface.raised": "#22355A",
+			"text.primary": "#F5EBDD",
+			"text.secondary": "#CDB9A3",
+			"accent.primary": "#8AB8FF",
+			"accent.foreground": "#0A1B33",
+			"accent.muted": "#4A3522",
+			"accent.secondary": "#F0B878",
+			"accent.border": "#F0B878",
+			"border.primary": "#5A4838",
+			"softbar.background": "#0A1220",
+			"statusbar.background": "#0A1220"
+		}
+	}
+}

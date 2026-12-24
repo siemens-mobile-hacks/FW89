@@ -28,6 +28,7 @@
 #include <platform/paths.h>
 #include <platform/power.h>
 #include <platform/watchdog.h>
+#include <powerd/powerd.h>
 
 #include "lvgl.h"
 #include "src/display/lv_display_private.h"
@@ -409,9 +410,11 @@ static void key_in(const struct input_event *ev) {
 	ks_key(ev, in);
 }
 
-static void bus_in(void) {
+void ui_port_bus_in(bool services) {
 	struct bus_msg m;
 	while (bus && bus_poll(bus, &m) >= 0) {
+		if (!services && (m.h.kind != BUS_K_EVENT || m.h.type != POWERD_EVT_SCREEN))
+			continue;
 		if (m.h.kind != BUS_K_REQUEST && m.h.kind != BUS_K_CALL) {
 			ui_sdk_bus_in(&m);
 			continue;
@@ -572,7 +575,7 @@ static void *ui_thread(void *arg) {
 		bool front = ui_core_new_front();
 		if ((front || keyed) && !ui_core_paused() && !frozen)
 			lv_refr_now(NULL);
-		bus_in();
+		ui_port_bus_in(true);
 		command_in();
 		LAG_REPORT();
 		uint32_t tick = UI_TICK_NONE;

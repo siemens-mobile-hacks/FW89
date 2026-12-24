@@ -18,6 +18,7 @@
 #include <fw89/program.h>
 #include <fw89/sim_menu.h>
 #include <fw89/system/store.h>
+#include <fw89/system/theme.h>
 #include <platform/lagtrace.h>
 #include <powerd/powerd.h>
 
@@ -441,6 +442,7 @@ int fw89_app_start_file(const char *path, const char *arg, char *why, size_t len
 }
 
 static void go_idle(void) {
+	fw89_theme_cancel(); /* END is a "no" to the colours on trial, too */
 	fw89_screen *f = ui_front();
 	if (f->ov != UI_OV_NONE) {
 		struct fw89_key end = {.type = FW89_KEY_PRESS, .role = FW89_ROLE_END};

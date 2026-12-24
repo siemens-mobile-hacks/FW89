@@ -578,7 +578,7 @@ static const char *autolock_text(char *buf, size_t len, int32_t s, const char *k
 
 static void keypad_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	(void)s;
-	static char label[N_AUTOLOCKS][24];
+	static char label[N_AUTOLOCKS][32];
 	if (i == 0 || i == K_SLIDER_SECTION) {
 		r->kind = FW89_ROW_SECTION;
 		r->label = fw89_tr(i ? "settings.slider" : "settings.lock_auto");

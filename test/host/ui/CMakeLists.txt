@@ -420,7 +420,25 @@ target_compile_options(test_erase_eta PRIVATE -g -O1 ${UI_WARNINGS} -Wpedantic $
 target_link_options(test_erase_eta PRIVATE ${UI_SANITIZE})
 add_test(NAME ui.test_erase_eta COMMAND test_erase_eta)
 
+# The storage questions of the installed images, with scripted keys and events.
+add_executable(test_storage_question test_storage_question.c "${FW89_ROOT}/ui/port/sgold_format.c"
+	"${FW89_ROOT}/ui/port/erase_eta.c" "${CMAKE_CURRENT_BINARY_DIR}/gen-el71/ui_tokens.h")
+set_target_properties(test_storage_question PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+get_target_property(dirs ui_host_el71 INCLUDE_DIRECTORIES)
+target_include_directories(test_storage_question PRIVATE "${FW89_ROOT}/ui/port" ${dirs})
+target_compile_definitions(test_storage_question PRIVATE _POSIX_C_SOURCE=200809L _DEFAULT_SOURCE
+	FW89_ERASE_DRIVES)
+target_compile_options(test_storage_question PRIVATE -g -O1 -UNDEBUG ${UI_WARNINGS} ${UI_SANITIZE})
+# LVGL's default font is in the assets, which come before it.
+target_link_options(test_storage_question PRIVATE ${UI_SANITIZE} -Wl,-u,ui_font_body)
+target_link_libraries(test_storage_question PRIVATE ui_host_assets_el71 ui_host_lvgl fw89_bus
+	Threads::Threads)
+add_test(NAME ui.test_storage_question COMMAND test_storage_question)
+set_tests_properties(ui.test_storage_question PROPERTIES TIMEOUT 30 ENVIRONMENT
+	"ASAN_OPTIONS=detect_leaks=0")
+
 add_test(NAME ui.strings_check COMMAND "${FW89_PYTHON}" "${FW89_ROOT}/tools/i18n/gen_strings.py" --check)
+add_test(NAME ui.string_buffers_check COMMAND "${FW89_PYTHON}" "${FW89_ROOT}/tools/i18n/check_buffers.py")
 add_test(NAME ui.icons_check COMMAND "${FW89_PYTHON}" "${FW89_ROOT}/tools/ui/gen_icons.py" --check)
 add_test(NAME ui.pixel_icons_check COMMAND "${FW89_PYTHON}" "${FW89_ROOT}/tools/ui/gen_pixel_icons.py" --check)
 add_test(NAME ui.glyphs_check COMMAND "${FW89_PYTHON}" "${FW89_ROOT}/tools/fonts/check_glyphs.py")

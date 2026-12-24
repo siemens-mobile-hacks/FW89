@@ -426,7 +426,7 @@ LVGL runs on its own thread, which reads `/dev/keys`, the bus and the debug comm
 |---|---|---|
 | Fonts, 240 × 320 | `tools/fonts/build_fonts.py` (lv_font_conv) | the Noto subsets in `assets/fonts/`, with the Phosphor icon font of `tools/ui/gen_icons.py` |
 | Fonts, 132 × 176 (1 bpp) | `tools/fonts/build_pixel_fonts.py` | the bitmap fonts in `assets/fonts/pixel/` named in `tools/fonts/pixel.toml`, with the pixel-art icons of `tools/ui/gen_pixel_icons.py` |
-| Strings | `tools/i18n/gen_strings.py` | `assets/strings/<lang>.toml` |
+| Strings | `tools/i18n/gen_strings.py` (`tools/i18n/check_buffers.py` finds fixed buffers too small for a language) | `assets/strings/<lang>.toml` |
 | Theme | `tools/ui/gen_theme.py` | `doc/ui/tokens.json` |
 | Wallpaper, boot image | `tools/ui/gen_images.py` | `doc/ui/tokens.json` |
 
