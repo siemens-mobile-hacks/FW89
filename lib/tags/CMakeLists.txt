@@ -3,6 +3,7 @@
 # lib/tags: POSIX, lib/text and lib/midi only. Used by the host tests and the firmware build
 # later.
 add_library(fw89_tags STATIC
+	src/frame.c
 	src/id3.c
 	src/midi.c
 	src/mp4.c
@@ -15,3 +16,7 @@ target_include_directories(fw89_tags PUBLIC include)
 set_target_properties(fw89_tags PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
 target_compile_definitions(fw89_tags PRIVATE _POSIX_C_SOURCE=200809L)
 target_link_libraries(fw89_tags PUBLIC fw89_text PRIVATE fw89_midi)
+# Also linked into the video package, whose code is ARM code.
+if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
+	set_source_files_properties(src/frame.c PROPERTIES COMPILE_OPTIONS -marm)
+endif()

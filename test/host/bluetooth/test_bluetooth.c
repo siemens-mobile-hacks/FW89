@@ -38,6 +38,10 @@ static atomic_bool rx_fault;
 static atomic_int asleep, opens;
 static atomic_bool failed;
 static atomic_int denied, rounds;
+/* Another device's page, now or while the phone reads a peer's services. */
+static atomic_bool stranger, stranger_during_probe, refusing;
+/* 1: the phone's own page fails after the peer's was accepted, 2: before, 3: at once. */
+static atomic_int crossing, paging, audio_opened;
 static atomic_bool disconnect_on_name;
 static atomic_int remote_reason;
 static atomic_bool incoming_during_probe;
@@ -232,8 +236,16 @@ int platform_bt_write(const uint8_t *data, size_t size) {
 					incoming = 1;
 					return 0;
 				}
+				if (atomic_exchange(&stranger_during_probe, false)) {
+					stranger = true;
+					return 0;
+				}
 				uint8_t reject[] = {12,0,1,0, 3,21,8,0, 0,0,0,0,2,0,0,0};
 				acl(reject, sizeof(reject), 0x20);
+				return 0;
+			}
+			if (data[13] == 0x19) {
+				audio_opened++;
 				return 0;
 			}
 			assert(data[13] == 15);
@@ -345,6 +357,17 @@ int platform_bt_write(const uint8_t *data, size_t size) {
 	case 0x0409:
 	case 0x0405: {
 		uint8_t complete[] = {0,1,0,10,20,30,40,50,60,1,0};
+		uint8_t failed_page[] = {0x0b,0,0,10,20,30,40,50,60,1,0};
+		memcpy(complete + 3, data + 4, 6);
+		event(15, status, sizeof(status));
+		if (crossing && data[1] == 5) {
+			paging++;
+			if (crossing == 3)
+				event(3, failed_page, sizeof(failed_page));
+			break;
+		}
+		if (crossing == 2)
+			event(3, failed_page, sizeof(failed_page));
 		if (mode == MISSED_PAGE) {
 			struct bluetooth_status status;
 			struct bluetooth_details details;
@@ -357,6 +380,8 @@ int platform_bt_write(const uint8_t *data, size_t size) {
 		}
 		if (mode != EARLY_KEY && mode != LOST_KEY)
 			event(3, complete, sizeof(complete));
+		if (crossing == 1)
+			event(3, failed_page, sizeof(failed_page));
 		if (data[1] == 9)
 			event(mode == LOST_KEY ? 22 : 23, complete + 3, 6);
 		break;
@@ -425,8 +450,11 @@ int platform_bt_write(const uint8_t *data, size_t size) {
 		break;
 	case 0x040a:
 		assert(size == 11 && data[10] == 0x0f);
-		denied++;
 		event(15, status, sizeof(status));
+		uint8_t refused[11] = {data[10], [9] = 1};
+		memcpy(refused + 3, data + 4, 6);
+		event(3, refused, sizeof(refused));
+		refusing = true;
 		break;
 	case 0x0401: {
 		assert(data[7] == (scanned ? 16 : 8) && !data[8]);
@@ -504,6 +532,9 @@ int platform_bt_read(uint8_t *out, size_t size) {
 		return -EIO;
 	if (at == end) {
 		at = end = 0;
+		/* Counted once its events are read: a test may move the clock on it. */
+		if (atomic_exchange(&refusing, false))
+			denied++;
 		int bytes = stray == 3 ? 0 : atomic_exchange(&stray, 0);
 		if (bytes == 1) {
 			acl((const uint8_t[200]){4, 4, 4}, 200, 0x20);
@@ -519,6 +550,8 @@ int platform_bt_read(uint8_t *out, size_t size) {
 			event(5, (uint8_t[]){0,1,0,reason}, 4);
 		} else if (atomic_exchange(&nudge, false)) {
 			acl((const uint8_t[]){1, 0, 77, 0, 0}, 5, 0x20);
+		} else if (atomic_exchange(&stranger, false)) {
+			event(4, (uint8_t[]){99,20,30,40,50,60,0,0,0,1}, 10);
 		} else if (atomic_exchange(&incoming, 0)) {
 			event(4, (uint8_t[]){10,20,30,40,50,60,0,0,0,1}, 10);
 		} else if (online && mode == 5) {
@@ -1032,6 +1065,139 @@ static void test_no_wake(const char *peer) {
 	wait_for(FW89_BT_OFF);
 	assert(!fw89_bluetooth_enable(true));
 	wait_for(FW89_BT_READY);
+}
+
+static void settle(void) {
+	nanosleep(&(struct timespec){.tv_nsec = 200000000L}, NULL);
+}
+
+/* The saved headphones page the phone, are let in without a question, and leave. */
+static void headphones_come(const char *peer) {
+	char address[18];
+	bool paired, enabled;
+	int before = denied;
+	audio_opened = 0;
+	incoming = 1;
+	reach(&audio_opened, 1);
+	assert(denied == before && !bluetooth_offer(address, &paired, &enabled));
+	assert(fw89_bluetooth_mode(peer, -1) == BT_HEADPHONES);
+	remote_reason = 0x08;
+	settle();
+	assert(wait_for(FW89_BT_READY).link == FW89_BT_DISCONNECTED);
+}
+
+/* Only a Disconnect on the phone keeps them out, until the next connection. */
+static void test_headphones(const char *peer) {
+	char address[18];
+	bool paired, enabled;
+	assert(!fw89_bluetooth_connect(peer, "0123"));
+	wait_link(FW89_BT_CONNECTED);
+	remote_reason = 0x08;
+	wait_link(FW89_BT_LINK_ERROR);
+	assert(fw89_bluetooth_mode(peer, BT_HEADPHONES) == BT_HEADPHONES);
+	headphones_come(peer);
+
+	/* Switched on after a Connect that failed, or that was cancelled. */
+	crossing = 3;
+	assert(!fw89_bluetooth_start(peer, FW89_BT_HEADPHONES, NULL, 0));
+	wait_link(FW89_BT_LINK_ERROR);
+	crossing = 0;
+	headphones_come(peer);
+	crossing = 1;
+	paging = 0;
+	assert(!fw89_bluetooth_start(peer, FW89_BT_HEADPHONES, NULL, 0));
+	reach(&paging, 1);
+	assert(!fw89_bluetooth_disconnect());
+	wait_link(FW89_BT_DISCONNECTED);
+	crossing = 0;
+	elapsed += 301;
+	headphones_come(peer);
+
+	assert(!fw89_bluetooth_start(peer, FW89_BT_HEADPHONES, NULL, 0));
+	wait_link(FW89_BT_CONFIGURING);
+	assert(!fw89_bluetooth_disconnect());
+	wait_link(FW89_BT_DISCONNECTED);
+	elapsed += 301;
+	audio_opened = 0;
+	expect_denied();
+	settle();
+	assert(!audio_opened && !bluetooth_offer(address, &paired, &enabled));
+	/* Connect ends that, also when the link fails. */
+	assert(!fw89_bluetooth_start(peer, FW89_BT_HEADPHONES, NULL, 0));
+	reach(&audio_opened, 1);
+	remote_reason = 0x08;
+	wait_link(FW89_BT_LINK_ERROR);
+	headphones_come(peer);
+
+	/* The peer ended the last session: the phone's own attempts wait until it comes back. */
+	assert(!fw89_bluetooth_connect(peer, "0123"));
+	wait_link(FW89_BT_CONNECTED);
+	remote_reason = 0x13;
+	wait_link(FW89_BT_DISCONNECTED);
+	assert(fw89_bluetooth_mode(peer, BT_HEADPHONES) == BT_HEADPHONES);
+	assert(fw89_bluetooth_preferences(peer, 1, NULL, NULL, NULL, NULL, 0) == 1);
+	audio_opened = 0;
+	elapsed += 30;
+	platform_bt_kick();
+	settle();
+	assert(!audio_opened);
+	headphones_come(peer);
+	elapsed += 30;
+	platform_bt_kick();
+	reach(&audio_opened, 2);
+	assert(!fw89_bluetooth_preferences(peer, 0, NULL, NULL, NULL, NULL, 0));
+	remote_reason = 0x08;
+	settle();
+}
+
+/* Pages that arrive beside a link, or beside our own page. */
+static void test_pages(const char *peer) {
+	char address[18];
+	bool paired, enabled;
+	assert(!fw89_bluetooth_connect(peer, "0123"));
+	wait_link(FW89_BT_CONNECTED);
+	int before = denied;
+	stranger = true;
+	reach(&denied, before + 1);
+	settle();
+	assert(wait_for(FW89_BT_READY).link == FW89_BT_CONNECTED);
+	assert(!fw89_bluetooth_disconnect());
+	wait_link(FW89_BT_DISCONNECTED);
+
+	/* A page that waited for the service search is refused when nobody wants it. */
+	stranger = true;
+	unsigned id = 0;
+	for (int i = 0; i < 300 && !(id = bluetooth_offer(address, &paired, &enabled)); i++)
+		nanosleep(&(struct timespec){.tv_nsec = 10000000}, NULL);
+	assert(id && !paired && !strcmp(address, "3C:32:28:1E:14:63"));
+	assert(!bluetooth_answer(id, 0, NULL));
+	wait_link(FW89_BT_DISCONNECTED);
+	before = denied;
+	stranger_during_probe = true;
+	assert(!fw89_bluetooth_start(peer, FW89_BT_PAIR_ONLY, NULL, 0));
+	id = wait_offer(true);
+	assert(!bluetooth_answer(id, BT_PAIR_ONLY, "0123"));
+	reach(&denied, before + 1);
+	assert(!stranger_during_probe);
+	wait_link(FW89_BT_DISCONNECTED);
+
+	/* The device being paged pages the phone. */
+	for (int order = 1; order <= 2; order++) {
+		before = denied;
+		paging = 0;
+		crossing = order;
+		assert(!fw89_bluetooth_connect(peer, "0123"));
+		reach(&paging, 1);
+		incoming = 1;
+		wait_link(FW89_BT_CONNECTED);
+		settle();
+		assert(wait_for(FW89_BT_READY).link == FW89_BT_CONNECTED && denied == before);
+		crossing = 0;
+		assert(!fw89_bluetooth_disconnect());
+		wait_link(FW89_BT_DISCONNECTED);
+	}
+
+	test_headphones(peer);
 }
 
 /* One PUT packet to the receiver: NAME (NULL: none), LENGTH (0: none), N bytes of DATA. */
@@ -1642,6 +1808,7 @@ int main(void) {
 	wait_for(FW89_BT_READY);
 	test_failed_search();
 	test_no_wake(peer);
+	test_pages(peer);
 	assert(!fw89_bluetooth_enable(false));
 	wait_for(FW89_BT_OFF);
 	/* A controller without the sleep works; an idle worker doesn't poll it. */

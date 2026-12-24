@@ -447,7 +447,7 @@ def lag_run(a, flash, failures):
                                 f'(full at {ring}, shown at {flushed} ms)')
             if rebuilds > 1:
                 failures.append(f'lag: press {i + 1}: {rebuilds} rebuilds of Now playing')
-            emu.phone_sleep(name, 2)
+            emu.phone_sleep(name, 1)  # Left restarts a song after 3 s
         # Two at once: the first song's events come after mediad asked for the second.
         def now():
             line = ph.cmd('fw89 media now', r'media: now [^\r\n]*' + at.NL, 15) or ''

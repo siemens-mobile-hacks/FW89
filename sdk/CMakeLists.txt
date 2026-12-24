@@ -282,7 +282,7 @@ if(FW89_VIDEO_FFMPEG_PACKAGE AND TARGET fw89_ffmpeg)
 endif()
 
 # The video engine as the video package's "videoengine" library (FW89_VIDEO_ENGINE_PACKAGE, D131),
-# with its own Tremor and Opus; fw89_app_package bundles it with the player.
+# with its own Tremor, Opus and lib/tags' frame.c; fw89_app_package bundles it with the player.
 if(FW89_VIDEO_ENGINE_PACKAGE)
 	set(dir "${FW89_OUT}/packages")
 	set(elf "${dir}/obj/video/videoengine.so")
@@ -303,7 +303,8 @@ if(FW89_VIDEO_ENGINE_PACKAGE)
 			-o "${elf}" "${dir}/obj/video/package.o"
 			"$<TARGET_FILE:fw89_video>" "$<TARGET_FILE:fw89_video_names>"
 			"$<TARGET_FILE:fw89_codec_tremor>" "$<TARGET_FILE:fw89_codec_opus>"
-		DEPENDS fw89_video fw89_video_names fw89_codec_tremor fw89_codec_opus
+			"$<TARGET_FILE:fw89_tags>"
+		DEPENDS fw89_video fw89_video_names fw89_codec_tremor fw89_codec_opus fw89_tags
 			"${FW89_ROOT}/services/video/src/package.c" "${FW89_ROOT}/services/video/videoengine.hot"
 			"${sdk_out}/include.stamp"
 			"${sdk_out}/exports.txt" "${sdk_out}/exports-firmware.txt"

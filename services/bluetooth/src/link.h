@@ -13,6 +13,7 @@ struct bt_request {
 	bool push_only; /* files may only be sent to the phone; mode is BT_BROWSE */
 	unsigned mode, profiles, preferred, codecs;
 	char path[512];
+	bool paged; /* outgoing service on a link the peer opened */
 };
 
 /* Synchronous, only on the controller worker. */

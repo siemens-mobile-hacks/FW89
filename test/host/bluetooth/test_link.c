@@ -12,8 +12,9 @@ bool dsp_sbc_analyze(const int16_t *pcm, const int16_t *history, int16_t *bands,
 	(void)pcm, (void)history, (void)bands, (void)cookie;
 	return false;
 }
+static uint8_t last[16];
 int platform_bt_write(const uint8_t *data, size_t size) {
-	(void)data, (void)size;
+	memcpy(last, data, size < sizeof(last) ? size : sizeof(last));
 	return 0;
 }
 int platform_bt_write_polled(const uint8_t *data, size_t size) { return platform_bt_write(data, size); }
@@ -139,7 +140,65 @@ static void finish_file(struct link *l, unsigned slot) {
 	assert(!unlink("link-card/Bluetooth/a.txt"));
 }
 
+static const uint8_t other[6] = {9, 9, 9, 9, 9, 9};
+
+static int completed(struct link *l, uint8_t status, const uint8_t *addr, uint8_t type) {
+	uint8_t p[11] = {status, 1, 0, [9] = type};
+	memcpy(p + 3, addr, 6);
+	return event(l, 3, p, sizeof(p));
+}
+
+static int requested(struct link *l, const uint8_t *addr, uint8_t type) {
+	uint8_t p[10] = {[9] = type};
+	memcpy(p, addr, 6);
+	return event(l, 4, p, sizeof(p));
+}
+
+static struct link *paging(bool incoming) {
+	struct link *l = online(BT_HEADPHONES);
+	request.incoming = incoming;
+	memcpy(request.remote, (uint8_t[]){1, 2, 3, 4, 5, 6}, 6);
+	l->handle = NO_HANDLE;
+	l->phase = PAGE;
+	return l;
+}
+
+/* Only a Connection Complete of the link's own may end it. */
+static void test_completions(void) {
+	struct link *l = online(BT_AUDIO);
+	memcpy(request.remote, (uint8_t[]){1, 2, 3, 4, 5, 6}, 6);
+	assert(!requested(l, other, 1) && last[1] == 0x0a && last[4] == 9);
+	assert(!completed(l, 0x0f, other, 1));
+	assert(!requested(l, request.remote, 0) && last[1] == 0x0a && last[4] == 1);
+	assert(!completed(l, 0x0f, request.remote, 0));
+	assert(!completed(l, 0x10, other, 1)); /* a page nobody answered */
+	assert(l->handle == 1 && l->phase == ONLINE);
+	free(l);
+
+	for (int incoming = 0; incoming < 2; incoming++) {
+		l = paging(incoming);
+		assert(!completed(l, 0x0f, other, 1) && !completed(l, 0x0f, request.remote, 0));
+		assert(completed(l, 0x04, request.remote, 1) == -ETIMEDOUT);
+		assert(completed(l, 0x0f, request.remote, 1) == -ECONNREFUSED);
+		assert(!completed(l, 0, request.remote, 1) && l->handle == 1 && l->phase == AUTHENTICATE);
+		free(l);
+	}
+
+	/* Both sides page: the link ends when both attempts have failed. */
+	l = paging(false);
+	assert(!requested(l, request.remote, 1) && last[1] == 0x09 && last[10] == 1);
+	assert(!completed(l, 0x04, request.remote, 1));
+	assert(completed(l, 0x10, request.remote, 1) == -ECONNREFUSED);
+	free(l);
+	l = paging(false);
+	assert(!requested(l, request.remote, 1));
+	assert(!event(l, 15, (uint8_t[]){0x0c, 1, 0x09, 0x04}, 4));
+	assert(completed(l, 0x04, request.remote, 1) == -ETIMEDOUT);
+	free(l);
+}
+
 int main(void) {
+	test_completions();
 	assert(!system("rm -r -f link-card link-phone"));
 	assert(!mkdir("link-card", 0755) && !mkdir("link-phone", 0755));
 

@@ -18,7 +18,7 @@
 enum {
 	MTU = 1691, CID = 0x40, BNEP = 15, SIGNAL = 1,
 	ACL_SIZE = 339, CREDITS = 6, NO_HANDLE = 0xffff,
-	CREATE = 0x405, DISCONNECT = 0x406, CANCEL = 0x408, REJECT = 0x40a,
+	CREATE = 0x405, DISCONNECT = 0x406, CANCEL = 0x408, ACCEPT = 0x409, REJECT = 0x40a,
 	KEY_REPLY = 0x40b, KEY_NEG = 0x40c, PIN = 0x40d, PIN_NEG = 0x40e, AUTH = 0x411, ENCRYPT = 0x413,
 	REMOTE_NAME = 0x419, SNIFF = 0x803, EXIT_SNIFF = 0x804, LINK_POLICY = 0x80d,
 	SNIFF_AFTER_MS = 5000,
@@ -50,6 +50,7 @@ struct link {
 	uint8_t control_command[36], command_size;
 	unsigned attributes, push_channel;
 	bool pad_ready, wait_peer, naming;
+	bool crossed; /* both sides page: one of the two attempts may fail */
 	uint32_t name_deadline;
 	struct rfcomm *rf;
 	uint8_t sdp[MTU];
@@ -802,13 +803,26 @@ static bool sniff_command(unsigned op) {
 	return op == SNIFF || op == EXIT_SNIFF || op == LINK_POLICY;
 }
 
+static int accept_page(const uint8_t *remote) {
+	uint8_t p[7];
+	memcpy(p, remote, 6);
+	p[6] = 1; /* stay the peripheral */
+	return send_cmd(ACCEPT, p, sizeof(p));
+}
+
 static int event(struct link *l, uint8_t code, const uint8_t *p, size_t n) {
 	struct bt_request *req = l->request;
 	uint8_t r[23] = {0};
 	if (l->phase == AUTHORIZE && (code == 6 || code == 8 || code == 24))
 		return -EACCES;
 	switch (code) {
-	case 3: /* Connection Complete */
+	case 3: /* Connection Complete, also for a page or an audio channel that was refused */
+		if (n == 11 && (l->handle != NO_HANDLE || p[9] != 1 || memcmp(p + 3, req->remote, 6)))
+			return 0;
+		if (n == 11 && p[0] && l->crossed) {
+			l->crossed = false;
+			return 0;
+		}
 		if (n == 11 && p[0] == 0x04)
 			return -ETIMEDOUT;
 		if (n != 11 || p[0] || memcmp(p + 3, req->remote, 6) || p[9] != 1 ||
@@ -827,7 +841,7 @@ static int event(struct link *l, uint8_t code, const uint8_t *p, size_t n) {
 		}
 		if (l->deferred_auth && req->bonded)
 			return encrypt_link(l);
-		if (req->incoming) {
+		if (req->incoming || req->paged) {
 			/* A host paging a pre-authorized device can initiate pairing
 			 * itself. Let it start first to avoid competing PIN exchanges. */
 			l->wait_peer = true;
@@ -840,6 +854,11 @@ static int event(struct link *l, uint8_t code, const uint8_t *p, size_t n) {
 		if (n != 10)
 			return protocol_error(__LINE__);
 		memcpy(r, p, 6);
+		if (l->phase == PAGE && !l->closing && !req->incoming && !req->paged && p[9] == 1 &&
+		    !memcmp(p, req->remote, 6)) {
+			l->crossed = req->paged = true;
+			return accept_page(p);
+		}
 		if (bt_defer_page(p))
 			return 0;
 		r[6] = 0x0f;
@@ -879,7 +898,7 @@ static int event(struct link *l, uint8_t code, const uint8_t *p, size_t n) {
 		/* When the peer requested authentication it may also initiate
 		 * encryption without a local Authentication Complete event. */
 		if (l->phase != SECURE && !(l->phase == AUTHENTICATE && l->deferred_auth &&
-		                           req->incoming && req->bonded))
+		                           (req->incoming || req->paged) && req->bonded))
 			break;
 		/* Incoming and early-selected peers can bypass inquiry name resolution.
 		 * Use the existing ACL and let profile setup continue in parallel. */
@@ -931,6 +950,10 @@ static int event(struct link *l, uint8_t code, const uint8_t *p, size_t n) {
 		if (n >= 4 && get(p + 2) == REMOTE_NAME) {
 			if (p[0])
 				l->naming = false;
+			break;
+		}
+		if (n >= 4 && p[0] && get(p + 2) == ACCEPT && l->crossed) {
+			l->crossed = false;
 			break;
 		}
 		if (n >= 4 && p[0] && get(p + 2) != REJECT)
@@ -1147,9 +1170,8 @@ int bt_link_run(struct bt_request *req) {
 	create[8] = 1;
 	create[12] = 1;
 	int rc;
-	if (req->incoming) {
-		create[6] = 1;
-		rc = send_cmd(0x409, create, 7);
+	if (req->incoming || req->paged) {
+		rc = accept_page(req->remote);
 	} else {
 		rc = send_cmd(CREATE, create, sizeof(create));
 	}

@@ -28,7 +28,7 @@ static hal_irq_handler_t irq_handler, tx_handler;
 static bool tx_enabled;
 static unsigned tx_irqs;
 static hal_exti_handler_t wake_handler;
-static bool exti_on, exti_request, answer;
+static bool exti_on, exti_request, answer, packet_first;
 static unsigned wake_tries;
 
 volatile uint32_t *fake_mmio32(uint32_t addr) {
@@ -66,6 +66,11 @@ bool hal_sem_timedwait(hal_sem_t *s, uint32_t ms) {
 	}
 	if (ms && USART_TXB(USART1) == 0x32 && !s->opaque[0]) {
 		wake_tries++;
+		if (packet_first) {
+			receive_byte(4);
+			receive_byte(0x30);
+			receive_byte(0);
+		}
 		if (answer)
 			receive_byte(0x33);
 	}
@@ -269,8 +274,20 @@ static void test_sleep(void) {
 	assert(wake_tries == 1 && USART_TXB(USART1) == 'C');
 	assert(platform_bt_write((const uint8_t *)"ABC", 3) == 0 && wake_tries == 1);
 	receive_byte(0x30);
+
+	/* A packet instead of the WAKE_ACK. One that follows late counts for nothing. */
+	uint32_t before = now;
 	answer = false;
+	packet_first = true;
+	assert(platform_bt_write((const uint8_t *)"ABC", 3) == 0 && wake_tries == 2 && now == before);
+	assert(platform_bt_read(b, sizeof(b)) == sizeof(empty) && !memcmp(b, empty, sizeof(empty)));
+	receive_byte(0x33);
+	receive_byte(0x30);
+	packet_first = false;
+	before = now;
+	wake_tries = 1;
 	assert(platform_bt_write((const uint8_t *)"ABC", 3) == -EIO && wake_tries == 4);
+	assert(now - before == 300000);
 	assert(platform_bt_read(b, 1) == -EIO); /* until the port is opened again */
 	platform_bt_close();
 	USART_TXB(USART1) = 0;

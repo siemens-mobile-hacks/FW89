@@ -22,7 +22,7 @@ static char work[512];
 static void *app_data;
 static struct fw89_status status = {.battery = 80, .battery_mv = 3900};
 static atomic_bool hold_frame, in_frame, stop_in_start;
-static atomic_int start_error, pictures;
+static atomic_int start_error, pictures, sound_error;
 static int fake;
 #define FAKE(type) ((type *)(void *)&fake)
 
@@ -218,7 +218,7 @@ int fw89_camera_record_frame(uint8_t *bgr) {
 	return 0;
 }
 int fw89_camera_record_sound(void) {
-	return 0;
+	return sound_error;
 }
 void fw89_camera_record_progress(uint32_t *ms, uint64_t *bytes, uint32_t *n) {
 	if (ms)
@@ -338,6 +338,21 @@ int main(int argc, char **argv) {
 	CHECK(v->state == SAVE_FAILED && v->notice == NOTICE_FAILED && !exists("data"));
 	start_error = 0;
 	record_and_stop("data");
+
+	/* The microphone fails during a recording: it goes on, and the screen says it has no sound. */
+	pictures = 0;
+	press(FW89_ROLE_CENTER);
+	run_pictures(5);
+	CHECK(state_now() == RECORDING && !v->shown_mute);
+	sound_error = -EIO;
+	int had = pictures;
+	run_pictures(had + 5);
+	CHECK(state_now() == RECORDING && pictures >= had + 5 && v->shown_mute);
+	press(FW89_ROLE_CENTER);
+	run_idle();
+	CHECK(v->state == SAVED && v->notice == NOTICE_NONE && exists("data"));
+	sound_error = 0;
+	clean();
 
 	/* The card pulled out during a recording still ends it. */
 	status.card = FW89_CARD_MOUNTED;

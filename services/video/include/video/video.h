@@ -49,7 +49,7 @@ struct video_info {
 	uint32_t video_bps, audio_bps, duration_ms;
 	uint32_t audio_rate;
 	uint8_t audio_channels;
-	bool sound; /* the sound plays (false: none, or a codec FW89 doesn't decode) */
+	bool sound; /* the sound plays (false: none, a codec FW89 doesn't decode, or audiod is taken) */
 	bool can_smooth; /* the two playback modes select different decoder sizes */
 	int lowres; /* the decoder's size reduction: 0 full, 1 half, 2 quarter */
 	/* The memory estimate the open checked (doc/video.md, "Memory"): the pictures the decoder
