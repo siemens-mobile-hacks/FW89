@@ -1,0 +1,134 @@
+# SPDX-License-Identifier: MIT
+# Text input where the editor meets the rest of the UI (ctest ui.editor.<board>, test/host/ui/editor.c;
+# host only): "ui editor open TEXT" opens a prose editor with T9, "line" a terminal, "text" checks
+# what is in front, "learned" and "paired" what T9 has kept. _ is a space.
+cfg noanim=1 hold=1 clock=14:41 date=2026-12-06 lang=en theme=dark
+status batt=76 card=1 play=none charging=0 locked=0
+# --- Marked text deleted: the word the cursor came to doesn't take the next keys
+ui editor open hello_good_bye
+key left:long
+key left:long
+key send
+key 1
+key right
+key right
+key right
+key right
+key right
+ui editor text hello_good_bye
+key soft_right
+ui editor text hello_bye
+key soft_right
+ui editor text hell_bye
+# Clear with nothing marked yet ends the marking: Copy then takes all of the text.
+ui editor open abc
+key send
+key 1
+key soft_right
+ui editor text ab
+key send
+key 6
+ui editor text
+# --- A key that closed a menu does nothing more in the editor while it stays down
+ui editor open one_two_three
+key soft_right
+key hash:long
+expect editor/editor+sheet
+key soft_right:1500
+expect editor/editor
+ui editor text one_two_thre
+ui editor open x_
+key 5
+key hash:long
+key 5:900
+expect editor/editor
+ui editor text x_l
+ui editor open x
+key star
+expect editor/editor+symbols
+key star:900
+expect editor/editor
+# Pressed in the editor it still works, repeats included.
+ui editor open one_two_three
+key soft_right:1000
+ui editor text one_two
+ui editor open one_two_three
+key soft_right:2300
+ui editor text one
+ui editor open x_
+key 5:900
+ui editor text x_5
+# The key that uncovers an editor: 5 was also the last one pressed in it.
+ui editor open x_
+key 5
+ui editor cover
+expect editor/cover
+key 5:900
+expect editor/editor
+ui editor text x_l
+# --- Next words and pairs only for the word right before
+ui editor open
+type 4663
+key 5:900
+key 1
+key right
+ui editor text Good5_
+ui editor open
+type 4663
+key star
+ui editor symbol .
+key center
+key 1
+key right
+ui editor text Good._
+ui editor open
+type 4663
+key 1
+key right
+ui editor text Good_morning_
+ui editor open
+type 4663
+key 5:900
+key 1
+type 4663
+key 1
+ui editor unpaired good good
+ui editor open
+type 4663
+key 1
+type 4663
+key 1
+ui editor paired good good
+# --- A word learned although a full stop ends it
+ui editor unknown hello
+ui editor open x_
+type 43556
+key 0
+key 1
+ui editor learned hello
+# --- Learning turned off while the editor is behind
+ui editor open x_
+ui editor unknown water
+key end
+ui editor learn 0
+ui editor front
+expect editor/editor
+type 92837
+key 1
+ui editor unknown water
+ui editor learn 1
+# --- The terminal: one capital is for one letter; no newline
+ui editor line
+key hash
+key 7
+key center
+key 7
+ui editor text p
+key star
+expect editor/line+symbols
+ui editor symbol newline
+key center
+expect editor/line+symbols
+key star
+key 1
+ui editor text p_

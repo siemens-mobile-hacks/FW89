@@ -65,6 +65,7 @@ fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_viewer.c" viewer)
 fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_terminal.c" terminal)
 fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_j2me.c" j2me)
 fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_icon_art.c" icon_art)
+fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_editor.c" editor)
 file(GLOB sdk_srcs "${FW89_ROOT}/sdk/src/*.c")
 # Stubs for an image whose documents package carries the archive readers (D131).
 list(FILTER sdk_srcs EXCLUDE REGEX "/archive_none\\.c$")
@@ -227,6 +228,22 @@ foreach(board el71 s75)
 	set_tests_properties(ui.icon_art_clean.${board} PROPERTIES FIXTURES_SETUP icon_art_${board})
 	set_tests_properties(ui.icon_art.${board} PROPERTIES FIXTURES_REQUIRED icon_art_${board}
 		ENVIRONMENT "ASAN_OPTIONS=detect_leaks=0:exitcode=99;UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1:exitcode=98")
+	# The prose editor with T9 and the terminal's line (test/ui/editor.walk, editor.c).
+	set(ename ui_editor_${board})
+	add_executable(${ename} runner.c editor.c phone_settings.c ${FW89_UI_SOURCES} ${sdk_srcs}
+		${ui_srcs_extra} "${CMAKE_CURRENT_BINARY_DIR}/apps_table_editor.c" "${gen}/ui_tokens.h")
+	add_dependencies(${ename} fw89_build_info_${board})
+	set_target_properties(${ename} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+	target_include_directories(${ename} PRIVATE ${dirs})
+	target_compile_definitions(${ename} PRIVATE _POSIX_C_SOURCE=200809L _DEFAULT_SOURCE)
+	target_compile_options(${ename} PRIVATE -g -O1 ${UI_WARNINGS} ${UI_SANITIZE})
+	target_link_options(${ename} PRIVATE ${UI_SANITIZE} -Wl,--wrap=fw89_sys_set,--wrap=fw89_sys_get,--wrap=fw89_sys_reset,--wrap=ui_theme_store,--wrap=ui_icons_store)
+	target_link_libraries(${ename} PRIVATE ui_host_assets_${board} ui_host_lvgl ui_host_png
+		${ui_link})
+	add_test(NAME ui.editor.${board} COMMAND ${ename} --walk "${FW89_ROOT}/test/ui/editor.walk"
+		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}")
+	set_tests_properties(ui.editor.${board} PROPERTIES ENVIRONMENT
+		"ASAN_OPTIONS=detect_leaks=0:exitcode=99;UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1:exitcode=98")
 	# The folder picker through Settings → Storage → Screenshots (test/ui/folder-pick.walk).
 	add_test(NAME ui.folder_pick.${board} COMMAND ${sname} --walk "${FW89_ROOT}/test/ui/folder-pick.walk"
 		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix folder-pick-

@@ -1864,7 +1864,14 @@ static bool terminal_front(void) {
 	return built && built->body == UI_BODY_TERMINAL;
 }
 
+static unsigned presses;
+
+unsigned ui_appmgr_presses(void) {
+	return presses;
+}
+
 void ui_appmgr_keys_lost(void) {
+	presses++;
 	held_end.down = held_hash.down = held_star.down = false;
 }
 
@@ -1879,8 +1886,10 @@ void ui_appmgr_key(const struct fw89_key *raw) {
 	unload_closed(); /* the keys of one loop round come without a tick between them */
 	struct fw89_key k = *raw;
 	struct held *h = held_key(raw);
-	if (raw->type == FW89_KEY_PRESS)
+	if (raw->type == FW89_KEY_PRESS) {
+		presses++;
 		ui_layer_close_transient();
+	}
 	if (h && raw->type == FW89_KEY_PRESS) {
 		h->down = true;
 		h->direct = keys_direct(raw) || (h == &held_star && !terminal_front());

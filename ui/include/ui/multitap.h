@@ -80,6 +80,10 @@ const char *mt_letters(const struct mt *m, int digit);
 /* The upper case of a letter of the key tables. */
 uint32_t mt_upper(uint32_t c);
 bool mt_is_upper(uint32_t c);
+/* A space or a line's end. */
+bool mt_blank(uint32_t c);
+/* A letter or a digit. */
+bool mt_wordy(uint32_t c);
 /* The digit key (2-9) with this letter in the alphabet's own part of its cycle, or -1. */
 int mt_key(enum mt_lang lang, uint32_t c);
 /* Character n of the text; 0 past its end. */

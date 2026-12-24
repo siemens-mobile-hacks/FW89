@@ -299,9 +299,14 @@ static struct symbols symbol_page(const fw89_screen *s) {
 	return (struct symbols){t->sym, t->count, t->cols};
 }
 
+/* What the symbol goes into. */
+static const struct mt *input_mt(fw89_screen *s) {
+	return s->term ? ui_term_mt(s) : ui_editor_mt(s);
+}
+
 static void build_symbols(fw89_screen *s, lv_obj_t *area) {
 	char title[64];
-	const struct mt *m = ui_editor_mt(s);
+	const struct mt *m = input_mt(s);
 	struct symbols p = symbol_page(s);
 	if (s->sym_emoji)
 		snprintf(title, sizeof(title), "%s", ui_tr("ui.emoji"));
@@ -501,7 +506,7 @@ static bool symbols_key(fw89_screen *s, const struct fw89_key *k) {
 	if (!is_press(k))
 		return true;
 	if (k->role == FW89_ROLE_CENTER || k->role == FW89_ROLE_SOFT_LEFT) {
-		const struct mt *m = ui_editor_mt(s);
+		const struct mt *m = input_mt(s);
 		const char *sym = p.sym[s->sym_focus];
 		if (m && !mt_symbol_allowed(m, sym))
 			return true;

@@ -146,6 +146,36 @@ static void words(void) {
 	type("<");
 	assert(!w.open && e.cur == 4);
 
+	/* The word before counts only with blanks alone between it and the next. */
+	static const struct {
+		const char *keys;
+		bool counts;
+	} parted[] = {{"46631", true}, {"466311", true}, {"4663h51", false}, {"466301", false},
+	        {"01466301", false}};
+	for (unsigned i = 0; i < sizeof(parted) / sizeof(parted[0]); i++) {
+		begin("a ");
+		type(parted[i].keys);
+		assert(!strcmp(t9w_previous(&w, &e, e.cur), "good") == parted[i].counts);
+	}
+	begin("\"");
+	type("46631");
+	assert(!strcmp(t9w_previous(&w, &e, e.cur), "good"));
+	assert(!*t9w_previous(&w, &e, e.cur - 1));
+	begin("");
+	type("46631");
+	mt_insert(&e, "goodgood ");
+	assert(!*t9w_previous(&w, &e, e.cur));
+
+	/* The mark that ends a word isn't learned with it. */
+	char learned[T9_BYTES];
+	assert(!fw89_t9_delete(NULL));
+	begin("");
+	w.learn = true;
+	type("4663014663");
+	assert(fw89_t9_word(0, learned, sizeof(learned)) && !strcmp(learned, "good"));
+	w.learn = false;
+	assert(!fw89_t9_delete(NULL));
+
 	/* No room: the key does nothing. */
 	begin("");
 	e.max = 2;
