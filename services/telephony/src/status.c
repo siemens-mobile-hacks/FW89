@@ -238,6 +238,8 @@ static void publish_call(const struct telephony_call *now) {
 	bus_publish(bus, BUS_TOPIC_TELEPHONY, TELEPHONY_EVT_CALL, now, sizeof(*now));
 	if (now->state == TELEPHONY_CALL_ENDED)
 		printf("telephony: call ended (cause %u) %s\n", now->cause, now->number);
+	else if (now->state == TELEPHONY_CALL_ACTIVE && now->cause)
+		printf("telephony: call ending (cause %u) %s\n", now->cause, now->number);
 	else if (now->state != TELEPHONY_CALL_NONE)
 		printf("telephony: call %s %s %s\n", now->dir ? "incoming" : "outgoing",
 		       names[now->state], now->number[0] ? now->number : "-");

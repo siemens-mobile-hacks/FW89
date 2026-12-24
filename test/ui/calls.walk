@@ -68,6 +68,19 @@ key soft_right                # Done
 saw clear
 status call=none
 expect home
+# The network ended the call and plays its announcement: only End works, until the call is over.
+status call=active cause=17 number=8916 callms=12000
+expect call
+shot ending
+key 2
+key soft_left
+key soft_right
+saw hangup
+status call=ended
+key soft_right
+saw clear
+status call=none
+expect home
 # Incoming with the keypad locked: the call screen is still in front and answers.
 status locked=1
 status call=incoming number=+79161234567

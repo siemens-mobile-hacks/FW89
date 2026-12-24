@@ -87,7 +87,8 @@ enum fw89_call_state {
 	FW89_CALL_DIALING,  /* outgoing: the number is being called */
 	FW89_CALL_ALERTING, /* outgoing: the other phone rings */
 	FW89_CALL_INCOMING, /* the network offers a call */
-	FW89_CALL_ACTIVE,   /* connected */
+	FW89_CALL_ACTIVE,   /* connected; with a cause: ended by the network, which still plays its
+	                       announcement */
 	FW89_CALL_HELD,     /* connected, on hold */
 	FW89_CALL_ENDED,    /* over; cause says why (a GSM 04.08 cause value, 0 when none) */
 	FW89_CALL_WAITING,      /* a second caller while the first call is active */

@@ -200,6 +200,10 @@ network comes from the IMSI and is never put in the forbidden list. Twelve forbi
 in memory and the last four are written to EF-FPLMN. Host tests: `osmocom.sim_plmn`,
 `osmocom.registration`.
 
+A card is refused only when its IMSI (6F07) cannot be read, [as by the stock](hw/sim.md) (fact 26).
+Without 2FE2, 6F7E or 6F53 the phone registers: the location update and the GPRS attach then start
+without a valid area, and 6F53 is never written.
+
 ### Receive-only registration
 
 When the phone may not transmit (`telephony: transmit …`: the debug build's
@@ -247,6 +251,16 @@ the active leg before retrieving the other. When one leg ends, the other and its
 With one active and one held call, `fw89_telephony_join()` sends BuildMPTY over the active call's
 FACILITY and checks the call reference and invoke ID of the answer. An error, a reject or 30 seconds
 without an answer (FW89's own limit) leaves the calls separate. End clears both legs.
+
+### The network's announcement
+
+A DISCONNECT with progress indicator 8 leaves the call `ACTIVE` with the network's cause, so its audio
+stays open and the call screen says *Call ending*. End sends RELEASE; the network's RELEASE ends it
+too; there is no time limit of the phone's own. Without a speech channel, on hold, in a conference or
+after the phone's own DISCONNECT the call is released at once. All of this is
+[the stock's](hw/gsm-call.md#disconnect-with-an-announcement). A call with a second caller waiting is
+released at once as well, so that the second one rings. Answering a caller who comes during the
+announcement releases the old call.
 
 ### Emergency dialling
 

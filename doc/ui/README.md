@@ -318,7 +318,7 @@ packages. The SIM menu stays separate.
 | World time (`world_time`) | Cities selects the displayed clocks. Keep at least one. The package includes time zone transitions for 22 cities from 1970 through 2100. |
 
 Notes holds 128 local UTF-8 files of up to 1023 bytes each. Calendar holds 64
-events with titles up to 96 UTF-8 bytes. Use YYYYMMDD for dates and HHMM for
+events with titles up to 96 UTF-8 bytes, which the title's editor counts. Use YYYYMMDD for dates and HHMM for
 times. Events may be all-day, timed or recurring. Editing or deleting a repeating
 event changes the whole series. There are no background event alerts or locked
 notes. Calendar and the date calculator cover 1900 through 2200. A damaged calendar
@@ -405,7 +405,7 @@ opens the file on the UI thread: about 280 ms for 300 files.
 | `folder` | Folders first (accent folder icon, item count), then files (type icon: Play for videos; size), sorted by name with numbers in order. Shows Latin, Cyrillic and CJK names | Centre: open folder; play audio (the folder becomes the queue, Now playing opens in Music and Back returns here; a file the library hasn't indexed plays alone, its folder following it); run a `.jar` in Java (Back returns here); play a video in Video, by its extension or its first bytes (Back returns here); show a picture in Pictures, by its extension or its first bytes (Back returns here); open PDFs and archives in [Documents](#documents); other files open in the [Viewer](#viewer), as text or as hex rows (Back returns here). Left softkey: options. Back: up one level |
 | `file-options` | Play/Open, Open as text and Open as hex (files only, known types too: the [Viewer](#viewer)), Copy, Move, Delete, Rename, Create ZIP, Info, New folder (only New folder in an empty folder) | as options sheets |
 | `copy-to` | Destination picker: path line, "Up one level", sub-folders only; at the top level the two drives | Centre/Right: open folder. Left: up. Left softkey: Copy here / Move here. Right softkey: Cancel |
-| `progress` | Progress dialog: file being copied, bar, "2 of 3", percent, bytes done/total | Right softkey: Cancel. Ends with a toast ("3 files copied"). A move to the other drive deletes only what it copied: files that came to the folder or changed during the copy stay in it, and a dialog says so |
+| `progress` | Progress dialog: file being copied, bar, "2 of 3", percent, bytes done/total | Right softkey: Cancel. Ends with a toast ("3 files copied"). While a copy, move, deletion or extraction uses the card, a PC gets the card read-only. A move to the other drive deletes only what it copied: files that came to the folder or changed during the copy stay in it, and a dialog says so |
 | `delete` | Delete confirmation: name, size (and file count for folders), "This can't be undone." | Left softkey: Delete. Right softkey: Cancel |
 | `rename`, `rename-latin`, `rename-empty`, `new-folder` | Multi-tap editor, see below (`rename-empty`: the field erased, so the right softkey reads Back) | see below |
 | `symbols` | Symbol table (7 columns) over the editor | Joystick (by rows of 7), centre/left softkey inserts, Back or `*` closes; hold `*`: the other alphabet. In a prose editor, with an emoji library installed (SDK `emoji.h`), `*` turns to a page of emoji first and then closes |
@@ -596,7 +596,9 @@ Files opens `apps/documents` by extension. Back returns to the folder. The norma
   `.zip` appended, then opens it. Existing files are never replaced. The limits are 2048
   entries, 128 MiB of uncompressed data per operation, 255 bytes per path and 16 levels
   of recursion when creating. Back during extraction stops the job. Completed files may
-  remain after a cancellation or error.
+  remain after a cancellation or error. The checksum of a gzip, bzip2 or Zstandard archive comes at
+  its end: if it is wrong, *Extraction incomplete* appears after the files are out, and any of them
+  can be damaged. The list doesn't check it.
 
 Host tests are in `test/host/apps/documents.py`. The EL71 walk in `test/emu/viewer.walk`
 opens a two-page PDF, creates a ZIP, lists another ZIP and extracts it to a writable card.
@@ -609,7 +611,7 @@ hex* in its options (`apps/viewer`; not in the main menu). The walks are
 
 | Id | Screen | Keys |
 |---|---|---|
-| `viewer` | The file's name as the title (data) and a pill with how far the screen reaches (`38%`). **Text:** the lines in the caption type, wrapped to the width at a space (a word longer than the line is cut), CR LF, LF, a lone CR and FF ending lines, tabs to stops four spaces apart; control characters and bytes that aren't the encoding show as `?`. **Hex:** rows of the offset (hex, 4 to 8 digits as the file's size needs, dimmed), the bytes (`46 57 38 39`) and the same bytes as characters (ASCII, `.` for the rest, secondary colour), in the caption's font with every character one cell wide (`FW89_TEXT_MONO`); the bytes per row are the most of 16, 8, 4, 2, 1 that fit: 4 on the EL71 and the S75. Empty states: *The file is empty*, *Can't open the file*, *Can't read the file* (the card was pulled) | Up/Down: a line (a row). 3/9: a page up/down. Left/Right: a page too, or sideways by a third of the screen while lines don't wrap. Left softkey: options. Right softkey, END held: back to Files |
+| `viewer` | The file's name as the title (data) and a pill with how far the screen reaches (`38%`). **Text:** the lines in the caption type, wrapped to the width at a space (a word longer than the line is cut), CR LF, LF, a lone CR and FF ending lines, tabs to stops four spaces apart; control characters and bytes that aren't the encoding show as `?`. **Hex:** rows of the offset (hex, 4 to 8 digits as the file's size needs, dimmed), the bytes (`46 57 38 39`) and the same bytes as characters (ASCII, `.` for the rest, secondary colour), in the caption's font with every character one cell wide (`FW89_TEXT_MONO`); the bytes per row are the most of 16, 8, 4, 2, 1 that fit: 4 on the EL71 and the S75. Empty states: *The file is empty*, *Can't open the file*, *Can't read the file*, *No memory card* (it was pulled or a PC has it) | Up/Down: a line (a row). 3/9: a page up/down. Left/Right: a page too, or sideways by a third of the screen while lines don't wrap. Left softkey: options. Right softkey, END held: back to Files |
 | `viewer+sheet` | Options, titled with the encoding the text is shown in (*Options · Windows-1251*): Show as hex (Show as text), Encoding, Go to start, Go to end, Go to offset, and for text Don't wrap lines (Wrap lines), which is kept | as options sheets |
 | `viewer+encoding` | Encoding: *Auto (UTF-8)* (what the file was found to be), UTF-8, Windows-1251, UTF-16 (little-endian unless the BOM says otherwise). Choosing one shows the file as text | as options sheets |
 | `editor` | Go to offset: the multi-tap editor; `1000` (decimal), `0x3e8` or `3e8` (hex: with `0x` or a letter a-f), `50%`; anything else keeps the editor open with *Type a number, 0x1F or 50%*. The line (row) with that byte comes to the top, or the last screen | as every editor |
@@ -626,6 +628,9 @@ hex* in its options (`apps/viewer`; not in the main menu). The walks are
   the file (`apps/viewer/tv.h`); other text only wraps. *Go to end* reads only the last few
   KB. Switching text and hex or the encoding keeps the place (the line or row with the top's
   byte).
+- **A file on the card** is closed when the card goes, to a PC over USB too, and opens again at the
+  same place when the card is back. If its size or time is different, it shows from its start with
+  the toast *The file has changed*. If it is gone, the screen says so.
 - **Without wrapping:** a line of the file is one row, cut at the screen's edge, up to 2 KB of the
   file; longer ones go on in the next row.
 - **Memory:** about 11 KB of heap while it runs (the 8 KB window, the 1 KB width cache, the
@@ -792,7 +797,7 @@ Two screens, both system screens without a header, so the number gets the whole 
 | Id | Screen | Keys |
 |---|---|---|
 | `dial` | **Dialler:** the number in the headline type (data: an ellipsis when it does not fit), with *Type a number* in its place while it is empty; the wallpaper behind | 0–9, `*`, `#` type; a held 0 is `+` |
-| `call` | **Call:** the state in a caption (*Calling…*, *Ringing…*, *Incoming call*, *On hold*, *Call ended*), the other party in the headline type (*Unknown number* when the network hid it), the cause in a caption once it ended, and the time in the display type once connected (*0:05*; kept after the call) | see below |
+| `call` | **Call:** the state in a caption (*Calling…*, *Ringing…*, *Incoming call*, *On hold*, *Call ending*, *Call ended*), the other party in the headline type (*Unknown number* when the network hid it), the cause in a caption once it ended, and the time in the display type once connected (*0:05*; kept after the call) | see below |
 
 - **Call waiting** shows the second caller's number when the network provides it.
   Reject or End declines that offer and returns to the original call.
@@ -800,6 +805,8 @@ Two screens, both system screens without a header, so the number gets the whole 
   phone answers the waiting caller. When one party is held, Swap requests
   a hold of the active party followed by retrieval of the other. Ending
   the active call leaves the other on hold. Use Resume to return to it.
+- **Call ending:** the network ended the call and plays its announcement; the cause is shown and only
+  End works.
 - **Conference** is available with one active and one held party.
   Centre asks the network to join the calls. The phone displays
   *Joining…* while it waits and *Conference* on confirmation. End

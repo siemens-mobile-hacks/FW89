@@ -173,7 +173,8 @@ enum telephony_call_state {
 	TELEPHONY_CALL_DIALING,  /* outgoing: the number is being called */
 	TELEPHONY_CALL_ALERTING, /* outgoing: the other phone rings */
 	TELEPHONY_CALL_INCOMING, /* the network offers a call */
-	TELEPHONY_CALL_ACTIVE,   /* connected; the UI counts the time from this event */
+	TELEPHONY_CALL_ACTIVE,   /* connected; the UI counts the time from this event. With a cause:
+	                          * the network ended the call and plays its announcement */
 	TELEPHONY_CALL_HELD,     /* connected, on hold */
 	TELEPHONY_CALL_ENDED,    /* over; cause says why, the UI clears it when it showed it */
 	TELEPHONY_CALL_WAITING,      /* a second caller while the first call is active */

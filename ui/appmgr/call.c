@@ -42,6 +42,11 @@ static bool active_call(uint8_t state) {
 	       state == FW89_CALL_JOINING || state == FW89_CALL_CONFERENCE;
 }
 
+/* The network ended the call and plays its announcement until End or its own release. */
+static bool ending_call(void) {
+	return ui_call.st.state == FW89_CALL_ACTIVE && ui_call.st.cause != 0;
+}
+
 static bool waiting_call(uint8_t state) {
 	return state == FW89_CALL_WAITING || state == FW89_CALL_WAITING_HELD;
 }
@@ -68,6 +73,8 @@ static void time_text(char *buf, size_t len) {
 }
 
 static const char *state_text(void) {
+	if (ending_call())
+		return ui_tr("ui.call_ending");
 	switch (ui_call.st.state) {
 	case FW89_CALL_DIALING:
 		return ui_tr("ui.call_dialing");
@@ -109,7 +116,7 @@ static const char *cause_text(void) {
 	        {42, "ui.call_cause_congestion"}, {47, "ui.call_cause_temporary"},
 	};
 
-	if (ui_call.st.state != FW89_CALL_ENDED || ui_call.st.cause == 0 || ui_call.st.cause == 16)
+	if ((ui_call.st.state != FW89_CALL_ENDED && !ending_call()) || ui_call.st.cause == 0 || ui_call.st.cause == 16)
 		return "";
 	for (unsigned i = 0; i < sizeof(causes) / sizeof(causes[0]); i++)
 		if (causes[i].cause == ui_call.st.cause)
@@ -132,7 +139,7 @@ static bool call_over(void) {
 }
 
 static enum ui_color state_color(void) {
-	return call_over()                            ? UI_C_CALL_ENDED
+	return call_over() || ending_call()           ? UI_C_CALL_ENDED
 	       : call_incoming()                      ? UI_C_CALL_INCOMING
 	       : ui_call.st.state == FW89_CALL_ACTIVE ? UI_C_CALL_ACTIVE
 	       : ui_call.st.state == FW89_CALL_HELD   ? UI_C_CALL_ENDED
@@ -182,7 +189,7 @@ static void call_softkeys(fw89_screen *s) {
 		        ui_tr("ui.call_reject"));
 	else if (call_over())
 		fw89_softkeys(s, NULL, FW89_ICON_NONE, ui_tr("ui.done"));
-	else if (ui_call.st.state == FW89_CALL_JOINING)
+	else if (ui_call.st.state == FW89_CALL_JOINING || ending_call())
 		fw89_softkeys(s, NULL, FW89_ICON_NONE, ui_tr("ui.call_end"));
 	else if (ui_call.st.state == FW89_CALL_TWO)
 		fw89_softkeys(s, ui_tr("ui.call_swap"), FW89_ICON_CHECK, ui_tr("ui.call_end"));
@@ -254,7 +261,7 @@ static bool call_key(fw89_screen *s, const struct fw89_key *k) {
 			call_done();
 		return true;
 	}
-	if (active_call(ui_call.st.state)) {
+	if (active_call(ui_call.st.state) && !ending_call()) {
 		int d = fw89_key_digit(k);
 		if (d >= 0 || k->code == FW89_KC_STAR || k->code == FW89_KC_HASH) {
 			char tone[] = {d >= 0 ? (char)('0' + d) : k->code == FW89_KC_STAR ? '*' : '#', 0};
@@ -538,6 +545,7 @@ void ui_call_key(const struct fw89_key *k) {
 
 void ui_call_state(const struct fw89_call *c) {
 	uint8_t before = ui_call.st.state;
+	bool was_ending = ending_call();
 
 	if (c->state == FW89_CALL_NONE) {
 		/* Cleared: by the screen's Done, or here when it was not shown. */
@@ -561,7 +569,7 @@ void ui_call_state(const struct fw89_call *c) {
 	}
 	ui_call.st = *c;
 	ui_call.waiting = false;
-	if ((c->state == FW89_CALL_ACTIVE && !active_call(before) && before != FW89_CALL_HELD &&
+	if ((c->state == FW89_CALL_ACTIVE && !c->cause && !active_call(before) && before != FW89_CALL_HELD &&
 	     !waiting_call(before)) || (c->state == FW89_CALL_TWO && waiting_call(before))) {
 		ui_call.connected = true;
 		ui_call.active_ms = ui_ms();
@@ -578,7 +586,7 @@ void ui_call_state(const struct fw89_call *c) {
 		}
 	}
 	if (ui_call_shown) {
-		if (before != c->state && call_s->obj)
+		if ((before != c->state || was_ending != ending_call()) && call_s->obj)
 			call_softkeys(call_s);
 		call_refresh();
 		ui_layer_call();
@@ -657,8 +665,11 @@ int ui_call_status_set(const char *k, const char *v) {
 		char *end;
 
 		ui_call.st.cause = (uint8_t)strtoul(v, &end, 10);
-		if (ui_call_shown && call_over())
+		if (ui_call_shown && (call_over() || ending_call())) {
+			if (call_s->obj)
+				call_softkeys(call_s);
 			call_refresh();
+		}
 		return *end == '\0';
 	}
 	return false;
