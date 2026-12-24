@@ -339,6 +339,16 @@ struct icons *icons_new(fw89_app *app, unsigned box, uint32_t bg) {
 	return c;
 }
 
+static void destroy(struct icons *c) {
+	for (unsigned i = 0; i < c->n; i++) {
+		free(c->items[i]->px);
+		free(c->items[i]);
+	}
+	pthread_mutex_destroy(&c->lock);
+	free(c);
+}
+
+/* Only for a thread that has cleared running. */
 static void join(struct icons *c) {
 	if (c->joinable) {
 		pthread_join(c->thread, NULL);
@@ -350,16 +360,16 @@ void icons_free(struct icons *c) {
 	if (!c)
 		return;
 	pthread_mutex_lock(&c->lock);
-	c->quit = true;
-	pthread_mutex_unlock(&c->lock);
-	join(c);
 	fw89_timer_stop(c->poll);
-	for (unsigned i = 0; i < c->n; i++) {
-		free(c->items[i]->px);
-		free(c->items[i]);
-	}
-	pthread_mutex_destroy(&c->lock);
-	free(c);
+	c->quit = true;
+	bool running = c->running;
+	if (running) /* it can be long in a read: it frees c when it ends */
+		pthread_detach(c->thread);
+	pthread_mutex_unlock(&c->lock);
+	if (running)
+		return;
+	join(c);
+	destroy(c);
 }
 
 void icons_set_screen(struct icons *c, fw89_screen *s) {
@@ -393,7 +403,10 @@ static void *run(void *arg) {
 		ic->state = err || !px ? I_FAILED : I_DONE;
 		c->fresh |= ic->state == I_DONE;
 	}
+	bool left = c->quit;
 	pthread_mutex_unlock(&c->lock);
+	if (left)
+		destroy(c);
 	return NULL;
 }
 

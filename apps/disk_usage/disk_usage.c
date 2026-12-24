@@ -1,8 +1,9 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * Disk usage (doc/ui/README.md, "Disk usage"): a drive is read on a thread, then its folders are
- * browsed largest first. Deleting is left to Files, which opens at the entry chosen. No thread
- * outlives the app: its code goes with the package.
+ * browsed largest first. Deleting is left to Files, which opens at the entry chosen. The UI never
+ * waits for the thread, which can be long in a read: one that isn't wanted any more ends by itself,
+ * after the app if need be (sdk/src/threads.c keeps its code).
  */
 #include <errno.h>
 #include <sched.h>
@@ -37,6 +38,17 @@ struct view {
 	fw89_screen *screen, *below;
 };
 
+/* Shared by the app and the thread; the last of the two to let go frees it. */
+struct job {
+	struct tree_scan scan;
+	const char *root;
+	/* Under scan.lock. */
+	int refs;
+	bool finished;
+	int result;
+	struct tree_node *found;
+};
+
 static struct {
 	fw89_app *app;
 	fw89_screen *root;
@@ -49,12 +61,7 @@ static struct {
 
 	fw89_timer *poll;
 	fw89_screen *busy; /* showing the progress dialog */
-	bool scanning;
-	bool finished; /* under scan.lock */
-	pthread_t thread;
-	struct tree_scan scan;
-	struct tree_node *found;
-	int result;
+	struct job *job;
 	uint64_t used;
 
 	struct tree_node *sent; /* shown in Files */
@@ -96,25 +103,46 @@ static void poll_stop(void) {
 
 /* --- Reading a drive ------------------------------------------------------------------------ */
 
+static void job_put(struct job *j) {
+	pthread_mutex_lock(&j->scan.lock);
+	bool last = --j->refs == 0;
+	pthread_mutex_unlock(&j->scan.lock);
+	if (!last)
+		return;
+	pthread_mutex_destroy(&j->scan.lock);
+	tree_free(j->found);
+	free(j);
+}
+
 static void *scan_run(void *arg) {
-	(void)arg;
-	int err = tree_scan(&g.scan, drives[g.drive].root, &g.found);
-	pthread_mutex_lock(&g.scan.lock);
-	g.result = err;
-	g.finished = true;
-	pthread_mutex_unlock(&g.scan.lock);
+	struct job *j = arg;
+	struct tree_node *found;
+	int err = tree_scan(&j->scan, j->root, &found);
+	pthread_mutex_lock(&j->scan.lock);
+	j->result = err;
+	j->found = found;
+	j->finished = true;
+	pthread_mutex_unlock(&j->scan.lock);
+	job_put(j);
 	return NULL;
 }
 
-static void scan_join(void) {
-	pthread_join(g.thread, NULL);
-	pthread_mutex_destroy(&g.scan.lock);
-	g.scanning = false;
+static void job_drop(void) {
+	if (g.job) {
+		tree_scan_cancel(&g.job->scan);
+		job_put(g.job);
+		g.job = NULL;
+	}
+}
+
+static void scan_drop(void) {
+	job_drop();
+	poll_stop();
 }
 
 static void scan_cancelled(fw89_screen *s) {
 	(void)s;
-	tree_scan_cancel(&g.scan);
+	scan_drop();
 }
 
 static void push_folder(struct tree_node *n) {
@@ -136,43 +164,44 @@ static void push_folder(struct tree_node *n) {
 
 static void scan_poll(void *ctx) {
 	(void)ctx;
-	char at[sizeof(g.scan.at)], counts[32], size[24];
-	pthread_mutex_lock(&g.scan.lock);
-	bool finished = g.finished, cancel = g.scan.cancel;
-	uint32_t files = g.scan.files;
-	uint64_t bytes = g.scan.bytes;
-	memcpy(at, g.scan.at, sizeof(at));
-	pthread_mutex_unlock(&g.scan.lock);
+	struct job *j = g.job;
+	char at[sizeof(j->scan.at)], counts[32], size[24];
+	pthread_mutex_lock(&j->scan.lock);
+	bool finished = j->finished;
+	int result = j->result;
+	uint32_t files = j->scan.files;
+	uint64_t bytes = j->scan.bytes;
+	memcpy(at, j->scan.at, sizeof(at));
+	if (finished) {
+		g.tree = j->found;
+		j->found = NULL;
+	}
+	pthread_mutex_unlock(&j->scan.lock);
 	if (!finished) {
-		if (cancel)
-			return;
 		unsigned pct = g.used ? (unsigned)(bytes * 100 / g.used) : 0;
 		fw89_format_size(size, sizeof(size), bytes);
 		fw89_progress_update(g.busy, at, fw89_trn("files.n_files", files, counts, sizeof(counts)),
 		        pct > 99 ? 99 : pct, size);
 		return;
 	}
-	scan_join();
-	poll_stop();
-	if (!g.result && cancel) {
-		tree_free(g.found);
-	} else if (!g.result) {
-		g.tree = g.found;
+	scan_drop();
+	if (result)
+		error(result);
+	else
 		push_folder(g.tree);
-	} else if (g.result != -ECANCELED) {
-		error(g.result);
-	}
 }
 
-static int thread_start(void) {
+static int thread_start(struct job *j) {
+	pthread_t thread;
 	pthread_attr_t attr;
 	struct sched_param sp = {.sched_priority = SCAN_PRIORITY};
 	pthread_attr_init(&attr);
 	pthread_attr_setstacksize(&attr, 16 * 1024);
+	pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
 	pthread_attr_setinheritsched(&attr, PTHREAD_EXPLICIT_SCHED);
 	pthread_attr_setschedpolicy(&attr, SCHED_FIFO);
 	pthread_attr_setschedparam(&attr, &sp);
-	int err = pthread_create(&g.thread, &attr, scan_run, NULL);
+	int err = pthread_create(&thread, &attr, scan_run, j);
 	pthread_attr_destroy(&attr);
 	return -err;
 }
@@ -192,18 +221,25 @@ static void scan(int drive) {
 	close_tree();
 	g.drive = drive;
 	g.used = fw89_fs_space(drives[drive].root, &avail, &total, NULL) ? total - avail : 0;
-	tree_scan_init(&g.scan);
-	g.finished = false;
+	struct job *j = calloc(1, sizeof(*j));
+	if (!j) {
+		error(-ENOMEM);
+		return;
+	}
+	tree_scan_init(&j->scan);
+	j->root = drives[drive].root;
+	j->refs = 2;
 	g.poll = fw89_timer_start(g.app, POLL_MS, true, scan_poll, NULL);
-	int err = g.poll ? thread_start() : -ENOMEM;
+	int err = g.poll ? thread_start(j) : -ENOMEM;
 	if (err) {
 		fw89_timer_stop(g.poll);
 		g.poll = NULL;
-		pthread_mutex_destroy(&g.scan.lock);
+		j->refs = 1;
+		job_put(j);
 		error(err);
 		return;
 	}
-	g.scanning = true;
+	g.job = j;
 	g.busy = g.root;
 	fw89_progress_show(g.root, FW89_ICON_FOLDER_OPEN, fw89_tr("disk_usage.reading"), scan_cancelled);
 	fw89_progress_update(g.root, fw89_tr(drives[drive].name), "…", 0, NULL);
@@ -357,26 +393,14 @@ static const struct fw89_screen_def drives_def = {
 
 /* --- The app -------------------------------------------------------------------------------- */
 
-static void stop_work(void) {
-	if (g.scanning) {
-		tree_scan_cancel(&g.scan);
-		scan_join();
-		if (!g.result)
-			tree_free(g.found);
-	}
-}
-
 static void card_changed(const struct fw89_event *ev, void *ctx) {
 	(void)ctx;
 	bool in = ev->u.card.state == FW89_CARD_MOUNTED;
 	if (in == g.card)
 		return;
 	g.card = in;
-	/* Pulled, or the USB drive takes it, which an open folder would hold up. */
-	if (g.drive == CARD && (g.busy || g.tree)) {
-		stop_work();
-		if (g.busy)
-			poll_stop();
+	if (g.drive == CARD && (g.job || g.tree)) {
+		scan_drop();
 		close_tree();
 		fw89_error(fw89_tr("files.err_removed"));
 	}
@@ -396,7 +420,7 @@ static int create(fw89_app *app) {
 
 static void destroy(fw89_app *app) {
 	(void)app;
-	stop_work();
+	job_drop(); /* the screens and the timer are gone already */
 	tree_free(g.tree);
 	g.tree = NULL;
 }

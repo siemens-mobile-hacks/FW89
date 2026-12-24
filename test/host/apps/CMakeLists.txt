@@ -137,7 +137,7 @@ set_target_properties(test_jar_icon PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED
 target_include_directories(test_jar_icon PRIVATE "${FW89_ROOT}/apps/j2me" "${FW89_ROOT}/sdk/include")
 target_compile_definitions(test_jar_icon PRIVATE _POSIX_C_SOURCE=200809L _DEFAULT_SOURCE)
 target_compile_options(test_jar_icon PRIVATE -g -O1 -Wall -Wextra -Werror ${APPS_SANITIZE})
-target_link_options(test_jar_icon PRIVATE ${APPS_SANITIZE})
+target_link_options(test_jar_icon PRIVATE ${APPS_SANITIZE} -Wl,--wrap=open)
 target_link_libraries(test_jar_icon PRIVATE Threads::Threads)
 add_test(NAME apps.jar_icon COMMAND test_jar_icon)
 set_tests_properties(apps.jar_icon PROPERTIES ENVIRONMENT "ASAN_OPTIONS=detect_leaks=1")
@@ -169,6 +169,7 @@ target_link_libraries(test_recorder_wav PRIVATE fw89_audiod_decoder m)
 # another app, and which recording the recorder's list focuses.
 add_executable(test_disk_usage_app test_disk_usage_app.c "${FW89_ROOT}/apps/disk_usage/tree.c")
 target_include_directories(test_disk_usage_app PRIVATE "${FW89_ROOT}/apps/disk_usage")
+target_link_options(test_disk_usage_app PRIVATE -Wl,--wrap=readdir)
 add_executable(test_recorder_app test_recorder_app.c "${FW89_ROOT}/apps/recorder/wav.c"
 	"${FW89_ROOT}/sdk/src/ima.c" "${FW89_ROOT}/services/encode/src/ima.c")
 target_include_directories(test_recorder_app PRIVATE "${FW89_ROOT}/apps/recorder"
