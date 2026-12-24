@@ -52,7 +52,9 @@ set(ui_srcs_extra "${FW89_ROOT}/services/init/src/httpd.c"
 	"${FW89_ROOT}/services/java/src/frame.c" "${FW89_ROOT}/services/java/src/output.c"
 	"${FW89_ROOT}/services/java/src/runpath.c"
 	# The CPU widget's load from platform/cpu's counters (the runner stands in for the counters).
-	"${FW89_ROOT}/platform/cpu/cpu_policy.c")
+	"${FW89_ROOT}/platform/cpu/cpu_policy.c"
+	# The SDK's IMA ADPCM block (sdk/src/ima.c).
+	"${FW89_ROOT}/services/encode/src/ima.c")
 
 fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table.c" developer browser messages
 	terminal j2me music files settings about simmenu cellmon camera usb)
@@ -91,7 +93,8 @@ foreach(board el71 s75)
 		"${FW89_ROOT}/services/audiod/include" "${FW89_ROOT}/services/mediad/include"
 		"${FW89_ROOT}/services/powerd/include" "${FW89_ROOT}/services/telephony/include"
 		"${FW89_ROOT}/services/java/include"
-		"${FW89_ROOT}/platform/include" "${FW89_ROOT}/services/init/src")
+		"${FW89_ROOT}/platform/include" "${FW89_ROOT}/services/init/src"
+		"${FW89_ROOT}/services/encode/include")
 	target_compile_definitions(${name} PRIVATE _POSIX_C_SOURCE=200809L _DEFAULT_SOURCE)
 	target_compile_options(${name} PRIVATE -g -O1 ${UI_WARNINGS} ${UI_SANITIZE})
 	target_link_options(${name} PRIVATE ${UI_SANITIZE}

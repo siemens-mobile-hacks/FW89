@@ -72,6 +72,7 @@ An app may also have a console command of its own for debug builds, `command` in
   thread of its own: a session belongs to the thread that opened it, and the calls may block
   that thread for as long as the socket does. So are the microphone's capture calls
   (`fw89_audio_capture_*`, sdk/guide.md "Recording sound"): one thread reads a capture.
+  `fw89_ima_encode` runs on any thread.
 - **Screens are rebuilt, not kept.** Only the front screen exists. `build()` runs again whenever
   the screen comes back to the front, the language or theme changes, or the app calls
   `fw89_screen_rebuild`. Keep state in the app's data (`fw89_app_set_data`) or the screen's
@@ -230,7 +231,7 @@ version added, for choosing that oldest version.
 | 0.70 | `fw89_app_vibrate` |
 | 0.71 | `FW89_HIDDEN`; libraries are `<name>.so`; icons for the calculator, camera, book, pictures, film, hourglass and others |
 | 0.72 | `theme.h` |
-| 0.73 | `sound.h`: the sound profiles and ringtones; `alarm.h`; `contacts.h`, `FW89_ICON_USER` |
+| 0.73 | `sound.h`: the sound profiles and ringtones; `alarm.h`; `contacts.h`, `FW89_ICON_USER`; `fw89_ima_encode`: IMA ADPCM blocks for WAV files |
 
 ## The function table and the exports
 

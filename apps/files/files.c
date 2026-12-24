@@ -274,6 +274,24 @@ static int files_create(fw89_app *app) {
 	return 0;
 }
 
+/* Another app shows PATH: a drive, or a file or folder, focused in the folder it is in. */
+static void files_open(fw89_app *app, const char *path) {
+	struct files *f = fw89_app_data(app);
+	char dir[FOP_PATH_MAX];
+	int drive = files_drive_of(path);
+	if (files_busy(f) || drive == DRIVE_NONE || !files_drive_ready(drive))
+		return;
+	bool root = !strcmp(path, files_drive_root(drive));
+	snprintf(dir, sizeof(dir), "%.*s", (int)(root ? strlen(path) : fw89_path_parent_len(path)), path);
+	struct files_folder *before = f->folders;
+	files_push_folder(app, dir);
+	struct files_folder *d = f->folders;
+	if (root || d == before)
+		return;
+	snprintf(d->focus_name, sizeof(d->focus_name), "%s", fw89_path_name(path));
+	fw89_screen_rebuild(d->screen);
+}
+
 static void files_resume(fw89_app *app) {
 	struct files *f = fw89_app_data(app);
 	struct fw89_status st;
@@ -347,6 +365,7 @@ const struct fw89_app_def fw89_app_files = {
         .icon = FW89_ICON_FOLDER_SIMPLE,
         .create = files_create,
         .resume = files_resume,
+        .open = files_open,
         .destroy = files_destroy,
 #ifdef FW89_DEBUG
         .command = files_command,

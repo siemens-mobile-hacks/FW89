@@ -123,6 +123,10 @@ on a phone without the microphone path (the S66), and -ENOSYS without the audio 
 tests). `fw89_audio_capture_dropped()` counts the blocks lost because the reader fell more than
 its buffer behind.
 
+`fw89_ima_encode()` packs 505 samples into a 256-byte block of an IMA ADPCM WAV file, a quarter of
+the PCM's size. `apps/recorder/wav.c` writes such a file with a header that is right for a file
+cut at any point.
+
 ## Packages
 
 ```sh

@@ -332,9 +332,60 @@ grid available. A diagonal mark indicates an unreadable image. Scanning
 and decoding run on a worker below the UI priority. The index and current
 page live in memory only.
 
+### Voice recorder
+
+Other → Voice recorder (`apps/recorder/`) is a preinstalled, removable package. It records the
+microphone to `Recordings` on the memory card, or on the phone without a card. A file is named after
+the clock, `2026-12-07 14.41.wav`, with ` (2)` for the next one of the same minute.
+
+| Screen | Keys |
+|---|---|
+| `recordings`: New recording with the time there is room for, then the recordings of both drives, last name first, with length and date | Centre: records, or plays in Music. Left softkey: Play, Rename, Delete |
+| `recording`: the time, the state, the time left | Centre: pause and resume. Left softkey: stop and save. Right softkey and a held END ask whether to stop |
+
+- **In the background.** A short END leaves it recording. The switcher then shows the app as
+  "Recording" or "Paused". Closing the app there saves the file.
+- **While it records nothing else plays,** key clicks included. A pause gives the microphone back.
+- **It ends by itself,** keeps the file and says why: on a call, as soon as it rings or is dialled;
+  when the drive is full, less 512 KB on the phone and 64 KB on the card; when the card is pulled or
+  the USB drive takes it.
+- **Format.** WAV with IMA ADPCM, 8 kHz mono, 4 KB a second (14 MB an hour). Blocks the microphone
+  lost become silence, so the length stays true.
+- **A cut file plays.** The header gives no size until the end, which players take as "to the end of
+  the file", and the file is synced every 10 s. The sizes are written at the end on the card only: a
+  file on `/data` is never rewritten in place.
+- **Music's library** finds the recordings on the card at its next scan, like any other WAV file.
+
+There is no recording of calls. `test/emu/recorder_test.py` tests it.
+
+### Disk usage
+
+Other → Disk usage (`apps/disk_usage/`) is a preinstalled, removable package that shows what fills
+the phone, the card and, where mounted, Cache and Config.
+
+| Screen | Keys |
+|---|---|
+| `drives`: used and total size of each | Centre reads the drive; the right softkey cancels |
+| `folder`: folders and files, largest first, each with its size, its share of the folder and a bar | Centre opens a folder. Left softkey: Read again, Show in Files |
+
+- **Sizes** are the files' lengths, as in Files. The space a drive reports as used is larger: each
+  file's last block is only partly filled.
+- **Memory.** The tree takes at most 256 KB. Files under 4 KB are one row, "12 small files". When the
+  tree is full, that limit doubles until it fits, for folders too; the sizes stay exact.
+- **"Incomplete"** is a last row that says that a folder in there could not be read.
+- **Time.** Each file costs a `stat()`, which searches its folder again on FAT, so a card with
+  thousands of files in one folder takes long. The reading runs below the UI, playback and the
+  library scan.
+- **Show in Files** opens the folder in Files with the entry focused; Files deletes, copies and moves.
+  Back returns here. If that entry is gone, the totals drop by its size; other changes show after Read
+  again.
+- **The card** pulled or taken by the USB drive ends the reading and goes back to the drives.
+
+`test/host/apps/test_disk_tree.c` and `test/emu/disk_usage_test.py` test it.
+
 ### Organizer apps
 
-Open **Menu → Other**. Installed firmware includes nine independently removable
+Open **Menu → Other**. Installed firmware includes eleven independently removable
 packages. The SIM menu stays separate.
 
 | Package | Controls |

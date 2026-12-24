@@ -74,6 +74,7 @@ These rules come from [doc/decisions.md](doc/decisions.md) D6.
 | 7cmOS organizer and editor | MIT, 2026 FW89 contributors | `apps/organizer/`, `apps/notes/`, `ui/widgets/editor.c`, `test/host/apps/test_calculator.c` | Keypad utilities, local notes, calendar and prose editing | 7cmOS `dd5e4e3`, adapted to the FW89 SDK and ARM runtime |
 | 7cmOS gallery and screenshot utility | MIT | `apps/gallery/`, `ui/appmgr/screenshot.c` | Thumbnail albums and screen capture | 7cmOS `dd5e4e3`, adapted to FW89 picture decoding, streamed PNG and local files |
 | 7cmOS vCard reader and writer | MIT, 2026 FW89 contributors | `sdk/src/vcard.c` | Contacts: import, export and the contacts file | 7cmOS `cefdd07`, reads a line at a time in constant memory |
+| 7cmOS disk usage | MIT | `apps/disk_usage/tree.c` | What fills a drive | 7cmOS `native/disk-usage`, rewritten for a memory limit and without recursion |
 | 7cmOS battery statistics | MIT | `ui/sdk/history.c`, `apps/about/battery.c` | Battery history and estimated usage | 7cmOS `dd5e4e3`, adapted to powerd and CPU wait counters |
 | 7cmOS predictive input and dictionaries | MIT (code and chat), CC BY 2.5 (Leeds), CC BY 3.0 (Google Books), CC BY-SA 3.0 (OpenCorpora forms) | `assets/t9/` (credits, changes and links in PROVENANCE) | English and Russian text input | 7cmOS `dd5e4e3`, Siemens layout, packed letters |
 | Viktor89 snowflake (boot image, from SE89 commit `3b6ca34`) | CC0-1.0 | `assets/images/boot/` (with `PROVENANCE`) | Boot and shutdown screens (D20) | in use |
