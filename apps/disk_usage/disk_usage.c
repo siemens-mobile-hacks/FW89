@@ -97,7 +97,8 @@ static void error(int err) {
 static void poll_stop(void) {
 	fw89_timer_stop(g.poll);
 	g.poll = NULL;
-	fw89_progress_close(g.busy);
+	if (g.busy)
+		fw89_progress_close(g.busy);
 	g.busy = NULL;
 }
 
