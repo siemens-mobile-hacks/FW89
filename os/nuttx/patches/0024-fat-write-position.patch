@@ -1,0 +1,70 @@
+SPDX-License-Identifier: Apache-2.0
+FW89 patch for NuttX 13.1.1 (third_party/nuttx), applied by tools/fw89.py to the NuttX build
+copy; the submodule stays unmodified (doc/decisions.md D28, doc/development.md "NuttX patches").
+
+fs/fat: a write behind the end of a file, and files near 2 GB.
+
+- The gap before the write is zeroed from the file's end. For a size that is a whole number of
+  clusters that was the start of the last cluster.
+- The cluster of a position within a cluster of 2 GB is computed without exceeding off_t (32 bits),
+  and a write is refused (EFBIG) for where it ends, not for the size of the file.
+- A file of 2 GB or more can't be opened for writing, except to replace it (EFBIG).
+
+Why: the last cluster of the file's data was lost; the last cluster of a file just under 2 GB was
+read from the wrong place; a write to a larger one made the rest of it unreachable.
+
+diff --git a/fs/fat/fs_fat32.c b/fs/fat/fs_fat32.c
+--- a/fs/fat/fs_fat32.c
++++ b/fs/fat/fs_fat32.c
+@@ -532,6 +532,17 @@
+           goto errout_with_lock;
+         }
+ 
++      /* The size of a larger file is negative as off_t: a write would cut
++       * the file down to its own end.
++       */
++
++      if ((oflags & O_ACCMODE) != O_RDONLY && (oflags & O_TRUNC) == 0 &&
++          DIR_GETFILESIZE(direntry) > OFF_MAX)
++        {
++          ret = -EFBIG;
++          goto errout_with_lock;
++        }
++
+       /* A file pinned by FIOC_FATEXTENTS is read in place by sector */
+ 
+       if ((oflags & O_ACCMODE) != O_RDONLY)
+@@ -1000,8 +1011,10 @@
+   int zero_end;
+   int clu_size = fs->fs_fatsecperclus * fs->fs_hwsectorsize;
+ 
+-  num_clu = DIV_ROUND_UP(ff->ff_shared->s_size, clu_size);
+-  new_num_clu = DIV_ROUND_UP(filep->f_pos + 1, clu_size);
++  /* Rounding up first would exceed off_t near 2 GB */
++
++  num_clu = shared->s_size / clu_size + (shared->s_size % clu_size != 0);
++  new_num_clu = filep->f_pos / clu_size + 1;
+ 
+   if (ff->ff_shared->s_startcluster == 0)
+     {
+@@ -1059,7 +1072,7 @@
+   /* zero area (1) */
+ 
+   if (i == num_clu && filep->f_pos > shared->s_size &&
+-      shared->s_size != 0)
++      (shared->s_size & (clu_size - 1)) != 0)
+     {
+       zero_start = ff->ff_shared->s_size & (clu_size - 1);
+ 
+@@ -1440,9 +1453,9 @@
+       goto errout_with_lock;
+     }
+ 
+-  /* Check if the file size would exceed the range of off_t */
++  /* Check if the end of the write would exceed the range of off_t */
+ 
+-  if (buflen > OFF_MAX || ff->ff_shared->s_size > OFF_MAX - (off_t)buflen)
++  if (buflen > OFF_MAX || filep->f_pos > OFF_MAX - (off_t)buflen)
+     {
+       ret = -EFBIG;
+       goto errout_with_lock;

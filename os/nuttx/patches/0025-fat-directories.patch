@@ -1,0 +1,101 @@
+SPDX-License-Identifier: Apache-2.0
+FW89 patch for NuttX 13.1.1 (third_party/nuttx), applied by tools/fw89.py to the NuttX build
+copy; the submodule stays unmodified (doc/decisions.md D28, doc/development.md "NuttX patches").
+
+fs/fat: short names, directories of more than one cluster, and the parent entry of a new folder.
+
+- A new short name is compared with all of the directory's, not only with those of its first cluster
+  and behind the new entry.
+- Its number is behind the last "~", not behind one that belongs to the name.
+- An empty directory whose last cluster was once full to its last entry can be removed. For that, the
+  end of a directory and a FAT that can't be read are told apart: the latter doesn't make it empty.
+- On FAT12/16 the root is a sector, not a cluster: the folder at the cluster of the same number is not
+  the root.
+
+Why: files whose names begin alike got the same short name, which a PC takes for a damaged card; the
+second of two names like "A~B picture 1.jpeg" failed with ENOSPC; some empty folders couldn't be
+deleted (ENOSPC); and the folders in one folder of a FAT16 card had a wrong "..".
+
+diff --git a/fs/fat/fs_fat32.c b/fs/fat/fs_fat32.c
+--- a/fs/fat/fs_fat32.c
++++ b/fs/fat/fs_fat32.c
+@@ -3703,7 +3703,7 @@
+   DIR_PUTFSTCLUSTLO(direntry, dircluster);
+ 
+   parentcluster = dirinfo.dir.fd_startcluster;
+-  if (parentcluster == fs->fs_rootbase)
++  if (fs->fs_type == FSTYPE_FAT32 && parentcluster == fs->fs_rootbase)
+     {
+       parentcluster = 0;
+     }
+diff --git a/fs/fat/fs_fat32dirent.c b/fs/fat/fs_fat32dirent.c
+--- a/fs/fat/fs_fat32dirent.c
++++ b/fs/fat/fs_fat32dirent.c
+@@ -952,7 +952,7 @@
+    * with the first entry.
+    */
+ 
+-  tmpinfo.dir.fd_startcluster = tmpinfo.dir.fd_currcluster;
++  tmpinfo.dir.fd_currcluster  = tmpinfo.dir.fd_startcluster;
+   tmpinfo.dir.fd_currsector   = tmpinfo.fd_seq.ds_startsector;
+   tmpinfo.dir.fd_index        = 0;
+ 
+@@ -990,15 +990,15 @@
+   int i;
+ 
+   /* Find the position of the tilde character in the short name.  The tilde
+-   * can not occur in positions 0 or 7:
++   * can not occur in positions 0 or 7.  One before it is the name's own:
+    */
+ 
+-  for (tilde = 1; tilde < 7 && dirinfo->fd_name[tilde] != '~'; tilde++)
++  for (tilde = 6; tilde > 0 && dirinfo->fd_name[tilde] != '~'; tilde--)
+     {
+       /* Empty */
+     }
+ 
+-  if (tilde >= 7)
++  if (tilde <= 0)
+     {
+       return -EINVAL;
+     }
+@@ -3485,6 +3485,13 @@
+           /* Get the next directory entry */
+ 
+           ret = fat_nextdirentry(fs, &dirinfo.dir);
++          if (ret == -ENOSPC)
++            {
++              /* The end of a directory without a free entry behind the last */
++
++              break;
++            }
++
+           if (ret < 0)
+             {
+               return ret;
+diff --git a/fs/fat/fs_fat32util.c b/fs/fat/fs_fat32util.c
+--- a/fs/fat/fs_fat32util.c
++++ b/fs/fat/fs_fat32util.c
+@@ -1355,7 +1355,7 @@
+ 
+ int fat_nextdirentry(struct fat_mountpt_s *fs, struct fs_fatdir_s *dir)
+ {
+-  unsigned int cluster;
++  off_t cluster;
+   unsigned int ndx;
+ 
+   /* Increment the index to the next 32-byte directory entry */
+@@ -1413,6 +1413,13 @@
+ 
+               cluster = fat_getcluster(fs, dir->fd_currcluster);
+ 
++              /* A FAT that can't be read isn't the end of the directory */
++
++              if (cluster < 0)
++                {
++                  return cluster;
++                }
++
+               /* Check if a valid cluster was obtained. */
+ 
+               if (cluster < 2 || cluster >= fs->fs_nclusters + 2)

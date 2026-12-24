@@ -199,15 +199,38 @@ static _Noreturn void stop(uint32_t *regs, uint32_t addr, const char *why) {
 	PANIC();
 }
 
+/* pmb887x_program.c, and where a fault it claimed resumes (pc, sp, cpsr, r0) */
+uint32_t pmb887x_program_fault(uint32_t spsr, uint32_t pc, uint32_t why);
+extern uint32_t g_program_resume[4];
+
+/* A program's bad pointer into the paged range ends the program, not the phone, as one anywhere
+ * else does (D111): the frame then resumes in the program's exit path. */
+static bool program_ends(uint32_t *regs, uint32_t fsr) {
+	uint32_t why = fsr == PREFETCH ? 2 : 1; /* as in pmb887x_progfault.S */
+
+	if (!pmb887x_program_fault(regs[REG_CPSR], regs[REG_PC], why))
+		return false;
+	regs[REG_PC] = g_program_resume[0];
+	regs[REG_SP] = g_program_resume[1];
+	regs[REG_CPSR] = g_program_resume[2];
+	regs[REG_R0] = g_program_resume[3];
+	return true;
+}
+
 uint32_t pmb887x_pgabort(uint32_t *regs, uint32_t addr, uint32_t fsr) {
 	uint32_t page = (addr - PMB887X_PAGED_VBASE) / PAGE;
 	uint32_t cpsr = regs[REG_CPSR];
 	uint32_t mode = cpsr & PSR_MODE_MASK;
 	struct tcb_s *tcb = this_task();
 
-	if (fsr != PREFETCH && (fsr & FSR_MASK) != FSR_PAGE && (fsr & FSR_MASK) != FSR_SECT)
-		arm_dataabort(regs); /* a store to read-only paged memory */
-	if (page >= g_pg.npages || g_pg.state == PAGING_NONE)
+	/* a store to read-only paged memory */
+	bool denied = fsr != PREFETCH && (fsr & FSR_MASK) != FSR_PAGE && (fsr & FSR_MASK) != FSR_SECT;
+	bool outside = page >= g_pg.npages || g_pg.state == PAGING_NONE;
+	if ((denied || outside) && program_ends(regs, fsr))
+		return 0;
+	if (denied)
+		arm_dataabort(regs);
+	if (outside)
 		stop(regs, addr, "outside the paged section");
 	if (up_interrupt_context() || (mode != PSR_MODE_SYS && mode != PSR_MODE_USR))
 		stop(regs, addr, "in interrupt context");

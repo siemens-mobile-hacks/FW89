@@ -241,7 +241,14 @@ header saying what it changes and why, and must be rebased when the NuttX pin mo
 | `0019-fat-rename-case.patch` | `fs/fat`: a rename keeps the new name's lower case flags | `note.txt` renamed to `note.mj` was listed as `NOTE.MJ` |
 | `0020-fat-any-case.patch` | `fs/fat`: a name is found in any case (ASCII, Latin-1, Greek, Cyrillic), by its long and its short name; one in the same case is preferred | `Photos` and `photos` could both be made, which a PC takes for a damaged card, and `Music` didn't find a PC's `MUSIC` |
 | `0021-fat-move-directory.patch` | `fs/fat`: a directory isn't moved into itself under another spelling of its path (`EINVAL`), and its `..` follows a move | the files in it were lost; a PC's disk check reported the old `..` |
-| `0022-fat-root-long-names.patch` | `fs/fat`: long names whose entries cross a sector of a FAT12/16 root directory | creating one failed with `ENOENT` and left a part of the name behind |
+| `0022-fat-root-long-names.patch` | `fs/fat`: long names whose entries cross a sector of a FAT12/16 root directory | creating one failed with `ENOENT` and left a part of the name behind; deleting one failed with `ENOSPC`, and renaming one left two names for the same clusters |
+| `0023-fat-truncate.patch` | `fs/fat`: `ftruncate()` ends a shortened file's chain with the end mark and keeps its start cluster; a longer file's zeros go behind its end wherever the handle was, and without room for them it stays as it was | the last cluster kept was marked free and went to the next file; extending overwrote the file's start |
+| `0024-fat-write-position.patch` | `fs/fat`: the gap of a write behind the end is zeroed from the end of the file; cluster arithmetic that stays within the 32-bit `off_t` near 2 GB; a file of 2 GB or more opens for writing only to be replaced (`EFBIG`) | the last cluster was zeroed when it was full; the end of a file just under 2 GB came from the wrong cluster, and a write to a larger file cut it down |
+| `0025-fat-directories.patch` | `fs/fat`: a new short name is compared with the whole directory's, and its number is behind the last `~`; an emptied directory without a free entry behind the last can be removed; `..` of a new folder on FAT12/16 | equal short names, which a PC takes for a damaged card; `A~B picture 2.jpeg` beside `A~B picture 1.jpeg` and some `rmdir`s failed with `ENOSPC`; a wrong `..` in one folder of a FAT16 card |
+| `0026-fat-card-full.patch` | `fs/fat`: a write that finds no free cluster fails with `ENOSPC` | it was `EIO`, which the camera takes for a removed card |
+
+`test/host/fat` builds the driver with these patches and runs it on FAT12, FAT16 and FAT32 images,
+which `fsck.vfat` (dosfstools) then checks. Without dosfstools the test is skipped.
 
 To make or rebase a patch, change a scratch copy of the NuttX files and write a `diff -u` with
 `a/` and `b/` prefixes relative to NuttX's top directory below the header.

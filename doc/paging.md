@@ -60,7 +60,8 @@ halved down to 256 KiB before paging is given up.
 ## Faults
 
 The abort vectors point at `pmb887x_pgfault.S`. Anything but a translation fault in the paged range
-goes to NuttX's handlers.
+goes to NuttX's handlers. A program from an `.elf` file that writes to the paged section, or uses an
+address of the range behind its end, is ended like one with any other bad pointer (D111).
 
 - **Only thread context may fault.** A fault in an interrupt handler or in the pager stops the phone
   with `PANIC paging: fault at <addr> from PC <pc> in interrupt context` (or `in the pager`). A hard

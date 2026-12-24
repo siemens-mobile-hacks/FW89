@@ -5,7 +5,9 @@ copy; the submodule stays unmodified (doc/decisions.md D28, doc/development.md "
 fs/fat: long names in the root directory of FAT12/16 whose entries cross a sector.
 
 Why: the entry's index was computed from cluster 0, which that directory doesn't have. A new file or
-folder failed with ENOENT at about every sixth name, and left a part of the name behind.
+folder failed with ENOENT at about every sixth name, and left a part of the name behind. Deleting
+one failed with ENOSPC and left it under its short name; renaming one left two entries for the same
+clusters, so that deleting either lost the other's data.
 
 diff --git a/fs/fat/fs_fat32dirent.c b/fs/fat/fs_fat32dirent.c
 --- a/fs/fat/fs_fat32dirent.c
@@ -24,3 +26,17 @@ diff --git a/fs/fat/fs_fat32dirent.c b/fs/fat/fs_fat32dirent.c
    dirinfo->dir.fd_index += (dirinfo->dir.fd_currsector - startsector) *
                             DIRSEC_NDIRS(fs);
  
+@@ -3098,10 +3101,11 @@
+   dir.fd_index       = seq->ds_lfnoffset / DIR_SIZE;
+ 
+   /* Remember that ds_lfnoffset is the offset in the sector and not the
+-   * cluster.
++   * cluster.  FW89: the root directory of FAT12/16 has no cluster.
+    */
+ 
+-  startsector        = fat_cluster2sector(fs, dir.fd_currcluster);
++  startsector        = dir.fd_currcluster == 0 ? fs->fs_rootbase :
++                       fat_cluster2sector(fs, dir.fd_currcluster);
+   dir.fd_index      += (dir.fd_currsector - startsector) * DIRSEC_NDIRS(fs);
+ 
+   /* Free all of the directory entries used for the sequence of long file

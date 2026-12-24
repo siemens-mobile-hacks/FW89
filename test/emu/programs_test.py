@@ -6,7 +6,8 @@ Flashes build/<board>-debug/ with the SDK's examples and test/emu/programs/ in /
 it and, through the terminal (its debug command mirrors its output to the console) and Files:
   - hello with arguments greets each, echoes a typed line, and Ctrl-C ends it;
   - spin, which loops without calling anything, is forced out by Ctrl-C within a second;
-  - fault null, stack, undef and code (a write to its own code, which is read-only) each end
+  - fault null, stack, undef, code (a write to its own code, which is read-only) and paged (the
+    addresses of a RAM boot's paged section; paging_test.py runs it in one) each end
     with the reason on the terminal and status 128+signal, and the terminal goes on; so does
     fault threads, where a second thread faults while the first one's fault ends the program;
   - huge (24 MiB of data) fails with "not enough memory";
@@ -169,6 +170,8 @@ def main():
                                      ('stack', r'stack overflow', 139),
                                      ('undef', r'illegal instruction', 132),
                                      ('code', r'segmentation fault at [0-9a-f]{8}', 139),
+                                     ('paged', r'segmentation fault at a97ff000', 139),
+                                     ('paged-write', r'segmentation fault at a9000000', 139),
                                      # Another thread faults while the first exits.
                                      ('threads', r'segmentation fault at 00000000', 139)):
                 ok, start = term(f'/data/bin/fault.elf {how}', rf'terminal\| fault: {reason}')

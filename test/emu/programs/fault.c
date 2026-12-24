@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: MIT */
-/* "fault null|stack|undef|code|threads": a program that faults; the terminal and the phone go on (D111). */
+/* "fault null|stack|undef|code|paged|paged-write|threads": a program that faults; the terminal and
+ * the phone go on (D111). */
 #include <pthread.h>
 #include <stdio.h>
 #include <string.h>
@@ -8,6 +9,9 @@
 #include <fw89/package.h>
 
 FW89_CONSOLE("fault", "1.0");
+
+/* A RAM boot's paged section (doc/paging.md), which doesn't fill its 8 MiB; no memory otherwise. */
+#define PAGED 0xA9000000
 
 static volatile int sink;
 
@@ -62,6 +66,10 @@ int main(int argc, char **argv) {
 		threads();
 	else if (!strcmp(how, "code"))
 		*(volatile int *)(void *)main = 0;
+	else if (!strcmp(how, "paged"))
+		sink = *(volatile int *)(PAGED + 0x7FF000);
+	else if (!strcmp(how, "paged-write"))
+		*(volatile int *)PAGED = 0;
 	printf("fault: survived\n");
 	return 0;
 }

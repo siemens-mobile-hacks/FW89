@@ -1,0 +1,263 @@
+SPDX-License-Identifier: Apache-2.0
+FW89 patch for NuttX 13.1.1 (third_party/nuttx), applied by tools/fw89.py to the NuttX build
+copy; the submodule stays unmodified (doc/decisions.md D28, doc/development.md "NuttX patches").
+
+fs/fat: ftruncate() on a file of several clusters.
+
+- Shorter: the kept part of the chain ends with the end mark, not with 0, which marks its last
+  cluster free, and the handles keep the file's start cluster. It was read back from a buffer that
+  held a sector of the FAT by then. A new file that was never synchronised can be shortened.
+- Longer: the zeros go behind the end of the file, wherever the handle was. Without room for the new
+  length the file stays as it was.
+
+Why: another file got the shortened one's last cluster and overwrote it, or the zeros overwrote the
+file's start. MIDlets reach both on the card, and programs of the SDK.
+
+diff --git a/fs/fat/fs_fat32.c b/fs/fat/fs_fat32.c
+--- a/fs/fat/fs_fat32.c
++++ b/fs/fat/fs_fat32.c
+@@ -388,11 +388,9 @@
+ 
+       if (remaining <= clustersize)
+         {
+-          /* No.. then nullify next cluster -- removing it from the
+-           * chain.
+-           */
++          /* No.. then end the chain here */
+ 
+-          ret = fat_putcluster(fs, lastcluster, 0);
++          ret = fat_putcluster(fs, lastcluster, 0x0fffffff);
+           if (ret < 0)
+             {
+               return ret;
+@@ -573,6 +571,9 @@
+                 {
+                   goto errout_with_lock;
+                 }
++
++              DIR_PUTFSTCLUSTHI(direntry, truncshared->s_startcluster >> 16);
++              DIR_PUTFSTCLUSTLO(direntry, truncshared->s_startcluster);
+             }
+ 
+           ret = fat_dirtruncate(fs, direntry);
+@@ -2931,6 +2932,11 @@
+           ndx      = (shared->s_dirindex & DIRSEC_NDXMASK(fs)) * DIR_SIZE;
+           direntry = &fs->fs_buffer[ndx];
+ 
++          /* The entry of a new file has no start cluster until fat_sync() */
++
++          DIR_PUTFSTCLUSTHI(direntry, shared->s_startcluster >> 16);
++          DIR_PUTFSTCLUSTLO(direntry, shared->s_startcluster);
++
+           /* Handle the simple case where we are shrinking the file to
+            * zero length.
+            */
+@@ -2952,15 +2958,18 @@
+             {
+               /* The truncation has completed without error.  Update the
+                * shared file state and reset attached cursors, since the
+-               * chain was cut down from under them.
++               * chain was cut down from under them.  fs_buffer may hold
++               * another sector than the directory's now.
+                */
+ 
+-              shared->s_startcluster =
+-                ((uint32_t)DIR_GETFSTCLUSTHI(direntry) << 16) |
+-                  DIR_GETFSTCLUSTLO(direntry);
++              if (length == 0)
++                {
++                  shared->s_startcluster = 0;
++                }
++
+               shared->s_size = length;
+               fat_shared_reset_cursors(fs, shared);
+-              ret = OK;
++              ret = fat_updatefsinfo(fs);
+             }
+         }
+     }
+@@ -2971,16 +2980,17 @@
+        * the file position.
+        */
+ 
+-      ret = fat_dirextend(fs, ff, length);
++      ret = fat_shared_invalidate(fs, ff->ff_shared);
+       if (ret >= 0)
+         {
+-          /* The truncation has completed without error.  Update the file
+-           * size.
+-           */
+-
+-          ff->ff_shared->s_size = length;
+-          ret = OK;
++          ret = fat_dirextend(fs, ff, length);
+         }
++
++      /* The handle's cluster is the file's last one now, whatever its
++       * position.
++       */
++
++      fat_shared_reset_cursors(fs, ff->ff_shared);
+     }
+ 
+ errout_with_lock:
+diff --git a/fs/fat/fs_fat32util.c b/fs/fat/fs_fat32util.c
+--- a/fs/fat/fs_fat32util.c
++++ b/fs/fat/fs_fat32util.c
+@@ -1565,11 +1565,9 @@
+ 
+       if (remaining <= clustersize)
+         {
+-          /* No.. then nullify next cluster -- removing it from the
+-           * chain.
+-           */
++          /* No.. then end the chain here */
+ 
+-          ret = fat_putcluster(fs, lastcluster, 0);
++          ret = fat_putcluster(fs, lastcluster, 0x0fffffff);
+           if (ret < 0)
+             {
+               return ret;
+@@ -1616,6 +1614,8 @@
+ int fat_dirextend(FAR struct fat_mountpt_s *fs, FAR struct fat_file_s *ff,
+                   off_t length)
+ {
++  off_t clustersize = fs->fs_fatsecperclus * fs->fs_hwsectorsize;
++  int32_t lastcluster;
+   int32_t cluster;
+   off_t remaining;
+   off_t pos;
+@@ -1630,30 +1630,50 @@
+ 
+   pos = ff->ff_shared->s_size;
+ 
+-  /* Get the first sector to write to. */
++  /* Go to the end of the file, wherever this handle is */
+ 
+-  if (!ff->ff_currentsector)
++  cluster   = ff->ff_shared->s_startcluster;
++  remaining = pos;
++  if (cluster == 0 && pos > 0)
+     {
+-      /* Has the starting cluster been defined? */
++      return -EIO;
++    }
+ 
+-      if (ff->ff_shared->s_startcluster == 0)
++  while (remaining > clustersize)
++    {
++      cluster = fat_getcluster(fs, cluster);
++      if (cluster < 2 || cluster >= fs->fs_nclusters + 2)
+         {
+-          /* No.. we have to create a new cluster chain */
+-
+-          ff->ff_shared->s_startcluster     = fat_createchain(fs);
+-          ff->ff_currentcluster   = ff->ff_shared->s_startcluster;
+-          ff->ff_sectorsincluster = fs->fs_fatsecperclus;
++          return -EIO;
+         }
+ 
+-      /* The current sector can then be determined from the current cluster
+-       * and the file offset.
+-       */
++      remaining -= clustersize;
++    }
+ 
+-      ret = fat_currentsector(fs, ff, pos);
+-      if (ret < 0)
++  lastcluster = cluster;
++  if (cluster == 0)
++    {
++      cluster = fat_createchain(fs);
++      if (cluster <= 0)
+         {
+-          return ret;
++          return cluster < 0 ? cluster : -ENOSPC;
+         }
++
++      ff->ff_shared->s_startcluster = cluster;
++    }
++
++  ff->ff_currentcluster = cluster;
++  ret = fat_currentsector(fs, ff, pos);
++  if (ret < 0)
++    {
++      goto errout_with_chain;
++    }
++
++  if (remaining == clustersize)
++    {
++      /* The last cluster is full */
++
++      ff->ff_sectorsincluster = 0;
+     }
+ 
+   /* Loop until either (1) the file has been fully extended with zeroed data
+@@ -1682,11 +1702,13 @@
+ 
+           if (cluster < 0)
+             {
+-              return (int)cluster;
++              ret = (int)cluster;
++              goto errout_with_chain;
+             }
+           else if (cluster < 2 || cluster >= fs->fs_nclusters + 2)
+             {
+-              return -ENOSPC;
++              ret = -ENOSPC;
++              goto errout_with_chain;
+             }
+ 
+           /* Setup to zero the first sector from the new cluster */
+@@ -1718,7 +1740,7 @@
+           ret = fat_ffcacheflush(fs, ff);
+           if (ret < 0)
+             {
+-              return ret;
++              goto errout_with_chain;
+             }
+ 
+           /* Now mark the clean cache buffer as the current sector. */
+@@ -1734,7 +1756,7 @@
+           ret = fat_ffcacheread(fs, ff, ff->ff_currentsector);
+           if (ret < 0)
+             {
+-              return ret;
++              goto errout_with_chain;
+             }
+         }
+ 
+@@ -1775,6 +1797,33 @@
+ 
+   ff->ff_shared->s_size = length;
+   return OK;
++
++errout_with_chain:
++
++  /* Free what was added: a full card doesn't stay full for a size the file
++   * didn't get.
++   */
++
++  ff->ff_bflags     &= ~(FFBUFF_DIRTY | FFBUFF_VALID);
++  ff->ff_cachesector = 0;
++  if (lastcluster == 0)
++    {
++      cluster = ff->ff_shared->s_startcluster;
++      ff->ff_shared->s_startcluster = 0;
++    }
++  else
++    {
++      cluster = fat_getcluster(fs, lastcluster);
++      if (cluster < 2 || cluster >= fs->fs_nclusters + 2 ||
++          fat_putcluster(fs, lastcluster, 0x0fffffff) < 0)
++        {
++          return ret;
++        }
++    }
++
++  fat_removechain(fs, cluster);
++  fat_updatefsinfo(fs);
++  return ret;
+ }
+ 
+ /****************************************************************************

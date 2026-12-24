@@ -137,7 +137,7 @@ Each violation is printed as `rule: path[:line]: message`.
 
 | Rule | What it refuses |
 |---|---|
-| `layering-nuttx` | `#include <nuttx/…>` or `<arch/…>` outside `os/` |
+| `layering-nuttx` | `#include <nuttx/…>` or `<arch/…>` outside `os/` and `test/host/fat` (the FAT driver's test) |
 | `layering-regs` | outside `hal/`, `os/nuttx/arch/` and the test programs that check registers (`test/hal/`, `test/host/hal/fake/`, `test/emu/el71/dsp-hello/`): a register header (anything under a `regs/` directory, the bsp's generated `gen/cpu.h`, `gen/dsp.h`, `gen/board*.h`, `gen/peripheral/…`, `pmb887x.h` and the like), or a volatile pointer cast of an address in the peripheral space (0xF0000000 up) |
 | `layering-lib` | in `lib/`, an include other than a C17/POSIX header, a public header of a library in `lib/` (`lib/<name>/include/…`) or a `"…"` file inside `lib/` |
 | `layering-apps` | in `apps/`, a `<…>` include other than `<fw89/…>` or a C17/POSIX header, or a `"…"` include that leaves the app's own directory `apps/<app>/` |
@@ -173,6 +173,7 @@ what the folders cover:
 | `boardgen/`, `fw89img/` | the board generator; fw89img's TypeScript tests with Node (one ctest per test file) and its typecheck. The tests on real fullflashes run when `FW89_FULLFLASH_EL71` / `FW89_FULLFLASH_S75` are set |
 | `flashmap/` | `platform/flashmap` on each board's tables with a RAM model of `hal/cfi` (`fake_cfi.c`, the chips of [hw/nor-flash.md](hw/nor-flash.md)): only the data region is handed out, any other address panics, the S75's parameter blocks erase as four. `test_cfi_amd` runs the real NOR driver and the flash map against a bus-level model of a phone's Spansion S29WS256N dies (`amd/amd_chip.c`), with the S75's RAM-boot rules: the ID, program and erase cycles, a protected sector, DQ5, write-buffer abort and time-out, reads of other banks while one is busy, and `hal_cfi_put` stopping every cycle outside the AMD sequences or the stock FFS volumes |
 | `hal/`, `arch/`, `sieffs/`, `sgold_storage/` | register drivers on a fake register file, the chip's NuttX code, the file system, the SGOLD disk |
+| `fat/` | NuttX's FAT driver with FW89's patches, on images that `fsck.vfat` checks |
 | `lib/`, `media/`, `audio/`, `video/`, `encode/`, `java/`, `bluetooth/`, `usb/`, `sms/`, `browser/`, `powerd/`, `sdk/`, `apps/` | the libraries, services and apps of those names |
 | `ui/` | the UI rendered off-screen ([UI walks](#ui-walks)) |
 

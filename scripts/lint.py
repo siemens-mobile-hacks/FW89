@@ -39,7 +39,7 @@ C_SUFFIXES = {".c", ".h", ".S", ".s", ".cc", ".cpp", ".hpp"}
 INCLUDE_RE = re.compile(r'^\s*#\s*include\s*([<"])([^>"]+)[>"]')
 
 NUTTX_INCLUDE_RE = re.compile(r"^(nuttx|arch)/")
-NUTTX_ALLOWED = ("os/",)
+NUTTX_ALLOWED = ("os/", "test/host/fat/")
 
 # The bsp's generated register headers and FW89's shim over them (hal/regs/pmb887x.h).
 REGS_INCLUDE_RE = re.compile(
@@ -184,7 +184,7 @@ def check_includes(root, rel, text, out):
         bracket, inc = m.groups()
         if NUTTX_INCLUDE_RE.match(inc) and not rel.startswith(NUTTX_ALLOWED):
             out.append(Violation("layering-nuttx", rel, lineno,
-                f"NuttX header {inc} included outside os/"))
+                f"NuttX header {inc} included outside " + ", ".join(NUTTX_ALLOWED)))
         if REGS_INCLUDE_RE.search(inc) and not rel.startswith(REGS_ALLOWED):
             out.append(Violation("layering-regs", rel, lineno,
                 f"register header {inc} included outside " + ", ".join(REGS_ALLOWED)))

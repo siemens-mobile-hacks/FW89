@@ -1,0 +1,567 @@
+/* SPDX-License-Identifier: MIT */
+/*
+ * NuttX's FAT driver with FW89's patches, on an image file: "test_fat IMAGE CASE". The caller
+ * (run_fat_test.py) makes the image and runs fsck.vfat on it afterwards, which finds what a case
+ * leaves wrong on the card.
+ */
+#include <nuttx/fs/fat.h>
+#include <nuttx/fs/fs.h>
+
+#include "fs_fat32.h"
+
+extern const struct mountpt_operations g_fat_operations;
+#define FAT g_fat_operations
+
+#define CHECK(cond)   check((cond), #cond, __LINE__)
+#define EQ(got, want) equal((long)(got), (long)(want), #got, __LINE__)
+
+static int g_image, g_failures;
+static uint32_t g_sectors;
+static struct inode g_disk, g_mnt;
+static struct fat_mountpt_s *g_fs;
+static int g_clu;
+
+static void check(bool ok, const char *what, int line) {
+	if (!ok && g_failures++ < 20)
+		printf("  line %d: %s\n", line, what);
+}
+
+static void equal(long got, long want, const char *what, int line) {
+	if (got != want && g_failures++ < 20)
+		printf("  line %d: %s is %ld, not %ld\n", line, what, got, want);
+}
+
+/* --- The card ------------------------------------------------------------------------------- */
+
+static bool in_card(off_t sector, unsigned n) {
+	bool ok = sector >= 0 && (uint32_t)sector + n <= g_sectors;
+	CHECK(ok);
+	return ok;
+}
+
+static ssize_t disk_read(struct inode *i, unsigned char *buf, off_t sector, unsigned n) {
+	(void)i;
+	return in_card(sector, n) && pread(g_image, buf, n * 512u, sector * 512ll) == n * 512ll
+	               ? (ssize_t)n
+	               : -EIO;
+}
+
+static ssize_t disk_write(struct inode *i, const unsigned char *buf, off_t sector, unsigned n) {
+	(void)i;
+	return in_card(sector, n) && pwrite(g_image, buf, n * 512u, sector * 512ll) == n * 512ll
+	               ? (ssize_t)n
+	               : -EIO;
+}
+
+static int disk_geometry(struct inode *i, struct geometry *g) {
+	(void)i;
+	*g = (struct geometry){true, false, true, g_sectors, 512};
+	return 0;
+}
+
+static const struct block_operations g_disk_ops = {
+        .read = disk_read, .write = disk_write, .geometry = disk_geometry};
+
+static void mount_card(void) {
+	int ret = FAT.bind(&g_disk, NULL, &g_mnt.i_private);
+	if (ret) {
+		printf("  bind: %d\n", ret);
+		exit(1);
+	}
+	g_fs = g_mnt.i_private;
+	g_clu = g_fs->fs_fatsecperclus * g_fs->fs_hwsectorsize;
+}
+
+static void remount(void) {
+	EQ(FAT.unbind(g_mnt.i_private, NULL, 0), 0);
+	mount_card();
+}
+
+/* --- Files ---------------------------------------------------------------------------------- */
+
+static int open_file(struct file *f, const char *path, int oflags) {
+	*f = (struct file){.f_inode = &g_mnt, .f_oflags = oflags};
+	return FAT.open(f, path, oflags, 0666);
+}
+
+static char byte_at(size_t i, int seed) {
+	return (char)(seed + i / 512 * 7 + i + 1);
+}
+
+static char *pattern(size_t n, int seed) {
+	char *buf = malloc(n + 1);
+	for (size_t i = 0; i < n; i++)
+		buf[i] = byte_at(i, seed);
+	return buf;
+}
+
+/* 0 or the first error. */
+static int put(const char *path, size_t n, int seed) {
+	struct file f;
+	int ret = open_file(&f, path, O_WRONLY | O_CREAT | O_TRUNC);
+	if (ret)
+		return ret;
+	char *buf = pattern(n, seed);
+	ssize_t done = n ? FAT.write(&f, buf, n) : 0;
+	free(buf);
+	ret = FAT.close(&f);
+	return done < 0 ? (int)done : done != (ssize_t)n ? -ENOSPC : ret;
+}
+
+/* How many bytes are wrong in a file that should have `kept` bytes of the pattern, then zeros up
+ * to size; a negative error for a file of another size. */
+static long wrong(const char *path, size_t kept, size_t size, int seed) {
+	struct file f;
+	int ret = open_file(&f, path, O_RDONLY);
+	if (ret)
+		return ret;
+	char *buf = malloc(size + 1);
+	size_t got = 0;
+	ssize_t n;
+	while (got <= size && (n = FAT.read(&f, buf + got, size + 1 - got)) > 0)
+		got += (size_t)n;
+	FAT.close(&f);
+	long bad = got == size ? 0 : -EFBIG;
+	for (size_t i = 0; !(bad < 0) && i < size; i++)
+		bad += buf[i] != (i < kept ? byte_at(i, seed) : 0);
+	free(buf);
+	return bad;
+}
+
+static bool exists(const char *path) {
+	struct stat st;
+	return FAT.stat(&g_mnt, path, &st) == 0;
+}
+
+static int entries(const char *path) {
+	struct fs_dirent_s *dir;
+	struct dirent e;
+	int n = 0;
+	if (FAT.opendir(&g_mnt, path, &dir))
+		return -1;
+	while (FAT.readdir(&g_mnt, dir, &e) == 0)
+		n += strcmp(e.d_name, ".") && strcmp(e.d_name, "..");
+	FAT.closedir(&g_mnt, dir);
+	return n;
+}
+
+/* --- Cases ---------------------------------------------------------------------------------- */
+
+/* A write behind the end leaves the old data and zeros the gap. */
+static void case_gap(void) {
+	const int sizes[] = {0, 100, g_clu, g_clu * 2, g_clu * 2 + 10};
+	const int gaps[] = {0, 100, g_clu - 1, g_clu, g_clu * 3 + 5};
+	for (unsigned s = 0; s < 5; s++)
+		for (unsigned g = 0; g < 5; g++) {
+			struct file f;
+			int end = sizes[s] + gaps[g];
+			char x = byte_at((size_t)end, 1);
+			EQ(put("a.bin", (size_t)sizes[s], 1), 0);
+			EQ(open_file(&f, "a.bin", O_RDWR), 0);
+			EQ(FAT.seek(&f, end, SEEK_SET), end);
+			EQ(FAT.write(&f, &x, 1), 1);
+			EQ(FAT.truncate(&f, end), 0);
+			EQ(FAT.close(&f), 0);
+			EQ(wrong("a.bin", (size_t)sizes[s], (size_t)end, 1), 0);
+		}
+}
+
+static void case_shrink(void) {
+	const int lengths[] = {1, g_clu, g_clu + 10, g_clu * 2, g_clu * 4 - 1};
+	char path[32];
+	for (int i = 0; i < 5; i++) {
+		struct file f, other;
+		char buf[8] = "";
+		int length = lengths[i];
+		snprintf(path, sizeof(path), "a%d.bin", i);
+		EQ(put(path, (size_t)g_clu * 4, i), 0);
+		EQ(open_file(&f, path, O_RDWR), 0);
+		EQ(open_file(&other, path, O_RDWR), 0);
+		EQ(FAT.seek(&other, g_clu * 3 + 5, SEEK_SET), g_clu * 3 + 5);
+		EQ(FAT.read(&other, buf, 4), 4);
+		EQ(FAT.truncate(&f, length), 0);
+
+		/* Both handles go on in the shortened file. */
+		if (length <= g_clu * 3)
+			EQ(FAT.read(&other, buf, 4), 0);
+		EQ(FAT.seek(&other, 0, SEEK_SET), 0);
+		EQ(FAT.read(&other, buf, 1), 1);
+		EQ(buf[0], byte_at(0, i));
+		EQ(FAT.seek(&f, length - 1, SEEK_SET), length - 1);
+		buf[0] = byte_at((size_t)length - 1, i);
+		EQ(FAT.write(&f, buf, 1), 1);
+		EQ(FAT.close(&other), 0);
+		EQ(FAT.close(&f), 0);
+		EQ(wrong(path, (size_t)length, (size_t)length, i), 0);
+	}
+
+	/* A new file that is on the card only in part. */
+	struct file f;
+	char *buf = pattern((size_t)g_clu * 3, 9);
+	EQ(open_file(&f, "new.bin", O_RDWR | O_CREAT), 0);
+	EQ(FAT.write(&f, buf, (size_t)g_clu * 3), g_clu * 3);
+	EQ(FAT.truncate(&f, g_clu + 1), 0);
+	EQ(FAT.close(&f), 0);
+	EQ(wrong("new.bin", (size_t)g_clu + 1, (size_t)g_clu + 1, 9), 0);
+	EQ(open_file(&f, "new0.bin", O_RDWR | O_CREAT), 0);
+	EQ(FAT.write(&f, buf, (size_t)g_clu * 3), g_clu * 3);
+	EQ(FAT.truncate(&f, 0), 0);
+	EQ(FAT.close(&f), 0);
+	EQ(open_file(&f, "new1.bin", O_RDWR | O_CREAT), 0);
+	EQ(FAT.write(&f, buf, (size_t)g_clu * 3), g_clu * 3);
+	EQ(put("new1.bin", 5, 3), 0);
+	EQ(FAT.close(&f), 0);
+	free(buf);
+
+	/* The freed clusters go to other files, not the kept ones. After the mount FAT looks for
+	 * free ones from the start. */
+	remount();
+	for (int i = 0; i < 12; i++) {
+		snprintf(path, sizeof(path), "b%d.bin", i);
+		EQ(put(path, (size_t)g_clu * 2, 50 + i), 0);
+	}
+	for (int i = 0; i < 5; i++) {
+		snprintf(path, sizeof(path), "a%d.bin", i);
+		EQ(wrong(path, (size_t)lengths[i], (size_t)lengths[i], i), 0);
+	}
+	EQ(wrong("new.bin", (size_t)g_clu + 1, (size_t)g_clu + 1, 9), 0);
+
+	/* The card's count of free clusters is right without another write. */
+	EQ(put("last.bin", (size_t)g_clu * 4, 7), 0);
+	EQ(open_file(&f, "last.bin", O_RDWR), 0);
+	EQ(FAT.truncate(&f, g_clu + 10), 0);
+	EQ(FAT.close(&f), 0);
+}
+
+static void case_extend(void) {
+	const int sizes[] = {0, 100, 512, g_clu, g_clu * 3, g_clu * 3 + 100};
+	const int more[] = {1, g_clu, g_clu * 2 + 7};
+	for (unsigned s = 0; s < 6; s++)
+		for (unsigned m = 0; m < 3; m++)
+			for (int at = 0; at < 4; at++) { /* opened, read from, at the end, written to */
+				struct file f, other;
+				char buf[4] = "";
+				int size = sizes[s], length = size + more[m];
+				EQ(put("a.bin", (size_t)size, 1), 0);
+				EQ(open_file(&f, "a.bin", O_RDWR), 0);
+				EQ(open_file(&other, "a.bin", O_RDONLY), 0);
+				if (at == 1 && size)
+					EQ(FAT.read(&f, buf, 1), 1);
+				if (at == 2)
+					EQ(FAT.seek(&f, size, SEEK_SET), size);
+				if (at == 3 && size) {
+					buf[0] = byte_at(0, 1);
+					EQ(FAT.write(&f, buf, 1), 1);
+				}
+				int pos = f.f_pos;
+				EQ(FAT.truncate(&f, length), 0);
+				EQ(f.f_pos, pos);
+
+				/* The handle still reads and writes where it was. */
+				EQ(FAT.read(&f, buf, 1), 1);
+				EQ(buf[0], pos < size ? byte_at((size_t)pos, 1) : 0);
+				EQ(FAT.seek(&other, length - 1, SEEK_SET), length - 1);
+				EQ(FAT.read(&other, buf, 4), 1);
+				EQ(buf[0], 0);
+				EQ(FAT.close(&other), 0);
+				EQ(FAT.close(&f), 0);
+				EQ(wrong("a.bin", (size_t)size, (size_t)length, 1), 0);
+			}
+}
+
+/* Long names take several entries, which cross the root directory's sectors. */
+static void case_root_names(void) {
+	static const char *const old = "A considerably longer file name, number %d.txt";
+	static const char *const new = "Renamed, and still a rather long name, %d.txt";
+	char a[80], b[80];
+	enum {
+		N = 40
+	};
+	for (int i = 0; i < N; i++) {
+		snprintf(a, sizeof(a), old, i);
+		EQ(put(a, 600, i), 0);
+	}
+	for (int i = 0; i < N; i++) {
+		snprintf(a, sizeof(a), old, i);
+		snprintf(b, sizeof(b), new, i);
+		EQ(FAT.rename(&g_mnt, a, b), 0);
+		CHECK(!exists(a));
+	}
+	EQ(entries(""), N);
+
+	/* The old name was once left beside the new one, for the same clusters: deleting either gave
+	 * the other's to the next file. */
+	for (int i = 0; i < N; i += 2) {
+		snprintf(a, sizeof(a), old, i);
+		snprintf(b, sizeof(b), new, i);
+		EQ(FAT.unlink(&g_mnt, a), -ENOENT);
+		EQ(FAT.unlink(&g_mnt, b), 0);
+		CHECK(!exists(b));
+	}
+	EQ(entries(""), N / 2);
+	remount();
+	for (int i = 0; i < 10; i++) {
+		snprintf(a, sizeof(a), "other%d.bin", i);
+		EQ(put(a, 5000, 100 + i), 0);
+	}
+	for (int i = 1; i < N; i += 2) {
+		snprintf(b, sizeof(b), new, i);
+		EQ(wrong(b, 600, 600, i), 0);
+		EQ(FAT.unlink(&g_mnt, b), 0);
+	}
+	EQ(entries(""), 10);
+}
+
+/* A directory without a free entry behind the last one. */
+static void case_full_directory(void) {
+	char path[32];
+	for (int clusters = 1; clusters <= 2; clusters++) {
+		int n = g_clu * clusters / 32 - 2;
+		EQ(FAT.mkdir(&g_mnt, "dir", 0777), 0);
+		for (int i = 0; i < n; i++) {
+			snprintf(path, sizeof(path), "dir/F%d.TXT", i);
+			EQ(put(path, 0, 0), 0);
+		}
+		EQ(FAT.rmdir(&g_mnt, "dir"), -ENOTEMPTY);
+		for (int i = 0; i < n; i++) {
+			snprintf(path, sizeof(path), "dir/F%d.TXT", i);
+			if (i == n - 1)
+				EQ(FAT.rmdir(&g_mnt, "dir"), -ENOTEMPTY);
+			EQ(FAT.unlink(&g_mnt, path), 0);
+		}
+		EQ(FAT.rmdir(&g_mnt, "dir"), 0);
+	}
+}
+
+/* The numbers of the first two get three digits. */
+#define SHORT_NAMES(f) ((f) < 2 ? 105 : 12)
+
+/* fsck.vfat finds two files with the same short name. */
+static void case_short_names(void) {
+	static const char *const formats[] = {"Same beginning %d.txt", "A~B picture %d.jpeg",
+	        "a~ x y %d.jpeg", "~ %d x.jpeg", "~~~~~~~~ %d.jpeg", "a~b~c~d %d.jpeg",
+	        "IMG~2026 a %d.jpeg", "PHOTO~%d.jpeg", "PIC~9 %d.jpeg", "PIC~99 %d.jpeg",
+	        "PICT~9.%d.jpeg", "x~1~9 %d.jpeg"};
+	/* Short names that are taken when the long ones' are made. */
+	static const char *const taken[] = {"PICABC~9.JPG", "PICAB~99.JPG", "SAMEBE~1.TXT",
+	        "SAME_B~9.TXT", "PIC~9.JPE", "PIC~99.JPE", "PHOTO~9.JPE", "PHOTO~99.JPE",
+	        "A~B_PI~1.JPE", "A~B_P~10.JPE"};
+	const int nformats = sizeof(formats) / sizeof(*formats);
+	const int ntaken = sizeof(taken) / sizeof(*taken);
+	char path[64];
+	EQ(FAT.mkdir(&g_mnt, "dir", 0777), 0);
+	for (int i = 0; i < ntaken; i++) {
+		snprintf(path, sizeof(path), "dir/%s", taken[i]);
+		EQ(put(path, 10, i), 0);
+	}
+	int count = ntaken + 24;
+	for (int f = 0; f < nformats; f++)
+		for (int i = 0; i < SHORT_NAMES(f); i++, count++) {
+			int n = snprintf(path, sizeof(path), "dir/");
+			snprintf(path + n, sizeof(path) - (size_t)n, formats[f], i);
+			EQ(put(path, 10, f + i), 0);
+		}
+	for (int i = 0; i < 12; i++) {
+		snprintf(path, sizeof(path), "dir/PICABC picture %d.jpg", i);
+		EQ(put(path, 10, i), 0);
+		snprintf(path, sizeof(path), "dir/PICABC~9 again %d.jpg", i);
+		EQ(put(path, 10, i), 0);
+	}
+	EQ(FAT.rename(&g_mnt, "dir/Same beginning 1.txt", "dir/PHOTO~119"), 0);
+	EQ(FAT.rename(&g_mnt, "dir/Same beginning 2.txt", "dir/PHOTO~119 b"), 0);
+	EQ(entries("dir"), count);
+	for (int i = 0; i < ntaken; i++) {
+		snprintf(path, sizeof(path), "dir/%s", taken[i]);
+		EQ(wrong(path, 10, 10, i), 0);
+	}
+	for (int f = 1; f < nformats; f++)
+		for (int i = 0; i < SHORT_NAMES(f); i++) {
+			int n = snprintf(path, sizeof(path), "dir/");
+			snprintf(path + n, sizeof(path) - (size_t)n, formats[f], i);
+			EQ(wrong(path, 10, 10, f + i), 0);
+		}
+}
+
+/* fsck.vfat checks each folder's "..". One of the folders gets the cluster whose number is the
+ * sector of FAT12/16's root directory. */
+static void case_parent(void) {
+	char path[32];
+	int n = g_fs->fs_type == FSTYPE_FAT32 ? 20 : (int)g_fs->fs_rootbase + 4;
+	EQ(FAT.mkdir(&g_mnt, "p", 0777), 0);
+	for (int i = 0; i < n; i++) {
+		snprintf(path, sizeof(path), "p/%d", i);
+		EQ(FAT.mkdir(&g_mnt, path, 0777), 0);
+	}
+	for (int i = 0; i < n; i++) {
+		snprintf(path, sizeof(path), "p/%d/sub", i);
+		EQ(FAT.mkdir(&g_mnt, path, 0777), 0);
+	}
+}
+
+static void case_card_full(void) {
+	struct file f;
+	struct stat st;
+	char path[32];
+	int n = g_clu / 32 - 2;
+
+	/* Everything but a few clusters; a folder without a free entry; two short files. */
+	EQ(FAT.mkdir(&g_mnt, "dir", 0777), 0);
+	for (int i = 0; i < n; i++) {
+		snprintf(path, sizeof(path), "dir/F%d.TXT", i);
+		EQ(put(path, 0, 0), 0);
+	}
+	EQ(put("a.bin", (size_t)g_clu + 100, 1), 0);
+	EQ(put("full.bin", (size_t)g_clu, 2), 0);
+	EQ(put("empty.bin", 0, 0), 0);
+	char *buf = pattern((size_t)g_clu, 3);
+	EQ(open_file(&f, "big.bin", O_WRONLY | O_CREAT), 0);
+	ssize_t ret = 0;
+	long clusters = -1;
+	do
+		clusters++;
+	while ((ret = FAT.write(&f, buf, (size_t)g_clu)) == g_clu);
+	EQ(ret, -ENOSPC);
+	free(buf);
+	EQ(FAT.truncate(&f, (off_t)(clusters - 2) * g_clu), 0);
+	EQ(FAT.close(&f), 0);
+
+	/* Two clusters are free: too few to grow by three, and they stay free. */
+	const char *const files[] = {"a.bin", "full.bin", "empty.bin"};
+	const int sizes[] = {g_clu + 100, g_clu, 0};
+	for (int round = 0; round < 2; round++)
+		for (int i = 0; i < 3; i++) {
+			EQ(open_file(&f, files[i], O_RDWR), 0);
+			EQ(FAT.truncate(&f, sizes[i] + g_clu * 4), -ENOSPC);
+			EQ(FAT.fstat(&f, &st), 0);
+			EQ(st.st_size, sizes[i]);
+			EQ(FAT.close(&f), 0);
+			EQ(wrong(files[i], (size_t)sizes[i], (size_t)sizes[i], i + 1), 0);
+		}
+	EQ(put("last.bin", (size_t)g_clu * 2, 4), 0);
+	EQ(wrong("last.bin", (size_t)g_clu * 2, (size_t)g_clu * 2, 4), 0);
+
+	/* None is free. */
+	EQ(put("dir/ONE.MORE", 0, 0), -ENOSPC);
+	EQ(FAT.mkdir(&g_mnt, "none", 0777), -ENOSPC);
+	EQ(open_file(&f, "a.bin", O_RDWR), 0);
+	EQ(FAT.seek(&f, g_clu * 2, SEEK_SET), g_clu * 2);
+	EQ(FAT.write(&f, "x", 1), -ENOSPC);
+	EQ(FAT.seek(&f, g_clu * 5, SEEK_SET), g_clu * 5);
+	EQ(FAT.write(&f, "x", 1), -ENOSPC);
+	EQ(FAT.close(&f), 0);
+	EQ(wrong("a.bin", (size_t)g_clu + 100, (size_t)g_clu + 100, 1), 0);
+	EQ(open_file(&f, "empty.bin", O_RDWR), 0);
+	EQ(FAT.write(&f, "x", 1), -ENOSPC);
+	EQ(FAT.close(&f), 0);
+
+	EQ(FAT.unlink(&g_mnt, "last.bin"), 0);
+	EQ(put("dir/ONE.MORE", 10, 5), 0);
+	EQ(wrong("dir/ONE.MORE", 10, 10, 5), 0);
+}
+
+/* Gives path, a new file, a chain for size bytes, unwritten; the image has holes there. */
+static void make_big(const char *path, uint32_t size) {
+	struct file f;
+	uint32_t clusters = size / (uint32_t)g_clu + (size % (uint32_t)g_clu != 0);
+	EQ(put(path, 1, 0), 0);
+	EQ(open_file(&f, path, O_RDONLY), 0);
+	struct fat_shared_s *shared = ((struct fat_file_s *)f.f_priv)->ff_shared;
+	uint32_t first = shared->s_startcluster;
+	uint32_t sector = (uint32_t)shared->s_dirsector, index = shared->s_dirindex;
+	uint32_t table = (uint32_t)g_fs->fs_fatbase, copies = g_fs->fs_fatnumfats;
+	uint32_t copy_size = g_fs->fs_nfatsects, info = (uint32_t)g_fs->fs_fsinfo;
+	FAT.close(&f);
+	CHECK(first + clusters <= g_fs->fs_nclusters + 2);
+	EQ(FAT.unbind(g_mnt.i_private, NULL, 0), 0);
+
+	uint32_t *chain = malloc(clusters * sizeof(*chain));
+	for (uint32_t i = 0; i < clusters; i++)
+		chain[i] = i + 1 < clusters ? first + i + 1 : 0x0fffffff;
+	for (uint32_t c = 0; c < copies; c++)
+		EQ(pwrite(g_image, chain, clusters * 4u, (table + c * copy_size) * 512ll + first * 4u),
+		        clusters * 4u);
+	free(chain);
+	EQ(pwrite(g_image, &size, 4, sector * 512ll + index % 16 * 32 + 28), 4);
+	uint32_t free_count;
+	EQ(pread(g_image, &free_count, 4, info * 512ll + 488), 4);
+	free_count -= clusters - 1;
+	EQ(pwrite(g_image, &free_count, 4, info * 512ll + 488), 4);
+	mount_card();
+}
+
+static void case_two_gb(void) {
+	const off_t max = INT32_MAX;
+	struct file f;
+	char c = 0;
+
+	/* Up to off_t's last byte. */
+	make_big("a.bin", (uint32_t)max - 1);
+	EQ(open_file(&f, "a.bin", O_RDWR), 0);
+	EQ(FAT.seek(&f, 5, SEEK_SET), 5);
+	EQ(FAT.write(&f, "first", 5), 5);
+	EQ(FAT.seek(&f, g_clu * 3, SEEK_SET), g_clu * 3);
+	EQ(FAT.write(&f, "third", 5), 5);
+	EQ(FAT.seek(&f, max - 3, SEEK_SET), max - 3);
+	EQ(FAT.write(&f, "xy", 2), 2);
+	EQ(FAT.write(&f, "z", 1), 1);
+	EQ(FAT.write(&f, "z", 1), -EFBIG);
+	EQ(FAT.seek(&f, 0, SEEK_SET), 0);
+	EQ(FAT.seek(&f, max - 2, SEEK_SET), max - 2);
+	EQ(FAT.read(&f, &c, 1), 1);
+	EQ(c, 'y');
+	EQ(FAT.seek(&f, 5, SEEK_SET), 5);
+	EQ(FAT.read(&f, &c, 1), 1);
+	EQ(c, 'f');
+	EQ(FAT.seek(&f, g_clu * 3, SEEK_SET), g_clu * 3);
+	EQ(FAT.read(&f, &c, 1), 1);
+	EQ(c, 't');
+	/* Not in another cluster, at the same place. */
+	for (int i = 1; i <= 4; i++) {
+		EQ(FAT.seek(&f, g_clu * i - 4, SEEK_SET), g_clu * i - 4);
+		EQ(FAT.read(&f, &c, 1), 1);
+		EQ(c, 0);
+	}
+	EQ(FAT.seek(&f, max - 100000, SEEK_SET), max - 100000);
+	EQ(FAT.read(&f, &c, 1), 1);
+	EQ(c, 0);
+	EQ(FAT.truncate(&f, max - 40000), 0);
+	EQ(FAT.truncate(&f, max), 0);
+	EQ(FAT.close(&f), 0);
+	EQ(FAT.unlink(&g_mnt, "a.bin"), 0);
+}
+
+/* A file from a PC whose size exceeds off_t. */
+static void case_over_two_gb(void) {
+	struct file f;
+	make_big("b.bin", (uint32_t)INT32_MAX + 100);
+	EQ(open_file(&f, "b.bin", O_RDWR), -EFBIG);
+	EQ(open_file(&f, "b.bin", O_WRONLY | O_APPEND), -EFBIG);
+	EQ(open_file(&f, "b.bin", O_RDONLY), 0);
+	EQ(FAT.close(&f), 0);
+	EQ(put("b.bin", 100, 1), 0);
+	EQ(wrong("b.bin", 100, 100, 1), 0);
+}
+
+int main(int argc, char **argv) {
+	static const struct {
+		const char *name;
+		void (*run)(void);
+	} cases[] = {{"gap", case_gap}, {"shrink", case_shrink}, {"extend", case_extend},
+	        {"root-names", case_root_names}, {"full-directory", case_full_directory},
+	        {"short-names", case_short_names}, {"parent", case_parent},
+	        {"card-full", case_card_full}, {"two-gb", case_two_gb},
+	        {"over-two-gb", case_over_two_gb}};
+	if (argc != 3 || (g_image = open(argv[1], O_RDWR)) < 0)
+		return 2;
+	setvbuf(stdout, NULL, _IOLBF, 0);
+	g_sectors = (uint32_t)(lseek(g_image, 0, SEEK_END) / 512);
+	g_disk.u.i_bops = &g_disk_ops;
+	mount_card();
+	for (size_t i = 0; i < sizeof(cases) / sizeof(*cases); i++)
+		if (!strcmp(cases[i].name, argv[2])) {
+			cases[i].run();
+			EQ(FAT.unbind(g_mnt.i_private, NULL, 0), 0);
+			return g_failures ? 1 : 0;
+		}
+	return 2;
+}
