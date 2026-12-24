@@ -495,6 +495,8 @@ enum l1hw_temperature_status l1hw_temperature_status(void) {
 	}
 }
 
+/* hal_dsp_clock() keeps the domain on the PLL while the DSP runs. The audio needs it there too:
+ * on the oscillator, sound plays at a quarter of its speed. */
 void l1hw_clock_ms_pll(bool on) {
-	hal_clock_ms_pll(on);
+	(void)on;
 }

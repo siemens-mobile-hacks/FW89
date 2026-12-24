@@ -258,7 +258,7 @@ real clocks (`cpu-info: clock cap=104 run=104 cpu_mhz=104 ahb_mhz=104 fpi1_mhz=5
 registers (`hal_clock_ahb_hz()`, the divider); `fw89 power audit` prints the same lines, and
 cpu_stats carries the cap for the Processor widget. The DSP's and the W2182's CGU_CON2 writers
 change other fields (the DSP and CLK32 enables); all of them mask interrupts, as
-`hal_clock_ms_pll()` does, so a cap change can't be lost to a preempted
+`hal_dsp_clock()` does, so a cap change can't be lost to a preempted
 read-modify-write.
 
 The requests that lift the clock through the cap, and what the cap costs, are in
