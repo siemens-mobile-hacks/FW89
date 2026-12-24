@@ -10,6 +10,7 @@ public class Gauge extends Item {
 
 	boolean interactive;
 	int value, max;
+	Alert alert; /* the alert whose indicator it is, or null */
 
 	public Gauge(String label, boolean interactive, int maxValue, int initialValue) {
 		this.label = label;

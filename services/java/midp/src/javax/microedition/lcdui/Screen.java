@@ -12,11 +12,6 @@ public abstract class Screen extends Displayable {
 	/* The content, between y and the bottom of the area: returns its end. */
 	abstract int paintContent(Graphics g, int y, int h);
 
-	/* Whether the screen shows the soft key bar (an alert without commands does not). */
-	boolean commands() {
-		return true;
-	}
-
 	int tickerHeight() {
 		return ticker != null ? Font.getDefaultFont().getHeight() + 2 : 0;
 	}
@@ -26,7 +21,7 @@ public abstract class Screen extends Displayable {
 	}
 
 	int softkeyHeight() {
-		return commands() && softCommands().size() > 0 ? Font.getDefaultFont().getHeight() : 0;
+		return softCommands().size() > 0 ? Font.getDefaultFont().getHeight() : 0;
 	}
 
 	/* The y of the content and its height. */
@@ -48,7 +43,7 @@ public abstract class Screen extends Displayable {
 			g.setColor(0);
 			g.fillRect(0, y, w, f.getHeight() + 1);
 			g.setColor(0xffffff);
-			g.drawString(clip(ticker.text, g.getFont(), w - 4), 2, y, Graphics.TOP | Graphics.LEFT);
+			ticker.paint(g, y, w);
 			y += f.getHeight() + 2;
 		}
 		if (title != null) {
@@ -59,7 +54,9 @@ public abstract class Screen extends Displayable {
 			y += f.getHeight() + 2;
 		}
 		g.setColor(0);
+		int cx = g.getClipX(), cy = g.getClipY(), cw = g.getClipWidth(), ch = g.getClipHeight();
 		paintContent(g, y, contentHeight());
+		g.setClip(cx, cy, cw, ch); /* the content's ends above the soft keys */
 		if (softkeyHeight() > 0 && display != null)
 			display.drawSoftkeys(g, this);
 	}

@@ -157,6 +157,10 @@ void *SNI_GetRawArrayPointer(jarray h) {
 	return kni_object(h)->data;
 }
 
+int jvm_fw89_kind(jobject h) {
+	return kni_object(h) ? kni_object(h)->kind : 0;
+}
+
 void SNI_NewArray(jint type, jint size, jarray h) {
 	assert(type == SNI_STRING_ARRAY);
 	set(h, NULL);
@@ -377,6 +381,14 @@ static void test_background(void) {
 		if (!same)
 			CHECK_INT(lit(kni_params[1].o), 64);
 	}
+	/* One row from the last column on, whose width wraps to 1. */
+	jint *s = ints(kni_params[3].o);
+	kni_params[1].o = new_object('I', 64);
+	s[BG_CX0] = s[BG_VX] = INT_MAX;
+	s[BG_CX1] = INT_MIN;
+	s[BG_CY1] = 1;
+	Java_fw89_m3g_Render_background();
+	CHECK_INT(lit(kni_params[1].o), 0);
 }
 
 static void test_sprite(void) {
@@ -615,6 +627,114 @@ static void test_paths(void) {
 	CHECK_INT(with_path(Java_fw89_midp_Native_remove, fits), 0);
 }
 
+jint Java_fw89_midp_Native_read(void);
+jint Java_fw89_midp_Native_write(void);
+jint Java_fw89_midp_Native_seek(void);
+jint Java_fw89_midp_Native_length(void);
+jint Java_fw89_midp_Native_truncate(void);
+
+/* A descriptor open() did not give out is another service's. */
+static void test_descriptors(void) {
+	char path[128];
+	snprintf(path, sizeof(path), "%s/other", dir);
+	int other = open(path, O_CREAT | O_RDWR, 0644);
+	CHECK_INT(write(other, "saved", 5), 5);
+	int own = with_path(Java_fw89_midp_Native_open, path);
+	CHECK(own >= 0 && own != other);
+	for (int i = 0; i < 2; i++) {
+		int fd = i ? other : own;
+		heap_free();
+		kni_params[1].i = fd;
+		kni_params[2].j = 1;
+		CHECK_INT(Java_fw89_midp_Native_seek(), i ? -EBADF : 0);
+		CHECK_INT(Java_fw89_midp_Native_length(), i ? -EBADF : 5);
+		kni_params[2].o = new_object('B', 2);
+		kni_params[3].i = 0;
+		kni_params[4].i = 2;
+		CHECK_INT(Java_fw89_midp_Native_read(), i ? -EBADF : 2);
+		CHECK_INT(Java_fw89_midp_Native_write(), i ? -EBADF : 2);
+		kni_params[2].j = i ? 0 : 5;
+		CHECK_INT(Java_fw89_midp_Native_truncate(), i ? -EBADF : 0);
+		CHECK_INT(Java_fw89_midp_Native_close(), i ? -EBADF : 0);
+	}
+	char left[8] = "";
+	CHECK_INT(pread(other, left, sizeof(left), 0), 5);
+	CHECK(memcmp(left, "s", 1) == 0);
+	close(other);
+	unlink(path);
+}
+
+/* --- Arrays of another type ------------------------------------------------------------------- */
+
+/* The natives of a jar's own Native are called with its types: a byte[] where an int[] is
+   expected is a fourth of the bytes. */
+static void test_kinds(void) {
+	heap_free();
+	kni_params[1].o = new_object('B', 16);
+	kni_params[2].i = 4;
+	kni_params[5].i = kni_params[6].i = 4;
+	kni_params[7].i = -1;
+	Java_fw89_midp_Native_fill();
+	CHECK_INT(((jbyte *)kni_params[1].o->data)[0], 0);
+
+	char path[128];
+	snprintf(path, sizeof(path), "%s/kinds", dir);
+	heap_free();
+	kni_params[1].o = string(path);
+	kni_params[2].o = new_object('I', 3);
+	CHECK_INT(Java_fw89_midp_Native_stat() == 0, 0);
+	close(open(path, O_CREAT | O_WRONLY, 0644));
+	Java_fw89_midp_Native_stat();
+	CHECK_INT(lit(kni_params[2].o), 0);
+	kni_params[1].o = new_object('I', 1);
+	ints(kni_params[1].o)[0] = '/';
+	CHECK_INT(Java_fw89_midp_Native_exists(), -EINVAL);
+	unlink(path);
+}
+
+/* --- The suite's name ---------------------------------------------------------------------------- */
+
+jobject Java_fw89_midp_Native_rmsDir(void);
+void *fw89_java_lookup_native(const char *name);
+
+static const char *old_dir;
+int __real_access(const char *path, int mode);
+int __wrap_access(const char *path, int mode);
+int __wrap_access(const char *path, int mode) {
+	if (old_dir)
+		return strcmp(path, old_dir) == 0 ? 0 : -1;
+	return __real_access(path, mode);
+}
+
+static void suite_is(const char *file, const char *want) {
+	char name[40], got[128] = "";
+	snprintf(name, sizeof(name), "%.*s", (int)java_suite_len(file), file);
+	midp_set_suite(name, file);
+	heap_free();
+	struct object *s = Java_fw89_midp_Native_rmsDir();
+	for (int i = 0; s && i < s->len; i++)
+		got[i] = (char)((jchar *)s->data)[i];
+	CHECK_STR(got, want);
+}
+
+static void test_suite(void) {
+	old_dir = "";
+	suite_is("Game.jar", JAVA_RMS_DIR "/Game/");
+	suite_is("GAME.JAR", JAVA_RMS_DIR "/GAME/");
+	suite_is("game.zip", JAVA_RMS_DIR "/game.zip/");
+	/* What a version that kept the ending saved. */
+	old_dir = JAVA_RMS_DIR "/GAME.JAR";
+	suite_is("GAME.JAR", JAVA_RMS_DIR "/GAME.JAR/");
+	old_dir = JAVA_RMS_DIR "/Game.jar";
+	suite_is("Game.jar", JAVA_RMS_DIR "/Game/");
+	old_dir = NULL;
+
+	/* A CLDC program, whose class path has none of FW89's classes, gets none of the natives. */
+	CHECK(fw89_java_lookup_native("Java_fw89_midp_Native_open") != NULL);
+	midp_set_suite("", "");
+	CHECK(fw89_java_lookup_native("Java_fw89_midp_Native_open") == NULL);
+}
+
 static void test_list(void) {
 	char path[128];
 	for (int i = 0; i < 300; i++) {
@@ -697,6 +817,7 @@ int main(int argc, char **argv) {
 	        {"draw", test_draw}, {"clear", test_clear}, {"background", test_background},
 	        {"sprite", test_sprite}, {"morph", test_morph}, {"skin", test_skin},
 	        {"inflate", test_inflate}, {"fill", test_fill}, {"paths", test_paths},
+	        {"kinds", test_kinds}, {"descriptors", test_descriptors}, {"suite", test_suite},
 	        {"list", test_list}, {"class_path", test_class_path}, {"output", test_output},
 	};
 	if (!mkdtemp(dir))

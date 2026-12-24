@@ -130,7 +130,7 @@ struct scan {
 	struct seen keys;
 	int bits;
 	struct names classes, supers, sized;
-	bool short_of_memory;
+	bool incomplete; /* memory was short, or a class could not be read */
 };
 
 static void names_add(struct scan *s, struct names *l, const uint8_t *name, unsigned len, bool unique) {
@@ -143,7 +143,7 @@ static void names_add(struct scan *s, struct names *l, const uint8_t *name, unsi
 		unsigned cap = l->cap ? l->cap * 2 : 32;
 		char **v = realloc(l->v, cap * sizeof(*v));
 		if (!v) {
-			s->short_of_memory = true;
+			s->incomplete = true;
 			return;
 		}
 		l->v = v;
@@ -151,7 +151,7 @@ static void names_add(struct scan *s, struct names *l, const uint8_t *name, unsi
 	}
 	char *c = malloc(len + 1);
 	if (!c) {
-		s->short_of_memory = true;
+		s->incomplete = true;
 		return;
 	}
 	memcpy(c, name, len);
@@ -201,7 +201,7 @@ static void scan_names(struct scan *s, const uint8_t *c, const uint32_t *at, uns
 		names_add(s, &s->classes, self, len, false);
 		names_add(s, &s->supers, super ? super : (const uint8_t *)"", super ? slen : 0, false);
 		if (s->classes.n != s->supers.n)
-			s->short_of_memory = true;
+			s->incomplete = true;
 	}
 	for (unsigned i = 1; i < n; i++) {
 		const uint8_t *ref = constant_at(c, at, n, i, 10);
@@ -263,7 +263,7 @@ static bool scan_class(struct scan *sc, const uint8_t *c, size_t len) {
 	size_t pos = 10;
 	uint32_t *at = calloc(n ? n : 1, sizeof(*at));
 	if (!at) {
-		sc->short_of_memory = true;
+		sc->incomplete = true;
 		return false;
 	}
 	bool ok = false;
@@ -385,17 +385,22 @@ int java_keyscan(const char *path) {
 		p += 46u + nlen + xlen + clen_c;
 		if (p > dir_len || nlen < 6 || memcmp(name + nlen - 6, ".class", 6) != 0)
 			continue;
-		if (usize > ENTRY_MAX || csize > ENTRY_MAX || (method != 0 && method != 8))
+		if (usize > ENTRY_MAX || csize > ENTRY_MAX || (method != 0 && method != 8)) {
+			sc.incomplete = true;
 			continue;
+		}
 		uint8_t lh[30];
-		if (!read_at(fd, local, lh, sizeof(lh)) || le32(lh) != 0x04034b50)
+		if (!read_at(fd, local, lh, sizeof(lh)) || le32(lh) != 0x04034b50) {
+			sc.incomplete = true;
 			continue;
+		}
 		uint8_t *raw = malloc(csize ? csize : 1);
 		if (!raw) {
-			sc.short_of_memory = true;
+			sc.incomplete = true;
 			break;
 		}
 		if (!read_at(fd, (long)local + 30 + le16(lh + 26) + le16(lh + 28), raw, csize)) {
+			sc.incomplete = true;
 			free(raw);
 			continue;
 		}
@@ -405,6 +410,8 @@ int java_keyscan(const char *path) {
 			uint8_t *out = java_inflate(raw, csize, usize, JAVA_DEFLATE);
 			if (out)
 				scan_class(&sc, out, usize);
+			else
+				sc.incomplete = true;
 			free(out);
 		}
 		free(raw);
@@ -421,7 +428,7 @@ int java_keyscan(const char *path) {
 	if (sc.keys.motorola == 7)
 		bits |= JAVA_KEYSCAN_MOTOROLA_KEYS;
 	/* A scan cut short counts as asking: the suite keeps the whole screen. */
-	if (sc.short_of_memory)
+	if (sc.incomplete)
 		bits |= JAVA_KEYSCAN_SCREEN_SIZE;
 	for (unsigned i = 0; i < sc.sized.n && !(bits & JAVA_KEYSCAN_SCREEN_SIZE); i++)
 		if (is_screen(&sc, sc.sized.v[i]))

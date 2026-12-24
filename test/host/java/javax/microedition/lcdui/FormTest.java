@@ -237,6 +237,251 @@ public final class FormTest {
 		check("a gauge keeps within its range", bad == null, bad);
 	}
 
+	/* The rows of the screen, from its content's top, that have the mark's colour at their left. */
+	private static int marked(Form f) {
+		int first = -1;
+		for (int y = f.contentTop(); y < d.sh && first < 0; y++)
+			if ((d.screen[y * d.sw + 2] & 0xffffff) == 0xd0e0ff)
+				first = y - f.contentTop();
+		return first;
+	}
+
+	private static void labels() {
+		Screen[] screens = {new Form("f"), new List("l", Choice.IMPLICIT, abc(3), null), new TextBox("t", "", 9, 0)};
+		for (int i = 0; i < screens.length; i++) {
+			screens[i].addCommand(new Command("Open", Command.OK, 1));
+			screens[i].addCommand(new Command("Back", Command.BACK, 1));
+			show(screens[i]);
+			int ink = 0;
+			for (int p = d.sw * (d.sh - screens[i].softkeyHeight()); p < d.screen.length; p++)
+				ink += (d.screen[p] & 0xffffff) == 0 ? 1 : 0;
+			check("the soft keys' labels are painted, " + i, ink > 20, "" + ink);
+		}
+	}
+
+	private static void groups() {
+		String[] abc = {"a", "b", "c"};
+		ChoiceGroup one = new ChoiceGroup(null, Choice.EXCLUSIVE, abc, null),
+		        many = new ChoiceGroup(null, Choice.MULTIPLE, abc, null);
+		Form f = new Form("f");
+		f.append(one);
+		f.append(many);
+		show(f);
+		int row = Font.getDefaultFont().getHeight();
+		int start = marked(f);
+		press(DOWN, 2);
+		int third = marked(f);
+		press(FIRE, 1);
+		check("a group's third choice is marked and chosen", one.getSelectedIndex() == 2 && start == 0 && third == 2 * row,
+		        one.getSelectedIndex() + " " + start + " " + third);
+		press(DOWN, 2);
+		press(FIRE, 1);
+		boolean ticked = many.isSelected(1) && f.focus == 1;
+		press(FIRE, 1);
+		check("a check box is ticked and unticked", ticked && !many.isSelected(1), "" + ticked);
+		press(UP, 2);
+		check("up enters a group at its last choice", f.focus == 0 && one.marked() == 2, f.focus + " " + one.marked());
+
+		String[] rows = new String[60];
+		for (int i = 0; i < rows.length; i++)
+			rows[i] = "row " + i;
+		ChoiceGroup tall = new ChoiceGroup("label", Choice.EXCLUSIVE, rows, null);
+		f = new Form("f");
+		f.append(tall);
+		f.append(lines(60));
+		show(f);
+		int seen = 0;
+		for (int i = 1; i < rows.length; i++) {
+			press(DOWN, 1);
+			seen += tall.marked() == i && marked(f) >= 0 ? 1 : 0;
+		}
+		check("a tall group's mark stays in view", seen == rows.length - 1, "" + seen);
+		int at = f.scrollY;
+		press(DOWN, 45);
+		int far = f.scrollY;
+		press(UP, 1);
+		check("text below a group is scrolled by lines", far > at + 40 * row && f.scrollY == far - row, at + " " + far +
+		        " " + f.scrollY);
+
+		f = new Form("f");
+		TextField top = new TextField("top", "", 5, 0), last = new TextField("last", "", 5, 0);
+		f.append(top);
+		f.append(lines(60));
+		f.append(last);
+		show(f);
+		d.setCurrentItem(last);
+		while (d.hasWork())
+			d.runWork();
+		check("setCurrentItem brings the item into view", f.scrollY > 40 * row, "" + f.scrollY);
+	}
+
+	private static void custom() {
+		final StringBuffer log = new StringBuffer();
+		CustomItem item = new CustomItem(null) {
+			protected int getMinContentWidth() {
+				return 10;
+			}
+
+			protected int getMinContentHeight() {
+				return 10;
+			}
+
+			protected int getPrefContentWidth(int h) {
+				return 10;
+			}
+
+			protected int getPrefContentHeight(int w) {
+				return 10;
+			}
+
+			protected void paint(Graphics g, int w, int h) {
+			}
+
+			protected void keyPressed(int k) {
+				log.append("press ");
+			}
+
+			protected void keyReleased(int k) {
+				log.append("release ");
+			}
+
+			protected void showNotify() {
+				log.append("show ");
+			}
+
+			protected void hideNotify() {
+				log.append("hide ");
+			}
+		};
+		Form f = new Form("f");
+		f.append(item);
+		f.append(lines(60));
+		show(f);
+		d.handleEvent(2, FIRE);
+		press(FIRE, 1);
+		d.handleEvent(2, FIRE);
+		press(DOWN, 20);
+		press(UP, 20);
+		d.setCurrent(new Form("other"));
+		d.runWork();
+		check("a custom item hears its releases and its visibility", log.toString().equals(
+		        "show press release hide show hide "), log.toString());
+	}
+
+	private static void texts() {
+		StringBuffer b = new StringBuffer("first\n");
+		for (int i = 0; i < 60; i++)
+			b.append("line ").append(i).append('\n');
+		TextBox box = new TextBox("help", b.toString(), 9999, TextField.UNEDITABLE);
+		show(box);
+		int[] top = (int[])d.screen.clone();
+		show(new TextBox("help", "first\n", 9999, TextField.UNEDITABLE));
+		int row = Font.getDefaultFont().getHeight() * d.sw, from = d.sw * box.contentTop();
+		boolean first = true;
+		for (int i = from; i < from + row; i++)
+			first &= i % d.sw >= d.sw - 2 || top[i] == d.screen[i];
+		show(box);
+		press(DOWN, 1);
+		boolean moved = !java.util.Arrays.equals(top, d.screen);
+		press(DOWN, 200);
+		int[] end = (int[])d.screen.clone();
+		press(UP, 200);
+		check("a text to read starts at its first line and scrolls", first && moved && !java.util.Arrays.equals(top, end) &&
+		        java.util.Arrays.equals(top, d.screen), first + " " + moved);
+
+		box = new TextBox("", "abc\nde\nfgh", 99, 0);
+		show(box);
+		int up = Keys.keyCode(Canvas.UP), down = Keys.keyCode(Canvas.DOWN);
+		press(up, 1);
+		int second = box.getCaretPosition();
+		press(up, 2);
+		int start = box.getCaretPosition();
+		press(down, 1);
+		check("up and down move the caret by lines", second == 6 && start == 2 && box.getCaretPosition() == 6,
+		        second + " " + start + " " + box.getCaretPosition());
+		StringBuffer w = new StringBuffer();
+		for (int i = 0; i < 200; i++)
+			w.append('w');
+		box = new TextBox("", w.toString(), 300, 0);
+		show(box);
+		int presses = 0;
+		for (int before = -1; box.getCaretPosition() != before; presses++) {
+			before = box.getCaretPosition();
+			press(up, 1);
+		}
+		check("the caret crosses wrapped lines", presses > 5 && box.getCaretPosition() < 30, presses + " " +
+		        box.getCaretPosition());
+
+		box = new TextBox("", "xyz", 3, 0);
+		show(box);
+		press(FIRE, 2);
+		boolean kept = box.getString().equals("xyz");
+		box = new TextBox("", "abcdef", 9, 0);
+		show(box);
+		box.setMaxSize(3);
+		press(Canvas.KEY_POUND, 1);
+		check("a full box keeps its text, a cut one its caret", kept && box.getString().equals("ab"), kept + " " +
+		        box.getString());
+
+		final Object[] got = new Object[1];
+		TextField field = new TextField("ro", "text", 20, TextField.UNEDITABLE);
+		Command go = new Command("Go", Command.ITEM, 1);
+		field.setDefaultCommand(go);
+		field.setItemCommandListener(new ItemCommandListener() {
+			public void commandAction(Command c, Item i) {
+				got[0] = c;
+			}
+		});
+		Form f = new Form("f");
+		f.append(field);
+		show(f);
+		press(FIRE, 1);
+		check("FIRE on a field to read runs its command", got[0] == go && d.getCurrent() == f, "");
+
+		Image red = Image.createImage(20, 20), blue = Image.createImage(20, 20);
+		Graphics g = red.getGraphics();
+		g.setColor(0xff0000);
+		g.fillRect(0, 0, 20, 20);
+		show(new List("", Choice.IMPLICIT, abc(3), new Image[] {red, blue, blue}));
+		int n = 0;
+		for (int i = 0; i < d.screen.length; i++)
+			if ((d.screen[i] & 0xffffff) == 0xff0000)
+				n++;
+		check("a list's rows are as high as their images", n == 400, "" + n);
+	}
+
+	private static String[] abc(int n) {
+		String[] s = new String[n];
+		for (int i = 0; i < n; i++)
+			s[i] = "" + (char)('a' + i);
+		return s;
+	}
+
+	private static void sizes() {
+		int m = Integer.MAX_VALUE;
+		Image im = Image.createImage(50, 50);
+		Graphics g = im.getGraphics();
+		g.setClip(5, 5, m, m);
+		boolean clip = g.getClipWidth() == 45 && g.getClipHeight() == 45;
+		g.translate(3, 3);
+		g.clipRect(5, 5, m, m);
+		clip &= g.getClipWidth() == 42;
+		g.setColor(0xff0000);
+		g.fillRect(7, 7, m, m);
+		clip &= (im.px[49 * 50 + 49] & 0xffffff) == 0xff0000;
+		final int[] painted = {0};
+		Canvas c = new Canvas() {
+			protected void paint(Graphics g) {
+				painted[0] = g.getClipWidth();
+			}
+		};
+		show(c);
+		c.repaint(9, 9, 1, 1);
+		c.repaint(5, 5, m, m);
+		d.runWork();
+		check("a size of MAX_VALUE reaches the edge", clip && painted[0] == d.sw - 5, clip + " " + painted[0]);
+	}
+
 	private static String typed(int constraint, int[] keys) {
 		TextBox box = new TextBox("", "", 9, constraint);
 		show(box);
@@ -257,7 +502,7 @@ public final class FormTest {
 
 	public static int run() {
 		Display before = Display.instance();
-		for (int i = 0; i < 4; i++) {
+		for (int i = 0; i < 9; i++) {
 			try {
 				if (i == 0)
 					choices();
@@ -265,8 +510,18 @@ public final class FormTest {
 					forms();
 				else if (i == 2)
 					items();
-				else
+				else if (i == 3)
 					numbers();
+				else if (i == 4)
+					groups();
+				else if (i == 8)
+					labels();
+				else if (i == 5)
+					custom();
+				else if (i == 6)
+					texts();
+				else
+					sizes();
 			} catch (RuntimeException e) {
 				check("section " + i, false, e.toString());
 			}

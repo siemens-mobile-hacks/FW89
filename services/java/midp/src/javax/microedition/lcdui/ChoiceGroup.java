@@ -5,7 +5,8 @@ import java.util.Vector;
 import fw89.midp.Keys;
 
 /* FW89's choice group (doc/java.md): the choices one below the other, each with a radio
-   button (EXCLUSIVE, POPUP) or a check box (MULTIPLE); Fire toggles the focused one. */
+   button (EXCLUSIVE, POPUP) or a check box (MULTIPLE); up and down move the mark in the group,
+   Fire toggles the marked one. */
 public class ChoiceGroup extends Item implements Choice {
 	private final Vector fonts = new Vector();
 	Vector strings = new Vector(), images = new Vector(), selected = new Vector();
@@ -171,34 +172,38 @@ public class ChoiceGroup extends Item implements Choice {
 		return h;
 	}
 
-	int rowHeight(int w) {
-		int h = 0;
-		for (int i = 0; i < strings.size(); i++) {
-			int rh = textHeight(i, w);
-			Image img = (Image)images.elementAt(i);
-			if (img != null)
-				rh = Math.max(rh, img.getHeight());
-			h += rh;
-		}
-		return h;
+	int rowHeight(int i, int w) {
+		Image img = (Image)images.elementAt(i);
+		return img == null ? textHeight(i, w) : Math.max(textHeight(i, w), img.getHeight());
+	}
+
+	/* Where choice i starts, from the item's top. */
+	int rowTop(int i, int w) {
+		int y = labelHeight(null, w);
+		for (int k = 0; k < i; k++)
+			y += rowHeight(k, w);
+		return y;
 	}
 
 	int height(Form form, int w) {
-		return labelHeight(form, w) + rowHeight(w) + 2;
+		return rowTop(strings.size(), w) + 2;
 	}
 
-	int choice; /* the focused choice while the item is the form's focus */
+	int choice; /* the marked choice while the item is the form's focus */
+
+	/* The marked choice, after deletions too. */
+	int marked() {
+		return choice >= 0 && choice < strings.size() ? choice : 0;
+	}
 
 	void paint(Form form, Graphics g, int x, int y, int w, boolean focused) {
 		if (label != null)
 			y = Screen.drawWrapped(g, label, x, y, w, Integer.MAX_VALUE);
 		Font f = g.getFont();
 		for (int i = 0; i < strings.size(); i++) {
-			int rh = textHeight(i, w);
+			int rh = rowHeight(i, w);
 			Image img = (Image)images.elementAt(i);
-			if (img != null)
-				rh = Math.max(rh, img.getHeight());
-			if (focused && i == choice) {
+			if (focused && i == marked()) {
 				g.setColor(0xd0e0ff);
 				g.fillRect(x, y, w, rh);
 			}
@@ -226,10 +231,9 @@ public class ChoiceGroup extends Item implements Choice {
 
 	boolean key(Form form, int type, int keyCode, int game) {
 		int n = strings.size();
-		if (type != 1 || n == 0)
+		if (type != 1 && type != 3 || n == 0)
 			return false;
-		if (choice < 0 || choice >= n)
-			choice = 0;
+		choice = marked();
 		if (game == Canvas.UP && choice > 0) {
 			choice--;
 			return true;
@@ -238,8 +242,8 @@ public class ChoiceGroup extends Item implements Choice {
 			choice++;
 			return true;
 		}
-		if (game == Canvas.FIRE || keyCode == Keys.softLeft()) {
-			if (type == MULTIPLE)
+		if (type == 1 && (game == Canvas.FIRE || keyCode == Keys.softLeft())) {
+			if (this.type == MULTIPLE)
 				setSelectedIndex(choice, !isSelected(choice));
 			else
 				setSelectedIndex(choice, true);

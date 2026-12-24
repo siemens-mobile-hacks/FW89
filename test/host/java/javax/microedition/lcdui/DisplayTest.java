@@ -257,6 +257,257 @@ public final class DisplayTest {
 		check("an alert wraps its text", end >= Font.getDefaultFont().getHeight() * 2, "" + end);
 	}
 
+	private static void loop(long ms) throws InterruptedException {
+		for (long end = System.currentTimeMillis() + ms; System.currentTimeMillis() < end; Thread.sleep(1))
+			while (d.hasWork())
+				d.runWork();
+	}
+
+	/* An alert over a canvas: what the listener hears when KEY comes (0: none) and time passes. */
+	private static String heard(int commands, int timeout, int key, String text) throws Exception {
+		fresh();
+		final StringBuffer got = new StringBuffer();
+		Screened a = new Screened("a");
+		Alert alert = new Alert("", text, null, null);
+		alert.setTimeout(timeout);
+		for (int i = 0; i < commands; i++)
+			alert.addCommand(new Command("c" + i, Command.SCREEN, i));
+		alert.setCommandListener(new CommandListener() {
+			public void commandAction(Command c, Displayable s) {
+				got.append(c == Alert.DISMISS_COMMAND ? "dismiss " : c.getLabel() + " ");
+			}
+		});
+		d.setCurrent(alert, a);
+		loop(5);
+		if (key != 0)
+			d.handleEvent(1, key);
+		loop(30);
+		return got.append(d.getCurrent() == alert ? "stays" : "gone").toString();
+	}
+
+	private static void alertCommands() throws Exception {
+		int fire = Canvas.KEY_NUM5, never = Alert.FOREVER;
+		StringBuffer longText = new StringBuffer();
+		for (int i = 0; i < 60; i++)
+			longText.append("line ").append(i).append('\n');
+		String[][] cases = {
+			{"a key", heard(0, never, fire, "x"), "dismiss stays"},
+			{"a soft key", heard(0, never, Keys.softRight(), "x"), "dismiss stays"},
+			{"the timeout", heard(0, 10, 0, "x"), "dismiss stays"},
+			{"the timeout, one command", heard(1, 10, 0, "x"), "c0 stays"},
+			{"a key, one command", heard(1, never, fire, "x"), "c0 stays"},
+			{"the timeout, two commands", heard(2, 10, 0, "x"), "stays"},
+			{"a key, two commands", heard(2, never, fire, "x"), "stays"},
+			{"the timeout, a text to scroll", heard(0, 10, 0, longText.toString()), "stays"},
+			{"the left soft key, one command", heard(1, never, Keys.softLeft(), "x"), "c0 stays"},
+		};
+		for (int i = 0; i < cases.length; i++)
+			check("an alert's listener hears " + cases[i][0], cases[i][1].equals(cases[i][2]), cases[i][1]);
+
+		fresh();
+		Alert alert = new Alert("", "x", null, null);
+		check("an alert stays for ever by default", alert.getTimeout() == Alert.FOREVER && Alert.FOREVER == -2, "");
+		d.setCurrent(alert, new Screened("a"));
+		d.runWork();
+		int[] bare = (int[])d.screen.clone();
+		alert.addCommand(Alert.DISMISS_COMMAND);
+		loop(1);
+		boolean none = java.util.Arrays.equals(bare, d.screen);
+		alert.addCommand(new Command("Yes", Command.OK, 1));
+		alert.addCommand(new Command("No", Command.CANCEL, 2));
+		loop(1);
+		int bar = 0;
+		for (int i = d.sw * (d.sh - Font.getDefaultFont().getHeight()); i < d.screen.length; i++)
+			if (d.screen[i] != bare[i] && (d.screen[i] & 0xffffff) == 0)
+				bar++;
+		check("an alert's commands are at the soft keys", none && bar > 10, none + " " + bar);
+
+		Gauge gauge = new Gauge(null, false, 10, 5);
+		alert = new Alert("", longText.toString(), null, null);
+		int[] bad = {0};
+		Gauge[] refused = {new Gauge("label", false, 10, 5), new Gauge(null, true, 10, 5), new Gauge(null, false, 1, 0)};
+		new Form("").append(refused[2]);
+		for (int i = 0; i < refused.length; i++) {
+			try {
+				alert.setIndicator(refused[i]);
+			} catch (IllegalArgumentException e) {
+				bad[0]++;
+			}
+		}
+		alert.setIndicator(gauge);
+		try {
+			new Alert("").setIndicator(gauge);
+		} catch (IllegalArgumentException e) {
+			bad[0]++;
+		}
+		check("an alert refuses a gauge that is no indicator", bad[0] == 4 && alert.getIndicator() == gauge, "" + bad[0]);
+		d.setCurrent(alert, new Screened("a"));
+		loop(1);
+		int[] top = (int[])d.screen.clone();
+		boolean below = !has(0x808080);
+		for (int i = 0; i < 100; i++)
+			d.handleEvent(1, Canvas.KEY_NUM8);
+		loop(1);
+		boolean end = has(0x808080);
+		for (int i = 0; i < 100; i++)
+			d.handleEvent(1, Canvas.KEY_NUM2);
+		loop(1);
+		check("a long alert scrolls to its indicator and back", below && end &&
+		        java.util.Arrays.equals(top, d.screen) && d.getCurrent() == alert, below + " " + end);
+	}
+
+	private static boolean has(int rgb) {
+		for (int i = 0; i < d.screen.length; i++)
+			if ((d.screen[i] & 0xffffff) == rgb)
+				return true;
+		return false;
+	}
+
+	/* A callback that shows a canvas and paints it before it returns. */
+	private static void early() throws Exception {
+		fresh();
+		Screened a = new Screened("a"), b = new Screened("b");
+		a.setFullScreenMode(true);
+		d.setCurrent(a);
+		for (int i = 0; i < 3; i++) {
+			a.repaint();
+			a.serviceRepaints();
+		}
+		String paint = ", paint a " + full();
+		check("a loading loop paints each time, after showNotify", log.toString().equals("[show a, size a" +
+		        paint + paint + paint + "]"), log.toString());
+		log.removeAllElements();
+		loop(1);
+		check("the event loop tells nobody again", log.isEmpty(), log.toString());
+		d.setCurrent(b);
+		b.repaint();
+		b.serviceRepaints();
+		check("the screen before is hidden first", log.toString().equals("[hide a, show b, paint b " +
+		        full() + "]") && !a.isShown() && b.isShown(), log.toString());
+
+		log.removeAllElements();
+		final Screened c = new Screened("c");
+		d.setCurrent(c);
+		join(start(new Runnable() {
+			public void run() {
+				c.repaint();
+				c.serviceRepaints();
+			}
+		}), 3000);
+		boolean waits = log.isEmpty();
+		loop(1);
+		check("another thread's paint waits for showNotify", waits && log.toString().startsWith("[hide b, show c, paint c"),
+		        waits + " " + log);
+
+		fresh();
+		final Screened late = new Screened("late");
+		Screened slow = new Screened("slow") {
+			protected void hideNotify() {
+				super.hideNotify();
+				try {
+					join(start(new Runnable() {
+						public void run() {
+							late.repaint();
+							late.serviceRepaints();
+						}
+					}), 3000);
+				} catch (InterruptedException e) {
+				}
+			}
+		};
+		d.setCurrent(slow);
+		loop(1);
+		log.removeAllElements();
+		d.setCurrent(late);
+		loop(1);
+		check("nor while the screen before is told", log.toString().startsWith("[hide slow, show late, paint late"),
+		        log.toString());
+
+		fresh();
+		GameCanvas game = new GameCanvas(false) {
+		};
+		d.setCurrent(game);
+		Graphics g = game.getGraphics();
+		g.setColor(0x123456);
+		g.fillRect(0, 0, d.cw, d.ch);
+		game.flushGraphics();
+		check("a game canvas flushes before the callback ends", (d.screen[0] & 0xffffff) == 0x123456, "");
+	}
+
+	private static void softKeys() throws Exception {
+		fresh();
+		final StringBuffer keys = new StringBuffer();
+		class Heard extends GameCanvas {
+			Heard() {
+				super(false);
+			}
+
+			protected void keyPressed(int k) {
+				keys.append('p').append(k);
+			}
+
+			protected void keyRepeated(int k) {
+				keys.append('t').append(k);
+			}
+
+			protected void keyReleased(int k) {
+				keys.append('r').append(k);
+			}
+		}
+		Heard game = new Heard();
+		d.setCurrent(game);
+		d.runWork();
+		int left = Keys.softLeft();
+		d.handleEvent(1, left);
+		d.handleEvent(3, left);
+		d.handleEvent(2, left);
+		check("a canvas without commands hears a soft key's release", keys.toString().equals("p" + left + "t" +
+		        left + "r" + left), keys.toString());
+		keys.setLength(0);
+		final StringBuffer ran = new StringBuffer();
+		game.addCommand(new Command("one", Command.SCREEN, 1));
+		game.addCommand(new Command("two", Command.SCREEN, 2));
+		game.setCommandListener(new CommandListener() {
+			public void commandAction(Command c, Displayable s) {
+				ran.append(c.getLabel());
+			}
+		});
+		game.getKeyStates();
+		int[] menu = {left, Keys.softRight(), left, Canvas.KEY_NUM8, Canvas.KEY_NUM5};
+		for (int i = 0; i < menu.length; i++) {
+			d.handleEvent(1, menu[i]);
+			d.handleEvent(2, menu[i]);
+			if (i == 1)
+				check("the right soft key closes the menu", ran.length() == 0, ran.toString());
+		}
+		check("the menu's keys aren't the game's", ran.toString().equals("two") && game.getKeyStates() == 0,
+		        ran + " " + game.getKeyStates() + " " + keys);
+	}
+
+	/* A ticker's new text is painted, one wider than the screen runs. */
+	private static void tickers() throws Exception {
+		fresh();
+		Form f = new Form("f");
+		Ticker t = new Ticker("a");
+		f.setTicker(t);
+		d.setCurrent(f);
+		loop(1);
+		boolean still = d.waitTime() == -1;
+		int[] before = (int[])d.screen.clone();
+		StringBuffer b = new StringBuffer();
+		for (int i = 0; i < 40; i++)
+			b.append("news ").append(i);
+		t.setString(b.toString());
+		loop(1);
+		int[] set = (int[])d.screen.clone();
+		loop(300);
+		check("a ticker shows its new text and runs", still && !java.util.Arrays.equals(before, set) &&
+		        !java.util.Arrays.equals(set, d.screen), "");
+		d.setCurrent(new Screened("a"));
+		loop(300);
+		check("a hidden ticker stands still", d.waitTime() == -1, "" + d.waitTime());
+	}
+
 	/* The pixels of the menu's chosen row. */
 	private static int marked() {
 		int n = 0;
@@ -352,7 +603,7 @@ public final class DisplayTest {
 
 	public static int run() throws Exception {
 		Display before = Display.instance();
-		for (int i = 0; i < 7; i++) {
+		for (int i = 0; i < 11; i++) {
 			try {
 				if (i == 0)
 					locks();
@@ -366,8 +617,16 @@ public final class DisplayTest {
 					menus();
 				else if (i == 5)
 					timers();
-				else
+				else if (i == 6)
 					pixels();
+				else if (i == 7)
+					alertCommands();
+				else if (i == 8)
+					early();
+				else if (i == 9)
+					softKeys();
+				else
+					tickers();
 			} catch (Exception e) {
 				e.printStackTrace();
 				check("section " + i, false, e.toString());

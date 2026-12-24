@@ -158,9 +158,7 @@ static int options_path(const char *jar, char *path, size_t len) {
 	if (!jar)
 		return -EINVAL;
 	const char *base = strrchr(jar, '/') ? strrchr(jar, '/') + 1 : jar;
-	size_t n = strlen(base);
-	if (n > 4 && strcmp(base + n - 4, ".jar") == 0)
-		n -= 4;
+	size_t n = java_suite_len(base);
 	if (n == 0 || n > FW89_JAVA_NAME_MAX || memchr(base, '\n', n))
 		return -EINVAL;
 	snprintf(path, len, "%s/%.*s", JAVA_OPTIONS_DIR, (int)n, base);

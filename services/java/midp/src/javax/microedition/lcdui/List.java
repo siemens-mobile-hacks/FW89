@@ -212,8 +212,12 @@ public class List extends Screen implements Choice {
 		int w = getWidth();
 		int top = 0;
 		int row = f.getHeight() + 2;
-		for (int i = 0; i < fonts.size(); i++)
+		for (int i = 0; i < fonts.size(); i++) {
 			row = Math.max(row, getFont(i).getHeight() + 2);
+			Image img = (Image)images.elementAt(i);
+			if (img != null)
+				row = Math.max(row, img.getHeight() + 2);
+		}
 		if (focus * row + row > h)
 			top = focus * row + row - h;
 		if (strings.size() * row < h)

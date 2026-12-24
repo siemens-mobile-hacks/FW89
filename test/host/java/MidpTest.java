@@ -1072,6 +1072,14 @@ public final class MidpTest {
 		Manifest none = Manifest.parse("MIDlet-Name: None\r\n".getBytes());
 		none.addJad(new File(dir, "none.jar").getPath());
 		jad.delete();
+		File capitals = new File(dir, "CAPS.JAD");
+		out = new FileOutputStream(capitals);
+		out.write("MIDlet-1: Caps, , CapsMIDlet\n".getBytes());
+		out.close();
+		Manifest caps = Manifest.parse("MIDlet-Name: Caps\r\n".getBytes());
+		caps.addJad(new File(dir, "CAPS.JAR").getPath());
+		capitals.delete();
+		check("jad of GAME.JAR", "Caps, , CapsMIDlet".equals(caps.get("MIDlet-1")));
 		dir.delete();
 		check("jad attributes", "Old".equals(old.get("MIDlet-Name")) && "OldMIDlet".equals(
 		        Midp.midletClass(old.get("MIDlet-1"))) && "pl".equals(old.get("Lang")) &&
@@ -1206,15 +1214,23 @@ public final class MidpTest {
 		fc.addCommand(new Command("x", Command.OK, 1));
 		check("nokia full canvas", FullCanvas.KEY_SOFTKEY1 == -6 && FullCanvas.KEY_UP_ARROW == -1 &&
 		        fc.getWidth() == Native.SCREEN_W);
+		Display none = Display.instance();
+		Display.install(new Display());
 		com.nokia.mid.sound.Sound snd = new com.nokia.mid.sound.Sound(440, 100);
 		int tonesBefore = Native.tones;
 		snd.play(1);
 		check("nokia tone played", Native.tones == tonesBefore + 1);
+		int during = snd.getState();
+		Thread.sleep(110);
+		while (Display.instance().hasWork())
+			Display.instance().runWork();
 		int afterOnce = snd.getState();
+		Display.install(none);
 		snd.play(0);
 		int looping = snd.getState();
 		snd.stop();
-		check("nokia sound states", afterOnce == com.nokia.mid.sound.Sound.SOUND_STOPPED &&
+		check("nokia sound states", during == com.nokia.mid.sound.Sound.SOUND_PLAYING &&
+		        afterOnce == com.nokia.mid.sound.Sound.SOUND_STOPPED &&
 		        looping == com.nokia.mid.sound.Sound.SOUND_PLAYING && snd.getState() ==
 		        com.nokia.mid.sound.Sound.SOUND_STOPPED);
 		com.samsung.util.AudioClip clip = new com.samsung.util.AudioClip(
@@ -1496,6 +1512,29 @@ public final class MidpTest {
 		os = fc.openOutputStream(6);
 		os.write("there".getBytes());
 		os.close();
+		File full = new File(data, "Books/full.txt");
+		javax.microedition.io.file.FileConnection cut = (javax.microedition.io.file.FileConnection)
+		        javax.microedition.io.Connector.open("file:///0:/Books/full.txt");
+		cut.create();
+		os = cut.openOutputStream();
+		os.write(new byte[100]);
+		Native.closeFails = true;
+		boolean told = false;
+		try {
+			os.close();
+		} catch (IOException e) {
+			told = true;
+		}
+		boolean bitmap = false;
+		try {
+			Bitmaps.writeBmp(Image.createImage(4, 4), full.getPath());
+		} catch (IOException e) {
+			bitmap = true;
+		}
+		Native.closeFails = false;
+		os.close();
+		full.delete();
+		check("a full flash at the close is an IOException", told && bitmap, told + " " + bitmap);
 		InputStream is = fc.openInputStream();
 		byte[] b = new byte[32];
 		int n = is.read(b);
@@ -1549,6 +1588,28 @@ public final class MidpTest {
 		sf.write(fd, new byte[] {1, 2, 3}, 0, 3);
 		check("siemens file", sf.length(fd) == 3 && com.siemens.mp.io.File.exists("0:/c.bin") == 1);
 		sf.close(fd);
+		int foreign = Native.open(data.getPath() + "/c.bin", Native.READ_WRITE);
+		int refused = 0;
+		for (int i = 0; i < 6; i++) {
+			int which = i == 5 ? fd : foreign;
+			try {
+				if (i == 0)
+					sf.read(which, new byte[1], 0, 1);
+				else if (i == 1)
+					sf.write(which, new byte[1], 0, 1);
+				else if (i == 2)
+					sf.seek(which, 0);
+				else if (i == 3)
+					sf.length(which);
+				else
+					sf.close(which);
+			} catch (IOException e) {
+				refused++;
+			}
+		}
+		check("siemens file takes only its own descriptors", refused == 6 && Native.length(foreign) == 3,
+		        "" + refused);
+		Native.close(foreign);
 		siemensCopies();
 		check("siemens file inside", com.siemens.mp.io.File.checkFileName("x.dat") ==
 		        com.siemens.mp.io.File.INSIDE_STORAGE_PATH);

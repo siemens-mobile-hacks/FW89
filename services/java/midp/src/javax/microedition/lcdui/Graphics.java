@@ -199,10 +199,15 @@ public class Graphics {
 		return clipH;
 	}
 
+	/* Where size from start on ends, at limit at most: a MIDlet's size may be MAX_VALUE. */
+	static int end(int start, int size, int limit) {
+		return (int)Math.min((long)start + size, limit);
+	}
+
 	/* The user's rectangle, moved to pixels and cut to the bounds. */
 	public void setClip(int x, int y, int width, int height) {
 		int x0 = Math.max(x + transX, 0), y0 = Math.max(y + transY, 0);
-		int x1 = Math.min(x + width + transX, bw), y1 = Math.min(y + height + transY, bh);
+		int x1 = end(x + transX, width, bw), y1 = end(y + transY, height, bh);
 		clipX = x0;
 		clipY = y0;
 		clipW = x1 > x0 ? x1 - x0 : 0;
@@ -211,7 +216,7 @@ public class Graphics {
 
 	public void clipRect(int x, int y, int width, int height) {
 		int x0 = Math.max(clipX, x + transX), y0 = Math.max(clipY, y + transY);
-		int x1 = Math.min(clipX + clipW, x + width + transX), y1 = Math.min(clipY + clipH, y + height + transY);
+		int x1 = end(x + transX, width, clipX + clipW), y1 = end(y + transY, height, clipY + clipH);
 		clipX = x0;
 		clipY = y0;
 		clipW = x1 > x0 ? x1 - x0 : 0;
@@ -238,8 +243,8 @@ public class Graphics {
 
 	public void fillRect(int x, int y, int width, int height) {
 		int xa = Math.max(x + transX, clipX), ya = Math.max(y + transY, clipY);
-		int xb = Math.min(x + width + transX, clipX + clipW);
-		int yb = Math.min(y + height + transY, clipY + clipH);
+		int xb = end(x + transX, width, clipX + clipW);
+		int yb = end(y + transY, height, clipY + clipH);
 		if (xa >= xb || ya >= yb)
 			return;
 		touched(xa, ya, xb, yb);

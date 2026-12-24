@@ -45,6 +45,8 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <string.h>
+#include <strings.h>
 
 #include "bus/bus.h"
 #include "platform/paths.h"
@@ -63,6 +65,11 @@
    read by fw89.midp.Centre, which has the path too): "centre=auto|on|off",
    "scale=fit|smooth|integer|fill|off", "size=WxH", "platform=auto|fw89|siemens". */
 #define JAVA_OPTIONS_DIR      JAVA_OWN_DIR "/options"
+/* The length of the suite's name in its jar's file name: without ".jar", in any case. */
+static inline size_t java_suite_len(const char *file) {
+	size_t n = strlen(file);
+	return n > 4 && strcasecmp(file + n - 4, ".jar") == 0 ? n - 4 : n;
+}
 #define JAVA_MIDP_MAIN        "fw89.midp.Midp" /* their entry point */
 #define JAVA_HEAP_BYTES       (1024u * 1024u) /* the Java heap of a CLDC program */
 #define JAVA_MIDP_HEAP_BYTES  (6u * 1024u * 1024u) /* of a MIDlet suite: images are int[] */

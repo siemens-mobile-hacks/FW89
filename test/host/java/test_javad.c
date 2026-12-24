@@ -45,6 +45,9 @@ void vm_shown(bool shown) {
 	shown_last = shown;
 }
 
+void vm_prepare(void) {
+}
+
 void vm_stop(void) {
 	stopped = true;
 	sem_post(&vm_end);

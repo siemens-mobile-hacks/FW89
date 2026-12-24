@@ -26,7 +26,7 @@ static void check(const char *what, int got, int want) {
 }
 
 struct buf {
-	uint8_t b[4096];
+	uint8_t b[300 * 1024];
 	size_t n;
 };
 
@@ -244,6 +244,20 @@ static int scan(const char *name, const uint8_t *code, size_t len, const char *v
 	return bits;
 }
 
+/* The scan of a jar whose one class has the byte at the offset damaged. */
+static int scan_broken(const char *name, long at) {
+	static const uint8_t ret[] = {0xb1};
+	struct buf c = {.n = 0};
+	class_file(&c, ret, sizeof(ret), NULL);
+	const char *p = jar(name, &c, true);
+	FILE *f = fopen(p, "r+b");
+	if (!f || fseek(f, at, SEEK_SET) != 0 || fputc(0xff, f) == EOF || fclose(f) != 0)
+		abort();
+	int bits = java_keyscan(p);
+	remove(p);
+	return bits;
+}
+
 int main(void) {
 	/* bipush -59, -60, -61; sipush -62 is not needed: three arrows make the set. */
 	static const uint8_t three[] = {0x10, 0xc5, 0x57, 0x10, 0xc4, 0x57, 0x10, 0xc3, 0x57, 0xb1};
@@ -295,6 +309,15 @@ int main(void) {
 	      JAVA_KEYSCAN_SCREEN_SIZE);
 	check("an object through the jar's own superclass does not", scan_sub("subo", object,
 	      "getWidth"), 0);
+	/* What a class that can't be read refers to isn't known: the whole screen. */
+	check("a class with a bad local header", scan_broken("bl", 0), JAVA_KEYSCAN_SCREEN_SIZE);
+	check("a class that does not inflate", scan_broken("bi", 30 + 8), JAVA_KEYSCAN_SCREEN_SIZE);
+	static struct buf big;
+	class_file(&big, ret, sizeof(ret), NULL);
+	big.n = 256 * 1024 + 1;
+	const char *p = jar("big", &big, true);
+	check("a class too large to read", java_keyscan(p), JAVA_KEYSCAN_SCREEN_SIZE);
+	remove(p);
 	check("missing jar", java_keyscan("/nonexistent/x.jar"), -ENOENT);
 	char bad[64];
 	snprintf(bad, sizeof(bad), "/tmp/keyscan-bad-%ld.jar", (long)getpid());

@@ -21,6 +21,8 @@ public abstract class CustomItem extends Item {
 
 	private int lastW = -1, lastH = -1;
 	private boolean inside;
+	private boolean visible;
+	private int pressed; /* the key keyPressed() heard last, whose release is due; 0: none */
 
 	protected CustomItem(String label) {
 		this.label = label;
@@ -90,6 +92,17 @@ public abstract class CustomItem extends Item {
 	protected void hideNotify() {
 	}
 
+	/* The form's: the item came into view, or left it. */
+	void visible(boolean on) {
+		if (on == visible)
+			return;
+		visible = on;
+		if (on)
+			showNotify();
+		else
+			hideNotify();
+	}
+
 	private int contentHeight(int w) {
 		int h = prefH > 0 ? prefH : getPrefContentHeight(w);
 		return Math.max(h, getMinContentHeight());
@@ -154,11 +167,13 @@ public abstract class CustomItem extends Item {
 		}
 		if (super.key(form, type, keyCode, game))
 			return true;
-		if (type == 1)
+		if (type == 1) {
+			pressed = keyCode;
 			keyPressed(keyCode);
-		else if (type == 2)
+		} else if (type == 2 && keyCode == pressed) {
+			pressed = 0;
 			keyReleased(keyCode);
-		else if (type == 3)
+		} else if (type == 3)
 			keyRepeated(keyCode);
 		return true;
 	}

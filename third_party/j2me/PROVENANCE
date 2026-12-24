@@ -120,6 +120,9 @@ Local changes (patches/, applied to the copy with git apply):
                                                combine repeated Runtime.gc hints on ARM
                                                while the heap has room and the MIDlet
                                                has not created a Java weak reference
+           0026-KNI-the-kind-of-an-            jvm_fw89_kind(): what an object is, without
+                   object.patch                 an allocation, for the checks of FW89's
+                                               natives (services/java/src/array.h)
            The build also needs a prebuilt preverify under cldc/build/share/bin/linux_i386/
            (the copy gets FW89's own build of preverifier/ instead of the shipped binary).
 

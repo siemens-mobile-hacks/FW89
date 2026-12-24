@@ -39,6 +39,21 @@ target_link_options(test_javad PRIVATE -fsanitize=address,undefined
 target_link_libraries(test_javad PRIVATE fw89_bus fw89_safefile Threads::Threads)
 add_test(NAME java.test_javad COMMAND test_javad)
 
+# A stop that comes while the VM's library is being opened (test_vm_library.c): javad.c and
+# vm_library.c with a model of the library.
+add_executable(test_vm_library test_vm_library.c "${FW89_ROOT}/services/java/src/javad.c"
+	"${FW89_ROOT}/services/java/src/vm_library.c")
+set_target_properties(test_vm_library PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+target_compile_definitions(test_vm_library PRIVATE _POSIX_C_SOURCE=200809L)
+target_include_directories(test_vm_library PRIVATE "${FW89_ROOT}/services/java/include"
+	"${FW89_ROOT}/services/java/src" "${FW89_ROOT}/platform/include")
+target_compile_options(test_vm_library PRIVATE -g -O1 -Wall -Wextra -Werror
+	-fsanitize=address,undefined -fno-sanitize-recover=all)
+target_link_options(test_vm_library PRIVATE -fsanitize=address,undefined
+	-Wl,--wrap=access,--wrap=pthread_create)
+target_link_libraries(test_vm_library PRIVATE fw89_bus fw89_safefile Threads::Threads)
+add_test(NAME java.test_vm_library COMMAND test_vm_library)
+
 # The MIDP PNG reader and the keypad scan inflate bounded zlib and raw streams.
 add_library(java_test_inflate STATIC "${FW89_ROOT}/services/java/src/inflate.c"
 	"${FW89_ROOT}/third_party/miniz/miniz.c")
@@ -67,6 +82,7 @@ target_include_directories(test_natives PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/kni
 	"${FW89_ROOT}/lib/midi/include" "${FW89_ROOT}/lib/tags/include"
 	"${FW89_ROOT}/platform/include" "${FW89_ROOT}/third_party/lodepng")
 target_compile_options(test_natives PRIVATE -g -O1 -fwrapv -Wall -Wextra -Werror)
+target_link_options(test_natives PRIVATE -Wl,--wrap=access)
 target_link_libraries(test_natives PRIVATE java_test_inflate fw89_bus Threads::Threads m)
 add_test(NAME java.test_natives COMMAND test_natives)
 

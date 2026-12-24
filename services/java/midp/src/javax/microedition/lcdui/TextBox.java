@@ -9,7 +9,8 @@ import fw89.midp.Keys;
  * keys as a multi-tap editor: the digit keys give their letters (pressing again changes the
    letter), 0 a space, * the next case, # deletes; the soft keys are the screen's commands,
  * or OK and Clear when it has none. Numeric constraints take the digits as they are, and * gives
- * the signs they allow.
+ * the signs they allow. Up and down go a line up or down; text that can't be edited has no caret
+ * and starts at its first line.
  */
 public class TextBox extends Screen {
 	public static final int ANY = 0;
@@ -33,6 +34,11 @@ public class TextBox extends Screen {
 	String text;
 	int max, constraints;
 	int caret;
+	private int top; /* the first line shown */
+	/* Where the lines of wrapped start: after a '\n', or where the screen's width ends. */
+	private int[] starts;
+	private int lines;
+	private String wrapped;
 	int pendingDigit = -1, pendingIndex;
 	int upper; /* 0: lower, 1: upper, 2: digits */
 	long pendingSince;
@@ -68,6 +74,7 @@ public class TextBox extends Screen {
 			throw new IllegalArgumentException();
 		this.text = text;
 		caret = text.length();
+		top = 0;
 		repaintChrome();
 	}
 
@@ -85,6 +92,8 @@ public class TextBox extends Screen {
 		max = maxSize;
 		if (text.length() > max)
 			text = text.substring(0, max);
+		commitPending();
+		caret = Math.min(caret, text.length());
 		return max;
 	}
 
@@ -153,9 +162,15 @@ public class TextBox extends Screen {
 	void keyEvent(int type, int keyCode) {
 		if (type != 1 && type != 3)
 			return;
-		if ((constraints & UNEDITABLE) != 0)
-			return;
 		int game = Keys.gameAction(keyCode);
+		if (!editable()) {
+			if (game == Canvas.UP || game == Canvas.DOWN) {
+				wrap();
+				top = Math.max(0, Math.min(top + (game == Canvas.UP ? -1 : 1), lines - rows(contentHeight())));
+				repaintChrome();
+			}
+			return;
+		}
 		if (keyCode == Keys.softLeft() || keyCode == Keys.softRight()) {
 			/* The display's chrome takes these when the screen has commands. */
 			if (commands.size() > 0)
@@ -189,8 +204,10 @@ public class TextBox extends Screen {
 					replacePending(LETTERS[digit].charAt(pendingIndex));
 				} else {
 					pendingIndex = 0;
+					int before = text.length();
 					typeDigit(digit, LETTERS[digit].charAt(0));
-					pendingDigit = digit;
+					if (text.length() > before)
+						pendingDigit = digit;
 				}
 				pendingSince = System.currentTimeMillis();
 				scheduleCommit();
@@ -205,6 +222,7 @@ public class TextBox extends Screen {
 				caret++;
 		} else if (game == Canvas.UP || game == Canvas.DOWN) {
 			commitPending();
+			moveLine(game == Canvas.UP ? -1 : 1);
 		} else if (keyCode == Canvas.KEY_POUND) {
 			delete();
 		}
@@ -281,71 +299,103 @@ public class TextBox extends Screen {
 		}
 	}
 
+	private boolean editable() {
+		return (constraints & UNEDITABLE) == 0;
+	}
+
+	private void wrap() {
+		if (wrapped == text)
+			return;
+		Font f = Font.getDefaultFont();
+		int n = text.length(), most = getWidth() - 4, width = 0;
+		int[] at = new int[16];
+		int count = 1;
+		for (int i = 0; i < n; i++) {
+			char c = text.charAt(i);
+			int cw = c == '\n' ? 0 : f.charWidth(c), start = -1;
+			if (c == '\n')
+				start = i + 1;
+			else if (width > 0 && width + cw > most)
+				start = i;
+			width = start < 0 ? width + cw : cw;
+			if (start < 0)
+				continue;
+			if (count == at.length) {
+				int[] more = new int[count * 2];
+				System.arraycopy(at, 0, more, 0, count);
+				at = more;
+			}
+			at[count++] = start;
+		}
+		starts = at;
+		lines = count;
+		wrapped = text;
+	}
+
+	private static int rows(int h) {
+		return Math.max(1, h / Font.getDefaultFont().getHeight());
+	}
+
+	/* The end of a line's text, before its '\n'. */
+	private int lineEnd(int line) {
+		if (line == lines - 1)
+			return text.length();
+		int end = starts[line + 1];
+		return text.charAt(end - 1) == '\n' ? end - 1 : end;
+	}
+
+	private int lineOf(int pos) {
+		int line = lines - 1;
+		while (line > 0 && starts[line] > pos)
+			line--;
+		return line;
+	}
+
+	private void moveLine(int by) {
+		wrap();
+		int from = lineOf(caret), to = from + by;
+		if (to < 0 || to >= lines)
+			return;
+		int end = lineEnd(to);
+		/* The place after a line that goes on belongs to the next line. */
+		if (to < lines - 1 && end == starts[to + 1])
+			end--;
+		caret = Math.min(starts[to] + caret - starts[from], end);
+	}
+
 	int paintContent(Graphics g, int y, int h) {
+		wrap();
 		Font f = g.getFont();
-		int lines = Math.max(1, h / f.getHeight());
-		int w = getWidth();
-		int[] ends = new int[lines + 1];
-		/* The lines of the text as wrapped: the caret's line is the last shown when needed. */
-		int start = 0, n = text.length(), line = 0;
-		int[] starts = new int[n + 1];
-		while (start < n && line < lines) {
-			int end = start;
-			while (end < n && f.substringWidth(text, start, end + 1 - start) <= w - 4)
-				end++;
-			if (end == start)
-				end++;
-			starts[line] = start;
-			ends[line] = end;
-			line++;
-			start = end;
-		}
-		int last = line;
-		/* If the caret is past the shown lines, shift the window. */
-		while (last > 0 && caret > ends[last - 1] && ends[last - 1] < n) {
-			for (int i = 1; i < last; i++) {
-				starts[i - 1] = starts[i];
-				ends[i - 1] = ends[i];
-			}
-			int s = ends[last - 2];
-			int e = s;
-			while (e < n && f.substringWidth(text, s, e + 1 - s) <= w - 4)
-				e++;
-			if (e == s)
-				e++;
-			starts[last - 1] = s;
-			ends[last - 1] = e;
-			if (e >= caret)
-				break;
-		}
+		int w = getWidth(), n = text.length(), rows = rows(h);
+		/* The letter being chosen, or the one at the caret. */
+		int cell = pendingDigit >= 0 && caret > 0 ? caret - 1 : caret, cellLine = lineOf(cell);
+		if (editable())
+			top = Math.max(cellLine - rows + 1, Math.min(top, cellLine));
+		top = Math.max(0, Math.min(top, lines - rows));
 		int yy = y;
-		for (int i = 0; i < last; i++) {
-			int s = starts[i], e = Math.min(ends[i], n);
-			boolean caretHere = caret >= s && caret <= e;
-			String lineText = text.substring(s, e);
+		for (int i = top; i < lines && i < top + rows; i++, yy += f.getHeight()) {
+			int s = starts[i];
 			g.setColor(0);
-			g.drawString(lineText, 2, yy, Graphics.TOP | Graphics.LEFT);
-			if (caretHere) {
-				int cx = 2 + f.substringWidth(text, s, caret - s);
-				int next = caret < n ? caret + 1 : caret;
-				int cw = caret < n ? f.substringWidth(text, caret, next - caret) : f.charWidth(' ');
-				if (pendingDigit >= 0 && caret > s) {
-					cx = 2 + f.substringWidth(text, s, caret - 1 - s);
-					cw = f.substringWidth(text, caret - 1, 1);
-				}
-				g.setColor(0x3050c0);
-				g.fillRect(cx, yy, cw, f.getHeight());
-				g.setColor(0xffffff);
-				int cs = pendingDigit >= 0 && caret > s ? caret - 1 : caret;
-				if (cs < n)
-					g.drawString(text.substring(cs, cs + 1), cx, yy, Graphics.TOP | Graphics.LEFT);
-			}
-			yy += f.getHeight();
+			g.drawSubstring(text, s, lineEnd(i) - s, 2, yy, Graphics.TOP | Graphics.LEFT);
+			if (!editable() || i != cellLine)
+				continue;
+			boolean letter = cell < n && text.charAt(cell) != '\n';
+			int cx = 2 + f.substringWidth(text, s, cell - s);
+			g.setColor(0x3050c0);
+			g.fillRect(cx, yy, f.charWidth(letter ? text.charAt(cell) : ' '), f.getHeight());
+			g.setColor(0xffffff);
+			if (letter)
+				g.drawSubstring(text, cell, 1, cx, yy, Graphics.TOP | Graphics.LEFT);
 		}
 		if (upper == 1)
-			g.drawString("Abc", w - 2, y + last * f.getHeight(), Graphics.TOP | Graphics.RIGHT);
+			g.drawString("Abc", w - 2, yy, Graphics.TOP | Graphics.RIGHT);
 		else if (upper == 2)
-			g.drawString("123", w - 2, y + last * f.getHeight(), Graphics.TOP | Graphics.RIGHT);
+			g.drawString("123", w - 2, yy, Graphics.TOP | Graphics.RIGHT);
+		if (!editable() && lines > rows) {
+			int bar = Math.max(8, h * rows / lines);
+			g.setColor(0x808080);
+			g.fillRect(w - 2, y + (h - bar) * top / (lines - rows), 2, bar);
+		}
 		return yy;
 	}
 }

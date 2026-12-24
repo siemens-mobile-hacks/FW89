@@ -271,6 +271,7 @@ static void handle(struct bus *b, const struct bus_msg *m, size_t size) {
 			midlet = is_midlet;
 			/* Before the reply: a JAVA_REQ_SHOWN the starter sends after it is not undone. */
 			vm_shown(true);
+			vm_prepare();
 			/* The run is RUNNING before its thread exists: the VM draws and prints at
 			 * once, and a reader of the status (the Java app, on its first event)
 			 * must not get the state of the run before. */

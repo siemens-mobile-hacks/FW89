@@ -431,10 +431,12 @@ public class FileConn implements com.siemens.mp.io.file.FileConnection {
 			}
 		}
 
-		public void close() {
-			if (fd >= 0)
-				Native.close(fd);
+		/* A full flash may show only here. */
+		public void close() throws IOException {
+			int r = fd < 0 ? 0 : Native.close(fd);
 			fd = -1;
+			if (r < 0)
+				throw new IOException("close " + r);
 		}
 	}
 }

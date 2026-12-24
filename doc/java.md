@@ -59,8 +59,13 @@ package a run fails with `-ENOPKG` and javad logs `no Java VM`.
 - **A CLDC program** runs its main class. **A MIDlet suite** runs `fw89.midp.Midp`, which reads the
   manifest and the `.jad`, picks the key set and the canvas's place, creates the class of
   `MIDlet-1`, calls `startApp()` and runs the display's event loop.
-- **The class path** is the jar and, for a MIDlet, `/rom/midp20.jar`, read in place from the image's
-  ROMFS. A CLDC program gets the jar alone.
+- **The class path** of a MIDlet is `/rom/midp20.jar`, read in place from the image's ROMFS, and the
+  jar after it: as MIDP 2.0 asks, a suite can't replace the platform's classes. Some games bring
+  copies of a vendor's API whose methods do nothing; FW89's are used instead. A CLDC program gets the
+  jar alone.
+- **FW89's natives** are for the classes of `midp20.jar`; a CLDC program that declares them gets an
+  `UnsatisfiedLinkError`. Each checks its arrays' types and lengths itself (`services/java/src/array.h`)
+  and takes only descriptors it opened.
 - **Class files** of version 45.3 to 48 load. A newer javac's output must be rewritten before it is
   preverified, as `build_midlets.py` does.
 - **The VM's own packages come from its ROM only:** `java.*`, `com.sun.cldc.*` and
@@ -96,7 +101,27 @@ wait: unblocking a thread twice corrupts the VM's list.
   first.
 - `serviceRepaints()` waits up to 500 ms for the paint. After that it returns, and the repaint stays
   for the event loop.
+- A callback can show a canvas and paint it before it returns (a loading bar in `startApp()`):
+  `serviceRepaints()` on the event loop's thread first calls `hideNotify()`, `showNotify()` and
+  `sizeChanged()`, then paints. On another thread it leaves a canvas that isn't shown yet to the event
+  loop. `flushGraphics()` reaches the screen from `setCurrent()` on.
 - `Display.setCurrent(null)` keeps the screen. A null command is ignored.
+
+### Forms, lists, alerts and text boxes
+
+- **A form's Up and Down** move the mark inside a `ChoiceGroup` (a blue row), then to the next item
+  or by a line of the form. Fire chooses the marked choice or ticks and unticks it.
+- **An alert** follows MIDP 2.0. Its timeout and the keys give its one command, `DISMISS_COMMAND`
+  when it has none, to the listener, which must then set the next screen. Without a listener the
+  next screen comes by itself. With two commands or more, or a message longer than the screen (Up and
+  Down scroll it), the timeout doesn't count. More lenient than MIDP: every negative timeout is
+  `FOREVER`, and 0 is allowed.
+- **A text box** moves its caret by lines with Up and Down. `UNEDITABLE` text starts at its first line
+  and scrolls.
+- **A ticker** wider than the screen runs, four steps a second.
+- The left soft key opens the menu of all commands when there are two or more, the right one runs the
+  command that leaves; in the menu the right one closes it. A canvas without commands gets the soft
+  keys' presses, repeats and releases.
 
 ### Stopping a program
 
@@ -300,7 +325,10 @@ length and the record's bytes, all big-endian.
   Files with a plain mixed-case name (`Save.db`) are renamed at a run's first use of the stores; one
   that can't be renamed stays in use under its name.
 - A store closes with as many `closeRecordStore()` calls as it had openers. `getSizeAvailable()` is
-  what `/data` has free, at most 1 MiB. Suites share no stores.
+  what `/data` has free, at most 1 MiB.
+- **A suite is known by its jar's file name**, without `.jar`: suites with different names share no
+  stores, two jars of the same name in different folders share their stores and options. A jar whose
+  ending has capitals (`GAME.JAR`) once had it in the directory's name; such a directory stays in use.
 - `nextRecordId()` and `previousRecordId()` of an enumeration move and throw
   `InvalidRecordIDException` at the end: Chess Master's start loops until they do.
 

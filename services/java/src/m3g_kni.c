@@ -222,10 +222,9 @@ void Java_fw89_m3g_Render_draw(void) {
 	KNI_ReturnVoid();
 }
 
+/* An empty rectangle is not in the picture: its width may wrap to a positive one in m3g.c. */
 static bool rect_in(int x0, int y0, int x1, int y1, int scan, jint len) {
-	if (x1 <= x0 || y1 <= y0)
-		return true;
-	return x0 >= 0 && y0 >= 0 && x1 <= scan && scan > 0 && (int64_t)y1 * scan <= len;
+	return x1 > x0 && y1 > y0 && x0 >= 0 && y0 >= 0 && x1 <= scan && (int64_t)y1 * scan <= len;
 }
 
 /* clear(dst, scan, depth, x0, y0, x1, y1, argb, color, depth, targetAlpha) */
@@ -250,7 +249,7 @@ void Java_fw89_m3g_Render_clear(void) {
 	t.depth = typed(depth, ty.s, &zlen);
 	if (t.depth && zlen < dlen)
 		t.depth = NULL;
-	if (t.px && x1 > x0 && y1 > y0 && rect_in(x0, y0, x1, y1, scan, dlen))
+	if (t.px && rect_in(x0, y0, x1, y1, scan, dlen))
 		m3g_clear(&t, x0, y0, x1, y1, (uint32_t)argb, color, dz, ta);
 	KNI_EndHandles();
 	KNI_ReturnVoid();

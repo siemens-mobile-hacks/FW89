@@ -70,7 +70,7 @@ developer documentation.
 | Class | Suites | FW89 |
 |---|---|---|
 | `FullCanvas` | 960 | A `Canvas` in full-screen mode. `addCommand` and `setCommandListener` are ignored; Nokia's throw. The `KEY_*` constants are Nokia's codes. |
-| `Sound`, `SoundListener` | 790 | Data that is an SMF plays through the DSP's synth, whatever the type ([java.md](java.md), "Sound"): PLAYING, then STOPPED at its end; `play(0)` loops for ever. Tones play through audiod's tone, 4095 ms at most. Other data is silent: `play(n)` with n > 0 reports PLAYING, then STOPPED at once; `play(0)` stays playing until `stop()`. Listeners hear the changes through `Display.callSerially`. |
+| `Sound`, `SoundListener` | 790 | Data that is an SMF plays through the DSP's synth, whatever the type ([java.md](java.md), "Sound"): PLAYING, then STOPPED at its end; `play(0)` loops for ever. Tones play once through audiod's tone, 4095 ms at most, and report STOPPED after their length. Other data is silent: `play(n)` with n > 0 reports PLAYING, then STOPPED after a second; `play(0)` stays playing until `stop()`. Listeners hear the changes through `Display.callSerially`. |
 | `DeviceControl` | 518 | `setLights` and `flashLights` light the backlight through powerd. `startVibra` uses the vibrator request. |
 | `DirectUtils` | 421 | `getDirectGraphics(Graphics)`. `createImage(w, h, argb)` is a mutable image filled with the colour, transparency included. `createImage(byte[], …)` gives a mutable copy; bad data is an `IllegalArgumentException`. |
 | `DirectGraphics` | 409 | `fw89.midp.NokiaGraphics`, below. |

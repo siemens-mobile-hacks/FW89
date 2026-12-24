@@ -76,6 +76,11 @@ public class GraphChecks {
 		} catch (IOException expected) {
 			// The number of animation references exceeds the record length.
 		}
+		/* A file inside a larger array, with other data around it. */
+		byte[] one = model(2, 0), packed = new byte[one.length * 3];
+		System.arraycopy(one, 0, packed, one.length, one.length);
+		if (Loader.load(packed, one.length).length != 40)
+			throw new AssertionError("a file at an offset loses objects");
 		int[] bad = {-1, 1, 3, 42, 43};
 		for (int j = 0; j < bad.length; j++) {
 			int i = bad[j];

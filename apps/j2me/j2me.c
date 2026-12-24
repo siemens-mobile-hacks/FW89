@@ -362,7 +362,9 @@ static bool midlet_key(fw89_screen *s, const struct fw89_key *k) {
 	if (k->role == FW89_ROLE_END && k->type == FW89_KEY_PRESS)
 		return false;
 	if (((struct state *)fw89_app_data(fw89_screen_app(s)))->ended) {
-		fw89_screen_pop(s);
+		/* Not the release of the key that ended it. */
+		if (k->type == FW89_KEY_PRESS)
+			fw89_screen_pop(s);
 		return true;
 	}
 	fw89_java_key(k);

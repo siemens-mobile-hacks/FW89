@@ -170,8 +170,13 @@ static int run(const jchar *classpath, const char *main, bool midlet, char *argv
 	code = JVM_CleanUp();
 	if (running.stop)
 		code = -EINTR;
-	else if (running.exited)
-		code = running.exit_code;
+	else {
+		if (running.exited)
+			code = running.exit_code;
+		/* The program's own: a negative one would be an errno of vm_run()'s. */
+		if (code < 0)
+			code = code & 0xff ? code & 0xff : 1;
+	}
 	return code;
 }
 
@@ -539,8 +544,14 @@ int JVMSPI_HandleOutOfMemory(const int isolate_id, const int limit, const int re
 	return JVMSPI_IGNORE;
 }
 
+void vm_prepare(void) {
+	memset(&running, 0, sizeof(running));
+	midp_events_clear();
+}
+
 int vm_run(struct bus *bus, const char *path, const char *main) {
-	/* The jar's path and FW89's MIDP classes after it. */
+	/* FW89's MIDP classes come before the jar's: a suite can't replace the platform's (MIDP 2.0),
+	   and games bring empty copies of the vendors' APIs that would. */
 	jchar classpath[JAVA_PATH_MAX + sizeof(JAVA_MIDP_JAR) + 2];
 	char cp[sizeof(classpath) / sizeof(classpath[0])];
 	char suite[40];
@@ -558,14 +569,11 @@ int vm_run(struct bus *bus, const char *path, const char *main) {
 		code = -ENAMETOOLONG;
 		goto out;
 	}
-	strcpy(suite, base);
-	if (n > 4 && strcmp(suite + n - 4, ".jar") == 0)
-		suite[n - 4] = 0;
+	snprintf(suite, sizeof(suite), "%.*s", (int)java_suite_len(base), base);
+	midp_set_suite(midlet ? suite : "", midlet ? base : "");
 
-	if (midlet) {
-		midp_set_suite(suite);
-		snprintf(cp, sizeof(cp), "%s;%s", path, JAVA_MIDP_JAR);
-	}
+	if (midlet)
+		snprintf(cp, sizeof(cp), "%s;%s", JAVA_MIDP_JAR, path);
 	else
 		snprintf(cp, sizeof(cp), "%s", path);
 	if (strlen(cp) >= sizeof(classpath) / sizeof(classpath[0])) {
@@ -574,9 +582,7 @@ int vm_run(struct bus *bus, const char *path, const char *main) {
 	}
 	java_path_utf16(cp, classpath);
 
-	memset(&running, 0, sizeof(running));
 	running.bus = bus;
-	midp_events_clear();
 #ifdef FW89_DEBUG
 	/* A file named "trace" in JAVA_OWN_DIR switches on the VM's trace of the classes and the
 	   jars it loads; the debug console shows it (JVMSPI_PrintRaw). */
@@ -654,5 +660,6 @@ out:
 	vm_last_ms = (uint32_t)(end.tv_sec - start.tv_sec) * 1000u + end.tv_nsec / 1000000u -
 	        start.tv_nsec / 1000000u;
 	java_output_notify(bus);
+	vm_prepare();
 	return code;
 }

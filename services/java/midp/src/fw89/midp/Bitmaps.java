@@ -96,8 +96,8 @@ public final class Bitmaps {
 		if (fd < 0)
 			throw new java.io.IOException("create " + path + ": " + fd);
 		int n = Native.write(fd, b, 0, b.length);
-		Native.close(fd);
-		if (n != b.length)
+		/* A full flash may show only here. */
+		if (Native.close(fd) != 0 || n != b.length)
 			throw new java.io.IOException("write " + path);
 	}
 

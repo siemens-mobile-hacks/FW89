@@ -152,6 +152,8 @@ public class TextField extends Item {
 	}
 
 	boolean key(Form form, int type, int keyCode, int game) {
+		if (!editable())
+			return super.key(form, type, keyCode, game);
 		if (type == 1 && (game == Canvas.FIRE || keyCode == Keys.softLeft())) {
 			Display.instance().editText(this);
 			return true;

@@ -129,12 +129,12 @@ public abstract class Displayable {
 	/* A soft key: the right one runs the leaving command, the left one opens the menu; with
 	   one command the left key runs it. */
 	boolean softKey(int key, int type) {
-		if (type != 1)
-			return true;
 		Vector commands = softCommands();
 		/* Without commands the keys are the screen's (a game's canvas reads them). */
 		if (commands.size() == 0)
 			return false;
+		if (type != 1)
+			return true;
 		Command run = null;
 		if (key == Keys.softRight() && commands.size() > 1)
 			run = rightCommand();

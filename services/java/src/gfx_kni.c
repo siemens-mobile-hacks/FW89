@@ -10,19 +10,14 @@
 #include <kni.h>
 #include <sni.h>
 
+#include "array.h"
 #include "gfx.h"
 #include "inflate.h"
 
-static void *array(jobject arr, jint *len) {
-	*len = KNI_IsNullHandle(arr) ? 0 : KNI_GetArrayLength(arr);
-	return *len > 0 ? SNI_GetRawArrayPointer(arr) : NULL;
-}
-
-/* Whether the rectangle [x0, x1) x [y0, y1) of an array of len pixels, scan per line, is in it. */
+/* Whether the rectangle [x0, x1) x [y0, y1) of an array of len pixels, scan per line, is in it.
+   An empty one is not: its width may wrap to a positive one in what draws it. */
 static bool rect_inside(int x0, int y0, int x1, int y1, int scan, jint len) {
-	if (x1 <= x0 || y1 <= y0)
-		return true;
-	return x0 >= 0 && y0 >= 0 && x1 <= scan && (int64_t)(y1 - 1) * scan + x1 <= len;
+	return x1 > x0 && y1 > y0 && x0 >= 0 && y0 >= 0 && x1 <= scan && (int64_t)(y1 - 1) * scan + x1 <= len;
 }
 
 /* The clip of parameters first..first + 3, when it lies in the array; false when it is empty
@@ -32,7 +27,7 @@ static bool clip_param(int first, int scan, jint len, struct gfx_clip *c) {
 	c->y0 = KNI_GetParameterAsInt(first + 1);
 	c->x1 = KNI_GetParameterAsInt(first + 2);
 	c->y1 = KNI_GetParameterAsInt(first + 3);
-	return c->x1 > c->x0 && c->y1 > c->y0 && rect_inside(c->x0, c->y0, c->x1, c->y1, scan, len);
+	return rect_inside(c->x0, c->y0, c->x1, c->y1, scan, len);
 }
 
 /* fill(px, scan, x0, y0, x1, y1, argb) */
@@ -45,7 +40,7 @@ void Java_fw89_midp_Native_fill(void) {
 	KNI_StartHandles(1);
 	KNI_DeclareHandle(px);
 	KNI_GetParameterAsObject(1, px);
-	int32_t *p = array(px, &len);
+	int32_t *p = java_array(px, 'I', &len);
 	if (p && rect_inside(x0, y0, x1, y1, scan, len))
 		gfx_fill(p, scan, x0, y0, x1, y1, (uint32_t)argb);
 	KNI_EndHandles();
@@ -63,8 +58,8 @@ jboolean Java_fw89_midp_Native_collide(void) {
 	KNI_DeclareHandle(second);
 	KNI_GetParameterAsObject(1, first);
 	KNI_GetParameterAsObject(5, second);
-	const int32_t *p = array(first, &plen);
-	const int32_t *q = array(second, &qlen);
+	const int32_t *p = java_array(first, 'I', &plen);
+	const int32_t *q = java_array(second, 'I', &qlen);
 	if (p && q && w > 0 && h > 0 && gfx_blit_inside(0, 0, w, h, a, au, av, plen) &&
 	        gfx_blit_inside(0, 0, w, h, b, bu, bv, qlen))
 		hit = gfx_collide(p, a, au, av, q, b, bu, bv, w, h);
@@ -82,8 +77,8 @@ jint Java_fw89_midp_Native_imageCopy(void) {
 	KNI_DeclareHandle(src);
 	KNI_GetParameterAsObject(1, dst);
 	KNI_GetParameterAsObject(4, src);
-	int32_t *d = array(dst, &dlen);
-	const int32_t *s = array(src, &slen);
+	int32_t *d = java_array(dst, 'I', &dlen);
+	const int32_t *s = java_array(src, 'I', &slen);
 	if (d && s && w > 0 && h > 0 && (int64_t)w * h <= dlen &&
 	        gfx_blit_inside(0, 0, w, h, sp, du, dv, slen))
 		flags = gfx_image_copy(d, w, h, s, sp, du, dv);
@@ -108,8 +103,8 @@ static jboolean blit(bool packed) {
 	KNI_DeclareHandle(src);
 	KNI_GetParameterAsObject(1, dst);
 	KNI_GetParameterAsObject(7, src);
-	int32_t *d = array(dst, &dlen);
-	const void *s = array(src, &slen);
+	int32_t *d = java_array(dst, 'I', &dlen);
+	const void *s = java_array(src, packed ? 'S' : 'I', &slen);
 	if (x1 <= x0 || y1 <= y0) {
 		ok = true;
 	} else if (d && s && rect_inside(x0, y0, x1, y1, scan, dlen) &&
@@ -146,8 +141,8 @@ jint Java_fw89_midp_Native_tiles(void) {
 	KNI_GetParameterAsObject(7, src);
 	KNI_GetParameterAsObject(12, cells);
 	KNI_GetParameterAsObject(15, tiles);
-	int32_t *d = array(dst, &len), *s = array(src, &slen);
-	int32_t *a = array(cells, &count), *t = array(tiles, &entries);
+	int32_t *d = java_array(dst, 'I', &len), *s = java_array(src, 'I', &slen);
+	int32_t *a = java_array(cells, 'I', &count), *t = java_array(tiles, 'I', &entries);
 	ok = d && s && a && t && clip_param(3, scan, len, &c) &&
 	        gfx_tiles(d, scan, &c, s, slen, KNI_GetParameterAsInt(8), KNI_GetParameterAsInt(9),
 	                KNI_GetParameterAsInt(10), KNI_GetParameterAsInt(11), a, count,
@@ -165,7 +160,7 @@ void Java_fw89_midp_Native_line(void) {
 	KNI_StartHandles(1);
 	KNI_DeclareHandle(px);
 	KNI_GetParameterAsObject(1, px);
-	int32_t *p = array(px, &len);
+	int32_t *p = java_array(px, 'I', &len);
 	if (p && clip_param(3, scan, len, &c))
 		gfx_line(p, scan, &c, KNI_GetParameterAsInt(7), KNI_GetParameterAsInt(8),
 		        KNI_GetParameterAsInt(9), KNI_GetParameterAsInt(10),
@@ -183,14 +178,14 @@ static bool text_run(jobject str, jobject data, int at, int n, int first,
 		return false;
 	if (!KNI_IsNullHandle(data)) {
 		jint len;
-		const jchar *c = array(data, &len);
+		const jchar *c = java_array(data, 'C', &len);
 		if (!c || at > len - n)
 			return false;
 		*x = gfx_text(px, scan, clip, metrics, tlen / 8, rows, plen, first, c + at,
 		        n, *x, baseline, style, argb);
 		return true;
 	}
-	if (KNI_IsNullHandle(str) || at > KNI_GetStringLength(str) - n)
+	if (jvm_fw89_kind(str) != 'T' || at > KNI_GetStringLength(str) - n)
 		return false;
 	while (n > 0) {
 		jchar chars[32];
@@ -213,7 +208,7 @@ jint Java_fw89_midp_Native_textWidth(void) {
 	KNI_GetParameterAsObject(1, table);
 	KNI_GetParameterAsObject(4, str);
 	KNI_GetParameterAsObject(5, data);
-	const uint8_t *metrics = array(table, &tlen);
+	const uint8_t *metrics = java_array(table, 'B', &tlen);
 	if (!text_run(str, data, KNI_GetParameterAsInt(6), KNI_GetParameterAsInt(7),
 	        KNI_GetParameterAsInt(2), metrics, tlen, KNI_GetParameterAsInt(3), &width,
 	        NULL, 0, NULL, NULL, 0, 0, 0))
@@ -242,9 +237,9 @@ jboolean Java_fw89_midp_Native_text(void) {
 	KNI_GetParameterAsObject(7, table);
 	KNI_GetParameterAsObject(8, pool);
 	KNI_GetParameterAsObject(10, str);
-	int32_t *p = array(px, &len);
-	const uint8_t *metrics = array(table, &tlen);
-	const uint8_t *rows = array(pool, &plen);
+	int32_t *p = java_array(px, 'I', &len);
+	const uint8_t *metrics = java_array(table, 'B', &tlen);
+	const uint8_t *rows = java_array(pool, 'B', &plen);
 	if (p && rows && clip_param(3, scan, len, &clip))
 		ok = text_run(str, data, KNI_GetParameterAsInt(16), KNI_GetParameterAsInt(17),
 		        first, metrics, tlen, style, &x, p, scan, &clip, rows, plen, baseline, argb);
@@ -264,8 +259,8 @@ void Java_fw89_midp_Native_glyph(void) {
 	KNI_DeclareHandle(rows);
 	KNI_GetParameterAsObject(1, px);
 	KNI_GetParameterAsObject(7, rows);
-	int32_t *p = array(px, &len);
-	const uint8_t *r = array(rows, &rlen);
+	int32_t *p = java_array(px, 'I', &len);
+	const uint8_t *r = java_array(rows, 'B', &rlen);
 	if (p && r && w >= 0 && h >= 0 && w <= 4096 && h <= 4096 && off >= 0 &&
 	    (int64_t)off + (int64_t)h * ((w + 7) >> 3) <= rlen && clip_param(3, scan, len, &c))
 		gfx_glyph(p, scan, &c, r + off, w, h, KNI_GetParameterAsInt(11),
@@ -283,7 +278,7 @@ void Java_fw89_midp_Native_triangle(void) {
 	KNI_StartHandles(1);
 	KNI_DeclareHandle(px);
 	KNI_GetParameterAsObject(1, px);
-	int32_t *p = array(px, &len);
+	int32_t *p = java_array(px, 'I', &len);
 	if (p && clip_param(3, scan, len, &c))
 		gfx_triangle(p, scan, &c, KNI_GetParameterAsInt(7), KNI_GetParameterAsInt(8),
 		        KNI_GetParameterAsInt(9), KNI_GetParameterAsInt(10), KNI_GetParameterAsInt(11),
@@ -301,7 +296,7 @@ void Java_fw89_midp_Native_arc(void) {
 	KNI_StartHandles(1);
 	KNI_DeclareHandle(px);
 	KNI_GetParameterAsObject(1, px);
-	int32_t *p = array(px, &len);
+	int32_t *p = java_array(px, 'I', &len);
 	if (p && w >= 0 && h >= 0 && clip_param(3, scan, len, &c))
 		gfx_arc(p, scan, &c, KNI_GetParameterAsInt(7), KNI_GetParameterAsInt(8), w, h,
 		        KNI_GetParameterAsInt(11), KNI_GetParameterAsInt(12),
@@ -351,10 +346,10 @@ jint Java_fw89_midp_Native_pngDecode(void) {
 	KNI_GetParameterAsObject(8, palette);
 	KNI_GetParameterAsObject(9, trns);
 	KNI_GetParameterAsObject(12, px);
-	const uint8_t *z = array(zdata, &dlen);
-	const int32_t *pal = array(palette, &plen);
-	const uint8_t *t = array(trns, &tlen);
-	int32_t *out = array(px, &xlen);
+	const uint8_t *z = java_array(zdata, 'B', &dlen);
+	const int32_t *pal = java_array(palette, 'I', &plen);
+	const uint8_t *t = java_array(trns, 'B', &tlen);
+	int32_t *out = java_array(px, 'I', &xlen);
 	uint8_t *raw = NULL;
 	if (z && out && zoff >= 0 && zlen > 0 && zoff <= dlen - zlen && (int64_t)w * h <= xlen)
 		raw = java_inflate(z + zoff, (size_t)zlen, need, JAVA_IDAT);
