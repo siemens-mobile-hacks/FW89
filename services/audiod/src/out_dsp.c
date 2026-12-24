@@ -9,6 +9,7 @@
  * off (doc/mp3-dsp.md).
  * Serial line: "audiod: dsp decoders <names>|none" */
 #include <errno.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <time.h>
@@ -31,6 +32,21 @@
 
 static enum audio_output route(unsigned int output) {
 	return output == AUDIOD_OUT_HEADSET ? AUDIO_HEADSET : AUDIO_SPEAKER;
+}
+
+static atomic_bool local; /* the ringing's: past the wireless sink */
+
+static unsigned sink_rate(void) {
+	return atomic_load(&local) ? 0 : bt_audio_rate();
+}
+
+static unsigned sink_aac_limit(void) {
+	return atomic_load(&local) ? 0 : bt_aac_limit();
+}
+
+static void o_local(void *ctx, bool on) {
+	(void)ctx;
+	atomic_store(&local, on);
 }
 
 /* Only the output thread accesses this clock. */
@@ -67,7 +83,7 @@ static int o_start(void *ctx, unsigned int rate, unsigned int output, unsigned i
 	(void)ctx;
 	/* While the DSP plays, idle keeps SDRAM and the PLL clocks (D70). */
 	cpu_request(CPU_CLIENT_AUDIO, CPU_LEVEL_52M);
-	wireless = bt_audio_rate();
+	wireless = sink_rate();
 	if (wireless) {
 		next_sample = now_ns();
 		if (rate == wireless)
@@ -97,7 +113,7 @@ static bool raw_aac;
 static uint16_t digital_gain(unsigned level, uint16_t trim) {
 	static unsigned saved = ~0u;
 	static uint16_t gain;
-	if (!bt_audio_rate())
+	if (!sink_rate())
 		return trim;
 	wireless_level = level;
 	if (saved != level) {
@@ -271,7 +287,7 @@ static int o_direct_end(void *ctx) {
 
 static bool o_direct_ready(void *ctx) {
 	(void)ctx;
-	return bt_aac_limit() || ((!bt_audio_rate() || bt_sbc_rate()) && dsp_pcm_direct_ready());
+	return sink_aac_limit() || ((!sink_rate() || bt_sbc_rate()) && dsp_pcm_direct_ready());
 }
 
 static int o_direct_gain(void *ctx, uint16_t gain) {
@@ -561,8 +577,9 @@ static struct player_out_ops dsp_ops = {
         .start = o_start,
         .block = o_block,
         .aac_source = bt_aac_source,
-        .aac_limit = bt_aac_limit,
-        .preferred_rate = bt_audio_rate,
+        .aac_limit = sink_aac_limit,
+        .preferred_rate = sink_rate,
+        .local = o_local,
         .direct_eq = o_direct_eq,
         .direct_flac = true,
         .digital_gain = digital_gain,

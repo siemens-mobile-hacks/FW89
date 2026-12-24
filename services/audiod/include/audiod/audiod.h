@@ -98,7 +98,7 @@ enum audiod_ring_tone {
 /* struct audiod_msg.ring.flags */
 #define AUDIOD_RING_FILE    0x01 /* the path sent for AUDIOD_SLOT_RING; tone if it can't play */
 #define AUDIOD_RING_RISING  0x02 /* from the lowest level up to level */
-#define AUDIOD_RING_SPEAKER 0x04 /* the loudspeaker, with a headset plugged in too */
+#define AUDIOD_RING_SPEAKER 0x04 /* the loudspeaker, with a headset too, wired or wireless */
 #define AUDIOD_RING_RESUME  0x08 /* with on 0: what the ringing paused goes on */
 
 #define AUDIOD_SLOT_RING 2 /* AUDIOD_REQ_PATH's slot for the ringtone's file */
@@ -128,6 +128,7 @@ enum audiod_ring_tone {
 /* struct audiod_status.flags, in STATUS replies only */
 #define AUDIOD_FLAG_PAUSE_ON_UNPLUG 0x01
 #define AUDIOD_FLAG_DIRECT          0x02 /* the DSP synthesizes and plays the track itself */
+#define AUDIOD_FLAG_RINGING         0x04 /* paused by a ringtone, and goes on after it */
 
 /* Who wants the output. The player and beeps share it (beeps duck the player); a call will take
  * it from both. */

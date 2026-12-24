@@ -1185,6 +1185,15 @@ class Engine(unittest.TestCase):
         self.assertEqual((kv['sound_at_end'], kv['state']), ('1', '2'))
         self.assertGreaterEqual(frames[-1][1], 5900)
 
+    def test_goes_on_after_a_ringtone(self):
+        # An alarm pauses the sound: the picture waits with it and both go on, unless the video
+        # was paused meanwhile.
+        path = make_clip('mp4-h264-baseline-aac', seconds=6, size='176x144', flashes=True)
+        kv, _, frames = self.play(path, '--ring', '1500', '800', name='ring')
+        self.assertEqual((kv['ring_paused'], kv['ring_on'], kv['ring_kept']), ('1', '1', '1'))
+        self.assertEqual((kv['sound_at_end'], kv['state']), ('1', '2'))
+        self.assertGreaterEqual(frames[-1][1], 5900)
+
     def test_play_leaves_music_alone(self):
         # Music started while the video was paused plays on; once it has stopped, Play brings the
         # video's sound back.

@@ -10,7 +10,7 @@
 
 #include <fw89/fw89.h>
 
-#define FW89_API_COUNT 342
+#define FW89_API_COUNT 345
 
 struct fw89_api {
 	unsigned version; /* FW89_API_VERSION */
@@ -349,7 +349,6 @@ struct fw89_api {
 	int (*fw89_contact_save)(struct fw89_contact *c);
 	int (*fw89_contact_delete)(uint32_t id);
 	int (*fw89_contact_find)(const char *number, char *name, size_t len, uint32_t *id);
-	int (*fw89_contact_import)(const char *path, struct fw89_contact_import *out);
 	int (*fw89_contact_export)(const char *path);
 	int (*fw89_contact_set_aside)(char *path, size_t len);
 	fw89_screen *(*fw89_contact_pick)(fw89_app *app, const struct fw89_contact_pick *def, void *ctx);
@@ -357,6 +356,10 @@ struct fw89_api {
 	int (*fw89_telephony_unblock)(const char *puk, const char *new_pin);
 	int (*fw89_time_sync_start)(void);
 	int (*fw89_time_sync_result)(void);
+	void (*fw89_dial)(const char *number);
+	fw89_contact_job *(*fw89_contact_import_start)(const char *path);
+	int (*fw89_contact_import_step)(fw89_contact_job *job, unsigned ms, struct fw89_contact_import *out);
+	void (*fw89_contact_import_cancel)(fw89_contact_job *job);
 };
 
 /* The firmware's table (sdk/src/api_table.c). */
@@ -698,7 +701,6 @@ struct fw89_api {
 		fw89_contact_save, \
 		fw89_contact_delete, \
 		fw89_contact_find, \
-		fw89_contact_import, \
 		fw89_contact_export, \
 		fw89_contact_set_aside, \
 		fw89_contact_pick, \
@@ -706,4 +708,8 @@ struct fw89_api {
 		fw89_telephony_unblock, \
 		fw89_time_sync_start, \
 		fw89_time_sync_result, \
+		fw89_dial, \
+		fw89_contact_import_start, \
+		fw89_contact_import_step, \
+		fw89_contact_import_cancel, \
 	}

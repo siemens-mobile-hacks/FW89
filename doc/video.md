@@ -68,6 +68,7 @@ overloaded on a phone.
   joins the calibration, and once a packet with a time appears the first offset holds.
 - **Leaving the player** for another app closes the file; coming back opens it again, paused at the
   same position. A call and unplugging the headset pause the video, and it stays paused.
+  An alarm or a message's tone pauses it too, but it goes on after that, as music does.
 - **The FFmpeg package** is opened with the first video and closed after the last. Meanwhile the
   store can't write to it.
 - **Profiles and levels** in Info come from `services/video/src/profile.c`, because FFmpeg's

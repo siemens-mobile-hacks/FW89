@@ -5,13 +5,18 @@
 #include <time.h>
 #include <unistd.h>
 
+#include "../../../ui/sdk/sntp.h"
+
+int test_fetch(const char *host, unsigned port, int64_t *offset_ns);
 int test_gettime(clockid_t c, struct timespec *ts);
 int test_settime(clockid_t c, const struct timespec *ts);
 time_t test_time(time_t *t);
 #define clock_settime test_settime
 #define clock_gettime test_gettime
 #define time(p)       test_time(p)
+#define sntp_fetch    test_fetch
 #include "../../../ui/sdk/clock.c"
+#undef sntp_fetch
 #undef clock_settime
 #undef clock_gettime
 #undef time
@@ -107,6 +112,48 @@ static void check_network(void) {
 	assert(sets == 3 && zone == 120 && real_ms == (BUILD + 86460) * 1000 + 500);
 }
 
+static void (*meanwhile)(void);
+
+/* The server says two hours after the build's day; the monotonic clock is at mono_ms. */
+int test_fetch(const char *host, unsigned port, int64_t *offset_ns) {
+	assert(!strcmp(host, TIME_SERVER) && port == 123);
+	*offset_ns = ((BUILD + 7200) * 1000 - mono_ms) * 1000000;
+	if (meanwhile)
+		meanwhile();
+	return 0;
+}
+
+static void user_sets_clock(void) {
+	assert(!ui_clock_set(&(struct timespec){.tv_sec = BUILD + 500000}));
+}
+
+static void network_sets_clock(void) {
+	network_told(BUILD + 9000, 0, true, false);
+}
+
+static int sync_now(void (*during)(void)) {
+	meanwhile = during;
+	real_ms = BUILD * 1000;
+	assert(!fw89_time_sync_start());
+	int ret;
+	while ((ret = fw89_time_sync_result()) == -EAGAIN)
+		usleep(1000);
+	return ret;
+}
+
+/* The user's clock is newer than the answer of a server asked before; the network's is not. */
+static void check_sync(void) {
+	int64_t before, after;
+	assert(!sync_now(NULL) && real_ms == (BUILD + 7200) * 1000 && moved_by == 7200);
+	ui_clock_now(&before);
+	unsigned told = events;
+	assert(sync_now(user_sets_clock) == -ECANCELED);
+	assert(real_ms == (BUILD + 500000) * 1000 && moved_by == 500000 && events == told + 1);
+	assert(ui_clock_now(&after) == BUILD + 500000 && after - before == 500000);
+	assert(!sync_now(NULL) && real_ms == (BUILD + 7200) * 1000);
+	assert(!sync_now(network_sets_clock) && real_ms == (BUILD + 7200) * 1000);
+}
+
 static void put(uint8_t *p, uint32_t v) {
 	for (int i = 0; i < 4; i++)
 		p[i] = (uint8_t)(v >> (24 - 8 * i));
@@ -198,6 +245,7 @@ static void check_exchange(void) {
 
 int main(void) {
 	check_network();
+	check_sync();
 	check_decode();
 	check_exchange();
 	return 0;

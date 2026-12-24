@@ -38,14 +38,17 @@ static struct alarm_file f = {
 static bool loaded;
 static int load_err;
 static int64_t checked = -1; /* the alarms up to this minute have rung */
-static struct {
-	bool ringing;
-	bool snoozed;
+/* The alarms that were due and not stopped yet. Those that are due together ring as one. */
+static struct pending {
+	struct fw89_alarm of;
+	bool ringing; /* else it waits: snoozed, or another one rings */
 	uint8_t repeats;
-	uint32_t at; /* the ringing's end, or the snooze's */
-	char label[FW89_ALARM_LABEL];
+	uint32_t at;   /* when it rings again */
 	char time[16]; /* when it was due */
-} now;
+} pending[FW89_ALARMS];
+static unsigned pending_n;
+static bool ringing;
+static uint32_t ring_end;
 
 static uint32_t check_of(const struct alarm_file *d) {
 	uint32_t v = 2166136261u;
@@ -141,6 +144,36 @@ unsigned fw89_alarms_get(struct fw89_alarm *out) {
 	return f.count;
 }
 
+static void silence(void);
+
+static void forget(unsigned i) {
+	memmove(&pending[i], &pending[i + 1], (--pending_n - i) * sizeof(pending[0]));
+}
+
+static bool same(const struct fw89_alarm *a, const struct fw89_alarm *b) {
+	return a->minute == b->minute && a->days == b->days && !strcmp(a->label, b->label);
+}
+
+/* An alarm that was changed, switched off or deleted takes its snooze along. */
+static void match_pending(void) {
+	bool rings = false;
+	for (unsigned i = 0; i < pending_n;) {
+		struct pending *p = &pending[i];
+		unsigned j = 0;
+		while (j < f.count && (!same(&f.alarms[j], &p->of) || (p->of.on && !f.alarms[j].on)))
+			j++;
+		if (j == f.count) {
+			forget(i);
+			continue;
+		}
+		p->of.on = f.alarms[j].on;
+		rings |= p->ringing;
+		i++;
+	}
+	if (ringing && !rings)
+		silence();
+}
+
 int fw89_alarms_set(const struct fw89_alarm *alarms, unsigned count) {
 	int err = load();
 	if (err)
@@ -161,6 +194,7 @@ int fw89_alarms_set(const struct fw89_alarm *alarms, unsigned count) {
 		return err;
 	f = d;
 	checked = minute_now();
+	match_pending();
 	ui_status_changed();
 	return 0;
 }
@@ -189,15 +223,18 @@ bool ui_alarm_set(void) {
 	for (unsigned i = 0; i < f.count; i++)
 		if (f.alarms[i].on)
 			return true;
-	return now.snoozed;
+	for (unsigned i = 0; i < pending_n; i++)
+		if (!pending[i].ringing)
+			return true;
+	return false;
 }
 
 long fw89_alarm_next(void) {
 	load();
 	int64_t at = minute_now(), first = alarm_first(f.alarms, f.count, at);
 	long next = first < 0 ? -1 : (long)(first - at);
-	if (now.snoozed) {
-		int32_t left = (int32_t)(now.at - ui_ms());
+	for (unsigned i = 0; i < pending_n; i++) {
+		int32_t left = (int32_t)(pending[i].at - ui_ms());
 		long snooze = left > 0 ? (left + 59999) / 60000 : 0;
 		if (next < 0 || snooze < next)
 			next = snooze;
@@ -208,131 +245,190 @@ long fw89_alarm_next(void) {
 /* --- The one that rings --------------------------------------------------------------------- */
 
 const char *ui_alarm_label(void) {
-	return now.label[0] ? now.label : ui_tr("alarm.name");
+	static char text[2 * FW89_ALARM_LABEL];
+	size_t n = 0;
+	text[0] = '\0';
+	for (unsigned i = 0; i < pending_n && n < sizeof(text); i++)
+		if (pending[i].ringing && pending[i].of.label[0])
+			n += (size_t)snprintf(
+			        text + n, sizeof(text) - n, "%s%s", n ? ", " : "", pending[i].of.label);
+	return text[0] ? text : ui_tr("alarm.name");
 }
 
 static void silence(void) {
-	now.ringing = false;
+	ringing = false;
 	ui_ring_alarm(false);
 	if (ui_sysmodal_get() == UI_SYS_ALARM)
 		ui_sysmodal_close();
 }
 
+static void snooze_one(struct pending *p) {
+	p->ringing = false;
+	p->at = ui_ms() + f.options.snooze * 60000u;
+}
+
 static void snooze(void) {
-	now.snoozed = true;
-	now.at = ui_ms() + f.options.snooze * 60000u;
+	for (unsigned i = 0; i < pending_n; i++)
+		if (pending[i].ringing)
+			snooze_one(&pending[i]);
 	silence();
 	ui_status_changed();
 }
 
-static void ring(void) {
-	now.snoozed = false;
-	if (ui_call_shown) {
-		ui_ring_waiting();
+static void stop(void) {
+	for (unsigned i = pending_n; i--;)
+		if (pending[i].ringing)
+			forget(i);
+	silence();
+	ui_status_changed();
+}
+
+/* Nobody answered for a minute. */
+static void unanswered(void) {
+	silence();
+	for (unsigned i = 0; i < pending_n;) {
+		struct pending *p = &pending[i];
+		if (p->ringing && !p->repeats) {
+			char text[80];
+			snprintf(text, sizeof(text), "%s%s%s", p->time, p->of.label[0] ? "  " : "", p->of.label);
+			forget(i);
+			ui_notice_show(ui_tr("alarm.missed"), text);
+			continue;
+		}
+		if (p->ringing) {
+			p->repeats--;
+			snooze_one(p);
+		}
+		i++;
+	}
+	ui_status_changed();
+}
+
+/* The screen of a call that ended stays until the user closes it. */
+static bool in_call(void) {
+	return ui_call_shown && ui_call.st.state != FW89_CALL_ENDED;
+}
+
+/* Not ui_tick_until(): the test's hold stops what closes by itself, not the alarms. */
+static uint32_t wait_ms(const struct pending *p) {
+	int32_t left = (int32_t)(p->at - ui_ms());
+	return left > 0 ? (uint32_t)left : 0;
+}
+
+static bool ring(void) {
+	bool any = false;
+	for (unsigned i = 0; i < pending_n; i++)
+		if (!wait_ms(&pending[i]))
+			any = pending[i].ringing = true;
+	if (!any)
+		return false;
+	if (in_call()) {
+		ui_ring_alarm_in_call();
 		ui_toast_show(ui_alarm_label(), FW89_ICON_ALARM);
 		snooze();
-		return;
+		return true;
 	}
-	now.ringing = true;
-	now.at = ui_ms() + RING_MS;
+	ringing = true;
+	ring_end = ui_ms() + RING_MS;
 	ui_sysmodal_show(UI_SYS_ALARM, 0);
 	ui_ring_alarm(true);
+	return true;
 }
 
 void ui_alarm_interrupted(void) {
-	if (now.ringing)
+	if (ringing)
 		snooze();
 }
 
 void ui_alarm_key(const struct fw89_key *k) {
 	if (k->role == FW89_ROLE_SOFT_RIGHT || k->role == FW89_ROLE_END) {
-		if (k->type == FW89_KEY_PRESS || k->type == FW89_KEY_LONG) {
-			silence();
-			ui_status_changed();
-		}
+		if (k->type == FW89_KEY_PRESS || k->type == FW89_KEY_LONG)
+			stop();
 	} else if (k->type == FW89_KEY_PRESS &&
 	           (k->role == FW89_ROLE_SOFT_LEFT || k->role == FW89_ROLE_CENTER ||
 	                   k->role == FW89_ROLE_VOLUME_UP || k->role == FW89_ROLE_VOLUME_DOWN)) {
 		char text[80];
-		now.repeats = REPEATS;
+		for (unsigned i = 0; i < pending_n; i++)
+			if (pending[i].ringing)
+				pending[i].repeats = REPEATS;
 		snooze();
 		fw89_trn("alarm.snoozed", f.options.snooze, text, sizeof(text));
 		ui_toast_show(text, FW89_ICON_ALARM);
 	}
 }
 
+static void add_pending(const struct fw89_alarm *a) {
+	unsigned i = 0;
+	while (i < pending_n && !same(&pending[i].of, a))
+		i++;
+	if (i == FW89_ALARMS)
+		return;
+	if (i == pending_n)
+		pending[pending_n++].ringing = false;
+	pending[i].of = *a;
+	pending[i].repeats = REPEATS;
+	pending[i].at = ui_ms();
+	ui_clock_text(pending[i].time, sizeof(pending[i].time));
+}
+
 /* Takes what is due and turns the ones that ring once off. */
-static bool take(int64_t at) {
+static void take(int64_t at) {
 	struct alarm_file d = f;
-	bool due = false, once = false;
+	bool once = false;
 	for (unsigned i = 0; i < d.count; i++) {
 		struct fw89_alarm *a = &d.alarms[i];
 		int64_t t = alarm_due(a, checked);
 		if (t < 0 || t > at)
 			continue;
-		if (!due)
-			strcpy(now.label, a->label);
-		due = true;
 		if (!a->days) {
 			a->on = false;
 			once = true;
 		}
+		add_pending(a);
 	}
 	checked = at;
-	if (due)
-		ui_clock_text(now.time, sizeof(now.time));
 	if (once) {
 		int err = save(&d);
 		if (err)
 			printf("ui: the alarms aren't saved: %d\n", err);
 		f = d;
+		/* The Alarm app's list under the dialog. */
+		fw89_screen *s = ui_front();
+		if (s->app && !strcmp(s->app->def->id, "alarm") && !strcmp(s->def->id, "alarm"))
+			fw89_screen_rebuild(s);
 	}
-	return due;
 }
 
 uint32_t ui_alarm_tick(void) {
 	enum ui_sysmodal m = ui_sysmodal_get();
 	if (load() == -EAGAIN)
 		return UI_TICK_NONE; /* the end of the start draws */
-	if (now.ringing) {
-		uint32_t left = ui_tick_until(now.at);
-		if (m != UI_SYS_ALARM) {
-			snooze(); /* a screen that comes first */
-		} else if (!left) {
-			if (now.repeats) {
-				now.repeats--;
-				snooze();
-			} else {
-				silence();
-				char text[80];
-				snprintf(text, sizeof(text), "%s%s%s", now.time, now.label[0] ? "  " : "", now.label);
-				ui_notice_show(ui_tr("alarm.missed"), text);
-			}
-		} else {
-			return left;
-		}
-	}
+	bool off = m == UI_SYS_SHUTDOWN || m == UI_SYS_CHARGING || m == UI_SYS_BATTERY_EMPTY ||
+	           m == UI_SYS_BOOT;
 	int64_t at = minute_now();
+	/* At the start too: the minute the phone was restarted in is not lost. */
 	if (checked < 0 || at > checked + LATE_MIN || at < checked - LATE_MIN)
-		checked = at - (checked >= 0);
-	if (m == UI_SYS_SHUTDOWN || m == UI_SYS_CHARGING || m == UI_SYS_BATTERY_EMPTY || m == UI_SYS_BOOT)
-		return CHECK_MS;
-	if (at > checked && take(at)) {
-		now.repeats = REPEATS;
-		ring();
-		return 0;
-	}
-	uint32_t next = UI_TICK_NONE;
-	if (now.snoozed) {
-		int32_t left = (int32_t)(now.at - ui_ms());
-		if (left <= 0) {
-			ring();
-			return 0;
-		}
-		next = (uint32_t)left;
-	}
-	int64_t first = alarm_first(f.alarms, f.count, checked);
+		checked = at - 1;
+	if (!off && at > checked)
+		take(at);
 	uint32_t minute = ui_next_minute_ms();
+	if (ringing) {
+		uint32_t left = ui_tick_until(ring_end);
+		if (m != UI_SYS_ALARM || in_call())
+			snooze(); /* what comes first */
+		else if (!left)
+			unanswered();
+		else
+			return ui_tick_min(left, minute);
+	}
+	if (off)
+		return CHECK_MS;
+	if (ring())
+		return 0;
+	uint32_t next = UI_TICK_NONE;
+	for (unsigned i = 0; i < pending_n; i++)
+		next = ui_tick_min(next, wait_ms(&pending[i]));
+	int64_t first = alarm_first(f.alarms, f.count, checked);
 	if (first >= 0 && minute != UI_TICK_NONE)
 		next = ui_tick_min(next, first - at > 10 ? CHECK_MS :
 		                                 minute + (uint32_t)(first > at ? first - at - 1 : 0) * 60000u);

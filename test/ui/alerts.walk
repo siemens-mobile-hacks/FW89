@@ -19,6 +19,23 @@ expect call+toast
 status call=none
 saw vibrate 0 0
 saw ring off resume
+# Any key ends a message's tone, and ten seconds do.
+elapse 6000
+sms 1001 Third
+saw ring 3 level 12 loops 1
+saw vibrate 100 400
+key 5
+saw ring off resume
+cfg hold=0
+elapse 6000
+sms 1001 Fourth
+saw ring 3 level 12 loops 1
+elapse 9000
+wait 100
+elapse 1000
+wait 100
+saw ring off resume
+cfg hold=1
 # Opening Messages takes the envelope away.
 status locked=0
 key end

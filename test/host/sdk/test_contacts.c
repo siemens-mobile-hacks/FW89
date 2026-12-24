@@ -35,9 +35,24 @@ int fw89_sys_get(int id, int32_t *value) {
 	return 0;
 }
 
+/* Every look at the clock is a millisecond: a step of 1 ms is one piece of work. */
+uint32_t fw89_ms(void) {
+	static uint32_t now;
+	return now++;
+}
+
 /* Thousands of files are replaced here; the order of the writes is test_safefile's business. */
 int fsync(int fd) {
 	(void)fd;
+	/* sieffs can't replace a file that is open. */
+	for (int i = 3; i < 64; i++) {
+		char link[32], to[260];
+		snprintf(link, sizeof(link), "/proc/self/fd/%d", i);
+		ssize_t n = readlink(link, to, sizeof(to) - 1);
+		to[n > 0 ? n : 0] = 0;
+		const char *end = strrchr(to, '/');
+		CHECK(!end || strcmp(end, "/contacts.vcf"));
+	}
 	return 0;
 }
 
@@ -45,8 +60,31 @@ static void restart(void) {
 	free(cards);
 	cards = NULL;
 	ncards = 0;
-	loaded = false;
+	loaded = damaged = false;
 	last_id = 0;
+}
+
+/* What this program has read so far, of any file. */
+static unsigned long read_bytes(void) {
+	unsigned long n = 0;
+	FILE *f = fopen("/proc/self/io", "r");
+	CHECK(f && fscanf(f, "rchar: %lu", &n) == 1);
+	if (f)
+		fclose(f);
+	return n;
+}
+
+static int import_file(const char *path, struct fw89_contact_import *in) {
+	fw89_contact_job *j = fw89_contact_import_start(path);
+	int rc, before = 1;
+	if (!j)
+		return -errno;
+	while ((rc = fw89_contact_import_step(j, 40, in)) > 0) {
+		CHECK(rc >= before && rc < 1000);
+		before = rc;
+	}
+	CHECK(!job);
+	return rc;
 }
 
 static const char *file(const char *name) {
@@ -88,7 +126,8 @@ static int parse(const char *text, struct fw89_contact *c, bool *cut) {
 	write_file(path, text, strlen(text));
 	int fd = open(path, O_RDONLY);
 	struct vcard_reader r;
-	vcard_reader_init(&r, fd, 0);
+	uint8_t buf[VCARD_BLOCK];
+	vcard_reader_init(&r, fd, 0, buf, sizeof(buf));
 	int rc = vcard_next(&r, c);
 	if (cut)
 		*cut = r.cut;
@@ -216,6 +255,12 @@ static void storing(void) {
 	strcpy(d.name, "\xFF");
 	d.id = 0;
 	CHECK(fw89_contact_save(&d) == -EILSEQ);
+	/* A name that nothing is left of when it is read would make the whole file unreadable. */
+	for (unsigned i = 0; i < 4; i++) {
+		struct fw89_contact blank = {0};
+		strcpy(blank.name, (const char *[]){"\t", "\n \r", "\x7F", " \x01"}[i]);
+		CHECK(fw89_contact_save(&blank) == -EINVAL);
+	}
 	strcpy(d.name, "x");
 	strcpy(d.numbers[1].number, "12a");
 	CHECK(fw89_contact_save(&d) == -EINVAL);
@@ -282,7 +327,7 @@ static void cuts(void) {
 	CHECK(fw89_contact_count() == 0 && fw89_contact_set_aside(aside, sizeof(aside)) == -EINVAL);
 	add("New", "3333333");
 	struct fw89_contact_import in;
-	CHECK(!fw89_contact_import(aside, &in) && in.added == 2 && fw89_contact_count() == 3);
+	CHECK(!import_file(aside, &in) && in.added == 2 && fw89_contact_count() == 3);
 	write_file(path, "", 0);
 	restart();
 	CHECK(fw89_contact_search("", ids, 4) == -EBADMSG);
@@ -354,6 +399,36 @@ static void finding(void) {
 	CHECK(fw89_contact_search("ещ", ids, 20) == 0 && fw89_contact_search("ЕЖ", ids, 20) == 1);
 }
 
+/* An ordinary .vcf in place of the store's file: read once, not for every number. */
+static void damage_kept(void) {
+	static char good[1024];
+	clean();
+	add("Anna", "1111111");
+	const char *path = file("contacts.vcf");
+	size_t n = read_file(path, good, sizeof(good));
+	FILE *f = fopen(path, "w");
+	for (unsigned i = 0; f && i < 500; i++)
+		fprintf(f, "BEGIN:VCARD\nFN:Person %u\nTEL:%u\nEND:VCARD\n", i, 2000000 + i);
+	if (f)
+		fclose(f);
+	CHECK(fw89_contact_count() == -EBADMSG);
+	unsigned long before = read_bytes();
+	for (unsigned i = 0; i < 100; i++)
+		CHECK(fw89_contact_find("1111111", NULL, 0, NULL) == -EBADMSG);
+	CHECK(read_bytes() - before < 1000);
+	uint32_t was = fw89_contact_generation();
+	write_file(path, good, n);
+	WHO("1111111", "Anna");
+	CHECK(fw89_contact_generation() != was);
+	/* One far too big to be the store's isn't read at all. */
+	CHECK(!truncate(path, 64 << 20));
+	before = read_bytes();
+	CHECK(fw89_contact_count() == -EBADMSG && read_bytes() - before < 1000);
+	char aside[128];
+	CHECK(!fw89_contact_set_aside(aside, sizeof(aside)) && fw89_contact_count() == 0);
+	remove(aside);
+}
+
 /* The file changed behind the store: by a PC, or deleted. */
 static void replaced(void) {
 	static char data[2048];
@@ -388,12 +463,12 @@ static void files(void) {
 	                    "BEGIN:VCARD\nEND:VCARD\nBEGIN:VCARD\nFN:Zed\nTEL:1\nTEL:2\nTEL:3\nEND:VCARD\n"
 	                    "BEGIN:VCARD\nFN:Aaron\nEND:VCARD\n";
 	write_file(path, text, sizeof(text) - 1);
-	CHECK(!fw89_contact_import(path, &in));
+	CHECK(!import_file(path, &in));
 	CHECK(in.added == 3 && in.known == 2 && in.failed == 2 && in.cut == 1);
 	CHECK(order("Aaron,Anna,Anna,Zed,"));
 	CHECK(fw89_contact_search("", ids, 20) == 4 && ids[0] != ids[1] && ids[1] != ids[3]);
 	uint32_t before = fw89_contact_generation();
-	CHECK(!fw89_contact_import(path, &in) && !in.added && fw89_contact_generation() == before);
+	CHECK(!import_file(path, &in) && !in.added && fw89_contact_generation() == before);
 	restart();
 	CHECK(order("Aaron,Anna,Anna,Zed,"));
 
@@ -404,13 +479,13 @@ static void files(void) {
 	size_t n = read_file(out, data, sizeof(data) - 1);
 	data[n] = 0;
 	CHECK(!strstr(data, "X-FW89") && !strcmp(data + n - 11, "END:VCARD\r\n"));
-	CHECK(!fw89_contact_import(out, &in) && in.known == 4 && !in.added);
+	CHECK(!import_file(out, &in) && in.known == 4 && !in.added);
 	clean();
 	CHECK(fw89_contact_export(file("none.vcf")) == -ENOENT);
-	CHECK(fw89_contact_import(file("missing.vcf"), &in) == -ENOENT);
-	CHECK(fw89_contact_import(work, &in) == -EBADMSG);
+	CHECK(import_file(file("missing.vcf"), &in) == -ENOENT);
+	CHECK(import_file(work, &in) == -EBADMSG);
 	write_file(file("text.vcf"), "no cards\n", 9);
-	CHECK(fw89_contact_import(file("text.vcf"), &in) == -EBADMSG);
+	CHECK(import_file(file("text.vcf"), &in) == -EBADMSG);
 
 	/* The limit: all or nothing. */
 	path = file("many.vcf");
@@ -420,15 +495,148 @@ static void files(void) {
 	if (f)
 		fclose(f);
 	uint32_t anna = add("Anna", "100");
-	CHECK(fw89_contact_import(path, &in) == -E2BIG && fw89_contact_count() == 1);
+	CHECK(import_file(path, &in) == -E2BIG && fw89_contact_count() == 1);
 	CHECK(!fw89_contact_delete(anna));
-	CHECK(!fw89_contact_import(path, &in) && in.added == FW89_CONTACTS_MAX);
+	CHECK(!import_file(path, &in) && in.added == FW89_CONTACTS_MAX);
 	struct fw89_contact c = {.name = "One more"};
 	CHECK(fw89_contact_save(&c) == -E2BIG);
 	WHO("+79160007919", "Person 1");
 	restart();
 	CHECK(fw89_contact_count() == FW89_CONTACTS_MAX);
 	WHO("89160015838", "Person 2");
+}
+
+static void write_photos(const char *path, unsigned cards_in, unsigned lines) {
+	FILE *f = fopen(path, "w");
+	for (unsigned i = 0; f && i < cards_in; i++) {
+		fprintf(f, "BEGIN:VCARD\r\nVERSION:3.0\r\nFN:Person %u\r\nPHOTO;ENCODING=b;TYPE=JPEG:",
+		        i * 7 % cards_in);
+		for (unsigned k = 0; k < lines; k++)
+			fprintf(f, "QUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVphYmNkZWZnaGlqa2xtbm9wcXJzdHV2d3h5eGF\r\n ");
+		fprintf(f, "\r\nTEL;TYPE=CELL:+7916%07u\r\nEND:VCARD\r\n", i);
+	}
+	if (f)
+		fclose(f);
+}
+
+static bool only_file(const char *data, size_t n) {
+	static char now[4096];
+	return access(file("contacts.vcf.tmp"), F_OK) &&
+	       read_file(file("contacts.vcf"), now, sizeof(now)) == n && !memcmp(now, data, n);
+}
+
+/* A big file with pictures: in small pieces, read once, and all or nothing. */
+static void steps(void) {
+	static char data[4096];
+	struct fw89_contact_import in;
+	struct fw89_contact c = {.name = "Late"};
+	struct stat st;
+	clean();
+	uint32_t anna = add("Anna", "100");
+	size_t n = read_file(file("contacts.vcf"), data, sizeof(data));
+	char path[260];
+	snprintf(path, sizeof(path), "%s", file("photos.vcf"));
+	write_photos(path, 300, 200);
+	CHECK(!stat(path, &st) && st.st_size > 4 << 20);
+
+	unsigned long before = read_bytes(), most = 0;
+	fw89_contact_job *j = fw89_contact_import_start(path);
+	CHECK(j && !fw89_contact_import_start(path) && errno == EBUSY);
+	CHECK(fw89_contact_save(&c) == -EBUSY && fw89_contact_delete(anna) == -EBUSY);
+	int rc;
+	for (unsigned long from = read_bytes(); (rc = fw89_contact_import_step(j, 1, &in)) > 0;) {
+		unsigned long now = read_bytes();
+		most = now - from > most ? now - from : most;
+		from = now;
+		if (rc < 1000 && j->phase != WRITE)
+			CHECK(ncards == 1);
+		WHO("100", "Anna"); /* a call meanwhile */
+		from = read_bytes();
+	}
+	CHECK(!rc && in.added == 300 && fw89_contact_count() == 301);
+	CHECK(most <= 2 * FILE_BLOCK);
+	/* The lookups above read a block of the store's file each. */
+	restart();
+	clean();
+	add("Anna", "100");
+	write_photos(path, 300, 200);
+	before = read_bytes();
+	CHECK(!import_file(path, &in) && read_bytes() - before < (unsigned long)st.st_size * 11 / 10);
+
+	/* Cancelled at every stage, the source gone or changed, the store's file replaced. */
+	for (unsigned stage = 0; stage < 40; stage++) {
+		clean();
+		add("Anna", "100");
+		n = read_file(file("contacts.vcf"), data, sizeof(data));
+		write_photos(path, 30, 20);
+		j = fw89_contact_import_start(path);
+		for (unsigned i = 0; j && i <= stage; i++)
+			CHECK(fw89_contact_import_step(j, 1, &in) > 0);
+		enum phase phase = j->phase;
+		if (stage % 4 == 0) {
+			fw89_contact_import_cancel(j);
+		} else if (stage % 4 == 3) {
+			write_file(file("contacts.vcf"), data, n - 1);
+			while ((rc = fw89_contact_import_step(j, 1, &in)) > 0)
+				;
+			CHECK(rc < 0);
+			CHECK(access(file("contacts.vcf.tmp"), F_OK));
+			CHECK(read_file(file("contacts.vcf"), data, sizeof(data)) == n - 1);
+			continue;
+		} else {
+			if (stage % 4 == 1)
+				remove(path);
+			else
+				write_photos(path, 31, 20);
+			while ((rc = fw89_contact_import_step(j, 1, &in)) > 0)
+				;
+			/* Once all of it is read it isn't needed any more. */
+			if (phase == WRITE) {
+				CHECK(!rc && in.added == 30);
+				continue;
+			}
+			CHECK(rc < 0 && !in.added);
+		}
+		CHECK(!job && only_file(data, n) && fw89_contact_count() == 1);
+	}
+
+	/* Any number of contacts with one name are known again. */
+	clean();
+	FILE *f = fopen(path, "w");
+	for (unsigned i = 0; f && i < 12; i++)
+		fprintf(f, "BEGIN:VCARD\nFN:Office\nTEL:%u\nEND:VCARD\n", 1000 + i);
+	if (f)
+		fclose(f);
+	CHECK(!import_file(path, &in) && in.added == 12 && !in.known);
+	CHECK(!import_file(path, &in) && !in.added && in.known == 12);
+	restart();
+	CHECK(!import_file(path, &in) && !in.added && in.known == 12);
+
+	/* Only contacts that were added count as cut. */
+	const char four[] = "BEGIN:VCARD\nFN:Zed\nTEL:1\nTEL:2\nTEL:3\nTEL:4\nEND:VCARD\n";
+	write_file(path, four, sizeof(four) - 1);
+	CHECK(!import_file(path, &in) && in.added == 1 && in.cut == 1);
+	CHECK(!import_file(path, &in) && in.known == 1 && !in.cut);
+}
+
+/* The same cards whatever the size of the blocks, and with a pause after each. */
+static void blocks(const char *path) {
+	static struct vcard_reader a, b;
+	uint8_t one[4096], two[7];
+	int fa = open(path, O_RDONLY), fb = open(path, O_RDONLY), ra, rb;
+	struct fw89_contact ca, cb;
+	vcard_reader_init(&a, fa, 0, one, sizeof(one));
+	vcard_reader_init(&b, fb, 0, two, 1 + (unsigned)rand() % sizeof(two));
+	b.step = true;
+	do {
+		ra = vcard_next(&a, &ca);
+		while ((rb = vcard_next(&b, &cb)) == -EAGAIN)
+			;
+		CHECK(ra == rb && a.pos == b.pos && a.start == b.start && a.cut == b.cut);
+		CHECK(!memcmp(&ca, &cb, sizeof(ca)));
+	} while (ra > 0 || ra == -EBADMSG);
+	close(fa);
+	close(fb);
 }
 
 /* Damaged and random cards: no crash, and whatever is imported is stored and read back. */
@@ -476,8 +684,9 @@ static void mangled(void) {
 			clean();
 		const char *path = file("bad.vcf");
 		write_file(path, data, n);
+		blocks(path);
 		struct fw89_contact_import in;
-		int before = fw89_contact_count(), rc = fw89_contact_import(path, &in);
+		int before = fw89_contact_count(), rc = import_file(path, &in);
 		CHECK(rc == 0 || rc == -EBADMSG);
 		int count = fw89_contact_count();
 		CHECK(count == before + (rc ? 0 : (int)in.added));
@@ -498,8 +707,10 @@ int main(int argc, char **argv) {
 	storing();
 	cuts();
 	finding();
+	damage_kept();
 	replaced();
 	files();
+	steps();
 	mangled();
 	restart();
 	printf("test_contacts: %s\n", failures ? "FAIL" : "OK");

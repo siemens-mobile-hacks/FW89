@@ -29,6 +29,11 @@ static bool store(void) {
 	return ok;
 }
 
+/* An alarm that rang once was switched off meanwhile. */
+static void refresh(void) {
+	count = fw89_alarms_get(alarms);
+}
+
 static void time_text(char *buf, size_t len, unsigned minute) {
 	int32_t h24 = 1;
 	unsigned h = minute / 60;
@@ -158,6 +163,19 @@ static void edit_activate(fw89_screen *s, unsigned i) {
 	}
 }
 
+/* Minutes. In the minute it is set for it rings the next time. */
+static unsigned rings_in(const struct fw89_alarm *a) {
+	struct fw89_datetime t;
+	fw89_now(&t);
+	int now = t.hour * 60 + t.min;
+	for (int d = 0; d < 7; d++) {
+		int left = d * 1440 + a->minute - now;
+		if (left > 0 && (!a->days || a->days >> (t.wday + 6 + d) % 7 & 1))
+			return (unsigned)left;
+	}
+	return (unsigned)(7 * 1440 + a->minute - now);
+}
+
 static bool edit_key(fw89_screen *s, const struct fw89_key *k) {
 	unsigned f = fw89_list_focus(s);
 	if (f == A_TIME && (k->type == FW89_KEY_PRESS || k->type == FW89_KEY_REPEAT) &&
@@ -169,11 +187,12 @@ static bool edit_key(fw89_screen *s, const struct fw89_key *k) {
 	if (k->type != FW89_KEY_PRESS || k->role != FW89_ROLE_SOFT_LEFT)
 		return false;
 	draft.on = true;
+	refresh();
 	alarms[edited < 0 ? count++ : (unsigned)edited] = draft;
 	if (store()) {
 		char left[24], text[96];
-		long next = fw89_alarm_next();
-		snprintf(left, sizeof(left), "%ld:%02ld", next / 60, next % 60);
+		unsigned next = rings_in(&draft);
+		snprintf(left, sizeof(left), "%u:%02u", next / 60, next % 60);
 		const char *form = fw89_tr("alarm.rings_in"), *at = strstr(form, "{v}");
 		snprintf(text, sizeof(text), "%.*s%s%s", at ? (int)(at - form) : (int)strlen(form), form,
 		        at ? left : "", at ? at + 3 : "");
@@ -300,6 +319,7 @@ static void row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 		r->tail = FW89_TAIL_NEXT;
 		return;
 	}
+	refresh();
 	const struct fw89_alarm *a = &alarms[i];
 	char days[64];
 	time_text(label, sizeof(label), a->minute);
@@ -314,13 +334,14 @@ static void row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 }
 
 static void build(fw89_screen *s) {
-	count = fw89_alarms_get(alarms);
+	refresh();
 	fw89_title(s, fw89_tr("alarm.name"));
 	fw89_list(s, count + 1 + (count < FW89_ALARMS), -1, row, 0);
 	fw89_softkeys(s, count ? fw89_tr("ui.options") : NULL, FW89_ICON_CHECK, fw89_tr("ui.back"));
 }
 
 static void activate(fw89_screen *s, unsigned i) {
+	refresh();
 	if (i < count) {
 		alarms[i].on = !alarms[i].on;
 		store();
@@ -339,6 +360,7 @@ static void option(fw89_screen *s, int index) {
 	if (!index) {
 		edit(fw89_screen_app(s), (int)i);
 	} else if (index == 1) {
+		refresh();
 		memmove(&alarms[i], &alarms[i + 1], (--count - i) * sizeof(alarms[0]));
 		store();
 		fw89_screen_rebuild(s);

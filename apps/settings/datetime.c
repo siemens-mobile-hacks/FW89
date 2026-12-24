@@ -320,7 +320,7 @@ static void sync_poll(void *ctx) {
 	syncing = false;
 	if (!ret)
 		fw89_toast(fw89_tr("settings.time_synced"), FW89_ICON_CLOCK);
-	else
+	else if (ret != -ECANCELED) /* the user set the clock meanwhile */
 		fw89_error(fw89_tr(ret == -EHOSTUNREACH || ret == -ENETUNREACH ? "settings.time_no_net" :
 		                                                                 "settings.time_no_answer"));
 	fw89_list_refresh(s);

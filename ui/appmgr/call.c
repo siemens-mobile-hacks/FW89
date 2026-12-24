@@ -268,7 +268,7 @@ static void call_abandon(bool to_dialler) {
 	memset(&ui_call, 0, sizeof(ui_call));
 	ui_call_shown = false;
 	if (to_dialler) {
-		ui_dial_shown = true;
+		ui_dial_shown = dial_number[0]; /* else an app dialled */
 		ui_error_show(ui_tr("ui.call_failed"));
 	} else {
 		dial_forget();
@@ -336,14 +336,13 @@ static const struct fw89_screen_def call_def = {
 
 /* --- The dialler ---------------------------------------------------------------------------- */
 
-static bool dial_ussd(void) {
-	size_t len = strlen(dial_number);
-	return len > 1 && (dial_number[0] == '*' || dial_number[0] == '#') &&
-	       dial_number[len - 1] == '#';
+static bool is_ussd(const char *number) {
+	size_t len = strlen(number);
+	return len > 1 && (number[0] == '*' || number[0] == '#') && number[len - 1] == '#';
 }
 
 static const char *dial_action(void) {
-	return dial_number[0] ? ui_tr(dial_ussd() ? "ui.ussd_send" : "ui.call") : NULL;
+	return dial_number[0] ? ui_tr(is_ussd(dial_number) ? "ui.ussd_send" : "ui.call") : NULL;
 }
 
 static void dial_refresh(void) {
@@ -427,23 +426,17 @@ const char *ui_call_refusal(int err) {
 	return "ui.call_failed";
 }
 
-static void dial_now(void) {
-	if (dial_overflow) {
-		ui_error_show(ui_tr("ui.dial_long"));
-		return;
-	}
-	if (!dial_number[0])
-		return;
+void fw89_dial(const char *number) {
 	if (ui_status.registration == FW89_REG_RADIO_OFF) {
 		/* No emergency calls either, as in flight mode. */
 		ui_error_show(ui_tr("ui.call_gsm_off"));
 		return;
 	}
-	if (dial_ussd()) {
-		ui_ussd_start(dial_number);
+	if (is_ussd(number)) {
+		ui_ussd_start(number, ui_front()->app);
 		return;
 	}
-	int err = fw89_telephony_dial(dial_number);
+	int err = fw89_telephony_dial(number);
 	if (err != 0) {
 		ui_error_show(ui_tr(ui_call_refusal(err)));
 		return;
@@ -453,11 +446,18 @@ static void dial_now(void) {
 	ui_call.waiting = true;
 	ui_call.dialled_ms = ui_ms();
 	ui_call.st.state = FW89_CALL_DIALING;
-	snprintf(ui_call.st.number, sizeof(ui_call.st.number), "%s", dial_number);
+	snprintf(ui_call.st.number, sizeof(ui_call.st.number), "%s", number);
 	ui_dial_shown = false;
 	ui_call_shown = true;
 	call_refresh();
 	ui_show_front();
+}
+
+static void dial_now(void) {
+	if (dial_overflow)
+		ui_error_show(ui_tr("ui.dial_long"));
+	else if (dial_number[0])
+		fw89_dial(dial_number);
 }
 
 /* The contacts, or the number typed to keep in one. */

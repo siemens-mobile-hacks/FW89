@@ -460,7 +460,9 @@ bool ui_call_takes_keys(void);
 bool ui_call_ringing(void); /* an incoming call waits for an answer */
 void ui_call_key(const struct fw89_key *k);
 uint32_t ui_call_tick(void);
-void ui_ussd_start(const char *code);
+/* app: the one in front, which the answer is shown over, or NULL from the dialler. */
+void ui_ussd_start(const char *code, fw89_app *app);
+bool ui_ussd_over(const fw89_app *app);
 void ui_ussd_close(void);
 fw89_screen *ui_ussd_screen(void);
 void ui_ussd_changed(uint32_t id);

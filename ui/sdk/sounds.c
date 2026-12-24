@@ -18,11 +18,13 @@
 #include <fw89/sound.h>
 #include <powerd/powerd.h>
 
+#include "clock.h"
 #include "sdk_port.h"
 #include "ui/core.h"
 #include "ui/sounds.h"
 
 #define RING_CALL_MS 3000
+#define ONCE_MS      10000 /* a message's or a trial's file is no longer */
 #define PROFILE_MAX_MIN (7 * 1440)
 
 _Static_assert(FW89_RINGTONES == AUDIOD_RINGS, "the built-in ringtones");
@@ -81,8 +83,23 @@ static int put(uint16_t id, int32_t value) {
 	return store() ? fw89_settings_set_int(st, id, value) : -errno;
 }
 
+/* The time, with K_UNTIL moved as the clock was: a profile for some hours ends as many hours later
+ * as before. So it is called before K_UNTIL is read. */
 static int32_t unix_minutes(void) {
-	return (int32_t)(time(NULL) / 60);
+	static int64_t settled_s; /* of the clock's moves, whole minutes */
+	int64_t moved_s;
+	int32_t now = (int32_t)(ui_clock_now(&moved_s) / 60);
+	int64_t by = (moved_s - settled_s) / 60;
+	if (!by || !store())
+		return now;
+	int64_t until = get(K_UNTIL);
+	if (until) {
+		until += by;
+		if (put(K_UNTIL, until < 1 ? 1 : until > INT32_MAX ? INT32_MAX : (int32_t)until) < 0)
+			return now;
+	}
+	settled_s += by * 60;
+	return now;
 }
 
 int fw89_profile_current(void) {
@@ -90,7 +107,7 @@ int fw89_profile_current(void) {
 }
 
 unsigned fw89_profile_left(void) {
-	int32_t until = get(K_UNTIL), now = unix_minutes();
+	int32_t now = unix_minutes(), until = get(K_UNTIL);
 	/* The clock was set back. */
 	if (until - now > PROFILE_MAX_MIN)
 		return 0;
@@ -137,14 +154,6 @@ const char *fw89_profile_name(int id) {
 	static const char *const names[] = {
 	        "sound.normal", "sound.meeting", "sound.outdoors", "sound.silent"};
 	return id >= 0 && id < FW89_PROFILES ? ui_tr(names[id]) : "";
-}
-
-void ui_sounds_clock_moved(int64_t seconds) {
-	int64_t until = get(K_UNTIL);
-	if (!until || !seconds)
-		return;
-	until += seconds / 60;
-	put(K_UNTIL, until < 1 ? 1 : until > INT32_MAX ? INT32_MAX : (int32_t)until);
 }
 
 int ui_sounds_reset(void) {
@@ -209,7 +218,7 @@ static struct {
 	bool vibrate;
 	bool vibrating;
 	uint32_t vibrate_ms; /* the next pulse */
-	uint32_t message_ms;
+	uint32_t once_ms; /* a message or a trial began */
 } ring;
 
 static void vibrate(unsigned ms) {
@@ -244,7 +253,7 @@ static int sound_use(int loops) {
 	char tone[FW89_RINGTONE_MAX];
 	fw89_ringtone_get(ring.use, tone, sizeof(tone));
 	int err = sound(tone, default_tone[ring.use], ring.level, loops, ring.flags);
-	ring.sounds = !err;
+	ring.sounds = !err || err == -ETIMEDOUT; /* late, it may still begin */
 	ring.refused = err == -EBUSY && loops < 0;
 	return err;
 }
@@ -296,14 +305,14 @@ void ui_ring_waiting(void) {
 void ui_ring_message(void) {
 	struct fw89_profile p;
 	/* Messages kept by the network while the phone was off arrive together. */
-	if (ring.what > R_MESSAGE || (ring.what == R_MESSAGE && ui_ms() - ring.message_ms < 5000))
+	if (ring.what > R_MESSAGE || (ring.what == R_MESSAGE && ui_ms() - ring.once_ms < 5000))
 		return;
 	fw89_profile_get(fw89_profile_current(), &p);
 	start(R_MESSAGE, FW89_RINGTONE_MESSAGE, p.message, false, p.vibrate, 1);
 	if (ring.vibrate)
 		vibrate(400);
 	ring.vibrate = false;
-	ring.message_ms = ui_ms();
+	ring.once_ms = ui_ms();
 	ui_power_lit();
 }
 
@@ -317,6 +326,11 @@ void ui_ring_alarm(bool on) {
 	fw89_alarm_options_get(&o);
 	start(R_ALARM, FW89_RINGTONE_ALARM, o.level, o.rising, o.vibrate, -1);
 	ui_power_ringing(true);
+}
+
+void ui_ring_alarm_in_call(void) {
+	vibrate(400);
+	ui_power_lit();
 }
 
 bool ui_ring_on(void) {
@@ -336,6 +350,11 @@ void ui_ring_silence(void) {
 	ring.sounds = false;
 }
 
+void ui_ring_key(void) {
+	if (ring.what == R_MESSAGE && ring.sounds)
+		stop(true);
+}
+
 int fw89_ringtone_try(const char *tone, unsigned level) {
 	if (!level || level > FW89_VOLUME_MAX)
 		return -EINVAL;
@@ -344,6 +363,7 @@ int fw89_ringtone_try(const char *tone, unsigned level) {
 	int err = sound(tone, AUDIOD_RING_CLASSIC, level, 1, 0);
 	ring.what = err ? R_NONE : R_TRY;
 	ring.sounds = !err;
+	ring.once_ms = ui_ms();
 	return err;
 }
 
@@ -361,6 +381,13 @@ uint32_t ui_ring_tick(void) {
 			fw89_profile_use(get(K_BACK), 0);
 		else
 			next = 60000;
+	}
+	if ((ring.what == R_MESSAGE || ring.what == R_TRY) && ring.sounds) {
+		uint32_t rest = ui_tick_until(ring.once_ms + ONCE_MS);
+		if (rest)
+			next = ui_tick_min(next, rest);
+		else
+			stop(true);
 	}
 	if (ring.vibrate) {
 		if ((int32_t)(ui_ms() - ring.vibrate_ms) >= 0) {

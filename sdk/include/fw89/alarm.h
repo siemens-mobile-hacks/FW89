@@ -29,7 +29,9 @@ struct fw89_alarm_options {
 
 /* The alarms into out (room for FW89_ALARMS), and how many. */
 unsigned fw89_alarms_get(struct fw89_alarm *out);
-/* Replaces them all. 0, -EINVAL, or the error of the save, which leaves the old ones. */
+/* Replaces them all. An alarm that is snoozed stays so while it is still there, with its time, days
+   and label, and wasn't switched off. 0, -EINVAL, or the error of the save, which leaves the old
+   ones. */
 int fw89_alarms_set(const struct fw89_alarm *alarms, unsigned count);
 void fw89_alarm_options_get(struct fw89_alarm_options *out);
 int fw89_alarm_options_set(const struct fw89_alarm_options *options);

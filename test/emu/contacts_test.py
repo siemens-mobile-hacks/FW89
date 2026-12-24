@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
 """Contacts (doc/ui/README.md, "Contacts") in the emulator: one typed in, a .vcf file opened from
-the card in Files, both there after a restart and the name on an incoming call; then as many as
-the phone holds, with the times that take, and an export to the card.
+the card in Files, both there after a restart and the name on an incoming call; then a big file
+with photos, which must not keep the UI from its watchdog, as many contacts as the phone holds,
+with the times that take, and an export to the card.
 
 test/emu/contacts.walk runs against test/emu/<board>/goldens/contacts-*.png.
 
@@ -29,12 +30,22 @@ import uidemo  # noqa: E402
 
 CARD_MIB = 128  # FAT32 with 1 KiB clusters needs 65525 of them
 MAX = 1000
+PHOTOS = 40  # contacts with a picture of PHOTO_KIB: just under the 8 MiB an import may have
+PHOTO_KIB = 190
+GAP_MS = 5000  # the UI thread's longest gap in that import; its watchdog waits 20 s
 FIRST_MS = 1500  # the first look at the contacts since the start may delay a call this long
 
 
 def card(name, *numbers):
     return ''.join(['BEGIN:VCARD\r\nVERSION:3.0\r\n', f'FN:{name}\r\n',
                     *(f'TEL;TYPE=CELL:{n}\r\n' for n in numbers), 'END:VCARD\r\n'])
+
+
+def photo_card(i):
+    line = 'QUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVphYmNkZWZnaGlqa2xtbm9wcXJzdHV2d3h5eGF\r\n '
+    return (f'BEGIN:VCARD\r\nVERSION:3.0\r\nFN:Photo {i:03}\r\nPHOTO;ENCODING=b;TYPE=JPEG:' +
+            line * (PHOTO_KIB * 1024 // len(line)) +
+            f'\r\nTEL;TYPE=CELL:+4479{i:08}\r\nEND:VCARD\r\n')
 
 
 def make_card(work, out):
@@ -49,9 +60,10 @@ def make_card(work, out):
     files_test.mtools(['mmd', '-i', gen.part_spec(out), '::Many'])
     for name, text, folder in (
             ('one.vcf', card('Anna Smith', '+7 916 123-45-67'), ''),
+            ('photos.vcf', ''.join(photo_card(i) for i in range(PHOTOS)), 'Many/'),
             ('many.vcf', ''.join(card(f'Person {i:03}', f'+7495{i * 7919 % 10**7:07}',
-                                      f'+7812{i * 6007 % 10**7:07}') for i in range(MAX - 3)),
-             'Many/'),
+                                      f'+7812{i * 6007 % 10**7:07}')
+                                 for i in range(MAX - 3 - PHOTOS)), 'Many/'),
             ('last.vcf', card('Zoe', '+447700900123'), 'Many/')):
         (work / name).write_text(text, newline='')
         files_test.mtools(['mcopy', '-i', gen.part_spec(out), str(work / name), f'::{folder}'])
@@ -90,8 +102,19 @@ class Run(files_test.Run):
             want = f'find {int(bool(name))} "{name}"'
             answer = self.contacts(f'find {number}')[0]
             return answer.startswith(want) or self.fail(where, f'{answer}, want {want}')
+        if op == 'photos':
+            self.cmd('wdt reset', r'wdt: reset\n')
+            answer = self.contacts('import /card/Many/photos.vcf', 900)[0]
+            out = self.cmd('wdt', r'wdt: done\n') or ''
+            gap = re.search(r'wdt: ui longest (\d+) of', out)
+            print(f'contacts_test: the UI\'s longest gap: {gap[1] if gap else "?"} ms', flush=True)
+            if not answer.startswith(f'import 0, {PHOTOS} added'):
+                return self.fail(where, answer)
+            return bool(gap) and int(gap[1]) < GAP_MS or \
+                self.fail(where, f'the UI thread gave no heartbeat for {gap[1] if gap else "?"} ms')
         if op == 'many':
-            ok = 'import 0, 997 added' in self.contacts('import /card/Many/many.vcf')[0] and \
+            many = self.contacts('import /card/Many/many.vcf')[0]
+            ok = f'import 0, {MAX - 3 - PHOTOS} added' in many and \
                 'import 0, 1 added' in self.contacts('import /card/Many/last.vcf')[0]
             return ok and self.count(where, MAX) or self.fail(where, 'not all contacts imported')
         if op == 'timing':

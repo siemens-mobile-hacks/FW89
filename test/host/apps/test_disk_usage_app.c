@@ -7,12 +7,16 @@
  */
 #include "sdk_stand_in.h"
 
+#include <dirent.h>
 #include <pthread.h>
+#include <signal.h>
+#include <stdatomic.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
 static bool front = true, card_there = true;
 static fw89_event_fn card_event;
+static void (*cancelled)(fw89_screen *s); /* of the progress dialog */
 
 void fw89_status_get(struct fw89_status *out) {
 	memset(out, 0, sizeof(*out));
@@ -51,11 +55,11 @@ unsigned fw89_list_focus(fw89_screen *s) {
 	return 0;
 }
 void fw89_progress_show(
-        fw89_screen *s, uint16_t icon, const char *title, void (*cancelled)(fw89_screen *s)) {
+        fw89_screen *s, uint16_t icon, const char *title, void (*stopped)(fw89_screen *s)) {
 	(void)s;
 	(void)icon;
 	(void)title;
-	(void)cancelled;
+	cancelled = stopped;
 }
 void fw89_progress_update(
         fw89_screen *s, const char *item, const char *counts, unsigned percent, const char *bytes) {
@@ -91,6 +95,17 @@ static void rebuild(fw89_screen *s) {
 
 #define fw89_screen_push    push
 #define fw89_screen_rebuild rebuild
+/* A read of the drive that doesn't come back. */
+static atomic_bool hold, held;
+struct dirent *__real_readdir(DIR *d);
+struct dirent *__wrap_readdir(DIR *d) {
+	while (hold) {
+		held = true;
+		usleep(1000);
+	}
+	return __real_readdir(d);
+}
+
 /* An ordinary user can't have a real-time thread. */
 #define pthread_attr_setinheritsched(attr, how) ((void)(attr))
 #undef FW89_DIR_CARD
@@ -106,12 +121,12 @@ static void card(bool in) {
 
 static void read_card(void) {
 	the_app.top->def->activate(the_app.top, 1);
-	CHECK(g.scanning);
-	for (int i = 0; i < 1000 && g.scanning; i++) {
+	CHECK(g.job);
+	for (int i = 0; i < 1000 && g.job; i++) {
 		usleep(5000);
 		fire_timers();
 	}
-	CHECK(!g.scanning);
+	CHECK(!g.job);
 }
 
 static bool at(const char *id) {
@@ -128,6 +143,75 @@ static void test_card_goes(bool behind) {
 	front = true;
 	fw89_screen_rebuild(the_app.top);
 	card(true);
+	read_card();
+	CHECK(at("folder") && the_app.top->rows == 2);
+	while (the_app.top)
+		fw89_screen_pop(the_app.top);
+	fw89_app_disk_usage.destroy(&the_app);
+}
+
+static void stuck(int sig) {
+	(void)sig;
+	static const char text[] = "FAIL: the UI waits for the scan\n";
+	if (write(STDERR_FILENO, text, sizeof(text) - 1) > 0)
+		_exit(1);
+}
+
+/* Starts reading the card and returns with the thread inside a read. */
+static void read_held(void) {
+	held = false;
+	hold = true;
+	the_app.top->def->activate(the_app.top, 1);
+	for (int i = 0; i < 1000 && !held; i++)
+		usleep(5000);
+	CHECK(held && g.job);
+}
+
+static unsigned threads(void) {
+	unsigned n = 0;
+	DIR *d = opendir("/proc/self/task");
+	for (struct dirent *e; d && (e = __real_readdir(d));)
+		n += e->d_name[0] != '.';
+	if (d)
+		closedir(d);
+	return n;
+}
+
+static void let_go(void) {
+	hold = false;
+	for (int i = 0; i < 1000 && threads() > 1; i++)
+		usleep(5000);
+	CHECK(threads() == 1);
+}
+
+enum { PULLED, CANCELLED, CLOSED };
+
+/* A held read never holds up the UI, which can read again meanwhile. */
+static void test_held(int how) {
+	CHECK(fw89_app_disk_usage.create(&the_app) == 0);
+	read_held();
+	last_error[0] = '\0';
+	alarm(10);
+	if (how == PULLED) {
+		card(false);
+		CHECK(!strcmp(last_error, "files.err_removed"));
+		card(true);
+	} else if (how == CANCELLED) {
+		cancelled(the_app.top);
+		CHECK(!last_error[0]);
+	}
+	if (how != CLOSED) {
+		CHECK(!g.job && !g.busy && !g.poll && at("drives"));
+		read_held(); /* closes the app during this one */
+	}
+	while (the_app.top)
+		fw89_screen_pop(the_app.top);
+	fw89_app_disk_usage.destroy(&the_app);
+	alarm(0);
+	fw89_timer_stop(timers[0]); /* the app manager stops a closed app's */
+	/* The app again, before the threads left behind have ended. */
+	CHECK(fw89_app_disk_usage.create(&the_app) == 0);
+	let_go();
 	read_card();
 	CHECK(at("folder") && the_app.top->rows == 2);
 	while (the_app.top)
@@ -166,8 +250,12 @@ int main(int argc, char **argv) {
 	mkdir("card/Music", 0755);
 	file("card/Music/a.wav", 200000);
 	file("card/b.dat", 500000);
+	signal(SIGALRM, stuck);
 	test_card_goes(false);
 	test_card_goes(true);
+	test_held(PULLED);
+	test_held(CANCELLED);
+	test_held(CLOSED);
 	test_share();
 	printf("%s\n", failures ? "FAIL" : "PASS");
 	return failures != 0;

@@ -59,6 +59,7 @@ foreach(t test_audiod audiod_render audiod_seq)
 	target_include_directories(${t} PRIVATE "${FW89_ROOT}/services/audiod/src")
 endforeach()
 target_include_directories(test_audiod PRIVATE "${FW89_ROOT}/services/audiod/decoder/src")
+target_link_options(test_audiod PRIVATE -Wl,--wrap=player_create)
 target_sources(audiod_render PRIVATE fakedirect.c flacmodel.c mp3model.c)
 target_sources(audiod_seq PRIVATE fakedirect.c aacmodel.c flacmodel.c mp3model.c)
 

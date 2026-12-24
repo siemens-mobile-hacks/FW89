@@ -59,7 +59,18 @@ shot contact
 key soft_right
 expect contacts/contacts
 
-# A .vcf file.
+# A .vcf file. Cancel adds nothing ("Added: 4" below).
+ui contacts open {root}/test/ui/contacts/contacts.vcf
+down soft_left
+expect contacts/contacts-file
+text @contacts.importing
+text 0%
+text @ui.cancel
+down soft_right
+up soft_right
+up soft_left
+expect contacts/contacts
+wait 200
 ui contacts open {root}/test/ui/contacts/contacts.vcf
 expect contacts/contacts-file
 shot import-ask
@@ -253,6 +264,89 @@ expect home
 # Its own contact, from where it was left.
 key send
 key down
+expect contacts/contact
+
+# A call that can't be made is told as the dialler tells it; one that can has its screen at once.
+status registration=unregistered
+svc telephony refuse ENETUNREACH
+key send
+saw dial 5550199
+expect contacts/contact+error
+text @ui.call_not_registered
+key soft_right
+status registration=gsm-off
+key send
+text @ui.call_gsm_off
+key soft_right
+status registration=registered
+svc telephony refuse 0
+key send
+saw dial 5550199
+expect call
+key soft_right
+saw hangup
+expect contacts/contact
+
+# A number that comes while a contact is edited waits for the end of that.
+key soft_left
+key center
+expect contacts/contact-edit
+key end
+expect home
+type 5550177
+key down
+expect contacts/contact-edit+toast
+key soft_right
+expect contacts/contact-add
+text 5550177
+key soft_right
+expect contacts/contact
+
+# A service code kept in a contact is sent, not called, and its answer comes over Contacts.
+key end
+key star
+type 100
+key hash
+expect dial
+key down
+expect contacts/contact-add
+key center
+expect contacts/contact-edit
+key center
+type 9
+key soft_left
+key soft_left
+cfg hold=0
+wait 2500
+cfg hold=1
+key soft_right
+expect contacts/contacts
+key up                        # W, over Workshop
+key center
+expect contacts/contact
+key send
+saw ussd *100#
+expect ussd
+ussd result Balance:125
+ussd expect Balance:125
+key soft_right
+expect contacts/contact
+key center
+key center
+saw ussd *100#
+expect ussd
+key end
+saw cancel
+expect home
+key send
+key down
+expect contacts/contact
+key soft_left
+key down
+key center
+key soft_left
+expect contacts/contacts
+key center
 expect contacts/contact
 
 # Deleted, and the list in Russian.

@@ -7,6 +7,8 @@
 #include <nuttx/fs/fat.h>
 #include <nuttx/fs/fs.h>
 
+#include <stdatomic.h>
+
 #include "fs_fat32.h"
 
 extern const struct mountpt_operations g_fat_operations;
@@ -20,6 +22,10 @@ static uint32_t g_sectors;
 static struct inode g_disk, g_mnt;
 static struct fat_mountpt_s *g_fs;
 static int g_clu;
+static atomic_bool g_hold, g_held, g_gone; /* the card: a read waits, one does, it is pulled */
+
+pthread_mutex_t shim_lock = PTHREAD_MUTEX_INITIALIZER;
+pthread_cond_t shim_changed = PTHREAD_COND_INITIALIZER;
 
 static void check(bool ok, const char *what, int line) {
 	if (!ok && g_failures++ < 20)
@@ -41,6 +47,12 @@ static bool in_card(off_t sector, unsigned n) {
 
 static ssize_t disk_read(struct inode *i, unsigned char *buf, off_t sector, unsigned n) {
 	(void)i;
+	while (g_hold) {
+		g_held = true;
+		usleep(1000);
+	}
+	if (g_gone)
+		return -ENODEV;
 	return in_card(sector, n) && pread(g_image, buf, n * 512u, sector * 512ll) == n * 512ll
 	               ? (ssize_t)n
 	               : -EIO;
@@ -55,7 +67,7 @@ static ssize_t disk_write(struct inode *i, const unsigned char *buf, off_t secto
 
 static int disk_geometry(struct inode *i, struct geometry *g) {
 	(void)i;
-	*g = (struct geometry){true, false, true, g_sectors, 512};
+	*g = (struct geometry){!g_gone, false, true, g_sectors, 512};
 	return 0;
 }
 
@@ -542,6 +554,70 @@ static void case_over_two_gb(void) {
 	EQ(wrong("b.bin", 100, 100, 1), 0);
 }
 
+/* --- The card pulled while threads use it --------------------------------------------------- */
+
+static void *look_up(void *arg) {
+	struct stat st;
+	(void)arg;
+	return (void *)(intptr_t)FAT.stat(&g_mnt, "sub/a.bin", &st);
+}
+
+static void *close_file(void *arg) {
+	return (void *)(intptr_t)FAT.close(arg);
+}
+
+static void *list_folder(void *arg) {
+	struct dirent e;
+	return (void *)(intptr_t)FAT.readdir(&g_mnt, arg, &e);
+}
+
+static void *pull(void *arg) {
+	(void)arg;
+	return (void *)(intptr_t)FAT.unbind(g_mnt.i_private, NULL, MNT_FORCE);
+}
+
+/* One thread reads the card, the unmount waits for it, and three more wait behind the unmount. */
+static void case_pulled(void) {
+	void *(*const run[])(void *) = {look_up, pull, look_up, close_file, list_folder};
+	const long want[] = {-ENODEV, 0, -ENODEV, 0, -ENODEV};
+	enum { N = sizeof(run) / sizeof(*run) };
+	pthread_t t[N];
+	struct file f;
+	struct fs_dirent_s *dir;
+	EQ(FAT.mkdir(&g_mnt, "sub", 0777), 0);
+	EQ(put("sub/a.bin", 5000, 1), 0);
+	remount();
+	EQ(open_file(&f, "sub/a.bin", O_RDONLY), 0);
+	EQ(FAT.opendir(&g_mnt, "sub", &dir), 0);
+	struct stat st;
+	EQ(FAT.stat(&g_mnt, "none", &st), -ENOENT); /* so that the next look-up reads the card */
+	void *args[N] = {[3] = &f, [4] = dir};
+	g_hold = true;
+	for (unsigned i = 0; i < N; i++) {
+		pthread_create(&t[i], NULL, run[i], args[i]);
+		while (i ? shim_waiting(&g_fs->fs_lock) < i : !g_held)
+			usleep(1000);
+	}
+	g_gone = true;
+	g_hold = false;
+	struct timespec end;
+	clock_gettime(CLOCK_REALTIME, &end);
+	end.tv_sec += 10;
+	for (unsigned i = 0; i < N; i++) {
+		void *ret = NULL;
+		int late = pthread_timedjoin_np(t[i], &ret, &end);
+		EQ(late, 0);
+		if (!late)
+			EQ((intptr_t)ret, want[i]);
+	}
+	if (g_failures)
+		exit(1); /* threads are left */
+	free(dir);
+	g_gone = false;
+	mount_card();
+	EQ(wrong("sub/a.bin", 5000, 5000, 1), 0);
+}
+
 int main(int argc, char **argv) {
 	static const struct {
 		const char *name;
@@ -550,7 +626,7 @@ int main(int argc, char **argv) {
 	        {"root-names", case_root_names}, {"full-directory", case_full_directory},
 	        {"short-names", case_short_names}, {"parent", case_parent},
 	        {"card-full", case_card_full}, {"two-gb", case_two_gb},
-	        {"over-two-gb", case_over_two_gb}};
+	        {"over-two-gb", case_over_two_gb}, {"pulled", case_pulled}};
 	if (argc != 3 || (g_image = open(argv[1], O_RDWR)) < 0)
 		return 2;
 	setvbuf(stdout, NULL, _IOLBF, 0);

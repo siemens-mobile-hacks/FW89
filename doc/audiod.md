@@ -380,14 +380,18 @@ times or until it is stopped. `ui/sdk/sounds.c` is its only user.
 
 - **The music is paused, not replaced.** The ringtone has a small player of its own (500 ms of PCM),
   made for it and freed after it, so the paused player keeps its track, position, queue and preloaded
-  next track, and mediad sees only a pause. Without memory for that player the tone goes through the
-  paused one.
-- **A file that is missing or can't be decoded** rings with the built-in tone of the same request.
+  next track, and mediad sees only a pause. Without memory for that player the built-in tone goes
+  through the paused one, which gets its own volume and output back afterwards.
+- **A file that is missing, can't be decoded** or, in a repeated ringtone, is over within 150 ms rings
+  with the built-in tone of the same request.
 - **After the ringing** the music goes on when the request that ends it says so
   (`AUDIOD_RING_RESUME`), or by itself after a ringtone with a number of rounds. A pause, a stop or a
-  new track meanwhile cancels that, and so does a call that connects.
+  new track meanwhile cancels that, and so does a call that connects, the headset unplugged (with "pause
+  on unplug") or the wireless headset gone. Until then `AUDIOD_REQ_STATUS` has `AUDIOD_FLAG_RINGING`,
+  by which the video player tells this pause from others and goes on too.
 - `AUDIOD_RING_RISING` starts quietly and raises the level every 1.5 s. `AUDIOD_RING_SPEAKER` uses the
-  loudspeaker also with a headset in.
+  loudspeaker also with a headset in or a Bluetooth sink connected (`local()` of the output); the
+  Bluetooth stream stays open meanwhile, for the music after it.
 - **`-EBUSY`** in a call and while the microphone records: the caller vibrates instead. While a
   ringtone sounds until stopped, starting playback, a beep or a recording is refused the same way; a
   ringtone with a number of rounds ends for them.

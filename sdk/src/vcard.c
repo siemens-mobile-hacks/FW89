@@ -29,37 +29,50 @@ uint32_t vcard_crc32(uint32_t crc, const void *data, size_t len) {
 
 /* --- Lines -------------------------------------------------------------------------------- */
 
-void vcard_reader_init(struct vcard_reader *r, int fd, uint32_t pos) {
+void vcard_reader_init(struct vcard_reader *r, int fd, uint32_t pos, uint8_t *buf, uint32_t size) {
 	memset(r, 0, sizeof(*r));
 	r->fd = fd;
 	r->pos = pos;
+	r->buf = buf;
+	r->size = size;
 }
 
-static int peek(struct vcard_reader *r) {
-	if (r->at == r->have) {
-		if (r->err)
-			return -1;
-		ssize_t n;
-		do
-			n = read(r->fd, r->buf, sizeof(r->buf));
-		while (n < 0 && errno == EINTR);
-		if (n < 0)
-			r->err = -errno;
-		if (n <= 0)
-			return -1;
-		r->at = 0;
-		r->have = (uint16_t)n;
-	}
-	return r->buf[r->at];
+/* 1 with bytes in buf, 0 at the end or after an error (r->err), or -EAGAIN. */
+static int fill(struct vcard_reader *r) {
+	if (r->at < r->have)
+		return 1;
+	if (r->err)
+		return 0;
+	if (r->step && r->filled)
+		return -EAGAIN;
+	ssize_t n;
+	do
+		n = read(r->fd, r->buf, r->size);
+	while (n < 0 && errno == EINTR);
+	if (n < 0)
+		r->err = -errno;
+	r->filled = true;
+	r->at = 0;
+	r->have = n > 0 ? (uint32_t)n : 0;
+	return n > 0;
 }
 
-static int take(struct vcard_reader *r) {
-	int c = peek(r);
-	if (c >= 0) {
-		r->crc = vcard_crc32(r->crc, &r->buf[r->at++], 1);
-		r->pos++;
+static void skip(struct vcard_reader *r, size_t n) {
+	if (!r->step)
+		r->crc = vcard_crc32(r->crc, r->buf + r->at, n);
+	r->at += (uint32_t)n;
+	r->pos += (uint32_t)n;
+}
+
+static void add(struct vcard_reader *r, const uint8_t *s, size_t n) {
+	size_t room = sizeof(r->line) - 1 - r->len;
+	r->last = s[n - 1];
+	if (n > room) {
+		r->cut_line = true;
+		n = room;
 	}
-	return c;
+	for (size_t i = 0; i < n; i++)
+		r->line[r->len++] = s[i] ? (char)s[i] : ' ';
 }
 
 static bool quoted_printable(const char *line, size_t len) {
@@ -71,37 +84,55 @@ static bool quoted_printable(const char *line, size_t len) {
 	return false;
 }
 
-/* The next line with its continuations; what doesn't fit is dropped. False at the end. */
-static bool read_line(struct vcard_reader *r) {
-	size_t n = 0;
-	int c, last = 0;
-	r->cut_line = false;
-	r->line_pos = r->pos;
-	r->line_crc = r->crc;
-	while ((c = take(r)) >= 0) {
-		if (c == '\r' && peek(r) == '\n')
-			continue;
-		if (c == '\n') {
-			if (last == '=' && quoted_printable(r->line, n)) {
-				if (!r->cut_line)
-					n--;
-				last = 0;
-				continue;
-			}
-			int next = peek(r);
-			if (last && (next == ' ' || next == '\t')) {
-				take(r);
-				continue;
-			}
-			break;
-		}
-		last = c;
-		if (n + 1 < sizeof(r->line))
-			r->line[n++] = c ? (char)c : ' ';
-		else
-			r->cut_line = true;
+/* The next line with its continuations; what doesn't fit is dropped, so a picture costs only the
+   search for its line ends. 1, 0 at the end, or -EAGAIN: the line goes on at the next call. */
+static int read_line(struct vcard_reader *r) {
+	int rc;
+	if (!r->in_line) {
+		r->in_line = true;
+		r->line_end = r->cr = r->cut_line = false;
+		r->last = 0;
+		r->len = 0;
+		r->line_pos = r->pos;
+		r->line_crc = r->crc;
 	}
-	r->line[n] = 0;
+	while ((rc = fill(r)) > 0) {
+		const uint8_t *s = r->buf + r->at;
+		if (r->line_end) {
+			if (!r->last || (*s != ' ' && *s != '\t'))
+				break;
+			r->line_end = false;
+			skip(r, 1);
+			continue;
+		}
+		size_t have = r->have - r->at;
+		const uint8_t *end = memchr(s, '\n', have);
+		size_t n = end ? (size_t)(end - s) : have, text = n;
+		if (n) {
+			if (r->cr)
+				add(r, (const uint8_t *)"\r", 1);
+			/* Kept back until it is known whether a line feed follows. */
+			r->cr = s[n - 1] == '\r';
+			text -= r->cr;
+			if (text)
+				add(r, s, text);
+		}
+		skip(r, n + (end != NULL));
+		if (!end)
+			continue;
+		r->cr = false;
+		if (r->last == '=' && quoted_printable(r->line, r->len)) {
+			if (!r->cut_line)
+				r->len--;
+			r->last = 0;
+		} else {
+			r->line_end = true;
+		}
+	}
+	if (rc < 0)
+		return rc;
+	r->line[r->len] = 0;
+	r->in_line = false;
 	return r->pos != r->line_pos;
 }
 
@@ -314,10 +345,6 @@ bool vcard_number(const char *s, char out[FW89_NUMBER_MAX + 1]) {
 
 /* --- Cards -------------------------------------------------------------------------------- */
 
-struct names {
-	char n[97], org[97], nick[97];
-};
-
 static void add_number(struct vcard_reader *r, const struct property *p, const char *value,
         struct fw89_contact *c) {
 	char number[FW89_NUMBER_MAX + 1];
@@ -341,7 +368,7 @@ static void add_number(struct vcard_reader *r, const struct property *p, const c
 }
 
 static void add_property(
-        struct vcard_reader *r, struct property *p, struct fw89_contact *c, struct names *names) {
+        struct vcard_reader *r, struct property *p, struct fw89_contact *c, struct vcard_names *names) {
 	static const char *const known[] = {"FN", "N", "ORG", "NICKNAME", "TEL", "EMAIL", "NOTE"};
 	unsigned k = 0;
 	while (k < sizeof(known) / sizeof(known[0]) && strcasecmp(p->name, known[k]))
@@ -386,62 +413,73 @@ static void add_property(
 	}
 }
 
-static bool finish(struct fw89_contact *c, const struct names *names) {
+static bool finish(struct fw89_contact *c, const struct vcard_names *names) {
 	const char *const other[] = {names->n, names->nick, names->org, c->numbers[0].number, c->email};
 	for (unsigned i = 0; !c->name[0] && i < sizeof(other) / sizeof(other[0]); i++)
 		tx_utf8_copy(c->name, sizeof(c->name), other[i]);
 	return c->name[0] != 0;
 }
 
-int vcard_next(struct vcard_reader *r, struct fw89_contact *c) {
-	struct names names = {0};
-	unsigned nested = 0;
-	bool in = r->begun, agent = false;
-	memset(c, 0, sizeof(*c));
-	r->begun = r->cut = false;
-	if (in)
-		r->start = r->line_pos;
-	while (read_line(r)) {
+static int next(struct vcard_reader *r, struct fw89_contact *c) {
+	int rc;
+	while ((rc = read_line(r)) > 0) {
 		char *line = r->line;
 		if (!r->line_pos && !strncmp(line, "\xEF\xBB\xBF", 3))
 			line += 3;
 		size_t len = strlen(line);
 		while (len && (line[len - 1] == ' ' || line[len - 1] == '\r'))
 			line[--len] = 0;
-		if (!in && !strncmp(line, VCARD_END_MARK, sizeof(VCARD_END_MARK) - 1))
+		if (!r->begun && !strncmp(line, VCARD_END_MARK, sizeof(VCARD_END_MARK) - 1))
 			return r->err;
 		if (!strcasecmp(line, "BEGIN:VCARD")) {
-			if (in && agent) {
-				nested++;
+			if (r->begun && r->agent) {
+				r->nested++;
 				continue;
 			}
-			if (in) {
-				/* The card before it has no end. */
-				r->begun = true;
-				return -EBADMSG;
-			}
-			in = true;
+			if (r->begun)
+				return -EBADMSG; /* the card before it has no end */
+			r->begun = true;
 			r->start = r->line_pos;
 			continue;
 		}
-		if (!in)
+		if (!r->begun)
 			continue;
 		if (!strcasecmp(line, "END:VCARD")) {
-			if (nested) {
-				nested--;
-				agent = false;
+			if (r->nested) {
+				r->nested--;
+				r->agent = false;
 				continue;
 			}
-			return r->err ? r->err : finish(c, &names) ? 1 : -EBADMSG;
+			r->begun = false;
+			return r->err ? r->err : finish(c, &r->names) ? 1 : -EBADMSG;
 		}
 		struct property p;
-		if (nested || !split(line, &p))
+		if (r->nested || !split(line, &p))
 			continue;
-		agent = !strcasecmp(p.name, "AGENT");
-		add_property(r, &p, c, &names);
+		r->agent = !strcasecmp(p.name, "AGENT");
+		add_property(r, &p, c, &r->names);
 	}
+	if (rc < 0)
+		return rc;
 	r->line[0] = 0;
-	return r->err ? r->err : in ? -EBADMSG : 0;
+	bool open = r->begun;
+	r->begun = false;
+	return r->err ? r->err : open ? -EBADMSG : 0;
+}
+
+int vcard_next(struct vcard_reader *r, struct fw89_contact *c) {
+	if (!r->in_card) {
+		memset(c, 0, sizeof(*c));
+		memset(&r->names, 0, sizeof(r->names));
+		r->nested = 0;
+		r->agent = r->cut = false;
+		if (r->begun)
+			r->start = r->line_pos;
+	}
+	r->filled = false;
+	int rc = next(r, c);
+	r->in_card = rc == -EAGAIN;
+	return rc;
 }
 
 /* --- Writing ------------------------------------------------------------------------------ */

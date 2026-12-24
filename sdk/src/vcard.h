@@ -13,22 +13,36 @@
    before this line. */
 #define VCARD_END_MARK "X-FW89-END:"
 
-struct vcard_reader {
-	int fd, err;
-	uint32_t pos, crc;       /* of the next byte */
-	uint32_t line_pos, line_crc; /* of the current line */
-	uint32_t start;          /* the last card's place, its end is pos */
-	bool begun, cut_line, cut;   /* cut: the last card had numbers that were left out */
-	uint16_t at, have;
-	char line[1024];
-	uint8_t buf[512];
+#define VCARD_BLOCK 512 /* a good size for buf */
+
+struct vcard_names {
+	char n[97], org[97], nick[97];
 };
 
-/* fd is read from where it is, which is offset pos. */
-void vcard_reader_init(struct vcard_reader *r, int fd, uint32_t pos);
+struct vcard_reader {
+	int fd, err;
+	bool step;                   /* vcard_next() returns -EAGAIN after each read of a block */
+	uint8_t *buf;
+	uint32_t size, at, have;
+	uint32_t pos, crc;           /* of the next byte; crc: only without step */
+	uint32_t line_pos, line_crc; /* of the current line */
+	uint32_t start;              /* the last card's place, its end is pos */
+	bool cut;                    /* the last card had numbers that were left out */
+	/* The line and the card being read. */
+	bool in_line, line_end, cr, cut_line, filled;
+	bool in_card, begun, agent;
+	uint8_t last;
+	uint32_t len;
+	unsigned nested;
+	struct vcard_names names;
+	char line[1024];
+};
+
+/* fd is read from where it is, which is offset pos, size bytes at a time into buf. */
+void vcard_reader_init(struct vcard_reader *r, int fd, uint32_t pos, uint8_t *buf, uint32_t size);
 /* 1: a contact (id 0). 0: the end of the file, or the line with VCARD_END_MARK, which is then in
-   r->line. -EBADMSG: a card that can't be used; the next call goes on after it. Otherwise the
-   error of the read. */
+   r->line. -EBADMSG: a card that can't be used; the next call goes on after it. -EAGAIN, with
+   r->step only: call again with the same out. Otherwise the error of the read. */
 int vcard_next(struct vcard_reader *r, struct fw89_contact *out);
 
 /* The card's length in buf, or -E2BIG. */

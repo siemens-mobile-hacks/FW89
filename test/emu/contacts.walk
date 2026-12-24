@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: MIT
 # Contacts (test/emu/contacts_test.py, which does the "@" lines): one typed in, a .vcf of the card
-# opened in Files, an export, a restart, and the name on an incoming call. The card: one.vcf.
+# opened in Files, an export, a restart, and the name on an incoming call. The card: one.vcf, and
+# in Many the files of @photos and @many.
 cfg noanim=1 hold=1 clock=14:41 date=2026-12-07 lang=en theme=dark
 status batt=100 charging=0 call=none
 key send
@@ -55,6 +56,7 @@ status call=incoming number=+79161234567
 expect call
 shot incoming
 status call=none
+@photos
 @many
 @restart
 @timing

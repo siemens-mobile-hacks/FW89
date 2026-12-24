@@ -3,7 +3,9 @@
 """A SIM blocked with three wrong PINs is unblocked with its PUK, typed on the keypad.
 
 The first start blocks the PIN and spends one PUK try. The second start finds the SIM already
-blocked and unblocks it. The console must show no PIN and no PUK."""
+blocked and unblocks it. In between the line loses answers (fw89 sim lose): the dialog goes on with
+the tries read again, and no entry is sent a second time, or the card would count more tries than
+were typed. The console must show no PIN and no PUK."""
 import argparse
 import json
 import re
@@ -36,6 +38,11 @@ def answer(phone, pattern, *fields):
     phone.await_line(pattern, timeout=30)
 
 
+def lose(phone, commands):
+    check(emu, 'serial', phone.name, '--send', rf'fw89 sim lose {commands}\r',
+          '--expect', 'sim: lose 0', '--timeout', '20')
+
+
 def no_secrets(phone):
     text = phone.log.read_text(errors='replace')
     for secret in (PIN, NEW_PIN, WRONG_PIN, PUK, WRONG_PUK):
@@ -58,10 +65,21 @@ def exercise(args, flash, storage):
         phone.await_line('telephony: pin required')
         # The emulator releases the power key at five seconds of guest time.
         phone.await_line('telephony: summary 5 ', timeout=90)
+        # The line loses the card's first answer byte, so this card never gets the PIN itself.
+        lose(phone, 1)
+        answer(phone, r'telephony: pin not judged \(3 tries\)', WRONG_PIN)
+        phone.shot(phone.log.parent, 'no-answer')
         for tries in (2, 1):
             answer(phone, rf'telephony: pin wrong \({tries} tries\)', WRONG_PIN)
+        # Silent also to STATUS and to its resets.
+        lose(phone, 100)
+        answer(phone, r'telephony: pin not judged \(0 tries\)', WRONG_PIN)
+        phone.shot(phone.log.parent, 'silent')
+        lose(phone, 0)
         answer(phone, r'telephony: puk asked \(10 tries\)', WRONG_PIN)
         phone.shot(phone.log.parent, 'blocked')
+        lose(phone, 1)
+        answer(phone, r'telephony: puk not judged \(10 tries\)', WRONG_PUK, NEW_PIN, NEW_PIN)
         answer(phone, r'telephony: puk wrong \(9 tries\)', WRONG_PUK, NEW_PIN, NEW_PIN)
         phone.shot(phone.log.parent, 'wrong')
         no_secrets(phone)
@@ -106,7 +124,7 @@ def main():
         return 1
     finally:
         storage.unlink(missing_ok=True)
-    print('PASS PIN blocked, wrong PUK, blocked at start, unblocked with a new PIN', args.board)
+    print('PASS PIN blocked, answers lost, wrong PUK, blocked at start, unblocked with a new PIN', args.board)
     return 0
 
 

@@ -267,21 +267,28 @@ one. The walk is `test/ui/contacts.walk` (goldens `contacts-*`).
 | `contact` | Its numbers with their type, e-mail and note | Centre on a number: *Call*, *Send message*; on the e-mail or note: the whole text. Send calls the focused number. *Options*: Edit, Delete (asked first) |
 | `contact-edit` | Name, up to three numbers, e-mail, note | Centre edits a field; on a number: Edit, Type (Mobile, Home, Work, Other), Remove. *Save*; *Back* asks before it drops changes. A contact needs a name |
 | `contact-add` | A number from the dialler or a message: *New contact* or *Add to a contact* | |
-| `contacts-file` | Import and export: the question (for a `.vcf` opened in Files), then what was added, what was there already and what could not be read | |
+| `contacts-file` | Import and export: the question (for a `.vcf` opened in Files), an import's progress, then what was added, what was there already and what could not be read | While it imports: *Cancel* adds nothing; END leaves it going |
 
 - **Storage:** `/data/fw89var/apps/contacts.vcf`, one vCard 3.0 file sorted by name, at most 1000
   contacts, replaced whole on every change. Its last line holds the number of cards and a CRC. A
   damaged file is never written over: it is renamed to `contacts.damaged-N.vcf`, an error says so,
-  and importing it brings back what is readable.
+  and importing it brings back what is readable. Until Contacts opens and does that, names are not
+  looked up.
 - **Import** reads vCard 2.1, 3.0 and 4.0, UTF-8, Windows-1251 and Latin-1, and skips pictures.
   Text without a declared encoding that isn't UTF-8 follows Settings' legacy text encoding. A
   contact that is there already with the same name, numbers, e-mail and note isn't added again. An
-  import that would go over 1000 adds nothing. **Export** writes `contacts-YYYYMMDD.vcf` to the
+  import that would go over 1000 adds nothing, nor does one that is cancelled or whose card goes
+  while the file is read. It runs in short steps, so calls and keys work meanwhile; files over 8 MiB
+  are refused. **Export** writes `contacts-YYYYMMDD.vcf` to the
   card, never over another file.
 - **Whose number:** `+7 916 …`, `8 916 …` and the last seven digits or more of a national number
   are the same number; two full international numbers must be equal; a number of fewer than seven
   digits is only itself; a sender that is a name, and service codes, are nobody's. When a shortened
   form fits two contacts, the number is shown instead of a name.
+- **Calls** go through `fw89_dial()`, the dialler's own: the same reasons for a refused call, and a
+  code such as `*100#` is sent as USSD, with the answer over Contacts.
+- A number that comes from the dialler or a message while a contact is edited waits, and *New contact
+  or Add to a contact* opens when the editor closes.
 - Without Messages in the image (the SGOLD phones) there is no *Call* and no *Send message*.
 - Contacts on the SIM card are not read.
 
@@ -844,9 +851,12 @@ and icons always take priority.
 - **Internet time** asks `pool.ntp.org` once, over the data connection, and says *Clock updated* or
   what failed. It never runs by itself, because it costs data. It sets the clock, not the zone, and
   leaves Automatic time as it is.
-- Every change of the clock goes through `ui_clock_set()` (`ui/ui.h`), which sets the RTC and
-  publishes `TIMED_EVT_CLOCK` on `BUS_TOPIC_TIME` with the seconds the clock moved by (0 when only
-  the zone changed). Whatever waits for a time of day must work it out again then.
+- A clock the user sets while the server is asked stays: the answer is dropped without a message.
+- Every change of the clock is made in `ui/sdk/clock.c` (`ui_clock_set()` for the user's), which sets
+  the RTC and publishes `TIMED_EVT_CLOCK` on `BUS_TOPIC_TIME` with the seconds the clock moved by (0 when only
+  the zone changed). Whatever waits for a time of day must work it out again then. A profile
+  for some hours doesn't need the event: it takes the clock's moves together with the time
+  (`ui_clock_now()`), and so ends as many hours later as before.
 
 ### SIM PIN
 
@@ -864,8 +874,9 @@ type, centred: `*`, `**`, …, up to eight), then a message line in the secondar
 - While the card checks: *Checking…*, and OK is hidden (Cancel stays).
 - A wrong PIN: the field clears and the message reads *2 tries left* in the danger colour (the
   card's own count, from its STATUS; *Wrong PIN.* when it gives none). A card that already lost
-  tries says so before the first digit. A card that did not answer: *The SIM did not answer. Try
-  again.*, and no try is counted. A blocked card (no try left, also from an earlier start) asks for
+  tries says so before the first digit. A card that did not answer may have counted
+  the PIN: *The SIM did not answer. 2 tries left.*, read from the card again, or *The tries left are
+  unknown.* when it stays silent. A blocked card (no try left, also from an earlier start) asks for
   its PUK, below.
 - A good PIN: the dialog closes as the registration moves on (searching, then the network).
 - **Cancel** (right softkey, or END held; END goes to the idle screen) closes it; the phone runs
@@ -884,9 +895,13 @@ asks for three things in turn; OK or the centre key goes on:
    No try is counted.
 
 Only then does the card get the PUK and the new PIN, once: FW89 never repeats an unblock by itself.
+Nor does it repeat a PIN whose result it doesn't know.
 
 - Right: the dialog closes, *SIM unblocked, PIN changed* shows, and the phone looks for its network.
 - Wrong: back at step 1 with *Wrong PUK. 9 tries left, then the SIM is blocked for good.*
+- No answer: back at step 1 with *The SIM did not answer. 9 tries left, then it is blocked for good.*
+  (or *The tries left are unknown.*). When the card took the PUK all the same, **Enter PIN** follows,
+  for the new PIN.
 - No try left: **SIM blocked**, *No PUK try is left. This SIM can't be used any more: ask the operator
   for a new one.*, and only Cancel remains.
 - Leaving the dialog forgets what was typed.
@@ -971,8 +986,11 @@ Two screens, both system screens without a header, so the number gets the whole 
 - **A call** rings and vibrates (1 s of every 2.5 s) until it is answered or gone, with the screen lit,
   over the paused music. A volume key silences it and the call waits on. A second call during a call
   vibrates once.
-- **A message** rings once and vibrates once. Messages within 5 s of another don't, as the network
-  hands over the ones it kept together.
+- **A message** rings once and vibrates once, for at most 10 s if its tone is a longer file; any key
+  ends the sound and does what it always does. Messages within 5 s of another don't ring, as the
+  network hands over the ones it kept together.
+- **A tone on trial** (in the list of ringtones, a volume) also plays for 10 s at most, and ends when
+  its screen or app is left.
 - **When the sound is taken** (a call, a recording), a profile that would ring vibrates
   instead. A call or an alarm that a recording kept quiet sounds as soon as the recording ends.
 - The status bar shows a crossed bell for a profile without sound or vibration, a vibrating phone for
@@ -990,9 +1008,14 @@ locked:
 - **Keys:** the left softkey, Centre and the volume keys snooze; the right softkey and END stop.
 - **Unanswered** it stops after a minute and comes back after the snooze time, three times; then a
   *Missed alarm* notice stays until OK.
-- **The profile doesn't matter,** nor a headset: it rings on the loudspeaker at the alarm volume. The
-  music goes on after it.
-- **A call comes first:** the alarm is snoozed, with a vibration and a toast if it was due in the call.
+- **Several alarms:** each has its own snooze. Changing, switching off or deleting an alarm ends its
+  snooze and no other. Alarms due at the same time ring as one, with both labels; one that is due while
+  another rings follows it.
+- **The profile doesn't matter,** nor a headset, wired or Bluetooth: it rings on the loudspeaker at the
+  alarm volume. Music and a video go on after it where they were heard before, but stay paused if that
+  headset is gone by then.
+- **A call comes first:** the alarm is snoozed, with a vibration, the screen lit and a toast if it was
+  due in the call. A call that has ended and only shows how is no call: the alarm rings over it.
 - **A clock that is set** past an alarm doesn't make it ring; a step of up to ten minutes does, so a
   correction by the network loses none.
 - **Only while the phone is on.** FW89 doesn't start the phone for an alarm, nor rings on the charging

@@ -349,10 +349,14 @@ foreach(board el71 s75)
 	add_test(NAME ui.alarm.${board} COMMAND ${pname} --walk "${FW89_ROOT}/test/ui/alarm.walk"
 		--out "${CMAKE_CURRENT_BINARY_DIR}/alarm-${board}" --data --prefix alarm-
 		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
+	add_test(NAME ui.alarm_states.${board} COMMAND ${pname}
+		--walk "${FW89_ROOT}/test/ui/alarm_states.walk"
+		--out "${CMAKE_CURRENT_BINARY_DIR}/alarm-states-${board}" --data --prefix alarm-
+		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
 	add_test(NAME ui.sound.${board} COMMAND ${sname} --walk "${FW89_ROOT}/test/ui/sound.walk"
 		--out "${CMAKE_CURRENT_BINARY_DIR}/sound-${board}" --data --prefix sound-
 		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
-	set_tests_properties(ui.alarm.${board} ui.sound.${board} PROPERTIES ENVIRONMENT
+	set_tests_properties(ui.alarm.${board} ui.alarm_states.${board} ui.sound.${board} PROPERTIES ENVIRONMENT
 		"ASAN_OPTIONS=detect_leaks=0:exitcode=99;UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1:exitcode=98")
 	add_test(NAME ui.pictures.${board} COMMAND ${pname} --walk "${FW89_ROOT}/test/ui/pictures.walk"
 		--root "${FW89_ROOT}" --out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix pictures-
@@ -371,6 +375,7 @@ foreach(board el71 s75)
 	target_compile_definitions(${cname} PRIVATE _POSIX_C_SOURCE=200809L _DEFAULT_SOURCE)
 	target_compile_options(${cname} PRIVATE -g -O1 ${UI_WARNINGS} ${UI_SANITIZE})
 	target_link_options(${cname} PRIVATE ${UI_SANITIZE}
+		-Wl,--wrap=fw89_ussd_send,--wrap=fw89_ussd_get,--wrap=fw89_ussd_reply,--wrap=fw89_ussd_cancel
 		-Wl,--wrap=fw89_sms_get,--wrap=fw89_sms_named,--wrap=fw89_sms_read,--wrap=fw89_sms_length
 		-Wl,--wrap=fw89_sms_parts,--wrap=fw89_sms_submit_report)
 	target_link_libraries(${cname} PRIVATE ui_host_assets_${board} ui_host_lvgl ui_host_png
@@ -620,3 +625,13 @@ target_compile_options(test_clock PRIVATE ${UI_WARNINGS} ${UI_SANITIZE})
 target_link_options(test_clock PRIVATE ${UI_SANITIZE})
 target_link_libraries(test_clock PRIVATE Threads::Threads)
 add_test(NAME ui.test_clock COMMAND test_clock)
+add_executable(test_profile_clock test_profile_clock.c "${CMAKE_CURRENT_BINARY_DIR}/gen-el71/ui_tokens.h")
+get_target_property(dirs ui_host_el71 INCLUDE_DIRECTORIES)
+target_include_directories(test_profile_clock PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/test-clock" "${FW89_ROOT}/ui/sdk"
+	"${FW89_ROOT}/lib/bus/include" ${dirs})
+target_compile_definitions(test_profile_clock PRIVATE _GNU_SOURCE)
+target_compile_options(test_profile_clock PRIVATE ${UI_WARNINGS} -ffunction-sections -fdata-sections)
+# Ringing itself is not there.
+target_link_options(test_profile_clock PRIVATE -Wl,--gc-sections -Wl,--unresolved-symbols=ignore-all)
+target_link_libraries(test_profile_clock PRIVATE ui_host_assets_el71 ui_host_lvgl Threads::Threads)
+add_test(NAME ui.test_profile_clock COMMAND test_profile_clock)

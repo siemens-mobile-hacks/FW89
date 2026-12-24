@@ -32,10 +32,13 @@ struct state {
 	uint8_t erows[ROWS], nerows; /* of the editor */
 	unsigned field; /* the row being edited or read */
 	char number[FW89_NUMBER_MAX + 1]; /* to be added */
+	char next[FW89_NUMBER_MAX + 1];   /* one that came during an edit or an import */
 	/* Import and export */
-	bool exporting;
-	uint8_t step;
+	bool exporting, report; /* report: the console's import prints how it went */
+	uint8_t step, percent;
+	uint32_t started, drawn;
 	fw89_timer *timer;
+	fw89_contact_job *job;
 	char path[256], text[512];
 };
 
@@ -60,17 +63,6 @@ static bool have_messages(void) {
 		if (!strcmp(fw89_app_at(i)->id, "messages"))
 			return true;
 	return false;
-}
-
-static void call(const char *number) {
-	struct fw89_status st;
-	fw89_status_get(&st);
-	int err = st.registration == FW89_REG_RADIO_OFF ? -EPERM : fw89_telephony_dial(number);
-	if (err)
-		fw89_error(fw89_tr(err == -EPERM ? "ui.call_gsm_off"
-		                   : err == -ENETDOWN || err == -ENETUNREACH || err == -ENOTCONN
-		                           ? "ui.call_no_network"
-		                           : "ui.call_failed"));
 }
 
 static void message(const char *number) {
@@ -256,6 +248,16 @@ static void edit_activate(fw89_screen *s, unsigned i) {
 
 static void show(struct state *st);
 
+/* The number that had to wait for the screen just closed. */
+static void add_next(struct state *st) {
+	char arg[8 + FW89_NUMBER_MAX];
+	if (!st->next[0])
+		return;
+	snprintf(arg, sizeof(arg), "add:%s", st->next);
+	st->next[0] = 0;
+	fw89_app_start("contacts", arg);
+}
+
 static void save(fw89_screen *s) {
 	struct state *st = fw89_screen_ctx(s);
 	if (!st->edited.name[0]) {
@@ -282,11 +284,15 @@ static void save(fw89_screen *s) {
 		fw89_screen_pop(st->add); /* back to where the number came from */
 	else if (added)
 		show(st);
+	add_next(st);
 }
 
 static void discard(fw89_screen *s, bool yes) {
-	if (yes)
-		fw89_screen_pop(s);
+	struct state *st = fw89_screen_ctx(s);
+	if (!yes)
+		return;
+	fw89_screen_pop(s);
+	add_next(st);
 }
 
 static bool edit_key(fw89_screen *s, const struct fw89_key *k) {
@@ -306,6 +312,10 @@ static bool edit_key(fw89_screen *s, const struct fw89_key *k) {
 		        .right = fw89_tr("ui.cancel"),
 		        .done = discard};
 		fw89_dialog_show(s, &d);
+		return true;
+	}
+	if (k->role == FW89_ROLE_SOFT_RIGHT) {
+		discard(s, true);
 		return true;
 	}
 	return false;
@@ -384,7 +394,7 @@ static const char *focused_number(fw89_screen *s) {
 static void number_action(fw89_screen *s, int i) {
 	const char *number = focused_number(s);
 	if (i == 0 && number)
-		call(number);
+		fw89_dial(number);
 	else if (i == 1 && number)
 		message(number);
 }
@@ -439,7 +449,7 @@ static bool show_key(fw89_screen *s, const struct fw89_key *k) {
 	}
 	if (k->role == FW89_ROLE_SEND && st->phone) {
 		if (focused_number(s))
-			call(focused_number(s));
+			fw89_dial(focused_number(s));
 		return true;
 	}
 	return false;
@@ -471,24 +481,25 @@ static void add_line(struct state *st, const char *text, unsigned n) {
 		snprintf(st->text + len, sizeof(st->text) - len, "%s%s", gap, text);
 }
 
-static void import(struct state *st) {
-	struct fw89_contact_import in;
-	int err = fw89_contact_import(st->path, &in);
+static void imported(struct state *st, int err, const struct fw89_contact_import *in) {
+	if (st->report)
+		printf("contacts: import %d, %u added in %u ms\n", err, err ? 0 : in->added,
+		        (unsigned)(fw89_ms() - st->started));
+	st->report = false;
 	if (err) {
 		add_line(st, fw89_tr(err == -E2BIG    ? "contacts.full"
 		                     : err == -ENOSPC ? "files.err_phone_full"
 		                     : err == -ENOMEM ? "history.memory"
-		                     : err == -EBADMSG || err == -EFBIG
-		                             ? "contacts.no_cards"
-		                             : "contacts.import_failed"), 0);
+		                     : err == -EBADMSG ? "contacts.no_cards"
+		                                       : "contacts.import_failed"), 0);
 		add_line(st, fw89_tr("contacts.nothing_added"), 0);
 		return;
 	}
 	const struct {
 		const char *key;
 		unsigned n;
-	} lines[] = {{"contacts.added", in.added}, {"contacts.known", in.known},
-	        {"contacts.not_readable", in.failed}, {"contacts.cut", in.cut}};
+	} lines[] = {{"contacts.added", in->added}, {"contacts.known", in->known},
+	        {"contacts.not_readable", in->failed}, {"contacts.cut", in->cut}};
 	for (unsigned i = 0; i < sizeof(lines) / sizeof(lines[0]); i++)
 		if (lines[i].n)
 			add_line(st, fw89_tr(lines[i].key), lines[i].n);
@@ -517,15 +528,42 @@ static void export(struct state *st) {
 	add_line(st, shown, 0);
 }
 
+/* False while the import goes on. */
+static bool import(fw89_screen *s) {
+	struct state *st = fw89_screen_ctx(s);
+	struct fw89_contact_import in = {0};
+	int rc = 0;
+	if (!st->job && !(st->job = fw89_contact_import_start(st->path)))
+		rc = -errno;
+	else if ((rc = fw89_contact_import_step(st->job, 40, &in)) <= 0)
+		st->job = NULL;
+	if (rc <= 0) {
+		imported(st, rc, &in);
+		return true;
+	}
+	if (rc / 10 != st->percent && fw89_ms() - st->drawn >= 300) {
+		st->percent = (uint8_t)(rc / 10);
+		st->drawn = fw89_ms();
+		fw89_screen_rebuild(s);
+	}
+	return false;
+}
+
 static void work(void *ctx) {
 	fw89_screen *s = ctx;
 	struct state *st = fw89_screen_ctx(s);
 	st->timer = NULL;
 	st->text[0] = 0;
-	if (st->exporting)
+	if (st->exporting) {
 		export(st);
-	else
-		import(st);
+	} else if (!import(s)) {
+		/* Keys, calls and the screen have their turn between two steps. */
+		if ((st->timer = fw89_timer_start(st->app, 5, false, work, s)))
+			return;
+		fw89_contact_import_cancel(st->job);
+		st->job = NULL;
+		imported(st, -ENOMEM, NULL);
+	}
 	st->step = RESULT;
 	fw89_screen_rebuild(s);
 }
@@ -533,9 +571,11 @@ static void work(void *ctx) {
 static void start(fw89_screen *s) {
 	struct state *st = fw89_screen_ctx(s);
 	st->step = BUSY;
+	st->percent = 0;
+	st->started = st->drawn = fw89_ms();
 	fw89_screen_rebuild(s);
-	/* Once "Importing" is on the screen: the file is read and written in one go. */
-	st->timer = fw89_timer_start(st->app, 100, false, work, s);
+	/* Once "Exporting" is on the screen: the file is written in one go. */
+	st->timer = fw89_timer_start(st->app, st->exporting ? 100 : 5, false, work, s);
 	if (!st->timer)
 		work(s);
 }
@@ -547,9 +587,12 @@ static void transfer_build(fw89_screen *s) {
 		fw89_textview(s, st->text);
 		fw89_softkeys(s, NULL, FW89_ICON_NONE, fw89_tr("ui.done"));
 	} else if (st->step == BUSY) {
+		char percent[8];
+		snprintf(percent, sizeof(percent), "%u%%", st->percent);
 		fw89_empty(s, FW89_ICON_HOURGLASS,
-		        fw89_tr(st->exporting ? "contacts.exporting" : "contacts.importing"), NULL);
-		fw89_softkeys(s, NULL, FW89_ICON_NONE, NULL);
+		        fw89_tr(st->exporting ? "contacts.exporting" : "contacts.importing"),
+		        st->exporting ? NULL : percent);
+		fw89_softkeys(s, NULL, FW89_ICON_NONE, st->exporting ? NULL : fw89_tr("ui.cancel"));
 	} else {
 		fw89_empty(s, FW89_ICON_USER, fw89_tr("contacts.import_ask"), fw89_path_name(st->path));
 		fw89_softkeys(s, fw89_tr("contacts.import_ok"), FW89_ICON_CHECK, fw89_tr("ui.cancel"));
@@ -558,10 +601,17 @@ static void transfer_build(fw89_screen *s) {
 
 static bool transfer_key(fw89_screen *s, const struct fw89_key *k) {
 	struct state *st = fw89_screen_ctx(s);
-	if (k->type != FW89_KEY_PRESS || st->step == RESULT)
+	if (k->type != FW89_KEY_PRESS)
 		return false;
-	if (st->step == BUSY)
+	if (st->step == BUSY && st->exporting)
 		return true;
+	if (k->role == FW89_ROLE_SOFT_RIGHT) {
+		fw89_screen_pop(s); /* transfer_destroy() cancels the import */
+		add_next(st);
+		return true;
+	}
+	if (st->step != ASK)
+		return false;
 	if (k->role != FW89_ROLE_SOFT_LEFT && k->role != FW89_ROLE_CENTER)
 		return false;
 	start(s);
@@ -573,6 +623,8 @@ static void transfer_destroy(fw89_screen *s) {
 	if (st->timer)
 		fw89_timer_stop(st->timer);
 	st->timer = NULL;
+	fw89_contact_import_cancel(st->job);
+	st->job = NULL;
 	st->transfer = NULL;
 }
 
@@ -641,7 +693,7 @@ static void list_send(fw89_screen *s, uint32_t id, void *ctx) {
 		return;
 	for (unsigned i = 0; i < FW89_CONTACT_NUMBERS; i++)
 		if (c.numbers[i].number[0]) {
-			call(c.numbers[i].number);
+			fw89_dial(c.numbers[i].number);
 			return;
 		}
 	fw89_toast(fw89_tr("contacts.no_number"), FW89_ICON_INFO);
@@ -717,6 +769,8 @@ static int create(fw89_app *app) {
 static void open_arg(fw89_app *app, const char *arg) {
 	struct state *st = fw89_app_data(app);
 	if (st->edit || (st->transfer && st->step == BUSY)) {
+		if (!strncmp(arg, "add:", 4))
+			snprintf(st->next, sizeof(st->next), "%s", arg + 4);
 		fw89_toast(fw89_tr("speeddial.finish"), FW89_ICON_INFO);
 	} else if (!strncmp(arg, "add:", 4)) {
 		snprintf(st->number, sizeof(st->number), "%s", arg + 4);
@@ -741,7 +795,7 @@ static void destroy(fw89_app *app) {
 }
 
 /* "open PATH", "add NUMBER": as another app would. "find NUMBER": whose it is, and how long the
-   answer took. "import PATH": without the question, for tests with many contacts. */
+   answer took. "import PATH": without the question; it says when it is done. */
 static int command(fw89_app *app, int argc, char *argv[]) {
 	char arg[256], name[97];
 	uint32_t from = fw89_ms();
@@ -762,10 +816,15 @@ static int command(fw89_app *app, int argc, char *argv[]) {
 		return 0;
 	}
 	if (!strcmp(argv[0], "import")) {
-		struct fw89_contact_import in;
-		int rc = fw89_contact_import(argv[1], &in);
-		printf("contacts: import %d, %u added in %u ms\n", rc, in.added, (unsigned)(fw89_ms() - from));
-		fw89_screen_rebuild(((struct state *)fw89_app_data(app))->list);
+		struct state *st = fw89_app_data(app);
+		if (st->edit || (st->transfer && st->step == BUSY))
+			return -1;
+		snprintf(st->path, sizeof(st->path), "%s", argv[1]);
+		if (!st->transfer && !open_transfer(st, false))
+			return -1;
+		st->exporting = false;
+		st->report = true;
+		start(st->transfer);
 		return 0;
 	}
 	return -1;

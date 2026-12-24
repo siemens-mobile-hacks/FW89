@@ -45,7 +45,8 @@ int fw89_time_set(const struct fw89_datetime *t);
    costs data: only when the user asks for it. 0, -EBUSY while one runs, or -errno. (SDK 0.73) */
 int fw89_time_sync_start(void);
 /* How it went: -EAGAIN while it runs, 0 (also before the first), or -errno: -EHOSTUNREACH without
-   an address of the server, -ETIMEDOUT without an answer, -EBADMSG for one that can't be right. */
+   an address of the server, -ETIMEDOUT without an answer, -EBADMSG for one that can't be right,
+   -ECANCELED when the user set the clock meanwhile, which then stays. */
 int fw89_time_sync_result(void);
 /* The clock as the status bar shows it: "14:41", or "2:41 PM" with the 12-hour setting. */
 void fw89_format_clock(char *buf, size_t len);

@@ -1237,10 +1237,13 @@ static const struct fw89_screen_def view_def = {.id = "video",
 static void on_event(const struct fw89_event *ev, void *ctx) {
 	struct player *p = ctx;
 	uint8_t st = ev->u.call.state;
-	if (ev->type == FW89_EV_CALL && st != FW89_CALL_NONE && st != FW89_CALL_ENDED &&
-	        p->state == FW89_VIDEO_PLAYING) {
+	if (ev->type != FW89_EV_CALL || st == FW89_CALL_NONE || st == FW89_CALL_ENDED)
+		return;
+	if (p->state == FW89_VIDEO_PLAYING) {
 		pause_video(p);
 		p->call_paused = true;
+	} else if (p->fv) {
+		fw89_video_pause(p->fv); /* nor does it go on after an alarm */
 	}
 }
 

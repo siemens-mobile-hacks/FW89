@@ -1,0 +1,229 @@
+# SPDX-License-Identifier: MIT
+#
+# What an alarm rings over, and whose snooze is whose (ui/sdk/alarm.c; doc/ui/README.md, "Alarm"),
+# with stand-ins for audiod and powerd. 2026-12-08 is a Tuesday. Host only
+# (ctest ui.alarm_states.<board>).
+svc sound
+cfg noanim=1 hold=0 clock=06:50 date=2026-12-08 lang=en theme=dark
+status batt=76 card=0 play=none charging=0 locked=0 h24=1 signal=4 registration=registered operator=Beeline
+expect home
+key center
+key star
+key down
+key center
+expect alarm/alarm
+# 7:00, 7:05 and 9:00, once each: the toast is about the one just saved.
+key center
+key soft_left
+text Rings in 0:10
+key down
+key center
+key center
+type 0705
+key center
+key soft_left
+text Rings in 0:15
+key down
+key center
+key center
+type 0900
+key center
+key soft_left
+text Rings in 2:10
+key end
+wait 3000
+# A missed call is still on the screen: the alarm rings over it, and its keys are the alarm's.
+status call=incoming number=1001
+saw ring 0 level 15 loops -1
+saw vibrate 100 1000
+status call=ended
+saw vibrate 0 0
+saw ring off resume
+expect call
+cfg clock=06:59
+cfg clock=07:00
+expect call+alarm
+saw ring 5 level 16 loops -1 rising speaker
+saw vibrate 100 1000
+text @alarm.stop
+shot ended-call
+key soft_left
+saw vibrate 0 0
+saw ring off resume
+expect call+toast
+wait 3000
+key soft_right
+expect home
+# 7:05 comes while 7:00 is snoozed. Stopping it ends only its own.
+cfg clock=07:05
+expect home+alarm
+saw ring 5 level 16 loops -1 rising speaker
+saw vibrate 100 1000
+key soft_right
+saw vibrate 0 0
+saw ring off resume
+elapse 601000
+wait 100
+expect home+alarm
+saw ring 5 level 16 loops -1 rising speaker
+saw vibrate 100 1000
+key soft_left
+saw vibrate 0 0
+saw ring off resume
+# Deleting 9:00 leaves the snooze of 7:00 alone; it rings over the Alarm app's list.
+key center
+key star
+key down
+key center
+wait 3000
+expect alarm/alarm
+key soft_left
+key down
+key center
+expect alarm/alarm
+elapse 601000
+wait 100
+expect alarm/alarm+alarm
+saw ring 5 level 16 loops -1 rising speaker
+saw vibrate 100 1000
+key soft_left
+saw vibrate 0 0
+saw ring off resume
+wait 3000
+# 7:00 changed to 7:01: its snooze is over.
+key up
+key up
+expect alarm/alarm
+key soft_left
+key center
+expect alarm/edit
+key right
+key soft_left
+expect alarm/alarm+toast
+elapse 601000
+wait 100
+expect alarm/alarm
+# Snoozed, then switched on and off, and it is over too.
+cfg date=2026-12-09
+cfg clock=06:00
+cfg clock=07:00
+cfg clock=07:01
+expect alarm/alarm+alarm
+saw ring 5 level 16 loops -1 rising speaker
+saw vibrate 100 1000
+key soft_left
+saw vibrate 0 0
+saw ring off resume
+wait 3000
+shot rang-in-list
+key center
+key center
+elapse 601000
+wait 100
+expect alarm/alarm
+# On again, it rings the next day while a new alarm is edited. Once only: saving the list doesn't
+# turn it on again.
+key center
+key down
+key down
+key center
+key center
+type 0800
+key center
+expect alarm/edit
+cfg date=2026-12-10
+cfg clock=06:00
+cfg clock=07:00
+cfg clock=07:01
+expect alarm/edit+alarm
+saw ring 5 level 16 loops -1 rising speaker
+saw vibrate 100 1000
+key soft_right
+saw vibrate 0 0
+saw ring off resume
+key soft_left
+expect alarm/alarm+toast
+wait 3000
+cfg date=2026-12-11
+cfg clock=06:00
+cfg clock=07:00
+cfg clock=07:01
+expect alarm/alarm
+# A key held while it starts is let go in the screen under it: the editor's *, whose release opens
+# the symbols.
+key soft_left
+key center
+expect alarm/edit
+key down
+key down
+key center
+expect alarm/editor
+cfg clock=07:59
+cfg clock=08:00
+expect alarm/editor+alarm
+saw ring 5 level 16 loops -1 rising speaker
+key soft_left
+down star
+elapse 601000
+wait 100
+expect alarm/editor+alarm
+saw ring 5 level 16 loops -1 rising speaker
+up star
+key soft_right
+expect alarm/editor+symbols
+key soft_right
+key soft_right
+key soft_right
+# A tone on trial ends with END.
+expect alarm/alarm
+key down
+key down
+key center
+expect alarm/options
+key down
+key down
+key center
+expect alarm/ringtone
+key up
+key center
+saw ring 4 level 12 loops 1
+key end
+expect home
+saw ring off resume
+# The 12-hour clock.
+status h24=0
+cfg clock=12:29
+key center
+key star
+key down
+key center
+key soft_right
+key soft_right
+expect alarm/alarm
+key up
+key center
+key center
+type 1230
+key center
+key soft_left
+text Rings in 0:01
+cfg clock=12:30
+wait 3000
+expect alarm/alarm+alarm
+text PM
+shot twelve-hours
+# Its snooze ends during a call, which has the sound; and after the call it rings, on its screen too.
+key soft_left
+saw vibrate 0 0
+status call=active number=1001
+elapse 601000
+wait 100
+saw vibrate 100 400
+expect call+toast
+status call=ended
+elapse 601000
+wait 100
+expect call+alarm
+saw ring 4 level 16 loops -1 rising speaker
+key soft_right
+expect call

@@ -1,8 +1,8 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * Who sets the clock: the user (fw89_time_set), the network ("Automatic time", TELEPHONY_EVT_TIME)
- * and, when the user asks, an internet time server. All through ui_clock_set() (ui/ui.h), which
- * tells the others.
+ * and, when the user asks, an internet time server. Each change tells the others (ui/ui.h,
+ * TIMED_EVT_CLOCK).
  */
 #include <errno.h>
 #include <pthread.h>
@@ -31,6 +31,11 @@ static struct telephony_time network; /* the last the network told, UI thread */
 static atomic_bool sync_runs;
 static atomic_int sync_result;
 
+/* The clock's steps and what they add up to belong together (ui_clock_now). */
+static pthread_mutex_t clock_lock = PTHREAD_MUTEX_INITIALIZER;
+static int64_t moved_s;
+static unsigned user_sets;
+
 static void moved(int64_t seconds) {
 	struct ui_clock_moved m = {.moved_s = seconds};
 	struct bus *b = sdk_port_bus();
@@ -42,12 +47,42 @@ void ui_clock_zone_changed(void) {
 	moved(0);
 }
 
+time_t ui_clock_now(int64_t *moved_by) {
+	pthread_mutex_lock(&clock_lock);
+	time_t now = time(NULL);
+	*moved_by = moved_s;
+	pthread_mutex_unlock(&clock_lock);
+	return now;
+}
+
+static unsigned user_sets_now(void) {
+	pthread_mutex_lock(&clock_lock);
+	unsigned n = user_sets;
+	pthread_mutex_unlock(&clock_lock);
+	return n;
+}
+
+/* With unless: -ECANCELED when the user has set the clock since user_sets was that. */
+static int set(const struct timespec *utc, bool user, const unsigned *unless) {
+	int ret = 0;
+	pthread_mutex_lock(&clock_lock);
+	int64_t by = (int64_t)utc->tv_sec - time(NULL);
+	if (unless && *unless != user_sets)
+		ret = -ECANCELED;
+	else if (clock_settime(CLOCK_REALTIME, utc))
+		ret = -errno;
+	if (!ret) {
+		moved_s += by;
+		user_sets += user;
+	}
+	pthread_mutex_unlock(&clock_lock);
+	if (!ret)
+		moved(by);
+	return ret;
+}
+
 int ui_clock_set(const struct timespec *utc) {
-	time_t was = time(NULL);
-	if (clock_settime(CLOCK_REALTIME, utc))
-		return -errno;
-	moved((int64_t)utc->tv_sec - was);
-	return 0;
+	return set(utc, true, NULL);
 }
 
 /* The start of the day FW89 was built on: no right clock is before it. */
@@ -70,12 +105,12 @@ static int64_t now_ms(clockid_t clock) {
 }
 
 /* Sets the clock to utc_ms unless it is as good already. */
-static int step(const char *who, int64_t utc_ms) {
+static int step(const char *who, int64_t utc_ms, const unsigned *unless) {
 	int64_t by = utc_ms - now_ms(CLOCK_REALTIME);
 	if (llabs(by) < MOVE_MIN_MS)
 		return 0;
 	struct timespec ts = {.tv_sec = (time_t)(utc_ms / 1000), .tv_nsec = utc_ms % 1000 * 1000000};
-	int ret = ui_clock_set(&ts);
+	int ret = set(&ts, false, unless);
 	printf("clock: set by the %s, moved %lld ms: %d\n", who, (long long)by, ret);
 	return ret;
 }
@@ -96,7 +131,7 @@ static void network_apply(void) {
 		fw89_sys_set(FW89_SYS_TIMEZONE_MIN, network.zone_min);
 	}
 	if (network.has_utc)
-		step("network", utc_ms);
+		step("network", utc_ms, NULL);
 }
 
 void ui_clock_network(const struct telephony_time *t) {
@@ -111,10 +146,12 @@ void ui_clock_auto_on(void) {
 static void *sync_thread(void *arg) {
 	(void)arg;
 	int64_t offset;
+	/* What the user types while the server is asked is newer than its answer. */
+	unsigned before = user_sets_now();
 	int ret = sntp_fetch(TIME_SERVER, 123, &offset);
 	if (!ret) {
 		int64_t utc_ms = now_ms(CLOCK_MONOTONIC) + offset / 1000000;
-		ret = ui_clock_plausible(utc_ms / 1000) ? step("time server", utc_ms) : -EBADMSG;
+		ret = ui_clock_plausible(utc_ms / 1000) ? step("time server", utc_ms, &before) : -EBADMSG;
 	}
 	if (ret)
 		printf("clock: time server: %d\n", ret);

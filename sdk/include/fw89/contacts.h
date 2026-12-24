@@ -55,7 +55,8 @@ int fw89_contact_search(const char *query, uint32_t *ids, unsigned max);
 int fw89_contact_get(uint32_t id, struct fw89_contact *out);
 /* Adds a contact (id 0, which then gets its id) or replaces the one with that id. A contact needs
    a name. 0, -EINVAL (no name, or a number with other characters), -EILSEQ (not UTF-8), -E2BIG
-   (over FW89_CONTACTS_MAX), -ENOSPC (no room in the phone's memory), -ENOENT, or the error of the save. */
+   (over FW89_CONTACTS_MAX), -ENOSPC (no room in the phone's memory), -ENOENT, -EBUSY (an import
+   runs), or the error of the save. */
 int fw89_contact_save(struct fw89_contact *c);
 int fw89_contact_delete(uint32_t id);
 /*
@@ -73,10 +74,21 @@ struct fw89_contact_import {
 	unsigned failed; /* not readable, or without a name and a number */
 	unsigned cut;    /* added, but with more or other numbers than a contact holds */
 };
-/* Adds every contact of a .vcf file (vCard 2.1, 3.0 and 4.0), or none on an error: -EBADMSG (no
-   contact in it; also when the phone's own file is damaged), -E2BIG (over FW89_CONTACTS_MAX
-   with those there), -EFBIG (over 8 MiB), or another errno. */
-int fw89_contact_import(const char *path, struct fw89_contact_import *out);
+/*
+ * Adds every contact of a .vcf file (vCard 2.1, 3.0 and 4.0), or none. A big file takes minutes,
+ * so it is read in steps, from a timer: start, then step until it returns 0 or less. Nothing
+ * changes before the last step. NULL with errno, also EBUSY while another import runs, EFBIG for a
+ * file over 8 MiB, or EBADMSG when the phone's own file is damaged.
+ */
+typedef struct fw89_contact_job fw89_contact_job;
+fw89_contact_job *fw89_contact_import_start(const char *path);
+/* Goes on for about ms milliseconds (the last step, which puts the new file in place, takes as
+   long as saving a contact). More than 0: how far it is, per mille. 0: done, and *out filled. Else
+   nothing was added: -EBADMSG (no contact in the file), -E2BIG (over FW89_CONTACTS_MAX with those
+   there), or another negative errno. With 0 or less job is gone. */
+int fw89_contact_import_step(fw89_contact_job *job, unsigned ms, struct fw89_contact_import *out);
+/* Gives up; job may be NULL. An app that closes must do so. */
+void fw89_contact_import_cancel(fw89_contact_job *job);
 /* Writes all contacts to a vCard 3.0 file. Returns their number or a negative errno. */
 int fw89_contact_export(const char *path);
 /* Renames a damaged file, so that contacts can be kept again. Its new path goes to path; it can

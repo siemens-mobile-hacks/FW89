@@ -7,9 +7,11 @@
 
 #include "ui/core.h"
 
-/* A USSD session belongs to the dialler, including while another screen covers it. */
+/* A USSD session belongs to the dialler, including while another screen covers it, or to the app
+   whose number the code was (fw89_dial). */
 static struct {
 	uint32_t id, polled;
+	fw89_app *app; /* or NULL */
 	struct fw89_ussd result;
 	char code[FW89_USSD_CODE], reply[FW89_USSD_CODE];
 	bool editing, overflow;
@@ -120,7 +122,11 @@ fw89_screen *ui_ussd_screen(void) {
 	return session.id ? &screen : NULL;
 }
 
-void ui_ussd_start(const char *code) {
+bool ui_ussd_over(const fw89_app *app) {
+	return session.id && session.app == app;
+}
+
+void ui_ussd_start(const char *code, fw89_app *app) {
 	uint32_t id;
 	int err = fw89_ussd_send(code, &id);
 	if (err) {
@@ -128,6 +134,7 @@ void ui_ussd_start(const char *code) {
 		return;
 	}
 	session.id = id;
+	session.app = app;
 	snprintf(session.code, sizeof(session.code), "%s", code);
 	pending();
 	screen.text_scroll = 0;
