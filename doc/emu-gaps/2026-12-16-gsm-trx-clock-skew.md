@@ -1,8 +1,9 @@
 # osmo-bts-trx shuts a cell down for TRX clock skew
 
 - Phones: el71, s75, one or two at a time, stock firmware included
-- Status: open, seen again in a network run on 631b8405c5; the source of the drift isn't known. The
-  measurements below are from dd0ab6e4fe with external Osmocom (OsmoBTS-TRX 1.12)
+- Status: open, seen again in a network run on 631b8405c5: the emulated phone's clock stalls, and why
+  isn't known. The measurements below are from dd0ab6e4fe with external Osmocom (OsmoBTS-TRX 1.12),
+  unless they say otherwise
 
 ## What happens
 
@@ -25,6 +26,16 @@ and phone logs (each log grouped separately; frame numbers belong to their own c
 was up at the five-second check with 5 and 6 shutdowns, in the other run the EL71 got NO DIALTONE
 with 9 and 7. So a failed call or message on this network isn't by itself an FW89 fault. The reverse
 holds as well: some bad blocks come in runs without a shutdown.
+
+**The phone's own clock stalls.** On 631b8405c5, a copy of `trxmux.py` that logs late frame reports
+showed one EL71 and S75 call test with both phones about 30 frames (140 ms) behind at their first
+reports, then a 350 ms gap at frame 471, and later gaps of 47 to 73 ms every few seconds (9 to 14
+frames). The relay sets its clock by those reports, and the BTS shut the cell down in the first of
+them and jumped 10 to 44 frames in the others. The host was mostly idle (load 2). What a call sees:
+
+- a shutdown takes the call's channel: every downlink block is good, then every one is bad (all
+  zeros) until the phone's loss counter ends the call with cause 16;
+- a jump without a shutdown costs single blocks: "1 failed FACCH decodes".
 
 ## What should happen
 
