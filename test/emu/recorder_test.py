@@ -33,7 +33,7 @@ from files_test import ROOT
 files_test.TREE = [('note.txt', 'dat', 100)]
 HEADER, BLOCK, SAMPLES = 60, 256, 505
 # What runs on by itself: x0, y0, x1, y1 as parts of the screen.
-TIMES = {'recording': [(0, .3, 1, .9)], 'paused': [(0, .3, 1, .9)], 'ask': [(0, 0, 1, .35), (0, .6, 1, .85)],
+TIMES = {'recording': [(0, .3, 1, .9)], 'paused': [(0, .3, 1, .9)], 'ask': [(0, 0, 1, .36), (0, .6, 1, .85)],
          'switcher': [(0, .12, 1, .75)], 'list': [(0, .3, 1, .6)],
          'options': [(0, .1, 1, .46)], 'delete': [(0, .1, 1, .85)]}
 
@@ -93,7 +93,7 @@ class Run(files_test.Run):
             for _ in range(8):
                 path = self.phone.path or '+'
                 if path == 'home':
-                    for k in ('center', 'star', 'up', 'up', 'up', 'up', 'center'):
+                    for k in ('center', 'star', 'up', 'up', 'up', 'up', 'up', 'center'):
                         if err := self.phone.key(k):
                             return self.fail(where, err)
                     if self.phone.path == 'recorder/recordings':
