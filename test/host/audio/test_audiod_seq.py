@@ -129,6 +129,29 @@ class Sequences(unittest.TestCase):
                     self.assertPlayed(play(f'open={a}', *steps, 'idle'),
                                       paused if name == 'paused' else want)
 
+    def test_seek_from_next(self):
+        """A seek after the decoder has gone on into the next track plays the current one from
+        there and then the whole next one, as the same seek before that does (AU5)."""
+        for fmt in FORMATS:
+            a, b, _ = self.files(fmt)
+            into_b = f'decoded={int(0.8 * RATE) + 8192}'
+            again = f'decoded={int(0.8 * RATE) + 3 * 8192 + int(0.4 * RATE)}'
+            want = play(f'open={a}', 'seek=400', f'next={b}', 'play', 'idle')
+            self.assertPlayed(want, want)
+            for name, steps in {
+                'paused': (into_b, 'seek=400', 'play'),
+                'twice': (into_b, 'seek=200', again, 'seek=400', 'play'),
+            }.items():
+                with self.subTest(fmt=fmt, case=name):
+                    self.assertPlayed(play(f'open={a}', f'next={b}', *steps, 'idle'), want)
+            with self.subTest(fmt=fmt, case='playing'):
+                r = play(f'open={a}', f'next={b}', 'limit=11025', 'play', 'played=11025', into_b,
+                         'seek=400', 'release', 'idle')
+                self.assertIn('seek=0 ', r.text)
+                self.assertEqual((r.last('idle'), r.last('state')), (0, STOPPED), r.text)
+                self.assertEqual(r.names().count('end'), 2)
+                self.assertTrue(np.array_equal(r.x[-len(want.x):], want.x))
+
     def test_cancelled_next(self):
         """Without a new next track the current one plays to its end and stops."""
         for fmt in FORMATS:

@@ -714,6 +714,20 @@ void midi_synth_reset(struct midi_synth *s) {
 	s->head = s->tail = 0;
 }
 
+void midi_synth_loop(struct midi_synth *s) {
+	for (unsigned int i = 0; i < n_voices(s); i++) {
+		struct midi_voice *v = &s->voices[i];
+
+		if (v->ch == MIDI_TONE_CHANNEL)
+			continue;
+		if (v->on)
+			key_off(s, v);
+		memset(v, 0, sizeof(*v));
+	}
+	for (unsigned int ch = 0; ch < MIDI_TONE_CHANNEL; ch++)
+		channel_reset(&s->channels[ch], ch);
+}
+
 void midi_synth_init(struct midi_synth *s, const struct midi_bank *bank) {
 	memset(s, 0, sizeof(*s));
 	s->bank = *bank;

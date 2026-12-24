@@ -181,7 +181,9 @@ FW89's DSP decoders' XRAM, so the capture claims it (`dsp_xram_claim()`).
 | bank | 60 | 4 KB | once, at the first MIDI track: gets the MIDI bank ("MIDI") |
 
 All but the bank thread run above the UI, the output highest: the UI can't starve playback, and a
-slow decoder can't starve the output while the ring has data.
+slow decoder can't starve the output while the ring has data. A stop, a seek, a new track or a call
+waits for the chunk being decoded, not for a full ring: the decoder starts no chunk while a thread
+waits for it (`wait_not_busy()`). Status queries don't wait.
 
 **Background fill.** Once the ring holds 300 ms for a file (`FILL_MS`) or 600 ms for a video feed
 (`FEED_FILL_MS`), the decoder decodes its chunks at 80, below the UI and mediad (90) and above
@@ -272,7 +274,10 @@ come out back to back, with no sample missing or added.
 When the decoder reaches the next file first, audiod keeps the audible file's decoder in its slot
 until the output reaches the mark. Changing the queue or repeat mode can then discard the
 successor's samples at that boundary, also while paused. The current track keeps its position and
-remains seekable. The slot 0 reply includes the opened track's status, and mediad uses that track ID
+remains seekable: a seek takes the decoder back to it and rewinds the next file, which still follows
+without a gap. If the next file can't be rewound, audiod closes it and ends the current track with
+`next_started` 0, so the client opens the next one, as mediad does. Only a seek at the very change of
+tracks answers -EBUSY. The slot 0 reply includes the opened track's status, and mediad uses that track ID
 for preloads and cancellations. audiod declines a delayed preload with `-ECANCELED` if the track
 changed or ended, which keeps a new video feed or another client's song intact. Slot 1 with ID zero
 is unconditional; the console uses it.
@@ -401,8 +406,8 @@ path.
   running status; a damaged track ends where the damage starts), the synth's record encoder
   (voices, programs, drums, pitch bend, modulation, sustain, volume and pan, the stock's level
   curve; drum pans are FW89's own table) and `midi_player`, which turns the song into one 256-word
-  frame per 20 ms, with loops, seeking and the leading silence skipped. `midi_from_tones` converts
-  MMAPI tone sequences.
+  frame per 20 ms, with loops, seeking and the leading silence skipped. At a loop the song's
+  sounding notes end and a tone over it plays on. `midi_from_tones` converts MMAPI tone sequences.
 - **`platform/dsp/midi.c`** owns the synth: the stock start sequence and output graph, the wave
   download, a ring of four frames answered on the DSP's request interrupt, the five voices-off
   frames and the stock stop at the end. PCM and MIDI share the DSP's audio path: one refuses to
@@ -419,7 +424,8 @@ path.
   its own (`audiod-bank`) and waits for it, silent, as the current track; the request is answered at
   once. The result is kept for the session. In an image without a bank the first track fails with
   `AUDIOD_EVT_ERROR` (`AUDIOD_AT_OPEN`, -ENOENT, then STOPPED), and every later MIDI request fails
-  at once with -ENOENT.
+  at once with -ENOENT. So does the first request itself if the search ends while the track before it
+  is being closed.
 - **The player**: a MIDI track is a track like the others for the bus (state, position,
   duration, `format` `TAGS_FMT_MIDI`, seek, pause, volume steps through the DSP and the PMIC),
   but has no gapless next track (`OPEN` slot 1 answers -ENOTSUP around one). Its level
@@ -520,7 +526,7 @@ interpolation phases.
 - **Host** (`test/host/audio`, ctest `audiod.unit`, `audiod.render` and `audiod.seq`):
   - `test_audiod.c`: the rate table, resampler lengths, pitch and latency, EQ response against
     design, volume map, beeps, the cache with read-ahead, and the player offline (play, seek,
-    gapless, rate changes, events) and in real time with a fake output (pause and resume, beeps and
+    gapless, rate changes, events, how long requests wait for the decoder) and in real time with a fake output (pause and resume, beeps and
     ducking, 1.2 s and 4 s read stalls). The service over the bus covers settings persistence and
     accessory changes with pause on unplug.
   - `test_audiod_render.py`: output rates and pitch for nine source rates, every EQ preset,

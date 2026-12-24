@@ -479,6 +479,65 @@ static void test_player_tones(void) {
 	CHECK_INT(frame[0], MIDI_LANE_EMPTY_0602);
 }
 
+/* Voices with a key-on and no key-off after the frame. */
+static uint64_t keyed(uint64_t on, const uint16_t frame[MIDI_FRAME_WORDS]) {
+	for (unsigned int k = 0; k < MIDI_LANES; k++) {
+		const uint16_t *w = &frame[k * MIDI_LANE_WORDS], *end = w + MIDI_LANE_WORDS;
+
+		if (w[0] == MIDI_LANE_EMPTY)
+			continue;
+		for (bool last = false; !last && w < end;) {
+			unsigned int op = (w[0] >> 11) & 7;
+
+			last = w[0] & 0x8000;
+			if (op == 1)
+				on |= 1ull << (w[0] & 63);
+			else if (op == 0)
+				on &= ~(1ull << (w[0] & 63));
+			w += op == 1 ? 9 : op == 3 ? 4 : op == 2 || op == 5 ? 2 : 1;
+		}
+	}
+	return on;
+}
+
+/* At a loop the song's sounding notes end, and a tone over it plays on for its own length. */
+static void test_player_loop_notes(void) {
+	static struct midi_player p;
+	static const struct midi_tone tone = {880, 200};
+	struct midi_bank bank;
+	struct smf s;
+	uint16_t frame[MIDI_FRAME_WORDS];
+	uint64_t on = 0;
+
+	make_bank(&bank);
+	table[10 * 6] = table[MIDI_TONE_PROGRAM * 6] = MIDI_BANK_INDEX + MIDI_ZONE_WORDS;
+	/* 500 ms with a note held by the pedal and one without a note-off. */
+	begin(&s, 0, 1, 480);
+	track(&s);
+	EV(&s, 0, 0xC0, 10); /* the pedal damps only pianos' idle voices */
+	EV(&s, 0, 0xB0, 64, 127);
+	EV(&s, 0, 0x90, 60, 100);
+	EV(&s, 0, 0x90, 64, 100);
+	EV(&s, 240, 0x80, 60, 0);
+	EV(&s, 240, 0xFF, 0x2F, 0);
+	end_track(&s);
+	CHECK_INT(midi_player_open(&p, s.b, s.n, &bank), 0);
+	p.loops = -1;
+	for (unsigned int i = 0; i < 200; i++) {
+		if (i == 20) /* 400 ms */
+			midi_player_tones(&p, &tone, 1, 100);
+		CHECK(midi_player_frame(&p, frame));
+		on = keyed(on, frame);
+		int want = i >= 20 && i < 30 ? 3 : 2;
+
+		if (__builtin_popcountll(on) != want) {
+			fprintf(stderr, "frame %u: voices %llx, expected %d\n", i, (unsigned long long)on, want);
+			failures++;
+			break;
+		}
+	}
+}
+
 static void test_player(void) {
 	static struct midi_player p;
 	struct midi_bank bank;
@@ -605,6 +664,7 @@ int main(void) {
 	test_synth_0602();
 	test_player_tones();
 	test_player();
+	test_player_loop_notes();
 	test_tones();
 	return check_result("test_midi");
 }

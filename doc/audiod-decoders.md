@@ -77,6 +77,8 @@ link both; the 8 MiB S66 RAM image has no Vorbis and no FLAC.
 | FLAC | dr_flac (`dec_flac.c`) | native FLAC, 8-24 bit (to 16), with or without SEEKTABLE, leading ID3v2 |
 | WAV | own (`dec_wav.c`) | RIFF PCM 8/16/24/32-bit, WAVE_FORMAT_EXTENSIBLE, IMA ADPCM (Microsoft layout), A-law, µ-law |
 
+A stream below 4 kHz is refused in every format (`registry.c`).
+
 **MP3.** Frames are synced by requiring the next header to match (64 KiB search). Gapless like
 FFmpeg: with a LAME/Lavf/Lavc tag the encoder delay plus the decoder's 529 samples and the padding
 are cut, and the header frame itself is never played. A damaged frame decodes as silence of its

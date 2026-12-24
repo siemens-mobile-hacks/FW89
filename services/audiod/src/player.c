@@ -106,6 +106,7 @@ struct player {
 	struct track *previous; /* replaces next while the output still plays the previous tail */
 	uint32_t track_ids;
 	bool dec_busy; /* a thread is using cur's decoder outside the lock */
+	unsigned int dec_waiters; /* threads in wait_not_busy(): the decoder starts no chunk */
 	uint32_t gen;  /* bumped when the ring is flushed; older decode results are dropped */
 	bool dec_done; /* cur decoded to its end and nothing follows */
 	bool dec_fill; /* the decoder decodes a chunk at AUDIOD_PRIO_FILL */
@@ -548,8 +549,11 @@ static void abort_feeds(struct player *p) {
 }
 
 static void wait_not_busy(struct player *p) {
+	p->dec_waiters++;
 	while (p->dec_busy)
 		pthread_cond_wait(&p->busy_cv, &p->mu);
+	if (--p->dec_waiters == 0)
+		pthread_cond_signal(&p->dec_cv);
 }
 
 static void track_close(struct player *p, struct track *t) {
@@ -737,6 +741,12 @@ static void *decode_main(void *arg) {
 			pthread_cond_broadcast(&p->busy_cv);
 			continue;
 		}
+		/* dec_busy would be set again before the lock is free, and a waiter would only get its
+		 * turn once the ring is full. */
+		if (p->dec_waiters) {
+			pthread_cond_wait(&p->dec_cv, &p->mu);
+			continue;
+		}
 		size_t chunk = t && !p->dec_done && !p->dec_busy ? chunk_frames(t) : 0;
 		size_t room = chunk ? audiod_resampler_max_out(&t->rs, chunk) : 0;
 		if (!chunk || ring_free(p) < room || (t->direct && jq_free(p) < JQ_RESERVE)) {
@@ -901,6 +911,37 @@ static bool rate_changed(struct player *p) {
 static struct track *detach_next(struct player *p);
 
 /*
+ * The decoder is in the next track already: takes it back to the track that is heard, with the
+ * next one at its start again. If that can't be rewound it is closed, and the client opens it
+ * after the END. The end of the track is held back: the caller seeks, or calls advance(). Returns
+ * false when the output has got to the next track. Lock held, the decoder idle; may drop the lock.
+ */
+static bool rewind_next(struct player *p) {
+	struct track *next = detach_next(p);
+
+	if (!next)
+		return false;
+	p->eos = false;
+	p->next = next;
+	p->dec_busy = true;
+	pthread_mutex_unlock(&p->mu);
+	bool again = next->info.seekable && dec_seek(next->dec, 0) >= 0;
+
+	if (again)
+		audiod_resampler_reset(&next->rs);
+	else
+		track_close(p, next);
+	pthread_mutex_lock(&p->mu);
+	if (!again) {
+		p->next = NULL;
+		next->used = false;
+	}
+	p->dec_busy = false;
+	pthread_cond_broadcast(&p->busy_cv);
+	return true;
+}
+
+/*
  * Before the output starts: the current track goes on at the rate the output takes now, by a seek
  * to its position. A stream that can't seek loses what the ring held. A next track that the
  * decoder is in already starts over; it gets its own rate when it plays. Returns false when
@@ -908,31 +949,14 @@ static struct track *detach_next(struct player *p);
  */
 static bool match_rate(struct player *p) {
 	wait_not_busy(p);
-	struct track *t = p->cur, *next;
+	struct track *t = p->cur;
 
 	if (!t || p->state != AUDIOD_PLAYING)
 		return true; /* stopped meanwhile */
 	if (t->id != p->pi.id) {
-		next = detach_next(p);
-		if (!next)
+		if (!rewind_next(p))
 			return false;
 		t = p->cur;
-		p->next = next;
-		p->dec_busy = true;
-		pthread_mutex_unlock(&p->mu);
-		bool again = next->info.seekable && dec_seek(next->dec, 0) >= 0;
-
-		if (again)
-			audiod_resampler_reset(&next->rs);
-		else
-			track_close(p, next); /* the client opens it at the end */
-		pthread_mutex_lock(&p->mu);
-		if (!again) {
-			p->next = NULL;
-			next->used = false;
-		}
-		p->dec_busy = false;
-		pthread_cond_broadcast(&p->busy_cv);
 	}
 	uint32_t ms = position_ms(p);
 	bool seekable = t->info.seekable;
@@ -1789,8 +1813,6 @@ static int open_midi(struct player *p, uint8_t *data, size_t len, const char *pa
 	pthread_mutex_lock(&p->mu);
 	if (!err && p->bank_state < 0)
 		err = p->bank_state;
-	if (!err && p->bank_state == BANK_READY)
-		mp->synth.bank = p->bank;
 	if (err) {
 		free(mp);
 		free(data);
@@ -1801,12 +1823,29 @@ static int open_midi(struct player *p, uint8_t *data, size_t len, const char *pa
 		pthread_mutex_unlock(&p->mu);
 		return err;
 	}
+	detach_all(p, old);
+	midi_close_locked(p);
+	/* The search may have ended while detach_all() waited: bank_main() had no track to tell. */
+	if (p->bank_state < 0) {
+		err = p->bank_state;
+		free(mp);
+		free(data);
+		p->state = AUDIOD_STOPPED;
+		memset(&p->pi, 0, sizeof(p->pi));
+		emit_error(p, err, AUDIOD_AT_OPEN, ++p->track_ids,
+		        path ? AUDIOD_ERROR_FILE : AUDIOD_ERROR_MIDI);
+		emit_state(p);
+		deliver(p);
+		pthread_mutex_unlock(&p->mu);
+		close_detached(p, old);
+		return err;
+	}
+	if (p->bank_state == BANK_READY)
+		mp->synth.bank = p->bank;
 	mp->loops = opt->loops ? opt->loops : 1;
 	mp->synth.master = (uint8_t)((opt->level > 100 ? 100 : opt->level) * 127 / 100);
 	if (opt->start_ms)
 		midi_player_seek(mp, opt->start_ms);
-	detach_all(p, old);
-	midi_close_locked(p);
 	p->midi = mp;
 	p->midi_data = data;
 	snprintf(p->midi_path, sizeof(p->midi_path), "%s", path ? path : "");
@@ -2186,10 +2225,21 @@ static int seek_locked(struct player *p, uint32_t ms) {
 	t = p->cur;
 	if (!t)
 		return -ENOENT;
-	if (t->id != p->pi.id)
-		return -EBUSY; /* the previous track's last second is still playing */
+	bool rewound = t->id != p->pi.id;
+	if (rewound) {
+		if (!p->previous || p->previous->id != p->pi.id)
+			return -EBUSY;
+		if (!p->previous->info.seekable)
+			return -ENOTSUP;
+		if (!rewind_next(p))
+			return -EBUSY; /* the next track starts now */
+		t = p->cur;
+	}
 	if (!t->info.seekable)
 		return -ENOTSUP;
+	/* The track must not end while its decoder seeks. */
+	bool eos = p->eos;
+	p->eos = false;
 	p->dec_busy = true;
 	pthread_mutex_unlock(&p->mu);
 	r = dec_seek(t->dec, ms);
@@ -2198,6 +2248,9 @@ static int seek_locked(struct player *p, uint32_t ms) {
 	p->dec_busy = false;
 	pthread_cond_broadcast(&p->busy_cv);
 	if (r < 0) {
+		p->eos = eos;
+		if (rewound)
+			advance(p);
 		pthread_cond_signal(&p->dec_cv);
 		return dec_errno(r);
 	}

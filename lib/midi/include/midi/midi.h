@@ -162,6 +162,8 @@ struct midi_synth {
 void midi_synth_init(struct midi_synth *s, const struct midi_bank *bank);
 /* Back to the start-up state: controllers, programs, voices, empty queue. Keeps master. */
 void midi_synth_reset(struct midi_synth *s);
+/* The song starts over: ends its notes and resets its channels. The tone channel goes on. */
+void midi_synth_loop(struct midi_synth *s);
 void midi_synth_event(struct midi_synth *s, const struct midi_event *ev);
 /* master 0-127; volume records for the sounding voices. */
 void midi_synth_set_master(struct midi_synth *s, uint8_t master);

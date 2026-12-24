@@ -429,7 +429,8 @@ static void play(uint32_t value) {
 		struct timespec until;
 
 		clock_gettime(CLOCK_MONOTONIC, &until);
-		until.tv_nsec += (long)(next - now) * 1000000L;
+		until.tv_sec += (next - now) / 1000;
+		until.tv_nsec += (long)((next - now) % 1000) * 1000000L;
 		if (until.tv_nsec >= 1000000000L) {
 			until.tv_sec++;
 			until.tv_nsec -= 1000000000L;

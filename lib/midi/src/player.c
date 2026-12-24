@@ -50,11 +50,7 @@ static bool at_end(const struct midi_player *p) {
 }
 
 static void restart(struct midi_player *p) {
-	uint8_t master = p->synth.master;
-
 	midi_rewind(&p->file);
-	midi_synth_reset(&p->synth);
-	p->synth.master = master;
 	p->have_ev = p->file_done = false;
 	p->end_us = 0;
 	p->origin = p->slot;
@@ -111,6 +107,7 @@ bool midi_player_frame(struct midi_player *p, uint16_t frame[MIDI_FRAME_WORDS]) 
 		if (at_end(p) && p->loops != 1) {
 			if (p->loops > 1)
 				p->loops--;
+			midi_synth_loop(&p->synth);
 			restart(p);
 		}
 	}
@@ -120,6 +117,7 @@ bool midi_player_frame(struct midi_player *p, uint16_t frame[MIDI_FRAME_WORDS]) 
 void midi_player_seek(struct midi_player *p, uint32_t ms) {
 	uint64_t target = (uint64_t)ms * 1000;
 
+	midi_synth_reset(&p->synth);
 	restart(p);
 	p->synth.silent = true;
 	for (;;) {
