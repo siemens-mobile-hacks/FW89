@@ -45,6 +45,7 @@ static struct {
 	uint32_t blocklen;
 	bool program_error;
 	bool multi_open; /* CMD18 or CMD25 waiting for CMD12 */
+	bool read_to_end; /* the open transfer is a CMD18 up to the last block */
 	bool powered;
 	uint32_t clock_hz;
 } card;
@@ -331,7 +332,10 @@ static int command(unsigned int index, uint32_t arg, uint32_t r[4]) {
 				return -ETIMEDOUT;
 			card.multi_open = false;
 			card.state = TRAN;
-			r[0] = r1(DATA);
+			r[0] = r1(DATA) | fc.spec.stop_errors;
+			if (card.read_to_end && fc.spec.stop_out_of_range)
+				r[0] |= R1_OUT_OF_RANGE;
+			card.read_to_end = false;
 			if (card.program_error) {
 				r[0] |= 1u << 19;
 				card.program_error = false;
@@ -484,6 +488,7 @@ int hal_mmci_read(unsigned int index, uint32_t arg, void *buf, unsigned int bloc
 	for (unsigned int i = 0; i < blocks; i++)
 		fc_block(lba + i, (uint8_t *)buf + 512u * i);
 	card.multi_open = index == 18;
+	card.read_to_end = index == 18 && lba + blocks == fc.spec.blocks;
 	if (card.clock_hz == mclk_hz) {
 		if (fc.spec.fail_fast_read)
 			return -EILSEQ;

@@ -20,7 +20,13 @@
 #define BUSY_TRIES 5000u
 
 static const char *const g_steps[] = {
-        "", "check", "wait", "unlock", "program", "erase", "lock", "verify",
+        [0] = "",
+        [HAL_CFI_CRASH_CHECK] = "check",
+        [HAL_CFI_CRASH_WAIT] = "wait",
+        [HAL_CFI_CRASH_UNLOCK] = "unlock",
+        [HAL_CFI_CRASH_PROGRAM] = "program",
+        [HAL_CFI_CRASH_LOCK] = "lock",
+        [HAL_CFI_CRASH_VERIFY] = "verify",
 };
 
 static int note(struct exitflash *x, const struct hal_cfi_crash *h, int err) {
