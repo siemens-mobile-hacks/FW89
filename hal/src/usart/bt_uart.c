@@ -74,7 +74,7 @@ static uint8_t reply_due;
 static volatile bool writing;
 static bool pin_armed, pin_woke;
 static uint32_t peer_since, pin_received, baud_now;
-static uint32_t peer_sleeps, peer_wakes, host_wakes;
+static uint32_t peer_sleeps, peer_wakes, host_wakes, host_retries;
 
 static void outport(char out[16]) {
 	uint8_t v;
@@ -91,8 +91,9 @@ void hal_bt_dump(const char *why) {
 	hal_log(HAL_LOG_ERR, "bt: dump %s active=%d fault=%d fault_con=%08lx rx=%lu tx=%lu ring=%u outport=%s",
 	        why, active, fault, (unsigned long)fault_con, (unsigned long)received,
 	        (unsigned long)sent, head - tail, pmic);
-	hal_log(HAL_LOG_ERR, "bt: controller state=%d sleeps=%lu wakes=%lu host_wakes=%lu due=%02x", peer,
-	        (unsigned long)peer_sleeps, (unsigned long)peer_wakes, (unsigned long)host_wakes, reply_due);
+	hal_log(HAL_LOG_ERR, "bt: controller state=%d sleeps=%lu wakes=%lu host_wakes=%lu retries=%lu due=%02x", peer,
+	        (unsigned long)peer_sleeps, (unsigned long)peer_wakes, (unsigned long)host_wakes,
+	        (unsigned long)host_retries, reply_due);
 	hal_log(HAL_LOG_ERR, "bt: usart1 clc=%08lx id=%08lx con=%08lx bg=%08lx fdv=%08lx fstat=%08lx",
 	        (unsigned long)USART_CLC(USART1), (unsigned long)USART_ID(USART1),
 	        (unsigned long)USART_CON(USART1), (unsigned long)USART_BG(USART1),
@@ -375,9 +376,10 @@ static void setup(uint32_t rate) {
 void hal_bt_close(void) {
 	if (!active)
 		return;
-	hal_log(HAL_LOG_INFO, "bt: close rx=%lu tx=%lu tx_refills=%lu sleeps=%lu wakes=%lu host_wakes=%lu",
+	hal_log(HAL_LOG_INFO, "bt: close rx=%lu tx=%lu tx_refills=%lu sleeps=%lu wakes=%lu host_wakes=%lu retries=%lu",
 	        (unsigned long)received, (unsigned long)sent, (unsigned long)refills,
-	        (unsigned long)peer_sleeps, (unsigned long)peer_wakes, (unsigned long)host_wakes);
+	        (unsigned long)peer_sleeps, (unsigned long)peer_wakes, (unsigned long)host_wakes,
+	        (unsigned long)host_retries);
 	hal_irqstate_t flags = hal_irq_save();
 	active = false;
 	pin_armed = false;
@@ -453,7 +455,7 @@ int hal_bt_open(void) {
 	memset(&h4, 0, sizeof(h4));
 	reply_due = 0;
 	writing = pin_armed = pin_woke = kicked = false;
-	peer_sleeps = peer_wakes = host_wakes = pin_received = 0;
+	peer_sleeps = peer_wakes = host_wakes = host_retries = pin_received = 0;
 	baud_now = BT_BAUD;
 	hal_sem_init(&peer_awake, 0);
 	hal_sem_init(&wake, 0);
@@ -505,6 +507,7 @@ static int begin_write(void) {
 		} else if (i < WAKE_TRIES) {
 			peer = WAKING;
 			host_wakes++;
+			host_retries += i > 0;
 			USART_TXB(USART1) = WAKE_IND;
 		}
 		hal_irq_restore(flags);

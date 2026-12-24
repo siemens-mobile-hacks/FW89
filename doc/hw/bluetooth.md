@@ -102,10 +102,18 @@ The stock uses TI's HCILL for this and FW89 does the same:
 An open link waits the same way (`link_wait()`): for the controller, a request, a packet on the PAN's
 TAP, audio or a deadline, and at most 1 s. After 5 s without ACL traffic FW89 asks for sniff mode:
 Write Link Policy `0x080D` (sniff only), then Sniff Mode `0x0803`, 400 to 800 slots (250 to 500 ms),
-attempt 4, timeout 1. Traffic ends it with `0x0804`. A gamepad link never asks. The bsp's
+attempt 4, timeout 1. Traffic ends it with `0x0804`. A gamepad or audio link never asks. The bsp's
 `unit/bt/policy.c` enters and leaves sniff mode on a real EL71, with 80 to 160 slots. The first Mode
 Change or refusal of a link logs `bluetooth: sniff status=<hci> interval=<slots>`. A refusal is final
 for that link and doesn't end it.
+
+An audio link sends `0xFF0C` with `00 00` (sleep off) with its first media packet and `01 01` again
+after 5 s without traffic or at the end of the link, so that the controller isn't woken for each
+packet. The phone doesn't enter deep sleep meanwhile. `00 00` is accepted by the emulator; no stock
+use of it is known, and a phone logs `controller sleep change refused` if it isn't. The end of each
+stretch of audio logs `bluetooth: audio packets=N ms=N writing=N ms slowest=N ms longest without
+credits=N ms awake=<0|1>`: a long write is a slow controller wake-up, a long wait without credits a
+slow radio.
 
 Not known: whether the real controller sleeps between sniff intervals, and whether it sleeps on an
 open link without sniff mode. The emulator's controller sleeps on any quiet link, and btvirt refuses

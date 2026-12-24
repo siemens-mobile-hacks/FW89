@@ -1024,6 +1024,8 @@ static int setup(unsigned baud, bool probe) {
 		 * either (doc/hw/bluetooth.md, "Controller sleep"), but Bluetooth works. */
 		const uint8_t on[] = {1, 1};
 		int err = command(SLEEP_MODE, on, sizeof(on), &p);
+		request.may_sleep = !err;
+		request.kept_awake = false;
 		sleep = !err ? "on" : err == -EIO ? "refused" : "failed";
 		if (err != -EIO && err != -ETIMEDOUT) {
 			step = "sleep-mode";
@@ -1411,6 +1413,13 @@ static void *worker(void *arg) {
 				request.established = request.peer_closed = false;
 				request.encrypted = request.served = false;
 				int result = bt_link_run(&request);
+				if (request.kept_awake && state() == BT_READY) {
+					/* The peer may page again at once, and command() would reject it. The
+					 * loop below takes the answer. */
+					const uint8_t on[] = {1, SLEEP_MODE & 255, SLEEP_MODE >> 8, 2, 1, 1};
+					request.kept_awake = false;
+					platform_bt_write(on, sizeof(on));
+				}
 				pthread_mutex_lock(&lock);
 				stop_ssh();
 				clear_password();
