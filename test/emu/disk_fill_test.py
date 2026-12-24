@@ -11,8 +11,8 @@ On a copy of the user's fullflash, with its stock FFS kept (nearly full on the o
            over the cable, which obexd (priority 100) writes until /data refuses it; then a key
            still answers.
 Every board fails on any "wdt:" line that reports a missed heartbeat, a late lease or a lapsed
-one: any of them ends in a switch-off. Waits are in phone time (the STM) where the console
-answers; the OBEX replies have a host cap for a stopped instance only.
+one: any of them ends in a switch-off. Waits are in phone time (the STM), the OBEX replies' too:
+near the end of /data's space one request waits for up to 40 s of it on sieffs's reclaims.
 
   test/emu/disk_fill_test.py --board el71|s75|s68|s66 [--name N] [--no-build]
 """
@@ -42,7 +42,6 @@ FILL_FILES = 4000  # of 64 KiB: more than any phone's /data takes
 PUSH_BYTES = 4 << 20
 # The UI's and the console's level: "fw89 fs" runs at 80 unless told (data_test.c, D127).
 FILL_PRIORITY = 100
-OBEX_REPLY = 120   # host seconds: only a stopped instance waits that long for a reply
 PUSH_NAME = 'fw89-disk-fill.bin'
 
 
@@ -120,13 +119,13 @@ def sgold2(a, base, name, failures):
 
 def push(name, failures):
     """An OBEX PUT to Data, with no Length, of more than /data takes: (bytes sent, last reply)."""
-    port = obex_test.Port(ROOT / 'build/run' / name / 'serial.pty', reply=OBEX_REPLY)
+    port = rt.PhonePort(ROOT / 'build/run' / name / 'serial.pty', name)
     sent, last = 0, None
     try:
         if b'OK' not in port.at('AT^SQWE=3'):
             failures.append('push: AT^SQWE=3 refused')
             return sent, last
-        time.sleep(0.3)
+        emu.phone_sleep(name, 0.3)
         r = port.obex(obex_test.packet(0x80, bytes([0x10, 0, 0x40, 0x06]) +
                                        obex_test.header(0x46, obex_test.FLEXMEM)))
         if r[0] != 0xA0:
@@ -145,13 +144,14 @@ def push(name, failures):
             if last != 0x90:
                 break
         port.obex(obex_test.packet(0x81))
+    except obex_test.Failure as e:
+        failures.append(f'push: {e}')
+    finally:
+        # Also after a failure: the log, where the caller looks for a key, is muted in a session.
         emu.phone_sleep(name, 2.5)
         port.write(b'+++')
         emu.phone_sleep(name, 2.5)
         port.at('AT')
-    except obex_test.Failure as e:
-        failures.append(f'push: {e}')
-    finally:
         port.close()
     return sent, last
 

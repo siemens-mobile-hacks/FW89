@@ -69,7 +69,7 @@ What can't be tested because of it, and what covers it instead.
 | [s68-flash-second-die](2026-12-10-s68-flash-second-die.md) | s68 | One 64 MiB chip instead of two 32 MiB dies; no repeat above a small chip |
 | [m18-rewrite-of-programmed-a-half](2026-12-14-m18-rewrite-of-programmed-a-half.md) | e71, el71, s68 | A buffered program over a programmed A half completes; an E71 timed out |
 | [sgold-s29ws256n-autoselect](2026-12-17-sgold-s29ws256n-autoselect.md) | s66 | The stock stops at its AMD autoselect (maybe the stock) |
-| [flash-programs-slow](2026-12-18-flash-programs-slow.md) | el71, s75, s68 | Flash programs cost far more host time than phone time |
+| [flash-programs-slow](2026-12-18-flash-programs-slow.md) | el71, s75, s68, s66 | Flash programs cost far more host time than phone time |
 | [dmac-mem2mem-zero-time](2026-12-12-dmac-mem2mem-zero-time.md) | all | Memory-to-memory DMA takes no time and doesn't share the bus |
 | [gptu-tick-rate](2026-12-06-gptu-tick-rate.md) | el71 | GPTU0's reload period is four times the hardware's |
 | [no-jazelle](2026-12-11-no-jazelle.md) | el71, s75, s68 | BXJ is a BX, the Jazelle registers are constants |
