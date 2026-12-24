@@ -26,7 +26,8 @@ from emu import PhoneDeadline, phone_sleep  # noqa: E402
 class Capture:
 	messages: list
 	tx: list
-	gains: collections.Counter
+	gains: collections.Counter      # (R1, R2) on the common channels, from the access on
+	dedicated: collections.Counter  # (R1, R2) from the SDCCH's first downlink block on
 	before: dict
 	acquisition: set
 	accesses: int = 1
@@ -236,7 +237,7 @@ def frame_offset(tx, burst):
 def bursts(log, messages, blocks, access, external=False):
 	b = Burst()
 	tx = []
-	gains = collections.Counter()
+	windows = []
 	before = {}
 	acquisition = set()
 	with log.open(errors="replace") as lines:
@@ -248,7 +249,7 @@ def bursts(log, messages, blocks, access, external=False):
 				r1 = b.last_r1[2]
 				r2 = int(line.split(" 02: ")[1].split()[0], 16)
 				if tx:
-					gains[r1, r2] += 1
+					windows.append((b.last_r1[0], r1, r2))
 				else:
 					before[r1] = r2
 					acquisition.add((r1, r2))
@@ -268,7 +269,7 @@ def bursts(log, messages, blocks, access, external=False):
 		# A restarted TRX can change FN between attempts. Anchor the dedicated
 		# channel at the last RACH so an undecoded first SABM remains visible.
 		accesses = next((i for i in range(len(tx) - 1) if offsets[i + 1] == offsets[i] + 1), 0)
-		if not accesses or not gains or blocks[0] % 51 != 37:
+		if not accesses or not windows or blocks[0] % 51 != 37:
 			raise RuntimeError(f"{log}: no access or dedicated traffic")
 		expected = {(fn - access) % 2715648 + i for fn in blocks for i in range(4)}
 		got = [f - offsets[accesses - 1] for f in offsets[accesses:]]
@@ -294,33 +295,68 @@ def bursts(log, messages, blocks, access, external=False):
 			group = set(range(start, start + 4))
 			if group <= extra:
 				extra -= group
-		if (not gains or len(offsets) != len(set(offsets)) or missing or extra or
+		if (not windows or len(offsets) != len(set(offsets)) or missing or extra or
 		        any((access + start) % 51 != 37 for start in blocks)):
 			raise RuntimeError(f"{log}: inconsistent RF frames {offsets}, SDCCH starts {blocks}")
-	print(log.parent.name, len(tx), "bursts, RX (R1,R2,count)",
-	      " ".join(f"{r1:x}/{r2:x}/{n}" for (r1, r2), n in gains.most_common(8)), flush=True)
+	# The first uplink block is at T3 37, the downlink block before it at 22. Its first window's R1 is
+	# 15.4 frames before the uplink's, and that frame's monitor 15.7.
+	start = tx[accesses].burst[0][0] - 15.5 * 60 / 13000
+	gains = collections.Counter((r1, r2) for t, r1, r2 in windows if t < start)
+	dedicated = collections.Counter((r1, r2) for t, r1, r2 in windows if t >= start)
+	for channel, counts in ("common", gains), ("dedicated", dedicated):
+		print(log.parent.name, len(tx), f"bursts, RX {channel} (R1,R2,count)",
+		      " ".join(f"{r1:x}/{r2:x}/{n}" for (r1, r2), n in counts.most_common(8)), flush=True)
 	if not all(off in tx[0].ramp for off in range(RAMP_FIRST, RAMP_LAST + 4, 4)):
 		raise RuntimeError(f"{log}: incomplete ramp")
-	return Capture(messages, tx, gains, before, acquisition, accesses, frame_error)
+	return Capture(messages, tx, gains, dedicated, before, acquisition, accesses, frame_error)
+
+
+def by_channel(gains):
+	channels = collections.defaultdict(list)
+	for r1, r2 in sorted(gains):
+		channels[r1].append(r2)
+	return channels
+
+
+def near(r2, reference):
+	"""The same front-end range (bits 7:6) and a PGA step (bits 5:0, 2 dB) at most one away: the
+	rounding of a gain moved to the same level from another start."""
+	return any(r2 >> 6 == v >> 6 and abs((r2 & 63) - (v & 63)) <= 1 for v in reference)
+
+
+def check_gains(stock, fw):
+	errors = []
+	common, fw_common = by_channel(stock.gains), by_channel(fw.gains)
+	channel, fw_channel = by_channel(stock.dedicated), by_channel(fw.dedicated)
+	missing = (common.keys() | channel.keys()) ^ (fw_common.keys() | fw_channel.keys())
+	missing |= channel.keys() ^ fw_channel.keys()
+	errors.extend(f"missing RX window R1={r1:x}" for r1 in sorted(missing))
+	# Camped, FW89 keeps the search's gain and its monitors a fixed one (gsm-l1-rf.md fact 22).
+	for r1, got in fw_common.items():
+		ref = common.get(r1, [])
+		if ref == got:
+			continue
+		print(f"DIFF R1={r1:x} R2 stock={ref} FW89={got} (camp gain, gsm-l1-rf.md fact 22)")
+		if r1 >> 19 == 3:  # HD15515x mode 3 is the monitor; the dedicated channel's start before its blocks
+			ok = all(v == 0x2d or near(v, channel.get(r1, [])) for v in got)
+		else:
+			ok = got == [fw.before.get(r1)] and ((r1, got[0]) in stock.acquisition or got[0] in ref)
+		if not ok:
+			errors.append(f"unexplained gain R1={r1:x} R2={got}")
+	# On the dedicated channel the gain follows the level as the stock's does (fact 53).
+	for r1, got in fw_channel.items():
+		ref = channel.get(r1, [])
+		if ref != got:
+			print(f"DIFF R1={r1:x} R2 stock={ref} FW89={got} (dedicated channel)")
+		if not all(near(v, ref) for v in got):
+			errors.append(f"dedicated channel gain R1={r1:x} R2={got}, stock {ref}")
+	return errors
 
 
 def check(stock, fw):
-	expected, reference, stock_gain = stock.messages, stock.tx, stock.gains
-	actual, observed, fw_gain = fw.messages, fw.tx, fw.gains
-	errors = []
-	for r1 in sorted({r for r, _ in stock_gain} | {r for r, _ in fw_gain}):
-		ref = sorted(v for r, v in stock_gain if r == r1)
-		got = sorted(v for r, v in fw_gain if r == r1)
-		if not ref or not got:
-			errors.append(f"missing RX window R1={r1:x}")
-		elif ref != got:
-			print(f"DIFF R1={r1:x} R2 stock={ref} FW89={got} (camp gain, gsm-l1-rf.md fact 22)")
-			# HD15515x mode 3 is the monitor. Demodulation keeps the search gain.
-			held = got == [fw.before.get(r1)]
-			monitor = r1 >> 19 == 3 and got == [0x2d]
-			search = r1 >> 19 == 0 and (r1, got[0]) in stock.acquisition
-			if not held or not (monitor or search or all(v in ref for v in got)):
-				errors.append(f"unexplained gain R1={r1:x} R2={got}")
+	expected, reference = stock.messages, stock.tx
+	actual, observed = fw.messages, fw.tx
+	errors = check_gains(stock, fw)
 	valid = expected[0][0] == "PCL" or [e[0] for e in expected] == [
 	        "access", "assignment", "UL", "DL", "DL", "UL", "DL", "UL", "UL"]
 	if actual != expected or not valid:
