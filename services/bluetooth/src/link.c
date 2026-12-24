@@ -299,6 +299,14 @@ static int incoming(struct link *l, uint8_t code, uint8_t id, const uint8_t *p, 
 			return signal_send(l, 3, id, rsp, 8);
 		}
 		unsigned psm = get(p);
+		/* The peer sends a file although it was let in for another service. */
+		if (psm == 3 && l->request->incoming && l->request->mode >= BT_LOCAL &&
+		    l->request->mode <= BT_AUDIO && !l->channels[1].remote) {
+			l->request->mode = BT_BROWSE;
+			l->request->push_only = true;
+			if (l->phase == ONLINE)
+				bt_link_update(BT_CONNECTED, NULL);
+		}
 		bool pad = l->request->mode == BT_GAMEPAD;
 		bool audio = l->request->mode >= BT_AUDIO;
 		unsigned i = psm == 1 ? 0 : pad && psm == 0x13 ? 2 : 1;
@@ -561,7 +569,7 @@ static int channel_data(struct link *l, uint16_t cid, const uint8_t *p, size_t n
 		if (cid == sdp_cid(l)) {
 			if (l->reply)
 				return -EBUSY;
-			int len = bt_sdp(p, n, l->sdp, c->mtu, l->request->mode);
+			int len = bt_sdp(p, n, l->sdp, c->mtu, l->request->push_only ? BT_RECEIVE : l->request->mode);
 			if (len < 0)
 				return len;
 			l->reply = len;
@@ -641,7 +649,7 @@ static int channel_data(struct link *l, uint16_t cid, const uint8_t *p, size_t n
 		if (l->phase != ONLINE)
 			return -EACCES;
 		if (!l->rf)
-			l->rf = rfcomm_open(l->request->mode == BT_WRITE);
+			l->rf = rfcomm_open(!l->request->push_only, l->request->mode == BT_WRITE);
 		return l->rf ? rfcomm_receive(l->rf, p, n) : -ENOMEM;
 	}
 	if (cid == CID && l->pan)

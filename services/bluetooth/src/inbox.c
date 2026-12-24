@@ -1,0 +1,247 @@
+/* SPDX-License-Identifier: MIT */
+#include "inbox.h"
+#include <obex/packet.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <stdbool.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#ifdef __linux__
+#include <sys/vfs.h>
+#else
+#include <sys/statfs.h>
+#endif
+
+#ifndef INBOX_CARD
+#define INBOX_CARD "/card"
+#define INBOX_PHONE "/data"
+#endif
+
+enum { NAME_BYTES = 120, KEEP_FREE = 64 << 10 };
+
+struct inbox {
+	int fd;
+	bool named, failed;
+	uint32_t length, got;
+	int percent;
+	char name[NAME_BYTES + 1];
+	char dir[32], part[48], path[NAME_BYTES + 48];
+};
+
+struct inbox *inbox_open(void) {
+	struct inbox *b = calloc(1, sizeof(*b));
+	if (b)
+		b->fd = -1;
+	return b;
+}
+
+static void drop(struct inbox *b) {
+	if (b->fd >= 0) {
+		close(b->fd);
+		unlink(b->part);
+		b->fd = -1;
+		bt_inbox_update(b->path, -1);
+	}
+	b->named = b->failed = false;
+	b->length = b->got = 0;
+	b->name[0] = 0;
+}
+
+void inbox_reset(struct inbox *b) {
+	drop(b);
+}
+
+void inbox_close(struct inbox *b) {
+	if (b)
+		drop(b);
+	free(b);
+}
+
+/* What the peer calls the file, as a name a FAT card takes, its end kept when it is too long. */
+static void set_name(struct inbox *b, const uint8_t *utf16, size_t n) {
+	char all[1024];
+	if (obex_utf16_to_utf8(utf16, n, all, sizeof(all)) < 0)
+		all[0] = 0;
+	const char *s = all;
+	for (const char *p = all; *p; p++)
+		if (*p == '/' || *p == '\\')
+			s = p + 1;
+	while (*s == ' ' || *s == '.')
+		s++;
+	size_t len = strlen(s);
+	while (len && (s[len - 1] == ' ' || s[len - 1] == '.'))
+		len--;
+	const char *dot = strrchr(s, '.');
+	size_t ext = dot && dot < s + len && (size_t)(s + len - dot) <= 12 ? (size_t)(s + len - dot) : 0;
+	size_t base = len - ext;
+	if (base + ext > NAME_BYTES) {
+		base = NAME_BYTES - ext;
+		while (base && ((unsigned char)s[base] & 0xc0) == 0x80)
+			base--;
+	}
+	snprintf(b->name, sizeof(b->name), "%.*s%.*s", (int)base, s, (int)ext, s + len - ext);
+	for (char *p = b->name; *p; p++)
+		if ((unsigned char)*p < ' ' || *p == 127 || strchr(":*?\"<>|", *p))
+			*p = '_';
+	if (!b->name[0])
+		strcpy(b->name, "file");
+	b->named = true;
+}
+
+/* b->path: b->name in b->dir, with " (2)" and so on before the extension when it is taken. */
+static int free_path(struct inbox *b) {
+	const char *dot = strrchr(b->name, '.');
+	int base = dot && dot != b->name ? (int)(dot - b->name) : (int)strlen(b->name);
+	struct stat st;
+	snprintf(b->path, sizeof(b->path), "%s/%s", b->dir, b->name);
+	for (unsigned i = 2; !stat(b->path, &st); i++) {
+		if (i == 1000)
+			return -EEXIST;
+		snprintf(b->path, sizeof(b->path), "%s/%.*s (%u)%s", b->dir, base, b->name, i, b->name + base);
+	}
+	return 0;
+}
+
+/* Starts the file on ROOT: 0, or the answer that refuses it. */
+static uint8_t start_on(struct inbox *b, const char *root) {
+	struct statfs st;
+	if (statfs(root, &st) || !st.f_blocks)
+		return OBEX_RSP_UNAVAILABLE;
+	if ((uint64_t)st.f_bavail * st.f_bsize < (uint64_t)b->length + KEEP_FREE)
+		return OBEX_RSP_DATABASE_FULL;
+	snprintf(b->dir, sizeof(b->dir), "%s/Bluetooth", root);
+	snprintf(b->part, sizeof(b->part), "%s/receiving.part", b->dir);
+	if (mkdir(b->dir, 0755) && errno != EEXIST)
+		return OBEX_RSP_UNAVAILABLE;
+	b->fd = open(b->part, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+	if (b->fd < 0)
+		return OBEX_RSP_UNAVAILABLE;
+	if (free_path(b)) {
+		close(b->fd);
+		b->fd = -1;
+		unlink(b->part);
+		return OBEX_RSP_CONFLICT;
+	}
+	b->percent = 0;
+	bt_inbox_update(b->path, 0);
+	return 0;
+}
+
+static uint8_t start(struct inbox *b) {
+	if (!b->named)
+		strcpy(b->name, "file");
+	uint8_t rsp = start_on(b, INBOX_CARD);
+	return rsp ? start_on(b, INBOX_PHONE) : 0;
+}
+
+static uint8_t body(struct inbox *b, const uint8_t *p, size_t n) {
+	uint8_t rsp = b->fd < 0 ? start(b) : 0;
+	if (rsp)
+		return rsp;
+	while (n) {
+		ssize_t w = write(b->fd, p, n);
+		if (w <= 0)
+			return w < 0 && errno == ENOSPC ? OBEX_RSP_DATABASE_FULL : OBEX_RSP_INTERNAL;
+		p += w;
+		n -= (size_t)w;
+		b->got += (uint32_t)w;
+	}
+	int percent = b->length ? (int)((uint64_t)b->got * 99 / b->length) : 0;
+	percent = percent > 99 ? 99 : percent;
+	if (percent != b->percent)
+		bt_inbox_update(b->path, b->percent = percent);
+	return 0;
+}
+
+static uint8_t finish(struct inbox *b) {
+	int rc = fsync(b->fd);
+	rc |= close(b->fd);
+	b->fd = -1;
+	/* The name may have been taken since: look again. */
+	if (rc || free_path(b) || rename(b->part, b->path)) {
+		unlink(b->part);
+		bt_inbox_update(b->path, -1);
+		return OBEX_RSP_INTERNAL;
+	}
+	printf("bluetooth: received %u bytes\n", (unsigned)b->got);
+	bt_inbox_update(b->path, 100);
+	return 0;
+}
+
+static uint8_t put(struct inbox *b, const uint8_t *in, size_t len) {
+	size_t at = 3;
+	struct obex_hdr h;
+	int rc;
+	uint8_t rsp = 0;
+	bool final = in[0] & OBEX_FINAL, content = false;
+	while (!rsp && (rc = obex_hdr_next(in, len, &at, &h)) > 0) {
+		if (h.id == OBEX_HDR_NAME && b->fd < 0)
+			set_name(b, h.data, h.len);
+		else if (h.id == OBEX_HDR_LENGTH && b->fd < 0)
+			b->length = h.value;
+		else if (h.id == OBEX_HDR_BODY || h.id == OBEX_HDR_END_BODY) {
+			content = true;
+			rsp = body(b, h.data, h.len);
+		}
+	}
+	if (!rsp && rc < 0)
+		rsp = OBEX_RSP_BAD_REQUEST;
+	/* Without a body it would delete the file it names. */
+	if (!rsp && final && !content && b->fd < 0)
+		rsp = OBEX_RSP_FORBIDDEN;
+	if (!rsp && final)
+		rsp = finish(b);
+	if (!rsp && !final)
+		return OBEX_RSP_CONTINUE;
+	if (rsp)
+		printf("bluetooth: file refused, %s\n", obex_rsp_name(rsp));
+	drop(b);
+	/* A sender may put several packets of a refused file before it looks: refuse those too. */
+	b->failed = rsp && !final;
+	return rsp ? rsp : OBEX_RSP_SUCCESS;
+}
+
+size_t inbox_request(struct inbox *b, const uint8_t *in, size_t len, uint8_t *out,
+                     unsigned max_packet) {
+	uint8_t rsp;
+	size_t n = 3;
+	switch (in[0]) {
+		case OBEX_OP_CONNECT:
+			drop(b);
+			rsp = len < 7 ? OBEX_RSP_BAD_REQUEST : OBEX_RSP_SUCCESS;
+			out[3] = 0x10;
+			out[4] = 0;
+			out[5] = max_packet >> 8;
+			out[6] = max_packet;
+			n = 7;
+			break;
+		case OBEX_OP_DISCONNECT:
+		case OBEX_OP_ABORT:
+			drop(b);
+			rsp = OBEX_RSP_SUCCESS;
+			break;
+		case OBEX_OP_PUT:
+		case OBEX_OP_PUT | OBEX_FINAL:
+			if (b->failed) {
+				rsp = OBEX_RSP_FORBIDDEN;
+				b->failed = !(in[0] & OBEX_FINAL);
+			} else {
+				rsp = put(b, in, len);
+			}
+			break;
+		case OBEX_OP_GET:
+		case OBEX_OP_GET | OBEX_FINAL:
+			rsp = OBEX_RSP_NOT_FOUND; /* no business card */
+			break;
+		default:
+			rsp = OBEX_RSP_NOT_IMPLEMENTED;
+			break;
+	}
+	out[0] = rsp;
+	out[1] = 0;
+	out[2] = n;
+	return n;
+}

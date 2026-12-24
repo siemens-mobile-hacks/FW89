@@ -269,3 +269,7 @@ int __wrap_fw89_bluetooth_preferences(const char *address, int change, unsigned 
 		strcpy(name, "FW89-peer");
 	return automatic;
 }
+
+bool bluetooth_inbox_event(char *path __attribute__((unused)), unsigned size __attribute__((unused)), int *percent __attribute__((unused))) {
+	return false;
+}

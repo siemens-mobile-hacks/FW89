@@ -10,6 +10,7 @@ struct bt_request {
 	char pin[17];
 	uint8_t key[16];
 	bool bonded, incoming, unsolicited, encrypted, served, established, peer_closed;
+	bool push_only; /* files may only be sent to the phone; mode is BT_BROWSE */
 	unsigned mode, profiles, preferred, codecs;
 	char path[512];
 };

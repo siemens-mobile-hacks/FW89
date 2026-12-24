@@ -110,6 +110,22 @@ timeout and when the device is found again.
 - **Headphones** makes FW89 open A2DP to the chosen sink; **Play audio on PC** lets the computer
   configure and open the stream. See [Audio](#audio).
 
+### Receive files
+
+The phone takes files that another device shares over Bluetooth ("Share → Bluetooth"): an Object Push
+server (0x1105, RFCOMM channel 7, `services/bluetooth/src/inbox.c`), and the Object Transfer bit in the
+device class, without which senders leave the phone out.
+
+- A device without a saved service shows the request with **Receive files** chosen. It permits only
+  that: no browsing.
+- A device that is allowed another service (network, read-only files, audio) can send files too. That
+  session is for the push only and doesn't change the saved service.
+- Files go to `Bluetooth` on the memory card, or on the phone without one. A name that exists gets
+  " (2)"; nothing is replaced. The file has the name `receiving.part` until it is complete, and an
+  interrupted one is deleted. A notice names the file as it starts and when it is there.
+- The first transfer pairs the devices. While the phone looks up the new device's services, one that
+  sends at the same moment may have to try again.
+
 ### Send a file
 
 In Files choose **Options → Send via Bluetooth** and a paired recipient. If another service is
@@ -291,6 +307,7 @@ and radio:
 | `--trial 1625000` | The rate selected in Settings, then FTP |
 | `--reconnect` | Separate SDP connection, bonded reconnect, header-first upload, abort and replace |
 | `--restart` | On and off preferences over three boots; Object Push with the saved bond |
+| `--inbox` | Another device sends files: accepted, in another service's place, without a prompt; names on the card |
 | `--incoming` | Reject and block, pair only, profile search, send from Files, read-only sharing |
 | `--readonly` | Listings and downloads allowed, changes refused, then a confirmed switch to write access |
 | `--network local`, `--network reverse` | DHCP, routes, OpenSSH key login, shutdown; reverse adds DNS and HTTP |

@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /* Authorization and PIN entry belong to the system, not the requesting app. */
 #include <errno.h>
+#include <stdio.h>
 #include <string.h>
 
 #include <bluetooth/service.h>
@@ -15,9 +16,14 @@ static struct {
 static char completed[18], completed_name[64];
 
 static const char *const modes[] = {
-	"settings.bt_allow_read", "settings.bt_allow_write", "settings.bt_local_name",
+	"ui.bt_receive", "settings.bt_allow_read", "settings.bt_allow_write", "settings.bt_local_name",
 	"settings.bt_reverse_name", "settings.bt_pad", "settings.bt_audio_name"
 };
+
+/* The bluetooth_answer mode of entry I of modes[]. */
+static unsigned allowed(unsigned i) {
+	return i ? BT_BROWSE + i - 1 : BT_RECEIVE;
+}
 
 static void build(fw89_screen *s) {
 	fw89_title(s, ui_tr(prompt.pin_entry ? "settings.bt_pin" : "ui.bt_request"));
@@ -76,7 +82,7 @@ static bool key(fw89_screen *s, const struct fw89_key *k) {
 			return true;
 		if (accept && prompt.pin_entry && !prompt.used)
 			return true;
-		unsigned mode = prompt.paired && !prompt.pin_entry ? BT_BROWSE + prompt.mode : BT_PAIR_ONLY;
+		unsigned mode = prompt.paired && !prompt.pin_entry ? allowed(prompt.mode) : BT_PAIR_ONLY;
 		int rc = bluetooth_answer(prompt.id, mode, accept ? prompt.pin : NULL);
 		if (rc && rc != -ENOENT)
 			ui_error_show(ui_tr(rc == -ENOSPC ? "settings.bt_full" : "settings.bt_invalid"));
@@ -125,7 +131,33 @@ fw89_screen *ui_bt_screen(void) {
 	return prompt.id ? &screen : completed[0] ? &success : NULL;
 }
 
+/* mediad refuses while it scans: asked again until it takes the last file. */
+static unsigned rescan;
+
+static void files_tick(void) {
+	char path[176], text[256];
+	int percent;
+	if (bluetooth_inbox_event(path, sizeof(path), &percent)) {
+		const char *t = ui_tr(percent < 0      ? "ui.bt_file_lost"
+		                      : percent == 100 ? "ui.bt_file_received"
+		                                       : "ui.bt_file_coming");
+		const char *slash = strrchr(path, '/'), *at = strstr(t, "{name}");
+		int head = at ? (int)(at - t) : (int)strlen(t);
+		snprintf(text, sizeof(text), "%.*s%s%s", head, t, slash ? slash + 1 : path,
+		         at ? at + 6 : "");
+		ui_power_lit();
+		ui_toast_show(text, percent < 0 ? FW89_ICON_WARNING : FW89_ICON_BLUETOOTH);
+		if (percent == 100)
+			rescan = 100;
+	}
+	if (rescan && fw89_media_rescan() != -EBUSY)
+		rescan = 0;
+	else if (rescan)
+		rescan--;
+}
+
 uint32_t ui_bt_tick(void) {
+	files_tick();
 	char peer[18];
 	bool paired, enabled;
 	unsigned id = bluetooth_offer(peer, &paired, &enabled);

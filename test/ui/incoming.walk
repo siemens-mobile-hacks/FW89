@@ -15,6 +15,7 @@ shot digits
 key center
 expect bt-incoming
 key right
+key right
 shot saved
 key soft_left
 expect home

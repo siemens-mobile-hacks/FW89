@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MIT */
-/* One RFCOMM stream, for incoming FTP or outgoing Object Push. */
+/* One RFCOMM stream, for incoming FTP or Object Push, or outgoing Object Push. */
 #include "rfcomm.h"
+#include "inbox.h"
 #include <obex/server.h>
 #include <obex/packet.h>
 #include <sys/stat.h>
@@ -21,6 +22,8 @@ enum { SABM = 0x3f, UA = 0x73, DISC = 0x53, UIH = 0xef, PF = 0x10,
 
 struct rfcomm {
 	struct obex_server obex;
+	struct inbox *inbox; /* a server's */
+	bool files;
 	FILE *file;
 	const char *name;
 	enum { CONNECT, HEADERS, BODY, FINAL, DONE } stage;
@@ -61,14 +64,19 @@ static int space(void *ctx, const char *path, uint64_t *total, uint64_t *avail) 
 	return 0;
 }
 
-struct rfcomm *rfcomm_open(bool writable) {
+struct rfcomm *rfcomm_open(bool files, bool writable) {
 	static const struct obex_root roots[] = {
 	        {"Data", "/data", "W", ""},
 	        {"MMCard", "/card", "RW", "R"},
 	};
 	struct rfcomm *r = calloc(1, sizeof(*r));
+	if (r && !(r->inbox = inbox_open())) {
+		free(r);
+		r = NULL;
+	}
 	if (r) {
 		r->frame = 127;
+		r->files = files;
 		obex_server_init(&r->obex, &(struct obex_server_config){
 		    .roots = roots, .nroots = sizeof(roots) / sizeof(roots[0]),
 		    .max_packet = MAX_PACKET, .body_chunk = MAX_PACKET - 32,
@@ -83,9 +91,14 @@ void rfcomm_close(struct rfcomm *r) {
 		fclose(r->file);
 	else if (r) {
 		get_percent = 0;
+		inbox_close(r->inbox);
 		obex_server_free(&r->obex);
 	}
 	free(r);
+}
+
+static bool served(const struct rfcomm *r, unsigned dlci) {
+	return dlci == INBOX_CHANNEL << 1 || (r->files && dlci == FILES_CHANNEL << 1);
 }
 
 static uint8_t fcs(const uint8_t *p, size_t n) {
@@ -231,7 +244,7 @@ static int mcc(struct rfcomm *r, const uint8_t *p, size_t n) {
 	if (!(p[0] & 2))
 		return 0;
 	uint8_t reply[10];
-	if (!r->file && p[0] == PN && n == 10 && !r->open && p[2] == 2) {
+	if (!r->file && p[0] == PN && n == 10 && !r->open && served(r, p[2])) {
 		unsigned size = p[6] | (p[7] << 8);
 		if (size < 23)
 			return -EPROTO;
@@ -271,6 +284,13 @@ static int dispatch(struct rfcomm *r) {
 		return 0;
 	if (r->file)
 		return client_reply(r, len);
+	if (r->dlci == INBOX_CHANNEL << 1) {
+		r->total = inbox_request(r->inbox, r->input, len, r->output, MAX_PACKET);
+		r->sent = 0;
+		r->received -= len;
+		memmove(r->input, r->input + len, r->received);
+		return 0;
+	}
 	unsigned op = r->input[0] & 127;
 	if (r->op != op || !r->packets) {
 		r->report = r->start = milliseconds();
@@ -358,7 +378,7 @@ int rfcomm_receive(struct rfcomm *r, const uint8_t *p, size_t n) {
 	if (type == SABM && !len) {
 		if (!dlci)
 			r->control = true;
-		else if (r->control && dlci == 2 && (!r->dlci || r->dlci == dlci)) {
+		else if (r->control && served(r, dlci) && (!r->dlci || r->dlci == dlci)) {
 			r->open = true;
 			r->dlci = dlci;
 		} else
@@ -371,6 +391,8 @@ int rfcomm_receive(struct rfcomm *r, const uint8_t *p, size_t n) {
 	}
 	if (type == DISC && !len) {
 		obex_server_reset(&r->obex);
+		if (r->inbox)
+			inbox_reset(r->inbox);
 		r->open = false;
 		r->control = dlci != 0 && r->control;
 		r->received = r->sent = r->total = 0;

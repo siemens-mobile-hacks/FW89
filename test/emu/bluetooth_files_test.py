@@ -277,9 +277,9 @@ class PC(Nap):
             self.send(self.remote, bytes.fromhex('01010211161115'))
             assert self.recv(65) == bytes.fromhex('01020000')
             return
-        # Public Browse Group exposes just the standard File Transfer record.
+        # Public Browse Group: the File Transfer and the Object Push records.
         self.send(sdp, bytes.fromhex('0200020008 3503191002 ffff 00'))
-        assert self.recv(64) == bytes.fromhex('0300020009 0001 0001 00010001 00')
+        assert self.recv(64) == bytes.fromhex('030002000d 0002 0002 00010001 00010007 00')
         service = bytes.fromhex('19 1106')
         dlci = 2
         info = bytes([0x35, len(service)]) + service + bytes.fromhex('ffff 35050a0000ffff 00')
@@ -310,6 +310,35 @@ class PC(Nap):
         assert self.recv(65) == frame(self.addr, 0x73)
         assert self.recv(65)[3] == 0xe3
         self.send(self.rf, frame(3, 0xef, bytes([0xe1, 5, self.addr, 0x8d])))
+
+    def push_file(self, filename, data):
+        """Sends a file as "Share > Bluetooth" does: Object Push, and nothing else asked for."""
+        self.sock.settimeout(20)
+        while not self.encrypted:
+            self.pump()
+        sdp = self.channel(1, 64)
+        self.send(sdp, bytes.fromhex('060001000f 3503191105 0200 35050a0000ffff 00'))
+        record = self.recv(64)
+        assert bytes.fromhex('1900030807') in record and bytes.fromhex('0903033502 08ff') in record, record
+        self.addr = (14 << 2) | 3
+        self.rf = self.channel(3, 65)
+        self.send(self.rf, frame(3, 0x3f))
+        assert self.recv(65) == frame(3, 0x73)
+        self.send(self.rf, frame(3, 0xef, bytes([0x83, 17, 14]) + bytes.fromhex('f00700bc020007')))
+        pn = self.recv(65)
+        assert pn[3:7] == bytes([0x81, 17, 14, 0xe0]), pn
+        self.credit = pn[-2]
+        self.send(self.rf, frame(self.addr, 0x3f))
+        assert self.recv(65) == frame(self.addr, 0x73)
+        assert self.recv(65)[3] == 0xe3
+        self.send(self.rf, frame(3, 0xef, bytes([0xe1, 5, self.addr, 0x8d])))
+        assert self.obex(0x80, b'\x10\x00\x10\x00')[0] == 0xa0
+        for i in range(0, len(data), 4000):
+            final = i + 4000 >= len(data)
+            head = name(filename) + b'\xc3' + struct.pack('>I', len(data)) if not i else b''
+            answer = self.obex(0x82 if final else 2, head + hdr(0x49 if final else 0x48, data[i:i+4000]))
+            assert answer[0] == (0xa0 if final else 0x90), answer
+        assert self.obex(0x81)[0] == 0xa0
 
     def receive_rf(self):
         packet = self.recv(65)
@@ -646,6 +675,43 @@ def interrupt_and_send(phone, keys, pc, known=None):
     print('PASS switch to encrypted Object Push without a PIN')
 
 
+def receive_files(phone, keys, pc, page):
+    """A paired device sends files to the phone: let in for that, for another service, unasked."""
+    data = bytes(range(256)) * 160
+    folder = '/card/Bluetooth'
+
+    def send(filename, ask, label):
+        start = phone.size()
+        pc.command(0x0405, page)
+        while pc.handle is None:
+            pc.pump()
+        if ask is not None:
+            assert phone.wait(re.compile(rb'ui: shown bt-incoming(?:\+toast)? keys '), start)
+            assert emu_ok('shot', phone.name, phone.log.parent / f'{label}-request.png')
+            keys(*ask, 'center')
+        pc.push_file(filename, data)
+        assert phone.wait(re.compile(rb'bluetooth: received %d bytes' % len(data)), start)
+        emu.phone_sleep(phone.name, 1)
+        assert emu_ok('shot', phone.name, phone.log.parent / f'{label}-done.png')
+        if ask is None:
+            assert b'ui: shown bt-incoming' not in phone.log.read_bytes()[start:]
+        pc.drop_link()
+
+    send('From PC.bin', (), 'inbox')
+    print('PASS "Receive files" takes a file by Object Push')
+    send('From PC.bin', ('right', 'right', 'right'), 'inbox-network')
+    print('PASS a peer let in for the network sends a file')
+    send('Ещё.bin', None, 'inbox-saved')
+    print('PASS and again without a prompt')
+    start = phone.size()
+    assert emu_ok('serial', phone.name, '--send', f'fw89 fs ls {folder}\\r', '--expect', 'fs: ls done')
+    listing = phone.log.read_bytes()[start:].decode('utf-8', 'replace')
+    for want in ('From PC.bin', 'From PC (2).bin', 'Ещё.bin'):
+        assert want in listing, listing
+    assert 'receiving.part' not in listing
+    print('PASS the files are in', folder)
+
+
 def incoming_pair(phone, keys, pc, address, connect):
     pc.sock.settimeout(25)
     page = address + bytes.fromhex('18cc0100000001')
@@ -714,6 +780,10 @@ def incoming_pair(phone, keys, pc, address, connect):
     pc.reuse = True
     assert phone.wait(re.compile(rb'ui: shown bt-paired'), 0)
     assert emu_ok('shot', phone.name, phone.log.parent / 'paired.png')
+    if connect == 'inbox':
+        keys('soft_right')
+        receive_files(phone, keys, pc, page)
+        return
     if connect == 'direct':
         keys('soft_left')
         req = pc.recv(1)
@@ -752,11 +822,12 @@ def incoming_pair(phone, keys, pc, address, connect):
     print('PASS Files to encrypted Object Push on the saved bond')
     keys('end')
     request()
-    # Saved peers start on read-only access. Wrap through the last service.
+    # Saved peers start on "Receive files". Wrap through the last service.
     keys('left')
     assert emu_ok('shot', phone.name, phone.log.parent / 'incoming-last.png')
     keys('right')
     assert emu_ok('shot', phone.name, phone.log.parent / 'incoming-saved.png')
+    keys('right')
     keys('right')
     assert emu_ok('shot', phone.name, phone.log.parent / 'incoming-write.png')
     keys('left')
@@ -814,7 +885,7 @@ def exercise(phone, sock, network, identity, reconnect, gamepad, audio, baud, re
     if incoming:
         incoming_pair(phone, keys, pc, bytes.fromhex(ready[1].decode().replace(':', ''))[::-1],
                       incoming)
-        if incoming in ('connect', 'direct'):
+        if incoming in ('connect', 'direct', 'inbox'):
             return
     else:
         keys('down', 'center')
@@ -1220,6 +1291,8 @@ def main():
     parser.add_argument('--incoming', action='store_true')
     parser.add_argument('--incoming-connect', dest='incoming', action='store_const', const='connect')
     parser.add_argument('--incoming-direct', dest='incoming', action='store_const', const='direct')
+    parser.add_argument('--inbox', dest='incoming', action='store_const', const='inbox',
+                        help='another device sends files to the phone')
     parser.add_argument('--lang', choices=['en', 'ru'], default='en')
     parser.add_argument('--trial', type=int, choices=[115200, 1500000, 1625000, 2000000, 3000000, 3250000])
     parser.add_argument('--readonly', action='store_true')
@@ -1299,6 +1372,11 @@ def main():
                 command(sock, 0x0c24, bytes.fromhex('180404'))  # Audio, headphones
             device = 'siemens-' + args.board + ('+ov9650' if args.open_camera else '')
             card = ['--sdcard', args.music_card.resolve()] if args.music_card else []
+            if args.incoming == 'inbox':
+                empty = Path(tmp) / 'card'
+                empty.mkdir()
+                (empty / 'readme.txt').write_text('card')
+                card = ['--sdcard', empty]
             run(EMU + ['start', args.name, '--device', device, '--flash', flash,
                        '--serial', '--gsm', 'off', '--bt-socket', path, *card])
             try:

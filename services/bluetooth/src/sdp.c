@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /* Bluetooth Core Vol 3 B. Expose only the selected service. */
 #include "sdp.h"
+#include "rfcomm.h"
 #include <bluetooth/service.h>
 #include <errno.h>
 #include <stdbool.h>
@@ -36,7 +37,7 @@ static bool sequence(struct bytes *in, struct bytes *seq) {
 }
 
 static int matches(struct bytes uuids) {
-	int mask = 1 | 2 | 4 | 8 | 16 | 32;
+	int mask = 1 | 2 | 4 | 8 | 16 | 32 | 64;
 	static const uint8_t base[12] = {0,0,0x10,0,0x80,0,0,0x80,0x5f,0x9b,0x34,0xfb};
 	while (uuids.len) {
 		const uint8_t *p = uuids.p;
@@ -60,8 +61,12 @@ static int matches(struct bytes uuids) {
 				mask &= 2;
 			else if (id == 0x1116)
 				mask &= 4;
-			else if (id == 0x1106 || id == 3 || id == 8)
+			else if (id == 0x1106)
 				mask &= 1;
+			else if (id == 0x1105)
+				mask &= 64;
+			else if (id == 3 || id == 8)
+				mask &= 1 | 64;
 			else if (id != 0x1002 && id != 0x100)
 				mask = 0;
 		}
@@ -95,7 +100,12 @@ static size_t record(uint8_t *out, unsigned channel, struct bytes attrs) {
 	uint8_t network[] = {0x35,24,0x35,6,0x19,1,0,9,0,15,
 	                     0x35,14,0x19,0,15,9,1,0,0x35,6,9,8,0,9,8,6};
 	uint8_t security[] = {9,0,1}, access[] = {9,0xff,0xfe}, speed[] = {10,0,0,0,0};
-	bool pan = channel == 2 || channel == 3;
+	bool pan = channel == 2 || channel == 3, push = channel == INBOX_CHANNEL;
+	uint8_t formats[] = {0x35,2,8,0xff}; /* any type */
+	if (push) {
+		standard[4] = profile[6] = 5;
+		memcpy(name + 2, "FW89 Inbox", 10);
+	}
 	if (pan) {
 		standard[4] = profile[6] = channel == 2 ? 0x15 : 0x16;
 		memcpy(name + 2, "FW89 PAN  ", 10);
@@ -141,14 +151,15 @@ static size_t record(uint8_t *out, unsigned channel, struct bytes attrs) {
 	} table[] = {
 		{0,handle,sizeof(handle)},
 		{1,channel == 6 ? remote : standard,channel == 6 ? sizeof(remote) : sizeof(standard)},
-		{4,channel >= 5 ? audio : pad ? hid : pan ? network : protocol,channel >= 5 ? sizeof(audio) : pad ? sizeof(hid) : pan ? sizeof(network) : sizeof(protocol)}, {5,browse,sizeof(browse)},
+		{4,push ? protocol : channel >= 5 ? audio : pad ? hid : pan ? network : protocol,push ? sizeof(protocol) : channel >= 5 ? sizeof(audio) : pad ? sizeof(hid) : pan ? sizeof(network) : sizeof(protocol)}, {5,browse,sizeof(browse)},
 		{9,profile,sizeof(profile)}, {0x0d,interrupt,pad ? sizeof(interrupt) : 0},
 		{0x100,name,sizeof(name)-1},
 		{0x201,version,pad ? 3 : 0}, {0x202,subclass,pad ? 2 : 0}, {0x203,country,pad ? 2 : 0},
 		{0x204,yes,pad ? 2 : 0}, {0x205,no,pad ? 2 : 0},
 		{0x206,descriptor,pad ? sizeof(descriptor) : 0}, {0x207,language,pad ? sizeof(language) : 0},
 		{0x209,yes,pad ? 2 : 0}, {0x20d,no,pad ? 2 : 0}, {0x20e,no,pad ? 2 : 0},
-		{0x311,player,channel >= 5 ? sizeof(player) : 0},
+		{0x303,formats,push ? sizeof(formats) : 0},
+		{0x311,player,channel == 5 || channel == 6 ? sizeof(player) : 0},
 		{0x30a,security,pan ? sizeof(security) : 0},
 		{0x30b,access,channel == 3 ? sizeof(access) : 0},
 		{0x30c,speed,channel == 3 ? sizeof(speed) : 0},
@@ -175,13 +186,16 @@ int bt_sdp(const uint8_t *p, size_t n, uint8_t *out, size_t mtu, int mode) {
 	int error = 3, mask;
 	struct bytes in = {p + 5, n - 5}, seq, attrs = {0};
 	unsigned op = *p;
-	int enabled = mode >= BT_AUDIO ? 48 : mode == BT_GAMEPAD ? 8 : mode >= BT_LOCAL ? 4 : mode == BT_JOIN ? 2 : 1;
+	int enabled = mode == BT_RECEIVE ? 0 : mode >= BT_AUDIO ? 48 : mode == BT_GAMEPAD ? 8 : mode >= BT_LOCAL ? 4 : mode == BT_JOIN ? 2 : 1;
+	/* Whatever the peer was let in for, it can send a file (link.c). */
+	if (mode != BT_JOIN && mode != BT_HEADPHONES)
+		enabled |= 64;
 	if (be(p + 3) != n - 5) {
 		error = 4;
 		goto fail;
 	}
 	if (op == 4) {
-		if (in.len < 4 || be(in.p) != 1 || be(in.p + 2) < 1 || be(in.p + 2) > 6 || !(enabled & (1 << (be(in.p + 2) - 1)))) {
+		if (in.len < 4 || be(in.p) != 1 || be(in.p + 2) < 1 || be(in.p + 2) > 7 || !(enabled & (1 << (be(in.p + 2) - 1)))) {
 			error = 2;
 			goto fail;
 		}
@@ -209,7 +223,7 @@ int bt_sdp(const uint8_t *p, size_t n, uint8_t *out, size_t mtu, int mode) {
 		if (offset)
 			goto fail;
 		unsigned count = 0;
-		for (unsigned ch = 1; ch <= 6 && count < limit; ch++) {
+		for (unsigned ch = 1; ch <= 7 && count < limit; ch++) {
 			if (!(mask & (1 << (ch - 1))))
 				continue;
 			store(out + 9 + count*4, 1);
@@ -222,14 +236,14 @@ int bt_sdp(const uint8_t *p, size_t n, uint8_t *out, size_t mtu, int mode) {
 		store(out + 3, 5 + count*4);
 		return 10 + count*4;
 	}
-	uint8_t data[256];
-	size_t len = op == 6 ? 2 : 0;
-	for (unsigned ch = 1; ch <= 6; ch++)
+	uint8_t data[640];
+	size_t len = op == 6 ? 3 : 0;
+	for (unsigned ch = 1; ch <= 7; ch++)
 		if (mask & (1 << (ch - 1)))
 			len += record(data + len, ch, attrs);
 	if (op == 6) {
-		data[0] = 0x35;
-		data[1] = len - 2;
+		data[0] = 0x36;
+		store(data + 1, len - 3);
 	}
 	if (offset >= len)
 		goto fail;

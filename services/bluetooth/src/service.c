@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /* One worker owns H4 from reset through power-down. UI calls only touch the snapshot. */
 #include "link.h"
+#include "inbox.h"
 #include "audio.h"
 #include "rfcomm.h"
 #include <platform/paths.h>
@@ -296,7 +297,7 @@ static void remember(bool connected) {
 			p.kind = category[j];
 	if (p.kind >= 4 && p.kind <= 6)
 		p.flags |= HEADSET;
-	if (connected && request.mode <= BT_HEADPHONES) {
+	if (connected && request.mode <= BT_HEADPHONES && !request.push_only) {
 		p.used |= 1u << request.mode;
 		if (!p.order || p.order != order || p.last != request.mode)
 			p.order = ++order;
@@ -545,6 +546,7 @@ static bool accept_peer(const uint8_t *remote, bool search) {
 		automatic = false;
 		request.incoming = request.unsolicited = true;
 		request.mode = BT_PAIR_ONLY;
+		request.push_only = false;
 		struct bond *b = find_bond(remote, false);
 		if (b && incoming_mode(prefs[b - bonds].last) &&
 		    (prefs[b - bonds].selected || (prefs[b - bonds].used & (1u << prefs[b - bonds].last)))) {
@@ -651,7 +653,7 @@ int bluetooth_answer(unsigned id, unsigned mode, const char *pin) {
 		silence_peer(request.remote);
 		clear_offer();
 		snapshot.link = BT_DISCONNECTING;
-	} else if ((!pin_request && mode != BT_PAIR_ONLY && (mode < BT_BROWSE || mode > BT_AUDIO)) ||
+	} else if ((!pin_request && mode != BT_PAIR_ONLY && mode != BT_RECEIVE && (mode < BT_BROWSE || mode > BT_AUDIO)) ||
 	           !valid_pin(pin) || (pin_request && !*pin))
 		rc = -EINVAL;
 	else if (!find_bond(request.remote, true))
@@ -666,7 +668,8 @@ int bluetooth_answer(unsigned id, unsigned mode, const char *pin) {
 }
 
 static void prepare_service(unsigned mode, const char *pin, const struct bond *b) {
-	request.mode = mode;
+	request.push_only = mode == BT_RECEIVE;
+	request.mode = request.push_only ? BT_BROWSE : mode;
 	request.preferred = b ? codec_choice(&prefs[b - bonds]) : 0;
 	request.bonded = b && !*pin;
 	if (request.bonded)
@@ -878,7 +881,7 @@ static int benchmark(unsigned baud) {
 	return 0;
 }
 
-static const uint8_t phone_class[] = {4, 2, 0};
+static const uint8_t phone_class[] = {4, 2, 0x10}; /* a phone that takes files (Object Transfer) */
 static const uint8_t gamepad_class[] = {8, 5, 0};
 
 #define LOCAL_FILE PAN_FILE ".identity"
@@ -2196,6 +2199,38 @@ int bluetooth_options(const char *addr, int codec) {
 		rc = -ENOENT;
 	pthread_mutex_unlock(&lock);
 	return rc;
+}
+
+/* The file that arrives, from the worker to the UI. */
+static struct {
+	char path[176];
+	int percent;
+	bool news;
+} arriving = {.percent = -1};
+
+void bt_inbox_update(const char *path, int percent) {
+	pthread_mutex_lock(&lock);
+	snprintf(arriving.path, sizeof(arriving.path), "%s", path);
+	arriving.percent = percent;
+	arriving.news |= percent <= 0 || percent == 100;
+	pthread_mutex_unlock(&lock);
+}
+
+bool bluetooth_inbox_event(char *path, unsigned size, int *percent) {
+	pthread_mutex_lock(&lock);
+	bool news = arriving.news;
+	arriving.news = false;
+	snprintf(path, size, "%s", arriving.path);
+	*percent = arriving.percent;
+	pthread_mutex_unlock(&lock);
+	return news;
+}
+
+int bluetooth_inbox_percent(void) {
+	pthread_mutex_lock(&lock);
+	int percent = arriving.percent < 100 ? arriving.percent : -1;
+	pthread_mutex_unlock(&lock);
+	return percent;
 }
 
 bool bluetooth_paired_event(char peer[18]) {
