@@ -655,7 +655,7 @@ static void *mismatched_volume(void *unused) {
 		cmd[0] ^= 16;
 		assert(!avrcp_command(cmd, 14, out));
 		cmd[0] ^= 16;
-		cmd[13]++;
+		cmd[13] += 20;
 		assert(!avrcp_command(cmd, 14, out));
 		return NULL;
 	}
@@ -704,6 +704,47 @@ static void test_notification(void) {
 	avrcp_closed();
 }
 
+/* A decoded track: the headset reports 0 and stays silent until the source sets a level. */
+static void test_initial_volume(void) {
+	uint8_t cmd[18], out[11];
+	uint8_t report[] = {0,0x11,0x0e,15,0x48,0,0,0x19,0x58,0x31,0,0,2,13,0};
+	bt_volume_handler(set_remote_level);
+	remote_level = 99;
+	assert(bt_audio_gain(12, 1234) == 1234);
+	assert(avrcp_poll_volume(cmd) == 18 && cmd[9] == 0x31);
+	assert(bt_audio_gain(12, 1234) == 1234 && !avrcp_poll_volume(cmd));
+	report[0] = cmd[0] | 2;
+	assert(!avrcp_command(report, sizeof(report), out));
+	assert(!avrcp_poll_volume(cmd));
+	assert(bt_audio_gain(12, 1234) == 1234);
+	assert(avrcp_poll_volume(cmd) == 14 && cmd[9] == 0x50 && cmd[13] == 76);
+	assert(bt_audio_gain(12, 1234) == 1234 && !avrcp_poll_volume(cmd));
+	cmd[0] |= 2;
+	cmd[3] = 9;
+	cmd[13] = 72; /* the nearest of the headset's 16 steps */
+	assert(!avrcp_command(cmd, 14, out));
+	assert(bt_audio_gain(12, 1234) == 32768 && !avrcp_poll_volume(cmd));
+	assert(remote_level == 99);
+	/* Stays at zero although asked for more. */
+	assert(bt_audio_gain(1, 1234) == 1234);
+	assert(avrcp_poll_volume(cmd) == 14 && cmd[13] == 6);
+	cmd[0] |= 2;
+	cmd[3] = 9;
+	cmd[13] = 0;
+	assert(!avrcp_command(cmd, 14, out));
+	assert(bt_audio_gain(1, 1234) == 1234 && !avrcp_poll_volume(cmd));
+	avrcp_closed();
+	/* No volume events: nothing to set. */
+	assert(avrcp_poll_volume(cmd) == 18);
+	report[0] = cmd[0] | 2;
+	report[3] = 8;
+	assert(!avrcp_command(report, sizeof(report), out));
+	assert(bt_audio_gain(12, 1234) == 1234 && !avrcp_poll_volume(cmd));
+	remote_level = 0;
+	bt_volume_handler(NULL);
+	avrcp_closed();
+}
+
 static void test_passthrough(void) {
 	const uint8_t caps[] = {0x22,2, 1,0,7,6,0,0,0xff,0xff,2,53};
 	const uint8_t aac[] = {0x32,2, 1,0,7,8,0,2,0x40,1,0x84,0x85,0,0};
@@ -731,6 +772,7 @@ static void test_passthrough(void) {
 	assert(avdtp_command(cfg, sizeof(cfg), out, false) == 2);
 	assert(avdtp_command((uint8_t[]){0,6,8}, 3, out, false) == 2);
 	assert(avdtp_command((uint8_t[]){0,7,8}, 3, out, true) == 2);
+	test_initial_volume();
 	test_notification();
 	assert(bt_aac_limit() == 327680);
 	assert(bt_audio_write_aac((uint8_t[1024]){0}, 1024, 12) == -ENOTSUP);

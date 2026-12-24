@@ -13,7 +13,7 @@
 #include <string.h>
 #include <time.h>
 
-enum { SBC = 1, AAC = 2, QUEUE = 8192 };
+enum { SBC = 1, AAC = 2, QUEUE = 8192, VOLUME_STEP = 8 };
 static const uint8_t caps[][10] = {
 	[SBC] = {1,0,7,6,0,0,0x33,0x15,2,53},
 	[AAC] = {1,0,7,8,0,2,0xc0,1,0x84,0x85}
@@ -28,7 +28,7 @@ struct stream {
 	unsigned limit, volume, label;
 	unsigned notify_label;
 	uint32_t remote_until;
-	bool remote_pending;
+	bool remote_pending, volume_said;
 	enum { NOTIFY_NEW, NOTIFY_WAIT, NOTIFY_ARMED, NOTIFY_OFF } notify;
 	enum { VOL_UNKNOWN, VOL_SEND, VOL_WAIT, VOL_READY, VOL_FAILED } volume_state;
 	uint8_t pending[1536];
@@ -187,8 +187,14 @@ static unsigned player_level(unsigned volume) {
 	return (volume * 20 + 63) / 127;
 }
 
+/* A sink answers with the level it could set, rounded to its own steps. */
+static bool level_set(unsigned asked, unsigned set) {
+	return set <= 127 && !set == !asked && set + VOLUME_STEP >= asked && set <= asked + VOLUME_STEP;
+}
+
 static void volume_reply(const uint8_t *p, size_t n) {
 	static const uint8_t prefix[] = {0x11,0x0e,9,0x48,0,0,0x19,0x58,0x50,0,0,1};
+	int initial = -1, refused = -1, asked = -1;
 	pthread_mutex_lock(&mu);
 	struct stream *s = stream;
 	if (s && (s->notify == NOTIFY_WAIT || s->notify == NOTIFY_ARMED) &&
@@ -200,10 +206,14 @@ static void volume_reply(const uint8_t *p, size_t n) {
 		}
 		if (p[3] == 8 || p[3] == 10) {
 			s->notify = NOTIFY_OFF;
+			refused = p[3];
 		} else if (n == 15 && !memcmp(p + 4, event, sizeof(event)) && p[14] <= 127) {
 			if (p[3] == 15 && s->notify == NOTIFY_WAIT) {
-				/* INTERIM reports the initial value, not a user action. */
+				/* INTERIM reports the initial value, not a user action.
+				 * bt_audio_gain() replaces it with the player's level. */
 				s->notify = NOTIFY_ARMED;
+				if (s->volume_state == VOL_UNKNOWN)
+					initial = p[14];
 			} else if (p[3] == 13 && s->notify == NOTIFY_ARMED) {
 				s->notify = NOTIFY_NEW;
 				if (s->playing && volume_send && !volume_send(player_level(p[14]))) {
@@ -215,10 +225,20 @@ static void volume_reply(const uint8_t *p, size_t n) {
 			}
 		}
 	} else if (s && s->volume_state == VOL_WAIT && p[0] == (s->label | 2)) {
-		bool ok = n == 14 && !memcmp(p + 1, prefix, sizeof(prefix)) && p[13] == s->volume;
+		bool ok = n == 14 && !memcmp(p + 1, prefix, sizeof(prefix)) && level_set(s->volume, p[13]);
 		s->volume_state = ok ? VOL_READY : VOL_FAILED;
+		if (!ok || !s->volume_said)
+			asked = s->volume;
+		s->volume_said = true;
 	}
 	pthread_mutex_unlock(&mu);
+	if (initial >= 0)
+		printf("bluetooth: headset volume %d\n", initial);
+	if (refused >= 0)
+		printf("bluetooth: headset has no volume events, answer %02x\n", refused);
+	if (asked >= 0)
+		printf("bluetooth: headset volume set to %d, answer %02x %d\n", asked, n > 3 ? p[3] : 0,
+		       n == 14 ? p[13] : -1);
 }
 
 static unsigned absolute_level(unsigned level) {
@@ -235,15 +255,17 @@ static bool sink_level(struct stream *s, unsigned level) {
 	return s->remote_pending && (int32_t)(s->remote_until - volume_ms()) > 0;
 }
 
-/* Once the sink has taken over volume, keep it synchronized on PCM
- * tracks too. Apply digital attenuation until the exact level is known. */
+/* A sink that accepted our registration leaves the volume to us and may stay
+ * silent until it gets a level. Keep it synchronized on every kind of track.
+ * Apply digital attenuation until the sink has confirmed the level. */
 uint16_t bt_audio_gain(unsigned level, uint16_t digital) {
 	bool send = false;
 	pthread_mutex_lock(&mu);
 	struct stream *s = stream;
-	if (s && s->playing && s->volume_state == VOL_READY && level <= 20) {
+	bool unset = s && s->volume_state == VOL_UNKNOWN && s->notify == NOTIFY_ARMED;
+	if (s && s->playing && (unset || s->volume_state == VOL_READY) && level <= 20) {
 		unsigned target = absolute_level(level);
-		if (sink_level(s, level)) {
+		if (!unset && sink_level(s, level)) {
 			digital = level ? 32768 : 0;
 		} else {
 			s->volume = target;
@@ -363,6 +385,8 @@ static bool configure(unsigned id, const uint8_t *cfg, size_t n, unsigned prefer
 		s->aac = aacenc_open(s->rate, 2, bitrate && bitrate < 128000 ? bitrate : 128000);
 		if (!s->aac)
 			goto fail;
+		printf("bluetooth: AAC config %02x %02x %02x %02x %02x %02x\n", cfg[6], cfg[7], cfg[8],
+		       cfg[9], cfg[10], cfg[11]);
 	}
 	pthread_mutex_lock(&mu);
 	stream = s;

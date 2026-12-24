@@ -415,7 +415,8 @@ def listen(phone, pc, codec, seconds, rate=44100, music=False, camera=False):
         pc.send(remote, bytes([label, 17, 14, response]) + bytes.fromhex('4800001958310000020d') + bytes([value]))
 
     subscription = register()
-    report(subscription, 15, 76)
+    # Silent until the phone sets a level, as a headset may be that leaves the volume to its source.
+    report(subscription, 15, 0)
     pc.send(remote, bytes.fromhex('100e00'))
     assert pc.recv(67) == bytes.fromhex('130e00')
     pc.send(remote, bytes.fromhex('20110e01487c4800'))
@@ -452,19 +453,17 @@ def listen(phone, pc, codec, seconds, rate=44100, music=False, camera=False):
             # RTP throughout and check viewfinder readiness in the log below.
             emu.monitor(phone.name, f"sendkey {phone.keys['camera']} 120")
             opened = True
-        if getattr(pc, 'raw', None):
-            packet = pc.pump()
-            if not packet:
-                continue
-            cid, packet = packet
-            if cid == 67:
-                assert len(packet) == 14 and packet[1:13] == bytes.fromhex('110e00480000195850000001')
-                levels.append(packet[-1])
-                pc.send(remote, bytes([packet[0] | 2, 17, 14, 10 if pc.reject else 9]) + packet[4:])
-                continue
-            assert cid == 66
-        else:
-            packet = pc.recv(66)
+        packet = pc.pump()
+        if not packet:
+            continue
+        cid, packet = packet
+        if cid == 67:
+            assert len(packet) == 14 and packet[1:13] == bytes.fromhex('110e00480000195850000001')
+            levels.append(packet[-1])
+            reject = getattr(pc, 'reject', False)
+            pc.send(remote, bytes([packet[0] | 2, 17, 14, 10 if reject else 9]) + packet[4:])
+            continue
+        assert cid == 66
         arrivals.append(time.monotonic())
         assert packet[0] == 128 and packet[1] & 127 == 96
         assert struct.unpack_from('>HI', packet, 2) == (seq, timestamp)
@@ -505,9 +504,10 @@ def listen(phone, pc, codec, seconds, rate=44100, music=False, camera=False):
             if select.select([pc.sock], [], [], .05)[0]:
                 pc.pump()
         result.result()
+    print('AVRCP absolute levels', levels)
+    assert levels and levels[0] == 76
+    print('PASS headset volume set')
     if getattr(pc, 'raw', None):
-        print('AVRCP absolute levels', levels)
-        assert levels and levels[0] == 76
         log = phone.log.read_bytes()[offset:]
         if pc.reject:
             assert b'bluetooth: AAC passthrough rate=' not in log

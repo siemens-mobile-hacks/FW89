@@ -241,8 +241,13 @@ against the limit for 1024 samples. PCM transcoding stays at 128 kbit/s or
 the lower configured bitrate. MPEG-2 is never passed through.
 
 The controller sends SetAbsoluteVolume on the encrypted AVRCP channel.
+A headset that accepts the registration for volume changes leaves the volume
+to the source and may stay silent until it gets a level, so the player's level
+follows its first (INTERIM) answer on every kind of track. The log shows the
+reported level, the one set and the answer.
 It requires a matching transaction label, accepted response, Bluetooth SIG
-company ID, PDU and exact level before releasing compressed data. Missing,
+company ID, PDU and a level within 8 of the one asked (headsets round to their
+own steps) before releasing compressed data. Missing,
 rejected and mismatched replies fall back to PCM. The volume script applies
 digital attenuation when the sink has no confirmed level. A confirmed
 level continues to control volume when EQ or a new file needs PCM.
