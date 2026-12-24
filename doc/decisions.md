@@ -1222,7 +1222,8 @@ to it. [camera.md](camera.md)
 - Every editor, with T9 or without, answers a key as the stock does: case, the `#` cycle, the held keys,
   the symbol table's layout and the T9 word. What it looks like is FW89's. The facts:
   [ui/stock-t9.md](ui/stock-t9.md). Centre saves, where the stock opens its options.
-- Next-word suggestions are FW89's own and change what two keys do, so they are off by default.
+- Next-word suggestions are FW89's own and always on with T9. They use only Down and Right, only with the
+  cursor at the end of the text, where the stock's do nothing.
 - The dictionaries are packages (`t9en`, `t9ru`) read in place from flash; without one the editor falls
   back to multi-tap. RAM builds without an apps area link the tables; the S66's have none.
 - Only words typed and confirmed in a predictive editor are learned, never existing messages: 128 words

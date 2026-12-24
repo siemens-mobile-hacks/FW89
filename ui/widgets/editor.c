@@ -140,7 +140,7 @@ static void legend(struct ui_editor *e) {
 static void strip(struct ui_editor *e) {
 	struct prediction *t = prediction(e);
 	bool next = t && t->next;
-	if (e->m.pend >= 0 || (!next && !word_open(e)) || !t->w.c.count) {
+	if (!next && (e->m.pend >= 0 || !word_open(e) || !t->w.c.count)) {
 		legend(e);
 		return;
 	}
@@ -151,7 +151,8 @@ static void strip(struct ui_editor *e) {
 	lv_obj_set_style_pad_column(e->below, UI_SPACE_S, 0);
 	char label[64];
 	if (choice < c->count)
-		snprintf(label, sizeof(label), "%s%u/%u", next ? "> " : "", choice + 1, c->count);
+		snprintf(label, sizeof(label), "%s%u/%u", next && c->count > 1 ? "↓ " : "", choice + 1,
+		        c->count);
 	else
 		snprintf(label, sizeof(label), "–/%u", c->count);
 	ui_label(e->below, UI_T_CAPTION, UI_C_TEXT2, label);
@@ -160,7 +161,10 @@ static void strip(struct ui_editor *e) {
 	int room = UI_SCREEN_W - 2 * UI_PAD - size.x - UI_SPACE_S;
 	for (unsigned i = 0; choice + i < c->count && i < 3; i++) {
 		unsigned index = choice + i;
-		snprintf(label, sizeof(label), "%s%s", c->word[index], index < c->exact ? "" : "…");
+		snprintf(label, sizeof(label), "%s%s", c->word[index],
+		        next && !i         ? " →"
+		        : index < c->exact ? ""
+		                           : "…");
 		lv_text_get_size(
 		        &size, label, ui_font(UI_T_CAPTION), 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
 		if (i && size.x > room)
@@ -236,8 +240,7 @@ static void redraw(fw89_screen *s) {
 	if (s->header)
 		ui_label_update(lv_obj_get_child(s->header, -1), s->pill);
 	bool cancel = e->opened_empty && m->len == 0;
-	bool cycle = word_open(e) || (prediction(e) && prediction(e)->next);
-	ui_strset(&s->sk_left, ui_tr(cycle ? "t9.cycle" : cancel ? "ui.cancel" : "ui.done"));
+	ui_strset(&s->sk_left, ui_tr(word_open(e) ? "t9.cycle" : cancel ? "ui.cancel" : "ui.done"));
 	s->sk_icon = cancel ? FW89_ICON_X : FW89_ICON_CHECK;
 	ui_strset(&s->sk_right,
 	        ui_tr(prediction(e) && t9w_blank(&prediction(e)->w) ? "t9.spell" : right_key(e)));
@@ -384,32 +387,45 @@ static void spell(fw89_screen *s) {
 
 static void suggest_next(struct ui_editor *e) {
 	struct prediction *t = prediction(e);
-	if (!*t->w.previous || e->m.cur != e->m.len || !enabled(FW89_SYS_T9_NEXT))
+	if (!*t->w.previous || e->m.cur != e->m.len)
 		return;
 	t9_next(t->w.previous, &t->w.c);
 	t->suggestion = 0;
 	t->next = t->w.c.count != 0;
 }
 
-/* The optional next word: the left softkey steps, Right takes it. */
+static void accept_next(struct ui_editor *e) {
+	struct t9_word *w = &prediction(e)->w;
+	struct mt *m = &e->m;
+	const char *word = w->c.word[prediction(e)->suggestion];
+	uint32_t capitals = m->mode == MT_UPPER ? ~0u : m->mode == MT_ONCE;
+	if (!mt_replace_word(m, 0, word, capitals))
+		return;
+	mt_recase(m, false);
+	if (w->learn)
+		t9_learn(w->previous, word);
+	strcpy(w->previous, word);
+	if (mt_insert(m, " "))
+		suggest_next(e);
+}
+
+/* The next word, offered only at the end of the text, where Down and Right do nothing in the
+ * stock: Down steps, Right takes it, any other key goes on as if it weren't there. */
 static bool suggestion_key(struct ui_editor *e, const struct fw89_key *k) {
 	struct prediction *t = prediction(e);
-	if (!t->next || k->type != FW89_KEY_PRESS)
+	bool press = k->type == FW89_KEY_PRESS;
+	if (!t->next || (!press && k->type != FW89_KEY_REPEAT))
 		return false;
-	if (k->role == FW89_ROLE_SOFT_LEFT) {
+	if (k->role == FW89_ROLE_DOWN) {
 		t->suggestion = (t->suggestion + 1) % t->w.c.count;
 		return true;
 	}
+	if (!press)
+		return false;
 	t->next = false;
 	if (k->role != FW89_ROLE_RIGHT)
 		return false;
-	char word[T9_BYTES + 1];
-	snprintf(word, sizeof(word), "%s ", t->w.c.word[t->suggestion]);
-	if (mt_insert(&e->m, word)) {
-		word[strlen(word) - 1] = 0;
-		strcpy(t->w.previous, word);
-		suggest_next(e);
-	}
+	accept_next(e);
 	return true;
 }
 
@@ -481,8 +497,10 @@ static bool held_key(struct ui_editor *e, const struct fw89_key *k) {
 			e->held = k->role;
 			e->repeats = 0;
 			e->m = e->before;
-			if (prediction(e))
+			if (prediction(e)) {
+				prediction(e)->next = false;
 				t9w_forget(&prediction(e)->w);
+			}
 			break;
 		case FW89_KEY_REPEAT:
 			if (e->held != k->role || ++e->repeats % WORD_REPEATS)

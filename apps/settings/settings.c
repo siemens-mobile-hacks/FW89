@@ -15,7 +15,7 @@
 
 /* --- Values --------------------------------------------------------------------------------- */
 
-#define SYS_COUNT (FW89_SYS_T9_NEXT + 1)
+#define SYS_COUNT (FW89_SYS_T9_LEARN + 1)
 
 /* The running clock's caps (D65), fastest first. */
 #if defined(FW89_SGOLD_FULL)
@@ -413,7 +413,6 @@ enum {
 	L_INPUT,
 	L_T9,
 	L_LEARN,
-	L_NEXT,
 	L_DICTIONARY,
 	L_COUNT
 };
@@ -430,9 +429,6 @@ static void language_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 			break;
 		case L_LEARN:
 			toggle(r, "t9.learn", st_get(FW89_SYS_T9_LEARN));
-			break;
-		case L_NEXT:
-			toggle(r, "t9.next", st_get(FW89_SYS_T9_NEXT));
 			break;
 		case L_DICTIONARY:
 			r->label = fw89_tr("t9.dictionary");
@@ -534,7 +530,7 @@ static void language_activate(fw89_screen *s, unsigned row) {
 		fw89_screen_push(fw89_screen_app(s), &dictionary, NULL);
 		return;
 	}
-	if (row >= L_T9 && row <= L_NEXT) {
+	if (row >= L_T9 && row <= L_LEARN) {
 		int id = FW89_SYS_T9 + row - L_T9;
 		if (st_set(id, !st_get(id))) {
 			fw89_error(fw89_tr("t9.failed"));

@@ -419,8 +419,8 @@ opens the file on the UI thread: about 280 ms for 300 files.
 
 Prediction is optional for message bodies and the other prose editors (Notes,
 Calendar). In Settings → Language → Text input, turn on T9 prediction, or choose a `T9` mode with `#`
-in the editor: both set the same switch, which later editors start with. Learning (on by default) and
-next-word suggestions (off by default) have separate switches.
+in the editor: both set the same switch, which later editors start with. Learning has a switch of its
+own, on by default.
 
 Flash builds include the English (`t9en.pkg89`) and Russian (`t9ru.pkg89`) dictionaries
 by default. You can remove either package independently. The editor uses multi-tap
@@ -435,9 +435,9 @@ The keys give the stock's results; [stock-t9.md](stock-t9.md) has every key (D13
   of the text.
 - *Softkeys:* the left one is *Next* while a word is open. The right one is *Clear*, or *Spell* on the
   blank after the last candidate. A spelled word also goes to My dictionary. Centre saves the text.
-- With next-word suggestions on, `>` in the strip marks a possible next word after a space: Right
-  accepts it with a space and *Next* shows the others. This is FW89's own, and those two keys then
-  differ from the stock.
+- After a T9 word and a space at the end of the text the strip offers a next word (`↓ 1/5 how →`): Down
+  steps through them, Right takes one with a space and offers the next. Any other key does what it does
+  without them. Right held takes nothing.
 - After `0` the word gets a full stop, an apostrophe or a hyphen: English offers the common endings
   (`'s 't 'm 'd 'll 're 've`), then a new word after a stop or a hyphen. The stock's own list may differ.
 - The words and their order come from FW89's dictionaries, so the same keys can show another word first
