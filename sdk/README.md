@@ -1,5 +1,5 @@
 <!-- SPDX-License-Identifier: MIT -->
-# FW89 SDK v0.72
+# FW89 SDK v0.73
 
 The SDK is everything an app in `apps/` may use: the headers in `sdk/include/fw89` and POSIX.
 The build rejects any other include from an app (`tools/check_includes.py`, layer `apps`), so an
@@ -229,6 +229,7 @@ version added, for choosing that oldest version.
 | 0.70 | `fw89_app_vibrate` |
 | 0.71 | `FW89_HIDDEN`; libraries are `<name>.so`; icons for the calculator, camera, book, pictures, film, hourglass and others |
 | 0.72 | `theme.h` |
+| 0.73 | `sound.h`: the sound profiles and ringtones; `alarm.h` |
 
 ## The function table and the exports
 

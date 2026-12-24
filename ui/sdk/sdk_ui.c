@@ -47,6 +47,7 @@
 #include "sdk_port.h"
 #include "history.h"
 #include "ui/core.h"
+#include "ui/sounds.h"
 
 uint8_t ui_card_state = FW89_CARD_NONE;
 static uint32_t card_generation;
@@ -572,8 +573,10 @@ bool ui_power_key(const struct fw89_key *k) {
 	return false;
 }
 
+static bool ringing;
+
 static void power_inhibit_update(void) {
-	bool on = ui_power.core_inhibit || ui_power.keeper;
+	bool on = ui_power.core_inhibit || ui_power.keeper || ringing;
 	if (on == ui_power.inhibit)
 		return;
 	ui_power.inhibit = on;
@@ -583,6 +586,13 @@ static void power_inhibit_update(void) {
 void ui_power_inhibit(bool on) {
 	ui_power.core_inhibit = on;
 	power_inhibit_update();
+}
+
+void ui_power_ringing(bool on) {
+	ringing = on;
+	power_inhibit_update();
+	if (on)
+		ui_power_lit();
 }
 
 void fw89_app_keep_screen_on(fw89_app *app, bool on) {
@@ -854,8 +864,12 @@ void ui_sdk_bus_in(const struct bus_msg *m) {
 			memcpy(&ev.u.sms.id, m->data, sizeof(ev.u.sms.id));
 			deliver(&ev);
 			struct fw89_sms newest;
-			if (!fw89_sms_get(0, &newest) && newest.id == ev.u.sms.id && newest.unread)
-				ui_toast_show(ui_tr("messages.received"), FW89_ICON_FILE_TEXT);
+			if (!fw89_sms_get(0, &newest) && newest.id == ev.u.sms.id && newest.unread) {
+				ui_status.message = true;
+				ui_status_bar_changed();
+				ui_toast_show(ui_tr("messages.received"), FW89_ICON_ENVELOPE_SIMPLE);
+				ui_ring_message();
+			}
 			return;
 		}
 		if (m->h.type == TELEPHONY_EVT_PIN) {
@@ -1321,7 +1335,8 @@ int fw89_sys_reset(void) {
 		if (ret < 0 && !first)
 			first = ret;
 	}
-	return first;
+	int ret = ui_sounds_reset();
+	return first ? first : ret;
 }
 
 int fw89_sim_name(char *buf, size_t len) {

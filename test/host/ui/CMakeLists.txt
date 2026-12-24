@@ -58,7 +58,7 @@ fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table.c" developer browser 
 	terminal j2me music files settings about simmenu cellmon camera usb)
 fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_settings.c" settings about)
 fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_browser.c" browser)
-fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_pictures.c" pictures speeddial)
+fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_pictures.c" pictures speeddial alarm)
 fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_video.c" video)
 fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_viewer.c" viewer)
 fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_terminal.c" terminal)
@@ -134,7 +134,7 @@ foreach(board el71 s75)
 	set(sname ui_settings_${board})
 	add_executable(${sname} runner.c phone_settings.c ${FW89_UI_SOURCES} ${sdk_srcs}
 		"${FW89_ROOT}/apps/settings/settings.c" "${FW89_ROOT}/apps/settings/datetime.c"
-		"${FW89_ROOT}/apps/settings/themes.c"
+		"${FW89_ROOT}/apps/settings/themes.c" "${FW89_ROOT}/apps/settings/profiles.c"
 		"${FW89_ROOT}/apps/settings/bluetooth.c"
 		"${FW89_ROOT}/apps/about/about.c" "${FW89_ROOT}/apps/about/battery.c" "${lic}/fw89_licenses.c" ${ui_srcs_extra}
 		"${CMAKE_CURRENT_BINARY_DIR}/apps_table_settings.c" "${gen}/ui_tokens.h")
@@ -275,7 +275,8 @@ foreach(board el71 s75)
 	# The picture viewer (apps/pictures) on the pictures in test/ui/pictures ("{root}").
 	set(pname ui_pictures_${board})
 	add_executable(${pname} runner.c ${FW89_UI_SOURCES} ${sdk_srcs}
-		"${FW89_ROOT}/apps/pictures/pictures.c" "${FW89_ROOT}/apps/speeddial/speeddial.c" ${ui_srcs_extra}
+		"${FW89_ROOT}/apps/pictures/pictures.c" "${FW89_ROOT}/apps/speeddial/speeddial.c"
+		"${FW89_ROOT}/apps/alarm/alarm.c" ${ui_srcs_extra}
 		"${CMAKE_CURRENT_BINARY_DIR}/apps_table_pictures.c" "${gen}/ui_tokens.h")
 	add_dependencies(${pname} fw89_build_info_${board})
 	set_target_properties(${pname} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
@@ -288,6 +289,14 @@ foreach(board el71 s75)
 	add_test(NAME ui.speed.${board} COMMAND ${pname} --walk "${FW89_ROOT}/test/ui/speed.walk"
 		--out "${CMAKE_CURRENT_BINARY_DIR}/speed-${board}")
 	set_tests_properties(ui.speed.${board} PROPERTIES ENVIRONMENT
+		"ASAN_OPTIONS=detect_leaks=0:exitcode=99;UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1:exitcode=98")
+	add_test(NAME ui.alarm.${board} COMMAND ${pname} --walk "${FW89_ROOT}/test/ui/alarm.walk"
+		--out "${CMAKE_CURRENT_BINARY_DIR}/alarm-${board}" --data --prefix alarm-
+		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
+	add_test(NAME ui.sound.${board} COMMAND ${sname} --walk "${FW89_ROOT}/test/ui/sound.walk"
+		--out "${CMAKE_CURRENT_BINARY_DIR}/sound-${board}" --data --prefix sound-
+		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
+	set_tests_properties(ui.alarm.${board} ui.sound.${board} PROPERTIES ENVIRONMENT
 		"ASAN_OPTIONS=detect_leaks=0:exitcode=99;UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1:exitcode=98")
 	add_test(NAME ui.pictures.${board} COMMAND ${pname} --walk "${FW89_ROOT}/test/ui/pictures.walk"
 		--root "${FW89_ROOT}" --out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix pictures-
@@ -397,6 +406,13 @@ target_link_options(scheme_dump PRIVATE ${UI_SANITIZE})
 target_link_libraries(scheme_dump PRIVATE fw89_text)
 add_test(NAME ui.scheme COMMAND "${FW89_PYTHON}" "${CMAKE_CURRENT_SOURCE_DIR}/test_scheme.py"
 	$<TARGET_FILE:scheme_dump>)
+
+add_executable(test_alarm_time test_alarm_time.c)
+set_target_properties(test_alarm_time PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+target_include_directories(test_alarm_time PRIVATE "${FW89_ROOT}/ui/sdk" "${FW89_ROOT}/sdk/include")
+target_compile_options(test_alarm_time PRIVATE -g -O1 ${UI_WARNINGS} -Wpedantic ${UI_SANITIZE})
+target_link_options(test_alarm_time PRIVATE ${UI_SANITIZE})
+add_test(NAME ui.test_alarm_time COMMAND test_alarm_time)
 
 add_executable(test_multitap test_multitap.c "${FW89_ROOT}/ui/textinput/multitap.c")
 set_target_properties(test_multitap PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)

@@ -47,6 +47,7 @@ Endpoint `BUS_EP_AUDIOD`; messages `struct audiod_msg` (`include/audiod/audiod.h
 | `AUDIOD_REQ_SRT` | 0x0412 | one of the stock's SRT tones (`AUDIOD_SRT()`: its number in the stock's table from 1; the target, 1 DSP, 2 DSP and ringer, 3 ringer; 0 stops it), played by `lib/srt` ([hw/srt.md](hw/srt.md)), alone: over the player, the synth or a beep it answers -EBUSY, and a beep or a play stops the tone first |
 | `AUDIOD_REQ_CAPTURE` | 0x0413 | the microphone into a `struct audiod_capture` (`audiod/capture.h`, by address in `capture.capture`; audiod takes a reference): see "Capture". -EBUSY in a call or during another capture, -ENOTSUP without a microphone path |
 | `AUDIOD_REQ_CAPTURE_STOP` | 0x0414 | ends the capture; its reader gets -EPIPE after the blocks still queued |
+| `AUDIOD_REQ_RING` | 0x0415 | on: a built-in tone or the file sent with `PATH` (`AUDIOD_RING_FILE`), its level 1-20, loops (-1 until stopped) and flags; off: whether what it paused goes on. See "Ringing" |
 
 Events on `BUS_TOPIC_PLAYBACK`:
 
@@ -362,6 +363,26 @@ follow each other.
 Over the synth, beeps and tones are notes of the synth's: `midi_player_tones()` plays a beep's
 parts (or a tone) on a 17th channel (`MIDI_TONE_CHANNEL`, the Ocarina), each part the nearest key
 bent to its frequency, from the next 5 ms slot.
+
+## Ringing
+
+`AUDIOD_REQ_RING` (`audiod_client_ring`) plays a ringtone over whatever plays: a sound file, or one of
+the built-in tones (`enum audiod_ring_tone`, made like the beeps), at a level of its own, a number of
+times or until it is stopped. `ui/sdk/sounds.c` is its only user.
+
+- **The music is paused, not replaced.** The ringtone has a small player of its own (500 ms of PCM),
+  made for it and freed after it, so the paused player keeps its track, position, queue and preloaded
+  next track, and mediad sees only a pause. Without memory for that player the tone goes through the
+  paused one.
+- **A file that is missing or can't be decoded** rings with the built-in tone of the same request.
+- **After the ringing** the music goes on when the request that ends it says so
+  (`AUDIOD_RING_RESUME`), or by itself after a ringtone with a number of rounds. A pause, a stop or a
+  new track meanwhile cancels that, and so does a call that connects.
+- `AUDIOD_RING_RISING` starts quietly and raises the level every 1.5 s. `AUDIOD_RING_SPEAKER` uses the
+  loudspeaker also with a headset in.
+- **`-EBUSY`** in a call and while the microphone records: the caller vibrates instead. While a
+  ringtone sounds until stopped, starting playback, a beep or a recording is refused the same way; a
+  ringtone with a number of rounds ends for them.
 
 ## Routing
 

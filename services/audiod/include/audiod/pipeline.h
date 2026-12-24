@@ -138,6 +138,8 @@ void audiod_beep_mix(struct audiod_beep_gen *b, int16_t *frames, size_t n);
 /* Total length of a beep in ms. */
 unsigned int audiod_beep_ms(unsigned int id);
 /* A beep's parts (id without its level), NULL for an unknown one. */
+/* A ringtone's id for the calls above (enum audiod_ring_tone). */
+#define AUDIOD_BEEP_RING(tone) (AUDIOD_BEEPS + (tone))
 const struct audiod_beep_part *audiod_beep_parts(unsigned int id, unsigned int *n);
 
 #ifdef __cplusplus

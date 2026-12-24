@@ -41,6 +41,8 @@
  *                        -ERRNO (ENETDOWN, ENETUNREACH, ENOTCONN), or 0 again
  *   saw TEXT             the stand-in's next request must be TEXT ("dial 8916", "hangup", ...);
  *                        "screen off" then sends powerd's POWERD_EVT_SCREEN off to the UI
+ *   svc sound              svc telephony, and one for audiod: "saw" also gets "ring TONE level L
+ *                        loops N", "ring off" and the ringing's vibration.
  *   powerd battery PERCENT none|low|empty [charging]  powerd's battery event, as it publishes it
  *   powerd alert low|empty                            powerd's alert event (empty: the countdown)
  *   powerd screen off|on                              powerd's screen event
@@ -81,6 +83,7 @@
 #include "telephony/telephony.h"
 #include "lodepng.h"
 #include "lvgl.h"
+#include "audiod/audiod.h"
 #include "powerd/powerd.h"
 #include "ui/core.h"
 #include <fw89/ussd.h>
@@ -202,7 +205,8 @@ static uint16_t buf1[UI_SCREEN_W * BUF_ROWS], buf2[UI_SCREEN_W * BUF_ROWS];
 static int failures;
 
 /* The telephony stand-in ("svc telephony"): its requests, in order, for "saw". */
-static struct bus *tel_bus, *powerd_bus, *storaged_bus;
+static struct bus *tel_bus, *powerd_bus, *storaged_bus, *audiod_bus;
+static bool sounds; /* "svc sound": what rings is told to "saw" too */
 static struct storaged_usb_status usb;
 static char tel_ops[32][48];
 static unsigned tel_n;
@@ -290,6 +294,29 @@ static void telephony_serve(void) {
 	}
 }
 
+static void audiod_serve(void) {
+	struct bus_msg m;
+	struct audiod_msg a;
+
+	while (bus_recv(audiod_bus, &m, BUS_FOREVER) >= 0) {
+		memcpy(&a, m.data, sizeof(a) < sizeof(m.data) ? sizeof(a) : sizeof(m.data));
+		pthread_mutex_lock(&tel_lock);
+		if (m.h.type == AUDIOD_REQ_RING && tel_n < sizeof(tel_ops) / sizeof(tel_ops[0])) {
+			if (a.u.ring.on)
+				snprintf(tel_ops[tel_n++], sizeof(tel_ops[0]), "ring %d level %d loops %d%s%s",
+				        a.u.ring.tone, a.u.ring.level, a.u.ring.loops,
+				        a.u.ring.flags & AUDIOD_RING_RISING ? " rising" : "",
+				        a.u.ring.flags & AUDIOD_RING_SPEAKER ? " speaker" : "");
+			else
+				snprintf(tel_ops[tel_n++], sizeof(tel_ops[0]), "ring off%s",
+				        a.u.ring.flags & AUDIOD_RING_RESUME ? " resume" : "");
+		}
+		pthread_mutex_unlock(&tel_lock);
+		if (m.h.kind == BUS_K_REQUEST || m.h.kind == BUS_K_CALL)
+			bus_reply(audiod_bus, &m, m.h.type == AUDIOD_REQ_RING ? 0 : -ENOSYS, NULL, 0);
+	}
+}
+
 static void powerd_serve(void) {
 	struct bus_msg m;
 
@@ -305,7 +332,9 @@ static void powerd_serve(void) {
 			pthread_mutex_unlock(&tel_lock);
 		}
 		int status = -ENOSYS;
-		if (m.h.type == POWERD_REQ_VIBRATE && n >= (ssize_t)sizeof(struct powerd_req)) {
+		bool asked = m.h.kind == BUS_K_REQUEST || m.h.kind == BUS_K_CALL;
+		if (m.h.type == POWERD_REQ_VIBRATE && n >= (ssize_t)sizeof(struct powerd_req) &&
+		        (asked || sounds)) {
 			struct powerd_req req;
 
 			memcpy(&req, m.data, sizeof(req));
@@ -316,7 +345,7 @@ static void powerd_serve(void) {
 			pthread_mutex_unlock(&tel_lock);
 			status = 0;
 		}
-		if (m.h.kind == BUS_K_REQUEST || m.h.kind == BUS_K_CALL)
+		if (asked)
 			bus_reply(powerd_bus, &m, status, NULL, 0);
 	}
 }
@@ -391,7 +420,7 @@ static bool usb_event(int ac, char *av[]) {
 }
 
 /* The bus's queues outlive the process unless unlinked: at exit, and on a crash or a kill. */
-static char queue_names[8][48];
+static char queue_names[10][48];
 
 static void unlink_queues(void) {
 	for (unsigned i = 0; i < sizeof(queue_names) / sizeof(queue_names[0]); i++)
@@ -408,14 +437,14 @@ static void unlink_queues_and_die(int sig) {
 static int standin_start(void) {
 	static const int fatal[] = {SIGINT, SIGTERM, SIGHUP, SIGSEGV, SIGBUS, SIGABRT, SIGFPE, SIGILL};
 	static const enum bus_endpoint eps[] = {BUS_EP_TELEPHONY, BUS_EP_UI, BUS_EP_POWERD,
-	                                          BUS_EP_STORAGED};
+	                                          BUS_EP_STORAGED, BUS_EP_AUDIOD};
 	char prefix[32];
 	pthread_t th;
 
 	snprintf(prefix, sizeof(prefix), "/fw89uh%d.", (int)getpid());
 	if (bus_set_prefix(prefix) < 0)
 		return -1;
-	for (unsigned i = 0; i < 4; i++) {
+	for (unsigned i = 0; i < sizeof(eps) / sizeof(eps[0]); i++) {
 		snprintf(queue_names[2 * i], sizeof(queue_names[0]), "%s%s", prefix,
 		         bus_endpoint_name(eps[i]));
 		snprintf(queue_names[2 * i + 1], sizeof(queue_names[0]), "%s%s.r", prefix,
@@ -442,11 +471,52 @@ static int standin_start(void) {
 	return sdk_port_bus() ? 0 : -1;
 }
 
+/* "--data": the settings' and the apps' files are in the output directory, none at first. */
+static void data_start(const char *dir) {
+	static const char *const files[] = {"alarm.list", "app-sounds"};
+	for (unsigned i = 0; i < sizeof(files) / sizeof(files[0]); i++) {
+		char path[512];
+		snprintf(path, sizeof(path), "%s/%s", dir, files[i]);
+		unlink(path);
+	}
+	sdk_port_set_dirs(dir, dir);
+}
+
+static int sound_start(void) {
+	pthread_t th;
+	if (standin_start() < 0)
+		return -1;
+	audiod_bus = bus_open(BUS_EP_AUDIOD, 0);
+	if (!audiod_bus || pthread_create(&th, NULL, (void *(*)(void *))audiod_serve, NULL) != 0)
+		return -1;
+	pthread_detach(th);
+	sounds = true;
+	return 0;
+}
+
 /* "saw TEXT": the stand-in's next request, in order. */
-static int telephony_saw(const char *text) {
+static int telephony_saw(const char *text, bool last) {
 	char got[48] = "";
 
 	pthread_mutex_lock(&tel_lock);
+	if (sounds) {
+		/* The stand-ins are threads of their own: only the order of one's requests is known. */
+		size_t word = strcspn(text, " ") + 1;
+		unsigned at = 0, left = 0;
+		while (at < tel_n && strcmp(tel_ops[at], text))
+			at++;
+		bool found = at < tel_n;
+		for (unsigned i = 0; found && i < tel_n; i++)
+			if (i > at || (i < at && strncmp(tel_ops[i], text, word)))
+				memmove(tel_ops[left++], tel_ops[i], sizeof(tel_ops[0]));
+		if (found)
+			tel_n = left;
+		else if (last)
+			for (unsigned i = 0; i < tel_n; i++)
+				printf("the stand-ins got: %s\n", tel_ops[i]);
+		pthread_mutex_unlock(&tel_lock);
+		return found ? 0 : -2;
+	}
 	if (tel_n) {
 		strcpy(got, tel_ops[0]);
 		memmove(tel_ops, tel_ops + 1, --tel_n * sizeof(tel_ops[0]));
@@ -632,7 +702,7 @@ static void fail(const char *walk, int lineno, const char *what) {
 
 int main(int argc, char *argv[]) {
 	const char *walk = NULL, *out = NULL, *goldens = NULL, *prefix = "", *root = NULL;
-	bool update = false, tls = false, px_log = false;
+	bool data = false, update = false, tls = false, px_log = false;
 	unsigned httpd_port = 0;
 	for (int i = 1; i < argc; i++) {
 		if (!strcmp(argv[i], "--walk") && i + 1 < argc)
@@ -647,6 +717,8 @@ int main(int argc, char *argv[]) {
 			root = argv[++i];
 		else if (!strcmp(argv[i], "--update"))
 			update = true;
+		else if (!strcmp(argv[i], "--data"))
+			data = true;
 		else if (!strcmp(argv[i], "--px"))
 			px_log = true;
 		else if ((!strcmp(argv[i], "--httpd") || !strcmp(argv[i], "--httpd-tls")) &&
@@ -661,7 +733,7 @@ int main(int argc, char *argv[]) {
 			rtc = RTC_STATE_NOT_SET;
 		else {
 			fprintf(stderr,
-			        "usage: %s --walk FILE --out DIR [--goldens DIR] [--prefix P] [--root DIR] [--update] "
+			        "usage: %s --walk FILE --out DIR [--goldens DIR] [--prefix P] [--root DIR] [--data] [--update] "
 			        "[--httpd PORT | --httpd-tls PORT] [--rtc not-set] [--px]\n",
 			        argv[0]);
 			return 2;
@@ -684,6 +756,8 @@ int main(int argc, char *argv[]) {
 	lv_display_set_color_format(d, LV_COLOR_FORMAT_RGB565);
 	lv_display_set_buffers(d, buf1, buf2, sizeof(buf1), LV_DISPLAY_RENDER_MODE_PARTIAL);
 	lv_display_set_flush_cb(d, flush);
+	if (data)
+		data_start(out);
 	ui_core_init();
 	advance(100);
 
@@ -737,6 +811,11 @@ int main(int argc, char *argv[]) {
 		}
 		if (!ac)
 			continue;
+		if (!strcmp(av[0], "svc") && ac == 2 && !strcmp(av[1], "sound")) {
+			if (sound_start() < 0)
+				fail(walk, lineno, "no stand-ins");
+			continue;
+		}
 		if (!strcmp(av[0], "svc") && ac == 2 && !strcmp(av[1], "speed")) {
 			sdk_port_set_dirs(out, out);
 			if (speed_write(7, ""))
@@ -841,7 +920,7 @@ int main(int argc, char *argv[]) {
 			}
 			for (int i = 0; i < 200 && r == -2; i++) {
 				usleep(1000);
-				r = telephony_saw(text);
+				r = telephony_saw(text, i == 199);
 			}
 			if (r != 0) {
 				snprintf(msg, sizeof(msg), "the stand-in got another request than '%s'",

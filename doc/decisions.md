@@ -1339,3 +1339,16 @@ so one file works in both. FW89's own look is one more built-in scheme and stays
 - Installed files are kept as they came: a token this firmware doesn't know survives an export.
 
 Details: [ui/themes.md](ui/themes.md).
+
+## D149. The UI rings, not the apps
+
+Calls, messages and alarms ring from the UI's core, with one owner of the sound and the vibration
+(`ui/sdk/sounds.c`), because an app can be closed, or in a package that isn't there. The Alarm app
+only edits the list.
+
+- **The ringtone is audiod's second player,** so the music's state survives a call untouched.
+- **The alarm ignores the profile:** *Silent* for the night must not lose the morning's alarm.
+- **Ringtones aren't part of a profile:** four profiles times three tones is more to set than anyone
+  wants, and the volume is what differs between places.
+
+Details: [ui/README.md](ui/README.md#sound-profiles), [audiod.md](audiod.md#ringing).

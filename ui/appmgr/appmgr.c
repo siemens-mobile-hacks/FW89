@@ -26,6 +26,7 @@
 #include "ui/emoji_font.h"
 #endif
 #include "ui/core.h"
+#include "ui/sounds.h"
 #include "ui/t9.h"
 #include "ui/port.h"
 #include "screenshot.h"
@@ -948,7 +949,8 @@ static void media_toggle(bool toast) {
 		        (was ? FW89_ICON_PAUSE : FW89_ICON_PLAY) | FW89_ICON_FILL);
 }
 
-/* The END menu (doc/ui/README.md, "power-menu"): Switch off, Restart, GSM off or on. */
+/* The END menu (doc/ui/README.md, "power-menu"): Switch off, Restart, GSM off or on, the
+ * sound profile. */
 static bool gsm_is_off(void) {
 	return ui_status.registration == FW89_REG_RADIO_OFF;
 }
@@ -971,14 +973,33 @@ static void gsm_switch(void) {
 	ui_toast_show(ui_tr(on ? "ui.gsm_on_done" : "ui.gsm_off_done"), FW89_ICON_AIRPLANE);
 }
 
-static void power_chosen(fw89_screen *s, int index) {
+static void profile_chosen(fw89_screen *s, int index) {
 	(void)s;
+	if (index < 0)
+		return;
+	if (fw89_profile_use(index, 0) < 0)
+		ui_error_show(ui_tr("sound.save_failed"));
+	else
+		ui_toast_show(fw89_profile_name(index), FW89_ICON_BELL);
+}
+
+static void profile_menu(fw89_screen *s) {
+	const char *items[FW89_PROFILES];
+	for (int i = 0; i < FW89_PROFILES; i++)
+		items[i] = fw89_profile_name(i);
+	fw89_sheet(s, ui_tr("sound.profile"), items, FW89_PROFILES, (unsigned)fw89_profile_current(),
+	        profile_chosen);
+}
+
+static void power_chosen(fw89_screen *s, int index) {
 	if (index == 0)
 		ui_switch_off();
 	else if (index == 1)
 		ui_restart();
 	else if (index == 2)
 		gsm_switch();
+	else if (index == 3)
+		profile_menu(s);
 }
 
 static void power_menu(fw89_screen *s) {
@@ -987,9 +1008,12 @@ static void power_menu(fw89_screen *s) {
 		fw89_sheet(s, ui_tr("ui.power_menu"), items, 1, 0, power_chosen);
 		return;
 	}
+	char profile[64];
+	snprintf(profile, sizeof(profile), "%s: %s", ui_tr("sound.profile"),
+	        fw89_profile_name(fw89_profile_current()));
 	const char *items[] = {ui_tr("ui.switch_off"), ui_tr("ui.restart"),
-	        ui_tr(gsm_is_off() ? "ui.gsm_on" : "ui.gsm_off")};
-	fw89_sheet(s, ui_tr("ui.power_menu"), items, 3, 0, power_chosen);
+	        ui_tr(gsm_is_off() ? "ui.gsm_on" : "ui.gsm_off"), profile};
+	fw89_sheet(s, ui_tr("ui.power_menu"), items, 4, 0, power_chosen);
 }
 
 /* The screen after the keypad locks, unless a key is pressed first. */
@@ -1729,7 +1753,15 @@ static void dispatch(const struct fw89_key *k) {
 	if (UI_SHELL_ONLY && (k->role == FW89_ROLE_VOLUME_UP || k->role == FW89_ROLE_VOLUME_DOWN ||
 	        k->role == FW89_ROLE_PLAY_PAUSE))
 		return;
+	if (ui_sysmodal_get() == UI_SYS_ALARM) {
+		ui_alarm_key(k);
+		return;
+	}
 	if (k->role == FW89_ROLE_VOLUME_UP || k->role == FW89_ROLE_VOLUME_DOWN) {
+		if (k->type == FW89_KEY_PRESS && ui_ring_on()) {
+			ui_ring_silence();
+			return;
+		}
 		if (k->type == FW89_KEY_PRESS || k->type == FW89_KEY_REPEAT) {
 			unsigned volume = sdk_audio_volume_step(k->role == FW89_ROLE_VOLUME_UP ? 1 : -1);
 			ui_hud_show(volume, FW89_VOLUME_MAX);
@@ -2076,6 +2108,14 @@ uint32_t ui_appmgr_tick(void) {
 	next = ui_tick_min(next, ui_call_tick());
 	next = ui_tick_min(next, ui_ussd_tick());
 	next = ui_tick_min(next, ui_usb_tick());
+	if (!UI_SHELL_ONLY) {
+		next = ui_tick_min(next, ui_ring_tick());
+		next = ui_tick_min(next, ui_alarm_tick());
+	}
+	if (ui_status.message && fg && !strcmp(fg->def->id, "messages")) {
+		ui_status.message = false;
+		ui_status_bar_changed();
+	}
 #ifdef FW89_UI_BLUETOOTH
 	next = ui_tick_min(next, ui_bt_tick());
 #endif

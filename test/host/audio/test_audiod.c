@@ -4,7 +4,7 @@
  * read-ahead with a storage stall; the player's state machine (open, play, pause, seek, stop,
  * gapless, rate changes, errors); and the bus service with its settings and accessory polling.
  *
- *   test_audiod WORKDIR
+ *   test_audiod WORKDIR [ring]    ring: only the ringing over playback
  */
 #include <errno.h>
 #include <fcntl.h>
@@ -1745,7 +1745,8 @@ static void test_service(void) {
 	static const uint16_t sized[] = {AUDIOD_REQ_PATH, AUDIOD_REQ_OPEN, AUDIOD_REQ_SEEK,
 	        AUDIOD_REQ_VOLUME, AUDIOD_REQ_EQ, AUDIOD_REQ_BEEP, AUDIOD_REQ_FOCUS,
 	        AUDIOD_REQ_OPTIONS, AUDIOD_REQ_TONE, AUDIOD_REQ_MIDI, AUDIOD_REQ_MIDI_LEVEL,
-	        AUDIOD_REQ_FEED, AUDIOD_REQ_CANCEL_NEXT, AUDIOD_REQ_SRT, AUDIOD_REQ_CAPTURE};
+	        AUDIOD_REQ_FEED, AUDIOD_REQ_CANCEL_NEXT, AUDIOD_REQ_SRT, AUDIOD_REQ_CAPTURE,
+	        AUDIOD_REQ_RING};
 	for (size_t i = 0; i < sizeof(sized) / sizeof(sized[0]); i++)
 		CHECK_INT(call(ui, sized[i], NULL, 0, NULL), -EINVAL);
 	memset(&m, 0, sizeof(m));
@@ -1923,6 +1924,99 @@ static void test_capture_timeout(void) {
 	fakeout_free(&fo);
 }
 
+/* Ringing: playback pauses and goes on where it was, with its successor; its clients see no other
+ * track; a file that can't play is the built-in tone; a call ends it for good. */
+static void ring_off(struct bus *b, unsigned int flags) {
+	struct audiod_msg m = {.u.ring.flags = (uint8_t)flags};
+
+	CHECK_INT(call(b, AUDIOD_REQ_RING, &m, sizeof(m.u.ring), NULL), 0);
+}
+
+static void test_ring(void) {
+	struct fakeout fo;
+	struct audiod_status st, was;
+	struct bus_msg ev;
+	char dir[512];
+
+	snprintf(dir, sizeof(dir), "%s/settings", work);
+	make_wav("ring.wav", 0.3, 16000, 1);
+	make_wav("song.wav", 30.0, 48000, 2);
+	fakeout_init(&fo, 640, true);
+	start_service(&fo, dir);
+	struct bus *ui = bus_open(BUS_EP_UI, 0);
+	CHECK(ui != NULL);
+
+	/* Nothing playing: the tone, its level apart from the media volume, then silence. */
+	was = status(ui);
+	CHECK_INT(audiod_client_ring(ui, NULL, AUDIOD_RING_PING, 20, 1, 0, CALL_MS), 0);
+	WAIT_UNTIL(fo.running);
+	CHECK(fo.running && fo.step > 0);
+	WAIT_UNTIL(!fo.running);
+	CHECK(!fo.running);
+	st = status(ui);
+	CHECK(st.volume == was.volume && st.state == AUDIOD_STOPPED && st.track == was.track);
+
+	CHECK_INT(audiod_client_ring(ui, NULL, AUDIOD_RINGS, 20, 1, 0, CALL_MS), -EINVAL);
+	CHECK_INT(audiod_client_ring(ui, NULL, 0, 0, 1, 0, CALL_MS), -EINVAL);
+	CHECK_INT(audiod_client_ring(ui, NULL, 0, 20, 0, 0, CALL_MS), -EINVAL);
+
+	CHECK_INT(audiod_client_open(ui, wpath("song.wav"), 0, 0, 1, CALL_MS), 0);
+	CHECK_INT(audiod_client_open(ui, wpath("song.wav"), 1, 0, 0, CALL_MS), 0);
+	WAIT_UNTIL(status(ui).position_ms > 200);
+	CHECK_INT(bus_subscribe(ui, BUS_TOPIC_PLAYBACK), 0);
+	unsigned starts = fo.starts;
+	CHECK_INT(audiod_client_ring(ui, wpath("ring.wav"), 0, 10, -1, 0, CALL_MS), 0);
+	was = status(ui);
+	CHECK(was.state == AUDIOD_PAUSED && was.has_next);
+	WAIT_UNTIL(fo.starts >= starts + 3); /* it repeats */
+	CHECK(fo.starts >= starts + 3);
+	CHECK_INT(call(ui, AUDIOD_REQ_PLAY, NULL, 0, NULL), -EBUSY);
+	st = status(ui);
+	CHECK(st.state == AUDIOD_PAUSED && st.position_ms == was.position_ms && st.track == was.track);
+	/* Silenced, playback waits; the end of the call lets it go on. */
+	ring_off(ui, 0);
+	CHECK(!fo.running && status(ui).state == AUDIOD_PAUSED);
+	ring_off(ui, AUDIOD_RING_RESUME);
+	st = status(ui);
+	CHECK(st.state == AUDIOD_PLAYING && st.has_next && st.track == was.track);
+	CHECK(st.position_ms >= was.position_ms && st.position_ms < was.position_ms + 5000);
+	while (bus_recv(ui, &ev, 0) >= 0)
+		CHECK(ev.h.type != AUDIOD_EVT_TRACK && ev.h.type != AUDIOD_EVT_END &&
+		        ev.h.type != AUDIOD_EVT_ERROR);
+
+	/* A file that isn't one, or is gone: the tone. A finite one resumes by itself. */
+	CHECK_INT(audiod_client_ring(ui, "/nonexistent.mp3", AUDIOD_RING_PING, 10, 1, 0, CALL_MS), 0);
+	CHECK(status(ui).state == AUDIOD_PAUSED);
+	WAIT_UNTIL(status(ui).state == AUDIOD_PLAYING);
+	CHECK(status(ui).state == AUDIOD_PLAYING);
+
+	/* Paused by the user, it stays so. A finite tone gives way to playback. */
+	CHECK_INT(call(ui, AUDIOD_REQ_PAUSE, NULL, 0, NULL), 0);
+	CHECK_INT(audiod_client_ring(ui, NULL, 0, 10, -1, AUDIOD_RING_RISING, CALL_MS), 0);
+	ring_off(ui, AUDIOD_RING_RESUME);
+	CHECK(status(ui).state == AUDIOD_PAUSED);
+	CHECK_INT(audiod_client_ring(ui, NULL, 0, 10, 2, 0, CALL_MS), 0);
+	CHECK_INT(call(ui, AUDIOD_REQ_PLAY, NULL, 0, NULL), 0);
+	CHECK(status(ui).state == AUDIOD_PLAYING);
+
+	/* Answered: the call has the output, and nothing comes back after it. */
+	CHECK_INT(audiod_client_ring(ui, NULL, 0, 10, -1, 0, CALL_MS), 0);
+	__atomic_store_n(&connected, true, __ATOMIC_SEQ_CST);
+	WAIT_UNTIL(voice_running());
+	CHECK_INT(audiod_client_ring(ui, NULL, 0, 10, 1, 0, CALL_MS), -EBUSY);
+	ring_off(ui, AUDIOD_RING_RESUME);
+	CHECK(status(ui).state == AUDIOD_STOPPED);
+	__atomic_store_n(&connected, false, __ATOMIC_SEQ_CST);
+	WAIT_UNTIL(!voice_running());
+
+	/* Stopping audiod while it rings. */
+	CHECK_INT(audiod_client_ring(ui, wpath("ring.wav"), 0, 10, -1, 0, CALL_MS), 0);
+	bus_close(ui);
+	audiod_stop();
+	CHECK(!fo.running);
+	fakeout_free(&fo);
+}
+
 /* The capture ring's clock: late reads leave no steps, lost blocks do. */
 static void test_capture(void) {
 	struct audiod_capture *c = audiod_capture_create(8000, 64);
@@ -2007,6 +2101,10 @@ int main(int argc, char **argv) {
 	snprintf(prefix, sizeof(prefix), "/fw89ad%d.", (int)getpid());
 	CHECK_INT(bus_set_prefix(prefix), 0);
 
+	if (argc > 2 && !strcmp(argv[2], "ring")) {
+		test_ring();
+		return check_result("test_audiod ring");
+	}
 	test_capture();
 	test_out_rate();
 	test_resampler();

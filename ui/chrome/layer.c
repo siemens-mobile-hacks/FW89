@@ -15,6 +15,7 @@
 #include <powerd/powerd.h>
 
 #include "ui/core.h"
+#include "ui/sounds.h"
 #include "ui/port.h"
 #include "fw89_build.h"
 #include "ui_images.h"
@@ -30,6 +31,8 @@
 
 static struct {
 	enum ui_sysmodal modal;
+	enum ui_sysmodal under; /* a dialog that returns after the alarm */
+	int under_value;
 	int value;
 	uint32_t modal_next; /* battery empty: the next second of the countdown; boot: its end;
 	                        shutdown: the switch-off */
@@ -772,6 +775,18 @@ static void build_modal(void) {
 		text[0] = '\0';
 		break;
 	}
+		case UI_SYS_ALARM: {
+			char time[16];
+			c = ui_dialog_card(area, FW89_ICON_ALARM, UI_C_SEMANTIC_INFO, ui_alarm_label());
+			ui_clock_text(time, sizeof(time));
+			lv_obj_t *t = ui_label(c, UI_T_DISPLAY, UI_C_DIALOG_FOREGROUND, time);
+			lv_obj_set_width(t, LV_PCT(100));
+			lv_obj_set_style_text_align(t, LV_TEXT_ALIGN_CENTER, 0);
+			text[0] = '\0';
+			l = ui_tr("alarm.snooze");
+			r = ui_tr("alarm.stop");
+			break;
+		}
 		case UI_SYS_LOW_BATTERY:
 			c = ui_dialog_card(area, FW89_ICON_BATTERY_WARNING, UI_C_SEMANTIC_WARNING,
 			        ui_tr("ui.battery_low"));
@@ -1009,6 +1024,16 @@ void ui_lock_hint_close(void) {
 }
 
 void ui_sysmodal_show(enum ui_sysmodal m, int value) {
+	bool dialog = m == UI_SYS_PIN || m == UI_SYS_LOW_BATTERY;
+	if (L.modal == UI_SYS_ALARM && dialog) {
+		L.under = m;
+		L.under_value = value;
+		return;
+	}
+	L.under = m == UI_SYS_ALARM && (L.modal == UI_SYS_PIN || L.modal == UI_SYS_LOW_BATTERY)
+	                  ? L.modal
+	                  : UI_SYS_NONE;
+	L.under_value = L.value;
 	if (ui_test.trace)
 		printf("ui: sysmodal %d over %d\n", m, L.modal);
 	if (m == UI_SYS_PIN && L.modal != UI_SYS_PIN) {
@@ -1070,7 +1095,13 @@ void ui_sysmodal_close(void) {
 		L.pin_dismissed = true;
 	if (ui_test.trace)
 		printf("ui: sysmodal %d closed\n", L.modal);
-	L.modal = UI_SYS_NONE;
+	enum ui_sysmodal under = L.under;
+	L.modal = L.under = UI_SYS_NONE;
+	if (under == UI_SYS_LOW_BATTERY ||
+	        (under == UI_SYS_PIN && ui_status.registration == FW89_REG_PIN_REQUIRED)) {
+		ui_sysmodal_show(under, L.under_value);
+		return;
+	}
 	drop(&L.modal_obj);
 	boot_image_free();
 	error_sync();
@@ -1233,7 +1264,7 @@ bool ui_layer_transient(void) {
 void ui_layer_path(char *buf, size_t len) {
 	static const char *const names[] = {
 	        "", "+lowbattery", "+batteryempty", "+pin", "+boot", "+shutdown", "+charging",
-	        "+chargediag"};
+	        "+chargediag", "+alarm"};
 	size_t o = strlen(buf);
 	snprintf(buf + o, len - o, "%s%s%s%s%s",
 	        L.modal == UI_SYS_SHUTDOWN && L.restart ? "+restart"

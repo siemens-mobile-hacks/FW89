@@ -119,6 +119,8 @@ add_test(NAME audiod.seq
 set_tests_properties(audiod.seq PROPERTIES ENVIRONMENT "${FW89_AUDIO_ENV}" TIMEOUT 600)
 
 add_test(NAME audiod.unit COMMAND test_audiod "${CMAKE_BINARY_DIR}/audiod-work")
+add_test(NAME audiod.ring COMMAND test_audiod "${CMAKE_BINARY_DIR}/audiod-ring-work" ring)
+set_tests_properties(audiod.ring PROPERTIES ENVIRONMENT "${FW89_AUDIO_ENV}" TIMEOUT 300)
 set_tests_properties(audiod.unit PROPERTIES ENVIRONMENT "${FW89_AUDIO_ENV}" TIMEOUT 300)
 
 # The recordings' AAC-LC encoder (services/audiod/encoder over vo-aacenc, D140) against FFmpeg's

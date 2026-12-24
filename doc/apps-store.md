@@ -328,7 +328,7 @@ AAC, FLAC, AMR-NB, MIDI). The rest is built as packages (`FW89_PACKAGED_APPS` in
 `default`, `none` or a list; output in `OUT/packages/`):
 
 - **Apps:** music, browser, j2me, pictures, video, viewer, documents, camera, calculator, calendar,
-  notes, converter, date_calc, stopwatch, countdown, gallery, world_time.
+  notes, converter, date_calc, stopwatch, countdown, alarm, gallery, world_time.
 - **Libraries:** ffmpeg, videoengine (in video), javavm (in j2me), codecs, cjkfont, t9en, t9ru.
 
 RAM boots and the S66 shell have no apps area and keep what they include built in, except that RAM

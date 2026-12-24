@@ -173,6 +173,9 @@ static void back_softkeys(fw89_screen *s, bool centre) {
 /* --- Sound ---------------------------------------------------------------------------------- */
 
 enum {
+	S_PROFILE,
+	S_RINGTONE,
+	S_MESSAGE_TONE,
 	S_MEDIA,
 	S_TONES,
 	S_CLICKS,
@@ -191,8 +194,27 @@ static const char *eq_name(int eq) {
 
 static void sound_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	(void)s;
-	static char v[2][12];
+	static char v[2][12], name[2][FW89_NAME_MAX_DATA * 3 + 1];
+	char tone[FW89_RINGTONE_MAX];
 	switch (i) {
+		case S_PROFILE:
+			r->kind = FW89_ROW_DOUBLE;
+			r->icon = FW89_ICON_BELL;
+			r->label = fw89_tr("sound.profile");
+			r->sub = profile_summary();
+			r->tail = FW89_TAIL_NEXT;
+			break;
+		case S_RINGTONE:
+		case S_MESSAGE_TONE:
+			fw89_ringtone_get((int)i - S_RINGTONE, tone, sizeof(tone));
+			fw89_ringtone_name(tone, name[i - S_RINGTONE], sizeof(name[0]));
+			r->kind = FW89_ROW_DOUBLE;
+			r->icon = FW89_ICON_MUSIC_NOTES;
+			r->label = fw89_tr(i == S_RINGTONE ? "sound.tone_call" : "sound.tone_message");
+			r->sub = name[i - S_RINGTONE];
+			r->flags = tone[0] == '/' ? FW89_ROW_DATA2 : 0;
+			r->tail = FW89_TAIL_NEXT;
+			break;
 		case S_MEDIA:
 			slider(r, "settings.media", st_get(FW89_SYS_VOLUME), FW89_VOLUME_MAX, v[0]);
 			break;
@@ -223,7 +245,7 @@ static void sound_build(fw89_screen *s) {
 
 static bool sound_key(fw89_screen *s, const struct fw89_key *k) {
 	unsigned f = fw89_list_focus(s);
-	if (!left_right(k) || f > S_TONES)
+	if (!left_right(k) || (f != S_MEDIA && f != S_TONES))
 		return false;
 	step(s, f == S_MEDIA ? FW89_SYS_VOLUME : FW89_SYS_KEY_TONES, 0, FW89_VOLUME_MAX, k);
 	if (f == S_TONES)
@@ -232,7 +254,13 @@ static bool sound_key(fw89_screen *s, const struct fw89_key *k) {
 }
 
 static void sound_activate(fw89_screen *s, unsigned row) {
-	if (row == S_CLICKS)
+	if (row == S_PROFILE) {
+		profiles_push(fw89_screen_app(s));
+		return;
+	} else if (row == S_RINGTONE || row == S_MESSAGE_TONE) {
+		fw89_ringtone_pick(fw89_screen_app(s), (int)row - S_RINGTONE);
+		return;
+	} else if (row == S_CLICKS)
 		st_set(FW89_SYS_KEY_CLICKS, !st_get(FW89_SYS_KEY_CLICKS));
 	else if (row == S_UNPLUG)
 		st_set(FW89_SYS_PAUSE_ON_UNPLUG, !st_get(FW89_SYS_PAUSE_ON_UNPLUG));

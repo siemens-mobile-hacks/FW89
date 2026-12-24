@@ -2277,6 +2277,16 @@ int player_beep(struct player *p, unsigned int id) {
 	return 0;
 }
 
+int player_ring_tone(struct player *p, unsigned int tone) {
+	if (tone >= AUDIOD_RINGS)
+		return -EINVAL;
+	pthread_mutex_lock(&p->mu);
+	p->beep_req = AUDIOD_BEEP_RING((int)tone);
+	pthread_cond_broadcast(&p->out_cv);
+	pthread_mutex_unlock(&p->mu);
+	return 0;
+}
+
 int player_tone(struct player *p, uint32_t tone) {
 	if (AUDIOD_TONE_FREQ(tone) == 0 || AUDIOD_TONE_MS(tone) == 0 ||
 	    AUDIOD_TONE_LEVEL(tone) > AUDIOD_BEEP_LEVELS || tone & BEEP_REQ_TONE)

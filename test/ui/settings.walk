@@ -22,6 +22,9 @@ key down
 key center
 expect settings/sound
 shot sound
+key down                     # past the profile and the ringtones
+key down
+key down
 key left                     # Media 9 -> 8
 key down
 key right                    # Tones 8 -> 9

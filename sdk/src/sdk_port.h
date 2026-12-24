@@ -74,6 +74,8 @@ struct fw89_playback;
 void sdk_audio_from_status(const struct audiod_status *st, struct fw89_playback *out);
 /* audiod's volume level (0-20) as an SDK step. */
 unsigned sdk_audio_volume_from(unsigned level);
+/* And back. */
+unsigned sdk_audio_volume_to(unsigned step);
 /* The volume audiod reported in an event, so fw89_audio_volume() needs no call. */
 void sdk_audio_volume_heard(unsigned level);
 /* A side key must not wait for the service to save the volume. */

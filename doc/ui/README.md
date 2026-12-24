@@ -303,7 +303,7 @@ page live in memory only.
 
 ### Organizer apps
 
-Open **Menu → Other**. Installed firmware includes eight independently removable
+Open **Menu → Other**. Installed firmware includes nine independently removable
 packages. The SIM menu stays separate.
 
 | Package | Controls |
@@ -315,6 +315,7 @@ packages. The SIM menu stays separate.
 | Date calculator (`date_calc`) | Choose the difference between two dates or a date plus a signed day offset. Centre on the result copies it. |
 | Stopwatch (`stopwatch`) | Centre starts or pauses. Options records a lap, lists up to 40 laps or resets. |
 | Countdown (`countdown`) | Set HHMMSS in Options, then Centre starts or pauses. The finish message requires the app to remain running. |
+| Alarm (`alarm`) | Centre switches an alarm on or off, Options changes or deletes it. [Alarm](#alarm) |
 | World time (`world_time`) | Cities selects the displayed clocks. Keep at least one. The package includes time zone transitions for 22 cities from 1970 through 2100. |
 
 Notes holds 128 local UTF-8 files of up to 1023 bytes each. Calendar holds 64
@@ -656,7 +657,7 @@ is left alone: its defaults apply and changes to it are refused until the next s
 | `bt-device`, `bt-ssh`, `bt-pad` | One device's modes and options, the SSH server's access, the phone as a gamepad | as lists; the gamepad: joystick and 1–8 |
 | `bt-incoming`, `bt-paired` | A device's request to connect or pair, with the PIN (1–16 digits, shown as typed), and the result; over whatever is on screen | centre confirms, Clear erases a digit, END rejects |
 | `settings-scrolled` | The same list scrolled to the end (scroll bar and counter) | – |
-| `sound` | Media volume and Tones (15-step bars), Key clicks (toggle), Equalizer › (the presets, as in Music), Pause on unplug (toggle). The volume keys change Media from anywhere | Up/Down choose, Left/Right change, centre toggles |
+| `sound` | Profile ›, Ringtone › and Message tone › ([Sound profiles](#sound-profiles)), Media volume and Tones (15-step bars), Key clicks (toggle), Equalizer › (the presets, as in Music), Pause on unplug (toggle). The volume keys change Media from anywhere | Up/Down choose, Left/Right change, centre toggles |
 | `display` | Brightness (5 steps, applied at once), Backlight → timeout list, Theme › ([themes.md](themes.md)), Theme wallpaper (back from a user picture, `fw89_wallpaper_set(NULL)`; a toast confirms), CPU in status bar and Free RAM (independent toggles, both off by default) | Left/Right brightness, centre on Backlight, Theme, Theme wallpaper or either toggle |
 | `theme` | Light variant (toggle) and the colour schemes; Options: Install from file, and for an installed scheme Information, Export, Delete | centre applies; an installed scheme goes through `theme-keep` |
 | `theme-install`, `theme-info` | A scheme's name, author, version, licence, variants, parent and warnings | left softkey installs or replaces |
@@ -668,7 +669,7 @@ is left alone: its defaults apply and changes to it are refused until the next s
 | `keypad-lock` | Lock automatically: Never, after 30 s, 1, 2 or 5 min; EL71 only: "Lock on close" for the slider | centre chooses |
 | `storage` | Phone memory and Memory card (phones with a slot): free space with a usage bar; Rescan music (mediad); Screenshots: where screenshots go, *Default* or the folder, chosen in the [folder picker](#folder-picker) (*Default* there: Screenshots on the card or the phone); Erase drives on installed images: a full-screen question, Next, then # erases. While it erases, formats and checks: *Erasing storage. Keep power connected.*, a progress bar, *Erasing 12 of 157 blocks* and, once three blocks have been timed, the time left from their average (*About 3 min left*, *Less than a minute left*), then *Formatting…* and *Checking…*, updated every 250 ms (`ui/port/sgold_format.c`, `erase_eta.c`); the screen stays lit at the normal level meanwhile (powerd's inhibit), and the done or failed screen times out as usual. The S66's setup at start uses the same screens. While a drive's last format was interrupted, a *Finish format* row asks about it again: the same full-screen question the UI shows once a boot when it is up, *The last format of drive /cache was interrupted, e.g. by a power loss. It is read-only for now. Formatting makes it usable but erases whatever it holds.*, Format or Not now; Format shows *Formatting…*, then *Drive /cache is formatted and ready to use.* (or that it could not) and OK | centre on Rescan, Screenshots, Erase drives or Finish format |
 | `processor` | Top speed: 208 MHz "Fastest (default)", 104 MHz "Saves battery" or 52 MHz "Saves the most" (the running clock's cap, `FW89_SYS_CPU_MAX_MHZ`; applied at once and at every start); the list row shows "Up to N MHz". SGOLD phones (flash and RAM boot) list 208 "Fastest", 104 "Default", 52 "Saves battery" and 26 MHz "Saves the most", 104 being the default; 208 is an entry like the others, with no warning. On S66 RAM, Processor is row 4 and the choice lasts until power-off. Holding `*` while switching on starts that one boot at 104 MHz on every phone (`cpu: * held at power-on, 104 MHz this boot`); the saved choice stays and applies again at the next start, and the held `*` is no key press until released | centre chooses |
-| `reset` | Settings' dialog: every setting back to its default; files, music and the time stay. A toast confirms | left softkey resets |
+| `reset` | Settings' dialog: every setting back to its default, the sound profiles too; files, music, alarms and the time stay. A toast confirms | left softkey resets |
 | `about` | Logo, version; device (the phone and its chip), IMEI, hardware ID, build (date and commit), the SIM's phone number or what is in place of it, free space on both drives, Battery › (voltage and level), Licenses ›. An app of its own (`apps/about`), opened from Settings | scroll |
 | `battery-history` | Battery level over the last 1, 6 or 24 hours. Green marks external power. Each point represents five minutes and the rightmost point shows the latest reading. The graph and usage counters survive a reboot. | Left/Right change the time range, centre or Details opens statistics |
 | `power-statistics` | Estimated time left, CPU idle and active time, and estimated shares of observed battery drain by activity | Up/Down scroll, Refresh updates the values |
@@ -687,7 +688,7 @@ is left alone: its defaults apply and changes to it are refused until the next s
 
 | Id | Screen | Keys |
 |---|---|---|
-| `power-menu` | The END menu: an options sheet titled "Phone" over the idle screen with *Switch off*, *Restart*, and *Turn GSM off* (or *Turn GSM on* while GSM is off). Opened by a short END on the unlocked idle screen, always on *Switch off*: it closes when another screen covers it or the display goes off | Up/Down, centre or left softkey chooses, 1–3. *Switch off*: the `shutdown` screen at once (the menu is the question). *Restart*: the same screen with "Restarting…", then the phone restarts (a RAM boot: into the stock firmware). *Turn GSM off/on*: services/telephony's radio off or on (kept over restarts), a toast "GSM is off" / "GSM is on" with the airplane. Right softkey (Back), END: close |
+| `power-menu` | The END menu: an options sheet titled "Phone" over the idle screen with *Switch off*, *Restart*, and *Turn GSM off* (or *Turn GSM on* while GSM is off) and *Profile: Normal* (the [sound profile](#sound-profiles) in use). Opened by a short END on the unlocked idle screen, always on *Switch off*: it closes when another screen covers it or the display goes off | Up/Down, centre or left softkey chooses, 1–4. *Switch off*: the `shutdown` screen at once (the menu is the question). *Restart*: the same screen with "Restarting…", then the phone restarts (a RAM boot: into the stock firmware). *Turn GSM off/on*: services/telephony's radio off or on (kept over restarts), a toast "GSM is off" / "GSM is on" with the airplane. *Profile*: a sheet of the four profiles. Right softkey (Back), END: close |
 | `shutdown` | The boot image, "Switching off…" (or "Restarting…"), the current step (Saving files, Stopping audio). Shown after *Switch off* or *Restart* in the END menu, or when powerd switches off by itself | – |
 | `charging` | Phone off, charger in: clock, battery with the level in green, percent, "Charging" or "Charged", "Hold ⏻ to switch on" | Hold END: switch on; centre: `charge-diag` |
 | `charge-diag` | Charging diagnostics ([powerd.md](../powerd.md) "Charging diagnostics"), on the charging screen's black: the title, then labelled lines refreshed every 5 s (state and reason, path, code and duty, battery min/max mV, board and battery temperature, timer, last fault, the last six changes), "Back" at the bottom right | Right softkey, centre or END: back to `charging` (charge-only mode) or to what was shown; opened with the phone on by `*#2427#` in the dialler |
@@ -724,6 +725,10 @@ From left to right:
 - the Bluetooth symbol while Bluetooth is on, in the accent colour while a device is connected;
 - the USB symbol while a PC uses the phone as a drive, until everything is saved (below);
 - play or pause while something is queued;
+- an envelope once a message came, until Messages is opened;
+- an alarm clock while an alarm is on or snoozed;
+- a crossed bell or a vibrating phone for a profile that makes no sound
+  ([Sound profiles](#sound-profiles));
 - a lock while the keypad is locked;
 - the memory card while one is inserted;
 - on the EL71, the battery percentage;
@@ -839,6 +844,55 @@ Two screens, both system screens without a header, so the number gets the whole 
   - **Ended:** *Call ended* and, when the network said why, the cause (*Busy.*, *No answer.*,
     *Number not in use.*, …); the time is the call's length if it connected. *Done* (right
     softkey, centre or END) closes the screen, back on the idle screen (not in the dialler).
+
+### Sound profiles
+
+*Settings → Sound → Profile*, or *Profile* in the END menu. `ui/sdk/sounds.c` keeps them, in the
+`sounds` settings, and does the ringing; the sound itself is audiod's ([audiod.md](../audiod.md#ringing)).
+
+| Profile | Ringtone | Messages | Vibrates |
+|---|---|---|---|
+| Normal | 11 of 15 | 9 | yes |
+| Meeting | off | off | yes |
+| Outdoors | 15 | 15 | yes |
+| Silent | off | off | no |
+
+- **Options → Change** sets a profile's two volumes, vibration and *Start quietly* (the ringtone rises
+  from quiet). **Use for 1, 2, 4 or 8 hours** returns to the profile before when the time is over, also
+  after a restart.
+- **Ringtones** belong to the phone, not to a profile: one for calls, one for messages, one for alarms,
+  each a built-in tone or any sound file the player plays.
+- **A call** rings and vibrates (1 s of every 2.5 s) until it is answered or gone, with the screen lit,
+  over the paused music. A volume key silences it and the call waits on. A second call during a call
+  vibrates once.
+- **A message** rings once and vibrates once. Messages within 5 s of another don't, as the network
+  hands over the ones it kept together.
+- **When the sound is taken** (a call, a recording), a profile that would ring vibrates instead.
+- The status bar shows a crossed bell for a profile without sound or vibration, a vibrating phone for
+  one that only vibrates, and an envelope from a message's arrival until Messages is opened.
+
+### Alarm
+
+The Alarm app (`apps/alarm`) edits up to ten alarms: a time, the weekdays (none: it rings once and is
+off then) and a label. Left/Right on the time moves it by a minute; Centre types it. *Alarm settings*
+has the volume, the snooze time, the tone, vibration and *Start quietly*, for all alarms.
+
+The UI rings them (`ui/sdk/alarm.c`), whether the app runs or not, over any screen and with the keypad
+locked:
+
+- **Keys:** the left softkey, Centre and the volume keys snooze; the right softkey and END stop.
+- **Unanswered** it stops after a minute and comes back after the snooze time, three times; then a
+  *Missed alarm* notice stays until OK.
+- **The profile doesn't matter,** nor a headset: it rings on the loudspeaker at the alarm volume. The
+  music goes on after it.
+- **A call comes first:** the alarm is snoozed, with a vibration and a toast if it was due in the call.
+- **A clock that is set** past an alarm doesn't make it ring; a step of up to ten minutes does, so a
+  correction by the network loses none.
+- **Only while the phone is on.** FW89 doesn't start the phone for an alarm, nor rings on the charging
+  screen of a phone that is off.
+
+The alarms are in one checked file (`alarm.list`), replaced as a whole. A damaged one is kept as
+`alarm.list.bad`, and the list starts empty.
 
 ### Messages
 

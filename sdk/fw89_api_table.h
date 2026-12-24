@@ -10,7 +10,7 @@
 
 #include <fw89/fw89.h>
 
-#define FW89_API_COUNT 310
+#define FW89_API_COUNT 327
 
 struct fw89_api {
 	unsigned version; /* FW89_API_VERSION */
@@ -325,6 +325,23 @@ struct fw89_api {
 	unsigned (*fw89_theme_selected)(bool *light);
 	int (*fw89_theme_apply)(unsigned index, bool light);
 	int (*fw89_theme_lookup)(const char *token, uint32_t *argb);
+	unsigned (*fw89_alarms_get)(struct fw89_alarm *out);
+	int (*fw89_alarms_set)(const struct fw89_alarm *alarms, unsigned count);
+	void (*fw89_alarm_options_get)(struct fw89_alarm_options *out);
+	int (*fw89_alarm_options_set)(const struct fw89_alarm_options *options);
+	long (*fw89_alarm_next)(void);
+	int (*fw89_profile_current)(void);
+	int (*fw89_profile_use)(int id, unsigned minutes);
+	unsigned (*fw89_profile_left)(void);
+	int (*fw89_profile_get)(int id, struct fw89_profile *out);
+	int (*fw89_profile_set)(int id, const struct fw89_profile *profile);
+	const char *(*fw89_profile_name)(int id);
+	void (*fw89_ringtone_get)(int use, char *buf, size_t len);
+	int (*fw89_ringtone_set)(int use, const char *tone);
+	void (*fw89_ringtone_name)(const char *tone, char *buf, size_t len);
+	int (*fw89_ringtone_try)(const char *tone, unsigned level);
+	void (*fw89_ringtone_stop)(void);
+	fw89_screen *(*fw89_ringtone_pick)(fw89_app *app, int use);
 };
 
 /* The firmware's table (sdk/src/api_table.c). */
@@ -642,4 +659,21 @@ struct fw89_api {
 		fw89_theme_selected, \
 		fw89_theme_apply, \
 		fw89_theme_lookup, \
+		fw89_alarms_get, \
+		fw89_alarms_set, \
+		fw89_alarm_options_get, \
+		fw89_alarm_options_set, \
+		fw89_alarm_next, \
+		fw89_profile_current, \
+		fw89_profile_use, \
+		fw89_profile_left, \
+		fw89_profile_get, \
+		fw89_profile_set, \
+		fw89_profile_name, \
+		fw89_ringtone_get, \
+		fw89_ringtone_set, \
+		fw89_ringtone_name, \
+		fw89_ringtone_try, \
+		fw89_ringtone_stop, \
+		fw89_ringtone_pick, \
 	}

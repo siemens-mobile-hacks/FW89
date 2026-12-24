@@ -29,6 +29,10 @@ void datetime_push(fw89_app *app);
 /* "07.12.2026 · 05:24" */
 const char *datetime_now_text(char *buf, size_t len);
 
+/* The sound profiles (profiles.c), and the one in use ("Meeting, 1:20 left"). */
+void profiles_push(fw89_app *app);
+const char *profile_summary(void);
+
 /* Bluetooth (bluetooth.c). */
 void bt_push(fw89_app *app);
 void bt_pause(fw89_app *app);

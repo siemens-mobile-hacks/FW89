@@ -16,6 +16,7 @@
 #include <fw89/system/speed.h>
 
 #include "ui/core.h"
+#include "ui/sounds.h"
 
 struct ui_call ui_call;
 bool ui_call_shown, ui_dial_shown;
@@ -217,6 +218,7 @@ static void call_done(void) {
 }
 
 static void call_hangup(void) {
+	ui_ring_silence();
 	if (call_incoming())
 		fw89_telephony_reject();
 	else
@@ -280,6 +282,7 @@ static bool call_key(fw89_screen *s, const struct fw89_key *k) {
 	}
 	if (call_incoming() && (k->role == FW89_ROLE_CENTER || k->role == FW89_ROLE_SOFT_LEFT ||
 	                        k->role == FW89_ROLE_SEND)) {
+		ui_ring_silence();
 		fw89_telephony_answer();
 		return true;
 	}
@@ -539,6 +542,9 @@ void ui_call_key(const struct fw89_key *k) {
 void ui_call_state(const struct fw89_call *c) {
 	uint8_t before = ui_call.st.state;
 
+	ui_ring_call(c->state == FW89_CALL_INCOMING, active_call(c->state));
+	if (waiting_call(c->state) && c->state != before)
+		ui_ring_waiting();
 	if (c->state == FW89_CALL_NONE) {
 		/* Cleared: by the screen's Done, or here when it was not shown. */
 		bool shown = ui_call_shown;

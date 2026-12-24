@@ -21,7 +21,7 @@ static unsigned volume = 9;
 static bool volume_known;
 static unsigned tones = 8;
 
-static unsigned to_audiod(unsigned level) {
+unsigned sdk_audio_volume_to(unsigned level) {
 	return (level * AUDIOD_VOLUME_MAX + FW89_VOLUME_MAX / 2) / FW89_VOLUME_MAX;
 }
 
@@ -99,7 +99,7 @@ int fw89_audio_set_volume(unsigned level) {
 		return -ERANGE;
 	volume = level;
 	volume_known = true;
-	struct audiod_msg m = {.u.volume = {.level = (int8_t)to_audiod(level)}};
+	struct audiod_msg m = {.u.volume = {.level = (int8_t)sdk_audio_volume_to(level)}};
 	int err = sdk_audio_call(AUDIOD_REQ_VOLUME, &m, sizeof(m.u.volume), NULL);
 	return err == -ENOSYS ? 0 : err;
 }
@@ -109,7 +109,7 @@ unsigned sdk_audio_volume_step(int delta) {
 	if (level < 0 || level > FW89_VOLUME_MAX)
 		return volume;
 	struct bus *b = sdk_port_bus();
-	struct audiod_msg m = {.u.volume = {.level = (int8_t)to_audiod(level)}};
+	struct audiod_msg m = {.u.volume = {.level = (int8_t)sdk_audio_volume_to(level)}};
 	if (!volume_known) {
 		/* The first playback event can still be in flight at boot. */
 		m.u.volume.level = -1;
