@@ -745,7 +745,7 @@ is left alone: its defaults apply and changes to it are refused until the next s
 | `theme-install`, `theme-info` | A scheme's name, author, version, licence, variants, parent and warnings | left softkey installs or replaces |
 | `theme-keep` | *Keep this theme?*, shown in the new colours with the seconds left of 15 | left softkey or centre keeps; Cancel, END or the time brings the old scheme back |
 | `backlight` | 10 s, 15 s, 30 s, 1 min, 2 min, 5 min | centre chooses |
-| `date-time` | Date ›, Time ›, 24-hour clock (toggle), Time zone (UTC offset) | centre edits; Left/Right on time zone: ±30 min |
+| `date-time` | Automatic time (toggle), Date ›, Time ›, 24-hour clock (toggle), Time zone (UTC offset), Internet time | centre edits, toggles or updates; Left/Right on time zone: ±30 min; [below](#date-and-time) |
 | `date`, `time` | Field editors: the focused field is in the accent colour with carets above and below; the weekday follows the date | Up/Down change, Left/Right move between fields, digits type a field; the right softkey is *Clear* while digits are being typed (erases the last one) and *Back* otherwise; left softkey or centre sets |
 | `language` | Interface: English, Русский (switches at once). Tags without encoding: Latin-1 or Windows-1251 (mediad's legacy-encoding setting). Text input: T9 prediction, learning and next word (toggles), My dictionary ([above](#predictive-text-t9)) | centre chooses |
 | `keypad-lock` | Lock automatically: Never, after 30 s, 1, 2 or 5 min; EL71 only: "Lock on close" for the slider | centre chooses |
@@ -843,13 +843,27 @@ and the reading fits. It shares the CPU widget's fixed-width label, with CPU fir
 is tight the bar drops MHz first, then CPU load if only free RAM fits. The clock, network name
 and icons always take priority.
 
+### Date and time
+
+- **Automatic time** (on by default) takes the time and the zone that the mobile network sends when
+  the phone registers. Not every network sends them. The clock moves only when it is off by two
+  seconds or more. A time before FW89's build date is refused, and its zone with it.
+- Setting the date, the time or the zone by hand turns Automatic time off. Turning it on again applies
+  what the network said last.
+- **Internet time** asks `pool.ntp.org` once, over the data connection, and says *Clock updated* or
+  what failed. It never runs by itself, because it costs data. It sets the clock, not the zone, and
+  leaves Automatic time as it is.
+- Every change of the clock goes through `ui_clock_set()` (`ui/ui.h`), which sets the RTC and
+  publishes `TIMED_EVT_CLOCK` on `BUS_TOPIC_TIME` with the seconds the clock moved by (0 when only
+  the zone changed). Whatever waits for a time of day must work it out again then.
+
 ### SIM PIN
 
 When the SIM asks for its PIN (the registration is `PIN_REQUIRED`: at boot with a
 locked card, or after the card is swapped for one), the **Enter PIN** dialog comes up over
 whatever is on screen, above running apps, and the status bar shows neither a network nor signal
 bars until the card is unlocked. The dialog is a card like the power warnings (icon
-`sim-card`, accent tone): the title **Enter PIN**, the digits typed so far as stars (display
+`sim-card`, accent tone): the title **Enter PIN**, the digits typed so far as stars (headline
 type, centred: `*`, `**`, …, up to eight), then a message line in the secondary colour.
 
 - Number keys type a digit (multi-tap letters are not offered: a PIN is digits); `*` deletes
@@ -860,14 +874,31 @@ type, centred: `*`, `**`, …, up to eight), then a message line in the secondar
 - A wrong PIN: the field clears and the message reads *2 tries left* in the danger colour (the
   card's own count, from its STATUS; *Wrong PIN.* when it gives none). A card that already lost
   tries says so before the first digit. A card that did not answer: *The SIM did not answer. Try
-  again.*, and no try is counted. A blocked card (no try left, also from an earlier start): the icon
-  turns to the danger tone, *The SIM is blocked. It needs the PUK.*, and only Cancel remains: FW89
-  has no way to enter a PUK.
+  again.*, and no try is counted. A blocked card (no try left, also from an earlier start) asks for
+  its PUK, below.
 - A good PIN: the dialog closes as the registration moves on (searching, then the network).
 - **Cancel** (right softkey, or END held; END goes to the idle screen) closes it; the phone runs
-  without the network, and the first row of the main menu's *Other* is then **Enter PIN** (icon
-  `sim-card`) until the card is unlocked. The dialog comes back by itself when the SIM asks again.
+  without the network, and the first row of the main menu's *Other* is then **Enter PIN**, or **Enter
+  PUK** for a blocked card (icon `sim-card`), until the card is unlocked. The dialog comes back by itself when the SIM asks again.
   The keypad does not auto-lock under it.
+
+**A blocked SIM** needs the PUK from its operator. The same dialog, its icon in the danger tone,
+asks for three things in turn; OK or the centre key goes on:
+
+1. **Enter PUK**: *The SIM is blocked. 10 tries left, then it is blocked for good.* The digits are
+   shown as typed, since a mistyped PUK costs one of the card's ten tries for good. With fewer than
+   eight digits: *The PUK has 8 digits.*
+2. **New PIN**: 4 to 8 digits, as stars.
+3. **Repeat PIN**: when it differs, *The PINs differ. Type the new PIN once more.*, back at step 2.
+   No try is counted.
+
+Only then does the card get the PUK and the new PIN, once: FW89 never repeats an unblock by itself.
+
+- Right: the dialog closes, *SIM unblocked, PIN changed* shows, and the phone looks for its network.
+- Wrong: back at step 1 with *Wrong PUK. 9 tries left, then the SIM is blocked for good.*
+- No try left: **SIM blocked**, *No PUK try is left. This SIM can't be used any more: ask the operator
+  for a new one.*, and only Cancel remains.
+- Leaving the dialog forgets what was typed.
 
 ### Calls
 

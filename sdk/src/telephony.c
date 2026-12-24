@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * The SIM's PIN, the calls, GSM on/off and the transmit switch (fw89/bus.h): a
- * TELEPHONY_REQ_PIN, _CALL, _RADIO or _TRANSMIT on the bus to services/telephony, which has the
+ * The SIM's PIN and PUK, the calls, GSM on/off and the transmit switch (fw89/bus.h): a
+ * TELEPHONY_REQ_PIN, _UNBLOCK, _CALL, _RADIO or _TRANSMIT on the bus to services/telephony, which has the
  * stack. Without a telephony build nothing answers: -ENOSYS.
  */
 #include <errno.h>
@@ -41,6 +41,25 @@ int fw89_telephony_pin(const char *pin) {
 	n = (size_t)bus_call(b, BUS_EP_TELEPHONY, TELEPHONY_REQ_PIN, &p, sizeof(p), &reply, CALL_MS);
 	if ((ssize_t)n < 0)
 		return (ssize_t)n == -ENOENT ? -ENOSYS : (int)(ssize_t)n;
+	return reply.h.status;
+}
+
+int fw89_telephony_unblock(const char *puk, const char *new_pin) {
+	struct bus *b = sdk_port_bus();
+	struct telephony_unblock u = {0};
+	struct bus_msg reply;
+
+	if (!b)
+		return -ENOSYS;
+	size_t n = strlen(puk), m = strlen(new_pin);
+	if (n != 8 || strspn(puk, "0123456789") != n || m < 4 || m > 8 ||
+	        strspn(new_pin, "0123456789") != m)
+		return -EINVAL;
+	memcpy(u.puk, puk, n);
+	memcpy(u.pin, new_pin, m);
+	ssize_t ret = bus_call(b, BUS_EP_TELEPHONY, TELEPHONY_REQ_UNBLOCK, &u, sizeof(u), &reply, CALL_MS);
+	if (ret < 0)
+		return ret == -ENOENT ? -ENOSYS : (int)ret;
 	return reply.h.status;
 }
 

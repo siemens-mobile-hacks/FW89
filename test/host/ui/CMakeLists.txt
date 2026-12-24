@@ -505,3 +505,14 @@ target_link_libraries(test_history PRIVATE fw89_safefile)
 target_compile_options(test_history PRIVATE ${UI_WARNINGS} ${UI_SANITIZE})
 target_link_options(test_history PRIVATE ${UI_SANITIZE})
 add_test(NAME ui.test_history COMMAND test_history)
+
+file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/test-clock/fw89_build.h" "#define FW89_BUILD_DATE \"2026-12-06\"\n")
+add_executable(test_clock test_clock.c "${FW89_ROOT}/ui/sdk/sntp.c")
+target_include_directories(test_clock PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/test-clock" "${FW89_ROOT}/ui/sdk" "${FW89_ROOT}/ui/include"
+	"${FW89_ROOT}/sdk/include" "${FW89_ROOT}/sdk/src" "${FW89_ROOT}/lib/bus/include"
+	"${FW89_ROOT}/services/telephony/include")
+target_compile_definitions(test_clock PRIVATE _GNU_SOURCE)
+target_compile_options(test_clock PRIVATE ${UI_WARNINGS} ${UI_SANITIZE})
+target_link_options(test_clock PRIVATE ${UI_SANITIZE})
+target_link_libraries(test_clock PRIVATE Threads::Threads)
+add_test(NAME ui.test_clock COMMAND test_clock)

@@ -135,6 +135,14 @@ const char *fw89_profile_name(int id) {
 	return id >= 0 && id < FW89_PROFILES ? ui_tr(names[id]) : "";
 }
 
+void ui_sounds_clock_moved(int64_t seconds) {
+	int64_t until = get(K_UNTIL);
+	if (!until || !seconds)
+		return;
+	until += seconds / 60;
+	put(K_UNTIL, until < 1 ? 1 : until > INT32_MAX ? INT32_MAX : (int32_t)until);
+}
+
 int ui_sounds_reset(void) {
 	int err = store() ? fw89_settings_reset(st) : -errno;
 	ui_status_changed();

@@ -41,6 +41,7 @@
 	X(BUS_TOPIC_MEDIA,    4) /* mediad: MEDIAD_EVT_LIBRARY, MEDIAD_EVT_NOW */ \
 	X(BUS_TOPIC_TELEPHONY, 5) /* services/telephony: registration, operator, signal, PIN results */ \
 	X(BUS_TOPIC_JAVA,     6) /* javad: output, the VM's state, a MIDlet's frame (java/java.h) */ \
+	X(BUS_TOPIC_TIME,     7) /* the UI: the clock or the time zone changed */ \
 	X(BUS_TOPIC_TEST,    31)
 
 /*
@@ -130,6 +131,7 @@
 	X(STORAGED_EVT_USB,        0x0644) /* struct storaged_usb_status */ \
 	X(STORAGED_EVT_FILES,      0x0645) /* a PC changed files on the phone's own volumes */ \
 	X(STORAGED_EVT_LEAVING,    0x0646) /* /card is about to go: close what is open on it */ \
+	X(TIMED_EVT_CLOCK,         0x0740) /* BUS_TOPIC_TIME: struct ui_clock_moved (ui/ui.h) */ \
 	X(TELEPHONY_EVT_STATUS,    0x0901) /* BUS_TOPIC_TELEPHONY: struct telephony_status (telephony/telephony.h) */ \
 	X(TELEPHONY_REQ_PIN,       0x0902) /* to BUS_EP_TELEPHONY: char pin[9]; reply status 0 or -errno */ \
 	X(TELEPHONY_EVT_PIN,       0x0903) /* BUS_TOPIC_TELEPHONY: struct telephony_pin_result */ \
@@ -139,6 +141,9 @@
 	X(TELEPHONY_EVT_SMS,       0x0907) /* BUS_TOPIC_TELEPHONY: uint32_t changed message id */ \
 	X(TELEPHONY_EVT_USSD,      0x0908) /* BUS_TOPIC_TELEPHONY: uint32_t session id */ \
 	X(TELEPHONY_REQ_TRANSMIT,  0x0909) /* to BUS_EP_TELEPHONY: struct telephony_transmit_req; reply status 0 or -errno, struct telephony_transmit */ \
+	X(TELEPHONY_REQ_UNBLOCK,   0x090A) /* to BUS_EP_TELEPHONY: struct telephony_unblock; reply status 0 or -errno */ \
+	X(TELEPHONY_EVT_PUK,       0x090B) /* BUS_TOPIC_TELEPHONY: struct telephony_pin_result */ \
+	X(TELEPHONY_EVT_TIME,      0x090C) /* BUS_TOPIC_TELEPHONY: struct telephony_time */ \
 	X(JAVA_REQ_RUN,            0x0A01) /* to BUS_EP_JAVA: struct java_req (java/java.h); reply: status */ \
 	X(JAVA_REQ_STOP,           0x0A02) /* reply once ended: status 0, -EINVAL or -ETIMEDOUT */ \
 	X(JAVA_REQ_STATUS,         0x0A03) /* reply: struct java_status */ \

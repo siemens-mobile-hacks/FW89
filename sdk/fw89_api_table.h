@@ -10,7 +10,7 @@
 
 #include <fw89/fw89.h>
 
-#define FW89_API_COUNT 339
+#define FW89_API_COUNT 342
 
 struct fw89_api {
 	unsigned version; /* FW89_API_VERSION */
@@ -354,6 +354,9 @@ struct fw89_api {
 	int (*fw89_contact_set_aside)(char *path, size_t len);
 	fw89_screen *(*fw89_contact_pick)(fw89_app *app, const struct fw89_contact_pick *def, void *ctx);
 	void (*fw89_ima_encode)(int *state, const int16_t *pcm, uint8_t *out);
+	int (*fw89_telephony_unblock)(const char *puk, const char *new_pin);
+	int (*fw89_time_sync_start)(void);
+	int (*fw89_time_sync_result)(void);
 };
 
 /* The firmware's table (sdk/src/api_table.c). */
@@ -700,4 +703,7 @@ struct fw89_api {
 		fw89_contact_set_aside, \
 		fw89_contact_pick, \
 		fw89_ima_encode, \
+		fw89_telephony_unblock, \
+		fw89_time_sync_start, \
+		fw89_time_sync_result, \
 	}
