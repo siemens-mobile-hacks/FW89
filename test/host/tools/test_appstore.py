@@ -776,6 +776,17 @@ class AppStore(unittest.TestCase):
             with self.assertRaises((zipfile.BadZipFile, zlib.error)):
                 appstore.items_of(bad)
 
+    def test_pc_install(self):
+        """The PC's installer (storetool) puts a package into an erased image."""
+        sys.path.insert(0, str(ROOT / 'tools/appstore'))
+        import appstore
+        note = self.tmp / 'note.txt'
+        note.write_text('a resource')
+        image = bytearray(b'\xff' * 0x80000)
+        appstore.install(image, 0xA1000000, [(0xA1000000, len(image), 0x20000, False)], '', [],
+                         extra=[('res', 'notes', f'note.txt={note}')])
+        self.assertIn(b'a resource', image)
+
     def test_collection(self):
         """fw89pkg.py collect: many packages in one .pkg89, libraries first, a lone module as a
         package of its own; the PC's flasher takes it as those packages."""
