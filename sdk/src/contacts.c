@@ -16,26 +16,23 @@
 
 #include <fw89/contacts.h>
 #include <fw89/fs.h>
+#include <fw89/timer.h>
 
 #include "vcard.h"
 
-#define NO_ID      0
-#define IMPORT_MAX (8 << 20) /* the UI waits while it is read */
-
-enum {
-	FROM_FILE,
-	FROM_IMPORT,
-	FROM_MEMORY,
-};
+#define NO_ID       0
+#define STORE_MAX   (FW89_CONTACTS_MAX * VCARD_MAX + 64)
+#define IMPORT_MAX  (8 << 20)
+#define FILE_BLOCK  4096
+#define EXPORT_BLOCK 8192
 
 /* Where a card is, and for each number its last seven digits with their count above them. */
 struct entry {
 	uint32_t off;
 	uint32_t key[FW89_CONTACT_NUMBERS];
-	uint16_t id;
-	uint16_t len : 12, from : 2; /* from: only while a new file is written */
+	uint16_t id, len;
 };
-_Static_assert(sizeof(struct entry) == 20 && VCARD_MAX < 1 << 12, "contact index");
+_Static_assert(sizeof(struct entry) == 20, "contact index");
 
 #define KEY_DIGITS 10000000u
 #define KEY_COUNT  24
@@ -43,11 +40,12 @@ _Static_assert(sizeof(struct entry) == 20 && VCARD_MAX < 1 << 12, "contact index
 static struct entry *cards;
 static unsigned ncards;
 static uint32_t cards_end; /* the offset of the last line */
-static bool loaded;
+static bool loaded, damaged;
 static off_t file_size; /* of the file as it was read or written; 0 for none */
 static time_t file_time;
 static uint16_t last_id;
 static uint32_t generation;
+static fw89_contact_job *job; /* the import that runs, or NULL */
 
 /* --- Numbers ------------------------------------------------------------------------------ */
 
@@ -128,14 +126,19 @@ static void set_keys(struct entry *e, const struct fw89_contact *c) {
 
 /* Reads a whole file of ours; with into, its index goes there. -EBADMSG unless it is complete. */
 static int scan(int fd, struct entry **into, unsigned *count, uint32_t *end) {
-	struct vcard_reader *r = malloc(sizeof(*r));
 	struct fw89_contact c;
 	struct entry *list = NULL;
 	unsigned n = 0, cap = 0;
+	struct stat st;
 	int rc;
+	if (fstat(fd, &st))
+		return -errno;
+	if (st.st_size > STORE_MAX)
+		return -EBADMSG;
+	struct vcard_reader *r = malloc(sizeof(*r) + FILE_BLOCK);
 	if (!r)
 		return -ENOMEM;
-	vcard_reader_init(r, fd, 0);
+	vcard_reader_init(r, fd, 0, (uint8_t *)(r + 1), FILE_BLOCK);
 	while ((rc = vcard_next(r, &c)) > 0) {
 		uint32_t len = r->pos - r->start;
 		if (n == FW89_CONTACTS_MAX || len > VCARD_MAX) {
@@ -154,7 +157,7 @@ static int scan(int fd, struct entry **into, unsigned *count, uint32_t *end) {
 		if (into) {
 			struct entry *e = &list[n];
 			*e = (struct entry){.off = r->start};
-			e->len = len & 0xFFF;
+			e->len = (uint16_t)len;
 			set_keys(e, &c);
 		}
 		n++;
@@ -214,17 +217,17 @@ static int load(void) {
 	int rc = store_path(path);
 	if (rc)
 		return rc;
-	if (loaded) {
+	if (loaded || damaged) {
 		off_t size = file_size;
 		time_t time = file_time;
 		file_seen(path);
 		if (size == file_size && time == file_time)
-			return 0;
+			return damaged ? -EBADMSG : 0;
 		/* Replaced by a PC, or deleted in Files. Ids given out are of contacts no more. */
 		free(cards);
 		cards = NULL;
 		ncards = 0;
-		loaded = false;
+		loaded = damaged = false;
 		generation++;
 	}
 	int fd = fw89_fs_open(path, complete, NULL);
@@ -238,6 +241,11 @@ static int load(void) {
 		return fd;
 	rc = scan(fd, &cards, &ncards, &cards_end);
 	close(fd);
+	if (rc == -EBADMSG) {
+		/* Not read again for each number looked up. */
+		damaged = true;
+		file_seen(path);
+	}
 	if (rc)
 		return rc;
 	for (unsigned i = 0; i < ncards; i++)
@@ -260,10 +268,10 @@ static int store_open(void) {
 static int read_card(int fd, uint32_t off, struct fw89_contact *out) {
 	if (lseek(fd, (off_t)off, SEEK_SET) < 0)
 		return -errno;
-	struct vcard_reader *r = malloc(sizeof(*r));
+	struct vcard_reader *r = malloc(sizeof(*r) + VCARD_BLOCK);
 	if (!r)
 		return -ENOMEM;
-	vcard_reader_init(r, fd, off);
+	vcard_reader_init(r, fd, off, (uint8_t *)(r + 1), VCARD_BLOCK);
 	int rc = vcard_next(r, out);
 	free(r);
 	return rc > 0 ? 0 : rc ? rc : -EBADMSG;
@@ -343,7 +351,7 @@ int fw89_contact_search(const char *query, uint32_t *ids, unsigned max) {
 	int fd = store_open();
 	if (fd < 0)
 		return fd;
-	struct vcard_reader *r = malloc(sizeof(*r));
+	struct vcard_reader *r = malloc(sizeof(*r) + FILE_BLOCK);
 	if (!r) {
 		close(fd);
 		return -ENOMEM;
@@ -351,7 +359,7 @@ int fw89_contact_search(const char *query, uint32_t *ids, unsigned max) {
 	bool numbers = strlen(query) >= 3 && !query[strspn(query, "0123456789")];
 	unsigned n = 0;
 	struct fw89_contact c;
-	vcard_reader_init(r, fd, 0);
+	vcard_reader_init(r, fd, 0, (uint8_t *)(r + 1), FILE_BLOCK);
 	for (unsigned i = 0; i < ncards && (rc = vcard_next(r, &c)) > 0; i++)
 		if (found(&c, query, numbers)) {
 			if (n < max)
@@ -433,102 +441,147 @@ static int emit(struct output *o, const void *data, size_t len) {
 	return fw89_fs_write(o->u, data, len);
 }
 
-static int copy(struct output *o, int fd, uint32_t off, uint32_t len) {
-	char buf[512];
+/* len bytes at off of an open file, len at most the size of buf. */
+static int read_at(int fd, uint32_t off, char *buf, uint32_t len) {
 	if (lseek(fd, (off_t)off, SEEK_SET) < 0)
 		return -errno;
-	while (len) {
-		ssize_t n = read(fd, buf, len < sizeof(buf) ? len : sizeof(buf));
+	for (uint32_t have = 0; have < len;) {
+		ssize_t n = read(fd, buf + have, len - have);
 		if (n < 0 && errno == EINTR)
 			continue;
 		if (n <= 0)
 			return n ? -errno : -EIO;
-		int rc = emit(o, buf, (size_t)n);
-		if (rc)
-			return rc;
-		len -= (uint32_t)n;
+		have += (uint32_t)n;
 	}
 	return 0;
 }
 
-static int put_card(struct output *o, struct entry *e, const struct fw89_contact *c) {
+/* A card of the new file: text if it is a new one, else the present file has it at e.off. */
+struct slot {
+	struct entry e;
+	uint32_t hash; /* import: of the numbers, the e-mail and the note */
+	char *name, *text;
+};
+
+static int make_text(struct slot *s, const struct fw89_contact *c) {
 	char buf[VCARD_MAX];
 	int len = vcard_write(c, buf, sizeof(buf));
 	if (len < 0)
 		return len;
-	e->len = (unsigned)len & 0xFFF;
-	return emit(o, buf, (size_t)len);
+	if (!(s->text = malloc((size_t)len)))
+		return -ENOMEM;
+	memcpy(s->text, buf, (size_t)len);
+	s->e.len = (uint16_t)len;
+	set_keys(&s->e, c);
+	return 0;
 }
 
-/*
- * Writes the file of list's cards and makes list the index; frees it on an error. The cards come
- * from the present file, from fd at their offsets, or from c.
- */
-static int replace(struct entry *list, unsigned n, int fd, const struct fw89_contact *c) {
-	char path[128], end[40];
-	struct output o = {0};
-	int own = -1, rc = store_path(path);
-	if (!rc && ncards && (own = store_open()) < 0)
-		rc = own;
-	if (!rc && !(o.u = fw89_fs_begin(path)))
+struct rewrite {
+	struct output o;
+	struct slot *list;
+	unsigned n, at;
+	char buf[FILE_BLOCK];
+};
+_Static_assert(FILE_BLOCK >= VCARD_MAX, "a card fits");
+
+static int write_begin(struct rewrite *w, struct slot *list, unsigned n) {
+	char path[128];
+	int rc = store_path(path);
+	w->o = (struct output){0};
+	w->list = list;
+	w->n = n;
+	w->at = 0;
+	if (!rc && !(w->o.u = fw89_fs_begin(path)))
 		rc = -errno;
-	for (unsigned i = 0; !rc && i < n;) {
-		struct entry *e = &list[i];
-		uint32_t off = e->off;
-		if (e->from == FROM_FILE) {
-			uint32_t len = 0;
-			/* Neighbours stay neighbours: one copy for a run of them. */
-			while (i < n && list[i].from == FROM_FILE && list[i].off == off + len) {
-				list[i].off = o.pos + len;
-				len += list[i++].len;
-			}
-			rc = copy(&o, own, off, len);
-			continue;
-		}
-		struct fw89_contact *read = NULL;
-		if (e->from == FROM_IMPORT) {
-			read = malloc(sizeof(*read));
-			rc = read ? read_card(fd, off, read) : -ENOMEM;
-		}
-		e->off = o.pos;
-		if (!rc)
-			rc = put_card(&o, e, read ? read : c);
-		e->from = FROM_FILE;
-		free(read);
-		i++;
+	return rc;
+}
+
+/* The next card, or a block of those that are neighbours in the present file, which own is. */
+static int write_next(struct rewrite *w, int own) {
+	struct slot *s = &w->list[w->at];
+	uint32_t off = s->e.off, pos = w->o.pos, len = 0;
+	if (s->text) {
+		s->e.off = pos;
+		w->at++;
+		return emit(&w->o, s->text, s->e.len);
 	}
-	if (own >= 0)
-		close(own);
-	uint32_t cards_len = o.pos;
+	for (; w->at < w->n; w->at++, len += s->e.len) {
+		s = &w->list[w->at];
+		if (s->text || s->e.off != off + len || len + s->e.len > sizeof(w->buf))
+			break;
+		s->e.off = pos + len;
+	}
+	int rc = read_at(own, off, w->buf, len);
+	return rc ? rc : emit(&w->o, w->buf, len);
+}
+
+/* Puts the new file in place of the present one, or drops it if rc is an error already. */
+static int write_end(struct rewrite *w, int rc) {
+	char path[128], end[40];
+	struct entry *index = NULL;
+	uint32_t cards_len = w->o.pos;
+	if (!w->o.u)
+		return rc;
+	if (!rc)
+		rc = store_path(path);
+	if (!rc && !(index = malloc((w->n + 1) * sizeof(*index))))
+		rc = -ENOMEM;
 	if (!rc) {
-		int len = snprintf(end, sizeof(end), VCARD_END_MARK "%u:%08lx\r\n", n, (unsigned long)o.crc);
-		rc = emit(&o, end, (size_t)len);
+		int len = snprintf(
+		        end, sizeof(end), VCARD_END_MARK "%u:%08lx\r\n", w->n, (unsigned long)w->o.crc);
+		rc = emit(&w->o, end, (size_t)len);
 	}
-	if (o.u && rc)
-		fw89_fs_abort(o.u);
-	else if (o.u)
-		rc = fw89_fs_commit(o.u);
+	if (rc)
+		fw89_fs_abort(w->o.u);
+	else
+		rc = fw89_fs_commit(w->o.u);
+	w->o.u = NULL;
 	if (rc) {
-		free(list);
+		free(index);
 		return rc;
 	}
+	for (unsigned i = 0; i < w->n; i++)
+		index[i] = w->list[i].e;
 	free(cards);
-	cards = list;
-	ncards = n;
+	cards = index;
+	ncards = w->n;
 	cards_end = cards_len;
 	file_seen(path);
 	generation++;
 	return 0;
 }
 
+static int replace(struct slot *list, unsigned n) {
+	struct rewrite *w = malloc(sizeof(*w));
+	if (!w)
+		return -ENOMEM;
+	int own = -1, rc = write_begin(w, list, n);
+	if (!rc && ncards && (own = store_open()) < 0)
+		rc = own;
+	while (!rc && w->at < n)
+		rc = write_next(w, own);
+	if (own >= 0)
+		close(own);
+	rc = write_end(w, rc);
+	free(w);
+	return rc;
+}
+
 static bool field_ok(const char *s, size_t cap) {
 	return strnlen(s, cap) < cap;
+}
+
+/* Whether something is left of a name once it is read back: text() in vcard.c. */
+static bool name_ok(const char *s) {
+	while (*s && ((unsigned char)*s <= ' ' || *s == 0x7F))
+		s++;
+	return *s != 0;
 }
 
 static int check(const struct fw89_contact *c) {
 	char number[FW89_NUMBER_MAX + 1];
 	if (!field_ok(c->name, sizeof(c->name)) || !field_ok(c->email, sizeof(c->email)) ||
-	        !field_ok(c->note, sizeof(c->note)) || !c->name[strspn(c->name, " ")])
+	        !field_ok(c->note, sizeof(c->note)) || !name_ok(c->name))
 		return -EINVAL;
 	for (unsigned i = 0; i < FW89_CONTACT_NUMBERS; i++)
 		if (!field_ok(c->numbers[i].number, sizeof(c->numbers[i].number)) ||
@@ -566,7 +619,7 @@ static int place(const char *name, unsigned *out) {
 int fw89_contact_save(struct fw89_contact *c) {
 	int rc = check(c);
 	if (!rc)
-		rc = load();
+		rc = job ? -EBUSY : load();
 	if (rc)
 		return rc;
 	const struct entry *old = by_id(c->id);
@@ -577,200 +630,260 @@ int fw89_contact_save(struct fw89_contact *c) {
 	unsigned at, n = 0;
 	if ((rc = place(c->name, &at)))
 		return rc;
-	struct entry *list = malloc((ncards + 1) * sizeof(*list));
-	if (!list)
-		return -ENOMEM;
-	struct entry e = {.id = old ? old->id : new_id(), .from = FROM_MEMORY};
-	set_keys(&e, c);
-	for (unsigned i = 0; i <= ncards; i++) {
+	struct slot *list = calloc(ncards + 1, sizeof(*list)), new = {.e.id = old ? old->id : new_id()};
+	rc = list ? make_text(&new, c) : -ENOMEM;
+	for (unsigned i = 0; !rc && i <= ncards; i++) {
 		if (i == at)
-			list[n++] = e;
+			list[n++] = new;
 		if (i < ncards && &cards[i] != old)
-			list[n++] = cards[i];
+			list[n++].e = cards[i];
 	}
-	rc = replace(list, n, -1, c);
 	if (!rc)
-		c->id = e.id;
+		rc = replace(list, n);
+	free(new.text);
+	free(list);
+	if (!rc)
+		c->id = new.e.id;
 	return rc;
 }
 
 int fw89_contact_delete(uint32_t id) {
-	int rc = load();
+	int rc = job ? -EBUSY : load();
 	if (rc)
 		return rc;
 	const struct entry *old = by_id(id);
 	if (!old)
 		return -ENOENT;
-	struct entry *list = malloc(ncards * sizeof(*list));
+	struct slot *list = calloc(ncards, sizeof(*list));
 	if (!list)
 		return -ENOMEM;
 	unsigned n = 0;
 	for (unsigned i = 0; i < ncards; i++)
 		if (&cards[i] != old)
-			list[n++] = cards[i];
-	return replace(list, n, -1, NULL);
+			list[n++].e = cards[i];
+	rc = replace(list, n);
+	free(list);
+	return rc;
 }
 
 /* --- Files -------------------------------------------------------------------------------- */
 
-struct named {
-	char *name;
-	struct entry e;
+/*
+ * An import, a piece at a time: the names of the contacts there are, then the file's cards, each
+ * put in its place among them unless it is known, then the new file. Nothing stays open between
+ * the pieces but the .tmp of the new file, so that the card can go to a PC meanwhile.
+ */
+enum phase {
+	OWN,
+	READ,
+	WRITE,
 };
 
-static int by_name(const void *a, const void *b) {
-	const struct named *x = a, *y = b;
-	int c = tx_collate(x->name, y->name);
-	if (c)
-		return c;
-	if (x->e.from != y->e.from)
-		return x->e.from < y->e.from ? -1 : 1;
-	return x->e.off < y->e.off ? -1 : x->e.off > y->e.off;
-}
+struct fw89_contact_job {
+	enum phase phase;
+	char *path;
+	off_t size;
+	time_t time;
+	uint32_t generation;
+	struct slot *list;
+	unsigned n, cap, own; /* own: contacts of the phone listed */
+	struct fw89_contact c;
+	struct fw89_contact_import out;
+	struct vcard_reader r;
+	struct rewrite w; /* its buf is the reader's too, which is done by then */
+};
 
-static bool same_contact(const struct fw89_contact *a, const struct fw89_contact *b) {
+static uint32_t hash_of(const struct fw89_contact *c) {
+	uint32_t h = 0;
 	for (unsigned i = 0; i < FW89_CONTACT_NUMBERS; i++)
-		if (strcmp(a->numbers[i].number, b->numbers[i].number))
-			return false;
-	return !strcmp(a->name, b->name) && !strcmp(a->email, b->email) && !strcmp(a->note, b->note);
+		h = vcard_crc32(h, c->numbers[i].number, strlen(c->numbers[i].number) + 1);
+	h = vcard_crc32(h, c->email, strlen(c->email) + 1);
+	return vcard_crc32(h, c->note, strlen(c->note));
 }
 
-static int add_named(struct named **list, unsigned *n, unsigned *cap, const char *name,
-        const struct entry *e) {
-	if (*n == *cap) {
-		struct named *more = realloc(*list, (*cap + 64) * sizeof(*more));
+/* Lists j->c after the contacts with a name up to its own. */
+static int put_slot(fw89_contact_job *j, struct slot *s) {
+	unsigned lo = 0, hi = j->n;
+	if (j->phase == OWN)
+		lo = hi; /* sorted already */
+	while (lo < hi) {
+		unsigned mid = (lo + hi) / 2;
+		if (tx_collate(j->list[mid].name, j->c.name) <= 0)
+			lo = mid + 1;
+		else
+			hi = mid;
+	}
+	s->hash = hash_of(&j->c);
+	if (j->phase == READ) {
+		set_keys(&s->e, &j->c);
+		for (unsigned i = lo; i > 0 && !strcmp(j->list[i - 1].name, j->c.name); i--)
+			if (j->list[i - 1].hash == s->hash &&
+			        !memcmp(j->list[i - 1].e.key, s->e.key, sizeof(s->e.key))) {
+				j->out.known++;
+				return 0;
+			}
+		if (j->n == FW89_CONTACTS_MAX)
+			return -E2BIG;
+	}
+	if (j->n == j->cap) {
+		struct slot *more = realloc(j->list, (j->cap + 64) * sizeof(*more));
 		if (!more)
 			return -ENOMEM;
-		*list = more;
-		*cap += 64;
+		j->list = more;
+		j->cap += 64;
 	}
-	char *copy_of = strdup(name);
-	if (!copy_of)
+	if (!(s->name = strdup(j->c.name)))
 		return -ENOMEM;
-	(*list)[(*n)++] = (struct named){copy_of, *e};
+	int rc = j->phase == READ ? make_text(s, &j->c) : 0;
+	if (rc) {
+		free(s->name);
+		return rc;
+	}
+	memmove(&j->list[lo + 1], &j->list[lo], (j->n - lo) * sizeof(*j->list));
+	j->list[lo] = *s;
+	j->n++;
+	if (j->phase == READ) {
+		j->out.added++;
+		j->out.cut += j->r.cut;
+	}
 	return 0;
 }
 
-static int collect(int fd, bool import, struct named **list, unsigned *n, unsigned *cap,
-        struct fw89_contact_import *out) {
-	struct vcard_reader *r = malloc(sizeof(*r));
-	struct fw89_contact c;
-	unsigned count = 0;
-	int rc;
-	if (!r)
-		return -ENOMEM;
-	vcard_reader_init(r, fd, 0);
-	while ((rc = vcard_next(r, &c)) > 0 || (import && rc == -EBADMSG)) {
-		if (rc < 0) {
-			out->failed++;
-			continue;
+static void read_from(fw89_contact_job *j, enum phase phase) {
+	j->phase = phase;
+	vcard_reader_init(&j->r, -1, 0, (uint8_t *)j->w.buf, sizeof(j->w.buf));
+	j->r.step = true;
+}
+
+/* A block of the file at fd, or a card. 1: more to do, 0: the import is done. */
+static int read_piece(fw89_contact_job *j, int fd) {
+	j->r.fd = fd;
+	int rc = vcard_next(&j->r, &j->c);
+	if (rc == -EAGAIN)
+		return 1;
+	if (rc == -EBADMSG && j->phase == READ) {
+		j->out.failed++;
+		return 1;
+	}
+	if (rc < 0)
+		return rc;
+	if (rc) {
+		struct slot s = {0};
+		if (j->phase == OWN) {
+			if (j->own == ncards)
+				return -EBADMSG;
+			s.e = cards[j->own++];
 		}
-		struct entry e = {.off = r->start, .from = FROM_IMPORT};
-		if (!import) {
-			e = cards[count];
-		} else {
-			set_keys(&e, &c);
-			out->cut += r->cut;
-			/* Far more than fit, whatever turns out to be known already. */
-			if (count == 2 * FW89_CONTACTS_MAX) {
-				rc = -E2BIG;
-				break;
-			}
+		rc = put_slot(j, &s);
+		return rc ? rc : 1;
+	}
+	if (j->phase == OWN) {
+		if (j->own != ncards)
+			return -EBADMSG;
+		read_from(j, READ);
+		return 1;
+	}
+	if (!j->out.added)
+		return j->out.known ? 0 : -EBADMSG;
+	for (unsigned i = 0; i < j->n; i++)
+		if (j->list[i].text)
+			j->list[i].e.id = new_id();
+	j->phase = WRITE;
+	rc = write_begin(&j->w, j->list, j->n);
+	return rc ? rc : 1;
+}
+
+/* The file that j reads now, where it goes on; the source must still be the same one. */
+static int open_piece(const fw89_contact_job *j) {
+	int fd = j->phase == READ ? open(j->path, O_RDONLY | O_CLOEXEC) : store_open(), rc = 0;
+	struct stat st;
+	if (fd < 0)
+		return j->phase == READ ? -errno : fd;
+	if (j->phase == READ && (fstat(fd, &st) || st.st_size != j->size || st.st_mtime != j->time))
+		rc = -EIO;
+	else if (j->phase != WRITE &&
+	         lseek(fd, (off_t)(j->r.pos + (j->r.have - j->r.at)), SEEK_SET) < 0)
+		rc = -errno;
+	if (rc)
+		close(fd);
+	return rc ? rc : fd;
+}
+
+fw89_contact_job *fw89_contact_import_start(const char *path) {
+	struct stat st;
+	int rc = job ? -EBUSY : load();
+	if (!rc && stat(path, &st))
+		rc = -errno;
+	else if (!rc && !S_ISREG(st.st_mode))
+		rc = -EBADMSG;
+	else if (!rc && st.st_size > IMPORT_MAX)
+		rc = -EFBIG;
+	fw89_contact_job *j = rc ? NULL : calloc(1, sizeof(*j));
+	if (!rc && (!j || !(j->path = strdup(path))))
+		rc = -ENOMEM;
+	if (rc) {
+		free(j);
+		errno = -rc;
+		return NULL;
+	}
+	j->size = st.st_size;
+	j->time = st.st_mtime;
+	j->generation = generation;
+	read_from(j, ncards ? OWN : READ);
+	return job = j;
+}
+
+void fw89_contact_import_cancel(fw89_contact_job *j) {
+	if (!j)
+		return;
+	write_end(&j->w, -ECANCELED);
+	for (unsigned i = 0; i < j->n; i++) {
+		free(j->list[i].name);
+		free(j->list[i].text);
+	}
+	free(j->list);
+	free(j->path);
+	free(j);
+	job = NULL;
+}
+
+int fw89_contact_import_step(fw89_contact_job *j, unsigned ms, struct fw89_contact_import *out) {
+	uint32_t from = fw89_ms();
+	int fd = -1, rc = load();
+	if (!rc && j->generation != generation)
+		rc = -EIO; /* replaced by a PC meanwhile */
+	rc = rc ? rc : 1;
+	while (rc > 0) {
+		enum phase phase = j->phase;
+		bool last = phase == WRITE && j->w.at == j->n;
+		if (!last && fd < 0 && (phase != WRITE || ncards) && (fd = open_piece(j)) < 0)
+			rc = fd;
+		else if (last)
+			rc = write_end(&j->w, 0);
+		else if (phase != WRITE)
+			rc = read_piece(j, fd);
+		else if (!(rc = write_next(&j->w, fd)))
+			rc = 1;
+		/* The present file can't be replaced while it is open. */
+		if (fd >= 0 && (phase != j->phase || (phase == WRITE && j->w.at == j->n))) {
+			close(fd);
+			fd = -1;
 		}
-		count++;
-		if ((rc = add_named(list, n, cap, c.name, &e)))
+		if (fw89_ms() - from >= ms)
 			break;
 	}
-	free(r);
-	return rc;
-}
-
-/* Drops the imported cards that are there already; a card is compared with the few before it that
-   have the same name. */
-static int drop_known(struct named *list, unsigned *n, int own, int fd, unsigned *known) {
-	struct fw89_contact *c = malloc(2 * sizeof(*c));
-	unsigned kept = 0;
-	int rc = c ? 0 : -ENOMEM;
-	for (unsigned i = 0; i < *n; i++) {
-		bool same = false;
-		if (!rc && list[i].e.from == FROM_IMPORT) {
-			bool have = false;
-			for (unsigned k = kept; !rc && !same && k > 0 && kept - k < 8; k--) {
-				struct named *b = &list[k - 1];
-				if (strcmp(b->name, list[i].name))
-					break;
-				if (!have)
-					rc = read_card(fd, list[i].e.off, &c[0]);
-				have = true;
-				if (!rc)
-					rc = read_card(b->e.from == FROM_IMPORT ? fd : own, b->e.off, &c[1]);
-				same = !rc && same_contact(&c[0], &c[1]);
-			}
-		}
-		if (same) {
-			free(list[i].name);
-			(*known)++;
-		} else {
-			list[kept++] = list[i];
-		}
+	if (fd >= 0)
+		close(fd);
+	if (rc > 0) {
+		/* Per mille, by about how long each part takes. */
+		return j->phase == OWN    ? 1 + (int)(49 * j->own / ncards)
+		       : j->phase == READ ? 50 + (int)((uint64_t)j->r.pos * 750 / ((uint64_t)j->size + 1))
+		                          : 800 + (int)(200 * j->w.at / (j->n + 1));
 	}
-	*n = kept;
-	free(c);
-	return rc;
-}
-
-int fw89_contact_import(const char *path, struct fw89_contact_import *out) {
-	memset(out, 0, sizeof(*out));
-	int rc = load();
+	*out = j->out;
 	if (rc)
-		return rc;
-	int fd = open(path, O_RDONLY | O_CLOEXEC), own = -1;
-	if (fd < 0)
-		return -errno;
-	struct named *all = NULL;
-	struct entry *list = NULL;
-	unsigned n = 0, cap = 0, before = ncards;
-	struct stat st;
-	if (fstat(fd, &st))
-		rc = -errno;
-	else if (!S_ISREG(st.st_mode))
-		rc = -EBADMSG;
-	else if (st.st_size > IMPORT_MAX)
-		rc = -EFBIG;
-	if (!rc && ncards && (own = store_open()) < 0)
-		rc = own;
-	if (!rc && own >= 0)
-		rc = collect(own, false, &all, &n, &cap, out);
-	if (!rc && n != before)
-		rc = -EBADMSG;
-	if (!rc)
-		rc = collect(fd, true, &all, &n, &cap, out);
-	if (!rc && n == before)
-		rc = -EBADMSG;
-	if (!rc) {
-		qsort(all, n, sizeof(*all), by_name);
-		rc = drop_known(all, &n, own, fd, &out->known);
-	}
-	if (!rc && n > FW89_CONTACTS_MAX)
-		rc = -E2BIG;
-	if (own >= 0)
-		close(own);
-	if (!rc && n > before && !(list = malloc(n * sizeof(*list))))
-		rc = -ENOMEM;
-	for (unsigned i = 0; i < n; i++) {
-		if (list) {
-			list[i] = all[i].e;
-			if (list[i].from == FROM_IMPORT)
-				list[i].id = new_id();
-		}
-		free(all[i].name);
-	}
-	free(all);
-	if (list)
-		rc = replace(list, n, fd, NULL);
-	close(fd);
-	if (!rc)
-		out->added = n - before;
+		out->added = out->cut = 0;
+	fw89_contact_import_cancel(j);
 	return rc;
 }
 
@@ -783,17 +896,20 @@ int fw89_contact_export(const char *path) {
 	int fd = store_open();
 	if (fd < 0)
 		return fd;
-	struct output o = {.u = fw89_fs_begin(path)};
-	if (!o.u) {
-		rc = -errno;
-		close(fd);
-		return rc;
+	struct output o = {0};
+	char *buf = malloc(EXPORT_BLOCK);
+	rc = !buf ? -ENOMEM : !(o.u = fw89_fs_begin(path)) ? -errno : 0;
+	while (!rc && o.pos < cards_end) {
+		uint32_t off = o.pos, len = cards_end - off;
+		len = len < EXPORT_BLOCK ? len : EXPORT_BLOCK;
+		if (!(rc = read_at(fd, off, buf, len)))
+			rc = emit(&o, buf, len);
 	}
-	rc = copy(&o, fd, 0, cards_end);
+	free(buf);
 	close(fd);
-	if (rc)
+	if (rc && o.u)
 		fw89_fs_abort(o.u);
-	else
+	else if (!rc)
 		rc = fw89_fs_commit(o.u);
 	return rc ? rc : (int)ncards;
 }
@@ -813,6 +929,7 @@ int fw89_contact_set_aside(char *path, size_t len) {
 			continue;
 		if (rename(from, to))
 			return -errno;
+		damaged = false;
 		snprintf(path, len, "%s", to);
 		generation++;
 		return 0;

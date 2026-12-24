@@ -158,6 +158,17 @@ static void blocked_sim(void) {
 	puk_left = -1;
 	on_pin_result(NULL, SIEGSM_PIN_BLOCKED, 0);
 	assert(puk_event.result == TELEPHONY_PIN_ASKED && !puk_event.tries);
+
+	/* No answer: the tries read again. A PUK that was taken all the same leads to the PIN. */
+	pin_left = 0;
+	unsigned pins = asks;
+	on_puk_result(NULL, SIEGSM_PIN_ERROR, 8);
+	assert(puk_event.result == TELEPHONY_PIN_ERROR && puk_event.tries == 8 && asks == pins);
+	pin_left = 3;
+	on_puk_result(NULL, SIEGSM_PIN_ERROR, 10);
+	assert(asks == pins + 1 && pin_event.result == TELEPHONY_PIN_ASKED && pin_event.tries == 3);
+	on_pin_result(NULL, SIEGSM_PIN_ERROR, 2);
+	assert(pin_event.result == TELEPHONY_PIN_ERROR && pin_event.tries == 2 && unblocks == 1);
 	stack_status.registration = L23_SEARCHING;
 }
 

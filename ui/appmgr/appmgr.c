@@ -242,6 +242,7 @@ static void leave_fg(void) {
 		return;
 	struct fw89_app *a = fg;
 	fg = NULL;
+	fw89_ringtone_stop(); /* one on trial in it */
 	if (a->def->pause)
 		a->def->pause(a);
 }
@@ -487,7 +488,7 @@ fw89_screen *ui_front(void) {
 		return ui_bt_screen();
 #endif
 	if (fg && fg->top)
-		return fg->top;
+		return ui_ussd_over(fg) ? ui_ussd_screen() : fg->top;
 	if (ui_dial_shown)
 		return ui_dial_screen();
 	return menu_open ? menu_s : home_s;
@@ -1791,6 +1792,7 @@ static void dispatch(const struct fw89_key *k) {
 	        k->role == FW89_ROLE_PLAY_PAUSE))
 		return;
 	if (!UI_SHELL_ONLY && ui_sysmodal_get() == UI_SYS_ALARM) {
+		release_pressed();
 		ui_alarm_key(k);
 		return;
 	}
@@ -1911,8 +1913,10 @@ void ui_appmgr_key(const struct fw89_key *raw) {
 	unload_closed(); /* the keys of one loop round come without a tick between them */
 	struct fw89_key k = *raw;
 	struct held *h = held_key(raw);
-	if (raw->type == FW89_KEY_PRESS)
+	if (raw->type == FW89_KEY_PRESS) {
 		ui_layer_close_transient();
+		ui_ring_key();
+	}
 	if (h && raw->type == FW89_KEY_PRESS) {
 		h->down = true;
 		h->direct = keys_direct(raw) || (h == &held_star && !terminal_front());

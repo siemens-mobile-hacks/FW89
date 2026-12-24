@@ -75,15 +75,27 @@ Facts 1–12 are the EL71's; fact 13 shows the S75 and S68 run the same sequence
    OK is still seen 22 ETU or more after the write (only a stall longer than 12 ETU, an FIQ or
    an emulator host stall, can make it so), the send fails with -EIO instead of losing the answer.
 8. An exchange that fails on the line (-ETIMEDOUT, -EIO) is retried, up to twice: the card is
-   deactivated, activated again after 92 ms (ATR, PPS), the DF path and EF of the last successful
-   SELECTs are selected again (GSM 11.11 6.2 file IDs: 3F MF, 7F DF, 5F DF below it, others EF),
-   CHV1 is verified again with the PIN that last passed, and for a GET RESPONSE the command
+   deactivated, activated again after 92 ms (ATR, PPS), CHV1 is verified again with the PIN that
+   last passed, the DF path and EF of the last successful SELECTs are selected again (GSM 11.11
+   6.2 file IDs: 3F MF, 7F DF, 5F DF below it, others EF), and for a GET RESPONSE the command
    before it is repeated. PIN commands and INCREASE are not repeated. A card started again after
    a stop gets its selection back the same way. Only then does layer23 see 6F 00, and
    services/telephony tries the card again 5 s later, then every 60 s. SieGSM's
    `mobile-plmn-sim-insert.patch` lets the phone register again after that (without it the PLMN
    selection stays in "A6 no SIM"). `fw89 sim lose N` makes the
    line lose the card's answer to the next N commands, to test this.
+   The PIN goes to the card once per reset, only to the card that accepted it (the same EF-ICCID)
+   and only with all three tries left (read from the MF). It is forgotten when no ATR comes, and at
+   the first VERIFY, CHANGE, DISABLE, ENABLE or UNBLOCK of CHV1 that is refused or not answered, this
+   one included. The phone then asks the user (`sim_take_pin_lost()`). A PUK is never sent again.
+
+   This replay is FW89's own, as is the reset. The EL71v45 has neither. Its driver activates a card
+   again only during the start (card states 3 to 5; A0578FB0, A0579408) and otherwise reports the
+   error. After each start its card state 5 (A0CCA918) asks a hook for a stored PIN (A0CED9D4,
+   A0D338C0, A0628474), which always answers that there is none, and the hooks that would keep or
+   clear one (A0628488, A0628484) are empty; so state 8 (A0CCAA64) waits for the user. After every CHV
+   command, also a failed one, it reads the tries with STATUS (A0CED78E), and with none left it waits
+   for the PUK in state 9 (A0CCAC16).
 9. A SIM menu command (TERMINAL PROFILE, FETCH, TERMINAL RESPONSE, ENVELOPE) comes from its own
    thread. While layer23 has yet to fetch a response (9F xx), which the card drops at any other
    command, it waits without the lock: 0.5 s at most after the 9F xx, and it gives up with -EBUSY

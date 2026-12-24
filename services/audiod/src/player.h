@@ -75,6 +75,9 @@ struct player_out_ops {
 	void (*aac_source)(unsigned rate, unsigned bitrate);
 	unsigned (*aac_limit)(void);
 	unsigned (*preferred_rate)(void);
+	/* With on, the output is the phone's own although a wireless sink is connected. Called while
+	 * nothing plays. */
+	void (*local)(void *ctx, bool on);
 	unsigned int fixed_rate; /* 0 selects the closest supported output rate. */
 	bool mono; /* Mix before resampling when the output cannot use stereo. */
 };
@@ -143,6 +146,8 @@ int player_set_output(struct player *p, unsigned int output);
 int player_beep(struct player *p, unsigned int id);
 /* One round of a built-in ringtone (enum audiod_ring_tone). */
 int player_ring_tone(struct player *p, unsigned int tone);
+/* Ends the beep or tone that sounds. */
+void player_beep_stop(struct player *p);
 /* tone: AUDIOD_REQ_TONE's value (AUDIOD_TONE()). */
 int player_tone(struct player *p, uint32_t tone);
 /* A stock SRT tone: AUDIOD_SRT()'s value; 0 stops it. */

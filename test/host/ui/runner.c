@@ -58,6 +58,7 @@
  *                        waits the rest at LEVEL (6.5, 52, 104 or 208 MHz)
  *   imei DIGITS|unknown  the IMEI platform/imei.h gives from now on (at first the emulator's
  *                        default test one, 490154203237518)
+ *   text @KEY|TEXT       (host) a visible label reads so: the string KEY, or TEXT
  *   host-only LINE       LINE here only (the emulator skips it); emu-only LINE is skipped here
  * The screen is written to OUT/<P>NAME.png either way. Exit status 1 on any mismatch.
  * Every SDK function is linked in through the API table (sdk/fw89_api_table.h).
@@ -714,6 +715,17 @@ static int split(char *line, char *argv[], int max) {
 	return n;
 }
 
+static bool shows(const lv_obj_t *o, const char *text) {
+	if (lv_obj_is_hidden(o))
+		return false;
+	if (lv_obj_check_type(o, &lv_label_class) && !strcmp(lv_label_get_text(o), text))
+		return true;
+	for (uint32_t i = 0; i < lv_obj_get_child_count(o); i++)
+		if (shows(lv_obj_get_child(o, (int32_t)i), text))
+			return true;
+	return false;
+}
+
 static void fail(const char *walk, int lineno, const char *what) {
 	printf("FAIL %s:%d: %s\n", walk, lineno, what);
 	failures++;
@@ -925,6 +937,13 @@ int main(int argc, char *argv[]) {
 				tel_reply = -errs[i].err;
 				pthread_mutex_unlock(&tel_lock);
 			}
+		} else if (!strcmp(av[0], "text") && ac >= 2) {
+			for (int i = 2; i < ac; i++) /* words, as split() left them */
+				av[i][-1] = ' ';
+			const char *text = av[1][0] == '@' ? ui_tr(av[1] + 1) : av[1];
+			if (!shows(lv_screen_active(), text) && !shows(lv_layer_top(), text) &&
+			        !shows(lv_layer_sys(), text))
+				fail(walk, lineno, "the text is not on the screen");
 		} else if (!strcmp(av[0], "ussd") && ac == 3) {
 			if (!strcmp(av[1], "expect")) {
 				const char *text = av[2][0] == '@' ? ui_tr(av[2] + 1) : av[2];

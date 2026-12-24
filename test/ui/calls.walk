@@ -218,6 +218,13 @@ shot pin-two-left
 type 1234
 key center
 saw pin
+# The tries a silent card has left, or that nobody knows.
+pin error 2
+expect home+pin
+shot pin-failed-tries
+type 1234
+key center
+saw pin
 pin error 0
 expect home+pin
 shot pin-failed
@@ -274,8 +281,26 @@ key soft_left
 type 87654321
 key soft_left
 saw unblock 12345678 87654321
+puk error 8
+shot puk-failed-tries
+type 12345678
+key center
+type 1234
+key center
+type 1234
+key center
+saw unblock 12345678 1234
 puk error 0
 shot puk-failed
+# The answer was lost, but the card took the PUK: its PIN is next.
+puk error 10
+pin asked 3
+shot puk-taken
+type 4321
+key center
+saw pin
+pin blocked 0
+puk asked 9
 type 12345678
 key center
 type 1234

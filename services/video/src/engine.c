@@ -138,6 +138,8 @@ struct video {
 
 	/* With mu: commands, view, the shown frame, state, info and stats. */
 	bool quit, want_play, seek_req;
+	bool rung;        /* a ringtone paused the sound, and audiod goes on with it after that */
+	bool rung_paused; /* but the user paused meanwhile */
 	uint32_t seek_ms;
 	int view_box_w, view_box_h, view_turns, view_w, view_h;
 	unsigned int view_gen;
@@ -1191,9 +1193,11 @@ static void audio_poll(struct video *v) {
 		v->a.underruns = st.underruns;
 	}
 	if (st.state == AUDIOD_PAUSED && v->playing) {
-		/* A headset unplug can pause audiod independently. Let the command
+		/* A headset unplug or a ringtone can pause audiod independently. Let the command
 		 * loop pause the picture too, releasing the clock and CPU hold. */
 		pthread_mutex_lock(&v->mu);
+		if (v->want_play)
+			v->rung = st.flags & AUDIOD_FLAG_RINGING;
 		v->want_play = false;
 		pthread_mutex_unlock(&v->mu);
 		return;
@@ -2210,6 +2214,27 @@ static void step(struct video *v) {
 
 static void do_seek(struct video *v, uint32_t ms);
 
+/* While paused: after the ringtone the picture goes on with the sound, or stays with it. */
+static void rung_poll(struct video *v) {
+	pthread_mutex_lock(&v->mu);
+	bool rung = v->rung, paused = v->rung_paused;
+	v->rung_paused = false;
+	pthread_mutex_unlock(&v->mu);
+	if (paused && audio_ours(v) > 0)
+		audiod_call(v, AUDIOD_REQ_PAUSE, NULL, 0, NULL);
+	struct audiod_status st;
+	if (!rung || audiod_call(v, AUDIOD_REQ_STATUS, NULL, 0, &st) != 0)
+		return;
+	bool ours = v->a.started && st.track == v->a.track;
+	if (ours && st.state == AUDIOD_PAUSED && st.flags & AUDIOD_FLAG_RINGING)
+		return;
+	pthread_mutex_lock(&v->mu);
+	if (v->rung && ours && st.state == AUDIOD_PLAYING)
+		v->want_play = true;
+	v->rung = false;
+	pthread_mutex_unlock(&v->mu);
+}
+
 static void do_play(struct video *v, bool play) {
 	if (v->a.started && !v->a.failed && !v->a.done && !audio_ours(v)) {
 		clock_to_system(v);
@@ -2230,7 +2255,10 @@ static void do_play(struct video *v, bool play) {
 			v->aclk_t = now_ms();
 		}
 	}
-	if (v->a.started && !v->a.failed && !v->a.done)
+	pthread_mutex_lock(&v->mu);
+	bool rung = v->rung; /* a pause now would be the user's to audiod */
+	pthread_mutex_unlock(&v->mu);
+	if (v->a.started && !v->a.failed && !v->a.done && (play || !rung))
 		audiod_call(v, play ? AUDIOD_REQ_PLAY : AUDIOD_REQ_PAUSE, NULL, 0, NULL);
 	if (play && v->state != VIDEO_PLAYING)
 		set_state(v, VIDEO_PLAYING);
@@ -2348,6 +2376,7 @@ static void *engine_main(void *arg) {
 		if (gen != v->last_gen && !v->playing && v->last->data[0])
 			show(v, v->last, v->pos_ms);
 		if (!v->playing) {
+			rung_poll(v);
 			wait_ms(v, 200);
 			continue;
 		}
@@ -2911,6 +2940,8 @@ void video_set_view(struct video *v, int box_w, int box_h, int turns, int *w, in
 
 static int command(struct video *v, bool play) {
 	pthread_mutex_lock(&v->mu);
+	v->rung_paused = v->rung && !play;
+	v->rung = false;
 	v->want_play = play;
 	pthread_cond_broadcast(&v->cv);
 	pthread_mutex_unlock(&v->mu);

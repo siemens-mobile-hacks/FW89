@@ -144,6 +144,7 @@ struct player {
 	struct audiod_eq eq;
 	struct audiod_beep_gen beep;
 	int beep_req; /* a beep's id and level, a tone's value | BEEP_REQ_TONE, -1 for none */
+	bool beep_off; /* the beep that sounds ends; the output thread mixes it without the lock */
 	bool srt_pending; /* an SRT request waits for the output thread */
 	uint32_t srt_req;  /* AUDIOD_SRT()'s value; 0 stops the tone */
 	bool srt_on;       /* a tone plays: the next playback stops it first */
@@ -1410,6 +1411,10 @@ static void *output_main(void *arg) {
 				printf("audiod: srt %d\n", err);
 			continue;
 		}
+		if (p->beep_off) {
+			p->beep_off = false;
+			audiod_beep_init(&p->beep);
+		}
 		if (p->beep_req >= 0)
 			srt_stop(p);
 		/* The phone's key click is the stock's: over anything that plays. */
@@ -2404,6 +2409,14 @@ int player_ring_tone(struct player *p, unsigned int tone) {
 	pthread_cond_broadcast(&p->out_cv);
 	pthread_mutex_unlock(&p->mu);
 	return 0;
+}
+
+void player_beep_stop(struct player *p) {
+	pthread_mutex_lock(&p->mu);
+	p->beep_req = -1;
+	p->beep_off = true;
+	pthread_cond_broadcast(&p->out_cv);
+	pthread_mutex_unlock(&p->mu);
 }
 
 int player_tone(struct player *p, uint32_t tone) {

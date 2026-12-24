@@ -121,6 +121,14 @@ static void puk_asked(void) {
 	printf("telephony: puk asked (%d tries)\n", tries);
 }
 
+/* The PIN's tries before the user types it. */
+static void pin_asked(int tries) {
+	struct telephony_pin_result r = {TELEPHONY_PIN_ASKED, (uint8_t)tries};
+
+	bus_publish(bus, BUS_TOPIC_TELEPHONY, TELEPHONY_EVT_PIN, &r, sizeof(r));
+	printf("telephony: pin asked (%d tries)\n", tries);
+}
+
 static void on_pin_result(void *ctx, enum siegsm_pin_result result, uint8_t tries) {
 	(void)ctx;
 	_Static_assert((int)SIEGSM_PIN_OK == TELEPHONY_PIN_OK &&
@@ -145,6 +153,9 @@ static void on_puk_result(void *ctx, enum siegsm_pin_result result, uint8_t trie
 	if (bus)
 		bus_publish(bus, BUS_TOPIC_TELEPHONY, TELEPHONY_EVT_PUK, &r, sizeof(r));
 	printf("telephony: puk %s (%u tries)\n", names[result], tries);
+	/* The answer was lost, but the card took the PUK: the PIN is asked for from here. */
+	if (bus && result == SIEGSM_PIN_ERROR && l1_pin_tries() > 0)
+		pin_asked(l1_pin_tries());
 }
 
 static void on_network_time(void *ctx, const struct siegsm_network_time *t) {
@@ -184,11 +195,10 @@ static void publish(const struct telephony_status *now) {
 	/* Before the status, which opens the dialog. */
 	if (now->registration == TELEPHONY_PIN_REQUIRED &&
 	    (!have_last || last.registration != TELEPHONY_PIN_REQUIRED) && l1_pin_tries() >= 0) {
-		struct telephony_pin_result r = {TELEPHONY_PIN_ASKED, (uint8_t)l1_pin_tries()};
+		int tries = l1_pin_tries();
 
-		bus_publish(bus, BUS_TOPIC_TELEPHONY, TELEPHONY_EVT_PIN, &r, sizeof(r));
-		printf("telephony: pin asked (%u tries)\n", r.tries);
-		if (r.tries == 0)
+		pin_asked(tries);
+		if (tries == 0)
 			puk_asked();
 	}
 	bus_publish(bus, BUS_TOPIC_TELEPHONY, TELEPHONY_EVT_STATUS, now, sizeof(*now));

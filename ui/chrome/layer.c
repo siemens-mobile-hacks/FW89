@@ -114,6 +114,9 @@ static const char *pin_message(void) {
 				return ui_trn(puk ? "ui.puk_wrong_tries" : "ui.pin_tries", tries, buf, sizeof(buf));
 			return ui_tr(puk ? "ui.puk_wrong" : "ui.pin_wrong");
 		case PIN_FAILED:
+			if (tries > 0)
+				return ui_trn(puk ? "ui.puk_failed_tries" : "ui.pin_failed_tries", tries, buf,
+				        sizeof(buf));
 			return ui_tr("ui.pin_failed");
 		case PIN_DIFFER:
 			return ui_tr("ui.puk_differ");
@@ -262,9 +265,9 @@ bool ui_pin_key(const struct fw89_key *k) {
 void ui_pin_result(uint8_t result, uint8_t tries) {
 	if (result == FW89_PIN_BLOCKED)
 		L.pin_tries = 0;
-	else if (result == FW89_PIN_ASKED || (result == FW89_PIN_WRONG && tries))
+	else if (result == FW89_PIN_ASKED || tries)
 		L.pin_tries = tries;
-	else if (result != FW89_PIN_ERROR)
+	else
 		L.pin_tries = -1;
 	if (L.modal != UI_SYS_PIN)
 		return;
@@ -275,7 +278,12 @@ void ui_pin_result(uint8_t result, uint8_t tries) {
 		return;
 	}
 	if (result == FW89_PIN_ASKED) {
-		if (L.pin_state == PIN_EDIT)
+		if (L.pin_stage != PIN_ENTER) {
+			/* The card took a PUK whose answer was lost: "did not answer" stays, with the PIN's tries. */
+			pin_wipe();
+			L.pin_stage = PIN_ENTER;
+			pin_show();
+		} else if (L.pin_state == PIN_EDIT)
 			pin_show();
 		return;
 	}
@@ -300,7 +308,7 @@ void ui_puk_result(uint8_t result, uint8_t tries) {
 		L.pin_tries = 0;
 		if (result == FW89_PIN_BLOCKED)
 			L.puk_tries = 0;
-		else if (result != FW89_PIN_ERROR)
+		else
 			L.puk_tries = tries ? tries : -1;
 	}
 	if (L.modal != UI_SYS_PIN)
@@ -909,9 +917,19 @@ static void build_modal(void) {
 			char time[16];
 			c = ui_dialog_card(area, FW89_ICON_ALARM, UI_C_SEMANTIC_INFO, ui_alarm_label());
 			ui_clock_text(time, sizeof(time));
-			lv_obj_t *t = ui_label(c, UI_T_DISPLAY, UI_C_DIALOG_FOREGROUND, time);
+			char *half = strchr(time, ' '); /* "2:41 PM" */
+			if (half)
+				*half++ = '\0';
+			lv_obj_t *t = ui_row(c, UI_SPACE_S);
 			lv_obj_set_width(t, LV_PCT(100));
-			lv_obj_set_style_text_align(t, LV_TEXT_ALIGN_CENTER, 0);
+			lv_obj_set_flex_align(
+			        t, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_CENTER);
+			ui_label(t, UI_T_DISPLAY, UI_C_DIALOG_FOREGROUND, time);
+			if (half) {
+				lv_obj_t *ap = ui_label(t, UI_T_TITLE, UI_C_DIALOG_FOREGROUND, half);
+				lv_obj_set_height(ap, LV_SIZE_CONTENT);
+				lv_obj_set_style_pad_bottom(ap, (UI_TYPE_DISPLAY_LINE - UI_TYPE_TITLE_LINE) / 4, 0);
+			}
 			text[0] = '\0';
 			l = ui_tr("alarm.snooze");
 			r = ui_tr("alarm.stop");
@@ -941,9 +959,11 @@ bool ui_sysmodal_under_call(void) {
 	return L.modal != UI_SYS_BOOT && L.modal != UI_SYS_SHUTDOWN && L.modal != UI_SYS_CHARGING;
 }
 
-/* The battery-empty countdown only makes room while the phone rings. */
+/* The battery-empty countdown only makes room while the phone rings. An alarm rings over an ended
+   call's screen only. */
 static bool modal_hidden(void) {
 	return ui_call_shown && L.modal != UI_SYS_NONE && ui_sysmodal_under_call() &&
+	       L.modal != UI_SYS_ALARM &&
 	       (L.modal != UI_SYS_BATTERY_EMPTY || ui_call_ringing());
 }
 

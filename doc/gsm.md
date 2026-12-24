@@ -116,12 +116,13 @@ block between messages.
   the SDK hands it on as `FW89_EV_TELEPHONY`.
 - **PIN:** a SIM with PIN1 on makes the registration `TELEPHONY_PIN_REQUIRED` (`telephony: pin
   required`). `fw89_telephony_pin()` goes to layer23's thread; `FW89_EV_PIN` reports `FW89_PIN_OK`,
-  `WRONG` (tries left from the card's STATUS, 0 when unknown), `BLOCKED`, `ERROR` (no answer) or
-  `ASKED`.
+  `WRONG` (tries left from the card's STATUS, 0 when unknown), `BLOCKED`, `ERROR` (no answer or
+  no verdict; the tries as for `WRONG`, because the card may have counted one) or `ASKED`. An entry
+  whose result is unknown is never sent again: SieGSM reads the tries and waits for the user.
 - **PUK:** a blocked PIN, at start or after the last wrong try, sends `FW89_EV_PUK` with `ASKED` and
   the PUK's own tries. `fw89_telephony_unblock()` gives the card the PUK and a new PIN once;
   `FW89_EV_PUK` reports `OK`, `WRONG` (tries left), `BLOCKED` (the SIM is unusable for good) or
-  `ERROR`. The call answers `-EPERM` unless the PIN is blocked and a PUK try is left. The console
+  `ERROR` (tries as well; `FW89_EV_PIN` with `ASKED` follows when the card took the PUK after all). The call answers `-EPERM` unless the PIN is blocked and a PUK try is left. The console
   shows results and tries, never a PIN or PUK: `telephony: puk asked|ok|wrong|blocked for good|not
   judged (<n> tries)`.
 - **Time:** the network's MM INFORMATION or GMM INFORMATION gives its time, its zone or both

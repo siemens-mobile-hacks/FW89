@@ -13,14 +13,16 @@ void ui_ring_call(bool ringing, bool answered);
 void ui_ring_waiting(void);
 void ui_ring_message(void);
 void ui_ring_alarm(bool on);
+/* An alarm during a call, which has the sound. */
+void ui_ring_alarm_in_call(void);
 /* A call rings or vibrates; ui_ring_silence() ends that, not the call. */
 bool ui_ring_on(void);
 void ui_ring_silence(void);
+/* Any key: a message's tone ends. */
+void ui_ring_key(void);
 uint32_t ui_ring_tick(void);
 /* The profiles and ringtones as they came. */
 int ui_sounds_reset(void);
-/* The clock was set: a profile for some hours ends as many hours later as before. */
-void ui_sounds_clock_moved(int64_t seconds);
 /* The status bar's icon for a profile without sound, else FW89_ICON_NONE. */
 uint16_t ui_profile_icon(void);
 

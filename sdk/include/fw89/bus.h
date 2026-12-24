@@ -77,7 +77,8 @@ enum fw89_pin_result {
 	FW89_PIN_OK = 0,
 	FW89_PIN_WRONG,   /* tries: left, as the card says; 0 when it does not */
 	FW89_PIN_BLOCKED, /* the PUK is needed */
-	FW89_PIN_ERROR,   /* no verdict: the card did not answer; the PIN may be given again */
+	FW89_PIN_ERROR,   /* no verdict: the card did not answer; it may have counted a try. tries as for
+	                     WRONG; the user may give the PIN again */
 	FW89_PIN_ASKED,   /* the SIM asks for its PIN; tries: left */
 };
 
@@ -154,6 +155,10 @@ int fw89_call_get(struct fw89_call *out);
    hangup() ends the one being dialled, alerting or active, call_clear() forgets an ended call
    once it was shown, dtmf() sends digits during a call. */
 int fw89_telephony_dial(const char *number);
+/* Calls number as the dialler does: the call screen comes at once, a code such as "*100#" is sent
+   as USSD with its answer shown over the app, and the user is told why a call can't be made.
+   (SDK 0.73) */
+void fw89_dial(const char *number);
 int fw89_telephony_answer(void);
 int fw89_telephony_reject(void);
 int fw89_telephony_hangup(void);
@@ -173,7 +178,7 @@ int fw89_telephony_pin(const char *pin);
    good: call it only for what the user typed, once. The errors are fw89_telephony_pin()'s, and
    -EPERM when the PIN isn't blocked or no try is left. The answer follows as FW89_EV_PUK:
    FW89_PIN_OK, FW89_PIN_WRONG (tries: PUK tries left, 0 unknown), FW89_PIN_BLOCKED (unusable for
-   good) or FW89_PIN_ERROR. FW89_PIN_ASKED tells the tries of a SIM that is blocked. (SDK 0.73) */
+   good) or FW89_PIN_ERROR (tries as well). FW89_PIN_ASKED tells the tries of a SIM that is blocked. (SDK 0.73) */
 int fw89_telephony_unblock(const char *puk, const char *new_pin);
 
 /* GSM on or off, as the user chooses it (kept over restarts, like flight mode): off stops the
