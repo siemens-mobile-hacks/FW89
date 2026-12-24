@@ -71,6 +71,8 @@ void ui_textview_build(fw89_screen *s, const char *text) {
 	lv_obj_add_event_cb(area, on_delete, LV_EVENT_DELETE, w);
 	w->font = s->text_log ? UI_T_SMALL : UI_T_CAPTION;
 	w->text = ui_col(area, -OVERHANG);
+	/* Unwrapped parts are as wide as their longest line. */
+	lv_obj_set_flex_align(w->text, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
 	lv_obj_set_size(w->text, s->text_nowrap ? LV_SIZE_CONTENT : UI_SCREEN_W, LV_SIZE_CONTENT);
 	lv_obj_set_style_pad_left(w->text, UI_PAD, 0);
 	lv_obj_set_style_pad_right(w->text, UI_PAD + UI_SCROLLBAR + 2, 0);
