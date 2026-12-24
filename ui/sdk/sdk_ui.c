@@ -915,6 +915,9 @@ void ui_sdk_bus_in(const struct bus_msg *m) {
 		return;
 	}
 	if (m->h.type == TIMED_EVT_CLOCK) {
+		struct ui_clock_moved moved;
+		memcpy(&moved, m->data, sizeof(moved));
+		ui_sounds_clock_moved(moved.moved_s);
 		ui_status_changed();
 		return;
 	}

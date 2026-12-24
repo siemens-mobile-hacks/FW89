@@ -20,7 +20,6 @@
 #include "fw89_build.h"
 #include "sdk_port.h"
 #include "sntp.h"
-#include "ui/sounds.h"
 #include "ui/ui.h"
 
 #define TIME_SERVER   "pool.ntp.org"
@@ -33,7 +32,6 @@ static atomic_bool sync_runs;
 static atomic_int sync_result;
 
 static void moved(int64_t seconds) {
-	ui_sounds_clock_moved(seconds);
 	struct ui_clock_moved m = {.moved_s = seconds};
 	struct bus *b = sdk_port_bus();
 	if (b)
