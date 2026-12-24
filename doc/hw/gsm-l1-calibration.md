@@ -177,7 +177,7 @@ fixed values.
 
 | # | Fact | Phones | Source | Confidence |
 |---|---|---|---|---|
-| 27 | **The level.** `L1CTL_PARAM_REQ` (after its `l1ctl_info_ul` header) gives the ordered PCL. An access burst takes the level layer23 requests, MS_TXPWR_MAX_CCH (fact 31). A dedicated channel starts at the last ordered level. During dedicated operation the [EL71 SACCH schedules](gsm-l1.md#sacch-power-and-timing-orders-on-el71) determine when to accept a new target, take a power step and capture the level for the uplink report. The [built-in cell](../emu-gaps/2026-12-11-no-power-control-orders.md) never orders a change. The band's limits are the stock's table (fact 31). `fw89 telephony report` prints the level the bursts take (`power=`). | el71, s75 | SieGSM `src/l1.c`; `platform/gsm-l1/l1_txpower.c`, `l1_txpwr.c` | from FW89 code; verified (emulator, access burst) |
+| 27 | **The level.** `L1CTL_PARAM_REQ` (after its `l1ctl_info_ul` header) gives the ordered PCL. An access burst takes the level layer23 requests, MS_TXPWR_MAX_CCH (fact 31). The packet channel has a level of its own ([below](#packet-uplink-power)). A dedicated channel starts at the last ordered level. During dedicated operation the [EL71 SACCH schedules](gsm-l1.md#sacch-power-and-timing-orders-on-el71) determine when to accept a new target, take a power step and capture the level for the uplink report. The [built-in cell](../emu-gaps/2026-12-11-no-power-control-orders.md) never orders a change. The band's limits are the stock's table (fact 31). `fw89 telephony report` prints the level the bursts take (`power=`). | el71, s75 | SieGSM `src/l1.c`; `platform/gsm-l1/l1_txpower.c`, `l1_txpwr.c` | from FW89 code; verified (emulator, access burst) |
 | 28 | **The ramp.** For every transmitting frame layer 1 computes the stock's ramp from the phone's blocks 1–7 and 15 (facts 30–35: profile by level, set, temperature and battery state, the channel's correction of the top) and writes it to TPU RAM 0x380 at the frame's start, as the stock's slot 0 (fact 36; `hal_tpu_ramp()`). The set: slider state 1 (pins 99 high, 39 low) and RF_ANT_DET low. The battery state: the stock's monitor (fact 33) on `power_battery_read()` every 10 s, from state 0. **The temperature state**: the stock's monitor on the board temperature in 0.1 K, read every 30 s (the stock's AMC cycle) from AMC channel 3's sensor with the phone's EELITE 67 type 3 entry and the stock's NTC table ([battery.md](battery.md) facts 28–36, `power_temperature_read()`), from state 0. It is held at 0, and `fw89 telephony report` says why (`telephony: l1 tx temperature=… state=0 <why>`), when block 67 has no usable type 3 entry, no NTC table with the accepted hash is found (stock region; in a RAM boot the stock firmware), block 15's temperature thresholds are refused as the stock's registration refuses them (high ≤ low, or high − low ≤ 2 × step), or the first conversion fails. A band without an APC table (GSM 850 on all three phones) gets no transmit window. R3 stays 0x3F81 (gsm-l1-rf.md fact 26), and R6 sub-registers 4–7 carry the block 27 pairs (gsm-l1-rf.md fact 25). Only GMSK, one timeslot: blocks 8–14 (multislot) are not used. | el71, s75 | `platform/gsm-l1/l1_txpower.c`, `l1_txpwr.c`; `hal/src/tpu/tpu.c`, `hal/src/rf/rf.c`; `test/emu/tx_power_test.py` | verified (emulator: ramp RAM, R1, R3, R4 and their times equal the stock's, EL71 and S75 on DCS 512 and GSM 900 30) |
 | 29 | **The check** (`l1_tx_cal_check()`, the switch's condition): blocks 1–3 (0x334 or 0x19A), 4 optional, 5, 6, 7 version 'K' with the stock's sizes (fact 30), every band-0–2 map entry's profile within block 6, 15 (0x0C), and 27 version 1 (0x1C). The S68 fails it (no block 27; its HD155165BP's power control is not known), so it stays receive-only: FW89 has no facts for its ramp. FW89 also reads EELITE 55, 56, 58 and 285 for its AGC and 67 for the battery and the board temperature (types 0 and 3). | el71, s75, s68 | `platform/gsm-l1/l1_txpwr.c`; `test/host/platform/test_l1_agc.c` | from FW89 code |
 
@@ -236,6 +236,63 @@ at A099FAAC, S75v52 at A099FF3C and E71v45 at A09785BC. Only the
 two call targets differ in the 28 halfwords. Each missing-record
 path loads 0x1B and 7. None enables GSM 850 by default. A present
 mask can still enable that band explicitly.
+
+## Levels of the received bursts
+
+From the EL71 v45's code (Ghidra), in FW89's `l1_level.c`, `l1_camp.c`, `l1_tch.c` and `l1_pdch.c`:
+
+- A burst's level is DSP word 0x8A with the gain of the window it came in; it is read once and
+  marked. A word above 0x96A changes nothing ([DSP facts 15 and 63](gsm-l1-dsp.md)).
+- **Gains.** A dedicated channel has two: the serving carrier's, which is that channel's own state, and
+  one for all other assigned carriers. The second starts from the first, moved once at the reference
+  level so that only the two calibrations differ (A0BEC302, A0B22248). At the fourteenth burst each moves by
+  the mean of the levels since the last move, by the monitors' rule (A0BEC336, A0B21FA8). Only levels taken at
+  the current gain count. On the packet channel a move waits for the next block, and only blocks the
+  DSP decoded count (A0BB4EF8, A0BB52A0).
+- **Neighbours in a call** are measured at their own channel's gain, which each reading moves
+  (A0BB4D66).
+- **RXLEV of a traffic channel**, over the 104 frames of a SACCH period: the subset is the SACCH and SID
+  bursts, always counted; the full set adds the others. With DTX a burst off the BCCH carrier may not have
+  been sent, so there it counts only above quality 0x17C (word 0x8F × 0x7777 >> 16; A0BAE12E). An
+  SDCCH block has one RXLEV for both (A0BAE330).
+
+FW89 differs from the stock here:
+
+- A hopping channel's second gain uses the correction of the carrier just received, not the hopping
+  list's average. The gain is the same within the spread of the channel corrections.
+- With hopping and PWRC the stock leaves the BCCH carrier's bursts out of the measurement (A8F43586,
+  A8F43588). FW89 doesn't read PWRC.
+- The camp's own monitors and RXLEV stay at the fixed gain ([RF fact 22](gsm-l1-rf.md)).
+- The S68 keeps its fixed gains and uncalibrated levels.
+
+## Packet uplink power
+
+A0BB0FB6 and A0BB0F2A, in FW89's `l1_pktpwr.c`, for the four bursts of each block and for access bursts
+on the channel:
+
+- P = Γ0 − Γ − α × (C + 48 dB), in dBm, cut to whole dB and to 0–39. Γ0 is 39 dBm for GSM 900 and
+  850, 36 for DCS and PCS (A0E06696). Γ is the timeslot's field × 2 dB, 0 without one. α is the
+  assignment's, else the cell's (A0E10CDA), at most 1.
+- The level is the one at or just above P: (43 − P) / 2 from 5 to 19, or (30 − P) / 2 from 0 to 15 on
+  DCS and PCS. It is never stronger than MS_TXPWR_MAX_CCH (A0BB0F60), then the class limit (fact 31).
+- Without α, or before C has two samples (A0B1B6B8), it is MS_TXPWR_MAX_CCH.
+- MS_TXPWR_MAX_CCH is the RACH parameters' (A0D3AB84). GPRS_MS_TXPWR_MAX_CCH replaces it only where a
+  PBCCH gives it (A0D3AADC); LB_MS_TXPWR_MAX_CCH is not used.
+- **C while camped** (A0B1BB78, A0B1B75C): one sample per own paging block, a running mean over
+  T_AVG_W (2^(k/2) / 6 multiframes) but at least five samples.
+- **C in transfer:** with PC_MEAS_CHAN 0 every second block on the BCCH carrier, weight 2^(−T_AVG_T/2)
+  (A0B1B80E). With 1 every block, half the weight, less Pb off the BCCH carrier (A0B1B86C). It goes
+  on from the camp's and starts anew on another cell.
+
+FW89 differs from the stock here:
+
+- P0 and PR_MODE are not read: a cell using downlink power control would look weaker than it is with
+  PC_MEAS_CHAN 1, and the phone would send too loud, still within MS_TXPWR_MAX_CCH.
+- With PC_MEAS_CHAN 0 a channel off the BCCH carrier gives no sample, as FW89 doesn't measure the BCCH
+  carrier separately in transfer. C keeps its last value.
+- If the receive calibration can't be read (`fw89 telephony report`), there is no C.
+
+None of this has been seen on the air.
 
 ## Sequence
 

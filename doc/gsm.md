@@ -146,12 +146,12 @@ for a phone's calibration on the transmit side: without it the phone only receiv
 |---|---|
 | Transceiver | Chosen at each radio start from the phone's calibration (D130): Bright 6PLA when its AFC blocks are present, otherwise HD155153NP (S68: HD155165BP) |
 | Search | An FCCH beyond ±359 Hz is refused, but feeds the AFC, and the search repeats. After the SCH the equaliser position corrects the frame ([DSP facts 45 and 54](hw/gsm-l1-dsp.md)) |
-| Receive gain | Four-pass scan and per-channel gain from EELITE 55, 56, 58 and 285. The cell keeps the gain the search found; camped monitors run at a fixed gain, so camped RXLEV is uncalibrated ([RF fact 22](hw/gsm-l1-rf.md)) |
+| Receive gain | Four-pass scan and per-channel gain from EELITE 55, 56, 58 and 285. The cell keeps the gain the search found; camped monitors run at a fixed gain, so camped RXLEV is uncalibrated ([RF fact 22](hw/gsm-l1-rf.md)). A call's and the packet channel's bursts are measured with the gain of their window, neighbours in a call with their own ([levels](hw/gsm-l1-calibration.md#levels-of-the-received-bursts)) |
 | AFC | The start value comes from the VCXO temperature and EEFULL 5439, 5437 and EELITE 306; the stock's tracking loop runs in the search, the idle camp, the access and dedicated channels, and is held on the packet channel ([RF facts 27–52](hw/gsm-l1-rf.md)) |
 | EEPROM writes | Two only: EEFULL 5436 +0x12 (E71's AFC sub-range, D130) and 5439 +0x34 (AFC learning, D137), written as D132 says ([decisions.md](decisions.md)) |
 | Modulator | The band's I/Q pair from EELITE 65; without the block layer 1 does not start ([calibration facts 40–43](hw/gsm-l1-calibration.md)) |
-| Transmit power | One timeslot, GMSK: band class limits, ramps from EELITE 1–7 and 15, AM loop from 27, channel correction. Power orders step at the reporting boundaries. The S68 has no usable set and stays receive-only |
-| Timing advance | From the assignment and the SACCH ([stock rule](hw/gsm-l1.md#timing-advance-at-dedicated-assignment)). Only zero has been seen live |
+| Transmit power | One timeslot, GMSK: band class limits, ramps from EELITE 1–7 and 15, AM loop from 27, channel correction. Power orders step at the reporting boundaries. The packet channel has a level of its own ([below](#packet-service)). The S68 has no usable set and stays receive-only |
+| Timing advance | From the assignment and the SACCH ([stock rule](hw/gsm-l1.md#timing-advance-at-dedicated-assignment)); on the packet channel from the assignment and the PACCH ([below](#packet-service)). Only zero has been seen live |
 | Frame deadlines | `fw89 radio` prints late frame, INT1 and window commit counters from `hal/src/tpu/tpu.c` ([DSP fact 49](hw/gsm-l1-dsp.md)) |
 
 What the network is told: GPRS multislot class 1, no EGPRS, no GEA, A5/1 only
@@ -279,6 +279,21 @@ read and activates one IPv4 context on `fw89tun0`. The network assigns the addre
 - **Uplink data.** The allocated USF goes to the DSP before the first record
   ([facts](hw/gsm-l1-dsp.md#pdch-assignment-and-usf-changes-on-el71)). A staged record is kept until
   the DSP selects it and dropped when the allocation goes; control replies survive.
+- <a id="packet-timing"></a>**Timing advance and power** of the packet channel are kept apart from a
+  call's (`GSM_L1_PDCH_PARAM_REQ`, `platform.test_l1_tx_orders`). The advance comes from the IMMEDIATE
+  ASSIGNMENT and then from every PACCH message that carries one: uplink and downlink assignment,
+  uplink ack/nack, power control/timing advance (`osmocom.packet_ta_*`). While there is no valid
+  one, as after a downlink assignment whose TA_VALID is 0, no block goes out (TS 44.060 §7.2), only
+  access bursts; the stock gates its bursts the same way (A0BAF780). The log prints each change:
+  `telephony: gprs ta <n> pcl <n>`, with −1 for no advance, and `telephony: gprs alpha <n>`.
+- **The control acknowledgement** goes out as the cell asks (SI13's CONTROL_ACK_TYPE, or a PACKET
+  POLLING REQUEST's own): a block, or four access bursts of 8 or 11 bits without a timing advance,
+  from which the network measures it ([DSP fact 62](hw/gsm-l1-dsp.md)). A downlink IMMEDIATE
+  ASSIGNMENT's POLLING bit is answered at its starting time and ignored without one (TS 44.018
+  §3.5.3.1.2). `rlcmac-control-ack.patch`; `osmocom.packet_ack_*`, `platform.test_l1_tx_orders`.
+- **The packet channel's power** follows α and Γ from the filtered level of the serving cell and
+  never exceeds MS_TXPWR_MAX_CCH ([rule](hw/gsm-l1-calibration.md#packet-uplink-power)). Without α or
+  a calibrated level it is MS_TXPWR_MAX_CCH. `rlcmac-power-control.patch`, `platform.test_l1_pktpwr`.
 - **A downlink TBF during the access** aborts it (TS 44.018 §3.5.2.1.2) and frees the waiting uplink
   TBF (`rlcmac-dl-ass-aborts-access.patch`, `osmocom.rlcmac_dl_ass_access`). A packet channel request
   still waiting for its slot is dropped when a packet channel starts (`telephony: rach fn N dropped`).
@@ -441,6 +456,12 @@ logs for a clock shutdown *before* the first missing block; a later one doesn't 
   entity at a few hundred bytes instead of 123,848; it isn't tied to GPRS.
 - The MS Radio Access Capability always lists E-GSM and DCS 1800, whatever band serves the phone
   (`third_party/siegsm/doc/gsm-issues.md`).
+- The packet channel's downlink power control (P0, PR_MODE) is not read. LB_MS_TXPWR_MAX_CCH and
+  GPRS_MS_TXPWR_MAX_CCH aren't either: the stock doesn't use the first and takes the second only from
+  a PBCCH, which FW89 doesn't support.
+- No continuous timing advance (PTCCH, the timing advance index;
+  [what the stock does](hw/gsm-l1-dsp.md#continuous-timing-advance-on-el71)): on a long transfer the
+  advance changes only with the network's messages.
 - No GSM 850 without a calibration mask; no transmit on the S68; no telephony on SGOLD.
 - **Transmitting on PCS 1900 is not blocked.** That is decided; keep it in mind when testing with a
   real radio.
@@ -477,6 +498,12 @@ logs for a clock shutdown *before* the first missing block; a later one doesn't 
   [the stock loses too](emu-gaps/2026-12-06-amr-call-radio-link-timeout.md) in the emulator.
 - The AFC loop, calibrated RXLEV while camped, RF output during power orders, non-zero timing
   advance ([hardware test](hw/gsm-l1-rf.md#hardware-test-the-afc-loop-el71-s75-s68)).
+- The packet channel away from a real cell: other advances than 0, the acknowledgement in access
+  bursts, and power by α and Γ. All three follow the stock's code and are checked by host tests
+  only; the emulator's cell orders advance 0 and no other power, and there is no 2G network to test on.
+- RXLEV in a call's measurement reports, and the gains it moves. It follows the stock's code
+  ([levels](hw/gsm-l1-calibration.md#levels-of-the-received-bursts)); on hardware nothing has
+  confirmed it. If the DSP gave no valid level, the reports would repeat the last one.
 - Speech through the microphone and earpiece.
 - Whether preferred and forbidden networks survive a power cycle on a real SIM; the stock's
   emergency behaviour with a locked PIN; IMSI detach from the power button.
