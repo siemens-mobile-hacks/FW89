@@ -25,6 +25,7 @@ static enum power_charger state = POWER_CHARGER_NONE;
 static enum power_start start = POWER_START_NONE;
 static bool known;
 static bool started;
+static bool ended; /* power_charge_end(): no charging until the reset */
 static unsigned int written; /* the code last written to CHARGE_CONTROL, 0 none */
 static uint8_t shadow;      /* the S75's and S68's: the value last written (fact 66) */
 static int fake;
@@ -116,6 +117,9 @@ int power_charger_init(void) {
 #endif
 	if (ret == 0)
 		ret = hal_pmic_irq_masks_init();
+	/* Attached before the status is read, as the stock does (sgold-s66-charging.md facts 1-2): the
+	   line stays high until the read, so an event in between would raise no later edge. */
+	int irq = ret == 0 ? hal_pmic_irq_attach(pmic_irq, NULL) : 0;
 	uint8_t status[2];
 	if (ret == 0)
 		ret = hal_pmic_irq_status(status);
@@ -129,10 +133,9 @@ int power_charger_init(void) {
 	start = power_start_decide(false, key, power_charger());
 	hal_log(HAL_LOG_INFO, "charger: %s at start, start reason %s",
 	        power_charger_name(power_charger()), power_start_name(start));
-	ret = hal_pmic_irq_attach(pmic_irq, NULL);
-	if (ret < 0)
-		hal_log(HAL_LOG_ERR, "charger: PMIC interrupt failed (%d)", ret);
-	return ret;
+	if (irq < 0)
+		hal_log(HAL_LOG_ERR, "charger: PMIC interrupt failed (%d)", irq);
+	return irq;
 }
 
 void power_charger_service(void) {
@@ -213,6 +216,8 @@ void power_tick_sampling(const uint32_t *mask, unsigned int lap, bool on) {
 
 void power_charge_pulse(unsigned int on, unsigned int off) {
 	output_lock();
+	if (ended)
+		on = 0;
 	if (on != 0) {
 		if (written != 0) /* else the charger went after the request */
 			hal_charge_pulse(on, off);
@@ -238,7 +243,7 @@ static int request(unsigned int ma, unsigned int *code_out) {
 	}
 	enum power_charger now = fake ? (enum power_charger)fake : power_charger();
 	/* USB needs the USB stack's negotiation, which FW89 doesn't have (D98). */
-	if (!power_charge_supported() || now != POWER_CHARGER_CHARGER ||
+	if (ended || !power_charge_supported() || now != POWER_CHARGER_CHARGER ||
 	        !power_charge_bits(code, now, &clear, &set)) {
 		hal_charge_pulse(0, 0);
 		hal_pmic_charge_uc_low();
@@ -278,4 +283,14 @@ int power_charge_request(unsigned int ma, unsigned int *code_out) {
 	int ret = request(ma, code_out);
 	output_unlock();
 	return ret;
+}
+
+void power_charge_end(void) {
+	output_lock();
+	ended = true;
+	written = 0;
+	hal_charge_tick_stop();
+	hal_charge_pulse(0, 0);
+	hal_pmic_charge_uc_low();
+	output_unlock();
 }

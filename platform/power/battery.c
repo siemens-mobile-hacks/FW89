@@ -61,6 +61,7 @@ void power_calibration_parse(
 	if (version != 1 || size < BLOCK_HEADER)
 		return;
 
+	/* The last valid record of the type counts; the stock takes the last (EL71 A01AE568). */
 	unsigned int count = data[6];
 	uint32_t at = BLOCK_HEADER + data[9] * 4u;
 	for (unsigned int i = 0; i < count; i++) {
@@ -71,10 +72,12 @@ void power_calibration_parse(
 		if (len > size - at - ENTRY_HEADER)
 			return;
 		if (type == TYPE_BATTERY && len >= 4) {
-			cal->gain = u16(data + at + ENTRY_HEADER);
-			cal->offset = u16(data + at + ENTRY_HEADER + 2);
-			cal->found = cal->gain != 0 && cal->gain != 0xFFFF;
-			return;
+			uint16_t gain = u16(data + at + ENTRY_HEADER);
+			if (gain != 0 && gain != 0xFFFF) {
+				cal->gain = gain;
+				cal->offset = u16(data + at + ENTRY_HEADER + 2);
+				cal->found = true;
+			}
 		}
 		at += ENTRY_HEADER + len;
 	}

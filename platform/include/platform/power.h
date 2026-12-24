@@ -257,6 +257,8 @@ int power_charge_request(unsigned int ma, unsigned int *code);
  */
 int power_tick_start(void);
 void power_tick_stop(void);
+/* The current off, and no charging again until the reset: for a switch-off, restart or update. */
+void power_charge_end(void);
 bool power_tick_wait(uint32_t timeout_ms);
 void power_tick_sampling(const uint32_t *mask, unsigned int lap, bool on);
 

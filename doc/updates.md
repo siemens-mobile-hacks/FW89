@@ -52,7 +52,7 @@ its contents.
    for the prompt. The CRCs are the updater's.
 2. `fw89_update_install()` draws the updater's screens in the phone's language and theme, because the
    updater has no fonts, and makes the request (`platform/updater.h`).
-3. powerd refuses below 30 % battery without a charger. Else it does the restart's steps: Bluetooth
+3. powerd refuses below 30 % battery unless a charger is charging it (a USB cable doesn't). Else it does the restart's steps: Bluetooth
    and the radio off, audio stopped, settings and logs written, `sync()`.
 4. `updater_run()` (`platform/power/update.c`) stops flash writes, finds where the file lies, stops
    charging, the DSP's audio, the camera and the SIM card, masks every interrupt, stops DMA, and

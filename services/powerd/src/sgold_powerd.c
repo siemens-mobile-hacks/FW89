@@ -122,8 +122,11 @@ static void switch_off(void) {
 	/* At powerd's priority on purpose: the phone is going off. */
 	if (powerd_io_flush(IO_FLUSH_MS) < 0)
 		printf("powerd: charge log and settings not all written\n");
+	watchdog_beat(wdt);
 	platform_log_flush();
+	watchdog_beat(wdt);
 	sync();
+	watchdog_beat(wdt);
 	power_off();
 }
 

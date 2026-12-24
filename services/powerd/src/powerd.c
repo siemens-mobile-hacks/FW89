@@ -944,7 +944,7 @@ static void request(const struct bus_msg *m, int len, uint32_t now) {
 		case POWERD_REQ_UPDATE:
 			if (!update.program)
 				ret = -EINVAL;
-			else if (P.bat.percent < POWERD_UPDATE_PERCENT && !charging())
+			else if (P.bat.percent < POWERD_UPDATE_PERCENT && !P.bat.charging)
 				ret = -EAGAIN;
 			else {
 				if (answer)

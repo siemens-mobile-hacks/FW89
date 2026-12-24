@@ -157,6 +157,8 @@ void hal_pmic_charge_uc_high(void) {
 }
 
 int hal_pmic_irq_attach(hal_pmic_irq_handler_t handler, void *arg) {
+	/* An event between the first status read and this would raise no edge. */
+	CHECK(!power_charger_known());
 	irq_handler = handler;
 	irq_arg = arg;
 	return 0;
@@ -581,6 +583,27 @@ static void test_pulse(void) {
 	CHECK((regs[D1094XX_CHARGE_CONTROL] & 0x2C) == 0);
 }
 
+static void test_end(void) {
+	unsigned int code;
+
+	reset_pmic();
+	interrupt(0, 0);
+	(void)next_events();
+	interrupt(0x01, 0);
+	(void)next_events();
+	CHECK_INT(power_tick_start(), 0);
+	CHECK_INT(power_charge_request(450, &code), 0);
+	power_charge_pulse(1, 1);
+	power_charge_end();
+	CHECK(!fake_charge_tick_running());
+	CHECK_INT(charge_uc, 0);
+	/* powerd may still ask while the phone switches off. */
+	CHECK_INT(power_charge_request(450, &code), -EPERM);
+	CHECK_INT(power_tick_start(), 0);
+	power_charge_pulse(1, 1);
+	CHECK_STR(trace(4), "0000");
+}
+
 int main(void) {
 	end_held = false;
 	test_eval();
@@ -597,5 +620,6 @@ int main(void) {
 	test_request();
 	test_pulse();
 	test_unplug_race();
+	test_end();
 	return check_result("test_charger");
 }

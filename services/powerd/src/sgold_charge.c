@@ -303,7 +303,7 @@ uint32_t sgold_charge_wait_ms(uint32_t now) {
 }
 
 bool sgold_charge_low(int *mv) {
-	if (S.charger == POWER_CHARGER_NONE)
+	if (!policy_reads_cycle(S.charger, S.chg.state, S.chg.reason))
 		return false;
 	pthread_mutex_lock(&A.lock);
 	bool have = A.have;
