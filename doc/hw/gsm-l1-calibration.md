@@ -246,14 +246,15 @@ From the EL71 v45's code (Ghidra), in FW89's `l1_level.c`, `l1_camp.c`, `l1_tch.
 - **Gains.** A dedicated channel has two: the serving carrier's, which is that channel's own state, and
   one for all other assigned carriers. The second starts from the first, moved once at the reference
   level so that only the two calibrations differ (A0BEC302, A0B22248). At the fourteenth burst each moves by
-  the mean of the levels since the last move, by the monitors' rule (A0BEC336, A0B21FA8). Only levels taken at
-  the current gain count. On the packet channel a move waits for the next block, and only blocks the
-  DSP decoded count (A0BB4EF8, A0BB52A0).
+  the mean of the levels since the last move, its own included (A0BEC37C), by the monitors' rule (A0BEC336,
+  A0B21FA8). Only levels taken at the current gain count. On the packet channel a move waits for the
+  next block, and only blocks the DSP decoded count (A0BB4EF8, A0BB52A0).
 - **Neighbours in a call** are measured at their own channel's gain, which each reading moves
   (A0BB4D66).
 - **RXLEV of a traffic channel**, over the 104 frames of a SACCH period: the subset is the SACCH and SID
   bursts, always counted; the full set adds the others. With DTX a burst off the BCCH carrier may not have
-  been sent, so there it counts only above quality 0x17C (word 0x8F × 0x7777 >> 16; A0BAE12E). An
+  been sent, so there it counts only from quality 0x17C up (word 0x8F × 0x7777 >> 16; A0BAE12E). A
+  burst below it stays out of the gain's mean too, but still counts towards the fourteen. An
   SDCCH block has one RXLEV for both (A0BAE330).
 
 FW89 differs from the stock here:

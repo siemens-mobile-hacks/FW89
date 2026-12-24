@@ -118,13 +118,16 @@ A cell search as the stock does it (T-EL71-IDLE) and as `gsm_sync.c` repeats it.
     the timeslot (as for a traffic channel, fact 23), so the windows keep timeslot 0's places:
     the receive and the monitor in every frame, the transmit in the four frames of a block
     whose uplink record is set. Every block is received and the uplink goes in consecutive
-    blocks. A release of the channel keeps a control block still waiting (data blocks are dropped)
+    blocks. A control block goes out in the block it was asked for or not at all, also when a new USF
+    restarts the DSP's channel right before it ([DSP facts 64 and 65](gsm-l1-dsp.md)).
+    A release of the channel keeps a control block still waiting (data blocks are dropped)
     and ends after it with BB_OFF, then the frame back on timeslot 0. The final Packet Downlink
     Ack/Nack is asked for a few frames before the upper layers let the channel go; if it were
     dropped, the network would keep the downlink TBF and address the next uplink assignment to a
     TFI the stack no longer knows. A RESET_REQ keeps the channel running
-    until a block is read and stops the DSP right after it (BB_OFF, the frame back); requests
-    wait for it. OsmocomBB's app asks for that reset before every cell search
+    until a block is read and stops the DSP right after it (BB_OFF, the frame back) with the idle
+    window published at once, as the stock's stop step selects the idle groups before the same
+    interrupt writes TGER (A0BAF178, A0A6FC6A); requests wait for it. OsmocomBB's app asks for that reset before every cell search
     (`modem_sync_to_cell`, after every TBF release): while the layer is camped
     (`gsm_l1_camped()`) `src/l1.c` holds the reset and answers the FBSB_REQ that follows, for the
     same cell, without a search, then replays the BCCH's cached SI1, SI3, SI4 and SI13 to layer 23.
