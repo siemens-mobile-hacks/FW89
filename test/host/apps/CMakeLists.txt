@@ -165,7 +165,16 @@ add_executable(test_recorder_wav test_recorder_wav.c "${FW89_ROOT}/apps/recorder
 target_include_directories(test_recorder_wav PRIVATE "${FW89_ROOT}/apps/recorder"
 	"${FW89_ROOT}/services/encode/include")
 target_link_libraries(test_recorder_wav PRIVATE fw89_audiod_decoder m)
-foreach(t disk_tree recorder_wav)
+# Both apps (disk_usage.c and recorder.c, included): the card going while Disk usage is behind
+# another app, and which recording the recorder's list focuses.
+add_executable(test_disk_usage_app test_disk_usage_app.c "${FW89_ROOT}/apps/disk_usage/tree.c")
+target_include_directories(test_disk_usage_app PRIVATE "${FW89_ROOT}/apps/disk_usage")
+add_executable(test_recorder_app test_recorder_app.c "${FW89_ROOT}/apps/recorder/wav.c"
+	"${FW89_ROOT}/sdk/src/ima.c" "${FW89_ROOT}/services/encode/src/ima.c")
+target_include_directories(test_recorder_app PRIVATE "${FW89_ROOT}/apps/recorder"
+	"${FW89_ROOT}/services/encode/include")
+target_link_libraries(test_recorder_app PRIVATE fw89_text)
+foreach(t disk_tree recorder_wav disk_usage_app recorder_app)
 	set_target_properties(test_${t} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
 	target_include_directories(test_${t} PRIVATE "${FW89_ROOT}/sdk/include")
 	target_compile_definitions(test_${t} PRIVATE _POSIX_C_SOURCE=200809L _DEFAULT_SOURCE)

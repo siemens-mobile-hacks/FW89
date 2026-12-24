@@ -340,7 +340,7 @@ the clock, `2026-12-07 14.41.wav`, with ` (2)` for the next one of the same minu
 
 | Screen | Keys |
 |---|---|
-| `recordings`: New recording with the time there is room for, then the recordings of both drives, last name first, with length and date | Centre: records, or plays in Music. Left softkey: Play, Rename, Delete |
+| `recordings`: New recording with the time there is room for, then the recordings of both drives, last name first, with length and date. A new or renamed recording gets the focus, wherever its name puts it | Centre: records, or plays in Music. Left softkey: Play, Rename, Delete |
 | `recording`: the time, the state, the time left | Centre: pause and resume. Left softkey: stop and save. Right softkey and a held END ask whether to stop |
 
 - **In the background.** A short END leaves it recording. The switcher then shows the app as

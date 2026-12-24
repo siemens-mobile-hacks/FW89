@@ -40,7 +40,7 @@ struct view {
 static struct {
 	fw89_app *app;
 	fw89_screen *root;
-	fw89_screen *top; /* the front folder screen, or root */
+	fw89_screen *top; /* the last folder screen pushed, or root */
 	int shown[DRIVES];
 	unsigned nshown;
 	bool card;
@@ -129,7 +129,9 @@ static void push_folder(struct tree_node *n) {
 	if (!v->screen) {
 		free(v);
 		error(-ENOMEM);
+		return;
 	}
+	g.top = v->screen; /* not in build(): behind another app it isn't built yet */
 }
 
 static void scan_poll(void *ctx) {
@@ -213,7 +215,7 @@ static void share(char *buf, size_t len, uint64_t size, uint64_t all, struct fw8
 	char text[24];
 	unsigned mille = all ? (unsigned)(size * 1000 / all) : 0;
 	fw89_format_size(text, sizeof(text), size);
-	if (mille && mille < 10)
+	if (size && mille < 10)
 		snprintf(buf, len, "%s · <1 %%", text);
 	else
 		snprintf(buf, len, "%s · %u %%", text, mille / 10);
@@ -245,7 +247,6 @@ static void folder_build(fw89_screen *s) {
 	struct view *v = fw89_screen_ctx(s);
 	if (!v->rows)
 		v->rows = tree_sorted(v->at, &v->count);
-	g.top = s;
 	if (v->at->parent)
 		fw89_title_data(s, v->at->name);
 	else

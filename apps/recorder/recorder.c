@@ -50,7 +50,7 @@ static struct {
 	struct entry *e;
 	unsigned n, cap;
 	bool mounted;
-	char target[PATH_MAX_LEN]; /* of the delete question and the rename editor */
+	char target[PATH_MAX_LEN]; /* of the options, the delete question and the rename editor */
 	bool target_card;
 
 	enum state state;
@@ -135,14 +135,42 @@ static void collect(bool card) {
 		closedir(d);
 }
 
-/* Names begin with the date, so the last name is the newest recording. */
+/* Names begin with the date, so the last name is the newest recording. Without ".wav", or
+   "14.41 (2).wav" would come before "14.41.wav". */
 static int newest(const void *a, const void *b) {
 	const struct entry *x = a, *y = b;
-	int c = fw89_collate(y->name, x->name);
+	char xs[256], ys[256];
+	snprintf(xs, sizeof(xs), "%.*s", (int)strlen(x->name) - 4, x->name);
+	snprintf(ys, sizeof(ys), "%.*s", (int)strlen(y->name) - 4, y->name);
+	int c = fw89_collate(ys, xs);
+	c = c ? c : fw89_collate(y->name, x->name);
 	return c ? c : (int)x->card - (int)y->card;
 }
 
-static void reload(void) {
+static bool entry_path(const struct entry *e, char *buf, size_t len) {
+	return snprintf(buf, len, "%s/%s", folder(e->card), e->name) < (int)len;
+}
+
+/* The row of the recording at path, or 0. */
+static unsigned find(const char *path) {
+	char p[PATH_MAX_LEN];
+	for (unsigned i = 0; i < g.n; i++)
+		if (entry_path(&g.e[i], p, sizeof(p)) && !strcmp(p, path))
+			return i + 1;
+	return 0;
+}
+
+static struct entry *focused(void) {
+	unsigned i = fw89_list_focus(g.list);
+	return i && i <= g.n ? &g.e[i - 1] : NULL;
+}
+
+/* Reads the folders again and focuses the recording at path; with NULL the focus stays on its
+   recording while that is there. */
+static void reload(const char *path) {
+	char was[PATH_MAX_LEN];
+	struct entry *e = focused();
+	bool kept = !path && e && entry_path(e, was, sizeof(was));
 	clear();
 	if (card_in())
 		collect(true);
@@ -150,10 +178,9 @@ static void reload(void) {
 	if (g.n)
 		qsort(g.e, g.n, sizeof(*g.e), newest);
 	fw89_screen_rebuild(g.list);
-}
-
-static bool entry_path(const struct entry *e, char *buf, size_t len) {
-	return snprintf(buf, len, "%s/%s", folder(e->card), e->name) < (int)len;
+	unsigned row = path ? find(path) : kept ? find(was) : 0;
+	if (path || row)
+		fw89_list_set_focus(g.list, row);
 }
 
 /* --- Recording ------------------------------------------------------------------------------ */
@@ -244,8 +271,7 @@ static void finish(const char *why, int err) {
 	fw89_app_set_label(g.app, NULL);
 	if (g.live)
 		fw89_screen_pop(g.live);
-	reload();
-	fw89_list_set_focus(g.list, g.n ? 1 : 0);
+	reload(g.path);
 	if (why)
 		fw89_error(why);
 	else if (err == -EINTR) /* a dialog would cover the call */
@@ -449,11 +475,6 @@ static void list_build(fw89_screen *s) {
 	fw89_softkeys(s, g.n ? fw89_tr("ui.options") : NULL, FW89_ICON_CHECK, fw89_tr("ui.back"));
 }
 
-static struct entry *focused(void) {
-	unsigned i = fw89_list_focus(g.list);
-	return i && i <= g.n ? &g.e[i - 1] : NULL;
-}
-
 static void play(struct entry *e) {
 	char path[PATH_MAX_LEN];
 	if (!entry_path(e, path, sizeof(path)) || fw89_open_file(path))
@@ -488,10 +509,7 @@ static bool renamed(fw89_screen *s, const char *text, const char **why) {
 		                                 : "files.cant_rename");
 		return false;
 	}
-	reload();
-	for (unsigned i = 0; i < g.n; i++)
-		if (g.e[i].card == g.target_card && !strcmp(g.e[i].name, name))
-			fw89_list_set_focus(g.list, i + 1);
+	reload(to);
 	return true;
 }
 
@@ -503,13 +521,15 @@ static void deleted(fw89_screen *s, bool left) {
 		fw89_error(fw89_tr("files.cant_delete"));
 	else
 		fw89_toast(fw89_tr("files.deleted"), FW89_ICON_TRASH);
-	reload();
+	reload(NULL);
 }
 
 static void option(fw89_screen *s, int i) {
-	struct entry *e = focused();
-	if (i < 0 || !e || !entry_path(e, g.target, sizeof(g.target)))
+	/* The list may have changed under the sheet: the card came or went. */
+	unsigned at = find(g.target);
+	if (i < 0 || !at)
 		return;
+	struct entry *e = &g.e[at - 1];
 	g.target_card = e->card;
 	if (i == 0) {
 		play(e);
@@ -550,9 +570,10 @@ static bool list_key(fw89_screen *s, const struct fw89_key *k) {
 		return false;
 	const char *none[] = {fw89_tr("recorder.new")};
 	const char *items[] = {fw89_tr("recorder.play"), fw89_tr("files.rename"), fw89_tr("files.delete")};
-	if (focused())
+	struct entry *e = focused();
+	if (e && entry_path(e, g.target, sizeof(g.target)))
 		fw89_sheet(s, fw89_tr("ui.options"), items, 3, 0, option);
-	else
+	else if (!e)
 		fw89_sheet(s, fw89_tr("ui.options"), none, 1, 0, new_chosen);
 	return true;
 }
@@ -578,7 +599,7 @@ static void on_event(const struct fw89_event *ev, void *ctx) {
 	if (!in && g.state != IDLE && g.on_card)
 		finish(fw89_tr("recorder.removed"), 0);
 	else
-		reload();
+		reload(NULL);
 }
 
 static int create(fw89_app *app) {
@@ -589,14 +610,14 @@ static int create(fw89_app *app) {
 	if (!g.list)
 		return -ENOMEM;
 	fw89_subscribe(app, FW89_EV_MASK(FW89_EV_CARD) | FW89_EV_MASK(FW89_EV_CALL), on_event, NULL);
-	reload();
+	reload(NULL);
 	return 0;
 }
 
 static void resume(fw89_app *app) {
 	(void)app;
 	if (g.state == IDLE)
-		reload(); /* Files may have changed them */
+		reload(NULL); /* Files may have changed them */
 }
 
 static void destroy(fw89_app *app) {
