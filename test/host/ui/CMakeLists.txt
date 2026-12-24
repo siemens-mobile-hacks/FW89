@@ -323,10 +323,13 @@ foreach(board el71 s75)
 		-Wl,--wrap=fw89_sms_parts,--wrap=fw89_sms_submit_report)
 	target_link_libraries(${cname} PRIVATE ui_host_assets_${board} ui_host_lvgl ui_host_png
 		${ui_link})
+	add_test(NAME ui.alerts.${board} COMMAND ${cname} --walk "${FW89_ROOT}/test/ui/alerts.walk"
+		--out "${CMAKE_CURRENT_BINARY_DIR}/alerts-${board}" --data --prefix alerts-
+		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
 	add_test(NAME ui.contacts.${board} COMMAND ${cname} --walk "${FW89_ROOT}/test/ui/contacts.walk"
 		--root "${FW89_ROOT}" --out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix contacts-
 		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
-	set_tests_properties(ui.contacts.${board} PROPERTIES ENVIRONMENT
+	set_tests_properties(ui.contacts.${board} ui.alerts.${board} PROPERTIES ENVIRONMENT
 		"ASAN_OPTIONS=detect_leaks=0:exitcode=99;UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1:exitcode=98")
 	# The text and hex viewer (apps/viewer) on the samples in test/ui/viewer ("{root}").
 	set(tname ui_viewer_${board})
