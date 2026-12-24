@@ -234,7 +234,7 @@ struct ui_progress_state {
 	unsigned percent;
 	void (*cancelled)(fw89_screen *s);
 	/* In the built dialog (with s->ovobj): what an update changes in place. */
-	lv_obj_t *item_l, *fill, *counts_l, *pct_l;
+	lv_obj_t *item_l, *fill, *counts_l, *pct_l, *bytes_l;
 };
 
 struct ui_editor; /* ui/widgets/editor.c */

@@ -188,9 +188,12 @@ static void build_page(struct page *p, const struct upd89 *u) {
 	lv_obj_t *warning = paragraph(p->screen, UI_T_CAPTION, UI_C_TEXT2, ui_tr("update.keep_on"));
 	ui_label_wrap(warning, 3);
 	lv_obj_align(warning, LV_ALIGN_BOTTOM_MID, 0, -UI_SPACE_M);
+	fw89_format_size(name, sizeof(name), u->total);
+	lv_obj_t *size = paragraph(p->screen, UI_T_CAPTION, UI_C_TEXT2, name);
+	lv_obj_align_to(size, warning, LV_ALIGN_OUT_TOP_MID, 0, -UI_SPACE_S);
 	p->bar = ui_box(p->screen);
 	lv_obj_set_size(p->bar, UI_SCREEN_W - 4 * UI_PAD, BAR_H);
-	lv_obj_align_to(p->bar, warning, LV_ALIGN_OUT_TOP_MID, 0, -UI_SPACE_M);
+	lv_obj_align_to(p->bar, size, LV_ALIGN_OUT_TOP_MID, 0, -UI_SPACE_XS);
 	lv_obj_update_layout(p->screen);
 	int32_t top = lv_obj_get_y2(what) + UI_SPACE_S, end = lv_obj_get_y(p->bar) - UI_SPACE_S;
 	p->status = ui_box(p->screen);

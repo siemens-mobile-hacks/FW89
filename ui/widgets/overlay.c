@@ -161,10 +161,12 @@ static void build_progress(fw89_screen *s, lv_obj_t *area) {
 	ui_set_bg(p->fill, UI_C_ACCENT, LV_OPA_COVER);
 	snprintf(pct, sizeof(pct), "%u %%", p->percent);
 	lv_obj_t *m = meta(c, p->counts ? p->counts : "", pct);
+	lv_obj_set_flex_align(m, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
 	p->counts_l = lv_obj_get_child(m, 0);
+	lv_obj_set_flex_grow(p->counts_l, 1);
+	ui_label_wrap(p->counts_l, 2);
 	p->pct_l = lv_obj_get_child(m, 1);
-	if (p->bytes)
-		meta(c, p->bytes, NULL);
+	p->bytes_l = p->bytes ? lv_obj_get_child(meta(c, p->bytes, NULL), 0) : NULL;
 }
 
 /* The sheet's frame: raised, rounded at the top (the bottom corners hang below the area). */
@@ -583,7 +585,7 @@ void fw89_progress_update(
 	        same(p->bytes, bytes))
 		return;
 	/* The same lines: changed in place, which redraws them alone. */
-	bool in_place = s->obj && s->ovobj && p->item_l && same(p->bytes, bytes);
+	bool in_place = s->obj && s->ovobj && p->item_l && !p->bytes == !bytes;
 	ui_strset(&p->item, item);
 	ui_strset(&p->counts, counts);
 	ui_strset(&p->bytes, bytes);
@@ -595,6 +597,8 @@ void fw89_progress_update(
 		lv_obj_set_width(p->fill, fill_pct(percent));
 		lv_label_set_text(p->counts_l, counts ? counts : "");
 		lv_label_set_text(p->pct_l, pct);
+		if (bytes)
+			lv_label_set_text(p->bytes_l, bytes);
 		ui_changed();
 	} else if (s->obj) {
 		ui_overlay_build(s);

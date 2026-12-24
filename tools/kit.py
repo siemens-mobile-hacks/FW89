@@ -230,8 +230,7 @@ def phone_update(stage, stem, img, start, packages, env, log):
     (doc/updates.md), and every default package in one .pkg89. Returns their names."""
     update, apps = f'{stem}.upd89', f'{stem}_Apps.pkg89'
     try:
-        upd89.pack(stage / update, 'FW89', env['FW89_KIT_REV'],
-                   f'After the restart, open {apps} to update the apps.', [], [(start, img)])
+        upd89.pack(stage / update, 'FW89', env['FW89_KIT_REV'], '', [], [(start, img)])
     except upd89.UpdateError as exc:
         raise KitError(f'{update}: {exc}') from exc
     files = sorted(p for p in packages.glob('*') if p.suffix in ('.elf', '.so', '.pkg89'))

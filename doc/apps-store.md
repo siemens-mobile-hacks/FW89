@@ -316,7 +316,7 @@ RAM boots and the S66 shell have no apps area and keep what they include built i
   the store reads from the installed record (`fw89_store_item`).
 - **Hidden apps.** Music, pictures, video, viewer, documents and j2me open files or have a place of their
   own in the main menu, so their manifests say `hidden=1` (`HIDDEN` in `fw89_app()`) and the Apps
-  menu leaves them out. Settings → Apps lists them.
+  menu leaves them out. The store hides these six by name too: older packages have no `hidden`. Settings → Apps lists them.
 - **Packages are built for one image,** with its build conditions (`FW89_DEBUG`, `FW89_SGOLD_FULL`).
 - **Libraries an app carries** (`PACKAGE_LIBS`) are left out of the image. The archive readers are
   in documents, so `fw89_archive_*` in the image answers `-ENOSYS`.

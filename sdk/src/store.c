@@ -267,6 +267,8 @@ static struct {
 	uint32_t step_erased, step_programmed;     /* for the console line */
 } g_pr = {.step = -1};
 
+static atomic_uint g_job_file; /* the installed file's size */
+
 static uint32_t now_ms(void) {
 	struct timespec ts;
 	clock_gettime(CLOCK_MONOTONIC, &ts);
@@ -317,6 +319,7 @@ static void progress_part(uint32_t file) {
 }
 
 static void progress_start(uint32_t file) {
+	atomic_store(&g_job_file, file);
 	atomic_store(&g_pr.all, 0);
 	atomic_store(&g_pr.before, 0);
 	progress_part(file);
@@ -1082,6 +1085,18 @@ static uint16_t module_icon(const struct appstore_module *m) {
 	return (icon & 0x3FF) < FW89_ICON_COUNT ? icon & 0x3FF : FW89_ICON_NONE;
 }
 
+/* The firmware's apps with a place of their own. By name too: packages from before "hidden" stay
+ * installed over a firmware update. */
+static bool module_hidden(const struct appstore_module *m) {
+	static const char *const own[] = {"documents", "j2me", "music", "pictures", "video", "viewer"};
+	if (m->kind != FW89_MODULE_UI)
+		return false;
+	for (size_t i = 0; i < sizeof(own) / sizeof(own[0]); i++)
+		if (!strcmp(m->name, own[i]))
+			return true;
+	return appstore_manifest(m, "hidden", 0) != NULL;
+}
+
 int fw89_store_item(int index, struct fw89_store_item *out) {
 	if (!enter())
 		return -ENOENT;
@@ -1096,7 +1111,7 @@ int fw89_store_item(int index, struct fw89_store_item *out) {
 		        .kind = m->kind,
 		        .state = m->state,
 		        .icon = module_icon(m),
-		        .hidden = appstore_manifest(m, "hidden", 0) != NULL,
+		        .hidden = module_hidden(m),
 		        .size = m->size,
 		        .code_size = m->code_size,
 		        .hot_size = m->hot_size,
@@ -1958,6 +1973,21 @@ int fw89_store_job_get(char *name, size_t nlen, unsigned *percent, const char **
 	return atomic_load(&g_job.ended) ? 0 : 1;
 }
 
+/* The job's size for the user, "" while there is none: the apps' written part and the whole of a
+ * relink, or the installed file. */
+static void job_size(char *buf, size_t len) {
+	bool relink = g_job.kind == FW89_STORE_JOB_RELINK;
+	uint32_t all = atomic_load(relink ? &g_relink_bytes : &g_job_file);
+	uint32_t done = atomic_load(&g_pr.programmed);
+	char whole[16], part[16];
+	buf[0] = 0;
+	if (!all || g_job.kind == FW89_STORE_JOB_UNINSTALL)
+		return;
+	fw89_format_size(whole, sizeof(whole), all);
+	fw89_format_size(part, sizeof(part), done < all ? done : all);
+	snprintf(buf, len, "%s%s%s", relink ? part : "", relink ? " / " : "", whole);
+}
+
 int fw89_store_job_end(int *ret, char *why, size_t len) {
 	if (!g_job.started)
 		return -ENOENT;
@@ -2187,6 +2217,11 @@ int fw89_store_job_get(char *name, size_t nlen, unsigned *percent, const char **
 	return -ENOENT;
 }
 
+static void job_size(char *buf, size_t len) {
+	if (len)
+		buf[0] = 0;
+}
+
 int fw89_store_job_end(int *ret, char *why, size_t len) {
 	(void)ret, (void)why, (void)len;
 	return -ENOENT;
@@ -2248,8 +2283,11 @@ static void run_poll(void *ctx) {
 	if (fw89_store_job_get(name, sizeof(name), &pct, &step) == 1) {
 		if (pct > g_run.shown)
 			g_run.shown = pct;
-		if (g_run.s)
-			fw89_progress_update(g_run.s, name, step, g_run.shown, NULL);
+		if (g_run.s) {
+			char size[48];
+			job_size(size, sizeof(size));
+			fw89_progress_update(g_run.s, name, step, g_run.shown, size[0] ? size : NULL);
+		}
 		return;
 	}
 	int ret = -EIO;
