@@ -100,15 +100,24 @@ void ui_screen_build(fw89_screen *s) {
 		lv_image_set_src(wall, ui_wallpaper());
 	}
 	s->status = has_status(s) ? ui_statusbar_create(s->obj, !s->noclock) : NULL;
+	if (s->status && !ui_theme_plain()) {
+		/* The wallpaper shows through it. */
+		lv_opa_t opa = ui_color_opa(UI_C_STATUSBAR_BACKGROUND);
+		ui_set_bg(s->status, UI_C_STATUSBAR_BACKGROUND, s->wall ? (lv_opa_t)(opa * 4 / 5) : opa);
+	}
 	s->counter = NULL;
 	s->header = s->title && !s->full ?
 	        ui_header_create(s->obj, s->title, s->title_data, s->pill, &s->counter) : NULL;
+	if (s->header && !s->wall)
+		ui_set_area(s->header, UI_C_HEADER_BACKGROUND);
 	s->bodyobj = ui_box(s->obj);
 	lv_obj_set_pos(s->bodyobj, 0, ui_body_top(s));
 	lv_obj_set_size(s->bodyobj, UI_SCREEN_W, ui_body_height(s));
 	s->widget = NULL;
 	switch (s->body) {
 		case UI_BODY_LIST:
+			if (!s->wall)
+				ui_set_area(s->bodyobj, UI_C_LIST_BACKGROUND);
 			ui_list_build(s);
 			break;
 		case UI_BODY_TEXT:
@@ -128,6 +137,7 @@ void ui_screen_build(fw89_screen *s) {
 			ui_panel_build(s);
 			break;
 		case UI_BODY_TERMINAL:
+			ui_set_area(s->bodyobj, UI_C_TERMINAL_BACKGROUND);
 			ui_term_build(s);
 			break;
 		default:

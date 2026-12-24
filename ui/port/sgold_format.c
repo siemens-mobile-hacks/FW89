@@ -50,7 +50,8 @@ bool ui_format_pending(void) {
 static lv_obj_t *show_body(
         lv_obj_t *panel, int fd, const char *body, const char *left, const char *right) {
 	lv_obj_clean(panel);
-	lv_obj_t *title = ui_label(panel, UI_T_CAPTION_STRONG, UI_C_ACCENT, ui_tr("settings.storage"));
+	lv_obj_t *title =
+	        ui_label(panel, UI_T_CAPTION_STRONG, UI_C_ACCENT_SECONDARY, ui_tr("settings.storage"));
 	lv_obj_align(title, LV_ALIGN_TOP_MID, 0, 4);
 	lv_obj_t *label = ui_label(panel, UI_T_CAPTION, UI_C_TEXT, body);
 	lv_obj_set_width(label, UI_SCREEN_W - 10);
@@ -107,12 +108,12 @@ static void progress_show(lv_obj_t *panel, int fd, struct progress *p) {
 	lv_obj_t *track = ui_box(panel);
 	lv_obj_set_size(track, UI_SCREEN_W - 20, UI_PROGRESS);
 	lv_obj_set_style_radius(track, 2, 0);
-	ui_set_bg(track, UI_C_LINE, LV_OPA_COVER);
+	ui_set_bg(track, UI_C_PROGRESS_TRACK, LV_OPA_COVER);
 	lv_obj_align(track, LV_ALIGN_CENTER, 0, 8);
 	p->fill = ui_box(track);
 	lv_obj_set_size(p->fill, 0, UI_PROGRESS);
 	lv_obj_set_style_radius(p->fill, 2, 0);
-	ui_set_bg(p->fill, UI_C_ACCENT, LV_OPA_COVER);
+	ui_set_bg(p->fill, UI_C_PROGRESS_FILL, LV_OPA_COVER);
 	p->count = centered(panel, track, 8);
 	p->left = centered(panel, p->count, 2);
 	p->eta = (struct erase_eta){0};

@@ -263,11 +263,11 @@ static void draw(fw89_screen *s, struct list_w *w) {
 			lv_obj_set_size(w->bar, UI_SCROLLBAR, vh);
 			lv_obj_align(w->bar, LV_ALIGN_TOP_RIGHT, -1, 0);
 			lv_obj_set_style_radius(w->bar, 2, 0);
-			ui_set_bg(w->bar, UI_C_LINE, LV_OPA_COVER);
+			ui_set_bg(w->bar, UI_C_SCROLLBAR_TRACK, LV_OPA_COVER);
 			w->thumb = ui_box(w->bar);
 			lv_obj_set_size(w->thumb, UI_SCROLLBAR, th);
 			lv_obj_set_style_radius(w->thumb, 2, 0);
-			ui_set_bg(w->thumb, UI_C_TEXT2, LV_OPA_COVER);
+			ui_set_bg(w->thumb, UI_C_SCROLLBAR_THUMB, LV_OPA_COVER);
 		}
 		lv_obj_set_pos(w->thumb, 0, ((vh - th) * sc + (total - vh) / 2) / (total - vh));
 	}

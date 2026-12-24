@@ -37,8 +37,8 @@ static struct {
 	bool restart; /* the shutdown screen is a restart's */
 	uint32_t step_at; /* shutdown: "Stopping audio" gives way to "Saving files" */
 	lv_obj_t *modal_obj;
-	uint16_t *boot_px; /* the boot image for boot_theme, while the boot or shutdown screen is up */
-	int boot_theme;
+	uint16_t *boot_px; /* the boot image in the scheme of boot_serial, while shown */
+	unsigned boot_serial;
 	lv_image_dsc_t boot_dsc;
 	lv_obj_t *chg_clock, *chg_fill, *chg_pct, *chg_state;
 	lv_obj_t *diag_text; /* the charging diagnostics' lines */
@@ -238,8 +238,10 @@ static void build_toast(void) {
 		return;
 	L.toast_obj = ui_overlay_area(lv_layer_top(), false, LV_FLEX_ALIGN_END);
 	lv_obj_t *b = banner(L.toast_obj);
-	ui_icon(b, L.toast_icon | FW89_ICON_FILL, UI_IS_INLINE, UI_C_ACCENT);
-	lv_obj_t *t = ui_label(b, UI_T_CAPTION_STRONG, UI_C_TEXT, L.toast);
+	ui_set_bg(b, UI_C_TOAST_BACKGROUND, LV_OPA_COVER);
+	lv_obj_set_style_border_color(b, ui_color(UI_C_TOAST_BORDER), 0);
+	ui_icon(b, L.toast_icon | FW89_ICON_FILL, UI_IS_INLINE, UI_C_TOAST_ICON);
+	lv_obj_t *t = ui_label(b, UI_T_CAPTION_STRONG, UI_C_TOAST_FOREGROUND, L.toast);
 	lv_obj_set_flex_grow(t, 1);
 	lv_obj_set_width(t, 1);
 	ui_label_wrap(t, 3);
@@ -261,7 +263,7 @@ static void build_hud(void) {
 		lv_obj_set_height(s, UI_SPACE_S + 2);
 		lv_obj_set_flex_grow(s, 1);
 		lv_obj_set_style_radius(s, 1, 0);
-		ui_set_bg(s, i < L.hud_level ? UI_C_ACCENT : UI_C_LINE, LV_OPA_COVER);
+		ui_set_bg(s, i < L.hud_level ? UI_C_PROGRESS_FILL : UI_C_PROGRESS_TRACK, LV_OPA_COVER);
 	}
 	snprintf(v, sizeof(v), "%u", L.hud_level);
 	lv_obj_t *t = ui_label(b, UI_T_CAPTION_STRONG, UI_C_TEXT, v);
@@ -281,7 +283,7 @@ static void build_lock(void) {
 	lv_obj_set_style_border_color(c, ui_color(UI_C_LINE), 0);
 	lv_obj_set_style_radius(c, UI_RADIUS_L, 0);
 	lv_obj_set_style_pad_all(c, UI_SPACE_L, 0);
-	ui_icon(c, FW89_ICON_LOCK_SIMPLE | FW89_ICON_FILL, UI_IS_HERO, UI_C_ACCENT);
+	ui_icon(c, FW89_ICON_LOCK_SIMPLE | FW89_ICON_FILL, UI_IS_HERO, UI_C_ACCENT_SECONDARY);
 	lv_obj_t *t1 = ui_label(c, UI_T_TITLE, UI_C_TEXT, ui_tr("ui.keypad_locked"));
 	ui_label_wrap(t1, 0);
 	lv_obj_set_width(t1, LV_PCT(100));
@@ -298,11 +300,11 @@ static void build_lock(void) {
 	lv_obj_t *bar = ui_box(c);
 	lv_obj_set_size(bar, LV_PCT(100), UI_PROGRESS);
 	lv_obj_set_style_radius(bar, 2, 0);
-	ui_set_bg(bar, UI_C_LINE, LV_OPA_COVER);
+	ui_set_bg(bar, UI_C_PROGRESS_TRACK, LV_OPA_COVER);
 	lv_obj_t *fill = ui_box(bar);
 	lv_obj_set_size(fill, 0, UI_PROGRESS);
 	lv_obj_set_style_radius(fill, 2, 0);
-	ui_set_bg(fill, UI_C_ACCENT, LV_OPA_COVER);
+	ui_set_bg(fill, UI_C_PROGRESS_FILL, LV_OPA_COVER);
 	if (L.unlocking && !ui_test.noanim) {
 		lv_obj_update_layout(bar);
 		lv_anim_t a;
@@ -385,7 +387,7 @@ static void boot_image_free(void) {
 
 /* The snowflake on the theme's glow, into the heap; the same computation as boot_compose() in
    tools/ui/gen_images.py. */
-static const lv_image_dsc_t *boot_image(int theme) {
+static const lv_image_dsc_t *boot_image(void) {
 	enum {
 		SIZE = UI_IMG_BOOT_SIZE,
 		BOX = UI_IMG_BOOT_BOX,
@@ -394,7 +396,7 @@ static const lv_image_dsc_t *boot_image(int theme) {
 		CUT = (BOX - W) / 2,
 		SX = CUT - UI_IMG_BOOT_OFF
 	};
-	if (L.boot_px && L.boot_theme == theme)
+	if (L.boot_px && L.boot_serial == ui_theme_serial())
 		return &L.boot_dsc;
 	boot_image_free();
 	uint32_t t0 = ui_port_us();
@@ -416,7 +418,15 @@ static const lv_image_dsc_t *boot_image(int theme) {
 	uint32_t t1 = ui_port_us();
 	const uint16_t *rgb = (const uint16_t *)snow;
 	const uint8_t *alpha = snow + N * 2;
-	const uint16_t(*c)[3] = ui_img_boot_glow[theme];
+	uint16_t c[3][3];
+	for (int i = 0; i < 3; i++) {
+		uint32_t glow = ui_color_argb(UI_C_BOOT_GLOW) >> (16 - 8 * i) & 255,
+		         bg = ui_color_argb(UI_C_BG) >> (16 - 8 * i) & 255;
+		c[0][i] = (uint16_t)(glow << 8);
+		c[1][i] = (uint16_t)(((glow * UI_IMG_BOOT_MID + bg * (100 - UI_IMG_BOOT_MID)) * 256 + 50) /
+		                     100);
+		c[2][i] = (uint16_t)(bg << 8);
+	}
 	int nr = 0;
 	runs[nr++] = (struct glow_run){0, boot_glow565(c, 0)};
 	for (int32_t rr = R0; rr <= R2; rr++) {
@@ -463,14 +473,14 @@ static const lv_image_dsc_t *boot_image(int theme) {
 	}
 	free(snow);
 	L.boot_px = px;
-	L.boot_theme = theme;
+	L.boot_serial = ui_theme_serial();
 	L.boot_dsc = (lv_image_dsc_t){
 	        .header = {.magic = LV_IMAGE_HEADER_MAGIC, .cf = LV_COLOR_FORMAT_RGB565, .w = W,
 	                   .h = BOX, .stride = W * 2},
 	        .data_size = W * BOX * 2,
 	        .data = (const uint8_t *)px,
 	};
-	printf("ui: boot image (theme %d): inflated in %lu us, drawn in %lu us, %u bytes\n", theme,
+	printf("ui: boot image: inflated in %lu us, drawn in %lu us, %u bytes\n",
 	        (unsigned long)(t1 - t0), (unsigned long)(ui_port_us() - t1), (unsigned)(W * BOX * 2));
 	return &L.boot_dsc;
 }
@@ -481,7 +491,7 @@ static void build_boot(lv_obj_t *o, const char *line1, const char *line2) {
 	int32_t cap = ui_line(UI_T_CAPTION);
 	int32_t total = UI_BOOT_IMAGE + UI_SPACE_S + cap + (line2 ? UI_SPACE_S + cap : 0);
 	int32_t top = (UI_SCREEN_H - total) / 2;
-	const lv_image_dsc_t *img = boot_image((int)ui_theme_get());
+	const lv_image_dsc_t *img = boot_image();
 	if (img) {
 		lv_obj_t *im = lv_image_create(o);
 		lv_image_set_src(im, img);
@@ -742,15 +752,18 @@ static void build_modal(void) {
 	case UI_SYS_PIN: {
 		/* The dialog card: the SIM, the digits typed as stars, then the message. */
 		lv_obj_t *col;
-		c = ui_dialog_card(area, FW89_ICON_SIM_CARD, L.pin_state == PIN_BLOCKED ? UI_C_DANGER :
-		                   UI_C_ACCENT, ui_tr("ui.pin_title"));
+		c = ui_dialog_card(area, FW89_ICON_SIM_CARD,
+			    L.pin_state == PIN_BLOCKED ? UI_C_SEMANTIC_ERROR : UI_C_SEMANTIC_INFO,
+			    ui_tr("ui.pin_title"));
 		col = ui_col(c, UI_SPACE_XS);
 		lv_obj_set_width(col, LV_PCT(100));
 		lv_obj_set_style_pad_all(col, UI_SPACE_S, 0);
-		ui_label(col, UI_T_DISPLAY, UI_C_TEXT, pin_mask());
-		lv_obj_t *m = ui_label(col, UI_T_BODY, L.pin_state == PIN_WRONG || L.pin_state == PIN_FAILED ?
-		                                            UI_C_DANGER : UI_C_TEXT2,
-		                       pin_message());
+		ui_label(col, UI_T_DISPLAY, UI_C_DIALOG_FOREGROUND, pin_mask());
+		lv_obj_t *m = ui_label(col, UI_T_BODY,
+			    L.pin_state == PIN_WRONG || L.pin_state == PIN_FAILED
+			            ? UI_C_SEMANTIC_ERROR
+			            : UI_C_DIALOG_SECONDARY_FOREGROUND,
+			    pin_message());
 		lv_obj_set_width(m, LV_PCT(100));
 		ui_label_wrap(m, 0);
 		if (L.pin_state != PIN_CHECKING && L.pin_state != PIN_BLOCKED)
@@ -760,17 +773,19 @@ static void build_modal(void) {
 		break;
 	}
 		case UI_SYS_LOW_BATTERY:
-			c = ui_dialog_card(area, FW89_ICON_BATTERY_WARNING, UI_C_WARN, ui_tr("ui.battery_low"));
+			c = ui_dialog_card(area, FW89_ICON_BATTERY_WARNING, UI_C_SEMANTIC_WARNING,
+			        ui_tr("ui.battery_low"));
 			fw89_trn("ui.battery_low_text", L.value, text, sizeof(text));
 			l = ui_tr("ui.ok");
 			break;
 		default:
-			c = ui_dialog_card(area, FW89_ICON_BATTERY_EMPTY, UI_C_DANGER, ui_tr("ui.battery_empty"));
+			c = ui_dialog_card(
+			        area, FW89_ICON_BATTERY_EMPTY, UI_C_SEMANTIC_ERROR, ui_tr("ui.battery_empty"));
 			fw89_trn("ui.battery_empty_text", L.value, text, sizeof(text));
 			break;
 	}
 	if (text[0]) {
-		lv_obj_t *t = ui_label(c, UI_T_BODY, UI_C_TEXT2, text);
+		lv_obj_t *t = ui_label(c, UI_T_BODY, UI_C_DIALOG_SECONDARY_FOREGROUND, text);
 		lv_obj_set_width(t, LV_PCT(100));
 		ui_label_wrap(t, 0);
 	}
@@ -827,15 +842,15 @@ static void build_error(const char *title, const char *text) {
 	L.err_obj = ui_box(lv_layer_top());
 	lv_obj_set_size(L.err_obj, UI_SCREEN_W, UI_SCREEN_H);
 	lv_obj_t *area = ui_overlay_area(L.err_obj, true, LV_FLEX_ALIGN_CENTER);
-	lv_obj_t *c = ui_dialog_card(area, title ? FW89_ICON_INFO : FW89_ICON_WARNING, title ? UI_C_ACCENT : UI_C_WARN,
-	                             title ? title : ui_tr("ui.error"));
+	lv_obj_t *c = ui_dialog_card(area, title ? FW89_ICON_INFO : FW89_ICON_WARNING,
+	        title ? UI_C_SEMANTIC_INFO : UI_C_SEMANTIC_WARNING, title ? title : ui_tr("ui.error"));
 	lv_obj_t *row = ui_row(c, UI_SPACE_XS);
 	lv_obj_set_width(row, LV_PCT(100));
 	L.err_box = ui_box(row);
 	lv_obj_set_width(L.err_box, 1);
 	lv_obj_set_flex_grow(L.err_box, 1);
 	lv_obj_set_height(L.err_box, LV_SIZE_CONTENT);
-	lv_obj_t *t = ui_label(L.err_box, UI_T_BODY, UI_C_TEXT, text);
+	lv_obj_t *t = ui_label(L.err_box, UI_T_BODY, UI_C_DIALOG_FOREGROUND, text);
 	lv_obj_set_width(t, LV_PCT(100));
 	ui_label_wrap(t, 0);
 	lv_obj_update_layout(L.err_obj);
@@ -846,7 +861,7 @@ static void build_error(const char *title, const char *text) {
 		lv_obj_set_height(L.err_box, h);
 		lv_obj_t *bar = ui_box(row);
 		lv_obj_set_size(bar, UI_SCROLLBAR, h);
-		ui_set_bg(bar, UI_C_LINE, LV_OPA_COVER);
+		ui_set_bg(bar, UI_C_SCROLLBAR_TRACK, LV_OPA_COVER);
 		L.err_thumb = ui_box(bar);
 		lv_obj_set_width(L.err_thumb, UI_SCROLLBAR);
 		ui_set_bg(L.err_thumb, UI_C_TEXT3, LV_OPA_COVER);

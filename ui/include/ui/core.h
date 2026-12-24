@@ -62,8 +62,20 @@ enum ui_icon_size {
 	UI_IS_COUNT
 };
 
-void ui_theme_set(enum ui_theme_id theme);
-enum ui_theme_id ui_theme_get(void);
+/* The colour scheme in use (ui/theme/schemes.c; the choice is in fw89/system/theme.h): 0xAARRGGBB.
+ */
+uint32_t ui_color_argb(enum ui_color c);
+/* Changes with the palette, for what is drawn from it once and kept. */
+unsigned ui_theme_serial(void);
+/* The scheme in use is a plain one (ui/scheme.h). */
+bool ui_theme_plain(void);
+/* A variant: "ID/dark" or "ID/light". ui_theme_show() takes its palette, without building the
+   screens again or keeping the choice; ui_theme_load() is it for the start, which logs an error and
+   leaves the default; ui_theme_store() keeps the choice (ui/sdk/sdk_ui.c). 0 or -errno. */
+#define UI_THEME_VARIANT_MAX 56
+int ui_theme_show(const char *variant);
+void ui_theme_load(const char *variant);
+int ui_theme_store(const char *variant);
 lv_color_t ui_color(enum ui_color c);
 lv_opa_t ui_color_opa(enum ui_color c);
 const lv_font_t *ui_font(enum ui_type t);
@@ -87,6 +99,8 @@ void ui_label_update(lv_obj_t *label, const char *text);
 void ui_icon_set(lv_obj_t *label, uint16_t icon);
 void ui_set_text_color(lv_obj_t *obj, enum ui_color c, lv_opa_t opa);
 void ui_set_bg(lv_obj_t *obj, enum ui_color c, lv_opa_t opa);
+/* The background of a part of the screen, if it isn't the screen's. */
+void ui_set_area(lv_obj_t *obj, enum ui_color c);
 /* A horizontal row or vertical column (flex), items centred across. */
 lv_obj_t *ui_row(lv_obj_t *parent, int32_t gap);
 lv_obj_t *ui_col(lv_obj_t *parent, int32_t gap);
@@ -497,6 +511,8 @@ lv_obj_t *ui_keycap(lv_obj_t *parent, const char *text, bool hold);
 void ui_softkeys_set(lv_obj_t *bar, const char *left, uint16_t icon, const char *right);
 
 bool ui_static_launcher(const fw89_screen *s);
+/* The frame of the menu's focus, if the scheme has one. */
+void ui_menu_border(lv_obj_t *o, bool focused);
 bool ui_menu_recolor(lv_obj_t *row, bool focused);
 lv_obj_t *ui_row_create(lv_obj_t *parent, const struct fw89_row *r, bool focused, bool sheet);
 /* The row as ui_row_create() would make it with focused, recoloured in place; false for a row it
@@ -541,7 +557,7 @@ void ui_term_free(fw89_screen *s);
 fw89_screen *ui_screen_push_with(
         fw89_app *app, const struct fw89_screen_def *def, void *ctx, struct ui_editor *ed);
 
-/* enum fw89_color to the theme's colour. */
+/* enum fw89_color to the theme's colour for text, icons and bars. */
 enum ui_color ui_sdk_color(int c);
 void ui_panel_build(fw89_screen *s);
 void ui_panel_free(fw89_screen *s);

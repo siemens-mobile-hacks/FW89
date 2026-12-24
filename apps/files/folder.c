@@ -311,6 +311,11 @@ void files_open_file(fw89_screen *s, const char *p) {
 			files_ask_install_package(s, p);
 	} else if (!strcasecmp(fw89_path_ext(name), "upd89")) {
 		files_ask_update(s, p);
+	} else if (!strcasecmp(fw89_path_ext(name), "7cscheme")) {
+		/* Settings asks to install the colour scheme. */
+		char arg[FOP_PATH_MAX + 8];
+		snprintf(arg, sizeof(arg), "theme:%s", p);
+		fw89_app_start("settings", arg);
 	} else if (!strcasecmp(fw89_path_ext(name), "jad")) {
 		/* Java runs the jar it names; Back from its screen returns here. */
 		fw89_app_start("j2me", p);

@@ -134,6 +134,7 @@ foreach(board el71 s75)
 	set(sname ui_settings_${board})
 	add_executable(${sname} runner.c phone_settings.c ${FW89_UI_SOURCES} ${sdk_srcs}
 		"${FW89_ROOT}/apps/settings/settings.c" "${FW89_ROOT}/apps/settings/datetime.c"
+		"${FW89_ROOT}/apps/settings/themes.c"
 		"${FW89_ROOT}/apps/settings/bluetooth.c"
 		"${FW89_ROOT}/apps/about/about.c" "${FW89_ROOT}/apps/about/battery.c" "${lic}/fw89_licenses.c" ${ui_srcs_extra}
 		"${CMAKE_CURRENT_BINARY_DIR}/apps_table_settings.c" "${gen}/ui_tokens.h")
@@ -141,9 +142,11 @@ foreach(board el71 s75)
 	set_target_properties(${sname} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
 	get_target_property(dirs ${name} INCLUDE_DIRECTORIES)
 	target_include_directories(${sname} PRIVATE ${dirs} "${lic}")
-	target_compile_definitions(${sname} PRIVATE _POSIX_C_SOURCE=200809L _DEFAULT_SOURCE)
+	set(schemes "${CMAKE_CURRENT_BINARY_DIR}/schemes-${board}")
+	target_compile_definitions(${sname} PRIVATE _POSIX_C_SOURCE=200809L _DEFAULT_SOURCE
+		SCHEMES_DIR="${schemes}")
 	target_compile_options(${sname} PRIVATE -g -O1 ${UI_WARNINGS} ${UI_SANITIZE})
-	target_link_options(${sname} PRIVATE ${UI_SANITIZE} -Wl,--wrap=fw89_sys_set,--wrap=fw89_sys_get,--wrap=fw89_sys_reset)
+	target_link_options(${sname} PRIVATE ${UI_SANITIZE} -Wl,--wrap=fw89_sys_set,--wrap=fw89_sys_get,--wrap=fw89_sys_reset,--wrap=ui_theme_store)
 	target_link_libraries(${sname} PRIVATE ui_host_assets_${board} ui_host_lvgl ui_host_png
 		${ui_link})
 	target_sources(${sname} PRIVATE bluetooth.c "${FW89_ROOT}/ui/appmgr/bluetooth.c")
@@ -182,6 +185,15 @@ foreach(board el71 s75)
 		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
 	set_tests_properties(ui.settings_full.${board} PROPERTIES ENVIRONMENT
 		"FW89_TEST_SETTINGS_FULL=1;ASAN_OPTIONS=detect_leaks=0:exitcode=99;UBSAN_OPTIONS=halt_on_error=1")
+	# The colour schemes (test/ui/themes.walk), installed in a directory of the build that the tests
+	# with a list of them don't use at once.
+	add_test(NAME ui.themes_clean.${board} COMMAND "${CMAKE_COMMAND}" -E rm -rf "${schemes}")
+	add_test(NAME ui.themes.${board} COMMAND ${sname} --walk "${FW89_ROOT}/test/ui/themes.walk"
+		--root "${FW89_ROOT}" --out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix themes-
+		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
+	set_tests_properties(ui.themes_clean.${board} PROPERTIES FIXTURES_SETUP schemes_${board})
+	set_tests_properties(ui.themes.${board} ui.settings.${board} PROPERTIES
+		FIXTURES_REQUIRED schemes_${board} RESOURCE_LOCK schemes_${board})
 	# The folder picker through Settings → Storage → Screenshots (test/ui/folder-pick.walk).
 	add_test(NAME ui.folder_pick.${board} COMMAND ${sname} --walk "${FW89_ROOT}/test/ui/folder-pick.walk"
 		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix folder-pick-
@@ -362,15 +374,29 @@ add_test(NAME ui.pictures.touch
 set_tests_properties(ui.pictures.touch PROPERTIES FIXTURES_SETUP ui_pictures_mtime)
 
 # No blended text or icon pixels on the S75's pixel fonts (D35).
-add_executable(ui_noblend_s75 noblend.c "${CMAKE_CURRENT_BINARY_DIR}/gen-s75/ui_tokens.h")
+add_executable(ui_noblend_s75 noblend.c "${FW89_ROOT}/ui/theme/scheme.c"
+	"${CMAKE_CURRENT_BINARY_DIR}/gen-s75/ui_tokens.h")
 set_target_properties(ui_noblend_s75 PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
-target_include_directories(ui_noblend_s75 PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/gen-s75")
+target_include_directories(ui_noblend_s75 PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/gen-s75"
+	"${FW89_ROOT}/ui/include" "${FW89_ROOT}/sdk/include")
 target_compile_options(ui_noblend_s75 PRIVATE -g -O1 ${UI_WARNINGS} ${UI_SANITIZE})
 target_link_options(ui_noblend_s75 PRIVATE ${UI_SANITIZE})
-target_link_libraries(ui_noblend_s75 PRIVATE ui_host_assets_s75 ui_host_lvgl)
+target_link_libraries(ui_noblend_s75 PRIVATE ui_host_assets_s75 ui_host_lvgl fw89_text)
 add_test(NAME ui.noblend.s75 COMMAND ui_noblend_s75)
 set_tests_properties(ui.noblend.s75 PROPERTIES ENVIRONMENT
 	"ASAN_OPTIONS=detect_leaks=0:exitcode=99;UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1:exitcode=98")
+
+# The colour schemes' reader and resolution against the Python model (tools/ui/theme_model.py).
+add_executable(scheme_dump scheme_dump.c "${FW89_ROOT}/ui/theme/scheme.c"
+	"${CMAKE_CURRENT_BINARY_DIR}/gen-el71/ui_tokens.h")
+set_target_properties(scheme_dump PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+target_include_directories(scheme_dump PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/gen-el71"
+	"${FW89_ROOT}/ui/include" "${FW89_ROOT}/sdk/include")
+target_compile_options(scheme_dump PRIVATE -g -O1 ${UI_WARNINGS} -Wpedantic ${UI_SANITIZE})
+target_link_options(scheme_dump PRIVATE ${UI_SANITIZE})
+target_link_libraries(scheme_dump PRIVATE fw89_text)
+add_test(NAME ui.scheme COMMAND "${FW89_PYTHON}" "${CMAKE_CURRENT_SOURCE_DIR}/test_scheme.py"
+	$<TARGET_FILE:scheme_dump>)
 
 add_executable(test_multitap test_multitap.c "${FW89_ROOT}/ui/textinput/multitap.c")
 set_target_properties(test_multitap PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)

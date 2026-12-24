@@ -92,11 +92,11 @@ void ui_textview_build(fw89_screen *s, const char *text) {
 		lv_obj_set_size(bar, UI_SCROLLBAR, ui_body_height(s));
 		lv_obj_align(bar, LV_ALIGN_TOP_RIGHT, -1, 0);
 		lv_obj_set_style_radius(bar, 2, 0);
-		ui_set_bg(bar, UI_C_LINE, LV_OPA_COVER);
+		ui_set_bg(bar, UI_C_SCROLLBAR_TRACK, LV_OPA_COVER);
 		w->thumb = ui_box(bar);
 		lv_obj_set_width(w->thumb, UI_SCROLLBAR);
 		lv_obj_set_style_radius(w->thumb, 2, 0);
-		ui_set_bg(w->thumb, UI_C_TEXT2, LV_OPA_COVER);
+		ui_set_bg(w->thumb, UI_C_SCROLLBAR_THUMB, LV_OPA_COVER);
 	}
 	if (s->text_log)
 		s->text_scroll = w->height;

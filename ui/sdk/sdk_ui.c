@@ -40,6 +40,7 @@
 #include <fw89/fs.h>
 #include <fw89/media.h>
 #include <fw89/settings.h>
+#include <fw89/system/theme.h>
 #include <fw89/timer.h>
 
 #include "fw89_build.h"
@@ -77,7 +78,8 @@ int fw89_ui_size(int size) {
 }
 
 uint16_t fw89_rgb565(int color) {
-	return lv_color_to_u16(ui_color(ui_sdk_color(color)));
+	/* The accent for a fill, which FW89_C_ON_ACCENT is readable on. */
+	return lv_color_to_u16(ui_color(color == FW89_C_ACCENT ? UI_C_ACCENT : ui_sdk_color(color)));
 }
 
 void fw89_screen_style(fw89_screen *s, unsigned flags) {
@@ -924,6 +926,7 @@ enum {
 	SYS_T9,
 	SYS_T9_LEARN,
 	SYS_T9_NEXT,
+	SYS_THEME,
 };
 
 #define KEY_TONES_DEFAULT 8
@@ -947,6 +950,7 @@ static const struct settings_key sys_keys[] = {
         SETTINGS_KEY_BOOL(SYS_T9, "t9", 0),
         SETTINGS_KEY_BOOL(SYS_T9_LEARN, "t9_learn", 1),
         SETTINGS_KEY_BOOL(SYS_T9_NEXT, "t9_next", 1),
+        SETTINGS_KEY_STR(SYS_THEME, "theme", "", UI_THEME_VARIANT_MAX), /* "ID/dark", "ID/light" */
 };
 
 static const struct settings_ns sys_ns = {
@@ -978,6 +982,10 @@ static int sys_store(uint16_t key, int32_t value) {
 		return -errno;
 	return sys_keys[key - 1].type == SETTINGS_BOOL ? settings_set_bool(sys, key, value)
 	                                               : settings_set_int(sys, key, value);
+}
+
+int ui_theme_store(const char *variant) {
+	return sys_open(true) ? settings_set_str(sys, SYS_THEME, variant) : -errno;
 }
 
 static void setting_event(int id) {
@@ -1307,6 +1315,12 @@ int fw89_sys_reset(void) {
 		if (ret < 0 && ret != -ENOSYS && !first)
 			first = ret;
 	}
+	char variant[UI_THEME_VARIANT_MAX];
+	if (sys_open(false) && settings_get_str(sys, SYS_THEME, variant, sizeof(variant))) {
+		int ret = fw89_theme_reset();
+		if (ret < 0 && !first)
+			first = ret;
+	}
 	return first;
 }
 
@@ -1490,6 +1504,9 @@ void ui_sdk_start(struct bus *bus) {
 		ui_status.cpu = settings_get_bool(sys, SYS_CPU_WIDGET);
 		ui_status.ram = settings_get_bool(sys, SYS_RAM_WIDGET);
 		cap = cpu_cap(settings_get_int(sys, SYS_CPU_MAX));
+		char variant[UI_THEME_VARIANT_MAX];
+		if (settings_get_str(sys, SYS_THEME, variant, sizeof(variant)))
+			ui_theme_load(variant);
 	}
 	if (input_held_at_start(FW89_KC_STAR)) { /* the key codes are enum fw89_key */
 		printf("cpu: * held at power-on, 104 MHz this boot\n");

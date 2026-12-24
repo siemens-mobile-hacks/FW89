@@ -1,0 +1,3 @@
+tokens.json, palettes.json and mint.json are the colour scheme data of 7cmOS (a fork of FW89),
+MIT licence, Copyright (c) 2026 FW89 contributors, unchanged: its semantic tokens, its designed
+palettes and its "nokiaPalette". tools/ui/theme_model.py reads them.

@@ -8,7 +8,10 @@ Writes DIR/ui_tokens.h for one density, the one whose "board" (or "boards") has 
   - UI_DENSITY, the screen size, and every size of the density (bars, rows, icons, spacing,
     radii, tile, covers, boot image, scroll bar, progress bar, segment gap, type sizes and
     lines) as UI_* macros;
-  - enum ui_color and ui_palette[theme][color] (0xAARRGGBB) for the dark and light themes;
+  - enum ui_color: the roots of doc/ui/tokens.json "color", then the semantic tokens of
+    doc/ui/themes/tokens.json in the order of their names;
+  - with UI_THEME_TABLES defined, the tables ui/theme/scheme.c resolves schemes with: the tokens'
+    names and fallbacks, and the built-in schemes (theme_model.py);
   - the motion timings as UI_MOTION_*.
 ui/theme/ reads only this file; no colour or size is written in the UI code.
 """
@@ -18,6 +21,8 @@ import json
 import re
 from pathlib import Path
 
+from theme_model import ALPHA, CHECKS, MODES, PLAIN, ROOT_TOKENS, luminance, schemes, tokens
+
 ROOT = Path(__file__).resolve().parents[2]
 
 
@@ -25,10 +30,66 @@ def macro(*parts):
     return 'UI_' + '_'.join(re.sub(r'([a-z])([A-Z])', r'\1_\2', p).upper() for p in parts)
 
 
+def color(name):
+    return macro('c', name.replace('.', '_'))
+
+
 def argb(hexstr):
     h = hexstr.lstrip('#')
     a = int(h[6:8], 16) if len(h) == 8 else 0xFF
     return f'0x{a:02X}{h[0:6].upper()}'
+
+
+def tables(roots):
+    aliases = tokens()
+    names = sorted(aliases)
+    out = ['enum ui_color {']
+    out += [f'\t{color(c)} = {i},' for i, c in enumerate([*roots, *names])]
+    out += [f'\tUI_C_COUNT = {len(roots) + len(names)},',
+            f'\tUI_C_ROOTS = {len(roots)}, /* the tokens follow the roots */', '};', '',
+            '#ifdef UI_THEME_TABLES',
+            '#define NO_COLOR 0xFF', '',
+            '/* The tokens by name, sorted: token i is colour UI_C_ROOTS + i. */',
+            'static const char *const token_names[UI_C_COUNT - UI_C_ROOTS] = {']
+    out += [f'\t"{n}",' for n in names]
+    out += ['};', '', '/* The colour a token without a value of its own takes. */',
+            'static const uint8_t token_fallbacks[UI_C_COUNT - UI_C_ROOTS] = {']
+    fixed = [n for n in names if aliases[n].startswith('#')]
+    out += [f'\t{"NO_COLOR" if n in fixed else color(aliases[n])}, /* {n} */' for n in names]
+    out += ['};', '', '/* The token a root follows when a file sets it. */',
+            'static const uint8_t root_tokens[UI_C_ROOTS] = {']
+    out += [f'\t{color(ROOT_TOKENS[r]) if r in ROOT_TOKENS else "NO_COLOR"}, /* {r} */' for r in roots]
+    out += ['};', '', 'struct set_color {', '\tuint8_t c;', '\tuint32_t argb;', '};', '',
+            '/* The tokens that fall back to no other. */',
+            'static const struct set_color fixed_tokens[] = {']
+    out += [f'\t{{{color(n)}, {argb(aliases[n])}}},' for n in fixed]
+    out += ['};', '', f'#define ALPHA_TOKEN(c) ({" || ".join(f"(c) == {color(n)}" for n in sorted(ALPHA))})',
+            '', '/* Foreground, background, and ten times the least contrast between them. */',
+            'static const struct {', '\tuint8_t fg, bg, ratio;', '} contrast_checks[] = {']
+    out += [f'\t{{{color(fg)}, {color(bg)}, {round(least * 10)}}},' for fg, bg, least in CHECKS]
+    out += ['};', '', '/* The luminance of a grey of each RGB565 level, of 65535. */']
+    for bits in (5, 6):
+        grey = [(i << (8 - bits)) | (i >> (2 * bits - 8)) for i in range(1 << bits)]
+        luma = ', '.join(str(round(luminance(f'#{g:02X}{g:02X}{g:02X}') * 65535)) for g in grey)
+        out.append(f'static const uint16_t luma{bits}[{1 << bits}] = {{{luma}}};')
+    out += ['', '/* The built-in schemes: the roots, and the tokens set besides them. */']
+    entries = []
+    for i, (ident, name, variants) in enumerate(schemes()):
+        for m in MODES:
+            out.append(f'static const struct set_color scheme_{i}_{m}[] = {{')
+            out += [f'\t{{{color(c)}, {argb(v)}}},' for c, v in variants[m][1].items()]
+            out.append('};')
+        entries.append(f'\t{{"{ident}", "{name}",\n\t\t{{')
+        entries += [f'\t\t\t{{{", ".join(argb(variants[m][0][r]) for r in roots)}}},' for m in MODES]
+        entries.append(f'\t\t}}, {{{", ".join(f"scheme_{i}_{m}" for m in MODES)}}},')
+        counts = ', '.join(str(len(variants[m][1])) for m in MODES)
+        entries.append(f'\t\t{{{counts}}}}},')
+    out += ['', 'static const struct {', '\tconst char *id, *name; /* a name with a dot is a string\'s key */',
+            '\tuint32_t roots[2][UI_C_ROOTS]; /* dark, light */',
+            '\tconst struct set_color *set[2];', '\tuint8_t set_count[2];',
+            '} builtin_schemes[] = {', *entries, '};',
+            f'#define PLAIN_SCHEMES {PLAIN} /* the first ones: ui_scheme_plain() */', '#endif', '']
+    return out
 
 
 def main():
@@ -68,20 +129,8 @@ def main():
         out.append(f'#define {macro("motion", k)} {v}')
     out.append('')
 
-    colors = list(tok['color']['dark'])
-    themes = list(tok['color'])
-    out.append('enum ui_theme_id {')
-    out += [f'\t{macro("theme", t)} = {i},' for i, t in enumerate(themes)]
-    out += [f'\tUI_THEME_COUNT = {len(themes)},', '};', '', 'enum ui_color {']
-    out += [f'\t{macro("c", c)} = {i},' for i, c in enumerate(colors)]
-    out += [f'\tUI_C_COUNT = {len(colors)},', '};', '']
-    default = themes.index(tok['meta']['defaultTheme'])
-    out.append(f'#define UI_THEME_DEFAULT {default}')
-    out.append('static const uint32_t ui_palette[UI_THEME_COUNT][UI_C_COUNT] = {')
-    for t in themes:
-        vals = ', '.join(argb(tok['color'][t][c]) for c in colors)
-        out.append(f'\t{{{vals}}}, /* {t} */')
-    out += ['};', '']
+    roots = list(tok['color']['dark'])
+    out += tables(roots)
     a.out.mkdir(parents=True, exist_ok=True)
     (a.out / 'ui_tokens.h').write_text('\n'.join(out))
 

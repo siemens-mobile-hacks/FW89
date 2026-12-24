@@ -256,8 +256,8 @@ static struct updater_request *build_request(const struct upd89 *u, uint32_t fil
 		r->bar_y = (uint16_t)lv_obj_get_y(page.bar);
 		r->bar_w = (uint16_t)lv_obj_get_width(page.bar);
 		r->bar_h = (uint16_t)lv_obj_get_height(page.bar);
-		r->bar_on = lv_color_to_u16(ui_color(UI_C_ACCENT));
-		r->bar_off = lv_color_to_u16(ui_color(UI_C_LINE));
+		r->bar_on = lv_color_to_u16(ui_color(UI_C_PROGRESS_FILL));
+		r->bar_off = lv_color_to_u16(ui_color(UI_C_PROGRESS_TRACK));
 		r->file_size = file_size;
 		r->nfiles = u->nfiles;
 		for (unsigned i = 0; i < u->nfiles; i++)

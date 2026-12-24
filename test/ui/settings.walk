@@ -58,6 +58,11 @@ shot backlight-1min
 key soft_right
 shot display-changed
 key down
+key center
+expect settings/theme
+shot theme
+key soft_right
+key down
 key center                   # Theme wallpaper (it already is)
 expect settings/display+toast
 shot display-wallpaper

@@ -131,12 +131,21 @@ static bool call_over(void) {
 	return ui_call.st.state == FW89_CALL_ENDED;
 }
 
+static enum ui_color state_color(void) {
+	return call_over()                            ? UI_C_CALL_ENDED
+	       : call_incoming()                      ? UI_C_CALL_INCOMING
+	       : ui_call.st.state == FW89_CALL_ACTIVE ? UI_C_CALL_ACTIVE
+	       : ui_call.st.state == FW89_CALL_HELD   ? UI_C_CALL_ENDED
+	                                              : UI_C_CALL_OUTGOING;
+}
+
 static void call_refresh(void) {
 	char buf[16];
 
 	if (!call_s->obj)
 		return;
 	ui_label_update(call_w.state, state_text());
+	lv_obj_set_style_text_color(call_w.state, ui_color(state_color()), 0);
 	ui_label_update(call_w.number, number_text());
 	ui_label_update(call_w.cause, cause_text());
 	time_text(buf, sizeof(buf));
@@ -156,7 +165,7 @@ static void call_body(fw89_screen *s, lv_obj_t *body) {
 	lv_obj_set_style_pad_hor(c, UI_PAD, 0);
 	lv_obj_set_style_flex_cross_place(c, LV_FLEX_ALIGN_START, 0);
 
-	call_w.state = ui_label(c, UI_T_CAPTION, UI_C_TEXT2, state_text());
+	call_w.state = ui_label(c, UI_T_CAPTION, state_color(), state_text());
 	call_w.number = ui_label(c, UI_T_HEADLINE, UI_C_TEXT, number_text());
 	ui_label_data(call_w.number, true);
 
@@ -309,15 +318,16 @@ static lv_obj_t *dial_hint_label, *dial_number_label; /* while dial_s is built *
 
 static void dial_body(fw89_screen *s, lv_obj_t *body) {
 	(void)s;
+	ui_set_area(body, UI_C_DIALER_BACKGROUND);
 	lv_obj_t *c = ui_col(body, 0);
 
 	lv_obj_set_size(c, UI_SCREEN_W, LV_PCT(100));
 	lv_obj_set_style_pad_top(c, UI_SPACE_M, 0);
 	lv_obj_set_style_pad_hor(c, UI_PAD, 0);
 	lv_obj_set_style_flex_cross_place(c, LV_FLEX_ALIGN_START, 0);
-	dial_hint_label =
-	        ui_label(c, UI_T_CAPTION, UI_C_TEXT2, dial_number[0] ? "" : ui_tr("ui.dial_hint"));
-	dial_number_label = ui_label(c, UI_T_HEADLINE, UI_C_TEXT, dial_number);
+	dial_hint_label = ui_label(c, UI_T_CAPTION, UI_C_DIALER_SECONDARY_FOREGROUND,
+	        dial_number[0] ? "" : ui_tr("ui.dial_hint"));
+	dial_number_label = ui_label(c, UI_T_HEADLINE, UI_C_DIALER_NUMBER, dial_number);
 	ui_label_data(dial_number_label, false);
 }
 

@@ -48,7 +48,7 @@ static size_t put_raw(char *buf, size_t o, size_t len, const char *s) {
 }
 
 static void color_cmd(char *out, enum ui_color c) {
-	uint32_t v = ui_palette[ui_theme_get()][c] & 0xFFFFFF;
+	uint32_t v = ui_color_argb(c) & 0xFFFFFF;
 	snprintf(out, 10, "#%06lx ", (unsigned long)v);
 }
 
@@ -71,16 +71,16 @@ void ui_mtfield_init(struct ui_mtfield *f, lv_obj_t *box, unsigned lines) {
 	lv_obj_set_size(inner, LV_PCT(100), LV_PCT(100));
 	f->inner = inner;
 	f->hl = ui_box(inner);
-	ui_set_bg(f->hl, UI_C_ACCENT_SOFT, LV_OPA_COVER);
+	ui_set_bg(f->hl, UI_C_INPUT_SELECTION_BACKGROUND, LV_OPA_COVER);
 	f->ul = ui_box(inner);
-	ui_set_bg(f->ul, UI_C_ACCENT, LV_OPA_COVER);
-	f->label = ui_label(inner, UI_T_BODY, UI_C_TEXT, "");
+	ui_set_bg(f->ul, UI_C_INPUT_CURSOR, LV_OPA_COVER);
+	f->label = ui_label(inner, UI_T_BODY, UI_C_INPUT_FOREGROUND, "");
 	lv_label_set_recolor(f->label, true);
 	ui_label_wrap(f->label, 0);
 	lv_obj_set_style_base_dir(f->label, LV_BASE_DIR_LTR, 0);
 	lv_obj_set_width(f->label, LV_PCT(100));
 	f->cursor = ui_box(inner);
-	ui_set_bg(f->cursor, UI_C_ACCENT, LV_OPA_COVER);
+	ui_set_bg(f->cursor, UI_C_INPUT_CURSOR, LV_OPA_COVER);
 	if (!ui_test.noanim)
 		f->blink = lv_timer_create(blink_cb, 500, f->cursor);
 	lv_obj_add_event_cb(inner, on_delete, LV_EVENT_DELETE, f);
@@ -104,7 +104,7 @@ void ui_mtfield_draw(struct ui_mtfield *f, const struct mt *m, const char *prefi
 	}
 	o = put(raw, o, sizeof(f->raw), m->text, pstart);
 	if (m->pend >= 0) {
-		color_cmd(cmd, UI_C_ACCENT);
+		color_cmd(cmd, UI_C_ACCENT_SECONDARY);
 		o = put_raw(raw, o, sizeof(f->raw), cmd);
 		raw_ps = (uint32_t)tx_utf8_length(raw);
 		o = put(raw, o, sizeof(f->raw), m->text + pstart, cur - pstart);
@@ -114,7 +114,7 @@ void ui_mtfield_draw(struct ui_mtfield *f, const struct mt *m, const char *prefi
 	raw_cur = (uint32_t)tx_utf8_length(raw);
 	o = put(raw, o, sizeof(f->raw), m->text + cur, strlen(m->text + cur));
 	if (suffix && suffix[0]) {
-		color_cmd(cmd, UI_C_TEXT3);
+		color_cmd(cmd, UI_C_INPUT_PLACEHOLDER);
 		o = put_raw(raw, o, sizeof(f->raw), cmd);
 		o = put(raw, o, sizeof(f->raw), suffix, strlen(suffix));
 		o = put_raw(raw, o, sizeof(f->raw), "#");
@@ -194,8 +194,9 @@ void ui_mtstrip_update(
 			lv_obj_set_style_min_width(cell, CELL_MIN, 0);
 			lv_obj_set_style_pad_hor(cell, 1, 0);
 			lv_obj_set_style_radius(cell, UI_RADIUS_S, 0);
-			ui_set_bg(cell, f ? UI_C_ACCENT : UI_C_SURFACE, LV_OPA_COVER);
-			enum ui_color tc = f ? UI_C_ON_ACCENT : UI_C_TEXT;
+			ui_set_bg(cell, f ? UI_C_KEYBOARD_SELECTION_BACKGROUND : UI_C_KEYBOARD_BACKGROUND,
+			        LV_OPA_COVER);
+			enum ui_color tc = f ? UI_C_KEYBOARD_SELECTION_FOREGROUND : UI_C_KEYBOARD_FOREGROUND;
 			if (c == ' ') {
 				lv_obj_set_width(cell, CELL_MIN);
 				lv_obj_t *sp = ui_box(cell);

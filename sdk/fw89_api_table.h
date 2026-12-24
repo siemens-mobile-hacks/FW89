@@ -10,7 +10,7 @@
 
 #include <fw89/fw89.h>
 
-#define FW89_API_COUNT 304
+#define FW89_API_COUNT 310
 
 struct fw89_api {
 	unsigned version; /* FW89_API_VERSION */
@@ -319,6 +319,12 @@ struct fw89_api {
 	int (*fw89_ui_gap)(int gap);
 	void (*fw89_error)(const char *text);
 	int (*fw89_app_vibrate)(fw89_app *app, unsigned strength, uint32_t ms);
+	unsigned (*fw89_theme_scheme_count)(void);
+	const char *(*fw89_theme_scheme_id)(unsigned index);
+	const char *(*fw89_theme_scheme_name)(unsigned index);
+	unsigned (*fw89_theme_selected)(bool *light);
+	int (*fw89_theme_apply)(unsigned index, bool light);
+	int (*fw89_theme_lookup)(const char *token, uint32_t *argb);
 };
 
 /* The firmware's table (sdk/src/api_table.c). */
@@ -630,4 +636,10 @@ struct fw89_api {
 		fw89_ui_gap, \
 		fw89_error, \
 		fw89_app_vibrate, \
+		fw89_theme_scheme_count, \
+		fw89_theme_scheme_id, \
+		fw89_theme_scheme_name, \
+		fw89_theme_selected, \
+		fw89_theme_apply, \
+		fw89_theme_lookup, \
 	}

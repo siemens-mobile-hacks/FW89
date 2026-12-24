@@ -1329,3 +1329,13 @@ would run code from a block being erased.
 - **It has no texts:** FW89 draws its screens beforehand, in the user's language.
 
 Details: [updates.md](updates.md).
+
+## D148. Colour schemes are 7cmOS's
+
+FW89 uses 7cmOS's tokens, resolver and `.7cscheme` files as they are, instead of a format of its own,
+so one file works in both. FW89's own look is one more built-in scheme and stays the default.
+
+- An installed scheme is shown on trial before it is kept, because its colours can hide the way back.
+- Installed files are kept as they came: a token this firmware doesn't know survives an export.
+
+Details: [ui/themes.md](ui/themes.md).

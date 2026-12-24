@@ -123,7 +123,8 @@ static void strip(struct ui_editor *e) {
 		        &size, label, ui_font(UI_T_CAPTION), 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
 		if (i && size.x > room)
 			break;
-		lv_obj_t *word = ui_label(e->below, UI_T_CAPTION, i ? UI_C_TEXT2 : UI_C_ACCENT, label);
+		lv_obj_t *word =
+		        ui_label(e->below, UI_T_CAPTION, i ? UI_C_TEXT2 : UI_C_ACCENT_SECONDARY, label);
 		if (size.x > room)
 			lv_obj_set_width(word, room);
 		room -= size.x + UI_SPACE_S;
@@ -224,9 +225,9 @@ void ui_editor_build(fw89_screen *s) {
 
 	e->field = ui_box(col);
 	lv_obj_set_size(e->field, LV_PCT(100), 3 * UI_TYPE_BODY_LINE + 2 * UI_SPACE_S + 2);
-	ui_set_bg(e->field, UI_C_SURFACE, LV_OPA_COVER);
+	ui_set_bg(e->field, UI_C_INPUT_BACKGROUND, LV_OPA_COVER);
 	lv_obj_set_style_border_width(e->field, 1, 0);
-	lv_obj_set_style_border_color(e->field, ui_color(UI_C_ACCENT), 0);
+	lv_obj_set_style_border_color(e->field, ui_color(UI_C_INPUT_FOCUS_BORDER), 0);
 	lv_obj_set_style_radius(e->field, UI_RADIUS_M, 0);
 	lv_obj_set_style_pad_ver(e->field, UI_SPACE_S, 0);
 	lv_obj_set_style_pad_hor(e->field, UI_SPACE_M, 0);

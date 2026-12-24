@@ -657,7 +657,10 @@ is left alone: its defaults apply and changes to it are refused until the next s
 | `bt-incoming`, `bt-paired` | A device's request to connect or pair, with the PIN (1–16 digits, shown as typed), and the result; over whatever is on screen | centre confirms, Clear erases a digit, END rejects |
 | `settings-scrolled` | The same list scrolled to the end (scroll bar and counter) | – |
 | `sound` | Media volume and Tones (15-step bars), Key clicks (toggle), Equalizer › (the presets, as in Music), Pause on unplug (toggle). The volume keys change Media from anywhere | Up/Down choose, Left/Right change, centre toggles |
-| `display` | Brightness (5 steps, applied at once), Backlight → timeout list, Theme wallpaper (back from a user picture, `fw89_wallpaper_set(NULL)`; a toast confirms), CPU in status bar and Free RAM (independent toggles, both off by default) | Left/Right brightness, centre on Backlight, Theme wallpaper or either toggle |
+| `display` | Brightness (5 steps, applied at once), Backlight → timeout list, Theme › ([themes.md](themes.md)), Theme wallpaper (back from a user picture, `fw89_wallpaper_set(NULL)`; a toast confirms), CPU in status bar and Free RAM (independent toggles, both off by default) | Left/Right brightness, centre on Backlight, Theme, Theme wallpaper or either toggle |
+| `theme` | Light variant (toggle) and the colour schemes; Options: Install from file, and for an installed scheme Information, Export, Delete | centre applies; an installed scheme goes through `theme-keep` |
+| `theme-install`, `theme-info` | A scheme's name, author, version, licence, variants, parent and warnings | left softkey installs or replaces |
+| `theme-keep` | *Keep this theme?*, shown in the new colours with the seconds left of 15 | left softkey or centre keeps; Cancel, END or the time brings the old scheme back |
 | `backlight` | 10 s, 15 s, 30 s, 1 min, 2 min, 5 min | centre chooses |
 | `date-time` | Date ›, Time ›, 24-hour clock (toggle), Time zone (UTC offset) | centre edits; Left/Right on time zone: ±30 min |
 | `date`, `time` | Field editors: the focused field is in the accent colour with carets above and below; the weekday follows the date | Up/Down change, Left/Right move between fields, digits type a field; the right softkey is *Clear* while digits are being typed (erases the last one) and *Back* otherwise; left softkey or centre sets |
@@ -891,7 +894,8 @@ Two screens, both system screens without a header, so the number gets the whole 
 ## Look
 
 - **Theme:** dark by default, light as a variant; both are in `tokens.json`. One accent, a coral
-  (`#FF6A3D` dark, `#D2461F` light).
+  (`#FF6A3D` dark, `#D2461F` light). Other colour schemes are built in or installed from files
+  ([themes.md](themes.md)).
 - **Focus:** a full-width accent bar with `onAccent` text and icons. Secondary text on it is 78 %
   opaque.
 - **Wallpaper:** the idle screen's is a dark gradient with a coral glow and faint rings in the

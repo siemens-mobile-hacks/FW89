@@ -25,6 +25,7 @@
 #include <fw89/t9.h>
 #include <fw89/sim_menu.h>
 #include <fw89/ussd.h>
+#include <fw89/theme.h>
 #include <fw89/timer.h>
 #include <fw89/tls.h>
 #include <fw89/ui.h>

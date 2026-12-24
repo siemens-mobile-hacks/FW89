@@ -22,7 +22,7 @@ static const uint8_t colors[FW89_C_COUNT] = {
         [FW89_C_TEXT] = UI_C_TEXT,
         [FW89_C_TEXT2] = UI_C_TEXT2,
         [FW89_C_TEXT3] = UI_C_TEXT3,
-        [FW89_C_ACCENT] = UI_C_ACCENT,
+        [FW89_C_ACCENT] = UI_C_ACCENT_SECONDARY,
         [FW89_C_ON_ACCENT] = UI_C_ON_ACCENT,
         [FW89_C_OK] = UI_C_OK,
         [FW89_C_WARN] = UI_C_WARN,
@@ -249,8 +249,8 @@ static void make_box(fw89_screen *s, struct ui_el *e, lv_obj_t *parent, bool roo
 	}
 	lv_obj_set_flex_align(o, main, cross, cross);
 	if (e->flags & FW89_EL_FIELD) {
-		ui_set_bg(o, UI_C_SURFACE, LV_OPA_COVER);
-		lv_obj_set_style_border_color(o, ui_color(UI_C_ACCENT), 0);
+		ui_set_bg(o, UI_C_INPUT_BACKGROUND, LV_OPA_COVER);
+		lv_obj_set_style_border_color(o, ui_color(UI_C_INPUT_FOCUS_BORDER), 0);
 		lv_obj_set_style_border_width(o, 1, 0);
 		lv_obj_set_style_radius(o, UI_RADIUS_S, 0);
 		lv_obj_set_style_pad_all(o, UI_SPACE_S, 0);
@@ -374,7 +374,7 @@ static void make_image(struct ui_el *e, lv_obj_t *parent) {
 		/* The cover placeholder: a neutral square with a note (doc/ui/README.md, "Covers"). */
 		lv_obj_t *b = ui_box(parent);
 		lv_obj_set_size(b, e->w, e->h);
-		ui_set_bg(b, UI_C_RAISED, LV_OPA_COVER);
+		ui_set_bg(b, UI_C_MEDIA_ALBUM_PLACEHOLDER, LV_OPA_COVER);
 		lv_obj_set_style_radius(b, UI_RADIUS_M, 0);
 		enum ui_icon_size is =
 		        e->w >= ui_icon_px(UI_IS_HERO) + 2 * UI_SPACE_M ? UI_IS_HERO : UI_IS_LIST;
@@ -399,11 +399,11 @@ static void make_bar(struct ui_el *e, lv_obj_t *parent) {
 	lv_obj_t *track = ui_box(parent);
 	lv_obj_set_size(track, e->width > 0 ? e->width : LV_PCT(100), UI_PROGRESS);
 	lv_obj_set_style_radius(track, 2, 0);
-	ui_set_bg(track, UI_C_LINE, LV_OPA_COVER);
+	ui_set_bg(track, UI_C_PROGRESS_TRACK, LV_OPA_COVER);
 	lv_obj_t *fill = ui_box(track);
 	lv_obj_set_size(fill, LV_PCT(bar_pct(e)), UI_PROGRESS);
 	lv_obj_set_style_radius(fill, 2, 0);
-	ui_set_bg(fill, UI_C_ACCENT, LV_OPA_COVER);
+	ui_set_bg(fill, UI_C_PROGRESS_FILL, LV_OPA_COVER);
 	e->obj = track;
 	e->fill = fill;
 }

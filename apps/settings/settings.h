@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: MIT */
-/* The Settings app's parts: settings.c, datetime.c and bluetooth.c. */
+/* The Settings app's parts: settings.c, datetime.c, themes.c and bluetooth.c. */
 #pragma once
 
 #include <stddef.h>
@@ -36,3 +36,9 @@ void bt_resume(fw89_app *app);
 void bt_summary(char *out, size_t size);
 
 void bt_open(fw89_app *app, const char *arg);
+
+/* The colour schemes (themes.c). */
+void themes_push(fw89_app *app);
+const char *themes_summary(void);
+/* Asks to install the scheme in a .7cscheme file. */
+void themes_import(fw89_app *app, const char *path);

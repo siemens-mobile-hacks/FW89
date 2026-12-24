@@ -13,7 +13,7 @@
 #include "lvgl.h"
 #include "ui_assert.h"
 #include "ui_fonts.h"
-#include "ui_tokens.h"
+#include "ui/scheme.h"
 
 #define BUF_ROWS 44
 
@@ -92,10 +92,12 @@ static bool one_bpp(const lv_font_t *f) {
 static unsigned long check_screen(const char *font_name, const lv_font_t *font, const char *text,
         uint32_t first, uint32_t last) {
 	unsigned long ink = 0;
-	for (int t = 0; t < UI_THEME_COUNT; t++) {
+	for (int t = 0; t < 2; t++) {
+		uint32_t palette[UI_C_COUNT];
+		ui_scheme_builtin_palette(0, t, palette);
 		for (size_t p = 0; p < sizeof(pairs) / sizeof(pairs[0]); p++) {
-			lv_color_t fg = lv_color_hex(ui_palette[t][pairs[p].fg] & 0xFFFFFF);
-			lv_color_t bg = lv_color_hex(ui_palette[t][pairs[p].bg] & 0xFFFFFF);
+			lv_color_t fg = lv_color_hex(palette[pairs[p].fg] & 0xFFFFFF);
+			lv_color_t bg = lv_color_hex(palette[pairs[p].bg] & 0xFFFFFF);
 			uint16_t fg16 = lv_color_to_u16(fg), bg16 = lv_color_to_u16(bg);
 			lv_obj_set_style_bg_color(scr, bg, 0);
 			lv_obj_set_style_text_font(label, font, 0);

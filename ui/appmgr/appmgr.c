@@ -778,7 +778,7 @@ static void home_widget(lv_obj_t *c) {
 		} else {
 			lv_obj_t *b = ui_box(r);
 			lv_obj_set_size(b, UI_COVER_WIDGET, UI_COVER_WIDGET);
-			ui_set_bg(b, UI_C_RAISED, LV_OPA_COVER);
+			ui_set_bg(b, UI_C_MEDIA_ALBUM_PLACEHOLDER, LV_OPA_COVER);
 			lv_obj_set_style_radius(b, UI_RADIUS_S, 0);
 			lv_obj_center(
 			        ui_icon(b, FW89_ICON_MUSIC_NOTES | FW89_ICON_FILL, UI_IS_LIST, UI_C_TEXT3));
@@ -804,13 +804,13 @@ static void home_widget(lv_obj_t *c) {
 		lv_obj_set_height(track, UI_PROGRESS);
 		lv_obj_set_flex_grow(track, 1);
 		lv_obj_set_style_radius(track, 2, 0);
-		ui_set_bg(track, UI_C_LINE, LV_OPA_COVER);
+		ui_set_bg(track, UI_C_MEDIA_PROGRESS_TRACK, LV_OPA_COVER);
 		home_w.fill = ui_box(track);
 		lv_obj_set_size(home_w.fill,
 		        LV_PCT(home_w.duration_ms ? (int32_t)((uint64_t)at * 100 / home_w.duration_ms) : 0),
 		        UI_PROGRESS);
 		lv_obj_set_style_radius(home_w.fill, 2, 0);
-		ui_set_bg(home_w.fill, UI_C_ACCENT, LV_OPA_COVER);
+		ui_set_bg(home_w.fill, UI_C_MEDIA_PROGRESS_FILL, LV_OPA_COVER);
 		home_w.btn = ui_icon(ctl,
 		        (pl->state == FW89_PLAY_PLAYING ? FW89_ICON_PAUSE : FW89_ICON_PLAY) |
 		                FW89_ICON_FILL,
@@ -1118,13 +1118,21 @@ static struct fw89_app *slot(unsigned i) {
 }
 
 static void tile_focus(lv_obj_t *tile, bool focus) {
-	ui_set_bg(tile, focus ? UI_C_ACCENT : UI_C_ACCENT_SOFT, LV_OPA_COVER);
+	/* A scheme's selection may have the colour of the tiles. */
+	bool same = ui_color_argb(UI_C_MENU_SELECTION_BACKGROUND) == ui_color_argb(UI_C_ACCENT_SOFT);
+	ui_set_bg(tile,
+	        focus  ? UI_C_MENU_SELECTION_BACKGROUND
+	        : same ? UI_C_SURFACE
+	               : UI_C_ACCENT_SOFT,
+	        LV_OPA_COVER);
+	ui_menu_border(tile, focus);
 	if (lv_obj_get_child_count(tile))
-		lv_obj_set_style_text_color(
-		        lv_obj_get_child(tile, 0), ui_color(focus ? UI_C_ON_ACCENT : UI_C_ACCENT), 0);
+		lv_obj_set_style_text_color(lv_obj_get_child(tile, 0),
+		        ui_color(focus ? UI_C_MENU_SELECTION_ICON : UI_C_MENU_ICON), 0);
 }
 
 static void grid_body(fw89_screen *s, lv_obj_t *body) {
+	ui_set_area(body, UI_C_MENU_BACKGROUND);
 	int w = UI_SCREEN_W / 3, h = ui_body_height(s) / 4;
 	for (unsigned i = 0; i < 12; i++) {
 		struct fw89_app *a = slot(i);
@@ -1133,9 +1141,9 @@ static void grid_body(fw89_screen *s, lv_obj_t *body) {
 		lv_obj_set_pos(tile, (i % 3) * w + 2, (i / 3) * h + 2);
 		lv_obj_set_style_radius(tile, 5, 0);
 		if (a || i == OTHER) {
-			lv_obj_t *icon = ui_icon(tile,
-			        (a ? a->def->icon : FW89_ICON_SQUARES_FOUR) | FW89_ICON_FILL,
-			        UI_IS_MENU, UI_C_ACCENT);
+			lv_obj_t *icon =
+			        ui_icon(tile, (a ? a->def->icon : FW89_ICON_SQUARES_FOUR) | FW89_ICON_FILL,
+			                UI_IS_MENU, UI_C_MENU_ICON);
 			lv_obj_center(icon);
 		}
 		tile_focus(tile, selected == i);
@@ -1347,7 +1355,7 @@ static void sw_body(fw89_screen *s, lv_obj_t *body) {
 		lv_obj_set_style_radius(card, UI_RADIUS_M, 0);
 		ui_set_bg(card, UI_C_BG, f ? LV_OPA_COVER : LV_OPA_50);
 		lv_obj_set_style_outline_width(card, f ? 2 : 1, 0);
-		lv_obj_set_style_outline_color(card, ui_color(f ? UI_C_ACCENT : UI_C_LINE), 0);
+		lv_obj_set_style_outline_color(card, ui_color(f ? UI_C_BORDER_FOCUS : UI_C_LINE), 0);
 		lv_obj_set_style_outline_opa(card, f ? LV_OPA_COVER : LV_OPA_50, 0);
 		if (run[i]->thumb) {
 			lv_obj_t *img = lv_image_create(card);
@@ -1360,7 +1368,7 @@ static void sw_body(fw89_screen *s, lv_obj_t *body) {
 	lv_obj_set_style_pad_hor(nm, UI_PAD, 0);
 	lv_obj_t *swa = ui_row(nm, UI_SPACE_XS);
 	lv_obj_set_style_max_width(swa, LV_PCT(100), 0);
-	ui_icon(swa, run[sw_focus]->def->icon | FW89_ICON_FILL, UI_IS_INLINE, UI_C_ACCENT);
+	ui_icon(swa, run[sw_focus]->def->icon | FW89_ICON_FILL, UI_IS_INLINE, UI_C_ACCENT_SECONDARY);
 	lv_obj_t *t = ui_label(swa, UI_T_BODY_STRONG, UI_C_TEXT,
 	        run[sw_focus]->label[0] ? run[sw_focus]->label : ui_tr(run[sw_focus]->def->name));
 	lv_label_set_long_mode(t, LV_LABEL_LONG_MODE_DOTS);

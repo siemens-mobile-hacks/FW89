@@ -7,7 +7,7 @@
 #                       <dir>; RAMBOOT leaves the fonts' flash_only ranges out (kana, kanji,
 #                       Hangul: tools/fonts/fonts.toml):
 #       t9en.inc, t9ru.inc  assets/t9/build.py packs the predictive dictionaries (D139)
-#       ui_tokens.h     tools/ui/gen_theme.py, from doc/ui/tokens.json
+#       ui_tokens.h     tools/ui/gen_theme.py, from doc/ui/tokens.json and doc/ui/themes
 #       ui_fonts.h, ui_font_*.c  the fonts and icon fonts, by the density's fontSource in
 #                       doc/ui/tokens.json (--list names the files at configure time):
 #         noto (regular, EL71): tools/ui/gen_icons.py makes icons.ttf from
@@ -66,6 +66,8 @@ set(FW89_UI_SOURCES
 	${FW89_UI_DIR}/i18n/i18n.c
 	${FW89_UI_DIR}/textinput/multitap.c
 	${FW89_UI_DIR}/textinput/t9.c
+	${FW89_UI_DIR}/theme/scheme.c
+	${FW89_UI_DIR}/theme/schemes.c
 	${FW89_UI_DIR}/theme/theme.c
 	${FW89_UI_DIR}/widgets/editor.c
 	${FW89_UI_DIR}/widgets/list.c
@@ -105,7 +107,9 @@ function(fw89_ui_generate dir board)
 	file(GLOB strings CONFIGURE_DEPENDS "${root}/assets/strings/*.toml")
 	add_custom_command(OUTPUT "${dir}/ui_tokens.h"
 		COMMAND "${py}" "${root}/tools/ui/gen_theme.py" --density ${density} --out "${dir}"
-		DEPENDS "${root}/tools/ui/gen_theme.py" "${root}/doc/ui/tokens.json"
+		DEPENDS "${root}/tools/ui/gen_theme.py" "${root}/tools/ui/theme_model.py"
+			"${root}/doc/ui/tokens.json" "${root}/doc/ui/themes/tokens.json"
+			"${root}/doc/ui/themes/palettes.json" "${root}/doc/ui/themes/mint.json"
 		COMMENT "UI theme (${board})" VERBATIM)
 	set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
 		"${root}/tools/fonts/build_fonts.py" "${root}/tools/fonts/build_pixel_fonts.py"

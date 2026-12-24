@@ -21,7 +21,7 @@ lv_obj_t *ui_overlay_area(lv_obj_t *parent, bool scrim, lv_flex_align_t place) {
 	lv_obj_set_size(a, UI_SCREEN_W, UI_SCREEN_H - UI_BAR_SOFTKEY);
 	lv_obj_set_pos(a, 0, 0);
 	if (scrim)
-		ui_set_bg(a, UI_C_SCRIM, ui_color_opa(UI_C_SCRIM));
+		ui_set_bg(a, UI_C_DIALOG_SCRIM, ui_color_opa(UI_C_DIALOG_SCRIM));
 	lv_obj_set_flex_flow(a, LV_FLEX_FLOW_COLUMN);
 	lv_obj_set_flex_align(a, place, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
 	return a;
@@ -30,8 +30,8 @@ lv_obj_t *ui_overlay_area(lv_obj_t *parent, bool scrim, lv_flex_align_t place) {
 static lv_obj_t *card(lv_obj_t *area, int32_t width) {
 	lv_obj_t *c = ui_col(area, UI_SPACE_S);
 	lv_obj_set_width(c, width);
-	ui_set_bg(c, UI_C_RAISED, LV_OPA_COVER);
-	lv_obj_set_style_border_color(c, ui_color(UI_C_LINE), 0);
+	ui_set_bg(c, UI_C_DIALOG_BACKGROUND, LV_OPA_COVER);
+	lv_obj_set_style_border_color(c, ui_color(UI_C_DIALOG_BORDER), 0);
 	lv_obj_set_style_border_width(c, 1, 0);
 	lv_obj_set_style_radius(c, UI_RADIUS_L, 0);
 	lv_obj_set_style_flex_cross_place(c, LV_FLEX_ALIGN_START, 0);
@@ -39,9 +39,9 @@ static lv_obj_t *card(lv_obj_t *area, int32_t width) {
 }
 
 static enum ui_color tone_color(uint8_t tone) {
-	return tone == FW89_TONE_DANGER ? UI_C_DANGER
-	       : tone == FW89_TONE_WARN ? UI_C_WARN
-	                                : UI_C_ACCENT;
+	return tone == FW89_TONE_DANGER ? UI_C_SEMANTIC_ERROR
+	       : tone == FW89_TONE_WARN ? UI_C_SEMANTIC_WARNING
+	                                : UI_C_SEMANTIC_INFO;
 }
 
 /* A text of at most `lines` lines, ending in an ellipsis. */
@@ -66,7 +66,7 @@ lv_obj_t *ui_dialog_card(lv_obj_t *area, uint16_t icon, enum ui_color tone, cons
 	lv_obj_t *dh = ui_row(c, UI_SPACE_M);
 	lv_obj_set_width(dh, LV_PCT(100));
 	ui_icon(dh, icon | FW89_ICON_FILL, UI_IS_LIST, tone);
-	lv_obj_t *t = ui_label(dh, UI_T_BODY_STRONG, UI_C_TEXT, title);
+	lv_obj_t *t = ui_label(dh, UI_T_BODY_STRONG, UI_C_DIALOG_TITLE, title);
 	lv_obj_set_flex_grow(t, 1);
 	lv_obj_set_width(t, 1);
 	ui_label_wrap(t, 2);
@@ -79,9 +79,9 @@ static lv_obj_t *meta(lv_obj_t *parent, const char *a, const char *b) {
 	lv_obj_set_width(m, LV_PCT(100));
 	lv_obj_set_flex_align(
 	        m, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-	ui_label(m, UI_T_CAPTION, UI_C_TEXT2, a);
+	ui_label(m, UI_T_CAPTION, UI_C_DIALOG_SECONDARY_FOREGROUND, a);
 	if (b)
-		ui_label(m, UI_T_CAPTION, UI_C_TEXT2, b);
+		ui_label(m, UI_T_CAPTION, UI_C_DIALOG_SECONDARY_FOREGROUND, b);
 	return m;
 }
 
@@ -127,10 +127,10 @@ static void dialog_fit(struct ui_dialog_state *st, lv_obj_t *area, lv_obj_t *c, 
 	lv_obj_t *track = ui_box(box);
 	lv_obj_set_size(track, 2, h);
 	lv_obj_align(track, LV_ALIGN_TOP_RIGHT, 0, 0);
-	ui_set_bg(track, UI_C_LINE, LV_OPA_COVER);
+	ui_set_bg(track, UI_C_SCROLLBAR_TRACK, LV_OPA_COVER);
 	st->thumb = ui_box(track);
 	lv_obj_set_size(st->thumb, 2, h * h / full > 4 ? h * h / full : 4);
-	ui_set_bg(st->thumb, UI_C_ACCENT, LV_OPA_COVER);
+	ui_set_bg(st->thumb, UI_C_SCROLLBAR_ACTIVE_THUMB, LV_OPA_COVER);
 	dialog_scroll(st, st->scroll);
 }
 
@@ -139,26 +139,27 @@ static void build_dialog(fw89_screen *s, lv_obj_t *area) {
 	s->dialog.scroll_max = 0;
 	lv_obj_t *c = ui_dialog_card(area, d->icon, tone_color(d->tone), d->title);
 	if (d->name)
-		clamped(c, UI_T_BODY, UI_C_TEXT, d->name, 2);
+		clamped(c, UI_T_BODY, UI_C_DIALOG_FOREGROUND, d->name, 2);
 	if (d->meta)
 		meta(c, d->meta, NULL);
 	if (d->text)
-		dialog_fit(&s->dialog, area, c, wrapped(c, UI_T_BODY, UI_C_TEXT2, d->text));
+		dialog_fit(&s->dialog, area, c,
+		        wrapped(c, UI_T_BODY, UI_C_DIALOG_SECONDARY_FOREGROUND, d->text));
 }
 
 static void build_progress(fw89_screen *s, lv_obj_t *area) {
 	struct ui_progress_state *p = &s->progress;
 	char pct[16];
-	lv_obj_t *c = ui_dialog_card(area, p->icon, UI_C_ACCENT, p->title);
-	p->item_l = clamped(c, UI_T_BODY, UI_C_TEXT, p->item ? p->item : "…", 1);
+	lv_obj_t *c = ui_dialog_card(area, p->icon, UI_C_SEMANTIC_INFO, p->title);
+	p->item_l = clamped(c, UI_T_BODY, UI_C_DIALOG_FOREGROUND, p->item ? p->item : "…", 1);
 	lv_obj_t *pb = ui_box(c);
 	lv_obj_set_size(pb, LV_PCT(100), UI_PROGRESS);
 	lv_obj_set_style_radius(pb, 2, 0);
-	ui_set_bg(pb, UI_C_LINE, LV_OPA_COVER);
+	ui_set_bg(pb, UI_C_PROGRESS_TRACK, LV_OPA_COVER);
 	p->fill = ui_box(pb);
 	lv_obj_set_size(p->fill, fill_pct(p->percent), UI_PROGRESS);
 	lv_obj_set_style_radius(p->fill, 2, 0);
-	ui_set_bg(p->fill, UI_C_ACCENT, LV_OPA_COVER);
+	ui_set_bg(p->fill, UI_C_PROGRESS_FILL, LV_OPA_COVER);
 	snprintf(pct, sizeof(pct), "%u %%", p->percent);
 	lv_obj_t *m = meta(c, p->counts ? p->counts : "", pct);
 	lv_obj_set_flex_align(m, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
@@ -173,16 +174,16 @@ static void build_progress(fw89_screen *s, lv_obj_t *area) {
 static lv_obj_t *sheet_frame(lv_obj_t *area, const char *title) {
 	lv_obj_t *pop = ui_col(area, 0);
 	lv_obj_set_width(pop, UI_SCREEN_W);
-	ui_set_bg(pop, UI_C_RAISED, LV_OPA_COVER);
+	ui_set_bg(pop, UI_C_DIALOG_BACKGROUND, LV_OPA_COVER);
 	lv_obj_set_style_radius(pop, UI_RADIUS_L, 0);
 	lv_obj_set_style_border_side(pop, LV_BORDER_SIDE_TOP, 0);
 	lv_obj_set_style_border_width(pop, 1, 0);
-	lv_obj_set_style_border_color(pop, ui_color(UI_C_LINE), 0);
+	lv_obj_set_style_border_color(pop, ui_color(UI_C_DIALOG_BORDER), 0);
 	lv_obj_set_style_pad_top(pop, UI_SPACE_XS, 0);
 	lv_obj_set_style_pad_bottom(pop, UI_RADIUS_L, 0);
 	lv_obj_set_style_margin_bottom(pop, -UI_RADIUS_L, 0);
 	lv_obj_set_style_flex_cross_place(pop, LV_FLEX_ALIGN_START, 0);
-	lv_obj_t *t = ui_label(pop, UI_T_CAPTION_STRONG, UI_C_TEXT2, title);
+	lv_obj_t *t = ui_label(pop, UI_T_CAPTION_STRONG, UI_C_DIALOG_SECONDARY_FOREGROUND, title);
 	lv_obj_set_width(t, LV_PCT(100));
 	lv_obj_set_style_pad_hor(t, UI_PAD, 0);
 	lv_obj_set_style_pad_ver(t, UI_SPACE_XS, 0);
@@ -227,7 +228,7 @@ static void sheet_rows(struct ui_sheet *sh, lv_obj_t *rows) {
 		lv_obj_set_size(bar, UI_SCROLLBAR, h);
 		lv_obj_align(bar, LV_ALIGN_TOP_RIGHT, -1, 0);
 		lv_obj_set_style_radius(bar, 2, 0);
-		ui_set_bg(bar, UI_C_LINE, LV_OPA_COVER);
+		ui_set_bg(bar, UI_C_SCROLLBAR_TRACK, LV_OPA_COVER);
 		lv_obj_t *th = ui_box(bar);
 		lv_obj_set_size(th, UI_SCROLLBAR, (nn * nn * UI_ROW_SINGLE + c / 2) / c);
 		/* s0 / (c - n) * (n - n * n / c) * row */
@@ -235,7 +236,7 @@ static void sheet_rows(struct ui_sheet *sh, lv_obj_t *rows) {
 		                                   (int64_t)(c - nn) * c / 2) /
 		                           ((int64_t)(c - nn) * c)));
 		lv_obj_set_style_radius(th, 2, 0);
-		ui_set_bg(th, UI_C_TEXT2, LV_OPA_COVER);
+		ui_set_bg(th, UI_C_SCROLLBAR_THUMB, LV_OPA_COVER);
 	}
 }
 
@@ -316,14 +317,15 @@ static void build_symbols(fw89_screen *s, lv_obj_t *area) {
 	lv_obj_set_size(grid, UI_SCREEN_W, (int32_t)rows * (ch + 1) - 1 + UI_SPACE_S);
 	for (unsigned i = 0; i < n; i++) {
 		bool f = i == s->sym_focus;
-		lv_obj_t *cell = ui_label(grid, UI_T_BODY, f ? UI_C_ON_ACCENT : UI_C_TEXT, sym[i]);
+		lv_obj_t *cell = ui_label(grid, UI_T_BODY,
+		        f ? UI_C_KEYBOARD_SELECTION_FOREGROUND : UI_C_KEYBOARD_FOREGROUND, sym[i]);
 		lv_obj_set_size(cell, cw, ch);
 		lv_obj_set_pos(cell, UI_PAD + (int32_t)(i % SYM_COLS) * (cw + 1),
 		        (int32_t)(i / SYM_COLS) * (ch + 1));
 		lv_obj_set_style_text_align(cell, LV_TEXT_ALIGN_CENTER, 0);
 		lv_obj_set_style_pad_top(cell, (ch - UI_TYPE_BODY_LINE) / 2, 0);
 		if (f) {
-			ui_set_bg(cell, UI_C_ACCENT, LV_OPA_COVER);
+			ui_set_bg(cell, UI_C_KEYBOARD_SELECTION_BACKGROUND, LV_OPA_COVER);
 			lv_obj_set_style_radius(cell, UI_RADIUS_S, 0);
 		}
 	}

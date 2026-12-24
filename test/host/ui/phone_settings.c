@@ -8,6 +8,7 @@
 
 int __real_fw89_sys_set(int id, int32_t value);
 int __real_fw89_sys_get(int id, int32_t *value);
+int __wrap_ui_theme_store(const char *variant);
 
 static bool written[FW89_SYS_T9_NEXT + 1];
 static int32_t values[FW89_SYS_T9_NEXT + 1];
@@ -30,6 +31,11 @@ int __wrap_fw89_sys_get(int id, int32_t *value) {
 		return __real_fw89_sys_get(id, value);
 	*value = values[id];
 	return 0;
+}
+
+int __wrap_ui_theme_store(const char *variant) {
+	(void)variant;
+	return getenv("FW89_TEST_SETTINGS_FULL") ? -ENOSPC : 0;
 }
 
 int __real_fw89_sys_reset(void);

@@ -498,7 +498,8 @@ PMIC traces.
   - A system-modal layer for alerts, charging, low battery, keypad lock and calls.
 - **Chrome:** a status bar and a softkey bar.
 - **Theme:** generated from the design tokens (`doc/ui/tokens.json`), with two density classes:
-  compact (132x176) and regular (240x320).
+  compact (132x176) and regular (240x320). The colours are a scheme the user chooses or installs
+  ([ui/themes.md](ui/themes.md)).
 - **i18n:** string catalogs compiled to C tables; English and Russian.
 - **Text input:** multi-tap and an own predictive input (D139;
   [ui/README.md](ui/README.md#predictive-text-t9)).

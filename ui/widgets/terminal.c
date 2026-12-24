@@ -160,7 +160,7 @@ static void draw_line(fw89_screen *s) {
 		lv_obj_set_style_text_font(t->f.label, font, 0);
 		t->f.scroll = 0;
 	}
-	ui_mtfield_draw(&t->f, &t->m, t->prompt, UI_C_ACCENT, NULL);
+	ui_mtfield_draw(&t->f, &t->m, t->prompt, UI_C_ACCENT_SECONDARY, NULL);
 	int32_t line = lv_font_get_line_height(font);
 	int32_t lines = lv_obj_get_height(t->f.label) / line;
 	if (lines > 3)
@@ -460,23 +460,23 @@ void ui_term_build(fw89_screen *s) {
 	t->outbox = ui_box(s->bodyobj);
 	lv_obj_set_size(t->outbox, UI_SCREEN_W, 0);
 	int32_t text_w = UI_SCREEN_W - UI_SCROLLBAR;
-	t->outlab = ui_label(t->outbox, UI_T_CAPTION, UI_C_TEXT, "");
+	t->outlab = ui_label(t->outbox, UI_T_CAPTION, UI_C_TERMINAL_FOREGROUND, "");
 	ui_label_wrap(t->outlab, 0);
 	lv_obj_set_width(t->outlab, text_w);
 	t->bar = ui_box(t->outbox);
 	lv_obj_set_size(t->bar, UI_SCROLLBAR, LV_PCT(100));
 	lv_obj_align(t->bar, LV_ALIGN_TOP_RIGHT, 0, 0);
 	lv_obj_set_style_radius(t->bar, 2, 0);
-	ui_set_bg(t->bar, UI_C_LINE, LV_OPA_COVER);
+	ui_set_bg(t->bar, UI_C_SCROLLBAR_TRACK, LV_OPA_COVER);
 	t->thumb = ui_box(t->bar);
 	lv_obj_set_size(t->thumb, UI_SCROLLBAR, 8);
 	lv_obj_set_style_radius(t->thumb, 2, 0);
-	ui_set_bg(t->thumb, UI_C_TEXT2, LV_OPA_COVER);
+	ui_set_bg(t->thumb, UI_C_SCROLLBAR_THUMB, LV_OPA_COVER);
 	lv_obj_set_hidden(t->bar, true);
 
 	t->inbox = ui_box(s->bodyobj);
 	lv_obj_set_size(t->inbox, UI_SCREEN_W, lv_font_get_line_height(terminal_font(t->m.text, true)));
-	ui_set_bg(t->inbox, UI_C_SURFACE, LV_OPA_COVER);
+	ui_set_bg(t->inbox, UI_C_INPUT_BACKGROUND, LV_OPA_COVER);
 	ui_mtfield_init(&t->f, t->inbox, 3);
 
 	t->strip = ui_mtstrip_create(s->bodyobj);

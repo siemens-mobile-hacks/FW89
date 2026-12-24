@@ -13,7 +13,7 @@
  *   clock=HH:MM      fixed clock ("off" for the real one)
  *   date=YYYY-MM-DD  fixed date
  *   lang=en|ru       interface language
- *   theme=dark|light
+ *   theme=dark|light FW89's own colours (Settings has the other schemes)
  *   build=fixed|real fw89_device_info's commit and build date fixed (About's goldens), or real
  *   free=fixed|real  fw89_fs_space gives half of each volume as free (Files' and the switcher's
  *                    goldens: logs written meanwhile moved the figure), or the real figure
@@ -115,9 +115,9 @@ static bool set_test(const char *k, const char *v) {
 	}
 	if (!strcmp(k, "theme")) {
 		if (!strcmp(v, "dark"))
-			ui_theme_set(UI_THEME_DARK);
+			ui_theme_show("builtin.fw89/dark");
 		else if (!strcmp(v, "light"))
-			ui_theme_set(UI_THEME_LIGHT);
+			ui_theme_show("builtin.fw89/light");
 		else
 			return false;
 		return true;

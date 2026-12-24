@@ -282,6 +282,7 @@ static const struct fw89_screen_def eq_def = {
 enum {
 	D_BRIGHTNESS,
 	D_BACKLIGHT,
+	D_THEME,
 	D_WALLPAPER,
 	D_CPU,
 	D_RAM,
@@ -291,7 +292,7 @@ enum {
 /* The S66 cable image has one backlight setting and a fixed key idle
  * timer. Keep the software-only display options, in their usual order. */
 #if defined(FW89_SGOLD_FULL) && defined(FW89_RAMBOOT)
-#define D_FIRST D_WALLPAPER
+#define D_FIRST D_THEME
 #else
 #define D_FIRST D_BRIGHTNESS
 #endif
@@ -306,6 +307,15 @@ static void display_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	i += D_FIRST;
 	if (i == D_BRIGHTNESS) {
 		slider(r, "settings.brightness", st_get(FW89_SYS_BRIGHTNESS), BRIGHTNESS_MAX, v);
+		return;
+	}
+	if (i == D_THEME) {
+		r->kind = FW89_ROW_DOUBLE;
+		r->icon = FW89_ICON_IMAGES;
+		r->label = fw89_tr("theme.title");
+		r->sub = themes_summary();
+		r->flags = FW89_ROW_DATA2;
+		r->tail = FW89_TAIL_NEXT;
 		return;
 	}
 	if (i == D_WALLPAPER) {
@@ -346,6 +356,8 @@ static void display_activate(fw89_screen *s, unsigned row) {
 	row += D_FIRST;
 	if (row == D_BACKLIGHT)
 		fw89_screen_push(fw89_screen_app(s), &backlight_def, NULL);
+	else if (row == D_THEME)
+		themes_push(fw89_screen_app(s));
 	else if (row == D_WALLPAPER && fw89_wallpaper_set(NULL) == 0)
 		fw89_toast(fw89_tr("settings.wallpaper_done"), FW89_ICON_CHECK_CIRCLE);
 	else if (row == D_CPU || row == D_RAM) {
@@ -991,6 +1003,22 @@ static int settings_create(fw89_app *app) {
 	return fw89_screen_push(app, &list_def, NULL) ? 0 : -ENOMEM;
 }
 
+/* "theme:PATH" installs a colour scheme's file, "bt..." is Bluetooth's. */
+static void settings_open(fw89_app *app, const char *arg) {
+	if (!strncmp(arg, "theme:", 6))
+		themes_import(app, arg + 6);
+	else
+		bt_open(app, arg);
+}
+
+/* fw89 settings open ARG: as an app opens it. */
+static int settings_command(fw89_app *app, int argc, char *argv[]) {
+	if (argc != 2 || strcmp(argv[0], "open"))
+		return -EINVAL;
+	settings_open(app, argv[1]);
+	return 0;
+}
+
 const struct fw89_app_def fw89_app_settings = {
         .id = "settings",
         .name = "settings.name",
@@ -999,5 +1027,6 @@ const struct fw89_app_def fw89_app_settings = {
         .create = settings_create,
         .resume = settings_resume,
         .pause = bt_pause,
-        .open = bt_open,
+        .open = settings_open,
+        .command = settings_command,
 };

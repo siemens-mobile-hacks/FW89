@@ -1,0 +1,27 @@
+# SPDX-License-Identifier: MIT
+# A colour scheme installed from the card through Files (test/emu/themes_test.py, which does the
+# "@" lines). The card: Themes/terra.7cscheme.
+cfg noanim=1 hold=1 clock=14:41 date=2026-12-07 lang=en theme=dark
+status batt=100 charging=0
+key center
+key 0
+expect files/drives
+key down
+key center                      # the card: Themes
+key center                      # Themes
+expect files/folder
+key center                      # terra.7cscheme
+expect settings/theme-install
+shot install
+key soft_left                   # Install: on trial
+expect settings/theme-keep
+key soft_left                   # Keep: back to the folder
+expect files/folder
+shot kept
+@restart
+cfg noanim=1 hold=1 clock=14:41 date=2026-12-07 lang=en
+status batt=100 charging=0
+key center
+shot restarted                  # the menu, still in the scheme's colours
+@reset
+shot reset

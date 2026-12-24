@@ -1,5 +1,5 @@
 <!-- SPDX-License-Identifier: MIT -->
-# FW89 SDK v0.70
+# FW89 SDK v0.72
 
 The SDK is everything an app in `apps/` may use: the headers in `sdk/include/fw89` and POSIX.
 The build rejects any other include from an app (`tools/check_includes.py`, layer `apps`), so an
@@ -105,6 +105,7 @@ few functions `sdk/exports-firmware.txt` lists.
 | `t9.h` | The personal T9 dictionary: read, add and delete words |
 | `icons.h` | The icon set (Phosphor), `FW89_ICON_FILL` for the filled weight |
 | `canvas.h` | RGB565 surfaces (`fw89_surface_new`, fill, blit, line), `fw89_rgb`, theme colours as RGB565; a surface is shown with `fw89_el_image` and `fw89_el_refresh` |
+| `theme.h` | The colour schemes: list, the one in use, apply, a colour by its token ([../doc/ui/themes.md](../doc/ui/themes.md)) |
 | `timer.h` | UI-thread timers (one-shot or repeating, stopped with their app), a millisecond clock, the date and time and setting them (`fw89_time_set`), the clock and date in the user's format |
 | `sms.h` | Read, send, mark read and delete single text messages. Count GSM 7-bit units or UCS-2 characters with `fw89_sms_length`. |
 | `sim_menu.h` | Read the SIM Toolkit menu, select an item and acknowledge its text. |
@@ -227,6 +228,7 @@ version added, for choosing that oldest version.
 | 0.69 | `fw89_error`: an error in a dialog until OK; use `fw89_toast` for what the user may miss |
 | 0.70 | `fw89_app_vibrate` |
 | 0.71 | `FW89_HIDDEN`; libraries are `<name>.so`; icons for the calculator, camera, book, pictures, film, hourglass and others |
+| 0.72 | `theme.h` |
 
 ## The function table and the exports
 
