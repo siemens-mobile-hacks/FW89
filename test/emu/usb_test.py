@@ -362,7 +362,10 @@ def lend_card(phone, port, connector, name, safely=False):
     assert not host.command(0, bytes.fromhex('1a003f000400'), 4)[2] & 0x80, 'card read-only'
     write_file(host, 0, b'SDCARD', eject=False, filename=name)
     if safely:
-        host.transfer(0, b'', struct.pack('<BBHHH', 0, 9, 0, 0, 0))
+        try:
+            host.transfer(0, b'', struct.pack('<BBHHH', 0, 9, 0, 0, 0))
+        except (AssertionError, ConnectionError):
+            pass  # the phone can detach before the emulator has sent the answer
     else:
         emu.monitor(phone.name, connector + 'data-cable')
     phone.wait(pos, 'usb: detached')
@@ -561,6 +564,7 @@ def main():
                         os.environ['FW89_FULLFLASH_' + a.board.upper()],
                         '--image', out / f'fw89-{a.board}.img', '--out', flash,
                         *data_image.args(a.board, fmap)], check=True)
+        data_image.install_default_packages(a.board, flash, fmap)
         run(a, flash, card)
         if (a.no_host or a.uart_swap) and a.board == 's75':
             check_s75_attach(emu.rundir(a.name) / 'trace.log')
