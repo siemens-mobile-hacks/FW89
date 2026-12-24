@@ -344,6 +344,11 @@ static int flash_erase(void *ctx, uint32_t addr) {
 	return ret;
 }
 
+static int flash_blank(void *ctx, uint32_t addr) {
+	(void)ctx;
+	return apps_area_blank(addr);
+}
+
 static int resolve_core(void *ctx, const char *name, int kind, struct elfload_symbol *out) {
 	(void)ctx;
 	return module_resolve_core(name, (kind & ~APPSTORE_FIRMWARE) == FW89_MODULE_CONSOLE,
@@ -1120,7 +1125,10 @@ static bool mounted(void) {
 		syslog(LOG_INFO, "store: no apps area\n");
 		return false;
 	}
-	struct appstore_flash fl = {.map = flash_map, .program = flash_program, .erase = flash_erase};
+	struct appstore_flash fl = {.map = flash_map,
+	        .program = flash_program,
+	        .erase = flash_erase,
+	        .blank = flash_blank};
 	for (unsigned i = 0; i < n && fl.nspans < APPSTORE_MAX_SPANS; i++)
 		fl.span[fl.nspans++] =
 		        (struct appstore_span){p[i].start, p[i].size, p[i].block, !p[i].writable};
@@ -1755,6 +1763,10 @@ static int zip_look(const struct zip *z, struct installing *in, unsigned *nfiles
 		}
 		if (ret)
 			return ret;
+		if (is_share(m.name) && strchr(m.name + 6, '/')) {
+			snprintf(in->msg, sizeof(in->msg), "%s: files in subfolders aren't supported", m.name);
+			return -EINVAL;
+		}
 		*nfiles += is_share(m.name);
 		if (is_bundled(m.name))
 			*packed += m.usize;

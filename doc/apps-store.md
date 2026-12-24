@@ -109,6 +109,19 @@ the header's region**: the chip refuses the second program and every uninstall f
   tombstone record (kind 5) in a writable piece hides it.
 - **Nothing is on a disk.** The store's whole state is these records. Pages that hold anything else
   are treated as foreign and erased before use.
+- **Pages that read FF** are free only in a block whose last erase is known to have completed
+  ([D134](decisions.md), [hw/nor-flash.md](hw/nor-flash.md#skipping-erased-blocks)). That holds for:
+  - a block that has a live record at the mount: only blocks without one are ever erased, and none is
+    programmed before its erase is known to have completed;
+  - a block the store erased itself since the mount;
+  - a block that reads all FF and passes the chip's blank check (EL71, E71, S68; about 3 ms, when
+    room is first looked for).
+
+  Any other block, also one with only dead records and free pages, is erased once before it is used.
+  The store keeps this in RAM only (`appstore.whole`), so it doesn't matter who wrote the area: the
+  blocks that flasher89, the updater or the PC tool filled have live records, and the empty ones are
+  checked or erased. On the S75, S65 and S66 the first use of an empty block after a start costs an
+  erase. No space is lost: a block in doubt has no live record, so it can always be erased.
 - **Compaction** runs when an install doesn't fit otherwise: live records move out of the run of
   blocks with the least live data, which is then erased.
 
@@ -229,7 +242,8 @@ page-aligned code block and a data block, and makes the code read-only.
 - **Ctrl-C** sends SIGINT and ends the task when it is next seen in its own code, or after 2 s
   wherever it is. That late case can leave a core lock held; the alternative is a stop that never
   comes.
-- **A UI app** takes a free app slot and is unloaded at the next UI tick after it closes.
+- **A UI app** takes a free app slot and is unloaded at the next UI tick or key after it closes, never
+  while a callback of it may still be running.
 
 After start, `memprot_lock_image()` makes the image's code, its SDRAM code, the vectors and the page
 tables read-only. There is one address space: a module can still write any RAM.
@@ -326,7 +340,8 @@ The core keeps everything the phone needs to boot, make calls and recover with a
 drivers and services, telephony, messages, contacts and alarms, the UI shell, Settings, Files, the
 terminal and logs, the store, SSH, JPEG and PNG, and the decoders for ringtones and alerts (MP3,
 AAC, FLAC, AMR-NB, MIDI). The rest is built as packages (`FW89_PACKAGED_APPS` in `CMakeLists.txt`,
-`default`, `none` or a list; output in `OUT/packages/`):
+`default`, `none` or a list; output in `OUT/packages/`, whose `packages.txt` lists what this build
+made, and so what `flash` and the kit take):
 
 - **Apps:** music, browser, j2me, pictures, video, viewer, documents, camera, calculator, calendar,
   notes, converter, date_calc, stopwatch, countdown, gallery, world_time.
@@ -403,7 +418,7 @@ records take 4,860 KiB and leave 11,524 of 16,384 KiB free on the EL71. On the S
 
 | Test | What it covers |
 |---|---|
-| `test/host/tools/test_appstore.py` | the store under qemu-arm and ASan: install, waiting, relink, compaction, bundles, tombstones, conversion of old records, reading back; power cut at every write; refuses any program the EL71's chip would refuse |
+| `test/host/tools/test_appstore.py` | the store under qemu-arm and ASan: install, waiting, relink, compaction, bundles, tombstones, conversion of old records, reading back; power cut at every write, no program into a block whose erase was cut; refuses any program the EL71's chip would refuse |
 | `test/host/tools/test_elfload.py`, `test_apps_image.py` | the linker with sound and damaged files; the PC's apps image |
 | `test/emu/packages_test.py`, `programs_test.py` | install from the terminal and Files, run, uninstall; programs from RAM |
 | `test/emu/reemit_test.py` | every default package copied out of `/app` and compared |

@@ -44,6 +44,11 @@ int apps_area_erase(uint32_t addr) {
 	return -ENOSYS;
 }
 
+int apps_area_blank(uint32_t addr) {
+	(void)addr;
+	return -ENOSYS;
+}
+
 int apps_area_times(uint32_t *erase_ms, uint32_t *buffer_us, uint32_t *buffer) {
 	(void)erase_ms;
 	(void)buffer_us;
@@ -255,6 +260,31 @@ int apps_area_erase(uint32_t addr) {
 	if (!writable_piece(start, size))
 		return -EROFS;
 	return one_block(c, start, size, start, NULL, 0);
+}
+
+int apps_area_blank(uint32_t addr) {
+	const struct hal_cfi_chip *c = chip_at(addr);
+	uint32_t start, size;
+	if (!c || hal_cfi_block(c, addr, &start, &size) || start != addr)
+		return -EINVAL;
+	if (!writable_piece(start, size))
+		return -EROFS;
+	if (c->cmdset != HAL_CFI_CMDSET_INTEL_PERF)
+		return -ENOTSUP;
+	if (!hold(true))
+		return -EACCES;
+	int err = memprot_flash_open(start, size);
+	if (err) {
+		hold(false);
+		return err;
+	}
+	int r = hal_cfi_apps_open(start, size);
+	if (!r)
+		r = hal_cfi_blank_check(c, start);
+	hal_cfi_apps_open(0, 0);
+	memprot_flash_close(start, size);
+	hold(false);
+	return r < 0 ? to_errno(r) : r;
 }
 
 int apps_area_times(uint32_t *erase_ms, uint32_t *buffer_us, uint32_t *buffer) {

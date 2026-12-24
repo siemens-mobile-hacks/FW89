@@ -240,10 +240,10 @@ class ElfLoad(unittest.TestCase):
         res.write_text('hello\n')
         pkg = self.tmp / 'demo.pkg89'
         run(sys.executable, FW89PKG, 'pkg', '-o', pkg, '--name', 'demo', '--version', '1.0',
-            '--res', f'doc/readme.txt={res}', lib, user)
+            '--res', f'readme.txt={res}', lib, user)
         with zipfile.ZipFile(pkg) as z:
             self.assertEqual(z.namelist(), ['manifest', 'mylib.so', 'user.elf',
-                                            'share/doc/readme.txt'])
+                                            'share/readme.txt'])
             man = fw89pkg.package_manifest(z.read('manifest'))
         self.assertEqual(man['elf'], ['mylib.so', 'user.elf'])
         p = run(sys.executable, FW89PKG, 'info', pkg)

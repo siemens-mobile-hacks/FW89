@@ -187,11 +187,12 @@ class AppStore(unittest.TestCase):
         return elf
 
     def store(self, image, *args, host=False, cut=None, core=1, relink=False, readonly=None,
-              head=None):
+              head=None, late=False, blank=True):
         opts = ['--core-id', str(core)] + (['--cut', str(cut)] if cut is not None else []) + (
             ['--relink'] if relink else []) + (
             ['--readonly', str(readonly)] if readonly is not None else []) + (
-            ['--head', hex(head)] if head is not None else [])
+            ['--head', hex(head)] if head is not None else []) + (
+            ['--late'] if late else []) + ([] if blank else ['--no-blank'])
         cmd = ([self.host] if host else ['qemu-arm', '-cpu', 'arm926', self.arm]) + opts + [image]
         script = Path(str(image) + '.cmds')
         script.write_text(' '.join(str(a) for a in args) + '\n')
@@ -734,6 +735,10 @@ class AppStore(unittest.TestCase):
             r = self.fw89pkg('pkg', '-o', self.tmp / 'p.pkg89', '--name', 'p', '--version', '1',
                              '--res', f'{name}={motd}', textlib, check=good)
             self.assertEqual(r.returncode == 0, good, r.stderr)
+        r = self.fw89pkg('pkg', '-o', self.tmp / 'p.pkg89', '--name', 'p', '--version', '1',
+                         '--res', f'doc/motd.txt={motd}', textlib, check=False)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn('no subfolders', r.stderr)
 
     def test_resource_looks_like_module(self):
         """A resource can have a module's or a package's name."""
@@ -970,6 +975,16 @@ class AppStore(unittest.TestCase):
                          (self.tmp / 'l2-app1.pkg89').read_bytes())
         self.same_module(self.relocs().read_bytes(), (self.tmp / 'l1.elf').read_bytes())
 
+        # A program that is mostly pointers: its old record is far longer than the new one. It is
+        # still there at the mounts after its conversion.
+        table = self.build('table', 'table.c')
+        img = self.image('legacy-table')
+        self.old_store(img, 'install', table)
+        self.ok(img, 'list', relink=True)
+        out = self.ok(img, 'list', ',', 'run', 'table')
+        self.assertEqual(modules(out), [('table', '1.0', 'ready')])
+        self.assertIn('table 1024\nexit 0', out)
+
         # A move converts the record it moves (host: the earlier store's records at the same
         # places): relocs between pads, then a big install compacts it away.
         pads = {i: self.build(f'pad{i}', 'pad.c', defines=[f'-DNAME="pad{i}"', '-DPAD=56000'])
@@ -1134,6 +1149,45 @@ class AppStore(unittest.TestCase):
                 redo = [m for m in modules(p.stdout)]
                 self.assertEqual([(n, v) for n, v, _ in redo], [(n, v) for n, v, _ in after],
                                  f'{what} cut {cut}: {redo} != {after}')
+
+    def test_erase_cut(self):
+        """After a power cut in an erase, late or not, with and without the chip's blank check: no
+        program goes to the block before it is erased again (storerun refuses it), and the other
+        blocks' free pages are used as they are."""
+        base = self.image('erase-base')
+        pads = [self.build(f'pad{i}', 'pad.c', defines=[f'-DNAME="pad{i}"', '-DPAD=56000'])
+                for i in range(6)]
+        new = self.build('new', 'pad.c', defines=['-DNAME="new"', '-DPAD=56000'])
+        small = [self.build(f'small{i}', 'pad.c', defines=[f'-DNAME="small{i}"', '-DPAD=9000'])
+                 for i in range(3)]
+        args = []
+        for p in pads:
+            args += ['install', p, ',']
+        self.ok(base, *args, 'uninstall', 'pad2', host=True)
+        img = self.tmp / 'erase.img'
+
+        def erases(out):
+            return [int(n) for n in re.findall(r'erased (\d+) of', out)]
+        for blank in (True, False):
+            for late in (True, False):
+                shutil.copyfile(base, img)
+                p = self.store(img, 'install', new, host=True, cut=0, late=late, blank=blank)
+                self.assertEqual(p.returncode, 77, p.stdout + p.stderr)
+                out = self.ok(img, 'install', small[0], ',', 'install', small[1], ',', 'list',
+                              host=True, blank=blank)
+                self.assertEqual(erases(out), [1, 0], out)
+                # A later start: the block has live modules, so its free pages are good.
+                out = self.ok(img, 'install', small[2], ',', 'list', host=True, blank=blank)
+                self.assertEqual(erases(out), [0], out)
+                self.assertEqual({n for n, _, _ in modules(out)},
+                                 {'pad0', 'pad1', 'pad3', 'pad4', 'pad5', 'small0', 'small1',
+                                  'small2'})
+        # An empty area whose state isn't known: the chip's check spares the erase, else one.
+        for blank in (True, False):
+            img = self.image(f'erase-empty-{blank}')
+            out = self.ok(img, 'install', small[0], ',', 'uninstall', 'small0', ',', 'install',
+                          small[1], host=True, blank=blank)
+            self.assertEqual(erases(out), [0, 0] if blank else [1, 0], out)
 
     def test_readonly_span(self):
         """A span the flasher filled: run in place, copies elsewhere, tombstones for removals."""

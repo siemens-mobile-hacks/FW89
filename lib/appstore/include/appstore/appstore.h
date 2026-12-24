@@ -39,6 +39,7 @@
 
 #define APPSTORE_PAGE      4096u
 #define APPSTORE_MAX_SPANS 8
+#define APPSTORE_MAX_BLOCKS 512 /* whose erase it remembers; past them it erases more often */
 #define APPSTORE_MAX       96 /* records the store keeps track of, live or not */
 #define APPSTORE_NAME_MAX  31
 
@@ -72,6 +73,9 @@ struct appstore_flash {
 	int (*program)(void *ctx, uint32_t addr, const void *src, size_t len);
 	/* One erase block. */
 	int (*erase)(void *ctx, uint32_t addr);
+	/* Whether the chip itself finds the erase block at ADDR, which reads all FF, completely
+	 * erased: 1, else 0 or a negative errno (also when it can't tell). May be NULL. */
+	int (*blank)(void *ctx, uint32_t addr);
 };
 
 /* An installed module (live record). Strings point into flash. */
@@ -183,6 +187,7 @@ struct appstore {
 	uint8_t tomb[APPSTORE_MAX]; /* rec[i] is a tombstone still hiding a read-only copy */
 	uint32_t next_seq;
 	uint32_t writes; /* program and erase calls made, for the tests */
+	uint8_t whole[APPSTORE_MAX_BLOCKS / 8]; /* by block_index: its last erase completed */
 	struct appstore_work work; /* env.progress: the caller zeroes it before a call */
 	bool moved;                /* a module moved to make room: its users are stale */
 	uint32_t grabbed, grabbed_size; /* in memory: the block of the record being built */

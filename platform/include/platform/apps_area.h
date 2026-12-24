@@ -47,6 +47,10 @@ unsigned apps_area_pieces(struct apps_piece *out, unsigned max);
 int apps_area_program(uint32_t addr, const void *src, size_t len);
 int apps_area_erase(uint32_t addr);
 
+/* The chip's blank check of the erase block at ADDR (doc/hw/nor-flash.md fact 38): 1 completely
+ * erased, 0 not, or a negative errno, also on a chip without the check. */
+int apps_area_blank(uint32_t addr);
+
 /* The typical times of the chip under the apps area (its CFI table), for an install's progress:
  * a block erase in ms and a full write buffer of BUFFER bytes in us. 0, or -ENODEV. */
 int apps_area_times(uint32_t *erase_ms, uint32_t *buffer_us, uint32_t *buffer);

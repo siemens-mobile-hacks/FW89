@@ -108,11 +108,33 @@ static int program(struct appstore *s, uint32_t addr, const void *src, size_t le
 	return ret;
 }
 
+/* The number of the erase block with ADDR, over all spans. */
+static uint32_t block_index(const struct appstore *s, uint32_t addr) {
+	uint32_t n = 0;
+	int k = span_of(s, addr);
+	for (int i = 0; i < k; i++)
+		n += s->f.span[i].size / s->f.span[i].block;
+	return k < 0 ? APPSTORE_MAX_BLOCKS : n + (addr - s->f.span[k].start) / s->f.span[k].block;
+}
+
+static bool whole(const struct appstore *s, uint32_t addr) {
+	uint32_t b = block_index(s, addr);
+	return b < APPSTORE_MAX_BLOCKS && s->whole[b / 8] >> b % 8 & 1;
+}
+
+static void set_whole(struct appstore *s, uint32_t addr, bool on) {
+	uint32_t b = block_index(s, addr);
+	if (b < APPSTORE_MAX_BLOCKS)
+		s->whole[b / 8] = (uint8_t)((s->whole[b / 8] & ~(1u << b % 8)) | (unsigned)on << b % 8);
+}
+
 static int erase(struct appstore *s, uint32_t addr) {
 	if (readonly_at(s, addr))
 		return -EROFS;
 	s->writes++;
+	set_whole(s, addr, false);
 	int ret = s->f.erase(s->f.ctx, addr);
+	set_whole(s, addr, !ret);
 	worked(s, 1, 0);
 	return ret;
 }
@@ -181,7 +203,8 @@ static bool sane(const struct hdr *h) {
 	       h->nproviders <= PROVIDERS &&
 	       in_record(h, h->providers_off, h->nproviders * (uint32_t)sizeof(struct sprovider)) &&
 	       h->res_count <= h->used / sizeof(struct sres) &&
-	       in_record(h, h->res_off, h->res_count * (uint32_t)sizeof(struct sres)) &&
+	       /* Records converted from MAGIC_V2 may have a stale offset without any resources. */
+	       (!h->res_count || in_record(h, h->res_off, h->res_count * (uint32_t)sizeof(struct sres))) &&
 	       h->veneers + 8 * h->nimports <= h->code_size && h->strings_len >= 3 &&
 	       h->entry_region < ELFLOAD_REGIONS;
 }
@@ -462,6 +485,11 @@ int appstore_mount(struct appstore *s, const struct appstore_flash *f,
 		        f->span[k].size % f->span[k].block)
 			return fail(s, -EINVAL, "span %u is not in whole blocks", k);
 	int ret = scan(s);
+	/* Only blocks without a live record are erased, and none is programmed whose erase may have
+	 * been cut: under a live record it completed. */
+	for (unsigned i = 0; i < s->n && !in_memory(s); i++)
+		for (uint32_t a = s->rec[i].addr; a < s->rec[i].addr + s->rec[i].size; a += APPSTORE_PAGE)
+			set_whole(s, a, true);
 	/* Apart from the outer stores' numbers: a provider is recognised by its own. */
 	if (in_memory(s))
 		s->next_seq = 0x80000000u;
@@ -491,6 +519,31 @@ static bool page_erased(const struct appstore *s, uint32_t addr) {
 }
 
 static unsigned page_index(const struct space *sp, uint32_t addr);
+
+/* A power cut late in an erase leaves cells that read FF and fail later (doc/hw/nor-flash.md fact
+ * 38). The free pages of a block count as used, so that it is erased first, unless its erase is
+ * known to have completed: whole(), or the chip's blank check of a block that reads all FF. */
+static void doubt_blocks(struct appstore *s, struct space *sp) {
+	unsigned p = 0;
+	for (unsigned k = 0; k < s->f.nspans; k++) {
+		const struct appstore_span *span = &s->f.span[k];
+		unsigned per = span->block / APPSTORE_PAGE;
+		for (uint32_t b = span->start; b < span->start + span->size; b += span->block, p += per) {
+			unsigned nfree = 0;
+			bool live = false;
+			for (unsigned q = p; q < p + per; q++) {
+				nfree += sp->status[q] == PAGE_FREE;
+				live |= sp->status[q] == PAGE_LIVE;
+			}
+			if (span->readonly || live || !nfree || whole(s, b))
+				continue;
+			if (nfree == per && s->f.blank && s->f.blank(s->f.ctx, b) == 1)
+				set_whole(s, b, true);
+			else
+				memset(sp->status + p, PAGE_USED, per);
+		}
+	}
+}
 
 static int space_init(struct appstore *s, struct space *sp, uint32_t reserve_from,
         uint32_t reserve_to) {
@@ -522,6 +575,7 @@ static int space_init(struct appstore *s, struct space *sp, uint32_t reserve_fro
 				sp->status[q] = PAGE_LIVE;
 		}
 	}
+	doubt_blocks(s, sp);
 	for (unsigned q = 0; q < sp->pages; q++)
 		if ((sp->page_addr[q] >= reserve_from && sp->page_addr[q] < reserve_to) ||
 		        readonly_at(s, sp->page_addr[q]))
@@ -598,7 +652,7 @@ static uint32_t find_run(struct appstore *s, const struct space *sp, uint32_t ne
 	return best_cost == ~0u ? 0 : best;
 }
 
-/* Erases the blocks under [addr, addr + need) that hold anything but erased pages. */
+/* Erases the blocks under [addr, addr + need) that hold anything but free pages. */
 static int prepare_run(struct appstore *s, struct space *sp, uint32_t addr, uint32_t need) {
 	const struct appstore_span *span = &s->f.span[span_of(s, addr)];
 	for (uint32_t p = addr; p < addr + need; p += APPSTORE_PAGE) {
@@ -1106,6 +1160,7 @@ static int rewrite(struct appstore *s, unsigned i, uint32_t avoid_from, uint32_t
 		h.code_off = l.code;
 		h.hot_off = l.hot;
 		h.data_off = l.data;
+		h.res_off = l.res;
 		h.used = l.used;
 		h.size = l.size;
 	}
