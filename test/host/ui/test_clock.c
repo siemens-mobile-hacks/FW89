@@ -1,0 +1,204 @@
+/* SPDX-License-Identifier: MIT */
+/* Who may move the clock and by how much (ui/sdk/clock.c), and the time server's answers. */
+#include <arpa/inet.h>
+#include <sys/socket.h>
+#include <time.h>
+#include <unistd.h>
+
+int test_gettime(clockid_t c, struct timespec *ts);
+int test_settime(clockid_t c, const struct timespec *ts);
+time_t test_time(time_t *t);
+#define clock_settime test_settime
+#define clock_gettime test_gettime
+#define time(p)       test_time(p)
+#include "../../../ui/sdk/clock.c"
+#undef clock_settime
+#undef clock_gettime
+#undef time
+#undef NDEBUG
+#include <assert.h>
+#include <string.h>
+
+#define BUILD INT64_C(1796515200)
+
+static int64_t real_ms, mono_ms;
+static int32_t automatic = 1, zone;
+static unsigned sets, events, zones;
+static int64_t moved_by;
+
+int test_gettime(clockid_t c, struct timespec *ts) {
+	int64_t ms = c == CLOCK_REALTIME ? real_ms : mono_ms;
+	*ts = (struct timespec){.tv_sec = ms / 1000, .tv_nsec = ms % 1000 * 1000000};
+	return 0;
+}
+
+int test_settime(clockid_t c, const struct timespec *ts) {
+	assert(c == CLOCK_REALTIME);
+	real_ms = ts->tv_sec * 1000 + ts->tv_nsec / 1000000;
+	sets++;
+	return 0;
+}
+
+time_t test_time(time_t *t) {
+	assert(!t);
+	return real_ms / 1000;
+}
+
+struct bus *sdk_port_bus(void) {
+	return (struct bus *)&events;
+}
+
+int bus_publish(struct bus *b, enum bus_topic topic, uint16_t type, const void *d, size_t n) {
+	struct ui_clock_moved m;
+	assert(b && topic == BUS_TOPIC_TIME && type == TIMED_EVT_CLOCK && n == sizeof(m));
+	memcpy(&m, d, n);
+	moved_by = m.moved_s;
+	events++;
+	return 1;
+}
+
+int fw89_sys_get(int id, int32_t *v) {
+	*v = id == FW89_SYS_TIME_AUTO ? automatic : zone;
+	return 0;
+}
+
+int fw89_sys_set(int id, int32_t v) {
+	assert(id == FW89_SYS_TIMEZONE_MIN);
+	zone = v;
+	zones++;
+	ui_clock_zone_changed();
+	return 0;
+}
+
+static void network_told(int64_t utc, int zone_min, bool has_utc, bool has_zone) {
+	ui_clock_network(&(struct telephony_time){.utc = utc, .mono_ms = mono_ms - 500,
+	        .zone_min = (int16_t)zone_min, .has_utc = has_utc, .has_zone = has_zone});
+}
+
+static void check_network(void) {
+	mono_ms = 100000;
+	real_ms = BUILD * 1000;
+	network_told(BUILD + 3600, 60, true, true);
+	assert(sets == 1 && real_ms == (BUILD + 3600) * 1000 + 500 && moved_by == 3600);
+	assert(zones == 1 && zone == 60 && events == 2);
+	/* As good as it was: nothing moves. */
+	network_told(BUILD + 3601, 60, true, true);
+	network_told(BUILD + 3599, 60, true, true);
+	assert(sets == 1 && zones == 1 && events == 2);
+	/* The zone alone, also a quarter of an hour and one no setting holds. */
+	network_told(0, -225, false, true);
+	assert(sets == 1 && zone == -225 && moved_by == 0 && events == 3);
+	network_told(0, 855, false, true);
+	assert(zones == 2);
+	/* The time without a zone; backwards too. */
+	network_told(BUILD + 10, 0, true, false);
+	assert(sets == 2 && zone == -225 && moved_by == -3590);
+	/* Before the build, or after the clock's end: the zone is not believed either. */
+	network_told(BUILD - 1, 60, true, true);
+	network_told(CLOCK_END, 60, true, true);
+	assert(sets == 2 && zone == -225);
+	/* Off: kept, and taken when it is turned on, moved on by the time since. */
+	automatic = 0;
+	network_told(BUILD + 86400, 120, true, true);
+	assert(sets == 2 && zone == -225);
+	automatic = 1;
+	mono_ms += 60000;
+	ui_clock_auto_on();
+	assert(sets == 3 && zone == 120 && real_ms == (BUILD + 86460) * 1000 + 500);
+}
+
+static void put(uint8_t *p, uint32_t v) {
+	for (int i = 0; i < 4; i++)
+		p[i] = (uint8_t)(v >> (24 - 8 * i));
+}
+
+#define NTP_1970 2208988800u
+#define SECOND   INT64_C(1000000000)
+
+static const uint8_t cookie[8] = {1, 2, 3, 4, 5, 6, 7, 8};
+
+static void answer(uint8_t r[48], uint32_t unix_s) {
+	memset(r, 0, 48);
+	r[0] = 0x24;
+	r[1] = 2;
+	memcpy(r + 24, cookie, 8);
+	put(r + 32, unix_s + NTP_1970);
+	put(r + 40, unix_s + NTP_1970);
+}
+
+static void check_decode(void) {
+	uint8_t r[48];
+	int64_t utc;
+	answer(r, 1798135509);
+	assert(!sntp_decode(r, 48, cookie, 2 * SECOND, &utc) && utc == 1798135510 * SECOND);
+	assert(sntp_decode(r, 47, cookie, SECOND, &utc) == -EBADMSG);
+	assert(sntp_decode(r, 48, cookie, 9 * SECOND, &utc) == -EBADMSG);
+	r[24] ^= 1; /* not the answer to this request */
+	assert(sntp_decode(r, 48, cookie, SECOND, &utc) == -EBADMSG);
+	answer(r, 1798135509);
+	r[0] = 0x23; /* a client's packet */
+	assert(sntp_decode(r, 48, cookie, SECOND, &utc) == -EBADMSG);
+	r[0] = 0xe4; /* the server's own clock is not set */
+	assert(sntp_decode(r, 48, cookie, SECOND, &utc) == -EBADMSG);
+	r[0] = 0x24;
+	r[1] = 0;
+	assert(sntp_decode(r, 48, cookie, SECOND, &utc) == -EAGAIN);
+	r[1] = 16;
+	assert(sntp_decode(r, 48, cookie, SECOND, &utc) == -EBADMSG);
+	r[1] = 1;
+	put(r + 32, 1798135510 + NTP_1970); /* received after it was sent */
+	assert(sntp_decode(r, 48, cookie, SECOND, &utc) == -EBADMSG);
+	memset(r + 32, 0, 16);
+	assert(sntp_decode(r, 48, cookie, SECOND, &utc) == -EBADMSG);
+	answer(r, 0);
+	put(r + 32, 100); /* past the rollover of 2036 */
+	put(r + 40, 100);
+	assert(!sntp_decode(r, 48, cookie, 0, &utc) && utc == ((INT64_C(1) << 32) - NTP_1970 + 100) * SECOND);
+}
+
+static int server;
+static int good;
+
+static void *serve(void *arg) {
+	struct sockaddr_in from;
+	socklen_t len = sizeof(from);
+	uint8_t q[64], r[48];
+	(void)arg;
+	assert(recvfrom(server, q, sizeof(q), 0, (struct sockaddr *)&from, &len) == 48);
+	assert(q[0] == 0x23);
+	answer(r, 1798135509);
+	if (good)
+		memcpy(r + 24, q + 40, 8);
+	assert(sendto(server, r, 48, 0, (struct sockaddr *)&from, len) == 48);
+	return NULL;
+}
+
+static void check_exchange(void) {
+	struct sockaddr_in sa = {.sin_family = AF_INET, .sin_addr.s_addr = htonl(INADDR_LOOPBACK)};
+	socklen_t len = sizeof(sa);
+	server = socket(AF_INET, SOCK_DGRAM, 0);
+	assert(server >= 0 && !bind(server, (struct sockaddr *)&sa, sizeof(sa)));
+	assert(!getsockname(server, (struct sockaddr *)&sa, &len));
+	for (good = 1; good >= 0; good--) {
+		pthread_t t;
+		int64_t offset = 0;
+		assert(!pthread_create(&t, NULL, serve, NULL));
+		int ret = sntp_fetch("127.0.0.1", ntohs(sa.sin_port), &offset);
+		pthread_join(t, NULL);
+		assert(ret == (good ? 0 : -EBADMSG));
+		if (!good)
+			continue;
+		struct timespec now;
+		clock_gettime(CLOCK_MONOTONIC, &now);
+		int64_t utc = offset / SECOND + now.tv_sec;
+		assert(utc >= 1798135508 && utc <= 1798135512);
+	}
+	close(server);
+}
+
+int main(void) {
+	check_network();
+	check_decode();
+	check_exchange();
+	return 0;
+}

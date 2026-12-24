@@ -124,6 +124,10 @@ block between messages.
   `ERROR`. The call answers `-EPERM` unless the PIN is blocked and a PUK try is left. The console
   shows results and tries, never a PIN or PUK: `telephony: puk asked|ok|wrong|blocked for good|not
   judged (<n> tries)`.
+- **Time:** the network's MM INFORMATION or GMM INFORMATION gives its time, its zone or both
+  (`telephony: network time <utc> zone <minutes>`, `(none)` for what it left out). The service
+  publishes `TELEPHONY_EVT_TIME` with the monotonic time of arrival, and the UI applies it
+  ([ui/README.md](ui/README.md#date-and-time)).
 - **Calls:** `fw89_telephony_dial()`, `answer()`, `reject()`, `hangup()`, `call_clear()`, `hold()`,
   `retrieve()`, `dtmf()` and `join()` run on layer23's thread. The port tracks each call in front of
   the app's MNCC handler; the service publishes `TELEPHONY_EVT_CALL`, the SDK `FW89_EV_CALL`.

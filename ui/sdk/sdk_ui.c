@@ -43,10 +43,12 @@
 #include <fw89/system/theme.h>
 #include <fw89/timer.h>
 
+#include "clock.h"
 #include "fw89_build.h"
 #include "sdk_port.h"
 #include "history.h"
 #include "ui/core.h"
+#include "ui/ui.h"
 
 uint8_t ui_card_state = FW89_CARD_NONE;
 static uint32_t card_generation;
@@ -188,7 +190,7 @@ int fw89_time_set(const struct fw89_datetime *t) {
 	        .tm_min = shown.min};
 	time_t delta = timegm(&a) - timegm(&b), now = time(NULL);
 	struct timespec ts = {.tv_sec = now - now % 60 + delta};
-	int ret = clock_settime(CLOCK_REALTIME, &ts) == 0 ? 0 : -errno;
+	int ret = ui_clock_set(&ts);
 	bool fixed = ui_test.clock_min >= 0 || ui_test.year;
 	if (ui_test.clock_min >= 0)
 		ui_test.clock_min = t->hour * 60 + t->min;
@@ -867,6 +869,12 @@ void ui_sdk_bus_in(const struct bus_msg *m) {
 			telephony_in(m);
 			return;
 		}
+		if (m->h.kind == BUS_K_EVENT && m->h.type == TELEPHONY_EVT_TIME) {
+			struct telephony_time t;
+			memcpy(&t, m->data, sizeof(t));
+			ui_clock_network(&t);
+			return;
+		}
 		if (m->h.type == TELEPHONY_EVT_CALL) {
 			telephony_in(m);
 			ui_status_changed();
@@ -880,6 +888,10 @@ void ui_sdk_bus_in(const struct bus_msg *m) {
 				ui_status_bar_changed();
 			ui_sdk_status_events();
 		}
+		return;
+	}
+	if (m->h.type == TIMED_EVT_CLOCK) {
+		ui_status_changed();
 		return;
 	}
 	if (block == 0x0A00) {
@@ -932,6 +944,7 @@ enum {
 	SYS_T9_LEARN,
 	SYS_T9_NEXT,
 	SYS_THEME,
+	SYS_TIME_AUTO,
 };
 
 #define KEY_TONES_DEFAULT 8
@@ -956,6 +969,7 @@ static const struct settings_key sys_keys[] = {
         SETTINGS_KEY_BOOL(SYS_T9_LEARN, "t9_learn", 1),
         SETTINGS_KEY_BOOL(SYS_T9_NEXT, "t9_next", 1),
         SETTINGS_KEY_STR(SYS_THEME, "theme", "", UI_THEME_VARIANT_MAX), /* "ID/dark", "ID/light" */
+        SETTINGS_KEY_BOOL(SYS_TIME_AUTO, "time_auto", 1),
 };
 
 static const struct settings_ns sys_ns = {
@@ -1107,6 +1121,9 @@ int fw89_sys_get(int id, int32_t *value) {
 		case FW89_SYS_TIMEZONE_MIN:
 			*value = ui_status.tz_min;
 			return 0;
+		case FW89_SYS_TIME_AUTO:
+			*value = sys_int(SYS_TIME_AUTO);
+			return 0;
 		case FW89_SYS_VOLUME:
 			*value = (int32_t)fw89_audio_volume();
 			return 0;
@@ -1200,10 +1217,18 @@ int fw89_sys_set(int id, int32_t value) {
 			if (value < -720 || value > 840)
 				return -ERANGE;
 			ret = sys_store(SYS_TIMEZONE, value);
-			if (ret >= 0) {
+			if (ret >= 0 && ui_status.tz_min != value) {
 				ui_status.tz_min = (int16_t)value;
+				ui_clock_zone_changed();
 				ui_status_changed();
 			}
+			break;
+		case FW89_SYS_TIME_AUTO:
+			if (!is_bool(value))
+				return -ERANGE;
+			ret = sys_store(SYS_TIME_AUTO, value);
+			if (ret >= 0 && value)
+				ui_clock_auto_on();
 			break;
 		case FW89_SYS_VOLUME:
 			ret = fw89_audio_set_volume((unsigned)value);
@@ -1295,6 +1320,7 @@ int fw89_sys_reset(void) {
 	} defaults[] = {
 	        {FW89_SYS_CLOCK_24H, sys_keys[SYS_CLOCK_24H - 1].def},
 	        {FW89_SYS_TIMEZONE_MIN, sys_keys[SYS_TIMEZONE - 1].def},
+	        {FW89_SYS_TIME_AUTO, sys_keys[SYS_TIME_AUTO - 1].def},
 	        {FW89_SYS_VOLUME, (int32_t)sdk_audio_volume_from(AUDIOD_VOLUME_DEFAULT)},
 	        {FW89_SYS_KEY_TONES, sys_keys[SYS_KEY_TONES - 1].def},
 	        {FW89_SYS_KEY_CLICKS, sys_keys[SYS_KEY_CLICKS - 1].def},
@@ -1438,6 +1464,7 @@ int ui_sys_command(int argc, char *argv[]) {
 	        [FW89_SYS_T9_LEARN] = "t9_learn",
 	        [FW89_SYS_T9_NEXT] = "t9_next",
 	        [FW89_SYS_LOGGING] = "logging",
+	        [FW89_SYS_TIME_AUTO] = "time_auto",
 	};
 	if (argc == 2 && !strcmp(argv[1], "reset")) {
 		int ret = fw89_sys_reset();

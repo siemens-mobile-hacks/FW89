@@ -10,7 +10,7 @@
 
 #include <fw89/fw89.h>
 
-#define FW89_API_COUNT 311
+#define FW89_API_COUNT 313
 
 struct fw89_api {
 	unsigned version; /* FW89_API_VERSION */
@@ -326,6 +326,8 @@ struct fw89_api {
 	int (*fw89_theme_apply)(unsigned index, bool light);
 	int (*fw89_theme_lookup)(const char *token, uint32_t *argb);
 	int (*fw89_telephony_unblock)(const char *puk, const char *new_pin);
+	int (*fw89_time_sync_start)(void);
+	int (*fw89_time_sync_result)(void);
 };
 
 /* The firmware's table (sdk/src/api_table.c). */
@@ -644,4 +646,6 @@ struct fw89_api {
 		fw89_theme_apply, \
 		fw89_theme_lookup, \
 		fw89_telephony_unblock, \
+		fw89_time_sync_start, \
+		fw89_time_sync_result, \
 	}

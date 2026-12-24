@@ -160,6 +160,14 @@ struct telephony_unblock {
  * the tries left (0 unknown).
  */
 
+/* TELEPHONY_EVT_TIME: the time and the zone as the network told them, not judged. */
+struct telephony_time {
+	int64_t utc;     /* seconds since 1970 at mono_ms */
+	int64_t mono_ms; /* CLOCK_MONOTONIC when the message came */
+	int16_t zone_min; /* local time less UTC, daylight saving included */
+	uint8_t has_utc, has_zone;
+};
+
 /* TELEPHONY_REQ_CALL: what to do with a call. text is the number to dial or the DTMF digits.
  * The reply is 0 (queued for the stack) or -errno (-ENOTCONN when the stack is not running,
  * -EINVAL for a bad number); the call's progress follows as TELEPHONY_EVT_CALL. */

@@ -9,6 +9,7 @@ static struct l23_status stack_status;
 static unsigned hangups, rejects, clears, asks;
 static int pin_left = -1, dial_ret, reply;
 static struct telephony_pin_result pin_event, puk_event;
+static struct telephony_time time_event;
 static int puk_left = -1, puk_events, unblocks;
 static bool transmit = true;
 
@@ -93,6 +94,10 @@ int bus_publish(struct bus *b, enum bus_topic t, uint16_t type, const void *d, s
 		memcpy(&puk_event, d, n);
 		puk_events++;
 	}
+	if (type == TELEPHONY_EVT_TIME) {
+		assert(n == sizeof(time_event));
+		memcpy(&time_event, d, n);
+	}
 	return 0;
 }
 
@@ -156,6 +161,13 @@ static void blocked_sim(void) {
 	stack_status.registration = L23_SEARCHING;
 }
 
+static void network_time(void) {
+	on_network_time(NULL, &(struct siegsm_network_time){.has_zone = true, .zone_min = -210});
+	assert(!time_event.has_utc && time_event.has_zone && time_event.zone_min == -210);
+	on_network_time(NULL, &(struct siegsm_network_time){.has_utc = true, .utc = 1798135509});
+	assert(time_event.has_utc && time_event.utc == 1798135509 && time_event.mono_ms > 0);
+}
+
 static void talking(uint8_t state) {
 	stack_call = (struct l23_call){.state = state, .number = "1000"};
 	assert(turn() == state);
@@ -209,6 +221,7 @@ int main(void) {
 	assert(asks == 1 && pin_event.result == TELEPHONY_PIN_ASKED && pin_event.tries == 1);
 
 	blocked_sim();
+	network_time();
 
 	/* The stack itself ends: nothing asks it any more. */
 	telephony_status_stack_gone();

@@ -15,7 +15,7 @@
 
 /* --- Values --------------------------------------------------------------------------------- */
 
-#define SYS_COUNT (FW89_SYS_T9_NEXT + 1)
+#define SYS_COUNT (FW89_SYS_TIME_AUTO + 1)
 
 /* The running clock's caps (D65), fastest first. */
 #if defined(FW89_SGOLD_FULL)
@@ -45,6 +45,7 @@ static int32_t vals[SYS_COUNT] = {
         [FW89_SYS_CPU_WIDGET] = 0,
         [FW89_SYS_CPU_MAX_MHZ] = CPU_DEFAULT_MHZ,
         [FW89_SYS_RAM_WIDGET] = 0,
+        [FW89_SYS_TIME_AUTO] = 1,
 };
 static bool setting; /* inside st_set: its own FW89_EV_SETTING needs no reading back */
 
@@ -66,7 +67,7 @@ int st_set(int id, int32_t value) {
 		vals[id] = value;
 	else {
 		load(id);
-		if (id != FW89_SYS_CPU_MAX_MHZ && id < FW89_SYS_T9)
+		if (id != FW89_SYS_CPU_MAX_MHZ && (id < FW89_SYS_T9 || id == FW89_SYS_TIME_AUTO))
 			fw89_error(fw89_tr("settings.save_failed"));
 	}
 	return ret;

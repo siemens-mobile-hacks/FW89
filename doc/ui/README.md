@@ -662,7 +662,7 @@ is left alone: its defaults apply and changes to it are refused until the next s
 | `theme-install`, `theme-info` | A scheme's name, author, version, licence, variants, parent and warnings | left softkey installs or replaces |
 | `theme-keep` | *Keep this theme?*, shown in the new colours with the seconds left of 15 | left softkey or centre keeps; Cancel, END or the time brings the old scheme back |
 | `backlight` | 10 s, 15 s, 30 s, 1 min, 2 min, 5 min | centre chooses |
-| `date-time` | Date ›, Time ›, 24-hour clock (toggle), Time zone (UTC offset) | centre edits; Left/Right on time zone: ±30 min |
+| `date-time` | Automatic time (toggle), Date ›, Time ›, 24-hour clock (toggle), Time zone (UTC offset), Internet time | centre edits, toggles or updates; Left/Right on time zone: ±30 min; [below](#date-and-time) |
 | `date`, `time` | Field editors: the focused field is in the accent colour with carets above and below; the weekday follows the date | Up/Down change, Left/Right move between fields, digits type a field; the right softkey is *Clear* while digits are being typed (erases the last one) and *Back* otherwise; left softkey or centre sets |
 | `language` | Interface: English, Русский (switches at once). Tags without encoding: Latin-1 or Windows-1251 (mediad's legacy-encoding setting). Text input: T9 prediction, learning and next word (toggles), My dictionary ([above](#predictive-text-t9)) | centre chooses |
 | `keypad-lock` | Lock automatically: Never, after 30 s, 1, 2 or 5 min; EL71 only: "Lock on close" for the slider | centre chooses |
@@ -755,6 +755,20 @@ one decimal place (`1.5M`). The UI reads the heap at most once a second while th
 and the reading fits. It shares the CPU widget's fixed-width label, with CPU first. When space
 is tight the bar drops MHz first, then CPU load if only free RAM fits. The clock, network name
 and icons always take priority.
+
+### Date and time
+
+- **Automatic time** (on by default) takes the time and the zone that the mobile network sends when
+  the phone registers. Not every network sends them. The clock moves only when it is off by two
+  seconds or more. A time before FW89's build date is refused, and its zone with it.
+- Setting the date, the time or the zone by hand turns Automatic time off. Turning it on again applies
+  what the network said last.
+- **Internet time** asks `pool.ntp.org` once, over the data connection, and says *Clock updated* or
+  what failed. It never runs by itself, because it costs data. It sets the clock, not the zone, and
+  leaves Automatic time as it is.
+- Every change of the clock goes through `ui_clock_set()` (`ui/ui.h`), which sets the RTC and
+  publishes `TIMED_EVT_CLOCK` on `BUS_TOPIC_TIME` with the seconds the clock moved by (0 when only
+  the zone changed). Whatever waits for a time of day must work it out again then.
 
 ### SIM PIN
 

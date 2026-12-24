@@ -7,6 +7,7 @@
 
 #include <stddef.h>
 #include <stdint.h>
+#include <time.h>
 
 /* Starts the UI thread: display, LVGL, the app manager and its home screen under the boot (or
    charging) screen. Returns 0 or a negative errno. Prints nothing unless a test configuration
@@ -40,6 +41,17 @@ void ui_console_done(void);
 #endif
 /* ui-pause without its output line: for the debug commands that use the display or the keys. */
 void ui_pause(void);
+
+/*
+ * Every change of the clock goes through here (ui/sdk/clock.c), from any thread: CLOCK_REALTIME and
+ * the RTC are set, then TIMED_EVT_CLOCK on BUS_TOPIC_TIME carries struct ui_clock_moved to whoever
+ * waits for a time of day. The event also comes, with moved_s 0, when only the time zone changes.
+ * 0 or -errno.
+ */
+int ui_clock_set(const struct timespec *utc);
+struct ui_clock_moved {
+	int64_t moved_s; /* the new time less the old */
+};
 
 /* The theme's cover sizes (thumb, widget, player; doc/ui/tokens.json "cover") and the colour
    under transparent cover pixels (0xRRGGBB), for mediad's thumbnails. */

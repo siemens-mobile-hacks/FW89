@@ -147,12 +147,26 @@ static void on_puk_result(void *ctx, enum siegsm_pin_result result, uint8_t trie
 	printf("telephony: puk %s (%u tries)\n", names[result], tries);
 }
 
+static void on_network_time(void *ctx, const struct siegsm_network_time *t) {
+	(void)ctx;
+	struct timespec now;
+
+	clock_gettime(CLOCK_MONOTONIC, &now);
+	struct telephony_time e = {.utc = t->utc, .zone_min = t->zone_min, .has_utc = t->has_utc,
+	        .has_zone = t->has_zone, .mono_ms = (int64_t)now.tv_sec * 1000 + now.tv_nsec / 1000000};
+	if (bus)
+		bus_publish(bus, BUS_TOPIC_TELEPHONY, TELEPHONY_EVT_TIME, &e, sizeof(e));
+	printf("telephony: network time %lld%s zone %d%s\n", (long long)t->utc, t->has_utc ? "" : " (none)",
+	       t->zone_min, t->has_zone ? "" : " (none)");
+}
+
 int telephony_status_init(void) {
 	static const struct siegsm_config config = {
 		.api_version = SIEGSM_API_VERSION,
 		.radio = on_radio,
 		.pin_result = on_pin_result,
 		.puk_result = on_puk_result,
+		.network_time = on_network_time,
 	};
 
 	return siegsm_init(&config);
