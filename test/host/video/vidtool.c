@@ -8,11 +8,14 @@
  *       decoded size) into OUT.raw
  *   vidtool play FILE OUT.wav LOG [--box W H] [--delay MS] [--stall AT_MS FOR_MS] [--capture FILE]
  *                [--seek MS] [--pause AT_MS FOR_MS] [--limit MS] [--steal AT_MS FILE]
- *                [--flac-model] [--force-dsp]
+ *                [--away AT_MS FILE] [--pseek MS] [--flac-model] [--force-dsp]
  *       plays in real time with audiod's service (a real-time fake output, test/host/audio)
  *       as the sound and the clock; OUT.wav gets what the output played, LOG one line per shown
  *       frame: "<host ms> <frame ms> <output frames played> <mean luma>"; --steal opens FILE
- *       in audiod at AT_MS, as another app would
+ *       in audiod at AT_MS, as another app would; --away pauses at AT_MS, stops audiod's track as a
+ *       call does, then plays FILE in it ("-": nothing) and plays on: away_sound, away_kept (FILE
+ *       still plays) and, FILE stopped and Play pressed again, back_sound and back_frames (what the
+ *       output played after that); --pseek seeks without playing and waits up to 15 s for the picture
  *   vidtool mem FILE [SCREEN_W SCREEN_H] [--smooth]
  *       every frame in turn as in frames, on a screen of SCREEN_W x SCREEN_H (default 240 x
  *       320), with the heap counted by ASan's allocator hooks: dec_peak, the most the
@@ -204,6 +207,50 @@ static int16_t step_db10(unsigned int s) {
 	return (int16_t)(s <= 1 ? -1000 : -30 * (int)(AUDIOD_STEPS - s));
 }
 
+static size_t out_frames(void) {
+	pthread_mutex_lock(&fo.mu);
+	size_t n = fo.n / 2;
+	pthread_mutex_unlock(&fo.mu);
+	return n;
+}
+
+static bool has_sound(struct video *v) {
+	struct video_info in;
+
+	video_get_info(v, &in);
+	return in.sound;
+}
+
+static void go_away(struct video *v, struct bus *ui, unsigned int at, const char *file) {
+	bool music = strcmp(file, "-") != 0;
+	struct audiod_status theirs = {0}, st = {0};
+
+	while (video_position(v) < at && video_state(v) == VIDEO_PLAYING)
+		sleep_ms(5);
+	video_pause(v);
+	sleep_ms(400);
+	audiod_client_call(ui, AUDIOD_REQ_STOP, NULL, 0, NULL, CALL_MS);
+	if (music) {
+		audiod_client_open(ui, file, 0, 0, 1, CALL_MS);
+		audiod_client_call(ui, AUDIOD_REQ_STATUS, NULL, 0, &theirs, CALL_MS);
+	}
+	size_t played = out_frames();
+	video_play(v);
+	sleep_ms(1000);
+	audiod_client_call(ui, AUDIOD_REQ_STATUS, NULL, 0, &st, CALL_MS);
+	printf("away_sound=%d\naway_kept=%d\n", has_sound(v),
+	        music && st.track == theirs.track && st.state == AUDIOD_PLAYING);
+	if (music) {
+		video_pause(v);
+		sleep_ms(400);
+		audiod_client_call(ui, AUDIOD_REQ_STOP, NULL, 0, NULL, CALL_MS);
+		played = out_frames();
+		video_play(v);
+		sleep_ms(1000);
+	}
+	printf("back_sound=%d\nback_frames=%zu\n", has_sound(v), out_frames() - played);
+}
+
 static int cmd_play(int argc, char **argv) {
 	struct video_config cfg = {0};
 	struct audiod_config ac = {0};
@@ -212,8 +259,9 @@ static int cmd_play(int argc, char **argv) {
 	struct video *v;
 	struct bus *ui;
 	int w = 240, h = 320, err;
-	unsigned int seek = 0, pause_at = 0, pause_for = 0, limit = 120000, steal_at = 0;
-	const char *steal = NULL, *capture = NULL;
+	unsigned int seek = 0, pause_at = 0, pause_for = 0, limit = 120000, steal_at = 0, away_at = 0;
+	unsigned int pseek = 0;
+	const char *steal = NULL, *capture = NULL, *away = NULL;
 	char prefix[32], dir[600];
 
 	for (int i = 5; i < argc; i++) {
@@ -244,6 +292,11 @@ static int cmd_play(int argc, char **argv) {
 		else if (!strcmp(argv[i], "--steal") && i + 2 < argc) {
 			steal_at = (unsigned int)atoi(argv[++i]);
 			steal = argv[++i];
+		} else if (!strcmp(argv[i], "--pseek") && i + 1 < argc)
+			pseek = (unsigned int)atoi(argv[++i]);
+		else if (!strcmp(argv[i], "--away") && i + 2 < argc) {
+			away_at = (unsigned int)atoi(argv[++i]);
+			away = argv[++i];
 		} else {
 			fprintf(stderr, "unknown option %s\n", argv[i]);
 			return 2;
@@ -292,7 +345,27 @@ static int cmd_play(int argc, char **argv) {
 	t0 = now_ms();
 	if (seek)
 		video_seek(v, seek);
+	if (pseek) {
+		struct video_stats before, st;
+		while (video_position(v) == 0 && now_ms() - t0 < 1000)
+			sleep_ms(5); /* the opening picture */
+		video_get_stats(v, &before);
+		video_seek(v, pseek);
+		int64_t until = now_ms() + 15000;
+		do {
+			sleep_ms(5);
+			video_get_stats(v, &st);
+		} while (st.shown == before.shown && now_ms() < until);
+		printf("pseek_shown=%u\npseek_ms=%u\n", st.shown - before.shown, video_position(v));
+		video_close(v);
+		fclose(out_log);
+		bus_close(ui);
+		audiod_stop();
+		return 0;
+	}
 	video_play(v);
+	if (away)
+		go_away(v, ui, away_at, away);
 	if (pause_for) {
 		while (video_position(v) < pause_at && video_state(v) == VIDEO_PLAYING)
 			sleep_ms(5);
@@ -316,6 +389,9 @@ static int cmd_play(int argc, char **argv) {
 	/* The sound's last block. */
 	sleep_ms(300);
 	print_stats(v);
+	struct audiod_status ast = {0};
+	audiod_client_call(ui, AUDIOD_REQ_STATUS, NULL, 0, &ast, CALL_MS);
+	printf("audiod_state=%d\n", ast.state);
 	struct audiod_debug dbg;
 	audiod_debug_stats(&dbg, false);
 	printf("underruns=%u\nunderrun_ms=%u\n", dbg.underruns, dbg.underrun_ms);

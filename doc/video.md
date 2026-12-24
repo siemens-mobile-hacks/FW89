@@ -56,7 +56,13 @@ overloaded on a phone.
 - **Seeking** goes to the key frame at or before the time and restarts the sound as a new feed. A
   Matroska or AVI file may mark every H.263 packet as a key frame, so the engine reads the picture
   type itself (PTYPE or PLUSPTYPE): starting on a predicted picture shows garbage until the next
-  key frame.
+  key frame. The search for the first picture ends after 5 s or at the next command.
+- **Joined MPEG streams** (TS and PS): when a stream's decoding times go back by more than 1 s, or
+  ahead by more than 3 s without the other stream being there, the file is taken as two recordings
+  joined. The later times are shifted to go on where the earlier ones ended, by the same amount for
+  picture and sound. The sound sets the shift, because a feed plays without gaps. A seek keeps the
+  shift for times after the join; before it the file's own times count again. The length shown
+  is still FFmpeg's, from the file's first and last times: it can be too short or far too long.
 - **AVI timestamps:** the AVI demuxer gives B-frames their decoding time and leaves the others
   without one. If the first packet after a start or seek has no time, every packet's decoding time
   joins the calibration, and once a packet with a time appears the first offset holds.
@@ -87,7 +93,14 @@ and the file is read once.
 - **Start:** if the sound's read-ahead is full before the first video packet arrives, the sound
   starts alone and the first picture waits for its time. A shorter sound-only beginning is skipped:
   playback starts at the first picture.
-- **Another client that takes audiod** leaves the video playing silently on the system clock.
+- **Another client that takes audiod**, or a call, leaves the video playing silently on the system
+  clock. The next Play or seek starts the sound again with a new feed, Play from the key frame at or
+  before the position, unless another app's track is playing or audiod refuses it (a call).
+- **A new sample rate or profile** in the middle of a transport stream's AAC or MP3: audiod plays one
+  format a track, so the feed plays out and a new one starts. Three packets in a row must agree; a
+  single different one is damage and is left out. If audiod stops for another reason, the picture
+  plays on without sound.
+- **A video that fails** pauses its track, so the sound doesn't play on.
 - **Reserves:** a feed keeps 600 ms of PCM ahead before audiod lowers its decoder's priority (a
   music file 300 ms). Sound the engine decodes itself runs 150 ms ahead of the picture, or 300 ms at
   rates up to 22.05 kHz, for 32 kHz H.263 at 25 fps and more, and for H.263 whose decode takes 65 %

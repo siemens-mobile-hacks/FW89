@@ -154,4 +154,7 @@ void vorbis_comments_parse(struct vc_reader *r);
 bool flac_picture_header(const uint8_t *h, size_t n, uint32_t *type, char *mime, size_t mime_cap,
         uint32_t *header_len, uint32_t *data_len);
 
+/* By ADTS sampling_frequency_index; 0 for the reserved ones (frame.c). */
+extern const uint32_t tags_adts_rates[16];
+
 #endif

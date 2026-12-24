@@ -154,7 +154,8 @@ static enum notice record(
 			                 : NOTICE_FAILED;
 			break;
 		}
-		if (fw89_camera_record_sound() == -EINTR) {
+		int sound = fw89_camera_record_sound();
+		if (sound == -EINTR) {
 			notice = NOTICE_CALL;
 			break;
 		}
@@ -173,6 +174,7 @@ static enum notice record(
 			v->fresh = true;
 		}
 		v->rec_s = ms / 1000;
+		v->mute = sound != 0;
 		pthread_mutex_unlock(&v->lock);
 	}
 	/* A recording cut short keeps what it has: every complete fragment plays. One without a
