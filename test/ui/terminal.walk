@@ -46,6 +46,7 @@ emu-only await terminal/console
 type 3399
 key star:long
 key center
+emu-only await menu
 expect menu
 key soft_right
 expect home
