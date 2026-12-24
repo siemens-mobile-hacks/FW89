@@ -44,6 +44,7 @@ struct fetch_result {
 	bool location_long; /* there was one, too long for location, which is empty then */
 	char content_type[48];
 	uint32_t content_length; /* the header's value, 0 for none */
+	bool has_length;         /* the header was there: 0 is a length too */
 	bool chunked;
 	bool truncated;    /* more than FETCH_MAX bytes came: the body is cut */
 	bool incomplete;   /* the connection ended before the length or the last chunk that it said */

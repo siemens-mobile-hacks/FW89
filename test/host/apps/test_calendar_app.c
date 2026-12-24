@@ -101,6 +101,37 @@ int main(int argc, char **argv) {
 	CHECK(create(&the_app) == 0 && count == 0);
 	fw89_screen_pop(the_app.top);
 
+	/* A power cut between the two last steps of a save leaves only the .tmp: it is the calendar. */
+	snprintf(old, sizeof(old), "%s.tmp", file);
+	unlink(file);
+	write_all(old, ev, 3 * sizeof(*ev));
+	dialog_title = NULL;
+	CHECK(create(&the_app) == 0 && count == 3 && !dialog_title);
+	fw89_screen_pop(the_app.top);
+	CHECK(access(old, F_OK) && read_all(file, got, sizeof(got)) == 3 * sizeof(*ev));
+	/* One that was cut itself was the first save: there was no calendar yet. */
+	unlink(file);
+	write_all(old, ev, sizeof(*ev) + 7);
+	CHECK(create(&the_app) == 0 && count == 0 && !dialog_title);
+	fw89_screen_pop(the_app.top);
+	CHECK(access(old, F_OK) && access(file, F_OK));
+
+	/* A title's counter counts what its limit does: bytes. */
+	unsigned used, limit;
+	CHECK(create(&the_app) == 0);
+	edit(the_app.top, 0);
+	change(the_app.top, 0);
+	CHECK(editor_count && editor_count("\u0416\u0416", &used, &limit) == 0);
+	CHECK(used == 4 && limit == sizeof(draft.title) - 1);
+	char title[sizeof(draft.title) + 1];
+	memset(title, 'x', sizeof(title));
+	title[sizeof(title) - 1] = 0;
+	CHECK(editor_count(title, &used, &limit) == -E2BIG && !editor_save(title));
+	title[limit] = 0;
+	CHECK(editor_count(title, &used, &limit) == 0 && editor_save(title));
+	while (the_app.top)
+		fw89_screen_pop(the_app.top);
+
 	printf("test_calendar_app: %s\n", failures ? "FAIL" : "OK");
 	return failures ? 1 : 0;
 }

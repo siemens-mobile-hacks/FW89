@@ -6,6 +6,7 @@
  */
 #include "sdk_stand_in_edit.h"
 
+#include <dirent.h>
 #include <pthread.h>
 
 /* A thread that can't start, once no_thread is set. */
@@ -13,8 +14,22 @@ static bool no_thread;
 static int start_thread(pthread_t *t, const pthread_attr_t *a, void *(*fn)(void *), void *arg) {
 	return no_thread ? EAGAIN : pthread_create(t, a, fn, arg);
 }
+/* The card's folder, which an extraction to the card keeps open (the host has no /card). */
+static DIR *card_open;
+static DIR *open_card(const char *path) {
+	CHECK(!strcmp(path, "/card"));
+	return card_open = opendir("/");
+}
+static int close_card(DIR *d) {
+	card_open = NULL;
+	return closedir(d);
+}
 #define pthread_create start_thread
+#define opendir        open_card
+#define closedir       close_card
 #include "../../../apps/documents/archivejob.c"
+#undef closedir
+#undef opendir
 #undef pthread_create
 #include "../../../apps/documents/documents.c"
 
@@ -53,6 +68,7 @@ unsigned pdf_pages(const struct pdf *pdf) {
 void pdf_close(struct pdf *pdf) {
 	(void)pdf;
 }
+static bool card_kept; /* during the last extraction */
 static atomic_bool slow_reads, slow_ends, slow_cancelled;
 int fw89_archive_read(const char *path, const char *dest, int index,
         int (*visitor)(void *ctx, const char *name, int64_t size), bool (*cancel)(void *ctx),
@@ -65,6 +81,8 @@ int fw89_archive_read(const char *path, const char *dest, int index,
 			usleep(1000);
 		atomic_store(&slow_cancelled, cancel(ctx));
 	}
+	if (dest)
+		card_kept = card_open;
 	return dest ? -EIO : visitor(ctx, "a", 1);
 }
 int fw89_archive_zip(const char *path, bool (*cancel)(void *ctx), void *ctx) {
@@ -188,6 +206,19 @@ int main(void) {
 	start(d, EXTRACT);
 	CHECK(!d->busy && !d->err && d->count == 1);
 	no_thread = false;
+
+	/* A PC can't take the card between two entries of an extraction to it. */
+	for (int card = 0; card < 2; card++) {
+		int err;
+		struct archive_result out;
+		struct archive_job *j = archive_job_start(
+		        ARCHIVE_EXTRACT, "/data/a.zip", card ? "/card" : "/data", -1, &err);
+		CHECK(j);
+		while (!archive_job_done(j))
+			usleep(1000);
+		archive_job_finish(j, &out);
+		CHECK(out.err == -EIO && card_kept == card && !card_open);
+	}
 
 	/* An archive still being read is let go at once, for another document and at the close. */
 	alarm(20);

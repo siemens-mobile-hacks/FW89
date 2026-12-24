@@ -136,6 +136,15 @@ static void test_join(void) {
 	CHECK_STR(out.path, "/dir/a/");
 	CHECK(url_join(&out, &base, "..") == 0);
 	CHECK_STR(out.path, "/");
+	CHECK(url_join(&out, &base, "mailto:me@h") == -EINVAL);
+	CHECK(url_join(&out, &base, " Tel:1") == -EINVAL);
+	/* No scheme: the colon is a later part's, or no letter comes first. */
+	CHECK(url_join(&out, &base, "./a:b") == 0);
+	CHECK_STR(out.path, "/dir/a:b");
+	CHECK(url_join(&out, &base, "?t=1:2") == 0);
+	CHECK_STR(out.path, "/dir/page.html?t=1:2");
+	CHECK(url_join(&out, &base, "1:2") == 0);
+	CHECK_STR(out.path, "/dir/1:2");
 	CHECK(url_join(&out, &base, "../../x") == 0);
 	CHECK_STR(out.path, "/x");
 	CHECK(url_join(&out, &base, "q?y=../z#f") == 0);
@@ -257,6 +266,19 @@ static void test_html(void) {
 		CHECK(links.count == 1);
 		CHECK_STR(links.link[0].url, "http://h/good");
 		CHECK(strstr(t, "[Pic]") && !strstr(t, "No"));
+		free(t);
+	}
+	{
+		/* Spaces around "=" are allowed; what isn't http takes no number. */
+		const char *d = "<a href = \"/a\">x</a> <a href=\n'/b' >y</a> <a name href=/c>z</a>"
+		                "<a href='mailto:me@h'>m</a><a href='tel:+49'>t</a>"
+		                "<a href='javascript:void(0)'>j</a>";
+		t = html_to_text(d, strlen(d), &base, &links, NULL, NULL);
+		CHECK_STR(t, "x [1] y [2] z [3]mtj");
+		CHECK(links.count == 3);
+		CHECK_STR(links.link[0].url, "http://h/a");
+		CHECK_STR(links.link[1].url, "http://h/b");
+		CHECK_STR(links.link[2].url, "http://h/c");
 		free(t);
 	}
 	{

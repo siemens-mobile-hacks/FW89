@@ -60,8 +60,12 @@ struct viewer {
 	fw89_screen *s;
 	char path[256];
 	int fd;
-	int err; /* opening or reading, a negative errno */
+	int err;      /* opening or reading, a negative errno */
+	bool away;    /* the file is closed until its card is back */
+	bool changed; /* it came back with other contents: said once the viewer is in front */
+	bool front;
 	uint64_t size;
+	time_t mtime;
 	struct tv_win win;
 	struct tv_detect det;
 	uint8_t choice; /* enum choice */
@@ -129,25 +133,23 @@ static void close_file(struct viewer *v) {
 	v->fd = -1;
 }
 
-static void open_file(struct viewer *v, const char *path, enum mode mode) {
+/* Opens the file at path; v->err says how it went. */
+static void load(struct viewer *v) {
 	struct stat st;
 	close_file(v);
-	snprintf(v->path, sizeof(v->path), "%s", path);
 	v->err = 0;
 	v->size = 0;
-	v->choice = CH_AUTO;
-	v->top = 0;
-	v->skip = 0;
 	v->snap = true;
 	v->last_ok = false;
 	v->det = (struct tv_detect){.text = true};
-	v->fd = open(path, O_RDONLY);
+	v->fd = open(v->path, O_RDONLY);
 	if (v->fd < 0 || fstat(v->fd, &st) != 0) {
 		v->err = -errno;
 		close_file(v);
 		return;
 	}
 	v->size = (uint64_t)st.st_size;
+	v->mtime = st.st_mtime;
 	if (tv_win_open(&v->win, v->fd, v->size)) {
 		v->err = -ENOMEM;
 		close_file(v);
@@ -162,7 +164,54 @@ static void open_file(struct viewer *v, const char *path, enum mode mode) {
 	}
 	n = n < TV_SAMPLE ? n : TV_SAMPLE;
 	tv_detect(sample, n, v->size > n, &v->det);
+}
+
+static void from_start(struct viewer *v, enum mode mode) {
+	v->choice = CH_AUTO;
+	v->top = 0;
+	v->skip = 0;
 	v->hex = mode == MODE_HEX || (mode == MODE_AUTO && !v->det.text);
+}
+
+static void open_file(struct viewer *v, const char *path, enum mode mode) {
+	snprintf(v->path, sizeof(v->path), "%s", path);
+	v->away = v->changed = false;
+	load(v);
+	from_start(v, mode);
+}
+
+static void say_changed(void *ctx) {
+	struct viewer *v = ctx;
+	if (v->changed && v->front)
+		fw89_toast(fw89_tr("viewer.changed"), FW89_ICON_INFO | FW89_ICON_FILL);
+	if (v->front)
+		v->changed = false;
+}
+
+/* An open file would keep the card from a PC. It opens again where it was once the card is back;
+   a file with other contents from its start. */
+static void on_card(const struct fw89_event *ev, void *ctx) {
+	struct viewer *v = ctx;
+	if (ev->u.card.state != FW89_CARD_MOUNTED) {
+		if (v->fd < 0 || !fw89_path_within(v->path, FW89_DIR_CARD))
+			return;
+		close_file(v);
+		v->away = true;
+	} else if (v->away) {
+		uint64_t size = v->size;
+		time_t mtime = v->mtime;
+		v->away = false;
+		load(v);
+		if (!v->err && (v->size != size || v->mtime != mtime)) {
+			from_start(v, v->hex ? MODE_HEX : MODE_AUTO);
+			v->changed = true;
+			say_changed(v);
+		}
+	} else {
+		return;
+	}
+	if (v->s)
+		fw89_screen_rebuild(v->s);
 }
 
 /* --- The screen ------------------------------------------------------------------------------ */
@@ -241,9 +290,14 @@ static bool render(struct viewer *v) {
 static void view_build(fw89_screen *s) {
 	struct viewer *v = viewer_of(fw89_screen_app(s));
 	fw89_title_data(s, fw89_path_name(v->path));
+	if (v->away) {
+		fw89_empty(s, FW89_ICON_SIM_CARD, fw89_tr("files.no_card"), NULL);
+		fw89_softkeys(s, NULL, FW89_ICON_NONE, fw89_tr("ui.back"));
+		return;
+	}
 	if (v->err) {
 		fw89_empty(s, FW89_ICON_FILE, fw89_tr(v->fd < 0 ? "viewer.cant_open" : "viewer.cant_read"),
-		        NULL);
+		        v->err == -ENOENT ? fw89_tr("files.err_gone") : NULL);
 		fw89_softkeys(s, NULL, FW89_ICON_NONE, fw89_tr("ui.back"));
 		return;
 	}
@@ -480,7 +534,7 @@ static bool view_key(fw89_screen *s, const struct fw89_key *k) {
 	struct viewer *v = viewer_of(fw89_screen_app(s));
 	if (k->type != FW89_KEY_PRESS && k->type != FW89_KEY_REPEAT)
 		return false;
-	if (v->err || !v->size)
+	if (v->away || v->err || !v->size)
 		return false;
 	int digit = fw89_key_digit(k);
 	if (digit == 3 || digit == 9) {
@@ -533,11 +587,26 @@ static int viewer_create(fw89_app *app) {
 	v->app = app;
 	v->fd = -1;
 	v->err = -ENOENT;
+	v->front = true;
 	v->settings = fw89_settings_open(&settings_def);
 	v->nowrap = v->settings && !fw89_settings_get_bool(v->settings, KEY_WRAP);
 	fw89_app_set_data(app, v);
 	v->s = fw89_screen_push(app, &view_def, NULL);
-	return v->s ? 0 : -ENOMEM;
+	if (!v->s || fw89_subscribe(app, FW89_EV_MASK(FW89_EV_CARD), on_card, v) < 0)
+		return -ENOMEM;
+	return 0;
+}
+
+static void viewer_pause(fw89_app *app) {
+	viewer_of(app)->front = false;
+}
+
+/* From a timer: when Files brings the viewer back with another file, viewer_open comes first. */
+static void viewer_resume(fw89_app *app) {
+	struct viewer *v = viewer_of(app);
+	v->front = true;
+	if (v->changed)
+		fw89_timer_start(app, 0, false, say_changed, v);
 }
 
 /* PATH, "text:PATH" or "hex:PATH". */
@@ -592,6 +661,8 @@ const struct fw89_app_def fw89_app_viewer = {.id = "viewer",
         .status = "viewer.status",
         .icon = FW89_ICON_FILE_TEXT,
         .create = viewer_create,
+        .resume = viewer_resume,
+        .pause = viewer_pause,
         .destroy = viewer_destroy,
         .open = viewer_open,
         .menu_hidden = true,

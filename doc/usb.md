@@ -69,7 +69,9 @@ unless there is a logged reason.
 **The card** is unmounted and handed over as raw sectors. `STORAGED_EVT_LEAVING` first tells everyone
 to let go of it: mediad ends its scan and stops a song from the card where it is, playing or paused,
 whoever opened it (the queue keeps its songs and the position), and the apps see no card. Pictures
-closes its file as the USB screen comes in front, and opens it again when it returns. mediad scans
+closes its file as the USB screen comes in front, and opens it again when it returns. The viewer
+closes its file and opens it again at the same place. A copy, move or deletion in Files and
+an archive being read, made or extracted there keep the card until they end. mediad scans
 again once the card is back. It is read-only for the PC if a file or
 folder on it is still open 3 s later (the log names it, the phone shows a message), or if the pager runs code from it: changed sectors could
 replace running code.

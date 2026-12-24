@@ -2,6 +2,7 @@
 /* 7cmOS month cells and organizer views adapted to FW89's local app storage. */
 #include <fw89/fw89.h>
 #include <errno.h>
+#include <fcntl.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -68,13 +69,27 @@ static int set_aside(void) {
 	}
 	return count ? fw89_fs_replace(path, events, count * sizeof(*events)) : 0;
 }
+/* Whether a .tmp holds whole events. One that can't be read is kept: load() reports the error. */
+static bool complete(const char *tmp, void *ctx) {
+	(void)ctx;
+	struct event e;
+	int fd = open(tmp, O_RDONLY);
+	if (fd < 0)
+		return true;
+	ssize_t n;
+	bool good = true;
+	while (good && (n = read(fd, &e, sizeof(e))) > 0)
+		good = n == sizeof(e) && readable(&e);
+	close(fd);
+	return good;
+}
 /* A read error fails; damage doesn't: the calendar opens with the events that are intact. */
 static int load(void) {
 	count = 0;
 	damaged[0] = 0;
 	if (fw89_fs_app_path("calendar", "events-v1", path, sizeof(path)))
 		return -EIO;
-	int fd = fw89_fs_open(path, NULL, NULL);
+	int fd = fw89_fs_open(path, complete, NULL);
 	if (fd < 0)
 		return fd == -ENOENT ? 0 : fd;
 	size_t used = 0;
@@ -155,6 +170,12 @@ static void form_build(fw89_screen *s) {
 	fw89_list(s, selected == count ? 4 : 5, FW89_ROW_DOUBLE, field, 0);
 	fw89_softkeys(s, tr("cal.save"), FW89_ICON_PENCIL_SIMPLE, tr("ui.back"));
 }
+/* The title's limit is in bytes: a Russian letter takes two. */
+static int title_count(const char *value, unsigned *used, unsigned *limit) {
+	*used = strlen(value);
+	*limit = sizeof(draft.title) - 1;
+	return *used > *limit ? -E2BIG : 0;
+}
 static bool entered(fw89_screen *s, const char *value, const char **why) {
 	unsigned which = (uintptr_t)fw89_screen_ctx(s);
 	*why = tr("cal.invalid");
@@ -222,7 +243,11 @@ static void confirm(fw89_screen *s, bool yes) {
 static void change(fw89_screen *s, unsigned i) {
 	if (!i) {
 		struct fw89_editor_def ed = {
-		        .title = tr("cal.title"), .max = 96, .text = draft.title, .done = entered};
+		        .title = tr("cal.title"),
+		        .max = sizeof(draft.title) - 1,
+		        .text = draft.title,
+		        .done = entered,
+		        .count = title_count};
 		fw89_prose_push(fw89_screen_app(s), &ed, NULL);
 	} else if (i == 1)
 		date_editor(s, 1, draft.day);

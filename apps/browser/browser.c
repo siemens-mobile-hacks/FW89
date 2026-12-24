@@ -41,6 +41,7 @@ struct browser {
 	bool busy;  /* a download runs */
 	bool failed; /* the last download failed, or no page yet: error says why */
 	bool stopped; /* by the user: no failure */
+	bool turned;  /* to another page of the text, which starts at its top */
 	char error[96];
 	char status[96]; /* the address screen's status line */
 	char url_text[URL_MAX + 8];
@@ -517,6 +518,9 @@ static void page_build(fw89_screen *s) {
 	if (text) {
 		memcpy(text, start, len);
 		text[len] = '\0';
+		if (b->turned)
+			fw89_empty(s, FW89_ICON_NONE, NULL, NULL); /* forgets how far down the last one was */
+		b->turned = false;
 		fw89_textview(s, text);
 		free(text);
 	}
@@ -541,6 +545,7 @@ static bool page_key(fw89_screen *s, const struct fw89_key *k) {
 		if (next < 0 || next >= (int)pages)
 			return true;
 		b->page_no = (unsigned)next;
+		b->turned = true;
 		fw89_screen_rebuild(s);
 		return true;
 	}

@@ -54,8 +54,10 @@ void fw89_fs_abort(fw89_file_update *u);
 /*
  * Opens a replaced file for reading (O_RDONLY), first finishing a replace that a cut interrupted:
  * when path is missing and path.tmp is there, valid(tmp, ctx) says whether the .tmp is complete
- * (a size, a checksum or an end marker in the file's format). valid may be NULL when the format
- * has no such check: a lone .tmp is then dropped. Returns the descriptor or a negative errno.
+ * (a size, a checksum or an end marker in the file's format). With valid NULL a lone .tmp is
+ * deleted, though it is the only copy when the cut came after the old file was removed: a power cut
+ * can then lose the file. Pass NULL only for what the app can do without; for a format with no such
+ * check, accept a .tmp that isn't empty. Returns the descriptor or a negative errno.
  */
 int fw89_fs_open(const char *path, bool (*valid)(const char *tmp, void *ctx), void *ctx);
 

@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 #include <errno.h>
+#include <fcntl.h>
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
@@ -25,12 +26,24 @@ static bool preferences_path(char out[128]) {
 	return !fw89_fs_app_path("calculator", "prefs", out, 128);
 }
 
+/* The line's end is written last. One that can't be read is kept. */
+static bool complete(const char *tmp, void *ctx) {
+	(void)ctx;
+	char data[96];
+	int fd = open(tmp, O_RDONLY);
+	if (fd < 0)
+		return true;
+	ssize_t n = read(fd, data, sizeof(data));
+	close(fd);
+	return n < 0 || (n > 0 && data[n - 1] == '\n');
+}
+
 static void read_preferences(char data[96]) {
 	char path[128];
 	*data = 0;
 	if (!preferences_path(path))
 		return;
-	int fd = fw89_fs_open(path, NULL, NULL);
+	int fd = fw89_fs_open(path, complete, NULL);
 	if (fd < 0)
 		return;
 	ssize_t n = read(fd, data, 95);

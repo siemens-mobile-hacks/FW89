@@ -11,7 +11,7 @@ console commands and the tests.
 |---|---|
 | **Address** (`browser/address`, the app's first screen) | the current address; *Go* (left softkey or Centre) opens the multi-tap editor with it; a line under it says what was loaded last ("836 B · 4 links") or why nothing was. Starts at `https://example.com/`. |
 | **Editor** (`browser/editor`, the UI's own) | the address, up to 255 characters; Done validates it: `http://host[:port]/path` or `https://host[:port]/path`, the scheme may be left out (then `http`), fragments are dropped, the host is lower-cased, userinfo is ignored; the port defaults to 80, or 443 for `https`. Typing it: `:` is the 14th and `/` the 13th character of key 0 (the stock's punctuation key, `.,?!'"0+-()@/:_`), or the first two symbols of the `*` sheet; `?`, `=`, `+`, `&`, `%`, `#`, `@`, `~`, `_`, `-` and `.` are on the sheet's first two rows as well. |
-| **Page** (`browser/page`) | the page as text in a scrolling view (Up/Down: three lines); the header shows the address (an ellipsis when long) and a pill with the first that applies of "2/5" when the text runs over several pages (Left/Right turn them), the HTTP status when it isn't 200 ("HTTP 404"), "https" for a page that came over TLS, and the size. *Links* (left softkey or Centre) opens a list of the numbered links (`browser/links`, up to 32: a sheet holds only 12); choosing one loads it, `http:` and `https:` alike. Right softkey or END held goes back to the address. |
+| **Page** (`browser/page`) | the page as text in a scrolling view (Up/Down: three lines); the header shows the address (an ellipsis when long) and a pill with the first that applies of "2/5" when the text runs over several pages (Left/Right turn them, each opens at its top), the HTTP status when it isn't 200 ("HTTP 404"), "https" for a page that came over TLS, and the size. *Links* (left softkey or Centre) opens a list of the numbered links (`browser/links`, up to 32: a sheet holds only 12); choosing one loads it, `http:` and `https:` alike. Right softkey or END held goes back to the address. |
 
 A download runs on a thread behind the progress dialog (*Loading*, with *Resolving…*,
 *Connecting…*, *Securing…* for `https`, *Sending…*, *Receiving…* and the bytes so far; Cancel
@@ -27,7 +27,7 @@ the page screen stops its download.
 
 What it does not do: gzip (it asks for `identity`), encodings other than UTF-8 (others pass
 through as they are), images (their `alt` text is shown in brackets), forms, frames, cookies,
-JavaScript (dropped with `<script>`), pages over 64 KiB (cut, with a note at the end), IPv6
+JavaScript (dropped with `<script>`), links that aren't `http` or `https` (`mailto:`, `tel:`: their text has no number), pages over 64 KiB (cut, with a note at the end), IPv6
 literals, client certificates, TLS 1.0 and 1.1 servers (refused: *Secure connection failed*),
 a way to accept a certificate that failed verification (there is none on purpose: a page that
 doesn't verify is not shown). One page at a time; no history beyond Back.
@@ -75,7 +75,7 @@ allowed include there):
   text, `Accept-Encoding: identity`, `Connection: close`.
 - The answer: the status line and headers up to 4 KiB (Content-Length, Transfer-Encoding:
   chunked, Location, Content-Type); the body to Content-Length, chunked, or to the end of the
-  connection; at most 64 KiB (`FETCH_MAX`, `truncated` says so). A connection that ends before
+  connection, whichever comes first (a server may keep it open); at most 64 KiB (`FETCH_MAX`, `truncated` says so). A connection that ends before
   the length or the last chunk sets `incomplete`: the page has a note at its end. Something that isn't HTTP is
   shown as it came (`status` 0).
 - Timeouts: `SO_RCVTIMEO` in 250 ms waits, so that Cancel is heard within one, and 60 s without

@@ -361,6 +361,7 @@ static void parse_headers(struct fetch_result *res, char *buf, size_t header_len
 
 				if (iequals(line, name_n, "content-length")) {
 					res->content_length = strtoul(value, NULL, 10);
+					res->has_length = *value >= '0' && *value <= '9';
 				} else if (iequals(line, name_n, "transfer-encoding")) {
 					if (ifind(value, "chunked"))
 						res->chunked = true;
@@ -379,38 +380,69 @@ static void parse_headers(struct fetch_result *res, char *buf, size_t header_len
 	}
 }
 
+/* A chunk's size line at *in, which moves past it. False: malformed, or not all here yet. */
+static bool chunk_size(const char *buf, size_t len, size_t *in, size_t *size) {
+	size_t i = *in;
+	bool any = false;
+
+	*size = 0;
+	for (; i < len; i++) {
+		char c = buf[i];
+		int v = c >= '0' && c <= '9'   ? c - '0'
+		        : c >= 'a' && c <= 'f' ? c - 'a' + 10
+		        : c >= 'A' && c <= 'F' ? c - 'A' + 10
+		                               : -1;
+
+		if (v < 0)
+			break;
+		if (*size > (SIZE_MAX - (size_t)v) / 16)
+			return false;
+		*size = *size * 16 + (size_t)v;
+		any = true;
+	}
+	while (i < len && buf[i] != '\n')
+		i++;
+	if (!any || i >= len)
+		return false;
+	*in = i + 1;
+	return true;
+}
+
+/* Past the line end after a chunk's data. False: malformed, or not all here yet. */
+static bool chunk_end(const char *buf, size_t len, size_t *in) {
+	if (len - *in >= 2 && buf[*in] == '\r' && buf[*in + 1] == '\n')
+		*in += 2;
+	else if (*in < len && buf[*in] == '\n')
+		++*in;
+	else
+		return false;
+	return true;
+}
+
+/* Whether the last chunk is here. *at: where the search goes on when more has come. */
+static bool last_chunk(const char *buf, size_t len, size_t *at) {
+	size_t in = *at, size;
+
+	while (chunk_size(buf, len, &in, &size)) {
+		if (!size)
+			return true;
+		if (size > len - in)
+			break;
+		in += size;
+		if (!chunk_end(buf, len, &in))
+			break;
+		*at = in;
+	}
+	return false;
+}
+
 /* Decodes a chunked body in place; returns its length. An incomplete chunk ends the body; whole:
    the last chunk was there. */
 static size_t dechunk(char *buf, size_t len, bool *whole) {
-	size_t in = 0, out = 0;
+	size_t in = 0, out = 0, size;
 
 	*whole = false;
-	while (in < len) {
-		size_t size = 0;
-		bool any = false;
-
-		while (in < len) {
-			char c = buf[in];
-			int v = c >= '0' && c <= '9'   ? c - '0'
-			        : c >= 'a' && c <= 'f' ? c - 'a' + 10
-			        : c >= 'A' && c <= 'F' ? c - 'A' + 10
-			                               : -1;
-
-			if (v < 0)
-				break;
-			if (size > (SIZE_MAX - (size_t)v) / 16)
-				return out;
-			size = size * 16 + (size_t)v;
-			in++;
-			any = true;
-		}
-		if (!any)
-			break;
-		while (in < len && buf[in] != '\n')
-			in++;
-		if (in >= len)
-			break;
-		in++;
+	while (chunk_size(buf, len, &in, &size)) {
 		if (!size) {
 			*whole = true; /* the last chunk; trailers are not read */
 			break;
@@ -423,11 +455,7 @@ static size_t dechunk(char *buf, size_t len, bool *whole) {
 		memmove(buf + out, buf + in, size);
 		out += size;
 		in += size;
-		if (len - in >= 2 && buf[in] == '\r' && buf[in + 1] == '\n')
-			in += 2;
-		else if (in < len && buf[in] == '\n')
-			in++;
-		else
+		if (!chunk_end(buf, len, &in))
 			break;
 	}
 	return out;
@@ -538,13 +566,17 @@ static void *run(void *arg) {
 	limit = FETCH_MAX + header_len + 1;
 	if (res->chunked)
 		limit = 2 * FETCH_MAX + header_len + 1;
+	size_t chunk = 0;
 	while (!res->no_body) {
 		set_bytes(f, res->len);
 		if (cancelled(f)) {
 			err = -ECANCELED;
 			break;
 		}
-		if (res->content_length && res->len >= res->content_length) {
+		if (res->chunked) {
+			if (last_chunk(buf + header_len, res->len, &chunk))
+				break;
+		} else if (res->has_length && res->len >= res->content_length) {
 			res->len = res->content_length;
 			break;
 		}

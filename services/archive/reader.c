@@ -147,6 +147,15 @@ static int extract(struct archive *a, const char *dest, const char *name, bool d
 	return err;
 }
 
+/* The checksum of a compressed archive comes after its last entry, where the format has stopped
+ * reading. */
+static int verify(struct archive *a) {
+	int filter = archive_filter_code(a, 0);
+	bool sum = filter == ARCHIVE_FILTER_GZIP || filter == ARCHIVE_FILTER_BZIP2 ||
+	           filter == ARCHIVE_FILTER_ZSTD;
+	return sum && archive_read_to_end(a) != ARCHIVE_OK ? -EIO : 0;
+}
+
 /* A directory can follow its children in the archive. Restart with its prefix. */
 enum {
 	READ_SUBTREE = 1
@@ -222,12 +231,16 @@ static int process(struct archive *a, const char *path, const char *dest, int in
 			int r = extract(a, dest, name, dir, &left, cancel, ctx);
 			if (r == -EEXIST)
 				return -EINVAL;
-			if (r || (i == index && !*folder))
+			if (r)
 				return r;
+			if (i == index && !*folder)
+				return verify(a);
 		}
 		i++;
 	}
-	return status == ARCHIVE_EOF && (!dest || created) ? 0 : -EINVAL;
+	if (status != ARCHIVE_EOF || (dest && !created))
+		return -EINVAL;
+	return dest ? verify(a) : 0;
 }
 
 /* The archive's file. Its reads fail once cancelled: libarchive unpacks a whole entry of a

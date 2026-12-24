@@ -46,6 +46,12 @@ static const char *scheme_end(const char *text) {
 	return !strncmp(end, "://", 3) ? end : NULL;
 }
 
+/* "mailto:", "tel:", "javascript:" and the like. */
+static bool other_scheme(const char *text) {
+	size_t n = strspn(text, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789+-.");
+	return isalpha((unsigned char)*text) && text[n] == ':';
+}
+
 static bool request_safe(const char *s, size_t n) {
 	for (size_t i = 0; i < n; i++)
 		if ((unsigned char)s[i] <= ' ' || s[i] == 127)
@@ -177,6 +183,8 @@ int url_join(struct url *out, const struct url *base, const char *ref) {
 		ref++;
 	if (scheme_end(ref))
 		return absolute_url(out, ref);
+	if (other_scheme(ref))
+		return -EINVAL;
 	if (ref[0] == '/' && ref[1] == '/') {
 		char absolute[URL_MAX + 8];
 		if (snprintf(absolute, sizeof(absolute), "%s:%s", base->https ? "https" : "http", ref) >=

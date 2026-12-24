@@ -376,7 +376,7 @@ def lend_card(phone, port, connector, name, safely=False):
 def check_card(phone, port, connector):
     """The card returns after a PC's "Safely remove" with the cable in, and the next PC gets it to
     write while mediad is still in its folders, while a song plays or is paused, whoever opened
-    it, and while Pictures shows an animation."""
+    it, while Pictures shows an animation and while the viewer has a text of it."""
     for i, name in enumerate((b'REMOVED TXT', b'SCANNED TXT', b'PLAYED  TXT')):
         if i == 2:
             # The player has this song and the next open.
@@ -412,9 +412,27 @@ def check_card(phone, port, connector):
     console(phone, 'fw89 pictures state')
     phone.wait(pos, r'pictures: spinner\.gif [^\r\n]* err 0 ')
     lend_card(phone, port, connector, b'PICTURE TXT')
+    emu.phone_sleep(phone.name, 5)
+    console(phone, 'fw89 viewer open /card/text.txt')
+    emu.phone_sleep(phone.name, 2)
+    keys = qemu_keys(phone.a.board, tomllib.loads((ROOT / f'boards/{phone.a.board}.toml').read_text())['keys'])
+    emu.key(phone.name, keys['right'])
+    emu.phone_sleep(phone.name, 1)
+
+    def viewer():
+        pos = len(phone.serial())
+        console(phone, 'fw89 viewer state')
+        return phone.wait(pos, r'viewer: text\.txt text [^\r\n]* size (\d+) top (\d+) [^\r\n]* err 0 ')
+
+    before = viewer()
+    assert int(before[2]) > 0, before[0]
+    lend_card(phone, port, connector, b'VIEWER  TXT')
+    emu.phone_sleep(phone.name, 2)
+    after = viewer()
+    assert (after[1], after[2]) == (before[1], before[2]), (before[0], after[0])
     files = {k.lower(): v for k, v in phone.ls('/card').items()}
-    assert all(files.get(n) == 15 for n in ('alone.txt', 'paused.txt', 'picture.txt')), files
-    print('usb: the card goes to the PC from a song played alone and from an animation')
+    assert all(files.get(n) == 15 for n in ('alone.txt', 'paused.txt', 'picture.txt', 'viewer.txt')), files
+    print('usb: the card goes to the PC from a song played alone, an animation and a text')
 
 
 def run(a, flash, card):
@@ -533,9 +551,11 @@ def main():
             songs.mkdir()
             (songs / '0.mp3').write_bytes((b'\xff\xfb\x90\0' + bytes(413)) * 2000)
             (songs / '1.mp3').write_bytes((b'\xff\xfb\x90\0' + bytes(413)) * 2000)
+            text = Path(work) / 'text.txt'
+            text.write_text(''.join(f'line {i}\n' for i in range(200)))
             for i in range(250):
                 (songs / f'song{i}.mp3').write_bytes(b'\xff\xfb\x90\0' + bytes(413))
-            subprocess.run(['mcopy', '-s', '-i', card, songs,
+            subprocess.run(['mcopy', '-s', '-i', card, songs, text,
                             ROOT / 'test/ui/pictures/spinner.gif', '::/'], check=True)
         subprocess.run([FW89IMG, 'build-flash', '--flashmap', fmap, '--base',
                         os.environ['FW89_FULLFLASH_' + a.board.upper()],

@@ -65,6 +65,8 @@ enum answer {
 	A_GARBAGE,   /* not HTTP at all */
 	A_SHORT,     /* closed before Content-Length */
 	A_SHORT_CHUNKS, /* closed before the last chunk */
+	A_KEPT_EMPTY,  /* whole, with no body, but the connection stays open */
+	A_KEPT_CHUNKS, /* the same with chunks, which come in pieces */
 	A_COUNT
 };
 
@@ -165,6 +167,22 @@ static void answer(int fd) {
 		case A_SHORT_CHUNKS:
 			say(fd, "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nhello\r\n");
 			break;
+		case A_KEPT_EMPTY:
+			say(fd, "HTTP/1.1 302 Found\r\nLocation: /next\r\nContent-Length: 0\r\n\r\n");
+			recv(fd, req, 1, 0);
+			break;
+		case A_KEPT_CHUNKS: {
+			/* The data holds what looks like a last chunk; the length isn't a chunked body's. */
+			static const char body[] = "HTTP/1.1 200 OK\r\nContent-Length: 3\r\n"
+			                           "Transfer-Encoding: chunked\r\n\r\n"
+			                           "8\r\na\r\n0\r\n\r\n\r\n1;x=y\r\nb\r\n0\r\n\r\n";
+			for (const char *p = body; *p; p++) {
+				send_all(fd, p, 1);
+				usleep(500);
+			}
+			recv(fd, req, 1, 0);
+			break;
+		}
 		case A_GARBAGE:
 			say(fd, "Just some text, no HTTP here.\n");
 			break;
@@ -289,6 +307,14 @@ static void test_answers(void) {
 	CHECK(res.status == 200 && res.truncated && !res.incomplete);
 	CHECK(res.len == FETCH_MAX && res.body[FETCH_MAX] == '\0');
 	CHECK(last_progress.bytes == FETCH_MAX);
+	free(res.body);
+
+	/* A whole answer ends the page though the server keeps the connection. */
+	CHECK(get(A_KEPT_EMPTY, port, "/") == 0);
+	CHECK(res.status == 302 && !strcmp(res.location, "/next") && res.len == 0 && !res.incomplete);
+	free(res.body);
+	CHECK(get(A_KEPT_CHUNKS, port, "/") == 0);
+	CHECK(res.len == 9 && res.body && !strcmp(res.body, "a\r\n0\r\n\r\nb") && !res.incomplete);
 	free(res.body);
 
 	/* A connection that ends early: what came is kept, and marked. */

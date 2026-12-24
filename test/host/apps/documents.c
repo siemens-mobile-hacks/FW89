@@ -173,6 +173,12 @@ int main(int argc, char **argv) {
 		        read_bytes < 2 << 20 ? "little" : "on");
 		return 0;
 	}
+	if (argc == 3 && !strcmp(argv[1], "--error")) {
+		struct pdf *d = pdf_open(argv[2]);
+		printf("%s\n", d ? "open" : errno == ENOTSUP ? "encrypted" : "damaged");
+		pdf_close(d);
+		return 0;
+	}
 	if (argc == 3 && !strcmp(argv[1], "--drop"))
 		return drop(argv[2]);
 	if (argc == 5)

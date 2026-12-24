@@ -62,6 +62,26 @@ int main(int argc, char **argv) {
 	CHECK(editor_save("five") && is(1, "five"));
 
 	fw89_screen_pop(the_app.top);
+
+	/* A power cut between the two last steps of a save leaves only the .tmp. */
+	char file[128], tmp[140];
+	CHECK(path(file, 1) == 0);
+	snprintf(tmp, sizeof(tmp), "%s.tmp", file);
+	CHECK(rename(file, tmp) == 0 && taken(1));
+	CHECK(app->create(&the_app) == 0);
+	CHECK(count == 4 && !strcmp(notes[1].title, "five") && is(1, "five") && access(tmp, F_OK));
+	/* An empty one is no note, and its slot is free again. */
+	CHECK(rename(file, tmp) == 0 && truncate(tmp, 0) == 0);
+	fw89_screen_rebuild(the_app.top);
+	CHECK(count == 3 && !taken(1) && access(tmp, F_OK));
+	/* Beside its note a .tmp is an older, unfinished save. */
+	CHECK(path(file, 0) == 0);
+	snprintf(tmp, sizeof(tmp), "%s.tmp", file);
+	write_all(tmp, "tw", 2);
+	fw89_screen_rebuild(the_app.top);
+	CHECK(count == 3 && is(0, "two, edited") && access(tmp, F_OK));
+	fw89_screen_pop(the_app.top);
+
 	printf("test_notes: %s\n", failures ? "FAIL" : "OK");
 	return failures ? 1 : 0;
 }

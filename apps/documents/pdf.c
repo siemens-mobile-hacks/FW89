@@ -149,7 +149,12 @@ static bool pages(struct pdf *d, int id, unsigned depth, unsigned *budget) {
 		d->page[d->count++] = (unsigned)id;
 		return true;
 	}
-	struct span kids = after(o->dict, "/Kids");
+	struct span kids = after(o->dict, "/Kids"), ref = kids;
+	/* The array can be an object of its own, but not one that refers to another. */
+	int list = kids.p ? reference(&ref) : -1;
+	const struct object *l = list > 0 ? lookup(d, (unsigned)list) : NULL;
+	if (l && !l->stream.p)
+		kids = l->dict;
 	if (!kids.p || !equal(token(&kids), "["))
 		return false;
 	for (;;) {
@@ -463,6 +468,11 @@ static bool index_pdf(struct pdf *d, struct span s) {
 		o->dict.end = t.p;
 		if (!equal(t, "stream"))
 			continue;
+		/* A cross-reference stream is the trailer too. */
+		if (equal(object_type(o->dict), "/XRef") && after(o->dict, "/Encrypt").p) {
+			errno = ENOTSUP;
+			return false;
+		}
 		if (s.p < s.end && *s.p == '\r')
 			s.p++;
 		if (s.p < s.end && *s.p == '\n')

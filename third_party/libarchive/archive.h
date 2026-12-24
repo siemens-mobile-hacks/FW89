@@ -607,6 +607,8 @@ __LA_DECL int archive_read_next_header2(struct archive *,
  * header started.
  */
 __LA_DECL la_int64_t		 archive_read_header_position(struct archive *);
+/* FW89: reads what follows the archive to the filters' end, for their checksums. */
+__LA_DECL int		 archive_read_to_end(struct archive *);
 
 /*
  * Returns 1 if the archive contains at least one encrypted entry.

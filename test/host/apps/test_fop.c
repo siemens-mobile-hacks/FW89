@@ -72,9 +72,12 @@ ssize_t __wrap_read(int fd, void *buf, size_t len) {
 	return short_source ? 0 : __real_read(fd, buf, len);
 }
 
+static bool card_is_open(void);
+static bool card_kept; /* it was open when an operation looked at a path */
 int __real_lstat(const char *path, struct stat *st);
 int __wrap_lstat(const char *path, struct stat *st) {
 	int rc = __real_lstat(path, st);
+	card_kept |= card_is_open();
 	if (rc < 0 && errno == ENOENT && claim && !strcmp(path, claim)) {
 		claim = NULL;
 		write_file(path, 10, 9);
@@ -172,8 +175,18 @@ static int by_name(const struct dirent **a, const struct dirent **b) {
 }
 static struct dirent **sorted;
 static int nsorted, isorted;
+/* The card's folder, which an operation on the card keeps open (the host has no /card). */
+static DIR *card_open;
+static unsigned card_opens;
+static bool card_is_open(void) {
+	return card_open;
+}
 DIR *__real_opendir(const char *path);
 DIR *__wrap_opendir(const char *path) {
+	if (!strcmp(path, "/card")) {
+		card_opens++;
+		return card_open = __real_opendir("/");
+	}
 	DIR *d = __real_opendir(path);
 	while (isorted < nsorted)
 		free(sorted[isorted++]);
@@ -182,6 +195,12 @@ DIR *__wrap_opendir(const char *path) {
 	nsorted = d ? scandir(path, &sorted, NULL, by_name) : 0;
 	isorted = 0;
 	return d;
+}
+int __real_closedir(DIR *d);
+int __wrap_closedir(DIR *d) {
+	if (d == card_open)
+		card_open = NULL;
+	return __real_closedir(d);
 }
 struct dirent *__wrap_readdir(DIR *d) {
 	static struct dirent e;
@@ -441,6 +460,29 @@ static void test_failure_cleanup(void) {
 	CHECK(fop_remove_tree(at("bad")) == 0);
 }
 
+/* A PC can't take the card between two files of an operation on it. */
+static void test_card_kept(void) {
+	struct fop_scan scan = {.files = 1};
+	int err;
+	write_file(at("one"), 10, 1);
+	const struct {
+		int kind;
+		const char *src, *dst;
+		bool card;
+	} ops[] = {{FOP_COPY, at("one"), "/card/none/one", true},
+	        {FOP_COPY, "/card/none/one", at("two"), true},
+	        {FOP_DELETE, "/card/none/one", NULL, true},
+	        {FOP_COPY, at("one"), "/cards/none/one", false}};
+	for (unsigned i = 0; i < sizeof(ops) / sizeof(ops[0]); i++) {
+		card_opens = 0;
+		card_kept = false;
+		fop *op = fop_start(ops[i].kind, ops[i].src, ops[i].dst, &scan, 0, &err);
+		CHECK(op && fop_finish(op) == -ENOENT);
+		CHECK(card_opens == ops[i].card && card_kept == ops[i].card && !card_open);
+	}
+	CHECK(unlink(at("one")) == 0);
+}
+
 /* rel/d/d/.../d with `levels` folders below rel and a file at the bottom; its path in out. */
 static void make_chain(const char *rel, int levels, char *out) {
 	size_t n = (size_t)snprintf(out, FOP_PATH_MAX, "%s", at(rel));
@@ -511,6 +553,7 @@ int main(int argc, char **argv) {
 	test_cancel();
 	test_drop();
 	test_failure_cleanup();
+	test_card_kept();
 	test_depth();
 	CHECK(fop_remove_tree(at("src")) == 0);
 	printf("test_fop: %s\n", failures ? "FAIL" : "OK");

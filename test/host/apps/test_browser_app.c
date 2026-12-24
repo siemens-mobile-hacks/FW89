@@ -7,6 +7,7 @@
 
 static struct fetch_result ends;
 static char shown[256];
+static bool at_top;
 
 fetch *fetch_start(const struct url *u, int prio, int *err) {
 	(void)u;
@@ -31,7 +32,7 @@ int fetch_finish(fetch *f, struct fetch_result *res) {
 }
 
 void fw89_textview(fw89_screen *s, const char *text) {
-	(void)s;
+	at_top = s->empty; /* the UI's fw89_empty() puts the scroll position back, a rebuild keeps it */
 	snprintf(shown, sizeof(shown), "%s", text);
 }
 void fw89_title_pill(fw89_screen *s, const char *pill) {
@@ -129,6 +130,19 @@ int main(void) {
 	r.content_type[0] = 0;
 	get(r, "<p>part</p>");
 	CHECK(strstr(shown, "part") && strstr(shown, "browser.incomplete"));
+
+	/* The next page of a long text starts at its top; the same one built again stays where it is. */
+	static char text[PAGE_MAX + 100];
+	memset(text, 'x', sizeof(text) - 1);
+	text[PAGE_MAX - 1] = '\n';
+	b = get(ok, text);
+	CHECK(!at_top);
+	const struct fw89_key right = {.type = FW89_KEY_PRESS, .role = FW89_ROLE_RIGHT};
+	CHECK(page_key(the_app.top, &right) && b->page_no == 1 && at_top);
+	fw89_screen_rebuild(the_app.top);
+	CHECK(!at_top);
+	at_top = false;
+	CHECK(page_key(the_app.top, &right) && b->page_no == 1 && !at_top);
 
 	while (the_app.top)
 		fw89_screen_pop(the_app.top);

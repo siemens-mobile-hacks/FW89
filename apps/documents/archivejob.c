@@ -1,4 +1,5 @@
 /* SPDX-License-Identifier: MIT */
+#include <dirent.h>
 #include <errno.h>
 #include <pthread.h>
 #include <stdatomic.h>
@@ -54,7 +55,7 @@ static bool archive_cancelled(void *ctx) {
 	return atomic_load(&((struct archive_job *)ctx)->cancel);
 }
 
-static int archive_extract(struct archive_job *j) {
+static int extract_new(struct archive_job *j) {
 	for (int i = 1; i <= 99; i++) {
 		int len = snprintf(j->result.dest, sizeof(j->result.dest), "%s/%s.out%d", j->at,
 		        fw89_path_name(j->path), i);
@@ -65,6 +66,15 @@ static int archive_extract(struct archive_job *j) {
 			return err;
 	}
 	return -EEXIST;
+}
+
+/* An open folder keeps the card mounted: between two entries a PC could take it. */
+static int archive_extract(struct archive_job *j) {
+	DIR *hold = fw89_path_within(j->at, FW89_DIR_CARD) ? opendir(FW89_DIR_CARD) : NULL;
+	int err = extract_new(j);
+	if (hold)
+		closedir(hold);
+	return err;
 }
 
 static void *archive_run(void *arg) {
