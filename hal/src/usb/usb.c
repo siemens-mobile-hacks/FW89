@@ -33,6 +33,7 @@ static unsigned checks;
 static uint32_t started;
 static unsigned ep0_out, ep0_in, events, lines, first_setup;
 static bool tracing, configured;
+static bool selected, let_go; /* the last poll's configuration; whether the host dropped it itself */
 /* The line's changes from just before the pull-up request to configuration or detach. */
 static struct {
 	uint32_t ms;
@@ -46,7 +47,7 @@ static const char *const line_names[] = {"SE0", "J", "K", "SE1"};
 static hal_sem_t control;
 
 /* The BSP waits for the SET_ADDRESS status stage. Run it in the worker,
- * never in an ISR. The controller latches events until usb_cdc_poll(). */
+ * never in an ISR. The controller latches events until poll_device(). */
 static void control_irq(int irq, void *arg) {
 	(void)arg;
 	hal_irq_disable(irq);
@@ -204,7 +205,7 @@ bool usb_start(unsigned units) {
 	ep0_out = ep0_in = events = lines = change_count = 0;
 	first_setup = 0xffff;
 	reset_ms = setup_ms = -1;
-	configured = false;
+	configured = selected = let_go = false;
 	if (usb_msc_start(units - 1)) {
 		idle_since = hal_stm_us();
 		tracing = true;
@@ -237,12 +238,25 @@ static bool retry_attach(void) {
 	return usb_device_attach();
 }
 
+/* A bus reset also ends the configuration, but the host is about to choose one again. */
+static struct usb_cdc_status poll_device(void) {
+	bool reset = (USB_GLOBAL_INT_STATUS & USB_GLOBAL_INT_STATUS_EVENT) &&
+	             (USB_EVENT_INT_STATUS & USB_EVENT_INT_STATUS_RESET);
+	struct usb_cdc_status state = usb_cdc_poll();
+	if (state.configured)
+		let_go = false;
+	else if (selected)
+		let_go = !reset;
+	selected = state.configured;
+	return state;
+}
+
 bool usb_configured(void) {
 	if (!configured)
 		sample_bus();
 	if (checks < 2 && control_pending())
 		idle_since = hal_stm_us();
-	struct usb_cdc_status state = usb_cdc_poll();
+	struct usb_cdc_status state = poll_device();
 	if (session != state.generation) {
 		session = state.generation;
 		idle_since = hal_stm_us();
@@ -276,12 +290,12 @@ bool usb_configured(void) {
 }
 
 bool usb_deconfigured(void) {
-	struct usb_cdc_status state = usb_cdc_poll();
-	return configured && !state.configured && state.generation == session;
+	struct usb_cdc_status state = poll_device();
+	return !state.configured && let_go;
 }
 
 static bool current(void) {
-	struct usb_cdc_status state = usb_cdc_poll();
+	struct usb_cdc_status state = poll_device();
 	return state.configured && state.generation == session;
 }
 

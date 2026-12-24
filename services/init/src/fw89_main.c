@@ -143,6 +143,12 @@ static void start_audiod(void) {
 /* Below the UI (100): a scan never delays a key. */
 #define MEDIAD_PRIORITY 90
 
+static bool card_away(void) {
+	struct storaged_card card;
+	storaged_get(&card);
+	return card.state == STORAGED_USB;
+}
+
 static void start_mediad(void) {
 	struct mediad_daemon_config cfg = {
 	        .roots = {
@@ -151,6 +157,7 @@ static void start_mediad(void) {
 	        .cache_dir = MEDIAD_CACHE_DIR,
 	        .playlist_dir = MEDIAD_PLAYLIST_DIR,
 	        .priority = MEDIAD_PRIORITY,
+	        .card_away = card_away,
 	};
 	ui_cover_sizes(cfg.thumb_sizes, &cfg.thumb_bg);
 	printf("fw89_main: mediad %d\n", mediad_start(&cfg));
