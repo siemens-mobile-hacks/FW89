@@ -113,8 +113,8 @@ static void span(uint32_t t, uint32_t n, uint32_t g, uint32_t *c0, uint32_t *c1)
 		*c1 = *c0 + 1;
 }
 
-/* Scales the grid to tw x th RGB565. */
-static void emit(const struct acc *a, uint32_t tw, uint32_t th, uint16_t *out) {
+/* Scales the grid to tw x th RGB565, then turns it by quarter turns clockwise. */
+static void emit(const struct acc *a, uint32_t tw, uint32_t th, unsigned turns, uint16_t *out) {
 	uint8_t px[3];
 
 	for (uint32_t ty = 0; ty < th; ty++) {
@@ -134,7 +134,11 @@ static void emit(const struct acc *a, uint32_t tw, uint32_t th, uint16_t *out) {
 			}
 			for (int c = 0; c < 3; c++)
 				px[c] = (uint8_t)((s[c] + n / 2) / n);
-			out[ty * tw + tx] = rgb565(px);
+			size_t at = turns == 1   ? (size_t)tx * th + (th - 1 - ty)
+			            : turns == 2 ? (size_t)(th - 1 - ty) * tw + (tw - 1 - tx)
+			            : turns == 3 ? (size_t)(tw - 1 - tx) * th + ty
+			                         : (size_t)ty * tw + tx;
+			out[at] = rgb565(px);
 		}
 	}
 }
@@ -158,7 +162,7 @@ static uint16_t largest(const struct md_thumb_cfg *cfg) {
 
 static void finish(const struct md_thumb_cfg *cfg, struct acc *a, uint16_t *out) {
 	for (int i = 0; i < MDT_SIZES; i++) {
-		emit(a, cfg->sizes[i], cfg->sizes[i], out);
+		emit(a, cfg->sizes[i], cfg->sizes[i], 0, out);
 		out += (size_t)cfg->sizes[i] * cfg->sizes[i];
 	}
 }
@@ -238,6 +242,7 @@ static int decode_jpeg(const struct md_thumb_cfg *cfg, uint32_t tw, uint32_t th,
 	d->e.free = md_free;
 	if (fw89_jpeg_setjmp(&d->e)) {
 		ret = d->src.failed                             ? MDT_ERR_IO
+		      : d->e.low                                ? MDT_ERR_NOMEM
 		      : d->e.over                               ? MDT_ERR_TOO_BIG
 		      : d->e.pub.msg_code == JERR_OUT_OF_MEMORY ? MDT_ERR_NOMEM
 		                                                : MDT_ERR_DECODE;
@@ -490,6 +495,8 @@ int mdi_fit_file(const char *path, uint16_t w, uint16_t h, uint32_t bg, uint16_t
 	uint8_t head[8];
 	struct stat st;
 	struct acc a;
+	struct pic_info info;
+	unsigned turns = 0;
 	int mime, ret;
 
 	if (w == 0 || h == 0)
@@ -504,14 +511,18 @@ int mdi_fit_file(const char *path, uint16_t w, uint16_t h, uint32_t bg, uint16_t
 	mime = head[0] == 0xFF && head[1] == 0xD8          ? TAGS_MIME_JPEG
 	       : memcmp(head, "\x89PNG\r\n\x1a\n", 8) == 0 ? TAGS_MIME_PNG
 	                                                   : TAGS_MIME_OTHER;
-	ret = decode(&cfg, mime, w, h, (size_t)st.st_size, fd_read, &src, &a);
+	/* Fitted lying as the file has it, and turned upright as it is written out. */
+	if (mime == TAGS_MIME_JPEG && pic_probe(path, &info) == 0)
+		turns = info.turns & 3;
+	uint16_t fw = turns & 1 ? h : w, fh = turns & 1 ? w : h;
+	ret = decode(&cfg, mime, fw, fh, (size_t)st.st_size, fd_read, &src, &a);
 	close(src.fd);
-	if (ret == MDT_ERR_DECODE || ret == MDT_ERR_TOO_BIG) {
+	if (ret == MDT_ERR_DECODE || ret == MDT_ERR_TOO_BIG || ret == MDT_ERR_NOMEM) {
 		acc_free(&a);
-		ret = fit_picture(path, w, h, bg, &a);
+		ret = fit_picture(path, fw, fh, bg, &a);
 	}
 	if (ret == MDT_OK)
-		emit(&a, w, h, out);
+		emit(&a, fw, fh, turns, out);
 	acc_free(&a);
 	return ret;
 }

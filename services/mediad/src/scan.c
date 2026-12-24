@@ -329,7 +329,7 @@ static bool reuse(struct mediad *md, struct scan *s, const char *name, const str
 
 	if (s->reparse || !mdx_is_open(x) || mdx_find_path(x, s->path, &id) != MDX_OK ||
 	        mdx_track(x, id, &t) != MDX_OK || t.size != (uint32_t)st->st_size ||
-	        t.mtime != (uint32_t)st->st_mtime || (t.flags & MDX_TF_COVER_RETRY) ||
+	        t.mtime != (uint32_t)st->st_mtime || (t.flags & MDX_TF_RETRY) ||
 	        ((t.flags & MDX_TF_COVER_EMBEDDED) && !key_known(md, s, t.cover)))
 		return false;
 	if (mdx_artist(x, t.artist, &ar) || mdx_album(x, t.album, &al) || mdx_genre(x, t.genre, &g))
@@ -398,6 +398,8 @@ static void audio_file(struct mediad *md, struct scan *s, const char *name, cons
 	if (r != TAGS_OK) {
 		flags |= MDX_TF_UNREADABLE;
 		md->stats.unreadable++;
+		if (r == TAGS_ERR_IO)
+			flags |= MDX_TF_RETRY;
 	}
 	if (t->damaged)
 		flags |= MDX_TF_DAMAGED;
@@ -407,7 +409,7 @@ static void audio_file(struct mediad *md, struct scan *s, const char *name, cons
 		if (cover)
 			flags |= MDX_TF_COVER_EMBEDDED;
 		else if (retry)
-			flags |= MDX_TF_COVER_RETRY;
+			flags |= MDX_TF_RETRY;
 	}
 	if (!cover) {
 		cover = folder_cover(md, s);
@@ -529,6 +531,9 @@ static int finish(struct mediad *md) {
 	md->generation = now.h.generation;
 	md_queue_remap(md, remap.ids);
 	md_free(remap.ids);
+	/* There was no index to find its songs in at the start. */
+	if (md->queue_unread && md_queue_load(md) == MEDIAD_EOK)
+		md_notify_now(md);
 	if (md->cfg.events && md->cfg.events->library_changed)
 		md->cfg.events->library_changed(
 		        md->cfg.events_ctx, md->generation, now.h.count[MDX_T_TRACKS]);

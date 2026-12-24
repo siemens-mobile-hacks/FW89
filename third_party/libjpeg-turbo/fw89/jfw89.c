@@ -122,13 +122,13 @@ size_t jpeg_mem_available(j_common_ptr cinfo, size_t min_bytes_needed, size_t ma
 #ifdef __NuttX__
 	/* The reserve need not be one block (as pic_room). */
 	struct mallinfo m = mallinfo();
-	return m.fordblks >= max_bytes_needed + e->reserve && m.mxordblk >= max_bytes_needed
-	               ? max_bytes_needed
-	               : 0;
-#endif
+	e->low = m.fordblks < max_bytes_needed + e->reserve || m.mxordblk < max_bytes_needed;
+#else
 	void *probe = malloc(max_bytes_needed + e->reserve);
 	free(probe);
-	return probe ? max_bytes_needed : 0;
+	e->low = !probe;
+#endif
+	return e->low ? 0 : max_bytes_needed;
 }
 
 void jpeg_open_backing_store(j_common_ptr cinfo, backing_store_ptr info, long total_bytes_needed) {

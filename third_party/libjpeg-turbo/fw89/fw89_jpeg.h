@@ -42,6 +42,7 @@ struct fw89_jpeg_err {
 	size_t cap;        /* at most this much in all; 0: no cap */
 	size_t reserve;    /* the coefficient buffer must leave this much of the heap free */
 	bool over;         /* the decode needed more than the cap or the free heap: too large */
+	bool low;          /* with over: the free heap alone was the reason, for now */
 	/* The allocator (NULL: malloc and free). */
 	void *(*alloc)(size_t n);
 	void (*free)(void *p);

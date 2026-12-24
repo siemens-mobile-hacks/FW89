@@ -49,6 +49,9 @@
 #define DEPTH 16
 #endif
 #define PRELOAD_AFTER_MS 500
+/* A card that dropped out may be back: storaged probes again for 14 s (1, 3 and 10 s apart), and a
+ * probe takes up to a second. A scan before that would take the card's songs out of the queue. */
+#define CARD_BACK_MS 20000
 
 enum {
 	KEY_LEGACY = 1,
@@ -89,7 +92,9 @@ struct daemon {
 	bool at_end;       /* audiod stopped at the end: preloading would start playback */
 	bool follow;       /* audiod went on into the preloaded track: its TRACK event is ours */
 	bool card_away;    /* a PC has it */
-	bool rescan;       /* a scan is wanted once the running one ends */
+	bool card_gone;    /* it was removed less than CARD_BACK_MS ago: no scan until gone_ms */
+	uint32_t gone_ms;
+	bool rescan;       /* a scan is wanted once the running one ends, or the card is settled */
 	bool scanning;
 	int scan_result; /* of the last scan: 0 or a MEDIAD_E* */
 	bool dirty;      /* the queue changed since it was saved */
@@ -135,7 +140,7 @@ static bool deferred(struct daemon *d, int kind, uint32_t track, const char *pat
 }
 
 static bool card_path(const char *path) {
-	return !strncmp(path, STORAGED_MOUNTPOINT "/", sizeof(STORAGED_MOUNTPOINT));
+	return !strncmp(path, MEDIAD_ROOT_CARD "/", sizeof(MEDIAD_ROOT_CARD));
 }
 
 static void op_play(void *ctx, uint32_t track, const char *path, uint32_t start_ms) {
@@ -148,6 +153,9 @@ static void op_play(void *ctx, uint32_t track, const char *path, uint32_t start_
 	int err = audiod_client_open_slot(d->bus, path, &open, &st, CALL_MS);
 	if (LAG_MARKED(LAG_MEDIAD))
 		LAG_MARK(LAG_OPEN);
+	/* audiod keeps the song before when it can't read a MIDI file: op_stop won't know it. */
+	if (err && d->atrack)
+		audiod_client_call(d->bus, AUDIOD_REQ_STOP, NULL, 0, NULL, CALL_MS);
 	d->atrack = err ? 0 : st.track;
 	d->on_card = card_path(path);
 	d->next_on_card = false;
@@ -201,7 +209,9 @@ static void op_stop(void *ctx) {
 	if (deferred(d, OP_STOP, 0, NULL, 0))
 		return;
 	d->preload_set = false;
-	audiod_client_call(d->bus, AUDIOD_REQ_STOP, NULL, 0, NULL, CALL_MS);
+	/* Without a track of mediad's, what plays is another client's. */
+	if (d->atrack)
+		audiod_client_call(d->bus, AUDIOD_REQ_STOP, NULL, 0, NULL, CALL_MS);
 	d->atrack = 0;
 	d->astate = AUDIOD_STOPPED;
 	d->dirty = true;
@@ -364,7 +374,7 @@ static void playback_in(struct daemon *d, const struct bus_msg *m) {
 /* --- Requests and the scan ----------------------------------------------------------------- */
 
 static void scan_start(struct daemon *d) {
-	if (d->scanning || d->card_away) {
+	if (d->scanning || d->card_away || d->card_gone) {
 		d->rescan = true;
 		return;
 	}
@@ -372,6 +382,12 @@ static void scan_start(struct daemon *d) {
 	d->scanning = mediad_scan_start(d->md) == MEDIAD_EOK;
 	if (d->scanning)
 		d->scan_legacy = d->legacy;
+}
+
+static void scan_end(struct daemon *d) {
+	if (d->scanning)
+		mediad_scan_abort(d->md);
+	d->scanning = false;
 }
 
 static void scan_step(struct daemon *d) {
@@ -491,10 +507,11 @@ static void stop_other_on_card(struct daemon *d) {
 /* A PC wants the card: closes what a scan and the player have open on it, a paused song too. No scan
  * until it is back: one without its songs would take them out of the queue. */
 static void leave_card(struct daemon *d) {
-	if (d->scanning)
-		mediad_scan_abort(d->md);
-	d->scanning = false;
+	scan_end(d);
 	d->card_away = true;
+	d->card_gone = false;
+	if (card_path(d->preload.path))
+		d->preload_set = false;
 	if (!d->atrack)
 		stop_other_on_card(d);
 	else if (d->on_card || d->next_on_card)
@@ -519,6 +536,10 @@ static void storage_in(struct daemon *d, const struct bus_msg *m) {
 			if (m->h.type == STORAGED_EVT_FAILED && !d->card_away)
 				break;
 			d->card_away = false;
+			/* A scan that runs now has seen the card's folder empty, or part of it. */
+			scan_end(d);
+			d->card_gone = m->h.type == STORAGED_EVT_REMOVED;
+			d->gone_ms = now_ms() + CARD_BACK_MS;
 			scan_start(d);
 			break;
 		case STORAGED_EVT_FILES:
@@ -604,6 +625,11 @@ static void *daemon_main(void *arg) {
 			int32_t left = (int32_t)(d->preload_ms - now_ms());
 			wait = left <= 0 ? 0 : wait == BUS_FOREVER || left < wait ? left : wait;
 		}
+		if (d->card_gone) {
+			int32_t left = (int32_t)(d->gone_ms - now_ms());
+			left = left < 0 ? 0 : left;
+			wait = wait == BUS_FOREVER || left < wait ? left : wait;
+		}
 		if (d->dirty) {
 			int32_t left = d->astate != AUDIOD_PLAYING
 			                       ? 0
@@ -617,6 +643,10 @@ static void *daemon_main(void *arg) {
 		else if (d->scanning)
 			scan_step(d);
 		preload_due(d);
+		if (d->card_gone && (int32_t)(now_ms() - d->gone_ms) >= 0) {
+			d->card_gone = false;
+			scan_start(d);
+		}
 		if (d->dirty && (d->astate != AUDIOD_PLAYING || now_ms() - d->save_ms >= SAVE_EVERY_MS))
 			save(d);
 	}

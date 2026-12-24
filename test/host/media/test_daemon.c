@@ -1,10 +1,12 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * mediad's service thread (services/mediad/src/daemon.c) with an audiod of the test's own: which
- * of audiod's events move or stop the queue, when the position is saved, and what is stopped when
- * a PC takes the card. Built with a short SAVE_EVERY_MS and a queue depth Linux allows.
+ * of audiod's events move or stop the queue, when the position is saved, what is stopped when
+ * a PC takes the card, and what a card that drops out leaves of the library and the queue. Built
+ * with a short SAVE_EVERY_MS and a queue depth Linux allows.
  * Usage: test_daemon WORKDIR
  */
+#include <errno.h>
 #include <pthread.h>
 #include <stdatomic.h>
 #include <stdio.h>
@@ -20,7 +22,7 @@
 #include "mediad/index.h"
 #include "storaged/storaged.h"
 
-#define SONGS 6
+#define SONGS 6 /* the last one on the card */
 
 static int failures;
 
@@ -36,12 +38,29 @@ static void sleep_ms(long ms) {
 	nanosleep(&(struct timespec){ms / 1000, ms % 1000 * 1000000}, NULL);
 }
 
+/* daemon.c's clock: it can stand still, and be moved on. */
+static atomic_llong frozen, skew;
+
+static long long real_ms(void) {
+	struct timespec ts;
+	clock_gettime(CLOCK_MONOTONIC, &ts);
+	return ts.tv_sec * 1000LL + ts.tv_nsec / 1000000;
+}
+
+int test_clock(clockid_t id, struct timespec *ts);
+int test_clock(clockid_t id, struct timespec *ts) {
+	(void)id;
+	long long ms = (frozen ? frozen : real_ms()) + skew;
+	*ts = (struct timespec){ms / 1000, ms % 1000 * 1000000};
+	return 0;
+}
+
 /* --- audiod --------------------------------------------------------------------------------- */
 
 static struct bus *ab;
 static pthread_mutex_t mu = PTHREAD_MUTEX_INITIALIZER;
 static uint32_t ids = UINT32_MAX - 2, cur; /* the numbers wrap during the test */
-static atomic_bool quit, card_used;
+static atomic_bool quit, card_used, refuse;
 static atomic_uint stops, preloads;
 
 static void state_event(uint8_t state, uint32_t track, uint32_t ms) {
@@ -85,6 +104,11 @@ static void *audiod_main(void *arg) {
 		struct audiod_msg q;
 		struct audiod_status st = {0};
 		memcpy(&q, m.data, sizeof(q));
+		/* As with a MIDI file that can't be read: the song before plays on. */
+		if (m.h.type == AUDIOD_REQ_OPEN && refuse) {
+			bus_reply(ab, &m, -EIO, NULL, 0);
+			continue;
+		}
 		if (m.h.type == AUDIOD_REQ_OPEN && q.u.open.slot == 0) {
 			sleep_ms(100);
 			new_track();
@@ -293,6 +317,93 @@ static void test_card_leaves(void) {
 	CHECK(stops == had + 1);
 }
 
+/* A waiting preload of a song on the card isn't opened once the card leaves. */
+static void test_preload_leaves(void) {
+	storage_event(STORAGED_EVT_MOUNTED, STORAGED_MOUNTED);
+	frozen = real_ms();
+	play_from(SONGS - 2);
+	unsigned had = preloads;
+	storage_event(STORAGED_EVT_LEAVING, STORAGED_USB);
+	skew += 60000;
+	ask(MEDIAD_REQ_STATUS);
+	ask(MEDIAD_REQ_STATUS);
+	CHECK(preloads == had);
+	frozen = 0;
+	storage_event(STORAGED_EVT_MOUNTED, STORAGED_MOUNTED);
+}
+
+static void test_clear(void) {
+	play_from(0);
+	unsigned had = stops;
+	new_track(); /* another client's */
+	CHECK(reaches(MEDIAD_STOPPED, 0));
+	ask(MEDIAD_REQ_QUEUE_CLEAR);
+	CHECK(ask(MEDIAD_REQ_NOW).u.now.len == 0);
+	CHECK(stops == had && now_open());
+	play_from(0);
+	ask(MEDIAD_REQ_QUEUE_CLEAR);
+	CHECK(ask(MEDIAD_REQ_NOW).u.now.len == 0);
+	CHECK(stops == had + 1 && !now_open());
+}
+
+static void test_open_fails(void) {
+	play_from(0);
+	refuse = true;
+	ask(MEDIAD_REQ_NEXT);
+	CHECK(reaches(MEDIAD_STOPPED, SONGS - 1));
+	CHECK(!now_open());
+	refuse = false;
+}
+
+static bool tracks(unsigned n) {
+	for (int i = 0; i < 400; i++) {
+		struct mediad_msg s = ask(MEDIAD_REQ_STATUS);
+		if (s.u.status.tracks == n && !s.u.status.scanning)
+			return true;
+		sleep_ms(50);
+	}
+	return false;
+}
+
+static void test_card_drops(void) {
+	char away[sizeof(MEDIAD_ROOT_CARD) + 8];
+	snprintf(away, sizeof(away), "%s-away", MEDIAD_ROOT_CARD);
+	play_from(1);
+	stop();
+	CHECK(reaches(MEDIAD_STOPPED, 1));
+	CHECK(tracks(SONGS));
+	uint32_t before = ask(MEDIAD_REQ_STATUS).u.status.generation;
+	frozen = real_ms();
+	CHECK(rename(MEDIAD_ROOT_CARD, away) == 0);
+	storage_event(STORAGED_EVT_REMOVED, STORAGED_NONE);
+	ask(MEDIAD_REQ_RESCAN);
+	sleep_ms(300);
+	CHECK(ask(MEDIAD_REQ_STATUS).u.status.generation == before);
+	/* The same card is back: scanned at once, and the queue is whole. */
+	CHECK(rename(away, MEDIAD_ROOT_CARD) == 0);
+	storage_event(STORAGED_EVT_MOUNTED, STORAGED_MOUNTED);
+	for (int i = 0; i < 400 && ask(MEDIAD_REQ_STATUS).u.status.generation == before; i++)
+		sleep_ms(50);
+	CHECK(ask(MEDIAD_REQ_STATUS).u.status.generation != before);
+	CHECK(tracks(SONGS));
+	struct mediad_msg n = ask(MEDIAD_REQ_NOW);
+	CHECK(n.u.now.len == SONGS && n.u.now.pos == 1);
+	/* It stays out: its songs go. */
+	CHECK(rename(MEDIAD_ROOT_CARD, away) == 0);
+	storage_event(STORAGED_EVT_REMOVED, STORAGED_NONE);
+	CHECK(tracks(SONGS));
+	skew += 19000;
+	ask(MEDIAD_REQ_STATUS);
+	CHECK(tracks(SONGS));
+	skew += 1000;
+	CHECK(tracks(SONGS - 1));
+	CHECK(ask(MEDIAD_REQ_NOW).u.now.len == SONGS - 1);
+	frozen = 0;
+	CHECK(rename(away, MEDIAD_ROOT_CARD) == 0);
+	storage_event(STORAGED_EVT_MOUNTED, STORAGED_MOUNTED);
+	CHECK(tracks(SONGS));
+}
+
 int main(int argc, char **argv) {
 	pthread_t thread;
 	char path[300], prefix[24];
@@ -306,13 +417,14 @@ int main(int argc, char **argv) {
 	snprintf(cache, sizeof(cache), "%s/cache", argv[1]);
 	mkdir(root, 0755);
 	mkdir(cache, 0755);
+	mkdir(MEDIAD_ROOT_CARD, 0755);
 	static const char *const old[] = {"library.idx", "queue.m3u8", "queue.state"};
 	for (size_t i = 0; i < sizeof(old) / sizeof(old[0]); i++) {
 		snprintf(path, sizeof(path), "%s/%s", cache, old[i]);
 		unlink(path);
 	}
 	for (unsigned i = 0; i < SONGS; i++) {
-		snprintf(path, sizeof(path), "%s/s%02u.mp3", root, i);
+		snprintf(path, sizeof(path), "%s/s%02u.mp3", i == SONGS - 1 ? MEDIAD_ROOT_CARD : root, i);
 		FILE *f = fopen(path, "w");
 		CHECK(f != NULL);
 		if (f)
@@ -326,7 +438,7 @@ int main(int argc, char **argv) {
 	if (!ab || !client)
 		return 1;
 	pthread_create(&thread, NULL, audiod_main, NULL);
-	struct mediad_daemon_config cfg = {.roots = {root}, .cache_dir = cache, .playlist_dir = root,
+	struct mediad_daemon_config cfg = {.roots = {MEDIAD_ROOT_CARD, root}, .cache_dir = cache, .playlist_dir = root,
 	        .settings_dir = cache, .card_in_use = card_in_use};
 	CHECK(mediad_start(&cfg) == 0);
 	for (int i = 0; i < 60 && ask(MEDIAD_REQ_STATUS).u.status.tracks != SONGS; i++)
@@ -336,6 +448,10 @@ int main(int argc, char **argv) {
 		test_saves();
 		test_stopped_elsewhere();
 		test_card_leaves();
+		test_preload_leaves();
+		test_clear();
+		test_open_fails();
+		test_card_drops();
 	}
 	mediad_stop();
 	quit = true;

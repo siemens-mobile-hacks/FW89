@@ -157,6 +157,7 @@ int mediad_queue_set(struct mediad *md, uint32_t view, uint32_t parent, uint32_t
 	if ((r = reserve(md, total)) != MEDIAD_EOK)
 		return r;
 	md->queue_saved = false;
+	md->queue_unread = false;
 	while (n < total) {
 		uint32_t k = mediad_view_page(md, view, parent, first + n, total - n, md->items + n);
 		if (k == 0)
@@ -179,6 +180,7 @@ int mediad_queue_add(struct mediad *md, uint32_t track, bool next) {
 	if ((r = reserve(md, md->qlen + 1)) != MEDIAD_EOK)
 		return r;
 	md->queue_saved = false;
+	md->queue_unread = false;
 	if (md->qlen == 0 || !next) {
 		md->items[md->qlen] = track;
 		md->order[md->qlen] = md->qlen;
@@ -242,6 +244,7 @@ int mediad_queue_remove(struct mediad *md, uint32_t pos) {
 
 int mediad_queue_clear(struct mediad *md) {
 	md->queue_saved = false;
+	md->queue_unread = false;
 	md->qlen = 0;
 	md->cur = MDX_NONE;
 	stop(md);
@@ -463,6 +466,8 @@ int mediad_save_state(struct mediad *md) {
 	struct safefile f;
 	int r;
 
+	if (md->queue_unread)
+		return MEDIAD_EOK;
 	/* The position alone is saved while a song plays: the list isn't written again for it. */
 	if (!md->queue_saved || access(md->queue_path, F_OK) < 0) {
 		if ((r = write_m3u8(md, md->queue_path, NULL)) != MEDIAD_EOK)
@@ -510,12 +515,20 @@ int md_queue_load(struct mediad *md) {
 
 	md->qlen = 0;
 	md->cur = MDX_NONE;
-	if (!mdx_is_open(&md->idx) ||
-	        md_playlist_read(md->queue_path, TAGS_LEGACY_LATIN1, load_cb, md) <= 0)
+	md->queue_unread = access(md->queue_path, F_OK) == 0;
+	if (!md->queue_unread || !mdx_is_open(&md->idx))
 		return MEDIAD_EOK;
-	st = md_calloc(1, sizeof(*st));
-	if (!st)
-		return MEDIAD_ENOMEM;
+	int n = md_playlist_read(md->queue_path, TAGS_LEGACY_LATIN1, load_cb, md);
+	if (n == 0) {
+		md->queue_unread = false;
+		return MEDIAD_EOK;
+	}
+	st = n > 0 ? md_calloc(1, sizeof(*st)) : NULL;
+	if (!st) {
+		md->qlen = 0; /* without an order */
+		return n < 0 ? MEDIAD_EIO : MEDIAD_ENOMEM;
+	}
+	md->queue_unread = false;
 	fd = open(md->state_path, O_RDONLY);
 	if (fd >= 0) {
 		have_state = read(fd, st, sizeof(*st)) == (ssize_t)sizeof(*st) &&

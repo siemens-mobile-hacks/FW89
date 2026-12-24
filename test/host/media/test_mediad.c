@@ -475,6 +475,38 @@ int __wrap_stat(const char *path, struct stat *st) {
 	return __real_stat(path, st);
 }
 
+/* Reads of the file with inode bad_ino fail from bad_from on. */
+static ino_t bad_ino;
+static off_t bad_from;
+ssize_t __real_read(int fd, void *buf, size_t n);
+ssize_t __real_pread(int fd, void *buf, size_t n, off_t off);
+ssize_t __wrap_read(int fd, void *buf, size_t n);
+ssize_t __wrap___read_chk(int fd, void *buf, size_t n, size_t size);
+ssize_t __wrap_pread(int fd, void *buf, size_t n, off_t off);
+static bool bad_read(int fd, off_t off) {
+	struct stat st;
+	if (!bad_ino || fstat(fd, &st) || st.st_ino != bad_ino || off < bad_from)
+		return false;
+	errno = EIO;
+	return true;
+}
+ssize_t __wrap_read(int fd, void *buf, size_t n) {
+	return bad_read(fd, bad_ino ? lseek(fd, 0, SEEK_CUR) : 0) ? -1 : __real_read(fd, buf, n);
+}
+ssize_t __wrap___read_chk(int fd, void *buf, size_t n, size_t size) {
+	CHECK(n <= size);
+	return __wrap_read(fd, buf, n);
+}
+ssize_t __wrap_pread(int fd, void *buf, size_t n, off_t off) {
+	return bad_read(fd, off) ? -1 : __real_pread(fd, buf, n, off);
+}
+static void break_file(const char *path, off_t from) {
+	struct stat st = {0};
+	CHECK(stat(path, &st) == 0);
+	bad_ino = st.st_ino;
+	bad_from = from;
+}
+
 /* The allocation numbered fail_at (from 0) fails. */
 static long fail_at = -1, allocs;
 void *__real_md_alloc(size_t n);
@@ -752,6 +784,73 @@ static void test_song_gone(void) {
 	mediad_now(md, &now);
 	CHECK(now.len == 1 && now.pos == 0 && now.position_ms == 0);
 	CHECK(mediad_resume(md) == MEDIAD_EOK && p.start_ms == 0);
+	mediad_destroy(md);
+}
+
+/* A song that couldn't be read is read again by the next scan. */
+static void test_song_read_error(void) {
+	struct player p = {0};
+	struct mediad *md = open_root(&p, "eio", 100);
+	CHECK(md != NULL);
+	song_with_cover(wpath("eio/a.mp3"), sizeof(cover_png));
+	break_file(wpath("eio/a.mp3"), 0);
+	CHECK(scan(md) == MEDIAD_EOK && (song(md, 0).flags & MDX_TF_UNREADABLE));
+	bad_ino = 0;
+	CHECK(scan(md) == MEDIAD_EOK && md->stats.parsed == 1);
+	CHECK(song(md, 0).cover && !(song(md, 0).flags & (MDX_TF_UNREADABLE | MDX_TF_RETRY)));
+	CHECK(scan(md) == MEDIAD_EOK && md->stats.parsed == 0);
+	mediad_destroy(md);
+}
+
+/* The saved queue waits for the first index when there is none to load it with, and for the next
+   try when it can't be read; nothing empty is saved over it. */
+static void test_queue_waits(void) {
+	struct player p = {0};
+	struct mediad_now now;
+	char name[80];
+	struct mediad *md = open_root(&p, "waits", 100);
+	CHECK(md != NULL);
+	for (unsigned i = 0; i < 20; i++) {
+		snprintf(name, sizeof(name), "%02u-a-name-long-enough-for-two-reads-of-the-list.mp3", i);
+		touch(wpath("waits"), name);
+	}
+	CHECK(scan(md) == MEDIAD_EOK);
+	CHECK(mediad_queue_set(md, MDX_V_SONGS, MDX_NONE, 7) == MEDIAD_EOK);
+	mediad_player_event(md, MEDIAD_PE_PAUSED, 4321);
+	mediad_destroy(md);
+	char idx[MDX_PATH_MAX]; /* wpath reuses its buffers */
+	snprintf(idx, sizeof(idx), "%s", wpath("waits-cache/library.idx"));
+	for (unsigned i = 0; i < 4; i++) {
+		if (i == 1)
+			CHECK(truncate(idx, 10) == 0);
+		else if (i == 2)
+			CHECK(unlink(idx) == 0);
+		else
+			break_file(wpath("waits-cache/queue.m3u8"), 512);
+		md = open_root(&p, "waits", 100);
+		CHECK(md && md->qlen == 0);
+		bad_ino = 0;
+		if (i == 3) { /* the first song asked for next: a new queue */
+			CHECK(mediad_queue_add(md, 0, true) == MEDIAD_EOK);
+			CHECK(scan(md) == MEDIAD_EOK && md->qlen == 1);
+			mediad_destroy(md);
+			break;
+		}
+		CHECK(mediad_resume(md) == MEDIAD_ERANGE && mediad_save_state(md) == MEDIAD_EOK);
+		CHECK(scan(md) == MEDIAD_EOK);
+		mediad_now(md, &now);
+		CHECK(now.len == 20 && now.pos == 7 && now.position_ms == 4321);
+		CHECK(mediad_save_state(md) == MEDIAD_EOK);
+		mediad_destroy(md);
+	}
+	md = open_root(&p, "waits", 100);
+	CHECK(md && md->qlen == 1);
+	mediad_destroy(md);
+	/* Cleared before it could be loaded: it stays empty. */
+	CHECK(truncate(idx, 10) == 0);
+	md = open_root(&p, "waits", 100);
+	CHECK(md && mediad_queue_clear(md) == MEDIAD_EOK && mediad_save_state(md) == MEDIAD_EOK);
+	CHECK(scan(md) == MEDIAD_EOK && md->qlen == 0);
 	mediad_destroy(md);
 }
 
@@ -1411,6 +1510,8 @@ int main(int argc, char **argv) {
 	test_page_sizes();
 	test_bad_songs();
 	test_song_gone();
+	test_song_read_error();
+	test_queue_waits();
 	test_save_position();
 	test_queue_window();
 	test_saved_names();
