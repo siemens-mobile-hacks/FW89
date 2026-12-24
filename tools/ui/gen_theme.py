@@ -12,7 +12,8 @@ Writes DIR/ui_tokens.h for one density, the one whose "board" (or "boards") has 
     doc/ui/themes/tokens.json in the order of their names;
   - with UI_THEME_TABLES defined, the tables ui/theme/scheme.c resolves schemes with: the tokens'
     names and fallbacks, and the built-in schemes (theme_model.py);
-  - the motion timings as UI_MOTION_*.
+  - the motion timings as UI_MOTION_*;
+  - with UI_ICON_NAMES defined, the icons' names, which icon packs use (ui/theme/icons.c).
 ui/theme/ reads only this file; no colour or size is written in the UI code.
 """
 
@@ -24,6 +25,7 @@ from pathlib import Path
 from theme_model import ALPHA, CHECKS, MODES, PLAIN, ROOT_TOKENS, luminance, schemes, tokens
 
 ROOT = Path(__file__).resolve().parents[2]
+ICONS = ROOT / 'assets/icons/phosphor/ICONS'
 
 
 def macro(*parts):
@@ -128,6 +130,12 @@ def main():
     for k, v in tok['motion'].items():
         out.append(f'#define {macro("motion", k)} {v}')
     out.append('')
+
+    names = [n for n in (line.strip() for line in ICONS.read_text().splitlines())
+             if n and not n.startswith('#')]
+    out += ['#ifdef UI_ICON_NAMES /* by enum fw89_icon */',
+            f'static const char *const icon_names[{len(names)}] = {{',
+            *(f'\t"{n}",' for n in names), '};', '#endif', '']
 
     roots = list(tok['color']['dark'])
     out += tables(roots)

@@ -592,6 +592,7 @@ emu_tests() {
 		test/emu/settings_test.py --no-build
 	# D148: a .7cscheme file opened from the card in Files, installed, kept over a restart, reset
 	emu_test themes 'el71 s75' '^(themes_test|FAIL|PASS)' test/emu/themes_test.py --no-build
+	emu_test icons 'el71 s75' '^(themes_test|FAIL|PASS)' test/emu/themes_test.py --icons --no-build
 	# D103: with key clicks on, every key press writes the stock's click to the PMIC's key-click
 	# generator (44 = 62, 46 = 67, 42 with bit 3), in the PMIC trace
 	emu_test key-click 'el71 s75' '^(clicks|FAIL|PASS)' test/emu/key_click_test.py --no-build

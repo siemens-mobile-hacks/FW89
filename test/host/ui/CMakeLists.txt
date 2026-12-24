@@ -32,7 +32,8 @@ target_compile_options(ui_host_lvgl PRIVATE -O1 -g)
 
 add_library(ui_host_png STATIC "${FW89_ROOT}/third_party/lodepng/lodepng.c")
 target_include_directories(ui_host_png PUBLIC "${FW89_ROOT}/third_party/lodepng")
-target_compile_definitions(ui_host_png PUBLIC LODEPNG_NO_COMPILE_CPP)
+# With mediad's allocator, as in the firmware.
+target_compile_definitions(ui_host_png PUBLIC LODEPNG_NO_COMPILE_CPP LODEPNG_NO_COMPILE_ALLOCATORS)
 target_compile_options(ui_host_png PRIVATE -O2 -w)
 
 if(NOT TARGET fw89_text)
@@ -135,6 +136,7 @@ foreach(board el71 s75)
 	add_executable(${sname} runner.c phone_settings.c ${FW89_UI_SOURCES} ${sdk_srcs}
 		"${FW89_ROOT}/apps/settings/settings.c" "${FW89_ROOT}/apps/settings/datetime.c"
 		"${FW89_ROOT}/apps/settings/themes.c"
+		"${FW89_ROOT}/apps/settings/icon_packs.c"
 		"${FW89_ROOT}/apps/settings/bluetooth.c"
 		"${FW89_ROOT}/apps/about/about.c" "${FW89_ROOT}/apps/about/battery.c" "${lic}/fw89_licenses.c" ${ui_srcs_extra}
 		"${CMAKE_CURRENT_BINARY_DIR}/apps_table_settings.c" "${gen}/ui_tokens.h")
@@ -144,9 +146,9 @@ foreach(board el71 s75)
 	target_include_directories(${sname} PRIVATE ${dirs} "${lic}")
 	set(schemes "${CMAKE_CURRENT_BINARY_DIR}/schemes-${board}")
 	target_compile_definitions(${sname} PRIVATE _POSIX_C_SOURCE=200809L _DEFAULT_SOURCE
-		SCHEMES_DIR="${schemes}")
+		SCHEMES_DIR="${schemes}" ICONS_DIR="${schemes}/icons")
 	target_compile_options(${sname} PRIVATE -g -O1 ${UI_WARNINGS} ${UI_SANITIZE})
-	target_link_options(${sname} PRIVATE ${UI_SANITIZE} -Wl,--wrap=fw89_sys_set,--wrap=fw89_sys_get,--wrap=fw89_sys_reset,--wrap=ui_theme_store)
+	target_link_options(${sname} PRIVATE ${UI_SANITIZE} -Wl,--wrap=fw89_sys_set,--wrap=fw89_sys_get,--wrap=fw89_sys_reset,--wrap=ui_theme_store,--wrap=ui_icons_store)
 	target_link_libraries(${sname} PRIVATE ui_host_assets_${board} ui_host_lvgl ui_host_png
 		${ui_link})
 	target_sources(${sname} PRIVATE bluetooth.c "${FW89_ROOT}/ui/appmgr/bluetooth.c")
@@ -194,6 +196,14 @@ foreach(board el71 s75)
 	set_tests_properties(ui.themes_clean.${board} PROPERTIES FIXTURES_SETUP schemes_${board})
 	set_tests_properties(ui.themes.${board} ui.settings.${board} PROPERTIES
 		FIXTURES_REQUIRED schemes_${board} RESOURCE_LOCK schemes_${board})
+	# The icon packs (test/ui/icons.walk), likewise.
+	add_test(NAME ui.icons_clean.${board} COMMAND "${CMAKE_COMMAND}" -E rm -rf "${schemes}/icons")
+	add_test(NAME ui.icons.${board} COMMAND ${sname} --walk "${FW89_ROOT}/test/ui/icons.walk"
+		--root "${FW89_ROOT}" --out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix icons-
+		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
+	set_tests_properties(ui.icons_clean.${board} PROPERTIES FIXTURES_SETUP icon_packs_${board})
+	set_tests_properties(ui.icons.${board} PROPERTIES
+		FIXTURES_REQUIRED icon_packs_${board} RESOURCE_LOCK schemes_${board})
 	# The folder picker through Settings → Storage → Screenshots (test/ui/folder-pick.walk).
 	add_test(NAME ui.folder_pick.${board} COMMAND ${sname} --walk "${FW89_ROOT}/test/ui/folder-pick.walk"
 		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix folder-pick-
@@ -374,7 +384,7 @@ add_test(NAME ui.pictures.touch
 set_tests_properties(ui.pictures.touch PROPERTIES FIXTURES_SETUP ui_pictures_mtime)
 
 # No blended text or icon pixels on the S75's pixel fonts (D35).
-add_executable(ui_noblend_s75 noblend.c "${FW89_ROOT}/ui/theme/scheme.c"
+add_executable(ui_noblend_s75 noblend.c "${FW89_ROOT}/ui/theme/json.c" "${FW89_ROOT}/ui/theme/scheme.c"
 	"${CMAKE_CURRENT_BINARY_DIR}/gen-s75/ui_tokens.h")
 set_target_properties(ui_noblend_s75 PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
 target_include_directories(ui_noblend_s75 PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/gen-s75"
@@ -387,7 +397,7 @@ set_tests_properties(ui.noblend.s75 PROPERTIES ENVIRONMENT
 	"ASAN_OPTIONS=detect_leaks=0:exitcode=99;UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1:exitcode=98")
 
 # The colour schemes' reader and resolution against the Python model (tools/ui/theme_model.py).
-add_executable(scheme_dump scheme_dump.c "${FW89_ROOT}/ui/theme/scheme.c"
+add_executable(scheme_dump scheme_dump.c "${FW89_ROOT}/ui/theme/json.c" "${FW89_ROOT}/ui/theme/scheme.c"
 	"${CMAKE_CURRENT_BINARY_DIR}/gen-el71/ui_tokens.h")
 set_target_properties(scheme_dump PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
 target_include_directories(scheme_dump PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/gen-el71"
@@ -461,3 +471,16 @@ target_link_libraries(test_history PRIVATE fw89_safefile)
 target_compile_options(test_history PRIVATE ${UI_WARNINGS} ${UI_SANITIZE})
 target_link_options(test_history PRIVATE ${UI_SANITIZE})
 add_test(NAME ui.test_history COMMAND test_history)
+
+# The icon packs' reader (ui/theme/icon_pack.c).
+add_executable(icon_pack_dump icon_pack_dump.c "${FW89_ROOT}/ui/theme/json.c"
+	"${FW89_ROOT}/ui/theme/icon_pack.c")
+set_target_properties(icon_pack_dump PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+target_include_directories(icon_pack_dump PRIVATE "${FW89_ROOT}/ui/include" "${FW89_ROOT}/sdk/include")
+target_compile_definitions(icon_pack_dump PRIVATE _POSIX_C_SOURCE=200809L _DEFAULT_SOURCE)
+target_compile_options(icon_pack_dump PRIVATE -g -O1 ${UI_WARNINGS} -Wpedantic ${UI_SANITIZE})
+target_link_options(icon_pack_dump PRIVATE ${UI_SANITIZE})
+target_sources(icon_pack_dump PRIVATE "${FW89_ROOT}/sdk/src/inflate.c")
+target_link_libraries(icon_pack_dump PRIVATE ui_host_png fw89_text fw89_miniz)
+add_test(NAME ui.icon_pack COMMAND "${FW89_PYTHON}" "${CMAKE_CURRENT_SOURCE_DIR}/test_icon_pack.py"
+	$<TARGET_FILE:icon_pack_dump>)

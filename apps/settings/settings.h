@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: MIT */
-/* The Settings app's parts: settings.c, datetime.c, themes.c and bluetooth.c. */
+/* The Settings app's parts: settings.c, datetime.c, themes.c, icon_packs.c and bluetooth.c. */
 #pragma once
 
 #include <stddef.h>
@@ -42,3 +42,11 @@ void themes_push(fw89_app *app);
 const char *themes_summary(void);
 /* Asks to install the scheme in a .7cscheme file. */
 void themes_import(fw89_app *app, const char *path);
+
+/* The icon packs (icon_packs.c). */
+void icon_packs_push(fw89_app *app);
+/* Asks to install a .7cicons file. */
+void icon_packs_import(fw89_app *app, const char *path);
+
+/* Adds a line to buf, "NAME: text" with the string key's name; nothing for an empty text. */
+void st_line(char *buf, size_t len, const char *key, const char *text);

@@ -66,8 +66,12 @@ set(FW89_UI_SOURCES
 	${FW89_UI_DIR}/i18n/i18n.c
 	${FW89_UI_DIR}/textinput/multitap.c
 	${FW89_UI_DIR}/textinput/t9.c
+	${FW89_UI_DIR}/theme/icon_pack.c
+	${FW89_UI_DIR}/theme/icons.c
+	${FW89_UI_DIR}/theme/json.c
 	${FW89_UI_DIR}/theme/scheme.c
 	${FW89_UI_DIR}/theme/schemes.c
+	${FW89_UI_DIR}/theme/store.c
 	${FW89_UI_DIR}/theme/theme.c
 	${FW89_UI_DIR}/widgets/editor.c
 	${FW89_UI_DIR}/widgets/list.c
@@ -108,7 +112,8 @@ function(fw89_ui_generate dir board)
 	add_custom_command(OUTPUT "${dir}/ui_tokens.h"
 		COMMAND "${py}" "${root}/tools/ui/gen_theme.py" --density ${density} --out "${dir}"
 		DEPENDS "${root}/tools/ui/gen_theme.py" "${root}/tools/ui/theme_model.py"
-			"${root}/doc/ui/tokens.json" "${root}/doc/ui/themes/tokens.json"
+			"${root}/doc/ui/tokens.json" "${root}/assets/icons/phosphor/ICONS"
+			"${root}/doc/ui/themes/tokens.json"
 			"${root}/doc/ui/themes/palettes.json" "${root}/doc/ui/themes/mint.json"
 		COMMENT "UI theme (${board})" VERBATIM)
 	set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS

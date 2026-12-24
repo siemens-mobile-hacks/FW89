@@ -1,0 +1,131 @@
+# SPDX-License-Identifier: MIT
+# The icon packs: Settings, Display, Icons (apps/settings/icon_packs.c; doc/ui/icon-packs.md), on the
+# host (ctest ui.icons.<board>, goldens icons-*): installs the packs of test/ui/icons, one of each
+# kind, and removes one.
+cfg noanim=1 hold=1 clock=14:41 date=2026-12-06 lang=en theme=dark build=fixed free=fixed
+status batt=76 card=0 play=none charging=0 locked=0
+expect home
+key center
+expect menu
+key hash
+expect settings/settings
+key 2
+key down
+key down
+key down
+key center
+expect settings/icons
+shot groups
+key center
+expect settings/icon-packs
+shot none
+key soft_left                # nothing to export or delete yet
+expect settings/icon-packs+sheet
+shot options
+key soft_right
+# --- Installing: its details, then it is in use at once
+ui settings open icons:{root}/test/ui/icons/shapes.7cicons
+expect settings/icon-pack-install
+shot install
+key center
+wait 3000
+expect settings/icon-packs+toast
+shot installed
+key down
+key soft_left
+expect settings/icon-packs+sheet
+shot options-installed
+key down
+key center
+expect settings/icon-pack-info
+shot info
+key soft_right
+key end
+expect home
+key center
+expect menu
+shot menu
+cfg noanim=0
+key left                     # Other, and back: Settings' animation, 4 frames at 8 a second
+key right
+wait 60
+shot frame-1
+wait 250
+shot frame-3
+wait 400
+shot frames-done             # the still picture
+key left
+key right
+wait 60
+key left                     # left before its end
+shot frames-left
+key right
+key end                      # and the menu closed before its end
+cfg noanim=1
+key center
+key hash
+ui settings open icons:{root}/test/ui/icons/more.7cicons
+expect settings/icon-pack-install
+key center
+wait 3000
+key end
+key center
+expect menu
+shot menu-fallback           # Other from More, Settings from Shapes
+key hash
+expect settings/icon-packs
+key down                     # from More to Shapes
+shot packs
+key center
+ui settings open icons:{root}/test/ui/icons/masks.7cicons
+expect settings/icon-pack-install
+key center
+wait 3000
+ui settings open icons:{root}/test/ui/icons/bars.7cicons
+expect settings/icon-pack-install+toast
+key center
+wait 3000
+shot all
+key down
+ui settings open icons:{root}/test/ui/icons/bars.7cicons
+expect settings/icon-pack-install
+shot replace
+key soft_right
+# --- Removing the one in use: FW89's own icons again
+key soft_right
+expect settings/icons
+shot groups-chosen
+key center
+expect settings/icon-packs
+key soft_left
+key up                       # Delete, the last
+key center
+expect settings/icon-packs+dialog
+shot delete
+key soft_left
+expect settings/icon-packs
+shot deleted
+ui settings open icons:{root}/test/ui/icons/more.7cicons
+expect settings/icon-pack-install
+key center
+expect settings/icon-pack-install+error
+shot no-fallback             # Shapes is gone
+key center
+key soft_right
+expect settings/icon-packs
+key end
+key center
+expect menu
+shot menu-own
+key end
+# --- Files that aren't packs
+key center
+key hash
+ui settings open icons:{root}/test/ui/icons.walk
+expect settings/icon-packs+error
+shot invalid
+key center
+ui settings open icons:/nowhere.7cicons
+expect settings/icon-packs+error
+key center
+expect settings/icon-packs

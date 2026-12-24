@@ -2,7 +2,8 @@
 
 FW89's colours come from a colour scheme with a dark variant, a light variant or both. The schemes,
 their tokens and the `.7cscheme` file format are those of 7cmOS's Theme Engine 2.0 (MIT), so a file
-made for 7cmOS installs in FW89 and resolves to the same colours.
+made for 7cmOS installs in FW89 and resolves to the same colours. Icons are a choice of their own:
+[icon-packs.md](icon-packs.md).
 
 ## Using them
 
@@ -81,7 +82,7 @@ These tokens are accepted, and `fw89_theme_lookup()` returns them, but nothing i
   which use the base colours;
 - `terminal.ansi_*`, `list.selection.border` and the pressed states of controls and softkeys.
 
-7cmOS's icon packs (`.7cicons`) are not supported. Settings has no preview pages and no "create a
+Settings has no preview pages and no "create a
 copy"; the trial takes the preview's place.
 
 ## How it works

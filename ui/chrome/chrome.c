@@ -304,7 +304,8 @@ void ui_statusbar_update(lv_obj_t *bar) {
 		        UI_C_STATUSBAR_FOREGROUND);
 	if (ui_status.card)
 		ui_icon(bar, FW89_ICON_SIM_CARD | FW89_ICON_FILL, UI_IS_STATUS, UI_C_STATUSBAR_FOREGROUND);
-	used += px * ((ui_status.playing >= 0) + ui_status.locked + ui_status.card + ui_status.usb + 1);
+	used += ui_icon_art_px(UI_IS_STATUS) *
+	        ((ui_status.playing >= 0) + ui_status.locked + ui_status.card + ui_status.usb + 1);
 	if (!UI_DENSITY_COMPACT) {
 		snprintf(buf, sizeof(buf), "%u%%", ui_status.battery);
 		ui_label(bar, UI_T_CAPTION_STRONG, UI_C_STATUSBAR_FOREGROUND, buf);

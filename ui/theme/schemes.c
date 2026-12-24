@@ -5,7 +5,6 @@
  * its id. The choice is kept as "ID/dark" or "ID/light" in the phone's settings; one that can't be
  * shown (its file is gone or damaged) leaves FW89's own look, and the setting as it is.
  */
-#include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <stdio.h>
@@ -18,6 +17,7 @@
 
 #include "ui/core.h"
 #include "ui/scheme.h"
+#include "ui/theme_store.h"
 
 #ifndef SCHEMES_DIR /* the host tests' own */
 #define SCHEMES_DIR FW89_VAR_SETTINGS "/themes"
@@ -170,17 +170,6 @@ static int compare_installed(const void *a, const void *b) {
 	return strcmp(((const struct installed *)a)->id, ((const struct installed *)b)->id);
 }
 
-/* The id in a file name of SCHEMES_DIR: "ID.7cscheme", or its .tmp of an update that was cut. */
-static bool id_of(const char *name, char *id) {
-	const char *dot = strstr(name, SUFFIX);
-	if (!dot || dot == name || dot - name >= FW89_THEME_ID_MAX ||
-	        (dot[sizeof(SUFFIX) - 1] && strcmp(dot + sizeof(SUFFIX) - 1, ".tmp")))
-		return false;
-	memcpy(id, name, (size_t)(dot - name));
-	id[dot - name] = '\0';
-	return true;
-}
-
 static void refresh(void) {
 	if (listed)
 		return;
@@ -188,22 +177,16 @@ static void refresh(void) {
 	list = NULL;
 	nlist = 0;
 	listed = true;
-	DIR *d = opendir(SCHEMES_DIR);
-	if (!d)
-		return;
 	struct installed *found = calloc(FW89_THEME_USER_MAX, sizeof(*found));
-	unsigned n = 0;
-	struct dirent *e;
-	while (found && n < FW89_THEME_USER_MAX && (e = readdir(d))) {
-		char id[FW89_THEME_ID_MAX];
-		bool known = !id_of(e->d_name, id);
-		for (unsigned i = 0; !known && i < n; i++)
-			known = !strcmp(found[i].id, id);
-		if (!known)
-			strcpy(found[n++].id, id);
-	}
-	closedir(d);
-	/* The files are read, and cut updates finished, once the directory is closed. */
+	if (!found)
+		return;
+	char (*ids)[FW89_THEME_ID_MAX] = calloc(FW89_THEME_USER_MAX, sizeof(*ids));
+	unsigned n =
+	        ids ? ui_store_ids(SCHEMES_DIR, SUFFIX, ids[0], sizeof(ids[0]), FW89_THEME_USER_MAX)
+	            : 0;
+	for (unsigned i = 0; i < n; i++)
+		strcpy(found[i].id, ids[i]);
+	free(ids);
 	unsigned kept = 0;
 	for (unsigned i = 0; i < n; i++) {
 		int ret;
@@ -478,40 +461,8 @@ int fw89_theme_export(unsigned index, const char *folder, char *path, size_t len
 	if (fw89_theme_builtin(index) || !in)
 		return -ENOENT;
 	char from[PATH_LEN];
-	size_t size;
-	int ret, fd = -1;
 	file_path(from, in->id);
-	char *json = read_file(from, &size, &ret);
-	if (!json)
-		return ret;
-	for (unsigned n = 1; fd < 0 && n < 100; n++) {
-		char number[8] = "";
-		if (n > 1)
-			snprintf(number, sizeof(number), "-%u", n);
-		if ((size_t)snprintf(path, len, "%s/%s%s" SUFFIX, folder, in->id, number) >= len) {
-			errno = ENAMETOOLONG;
-			break;
-		}
-		fd = open(path, O_WRONLY | O_CREAT | O_EXCL, 0666);
-		if (fd < 0 && errno != EEXIST)
-			break;
-	}
-	ret = fd < 0 ? -errno : 0;
-	for (size_t at = 0; !ret && at < size;) {
-		ssize_t put = write(fd, json + at, size - at);
-		if (put > 0)
-			at += (size_t)put;
-		else if (put == 0 || errno != EINTR)
-			ret = put ? -errno : -EIO;
-	}
-	if (fd >= 0) {
-		if (close(fd) < 0 && !ret)
-			ret = -errno;
-		if (ret)
-			unlink(path);
-	}
-	free(json);
-	return ret;
+	return ui_store_export(from, folder, in->id, SUFFIX, path, len);
 }
 
 int fw89_theme_delete(unsigned index) {

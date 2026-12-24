@@ -60,6 +60,7 @@ static uint64_t row_sum(const struct fw89_row *r) {
 	h = mix_str(h, r->label);
 	h = mix_str(h, r->sub);
 	h = mix_str(h, r->value);
+	h = mix_str(h, r->app);
 	h = mix(h, &r->image, sizeof(r->image));
 	h = mix(h, &r->image_w, sizeof(r->image_w));
 	h = mix(h, &r->image_h, sizeof(r->image_h));

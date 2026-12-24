@@ -154,6 +154,10 @@ void ui_label_update(lv_obj_t *label, const char *text) {
 }
 
 void ui_icon_set(lv_obj_t *label, uint16_t icon) {
+	if (ui_icon_art_set(label, icon)) {
+		ui_label_update(label, "");
+		return;
+	}
 	uint32_t cp = (icon & FW89_ICON_FILL ? 0xE100u : 0xE000u) + (icon & 0x3FFu);
 	char s[5] = {0};
 	if ((icon & 0x3FFu) >= FW89_ICON_COUNT) {
@@ -170,6 +174,7 @@ lv_obj_t *ui_icon(lv_obj_t *parent, uint16_t icon, enum ui_icon_size size, enum 
 	lv_obj_set_style_text_color(l, ui_color(c), 0);
 	lv_obj_set_size(l, icon_px[size], icon_px[size]);
 	lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
+	ui_icon_art_add(l, size);
 	ui_icon_set(l, icon);
 	return l;
 }

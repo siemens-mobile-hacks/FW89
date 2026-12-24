@@ -71,8 +71,8 @@ SCRIPT_SOUND = ['left', 'left', 'left', 'left', 'left',  # Media 9 -> 4
                 'down', 'center',  # Pause on unplug off
                 'soft_right']
 SCRIPT_DISPLAY = ['down', 'center', 'left', 'left', 'down', 'center', 'down', 'down', 'center',
-                  'soft_right'] + ['down'] * 4 + ['center', 'soft_right']
-TOGGLE_RAM = ['down', 'center'] + ['down'] * 5 + ['center', 'soft_right', 'up']
+                  'soft_right'] + ['down'] * 5 + ['center', 'soft_right']
+TOGGLE_RAM = ['down', 'center'] + ['down'] * 6 + ['center', 'soft_right', 'up']
 SCRIPT_TIME = ['down', 'center', 'down', 'down', 'center', 'down'] + ['right'] * 6 + ['soft_right']
 SCRIPT_KEYPAD = ['down', 'down', 'center', 'down', 'down', 'down', 'center']  # Never -> 2 min
 SCRIPT_SLIDER = ['down', 'down', 'center']

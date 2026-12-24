@@ -37,7 +37,7 @@ if(FW89_SGOLD_SHELL)
 		target_include_directories(fw89_ui PRIVATE "${FW89_ROOT}/lib/${lib}/include")
 	endforeach()
 	target_link_libraries(fw89_ui PUBLIC fw89_sdk PRIVATE fw89_sdk_impl fw89_bus fw89_ui_assets fw89_lvgl
-		fw89_text fw89_platform)
+		fw89_text fw89_platform fw89_lodepng)
 	target_compile_definitions(fw89_ui PRIVATE _POSIX_C_SOURCE=200809L _GNU_SOURCE)
 	add_dependencies(fw89_ui fw89_build_info_${FW89_BOARD})
 	return()
@@ -51,7 +51,7 @@ target_include_directories(fw89_ui PUBLIC include PRIVATE "${gen}"
 	"${FW89_ROOT}/services/telephony/include")
 target_link_libraries(fw89_ui PUBLIC fw89_sdk fw89_sdk_impl PRIVATE fw89_ui_assets fw89_lvgl
 	fw89_text fw89_bus fw89_settings fw89_storaged fw89_powerd fw89_platform fw89_audiod
-	fw89_mediad fw89_safefile)
+	fw89_mediad fw89_lodepng fw89_safefile)
 target_compile_definitions(fw89_ui PRIVATE _POSIX_C_SOURCE=200809L _GNU_SOURCE)
 if(NOT FW89_SGOLD_FULL AND NOT FW89_SGOLD_SHELL)
 	# The updater (os/updater, doc/updates.md), which tools/fw89.py builds before the image.

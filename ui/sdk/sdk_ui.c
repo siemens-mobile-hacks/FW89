@@ -927,6 +927,8 @@ enum {
 	SYS_T9_LEARN,
 	SYS_T9_NEXT,
 	SYS_THEME,
+	SYS_ICONS, /* one for each enum fw89_icon_group */
+	SYS_ICONS_LAST = SYS_ICONS + FW89_ICON_GROUPS - 1,
 };
 
 #define KEY_TONES_DEFAULT 8
@@ -951,6 +953,9 @@ static const struct settings_key sys_keys[] = {
         SETTINGS_KEY_BOOL(SYS_T9_LEARN, "t9_learn", 1),
         SETTINGS_KEY_BOOL(SYS_T9_NEXT, "t9_next", 1),
         SETTINGS_KEY_STR(SYS_THEME, "theme", "", UI_THEME_VARIANT_MAX), /* "ID/dark", "ID/light" */
+        SETTINGS_KEY_STR(SYS_ICONS + FW89_ICONS_APPS, "icons_apps", "", FW89_ICON_PACK_ID_MAX),
+        SETTINGS_KEY_STR(SYS_ICONS + FW89_ICONS_SYSTEM, "icons_system", "", FW89_ICON_PACK_ID_MAX),
+        SETTINGS_KEY_STR(SYS_ICONS + FW89_ICONS_STATUS, "icons_status", "", FW89_ICON_PACK_ID_MAX),
 };
 
 static const struct settings_ns sys_ns = {
@@ -986,6 +991,10 @@ static int sys_store(uint16_t key, int32_t value) {
 
 int ui_theme_store(const char *variant) {
 	return sys_open(true) ? settings_set_str(sys, SYS_THEME, variant) : -errno;
+}
+
+int ui_icons_store(enum fw89_icon_group group, const char *id) {
+	return sys_open(true) ? settings_set_str(sys, SYS_ICONS + (int)group, id) : -errno;
 }
 
 static void setting_event(int id) {
@@ -1321,6 +1330,9 @@ int fw89_sys_reset(void) {
 		if (ret < 0 && !first)
 			first = ret;
 	}
+	int icons = fw89_icon_pack_reset();
+	if (icons < 0 && !first)
+		first = icons;
 	return first;
 }
 
@@ -1507,6 +1519,11 @@ void ui_sdk_start(struct bus *bus) {
 		char variant[UI_THEME_VARIANT_MAX];
 		if (settings_get_str(sys, SYS_THEME, variant, sizeof(variant)))
 			ui_theme_load(variant);
+		for (int g = 0; g < FW89_ICON_GROUPS; g++) {
+			char id[FW89_ICON_PACK_ID_MAX];
+			if (settings_get_str(sys, SYS_ICONS + g, id, sizeof(id)))
+				ui_icons_load((enum fw89_icon_group)g, id);
+		}
 	}
 	if (input_held_at_start(FW89_KC_STAR)) { /* the key codes are enum fw89_key */
 		printf("cpu: * held at power-on, 104 MHz this boot\n");

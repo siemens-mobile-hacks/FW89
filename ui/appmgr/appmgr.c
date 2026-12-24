@@ -1100,6 +1100,7 @@ static void menu_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	struct fw89_app *a = &apps[menu_apps[i]];
 	bool data;
 	r->icon = a->def->icon;
+	r->app = a->def->id;
 	r->label = ui_tr(a->def->name);
 	r->sub = menu_status(a, sub[i], sizeof(sub[i]), &data);
 	if (data)
@@ -1126,6 +1127,13 @@ static struct fw89_app *slot(unsigned i) {
 	return grid[i] ? app_by_id(grid[i]) : NULL;
 }
 
+/* The grid's pictures from an icon pack: sizes 7cmOS's packs have. */
+#define UI_ICON_MENU_ART (UI_DENSITY_COMPACT ? 24 : 40)
+
+static const char *tile_app(unsigned i) {
+	return i == OTHER ? UI_ICON_MENU_OTHER : grid[i];
+}
+
 static void tile_focus(lv_obj_t *tile, bool focus) {
 	/* A scheme's selection may have the colour of the tiles. */
 	bool same = ui_color_argb(UI_C_MENU_SELECTION_BACKGROUND) == ui_color_argb(UI_C_ACCENT_SOFT);
@@ -1150,9 +1158,10 @@ static void grid_body(fw89_screen *s, lv_obj_t *body) {
 		lv_obj_set_pos(tile, (i % 3) * w + 2, (i / 3) * h + 2);
 		lv_obj_set_style_radius(tile, 5, 0);
 		if (a || i == OTHER) {
-			lv_obj_t *icon =
-			        ui_icon(tile, (a ? a->def->icon : FW89_ICON_SQUARES_FOUR) | FW89_ICON_FILL,
-			                UI_IS_MENU, UI_C_MENU_ICON);
+			lv_obj_t *icon = ui_app_icon(tile, tile_app(i), UI_ICON_MENU_ART, UI_C_MENU_ICON);
+			if (!icon)
+				icon = ui_icon(tile, (a ? a->def->icon : FW89_ICON_SQUARES_FOUR) | FW89_ICON_FILL,
+				        UI_IS_MENU, UI_C_MENU_ICON);
 			lv_obj_center(icon);
 		}
 		tile_focus(tile, selected == i);
@@ -1234,6 +1243,10 @@ static bool menu_key(fw89_screen *s, const struct fw89_key *k) {
 		if (s->bodyobj && s->bodyobj == grid_parent) {
 			tile_focus(tiles[was], false);
 			tile_focus(tiles[i], true);
+			if (lv_obj_get_child_count(tiles[was]))
+				ui_app_icon_stop(lv_obj_get_child(tiles[was], 0));
+			if (lv_obj_get_child_count(tiles[i]))
+				ui_app_icon_play(lv_obj_get_child(tiles[i], 0), tile_app(i));
 			fw89_title(s, ui_tr(grid_title()));
 			ui_changed();
 		} else {
@@ -1377,7 +1390,10 @@ static void sw_body(fw89_screen *s, lv_obj_t *body) {
 	lv_obj_set_style_pad_hor(nm, UI_PAD, 0);
 	lv_obj_t *swa = ui_row(nm, UI_SPACE_XS);
 	lv_obj_set_style_max_width(swa, LV_PCT(100), 0);
-	ui_icon(swa, run[sw_focus]->def->icon | FW89_ICON_FILL, UI_IS_INLINE, UI_C_ACCENT_SECONDARY);
+	if (!ui_app_icon(swa, run[sw_focus]->def->id, (unsigned)ui_icon_px(UI_IS_INLINE),
+	            UI_C_ACCENT_SECONDARY))
+		ui_icon(swa, run[sw_focus]->def->icon | FW89_ICON_FILL, UI_IS_INLINE,
+		        UI_C_ACCENT_SECONDARY);
 	lv_obj_t *t = ui_label(swa, UI_T_BODY_STRONG, UI_C_TEXT,
 	        run[sw_focus]->label[0] ? run[sw_focus]->label : ui_tr(run[sw_focus]->def->name));
 	lv_label_set_long_mode(t, LV_LABEL_LONG_MODE_DOTS);

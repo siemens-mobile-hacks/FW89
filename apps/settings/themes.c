@@ -152,16 +152,6 @@ static void free_ctx(fw89_screen *s) {
 	free(fw89_screen_ctx(s));
 }
 
-static void add_line(char *buf, size_t len, const char *key, const char *text) {
-	size_t n = strlen(buf);
-	if (!text[0])
-		return;
-	if (key)
-		snprintf(buf + n, len - n, "%s%s: %s", n ? "\n" : "", fw89_tr(key), text);
-	else
-		snprintf(buf + n, len - n, "%s%s", n ? "\n" : "", text);
-}
-
 static void details_build(fw89_screen *s) {
 	const struct details *d = fw89_screen_ctx(s);
 	const struct fw89_theme_info *i = &d->info;
@@ -171,20 +161,20 @@ static void details_build(fw89_screen *s) {
 	snprintf(modes, sizeof(modes), "%s%s%s",
 	        i->modes & FW89_THEME_DARK ? fw89_tr("theme.dark") : "", both ? ", " : "",
 	        i->modes & FW89_THEME_LIGHT ? fw89_tr("theme.light") : "");
-	add_line(text, sizeof(text), NULL, i->name);
-	add_line(text, sizeof(text), NULL, i->description);
-	add_line(text, sizeof(text), "theme.author", i->author);
-	add_line(text, sizeof(text), "theme.version", i->version);
-	add_line(text, sizeof(text), "theme.installed", d->installed);
-	add_line(text, sizeof(text), "theme.licence", i->licence);
-	add_line(text, sizeof(text), "theme.variants", modes);
-	add_line(text, sizeof(text), "theme.base",
+	st_line(text, sizeof(text), NULL, i->name);
+	st_line(text, sizeof(text), NULL, i->description);
+	st_line(text, sizeof(text), "theme.author", i->author);
+	st_line(text, sizeof(text), "theme.version", i->version);
+	st_line(text, sizeof(text), "theme.installed", d->installed);
+	st_line(text, sizeof(text), "theme.licence", i->licence);
+	st_line(text, sizeof(text), "theme.variants", modes);
+	st_line(text, sizeof(text), "theme.base",
 	        parent < 0 ? "" : fw89_theme_scheme_name((unsigned)parent));
-	add_line(text, sizeof(text), "theme.id", i->id);
+	st_line(text, sizeof(text), "theme.id", i->id);
 	if (i->low_contrast)
-		add_line(text, sizeof(text), NULL, fw89_tr("theme.low_contrast"));
+		st_line(text, sizeof(text), NULL, fw89_tr("theme.low_contrast"));
 	if (i->unknown)
-		add_line(text, sizeof(text), NULL, fw89_tr("theme.unknown_tokens"));
+		st_line(text, sizeof(text), NULL, fw89_tr("theme.unknown_tokens"));
 	fw89_title(s, fw89_tr(d->path[0] ? "theme.install_title" : "theme.info"));
 	fw89_textview(s, text);
 	if (d->path[0])

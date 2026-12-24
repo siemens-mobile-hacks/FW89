@@ -277,12 +277,23 @@ static void eq_activate(fw89_screen *s, unsigned row) {
 static const struct fw89_screen_def eq_def = {
         .id = "equalizer", .build = eq_build, .activate = eq_activate};
 
+void st_line(char *buf, size_t len, const char *key, const char *text) {
+	size_t n = strlen(buf);
+	if (!text[0])
+		return;
+	if (key)
+		snprintf(buf + n, len - n, "%s%s: %s", n ? "\n" : "", fw89_tr(key), text);
+	else
+		snprintf(buf + n, len - n, "%s%s", n ? "\n" : "", text);
+}
+
 /* --- Display -------------------------------------------------------------------------------- */
 
 enum {
 	D_BRIGHTNESS,
 	D_BACKLIGHT,
 	D_THEME,
+	D_ICONS,
 	D_WALLPAPER,
 	D_CPU,
 	D_RAM,
@@ -315,6 +326,13 @@ static void display_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 		r->label = fw89_tr("theme.title");
 		r->sub = themes_summary();
 		r->flags = FW89_ROW_DATA2;
+		r->tail = FW89_TAIL_NEXT;
+		return;
+	}
+	if (i == D_ICONS) {
+		r->kind = FW89_ROW_SINGLE;
+		r->icon = FW89_ICON_SQUARES_FOUR;
+		r->label = fw89_tr("icons.title");
 		r->tail = FW89_TAIL_NEXT;
 		return;
 	}
@@ -358,6 +376,8 @@ static void display_activate(fw89_screen *s, unsigned row) {
 		fw89_screen_push(fw89_screen_app(s), &backlight_def, NULL);
 	else if (row == D_THEME)
 		themes_push(fw89_screen_app(s));
+	else if (row == D_ICONS)
+		icon_packs_push(fw89_screen_app(s));
 	else if (row == D_WALLPAPER && fw89_wallpaper_set(NULL) == 0)
 		fw89_toast(fw89_tr("settings.wallpaper_done"), FW89_ICON_CHECK_CIRCLE);
 	else if (row == D_CPU || row == D_RAM) {
@@ -1005,10 +1025,13 @@ static int settings_create(fw89_app *app) {
 	return fw89_screen_push(app, &list_def, NULL) ? 0 : -ENOMEM;
 }
 
-/* "theme:PATH" installs a colour scheme's file, "bt..." is Bluetooth's. */
+/* "theme:PATH" installs a colour scheme's file, "icons:PATH" an icon pack's, "bt..." is
+   Bluetooth's. */
 static void settings_open(fw89_app *app, const char *arg) {
 	if (!strncmp(arg, "theme:", 6))
 		themes_import(app, arg + 6);
+	else if (!strncmp(arg, "icons:", 6))
+		icon_packs_import(app, arg + 6);
 	else
 		bt_open(app, arg);
 }

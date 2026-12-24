@@ -30,6 +30,7 @@
 #include <fw89/app.h>
 #include <fw89/bus.h>
 #include <fw89/input.h>
+#include <fw89/system/icon_packs.h>
 #include <fw89/ui.h>
 
 #include "platform/paths.h"
@@ -97,6 +98,25 @@ void ui_label_wrap(lv_obj_t *label, int max_lines);
 lv_obj_t *ui_icon(lv_obj_t *parent, uint16_t icon, enum ui_icon_size size, enum ui_color c);
 void ui_label_update(lv_obj_t *label, const char *text);
 void ui_icon_set(lv_obj_t *label, uint16_t icon);
+/* Icon packs (ui/theme/icons.c). ui_icon() and ui_icon_set() draw a pack's pictures by themselves:
+   ui_icon_art_add() prepares a new icon's label, ui_icon_art_set() is false when no pack has the
+   icon. */
+void ui_icon_art_add(lv_obj_t *label, enum ui_icon_size size);
+/* The most pixels an icon takes: a pack's can be larger than the status bar's own. */
+int32_t ui_icon_art_px(enum ui_icon_size size);
+bool ui_icon_art_set(lv_obj_t *label, unsigned icon);
+/* An app's picture from the pack, up to max pixels in a box of max a side, or NULL without one: the
+   caller draws the app's icon. app is an app's or module's id, or UI_ICON_MENU_OTHER. A
+   single-colour picture has the object's text colour. */
+#define UI_ICON_MENU_OTHER "menu.extras"
+lv_obj_t *ui_app_icon(lv_obj_t *parent, const char *app, unsigned max, enum ui_color c);
+/* Plays its animation once, if it has one; stop returns to the still picture. */
+void ui_app_icon_play(lv_obj_t *obj, const char *app);
+void ui_app_icon_stop(lv_obj_t *obj);
+/* For the start: the pack in use, FW89's icons if it can't be read. ui_icons_store() keeps the
+   choice (ui/sdk/sdk_ui.c). */
+void ui_icons_load(enum fw89_icon_group group, const char *id);
+int ui_icons_store(enum fw89_icon_group group, const char *id);
 void ui_set_text_color(lv_obj_t *obj, enum ui_color c, lv_opa_t opa);
 void ui_set_bg(lv_obj_t *obj, enum ui_color c, lv_opa_t opa);
 /* The background of a part of the screen, if it isn't the screen's. */

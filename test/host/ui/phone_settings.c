@@ -9,6 +9,12 @@
 int __real_fw89_sys_set(int id, int32_t value);
 int __real_fw89_sys_get(int id, int32_t *value);
 int __wrap_ui_theme_store(const char *variant);
+int __wrap_ui_icons_store(int group, const char *id);
+int __wrap_ui_icons_store(int group, const char *id) {
+	(void)group;
+	(void)id;
+	return 0;
+}
 
 static bool written[FW89_SYS_T9_NEXT + 1];
 static int32_t values[FW89_SYS_T9_NEXT + 1];

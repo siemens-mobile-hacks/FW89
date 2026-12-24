@@ -80,6 +80,8 @@
 #include "storaged/storaged.h"
 #include "telephony/telephony.h"
 #include "lodepng.h"
+
+void lodepng_free(void *ptr);
 #include "lvgl.h"
 #include "powerd/powerd.h"
 #include "ui/core.h"
@@ -613,8 +615,8 @@ static bool same_png(const char *a, const char *b, unsigned *diff) {
 			(*diff)++;
 	same = *diff == 0;
 out:
-	free(pa);
-	free(pb);
+	lodepng_free(pa);
+	lodepng_free(pb);
 	return same;
 }
 
