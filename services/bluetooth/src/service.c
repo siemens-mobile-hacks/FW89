@@ -71,6 +71,9 @@ static struct {
 } pad;
 enum { DEFAULT_BAUD = 1625000, SAFE_BAUD = 921600, RESET_BAUD = 115200 };
 enum { IDLE_WAIT_MS = 60000 };
+/* TEST: off as before 40aa545f, to see on the owner's phone whether the controller's sleep slows
+ * audio links. The phone can't sleep while Bluetooth is on. */
+enum { CONTROLLER_SLEEP = 0 };
 enum { MAX_MISSES = 6 }; /* an absent peer is paged every 21 minutes, and when the screen lights up */
 enum { SEARCH_TRIES = 3, SEARCH_RETRY_MS = 1500 };
 enum { COMMAND_MS = 2500, VERSION_MS = 500, BAUD_SETTLE_MS = 20 };
@@ -1018,8 +1021,8 @@ static int setup(unsigned baud, bool probe) {
 		step = "write-scan";
 		rc = command(WRITE_SCAN, &inquiry_scan, 1, &p);
 	}
-	const char *sleep = "-";
-	if (!rc) {
+	const char *sleep = CONTROLLER_SLEEP ? "-" : "off";
+	if (!rc && CONTROLLER_SLEEP) {
 		/* The stock's own setting: sleep and deep sleep on. Without it the phone can't sleep
 		 * either (doc/hw/bluetooth.md, "Controller sleep"), but Bluetooth works. */
 		const uint8_t on[] = {1, 1};
