@@ -104,7 +104,9 @@ the header's region**: the chip refuses the second program and every uninstall f
   by CRC, then the commit word is written. A record without it is garbage that the next install
   erases.
 - **The newest wins:** among committed records of one name, the highest sequence number is live. A
-  power cut at any write leaves the old module or the new one.
+  power cut at any write leaves the old module or the new one. One exception: when packages are
+  installed again and a new one finds no free run of pages, the old copies of all packages still to
+  come are removed at once (`appstore_replacing()`). A power cut then leaves them to install again.
 - **Removing:** the dead word is written. A record in a flasher-only piece can't be written, so a
   tombstone record (kind 5) in a writable piece hides it.
 - **Nothing is on a disk.** The store's whole state is these records. Pages that hold anything else

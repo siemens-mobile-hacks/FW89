@@ -526,6 +526,38 @@ class AppStore(unittest.TestCase):
         for name in ('small0', 'wide', 'pair'):
             self.assertIn(f'{name} {name[0]} 3 0', out)
 
+    def test_replacing_frees_old_copies(self):
+        """Packages installed again may give up their old copies at once, when there's no room."""
+        full = self.image('replacing')
+        lib = self.lib()
+        first = ['install', lib, ',']
+        for i in range(5):
+            first += ['install', self.build(f'full{i}', 'pad.c',
+                                            defines=[f'-DNAME="full{i}"', '-DPAD=56000']), ',']
+        self.ok(full, *first, 'list')
+        big = [self.build(f'full{i}-new', 'pad.c', defines=[f'-DNAME="full{i}"', '-DPAD=100000'])
+               for i in (0, 1)]
+        kept = [('full2', '1.0', 'ready'), ('full3', '1.0', 'ready'), ('full4', '1.0', 'ready'),
+                ('mylib', '1.5', 'ready')]
+        alone = self.image('replacing-alone')
+        shutil.copy(full, alone)
+        out = self.ok_or_not(alone, 'install', big[0], ',', 'list')
+        self.assertIn("install -28: full0 doesn't fit", out)
+        self.assertIn(('full0', '1.0', 'ready'), modules(out))
+        out = self.ok(full, 'replacing', 'full0', 'full1', ',', 'install', big[0], ',', 'list', ',',
+                      'run', 'full0')
+        self.assertIn('install 0: full0 1.0 installed', out)
+        self.assertEqual(modules(out), [('full0', '1.0', 'ready')] + kept)
+        self.assertIn('full0 f 3 0', out)
+        # Never for one that can't fit even so.
+        huge = self.build('full2-huge', 'pad.c', defines=['-DNAME="full2"', '-DPAD=400000'])
+        out = self.ok_or_not(full, 'replacing', 'full2', ',', 'install', huge, ',', 'list')
+        self.assertIn('install -28', out)
+        self.assertIn(('full2', '1.0', 'ready'), modules(out))
+
+    def ok_or_not(self, image, *args):
+        return self.store(image, *args).stdout
+
     def test_bundle_rules_and_files(self):
         img = self.image('bundle')
         textlib = self.build('textlib', 'textlib.c')

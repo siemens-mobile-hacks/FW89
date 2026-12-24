@@ -1439,6 +1439,52 @@ static int retire_superseded(struct appstore *s, int fresh) {
 	return 0;
 }
 
+void appstore_replacing(struct appstore *s, const char (*bundles)[APPSTORE_NAME_MAX + 1], unsigned n) {
+	s->replacing = bundles;
+	s->nreplacing = n;
+	s->replace_before = s->next_seq;
+}
+
+/* An old copy that its package's install may lose already; B links to none of its symbols. */
+static bool replaceable(const struct appstore *s, unsigned i, const struct build *b) {
+	const struct appstore_module *m = &s->rec[i];
+	if (!s->live[i] || m->seq >= s->replace_before || readonly_at(s, m->addr) ||
+	        (s->e.in_use && s->e.in_use(s->e.ctx, m)))
+		return false;
+	for (unsigned k = 0; b && k < b->nprov; k++)
+		if (!strncmp(b->prov[k].name, m->name, NAME_FIELD))
+			return false;
+	for (unsigned k = 0; k < s->nreplacing; k++)
+		if (!strcmp(m->kind == APPSTORE_RESOURCES ? m->name : m->bundle, s->replacing[k]))
+			return true;
+	return false;
+}
+
+/* Before allocate(): the packages being replaced go when SIZE bytes have no run of pages and would
+ * have the room without them. */
+static int make_way(struct appstore *s, uint32_t size, const struct build *b) {
+	if (!s->nreplacing || in_memory(s))
+		return 0;
+	struct space sp;
+	int ret = space_init(s, &sp, 0, 0);
+	if (ret)
+		return ret;
+	bool fits = find_run(s, &sp, size, NULL) != 0;
+	space_free(&sp);
+	uint32_t room, total;
+	appstore_space(s, &room, &total);
+	for (unsigned i = 0; i < s->n; i++)
+		if (replaceable(s, i, b))
+			room += s->rec[i].size;
+	if (fits || room < size)
+		return 0;
+	for (unsigned i = 0; i < s->n && !ret; i++)
+		if (replaceable(s, i, b))
+			ret = retire(s, i);
+	compute_states(s);
+	return ret;
+}
+
 static int install(struct appstore *s, const void *elf, size_t len, const char *bundle, char *why,
         size_t why_len) {
 	step(s, APPSTORE_STEP_CHECK);
@@ -1568,6 +1614,8 @@ static int install(struct appstore *s, const void *elf, size_t len, const char *
 	free(hot);
 	if (!ret)
 		step(s, APPSTORE_STEP_ROOM);
+	if (!ret && (ret = make_way(s, l.size, &b)) != 0)
+		ret = say(why, why_len, ret, "%s: %s", name, s->error);
 	uint32_t addr = ret ? 0 : allocate(s, l.size, -1);
 	if (!ret && !addr)
 		ret = say(why, why_len, in_memory(s) ? -ENOMEM : -ENOSPC, "%s doesn't fit: %s", name,
@@ -1735,6 +1783,9 @@ static int install_resources(struct appstore *s, const char *bundle, unsigned co
 	uint32_t strings_len = (uint32_t)(strlen(bundle) * 2 + 2 + 2) + names_len;
 	struct layout l;
 	plan(&l, strings_len, 0, 0, 0, 0, count * (uint32_t)sizeof(struct sres), 0, 0, 0, bytes);
+	int way = make_way(s, l.size, NULL);
+	if (way)
+		return say(why, why_len, way, "%s", s->error);
 	uint32_t addr = allocate(s, l.size, -1);
 	if (!addr)
 		return say(why, why_len, in_memory(s) ? -ENOMEM : -ENOSPC, "%s's files don't fit: %s", bundle,

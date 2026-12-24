@@ -191,6 +191,9 @@ struct appstore {
 	struct appstore_work work; /* env.progress: the caller zeroes it before a call */
 	bool moved;                /* a module moved to make room: its users are stale */
 	uint32_t grabbed, grabbed_size; /* in memory: the block of the record being built */
+	const char (*replacing)[APPSTORE_NAME_MAX + 1]; /* appstore_replacing() */
+	unsigned nreplacing;
+	uint32_t replace_before;
 	bool finish_step;          /* write_record: report APPSTORE_STEP_FINISH after programming */
 	char error[128];
 	char installed[APPSTORE_NAME_MAX + 1]; /* the last appstore_install's module */
@@ -211,6 +214,11 @@ int appstore_mount(struct appstore *s, const struct appstore_flash *f,
  * why[] says it for the user. */
 int appstore_install(struct appstore *s, const void *elf, size_t len, const char *bundle,
         char *why, size_t why_len);
+
+/* The N packages in BUNDLES are about to be installed again, the first one next: an install that
+ * finds no free run of pages may remove the copies they have now, all at once, instead of keeping each
+ * until its new one is written. BUNDLES stays the caller's; N 0 ends it. */
+void appstore_replacing(struct appstore *s, const char (*bundles)[APPSTORE_NAME_MAX + 1], unsigned n);
 
 /* A bundle's resources: COUNT files, NAMES[i] with LENS[i] bytes at DATA[i]. */
 int appstore_install_resources(struct appstore *s, const char *bundle, unsigned count,

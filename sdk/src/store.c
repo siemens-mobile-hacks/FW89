@@ -1607,6 +1607,24 @@ static int install_zip(const struct zip *z, bool inner, struct installing *in) {
 		ret = -ENOEXEC;
 	if (!ret && packed)
 		atomic_store(&g_pr.all, packed);
+	/* The packages still to come, for appstore_replacing. */
+	char(*coming)[APPSTORE_NAME_MAX + 1] = NULL;
+	unsigned ncoming = 0;
+	if (!ret && !inner && in->to == &g_s) {
+		coming = calloc(z->count + 1, sizeof(*coming));
+		if (!coming)
+			ret = -ENOMEM;
+		for (uint32_t i = 0, at = 0; !ret && packed && i < z->count; i++) {
+			struct zip_member m;
+			ret = zip_next(z, &at, &m);
+			if (!ret && is_bundled(m.name))
+				stem(m.name, coming[ncoming++], sizeof(coming[0]));
+		}
+		if (!ret && !packed)
+			strcpy(coming[ncoming++], in->bundle);
+		if (!ret)
+			appstore_replacing(&g_s, coming, ncoming);
+	}
 	if (!ret && nfiles)
 		ret = shares_alloc(&files, nfiles);
 	/* For the flash all of it is read, and so checked, before anything is written. In memory, where
@@ -1645,6 +1663,8 @@ static int install_zip(const struct zip *z, bool inner, struct installing *in) {
 				step_to(-1);
 				progress_part(size);
 				stem(name, sub->bundle, sizeof(sub->bundle));
+				if (coming)
+					appstore_replacing(in->to, coming + done, ncoming - done);
 				ret = install_zip(&one, true, sub);
 				atomic_store(&g_pr.file, 0); /* never counted twice */
 				atomic_fetch_add(&g_pr.before, size);
@@ -1685,6 +1705,9 @@ static int install_zip(const struct zip *z, bool inner, struct installing *in) {
 		ret = appstore_install_resources(in->to, in->bundle, files.n, files.names, files.datas,
 		        files.lens, in->msg, sizeof(in->msg));
 	shares_free(&files);
+	if (coming)
+		appstore_replacing(&g_s, NULL, 0);
+	free(coming);
 	/* Installed now: the copy that ran without that has done its work. */
 	if (!ret && !packed && in->to == &g_s && g_ram && appstore_has_package(g_ram, in->bundle))
 		appstore_uninstall_package(g_ram, in->bundle, NULL, 0);
