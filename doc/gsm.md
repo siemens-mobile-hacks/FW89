@@ -290,8 +290,27 @@ no emergency call was ever placed.
 
 GPRS runs on one timeslot in each direction (multislot class 1), CS-1 to CS-4
 ([DSP facts 38–48](hw/gsm-l1-dsp.md)), without GPRS ciphering. The phone attaches once the SIM is
-read and activates one IPv4 context on `fw89tun0`. The network assigns the address.
+read and activates one IPv4 context on `fw89tun0`. The network assigns the address. The interface is
+up only while the context is active.
 
+- <a id="packet-retries"></a>**When an attach or a context fails** (`port/inproc/l23_gprs_retry.c`,
+  `osmocom.packet_data_*`; TS 24.008 §4.7 and §6.1.3, with the stock's counts
+  ([facts](hw/gsm-l1.md#gprs-attach-and-pdp-retries-on-el71))). Calls and SMS go on in every case.
+
+  | What happened | What the phone does |
+  |---|---|
+  | No answer, or a refusal that is not final | An attach request goes out five times, 15 s apart; the next attach comes after 15 s, after five in a row after T3302 (the network's, or 12 min) with the IMSI. Another routing area ends the wait |
+  | Congestion with T3346 | That time is waited out |
+  | Causes 3, 6, 7, 8 | No packet service until the SIM changes or GSM is switched off and on |
+  | Causes 11, 14; 12, 13, 15 | None in this network; in this location area. Forgotten after a day |
+  | The network detaches the phone | Data goes off. "Re-attach required" attaches again at once, but a registration under 60 s counts as a failure; without a cause after T3302 |
+  | A periodic routing area update fails five times, or is refused for good | Data goes off, then as above |
+  | The context is refused, unanswered or ended | Again after 1, 2, 4, 8, then every 12 min; at once, but only once, if the network asks for it (cause 39) |
+  | Causes 8, 27, 28, 29, 32, 33, 50, 51, 66 | No context in this network until the SIM changes or GSM is switched off and on |
+
+  A switched-off GSM or a removed SIM sends one detach request and waits for nothing. The pauses are
+  timers of the stack; the phone sleeps between the paging blocks meanwhile, and the state line says
+  `gmm idle`.
 - **Two-phase access.** The Packet Resource Request carries the serving band, the power class, A5/1
   and class 1 (`osmocom.packet_access`). An assignment's starting time is honoured, and a scheduled
   poll reply is sent on the old slot before the TPU is retimed (`platform.test_l1_pdch_switch`). An
@@ -307,6 +326,15 @@ read and activates one IPv4 context on `fw89tun0`. The network assigns the addre
   and downlink assignments are heard between the requests and in the pause, and no request goes out
   in a circuit connection. A block that is never acknowledged gets four accesses (TS 44.060 §7.1.4).
   `rlcmac-access-retry.patch`; `osmocom.grr`, `osmocom.packet_retry_*`.
+- **An uplink TBF asked for in a PACKET DOWNLINK ACK/NACK.** The request waits for T3168, but only
+  while the downlink TBF lasts: when it ends first (T3192), the access goes to the CCCH (TS 44.060
+  §8.1.2.5, and the stock). Layer 1 drops an answer that misses its block and confirms it like a sent
+  one; RLC/MAC isn't told, as in the stock ([facts](hw/gsm-l1.md#failed-packet-access-on-el71)).
+- <a id="poll-answers-and-the-console"></a>**Poll answers and the console.** From the block with the
+  poll, layer23 has 7 frames (32 ms) to hand over the answer. In that time it also carries the LLC
+  frame of the block up to GMM and SM, with their log lines, and a full transmit buffer makes it wait
+  for the UART, which runs at 115200 baud with or without a cable. The lines of the GPRS attach alone
+  are 636 bytes in a debug image, 33 ms with a buffer of 256; hence `CONFIG_UART0_TXBUFSIZE=2048`.
 - **Uplink data.** The allocated USF goes to the DSP before the first record
   ([facts](hw/gsm-l1-dsp.md#pdch-assignment-and-usf-changes-on-el71)). A staged record is kept until
   the DSP selects it and dropped when the allocation goes; control replies survive.
@@ -508,16 +536,20 @@ logs for a clock shutdown *before* the first missing block; a later one doesn't 
   [the retry](#packet-access-retry) is outstanding.
 - The stock probably leaves for another cell after two packet accesses in a row without an answer.
   FW89 stays and tries again after each pause.
-- A cell reselection is not told to GMM: no routing area update. A transfer cut by a dedicated
-  channel or a cell change ends by its timers.
+- A cell reselection is not told to GMM: no routing area update. The network then does not find the
+  phone until the next periodic one. A transfer cut by a dedicated channel or a cell change ends by
+  its timers.
+- The packet identity (P-TMSI, routing area) is not written to the SIM, so the first attach after a
+  start may be asked for the IMSI. A network's MODIFY PDP CONTEXT REQUEST is refused (SM STATUS 97).
+  The retries were only tested against a scripted network.
 - Bad FACCH blocks occur now and then on A5/0 and A5/1, FR and EFR. Calls survive them, but the
   paired tests' zero-error check fails.
 - SMS: the network redelivers messages in some runs, and the return of a delivery report was never
   seen ([evidence](emu-gaps/2026-12-16-gsm-trx-clock-skew.md)). Discarding a text that repeats sender
   and body would lose intentional repeats.
 - SMS during a call: the request is made; delivery is unverified.
-- Packet access: attempts that never reach the packet channel, a lost first data grant on the S75,
-  and recovery from T3310 timeouts are not explained.
+- Packet access: attempts that never reach the packet channel and a lost first data grant on the S75
+  are not explained.
 - Half rate: calls connect on both subchannels but were not sustained to a clean release.
 - Reassignment to another timeslot during a call was seen once and the call did not survive.
 - Cell broadcast: hopping cells, and the S75 receiving all pages of a message while it looks for a
