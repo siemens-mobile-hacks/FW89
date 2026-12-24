@@ -53,7 +53,8 @@ struct ui_editor {
 	/* objects while in front */
 	int8_t star_down; /* * is down and no hold has come: its release opens the sheet */
 	struct mt before; /* the text before the press of Left, Right or Clear that may be a hold */
-	int pressed;      /* the code + 1 of the key whose press came here, not to a menu before */
+	int pressed;      /* the code + 1 of the last key pressed here */
+	unsigned press;   /* its ui_appmgr_presses() */
 	uint8_t held;     /* the role of a held Left, Right or Clear, and its repeats since */
 	unsigned repeats;
 	uint8_t options[OPTION_COUNT];
@@ -266,6 +267,7 @@ void ui_editor_build(fw89_screen *s) {
 	lv_obj_set_style_pad_ver(e->field, UI_SPACE_S, 0);
 	lv_obj_set_style_pad_hor(e->field, UI_SPACE_M, 0);
 	ui_mtfield_init(&e->f, e->field, 3);
+	e->pressed = e->star_down = 0;
 	if (e->prose) {
 		lv_obj_set_style_bg_color(e->f.label, ui_color(UI_C_ACCENT), LV_PART_SELECTED);
 		lv_obj_set_style_text_color(e->f.label, ui_color(UI_C_ON_ACCENT), LV_PART_SELECTED);
@@ -387,9 +389,10 @@ static void spell(fw89_screen *s) {
 
 static void suggest_next(struct ui_editor *e) {
 	struct prediction *t = prediction(e);
-	if (!*t->w.previous || e->m.cur != e->m.len)
+	const char *previous = t9w_previous(&t->w, &e->m, e->m.cur);
+	if (!*previous || e->m.cur != e->m.len)
 		return;
-	t9_next(t->w.previous, &t->w.c);
+	t9_next(previous, &t->w.c);
 	t->suggestion = 0;
 	t->next = t->w.c.count != 0;
 }
@@ -467,9 +470,13 @@ static bool prediction_key(fw89_screen *s, const struct fw89_key *k, int d) {
 			t9w_forget(w);
 			return false;
 		case FW89_ROLE_LEFT:
+			if (e->selecting)
+				return false;
 			t9w_left(w, m);
 			return true;
 		case FW89_ROLE_RIGHT:
+			if (e->selecting)
+				return false;
 			t9w_right(w, m);
 			return true;
 		default:
@@ -704,20 +711,25 @@ bool ui_editor_key(fw89_screen *s, const struct fw89_key *k) {
 	bool press = k->type == FW89_KEY_PRESS, nav = press || k->type == FW89_KEY_REPEAT;
 
 	sync_dictionary(e);
-	if (press)
+	if (press) {
 		e->pressed = k->code + 1;
-	else if (k->type == FW89_KEY_LONG && k->code != FW89_KC_HASH && e->pressed != k->code + 1)
-		return true;
+		e->press = ui_appmgr_presses();
+	} else if ((nav || k->type == FW89_KEY_LONG) && k->code != FW89_KC_HASH &&
+	           (e->pressed != k->code + 1 || e->press != ui_appmgr_presses())) {
+		return true; /* its press went to a menu, a call or another screen */
+	}
 	if (e->prose && press && k->role == FW89_ROLE_SEND) {
 		edit_menu(s, e);
 		return true;
 	}
-	if (e->selecting && nav && k->role == FW89_ROLE_SOFT_RIGHT && m->cur != e->anchor) {
-		mt_replace_range(m, LV_MIN(m->cur, e->anchor), LV_MAX(m->cur, e->anchor), "");
+	if (e->selecting && nav && k->role == FW89_ROLE_SOFT_RIGHT) {
 		e->selecting = false;
-		e->pressed = 0;
-		redraw(s);
-		return true;
+		if (m->cur != e->anchor) {
+			mt_replace_range(m, LV_MIN(m->cur, e->anchor), LV_MAX(m->cur, e->anchor), "");
+			e->pressed = 0;
+			redraw(s);
+			return true;
+		}
 	}
 	if (press && (d >= 0 || k->code == FW89_KC_STAR || k->code == FW89_KC_HASH))
 		e->selecting = false;
@@ -812,6 +824,8 @@ bool ui_editor_key(fw89_screen *s, const struct fw89_key *k) {
 static void editor_build(fw89_screen *s) {
 	struct ui_editor *e = ed_of(s);
 	sync_dictionary(e);
+	if (prediction(e)) /* Settings may have changed it meanwhile */
+		prediction(e)->w.learn = enabled(FW89_SYS_T9_LEARN);
 	fw89_title(s, e->title);
 	char pill[16];
 	mode(e, &e->m, pill, sizeof(pill));
@@ -851,7 +865,6 @@ static fw89_screen *push(
 	if (HAS_T9 && e->prose) {
 		e->t9 = lv_malloc_zeroed(sizeof(*e->t9));
 		LV_ASSERT_MALLOC(e->t9);
-		e->t9->w.learn = enabled(FW89_SYS_T9_LEARN);
 		e->m.t9 = e->saved_t9 = enabled(FW89_SYS_T9);
 	}
 	e->count = def->count;

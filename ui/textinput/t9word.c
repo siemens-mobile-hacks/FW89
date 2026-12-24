@@ -72,17 +72,35 @@ void t9w_forget(struct t9_word *w) {
 	w->shown = w->choice = 0;
 }
 
+const char *t9w_previous(const struct t9_word *w, const struct mt *m, unsigned first) {
+	char word[T9_BYTES], lower[T9_BYTES];
+	unsigned last = first, length = (unsigned)tx_utf8_length(w->previous);
+	while (last && mt_blank(mt_char(m, last - 1)))
+		last--;
+	if (last == first || last < length ||
+	        (last > length && mt_wordy(mt_char(m, last - length - 1))))
+		return "";
+	size_t start = mt_offset(m, last - length), bytes = mt_offset(m, last) - start;
+	if (bytes >= sizeof(word))
+		return "";
+	memcpy(word, m->text + start, bytes);
+	word[bytes] = 0;
+	return t9_normalize(word, lower) && !strcmp(lower, w->previous) ? w->previous : "";
+}
+
 void t9w_close(struct t9_word *w, struct mt *m, bool learn) {
 	if (!w->open)
 		return;
 	char word[T9_BYTES] = "", previous[T9_BYTES];
+	strcpy(previous, t9w_previous(w, m, m->cur - w->shown));
+	/* The mark that ends a word isn't part of it. */
+	bool mark = w->keys[strlen(w->keys) - 1] == '0';
 	if (t9w_blank(w)) {
 		mt_replace_word(m, w->shown, "", 0);
 		mt_recase(m, false);
-	} else if (!t9_normalize(w->c.word[w->choice], word)) {
+	} else if (!t9_normalize(mark ? w->base : w->c.word[w->choice], word)) {
 		word[0] = 0;
 	}
-	strcpy(previous, w->previous);
 	t9w_forget(w);
 	if (*word && learn && w->learn)
 		t9_learn(previous, word);

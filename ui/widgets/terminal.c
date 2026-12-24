@@ -184,9 +184,9 @@ static void draw_line(fw89_screen *s) {
 static void submit(fw89_screen *s) {
 	struct ui_term *t = s->term;
 	char line[MT_TEXT_MAX];
-	uint8_t mode = t->m.mode;
 
 	mt_commit(&t->m);
+	uint8_t mode = t->m.mode;
 	tx_utf8_copy(line, sizeof(line), t->m.text);
 	append(t, t->prompt, t->prompt ? strlen(t->prompt) : 0);
 	append(t, line, strlen(line));
@@ -446,6 +446,10 @@ void ui_term_tick(fw89_screen *s) {
 	if (!ui_test.hold && mt_tick(&t->m, ui_ms()))
 		draw_line(s);
 	flush(s);
+}
+
+const struct mt *ui_term_mt(fw89_screen *s) {
+	return s->term ? &s->term->m : NULL;
 }
 
 void ui_term_insert(fw89_screen *s, const char *sym) {

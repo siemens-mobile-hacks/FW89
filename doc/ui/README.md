@@ -518,16 +518,17 @@ The keys give the stock's results; [stock-t9.md](stock-t9.md) has every key (D13
   of the text.
 - *Softkeys:* the left one is *Next* while a word is open. The right one is *Clear*, or *Spell* on the
   blank after the last candidate. A spelled word also goes to My dictionary. Centre saves the text.
-- After a T9 word and a space at the end of the text the strip offers a next word (`↓ 1/5 how →`): Down
-  steps through them, Right takes one with a space and offers the next. Any other key does what it does
-  without them. Right held takes nothing.
+- After a T9 word and a space right after it, at the end of the text, the strip offers a next word
+  (`↓ 1/5 how →`): Down steps through them, Right takes one with a space and offers the next. Any other
+  key does what it does without them. Right held takes nothing.
 - After `0` the word gets a full stop, an apostrophe or a hyphen: English offers the common endings
   (`'s 't 'm 'd 'll 're 've`), then a new word after a stop or a hyphen. The stock's own list may differ.
 - The words and their order come from FW89's dictionaries, so the same keys can show another word first
   than the stock's.
-- Learning remembers confirmed words and adjacent pairs locally, even if the message
-  is never sent. Turning learning off keeps earlier entries. My dictionary lets you
-  add and delete words or clear all words and pairs. Reset settings keeps the dictionary.
+- Learning remembers confirmed words (without a mark that ends them) and pairs of words with only
+  spaces or new lines between them, on the phone alone and even if the message is never sent. Turning
+  learning off keeps earlier entries. My dictionary lets you add and delete words or clear all words
+  and pairs. Reset settings keeps the dictionary.
 
 **For a password** (`fw89_secret_push`) the multi-tap editor shows asterisks, except for
 the letter still being picked. It starts with small Latin letters in every language, and neither T9
@@ -555,13 +556,15 @@ without T9. The keys give the stock's results ([stock-t9.md](stock-t9.md)).
     digit itself.
   - `#`: abc → Abc → 123, with the T9 modes between them where there is T9. `Abc` is one capital, also in
     the middle of a sentence; `#` straight after a capital is `ABC`. Hold `#`: the list of modes.
+  - A held key acts only if it was pressed in the editor: the key that closed a menu or a call does
+    nothing more until its next press.
   - `*`: the symbol table. Hold `*`: Options, with *Input language*: *Automatic* (the interface's),
     English or Russian, for every editor until the phone restarts. In a one-line field that is the
     only option.
   - Right softkey: erase the character before the cursor (a letter still cycling goes first); held, the
     word before it, and another every 1.2 s. With the field empty, it goes back without saving.
   - Left/Right: move the cursor (and commit); held, by words. Up/Down: a line in prose, else to the
-    start or end.
+    start or end. While text is being marked they move the same way with T9: no word opens again.
   - Left softkey or centre: save. END held: back without saving. END: the idle screen, the
     editor kept as it was.
 - *Letters* (the stock EL71's cycles, from its tables; each key's digit is in its cycle, the
@@ -735,7 +738,7 @@ is left alone: its defaults apply and changes to it are refused until the next s
 | `backlight` | 10 s, 15 s, 30 s, 1 min, 2 min, 5 min | centre chooses |
 | `date-time` | Automatic time (toggle), Date ›, Time ›, 24-hour clock (toggle), Time zone (UTC offset), Internet time | centre edits, toggles or updates; Left/Right on time zone: ±30 min; [below](#date-and-time) |
 | `date`, `time` | Field editors: the focused field is in the accent colour with carets above and below; the weekday follows the date; a day the month lacks becomes its last once the year is typed or the date is set | Up/Down change, Left/Right move between fields, digits type a field; the right softkey is *Clear* while digits are being typed (erases the last one) and *Back* otherwise; left softkey or centre sets |
-| `language` | Interface: English, Русский (switches at once). Tags without encoding: Latin-1 or Windows-1251 (mediad's legacy-encoding setting). Text input: T9 prediction, learning and next word (toggles), My dictionary ([above](#predictive-text-t9)) | centre chooses |
+| `language` | Interface: English, Русский (switches at once). Tags without encoding: Latin-1 or Windows-1251 (mediad's legacy-encoding setting). Text input: T9 prediction and learning (toggles), My dictionary ([above](#predictive-text-t9)) | centre chooses |
 | `keypad-lock` | Lock automatically: Never, after 30 s, 1, 2 or 5 min; EL71 only: "Lock on close" for the slider | centre chooses |
 | `storage` | Phone memory and Memory card (phones with a slot): free space with a usage bar; Rescan music (mediad); Screenshots: where screenshots go, *Default* or the folder, chosen in the [folder picker](#folder-picker) (*Default* there: Screenshots on the card or the phone); Erase drives on installed images: a full-screen question, Next, then # erases. While it erases, formats and checks: *Erasing storage. Keep power connected.*, a progress bar, *Erasing 12 of 157 blocks* and, once three blocks have been timed, the time left from their average (*About 3 min left*, *Less than a minute left*), then *Formatting…* and *Checking…*, updated every 250 ms (`ui/port/sgold_format.c`, `erase_eta.c`); the screen stays lit at the normal level meanwhile (powerd's inhibit), and the done or failed screen times out as usual. The S66's setup at start uses the same screens. While a drive's last format was interrupted, a *Finish format* row asks about it again: the same full-screen question the UI shows once a boot when it is up, *The last format of drive /cache was interrupted, e.g. by a power loss. It is read-only for now. Formatting makes it usable but erases whatever it holds.*, Format or Not now; Format shows *Formatting…*, then *Drive /cache is formatted and ready to use.* (or that it could not) and OK | centre on Rescan, Screenshots, Erase drives or Finish format |
 | `processor` | Top speed: 208 MHz "Fastest (default)", 104 MHz "Saves battery" or 52 MHz "Saves the most" (the running clock's cap, `FW89_SYS_CPU_MAX_MHZ`; applied at once and at every start); the list row shows "Up to N MHz". SGOLD phones (flash and RAM boot) list 208 "Fastest", 104 "Default", 52 "Saves battery" and 26 MHz "Saves the most", 104 being the default; 208 is an entry like the others, with no warning. On S66 RAM, Processor is row 4 and the choice lasts until power-off. Holding `*` while switching on starts that one boot at 104 MHz on every phone (`cpu: * held at power-on, 104 MHz this boot`); the saved choice stays and applies again at the next start, and the held `*` is no key press until released | centre chooses |

@@ -405,6 +405,9 @@ void ui_appmgr_init(void);
 void ui_appmgr_key(const struct fw89_key *k);
 /* Key events went elsewhere: the keys held now act only from their next press. */
 void ui_appmgr_keys_lost(void);
+/* Changes with every press of a key, whatever takes it: a held key acts only where its press
+   went. */
+unsigned ui_appmgr_presses(void);
 /* Called every loop round: timers of overlays and the clock. */
 uint32_t ui_appmgr_tick(void);
 void ui_history_tick(void);
@@ -563,6 +566,7 @@ void ui_editor_free(fw89_screen *s);
 bool ui_editor_insert(fw89_screen *s, const char *sym);
 /* The editor's text state (NULL on another screen). */
 const struct mt *ui_editor_mt(fw89_screen *s);
+const struct mt *ui_term_mt(fw89_screen *s);
 void ui_symbols_open(fw89_screen *s);
 /* Whether s is a prose editor. */
 bool ui_editor_prose(fw89_screen *s);

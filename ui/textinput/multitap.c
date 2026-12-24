@@ -156,7 +156,11 @@ bool mt_tick(struct mt *m, uint32_t now_ms) {
 	return true;
 }
 
-static bool blank(uint32_t c) {
+bool mt_wordy(uint32_t c) {
+	return cased(c) || (c >= '0' && c <= '9');
+}
+
+bool mt_blank(uint32_t c) {
 	return c == ' ' || c == '\n' || c == '\r';
 }
 
@@ -164,7 +168,7 @@ static bool blank(uint32_t c) {
  */
 static bool sentence_start(const struct mt *m) {
 	unsigned i = m->cur;
-	while (i > 0 && blank(mt_char(m, i - 1)))
+	while (i > 0 && mt_blank(mt_char(m, i - 1)))
 		i--;
 	if (i == 0)
 		return true;
@@ -313,7 +317,7 @@ static unsigned word_start(const struct mt *m) {
 	unsigned i = m->cur;
 	if (i)
 		i--;
-	while (i > 0 && !blank(mt_char(m, i)))
+	while (i > 0 && !mt_blank(mt_char(m, i)))
 		i--;
 	return i;
 }
@@ -325,7 +329,7 @@ void mt_word_left(struct mt *m) {
 
 void mt_word_right(struct mt *m) {
 	mt_commit(m);
-	while (m->cur < m->len && !blank(mt_char(m, m->cur)))
+	while (m->cur < m->len && !mt_blank(mt_char(m, m->cur)))
 		m->cur++;
 	if (m->cur < m->len)
 		m->cur++;
