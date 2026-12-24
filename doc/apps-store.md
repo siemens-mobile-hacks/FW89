@@ -328,7 +328,7 @@ AAC, FLAC, AMR-NB, MIDI). The rest is built as packages (`FW89_PACKAGED_APPS` in
 `default`, `none` or a list; output in `OUT/packages/`):
 
 - **Apps:** music, browser, j2me, pictures, video, viewer, documents, camera, calculator, calendar,
-  notes, converter, date_calc, stopwatch, countdown, gallery, world_time.
+  notes, converter, date_calc, stopwatch, countdown, gallery, world_time, recorder, disk_usage.
 - **Libraries:** ffmpeg, videoengine (in video), javavm (in j2me), codecs, cjkfont, t9en, t9ru.
 
 RAM boots and the S66 shell have no apps area and keep what they include built in, except that RAM
@@ -363,16 +363,16 @@ Records of the modules in an EL71 debug image's default packages, without the `s
 |---|---|---|---|
 | ffmpeg | 1676 KiB | browser, music, pictures, video | 28 KiB each |
 | javavm | 952 KiB | j2me | 24 KiB |
-| t9ru | 504 KiB | camera, world_time | 20 KiB each |
-| documents | 356 KiB | calculator, viewer | 16 KiB each |
+| t9ru | 504 KiB | camera, recorder, world_time | 20 KiB each |
+| documents | 356 KiB | calculator, disk_usage, viewer | 16 KiB each |
 | cjkfont | 344 KiB | calendar, converter, countdown, gallery | 12 KiB each |
 | videoengine | 256 KiB | date_calc, notes, stopwatch | 8 KiB each |
 | t9en | 208 KiB | | |
 | codecs | 156 KiB | | |
 
-The seven `share/` records (codecs, documents, ffmpeg, j2me, t9en, t9ru, video) add 128 KiB. All 31
-records take 4,860 KiB and leave 11,524 of 16,384 KiB free on the EL71. On the S75 and S68 they take
-4,692 KiB and leave 3,500 of 8,192 KiB: the camera and CJK font packages are smaller there.
+The seven `share/` records (codecs, documents, ffmpeg, j2me, t9en, t9ru, video) add 128 KiB. All 33
+records take 4,896 KiB and leave 11,488 of 16,384 KiB free on the EL71. On the S75 and S68 they take
+4,728 KiB and leave 3,464 of 8,192 KiB: the camera and CJK font packages are smaller there.
 
 ## Writing the area from the PC
 

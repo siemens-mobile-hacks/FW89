@@ -336,6 +336,12 @@ emu_tests() {
 	# The folder picker: Settings → Storage → Screenshots, a new folder on the phone chosen, and a
 	# screenshot (the switcher's *) that must land in it (fw89 card tree)
 	emu_test folder-pick 'el71 s75' '^(ui-bench|FAIL|PASS)' test/emu/uidemo.py --no-build --walk test/ui/folder-pick.walk
+	# Disk usage on a card with 900 small files: cancel, browse, an entry shown in Files and deleted
+	# there, the card pulled while it is shown and read; then the card on the host
+	emu_test disk-usage 'el71 s75' '^(FAIL|PASS)' test/emu/disk_usage_test.py --no-build
+	# The voice recorder: pause, background, play, rename, delete, a call, the card pulled, the power
+	# cut; every file on the card decodes, on the EL71 with the tone the microphone heard
+	emu_test recorder 'el71 s75' '^(recorder_test|FAIL|PASS)' test/emu/recorder_test.py --no-build
 	emu_test terminal 'el71 s75 s68' '^(ui-bench|FAIL|PASS)' \
 		test/emu/uidemo.py --no-build --walk test/ui/terminal.walk
 	# SVC: NuttX's own SVCs (context switches) work, a foreign "svc #0x8001" panics in
