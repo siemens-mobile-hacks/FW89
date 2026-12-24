@@ -26,6 +26,7 @@
 #define PATH_LEN    (sizeof(ICONS_DIR) + FW89_ICON_PACK_ID_MAX + sizeof(SUFFIX) + sizeof(".tmp"))
 #define CACHE_MAX   (UI_DENSITY_COMPACT ? 32u * 1024 : 96u * 1024) /* pictures nothing shows */
 #define COPY_STEP   8192u
+#define APP_KEY_LEN 96
 #define PACK_PX_MIN 12 /* the packs' smallest pictures */
 
 struct image {
@@ -306,7 +307,9 @@ int fw89_icon_pack_select(enum fw89_icon_group group, const char *id) {
 int fw89_icon_pack_reset(void) {
 	int first = 0;
 	for (unsigned g = 0; g < FW89_ICON_GROUPS; g++) {
-		int ret = G[g].id[0] ? fw89_icon_pack_select((enum fw89_icon_group)g, "") : 0;
+		/* The setting may name a pack that didn't load at the start. */
+		int ret = G[g].id[0] ? fw89_icon_pack_select((enum fw89_icon_group)g, "")
+		                     : ui_icons_store((enum fw89_icon_group)g, "");
 		first = first ? first : ret;
 	}
 	return first;
@@ -463,23 +466,17 @@ void fw89_icon_install_close(struct fw89_icon_install *in) {
 struct art {
 	struct image *im; /* NULL: the glyph */
 	bool status;
-	uint8_t max;                             /* pixels */
-	struct image *shown[UI_PACK_FRAMES_MAX]; /* while the animation plays */
-	unsigned frame;                          /* from 1; 0 is the still picture */
+	uint8_t max; /* pixels */
+	/* The animation: */
+	const struct ui_pack *pack;
+	const struct ui_pack_item *frames; /* the first */
+	struct image *shown;               /* the frame in place of im while it plays */
 };
-
-static void drop_frames(struct art *a) {
-	for (unsigned i = 0; i < UI_PACK_FRAMES_MAX; i++) {
-		release(a->shown[i]);
-		a->shown[i] = NULL;
-	}
-	a->frame = 0;
-}
 
 static void draw_art(lv_event_t *e) {
 	const struct art *a = lv_event_get_user_data(e);
 	lv_obj_t *obj = lv_event_get_current_target_obj(e);
-	const struct image *im = a->frame ? a->shown[a->frame - 1] : a->im;
+	const struct image *im = a->shown ? a->shown : a->im;
 	if (!im)
 		return;
 	lv_draw_image_dsc_t d;
@@ -503,7 +500,7 @@ static void show_frame(void *var, int32_t frame);
 static void free_art(lv_event_t *e) {
 	struct art *a = lv_event_get_user_data(e);
 	lv_anim_delete(lv_event_get_current_target_obj(e), show_frame);
-	drop_frames(a);
+	release(a->shown);
 	release(a->im);
 	lv_free(a);
 }
@@ -527,13 +524,14 @@ static struct art *art_of(lv_obj_t *obj) {
 	return NULL;
 }
 
-/* The picture of a key, or of its second name, in the first pack of the group that has one. */
+/* The picture of a key, or of its second name if it isn't "", in the first pack of the group that
+   has one. */
 static struct image *find(
         enum fw89_icon_group group, const char *key, const char *second, unsigned max) {
 	for (unsigned i = 0; i < G[group].n; i++) {
 		const struct ui_pack *p = G[group].packs[i];
 		const struct ui_pack_item *it = ui_pack_find(p, key, max);
-		if (!it && second)
+		if (!it && *second)
 			it = ui_pack_find(p, second, max);
 		if (it)
 			return hold(p, it);
@@ -567,11 +565,11 @@ bool ui_icon_art_set(lv_obj_t *label, unsigned icon) {
 		char key[64];
 		if (a->status) {
 			snprintf(key, sizeof(key), "status.%s", icon_names[icon]);
-			a->im = find(FW89_ICONS_STATUS, key, NULL, a->max);
+			a->im = find(FW89_ICONS_STATUS, key, "", a->max);
 		}
 		if (!a->im) {
 			snprintf(key, sizeof(key), "system.%s", icon_names[icon]);
-			a->im = find(FW89_ICONS_SYSTEM, key, NULL, a->max);
+			a->im = find(FW89_ICONS_SYSTEM, key, "", a->max);
 		}
 	}
 	if (a->im && a->im->dsc.header.w > lv_obj_get_style_width(label, 0))
@@ -582,8 +580,9 @@ bool ui_icon_art_set(lv_obj_t *label, unsigned icon) {
 	return a->im != NULL;
 }
 
-/* An app's keys: its id as 7cmOS writes it, and the app of 7cmOS that does the same. */
-static void app_keys(const char *id, char key[96], const char **second) {
+/* An app's keys: its id as 7cmOS writes it, and the app of 7cmOS that does the same or "". A
+   package's name with a dot is a key without "app.", too, with - for _. */
+static void app_keys(const char *id, char key[APP_KEY_LEN], char second[APP_KEY_LEN]) {
 	static const struct {
 		const char *id, *second;
 	} same[] = {
@@ -593,27 +592,30 @@ static void app_keys(const char *id, char key[96], const char **second) {
 	        {"midlet", "app.org.7cmos.j2me"},
 	        {"simmenu", "app.org.7cmos.sim-services"},
 	        {"speeddial", "app.org.7cmos.contacts"},
-	        {UI_ICON_MENU_OTHER, "menu.folder"},
 	};
-	*second = NULL;
-	if (strchr(id, '.'))
-		snprintf(key, 96, "%s", id);
-	else
-		snprintf(key, 96, "app.org.7cmos.%s", id);
-	for (char *c = key; *c; c++)
+	second[0] = '\0';
+	if (!strcmp(id, UI_ICON_MENU_OTHER)) {
+		strcpy(key, id);
+		strcpy(second, "menu.folder");
+		return;
+	}
+	bool package = strchr(id, '.');
+	char *dashed = package ? second : key;
+	snprintf(key, APP_KEY_LEN, "app.%s", id);
+	snprintf(dashed, APP_KEY_LEN, "%s%s", package ? "" : "app.org.7cmos.", id);
+	for (char *c = dashed; *c; c++)
 		if (*c == '_')
 			*c = '-';
 	for (unsigned i = 0; i < sizeof(same) / sizeof(same[0]); i++)
 		if (!strcmp(same[i].id, id))
-			*second = same[i].second;
+			strcpy(second, same[i].second);
 }
 
 lv_obj_t *ui_app_icon(lv_obj_t *parent, const char *app, unsigned max, enum ui_color c) {
-	char key[96];
-	const char *second;
+	char key[APP_KEY_LEN], second[APP_KEY_LEN];
 	if (!app || !G[FW89_ICONS_APPS].n)
 		return NULL;
-	app_keys(app, key, &second);
+	app_keys(app, key, second);
 	struct image *im = find(FW89_ICONS_APPS, key, second, max);
 	if (!im)
 		return NULL;
@@ -628,30 +630,55 @@ lv_obj_t *ui_app_icon(lv_obj_t *parent, const char *app, unsigned max, enum ui_c
 	return obj;
 }
 
+static void show_still(lv_obj_t *obj, struct art *a) {
+	release(a->shown);
+	a->shown = NULL;
+	lv_obj_invalidate(obj);
+}
+
+/* Reads the frame, from 1. False if it can't be read, or not within a frame's time: decoding would
+   take the UI's whole time. */
+static bool next_frame(struct art *a, unsigned frame) {
+	const struct ui_pack_item *it = a->frames + frame - 1;
+	uint32_t start = lv_tick_get();
+	struct image *im = hold(a->pack, it);
+	if (im && lv_tick_elaps(start) * it->fps > 1000) {
+		release(im);
+		im = NULL;
+	}
+	if (!im)
+		return false;
+	release(a->shown);
+	a->shown = im;
+	return true;
+}
+
+/* LVGL counts the time a frame took to read, so a late frame doesn't delay those after it. */
 static void show_frame(void *var, int32_t frame) {
 	lv_obj_t *obj = var;
 	struct art *a = art_of(obj);
-	if (a->frame != (unsigned)frame) {
-		a->frame = (unsigned)frame;
+	if (frame > a->frames->frames || a->shown->item == a->frames + frame - 1)
+		return;
+	if (next_frame(a, (unsigned)frame))
 		lv_obj_invalidate(obj);
-	}
+	else
+		ui_app_icon_stop(obj);
 }
 
 static void frames_done(lv_anim_t *anim) {
-	drop_frames(art_of(anim->var));
+	show_still(anim->var, art_of(anim->var));
 }
 
 void ui_app_icon_play(lv_obj_t *obj, const char *app) {
 	struct art *a = art_of(obj);
-	char key[96];
-	const char *second;
-	if (!a || !a->im || ui_test.noanim || a->frame)
+	char key[APP_KEY_LEN], second[APP_KEY_LEN];
+	if (!a || !a->im || ui_test.noanim || a->shown)
 		return;
-	app_keys(app, key, &second);
+	app_keys(app, key, second);
 	for (unsigned i = 0; i < G[FW89_ICONS_APPS].n; i++) {
 		const struct ui_pack *p = G[FW89_ICONS_APPS].packs[i];
 		const struct ui_pack_item *it = ui_pack_find_frames(p, key, a->max);
-		if (!it && second)
+		if (!it && *second)
 			it = ui_pack_find_frames(p, second, a->max);
 		if (!it) {
 			/* A pack's own still picture doesn't move as another pack's. */
@@ -659,17 +686,18 @@ void ui_app_icon_play(lv_obj_t *obj, const char *app) {
 				return;
 			continue;
 		}
-		for (unsigned k = 0; k < it->frames; k++)
-			if (!(a->shown[k] = hold(p, it + k))) {
-				drop_frames(a);
-				return;
-			}
+		a->pack = p;
+		a->frames = it;
+		if (!next_frame(a, 1))
+			return;
+		lv_obj_invalidate(obj);
 		lv_anim_t anim;
 		lv_anim_init(&anim);
 		lv_anim_set_var(&anim, obj);
 		lv_anim_set_exec_cb(&anim, show_frame);
 		lv_anim_set_completed_cb(&anim, frames_done);
-		lv_anim_set_values(&anim, 1, it->frames);
+		/* The value after the last frame comes as the time ends: the last one has its time, too. */
+		lv_anim_set_values(&anim, 1, it->frames + 1);
 		lv_anim_set_duration(&anim, it->frames * 1000u / it->fps);
 		lv_anim_start(&anim);
 		return;
@@ -678,9 +706,8 @@ void ui_app_icon_play(lv_obj_t *obj, const char *app) {
 
 void ui_app_icon_stop(lv_obj_t *obj) {
 	struct art *a = art_of(obj);
-	if (!a || !a->frame)
+	if (!a || !a->shown)
 		return;
 	lv_anim_delete(obj, show_frame);
-	drop_frames(a);
-	lv_obj_invalidate(obj);
+	show_still(obj, a);
 }

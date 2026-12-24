@@ -1,0 +1,79 @@
+# SPDX-License-Identifier: MIT
+# The icon packs' pictures and the stored choice (ctest ui.icon_art.<board>, test/host/ui/icon_art.c):
+# "play APP" shows an app's icon and starts its animation, "played FRAMES FPS" checks when each frame
+# was drawn, "ended FRAMES" that the still picture came after so many, "decoded N" how many pictures
+# were since the last time, "still APP RED" the picture an app gets.
+cfg noanim=0 hold=1 clock=14:41 date=2026-12-06 lang=en theme=dark build=fixed free=fixed
+status batt=76 card=0 play=none charging=0 locked=0
+ui icon_art install {root}/test/ui/icons/moving.7cicons
+ui icon_art play two
+wait 600
+ui icon_art played 2 8
+ui icon_art play three
+wait 600
+ui icon_art played 3 12
+ui icon_art play twelve
+wait 2500
+ui icon_art played 12 6
+# --- Ten icons passed over quickly: the still picture and one frame each; nothing after leaving
+ui icon_art decoded
+ui icon_art play pass0
+ui icon_art play pass1
+ui icon_art play pass2
+ui icon_art play pass3
+ui icon_art play pass4
+ui icon_art play pass5
+ui icon_art play pass6
+ui icon_art play pass7
+ui icon_art play pass8
+ui icon_art play pass9
+ui icon_art leave
+ui icon_art decoded 20
+wait 600
+ui icon_art decoded 0
+ui icon_art ended 1
+# --- Every frame takes 60 ms to decode: the time doesn't add up
+ui icon_art slow 60 1
+ui icon_art play slow
+wait 2000
+ui icon_art played 12 8
+# --- A frame that takes longer than its time or can't be decoded: the still picture, no retry
+ui icon_art decoded
+ui icon_art slow 200 4      # the still picture, frames 1 and 2, then 3
+ui icon_art play late
+wait 1200
+ui icon_art ended 2
+ui icon_art decoded 4
+ui icon_art slow 200 2
+ui icon_art play late1
+wait 1200
+ui icon_art ended 0
+ui icon_art decoded 2
+ui icon_art broken 4
+ui icon_art play broken
+wait 1200
+ui icon_art ended 2
+ui icon_art decoded 4
+ui icon_art broken 2
+ui icon_art play broken1
+wait 1200
+ui icon_art ended 0
+ui icon_art decoded 2
+ui icon_art broken 0
+# --- A package's name with a dot: "app." and the name; the name alone, as before
+ui icon_art still com.foo 20
+ui icon_art still com.foo_bar 21
+ui icon_art still com.old_name 22
+ui icon_art still plain 23
+ui icon_art still menu.extras 24
+ui icon_art still com.none 0
+# --- Reset settings: a pack in use; then a pack and a scheme that are chosen but didn't load
+ui icon_art stored test.moving
+ui icon_art reset
+ui icon_art gone test.moving
+ui icon_art missing
+ui icon_art stored test.lost
+ui icon_art stored user.lost
+ui icon_art reset
+ui icon_art gone test.lost
+ui icon_art gone user.lost

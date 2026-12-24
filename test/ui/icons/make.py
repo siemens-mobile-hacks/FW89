@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
 """Draws the icon packs of the tests, shapes.7cicons (apps, with an animation), more.7cicons (apps, the
-rest from Shapes), masks.7cicons (system icons) and bars.7cicons (status bar), beside this file. make.py [DIR]
+rest from Shapes), masks.7cicons (system icons), bars.7cicons (status bar) and moving.7cicons
+(test/host/ui/icon_art.c's), beside this file. make.py [DIR]
 """
 import json
 import struct
@@ -80,6 +81,21 @@ def packs():
                 files[path] = png(size, shape(look, (0, 0, 0)))
                 resources.setdefault(key, {})[str(size)] = path
         yield name, pack(manifest(ident, kind, resources, name=name.title(), monochrome=True), files)
+    # Frame I is one colour, red 8 * I; a still picture's red is 8 * 31, or 8 * (20 + N) for a package.
+    files, resources, moving = {}, {}, {}
+    for app, count, fps in (('two', 2, 8), ('three', 3, 12), ('twelve', 12, 6), ('slow', 12, 8),
+                            ('late', 6, 8), ('broken', 6, 8), ('late1', 6, 8), ('broken1', 6, 8),
+                            *((f'pass{i}', 12, 6) for i in range(10))):
+        key = f'app.org.7cmos.{app}'
+        resources[key] = 31
+        moving[key] = {'24': {'fps': fps, 'frames': [f'icons/{i}.png' for i in range(1, count + 1)]}}
+    for n, key in enumerate(('app.com.foo', 'app.com.foo_bar', 'com.old-name', 'app.plain', 'menu.folder')):
+        resources[key] = 20 + n
+    for i in [*range(1, 13), *resources.values()]:
+        files[f'icons/{i}.png'] = png(24, lambda x, y, red=8 * i: (red, 0, 0, 255))
+    yield 'moving', pack(manifest('test.moving', 'application_icons',
+                                  {key: {'24': f'icons/{i}.png'} for key, i in resources.items()},
+                                  name='Moving', schema_version=2, animations=moving), files)
 
 
 if __name__ == '__main__':
