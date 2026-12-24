@@ -800,6 +800,26 @@ A0E0FF42 refuses a packet request.
 The expiry of T3164 (A0D8B484) and of T3168 (A0D8B49E) counts an attempt and releases the TBFs of
 both directions; A0D8DF0A gives up after more than three.
 
+### GPRS attach and PDP retries on EL71
+
+* Attach: A0EF4670 sends the request again on T3310 (15 s), five times in all. A0EF3E2A counts the
+  failed attempt; below five (A0D3A262) A0D39C96 starts T3311 (15 s), else A0EF4854 deletes the GPRS
+  registration and starts T3302. A0D87BD0 gives T3302: the network's value, 720 s without one
+  (A0E0A18C drops the old one when the element is missing).
+* Attach reject (A0EF3E84): causes 3, 6, 7 and 8 end GPRS service, 11 to 15 wait for another network
+  or area, all others count as a failed attempt.
+* Routing area update: T3330 five times (A0D874F8), T3311 between five attempts (A0D86AA8), then
+  T3302. The reject is handled at A0D86B14: 9 and 10 attach again. LLC resumes at A0D86CB0.
+* Detach by the network (A0E091E0): answered, then "re-attach required" attaches at once, an IMSI
+  detach and cause 2 leave the phone attached, the other causes act as in a reject.
+* Detach by the phone: T3321 five times, then the detach is taken as done (A0EF382A); a power-off
+  detach waits for nothing (A0D868E6).
+* PDP context: T3380 five times (A0D99164), then the failure is reported; T3390 likewise (A0D99354).
+  A deactivation by the network is accepted (A0D996F0), an unexpected message answered with SM STATUS
+  (A0D93BFA). The stock activates a context only for an application, never again by itself.
+* A0D3CD80 gives the phone's own transactions the identifiers 0 to 6, and A0E0A7D6 encodes them with
+  the flag bit 0: the first octet of the first request is 0x0A.
+
 ### Deferring RR establishment for pending packet responses
 
 The EL71 path from `gprs_grr_match_packet_page` at A0D8ACF4 and
