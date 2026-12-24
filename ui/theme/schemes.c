@@ -155,6 +155,10 @@ static bool valid(const char *path, void *ctx) {
 
 static struct ui_scheme *load_installed(const char *id, int *ret) {
 	char path[PATH_LEN];
+	if (UI_SHELL_ONLY) {
+		*ret = -ENOENT;
+		return NULL;
+	}
 	file_path(path, id);
 	*ret = safefile_recover(path, valid, NULL);
 	if (*ret < 0)
