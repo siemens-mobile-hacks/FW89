@@ -84,6 +84,7 @@ static inline size_t java_suite_len(const char *file) {
 #define JAVA_HEAP_RESERVE_BYTES  (1536u * 1024u) /* left free besides the heap: VM, services */
 #endif
 #define JAVA_OUTPUT_BYTES     4096 /* the output buffer: the newest lines are kept */
+#define JAVA_OUTPUT_MS        300  /* a running CLDC program's output is announced this often */
 #define JAVA_MIDLET_STOP_MS   1000 /* how long a MIDlet gets to end before the VM stops */
 #define JAVA_VM_STOP_MS       2000 /* how long the stopped VM gets to end before it is stuck */
 #define JAVA_VM_PRIORITY     50 /* SCHED_FIFO, below the UI's and the system's 100: a MIDlet that

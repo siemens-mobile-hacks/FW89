@@ -18,6 +18,7 @@
 
 #include "bus/bus.h"
 #include "java/java.h"
+#include "output_rate.h"
 #include "java_internal.h"
 #include "jpeg.h"
 #include "keyscan.h"
@@ -809,6 +810,25 @@ static void test_output(void) {
 	CHECK_INT(java_output_read(out, sizeof(out)), 0);
 }
 
+/* A program that prints without a pause for 3 s, then a last line and silence. */
+static void test_output_rate(void) {
+	struct java_output_rate r = {0};
+	int announced = 0;
+	CHECK_INT(java_output_due(&r, 5), -1);
+	for (long long t = 1000; t < 4000; t++) {
+		r.fresh = true;
+		long due = java_output_due(&r, t);
+		CHECK(due >= 0 && due <= JAVA_OUTPUT_MS);
+		CHECK(t != 1000 || due == 0);
+		announced += due == 0;
+	}
+	CHECK_INT(announced, 3000 / JAVA_OUTPUT_MS);
+	CHECK(r.fresh);
+	long left = java_output_due(&r, 4000);
+	CHECK(left == 0 || java_output_due(&r, 4000 + left) == 0);
+	CHECK_INT(java_output_due(&r, 9000), -1);
+}
+
 int main(int argc, char **argv) {
 	static const struct {
 		const char *name;
@@ -819,6 +839,7 @@ int main(int argc, char **argv) {
 	        {"inflate", test_inflate}, {"fill", test_fill}, {"paths", test_paths},
 	        {"kinds", test_kinds}, {"descriptors", test_descriptors}, {"suite", test_suite},
 	        {"list", test_list}, {"class_path", test_class_path}, {"output", test_output},
+	        {"output_rate", test_output_rate},
 	};
 	if (!mkdtemp(dir))
 		return 1;

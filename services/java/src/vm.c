@@ -44,6 +44,7 @@
 #include "java/java.h"
 #include "java_internal.h"
 #include "inflate.h"
+#include "output_rate.h"
 #include "path_text.h"
 #include "vm_heap.h"
 #include "vm_report.h"
@@ -80,7 +81,14 @@ static struct {
 	bool stopped; /* stop_vm() ran */
 	bool exited; /* JVMSPI_Exit was called: a fatal error, the VM cannot go on */
 	int exit_code;
+	bool live; /* a CLDC program: its output is announced while it runs. Nobody reads a MIDlet's. */
+	struct java_output_rate output;
 } running;
+
+static void output(const char *s, size_t n) {
+	java_output_write(s, n);
+	running.output.fresh = running.live;
+}
 
 #define BODY_STACK_BYTES (JAVA_VM_STACK_BYTES + 64u * 1024u) /* the VM's frames and its own */
 
@@ -330,7 +338,7 @@ void vm_stop(void) {
 }
 
 void JVMSPI_PrintRaw(const char *s, int length) {
-	java_output_write(s, (size_t)length);
+	output(s, (size_t)length);
 #ifdef FW89_DEBUG
 	/* Debug images also log what the VM says: its error reports stop the phone, and the
 	 emulator tests expect a program's lines on the console. */
@@ -494,6 +502,15 @@ void JVMSPI_CheckEvents(JVMSPI_BlockedThreadInfo *blocked_threads, int blocked_t
 	long ms = midp_next_deadline();
 	if (timeout >= 0 && (ms < 0 || timeout < ms))
 		ms = timeout;
+	if (running.output.fresh) {
+		struct timespec now;
+		clock_gettime(CLOCK_MONOTONIC, &now);
+		long due = java_output_due(&running.output, now.tv_sec * 1000LL + now.tv_nsec / 1000000);
+		if (due == 0)
+			java_output_notify(running.bus);
+		else if (ms < 0 || due < ms)
+			ms = due;
+	}
 	/* The wait ends by itself at least every second: a deadline the VM keeps to itself
 	   must not be missed. */
 	if (ms < 0 || ms > 1000)
@@ -511,8 +528,8 @@ void JVMSPI_CheckEvents(JVMSPI_BlockedThreadInfo *blocked_threads, int blocked_t
 static void report(const char *class_name, int class_len, const char *message) {
 	char line[160];
 	vm_report_line(line, sizeof(line), class_name, class_len, message);
-	java_output_write(line, strlen(line));
-	java_output_write("\n", 1);
+	output(line, strlen(line));
+	output("\n", 1);
 }
 
 int JVMSPI_HandleUncaughtException(const int isolate_id, const char *exception_class_name,
@@ -533,7 +550,7 @@ int JVMSPI_HandleOutOfMemory(const int isolate_id, const int limit, const int re
 	(void)isolate_id;
 	snprintf(line, sizeof(line), "Out of memory: limit %d reserve %d used %d asked %d\n", limit,
 	        reserve, used, alloc_size);
-	java_output_write(line, strlen(line));
+	output(line, strlen(line));
 	if ((flags & JVMSPI_LAST_THREAD) && (flags & JVMSPI_ABORT)) {
 		*exit_code = 1;
 		return JVMSPI_ABORT;
@@ -583,6 +600,7 @@ int vm_run(struct bus *bus, const char *path, const char *main) {
 	java_path_utf16(cp, classpath);
 
 	running.bus = bus;
+	running.live = !midlet;
 #ifdef FW89_DEBUG
 	/* A file named "trace" in JAVA_OWN_DIR switches on the VM's trace of the classes and the
 	   jars it loads; the debug console shows it (JVMSPI_PrintRaw). */

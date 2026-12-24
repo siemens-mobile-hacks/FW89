@@ -48,7 +48,7 @@ struct state {
 	fw89_el image; /* the MIDlet's frame on it; -1 until the MIDlet has drawn */
 	unsigned frame;
 	bool midlet_shown;  /* the run screen shows a MIDlet's frame, not a program's output */
-	bool ended;        /* that MIDlet ended by itself */
+	bool ended;        /* the run is over; its screen stays */
 	bool show_pending; /* a start from the console: the next Java event shows the screen */
 	bool keep;         /* a run's screen goes because the next one comes: its run goes on */
 	bool started;      /* the run screen's run was started here (leaving it stops it) */
@@ -276,23 +276,23 @@ static void output_build(fw89_screen *s) {
 	fw89_app *app = fw89_screen_app(s);
 	struct state *st = fw89_app_data(app);
 	fw89_title_data(s, st->current.name);
-	fw89_softkeys(s, st->started ? fw89_tr("j2me.stop") : NULL, FW89_ICON_NONE, fw89_tr("ui.back"));
-	struct fw89_java_status js;
-	if (fw89_java_status(&js) == 0 && js.state == FW89_JAVA_RUNNING)
+	bool runs = st->started && !st->ended;
+	fw89_softkeys(s, runs ? fw89_tr("j2me.stop") : NULL, FW89_ICON_NONE, fw89_tr("ui.back"));
+	if (runs)
 		fw89_title_pill(s, fw89_tr("j2me.running"));
 	if (st->len == 0)
-		fw89_empty(s, FW89_ICON_CARDS, st->current.main, fw89_tr("j2me.waiting"));
+		fw89_empty(s, FW89_ICON_CARDS, st->current.main,
+		        fw89_tr(st->ended ? "j2me.ended" : "j2me.waiting"));
 	else
 		fw89_textview(s, st->text);
 }
 
 static bool output_key(fw89_screen *s, const struct fw89_key *k) {
-	if (k->type != FW89_KEY_PRESS || k->role != FW89_ROLE_SOFT_LEFT ||
-	        !((struct state *)fw89_app_data(fw89_screen_app(s)))->started)
+	struct state *st = fw89_app_data(fw89_screen_app(s));
+	if (k->type != FW89_KEY_PRESS || k->role != FW89_ROLE_SOFT_LEFT || !st->started || st->ended)
 		return false;
 	fw89_java_stop();
 	fw89_toast(fw89_tr("j2me.stopping"), FW89_ICON_INFO);
-	(void)s;
 	return true;
 }
 
@@ -308,11 +308,12 @@ static void output_destroy(fw89_screen *s) {
 	}
 }
 
-/* The output so far, on the screen: the newest TEXT_MAX bytes. */
-static void drain(fw89_app *app) {
+/* The output so far, on the screen: the newest TEXT_MAX bytes. Changed: the screen is made again
+   even without new output. */
+static void drain(fw89_app *app, bool changed) {
 	struct state *st = fw89_app_data(app);
 	char buf[256];
-	int n, total = 0;
+	int n;
 
 	while ((n = fw89_java_output(buf, sizeof(buf))) > 0) {
 		for (int i = 0; i < n; i++) {
@@ -324,11 +325,11 @@ static void drain(fw89_app *app) {
 				st->len = TEXT_MAX - TEXT_MAX / 2;
 			}
 			st->text[st->len++] = (char)c;
-			total++;
+			changed = true;
 		}
 		st->text[st->len] = 0;
 	}
-	if (total && st->run_screen)
+	if (changed && st->run_screen)
 		fw89_screen_rebuild(st->run_screen);
 }
 
@@ -509,8 +510,9 @@ static void event(const struct fw89_event *ev, void *ctx) {
 				 * (a MIDlet that fails to start says why). */
 				fw89_screen_pop(st->run_screen);
 				st->midlet_shown = false;
+				st->ended = true;
 				show(st);
-				drain(app);
+				drain(app, false);
 				return;
 			}
 			/* The MIDlet ended by itself: its last frame stays, a key goes back. */
@@ -526,7 +528,12 @@ static void event(const struct fw89_event *ev, void *ctx) {
 		}
 		st->frame = (unsigned)fw89_java_frame_show(st->run_screen, st->image);
 	} else {
-		drain(app);
+		struct fw89_java_status js;
+		bool over = st->started && fw89_java_status(&js) == 0 && js.state != FW89_JAVA_RUNNING &&
+		            js.state != FW89_JAVA_STUCK;
+		bool changed = over && !st->ended;
+		st->ended |= over;
+		drain(app, changed);
 	}
 }
 
