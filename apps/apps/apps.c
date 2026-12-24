@@ -234,6 +234,7 @@ static void list_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	        : it.kind == FW89_MODULE_CONSOLE   ? FW89_ICON_CARET_RIGHT
 	        : it.kind == FW89_MODULE_LIBRARY   ? FW89_ICON_CARDS
 	                                           : FW89_ICON_FOLDER_SIMPLE;
+	r->app = it.name;
 	r->label = it.title ? it.title : it.name;
 	if (it.state != FW89_STORE_READY) {
 		r->sub = state_text(&it, sub, sizeof(sub));

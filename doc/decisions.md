@@ -1339,3 +1339,15 @@ so one file works in both. FW89's own look is one more built-in scheme and stays
 - Installed files are kept as they came: a token this firmware doesn't know survives an export.
 
 Details: [ui/themes.md](ui/themes.md).
+
+## D149. Icon packs are 7cmOS's
+
+FW89 reads 7cmOS's `.7cicons` files as they are, like its colour schemes (D148). Its own icons stay
+fonts: they follow the text colour and need no memory, and an icon a pack lacks is always there.
+
+- 7cmOS's built-in packs aren't in FW89. A file that falls back on one gets FW89's icons.
+- No trial before keeping, unlike a colour scheme: icons don't make the screen unreadable.
+- `struct fw89_row` has a field for the app a row stands for, so the pictures are the firmware's and an
+  app needs no call for them. Packages built with the structure before it still run.
+
+Details: [ui/icon-packs.md](ui/icon-packs.md).

@@ -52,6 +52,7 @@ line here; one about the hardware gets it in [hw/README.md](hw/README.md).
 |---|---|
 | [ui/README.md](ui/README.md) | every screen and key, the status bar, theme, icons, fonts |
 | [ui/themes.md](ui/themes.md) | colour schemes, the `.7cscheme` format shared with 7cmOS |
+| [ui/icon-packs.md](ui/icon-packs.md) | icon packs, the `.7cicons` format shared with 7cmOS |
 | [ui/stock-t9.md](ui/stock-t9.md) | how the stock's predictive editor behaves |
 | [display-path.md](display-path.md) | the ways from pixels to the panel, and measuring them |
 | [../sdk/README.md](../sdk/README.md) | the SDK's calls |

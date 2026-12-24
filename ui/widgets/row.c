@@ -259,7 +259,11 @@ static lv_obj_t *make_row(lv_obj_t *parent, const struct fw89_row *r, bool f, bo
 	}
 
 	/* Leading part */
-	if (r->kind == FW89_ROW_MENU && r->icon != FW89_ICON_NONE) {
+	int32_t app_px = menu ? UI_TILE : ui_icon_px(UI_IS_LIST);
+	lv_obj_t *app = ui_app_icon(row, r->app, (unsigned)app_px, UI_C_MENU_ICON);
+	if (app) {
+		tint(app, f, menu ? UI_C_MENU_ICON : UI_C_LIST_ICON, LV_OPA_COVER, dim);
+	} else if (r->kind == FW89_ROW_MENU && r->icon != FW89_ICON_NONE) {
 		lv_obj_t *tile = ui_box(row);
 		lv_obj_set_size(tile, UI_TILE, UI_TILE);
 		lv_obj_set_style_radius(tile, UI_RADIUS_M, 0);

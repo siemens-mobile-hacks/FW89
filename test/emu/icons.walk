@@ -1,0 +1,34 @@
+# SPDX-License-Identifier: MIT
+# Icon packs installed from the card through Files (test/emu/themes_test.py --icons, which does the
+# "@" lines). The card: Icons/bars.7cicons and Icons/shapes.7cicons.
+cfg noanim=1 hold=1 clock=14:41 date=2026-12-07 lang=en theme=dark
+status batt=76 charging=0
+key center
+key 0
+expect files/drives
+key down
+key center                      # the card: Icons
+key center                      # Icons
+expect files/folder
+key center                      # bars.7cicons
+expect settings/icon-pack-install
+key soft_left
+@wait files/folder+toast 20
+key down
+key center                      # shapes.7cicons
+expect settings/icon-pack-install
+shot install
+key soft_left
+@wait files/folder+toast 20
+shot installed
+@restart
+cfg noanim=1 hold=1 clock=14:41 date=2026-12-07 lang=en theme=dark
+status batt=76 charging=0
+key center
+shot restarted                  # the menu with both packs
+key star
+shot other                      # Other: the pack's pictures, FW89's for the rest
+@reset
+key end
+key center
+shot reset

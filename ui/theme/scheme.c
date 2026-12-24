@@ -5,13 +5,12 @@
  * colours resolve to is 7cmOS's behaviour; tools/ui/theme_model.py is the same in Python.
  */
 #define UI_THEME_TABLES
+#include "ui/json.h"
 #include "ui/scheme.h"
 
 #include <errno.h>
 #include <stdlib.h>
 #include <string.h>
-
-#include <text/text.h>
 
 #define COUNT(a) (sizeof(a) / sizeof((a)[0]))
 
@@ -126,53 +125,19 @@ static unsigned low_contrast(const uint32_t *palette) {
 	return n;
 }
 
-/* --- JSON ----------------------------------------------------------------------------------- */
-
-/*
- * A strict reader (RFC 8259) in one pass over the text. Strings are decoded in place, where they
- * can only become shorter. The names of the open objects' members are kept on a stack, so that a
- * name used twice in an object is found.
- */
-#define DEPTH_MAX 32
-
-struct string {
-	const char *s;
-	size_t len;
-};
-
-enum json_type {
-	J_OBJECT,
-	J_ARRAY,
-	J_STRING,
-	J_INTEGER,
-	J_REAL,
-	J_WORD, /* true, false */
-	J_NULL,
-};
-
-struct value {
-	enum json_type type;
-	struct string str; /* J_STRING */
-	int integer;       /* J_INTEGER, cut to 1000 */
-};
+/* --- A scheme's members --------------------------------------------------------------------- */
 
 /* Which object of the file a member is in. */
 enum where {
+	IN_OTHER,
 	IN_FILE,
 	IN_VARIANTS,
 	IN_COMMON,
 	IN_DARK,
 	IN_LIGHT,
-	IN_OTHER,
 };
 
 struct reader {
-	char *p, *end;
-	unsigned depth;
-	struct string *names;
-	size_t names_n, names_cap;
-	int error; /* of the text: -EBADMSG or -ENOMEM */
-
 	int version; /* -1 without an integer schema_version */
 	bool bad_structure, bad_value, has_variants;
 	bool has_id, has_name, has_version;
@@ -180,255 +145,22 @@ struct reader {
 	struct layer *common, *variant[2];
 };
 
-static bool is_string(const struct string *s, const char *text) {
-	return s->len == strlen(text) && !memcmp(s->s, text, s->len);
-}
-
-static bool failed(struct reader *r, int error) {
-	if (!r->error)
-		r->error = error;
-	return false;
-}
-
-static void skip_space(struct reader *r) {
-	while (r->p < r->end && (*r->p == ' ' || *r->p == '\t' || *r->p == '\n' || *r->p == '\r'))
-		r->p++;
-}
-
-static bool take(struct reader *r, char c) {
-	if (r->p >= r->end || *r->p != c)
-		return false;
-	r->p++;
-	return true;
-}
-
-static int hex_digit(char c) {
-	return c >= '0' && c <= '9'   ? c - '0'
-	       : c >= 'a' && c <= 'f' ? c - 'a' + 10
-	       : c >= 'A' && c <= 'F' ? c - 'A' + 10
-	                              : -1;
-}
-
-/* The four digits of a \u escape, or -1. */
-static int32_t unicode_escape(struct reader *r) {
-	int32_t v = 0;
-	if (r->end - r->p < 4)
-		return -1;
-	for (int i = 0; i < 4; i++) {
-		int d = hex_digit(r->p[i]);
-		if (d < 0)
-			return -1;
-		v = v << 4 | d;
-	}
-	r->p += 4;
-	return v;
-}
-
-/* After the opening quote. */
-static bool read_string(struct reader *r, struct string *out) {
-	char *to = r->p;
-	out->s = to;
-	while (r->p < r->end) {
-		char c = *r->p++;
-		if (c == '"') {
-			out->len = (size_t)(to - out->s);
-			return true;
-		}
-		if ((unsigned char)c < 0x20)
-			break;
-		if (c != '\\') {
-			*to++ = c;
-			continue;
-		}
-		if (r->p >= r->end)
-			break;
-		c = *r->p++;
-		static const char from[] = "\"\\/bfnrt", plain[] = "\"\\/\b\f\n\r\t";
-		const char *at = c ? strchr(from, c) : NULL;
-		if (at) {
-			*to++ = plain[at - from];
-			continue;
-		}
-		int32_t cp = c == 'u' ? unicode_escape(r) : -1;
-		if (cp < 0)
-			break;
-		if (cp >= 0xD800 && cp < 0xDC00 && r->end - r->p >= 6 && r->p[0] == '\\' &&
-		        r->p[1] == 'u') {
-			char *back = r->p;
-			r->p += 2;
-			int32_t low = unicode_escape(r);
-			if (low >= 0xDC00 && low < 0xE000)
-				cp = 0x10000 + ((cp - 0xD800) << 10) + (low - 0xDC00);
-			else
-				r->p = back;
-		}
-		if (cp >= 0xD800 && cp < 0xE000)
-			cp = 0xFFFD;
-		char utf8[4];
-		size_t n = (size_t)tx_utf8_encode((uint32_t)cp, utf8);
-		memcpy(to, utf8, n);
-		to += n;
-	}
-	return failed(r, -EBADMSG);
-}
-
-static bool digits(struct reader *r) {
-	char *start = r->p;
-	while (r->p < r->end && *r->p >= '0' && *r->p <= '9')
-		r->p++;
-	return r->p > start;
-}
-
-static bool read_number(struct reader *r, struct value *v) {
-	bool minus = take(r, '-');
-	char *start = r->p;
-	if (!digits(r) || (*start == '0' && r->p - start > 1))
-		return failed(r, -EBADMSG);
-	v->type = J_INTEGER;
-	v->integer = 0;
-	for (char *c = start; c < r->p && v->integer < 1000; c++)
-		v->integer = v->integer * 10 + *c - '0';
-	if (minus)
-		v->integer = -v->integer;
-	if (take(r, '.')) {
-		v->type = J_REAL;
-		if (!digits(r))
-			return failed(r, -EBADMSG);
-	}
-	if (take(r, 'e') || take(r, 'E')) {
-		v->type = J_REAL;
-		if (!take(r, '+'))
-			take(r, '-');
-		if (!digits(r))
-			return failed(r, -EBADMSG);
-	}
-	return true;
-}
-
-static bool read_word(struct reader *r, const char *word) {
-	size_t n = strlen(word);
-	if ((size_t)(r->end - r->p) < n || memcmp(r->p, word, n))
-		return failed(r, -EBADMSG);
-	r->p += n;
-	return true;
-}
-
-static int compare_strings(const void *a, const void *b) {
-	const struct string *x = a, *y = b;
-	int d = memcmp(x->s, y->s, x->len < y->len ? x->len : y->len);
-	return d ? d : (x->len > y->len) - (x->len < y->len);
-}
-
-static bool push_name(struct reader *r, const struct string *name) {
-	if (r->names_n == r->names_cap) {
-		size_t cap = r->names_cap ? r->names_cap * 2 : 64;
-		struct string *more = realloc(r->names, cap * sizeof(*more));
-		if (!more)
-			return failed(r, -ENOMEM);
-		r->names = more;
-		r->names_cap = cap;
-	}
-	r->names[r->names_n++] = *name;
-	return true;
-}
-
-static bool read_value(struct reader *r, enum where where, struct value *v);
-static enum where object_of(enum where where, const struct string *name);
-static void member(
-        struct reader *r, enum where where, const struct string *name, const struct value *v);
-
-static bool read_object(struct reader *r, enum where where) {
-	size_t first = r->names_n;
-	skip_space(r);
-	if (take(r, '}'))
-		return true;
-	do {
-		struct string name;
-		struct value v;
-		skip_space(r);
-		if (!take(r, '"'))
-			return failed(r, -EBADMSG);
-		if (!read_string(r, &name) || !push_name(r, &name))
-			return false;
-		skip_space(r);
-		if (!take(r, ':'))
-			return failed(r, -EBADMSG);
-		if (!read_value(r, object_of(where, &name), &v))
-			return false;
-		member(r, where, &name, &v);
-		skip_space(r);
-	} while (take(r, ','));
-	if (!take(r, '}'))
-		return failed(r, -EBADMSG);
-	qsort(r->names + first, r->names_n - first, sizeof(r->names[0]), compare_strings);
-	for (size_t i = first; i < r->names_n; i++)
-		if (memchr(r->names[i].s, 0, r->names[i].len) ||
-		        (i > first && !compare_strings(&r->names[i - 1], &r->names[i])))
-			r->bad_structure = true;
-	r->names_n = first;
-	return true;
-}
-
-static bool read_array(struct reader *r) {
-	skip_space(r);
-	if (take(r, ']'))
-		return true;
-	do {
-		struct value v;
-		if (!read_value(r, IN_OTHER, &v))
-			return false;
-		skip_space(r);
-	} while (take(r, ','));
-	return take(r, ']') || failed(r, -EBADMSG);
-}
-
-static bool read_value(struct reader *r, enum where where, struct value *v) {
-	skip_space(r);
-	if (r->p >= r->end || r->depth >= DEPTH_MAX)
-		return failed(r, -EBADMSG);
-	bool ok;
-	switch (*r->p) {
-		case '{':
-		case '[':
-			v->type = *r->p++ == '{' ? J_OBJECT : J_ARRAY;
-			r->depth++;
-			ok = v->type == J_OBJECT ? read_object(r, where) : read_array(r);
-			r->depth--;
-			return ok;
-		case '"':
-			r->p++;
-			v->type = J_STRING;
-			return read_string(r, &v->str);
-		case 't':
-			v->type = J_WORD;
-			return read_word(r, "true");
-		case 'f':
-			v->type = J_WORD;
-			return read_word(r, "false");
-		case 'n':
-			v->type = J_NULL;
-			return read_word(r, "null");
-		default:
-			return read_number(r, v);
-	}
-}
-
-/* --- A scheme's members --------------------------------------------------------------------- */
-
-static enum where object_of(enum where where, const struct string *name) {
-	if (where == IN_FILE && is_string(name, "variants"))
+static int object_of(void *ctx, int where, const struct json_string *name) {
+	(void)ctx;
+	if (where == IN_FILE && json_is(name, "variants"))
 		return IN_VARIANTS;
-	if (where == IN_FILE && is_string(name, "common"))
+	if (where == IN_FILE && json_is(name, "common"))
 		return IN_COMMON;
-	if (where == IN_VARIANTS && is_string(name, "dark"))
+	if (where == IN_VARIANTS && json_is(name, "dark"))
 		return IN_DARK;
-	if (where == IN_VARIANTS && is_string(name, "light"))
+	if (where == IN_VARIANTS && json_is(name, "light"))
 		return IN_LIGHT;
 	return IN_OTHER;
 }
 
 /* A text of the file's metadata; an optional one may be empty or null. */
-static bool text(struct reader *r, const struct value *v, char *out, size_t cap, bool optional) {
+static bool text(
+        struct reader *r, const struct json_value *v, char *out, size_t cap, bool optional) {
 	if (v->type == J_NULL && optional)
 		return false;
 	bool ok = v->type == J_STRING && v->str.len < cap && (optional || v->str.len);
@@ -448,13 +180,13 @@ static bool user_id(const char *id) {
 	       !id[strspn(id, "abcdefghijklmnopqrstuvwxyz0123456789._-")];
 }
 
-static bool parse_color(const struct value *v, bool alpha, uint32_t *argb) {
+static bool parse_color(const struct json_value *v, bool alpha, uint32_t *argb) {
 	if (v->type != J_STRING || (v->str.len != 7 && !(alpha && v->str.len == 9)) ||
 	        v->str.s[0] != '#')
 		return false;
 	uint32_t n = 0;
 	for (size_t i = 1; i < v->str.len; i++) {
-		int d = hex_digit(v->str.s[i]);
+		int d = json_hex_digit(v->str.s[i]);
 		if (d < 0)
 			return false;
 		n = n << 4 | (uint32_t)d;
@@ -463,8 +195,8 @@ static bool parse_color(const struct value *v, bool alpha, uint32_t *argb) {
 	return true;
 }
 
-static void color_member(
-        struct reader *r, struct layer *layer, const struct string *name, const struct value *v) {
+static void color_member(struct reader *r, struct layer *layer, const struct json_string *name,
+        const struct json_value *v) {
 	char token[64];
 	int c = -ENOENT;
 	if (name->len < sizeof(token)) {
@@ -480,41 +212,43 @@ static void color_member(
 		r->bad_value = true;
 }
 
-static void file_member(struct reader *r, const struct string *name, const struct value *v) {
+static void file_member(
+        struct reader *r, const struct json_string *name, const struct json_value *v) {
 	struct fw89_theme_info *i = r->info;
-	if (is_string(name, "schema_version")) {
+	if (json_is(name, "schema_version")) {
 		r->version = v->type == J_INTEGER ? v->integer : -1;
 		if (v->type == J_INTEGER && r->version == -1)
 			r->version = -2;
-	} else if (is_string(name, "id")) {
+	} else if (json_is(name, "id")) {
 		r->has_id = text(r, v, i->id, sizeof(i->id), false) && user_id(i->id);
-	} else if (is_string(name, "name")) {
+	} else if (json_is(name, "name")) {
 		r->has_name = text(r, v, i->name, sizeof(i->name), false);
-	} else if (is_string(name, "version")) {
+	} else if (json_is(name, "version")) {
 		r->has_version = text(r, v, i->version, sizeof(i->version), false);
-	} else if (is_string(name, "author")) {
+	} else if (json_is(name, "author")) {
 		text(r, v, i->author, sizeof(i->author), true);
-	} else if (is_string(name, "license")) {
+	} else if (json_is(name, "license")) {
 		text(r, v, i->licence, sizeof(i->licence), true);
-	} else if (is_string(name, "description")) {
+	} else if (json_is(name, "description")) {
 		text(r, v, i->description, sizeof(i->description), true);
-	} else if (is_string(name, "inherits")) {
+	} else if (json_is(name, "inherits")) {
 		text(r, v, i->parent, sizeof(i->parent), true);
-	} else if (is_string(name, "common")) {
+	} else if (json_is(name, "common")) {
 		r->bad_structure |= v->type != J_OBJECT;
-	} else if (is_string(name, "variants")) {
+	} else if (json_is(name, "variants")) {
 		r->has_variants = v->type == J_OBJECT;
 	}
 }
 
 static void member(
-        struct reader *r, enum where where, const struct string *name, const struct value *v) {
+        void *ctx, int where, const struct json_string *name, const struct json_value *v) {
+	struct reader *r = ctx;
 	switch (where) {
 		case IN_FILE:
 			file_member(r, name, v);
 			break;
 		case IN_VARIANTS: {
-			enum where variant = object_of(where, name);
+			int variant = object_of(r, where, name);
 			if (variant == IN_OTHER || v->type != J_OBJECT)
 				r->bad_structure = true;
 			else
@@ -533,20 +267,17 @@ static void member(
 	}
 }
 
-static int read_scheme(struct reader *r) {
-	struct value v;
-	if (read_value(r, IN_FILE, &v)) {
-		skip_space(r);
-		if (r->p != r->end)
-			failed(r, -EBADMSG);
-	}
-	if (r->error)
-		return r->error;
+static int read_scheme(struct reader *r, char *text, size_t size) {
+	struct json_value v;
+	struct json json = {.ctx = r, .enter = object_of, .member = member};
+	int ret = json_read(&json, text, size, IN_FILE, &v);
+	if (ret)
+		return ret;
 	if (v.type != J_OBJECT || r->version == -1)
 		return -EBADMSG;
 	if (r->version != 1)
 		return -EPROTONOSUPPORT;
-	if (r->bad_structure || !r->has_variants)
+	if (json.bad_names || r->bad_structure || !r->has_variants)
 		return -EBADMSG;
 	if (r->bad_value || !r->has_id || !r->has_name || !r->has_version || !r->info->modes)
 		return -EINVAL;
@@ -555,19 +286,14 @@ static int read_scheme(struct reader *r) {
 
 int ui_scheme_parse(char *json, size_t size, struct ui_scheme *out) {
 	memset(out, 0, sizeof(*out));
-	if (!size || memchr(json, 0, size) || !tx_utf8_valid(json, size))
-		return -EBADMSG;
 	struct layer *layers = calloc(3, sizeof(*layers));
 	if (!layers)
 		return -ENOMEM;
-	struct reader r = {.p = json,
-	        .end = json + size,
-	        .version = -1,
+	struct reader r = {.version = -1,
 	        .info = &out->info,
 	        .common = &layers[0],
 	        .variant = {&layers[1], &layers[2]}};
-	int ret = read_scheme(&r);
-	free(r.names);
+	int ret = read_scheme(&r, json, size);
 	if (!ret) {
 		if (!out->info.parent[0])
 			strcpy(out->info.parent, "builtin.base");

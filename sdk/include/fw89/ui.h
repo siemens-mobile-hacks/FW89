@@ -129,7 +129,9 @@ enum fw89_row_tail {
 #define FW89_ROW_IMAGE  0x20 /* the leading icon centred in a picture's square (row.image), so
                                 rows with and without one line up */
 
-#define FW89_STRUCT_V_ROW 1
+/* The firmware's own, cleared for each row: version 2 only added a field. */
+#define FW89_STRUCT_MIN_ROW 1
+#define FW89_STRUCT_V_ROW 2
 struct fw89_row {
 	uint8_t kind;    /* enum fw89_row_kind */
 	uint8_t tail;    /* enum fw89_row_tail */
@@ -148,6 +150,9 @@ struct fw89_row {
 	   size. The pixels must stay until the list is built or refreshed again. NULL for none. */
 	const uint16_t *image;
 	uint16_t image_w, image_h;
+	/* The id of the app the row stands for, or NULL: an icon pack's picture of it is shown in place
+	   of icon. (SDK 0.73) */
+	const char *app;
 };
 
 /* Fills row i; called only for the rows on screen. The row is zeroed with icon = FW89_ICON_NONE
