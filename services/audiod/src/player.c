@@ -170,6 +170,7 @@ struct player {
 	bool no_direct;
 	bool run_direct;
 	unsigned int run_channels; /* the FIFO's, while run_direct */
+	unsigned int sink; /* the wireless sink's rate since playback started on it, 0 */
 	unsigned int direct_cookie;
 
 	/* MIDI (doc/audiod.md "MIDI"): the DSP synth plays the current track instead of the ring.
@@ -874,8 +875,8 @@ static void track_failed(struct player *p, int err) {
  * The current track goes on through the ARM (resampling, EQ, beeps) from where the output is:
  * a seek to that position in the other mode (doc/mp3-dsp.md "Direct output"). After an error
  * direct output stays off until a track is opened (not a gapless next one). Not while the
- * decoder is on the next track already: that one switches once it plays. Returns whether the
- * output's track switched. Lock held, may drop it.
+ * decoder is on the next track already (rewind_next()). Returns whether the output's track
+ * switched. Lock held, may drop it.
  */
 static bool leave_direct(struct player *p, bool error) {
 	p->no_direct |= error;
@@ -942,6 +943,29 @@ static bool rewind_next(struct player *p) {
 }
 
 /*
+ * The DSP can't play the current track: it goes on through the ARM, or else it pauses. The output
+ * loop must not come back with the same granule, as it would never sleep. A DSP held by GSM and
+ * AAC that can't pass through aren't errors: the next tracks go direct again. Lock held, may
+ * drop it.
+ */
+static void direct_failed(struct player *p, int err, bool passthrough) {
+	uint32_t gen = p->gen;
+	bool busy = err == -ENOTSUP && p->cfg.out->direct_ready &&
+	            !p->cfg.out->direct_ready(p->cfg.out_ctx);
+
+	if (passthrough)
+		printf("audiod: AAC passthrough to PCM %d\n", err);
+	else
+		printf("audiod: direct output %s %d\n", busy ? "busy" : "failed", err);
+	wait_not_busy(p);
+	if (gen != p->gen)
+		return; /* flushed meanwhile: what failed is gone */
+	if ((p->cur && p->cur->id != p->pi.id && !rewind_next(p)) ||
+	        !leave_direct(p, !busy && !passthrough))
+		track_failed(p, err);
+}
+
+/*
  * Before the output starts: the current track goes on at the rate the output takes now, by a seek
  * to its position. A stream that can't seek loses what the ring held. A next track that the
  * decoder is in already starts over; it gets its own rate when it plays. Returns false when
@@ -993,6 +1017,22 @@ static bool out_stop(struct player *p) {
 	return true;
 }
 
+/* The output failed: playback pauses, with what the ring holds. Lock held, may drop it. */
+static void output_failed(struct player *p, int err) {
+	emit_error(p, err, AUDIOD_AT_OUTPUT, p->pi.id, AUDIOD_ERROR_OUTPUT);
+	if (p->state == AUDIOD_PLAYING)
+		p->state = AUDIOD_PAUSED;
+	emit_state(p);
+	p->sink = 0;
+	/* A failed write still owns the PCM route and the audio clock request. */
+	out_stop(p);
+}
+
+/* The wireless sink that playback started on has gone: a restart would open the loudspeaker. */
+static bool sink_lost(const struct player *p) {
+	return p->sink && p->cfg.out->preferred_rate() != p->sink;
+}
+
 static bool srt_stop(struct player *p) {
 	if (!p->srt_on)
 		return false;
@@ -1020,6 +1060,7 @@ static int out_start(struct player *p, unsigned int rate, bool direct) {
 		audiod_eq_set(&p->eq, p->eq_gains);
 	}
 	p->vol_dirty = false;
+	unsigned int sink = p->cfg.out->preferred_rate ? p->cfg.out->preferred_rate() : 0;
 	pthread_mutex_unlock(&p->mu);
 	err = p->cfg.out->start(p->cfg.out_ctx, rate, output, step);
 	if (!err && direct) {
@@ -1038,6 +1079,7 @@ static int out_start(struct player *p, unsigned int rate, bool direct) {
 	p->direct_cookie = 0;
 	p->run_rate = rate;
 	p->run_output = output;
+	p->sink = sink;
 	return 0;
 }
 
@@ -1171,22 +1213,23 @@ static void direct_step(struct player *p) {
 	        .words = e->words, .head = e->head, .frames = e->frames,
 	        .codec = e->codec, .again = e->again};
 	uint32_t gen = p->gen;
+	unsigned int sent = 0;
 
 	pthread_mutex_unlock(&p->mu);
-	int err = p->cfg.out->direct_granule(p->cfg.out_ctx, &g, &p->direct_cookie);
-	bool busy = err == -ENOTSUP && p->cfg.out->direct_ready &&
-	            !p->cfg.out->direct_ready(p->cfg.out_ctx);
+	int err = p->cfg.out->direct_granule(p->cfg.out_ctx, &g, &p->direct_cookie, &sent);
 	pthread_mutex_lock(&p->mu);
 	if (gen != p->gen)
 		return; /* flushed meanwhile: e is gone */
 	if (err) {
-		/* A channel holding the DSP's words isn't an error: the next tracks go direct again. */
-		if (g.codec == DEC_DIRECT_RAW_AAC)
-			printf("audiod: AAC passthrough to PCM (%s)\n",
-			        g.frames < 1024 ? "sample trim" : "frame or volume unavailable");
+		/* What went out before the error plays: go on after it. */
+		e->head += sent;
+		e->frames -= sent;
+		p->rd += sent;
+		p->st.direct_frames += sent;
+		if (err == -ENOTCONN || sink_lost(p))
+			output_failed(p, err);
 		else
-			printf("audiod: direct output %s %d\n", busy ? "busy" : "failed", err);
-		leave_direct(p, !busy);
+			direct_failed(p, err, g.codec == DEC_DIRECT_RAW_AAC);
 		return;
 	}
 	jq_pop(p, e);
@@ -1258,12 +1301,35 @@ static bool srt_busy(struct player *p) {
 	       audiod_beep_active(&p->beep);
 }
 
+/* The output loop runs above the decoder, the UI and audiod's service: going round without a wait
+ * it would stop the phone. After more rounds than any change of state takes that play nothing, each
+ * one waits, whatever the cause. */
+#define IDLE_ROUNDS 50u
+struct loop_guard {
+	uint64_t rd;
+	uint32_t blocks;
+	unsigned int rounds;
+};
+
+static void loop_guard(struct player *p, struct loop_guard *g) {
+	if (p->state != AUDIOD_PLAYING || p->rd != g->rd || p->st.blocks != g->blocks) {
+		*g = (struct loop_guard){.rd = p->rd, .blocks = p->st.blocks};
+		return;
+	}
+	if (g->rounds < IDLE_ROUNDS)
+		g->rounds++;
+	else
+		timed_wait(&p->out_cv, &p->mu, 2);
+}
+
 static void *output_main(void *arg) {
 	struct player *p = arg;
+	struct loop_guard guard = {0};
 	bool voice = false;
 
 	pthread_mutex_lock(&p->mu);
 	while (!p->quit) {
+		loop_guard(p, &guard);
 		/* The output thread alone owns DSP start/stop, including a call arriving while
 		 * a media operation has dropped the lock. Recheck after each transition. */
 		if (p->cap_on && (p->cap_wanted != p->cap_on || p->voice_wanted || p->quit ||
@@ -1401,12 +1467,18 @@ static void *output_main(void *arg) {
 			play = false;
 		}
 		if (!play && !beep) {
+			p->sink = 0;
 			bool dropped = out_stop(p);
 
 			pthread_cond_broadcast(&p->busy_cv);
 			dropped |= deliver(p);
 			if (!dropped && !p->quit && p->beep_req < 0)
 				pthread_cond_wait(&p->out_cv, &p->mu);
+			continue;
+		}
+		if (play && sink_lost(p)) {
+			output_failed(p, -ENOTCONN);
+			deliver(p);
 			continue;
 		}
 		unsigned int rate = play ? p->pi.out_rate : p->running ? p->run_rate : p->beep.rate;
@@ -1462,22 +1534,20 @@ static void *output_main(void *arg) {
 			pthread_mutex_lock(&p->mu);
 			if (!err)
 				p->run_direct = false;
+			else if (sink_lost(p))
+				continue;
 		}
 		if (!p->running || p->run_rate != rate || p->run_output != p->output ||
 		        p->run_direct != direct || (direct && p->run_channels != p->pi.channels)) {
 			int err = out_start(p, rate, direct);
 
 			if (err && direct) {
-				printf("audiod: direct output failed %d\n", err);
-				if (leave_direct(p, true))
-					continue;
+				direct_failed(p, err, false);
+				continue;
 			}
 			if (err) {
-				emit_error(p, err, AUDIOD_AT_OUTPUT, p->pi.id, AUDIOD_ERROR_OUTPUT);
-				if (p->state == AUDIOD_PLAYING)
-					p->state = AUDIOD_PAUSED;
 				audiod_beep_init(&p->beep);
-				emit_state(p);
+				output_failed(p, err);
 				deliver(p);
 				continue;
 			}
@@ -1507,7 +1577,8 @@ static void *output_main(void *arg) {
 			/* Half a block of waiting still leaves the queued block playing. */
 			unsigned int budget = (unsigned int)(frames * 500 / rate), waited = 0;
 
-			while (playable(p, frames) < frames && !p->eos && p->state == AUDIOD_PLAYING &&
+			while (playable(p, frames) < frames && playable(p, frames) == p->wr - p->rd &&
+			        !p->eos && p->state == AUDIOD_PLAYING &&
 			        !p->quit && (waited < budget || p->cfg.offline)) {
 				timed_wait(&p->out_cv, &p->mu, 2);
 				waited += 2;
@@ -1529,7 +1600,8 @@ static void *output_main(void *arg) {
 			bool boundary = (p->eos && p->rd >= p->eos_at);
 
 			for (unsigned int i = 0; i < p->n_marks; i++)
-				if (p->marks[i].at == p->rd && p->marks[i].pi.out_rate != rate)
+				if (p->marks[i].at == p->rd &&
+				        (p->marks[i].pi.out_rate != rate || p->marks[i].pi.direct))
 					boundary = true;
 			if (got < frames && !boundary) {
 				p->st.underruns++;
@@ -1553,14 +1625,8 @@ static void *output_main(void *arg) {
 		p->st.output_us += t1 - t0;
 		p->st.blocks++;
 		p->st.output_frames += frames;
-		if (err) {
-			emit_error(p, err, AUDIOD_AT_OUTPUT, p->pi.id, AUDIOD_ERROR_OUTPUT);
-			if (p->state == AUDIOD_PLAYING)
-				p->state = AUDIOD_PAUSED;
-			emit_state(p);
-			/* A failed write still owns the PCM route and the audio clock request. */
-			out_stop(p);
-		}
+		if (err)
+			output_failed(p, err);
 		deliver(p);
 	}
 	if (p->cap_on)

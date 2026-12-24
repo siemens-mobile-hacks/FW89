@@ -127,8 +127,12 @@ flat or that the DSP can run ([below](#direct-equalizer)), no beep pending and a
 - **Leaving it.** An unsupported EQ, a beep (not the key click, which is the PMIC's), a busy DSP
   (below) or a DSP error moves the playing track to the ARM path: a seek to the current position
   in the other mode. Tracks opened later go direct again if the conditions hold; after an error,
-  only once a track is opened by hand. During the last seconds of a track, when the decoder is
-  already on the next one, the switch waits for that track.
+  only once a track is opened by hand. During the last seconds of a track the decoder is already
+  on the next one. A busy DSP or an error then takes it back to the track that plays, and the next
+  one starts over; an EQ waits for the next track, and a beep is dropped. If the track can't go on,
+  playback pauses with an error. A FLAC frame can fail after part of it was queued: the ARM goes on
+  after that part. A Bluetooth headset that goes away doesn't move the track to the ARM: playback
+  pauses ([bluetooth.md](bluetooth.md#audio)).
 - **Rates.** At 16 to 24 kHz the stock's own profiles run the I2S at 32 kHz and the DSP converts
   ([dsp-audio-el71.md](hw/dsp-audio-el71.md) facts 52–53); FW89 sends those blocks at the file's
   rate. 8, 11.025 and 12 kHz (MPEG-2.5, pvmp3) stay on the ARM path: the emulator's capture of

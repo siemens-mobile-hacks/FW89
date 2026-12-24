@@ -223,7 +223,10 @@ resampling count in full. The reported decode time is elapsed time, waits includ
   354 ms of silence. An underrun waits at most half a block for data, then writes silence and counts
   it.
 - **Output errors:** a write error pauses playback and closes the output, since a failed PCM write
-  can still hold the DSP route and make the next start fail with -EBUSY. When the Bluetooth queue
+  can still hold the DSP route and make the next start fail with -EBUSY. A Bluetooth sink that goes
+  away does the same, so music never moves from the headset to the loudspeaker by itself. After 50
+  rounds of the output loop that play nothing, each round waits 2 ms: an error that repeats can't
+  take the CPU from the UI. When the Bluetooth queue
   times out, its unencoded samples are discarded before another track can start; the system log
   gives the queued and submitted stereo frames, and reports a wait of 500 ms for the controller to
   return ACL credits.
@@ -534,7 +537,8 @@ interpolation phases.
   - `audiod_seq OUT.wav COMMAND...` and `test_audiod_seq.py`: queues of MP3, M4A and FLAC tracks
     on direct output, with the C models of the DSP's decoders: gapless playback, a next track
     changed or cancelled while the decoder is already in it, with pauses and seeks, sample for
-    sample; a beep after the end; a wireless output that comes or goes.
+    sample; a beep after the end; a wireless output that comes or goes, also during playback; a DSP
+    that fails at a track's end or inside a FLAC frame; AAC passthrough; another output and calls.
 - **ARM:** `test/arm/audio/dspbench.py` (the CPU table above).
 - **Emulator** (`test/emu/audiod_test.py`, check.sh's emulator tier; see its docstring):
 

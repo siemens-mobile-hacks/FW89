@@ -181,15 +181,30 @@ static int o_direct_start(void *ctx, unsigned int channels, uint16_t gain) {
 	return dsp_pcm_direct_start(channels, gain);
 }
 
+struct flac_groups {
+	unsigned int *cookie, *sent;
+	int err;
+};
+
 static int flac_group(void *ctx, unsigned head, unsigned frames) {
 	const struct dsp_direct_granule g = {.head = head, .frames = frames, .flac = true};
-	if (!wireless)
-		return dsp_pcm_direct_granule(&g, ctx);
-	int n = dsp_pcm_bt_granule(&g, ctx, bands);
-	return n > 0 ? wireless_write(bands, n, true) : n;
+	struct flac_groups *s = ctx;
+
+	if (!wireless) {
+		s->err = dsp_pcm_direct_granule(&g, s->cookie);
+	} else if (wireless != bt_sbc_rate()) {
+		s->err = -ENOTCONN;
+	} else {
+		int n = dsp_pcm_bt_granule(&g, s->cookie, bands);
+		s->err = n > 0 ? wireless_write(bands, n, true) : n;
+	}
+	if (!s->err)
+		*s->sent += frames;
+	return s->err;
 }
 
-static int o_direct_granule(void *ctx, const struct dec_direct_granule *g, unsigned int *cookie) {
+static int o_direct_granule(void *ctx, const struct dec_direct_granule *g, unsigned int *cookie,
+        unsigned int *sent) {
 	const struct dsp_direct_granule dg = {
 	        .codec = g->codec == DEC_DIRECT_AAC ? DSP_SYNTH_AAC : DSP_SYNTH_MP3,
 	        .job = g->job,
@@ -216,12 +231,15 @@ static int o_direct_granule(void *ctx, const struct dec_direct_granule *g, unsig
 		        .blocksize = w[2], .assignment = w[3] & 15,
 		        .channels = (w[3] >> 4) & 15, .bps = w[3] >> 8,
 		};
-		long n = dsp_flac_direct(&f, g->head, flac_group, cookie);
-		return n == f.blocksize ? 0 : -ENOTSUP;
+		struct flac_groups s = {.cookie = cookie, .sent = sent};
+		long n = dsp_flac_direct(&f, g->head, flac_group, &s);
+		return n == f.blocksize ? 0 : s.err ? s.err : -ENOTSUP;
 	}
 	if (g->codec == DEC_DIRECT_RAW_AAC) {
-		if (!raw_aac || !wireless || wireless != bt_audio_rate() || g->head > 2 * g->words)
+		if (!raw_aac || g->head > 2 * g->words)
 			return -ENOTSUP;
+		if (wireless != bt_audio_rate())
+			return -ENOTCONN;
 		int rc = bt_audio_write_aac((const uint8_t *)g->job, g->head, wireless_level);
 		if (!rc)
 			pace(2048);
