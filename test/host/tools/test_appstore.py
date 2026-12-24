@@ -649,6 +649,20 @@ class AppStore(unittest.TestCase):
                              '--res', f'{name}={motd}', textlib, check=good)
             self.assertEqual(r.returncode == 0, good, r.stderr)
 
+    def test_resource_looks_like_module(self):
+        """A resource can have a module's or a package's name."""
+        textlib = self.build('textlib', 'textlib.c')
+        data = self.tmp / 'data'
+        data.write_text('x')
+        out = self.tmp / 'r.pkg89'
+        self.fw89pkg('pkg', '-o', out, '--name', 'r', '--version', '1', '--res', f'a.so={data}',
+                     '--res', f'b.pkg89={data}', textlib)
+        sys.path.insert(0, str(ROOT / 'tools/appstore'))
+        import appstore
+        items = appstore.items_of(out)
+        self.assertEqual([i[0] for i in items], ['install', 'res'])
+        self.assertEqual([f[0] for f in items[1][2]], ['a.so', 'b.pkg89'])
+
     def test_collection(self):
         """fw89pkg.py collect: many packages in one .pkg89, libraries first, a lone module as a
         package of its own; the PC's flasher takes it as those packages."""

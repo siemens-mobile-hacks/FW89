@@ -1601,6 +1601,15 @@ static bool is_share(const char *name) {
 	return !strncmp(name, "share/", 6) && name[6] && name[strlen(name) - 1] != '/';
 }
 
+/* What a member of a .pkg89 is; a resource can have any name. */
+static bool is_module(const char *name) {
+	return is_module_file(name) && !is_share(name);
+}
+
+static bool is_bundled(const char *name) {
+	return ends_with(name, ".pkg89") && !is_share(name);
+}
+
 /* A .pkg89's share/ files, for appstore_install_resources. */
 struct shares {
 	unsigned n;
@@ -1674,7 +1683,7 @@ static int zip_look(const struct zip *z, struct installing *in, unsigned *nfiles
 		if (ret)
 			return ret;
 		*nfiles += is_share(m.name);
-		if (ends_with(m.name, ".pkg89"))
+		if (is_bundled(m.name))
 			*packed += m.usize;
 	}
 	return 0;
@@ -1698,7 +1707,7 @@ static int install_zip(const struct zip *z, bool inner, struct installing *in) {
 		ret = zip_next(z, &at, &m);
 		/* For memory, the room below the module's file: what is linked from it, which stays, goes
 		 * there, and the file leaves no hole under it. */
-		void *room = !ret && in->from && is_module_file(m.name) ? malloc(m.usize) : NULL;
+		void *room = !ret && in->from && is_module(m.name) ? malloc(m.usize) : NULL;
 		if (!ret)
 			ret = zip_read(z, &m, &data, &mem);
 		free(room);
@@ -1706,7 +1715,7 @@ static int install_zip(const struct zip *z, bool inner, struct installing *in) {
 			break;
 		const char *name = m.name;
 		uint32_t size = m.usize;
-		if (packed && ends_with(name, ".pkg89")) {
+		if (packed && is_bundled(name)) {
 			struct installing *sub = calloc(1, sizeof(*sub));
 			struct zip one;
 			ret = !sub ? -ENOMEM : zip_open(&one, data, size) ? 0 : -ENOEXEC;
@@ -1725,7 +1734,7 @@ static int install_zip(const struct zip *z, bool inner, struct installing *in) {
 			free(sub);
 			done++;
 			free(mem);
-		} else if (!packed && is_module_file(name)) {
+		} else if (!packed && is_module(name)) {
 			if (in->from)
 				ret = bring_libraries(data, size, z, in);
 			if (!ret)
@@ -1792,6 +1801,8 @@ int fw89_store_install(const char *path, char *why, size_t len) {
 			ret = outcome(err ? err : -EIO, name, "", why, len);
 		} else {
 			ret = appstore_install(&g_s, elf, flen, NULL, msg, sizeof(msg));
+			if (!ret && g_ram && appstore_find(g_ram, g_s.installed))
+				appstore_uninstall(g_ram, g_s.installed, NULL, 0);
 			ret = outcome(ret, ret ? name : g_s.installed, msg, why, len);
 			free(elf);
 		}
@@ -1927,6 +1938,73 @@ static bool names_memory(const char *name, bool pkg) {
 	return g_ram && (pkg ? appstore_has_package(g_ram, name) : appstore_find(g_ram, name) != NULL);
 }
 
+/* Of the packages in memory, one that uses an installed library which goes with NAME (PKG: package
+ * NAME) or with the N modules GOING, and isn't in SEEN; NULL when there is none. */
+static const struct appstore_module *memory_user(const char *name, bool pkg,
+        const struct appstore_module *const *going, unsigned n,
+        const struct appstore_module *const *seen, unsigned nseen) {
+	for (unsigned i = 0; g_ram && i < g_ram->n; i++) {
+		const struct appstore_module *m = &g_ram->rec[i];
+		bool known = !g_ram->live[i] || m->kind == FW89_STORE_FILES;
+		for (unsigned k = 0; k < nseen && !known; k++)
+			known = !strcmp(seen[k]->bundle, m->bundle) && store_of(seen[k]) == g_ram;
+		for (unsigned pass = 0; pass < 2 && !known; pass++) {
+			const char *req;
+			for (unsigned k = 0; (req = appstore_manifest(m, pass ? "uses" : "requires", k)); k++) {
+				char lib[APPSTORE_NAME_MAX + 1];
+				snprintf(lib, sizeof(lib), "%.*s", (int)strcspn(req, ">"), req);
+				const struct appstore_module *l = appstore_find(g_ram, lib) ? NULL
+				                                                            : appstore_find(&g_s, lib);
+				if (!l)
+					continue;
+				if (!strcmp(pkg ? l->bundle : l->name, name))
+					return m;
+				for (unsigned g = 0; g < n; g++)
+					if (going[g] == l)
+						return m;
+			}
+		}
+	}
+	return NULL;
+}
+
+/* Adds the users in memory to the N of MAX in OUT, their packages whole: how many it is then. */
+static unsigned memory_users(const char *name, bool pkg, const struct appstore_module **out,
+        unsigned n, unsigned max) {
+	const struct appstore_module *m;
+	unsigned flash = n;
+	while (n < max && (m = memory_user(name, pkg, out, flash, out + flash, n - flash))) {
+		const char *bundle = m->bundle;
+		for (unsigned i = 0; i < g_ram->n && n < max; i++)
+			if (g_ram->live[i] && g_ram->rec[i].kind != FW89_STORE_FILES &&
+			        !strcmp(g_ram->rec[i].bundle, bundle))
+				out[n++] = &g_ram->rec[i];
+		unsigned more = appstore_users(g_ram, bundle, true, out + n, max - n);
+		n += more < max - n ? more : max - n;
+	}
+	return n;
+}
+
+static unsigned users_of(const char *arg, const struct appstore_module **out, unsigned max);
+
+/* Before installed ARG goes with its users: those in memory. */
+static int drop_memory_users(const char *arg, char *msg, size_t len) {
+	const struct appstore_module *u[CLOSE_MAX];
+	for (unsigned left = g_ram ? g_ram->n : 0; left; left--) {
+		unsigned n = users_of(arg, u, CLOSE_MAX), i = 0;
+		char bundle[APPSTORE_NAME_MAX + 1];
+		while (i < n && store_of(u[i]) != g_ram)
+			i++;
+		if (i == n)
+			break;
+		snprintf(bundle, sizeof(bundle), "%s", u[i]->bundle);
+		int ret = appstore_uninstall_users(g_ram, bundle, true, msg, len);
+		if (ret)
+			return ret;
+	}
+	return 0;
+}
+
 static int uninstall(const char *arg, bool users, char *why, size_t len) {
 	char buf[APPSTORE_NAME_MAX + 1];
 	const char *name = bare_name(arg, buf, sizeof(buf));
@@ -1940,7 +2018,9 @@ static int uninstall(const char *arg, bool users, char *why, size_t len) {
 	if (memory || !refuse_writes(why, len)) {
 		struct appstore *s = memory ? g_ram : &g_s;
 		char msg[160] = "";
-		ret = users ? appstore_uninstall_users(s, name, pkg, msg, sizeof(msg))
+		ret = users && !memory ? drop_memory_users(arg, msg, sizeof(msg)) : 0;
+		ret = ret     ? ret
+		      : users ? appstore_uninstall_users(s, name, pkg, msg, sizeof(msg))
 		      : pkg ? appstore_uninstall_package(s, name, msg, sizeof(msg))
 		            : appstore_uninstall(s, name, msg, sizeof(msg));
 		if (!memory)
@@ -1974,7 +2054,8 @@ static unsigned users_of(const char *arg, const struct appstore_module **out, un
 	if (!memory && !mounted())
 		return 0;
 	unsigned n = appstore_users(memory ? g_ram : &g_s, name, pkg, out, max);
-	return n < max ? n : max;
+	n = n < max ? n : max;
+	return memory ? n : memory_users(name, pkg, out, n, max);
 }
 
 unsigned fw89_store_users(const char *arg, char *list, size_t len) {
@@ -2285,7 +2366,7 @@ int fw89_store_members(const char *path, struct fw89_store_member **out) {
 		struct zip_member e;
 		struct fw89_store_member m = {0};
 		ret = zip_next(&z, &at, &e);
-		if (ret || e.method || !ends_with(e.name, ".pkg89") ||
+		if (ret || e.method || !is_bundled(e.name) ||
 		        !pkg_file_info(z.fd, e.at, m.title, sizeof(m.title)))
 			continue;
 		stem(e.name, m.name, sizeof(m.name));
@@ -2353,9 +2434,9 @@ static bool zip_has(const struct zip *z, const char *want, bool inner) {
 		struct zip one;
 		if (zip_next(z, &at, &m))
 			break;
-		if (is_module_file(m.name)) {
+		if (is_module(m.name)) {
 			found = !strcmp(bare_name(m.name, buf, sizeof(buf)), want);
-		} else if (!inner && ends_with(m.name, ".pkg89") && !zip_read(z, &m, &data, &mem)) {
+		} else if (!inner && is_bundled(m.name) && !zip_read(z, &m, &data, &mem)) {
 			found = zip_open(&one, data, m.usize) && zip_has(&one, want, true);
 			free(mem);
 		}
@@ -2520,14 +2601,14 @@ static int close_targets(char *why, size_t len) {
 }
 
 /* The installed module whose code a thread that a closed app left behind (threads.c) still runs. */
-static const char *thread_holder(void) {
+static const char *thread_holder(bool memory) {
 	const char *name = NULL;
 	lock();
 	for (unsigned k = 0; k < 2; k++) {
 		const struct appstore *s = k ? g_ram : &g_s;
 		for (unsigned i = 0; s && i < s->n && !name; i++) {
 			const struct appstore_module *m = &s->rec[i];
-			if (m->code_size && module_thread_in(m->code, m->code + m->code_size))
+			if (m->code_size && !(memory && m->opened) && module_thread_in(m->code, m->code + m->code_size))
 				name = m->name;
 		}
 	}
@@ -2535,11 +2616,12 @@ static const char *thread_holder(void) {
 	return name;
 }
 
-/* Waits for those threads, as the job erases and moves code: 0, or -EBUSY with why. */
-static int wait_threads(char *why, size_t len) {
+/* Waits for those threads, as the job erases and moves code: 0, or -EBUSY with why. MEMORY: a job
+ * that only changes what is in memory leaves open apps alone. */
+static int wait_threads(bool memory, char *why, size_t len) {
 	const char *name;
 	uint32_t t0 = now_ms();
-	while ((name = thread_holder()) != NULL && now_ms() - t0 < THREAD_WAIT_MS)
+	while ((name = thread_holder(memory)) != NULL && now_ms() - t0 < THREAD_WAIT_MS)
 		usleep(50 * 1000);
 	if (!name)
 		return 0;
@@ -2584,7 +2666,7 @@ static int close_package(const struct zip *z, const char *single, char *why, siz
 	int ret = g_close.n ? close_listed(why, len) : 0;
 	if (!ret && held)
 		ret = stop_holders(why, len);
-	return ret ? ret : wait_threads(why, len);
+	return ret ? ret : wait_threads(true, why, len);
 }
 
 /* Before an uninstall of what is in memory: only that and what uses it is closed. */
@@ -2660,9 +2742,10 @@ static int job_work(char *why, size_t len) {
 	bool remove = g_job.kind == FW89_STORE_JOB_UNINSTALL || g_job.kind == FW89_STORE_JOB_UNINSTALL_USERS;
 	if (g_job.kind == FW89_STORE_JOB_RUN)
 		return run_from_file(g_job.arg, why, len);
-	int ret = remove && job_in_memory() ? close_memory(why, len) : close_targets(why, len);
+	bool memory = remove && job_in_memory();
+	int ret = memory ? close_memory(why, len) : close_targets(why, len);
 	if (!ret)
-		ret = wait_threads(why, len);
+		ret = wait_threads(memory, why, len);
 	if (ret)
 		return ret;
 	return remove ? uninstall(g_job.arg, g_job.kind == FW89_STORE_JOB_UNINSTALL_USERS, why, len)
@@ -2702,6 +2785,7 @@ static int job_start(int kind, const char *arg, const char *caller) {
 		stem(arg, g_job.name, sizeof(g_job.name));
 	else
 		snprintf(g_job.name, sizeof(g_job.name), "%s", bare_name(arg, buf, sizeof(buf)));
+	atomic_store(&g_job_file, 0);
 	atomic_store(&g_pr.step, -1);
 	atomic_store(&g_job.ended, false);
 	atomic_store(&g_job_short, kind == FW89_STORE_JOB_RUN);

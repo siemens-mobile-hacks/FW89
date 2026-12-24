@@ -128,10 +128,11 @@ def items_in(data):
         man = dict(line.split('=', 1) for line in z.read('manifest').decode().splitlines()
                    if '=' in line)
         bundle = man['name']
-        inner = [n for n in z.namelist() if n.endswith('.pkg89')]
+        names = [n for n in z.namelist() if not n.startswith('share/')]
+        inner = [n for n in names if n.endswith('.pkg89')]
         if inner:
             return [item for n in inner for item in items_in(z.read(n))]
-        out = [('install', z.read(n), bundle) for n in z.namelist() if n.endswith(('.elf', '.so'))]
+        out = [('install', z.read(n), bundle) for n in names if n.endswith(('.elf', '.so'))]
         files = [(n[len('share/'):], z.read(n)) for n in z.namelist()
                  if n.startswith('share/') and not n.endswith('/')]
         if files:

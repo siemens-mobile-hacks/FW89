@@ -12,7 +12,9 @@ Java and FFmpeg out), and a card with packages:
   - a collection asks which of its packages to run (choose.png); shout brings textutil;
   - a library others use: the question lists the apps (users.png) and removes them all in one go,
     in memory and, on an installed image, installed ones;
-  - with --ram, FFmpeg takes the room of Java, which nothing runs of.
+  - an installed library has its users in memory listed too, and an installed module ends the use
+    of its copy in memory;
+  - with --ram, a built-in app's package runs in its place, and FFmpeg takes the room of Java, which nothing runs of.
 
   test/emu/memory_packages_test.py --board el71|s75 [--ram] [--name NAME] [--no-build]
 """
@@ -121,12 +123,18 @@ def main():
         for f in ('j2me', 'ffmpeg') + (() if a.ram else ('video',)):
             shutil.copy(build / f'packages/{f}.pkg89', card)
         shutil.copy(ROOT / 'test/java/hello.jar', card)
+        # The installed image's: the RAM-boot image has this app built in.
+        calculator = ROOT / f'build/{GEN[a.board]}-debug/packages/calculator.elf'
+        calculator = a.ram and calculator.exists() and calculator
         ex = build / 'sdk/examples'
+        shutil.copy(ex / 'counter.elf', card)
         pkg = [PY, 'tools/sdk/fw89pkg.py']
         for o, args in (
                 ('alone/alone.pkg89', ['pkg', '--name', 'alone', '--title', 'Alone', ex / 'shout.elf']),
                 ('textutil.pkg89', ['pkg', '--name', 'textutil', ex / 'textutil.so']),
                 ('talk.pkg89', ['pkg', '--name', 'talk', '--title', 'Talk', ex / 'shout.elf']),
+                *([('calculator.pkg89', ['pkg', '--name', 'calculator', calculator])]
+                  if calculator else []),
                 ('all.pkg89', ['collect', '--name', 'all', card / 'talk.pkg89',
                                card / 'textutil.pkg89', ex / 'counter.elf'])):
             if not run(*pkg, args[0], '-o', card / o, '--version', '1.0', *args[1:]):
@@ -216,6 +224,12 @@ def main():
                   'the terminal lists a collection\'s programs')
             check(term('load /card/all.pkg89 counter', r'terminal\| Counter is ready') and
                   term('open counter', r'terminal: OK'), 'and loads the one named')
+            check(term('packages', r'terminal\| counter [^\n]*in memory'),
+                  '"packages" lists it as in memory')
+            if calculator:
+                check(run_file('/card/calculator.pkg89', r'store: run .*\(0\)') and
+                      wait(r'ui: calculator loaded', 0, 10),
+                      'the package of a built-in app runs in its place')
 
             # The library goes with its users, in one go.
             check(send('fw89 files option /app/lib/textutil.so files.uninstall',
@@ -237,6 +251,15 @@ def main():
                       'the terminal lists the users')
                 check(term('uninstall -a textutil', r'terminal\| .*uninstalled'),
                       'and uninstalls them all')
+                check(term('install /card/textutil.pkg89', r'terminal\| .*installed') and
+                      term('load /card/talk.pkg89', r'terminal\| Talk is ready') and
+                      term('uninstall textutil', r'terminal\| uninstall -a textutil'),
+                      'a program in memory counts as a user of an installed library')
+                check(term('uninstall -a textutil', r'terminal\| .*uninstalled') and
+                      not term('ls /app/bin', r'terminal\| shout\.elf', 3), 'and goes with it')
+                check(term('install /card/counter.elf', r'terminal\| .*installed') and
+                      not term('packages', r'terminal\| counter [^\n]*in memory', 3),
+                      'an installed module replaces its copy in memory')
             bad = [x for x in text().splitlines() if BAD.search(x)]
             check(not bad, 'no assertion or unclaimed fault' + (f' ({bad[0]})' if bad else ''))
         finally:

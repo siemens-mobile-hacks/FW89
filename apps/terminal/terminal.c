@@ -164,7 +164,7 @@ static int files(fw89_screen *s, const char *cmd, const char *arg) {
 		if (!strcmp(cmd, "cd"))
 			strcpy(t->cwd, p);
 		else if (root)
-			out(s, fw89_store_available() ? "data/\ncard/\napp/\n" : "data/\ncard/\n");
+			out(s, fw89_store_available() || fw89_store_count() > 0 ? "data/\ncard/\napp/\n" : "data/\ncard/\n");
 		else {
 			struct dirent *e;
 			unsigned count = 0;
@@ -267,16 +267,20 @@ static void packages(fw89_screen *s) {
 	static const char *const kinds[] = {"?", "program", "app", "library", "files"};
 	static const char *const states[] = {"", " (waiting for %s)", " (needs rebuild: %s)", " (relink)"};
 	struct fw89_store_item it;
-	if (!fw89_store_available()) {
+	bool area = fw89_store_available();
+	if (!area && fw89_store_count() <= 0) {
 		print(s, "%s\n", fw89_tr("store.no_area"));
 		return;
 	}
 	for (int i = 0; fw89_store_item(i, &it) == 0; i++) {
 		char state[64];
 		snprintf(state, sizeof(state), states[it.state & 3], it.missing);
-		print(s, "%s %s %s%s%s\n", it.name, it.kind == FW89_STORE_FILES ? "" : it.version,
-		        kinds[it.kind >= 1 && it.kind <= 4 ? it.kind : 0], state, it.open ? " *" : "");
+		print(s, "%s %s %s%s%s%s\n", it.name, it.kind == FW89_STORE_FILES ? "" : it.version,
+		        kinds[it.kind >= 1 && it.kind <= 4 ? it.kind : 0], it.memory ? " (in memory)" : "",
+		        state, it.open ? " *" : "");
 	}
+	if (!area)
+		return;
 	uint32_t free_bytes, total;
 	fw89_store_space(&free_bytes, &total);
 	print(s, "%lu / %lu KiB\n", (unsigned long)(free_bytes / 1024), (unsigned long)(total / 1024));

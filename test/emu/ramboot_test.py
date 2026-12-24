@@ -168,8 +168,8 @@ BALLAST_FFS0 = {**{b: v[:7] for b, v in FFS0.items()},
                 's68': ('0x21C0000', '0x40000', '107', 'ELKA', 'FFS_0', '0xFFFA', '0')}
 FILL_SEED = 7
 # A MIDlet suite the stock firmware ships on /data (skipped when the fullflash has none).
-STOCK_MIDLET = {'s75': '/data/Games/Logic/MinesS55.jar',
-                'el71': '/data/Games/Brick Challenge/Brick Challenge.jar'}
+# The S75 has no UI here (no display), and j2me.pkg89 is opened with Files.
+STOCK_MIDLET = {'el71': '/data/Games/Brick Challenge/Brick Challenge.jar'}
 MIDLET_SECONDS = 8
 FULL_FILES = 400  # of 64 KiB: more than a nearly full FFS_0 holds
 VAR_DIR = '/data/fw89var'  # D113: FW89's own files, the system log among them

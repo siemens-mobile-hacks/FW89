@@ -364,7 +364,8 @@ emu_tests() {
 	# uninstall of a library with what uses it.
 	emu_test memory-packages 'el71 s75' '^(memory:|FAIL|PASS)' \
 		test/emu/memory_packages_test.py --no-build
-	emu_test memory-packages-ram 'el71 s75' '^(memory:|FAIL|PASS)' \
+	# The S75 has no display in the emulator after a RAM boot, so no UI.
+	emu_test memory-packages-ram 'el71' '^(memory:|FAIL|PASS)' \
 		test/emu/memory_packages_test.py --no-build --ram
 	# D147: an .upd89 update opened in Files, written by the updater, and the new firmware's start:
 	# from the card and from /data, over the stock from a RAM boot (EL71: the S75's has no display

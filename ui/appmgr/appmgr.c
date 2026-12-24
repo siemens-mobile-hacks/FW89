@@ -386,9 +386,15 @@ int fw89_app_start_file(const char *path, const char *arg, char *why, size_t len
 				snprintf(why, len, "%s: %s", a->def->id, ui_tr("program.cant_start"));
 			return err == -EINPROGRESS ? 0 : err;
 		}
-		/* The image has it built in (a RAM boot). */
-		if (a && a - apps < (ptrdiff_t)nbuiltin)
-			return fw89_app_start(a->def->id, arg);
+		/* The image has it built in (a RAM boot): the file's takes its place until it closes. */
+		if (a && a - apps < (ptrdiff_t)nbuiltin) {
+			if (a->running) {
+				snprintf(why, len, "%s: %s", ui_tr(a->def->name), ui_tr("ui.still_open"));
+				return -EBUSY;
+			}
+			err = load_package(a);
+			return err ? err : fw89_app_start(a->def->id, arg);
+		}
 		/* An installed app left running in the background comes to the front. */
 		for (unsigned i = 0; i < napps; i++) {
 			a = &apps[i];
