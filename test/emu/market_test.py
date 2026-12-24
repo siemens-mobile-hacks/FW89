@@ -26,7 +26,8 @@ def walk(name, board):
     if err := phone.command('test-cfg trace=1 noanim=1 hold=1 lang=en theme=dark'):
         return err
     for key, path in [('center', 'menu'), ('1', 'apps/apps'), ('soft_left', 'market/market'),
-                      ('down', 'market/market'), ('down', 'market/market'),
+                      ('down', 'market/market'), ('center', 'market/editor'),
+                      ('soft_right', 'market/market'), ('down', 'market/market'),
                       ('center', 'market/market-updates'), ('soft_right', 'market/market'),
                       ('soft_right', 'apps/apps')]:
         if err := phone.key(key):

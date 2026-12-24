@@ -5,7 +5,8 @@ On E71, EL71, S75 and S68 open **Apps → App store** (left softkey) or
 the clock before connecting so TLS can check certificate dates.
 
 **Browse apps** lists ten packages at a time. **Search** uses the same catalog
-with a text query. Choose a result to see its version, download size and
+with a text query. The Search softkey lets you refine it from any page,
+even when there are no matches. Choose a result to see its version, download size and
 description. Options includes screenshots when available. Pictures opens a
 preview on demand.
 

@@ -10,6 +10,15 @@
 	"\",\"url\":\"/files/" HASH ext "\""
 #define BUILD "\"build\":\"sgold2-240x320\","
 
+static void reject(const char *text, bool updates) {
+	struct catalog c;
+	char *buf = strdup(text);
+	assert(buf);
+	assert(fw89_catalog_read(&c, buf, strlen(buf), "sgold2-240x320", "EL71", updates) < 0);
+	assert(!c.items && !c.count);
+	free(buf);
+}
+
 int main(void) {
 	struct catalog c;
 	char apps[] = "{\"schema\":1,\"total\":12,\"apps\":[{" FILE_FIELDS(
@@ -27,7 +36,18 @@ int main(void) {
 	assert(!fw89_catalog_read(&c, updates, strlen(updates), "sgold2-240x320", "EL71", true));
 	assert(c.count == 1 && c.items[0].bundle.size == 3027118);
 	free(c.items);
-	char invalid[] = "{\"schema\":1,\"apps\":[{\"url\":\"https://other.example/\"}]}";
-	assert(fw89_catalog_read(&c, invalid, strlen(invalid), "", "", false) < 0);
+	reject("{\"schema\":1,\"total\":1,\"apps\":[{\"url\":\"https://other.example/\"}]}", false);
+	reject("{\"schema\":1,\"apps\":[]}", false);
+	reject("{\"schema\":1,\"total\":0,\"apps\":[{" FILE_FIELDS(".pkg89") "}]}", false);
+	reject("{\"schema\":1,\"total\":1,\"apps\":[{" FILE_FIELDS(".pkg89") ",\"size\":1}]}", false);
+	reject("{\"schema\":1,\"updates\":[{" BUILD
+	       "\"models\":[\"el71\"]," FILE_FIELDS(".upd89") ",\"apps\":{\"name\":\"bundle\"}}]}",
+	        true);
+	reject("{\"schema\":1,\"updates\":[{" BUILD
+	       "\"models\":[\"el71\\u0000x\"]," FILE_FIELDS(".upd89") "}]}",
+	        true);
+	char mismatch[] = "{\"schema\":1,\"total\":1,\"apps\":[{" FILE_FIELDS(".pkg89") "}]}";
+	strstr(mismatch, "/files/")[7] = 'f';
+	reject(mismatch, false);
 	return 0;
 }

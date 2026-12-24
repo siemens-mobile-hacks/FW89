@@ -19,7 +19,7 @@ struct reader {
 	struct catalog *out;
 	const char *platform, *model;
 	struct catalog_item current;
-	bool updates, schema, list, matches, build, bad;
+	bool updates, schema, list, total, matches, build, bundle, bad;
 	unsigned cap;
 };
 
@@ -32,8 +32,10 @@ static int enter(void *ctx, int where, const struct json_string *key) {
 			return MODELS;
 		if (json_is(key, "screenshots"))
 			return SHOTS;
-		if (r->updates && json_is(key, "apps"))
+		if (r->updates && json_is(key, "apps")) {
+			r->bundle = true;
 			return BUNDLE;
+		}
 	}
 	return 0;
 }
@@ -43,7 +45,7 @@ static int item(void *ctx, int where) {
 	if (where != LIST)
 		return 0;
 	r->current = (struct catalog_item){.icon = FW89_ICON_SQUARES_FOUR, .description = ""};
-	r->matches = r->build = false;
+	r->matches = r->build = r->bundle = false;
 	return ENTRY;
 }
 
@@ -56,8 +58,10 @@ static void member(
 			r->schema = v->type == J_INTEGER && v->integer == 1;
 		if (json_is(key, r->updates ? "updates" : "apps"))
 			r->list = v->type == J_ARRAY;
-		if (json_is(key, "total") && v->type == J_INTEGER && v->integer >= 0)
+		if (json_is(key, "total") && v->type == J_INTEGER && v->integer >= 0) {
+			r->total = true;
 			r->out->total = v->integer;
+		}
 		return;
 	}
 	if (where != ENTRY && where != BUNDLE)
@@ -109,6 +113,10 @@ static void element(void *ctx, int where, const struct json_value *v) {
 	struct reader *r = ctx;
 	struct catalog_item *i = &r->current;
 	struct catalog *out = r->out;
+	if (v->type == J_STRING && strlen(v->str.s) != v->str.len) {
+		r->bad = true;
+		return;
+	}
 	if (where == MODELS && v->type == J_STRING && !strcasecmp(v->str.s, r->model))
 		r->matches = true;
 	if (where == SHOTS && v->type == J_STRING && file_url(v->str.s, ".png") && i->nshots < 8)
@@ -116,7 +124,7 @@ static void element(void *ctx, int where, const struct json_value *v) {
 	if (where != LIST || r->bad)
 		return;
 	if (v->type != J_OBJECT || !valid(&i->file, r->updates) ||
-	        (i->bundle.url && !valid(&i->bundle, false))) {
+	        (r->bundle && !valid(&i->bundle, false))) {
 		r->bad = true;
 		return;
 	}
@@ -144,7 +152,8 @@ int fw89_catalog_read(struct catalog *out, char *data, size_t len, const char *p
 	struct reader r = {.out = out, .model = model, .platform = platform, .updates = updates};
 	struct json j = {.ctx = &r, .enter = enter, .item = item, .member = member, .element = element};
 	struct json_value root;
-	if (json_read(&j, data, len, ROOT, &root) || j.bad_names || r.bad || !r.schema || !r.list) {
+	if (json_read(&j, data, len, ROOT, &root) || j.bad_names || r.bad || !r.schema || !r.list ||
+	        (!updates && (!r.total || out->total < out->count))) {
 		free(out->items);
 		*out = (struct catalog){0};
 		return -EBADMSG;
