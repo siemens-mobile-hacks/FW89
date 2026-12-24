@@ -26,7 +26,8 @@ overloaded on a phone.
 | Sound, decoded by the player | Opus, Vorbis, FLAC, AC-3, PCM (8 to 32-bit, float, A-law, µ-law, DVD, Blu-ray), ADPCM (IMA, MS, QuickTime, Flash) |
 
 - **Refused:** 10-bit H.264 and HEVC, 8-bit Microsoft Video 1, VP9, AV1 and WMV (*This video's
-  format isn't supported*); a picture over 2048 × 2048 pixels or too large for the memory (*Video
+  format isn't supported*), and RGB pictures in MJPEG, H.264 or HEVC, which may show only at the first
+  picture: playback ends there with the same message (`VIDEO_FAILED`); a picture over 2048 × 2048 pixels or too large for the memory (*Video
   too large*, see [Memory](#memory)).
 - **Played silently**, on the system clock, with the toast *No sound: <codec>*: MP2, E-AC-3, DTS,
   TrueHD, WMA, ALAC, and AAC with more than two channels.
@@ -155,6 +156,7 @@ key frame. With keys 5 to 10 s apart that is a long hold; a key every 1 to 2 s a
 - **Fit:** the scaler (`services/video/src/scale.c`, `scale_armv5te.S`) fits the picture into the
   view with its pixel aspect, by nearest neighbour from pixel centres, BT.601 to RGB565. It has fast
   paths for the native size, 3:2, 2×, a 4:3 reduction, a quarter turn at native size and RGB555.
+  Gray pictures go through it as 4:2:0 with one neutral chroma line.
 - **Full screen** (`#`) turns a landscape picture a quarter counter-clockwise, as the stock player
   does ([hw/stock-video-rotation.md](hw/stock-video-rotation.md)), and a square one too, which the
   stock doesn't; portrait pictures stay upright. The time and progress bar appear only while

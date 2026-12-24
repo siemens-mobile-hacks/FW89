@@ -37,6 +37,7 @@ struct mediad_daemon_config {
 	int priority;                    /* SCHED_FIFO priority of the thread; 0 inherits */
 	const char *settings_dir;        /* NULL: FW89_VAR_SETTINGS */
 	bool (*card_away)(void);         /* whether a PC has the card at the start; may be NULL */
+	bool (*card_in_use)(void);       /* whether a file on the card is open; may be NULL */
 };
 
 /* Starts the thread; returns once it serves requests. 0 or a negative errno. */

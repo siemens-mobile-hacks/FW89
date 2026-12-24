@@ -34,6 +34,7 @@ struct mediad {
 	uint32_t position_ms;
 	uint32_t rng;
 	uint32_t failures;
+	bool queue_saved; /* queue_path holds items */
 
 	/* The last playlist opened as a view. */
 	uint32_t pl_id, pl_gen, pl_n;

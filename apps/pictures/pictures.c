@@ -369,6 +369,7 @@ struct viewer {
 	uint16_t *view;
 	int vw, vh;
 	bool full, building, has_img, paused; /* has_img: img is on the screen */
+	bool reopen;                          /* the pause ended the open job */
 	char pill[24];                        /* the title's pill: "2/5", or the zoom */
 	uint16_t centre;                      /* the centre softkey's icon */
 	fw89_timer *poll;
@@ -1155,6 +1156,7 @@ static void open_current(struct viewer *v) {
 	leave_current(v);
 	if (v->n)
 		snprintf(v->path, sizeof(v->path), "%s", path);
+	v->reopen = false;
 	v->err = v->n && !path[0] ? -ENAMETOOLONG : 0;
 	v->zoom_err = 0;
 	v->fit_temp = v->cached = v->retried = false;
@@ -1237,10 +1239,15 @@ static void step(struct viewer *v, int by) {
 }
 
 static void rotate(struct viewer *v) {
+	uint32_t ow, oh;
+	oriented(v, v->info.w, v->info.h, &ow, &oh);
 	v->turns = (v->turns + 1) & 3;
 	if (!v->fit.px)
 		return;
-	v->scale = 0; /* centred again */
+	/* What was in the middle of the view stays there. */
+	int32_t cx = v->cx;
+	v->cx = (int32_t)((float)oh * v->scale + 0.5f) - v->cy;
+	v->cy = cx;
 	set_level(v, v->level);
 }
 
@@ -1620,11 +1627,27 @@ static void pictures_pause(fw89_app *app) {
 	struct viewer *v = viewer_of(app);
 	v->paused = true;
 	unwatch(v);
+	/* The threads have the picture's file open, an animation's for as long as it shows: a card
+	   couldn't go to a PC. */
+	v->reopen = v->reopen || v->job;
+	job_stop(v->job);
+	job_stop(v->sharp);
+	v->job = v->sharp = NULL;
+	stop_prefetch(v);
 }
 
 static void pictures_resume(fw89_app *app) {
 	struct viewer *v = viewer_of(app);
 	v->paused = false;
+	bool same = same_file(v->stamp, stamp_of(v->path));
+	if (v->reopen && !same) {
+		open_current(v);
+	} else if (v->reopen) {
+		v->reopen = false;
+		start_open(v);
+	} else if (same) {
+		sharpen(v);
+	}
 	watch(v);
 	prefetch(v);
 }

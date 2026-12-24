@@ -116,6 +116,9 @@ The glue runs it at a low priority.
 - **Folder images:** the first of `cover.jpg`, `folder.jpg`, `front.jpg`, `albumart.jpg`,
   `cover.jpeg`, `folder.jpeg`, `cover.png`, `folder.png` and `front.png`. They are used when a file
   has no embedded picture.
+- **Covers that failed:** a song whose picture couldn't be read or stored for now (no memory, no
+  room for the pack, a read error) is marked `MDX_TF_COVER_RETRY`, and the next scan reads that file
+  again. A picture that can't be decoded isn't tried again until the file changes.
 - **Cover keys:** a cover's key is the FNV-1a hash of the picture bytes. Identical pictures are
   decoded once, and so are the tracks of an album that carry the same picture: the (album,
   picture length) shortcut skips even the hashing.
@@ -214,12 +217,13 @@ the image twice.
 - **Gapless:** after every change mediad calls `player->preload(next)` (the service opens it
   500 ms later: "Opening a track", below). audiod continues with that
   track by itself and reports `MEDIAD_PE_ENDED`; a track that can't be played is reported with
-  `MEDIAD_PE_FAILED` and skipped, and playback stops after a whole lap of failures.
+  `MEDIAD_PE_FAILED` and skipped, and playback stops after a whole lap of failures without a song
+  that played.
 - **Persisted:**
   - `queue.m3u8` holds the paths, so it survives a new index.
   - `queue.state` holds the play order, position, current path, shuffle and repeat.
-  - Both are written at `mediad_destroy` and by `mediad_save_state`, the glue's job at shutdown
-    and on pause. After a restart, `mediad_resume` plays from the saved position.
+  - Both are written at `mediad_destroy` and by `mediad_save_state`, the glue's job
+    ("Saving", below). After a restart, `mediad_resume` plays from the saved position.
   - The two files are written one after the other. A state whose current path isn't the song at its
     place in the queue is another queue's (a power cut came between them): the order is then the
     list's, from that song if the queue has it, else from the start.
@@ -312,8 +316,10 @@ after audiod, at priority 90 (below the UI's 100), with a 16 KiB stack.
 - **The player:** the glue backs `mediad_player_ops` with audiod. Play opens slot 0 and preload
   opens slot 1 (gapless). It remembers the number of the track it opened and ignores audiod's events
   about any other track. So a replaced track's late events, or a file another client opened, don't
-  move the queue. Another client's track stops the queue: the track stays, its position goes back to
-  0.
+  move the queue. A TRACK event with a higher number (they may wrap) is another client's track and
+  stops the queue: the track stays, its position goes back to 0.
+  - Another client's stop has no track number. The glue asks audiod whether it has a track at all; if
+    not, the queue stops and keeps the track and the last position reported.
   - When audiod ends without a preloaded track (after a skip, for example), the glue resumes
     the next track itself.
   - An open that fails is reported as `MEDIAD_PE_FAILED` after the request returns.
@@ -332,8 +338,12 @@ after audiod, at priority 90 (below the UI's 100), with a 16 KiB stack.
     play or stop drops it.
   - Preloading right after the open would make every request mediad gets meanwhile wait for both:
     1–2 s on the owner's S75.
+  - Before a PC takes the card (`STORAGED_EVT_LEAVING`) the glue stops a queue whose song or
+    preloaded song is on it. If the track is another client's, whose path mediad doesn't know, it
+    stops audiod when any file on the card is open (`storaged_card_in_use`).
 - **Saving:** the queue is saved when it changes while nothing is playing, on pause and stop,
-  and every 60 s while playing.
+  and every 60 s while playing, with the position. `queue.m3u8` is written only when the list
+  changed.
 - **Events:** `MEDIAD_EVT_LIBRARY` after a scan writes a new index, and `MEDIAD_EVT_NOW`. The UI
   turns them into `FW89_EV_MEDIA`, and the SDK reopens the index.
 - **Quiet:** the service prints only failed scans (`mediad: scan …`). The emulator tests fail on

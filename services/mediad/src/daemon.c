@@ -5,7 +5,8 @@
  *
  * audiod numbers every track it opens; the glue remembers the number of the track it opened
  * (atrack) and ignores audiod's events about other tracks, so the stale state events of a
- * replaced track, or a file another client opened, don't move the queue. The TRACK event after
+ * replaced track, or a file another client opened, don't move the queue. The numbers only grow
+ * (and may wrap): a TRACK event with an older one is of a track mediad replaced since. The one after
  * an END with next_started is the preloaded track (its gapless flag is clear when the output
  * restarted at another rate). Any other new track was opened by another client: the queue
  * stops where it is (mediad's state becomes "stopped", the queue stays).
@@ -40,9 +41,13 @@
 #include "tags/tags.h"
 
 #define CALL_MS          3000
-#define SAVE_EVERY_MS    60000
-#define STACK_SIZE       16384
-#define DEPTH            16
+#ifndef SAVE_EVERY_MS /* the host test's is shorter */
+#define SAVE_EVERY_MS 60000
+#endif
+#define STACK_SIZE 16384
+#ifndef DEPTH
+#define DEPTH 16
+#endif
 #define PRELOAD_AFTER_MS 500
 
 enum {
@@ -245,12 +250,36 @@ static void save(struct daemon *d) {
 	d->save_ms = now_ms();
 }
 
+/* Another client stopped audiod: the queue keeps the track and the last position reported. The event
+ * names no track, so one from before mediad's track was opened looks the same: audiod is asked. */
+static void stopped_elsewhere(struct daemon *d) {
+	struct audiod_status st;
+	struct mediad_now now;
+
+	if (audiod_client_call(d->bus, AUDIOD_REQ_STATUS, NULL, 0, &st, CALL_MS) != 0 || st.track)
+		return;
+	mediad_now(d->md, &now);
+	d->preload_set = false;
+	d->atrack = 0;
+	d->astate = AUDIOD_STOPPED;
+	mediad_player_event(d->md, MEDIAD_PE_STOPPED, now.position_ms);
+	save(d);
+}
+
 static void on_state(struct daemon *d, const struct audiod_status *st) {
-	if (!d->atrack || st->track != d->atrack)
+	if (!d->atrack)
+		return;
+	if (!st->track && st->state == AUDIOD_STOPPED) {
+		stopped_elsewhere(d);
+		return;
+	}
+	if (st->track != d->atrack)
 		return;
 	if (st->state == d->astate) {
-		if (st->state == AUDIOD_PLAYING)
+		if (st->state == AUDIOD_PLAYING) {
 			mediad_player_event(d->md, MEDIAD_PE_POSITION, st->position_ms);
+			d->dirty = true;
+		}
 		return;
 	}
 	d->astate = st->state;
@@ -273,7 +302,7 @@ static void on_state(struct daemon *d, const struct audiod_status *st) {
 }
 
 static void on_track(struct daemon *d, uint32_t track) {
-	if (track == d->atrack)
+	if (d->atrack && (int32_t)(track - d->atrack) <= 0)
 		return;
 	/* The preloaded track (gapless, or after a restart at a new rate). */
 	if (d->follow && d->atrack) {
@@ -299,6 +328,7 @@ static void on_end(struct daemon *d, uint32_t track, bool next_started) {
 		LAG_START(LAG_AUTO);
 		d->follow = true;
 		mediad_player_event(d->md, MEDIAD_PE_ENDED, 0);
+		d->dirty = true;
 		return;
 	}
 	uint32_t up = mediad_upcoming(d->md);
@@ -449,6 +479,15 @@ static void request_in(struct daemon *d, const struct bus_msg *m) {
 	d->n_ops = 0;
 }
 
+/* A song another client opened (Files, a folder in Music): mediad doesn't know its path. */
+static void stop_other_on_card(struct daemon *d) {
+	struct audiod_status st;
+
+	if (d->cfg.card_in_use && d->cfg.card_in_use() &&
+	        audiod_client_call(d->bus, AUDIOD_REQ_STATUS, NULL, 0, &st, CALL_MS) == 0 && st.track)
+		audiod_client_call(d->bus, AUDIOD_REQ_STOP, NULL, 0, NULL, CALL_MS);
+}
+
 /* A PC wants the card: closes what a scan and the player have open on it, a paused song too. No scan
  * until it is back: one without its songs would take them out of the queue. */
 static void leave_card(struct daemon *d) {
@@ -456,7 +495,9 @@ static void leave_card(struct daemon *d) {
 		mediad_scan_abort(d->md);
 	d->scanning = false;
 	d->card_away = true;
-	if (d->atrack && (d->on_card || d->next_on_card))
+	if (!d->atrack)
+		stop_other_on_card(d);
+	else if (d->on_card || d->next_on_card)
 		stop_here(d);
 }
 

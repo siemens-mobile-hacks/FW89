@@ -76,6 +76,7 @@ enum {
 	MDX_TF_COVER_FOLDER = 1u << 2, /* cover.jpg, folder.jpg, ... next to the file */
 	MDX_TF_DAMAGED = 1u << 3,      /* tags were partly unreadable */
 	MDX_TF_UNREADABLE = 1u << 4,   /* no known format; the player will skip it */
+	MDX_TF_COVER_RETRY = 1u << 5,  /* its picture failed for now: the next scan reads it again */
 };
 
 struct mdx_track {

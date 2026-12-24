@@ -192,10 +192,11 @@ static int cmd_frames(int argc, char **argv) {
 	video_set_view(v, w, h, turns, &w, &h);
 	video_play(v);
 	err = wait_end(v, 600000);
+	bool failed = video_state(v) == VIDEO_FAILED;
 	print_names(v);
 	video_close(v);
 	fclose(out_raw);
-	printf("view=%dx%d\nframes=%lu\n", w, h, frames);
+	printf("view=%dx%d\nframes=%lu\nfailed=%d\n", w, h, frames, failed);
 	return err ? 1 : 0;
 }
 

@@ -26,7 +26,7 @@ enum video_state {
 	VIDEO_PAUSED = 0,
 	VIDEO_PLAYING = 1,
 	VIDEO_ENDED = 2,
-	VIDEO_FAILED = 3, /* a read or decode error stopped it */
+	VIDEO_FAILED = 3, /* a read or decode error, or pictures of a format not shown, stopped it */
 };
 
 #ifdef FW89_DEBUG

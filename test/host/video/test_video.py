@@ -28,6 +28,7 @@ import wave
 from pathlib import Path
 
 import numpy as np
+from PIL import Image
 
 VIDTOOL = os.environ.get('VIDTOOL', '')
 AMRTOOL = os.environ.get('AMRTOOL', '')
@@ -251,6 +252,55 @@ class Engine(unittest.TestCase):
                 # differences add a little.
                 self.assertLess(d.mean(), 2.5, name)
                 self.assertLess(np.percentile(d, 99.9), 24, name)
+
+    def pictures(self, name, mode, **save):
+        """A Motion JPEG AVI of 20 pictures, their levels rising from left to right."""
+        ramp = np.tile(np.linspace(0, 255, 160).astype(np.uint8), (120, 1))
+        image = Image.fromarray(ramp).convert(mode)
+        jpegs = WORK / f'{name}-jpeg'
+        jpegs.mkdir(exist_ok=True)
+        for i in range(20):
+            image.save(jpegs / f'{i:02}.jpg', quality=95, **save)
+        path = WORK / f'{name}.avi'
+        ffmpeg('-framerate', '25', '-i', str(jpegs / '%02d.jpg'), '-c', 'copy', str(path))
+        return path, ramp
+
+    def test_gray(self):
+        path, ramp = self.pictures('gray', 'L')
+        kv, got = self.frames(path)
+        self.assertEqual((kv['pix_fmt'], len(got)), ('gray', 20))
+        want = np.repeat(ramp[..., None], 3, axis=2).astype(int)
+        self.assertLess(np.abs(got - want).max(), 12)
+        # Turned and scaled, and H.265's, which has video levels
+        _, turned = self.frames(path, 120, 160, 1)
+        np.testing.assert_array_equal(turned, np.rot90(got, axes=(1, 2)))
+        _, small = self.frames(path, 101, 77)
+        self.assertLess(np.ptp(small, axis=3).max(), 8)
+        clip = WORK / 'gray.mp4'
+        ffmpeg('-i', str(path), '-vf', 'scale=out_range=tv', '-c:v', 'libx265', '-pix_fmt', 'gray',
+               '-color_range', 'tv', '-crf', '4', str(clip))
+        kv, got = self.frames(clip)
+        self.assertEqual((kv['pix_fmt'], len(got)), ('gray', 20))
+        self.assertLess(np.abs(got - want).max(), 16)
+
+    def test_rgb_refused(self):
+        """Planar RGB isn't converted: an error at the open or the first picture, never a clip
+        that plays black."""
+        clips = [self.pictures('rgb', 'RGB', keep_rgb=True)[0]]
+        for codec, ext in (('libx264rgb', 'mkv'), ('libx265', 'mp4')):
+            clip = WORK / f'rgb-{codec}.{ext}'
+            ffmpeg('-f', 'lavfi', '-i', 'testsrc2=size=160x120:rate=25:duration=1', '-c:v', codec,
+                   '-pix_fmt', 'gbrp' if codec == 'libx265' else 'rgb24', str(clip))
+            clips.append(clip)
+        for clip in clips:
+            with self.subTest(clip.name):
+                r, kv = run('frames', clip, WORK / 'rgb.raw')
+                self.assert_clean(r)
+                if r.returncode:
+                    self.assertEqual(r.returncode, ENOTSUP, r.stdout)
+                else:
+                    self.assertEqual((kv['failed'], kv['frames'], kv['pix_fmt']),
+                                     ('1', '0', 'gbrp'))
 
     def test_convert_presets(self):
         source = WORK / 'portrait.mkv'

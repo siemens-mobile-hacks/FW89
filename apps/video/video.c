@@ -612,6 +612,15 @@ static void layout(struct player *p) {
 		ov_lines(p); /* the drawn size */
 }
 
+/* Why playback stopped. The format of the pictures may be known only once one is decoded: gray and
+   planar YUV are shown, and Microsoft Video 1's RGB. */
+static const char *failure_key(struct player *p) {
+	fw89_video_info(p->fv, &p->info);
+	const char *f = p->info.pix_fmt;
+	bool shown = !f[0] || !strncmp(f, "yuv", 3) || !strcmp(f, "gray") || !strncmp(f, "rgb555", 6);
+	return shown ? "video.err_read" : "video.err_kind";
+}
+
 static void set_state(struct player *p, enum fw89_video_state st) {
 	if (st == p->state)
 		return;
@@ -620,7 +629,7 @@ static void set_state(struct player *p, enum fw89_video_state st) {
 	if (p->s)
 		fw89_screen_rebuild(p->s); /* the centre softkey's icon */
 	if (st == FW89_VIDEO_FAILED)
-		fw89_error(fw89_tr("video.err_read"));
+		fw89_error(fw89_tr(failure_key(p)));
 }
 
 static bool clock_in_border(struct player *p) {

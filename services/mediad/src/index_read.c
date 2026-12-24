@@ -32,11 +32,11 @@ static int rd(struct mdx *x, uint64_t off, void *dst, size_t n) {
 		memcpy(dst, x->cache + (off - x->cache_off), n);
 		return MDX_OK;
 	}
-	if (n > sizeof(x->cache)) {
+	uint64_t start = off & ~(uint64_t)63;
+	if (off - start + n > sizeof(x->cache)) {
 		ssize_t got = pread(x->fd, dst, n, (off_t)off);
 		return got == (ssize_t)n ? MDX_OK : MDX_ERR_IO;
 	}
-	uint64_t start = off & ~(uint64_t)63;
 	size_t want = sizeof(x->cache);
 	if (x->file_size - start < want)
 		want = (size_t)(x->file_size - start);

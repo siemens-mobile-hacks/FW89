@@ -552,9 +552,13 @@ static void on_event(const struct fw89_event *ev, void *ctx) {
 	fw89_screen *f = m->front;
 	bool on_now = f && m->front_kind == MK_NOW;
 	if (ev->type == FW89_EV_PLAYBACK) {
-		/* The track before the loose file's, stopped as the file opened. */
-		if (m->loose_path[0] && (int32_t)(ev->u.playback.track - m->loose_track) < 0)
-			return;
+		/* The track before the loose file's, stopped as the file opened. A stop of the file itself
+		   has track 0: audiod then has none. */
+		if (m->loose_path[0] && (int32_t)(ev->u.playback.track - m->loose_track) < 0) {
+			struct fw89_playback live;
+			if (ev->u.playback.track || ev->u.playback.error || fw89_audio_state(&live) || live.track)
+				return;
+		}
 		uint8_t was = m->play.state, eq = m->play.eq;
 		bool was_loose = m->loose;
 		uint32_t was_ms = m->song.duration_ms;

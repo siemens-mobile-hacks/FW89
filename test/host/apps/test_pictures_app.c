@@ -2,7 +2,9 @@
 /*
  * The Pictures app (apps/pictures/pictures.c) on the host, its decoder a stand-in that gives the
  * file's first byte as every pixel: a file replaced under the same name is decoded again, whether
- * its copy was kept, decoded ahead, or in front.
+ * its copy was kept, decoded ahead, or in front. In the background it has no file open, an
+ * animation's neither, and a picture that is gone after it shows the error. A turn while zoomed
+ * keeps the middle of the view. A file that starts with 'G' is an animation, 'L' a large picture.
  *
  *   test_pictures_app WORKDIR
  */
@@ -10,28 +12,43 @@
 
 #include <fcntl.h>
 #include <sys/stat.h>
+#include <unistd.h>
 
 #include "pictures.c"
 
-static atomic_uint decodes;
+static atomic_uint decodes, open_now;
+
+static int first_byte(const char *path) {
+	FILE *f = fopen(path, "r");
+	if (!f)
+		return -1;
+	int c = fgetc(f);
+	fclose(f);
+	return c;
+}
 
 bool fw89_picture_name(const char *name) {
 	const char *dot = strrchr(name, '.');
 	return dot && !strcmp(dot, ".png");
 }
 int fw89_picture_probe(const char *path, struct fw89_picture_info *info) {
-	(void)path;
+	int c = first_byte(path);
 	*info = (struct fw89_picture_info){.format = FW89_PICTURE_PNG, .frames = 1, .w = 4, .h = 4};
-	return 0;
+	if (c == 'G') {
+		info->flags = FW89_PICTURE_ANIMATED;
+		info->frames = 2;
+	} else if (c == 'L') {
+		info->w = 1200;
+		info->h = 2000;
+	}
+	return c < 0 ? -ENOENT : 0;
 }
 int fw89_picture_open(
         const char *path, const struct fw89_picture_opts *o, struct fw89_picture **out) {
 	(void)o;
-	FILE *f = fopen(path, "r");
-	if (!f)
+	int c = first_byte(path);
+	if (c < 0)
 		return -ENOENT;
-	int c = fgetc(f);
-	fclose(f);
 	struct fw89_picture *p = calloc(1, sizeof(*p));
 	if (!p || !(p->px = malloc(16 * sizeof(*p->px))))
 		abort();
@@ -40,16 +57,18 @@ int fw89_picture_open(
 	for (unsigned i = 0; i < 16; i++)
 		p->px[i] = (uint16_t)c;
 	atomic_fetch_add(&decodes, 1);
+	atomic_fetch_add(&open_now, 1);
 	*out = p;
 	return 0;
 }
 int fw89_picture_next(struct fw89_picture *p) {
-	(void)p;
-	return -ENOENT;
+	p->px[0]++;
+	return p->info.frames > 1 ? 0 : -ENOENT;
 }
 void fw89_picture_close(struct fw89_picture *p) {
 	free(p->px);
 	free(p);
+	atomic_fetch_sub(&open_now, 1);
 }
 const char *fw89_picture_format_name(int format) {
 	(void)format;
@@ -125,11 +144,93 @@ static int open_at(const char *name) {
 	return shown();
 }
 
+static bool closed(void) {
+	for (int i = 0; i < 2000 && atomic_load(&open_now); i++)
+		nanosleep(&(struct timespec){0, 1000000}, NULL);
+	return !atomic_load(&open_now);
+}
+
+/* Until the viewer shows a frame of the animation other than px. */
+static bool moves(int px) {
+	struct viewer *v = the_app.data;
+	for (int i = 0; i < 2000; i++) {
+		fire_timers();
+		if (v->fit.px && v->fit.px[0] != px)
+			return true;
+		nanosleep(&(struct timespec){0, 1000000}, NULL);
+	}
+	return false;
+}
+
+static void test_background(void) {
+	struct viewer *v = the_app.data;
+	write_file("g.png", "G", 1000);
+	fw89_app_pictures.open(&the_app, file("g.png"));
+	CHECK(moves(-1) && moves(v->fit.px[0]));
+	CHECK(atomic_load(&open_now) == 1);
+	fw89_app_pictures.pause(&the_app);
+	CHECK(closed());
+	fire_timers();
+	CHECK(v->fit.px && !v->err); /* its last frame stays for the switcher */
+	int px = v->fit.px[0];
+	fw89_app_pictures.resume(&the_app);
+	CHECK(moves(px) && !v->err);
+
+	/* Another file under its name, then none, as after a PC had the card. */
+	fw89_app_pictures.pause(&the_app);
+	write_file("g.png", "a", 2000);
+	fw89_app_pictures.resume(&the_app);
+	CHECK(shown() == 'a' && !animated(v));
+	write_file("g.png", "G", 3000);
+	CHECK(open_at("a.png") == 'x');
+	fw89_app_pictures.open(&the_app, file("g.png"));
+	CHECK(moves(-1));
+	fw89_app_pictures.pause(&the_app);
+	unlink(file("g.png"));
+	fw89_app_pictures.resume(&the_app);
+	CHECK(shown() == -1 && v->err == -ENOENT && the_app.top->empty);
+
+	/* A still that was open stays as it is. */
+	CHECK(open_at("a.png") == 'x');
+	unsigned before = atomic_load(&decodes);
+	fw89_app_pictures.pause(&the_app);
+	fw89_app_pictures.resume(&the_app);
+	CHECK(shown() == 'x' && atomic_load(&decodes) == before);
+}
+
+/* The picture's own pixel in the middle of the view. */
+static void middle(const struct viewer *v, int *x, int *y) {
+	struct rect r = view_rect(v);
+	*x = (int)(r.x + r.w / 2);
+	*y = (int)(r.y + r.h / 2);
+}
+
+static void test_turn(void) {
+	struct viewer *v = the_app.data;
+	int x0, y0, x, y;
+	write_file("l.png", "L", 1000);
+	CHECK(open_at("l.png") == 'L');
+	zoom_toggle(v);
+	CHECK(zoomed(v));
+	pan(v, 2, 0);
+	pan(v, 0, -3);
+	middle(v, &x0, &y0);
+	for (int i = 0; i < 4; i++) {
+		rotate(v);
+		middle(v, &x, &y);
+		CHECK(abs(x - x0) <= 2 && abs(y - y0) <= 2);
+	}
+	CHECK(shown() == 'L');
+}
+
 int main(int argc, char **argv) {
 	if (argc != 2)
 		return 2;
 	snprintf(dir, sizeof(dir), "%s", argv[1]);
 	mkdir(dir, 0755);
+	/* An earlier run's. */
+	unlink(file("g.png"));
+	unlink(file("l.png"));
 	write_file("a.png", "a", 1000);
 	write_file("b.png", "b", 1000);
 
@@ -149,6 +250,8 @@ int main(int argc, char **argv) {
 	CHECK(shown() == 'B');
 	write_file("a.png", "x", 3000); /* kept, and opened from Files */
 	CHECK(open_at("a.png") == 'x');
+	test_background();
+	test_turn();
 
 	while (the_app.top)
 		fw89_screen_pop(the_app.top);

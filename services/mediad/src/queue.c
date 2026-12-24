@@ -156,6 +156,7 @@ int mediad_queue_set(struct mediad *md, uint32_t view, uint32_t parent, uint32_t
 		total = md->cfg.queue_max;
 	if ((r = reserve(md, total)) != MEDIAD_EOK)
 		return r;
+	md->queue_saved = false;
 	while (n < total) {
 		uint32_t k = mediad_view_page(md, view, parent, first + n, total - n, md->items + n);
 		if (k == 0)
@@ -177,6 +178,7 @@ int mediad_queue_add(struct mediad *md, uint32_t track, bool next) {
 		return MEDIAD_ERANGE;
 	if ((r = reserve(md, md->qlen + 1)) != MEDIAD_EOK)
 		return r;
+	md->queue_saved = false;
 	if (md->qlen == 0 || !next) {
 		md->items[md->qlen] = track;
 		md->order[md->qlen] = md->qlen;
@@ -206,6 +208,7 @@ int mediad_queue_remove(struct mediad *md, uint32_t pos) {
 
 	if (pos >= md->qlen)
 		return MEDIAD_ERANGE;
+	md->queue_saved = false;
 	r = md->order[pos];
 	memmove(md->items + r, md->items + r + 1, (md->qlen - r - 1) * sizeof(uint32_t));
 	memmove(md->order + pos, md->order + pos + 1, (md->qlen - pos - 1) * sizeof(uint32_t));
@@ -238,6 +241,7 @@ int mediad_queue_remove(struct mediad *md, uint32_t pos) {
 }
 
 int mediad_queue_clear(struct mediad *md) {
+	md->queue_saved = false;
 	md->qlen = 0;
 	md->cur = MDX_NONE;
 	stop(md);
@@ -328,10 +332,12 @@ void mediad_player_event(struct mediad *md, enum mediad_player_event ev, uint32_
 			break;
 		case MEDIAD_PE_POSITION:
 			md->position_ms = position_ms;
+			md->failures = 0;
 			break;
 		case MEDIAD_PE_ENDED:
 			up = mediad_upcoming(md);
 			md->position_ms = 0;
+			md->failures = 0;
 			if (up == MDX_NONE) {
 				md->state = MEDIAD_STOPPED;
 				md_notify_now(md);
@@ -457,8 +463,12 @@ int mediad_save_state(struct mediad *md) {
 	struct safefile f;
 	int r;
 
-	if ((r = write_m3u8(md, md->queue_path, NULL)) != MEDIAD_EOK)
-		return r;
+	/* The position alone is saved while a song plays: the list isn't written again for it. */
+	if (!md->queue_saved || access(md->queue_path, F_OK) < 0) {
+		if ((r = write_m3u8(md, md->queue_path, NULL)) != MEDIAD_EOK)
+			return r;
+		md->queue_saved = true;
+	}
 	st = md_calloc(1, sizeof(*st));
 	if (!st)
 		return MEDIAD_ENOMEM;
@@ -559,6 +569,7 @@ void md_queue_remap(struct mediad *md, uint32_t *map) {
 	uint32_t i, k = 0;
 	if (!md->qlen)
 		return;
+	md->queue_saved = false;
 	/* Reuse the track ids as a map from old to new base positions. */
 	for (i = 0; i < md->qlen; i++) {
 		if (map[i] != MDX_NONE) {
@@ -566,6 +577,8 @@ void md_queue_remap(struct mediad *md, uint32_t *map) {
 			map[i] = k++;
 		}
 	}
+	if (md->cur < md->qlen && map[md->order[md->cur]] == MDX_NONE)
+		md->position_ms = 0;
 	uint32_t n = 0, cur = MDX_NONE;
 	for (i = 0; i < md->qlen; i++) {
 		if (map[md->order[i]] == MDX_NONE)

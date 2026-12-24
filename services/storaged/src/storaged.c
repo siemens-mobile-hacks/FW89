@@ -118,6 +118,28 @@ static void tell_paging(void) {
 	pthread_mutex_unlock(&g_paging);
 }
 
+/* The files that keep the card here. The services and the apps are threads of this task. */
+static unsigned open_files(bool log) {
+	char line[160];
+	unsigned n = 0;
+	FILE *f = fopen("/proc/self/group/fd", "r");
+	while (f && fgets(line, sizeof(line), f)) {
+		const char *path = strstr(line, " " STORAGED_MOUNTPOINT "/");
+		if (!path)
+			continue;
+		n++;
+		if (log)
+			say("open:%.*s", (int)strcspn(path, "\r\n"), path);
+	}
+	if (f)
+		fclose(f);
+	return n;
+}
+
+bool storaged_card_in_use(void) {
+	return open_files(false) > 0;
+}
+
 #ifdef STORAGED_HAS_USB
 static uint32_t usb_generation;
 
@@ -172,19 +194,6 @@ static bool paging_uses_card(void) {
 #define LEAVE_MS      3000
 #define LEAVE_STEP_MS 25
 
-/* The files that keep the card here. The services and the apps are threads of this task. */
-static void log_open_files(void) {
-	char line[160];
-	FILE *f = fopen("/proc/self/group/fd", "r");
-	while (f && fgets(line, sizeof(line), f)) {
-		const char *path = strstr(line, " " STORAGED_MOUNTPOINT "/");
-		if (path)
-			say("open:%.*s", (int)strcspn(path, "\r\n"), path);
-	}
-	if (f)
-		fclose(f);
-}
-
 /* g_lock held: the card didn't leave. */
 static void still_mounted(void) {
 	g_leaving = false;
@@ -213,7 +222,7 @@ void usb_card_open(struct usb_disk *disk) {
 					break;
 				if (errno != EBUSY || attempt == LEAVE_MS / LEAVE_STEP_MS) {
 					say("USB card read-only: unmount %d", -errno);
-					log_open_files();
+					open_files(true);
 					usb_card_busy();
 					still_mounted();
 					pthread_mutex_unlock(&g_lock);

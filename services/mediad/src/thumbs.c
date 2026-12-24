@@ -386,7 +386,7 @@ static int decode_png(const struct md_thumb_cfg *cfg, uint32_t tw, uint32_t th, 
 	md_free(in);
 	if (err) {
 		lodepng_free(img);
-		return MDT_ERR_DECODE;
+		return err == 83 ? MDT_ERR_NOMEM : MDT_ERR_DECODE; /* 83: lodepng's out of memory */
 	}
 	ret = acc_init(a, w, h, tw, th);
 	if (ret == MDT_OK) {

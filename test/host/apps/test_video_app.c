@@ -2,7 +2,8 @@
 /*
  * The Video app (apps/video/video.c) on the host, its player a stand-in: a file whose name starts
  * with a dot plays itself and not a neighbour, and a file that Files opens while Video waits in
- * the background opens alone, without the one before.
+ * the background opens alone, without the one before. A file whose pictures turn out to be of a
+ * format the player doesn't show is reported as such, and not as unreadable.
  *
  *   test_video_app WORKDIR
  */
@@ -16,6 +17,8 @@ struct fw89_video {
 	uint32_t pos;
 	bool playing;
 };
+
+static const char *failed_fmt; /* playback failed, with pictures of this format */
 
 static char opened[8][PATH_LEN * 2];
 static unsigned opens, open_now;
@@ -43,6 +46,7 @@ void fw89_video_info(fw89_video *v, struct fw89_video_info *out) {
 	out->w = 32;
 	out->h = 16;
 	out->duration_ms = 60000;
+	snprintf(out->pix_fmt, sizeof(out->pix_fmt), "%s", failed_fmt ? failed_fmt : "");
 }
 void fw89_video_stats(fw89_video *v, struct fw89_video_stats *out) {
 	(void)v;
@@ -75,7 +79,7 @@ uint32_t fw89_video_position(fw89_video *v) {
 	return v->pos;
 }
 enum fw89_video_state fw89_video_state(fw89_video *v) {
-	return v->playing ? FW89_VIDEO_PLAYING : FW89_VIDEO_PAUSED;
+	return failed_fmt ? FW89_VIDEO_FAILED : v->playing ? FW89_VIDEO_PLAYING : FW89_VIDEO_PAUSED;
 }
 bool fw89_video_frame(fw89_video *v, uint16_t *px, int stride, uint32_t *seq) {
 	(void)v;
@@ -225,6 +229,20 @@ int main(int argc, char **argv) {
 	fire_timers();
 	CHECK(opened_only(file("b.mp4")));
 	CHECK(p->fv && p->fv->pos == 0 && p->fv->playing);
+
+	static const struct {
+		const char *fmt, *text;
+	} why[] = {{"", "video.err_read"}, {"yuv420p", "video.err_read"}, {"gray", "video.err_read"},
+	        {"gbrp", "video.err_kind"}, {"pal8", "video.err_kind"}};
+	for (size_t i = 0; i < sizeof(why) / sizeof(why[0]); i++) {
+		failed_fmt = NULL;
+		fw89_app_video.open(&the_app, file("a.mp4"));
+		CHECK(opened_only(file("a.mp4")));
+		failed_fmt = why[i].fmt;
+		fire_timers();
+		CHECK(!strcmp(last_error, why[i].text));
+	}
+	failed_fmt = NULL;
 
 	while (the_app.top)
 		fw89_screen_pop(the_app.top);

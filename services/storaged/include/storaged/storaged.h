@@ -95,6 +95,8 @@ int storaged_start(void);
 
 /* The current state, for the debug commands. */
 void storaged_get(struct storaged_card *card);
+/* Whether the services or an app have a file on the card open. */
+bool storaged_card_in_use(void);
 
 /* Called by powerd with the settled USB supply state, also at startup. */
 void storaged_usb(bool attached);

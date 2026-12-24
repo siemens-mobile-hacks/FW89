@@ -182,6 +182,8 @@ struct video {
 	unsigned int last_gen; /* the view the last frame was shown in */
 	struct vscale_map map;
 	struct vscale_blocks *changes; /* two alternating MS Video 1 change maps */
+	uint8_t *neutral; /* gray's chroma line */
+	int neutral_n;
 	unsigned int history; /* consecutive native pictures, reset on discontinuities */
 	int64_t floor_ms; /* after a start or seek: the first video packet's time; -1 unknown */
 	bool sound_first; /* the sound started without one: its read-ahead filled up before it */
@@ -1315,11 +1317,41 @@ static void demux(struct video *v) {
 
 /* --- Frames --------------------------------------------------------------------------------- */
 
-static bool frame_src(const AVFrame *f, struct vscale_src *s) {
+/* A decoded format show() can convert: MS Video 1's RGB, gray and planar YUV of 8 bits. Motion
+   JPEG, H.264 and HEVC can hold planar RGB too. */
+static bool showable(int format) {
+	const AVPixFmtDescriptor *d = av_pix_fmt_desc_get(format);
+
+	return format == AV_PIX_FMT_RGB555 || format == AV_PIX_FMT_GRAY8 ||
+	       (d && (d->flags & AV_PIX_FMT_FLAG_PLANAR) && !(d->flags & AV_PIX_FMT_FLAG_RGB) &&
+	               d->nb_components >= 3 && d->comp[0].depth == 8);
+}
+
+/* Gray as 4:2:0 whose chroma lines are all one neutral line. */
+static bool gray_src(struct video *v, const AVFrame *f, struct vscale_src *s) {
+	int n = f->width / 2 + 1;
+
+	if (v->neutral_n < n) {
+		free(v->neutral);
+		v->neutral = malloc((size_t)n);
+		v->neutral_n = v->neutral ? n : 0;
+		if (!v->neutral)
+			return false;
+		memset(v->neutral, 128, (size_t)n);
+	}
+	*s = (struct vscale_src){.y = f->data[0], .u = v->neutral, .v = v->neutral,
+	        .y_stride = f->linesize[0], .w = f->width, .h = f->height, .cx = 1, .cy = 1,
+	        .full_range = f->color_range == AVCOL_RANGE_JPEG ||
+	                v->vc->codec_id == AV_CODEC_ID_MJPEG};
+	return true;
+}
+
+static bool frame_src(struct video *v, const AVFrame *f, struct vscale_src *s) {
 	const AVPixFmtDescriptor *d = av_pix_fmt_desc_get(f->format);
 
-	if (!d || !(d->flags & AV_PIX_FMT_FLAG_PLANAR) || (d->flags & AV_PIX_FMT_FLAG_RGB) ||
-	        d->nb_components < 3 || d->comp[0].depth != 8 || f->linesize[1] != f->linesize[2])
+	if (f->format == AV_PIX_FMT_GRAY8)
+		return gray_src(v, f, s);
+	if (!showable(f->format) || f->linesize[1] != f->linesize[2])
 		return false;
 	s->y = f->data[0];
 	s->u = f->data[1];
@@ -1416,7 +1448,7 @@ static void show(struct video *v, const AVFrame *f, uint32_t ms) {
 	if (rgb)
 		s = (struct vscale_src){.y = f->data[0], .w = f->width, .h = f->height,
 		        .y_stride = f->linesize[0] / 2, .full_range = true};
-	else if (!frame_src(f, &s))
+	else if (!frame_src(v, f, &s))
 		return;
 	pthread_mutex_lock(&v->mu);
 	unsigned int gen = v->view_gen;
@@ -1820,6 +1852,8 @@ static void present(struct video *v, AVFrame *f) {
 	pthread_mutex_unlock(&v->mu);
 }
 
+static void set_state(struct video *v, enum video_state s);
+
 static void receive(struct video *v) {
 	int r;
 
@@ -1836,6 +1870,13 @@ static void receive(struct video *v) {
 			info_picture(&v->info, v->vc->codec_id, v->vc->profile, v->vc->level,
 			        v->frame->format);
 			pthread_mutex_unlock(&v->mu);
+		}
+		if (!showable(v->frame->format)) {
+			av_frame_unref(v->frame);
+			if (v->a.started && !v->a.failed)
+				audiod_call(v, AUDIOD_REQ_PAUSE, NULL, 0, NULL);
+			set_state(v, VIDEO_FAILED);
+			break;
 		}
 		present(v, v->frame);
 		av_frame_unref(v->frame);
@@ -2518,6 +2559,8 @@ static int open_streams(struct video *v, const char *path) {
 		else
 			info_picture(&v->info, vp->codec_id, v->vc->profile, v->vc->level,
 			        v->vc->pix_fmt);
+		if (!r && v->vc->pix_fmt != AV_PIX_FMT_NONE && !showable(v->vc->pix_fmt))
+			r = -ENOTSUP;
 	}
 	for (int i = 0; i < npeek; i++) {
 		if (!r)
@@ -2547,6 +2590,7 @@ static void release(struct video *v) {
 	av_frame_free(&v->last);
 	vscale_free(&v->map);
 	free(v->changes);
+	free(v->neutral);
 	free(v->back.px);
 	free(v->ready.px);
 	free(v->a.pend);
