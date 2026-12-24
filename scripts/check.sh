@@ -750,21 +750,27 @@ emu_tests() {
 
 # What the emulator tests share, built before they run, at the same time (for the boards in
 # $EMU_BOARDS): prepare WHAT COMMAND... logs to build/check-emu-prepare-WHAT.log. The images of
-# the build tier are skipped when that tier ran in this run (an image it failed to build fails
-# the tests that need it, not the others).
+# the build tier are skipped when that tier built them in this run (tier_emu fails for those it
+# failed to build); a build tier that was skipped built none.
 emu_prepare() {
-	local board
+	local board build=${RESULT[build]:-SKIP} queued
+	[ "$build" != SKIP ] || mark_sources
 	if [[ " $TESTS " == *" uart-probe "* ]]; then
 		prepare uart-probe sh tools/uart_probe/build.sh
 	fi
 	if [[ " $BOARDS " == *" s66 "* ]] && needed sgold-bare; then
 		prepare sgold-cable env FW89_BARE_HEARTBEATS=0 os/bare/build.sh --ram s66
 	fi
+	queued=${#Q_LABEL[@]}
 	for board in $EMU_BOARDS; do
-		if [ -z "${RESULT[build]:-}" ]; then
+		if [ "$build" = SKIP ]; then
 			queue_images "$board" emu-prepare
 		fi
 	done
+	IMAGES_USED=1
+	if [ "$build" = SKIP ] && ((${#Q_LABEL[@]} == queued)); then
+		IMAGES_USED=0 # the tests build what they run
+	fi
 	needed mp3-model && prepare mp3-model python3 test/emu/mp3_dsp_test.py --prepare
 	needed host-tools && prepare host-tools sh -c 'cmake -S test/host -B build/host >/dev/null &&
 		cmake --build build/host --target audiod_render amrtool pcmdec'
@@ -782,6 +788,27 @@ for board in sys.argv[1:]:
 	needed bsp-boot && prepare bsp-boot third_party/bsp/boot.sh --help
 	needed card-image && prepare card-image python3 test/fixtures/card/gen.py image build/check-card.img
 	return 0
+}
+
+# When the images' build started: changed_sources lists the files they are made of that changed
+# since (up to five), which the images may lack.
+BUILD_MARK=build/check-build-start
+mark_sources() {
+	mkdir -p build
+	: >"$BUILD_MARK"
+}
+
+changed_sources() {
+	local dir
+	local -a dirs=()
+	for dir in CMakeLists.txt apps assets boards cmake dsp hal lib os platform sdk services third_party \
+		tools ui; do
+		[ ! -e "$dir" ] || dirs+=("$dir")
+	done
+	((${#dirs[@]})) || return 0
+	find "${dirs[@]}" \( -name .git -o -name node_modules -o -name __pycache__ -o -name build \
+		-o -name test -o -name tests -o -path tools/emu -o -path tools/re \) -prune \
+		-o -type f ! -name '*.md' -newer "$BUILD_MARK" -print | sort | head -n 5
 }
 
 # What the build tier and emu_prepare make, and the emulator tests that need it: '*' every test,
@@ -1094,9 +1121,14 @@ tier_build() {
 		return "$SKIP"
 	fi
 	local status=0 board what i label log
+	mark_sources
 	for board in $BOARDS; do
 		queue_images "$board" build
 	done
+	if ((${#Q_LABEL[@]} == 0)); then
+		echo "skipped: the tests of CHECK_TESTS need none of its images"
+		return "$SKIP"
+	fi
 	# Every image queued is judged, the SGOLD ones too (run_jobs empties the queue).
 	local -a labels=("${Q_LABEL[@]}") logs=("${Q_LOG[@]}")
 	run_jobs || status=$?
@@ -1294,6 +1326,19 @@ tier_emu() {
 	echo "prepare: $n jobs $( ((status || images_failed)) && echo FAIL || echo PASS) in" \
 		"$EMU_PREPARE_TIME s (logs build/check-emu-prepare-*.log)"
 	[ "$status" -eq 0 ] || return 1
+	for label in "${!JOB_STATUS[@]}"; do
+		if [[ $label == "build "* ]] && [ "${JOB_STATUS[$label]}" -ne 0 ]; then
+			echo "${label#build } image: not built in this run, its tests use an older one or none: FAIL"
+			images_failed=1
+		fi
+	done
+	local changed=
+	((IMAGES_USED == 0)) || changed=$(changed_sources)
+	if [ -n "$changed" ]; then
+		echo "sources changed since the images' build started, the images may be older: FAIL"
+		echo "$changed"
+		images_failed=1
+	fi
 	status=$images_failed
 
 	EMU_NAMES=() EMU_BOARDS_OF=() EMU_PATTERN=() EMU_PARTS=()

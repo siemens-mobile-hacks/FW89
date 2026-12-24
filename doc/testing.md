@@ -39,7 +39,7 @@ CHECK_JOBS=1 scripts/check.sh  # one job at a time, in table order (for debuggin
 | `CHECK_EMU_NICE` | niceness of the emulator jobs off the critical path | 10 |
 
 A test name that is no emulator test on any of the boards ends the script with an error before
-anything is built, and an emulator tier in which no test ran is SKIP, not PASS. Many S66 and S65
+anything is built, and a build or emulator tier with nothing to do is SKIP, not PASS. Many S66 and S65
 tests run only when named with both variables.
 
 Each tier prints its output, then the summary lists every tier as PASS, FAIL or SKIP with its
@@ -55,11 +55,14 @@ wall-clock time. The script exits non-zero if any tier fails.
 ## Emulator tests in check.sh
 
 1. **Prepare** (`emu_prepare`): everything the tests share is built first: the images of the
-   build tier (skipped when that tier ran in the same run), the ESN sidecar cache of each fullflash
+   build tier (unless that tier ran in the same run and wasn't skipped), the ESN sidecar cache of each fullflash
    (`emu.py esn`), test/host's `audiod_render`, `amrtool` and `pcmdec`, `build/tools/mksieffs` with
    each board's empty `/data` (`build/data-empty/`, which a test's flash carries unless it asks for
    an erased region), the bsp's node_modules (`boot.sh --help`) and the card image
    `build/check-card.img`. Logs: `build/check-emu-prepare-<what>.log`.
+   The tier fails, and says why, when an image could not be built in this run, by either tier, or
+   when a source file changed after the images' build started; the tests still run, on the images
+   there are.
 2. **Tests** (`emu_tests`): one line per test,
    ```sh
    emu_test [--alone] [--lock L] [--parts 'P1 P2 ...'] NAME BOARDS PATTERN SCRIPT [ARGS...]

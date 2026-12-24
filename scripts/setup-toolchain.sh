@@ -140,7 +140,7 @@ install_apt_packages() {
 # not persistent (it lives in the kernel and is lost at every restart of the machine or VM), so
 # a 32-bit program is run here every time and the entry is made when it does not start.
 setup_32bit() {
-	local dir=tmp/setup-toolchain/run32 entry
+	local dir=tmp/setup-toolchain/run32
 	mkdir -p "$dir"
 	printf '%s\n' '#include <stdio.h>' 'int main(void) { puts("32-bit ok"); return 0; }' >"$dir/probe.c"
 	gcc -m32 "$dir/probe.c" -o "$dir/probe" || die "gcc -m32 cannot build a program"
@@ -154,10 +154,11 @@ setup_32bit() {
 		as_root mount -t binfmt_misc binfmt_misc "$BINFMT_DIR" \
 			|| die "cannot mount binfmt_misc ($BINFMT_DIR); 32-bit programs cannot run without it"
 	fi
-	# An entry is made by writing "register", and changed by writing its own file.
-	entry=$BINFMT_DIR/register
-	[ ! -e "$BINFMT_DIR/qemu-i386" ] || entry=$BINFMT_DIR/qemu-i386
-	printf '%s\n' "$BINFMT_I386" | as_root tee "$entry" >/dev/null
+	# An entry can't be changed: -1 written to its own file removes it, "register" makes a new one.
+	if [ -e "$BINFMT_DIR/qemu-i386" ]; then
+		echo -1 | as_root tee "$BINFMT_DIR/qemu-i386" >/dev/null
+	fi
+	printf '%s\n' "$BINFMT_I386" | as_root tee "$BINFMT_DIR/register" >/dev/null
 	"$dir/probe" >/dev/null 2>&1 \
 		|| die "32-bit programs still do not start through qemu-i386; see $BINFMT_DIR/qemu-i386"
 	log "32-bit programs: run through qemu-i386 (binfmt_misc; rerun this script after a restart)"

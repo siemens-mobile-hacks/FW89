@@ -11,7 +11,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[3]
 STUB = """#!/bin/sh
 echo "$*" >>"$STUB_LOG"
-case "$1" in test/emu/*) exit "${STUB_EXIT:-0}" ;; esac
+case "$1" in
+	test/emu/*) exit "${STUB_EXIT:-0}" ;;
+	tools/fw89.py) [ -z "${STUB_TOUCH:-}" ] || { sleep 0.05; : >"$STUB_TOUCH"; }; exit "${STUB_BUILD:-0}" ;;
+esac
 """
 
 
@@ -31,16 +34,16 @@ class CheckSh(unittest.TestCase):
 	def tearDown(self):
 		self.tmp.cleanup()
 
-	def run_emu(self, boards, tests, flashes=None, status=0):
-		"""(exit status, output, the python3 command lines) of check.sh emu."""
+	def run_emu(self, boards, tests, flashes=None, status=0, tiers=('emu',), **stub):
+		"""(exit status, output, the python3 command lines) of check.sh TIERS."""
 		log = self.tree / 'commands'
 		log.write_text('')
 		env = {k: v for k, v in os.environ.items() if not k.startswith(('FW89_', 'CHECK_'))}
 		env.update(PATH=f'{self.tree}/bin:{env["PATH"]}', STUB_LOG=str(log), STUB_EXIT=str(status),
-		           CHECK_BOARDS=boards, CHECK_TESTS=tests, CHECK_JOBS='2')
+		           CHECK_BOARDS=boards, CHECK_TESTS=tests, CHECK_JOBS='2', **stub)
 		for board in (boards if flashes is None else flashes).split():
 			env[f'FW89_FULLFLASH_{board.upper()}'] = '/nonexistent'
-		r = subprocess.run([self.tree / 'scripts/check.sh', 'emu'], env=env, text=True,
+		r = subprocess.run([self.tree / 'scripts/check.sh', *tiers], env=env, text=True,
 		                   stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=60)
 		return r.returncode, r.stdout, log.read_text().splitlines()
 
@@ -98,6 +101,54 @@ EOF
 	def test_failure(self):
 		status, out, _ = self.run_emu('el71', 'idle', status=1)
 		self.assertEqual((status, self.result(out)), (1, ['emu', 'FAIL']), out)
+
+	def build_tools(self):
+		"""What the build tier looks for."""
+		(self.tree / 'tools/fw89img/node_modules/tsx').mkdir(parents=True)
+		for name in ('arm-none-eabi-gcc', 'node'):
+			shutil.copy(self.tree / 'bin/cmake', self.tree / 'bin' / name)
+
+	def results(self, output):
+		return [line.split()[:2] for line in output.split('== summary')[1].splitlines()[1:3]]
+
+	def test_skipped_build_tier(self):
+		"""The emulator tier builds the images itself, and fails when it can't."""
+		for build, want in (('0', 'PASS'), ('1', 'FAIL')):
+			with self.subTest(build=build):
+				status, out, commands = self.run_emu('el71', 'idle', tiers=('build', 'emu'),
+				                                     STUB_BUILD=build)
+				self.assertEqual(self.results(out), [['build', 'SKIP'], ['emu', want]], out)
+				self.assertEqual(status, int(build))
+				self.assertEqual(len([c for c in commands if c.startswith('tools/fw89.py build')]), 1)
+
+	def test_failed_image(self):
+		"""An image the build tier failed to build fails the emulator tier, whatever its tests say."""
+		self.build_tools()
+		status, out, commands = self.run_emu('el71', 'idle', tiers=('build', 'emu'), STUB_BUILD='1')
+		self.assertEqual((status, self.results(out)), (1, [['build', 'FAIL'], ['emu', 'FAIL']]), out)
+		self.assertIn('el71 debug image: not built in this run', out)
+		self.assertTrue(any(c.startswith('test/emu/idle_test.py') for c in commands), commands)
+
+	def test_changed_sources(self):
+		self.build_tools()
+		for path, want in (('lib/a.c', 'FAIL'), ('lib/test/a.c', 'PASS'), ('lib/a.md', 'PASS')):
+			(self.tree / path).parent.mkdir(parents=True, exist_ok=True)
+			for tiers in (('build', 'emu'), ('emu',)):
+				with self.subTest(path=path, tiers=tiers):
+					status, out, _ = self.run_emu('el71', 'idle', tiers=tiers,
+					                              STUB_TOUCH=str(self.tree / path))
+					self.assertEqual(self.results(out)[len(tiers) - 1], ['emu', want], out)
+					self.assertEqual(status, int(want == 'FAIL'))
+					self.assertEqual(path in out, want == 'FAIL', out)
+					# Built after the change.
+					status, out, _ = self.run_emu('el71', 'idle', tiers=tiers)
+					self.assertEqual(status, 0, out)
+			(self.tree / path).unlink()
+
+	def test_build_without_images(self):
+		self.build_tools()
+		status, out, _ = self.run_emu('el71', 'haltest', tiers=('build',))
+		self.assertEqual((status, self.result(out)), (0, ['build', 'SKIP']), out)
 
 	def test_sgold_images(self):
 		"""Each test alone gets the image it runs built."""
