@@ -210,6 +210,9 @@ temperatures (thermistor inputs −40, 23 and 66 °C) and compares one registrat
   random reference bits, absolute frame numbers and the classmark revision masked;
 - RF initialisation, transmit R1, PA R3, end telegram, strobe offsets within 2 µs and all 36 ramp
   words of every access and dedicated burst;
+- the receive gain (R2) by channel: on the dedicated channel each window is within one PGA step of
+  the stock's there ([RF fact 53](hw/gsm-l1-rf.md)); around the access it is the search's gain, the
+  monitors' 0x2D (fact 22);
 - with an Osmocom capture, SI3's and SACCH's power order and the level each uplink report echoes.
 
 ```sh
