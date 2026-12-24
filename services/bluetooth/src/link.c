@@ -38,8 +38,10 @@ struct channel {
 	uint8_t pending_id;
 	bool rx, tx;
 };
+/* The incoming channels: SDP, the service's own (up to three), and a file sent beside it. */
+enum { FILE_SLOT = 4, SLOTS };
 struct link {
-	struct channel channels[4];
+	struct channel channels[SLOTS];
 	uint8_t remote_reply[4][11], remote_size[4];
 	unsigned remote_head, remote_tail;
 	struct avdtp_client client;
@@ -162,6 +164,11 @@ static int transmit(struct link *l) {
 			len = l->command_size;
 			memcpy(l->tx + 4, l->control_command, len);
 			l->command_size = 0;
+		} else if (l->channels[FILE_SLOT].remote && l->rf &&
+		           (len = rfcomm_next(l->rf, l->tx + 4, l->channels[FILE_SLOT].mtu))) {
+			if (len < 0)
+				return len;
+			cid = l->channels[FILE_SLOT].remote;
 		} else if ((l->request->mode == BT_AUDIO || l->request->mode == BT_HEADPHONES) && l->channels[2].tx && l->channels[2].rx) {
 			cid = l->channels[2].remote;
 			len = avdtp_packet(l->tx + 4, l->channels[2].mtu);
@@ -180,7 +187,7 @@ static int transmit(struct link *l) {
 				return 0;
 			l->tx[4] = 0xa1;
 			len = 4;
-		} else if (l->rf) {
+		} else if (l->rf && !l->channels[FILE_SLOT].remote) {
 			unsigned i = l->request->mode == BT_PUSH ? 2 : 1;
 			cid = l->channels[i].remote;
 			len = rfcomm_next(l->rf, l->tx + 4, l->channels[i].mtu);
@@ -213,7 +220,7 @@ static int transmit(struct link *l) {
 	l->sent += n;
 	/* Keep the synchronous FIFO loop for RFCOMM request/response traffic.
 	 * Streaming audio needs interrupt refills to leave CPU time for decoding. */
-	int rc = l->rf ? platform_bt_write_polled(frame, n + 5) : platform_bt_write(frame, n + 5);
+	int rc = l->rf && !l->channels[FILE_SLOT].remote ? platform_bt_write_polled(frame, n + 5) : platform_bt_write(frame, n + 5);
 	if (!rc && l->media_packet && l->sent == l->total) {
 		l->media_packet = false;
 		/* No FIFO time slicing. With continuous credits even the RX wait
@@ -309,7 +316,10 @@ static int incoming(struct link *l, uint8_t code, uint8_t id, const uint8_t *p, 
 		}
 		bool pad = l->request->mode == BT_GAMEPAD;
 		bool audio = l->request->mode >= BT_AUDIO;
-		unsigned i = psm == 1 ? 0 : pad && psm == 0x13 ? 2 : 1;
+		/* Or while it uses that service. */
+		bool beside = psm == 3 && l->request->incoming && l->request->mode >= BT_LOCAL &&
+		              l->request->mode <= BT_AUDIO && (l->phase == ONLINE || l->phase == NETWORK);
+		unsigned i = beside ? FILE_SLOT : psm == 1 ? 0 : pad && psm == 0x13 ? 2 : 1;
 		if (audio && psm == 0x17) /* AVCTP control, independent of the two AVDTP channels */
 			i = 3;
 		if (audio && psm == 0x19 && avdtp_open())
@@ -320,7 +330,7 @@ static int incoming(struct link *l, uint8_t code, uint8_t id, const uint8_t *p, 
 			put(rsp + 4, 2);
 			return signal_send(l, 3, id, rsp, 8);
 		}
-		for (unsigned j = 0; j < 4; j++) {
+		for (unsigned j = 0; j < SLOTS; j++) {
 			if (c->remote || l->channels[j].remote == get(p + 2)) {
 				put(rsp + 4, 4);
 				return signal_send(l, 3, id, rsp, 8);
@@ -328,7 +338,7 @@ static int incoming(struct link *l, uint8_t code, uint8_t id, const uint8_t *p, 
 		}
 		bool pending = i && l->request->incoming &&
 		               (l->phase == AUTHENTICATE || l->phase == SECURE);
-		if (i && !pending && l->phase != ONLINE &&
+		if (i && !pending && !beside && l->phase != ONLINE &&
 		    !(i == 3 && l->request->encrypted && l->phase == CHANNEL)) {
 			put(rsp + 4, 3);
 			return signal_send(l, 3, id, rsp, 8);
@@ -347,7 +357,7 @@ static int incoming(struct link *l, uint8_t code, uint8_t id, const uint8_t *p, 
 		put(rsp + 6, 1); /* Authentication pending */
 		return signal_send(l, 3, id, rsp, 8);
 	}
-	if (get(p) < sdp_cid(l) || get(p) >= sdp_cid(l) + 4)
+	if (get(p) < sdp_cid(l) || get(p) >= sdp_cid(l) + SLOTS)
 		return protocol_error(__LINE__);
 	unsigned i = get(p) - sdp_cid(l);
 	struct channel *c = &l->channels[i];
@@ -359,6 +369,12 @@ static int incoming(struct link *l, uint8_t code, uint8_t id, const uint8_t *p, 
 		if (i == 3) {
 			avrcp_closed();
 			l->remote_tail = l->remote_head;
+			*c = (struct channel){0};
+			return signal_send(l, 7, id, p, n);
+		}
+		if (i == FILE_SLOT) {
+			rfcomm_close(l->rf);
+			l->rf = NULL;
 			*c = (struct channel){0};
 			return signal_send(l, 7, id, p, n);
 		}
@@ -510,7 +526,7 @@ static int query_services(struct link *l, const uint8_t *token, unsigned size) {
 }
 
 static int channel_data(struct link *l, uint16_t cid, const uint8_t *p, size_t n) {
-	if (cid == sdp_cid(l) || (l->request->mode != BT_JOIN && cid > CID && cid < CID + 4)) {
+	if (cid == sdp_cid(l) || (l->request->mode != BT_JOIN && cid > CID && cid < CID + SLOTS)) {
 		struct channel *c = &l->channels[cid - sdp_cid(l)];
 		if (!c->rx || !c->tx)
 			return protocol_error(__LINE__);
@@ -524,6 +540,11 @@ static int channel_data(struct link *l, uint16_t cid, const uint8_t *p, size_t n
 				l->remote_head++;
 			}
 			return 0;
+		}
+		if (cid == CID + FILE_SLOT) {
+			if (!l->rf)
+				l->rf = rfcomm_open(false, false);
+			return l->rf ? rfcomm_receive(l->rf, p, n) : -ENOMEM;
 		}
 		if (l->request->mode == BT_PUSH && cid == CID + 2) {
 			if (!l->rf)

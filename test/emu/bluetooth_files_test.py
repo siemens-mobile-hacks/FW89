@@ -311,11 +311,13 @@ class PC(Nap):
         assert self.recv(65)[3] == 0xe3
         self.send(self.rf, frame(3, 0xef, bytes([0xe1, 5, self.addr, 0x8d])))
 
-    def push_file(self, filename, data):
+    def push_file(self, filename, data, beside=None):
         """Sends a file as "Share > Bluetooth" does: Object Push, and nothing else asked for."""
         self.sock.settimeout(20)
         while not self.encrypted:
             self.pump()
+        if beside:
+            self.channel(beside, 70)
         sdp = self.channel(1, 64)
         self.send(sdp, bytes.fromhex('060001000f 3503191105 0200 35050a0000ffff 00'))
         record = self.recv(64)
@@ -680,7 +682,7 @@ def receive_files(phone, keys, pc, page):
     data = bytes(range(256)) * 160
     folder = '/card/Bluetooth'
 
-    def send(filename, ask, label):
+    def send(filename, ask, label, beside=None):
         start = phone.size()
         pc.command(0x0405, page)
         while pc.handle is None:
@@ -689,7 +691,7 @@ def receive_files(phone, keys, pc, page):
             assert phone.wait(re.compile(rb'ui: shown bt-incoming(?:\+toast)? keys '), start)
             assert emu_ok('shot', phone.name, phone.log.parent / f'{label}-request.png')
             keys(*ask, 'center')
-        pc.push_file(filename, data)
+        pc.push_file(filename, data, beside)
         assert phone.wait(re.compile(rb'bluetooth: received %d bytes' % len(data)), start)
         emu.phone_sleep(phone.name, 1)
         assert emu_ok('shot', phone.name, phone.log.parent / f'{label}-done.png')
@@ -703,10 +705,12 @@ def receive_files(phone, keys, pc, page):
     print('PASS a peer let in for the network sends a file')
     send('Ещё.bin', None, 'inbox-saved')
     print('PASS and again without a prompt')
+    send('Beside.bin', None, 'inbox-beside', 15)
+    print('PASS and beside an open network channel')
     start = phone.size()
     assert emu_ok('serial', phone.name, '--send', f'fw89 fs ls {folder}\\r', '--expect', 'fs: ls done')
     listing = phone.log.read_bytes()[start:].decode('utf-8', 'replace')
-    for want in ('From PC.bin', 'From PC (2).bin', 'Ещё.bin'):
+    for want in ('From PC.bin', 'From PC (2).bin', 'Ещё.bin', 'Beside.bin'):
         assert want in listing, listing
     assert 'receiving.part' not in listing
     print('PASS the files are in', folder)

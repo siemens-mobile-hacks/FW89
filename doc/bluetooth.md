@@ -118,11 +118,11 @@ device class, without which senders leave the phone out.
 
 - A device without a saved service shows the request with **Receive files** chosen. It permits only
   that: no browsing.
-- A device that is allowed another service (network, read-only files, audio) can send files too. That
-  session is for the push only and doesn't change the saved service.
+- A device that is allowed another service (network, read-only files, audio, gamepad) can send files
+  too, also while it uses that service. This doesn't change the saved service.
 - Files go to `Bluetooth` on the memory card, or on the phone without one. A name that exists gets
   " (2)"; nothing is replaced. The file has the name `receiving.part` until it is complete, and an
-  interrupted one is deleted. A notice names the file as it starts and when it is there.
+  interrupted one is deleted. It stops when under 64 KiB would stay free. A notice names the file as it starts and when it is there.
 - The first transfer pairs the devices. While the phone looks up the new device's services, one that
   sends at the same moment may have to try again.
 

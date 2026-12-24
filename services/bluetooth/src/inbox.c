@@ -20,12 +20,12 @@
 #define INBOX_PHONE "/data"
 #endif
 
-enum { NAME_BYTES = 120, KEEP_FREE = 64 << 10 };
+enum { NAME_BYTES = 120, KEEP_FREE = 64 << 10, CHECK_EVERY = 32 << 10 };
 
 struct inbox {
 	int fd;
 	bool named, failed;
-	uint32_t length, got;
+	uint32_t length, got, checked;
 	int percent;
 	char name[NAME_BYTES + 1];
 	char dir[32], part[48], path[NAME_BYTES + 48];
@@ -46,7 +46,7 @@ static void drop(struct inbox *b) {
 		bt_inbox_update(b->path, -1);
 	}
 	b->named = b->failed = false;
-	b->length = b->got = 0;
+	b->length = b->got = b->checked = 0;
 	b->name[0] = 0;
 }
 
@@ -141,6 +141,13 @@ static uint8_t body(struct inbox *b, const uint8_t *p, size_t n) {
 	uint8_t rsp = b->fd < 0 ? start(b) : 0;
 	if (rsp)
 		return rsp;
+	/* A peer needn't say how long the file is, or be right about it. */
+	if (b->got + n - b->checked >= CHECK_EVERY) {
+		struct statfs st;
+		if (fstatfs(b->fd, &st) || (uint64_t)st.f_bavail * st.f_bsize < KEEP_FREE + n)
+			return OBEX_RSP_DATABASE_FULL;
+		b->checked = b->got;
+	}
 	while (n) {
 		ssize_t w = write(b->fd, p, n);
 		if (w <= 0)
