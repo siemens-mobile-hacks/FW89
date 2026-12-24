@@ -429,7 +429,7 @@ def install_flash(kit, image, files):
     if image == 'sgold-132x176':
         shutil.rmtree(folder / 's66', ignore_errors=True)
     install(kit, files)
-    for pattern in ('FW89_*_From_*.bin', 'FW89-*_From_*.bin'):
+    for pattern in ('FW89_*_From_*.bin', 'FW89-*_From_*.bin', 'FW89-*.upd89', 'FW89-*_Apps.pkg89'):
         for old in folder.glob(pattern):
             if str(old.relative_to(kit)) not in files:
                 old.unlink()

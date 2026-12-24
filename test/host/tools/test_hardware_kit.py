@@ -45,6 +45,10 @@ class HardwareKit(unittest.TestCase):
             folder.mkdir(parents=True)
             old = folder / 'FW89_E71_EL71_From_0008.bin'
             old.touch()
+            old_update = folder / 'FW89-7654321_E71_EL71.upd89'
+            old_apps = folder / 'FW89-7654321_E71_EL71_Apps.pkg89'
+            old_update.touch()
+            old_apps.touch()
             new = folder / 'FW89-1234567-dirty_E71_EL71_From_0008.bin'
             gen = root / 'build' / (image + '-debug') / 'gen'
             gen.mkdir(parents=True)
@@ -64,7 +68,7 @@ class HardwareKit(unittest.TestCase):
             def ram(*args):
                 self.assertTrue(ready.wait(5), 'publication blocked on RAM')
                 self.assertEqual(new.read_bytes(), core)
-                self.assertFalse(old.exists())
+                self.assertFalse(old.exists() or old_update.exists() or old_apps.exists())
                 self.assertIn(new.name, (folder / 'SHA256SUMS').read_text())
                 return {}
 
