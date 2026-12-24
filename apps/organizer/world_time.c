@@ -155,7 +155,7 @@ static int create(fw89_app *app) {
 
 const struct fw89_app_def fw89_app_world_time = {.id = "world_time",
         .name = "world_time.name",
-        .icon = FW89_ICON_GLOBE,
+        .icon = FW89_ICON_GLOBE_HEMISPHERE_WEST,
         .create = create,
         .pause = pause_refresh,
         .resume = resume_refresh};

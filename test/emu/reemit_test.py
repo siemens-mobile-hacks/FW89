@@ -4,14 +4,14 @@
 
 Builds build/<board>-debug/ (unless --no-build) and boots it with its default packages, a clip
 and a sound in /data. For every default package (build/<gen>-debug/packages), its file in /app is
-/app/packages/<name>.pkg89 for a .pkg89 as built, /app/bin/<name>.elf or /app/lib/<name>.elf
-for an .elf:
+/app/packages/<name>.pkg89 for a .pkg89 as built, /app/bin/<name>.elf or /app/lib/<name>.so
+for a lone module:
   sum:      "fw89 card sum" of it, and /app/packages/<name>.pkg89 is there for every package;
   files:    Files copies it to the phone (Copy, the Phone drive, Copy here): the copy's sum is
             the same;
   obex:     sieobex pulls it from the Apps folder: the same bytes, and its modules' regions,
             manifest, imports and exports are the build output's (test_appstore.py's check); an
-            .elf's /app/packages/<name>.pkg89 holds the same module;
+            lone module's /app/packages/<name>.pkg89 holds the same module;
   again:    Files uninstalls it (its head's program or library in /app) and installs the copy
             (from /data);
   runs:     an app opens from /app ("ui: <id> loaded") and closes; codecs decodes the Vorbis
@@ -58,7 +58,7 @@ def modules(path):
     if data[:4] != b'PK\x03\x04':
         return [(path.stem, data)]
     with zipfile.ZipFile(io.BytesIO(data)) as z:
-        return [(Path(n).stem, z.read(n)) for n in z.namelist() if n.endswith('.elf')]
+        return [(Path(n).stem, z.read(n)) for n in z.namelist() if n.endswith(('.elf', '.so'))]
 
 
 def kind(elf):
@@ -194,12 +194,12 @@ def main():
                     if f.suffix == '.pkg89':
                         with zipfile.ZipFile(f) as z1, zipfile.ZipFile(pulled / f.name) as z2:
                             for n in z1.namelist():
-                                if not n.endswith('.elf'):
+                                if not n.endswith(('.elf', '.so')):
                                     assert z1.read(n) == z2.read(n), n
                     check(True, f'obex: {f.name} has the build\'s modules and files')
                 except (AssertionError, ValueError, zipfile.BadZipFile) as e:
                     check(False, f'obex: {f.name} is the build\'s: {str(e)[:300]}')
-                if f.suffix != '.elf':
+                if f.suffix == '.pkg89':
                     continue
                 pkg = pulled / f'{f.stem}.pkg89'
                 ok, said = sieobex('pull', f'/Apps/packages/{pkg.name}', pkg)
@@ -219,7 +219,7 @@ def main():
                                   (['--debug'] if debug else [])):
         sys.exit(f'FAIL {board}: reemit: the build failed')
     packages = ROOT / f'build/{GEN[board]}/packages'
-    pkgs = sorted(f for f in packages.iterdir() if f.suffix in ('.elf', '.pkg89'))
+    pkgs = sorted(f for f in packages.iterdir() if f.suffix in ('.elf', '.so', '.pkg89'))
     roles = tomllib.loads((ROOT / f'boards/{board}.toml').read_text())['keys'] if debug else {}
     keys = {role: QEMU_KEYS[roles[role]] for role in roles if role in ('center', 'soft_left',
                                                                       'soft_right', 'app_switcher', 'end')}
@@ -266,7 +266,7 @@ def main():
                     if s:
                         where[f.name], sums[f.name] = home(f), s
                     check(f.name in where, f'sum: /app/{home(f)} has {f.name} {s}')
-                    if f.suffix == '.elf':
+                    if f.suffix != '.pkg89':
                         check(card_sum(f'/app/packages/{f.stem}.pkg89', 120) is not None,
                               f'sum: /app/packages has {f.stem}.pkg89')
 
@@ -297,7 +297,8 @@ def main():
                         continue
                     head = f.stem
                     start = mark()
-                    send(f'fw89 files option /app/{head_dir(f)}/{head}.elf files.uninstall',
+                    ext = '.so' if head_dir(f) == 'lib' else '.elf'
+                    send(f'fw89 files option /app/{head_dir(f)}/{head}{ext} files.uninstall',
                          r'files: (OK|FAIL)')
                     key('soft_left', 2)
                     check(bool(wait(rf'store: {head} uninstalled', start, 60)),

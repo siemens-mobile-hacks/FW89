@@ -189,7 +189,7 @@ static int create(fw89_app *app) {
 
 const struct fw89_app_def fw89_app_countdown = {.id = "countdown",
         .name = "countdown.name",
-        .icon = FW89_ICON_TIMER,
+        .icon = FW89_ICON_HOURGLASS,
         .create = create,
         .pause = pause_refresh,
         .resume = resume_refresh};

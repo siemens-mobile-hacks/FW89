@@ -11,5 +11,5 @@ CFLAGS ?= -Wall -Wextra
 	$(FW89PKG) cc --sdk $(FW89_SDK) $(CFLAGS) -c $< -o $@
 
 clean:
-	rm -f *.o *.elf *.pkg89
+	rm -f *.o *.elf *.so *.pkg89
 .PHONY: clean

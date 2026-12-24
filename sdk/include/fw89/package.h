@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * Packages and .elf programs (D111, sdk/guide.md). A module is a relocatable .elf made by
- * tools/sdk/fw89pkg.py; these macros write what the phone needs to know about it into its
+ * Packages and programs (D111, sdk/guide.md). A module is a relocatable ELF file made by
+ * tools/sdk/fw89pkg.py, .elf for a program or an app and .so for a library; these macros write what the phone needs to know about it into its
  * .fw89.manifest section (NUL-separated "key=value" records) and name a library's exports in
  * .fw89.exports. One FW89_CONSOLE, FW89_UI_APP or FW89_LIBRARY per module; the rest are optional.
  *
@@ -12,6 +12,7 @@
  *   FW89_REQUIRES("readers", "2.0");            a provider and its minimum version ("core" too)
  *   FW89_EXPORT(readers_open);                  a library's export
  *   FW89_TITLE("Readers");                      the friendly name the phone's lists show
+ *   FW89_HIDDEN;                                a UI app only other apps open: not in the Apps menu
  *
  * The title is English and shown in every UI language; without one the lists show the name.
  *
@@ -41,6 +42,7 @@
 #define FW89_STACK(bytes)                 FW89_MANIFEST_RECORD("stack=" #bytes "\0")
 #define FW89_REQUIRES(provider, version)  FW89_MANIFEST_RECORD("requires=" provider ">=" version "\0")
 #define FW89_TITLE(text)                  FW89_MANIFEST_RECORD("title=" text "\0")
+#define FW89_HIDDEN                       FW89_MANIFEST_RECORD("hidden=1\0")
 #define FW89_EXPORT(symbol)                                                                       \
 	__attribute__((section(".fw89.exports"), used)) static const char FW89_CAT(fw89_export_,    \
 	        symbol)[] = #symbol

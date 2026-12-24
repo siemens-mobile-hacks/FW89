@@ -3,10 +3,10 @@
  * /app (D111): the installed packages as a read-only file system. The board mounts it (type
  * "fw89app") and asks the store, which registers these calls once it has mounted the apps area:
  *   /app/bin/<name>.elf            console programs and UI apps, rebuilt from their records
- *   /app/lib/<name>.elf            libraries
+ *   /app/lib/<name>.so             libraries
  *   /app/packages/<bundle>.pkg89   every installed package: its modules and files
  *   /app/share/<bundle>/<file>     a bundle's files, read in place from the flash
- * A .elf or .pkg89 installs the same thing again (appstore_elf_open, appstore_pkg_open): its
+ * A module or .pkg89 installs the same thing again (appstore_elf_open, appstore_pkg_open): its
  * bytes are made as they are read, by READ.
  * Before that, and without an apps area (a RAM boot), /app has its four directories, empty.
  */

@@ -81,7 +81,7 @@ def apps_area_image(spans, out, packages=(), *, flash=None, flash_base=0xA000000
                     core=None, partition=None, block=None, shift=0):
     """Writes the apps-area files of SPANS ([(start, size)], CPU addresses), one per run
     (apps_runs), to OUT(n, start) -> path, and returns [(start, bytes, path)] in address order.
-    PACKAGES (.elf or .pkg89 paths) are installed with lib/appstore (tools/appstore/appstore.py)
+    PACKAGES (.elf, .so or .pkg89 paths) are installed with lib/appstore (tools/appstore/appstore.py)
     for CORE (the text of appstore.core_description), flasher-only pieces first so the run-time
     space stays free; PARTITION and BLOCK are the flash's. SHIFT (tests) links them for another
     core, as a core update leaves them: the phone relinks them on its first start. FLASH (the

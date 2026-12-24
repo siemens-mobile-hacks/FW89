@@ -22,7 +22,7 @@ build's SDK directory; the default is `build/sgold2-240x320/sdk`):
 |---------------------|----------------|------------------------------------------------------------|
 | `console`           | `hello.elf`    | `main(argc, argv)`, stdout, reading stdin until Ctrl-C    |
 | `ui-app`            | `counter.elf`  | a `struct fw89_app_def` app, as in sdk/README.md            |
-| `library`           | `textutil.elf` | `FW89_LIBRARY` and `FW89_EXPORT`                            |
+| `library`           | `textutil.so`  | `FW89_LIBRARY` and `FW89_EXPORT`                            |
 | `package`           | `shout.pkg89`  | a program and the library it uses, plus a resource file    |
 
 The image build compiles all four (`build/<image>/sdk/examples`), so they keep up with the SDK.
@@ -63,9 +63,12 @@ The manifest macros of `fw89/package.h` describe the module:
   of its own with the terminal as stdin and stdout; Ctrl-C (the left softkey while it runs)
   kills it, and so does a crash, without taking the phone down.
 - `FW89_UI_APP(name, version, def)`: a UI app; `def` is its `struct fw89_app_def`. While it runs
-  it is an app like the built-in ones; installed, it is in the Apps menu.
+  it is an app like the built-in ones; installed, it is in the Apps menu with the icon `def` names
+  (one of `fw89/icons.h`).
+- `FW89_HIDDEN`: a UI app that only makes sense when another app or a file opens it. The Apps menu
+  leaves it out; Settings → Apps lists it.
 - `FW89_LIBRARY(name, version)` with `FW89_EXPORT(function)` for each function or variable it
-  offers. Other modules import those by name from the library (`fw89pkg.py elf --lib lib.elf`).
+  offers. Other modules import those by name from the library (`fw89pkg.py elf --lib lib.so`).
 - `FW89_REQUIRES(provider, version)`: the oldest version of a library, or of the SDK
   (`"core"`), the module works with. A library it imports from is required in any version
   otherwise.
@@ -74,7 +77,7 @@ The manifest macros of `fw89/package.h` describe the module:
 Sources without a manifest (a port of a POSIX tool) get one from options instead:
 `fw89pkg.py elf --name grep --version 3.11 --kind console [--stack N] [--requires P>=V]`.
 
-Names are 1 to 31 of `a-z 0-9 . _ -`; versions are `N`, `N.N` or `N.N.N`.
+A program or an app is an `.elf` file, a library an `.so`. Names are 1 to 31 of `a-z 0-9 . _ -`; versions are `N`, `N.N` or `N.N.N`.
 
 ## What a module may call
 
@@ -124,16 +127,20 @@ its buffer behind.
 
 ```sh
 tools/sdk/fw89pkg.py pkg -o shout.pkg89 --name shout --version 1.0 \
-	--title Shout --res motd.txt=motd.txt textutil.elf shout.elf
+	--title Shout --res motd.txt=motd.txt textutil.so shout.elf
 ```
 
 A `.pkg89` is a zip: a `manifest` (`fw89-package=1`, the name, version, and an `elf=` line per
 module and a `res=` line per resource), the modules, and the resources under `share/`. Installed,
 the resources are in `/app/share/<package>/`, programs in `/app/bin` as `<name>.elf` (on the
-terminal's PATH by bare name), libraries in `/app/lib` as `<name>.elf`, and the package itself in
+terminal's PATH by bare name), libraries in `/app/lib` as `<name>.so`, and the package itself in
 `/app/packages/<package>.pkg89`. A resource's name has at most 89 bytes. Installing a package with
 a library its program needs installs both; uninstalling the program removes the library too, unless
 another package uses it.
+
+**Several packages in one file.** `fw89pkg.py collect -o all.pkg89 --name all --version 1.0 FILE...`
+puts packages and lone modules into one `.pkg89`, at most 8 MiB. Installing it installs each as its
+own package, which updates and uninstalls by itself.
 
 **Friendly names.** A name is an id (`a-z 0-9 . _ -`); the phone's lists can show a title
 instead: `FW89_TITLE("Counter")` in the sources (`fw89/package.h`), or `--title TEXT` on
@@ -151,7 +158,7 @@ shows its id.
 console program runs in the terminal. In the terminal a path (`/data/x.elf`, `x.elf`, `./x.elf`)
 runs it, and an installed program or app runs by its bare name, with or without `.elf`.
 
-**Installing is asked for.** Files offers **Install** in the options of an `.elf` or `.pkg89`
+**Installing is asked for.** Files offers **Install** in the options of an `.elf`, `.so` or `.pkg89`
 outside `/app`. Opening a `.pkg89` asks to install it, except one in `/app/packages`, which shows
 its details. The terminal has `install FILE`, `uninstall NAME` and `packages`. For the emulator,
 `tools/fw89.py flash --package FILE` puts packages into the flash it makes, as the phone would
@@ -164,8 +171,8 @@ phone, the card or over the cable (the OBEX folder Apps), it installs again on t
 another.
 
 **Uninstalling.** Settings → Apps uninstalls anything. In Files, Uninstall is in the options: on a
-`.pkg89` for the whole package, on an `.elf` for that module. `uninstall NAME` removes package
-NAME if there is one, else module NAME (`NAME.pkg89` and `NAME.elf` say which). Uninstalling a
+`.pkg89` for the whole package, on an `.elf` or `.so` for that module. `uninstall NAME` removes package
+NAME if there is one, else module NAME (`NAME.pkg89`, `NAME.elf` and `NAME.so` say which). Uninstalling a
 package removes its modules and files, but keeps a library another package still uses.
 
 **What it closes.** Every install, update and uninstall first closes every installed app and program

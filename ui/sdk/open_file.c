@@ -28,7 +28,7 @@ int fw89_file_kind(const char *name) {
 	static const char *const more_audio[] = {"flac", "ogg", "oga", "mid", "midi", "kar"};
 	static const char *const documents[] = {"pdf", "zip", "rar", "zst", "zstd", "tar", "gz", "tgz",
 	        "tzst", "bz2", "tbz", "tbz2", "cpio", "z", "cbz", "cbr"};
-	static const char *const programs[] = {"elf", "pkg89", "upd89", "jar", "jad"};
+	static const char *const programs[] = {"elf", "so", "pkg89", "upd89", "jar", "jad"};
 	if (EXT_IN(name, audio) || (FULL_MEDIA && EXT_IN(name, more_audio)))
 		return FW89_FILE_AUDIO;
 	if (EXT_IN(name, programs))

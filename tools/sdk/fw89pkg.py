@@ -4,15 +4,18 @@
 
   fw89pkg.py flags --sdk DIR                 the compiler flags of a module (for a Makefile)
   fw89pkg.py cc --sdk DIR [GCC ARGS...]      arm-none-eabi-gcc with those flags
-  fw89pkg.py elf --sdk DIR -o OUT.elf [--name N --version V --kind console|ui|library
-                 --entry SYM --stack BYTES --requires P[>=V] --lib LIB.elf --hot LIST --thumb
-                 --firmware --title TEXT] INPUTS...
+  fw89pkg.py elf --sdk DIR -o OUT.elf|OUT.so [--name N --version V --kind console|ui|library
+                 --entry SYM --stack BYTES --requires P[>=V] --lib LIB.so --hot LIST --thumb
+                 --firmware --title TEXT --hidden] INPUTS...
                                              a relocatable module (ld -r) from objects and
                                              archives, with its manifest and imports
-  fw89pkg.py pkg -o OUT.pkg89 --name N --version V [--res NAME=FILE] [--title TEXT] ELF...
+  fw89pkg.py pkg -o OUT.pkg89 --name N --version V [--res NAME=FILE] [--title TEXT] MODULE...
                                              a package: a zip of modules and resources
+  fw89pkg.py collect -o OUT.pkg89 --name N --version V [--title TEXT] FILE...
+                                             many packages in one file: installing it installs
+                                             each of them (a lone module as its own package)
   fw89pkg.py info FILE                       a module's or package's manifest, imports, exports
-  fw89pkg.py hot --samples FILE --elf ELF [--budget BYTES] [--module M.elf] [-o LIST]
+  fw89pkg.py hot --samples FILE --elf ELF [--budget BYTES] [--module M.elf|M.so] [-o LIST]
                                              choose hot functions from PC samples
 
 DIR is a firmware build's OUT/sdk (tools/fw89.py build makes it): sdk.json with the include paths
@@ -29,6 +32,9 @@ A module or package may have a friendly name for the phone's lists, in English: 
 (FW89_TITLE or --title). The phone shows it in every language; without one, the name. A
 package's is its main module's (its first program or app, else its first module): pkg --title
 puts it there and into the package manifest.
+
+A program or an app is an .elf, a library an .so. "hidden" (FW89_HIDDEN or --hidden) keeps an app
+that only other apps open out of the phone's Apps menu.
 """
 import argparse
 import fnmatch
@@ -59,6 +65,7 @@ STACK_MIN, STACK_MAX, STACK_DEFAULT = 4096, 1 << 20, 16384
 PACKAGE_FORMAT = '1'
 MEMBER_MAX = 95  # bytes of a member's name (sdk/src/store.c PKG_MEMBER_MAX)
 TITLE_MAX = 95  # bytes of UTF-8
+PACKAGE_MAX = 8 << 20  # sdk/src/store.c PKG_MAX
 
 
 class Error(Exception):
@@ -132,6 +139,10 @@ def title_records(title, where):
     return [('title', title)]
 
 
+def extension(man):
+    return '.so' if man['kind'] == 'library' else '.elf'
+
+
 def titles_of(man):
     return [('title', man['title'])] if 'title' in man else []
 
@@ -142,8 +153,8 @@ def check_manifest(recs, where):
     for key, value in recs:
         if key == 'requires':
             out['requires'].append(parse_requires(value))
-        elif key == 'title' and key in out:
-            raise Error(f'{where}: manifest has "{key}" twice (FW89_TITLE or --title once)')
+        elif key in ('title', 'hidden') and key in out:
+            raise Error(f'{where}: manifest has "{key}" twice (FW89_{key.upper()} or --{key} once)')
         elif key in out:
             raise Error(f'{where}: manifest has "{key}" twice (one FW89_CONSOLE, FW89_UI_APP or '
                         'FW89_LIBRARY per module)')
@@ -168,6 +179,8 @@ def check_manifest(recs, where):
                         f'{STACK_MIN}-{STACK_MAX} bytes')
     if 'title' in out:
         check_title(out['title'], where)
+    if 'hidden' in out and (out['kind'] != 'ui' or out['hidden'] != '1'):
+        raise Error(f'{where}: hidden is for a UI app')
     for item in out.get('abi', '').split(',') if out.get('abi') else []:
         name, sep, version = item.partition(':')
         if not sep or not name.startswith('fw89_') or not version.isdigit():
@@ -371,6 +384,8 @@ def build_elf(args):
         if args.firmware:
             extra.append(('firmware', '1'))
         extra += title_records(args.title, 'module')
+        if args.hidden:
+            extra.append(('hidden', '1'))
         extra_bin = b''.join(f'{k}={v}\0'.encode() for k, v in extra)
         sec = module.section('.fw89.manifest')
         (tmp / 'manifest.bin').write_bytes(sec.data + extra_bin)
@@ -402,12 +417,12 @@ def describe(module):
 
 
 def package_manifest(data):
-    out = {'elf': [], 'res': []}
+    out = {'elf': [], 'res': [], 'pkg': []}
     for line in data.decode('utf-8').splitlines():
         key, sep, value = line.partition('=')
         if not sep:
             raise Error(f'package manifest line "{line}" is not key=value')
-        if key in ('elf', 'res'):
+        if key in out and isinstance(out[key], list):
             out[key].append(value)
         else:
             out[key] = value
@@ -434,7 +449,7 @@ def retitle(data, titles):
     return out
 
 
-def build_pkg(args):
+def build_pkg(args, quiet=False):
     if not NAME.match(args.name):
         raise Error(f'package name "{args.name}" must be 1-31 of a-z 0-9 . _ -')
     parse_version(args.version)
@@ -457,7 +472,7 @@ def build_pkg(args):
     lines += [f'{k}={v}' for k, v in titles]
     members = []
     for man, data in modules:
-        member = f'{man["name"]}.elf'
+        member = man['name'] + extension(man)
         lines.append(f'elf={member}')
         members.append((member, data))
     for spec in args.res:
@@ -476,29 +491,78 @@ def build_pkg(args):
         for name, data in members:
             z.writestr(name, data)
     Path(args.output).write_bytes(buf.getvalue())
-    print(f'{args.output}: {args.name} {args.version}, {len(members)} files')
+    if not quiet:
+        print(f'{args.output}: {args.name} {args.version}, {len(members)} files')
+
+
+def build_collection(args):
+    """A .pkg89 of packages. The phone reads the whole file into RAM, and each member where it lies:
+    stored, as a .pkg89 is packed already."""
+    if not NAME.match(args.name):
+        raise Error(f'package name "{args.name}" must be 1-31 of a-z 0-9 . _ -')
+    parse_version(args.version)
+    lines = [f'fw89-package={PACKAGE_FORMAT}', f'name={args.name}', f'version={args.version}']
+    lines += [f'{k}={v}' for k, v in title_records(args.title, 'package')]
+    members, libraries = {}, []
+    with tempfile.TemporaryDirectory() as t:
+        for path in args.files:
+            data = Path(path).read_bytes()
+            if data[:4] != b'PK\x03\x04':
+                man, _, _ = describe(elf32.Elf(data))
+                single = Path(t) / 'single.pkg89'
+                build_pkg(argparse.Namespace(output=single, name=man['name'], version=man['version'],
+                                             title=None, res=[], elfs=[path]), quiet=True)
+                data = single.read_bytes()
+            with zipfile.ZipFile(io.BytesIO(data)) as z:
+                man = package_manifest(z.read('manifest'))
+                kinds = {describe(elf32.Elf(z.read(n)))[0]['kind'] for n in man['elf']}
+            if man['pkg']:
+                raise Error(f'{path}: is a collection of packages itself')
+            if man['name'] in members:
+                raise Error(f'two packages named {man["name"]}')
+            members[man['name']] = data
+            if kinds == {'library'}:
+                libraries.append(man['name'])
+    # Libraries first: an app's then links at once instead of waiting for them.
+    members = dict(sorted(members.items(), key=lambda m: (m[0] not in libraries, m[0])))
+    lines += [f'pkg={name}.pkg89' for name in members]
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, 'w', zipfile.ZIP_STORED) as z:
+        z.writestr('manifest', '\n'.join(lines) + '\n')
+        for name, data in members.items():
+            z.writestr(f'{name}.pkg89', data)
+    if len(buf.getvalue()) > PACKAGE_MAX:
+        raise Error(f'{len(buf.getvalue())} bytes, over the {PACKAGE_MAX} the phone installs')
+    Path(args.output).write_bytes(buf.getvalue())
+    print(f'{args.output}: {args.name} {args.version}, {len(members)} packages')
 
 
 def info(args):
     data = Path(args.file).read_bytes()
     if data[:4] == b'PK\x03\x04':
-        with zipfile.ZipFile(io.BytesIO(data)) as z:
-            man = package_manifest(z.read('manifest'))
-            print(f'package {man["name"]} {man["version"]}')
-            for key, value in titles_of(man):
-                print(f'  {key}: {value}')
-            for member in man['elf']:
-                print(f'  {member}:')
-                show(elf32.Elf(z.read(member)), '    ')
-            for res in man['res']:
-                print(f'  share/{res}: {z.getinfo("share/" + res).file_size} bytes')
+        show_package(data, '')
         return
     show(elf32.Elf(data), '')
 
 
+def show_package(data, indent):
+    with zipfile.ZipFile(io.BytesIO(data)) as z:
+        man = package_manifest(z.read('manifest'))
+        print(f'{indent}package {man["name"]} {man["version"]}')
+        for key, value in titles_of(man):
+            print(f'{indent}  {key}: {value}')
+        for member in man['elf']:
+            print(f'{indent}  {member}:')
+            show(elf32.Elf(z.read(member)), indent + '    ')
+        for res in man['res']:
+            print(f'{indent}  share/{res}: {z.getinfo("share/" + res).file_size} bytes')
+        for member in man['pkg']:
+            show_package(z.read(member), indent + '  ')
+
+
 def show(module, indent):
     man, imports, exports = describe(module)
-    for key in ('name', 'version', 'kind', 'entry', 'stack', 'sdk'):
+    for key in ('name', 'version', 'kind', 'entry', 'stack', 'sdk', 'hidden'):
         if key in man:
             print(f'{indent}{key}: {man[key]}')
     for key, value in titles_of(man):
@@ -619,6 +683,7 @@ def main(argv=None):
                     help="FW89's own package: may import the firmware-only names (D131)")
     sp.add_argument('--no-reloc-check', action='store_true', help=argparse.SUPPRESS)
     sp.add_argument('--title', help='the friendly name shown on the phone, in English')
+    sp.add_argument('--hidden', action='store_true', help="a UI app that the Apps menu doesn't list")
     sp.add_argument('inputs', nargs='+', type=Path)
     sp = sub.add_parser('pkg')
     sp.add_argument('-o', '--output', required=True)
@@ -627,6 +692,12 @@ def main(argv=None):
     sp.add_argument('--res', action='append', default=[])
     sp.add_argument('--title', help="the friendly name, into the main module's manifest")
     sp.add_argument('elfs', nargs='+')
+    sp = sub.add_parser('collect')
+    sp.add_argument('-o', '--output', required=True)
+    sp.add_argument('--name', required=True)
+    sp.add_argument('--version', required=True)
+    sp.add_argument('--title')
+    sp.add_argument('files', nargs='+')
     sp = sub.add_parser('info')
     sp.add_argument('file')
     sp = sub.add_parser('hot')
@@ -658,6 +729,8 @@ def main(argv=None):
             build_elf(args)
         elif args.cmd == 'pkg':
             build_pkg(args)
+        elif args.cmd == 'collect':
+            build_collection(args)
         elif args.cmd == 'info':
             info(args)
         elif args.cmd == 'hot':

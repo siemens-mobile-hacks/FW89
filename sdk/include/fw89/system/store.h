@@ -27,6 +27,8 @@ struct fw89_store_item {
 	const char *name, *version, *bundle, *missing;
 	const char *title; /* friendly name, English (files: their package's), or NULL */
 	int kind, state;
+	uint16_t icon; /* an app's, from its struct fw89_app_def, or FW89_ICON_NONE */
+	bool hidden;   /* not in the Apps menu (FW89_HIDDEN) */
 	uint32_t size;      /* in the apps area */
 	uint32_t code_size; /* code and read-only data */
 	uint32_t hot_size;  /* hot code, in RAM while open */
@@ -63,7 +65,7 @@ bool fw89_store_available(void);
 int fw89_store_count(void);
 int fw89_store_item(int index, struct fw89_store_item *out);
 /* The friendly name (fw89/package.h FW89_TITLE, English), into OUT: of a package or
- * module as fw89_store_uninstall names it, of an installed file under /app, or of an .elf or a
+ * module as fw89_store_uninstall names it, of an installed file under /app, or of a module's file or a
  * .pkg89 elsewhere (read from the file). 0, or -ENOENT for none: show the name then. */
 int fw89_store_title(const char *what, char *out, size_t len);
 /* The index of NAME (a program, app or library), or -ENOENT. */
@@ -73,11 +75,12 @@ int fw89_store_requires(int index, unsigned k, char *provider, size_t plen, char
 /* Bytes free and in all of the apps area. */
 void fw89_store_space(uint32_t *free_bytes, uint32_t *total);
 
-/* Installs an .elf (one module) or a .pkg89 (a zip of modules and share/ files, one bundle named
- * after the file). 0 or a negative errno, with a line for the user in WHY either way. */
+/* Installs an .elf or .so (one module) or a .pkg89: a zip of modules and share/ files, one bundle
+ * named after the file, or one of packages, each installed as itself. A failure among those leaves
+ * the ones before it installed. 0 or a negative errno, with a line for the user in WHY either way. */
 int fw89_store_install(const char *path, char *why, size_t len);
 /* Uninstalls package NAME ("NAME.pkg89", or a bare NAME a package has: its modules, its libraries
- * no other package uses, its files), else module NAME ("NAME.elf": with an app or a program go
+ * no other package uses, its files), else module NAME ("NAME.elf", "NAME.so": with an app or a program go
  * its bundle's libraries nothing else uses). */
 int fw89_store_uninstall(const char *name, char *why, size_t len);
 

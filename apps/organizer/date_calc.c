@@ -127,5 +127,5 @@ static int create(fw89_app *app) {
 
 const struct fw89_app_def fw89_app_date_calc = {.id = "date_calc",
         .name = "date_calc.name",
-        .icon = FW89_ICON_CALENDAR_BLANK,
+        .icon = FW89_ICON_CALENDAR_PLUS,
         .create = create};

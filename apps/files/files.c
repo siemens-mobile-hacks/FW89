@@ -179,8 +179,13 @@ bool files_is_program(const char *name) {
 	return !strcasecmp(fw89_path_ext(name), "elf");
 }
 
+bool files_is_library(const char *name) {
+	return !strcasecmp(fw89_path_ext(name), "so");
+}
+
 bool files_is_package(const char *name) {
-	return files_is_program(name) || !strcasecmp(fw89_path_ext(name), "pkg89");
+	return files_is_program(name) || files_is_library(name) ||
+	       !strcasecmp(fw89_path_ext(name), "pkg89");
 }
 
 bool files_jar_runs_here(const char *path) {
@@ -202,6 +207,8 @@ uint16_t files_icon(const char *name, bool dir) {
 		return FW89_ICON_CARDS;
 	if (files_is_program(name))
 		return FW89_ICON_CARET_RIGHT;
+	if (files_is_library(name))
+		return FW89_ICON_CARDS;
 	if (!strcasecmp(fw89_path_ext(name), "pkg89"))
 		return FW89_ICON_SQUARES_FOUR;
 	if (!strcasecmp(fw89_path_ext(name), "upd89"))

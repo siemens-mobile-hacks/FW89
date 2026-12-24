@@ -7,8 +7,9 @@ packages, limits and tests. How to build a module or a package is in
 
 ## Overview
 
-A **module** is one relocatable ARM `.elf` built with the SDK: a UI app, a console program or a
-library. A **package** (`.pkg89`) is a zip of modules and `share/` files, installed together.
+A **module** is one relocatable ARM ELF file built with the SDK: a UI app or a console program
+(`.elf`), or a library (`.so`). A **package** (`.pkg89`) is a zip of modules and `share/` files,
+installed together. A `.pkg89` can also hold packages: installing it installs each of them.
 
 - **Opened** from a file, a module is loaded into RAM, linked and run
   ("Running an .elf from RAM", below).
@@ -233,7 +234,7 @@ tables read-only. There is one address space: a module can still write any RAM.
 
 ## Installing, updating, uninstalling
 
-Files installs a `.elf` or `.pkg89` on request, the terminal has `install`, `uninstall` and
+Files installs an `.elf`, `.so` or `.pkg89` on request, the terminal has `install`, `uninstall` and
 `packages`, and Settings → Apps lists everything with its sizes, state and dependencies. There is no
 signing and no permission question: install only packages you trust. Nothing installs from the card
 by itself. Every package can be uninstalled, FW89's own included.
@@ -259,9 +260,14 @@ Files and Settings say beforehand what will be closed; the terminal prints it af
 job runs, the store's other calls answer at once as if nothing were installed, so no thread waits
 for the flash. A power cut leaves an uncommitted record, which the next mount skips.
 
+**A `.pkg89` of packages** (`fw89pkg.py collect`) is one job over its members, libraries first. Each is
+installed as the package it is, and nothing remembers that they came together. If one fails, the
+message names it, and those before it stay installed. The file is read into RAM whole, at most
+8 MiB, and its members are stored, so they aren't copied. Packages don't nest further.
+
 Uninstall rules:
 
-- `NAME.pkg89` is the whole package, `NAME.elf` that module, a bare `NAME` the package if there is
+- `NAME.pkg89` is the whole package, `NAME.elf` or `NAME.so` that module, a bare `NAME` the package if there is
   one.
 - With an app or program go its package's libraries that nothing else uses.
 - A library in use is refused. A library that another package uses stays, with its package's files.
@@ -276,7 +282,7 @@ Settings → Storage → Erase drives keeps installed packages
 | Folder | Contents |
 |---|---|
 | `/app/bin/<name>.elf` | programs and UI apps; on the terminal's PATH by bare name (a built-in command wins) |
-| `/app/lib/<name>.elf` | libraries |
+| `/app/lib/<name>.so` | libraries |
 | `/app/packages/<package>.pkg89` | every installed package, a lone module too |
 | `/app/share/<package>/` | the packages' files |
 
@@ -285,7 +291,7 @@ Files shows it as a drive, and it is the OBEX folder Apps over the cable ([obex.
 **Reading a file gives a package that installs again,** on this phone or another. It is made from
 the records as it is read (`lib/appstore/src/emit.c`): any range on its own, the store held for at
 most 16 KiB at a time, nothing built in RAM. A move or relink meanwhile gives the same bytes; an
-update gives `-EIO`. The result differs from the original `.elf` in form only: one section per
+update gives `-EIO`. The result differs from the original module in form only: one section per
 region, branches inside a region already linked, pointers into the module relative to their region's
 section, no debug sections, and a `.pkg89` stored without compression.
 
@@ -306,6 +312,11 @@ RAM boots and the S66 shell have no apps area and keep what they include built i
 - **Stubs.** The image keeps a stub of each packaged app (`ui/appmgr/packaged.c`): id, name, icon
   and status line. The menu, the softkeys and `fw89_app_start` see the app as if it were built in.
   Opening it loads `/app/bin/<id>`, or says "Not installed".
+- **Icons.** The Apps menu and Settings → Apps show the icon in the app's `struct fw89_app_def`, which
+  the store reads from the installed record (`fw89_store_item`).
+- **Hidden apps.** Music, pictures, video, viewer, documents and j2me open files or have a place of their
+  own in the main menu, so their manifests say `hidden=1` (`HIDDEN` in `fw89_app()`) and the Apps
+  menu leaves them out. Settings → Apps lists them.
 - **Packages are built for one image,** with its build conditions (`FW89_DEBUG`, `FW89_SGOLD_FULL`).
 - **Libraries an app carries** (`PACKAGE_LIBS`) are left out of the image. The archive readers are
   in documents, so `fw89_archive_*` in the image answers `-ENOSYS`.

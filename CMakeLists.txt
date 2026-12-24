@@ -151,12 +151,17 @@ endif()
 # keeps a stub of each (ui/appmgr/packaged.c), and the build leaves OUT/packages/<name>.elf, which
 # the flasher preinstalls.
 set(FW89_PACKAGED_APPS "default" CACHE STRING "Apps built as packages: default, none or a list")
-# fw89_app(NAME SOURCES... [PACKAGE_LIBS TARGETS...]): PACKAGE_LIBS are the libraries the app's
-# package carries, which the image then goes without (D131).
+# fw89_app(NAME SOURCES... [HIDDEN] [PACKAGE_LIBS TARGETS...]): PACKAGE_LIBS are the libraries the
+# app's package carries, which the image then goes without (D131). HIDDEN: its package isn't listed
+# in the Apps menu, as it is opened from elsewhere.
 function(fw89_app name)
-	cmake_parse_arguments(A "" "" "PACKAGE_LIBS" ${ARGN})
+	cmake_parse_arguments(A "HIDDEN" "" "PACKAGE_LIBS" ${ARGN})
+	set(hidden)
+	if(A_HIDDEN)
+		set(hidden HIDDEN)
+	endif()
 	if(name IN_LIST FW89_PACKAGED)
-		fw89_app_package(${name} ${A_UNPARSED_ARGUMENTS} LIBS ${A_PACKAGE_LIBS})
+		fw89_app_package(${name} ${A_UNPARSED_ARGUMENTS} ${hidden} LIBS ${A_PACKAGE_LIBS})
 		set_property(GLOBAL APPEND PROPERTY FW89_APPS ${name})
 		return()
 	endif()

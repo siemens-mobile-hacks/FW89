@@ -557,7 +557,8 @@ static bool installed(const char *name) {
 
 static bool is_program(const char *name) {
 	size_t n = strlen(name);
-	return strchr(name, '/') || (n > 4 && !strcmp(name + n - 4, ".elf"));
+	return strchr(name, '/') || (n > 4 && !strcmp(name + n - 4, ".elf")) ||
+	       (n > 3 && !strcmp(name + n - 3, ".so"));
 }
 
 static void ctrl_c(fw89_screen *s) {

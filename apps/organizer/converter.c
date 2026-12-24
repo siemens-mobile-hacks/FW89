@@ -189,4 +189,4 @@ static int create(fw89_app *app) {
 }
 
 const struct fw89_app_def fw89_app_converter = {
-        .id = "converter", .name = "converter.name", .icon = FW89_ICON_KEYBOARD, .create = create};
+        .id = "converter", .name = "converter.name", .icon = FW89_ICON_ARROWS_LEFT_RIGHT, .create = create};

@@ -86,7 +86,7 @@ if(FW89_CJK_PACKAGE)
 	target_sources(fw89_ui PRIVATE theme/cjk_font.c theme/emoji_font.c)
 	target_compile_definitions(fw89_ui PRIVATE FW89_CJK_PACKAGE)
 	set(dir "${FW89_OUT}/packages")
-	set(elf "${dir}/cjkfont.elf")
+	set(elf "${dir}/cjkfont.so")
 	set(pkg "${FW89_PYTHON}" "${FW89_ROOT}/tools/sdk/fw89pkg.py")
 	fw89_package_title(cjkfont title "Chinese, Japanese and Korean font")
 	add_library(fw89_cjkfont STATIC ${FW89_UI_CJK_FONTS})
@@ -105,6 +105,7 @@ if(FW89_CJK_PACKAGE)
 		"/* The cjkfont package's fonts (ui/CMakeLists.txt). */\n#include <fw89/package.h>\n\nFW89_LIBRARY(\"cjkfont\", \"1.0\");\n\n${exports}")
 	add_custom_command(OUTPUT "${elf}"
 		COMMAND "${CMAKE_COMMAND}" -E make_directory "${dir}/obj/cjkfont"
+		COMMAND "${CMAKE_COMMAND}" -E rm -f "${dir}/cjkfont.elf"
 		COMMAND ${pkg} cc --sdk "${FW89_OUT}/sdk" -Wall -Werror -c "${dir}/obj/cjkfont/package.c"
 			-o "${dir}/obj/cjkfont/package.o"
 		COMMAND ${pkg} elf --sdk "${FW89_OUT}/sdk" --firmware ${title} -o "${elf}"
@@ -132,7 +133,7 @@ if(FW89_T9_PACKAGES)
 			set(language Russian)
 		endif()
 		set(dir "${FW89_OUT}/packages/obj/${name}")
-		set(elf "${dir}/${name}.elf")
+		set(elf "${dir}/${name}.so")
 		fw89_t9_generate("${dir}" ${lang})
 		fw89_package_title(${name} title "${language} T9 dictionary")
 		file(GENERATE OUTPUT "${dir}/package.c" CONTENT

@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * Apps (D111): the installed UI apps, from the menu's key 1, and with "manage" (Settings → Apps)
+ * Apps (D111): the installed UI apps but the hidden ones (FW89_HIDDEN), from the menu's key 1, and with "manage" (Settings → Apps)
  * every installed package: name, version, sizes, hot code and RAM in use, state, dependencies,
  * and Uninstall. Rows show the friendly name (FW89_TITLE, English), else the name.
  */
@@ -25,7 +25,7 @@ static void collect(struct list *l) {
 	struct fw89_store_item it;
 	l->n = 0;
 	for (int i = 0; l->n < ROWS_MAX && fw89_store_item(i, &it) == 0; i++)
-		if (l->manage || it.kind == FW89_MODULE_UI)
+		if (l->manage || (it.kind == FW89_MODULE_UI && !it.hidden))
 			l->index[l->n++] = i;
 }
 
@@ -59,7 +59,8 @@ struct detail {
 	char name[48];
 	char title[96];  /* the friendly name, "" for none */
 	char bundle[48]; /* its package's name */
-	char target[56]; /* what Uninstall removes: "NAME.elf" or "BUNDLE.pkg89" */
+	char target[56]; /* what Uninstall removes: "NAME.elf", "NAME.so" or "BUNDLE.pkg89" */
+	int kind;
 	unsigned n;
 	const char *label[DETAIL_ROWS];
 	char value[DETAIL_ROWS][96];
@@ -85,6 +86,7 @@ static void fill(struct detail *d) {
 		if (fw89_store_item(i, &it))
 			return;
 	}
+	d->kind = it.kind;
 	snprintf(d->bundle, sizeof(d->bundle), "%s", it.bundle);
 	snprintf(d->title, sizeof(d->title), "%s", it.title ? it.title : "");
 	if (it.title)
@@ -172,7 +174,8 @@ static void scope_chosen(fw89_screen *s, int index) {
 	if (index < 0)
 		return;
 	if (index == 0)
-		snprintf(d->target, sizeof(d->target), "%s.elf", d->name);
+		snprintf(d->target, sizeof(d->target), "%s%s", d->name,
+		        d->kind == FW89_MODULE_LIBRARY ? ".so" : ".elf");
 	else
 		snprintf(d->target, sizeof(d->target), "%s.pkg89", d->bundle);
 	ask_uninstall(s);
@@ -217,7 +220,8 @@ static void list_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	struct fw89_store_item it;
 	if (fw89_store_item(l->index[i], &it))
 		return;
-	r->icon = it.kind == FW89_MODULE_UI        ? FW89_ICON_SQUARES_FOUR
+	r->icon = it.icon != FW89_ICON_NONE        ? it.icon
+	        : it.kind == FW89_MODULE_UI        ? FW89_ICON_SQUARES_FOUR
 	        : it.kind == FW89_MODULE_CONSOLE   ? FW89_ICON_CARET_RIGHT
 	        : it.kind == FW89_MODULE_LIBRARY   ? FW89_ICON_CARDS
 	                                           : FW89_ICON_FOLDER_SIMPLE;
@@ -242,7 +246,7 @@ static void list_build(fw89_screen *s) {
 		        fw89_tr(fw89_store_available() ? "apps.none" : "store.no_area"),
 		        fw89_tr("apps.none_hint"));
 	} else {
-		fw89_list(s, l->n, FW89_ROW_DOUBLE, list_row, 0);
+		fw89_list(s, l->n, l->manage ? FW89_ROW_DOUBLE : FW89_ROW_MENU, list_row, 0);
 	}
 	fw89_softkeys(s, NULL, l->n ? FW89_ICON_CHECK : FW89_ICON_NONE, fw89_tr("ui.back"));
 }

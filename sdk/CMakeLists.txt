@@ -66,36 +66,40 @@ file(GENERATE OUTPUT "${sdk_out}/sdk.json" CONTENT "{
 ")
 
 # The SDK templates (sdk/templates) are built with the image, so they keep building:
-# OUT/sdk/examples/*.elf and shout.pkg89.
+# OUT/sdk/examples/*.elf, textutil.so and shout.pkg89.
 set(examples "${sdk_out}/examples")
 set(fw89pkg "${FW89_PYTHON}" "${FW89_ROOT}/tools/sdk/fw89pkg.py")
 set(templates "${FW89_ROOT}/sdk/templates")
 set(example_outputs)
 function(fw89_sdk_example name src)
-	cmake_parse_arguments(E "" "DIR" "LIBS" ${ARGN})
+	cmake_parse_arguments(E "LIBRARY" "DIR" "LIBS" ${ARGN})
+	set(ext .elf)
+	if(E_LIBRARY)
+		set(ext .so)
+	endif()
 	if(NOT E_DIR)
 		set(E_DIR "${templates}")
 	endif()
 	set(lib_args)
 	set(lib_deps)
 	foreach(lib IN LISTS E_LIBS)
-		list(APPEND lib_args --lib "${examples}/${lib}.elf")
-		list(APPEND lib_deps "${examples}/${lib}.elf")
+		list(APPEND lib_args --lib "${examples}/${lib}.so")
+		list(APPEND lib_deps "${examples}/${lib}.so")
 	endforeach()
-	add_custom_command(OUTPUT "${examples}/${name}.elf"
+	add_custom_command(OUTPUT "${examples}/${name}${ext}"
 		COMMAND "${CMAKE_COMMAND}" -E make_directory "${examples}"
 		COMMAND ${fw89pkg} cc --sdk "${sdk_out}" -Wall -Wextra -Werror -c "${E_DIR}/${src}"
 			-o "${examples}/${name}.o"
-		COMMAND ${fw89pkg} elf --sdk "${sdk_out}" ${lib_args} -o "${examples}/${name}.elf"
+		COMMAND ${fw89pkg} elf --sdk "${sdk_out}" ${lib_args} -o "${examples}/${name}${ext}"
 			"${examples}/${name}.o"
 		DEPENDS "${E_DIR}/${src}" "${sdk_out}/include.stamp" "${sdk_out}/exports.txt"
 			"${FW89_ROOT}/tools/sdk/fw89pkg.py" "${FW89_ROOT}/sdk/elf/module.ld" ${lib_deps}
 		COMMENT "SDK example ${name}" VERBATIM)
-	set(example_outputs ${example_outputs} "${examples}/${name}.elf" PARENT_SCOPE)
+	set(example_outputs ${example_outputs} "${examples}/${name}${ext}" PARENT_SCOPE)
 endfunction()
 fw89_sdk_example(hello console/hello.c)
 fw89_sdk_example(counter ui-app/counter.c)
-fw89_sdk_example(textutil library/textutil.c)
+fw89_sdk_example(textutil library/textutil.c LIBRARY)
 fw89_sdk_example(shout package/shout.c LIBS textutil)
 # Programs of the emulator tests (test/emu/programs_test.py).
 foreach(prog fault spin huge leak hot)
@@ -104,9 +108,9 @@ endforeach()
 add_custom_command(OUTPUT "${examples}/shout.pkg89"
 	COMMAND ${fw89pkg} pkg -o "${examples}/shout.pkg89" --name shout --version 1.0
 		--title "Shout"
-		--res "motd.txt=${templates}/package/motd.txt" "${examples}/textutil.elf"
+		--res "motd.txt=${templates}/package/motd.txt" "${examples}/textutil.so"
 		"${examples}/shout.elf"
-	DEPENDS "${examples}/textutil.elf" "${examples}/shout.elf" "${templates}/package/motd.txt"
+	DEPENDS "${examples}/textutil.so" "${examples}/shout.elf" "${templates}/package/motd.txt"
 	COMMENT "SDK example shout.pkg89" VERBATIM)
 add_custom_target(fw89_sdk_examples ALL DEPENDS ${example_outputs} "${examples}/shout.pkg89")
 
@@ -148,7 +152,7 @@ function(fw89_package_title name out)
 	endif()
 endfunction()
 
-# Finishes package NAME from its module ELF (VERSION): the .elf itself, or the .pkg89 with its
+# Finishes package NAME from its module ELF (VERSION): the module itself, or the .pkg89 with its
 # licence texts. Sets OUT to what the image's default packages take.
 function(fw89_package_finish name elf version out)
 	set(dir "${FW89_OUT}/packages")
@@ -166,7 +170,7 @@ function(fw89_package_finish name elf version out)
 		COMMAND "${CMAKE_COMMAND}" -E make_directory "${dir}/obj/${name}"
 		COMMAND ${FW89_PYTHON} "${FW89_ROOT}/tools/licenses/gen_licenses.py" --package ${name}
 			--out "${lic}"
-		COMMAND "${CMAKE_COMMAND}" -E rm -f "${dir}/${name}.elf"
+		COMMAND "${CMAKE_COMMAND}" -E rm -f "${dir}/${name}.elf" "${dir}/${name}.so"
 		COMMAND ${FW89_PYTHON} "${FW89_ROOT}/tools/sdk/fw89pkg.py" pkg -o "${dir}/${name}.pkg89"
 			--name ${name} --version ${version} ${res} "${elf}" ${extra}
 		DEPENDS "${elf}" ${extra} "${FW89_ROOT}/tools/licenses/licenses.toml"
@@ -175,7 +179,11 @@ function(fw89_package_finish name elf version out)
 	set(${out} "${dir}/${name}.pkg89" PARENT_SCOPE)
 endfunction()
 function(fw89_app_package name)
-	cmake_parse_arguments(P "" "" "LIBS" ${ARGN})
+	cmake_parse_arguments(P "HIDDEN" "" "LIBS" ${ARGN})
+	set(hidden)
+	if(P_HIDDEN)
+		set(hidden --hidden)
+	endif()
 	set(dir "${FW89_OUT}/packages")
 	set(objs)
 	set(lib_objs)
@@ -219,7 +227,7 @@ function(fw89_app_package name)
 	fw89_package_title(${name} title)
 	add_custom_command(OUTPUT "${elf}"
 		COMMAND ${FW89_PYTHON} "${FW89_ROOT}/tools/sdk/fw89pkg.py" elf --sdk "${FW89_OUT}/sdk"
-			--name ${name} --version 1.0 --kind ui --entry fw89_app_${name} --firmware ${title}
+			--name ${name} --version 1.0 --kind ui --entry fw89_app_${name} --firmware ${title} ${hidden}
 			-o "${elf}" ${objs} ${lib_objs}
 		COMMAND_EXPAND_LISTS
 		DEPENDS ${objs} ${P_LIBS} "${FW89_OUT}/sdk/exports.txt" "${FW89_OUT}/sdk/exports-firmware.txt"
@@ -238,7 +246,7 @@ endfunction()
 # FFmpeg as the "ffmpeg" library package (FW89_VIDEO_FFMPEG_PACKAGE, D111): a default package.
 if(FW89_VIDEO_FFMPEG_PACKAGE AND TARGET fw89_ffmpeg)
 	set(dir "${FW89_OUT}/packages")
-	set(elf "${dir}/obj/ffmpeg/ffmpeg.elf")
+	set(elf "${dir}/obj/ffmpeg/ffmpeg.so")
 	fw89_package_title(ffmpeg title "FFmpeg video decoders")
 	# About 60 KiB of SDRAM while the library is open on SGOLD2. See doc/video.md.
 	set(ffmpeg_hot)
@@ -256,7 +264,7 @@ if(FW89_VIDEO_FFMPEG_PACKAGE AND TARGET fw89_ffmpeg)
 		COMMAND_EXPAND_LISTS
 		DEPENDS fw89_ffmpeg ${ffmpeg_hot} "${FW89_ROOT}/third_party/ffmpeg/package/package.c"
 			"${sdk_out}/include.stamp" "${sdk_out}/exports.txt" "${FW89_ROOT}/tools/sdk/fw89pkg.py"
-		COMMENT "Package ffmpeg.elf" VERBATIM)
+		COMMENT "Package ffmpeg.so" VERBATIM)
 	fw89_package_finish(ffmpeg "${elf}" 9.1 final)
 	add_custom_target(fw89_package_ffmpeg DEPENDS "${final}")
 	add_dependencies(fw89_package_ffmpeg fw89_sdk_dir)
@@ -267,7 +275,7 @@ endif()
 # with its own Tremor and Opus; fw89_app_package bundles it with the player.
 if(FW89_VIDEO_ENGINE_PACKAGE)
 	set(dir "${FW89_OUT}/packages")
-	set(elf "${dir}/obj/video/videoengine.elf")
+	set(elf "${dir}/obj/video/videoengine.so")
 	set(engine_defs)
 	if(CMAKE_BUILD_TYPE STREQUAL "Debug")
 		set(engine_defs -DFW89_DEBUG=1)
@@ -290,7 +298,7 @@ if(FW89_VIDEO_ENGINE_PACKAGE)
 			"${sdk_out}/include.stamp"
 			"${sdk_out}/exports.txt" "${sdk_out}/exports-firmware.txt"
 			"${FW89_ROOT}/tools/sdk/fw89pkg.py"
-		COMMENT "Package video: videoengine.elf" VERBATIM)
+		COMMENT "Package video: videoengine.so" VERBATIM)
 	add_custom_target(fw89_videoengine_elf DEPENDS "${elf}")
 	add_dependencies(fw89_videoengine_elf fw89_sdk_dir)
 	set_property(GLOBAL PROPERTY FW89_PACKAGE_EXTRA_video "${elf}")
@@ -301,7 +309,7 @@ endif()
 # the pieces of Mbed TLS its digests use; fw89_app_package bundles it with the Java app.
 if(TARGET fw89_javavm)
 	set(dir "${FW89_OUT}/packages")
-	set(elf "${dir}/obj/j2me/javavm.elf")
+	set(elf "${dir}/obj/j2me/javavm.so")
 	file(GLOB rom_objects CONFIGURE_DEPENDS "${FW89_PHONEME}/lib/ROMImage*.o")
 	set(P "${FW89_PHONEME}/lib")
 	set(phoneme "${P}/NativesTable.o" ${rom_objects} "${P}/libjvm.a" "${P}/libpcsl_memory.a"
@@ -324,7 +332,7 @@ if(TARGET fw89_javavm)
 			"${sdk_out}/include.stamp"
 			"${sdk_out}/exports.txt" "${sdk_out}/exports-firmware.txt"
 			"${FW89_ROOT}/tools/sdk/fw89pkg.py"
-		COMMENT "Package j2me: javavm.elf" VERBATIM)
+		COMMENT "Package j2me: javavm.so" VERBATIM)
 	add_custom_target(fw89_javavm_elf DEPENDS "${elf}")
 	add_dependencies(fw89_javavm_elf fw89_sdk_dir)
 	set_property(GLOBAL PROPERTY FW89_PACKAGE_EXTRA_j2me "${elf}")
@@ -334,7 +342,7 @@ endif()
 # Ogg Vorbis and AMR-WB as the "codecs" library package (FW89_DEC_LIBRARY, D131).
 if(TARGET fw89_audiod_codecs)
 	set(dir "${FW89_OUT}/packages")
-	set(elf "${dir}/obj/codecs/codecs.elf")
+	set(elf "${dir}/obj/codecs/codecs.so")
 	foreach(lib fw89_codec_tremor fw89_codec_amrwb)
 		target_compile_options(${lib} PRIVATE -marm)
 	endforeach()
@@ -352,7 +360,7 @@ if(TARGET fw89_audiod_codecs)
 			"${FW89_ROOT}/services/audiod/decoder/codecs.hot" "${sdk_out}/include.stamp"
 			"${sdk_out}/exports.txt" "${sdk_out}/exports-firmware.txt"
 			"${FW89_ROOT}/tools/sdk/fw89pkg.py"
-		COMMENT "Package codecs: codecs.elf" VERBATIM)
+		COMMENT "Package codecs: codecs.so" VERBATIM)
 	fw89_package_finish(codecs "${elf}" 1.0 final)
 	add_custom_target(fw89_package_codecs DEPENDS "${final}")
 	add_dependencies(fw89_package_codecs fw89_sdk_dir)

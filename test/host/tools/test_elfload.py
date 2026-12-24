@@ -242,10 +242,10 @@ class ElfLoad(unittest.TestCase):
         run(sys.executable, FW89PKG, 'pkg', '-o', pkg, '--name', 'demo', '--version', '1.0',
             '--res', f'doc/readme.txt={res}', lib, user)
         with zipfile.ZipFile(pkg) as z:
-            self.assertEqual(z.namelist(), ['manifest', 'mylib.elf', 'user.elf',
+            self.assertEqual(z.namelist(), ['manifest', 'mylib.so', 'user.elf',
                                             'share/doc/readme.txt'])
             man = fw89pkg.package_manifest(z.read('manifest'))
-        self.assertEqual(man['elf'], ['mylib.elf', 'user.elf'])
+        self.assertEqual(man['elf'], ['mylib.so', 'user.elf'])
         p = run(sys.executable, FW89PKG, 'info', pkg)
         self.assertIn('imports from mylib: mylib_counter mylib_twice', p.stdout)
         p = run(sys.executable, FW89PKG, 'pkg', '-o', pkg, '--name', 'demo', '--version', '1.0',

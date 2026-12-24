@@ -11,7 +11,7 @@ and arrow label on the top layer (fw89 ui-cjk show), then checks:
              font is back;
   missing:   the terminal uninstalls cjkfont: boxes, the arrows still the image's own, and the
              UI stays usable (the menu opens and closes, the label is drawn: cjk-missing.png);
-  restore:   installing cjkfont.elf again brings the font back.
+  restore:   installing cjkfont.so again brings the font back.
 No assertion or unclaimed fault on the console. Screenshots go to build/check/cjk-font-<board>/.
 
   test/emu/cjk_font_test.py --board el71|s75 [--name NAME] [--no-build]
@@ -97,7 +97,7 @@ def main():
     packages = ROOT / f'build/{GEN[board]}-debug/packages'
     data = Path(tempfile.mkdtemp(prefix='cjk-data-', dir=ROOT / 'tmp'))
     (data / 'pkg').mkdir()
-    for f in ('cjkfont.elf', 'documents.pkg89'):
+    for f in ('cjkfont.so', 'documents.pkg89'):
         shutil.copy(packages / f, data / 'pkg' / f)
     roles = tomllib.loads((ROOT / f'boards/{board}.toml').read_text())['keys']
     keys = {role: QEMU_KEYS[roles[role]] for role in ('center', 'soft_right')}
@@ -159,7 +159,7 @@ def main():
             emu('shot', name, out / 'cjk-missing.png')
 
             emu('serial', name, '--send', r'fw89 terminal mirror\n', '--timeout', '15')
-            check(bool(term('install /data/pkg/cjkfont.elf', r'terminal\| cjkfont installed',
+            check(bool(term('install /data/pkg/cjkfont.so', r'terminal\| cjkfont installed',
                             120)), 'restore: cjkfont installed')
             restored = state('hide')
             check(restored == font, f'restore: the font is back ({restored})')

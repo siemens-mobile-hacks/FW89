@@ -18,7 +18,7 @@
 #pragma once
 
 #define FW89_API_VERSION_MAJOR 0
-#define FW89_API_VERSION_MINOR 70
+#define FW89_API_VERSION_MINOR 71
 #define FW89_API_VERSION       ((FW89_API_VERSION_MAJOR << 8) | FW89_API_VERSION_MINOR)
 
 /* FW89_API_VERSION of the firmware this runs on. */

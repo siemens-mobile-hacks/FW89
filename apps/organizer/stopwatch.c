@@ -144,7 +144,7 @@ static int create(fw89_app *app) {
 
 const struct fw89_app_def fw89_app_stopwatch = {.id = "stopwatch",
         .name = "stopwatch.name",
-        .icon = FW89_ICON_CLOCK,
+        .icon = FW89_ICON_TIMER,
         .create = create,
         .pause = pause_refresh,
         .resume = resume_refresh};

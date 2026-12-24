@@ -10,7 +10,9 @@ First, with the SDK's examples in /data/pkg (--rw, so what the phone writes stay
     runs shout from the PATH (also as shout.elf), which reads /app/share/shout/motd.txt; installs hot.elf and runs
     its hot function from the hot window; installs the documents app, built from apps/documents
     with the SDK as an outside developer would, opens it, closes it and uninstalls it;
-  - /app/bin lists the programs (shout.elf, hot.elf), /app/lib textutil.elf, /app/packages a
+  - the terminal installs all.pkg89, a collection of shout, hot and spin (fw89pkg.py collect),
+    as those three packages;
+  - /app/bin lists the programs (shout.elf, hot.elf), /app/lib textutil.so, /app/packages a
     .pkg89 per package (shout.pkg89 with textutil in it, hot.pkg89);
   - Files installs counter.elf (Install, then the dialog's left key), Files shows it in /app/bin
     and opens it as an app; the terminal's install of hot while it runs closes it first and says
@@ -237,6 +239,10 @@ def main():
         if run([PY, 'tools/sdk/fw89pkg.py', 'pkg', '-o', pkgs['hot-big.pkg89'], '--name', 'hot',
                 '--version', '1.0', '--res', f'filler.bin={filler}', pkgs['hot.elf']]).returncode:
             sys.exit(f'FAIL {board}: packages: hot-big.pkg89 does not build')
+        pkgs['all.pkg89'] = data / 'all.pkg89'
+        if run([PY, 'tools/sdk/fw89pkg.py', 'collect', '-o', pkgs['all.pkg89'], '--name', 'all',
+                '--version', '1.0', pkgs['shout.pkg89'], pkgs['hot.elf'], pkgs['spin.elf']]).returncode:
+            sys.exit(f'FAIL {board}: packages: all.pkg89 does not build')
         (data / 'pkg').mkdir()
         for n, f in pkgs.items():
             shutil.copyfile(f, data / 'pkg' / n)
@@ -291,11 +297,19 @@ def main():
             key('soft_right', 1)
             check(term('uninstall documents', r'terminal\| documents uninstalled'),
                   'and it uninstalls')
+            start = mark()
+            check(term('install /data/pkg/all.pkg89', r'terminal\| all installed', 60) and
+                  all(wait(rf'store: package {n} \(0\)', start, 1) for n in ('shout', 'hot', 'spin')),
+                  'a .pkg89 of packages installs each of them')
+            names = ls('/app/packages')
+            check({'shout.pkg89', 'hot.pkg89', 'spin.pkg89'} <= names and 'all.pkg89' not in names,
+                  f'and they are packages of their own ({names})')
+            check(term('shout again', r'terminal\| NIAGA'), 'shout runs after it')
             names = ls('/app/bin')
             check({'shout.elf', 'hot.elf'} <= names and not any(n.endswith('.pkg89') for n in names),
                   f'/app/bin has the programs shout.elf and hot.elf, and no .pkg89 ({names})')
             names = ls('/app/lib')
-            check('textutil.elf' in names, f'/app/lib has textutil.elf ({names})')
+            check('textutil.so' in names, f'/app/lib has textutil.so ({names})')
             names = ls('/app/packages')
             check({'shout.pkg89', 'hot.pkg89'} <= names and 'textutil.pkg89' not in names,
                   f'/app/packages has a .pkg89 per package, a bundle\'s and a lone module\'s '

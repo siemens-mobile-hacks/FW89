@@ -1433,7 +1433,7 @@ static int video_command(fw89_app *app, int argc, char *argv[]) {
 const struct fw89_app_def fw89_app_video = {.id = "video",
         .name = "video.name",
         .status = "video.status",
-        .icon = FW89_ICON_PLAY,
+        .icon = FW89_ICON_FILM_STRIP,
         .create = video_create,
         .resume = video_resume,
         .pause = video_pause_app,

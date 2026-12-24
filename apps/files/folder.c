@@ -289,7 +289,7 @@ void files_open_entry(fw89_screen *s, unsigned row) {
 
 void files_open_file(fw89_screen *s, const char *p) {
 	const char *name = fw89_path_name(p);
-	if ((files_is_program(name) || !strncmp(p, "/app/bin/", 9)) && fw89_module_kind(p) > 0) {
+	if ((files_is_program(name) || files_is_library(name) || !strncmp(p, "/app/bin/", 9)) && fw89_module_kind(p) > 0) {
 		/* An FW89 program (D111): a console one runs in the terminal, an app on its own. */
 		char why[160] = "";
 		int kind = fw89_module_kind(p);
@@ -323,7 +323,7 @@ void files_open_file(fw89_screen *s, const char *p) {
 	} else {
 		/* Back from the app that shows it returns here. */
 		int r = fw89_open_file(p);
-		if (r == -ENOTSUP) /* an .elf that isn't FW89's */
+		if (r == -ENOTSUP) /* an .elf or .so that isn't FW89's */
 			fw89_app_start("viewer", p);
 		else if (r < 0 && fw89_file_kind(name) == FW89_FILE_AUDIO)
 			fw89_error(fw89_tr("files.cant_play"));

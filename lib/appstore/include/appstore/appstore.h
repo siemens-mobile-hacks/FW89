@@ -182,7 +182,7 @@ struct appstore {
 int appstore_mount(struct appstore *s, const struct appstore_flash *f,
         const struct appstore_env *e, bool relink);
 
-/* Installs a module (a relocatable .elf from fw89pkg.py) as part of BUNDLE (its own name if
+/* Installs a module (a relocatable ELF file from fw89pkg.py) as part of BUNDLE (its own name if
  * NULL). The latest install of a name wins; a module whose provider is missing is installed
  * WAITING and linked when the provider arrives. Waiting dependents of a new library are linked.
  * 0 or a negative errno (-ENOSPC: it doesn't fit even after compaction; -ELOOP: a circular
@@ -247,7 +247,7 @@ const char *appstore_state_name(int state);
 
 /* --- The packages again (D111): what /app gives to read ----------------------------------------
  *
- * A module's record rebuilt into a relocatable .elf that installs as the one it was installed
+ * A module's record rebuilt into a relocatable ELF file that installs as the one it was installed
  * from: its code, hot code and data, one section per region, a relocation for every word the
  * record keeps (against the region's section, a local symbol for a branch between regions, or
  * the import) with the addend back in the word, its imports, exports, entry and manifest. A
@@ -256,6 +256,8 @@ const char *appstore_state_name(int state);
  * Nothing is built in memory: any range of the file is made from the records when it is read,
  * under the store's lock, so the records must not change in between (*_check says whether they
  * did). */
+/* The extension of a module's file: ".so" for a library, else ".elf". */
+const char *appstore_extension(int kind);
 struct appstore_elf {
 	uint32_t addr, seq, size;
 	uint32_t nrel[ELFLOAD_REGIONS], ncross; /* each region's relocations; the locals for branches */
@@ -272,6 +274,7 @@ struct appstore_pkg {
 	char bundle[APPSTORE_NAME_MAX + 1], version[16];
 	unsigned nmod, nfile;
 	char mod[APPSTORE_PKG_MODULES][APPSTORE_NAME_MAX + 1];
+	const char *ext[APPSTORE_PKG_MODULES]; /* each module's appstore_extension */
 	struct appstore_elf elf[APPSTORE_PKG_MODULES];
 	uint32_t res_addr, res_seq;
 	/* Per member (the manifest, the modules, the files): its CRC, the bytes it sums, its header. */

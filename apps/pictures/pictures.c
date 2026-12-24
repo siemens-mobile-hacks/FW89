@@ -1667,7 +1667,7 @@ static int pictures_command(fw89_app *app, int argc, char *argv[]) {
 const struct fw89_app_def fw89_app_pictures = {.id = "pictures",
         .name = "pictures.name",
         .status = "pictures.status",
-        .icon = FW89_ICON_FILE_IMAGE,
+        .icon = FW89_ICON_IMAGE,
         .create = pictures_create,
         .resume = pictures_resume,
         .pause = pictures_pause,

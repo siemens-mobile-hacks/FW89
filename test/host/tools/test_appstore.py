@@ -502,16 +502,16 @@ class AppStore(unittest.TestCase):
             self.same_module(orig.read_bytes(), (self.tmp / again).read_bytes())
         with zipfile.ZipFile(self.tmp / 'e-app1.pkg89') as z:
             self.assertEqual(z.testzip(), None)
-            self.assertEqual(z.namelist(), ['manifest', 'textlib.elf', 'app1.elf',
+            self.assertEqual(z.namelist(), ['manifest', 'textlib.so', 'app1.elf',
                                             'share/motd.txt'])
             self.assertEqual(z.read('manifest').decode(), 'fw89-package=1\nname=app1\nversion=1.0'
-                             '\nelf=textlib.elf\nelf=app1.elf\nres=motd.txt\n')
+                             '\nelf=textlib.so\nelf=app1.elf\nres=motd.txt\n')
             self.assertEqual(z.read('share/motd.txt'), motd.read_bytes())
             self.same_module(app1.read_bytes(), z.read('app1.elf'))
-            self.same_module(textlib.read_bytes(), z.read('textlib.elf'))
+            self.same_module(textlib.read_bytes(), z.read('textlib.so'))
             self.assertEqual(z.read('app1.elf'), (self.tmp / 'e-app1-head.elf').read_bytes())
             (self.tmp / 'e-app1.elf').write_bytes(z.read('app1.elf'))
-            (self.tmp / 'e-textlib-pkg.elf').write_bytes(z.read('textlib.elf'))
+            (self.tmp / 'e-textlib-pkg.elf').write_bytes(z.read('textlib.so'))
         # Into another area, at other places (a pad first): they run as the originals did.
         img2 = self.image('emit2')
         pad = self.build('pad1', 'pad.c', defines=['-DNAME="pad1"', '-DPAD=56000'])
@@ -543,6 +543,31 @@ class AppStore(unittest.TestCase):
             r = self.fw89pkg('pkg', '-o', self.tmp / 'p.pkg89', '--name', 'p', '--version', '1',
                              '--res', f'{name}={motd}', textlib, check=good)
             self.assertEqual(r.returncode == 0, good, r.stderr)
+
+    def test_collection(self):
+        """fw89pkg.py collect: many packages in one .pkg89, libraries first, a lone module as a
+        package of its own; the PC's flasher takes it as those packages."""
+        textlib, hot = self.build('textlib', 'textlib.c'), self.build('hot', 'hot.c')
+        app = self.tmp / 'collected-app.pkg89'
+        self.fw89pkg('pkg', '-o', app, '--name', 'relocs', '--version', '2', self.relocs())
+        out = self.tmp / 'all.pkg89'
+        args = ['collect', '-o', out, '--name', 'all', '--version', '1', '--title', 'All of it']
+        self.fw89pkg(*args, hot, app, textlib)
+        names = ['textlib', 'hotprog', 'relocs']
+        with zipfile.ZipFile(out) as z:
+            self.assertEqual(z.namelist(), ['manifest', *(f'{n}.pkg89' for n in names)])
+            self.assertTrue(all(i.compress_type == zipfile.ZIP_STORED for i in z.infolist()))
+            self.assertEqual(z.read('manifest').decode(), 'fw89-package=1\nname=all\nversion=1\n'
+                             'title=All of it\n' + ''.join(f'pkg={n}.pkg89\n' for n in names))
+            self.assertEqual(z.read('relocs.pkg89'), app.read_bytes())
+        self.assertIn('package textlib 1.0', self.fw89pkg('info', out).stdout)
+        sys.path.insert(0, str(ROOT / 'tools/appstore'))
+        import appstore
+        self.assertEqual([i[2] for i in appstore.items_of(out)], names)
+        for files, why in (((hot, hot), 'two packages named'), ((out,), 'is a collection')):
+            p = self.fw89pkg(*args, *files, check=False)
+            self.assertNotEqual(p.returncode, 0)
+            self.assertIn(why, p.stderr)
 
     def test_titles(self):
         """Friendly names (FW89_TITLE, --title), English only: checked by fw89pkg.py, the main
@@ -577,7 +602,7 @@ class AppStore(unittest.TestCase):
         self.fw89pkg('pkg', '-o', pkg, '--name', 'titled', '--version', '1.0', textlib, app)
         with zipfile.ZipFile(pkg) as z:
             self.assertEqual(z.read('manifest').decode(), 'fw89-package=1\nname=titled\n'
-                             'version=1.0\ntitle=Bundled app\nelf=textlib.elf\nelf=titled.elf\n')
+                             'version=1.0\ntitle=Bundled app\nelf=textlib.so\nelf=titled.elf\n')
         mpkg = self.tmp / 'macro.pkg89'
         self.fw89pkg('pkg', '-o', mpkg, '--name', 'macro', '--version', '1.0', macro)
         with zipfile.ZipFile(mpkg) as z:
@@ -608,7 +633,7 @@ class AppStore(unittest.TestCase):
         with zipfile.ZipFile(self.tmp / 'e-titled.pkg89') as z:
             self.assertEqual(z.testzip(), None)
             self.assertEqual(z.read('manifest').decode(), 'fw89-package=1\nname=titled\n'
-                             'version=1.0\ntitle=Bundled app\nelf=textlib.elf\nelf=titled.elf\n')
+                             'version=1.0\ntitle=Bundled app\nelf=textlib.so\nelf=titled.elf\n')
         with zipfile.ZipFile(self.tmp / 'e-macro.pkg89') as z:
             self.assertIn('\ntitle=Macro tool\nelf=macro.elf\n', z.read('manifest').decode())
 

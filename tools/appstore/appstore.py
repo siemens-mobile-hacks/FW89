@@ -118,14 +118,20 @@ def core_description(elf_path, version):
 def items_of(path):
     """A package file as storetool commands: [("install", elf_bytes, bundle) or
     ("res", bundle, [(name, bytes)])]."""
-    data = Path(path).read_bytes()
+    return items_in(Path(path).read_bytes())
+
+
+def items_in(data):
     if data[:4] != b'PK\x03\x04':
         return [('install', data, None)]
     with zipfile.ZipFile(io.BytesIO(data)) as z:
         man = dict(line.split('=', 1) for line in z.read('manifest').decode().splitlines()
                    if '=' in line)
         bundle = man['name']
-        out = [('install', z.read(n), bundle) for n in z.namelist() if n.endswith('.elf')]
+        inner = [n for n in z.namelist() if n.endswith('.pkg89')]
+        if inner:
+            return [item for n in inner for item in items_in(z.read(n))]
+        out = [('install', z.read(n), bundle) for n in z.namelist() if n.endswith(('.elf', '.so'))]
         files = [(n[len('share/'):], z.read(n)) for n in z.namelist()
                  if n.startswith('share/') and not n.endswith('/')]
         if files:
@@ -134,7 +140,7 @@ def items_of(path):
 
 
 def install(image, base, spans, core_text, packages, shift=0, extra=()):
-    """Installs PACKAGES (.elf or .pkg89 paths) into IMAGE (a bytearray of the flash from BASE)
+    """Installs PACKAGES (.elf, .so or .pkg89 paths) into IMAGE (a bytearray of the flash from BASE)
     in its SPANS ([(start, size, block, readonly)]); returns storetool's output."""
     tool = storetool()
     with tempfile.TemporaryDirectory(prefix='appstore-') as tmp:

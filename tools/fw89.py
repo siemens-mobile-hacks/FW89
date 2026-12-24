@@ -1075,11 +1075,11 @@ def empty_data_args(board, flashmap):
 
 
 def default_packages(board, debug):
-    """The image's default packages (D131): its apps built as packages, OUT/packages/*.elf and
+    """The image's default packages (D131): its apps built as packages, OUT/packages/*.elf, *.so and
     *.pkg89 (those with licence texts) of the image that carries BOARD, preinstalled by the
     flasher."""
     out = out_dir(image_for(board) if board in BOARDS else board, debug)
-    return sorted([*(out / 'packages').glob('*.elf'), *(out / 'packages').glob('*.pkg89')])
+    return sorted(p for p in (out / 'packages').glob('*') if p.suffix in ('.elf', '.so', '.pkg89'))
 
 
 def make_flash(board, debug, config, base, data_dir=None, flash=None,
@@ -1344,7 +1344,7 @@ def main():
                     help='also write the apps-area files (D111), one per contiguous apps run and nothing '
                     'else: {n} is the file\'s number from 1, {from} its flash offset in 64 KiB (hex)')
     sp.add_argument('--package', action='append', metavar='FILE',
-                    help='install this .elf or .pkg89 into the apps area (D111), as the kit can')
+                    help='install this .elf, .so or .pkg89 into the apps area (D111), as the kit can')
     sp.add_argument('--no-default-packages', action='store_true',
                     help="leave out the image's default packages (OUT/packages, D131)")
     sp.add_argument('--package-shift', type=lambda v: int(v, 0), default=0, help=argparse.SUPPRESS)

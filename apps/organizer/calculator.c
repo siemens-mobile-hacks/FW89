@@ -277,5 +277,5 @@ static int create(fw89_app *app) {
 }
 const struct fw89_app_def fw89_app_calculator = {.id = "calculator",
         .name = "calculator.name",
-        .icon = FW89_ICON_KEYBOARD,
+        .icon = FW89_ICON_CALCULATOR,
         .create = create};

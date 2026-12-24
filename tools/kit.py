@@ -18,8 +18,9 @@ Card updates require --sdcard. The outputs are:
     (FW89-<rev>_<PHONES>_Apps<n>_From_<addr>.bin, D111, written where it says, covering nothing
     else; tools/apps_image.py; one run since flash map 5), the two in one file to share
     (FW89-<rev>_<PHONES>_Full_From_0008.bin: the core at 0x80000, erased bytes up to the apps
-    area, the apps area to its end; full_install()), and for the S66 the install and undo files
-    of its backup (s66/).
+    area, the apps area to its end; full_install()), the two files that update a phone without a
+    cable (FW89-<rev>_<PHONES>.upd89, the core, and FW89-<rev>_<PHONES>_Apps.pkg89, every default
+    package; phone_update()), and for the S66 the install and undo files of its backup (s66/).
 Also the emulator's whole flash, emu/fw89-<b>-emu.bin (not the S66).
 Then, unless --quick, it runs the emulator acceptance tests in parallel (RAM boot on the EL71,
 S75 and S68, card boot on the EL71 and S75, the S66 full image; a failure is retried once alone)
@@ -46,6 +47,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / 'tools'))
 import apps_image  # noqa: E402
+import upd89  # noqa: E402
 BOARDS = ('el71', 'e71', 's75', 's68', 's66')
 CARD_BOARDS = ('el71', 's75')
 # E71 is flash-only. S66 has a RAM payload but uses its own launcher.
@@ -218,7 +220,25 @@ def build_flash(image, phones, out, logs, env, debug):
     runs = apps_image.apps_runs(spans)
     full_install(stage / full, img, start + fwmap['flash']['base'],
                  [(s, stage / n) for (s, _), n in zip(runs, apps_names)])
-    return {f'flasher/{image}/{n}': stage / n for n in (name, *apps_names, full)}
+    update = phone_update(stage, f'FW89-{env["FW89_KIT_REV"]}_{phone_names}', img, start,
+                          ROOT / f'build/{image}{suffix}/packages', env, log.with_name(f'update-{image}.log'))
+    return {f'flasher/{image}/{n}': stage / n for n in (name, *apps_names, full, *update)}
+
+
+def phone_update(stage, stem, img, start, packages, env, log):
+    """The files that update a phone by itself, opened in Files: the core as an .upd89
+    (doc/updates.md), and every default package in one .pkg89. Returns their names."""
+    update, apps = f'{stem}.upd89', f'{stem}_Apps.pkg89'
+    try:
+        upd89.pack(stage / update, 'FW89', env['FW89_KIT_REV'],
+                   f'After the restart, open {apps} to update the apps.', [], [(start, img)])
+    except upd89.UpdateError as exc:
+        raise KitError(f'{update}: {exc}') from exc
+    files = sorted(p for p in packages.glob('*') if p.suffix in ('.elf', '.so', '.pkg89'))
+    if run([sys.executable, 'tools/sdk/fw89pkg.py', 'collect', '-o', str(stage / apps), '--name', 'fw89-apps',
+            '--version', '1.0', '--title', 'FW89 apps', *map(str, files)], log, env):
+        raise KitError(f'{apps} failed, see {log}')
+    return update, apps
 
 
 def full_install(out, img, at, apps):

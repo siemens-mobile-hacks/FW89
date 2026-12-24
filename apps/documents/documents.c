@@ -507,7 +507,7 @@ static int command(fw89_app *app, int argc, char *argv[]) {
 
 const struct fw89_app_def fw89_app_documents = {.id = "documents",
         .name = "documents.name",
-        .icon = FW89_ICON_FILE_TEXT,
+        .icon = FW89_ICON_BOOK_OPEN,
         .menu_hidden = true,
         .create = create,
         .open = open_document,

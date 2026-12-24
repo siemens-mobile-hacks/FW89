@@ -563,7 +563,7 @@ static void destroy(fw89_app *app) {
 const struct fw89_app_def fw89_app_camera = {
         .id = "camera",
         .name = "camera.name",
-        .icon = FW89_ICON_FILE_IMAGE,
+        .icon = FW89_ICON_CAMERA,
         .create = create,
         .pause = pause_camera,
         .resume = start,

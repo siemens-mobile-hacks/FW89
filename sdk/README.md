@@ -226,6 +226,7 @@ version added, for choosing that oldest version.
 | 0.68 | For messengers: `fw89_file_pick`, `fw89_secret_push`, `fw89_text_lines`, `fw89_ui_gap`, `fw89_el_set_width`, `fw89_el_set_lines`, `fw89_open_file`, `fw89_file_kind`, `emoji.h`. A send on a non-blocking socket doesn't wait |
 | 0.69 | `fw89_error`: an error in a dialog until OK; use `fw89_toast` for what the user may miss |
 | 0.70 | `fw89_app_vibrate` |
+| 0.71 | `FW89_HIDDEN`; libraries are `<name>.so`; icons for the calculator, camera, book, pictures, film, hourglass and others |
 
 ## The function table and the exports
 

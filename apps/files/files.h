@@ -122,7 +122,7 @@ bool files_drive_ready(int drive);
 /* Cache or Config mounted read-only (its root has no write permission), or /app: browse and copy
    only. */
 bool files_drive_readonly(int drive);
-/* An .elf or .pkg89 that can be installed. */
+/* An .elf, .so or .pkg89 that can be installed. */
 bool files_is_package(const char *name);
 /* Asks whether to install the package at path into the apps area (D111). */
 void files_ask_install_package(fw89_screen *s, const char *path);
@@ -154,8 +154,9 @@ void files_error(fw89_screen *s, const char *title_key, int err, int drive);
 
 /* The type of a file by its name. */
 bool files_is_jar(const char *name);
-/* An FW89 program, app or library (D111): a name ending in ".elf". */
+/* An FW89 program or app (D111), ".elf", and a library, ".so", by the name. */
 bool files_is_program(const char *name);
+bool files_is_library(const char *name);
 /* Opens the file at P as its type wants: a player, a viewer, Java, a program (S: a Files screen). */
 void files_open_file(fw89_screen *s, const char *p);
 /* Whether Java runs the jar at path where it is (fw89_java_run's limits). */

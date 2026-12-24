@@ -548,6 +548,10 @@ uint32_t appstore_elf_read(struct appstore *s, const struct appstore_elf *e, uin
 	return len;
 }
 
+const char *appstore_extension(int kind) {
+	return kind == APPSTORE_LIBRARY ? ".so" : ".elf";
+}
+
 /* --- The .pkg89 -------------------------------------------------------------------------------- */
 
 static uint32_t crc32_add(uint32_t crc, const void *p, size_t len) {
@@ -651,7 +655,8 @@ static uint32_t manifest_walk(const struct appstore *s, const struct appstore_pk
 		else if (i < 3 + titles)
 			n = snprintf(line, sizeof(line), "title=%s\n", title);
 		else if (i < 3 + titles + p->nmod)
-			n = snprintf(line, sizeof(line), "elf=%s.elf\n", p->mod[i - 3 - titles]);
+			n = snprintf(line, sizeof(line), "elf=%s%s\n", p->mod[i - 3 - titles],
+			        p->ext[i - 3 - titles]);
 		else {
 			const uint8_t *bytes;
 			uint32_t l;
@@ -685,7 +690,7 @@ static uint32_t member(const struct appstore *s, const struct appstore_pkg *p, u
 		return p->manifest_len;
 	}
 	if (i <= p->nmod) {
-		snprintf(name, nlen, "%s.elf", p->mod[i - 1]);
+		snprintf(name, nlen, "%s%s", p->mod[i - 1], p->ext[i - 1]);
 		return p->elf[i - 1].size;
 	}
 	uint32_t len = 0;
@@ -721,6 +726,7 @@ int appstore_pkg_open(const struct appstore *s, const char *bundle, struct appst
 		int ret = appstore_elf_open(s, r, &p->elf[p->nmod]);
 		if (ret)
 			return ret;
+		p->ext[p->nmod] = appstore_extension(r->kind);
 		snprintf(p->mod[p->nmod++], APPSTORE_NAME_MAX + 1, "%s", r->name);
 	}
 	p->manifest_len = manifest_walk(s, p, 0, 0, 0, NULL, &p->crc[0]);

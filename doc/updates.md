@@ -42,7 +42,8 @@ tools/upd89.py pack --name FW89 --version 0.6.0 --description "What is new." -o 
   What is written at 0x80000 must be a FW89 image with this phone's image id in its header.
 
 An update of the core alone is enough: the store relinks the installed packages for the new core on
-its next start ([apps-store.md](apps-store.md)). A block that a file covers in part keeps the rest of
+its next start ([apps-store.md](apps-store.md)). Their new versions come in a `.pkg89`:
+`tools/kit.py` writes one with every default package beside the `.upd89`. A block that a file covers in part keeps the rest of
 its contents.
 
 ## From the prompt to the updater

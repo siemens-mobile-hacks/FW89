@@ -110,13 +110,15 @@ far over it is. The S75 and S68 image must fit. Make the file with
 `python3 tools/fw89.py flash --board el71 --also e71=E71.bin --apps-out 'Apps{n}_From_{from}.bin'`;
 the log names its range. `--no-default-packages` leaves the area empty.
 
-`tools/kit.py` ([development.md](development.md#the-hardware-kit)) writes three files per image:
+`tools/kit.py` ([development.md](development.md#the-hardware-kit)) writes five files per image:
 
 | File | Contents |
 |---|---|
 | `FW89-<rev>_<PHONES>_From_0008.bin` | the core |
 | `FW89-<rev>_<PHONES>_Apps1_From_<addr>.bin` | the apps area with the default packages |
 | `FW89-<rev>_<PHONES>_Full_From_0008.bin` | both in one: the core, erased bytes up to the apps area, the apps area with the default packages to its end |
+| `FW89-<rev>_<PHONES>.upd89` | the core, for the phone to install itself ([updates.md](updates.md)) |
+| `FW89-<rev>_<PHONES>_Apps.pkg89` | every default package in one file, opened in Files |
 
 Don't use the emulator's full flash or the output of `flash --install-out` on a phone; the second
 has an empty apps area.
@@ -145,7 +147,8 @@ internal file,** and afterwards only the backup's data region brings the stock's
 ## 4. Update
 
 Without a cable: put an `.upd89` file on the card or the phone and open it in Files
-([updates.md](updates.md)). Over the cable:
+([updates.md](updates.md)). After the restart, open the matching `_Apps.pkg89` the same way: it
+installs the default packages of that build, and leaves the others you installed. Over the cable:
 
 Write the new core and apps files together, or the Full file, the same way. `/data` isn't touched.
 The default packages come back with the apps or Full file; packages installed by hand are gone with

@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * A library (sdk/guide.md): functions for other packages, which import them by name from
- * "textutil" (fw89pkg.py elf --lib textutil.elf). Only what FW89_EXPORT names is visible.
+ * "textutil" (fw89pkg.py elf --lib textutil.so). Only what FW89_EXPORT names is visible.
  */
 #include <ctype.h>
 #include <string.h>

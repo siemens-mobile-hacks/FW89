@@ -470,8 +470,10 @@ supported phones.
   to the end of the apps area (`tools/apps_image.py`). The kit also writes both as one file,
   `FW89-<revision>_<PHONES>_Full_From_0008.bin`: the core at 0x80000, erased up to the apps file's
   address, then the apps file, so one write at 0x80000 reflashes a phone from any older flash map.
+  For an update without a cable it writes the core as `FW89-<revision>_<PHONES>.upd89` and every
+  default package as one `FW89-<revision>_<PHONES>_Apps.pkg89`.
   The S66's are the install and undo files of its backup (`flasher/sgold-132x176/s66/`); it gets
-  no apps or Full file.
+  no apps, Full or update file.
 - **Emulator:** the whole flash, `emu/fw89-<board>-emu.bin` (not the S66).
 
 Verify the flash files from their folder with `sha256sum -c SHA256SUMS`. Their names carry the short

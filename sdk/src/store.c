@@ -262,6 +262,7 @@ static struct {
 	atomic_uint start_ms, step_ms[ST_COUNT];
 	atomic_uint file, read; /* bytes */
 	atomic_uint erased, erases, programmed, bytes;
+	atomic_uint all, before; /* a .pkg89 of packages: their bytes, and those of the ones done */
 	uint32_t area, erase_ms, buffer_us, buffer; /* set when the job starts */
 	uint32_t step_erased, step_programmed;     /* for the console line */
 } g_pr = {.step = -1};
@@ -302,7 +303,8 @@ static void lib_step(void *ctx, int st) {
 	step_to(ST_CHECK + st);
 }
 
-static void progress_start(uint32_t file) {
+/* The counts from here on are for FILE bytes: the job's file, or the next package in it. */
+static void progress_part(uint32_t file) {
 	memset(&g_s.work, 0, sizeof(g_s.work));
 	atomic_store(&g_pr.erased, 0);
 	atomic_store(&g_pr.erases, 0);
@@ -311,8 +313,14 @@ static void progress_start(uint32_t file) {
 	atomic_store(&g_pr.read, 0);
 	atomic_store(&g_pr.file, file);
 	atomic_store(&g_pr.start_ms, now_ms());
-	g_pr.area = 0;
 	g_pr.step_erased = g_pr.step_programmed = 0;
+}
+
+static void progress_start(uint32_t file) {
+	atomic_store(&g_pr.all, 0);
+	atomic_store(&g_pr.before, 0);
+	progress_part(file);
+	g_pr.area = 0;
 	for (unsigned k = 0; k < g_s.f.nspans; k++)
 		g_pr.area += g_s.f.span[k].size;
 	if (apps_area_times(&g_pr.erase_ms, &g_pr.buffer_us, &g_pr.buffer) || !g_pr.buffer) {
@@ -350,8 +358,7 @@ static uint32_t estimate(int st, uint32_t k) {
 	return 0;
 }
 
-/* How far the job is, 0-99, and its step (ST_*, -1 none). */
-static unsigned job_percent(int *step) {
+static unsigned part_percent(int *step) {
 	int st = atomic_load(&g_pr.step);
 	*step = st;
 	if (st < 0)
@@ -387,6 +394,18 @@ static unsigned job_percent(int *step) {
 		rest += estimate(s, k);
 	uint64_t spent = now - atomic_load(&g_pr.start_ms);
 	unsigned pct = spent + rest ? (unsigned)(spent * 100 / (spent + rest)) : 0;
+	return pct > 99 ? 99 : pct;
+}
+
+/* How far the job is, 0-99, and its step (ST_*, -1 none). */
+static unsigned job_percent(int *step) {
+	unsigned pct = part_percent(step);
+	uint32_t all = atomic_load(&g_pr.all);
+	if (!all)
+		return pct;
+	uint64_t done = (uint64_t)atomic_load(&g_pr.before) * 100 +
+	                (uint64_t)atomic_load(&g_pr.file) * pct;
+	pct = (unsigned)(done / all);
 	return pct > 99 ? 99 : pct;
 }
 
@@ -527,7 +546,8 @@ static bool listed_in(const struct appstore_module *m, const char *dir) {
 	return false;
 }
 
-/* A file /app makes when it is read: a module's .elf (appstore_elf_open) or a package's .pkg89. */
+/* A file /app makes when it is read: a module's .elf or .so (appstore_elf_open) or a package's
+ * .pkg89. */
 struct made {
 	bool pkg;
 	uint32_t size;
@@ -536,6 +556,15 @@ struct made {
 		struct appstore_pkg p;
 	} u;
 };
+
+static bool ends_with(const char *name, const char *ext) {
+	size_t n = strlen(name), e = strlen(ext);
+	return n > e && !strcmp(name + n - e, ext);
+}
+
+static bool is_module_file(const char *name) {
+	return ends_with(name, ".elf") || ends_with(name, ".so");
+}
 
 static struct made g_made; /* for the sizes /app lists, the store held */
 
@@ -546,10 +575,11 @@ static int made_open(const struct appstore_module *m, const char *bundle, struct
 	return ret;
 }
 
-/* Up to the extension of NAME ("music.elf", "video.pkg89"): NAME itself when it has neither. */
+/* Up to the extension of NAME ("music.elf", "codecs.so", "video.pkg89"): NAME itself when it has
+ * none of them. */
 static const char *bare_name(const char *name, char *buf, size_t len) {
 	const char *dot = strrchr(name, '.');
-	if (!dot || (strcmp(dot, ".elf") && strcmp(dot, ".pkg89")) || (size_t)(dot - name) >= len)
+	if (!dot || !(is_module_file(name) || ends_with(name, ".pkg89")) || (size_t)(dot - name) >= len)
 		return name;
 	memcpy(buf, name, (size_t)(dot - name));
 	buf[dot - name] = 0;
@@ -573,10 +603,12 @@ static bool made_from(const char *path, const struct appstore_module **m, char *
 		return false;
 	}
 	char dir[4];
-	if (slash - path != 3 || strcmp(dot, ".elf"))
+	if (slash - path != 3)
 		return false;
 	memcpy(dir, path, 3);
 	dir[3] = 0;
+	if (strcmp(dot, strcmp(dir, "lib") ? ".elf" : ".so"))
+		return false;
 	*m = appstore_find(&g_s, bundle);
 	return *m && listed_in(*m, dir);
 }
@@ -619,7 +651,7 @@ static int fs_list(const char *dir, unsigned index, struct appfs_entry *out) {
 		if (out->dir) {
 			snprintf(out->name, sizeof(out->name), "%s", m->name);
 		} else {
-			snprintf(out->name, sizeof(out->name), "%s.elf", m->name);
+			snprintf(out->name, sizeof(out->name), "%s%s", m->name, appstore_extension(m->kind));
 			out->size = made_open(m, NULL, &g_made) ? 0 : g_made.size;
 		}
 		return 0;
@@ -1032,6 +1064,24 @@ static const char *package_title(const char *bundle) {
 	return any;
 }
 
+/* The icon in app M's definition, which its entry names. */
+static uint16_t module_icon(const struct appstore_module *m) {
+	uint32_t at = 0;
+	uint16_t icon;
+	if (m->kind != FW89_MODULE_UI)
+		return FW89_ICON_NONE;
+	if (m->entry >= m->code && m->entry - m->code < m->code_size)
+		at = m->code_size - (m->entry - m->code) >= sizeof(struct fw89_app_def) ? m->entry : 0;
+	else if (m->entry >= m->data_va && m->entry - m->data_va < m->data_init)
+		at = m->data_init - (m->entry - m->data_va) >= sizeof(struct fw89_app_def)
+		             ? m->data + (m->entry - m->data_va)
+		             : 0;
+	if (!at)
+		return FW89_ICON_NONE;
+	memcpy(&icon, (const uint8_t *)(uintptr_t)at + offsetof(struct fw89_app_def, icon), sizeof(icon));
+	return (icon & 0x3FF) < FW89_ICON_COUNT ? icon & 0x3FF : FW89_ICON_NONE;
+}
+
 int fw89_store_item(int index, struct fw89_store_item *out) {
 	if (!enter())
 		return -ENOENT;
@@ -1045,6 +1095,8 @@ int fw89_store_item(int index, struct fw89_store_item *out) {
 		        .missing = m->missing,
 		        .kind = m->kind,
 		        .state = m->state,
+		        .icon = module_icon(m),
+		        .hidden = appstore_manifest(m, "hidden", 0) != NULL,
 		        .size = m->size,
 		        .code_size = m->code_size,
 		        .hot_size = m->hot_size,
@@ -1239,54 +1291,63 @@ static void shares_free(struct shares *f) {
 	free(f->text);
 }
 
-/* A .pkg89: every .elf in it, then its share/ files, as one bundle. */
-static int install_pkg(const char *path, char *why, size_t len) {
-	char bundle[APPSTORE_NAME_MAX + 1], msg[160] = "";
-	stem(path, bundle, sizeof(bundle));
-	size_t zlen;
-	int err = 0;
-	uint8_t *z = read_file(path, PKG_MAX, &zlen, &err);
-	if (!z)
-		return outcome(err ? err : -EIO, bundle, "", why, len);
-	uint32_t eocd = 0, count = 0, cd = 0;
-	for (size_t i = zlen >= 22 ? zlen - 22 : 0; i + 22 <= zlen && i + 65558 >= zlen; i--) {
+/* The central directory of the zip Z: its offset and how many entries it has. */
+static bool zip_open(const uint8_t *z, size_t zlen, uint32_t *cd, uint32_t *count) {
+	for (size_t i = zlen >= 22 ? zlen - 22 : 0; i && i + 65558 >= zlen; i--)
 		if (rd32(z + i) == 0x06054b50) {
-			eocd = (uint32_t)i;
-			break;
+			*count = rd16(z + i + 10);
+			*cd = rd32(z + i + 16);
+			return true;
 		}
-		if (!i)
-			break;
-	}
-	if (eocd) {
-		count = rd16(z + eocd + 10);
-		cd = rd32(z + eocd + 16);
-	}
-	int ret = eocd ? 0 : -ENOEXEC;
-	unsigned modules = 0, nfiles = 0;
+	return false;
+}
+
+/* What install_zip makes of one: the bundle it is, the last module it installed, and why not. */
+struct installing {
+	char bundle[APPSTORE_NAME_MAX + 1], last[APPSTORE_NAME_MAX + 1], msg[160];
+};
+
+/* The bundle is the package's name (its "manifest", fw89pkg.py pkg), else what IN has. */
+static void manifest_name(const uint8_t *data, uint32_t size, struct installing *in) {
+	for (uint32_t k = 0; k + 5 < size; k++)
+		if ((k == 0 || data[k - 1] == '\n') && !memcmp(data + k, "name=", 5)) {
+			uint32_t e = k + 5;
+			while (e < size && data[e] != '\n' && data[e] != '\r')
+				e++;
+			if (e - k - 5 > 0 && e - k - 5 <= APPSTORE_NAME_MAX)
+				snprintf(in->bundle, sizeof(in->bundle), "%.*s", (int)(e - k - 5), data + k + 5);
+		}
+}
+
+/* A .pkg89: every module in it, then its share/ files, as one bundle. One of packages (fw89pkg.py
+ * collect) has only .pkg89 members: each is installed as the package it is, and IN ends as the
+ * last one's when that fails. */
+static int install_zip(const uint8_t *z, size_t zlen, bool inner, struct installing *in) {
+	uint32_t count, cd, packed = 0;
+	unsigned done = 0, nfiles = 0;
 	struct shares files = {0};
-	char last[APPSTORE_NAME_MAX + 1] = "";
-	/* The bundle is the package's name (its "manifest", fw89pkg.py pkg), else the file's. */
+	if (!zip_open(z, zlen, &cd, &count))
+		return -ENOEXEC;
+	int ret = 0;
 	for (uint32_t i = 0, at = cd; !ret && i < count; i++) {
 		char name[PKG_MEMBER_MAX + 1];
 		const uint8_t *data;
-		uint32_t size;
+		uint32_t size, entry = at;
 		uint8_t *mem;
 		ret = zip_entry(z, zlen, &at, "manifest", name, &data, &size, &mem);
 		if (ret)
 			break;
 		nfiles += is_share(name);
-		if (data) {
-			for (uint32_t k = 0; k + 5 < size; k++)
-				if ((k == 0 || data[k - 1] == '\n') && !memcmp(data + k, "name=", 5)) {
-					uint32_t e = k + 5;
-					while (e < size && data[e] != '\n' && data[e] != '\r')
-						e++;
-					if (e - k - 5 > 0 && e - k - 5 <= APPSTORE_NAME_MAX)
-						snprintf(bundle, sizeof(bundle), "%.*s", (int)(e - k - 5), data + k + 5);
-				}
-		}
+		if (ends_with(name, ".pkg89"))
+			packed += rd32(z + entry + 24);
+		if (data)
+			manifest_name(data, size, in);
 		free(mem);
 	}
+	if (!ret && packed && inner)
+		ret = -ENOEXEC;
+	if (!ret && packed)
+		atomic_store(&g_pr.all, packed);
 	if (!ret && nfiles)
 		ret = shares_alloc(&files, nfiles);
 	for (uint32_t i = 0, at = cd; !ret && i < count; i++) {
@@ -1297,12 +1358,28 @@ static int install_pkg(const char *path, char *why, size_t len) {
 		ret = zip_entry(z, zlen, &at, NULL, name, &data, &size, &mem);
 		if (ret)
 			break;
-		size_t nl = strlen(name);
-		if (nl > 4 && !strcmp(name + nl - 4, ".elf")) {
-			ret = appstore_install(&g_s, data, size, bundle, msg, sizeof(msg));
+		if (packed && ends_with(name, ".pkg89")) {
+			struct installing *sub = calloc(1, sizeof(*sub));
+			ret = sub ? 0 : -ENOMEM;
+			if (sub) {
+				step_to(-1);
+				progress_part(size);
+				stem(name, sub->bundle, sizeof(sub->bundle));
+				ret = install_zip(data, size, true, sub);
+				atomic_store(&g_pr.file, 0); /* never counted twice */
+				atomic_fetch_add(&g_pr.before, size);
+				syslog(LOG_INFO, "store: package %s (%d)\n", sub->bundle, ret);
+				if (ret)
+					*in = *sub;
+			}
+			free(sub);
+			done++;
+			free(mem);
+		} else if (!packed && is_module_file(name)) {
+			ret = appstore_install(&g_s, data, size, in->bundle, in->msg, sizeof(in->msg));
 			if (!ret) {
-				modules++;
-				snprintf(last, sizeof(last), "%s", g_s.installed);
+				done++;
+				snprintf(in->last, sizeof(in->last), "%s", g_s.installed);
 			}
 			free(mem);
 		} else if (is_share(name)) {
@@ -1316,16 +1393,28 @@ static int install_pkg(const char *path, char *why, size_t len) {
 			free(mem);
 		}
 	}
-	if (!ret && !modules)
+	if (!ret && !done)
 		ret = -ENOEXEC;
 	if (ret == -ENAMETOOLONG)
-		snprintf(msg, sizeof(msg), "a file name in it is over %d bytes", PKG_MEMBER_MAX);
-	if (!ret && files.n)
-		ret = appstore_install_resources(
-		        &g_s, bundle, files.n, files.names, files.datas, files.lens, msg, sizeof(msg));
+		snprintf(in->msg, sizeof(in->msg), "a file name in it is over %d bytes", PKG_MEMBER_MAX);
+	if (!ret && files.n && !packed)
+		ret = appstore_install_resources(&g_s, in->bundle, files.n, files.names, files.datas,
+		        files.lens, in->msg, sizeof(in->msg));
 	shares_free(&files);
+	return ret;
+}
+
+static int install_pkg(const char *path, char *why, size_t len) {
+	struct installing in = {0};
+	stem(path, in.bundle, sizeof(in.bundle));
+	size_t zlen;
+	int err = 0;
+	uint8_t *z = read_file(path, PKG_MAX, &zlen, &err);
+	if (!z)
+		return outcome(err ? err : -EIO, in.bundle, "", why, len);
+	int ret = install_zip(z, zlen, false, &in);
 	free(z);
-	return outcome(ret, ret ? bundle : last, msg, why, len);
+	return outcome(ret, !ret && in.last[0] ? in.last : in.bundle, in.msg, why, len);
 }
 
 int fw89_store_install(const char *path, char *why, size_t len) {
@@ -1334,7 +1423,7 @@ int fw89_store_install(const char *path, char *why, size_t len) {
 	char name[APPSTORE_NAME_MAX + 1];
 	if (refuse_writes(why, len)) {
 		ret = -EBUSY;
-	} else if (strlen(path) > 6 && !strcmp(path + strlen(path) - 6, ".pkg89")) {
+	} else if (ends_with(path, ".pkg89")) {
 		ret = install_pkg(path, why, len);
 	} else {
 		size_t flen;
@@ -1365,10 +1454,9 @@ static bool is_package(const char *name) {
 
 /* ARG names a package ("NAME.pkg89", or a bare NAME that a package has) or else a module. */
 static bool names_package(const char *arg, const char *name) {
-	size_t n = strlen(arg);
-	if (n > 6 && !strcmp(arg + n - 6, ".pkg89"))
+	if (ends_with(arg, ".pkg89"))
 		return true;
-	return !(n > 4 && !strcmp(arg + n - 4, ".elf")) && is_package(name);
+	return !is_module_file(arg) && is_package(name);
 }
 
 /* Up to LEN bytes of the file at offset OFF into BUF: how many, or -1. */
@@ -1393,8 +1481,11 @@ static bool pkg_file_title(int fd, char *out, size_t len) {
 		return false;
 	uint32_t size = rd32((uint8_t *)buf + 18), nl = rd16((uint8_t *)buf + 26),
 	         xl = rd16((uint8_t *)buf + 28), at = 30 + nl + xl;
-	if (nl != 8 || at > (uint32_t)n || size > (uint32_t)n - at || memcmp(buf + 30, "manifest", 8))
+	if (nl != 8 || at > (uint32_t)n || memcmp(buf + 30, "manifest", 8))
 		return false;
+	/* The title comes before the lists, which may be long. */
+	if (size > (uint32_t)n - at)
+		size = (uint32_t)n - at;
 	/* Lines become records. */
 	char *mf = buf + at;
 	for (uint32_t i = 0; i < size; i++)
@@ -1407,7 +1498,7 @@ static bool pkg_file_title(int fd, char *out, size_t len) {
 	return t != NULL;
 }
 
-/* An .elf module's .fw89.manifest section: its title records. */
+/* A module file's .fw89.manifest section: its title records. */
 static bool elf_file_title(int fd, char *out, size_t len) {
 	uint8_t eh[52], sh[40];
 	if (read_at(fd, 0, eh, sizeof(eh)) != sizeof(eh) || memcmp(eh, "\177ELF\1\1", 6))
@@ -1450,8 +1541,7 @@ int fw89_store_title(const char *what, char *out, size_t len) {
 		int fd = open(what, O_RDONLY);
 		if (fd < 0)
 			return -ENOENT;
-		size_t n = strlen(what);
-		bool pkg = n > 6 && !strcmp(what + n - 6, ".pkg89");
+		bool pkg = ends_with(what, ".pkg89");
 		found = pkg ? pkg_file_title(fd, out, len) : elf_file_title(fd, out, len);
 		close(fd);
 		return found ? 0 : -ENOENT;
@@ -1559,40 +1649,49 @@ static void close_add(const char *name, size_t n) {
 	snprintf(g_close.name[g_close.n++], APPSTORE_NAME_MAX + 1, "%.*s", (int)n, name);
 }
 
-/* The modules an install of PATH replaces: an .elf's manifest name, a .pkg89's .elf members. */
-static void close_install_names(const char *path) {
-	size_t len, n = strlen(path);
+/* Whether the .pkg89 Z holds module NAME, itself or in one of its packages. */
+static bool zip_has(const uint8_t *z, size_t zlen, const char *want, bool inner) {
+	uint32_t cd, count;
+	bool found = false;
+	if (!zip_open(z, zlen, &cd, &count))
+		return false;
+	for (uint32_t i = 0, at = cd; !found && i < count; i++) {
+		char name[PKG_MEMBER_MAX + 1], buf[APPSTORE_NAME_MAX + 1];
+		const uint8_t *data;
+		uint32_t size, entry = at;
+		uint8_t *mem;
+		if (zip_entry(z, zlen, &at, "", name, &data, &size, &mem))
+			break;
+		if (is_module_file(name)) {
+			found = !strcmp(bare_name(name, buf, sizeof(buf)), want);
+		} else if (!inner && ends_with(name, ".pkg89") &&
+		           !zip_entry(z, zlen, &entry, NULL, name, &data, &size, &mem)) {
+			found = zip_has(data, size, want, true);
+			free(mem);
+		}
+	}
+	return found;
+}
+
+/* Whether an install of PATH replaces module WANT. */
+static bool install_has(const char *path, const char *want) {
+	size_t len;
 	int err = 0;
+	bool found = false;
 	uint8_t *f = read_file(path, PKG_MAX, &len, &err);
 	if (!f)
-		return;
-	if (n > 6 && !strcmp(path + n - 6, ".pkg89")) {
-		uint32_t eocd = 0;
-		for (size_t i = len >= 22 ? len - 22 : 0; i && i + 65558 >= len; i--)
-			if (rd32(f + i) == 0x06054b50) {
-				eocd = (uint32_t)i;
-				break;
-			}
-		uint32_t at = eocd ? rd32(f + eocd + 16) : 0, count = eocd ? rd16(f + eocd + 10) : 0;
-		for (uint32_t k = 0; k < count && at <= len && len - at >= 46; k++) {
-			uint32_t nl = rd16(f + at + 28), skip = 46 + nl + rd16(f + at + 30) + rd16(f + at + 32);
-			if (rd32(f + at) != 0x02014b50 || skip > len - at)
-				break;
-			const char *nm = (const char *)f + at + 46;
-			if (nl > 4 && !memcmp(nm + nl - 4, ".elf", 4) &&
-			        !memchr(nm, '/', nl))
-				close_add(nm, nl - 4);
-			at += skip;
-		}
+		return false;
+	if (ends_with(path, ".pkg89")) {
+		found = zip_has(f, len, want, false);
 	} else {
 		struct elfload *m = malloc(sizeof(*m));
 		const char *name =
 		        m && elfload_parse(m, f, len) >= 0 ? elfload_manifest(m, "name", 0) : NULL;
-		if (name)
-			close_add(name, strlen(name));
+		found = name && !strcmp(name, want);
 		free(m);
 	}
 	free(f);
+	return found;
 }
 
 /* Whether the job removes or replaces module NAME. */
@@ -1612,7 +1711,7 @@ static bool job_targets(const char *name) {
 		}
 		unlock();
 	} else if (g_job.kind == FW89_STORE_JOB_INSTALL) {
-		close_install_names(g_job.arg);
+		return install_has(g_job.arg, name);
 	}
 	for (unsigned i = 0; i < g_close.n; i++)
 		if (!strcmp(g_close.name[i], name))

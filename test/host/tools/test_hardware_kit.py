@@ -5,6 +5,7 @@ import sys
 import tempfile
 import threading
 import unittest
+import zipfile
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'tools'))
@@ -47,7 +48,11 @@ class HardwareKit(unittest.TestCase):
             new = folder / 'FW89-1234567-dirty_E71_EL71_From_0008.bin'
             gen = root / 'build' / (image + '-debug') / 'gen'
             gen.mkdir(parents=True)
-            (gen.parent / f'fw89-{image}.img').write_bytes(b'debug')
+            core = b'debug'.ljust(0x3c, b'\0') + b'CJKTFW89'.ljust(0x18, b'\0') + b'240x320\0'
+            (gen.parent / f'fw89-{image}.img').write_bytes(core)
+            (gen.parent / 'packages/obj').mkdir(parents=True)
+            for n in ('clock.elf', 'codecs.so', 'video.pkg89'):
+                (gen.parent / 'packages' / n).touch()
             (gen / 'fw89_embedded.h').write_text('resources_e71[] resources_el71[]')
             board = root / 'build/e71-debug/gen'
             board.mkdir(parents=True)
@@ -58,7 +63,7 @@ class HardwareKit(unittest.TestCase):
 
             def ram(*args):
                 self.assertTrue(ready.wait(5), 'publication blocked on RAM')
-                self.assertEqual(new.read_bytes(), b'debug')
+                self.assertEqual(new.read_bytes(), core)
                 self.assertFalse(old.exists())
                 self.assertIn(new.name, (folder / 'SHA256SUMS').read_text())
                 return {}
@@ -67,6 +72,9 @@ class HardwareKit(unittest.TestCase):
                 if '--apps-out' in cmd:
                     pattern = cmd[cmd.index('--apps-out') + 1]
                     Path(pattern.format(n=1, **{'from': '0080'})).write_bytes(b'apps1')
+                if 'collect' in cmd:
+                    self.assertEqual([Path(p).name for p in cmd[-3:]], ['clock.elf', 'codecs.so', 'video.pkg89'])
+                    Path(cmd[cmd.index('-o') + 1]).write_bytes(b'all apps')
                 return 0
 
             argv = ['kit.py', '--kit', temp, '--board', 'el71', '--quick', '--allow-dirty', '-j', '1']
@@ -82,8 +90,15 @@ class HardwareKit(unittest.TestCase):
             self.assertFalse(list(folder.glob('*_Apps2_*')))
             # The single file to share: the core at 0x80000, erased up to 0x800000, the apps area.
             full = (folder / 'FW89-1234567-dirty_E71_EL71_Full_From_0008.bin').read_bytes()
-            self.assertEqual(full, b'debug' + b'\xff' * (0x780000 - 5) + b'apps1')
+            self.assertEqual(full, core + b'\xff' * (0x780000 - len(core)) + b'apps1')
             self.assertIn('_Full_From_0008.bin', (folder / 'SHA256SUMS').read_text())
+            # What a phone installs by itself: the core as an update, the packages in one file.
+            stem = 'FW89-1234567-dirty_E71_EL71'
+            with zipfile.ZipFile(folder / f'{stem}.upd89') as z:
+                self.assertEqual(z.read('00080000.bin'), core)
+                self.assertIn('Image: 240x320\n', z.read('manifest').decode())
+            self.assertEqual((folder / f'{stem}_Apps.pkg89').read_bytes(), b'all apps')
+            self.assertIn(f'{stem}_Apps.pkg89', (folder / 'SHA256SUMS').read_text())
 
     def test_full_install_refusals(self):
         with tempfile.TemporaryDirectory() as temp:
