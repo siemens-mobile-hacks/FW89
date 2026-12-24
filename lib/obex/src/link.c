@@ -499,8 +499,7 @@ static void respond(struct obex_link *l, const uint8_t *req, size_t n) {
 	l->tx_seq++;
 	out(l, l->tx, l->tx_len);
 	l->tx_pending = l->tx_len > 0;
-	l->tx_tries = 1;
-	l->tx_sent = l->last_rx;
+	l->tx_tries = 0; /* the next poll starts the acknowledgement's time: the request may have taken long */
 }
 
 static void raw_byte(struct obex_link *l, uint8_t c) {
@@ -744,17 +743,27 @@ size_t obex_link_input(struct obex_link *l, const uint8_t *p, size_t n, uint32_t
 
 static int mode_poll(struct obex_link *l, uint32_t now_ms);
 
+/* How long input may take to make sense: longer while a request arrives, by the time its length
+   takes at this speed. A length over the link's limit gets none: at a wrong speed it is noise. */
+static uint32_t confirm_time(const struct obex_link *l) {
+	uint32_t ms = l->cfg.confirm_ms;
+
+	if (l->mode == OBEX_LINK_RAW && l->need && !l->dropping)
+		ms += (uint32_t)l->need * 10000u / l->speed;
+	return ms;
+}
+
 int obex_link_poll(struct obex_link *l, uint32_t now_ms) {
 	int wait = mode_poll(l, now_ms);
 
 	if (l->unconfirmed) {
-		uint32_t since = now_ms - l->switched_at;
-		if (since >= l->cfg.confirm_ms) {
+		uint32_t since = now_ms - l->switched_at, limit = confirm_time(l);
+		if (since >= limit) {
 			fall_back(l);
 			return wait;
 		}
-		if (wait < 0 || l->cfg.confirm_ms - since < (uint32_t)wait)
-			wait = (int)(l->cfg.confirm_ms - since);
+		if (wait < 0 || limit - since < (uint32_t)wait)
+			wait = (int)(limit - since);
 	}
 	return wait;
 }
@@ -799,6 +808,10 @@ static int mode_poll(struct obex_link *l, uint32_t now_ms) {
 	case OBEX_LINK_BFB:
 		if (!l->tx_pending)
 			return -1;
+		if (!l->tx_tries) {
+			l->tx_tries = 1;
+			l->tx_sent = now_ms;
+		}
 		if (now_ms - l->tx_sent >= l->cfg.ack_ms) {
 			if (l->tx_tries >= BFB_RESENDS) {
 				l->tx_pending = 0;

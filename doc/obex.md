@@ -98,8 +98,10 @@ faster speeds than any stock firmware has. Stock facts: [hw/usart-speed.md](hw/u
 **Making sense** at a speed other than 115200 is an AT line, a printable console line, a BFB frame
 or an OBEX request the server doesn't answer with C0 (Bad Request) or D1 (Not Implemented). The
 3 s run from the first byte after the switch, and later from the first byte after the last input
-that made sense; a quiet port keeps its speed, so an idle sieobex session isn't cut, while a tool
-that starts over at 115200 (as sieobex does after a crash) gets the port back.
+that made sense. While an OBEX request within the max packet arrives, the time its length takes at
+that speed is added (8.5 s for a full packet at 9600), so noise that looks like one can hold the
+speed that much longer. A quiet port keeps its speed, so an idle sieobex session isn't cut, while a
+tool that starts over at 115200 (as sieobex does after a crash) gets the port back.
 `AT+IPR=460800;^SQWE=3` in one line needs an OBEX request the server takes: CONNECT does.
 
 **Dividers.** FW89 clocks USART0 from FPI1 (52 MHz, RMC 1; the stock uses RMC 2, 26 MHz) and

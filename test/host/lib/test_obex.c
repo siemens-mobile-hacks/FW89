@@ -1270,12 +1270,30 @@ static void test_link_bfb(void) {
 	/* Unacknowledged: sent again after ack_ms, at most three times in all. */
 	n = port_len;
 	port_len = 0;
+	CHECK_INT(obex_link_poll(&l, t), 1000);
 	CHECK_INT(obex_link_poll(&l, t + 999), 1);
 	CHECK_INT(obex_link_poll(&l, t + 1000), 1000);
 	CHECK(port_len == n - 5);
 	port_len = 0;
 	obex_link_poll(&l, t + 2000);
 	CHECK_INT(obex_link_poll(&l, t + 3000), -1);
+	/* A request that took longer than ack_ms: the time runs from the first poll after its answer,
+	   however late that comes. */
+	port_len = 0;
+	connect_flexmem(0x0806);
+	n = bfb_encode_packet(BFB_PACKET_NEXT, 9, req, req_len, wire, sizeof(wire));
+	feed(&l, wire, n, t);
+	n = port_len;
+	port_len = 0;
+	CHECK_INT(obex_link_poll(&l, t + 5000), 1000);
+	CHECK_INT(obex_link_poll(&l, t + 5999), 1);
+	CHECK_INT(port_len, 0);
+	CHECK_INT(obex_link_poll(&l, t + 6000), 1000);
+	CHECK(port_len == n - 5);
+	feed(&l, "\x16\x02\x14\x01\xFE", 5, t + 6001);
+	CHECK_INT(obex_link_poll(&l, t + 9000), -1);
+	port_len = 0;
+	feed(&l, wire, bfb_encode_packet(BFB_PACKET_FIRST, 0, req, req_len, wire, sizeof(wire)), t);
 	/* The same packet again (its acknowledgement lost): acknowledged, not run again. */
 	port_len = 0;
 	n = bfb_encode_packet(BFB_PACKET_FIRST, 0, req, req_len, wire, sizeof(wire));
@@ -1318,6 +1336,76 @@ static void test_link_bfb(void) {
 	CHECK_INT(l.mode, OBEX_LINK_AT);
 	feeds(&l, "AT\r", t);
 	CHECK(port_is("AT\r\r\nOK\r\n"));
+	obex_link_free(&l);
+	obex_server_free(&s);
+}
+
+/* A request that takes longer than confirm_ms to arrive at a slow speed keeps the speed; one that
+   stops, or a length over the link's limit, does not hold it. */
+static void test_link_slow_request(void) {
+	static uint8_t big[0x200B];
+	struct obex_server s;
+	struct obex_link l;
+	uint32_t t = 1000;
+	size_t off = 0, len;
+	uint8_t c;
+
+	link_init(&l, &s);
+	feeds(&l, "AT+IPR=9600\r", t);
+	feeds(&l, "AT^SQWE=3\r", t);
+	connect_flexmem(0x200B);
+	feed(&l, req, req_len, t);
+	port_len = 0;
+	/* A whole max packet: a GET of a file that isn't there, filled up with a body. */
+	begin(OBEX_OP_GET | OBEX_FINAL);
+	name_hdr("nosuch.bin");
+	finish();
+	memcpy(big, req, req_len);
+	big[1] = sizeof(big) >> 8;
+	big[2] = (uint8_t)sizeof(big);
+	big[req_len] = OBEX_HDR_BODY;
+	big[req_len + 1] = (uint8_t)((sizeof(big) - req_len) >> 8);
+	big[req_len + 2] = (uint8_t)(sizeof(big) - req_len);
+	for (size_t at = 0; at < sizeof(big); at += 96) {
+		size_t n = sizeof(big) - at < 96 ? sizeof(big) - at : 96;
+		feed(&l, big + at, n, t += 100);
+		obex_link_poll(&l, t);
+	}
+	CHECK_INT(port_baud, 9600);
+	CHECK(port_packet(&off, &c, &len) && c == OBEX_RSP_NOT_FOUND);
+	CHECK_INT(obex_link_poll(&l, t + 60000), -1);
+
+	/* Noise that names a full packet and goes on: 3 s and the packet's 8544 ms, no longer. */
+	t += 60000;
+	feed(&l, big, 3, t);
+	for (uint32_t ms = 1000; ms <= 11000; ms += 1000) {
+		feed(&l, "\x78", 1, t + ms);
+		obex_link_poll(&l, t + ms);
+	}
+	CHECK_INT(port_baud, 9600);
+	CHECK_INT(obex_link_poll(&l, t + 11543), 1);
+	obex_link_poll(&l, t + 11544);
+	CHECK_INT(port_baud, 115200);
+	obex_link_unplugged(&l);
+
+	/* It stops: the stalled packet is dropped and the start speed is back with it. */
+	feeds(&l, "AT+IPR=9600\r", t);
+	feeds(&l, "AT^SQWE=3\r", t);
+	feed(&l, big, 3, t);
+	obex_link_poll(&l, t + 4999);
+	CHECK_INT(port_baud, 9600);
+	obex_link_poll(&l, t + 5000);
+	CHECK_INT(port_baud, 115200);
+	obex_link_unplugged(&l);
+
+	/* One byte over the limit of the link: 3 s. */
+	feeds(&l, "AT+IPR=9600\r", t);
+	feeds(&l, "AT^SQWE=3\r", t);
+	len = l.rx_cap + 1;
+	feed(&l, (uint8_t[]){0x02, (uint8_t)(len >> 8), (uint8_t)len}, 3, t);
+	CHECK_INT(obex_link_poll(&l, t + 2999), 1);
+	obex_link_poll(&l, t + 3000);
+	CHECK_INT(port_baud, 115200);
 	obex_link_free(&l);
 	obex_server_free(&s);
 }
@@ -1821,6 +1909,7 @@ int main(int argc, char **argv) {
 	test_link_raw();
 	test_link_bfb();
 	test_link_speed();
+	test_link_slow_request();
 	test_link_fuzz();
 	return check_result("test_obex");
 }

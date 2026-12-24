@@ -58,14 +58,16 @@ struct obex_link_config {
 	struct obex_link_ops ops;
 	uint32_t guard_ms;  /* the silence around "+++" */
 	uint32_t stall_ms;  /* a packet that stops arriving for this long is dropped */
-	uint32_t ack_ms;    /* BFB: a packet not acknowledged in this time is sent again */
+	uint32_t ack_ms;    /* BFB: a packet not acknowledged in this time after the poll that follows
+	                       it is sent again */
 	uint32_t baud;      /* the port's speed at start, which every fallback returns to */
 	/* The fixed speeds AT+IPR and the BFB speed frame grant, ascending (doc/hw/usart-speed.md);
 	   none: only baud. */
 	const uint32_t *speeds;
 	size_t nspeeds;
 	/* After a switch, a valid AT line, OBEX request or BFB frame must come within this time, or
-	   the port falls back to baud. */
+	   the port falls back to baud. A raw OBEX request that is arriving gets the time its length
+	   takes at the port's speed on top. */
 	uint32_t confirm_ms;
 };
 
@@ -101,7 +103,7 @@ struct obex_link {
 	uint8_t tx_seq;
 	int tx_first;
 	size_t tx_len;      /* the last packet sent, kept for a resend */
-	int tx_pending, tx_tries;
+	int tx_pending, tx_tries; /* tries 0: sent, and not polled since */
 	uint32_t tx_sent;
 };
 
