@@ -79,9 +79,11 @@ struct daemon {
 
 	uint32_t atrack;   /* audiod's number of the track mediad opened; 0: none */
 	uint8_t astate;    /* audiod's last state for atrack */
+	bool on_card, next_on_card; /* the files audiod has open: atrack and the preloaded track */
 	bool fail_pending; /* the track just opened can't be played */
 	bool at_end;       /* audiod stopped at the end: preloading would start playback */
 	bool follow;       /* audiod went on into the preloaded track: its TRACK event is ours */
+	bool card_away;    /* a PC has it */
 	bool rescan;       /* a scan is wanted once the running one ends */
 	bool scanning;
 	int scan_result; /* of the last scan: 0 or a MEDIAD_E* */
@@ -127,6 +129,10 @@ static bool deferred(struct daemon *d, int kind, uint32_t track, const char *pat
 	return true;
 }
 
+static bool card_path(const char *path) {
+	return !strncmp(path, STORAGED_MOUNTPOINT "/", sizeof(STORAGED_MOUNTPOINT));
+}
+
 static void op_play(void *ctx, uint32_t track, const char *path, uint32_t start_ms) {
 	struct daemon *d = ctx;
 	if (deferred(d, OP_PLAY, track, path, start_ms))
@@ -138,6 +144,8 @@ static void op_play(void *ctx, uint32_t track, const char *path, uint32_t start_
 	if (LAG_MARKED(LAG_MEDIAD))
 		LAG_MARK(LAG_OPEN);
 	d->atrack = err ? 0 : st.track;
+	d->on_card = card_path(path);
+	d->next_on_card = false;
 	d->astate = err ? AUDIOD_STOPPED : AUDIOD_PLAYING;
 	d->at_end = d->follow = false;
 	if (err)
@@ -174,8 +182,10 @@ static void preload_due(struct daemon *d) {
 		return;
 	/* A next track that can't be opened is found again when the current one ends. */
 	const struct audiod_open open = {.slot = 1, .after_track = d->atrack};
-	if (audiod_client_open_slot(d->bus, d->preload.path, &open, NULL, CALL_MS) == 0)
+	if (audiod_client_open_slot(d->bus, d->preload.path, &open, NULL, CALL_MS) == 0) {
 		d->preloaded_for = d->atrack;
+		d->next_on_card = card_path(d->preload.path);
+	}
 	if (LAG_MARKED(LAG_MEDIAD))
 		LAG_MARK(LAG_PRELOAD);
 }
@@ -268,6 +278,8 @@ static void on_track(struct daemon *d, uint32_t track) {
 	if (d->follow && d->atrack) {
 		d->follow = false;
 		d->atrack = track;
+		d->on_card = d->next_on_card;
+		d->next_on_card = false;
 		d->astate = AUDIOD_PLAYING;
 		return;
 	}
@@ -321,7 +333,7 @@ static void playback_in(struct daemon *d, const struct bus_msg *m) {
 /* --- Requests and the scan ----------------------------------------------------------------- */
 
 static void scan_start(struct daemon *d) {
-	if (d->scanning) {
+	if (d->scanning || d->card_away) {
 		d->rescan = true;
 		return;
 	}
@@ -436,10 +448,36 @@ static void request_in(struct daemon *d, const struct bus_msg *m) {
 	d->n_ops = 0;
 }
 
+/* A PC wants the card: closes what a scan and the player have open on it, a paused song too. No scan
+ * until it is back: one without its songs would take them out of the queue. */
+static void leave_card(struct daemon *d) {
+	if (d->scanning)
+		mediad_scan_abort(d->md);
+	d->scanning = false;
+	d->card_away = true;
+	if (d->atrack && (d->on_card || d->next_on_card))
+		stop_here(d);
+}
+
 static void storage_in(struct daemon *d, const struct bus_msg *m) {
-	if (m->h.type == STORAGED_EVT_MOUNTED || m->h.type == STORAGED_EVT_REMOVED ||
-	        m->h.type == STORAGED_EVT_FILES)
-		scan_start(d);
+	struct storaged_card card = {0};
+	switch (m->h.type) {
+		case STORAGED_EVT_LEAVING:
+			leave_card(d);
+			break;
+		case STORAGED_EVT_MOUNTED:
+		case STORAGED_EVT_REMOVED:
+		case STORAGED_EVT_FAILED:
+			memcpy(&card, m->data, sizeof(card));
+			if (card.state == STORAGED_USB || (m->h.type == STORAGED_EVT_FAILED && !d->card_away))
+				break;
+			d->card_away = false;
+			scan_start(d);
+			break;
+		case STORAGED_EVT_FILES:
+			scan_start(d);
+			break;
+	}
 }
 
 static void handle(struct daemon *d, const struct bus_msg *m) {

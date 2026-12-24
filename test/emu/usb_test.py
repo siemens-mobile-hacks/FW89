@@ -353,6 +353,40 @@ def check_app(phone, port, connector, lun):
     print('usb: Sync now and Disconnect on the phone passed')
 
 
+def check_card(phone, port, connector):
+    """The card returns after a PC's "Safely remove" with the cable in, and the next PC gets it to
+    write while mediad is still in its folders."""
+    for i, name in enumerate((b'REMOVED TXT', b'SCANNED TXT', b'PLAYED  TXT')):
+        if i == 2:
+            # The player has this song and the next open.
+            emu.phone_sleep(phone.name, 15)
+            console(phone, 'fw89 media all 0')
+            emu.phone_sleep(phone.name, 6)
+        pos = len(phone.serial())
+        emu.monitor(phone.name, connector + 'usb-cable')
+        host = Host(port)
+        host.ready(0)
+        assert not host.command(0, bytes.fromhex('1a003f000400'), 4)[2] & 0x80, 'card read-only'
+        write_file(host, 0, b'SDCARD', eject=False, filename=name)
+        if not i:
+            host.transfer(0, b'', struct.pack('<BBHHH', 0, 9, 0, 0, 0))
+        else:
+            emu.monitor(phone.name, connector + 'data-cable')
+        phone.wait(pos, 'usb: detached')
+        host.sock.close()
+        if not i:
+            assert 'storaged: mounted /card' in phone.serial()[pos:]
+            emu.monitor(phone.name, connector + 'data-cable')
+            emu.phone_sleep(phone.name, 0.5)
+    files = {k.lower(): v for k, v in phone.ls('/card').items()}
+    assert all(files.get(n) == 15 for n in ('removed.txt', 'scanned.txt', 'played.txt')), files
+    pos = len(phone.serial())
+    console(phone, 'fw89 media now')
+    now = phone.wait(pos, r'media: now [^\r\n]*position=\d+ ')[0]
+    assert 'track=-1' not in now and int(re.search(r'position=(\d+)', now)[1]) > 1000, now
+    print('usb: the card is back after a safe removal and goes to the PC during a scan')
+
+
 def run(a, flash, card):
     phone = Phone(a, flash)
     ports = os.openpty() if a.serial_usb else ()
@@ -437,6 +471,8 @@ def run(a, flash, card):
         print('usb: the log is saved at every hand-over')
         check_both(phone, port, connector, lun)
         check_app(phone, port, connector, lun)
+        if card:
+            check_card(phone, port, connector)
     finally:
         emu.stop(a.name, quiet=True)
         for fd in ports:
@@ -463,6 +499,13 @@ def main():
         if a.board != 's68':
             card = Path(work) / 'card.img'
             subprocess.run(['mkfs.fat', '-F', '16', '-C', card, '16384'], check=True)
+            songs = Path(work) / 'Songs'
+            songs.mkdir()
+            (songs / '0.mp3').write_bytes((b'\xff\xfb\x90\0' + bytes(413)) * 2000)
+            (songs / '1.mp3').write_bytes((b'\xff\xfb\x90\0' + bytes(413)) * 2000)
+            for i in range(250):
+                (songs / f'song{i}.mp3').write_bytes(b'\xff\xfb\x90\0' + bytes(413))
+            subprocess.run(['mcopy', '-s', '-i', card, songs, '::/'], check=True)
         subprocess.run([FW89IMG, 'build-flash', '--flashmap', fmap, '--base',
                         os.environ['FW89_FULLFLASH_' + a.board.upper()],
                         '--image', out / f'fw89-{a.board}.img', '--out', flash,

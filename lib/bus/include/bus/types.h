@@ -128,6 +128,7 @@
 	X(STORAGED_EVT_FAILED,     0x0643) /* a card is in but can't be used or mounted */ \
 	X(STORAGED_EVT_USB,        0x0644) /* struct storaged_usb_status */ \
 	X(STORAGED_EVT_FILES,      0x0645) /* a PC changed files on the phone's own volumes */ \
+	X(STORAGED_EVT_LEAVING,    0x0646) /* /card is about to go: close what is open on it */ \
 	X(TELEPHONY_EVT_STATUS,    0x0901) /* BUS_TOPIC_TELEPHONY: struct telephony_status (telephony/telephony.h) */ \
 	X(TELEPHONY_REQ_PIN,       0x0902) /* to BUS_EP_TELEPHONY: char pin[9]; reply status 0 or -errno */ \
 	X(TELEPHONY_EVT_PIN,       0x0903) /* BUS_TOPIC_TELEPHONY: struct telephony_pin_result */ \

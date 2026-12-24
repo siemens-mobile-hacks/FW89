@@ -139,6 +139,10 @@ int mediad_scan_start(struct mediad *md) {
 	return md_scan_start(md);
 }
 
+void mediad_scan_abort(struct mediad *md) {
+	md_scan_abort(md);
+}
+
 int mediad_scan_step(struct mediad *md, unsigned budget) {
 	return md_scan_step(md, budget);
 }

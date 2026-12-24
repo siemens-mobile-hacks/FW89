@@ -275,6 +275,11 @@ bool usb_configured(void) {
 	return state.configured;
 }
 
+bool usb_deconfigured(void) {
+	struct usb_cdc_status state = usb_cdc_poll();
+	return configured && !state.configured && state.generation == session;
+}
+
 static bool current(void) {
 	struct usb_cdc_status state = usb_cdc_poll();
 	return state.configured && state.generation == session;

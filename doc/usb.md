@@ -65,9 +65,15 @@ A PC sees one removable disk for the card slot (phones with a slot; an empty slo
 and one for each mounted sieffs volume: data, and cache and config where present. All are writable
 unless there is a logged reason.
 
-**The card** is unmounted and handed over as raw sectors. It is read-only for the PC if it can't be
-unmounted after half a second of retries, or if the pager runs code from it: changed sectors could
+**The card** is unmounted and handed over as raw sectors. `STORAGED_EVT_LEAVING` first tells everyone
+to let go of it: mediad ends its scan and stops a song from the card where it is, playing or paused
+(the queue keeps its songs and the position), and the apps see no card. mediad scans again once the
+card is back. It is read-only for the PC if a file or
+folder on it is still open 3 s later (the log names it, the phone shows a message), or if the pager runs code from it: changed sectors could
 replace running code.
+
+The phone takes the card back when the PC ejects it or drops the USB configuration (Linux's "Safely
+remove", with the cable still in), on Disconnect or Sync now, and when the cable is pulled.
 
 **An internal volume** is claimed: the PC works on a snapshot of its files, and the phone goes on
 reading and writing them ([below](#the-phone-writes-too)). A busy claim is retried for half a second; an open writer or a read-only mount makes the disk

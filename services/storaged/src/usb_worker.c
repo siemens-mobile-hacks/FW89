@@ -96,6 +96,12 @@ static void set_phase(enum storaged_usb_phase phase) {
 	usb_publish(&status);
 }
 
+void usb_card_busy(void) {
+	pthread_mutex_lock(&lock);
+	status.busy++;
+	pthread_mutex_unlock(&lock);
+}
+
 static void enter(enum storaged_usb_phase phase) {
 	pthread_mutex_lock(&lock);
 	set_phase(phase);
@@ -237,7 +243,7 @@ static void session(unsigned id) {
 				break;
 			enter(STORAGED_USB_FINISHING);
 		}
-		if (!all_ejected())
+		if (!all_ejected() && !(opened && usb_deconfigured()))
 			gone_at = 0;
 		else if (!gone_at)
 			gone_at = now_ms() | 1;

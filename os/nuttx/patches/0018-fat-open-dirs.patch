@@ -1,0 +1,140 @@
+SPDX-License-Identifier: Apache-2.0
+FW89 patch for NuttX 13.1.1 (third_party/nuttx), applied by tools/fw89.py to the NuttX build
+copy; the submodule stays unmodified (doc/decisions.md D28, doc/development.md "NuttX patches").
+
+fs/fat, fs/vfs: a volume with open directories isn't unmounted, and a directory of a volume
+unmounted by force fails with ENODEV.
+
+Why: FAT refused an unmount for open files only. The card went to the PC while mediad was listing
+a folder of it, and the next readdir() took FAT's structure for one of the pseudo file system's: a
+data abort, and the PC's writes after it were lost. The same happens when the card is pulled
+(MNT_FORCE) during a listing.
+
+diff --git a/fs/fat/fs_fat32.c b/fs/fat/fs_fat32.c
+--- a/fs/fat/fs_fat32.c
++++ b/fs/fat/fs_fat32.c
+@@ -2651,6 +2651,7 @@
+     }
+ 
+   *dir = (FAR struct fs_dirent_s *)fdir;
++  fs->fs_ndirs++;
+   nxmutex_unlock(&fs->fs_lock);
+   return OK;
+ 
+@@ -2672,7 +2673,12 @@
+ static int fat_closedir(FAR struct inode *mountpt,
+                         FAR struct fs_dirent_s *dir)
+ {
++  FAR struct fat_mountpt_s *fs = mountpt->i_private;
++
+   DEBUGASSERT(dir);
++  nxmutex_lock(&fs->fs_lock);
++  fs->fs_ndirs--;
++  nxmutex_unlock(&fs->fs_lock);
+   fs_heap_free(dir);
+   return 0;
+ }
+@@ -3306,7 +3312,7 @@
+       return ret;
+     }
+ 
+-  if (fs->fs_head)
++  if (fs->fs_head || (fs->fs_ndirs > 0 && (flags & MNT_FORCE) == 0))
+     {
+       /* There are open files.  We umount now unless we are forced with the
+        * MNT_FORCE flag.  Forcing the unmount will cause data loss because
+diff --git a/fs/fat/fs_fat32.h b/fs/fat/fs_fat32.h
+--- a/fs/fat/fs_fat32.h
++++ b/fs/fat/fs_fat32.h
+@@ -887,6 +887,7 @@
+   uint16_t fs_rootentcnt;          /* MBR: Count of 32-bit root directory entries */
+   bool     fs_mounted;             /* true: The file system is ready */
+   bool     fs_dirty;               /* true: fs_buffer is dirty */
++  uint16_t fs_ndirs;                /* Open directories */
+   bool     fs_readonly;            /* true: write-protected medium, mounted read-only */
+   bool     fs_fsidirty;            /* true: FSINFO sector must be written to disk */
+   uint8_t  fs_type;                /* FSTYPE_FAT12, FSTYPE_FAT16, or FSTYPE_FAT32 */
+diff --git a/fs/vfs/fs_dir.c b/fs/vfs/fs_dir.c
+--- a/fs/vfs/fs_dir.c
++++ b/fs/vfs/fs_dir.c
+@@ -130,7 +130,8 @@
+   ret = inode->u.i_mops->opendir(inode, relpath, dir);
+   if (ret >= 0)
+     {
+-      (*dir)->fd_root = inode;
++      (*dir)->fd_root    = inode;
++      (*dir)->fd_mountpt = true;
+     }
+ 
+   return ret;
+@@ -138,6 +139,21 @@
+ #endif
+ 
+ /****************************************************************************
++ * Name: dir_unmounted
++ *
++ * Description:
++ *   True if the volume of the directory was unmounted by force.
++ *
++ ****************************************************************************/
++
++#ifndef CONFIG_DISABLE_MOUNTPOINT
++static bool dir_unmounted(FAR struct fs_dirent_s *dir)
++{
++  return dir->fd_mountpt && !INODE_IS_MOUNTPT(dir->fd_root);
++}
++#endif
++
++/****************************************************************************
+  * Name: open_pseudodir
+  *
+  * Description:
+@@ -451,6 +467,10 @@
+           ret = inode->u.i_mops->closedir(inode, dir);
+         }
+     }
++  else if (dir_unmounted(dir))
++    {
++      fs_heap_free(dir);
++    }
+   else
+ #endif
+     {
+@@ -503,6 +523,10 @@
+       ret = inode->u.i_mops->readdir(inode, dir,
+                                      (FAR struct dirent *)buffer);
+     }
++  else if (dir_unmounted(dir))
++    {
++      ret = -ENODEV;
++    }
+   else
+ #endif
+     {
+@@ -544,6 +568,10 @@
+         {
+           pos = seek_mountptdir(filep, offset);
+         }
++      else if (dir_unmounted(dir))
++        {
++          pos = -ENODEV;
++        }
+       else
+ #endif
+         {
+diff --git a/include/nuttx/fs/fs.h b/include/nuttx/fs/fs.h
+--- a/include/nuttx/fs/fs.h
++++ b/include/nuttx/fs/fs.h
+@@ -212,6 +212,12 @@
+   /* The path name of current directory for FIOC_FILEPATH */
+ 
+   FAR char *fd_path;
++
++  /* The directory is one of a mounted volume.  Once that is unmounted by
++   * force, fd_root is a plain inode and only closing is possible.
++   */
++
++  bool fd_mountpt;
+ };
+ 
+ /* This structure is provided by devices when they are registered with the

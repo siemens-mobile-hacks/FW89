@@ -236,6 +236,7 @@ header saying what it changes and why, and must be rebased when the NuttX pin mo
 | `0015-sieffs-usb-listing.patch` | entry sizes come with the directory read | listing a claimed volume with thousands of files without a path lookup per file |
 | `0016-sieffs-usb-shared.patch` | calls `fw89_usb_snapshot.c` (the board's sources) for each change of a claimed volume | the phone goes on writing during USB, while the PC keeps the files as they were listed |
 | `0017-sieffs-extents.patch` | `platform_volume_extents()`: where an open file of `/data` lies in the flash | the updater reads an update file in place, with no file system ([updates.md](updates.md)) |
+| `0018-fat-open-dirs.patch` | FAT isn't unmounted while a directory is open; one left open by a forced unmount fails with ENODEV | handing the card to a PC, or pulling it, during a listing crashed the phone |
 
 To make or rebase a patch, change a scratch copy of the NuttX files and write a `diff -u` with
 `a/` and `b/` prefixes relative to NuttX's top directory below the header.

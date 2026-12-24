@@ -9,6 +9,8 @@
 bool usb_start(unsigned units);
 void usb_stop(void);
 bool usb_configured(void);
+/* The host gave the phone up with the cable in: SET_CONFIGURATION 0, as Linux's "Safely remove". */
+bool usb_deconfigured(void);
 /* Wait for a control interrupt or the next bulk/cable poll. */
 void usb_wait(void);
 int usb_command(void *data, unsigned capacity);

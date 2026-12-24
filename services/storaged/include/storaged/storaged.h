@@ -7,7 +7,8 @@
  *
  * Bus: endpoint BUS_EP_STORAGED answers STORAGED_REQ_STATUS with a struct storaged_card;
  * STORAGED_EVT_INSERTED, _MOUNTED, _REMOVED and _FAILED are published on BUS_TOPIC_STORAGE
- * with the same payload.
+ * with the same payload. STORAGED_EVT_LEAVING comes before the card goes to a PC: whoever has files
+ * or folders open on it closes them. _MOUNTED follows if it stays after all.
  *
  * STORAGED_EVT_USB on the same topic has the USB drive's struct storaged_usb_status: at every
  * change of the phase, and a few times a second while its numbers change. STORAGED_REQ_USB answers
@@ -71,6 +72,7 @@ struct storaged_usb_status {
 	uint8_t percent;   /* LISTING, SAVING */
 	bool writes;       /* SAVING: there are files to write */
 	uint16_t failures; /* saves that lost something, since the start */
+	uint16_t busy;     /* times the PC got the card read-only as a file on it was open */
 	uint16_t twice;    /* files changed on both sides and kept as two, since the start */
 	uint32_t files;    /* listed */
 	uint32_t read_kib, written_kib; /* by the PC, since the cable went in */

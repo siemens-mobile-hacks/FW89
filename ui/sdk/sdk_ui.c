@@ -366,7 +366,8 @@ static bool card_in(const struct bus_msg *m) {
 	if (m->h.kind != BUS_K_EVENT && m->h.kind != BUS_K_REPLY)
 		return false;
 	if (m->h.type != STORAGED_EVT_MOUNTED && m->h.type != STORAGED_EVT_REMOVED &&
-	        m->h.type != STORAGED_EVT_FAILED && m->h.type != STORAGED_REQ_STATUS)
+	        m->h.type != STORAGED_EVT_LEAVING && m->h.type != STORAGED_EVT_FAILED &&
+	        m->h.type != STORAGED_REQ_STATUS)
 		return false;
 	struct storaged_card c;
 	memcpy(&c, m->data, sizeof(c));

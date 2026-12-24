@@ -28,6 +28,7 @@ static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
  * g_lock, so status requests stay responsive while the payload is checked. */
 static pthread_mutex_t g_paging = PTHREAD_MUTEX_INITIALIZER;
 static struct storaged_card g_card;
+static bool g_leaving; /* STORAGED_USB, but still mounted (usb_card_open) */
 static struct bus *g_bus;
 
 static const char *level(void) {
@@ -167,6 +168,30 @@ static bool paging_uses_card(void) {
 	return stats.state == PAGING_CARD;
 }
 
+/* For what still reads the card when a PC wants it. */
+#define LEAVE_MS      3000
+#define LEAVE_STEP_MS 25
+
+/* The files that keep the card here. The services and the apps are threads of this task. */
+static void log_open_files(void) {
+	char line[160];
+	FILE *f = fopen("/proc/self/group/fd", "r");
+	while (f && fgets(line, sizeof(line), f)) {
+		const char *path = strstr(line, " " STORAGED_MOUNTPOINT "/");
+		if (path)
+			say("open:%.*s", (int)strcspn(path, "\r\n"), path);
+	}
+	if (f)
+		fclose(f);
+}
+
+/* g_lock held: the card didn't leave. */
+static void still_mounted(void) {
+	g_leaving = false;
+	g_card.state = STORAGED_MOUNTED;
+	publish(STORAGED_EVT_MOUNTED);
+}
+
 void usb_card_open(struct usb_disk *disk) {
 	pthread_mutex_lock(&g_lock);
 	usb_generation = g_card.generation;
@@ -177,25 +202,35 @@ void usb_card_open(struct usb_disk *disk) {
 		if (paging_uses_card()) {
 			say("USB card read-only: paging");
 		} else {
+			g_leaving = g_card.state == STORAGED_MOUNTED;
+			g_card.state = STORAGED_USB;
+			if (g_leaving)
+				publish(STORAGED_EVT_LEAVING);
 			/* A scanner or player may still be closing its last file.
 			 * Never force an unmount here: FAT would discard dirty buffers. */
-			for (unsigned attempt = 0; g_card.state == STORAGED_MOUNTED; attempt++) {
+			for (unsigned attempt = 0; g_leaving; attempt++) {
 				if (umount2(STORAGED_MOUNTPOINT, 0) == 0)
 					break;
-				if (errno != EBUSY || attempt == 20) {
+				if (errno != EBUSY || attempt == LEAVE_MS / LEAVE_STEP_MS) {
 					say("USB card read-only: unmount %d", -errno);
+					log_open_files();
+					usb_card_busy();
+					still_mounted();
 					pthread_mutex_unlock(&g_lock);
 					return;
 				}
 				pthread_mutex_unlock(&g_lock);
-				nanosleep(&(struct timespec){.tv_nsec = 25000000}, NULL);
+				nanosleep(&(struct timespec){.tv_nsec = LEAVE_STEP_MS * 1000000L}, NULL);
 				pthread_mutex_lock(&g_lock);
-				if (g_card.generation != usb_generation || paging_uses_card()) {
+				bool same = g_leaving && g_card.generation == usb_generation;
+				if (!same || paging_uses_card()) {
+					if (same)
+						still_mounted();
 					pthread_mutex_unlock(&g_lock);
 					return;
 				}
 			}
-			g_card.state = STORAGED_USB;
+			g_leaving = false;
 			disk->writable = true;
 			publish(STORAGED_EVT_REMOVED);
 		}
@@ -209,7 +244,8 @@ static void detach(const char *why) {
 	pthread_mutex_lock(&g_paging);
 	paging_card_detach();
 	pthread_mutex_unlock(&g_paging);
-	if (g_card.state == STORAGED_MOUNTED) {
+	if (g_card.state == STORAGED_MOUNTED || g_leaving) {
+		g_leaving = false;
 		if (umount2(STORAGED_MOUNTPOINT, MNT_FORCE) < 0)
 			say("umount failed %d", -errno);
 		say("removed " STORAGED_MOUNTPOINT " (%s)", why);

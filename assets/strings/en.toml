@@ -1371,6 +1371,8 @@ off_hint = "To connect again, unplug the cable and plug it back in."
 hide = "Hide"
 saved = "USB: files saved"
 failed = "Not all files from the PC could be saved. The phone memory may be full."
+busy_title = "Memory card in use"
+busy = "The PC can only read the card: a file on it is open. Close it, then choose Sync now."
 twice_title = "Two versions"
 twice = "The PC and the phone changed the same file. Both are kept, the phone's with “(phone)” in its name."
 
