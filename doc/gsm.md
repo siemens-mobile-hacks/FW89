@@ -316,6 +316,15 @@ up only while the context is active.
   and downlink assignments are heard between the requests and in the pause, and no request goes out
   in a circuit connection. A block that is never acknowledged gets four accesses (TS 44.060 §7.1.4).
   `rlcmac-access-retry.patch`; `osmocom.grr`, `osmocom.packet_retry_*`.
+- **An uplink TBF asked for in a PACKET DOWNLINK ACK/NACK.** The request waits for T3168, but only
+  while the downlink TBF lasts: when it ends first (T3192), the access goes to the CCCH (TS 44.060
+  §8.1.2.5, and the stock). Layer 1 drops an answer that misses its block and confirms it like a sent
+  one; RLC/MAC isn't told, as in the stock ([facts](hw/gsm-l1.md#failed-packet-access-on-el71)).
+- <a id="poll-answers-and-the-console"></a>**Poll answers and the console.** From the block with the
+  poll, layer23 has 7 frames (32 ms) to hand over the answer. In that time it also carries the LLC
+  frame of the block up to GMM and SM, with their log lines, and a full transmit buffer makes it wait
+  for the UART, which runs at 115200 baud with or without a cable. The lines of the GPRS attach alone
+  are 636 bytes in a debug image, 33 ms with a buffer of 256; hence `CONFIG_UART0_TXBUFSIZE=2048`.
 - **Uplink data.** The allocated USF goes to the DSP before the first record
   ([facts](hw/gsm-l1-dsp.md#pdch-assignment-and-usf-changes-on-el71)). A staged record is kept until
   the DSP selects it and dropped when the allocation goes; control replies survive.

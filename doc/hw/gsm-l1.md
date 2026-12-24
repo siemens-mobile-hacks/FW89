@@ -797,8 +797,19 @@ A0D8BD5C clears the count when a transfer returns to the CCCH. An IMMEDIATE ASSI
 starts the same timer with its wait indication in seconds (A0E1005A). While the timer runs,
 A0E0FF42 refuses a packet request.
 
-The expiry of T3164 (A0D8B484) and of T3168 (A0D8B49E) counts an attempt and releases the TBFs of
-both directions; A0D8DF0A gives up after more than three.
+The expiry of T3164 (A0D8B484) counts an attempt and releases the uplink TBF. That of T3168
+(A0D8B49E) counts one too. During an access it releases the uplink TBF; otherwise the PACKET
+RESOURCE REQUEST goes out again, and after more than three attempts (A0D8DF0A) the TBFs of both
+directions are released. In A0E0EA90 the first argument is the cause and the second the direction:
+0 uplink, 1 downlink, 2 both.
+
+A channel request in a PACKET DOWNLINK ACK/NACK (A0D8E3AC) starts T3168 when the block is queued
+(A0D8D326), not when it is sent. Layer 1 releases a block that is queued too late and tells GRR
+nothing (A0A6D722). When T3168 expires with a request still wanted, the expiry only counts an
+attempt, and the next acknowledgement carries the request again. The end of the downlink TBF stops
+T3168 (A0E0EA90), and back on the CCCH the request starts an access (A0D8BD5C). A finished LLC
+frame goes to LLC through a queue and a message (A0E1A5BA), so no poll answer waits for the layers
+above.
 
 ### GPRS attach and PDP retries on EL71
 
