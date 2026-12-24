@@ -10,7 +10,7 @@
 
 #include <fw89/fw89.h>
 
-#define FW89_API_COUNT 310
+#define FW89_API_COUNT 321
 
 struct fw89_api {
 	unsigned version; /* FW89_API_VERSION */
@@ -325,6 +325,17 @@ struct fw89_api {
 	unsigned (*fw89_theme_selected)(bool *light);
 	int (*fw89_theme_apply)(unsigned index, bool light);
 	int (*fw89_theme_lookup)(const char *token, uint32_t *argb);
+	int (*fw89_contact_count)(void);
+	uint32_t (*fw89_contact_generation)(void);
+	int (*fw89_contact_search)(const char *query, uint32_t *ids, unsigned max);
+	int (*fw89_contact_get)(uint32_t id, struct fw89_contact *out);
+	int (*fw89_contact_save)(struct fw89_contact *c);
+	int (*fw89_contact_delete)(uint32_t id);
+	int (*fw89_contact_find)(const char *number, char *name, size_t len, uint32_t *id);
+	int (*fw89_contact_import)(const char *path, struct fw89_contact_import *out);
+	int (*fw89_contact_export)(const char *path);
+	int (*fw89_contact_set_aside)(char *path, size_t len);
+	fw89_screen *(*fw89_contact_pick)(fw89_app *app, const struct fw89_contact_pick *def, void *ctx);
 };
 
 /* The firmware's table (sdk/src/api_table.c). */
@@ -642,4 +653,15 @@ struct fw89_api {
 		fw89_theme_selected, \
 		fw89_theme_apply, \
 		fw89_theme_lookup, \
+		fw89_contact_count, \
+		fw89_contact_generation, \
+		fw89_contact_search, \
+		fw89_contact_get, \
+		fw89_contact_save, \
+		fw89_contact_delete, \
+		fw89_contact_find, \
+		fw89_contact_import, \
+		fw89_contact_export, \
+		fw89_contact_set_aside, \
+		fw89_contact_pick, \
 	}

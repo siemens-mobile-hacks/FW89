@@ -17,6 +17,9 @@
  *   fw89_surface 1 ab2ab4476547
  *   fw89_neigh 1 80993b28f416
  *   fw89_cell 1 7bb05c72b5ce
+ *   fw89_contact 1 7baafcb1f121
+ *   fw89_contact_import 1 9562cee70bd3
+ *   fw89_contact_pick 1 c5b1ea08de95
  *   fw89_device 2 629ce86d3353
  *   fw89_emoji_font 1 b2856369c98d
  *   fw89_key 1 abd335658623
@@ -50,7 +53,7 @@
 #define FW89_STR_(x) #x
 #define FW89_STR(x)  FW89_STR_(x)
 
-#define FW89_ABI_COUNT 38
+#define FW89_ABI_COUNT 41
 #define FW89_ABI_STRUCTS \
 	"fw89_app_def:" FW89_STR(FW89_STRUCT_V_APP_DEF) "," \
 	"fw89_screen_def:" FW89_STR(FW89_STRUCT_V_SCREEN_DEF) "," \
@@ -65,6 +68,9 @@
 	"fw89_surface:" FW89_STR(FW89_STRUCT_V_SURFACE) "," \
 	"fw89_neigh:" FW89_STR(FW89_STRUCT_V_NEIGH) "," \
 	"fw89_cell:" FW89_STR(FW89_STRUCT_V_CELL) "," \
+	"fw89_contact:" FW89_STR(FW89_STRUCT_V_CONTACT) "," \
+	"fw89_contact_import:" FW89_STR(FW89_STRUCT_V_CONTACT_IMPORT) "," \
+	"fw89_contact_pick:" FW89_STR(FW89_STRUCT_V_CONTACT_PICK) "," \
 	"fw89_device:" FW89_STR(FW89_STRUCT_V_DEVICE) "," \
 	"fw89_emoji_font:" FW89_STR(FW89_STRUCT_V_EMOJI_FONT) "," \
 	"fw89_key:" FW89_STR(FW89_STRUCT_V_KEY) "," \
