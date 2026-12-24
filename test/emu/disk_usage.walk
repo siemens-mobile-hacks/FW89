@@ -7,6 +7,7 @@ key star
 key up
 key up
 key up
+key up
 key center
 expect disk_usage/drives
 shot drives
@@ -83,6 +84,7 @@ key soft_right
 expect home
 key center
 key star
+key up
 key up
 key up
 key up
