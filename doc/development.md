@@ -67,15 +67,6 @@ the emulator: take `git -C /workspace/pmb887x-emu-latest/bsp rev-parse HEAD` and
 `hwdb`, so the board and register data match the emulator binary. Both are read-only to FW89
 ([architecture.md](architecture.md) section 3).
 
-### Library pins
-
-A clone from GitHub can check out FW89's own libraries only if the pinned commits are on GitHub.
-`scripts/library-pins.py` warns about each pin that isn't on its library's published `main`: it
-follows the submodule's origin through the local repositories to the one cloned from GitHub and
-reads the `origin/main` last fetched there, without using the network. Local work may pin
-unpublished commits. **Before a release or a push of FW89,** push the libraries and run
-`scripts/library-pins.py --strict`, which fails for such a pin.
-
 ## Image tool
 
 `tools/fw89img/fw89img` (TypeScript) makes images (`mkimage`), builds emulator flashes from a

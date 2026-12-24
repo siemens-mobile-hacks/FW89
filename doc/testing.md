@@ -47,7 +47,7 @@ wall-clock time. The script exits non-zero if any tier fails.
 
 | Tier | What |
 |---|---|
-| `lint` | `scripts/lint.py` over the repository, then its self-tests; then `scripts/library-pins.py`, whose warnings don't fail it ([Library pins](development.md#library-pins)) |
+| `lint` | `scripts/lint.py` over the repository, then its self-tests |
 | `build` | for each board the bare-metal image, the NSH image, FW89's image in release and debug and the RAM-boot payloads (bare and debug), all at the same time (with `CHECK_TESTS`, those the tests need); logs in `build/check-build-<board>-<what>.log`. Skipped without `arm-none-eabi-gcc` or fw89img's dependencies |
 | `host` | ctest over `test/host/` (`cmake -S test/host -B build/host`, `cmake --build build/host`, then `ctest -j`); in a run of every tier it runs alongside the build tier (its output, `build/check-host.log`, follows the build's). After ctest, `scripts/coverage.py` reports the line coverage of `lib/` (gcov; target 80 %) |
 | `emu` | on each board whose `FW89_FULLFLASH_<BOARD>` is set, every test of the table `emu_tests` in `scripts/check.sh`, in parallel after a preparation step; logs in `build/check-emu-<board>-<name>.log` |

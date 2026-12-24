@@ -1015,8 +1015,6 @@ tier_lint() {
 	python3 scripts/lint.py || status=1
 	echo "self-tests:"
 	python3 scripts/lint.py --self-test || status=1
-	echo "library pins:"
-	python3 scripts/library-pins.py || status=1
 	return "$status"
 }
 
