@@ -161,8 +161,8 @@ lv_obj_t *ui_mtstrip_create(lv_obj_t *parent) {
    is one row or two even ones on both screens. */
 #define CELL_MIN ((UI_TYPE_BODY_SIZE * 19 + 10) / 20)
 
-void ui_mtstrip_update(
-        lv_obj_t *below, const struct mt *m, const char *hash, const char *hold_hash) {
+void ui_mtstrip_update(lv_obj_t *below, const struct mt *m, const char *hash, const char *hold_hash,
+        const char *hold_star) {
 	lv_obj_clean(below);
 	if (m->pend >= 0) {
 		lv_obj_set_flex_flow(below, LV_FLEX_FLOW_COLUMN);
@@ -191,6 +191,13 @@ void ui_mtstrip_update(
 			ui_set_bg(cell, f ? UI_C_KEYBOARD_SELECTION_BACKGROUND : UI_C_KEYBOARD_BACKGROUND,
 			        LV_OPA_COVER);
 			enum ui_color tc = f ? UI_C_KEYBOARD_SELECTION_FOREGROUND : UI_C_KEYBOARD_FOREGROUND;
+			if (c == '\n') {
+				if (!m->multiline) {
+					lv_obj_delete(cell);
+					continue;
+				}
+				c = 0xB6;
+			}
 			if (c == ' ') {
 				lv_obj_set_width(cell, CELL_MIN);
 				lv_obj_t *sp = ui_box(cell);
@@ -211,9 +218,8 @@ void ui_mtstrip_update(
 		return;
 	}
 	/* Key hints: two columns; an underlined key is held. */
-	const char *texts[] = {hash ? hash : mt_mode_label(m), ui_tr("ui.symbols"),
-	        hold_hash ? hold_hash : "123", mt_lang_label(m->lang == MT_RU ? MT_EN : MT_RU), ".,!?",
-	        ui_tr("ui.space")};
+	const char *texts[] = {
+	        hash, ui_tr("ui.symbols"), hold_hash, hold_star, ".,!?", ui_tr("ui.space")};
 	static const char *const caps[] = {"#", "*", "#", "*", "0", "1"};
 	lv_obj_set_flex_flow(below, LV_FLEX_FLOW_ROW_WRAP);
 	lv_obj_set_style_pad_row(below, 1, 0);

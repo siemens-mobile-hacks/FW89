@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
-# Enable prediction in Language, then compose without sending; # turns it off again, which
-# Language shows.
+# Enable prediction in Language, then compose without sending; the entry mode chosen last turns it
+# off again, which Language shows.
 cfg noanim=1 hold=1 clock=14:41 date=2026-12-06 lang=en theme=dark
 status batt=76 card=1 play=none charging=0 locked=0
 expect home
@@ -15,7 +15,6 @@ key down
 key down
 key center
 shot enabled
-key down
 key down
 key down
 key center
@@ -47,43 +46,63 @@ type 4663
 shot good
 key soft_left
 shot home
-key soft_right
+key soft_right              # the last key taken back
 key 3
-shot retyped
-key soft_right
-key soft_right
-key soft_right
-key soft_right
-key star:long
-type 664237
+key 0                       # a mark inside the word
+type 55
+shot mark
+key soft_right:1200         # held: the whole word
+type 46
+key hash                    # one capital inside the word, then small letters
+type 63
 key 1
-shot next
+key hash
+type 4663
+shot capital
+key left                    # out of the word
+key left                    # the word before it is open again
+key soft_left
+shot reopened
+key down
+key star:long               # Options, Input language, Russian
+expect messages/editor+sheet
+key 4
+expect messages/editor+sheet
+shot languages
+key 3
+key 1
+type 664237
+shot russian
+key 1
+shot next                   # offered at the end of the text
 key right
+key down
+shot next-down
 key right
 shot phrase
-type 7343755254
-shot spell
-key soft_left
-shot spelling
-key 1:long
-key star:long
-key 1:long
-type 99997799
-shot spelled
-key soft_left
+key right:1200              # held: no word
+key soft_right:1200         # back to the first word
+key soft_right:1200
+key soft_right:1200
+key soft_right:1200
 key 1
-type 979
-shot learned
+type 99997799               # no such word: the right softkey spells it
+shot blank
+key soft_right:1200         # held on: the new field is untouched
+expect messages/editor
+type 222
+key center
+expect messages/editor
+shot spelled
 key hash
-shot off
+key hash
+shot multitap
 key hash:long
 expect messages/editor+sheet
 shot modes
-key down
-key center
+key 1:1200                  # small letters without T9, for later editors too; no digit
 expect messages/editor
-shot on
-key hash
+key 1
 key center
 expect messages/compose
 key end

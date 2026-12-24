@@ -1213,15 +1213,17 @@ is separate from the preview's and freed after the picture; if the interface doe
 buffer stays allocated and opens answer `-EBUSY` until it does, because the hardware may still write
 to it. [camera.md](camera.md)
 
-## D139. Predictive text is FW89's own, with the stock's keys where they are known
+## D139. Text input gives the stock's results for the same keys; the prediction is FW89's own
 
 - Lookup and dictionaries come from 7cmOS and independently licensed word lists
   (`assets/t9/PROVENANCE`); no proprietary T9 engine or phone dictionary is used.
 - It is off by default and only in prose editors (`fw89_prose_push`): file names, addresses and
   numbers keep multi-tap.
-- Two rules win over the stock's keys: the left softkey changes the word, and `#` turns T9 on and off
-  (the stock's short `#` cycles case and T9 modes together). The held `#` lists the stock's input
-  variants. The stock's facts: [ui/stock-t9.md](ui/stock-t9.md).
+- Every editor, with T9 or without, answers a key as the stock does: case, the `#` cycle, the held keys,
+  the symbol table's layout and the T9 word. What it looks like is FW89's. The facts:
+  [ui/stock-t9.md](ui/stock-t9.md). Centre saves, where the stock opens its options.
+- Next-word suggestions are FW89's own and always on with T9. They use only Down and Right, only with the
+  cursor at the end of the text, where the stock's do nothing.
 - The dictionaries are packages (`t9en`, `t9ru`) read in place from flash; without one the editor falls
   back to multi-tap. RAM builds without an apps area link the tables; the S66's have none.
 - Only words typed and confirmed in a predictive editor are learned, never existing messages: 128 words

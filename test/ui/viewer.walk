@@ -36,7 +36,8 @@ key soft_left
 key up
 key up
 key center                                         # Go to offset: the editor
-key hash:long                                      # 123
+key hash:long                                      # the entry modes: 123 is the last
+key 4
 type 1000
 shot offset-editor
 key soft_left                                      # Done: the line with byte 1000 on top

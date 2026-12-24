@@ -326,10 +326,10 @@ file opens with the events that can be read; the old file stays beside it as
 `calendar.events-v1.damaged1` (to `9`), and a dialog says so.
 
 In Notes, event titles and message bodies, press **Send** to open editing tools.
-Choose Select text and move with the arrows, or choose Select all. Copy and Cut
+A held `*` opens them too. Choose Select text and move with the arrows, or choose Select all. Copy and Cut
 use the selection, or the whole field if there is no selection. Clear deletes a
 selection. Paste replaces it if the new text fits. Up and Down move between
-display lines. The same menu inserts a new line and toggles T9 for this editor.
+display lines. The same menu inserts a new line and has the input language.
 The clipboard is shared in memory and clears on reboot. Filenames and number
 fields retain the ordinary editor.
 
@@ -408,7 +408,7 @@ opens the file on the UI thread: about 280 ms for 300 files.
 | `progress` | Progress dialog: file being copied, bar, "2 of 3", percent, bytes done/total | Right softkey: Cancel. Ends with a toast ("3 files copied"). While a copy, move, deletion or extraction uses the card, a PC gets the card read-only. A move to the other drive deletes only what it copied: files that came to the folder or changed during the copy stay in it, and a dialog says so |
 | `delete` | Delete confirmation: name, size (and file count for folders), "This can't be undone." | Left softkey: Delete. Right softkey: Cancel |
 | `rename`, `rename-latin`, `rename-empty`, `new-folder` | Multi-tap editor, see below (`rename-empty`: the field erased, so the right softkey reads Back) | see below |
-| `symbols` | Symbol table (7 columns) over the editor | Joystick (by rows of 7), centre/left softkey inserts, Back or `*` closes; hold `*`: the other alphabet. In a prose editor, with an emoji library installed (SDK `emoji.h`), `*` turns to a page of emoji first and then closes |
+| `symbols` | Symbol table over the editor, laid out as the stock's (nine columns, on the S75 and S68 eight) | Joystick, centre/left softkey inserts, Back or `*` closes. In a prose editor, with an emoji library installed (SDK `emoji.h`), `#` turns to a page of emoji |
 | `file-info` | Name, the package's friendly name for an `.elf`, a `.pkg89` or a folder of `/app/share`, type, size (with bytes), length for audio, file count for folders, modified, location | scroll |
 | `folder-empty`, `no-card` | Empty states: "Folder is empty / Options → New folder"; "No memory card / Insert a card to see its files" | – |
 | `toast` | Toast above the softkey bar; errors are dialogs ([Conventions](#conventions)) | – |
@@ -418,46 +418,30 @@ opens the file on the UI thread: about 280 ms for 300 files.
 ### Predictive text (T9)
 
 Prediction is optional for message bodies and the other prose editors (Notes,
-Calendar). In Settings → Language → Text input, turn on T9 prediction, or press `#` in the
-editor: both set the same switch, which later editors start with. Learning and next-word
-suggestions have separate switches, both on by default.
+Calendar). In Settings → Language → Text input, turn on T9 prediction, or choose a `T9` mode with `#`
+in the editor: both set the same switch, which later editors start with. Learning has a switch of its
+own, on by default.
 
 Flash builds include the English (`t9en.pkg89`) and Russian (`t9ru.pkg89`) dictionaries
 by default. You can remove either package independently. The editor uses multi-tap
 for that language until you reinstall its package. Your personal words and pairs
 survive removal.
 
-The keys follow the stock x75 T9 editor (facts: [stock-t9.md](stock-t9.md)), with two rules of
-FW89's own (D139): the left softkey changes the word and `#` turns T9 on and off.
+The keys give the stock's results; [stock-t9.md](stock-t9.md) has every key (D139).
+`ui/textinput/t9word.c` holds the word, without any drawing.
 
-- *Header:* the pill shows `T9` before the case while T9 predicts (`T9Abc`, `T9абв`), as the
-  stock's top line does, and the case alone (`Abc`) with T9 off or while spelling.
-- 2–9: press once per letter. The strip shows the candidate number (`2/12`) and alternatives. An
-  ellipsis marks a prefix and stays out of the text.
-- Left softkey: *Next* while the keys typed have more than one word, or while next-word
-  suggestions show: the next candidate, round to the first again. *Spell* when the keys have one
-  word only: erase it and spell it by multi-tap. *Save* while spelling: the word goes to My
-  dictionary (also with learning off) and T9 goes on. Otherwise *Done* (*Cancel* in an empty
-  editor). Centre always saves the text.
-- `#`: T9 on or off, kept for later editors. Without the language's dictionary it says
-  "Dictionary missing" and stays off. Hold `#`: the stock's input variants, `abc`, `Abc`,
-  `T9abc`, `T9Abc` and `123` (`абв`… in Russian), the current one selected; choosing one sets
-  the case and turns T9 on or off as its name says (`123` keeps T9 as it was). This is where the
-  case changes in a prose editor; it has no `ABC`, as the stock's list has none
-  ([stock-t9.md](stock-t9.md), "The input variants list").
-- `1`: space, which ends the word. At the end of the message, `>` marks a possible next word.
-  Right accepts it with a space; *Next* shows the others. Typing a digit starts a fresh word.
-  Try `4663` and *Next* for Good/Home, or `664237`, `1`, Right, Right in Russian for
-  «Привет как дела».
-- Hold `1` to spell the current word from scratch by multi-tap, as *Spell* does. If a lookup
-  fails, the editor keeps the visible prefix for manual completion. Press `1` (space) or
-  *Save* to return to T9.
-- Clear backs up one digit and searches again; with no digits left it erases as in multi-tap.
-- `0`, `*`, hold `*`, Left/Right, Up/Down and Send (Options) work as in multi-tap; Options has
-  Enable/Disable T9 too, which sets the same switch as `#`.
-- Not as the stock: hold `*` changes the alphabet (the stock's opens its input menu; FW89's
-  Options are on Send), `0` inside a word doesn't stand for an apostrophe, and Clear held keeps
-  erasing a character at a time.
+- *Header:* the pill shows `T9` before the case (`T9Abc`, `T9абв`).
+- *Strip:* the candidate's number (`2/12`) and the next ones. An ellipsis marks a prefix and stays out
+  of the text.
+- *Softkeys:* the left one is *Next* while a word is open. The right one is *Clear*, or *Spell* on the
+  blank after the last candidate. A spelled word also goes to My dictionary. Centre saves the text.
+- After a T9 word and a space at the end of the text the strip offers a next word (`↓ 1/5 how →`): Down
+  steps through them, Right takes one with a space and offers the next. Any other key does what it does
+  without them. Right held takes nothing.
+- After `0` the word gets a full stop, an apostrophe or a hyphen: English offers the common endings
+  (`'s 't 'm 'd 'll 're 've`), then a new word after a stop or a hyphen. The stock's own list may differ.
+- The words and their order come from FW89's dictionaries, so the same keys can show another word first
+  than the stock's.
 - Learning remembers confirmed words and adjacent pairs locally, even if the message
   is never sent. Turning learning off keeps earlier entries. My dictionary lets you
   add and delete words or clear all words and pairs. Reset settings keeps the dictionary.
@@ -468,8 +452,8 @@ nor its learning sees the text.
 
 ### Multi-tap editor
 
-Rename, new folder, the browser's address and the other one-line fields. The keys are the stock
-EL71's, as facts from its firmware (the addresses are below, under *Letters*).
+Rename, new folder, the browser's address and the other one-line fields, and every prose editor
+without T9. The keys give the stock's results ([stock-t9.md](stock-t9.md)).
 - *Header:* the title and the input-mode pill: `Abc`, `abc`, `ABC`, `123` (Russian letters:
   `Абв`, `абв`, `АБВ`).
 - *Field:* three lines, accent border. The name has a blinking cursor; the letter being chosen is
@@ -478,24 +462,23 @@ EL71's, as facts from its firmware (the addresses are below, under *Letters*).
 - *Below the field:* the alphabet (`EN`/`RU`) and a length counter out of 255 (FAT long names).
 - *Candidate strip:* while a key is cycling, all its characters, with the current one
   highlighted: one row, or two even ones when they don't fit (key 0's fifteen on both screens).
-  Otherwise a key legend in two columns: `#` with the current mode (`Abc`), `*` Symbols, `0`
-  `.,!?`, `1` Space, and the holds with an underlined key: hold `#` `123`, hold `*` the code of
-  the other alphabet (`RU` or `EN`). In a prose editor (above) `#` reads *T9 on* or *T9 off* and
-  hold `#` *Modes*.
+  Otherwise a key legend in two columns: `#` with the mode it goes to, `*` Symbols, `0` `.,!?`, `1`
+  Space, and the holds with an underlined key: hold `#` *Modes*, hold `*` *Options*.
 - *Softkeys:* Done, the check icon, and on the right *Clear*, *Cancel* while the cursor is at the start
   of the text (it leaves without a change; not in a prose editor), or *Back* when the field is empty.
 - *Keys:*
   - 2–9: letters. A press within 1 s cycles to the next one; a pause or another key commits.
-  - 0: the punctuation `.,?!'"0+-()@/:_`. 1: space, then `1`. (The stock's 1 has a newline between
-    the two; the editor is one line, so it has none.) Hold a digit key: the digit itself.
-  - `#`: Abc → abc → ABC → Abc. Hold `#`: `123`, where the keys type digits; hold `#` again goes
-    back to the case that was set, and so does `#` alone from `123`.
-  - `*`: the symbol table. Hold `*`: English ↔ Russian letters, in sentence case.
-  - Right softkey: erase the character before the cursor (a letter still cycling goes first);
-    held, it keeps erasing a character every 150 ms until the field is empty, and stops
-    there. With the cursor at the start and text after it, it does nothing. With the field
-    empty, it goes back without saving.
-  - Left/Right: move the cursor (and commit). Up/Down: to the start or end.
+  - 0: the punctuation `.,?!'"0+-()@/:_`. 1: space, newline (prose only), `1`. Hold a digit key: the
+    digit itself.
+  - `#`: abc → Abc → 123, with the T9 modes between them where there is T9. `Abc` is one capital, also in
+    the middle of a sentence; `#` straight after a capital is `ABC`. Hold `#`: the list of modes.
+  - `*`: the symbol table. Hold `*`: Options, with *Input language*: *Automatic* (the interface's),
+    English or Russian, for every editor until the phone restarts. In a one-line field that is the
+    only option.
+  - Right softkey: erase the character before the cursor (a letter still cycling goes first); held, the
+    word before it, and another every 1.2 s. With the field empty, it goes back without saving.
+  - Left/Right: move the cursor (and commit); held, by words. Up/Down: a line in prose, else to the
+    start or end.
   - Left softkey or centre: save. END held: back without saving. END: the idle screen, the
     editor kept as it was.
 - *Letters* (the stock EL71's cycles, from its tables; each key's digit is in its cycle, the
@@ -517,13 +500,10 @@ EL71's, as facts from its firmware (the addresses are below, under *Letters*).
     every accented letter exists in both cases. The numeric mode is the stock's language `0x23`
     (case 0, `0xa0c772f0`): digits only, `*` = `.e`, `#` = `-`; FW89 keeps `*` for the symbol
     table there.
-- *Symbols* (`*`): 35 characters in rows of seven, the stock's special-character string
-  (`0xa0c6412c`: `¿¡_;.,?!+-"':*/()¤¥$£€@\&#[]{}%~<=>|\`^§ΓΔΘΛΞΠΣΦΨΩ` and picture glyphs) without
-  its currencies and Greek letters, with `« » №`, and in FW89's order so that an address comes
-  first: `/ : ? * = + &`, `% # @ ~ _ - .`, `, ! ' " ( ) ;`, `< > | \ ^ [ ] {`, `} $ € № « »`.
-  The stock's dialog for them was not found, so the order is FW89's own.
-- *Sentence case:* `Abc` capitalises the first letter and the one after `. `, `! ` or `? `.
-- *FAT names:* the 0 key and the symbol table leave out the characters FAT forbids
+- *Symbols* (`*`): the stock's table of the screen's size, then a row with `№ « »`. What a field refuses
+  is dimmed and keeps its place.
+- *Sentence case:* a sentence starts with `Abc`; a password doesn't.
+- *FAT names:* the 0 key leaves out, and the symbol table dims, the characters FAT forbids
   (`\ / : * ? " < > |`). Saving refuses an empty name and a name already in the folder,
   ignoring case.
 

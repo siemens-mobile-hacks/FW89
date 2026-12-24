@@ -46,7 +46,9 @@ static void cycle(int lang, int d, const char *expect) {
 	char got[MT_TEXT_MAX] = "", first[16] = "";
 
 	mt_init(&m, "", lang, 255, false);
-	mt_next_mode(&m); /* abc: the letters as in the table */
+	m.autocase = false;
+	m.multiline = true;
+	mt_set_mode(&m, MT_LOWER);
 	for (unsigned i = 0; i < n; i++) {
 		press(&m, d, 1, &t);
 		strcat(got, m.text);
@@ -58,9 +60,9 @@ static void cycle(int lang, int d, const char *expect) {
 	CHECK(!strcmp(m.text, first));
 }
 
-static bool has_symbol(const char *sym) {
-	for (unsigned i = 0; i < mt_symbol_count; i++)
-		if (!strcmp(mt_symbols[i], sym))
+static bool has_symbol(const struct mt_symbol_table *t, const char *sym) {
+	for (unsigned i = 0; i < t->count; i++)
+		if (!strcmp(t->sym[i], sym))
 			return true;
 	return false;
 }
@@ -94,11 +96,11 @@ static void test_stock_cycles(void) {
 	cycle(MT_EN, 7, "pqrs7ß");
 	cycle(MT_EN, 8, "tuv8üù");
 	cycle(MT_EN, 9, "wxyz9");
-	/* 0 is the punctuation key, 1 is space (the stock has a newline between). */
+	/* 0 is the punctuation key, 1 is space and newline. */
 	cycle(MT_EN, 0, ".,?!'\"0+-()@/:_");
-	cycle(MT_EN, 1, " 1");
+	cycle(MT_EN, 1, " \n1");
 	cycle(MT_RU, 0, ".,?!'\"0+-()@/:_");
-	cycle(MT_RU, 1, " 1");
+	cycle(MT_RU, 1, " \n1");
 	cycle(MT_RU, 2, "абвг2abc");
 	cycle(MT_RU, 3, "деёжзє3def");
 	cycle(MT_RU, 4, "ийкл4ghiї");
@@ -112,13 +114,11 @@ static void test_stock_cycles(void) {
 	struct mt m;
 	uint32_t t = 0;
 	mt_init(&m, "", MT_EN, 255, false);
-	mt_next_mode(&m);
-	mt_next_mode(&m);
+	mt_set_mode(&m, MT_UPPER);
 	press(&m, 2, 5, &t);
 	CHECK(!strcmp(m.text, "Ä"));
 	mt_init(&m, "", MT_RU, 255, false);
-	mt_next_mode(&m);
-	mt_next_mode(&m);
+	mt_set_mode(&m, MT_UPPER);
 	press(&m, 7, 2, &t);
 	CHECK(!strcmp(m.text, "У"));
 	press(&m, 7, 4, &t);
@@ -134,71 +134,103 @@ static void test_sentence_case(void) {
 	mt_init(&m, "x", MT_EN, 255, false);
 	keys(&m, "1 2", &t);
 	CHECK(!strcmp(m.text, "x a"));
+	static const struct {
+		const char *text;
+		bool capital;
+	} starts[] = {{"", true}, {"  ", true}, {"a", false}, {"a.", false}, {"a. ", true},
+	        {"a! ", true}, {"a?  ", true}, {"a: ", true}, {"a, ", false}, {"a ¿", true},
+	        {"a.\n", true}};
+	for (unsigned i = 0; i < sizeof(starts) / sizeof(starts[0]); i++) {
+		mt_init(&m, starts[i].text, MT_EN, 255, false);
+		CHECK((m.mode == MT_ONCE) == starts[i].capital);
+	}
 }
 
-/* A held #: the appmgr sends the long event alone (the short press comes on release). */
-static void hold_hash(struct mt *m) {
-	mt_toggle_digits(m);
+/* The mode after each of n presses of #. */
+static void hashes(struct mt *m, bool t9, unsigned n, char *out) {
+	out[0] = 0;
+	for (unsigned i = 0; i < n; i++) {
+		mt_next_mode(m, t9);
+		sprintf(out + strlen(out), "%s%s ", m->t9 && m->mode != MT_DIGITS ? "T" : "",
+		        mt_mode_label(m));
+	}
+	m->cycling = false;
 }
 
-static void test_modes_and_alphabets(void) {
+/* The runs measured on the EL71 (doc/ui/stock-t9.md, "The # key"). */
+static void test_hash_cycle(void) {
+	struct mt m;
+	char got[128];
+	mt_init(&m, "x", MT_EN, 255, false);
+	hashes(&m, false, 5, got);
+	CHECK(!strcmp(got, "Abc 123 abc Abc 123 "));
+	mt_set_mode(&m, MT_LOWER);
+	hashes(&m, true, 9, got);
+	CHECK(!strcmp(got, "Abc Tabc TAbc 123 abc Abc Tabc TAbc 123 "));
+	hashes(&m, true, 5, got);
+	CHECK(!strcmp(got, "abc Abc Tabc TAbc 123 "));
+	m.t9 = true;
+	mt_set_mode(&m, MT_LOWER);
+	hashes(&m, true, 8, got);
+	CHECK(!strcmp(got, "TAbc abc Abc 123 abc Abc Tabc TAbc "));
+	hashes(&m, true, 3, got);
+	CHECK(!strcmp(got, "abc Abc 123 "));
+	/* Straight after a capital: the lock, and from it abc. */
+	mt_init(&m, "xG", MT_RU, 255, false);
+	hashes(&m, true, 2, got);
+	CHECK(!strcmp(got, "АБВ абв "));
+}
+
+static void test_capitals(void) {
 	struct mt m;
 	uint32_t t = 0;
-	mt_init(&m, "", MT_EN, 255, false);
-	CHECK(!strcmp(mt_mode_label(&m), "Abc"));
-	mt_next_mode(&m);
-	mt_next_mode(&m);
-	CHECK(!strcmp(mt_mode_label(&m), "ABC"));
-	keys(&m, "33 3", &t);
-	CHECK(!strcmp(m.text, "ED"));
-	/* # never reaches 123: Abc → abc → ABC → Abc. */
-	mt_next_mode(&m);
-	CHECK(!strcmp(mt_mode_label(&m), "Abc"));
-	mt_next_mode(&m);
-	mt_next_mode(&m);
-	mt_next_mode(&m);
-	CHECK(!strcmp(mt_mode_label(&m), "Abc"));
-	/* Hold #: 123, and back to the case that was set. */
-	mt_next_mode(&m);
-	mt_next_mode(&m);
-	CHECK(!strcmp(mt_mode_label(&m), "ABC"));
-	hold_hash(&m);
-	CHECK(!strcmp(mt_mode_label(&m), "123"));
+	/* One capital in the middle of a sentence. */
+	mt_init(&m, "g", MT_EN, 255, false);
+	mt_next_mode(&m, false);
+	m.cycling = false;
+	keys(&m, "5 5 ", &t);
+	CHECK(!strcmp(m.text, "gJj") && m.mode == MT_LOWER);
+	/* It waits over a space and a cursor move. */
+	mt_next_mode(&m, false);
+	m.cycling = false;
+	keys(&m, "1 ", &t);
+	CHECK(m.mode == MT_ONCE);
+	mt_left(&m);
+	mt_right(&m);
+	keys(&m, "5 5 ", &t);
+	CHECK(!strcmp(m.text, "gJj Jj"));
+	/* A capital, then # : all capitals until the next #. */
+	mt_set_mode(&m, MT_ONCE);
+	keys(&m, "2", &t);
+	mt_next_mode(&m, false);
+	keys(&m, "2 1 2 ", &t);
+	CHECK(!strcmp(m.text, "gJj JjAA A") && m.mode == MT_UPPER);
+	/* A held digit in place of its letter. */
+	keys(&m, "3", &t);
+	mt_hold_digit(&m, 3);
+	CHECK(!strcmp(m.text, "gJj JjAA A3") && m.pend < 0);
+	/* 123 by # and back. */
+	mt_set_mode(&m, MT_DIGITS);
 	keys(&m, "77", &t);
-	CHECK(!strcmp(m.text, "ED77"));
-	keys(&m, "222", &t);
-	CHECK(!strcmp(m.text, "ED77222")); /* letters are digits here */
-	hold_hash(&m);
-	CHECK(!strcmp(mt_mode_label(&m), "ABC"));
-	hold_hash(&m);
-	CHECK(!strcmp(mt_mode_label(&m), "123"));
-	hold_hash(&m);
-	CHECK(!strcmp(mt_mode_label(&m), "ABC"));
-	/* # alone goes Abc → abc; a hold from abc is 123 and back to abc. */
-	mt_next_mode(&m);
-	CHECK(!strcmp(mt_mode_label(&m), "Abc"));
-	mt_next_mode(&m);
-	CHECK(!strcmp(mt_mode_label(&m), "abc"));
-	hold_hash(&m);
-	CHECK(!strcmp(mt_mode_label(&m), "123"));
-	/* # alone in 123 goes back to the letters too, to the case that was set. */
-	mt_next_mode(&m);
-	CHECK(!strcmp(mt_mode_label(&m), "abc"));
-	hold_hash(&m);
-	CHECK(!strcmp(mt_mode_label(&m), "123"));
-	hold_hash(&m);
-	CHECK(!strcmp(mt_mode_label(&m), "abc"));
-	/* Hold *: the other alphabet, in sentence case whatever the mode was. */
-	mt_next_mode(&m);
-	mt_next_mode(&m);
-	hold_hash(&m);
-	mt_next_lang(&m);
-	CHECK(m.lang == MT_RU && m.mode == MT_SENTENCE && !strcmp(mt_mode_label(&m), "Абв"));
-	CHECK(!strcmp(mt_lang_label(m.lang), "RU"));
-	keys(&m, " 22", &t);
-	CHECK(!strcmp(m.text, "ED77222б")); /* not a sentence start */
-	mt_next_lang(&m);
-	CHECK(m.lang == MT_EN && m.mode == MT_SENTENCE && !strcmp(mt_lang_label(m.lang), "EN"));
+	CHECK(!strcmp(m.text, "gJj JjAA A377"));
+	mt_set_lang(&m, MT_RU);
+	CHECK(!strcmp(mt_lang_label(m.lang), "RU") && m.mode == MT_DIGITS);
+}
+
+static void test_words(void) {
+	struct mt m;
+	mt_init(&m, "one two ", MT_EN, 255, false);
+	mt_word_left(&m);
+	CHECK(m.cur == 7);
+	mt_word_left(&m);
+	CHECK(m.cur == 3);
+	mt_word_right(&m);
+	CHECK(m.cur == 4);
+	mt_word_right(&m);
+	CHECK(m.cur == 8);
+	CHECK(mt_erase_word(&m) && !strcmp(m.text, "one two"));
+	CHECK(mt_erase_word(&m) && !strcmp(m.text, "one"));
+	CHECK(mt_erase_word(&m) && !m.len && m.mode == MT_ONCE && !mt_erase_word(&m));
 }
 
 static void test_edit(void) {
@@ -231,7 +263,7 @@ static void test_byte_limit(void) {
 	uint32_t t = 0;
 	press(&m, 2, 5, &t);
 	CHECK(m.cur == 1 && m.len == MT_TEXT_MAX - 1 && m.idx == 0);
-	CHECK(m.text[0] == 'A' && !strcmp(m.text + 1, text));
+	CHECK(m.text[0] == 'a' && !strcmp(m.text + 1, text));
 
 	/* Refuse the entire insertion if a later character won't fit. */
 	mt_init(&m, text, MT_EN, MT_TEXT_MAX, false);
@@ -255,10 +287,13 @@ static void test_limits_and_fat(void) {
 	press(&m, 0, 1, &t);
 	CHECK(!strcmp(m.text, "."));
 	/* The symbol sheet has what an address needs, and a FAT name refuses part of it. */
-	CHECK(has_symbol("/") && has_symbol(":") && has_symbol("?") && has_symbol("*"));
-	CHECK(has_symbol("=") && has_symbol("+") && has_symbol("&") && has_symbol("%"));
-	CHECK(has_symbol("#") && has_symbol("@") && has_symbol("~") && has_symbol("_"));
-	CHECK(mt_symbol_count == 35 && mt_symbol_count % 7 == 0); /* whole rows in the sheet */
+	static const char *const address[] = {
+	        "/", ":", "?", "*", "=", "+", "&", "%", "#", "@", "~", "_"};
+	for (unsigned i = 0; i < sizeof(address) / sizeof(address[0]); i++)
+		CHECK(has_symbol(&mt_symbols_240, address[i]) && has_symbol(&mt_symbols_132, address[i]));
+	CHECK(!strcmp(mt_symbols_240.sym[mt_symbols_240.first], "."));
+	CHECK(!strcmp(mt_symbols_132.sym[mt_symbols_132.first], "*"));
+	CHECK(!mt_symbol_allowed(&m, "\n"));
 	CHECK(mt_symbol_allowed(&m, ".") && !mt_symbol_allowed(&m, "/") && !mt_symbol_allowed(&m, ":"));
 	CHECK(!mt_insert(&m, "a:b"));
 	CHECK(m.len == 1);
@@ -286,7 +321,9 @@ int main(void) {
 	test_cycle_and_commit();
 	test_stock_cycles();
 	test_sentence_case();
-	test_modes_and_alphabets();
+	test_hash_cycle();
+	test_capitals();
+	test_words();
 	test_edit();
 	test_limits_and_fat();
 	test_byte_limit();

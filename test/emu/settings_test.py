@@ -51,12 +51,12 @@ DEFAULTS = {'language': '0', 'clock_24h': '1', 'timezone_min': '0', 'volume': '9
             'key_tones': '8', 'eq': '0', 'pause_on_unplug': '1', 'brightness': '5',
             'backlight_s': '30', 'autolock_s': '0', 'legacy_cp1251': '0', 'key_clicks': '0',
             'slider_lock': '1', 'cpu_widget': '0', 'cpu_max_mhz': '208', 'ram_widget': '0',
-            't9': '0', 't9_learn': '1', 't9_next': '1'}
+            't9': '0', 't9_learn': '1'}
 CHANGED = {'language': '1', 'clock_24h': '0', 'timezone_min': '180', 'volume': '4',
            'key_tones': '10', 'eq': '1', 'pause_on_unplug': '0', 'brightness': '3',
            'backlight_s': '120', 'autolock_s': '120', 'legacy_cp1251': '1', 'key_clicks': '1',
            'slider_lock': '0', 'cpu_widget': '0', 'cpu_max_mhz': '104', 'ram_widget': '1',
-           't9': '1', 't9_learn': '0', 't9_next': '0'}
+           't9': '1', 't9_learn': '0'}
 
 # The bottom right tile opens Settings.
 OPEN_SETTINGS = ['center', 'hash']
@@ -79,8 +79,8 @@ SCRIPT_SLIDER = ['down', 'down', 'center']
 SCRIPT_CPU = ['soft_right', 'down', 'down', 'center', 'down', 'center']  # 208 -> 104 MHz
 # Language last, from Processor: Windows-1251, then Русский (every screen is built again).
 SCRIPT_LANGUAGE = ['soft_right', 'up', 'up', 'up', 'center', 'down', 'down', 'down', 'center',
-                   'down', 'center', 'down', 'center', 'down', 'center',  # T9 on, learning and next off
-                   'up', 'up', 'up', 'up', 'up', 'center', 'soft_right', 'soft_right']
+                   'down', 'center', 'down', 'center',  # T9 on, learning off
+                   'up', 'up', 'up', 'up', 'center', 'soft_right', 'soft_right']
 
 
 def sys_values(phone, failures, label):

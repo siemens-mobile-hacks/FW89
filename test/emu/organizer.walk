@@ -65,19 +65,12 @@ expect notes/editor
 key 2
 key 3
 key send
-key down
-key center
+key 5                       # Select all
 shot selected
 key send
-key down
-key down
-key center
+key 2                       # Copy
 key send
-key down
-key down
-key down
-key down
-key center
+key 3                       # Paste
 key center
 expect notes/notes
 shot notes
