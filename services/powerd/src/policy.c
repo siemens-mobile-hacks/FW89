@@ -171,6 +171,10 @@ bool policy_reads_cycle(enum power_charger charger, uint8_t state, uint8_t reaso
 	return charger != POWER_CHARGER_NONE && charge_supplies(state, reason);
 }
 
+bool policy_update_allowed(const struct powerd_battery *b) {
+	return b->percent >= POWERD_UPDATE_PERCENT;
+}
+
 static uint32_t until(uint32_t now, uint32_t at) {
 	return reached(now, at) ? 0 : at - now;
 }

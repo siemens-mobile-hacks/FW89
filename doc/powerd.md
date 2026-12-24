@@ -305,7 +305,8 @@ charge-only mode with one. A reading below 2500 mV is taken as a broken measurem
 
 **Switch-off** (`POWERD_REQ_POWEROFF` from the UI, or powerd's own reasons), in this order:
 
-1. Vibration off, `POWERD_EVT_SHUTDOWN`, Bluetooth off, and on a request the radio off.
+1. Charging stopped, since nothing supervises it from here on, vibration off, `POWERD_EVT_SHUTDOWN`,
+   Bluetooth off, and on a request the radio off.
 2. For powerd's own reasons, 1 s for the UI's shutdown screen.
 3. audiod stopped.
 4. What a PC wrote to the USB drive saved (`storaged_usb_finish()`, at most 3 minutes).
@@ -342,8 +343,8 @@ cable that is in for the start reason, so the phone comes back in normal mode; a
 the start minimum still gives charge-only mode, or a switch-off without a supply. Console:
 `powerd: restart request`, `powerd: sync`, `power: restart`.
 
-**Update** (`POWERD_REQ_UPDATE`, an `.upd89` file installed from Files): refused below 30 % without a
-charger, else the restart's steps with the radio off, then the updater in place of the reset
+**Update** (`POWERD_REQ_UPDATE`, an `.upd89` file installed from Files): refused below 30 %, with a
+charger too, else the restart's steps with the radio off, then the updater in place of the reset
 ([updates.md](updates.md)).
 
 ## Backlight, keypad lock, sleep

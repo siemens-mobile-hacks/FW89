@@ -205,12 +205,16 @@ the emulator's `siemens-s75` and `siemens-s68` with S75v52 and S68v52.
    stock's accessory detection does at start without an accessory (facts 11, 12), except in a RAM
    boot, which never writes CHARGE_CONTROL (D38); IRQ_MASK_1 = 0x0A, IRQ_MASK_2 = 0x40 (fact 5); one
    read of both status bytes, evaluated as the stock's start read (fact 7). `hal_keypad_end_held()`
-   is latched for the start reason.
+   is latched for the start reason. After an I2C error the charger thread does all this again.
 2. **PMIC interrupt** (fact 5): the handler only wakes the charger thread
    (`pmb887x_power.c`), which reads both status bytes and evaluates them with fact 7 in
    `power_charger_eval()` (`charger_eval.c`, pure). Fault events (e), (f) clear bit 3 again, as
    the stock does; FW89 never sets it, so this only repeats the stock. Overtemperature (fact 7)
-   logs and switches the phone off, FW89's equivalent of the stock's fatal error.
+   logs and switches the phone off, FW89's equivalent of the stock's fatal error. A failed status
+   read is tried again after 100 ms, then at growing intervals up to 5 s, until it works: the
+   interrupt is an edge and its line is taken to stay high until the read, so no later event would
+   come (the stock treats a failed PMIC transfer as a fatal error, EL71 A057CDB4). One log line
+   when it starts and one when it ends.
 3. **Reports:** `power_charger()` (state); `power_charger_wait()` (events, for powerd to
    publish as `POWERD_EVT_CHARGER` on `BUS_TOPIC_BATTERY`); `pmic_charger()` (present, absent);
    `power_start_reason()` with fact 25's order: alarm (never: FW89 doesn't set RTC

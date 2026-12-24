@@ -268,7 +268,7 @@ struct powerd_update {
 	int fd;
 };
 void powerd_update_set(const struct powerd_update *u);
-/* Without a charger, the least battery level an update starts at. */
+/* The least battery level an update starts at, with a charger too: nothing charges during it. */
 #define POWERD_UPDATE_PERCENT 30
 
 #endif

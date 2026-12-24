@@ -204,10 +204,9 @@ int sgold_charge_init(void) {
 	charger_settle_init(&S.settle, S.charger);
 	S.charge_ret = power_charge_request(0, NULL);
 	if (!power_charger_known()) {
-		/* No charger detection: nothing to supervise, and power_charger() stays "none". */
-		if (S.supported)
-			printf("powerd: charger unknown, no charging\n");
-		return 0;
+		if (!S.supported) /* no charger detection: nothing to supervise */
+			return 0;
+		printf("powerd: charger unknown\n"); /* until the charger thread has read it */
 	}
 	struct power_temperature t;
 	int tr = power_temperature_read(&t);

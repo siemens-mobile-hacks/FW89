@@ -47,6 +47,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / 'tools'))
 import apps_image  # noqa: E402
+import image_files  # noqa: E402
 import upd89  # noqa: E402
 BOARDS = ('el71', 'e71', 's75', 's68', 's66')
 CARD_BOARDS = ('el71', 's75')
@@ -234,7 +235,10 @@ def phone_update(stage, stem, img, start, packages, env, log):
         upd89.pack(stage / update, 'FW89', env['FW89_KIT_REV'], '', [], [(start, img)])
     except upd89.UpdateError as exc:
         raise KitError(f'{update}: {exc}') from exc
-    files = sorted(p for p in packages.glob('*') if p.suffix in ('.elf', '.so', '.pkg89'))
+    try:
+        files = image_files.default_packages(packages)
+    except ValueError as exc:
+        raise KitError(f'{apps}: {exc}') from exc
     if run([sys.executable, 'tools/sdk/fw89pkg.py', 'collect', '-o', str(stage / apps), '--name', 'fw89-apps',
             '--version', '1.0', '--title', 'FW89 apps', *map(str, files)], log, env):
         raise KitError(f'{apps} failed, see {log}')
@@ -633,7 +637,7 @@ def main():
     readme = kit / 'emu/README.txt'
     if readme.exists() and set(emu_boards) & set(installed):
         text = readme.read_text().split('\n', 1)
-        text[0] = f'FW89 in the emulator (pmb887x-emu), built {now[:10]} from FW89 {rev}, debug builds.'
+        text[0] = f'FW89 in the emulator (pmb887x-emu), built {datetime.date.today()} from FW89 {rev}, debug builds.'
         readme.write_text('\n'.join(text))
     say('\n'.join(report))
     return 0 if all(passed[b] is not False for b in boards) else 1

@@ -204,15 +204,18 @@ const char *power_charger_name(enum power_charger state);
 /*
  * At board start, before the PMIC interrupt is enabled: PM_CHARGE_UC low, CHARGE_CONTROL bit 3
  * cleared, the stock's IRQ masks, the start read of the status bytes, the start reason, then the
- * PMIC interrupt. Returns 0 or a negative errno (the charger state stays "none" then).
+ * PMIC interrupt. After an I2C error the state is "none" until power_charger_service() has read the
+ * status, which then also gives the start reason. Returns 0, or a negative errno if there is no
+ * charger detection.
  */
 int power_charger_init(void);
 /*
  * The charger thread's loop body: waits for the PMIC interrupt, reads and evaluates the status
- * bytes, clears bit 3 after the stock's fault events, and queues the events.
+ * bytes, clears bit 3 after the stock's fault events, and queues the events. After an I2C error it
+ * tries again until it has read them.
  */
 void power_charger_service(void);
-/* Whether the start read succeeded, and the current state. */
+/* Whether the status was read since the start, and the current state. */
 bool power_charger_known(void);
 enum power_charger power_charger(void);
 /* The next queued event, for powerd. Returns false if the timeout passed first. */

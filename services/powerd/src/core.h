@@ -240,6 +240,8 @@ uint32_t policy_sample(struct policy *p, struct gauge *g, struct powerd_battery 
  * that gives nothing takes 30 s, and its lowest sample, read again and again, would pass the
  * empty test's hold on its own. */
 bool policy_reads_cycle(enum power_charger charger, uint8_t state, uint8_t reason);
+/* Whether the battery's level lets an update start (POWERD_UPDATE_PERCENT). */
+bool policy_update_allowed(const struct powerd_battery *b);
 /* Milliseconds until policy_tick() has something to do; UINT32_MAX for nothing. */
 uint32_t policy_wait_ms(const struct policy *p, uint32_t now);
 /* The backlight level for the current screen state. */

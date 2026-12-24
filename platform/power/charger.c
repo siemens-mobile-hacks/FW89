@@ -13,6 +13,9 @@
 #include <platform/power.h>
 
 #define QUEUE_LEN 8u
+/* Between tries to read the status after an I2C error, doubled up to the longest. */
+#define RETRY_MS     100u
+#define RETRY_MAX_MS 5000u
 
 static hal_mutex_t lock;
 /* The charger's state against the output: written, shadow and PM_CHARGE_UC. Taken before lock. */
@@ -25,6 +28,9 @@ static enum power_charger state = POWER_CHARGER_NONE;
 static enum power_start start = POWER_START_NONE;
 static bool known;
 static bool started;
+static bool ready;          /* the PMIC is set up and its interrupt attached */
+static int irq_ret;         /* hal_pmic_irq_attach()'s result */
+static bool end_key;        /* END was held at the start */
 static bool ended; /* power_charge_end(): no charging until the reset */
 static unsigned int written; /* the code last written to CHARGE_CONTROL, 0 none */
 static uint8_t shadow;      /* the S75's and S68's: the value last written (fact 66) */
@@ -98,6 +104,50 @@ static void pmic_irq(void *arg) {
 	hal_sem_post(&irq_sem);
 }
 
+static int set_up(void) {
+	int ret = hal_pmic_init();
+#ifndef FW89_RAMBOOT
+	/* RAM-boot images never write CHARGE_CONTROL (D38); bit 3 is clear after reset. */
+	if (ret == 0)
+		ret = hal_pmic_charge_bit3_clear();
+#endif
+	if (ret == 0)
+		ret = hal_pmic_irq_masks_init();
+	if (ret < 0)
+		return ret;
+	/* Attached before the status is read, as the stock does (sgold-s66-charging.md facts 1-2): the
+	   line stays high until the read, so an event in between would raise no later edge. */
+	irq_ret = hal_pmic_irq_attach(pmic_irq, NULL);
+	if (irq_ret < 0)
+		hal_log(HAL_LOG_ERR, "charger: PMIC interrupt failed (%d)", irq_ret);
+	ready = true;
+	return 0;
+}
+
+/* Reads and evaluates the status; the first time it also gives the start reason. */
+static int update(void) {
+	uint8_t status[2];
+	int ret = ready ? 0 : set_up();
+	if (ret == 0)
+		ret = hal_pmic_irq_status(status);
+	if (ret < 0)
+		return ret;
+	bool first = !known;
+	known = true;
+	evaluate(status[0], status[1]);
+	if (first) {
+		start = power_start_decide(false, end_key, power_charger());
+		hal_log(HAL_LOG_INFO, "charger: %s at start, start reason %s",
+		        power_charger_name(power_charger()), power_start_name(start));
+	}
+	return 0;
+}
+
+/* A PMIC FW89 doesn't know, or in a RAM boot one it mustn't write: no try will help. */
+static bool foreign(int ret) {
+	return ret == -ENODEV || ret == -EPERM;
+}
+
 int power_charger_init(void) {
 	if (started)
 		return known ? 0 : -1;
@@ -107,47 +157,37 @@ int power_charger_init(void) {
 	hal_sem_init(&irq_sem, 0);
 	hal_sem_init(&queued, 0);
 
-	bool key = hal_keypad_end_held();
+	end_key = hal_keypad_end_held();
 	hal_pmic_charge_uc_low();
-	int ret = hal_pmic_init();
-#ifndef FW89_RAMBOOT
-	/* RAM-boot images never write CHARGE_CONTROL (D38); bit 3 is clear after reset. */
-	if (ret == 0)
-		ret = hal_pmic_charge_bit3_clear();
-#endif
-	if (ret == 0)
-		ret = hal_pmic_irq_masks_init();
-	/* Attached before the status is read, as the stock does (sgold-s66-charging.md facts 1-2): the
-	   line stays high until the read, so an event in between would raise no later edge. */
-	int irq = ret == 0 ? hal_pmic_irq_attach(pmic_irq, NULL) : 0;
-	uint8_t status[2];
-	if (ret == 0)
-		ret = hal_pmic_irq_status(status);
+	int ret = update();
 	if (ret < 0) {
 		hal_log(HAL_LOG_ERR, "charger: PMIC set-up failed (%d), charger unknown", ret);
-		start = power_start_decide(false, key, POWER_CHARGER_NONE);
-		return ret;
+		start = power_start_decide(false, end_key, POWER_CHARGER_NONE);
+		if (foreign(ret))
+			return ret;
+		hal_sem_post(&irq_sem); /* the charger thread tries again */
+		return 0;
 	}
-	known = true;
-	evaluate(status[0], status[1]);
-	start = power_start_decide(false, key, power_charger());
-	hal_log(HAL_LOG_INFO, "charger: %s at start, start reason %s",
-	        power_charger_name(power_charger()), power_start_name(start));
-	if (irq < 0)
-		hal_log(HAL_LOG_ERR, "charger: PMIC interrupt failed (%d)", irq);
-	return irq;
+	return irq_ret;
 }
 
 void power_charger_service(void) {
-	uint8_t status[2];
-
 	hal_sem_wait(&irq_sem);
-	int ret = hal_pmic_irq_status(status);
-	if (ret < 0) {
-		hal_log(HAL_LOG_ERR, "charger: status read failed (%d)", ret);
+	int ret = update();
+	if (ret == 0)
 		return;
-	}
-	evaluate(status[0], status[1]);
+	/* The interrupt's line stays high until the status is read: no other event would come. */
+	hal_log(HAL_LOG_ERR, "charger: status read failed (%d), trying again", ret);
+	uint32_t pause = RETRY_MS;
+	do {
+		hal_msleep(pause);
+		pause = pause * 2 < RETRY_MAX_MS ? pause * 2 : RETRY_MAX_MS;
+		ret = update();
+	} while (ret < 0 && !foreign(ret));
+	if (ret < 0)
+		hal_log(HAL_LOG_ERR, "charger: unknown PMIC (%d)", ret);
+	else
+		hal_log(HAL_LOG_INFO, "charger: status read again");
 }
 
 bool power_charger_known(void) {

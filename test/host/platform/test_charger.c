@@ -29,6 +29,10 @@ static uint8_t regs[256];
 static unsigned int writes[256];
 static unsigned int i2c_ops;
 static bool i2c_fail;
+static int i2c_error = -EIO;
+static unsigned int sleeps, bus_back; /* the bus works again in that sleep */
+static uint32_t slept_ms[16];
+static void (*sleep_hook)(void);
 static bool end_held;
 static unsigned int charge_uc_low;
 static hal_pmic_irq_handler_t irq_handler;
@@ -44,7 +48,7 @@ int hal_i2c_read_reg(uint8_t addr, uint8_t reg, uint8_t *data, size_t n) {
 	(void)addr;
 	i2c_ops++;
 	if (i2c_fail)
-		return -EIO;
+		return i2c_error;
 	for (size_t i = 0; i < n; i++)
 		data[i] = regs[(uint8_t)(reg + i)];
 	return 0;
@@ -54,7 +58,7 @@ int hal_i2c_write_reg(uint8_t addr, uint8_t reg, uint8_t value) {
 	(void)addr;
 	i2c_ops++;
 	if (i2c_fail)
-		return -EIO;
+		return i2c_error;
 	regs[reg] = value;
 	writes[reg]++;
 	return 0;
@@ -64,7 +68,7 @@ int hal_i2c_write(uint8_t addr, const uint8_t *data, size_t n) {
 	(void)addr;
 	i2c_ops++;
 	if (i2c_fail)
-		return -EIO;
+		return i2c_error;
 	for (size_t i = 1; i < n; i++) {
 		uint8_t reg = (uint8_t)(data[0] + i - 1);
 		regs[reg] = data[i];
@@ -72,6 +76,8 @@ int hal_i2c_write(uint8_t addr, const uint8_t *data, size_t n) {
 	}
 	return 0;
 }
+
+static void (*log_hook)(const char *fmt);
 
 void hal_mutex_init(hal_mutex_t *m) {
 	memset(m, 0, sizeof(*m));
@@ -122,11 +128,36 @@ bool hal_sem_timedwait(hal_sem_t *s, uint32_t timeout_ms) {
 	return true;
 }
 
+static unsigned int sem_posts;
+
 void hal_sem_post(hal_sem_t *s) {
+	sem_posts++;
 	s->opaque[0]++;
 }
 
-static void (*log_hook)(const char *fmt);
+void hal_msleep(uint32_t ms) {
+	CHECK(sleeps < 16);
+	if (sleeps < 16)
+		slept_ms[sleeps++] = ms;
+	if (sleep_hook)
+		sleep_hook();
+	if (sleeps >= bus_back)
+		i2c_fail = false;
+}
+
+static unsigned int failure_lines;
+
+static void count_failures(const char *fmt) {
+	failure_lines += strstr(fmt, "failed") != NULL;
+}
+
+/* The bus fails now and works again in the nth sleep from here. */
+static void bus_fails(unsigned int n) {
+	i2c_fail = true;
+	sleeps = failure_lines = 0;
+	bus_back = n;
+	log_hook = count_failures;
+}
 
 void hal_log(enum hal_log_level level, const char *fmt, ...) {
 	va_list ap;
@@ -178,6 +209,13 @@ static void interrupt(uint8_t s1, uint8_t s2) {
 		return;
 	irq_handler(irq_arg);
 	power_charger_service();
+}
+
+static uint32_t next_events(void);
+
+static void still_charger(void) {
+	CHECK_INT(power_charger(), POWER_CHARGER_CHARGER);
+	CHECK_INT(next_events(), 0);
 }
 
 static uint32_t next_events(void) {
@@ -348,13 +386,23 @@ static void test_runtime(void) {
 	CHECK_INT(last.events, POWER_CHARGER_EVT_CHARGER);
 	CHECK_INT(last.state, POWER_CHARGER_CHARGER);
 
-	/* a failed status read changes nothing */
-	i2c_fail = true;
+	/* a failed status read changes nothing, and is tried again without a further interrupt: the
+	   line would raise no other edge. One line in the log, however long it takes. */
+	regs[D1094XX_IRQ_STATUS_1] = 0;
+	bus_fails(9);
+	sleep_hook = still_charger;
 	irq_handler(irq_arg);
 	power_charger_service();
-	i2c_fail = false;
-	CHECK_INT(power_charger(), POWER_CHARGER_CHARGER);
-	CHECK_INT(next_events(), 0);
+	log_hook = NULL;
+	sleep_hook = NULL;
+	CHECK_INT(sleeps, 9);
+	CHECK_INT(slept_ms[0], 100);
+	CHECK_INT(slept_ms[8], 5000);
+	CHECK_INT(failure_lines, 1);
+	CHECK_INT(power_charger(), POWER_CHARGER_NONE);
+	CHECK_INT(next_events(), POWER_CHARGER_EVT_REMOVED);
+	interrupt(1, 0);
+	CHECK_INT(next_events(), POWER_CHARGER_EVT_CHARGER);
 
 	/* overtemperature: logged, queued, then the switch-off */
 	if (setjmp(off_jmp) == 0)
@@ -604,7 +652,42 @@ static void test_end(void) {
 	CHECK_STR(trace(4), "0000");
 }
 
-int main(void) {
+/* The bus fails at the start: the charger thread sets the PMIC up and gives the start reason. */
+static void test_start_fails(void) {
+	reset_pmic();
+	regs[D1094XX_CHARGE_CONTROL] = 0x88;
+	regs[D1094XX_IRQ_STATUS_1] = 0x01;
+	bus_fails(2);
+	CHECK_INT(power_charger_init(), 0);
+	CHECK(!power_charger_known());
+	CHECK_INT(power_charger(), POWER_CHARGER_NONE);
+	CHECK_INT(power_start_reason(), POWER_START_NONE);
+	power_charger_service();
+	log_hook = NULL;
+	CHECK_INT(sleeps, 2);
+	CHECK_INT(failure_lines, 2); /* the start's and the thread's */
+	CHECK(power_charger_known());
+	CHECK_INT(regs[D1094XX_CHARGE_CONTROL], 0x80);
+	CHECK_INT(regs[D1094XX_IRQ_MASK_1], 0x0A);
+	CHECK_INT(regs[D1094XX_IRQ_MASK_2], 0x40);
+	CHECK_INT(power_start_reason(), POWER_START_CHARGER);
+	CHECK_INT(next_events(), POWER_CHARGER_EVT_CHARGER);
+	interrupt(0, 0);
+	CHECK_INT(next_events(), POWER_CHARGER_EVT_REMOVED);
+}
+
+/* A PMIC that isn't FW89's to write: no thread, no tries. */
+static void test_start_foreign(void) {
+	reset_pmic();
+	i2c_error = -EPERM;
+	bus_fails(1);
+	CHECK_INT(power_charger_init(), -EPERM);
+	CHECK_INT(sem_posts, 0);
+	CHECK(!power_charger_known());
+	log_hook = NULL;
+}
+
+int main(int argc, char **argv) {
 	end_held = false;
 	test_eval();
 	test_start();
@@ -615,6 +698,13 @@ int main(void) {
 	i2c_fail = false;
 	CHECK_INT(hal_pmic_init(), 0);
 	CHECK_INT(hal_pmic_id(), 0x85);
+	if (argc > 1) { /* power_charger_init() runs once in a process */
+		if (!strcmp(argv[1], "foreign"))
+			test_start_foreign();
+		else
+			test_start_fails();
+		return check_result("test_charger start");
+	}
 	test_guard();
 	test_runtime();
 	test_request();

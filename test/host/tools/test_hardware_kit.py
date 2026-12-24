@@ -57,6 +57,8 @@ class HardwareKit(unittest.TestCase):
             (gen.parent / 'packages/obj').mkdir(parents=True)
             for n in ('clock.elf', 'codecs.so', 'video.pkg89'):
                 (gen.parent / 'packages' / n).touch()
+            (gen.parent / 'packages/packages.txt').write_text('clock.elf\ncodecs.so\nvideo.pkg89\n')
+            (gen.parent / 'packages/dropped.elf').touch()  # an earlier build's
             (gen / 'fw89_embedded.h').write_text('resources_e71[] resources_el71[]')
             board = root / 'build/e71-debug/gen'
             board.mkdir(parents=True)
@@ -175,6 +177,9 @@ class HardwareKit(unittest.TestCase):
         root = Path(temp.name)
         (root / 'vkp').mkdir()
         (root / 'vkp/build.py').touch()
+        self.readme = root / 'emu/README.txt'
+        self.readme.parent.mkdir()
+        self.readme.write_text('old\nrest\n')
         with patch.object(sys, 'argv', ['kit.py', '--kit', str(root), '--quick', *args]), \
                 patch.multiple(kit, ROOT=root, commit=lambda: 'test', say=lambda msg: None,
                                base=lambda *args, **kwargs: root,
@@ -209,10 +214,13 @@ class HardwareKit(unittest.TestCase):
         self.assertEqual(self.commands, [['build', '--board', 's68', '--ram', '--debug']])
         self.assertFalse(self.debug_flash)
         self.assertIn('sdcard/s68/fw89.img', self.files)
+        self.assertEqual(self.readme.read_text(), 'old\nrest\n')
 
     def test_emu(self):
         self.plan('--board', 'e71', '--emu-only')
         self.assertEqual([cmd[0] for cmd in self.commands], ['build', 'flash'])
+        self.assertRegex(self.readme.read_text(),
+                         r'^FW89 in the emulator \(pmb887x-emu\), built \d{4}-\d\d-\d\d from FW89 test, [^\n]*\nrest\n$')
         self.assertFalse(self.debug_flash)
         self.assertEqual(self.files, {'emu/fw89-e71-emu.bin'})
 

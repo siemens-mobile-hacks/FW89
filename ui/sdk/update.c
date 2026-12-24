@@ -312,6 +312,7 @@ int fw89_update_install(const char *path, const char **why) {
 	/* powerd is slow to answer, but has the request. */
 	if (ret == -ETIMEDOUT)
 		ret = 0;
+	static_assert(POWERD_UPDATE_PERCENT == 30, "update.battery names the level");
 	*why = ui_tr(ret == -EAGAIN ? "update.battery" : "update.cant_start");
 out:
 	free(u);

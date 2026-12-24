@@ -944,7 +944,7 @@ static void request(const struct bus_msg *m, int len, uint32_t now) {
 		case POWERD_REQ_UPDATE:
 			if (!update.program)
 				ret = -EINVAL;
-			else if (P.bat.percent < POWERD_UPDATE_PERCENT && !P.bat.charging)
+			else if (!policy_update_allowed(&P.bat))
 				ret = -EAGAIN;
 			else {
 				if (answer)
@@ -1310,6 +1310,7 @@ static int leave_mark(const char *path) {
    each, so that only a step that hangs is one for the watchdog. */
 static void wind_down(const char *reason, bool restart) {
 	pthread_mutex_lock(&shutdown_lock); /* never unlocked: one switch-off */
+	power_charge_end(); /* no charge checks from here on */
 	vibration_shutdown();
 	struct powerd_shutdown s = {.restart = restart};
 	snprintf(s.reason, sizeof(s.reason), "%s", reason);

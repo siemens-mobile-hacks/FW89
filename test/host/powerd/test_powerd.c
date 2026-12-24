@@ -1383,6 +1383,18 @@ static void test_lock_screen_off(void) {
 	CHECK(policy_screen_off_in(&p, 0, 24000) == POLICY_ACT_SCREEN);
 }
 
+/* updater_run() ends charging, so a charger doesn't make up for a low battery. */
+static void test_update_level(void) {
+	for (int charging = 0; charging <= 1; charging++) {
+		struct powerd_battery b = {.charging = charging};
+		CHECK(!policy_update_allowed(&b));
+		b.percent = POWERD_UPDATE_PERCENT - 1;
+		CHECK(!policy_update_allowed(&b));
+		b.percent = POWERD_UPDATE_PERCENT;
+		CHECK(policy_update_allowed(&b));
+	}
+}
+
 int main(void) {
 	power_battery_profile(&prof);
 	CHECK(prof.points >= 2);
@@ -1407,6 +1419,7 @@ int main(void) {
 	test_inhibited_supply();
 	test_dip_with_supply();
 	test_wait_for_cooling();
+	test_update_level();
 	test_charge_display();
 	test_start_outlier();
 	test_diag();
