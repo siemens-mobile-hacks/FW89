@@ -272,9 +272,9 @@ void ui_mtfield_draw(
         struct ui_mtfield *f, const struct mt *m, const char *prefix, enum ui_color prefix_color);
 /* The strip under an input: the key's letters while one is pending, the key hints otherwise. */
 lv_obj_t *ui_mtstrip_create(lv_obj_t *parent);
-/* The key legend; hash and hold_hash replace the # and hold # hints when not NULL. */
-void ui_mtstrip_update(
-        lv_obj_t *strip, const struct mt *m, const char *hash, const char *hold_hash);
+/* What #, held # and held * do is for the key hints alone. */
+void ui_mtstrip_update(lv_obj_t *strip, const struct mt *m, const char *hash, const char *hold_hash,
+        const char *hold_star);
 
 /* A panel element (fw89/ui.h, ui/widgets/panel.c); element 0 is the panel's root column. */
 enum ui_el_kind {
@@ -537,7 +537,7 @@ void ui_editor_build(fw89_screen *s);
 bool ui_editor_key(fw89_screen *s, const struct fw89_key *k);
 void ui_editor_tick(fw89_screen *s);
 void ui_editor_free(fw89_screen *s);
-void ui_editor_insert(fw89_screen *s, const char *sym);
+bool ui_editor_insert(fw89_screen *s, const char *sym);
 /* The editor's text state (NULL on another screen). */
 const struct mt *ui_editor_mt(fw89_screen *s);
 void ui_symbols_open(fw89_screen *s);

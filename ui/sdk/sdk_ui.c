@@ -949,7 +949,7 @@ static const struct settings_key sys_keys[] = {
         SETTINGS_KEY_BOOL(SYS_CPU_TRIAL, "cpu_208_trial", 0),
         SETTINGS_KEY_BOOL(SYS_T9, "t9", 0),
         SETTINGS_KEY_BOOL(SYS_T9_LEARN, "t9_learn", 1),
-        SETTINGS_KEY_BOOL(SYS_T9_NEXT, "t9_next", 1),
+        SETTINGS_KEY_BOOL(SYS_T9_NEXT, "t9_next", 0),
         SETTINGS_KEY_STR(SYS_THEME, "theme", "", UI_THEME_VARIANT_MAX), /* "ID/dark", "ID/light" */
 };
 

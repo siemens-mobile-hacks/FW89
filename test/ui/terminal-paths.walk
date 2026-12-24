@@ -6,8 +6,7 @@ key center
 key 6
 expect terminal/console
 type 22231                  # cd and a space
-key star
-key center                  # /
+type 0000000000000          # 0 cycled to its 13th character, /
 key center
 type 5557777                # ls
 key center

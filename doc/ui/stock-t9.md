@@ -1,49 +1,106 @@
-# The stock T9 editor (EL71 v45, x75 family)
+# The stock's text input (EL71 v45, S75 v40)
 
-Facts about the predictive editor of the Siemens x75 stock firmware. They come from the English
-language pack of the EL71 v45 firmware and from the public user guides of the S75, SL75 (the
-EL71) and CX65. The stock texts are paraphrased here; none is copied. What FW89 does with them is
-in [README.md](README.md#predictive-text-t9) and D139.
+What the keys of the Siemens x75 editor do. The facts were measured by pressing keys on the EL71 v45
+and S75 v40 stocks in pmb887x-emu and reading the text and the mode icon, and traced in the EL71 v45
+code (Ghidra `/EL71`; the addresses are below). The two stocks agree wherever both were tried, except
+in the symbol table's layout. FW89 gives the same results for the same keys (D139);
+[README.md](README.md#multi-tap-editor) describes its editor and lists the differences.
 
-## Facts
+## Case
 
-| # | Fact | Where |
+| Mode | Meaning |
+|---|---|
+| `abc` | small letters |
+| `Abc` | a capital for the next letter only, then `abc`. It comes by itself at the start of a sentence, and `#` asks for it anywhere, also inside a word |
+| `ABC` | capitals until the mode is changed |
+| `123` | digits |
+
+- After a change of the text, `abc` and `Abc` are worked out again: `Abc` at the start of the text,
+  after blanks alone, after `. ! ? :` and at least one blank, and right after `¿` or `¡`; else `abc`.
+  A cursor move doesn't work it out again.
+- An `Abc` asked for with `#` waits over a space and a cursor move.
+- `#` in `abc` straight after a capital gives `ABC`, not `Abc`: `Abc`, a letter, `#` is the way to
+  the lock.
+
+## The # key
+
+A short `#` commits a letter being chosen and steps on. Without a T9 dictionary: `abc`, `Abc`, `123`,
+`abc`… With one, a run of `#` goes through the rest of the method it starts in, then the other method,
+then `123`; from `123` on it is `abc`, `Abc`, `T9abc`, `T9Abc`, `123`. `ABC` goes to `abc`.
+
+| Start | The next presses |
+|---|---|
+| `abc` | Abc, T9abc, T9Abc, 123, abc |
+| `T9abc` | T9Abc, abc, Abc, 123, abc, Abc, T9abc |
+| `T9Abc` | abc, Abc, 123, abc, Abc, T9abc, T9Abc, 123 |
+| `123` | abc, Abc, T9abc, T9Abc, 123 |
+
+These runs are from the message editor. Once, in a contact's name in Russian, right after the held
+`#` list, a run went from `Абв` straight to the T9 modes and from `123` to T9 first. `T9ABC` was not
+stepped on from. In an open T9 word `#` changes the case of its next letter and leaves it open. The
+method last used, T9 or not, is where later editors start.
+
+<a id="entry-modes"></a>**Entry modes.** A held `#` lists `abc`, `Abc`, `ABC`, `T9abc`, `T9Abc`,
+`T9ABC`, `123` (without a dictionary, no T9 ones), with the cursor on the current one. The keys
+`1`–`7` choose directly.
+
+## Other keys
+
+| Key | Short | Held |
 |---|---|---|
-| 1 | The stock's T9 help says to press each key once per letter and to type to the end of a word before correcting it. | language pack, `0xa15f55cb`, `0xa15f5600` (and a second copy of the help at `0xa15d8144`) |
-| 2 | The help's key list: one key, drawn with the private-use glyph U+E418, gives the next matching word; `1` is space; a key drawn with U+E406 is backspace; `0` is punctuation. | `0xa15f569e`–`0xa15f56d1`; U+E418 also at `0xa15f5677` and `0xa15d81f2` |
-| 3 | The second copy adds that `*` opens the symbol table and `#` switches the edit mode. | `0xa15d8215` |
-| 4 | The guides draw the next-word key as a display (soft) key with a symbol and the backspace as the clear key, which on the x75 is the right display key in the editor. So the next-word key is the left display key. Inferred from the guides; no stock code was traced to confirm the side. | S75 and CX65 guides, "T9 word suggestions" |
-| 5 | A soft key labelled "Spell" removes the last suggestion and lets the user enter the word letter by letter; "Save" then adds it to the T9 dictionary. The editor asks for it with a "Please spell word:" prompt. | guides; language pack `0xa15c0f10` ("Spell"), `0xa15c03db` |
-| 6 | A space, `0` (a full stop followed by a space) or moving right ends a word. Inside a word `0` stands for an apostrophe or a hyphen. | CX65 guide |
-| 7 | The clear key deletes the character before the cursor and shows the next possible word for the keys left; held, it deletes the whole word. | S75 and CX65 guides |
-| 8 | A short `#` cycles abc, Abc, T9abc, T9Abc and 123, and the mode shows on the top line ("T9Abc"). A held `#` lists every input mode. | S75 guide |
-| 9 | A short `*` opens the special characters; a held `*` opens the input menu: input language, mark text, copy and insert, and "Text input with T9". | S75 and SL75 guides |
-| 10 | Whether editors start in T9 is a setting ("T9 preferred"), with the T9 language and the T9 database's import and export next to it. | language pack `0xa15c1327`, `0xa15d3101`, `0xa15e835f` |
-| 11 | In multi-tap `1` is space and a second `1` a line break. | S75 guide ([README.md](README.md#multi-tap-editor) has the stock tables) |
+| `2`–`9` | letters, about 1 s to choose | the digit |
+| `1` | space, newline, `1` | `1` |
+| `0` | `.,?!'"0+-()@/:_` | `0` |
+| `*` | the symbol table; `*` again closes it | Options: mark text, copy, insert, *Input language* (*Automatic* and the languages) |
+| Right softkey | the character before the cursor | the word before it, with the blank in front of it |
+| Left, Right | one character | one word |
 
-## The input variants list
+A held Clear, Left or Right does only the held action, and repeats it after more than a second.
 
-The stock's held `#` list as far as the sources show it, and what FW89 does, which matches it (D139):
+**Symbol table.** The cursor starts on `.` (EL71) or `*` (S75). `↵` is a newline. Down onto a short
+last row goes to its last symbol.
 
-| What | Stock | FW89 |
-|---|---|---|
-| Entries | "all input variants" (S75 guide, fact 8): the variants the short `#` steps through | abc, Abc, T9abc, T9Abc, 123 |
-| Order | the short `#` cycle's: abc, Abc, T9abc, T9Abc, 123 (S75 guide) | the same |
-| Labels | the top line's mode names, `T9Abc` (S75 guide) | the pill's: the case label with `T9` in front, `абв`/`Абв` in Russian |
-| Selected | not found | the current variant (an `ABC` field selects `Abc` or `T9Abc`) |
-| On select | the editor continues in that variant (guide; not traced in code) | sets the case and turns T9 on or off (kept for later editors, as `#`); `123` keeps T9 as it was |
+- EL71, nine columns: `↵_!?@,'"¤`, `();:.-+&%`, `*=<>/€£$¥`, `[]{}\~^¿¡`, `§#|ΓΔΘΛΞΠ`, `ΣΦΨΩ`.
+- S75, eight columns: `↵¿¡_;.,?`, `!+-"':*/`, `()¤¥$£€@`, `\&#[]{}%`, `~<=>|^§Γ`, `ΔΘΛΞΠΣΦΨ`, `Ω`.
 
-The guides name no `ABC` variant in the x75 editor, so the list has none. The English language
-pack has no strings for the list: the mode names are not text there (the `abc`, `Abc`, `ALPHA`
-strings near `0xa15e05a5` are the browser's input labels, and `0xa15f4fd8` onward lists the
-Chinese input methods, T9 Pinyin to T9 English). Two strings, "T9 off ... T9" and
-"T9 ... T9 off" (`0xa15c1506`, `0xa15c1514`), may belong to a T9 switch but were not traced.
+## T9
+
+- One press per letter. The left softkey shows the next word. After the last one comes a blank of the
+  word's length, then the first again.
+- Keys without a word: the first key that fails is kept as a blank and more letters are ignored.
+- While the blank shows, the right softkey is *Spell*: a field "Please spell word:" of up to 32
+  characters, whose text replaces the word. Cancel returns to the first word. Leaving the blank in any
+  other way removes it.
+- Clear takes the last key back.
+- `1` ends the word with a space; a quick second `1` makes that a newline.
+- `0` keeps the word open and adds a mark, `Good.`, which the next keys settle: `55` gives `Good'll`,
+  `843` gives `Good.the`. A quick second `0` ends the word and goes on through key 0's characters (`,`).
+- A held digit takes back the letter its press added, ends the word and adds the digit: `if5`.
+- Left in an open word ends it and goes to its start; Right ends it. Otherwise they move one character,
+  but a known word that the cursor reaches the end of (Left) or stands in front of (Right) opens again,
+  so it can be changed or shortened. Words the dictionary lacks are passed character by character.
+- A capital belongs to its place in the word and stays for every candidate.
+
+## Code (EL71 v45)
+
+| Function | Address |
+|---|---|
+| `EditCtrl_HandleModeKey` (`#` and `*`, short and held) | `0xa0a1ea4e` |
+| `EditCtrl_GetNextInputMode` (the `#` cycle) | `0xa0a1e6cc` |
+| `EditCtrl_CalcAutoCaseMode`, `EditCtrl_UpdateCaseMode` | `0xa0a1d5f4`, `0xa0a1df44` |
+| `EditMultitap_OnKey`, `EditDigitMode_OnKey` | `0xa0af8fbe`, `0xa0af9226` |
+| `EditT9_OnKey`, `EditT9_HandleTextKey` | `0xa0afa54c`, `0xa0afa1ee` |
+| `EditT9_NextCandidate`, `EditT9_EndWord` | `0xa0afa154`, `0xa0af9e92` |
+| `EditT9_MoveCursorLeft`, `EditT9_MoveCursorRight`, `EditT9_LoadWordAtCursor` | `0xa0afa482`, `0xa0afa4f0`, `0xa0afa412` |
+| `EditGui_InputMethodList_OnKey` (the entry modes) | `0xa0a24fde` |
+| `EditGui_CreateSpellDialog` | `0xa0a2362e` |
+| `EditGui_SymbolTable_OnKey`, `EditSymbols_GetDefaultIndex` | `0xa0a25130`, `0xa0af81da` |
+| `EditField_DeletePreviousWord` | `0xa0afcf56` |
 
 ## Not found
 
-- The stock code that handles the editor's keys was not traced, so the side of the next-word key
-  (fact 4), the behaviour when no word matches, and what the left key shows between words are
-  not confirmed from code. The glyphs U+E418 and U+E406 were not mapped to pictures.
-- Whether the stock ever offers next-word suggestions: FW89's are its own (D139).
-- Which entry the held `#` list selects when it opens, and whether the stock draws its entries as
-  text or icons: the list's code was not traced and the guides show no picture of it.
+- How the code's `#` cycle leads to the runs measured in the message editor: read alone, it gives the
+  order seen once in the contact's name.
+- Which marks and endings T9 has after `0` beyond those above, and all of them in Russian.
+- Whether *Spell* saves the word: the code sends it to the user dictionary, the phone was not checked.
+- Whether the stock ever offers a next word: FW89's are its own.

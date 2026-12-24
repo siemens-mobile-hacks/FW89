@@ -433,6 +433,7 @@ target_link_options(test_camera_photo PRIVATE ${UI_SANITIZE})
 add_test(NAME ui.camera_photo COMMAND test_camera_photo)
 
 add_executable(test_t9 test_t9.c "${FW89_ROOT}/ui/textinput/t9.c"
+	"${FW89_ROOT}/ui/textinput/t9word.c"
 	"${FW89_ROOT}/ui/textinput/multitap.c")
 add_dependencies(test_t9 ui_host_assets_el71)
 set_target_properties(test_t9 PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)

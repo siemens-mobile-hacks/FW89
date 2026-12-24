@@ -170,7 +170,7 @@ static void draw_line(fw89_screen *s) {
 	lv_obj_set_height(t->inbox, lines * line);
 	lv_obj_set_hidden(t->strip, t->m.pend < 0);
 	if (t->m.pend >= 0)
-		ui_mtstrip_update(t->strip, &t->m, NULL, NULL);
+		ui_mtstrip_update(t->strip, &t->m, NULL, NULL, NULL);
 
 	if (s->header)
 		fw89_title_pill(s, mt_mode_label(&t->m));
@@ -211,6 +211,7 @@ static void submit(fw89_screen *s) {
 	}
 	mt_init(&t->m, "", t->m.lang, LINE_CHARS, false);
 	t->m.mode = mode;
+	t->m.autocase = false;
 	t->pending_draw = true;
 	t->back = 0;
 	draw_line(s);
@@ -249,9 +250,7 @@ bool ui_term_key(fw89_screen *s, const struct fw89_key *k) {
 		if (press)
 			mt_digit(m, d, ui_ms(), UI_MOTION_MULTITAP_COMMIT_MS);
 		else if (k->type == FW89_KEY_LONG && m->pend == d && m->mode != MT_DIGITS) {
-			char dig[2] = {(char)('0' + d), 0};
-			mt_erase(m);
-			mt_insert(m, dig);
+			mt_hold_digit(m, d);
 		} else
 			return true;
 		draw_line(s);
@@ -259,9 +258,9 @@ bool ui_term_key(fw89_screen *s, const struct fw89_key *k) {
 	}
 	if (k->code == FW89_KC_HASH) {
 		if (press)
-			mt_next_mode(m);
+			mt_next_mode(m, false);
 		else if (k->type == FW89_KEY_LONG)
-			mt_next_lang(m);
+			mt_set_lang(m, m->lang == MT_RU ? MT_EN : MT_RU);
 		else
 			return true;
 		draw_line(s);
@@ -510,6 +509,7 @@ void fw89_terminal(fw89_screen *s, const struct fw89_term_def *def) {
 		LV_ASSERT_MALLOC(t);
 		mt_init(&t->m, "", MT_EN, LINE_CHARS, false);
 		t->m.mode = MT_LOWER;
+		t->m.autocase = false;
 		t->out = lv_malloc(OUT_BYTES * 2 + 1);
 		LV_ASSERT_MALLOC(t->out);
 		t->out[0] = '\0';
@@ -554,6 +554,7 @@ void fw89_term_set_line(fw89_screen *s, const char *text, unsigned cursor) {
 	uint8_t mode = t->m.mode;
 	mt_init(&t->m, text, t->m.lang, LINE_CHARS, false);
 	t->m.mode = mode;
+	t->m.autocase = false;
 	t->m.cur = cursor < t->m.len ? cursor : t->m.len;
 	draw_line(s);
 }
