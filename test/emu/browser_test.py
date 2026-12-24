@@ -287,20 +287,20 @@ def check(a, base):
     if subprocess.run(FW89 + ['flash', '--board', a.board, '--debug', '--base', base,
                            '--no-samples', '--out', str(flash)], cwd=ROOT, stdout=subprocess.DEVNULL,
                       stderr=subprocess.STDOUT).returncode != 0:
-        return ['flash failed'], 'no flash'
+        return ['flash failed'], 'no flash', False
     rundir = ROOT / 'build/run' / name
     run(EMU + ['start', name, '--device', f'siemens-{a.board}', '--flash', str(flash), '--serial'] +
         (['--gsm-gsmtap', '127.0.0.1'] if os.environ.get('FW89_GSMTAP') else []))
     summary = []
     try:
         if not emu_ok('wait', name, '--serial', r'fw89_main: bus OK', '--timeout', 90):
-            return ['no "fw89_main: bus OK"'], 'boot'
+            return ['no "fw89_main: bus OK"'], 'boot', False
         phone = Phone(name, a.board)
         if b'input: END held at start' in phone.log.read_bytes() and not phone.wait(
                 re.compile(rb'input: END released\r?\n'), 0, timeout=60):
-            return ['no "input: END released"'], 'boot'
+            return ['no "input: END released"'], 'boot', False
         if not boot_screen_gone(name):
-            return ['the boot screen stayed up, or "Battery low" came up'], 'boot'
+            return ['the boot screen stayed up, or "Battery low" came up'], 'boot', False
         # The stack: the loopback device with its address, up.
         if err := console(phone, ['net', 'status'], r'net: if lo 127\.0\.0\.1/8 RUNNING mtu \d+'):
             failures.append(err)
