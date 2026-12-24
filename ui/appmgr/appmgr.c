@@ -1753,7 +1753,7 @@ static void dispatch(const struct fw89_key *k) {
 	if (UI_SHELL_ONLY && (k->role == FW89_ROLE_VOLUME_UP || k->role == FW89_ROLE_VOLUME_DOWN ||
 	        k->role == FW89_ROLE_PLAY_PAUSE))
 		return;
-	if (ui_sysmodal_get() == UI_SYS_ALARM) {
+	if (!UI_SHELL_ONLY && ui_sysmodal_get() == UI_SYS_ALARM) {
 		ui_alarm_key(k);
 		return;
 	}

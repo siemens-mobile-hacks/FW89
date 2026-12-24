@@ -15,12 +15,6 @@
 
 #define NS INT64_C(1000000000)
 
-static int64_t mono_ns(void) {
-	struct timespec ts;
-	clock_gettime(CLOCK_MONOTONIC, &ts);
-	return ts.tv_sec * NS + ts.tv_nsec;
-}
-
 static uint32_t word(const uint8_t *p) {
 	return (uint32_t)p[0] << 24 | (uint32_t)p[1] << 16 | (uint32_t)p[2] << 8 | p[3];
 }
@@ -52,6 +46,21 @@ int sntp_decode(const uint8_t *r, size_t n, const uint8_t cookie[8], int64_t ela
 	int64_t transit = elapsed_ns - (tx - rx);
 	*utc_ns = tx + (transit > 0 ? transit / 2 : 0);
 	return 0;
+}
+
+#ifdef FW89_SGOLD_SHELL
+/* The SGOLD shell's NuttX is built without the resolver. */
+int sntp_fetch(const char *host, uint16_t port, int64_t *offset_ns) {
+	(void)host;
+	(void)port;
+	(void)offset_ns;
+	return -ENETUNREACH;
+}
+#else
+static int64_t mono_ns(void) {
+	struct timespec ts;
+	clock_gettime(CLOCK_MONOTONIC, &ts);
+	return ts.tv_sec * NS + ts.tv_nsec;
 }
 
 static int random_bytes(uint8_t *out, size_t n) {
@@ -122,3 +131,4 @@ int sntp_fetch(const char *host, uint16_t port, int64_t *offset_ns) {
 	freeaddrinfo(list);
 	return rc;
 }
+#endif

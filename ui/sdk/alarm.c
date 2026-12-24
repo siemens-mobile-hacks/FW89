@@ -85,6 +85,8 @@ static bool complete(const char *path, void *ctx) {
 
 static int load(void) {
 	char path[128];
+	if (UI_SHELL_ONLY)
+		return -ENOSYS;
 	if (loaded)
 		return load_err;
 	if (ui_power.starting)

@@ -60,6 +60,10 @@ static const uint8_t default_tone[FW89_RINGTONE_USES] = {
 static fw89_settings *st;
 
 static fw89_settings *store(void) {
+	if (UI_SHELL_ONLY) {
+		errno = ENOSYS;
+		return NULL;
+	}
 	if (!st && ui_power.starting)
 		errno = EAGAIN; /* /data may not be there yet */
 	else if (!st)
