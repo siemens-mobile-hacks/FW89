@@ -64,6 +64,7 @@ fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_video.c" video)
 fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_viewer.c" viewer)
 fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_terminal.c" terminal)
 fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_j2me.c" j2me)
+fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_icon_art.c" icon_art)
 file(GLOB sdk_srcs "${FW89_ROOT}/sdk/src/*.c")
 # Stubs for an image whose documents package carries the archive readers (D131).
 list(FILTER sdk_srcs EXCLUDE REGEX "/archive_none\\.c$")
@@ -81,7 +82,7 @@ foreach(board el71 s75)
 	target_compile_options(ui_host_assets_${board} PRIVATE -w)
 
 	set(name ui_host_${board})
-	add_executable(${name} runner.c launcher.c "${FW89_ROOT}/apps/developer/developer.c"
+	add_executable(${name} runner.c launcher.c module_start.c "${FW89_ROOT}/apps/developer/developer.c"
 		"${FW89_ROOT}/apps/usb/usb.c" ${FW89_UI_SOURCES} ${sdk_srcs}
 		${ui_srcs_extra} "${CMAKE_CURRENT_BINARY_DIR}/apps_table.c" "${gen}/ui_tokens.h")
 	set_target_properties(${name} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
@@ -95,7 +96,8 @@ foreach(board el71 s75)
 	target_compile_definitions(${name} PRIVATE _POSIX_C_SOURCE=200809L _DEFAULT_SOURCE)
 	target_compile_options(${name} PRIVATE -g -O1 ${UI_WARNINGS} ${UI_SANITIZE})
 	target_link_options(${name} PRIVATE ${UI_SANITIZE}
-		-Wl,--wrap=fw89_ussd_send,--wrap=fw89_ussd_get,--wrap=fw89_ussd_reply,--wrap=fw89_ussd_cancel)
+		-Wl,--wrap=fw89_ussd_send,--wrap=fw89_ussd_get,--wrap=fw89_ussd_reply,--wrap=fw89_ussd_cancel
+		-Wl,--wrap=module_load,--wrap=module_unload,--wrap=module_entry,--wrap=module_name,--wrap=module_code)
 	target_link_libraries(${name} PRIVATE ui_host_assets_${board} ui_host_lvgl ui_host_png
 		${ui_link})
 	add_dependencies(${name} fw89_build_info_${board})
@@ -204,6 +206,27 @@ foreach(board el71 s75)
 	set_tests_properties(ui.icons_clean.${board} PROPERTIES FIXTURES_SETUP icon_packs_${board})
 	set_tests_properties(ui.icons.${board} PROPERTIES
 		FIXTURES_REQUIRED icon_packs_${board} RESOURCE_LOCK schemes_${board})
+	# The packs' pictures and choice without Settings (icon_art.c), with the real settings store.
+	set(iname ui_icon_art_${board})
+	set(iart "${CMAKE_CURRENT_BINARY_DIR}/icon-art-${board}")
+	add_executable(${iname} runner.c icon_art.c ${FW89_UI_SOURCES} ${sdk_srcs} ${ui_srcs_extra}
+		"${CMAKE_CURRENT_BINARY_DIR}/apps_table_icon_art.c" "${gen}/ui_tokens.h")
+	add_dependencies(${iname} fw89_build_info_${board})
+	set_target_properties(${iname} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+	target_include_directories(${iname} PRIVATE ${dirs})
+	target_compile_definitions(${iname} PRIVATE _POSIX_C_SOURCE=200809L _DEFAULT_SOURCE
+		ICONS_DIR="${iart}/icons" SCHEMES_DIR="${iart}/themes" TEST_SETTINGS_DIR="${iart}")
+	target_compile_options(${iname} PRIVATE -g -O1 ${UI_WARNINGS} ${UI_SANITIZE})
+	target_link_options(${iname} PRIVATE ${UI_SANITIZE}
+		-Wl,--wrap=settings_open,--wrap=lv_draw_image,--wrap=ui_pack_pixels)
+	target_link_libraries(${iname} PRIVATE ui_host_assets_${board} ui_host_lvgl ui_host_png
+		${ui_link})
+	add_test(NAME ui.icon_art_clean.${board} COMMAND "${CMAKE_COMMAND}" -E rm -rf "${iart}")
+	add_test(NAME ui.icon_art.${board} COMMAND ${iname} --walk "${FW89_ROOT}/test/ui/icon-art.walk"
+		--root "${FW89_ROOT}" --out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}")
+	set_tests_properties(ui.icon_art_clean.${board} PROPERTIES FIXTURES_SETUP icon_art_${board})
+	set_tests_properties(ui.icon_art.${board} PROPERTIES FIXTURES_REQUIRED icon_art_${board}
+		ENVIRONMENT "ASAN_OPTIONS=detect_leaks=0:exitcode=99;UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1:exitcode=98")
 	# The folder picker through Settings → Storage → Screenshots (test/ui/folder-pick.walk).
 	add_test(NAME ui.folder_pick.${board} COMMAND ${sname} --walk "${FW89_ROOT}/test/ui/folder-pick.walk"
 		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix folder-pick-
@@ -217,6 +240,8 @@ foreach(board el71 s75)
 		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix cpu-
 		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
 	add_test(NAME ui.launcher.${board} COMMAND ${name} --walk "${FW89_ROOT}/test/ui/launcher.walk"
+		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}")
+	add_test(NAME ui.modules.${board} COMMAND ${name} --walk "${FW89_ROOT}/test/ui/modules.walk"
 		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}")
 	add_test(NAME ui.shell.${board} COMMAND ${name} --walk "${FW89_ROOT}/test/ui/shell.walk"
 		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix shell-
@@ -335,6 +360,8 @@ foreach(board el71 s75)
 	add_test(NAME ui.terminal.${board} COMMAND ${tname} --walk "${FW89_ROOT}/test/ui/terminal.walk"
 		--root "${FW89_ROOT}" --out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix terminal-
 		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
+	add_test(NAME ui.held_keys.${board} COMMAND ${tname} --walk "${FW89_ROOT}/test/ui/held-keys.walk"
+		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}")
 	add_test(NAME ui.terminal_paths.${board} COMMAND ${tname} --walk "${FW89_ROOT}/test/ui/terminal-paths.walk"
 		--root "${FW89_ROOT}" --out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix terminal-
 		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
@@ -371,10 +398,28 @@ foreach(board el71 s75)
 	add_test(NAME ui.j2me.${board} COMMAND ${jname} --walk "${FW89_ROOT}/test/ui/j2me.walk"
 		--root "${FW89_ROOT}" --out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix j2me-
 		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
+	# A CLDC program's output, with javad and a model of the VM (java_model.c).
+	set(oname ui_j2me_output_${board})
+	add_executable(${oname} runner.c java_model.c ${FW89_UI_SOURCES} ${sdk_srcs}
+		"${FW89_ROOT}/services/java/src/javad.c"
+		"${FW89_ROOT}/apps/j2me/j2me.c" "${FW89_ROOT}/apps/j2me/icon.c" ${ui_srcs_extra}
+		"${CMAKE_CURRENT_BINARY_DIR}/apps_table_j2me.c" "${gen}/ui_tokens.h")
+	add_dependencies(${oname} fw89_build_info_${board})
+	set_target_properties(${oname} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+	target_include_directories(${oname} PRIVATE ${dirs} "${FW89_ROOT}/services/java/src")
+	target_compile_definitions(${oname} PRIVATE _POSIX_C_SOURCE=200809L _DEFAULT_SOURCE)
+	target_compile_options(${oname} PRIVATE -g -O1 ${UI_WARNINGS} ${UI_SANITIZE})
+	target_link_options(${oname} PRIVATE ${UI_SANITIZE} -Wl,--wrap=ui_core_tick)
+	target_link_libraries(${oname} PRIVATE ui_host_assets_${board} ui_host_lvgl ui_host_png
+		${ui_link})
+	add_test(NAME ui.j2me_output.${board} COMMAND ${oname}
+		--walk "${FW89_ROOT}/test/ui/j2me-output.walk"
+		--root "${FW89_ROOT}" --out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix j2me-output-
+		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
 	set_tests_properties(ui.shell.${board} ui.idle.${board} ui.calls.${board}
 	                     ui.settings.${board} ui.folder_pick.${board} ui.cpu.${board} ui.browser.${board}
 	                     ui.browser_https.${board} ui.browser_clock.${board} ui.pictures.${board}
-	                     ui.j2me.${board} ui.viewer.${board} ui.terminal.${board} ui.terminal_paths.${board}
+	                     ui.j2me.${board} ui.j2me_output.${board} ui.viewer.${board} ui.terminal.${board} ui.terminal_paths.${board}
 		PROPERTIES ENVIRONMENT
 		"ASAN_OPTIONS=detect_leaks=0:exitcode=99;UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1:exitcode=98")
 	fw89_host_board_sources("${board_gen}" "${before}" PLATFORM)

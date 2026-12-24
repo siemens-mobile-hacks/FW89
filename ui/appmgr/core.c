@@ -240,6 +240,7 @@ static int command(int argc, char *argv[]) {
 	}
 	if (!strcmp(cmd, "ui-resume")) {
 		paused = false;
+		ui_appmgr_keys_lost();
 		lv_obj_invalidate(lv_layer_top());
 		ui_rebuild_all();
 		printf("ui-resume: OK\n");

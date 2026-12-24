@@ -23,6 +23,8 @@
  *   key NAME[:long|:MS]  a role (soft_left, center, up, end, app_switcher, volume_up, ...) or
  *                        0-9, star, hash; held 120 ms, 1500 ms with :long or MS ms, as the
  *                        emulator does
+ *   down NAME, up NAME   (host) only a key's press, or only its release: something can happen
+ *                        between them, or one of them be missing
  *   type DIGITS          one short key per digit
  *   wait MS              time passes (a fifth of it in real time too, for an app's thread)
  *   shot NAME            the screen must equal GOLDENS/<P>NAME.png (--update writes it)
@@ -775,6 +777,12 @@ int main(int argc, char *argv[]) {
 				printf("px: %s:%d %s %s px %lu changed %lu areas %u:%s\n", walk, lineno, av[1],
 				        path, (unsigned long)key_px, (unsigned long)key_changed, key_areas, key_list);
 			}
+		} else if ((!strcmp(av[0], "down") || !strcmp(av[0], "up")) && ac == 2) {
+			uint8_t role, code;
+			if (parse_key(av[1], &role, &code))
+				key_event(av[0][0] == 'd' ? FW89_KEY_PRESS : FW89_KEY_RELEASE, role, code, 0);
+			else
+				fail(walk, lineno, "unknown key");
 		} else if (!strcmp(av[0], "px") && ac == 2) {
 			unsigned long max = !strcmp(av[1], "partial") ? UI_SCREEN_W * UI_SCREEN_H - 1
 			                                             : strtoul(av[1], NULL, 10);

@@ -1,0 +1,53 @@
+# SPDX-License-Identifier: MIT
+# END, # and * act on their release: only where their press went (ui_appmgr_key). Host only.
+cfg noanim=1 hold=1 clock=14:41 date=2026-12-06 lang=en theme=dark
+status batt=76 card=1 play=none charging=0 locked=0
+expect home
+# A storage question took END's press (ui/port/sgold_format.c): its release opens no END menu.
+up end
+expect home
+down end
+up end
+expect home+sheet
+key end
+expect home
+up end
+expect home
+key center
+key 6
+expect terminal/console
+# The switcher's * (a screenshot; the host has no folder for it) closes it before the release.
+key app_switcher
+down star
+await terminal/console+error
+key center
+expect terminal/console
+up star
+expect terminal/console
+# The front changes under a held *: neither screen gets it, and no later release does.
+down star
+key app_switcher
+expect switcher
+up star
+key soft_right
+expect terminal/console
+up star
+expect terminal/console
+# The screen goes dark, the keypad locks: the release still arrives, and only once.
+down star
+powerd screen off
+up star
+expect terminal/console+symbols
+powerd screen on
+key soft_right
+expect terminal/console
+up star
+expect terminal/console
+down hash
+status locked=1
+up hash
+status locked=0
+up hash
+down star
+up star
+expect terminal/console+symbols

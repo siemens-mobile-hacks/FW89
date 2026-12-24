@@ -90,3 +90,5 @@ key soft_right
 expect menu
 key soft_right
 expect home
+# An installed program that takes the place of an app of the image, and can't be loaded.
+ui terminal

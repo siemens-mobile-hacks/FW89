@@ -39,6 +39,10 @@ emu-only key star:long       # power, shared prefix
 emu-only key center          # prints usage for power audit
 emu-only sleep 1
 emu-only shot fw89-power
+# A screenshot from the switcher: the * that closed it opens no symbols (host: held-keys.walk).
+emu-only key app_switcher
+emu-only key star
+emu-only await terminal/console
 type 3399
 key star:long
 key center

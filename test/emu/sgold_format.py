@@ -129,6 +129,13 @@ def main():
         missing.write_bytes(blank)
         with boot(args.name, missing) as (con, key):
             open_setup(con)
+            # The light goes off as usual, and the key that brings it back answers nothing.
+            wait(con, r'powerd: screen off', timeout=60)
+            offset = len(con.text())
+            key('kp_enter')
+            wait(con, r'powerd: screen on', offset)
+            emu.phone_sleep(con.name, 1)
+            require(PROMPT + 'confirm' not in con.text(), 'a key on the dark screen answered')
             confirm(con, key)
             key('f2')
             switched_off(con.name)

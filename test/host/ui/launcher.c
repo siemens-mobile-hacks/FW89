@@ -1,6 +1,11 @@
 /* SPDX-License-Identifier: MIT */
 /* Launcher fixtures. Each app opens a single screen named probe. */
+#include <stdio.h>
+#include <string.h>
+
 #include <fw89/fw89.h>
+
+int module_start_command(fw89_app *app, int argc, char *argv[]); /* module_start.c */
 
 static void probe_build(fw89_screen *s) {
 	fw89_title(s, "Probe");
@@ -52,6 +57,19 @@ static int raw_create(fw89_app *app) {
 	return fw89_screen_push(app, &raw_defs[0], NULL) ? 0 : -1;
 }
 
+/* A program in the place of an app of the image that can't be loaded: the caller shows why. */
+static int start_command(fw89_app *app, int argc, char *argv[]) {
+	char why[160];
+	(void)app, (void)argc, (void)argv;
+	memset(why, 'x', sizeof(why));
+	int err = fw89_app_start_file("/app/bin/cellmon.elf", NULL, why, sizeof(why));
+	bool said = memchr(why, '\0', sizeof(why)) && !strncmp(why, "cellmon: ", 9);
+	if (err < 0 && said)
+		return 0;
+	printf("start: FAIL %d %.*s\n", err, (int)sizeof(why), why);
+	return -1;
+}
+
 static int probe_create(fw89_app *app) {
 	static const struct fw89_screen_def def = {.id = "probe", .build = probe_build, .key = probe_key};
 	return fw89_screen_push(app, &def, NULL) ? 0 : -1;
@@ -62,10 +80,10 @@ const struct fw89_app_def fw89_app_browser = {
         .create = probe_create, .menu_hidden = false};
 const struct fw89_app_def fw89_app_messages = {
         .id = "messages", .name = "messages.name", .icon = FW89_ICON_FILE_TEXT,
-        .create = probe_create, .menu_hidden = false};
+        .create = probe_create, .command = module_start_command, .menu_hidden = false};
 const struct fw89_app_def fw89_app_terminal = {
         .id = "terminal", .name = "terminal.name", .icon = FW89_ICON_CARET_RIGHT,
-        .create = probe_create, .menu_hidden = false};
+        .create = probe_create, .command = start_command, .menu_hidden = false};
 const struct fw89_app_def fw89_app_j2me = {
         .id = "j2me", .name = "j2me.name", .icon = FW89_ICON_CARDS,
         .create = raw_create, .menu_hidden = false};

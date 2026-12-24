@@ -402,6 +402,8 @@ int ui_relink_test(void);
 void ui_appmgr_init(void);
 /* One key event from platform/input. */
 void ui_appmgr_key(const struct fw89_key *k);
+/* Key events went elsewhere: the keys held now act only from their next press. */
+void ui_appmgr_keys_lost(void);
 /* Called every loop round: timers of overlays and the clock. */
 uint32_t ui_appmgr_tick(void);
 void ui_history_tick(void);

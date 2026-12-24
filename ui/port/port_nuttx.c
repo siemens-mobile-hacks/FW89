@@ -40,6 +40,7 @@
 #include "ui/ui.h"
 #include "ui_assert.h"
 #ifdef FW89_ERASE_DRIVES
+#include "sdk_port.h"
 #include "sgold_format.h"
 #endif
 
@@ -471,6 +472,10 @@ static int setup(void) {
 	if (ui_format_setup()) {
 		if (keys_fd < 0)
 			return -ENODEV;
+		/* All the setup has of the services: powerd, for the light and the switch-off. */
+		if (bus)
+			bus_subscribe(bus, BUS_TOPIC_BATTERY);
+		sdk_port_init(bus);
 		ui_port_lit();
 		return 0;
 	}
@@ -547,10 +552,12 @@ static void *ui_thread(void *arg) {
 #ifdef FW89_ERASE_DRIVES
 		if (!frozen && ui_format_pending()) {
 			ui_format_run(keys_fd, wdt, bus);
+			ui_appmgr_keys_lost();
 			continue;
 		}
 		if (!frozen && keys_fd >= 0 && ui_cut_due()) {
 			ui_cut_run(keys_fd, wdt, bus);
+			ui_appmgr_keys_lost();
 			continue;
 		}
 #endif

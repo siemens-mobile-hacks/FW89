@@ -1,0 +1,11 @@
+# SPDX-License-Identifier: MIT
+# Apps from files that close themselves and start another at once (test/host/ui/module_start.c).
+cfg noanim=1 hold=1 clock=14:41 date=2026-12-06 lang=en theme=dark
+ui messages other
+expect mod-b/main
+ui messages self
+expect mod-b/main
+ui messages file
+expect mod-b/main
+ui messages close
+ui messages keys

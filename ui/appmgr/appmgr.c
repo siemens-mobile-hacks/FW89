@@ -58,6 +58,7 @@ static uint32_t use_seq;
 static fw89_screen *built;       /* the screen that exists as objects */
 static struct fw89_app *opening; /* fw89_app_start's caller while the started app pushes */
 static struct held {
+	bool down; /* its press came here: without it the hold and the release mean nothing */
 	bool long_seen;
 	bool direct; /* the press went through at once: so do the hold and the release */
 } held_end, held_hash, held_star;
@@ -289,15 +290,25 @@ static int user_open(struct fw89_app *a) {
 	return open_app(a, NULL);
 }
 
+/* An app from a file whose slot goes with its module (unload_closed). */
+static bool going(const struct fw89_app *a) {
+	return a->unload && !a->running && !a->stub;
+}
+
 static struct fw89_app *app_by_id(const char *id) {
+	struct fw89_app *old = NULL;
 	for (unsigned i = 0; i < napps; i++)
-		if (apps[i].def && !strcmp(apps[i].def->id, id))
-			return &apps[i];
-	return NULL;
+		if (apps[i].def && !strcmp(apps[i].def->id, id)) {
+			if (!going(&apps[i]))
+				return &apps[i];
+			old = &apps[i];
+		}
+	return old;
 }
 
 /* --- Apps from files (fw89/program.h) ------------------------------------------------------- */
 
+/* Only between callbacks: an app may close itself and start another from one of its own. */
 static void unload_closed(void) {
 	for (unsigned i = 0; i < napps; i++) {
 		struct fw89_app *a = &apps[i];
@@ -348,7 +359,6 @@ static int load_package(struct fw89_app *a) {
 		}
 		return package_missing(a);
 	}
-	unload_closed();
 	uint32_t t0 = ui_ms();
 	struct module *m = module_load(path, FW89_MODULE_UI, why, sizeof(why), &err);
 	if (!m) {
@@ -372,7 +382,8 @@ static int load_package(struct fw89_app *a) {
 
 int fw89_app_start_file(const char *path, const char *arg, char *why, size_t len) {
 	int err;
-	unload_closed();
+	if (len)
+		why[0] = '\0';
 	/* A packaged app's own file: its stub's slot. */
 	if (!strncmp(path, "/app/bin/", 9)) {
 		char id[48];
@@ -394,24 +405,33 @@ int fw89_app_start_file(const char *path, const char *arg, char *why, size_t len
 				return -EBUSY;
 			}
 			err = load_package(a);
-			return err ? err : fw89_app_start(a->def->id, arg);
+			if (!err)
+				err = fw89_app_start(a->def->id, arg);
+			if (err < 0)
+				snprintf(why, len, "%s: %s", a->def->id, ui_tr("program.cant_start"));
+			return err;
 		}
-		/* An installed app left running in the background comes to the front. */
+		/* An installed app left running in the background comes to the front; one that has just
+		   closed starts again from the module it still has. */
 		for (unsigned i = 0; i < napps; i++) {
 			a = &apps[i];
-			if (a->running && a->module && !strcmp(module_name(a->module), id))
-				return fw89_app_start(a->def->id, arg);
+			if (a->module && !strcmp(module_name(a->module), id)) {
+				err = fw89_app_start(a->def->id, arg);
+				if (err < 0)
+					snprintf(why, len, "%s: %s", a->def->id, ui_tr("program.cant_start"));
+				return err;
+			}
 		}
 	}
 	struct module *m = module_load(path, FW89_MODULE_UI, why, len, &err);
 	if (!m)
 		return err;
 	const struct fw89_app_def *def = (const struct fw89_app_def *)module_entry(m);
-	struct fw89_app *a = NULL;
+	struct fw89_app *a = NULL, *same = def->id ? app_by_id(def->id) : NULL;
 	if (!def->id || !def->create) {
 		snprintf(why, len, "%s: %s", module_name(m), ui_tr("program.not_app"));
 		err = -ENOEXEC;
-	} else if (app_by_id(def->id)) {
+	} else if (same && !going(same)) {
 		snprintf(why, len, "%s: %s", def->id, ui_tr("terminal.exists"));
 		err = -EEXIST;
 	} else {
@@ -436,7 +456,6 @@ int fw89_app_start_file(const char *path, const char *arg, char *why, size_t len
 		snprintf(why, len, "%s: %s", def->id, ui_tr("program.cant_start"));
 		if (!a->running)
 			a->unload = true;
-		unload_closed();
 	}
 	return err;
 }
@@ -1833,15 +1852,20 @@ static void dispatch(const struct fw89_key *k) {
 	show_front();
 }
 
-/* Defer short presses for keys with hold actions. */
-static struct held *deferred(const struct fw89_key *k) {
-	if (k->role == FW89_ROLE_END)
-		return &held_end;
-	if (k->code == FW89_KC_HASH)
-		return &held_hash;
-	if (k->code == FW89_KC_STAR && built && built->body == UI_BODY_TERMINAL)
-		return &held_star;
-	return NULL;
+/* The keys with hold actions, whose short presses are deferred: * only in a terminal. */
+static struct held *held_key(const struct fw89_key *k) {
+	return k->role == FW89_ROLE_END  ? &held_end
+	       : k->code == FW89_KC_HASH ? &held_hash
+	       : k->code == FW89_KC_STAR ? &held_star
+	                                 : NULL;
+}
+
+static bool terminal_front(void) {
+	return built && built->body == UI_BODY_TERMINAL;
+}
+
+void ui_appmgr_keys_lost(void) {
+	held_end.down = held_hash.down = held_star.down = false;
 }
 
 /* A full-screen body (a MIDlet) gets every step of its keys as it happens; holding # only means
@@ -1852,12 +1876,25 @@ static bool keys_direct(const struct fw89_key *k) {
 }
 
 void ui_appmgr_key(const struct fw89_key *raw) {
+	unload_closed(); /* the keys of one loop round come without a tick between them */
 	struct fw89_key k = *raw;
-	struct held *h = deferred(raw);
+	struct held *h = held_key(raw);
 	if (raw->type == FW89_KEY_PRESS)
 		ui_layer_close_transient();
-	if (h && raw->type == FW89_KEY_PRESS)
-		h->direct = keys_direct(raw);
+	if (h && raw->type == FW89_KEY_PRESS) {
+		h->down = true;
+		h->direct = keys_direct(raw) || (h == &held_star && !terminal_front());
+	} else if (h) {
+		/* The terminal came or went under a held *: what is in front now had no press of it. */
+		bool ours = h->down && !(h == &held_star && h->direct == terminal_front());
+		if (raw->type == FW89_KEY_RELEASE)
+			h->down = false;
+		if (!ours) {
+			if (raw->type == FW89_KEY_RELEASE && raw->code < sizeof(pressed_role))
+				pressed_role[raw->code] = 0;
+			return;
+		}
+	}
 	if (h && h->direct)
 		h = NULL;
 	if (h) {
