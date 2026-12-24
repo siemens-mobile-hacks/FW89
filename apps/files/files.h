@@ -77,7 +77,6 @@ struct files_op {
 struct files_edit {
 	struct files_folder *d;
 	char old[256]; /* the name renamed; "" for a new folder */
-	size_t ext;    /* bytes of the kept extension */
 	int err;       /* why it failed, for the dialog once the editor is gone */
 	int drive;
 };
@@ -126,6 +125,10 @@ bool files_drive_readonly(int drive);
 bool files_is_package(const char *name);
 /* Asks whether to install the package at path into the apps area (D111). */
 void files_ask_install_package(fw89_screen *s, const char *path);
+/* Opens the .pkg89 at PATH: asks whether to run it from memory or install it. */
+void files_open_package(fw89_screen *s, const char *path);
+/* Runs the package at PATH from memory (FW89_STORE_JOB_RUN) and opens its app. */
+void files_run_package(fw89_screen *s, const char *path);
 /* Asks whether to install the firmware update at path. */
 void files_ask_update(fw89_screen *s, const char *path);
 #ifdef FW89_DEBUG

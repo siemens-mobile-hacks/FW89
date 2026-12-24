@@ -697,6 +697,89 @@ static void package_done(fw89_screen *s, int ret, const char *why) {
 	files_refresh(files_of(s));
 }
 
+/* What a run brought into memory: started, or said to be there when others open it. */
+static void ran(fw89_screen *s, int ret, const char *why) {
+	int kind;
+	const char *name = fw89_store_ran(&kind);
+	const struct fw89_app_def *def = NULL;
+	char path[64], err[160] = "";
+	files_refresh(files_of(s));
+	if (ret) {
+		fw89_error(why);
+		return;
+	}
+	for (unsigned i = 0; (def = fw89_app_at(i)) != NULL; i++)
+		if (def->id && !strcmp(def->id, name))
+			break;
+	if (!name[0] || (def && def->menu_hidden)) {
+		fw89_toast(why, FW89_ICON_CHECK);
+		return;
+	}
+	if (kind == FW89_MODULE_CONSOLE) {
+		snprintf(path, sizeof(path), "run:/app/bin/%s", name);
+		fw89_app_start("terminal", path);
+		return;
+	}
+	snprintf(path, sizeof(path), "/app/bin/%s", name);
+	if (fw89_app_start_file(path, NULL, err, sizeof(err)) < 0)
+		fw89_error(err);
+}
+
+void files_run_package(fw89_screen *s, const char *path) {
+	fw89_store_run(s, FW89_STORE_JOB_RUN, path, ran);
+}
+
+static void member_chosen(fw89_screen *s, int index) {
+	struct files *f = files_of(s);
+	struct fw89_store_member *m = NULL;
+	char arg[FOP_PATH_MAX + 40];
+	if (index < 0)
+		return;
+	if (index < fw89_store_members(f->dialog_path, &m)) {
+		snprintf(arg, sizeof(arg), "%s\n%s", f->dialog_path, m[index].name);
+		files_run_package(s, arg);
+	}
+	free(m);
+}
+
+/* Runs the package at dialog_path; of a collection, the one the user picks. */
+static void run_chosen_file(fw89_screen *s) {
+	const char *path = files_of(s)->dialog_path;
+	struct fw89_store_member *m = NULL;
+	int n = fw89_store_members(path, &m);
+	const char **items = n > 0 ? calloc((size_t)n, sizeof(*items)) : NULL;
+	if (items) {
+		for (int i = 0; i < n; i++)
+			items[i] = m[i].title;
+		fw89_sheet(s, fw89_tr("files.run"), items, (unsigned)n, 0, member_chosen);
+	} else {
+		files_run_package(s, path);
+	}
+	free(items);
+	free(m);
+}
+
+static void open_package_chosen(fw89_screen *s, int index) {
+	if (index == 0)
+		run_chosen_file(s);
+	else if (index == 1)
+		files_ask_install_package(s, files_of(s)->dialog_path);
+}
+
+void files_open_package(fw89_screen *s, const char *path) {
+	struct files *f = files_of(s);
+	char title[96];
+	const char *items[] = {fw89_tr("files.run_package"), fw89_tr("files.install_package")};
+	snprintf(f->dialog_path, sizeof(f->dialog_path), "%s", path);
+	if (!fw89_store_available()) {
+		run_chosen_file(s);
+		return;
+	}
+	if (fw89_store_title(path, title, sizeof(title)))
+		snprintf(title, sizeof(title), "%s", fw89_path_name(path));
+	fw89_sheet(s, title, items, 2, 0, open_package_chosen);
+}
+
 static void package_chosen(fw89_screen *s, bool left) {
 	if (left)
 		fw89_store_run(s, FW89_STORE_JOB_INSTALL, files_of(s)->dialog_path, package_done);
@@ -706,7 +789,8 @@ void files_ask_install_package(fw89_screen *s, const char *path) {
 	struct files *f = files_of(s);
 	char meta[48], free_s[24], text[400], title[96];
 	uint32_t free_bytes, total;
-	snprintf(f->dialog_path, sizeof(f->dialog_path), "%s", path);
+	if (path != f->dialog_path)
+		snprintf(f->dialog_path, sizeof(f->dialog_path), "%s", path);
 	fw89_store_space(&free_bytes, &total);
 	fw89_format_size(free_s, sizeof(free_s), free_bytes);
 	snprintf(meta, sizeof(meta), "%s %s", free_s, fw89_tr("files.apps_free"));
@@ -765,18 +849,23 @@ static void uninstalled(fw89_screen *s, int ret, const char *why) {
 
 static void uninstall_done(fw89_screen *s, bool left) {
 	struct files_entry *e = left ? confirmed_target(s) : NULL;
+	char list[4];
 	if (e)
-		fw89_store_run(s, FW89_STORE_JOB_UNINSTALL, e->name, uninstalled);
+		fw89_store_run(s,
+		        fw89_store_users(e->name, list, sizeof(list)) ? FW89_STORE_JOB_UNINSTALL_USERS
+		                                                      : FW89_STORE_JOB_UNINSTALL,
+		        e->name, uninstalled);
 }
 
 static void ask_uninstall(fw89_screen *s, struct files_entry *e, const char *path) {
-	char text[400], title[96];
+	char text[600], title[96];
+	unsigned users = fw89_store_uninstall_text(e->name, text, sizeof(text));
 	struct fw89_dialog dlg = {.icon = FW89_ICON_TRASH,
 	        .tone = FW89_TONE_DANGER,
 	        .title = fw89_tr("files.uninstall_title"),
 	        .name = fw89_store_title(path, title, sizeof(title)) ? e->name : title,
-	        .text = store_text(text, sizeof(text), "files.uninstall_text"),
-	        .left = fw89_tr("files.uninstall"),
+	        .text = text,
+	        .left = fw89_tr(users ? "store.uninstall_all" : "files.uninstall"),
 	        .right = fw89_tr("ui.cancel"),
 	        .done = uninstall_done};
 	remember_target(s, path, e->dir);
@@ -787,14 +876,14 @@ static void ask_uninstall(fw89_screen *s, struct files_entry *e, const char *pat
 
 /* Checks a name typed in the editor for the folder; NULL if it can be used. */
 static const char *bad_name(struct files_edit *ed, char *name) {
-	size_t n = strlen(name), b = n - ed->ext, s = 0;
+	size_t b = strlen(name), s = 0;
 	while (s < b && name[s] == ' ')
 		s++;
 	while (b > s && name[b - 1] == ' ')
 		b--;
 	memmove(name, name + s, b - s);
-	memmove(name + b - s, name + n - ed->ext, ed->ext + 1);
-	if (b == s)
+	name[b - s] = 0;
+	if (b == s || !strcmp(name, ".") || !strcmp(name, ".."))
 		return fw89_tr("files.name_empty");
 	if (strlen(name) > files_name_max(files_drive_of(ed->d->path)))
 		return fw89_tr("files.name_long");
@@ -871,7 +960,6 @@ static void edit(fw89_screen *s, struct files_entry *e) {
 	} else {
 		base[0] = '\0';
 	}
-	ed->ext = strlen(ext);
 	struct fw89_editor_def def = {.title = fw89_tr(e ? "files.rename_title" : "files.new_folder"),
 	        .text = base,
 	        .ext = ext,

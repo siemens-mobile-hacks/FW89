@@ -23,6 +23,10 @@
  * hot window (both virtual, chosen at install): the platform maps RAM there while the module is
  * in use (appstore_open).
  *
+ * A store may also be in memory (appstore_env.grab), for packages run without installing them:
+ * the same records, each in a block of its own, gone with the block. Its hot code runs in the
+ * record. It has outer stores (the installed packages) whose libraries its modules may use.
+ *
  * POSIX only (malloc); the platform gives the flash, the core's exports and the mappings.
  */
 #pragma once
@@ -157,6 +161,15 @@ struct appstore_env {
 	/* appstore_relink: before each module it links again, DONE of TOTAL (the stale ones at its
 	 * start), and DONE == TOTAL at its end. May be NULL. */
 	void (*relinking)(void *ctx, unsigned done, unsigned total);
+	/* A store in memory (no spans, no flash calls but map): GRAB gives SIZE bytes on an
+	 * APPSTORE_PAGE boundary, or 0; SEAL makes a finished record's block read-only and its code
+	 * fetchable; DROP frees one, sealed or not. */
+	uint32_t (*grab)(void *ctx, uint32_t size);
+	void (*seal)(void *ctx, uint32_t addr, uint32_t size);
+	void (*drop)(void *ctx, uint32_t addr, uint32_t size);
+	/* Where modules look for the libraries this store doesn't have, or NULL. It must have a data
+	 * window of its own and outlive this store; after a change to it, appstore_relink this one. */
+	struct appstore *outer;
 };
 
 struct appstore {
@@ -170,6 +183,7 @@ struct appstore {
 	uint32_t writes; /* program and erase calls made, for the tests */
 	struct appstore_work work; /* env.progress: the caller zeroes it before a call */
 	bool moved;                /* a module moved to make room: its users are stale */
+	uint32_t grabbed, grabbed_size; /* in memory: the block of the record being built */
 	bool finish_step;          /* write_record: report APPSTORE_STEP_FINISH after programming */
 	char error[128];
 	char installed[APPSTORE_NAME_MAX + 1]; /* the last appstore_install's module */
@@ -199,9 +213,20 @@ int appstore_install_resources(struct appstore *s, const char *bundle, unsigned 
  * app or a program go its bundle's libraries nothing else uses, and the bundle's resources once
  * nothing of it is left. */
 int appstore_uninstall(struct appstore *s, const char *name, char *why, size_t why_len);
+/* The modules an uninstall of library WHAT (PACKAGE: of package WHAT, if it is only libraries)
+ * would leave without it, up to MAX in OUT: how many. Every module of a package with one that links
+ * to it ("requires") or opens it while running ("uses"), and in turn their libraries' users. */
+unsigned appstore_users(const struct appstore *s, const char *what, bool package,
+        const struct appstore_module **out, unsigned max);
+/* Uninstalls those users' packages, then WHAT. -EBUSY, nothing changed, while one of them runs. */
+int appstore_uninstall_users(struct appstore *s, const char *what, bool package, char *why,
+        size_t why_len);
+bool appstore_has_package(const struct appstore *s, const char *bundle);
+
 /* Uninstalls package BUNDLE: its programs and apps, its libraries no other package uses, and its
  * resources once nothing of it is left (a library another package uses stays, and the package
- * with it: WHY names it). -EBUSY while one of its modules runs, -ENOENT for no such package. */
+ * with it: WHY names it). -EBUSY while one of its modules runs or when all of it is libraries that
+ * others use, -ENOENT for no such package. */
 int appstore_uninstall_package(struct appstore *s, const char *bundle, char *why, size_t why_len);
 
 /* Relinks every stale module now (a fresh copy each). 0 or the first error. */

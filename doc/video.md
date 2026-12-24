@@ -234,6 +234,7 @@ below it (1.02 to 1.99 times). Estimates with the margin, in MB, EL71; S75:
 MPEG-4 Part 2, H.263 and MJPEG need 2.7 to 5.5 MB at any size up to 1280 × 720. Free heap at idle:
 about 12.5 MB in the emulator (flash boot), 7.6 MB in the logs of the owner's S75, about 6 MB on an
 EL71 booted from RAM. On a RAM boot a 320 × 240 HEVC file can be refused after another video.
+The RAM-boot image leaves FFmpeg out: run `ffmpeg.pkg89` from the card for the formats that need it.
 1080p H.264 needs about 86 MB and is always refused.
 
 A long file's index also takes heap before the check: an 18-minute 3GP held about 2.3 MB on the

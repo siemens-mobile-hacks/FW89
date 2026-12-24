@@ -287,6 +287,16 @@ void files_open_entry(fw89_screen *s, unsigned row) {
 		files_open_file(s, p);
 }
 
+/* Whether FILE is one of FW89's own apps, which the image has a stub of. */
+static bool own_app(const char *file) {
+	const struct fw89_app_def *def;
+	size_t n = strcspn(file, ".");
+	for (unsigned i = 0; (def = fw89_app_at(i)) != NULL; i++)
+		if (def->id && strlen(def->id) == n && !strncmp(def->id, file, n))
+			return true;
+	return false;
+}
+
 void files_open_file(fw89_screen *s, const char *p) {
 	const char *name = fw89_path_name(p);
 	if ((files_is_program(name) || files_is_library(name) || !strncmp(p, "/app/bin/", 9)) && fw89_module_kind(p) > 0) {
@@ -297,6 +307,8 @@ void files_open_file(fw89_screen *s, const char *p) {
 			char arg[FOP_PATH_MAX + 8];
 			snprintf(arg, sizeof(arg), "run:%s", p);
 			fw89_app_start("terminal", arg);
+		} else if (kind == FW89_MODULE_UI && strncmp(p, "/app/", 5) && own_app(name)) {
+			files_run_package(s, p);
 		} else if (kind == FW89_MODULE_UI) {
 			if (fw89_app_start_file(p, NULL, why, sizeof(why)) < 0)
 				fw89_error(why);
@@ -308,7 +320,7 @@ void files_open_file(fw89_screen *s, const char *p) {
 		if (fw89_path_within(p, "/app"))
 			files_push_info(s, p);
 		else
-			files_ask_install_package(s, p);
+			files_open_package(s, p);
 	} else if (!strcasecmp(fw89_path_ext(name), "upd89")) {
 		files_ask_update(s, p);
 	} else if (!strcasecmp(fw89_path_ext(name), "jad")) {

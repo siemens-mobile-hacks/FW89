@@ -34,7 +34,7 @@ or, for full images, the executable specified by FW89_RAM_LOADER:
     The fw89 payload runs on a copy whose FFS_0 is first filled nearly full (EL71, S75; not
     with --stock-data): about 45,000 records on the S75, as the owner's, 300 KiB free
     (test/emu/sieffs_fill.c, built in the test's directory; nothing stock is committed). FW89's
-    MIDP is on /rom ("fw89_main: midp <k> KiB in /rom", D68), a MIDlet of the phone's own
+    Java comes from j2me.pkg89 on the card, run without installing, a MIDlet of the phone's own
     /data/Games runs on it for 8 s without a missing class ("fw89 java midlet PATH"), and last,
     64 KiB files go into /data until one is refused with ENOSPC, never EIO or ENOMEM; the test
     prints how much fitted and the phone still answers. Removed, the files leave /data's used
@@ -741,9 +741,11 @@ def check_fw89(name, board, rundir, failures, mmc=False, part=None):
 
 
 def check_midlet(name, board, serial, failures):
-    """A MIDlet of the phone's own /data/Games runs on the MIDP classes of /rom (D68)."""
+    """A MIDlet of the phone's own /data/Games runs on j2me.pkg89 from the card (D68)."""
     jar = STOCK_MIDLET.get(board)
     if not jar:
+        return
+    if not expect(name, 'fw89 files open /card/j2me.pkg89', r'store: run [^\r\n]*\(0\)', failures, 60):
         return
     mark = len(serial.read_text(errors='replace'))
     if not expect(name, f'fw89 java midlet {jar}', r'java: (OK|FAIL)[^\r\n]*\r?\n', failures):
@@ -772,7 +774,7 @@ def check_midlet(name, board, serial, failures):
           (f', needs {missing[0]} (not in FW89\'s MIDP)' if missing and not ours else ''),
           flush=True)
     if ours or refused or not started:
-        failures.append(f'midlet: {jar} did not start on /rom\'s MIDP classes'
+        failures.append(f'midlet: {jar} did not start on j2me.pkg89'
                         f'{": missing " + ours[0] if ours else ""}')
 
 
@@ -1444,6 +1446,7 @@ def run_payload(a, payload_kind, failures):
             shutil.rmtree(card)
         card.mkdir(parents=True)
         (card / CARD_FILE).write_bytes(CARD_TEXT)
+        shutil.copy(payload.parent / 'packages/j2me.pkg89', card)
         (card / MIDI_FILE).write_bytes(midi_test.test_mid(MIDI_NOTES))
         subprocess.run(['ffmpeg', '-nostdin', '-v', 'error', '-y', '-f', 'lavfi', '-i',
                         f'sine=frequency={MP3_HZ}:sample_rate=44100:duration={MP3_SECONDS}',
@@ -1505,7 +1508,6 @@ def run_payload(a, payload_kind, failures):
                 run(start)
                 text = boot(name, payload, SPEED['fw89'], UI_UP[a.board], 240, failures)
             for pattern in (banner, r"data: /data /cache /config the phone's FFS, READ-WRITE",
-                            r'fw89_main: midp \d+ KiB in /rom',
                             r'dsp: booted mask 0x0801'):
                 if not re.search(pattern, text):
                     failures.append(f'fw89 boot: no {pattern!r}')

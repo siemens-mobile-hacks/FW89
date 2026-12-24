@@ -46,7 +46,8 @@ compare FW89 builds with each other; none is a phone's speed.
 
 **Where the VM lives.** On images with an apps area the VM is the `javavm` library of the j2me
 package (about 950 KiB, [apps-store.md](apps-store.md)). javad stays in the image and opens the
-library for each run, so the store can write while nothing runs. RAM boots have the VM built in. The
+library for each run, so the store can write while nothing runs. A RAM boot has no Java until
+`j2me.pkg89` is run from the card ([apps-store.md](apps-store.md#without-installing)). The
 code named in `services/java/javavm.hot` is copied to SDRAM while the library is open. Without the
 package a run fails with `-ENOPKG` and javad logs `no Java VM`.
 

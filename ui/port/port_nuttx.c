@@ -42,7 +42,12 @@
 #include "sgold_format.h"
 #endif
 
-#define BUF_ROWS    (UI_DENSITY_COMPACT ? 44 : 40)
+#ifdef FW89_RAMBOOT
+/* The wide screens' RAM image shares the internal SRAM with imgcheck's tables. */
+#define BUF_ROWS (UI_DENSITY_COMPACT ? 44 : 36)
+#else
+#define BUF_ROWS (UI_DENSITY_COMPACT ? 44 : 40)
+#endif
 #define STACK_SIZE  16384
 /* FW89's policy; the stock firmware waits forever (doc/hw/display.md fact 74). */
 #define FLUSH_TIMEOUT_MS 100

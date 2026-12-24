@@ -181,12 +181,16 @@ endif()
 # FFmpeg as the "ffmpeg" library package instead of in the image (D111; services/video): the
 # installed S66 image doesn't fit its flash with it (D114, owner 2026-12-18), and every image
 # with an apps area has it so (D131; the EL71 benchmark found it as fast from apps flash).
-if(NOT FW89_RAMBOOT AND NOT FW89_SGOLD_SHELL)
+# RAM boots leave it out too: ffmpeg.pkg89 then runs from the card.
+if(NOT FW89_SGOLD_SHELL)
 	set(FW89_VIDEO_FFMPEG_PACKAGE ON)
 endif()
 if(FW89_PACKAGED_APPS STREQUAL "default")
-	# Images with an apps area; RAM-boot payloads and the S66 shell have none.
-	if(NOT FW89_RAMBOOT AND NOT FW89_SGOLD_SHELL)
+	# RAM-boot payloads have no apps area: only Java, the biggest, is left out, and its package
+	# runs from the card. The S66 shell has neither.
+	if(FW89_RAMBOOT AND NOT FW89_SGOLD_SHELL)
+		set(FW89_PACKAGED j2me)
+	elseif(NOT FW89_SGOLD_SHELL)
 		set(FW89_PACKAGED music browser j2me pictures video viewer documents camera calculator calendar notes converter date_calc stopwatch countdown gallery world_time)
 	else()
 		set(FW89_PACKAGED)
