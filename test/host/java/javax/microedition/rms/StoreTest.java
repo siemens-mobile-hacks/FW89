@@ -279,6 +279,32 @@ public final class StoreTest {
 			closed = true;
 		}
 		check("the last close closes it", closed, "");
+		int refused = 0;
+		for (int i = 0; i < 9; i++) {
+			try {
+				if (i == 0)
+					rs.closeRecordStore();
+				else if (i == 1)
+					rs.getName();
+				else if (i == 2)
+					rs.getVersion();
+				else if (i == 3)
+					rs.getNumRecords();
+				else if (i == 4)
+					rs.getSize();
+				else if (i == 5)
+					rs.getSizeAvailable();
+				else if (i == 6)
+					rs.getLastModified();
+				else if (i == 7)
+					rs.getNextRecordID();
+				else
+					rs.enumerateRecords(null, null, false);
+			} catch (RecordStoreNotOpenException e) {
+				refused++;
+			}
+		}
+		check("a closed store is closed to every call", refused == 9, "" + refused);
 
 		fresh();
 		final RecordStore[] got = new RecordStore[8];

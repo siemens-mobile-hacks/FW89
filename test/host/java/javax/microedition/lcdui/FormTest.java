@@ -500,9 +500,184 @@ public final class FormTest {
 		        tel.equals("+1*"), n + " " + dec + " " + neg + " " + tel);
 	}
 
+	/* The screen with a text box of these constraints, the caret at its end. */
+	private static int[] boxed(String text, int constraints) {
+		show(new TextBox("", text, 20, constraints));
+		return (int[])d.screen.clone();
+	}
+
+	private static void editor() {
+		TextField field = new TextField("name", "abc", 20, 0);
+		Form f = new Form("f");
+		f.append(field);
+		show(f);
+		press(FIRE, 1);
+		TextBox box = (TextBox)d.getCurrent();
+		int left = 0, right = 0;
+		for (int y = d.sh - Font.getDefaultFont().getHeight(); y < d.sh; y++)
+			for (int x = 0; x < d.sw; x++)
+				if ((d.screen[y * d.sw + x] & 0xffffff) == 0) {
+					left += x < d.sw / 2 ? 1 : 0;
+					right += x < d.sw / 2 ? 0 : 1;
+				}
+		check("the field editor's soft keys have labels", left > 10 && right > 10 && box.leftLabel().equals("OK"),
+		        left + " " + right);
+		/* Two labels share the width of the smallest phone, 132 pixels; the Russian words are
+		   those of assets/strings/ru.toml. */
+		String[] words = {"OK", "Clear", "\u0413\u043e\u0442\u043e\u0432\u043e",
+		        "\u0421\u0442\u0435\u0440\u0435\u0442\u044c"};
+		String wide = "";
+		for (int i = 0; i < words.length; i++)
+			if (Font.getDefaultFont().stringWidth(words[i]) > 132 / 2 - 4)
+				wide += words[i] + " ";
+		check("they fit on 132 pixels", wide.length() == 0, wide);
+		press(Keys.softRight(), 1);
+		press(Keys.softLeft(), 1);
+		check("the right one clears, the left one ends the editing", d.getCurrent() == f &&
+		        field.getString().equals("ab"), field.getString());
+
+		press(FIRE, 1);
+		f.delete(0);
+		press(Keys.softLeft(), 1);
+		boolean removed = d.getCurrent() == f;
+		f.append(field);
+		press(FIRE, 1);
+		field.setMaxSize(1);
+		press(Keys.softLeft(), 1);
+		check("the editing ends whatever became of the field", removed && d.getCurrent() == f &&
+		        field.getString().equals("a"), removed + " " + field.getString());
+
+		check("a password is hidden", java.util.Arrays.equals(boxed("secret", TextField.PASSWORD),
+		        boxed("******", 0)), "");
+		show(new TextBox("", "", 20, TextField.PASSWORD));
+		press(Canvas.KEY_NUM2, 1);
+		int[] choosing = (int[])d.screen.clone();
+		show(new TextBox("", "", 20, 0));
+		press(Canvas.KEY_NUM2, 1);
+		check("but the letter being chosen", java.util.Arrays.equals(choosing, d.screen), "");
+
+		box = new TextBox("", "b", 20, 0);
+		box.insert("c", 99);
+		box.insert("a", -1);
+		field = new TextField("", "b", 20, 0);
+		field.insert("c", 99);
+		field.insert("a", -1);
+		check("insert() outside the text", box.getString().equals("abc") && box.getCaretPosition() == 1 &&
+		        field.getString().equals("abc"), box.getString() + " " + field.getString());
+
+		box = new TextBox("", "", 20, 0);
+		show(box);
+		press(Canvas.KEY_NUM2, 1);
+		box.setString("hello");
+		press(Canvas.KEY_NUM2, 1);
+		check("a new text keeps its last letter", box.getString().equals("helloa"), box.getString());
+	}
+
+	private static void additions() {
+		ChoiceGroup group = new ChoiceGroup(null, Choice.EXCLUSIVE);
+		Form f = new Form("f");
+		f.append(group);
+		show(f);
+		int[] empty = (int[])d.screen.clone();
+		group.append("one", null);
+		boolean asked = d.hasWork();
+		while (d.hasWork())
+			d.runWork();
+		check("a choice added to a shown group appears and takes the focus", asked && f.focus == 0 &&
+		        !java.util.Arrays.equals(empty, d.screen), asked + " " + f.focus);
+
+		String text = "word word word word word word word word word word word word word word";
+		Image icon = Image.createImage(100, 10);
+		group = new ChoiceGroup(null, Choice.EXCLUSIVE, new String[] {text}, new Image[] {icon});
+		int w = f.width(), need = Screen.drawWrapped(Item.dummyGraphics(), text, 0, 0, w - 14 - 102,
+		        Integer.MAX_VALUE);
+		check("a choice's row holds the text beside its icon", group.rowHeight(0, w) == need,
+		        group.rowHeight(0, w) + " " + need);
+
+		int thrown = 0;
+		for (int i = 0; i < 3; i++) {
+			try {
+				if (i == 0)
+					f.append((Item)null);
+				else if (i == 1)
+					f.insert(0, null);
+				else
+					f.set(0, null);
+			} catch (NullPointerException e) {
+				thrown++;
+			}
+		}
+		check("a form takes no null item", thrown == 3 && f.size() == 1 && f.get(0) != null && f.get(0).form == f,
+		        thrown + " " + f.size());
+
+		Image bar = Image.createImage(100, 20);
+		new Gauge(null, false, 60000000, 30000000).paint(null, bar.getGraphics(), 0, 0, 100, false);
+		int ink = 0;
+		for (int x = 0; x < 100; x++)
+			ink += (bar.px[5 * 100 + x] & 0xffffff) == 0 ? 1 : 0;
+		check("a gauge of millions shows its half", ink == 46, "" + ink);
+
+		final StringBuffer log = new StringBuffer();
+		CustomItem cells = new CustomItem(null) {
+			private int cell = -1;
+
+			protected int getMinContentWidth() {
+				return 10;
+			}
+
+			protected int getMinContentHeight() {
+				return 10;
+			}
+
+			protected int getPrefContentWidth(int h) {
+				return 10;
+			}
+
+			protected int getPrefContentHeight(int w) {
+				return 10;
+			}
+
+			protected void paint(Graphics g, int w, int h) {
+			}
+
+			protected boolean traverse(int dir, int vw, int vh, int[] vis) {
+				log.append(dir == Canvas.DOWN ? "down " : dir == Canvas.UP ? "up " : "none ");
+				return ++cell < 2;
+			}
+
+			protected void traverseOut() {
+				log.append("out ");
+				cell = -1;
+			}
+		};
+		f = new Form("f");
+		f.append(new TextField("a", "", 5, 0));
+		f.append(cells);
+		f.append(new TextField("b", "", 5, 0));
+		show(f);
+		press(DOWN, 1);
+		boolean told = f.focus == 1 && log.toString().equals("down ");
+		press(DOWN, 1);
+		boolean inside = f.focus == 1;
+		press(DOWN, 1);
+		check("a custom item hears the focus enter, move and leave", told && inside && f.focus == 2 &&
+		        log.toString().equals("down down down out "), f.focus + " " + log);
+		log.setLength(0);
+		d.setCurrentItem(cells);
+		while (d.hasWork())
+			d.runWork();
+		f.delete(1);
+		while (d.hasWork())
+			d.runWork();
+		Form first = new Form("f");
+		first.append(cells);
+		show(first);
+		check("also without a key", log.toString().equals("none out none "), "" + log);
+	}
+
 	public static int run() {
 		Display before = Display.instance();
-		for (int i = 0; i < 9; i++) {
+		for (int i = 0; i < 11; i++) {
 			try {
 				if (i == 0)
 					choices();
@@ -516,6 +691,10 @@ public final class FormTest {
 					groups();
 				else if (i == 8)
 					labels();
+				else if (i == 9)
+					editor();
+				else if (i == 10)
+					additions();
 				else if (i == 5)
 					custom();
 				else if (i == 6)

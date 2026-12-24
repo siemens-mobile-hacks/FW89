@@ -14,6 +14,8 @@ public class Form extends Screen {
 	ItemStateListener stateListener;
 	int focus = -1; /* the focused item, -1: none */
 	int scrollY;
+	private Item entered; /* the item whose focus tellFocus() told */
+	private int way; /* how the focus came to its item: Canvas.UP, DOWN or CustomItem.NONE */
 	private boolean follow = true; /* the next paint scrolls the focused item into view */
 
 	public Form(String title) {
@@ -34,6 +36,8 @@ public class Form extends Screen {
 	}
 
 	public int append(Item item) {
+		if (item == null)
+			throw new NullPointerException();
 		items.addElement(item);
 		item.form = this;
 		itemFocusable(item);
@@ -84,6 +88,8 @@ public class Form extends Screen {
 	}
 
 	public void insert(int itemNum, Item item) {
+		if (item == null)
+			throw new NullPointerException();
 		items.insertElementAt(item, itemNum);
 		item.form = this;
 		if (focus >= itemNum)
@@ -124,6 +130,8 @@ public class Form extends Screen {
 	}
 
 	public void set(int itemNum, Item item) {
+		if (item == null)
+			throw new NullPointerException();
 		leave(get(itemNum));
 		items.setElementAt(item, itemNum);
 		item.form = this;
@@ -177,6 +185,7 @@ public class Form extends Screen {
 			repaintChrome();
 			return;
 		}
+		tellFocus();
 		int game = Keys.gameAction(keyCode);
 		int n = items.size();
 		if (n == 0)
@@ -237,6 +246,21 @@ public class Form extends Screen {
 		return top < scrollY + contentHeight() && top + c.rowHeight(i, w) > scrollY;
 	}
 
+	/* A CustomItem hears that it got the focus or lost it, whatever moved it. */
+	private void tellFocus() {
+		Item now = focus >= 0 && focus < items.size() ? (Item)items.elementAt(focus) : null;
+		Item before = entered;
+		int dir = way;
+		way = CustomItem.NONE;
+		if (now == before)
+			return;
+		entered = now;
+		if (before instanceof CustomItem)
+			((CustomItem)before).traverseOut();
+		if (now instanceof CustomItem)
+			((CustomItem)now).enter(this, dir);
+	}
+
 	/* The focus reaches item i from above (down) or below. */
 	private void enter(int i, boolean down) {
 		setFocus(i);
@@ -244,6 +268,7 @@ public class Form extends Screen {
 			ChoiceGroup c = (ChoiceGroup)items.elementAt(i);
 			c.choice = down ? 0 : c.size() - 1;
 		}
+		way = down ? Canvas.DOWN : Canvas.UP;
 	}
 
 	/* Up or down: the next item that takes the focus when it starts in view or at its edge, so
@@ -269,6 +294,7 @@ public class Form extends Screen {
 	}
 
 	int paintContent(Graphics g, int y, int h) {
+		tellFocus();
 		int w = width();
 		int n = items.size();
 		int[] ys = places();

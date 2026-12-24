@@ -327,7 +327,7 @@ public class Display {
 
 	/* Opens a text box for a form's text field; its OK copies the text back. */
 	void editText(TextField field) {
-		setCurrent(new TextBox(field));
+		setCurrent(new TextBox(field, getCurrent()));
 	}
 
 	/* Runs r on the event loop's thread after the pending repaints. */
@@ -729,11 +729,17 @@ public class Display {
 		d.keyEvent(type, keyCode);
 	}
 
+	/* The menu keeps the commands it opened with: the MIDlet may change its own at any time. */
 	void openMenu(Displayable d) {
+		Vector now = d.softCommands(), kept = new Vector();
+		synchronized (now) {
+			for (int i = 0; i < now.size(); i++)
+				kept.addElement(now.elementAt(i));
+		}
 		synchronized (lock) {
 			menuOpen = true;
 			menuIndex = 0;
-			menuCommands = d.softCommands();
+			menuCommands = kept;
 		}
 		requestRepaint(d, 0, 0, sw, sh);
 	}
@@ -801,11 +807,8 @@ public class Display {
 	void drawSoftkeys(Graphics g, Displayable d) {
 		Vector commands = d.softCommands();
 		int n = commands.size();
-		String left = null, right = null;
-		if (n == 1) {
-			left = ((Command)commands.elementAt(0)).label;
-		} else if (n > 1) {
-			left = "Menu";
+		String left = n > 0 ? d.leftLabel() : null, right = null;
+		if (n > 1) {
 			Command c = d.rightCommand();
 			right = c == null ? null : c.label;
 		}

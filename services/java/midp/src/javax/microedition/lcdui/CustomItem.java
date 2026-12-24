@@ -155,14 +155,17 @@ public abstract class CustomItem extends Item {
 		return true;
 	}
 
+	/* The focus comes to the item, or moves in it, by Canvas.UP or DOWN (NONE: not by a key). */
+	void enter(Form form, int dir) {
+		int w = form.width();
+		inside = traverse(dir, w, form.contentHeight(), new int[] {0, 0, w, contentHeight(w)});
+	}
+
 	boolean key(Form form, int type, int keyCode, int game) {
 		if (game == Canvas.UP || game == Canvas.DOWN) {
 			if (type != 1 && type != 3)
 				return inside;
-			int[] vis = {0, 0, lastW, lastH};
-			inside = traverse(game == Canvas.UP ? Canvas.UP : Canvas.DOWN, lastW, lastH, vis);
-			if (!inside)
-				traverseOut();
+			enter(form, game);
 			return inside;
 		}
 		if (super.key(form, type, keyCode, game))

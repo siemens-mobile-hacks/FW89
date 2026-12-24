@@ -1,7 +1,8 @@
 /* SPDX-License-Identifier: MIT */
 package javax.microedition.lcdui;
 
-import fw89.midp.Midp;
+import java.util.Vector;
+
 import fw89.midp.Keys;
 
 /*
@@ -43,6 +44,7 @@ public class TextBox extends Screen {
 	int upper; /* 0: lower, 1: upper, 2: digits */
 	long pendingSince;
 	TextField field; /* the form's field being edited, or null */
+	private Displayable back; /* the screen the editing returns to */
 	Command okCommand = new Command("OK", Command.OK, 0);
 	Command clearCommand = new Command("Clear", Command.CANCEL, 1);
 
@@ -58,9 +60,28 @@ public class TextBox extends Screen {
 		caret = this.text.length();
 	}
 
-	TextBox(TextField f) {
+	TextBox(TextField f, Displayable from) {
 		this(f.label == null ? "" : f.label, f.text, f.max, f.constraints);
 		field = f;
+		back = from;
+	}
+
+	Vector softCommands() {
+		if (field == null)
+			return commands;
+		Vector v = new Vector();
+		v.addElement(okCommand);
+		v.addElement(clearCommand);
+		return v;
+	}
+
+	/* The editor's keys do what their labels say, without a menu: keyEvent() takes them. */
+	boolean softKey(int key, int type) {
+		return field == null && super.softKey(key, type);
+	}
+
+	String leftLabel() {
+		return field == null ? super.leftLabel() : okCommand.label;
 	}
 
 	public String getString() {
@@ -72,6 +93,7 @@ public class TextBox extends Screen {
 			text = "";
 		if (text.length() > max)
 			throw new IllegalArgumentException();
+		commitPending();
 		this.text = text;
 		caret = text.length();
 		top = 0;
@@ -124,8 +146,9 @@ public class TextBox extends Screen {
 	}
 
 	public void insert(String src, int position) {
-		setString(text.substring(0, position) + src + text.substring(position));
-		caret = position + src.length();
+		int at = TextField.place(text, position);
+		setString(text.substring(0, at) + src + text.substring(at));
+		caret = at + src.length();
 	}
 
 	public void insert(char[] data, int offset, int length, int position) {
@@ -292,10 +315,11 @@ public class TextBox extends Screen {
 		if (d == null)
 			return;
 		if (field != null) {
-			field.setString(text);
-			Displayable back = field.form;
+			/* The MIDlet may have changed the field or its form meanwhile. */
 			d.setCurrent(back);
-			field.notifyChanged();
+			field.setString(text.substring(0, Math.min(text.length(), field.max)));
+			if (field.form == back)
+				field.notifyChanged();
 		}
 	}
 
@@ -303,7 +327,14 @@ public class TextBox extends Screen {
 		return (constraints & UNEDITABLE) == 0;
 	}
 
+	/* The text as it is painted: a password's letters are hidden but the one being chosen. */
+	private String shownText() {
+		return (constraints & PASSWORD) == 0 ? text :
+		        TextField.mask(text, pendingDigit >= 0 ? caret - 1 : -1);
+	}
+
 	private void wrap() {
+		String text = shownText();
 		if (wrapped == text)
 			return;
 		Font f = Font.getDefaultFont();
@@ -341,7 +372,7 @@ public class TextBox extends Screen {
 		if (line == lines - 1)
 			return text.length();
 		int end = starts[line + 1];
-		return text.charAt(end - 1) == '\n' ? end - 1 : end;
+		return wrapped.charAt(end - 1) == '\n' ? end - 1 : end;
 	}
 
 	private int lineOf(int pos) {
@@ -365,6 +396,7 @@ public class TextBox extends Screen {
 
 	int paintContent(Graphics g, int y, int h) {
 		wrap();
+		String text = wrapped;
 		Font f = g.getFont();
 		int w = getWidth(), n = text.length(), rows = rows(h);
 		/* The letter being chosen, or the one at the caret. */

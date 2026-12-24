@@ -99,7 +99,13 @@ public class TextField extends Item {
 	}
 
 	public void insert(String src, int position) {
-		setString(text.substring(0, position) + src + text.substring(position));
+		int at = place(text, position);
+		setString(text.substring(0, at) + src + text.substring(at));
+	}
+
+	/* Where insert() puts a string: a position outside the text is its nearer end (MIDP 2.0). */
+	static int place(String text, int position) {
+		return Math.max(0, Math.min(position, text.length()));
 	}
 
 	public void insert(char[] data, int offset, int length, int position) {
@@ -125,13 +131,15 @@ public class TextField extends Item {
 	}
 
 	private String shownText() {
-		if ((constraints & PASSWORD) != 0) {
-			StringBuffer b = new StringBuffer();
-			for (int i = 0; i < text.length(); i++)
-				b.append('*');
-			return b.toString();
-		}
-		return text;
+		return (constraints & PASSWORD) == 0 ? text : mask(text, -1);
+	}
+
+	/* A password's stars, with the letter at open (-1: none) as it is. */
+	static String mask(String text, int open) {
+		StringBuffer b = new StringBuffer();
+		for (int i = 0; i < text.length(); i++)
+			b.append(i == open ? text.charAt(i) : '*');
+		return b.toString();
 	}
 
 	void paint(Form form, Graphics g, int x, int y, int w, boolean focused) {

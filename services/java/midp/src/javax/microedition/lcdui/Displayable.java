@@ -126,6 +126,12 @@ public abstract class Displayable {
 		return null;
 	}
 
+	/* The left soft key's label, with commands to offer. */
+	String leftLabel() {
+		Vector commands = softCommands();
+		return commands.size() == 1 ? ((Command)commands.elementAt(0)).label : "Menu";
+	}
+
 	/* A soft key: the right one runs the leaving command, the left one opens the menu; with
 	   one command the left key runs it. */
 	boolean softKey(int key, int type) {

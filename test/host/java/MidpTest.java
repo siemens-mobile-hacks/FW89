@@ -88,6 +88,7 @@ public final class MidpTest {
 		vendors();
 		bluetooth();
 		midp2();
+		failing();
 		files();
 		midlet(args[1]);
 		centring();
@@ -1093,6 +1094,34 @@ public final class MidpTest {
 		check("null commands ignored", true);
 	}
 
+	/* A paint that asks for the next one and throws, each time: the keys still come. */
+	private static void failing() {
+		Display before = Display.instance();
+		Display.install(new Display());
+		final int[] n = new int[2];
+		Display.instance().setCurrent(new Canvas() {
+			protected void paint(Graphics g) {
+				n[0]++;
+				repaint();
+				throw new IllegalStateException("on purpose");
+			}
+
+			protected void keyPressed(int key) {
+				n[1]++;
+			}
+		});
+		Native.post(Native.EV_PRESS, 0, 5, 0);
+		Native.post(Native.EV_PRESS, 0, 5, 0);
+		for (int i = 0; i < 10; i++) {
+			try {
+				Midp.step(Display.instance());
+			} catch (IllegalStateException e) {
+			}
+		}
+		Display.install(before);
+		check("a failing paint lets the keys in", n[1] == 2 && n[0] >= 4, n[0] + " paints, " + n[1] + " keys");
+	}
+
 	private static void jar(String hello) throws IOException {
 		com.siemens.mp.util.zip.ZipFile zip = new com.siemens.mp.util.zip.ZipFile(hello);
 		com.siemens.mp.util.zip.ZipEntry entry = zip.getEntry("HelloMIDlet.class");
@@ -1551,6 +1580,10 @@ public final class MidpTest {
 		check("file filter", !dir.list("*.TXT", false).nextElement().equals("sub/"));
 		check("dir size", dir.directorySize(false) == 5);
 		fc.rename("b.txt");
+		javax.microedition.io.file.FileConnection books = (javax.microedition.io.file.FileConnection)
+		        javax.microedition.io.Connector.open("file:///0:/Books");
+		check("a directory's name ends in a slash", books.getName().equals("Books/") &&
+		        dir.getName().equals("Books/"), books.getName() + " " + dir.getName());
 		check("file rename", fc.getName().equals("b.txt") && new File(data, "Books/b.txt").exists());
 		dir.setFileConnection("sub");
 		check("set file connection", dir.getURL().equals("file:///0:/Books/sub/"), dir.getURL());
@@ -1590,8 +1623,8 @@ public final class MidpTest {
 		sf.close(fd);
 		int foreign = Native.open(data.getPath() + "/c.bin", Native.READ_WRITE);
 		int refused = 0;
-		for (int i = 0; i < 6; i++) {
-			int which = i == 5 ? fd : foreign;
+		for (int i = 0; i < 7; i++) {
+			int which = i == 6 ? fd : foreign;
 			try {
 				if (i == 0)
 					sf.read(which, new byte[1], 0, 1);
@@ -1601,13 +1634,15 @@ public final class MidpTest {
 					sf.seek(which, 0);
 				else if (i == 3)
 					sf.length(which);
+				else if (i == 4)
+					com.siemens.mp.io.File.truncate(which, 0);
 				else
 					sf.close(which);
 			} catch (IOException e) {
 				refused++;
 			}
 		}
-		check("siemens file takes only its own descriptors", refused == 6 && Native.length(foreign) == 3,
+		check("siemens file takes only its own descriptors", refused == 7 && Native.length(foreign) == 3,
 		        "" + refused);
 		Native.close(foreign);
 		siemensCopies();

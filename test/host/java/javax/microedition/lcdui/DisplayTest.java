@@ -550,6 +550,30 @@ public final class DisplayTest {
 		one = game.getGraphics();
 		check("a game canvas gives a new Graphics each time", one.getTranslateX() == 0 &&
 		        one.getClipWidth() == d.cw, "");
+
+		final Object[] ran = new Object[1];
+		Canvas c = new Canvas() {
+			protected void paint(Graphics g) {
+			}
+		};
+		Command[] all = new Command[3];
+		for (int i = 0; i < 3; i++)
+			c.addCommand(all[i] = new Command("c" + i, Command.SCREEN, i));
+		c.setCommandListener(new CommandListener() {
+			public void commandAction(Command k, Displayable s) {
+				ran[0] = k;
+			}
+		});
+		fresh();
+		d.setCurrent(c);
+		d.runWork();
+		d.handleEvent(1, Keys.softLeft());
+		d.handleEvent(1, Canvas.KEY_NUM8);
+		c.removeCommand(all[0]);
+		c.removeCommand(all[2]);
+		d.runWork();
+		d.handleEvent(1, Canvas.KEY_NUM5);
+		check("an open menu keeps its commands", ran[0] == all[1], "" + ran[0]);
 	}
 
 	private static void pixels() {

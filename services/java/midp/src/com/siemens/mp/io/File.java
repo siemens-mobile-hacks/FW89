@@ -182,6 +182,7 @@ public class File {
 	}
 
 	public static void truncate(int fileDescriptor, int size) throws IOException {
+		find(fileDescriptor);
 		check(Native.truncate(fileDescriptor, size));
 	}
 }

@@ -7,8 +7,9 @@ games, their speed, and how to build and test them. The user's side is
 - phoneME's CLDC HotSpot VM (CLDC 1.1) runs the bytecode, through its javacall porting layer.
 - **FW89's own MIDP 2.0**, written in Java, sits on top: LCDUI with the game package, record stores,
   media, files, M3G and the MIDlet launcher.
-- A CLDC program's output goes to the screen and the console. A MIDlet draws on the phone's display
-  and gets its keys.
+- A CLDC program's output goes to the screen while it runs (new output is announced at most every
+  300 ms, `JAVA_OUTPUT_MS`) and to the console. A MIDlet draws on the phone's display and gets its
+  keys.
 
 Related documents: [java-display.md](java-display.md) (from a MIDlet's pixels to the panel),
 [java-siemens-api.md](java-siemens-api.md), [java-vendor-api.md](java-vendor-api.md) (Nokia,
@@ -110,14 +111,18 @@ wait: unblocking a thread twice corrupts the VM's list.
 ### Forms, lists, alerts and text boxes
 
 - **A form's Up and Down** move the mark inside a `ChoiceGroup` (a blue row), then to the next item
-  or by a line of the form. Fire chooses the marked choice or ticks and unticks it.
+  or by a line of the form. Fire chooses the marked choice or ticks and unticks it. A `CustomItem`
+  gets `traverse()` when the focus comes to it (`NONE` when no key moved it) and `traverseOut()` when
+  it leaves.
 - **An alert** follows MIDP 2.0. Its timeout and the keys give its one command, `DISMISS_COMMAND`
   when it has none, to the listener, which must then set the next screen. Without a listener the
   next screen comes by itself. With two commands or more, or a message longer than the screen (Up and
   Down scroll it), the timeout doesn't count. More lenient than MIDP: every negative timeout is
   `FOREVER`, and 0 is allowed.
 - **A text box** moves its caret by lines with Up and Down. `UNEDITABLE` text starts at its first line
-  and scrolls.
+  and scrolls. A password shows stars, but for the letter being chosen.
+- **A form's text field** is edited in a text box of its own: OK (left) returns to the form, Clear
+  (right) deletes the letter before the caret.
 - **A ticker** wider than the screen runs, four steps a second.
 - The left soft key opens the menu of all commands when there are two or more, the right one runs the
   command that leaves; in the menu the right one closes it. A canvas without commands gets the soft
@@ -324,8 +329,9 @@ length and the record's bytes, all big-endian.
   takes, and `%` with a hexadecimal mask of the capitals' places (`Save/1` is `save#2f1%1.dbe`).
   Files with a plain mixed-case name (`Save.db`) are renamed at a run's first use of the stores; one
   that can't be renamed stays in use under its name.
-- A store closes with as many `closeRecordStore()` calls as it had openers. `getSizeAvailable()` is
-  what `/data` has free, at most 1 MiB.
+- A store closes with as many `closeRecordStore()` calls as it had openers; one more, or
+  another call on the closed store, throws `RecordStoreNotOpenException`. `getSizeAvailable()` is what
+  `/data` has free, at most 1 MiB.
 - **A suite is known by its jar's file name**, without `.jar`: suites with different names share no
   stores, two jars of the same name in different folders share their stores and options. A jar whose
   ending has capitals (`GAME.JAR`) once had it in the directory's name; such a directory stays in use.
@@ -841,6 +847,7 @@ screen back. The switcher shows the running suite's `MIDlet-Name`.
 |---|---|
 | `test/host/java/test_midp.py` | the MIDP classes on the JDK: graphics, PNG, layers, stores, key sets, vendor APIs, files, a whole MIDlet against a golden |
 | ctest `java.*` | the C side: key scan, JPEG, natives with arrays that move at every allocation, frame, blending, shapes, spans, heap choice, javad's start and stop with a stub VM |
+| ctest `ui.j2me_output.*` | the output screen of a CLDC program while it runs and after its end, with javad and a model of the VM |
 | `test/emu/java_test.py` | a CLDC program and MIDlets on the phone, failures and stops, opening from Files, key sets, scaling; `--nojit` for the interpreter alone |
 | `test/emu/java_kill_test.py` | a MIDlet that never yields, closed from the switcher again and again: each stop takes about 1.1 s, the free heap comes back, a stuck run is reported |
 | `test/emu/java_hidden_test.py` | a minimized MIDlet |

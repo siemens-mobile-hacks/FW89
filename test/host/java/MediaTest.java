@@ -169,6 +169,38 @@ public final class MediaTest {
 		check("the watcher outlives a throwing listener", ends[0] == 1, "" + ends[0]);
 	}
 
+	/* A sound started again while the watcher asks audiod isn't taken over. */
+	private static void restarted() throws Exception {
+		final int[] events = new int[1];
+		final MidiSound s = new MidiSound(new byte[4], MidiSound.SMF, new MidiSound.Listener() {
+			public void midiEvent(MidiSound m, int event) {
+				events[0]++;
+			}
+		});
+		Native.midiMs = 100000;
+		Native.midiState = 1;
+		boolean asked;
+		try {
+			s.start(-1, 100, 0);
+			Native.afterStatus = new Runnable() {
+				public void run() {
+					s.start(-1, 100, 0);
+				}
+			};
+			for (int i = 0; i < 200 && Native.afterStatus != null; i++)
+				Thread.sleep(10);
+			asked = Native.afterStatus == null;
+			Thread.sleep(250);
+		} finally {
+			Native.midiMs = -2;
+			Native.midiState = 0;
+			Native.afterStatus = null;
+		}
+		check("a sound restarted in between plays on", asked && s.playing() && events[0] == 0, asked + " " +
+		        s.playing() + " " + events[0]);
+		s.stop();
+	}
+
 	public static int run() throws Exception {
 		Display before = Display.instance();
 		Display.install(new Display());
@@ -178,6 +210,7 @@ public final class MediaTest {
 		Display.install(new Display());
 		nokia(Display.instance());
 		watcher();
+		restarted();
 		Display.install(before);
 		return failures;
 	}

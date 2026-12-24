@@ -351,6 +351,10 @@ public final class Native {
 	/* The length every sound has (-2: none plays); the track playing has always just ended. */
 	public static int midiMs = -2;
 	private static int midiTrack;
+	/* The state midiStatus() gives (audiod's; 1: playing), and what another thread does right
+	   after it was read. */
+	public static int midiState;
+	public static volatile Runnable afterStatus;
 
 	public static int midiPlay(byte[] data, int off, int len, int kind, int loops, int level,
 	        int startMs) {
@@ -358,8 +362,13 @@ public final class Native {
 	}
 
 	public static int midiStatus(int[] out) {
-		out[0] = 0;
-		return midiMs < 0 ? -2 : midiTrack;
+		out[0] = midiState;
+		int track = midiMs < 0 ? -2 : midiTrack;
+		Runnable r = afterStatus;
+		afterStatus = null;
+		if (r != null)
+			r.run();
+		return track;
 	}
 
 	public static int midiStop(int track) {

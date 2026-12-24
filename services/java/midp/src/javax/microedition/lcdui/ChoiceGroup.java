@@ -34,7 +34,15 @@ public class ChoiceGroup extends Item implements Choice {
 		images.addElement(imagePart);
 		fonts.addElement(null);
 		selected.addElement(first() ? Boolean.TRUE : Boolean.FALSE);
+		added();
 		return strings.size() - 1;
+	}
+
+	/* The first choice makes the group one that takes its form's focus. */
+	private void added() {
+		if (form != null)
+			form.itemFocusable(this);
+		repaint();
 	}
 
 	/* The first element of a group that selects one is it. */
@@ -47,7 +55,7 @@ public class ChoiceGroup extends Item implements Choice {
 		images.insertElementAt(imagePart, elementNum);
 		fonts.insertElementAt(null, elementNum);
 		selected.insertElementAt(first() ? Boolean.TRUE : Boolean.FALSE, elementNum);
-		repaint();
+		added();
 	}
 
 	public void delete(int elementNum) {
@@ -163,11 +171,17 @@ public class ChoiceGroup extends Item implements Choice {
 		return strings.size() > 0 || super.focusable();
 	}
 
+	/* Where choice i's text starts, behind its button and its image. */
+	private int textLeft(int i) {
+		Image img = (Image)images.elementAt(i);
+		return 14 + (img == null ? 0 : img.getWidth() + 2);
+	}
+
 	private int textHeight(int i, int w) {
 		Graphics measure = Item.dummyGraphics();
 		Font saved = measure.getFont();
 		measure.setFont(getFont(i));
-		int h = Screen.drawWrapped(measure, getString(i), 0, 0, w - 16, Integer.MAX_VALUE);
+		int h = Screen.drawWrapped(measure, getString(i), 0, 0, w - textLeft(i), Integer.MAX_VALUE);
 		measure.setFont(saved);
 		return h;
 	}
@@ -217,11 +231,9 @@ public class ChoiceGroup extends Item implements Choice {
 					g.fillRect(x + 4, y + 3, 3, 3);
 				}
 			}
-			int tx = x + 14;
-			if (img != null) {
-				g.drawImage(img, tx, y, Graphics.TOP | Graphics.LEFT);
-				tx += img.getWidth() + 2;
-			}
+			int tx = x + textLeft(i);
+			if (img != null)
+				g.drawImage(img, x + 14, y, Graphics.TOP | Graphics.LEFT);
 			g.setFont(getFont(i));
 			Screen.drawWrapped(g, (String)strings.elementAt(i), tx, y, x + w - tx, rh);
 			y += rh;
