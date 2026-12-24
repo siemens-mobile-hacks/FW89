@@ -930,6 +930,43 @@ static void ungrab(struct appstore *s) {
 	s->grabbed = 0;
 }
 
+/* Whether every record in [from, to) has a run of pages elsewhere. SP is the area now. */
+static bool window_empties(const struct appstore *s, const struct space *sp, uint32_t from,
+        uint32_t to) {
+	bool *room = malloc((sp->pages ? sp->pages : 1) * sizeof(*room));
+	if (!room)
+		return false;
+	unsigned p = 0;
+	for (unsigned k = 0; k < s->f.nspans; k++) {
+		const struct appstore_span *span = &s->f.span[k];
+		for (uint32_t b = span->start; b < span->start + span->size; b += span->block) {
+			bool erasable = block_erasable(s, sp, b, span->block);
+			for (uint32_t a = b; a < b + span->block && p < sp->pages; a += APPSTORE_PAGE, p++)
+				room[p] = (a < from || a >= to) &&
+				          (sp->status[p] == PAGE_FREE || (sp->status[p] == PAGE_USED && erasable));
+		}
+	}
+	bool fits = true;
+	for (unsigned i = 0; i < s->n && fits; i++) {
+		const struct appstore_module *m = &s->rec[i];
+		if (!s->live[i] || m->addr >= to || m->addr + m->size <= from)
+			continue;
+		unsigned need = m->size / APPSTORE_PAGE, run = 0;
+		fits = false;
+		for (p = 0; p < sp->pages && !fits; p++) {
+			if (run && sp->page_addr[p] != sp->page_addr[p - 1] + APPSTORE_PAGE)
+				run = 0;
+			run = room[p] ? run + 1 : 0;
+			if (run == need) {
+				memset(&room[p + 1 - need], 0, need * sizeof(*room));
+				fits = true;
+			}
+		}
+	}
+	free(room);
+	return fits;
+}
+
 static uint32_t allocate(struct appstore *s, uint32_t size, int except) {
 	struct space sp;
 	if (in_memory(s)) {
@@ -955,6 +992,8 @@ static uint32_t allocate(struct appstore *s, uint32_t size, int except) {
 		return a;
 	/* Compaction: the window of whole blocks with the least live data that can move away. */
 	for (int attempt = 0; attempt < 4; attempt++) {
+		if (space_init(s, &sp, 0, 0))
+			return 0;
 		uint32_t best = 0, best_live = ~0u, best_end = 0;
 		for (unsigned k = 0; k < s->f.nspans; k++) {
 			const struct appstore_span *span = &s->f.span[k];
@@ -975,13 +1014,14 @@ static uint32_t allocate(struct appstore *s, uint32_t size, int except) {
 						movable = false;
 					live += m->size;
 				}
-				if (movable && live < best_live) {
+				if (movable && live < best_live && window_empties(s, &sp, w, w + wsize)) {
 					best = w;
 					best_live = live;
 					best_end = w + wsize;
 				}
 			}
 		}
+		space_free(&sp);
 		if (!best)
 			break;
 		bool moved = true;

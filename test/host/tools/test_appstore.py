@@ -505,6 +505,27 @@ class AppStore(unittest.TestCase):
         self.assertIn(('user', '1.0', 'waiting mylib'), modules(out))
         self.assertIn('pad2 p 3 0', out)
 
+    def test_compaction_tries_other_windows(self):
+        """The window with the least in it may hold a module that fits nowhere else."""
+        img = self.image('other-window')
+
+        def pad(name, size):
+            return self.build(name, 'pad.c', defines=[f'-DNAME="{name}"', f'-DPAD={size}'])
+        waiting = self.build('small-user', 'user.c', defines=['-DUSER_NEEDS="1.2"', '-DPAD=100'],
+                             opts=['--lib', self.lib()])
+        args = []
+        for i in range(3):
+            args += ['install', pad(f'small{i}', 40000), ',']
+        args += ['install', pad('gap', 40000), ',', 'install', waiting, ',',
+                 'install', pad('wide', 73000), ',', 'uninstall', 'gap', ',', 'list']
+        out = self.ok(img, *args)
+        self.assertEqual(len(modules(out)), 5, out)
+        out = self.ok(img, 'install', pad('pair', 109000), ',', 'list', ',', 'run', 'small0',
+                      ',', 'run', 'wide', ',', 'run', 'pair')
+        self.assertIn('install 0: pair 1.0 installed', out)
+        for name in ('small0', 'wide', 'pair'):
+            self.assertIn(f'{name} {name[0]} 3 0', out)
+
     def test_bundle_rules_and_files(self):
         img = self.image('bundle')
         textlib = self.build('textlib', 'textlib.c')

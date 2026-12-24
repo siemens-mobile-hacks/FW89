@@ -1448,6 +1448,14 @@ static int outcome(int ret, const char *name, const char *detail, char *why, siz
 		appstore_space(&g_s, &free_bytes, &total);
 		key = "store.no_space";
 		n = (long)(free_bytes / 1024);
+		syslog(LOG_WARNING, "store: %s: %s\n", name, g_s.error);
+		for (unsigned i = 0; i < g_s.n; i++) {
+			const struct appstore_module *m = &g_s.rec[i];
+			if (g_s.live[i] || g_s.tomb[i])
+				syslog(LOG_INFO, "store: at %08lx %lu KiB %s %s%s\n", (unsigned long)m->addr,
+				        (unsigned long)(m->size / 1024), m->name, appstore_state_name(m->state),
+				        g_s.tomb[i] ? " tombstone" : in_use(NULL, m) ? " in use" : "");
+		}
 	} else if (ret == -ENOEXEC) {
 		key = "program.not_module";
 	} else if (ret == -ENOSYS) {
