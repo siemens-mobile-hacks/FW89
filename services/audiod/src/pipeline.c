@@ -488,17 +488,41 @@ static const struct audiod_beep_part beep_confirm[] = {{880, 60}, {1320, 80}};
 static const struct audiod_beep_part beep_error[] = {{440, 120}, {0, 60}, {440, 120}};
 static const struct audiod_beep_part beep_warning[] = {{660, 150}};
 
+/* The ringtones end in a rest, so that the output runs on until the next round. */
+static const struct audiod_beep_part ring_classic[] = {{1047, 60}, {1319, 60}, {1047, 60},
+        {1319, 60}, {1047, 60}, {1319, 60}, {1047, 60}, {1319, 60}, {0, 200}, {1047, 60},
+        {1319, 60}, {1047, 60}, {1319, 60}, {1047, 60}, {1319, 60}, {1047, 60}, {1319, 60},
+        {0, 1840}};
+static const struct audiod_beep_part ring_rise[] = {{659, 120}, {784, 120}, {988, 120},
+        {1319, 240}, {0, 120}, {988, 120}, {1319, 360}, {0, 1300}};
+static const struct audiod_beep_part ring_waltz[] = {{784, 180}, {988, 180}, {1175, 180},
+        {1568, 360}, {1175, 180}, {988, 180}, {784, 360}, {0, 880}};
+static const struct audiod_beep_part ring_ping[] = {{1568, 90}, {0, 60}, {2093, 160}, {0, 690}};
+static const struct audiod_beep_part ring_notes[] = {{1175, 110}, {1568, 110}, {2093, 180},
+        {0, 600}};
+static const struct audiod_beep_part ring_alarm[] = {{1760, 100}, {0, 80}, {1760, 100}, {0, 80},
+        {1760, 100}, {0, 80}, {1760, 100}, {0, 560}};
+
+#define PARTS(a) {a, sizeof(a) / sizeof(a[0])}
 static const struct {
 	const struct audiod_beep_part *parts;
 	unsigned int n;
-} beeps[AUDIOD_BEEPS] = {
-        {beep_key, 1},
-        {beep_confirm, 2},
-        {beep_error, 3},
-        {beep_warning, 1},
+} beeps[AUDIOD_BEEPS + AUDIOD_RINGS] = {
+        PARTS(beep_key),
+        PARTS(beep_confirm),
+        PARTS(beep_error),
+        PARTS(beep_warning),
+        [AUDIOD_BEEP_RING(AUDIOD_RING_CLASSIC)] = PARTS(ring_classic),
+        [AUDIOD_BEEP_RING(AUDIOD_RING_RISE)] = PARTS(ring_rise),
+        [AUDIOD_BEEP_RING(AUDIOD_RING_WALTZ)] = PARTS(ring_waltz),
+        [AUDIOD_BEEP_RING(AUDIOD_RING_PING)] = PARTS(ring_ping),
+        [AUDIOD_BEEP_RING(AUDIOD_RING_NOTES)] = PARTS(ring_notes),
+        [AUDIOD_BEEP_RING(AUDIOD_RING_ALARM)] = PARTS(ring_alarm),
 };
+#define BEEP_COUNT (AUDIOD_BEEPS + AUDIOD_RINGS)
 
 #define BEEP_AMP  8192 /* -12 dBFS peak */
+#define RING_AMP  23170 /* -3 dBFS peak: nothing plays under it */
 #define LEVEL_DB  2.5  /* between beep levels */
 #define DUCK_Q15  8192 /* music at -12 dB under a beep */
 #define FADE_MS   3
@@ -516,7 +540,7 @@ static void sine_init(void) {
 unsigned int audiod_beep_ms(unsigned int id) {
 	unsigned int ms = 0;
 
-	if (id >= AUDIOD_BEEPS)
+	if (id >= BEEP_COUNT)
 		return 0;
 	for (unsigned int i = 0; i < beeps[id].n; i++)
 		ms += beeps[id].parts[i].ms;
@@ -524,7 +548,7 @@ unsigned int audiod_beep_ms(unsigned int id) {
 }
 
 const struct audiod_beep_part *audiod_beep_parts(unsigned int id, unsigned int *n) {
-	if (id >= AUDIOD_BEEPS)
+	if (id >= BEEP_COUNT)
 		return NULL;
 	*n = beeps[id].n;
 	return beeps[id].parts;
@@ -553,10 +577,10 @@ void audiod_beep_start(struct audiod_beep_gen *b, unsigned int id, unsigned int 
 	unsigned int level = id >> 8;
 
 	id &= 0xFF;
-	if (id >= AUDIOD_BEEPS || level > AUDIOD_BEEP_LEVELS || rate == 0)
+	if (id >= BEEP_COUNT || level > AUDIOD_BEEP_LEVELS || rate == 0)
 		return;
 	sine_init();
-	b->amp = level_amp(level);
+	b->amp = id >= AUDIOD_BEEPS ? RING_AMP : level_amp(level);
 	b->rate = rate;
 	b->part = beeps[id].parts;
 	b->parts_left = beeps[id].n;

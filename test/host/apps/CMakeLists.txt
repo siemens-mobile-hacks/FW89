@@ -152,3 +152,27 @@ target_link_options(test_camera_app PRIVATE ${APPS_SANITIZE} -Wl,--wrap=pthread_
 target_link_libraries(test_camera_app PRIVATE Threads::Threads)
 add_test(NAME apps.camera COMMAND test_camera_app "${CMAKE_CURRENT_BINARY_DIR}/work-camera")
 set_tests_properties(apps.camera PROPERTIES TIMEOUT 60)
+
+# Disk usage's tree (apps/disk_usage/tree.c), and the voice recorder's file
+# read back with the player's decoder (apps/recorder/wav.c).
+add_executable(test_disk_tree test_disk_tree.c "${FW89_ROOT}/apps/disk_usage/tree.c"
+	"${FW89_ROOT}/lib/path/src/path.c" "${FW89_ROOT}/sdk/src/fs.c"
+	"${FW89_ROOT}/lib/safefile/src/safefile.c")
+target_include_directories(test_disk_tree PRIVATE "${FW89_ROOT}/apps/disk_usage"
+	"${FW89_ROOT}/sdk/src" "${FW89_ROOT}/lib/path/include" "${FW89_ROOT}/lib/safefile/include")
+add_executable(test_recorder_wav test_recorder_wav.c "${FW89_ROOT}/apps/recorder/wav.c"
+	"${FW89_ROOT}/sdk/src/ima.c" "${FW89_ROOT}/services/encode/src/ima.c")
+target_include_directories(test_recorder_wav PRIVATE "${FW89_ROOT}/apps/recorder"
+	"${FW89_ROOT}/services/encode/include")
+target_link_libraries(test_recorder_wav PRIVATE fw89_audiod_decoder m)
+foreach(t disk_tree recorder_wav)
+	set_target_properties(test_${t} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+	target_include_directories(test_${t} PRIVATE "${FW89_ROOT}/sdk/include")
+	target_compile_definitions(test_${t} PRIVATE _POSIX_C_SOURCE=200809L _DEFAULT_SOURCE)
+	target_compile_options(test_${t} PRIVATE -g -O1 -Wall -Wextra -Wshadow -Werror
+		${APPS_SANITIZE})
+	target_link_options(test_${t} PRIVATE ${APPS_SANITIZE})
+	target_link_libraries(test_${t} PRIVATE Threads::Threads)
+	add_test(NAME apps.test_${t} COMMAND test_${t} "${CMAKE_CURRENT_BINARY_DIR}/work-${t}")
+	set_tests_properties(apps.test_${t} PROPERTIES TIMEOUT 60)
+endforeach()

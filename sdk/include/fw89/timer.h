@@ -41,6 +41,12 @@ void fw89_now(struct fw89_datetime *t);
 /* Sets the clock to t, in the time fw89_now gives (the time zone setting applies; wday is
    ignored). 0, -EINVAL for a date or time that doesn't exist, or the error of setting it. */
 int fw89_time_set(const struct fw89_datetime *t);
+/* Asks an internet time server for the time once and sets the clock by it, in the background. It
+   costs data: only when the user asks for it. 0, -EBUSY while one runs, or -errno. (SDK 0.73) */
+int fw89_time_sync_start(void);
+/* How it went: -EAGAIN while it runs, 0 (also before the first), or -errno: -EHOSTUNREACH without
+   an address of the server, -ETIMEDOUT without an answer, -EBADMSG for one that can't be right. */
+int fw89_time_sync_result(void);
 /* The clock as the status bar shows it: "14:41", or "2:41 PM" with the 12-hour setting. */
 void fw89_format_clock(char *buf, size_t len);
 /* The date as the idle screen shows it, in the interface language: "Sun, 6 Dec". */

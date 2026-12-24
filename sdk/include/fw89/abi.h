@@ -4,6 +4,8 @@
  *
  * The versions of the SDK's shared structures a module is built with, for its manifest
  * (fw89/package.h, fw89/version.h), and a hash of each one's text at that version:
+ *   fw89_alarm 1 003e7f16bae5
+ *   fw89_alarm_options 1 79050966d221
  *   fw89_app_def 1 e54e9bf20dc5
  *   fw89_screen_def 1 13a256b7ec37
  *   fw89_playback 1 f29b281e436f
@@ -17,6 +19,9 @@
  *   fw89_surface 1 ab2ab4476547
  *   fw89_neigh 1 80993b28f416
  *   fw89_cell 1 7bb05c72b5ce
+ *   fw89_contact 1 7baafcb1f121
+ *   fw89_contact_import 1 9562cee70bd3
+ *   fw89_contact_pick 1 c5b1ea08de95
  *   fw89_device 2 629ce86d3353
  *   fw89_emoji_font 1 b2856369c98d
  *   fw89_key 1 abd335658623
@@ -33,6 +38,7 @@
  *   fw89_settings_def 1 83400885e817
  *   fw89_sms 1 e3b5d3280b36
  *   fw89_broadcast 1 79bf72905107
+ *   fw89_profile 1 c7728e45a6d9
  *   fw89_datetime 1 7c5706ca3d92
  *   fw89_row 2 e835c5da1021
  *   fw89_editor_def 1 5321dc5c7a43
@@ -50,8 +56,10 @@
 #define FW89_STR_(x) #x
 #define FW89_STR(x)  FW89_STR_(x)
 
-#define FW89_ABI_COUNT 38
+#define FW89_ABI_COUNT 44
 #define FW89_ABI_STRUCTS \
+	"fw89_alarm:" FW89_STR(FW89_STRUCT_V_ALARM) "," \
+	"fw89_alarm_options:" FW89_STR(FW89_STRUCT_V_ALARM_OPTIONS) "," \
 	"fw89_app_def:" FW89_STR(FW89_STRUCT_V_APP_DEF) "," \
 	"fw89_screen_def:" FW89_STR(FW89_STRUCT_V_SCREEN_DEF) "," \
 	"fw89_playback:" FW89_STR(FW89_STRUCT_V_PLAYBACK) "," \
@@ -65,6 +73,9 @@
 	"fw89_surface:" FW89_STR(FW89_STRUCT_V_SURFACE) "," \
 	"fw89_neigh:" FW89_STR(FW89_STRUCT_V_NEIGH) "," \
 	"fw89_cell:" FW89_STR(FW89_STRUCT_V_CELL) "," \
+	"fw89_contact:" FW89_STR(FW89_STRUCT_V_CONTACT) "," \
+	"fw89_contact_import:" FW89_STR(FW89_STRUCT_V_CONTACT_IMPORT) "," \
+	"fw89_contact_pick:" FW89_STR(FW89_STRUCT_V_CONTACT_PICK) "," \
 	"fw89_device:" FW89_STR(FW89_STRUCT_V_DEVICE) "," \
 	"fw89_emoji_font:" FW89_STR(FW89_STRUCT_V_EMOJI_FONT) "," \
 	"fw89_key:" FW89_STR(FW89_STRUCT_V_KEY) "," \
@@ -81,6 +92,7 @@
 	"fw89_settings_def:" FW89_STR(FW89_STRUCT_V_SETTINGS_DEF) "," \
 	"fw89_sms:" FW89_STR(FW89_STRUCT_V_SMS) "," \
 	"fw89_broadcast:" FW89_STR(FW89_STRUCT_V_BROADCAST) "," \
+	"fw89_profile:" FW89_STR(FW89_STRUCT_V_PROFILE) "," \
 	"fw89_datetime:" FW89_STR(FW89_STRUCT_V_DATETIME) "," \
 	"fw89_row:" FW89_STR(FW89_STRUCT_V_ROW) "," \
 	"fw89_editor_def:" FW89_STR(FW89_STRUCT_V_EDITOR_DEF) "," \

@@ -46,7 +46,8 @@ extern "C" {
  *   AUDIOD_SRT(), one of the stock's SRT tones on the ringer, doc/hw/srt.md; 0 stops it),
  *   CAPTURE (capture: the microphone into a struct audiod_capture, audiod/capture.h; playback
  *   stops, and while it runs the requests that would play answer -EBUSY; -EBUSY in a call or
- *   during another capture), CAPTURE_STOP (no payload).
+ *   during another capture), CAPTURE_STOP (no payload), RING (ring: a ringtone over the
+ *   playback, doc/audiod.md "Ringing").
  * Events: STATE (state: on every change and every second while playing), TRACK (track: opened
  * or started gaplessly), ERROR (error), END (end: a track played to its end).
  */
@@ -82,6 +83,25 @@ enum audiod_beep {
 	AUDIOD_BEEP_WARNING = 3,
 	AUDIOD_BEEPS = 4,
 };
+
+/* The built-in ringtones (struct audiod_msg.ring.tone). */
+enum audiod_ring_tone {
+	AUDIOD_RING_CLASSIC = 0,
+	AUDIOD_RING_RISE = 1,
+	AUDIOD_RING_WALTZ = 2,
+	AUDIOD_RING_PING = 3,
+	AUDIOD_RING_NOTES = 4,
+	AUDIOD_RING_ALARM = 5,
+	AUDIOD_RINGS = 6,
+};
+
+/* struct audiod_msg.ring.flags */
+#define AUDIOD_RING_FILE    0x01 /* the path sent for AUDIOD_SLOT_RING; tone if it can't play */
+#define AUDIOD_RING_RISING  0x02 /* from the lowest level up to level */
+#define AUDIOD_RING_SPEAKER 0x04 /* the loudspeaker, with a headset plugged in too */
+#define AUDIOD_RING_RESUME  0x08 /* with on 0: what the ringing paused goes on */
+
+#define AUDIOD_SLOT_RING 2 /* AUDIOD_REQ_PATH's slot for the ringtone's file */
 
 #define AUDIOD_BEEP_LEVELS 15 /* the SDK's key tones steps; each 2.5 dB below the next */
 
@@ -164,7 +184,7 @@ struct audiod_open {
 struct audiod_msg {
 	union {
 		struct {
-			uint8_t slot; /* 0: the track to open now, 1: the next track */
+			uint8_t slot; /* 0: the track to open now, 1: the next one, AUDIOD_SLOT_RING */
 			uint8_t len;  /* bytes in data */
 			uint16_t offset;
 			char data[AUDIOD_PART_MAX];
@@ -209,6 +229,13 @@ struct audiod_msg {
 			 * a reference before it replies. */
 			uint64_t capture;
 		} capture;
+		struct {
+			uint8_t on;    /* 0 stops the ringing */
+			uint8_t tone;  /* enum audiod_ring_tone */
+			uint8_t level; /* 1 .. AUDIOD_VOLUME_MAX */
+			uint8_t flags; /* AUDIOD_RING_* */
+			int16_t loops; /* plays; -1 until stopped */
+		} ring;
 		struct audiod_status state;
 		struct {
 			uint32_t track;
@@ -246,6 +273,9 @@ int audiod_client_open(struct bus *b, const char *path, unsigned int slot, uint3
  * reply carries the status of the newly opened track. */
 int audiod_client_open_slot(struct bus *b, const char *path, const struct audiod_open *open,
         struct audiod_status *status, int timeout_ms);
+/* Starts ringing with path (NULL or "": the built-in tone only). */
+int audiod_client_ring(struct bus *b, const char *path, unsigned int tone, unsigned int level,
+        int loops, unsigned int flags, int timeout_ms);
 /* A request with an optional payload, waited for; *status gets the reply if not NULL. */
 int audiod_client_call(struct bus *b, uint16_t type, const struct audiod_msg *m, size_t len,
         struct audiod_status *status, int timeout_ms);

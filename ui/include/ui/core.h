@@ -178,6 +178,7 @@ struct ui_status {
 	int16_t tz_min;       /* the time zone's UTC offset (fw89_sys FW89_SYS_TIMEZONE_MIN) */
 	bool cpu;             /* the CPU widget is on (FW89_SYS_CPU_WIDGET) */
 	bool ram;             /* free RAM in the status bar (FW89_SYS_RAM_WIDGET) */
+	bool message;         /* one came since Messages was last in front */
 };
 extern struct ui_status ui_status;
 
@@ -610,6 +611,8 @@ enum ui_sysmodal {
 	/* The charging diagnostics (doc/ui/README.md, "Charging diagnostics"): from the charging
 	   screen's centre key, or the dialler's *#2427#. */
 	UI_SYS_CHARGE_DIAG,
+	/* An alarm rings (ui/sdk/alarm.c). */
+	UI_SYS_ALARM,
 };
 /* The status bar's clock text (24 h or 12 h with AM/PM, as set). */
 void ui_clock_text(char *buf, size_t len);
@@ -660,7 +663,10 @@ bool ui_sysmodal_under_call(void);
 /* The call came, changed or went: the dialog hides behind it or shows again. */
 void ui_layer_call(void);
 /* SIM PIN (ui/chrome/layer.c): the dialog comes up while the registration is PIN_REQUIRED and
- * goes when it stops; ui_pin_key takes its keys; ui_pin_result is the card's answer. */
+ * goes when it stops; ui_pin_key takes its keys; ui_pin_result is the card's answer,
+ * ui_puk_result its answer to a PUK. ui_pin_blocked: the SIM needs its PUK. */
+void ui_puk_result(uint8_t result, uint8_t tries);
+bool ui_pin_blocked(void);
 void ui_pin_required(bool required);
 bool ui_pin_key(const struct fw89_key *k);
 void ui_pin_result(uint8_t result, uint8_t tries);
@@ -700,6 +706,8 @@ extern struct ui_power ui_power;
 bool ui_power_key(const struct fw89_key *k);
 /* The core's reason for no timeouts; an app's fw89_app_keep_screen_on adds to it. */
 void ui_power_inhibit(bool on);
+/* A call or an alarm rings: the screen is lit and stays so. */
+void ui_power_ringing(bool on);
 /* Charging screen, END held: asks powerd for the normal start. */
 void ui_power_switch_on(void);
 /* powerd's charging diagnostics and its last state changes; 0 or a negative errno. */

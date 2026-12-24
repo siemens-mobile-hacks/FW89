@@ -22,6 +22,9 @@ key down
 key center
 expect settings/sound
 shot sound
+key down                     # past the profile and the ringtones
+key down
+key down
 key left                     # Media 9 -> 8
 key down
 key right                    # Tones 8 -> 9
@@ -75,6 +78,10 @@ key down
 key center
 expect settings/date-time
 shot date-time
+key center                   # Automatic time off and on again
+shot date-time-manual
+key center
+key down
 key center
 expect settings/date
 shot date
@@ -84,6 +91,7 @@ type 7                       # the day is full: on to the month
 shot date-month
 key soft_left
 expect settings/date-time
+shot date-time-set           # setting the date turned Automatic time off
 key down
 key center
 expect settings/time
@@ -103,6 +111,11 @@ key right
 key right
 key right                    # UTC+03:00
 shot date-time-zone
+key down
+shot date-time-sync
+cfg lang=ru
+shot date-time-sync-ru
+cfg lang=en
 key soft_right
 # --- Language
 key down

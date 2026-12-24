@@ -111,6 +111,16 @@ int telephony_status(struct telephony_status *out) {
 	return 0;
 }
 
+/* The PUK's state for the UI, as far as the card told it. */
+static void puk_asked(void) {
+	int tries = l1_puk_tries();
+	struct telephony_pin_result r = {tries == 0 ? TELEPHONY_PIN_BLOCKED : TELEPHONY_PIN_ASKED,
+	                                 tries > 0 ? (uint8_t)tries : 0};
+
+	bus_publish(bus, BUS_TOPIC_TELEPHONY, TELEPHONY_EVT_PUK, &r, sizeof(r));
+	printf("telephony: puk asked (%d tries)\n", tries);
+}
+
 static void on_pin_result(void *ctx, enum siegsm_pin_result result, uint8_t tries) {
 	(void)ctx;
 	_Static_assert((int)SIEGSM_PIN_OK == TELEPHONY_PIN_OK &&
@@ -123,6 +133,31 @@ static void on_pin_result(void *ctx, enum siegsm_pin_result result, uint8_t trie
 	if (bus)
 		bus_publish(bus, BUS_TOPIC_TELEPHONY, TELEPHONY_EVT_PIN, &r, sizeof(r));
 	printf("telephony: pin %s (%u tries)\n", names[result], tries);
+	if (bus && result == SIEGSM_PIN_BLOCKED)
+		puk_asked();
+}
+
+static void on_puk_result(void *ctx, enum siegsm_pin_result result, uint8_t tries) {
+	(void)ctx;
+	struct telephony_pin_result r = {result, tries};
+	static const char *const names[] = {"ok", "wrong", "blocked for good", "not judged"};
+
+	if (bus)
+		bus_publish(bus, BUS_TOPIC_TELEPHONY, TELEPHONY_EVT_PUK, &r, sizeof(r));
+	printf("telephony: puk %s (%u tries)\n", names[result], tries);
+}
+
+static void on_network_time(void *ctx, const struct siegsm_network_time *t) {
+	(void)ctx;
+	struct timespec now;
+
+	clock_gettime(CLOCK_MONOTONIC, &now);
+	struct telephony_time e = {.utc = t->utc, .zone_min = t->zone_min, .has_utc = t->has_utc,
+	        .has_zone = t->has_zone, .mono_ms = (int64_t)now.tv_sec * 1000 + now.tv_nsec / 1000000};
+	if (bus)
+		bus_publish(bus, BUS_TOPIC_TELEPHONY, TELEPHONY_EVT_TIME, &e, sizeof(e));
+	printf("telephony: network time %lld%s zone %d%s\n", (long long)t->utc, t->has_utc ? "" : " (none)",
+	       t->zone_min, t->has_zone ? "" : " (none)");
 }
 
 int telephony_status_init(void) {
@@ -130,6 +165,8 @@ int telephony_status_init(void) {
 		.api_version = SIEGSM_API_VERSION,
 		.radio = on_radio,
 		.pin_result = on_pin_result,
+		.puk_result = on_puk_result,
+		.network_time = on_network_time,
 	};
 
 	return siegsm_init(&config);
@@ -151,6 +188,8 @@ static void publish(const struct telephony_status *now) {
 
 		bus_publish(bus, BUS_TOPIC_TELEPHONY, TELEPHONY_EVT_PIN, &r, sizeof(r));
 		printf("telephony: pin asked (%u tries)\n", r.tries);
+		if (r.tries == 0)
+			puk_asked();
 	}
 	bus_publish(bus, BUS_TOPIC_TELEPHONY, TELEPHONY_EVT_STATUS, now, sizeof(*now));
 	last = *now;
@@ -382,6 +421,27 @@ static void pin_request(const struct bus_msg *req) {
 	bus_reply(bus, req, ret, NULL, 0);
 }
 
+static void unblock_request(const struct bus_msg *req, int len) {
+	const struct telephony_unblock *u = (const struct telephony_unblock *)req->data;
+	struct telephony_status now;
+	int ret;
+
+	if (len < (int)sizeof(*u) || !memchr(u->puk, 0, sizeof(u->puk)) ||
+	    !memchr(u->pin, 0, sizeof(u->pin)))
+		ret = -EINVAL;
+	else if (down())
+		ret = -ENETDOWN;
+	else if (telephony_status(&now) != 0)
+		ret = -ENOTCONN;
+	else if (now.registration != TELEPHONY_PIN_REQUIRED)
+		ret = -EBUSY;
+	else if (l1_pin_tries() > 0 || l1_puk_tries() == 0)
+		ret = -EPERM;
+	else
+		ret = osmo_l23_sim_unblock(u->puk, u->pin);
+	bus_reply(bus, req, ret, NULL, 0);
+}
+
 static void radio_request(const struct bus_msg *req, int len) {
 	const struct telephony_radio_req *r = (const struct telephony_radio_req *)req->data;
 	struct telephony_status now;
@@ -408,6 +468,8 @@ static void request(const struct bus_msg *msg, int len) {
 		transmit_request(msg, len);
 	else if (msg->h.type == TELEPHONY_REQ_PIN)
 		pin_request(msg);
+	else if (msg->h.type == TELEPHONY_REQ_UNBLOCK)
+		unblock_request(msg, len);
 	else if (msg->h.type == TELEPHONY_REQ_CALL)
 		call_request(msg);
 	else if (msg->h.kind == BUS_K_REQUEST || msg->h.kind == BUS_K_CALL)

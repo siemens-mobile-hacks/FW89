@@ -146,7 +146,7 @@ of all of FW89, whose own paths are absolute. The phone's Terminal app takes FW8
 | `power-info`, `power audit` | the battery, the temperature and the PMIC's registers ([hw/battery.md](hw/battery.md), [hw/pmic.md](hw/pmic.md)) |
 | `crash-beep` | the PMIC's beep after a crash ([hw/pmic.md](hw/pmic.md)) |
 | `wdt`, `wdt-hang` | the watchdog's state, and a hang that must end in a reset ([hw/watchdog.md](hw/watchdog.md)) |
-| `time`, `poweroff`, `restart` | the clock; switches off; restarts |
+| `time`, `poweroff`, `restart` | the clock; switches off; restarts. By themselves come `clock: set by the network\|time server, moved <n> ms: <0\|-errno>`, `clock: zone <minutes> by the network`, `clock: the network's time <utc> refused` and `clock: time server: <-errno>` |
 | `heap`, `heap leave KIB`, `heap release` | the free heap and its largest block; holds memory until about KIB are free; frees it ([testing.md](testing.md#the-heap-block-by-block)) |
 | `free` | the heap: `fw89: free heap <bytes> used <bytes> free <bytes> largest <bytes>` (NuttX's `mallinfo`; largest is the biggest free block), then `fw89: free midlet-heap <bytes>`, estimated MIDlet capacity before the frame and VM thread are allocated (3–6 MiB, then a 2 MiB fallback, zero if none fits). Debug images log the actual capacity as `javad: MIDlet heap <bytes> bytes` on successful startup |
 | `paging`, `paging drop` | the RAM boot's demand paging: mode, page and frame counts, heap bytes returned, soft faults, card fills, evictions, retries, total and maximum fill time in microseconds and faults from locked code or with interrupts disabled. `drop` clears the cache for a cold run; use it only with the backing card inserted ([ramboot.md](ramboot.md#demand-paging)) |

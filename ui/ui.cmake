@@ -55,6 +55,11 @@ set(FW89_UI_SOURCES
 	${FW89_UI_DIR}/appmgr/call.c
 	${FW89_UI_DIR}/appmgr/screenshot.c
 	${FW89_UI_DIR}/sdk/speed.c
+	${FW89_UI_DIR}/sdk/sounds.c
+	${FW89_UI_DIR}/sdk/alarm.c
+	${FW89_UI_DIR}/sdk/ringtone_pick.c
+	${FW89_UI_DIR}/sdk/clock.c
+	${FW89_UI_DIR}/sdk/sntp.c
 	${FW89_UI_DIR}/appmgr/ussd.c
 	${FW89_UI_DIR}/appmgr/core.c
 	${FW89_UI_DIR}/appmgr/packaged.c
@@ -78,6 +83,7 @@ set(FW89_UI_SOURCES
 	${FW89_UI_DIR}/widgets/list.c
 	${FW89_UI_DIR}/widgets/mtline.c
 	${FW89_UI_DIR}/widgets/terminal.c
+	${FW89_UI_DIR}/sdk/contact_pick.c
 	${FW89_UI_DIR}/sdk/folder_pick.c
 	${FW89_UI_DIR}/sdk/open_file.c
 	${FW89_UI_DIR}/sdk/sdk_ui.c

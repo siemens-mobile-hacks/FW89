@@ -389,8 +389,10 @@ add_library(fw89_sdk_impl STATIC
 	src/api_table.c
 	src/audio.c
 	src/cell.c
+	src/contacts.c
 	src/bluetooth.c
 	src/fs.c
+	src/ima.c
 	src/inflate.c
 	src/java.c
 	src/picture.c
@@ -405,6 +407,7 @@ add_library(fw89_sdk_impl STATIC
 	src/telephony.c
 	src/text.c
 	src/tls.c
+	src/vcard.c
 	src/video.c
 	${FW89_TLS_ROOTS_C}
 )

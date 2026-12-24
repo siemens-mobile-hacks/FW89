@@ -32,6 +32,7 @@ enum fw89_event_type {
 	FW89_EV_CALL,      /* the call changed: dialling, alerting, incoming, active, ended (below) */
 	FW89_EV_JAVA,      /* the Java host printed output or changed state (fw89/java.h) */
 	FW89_EV_SMS,       /* the record u.sms.id changed, refresh the list */
+	FW89_EV_PUK,       /* the SIM's answer to fw89_telephony_unblock(), in u.pin (SDK 0.73) */
 };
 
 #define FW89_EV_MASK(type) (1u << (type))
@@ -167,6 +168,13 @@ int fw89_telephony_dtmf(const char *digits);
    Returns 0 when the stack took it, -ENOSYS without a telephony build, -EINVAL for a bad PIN,
    -EBUSY when the SIM asks for none; the card's answer follows as FW89_EV_PIN. */
 int fw89_telephony_pin(const char *pin);
+/* Gives a SIM whose PIN is blocked its PUK, 8 digits, and the PIN that takes the old one's place.
+   Every wrong PUK costs a try, and after the last (usually the tenth) the SIM is unusable for
+   good: call it only for what the user typed, once. The errors are fw89_telephony_pin()'s, and
+   -EPERM when the PIN isn't blocked or no try is left. The answer follows as FW89_EV_PUK:
+   FW89_PIN_OK, FW89_PIN_WRONG (tries: PUK tries left, 0 unknown), FW89_PIN_BLOCKED (unusable for
+   good) or FW89_PIN_ERROR. FW89_PIN_ASKED tells the tries of a SIM that is blocked. (SDK 0.73) */
+int fw89_telephony_unblock(const char *puk, const char *new_pin);
 
 /* GSM on or off, as the user chooses it (kept over restarts, like flight mode): off stops the
    radio and the search, the registration becomes FW89_REG_RADIO_OFF and calls are refused; on

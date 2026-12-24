@@ -53,13 +53,16 @@ set(ui_srcs_extra "${FW89_ROOT}/services/init/src/httpd.c"
 	"${FW89_ROOT}/services/java/src/frame.c" "${FW89_ROOT}/services/java/src/output.c"
 	"${FW89_ROOT}/services/java/src/runpath.c"
 	# The CPU widget's load from platform/cpu's counters (the runner stands in for the counters).
-	"${FW89_ROOT}/platform/cpu/cpu_policy.c")
+	"${FW89_ROOT}/platform/cpu/cpu_policy.c"
+	# The SDK's IMA ADPCM block (sdk/src/ima.c).
+	"${FW89_ROOT}/services/encode/src/ima.c")
 
 fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table.c" developer browser messages
 	terminal j2me music files settings about simmenu cellmon camera usb)
 fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_settings.c" settings about)
 fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_browser.c" browser)
-fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_pictures.c" pictures speeddial)
+fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_pictures.c" pictures speeddial alarm)
+fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_contacts.c" messages speeddial contacts)
 fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_video.c" video)
 fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_viewer.c" viewer)
 fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_terminal.c" terminal)
@@ -92,7 +95,8 @@ foreach(board el71 s75)
 		"${FW89_ROOT}/services/audiod/include" "${FW89_ROOT}/services/mediad/include"
 		"${FW89_ROOT}/services/powerd/include" "${FW89_ROOT}/services/telephony/include"
 		"${FW89_ROOT}/services/java/include"
-		"${FW89_ROOT}/platform/include" "${FW89_ROOT}/services/init/src")
+		"${FW89_ROOT}/platform/include" "${FW89_ROOT}/services/init/src"
+		"${FW89_ROOT}/services/encode/include")
 	target_compile_definitions(${name} PRIVATE _POSIX_C_SOURCE=200809L _DEFAULT_SOURCE)
 	target_compile_options(${name} PRIVATE -g -O1 ${UI_WARNINGS} ${UI_SANITIZE})
 	target_link_options(${name} PRIVATE ${UI_SANITIZE}
@@ -137,7 +141,7 @@ foreach(board el71 s75)
 	set(sname ui_settings_${board})
 	add_executable(${sname} runner.c phone_settings.c ${FW89_UI_SOURCES} ${sdk_srcs}
 		"${FW89_ROOT}/apps/settings/settings.c" "${FW89_ROOT}/apps/settings/datetime.c"
-		"${FW89_ROOT}/apps/settings/themes.c"
+		"${FW89_ROOT}/apps/settings/themes.c" "${FW89_ROOT}/apps/settings/profiles.c"
 		"${FW89_ROOT}/apps/settings/icon_packs.c"
 		"${FW89_ROOT}/apps/settings/bluetooth.c"
 		"${FW89_ROOT}/apps/about/about.c" "${FW89_ROOT}/apps/about/battery.c" "${lic}/fw89_licenses.c" ${ui_srcs_extra}
@@ -310,7 +314,8 @@ foreach(board el71 s75)
 	# The picture viewer (apps/pictures) on the pictures in test/ui/pictures ("{root}").
 	set(pname ui_pictures_${board})
 	add_executable(${pname} runner.c ${FW89_UI_SOURCES} ${sdk_srcs}
-		"${FW89_ROOT}/apps/pictures/pictures.c" "${FW89_ROOT}/apps/speeddial/speeddial.c" ${ui_srcs_extra}
+		"${FW89_ROOT}/apps/pictures/pictures.c" "${FW89_ROOT}/apps/speeddial/speeddial.c"
+		"${FW89_ROOT}/apps/alarm/alarm.c" ${ui_srcs_extra}
 		"${CMAKE_CURRENT_BINARY_DIR}/apps_table_pictures.c" "${gen}/ui_tokens.h")
 	add_dependencies(${pname} fw89_build_info_${board})
 	set_target_properties(${pname} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
@@ -324,11 +329,43 @@ foreach(board el71 s75)
 		--out "${CMAKE_CURRENT_BINARY_DIR}/speed-${board}")
 	set_tests_properties(ui.speed.${board} PROPERTIES ENVIRONMENT
 		"ASAN_OPTIONS=detect_leaks=0:exitcode=99;UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1:exitcode=98")
+	add_test(NAME ui.alarm.${board} COMMAND ${pname} --walk "${FW89_ROOT}/test/ui/alarm.walk"
+		--out "${CMAKE_CURRENT_BINARY_DIR}/alarm-${board}" --data --prefix alarm-
+		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
+	add_test(NAME ui.sound.${board} COMMAND ${sname} --walk "${FW89_ROOT}/test/ui/sound.walk"
+		--out "${CMAKE_CURRENT_BINARY_DIR}/sound-${board}" --data --prefix sound-
+		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
+	set_tests_properties(ui.alarm.${board} ui.sound.${board} PROPERTIES ENVIRONMENT
+		"ASAN_OPTIONS=detect_leaks=0:exitcode=99;UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1:exitcode=98")
 	add_test(NAME ui.pictures.${board} COMMAND ${pname} --walk "${FW89_ROOT}/test/ui/pictures.walk"
 		--root "${FW89_ROOT}" --out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix pictures-
 		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
 	# The Info screen shows the pictures' dates: fixed ones after a checkout.
 	set_tests_properties(ui.pictures.${board} PROPERTIES FIXTURES_REQUIRED ui_pictures_mtime)
+	# Contacts, and their names in the calls, Messages (on sms.c's mailbox) and speed dial.
+	set(cname ui_contacts_${board})
+	add_executable(${cname} runner.c sms.c ${FW89_UI_SOURCES} ${sdk_srcs}
+		"${FW89_ROOT}/apps/contacts/contacts.c" "${FW89_ROOT}/apps/messages/messages.c"
+		"${FW89_ROOT}/apps/speeddial/speeddial.c" ${ui_srcs_extra}
+		"${CMAKE_CURRENT_BINARY_DIR}/apps_table_contacts.c" "${gen}/ui_tokens.h")
+	add_dependencies(${cname} fw89_build_info_${board})
+	set_target_properties(${cname} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+	target_include_directories(${cname} PRIVATE ${dirs})
+	target_compile_definitions(${cname} PRIVATE _POSIX_C_SOURCE=200809L _DEFAULT_SOURCE)
+	target_compile_options(${cname} PRIVATE -g -O1 ${UI_WARNINGS} ${UI_SANITIZE})
+	target_link_options(${cname} PRIVATE ${UI_SANITIZE}
+		-Wl,--wrap=fw89_sms_get,--wrap=fw89_sms_named,--wrap=fw89_sms_read,--wrap=fw89_sms_length
+		-Wl,--wrap=fw89_sms_parts,--wrap=fw89_sms_submit_report)
+	target_link_libraries(${cname} PRIVATE ui_host_assets_${board} ui_host_lvgl ui_host_png
+		${ui_link})
+	add_test(NAME ui.alerts.${board} COMMAND ${cname} --walk "${FW89_ROOT}/test/ui/alerts.walk"
+		--out "${CMAKE_CURRENT_BINARY_DIR}/alerts-${board}" --data --prefix alerts-
+		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
+	add_test(NAME ui.contacts.${board} COMMAND ${cname} --walk "${FW89_ROOT}/test/ui/contacts.walk"
+		--root "${FW89_ROOT}" --out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix contacts-
+		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
+	set_tests_properties(ui.contacts.${board} ui.alerts.${board} PROPERTIES ENVIRONMENT
+		"ASAN_OPTIONS=detect_leaks=0:exitcode=99;UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1:exitcode=98")
 	# The text and hex viewer (apps/viewer) on the samples in test/ui/viewer ("{root}").
 	set(tname ui_viewer_${board})
 	add_executable(${tname} runner.c ${FW89_UI_SOURCES} ${sdk_srcs}
@@ -453,6 +490,13 @@ target_link_libraries(scheme_dump PRIVATE fw89_text)
 add_test(NAME ui.scheme COMMAND "${FW89_PYTHON}" "${CMAKE_CURRENT_SOURCE_DIR}/test_scheme.py"
 	$<TARGET_FILE:scheme_dump>)
 
+add_executable(test_alarm_time test_alarm_time.c)
+set_target_properties(test_alarm_time PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+target_include_directories(test_alarm_time PRIVATE "${FW89_ROOT}/ui/sdk" "${FW89_ROOT}/sdk/include")
+target_compile_options(test_alarm_time PRIVATE -g -O1 ${UI_WARNINGS} -Wpedantic ${UI_SANITIZE})
+target_link_options(test_alarm_time PRIVATE ${UI_SANITIZE})
+add_test(NAME ui.test_alarm_time COMMAND test_alarm_time)
+
 add_executable(test_multitap test_multitap.c "${FW89_ROOT}/ui/textinput/multitap.c")
 set_target_properties(test_multitap PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
 target_include_directories(test_multitap PRIVATE "${FW89_ROOT}/ui/include")
@@ -548,3 +592,14 @@ target_sources(icon_pack_dump PRIVATE "${FW89_ROOT}/sdk/src/inflate.c")
 target_link_libraries(icon_pack_dump PRIVATE ui_host_png fw89_text fw89_miniz)
 add_test(NAME ui.icon_pack COMMAND "${FW89_PYTHON}" "${CMAKE_CURRENT_SOURCE_DIR}/test_icon_pack.py"
 	$<TARGET_FILE:icon_pack_dump>)
+
+file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/test-clock/fw89_build.h" "#define FW89_BUILD_DATE \"2026-12-06\"\n")
+add_executable(test_clock test_clock.c "${FW89_ROOT}/ui/sdk/sntp.c")
+target_include_directories(test_clock PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/test-clock" "${FW89_ROOT}/ui/sdk" "${FW89_ROOT}/ui/include"
+	"${FW89_ROOT}/sdk/include" "${FW89_ROOT}/sdk/src" "${FW89_ROOT}/lib/bus/include"
+	"${FW89_ROOT}/services/telephony/include")
+target_compile_definitions(test_clock PRIVATE _GNU_SOURCE)
+target_compile_options(test_clock PRIVATE ${UI_WARNINGS} ${UI_SANITIZE})
+target_link_options(test_clock PRIVATE ${UI_SANITIZE})
+target_link_libraries(test_clock PRIVATE Threads::Threads)
+add_test(NAME ui.test_clock COMMAND test_clock)

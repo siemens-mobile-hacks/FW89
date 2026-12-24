@@ -141,6 +141,8 @@ int player_set_volume(struct player *p, unsigned int level);
 int player_set_eq(struct player *p, unsigned int preset, const int8_t gains[AUDIOD_EQ_BANDS]);
 int player_set_output(struct player *p, unsigned int output);
 int player_beep(struct player *p, unsigned int id);
+/* One round of a built-in ringtone (enum audiod_ring_tone). */
+int player_ring_tone(struct player *p, unsigned int tone);
 /* tone: AUDIOD_REQ_TONE's value (AUDIOD_TONE()). */
 int player_tone(struct player *p, uint32_t tone);
 /* A stock SRT tone: AUDIOD_SRT()'s value; 0 stops it. */

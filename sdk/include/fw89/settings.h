@@ -87,6 +87,7 @@ enum fw89_sys_setting {
 	/* 19 was the next-word switch */
 	FW89_SYS_LOGGING = 20, /* 0 or 1: the system and charging logs are kept; crash reports always
 	                      are (SDK 0.65) */
+	FW89_SYS_TIME_AUTO, /* 0 or 1: the network sets the clock and the time zone (SDK 0.73) */
 };
 
 int fw89_sys_get(int id, int32_t *value);

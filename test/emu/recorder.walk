@@ -1,0 +1,94 @@
+# SPDX-License-Identifier: MIT
+# The voice recorder, run by test/emu/recorder_test.py, which does the "@" lines. "@shot" leaves
+# the running times out of the comparison.
+cfg noanim=1 hold=1 clock=14:41 date=2026-12-07 lang=en theme=dark free=fixed
+status batt=100 charging=0
+key center
+key star
+key up
+key up
+key up
+key up
+key center
+expect recorder/recordings
+shot empty
+key center
+expect recorder/recording
+sleep 6
+@shot recording
+key center                      # Pause
+@shot paused
+sleep 3
+key center
+sleep 3
+key soft_right                  # Back asks; Continue
+expect recorder/recording+dialog
+@shot ask
+key soft_right
+expect recorder/recording
+key end                         # It goes on behind the idle screen
+expect home
+sleep 3
+key app_switcher
+expect switcher
+@shot switcher
+key center
+expect recorder/recording
+key soft_left
+expect recorder/recordings+toast
+@shot list
+@recorded /card/Recordings/2026-12-07 14.41.wav 12 60
+key center                      # Plays in Music
+expect music/now-playing
+sleep 2
+key soft_right
+expect recorder/recordings
+key soft_left
+expect recorder/recordings+sheet
+@shot options
+key down
+key center                      # Rename: the cursor stands before ".wav"
+expect recorder/editor
+shot rename
+key 2
+key soft_left
+expect recorder/recordings
+key soft_left
+key down
+key down
+key center
+expect recorder/recordings+dialog
+@shot delete
+key soft_left
+expect recorder/recordings+toast
+@no-data-in /card/Recordings
+# A call takes the microphone; the recording is kept.
+key up
+key center
+expect recorder/recording
+sleep 4
+@call
+@recorded /card/Recordings/2026-12-07 14.41.wav 3 40
+# The card pulled while recording: back in, the file plays up to the last sync.
+@open
+key center
+expect recorder/recording
+sleep 14
+@card-out
+key center
+@open
+expect recorder/recordings
+# Without a card, to the phone.
+key center
+expect recorder/recording
+sleep 4
+key soft_left
+expect recorder/recordings+toast
+@recorded /data/Recordings/2026-12-07 14.41.wav 3 40
+@card-in
+@recorded /card/Recordings/2026-12-07 14.41 (2).wav 8 40
+@open
+key center
+expect recorder/recording
+sleep 14
+@power-cut

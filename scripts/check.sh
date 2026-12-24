@@ -319,6 +319,7 @@ emu_tests() {
 	emu_test features 'el71 s75' '^(ui-bench|FAIL|PASS)' test/emu/uidemo.py --no-build --walk test/emu/features.walk
 	emu_test t9 'el71 s75' '^(ui-bench|FAIL|PASS)' test/emu/uidemo.py --no-build --walk test/emu/t9.walk
 	emu_test organizer 'el71 s75' '^(ui-bench|FAIL|PASS)' test/emu/uidemo.py --no-build --walk test/emu/organizer.walk
+	emu_test alarm 'el71 s75' '^(FAIL|PASS)' test/emu/uidemo.py --no-build --keys-only --walk test/emu/alarm.walk
 	# The Camera with the emulated OV9650 seeing test/emu/camera_input.py's shapes: the viewfinder
 	# and the saved photos' screens against goldens, Settings, the Photo/Video switch
 	emu_test camera el71 '^(ui-bench|FAIL|PASS)' test/emu/uidemo.py --no-build --walk test/emu/camera.walk \
@@ -336,6 +337,12 @@ emu_tests() {
 	# The folder picker: Settings → Storage → Screenshots, a new folder on the phone chosen, and a
 	# screenshot (the switcher's *) that must land in it (fw89 card tree)
 	emu_test folder-pick 'el71 s75' '^(ui-bench|FAIL|PASS)' test/emu/uidemo.py --no-build --walk test/ui/folder-pick.walk
+	# Disk usage on a card with 900 small files: cancel, browse, an entry shown in Files and deleted
+	# there, the card pulled while it is shown and read; then the card on the host
+	emu_test disk-usage 'el71 s75' '^(FAIL|PASS)' test/emu/disk_usage_test.py --no-build
+	# The voice recorder: pause, background, play, rename, delete, a call, the card pulled, the power
+	# cut; every file on the card decodes, on the EL71 with the tone the microphone heard
+	emu_test recorder 'el71 s75' '^(recorder_test|FAIL|PASS)' test/emu/recorder_test.py --no-build
 	emu_test terminal 'el71 s75 s68' '^(ui-bench|FAIL|PASS)' \
 		test/emu/uidemo.py --no-build --walk test/ui/terminal.walk
 	# SVC: NuttX's own SVCs (context switches) work, a foreign "svc #0x8001" panics in
@@ -590,6 +597,8 @@ emu_tests() {
 	emu_test settings 'el71 s75 s68' \
 		'^(defaults|changed|after restart|brightness|reset|volume|default volume|FAIL|PASS)' \
 		test/emu/settings_test.py --no-build
+	# contacts typed in and opened from the card, kept over a restart, the name on a call; 1000 of them
+	emu_test contacts 'el71 s75' '^(contacts_test|FAIL|PASS)' test/emu/contacts_test.py --no-build
 	# D148: a .7cscheme file opened from the card in Files, installed, kept over a restart, reset
 	emu_test themes 'el71 s75' '^(themes_test|FAIL|PASS)' test/emu/themes_test.py --no-build
 	emu_test icons 'el71 s75' '^(themes_test|FAIL|PASS)' test/emu/themes_test.py --icons --no-build
@@ -663,6 +672,7 @@ emu_tests() {
 	# memory is back (doc/gsm.md, "When memory runs out").
 	emu_test telephony-oom 'el71' '^(PASS|FAIL|SKIP|el71: |skipped)' third_party/siegsm/test/emu/telephony_oom.py --no-build
 	emu_test sim-menu 'el71 e71 s75 s68' '^(PASS|FAIL)' test/emu/sim_menu_test.py --no-build
+	emu_test sim-puk 'el71 s75' '^(PASS|FAIL)' test/emu/sim_puk_test.py --no-build
 	emu_test sim-sms 'el71 e71 s75' '^(PASS|FAIL)' test/emu/sim_sms_test.py --no-build
 	emu_test sim-sms-copy 'el71 s75' '^(PASS|FAIL)' test/emu/sim_sms_test.py --no-build --copy
 	emu_test sim-sms-multipart 'el71 s75' '^(PASS|FAIL)' test/emu/sim_sms_test.py --no-build --multipart

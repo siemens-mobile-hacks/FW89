@@ -1,0 +1,32 @@
+# SPDX-License-Identifier: MIT
+#
+# A message's sound, vibration and envelope (ui/sdk/sounds.c). Host only (ctest ui.alerts.<board>).
+svc sound
+cfg noanim=1 hold=1 clock=10:08 date=2026-12-08 lang=en theme=dark
+status batt=76 card=0 play=none charging=0 locked=1 h24=1 signal=4 registration=registered operator=Beeline
+expect home
+sms 1001 Hello
+saw ring 3 level 12 loops 1
+saw vibrate 100 400
+expect home+toast
+# Another one later, during a ringing call: the call's ringing goes on.
+elapse 6000
+status call=incoming number=1002
+saw ring 0 level 15 loops -1
+saw vibrate 100 1000
+sms 1001 Again
+expect call+toast
+status call=none
+saw vibrate 0 0
+saw ring off resume
+# Opening Messages takes the envelope away.
+status locked=0
+key end
+shot envelope
+key soft_right
+key center
+key 5
+expect messages/messages
+key end
+expect home
+shot read

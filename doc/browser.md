@@ -128,9 +128,10 @@ the SDK's, so that an app needs no third-party header (the layering of `doc/arch
   (`platform/rtc.h`, `rtc_state()`): a phone whose RTC was never set, or lost its time, runs
   from the default date (2026-12-06, `doc/hw/rtc.md`) and the client refuses every
   certificate with `FW89_TLS_ERR_CLOCK` (*Clock not set: can't check the certificate*), as it
-  does for a time before 2020. The user sets the clock in Settings > Date and time
-  (`fw89_time_set` writes the RTC), or in debug builds with `fw89 time set SECONDS`; the next
-  attempt works. An automatic time source for a phone on its own is open (below).
+  does for a time before 2020. The network sets the clock when it sends its
+  time, and the user does in Settings > Date and time, by hand or from a time server
+  ([ui/README.md](ui/README.md#date-and-time)); debug builds have `fw89 time set SECONDS`. The next
+  attempt works.
 - **Random numbers**: the TLS keys and nonces come from a CTR_DRBG that the SDK seeds once from
   `/dev/urandom`, NuttX's entropy pool (`CONFIG_CRYPTO_RANDOM_POOL`: BLAKE2Xs over the
   interrupt timing it collects and the seed the board adds at start, `board_init_rngseed` in
@@ -317,11 +318,9 @@ python3 tools/emu/emu.py serial NAME --send '\r' --expect 'browser: (loaded|fail
   data connection's. Proposal: a data connection state in `struct fw89_status` (off,
   connecting, up), and the fetch waiting in its resolving step while it is "connecting"
   (Cancel and the 60 s heard), failing at once with a "No data connection" text when it is off.
-- The time: a phone on its own has no automatic time source. The stock phone took its clock
-  from somewhere (the network's, one would assume; nothing in `doc/hw/` says), and FW89's GSM
-  stack could set the RTC from the network once it is up; until then a user who never set the
-  clock in Settings sees *Clock not set* for every `https://` page, with no hint in the browser
-  where to set it (the Settings app's Date and time).
+- The time: where the network doesn't send it, a user who never set the clock sees *Clock not set*
+  for every `https://` page, with no hint in the browser where to set it (the Settings app's Date
+  and time).
 - Entropy: the chip has no hardware RNG that FW89 knows of (`doc/hw/` has no write-up of one),
   so the TLS keys rest on interrupt timing and ADC noise collected by NuttX's entropy pool,
   which is thin on a quiet phone after a cold start. A hardware source (if the PMB887x has one:

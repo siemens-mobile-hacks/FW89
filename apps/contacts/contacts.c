@@ -1,0 +1,780 @@
+/* SPDX-License-Identifier: MIT */
+/*
+ * Contacts (doc/ui/README.md, "Contacts"): the list, a contact, its editor, import and export.
+ * The store is the SDK's (fw89/contacts.h), and so is the list, which other apps show too.
+ *
+ * fw89_app_start("contacts", ARG): the path of a .vcf file asks whether to import it, and
+ * "add:NUMBER" keeps a number, in a new contact or one of those there.
+ */
+#include <errno.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+
+#include <fw89/fw89.h>
+
+enum {
+	ROW_NAME,
+	ROW_NUMBER,
+	ROW_EMAIL = ROW_NUMBER + FW89_CONTACT_NUMBERS,
+	ROW_NOTE,
+	ROWS
+};
+
+struct state {
+	fw89_app *app;
+	fw89_screen *list;
+	fw89_screen *edit, *add, *transfer; /* while they are open */
+	bool phone; /* calls and messages */
+	struct fw89_contact shown, edited, saved;
+	uint8_t rows[ROWS], nrows; /* of the contact shown; enum values */
+	uint8_t erows[ROWS], nerows; /* of the editor */
+	unsigned field; /* the row being edited or read */
+	char number[FW89_NUMBER_MAX + 1]; /* to be added */
+	/* Import and export */
+	bool exporting;
+	uint8_t step;
+	fw89_timer *timer;
+	char path[256], text[512];
+};
+
+static const char *const kinds[FW89_NUMBER_KINDS] = {
+        "contacts.mobile", "contacts.home", "contacts.work", "contacts.kind_other"};
+
+static void failed(int err) {
+	const char *key = "contacts.save_failed";
+	if (err == -E2BIG)
+		key = "contacts.full";
+	else if (err == -ENOSPC)
+		key = "files.err_phone_full";
+	else if (err == -ENOMEM)
+		key = "history.memory";
+	fw89_error(fw89_tr(key));
+}
+
+/* --- Calls and messages --------------------------------------------------------------------- */
+
+static bool have_messages(void) {
+	for (unsigned i = 0; i < fw89_app_count(); i++)
+		if (!strcmp(fw89_app_at(i)->id, "messages"))
+			return true;
+	return false;
+}
+
+static void call(const char *number) {
+	struct fw89_status st;
+	fw89_status_get(&st);
+	int err = st.registration == FW89_REG_RADIO_OFF ? -EPERM : fw89_telephony_dial(number);
+	if (err)
+		fw89_error(fw89_tr(err == -EPERM ? "ui.call_gsm_off"
+		                   : err == -ENETDOWN || err == -ENETUNREACH || err == -ENOTCONN
+		                           ? "ui.call_no_network"
+		                           : "ui.call_failed"));
+}
+
+static void message(const char *number) {
+	char arg[8 + FW89_NUMBER_MAX];
+	snprintf(arg, sizeof(arg), "to:%s", number);
+	fw89_app_start("messages", arg);
+}
+
+/* --- The editor ----------------------------------------------------------------------------- */
+
+static char *field(struct fw89_contact *c, unsigned row, size_t *cap) {
+	*cap = row == ROW_NAME ? sizeof(c->name) : row == ROW_EMAIL ? sizeof(c->email) : sizeof(c->note);
+	return row == ROW_NAME ? c->name : row == ROW_EMAIL ? c->email : c->note;
+}
+
+static bool is_number(unsigned row) {
+	return row >= ROW_NUMBER && row < ROW_NUMBER + FW89_CONTACT_NUMBERS;
+}
+
+/* A line of text for a row: a note has several. */
+static const char *one_line(const char *text) {
+	static char line[sizeof(((struct fw89_contact *)0)->note)];
+	size_t i = 0;
+	for (; text[i] && i + 1 < sizeof(line); i++)
+		line[i] = text[i] == '\n' ? ' ' : text[i];
+	line[i] = 0;
+	return line;
+}
+
+static void contact_row(const struct fw89_contact *c, unsigned row, struct fw89_row *r) {
+	r->flags = FW89_ROW_KV | FW89_ROW_DATA2;
+	if (is_number(row)) {
+		r->label = fw89_tr(kinds[c->numbers[row - ROW_NUMBER].kind]);
+		r->sub = c->numbers[row - ROW_NUMBER].number;
+	} else {
+		r->label = fw89_tr(row == ROW_NAME    ? "contacts.field_name"
+		                   : row == ROW_EMAIL ? "contacts.email"
+		                                      : "contacts.note");
+		r->sub = one_line(row == ROW_NAME ? c->name : row == ROW_EMAIL ? c->email : c->note);
+	}
+}
+
+static void edit_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
+	struct state *st = fw89_screen_ctx(s);
+	unsigned row = st->erows[i];
+	contact_row(&st->edited, row, r);
+	if (is_number(row) && !*r->sub)
+		r->label = fw89_tr("contacts.number");
+	if (!*r->sub)
+		r->sub = fw89_tr("contacts.enter");
+}
+
+/* The numbers there are and one more; the others move up. */
+static void edit_rows(struct state *st) {
+	struct fw89_contact *c = &st->edited;
+	unsigned n = 0;
+	for (unsigned i = 0; i < FW89_CONTACT_NUMBERS; i++)
+		if (c->numbers[i].number[0]) {
+			if (n != i) {
+				c->numbers[n] = c->numbers[i];
+				memset(&c->numbers[i], 0, sizeof(c->numbers[i]));
+			}
+			n++;
+		}
+	st->nerows = 0;
+	st->erows[st->nerows++] = ROW_NAME;
+	for (unsigned i = 0; i <= n && i < FW89_CONTACT_NUMBERS; i++)
+		st->erows[st->nerows++] = (uint8_t)(ROW_NUMBER + i);
+	st->erows[st->nerows++] = ROW_EMAIL;
+	st->erows[st->nerows++] = ROW_NOTE;
+}
+
+static void edit_build(fw89_screen *s) {
+	struct state *st = fw89_screen_ctx(s);
+	edit_rows(st);
+	fw89_title(s, fw89_tr(st->edited.id ? "contacts.edit" : "contacts.new"));
+	fw89_list(s, st->nerows, FW89_ROW_DOUBLE, edit_row, 0);
+	fw89_softkeys(s, fw89_tr("contacts.save"), FW89_ICON_PENCIL_SIMPLE, fw89_tr("ui.back"));
+}
+
+static bool number_done(fw89_screen *s, const char *text, const char **why) {
+	struct state *st = fw89_screen_ctx(s);
+	char number[FW89_NUMBER_MAX + 1];
+	size_t n = 0;
+	for (; *text; text++) {
+		if (strchr(" -()", *text))
+			continue;
+		if (!strchr("0123456789*#", *text) && !(*text == '+' && !n)) {
+			*why = fw89_tr("messages.invalid");
+			return false;
+		}
+		number[n++] = *text;
+	}
+	number[n] = 0;
+	if (n && !number[strspn(number, "+*#")]) {
+		*why = fw89_tr("messages.invalid");
+		return false;
+	}
+	struct fw89_contact *c = &st->edited;
+	char *to = c->numbers[st->field - ROW_NUMBER].number;
+	memset(to, 0, sizeof(number)); /* edit_key() compares whole contacts */
+	memcpy(to, number, n);
+	return true;
+}
+
+static bool text_done(fw89_screen *s, const char *text, const char **why) {
+	struct state *st = fw89_screen_ctx(s);
+	size_t cap;
+	char *to = field(&st->edited, st->field, &cap);
+	text += strspn(text, " ");
+	size_t len = strlen(text);
+	while (len && text[len - 1] == ' ')
+		len--;
+	if (len >= cap) {
+		*why = fw89_tr("contacts.long");
+		return false;
+	}
+	memset(to, 0, cap);
+	memcpy(to, text, len);
+	return true;
+}
+
+static void edit_field(fw89_screen *s) {
+	struct state *st = fw89_screen_ctx(s);
+	struct fw89_contact *c = &st->edited;
+	struct fw89_editor_def e = {0};
+	if (is_number(st->field)) {
+		e.title = fw89_tr("contacts.number");
+		e.text = c->numbers[st->field - ROW_NUMBER].number;
+		e.max = FW89_NUMBER_MAX;
+		e.digits = true;
+		e.done = number_done;
+	} else {
+		size_t cap;
+		e.text = field(c, st->field, &cap);
+		e.title = fw89_tr(st->field == ROW_NAME    ? "contacts.field_name"
+		                  : st->field == ROW_EMAIL ? "contacts.email"
+		                                           : "contacts.note");
+		e.max = (unsigned)cap - 1;
+		e.done = text_done;
+	}
+	if (st->field == ROW_NOTE)
+		fw89_prose_push(st->app, &e, st);
+	else
+		fw89_editor_push(st->app, &e, st);
+}
+
+static void kind_chosen(fw89_screen *s, int i) {
+	struct state *st = fw89_screen_ctx(s);
+	if (i < 0)
+		return;
+	st->edited.numbers[st->field - ROW_NUMBER].kind = (uint8_t)i;
+	fw89_screen_rebuild(s);
+}
+
+static void number_choice(fw89_screen *s, int i) {
+	struct state *st = fw89_screen_ctx(s);
+	if (i == 0) {
+		edit_field(s);
+	} else if (i == 1) {
+		const char *items[FW89_NUMBER_KINDS];
+		for (unsigned k = 0; k < FW89_NUMBER_KINDS; k++)
+			items[k] = fw89_tr(kinds[k]);
+		fw89_sheet(s, fw89_tr("contacts.kind"), items, FW89_NUMBER_KINDS,
+		        st->edited.numbers[st->field - ROW_NUMBER].kind, kind_chosen);
+	} else if (i == 2) {
+		memset(&st->edited.numbers[st->field - ROW_NUMBER], 0, sizeof(st->edited.numbers[0]));
+		fw89_screen_rebuild(s);
+	}
+}
+
+static void edit_activate(fw89_screen *s, unsigned i) {
+	struct state *st = fw89_screen_ctx(s);
+	st->field = st->erows[i];
+	if (is_number(st->field) && st->edited.numbers[st->field - ROW_NUMBER].number[0]) {
+		const char *items[] = {
+		        fw89_tr("tools.edit"), fw89_tr("contacts.kind"), fw89_tr("contacts.remove")};
+		fw89_sheet(s, st->edited.numbers[st->field - ROW_NUMBER].number, items, 3, 0, number_choice);
+	} else {
+		edit_field(s);
+	}
+}
+
+static void show(struct state *st);
+
+static void save(fw89_screen *s) {
+	struct state *st = fw89_screen_ctx(s);
+	if (!st->edited.name[0]) {
+		fw89_toast(fw89_tr("contacts.need_name"), FW89_ICON_INFO);
+		st->field = ROW_NAME;
+		edit_field(s);
+		return;
+	}
+	bool added = !st->edited.id;
+	int err = fw89_contact_save(&st->edited);
+	if (err == -ENOENT) {
+		/* Deleted meanwhile: what was typed is still worth keeping. */
+		st->edited.id = 0;
+		err = fw89_contact_save(&st->edited);
+	}
+	if (err) {
+		failed(err);
+		return;
+	}
+	st->shown = st->edited;
+	fw89_toast(fw89_tr("contacts.saved"), FW89_ICON_CHECK_CIRCLE | FW89_ICON_FILL);
+	fw89_screen_pop(s);
+	if (st->add)
+		fw89_screen_pop(st->add); /* back to where the number came from */
+	else if (added)
+		show(st);
+}
+
+static void discard(fw89_screen *s, bool yes) {
+	if (yes)
+		fw89_screen_pop(s);
+}
+
+static bool edit_key(fw89_screen *s, const struct fw89_key *k) {
+	struct state *st = fw89_screen_ctx(s);
+	if (k->type != FW89_KEY_PRESS)
+		return false;
+	if (k->role == FW89_ROLE_SOFT_LEFT) {
+		save(s);
+		return true;
+	}
+	if ((k->role == FW89_ROLE_SOFT_RIGHT || k->role == FW89_ROLE_END) &&
+	        memcmp(&st->edited, &st->saved, sizeof(st->edited))) {
+		struct fw89_dialog d = {.icon = FW89_ICON_WARNING | FW89_ICON_FILL,
+		        .tone = FW89_TONE_WARN,
+		        .title = fw89_tr("contacts.discard"),
+		        .left = fw89_tr("contacts.discard_ok"),
+		        .right = fw89_tr("ui.cancel"),
+		        .done = discard};
+		fw89_dialog_show(s, &d);
+		return true;
+	}
+	return false;
+}
+
+static void edit_destroy(fw89_screen *s) {
+	struct state *st = fw89_screen_ctx(s);
+	st->edit = NULL;
+}
+
+static const struct fw89_screen_def editor = {.id = "contact-edit",
+        .build = edit_build,
+        .key = edit_key,
+        .activate = edit_activate,
+        .destroy = edit_destroy};
+
+/* c may be NULL for a new contact; a number not kept yet goes into the first free place. */
+static void edit(struct state *st, const struct fw89_contact *c, const char *number) {
+	memset(&st->edited, 0, sizeof(st->edited));
+	if (c)
+		st->edited = *c;
+	edit_rows(st);
+	st->saved = st->edited;
+	for (unsigned i = 0; number && i < FW89_CONTACT_NUMBERS; i++)
+		if (!st->edited.numbers[i].number[0]) {
+			snprintf(st->edited.numbers[i].number, sizeof(st->edited.numbers[i].number), "%s", number);
+			break;
+		}
+	st->edit = fw89_screen_push(st->app, &editor, st);
+}
+
+/* --- One contact ---------------------------------------------------------------------------- */
+
+static void note_build(fw89_screen *s) {
+	struct state *st = fw89_screen_ctx(s);
+	fw89_title_data(s, st->shown.name);
+	fw89_textview(s, st->field == ROW_NOTE ? st->shown.note : st->shown.email);
+	fw89_softkeys(s, NULL, FW89_ICON_NONE, fw89_tr("ui.back"));
+}
+
+static const struct fw89_screen_def note = {.id = "contact-note", .build = note_build};
+
+static void show_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
+	struct state *st = fw89_screen_ctx(s);
+	contact_row(&st->shown, st->rows[i], r);
+}
+
+static void show_build(fw89_screen *s) {
+	struct state *st = fw89_screen_ctx(s);
+	const struct fw89_contact *c = &st->shown;
+	st->nrows = 0;
+	for (unsigned i = 0; i < FW89_CONTACT_NUMBERS; i++)
+		if (c->numbers[i].number[0])
+			st->rows[st->nrows++] = (uint8_t)(ROW_NUMBER + i);
+	if (c->email[0])
+		st->rows[st->nrows++] = ROW_EMAIL;
+	if (c->note[0])
+		st->rows[st->nrows++] = ROW_NOTE;
+	fw89_title_data(s, c->name);
+	if (st->nrows)
+		fw89_list(s, st->nrows, FW89_ROW_DOUBLE, show_row, 0);
+	else
+		fw89_empty(s, FW89_ICON_USER, fw89_tr("contacts.no_number"), NULL);
+	fw89_softkeys(s, fw89_tr("ui.options"), st->nrows ? FW89_ICON_CHECK : FW89_ICON_NONE,
+	        fw89_tr("ui.back"));
+}
+
+static const char *focused_number(fw89_screen *s) {
+	struct state *st = fw89_screen_ctx(s);
+	unsigned i = fw89_list_focus(s);
+	if (st->nrows && i < st->nrows && is_number(st->rows[i]))
+		return st->shown.numbers[st->rows[i] - ROW_NUMBER].number;
+	return NULL;
+}
+
+static void number_action(fw89_screen *s, int i) {
+	const char *number = focused_number(s);
+	if (i == 0 && number)
+		call(number);
+	else if (i == 1 && number)
+		message(number);
+}
+
+static void show_activate(fw89_screen *s, unsigned i) {
+	struct state *st = fw89_screen_ctx(s);
+	st->field = st->rows[i];
+	if (!is_number(st->field)) {
+		fw89_screen_push(st->app, &note, st);
+	} else if (st->phone) {
+		const char *items[] = {fw89_tr("ui.call"), fw89_tr("contacts.message")};
+		fw89_sheet(s, focused_number(s), items, 2, 0, number_action);
+	}
+}
+
+static void deleted(fw89_screen *s, bool yes) {
+	struct state *st = fw89_screen_ctx(s);
+	if (!yes)
+		return;
+	int err = fw89_contact_delete(st->shown.id);
+	if (err && err != -ENOENT) {
+		failed(err);
+		return;
+	}
+	fw89_screen_pop(s);
+}
+
+static void show_option(fw89_screen *s, int i) {
+	struct state *st = fw89_screen_ctx(s);
+	if (i == 0) {
+		edit(st, &st->shown, NULL);
+	} else if (i == 1) {
+		struct fw89_dialog d = {.icon = FW89_ICON_TRASH | FW89_ICON_FILL,
+		        .tone = FW89_TONE_DANGER,
+		        .title = fw89_tr("contacts.delete"),
+		        .name = st->shown.name,
+		        .left = fw89_tr("messages.delete"),
+		        .right = fw89_tr("ui.cancel"),
+		        .done = deleted};
+		fw89_dialog_show(s, &d);
+	}
+}
+
+static bool show_key(fw89_screen *s, const struct fw89_key *k) {
+	struct state *st = fw89_screen_ctx(s);
+	if (k->type != FW89_KEY_PRESS)
+		return false;
+	if (k->role == FW89_ROLE_SOFT_LEFT) {
+		const char *items[] = {fw89_tr("tools.edit"), fw89_tr("messages.delete")};
+		fw89_sheet(s, st->shown.name, items, 2, 0, show_option);
+		return true;
+	}
+	if (k->role == FW89_ROLE_SEND && st->phone) {
+		if (focused_number(s))
+			call(focused_number(s));
+		return true;
+	}
+	return false;
+}
+
+static const struct fw89_screen_def details = {.id = "contact",
+        .build = show_build,
+        .key = show_key,
+        .activate = show_activate};
+
+static void show(struct state *st) {
+	fw89_screen_push(st->app, &details, st);
+}
+
+/* --- Import and export ---------------------------------------------------------------------- */
+
+enum {
+	ASK,
+	BUSY,
+	RESULT
+};
+
+static void add_line(struct state *st, const char *text, unsigned n) {
+	size_t len = strlen(st->text);
+	const char *gap = len ? "\n" : "";
+	if (n)
+		snprintf(st->text + len, sizeof(st->text) - len, "%s%s: %u", gap, text, n);
+	else
+		snprintf(st->text + len, sizeof(st->text) - len, "%s%s", gap, text);
+}
+
+static void import(struct state *st) {
+	struct fw89_contact_import in;
+	int err = fw89_contact_import(st->path, &in);
+	if (err) {
+		add_line(st, fw89_tr(err == -E2BIG    ? "contacts.full"
+		                     : err == -ENOSPC ? "files.err_phone_full"
+		                     : err == -ENOMEM ? "history.memory"
+		                     : err == -EBADMSG || err == -EFBIG
+		                             ? "contacts.no_cards"
+		                             : "contacts.import_failed"), 0);
+		add_line(st, fw89_tr("contacts.nothing_added"), 0);
+		return;
+	}
+	const struct {
+		const char *key;
+		unsigned n;
+	} lines[] = {{"contacts.added", in.added}, {"contacts.known", in.known},
+	        {"contacts.not_readable", in.failed}, {"contacts.cut", in.cut}};
+	for (unsigned i = 0; i < sizeof(lines) / sizeof(lines[0]); i++)
+		if (lines[i].n)
+			add_line(st, fw89_tr(lines[i].key), lines[i].n);
+}
+
+static void export(struct state *st) {
+	char day[40], shown[300];
+	struct fw89_datetime now;
+	fw89_now(&now);
+	snprintf(day, sizeof(day), "%04d%02d%02d", now.year, now.mon, now.mday);
+	for (unsigned i = 1; i < 100; i++) {
+		if (i == 1)
+			snprintf(st->path, sizeof(st->path), FW89_DIR_CARD "/contacts-%s.vcf", day);
+		else
+			snprintf(st->path, sizeof(st->path), FW89_DIR_CARD "/contacts-%s-%u.vcf", day, i);
+		if (access(st->path, F_OK))
+			break;
+	}
+	int n = fw89_contact_export(st->path);
+	if (n < 0) {
+		add_line(st, fw89_tr(n == -ENOSPC ? "files.err_card_full" : "contacts.export_failed"), 0);
+		return;
+	}
+	add_line(st, fw89_tr("contacts.exported"), (unsigned)n);
+	fw89_folder_display(shown, sizeof(shown), st->path);
+	add_line(st, shown, 0);
+}
+
+static void work(void *ctx) {
+	fw89_screen *s = ctx;
+	struct state *st = fw89_screen_ctx(s);
+	st->timer = NULL;
+	st->text[0] = 0;
+	if (st->exporting)
+		export(st);
+	else
+		import(st);
+	st->step = RESULT;
+	fw89_screen_rebuild(s);
+}
+
+static void start(fw89_screen *s) {
+	struct state *st = fw89_screen_ctx(s);
+	st->step = BUSY;
+	fw89_screen_rebuild(s);
+	/* Once "Importing" is on the screen: the file is read and written in one go. */
+	st->timer = fw89_timer_start(st->app, 100, false, work, s);
+	if (!st->timer)
+		work(s);
+}
+
+static void transfer_build(fw89_screen *s) {
+	struct state *st = fw89_screen_ctx(s);
+	fw89_title(s, fw89_tr(st->exporting ? "contacts.export" : "contacts.import"));
+	if (st->step == RESULT) {
+		fw89_textview(s, st->text);
+		fw89_softkeys(s, NULL, FW89_ICON_NONE, fw89_tr("ui.done"));
+	} else if (st->step == BUSY) {
+		fw89_empty(s, FW89_ICON_HOURGLASS,
+		        fw89_tr(st->exporting ? "contacts.exporting" : "contacts.importing"), NULL);
+		fw89_softkeys(s, NULL, FW89_ICON_NONE, NULL);
+	} else {
+		fw89_empty(s, FW89_ICON_USER, fw89_tr("contacts.import_ask"), fw89_path_name(st->path));
+		fw89_softkeys(s, fw89_tr("contacts.import_ok"), FW89_ICON_CHECK, fw89_tr("ui.cancel"));
+	}
+}
+
+static bool transfer_key(fw89_screen *s, const struct fw89_key *k) {
+	struct state *st = fw89_screen_ctx(s);
+	if (k->type != FW89_KEY_PRESS || st->step == RESULT)
+		return false;
+	if (st->step == BUSY)
+		return true;
+	if (k->role != FW89_ROLE_SOFT_LEFT && k->role != FW89_ROLE_CENTER)
+		return false;
+	start(s);
+	return true;
+}
+
+static void transfer_destroy(fw89_screen *s) {
+	struct state *st = fw89_screen_ctx(s);
+	if (st->timer)
+		fw89_timer_stop(st->timer);
+	st->timer = NULL;
+	st->transfer = NULL;
+}
+
+static const struct fw89_screen_def transfer = {.id = "contacts-file",
+        .build = transfer_build,
+        .key = transfer_key,
+        .destroy = transfer_destroy};
+
+static fw89_screen *open_transfer(struct state *st, bool exporting) {
+	st->step = ASK;
+	st->exporting = exporting;
+	return st->transfer = fw89_screen_push(st->app, &transfer, st);
+}
+
+static bool file_chosen(fw89_screen *s, const char *path, void *ctx) {
+	struct state *st = ctx;
+	snprintf(st->path, sizeof(st->path), "%s", path);
+	fw89_screen_pop(s);
+	if (open_transfer(st, false))
+		start(st->transfer);
+	return false;
+}
+
+static void list_option(fw89_screen *s, int i) {
+	struct state *st = fw89_app_data(fw89_screen_app(s));
+	if (i == 0) {
+		edit(st, NULL, NULL);
+	} else if (i == 1) {
+		struct fw89_folder_pick pick = {.title = fw89_tr("contacts.import"), .done = file_chosen};
+		fw89_file_pick(st->app, &pick, st);
+	} else if (i == 2) {
+		struct fw89_status status;
+		fw89_status_get(&status);
+		if (status.card != FW89_CARD_MOUNTED)
+			fw89_error(fw89_tr("contacts.need_card"));
+		else if (open_transfer(st, true))
+			start(st->transfer);
+	}
+}
+
+/* --- The list ------------------------------------------------------------------------------- */
+
+static void list_options(fw89_screen *s, uint32_t id, void *ctx) {
+	const char *items[] = {
+	        fw89_tr("contacts.new"), fw89_tr("contacts.import"), fw89_tr("contacts.export")};
+	(void)id;
+	(void)ctx;
+	fw89_sheet(s, fw89_tr("ui.options"), items, fw89_contact_count() > 0 ? 3 : 2, 0, list_option);
+}
+
+static bool list_chosen(
+        fw89_screen *s, const struct fw89_contact *c, const char *number, void *ctx) {
+	struct state *st = ctx;
+	(void)s;
+	(void)number;
+	st->shown = *c;
+	show(st);
+	return false;
+}
+
+static void list_send(fw89_screen *s, uint32_t id, void *ctx) {
+	struct fw89_contact c;
+	(void)s;
+	(void)ctx;
+	if (fw89_contact_get(id, &c))
+		return;
+	for (unsigned i = 0; i < FW89_CONTACT_NUMBERS; i++)
+		if (c.numbers[i].number[0]) {
+			call(c.numbers[i].number);
+			return;
+		}
+	fw89_toast(fw89_tr("contacts.no_number"), FW89_ICON_INFO);
+}
+
+/* --- A number to keep ----------------------------------------------------------------------- */
+
+static bool add_to(fw89_screen *s, const struct fw89_contact *c, const char *number, void *ctx) {
+	struct state *st = ctx;
+	struct fw89_contact to = *c;
+	(void)number;
+	if (to.numbers[FW89_CONTACT_NUMBERS - 1].number[0] && to.numbers[0].number[0] &&
+	        to.numbers[1].number[0]) {
+		fw89_toast(fw89_tr("contacts.numbers_full"), FW89_ICON_INFO);
+		return false;
+	}
+	fw89_screen_pop(s);
+	edit(st, &to, st->number);
+	return false;
+}
+
+static void add_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
+	(void)s;
+	r->icon = i ? FW89_ICON_USER : FW89_ICON_PENCIL_SIMPLE;
+	r->label = fw89_tr(i ? "contacts.add_existing" : "contacts.new");
+}
+
+static void add_build(fw89_screen *s) {
+	struct state *st = fw89_screen_ctx(s);
+	fw89_title_data(s, st->number);
+	fw89_list(s, fw89_contact_count() > 0 ? 2 : 1, FW89_ROW_SINGLE, add_row, 0);
+	fw89_softkeys(s, NULL, FW89_ICON_CHECK, fw89_tr("ui.cancel"));
+}
+
+static void add_activate(fw89_screen *s, unsigned i) {
+	struct state *st = fw89_screen_ctx(s);
+	if (i) {
+		struct fw89_contact_pick pick = {
+		        .title = fw89_tr("contacts.add_existing"), .whole = true, .done = add_to};
+		fw89_contact_pick(st->app, &pick, st);
+	} else {
+		edit(st, NULL, st->number);
+	}
+}
+
+static void add_destroy(fw89_screen *s) {
+	struct state *st = fw89_screen_ctx(s);
+	st->add = NULL;
+}
+
+static const struct fw89_screen_def add = {.id = "contact-add",
+        .build = add_build,
+        .activate = add_activate,
+        .destroy = add_destroy};
+
+/* --- The app -------------------------------------------------------------------------------- */
+
+static int create(fw89_app *app) {
+	struct state *st = calloc(1, sizeof(*st));
+	if (!st)
+		return -ENOMEM;
+	fw89_app_set_data(app, st);
+	st->app = app;
+	st->phone = have_messages();
+	struct fw89_contact_pick pick = {.whole = true,
+	        .done = list_chosen,
+	        .options = list_options,
+	        .send = st->phone ? list_send : NULL};
+	st->list = fw89_contact_pick(app, &pick, st);
+	return st->list ? 0 : -ENOMEM;
+}
+
+static void open_arg(fw89_app *app, const char *arg) {
+	struct state *st = fw89_app_data(app);
+	if (st->edit || (st->transfer && st->step == BUSY)) {
+		fw89_toast(fw89_tr("speeddial.finish"), FW89_ICON_INFO);
+	} else if (!strncmp(arg, "add:", 4)) {
+		snprintf(st->number, sizeof(st->number), "%s", arg + 4);
+		if (st->add)
+			fw89_screen_rebuild(st->add);
+		else
+			st->add = fw89_screen_push(app, &add, st);
+	} else if (*arg == '/') {
+		snprintf(st->path, sizeof(st->path), "%s", arg);
+		if (st->transfer) {
+			st->step = ASK;
+			st->exporting = false;
+			fw89_screen_rebuild(st->transfer);
+		} else {
+			open_transfer(st, false);
+		}
+	}
+}
+
+static void destroy(fw89_app *app) {
+	free(fw89_app_data(app));
+}
+
+/* "open PATH", "add NUMBER": as another app would. "find NUMBER": whose it is, and how long the
+   answer took. "import PATH": without the question, for tests with many contacts. */
+static int command(fw89_app *app, int argc, char *argv[]) {
+	char arg[256], name[97];
+	uint32_t from = fw89_ms();
+	if (argc == 1 && !strcmp(argv[0], "count")) {
+		int n = fw89_contact_count();
+		printf("contacts: %d in %u ms\n", n, (unsigned)(fw89_ms() - from));
+		return 0;
+	}
+	if (argc != 2)
+		return -1;
+	if (!strcmp(argv[0], "open") || !strcmp(argv[0], "add")) {
+		snprintf(arg, sizeof(arg), "%s%s", argv[0][0] == 'a' ? "add:" : "", argv[1]);
+		return fw89_app_start("contacts", arg);
+	}
+	if (!strcmp(argv[0], "find")) {
+		int rc = fw89_contact_find(argv[1], name, sizeof(name), NULL);
+		printf("contacts: find %d \"%s\" in %u ms\n", rc, name, (unsigned)(fw89_ms() - from));
+		return 0;
+	}
+	if (!strcmp(argv[0], "import")) {
+		struct fw89_contact_import in;
+		int rc = fw89_contact_import(argv[1], &in);
+		printf("contacts: import %d, %u added in %u ms\n", rc, in.added, (unsigned)(fw89_ms() - from));
+		fw89_screen_rebuild(((struct state *)fw89_app_data(app))->list);
+		return 0;
+	}
+	return -1;
+}
+
+const struct fw89_app_def fw89_app_contacts = {.id = "contacts",
+        .name = "contacts.name",
+        .icon = FW89_ICON_USER,
+        .create = create,
+        .open = open_arg,
+        .command = command,
+        .destroy = destroy};

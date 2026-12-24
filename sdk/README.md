@@ -72,6 +72,7 @@ An app may also have a console command of its own for debug builds, `command` in
   thread of its own: a session belongs to the thread that opened it, and the calls may block
   that thread for as long as the socket does. So are the microphone's capture calls
   (`fw89_audio_capture_*`, sdk/guide.md "Recording sound"): one thread reads a capture.
+  `fw89_ima_encode` runs on any thread.
 - **Screens are rebuilt, not kept.** Only the front screen exists. `build()` runs again whenever
   the screen comes back to the front, the language or theme changes, or the app calls
   `fw89_screen_rebuild`. Keep state in the app's data (`fw89_app_set_data`) or the screen's
@@ -106,12 +107,13 @@ few functions `sdk/exports-firmware.txt` lists.
 | `icons.h` | The icon set (Phosphor), `FW89_ICON_FILL` for the filled weight |
 | `canvas.h` | RGB565 surfaces (`fw89_surface_new`, fill, blit, line), `fw89_rgb`, theme colours as RGB565; a surface is shown with `fw89_el_image` and `fw89_el_refresh` |
 | `theme.h` | The colour schemes: list, the one in use, apply, a colour by its token ([../doc/ui/themes.md](../doc/ui/themes.md)) |
-| `timer.h` | UI-thread timers (one-shot or repeating, stopped with their app), a millisecond clock, the date and time and setting them (`fw89_time_set`), the clock and date in the user's format |
+| `contacts.h` | The phone's contacts: list, search, read, save, delete, whose number, .vcf import and export, and a list to choose a number from. |
+| `timer.h` | UI-thread timers (one-shot or repeating, stopped with their app), a millisecond clock, the date and time and setting them (`fw89_time_set`, or once from a time server with `fw89_time_sync_start`), the clock and date in the user's format |
 | `sms.h` | Read, send, mark read and delete single text messages. Count GSM 7-bit units or UCS-2 characters with `fw89_sms_length`. |
 | `sim_menu.h` | Read the SIM Toolkit menu, select an item and acknowledge its text. |
 | `ussd.h` | Send a service code, read the network response, answer a prompt or cancel the session. |
 | `bus.h` | Subscriptions to battery, card, playback, setting, SMS and media events (`fw89_subscribe` with a mask), the current status (`fw89_status_get`, with the battery's voltage) |
-| `settings.h` | An app's own settings (a table of int, bool and string keys, stored in `/data/fw89var/settings/app-<name>`, shared between opens), and the phone's settings `fw89_sys_get/_set` (language, 24-hour clock, time zone, volume, key tones and clicks, EQ, pause on unplug, brightness, backlight, keypad lock, slider lock, legacy tag encoding, CPU and RAM widgets, the CPU's top speed, T9, logging) and `fw89_sys_reset` |
+| `settings.h` | An app's own settings (a table of int, bool and string keys, stored in `/data/fw89var/settings/app-<name>`, shared between opens), and the phone's settings `fw89_sys_get/_set` (language, 24-hour clock, time zone, automatic time, volume, key tones and clicks, EQ, pause on unplug, brightness, backlight, keypad lock, slider lock, legacy tag encoding, CPU and RAM widgets, the CPU's top speed, T9, logging) and `fw89_sys_reset` |
 | `device.h` | `fw89_device_info`: the phone's model, baseband, hardware ID and slider, FW89's version, git commit and build date (`tools/buildinfo.py`) |
 | `fs.h` | `/data` and `/card`; an app's files (`fw89_fs_app_path`: `/data/fw89var/apps/<id>.<name>`), safe replacement (whole or in steps, never half-written after a power cut), opening with recovery; a volume's free space (`fw89_fs_space`); path helpers (join, name, parent, extension, within); what a file is by its name (`fw89_file_kind`) |
 | `audio.h` | Playback control on audiod (open, play, pause, stop, seek, state; the state as the UI's last event left it, `fw89_audio_state_cached`, which never waits), volume (15 steps on audiod's 0-20), equaliser presets, beeps |
@@ -124,7 +126,7 @@ few functions `sdk/exports-firmware.txt` lists.
 ### Where the phone's settings live
 
 Every `fw89_sys_*` setting is kept by the part of the system that uses it, so it holds across
-restarts without the UI: language, 24-hour clock, time zone, key tones, key clicks, slider lock, the
+restarts without the UI: language, 24-hour clock, time zone, automatic time, key tones, key clicks, slider lock, the
 CPU and RAM widgets, the CPU's top speed and the T9 options in the UI's namespace "system"; volume,
 EQ and pause on unplug by audiod; brightness, backlight timeout and keypad lock by powerd (namespace
 "power"); the legacy tag encoding by mediad (namespace "media",
@@ -229,7 +231,7 @@ version added, for choosing that oldest version.
 | 0.70 | `fw89_app_vibrate` |
 | 0.71 | `FW89_HIDDEN`; libraries are `<name>.so`; icons for the calculator, camera, book, pictures, film, hourglass and others |
 | 0.72 | `theme.h` |
-| 0.73 | `fw89_row.app`. `struct fw89_row` is version 2; packages with version 1 still link |
+| 0.73 | `fw89_row.app` (`struct fw89_row` is version 2; packages with version 1 still link); `sound.h`: the sound profiles and ringtones; `alarm.h`; `contacts.h`, `FW89_ICON_USER`; `fw89_ima_encode`: IMA ADPCM blocks for WAV files; `fw89_telephony_unblock`, `FW89_EV_PUK`; `FW89_SYS_TIME_AUTO`, `fw89_time_sync_start`, `fw89_time_sync_result`. `fw89_time_set` turns nothing off: an app that sets the clock for the user sets `FW89_SYS_TIME_AUTO` to 0 too |
 
 ## The function table and the exports
 

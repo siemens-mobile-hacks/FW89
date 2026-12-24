@@ -1,0 +1,37 @@
+/* SPDX-License-Identifier: MIT */
+/*
+ * The alarm clock (doc/ui/README.md, "Alarm"). The UI rings the alarms itself, whatever is on the
+ * screen, while the phone is on. UI thread only.
+ */
+#pragma once
+
+#include <stdbool.h>
+#include <stdint.h>
+
+#define FW89_ALARMS 10
+#define FW89_ALARM_LABEL 49 /* bytes of UTF-8, with the NUL */
+
+#define FW89_STRUCT_V_ALARM 1
+struct fw89_alarm {
+	uint16_t minute; /* of the day */
+	uint8_t days;    /* bit 0 Monday .. bit 6 Sunday; 0: once, then it is off */
+	bool on;
+	char label[FW89_ALARM_LABEL];
+};
+
+#define FW89_STRUCT_V_ALARM_OPTIONS 1
+struct fw89_alarm_options {
+	uint8_t level;  /* 1 .. FW89_VOLUME_MAX, whatever the profile */
+	uint8_t snooze; /* minutes, 1 .. 60 */
+	bool vibrate;
+	bool rising;
+};
+
+/* The alarms into out (room for FW89_ALARMS), and how many. */
+unsigned fw89_alarms_get(struct fw89_alarm *out);
+/* Replaces them all. 0, -EINVAL, or the error of the save, which leaves the old ones. */
+int fw89_alarms_set(const struct fw89_alarm *alarms, unsigned count);
+void fw89_alarm_options_get(struct fw89_alarm_options *out);
+int fw89_alarm_options_set(const struct fw89_alarm_options *options);
+/* Minutes until the next alarm, a snoozed one included; -1 without one. */
+long fw89_alarm_next(void);

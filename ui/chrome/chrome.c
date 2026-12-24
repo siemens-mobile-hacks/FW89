@@ -11,6 +11,7 @@
 #include <platform/cpu.h>
 
 #include "ui/core.h"
+#include "ui/sounds.h"
 
 static uint16_t battery_icon(enum ui_color *c) {
 	uint8_t b = ui_status.battery;
@@ -299,13 +300,23 @@ void ui_statusbar_update(lv_obj_t *bar) {
 	if (ui_status.playing >= 0)
 		ui_icon(bar, (ui_status.playing ? FW89_ICON_PLAY : FW89_ICON_PAUSE) | FW89_ICON_FILL,
 		        UI_IS_STATUS, UI_C_STATUSBAR_FOREGROUND);
+	uint16_t profile = ui_profile_icon();
+	bool alarm = ui_alarm_set();
+	if (ui_status.message)
+		ui_icon(bar, FW89_ICON_ENVELOPE_SIMPLE | FW89_ICON_FILL, UI_IS_STATUS,
+		        UI_C_STATUSBAR_FOREGROUND);
+	if (alarm)
+		ui_icon(bar, FW89_ICON_ALARM | FW89_ICON_FILL, UI_IS_STATUS, UI_C_STATUSBAR_FOREGROUND);
+	if (profile != FW89_ICON_NONE)
+		ui_icon(bar, profile | FW89_ICON_FILL, UI_IS_STATUS, UI_C_STATUSBAR_FOREGROUND);
 	if (ui_status.locked)
 		ui_icon(bar, FW89_ICON_LOCK_SIMPLE | FW89_ICON_FILL, UI_IS_STATUS,
 		        UI_C_STATUSBAR_FOREGROUND);
 	if (ui_status.card)
 		ui_icon(bar, FW89_ICON_SIM_CARD | FW89_ICON_FILL, UI_IS_STATUS, UI_C_STATUSBAR_FOREGROUND);
 	used += ui_icon_art_px(UI_IS_STATUS) *
-	        ((ui_status.playing >= 0) + ui_status.locked + ui_status.card + ui_status.usb + 1);
+	        ((ui_status.playing >= 0) + ui_status.locked + ui_status.card + ui_status.usb +
+	         ui_status.message + alarm + (profile != FW89_ICON_NONE) + 1);
 	if (!UI_DENSITY_COMPACT) {
 		snprintf(buf, sizeof(buf), "%u%%", ui_status.battery);
 		ui_label(bar, UI_T_CAPTION_STRONG, UI_C_STATUSBAR_FOREGROUND, buf);

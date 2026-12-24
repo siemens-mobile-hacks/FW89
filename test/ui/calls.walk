@@ -232,8 +232,97 @@ status registration=searching
 pin asked 0
 status registration=pin
 expect home+pin
-shot pin-blocked
+shot puk-unknown
+# A blocked SIM: the PUK, the new PIN twice, and the card's answers.
+puk asked 10
+shot puk-ten-left
+cfg lang=ru
+shot puk-ten-left-ru
+cfg lang=en
+type 1234567
 key center
+shot puk-short
+type 8
+shot puk-typed
+key center
+shot puk-new
+type 123
+key center
+shot puk-new-short
+type 4
+shot puk-new-typed
+key center
+shot puk-repeat
+type 1235
+key center
+shot puk-differ
+type 1234
+key center
+type 1234
+key center
+saw unblock 12345678 1234
+shot puk-checking
+puk wrong 9
+shot puk-wrong
+cfg lang=ru
+shot puk-wrong-ru
+cfg lang=en
+type 12345678
+key soft_left
+type 87654321
+key soft_left
+type 87654321
+key soft_left
+saw unblock 12345678 87654321
+puk error 0
+shot puk-failed
+type 12345678
+key center
+type 1234
+key soft_right
+expect home
+key center
+expect menu
+key star
+expect menu
+shot puk-row
+key center
+expect menu+pin
+shot puk-again
+puk blocked 0
+shot puk-dead
+cfg lang=ru
+shot puk-dead-ru
+cfg lang=en
+type 1
+key center
+expect menu
+key end
+expect home
+status registration=searching
+pin asked 1
+status registration=pin
+expect home+pin
+type 4321
+key center
+saw pin
+pin blocked 0
+puk asked 10
+shot puk-after-pin
+type 12345678
+key center
+type 1234
+key center
+type 1234
+key center
+saw unblock 12345678 1234
+puk ok 0
+status registration=searching
+expect home+toast
+shot puk-done
+cfg hold=0
+wait 2500
+cfg hold=1
 expect home
 status registration=registered
 # A call is answered and rejected with the keypad locked and a dialog up; the dialog comes back
