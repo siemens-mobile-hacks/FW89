@@ -21,6 +21,7 @@
 #include <time.h>
 
 #include <fw89/fw89.h>
+#include <fw89/system/download.h>
 
 #define PATH_MAX_LEN  512
 #define ZOOM_PIXELS   (1024u * 1024u) /* an animation's copy, for every zoom */
@@ -90,6 +91,12 @@ struct stamp {
 	off_t size;
 	time_t mtime;
 };
+
+static const char *picture_label(const char *path) {
+	if (!strcmp(path, "/card" STORE_SHOT) || !strcmp(path, "/data" STORE_SHOT))
+		return fw89_tr("market.shots");
+	return fw89_path_name(path);
+}
 
 static struct stamp stamp_of(const char *path) {
 	struct stat st;
@@ -926,7 +933,7 @@ static void show_progress(struct viewer *v, struct job *j, uint32_t now) {
 	if (v->shown_progress && pct != v->progress_pct && now - v->progress_at >= PROGRESS_MS) {
 		v->progress_pct = pct;
 		v->progress_at = now;
-		fw89_progress_update(v->s, fw89_path_name(v->path), NULL, pct, NULL);
+		fw89_progress_update(v->s, picture_label(v->path), NULL, pct, NULL);
 	}
 }
 
@@ -1193,7 +1200,7 @@ static void open_current(struct viewer *v) {
 	if (v->prefetch)
 		stop_prefetch(v);
 	v->tried = 0;
-	fw89_app_set_label(v->app, fw89_path_name(v->path));
+	fw89_app_set_label(v->app, picture_label(v->path));
 	fw89_screen_rebuild(v->s);
 	prefetch(v);
 }
@@ -1377,7 +1384,7 @@ static void view_build(fw89_screen *s) {
 	v->has_img = false;
 	layout(v);
 	fw89_screen_style(s, v->full ? FW89_SCREEN_FULLSCREEN : FW89_SCREEN_NO_PAD);
-	fw89_title_data(s, fw89_path_name(v->path));
+	fw89_title_data(s, picture_label(v->path));
 	v->centre = centre_icon(v);
 	fw89_softkeys(s, fw89_tr("ui.options"), v->centre, fw89_tr("ui.back"));
 	if (v->err && v->err != -ECANCELED) {

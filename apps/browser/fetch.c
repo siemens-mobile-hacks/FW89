@@ -18,7 +18,7 @@
 #include <time.h>
 #include <unistd.h>
 
-#include "fetch.h"
+#include <fw89/system/fetch.h>
 
 #define BUFFER_INITIAL 8192
 #define RETRY_MS 250 /* one recv wait: cancel and the timeout are checked between them */
@@ -30,6 +30,7 @@ struct fetch {
 	bool dropped; /* fetch_drop: the thread frees f when it ends */
 	struct fetch_progress p;
 	struct fetch_result res;
+	struct fetch_sink sink;
 	char request[URL_MAX + 256];
 	struct url url;
 	fw89_tls *tls;     /* from the handshake to the end of the fetch */
@@ -69,7 +70,7 @@ static bool cancelled(struct fetch *f) {
 
 static void set_bytes(struct fetch *f, size_t body) {
 	pthread_mutex_lock(&f->lock);
-	f->p.bytes = body > FETCH_MAX ? FETCH_MAX : (uint32_t)body;
+	f->p.bytes = !f->sink.write && body > FETCH_MAX ? FETCH_MAX : (uint32_t)body;
 	pthread_mutex_unlock(&f->lock);
 }
 
@@ -461,6 +462,33 @@ static size_t dechunk(char *buf, size_t len, bool *whole) {
 	return out;
 }
 
+static int stream_body(
+        struct fetch *f, int fd, char *buf, size_t cap, size_t offset, size_t len, uint32_t *last) {
+	struct fetch_result *r = &f->res;
+	if (r->status != 200 || r->chunked || !r->content_length ||
+	        (f->sink.size && r->content_length != f->sink.size))
+		return -EBADMSG;
+	for (;;) {
+		if (cancelled(f))
+			return -ECANCELED;
+		if (len - offset > r->content_length - r->len)
+			return -EBADMSG;
+		if (len > offset) {
+			int err = f->sink.write(f->sink.ctx, buf + offset, len - offset);
+			if (err)
+				return err;
+			r->len += len - offset;
+			set_bytes(f, r->len);
+		}
+		if (r->len == r->content_length)
+			return 0;
+		len = offset = 0;
+		int err = recv_some(f, fd, buf, cap, &len, last);
+		if (err)
+			return err < 0 ? err : -EIO;
+	}
+}
+
 static void *run(void *arg) {
 	struct fetch *f = arg;
 	struct fetch_result *res = &f->res;
@@ -560,8 +588,12 @@ static void *run(void *arg) {
 		memset(res, 0, sizeof(*res));
 	}
 	pthread_mutex_lock(&f->lock);
-	f->p.total = res->content_length > FETCH_MAX ? 0 : res->content_length;
+	f->p.total = !f->sink.write && res->content_length > FETCH_MAX ? 0 : res->content_length;
 	pthread_mutex_unlock(&f->lock);
+	if (f->sink.write) {
+		err = stream_body(f, fd, buf, cap, header_len, len, &last);
+		goto out;
+	}
 	res->len = res->no_body ? 0 : len - header_len;
 	limit = FETCH_MAX + header_len + 1;
 	if (res->chunked)
@@ -649,6 +681,8 @@ out:
 	bool dropped = f->dropped;
 	pthread_mutex_unlock(&f->lock);
 	if (dropped) {
+		if (f->sink.discard)
+			f->sink.discard(f->sink.ctx);
 		free(res->body);
 		pthread_mutex_destroy(&f->lock);
 		free(f);
@@ -657,6 +691,10 @@ out:
 }
 
 fetch *fetch_start(const struct url *u, int prio, int *err) {
+	return fetch_stream(u, prio, err, NULL);
+}
+
+fetch *fetch_stream(const struct url *u, int prio, int *err, const struct fetch_sink *sink) {
 	struct fetch *f = calloc(1, sizeof(*f));
 	pthread_attr_t attr;
 	int r;
@@ -665,6 +703,8 @@ fetch *fetch_start(const struct url *u, int prio, int *err) {
 	if (!f)
 		return NULL;
 	f->url = *u;
+	if (sink)
+		f->sink = *sink;
 	snprintf(f->request, sizeof(f->request),
 	         "GET %s HTTP/1.1\r\n"
 	         "Host: %s%s%s\r\n"
@@ -723,7 +763,10 @@ void fetch_drop(fetch *f) {
 	if (finished) {
 		struct fetch_result res;
 
+		struct fetch_sink sink = f->sink;
 		fetch_finish(f, &res);
+		if (sink.discard)
+			sink.discard(sink.ctx);
 		free(res.body);
 	} else {
 		pthread_detach(thread);

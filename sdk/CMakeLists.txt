@@ -393,6 +393,7 @@ add_library(fw89_sdk_impl STATIC
 	src/bluetooth.c
 	src/fs.c
 	src/ima.c
+	src/download.c
 	src/inflate.c
 	src/java.c
 	src/picture.c

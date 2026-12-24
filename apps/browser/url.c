@@ -7,7 +7,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "url.h"
+#include <fw89/system/url.h>
 
 static bool iequal(const char *a, size_t n, const char *b) {
 	return strlen(b) == n && !strncasecmp(a, b, n);

@@ -61,6 +61,7 @@ static struct {
 	fw89_screen *s;
 	fw89_timer *poll;
 	unsigned shown;
+	char *temporary;
 	void (*done)(fw89_screen *s, int ret, const char *why);
 } g_run;
 
@@ -3145,6 +3146,11 @@ static void run_poll(void *ctx) {
 	fw89_timer_stop(g_run.poll);
 	g_run.poll = NULL;
 	fw89_store_job_end(&ret, why, sizeof(why));
+	if (g_run.temporary) {
+		unlink(g_run.temporary);
+		free(g_run.temporary);
+		g_run.temporary = NULL;
+	}
 	fw89_screen *s = g_run.s;
 	g_run.s = NULL;
 	if (s) {
@@ -3193,4 +3199,20 @@ int fw89_store_run(fw89_screen *s, int kind, const char *arg,
 	        sdk_store_screen_closed);
 	fw89_progress_update(s, name, step, 0, NULL);
 	return 0;
+}
+
+int fw89_store_install_temporary(fw89_screen *s, const char *path) {
+	char *copy = strdup(path);
+	if (!copy)
+		return -ENOMEM;
+	int ret = fw89_store_run(s, FW89_STORE_JOB_INSTALL, path, NULL);
+	if (ret)
+		free(copy);
+	else
+		g_run.temporary = copy;
+	return ret;
+}
+
+bool fw89_store_running(void) {
+	return g_run.poll != NULL;
 }

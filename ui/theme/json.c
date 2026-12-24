@@ -3,6 +3,7 @@
 
 #include <errno.h>
 #include <stdint.h>
+#include <limits.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -62,6 +63,7 @@ static bool read_string(struct json *r, struct json_string *out) {
 		char c = *r->p++;
 		if (c == '"') {
 			out->len = (size_t)(to - out->s);
+			*to = 0;
 			return true;
 		}
 		if ((unsigned char)c < 0x20)
@@ -116,8 +118,14 @@ static bool read_number(struct json *r, struct json_value *v) {
 		return failed(r, -EBADMSG);
 	v->type = J_INTEGER;
 	v->integer = 0;
-	for (char *c = start; c < r->p && v->integer < 1000; c++)
-		v->integer = v->integer * 10 + *c - '0';
+	for (char *c = start; c < r->p; c++) {
+		int digit = *c - '0';
+		if (v->integer > (INT_MAX - digit) / 10) {
+			v->integer = INT_MAX;
+			break;
+		}
+		v->integer = v->integer * 10 + digit;
+	}
 	if (minus)
 		v->integer = -v->integer;
 	if (take(r, '.')) {
@@ -203,7 +211,7 @@ static bool read_array(struct json *r, int where) {
 		return true;
 	do {
 		struct json_value v;
-		if (!read_value(r, 0, &v))
+		if (!read_value(r, r->item ? r->item(r->ctx, where) : 0, &v))
 			return false;
 		if (where && r->element)
 			r->element(r->ctx, where, &v);

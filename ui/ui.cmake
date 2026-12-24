@@ -89,6 +89,7 @@ set(FW89_UI_SOURCES
 	${FW89_UI_DIR}/sdk/sdk_ui.c
 	${FW89_UI_DIR}/sdk/history.c
 	${FW89_UI_DIR}/sdk/update.c
+	${FW89_UI_DIR}/sdk/catalog.c
 	${FW89_UI_DIR}/sdk/usb.c
 	${FW89_UI_DIR}/widgets/overlay.c
 	${FW89_UI_DIR}/widgets/panel.c

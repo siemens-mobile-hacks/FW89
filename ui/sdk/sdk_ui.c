@@ -42,6 +42,7 @@
 #include <fw89/media.h>
 #include <fw89/settings.h>
 #include <fw89/system/theme.h>
+#include <fw89/system/download.h>
 #include <fw89/timer.h>
 
 #include "clock.h"
@@ -369,6 +370,17 @@ bool ui_card_free(uint64_t *bytes) {
 	return ui_card_state == FW89_CARD_MOUNTED && fw89_fs_space(FW89_DIR_CARD, bytes, &total, NULL);
 }
 
+/* The updater reads the file across shutdown. Only reclaim the store's private
+   staging names on the first mount of each volume at boot. */
+static void clean_downloads(const char *base) {
+	static const char *const names[] = {STORE_PART, STORE_UPDATE, STORE_PACKAGE, STORE_SHOT};
+	for (unsigned i = 0; i < sizeof(names) / sizeof(names[0]); i++) {
+		char path[DOWNLOAD_PATH];
+		snprintf(path, sizeof(path), "%s%s", base, names[i]);
+		unlink(path);
+	}
+}
+
 static bool card_in(const struct bus_msg *m) {
 	if (m->h.kind != BUS_K_EVENT && m->h.kind != BUS_K_REPLY)
 		return false;
@@ -381,6 +393,11 @@ static bool card_in(const struct bus_msg *m) {
 	ui_card_state = c.state == STORAGED_MOUNTED  ? FW89_CARD_MOUNTED
 	                : c.state == STORAGED_FAILED ? FW89_CARD_FAILED
 	                                             : FW89_CARD_NONE;
+	static bool cleaned;
+	if (ui_card_state == FW89_CARD_MOUNTED && !cleaned) {
+		cleaned = true;
+		clean_downloads(FW89_DIR_CARD);
+	}
 	card_generation = c.generation;
 	ui_status.card = ui_card_state == FW89_CARD_MOUNTED;
 	return true;
@@ -1522,6 +1539,8 @@ int ui_sys_command(int argc, char *argv[]) {
 
 void ui_sdk_start(struct bus *bus) {
 	sdk_port_init(bus);
+	if (bus && !UI_SHELL_ONLY)
+		clean_downloads(FW89_DIR_DATA);
 	if (!UI_SHELL_ONLY && bus) {
 		checkpoint_ms = ui_ms();
 		history_enabled = true;

@@ -261,7 +261,12 @@ static void list_build(fw89_screen *s) {
 	} else {
 		fw89_list(s, l->n, l->manage ? FW89_ROW_DOUBLE : FW89_ROW_MENU, list_row, 0);
 	}
-	fw89_softkeys(s, NULL, l->n ? FW89_ICON_CHECK : FW89_ICON_NONE, fw89_tr("ui.back"));
+	const char *left = NULL;
+#ifdef FW89_MARKET
+	if (!l->manage)
+		left = fw89_tr("market.name");
+#endif
+	fw89_softkeys(s, left, l->n ? FW89_ICON_CHECK : FW89_ICON_NONE, fw89_tr("ui.back"));
 }
 
 static void list_activate(fw89_screen *s, unsigned row) {
@@ -283,7 +288,21 @@ static void list_destroy(fw89_screen *s) {
 	free(fw89_screen_ctx(s));
 }
 
+static bool list_key(fw89_screen *s, const struct fw89_key *k) {
+	(void)s;
+#ifdef FW89_MARKET
+	if (k->type == FW89_KEY_PRESS && k->role == FW89_ROLE_SOFT_LEFT) {
+		fw89_app_start("market", NULL);
+		return true;
+	}
+#else
+	(void)k;
+#endif
+	return false;
+}
+
 static const struct fw89_screen_def list_def = {.id = "apps",
+        .key = list_key,
         .build = list_build,
         .activate = list_activate,
         .destroy = list_destroy};
