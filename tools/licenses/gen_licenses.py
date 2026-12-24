@@ -232,7 +232,8 @@ def components(manifest, density, telephony, osmocom, members, java=False, helix
                 continue
         elif homes and all(h in packaged for h in homes):
             continue
-        when = c.get('when', 'always')
+        # A package that is built holds its components, whatever the image has.
+        when = c.get('when', 'always') if package is None else 'always'
         if when in ('regular', 'compact') and when != density:
             continue
         if when == 'telephony' and not telephony:
@@ -255,6 +256,8 @@ def components(manifest, density, telephony, osmocom, members, java=False, helix
                 text = nuttx_license(text, linked)
             if c.get('apache_only'):
                 text = apache_only(text)
+            if not text.strip():
+                raise Error(f"{c['row']}: licence file {path} is empty")
             texts.append(plain(text))
         if java and c['row'] == 'FW89':
             yield c['name'], IMAGE_LICENSE_SHORT, IMAGE_LICENSE + '\n'.join(texts)
@@ -459,7 +462,9 @@ def main(argv=None):
                 p.error('--package needs --out FILE')
             texts = [f'{name} ({lic})\n\n{text}' for name, lic, text in components(
                 manifest, 'regular', False, a.osmocom, {}, package=a.package)]
-            write_if_changed(a.out, '\n\n'.join(texts) + '\n' if texts else '')
+            if not texts:
+                raise Error(f'package {a.package}: no licence text (licenses.toml)')
+            write_if_changed(a.out, '\n\n'.join(texts) + '\n')
             return 0
         if not a.density or not a.out:
             p.error('--density and --out are needed unless --check')

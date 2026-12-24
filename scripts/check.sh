@@ -768,6 +768,11 @@ emu_prepare() {
 			queue_images "$board" emu-prepare
 		fi
 	done
+	# The image of sgold-bare on the other phones, when the S66's own (queue_images) aren't built.
+	if [[ $build = SKIP && " $BOARDS " == *" s66 "* && " $EMU_BOARDS " != *" s66 "* ]] &&
+		needed sgold-bare; then
+		prepare "s66 bare" os/bare/build.sh 132x176-bare
+	fi
 	IMAGES_USED=1
 	if [ "$build" = SKIP ] && ((${#Q_LABEL[@]} == queued)); then
 		IMAGES_USED=0 # the tests build what they run
@@ -802,13 +807,13 @@ mark_sources() {
 changed_sources() {
 	local dir
 	local -a dirs=()
-	for dir in CMakeLists.txt apps assets boards cmake dsp hal lib os platform sdk services third_party \
+	for dir in CMakeLists.txt apps assets boards cmake doc/ui dsp hal lib os platform sdk services third_party \
 		tools ui; do
 		[ ! -e "$dir" ] || dirs+=("$dir")
 	done
 	((${#dirs[@]})) || return 0
 	find "${dirs[@]}" \( -name .git -o -name node_modules -o -name __pycache__ -o -name build \
-		-o -name test -o -name tests -o -path tools/emu -o -path tools/re \) -prune \
+		-o -name test -o -name tests -o -path tools/emu -o -path tools/re/ghidra \) -prune \
 		-o -type f ! -name '*.md' -newer "$BUILD_MARK" -print | sort | head -n 5
 }
 

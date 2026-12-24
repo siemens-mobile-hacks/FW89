@@ -8,6 +8,8 @@ import argparse
 import struct
 from pathlib import Path
 
+import image_files
+
 SECTOR = 512
 DIR, FILE, HARDLINK = 1, 2, 0
 EXEC = 8
@@ -57,6 +59,10 @@ def main():
     p.add_argument('--asm', required=True, type=Path)
     p.add_argument('files', nargs='+', type=Path)
     a = p.parse_args()
+    try:
+        image_files.check_outputs([a.img, a.asm], a.files)
+    except ValueError as e:
+        p.error(str(e))
     a.img.write_bytes(image(a.files))
     path = str(a.img.resolve()).replace('\\', '\\\\').replace('"', '\\"')
     a.asm.write_text('\n'.join([

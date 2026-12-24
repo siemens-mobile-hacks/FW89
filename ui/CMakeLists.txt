@@ -113,7 +113,7 @@ if(FW89_CJK_PACKAGE)
 			"$<TARGET_FILE:fw89_cjkfont>"
 		DEPENDS fw89_cjkfont "${dir}/obj/cjkfont/package.c" "${FW89_OUT}/sdk/include.stamp"
 			"${FW89_OUT}/sdk/exports.txt" "${FW89_OUT}/sdk/exports-firmware.txt"
-			"${FW89_ROOT}/tools/sdk/fw89pkg.py"
+			"${FW89_ROOT}/tools/sdk/fw89pkg.py" "${FW89_ROOT}/sdk/elf/module.ld"
 		COMMENT "Package cjkfont: ${names}" VERBATIM)
 	fw89_package_finish(cjkfont "${elf}" 1.0 final)
 	add_custom_target(fw89_package_cjkfont DEPENDS "${final}")

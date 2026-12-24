@@ -40,10 +40,11 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 PY = sys.executable
-sys.path[:0] = [str(Path(__file__).resolve().parent), str(ROOT / 'tools/sdk'),
+sys.path[:0] = [str(Path(__file__).resolve().parent), str(ROOT / 'tools'), str(ROOT / 'tools/sdk'),
                 str(ROOT / 'test/host/tools')]
 from key_log import QEMU_KEYS  # noqa: E402
 import elf32  # noqa: E402
+import image_files  # noqa: E402
 from test_appstore import AppStore  # noqa: E402
 
 ANSI = re.compile(r'\x1b\[[0-9;]*m')
@@ -219,7 +220,7 @@ def main():
                                   (['--debug'] if debug else [])):
         sys.exit(f'FAIL {board}: reemit: the build failed')
     packages = ROOT / f'build/{GEN[board]}/packages'
-    pkgs = sorted(f for f in packages.iterdir() if f.suffix in ('.elf', '.so', '.pkg89'))
+    pkgs = image_files.default_packages(packages)
     roles = tomllib.loads((ROOT / f'boards/{board}.toml').read_text())['keys'] if debug else {}
     keys = {role: QEMU_KEYS[roles[role]] for role in roles if role in ('center', 'soft_left',
                                                                       'soft_right', 'app_switcher', 'end')}

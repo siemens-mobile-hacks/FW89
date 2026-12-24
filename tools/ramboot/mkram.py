@@ -30,6 +30,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import imgcrc  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import image_files  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 LINK_BASE = 0xA8000000
@@ -133,11 +135,9 @@ def main():
     p.add_argument('--git-id', type=lambda s: int(s, 16))
     a = p.parse_args()
     try:
-        if a.out.exists():
-            if a.out.samefile(a.elf):
-                raise MkramError(f'refusing to overwrite input {a.elf}')
+        image_files.check_outputs([a.out], [a.elf])
         payload = make_payload(a.elf.read_bytes(), a.board, a.debug, a.git_id)
-    except MkramError as e:
+    except (MkramError, ValueError) as e:
         sys.exit(f'mkram: {a.elf}: {e}')
     a.out.write_bytes(payload)
     print(f'mkram: wrote {a.out}: {len(payload)} bytes, load and exec {LOAD_BASE:#010x}')

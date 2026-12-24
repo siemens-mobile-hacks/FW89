@@ -49,7 +49,7 @@ target_link_options(test_fetch PRIVATE ${BROWSER_SANITIZE} -Wl,--wrap=time)
 find_package(Threads REQUIRED)
 target_link_libraries(test_fetch PRIVATE fw89_mbedtls Threads::Threads)
 add_test(NAME apps.test_fetch COMMAND test_fetch)
-set_tests_properties(apps.test_fetch PROPERTIES ENVIRONMENT TIMEOUT 120
+set_tests_properties(apps.test_fetch PROPERTIES TIMEOUT 120 ENVIRONMENT
 	"ASAN_OPTIONS=detect_leaks=1:exitcode=99;UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1:exitcode=98")
 
 add_executable(test_tls_memory test_tls_memory.c ${FW89_TLS_ROOTS_C})

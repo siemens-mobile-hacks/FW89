@@ -131,7 +131,8 @@ EOF
 
 	def test_changed_sources(self):
 		self.build_tools()
-		for path, want in (('lib/a.c', 'FAIL'), ('lib/test/a.c', 'PASS'), ('lib/a.md', 'PASS')):
+		for path, want in (('lib/a.c', 'FAIL'), ('doc/ui/tokens.json', 'FAIL'),
+		                   ('tools/re/vibra.py', 'FAIL'), ('lib/test/a.c', 'PASS'), ('lib/a.md', 'PASS')):
 			(self.tree / path).parent.mkdir(parents=True, exist_ok=True)
 			for tiers in (('build', 'emu'), ('emu',)):
 				with self.subTest(path=path, tiers=tiers):
@@ -149,6 +150,14 @@ EOF
 		self.build_tools()
 		status, out, _ = self.run_emu('el71', 'haltest', tiers=('build',))
 		self.assertEqual((status, self.result(out)), (0, ['build', 'SKIP']), out)
+
+	def test_sgold_bare_image(self):
+		"""Built once, for the other phones too when the S66 has no fullflash."""
+		for flashes in ('s75', 's66 s75'):
+			with self.subTest(flashes=flashes):
+				status, out, commands = self.run_emu('s66 s75', 'sgold-bare', flashes=flashes)
+				self.assertEqual(status, 0, out)
+				self.assertEqual(commands.count('132x176-bare'), 1, commands)
 
 	def test_sgold_images(self):
 		"""Each test alone gets the image it runs built."""

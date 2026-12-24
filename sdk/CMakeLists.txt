@@ -153,11 +153,14 @@ function(fw89_package_title name out)
 endfunction()
 
 # Finishes package NAME from its module ELF (VERSION): the module itself, or the .pkg89 with its
-# licence texts. Sets OUT to what the image's default packages take.
+# licence texts. Sets OUT to that file and adds its name to the image's default packages
+# (FW89_PACKAGE_FILES, OUT/packages/packages.txt).
 function(fw89_package_finish name elf version out)
 	set(dir "${FW89_OUT}/packages")
 	get_property(extra GLOBAL PROPERTY FW89_PACKAGE_EXTRA_${name})
 	if(NOT name IN_LIST FW89_PACKAGE_NOTICES AND NOT extra)
+		get_filename_component(file "${elf}" NAME)
+		set_property(GLOBAL APPEND PROPERTY FW89_PACKAGE_FILES "${file}")
 		set(${out} "${elf}" PARENT_SCOPE)
 		return()
 	endif()
@@ -176,6 +179,7 @@ function(fw89_package_finish name elf version out)
 		DEPENDS "${elf}" ${extra} "${FW89_ROOT}/tools/licenses/licenses.toml"
 			"${FW89_ROOT}/tools/licenses/gen_licenses.py" "${FW89_ROOT}/tools/sdk/fw89pkg.py"
 		COMMENT "Package ${name}.pkg89" VERBATIM)
+	set_property(GLOBAL APPEND PROPERTY FW89_PACKAGE_FILES "${name}.pkg89")
 	set(${out} "${dir}/${name}.pkg89" PARENT_SCOPE)
 endfunction()
 function(fw89_app_package name)
@@ -269,6 +273,7 @@ if(FW89_VIDEO_FFMPEG_PACKAGE AND TARGET fw89_ffmpeg)
 		COMMAND_EXPAND_LISTS
 		DEPENDS fw89_ffmpeg ${ffmpeg_hot} "${FW89_ROOT}/third_party/ffmpeg/package/package.c"
 			"${sdk_out}/include.stamp" "${sdk_out}/exports.txt" "${FW89_ROOT}/tools/sdk/fw89pkg.py"
+			"${FW89_ROOT}/sdk/elf/module.ld"
 		COMMENT "Package ffmpeg.so" VERBATIM)
 	fw89_package_finish(ffmpeg "${elf}" 9.1 final)
 	add_custom_target(fw89_package_ffmpeg DEPENDS "${final}")
@@ -303,6 +308,7 @@ if(FW89_VIDEO_ENGINE_PACKAGE)
 			"${sdk_out}/include.stamp"
 			"${sdk_out}/exports.txt" "${sdk_out}/exports-firmware.txt"
 			"${FW89_ROOT}/tools/sdk/fw89pkg.py"
+			"${FW89_ROOT}/sdk/elf/module.ld"
 		COMMENT "Package video: videoengine.so" VERBATIM)
 	add_custom_target(fw89_videoengine_elf DEPENDS "${elf}")
 	add_dependencies(fw89_videoengine_elf fw89_sdk_dir)
@@ -338,6 +344,7 @@ if(TARGET fw89_javavm)
 			"${sdk_out}/include.stamp"
 			"${sdk_out}/exports.txt" "${sdk_out}/exports-firmware.txt"
 			"${FW89_ROOT}/tools/sdk/fw89pkg.py"
+			"${FW89_ROOT}/sdk/elf/module.ld"
 		COMMENT "Package j2me: javavm.so" VERBATIM)
 	add_custom_target(fw89_javavm_elf DEPENDS "${elf}")
 	add_dependencies(fw89_javavm_elf fw89_sdk_dir)
@@ -367,6 +374,7 @@ if(TARGET fw89_audiod_codecs)
 			"${FW89_ROOT}/services/audiod/decoder/codecs.hot" "${sdk_out}/include.stamp"
 			"${sdk_out}/exports.txt" "${sdk_out}/exports-firmware.txt"
 			"${FW89_ROOT}/tools/sdk/fw89pkg.py"
+			"${FW89_ROOT}/sdk/elf/module.ld"
 		COMMENT "Package codecs: codecs.so" VERBATIM)
 	fw89_package_finish(codecs "${elf}" 1.0 final)
 	add_custom_target(fw89_package_codecs DEPENDS "${final}")

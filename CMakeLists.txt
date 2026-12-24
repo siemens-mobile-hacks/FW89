@@ -353,3 +353,8 @@ target_link_options(fw89_image PRIVATE
 	-Wl,-Map=${FW89_OUT}/${image}.map)
 set_target_properties(fw89_image PROPERTIES LINKER_LANGUAGE C)
 
+# The default packages of this build (tools/image_files.py): OUT/packages keeps the files of apps
+# that were packages in an earlier one.
+get_property(files GLOBAL PROPERTY FW89_PACKAGE_FILES)
+list(JOIN files "\n" files)
+file(GENERATE OUTPUT "${FW89_OUT}/packages/packages.txt" CONTENT "${files}\n")

@@ -571,6 +571,9 @@ def start(name, device, flash, serial=False, wav=False, sdcard=None, accessory=N
     flash = Path(flash).resolve()
     if not flash.is_file() or flash.is_relative_to(d.resolve()):
         raise EmuError(f'flash must be a file outside the run directory: {flash}')
+    for what, path in (('card', sdcard), ('microphone', mic), ('camera', (camera or '').partition(':')[2])):
+        if path and Path(path).resolve().is_relative_to(d.resolve()):
+            raise EmuError(f'{what} must be outside the run directory, which is made afresh: {path}')
     stop(name, quiet=True)
     shutil.rmtree(d, ignore_errors=True)
     d.mkdir(parents=True)

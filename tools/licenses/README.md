@@ -27,7 +27,7 @@ density (the regular screens' Noto fonts and Phosphor icons, the compact ones' p
 telephony (Osmocom, from the fetched sources), on Java or Helix being built in, or on a NuttX export
 library having members (NuttX apps). One with a `package` key belongs to that package: when the
 image builds it as a package (`--packaged`), the package carries the text as `share/LICENSES.txt`
-(`--package`), and About lists it once the package is installed
+(`--package`, which fails when it finds no text), and About lists it once the package is installed
 ([../../doc/apps-store.md](../../doc/apps-store.md#what-the-image-ships-as-packages)). The texts are
 the files as they are, except that:
 

@@ -131,7 +131,8 @@ volume, the one FW89's own format writes on an erased region
 mounts it instead of formatting for minutes. `--blank-data` leaves the region erased and the
 firmware formats it at its first boot. `flash --out FILE` writes the flash to FILE, the data image
 to FILE's stem + `-data.img` and stages in FILE's stem + `-data-staging/` (for tests that run in
-parallel). `mkdata` images only `--dir`. A RAM-boot payload (`--ram`) builds no data image: it
+parallel). `mkdata` images only `--dir`. Both refuse an output that is one of their inputs or of the
+dumps in `FW89_*FULLFLASH_*` and `FW89_AUDIO_*`, or lies in the data directory. A RAM-boot payload (`--ram`) builds no data image: it
 mounts the phone's own FFS partitions ([ramboot.md](ramboot.md)).
 
 **Stock data in the image.** The image carries the stock data it uses (DSP stream, NTC table, audio
