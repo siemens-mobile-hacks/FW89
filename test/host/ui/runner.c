@@ -32,6 +32,7 @@
  *   until CMD ARGS...    time passes until the UI console command returns 0 ("until pictures
  *                        idle": an app's threads are done), at most 10 s
  *   svc speed            start with empty key 7 in the test output directory
+ *   svc contacts         start without contacts, in a directory of the test output
  *   svc telephony        a stand-in for services/telephony on the host bus: it answers the PIN,
  *                        call and radio requests with 0 and queues what it got ("radio off");
  *                        and one for powerd, which queues "screen off" (POWERD_REQ_SCREEN_OFF)
@@ -45,6 +46,7 @@
  *   powerd alert low|empty                            powerd's alert event (empty: the countdown)
  *   powerd screen off|on                              powerd's screen event
  *   pin ok|wrong|blocked|error|asked TRIES            telephony's TELEPHONY_EVT_PIN
+ *   sms NUMBER WORD      a text message arrives (test/host/ui/sms.c's mailbox)
  *   heap KIB             free heap for the status bar (default 1536 KiB)
  *   cpu PCT LEVEL        from now on the CPU (platform/cpu.h's counters, for the status bar's CPU
  *                        widget) runs PCT % of the time at the cap (Settings > Processor) and
@@ -196,6 +198,9 @@ void display_get_info(struct display_info *info) {
 #define REPEAT_DELAY_MS 500
 #define REPEAT_MS       150
 #define LONG_PRESS_MS   700
+
+/* Only in the runner that has Messages (sms.c). */
+__attribute__((weak)) uint32_t sms_arrive(const char *number, const char *text);
 
 static uint16_t fb[UI_SCREEN_W * UI_SCREEN_H];
 static uint16_t buf1[UI_SCREEN_W * BUF_ROWS], buf2[UI_SCREEN_W * BUF_ROWS];
@@ -743,6 +748,18 @@ int main(int argc, char *argv[]) {
 				fail(walk, lineno, "could not reset test speed dial");
 			continue;
 		}
+		if (!strcmp(av[0], "svc") && ac == 2 && !strcmp(av[1], "contacts")) {
+			static char dir[320], file[360];
+			snprintf(dir, sizeof(dir), "%s/%scontacts", out, prefix);
+			snprintf(file, sizeof(file), "%s/contacts.vcf", dir);
+			mkdir(dir, 0777);
+			remove(file);
+			sdk_port_set_dirs(dir, dir);
+			for (unsigned i = 1; i <= 9; i++)
+				if (speed_write(i, ""))
+					fail(walk, lineno, "could not reset test speed dial");
+			continue;
+		}
 		if (!strcmp(av[0], "cfg") || !strcmp(av[0], "status") || !strcmp(av[0], "alert")) {
 			if (!strcmp(av[0], "status"))
 				reset_pixels();
@@ -871,6 +888,14 @@ int main(int argc, char *argv[]) {
 			if (r.result == 5)
 				fail(walk, lineno, "unknown PIN result");
 			memcpy(m.data, &r, sizeof(r));
+			ui_sdk_bus_in(&m);
+			advance(100);
+		} else if (!strcmp(av[0], "sms") && ac == 3 && sms_arrive) {
+			struct bus_msg m = {.h = {.sender = BUS_EP_TELEPHONY, .kind = BUS_K_EVENT,
+			                          .type = TELEPHONY_EVT_SMS}};
+			uint32_t id = sms_arrive(av[1], av[2]);
+
+			memcpy(m.data, &id, sizeof(id));
 			ui_sdk_bus_in(&m);
 			advance(100);
 		} else if (!strcmp(av[0], "powerd") && ac == 3 && !strcmp(av[1], "screen") &&

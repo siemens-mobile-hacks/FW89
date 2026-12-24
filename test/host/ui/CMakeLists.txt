@@ -59,6 +59,7 @@ fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table.c" developer browser 
 fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_settings.c" settings about)
 fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_browser.c" browser)
 fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_pictures.c" pictures speeddial)
+fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_contacts.c" messages speeddial contacts)
 fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_video.c" video)
 fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_viewer.c" viewer)
 fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_terminal.c" terminal)
@@ -294,6 +295,27 @@ foreach(board el71 s75)
 		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
 	# The Info screen shows the pictures' dates: fixed ones after a checkout.
 	set_tests_properties(ui.pictures.${board} PROPERTIES FIXTURES_REQUIRED ui_pictures_mtime)
+	# Contacts, and their names in the calls, Messages (on sms.c's mailbox) and speed dial.
+	set(cname ui_contacts_${board})
+	add_executable(${cname} runner.c sms.c ${FW89_UI_SOURCES} ${sdk_srcs}
+		"${FW89_ROOT}/apps/contacts/contacts.c" "${FW89_ROOT}/apps/messages/messages.c"
+		"${FW89_ROOT}/apps/speeddial/speeddial.c" ${ui_srcs_extra}
+		"${CMAKE_CURRENT_BINARY_DIR}/apps_table_contacts.c" "${gen}/ui_tokens.h")
+	add_dependencies(${cname} fw89_build_info_${board})
+	set_target_properties(${cname} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+	target_include_directories(${cname} PRIVATE ${dirs})
+	target_compile_definitions(${cname} PRIVATE _POSIX_C_SOURCE=200809L _DEFAULT_SOURCE)
+	target_compile_options(${cname} PRIVATE -g -O1 ${UI_WARNINGS} ${UI_SANITIZE})
+	target_link_options(${cname} PRIVATE ${UI_SANITIZE}
+		-Wl,--wrap=fw89_sms_get,--wrap=fw89_sms_named,--wrap=fw89_sms_read,--wrap=fw89_sms_length
+		-Wl,--wrap=fw89_sms_parts,--wrap=fw89_sms_submit_report)
+	target_link_libraries(${cname} PRIVATE ui_host_assets_${board} ui_host_lvgl ui_host_png
+		${ui_link})
+	add_test(NAME ui.contacts.${board} COMMAND ${cname} --walk "${FW89_ROOT}/test/ui/contacts.walk"
+		--root "${FW89_ROOT}" --out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix contacts-
+		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
+	set_tests_properties(ui.contacts.${board} PROPERTIES ENVIRONMENT
+		"ASAN_OPTIONS=detect_leaks=0:exitcode=99;UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1:exitcode=98")
 	# The text and hex viewer (apps/viewer) on the samples in test/ui/viewer ("{root}").
 	set(tname ui_viewer_${board})
 	add_executable(${tname} runner.c ${FW89_UI_SOURCES} ${sdk_srcs}

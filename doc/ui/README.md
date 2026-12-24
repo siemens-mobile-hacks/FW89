@@ -252,7 +252,38 @@ digit leaves the typed number alone.
 In Other → Speed dial, press a digit or choose its row to assign, edit or
 clear the number. Clearing requires confirmation. Slots accept digits and
 an optional leading +, up to 32 characters. Each slot has its own checked
-file in `/data/fw89var/apps/speeddial.N`.
+file in `/data/fw89var/apps/speeddial.N`. With contacts in the phone, a slot can
+be filled *From contacts*, and shows the name of its number.
+
+### Contacts
+
+`apps/contacts` is in Other, and Down in the dialler opens it. The list is the SDK's
+(`fw89_contact_pick`, `ui/sdk/contact_pick.c`); Messages and Speed dial choose numbers from the same
+one. The walk is `test/ui/contacts.walk` (goldens `contacts-*`).
+
+| Id | Screen | Keys |
+|---|---|---|
+| `contacts` | The names, sorted as the library sorts. A pill shows the digits searched for | 0–9 search: a digit stands for the Latin and Russian letters of its key at the start of any word of the name; three digits or more are found in the numbers too. Right softkey *Clear* takes a digit back, then *Back*. Centre opens the contact, Send calls its first number. *Options*: New contact, Import .vcf, Export to the card |
+| `contact` | Its numbers with their type, e-mail and note | Centre on a number: *Call*, *Send message*; on the e-mail or note: the whole text. Send calls the focused number. *Options*: Edit, Delete (asked first) |
+| `contact-edit` | Name, up to three numbers, e-mail, note | Centre edits a field; on a number: Edit, Type (Mobile, Home, Work, Other), Remove. *Save*; *Back* asks before it drops changes. A contact needs a name |
+| `contact-add` | A number from the dialler or a message: *New contact* or *Add to a contact* | |
+| `contacts-file` | Import and export: the question (for a `.vcf` opened in Files), then what was added, what was there already and what could not be read | |
+
+- **Storage:** `/data/fw89var/apps/contacts.vcf`, one vCard 3.0 file sorted by name, at most 1000
+  contacts, replaced whole on every change. Its last line holds the number of cards and a CRC. A
+  damaged file is never written over: it is renamed to `contacts.damaged-N.vcf`, an error says so,
+  and importing it brings back what is readable.
+- **Import** reads vCard 2.1, 3.0 and 4.0, UTF-8, Windows-1251 and Latin-1, and skips pictures.
+  Text without a declared encoding that isn't UTF-8 follows Settings' legacy text encoding. A
+  contact that is there already with the same name, numbers, e-mail and note isn't added again. An
+  import that would go over 1000 adds nothing. **Export** writes `contacts-YYYYMMDD.vcf` to the
+  card, never over another file.
+- **Whose number:** `+7 916 …`, `8 916 …` and the last seven digits or more of a national number
+  are the same number; two full international numbers must be equal; a number of fewer than seven
+  digits is only itself; a sender that is a name, and service codes, are nobody's. When a shortened
+  form fits two contacts, the number is shown instead of a name.
+- Without Messages in the image (the SGOLD phones) there is no *Call* and no *Send message*.
+- Contacts on the SIM card are not read.
 
 ### USB drive
 
@@ -788,8 +819,8 @@ Two screens, both system screens without a header, so the number gets the whole 
 
 | Id | Screen | Keys |
 |---|---|---|
-| `dial` | **Dialler:** the number in the headline type (data: an ellipsis when it does not fit), with *Type a number* in its place while it is empty; the wallpaper behind | 0–9, `*`, `#` type; a held 0 is `+` |
-| `call` | **Call:** the state in a caption (*Calling…*, *Ringing…*, *Incoming call*, *On hold*, *Call ended*), the other party in the headline type (*Unknown number* when the network hid it), the cause in a caption once it ended, and the time in the display type once connected (*0:05*; kept after the call) | see below |
+| `dial` | **Dialler:** the number in the headline type (data: an ellipsis when it does not fit), with *Type a number* in its place while it is empty; the wallpaper behind | 0–9, `*`, `#` type; a held 0 is `+`; Down opens [Contacts](#contacts), or saves the number typed (a line at the bottom says which). The contact with the number typed is named above it |
+| `call` | **Call:** the state in a caption (*Calling…*, *Ringing…*, *Incoming call*, *On hold*, *Call ended*), the other party in the headline type (the contact's name with the number below it, else the number; *Unknown number* when the network hid it), the cause in a caption once it ended, and the time in the display type once connected (*0:05*; kept after the call) | see below |
 
 - **Call waiting** shows the second caller's number when the network provides it.
   Reject or End declines that offer and returns to the original call.
@@ -842,6 +873,10 @@ Two screens, both system screens without a header, so the number gets the whole 
 
 ### Messages
 
+- Names from the contacts stand in place of their numbers in the list, a message, the recipient and
+  the notice of a new message. With contacts in the phone the recipient is chosen *From contacts* or
+  typed. *Add to contacts* in a message's options keeps an unknown number. *Send message* in
+  Contacts opens the draft with that recipient, and asks before it replaces another draft.
 - The first row starts a text SMS or resumes the draft. Centre edits the phone number or text.
   Use `*` for symbols, including a leading `+`. The number allows 20 characters including the sign.
 - Centre on the third row toggles Delivery report for this draft. It starts off.

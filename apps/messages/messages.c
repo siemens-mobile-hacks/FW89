@@ -10,18 +10,30 @@
 struct summary {
 	uint32_t id;
 	char number[33];
+	char name[49]; /* the contact's, or "" */
 	uint8_t state;
 	bool unread;
 };
 
+enum action {
+	REPLY,
+	DELETE,
+	COPY,
+	ADD
+};
+
 struct messages {
-	fw89_screen *list, *view;
+	fw89_screen *list, *view, *compose; /* view, compose: while they are open */
 	struct summary rows[100 + 64]; /* Stock SMS.dat and existing FW89 records. */
 	unsigned n;
 	struct fw89_sms opened;
 	char number[21], text[481], confirm[64];
 	unsigned parts;
-	bool replyable, report;
+	bool report, editing; /* editing: a field of the composer is open */
+	char asked[21];       /* a recipient waiting for the answer to "Replace draft?" */
+	uint32_t contacts;    /* fw89_contact_generation() of the names */
+	char name[97], to_label[64];
+	uint8_t actions[4];
 	char report_text[128];
 	fw89_timer *sim_timer, *copy_timer;
 	uint32_t copy_ticket;
@@ -65,6 +77,41 @@ static const char *peer(const char *number) {
 	return *number ? number : fw89_tr("ui.call_anonymous");
 }
 
+/* The contact a message's number belongs to; false for a sender that is a name. */
+static bool find_name(uint32_t id, const char *number, char *name, size_t len) {
+	if (fw89_contact_find(number, name, len, NULL) > 0 && fw89_sms_named(id) == 0)
+		return true;
+	name[0] = 0;
+	return false;
+}
+
+static void find_names(struct messages *m) {
+	m->contacts = fw89_contact_generation();
+	for (unsigned i = 0; i < m->n; i++) {
+		struct summary *r = &m->rows[i];
+		unsigned k = 0;
+		while (strcmp(m->rows[k].number, r->number))
+			k++;
+		if (k < i)
+			memcpy(r->name, m->rows[k].name, sizeof(r->name));
+		else
+			find_name(r->id, r->number, r->name, sizeof(r->name));
+	}
+}
+
+static bool have_contacts(void) {
+	for (unsigned i = 0; i < fw89_app_count(); i++)
+		if (!strcmp(fw89_app_at(i)->id, "contacts"))
+			return true;
+	return false;
+}
+
+static const char *opened_peer(struct messages *m) {
+	return find_name(m->opened.id, m->opened.number, m->name, sizeof(m->name))
+	               ? m->name
+	               : peer(m->opened.number);
+}
+
 static bool valid_number(const char *number) {
 	const char *digits = number + (number[0] == '+');
 	return *digits && strlen(number) <= 20 && !digits[strspn(digits, "0123456789")];
@@ -91,6 +138,7 @@ static void refresh(struct messages *m, uint32_t focus) {
 		if (m->view && msg.id == m->opened.id)
 			m->opened = msg;
 	}
+	find_names(m);
 	if (m->list) {
 		fw89_screen_rebuild(m->list);
 		fw89_list_set_focus(m->list, row);
@@ -161,14 +209,52 @@ static void compose_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	}
 	r->label = fw89_tr(i ? "messages.text" : "messages.to");
 	const char *value = i ? m->text : m->number;
+	if (!i && fw89_contact_find(m->number, m->name, sizeof(m->name), NULL) > 0) {
+		snprintf(m->to_label, sizeof(m->to_label), "%s: %s", r->label, m->number);
+		r->label = m->to_label;
+		value = m->name;
+	}
 	r->sub = *value ? value : fw89_tr("messages.enter");
 }
 
 static void compose_build(fw89_screen *s) {
 	struct messages *m = fw89_screen_ctx(s);
+	m->editing = false;
 	fw89_title(s, fw89_tr("messages.write"));
 	fw89_list(s, 3, FW89_ROW_DOUBLE, compose_row, *m->number ? 1 : 0);
 	fw89_softkeys(s, fw89_tr("messages.send"), FW89_ICON_PENCIL_SIMPLE, fw89_tr("ui.back"));
+}
+
+static void edit_field(fw89_screen *s, unsigned i) {
+	struct messages *m = fw89_screen_ctx(s);
+	struct fw89_editor_def e = {.title = fw89_tr(i ? "messages.text" : "messages.to"),
+	        .text = i ? m->text : m->number, .max = i ? 480 : 20, .digits = !i,
+	        .done = i ? body_done : number_done, .count = i ? body_count : NULL};
+	m->editing = i ? fw89_prose_push(fw89_screen_app(s), &e, m)
+	               : fw89_editor_push(fw89_screen_app(s), &e, m);
+}
+
+static bool contact_done(
+        fw89_screen *s, const struct fw89_contact *c, const char *number, void *ctx) {
+	struct messages *m = ctx;
+	(void)s;
+	(void)c;
+	if (!valid_number(number)) {
+		fw89_toast(fw89_tr("messages.invalid"), FW89_ICON_WARNING);
+		return false;
+	}
+	strcpy(m->number, number);
+	return true;
+}
+
+static void to_chosen(fw89_screen *s, int i) {
+	struct messages *m = fw89_screen_ctx(s);
+	if (i == 0) {
+		struct fw89_contact_pick pick = {.title = fw89_tr("messages.to"), .done = contact_done};
+		m->editing = fw89_contact_pick(fw89_screen_app(s), &pick, m);
+	} else if (i == 1) {
+		edit_field(s, 0);
+	}
 }
 
 static void edit(fw89_screen *s, unsigned i) {
@@ -177,15 +263,12 @@ static void edit(fw89_screen *s, unsigned i) {
 		m->report = !m->report;
 		fw89_screen_rebuild(s);
 		fw89_list_set_focus(s, i);
-		return;
+	} else if (!i && fw89_contact_count() > 0) {
+		const char *items[] = {fw89_tr("contacts.from"), fw89_tr("contacts.enter_number")};
+		fw89_sheet(s, fw89_tr("messages.to"), items, 2, 0, to_chosen);
+	} else {
+		edit_field(s, i);
 	}
-	struct fw89_editor_def e = {.title = fw89_tr(i ? "messages.text" : "messages.to"),
-	        .text = i ? m->text : m->number, .max = i ? 480 : 20, .digits = !i,
-	        .done = i ? body_done : number_done, .count = i ? body_count : NULL};
-	if (i)
-		fw89_prose_push(fw89_screen_app(s), &e, m);
-	else
-		fw89_editor_push(fw89_screen_app(s), &e, m);
 }
 
 static void send_confirmed(fw89_screen *s, bool yes) {
@@ -221,15 +304,66 @@ static bool compose_key(fw89_screen *s, const struct fw89_key *k) {
 	m->parts = (unsigned)n;
 	if (n > 1)
 		snprintf(m->confirm, sizeof(m->confirm), fw89_tr("messages.multipart"), m->parts);
+	bool named = fw89_contact_find(m->number, m->name, sizeof(m->name), NULL) > 0;
 	struct fw89_dialog d = {.icon = FW89_ICON_ARROW_RIGHT, .tone = FW89_TONE_ACCENT,
-	        .title = n > 1 ? m->confirm : fw89_tr("messages.confirm"), .name = m->number,
+	        .title = n > 1 ? m->confirm : fw89_tr("messages.confirm"),
+	        .name = named ? m->name : m->number, .meta = named ? m->number : NULL,
 	        .left = fw89_tr("messages.send"), .right = fw89_tr("ui.cancel"), .done = send_confirmed};
 	fw89_dialog_show(s, &d);
 	return true;
 }
 
+static void compose_destroy(fw89_screen *s) {
+	struct messages *m = fw89_screen_ctx(s);
+	m->compose = NULL;
+	m->editing = false;
+}
+
 static const struct fw89_screen_def composer = {.id = "compose", .build = compose_build,
-        .activate = edit, .key = compose_key};
+        .activate = edit, .key = compose_key, .destroy = compose_destroy};
+
+static void compose(struct messages *m) {
+	m->compose = fw89_screen_push(fw89_screen_app(m->list), &composer, m);
+}
+
+static void replace_draft(fw89_screen *s, bool yes) {
+	struct messages *m = fw89_screen_ctx(s);
+	if (!yes)
+		return;
+	strcpy(m->number, m->asked);
+	m->text[0] = 0;
+	m->report = false;
+	fw89_screen_rebuild(s);
+}
+
+/* "to:NUMBER": a message to that number. */
+static void open_arg(fw89_app *app, const char *arg) {
+	struct messages *m = fw89_app_data(app);
+	if (strncmp(arg, "to:", 3))
+		return;
+	if (!valid_number(arg + 3)) {
+		fw89_error(fw89_tr("messages.invalid"));
+		return;
+	}
+	if (m->editing) {
+		fw89_toast(fw89_tr("speeddial.finish"), FW89_ICON_INFO);
+		return;
+	}
+	strcpy(m->asked, arg + 3);
+	bool draft = m->text[0] || (m->number[0] && strcmp(m->number, m->asked));
+	if (!draft)
+		strcpy(m->number, m->asked);
+	if (m->compose)
+		fw89_screen_rebuild(m->compose);
+	else
+		compose(m);
+	if (draft && m->compose) {
+		struct fw89_dialog d = {.icon = FW89_ICON_WARNING, .tone = FW89_TONE_WARN,
+		        .title = fw89_tr("messages.replace"), .left = fw89_tr("ui.ok"),
+		        .right = fw89_tr("ui.cancel"), .done = replace_draft};
+		fw89_dialog_show(m->compose, &d);
+	}
+}
 
 /* --- Message details ------------------------------------------------------------------------ */
 
@@ -254,7 +388,7 @@ static void reply(fw89_screen *s, bool yes) {
 	strcpy(m->number, m->opened.number);
 	m->text[0] = 0;
 	fw89_screen_pop(s);
-	fw89_screen_push(fw89_screen_app(m->list), &composer, m);
+	compose(m);
 }
 
 static void copy_poll(void *ctx) {
@@ -287,21 +421,24 @@ static void choice(fw89_screen *s, int index) {
 	struct messages *m = fw89_screen_ctx(s);
 	if (index < 0)
 		return;
-	if (!m->replyable)
-		index++;
-	if (index == 2) {
+	uint8_t action = m->actions[index];
+	if (action == ADD) {
+		char arg[8 + sizeof(m->opened.number)];
+		snprintf(arg, sizeof(arg), "add:%s", m->opened.number);
+		fw89_app_start("contacts", arg);
+	} else if (action == COPY) {
 		struct fw89_dialog d = {.icon = FW89_ICON_FILE_TEXT,
-		        .title = fw89_tr("messages.sim_confirm"), .name = peer(m->opened.number),
+		        .title = fw89_tr("messages.sim_confirm"), .name = opened_peer(m),
 		        .left = fw89_tr("messages.sim_ok"), .right = fw89_tr("ui.cancel"),
 		        .done = copy_confirmed};
 		fw89_dialog_show(s, &d);
-	} else if (index == 1) {
+	} else if (action == DELETE) {
 		struct fw89_dialog d = {.icon = FW89_ICON_TRASH, .tone = FW89_TONE_DANGER,
-		        .title = fw89_tr("messages.remove"), .name = peer(m->opened.number),
+		        .title = fw89_tr("messages.remove"), .name = opened_peer(m),
 		        .left = fw89_tr("messages.delete"), .right = fw89_tr("ui.cancel"),
 		        .done = delete_confirmed};
 		fw89_dialog_show(s, &d);
-	} else if (index == 0) {
+	} else {
 		if (!m->number[0] && !m->text[0]) {
 			reply(s, true);
 			return;
@@ -318,21 +455,33 @@ static bool view_key(fw89_screen *s, const struct fw89_key *k) {
 	        (k->role != FW89_ROLE_SOFT_LEFT && k->role != FW89_ROLE_CENTER))
 		return false;
 	struct messages *m = fw89_screen_ctx(s);
-	const char *items[] = {fw89_tr(m->opened.state == FW89_SMS_INBOX ? "messages.reply"
-	                                                               : "messages.write"),
-	        fw89_tr("messages.delete"), fw89_tr("messages.sim_copy")};
-	m->replyable = m->opened.state < FW89_SMS_DELIVERED && valid_number(m->opened.number) &&
-	        fw89_sms_named(m->opened.id) == 0;
-	unsigned first = m->replyable ? 0 : 1;
-	bool copy = !m->copy_timer && m->opened.state != FW89_SMS_SENDING &&
-	        m->opened.state < FW89_SMS_DELIVERED;
-	fw89_sheet(s, fw89_tr("ui.options"), items + first, 2 + copy - first, 0, choice);
+	const char *const names[] = {[REPLY] = fw89_tr(m->opened.state == FW89_SMS_INBOX
+	                                       ? "messages.reply"
+	                                       : "messages.write"),
+	        [DELETE] = fw89_tr("messages.delete"),
+	        [COPY] = fw89_tr("messages.sim_copy"),
+	        [ADD] = fw89_tr("contacts.add_number")};
+	bool number = valid_number(m->opened.number) && fw89_sms_named(m->opened.id) == 0;
+	const bool offered[] = {[REPLY] = m->opened.state < FW89_SMS_DELIVERED && number,
+	        [DELETE] = true,
+	        [COPY] = !m->copy_timer && m->opened.state != FW89_SMS_SENDING &&
+	                 m->opened.state < FW89_SMS_DELIVERED,
+	        [ADD] = number && have_contacts() &&
+	                fw89_contact_find(m->opened.number, NULL, 0, NULL) == 0};
+	const char *items[4];
+	unsigned n = 0;
+	for (uint8_t i = 0; i < 4; i++)
+		if (offered[i]) {
+			items[n] = names[i];
+			m->actions[n++] = i;
+		}
+	fw89_sheet(s, fw89_tr("ui.options"), items, n, 0, choice);
 	return true;
 }
 
 static void view_build(fw89_screen *s) {
 	struct messages *m = fw89_screen_ctx(s);
-	fw89_title_data(s, peer(m->opened.number));
+	fw89_title_data(s, opened_peer(m));
 	if (m->opened.state >= FW89_SMS_DELIVERED) {
 		snprintf(m->report_text, sizeof(m->report_text), "%s\n%.48s",
 		        status(m->opened.state, false), m->opened.text);
@@ -580,12 +729,14 @@ static void list_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	r->kind = FW89_ROW_DOUBLE;
 	r->flags = FW89_ROW_DATA | (row->unread ? FW89_ROW_ACCENT : 0);
 	r->icon = row->unread ? FW89_ICON_CIRCLE | FW89_ICON_FILL : FW89_ICON_FILE_TEXT;
-	r->label = peer(row->number);
+	r->label = row->name[0] ? row->name : peer(row->number);
 	r->sub = status(row->state, row->unread);
 }
 
 static void list_build(fw89_screen *s) {
 	struct messages *m = fw89_screen_ctx(s);
+	if (m->contacts != fw89_contact_generation())
+		find_names(m);
 	fw89_title(s, fw89_tr("messages.name"));
 	fw89_list(s, m->n + 3, -1, list_row, 0);
 	fw89_softkeys(s, NULL, FW89_ICON_CHECK, fw89_tr("ui.back"));
@@ -594,7 +745,7 @@ static void list_build(fw89_screen *s) {
 static void select_row(fw89_screen *s, unsigned i) {
 	struct messages *m = fw89_screen_ctx(s);
 	if (!i) {
-		fw89_screen_push(fw89_screen_app(s), &composer, m);
+		compose(m);
 		return;
 	}
 	if (i > m->n) {
@@ -638,5 +789,5 @@ static void destroy(fw89_app *app) {
 }
 
 const struct fw89_app_def fw89_app_messages = {.id = "messages", .name = "messages.name",
-        .status = "messages.caption", .icon = FW89_ICON_FILE_TEXT, .create = create,
+        .status = "messages.caption", .icon = FW89_ICON_FILE_TEXT, .create = create, .open = open_arg,
         .destroy = destroy};

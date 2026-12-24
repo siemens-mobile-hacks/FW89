@@ -13,6 +13,7 @@
 #include <string.h>
 
 #include <fw89/bus.h>
+#include <fw89/contacts.h>
 #include <fw89/system/speed.h>
 
 #include "ui/core.h"
@@ -32,7 +33,7 @@ static char dial_number[FW89_NUMBER_MAX + 1];
 static bool dial_overflow;
 
 static struct {
-	lv_obj_t *state, *number, *cause, *time;
+	lv_obj_t *state, *number, *under, *cause, *time; /* under: the number below its name */
 	uint32_t last_s;
 } call_w;
 
@@ -117,8 +118,34 @@ static const char *cause_text(void) {
 	return ui_tr("ui.call_cause_other");
 }
 
+/* The contact with this number, or "". */
+static const char *name_of(const char *number) {
+	static char of[FW89_NUMBER_MAX + 1], name[97];
+	static uint32_t generation;
+
+	if (UI_SHELL_ONLY || !number[0])
+		return "";
+	if (strcmp(of, number) || generation != fw89_contact_generation()) {
+		fw89_contact_find(number, name, sizeof(name), NULL);
+		snprintf(of, sizeof(of), "%s", number);
+		generation = fw89_contact_generation();
+	}
+	return name;
+}
+
 static const char *number_text(void) {
-	return ui_call.st.number[0] ? ui_call.st.number : ui_tr("ui.call_anonymous");
+	const char *name = name_of(ui_call.st.number);
+
+	return name[0]                 ? name
+	       : ui_call.st.number[0] ? ui_call.st.number
+	                              : ui_tr("ui.call_anonymous");
+}
+
+static void number_under(void) {
+	bool named = name_of(ui_call.st.number)[0] != '\0';
+
+	ui_label_update(call_w.under, named ? ui_call.st.number : "");
+	lv_obj_set_hidden(call_w.under, !named);
 }
 
 /* --- The call screen ------------------------------------------------------------------------ */
@@ -147,6 +174,7 @@ static void call_refresh(void) {
 	ui_label_update(call_w.state, state_text());
 	lv_obj_set_style_text_color(call_w.state, ui_color(state_color()), 0);
 	ui_label_update(call_w.number, number_text());
+	number_under();
 	ui_label_update(call_w.cause, cause_text());
 	time_text(buf, sizeof(buf));
 	ui_label_update(call_w.time, buf);
@@ -168,6 +196,8 @@ static void call_body(fw89_screen *s, lv_obj_t *body) {
 	call_w.state = ui_label(c, UI_T_CAPTION, state_color(), state_text());
 	call_w.number = ui_label(c, UI_T_HEADLINE, UI_C_TEXT, number_text());
 	ui_label_data(call_w.number, true);
+	call_w.under = ui_label(c, UI_T_BODY, UI_C_TEXT2, "");
+	number_under();
 
 	lv_obj_set_flex_grow(ui_box(c), 1);
 	call_w.cause = ui_label(c, UI_T_CAPTION, UI_C_TEXT2, cause_text());
@@ -314,7 +344,27 @@ static void dial_refresh(void) {
 	ui_changed();
 }
 
-static lv_obj_t *dial_hint_label, *dial_number_label; /* while dial_s is built */
+static lv_obj_t *dial_hint_label, *dial_number_label, *dial_down_label; /* while dial_s is built */
+
+static bool have_contacts(void) {
+	const struct fw89_app_def *def;
+
+	for (unsigned i = 0; (def = fw89_app_at(i)); i++)
+		if (!strcmp(def->id, "contacts"))
+			return true;
+	return false;
+}
+
+static const char *dial_hint(void) {
+	return dial_number[0] ? name_of(dial_number) : ui_tr("ui.dial_hint");
+}
+
+/* What Down does, at the bottom. */
+static const char *dial_down(void) {
+	if (!have_contacts() || name_of(dial_number)[0])
+		return "";
+	return ui_tr(dial_number[0] ? "ui.dial_save" : "ui.dial_contacts");
+}
 
 static void dial_body(fw89_screen *s, lv_obj_t *body) {
 	(void)s;
@@ -326,9 +376,12 @@ static void dial_body(fw89_screen *s, lv_obj_t *body) {
 	lv_obj_set_style_pad_hor(c, UI_PAD, 0);
 	lv_obj_set_style_flex_cross_place(c, LV_FLEX_ALIGN_START, 0);
 	dial_hint_label = ui_label(c, UI_T_CAPTION, UI_C_DIALER_SECONDARY_FOREGROUND,
-	        dial_number[0] ? "" : ui_tr("ui.dial_hint"));
+	        dial_hint());
 	dial_number_label = ui_label(c, UI_T_HEADLINE, UI_C_DIALER_NUMBER, dial_number);
 	ui_label_data(dial_number_label, false);
+	dial_down_label = ui_label(c, UI_T_CAPTION, UI_C_DIALER_SECONDARY_FOREGROUND, dial_down());
+	lv_obj_set_ignore_layout(dial_down_label, true);
+	lv_obj_align(dial_down_label, LV_ALIGN_BOTTOM_MID, 0, -UI_SPACE_S);
 }
 
 /* A digit typed or cleared: only the number, the hint and the softkeys change, so only they are
@@ -338,7 +391,8 @@ static void dial_typed(void) {
 		ui_rebuild_all();
 		return;
 	}
-	lv_label_set_text(dial_hint_label, dial_number[0] ? "" : ui_tr("ui.dial_hint"));
+	lv_label_set_text(dial_hint_label, dial_hint());
+	lv_label_set_text(dial_down_label, dial_down());
 	lv_label_set_text(dial_number_label, dial_number);
 	dial_refresh();
 }
@@ -394,6 +448,19 @@ static void dial_now(void) {
 	ui_call_shown = true;
 	call_refresh();
 	ui_show_front();
+}
+
+/* The contacts, or the number typed to keep in one. */
+static void dial_to_contacts(void) {
+	char arg[8 + FW89_NUMBER_MAX] = "";
+
+	if (!have_contacts() || dial_overflow)
+		return;
+	if (dial_number[0])
+		snprintf(arg, sizeof(arg), "add:%s", dial_number);
+	dial_forget();
+	if (fw89_app_start("contacts", arg[0] ? arg : NULL))
+		ui_show_front();
 }
 
 static bool dial_key(fw89_screen *s, const struct fw89_key *k) {
@@ -466,6 +533,9 @@ static bool dial_key(fw89_screen *s, const struct fw89_key *k) {
 		} else {
 			dial_close();
 		}
+		return true;
+	case FW89_ROLE_DOWN:
+		dial_to_contacts();
 		return true;
 	default:
 		return false;

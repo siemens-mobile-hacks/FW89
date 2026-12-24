@@ -55,6 +55,11 @@ int fw89_open_file(const char *path) {
 	int kind = fw89_file_kind(fw89_path_name(path));
 	if (kind == FW89_FILE_PROGRAM || fw89_path_within(path, "/app/bin"))
 		return -ENOTSUP;
+	if (!strcasecmp(fw89_path_ext(path), "vcf")) {
+		int err = fw89_app_start("contacts", path);
+		if (err != -ENOENT) /* without the app: as text */
+			return err;
+	}
 	/* A name that says nothing: the file's first bytes may. */
 	if (kind == FW89_FILE_OTHER && FULL_MEDIA && fw89_video_probe(path))
 		kind = FW89_FILE_VIDEO;

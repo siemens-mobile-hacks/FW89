@@ -25,6 +25,7 @@ when it is done.
 | Clock | nothing sets it by itself; without a set clock no `https://` page loads |
 | TLS | the root certificates are compiled in, with no way to add one; the random numbers rest on interrupt timing and ADC noise ([browser.md](browser.md#open)) |
 | Camera | the S75 takes no pictures: its camera hangs on the W2182, whose camera bridge FW89 doesn't drive ([hw/camera-stock.md](hw/camera-stock.md)) |
+| Contacts | those on the SIM card can't be read; there is no sync, other than .vcf files |
 | Calendar | no alerts for events; a countdown ends only while its app runs |
 | Text | pages in legacy encodings show wrongly in the browser; nobody who reads CJK has judged the 12 px font on the 132 × 176 screens |
 | Core updates | FW89 itself is updated with the cable only ([apps-store.md](apps-store.md#open)) |
