@@ -10,6 +10,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <pthread.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -61,8 +62,13 @@ int __wrap_fsync(int fd) {
 	return -1;
 }
 
+/* A copy goes no further than its first chunk while this is set. */
+static atomic_bool hold_copy;
+
 ssize_t __real_read(int fd, void *buf, size_t len);
 ssize_t __wrap_read(int fd, void *buf, size_t len) {
+	while (atomic_load(&hold_copy) && lseek(fd, 0, SEEK_CUR) > 0)
+		usleep(100);
 	return short_source ? 0 : __real_read(fd, buf, len);
 }
 
@@ -400,6 +406,7 @@ static void test_drop(void) {
 	write_file(at("drop.bin"), 3 << 20, 4);
 	CHECK(fop_scan(at("drop.bin"), &scan) == 0);
 	pthread_mutex_lock(&gate); /* the thread's clean-up waits here (__wrap_unlink) */
+	atomic_store(&hold_copy, true);
 	fop *op = fop_start(FOP_COPY, at("drop.bin"), at("drop-copy.bin"), &scan, 0, &err);
 	CHECK(op);
 	if (op) {
@@ -409,6 +416,7 @@ static void test_drop(void) {
 		} while (!p.done);
 		fop_drop(op);
 	}
+	atomic_store(&hold_copy, false);
 	pthread_mutex_unlock(&gate);
 	for (int i = 0; i < 5000 && exists(at("drop-copy.bin")); i++)
 		usleep(1000);
