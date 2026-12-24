@@ -26,6 +26,15 @@ int st_set(int id, int32_t value) {
 	(void)value;
 	return 0;
 }
+int fw89_time_sync_start(void) {
+	return 0;
+}
+int fw89_time_sync_result(void) {
+	return 0;
+}
+void fw89_list_refresh(fw89_screen *s) {
+	(void)s;
+}
 unsigned fw89_list_focus(fw89_screen *s) {
 	(void)s;
 	return 0;
