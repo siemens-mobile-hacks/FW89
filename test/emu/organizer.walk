@@ -129,6 +129,7 @@ key end
 key center
 key star
 key up
+key up
 key center
 expect world_time/world-time
 key soft_left
