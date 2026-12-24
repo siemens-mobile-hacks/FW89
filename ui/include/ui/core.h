@@ -223,6 +223,9 @@ struct ui_sheet {
 
 struct ui_dialog_state {
 	struct fw89_dialog d; /* strings owned (copies) */
+	/* A text too long for the screen: Up and Down move it in its box. */
+	lv_obj_t *text_l, *thumb;
+	int32_t scroll, scroll_max;
 };
 
 struct ui_progress_state {
@@ -673,6 +676,8 @@ void ui_charge_diag_close(void);
 bool ui_power_off(void);
 /* The same for a restart. */
 bool ui_power_restart(void);
+/* POWERD_REQ_UPDATE: 0 if powerd starts it, or a negative errno. */
+int ui_power_update(void);
 /* Asks powerd to turn the screen off now (END held on the idle screen). */
 void ui_power_screen_off(uint32_t delay_ms); /* a key before then cancels it */
 /* The first frame is drawn: powerd lights the screen; false without powerd. */

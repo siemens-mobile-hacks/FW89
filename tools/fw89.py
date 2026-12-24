@@ -681,6 +681,10 @@ def build_fw89(board, debug, fresh, jobs):
             camera['generate'](phones_of(board), gen, log)
         except (OSError, ValueError) as exc:
             raise BuildError(f'{board} camera tables: {exc}') from exc
+    if not shell and not full:
+        # The program that writes firmware updates is data in the image (doc/updates.md).
+        log(f'updater ({board})')
+        run([ROOT / 'os/updater/build.sh', gen, out / 'updater'], cwd=ROOT, logfile=logfile)
     incremental = os.environ.get('FW89_INCREMENTAL') == '1' and not fresh
     export, head, ldscript = build_export(out, board, cfg, gen, fresh, jobs, logfile, incremental)
 

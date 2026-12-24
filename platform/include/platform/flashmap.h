@@ -131,6 +131,15 @@ unsigned flashmap_protected(uint32_t addr, uint32_t len);
 /* The volume mounted at MOUNT: 1 when it reclaimed a block because less than ROOM bytes were left
  * before a write would have had to, 0 when none is due, or -errno. Holds the volume meanwhile. */
 int platform_volume_tidy(const char *mount, uint32_t room);
+/*
+ * Where the bytes of the file open for reading as FD lie in the data region, in file order: up to
+ * MAX pieces {offset in the region, bytes}, and *COUNT how many it has. Its last *TAIL_LEN bytes,
+ * at most TAIL_MAX, are copied to TAIL instead where the volume keeps them scattered (ELKA). Valid
+ * until something writes to the volume. 0, -E2BIG, -ENOTSUP for a file of another file system or
+ * volume layout, or another negative errno.
+ */
+int platform_volume_extents(int fd, uint32_t (*piece)[2], uint32_t max, uint32_t *count,
+        uint8_t *tail, uint32_t tail_max, uint32_t *tail_len);
 
 /* At stock mount only. Return sectors still protected after verified S75 DYB clears. */
 unsigned flashmap_prepare_stock(uint32_t addr, uint32_t len, unsigned *cleared);

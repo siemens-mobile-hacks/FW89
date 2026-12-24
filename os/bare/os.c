@@ -21,7 +21,7 @@
 #define DMA_POOL_SIZE 0x8000u
 #define PSR_I         0x80u
 
-/* Linker symbols (os/bare/fw89-bare.ld). */
+/* Linker symbols (os/bare/fw89-bare.ld). The updater clears its own .bss. */
 extern uint32_t _eronly[], _sdata[], _edata[], _sbss[], _ebss[];
 
 void bare_vectors_install(void);
@@ -254,6 +254,7 @@ void hal_sem_post(hal_sem_t *s) {
 	hal_irq_restore(state);
 }
 
+#ifndef FW89_UPDATER /* os/updater/mem.c runs with the D-cache on */
 /* With the D-cache off only the write buffer can hold data back from a DMA master. */
 void hal_dcache_clean(const void *addr, size_t len) {
 	(void)addr;
@@ -265,6 +266,7 @@ void hal_dcache_invalidate(void *addr, size_t len) {
 	(void)addr;
 	(void)len;
 }
+#endif
 
 void hal_code_sync(const void *addr, size_t len) {
 	(void)addr;

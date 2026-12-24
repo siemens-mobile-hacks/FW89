@@ -397,6 +397,9 @@ no W2182.
 
 ## What can still change the phone's state
 
+- **An update the user installs** from an `.upd89` file replaces the firmware in the flash, the
+  stock's included. The prompt says so ([updates.md](updates.md)).
+
 | What | Why it's safe or how it's prevented |
 |---|---|
 | EEFULL (SGOLD2) | **two calibration fields may be written**, as the stock saves them ([above](#what-may-be-written)) |

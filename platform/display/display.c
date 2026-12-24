@@ -11,6 +11,9 @@
 #include <platform/display.h>
 #include <platform/gfxstats.h>
 
+#ifdef FW89_UPDATER
+#include "adopt.h"
+#endif
 #include "backlight_pwm.h"
 #include "panel.h"
 
@@ -185,6 +188,34 @@ int display_init(void) {
 	hal_log(HAL_LOG_INFO, "display: %s %ux%u", PANEL->name, PANEL->width, PANEL->height);
 	return 0;
 }
+
+#ifdef FW89_UPDATER
+int display_adopt(int strap) {
+	static const struct panel_mode upright = {0};
+	int ret = hal_dif_adopt();
+
+	if (ret < 0)
+		return ret;
+	hal_sem_init(&st.sem, 0);
+	if (fw89_board_is(FW89_PHONE_EL71) || fw89_board_is(FW89_PHONE_E71)) {
+		if (el71_panel_from_strap((unsigned int)strap, fw89_board_is(FW89_PHONE_EL71)).type ==
+		        EL71_PANEL_PD161971A)
+			st.panel = &panel_pd161971a;
+	} else if (fw89_board_is(FW89_PHONE_S75)) {
+		enum panel_kind kind = panel_from_strap((unsigned int)strap);
+
+		if (kind == PANEL_KIND_PCF8882)
+			st.panel = &panel_pcf8882;
+		else if (kind == PANEL_KIND_LR38826A)
+			st.panel = &panel_lr38826a;
+		hal_dif_pixel_cd_high(kind == PANEL_KIND_LR38826A);
+	}
+	if ((ret = PANEL->set_mode(&upright)) < 0)
+		return ret;
+	st.ready = true;
+	return 0;
+}
+#endif
 
 void display_get_info(struct display_info *info) {
 	info->width = PANEL->width;

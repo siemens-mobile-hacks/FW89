@@ -171,7 +171,10 @@ const struct hal_boot_ebu *hal_boot_ebu_select(const struct fw89_board *board,
 }
 
 uint32_t hal_boot_ebu_reset_busap(void) {
-#ifdef FW89_RAMBOOT
+#ifdef FW89_UPDATER
+	extern uint32_t updater_reset_busap; /* os/updater/main.c */
+	return updater_reset_busap;
+#elif defined(FW89_RAMBOOT)
 	return hal_boot_ebu_for(fw89_board())->reset_busap;
 #else
 	return hal_boot_ebu_select(fw89_board(), hal_board_facts())->reset_busap;

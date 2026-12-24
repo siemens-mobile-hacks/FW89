@@ -82,3 +82,8 @@ void hal_pmic_wdt_force_off(bool guarded) __attribute__((noreturn));
  * drains the console first. Never returns.
  */
 void hal_scu_reset(void) __attribute__((noreturn));
+/* What that restart takes with it, for a program that restarts the phone in FW89's place
+ * (os/updater): the flash timing, and in a RAM boot the address of the restart record the stock
+ * firmware wants, or 0. */
+uint32_t hal_boot_ebu_reset_busap(void);
+uint32_t hal_reset_record(void);

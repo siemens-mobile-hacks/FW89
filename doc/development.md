@@ -247,6 +247,7 @@ header saying what it changes and why, and must be rebased when the NuttX pin mo
 | `0014-sieffs-tidy.patch` | an ioctl that reclaims a volume's obsolete blocks | powerd does it while the phone is idle, so a full volume's writes don't wait for it |
 | `0015-sieffs-usb-listing.patch` | entry sizes come with the directory read | listing a claimed volume with thousands of files without a path lookup per file |
 | `0016-sieffs-usb-shared.patch` | calls `fw89_usb_snapshot.c` (the board's sources) for each change of a claimed volume | the phone goes on writing during USB, while the PC keeps the files as they were listed |
+| `0017-sieffs-extents.patch` | `platform_volume_extents()`: where an open file of `/data` lies in the flash | the updater reads an update file in place, with no file system ([updates.md](updates.md)) |
 
 To make or rebase a patch, change a scratch copy of the NuttX files and write a `diff -u` with
 `a/` and `b/` prefixes relative to NuttX's top directory below the header.

@@ -338,6 +338,17 @@ static void dma_irq(int irq, void *arg) {
 		finish();
 }
 
+static int dma_start(void) {
+	hal_sem_init(&done_sem, 0);
+	int ret = hal_irq_attach(DMA_IRQ, dma_irq, NULL);
+	if (ret < 0)
+		return ret;
+	hal_irq_set_prio(DMA_IRQ, HAL_IRQ_PRIO_DEFAULT);
+	hal_irq_enable(DMA_IRQ);
+	initialized = true;
+	return 0;
+}
+
 int hal_dif_init(void) {
 	if (initialized)
 		return 0;
@@ -348,16 +359,17 @@ int hal_dif_init(void) {
 	pins_init();
 	hal_dif_panel_reset(true);
 	controller_setup();
-
-	hal_sem_init(&done_sem, 0);
-	ret = hal_irq_attach(DMA_IRQ, dma_irq, NULL);
-	if (ret < 0)
-		return ret;
-	hal_irq_set_prio(DMA_IRQ, HAL_IRQ_PRIO_DEFAULT);
-	hal_irq_enable(DMA_IRQ);
-	initialized = true;
-	return 0;
+	return dma_start();
 }
+
+#ifdef FW89_UPDATER
+int hal_dif_adopt(void) {
+	write_tim1 = DIF_LCDTIM1;
+	write_tim2 = DIF_LCDTIM2;
+	controller_setup();
+	return dma_start();
+}
+#endif
 
 /* The DIF and its DMA channel from scratch, as after reset; the pins and the panel stay. */
 static void controller_setup(void) {

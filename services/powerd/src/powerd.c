@@ -27,6 +27,7 @@
 #include <platform/paths.h>
 #include <platform/pmic.h>
 #include <platform/power.h>
+#include <platform/updater.h>
 #include <platform/watchdog.h>
 #include <safefile/safefile.h>
 #include <storaged/storaged.h>
@@ -903,6 +904,19 @@ static void charge_diag(struct powerd_charge_diag *d) {
 	};
 }
 
+static struct powerd_update update;
+
+void powerd_update_set(const struct powerd_update *u) {
+	update = *u;
+}
+
+static void wind_down(const char *reason, bool restart);
+
+static _Noreturn void run_update(void) {
+	wind_down("update", true);
+	updater_run(update.program, update.program_size, update.request, update.capacity, update.fd);
+}
+
 static void request(const struct bus_msg *m, int len, uint32_t now) {
 	struct powerd_req req = {0};
 	int ret = 0;
@@ -926,6 +940,19 @@ static void request(const struct bus_msg *m, int len, uint32_t now) {
 			if (answer)
 				bus_reply(P.bus, m, 0, NULL, 0);
 			powerd_restart("request");
+#ifndef FW89_SGOLD_FULL
+		case POWERD_REQ_UPDATE:
+			if (!update.program)
+				ret = -EINVAL;
+			else if (P.bat.percent < POWERD_UPDATE_PERCENT && !charging())
+				ret = -EAGAIN;
+			else {
+				if (answer)
+					bus_reply(P.bus, m, 0, NULL, 0);
+				run_update();
+			}
+			break;
+#endif
 		case POWERD_REQ_VIBRATE:
 			if (len != (int)sizeof(req))
 				ret = -EINVAL;
@@ -1293,7 +1320,7 @@ static void wind_down(const char *reason, bool restart) {
 	bluetooth_shutdown();
 	watchdog_beat(P.wdt);
 #ifdef FW89_TELEPHONY
-	if (!strcmp(reason, "request") && telephony_radio_on())
+	if ((!strcmp(reason, "request") || !strcmp(reason, "update")) && telephony_radio_on())
 		(void)telephony_radio(false);
 #endif
 	watchdog_beat(P.wdt);

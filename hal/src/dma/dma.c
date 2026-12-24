@@ -13,6 +13,7 @@
 #include <pmb887x.h>
 
 #define DMA_CH          2
+#define DMA_CHANNELS    8u
 #define DMA_IRQ         VIC_DMAC_CH2_IRQ
 #define DONE_TIMEOUT_MS 1000u
 #define MAX_ITEMS       4095u
@@ -47,6 +48,11 @@ static void dma_irq(int irq, void *arg) {
 		DMAC_CH_CONFIG(DMA_CH) = 0;
 	xfer.busy = false;
 	xfer.done(error ? -EIO : 0, xfer.arg);
+}
+
+void hal_dma_stop_all(void) {
+	for (unsigned ch = 0; ch < DMA_CHANNELS; ch++)
+		DMAC_CH_CONFIG(ch) = 0;
 }
 
 int hal_dma_init(void) {

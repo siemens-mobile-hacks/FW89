@@ -126,6 +126,8 @@ bool files_drive_readonly(int drive);
 bool files_is_package(const char *name);
 /* Asks whether to install the package at path into the apps area (D111). */
 void files_ask_install_package(fw89_screen *s, const char *path);
+/* Asks whether to install the firmware update at path. */
+void files_ask_update(fw89_screen *s, const char *path);
 #ifdef FW89_DEBUG
 /* Chooses the option with string KEY on the focused entry, as the sheet would. */
 int files_option(fw89_screen *s, const char *key);

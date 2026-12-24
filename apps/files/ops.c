@@ -15,6 +15,7 @@
 
 #include <fw89/bluetooth.h>
 #include <fw89/system/store.h>
+#include <fw89/system/update.h>
 
 #include "files.h"
 
@@ -718,6 +719,39 @@ void files_ask_install_package(fw89_screen *s, const char *path) {
 	        .left = fw89_tr("files.install"),
 	        .right = fw89_tr("ui.cancel"),
 	        .done = package_chosen};
+	fw89_dialog_show(s, &d);
+}
+
+/* --- Firmware updates (doc/updates.md) ------------------------------------------------------ */
+
+static void update_chosen(fw89_screen *s, bool left) {
+	const char *why;
+	if (left && fw89_update_install(files_of(s)->dialog_path, &why) < 0)
+		fw89_error(why);
+}
+
+void files_ask_update(fw89_screen *s, const char *path) {
+	struct files *f = files_of(s);
+	struct fw89_update_info u;
+	const char *why;
+	char name[100], size[24], text[700];
+	if (fw89_update_read(path, &u, &why) < 0) {
+		fw89_error(why);
+		return;
+	}
+	snprintf(f->dialog_path, sizeof(f->dialog_path), "%s", path);
+	snprintf(name, sizeof(name), "%s %s", u.name, u.version);
+	fw89_format_size(size, sizeof(size), u.size);
+	snprintf(text, sizeof(text), "%s%s%s", u.description, u.description[0] ? "\n" : "", u.note);
+	struct fw89_dialog d = {.icon = FW89_ICON_DEVICE_MOBILE,
+	        .tone = FW89_TONE_WARN,
+	        .title = fw89_tr("files.update_title"),
+	        .name = name,
+	        .meta = size,
+	        .text = text,
+	        .left = fw89_tr("files.install"),
+	        .right = fw89_tr("ui.cancel"),
+	        .done = update_chosen};
 	fw89_dialog_show(s, &d);
 }
 

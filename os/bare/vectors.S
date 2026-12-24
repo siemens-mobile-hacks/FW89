@@ -3,7 +3,8 @@
  * Exception vectors of the bare-metal programs. The MMU stays off, so there is no high-vector
  * page: bare_vectors_install() moves ITCM from 0x01000000 to address 0, as the stock firmware
  * does (doc/hw/interrupts.md fact 5), and copies the table there. IRQs go to
- * bare_irq_dispatch(); every other exception to bare_exception(), which panics.
+ * bare_irq_dispatch(); every other exception to bare_exception(), which panics. The updater
+ * (FW89_UPDATER) runs with the MMU on and takes them at 0xFFFF0000.
  */
 	.syntax	unified
 	.arm
@@ -62,10 +63,14 @@ bare_vectors_install:
 	ldr	sp, =exc_stack_top
 	msr	cpsr_c, r0
 
+#ifdef FW89_UPDATER
+	ldr	r2, =0xFFFF0000		@ os/updater/mem.c maps a page there, uncached
+#else
 	ldr	r1, =ITCM_AT_0
 	mcr	p15, 0, r1, c9, c1, 1
-	ldr	r1, =vector_table
 	mov	r2, #0
+#endif
+	ldr	r1, =vector_table
 	mov	r3, #VECTOR_WORDS
 1:	ldr	ip, [r1], #4
 	str	ip, [r2], #4

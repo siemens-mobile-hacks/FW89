@@ -1,0 +1,109 @@
+SPDX-License-Identifier: MIT
+FW89 patch for NuttX 13.1.1, applied after 0016-sieffs-usb-shared.patch.
+fs/sieffs: platform_volume_extents(), where an open file's bytes lie in the flash.
+
+Why: the updater (os/updater, doc/updates.md) reads an update file from /data in place, once no file
+system runs any more and without a copy of the file in RAM: what FIOC_FATEXTENTS (0009) is for the
+memory card.
+
+diff --git a/fs/sieffs/sieffs_vfs.c b/fs/sieffs/sieffs_vfs.c
+--- a/fs/sieffs/sieffs_vfs.c
++++ b/fs/sieffs/sieffs_vfs.c
+@@ -743,6 +743,97 @@ static ssize_t sieffs_vfs_read(FAR struct file *filep, FAR char *buffer,
+   return ret > 0 ? ret : sieffs_errno(fs, ret);
+ }
+ 
++/****************************************************************************
++ * Name: platform_volume_extents
++ *
++ * Description: Where the bytes of the file open for reading as FD lie in the
++ * MTD (platform/flashmap.h): sieffs_extent()'s runs, joined where they meet.
++ * Only a file's end is taken scattered.
++ *
++ ****************************************************************************/
++
++int platform_volume_extents(int fd, FAR uint32_t (*piece)[2], uint32_t max,
++                            FAR uint32_t *count, FAR uint8_t *tail,
++                            uint32_t tail_max, FAR uint32_t *tail_len)
++{
++  FAR struct sieffs_mountpt_s *fs;
++  FAR struct file *filep;
++  FAR sieffs_file_t *file;
++  uint32_t end = 0;
++  uint32_t pos = 0;
++  uint32_t off;
++  uint32_t len;
++  int ret;
++
++  *count = 0;
++  *tail_len = 0;
++  ret = file_get(fd, &filep);
++  if (ret < 0)
++    {
++      return ret;
++    }
++
++  if (!INODE_IS_MOUNTPT(filep->f_inode) ||
++      filep->f_inode->u.i_mops != &g_sieffs_operations)
++    {
++      file_put(filep);
++      return -ENOTSUP;
++    }
++
++  fs  = filep->f_inode->i_private;
++  ret = nxmutex_lock(&fs->lock);
++  if (ret < 0)
++    {
++      file_put(filep);
++      return ret;
++    }
++
++  file = &((FAR struct sieffs_file_s *)filep->f_priv)->file;
++  while ((ret = sieffs_extent(file, pos, &off, &len)) == SIEFFS_OK && len > 0)
++    {
++      if (off == SIEFFS_SCATTERED)
++        {
++          if (len > tail_max || pos + len != file->size)
++            {
++              ret = SIEFFS_ERR_INVAL;
++              break;
++            }
++
++          file->pos = pos;
++          ret = sieffs_read(file, tail, len);
++          if (ret != (int)len)
++            {
++              ret = ret < 0 ? ret : SIEFFS_ERR_IO;
++              break;
++            }
++
++          *tail_len = len;
++        }
++      else
++        {
++          off += fs->base;
++          if (*count > 0 && *count <= max && off == end)
++            {
++              piece[*count - 1][1] += len;
++            }
++          else if ((*count)++ < max)
++            {
++              piece[*count - 1][0] = off;
++              piece[*count - 1][1] = len;
++            }
++
++          end = off + len;
++        }
++
++      pos += len;
++    }
++
++  ret = ret < 0 ? sieffs_errno(fs, ret) : *count > max ? -E2BIG : OK;
++  nxmutex_unlock(&fs->lock);
++  file_put(filep);
++  return ret;
++}
++
+ /****************************************************************************
+  * Name: sieffs_vfs_write
+  ****************************************************************************/

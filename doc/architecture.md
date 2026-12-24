@@ -27,6 +27,7 @@ platform/    display, input, DSP manager, power, flash map, GSM L1, SIM, glue ->
 hal/         register-level drivers (OS-agnostic)                    -> bsp register headers, hal/os.h
 os/nuttx/    NuttX custom chip "pmb887x", custom board, adapters    -> NuttX, hal, platform
 os/bare/     hal/os.h for bare-metal tests                           -> hal
+os/updater/  writes a firmware update after FW89 ends (updates.md)    -> os/bare, hal, platform
 ```
 
 <a id="layers"></a>

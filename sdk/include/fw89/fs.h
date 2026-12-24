@@ -91,7 +91,7 @@ enum fw89_file_kind {
 	FW89_FILE_VIDEO,
 	FW89_FILE_PICTURE,
 	FW89_FILE_DOCUMENT, /* PDFs and archives */
-	FW89_FILE_PROGRAM,  /* what runs or installs: .elf, .pkg89, .jar, .jad */
+	FW89_FILE_PROGRAM,  /* what runs or installs: .elf, .pkg89, .upd89, .jar, .jad */
 };
 int fw89_file_kind(const char *name);
 /* True if path is dir or inside it. */

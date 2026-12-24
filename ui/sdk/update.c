@@ -1,0 +1,325 @@
+/* SPDX-License-Identifier: MIT */
+/*
+ * Firmware updates (fw89/system/update.h, doc/updates.md): the update file's checks, and the
+ * request for the updater, which has no fonts or languages: its screen is drawn here, once for
+ * every message it can show, and goes along as pictures.
+ *
+ * Console lines (trace on): "ui: update ...".
+ */
+#include <assert.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+#include <fw89/fw89.h>
+#include <fw89/system/update.h>
+#include <platform/board.h>
+#include <platform/updater.h>
+#include <powerd/powerd.h>
+
+#include "ui/core.h"
+
+#if defined(FW89_SGOLD_FULL) || defined(FW89_SGOLD_SHELL) || defined(FW89_HOST)
+/* The updater is a program for the PMB8876's memory map (doc/sgold-parity.md). */
+int fw89_update_read(const char *path, struct fw89_update_info *out, const char **why) {
+	(void)path;
+	(void)out;
+	*why = ui_tr("update.unsupported");
+	return -ENOTSUP;
+}
+
+int fw89_update_install(const char *path, const char **why) {
+	return fw89_update_read(path, NULL, why);
+}
+#else
+
+#include "miniz.h"
+#include "upd89/upd89.h"
+
+/* Runs the file may have: first counted, then this many more, as the last sync can add some. */
+#define SPARE_RUNS  64u
+#define HEAD_PACKED 4096u
+#define BAR_H       (UI_SPACE_M)
+
+extern const uint8_t updater_program[], updater_program_end[];
+
+/* --- The update file ------------------------------------------------------------------------ */
+
+static int read_fd(void *ctx, uint32_t off, void *buf, uint32_t len) {
+	return pread(*(int *)ctx, buf, len, (off_t)off) == (ssize_t)len ? 0 : -1;
+}
+
+static const char *reason(int err) {
+	switch (err) {
+		case UPD89_ERR_READ:
+			return ui_tr("update.cant_read");
+		case UPD89_ERR_DAMAGED:
+			return ui_tr("update.damaged");
+		case UPD89_ERR_PHONE:
+			return ui_tr("update.other_phone");
+		case UPD89_ERR_MEMORY:
+			return ui_tr("update.no_memory");
+		default:
+			return ui_tr("update.bad_file");
+	}
+}
+
+/* The first bytes of F's contents. */
+static int read_head(int fd, const struct upd89_file *f, uint8_t head[UPD89_HEADER_BYTES]) {
+	if (f->size < UPD89_HEADER_BYTES)
+		return UPD89_ERR_IMAGE;
+	if (!f->deflated)
+		return read_fd(&fd, f->data, head, UPD89_HEADER_BYTES) ? UPD89_ERR_READ : 0;
+	struct {
+		tinfl_decompressor d;
+		uint8_t in[HEAD_PACKED];
+	} *z = malloc(sizeof(*z));
+	size_t in = f->packed < HEAD_PACKED ? f->packed : HEAD_PACKED, out = UPD89_HEADER_BYTES;
+	int ret = 0;
+	if (!z)
+		return UPD89_ERR_MEMORY;
+	if (read_fd(&fd, f->data, z->in, (uint32_t)in)) {
+		ret = UPD89_ERR_READ;
+	} else {
+		tinfl_init(&z->d);
+		tinfl_decompress(&z->d, z->in, &in, head, head, &out,
+		        TINFL_FLAG_USING_NON_WRAPPING_OUTPUT_BUF | TINFL_FLAG_HAS_MORE_INPUT);
+		if (out != UPD89_HEADER_BYTES)
+			ret = UPD89_ERR_DAMAGED;
+	}
+	free(z);
+	return ret;
+}
+
+static int check(int fd, struct upd89 *u, uint32_t *size) {
+	struct stat sb;
+	struct updater_phone phone;
+	uint8_t head[UPD89_HEADER_BYTES];
+	if (fstat(fd, &sb) < 0)
+		return UPD89_ERR_READ;
+	if (!S_ISREG(sb.st_mode) || sb.st_size <= 0 || (uint64_t)sb.st_size > UINT32_MAX)
+		return UPD89_ERR_FORMAT;
+	*size = (uint32_t)sb.st_size;
+	int ret = upd89_open(u, &(struct upd89_source){
+	                                .read = read_fd, .inflate = fw89_inflate, .ctx = &fd, .size = *size});
+	if (ret)
+		return ret;
+	updater_phone(&phone);
+	const struct upd89_phone p = {.image = phone.image,
+	        .board = platform_board_name(),
+	        .fw_start = phone.fw_start,
+	        .fw_size = phone.fw_size,
+	        .end = phone.end,
+	        .kept = (const uint32_t(*)[2])phone.kept,
+	        .nkept = phone.nkept};
+	ret = upd89_check(u, &p);
+	const struct upd89_file *fw = upd89_firmware(u, &p);
+	if (!ret && fw)
+		ret = read_head(fd, fw, head);
+	return ret || !fw ? ret : upd89_check_header(head, fw->size, &p);
+}
+
+/* The file open for reading, and what it holds in *U (to be freed), or -1. */
+static int open_update(const char *path, struct upd89 **u, uint32_t *size, const char **why) {
+	int fd = open(path, O_RDONLY | O_CLOEXEC), ret = fd < 0 ? UPD89_ERR_READ : UPD89_ERR_MEMORY;
+	*u = fd < 0 ? NULL : malloc(sizeof(**u));
+	if (*u)
+		ret = check(fd, *u, size);
+	if (ui_test.trace)
+		printf("ui: update %s %d\n", path, ret);
+	if (!ret)
+		return fd;
+	*why = reason(ret);
+	free(*u);
+	*u = NULL;
+	if (fd >= 0)
+		close(fd);
+	return -1;
+}
+
+int fw89_update_read(const char *path, struct fw89_update_info *out, const char **why) {
+	struct upd89 *u;
+	uint32_t size;
+	int fd = open_update(path, &u, &size, why);
+	if (fd < 0)
+		return -EINVAL;
+	snprintf(out->name, sizeof(out->name), "%s", u->name);
+	snprintf(out->version, sizeof(out->version), "%s", u->version);
+	snprintf(out->description, sizeof(out->description), "%s", u->description);
+	out->size = u->total;
+#ifdef FW89_RAMBOOT
+	out->note = ui_tr("update.replaces");
+#else
+	out->note = ui_tr("update.restarts");
+#endif
+	free(u);
+	close(fd);
+	return 0;
+}
+
+/* --- The updater's screen ------------------------------------------------------------------- */
+
+struct page {
+	lv_obj_t *screen, *status, *text, *bar;
+};
+
+static lv_obj_t *paragraph(lv_obj_t *o, enum ui_type t, enum ui_color c, const char *text) {
+	lv_obj_t *l = ui_label(o, t, c, text);
+	lv_obj_set_width(l, UI_SCREEN_W - 2 * UI_PAD);
+	lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
+	return l;
+}
+
+static void build_page(struct page *p, const struct upd89 *u) {
+	char name[100];
+	p->screen = ui_box(NULL);
+	lv_obj_set_size(p->screen, UI_SCREEN_W, UI_SCREEN_H);
+	ui_set_bg(p->screen, UI_C_BG, LV_OPA_COVER);
+	lv_obj_t *title = paragraph(p->screen, UI_T_TITLE, UI_C_TEXT, ui_tr("update.updating"));
+	ui_label_wrap(title, 2);
+	lv_obj_align(title, LV_ALIGN_TOP_MID, 0, UI_SPACE_L);
+	snprintf(name, sizeof(name), "%s %s", u->name, u->version);
+	lv_obj_t *what = paragraph(p->screen, UI_T_CAPTION, UI_C_TEXT2, name);
+	lv_obj_align_to(what, title, LV_ALIGN_OUT_BOTTOM_MID, 0, UI_SPACE_XS);
+	lv_obj_t *warning = paragraph(p->screen, UI_T_CAPTION, UI_C_TEXT2, ui_tr("update.keep_on"));
+	ui_label_wrap(warning, 3);
+	lv_obj_align(warning, LV_ALIGN_BOTTOM_MID, 0, -UI_SPACE_M);
+	p->bar = ui_box(p->screen);
+	lv_obj_set_size(p->bar, UI_SCREEN_W - 4 * UI_PAD, BAR_H);
+	lv_obj_align_to(p->bar, warning, LV_ALIGN_OUT_TOP_MID, 0, -UI_SPACE_M);
+	lv_obj_update_layout(p->screen);
+	int32_t top = lv_obj_get_y2(what) + UI_SPACE_S, end = lv_obj_get_y(p->bar) - UI_SPACE_S;
+	p->status = ui_box(p->screen);
+	lv_obj_set_pos(p->status, 0, top);
+	lv_obj_set_size(p->status, UI_SCREEN_W, end - top);
+	ui_set_bg(p->status, UI_C_BG, LV_OPA_COVER);
+	p->text = paragraph(p->status, UI_T_BODY, UI_C_TEXT, "");
+	ui_label_wrap(p->text, (end - top) / ui_line(UI_T_BODY));
+}
+
+static bool draw(lv_obj_t *o, uint8_t *px, uint32_t w, uint32_t h) {
+	lv_draw_buf_t db;
+	return lv_draw_buf_init(&db, w, h, LV_COLOR_FORMAT_RGB565, w * 2, px, w * h * 2) ==
+	               LV_RESULT_OK &&
+	       lv_snapshot_take_to_draw_buf(o, LV_COLOR_FORMAT_RGB565, &db) == LV_RESULT_OK;
+}
+
+static const char *const messages[UPDATER_PICTURES] = {
+        [UPDATER_PICTURE_SCREEN] = "update.reading",
+        [UPDATER_PICTURE_READING] = "update.reading",
+        [UPDATER_PICTURE_WRITING] = "update.writing",
+        [UPDATER_PICTURE_CARD] = "update.card",
+        [UPDATER_PICTURE_DONE] = "update.done",
+        [UPDATER_PICTURE_REFUSED] = "update.refused",
+        [UPDATER_PICTURE_FAILED] = "update.failed",
+};
+
+/* The request with its pictures, and room for RUNS runs at its end; NULL without the memory. */
+static struct updater_request *build_request(const struct upd89 *u, uint32_t file_size,
+        uint32_t runs, size_t *capacity) {
+	struct page page;
+	build_page(&page, u);
+	const uint32_t w = UI_SCREEN_W, strip = (uint32_t)lv_obj_get_height(page.status);
+	const uint32_t row = (w * 2 + 3) & ~3u;
+	size_t at = (sizeof(struct updater_request) + LV_DRAW_BUF_ALIGN - 1) & ~(LV_DRAW_BUF_ALIGN - 1u);
+	const size_t screen = (row * UI_SCREEN_H + LV_DRAW_BUF_ALIGN - 1) & ~(LV_DRAW_BUF_ALIGN - 1u);
+	const size_t part = (row * strip + LV_DRAW_BUF_ALIGN - 1) & ~(LV_DRAW_BUF_ALIGN - 1u);
+	*capacity = at + screen + (UPDATER_PICTURES - 1) * part + runs * sizeof(struct updater_run);
+	struct updater_request *r = *capacity > UPDATER_REQUEST_MAX
+	                                    ? NULL
+	                                    : aligned_alloc(32, (*capacity + 31) & ~(size_t)31);
+	bool ok = r != NULL;
+	if (ok)
+		memset(r, 0, sizeof(*r));
+	for (int i = 0; ok && i < UPDATER_PICTURES; i++) {
+		bool whole = i == UPDATER_PICTURE_SCREEN;
+		lv_label_set_text(page.text, ui_tr(messages[i]));
+		lv_obj_center(page.text);
+		lv_obj_update_layout(page.screen);
+		r->picture[i] = (struct updater_picture){.y = whole ? 0 : (uint16_t)lv_obj_get_y(page.status),
+		        .w = (uint16_t)w,
+		        .h = whole ? UI_SCREEN_H : (uint16_t)strip,
+		        .px = (uint32_t)at};
+		ok = draw(whole ? page.screen : page.status, (uint8_t *)r + at, w, r->picture[i].h);
+		at += whole ? screen : part;
+	}
+	if (ok) {
+		r->runs = (uint32_t)at;
+		r->bar_x = (uint16_t)lv_obj_get_x(page.bar);
+		r->bar_y = (uint16_t)lv_obj_get_y(page.bar);
+		r->bar_w = (uint16_t)lv_obj_get_width(page.bar);
+		r->bar_h = (uint16_t)lv_obj_get_height(page.bar);
+		r->bar_on = lv_color_to_u16(ui_color(UI_C_ACCENT));
+		r->bar_off = lv_color_to_u16(ui_color(UI_C_LINE));
+		r->file_size = file_size;
+		r->nfiles = u->nfiles;
+		for (unsigned i = 0; i < u->nfiles; i++)
+			r->file[i] = (struct updater_file){.addr = u->file[i].addr,
+			        .size = u->file[i].size,
+			        .data = u->file[i].data,
+			        .packed = u->file[i].packed,
+			        .crc = u->file[i].crc,
+			        .deflated = u->file[i].deflated};
+	}
+	lv_obj_delete(page.screen);
+	if (!ok) {
+		free(r);
+		r = NULL;
+	}
+	return r;
+}
+
+int fw89_update_install(const char *path, const char **why) {
+	static_assert(UPD89_FILES <= UPDATER_FILES, "the request holds every file");
+	struct updater_where *where = malloc(sizeof(*where));
+	struct updater_request *req = NULL;
+	struct powerd_update up = {.fd = -1};
+	struct upd89 *u = NULL;
+	void *program = NULL;
+	uint32_t size;
+	int ret = -ENOMEM;
+	*why = ui_tr("update.no_memory");
+	if (!where)
+		return ret;
+	up.fd = open_update(path, &u, &size, why);
+	if (up.fd < 0) {
+		ret = -EINVAL;
+		goto out;
+	}
+	ret = updater_locate(up.fd, NULL, 0, where);
+	if (ret != -E2BIG) {
+		*why = ui_tr("update.wrong_place");
+		ret = ret < 0 ? ret : -EINVAL;
+		goto out;
+	}
+	ret = -ENOMEM;
+	up.program_size = (size_t)(updater_program_end - updater_program);
+	program = aligned_alloc(32, (up.program_size + 31) & ~(size_t)31);
+	req = build_request(u, size, where->nruns + SPARE_RUNS, &up.capacity);
+	if (!program || !req)
+		goto out;
+	up.program = memcpy(program, updater_program, up.program_size);
+	up.request = req;
+	powerd_update_set(&up);
+	ret = ui_power_update();
+	/* powerd is slow to answer, but has the request. */
+	if (ret == -ETIMEDOUT)
+		ret = 0;
+	*why = ui_tr(ret == -EAGAIN ? "update.battery" : "update.cant_start");
+out:
+	free(u);
+	free(where);
+	if (ret < 0) {
+		powerd_update_set(&(struct powerd_update){0});
+		free(req);
+		free(program);
+		if (up.fd >= 0)
+			close(up.fd);
+	}
+	return ret;
+}
+#endif

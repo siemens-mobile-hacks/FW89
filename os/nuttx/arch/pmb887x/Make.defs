@@ -198,6 +198,9 @@ ifneq ($(CONFIG_FW89_RAMBOOT),y)
 CHIP_CSRCS += bootsvc.c
 endif
 CHIP_CSRCS += charger_eval.c
+# The hand-over to the updater (platform/updater.h).
+VPATH += $(FW89_SRC)/hal/src/vic
+CHIP_CSRCS += update.c vic.c
 CHIP_CSRCS += cpu.c cpu_policy.c cache.c jazelle_probe.c jazelle_tests.c jazelle_switch.c
 # The IMEI from the boot's OTP read (platform/imei.h).
 CHIP_CSRCS += imei.c imei_decode.c

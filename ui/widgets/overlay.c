@@ -89,15 +89,61 @@ static int32_t fill_pct(unsigned percent) {
 	return LV_PCT(percent > 100 ? 100 : (int32_t)percent);
 }
 
+static void dialog_scroll(struct ui_dialog_state *st, int32_t to) {
+	int32_t room = lv_obj_get_style_height(lv_obj_get_parent(st->thumb), 0) -
+	               lv_obj_get_style_height(st->thumb, 0);
+	st->scroll = to < 0 ? 0 : to > st->scroll_max ? st->scroll_max : to;
+	lv_obj_set_y(st->text_l, -st->scroll);
+	lv_obj_set_y(st->thumb, room * st->scroll / st->scroll_max);
+	ui_changed();
+}
+
+/* Cuts the text's box down to what the screen has room for, with a scrollbar. */
+static void dialog_fit(struct ui_dialog_state *st, lv_obj_t *area, lv_obj_t *c, lv_obj_t *text) {
+	lv_obj_update_layout(area);
+	int32_t over = lv_obj_get_height(c) - (UI_SCREEN_H - UI_BAR_SOFTKEY - 2 * UI_SPACE_S);
+	if (over <= 0)
+		return;
+	lv_obj_t *box = ui_box(c);
+	lv_obj_set_width(box, LV_PCT(100));
+	lv_obj_set_parent(text, box);
+	lv_obj_set_style_pad_right(text, UI_SPACE_S, 0);
+	lv_obj_update_layout(area);
+	/* The bar's room can break the text into more lines. */
+	int32_t full = lv_obj_get_height(text);
+	lv_obj_set_height(box, 0);
+	lv_obj_update_layout(area);
+	int32_t h = UI_SCREEN_H - UI_BAR_SOFTKEY - 2 * UI_SPACE_S - lv_obj_get_height(c);
+	if (h < UI_TYPE_BODY_LINE)
+		h = UI_TYPE_BODY_LINE;
+	h -= h % UI_TYPE_BODY_LINE;
+	lv_obj_set_height(box, h);
+	st->scroll_max = full - h;
+	if (st->scroll_max <= 0) {
+		st->scroll_max = 0;
+		return;
+	}
+	st->text_l = text;
+	lv_obj_t *track = ui_box(box);
+	lv_obj_set_size(track, 2, h);
+	lv_obj_align(track, LV_ALIGN_TOP_RIGHT, 0, 0);
+	ui_set_bg(track, UI_C_LINE, LV_OPA_COVER);
+	st->thumb = ui_box(track);
+	lv_obj_set_size(st->thumb, 2, h * h / full > 4 ? h * h / full : 4);
+	ui_set_bg(st->thumb, UI_C_ACCENT, LV_OPA_COVER);
+	dialog_scroll(st, st->scroll);
+}
+
 static void build_dialog(fw89_screen *s, lv_obj_t *area) {
 	const struct fw89_dialog *d = &s->dialog.d;
+	s->dialog.scroll_max = 0;
 	lv_obj_t *c = ui_dialog_card(area, d->icon, tone_color(d->tone), d->title);
 	if (d->name)
 		clamped(c, UI_T_BODY, UI_C_TEXT, d->name, 2);
 	if (d->meta)
 		meta(c, d->meta, NULL);
 	if (d->text)
-		wrapped(c, UI_T_BODY, UI_C_TEXT2, d->text);
+		dialog_fit(&s->dialog, area, c, wrapped(c, UI_T_BODY, UI_C_TEXT2, d->text));
 }
 
 static void build_progress(fw89_screen *s, lv_obj_t *area) {
@@ -382,6 +428,11 @@ static void dialog_done(fw89_screen *s, bool left) {
 }
 
 static bool dialog_key(fw89_screen *s, const struct fw89_key *k) {
+	struct ui_dialog_state *st = &s->dialog;
+	if (st->scroll_max && nav(k) && (k->role == FW89_ROLE_UP || k->role == FW89_ROLE_DOWN)) {
+		dialog_scroll(st, st->scroll + (k->role == FW89_ROLE_UP ? -2 : 2) * UI_TYPE_BODY_LINE);
+		return true;
+	}
 	if (!is_press(k))
 		return true;
 	const struct fw89_dialog *d = &s->dialog.d;
@@ -495,6 +546,7 @@ void fw89_dialog_show(fw89_screen *s, const struct fw89_dialog *d) {
 	if (s->ov != UI_OV_NONE)
 		ui_screen_overlay_close(s);
 	struct fw89_dialog *c = &s->dialog.d;
+	s->dialog.scroll = 0;
 	*c = *d;
 	c->title = ui_strdup(d->title);
 	c->name = ui_strdup(d->name);

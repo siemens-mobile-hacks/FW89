@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 #
-# lib/bus, lib/settings, lib/safefile, lib/path, lib/text, lib/obex, lib/midi, lib/srt and
+# lib/bus, lib/settings, lib/safefile, lib/path, lib/text, lib/obex, lib/midi, lib/srt, lib/upd89 and
 # lib/appstore's relocation streams on the host, built with ASan, UBSan and gcov coverage.
 # scripts/coverage.py reports the line coverage of lib/ after ctest (check.sh tier 3).
 enable_language(C)
@@ -9,7 +9,7 @@ find_package(Threads REQUIRED)
 set(FW89_LIB_WARNINGS -Wall -Wextra -Wpedantic -Wshadow -Werror)
 set(FW89_SANITIZE -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer)
 
-foreach(lib text path bus safefile settings obex midi srt)
+foreach(lib text path bus safefile settings obex midi srt upd89)
 	add_subdirectory("${FW89_ROOT}/lib/${lib}" "${CMAKE_CURRENT_BINARY_DIR}/lib-${lib}")
 	target_compile_options(fw89_${lib} PRIVATE
 		-g -O0 --coverage ${FW89_SANITIZE} ${FW89_LIB_WARNINGS})
@@ -35,6 +35,8 @@ target_link_options(test_bus PRIVATE -Wl,--wrap=mq_timedreceive)
 fw89_lib_test(test_midi fw89_midi)
 fw89_lib_test(test_smf fw89_midi)
 fw89_lib_test(test_srt fw89_srt)
+fw89_lib_test(test_upd89 fw89_upd89)
+target_include_directories(test_upd89 PRIVATE "${FW89_ROOT}/os/updater")
 # lib/appstore's relocation streams: the codec alone, with elfload for the relocated words.
 fw89_lib_test(test_relocs)
 target_sources(test_relocs PRIVATE "${FW89_ROOT}/lib/appstore/src/relocs.c"
