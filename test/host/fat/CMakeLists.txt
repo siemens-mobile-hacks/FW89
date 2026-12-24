@@ -18,6 +18,8 @@ add_executable(test_fat test_fat.c ${FAT_SRC})
 set_target_properties(test_fat PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
 target_include_directories(test_fat PRIVATE shim "${FAT_GEN}/include" "${FAT_GEN}/fs/fat")
 target_compile_options(test_fat PRIVATE -g -O1)
+find_package(Threads REQUIRED)
+target_link_libraries(test_fat PRIVATE Threads::Threads)
 set_source_files_properties(test_fat.c PROPERTIES COMPILE_OPTIONS "-Wall;-Wextra;-Werror")
 # NuttX's own warnings are not FW89's to fix.
 set_source_files_properties(${FAT_SRC} PROPERTIES COMPILE_OPTIONS "-w")

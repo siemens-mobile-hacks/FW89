@@ -1,0 +1,65 @@
+SPDX-License-Identifier: Apache-2.0
+FW89 patch for NuttX 13.1.1 (third_party/nuttx), applied by tools/fw89.py to the NuttX build
+copy; the submodule stays unmodified (doc/decisions.md D28, doc/development.md "NuttX patches").
+
+fs/fat: threads that wait for a volume while it is unmounted fail with ENODEV.
+
+Why: fat_unbind() took the volume's lock and freed the volume with it. A thread waiting for the
+lock then was never woken. The card pulled while mediad and another thread read it could leave one
+of them asleep for good, and the watchdog switched the phone off if the UI waited for that thread
+(Disk usage). fat_close() and fat_open() with O_APPEND take the lock a second time, which was in
+freed memory by then.
+
+diff --git a/fs/fat/fs_fat32.c b/fs/fat/fs_fat32.c
+--- a/fs/fat/fs_fat32.c
++++ b/fs/fat/fs_fat32.c
+@@ -171,6 +171,14 @@ const struct mountpt_operations g_fat_operations =
+   NULL               /* chstat */
+ };
+ 
++/****************************************************************************
++ * Private Data
++ ****************************************************************************/
++
++/* The volume unmounted last (fat_unbind); umount2() holds the inode lock */
++
++static FAR struct fat_mountpt_s *g_fat_unmounted;
++
+ /****************************************************************************
+  * Private Functions
+  ****************************************************************************/
+@@ -3399,15 +3407,29 @@ static int fat_unbind(FAR void *handle, FAR struct inode **blkdriver,
+         }
+     }
+ 
+-  /* Release the mountpoint private data */
++  /* Other threads may be waiting for fs_lock, or take it once more before
++   * they return from this file system.  They find a volume that isn't
++   * healthy (-ENODEV) and has no block driver.  Its memory stays for them
++   * until the next unmount.
++   */
+ 
+-  if (fs->fs_buffer)
++  fs->fs_mounted   = false;
++  fs->fs_blkdriver = NULL;
++  nxmutex_unlock(&fs->fs_lock);
++
++  if (g_fat_unmounted != NULL)
+     {
+-      fat_io_free(fs->fs_buffer, fs->fs_hwsectorsize);
++      if (g_fat_unmounted->fs_buffer)
++        {
++          fat_io_free(g_fat_unmounted->fs_buffer,
++                      g_fat_unmounted->fs_hwsectorsize);
++        }
++
++      nxmutex_destroy(&g_fat_unmounted->fs_lock);
++      fs_heap_free(g_fat_unmounted);
+     }
+ 
+-  nxmutex_destroy(&fs->fs_lock);
+-  fs_heap_free(fs);
++  g_fat_unmounted = fs;
+   return OK;
+ }
+ 
