@@ -135,7 +135,7 @@ struct telephony_pin {
 enum telephony_pin_result_code {
 	TELEPHONY_PIN_OK = 0,     /* the SIM reads on; the registration follows */
 	TELEPHONY_PIN_WRONG = 1,  /* try again; tries: left as the card says, 0 when it does not */
-	TELEPHONY_PIN_BLOCKED = 2, /* the PUK is needed: not something FW89 does yet */
+	TELEPHONY_PIN_BLOCKED = 2, /* the PUK is needed: TELEPHONY_EVT_PUK follows */
 	TELEPHONY_PIN_ERROR = 3,  /* no verdict: the card did not answer */
 	TELEPHONY_PIN_ASKED = 4   /* PIN_REQUIRED begins; tries: left. Not sent when unknown */
 };
@@ -144,6 +144,21 @@ struct telephony_pin_result {
 	uint8_t result; /* enum telephony_pin_result_code */
 	uint8_t tries;
 };
+
+/* TELEPHONY_REQ_UNBLOCK: the PUK (8 digits) and the new PIN (4 to 8) the user typed. The reply is
+ * TELEPHONY_REQ_PIN's, and -EPERM when the PIN is not blocked or no PUK try is left. The card's
+ * answer follows as TELEPHONY_EVT_PUK. Nothing sends a PUK again by itself. */
+struct telephony_unblock {
+	char puk[9];
+	char pin[9];
+};
+
+/*
+ * TELEPHONY_EVT_PUK carries struct telephony_pin_result too, about the PUK: TELEPHONY_PIN_OK, the
+ * PIN is the new one; _WRONG with the tries left (0 unknown); _BLOCKED, no try is left and the SIM
+ * is unusable for good; _ERROR, no verdict; _ASKED when the PIN is found or becomes blocked, with
+ * the tries left (0 unknown).
+ */
 
 /* TELEPHONY_REQ_CALL: what to do with a call. text is the number to dial or the DTMF digits.
  * The reply is 0 (queued for the stack) or -errno (-ENOTCONN when the stack is not running,

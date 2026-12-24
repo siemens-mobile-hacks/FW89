@@ -118,6 +118,12 @@ block between messages.
   required`). `fw89_telephony_pin()` goes to layer23's thread; `FW89_EV_PIN` reports `FW89_PIN_OK`,
   `WRONG` (tries left from the card's STATUS, 0 when unknown), `BLOCKED`, `ERROR` (no answer) or
   `ASKED`.
+- **PUK:** a blocked PIN, at start or after the last wrong try, sends `FW89_EV_PUK` with `ASKED` and
+  the PUK's own tries. `fw89_telephony_unblock()` gives the card the PUK and a new PIN once;
+  `FW89_EV_PUK` reports `OK`, `WRONG` (tries left), `BLOCKED` (the SIM is unusable for good) or
+  `ERROR`. The call answers `-EPERM` unless the PIN is blocked and a PUK try is left. The console
+  shows results and tries, never a PIN or PUK: `telephony: puk asked|ok|wrong|blocked for good|not
+  judged (<n> tries)`.
 - **Calls:** `fw89_telephony_dial()`, `answer()`, `reject()`, `hangup()`, `call_clear()`, `hold()`,
   `retrieve()`, `dtmf()` and `join()` run on layer23's thread. The port tracks each call in front of
   the app's MNCC handler; the service publishes `TELEPHONY_EVT_CALL`, the SDK `FW89_EV_CALL`.

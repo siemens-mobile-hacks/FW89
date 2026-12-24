@@ -662,6 +662,7 @@ emu_tests() {
 	# memory is back (doc/gsm.md, "When memory runs out").
 	emu_test telephony-oom 'el71' '^(PASS|FAIL|SKIP|el71: |skipped)' third_party/siegsm/test/emu/telephony_oom.py --no-build
 	emu_test sim-menu 'el71 e71 s75 s68' '^(PASS|FAIL)' test/emu/sim_menu_test.py --no-build
+	emu_test sim-puk 'el71 s75' '^(PASS|FAIL)' test/emu/sim_puk_test.py --no-build
 	emu_test sim-sms 'el71 e71 s75' '^(PASS|FAIL)' test/emu/sim_sms_test.py --no-build
 	emu_test sim-sms-copy 'el71 s75' '^(PASS|FAIL)' test/emu/sim_sms_test.py --no-build --copy
 	emu_test sim-sms-multipart 'el71 s75' '^(PASS|FAIL)' test/emu/sim_sms_test.py --no-build --multipart

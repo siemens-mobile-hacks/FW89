@@ -1090,7 +1090,7 @@ static void menu_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	if (pin_row()) {
 		if (i == 0) {
 			r->icon = FW89_ICON_SIM_CARD;
-			r->label = ui_tr("ui.pin_title");
+			r->label = ui_tr(ui_pin_blocked() ? "ui.puk_title" : "ui.pin_title");
 			r->sub = NULL;
 			return;
 		}

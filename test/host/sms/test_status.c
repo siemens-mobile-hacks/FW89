@@ -8,7 +8,8 @@ static struct l23_call stack_call;
 static struct l23_status stack_status;
 static unsigned hangups, rejects, clears, asks;
 static int pin_left = -1, dial_ret, reply;
-static struct telephony_pin_result pin_event;
+static struct telephony_pin_result pin_event, puk_event;
+static int puk_left = -1, puk_events, unblocks;
 static bool transmit = true;
 
 int osmo_l23_status(struct l23_status *out) {
@@ -47,6 +48,12 @@ int osmo_l23_sim_pin(const char *p) { (void)p; return 0; }
 int osmo_l23_sim_insert(void) { return 0; }
 void osmo_l23_set_loop_hook(void (*fn)(void)) { (void)fn; }
 int l1_pin_tries(void) { return pin_left; }
+int l1_puk_tries(void) { return puk_left; }
+int osmo_l23_sim_unblock(const char *puk, const char *pin) {
+	assert(!strcmp(puk, "12345678") && !strcmp(pin, "4321"));
+	unblocks++;
+	return 0;
+}
 int siegsm_init(const struct siegsm_config *c) { return c->api_version ? 0 : -EINVAL; }
 int sim_start(struct sim_atr *a) { (void)a; return -ETIMEDOUT; }
 bool sim_up(void) { return true; }
@@ -81,6 +88,11 @@ int bus_publish(struct bus *b, enum bus_topic t, uint16_t type, const void *d, s
 		memcpy(&pin_event, d, n);
 		asks++;
 	}
+	if (type == TELEPHONY_EVT_PUK) {
+		assert(n == sizeof(puk_event));
+		memcpy(&puk_event, d, n);
+		puk_events++;
+	}
 	return 0;
 }
 
@@ -99,6 +111,49 @@ static int ask(uint8_t op) {
 	reply = 1;
 	call_request(&m);
 	return reply;
+}
+
+static int unblock(const char *puk, const char *pin) {
+	struct telephony_unblock u = {0};
+	struct bus_msg m = {0};
+	strcpy(u.puk, puk);
+	strcpy(u.pin, pin);
+	memcpy(m.data, &u, sizeof(u));
+	reply = 1;
+	unblock_request(&m, sizeof(u));
+	return reply;
+}
+
+static void blocked_sim(void) {
+	struct telephony_status st = {.registration = TELEPHONY_SEARCHING};
+	publish(&st);
+	/* Blocked from an earlier start: the PUK's tries are told with the PIN's. */
+	pin_left = 0;
+	puk_left = 10;
+	st.registration = TELEPHONY_PIN_REQUIRED;
+	publish(&st);
+	assert(pin_event.result == TELEPHONY_PIN_ASKED && !pin_event.tries);
+	assert(puk_events == 1 && puk_event.result == TELEPHONY_PIN_ASKED && puk_event.tries == 10);
+
+	stack_status.registration = L23_SEARCHING;
+	assert(unblock("12345678", "4321") == -EBUSY);
+	stack_status.registration = L23_PIN_REQUIRED;
+	pin_left = 2;
+	assert(unblock("12345678", "4321") == -EPERM);
+	pin_left = 0;
+	assert(!unblocks && !unblock("12345678", "4321") && unblocks == 1);
+	on_puk_result(NULL, SIEGSM_PIN_WRONG, 9);
+	assert(puk_events == 2 && puk_event.result == TELEPHONY_PIN_WRONG && puk_event.tries == 9);
+	assert(unblocks == 1);
+	puk_left = 0;
+	assert(unblock("12345678", "4321") == -EPERM && unblocks == 1);
+	/* The last wrong PIN, on a card whose PUK is used up, and on one that tells nothing. */
+	on_pin_result(NULL, SIEGSM_PIN_BLOCKED, 0);
+	assert(puk_events == 3 && puk_event.result == TELEPHONY_PIN_BLOCKED);
+	puk_left = -1;
+	on_pin_result(NULL, SIEGSM_PIN_BLOCKED, 0);
+	assert(puk_event.result == TELEPHONY_PIN_ASKED && !puk_event.tries);
+	stack_status.registration = L23_SEARCHING;
 }
 
 static void talking(uint8_t state) {
@@ -152,6 +207,8 @@ int main(void) {
 	st.signal = 3;
 	publish(&st);
 	assert(asks == 1 && pin_event.result == TELEPHONY_PIN_ASKED && pin_event.tries == 1);
+
+	blocked_sim();
 
 	/* The stack itself ends: nothing asks it any more. */
 	telephony_status_stack_gone();

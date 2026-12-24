@@ -20,7 +20,6 @@ when it is done.
 |---|---|
 | Battery on the SGOLD phones | the S66, S65 and CX70 warn and switch off at voltages FW89 chose, not tried with a real battery running out; **the other SGOLD phones have no battery reading, no warning and no switch-off** ([sgold-parity.md](sgold-parity.md#battery-protection-on-three-phones-only)) |
 | Memory card on the SGOLD phones | read-only on the S66 and S65, none on the CX75 and M75 ([sgold-parity.md](sgold-parity.md)) |
-| SIM | FW89 can't enter a PUK: a blocked SIM needs another phone |
 | Data connection | an app can't tell a connection still coming up from no service, so a page asked for too early fails with *No such host* ([browser.md](browser.md#open)) |
 | Clock | nothing sets it by itself; without a set clock no `https://` page loads |
 | TLS | the root certificates are compiled in, with no way to add one; the random numbers rest on interrupt timing and ADC noise ([browser.md](browser.md#open)) |

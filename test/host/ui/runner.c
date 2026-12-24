@@ -45,6 +45,7 @@
  *   powerd alert low|empty                            powerd's alert event (empty: the countdown)
  *   powerd screen off|on                              powerd's screen event
  *   pin ok|wrong|blocked|error|asked TRIES            telephony's TELEPHONY_EVT_PIN
+ *   puk ok|wrong|blocked|error|asked TRIES            telephony's TELEPHONY_EVT_PUK
  *   heap KIB             free heap for the status bar (default 1536 KiB)
  *   cpu PCT LEVEL        from now on the CPU (platform/cpu.h's counters, for the status bar's CPU
  *                        widget) runs PCT % of the time at the cap (Settings > Processor) and
@@ -282,6 +283,15 @@ static void telephony_serve(void) {
 			pthread_mutex_lock(&tel_lock);
 			if (tel_n < sizeof(tel_ops) / sizeof(tel_ops[0]))
 				snprintf(tel_ops[tel_n++], sizeof(tel_ops[0]), "pin");
+			pthread_mutex_unlock(&tel_lock);
+			bus_reply(tel_bus, &m, 0, NULL, 0);
+		} else if (m.h.type == TELEPHONY_REQ_UNBLOCK) {
+			struct telephony_unblock u;
+
+			memcpy(&u, m.data, sizeof(u));
+			pthread_mutex_lock(&tel_lock);
+			if (tel_n < sizeof(tel_ops) / sizeof(tel_ops[0]))
+				snprintf(tel_ops[tel_n++], sizeof(tel_ops[0]), "unblock %s %s", u.puk, u.pin);
 			pthread_mutex_unlock(&tel_lock);
 			bus_reply(tel_bus, &m, 0, NULL, 0);
 		} else {
@@ -860,10 +870,11 @@ int main(int argc, char *argv[]) {
 			if (!usb_event(ac, av))
 				fail(walk, lineno, "unknown USB state");
 			advance(300);
-		} else if (!strcmp(av[0], "pin") && ac == 3) {
+		} else if ((!strcmp(av[0], "pin") || !strcmp(av[0], "puk")) && ac == 3) {
 			static const char *const results[] = {"ok", "wrong", "blocked", "error", "asked"};
 			struct bus_msg m = {.h = {.sender = BUS_EP_TELEPHONY, .kind = BUS_K_EVENT,
-			                          .type = TELEPHONY_EVT_PIN}};
+			                          .type = av[0][1] == 'u' ? TELEPHONY_EVT_PUK :
+			                                                    TELEPHONY_EVT_PIN}};
 			struct telephony_pin_result r = {.tries = (uint8_t)strtoul(av[2], NULL, 10)};
 
 			while (r.result < 5 && strcmp(av[1], results[r.result]))

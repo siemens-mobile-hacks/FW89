@@ -783,17 +783,22 @@ static bool media_in(const struct bus_msg *m) {
 /* --- telephony (telephony/telephony.h) ------------------------------------------------------ */
 
 static bool telephony_in(const struct bus_msg *m) {
-	if (m->h.kind == BUS_K_EVENT && m->h.type == TELEPHONY_EVT_PIN) {
+	if (m->h.kind == BUS_K_EVENT &&
+	        (m->h.type == TELEPHONY_EVT_PIN || m->h.type == TELEPHONY_EVT_PUK)) {
+		bool puk = m->h.type == TELEPHONY_EVT_PUK;
 		struct telephony_pin_result r;
-		struct fw89_event ev = {.type = FW89_EV_PIN};
+		struct fw89_event ev = {.type = puk ? FW89_EV_PUK : FW89_EV_PIN};
 
 		memcpy(&r, m->data, sizeof(r));
 		if (ui_test.trace)
-			printf("ui: pin %u (%u tries)\n", r.result, r.tries);
+			printf("ui: %s %u (%u tries)\n", puk ? "puk" : "pin", r.result, r.tries);
 		ev.u.pin.result = r.result;
 		ev.u.pin.tries = r.tries;
 		deliver(&ev);
-		ui_pin_result(r.result, r.tries);
+		if (puk)
+			ui_puk_result(r.result, r.tries);
+		else
+			ui_pin_result(r.result, r.tries);
 		return true;
 	}
 	if (m->h.kind == BUS_K_EVENT && m->h.type == TELEPHONY_EVT_CALL) {
@@ -858,7 +863,7 @@ void ui_sdk_bus_in(const struct bus_msg *m) {
 				ui_toast_show(ui_tr("messages.received"), FW89_ICON_FILE_TEXT);
 			return;
 		}
-		if (m->h.type == TELEPHONY_EVT_PIN) {
+		if (m->h.type == TELEPHONY_EVT_PIN || m->h.type == TELEPHONY_EVT_PUK) {
 			telephony_in(m);
 			return;
 		}

@@ -762,7 +762,7 @@ When the SIM asks for its PIN (the registration is `PIN_REQUIRED`: at boot with 
 locked card, or after the card is swapped for one), the **Enter PIN** dialog comes up over
 whatever is on screen, above running apps, and the status bar shows neither a network nor signal
 bars until the card is unlocked. The dialog is a card like the power warnings (icon
-`sim-card`, accent tone): the title **Enter PIN**, the digits typed so far as stars (display
+`sim-card`, accent tone): the title **Enter PIN**, the digits typed so far as stars (headline
 type, centred: `*`, `**`, …, up to eight), then a message line in the secondary colour.
 
 - Number keys type a digit (multi-tap letters are not offered: a PIN is digits); `*` deletes
@@ -773,14 +773,31 @@ type, centred: `*`, `**`, …, up to eight), then a message line in the secondar
 - A wrong PIN: the field clears and the message reads *2 tries left* in the danger colour (the
   card's own count, from its STATUS; *Wrong PIN.* when it gives none). A card that already lost
   tries says so before the first digit. A card that did not answer: *The SIM did not answer. Try
-  again.*, and no try is counted. A blocked card (no try left, also from an earlier start): the icon
-  turns to the danger tone, *The SIM is blocked. It needs the PUK.*, and only Cancel remains: FW89
-  has no way to enter a PUK.
+  again.*, and no try is counted. A blocked card (no try left, also from an earlier start) asks for
+  its PUK, below.
 - A good PIN: the dialog closes as the registration moves on (searching, then the network).
 - **Cancel** (right softkey, or END held; END goes to the idle screen) closes it; the phone runs
-  without the network, and the first row of the main menu's *Other* is then **Enter PIN** (icon
-  `sim-card`) until the card is unlocked. The dialog comes back by itself when the SIM asks again.
+  without the network, and the first row of the main menu's *Other* is then **Enter PIN**, or **Enter
+  PUK** for a blocked card (icon `sim-card`), until the card is unlocked. The dialog comes back by itself when the SIM asks again.
   The keypad does not auto-lock under it.
+
+**A blocked SIM** needs the PUK from its operator. The same dialog, its icon in the danger tone,
+asks for three things in turn; OK or the centre key goes on:
+
+1. **Enter PUK**: *The SIM is blocked. 10 tries left, then it is blocked for good.* The digits are
+   shown as typed, since a mistyped PUK costs one of the card's ten tries for good. With fewer than
+   eight digits: *The PUK has 8 digits.*
+2. **New PIN**: 4 to 8 digits, as stars.
+3. **Repeat PIN**: when it differs, *The PINs differ. Type the new PIN once more.*, back at step 2.
+   No try is counted.
+
+Only then does the card get the PUK and the new PIN, once: FW89 never repeats an unblock by itself.
+
+- Right: the dialog closes, *SIM unblocked, PIN changed* shows, and the phone looks for its network.
+- Wrong: back at step 1 with *Wrong PUK. 9 tries left, then the SIM is blocked for good.*
+- No try left: **SIM blocked**, *No PUK try is left. This SIM can't be used any more: ask the operator
+  for a new one.*, and only Cancel remains.
+- Leaving the dialog forgets what was typed.
 
 ### Calls
 
