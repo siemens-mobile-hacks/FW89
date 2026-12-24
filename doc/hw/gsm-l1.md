@@ -786,6 +786,20 @@ requests 0x11, 0x12 and 0x13 in A0DAAC5A. Packet service instead
 calls A0D8E844 to signal 0x40C5. This establishes when the page is
 reported. It does not time TBF release or subsequent random access.
 
+### Failed packet access on EL71
+
+A0DADD42 starts an access and A0DADE6E follows each CHANNEL REQUEST sent: Max retrans + 1 of them,
+then a timer of T + 2S slots (A0E3CF10). When it expires, A0E3C920 hands packet causes to A0E0FFC6.
+The first failure starts the timer at A8F25AD0 for 13 s (the literal 0x0D at A0E100FC, in frames as
+× 1300 / 6); the second in a row, counted by A0D91B28, sends 0xD0000015 to 0x4068 instead. That is
+probably a request for a cell reselection: reselection code sends the same message (A0E0D6B6).
+A0D8BD5C clears the count when a transfer returns to the CCCH. An IMMEDIATE ASSIGNMENT REJECT
+starts the same timer with its wait indication in seconds (A0E1005A). While the timer runs,
+A0E0FF42 refuses a packet request.
+
+The expiry of T3164 (A0D8B484) and of T3168 (A0D8B49E) counts an attempt and releases the TBFs of
+both directions; A0D8DF0A gives up after more than three.
+
 ### Deferring RR establishment for pending packet responses
 
 The EL71 path from `gprs_grr_match_packet_page` at A0D8ACF4 and

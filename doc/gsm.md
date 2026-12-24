@@ -290,6 +290,13 @@ read and activates one IPv4 context on `fw89tun0`. The network assigns the addre
 - <a id="one-phase-assignment"></a>**One-phase access.** The network doesn't know the class yet and
   can reserve four downlink slots; the driver uses the slot common to both directions
   ([PCU limitation](emu-gaps/2026-12-16-pcu-one-phase-reservation.md)).
+- <a id="packet-access-retry"></a>**An access that fails.** An access is Max retrans + 1 channel
+  requests, spaced by the cell's Tx-integer, then T3146 (TS 44.018 §3.5.2.1.2). Without an answer the
+  next one starts after 13 s, as the stock pauses ([facts](hw/gsm-l1.md#failed-packet-access-on-el71));
+  after an IMMEDIATE ASSIGNMENT REJECT after its wait indication. Another cell ends the pause. Pages
+  and downlink assignments are heard between the requests and in the pause, and no request goes out
+  in a circuit connection. A block that is never acknowledged gets four accesses (TS 44.060 §7.1.4).
+  `rlcmac-access-retry.patch`; `osmocom.grr`, `osmocom.packet_retry_*`.
 - **Uplink data.** The allocated USF goes to the DSP before the first record
   ([facts](hw/gsm-l1-dsp.md#pdch-assignment-and-usf-changes-on-el71)). A staged record is kept until
   the DSP selects it and dropped when the allocation goes; control replies survive.
@@ -486,8 +493,11 @@ logs for a clock shutdown *before* the first missing block; a later one doesn't 
 
 **Seen in software or on the test network**
 
-- After a TBF is released with packets still queued, the uplink can stay silent for 20–25 s before
-  the next access (SieGSM, RLC/MAC).
+- An uplink silence of 20–25 s with packets queued after a TBF release was seen on the test network.
+  The missing retry of an unanswered access explains it; a run there with
+  [the retry](#packet-access-retry) is outstanding.
+- The stock probably leaves for another cell after two packet accesses in a row without an answer.
+  FW89 stays and tries again after each pause.
 - A cell reselection is not told to GMM: no routing area update. A transfer cut by a dedicated
   channel or a cell change ends by its timers.
 - Bad FACCH blocks occur now and then on A5/0 and A5/1, FR and EFR. Calls survive them, but the
