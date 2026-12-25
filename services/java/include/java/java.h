@@ -59,7 +59,11 @@
 /* FW89's own Java files, under the root of every file FW89 writes for itself (D113): record
    stores, options and the developer switches below. */
 #define JAVA_OWN_DIR          FW89_VAR_JAVA
-#define JAVA_MIDP_DIR         "/rom" /* the image's own read-only files (D68) */
+#ifdef FW89_JAVA_PACKAGE
+#define JAVA_MIDP_DIR "/app/share/j2me" /* the j2me package's files (platform/appfs.h) */
+#else
+#define JAVA_MIDP_DIR "/rom" /* a RAM boot's own read-only files (D68) */
+#endif
 #define JAVA_MIDP_JAR         JAVA_MIDP_DIR "/midp20.jar" /* FW89's MIDP 2.0 classes */
 #define JAVA_RMS_DIR          JAVA_OWN_DIR "/rms" /* a directory per suite, a file per store */
 /* A file per suite, named as its record stores' directory: its options (fw89_java_options_set,

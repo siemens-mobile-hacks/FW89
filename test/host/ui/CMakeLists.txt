@@ -740,9 +740,8 @@ add_test(NAME ui.icon_pack COMMAND "${FW89_PYTHON}" "${CMAKE_CURRENT_SOURCE_DIR}
 	$<TARGET_FILE:icon_pack_dump> "${CMAKE_CURRENT_BINARY_DIR}/icon-rom-el71"
 	"${CMAKE_CURRENT_BINARY_DIR}/icon-rom-s75")
 
-file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/test-clock/fw89_build.h" "#define FW89_BUILD_DATE \"2026-12-06\"\n")
 add_executable(test_clock test_clock.c "${FW89_ROOT}/ui/sdk/sntp.c")
-target_include_directories(test_clock PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/test-clock" "${FW89_ROOT}/ui/sdk" "${FW89_ROOT}/ui/include"
+target_include_directories(test_clock PRIVATE "${FW89_ROOT}/ui/sdk" "${FW89_ROOT}/ui/include"
 	"${FW89_ROOT}/sdk/include" "${FW89_ROOT}/sdk/src" "${FW89_ROOT}/lib/bus/include"
 	"${FW89_ROOT}/services/telephony/include")
 target_compile_definitions(test_clock PRIVATE _GNU_SOURCE)

@@ -40,7 +40,7 @@ compare FW89 builds with each other; none is a phone's speed.
 | phoneME: CLDC VM and class library, PCSL, preverifier | `third_party/phoneme` (submodule), patches in `third_party/j2me/patches`, each described in [PROVENANCE](../third_party/j2me/PROVENANCE) |
 | FW89's build of it | `tools/java/build_phoneme.py`: cross-builds against NuttX's headers, ROMizes the class library |
 | FW89's classes in the VM's ROM | `services/java/cldc` (`java.security`'s digests) and the network and certificate interfaces that `ROM_INTERFACES` in the build script names |
-| FW89's MIDP 2.0 and the other APIs | `services/java/midp/src`, built by `tools/java/build_midp.py` into `/rom/midp20.jar` (660 KiB, M3G's classes 172 KiB of it) |
+| FW89's MIDP 2.0 and the other APIs | `services/java/midp/src`, built by `tools/java/build_midp.py` into `midp20.jar`, a file of the `j2me` package (660 KiB, M3G's classes 172 KiB of it) |
 | M3G (JSR-184) | the classes in `javax/microedition/m3g`, the renderer in `services/java/src/m3g.c` and `m3g_kni.c` |
 | The VM's host | `services/java/src`: `javad.c` (the daemon on the bus), `vm.c` (the `JVMSPI_*` contract and the slave-mode loop), `vm_library.c` (opens the VM's package), `javacall.c`, `midp.c` (the MIDP natives), `gfx.c` and `gfx_kni.c` (drawing), `frame.c` |
 | The SDK | `fw89/java.h`: run, stop, status, output, key, frame, shown, a suite's options; `FW89_EV_JAVA`. In host builds the calls fail with `-ENOENT` |
@@ -62,7 +62,7 @@ package a run fails with `-ENOPKG` and javad logs `no Java VM`.
 - **A CLDC program** runs its main class. **A MIDlet suite** runs `fw89.midp.Midp`, which reads the
   manifest and the `.jad`, picks the key set and the canvas's place, creates the class of
   `MIDlet-1`, calls `startApp()` and runs the display's event loop.
-- **The class path** of a MIDlet is `/rom/midp20.jar`, read in place from the image's ROMFS, and the
+- **The class path** of a MIDlet is `/app/share/j2me/midp20.jar` (`/rom/midp20.jar` in a RAM boot), read in place from the flash, and the
   jar after it: as MIDP 2.0 asks, a suite can't replace the platform's classes. Some games bring
   copies of a vendor's API whose methods do nothing; FW89's are used instead. The exception is a
   class under a vendor's name whose superclass only the jar has (FotoQuest Fishing's and Blade's

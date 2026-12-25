@@ -34,6 +34,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import elf32  # noqa: E402
+import layout  # noqa: E402
 
 SLOTS = ROOT / 'sdk/slots.txt'
 # What packages get in place of some exports (sdk/src/program.c, sdk/src/threads.c).
@@ -51,7 +52,7 @@ HEADER = '''\
 #
 # The fixed places of the functions packages link to (tools/sdk/slots.py, doc/apps-store.md
 # "Fixed slots"): name, area, offset in the area, size, instruction set. Written by "slots.py
-# assign" only. A released line never changes, also when its function is gone.
+# assign" only. A line changes only when its function outgrew it, and stays when it is gone.
 '''
 
 
@@ -106,6 +107,13 @@ def parse(text):
 
 def load(path=SLOTS):
     return parse(path.read_text()) if path.exists() else {}
+
+
+def outgrown(slots, needs):
+    """The names whose function had its slot to itself and no longer fits in one of the builds."""
+    return [n for n, found in needs.items() if n in slots and slots[n]['size'] > THUMB_JUMP and
+            all(p['area'] == slots[n]['area'] and p['size'] <= BODY_MAX for p in found) and
+            len({p['mode'] for p in found}) == 1 and not all(fits(slots[n], p) for p in found)]
 
 
 def add(slots, needs):
@@ -201,7 +209,7 @@ class Libraries:
                 for name in elf32.Elf(Path(arg).read_bytes()).globals():
                     self.objects.setdefault(name, arg)
         text = section_text(script, '.text')
-        include = text.find('INCLUDE')
+        include = text.find('INCLUDE slots-flash.ld')
         if include < 0:
             raise Error('the linker script does not include slots-flash.ld in .text')
         self.boot = code_patterns(text[:include])
@@ -341,23 +349,26 @@ def link(a):
     slots = load(a.slots)
     missing = [n for n in placed if n not in slots]
     if missing:
-        print(f'warning: {len(missing)} exports have no fixed slot yet ({", ".join(missing[:4])}'
-              f'{", ..." if len(missing) > 4 else ""}): run tools/sdk/slots.py assign',
+        print(f'slots: {len(missing)} new exports ({", ".join(missing[:4])}'
+              f'{", ..." if len(missing) > 4 else ""}) get their slots when the branch is merged',
               file=sys.stderr)
         slots = add(slots, {n: [placed[n]] for n in missing})
     flash, sdram, extern, asm = scripts(slots, placed)
-    for name, text in (('slots-flash.ld', flash), ('slots-sdram.ld', sdram),
-                       ('slots-extern.ld', extern), ('slots.S', asm)):
+    lds = {'slots-flash.ld': flash, 'slots-sdram.ld': sdram}
+    for name, text in (*lds.items(), ('slots-extern.ld', extern), ('slots.S', asm)):
         (out / name).write_text(text)
     subprocess.run([a.cc, '-c', '-mcpu=arm926ej-s', out / 'slots.S', '-o', out / 'slots.o'],
                    check=True)
     # Before the libraries, so that the first search of each finds the exports.
     first = next(i for i, arg in enumerate(command)
                  if not arg.startswith('-') and arg.endswith(('.o', '.obj', '.a')))
-    p = subprocess.run([*command[:first], f'-L{out}', out / 'slots-extern.ld', out / 'slots.o',
-                        *command[first:]])
-    if p.returncode:
-        return p.returncode
+    if a.layout:
+        status = layout.link(command, out, lds, a.cc, a.layout, a.block)
+    else:
+        status = subprocess.run([*command[:first], f'-L{out}', out / 'slots-extern.ld',
+                                 out / 'slots.o', *command[first:]]).returncode
+    if status:
+        return status
     elf = Path(command[command.index('-o') + 1])
     try:
         verify(elf, slots, placed)
@@ -383,11 +394,13 @@ def assign(a):
     for b in builds:
         for name, p in b.items():
             needs.setdefault(name, []).append(p)
-    slots = add(old, needs)
+    gone = outgrown(old, needs)
+    slots = add({n: s for n, s in old.items() if n not in gone}, needs)
     a.slots.write_text(render(slots))
     sizes = [max((s['offset'] + s['size'] for s in slots.values() if s['area'] == area), default=0)
              for area in AREAS]
-    print(f'{a.slots}: {len(slots)} slots, {len(slots) - len(old)} new; '
+    print(f'{a.slots}: {len(slots)} slots, {len(slots) - len(old)} new, '
+          f'{len(gone)} moved to larger ones{": " if gone else ""}{", ".join(gone)}; '
           f'{sizes[0]} bytes of flash, {sizes[1]} of SDRAM')
     return 0
 
@@ -396,9 +409,8 @@ def check(a):
     slots = load(a.slots)
     missing = [n for n in exported() if n not in slots]
     if missing:
-        raise Error(f'{len(missing)} exports have no slot in sdk/slots.txt ({", ".join(missing[:8])}'
-                    f'): build every image and run "tools/sdk/slots.py assign '
-                    'build/*/sdk/slots/slots.json"')
+        print(f'{len(missing)} exports get their slots at the next scripts/save-layout.sh: '
+              f'{", ".join(missing[:8])}')
     return 0
 
 
@@ -423,6 +435,9 @@ def main():
     sp.add_argument('--out', type=Path, required=True)
     sp.add_argument('--ldscript', type=Path, required=True)
     sp.add_argument('--names', type=Path, nargs='+', required=True)
+    sp.add_argument('--layout', type=Path, help='every section at the place this file has for it '
+                    '(tools/sdk/layout.py); new ones get theirs')
+    sp.add_argument('--block', type=lambda x: int(x, 0), default=0x20000, help='the erase block')
     sp.add_argument('--cc', default='arm-none-eabi-gcc')
     sp.add_argument('command', nargs=argparse.REMAINDER)
     sp.set_defaults(run=link)
@@ -437,7 +452,7 @@ def main():
     a = p.parse_args()
     try:
         return a.run(a)
-    except Error as exc:
+    except (Error, layout.Error) as exc:
         print(f'slots: {exc}', file=sys.stderr)
         return 1
 

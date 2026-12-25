@@ -1,0 +1,643 @@
+# SPDX-License-Identifier: MIT
+"""Links an image with every function, constant, string and variable at a place of its own that the
+next image keeps, so that an update rewrites only the erase blocks with changes (doc/image-layout.md).
+tools/sdk/slots.py calls link().
+
+  layout.py save BUILD...   record the places of these build folders in sdk/layout/ (on main only)
+  layout.py diff OLD NEW [--block N]   the erase blocks an update from image OLD to NEW writes
+"""
+import argparse
+import bisect
+import collections
+import re
+import shutil
+import struct
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+LAYOUTS = ROOT / 'sdk/layout'
+AREAS = ('.boot', '.text', '.sdram_text', '.data', '.bss')
+FIRST = {'.boot': '.text'}  # an area that isn't an output section of its own, and that section
+KIND = re.compile(r'\.(text|rodata|data|bss)(\.|$)')
+SHT_SYMTAB, SHT_REL, SHF_ALLOC, SHF_POOL = 2, 9, 2, 0x30  # SHF_MERGE | SHF_STRINGS
+PC24, THM_CALL, CALL, JUMP24 = 1, 10, 28, 29
+REACH = {THM_CALL: 0x3FFF00, PC24: 0x1FFFF00, CALL: 0x1FFFF00, JUMP24: 0x1FFFF00}
+FAR_SIZE = {'.text': 0x2000, '.sdram_text': 0x1000}
+FAR_AT = 0x200000  # in the middle of the largest .text a Thumb call crosses from both ends
+PAGE = 0x1000
+SLOTS = {'.text': '_fw89_slots_flash', '.sdram_text': '_fw89_slots_sdram'}
+SLOTS_SPARE = 0x1000  # for new slots; places the slots grow over are given up
+
+HEADER = '''\
+# SPDX-License-Identifier: MIT
+#
+# Where this image has its functions, constants and variables (tools/sdk/layout.py,
+# doc/image-layout.md): area, library, object, section, offset in the area, room. Written by
+# "layout.py save" when a branch is merged into main.
+'''
+
+
+class Error(Exception):
+    pass
+
+
+def up(n, align):
+    return (n + align - 1) // align * align
+
+
+def room(n):
+    """The bytes a section of N bytes gets: it may grow a little where it is."""
+    return up(n + n // 64 if n > 4096 else n + max(n // 24, 4), 4)
+
+
+# --- The link's inputs ---------------------------------------------------------------------------
+
+class Object:
+    """An ELF file of the link: of its own or in an archive."""
+
+    def __init__(self, lib, member, data):
+        self.lib, self.member, self.data, self.map = lib, member, bytearray(data), None
+        self.names, self.heads = [], []
+        if data[:4] != b'\x7fELF':
+            return
+        self.data += b'\0' * (-len(data) % 4)
+        self.shoff, = struct.unpack_from('<I', data, 32)
+        count, self.strndx = struct.unpack_from('<HH', data, 48)
+        self.heads = [list(struct.unpack_from('<10I', data, self.shoff + 40 * i))
+                      for i in range(count)]
+        strings = self.body(self.strndx)
+        self.names = [text(strings, h[0]) for h in self.heads]
+
+    def body(self, i):
+        return bytes(self.data[self.heads[i][4]:self.heads[i][4] + self.heads[i][5]])
+
+    def store(self, i, body=None):
+        """Writes section header I back; a new BODY goes to the end of the file."""
+        if body is not None:
+            self.data += b'\0' * (-len(self.data) % 4)
+            self.heads[i][4:6] = len(self.data), len(body)
+            self.data += body
+        struct.pack_into('<10I', self.data, self.shoff + 40 * i, *self.heads[i])
+
+    def rename(self, unique):
+        """Gives every section a name of its own and takes its strings out of the linker's pool,
+        where a new string would move the others."""
+        strings, seen = bytearray(self.body(self.strndx)) if self.heads else b'', {}
+        for i, h in enumerate(self.heads):
+            name = self.names[i]
+            if not h[2] & SHF_ALLOC or not KIND.match(name) or not h[5]:
+                continue
+            if h[2] & SHF_POOL:
+                h[2], h[9] = h[2] & ~SHF_POOL, 0
+            seen[name] = seen.get(name, 0) + 1
+            # ".text" alone wouldn't match the linker script's ".text.*".
+            new = f'{name}{"" if name.count(".") > 1 else "."}~{len(unique)}'
+            unique[new] = (self.lib, self.member, name, seen[name])
+            h[0], self.names[i] = len(strings), new
+            strings += new.encode() + b'\0'
+            self.store(i)
+        if seen:
+            self.store(self.strndx, strings)
+
+
+def text(strings, at):
+    return strings[at:strings.index(b'\0', at)].decode()
+
+
+class Input:
+    """An object file or an archive of the link command."""
+
+    def __init__(self, path, name):
+        data = path.read_bytes()
+        self.path, self.objects, self.archive = path, [], data[:8] == b'!<arch>\n'
+        if not self.archive:
+            self.objects.append(Object('-', name, data))
+            return
+        self.index, self.long, self.heads, at = None, b'', [], 8
+        while at + 60 <= len(data):
+            head, size = data[at:at + 60], int(data[at + 48:at + 58])
+            body, name = data[at + 60:at + 60 + size], head[:16].rstrip()
+            if name == b'/':
+                self.index = body
+            elif name == b'//':
+                self.long = body
+            else:
+                if name[:1] == b'/':
+                    start = int(name[1:])
+                    name = self.long[start:self.long.index(b'\n', start)]
+                self.heads.append((at, head))
+                self.objects.append(Object(path.name, name.rstrip(b'/').decode(), body))
+            at += 60 + up(size, 2)
+
+    def write(self, path):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        if not self.archive:
+            path.write_bytes(self.objects[0].data)
+            return
+
+        def entry(head, body):
+            return head[:48] + str(len(body)).encode().ljust(10) + b'`\n' + body + \
+                b'\n' * (len(body) % 2)
+
+        def special(name):
+            return name.ljust(16) + b'0           0     0     0       '
+        members = [entry(h, bytes(o.data)) for (_, h), o in zip(self.heads, self.objects)]
+        long = entry(special(b'//'), self.long) if self.long else b''
+        count = struct.unpack_from('>I', self.index)[0] if self.index else 0
+        at, moved = 8 + (60 + up(len(self.index), 2) if self.index else 0) + len(long), {}
+        for (old, _), m in zip(self.heads, members):
+            moved[old] = at
+            at += len(m)
+        offsets = [moved[o] for o in struct.unpack_from(f'>{count}I', self.index or b'', 4)]
+        index = entry(special(b'/'), struct.pack(f'>I{count}I', count, *offsets) +
+                      self.index[4 + 4 * count:]) if self.index else b''
+        path.write_bytes(b''.join((b'!<arch>\n', index, long, *members)))
+
+
+# --- What an image has ---------------------------------------------------------------------------
+
+def read_map(path):
+    """({unique section: (output section, address, size)}, {output section: (address, size)})."""
+    ours = re.compile(r' (\S+~\d+)(?:\s+0x([0-9a-f]+)\s+0x([0-9a-f]+) .*)?$')
+    rest = re.compile(r'\s+0x([0-9a-f]+)\s+0x([0-9a-f]+)')
+    out = re.compile(r'(\.\w+)(?:\s+0x([0-9a-f]+)\s+0x([0-9a-f]+))?')
+    sections, areas, area, open_ = {}, {}, None, None
+    with open(path) as f:
+        for line in f:
+            if line.startswith('Linker script and memory map'):
+                break
+        for line in f:
+            if open_ and (m := rest.match(line)):
+                sections[open_] = (area, int(m[1], 16), int(m[2], 16))
+                open_ = None
+                continue
+            open_ = None
+            if m := ours.match(line):
+                if m[2]:
+                    sections[m[1]] = (area, int(m[2], 16), int(m[3], 16))
+                else:
+                    open_ = m[1]
+            elif line[:1] == '.' and (m := out.match(line)):
+                area = m[1]
+                if m[2]:
+                    areas[area] = (int(m[2], 16), int(m[3], 16))
+    return sections, areas
+
+
+def global_symbols(path):
+    elf = Object('', '', path.read_bytes())
+    tab = next(i for i, h in enumerate(elf.heads) if h[1] == SHT_SYMTAB)
+    strings, first = elf.body(elf.heads[tab][6]), 16 * elf.heads[tab][7]
+    return {text(strings, name): value for name, value, _, _, _, section
+            in struct.iter_unpack('<IIIBBH', elf.body(tab)[first:]) if section}
+
+
+# --- sdk/layout/<image>.txt ----------------------------------------------------------------------
+
+# GCC numbers static variables and split functions; the numbers change with the file.
+NUMBER = re.compile(r'\.\d+(?=\.|$)')
+SPLIT = re.compile(r'\.(isra|part|constprop|cold)\b')
+# NuttX names the objects of its applications after their whole path.
+FOLDER = re.compile(r'(\.\w+)\..*\.(apps\..*?)(_\d+)?\.o$')
+
+
+def keys(sections, unique):
+    """{unique section: its name in the layout file}."""
+    out, seen = {}, collections.Counter()
+    for s in sorted(sections, key=lambda s: int(s.rsplit('~', 1)[1])):
+        lib, member, name, _ = unique[s]
+        member = FOLDER.sub(r'\1.\2.o', member)
+        key = f'{sections[s][0]} {lib} {member} {NUMBER.sub("", name)}'.replace('\t', '_')
+        seen[key] += 1
+        out[s] = f'{key}#{seen[key]}' if seen[key] > 1 else key
+    return out
+
+
+def origin(key):
+    """What KEY still has when its file goes to another library or build system, or the compiler
+    splits the function another way."""
+    area, _, member, name = key.split(' ', 3)
+    return area, member.split('.')[0], SPLIT.sub('', name)
+
+
+def adopt(old, wanted):
+    """OLD with the places of WANTED's new keys that are old ones under another name."""
+    gone, new = collections.defaultdict(list), collections.defaultdict(list)
+    for k in old:
+        if k not in wanted and len(k.split(' ')) == 4:
+            gone[origin(k)].append(k)
+    for k in wanted:
+        if k not in old:
+            new[origin(k)].append(k)
+    out = dict(old)
+    for what, names in new.items():
+        if len(names) == 1 == len(gone[what]):
+            out[names[0]] = out.pop(gone[what][0])
+    return out
+
+
+def parse(content):
+    """{key: (offset, room)}."""
+    out = {}
+    for number, line in enumerate(content.splitlines(), 1):
+        if line and line[0] != '#':
+            try:
+                key, offset, size = line.rsplit(' ', 2)
+                out[key] = (int(offset, 16), int(size))
+            except ValueError:
+                raise Error(f'layout line {number}: "{line}"') from None
+    return out
+
+
+def render(places):
+    return HEADER + ''.join(f'{k} {o:#x} {n}\n' for k, (o, n) in sorted(places.items()))
+
+
+# --- Places --------------------------------------------------------------------------------------
+
+class Area:
+    """Places in one output section: what is recorded stays, the rest goes into free room."""
+
+    def __init__(self, name, old, block, taken=()):
+        self.name, self.block = name, block
+        self.end = old.get(f'{name} end', (0, 0))[0]
+        self.busy, self.first = list(taken), not self.end
+
+    def clear(self, start, end):
+        return all(end <= a or start >= b for a, b in self.busy)
+
+    def keep(self, places):
+        self.busy = sorted(self.busy + places)
+        self.free, at = [], 0
+        for start, end in self.busy:
+            if start > at:
+                self.free.append([at, start])
+            at = max(at, end)
+        self.free.append([at, max(self.end, at)])
+
+    def put(self, size, align, base):
+        """The offset of a place for SIZE bytes. A new image is filled in order; later the free
+        room at the end comes first, so that additions share blocks."""
+        need = room(size)
+        order = self.free if self.first else [self.free[-1], *self.free[:-1]]
+        for hole in order:
+            at = up(base + hole[0], align) - base
+            if at + need <= hole[1] and (self.first or hole is self.free[-1] or
+                                         hole[1] - hole[0] >= 64):
+                hole[0] = at + need
+                return at, need
+        hole = self.free[-1]
+        at = up(base + hole[0], align) - base
+        if self.first:
+            hole[1] = at + need
+        else:
+            hole[1] = up(base + at + need, self.block) - base
+        hole[0] = at + need
+        return at, need
+
+    def finish(self, base):
+        """The area's size, spare room included."""
+        used = self.free[-1][0]
+        if self.first:
+            spare = {'.text': 0x8000, '.boot': 0}.get(self.name, used // 25 + 64)
+            return up(base + used + spare, self.block) - base
+        return max(self.end, up(base + used, self.block) - base)
+
+
+def reading_order(sections, unique):
+    """As linked, but a function's strings after it, and large data last."""
+    code = {unique[s][:3]: sections[s][1] for s in sections if unique[s][2].startswith('.text')}
+
+    def key(s):
+        area, address, size = sections[s]
+        lib, member, name, _ = unique[s]
+        if area != '.text' or name.startswith('.text'):
+            return 0, address, 0
+        if m := re.match(r'\.rodata\.(.+)\.(?:str|cst)\d', name):
+            owner = code.get((lib, member, f'.text.{m[1]}'))
+            if owner:
+                return 0, owner, 1
+        return (2 if size > 8192 else 1), address, 0
+    return key
+
+
+def place(sections, areas, unique, aligns, starts, slots, old, block):
+    """({unique section: address}, {layout key: (offset, room)}, {area: (address, size)})."""
+    ours = {s: v for s, v in sections.items() if v[0] in starts and v[1] >= starts[v[0]] and v[2]}
+    named, order = keys(ours, unique), reading_order(ours, unique)
+    old = adopt(old, set(named.values()))
+    at, places, bounds = {}, {}, {}
+    base = 0
+    for area in AREAS:
+        if area in FAR_SIZE or area in FIRST:
+            base = slots.get(area, starts[area])
+        # What follows .sdram_text starts later than in the trial.
+        elif area == '.data':
+            base = up(sum(bounds['.sdram_text']), PAGE)
+        else:
+            base = up(up(sum(bounds['.data']), PAGE) + areas.get('.pgtable_dyn', (0, 0))[1], 8)
+        mine = sorted((s for s in ours if ours[s][0] == area), key=order)
+        size = sum(room(ours[s][2]) for s in mine)
+        taken = []
+        if area in FAR_SIZE:
+            used = starts[area] - base
+            far = old.get(f'{area} far calls')
+            if not far or far[0] < used:
+                far = (max(up(used + SLOTS_SPARE, PAGE),
+                           up(min(FAR_AT, size // 2), PAGE) if area == '.text' else 0), FAR_SIZE[area])
+            places[f'{area} far calls'] = far
+            taken = [(0, used if old else used + SLOTS_SPARE), (far[0], sum(far))]
+        a = Area(area, old, {'.text': block, '.boot': 32, '.data': 256}.get(area, PAGE),
+                 taken)
+        new, kept = [], []
+        for s in mine:
+            was = old.get(named[s])
+            if was and ours[s][2] <= was[1] and (base + was[0]) % max(aligns[s], 1) == 0 and \
+                    a.clear(was[0], sum(was)):
+                places[named[s]] = was
+                at[s] = base + was[0]
+                kept.append((was[0], sum(was)))
+            else:
+                new.append(s)
+        a.keep(kept)
+        for s in new:
+            places[named[s]] = got = a.put(ours[s][2], max(aligns[s], 4), base)
+            at[s] = base + got[0]
+        size = a.finish(base)
+        places[f'{area} end'] = (size, 0)
+        bounds[area] = (base, size)
+    return at, places, bounds
+
+
+# --- Far calls -----------------------------------------------------------------------------------
+
+def far_calls(objects, sections, at, bounds, places, old, symbols, wrapped):
+    """Sends every call that is out of reach through the caller's area's table, whose entries keep
+    their places too, and returns the table's assembly. The linker would put its own detours
+    between the sections, in an order that changes with every new file."""
+    ordered = sorted((v[1], v[2], s) for s, v in sections.items() if s in at)
+    first = [o[0] for o in ordered]
+
+    def now(value):
+        i = bisect.bisect_right(first, value & ~1) - 1
+        if i >= 0 and value & ~1 < ordered[i][0] + ordered[i][1]:
+            return at[ordered[i][2]] + value - ordered[i][0]
+        return value
+
+    tables = {a: {} for a in FAR_SIZE}  # {layout key: (label, target)}
+    for number, o in enumerate(objects):
+        tab = next((i for i, h in enumerate(o.heads) if h[1] == SHT_SYMTAB), None)
+        if tab is None:
+            continue
+        strtab = o.heads[tab][6]
+        syms, strings = list(struct.iter_unpack('<IIIBBH', o.body(tab))), o.body(strtab)
+        added, more, labels, changed = [], bytearray(strings), {}, False
+        for h in o.heads:
+            if h[1] != SHT_REL or o.names[h[7]] not in sections:
+                continue
+            source = o.names[h[7]]
+            here = at.get(source, sections[source][1])
+            area = next((a for a in FAR_SIZE if bounds[a][0] <= here < sum(bounds[a])),
+                        '.text' if sections[source][0] in ('.boot', '.text') else None)
+            for entry in range(h[4], h[4] + h[5], 8):
+                offset, info = struct.unpack_from('<II', o.data, entry)
+                kind = info & 255
+                if kind not in REACH:
+                    continue
+                name_at, value, _, bind, _, section = syms[info >> 8]
+                name = text(strings, name_at)
+                local = bind >> 4 == 0 or (section and name not in symbols)
+                if local:
+                    if section >= len(o.names) or o.names[section] not in at:
+                        continue
+                    target = at[o.names[section]] + value
+                else:
+                    real = f'__wrap_{name}' if name in wrapped and not section else name
+                    if real not in symbols:
+                        continue
+                    target = now(symbols[real])
+                far = abs((target & ~1) - here - offset) > REACH[kind]
+                if not far and not (kind == JUMP24 and target & 1):
+                    continue
+                table = bounds[area][0] + places[f'{area} far calls'][0] if area else 0
+                if not area or abs(table - here - offset) > REACH[kind]:
+                    continue  # the linker's detour, after the caller's output section
+                if bind & 15 == 3:
+                    raise Error(f'{o.lib}({o.member}): a call from {source} to a label of '
+                                f'{o.names[section]} is out of reach: make the label global')
+                label = f'__far{area.replace(".", "_")}_{number if local else ""}_{name}'
+                key = f'{area} far call {name}' + (f' {o.lib} {o.member}' if local else '')
+                if label not in labels:
+                    labels[label] = len(syms) + len(added)
+                    added.append(struct.pack('<IIIBBH', len(more), 0, 0, 0x10, 0, 0))
+                    more += label.encode() + b'\0'
+                    word = name
+                    if local:
+                        word = f'__near_{number}_{name}'
+                        added.append(struct.pack('<IIIBBH', len(more), value, 0, 0x12, 0, section))
+                        more += word.encode() + b'\0'
+                    tables[area].setdefault(key, (label, word))
+                struct.pack_into('<II', o.data, entry, offset, labels[label] << 8 | kind)
+                changed = True
+        if changed:
+            o.store(tab, b''.join([o.body(tab), *added]))
+            o.store(strtab, bytes(more))
+
+    asm = ['\t.syntax unified', '\t.arch armv5te', '\t.arm']
+    for area, wanted in tables.items():
+        start, size = places[f'{area} far calls']
+        known = old if old.get(f'{area} far calls') == (start, size) else {}
+        entries = {(known[k][0] - start) // 8: k for k in wanted if k in known}
+        spare = (i for i in range(size // 8) if i not in entries)
+        for k in wanted:
+            if k not in known:
+                i = next(spare, None)
+                if i is None:
+                    raise Error(f'{area}: over {size // 8} far calls (FAR_SIZE)')
+                entries[i] = k
+        asm.append(f'\t.section .fw89.far{area}, "ax", %progbits\n\t.balign 4')
+        for i in range(max(entries, default=-1) + 1):
+            if i in entries:
+                label, word = wanted[entries[i]]
+                places[entries[i]] = (start + 8 * i, 8)
+                asm += [f'\t.global {label}', f'\t.type {label}, %function', f'{label}:',
+                        '\tldr pc, [pc, #-4]', f'\t.word {word}']
+            else:
+                asm.append('\t.word 0, 0')
+    return '\n'.join(asm) + '\n'
+
+
+# --- The link ------------------------------------------------------------------------------------
+
+def scripts(at, sections, areas, bounds, places):
+    """{area: the linker script lines that put its sections where they belong}."""
+    out = {}
+    for area, (base, size) in bounds.items():
+        start = areas[FIRST.get(area, area)][0] if area in (*FAR_SIZE, *FIRST) else base
+        lines = [(a, f'*({s})') for s, a in at.items() if sections[s][0] == area]
+        if area in FAR_SIZE:
+            lines.append((base + places[f'{area} far calls'][0], f'KEEP(*(.fw89.far{area}))'))
+        out[area] = ''.join(f'. = {a - start:#x};\n{line}\n' for a, line in sorted(lines))
+        if area != '.boot':
+            out[area] += f'. = {base + size - start:#x};\n'
+    return out
+
+
+def include(folder, area, content):
+    name = area.strip('.')
+    (folder / f'layout-{name}.ld').write_text(f'_fw89_layout_{name} = .;\n{content}')
+
+
+def link(command, out, slot_scripts, cc, old, block):
+    """Runs the link command COMMAND with every section at its place: the one the layout file OLD
+    has, or a new one. SLOT_SCRIPTS: {file name: text} (slots.py). The places go to
+    OUT/layout.txt. Returns the linker's exit status."""
+    work = out / 'work'
+    shutil.rmtree(work, ignore_errors=True)
+    elf, unique, inputs, prepared = Path(command[command.index('-o') + 1]), {}, {}, []
+    for arg in command:
+        if not arg.startswith('-') and arg.endswith(('.a', '.o', '.obj')) and arg not in inputs:
+            path = Path(arg)
+            inputs[arg] = i = Input(path, '/'.join(path.parts[-3:]))
+            for o in i.objects:
+                o.rename(unique)
+    names = {v[:3]: k for k, v in unique.items() if v[3] == 1}
+    paths = {arg: work / f'{n:03}' / i.path.name for n, (arg, i) in enumerate(inputs.items())}
+
+    def exact(m):
+        return f'KEEP(*({names[m[1], m[2], m[3]]}))' if (m[1], m[2], m[3]) in names else m[0]
+    prepared = [str(paths.get(arg, arg)) for arg in command]
+    first = next(n for n, arg in enumerate(command) if arg in inputs)
+
+    def run(folder, objects, name, changed):
+        folder.mkdir(parents=True, exist_ok=True)
+        for file, content in slot_scripts.items():
+            (folder / file).write_text(
+                re.sub(r'KEEP\(\*([^:()]+):([^()]+)\(([^()]+)\)\)', exact, content))
+        for arg in changed:
+            inputs[arg].write(paths[arg])
+        args = [*prepared]
+        args[args.index('-o') + 1] = str(folder / name)
+        # Without --use-blx every call from Thumb to ARM code takes a detour. One group per
+        # output section: a detour of the linker's own comes after all we place.
+        args[first:first] = ['-Wl,--use-blx', '-Wl,--stub-group-size=100000000', f'-L{folder}',
+                             *map(str, objects)]
+        args.append(f'-Wl,-Map={folder}/image.map')
+        return subprocess.run(args).returncode
+
+    trial = work / 'trial'
+    trial.mkdir(parents=True)
+    for area in AREAS:
+        include(trial, area, '')
+    slots = [out / 'slots-extern.ld', out / 'slots.o']
+    if ret := run(trial, slots, 'image.elf', inputs):
+        shutil.rmtree(work)
+        return ret
+    sections, areas = read_map(trial / 'image.map')
+    symbols = global_symbols(trial / 'image.elf')
+    starts = {a: symbols[f'_fw89_layout_{a.strip(".")}'] for a in AREAS}
+    sections = {s: ('.boot' if starts['.boot'] <= v[1] < symbols['_fw89_layout_boot_end'] else v[0],
+                    *v[1:]) for s, v in sections.items()}
+    slot_starts = {a: symbols[s] for a, s in SLOTS.items()}
+    aligns, objects = {}, []
+    for i in inputs.values():
+        for o in i.objects:
+            mine = [n for n, name in enumerate(o.names) if name in sections]
+            aligns.update((o.names[n], o.heads[n][8]) for n in mine)
+            if mine:
+                objects.append(o)
+    was = parse(old.read_text()) if old and old.exists() else {}
+    at, places, bounds = place(sections, areas, unique, aligns, starts, slot_starts, was, block)
+    wrapped = {n for a in command for n in re.findall(r'--wrap[=,]([^,]+)', a)}
+    before = {id(o): len(o.data) for i in inputs.values() for o in i.objects}
+    asm = far_calls(objects, sections, at, bounds, places, was, symbols, wrapped)
+    changed = [arg for arg, i in inputs.items() if any(len(o.data) != before[id(o)] for o in i.objects)]
+
+    final = work / 'final'
+    final.mkdir()
+    for area, content in scripts(at, sections, areas, bounds, places).items():
+        include(final, area, content)
+    (final / 'far.S').write_text(asm)
+    subprocess.run([cc, '-c', '-mcpu=arm926ej-s', final / 'far.S', '-o', final / 'far.o'],
+                   check=True)
+    if ret := run(final, [*slots, final / 'far.o'], 'image.elf', changed):
+        print('layout: the places did not hold: see doc/image-layout.md "When the link fails"',
+              file=sys.stderr)
+        return ret
+    got, _ = read_map(final / 'image.map')
+    wrong = [s for s, (area, address, size) in sections.items() if size and area in AREAS and
+             got.get(s, (0, 0))[1] != at.get(s, address)]
+    if wrong:
+        raise Error(f'{len(wrong)} sections are not at their places, {wrong[0]} among them')
+    known = keys({s: sections[s] for s in at}, unique)
+    was = adopt(was, set(known.values()))
+    moved = sum(sections[s][2] for s in at if places[known[s]] != was.get(known[s]))
+    (out / 'layout.txt').write_text(render(places))
+    if was:
+        print(f'layout: {moved} bytes at new places', flush=True)
+    mapped = next((a[len('-Wl,-Map='):] for a in command if a.startswith('-Wl,-Map=')), None)
+    if mapped:
+        original = {str(p): arg for arg, p in paths.items()}
+        content = re.sub(re.escape(str(work)) + r'/\d{3}/[^\s()]+',
+                         lambda m: original.get(m[0], m[0]), (final / 'image.map').read_text())
+        Path(mapped).write_text(re.sub(r'\.?~\d+\b', '', content))
+    shutil.move(final / 'image.elf', elf)
+    shutil.rmtree(work)
+    return 0
+
+
+# --- Commands ------------------------------------------------------------------------------------
+
+def save(a):
+    LAYOUTS.mkdir(exist_ok=True)
+    for build in a.builds:
+        source = build / 'sdk/slots/layout.txt'
+        if not source.exists():
+            continue
+        target, content = LAYOUTS / f'{build.name}.txt', source.read_text()
+        parse(content)
+        if target.exists() and target.read_text() == content:
+            print(f'{target.name}: unchanged')
+        else:
+            target.write_text(content)
+            print(f'{target.name}: written')
+    return 0
+
+
+def diff(a):
+    old, new = a.old.read_bytes(), a.new.read_bytes()
+    count, changed, quiet = 0, [], 0
+    for at in range(0, len(new), a.block):
+        count += 1
+        x, y = old[at:at + a.block].ljust(a.block, b'\xff'), new[at:at + a.block].ljust(a.block, b'\xff')
+        if x != y:
+            changed.append(at)
+            quiet += sum(p != q for p, q in zip(x, y)) < 4096
+    print(f'{len(changed)} of {count} blocks ({len(changed) * a.block >> 10} KiB), {quiet} of them '
+          'with under 4 KiB of changes')
+    return 0
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    sub = p.add_subparsers(dest='cmd', required=True)
+    sp = sub.add_parser('save')
+    sp.add_argument('builds', type=Path, nargs='+')
+    sp.set_defaults(run=save)
+    sp = sub.add_parser('diff')
+    sp.add_argument('old', type=Path)
+    sp.add_argument('new', type=Path)
+    sp.add_argument('--block', type=lambda x: int(x, 0), default=0x20000)
+    sp.set_defaults(run=diff)
+    a = p.parse_args()
+    try:
+        return a.run(a)
+    except Error as exc:
+        print(f'layout: {exc}', file=sys.stderr)
+        return 1
+
+
+if __name__ == '__main__':
+    sys.exit(main())

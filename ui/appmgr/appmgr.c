@@ -28,10 +28,10 @@
 #endif
 #include "ui/core.h"
 #include "ui/sounds.h"
+#include "ui/build.h"
 #include "ui/t9.h"
 #include "ui/port.h"
 #include "screenshot.h"
-#include "fw89_build.h"
 #include "module.h"
 #include "sdk_port.h"
 #include <platform/board.h>
@@ -937,7 +937,7 @@ static void home_body(fw89_screen *s, lv_obj_t *body) {
 		snprintf(buf, sizeof(buf), "Siemens %s", device.model);
 		ui_label(c, UI_T_TITLE, UI_C_TEXT, buf);
 		ui_label(c, UI_T_TITLE, UI_C_TEXT, "FW89");
-		ui_label(c, UI_T_CAPTION, UI_C_TEXT2, FW89_BUILD_COMMIT);
+		ui_label(c, UI_T_CAPTION, UI_C_TEXT2, ui_build_commit);
 		if (S66_RAM_UI) {
 			char amount[40];
 			ui_free_text(amount, sizeof(amount), ui_heap_free());
@@ -1179,7 +1179,7 @@ static void menu_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	r->app = a->def->id;
 	r->label = ui_tr(a->def->name);
 	if (UI_SHELL_ONLY)
-		r->sub = a->def->create ? FW89_BUILD_COMMIT : ui_tr("ui.unavailable");
+		r->sub = a->def->create ? ui_build_commit : ui_tr("ui.unavailable");
 }
 
 bool ui_static_launcher(const fw89_screen *s) {
@@ -2283,6 +2283,9 @@ void ui_appmgr_init(void) {
 #ifdef FW89_CJK_PACKAGE
 	ui_cjk_start();
 	ui_emoji_start();
+#endif
+#ifdef FW89_ICONS_PACKAGE
+	ui_icons_start();
 #endif
 #ifdef FW89_T9_PACKAGES
 	t9_start();

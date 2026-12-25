@@ -566,8 +566,9 @@ the stock firmware checks at boot. See [storage.md](storage.md#sieffs-the-phones
 
 An installed image mounts the stock's three volumes in place, or FW89's one volume over the whole
 data region. An entirely erased region is formatted; any other content that isn't recognised is
-neither mounted nor written. Files that are part of the image (the MIDP classes, the icon packs) are
-a ROMFS on `/rom`, read from the image's own bytes, so nothing is copied to `/data` at start. See
+neither mounted nor written. FW89's own files (the MIDP classes, the icon packs) are read where they are
+in the flash, so nothing is copied to `/data` at start: from their packages (D153), or in a RAM boot,
+which has none, from a ROMFS on `/rom` in the image. See
 [storage.md](storage.md#file-systems).
 
 ## D69. The S68 is a board of its own, in the S75's image
@@ -1346,13 +1347,13 @@ Details: [ui/themes.md](ui/themes.md).
 FW89 reads 7cmOS's `.7cicons` files as they are, like its colour schemes (D148). Its own icons stay
 fonts: they follow the text colour and need no memory, and an icon a pack lacks is always there.
 
-- **Four free sets are in the image** (Fluent Emoji, Lucide, Pixelarticons, Tango), so that there is a
-  choice without a file. They are `.7cicons` files in `/rom`: the same reader and lists as installed
-  ones, no copy in `/data` that a reset or an update must look after, and nothing to delete. A package
-  in the apps area could be removed and would need installing.
+- **Four free sets come with FW89** (Fluent Emoji, Lucide, Pixelarticons, Tango), so that there is a
+  choice without a file. They are `.7cicons` files in the default package `icons`: the same reader and lists
+  as installed ones, and no copy in `/data` that a reset or an update must look after. Without the package
+  the icons are FW89's.
 - **They are chosen by licence first:** public domain, MIT, ISC, Apache-2.0, BSD or CC BY, checked in the
   set's own licence file at the vendored version. No brands' logos and nothing of a phone maker.
-- **They hold only their screen's sizes,** which costs an image about 0.35 MB instead of 0.65 MB.
+- **They hold only their screen's sizes,** which costs about 0.35 MB instead of 0.65 MB.
 - 7cmOS's built-in packs aren't in FW89. A file that falls back on one gets FW89's icons.
 - No trial before keeping, unlike a colour scheme: icons don't make the screen unreadable.
 - `struct fw89_row` has a field for the app a row stands for, so the pictures are the firmware's and an
@@ -1393,7 +1394,8 @@ firmware update leaves the installed packages as they are instead of relinking t
 time and wears the flash.
 
 - **Slots with room to spare, not a jump table:** the calls stay direct. A function that outgrows its
-  slot gets a jump there, which costs that function alone a few cycles.
+  slot gets a larger one when the change is merged, and the packages that call it are relinked. Until
+  then a jump in the old one leads to it.
 - **Sized slots in one place, not equal ones over the whole flash:** half of the functions are under 50
   bytes, and starts at a fixed step of a power of two would share a few cache sets.
 - **Names and relocations stay in the records.** They let the store move a package, give it back as a
@@ -1402,3 +1404,23 @@ time and wears the flash.
   concerns only the packages that call it.
 
 Details: [apps-store.md](apps-store.md#fixed-slots).
+
+## D153. An update rewrites little of the flash
+
+**Decision (owner, 2026-12-25):** everything in an image keeps its address from one version to the next, so
+that an update writes only the erase blocks with changes. A linker alone moves nearly everything with
+every change: an update of the S75 wrote its whole 5.6 MB.
+
+- **The places are in the repository** (`sdk/layout/`), not taken from an earlier build: a build needs
+  nothing but the sources, and two machines make the same image.
+- **They are recorded when a branch is merged,** from builds of every image. Branches place what is new by
+  themselves, without an error or a manual step, and so don't conflict in these files.
+- **What outgrows its place moves to a new one,** without a jump at the old: its callers change, but the
+  call stays direct. Room to spare makes that rare, and new places share erase blocks. The images are
+  7–9 % larger for it, and take about 90 KB more RAM.
+- **Data that grows is in packages:** Java's classes in `j2me`, the icon packs in `icons`, 1 MB that the
+  core no longer carries and an update of the core doesn't touch.
+- **The commit and the date are in the first block,** which changes anyway.
+- **The linker still does the linking.** A tool prepares its inputs and its script and checks the result.
+
+Details: [image-layout.md](image-layout.md).

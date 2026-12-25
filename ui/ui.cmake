@@ -61,6 +61,7 @@ set(FW89_UI_SOURCES
 	${FW89_UI_DIR}/sdk/sounds.c
 	${FW89_UI_DIR}/sdk/alarm.c
 	${FW89_UI_DIR}/sdk/ringtone_pick.c
+	${FW89_UI_DIR}/sdk/build.c
 	${FW89_UI_DIR}/sdk/clock.c
 	${FW89_UI_DIR}/sdk/sntp.c
 	${FW89_UI_DIR}/appmgr/ussd.c

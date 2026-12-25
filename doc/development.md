@@ -399,8 +399,8 @@ javad ([java.md](java.md)), which makes the image GPL-2.0 as a whole.
   build: another phoneME commit, other patches, board, NuttX export headers or Java port sources.
 - `tools/java/build_midp.py` compiles `services/java/midp/src` (JDK 8's javac, `-source 1.4`, class
   files of format 45.3, phoneME's preverifier) into `build/midp20/midp20.jar`, which every image
-  shares, one image at a time (`build/midp20.lock`). The image carries the jar on `/rom`
-  (`tools/romfs.py`); `build_midp.py --check` fails when the jar is not what the sources build.
+  shares, one image at a time (`build/midp20.lock`). It is a file of the `j2me` package, in a RAM boot
+  of `/rom` (`tools/romfs.py`); `build_midp.py --check` fails when the jar is not what the sources build.
 - `tools/java/build_midlets.py` builds FW89's test jars (`test/java/*.jar`; `--check` compares).
 
 `flash --data-dir DIR` takes jars from `DIR/java/`: a `.jar` with a `.jad` naming `Main-Class` is a

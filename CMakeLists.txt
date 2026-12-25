@@ -38,6 +38,10 @@ include_directories(SYSTEM "${NUTTX_EXPORT}/include")
 add_compile_options(-nostdinc "SHELL:-isystem ${gcc_include}")
 add_compile_definitions(__NuttX__)
 
+# __FILE__ in the Osmocom logs and asserts: no folders of the machine that builds.
+add_compile_options("-fmacro-prefix-map=${FW89_ROOT}/=" "-fmacro-prefix-map=${CMAKE_BINARY_DIR}/="
+	"-fmacro-prefix-map=${FW89_ROOT}/build/osmocom-src/=")
+
 set(CMAKE_C_FLAGS_RELEASE "-Os -g -DNDEBUG")
 set(CMAKE_C_FLAGS_DEBUG "-Og -g -DFW89_DEBUG=1 -DSIEGSM_DEBUG=1")
 
@@ -220,6 +224,10 @@ if(NOT FW89_RAMBOOT AND NOT FW89_SGOLD_SHELL)
 	set(FW89_CJK_PACKAGE ON)
 	set(FW89_T9_PACKAGES ON)
 endif()
+# The icon packs as the "icons" package's files (ui/theme/icons.c); a RAM boot has them on /rom.
+if(NOT FW89_RAMBOOT AND NOT FW89_SGOLD_SHELL)
+	set(FW89_ICONS_PACKAGE ON)
+endif()
 # Ogg Vorbis and AMR-WB in the "codecs" library package (D131; services/audiod/decoder).
 if(NOT FW89_RAMBOOT AND NOT FW89_SGOLD_SHELL)
 	set(FW89_DEC_LIBRARY ON)
@@ -335,9 +343,21 @@ list(JOIN nuttx_libs "\" \"" nuttx_libs_quoted)
 set(slots_link)
 set(slots_deps)
 if(FW89_SLOTS)
-	set(slots_deps "${FW89_ROOT}/tools/sdk/slots.py" "${FW89_ROOT}/sdk/slots.txt"
+	# Everything else keeps its place too, from one version to the next (doc/image-layout.md).
+	set(layout "${FW89_ROOT}/sdk/layout/${FW89_BOARD}.txt")
+	if(CMAKE_BUILD_TYPE STREQUAL "Debug")
+		set(layout "${FW89_ROOT}/sdk/layout/${FW89_BOARD}-debug.txt")
+	endif()
+	set(erase_block 0x20000)
+	if(FW89_BOARD STREQUAL "sgold2-240x320")
+		set(erase_block 0x40000)
+	endif()
+	set(slots_deps "${FW89_ROOT}/tools/sdk/slots.py" "${FW89_ROOT}/tools/sdk/layout.py" "${FW89_ROOT}/sdk/slots.txt"
 		"${FW89_OUT}/sdk/exports.txt" "${FW89_OUT}/sdk/exports-firmware.txt")
-	set(slots_link "\"${FW89_PYTHON}\" \"${FW89_ROOT}/tools/sdk/slots.py\" link --out \"${FW89_OUT}/sdk/slots\" --ldscript \"${FW89_LDSCRIPT}\" --names \"${FW89_OUT}/sdk/exports.txt\" \"${FW89_OUT}/sdk/exports-firmware.txt\" --")
+	if(EXISTS "${layout}")
+		list(APPEND slots_deps "${layout}")
+	endif()
+	set(slots_link "\"${FW89_PYTHON}\" \"${FW89_ROOT}/tools/sdk/slots.py\" link --layout \"${layout}\" --block ${erase_block} --out \"${FW89_OUT}/sdk/slots\" --ldscript \"${FW89_LDSCRIPT}\" --names \"${FW89_OUT}/sdk/exports.txt\" \"${FW89_OUT}/sdk/exports-firmware.txt\" --")
 endif()
 set(CMAKE_C_LINK_EXECUTABLE
 	"${slots_link} <CMAKE_C_COMPILER> <FLAGS> <CMAKE_C_LINK_FLAGS> <LINK_FLAGS> \"${NUTTX_HEAD_OBJ}\" <OBJECTS> -o <TARGET> -Wl,--start-group <LINK_LIBRARIES> \"${nuttx_libs_quoted}\" -Wl,--end-group")

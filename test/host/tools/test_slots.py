@@ -123,7 +123,7 @@ class Link(unittest.TestCase):
 
     def released(self, **kw):
         first = self.link(**kw)
-        self.assertIn('no fixed slot yet', self.stderr)
+        self.assertIn('new exports', self.stderr)
         self.assign()
         self.assertEqual(self.link(**kw), first)
         self.assertEqual(self.stderr, '')
@@ -147,8 +147,16 @@ class Link(unittest.TestCase):
 
     def test_outgrown(self):
         first = self.released()
-        self.assertEqual(self.link(small=40, fast=60), first)
+        self.assertEqual(self.link(small=40, fast=40), first)
         self.assertEqual((self.how('small'), self.how('fast')), ('jump', 'jump'))
+        # Recorded, both get larger slots, and no other moves.
+        before = self.slots.read_text()
+        self.assign()
+        second = self.link(small=40, fast=40)
+        # The one SDRAM slot grows where it is.
+        self.assertEqual({n for n in first if first[n] != second[n]}, {'fw89_slot_small'})
+        self.assertEqual((self.how('small'), self.how('fast')), ('body', 'body'))
+        self.slots.write_text(before)
         # Smaller again: back in its slot.
         self.assertEqual(self.link(), first)
         self.assertEqual(self.how('small'), 'body')

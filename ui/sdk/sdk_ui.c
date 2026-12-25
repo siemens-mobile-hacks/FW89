@@ -47,9 +47,9 @@
 #include <fw89/timer.h>
 
 #include "clock.h"
-#include "fw89_build.h"
 #include "sdk_port.h"
 #include "history.h"
+#include "ui/build.h"
 #include "ui/core.h"
 #include "ui/sounds.h"
 #include "ui/ui.h"
@@ -1674,9 +1674,9 @@ void fw89_device_info(struct fw89_device *out) {
 	out->slider = dev.slider;
 	snprintf(out->version, sizeof(out->version), "%s", UI_FW_VERSION + strlen("FW89 "));
 	snprintf(out->commit, sizeof(out->commit), "%s",
-	        ui_test.build_fixed ? "0000000" : FW89_BUILD_COMMIT);
+	        ui_test.build_fixed ? "0000000" : ui_build_commit);
 	snprintf(out->built, sizeof(out->built), "%s",
-	        ui_test.build_fixed ? "2026-12-06" : FW89_BUILD_DATE);
+	        ui_test.build_fixed ? "2026-12-06" : ui_build_date);
 	platform_imei_from(out->imei, NULL);
 }
 

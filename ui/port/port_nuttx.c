@@ -566,6 +566,10 @@ static void *ui_thread(void *arg) {
 #ifdef FW89_CJK_PACKAGE
 		ui_cjk_busy(true);
 #endif
+#ifdef FW89_ICONS_PACKAGE
+		if (!ui_core_paused() && !frozen)
+			ui_icons_follow();
+#endif
 #ifdef FW89_ERASE_DRIVES
 		if (!frozen && ui_format_pending()) {
 			ui_format_run(keys_fd, wdt, bus);

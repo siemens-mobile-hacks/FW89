@@ -146,7 +146,8 @@ FW89/
 ### Image layout
 
 FW89 is linked at **0xA0080000** on the SGOLD2 phones, the stock firmware's slot, and runs in place
-(XIP) from NOR; the SGOLD layouts are in [hw/sgold-flash.md](hw/sgold-flash.md).
+(XIP) from NOR; the SGOLD layouts are in [hw/sgold-flash.md](hw/sgold-flash.md). Everything keeps its
+address from one version to the next ([image-layout.md](image-layout.md)).
 The header carries both entry forms seen in stock firmware: the EL71 jumps through the pointer at
 0x38, while the S75's stock pointer leads to a trampoline at 0x00.
 
@@ -388,7 +389,7 @@ Which volumes are mounted, how files are written and what is repaired is in
   with long names at `/card`, mounted and unmounted by storaged. The card is found by probing it at
   boot and on every card-detect edge (D25; [hw/mmci.md](hw/mmci.md)). Phones without a slot, such as
   the S68, keep media in `/data`, and the UI must not assume a card.
-- `/rom` is the image's own read-only files (ROMFS, `fw89_rom.c`), `/app` the installed packages'.
+- `/app` is the installed packages' read-only files, `/rom` a RAM boot's own (ROMFS, `fw89_rom.c`).
 - **USB:** on SGOLD2, powerd signals cable changes to storaged, whose worker offers the card and
   FAT16 views of the internal volumes as mass storage and publishes its state on the bus for
   `apps/usb` ([usb.md](usb.md)).

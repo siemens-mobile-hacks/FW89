@@ -1,6 +1,6 @@
 # Icon packs
 
-An icon pack replaces icons of FW89. Some are part of the image; others are installed from `.7cicons`
+An icon pack replaces icons of FW89. Some come with FW89; others are installed from `.7cicons`
 files. The format is 7cmOS's (MIT), so a pack made for 7cmOS installs in FW89 as it is.
 
 ## Using them
@@ -20,7 +20,7 @@ Options installs a file, and shows, exports or deletes a pack. The image's packs
 replaced by a file. Centre on a `.7cicons` file in Files opens the same installer; the pack is then in
 use.
 
-## The packs of the image
+## FW89's packs
 
 | Pack | Look | Groups | Licence |
 |---|---|---|---|
@@ -115,13 +115,16 @@ An icon that no pack in the chain has is FW89's own.
 | Reader of the file, without the UI | `ui/theme/icon_pack.c` |
 | Installed packs, the choice, the pictures in memory, drawing | `ui/theme/icons.c` |
 | Settings' screens | `apps/settings/icon_packs.c` |
-| The image's packs | `assets/icons/packs`, `tools/ui/icon_packs.py`, `ui/icon_packs.cmake` |
+| FW89's packs | `assets/icons/packs`, `tools/ui/icon_packs.py`, `ui/icon_packs.cmake` |
 | Calls for FW89's own apps | `fw89/system/icon_packs.h`; `fw89_row.app` in `fw89/ui.h` for a list of apps |
 
-- **The image's packs are files, too:** `/rom/ID.7cicons`, read where they are in the flash
-  ([../storage.md](../storage.md#file-systems)). Their ids start with `fw89.`, such as
-  `fw89.tango.apps`. The image's pack goes before an installed one with the same id. An update brings
-  its own packs, as they are part of the image.
+- **FW89's packs are files, too,** of the default package `icons`: `/app/share/icons/ID.7cicons`, read
+  where they are in the flash ([../apps-store.md](../apps-store.md#app-the-packages-as-files)); in a RAM
+  boot `/rom/ID.7cicons`. Their ids start with `fw89.`, such as `fw89.tango.apps`. FW89's pack goes before
+  an installed one with the same id.
+- **The package can't be read while the store writes,** and may be installed or removed at any time. The
+  UI pins its library (`ui/theme/icons_package.c`) to learn when it is there again, and then loads the
+  packs in use anew if they changed or a picture couldn't be read. Until then FW89's own icons are shown.
 - Installed files are `/data/fw89var/settings/icons/ID.7cicons`, as they came. The choices are the
   settings `icons_apps`, `icons_system` and `icons_status` in the namespace `system`.
 - **Installing decodes every picture first,** so a broken one is found before the pack is used. That
@@ -136,7 +139,7 @@ An icon that no pack in the chain has is FW89's own.
 - `ui_icon()` keeps its label and draws the picture over it, so layout doesn't depend on the pack.
   Without a pack nothing is added.
 
-### Making the image's packs
+### Making FW89's packs
 
 [packs.toml](../../assets/icons/packs/packs.toml) names, for each set and group, the set's picture for
 an icon of FW89, and the sizes of each screen. Beside it each set has its SVGs as they came, `LICENSE`

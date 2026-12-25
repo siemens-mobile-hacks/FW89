@@ -127,6 +127,10 @@ void ui_app_icon_stop(lv_obj_t *obj);
    choice (ui/sdk/sdk_ui.c). */
 void ui_icons_load(enum fw89_icon_group group, const char *id);
 int ui_icons_store(enum fw89_icon_group group, const char *id);
+/* The icons package (FW89_ICONS_PACKAGE): start once the store is mounted, before the first screen,
+   then follow in each round of the UI's loop. */
+void ui_icons_start(void);
+void ui_icons_follow(void);
 void ui_set_text_color(lv_obj_t *obj, enum ui_color c, lv_opa_t opa);
 void ui_set_bg(lv_obj_t *obj, enum ui_color c, lv_opa_t opa);
 /* The background of a part of the screen, if it isn't the screen's. */

@@ -159,11 +159,13 @@ endfunction()
 
 # Finishes package NAME from its module ELF (VERSION): the module itself, or the .pkg89 with its
 # licence texts. Sets OUT to that file and adds its name to the image's default packages
-# (FW89_PACKAGE_FILES, OUT/packages/packages.txt).
+# (FW89_PACKAGE_FILES, OUT/packages/packages.txt). The files of the global property
+# FW89_PACKAGE_RES_<name> go into it too: /app/share/<name> on the phone.
 function(fw89_package_finish name elf version out)
 	set(dir "${FW89_OUT}/packages")
 	get_property(extra GLOBAL PROPERTY FW89_PACKAGE_EXTRA_${name})
-	if(NOT name IN_LIST FW89_PACKAGE_NOTICES AND NOT extra)
+	get_property(files GLOBAL PROPERTY FW89_PACKAGE_RES_${name})
+	if(NOT name IN_LIST FW89_PACKAGE_NOTICES AND NOT extra AND NOT files)
 		get_filename_component(file "${elf}" NAME)
 		set_property(GLOBAL APPEND PROPERTY FW89_PACKAGE_FILES "${file}")
 		set(${out} "${elf}" PARENT_SCOPE)
@@ -174,6 +176,10 @@ function(fw89_package_finish name elf version out)
 	if(name IN_LIST FW89_PACKAGE_NOTICES)
 		set(res --res "LICENSES.txt=${lic}")
 	endif()
+	foreach(f IN LISTS files)
+		get_filename_component(base "${f}" NAME)
+		list(APPEND res --res "${base}=${f}")
+	endforeach()
 	add_custom_command(OUTPUT "${dir}/${name}.pkg89"
 		COMMAND "${CMAKE_COMMAND}" -E make_directory "${dir}/obj/${name}"
 		COMMAND ${FW89_PYTHON} "${FW89_ROOT}/tools/licenses/gen_licenses.py" --package ${name}
@@ -181,7 +187,7 @@ function(fw89_package_finish name elf version out)
 		COMMAND "${CMAKE_COMMAND}" -E rm -f "${dir}/${name}.elf" "${dir}/${name}.so"
 		COMMAND ${FW89_PYTHON} "${FW89_ROOT}/tools/sdk/fw89pkg.py" pkg -o "${dir}/${name}.pkg89"
 			--name ${name} --version ${version} ${res} "${elf}" ${extra}
-		DEPENDS "${elf}" ${extra} "${FW89_ROOT}/tools/licenses/licenses.toml"
+		DEPENDS "${elf}" ${extra} ${files} "${FW89_ROOT}/tools/licenses/licenses.toml"
 			"${FW89_ROOT}/tools/licenses/gen_licenses.py" "${FW89_ROOT}/tools/sdk/fw89pkg.py"
 		COMMENT "Package ${name}.pkg89" VERBATIM)
 	set_property(GLOBAL APPEND PROPERTY FW89_PACKAGE_FILES "${name}.pkg89")
@@ -355,6 +361,7 @@ if(TARGET fw89_javavm)
 	add_custom_target(fw89_javavm_elf DEPENDS "${elf}")
 	add_dependencies(fw89_javavm_elf fw89_sdk_dir)
 	set_property(GLOBAL PROPERTY FW89_PACKAGE_EXTRA_j2me "${elf}")
+	set_property(GLOBAL PROPERTY FW89_PACKAGE_RES_j2me "${FW89_ROOT}/build/midp20/midp20.jar")
 	set_property(GLOBAL PROPERTY FW89_PACKAGE_USES_j2me javavm)
 	set_property(GLOBAL PROPERTY FW89_PACKAGE_EXTRA_TARGET_j2me fw89_javavm_elf)
 endif()

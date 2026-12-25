@@ -154,7 +154,7 @@ persists.
 | `/data` | sieffs (stock volume `FFS_0`, on SGOLD `FFS`, or one FW89 volume over the whole data region) | the user's files and `/data/fw89var` |
 | `/cache`, `/config` | sieffs (stock `FFS_1`, `FFS_2`; on SGOLD `FFS_B`, `FFS_C`) when the stock's volumes are there | the stock's; FW89 keeps nothing there |
 | `/card` | FAT with long UTF-8 names | the memory card |
-| `/rom` | ROMFS | files that are part of the image: FW89's MIDP classes and the icon packs ([ui/icon-packs.md](ui/icon-packs.md)) |
+| `/rom` | ROMFS | only in a RAM boot, which has no apps area: FW89's MIDP classes and the icon packs, else in the packages `j2me` and `icons` |
 | `/app` | `fw89_appfs.c` | installed packages, read-only ([apps-store.md](apps-store.md#app-the-packages-as-files)) |
 | `/tmp` | tmpfs | temporary files |
 

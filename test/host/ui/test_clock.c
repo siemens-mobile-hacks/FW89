@@ -20,6 +20,7 @@ time_t test_time(time_t *t);
 #undef clock_settime
 #undef clock_gettime
 #undef time
+const char ui_build_date[] = "2026-12-06";
 #undef NDEBUG
 #include <assert.h>
 #include <string.h>

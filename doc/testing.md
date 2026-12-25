@@ -20,7 +20,9 @@ The full `scripts/check.sh` runs once per finished branch, merged with current m
 release; who runs it is in [../AGENTS.md](../AGENTS.md). Rerun only its failed tests
 (`CHECK_TESTS="…" CHECK_BOARDS="…" scripts/check.sh build emu`) until they pass. Screenshot goldens
 of an intended change are regenerated once, at the end of the work (`--update-goldens` of the tests
-involved). Repeated runs to measure a rate (a boot loop, ten passes of a flaky test) belong at the
+involved). After the merge
+`scripts/save-layout.sh` records where the images have everything ([image-layout.md](image-layout.md#recording-the-places)).
+Repeated runs to measure a rate (a boot loop, ten passes of a flaky test) belong at the
 end too, or to a diagnosis that needs them.
 
 ```sh

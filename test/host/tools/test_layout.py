@@ -1,0 +1,252 @@
+# SPDX-License-Identifier: MIT
+"""tools/sdk/layout.py: a small image linked with everything at its own place, then changed as a
+firmware update would change it: only what changed may move or differ."""
+import contextlib
+import io
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(ROOT / 'tools/sdk'))
+import layout  # noqa: E402
+import slots  # noqa: E402
+
+CC = shutil.which('arm-none-eabi-gcc')
+QEMU = shutil.which('qemu-arm')
+
+# SDRAM is out of a call's reach from the flash, as on the phone.
+SCRIPT = '''
+MEMORY { flash (rx) : ORIGIN = 0x10000, LENGTH = 1M
+         sdram (rwx) : ORIGIN = 0x8000000, LENGTH = 1M }
+ENTRY(_start)
+SECTIONS {
+  .text : {
+    INCLUDE layout-boot.ld
+    *libcore.a:boot.o(.text .text.*)
+    _fw89_layout_boot_end = .;
+    . = 0x1000;
+    INCLUDE slots-flash.ld
+    INCLUDE layout-text.ld
+    EXCLUDE_FILE(*libcore.a:fast.o) *(.text .text.*)
+    *(.rodata .rodata.*)
+  } > flash
+  .sdram_text : ALIGN(4096) {
+    INCLUDE slots-sdram.ld
+    INCLUDE layout-sdram_text.ld
+    *libcore.a:fast.o(.text .text.*)
+  } > sdram
+  .data : { INCLUDE layout-data.ld
+            *(.data .data.*) } > sdram
+  .bss : ALIGN(4096) { INCLUDE layout-bss.ld
+         *(.bss .bss.*) } > sdram
+}
+'''
+
+FAST = '''
+int from_flash(int);
+int plain_fast(int x) { return x * 3; }
+int fast(int x) { return from_flash(x) + 1; }
+'''
+ONE = '''
+int fast(int); extern int count;
+static char buffer[64];
+static int calls = 5;
+__attribute__((noinline)) static int hidden(int x) { %(hidden)s return x + calls; }
+int from_flash(int x) { return x + 10; }
+const char *title(void) { return "a title"; }
+const char *name(int i) { return i ? "%(string)s" : "another"; }
+int one(int x) { calls++; buffer[x] = 7; count += buffer[x]; return hidden(fast(x)); }
+'''
+MAIN = '''
+int one(int); int two(int); int plain_fast(int); extern int count;
+const char *title(void); const char *name(int);
+%(refs)s
+int main_(void) {
+	if (one(1) != 18) return 1;
+	if (two(2) != 104) return 2;
+	if (plain_fast(4) != 12) return 3;
+	if (count != 107) return 4;
+	if (title()[2] != 't' || name(0)[1] != 'n') return 5;
+	return 0;
+}
+__attribute__((naked, target("arm"))) void _start(void) {
+	__asm__("bl main_\\n mov r7, #1\\n svc 0");
+}
+'''
+
+
+def grow(n):
+    return ''.join(f'__asm__ volatile("add %0, #{i % 200 + 1}\\n sub %0, #{i % 200 + 1}" : "+l"(x));'
+                   for i in range(n))
+
+
+@unittest.skipUnless(CC, 'no arm-none-eabi-gcc')
+class Layout(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix='layout-'))
+        self.addCleanup(shutil.rmtree, self.tmp)
+        self.file = self.tmp / 'layout.txt'
+        self.count = 0
+
+    def link(self, hidden=0, string='one', new=False, filler=40, slotted=(), ok=True):
+        """Links the image as an update of the last recorded one; {symbol: address}."""
+        self.count += 1
+        d = self.tmp / f'{self.count}'
+        d.mkdir()
+        # An object outside a library is known by its last two folders.
+        (d / 'image/src').mkdir(parents=True)
+
+        def compile_(name, content, *flags):
+            (d / f'{name}.c').write_text(content)
+            subprocess.run([CC, '-c', '-mcpu=arm926ej-s', '-Os', '-ffunction-sections',
+                            '-fdata-sections', '-fno-common', *(flags or ['-mthumb']),
+                            d / f'{name}.c', '-o', d / f'{name}.o'], check=True)
+            return d / f'{name}.o'
+        two = 'int count = 100;\nint two(int x) { return x + 102; }\n' + ''.join(
+            f'int filler{i}(int x) {{ {grow(20)} return x + {i}; }}\n' for i in range(filler))
+        main = MAIN % {'refs': f'int filler0(int); {"int later(int);" if new else ""}'
+                       'int (*const keep[])(int) = {' +
+                       ', '.join([*(f'filler{i}' for i in range(filler)), *(['later'] * new)]) + '};\n'}
+        main = '\n'.join(f'int filler{i}(int);' for i in range(filler)) + main.replace(
+            'if (one(1)', 'if (!keep[*(volatile int *)&count - 100]) return 6;\n\tif (one(1)')
+        objects = [compile_('boot', 'int booted(int x) { return x + 1002; }'),
+                   compile_('fast', FAST, '-marm'),
+                   compile_('one', ONE % {'hidden': grow(hidden), 'string': string}),
+                   compile_('two', two),
+                   compile_('standins', '\n'.join(f'void {n}(void) {{}}' for n in slots.STANDINS))]
+        if new:
+            objects.insert(0, compile_('later', 'static int state = 3; const char *text(void) '
+                                       '{ return "later"; }\nint later(int x) { return state += x; }'))
+        lib = d / 'libcore.a'
+        subprocess.run(['arm-none-eabi-ar', 'rcs', lib, *objects], check=True)
+        (d / 'image.ld').write_text(SCRIPT)
+        (d / 'names.txt').write_text('\n'.join(['booted', *slotted]) + '\n')
+        elf = d / 'image.elf'
+        self.err = io.StringIO()
+        with mock.patch.object(sys, 'argv', [str(x) for x in (
+                'slots.py', '--slots', self.tmp / 'slots.txt', 'link', '--layout', self.file,
+                '--block', '0x1000', '--out', d / 'out', '--ldscript', d / 'image.ld', '--names',
+                d / 'names.txt', '--', CC, '-nostdlib', '-mcpu=arm926ej-s',
+                f'-T{d / "image.ld"}', '-Wl,--gc-sections', f'-Wl,-Map={d / "image.map"}',
+                compile_('main', main).rename(d / 'image/src/main.o'), '-o', elf, lib)]), contextlib.redirect_stderr(self.err):
+            status = slots.main()
+        self.assertEqual(status == 0, ok, self.err.getvalue())
+        if not ok:
+            return None
+        self.assertFalse((d / 'out/work').exists())
+        if QEMU:
+            self.assertEqual(subprocess.run([QEMU, elf]).returncode, 0)
+        self.map = (d / 'image.map').read_text()
+        shutil.copy(d / 'out/layout.txt', self.file)
+        flash = d / 'flash.bin'
+        subprocess.run(['arm-none-eabi-objcopy', '-O', 'binary', '-j', '.text', elf, flash],
+                       check=True)
+        self.flash = flash.read_bytes()
+        out = subprocess.run(['arm-none-eabi-nm', elf], check=True, capture_output=True, text=True)
+        return {n: int(a, 16) for a, _, n in map(str.split, out.stdout.splitlines())
+                if not re.match(r'__near_|_fw89_', n)}
+
+    def changed(self, before):
+        """The pages of the flash that differ from BEFORE."""
+        size = max(len(before), len(self.flash))
+        a, b = before.ljust(size, b'\xff'), self.flash.ljust(size, b'\xff')
+        return [i for i in range(0, size, 0x1000) if a[i:i + 0x1000] != b[i:i + 0x1000]]
+
+    def test_the_same_again(self):
+        first, flash = self.link(), None
+        flash, text = self.flash, self.file.read_text()
+        self.assertEqual(self.link(), first)
+        self.assertEqual(self.flash, flash)
+        self.assertEqual(self.file.read_text(), text)
+        self.assertNotIn('~', self.map)
+
+    def test_a_change_that_fits_moves_nothing(self):
+        first = self.link()
+        flash = self.flash
+        self.assertEqual(self.link(hidden=1, string='two'), first)
+        self.assertLessEqual(len(self.changed(flash)), 2)
+
+    def test_an_outgrown_function_moves_alone(self):
+        first = self.link()
+        flash, end = self.flash, len(self.flash)
+        second = self.link(hidden=60)
+        self.assertEqual({n for n in first if first[n] != second[n]}, {'hidden'})
+        self.assertLessEqual(len(self.changed(flash)), 2)
+        self.assertEqual(len(self.flash), end)
+
+    def test_a_new_file_moves_nothing(self):
+        first = self.link()
+        flash = self.flash
+        second = self.link(new=True)
+        self.assertEqual({n for n in first if first[n] != second[n]} - {'main_'}, set())
+        self.assertIn('later', second)
+        # Gone again: its place is free, and nothing else notices.
+        self.assertEqual(self.link(), first)
+        self.assertEqual(self.changed(flash), [])
+
+    def test_more_than_the_spare_room(self):
+        first = self.link()
+        flash, end = self.flash, len(self.flash)
+        second = self.link(filler=640)
+        self.assertEqual({n for n in first if first[n] != second[n]} - {'main_', 'keep'}, set())
+        self.assertGreater(len(self.flash), end)
+        self.assertEqual(len(self.flash) % 0x1000, 0)
+        self.assertEqual(self.flash[0x1000:0x1100], flash[0x1000:0x1100])
+
+    def test_new_slots_move_only_what_was_in_their_way(self):
+        first = self.link(filler=80)
+        fixed = [n for n in first if not n.startswith('fw89_slot_') and n not in slots.STANDINS]
+        second = self.link(filler=80, slotted=['filler70'])
+        self.assertEqual([n for n in fixed if first[n] != second[n]], ['filler70'])
+        # 60 slots of 256 bytes are more than the room kept for them.
+        names = [f'filler{i}' for i in range(20, 80)]
+        second = self.link(filler=80, slotted=names)
+        moved = {n for n in fixed if first[n] != second[n]} - set(names)
+        self.assertGreater(len(moved), 0)
+        end = max(v for n, v in second.items() if n.startswith('fw89_slot_')) + 256
+        table = min(v for n, v in second.items() if n.startswith('__far_text'))
+        self.assertEqual([n for n in moved if first[n] >= end and not n.startswith('__far') and
+                          not table <= first[n] < table + layout.FAR_SIZE['.text']], [])
+
+    def test_far_calls_keep_their_entries(self):
+        first = self.link()
+        far = {n for n in first if n.startswith('__far')}
+        self.assertEqual(far, {'__far_text__fast', '__far_text__plain_fast',
+                               '__far_sdram_text__from_flash'})
+        second = self.link(new=True, filler=60)
+        self.assertEqual({n: second[n] for n in far}, {n: first[n] for n in far})
+
+    def test_a_static_function_out_of_reach(self):
+        with mock.patch.dict(layout.REACH, {layout.THM_CALL: 0x5000}):
+            syms = self.link(filler=350)
+            moved = self.link(filler=350, hidden=200)
+        self.assertNotEqual(syms['hidden'], moved['hidden'])
+        self.assertTrue(any(re.fullmatch(r'__far_text_\d+_hidden', n) for n in moved), moved)
+
+    def test_a_broken_file_is_refused(self):
+        self.link()
+        self.file.write_text(self.file.read_text() + 'nonsense\n')
+        self.link(ok=False)
+        self.assertIn('layout line', self.err.getvalue())
+
+
+class Files(unittest.TestCase):
+    def test_numbers_of_the_compiler_do_not_matter(self):
+        unique = {'.bss.state.12~1': ('libx.a', 'a.o', '.bss.state.12', 1),
+                  '.bss.state.14~2': ('libx.a', 'a.o', '.bss.state.14', 1),
+                  '.text.f.isra.0~3': ('libapps.a', 'x.c.home.me.nuttx-fw89.apps.netutils.d_6.o',
+                                       '.text.f.isra.0', 1)}
+        sections = {s: ('.bss' if 'bss' in s else '.text', 0, 4) for s in unique}
+        self.assertEqual(list(layout.keys(sections, unique).values()),
+                         ['.bss libx.a a.o .bss.state', '.bss libx.a a.o .bss.state#2',
+                          '.text libapps.a x.c.apps.netutils.d.o .text.f.isra'])
+
+
+if __name__ == '__main__':
+    unittest.main()

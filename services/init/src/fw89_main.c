@@ -271,11 +271,13 @@ int fw89_main(int argc, char *argv[]) {
 	}
 #endif
 #ifdef FW89_JAVA
+#ifndef FW89_JAVA_PACKAGE
 	struct stat midp;
 	if (stat(JAVA_MIDP_JAR, &midp) == 0)
 		printf("fw89_main: midp %lu KiB in " JAVA_MIDP_DIR "\n", (unsigned long)(midp.st_size >> 10));
 	else
 		printf("fw89_main: midp FAIL %d\n", -errno);
+#endif
 	printf("fw89_main: javad %d\n", javad_start());
 	fflush(stdout);
 #endif

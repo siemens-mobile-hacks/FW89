@@ -213,7 +213,7 @@ in every image. `tools/sdk/slots.py link` runs the image's link command and fill
 
 - **A function that fits its slot lives in it.** Packages call it directly.
 - **Any other has a jump in its slot** (`ldr pc, [pc, #-4]`): one that outgrew the slot or changed its
-  instruction set, one over 512 bytes, one the boot code needs at the image's start, and the compiler's
+  instruction set, until the next merge gives it a larger one; one over 512 bytes, one the boot code needs at the image's start, and the compiler's
   helpers that share a section. Calls inside the core don't use the jump.
 - **The slot of a function that is gone** returns `-ENOSYS`. The store doesn't let a package get that
   far: the name isn't exported, so the package needs a rebuild.
@@ -228,14 +228,10 @@ in every image. `tools/sdk/slots.py link` runs the image's link command and fill
 A new slot has half the function's size to spare, at least 32 bytes, for the largest of the builds it
 was measured in, and starts on a cache line. RAM boots and the S66 shell have no apps area and no slots.
 
-**After adding an export** the build warns and gives it a provisional slot, and the host test
-`sdk.slots_check` fails. Build every image, debug and release, and record it:
-
-```
-tools/sdk/slots.py assign build/*/sdk/slots/slots.json
-```
-
-`assign` only appends. The file has a checksum, so a slot changed by hand stops the build.
+**After adding an export** there is nothing to do: the build gives it a provisional slot after the others.
+`scripts/save-layout.sh` records it when the branch is merged ([image-layout.md](image-layout.md#recording-the-places)),
+and gives functions that outgrew their slot a larger one. The packages that call those are relinked at
+the next update. The file has a checksum, so a slot changed by hand stops the build.
 `slots.py report FILE` lists the functions that outgrew their slots. `assign --relayout` lays all of
 them out anew, which is allowed: every package on a phone is then relinked once, as names and
 relocations stay in the records.
@@ -259,7 +255,7 @@ name; a public structure needs a new version.
 | videoengine, ffmpeg | `services/video/src/shim.c`, `ff.c` | a video is open; without them `video_open` returns `-ENOPKG`, with a package for another image `-ENOEXEC`; Video names each cause |
 | codecs (Ogg Vorbis, AMR-WB) | audiod's proxy decoders (`services/audiod/decoder/src/dec_library.c`) | a stream of that format plays |
 | javavm | `services/java/src/vm_library.c` | a MIDlet runs; it stays open after a VM fault |
-| cjkfont, emoji, t9en, t9ru | `fw89_store_pin` | always when installed, except during a store write |
+| cjkfont, emoji, icons, t9en, t9ru | `fw89_store_pin` | always when installed, except during a store write |
 
 While the CJK font is closed for a write, or isn't installed, its characters draw as boxes and the
 UI keeps answering keys (`ui/theme/cjk_font.c`).
@@ -394,7 +390,7 @@ made, and so what `flash` and the kit take):
 - **Apps:** music, browser, j2me, pictures, video, viewer, documents, camera, calculator, calendar,
   notes, converter, date_calc, stopwatch, countdown, alarm, gallery, world_time, recorder,
   disk_usage.
-- **Libraries:** ffmpeg, videoengine (in video), javavm (in j2me), codecs, cjkfont, t9en, t9ru.
+- **Libraries:** ffmpeg, videoengine (in video), javavm (in j2me), codecs, cjkfont, t9en, t9ru, icons (the icon packs as its files).
 
 RAM boots and the S66 shell have no apps area and keep what they include built in, except that RAM
 boots leave out Java and FFmpeg, which would take 2.5 MB of the SDRAM.

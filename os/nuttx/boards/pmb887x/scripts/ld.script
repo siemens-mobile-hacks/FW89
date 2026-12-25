@@ -103,7 +103,7 @@ MEMORY
  * Flash images: the SGOLD and S75 bootcores read the service hook's header at 0xA0080100
  * (doc/hw/uart-boot.md facts 29-31), so __start follows it at 0xA0080110. The hook and the EELITE
  * parser it calls (eelite.c, sieeeprom's reader) stay in the image's first erase block with it
- * (platform/power/bootsvc.c).
+ * (platform/power/bootsvc.c), as does what changes with every build (ui/include/ui/build.h).
  */
 #define SGOLD_BOOTSVC \
 		. = 0x100; \
@@ -112,7 +112,8 @@ MEMORY
 		KEEP(*(.head)) \
 		*libarch.a:bootsvc.o(.text .text.* .rodata .rodata.*) \
 		*libarch.a:eelite.o(.text .text.* .rodata .rodata.*) \
-		*libarch.a:sieeeprom.o(.text .text.* .rodata .rodata.*)
+		*libarch.a:sieeeprom.o(.text .text.* .rodata .rodata.*) \
+		*(.fw89.build)
 
 OUTPUT_ARCH(arm)
 ENTRY(__start)
@@ -147,6 +148,9 @@ SECTIONS
 		 * 2026-12-11 with kibab 10541 lost the last 512 bytes of every 64 KiB (boot-handover.md
 		 * fact 36), hal_irq_save among them, and the report hung after its first line.
 		 */
+#ifdef FW89_SLOTS
+		INCLUDE layout-boot.ld
+#endif
 		*libarch.a:boot.o(.text .text.* .rodata .rodata.*)
 		*libarch.a:imgcheck.o(.text .text.* .rodata .rodata.*)
 		*libarch.a:imgcheck_core.o(.text .text.* .rodata .rodata.*)
@@ -162,6 +166,9 @@ SECTIONS
 		*libgcc.a:_aeabi_uldivmod.o(.text .text.*)
 		*libgcc.a:_udivmoddi4.o(.text .text.*)
 		*libgcc.a:_clzdi2.o(.text .text.*)
+#ifdef FW89_SLOTS
+		_fw89_layout_boot_end = .;
+#endif
 #if !defined(CONFIG_FW89_RAMBOOT) && !defined(CONFIG_PMB887X_SGOLD_DIAG)
 		/*
 		 * The second copy of the service header, for the EL71, E71 and S68 bootcores, which read
@@ -179,6 +186,9 @@ SECTIONS
 		 */
 		. = FW89_SLOTS;
 		INCLUDE slots-flash.ld
+		/* Everything else at its own place (tools/sdk/layout.py, doc/image-layout.md); so in
+		 * .sdram_text, .data and .bss. */
+		INCLUDE layout-text.ld
 #endif
 #if defined(CONFIG_FW89_RAMBOOT) && !defined(CONFIG_PMB887X_SGOLD_DIAG)
 		/* fw89_rom_mount registers the paged MIDP data from the start-up thread. */
@@ -192,9 +202,9 @@ SECTIONS
 		*(.fixup)
 		*(.gnu.warning)
 #if defined(CONFIG_FW89_RAMBOOT) && !defined(CONFIG_PMB887X_SGOLD_DIAG)
-		EXCLUDE_FILE(PAGED(PAGED_FILE) LOCKED(LOCKED_FILE) *libc.a:* *libm.a:* *libgcc.a:*) *(.rodata .rodata.*)
+		EXCLUDE_FILE(PAGED(PAGED_FILE) LOCKED(LOCKED_FILE) *libc.a:* *libm.a:* *libgcc.a:*) *(.rodata .rodata.* .fw89.build)
 #else
-		*(.rodata .rodata.*)
+		*(.rodata .rodata.* .fw89.build)
 #endif
 		*(.gnu.linkonce.t.*)
 		*(.glue_7)
@@ -266,6 +276,7 @@ SECTIONS
 		_ssdram_text = ABSOLUTE(.);
 #ifdef FW89_SLOTS
 		INCLUDE slots-sdram.ld
+		INCLUDE layout-sdram_text.ld
 #endif
 		SDRAM_TEXT(SDRAM_TEXT_INPUT)
 		. = ALIGN(4096);
@@ -283,6 +294,9 @@ SECTIONS
 	.data : ALIGN(4) {
 #endif
 		_sdata = ABSOLUTE(.);
+#ifdef FW89_SLOTS
+		INCLUDE layout-data.ld
+#endif
 		*(.data .data.*)
 		*(.gnu.linkonce.d.*)
 		CONSTRUCTORS
@@ -320,6 +334,9 @@ SECTIONS
 
 	.bss (NOLOAD) : ALIGN(8) {
 		_sbss = ABSOLUTE(.);
+#ifdef FW89_SLOTS
+		INCLUDE layout-bss.ld
+#endif
 		*(.bss .bss.*)
 		*(.gnu.linkonce.b.*)
 		*(COMMON)

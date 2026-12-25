@@ -22,6 +22,7 @@ line here; one about the hardware gets it in [hw/README.md](hw/README.md).
 | Document | What it covers |
 |---|---|
 | [development.md](development.md) | setup, building, adding code, the hardware kit, worktrees |
+| [image-layout.md](image-layout.md) | why an update rewrites little of the flash: the fixed places of code and data |
 | [testing.md](testing.md) | the check script, lint, host tests, the emulator driver and its tests, gdb |
 | [debug-console.md](debug-console.md) | serial output, the debug commands, FW89's own files on the phone |
 | [emu-gaps/README.md](emu-gaps/README.md) | what the emulator doesn't model or gets wrong, one file per problem |

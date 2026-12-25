@@ -521,7 +521,9 @@ static uint32_t header32(unsigned off) {
 static void exit_info(const char *info[SIESEXIT_INFO_STRINGS]) {
 	static char version[24], git[24], built[24];
 	static const char months[] = "JanFebMarAprMayJunJulAugSepOctNovDec";
-	static const char date[] = __DATE__, time[] = __TIME__;
+	/* In the image's first block with ui/sdk/build.c's. */
+	static const char date[] __attribute__((section(".fw89.build"))) = __DATE__;
+	static const char time[] __attribute__((section(".fw89.build"))) = __TIME__;
 	uint32_t v = header32(0x48), flags = _fw89_header[0x50];
 	int month = 0;
 
