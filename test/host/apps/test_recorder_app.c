@@ -1,0 +1,316 @@
+/* SPDX-License-Identifier: MIT */
+/*
+ * Which recording the voice recorder's list focuses, and what its options act on
+ * (apps/recorder/recorder.c, included): after a recording, a rename, and the card going and
+ * coming back.
+ *
+ *   test_recorder_app WORKDIR
+ */
+#include "sdk_stand_in.h"
+
+#include <fcntl.h>
+#include <pthread.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+#include <text/text.h>
+
+static bool card_there = true;
+static fw89_event_fn on_ev;
+static unsigned focus;
+static char opened[256], asked[256];
+static void (*dialog_done)(fw89_screen *s, bool left);
+static bool (*edit_done)(fw89_screen *s, const char *text, const char **why);
+
+/* A pulled card keeps nothing more. */
+int fsync(int fd) {
+	(void)fd;
+	errno = EIO;
+	return card_there ? 0 : -1;
+}
+
+void fw89_status_get(struct fw89_status *out) {
+	memset(out, 0, sizeof(*out));
+	out->card = card_there ? FW89_CARD_MOUNTED : FW89_CARD_NONE;
+}
+int fw89_subscribe(fw89_app *app, unsigned mask, fw89_event_fn fn, void *ctx) {
+	(void)app;
+	(void)mask;
+	(void)ctx;
+	on_ev = fn;
+	return 1;
+}
+bool fw89_fs_space(const char *dir, uint64_t *avail, uint64_t *total, uint64_t *unit) {
+	(void)dir;
+	(void)unit;
+	*avail = *total = 64 << 20;
+	return true;
+}
+const char *fw89_path_ext(const char *path) {
+	const char *s = strrchr(path, '.');
+	return s ? s + 1 : "";
+}
+int fw89_collate(const char *a, const char *b) {
+	return tx_collate(a, b);
+}
+void fw89_now(struct fw89_datetime *t) {
+	*t = (struct fw89_datetime){.year = 2026, .mon = 12, .mday = 7, .hour = 14, .min = 41};
+}
+int fw89_sys_get(int id, int32_t *value) {
+	(void)id;
+	*value = 0;
+	return 0;
+}
+int fw89_open_file(const char *path) {
+	snprintf(opened, sizeof(opened), "%s", path);
+	return 0;
+}
+void fw89_app_set_label(fw89_app *app, const char *label) {
+	(void)app;
+	(void)label;
+}
+unsigned fw89_list_focus(fw89_screen *s) {
+	(void)s;
+	return focus;
+}
+void fw89_list_set_focus(fw89_screen *s, unsigned row) {
+	(void)s;
+	focus = row;
+}
+void fw89_dialog_show(fw89_screen *s, const struct fw89_dialog *d) {
+	(void)s;
+	snprintf(asked, sizeof(asked), "%s", d->name ? d->name : "");
+	dialog_done = d->done;
+}
+fw89_screen *fw89_editor_push(fw89_app *app, const struct fw89_editor_def *def, void *ctx) {
+	(void)app;
+	(void)ctx;
+	edit_done = def->done;
+	return NULL;
+}
+fw89_el fw89_panel(fw89_screen *s, int gap) {
+	(void)s;
+	(void)gap;
+	return 0;
+}
+fw89_el fw89_el_box(fw89_screen *s, fw89_el parent, unsigned flags, int gap) {
+	(void)s;
+	(void)flags;
+	(void)gap;
+	return parent;
+}
+fw89_el fw89_el_text(
+        fw89_screen *s, fw89_el parent, unsigned flags, int style, int color, const char *text) {
+	(void)s;
+	(void)flags;
+	(void)style;
+	(void)color;
+	(void)text;
+	return parent;
+}
+fw89_el fw89_el_icon(
+        fw89_screen *s, fw89_el parent, unsigned flags, uint16_t icon, int size, int color) {
+	(void)s;
+	(void)flags;
+	(void)icon;
+	(void)size;
+	(void)color;
+	return parent;
+}
+void fw89_el_set_text(fw89_screen *s, fw89_el el, const char *text) {
+	(void)s;
+	(void)el;
+	(void)text;
+}
+
+/* The microphone: silence, 20 ms at each read. */
+static uint64_t mic_us;
+int fw89_audio_capture_start(unsigned rate, unsigned buffer_ms, fw89_capture **out) {
+	(void)rate;
+	(void)buffer_ms;
+	*out = (fw89_capture *)&mic_us;
+	return 0;
+}
+long fw89_audio_capture_read(
+        fw89_capture *c, int16_t *pcm, size_t cap, uint64_t *t_us, int timeout_ms) {
+	(void)c;
+	if (!timeout_ms)
+		return 0;
+	usleep(1000);
+	memset(pcm, 0, cap * sizeof(*pcm));
+	*t_us = mic_us += 20000;
+	return (long)cap;
+}
+int fw89_audio_capture_stop(fw89_capture *c) {
+	(void)c;
+	return 0;
+}
+
+/* The phone's list keeps its focus inside the rows. */
+static void list(fw89_screen *s, unsigned count, int kind, fw89_row_fn row, unsigned first) {
+	fw89_list(s, count, kind, row, first);
+	if (focus >= count)
+		focus = count - 1;
+}
+
+#define fw89_list list
+/* An ordinary user can't have a real-time thread. */
+#define pthread_attr_setinheritsched(attr, how) ((void)(attr))
+#undef FW89_DIR_CARD
+#undef FW89_DIR_DATA
+#define FW89_DIR_CARD "card"
+#define FW89_DIR_DATA "data"
+static unsigned rescans;
+
+int fw89_media_rescan(void) {
+	rescans++;
+	return 0;
+}
+
+#include "../../../apps/recorder/recorder.c"
+
+static void key(uint8_t role) {
+	struct fw89_key k = {.type = FW89_KEY_PRESS, .role = role};
+	the_app.top->def->key(the_app.top, &k);
+}
+
+static void card(bool in) {
+	struct fw89_event ev = {.type = FW89_EV_CARD};
+	card_there = in;
+	ev.u.card.state = in ? FW89_CARD_MOUNTED : FW89_CARD_NONE;
+	on_ev(&ev, NULL);
+}
+
+static void make_recording(void) {
+	the_app.top->def->activate(the_app.top, 0);
+	CHECK(g.state == RECORDING);
+	for (int i = 0; i < 1000 && atomic_load(&g.ms) < 200; i++)
+		usleep(1000);
+	key(FW89_ROLE_SOFT_LEFT);
+	CHECK(g.state == IDLE && the_app.top == g.list);
+}
+
+/* The label of the row, as the user sees it. */
+static bool shows(unsigned i, const char *name) {
+	struct fw89_row r = {0};
+	if (i >= g.list->rows)
+		return false;
+	g.list->row(g.list, i, &r);
+	if (!strcmp(r.label, name))
+		return true;
+	fprintf(stderr, "row %u is %s, not %s\n", i, r.label, name);
+	return false;
+}
+
+static void choose(int item) {
+	key(FW89_ROLE_SOFT_LEFT);
+	sheet_chosen(g.list, item);
+}
+
+static void rename_to(const char *name) {
+	const char *why = NULL;
+	choose(1);
+	CHECK(edit_done(g.list, name, &why));
+}
+
+static void test_same_minute(void) {
+	make_recording();
+	CHECK(shows(focus, "2026-12-07 14.41.wav"));
+	make_recording();
+	CHECK(shows(focus, "2026-12-07 14.41 (2).wav"));
+	make_recording();
+	CHECK(shows(focus, "2026-12-07 14.41 (3).wav"));
+	CHECK(shows(1, "2026-12-07 14.41 (3).wav") && shows(2, "2026-12-07 14.41 (2).wav") &&
+	        shows(3, "2026-12-07 14.41.wav"));
+	choose(0);
+	CHECK(!strcmp(opened, "card/Recordings/2026-12-07 14.41 (3).wav"));
+}
+
+static void test_renamed(void) {
+	rename_to("Lecture.wav");
+	CHECK(shows(focus, "Lecture.wav") && focus == 1);
+	make_recording(); /* the free name again */
+	CHECK(shows(focus, "2026-12-07 14.41 (3).wav") && focus == 2);
+	choose(0);
+	CHECK(!strcmp(opened, "card/Recordings/2026-12-07 14.41 (3).wav"));
+	choose(2);
+	CHECK(!strcmp(asked, "2026-12-07 14.41 (3).wav"));
+	dialog_done(g.list, true);
+	CHECK(access("card/Recordings/2026-12-07 14.41 (3).wav", F_OK) != 0);
+	CHECK(access("card/Recordings/Lecture.wav", F_OK) == 0);
+	CHECK(shows(focus, "2026-12-07 14.41 (2).wav"));
+	/* Renamed out of the order: down the list. */
+	rename_to("1.wav");
+	CHECK(shows(focus, "1.wav") && focus == 3);
+}
+
+static void test_card(void) {
+	card(false);
+	CHECK(g.list->rows == 1 && focus == 0);
+	make_recording();
+	CHECK(shows(focus, "2026-12-07 14.41.wav") && !g.e[focus - 1].card);
+	/* The card's recordings come in around the focused one. */
+	card(true);
+	CHECK(g.n == 4 && shows(focus, "2026-12-07 14.41.wav") && !g.e[focus - 1].card);
+	choose(0);
+	CHECK(!strcmp(opened, "data/Recordings/2026-12-07 14.41.wav"));
+
+	/* The card goes under the options of a recording on it: they are of nothing else. */
+	focus = 1;
+	CHECK(shows(focus, "Lecture.wav"));
+	opened[0] = asked[0] = '\0';
+	key(FW89_ROLE_SOFT_LEFT);
+	card(false);
+	sheet_chosen(g.list, 0);
+	sheet_chosen(g.list, 2);
+	CHECK(!opened[0] && !asked[0]);
+	card(true);
+
+	/* Pulled while recording: the file isn't in the list, so no other recording is focused. */
+	the_app.top->def->activate(the_app.top, 0);
+	card(false);
+	CHECK(g.state == IDLE && focus == 0);
+	CHECK(!strcmp(last_error, "recorder.removed_none"));
+	card(true);
+
+	/* After a second something is on it. */
+	the_app.top->def->activate(the_app.top, 0);
+	for (int i = 0; i < 5000 && atomic_load(&g.ms) < 1400; i++)
+		usleep(1000);
+	card(false);
+	CHECK(g.state == IDLE && !strcmp(last_error, "recorder.removed"));
+	card(true);
+}
+
+static void test_delete(void) {
+	rescans = 0;
+	snprintf(g.target, sizeof(g.target), "%s/none.wav", FW89_DIR_DATA);
+	deleted(g.list, true);
+	CHECK(rescans == 0);
+	int fd = open(g.target, O_CREAT | O_WRONLY, 0644);
+	CHECK(fd >= 0 && close(fd) == 0);
+	deleted(g.list, false);
+	CHECK(access(g.target, F_OK) == 0 && rescans == 0);
+	deleted(g.list, true);
+	CHECK(access(g.target, F_OK) < 0 && rescans == 1);
+}
+
+int main(int argc, char **argv) {
+	if (argc != 2)
+		return 2;
+	mkdir(argv[1], 0755);
+	if (chdir(argv[1]) != 0 || system("rm -rf card data") != 0)
+		return 2;
+	mkdir("card", 0755);
+	mkdir("data", 0755);
+	CHECK(fw89_app_recorder.create(&the_app) == 0);
+	test_same_minute();
+	test_renamed();
+	test_card();
+	test_delete();
+	while (the_app.top)
+		fw89_screen_pop(the_app.top);
+	fw89_app_recorder.destroy(&the_app);
+	printf("%s\n", failures ? "FAIL" : "PASS");
+	return failures != 0;
+}

@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
 """The S66 FFmpeg benchmark kit in the emulator (D111): the release image with ffmpeg.elf,
-ffmpeg-hot.elf and ffbench.elf preinstalled in the apps area (fw89.py flash --package), as the
-kit's apps file has them. A 2 s QCIF clip goes into /data/Videos/ffbench in the flash copy
+ffmpeg-hot.elf, ffbench.elf and Video (its engine) preinstalled in the apps area (fw89.py flash
+--package). A 2 s QCIF clip goes into /data/Videos/ffbench in the flash copy
 (sieffsimg; the emulated S66 has no card); the main menu's Apps opens the installed ffbench app, which decodes the clip
 with both packages and ends with "ffbench: done rc=0": the store relinked nothing, the video
 service resolved both packages, and both decode the same frames. The emulator's times are not
@@ -22,6 +22,7 @@ from pathlib import Path
 
 from sgold_full import PARTS, SECTOR, Console, EMU, blocks, build_mksieffs, require, run, wait
 from sgold_shell import ROOT, monitor
+import emu  # noqa: E402  (on the path through sgold_full)
 
 
 def put(flash, tmp, clip):
@@ -64,8 +65,9 @@ def main():
         run('ffmpeg', '-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=176x144:rate=15:duration=2',
             '-c:v', 'mpeg4', '-pix_fmt', 'yuv420p', clips / 'ffbench/qcif.mp4')
         flash = tmp / 'flash.bin'
-        run(sys.executable, 'tools/fw89.py', 'flash', '--board', 's66', '--out', flash,
-            *[a for n in ('ffmpeg', 'ffmpeg-hot', 'ffbench') for a in ('--package', pkgs / f'{n}.elf')])
+        run(sys.executable, 'tools/fw89.py', 'flash', '--board', 's66', '--out', flash, '--no-default-packages',
+            *[a for n in ('ffmpeg', 'ffmpeg-hot', 'ffbench') for a in ('--package', pkgs / f'{n}.elf')],
+            '--package', ROOT / 'build/sgold-132x176/packages/video.pkg89')
         put(flash, tmp, clips / 'ffbench/qcif.mp4')
         con = Console(a.name)
         run(*EMU, 'start', a.name, '--device', 'siemens-s66', '--flash', flash, '--rw', '--serial',
@@ -74,7 +76,7 @@ def main():
             wait(con, 'fw89_main: ui 0', timeout=90)
             wait(con, 'input: END released', timeout=60)
             store = wait(con, r'store: (\d+) modules', timeout=30)
-            require(store.group(1) == '3', f'store: {store.group(0)}')
+            require(store.group(1) == '6', f'store: {store.group(0)}')
 
             def press(key):
                 before = len(con.text())
@@ -82,10 +84,16 @@ def main():
                 wait(con, r'sgold: \w+ release', before)
                 time.sleep(.3)
             start = len(con.text())
+            emu.phone_sleep(a.name, 3)
             press('down')      # on the home screen: lights the screen if powerd turned it off
+            press('f4')        # End: home, whatever the first key did
             press('kp_enter')  # the main menu
-            press('1')         # Apps, the grid's first slot
-            press('kp_enter')  # its first installed app: ffbench
+            press('7')         # Apps
+            emu.phone_sleep(a.name, 3)  # the stock's Java programs join the list
+            subprocess.run([*EMU, 'shot', a.name, out / 'apps.png'], check=True, stdout=subprocess.DEVNULL)
+            press('down')      # past CocktailManager and EmergencyPhonebook
+            press('down')
+            press('kp_enter')  # ffbench
             done = wait(con, r'ffbench: done rc=(-?\d+)', start, timeout=900)
             for line in con.text()[start:].splitlines():
                 if line.startswith('ffbench:'):

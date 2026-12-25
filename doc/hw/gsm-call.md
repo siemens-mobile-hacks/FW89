@@ -72,6 +72,19 @@ notification 0x14. Its trace A0C52624 identifies `E_SSN_CALL_IN_MPTY`.
 These indications cannot substitute for a second incoming SETUP or a
 network confirmation of a conference request.
 
+### DISCONNECT with an announcement
+
+From the code of EL71 v45, not seen on a network.
+
+| Address | Name | What it does |
+|---|---|---|
+| A0F0033A | `cc_handle_disconnect` | Reads cause and progress. With progress description 8 it stops the call's timer, starts no other, and enters call state 12 (disconnect indication). Otherwise, or after the phone's own DISCONNECT (state 11), it sends RELEASE. |
+| A0D9DE98 | `ccala_on_disconnect` | With description 8 and a speech channel (A0D9DA84) it keeps the cause as the call's release cause and connects the voice channel (A0D9DB10), also before the call was answered. It requests RELEASE at once for a call without a speech channel, on hold, in a conference or of the automatic redial. |
+| A0E2A9DA | `cc_send_release_after_disconnect` | The user's End in that state: RELEASE and its timer. |
+| A0EF2CD8 | `cc_release_disconnecting_calls` | Called for a new call (A0E06966): releases every call left in that state. |
+
+So the announcement lasts until the user ends the call or the network releases it.
+
 ### Emergency number recognition
 
 EL71 `ccala_check_exact_112_and_notify` at A09C1E0A gets the dialled

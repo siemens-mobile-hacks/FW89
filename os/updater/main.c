@@ -43,7 +43,9 @@
 #define CARD_WAIT_S   1800u
 #define NOTICE_MS     6000u
 #define FAILED_MS     120000u
+#define DONE_MS       4000u
 #define BAR_PIXELS    (320u * 16u)
+#define NUMBER_PIXELS (80u * 32u)
 /* The bar: checking is its first part, writing the rest. */
 #define CHECK_PERCENT 15u
 
@@ -51,6 +53,7 @@
 static uint8_t block[BLOCK_MAX] __attribute__((aligned(32)));
 static uint8_t window[WINDOW] __attribute__((aligned(32)));
 static uint16_t bar[BAR_PIXELS] __attribute__((aligned(32)));
+static uint16_t number[NUMBER_PIXELS] __attribute__((aligned(32)));
 
 static const struct updater_request *req;
 static struct hal_cfi_chip chips[MAX_CHIPS];
@@ -96,12 +99,59 @@ void gfx_stat_add(int stage, uint32_t us, uint32_t pixels) {
 
 /* --- The screen ----------------------------------------------------------------------------- */
 
+static uint32_t tenths[UPDATER_NUMBERS]; /* of a MB */
+
+static void show_number(enum updater_number_id id) {
+	const struct updater_digits *d = &req->digits;
+	const struct updater_number *n = &req->number[id];
+	const uint16_t *glyphs = (const uint16_t *)((const uint8_t *)req + d->px);
+	uint32_t x = n->w, left = tenths[id];
+
+	if (!screen || !d->w || !n->w || (uint32_t)n->w * d->h > NUMBER_PIXELS)
+		return;
+	for (uint32_t i = 0; i < (uint32_t)n->w * d->h; i++)
+		number[i] = req->number_bg;
+	for (unsigned place = 0; place < 3 || left; place++) {
+		unsigned glyph = place == 1 ? UPDATER_GLYPHS - 1 : left % 10;
+		uint32_t w = d->advance[glyph];
+		if (place != 1)
+			left /= 10;
+		if (w > x || w > d->w)
+			break;
+		x -= w;
+		for (uint32_t y = 0; y < d->h; y++)
+			memcpy(number + y * n->w + x, glyphs + (glyph * d->h + y) * d->w, w * 2);
+	}
+	display_flush(n->x, n->y, n->x + n->w - 1, n->y + d->h - 1, number);
+}
+
+/* Of the update's bytes, CHECKED are done with and WRITTEN of them were written. */
+static void count(uint32_t checked, uint32_t written) {
+	uint32_t now[UPDATER_NUMBERS];
+
+	now[UPDATER_NUMBER_CHECKED] = (uint32_t)((checked * 10ull + (1u << 19)) >> 20);
+	now[UPDATER_NUMBER_WRITTEN] = (uint32_t)((written * 10ull + (1u << 19)) >> 20);
+	/* Not rounded by itself: the two make up the first. */
+	now[UPDATER_NUMBER_SAME] = now[UPDATER_NUMBER_CHECKED] - now[UPDATER_NUMBER_WRITTEN];
+	for (unsigned i = 0; i < UPDATER_NUMBERS; i++)
+		if (now[i] != tenths[i]) {
+			tenths[i] = now[i];
+			show_number(i);
+		}
+}
+
 static void show(enum updater_picture_id id) {
 	const struct updater_picture *p = &req->picture[id];
 
 	if (screen && p->w)
 		display_flush(p->x, p->y, p->x + p->w - 1, p->y + p->h - 1,
 		        (const uint16_t *)((const uint8_t *)req + p->px));
+	if (id == UPDATER_PICTURE_SCREEN)
+		show_number(UPDATER_NUMBER_CHECKED);
+	if (id == UPDATER_PICTURE_WRITING || id == UPDATER_PICTURE_DONE) {
+		show_number(UPDATER_NUMBER_WRITTEN);
+		show_number(UPDATER_NUMBER_SAME);
+	}
 }
 
 static void progress(uint32_t percent) {
@@ -446,11 +496,11 @@ static void write_block(const struct hal_cfi_chip *c, uint32_t start, uint32_t s
 }
 
 static void write_files(uint32_t total) {
-	uint32_t i = 0, at = 0, done = 0, same = 0, blocks = 0;
+	uint32_t i = 0, at = 0, done = 0, written = 0, same = 0, blocks = 0;
 
 	stream_open(&req->file[0]);
 	while (i < req->nfiles) {
-		uint32_t start, size;
+		uint32_t start, size, before = done;
 		const struct hal_cfi_chip *c = chip_at(req->file[i].addr + at);
 		hal_cfi_block(c, req->file[i].addr + at, &start, &size);
 		/* What no file covers keeps its contents. */
@@ -473,14 +523,18 @@ static void write_files(uint32_t total) {
 				stream_open(&req->file[i]);
 		}
 		if (block_need((const uint8_t *)(uintptr_t)start, block, size, c->buffer_size) ==
-		        BLOCK_SAME)
+		        BLOCK_SAME) {
 			same++;
-		else
+		} else {
 			write_block(c, start, size);
+			written += done - before;
+		}
 		blocks++;
+		count(done, written);
 		progress(CHECK_PERCENT + (uint32_t)((uint64_t)done * (100 - CHECK_PERCENT) / total));
 	}
 	say("%u blocks, %u of them already right", (unsigned)blocks, (unsigned)same);
+	say("%u bytes written, %u already there", (unsigned)written, (unsigned)(done - written));
 }
 
 /* --- Start ---------------------------------------------------------------------------------- */
@@ -537,6 +591,6 @@ _Noreturn void updater_main(const struct updater_request *from, uint32_t size) {
 	progress(100);
 	show(UPDATER_PICTURE_DONE);
 	say("done");
-	hal_msleep(1500);
+	hal_msleep(DONE_MS);
 	restart();
 }

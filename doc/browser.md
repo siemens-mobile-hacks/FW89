@@ -11,7 +11,7 @@ console commands and the tests.
 |---|---|
 | **Address** (`browser/address`, the app's first screen) | the current address; *Go* (left softkey or Centre) opens the multi-tap editor with it; a line under it says what was loaded last ("836 B · 4 links") or why nothing was. Starts at `https://example.com/`. |
 | **Editor** (`browser/editor`, the UI's own) | the address, up to 255 characters; Done validates it: `http://host[:port]/path` or `https://host[:port]/path`, the scheme may be left out (then `http`), fragments are dropped, the host is lower-cased, userinfo is ignored; the port defaults to 80, or 443 for `https`. Typing it: `:` is the 14th and `/` the 13th character of key 0 (the stock's punctuation key, `.,?!'"0+-()@/:_`), or the first two symbols of the `*` sheet; `?`, `=`, `+`, `&`, `%`, `#`, `@`, `~`, `_`, `-` and `.` are on the sheet's first two rows as well. |
-| **Page** (`browser/page`) | the page as text in a scrolling view (Up/Down: three lines); the header shows the address (an ellipsis when long) and a pill with the first that applies of "2/5" when the text runs over several pages (Left/Right turn them), the HTTP status when it isn't 200 ("HTTP 404"), "https" for a page that came over TLS, and the size. *Links* (left softkey or Centre) opens a list of the numbered links (`browser/links`, up to 32: a sheet holds only 12); choosing one loads it, `http:` and `https:` alike. Right softkey or END held goes back to the address. |
+| **Page** (`browser/page`) | the page as text in a scrolling view (Up/Down: three lines); the header shows the address (an ellipsis when long) and a pill with the first that applies of "2/5" when the text runs over several pages (Left/Right turn them, each opens at its top), the HTTP status when it isn't 200 ("HTTP 404"), "https" for a page that came over TLS, and the size. *Links* (left softkey or Centre) opens a list of the numbered links (`browser/links`, up to 32: a sheet holds only 12), without the scheme and without the host when it is the page's own; choosing one loads it, `http:` and `https:` alike. Right softkey or END held goes back to the address. |
 
 A download runs on a thread behind the progress dialog (*Loading*, with *Resolving…*,
 *Connecting…*, *Securing…* for `https`, *Sending…*, *Receiving…* and the bytes so far; Cancel
@@ -25,12 +25,13 @@ certificate*, *Secure connection failed*) and then the same on the empty page sc
 with a Location is followed, up to five times, to an `http` or `https` address. Backing out of
 the page screen stops its download.
 
-What it does not do: gzip (it asks for `identity`), encodings other than UTF-8 (others pass
-through as they are), images (their `alt` text is shown in brackets), forms, frames, cookies,
-JavaScript (dropped with `<script>`), pages over 64 KiB (cut, with a note at the end), IPv6
-literals, client certificates, TLS 1.0 and 1.1 servers (refused: *Secure connection failed*),
-a way to accept a certificate that failed verification (there is none on purpose: a page that
-doesn't verify is not shown). One page at a time; no history beyond Back.
+What it does not do: gzip (it asks for `identity`), encodings besides UTF-8, Windows-1251, KOI8-R
+and -U, Latin-1 and Windows-1252 ("Unknown text encoding: big5"; see below), images (their `alt`
+text is shown in brackets), forms, frames, cookies, JavaScript (dropped with `<script>`), links that
+aren't `http` or `https` (`mailto:`, `tel:`: their text has no number), pages over 64 KiB (cut, with
+a note at the end), IPv6 literals, client certificates, TLS 1.0 and 1.1 servers (refused: *Secure
+connection failed*), a way to accept a certificate that failed verification (there is none on
+purpose: a page that doesn't verify is not shown). One page at a time; no history beyond Back.
 
 ## HTML to text (`html.c`)
 
@@ -75,11 +76,13 @@ allowed include there):
   text, `Accept-Encoding: identity`, `Connection: close`.
 - The answer: the status line and headers up to 4 KiB (Content-Length, Transfer-Encoding:
   chunked, Location, Content-Type); the body to Content-Length, chunked, or to the end of the
-  connection; at most 64 KiB (`FETCH_MAX`, `truncated` says so). Something that isn't HTTP is
+  connection, whichever comes first (a server may keep it open); at most 64 KiB (`FETCH_MAX`, `truncated` says so). A connection that ends before
+  the length or the last chunk sets `incomplete`: the page has a note at its end. Something that isn't HTTP is
   shown as it came (`status` 0).
 - Timeouts: `SO_RCVTIMEO` in 250 ms waits, so that Cancel is heard within one, and 60 s without
   a byte from the server (`FETCH_TIMEOUT_MS`) is `-ETIMEDOUT` (*No answer in time*); a reset
-  after data is the end of that page. Cancel is `-ECANCELED`. The handshake's time and the
+  after data is the end of that page. Cancel is `-ECANCELED`: the page screen says *Stopped*, not
+  that the page failed. The handshake's time and the
   answer's are each counted from their own start (the answer's from the request sent), and over
   TLS every byte the client takes from the socket counts (`fw89_tls_received`), not only whole
   records: a record is up to 16 KiB, a minute of GPRS. The 60 s are for GPRS: in the emulator's
@@ -126,9 +129,10 @@ the SDK's, so that an app needs no third-party header (the layering of `doc/arch
   (`platform/rtc.h`, `rtc_state()`): a phone whose RTC was never set, or lost its time, runs
   from the default date (2026-12-06, `doc/hw/rtc.md`) and the client refuses every
   certificate with `FW89_TLS_ERR_CLOCK` (*Clock not set: can't check the certificate*), as it
-  does for a time before 2020. The user sets the clock in Settings > Date and time
-  (`fw89_time_set` writes the RTC), or in debug builds with `fw89 time set SECONDS`; the next
-  attempt works. An automatic time source for a phone on its own is open (below).
+  does for a time before 2020. The network sets the clock when it sends its
+  time, and the user does in Settings > Date and time, by hand or from a time server
+  ([ui/README.md](ui/README.md#date-and-time)); debug builds have `fw89 time set SECONDS`. The next
+  attempt works.
 - **Random numbers**: the TLS keys and nonces come from a CTR_DRBG that the SDK seeds once from
   `/dev/urandom`, NuttX's entropy pool (`CONFIG_CRYPTO_RANDOM_POOL`: BLAKE2Xs over the
   interrupt timing it collects and the seed the board adds at start, `board_init_rngseed` in
@@ -242,7 +246,7 @@ net: OK
     text, with ASan and UBSan.
   - `apps.test_fetch` (`test/host/browser/test_fetch.c`): the client against a server of the
     test's own (Content-Length, chunked, 302, 404, HTTP/1.0 to the end of the connection, 80 KiB
-    cut at 64 KiB, not HTTP, a timeout) and against the phone's test server (`httpd.c`, the
+    cut at 64 KiB, connections that end early, not HTTP, a timeout) and against the phone's test server (`httpd.c`, the
     same code), plus connection refused, a name that resolves to nothing, Cancel, and Cancel and
     `fetch_drop` while connecting (a loopback listener with a full backlog). Over
     TLS, against a Python TLS server (`test/host/browser/tls_server.py`) with the test
@@ -257,6 +261,8 @@ net: OK
     certificate text (a self-signed, expired, SHA-1, RSA-1024 one for another host: the
     reasons cut to fit, the bracket closed); the SDK's calls
     alone. `TEST_VERBOSE=1` prints each GET's result.
+  - `apps.test_browser_app` (`test/host/apps/test_browser_app.c`): what the page screen says of a
+    failure, of Cancel and of a page that came in part.
   - `apps.tls_roots_check`, `apps.tls_fixtures_check`: the generators' `--check`.
   - `ui.browser.<board>`: `test/ui/browser.walk` in the UI runner with `--httpd PORT` (the test
     server in-process, port 18080 for the EL71 and 18081 for the S75: the port is in the
@@ -307,17 +313,15 @@ python3 tools/emu/emu.py serial NAME --send '\r' --expect 'browser: (loaded|fail
 - The ClientHello waits about 1.5 s for T3192: the phone keeps the downlink TBF that long, and
   libosmo-gprs starts no uplink TBF until it ends. Asking for the uplink TBF during T3192 (TS
   44.060 has the rules) would save it.
-- A page asked for before the PDP context is up fails at once with *No
-  such host* (the resolver has no server and no route yet). The browser can't tell a context
-  still coming up from no data service at all: the SDK has the registration state, not the
-  data connection's. Proposal: a data connection state in `struct fw89_status` (off,
-  connecting, up), and the fetch waiting in its resolving step while it is "connecting"
-  (Cancel and the 60 s heard), failing at once with a "No data connection" text when it is off.
-- The time: a phone on its own has no automatic time source. The stock phone took its clock
-  from somewhere (the network's, one would assume; nothing in `doc/hw/` says), and FW89's GSM
-  stack could set the RTC from the network once it is up; until then a user who never set the
-  clock in Settings sees *Clock not set* for every `https://` page, with no hint in the browser
-  where to set it (the Settings app's Date and time).
+- A page asked for before the PDP context is up fails at once with *No data connection* (the
+  resolver has no server; `fetch.c` then asks whether there is a route). The browser can't tell a
+  context still coming up from no data service at all: the SDK has the registration state, not the
+  data connection's. Proposal: a data connection state in `struct fw89_status` (off, connecting,
+  up), and the fetch waiting in its resolving step while it is "connecting" (Cancel and the 60 s
+  heard), failing at once when it is off.
+- The time: where the network doesn't send it, a user who never set the clock sees *Clock not set*
+  for every `https://` page, with no hint in the browser where to set it (the Settings app's Date
+  and time).
 - Entropy: the chip has no hardware RNG that FW89 knows of (`doc/hw/` has no write-up of one),
   so the TLS keys rest on interrupt timing and ADC noise collected by NuttX's entropy pool,
   which is thin on a quiet phone after a cold start. A hardware source (if the PMB887x has one:
@@ -330,6 +334,7 @@ python3 tools/emu/emu.py serial NAME --send '\r' --expect 'browser: (loaded|fail
   keeps the two together.
 - A trust store of its own would also let the user accept a certificate for a private server
   (a phone's own, a company's): there is no such way on purpose yet.
-- Pages in legacy encodings (CP1251, the S75's home market) pass through as they are, so their
-  letters beyond ASCII show wrongly; the legacy encoding setting for tags is the place to decide
-  from.
+- Other legacy encodings (`apps/browser/charset.c` has the tables). A page's encoding is the one
+  its `Content-Type` names, else a `<meta>` in its first 2 KiB. A page that is UTF-8 all through is
+  taken as such whatever name FW89 doesn't know it gives, and one that names nothing and isn't
+  UTF-8 is read as Windows-1251.

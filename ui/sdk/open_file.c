@@ -2,8 +2,12 @@
 /* What a file is by its name (fw89_file_kind, fw89/fs.h) and the app that shows it
  * (fw89_open_file, fw89/app.h). */
 #include <errno.h>
+#include <fcntl.h>
 #include <stdio.h>
+#include <string.h>
 #include <strings.h>
+#include <sys/stat.h>
+#include <unistd.h>
 
 #include <fw89/fw89.h>
 
@@ -51,15 +55,77 @@ static int open_audio(const char *path) {
 	return fw89_app_start("music", arg);
 }
 
+enum {
+	TRACK_SOUND = 1,
+	TRACK_OTHER = 2, /* a picture, or something that makes no sense */
+	ATOMS_MAX = 256
+};
+
+/* The kinds of the tracks in the MP4 atoms from pos to end, at a depth of moov/trak/mdia/hdlr.
+   Reads the atoms' headers only. */
+static unsigned tracks(int fd, uint64_t pos, uint64_t end, unsigned depth, unsigned *atoms) {
+	static const char *const path[] = {"moov", "trak", "mdia", "hdlr"};
+	unsigned found = 0;
+	while (pos < end) {
+		uint8_t h[20] = {0};
+		if (++*atoms > ATOMS_MAX || end - pos < 8 || pread(fd, h, sizeof(h), (off_t)pos) < 8)
+			return TRACK_OTHER;
+		uint64_t size = 0, head = 8;
+		for (int i = 0; i < 4; i++)
+			size = size << 8 | h[i];
+		if (size == 1) {
+			head = 16;
+			size = 0;
+			for (int i = 0; i < 8; i++)
+				size = size << 8 | h[8 + i];
+		} else if (!size) {
+			size = end - pos;
+		}
+		if (size < head || size > end - pos)
+			return TRACK_OTHER;
+		if (!memcmp(h + 4, path[depth], 4)) {
+			if (depth == 3) /* version and flags, 4 more bytes, then the handler */
+				return !memcmp(h + 16, "soun", 4)   ? TRACK_SOUND
+				       : !memcmp(h + 16, "vide", 4) ? TRACK_OTHER
+				                                    : 0;
+			found |= tracks(fd, pos + head, pos + size, depth + 1, atoms);
+			if (!depth || found & TRACK_OTHER)
+				return found;
+		}
+		pos += size;
+	}
+	return found;
+}
+
+/* An MP4 or 3GP under a video's name that has only sound. */
+static bool sound_only(const char *path) {
+	struct stat st;
+	unsigned atoms = 0;
+	int fd = open(path, O_RDONLY | O_CLOEXEC);
+	if (fd < 0)
+		return false;
+	bool sound = !fstat(fd, &st) && S_ISREG(st.st_mode) &&
+	             tracks(fd, 0, (uint64_t)st.st_size, 0, &atoms) == TRACK_SOUND;
+	close(fd);
+	return sound;
+}
+
 int fw89_open_file(const char *path) {
 	int kind = fw89_file_kind(fw89_path_name(path));
 	if (kind == FW89_FILE_PROGRAM || fw89_path_within(path, "/app/bin"))
 		return -ENOTSUP;
+	if (!strcasecmp(fw89_path_ext(path), "vcf")) {
+		int err = fw89_app_start("contacts", path);
+		if (err != -ENOENT) /* without the app: as text */
+			return err;
+	}
 	/* A name that says nothing: the file's first bytes may. */
 	if (kind == FW89_FILE_OTHER && FULL_MEDIA && fw89_video_probe(path))
 		kind = FW89_FILE_VIDEO;
 	if (kind == FW89_FILE_OTHER && !fw89_picture_probe(path, &(struct fw89_picture_info){0}))
 		kind = FW89_FILE_PICTURE;
+	if (kind == FW89_FILE_VIDEO && sound_only(path))
+		kind = FW89_FILE_AUDIO;
 	switch (kind) {
 		case FW89_FILE_AUDIO:
 			return open_audio(path);

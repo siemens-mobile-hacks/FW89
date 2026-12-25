@@ -9,6 +9,11 @@
 
 #undef FW89_DIR_APPS
 #define FW89_DIR_APPS work
+static bool full; /* /data refuses the next save */
+static int replace(const char *path, const void *data, size_t len) {
+	return full ? -ENOSPC : fw89_fs_replace(path, data, len);
+}
+#define fw89_fs_replace replace
 #include "notes.c"
 
 static bool is(unsigned id, const char *want) {
@@ -27,6 +32,14 @@ int main(int argc, char **argv) {
 	CHECK(system(cmd) == 0);
 	const struct fw89_app_def *app = &fw89_app_notes;
 	CHECK(app->create(&the_app) == 0);
+
+	/* OK on the empty list writes a note; a full memory is named, and the text stays. */
+	CHECK(key(the_app.top, &(struct fw89_key){.type = FW89_KEY_PRESS, .role = FW89_ROLE_CENTER}));
+	const char *why = NULL;
+	full = true;
+	CHECK(!save(the_app.top, "zero", &why) && !strcmp(why, "files.err_phone_full"));
+	full = false;
+	fw89_screen_pop(the_app.top);
 
 	/* Two notes sent without saving the first: two files. */
 	app->open(&the_app, "one");
@@ -62,6 +75,26 @@ int main(int argc, char **argv) {
 	CHECK(editor_save("five") && is(1, "five"));
 
 	fw89_screen_pop(the_app.top);
+
+	/* A power cut between the two last steps of a save leaves only the .tmp. */
+	char file[128], tmp[140];
+	CHECK(path(file, 1) == 0);
+	snprintf(tmp, sizeof(tmp), "%s.tmp", file);
+	CHECK(rename(file, tmp) == 0 && taken(1));
+	CHECK(app->create(&the_app) == 0);
+	CHECK(count == 4 && !strcmp(notes[1].title, "five") && is(1, "five") && access(tmp, F_OK));
+	/* An empty one is no note, and its slot is free again. */
+	CHECK(rename(file, tmp) == 0 && truncate(tmp, 0) == 0);
+	fw89_screen_rebuild(the_app.top);
+	CHECK(count == 3 && !taken(1) && access(tmp, F_OK));
+	/* Beside its note a .tmp is an older, unfinished save. */
+	CHECK(path(file, 0) == 0);
+	snprintf(tmp, sizeof(tmp), "%s.tmp", file);
+	write_all(tmp, "tw", 2);
+	fw89_screen_rebuild(the_app.top);
+	CHECK(count == 3 && is(0, "two, edited") && access(tmp, F_OK));
+	fw89_screen_pop(the_app.top);
+
 	printf("test_notes: %s\n", failures ? "FAIL" : "OK");
 	return failures ? 1 : 0;
 }

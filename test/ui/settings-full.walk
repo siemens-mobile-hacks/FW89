@@ -8,10 +8,16 @@ key hash
 expect settings/settings
 key center
 expect settings/sound
+key down
+key down
+key down
 key left
 expect settings/sound+error
 wait 4000                    # it stays until OK
 expect settings/sound+error
 key soft_right
 expect settings/sound
+key up
+key up
+key up
 shot sound

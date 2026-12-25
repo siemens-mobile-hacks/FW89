@@ -16,7 +16,7 @@ struct writer {
 	void *ctx;
 	unsigned count;
 	size_t left;
-	char path[256];
+	char path[512];
 	const char *relative;
 	char buffer[8192];
 };
@@ -98,7 +98,7 @@ static int pack(struct writer *w, unsigned depth) {
 }
 
 int archive_pack(const char *path, bool (*cancel)(void *), void *ctx) {
-	char dest[256];
+	char dest[512];
 	if (!path || !*path || path[strlen(path) - 1] == '/')
 		return -EINVAL;
 	if (snprintf(dest, sizeof(dest), "%s.zip", path) >= (int)sizeof(dest))

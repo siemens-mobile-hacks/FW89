@@ -14,7 +14,9 @@ public class Form extends Screen {
 	ItemStateListener stateListener;
 	int focus = -1; /* the focused item, -1: none */
 	int scrollY;
-	private boolean follow = true; /* the next paint scrolls the focused item into view */
+	private Item entered; /* the item whose focus tellFocus() told */
+	private int way; /* how the focus came to its item: Canvas.UP, DOWN or CustomItem.NONE */
+	private boolean follow; /* the next paint scrolls the focused item into view */
 
 	public Form(String title) {
 		setTitle(title);
@@ -34,6 +36,8 @@ public class Form extends Screen {
 	}
 
 	public int append(Item item) {
+		if (item == null)
+			throw new NullPointerException();
 		items.addElement(item);
 		item.form = this;
 		itemFocusable(item);
@@ -41,13 +45,14 @@ public class Form extends Screen {
 		return items.size() - 1;
 	}
 
-	/* The first item that takes the focus gets it. */
+	/* The first item that takes the focus gets it. The form still opens at its top, with the text
+	   above that item. */
 	void itemFocusable(Item item) {
 		if (focus < 0 && item.focusable())
-			setFocus(items.indexOf(item));
+			focus = items.indexOf(item);
 	}
 
-	private void setFocus(int i) {
+	void setFocus(int i) {
 		focus = i;
 		follow = true;
 	}
@@ -84,6 +89,8 @@ public class Form extends Screen {
 	}
 
 	public void insert(int itemNum, Item item) {
+		if (item == null)
+			throw new NullPointerException();
 		items.insertElementAt(item, itemNum);
 		item.form = this;
 		if (focus >= itemNum)
@@ -92,8 +99,20 @@ public class Form extends Screen {
 		repaintChrome();
 	}
 
+	private void leave(Item item) {
+		item.form = null;
+		if (item instanceof CustomItem)
+			((CustomItem)item).visible(false);
+	}
+
+	void hideNotify() {
+		for (int i = 0; i < items.size(); i++)
+			if (items.elementAt(i) instanceof CustomItem)
+				((CustomItem)items.elementAt(i)).visible(false);
+	}
+
 	public void delete(int itemNum) {
-		get(itemNum).form = null;
+		leave(get(itemNum));
 		items.removeElementAt(itemNum);
 		if (focus == itemNum)
 			focus = -1;
@@ -104,7 +123,7 @@ public class Form extends Screen {
 
 	public void deleteAll() {
 		for (int i = 0; i < items.size(); i++)
-			get(i).form = null;
+			leave(get(i));
 		items.removeAllElements();
 		focus = -1;
 		scrollY = 0;
@@ -112,7 +131,9 @@ public class Form extends Screen {
 	}
 
 	public void set(int itemNum, Item item) {
-		get(itemNum).form = null;
+		if (item == null)
+			throw new NullPointerException();
+		leave(get(itemNum));
 		items.setElementAt(item, itemNum);
 		item.form = this;
 		if (focus == itemNum && !item.focusable())
@@ -165,18 +186,26 @@ public class Form extends Screen {
 			repaintChrome();
 			return;
 		}
-		if (type != 1 && type != 3)
-			return;
+		tellFocus();
 		int game = Keys.gameAction(keyCode);
 		int n = items.size();
 		if (n == 0)
 			return;
-		/* A CustomItem may traverse inside itself before the focus moves on. */
-		if ((game == Canvas.UP || game == Canvas.DOWN) && focus >= 0 && focus < n &&
-		        items.elementAt(focus) instanceof CustomItem &&
-		        ((Item)items.elementAt(focus)).key(this, type, keyCode, game)) {
-			repaintChrome();
+		/* Only a CustomItem hears a release. */
+		if (type == 2 && focus >= 0 && focus < n && items.elementAt(focus) instanceof CustomItem)
+			((Item)items.elementAt(focus)).key(this, type, keyCode, game);
+		if (type != 1 && type != 3)
 			return;
+		/* A CustomItem may traverse inside itself, and a group's mark move, before the focus
+		   moves on. */
+		if ((game == Canvas.UP || game == Canvas.DOWN) && focus >= 0 && focus < n) {
+			Item item = (Item)items.elementAt(focus);
+			boolean group = item instanceof ChoiceGroup && markInView((ChoiceGroup)item);
+			if ((group || item instanceof CustomItem) && item.key(this, type, keyCode, game)) {
+				follow |= group;
+				repaintChrome();
+				return;
+			}
 		}
 		if (game == Canvas.UP || game == Canvas.DOWN) {
 			move(game == Canvas.DOWN);
@@ -186,6 +215,7 @@ public class Form extends Screen {
 		if (focus >= 0 && focus < n) {
 			Item item = (Item)items.elementAt(focus);
 			if (item.key(this, type, keyCode, game)) {
+				follow |= !inView(focus, places());
 				repaintChrome();
 				return;
 			}
@@ -210,6 +240,43 @@ public class Form extends Screen {
 		return ys;
 	}
 
+	private boolean inView(int i, int[] ys) {
+		return ys[i] < scrollY + contentHeight() && ys[i + 1] > scrollY;
+	}
+
+	/* Whether the focused group's marked choice is on the screen; else the keys scroll first. */
+	private boolean markInView(ChoiceGroup c) {
+		if (c.size() == 0)
+			return false;
+		int i = c.marked(), w = width(), top = places()[focus] + c.rowTop(i, w);
+		return top < scrollY + contentHeight() && top + c.rowHeight(i, w) > scrollY;
+	}
+
+	/* A CustomItem hears that it got the focus or lost it, whatever moved it. */
+	private void tellFocus() {
+		Item now = focus >= 0 && focus < items.size() ? (Item)items.elementAt(focus) : null;
+		Item before = entered;
+		int dir = way;
+		way = CustomItem.NONE;
+		if (now == before)
+			return;
+		entered = now;
+		if (before instanceof CustomItem)
+			((CustomItem)before).traverseOut();
+		if (now instanceof CustomItem)
+			((CustomItem)now).enter(this, dir);
+	}
+
+	/* The focus reaches item i from above (down) or below. */
+	private void enter(int i, boolean down) {
+		setFocus(i);
+		if (items.elementAt(i) instanceof ChoiceGroup) {
+			ChoiceGroup c = (ChoiceGroup)items.elementAt(i);
+			c.choice = down ? 0 : c.size() - 1;
+		}
+		way = down ? Canvas.DOWN : Canvas.UP;
+	}
+
 	/* Up or down: the next item that takes the focus when it starts in view or at its edge, so
 	   that no text between is skipped; else a line of the form; at its end the other end's
 	   item. */
@@ -217,10 +284,13 @@ public class Form extends Screen {
 		int n = items.size(), h = contentHeight(), next = down ? focus + 1 : (focus < 0 ? n : focus) - 1;
 		int[] ys = places();
 		int most = Math.max(0, ys[n] - h);
+		/* The focused item itself, while it is still further on. */
+		if (down && focus >= 0 && focus < n && ys[focus] >= scrollY + h)
+			next = focus;
 		while (next >= 0 && next < n && !((Item)items.elementAt(next)).focusable())
 			next += down ? 1 : -1;
 		if (next >= 0 && next < n && (down ? ys[next] <= scrollY + h : ys[next + 1] >= scrollY)) {
-			setFocus(next);
+			enter(next, down);
 		} else if (down ? scrollY < most : scrollY > 0) {
 			int line = Font.getDefaultFont().getHeight();
 			scrollY = down ? Math.min(most, scrollY + line) : Math.max(0, scrollY - line);
@@ -228,17 +298,29 @@ public class Form extends Screen {
 		} else {
 			next = focusable(down ? 0 : -1, down);
 			if (next >= 0)
-				setFocus(next);
+				enter(next, down);
 		}
 	}
 
 	int paintContent(Graphics g, int y, int h) {
+		tellFocus();
 		int w = width();
 		int n = items.size();
 		int[] ys = places();
 		int total = ys[n];
 		if (follow && focus >= 0 && focus < n) {
 			int fy = ys[focus], fh = ys[focus + 1] - fy;
+			if (fh > h && items.elementAt(focus) instanceof ChoiceGroup) {
+				ChoiceGroup c = (ChoiceGroup)items.elementAt(focus);
+				int i = c.marked();
+				if (c.size() > 0) {
+					fh = c.rowTop(i, w) + c.rowHeight(i, w);
+					if (i > 0) { /* the first one's label comes with it */
+						fy += c.rowTop(i, w);
+						fh = c.rowHeight(i, w);
+					}
+				}
+			}
 			if (scrollY + h < fy + fh)
 				scrollY = fy + fh - h;
 			if (scrollY > fy)
@@ -250,6 +332,8 @@ public class Form extends Screen {
 		for (int i = 0; i < n; i++) {
 			Item item = (Item)items.elementAt(i);
 			int iy = y + ys[i] - top;
+			if (item instanceof CustomItem)
+				((CustomItem)item).visible(iy < y + h && iy + (ys[i + 1] - ys[i]) > y);
 			if (iy + (ys[i + 1] - ys[i]) < y || iy > y + h)
 				continue;
 			g.translate(2, iy);

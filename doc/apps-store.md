@@ -27,7 +27,7 @@ firmware into the app, which is all an FW89 app is.
 | The ELF linker | `lib/elfload` |
 | The spans and pieces of the area, and its writes | `fw89_apps_area.c`, `fw89_apps_flash.c`; `platform/apps_area.h` |
 | Page mappings and code protection | `platform/memprot.h` |
-| The phone's store: jobs, closing apps, titles | `sdk/src/store.c`; API `fw89/system/store.h` |
+| The phone's store: jobs, closing apps, titles | `sdk/src/store.c` (the zip reader: `sdk/src/pkgzip.c`); API `fw89/system/store.h` |
 | `/app` | `fw89_appfs.c`, NuttX patch `0012-fw89-appfs` |
 | Programs and apps from files | `sdk/src/program.c`, `platform/program.h` |
 | Host tools | `tools/sdk/fw89pkg.py`, `tools/appstore/`, `tools/apps_image.py` |
@@ -109,6 +109,19 @@ the header's region**: the chip refuses the second program and every uninstall f
   tombstone record (kind 5) in a writable piece hides it.
 - **Nothing is on a disk.** The store's whole state is these records. Pages that hold anything else
   are treated as foreign and erased before use.
+- **Pages that read FF** are free only in a block whose last erase is known to have completed
+  ([D134](decisions.md), [hw/nor-flash.md](hw/nor-flash.md#skipping-erased-blocks)). That holds for:
+  - a block that has a live record at the mount: only blocks without one are ever erased, and none is
+    programmed before its erase is known to have completed;
+  - a block the store erased itself since the mount;
+  - a block that reads all FF and passes the chip's blank check (EL71, E71, S68; about 3 ms, when
+    room is first looked for).
+
+  Any other block, also one with only dead records and free pages, is erased once before it is used.
+  The store keeps this in RAM only (`appstore.whole`), so it doesn't matter who wrote the area: the
+  blocks that flasher89, the updater or the PC tool filled have live records, and the empty ones are
+  checked or erased. On the S75, S65 and S66 the first use of an empty block after a start costs an
+  erase. No space is lost: a block in doubt has no live record, so it can always be erased.
 - **Compaction** runs when an install doesn't fit otherwise: live records move out of the run of
   blocks with the least live data, which is then erased.
 
@@ -195,14 +208,15 @@ Always flash the core with the packages of the same build.
 - **Code and read-only data** run in place from the area, through the cache, like the core.
 - **Variables** have a fixed virtual address in 0x9F000000–0x9F7FFFFF. When the module opens, the
   store maps RAM pages there, copies `.data` and clears `.bss`. They are freed when it closes.
-- **Hot code** (`.fw89.hot`) has a fixed address in 0x9F800000–0x9FFFFFFF. It is copied to SDRAM
+- **Hot code** (`.fw89.hot`) has a fixed address in 0x9F800000–0x9FBFFFFF. It is copied to SDRAM
   when the module opens, or mapped from flash if memory is short.
+- Packages in memory have their variables in 0x9FC00000–0x9FFFFFFF.
 - A second instance of an open module is refused.
 - **Libraries** open with the first module that uses them. The core opens some itself:
 
 | Package | Opened by | While |
 |---|---|---|
-| videoengine, ffmpeg | `services/video/src/shim.c`, `ff.c` | a video is open; without them `video_open` returns `-ENOPKG` |
+| videoengine, ffmpeg | `services/video/src/shim.c`, `ff.c` | a video is open; without them `video_open` returns `-ENOPKG`, with a package for another image `-ENOEXEC`; Video names each cause |
 | codecs (Ogg Vorbis, AMR-WB) | audiod's proxy decoders (`services/audiod/decoder/src/dec_library.c`) | a stream of that format plays |
 | javavm | `services/java/src/vm_library.c` | a MIDlet runs; it stays open after a VM fault |
 | cjkfont, emoji, t9en, t9ru | `fw89_store_pin` | always when installed, except during a store write |
@@ -228,7 +242,8 @@ page-aligned code block and a data block, and makes the code read-only.
 - **Ctrl-C** sends SIGINT and ends the task when it is next seen in its own code, or after 2 s
   wherever it is. That late case can leave a core lock held; the alternative is a stop that never
   comes.
-- **A UI app** takes a free app slot and is unloaded at the next UI tick after it closes.
+- **A UI app** takes a free app slot and is unloaded at the next UI tick or key after it closes, never
+  while a callback of it may still be running.
 
 After start, `memprot_lock_image()` makes the image's code, its SDRAM code, the vectors and the page
 tables read-only. There is one address space: a module can still write any RAM.
@@ -261,6 +276,11 @@ Files and Settings say beforehand what will be closed; the terminal prints it af
 job runs, the store's other calls answer at once as if nothing were installed, so no thread waits
 for the flash. A power cut leaves an uncommitted record, which the next mount skips.
 
+**A damaged `.pkg89`** is refused ("the package is damaged: javavm.so"): each member's CRC-32 is summed
+while it is read or unpacked. An install to the flash reads every member before it writes anything, so
+nothing of the package is installed. A package that runs from memory is read a member at a time, for
+the memory; what was already loaded of it goes again.
+
 **A `.pkg89` of packages** (`fw89pkg.py collect`) is one job over its members, libraries first. Each is
 installed as the package it is, and nothing remembers that they came together. If one fails, the
 message names it, and those before it stay installed. The file is read into RAM whole, at most
@@ -285,6 +305,9 @@ Opening a `.pkg89` in Files asks **Run without installing** or **Install**. Runn
 package into RAM and writes no flash; it is gone after a restart. The terminal has
 `load FILE [name]`. A phone without an apps area (a RAM boot) offers only this. A `.pkg89` of packages
 asks which one to run.
+
+An app's `.elf` opened from Files takes the place of the phone's app of the same name, installed or
+built in, until it closes. That app must be closed first.
 
 - **A second store** (`g_ram` in `sdk/src/store.c`) holds these packages, in the same record format as
   the flash's. Its modules take precedence over installed ones of the same name, so an update can be
@@ -322,13 +345,15 @@ section, no debug sections, and a `.pkg89` stored without compression.
 ## What the image ships as packages
 
 The core keeps everything the phone needs to boot, make calls and recover with an empty apps area:
-drivers and services, telephony, messages, contacts and alarms, the UI shell, Settings, Files, the
+drivers and services, telephony, messages, contacts (the call screen and the dialler use them) and alarms, the UI shell, Settings, Files, the
 terminal and logs, the store, SSH, JPEG and PNG, and the decoders for ringtones and alerts (MP3,
 AAC, FLAC, AMR-NB, MIDI). The rest is built as packages (`FW89_PACKAGED_APPS` in `CMakeLists.txt`,
-`default`, `none` or a list; output in `OUT/packages/`):
+`default`, `none` or a list; output in `OUT/packages/`, whose `packages.txt` lists what this build
+made, and so what `flash` and the kit take):
 
 - **Apps:** music, browser, j2me, pictures, video, viewer, documents, camera, calculator, calendar,
-  notes, converter, date_calc, stopwatch, countdown, gallery, world_time.
+  notes, converter, date_calc, stopwatch, countdown, alarm, gallery, world_time, recorder,
+  disk_usage.
 - **Libraries:** ffmpeg, videoengine (in video), javavm (in j2me), codecs, cjkfont, t9en, t9ru.
 
 RAM boots and the S66 shell have no apps area and keep what they include built in, except that RAM
@@ -363,16 +388,16 @@ Records of the modules in an EL71 debug image's default packages, without the `s
 |---|---|---|---|
 | ffmpeg | 1676 KiB | browser, music, pictures, video | 28 KiB each |
 | javavm | 952 KiB | j2me | 24 KiB |
-| t9ru | 504 KiB | camera, world_time | 20 KiB each |
-| documents | 356 KiB | calculator, viewer | 16 KiB each |
+| t9ru | 504 KiB | camera, recorder, world_time | 20 KiB each |
+| documents | 356 KiB | calculator, disk_usage, viewer | 16 KiB each |
 | cjkfont | 344 KiB | calendar, converter, countdown, gallery | 12 KiB each |
 | videoengine | 256 KiB | date_calc, notes, stopwatch | 8 KiB each |
 | t9en | 208 KiB | | |
 | codecs | 156 KiB | | |
 
-The seven `share/` records (codecs, documents, ffmpeg, j2me, t9en, t9ru, video) add 128 KiB. All 31
-records take 4,860 KiB and leave 11,524 of 16,384 KiB free on the EL71. On the S75 and S68 they take
-4,692 KiB and leave 3,500 of 8,192 KiB: the camera and CJK font packages are smaller there.
+The seven `share/` records (codecs, documents, ffmpeg, j2me, t9en, t9ru, video) add 128 KiB. All 33
+records take 4,896 KiB and leave 11,488 of 16,384 KiB free on the EL71. On the S75 and S68 they take
+4,728 KiB and leave 3,464 of 8,192 KiB: the camera and CJK font packages are smaller there.
 
 ## Writing the area from the PC
 
@@ -396,13 +421,14 @@ records take 4,860 KiB and leave 11,524 of 16,384 KiB free on the EL71. On the S
 | Libraries the core keeps open | 4 |
 | `.elf` run from RAM | 4 MiB |
 | `.elf` or `.pkg89` installed | 8 MiB |
-| Variables and hot code of all open modules | 8 MiB of addresses each |
+| Variables / hot code of all installed modules | 8 MiB / 4 MiB of addresses |
 
 ## Tests and benchmarks
 
 | Test | What it covers |
 |---|---|
-| `test/host/tools/test_appstore.py` | the store under qemu-arm and ASan: install, waiting, relink, compaction, bundles, tombstones, conversion of old records, reading back; power cut at every write; refuses any program the EL71's chip would refuse |
+| `test/host/tools/test_appstore.py` | the store under qemu-arm and ASan: install, waiting, relink, compaction, bundles, tombstones, conversion of old records, reading back; power cut at every write, no program into a block whose erase was cut; refuses any program the EL71's chip would refuse |
+| `test/host/sdk/test_pkgzip.c` | the zip reader: one flipped bit in a stored or deflated member, from memory and from a file |
 | `test/host/tools/test_elfload.py`, `test_apps_image.py` | the linker with sound and damaged files; the PC's apps image |
 | `test/emu/packages_test.py`, `programs_test.py` | install from the terminal and Files, run, uninstall; programs from RAM |
 | `test/emu/reemit_test.py` | every default package copied out of `/app` and compared |
@@ -417,7 +443,7 @@ against a shifted core, to test the relink.
 
 ## Open
 
-- The start of the Java list takes about 30 ms longer (114 ms against 83) since records keep
+- The start of Java takes about 30 ms longer (114 ms against 83) since records keep
   relocation streams. The cause isn't known.
 - A relink could become rare with a table of fixed export addresses in the image, at the cost of one
   jump per call into the core. Not done.

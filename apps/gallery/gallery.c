@@ -274,6 +274,10 @@ static void build(fw89_screen *s) {
 		fw89_empty(s, FW89_ICON_WARNING, fw89_tr("gallery.error"), NULL);
 		return;
 	}
+	if (!g.scan && !g.count && !g.mounted) {
+		fw89_empty(s, FW89_ICON_SIM_CARD, fw89_tr("files.no_card"), fw89_tr("files.no_card_hint"));
+		return;
+	}
 	if (g.scan || !g.count) {
 		fw89_empty(s, FW89_ICON_FILE_IMAGE, fw89_tr(g.scan ? "gallery.scan" : "gallery.empty"),
 		        g.scan || g.album == PHOTOS ? NULL : fw89_tr("shot.hint"));
@@ -321,6 +325,22 @@ static void card_changed(const struct fw89_event *ev, void *ctx) {
 		choose(g.screen, REFRESH);
 }
 
+/* Pictures gets the album, so that it goes through it in the same order. */
+static int show(void) {
+	size_t len = 32, at;
+	for (unsigned i = 0; i < g.count; i++)
+		len += strlen(g.items[i].path) + 1;
+	char *arg = malloc(len);
+	if (!arg)
+		return fw89_app_start("pictures", g.items[g.at].path);
+	at = (size_t)snprintf(arg, len, "list:%u", g.at);
+	for (unsigned i = 0; i < g.count; i++)
+		at += (size_t)snprintf(arg + at, len - at, "\n%s", g.items[i].path);
+	int err = fw89_app_start("pictures", arg);
+	free(arg);
+	return err;
+}
+
 static bool key(fw89_screen *s, const struct fw89_key *k) {
 	if (k->type != FW89_KEY_PRESS && k->type != FW89_KEY_REPEAT)
 		return false;
@@ -334,7 +354,7 @@ static bool key(fw89_screen *s, const struct fw89_key *k) {
 	if (g.scan || !g.count || g.failed)
 		return false;
 	if (k->role == FW89_ROLE_CENTER) {
-		if (fw89_app_start("pictures", g.items[g.at].path))
+		if (show())
 			fw89_error(fw89_tr("gallery.open_failed"));
 		return true;
 	}

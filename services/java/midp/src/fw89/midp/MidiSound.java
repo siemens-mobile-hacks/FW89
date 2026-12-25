@@ -178,6 +178,7 @@ public final class MidiSound {
 			} catch (InterruptedException e) {
 			}
 			MidiSound[] list;
+			int[] tracks;
 			synchronized (active) {
 				if (active.isEmpty()) {
 					watcher = null;
@@ -185,6 +186,9 @@ public final class MidiSound {
 				}
 				list = new MidiSound[active.size()];
 				active.copyInto(list);
+				tracks = new int[list.length];
+				for (int i = 0; i < list.length; i++)
+					tracks[i] = list[i].track;
 			}
 			int cur = Native.midiStatus(st);
 			if (cur < 0)
@@ -193,7 +197,8 @@ public final class MidiSound {
 				MidiSound s = list[i];
 				int event = -1;
 				synchronized (active) {
-					if (s.track <= 0)
+					/* Stopped, or started again since: audiod's answer isn't about this track. */
+					if (s.track <= 0 || s.track != tracks[i])
 						continue;
 					/* Paused is an end too: audiod pauses a track whose output failed. */
 					if (s.track != cur || st[0] != 1) {

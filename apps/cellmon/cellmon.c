@@ -5,6 +5,7 @@
  * console's "fw89 cellmon" prints (fw89_cell_line). Open it from Menu → Developer
  * or with the console command.
  */
+#include <errno.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -14,6 +15,7 @@
 
 static struct fw89_cell cell;
 static char values[16u + FW89_CELL_NEIGH_MAX][FW89_CELL_VALUE_MAX];
+static unsigned rows; /* of the list as it was built */
 static fw89_timer *timer;
 static fw89_screen *shown;
 
@@ -45,13 +47,17 @@ static void refresh(void *ctx) {
 	fw89_screen *s = ctx;
 
 	read_cell();
-	fw89_list_refresh(s);
+	if (fw89_cell_rows(&cell) != rows)
+		fw89_screen_rebuild(s); /* the neighbours' rows come and go */
+	else
+		fw89_list_refresh(s);
 }
 
 static void monitor_build(fw89_screen *s) {
 	fw89_title(s, fw89_tr("cellmon.name"));
 	read_cell();
-	fw89_list(s, fw89_cell_rows(&cell), -1, row, 0);
+	rows = fw89_cell_rows(&cell);
+	fw89_list(s, rows, -1, row, 0);
 	fw89_softkeys(s, NULL, FW89_ICON_NONE, fw89_tr("ui.back"));
 	shown = s;
 	if (!timer)

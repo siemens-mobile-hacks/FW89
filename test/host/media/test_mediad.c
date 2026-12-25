@@ -7,6 +7,7 @@
  * Usage: test_mediad WORKDIR
  */
 #include <errno.h>
+#include <fcntl.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -317,6 +318,10 @@ static void test_index(void) {
 		CHECK(mdx_find_path(&x, path, &id) == MDX_OK && id == i);
 	}
 	CHECK(mdx_find_path(&x, "/card/Music/none.mp3", &n) != MDX_OK);
+	uint32_t id;
+	CHECK(mdx_track_path(&x, 0, path, sizeof(path)) > 0);
+	memcpy(path + 6, "mUSIC", 5);
+	CHECK(mdx_find_path(&x, path, &id) == MDX_OK && id == 0);
 	CHECK(mdx_view_count(&x, MDX_V_ALBUM_TRACKS, 999999) == 0);
 	CHECK(mdx_track(&x, N_TRACKS, &t) != MDX_OK);
 	mdx_close(&x);
@@ -474,6 +479,38 @@ int __wrap_stat(const char *path, struct stat *st) {
 	return __real_stat(path, st);
 }
 
+/* Reads of the file with inode bad_ino fail from bad_from on. */
+static ino_t bad_ino;
+static off_t bad_from;
+ssize_t __real_read(int fd, void *buf, size_t n);
+ssize_t __real_pread(int fd, void *buf, size_t n, off_t off);
+ssize_t __wrap_read(int fd, void *buf, size_t n);
+ssize_t __wrap___read_chk(int fd, void *buf, size_t n, size_t size);
+ssize_t __wrap_pread(int fd, void *buf, size_t n, off_t off);
+static bool bad_read(int fd, off_t off) {
+	struct stat st;
+	if (!bad_ino || fstat(fd, &st) || st.st_ino != bad_ino || off < bad_from)
+		return false;
+	errno = EIO;
+	return true;
+}
+ssize_t __wrap_read(int fd, void *buf, size_t n) {
+	return bad_read(fd, bad_ino ? lseek(fd, 0, SEEK_CUR) : 0) ? -1 : __real_read(fd, buf, n);
+}
+ssize_t __wrap___read_chk(int fd, void *buf, size_t n, size_t size) {
+	CHECK(n <= size);
+	return __wrap_read(fd, buf, n);
+}
+ssize_t __wrap_pread(int fd, void *buf, size_t n, off_t off) {
+	return bad_read(fd, off) ? -1 : __real_pread(fd, buf, n, off);
+}
+static void break_file(const char *path, off_t from) {
+	struct stat st = {0};
+	CHECK(stat(path, &st) == 0);
+	bad_ino = st.st_ino;
+	bad_from = from;
+}
+
 /* The allocation numbered fail_at (from 0) fails. */
 static long fail_at = -1, allocs;
 void *__real_md_alloc(size_t n);
@@ -589,6 +626,263 @@ static void test_scan_memory(void) {
 			break;
 	}
 	CHECK(failed > 15);
+	mediad_destroy(md);
+}
+
+/* A 2 x 2 PNG. */
+static const uint8_t cover_png[] = {
+        0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44, 0x52,
+        0x00, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00, 0x02, 0x08, 0x02, 0x00, 0x00, 0x00, 0xFD, 0xD4, 0x9A,
+        0x73, 0x00, 0x00, 0x00, 0x11, 0x49, 0x44, 0x41, 0x54, 0x78, 0xDA, 0x63, 0xF8, 0xCF, 0xC0, 0x00,
+        0x44, 0x0C, 0x60, 0xF2, 0x3F, 0x00, 0x1B, 0xF2, 0x03, 0xFD, 0x8E, 0x08, 0xD4, 0xAF, 0x00, 0x00,
+        0x00, 0x00, 0x49, 0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82};
+
+/* An MP3's tag alone: album "A", and the first n bytes of cover_png as its picture. */
+static void song_with_cover(const char *path, size_t n) {
+	static const uint8_t apic[] = {0, 'i', 'm', 'a', 'g', 'e', '/', 'p', 'n', 'g', 0, 3, 0};
+	uint32_t frame = (uint32_t)(sizeof(apic) + n), tag = frame + 22;
+	uint8_t h[32] = {'I', 'D', '3', 3, 0, 0, 0, 0, (uint8_t)(tag >> 7), (uint8_t)(tag & 127), 'T',
+	        'A', 'L', 'B', 0, 0, 0, 2, 0, 0, 0, 'A', 'A', 'P', 'I', 'C', 0, 0,
+	        (uint8_t)(frame >> 8), (uint8_t)frame, 0, 0};
+	FILE *f = fopen(path, "wb");
+	CHECK(f != NULL);
+	if (!f)
+		return;
+	fwrite(h, 1, sizeof(h), f);
+	fwrite(apic, 1, sizeof(apic), f);
+	fwrite(cover_png, 1, n, f);
+	fclose(f);
+}
+
+static struct mdx_track song(struct mediad *md, uint32_t at_) {
+	struct mdx_track t = {0};
+	uint32_t id;
+	CHECK(mediad_view_page(md, MDX_V_SONGS, MDX_NONE, at_, 1, &id) == 1);
+	CHECK(mdx_track(&md->idx, id, &t) == MDX_OK);
+	return t;
+}
+
+/* A cover that failed for want of memory or of room in the pack is read again by the next scan,
+   for every song of the album; one that can't be decoded is not. */
+static void test_cover_retry(void) {
+	struct player p = {0};
+	struct mediad *md = open_root(&p, "covers", 100);
+	CHECK(md != NULL);
+	song_with_cover(wpath("covers/a.mp3"), sizeof(cover_png));
+	song_with_cover(wpath("covers/b.mp3"), sizeof(cover_png));
+	mediad_destroy(md);
+	unsigned lost = 0, both = 0;
+	for (long i = 0; i < 1000; i++) {
+		unlink(wpath("covers-cache/library.idx"));
+		rmdir(wpath("covers-cache/thumbs.pack"));
+		unlink(wpath("covers-cache/thumbs.pack"));
+		md = open_root(&p, "covers", 100);
+		allocs = 0;
+		fail_at = i;
+		int r = scan(md);
+		bool hit = allocs > i;
+		fail_at = -1;
+		if (r == MEDIAD_EOK && !song(md, 0).cover) {
+			lost++;
+			both += !song(md, 1).cover;
+			CHECK(scan(md) == MEDIAD_EOK && md->stats.parsed > 0);
+			CHECK(song(md, 0).cover && song(md, 1).cover == song(md, 0).cover);
+			CHECK(scan(md) == MEDIAD_EOK && md->stats.parsed == 0);
+		}
+		mediad_destroy(md);
+		if (!hit)
+			break;
+	}
+	CHECK(lost > 3 && both > 3);
+
+	unlink(wpath("covers-cache/library.idx"));
+	unlink(wpath("covers-cache/thumbs.pack"));
+	md = open_root(&p, "covers", 100);
+	mkdir(wpath("covers-cache/thumbs.pack"), 0755);
+	CHECK(scan(md) == MEDIAD_EOK && !song(md, 0).cover);
+	rmdir(wpath("covers-cache/thumbs.pack"));
+	CHECK(scan(md) == MEDIAD_EOK && song(md, 0).cover);
+
+	song_with_cover(wpath("covers/a.mp3"), sizeof(cover_png) / 2);
+	song_with_cover(wpath("covers/b.mp3"), sizeof(cover_png) / 2);
+	CHECK(scan(md) == MEDIAD_EOK && md->stats.parsed == 2 && !song(md, 0).cover);
+	CHECK(scan(md) == MEDIAD_EOK && md->stats.parsed == 0);
+	mediad_destroy(md);
+}
+
+/* Lists around the size of the index's cache, from every place in it. */
+static void test_page_sizes(void) {
+	struct mdx x;
+	struct mdxb *b = mdxb_new(N_TRACKS);
+	char folder[32], name[32];
+	CHECK(b != NULL);
+	for (uint32_t n = 100; n <= 140; n++) {
+		snprintf(folder, sizeof(folder), "/card/%u", n);
+		for (uint32_t i = 0; i < n; i++) {
+			snprintf(name, sizeof(name), "%u.mp3", i);
+			struct mdxb_entry e = {.folder = folder, .name = name, .title = "", .artist = "",
+			        .album_artist = "", .album = "", .genre = ""};
+			CHECK(mdxb_add(b, &e) == 0);
+		}
+	}
+	CHECK(mdxb_write(b, wpath("pages.idx"), 1, NULL) == 0);
+	mdxb_free(b);
+	CHECK(mdx_open(&x, wpath("pages.idx")) == MDX_OK);
+	uint32_t folders, *f = read_view(&x, MDX_V_FOLDERS, MDX_NONE, &folders);
+	CHECK(folders == 41);
+	for (uint32_t i = 0; i < folders; i++) {
+		uint32_t n, *t = read_view(&x, MDX_V_FOLDER_TRACKS, f[i], &n);
+		CHECK(n == 100 + i);
+		free(t);
+	}
+	free(f);
+	mdx_close(&x);
+}
+
+/* The songs that can't be played are counted since the last one that was. */
+static void test_bad_songs(void) {
+	struct player p = {0};
+	char name[16];
+	struct mediad *md = open_root(&p, "bad", 100);
+	CHECK(md != NULL);
+	for (unsigned i = 0; i < 4; i++) {
+		snprintf(name, sizeof(name), "%u.mp3", i);
+		touch(wpath("bad"), name);
+	}
+	CHECK(scan(md) == MEDIAD_EOK && songs(md) == 4);
+	mediad_set_repeat(md, MEDIAD_REPEAT_ALL);
+	for (int gapless = 0; gapless < 2; gapless++) {
+		CHECK(mediad_queue_set(md, MDX_V_SONGS, MDX_NONE, 0) == MEDIAD_EOK);
+		for (unsigned i = 0; i < 12; i++) {
+			mediad_player_event(md, MEDIAD_PE_FAILED, 0);
+			mediad_player_event(md, gapless ? MEDIAD_PE_ENDED : MEDIAD_PE_POSITION, 0);
+		}
+		CHECK(md->state == MEDIAD_PLAYING);
+	}
+	for (unsigned i = 0; i < 4; i++) {
+		CHECK(md->state == MEDIAD_PLAYING);
+		mediad_player_event(md, MEDIAD_PE_FAILED, 0);
+	}
+	CHECK(md->state == MEDIAD_STOPPED);
+	mediad_destroy(md);
+}
+
+/* The paused song's file goes: the one after it starts at its beginning. */
+static void test_song_gone(void) {
+	struct player p = {0};
+	struct mediad_now now;
+	struct mediad *md = open_root(&p, "gone", 100);
+	CHECK(md != NULL);
+	touch(wpath("gone"), "1.mp3");
+	touch(wpath("gone"), "2.mp3");
+	touch(wpath("gone"), "3.mp3");
+	CHECK(scan(md) == MEDIAD_EOK);
+	CHECK(mediad_queue_set(md, MDX_V_SONGS, MDX_NONE, 1) == MEDIAD_EOK);
+	mediad_player_event(md, MEDIAD_PE_PAUSED, 123456);
+	unlink(wpath("gone/1.mp3"));
+	CHECK(scan(md) == MEDIAD_EOK);
+	mediad_now(md, &now);
+	CHECK(now.len == 2 && now.pos == 0 && now.position_ms == 123456);
+	unlink(wpath("gone/2.mp3"));
+	CHECK(scan(md) == MEDIAD_EOK);
+	mediad_now(md, &now);
+	CHECK(now.len == 1 && now.pos == 0 && now.position_ms == 0);
+	CHECK(mediad_resume(md) == MEDIAD_EOK && p.start_ms == 0);
+	mediad_destroy(md);
+}
+
+/* A song that couldn't be read is read again by the next scan. */
+static void test_song_read_error(void) {
+	struct player p = {0};
+	struct mediad *md = open_root(&p, "eio", 100);
+	CHECK(md != NULL);
+	song_with_cover(wpath("eio/a.mp3"), sizeof(cover_png));
+	break_file(wpath("eio/a.mp3"), 0);
+	CHECK(scan(md) == MEDIAD_EOK && (song(md, 0).flags & MDX_TF_UNREADABLE));
+	bad_ino = 0;
+	CHECK(scan(md) == MEDIAD_EOK && md->stats.parsed == 1);
+	CHECK(song(md, 0).cover && !(song(md, 0).flags & (MDX_TF_UNREADABLE | MDX_TF_RETRY)));
+	CHECK(scan(md) == MEDIAD_EOK && md->stats.parsed == 0);
+	mediad_destroy(md);
+}
+
+/* The saved queue waits for the first index when there is none to load it with, and for the next
+   try when it can't be read; nothing empty is saved over it. */
+static void test_queue_waits(void) {
+	struct player p = {0};
+	struct mediad_now now;
+	char name[80];
+	struct mediad *md = open_root(&p, "waits", 100);
+	CHECK(md != NULL);
+	for (unsigned i = 0; i < 20; i++) {
+		snprintf(name, sizeof(name), "%02u-a-name-long-enough-for-two-reads-of-the-list.mp3", i);
+		touch(wpath("waits"), name);
+	}
+	CHECK(scan(md) == MEDIAD_EOK);
+	CHECK(mediad_queue_set(md, MDX_V_SONGS, MDX_NONE, 7) == MEDIAD_EOK);
+	mediad_player_event(md, MEDIAD_PE_PAUSED, 4321);
+	mediad_destroy(md);
+	char idx[MDX_PATH_MAX]; /* wpath reuses its buffers */
+	snprintf(idx, sizeof(idx), "%s", wpath("waits-cache/library.idx"));
+	for (unsigned i = 0; i < 4; i++) {
+		if (i == 1)
+			CHECK(truncate(idx, 10) == 0);
+		else if (i == 2)
+			CHECK(unlink(idx) == 0);
+		else
+			break_file(wpath("waits-cache/queue.m3u8"), 512);
+		md = open_root(&p, "waits", 100);
+		CHECK(md && md->qlen == 0);
+		bad_ino = 0;
+		if (i == 3) { /* the first song asked for next: a new queue */
+			CHECK(mediad_queue_add(md, 0, true) == MEDIAD_EOK);
+			CHECK(scan(md) == MEDIAD_EOK && md->qlen == 1);
+			mediad_destroy(md);
+			break;
+		}
+		CHECK(mediad_resume(md) == MEDIAD_ERANGE && mediad_save_state(md) == MEDIAD_EOK);
+		CHECK(scan(md) == MEDIAD_EOK);
+		mediad_now(md, &now);
+		CHECK(now.len == 20 && now.pos == 7 && now.position_ms == 4321);
+		CHECK(mediad_save_state(md) == MEDIAD_EOK);
+		mediad_destroy(md);
+	}
+	md = open_root(&p, "waits", 100);
+	CHECK(md && md->qlen == 1);
+	mediad_destroy(md);
+	/* Cleared before it could be loaded: it stays empty. */
+	CHECK(truncate(idx, 10) == 0);
+	md = open_root(&p, "waits", 100);
+	CHECK(md && mediad_queue_clear(md) == MEDIAD_EOK && mediad_save_state(md) == MEDIAD_EOK);
+	CHECK(scan(md) == MEDIAD_EOK && md->qlen == 0);
+	mediad_destroy(md);
+}
+
+/* A save of the position alone leaves the queue's list, which can be long, as it is. */
+static void test_save_position(void) {
+	struct player p = {0};
+	struct stat a, b;
+	struct mediad *md = open_root(&p, "position", 100);
+	CHECK(md != NULL);
+	touch(wpath("position"), "1.mp3");
+	touch(wpath("position"), "2.mp3");
+	CHECK(scan(md) == MEDIAD_EOK);
+	CHECK(mediad_queue_set(md, MDX_V_SONGS, MDX_NONE, 0) == MEDIAD_EOK);
+	CHECK(mediad_save_state(md) == MEDIAD_EOK);
+	const char *list = wpath("position-cache/queue.m3u8");
+	int fd = open(list, O_RDONLY); /* keeps the inode's number taken */
+	CHECK(fd >= 0 && stat(list, &a) == 0);
+	mediad_player_event(md, MEDIAD_PE_POSITION, 5000);
+	CHECK(mediad_save_state(md) == MEDIAD_EOK);
+	CHECK(stat(list, &b) == 0 && a.st_ino == b.st_ino);
+	CHECK(mediad_queue_remove(md, 1) == MEDIAD_EOK && mediad_save_state(md) == MEDIAD_EOK);
+	CHECK(stat(list, &b) == 0 && a.st_ino != b.st_ino);
+	close(fd);
+	unlink(list);
+	CHECK(mediad_save_state(md) == MEDIAD_EOK && stat(list, &b) == 0);
+	mediad_destroy(md);
+	md = open_root(&p, "position", 100);
+	CHECK(md && md->qlen == 1 && md->position_ms == 5000);
 	mediad_destroy(md);
 }
 
@@ -1216,6 +1510,13 @@ int main(int argc, char **argv) {
 	test_failed_scan();
 	test_long_path();
 	test_scan_memory();
+	test_cover_retry();
+	test_page_sizes();
+	test_bad_songs();
+	test_song_gone();
+	test_song_read_error();
+	test_queue_waits();
+	test_save_position();
 	test_queue_window();
 	test_saved_names();
 	test_mixed_queue();

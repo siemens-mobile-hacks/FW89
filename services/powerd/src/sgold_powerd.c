@@ -18,6 +18,7 @@
 #include <platform/paths.h>
 #include <platform/power.h>
 #include <platform/watchdog.h>
+#include <powerd/off_limit.h>
 #include <powerd/powerd.h>
 
 #include "core.h"
@@ -116,6 +117,8 @@ static void announce(const char *reason) {
 }
 
 static void switch_off(void) {
+	off_limit_start(OFF_LIMIT_MS, power_off);
+	power_charge_end(); /* no charge checks from here on */
 	vibration_shutdown();
 	printf("powerd: sync\n");
 	fflush(stdout);
@@ -124,6 +127,7 @@ static void switch_off(void) {
 		printf("powerd: charge log and settings not all written\n");
 	platform_log_flush();
 	sync();
+	off_limit_last();
 	power_off();
 }
 
@@ -134,7 +138,7 @@ static void apply(uint32_t act, uint32_t now) {
 		printf("powerd: screen %s level=%u\n", policy_screen_name(s.state), s.level);
 		status.screen = s;
 		bus_publish(bus, BUS_TOPIC_BATTERY, POWERD_EVT_SCREEN, &s, sizeof(s));
-		powerd_io_tidy(s.state == POWERD_SCREEN_OFF);
+		powerd_io_tidy(s.state == POWERD_SCREEN_OFF && !playing);
 	} else if (act & POLICY_ACT_BACKLIGHT) {
 		backlight(false, now);
 	}

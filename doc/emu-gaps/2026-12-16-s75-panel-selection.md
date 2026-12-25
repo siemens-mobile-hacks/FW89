@@ -36,7 +36,6 @@ done
 
 ## Effect on FW89
 
-Detection, the W2182 bypass, the backlight enable and frames on either alternate module can't be
-validated in the emulator. See also
-[2026-12-06-s75-w2182-missing.md](2026-12-06-s75-w2182-missing.md) and
-[2026-12-06-s75-panel-strap.md](2026-12-06-s75-panel-strap.md).
+The Sharp module's detection, commands and frames can't be validated in the emulator. The PCF8882
+module's can: the emulator's S75 has it and FW89 reads strap 001 through the W2182 (f98915fef6; the
+reproducer isn't rerun there).

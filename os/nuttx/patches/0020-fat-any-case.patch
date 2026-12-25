@@ -1,0 +1,345 @@
+SPDX-License-Identifier: Apache-2.0
+FW89 patch for NuttX 13.1.1 (third_party/nuttx), applied by tools/fw89.py to the NuttX build
+copy; the submodule stays unmodified (doc/decisions.md D28, doc/development.md "NuttX patches").
+
+fs/fat: a name is found in any case, by its long and its short name; one in the same case is
+preferred.
+
+Why: long names were compared as they are, short ones only when all of one case. "Photos" and "photos"
+could both be made, which a PC takes for a damaged card, and "Music" didn't find a PC's "MUSIC".
+
+diff --git a/fs/fat/fs_fat32dirent.c b/fs/fat/fs_fat32dirent.c
+--- a/fs/fat/fs_fat32dirent.c
++++ b/fs/fat/fs_fat32dirent.c
+@@ -112,11 +112,14 @@
+                             FAR struct fat_dirinfo_s *dirinfo);
+ #ifdef CONFIG_FAT_LFN
+ static bool fat_cmplfnchunk(FAR uint8_t *chunk, FAR const lfnchar *substr,
+-                            int nchunk);
++                            int nchunk, FAR bool *exact);
+ static bool fat_cmplfname(FAR const uint8_t *direntry,
+-                          FAR const lfnchar *substr);
++                          FAR const lfnchar *substr, FAR bool *exact);
+ static inline int fat_findlfnentry(FAR struct fat_mountpt_s *fs,
+-                                   FAR struct fat_dirinfo_s *dirinfo);
++                                   FAR struct fat_dirinfo_s *dirinfo,
++                                   FAR bool *exact);
++static int fat_findname(FAR struct fat_mountpt_s *fs,
++                        FAR struct fat_dirinfo_s *dirinfo);
+ 
+ #endif
+ static inline int fat_allocatesfnentry(FAR struct fat_mountpt_s *fs,
+@@ -1297,17 +1300,47 @@
+ }
+ 
+ /****************************************************************************
++ * Name: fat_upcase
++ *
++ * Description:  FW89: the upper case of a long name's character, for ASCII,
++ *   Latin-1, Greek and Cyrillic.  Letters outside these compare as they are.
++ *
++ ****************************************************************************/
++
++#ifdef CONFIG_FAT_LFN
++static uint16_t fat_upcase(uint16_t ch)
++{
++  if ((ch >= 'a' && ch <= 'z') ||
++      (ch >= 0x00e0 && ch <= 0x00fe && ch != 0x00f7) ||
++      (ch >= 0x03b1 && ch <= 0x03c9 && ch != 0x03c2) ||
++      (ch >= 0x0430 && ch <= 0x044f))
++    {
++      return ch - 0x20;
++    }
++
++  if (ch >= 0x0450 && ch <= 0x045f)
++    {
++      return ch - 0x50;
++    }
++
++  return ch;
++}
++#endif
++
++/****************************************************************************
+  * Name: fat_cmplfnchunk
+  *
+  * Description:  There are 13 characters per LFN entry, broken up into three
+  *   chunks for characters 1-5, 6-11, and 12-13.  This function will perform
+  *   the comparison of a single chunk.
+  *
++ *   FW89: names match in any case; 'exact' is cleared if theirs differs.
++ *
+  ****************************************************************************/
+ 
+ #ifdef CONFIG_FAT_LFN
+ static bool fat_cmplfnchunk(FAR uint8_t *chunk, FAR const lfnchar *substr,
+-                            int nchunk)
++                            int nchunk, FAR bool *exact)
+ {
+   uint16_t wch;
+   lfnchar ch;
+@@ -1342,7 +1375,12 @@
+       if ((wch & 0xff) != (uint16_t)ch)
+ #  endif
+         {
+-          return false;
++          if (fat_upcase(wch) != fat_upcase(ch))
++            {
++              return false;
++            }
++
++          *exact = false;
+         }
+ 
+       /* The characters match.  If we just matched the NUL terminating
+@@ -1375,7 +1413,7 @@
+ 
+ #ifdef CONFIG_FAT_LFN
+ static bool fat_cmplfname(FAR const uint8_t *direntry,
+-                          FAR const lfnchar *substr)
++                          FAR const lfnchar *substr, FAR bool *exact)
+ {
+   FAR uint8_t *chunk;
+   int len;
+@@ -1393,19 +1431,19 @@
+   /* Check bytes 1-5 */
+ 
+   chunk = LDIR_PTRWCHAR1_5(direntry);
+-  match = fat_cmplfnchunk(chunk, substr, 5);
++  match = fat_cmplfnchunk(chunk, substr, 5, exact);
+   if (match && len > 5)
+     {
+       /* Check bytes 6-11 */
+ 
+       chunk = LDIR_PTRWCHAR6_11(direntry);
+-      match = fat_cmplfnchunk(chunk, &substr[5], 6);
++      match = fat_cmplfnchunk(chunk, &substr[5], 6, exact);
+       if (match && len > 11)
+         {
+           /* Check bytes 12-13 */
+ 
+           chunk = LDIR_PTRWCHAR12_13(direntry);
+-          match = fat_cmplfnchunk(chunk, &substr[11], 2);
++          match = fat_cmplfnchunk(chunk, &substr[11], 2, exact);
+         }
+     }
+ 
+@@ -1421,12 +1459,19 @@
+  * NOTE: As a side effect, this function returns with the sector containing
+  *   the short file name directory entry in the cache.
+  *
++ *   FW89: a name in the same case is preferred, as a volume can have several
++ *   that differ in nothing else.  'exact' tells which kind was found.
++ *
+  ****************************************************************************/
+ 
+ #ifdef CONFIG_FAT_LFN
+ static inline int fat_findlfnentry(FAR struct fat_mountpt_s *fs,
+-                                   FAR struct fat_dirinfo_s *dirinfo)
++                                   FAR struct fat_dirinfo_s *dirinfo,
++                                   FAR bool *exact)
+ {
++  struct fs_fatdir_s founddir;
++  struct fat_dirseq_s foundseq;
++  bool found = false;
+   FAR uint8_t *direntry;
+   uint16_t diroffset;
+   uint8_t  lastseq;
+@@ -1470,6 +1515,7 @@
+ 
+   lastseq = LDIR0_LAST | nentries;
+   seqno   = lastseq;
++  *exact  = true;
+ 
+   /* Save the starting sector of the directory.  This is needed later to
+    * re-scan the directory, looking duplicate short alias names.
+@@ -1500,7 +1546,7 @@
+ 
+       if (direntry[DIR_NAME] == DIR0_ALLEMPTY)
+         {
+-          return -ENOENT;
++          break;
+         }
+ 
+       /* Is this an LFN entry?  Does it have the sequence number we are
+@@ -1525,6 +1571,7 @@
+           /* Just save the checksum for subsequent checks */
+ 
+           checksum = LDIR_GETCHECKSUM(direntry);
++          *exact   = true;
+         }
+ 
+       /* Not the first entry in the sequence.  Does the checksum match the
+@@ -1544,7 +1591,7 @@
+        */
+ 
+       offset = ((seqno & LDIR0_SEQ_MASK) - 1) * LDIR_MAXLFNCHARS;
+-      if (fat_cmplfname(direntry, &dirinfo->fd_lfname[offset]))
++      if (fat_cmplfname(direntry, &dirinfo->fd_lfname[offset], exact))
+         {
+           /* Yes.. it matches.  Check the sequence number.  Is this the
+            * "last" LFN entry (i.e., the one that appears first)?
+@@ -1574,7 +1621,7 @@
+ 
+               if (fat_nextdirentry(fs, &dirinfo->dir) != OK)
+                 {
+-                  return -ENOENT;
++                  break;
+                 }
+ 
+               /* Make sure that the directory entry is in the sector cache */
+@@ -1601,7 +1648,20 @@
+                   dirinfo->fd_seq.ds_sector  = fs->fs_currentsector;
+                   dirinfo->fd_seq.ds_offset  = diroffset;
+                   dirinfo->fd_seq.ds_cluster = dirinfo->dir.fd_currcluster;
+-                  return OK;
++                  if (*exact)
++                    {
++                      return OK;
++                    }
++
++                  if (!found)
++                    {
++                      founddir = dirinfo->dir;
++                      foundseq = dirinfo->fd_seq;
++                      found    = true;
++                    }
++
++                  seqno = lastseq;
++                  goto next_entry;
+                 }
+ 
+               /* Bad news.. reset and continue with this entry (which is
+@@ -1633,9 +1693,105 @@
+ next_entry:
+       if (fat_nextdirentry(fs, &dirinfo->dir) != OK)
+         {
+-          return -ENOENT;
++          break;
+         }
+     }
++
++  if (!found)
++    {
++      return -ENOENT;
++    }
++
++  *exact          = false;
++  dirinfo->dir    = founddir;
++  dirinfo->fd_seq = foundseq;
++  return fat_fscacheread(fs, foundseq.ds_sector);
++}
++#endif
++
++/****************************************************************************
++ * Name: fat_findname
++ *
++ * Description: Find the entry of the name in dirinfo in the directory there,
++ *   by its long or its short name.
++ *
++ *   We have to check for both LFN and SFN entry because of Linux/Windows
++ *   differences
++ *
++ *    - file created on Linux is written as LFN even if it fits 8.3
++ *    - file created on Windows is written as SFN if it fits 8.3
++ *
++ *   FW89: a short name entry is found in any case too, so that "Music" finds
++ *   "MUSIC". The name in dirinfo stays the one to create.
++ *
++ ****************************************************************************/
++
++#ifdef CONFIG_FAT_LFN
++static int fat_findname(FAR struct fat_mountpt_s *fs,
++                        FAR struct fat_dirinfo_s *dirinfo)
++{
++  struct fs_fatdir_s dir = dirinfo->dir;
++  struct fs_fatdir_s longdir;
++  struct fat_dirseq_s longseq;
++  uint8_t sfname[DIR_MAXFNAME];
++  bool exact;
++  bool found;
++  int ret;
++
++  ret = fat_findlfnentry(fs, dirinfo, &exact);
++  if (ret == OK && exact)
++    {
++      return OK;
++    }
++
++  found   = ret == OK;
++  longdir = dirinfo->dir;
++  longseq = dirinfo->fd_seq;
++
++  dirinfo->dir = dir;
++  memcpy(sfname, dirinfo->fd_name, DIR_MAXFNAME);
++  if (sfname[0] == '\0')
++    {
++      char name[DIR_MAXFNAME + 2];
++      FAR const char *tmp = name;
++      size_t len;
++#ifdef CONFIG_FAT_LCNAMES
++      uint8_t ntflags = dirinfo->fd_ntflags;
++#endif
++
++      for (len = 0; len <= DIR_MAXFNAME && dirinfo->fd_lfname[len] != '\0' &&
++           dirinfo->fd_lfname[len] < 0x80; len++)
++        {
++          name[len] = (char)fat_upcase(dirinfo->fd_lfname[len]);
++        }
++
++      name[len] = '\0';
++      if (dirinfo->fd_lfname[len] != '\0' ||
++          fat_parsesfname(&tmp, dirinfo, NULL) != OK)
++        {
++          dirinfo->fd_name[0] = '\0';
++        }
++
++#ifdef CONFIG_FAT_LCNAMES
++      dirinfo->fd_ntflags = ntflags;
++#endif
++    }
++
++  ret = fat_findsfnentry(fs, dirinfo);
++  memcpy(dirinfo->fd_name, sfname, DIR_MAXFNAME);
++
++  /* The short name may be the long one's own alias */
++
++  if (found && (ret != OK ||
++      (dirinfo->fd_seq.ds_sector == longseq.ds_sector &&
++       dirinfo->fd_seq.ds_offset == longseq.ds_offset)))
++    {
++      dirinfo->dir    = longdir;
++      dirinfo->fd_seq = longseq;
++      ret = fat_fscacheread(fs, longseq.ds_sector);
++    }
++
++  return ret;
+ }
+ #endif
+ 
+@@ -2679,24 +2835,7 @@
+ #ifdef CONFIG_FAT_LFN
+       if (dirinfo->fd_lfname[0] != '\0')
+         {
+-          /* We have to check for both LFN and SFN entry because of
+-           * Linux/Windows differences
+-           *
+-           *  - file created on Linux is written as LFN even if it fits 8.3
+-           *  - file created on Windows is written as SFN if it fits 8.3
+-           */
+-
+-          struct fat_dirinfo_s d;
+-
+-          d = *dirinfo;
+-          ret = fat_findlfnentry(fs, dirinfo);
+-          if (ret < 0)
+-            {
+-              /* There is no LFN entry for given file -> check SFN */
+-
+-              *dirinfo = d;
+-              ret = fat_findsfnentry(fs, dirinfo);
+-            }
++          ret = fat_findname(fs, dirinfo);
+         }
+       else
+ #endif

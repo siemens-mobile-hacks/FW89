@@ -14,10 +14,16 @@
  *   stopped       waits until the output is stopped, as a pause does
  *   idle          releases it and waits until nothing plays
  *   wireless=HZ   a wireless output that takes only this rate (0: the loudspeaker again)
+ *                 while something plays on it: it has gone, and the output fails with -ENOTCONN
+ *   fail=N:ERRNO  the DSP fails from N frames on, inside a FLAC frame too
+ *   passthrough=N the output takes a file's own AAC frames up to N bit/s (0: none)
+ *   output=0|1    the loudspeaker or the wired headset
+ *   call=1|0      a call begins or ends
  *   clear         forgets what the output has collected so far
  *
  * Prints each command's result with the player's state, each event, and what the output collected.
  */
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -29,10 +35,14 @@
 void mp3model_init(unsigned refuse_every);
 void aacmodel_init(unsigned refuse_every, const char *dump_path);
 void fakedirect_ops(struct player_out_ops *ops);
+void fakedirect_fail(size_t frames, int err);
+void fakedirect_passthrough(unsigned int limit);
 
 #define WAIT_MS 60000
 
 static unsigned int wireless;
+static unsigned int sink; /* the wireless output that plays: only the output thread's */
+static struct player_out_ops direct;
 
 static unsigned int preferred_rate(void) {
 	return __atomic_load_n(&wireless, __ATOMIC_SEQ_CST);
@@ -42,7 +52,31 @@ static unsigned int preferred_rate(void) {
 static int start(void *ctx, unsigned int rate, unsigned int output, unsigned int step) {
 	unsigned int need = preferred_rate();
 
-	return need && rate != need ? -22 : fakeout_ops.start(ctx, rate, output, step);
+	sink = need;
+	return need && rate != need ? -EINVAL : fakeout_ops.start(ctx, rate, output, step);
+}
+
+static bool sink_gone(void) {
+	return sink && preferred_rate() != sink;
+}
+
+static int sink_write(void *ctx, const int16_t *samples, size_t n) {
+	return sink_gone() ? -ENOTCONN : fakeout_ops.write(ctx, samples, n);
+}
+
+static int sink_granule(void *ctx, const struct dec_direct_granule *g, unsigned int *cookie,
+        unsigned int *sent) {
+	return sink_gone() ? -ENOTCONN : direct.direct_granule(ctx, g, cookie, sent);
+}
+
+/* With samples left in the DSP's FIFO, as after every second MP3 granule. */
+static int sink_end(void *ctx) {
+	return sink_gone() ? -ENOTCONN : direct.direct_end(ctx);
+}
+
+static void voice(void *ctx, unsigned int level) {
+	(void)ctx;
+	printf("voice=%d\n", level != 0);
 }
 
 static void sleep_ms(long ms) {
@@ -91,9 +125,14 @@ int main(int argc, char **argv) {
 	aacmodel_init(0, NULL);
 	dec_flac_dsp_init(&flac_ops);
 	dec_register(&dec_backend_flac_dsp);
-	fakedirect_ops(&ops);
+	fakedirect_ops(&direct);
+	ops = direct;
 	ops.preferred_rate = preferred_rate;
 	ops.start = start;
+	ops.write = sink_write;
+	ops.direct_granule = sink_granule;
+	ops.direct_end = sink_end;
+	ops.voice = voice;
 	fakeout_init(&fo, 640, false);
 	for (unsigned int s = 0; s <= AUDIOD_STEPS; s++)
 		pc.step_db10[0][s] = pc.step_db10[1][s] =
@@ -131,6 +170,15 @@ int main(int argc, char **argv) {
 			err = player_seek(p, (uint32_t)n);
 		} else if (IS("wireless")) {
 			__atomic_store_n(&wireless, (unsigned int)n, __ATOMIC_SEQ_CST);
+		} else if (IS("fail")) {
+			char *e = arg ? strchr(arg, ':') : NULL;
+			fakedirect_fail(n, e ? -atoi(e + 1) : 0);
+		} else if (IS("passthrough")) {
+			fakedirect_passthrough((unsigned int)n);
+		} else if (IS("output")) {
+			err = player_set_output(p, (unsigned int)n);
+		} else if (IS("call")) {
+			player_voice(p, n != 0);
 		} else if (IS("decoded")) {
 			err = -1;
 			for (int w = 0; err && w < WAIT_MS; w += 5) {
@@ -181,7 +229,8 @@ int main(int argc, char **argv) {
 	player_destroy(p);
 	size_t n = fakeout_take(&fo, &pcm);
 	int err = wav_write(argv[1], pcm, n / 2, 2, fo.rate ? fo.rate : 44100);
-	printf("frames=%zu direct_frames=%llu\n", n / 2, (unsigned long long)ps.direct_frames);
+	printf("frames=%zu direct_frames=%llu starts=%u output=%u\n", n / 2,
+	        (unsigned long long)ps.direct_frames, fo.starts, fo.output);
 	free(pcm);
 	fakeout_free(&fo);
 	return err ? 1 : 0;

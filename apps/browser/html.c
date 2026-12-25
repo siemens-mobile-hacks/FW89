@@ -314,8 +314,13 @@ static size_t attribute(const char *p, size_t len, size_t i, struct attr *a) {
 	while (i < len && !is_space(p[i]) && !strchr("=>/", p[i]))
 		i++;
 	a->name_len = (size_t)(p + i - a->name);
-	if (i < len && p[i] == '=') {
-		i++;
+	size_t eq = i;
+	while (eq < len && is_space(p[eq]))
+		eq++;
+	if (eq < len && p[eq] == '=') {
+		i = eq + 1;
+		while (i < len && is_space(p[i]))
+			i++;
 		if (i < len && (p[i] == '"' || p[i] == '\'')) {
 			char q = p[i++];
 

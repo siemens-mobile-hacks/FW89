@@ -87,7 +87,8 @@ It is read in place through a 512-byte cache. The format is in `include/mediad/i
   - artist → albums by year (none last), name;
   - genre → tracks by artist, album, disc, track;
   - folder → tracks by file name.
-- **Path hash:** open addressing over FNV-1a of the full path, for "is this file known?" (rescans,
+- **Path hash:** open addressing over FNV-1a of the full path in lower case (ASCII letters only: the
+  phone's file systems ignore case, so `/data/Music/a.mp3` is the song in `/data/music`), for "is this file known?" (rescans,
   playlists, the saved queue).
 - **Strings:** UTF-8, NUL-terminated, addressed by offset (0 = "").
 
@@ -116,6 +117,9 @@ The glue runs it at a low priority.
 - **Folder images:** the first of `cover.jpg`, `folder.jpg`, `front.jpg`, `albumart.jpg`,
   `cover.jpeg`, `folder.jpeg`, `cover.png`, `folder.png` and `front.png`. They are used when a file
   has no embedded picture.
+- **Failed for now:** a song that couldn't be read (a read error), or whose picture couldn't be read
+  or stored (no memory, no room for the pack), is marked `MDX_TF_RETRY`, and the next scan reads that
+  file again. A picture that can't be decoded isn't tried again until the file changes.
 - **Cover keys:** a cover's key is the FNV-1a hash of the picture bytes. Identical pictures are
   decoded once, and so are the tracks of an album that carry the same picture: the (album,
   picture length) shortcut skips even the hashing.
@@ -167,7 +171,8 @@ decodes a JPEG or PNG with the same code into a w×h RGB565 buffer, centre-cropp
 aspect (area-averaged down, nearest neighbour up), compositing transparency over `bg`. It runs
 in the caller's thread; the UI uses it once when a wallpaper is set and keeps the result. Its
 limits are its own: files up to 4 MiB; a JPEG is decoded at the smallest 1/1–1/8 scale that still
-covers the screen, and that must be at most 2048×2048 pixels (a 4000×3000 photo decodes at
+covers the screen, turned upright by its Exif orientation as it is written out (no second buffer),
+and that must be at most 2048×2048 pixels (a 4000×3000 photo decodes at
 500×375); PNG up to 800×800 (lodepng holds the whole image, about 5 MiB for the
 largest RGBA one). `mediatool fit` and `test_library.Fit` check the crop on the host. What these
 decoders refuse (other formats, larger progressive or CMYK JPEGs, larger PNGs) goes to the
@@ -214,12 +219,15 @@ the image twice.
 - **Gapless:** after every change mediad calls `player->preload(next)` (the service opens it
   500 ms later: "Opening a track", below). audiod continues with that
   track by itself and reports `MEDIAD_PE_ENDED`; a track that can't be played is reported with
-  `MEDIAD_PE_FAILED` and skipped, and playback stops after a whole lap of failures.
+  `MEDIAD_PE_FAILED` and skipped, and playback stops after a whole lap of failures without a song
+  that played.
 - **Persisted:**
-  - `queue.m3u8` holds the paths, so it survives a new index.
+  - `queue.m3u8` holds the paths, so it survives a new index. Without an index that opens (damaged,
+    or of another version) it is loaded after the first scan, as it is after a read error. Until then
+    nothing is saved over it, unless the user makes or clears a queue.
   - `queue.state` holds the play order, position, current path, shuffle and repeat.
-  - Both are written at `mediad_destroy` and by `mediad_save_state`, the glue's job at shutdown
-    and on pause. After a restart, `mediad_resume` plays from the saved position.
+  - Both are written at `mediad_destroy` and by `mediad_save_state`, the glue's job
+    ("Saving", below). After a restart, `mediad_resume` plays from the saved position.
   - The two files are written one after the other. A state whose current path isn't the song at its
     place in the queue is another queue's (a power cut came between them): the order is then the
     list's, from that song if the queue has it, else from the start.
@@ -309,11 +317,26 @@ after audiod, at priority 90 (below the UI's 100), with a 16 KiB stack.
   the EL71 and 22/28/56 px on the S75.
 - **Scanning:** at start, on `MEDIAD_REQ_RESCAN`, and when storaged reports a card mounted or
   removed. One `mediad_scan_step` runs whenever no request is waiting.
+- **A card that drops out:** after `STORAGED_EVT_REMOVED` no scan runs for `CARD_BACK_MS` (20 s):
+  storaged probes for a lost card for about that long, and a scan without it would take its songs out
+  of the queue. If the card is mounted again the scan starts at once, and one that is running starts
+  over. If not, its songs leave the library and the queue when the time is up. Until then they are
+  still listed.
+- **The queue waits for its card.** A song on a card that is out, or that a PC has, stops the queue
+  where it is, at its song and position; one damaged song is skipped. Play then says "No memory
+  card" until the card is back, and goes on there afterwards. Next still reaches the songs of the
+  phone.
+  - storaged may tell after songs have failed already. So the glue remembers for `LOST_MS` (10 s)
+    where the first one did, and `STORAGED_EVT_REMOVED` puts the queue back there.
+  - Before the card's songs leave the queue it is saved, and that file is kept (`queue_held`)
+    until something else is played or queued. The first scan that finds its song again loads it.
 - **The player:** the glue backs `mediad_player_ops` with audiod. Play opens slot 0 and preload
   opens slot 1 (gapless). It remembers the number of the track it opened and ignores audiod's events
   about any other track. So a replaced track's late events, or a file another client opened, don't
-  move the queue. Another client's track stops the queue: the track stays, its position goes back to
-  0.
+  move the queue. A TRACK event with a higher number (they may wrap) is another client's track and
+  stops the queue: the track stays, its position goes back to 0.
+  - Another client's stop has no track number. The glue asks audiod whether it has a track at all; if
+    not, the queue stops and keeps the track and the last position reported.
   - When audiod ends without a preloaded track (after a skip, for example), the glue resumes
     the next track itself.
   - An open that fails is reported as `MEDIAD_PE_FAILED` after the request returns.
@@ -332,8 +355,12 @@ after audiod, at priority 90 (below the UI's 100), with a 16 KiB stack.
     play or stop drops it.
   - Preloading right after the open would make every request mediad gets meanwhile wait for both:
     1–2 s on the owner's S75.
+  - Before a PC takes the card (`STORAGED_EVT_LEAVING`) the glue stops a queue whose song or
+    preloaded song is on it, and drops a preload from it that is still waiting. If the track is another client's, whose path mediad doesn't know, it
+    stops audiod when any file on the card is open (`storaged_card_in_use`).
 - **Saving:** the queue is saved when it changes while nothing is playing, on pause and stop,
-  and every 60 s while playing.
+  and every 60 s while playing, with the position. `queue.m3u8` is written only when the list
+  changed.
 - **Events:** `MEDIAD_EVT_LIBRARY` after a scan writes a new index, and `MEDIAD_EVT_NOW`. The UI
   turns them into `FW89_EV_MEDIA`, and the SDK reopens the index.
 - **Quiet:** the service prints only failed scans (`mediad: scan …`). The emulator tests fail on

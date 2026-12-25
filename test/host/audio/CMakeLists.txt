@@ -59,6 +59,7 @@ foreach(t test_audiod audiod_render audiod_seq)
 	target_include_directories(${t} PRIVATE "${FW89_ROOT}/services/audiod/src")
 endforeach()
 target_include_directories(test_audiod PRIVATE "${FW89_ROOT}/services/audiod/decoder/src")
+target_link_options(test_audiod PRIVATE -Wl,--wrap=player_create)
 target_sources(audiod_render PRIVATE fakedirect.c flacmodel.c mp3model.c)
 target_sources(audiod_seq PRIVATE fakedirect.c aacmodel.c flacmodel.c mp3model.c)
 
@@ -119,6 +120,8 @@ add_test(NAME audiod.seq
 set_tests_properties(audiod.seq PROPERTIES ENVIRONMENT "${FW89_AUDIO_ENV}" TIMEOUT 600)
 
 add_test(NAME audiod.unit COMMAND test_audiod "${CMAKE_BINARY_DIR}/audiod-work")
+add_test(NAME audiod.ring COMMAND test_audiod "${CMAKE_BINARY_DIR}/audiod-ring-work" ring)
+set_tests_properties(audiod.ring PROPERTIES ENVIRONMENT "${FW89_AUDIO_ENV}" TIMEOUT 300)
 set_tests_properties(audiod.unit PROPERTIES ENVIRONMENT "${FW89_AUDIO_ENV}" TIMEOUT 300)
 
 # The recordings' AAC-LC encoder (services/audiod/encoder over vo-aacenc, D140) against FFmpeg's

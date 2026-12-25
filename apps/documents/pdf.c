@@ -149,7 +149,12 @@ static bool pages(struct pdf *d, int id, unsigned depth, unsigned *budget) {
 		d->page[d->count++] = (unsigned)id;
 		return true;
 	}
-	struct span kids = after(o->dict, "/Kids");
+	struct span kids = after(o->dict, "/Kids"), ref = kids;
+	/* The array can be an object of its own, but not one that refers to another. */
+	int list = kids.p ? reference(&ref) : -1;
+	const struct object *l = list > 0 ? lookup(d, (unsigned)list) : NULL;
+	if (l && !l->stream.p)
+		kids = l->dict;
 	if (!kids.p || !equal(token(&kids), "["))
 		return false;
 	for (;;) {
@@ -463,6 +468,11 @@ static bool index_pdf(struct pdf *d, struct span s) {
 		o->dict.end = t.p;
 		if (!equal(t, "stream"))
 			continue;
+		/* A cross-reference stream is the trailer too. */
+		if (equal(object_type(o->dict), "/XRef") && after(o->dict, "/Encrypt").p) {
+			errno = ENOTSUP;
+			return false;
+		}
 		if (s.p < s.end && *s.p == '\r')
 			s.p++;
 		if (s.p < s.end && *s.p == '\n')
@@ -582,6 +592,13 @@ struct text {
 	unsigned n;
 };
 static void put(struct text *t, unsigned c) {
+	/* Ligatures as their letters: what reads the text needs no glyphs for them. */
+	static const char *const ligatures[] = {"ff", "fi", "fl", "ffi", "ffl"};
+	if (c >= 0xFB00 && c <= 0xFB04) {
+		for (const char *l = ligatures[c - 0xFB00]; *l; l++)
+			put(t, (unsigned char)*l);
+		return;
+	}
 	if (t->n > TEXT_LIMIT - 4 || !c)
 		return;
 	if (c < 128)
@@ -717,6 +734,7 @@ static void string_text(struct text *t, struct span s) {
 	if (wide)
 		s = probe;
 	while (s.p < s.end) {
+		bool line_end = !hex && *s.p == '\r'; /* as it is in the file, not "\r" or "\015" */
 		int c = byte(&s, hex);
 		if (c == -2)
 			continue;
@@ -730,6 +748,9 @@ static void string_text(struct text *t, struct span s) {
 		}
 		if (!wide && t->font && t->font->unicode && c < MAP_SIZE && t->font->unicode[c])
 			c = t->font->unicode[c];
+		else if (!wide && !(t->font && t->font->wide) && !line_end &&
+		         ((c >= 11 && c <= 15) || (c >= 27 && c <= 31)))
+			c = 0xFB00 + (c - 11) % 16; /* TeX's fonts, whose own encoding no table repeats */
 		if (c >= 0xd800 && c <= 0xdfff)
 			c = '?';
 		if (c >= 32 || c == '\n')
@@ -836,6 +857,12 @@ char *pdf_text(const struct pdf *d, unsigned page) {
 	struct span s = after(o->dict, "/Contents");
 	if (!s.p)
 		return NULL;
+	/* The array of a page's streams can be an object of its own. */
+	struct span ref = s;
+	int list = reference(&ref);
+	const struct object *l = list > 0 ? lookup(d, (unsigned)list) : NULL;
+	if (l && !l->stream.p)
+		s = l->dict;
 	skip(&s);
 	bool array = s.p < s.end && *s.p == '[';
 	if (array)

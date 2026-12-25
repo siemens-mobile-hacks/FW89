@@ -484,6 +484,8 @@ def build_pkg(args, quiet=False):
         name, sep, src = spec.partition('=')
         if not sep or name.startswith('/') or '..' in name.split('/') or not name:
             raise Error(f'--res "{spec}": NAME=FILE with a relative NAME')
+        if '/' in name:
+            raise Error(f'--res "{name}": NAME can\'t have a "/": /app/share has no subfolders')
         lines.append(f'res={name}')
         members.append((f'share/{name}', Path(src).read_bytes()))
         if len(f'share/{name}'.encode()) > MEMBER_MAX:

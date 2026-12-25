@@ -5,11 +5,21 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include <path/path.h>
+
 #include "mediad/index.h"
+
+uint32_t mdx_text_hash(const char *s, uint32_t h) {
+	for (; *s; s++) {
+		h ^= (uint8_t)*s;
+		h *= 16777619u;
+	}
+	return h;
+}
 
 uint32_t mdx_path_hash(const char *s, uint32_t h) {
 	for (; *s; s++) {
-		h ^= (uint8_t)*s;
+		h ^= (uint8_t)(*s >= 'A' && *s <= 'Z' ? *s + ('a' - 'A') : *s);
 		h *= 16777619u;
 	}
 	return h;
@@ -32,11 +42,11 @@ static int rd(struct mdx *x, uint64_t off, void *dst, size_t n) {
 		memcpy(dst, x->cache + (off - x->cache_off), n);
 		return MDX_OK;
 	}
-	if (n > sizeof(x->cache)) {
+	uint64_t start = off & ~(uint64_t)63;
+	if (off - start + n > sizeof(x->cache)) {
 		ssize_t got = pread(x->fd, dst, n, (off_t)off);
 		return got == (ssize_t)n ? MDX_OK : MDX_ERR_IO;
 	}
-	uint64_t start = off & ~(uint64_t)63;
 	size_t want = sizeof(x->cache);
 	if (x->file_size - start < want)
 		want = (size_t)(x->file_size - start);
@@ -283,7 +293,7 @@ int mdx_find_path(struct mdx *x, const char *path, uint32_t *id) {
 	for (i = 0; i < buckets; i++) {
 		if (sec_get(x, MDX_S_PATH_HASH, (h + i) & (buckets - 1), 4, &v) != MDX_OK || v == 0)
 			return MDX_ERR_RANGE;
-		if (mdx_track_path(x, v - 1, buf, sizeof(buf)) > 0 && strcmp(buf, path) == 0) {
+		if (mdx_track_path(x, v - 1, buf, sizeof(buf)) > 0 && path_same(buf, path)) {
 			*id = v - 1;
 			return MDX_OK;
 		}

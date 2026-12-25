@@ -4,9 +4,10 @@
 #define FW89_SERVICES_JAVA_KEYSCAN_H
 
 #include <stdbool.h>
+#include <stddef.h>
 
 /* The key codes its code compares with. */
-#define JAVA_KEYSCAN_SIEMENS_KEYS 0x01 /* -59..-62, the Siemens arrows */
+#define JAVA_KEYSCAN_SIEMENS_KEYS 0x01 /* -59..-62, the Siemens arrows, or its soft keys */
 #define JAVA_KEYSCAN_NOKIA_KEYS 0x02 /* -6 and -7, the Nokia soft keys */
 #define JAVA_KEYSCAN_MOTOROLA_KEYS 0x04 /* -20, -21, -22, Motorola's select and soft keys */
 /* The vendor packages it names. */
@@ -18,7 +19,11 @@
    (MIDP's or Siemens'), Nokia's FullCanvas, or a class of the jar that extends one (D74). */
 #define JAVA_KEYSCAN_SCREEN_SIZE 0x100
 
-/* The bits of the jar at path, or -errno. */
-int java_keyscan(const char *path);
+/* The bits of the jar at path, or -errno. platform_jar has FW89's classes (JAVA_MIDP_JAR). */
+int java_keyscan(const char *path, const char *platform_jar);
+/* Whether the jar scanned last needs its own copy of the vendor's class ("com/nokia/mid/ui/X")
+   and not FW89's: the copy extends a class only the jar has. */
+bool java_suite_class(const char *name, size_t len);
+void java_suite_classes_clear(void);
 
 #endif

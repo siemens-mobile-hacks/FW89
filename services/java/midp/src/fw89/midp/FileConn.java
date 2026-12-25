@@ -359,9 +359,11 @@ public class FileConn implements com.siemens.mp.io.file.FileConnection {
 		path = (st[2] & Native.STAT_DIR) != 0 && !p.endsWith("/") ? p + "/" : p;
 	}
 
+	/* A directory's name ends in a slash (JSR-75), however it was opened. */
 	public String getName() {
-		int end = path.endsWith("/") ? path.length() - 1 : path.length();
-		return path.substring(path.lastIndexOf('/', end - 1) + 1);
+		String name = path.substring(parent(path).length());
+		long[] st = name.length() == 0 || name.endsWith("/") ? null : stat();
+		return st != null && (st[2] & Native.STAT_DIR) != 0 ? name + "/" : name;
 	}
 
 	public String getPath() {
@@ -431,10 +433,12 @@ public class FileConn implements com.siemens.mp.io.file.FileConnection {
 			}
 		}
 
-		public void close() {
-			if (fd >= 0)
-				Native.close(fd);
+		/* A full flash may show only here. */
+		public void close() throws IOException {
+			int r = fd < 0 ? 0 : Native.close(fd);
 			fd = -1;
+			if (r < 0)
+				throw new IOException("close " + r);
 		}
 	}
 }

@@ -244,7 +244,7 @@ Tests: `test/host/hal/test_imgcheck.c`, `PageCrcs` in `test/host/tools/test_ramb
 | Console | 115200 | the loader's rate, measured from USART0 |
 | `/data`, `/cache`, `/config` | the stock's volumes or one FW89 disk ([storage.md](storage.md)) | the stock's volumes; nothing is formatted, a volume that can't be read mounts read-only |
 | Installed packages, Erase drives, USB storage | yes | no |
-| Java, FFmpeg's video formats | packages | not in the image: opening `j2me.pkg89` or `ffmpeg.pkg89` runs it until the restart ([apps-store.md](apps-store.md#without-installing)) |
+| Java, FFmpeg's video formats | packages | not in the image: opening `j2me.pkg89` or `ffmpeg.pkg89` runs it until the restart ([apps-store.md](apps-store.md#without-installing)). The S66's RAM image has no room for Java |
 | Crash report | kept over the power-off | lost ([logs.md](logs.md)) |
 | Card image paging | no | when the card holds the same image ([Demand paging](#demand-paging)) |
 | PMIC | every value FW89 needs | only the stock's values ([PMIC allow-list](#pmic-allow-list)) |
@@ -393,8 +393,7 @@ list holds only registers FW89 writes, with values the stock writes on the same 
 If the W2182 doesn't answer, it is powered down again,
 `w2182: flash LED not held off (…): powered down, no backlight` and
 `dif: no display without the W2182` are logged, and the display and UI don't start
-(`fw89_main: ui -19`); the console keeps working. That is always the case in the emulator, which has
-no W2182.
+(`fw89_main: ui -19`); the console keeps working.
 
 ## What can still change the phone's state
 

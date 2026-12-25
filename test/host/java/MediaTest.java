@@ -101,6 +101,50 @@ public final class MediaTest {
 		check("a stopped one does not end", ends[0] == 2, "" + ends[0]);
 	}
 
+	/* Nokia's tones and silent data: their end comes when it is due, for the play it belongs to. */
+	private static void nokia(Display d) throws Exception {
+		final int[] stops = {0};
+		final boolean[] again = {true};
+		com.nokia.mid.sound.SoundListener l = new com.nokia.mid.sound.SoundListener() {
+			public void soundStateChanged(com.nokia.mid.sound.Sound s, int event) {
+				if (event != com.nokia.mid.sound.Sound.SOUND_STOPPED)
+					return;
+				stops[0]++;
+				if (again[0])
+					s.play(1);
+			}
+		};
+		com.nokia.mid.sound.Sound tone = new com.nokia.mid.sound.Sound(440, 100);
+		tone.setSoundListener(l);
+		int before = Native.tones;
+		tone.play(1);
+		long took = loop(d, 2000, stops, 3);
+		check("chained tones come one after the other", took >= 300 && Native.tones == before + 4, took + " ms, " +
+		        (Native.tones - before) + " tones");
+		again[0] = false;
+		tone.stop();
+		loop(d, 5, new int[1], 1);
+		stops[0] = 0;
+		tone.play(1);
+		loop(d, 50, stops, 1);
+		tone.play(1);
+		loop(d, 5, new int[1], 1);
+		int replayed = stops[0];
+		loop(d, 70, new int[1], 1);
+		check("the end of a replaced tone is not the new one's", replayed == 1 && stops[0] == 1 && tone.getState() ==
+		        com.nokia.mid.sound.Sound.SOUND_PLAYING, replayed + " " + stops[0]);
+		tone.stop();
+		loop(d, 150, new int[1], 1);
+		check("a stopped tone ends once", stops[0] == 2, "" + stops[0]);
+		com.nokia.mid.sound.Sound data = new com.nokia.mid.sound.Sound(new byte[4],
+		        com.nokia.mid.sound.Sound.FORMAT_WAV);
+		data.setSoundListener(l);
+		stops[0] = 0;
+		data.play(1);
+		took = loop(d, 2000, stops, 1);
+		check("silent data ends after a second", stops[0] == 1 && took >= 900, took + " ms");
+	}
+
 	/* A listener that throws must not take the ends of the other sounds with it. */
 	private static void watcher() throws Exception {
 		final int[] ends = new int[1];
@@ -125,13 +169,48 @@ public final class MediaTest {
 		check("the watcher outlives a throwing listener", ends[0] == 1, "" + ends[0]);
 	}
 
+	/* A sound started again while the watcher asks audiod isn't taken over. */
+	private static void restarted() throws Exception {
+		final int[] events = new int[1];
+		final MidiSound s = new MidiSound(new byte[4], MidiSound.SMF, new MidiSound.Listener() {
+			public void midiEvent(MidiSound m, int event) {
+				events[0]++;
+			}
+		});
+		Native.midiMs = 100000;
+		Native.midiState = 1;
+		boolean asked;
+		try {
+			s.start(-1, 100, 0);
+			Native.afterStatus = new Runnable() {
+				public void run() {
+					s.start(-1, 100, 0);
+				}
+			};
+			for (int i = 0; i < 200 && Native.afterStatus != null; i++)
+				Thread.sleep(10);
+			asked = Native.afterStatus == null;
+			Thread.sleep(250);
+		} finally {
+			Native.midiMs = -2;
+			Native.midiState = 0;
+			Native.afterStatus = null;
+		}
+		check("a sound restarted in between plays on", asked && s.playing() && events[0] == 0, asked + " " +
+		        s.playing() + " " + events[0]);
+		s.stop();
+	}
+
 	public static int run() throws Exception {
 		Display before = Display.instance();
 		Display.install(new Display());
 		siemens(Display.instance());
 		Display.install(new Display());
 		silent(Display.instance());
+		Display.install(new Display());
+		nokia(Display.instance());
 		watcher();
+		restarted();
 		Display.install(before);
 		return failures;
 	}

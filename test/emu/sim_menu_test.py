@@ -25,9 +25,12 @@ def walk(args, flash, sim):
         p.pos = p.log.stat().st_size
         p.press('kp_multiply:180')  # Other
         p.await_line('ui: shown menu keys', timeout=10)
+        p.pos = p.log.stat().st_size
+        p.press('down:180')  # past Terminal
+        p.await_line('ui: shown menu keys', timeout=10)
         p.press('kp_enter:180')
         if sim == 'none':
-            # About moves to the first row when no SIM menu is available.
+            # About moves up when no SIM menu is available.
             p.await_line('ui: shown about/about keys', timeout=15)
         else:
             p.await_line('ui: shown simmenu/simmenu keys', timeout=15)

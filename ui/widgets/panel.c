@@ -261,7 +261,9 @@ static void make_box(fw89_screen *s, struct ui_el *e, lv_obj_t *parent, bool roo
 		lv_obj_set_style_pad_all(o, UI_SPACE_M, 0);
 	}
 	if (e->flags & FW89_EL_COMPACT) {
-		lv_obj_set_style_pad_hor(o, 0, 0);
+		/* Centred text keeps clear of a card's sides by itself. */
+		bool sides = (e->flags & FW89_EL_CARD) && !(e->flags & FW89_EL_CENTER);
+		lv_obj_set_style_pad_hor(o, sides ? UI_SPACE_S : 0, 0);
 		lv_obj_set_style_pad_ver(o, 1, 0);
 	}
 	if (root) {
@@ -494,6 +496,8 @@ void fw89_el_set_text(fw89_screen *s, fw89_el el, const char *text) {
 		return;
 	ui_strset(&e->text, text ? text : "");
 	if (e->obj) {
+		if (e->flags & FW89_EL_DATA)
+			ui_label_data(e->obj, false); /* the new text starts at its beginning */
 		lv_label_set_text(e->obj, e->text);
 		if (e->flags & FW89_EL_WRAP)
 			ui_label_wrap(e->obj, (int)e->max);

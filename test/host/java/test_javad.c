@@ -45,6 +45,9 @@ void vm_shown(bool shown) {
 	shown_last = shown;
 }
 
+void vm_prepare(void) {
+}
+
 void vm_stop(void) {
 	stopped = true;
 	sem_post(&vm_end);
@@ -63,7 +66,17 @@ bool midp_exit_requested(void) {
 	return exit_asked;
 }
 
+static bool announced;
+bool java_frame_due(void) {
+	bool due = !announced;
+	announced = true;
+	return due;
+}
+void java_frame_announced(void) {
+	announced = false;
+}
 void java_frame_reset(void) {
+	announced = false;
 }
 
 int java_frame_prepare(void) {
@@ -71,6 +84,10 @@ int java_frame_prepare(void) {
 }
 
 void java_frame_ended(void) {
+}
+
+void java_run_jar_set(const char *path) {
+	(void)path;
 }
 
 bool java_run_path_take(char *out, size_t len) {
@@ -170,6 +187,29 @@ int main(void) {
 	CHECK(shown_calls == 4 && shown_last);
 
 	CHECK_INT(bus_subscribe(b, BUS_TOPIC_JAVA), 0);
+	/* However many frames a game draws, one event waits until the UI has taken it. */
+	for (int i = 0; i < 20; i++)
+		java_frame_announce();
+	CHECK_INT(bus_pending(b), 1);
+	CHECK_INT(bus_recv(b, &reply, 0), 0);
+	CHECK_INT(reply.h.type, JAVA_EVT_FRAME);
+	java_frame_announced();
+	java_frame_announce();
+	java_frame_announce();
+	CHECK_INT(bus_pending(b), 1);
+	CHECK_INT(bus_recv(b, &reply, 0), 0);
+	java_frame_announced();
+	/* One that found the queue full is not waited for. */
+	for (int i = 0; i < BUS_DEPTH_DEFAULT; i++)
+		CHECK_INT(bus_send(b, BUS_EP_TEST0, JAVA_REQ_KEY, NULL, 0), 0);
+	java_frame_announce();
+	while (bus_recv(b, &reply, 0) >= 0)
+		CHECK_INT(reply.h.type, JAVA_REQ_KEY);
+	java_frame_announce();
+	CHECK_INT(bus_recv(b, &reply, 0), 0);
+	CHECK_INT(reply.h.type, JAVA_EVT_FRAME);
+	java_frame_announced();
+
 	long t0 = now_ms();
 	n = bus_call(b, BUS_EP_JAVA, JAVA_REQ_STOP, NULL, 0, &reply, 5000);
 	long took = now_ms() - t0;

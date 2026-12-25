@@ -7,7 +7,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "url.h"
+#include <fw89/system/url.h>
 
 static bool iequal(const char *a, size_t n, const char *b) {
 	return strlen(b) == n && !strncasecmp(a, b, n);
@@ -44,6 +44,12 @@ static int parse_port(char *port, const char *s, size_t n, int def) {
 static const char *scheme_end(const char *text) {
 	const char *end = text + strcspn(text, ":/?#");
 	return !strncmp(end, "://", 3) ? end : NULL;
+}
+
+/* "mailto:", "tel:", "javascript:" and the like. */
+static bool other_scheme(const char *text) {
+	size_t n = strspn(text, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789+-.");
+	return isalpha((unsigned char)*text) && text[n] == ':';
 }
 
 static bool request_safe(const char *s, size_t n) {
@@ -177,6 +183,8 @@ int url_join(struct url *out, const struct url *base, const char *ref) {
 		ref++;
 	if (scheme_end(ref))
 		return absolute_url(out, ref);
+	if (other_scheme(ref))
+		return -EINVAL;
 	if (ref[0] == '/' && ref[1] == '/') {
 		char absolute[URL_MAX + 8];
 		if (snprintf(absolute, sizeof(absolute), "%s:%s", base->https ? "https" : "http", ref) >=

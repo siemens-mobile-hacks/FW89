@@ -9,10 +9,11 @@ then cut as a power loss would leave it:
   s66:       every FFS_B block erased and its header written part way (state FC).
 sieffs mounts such a volume empty and read-only. Two starts:
   1. found:   "storage: /cache: its last format was interrupted", then once the UI is up the
-              question (golden cut-format-found); Not now leaves it read-only ("ui: /cache: the
-              user chose not to format it now"); Settings > Storage then has a "Finish
-              format" row, which asks again; Format formats it ("storage: /cache:
-              formatted on the user's yes, read-write"; golden cut-format-done);
+              question (golden cut-format-found); END is Not now, which
+              leaves it read-only ("ui: /cache: the user chose not to format it now") and stays
+              on the idle screen; Settings > Storage then has a "Finish format" row, which asks
+              again, after another Not now too; Format formats it ("storage: /cache: formatted on
+              the user's yes, read-write"; golden cut-format-done);
   2. again:   after a system reset /cache mounts as a formatted volume, and nothing asks.
 Goldens: test/emu/<board>/goldens/cut-format-{found,done}.png. The instance is always stopped.
 
@@ -116,7 +117,7 @@ class Keys:
     """Presses by role: the board's keymap (el71, s75) or the S66's monitor key codes."""
 
     S66 = {'soft_left': 'f1', 'soft_right': 'f2', 'center': 'kp_enter', 'down': 'down',
-           'hash': 'kp_divide'}
+           'end': 'f4', 'hash': 'kp_divide'}
 
     def __init__(self, name, board):
         self.name, self.board = name, board
@@ -146,12 +147,17 @@ def first_start(name, board, log, press, a, out):
     need(log, ASKED, 0, 'the UI did not ask about /cache', 90)
     shot(name, board, 'found', a.update_goldens, out)
     at = len(log())
-    press('soft_right')
-    need(log, LATER, at, 'Not now was not logged', 20)
-    print('found: asked about /cache once the UI was up; Not now leaves it read-only', flush=True)
+    press('end')
+    need(log, LATER, at, 'END (Not now) was not logged', 20)
+    print('found: asked about /cache once the UI was up; END leaves it read-only', flush=True)
     if board != 's66' and not boot_screen_gone(name):
         raise Failed('the boot screen or "Battery low" stayed up')
     emu.phone_sleep(name, 3)
+    # END's release after the question is no END of its own: no END menu (the S66, without a
+    # console, would switch off at the next key, the centre).
+    if board != 's66' and not emu_ok('serial', name, '--send', r'fw89 ui-state\r', '--expect',
+                                     r'ui-state: home keys \d+', '--timeout', 10):
+        raise Failed('END at the question did more than answer it')
     at = len(log())
     keys = settings_path(board)
     for key in keys[:-1]:
@@ -162,6 +168,12 @@ def first_start(name, board, log, press, a, out):
     need(log, ASKED, at, 'Settings > Storage > Finish format did not ask', 30)
     if re.search(CHOSE, log()[:at]):
         raise Failed('formatted before the user chose to')
+    at = len(log())
+    press('soft_right')
+    need(log, LATER, at, 'Not now in Settings was not logged', 20)
+    at = len(log())
+    press('center')
+    need(log, ASKED, at, 'Finish format did not ask again after Not now', 30)
     press('soft_left')
     need(log, CHOSE, at, 'Format was not logged', 20)
     need(log, FORMATTED, at, 'the format did not finish read-write', 180)

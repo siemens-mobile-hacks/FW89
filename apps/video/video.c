@@ -612,6 +612,15 @@ static void layout(struct player *p) {
 		ov_lines(p); /* the drawn size */
 }
 
+/* Why playback stopped. The format of the pictures may be known only once one is decoded: gray and
+   planar YUV are shown, and Microsoft Video 1's RGB. */
+static const char *failure_key(struct player *p) {
+	fw89_video_info(p->fv, &p->info);
+	const char *f = p->info.pix_fmt;
+	bool shown = !f[0] || !strncmp(f, "yuv", 3) || !strcmp(f, "gray") || !strncmp(f, "rgb555", 6);
+	return shown ? "video.err_read" : "video.err_kind";
+}
+
 static void set_state(struct player *p, enum fw89_video_state st) {
 	if (st == p->state)
 		return;
@@ -620,7 +629,7 @@ static void set_state(struct player *p, enum fw89_video_state st) {
 	if (p->s)
 		fw89_screen_rebuild(p->s); /* the centre softkey's icon */
 	if (st == FW89_VIDEO_FAILED)
-		fw89_error(fw89_tr("video.err_read"));
+		fw89_error(fw89_tr(failure_key(p)));
 }
 
 static bool clock_in_border(struct player *p) {
@@ -709,7 +718,20 @@ static void pause_video(struct player *p) {
 	}
 }
 
+static void open_current(struct player *p, bool play, uint32_t start_ms);
+
+/* The file couldn't be opened or read on, but may be there again: its card was out. */
+static bool can_retry(const struct player *p) {
+	return p->fv ? p->state == FW89_VIDEO_FAILED
+	             : p->err == -ENOENT || p->err == -EIO || p->err == -EBUSY || p->err == -ENOMEM;
+}
+
 static void play_pause(struct player *p) {
+	if (can_retry(p)) {
+		open_current(p, true, p->fv ? fw89_video_position(p->fv) : p->resume_ms);
+		p->call_paused = false;
+		return;
+	}
 	if (!p->fv)
 		return;
 	if (p->state == FW89_VIDEO_PLAYING) {
@@ -741,6 +763,7 @@ static void open_current(struct player *p, bool play, uint32_t start_ms) {
 	fw89_timer_stop(p->reopen);
 	p->reopen = NULL;
 	p->suspended = false;
+	p->resume_ms = start_ms;
 	close_video(p);
 	if (p->n)
 		snprintf(p->path, sizeof(p->path), "%s%s%s", p->dir,
@@ -762,7 +785,8 @@ static void open_current(struct player *p, bool play, uint32_t start_ms) {
 		}
 		ov_reset(p);
 		layout(p);
-		if (start_ms)
+		/* The file may have been replaced by a shorter one. */
+		if (start_ms && (!p->info.duration_ms || start_ms <= p->info.duration_ms))
 			fw89_video_seek(p->fv, start_ms);
 		if (play && fw89_video_play(p->fv) == 0)
 			p->state = FW89_VIDEO_PLAYING;
@@ -1009,6 +1033,10 @@ static const char *error_key(int err) {
 			return "video.err_busy";
 		case -ENOPKG:
 			return "video.err_ffmpeg";
+		case -ENOEXEC:
+			return "video.err_library";
+		case -EAGAIN:
+			return "store.busy";
 		case -ENOENT:
 		case -EIO:
 			return "video.err_read";
@@ -1025,7 +1053,7 @@ static void view_build(fw89_screen *s) {
 	fw89_screen_style(s, p->fullscreen && open ? FW89_SCREEN_FULLSCREEN : FW89_SCREEN_NO_PAD);
 	fw89_title_data(s, fw89_path_name(p->path));
 	fw89_softkeys(s, fw89_tr("ui.options"),
-	        !open                            ? FW89_ICON_NONE
+	        !open && !can_retry(p)           ? FW89_ICON_NONE
 	        : p->state == FW89_VIDEO_PLAYING ? FW89_ICON_PAUSE
 	                                         : FW89_ICON_PLAY,
 	        fw89_tr("ui.back"));
@@ -1137,7 +1165,7 @@ static void options(struct player *p) {
 	        fw89_tr(p->compact ? "video.fit" : "video.compact"),
 	        fw89_tr(p->start_full ? "video.start_normal" : "video.start_full"),
 	        fw89_tr(p->flags & FW89_VIDEO_DIRECT ? "video.normal_lcd" : "video.direct_lcd")};
-	fw89_sheet(p->s, NULL, items, p->s75 ? 6 : 5, 0, option_chosen);
+	fw89_sheet(p->s, fw89_tr("ui.options"), items, p->s75 ? 6 : 5, 0, option_chosen);
 }
 
 static bool view_key(fw89_screen *s, const struct fw89_key *k) {
@@ -1228,10 +1256,13 @@ static const struct fw89_screen_def view_def = {.id = "video",
 static void on_event(const struct fw89_event *ev, void *ctx) {
 	struct player *p = ctx;
 	uint8_t st = ev->u.call.state;
-	if (ev->type == FW89_EV_CALL && st != FW89_CALL_NONE && st != FW89_CALL_ENDED &&
-	        p->state == FW89_VIDEO_PLAYING) {
+	if (ev->type != FW89_EV_CALL || st == FW89_CALL_NONE || st == FW89_CALL_ENDED)
+		return;
+	if (p->state == FW89_VIDEO_PLAYING) {
 		pause_video(p);
 		p->call_paused = true;
+	} else if (p->fv) {
+		fw89_video_pause(p->fv); /* nor does it go on after an alarm */
 	}
 }
 

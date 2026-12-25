@@ -1,7 +1,11 @@
 /* SPDX-License-Identifier: MIT */
-/* The Java list's icon reader (apps/j2me/icon.c) on a jar cut short: an error, and nothing kept
-   (LeakSanitizer). */
+/* The icon reader of Apps (apps/apps/icon.c) on a jar cut short: an error, and nothing kept
+   (LeakSanitizer). Closing the list doesn't wait for a read that hangs. */
+#include <dirent.h>
 #include <errno.h>
+#include <fcntl.h>
+#include <signal.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -75,7 +79,53 @@ static int icon_of(uint16_t method, uint32_t csize) {
 	return err;
 }
 
+static atomic_bool hold, held;
+int __real_open(const char *path, int flags, ...);
+int __wrap_open(const char *path, int flags, ...) {
+	while (hold) {
+		held = true;
+		usleep(1000);
+	}
+	return __real_open(path, flags, 0600);
+}
+
+static void stuck(int sig) {
+	(void)sig;
+	static const char text[] = "FAIL: icons_free waits for the read\n";
+	if (write(STDERR_FILENO, text, sizeof(text) - 1) > 0)
+		_exit(1);
+}
+
+static unsigned threads(void) {
+	unsigned n = 0;
+	DIR *d = opendir("/proc/self/task");
+	for (struct dirent *e; d && (e = readdir(d));)
+		n += e->d_name[0] != '.';
+	if (d)
+		closedir(d);
+	return n;
+}
+
+static void test_held_read(void) {
+	struct fw89_row row = {0};
+	struct icons *c = icons_new(NULL, 36, 0);
+	hold = true;
+	icons_row(c, "/nonexistent/a.jar", NULL, &row);
+	for (int i = 0; i < 1000 && !held; i++)
+		usleep(5000);
+	CHECK(held);
+	signal(SIGALRM, stuck);
+	alarm(10);
+	icons_free(c);
+	alarm(0);
+	hold = false;
+	for (int i = 0; i < 1000 && threads() > 1; i++)
+		usleep(5000);
+	CHECK(threads() == 1);
+}
+
 int main(void) {
+	test_held_read();
 	CHECK(icon_of(8, 5000) < 0); /* the data ends early */
 	CHECK(icon_of(0, 5000) < 0);
 	CHECK(icon_of(8, 4) < 0); /* it does not inflate */

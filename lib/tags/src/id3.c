@@ -464,8 +464,9 @@ int id3v2_parse_at(struct ctx *c, uint64_t off, uint64_t limit, uint64_t *tag_si
 		} else {
 			struct frd f = {&s, fsize, 0};
 			bool skip = ver == 3 && (fflags & 0x00C0);
+			uint8_t group;
 			if (ver == 3 && (fflags & 0x0020) && !skip)
-				frd_read(&f, fh, 1);
+				frd_read(&f, &group, 1);
 			if (!skip)
 				id3_frame(c, &f, fh, ver, tag_end, false, 0);
 			frd_skip_rest(&f);

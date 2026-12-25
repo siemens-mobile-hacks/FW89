@@ -201,6 +201,8 @@ static int load(struct loaded *l, const char *path) {
 	}
 	if (ret) {
 		printf("error: %s\n", l->m.error);
+		if (ret == -ENOSYS)
+			printf("needs a newer core\n");
 		return -1;
 	}
 	return 0;

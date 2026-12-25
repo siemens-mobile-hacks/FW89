@@ -6,6 +6,7 @@
  * sdk/src.
  */
 #include <errno.h>
+#include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -36,17 +37,22 @@
 
 #include <fw89/bus.h>
 #include <fw89/canvas.h>
+#include <fw89/contacts.h>
 #include <fw89/device.h>
 #include <fw89/fs.h>
 #include <fw89/media.h>
 #include <fw89/settings.h>
 #include <fw89/system/theme.h>
+#include <fw89/system/download.h>
 #include <fw89/timer.h>
 
+#include "clock.h"
 #include "fw89_build.h"
 #include "sdk_port.h"
 #include "history.h"
 #include "ui/core.h"
+#include "ui/sounds.h"
+#include "ui/ui.h"
 
 uint8_t ui_card_state = FW89_CARD_NONE;
 static uint32_t card_generation;
@@ -73,6 +79,7 @@ int fw89_ui_size(int size) {
 	        [FW89_SIZE_COVER_WIDGET] = UI_COVER_WIDGET,
 	        [FW89_SIZE_COVER_PLAYER] = UI_COVER_PLAYER,
 	        [FW89_SIZE_ICON_HERO] = UI_ICON_HERO,
+	        [FW89_SIZE_ROW_IMAGE] = UI_COVER_ROW,
 	};
 	return size >= 0 && size < FW89_SIZE_COUNT ? px[size] : 0;
 }
@@ -187,8 +194,11 @@ int fw89_time_set(const struct fw89_datetime *t) {
 	        .tm_hour = shown.hour,
 	        .tm_min = shown.min};
 	time_t delta = timegm(&a) - timegm(&b), now = time(NULL);
-	struct timespec ts = {.tv_sec = now - now % 60 + delta};
-	int ret = clock_settime(CLOCK_REALTIME, &ts) == 0 ? 0 : -errno;
+	/* The seconds go on when only the date is set. */
+	if (t->hour != shown.hour || t->min != shown.min)
+		now -= now % 60;
+	struct timespec ts = {.tv_sec = now + delta};
+	int ret = ui_clock_set(&ts);
 	bool fixed = ui_test.clock_min >= 0 || ui_test.year;
 	if (ui_test.clock_min >= 0)
 		ui_test.clock_min = t->hour * 60 + t->min;
@@ -209,6 +219,35 @@ void fw89_format_date(char *buf, size_t len) {
 	struct fw89_datetime t;
 	fw89_now(&t);
 	ui_date_short(buf, len, t.wday, t.mday, t.mon - 1);
+}
+
+void fw89_format_when(char *buf, size_t len, uint32_t when, bool full) {
+	time_t t = (time_t)when + (time_t)ui_status.tz_min * 60;
+	struct fw89_datetime now;
+	struct tm tm;
+	char clock[16], date[48];
+	if (len)
+		buf[0] = 0;
+	if (!when || !gmtime_r(&t, &tm))
+		return;
+	fw89_now(&now);
+	ui_time_text(clock, sizeof(clock), tm.tm_hour, tm.tm_min);
+	bool year = tm.tm_year + 1900 == now.year;
+	if (full) {
+		ui_date_short(date, sizeof(date), tm.tm_wday, tm.tm_mday, tm.tm_mon);
+		if (year)
+			snprintf(buf, len, "%s, %s", date, clock);
+		else
+			snprintf(buf, len, "%s %d, %s", date, tm.tm_year + 1900, clock);
+	} else if (year && tm.tm_mon + 1 == now.mon && tm.tm_mday == now.mday) {
+		snprintf(buf, len, "%s", clock);
+	} else if (year) {
+		ui_date_short(date, sizeof(date), tm.tm_wday, tm.tm_mday, tm.tm_mon);
+		const char *day = strstr(date, ", ");
+		snprintf(buf, len, "%s", day ? day + 2 : date);
+	} else {
+		snprintf(buf, len, "%02d.%02d.%d", tm.tm_mday, tm.tm_mon + 1, tm.tm_year + 1900);
+	}
 }
 
 /* --- Events and status ---------------------------------------------------------------------- */
@@ -247,6 +286,14 @@ static void deliver(const struct fw89_event *ev) {
 		if (s.fn && (s.mask & FW89_EV_MASK(ev->type)))
 			s.fn(ev, s.ctx);
 	}
+}
+
+void ui_call_event(const struct fw89_call *c) {
+	struct fw89_event ev = {.type = FW89_EV_CALL, .u.call = *c};
+
+	/* First the apps: one that records gives the audio path back for the ring. */
+	deliver(&ev);
+	ui_call_state(c);
 }
 
 void ui_sdk_app_closed(fw89_app *app) {
@@ -329,6 +376,7 @@ void ui_sdk_status_events(void) {
 		memset(&ev, 0, sizeof(ev));
 		ev.type = FW89_EV_PLAYBACK;
 		fw89_audio_state(&ev.u.playback);
+		ev.u.playback.error = 0; /* had its own event */
 		ev.u.playback.state = now.playing  ? FW89_PLAY_PLAYING
 		                      : now.queued ? FW89_PLAY_PAUSED
 		                                   : FW89_PLAY_STOPPED;
@@ -364,6 +412,17 @@ bool ui_card_free(uint64_t *bytes) {
 	return ui_card_state == FW89_CARD_MOUNTED && fw89_fs_space(FW89_DIR_CARD, bytes, &total, NULL);
 }
 
+/* The updater reads the file across shutdown. Only reclaim the store's private
+   staging names on the first mount of each volume at boot. */
+static void clean_downloads(const char *base) {
+	static const char *const names[] = {STORE_PART, STORE_UPDATE, STORE_PACKAGE, STORE_SHOT};
+	for (unsigned i = 0; i < sizeof(names) / sizeof(names[0]); i++) {
+		char path[DOWNLOAD_PATH];
+		snprintf(path, sizeof(path), "%s%s", base, names[i]);
+		unlink(path);
+	}
+}
+
 static bool card_in(const struct bus_msg *m) {
 	if (m->h.kind != BUS_K_EVENT && m->h.kind != BUS_K_REPLY)
 		return false;
@@ -376,6 +435,11 @@ static bool card_in(const struct bus_msg *m) {
 	ui_card_state = c.state == STORAGED_MOUNTED  ? FW89_CARD_MOUNTED
 	                : c.state == STORAGED_FAILED ? FW89_CARD_FAILED
 	                                             : FW89_CARD_NONE;
+	static bool cleaned;
+	if (ui_card_state == FW89_CARD_MOUNTED && !cleaned) {
+		cleaned = true;
+		clean_downloads(FW89_DIR_CARD);
+	}
 	card_generation = c.generation;
 	ui_status.card = ui_card_state == FW89_CARD_MOUNTED;
 	return true;
@@ -390,6 +454,45 @@ static struct battery_log history;
 static uint32_t checkpoint_ms;
 static bool history_enabled;
 
+/* The history's file is written on a thread of its own: on a nearly full /data one save can take
+   the file system seconds, which neither the keys nor a switch-off may wait for. */
+#define HISTORY_STACK  12288 /* sieffs writes: 7.7 KB seen on a phone */
+#define HISTORY_END_MS 2000
+static struct {
+	pthread_mutex_t lock;
+	pthread_cond_t done;
+	struct battery_log log;
+	bool busy;
+} saver = {.lock = PTHREAD_MUTEX_INITIALIZER, .done = PTHREAD_COND_INITIALIZER};
+
+static void *history_save(void *arg) {
+	(void)arg;
+	int err = safefile_mkdirs(FW89_VAR_LOGS);
+	if (!err)
+		err = battery_save(&saver.log, HISTORY_FILE, time(NULL));
+	if (err < 0)
+		printf("ui: battery history save failed %d\n", err);
+	pthread_mutex_lock(&saver.lock);
+	saver.busy = false;
+	pthread_cond_signal(&saver.done);
+	pthread_mutex_unlock(&saver.lock);
+	return NULL;
+}
+
+/* Waits up to HISTORY_END_MS for a save that runs. */
+static bool history_wait(void) {
+	struct timespec until;
+	clock_gettime(CLOCK_REALTIME, &until);
+	until.tv_sec += HISTORY_END_MS / 1000;
+	int err = 0;
+	pthread_mutex_lock(&saver.lock);
+	while (saver.busy && !err)
+		err = pthread_cond_timedwait(&saver.done, &saver.lock, &until);
+	bool idle = !saver.busy;
+	pthread_mutex_unlock(&saver.lock);
+	return idle;
+}
+
 static void history_checkpoint(bool shutdown) {
 	if (!history_enabled || !history.data.count)
 		return;
@@ -402,11 +505,26 @@ static void history_checkpoint(bool shutdown) {
 	battery_step(&history, now, history.activity, history.data.percent,
 	        history.data.valid ? history.data.mv : 0, history.data.external);
 	(void)fw89_battery_history();
-	int err = safefile_mkdirs(FW89_VAR_LOGS);
-	if (!err)
-		err = battery_save(&history, HISTORY_FILE, time(NULL));
-	if (err < 0)
-		printf("ui: battery history save failed %d\n", err);
+	pthread_mutex_lock(&saver.lock);
+	bool busy = saver.busy;
+	pthread_mutex_unlock(&saver.lock);
+	if (busy && (!shutdown || !history_wait()))
+		return;
+	saver.log = history;
+	saver.busy = true;
+	pthread_t thread;
+	pthread_attr_t attr;
+	pthread_attr_init(&attr);
+	pthread_attr_setstacksize(&attr, HISTORY_STACK);
+	pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
+	int err = pthread_create(&thread, &attr, history_save, NULL);
+	pthread_attr_destroy(&attr);
+	if (err) {
+		saver.busy = false;
+		printf("ui: battery history thread failed %d\n", -err);
+	} else if (shutdown && !history_wait()) {
+		printf("ui: battery history not saved in time\n");
+	}
 }
 
 static enum battery_activity activity(void) {
@@ -572,8 +690,10 @@ bool ui_power_key(const struct fw89_key *k) {
 	return false;
 }
 
+static bool ringing;
+
 static void power_inhibit_update(void) {
-	bool on = ui_power.core_inhibit || ui_power.keeper;
+	bool on = ui_power.core_inhibit || ui_power.keeper || ringing;
 	if (on == ui_power.inhibit)
 		return;
 	ui_power.inhibit = on;
@@ -583,6 +703,13 @@ static void power_inhibit_update(void) {
 void ui_power_inhibit(bool on) {
 	ui_power.core_inhibit = on;
 	power_inhibit_update();
+}
+
+void ui_power_ringing(bool on) {
+	ringing = on;
+	power_inhibit_update();
+	if (on)
+		ui_power_lit();
 }
 
 void fw89_app_keep_screen_on(fw89_app *app, bool on) {
@@ -678,12 +805,17 @@ const struct fw89_playback *ui_play_now(void) {
 	return &play_now;
 }
 
+uint8_t ui_song_state(void) {
+	return media_now.state != FW89_PLAY_STOPPED ? play_now.state : FW89_PLAY_STOPPED;
+}
+
 const struct fw89_now *ui_media_now(void) {
 	return &media_now;
 }
 
 int fw89_audio_state_cached(struct fw89_playback *out) {
 	*out = play_now;
+	out->error = sdk_audio_error_at(out->track);
 	return 0;
 }
 
@@ -694,8 +826,9 @@ int fw89_media_now_cached(struct fw89_now *out) {
 
 /* The status bar's play icon: playing, paused (something queued), or nothing. */
 static bool update_playing(void) {
-	bool queued = media_now.song != FW89_MEDIA_NONE || play_now.state != FW89_PLAY_STOPPED;
-	int8_t playing = play_now.state == FW89_PLAY_PLAYING ? 1 : queued ? 0 : -1;
+	uint8_t state = sdk_audio_player_state(&play_now, media_now.state);
+	bool queued = media_now.song != FW89_MEDIA_NONE || state != FW89_PLAY_STOPPED;
+	int8_t playing = state == FW89_PLAY_PLAYING ? 1 : queued ? 0 : -1;
 	if (playing == ui_status.playing)
 		return false;
 	ui_status.playing = playing;
@@ -737,6 +870,8 @@ static bool playback_in(const struct bus_msg *m) {
 		case AUDIOD_EVT_ERROR:
 			ev.u.playback = play_now;
 			ev.u.playback.error = a->u.error.error;
+			if (a->u.error.source == AUDIOD_ERROR_FILE || a->u.error.source == AUDIOD_ERROR_OUTPUT)
+				sdk_audio_error_heard(a->u.error.track, a->u.error.error);
 #if FW89_DEBUG
 			printf("audio: error %ld source=%u where=%u track=%lu\n", (long)a->u.error.error,
 			        (unsigned)a->u.error.source, (unsigned)a->u.error.where,
@@ -744,8 +879,12 @@ static bool playback_in(const struct bus_msg *m) {
 #endif
 			/* A failed preload can still be retried at the end of the current song.
 			   Video feeds and in-memory MIDI report errors to their own callers. */
-			if (a->u.error.source == AUDIOD_ERROR_FILE)
-				ui_toast_show(ui_tr("ui.cant_play"), FW89_ICON_WARNING);
+			if (a->u.error.source == AUDIOD_ERROR_FILE) {
+				bool out = ui_card_state == FW89_CARD_NONE &&
+				           (a->u.error.error == -ENOENT || a->u.error.error == -EIO ||
+				                   a->u.error.error == -ENODEV);
+				ui_toast_show(ui_tr(out ? "ui.no_card" : "ui.cant_play"), FW89_ICON_WARNING);
+			}
 			break;
 		default:
 			return true;
@@ -783,32 +922,36 @@ static bool media_in(const struct bus_msg *m) {
 /* --- telephony (telephony/telephony.h) ------------------------------------------------------ */
 
 static bool telephony_in(const struct bus_msg *m) {
-	if (m->h.kind == BUS_K_EVENT && m->h.type == TELEPHONY_EVT_PIN) {
+	if (m->h.kind == BUS_K_EVENT &&
+	        (m->h.type == TELEPHONY_EVT_PIN || m->h.type == TELEPHONY_EVT_PUK)) {
+		bool puk = m->h.type == TELEPHONY_EVT_PUK;
 		struct telephony_pin_result r;
-		struct fw89_event ev = {.type = FW89_EV_PIN};
+		struct fw89_event ev = {.type = puk ? FW89_EV_PUK : FW89_EV_PIN};
 
 		memcpy(&r, m->data, sizeof(r));
 		if (ui_test.trace)
-			printf("ui: pin %u (%u tries)\n", r.result, r.tries);
+			printf("ui: %s %u (%u tries)\n", puk ? "puk" : "pin", r.result, r.tries);
 		ev.u.pin.result = r.result;
 		ev.u.pin.tries = r.tries;
 		deliver(&ev);
-		ui_pin_result(r.result, r.tries);
+		if (puk)
+			ui_puk_result(r.result, r.tries);
+		else
+			ui_pin_result(r.result, r.tries);
 		return true;
 	}
 	if (m->h.kind == BUS_K_EVENT && m->h.type == TELEPHONY_EVT_CALL) {
 		struct telephony_call c;
-		struct fw89_event ev = {.type = FW89_EV_CALL};
+		struct fw89_call call = {0};
 
 		memcpy(&c, m->data, sizeof(c));
 		if (ui_test.trace)
 			printf("ui: call %u cause %u %s\n", c.state, c.cause, c.number);
-		ev.u.call.state = c.state;
-		ev.u.call.dir = c.dir;
-		ev.u.call.cause = c.cause;
-		memcpy(ev.u.call.number, c.number, sizeof(ev.u.call.number));
-		deliver(&ev);
-		ui_call_state(&ev.u.call);
+		call.state = c.state;
+		call.dir = c.dir;
+		call.cause = c.cause;
+		memcpy(call.number, c.number, sizeof(call.number));
+		ui_call_event(&call);
 		return true;
 	}
 	if (m->h.kind != BUS_K_EVENT || m->h.type != TELEPHONY_EVT_STATUS)
@@ -830,12 +973,58 @@ static bool telephony_in(const struct bus_msg *m) {
 }
 
 /* javad's output and state: payload-less, the app reads with the fw89/java.h calls. */
-static void java_in(const struct bus_msg *m) {
+static void java_event(uint16_t type) {
 	struct fw89_event ev;
-	(void)m;
+	sdk_java_event(type);
 	memset(&ev, 0, sizeof(ev));
 	ev.type = FW89_EV_JAVA;
 	deliver(&ev);
+}
+
+/* A game that draws faster than this isn't slowed down: it waits while a frame goes to the panel
+   (up to 15 ms), so only the newest one is shown. */
+#define JAVA_FRAME_MS 30
+
+static lv_timer_t *java_late; /* a frame came too soon after the last one shown */
+static uint32_t java_shown;
+
+static void java_late_cb(lv_timer_t *lt) {
+	(void)lt; /* it ran once: LVGL deletes it */
+	java_late = NULL;
+	java_shown = ui_ms();
+	java_event(JAVA_EVT_FRAME);
+}
+
+static void java_in(const struct bus_msg *m) {
+	uint32_t since = ui_ms() - java_shown;
+	if (m->h.type == JAVA_EVT_FRAME) {
+		if (java_late)
+			return;
+		if (since < JAVA_FRAME_MS) {
+			java_late = lv_timer_create(java_late_cb, JAVA_FRAME_MS - since, NULL);
+			if (java_late) {
+				lv_timer_set_repeat_count(java_late, 1);
+				return;
+			}
+		}
+		java_shown = ui_ms();
+	} else if (m->h.type == JAVA_EVT_STATE && java_late) {
+		/* The app shows the last frame with the run's end. */
+		lv_timer_delete(java_late);
+		java_late = NULL;
+		sdk_java_event(JAVA_EVT_FRAME);
+	}
+	java_event(m->h.type);
+}
+
+/* The mailbox has no room for a message that came, or has some again. */
+static void mailbox_room(bool held) {
+	if (held && !ui_status.message_full) {
+		ui_notice_replace(ui_tr("messages.full"), ui_tr("messages.full_hint"));
+		ui_ring_message();
+	}
+	ui_status.message_full = held;
+	ui_status_bar_changed();
 }
 
 void ui_sdk_bus_in(const struct bus_msg *m) {
@@ -853,13 +1042,35 @@ void ui_sdk_bus_in(const struct bus_msg *m) {
 			struct fw89_event ev = {.type = FW89_EV_SMS};
 			memcpy(&ev.u.sms.id, m->data, sizeof(ev.u.sms.id));
 			deliver(&ev);
+			if (!ev.u.sms.id) {
+				mailbox_room(fw89_sms_held());
+				return;
+			}
 			struct fw89_sms newest;
-			if (!fw89_sms_get(0, &newest) && newest.id == ev.u.sms.id && newest.unread)
-				ui_toast_show(ui_tr("messages.received"), FW89_ICON_FILE_TEXT);
+			if (!fw89_sms_get(0, &newest) && newest.id == ev.u.sms.id && newest.unread) {
+				ui_status.message = true;
+				ui_status_bar_changed();
+				char name[64], text[160];
+				bool known = fw89_contact_find(newest.number, name, sizeof(name), NULL) > 0 &&
+				             fw89_sms_named(newest.id) == 0;
+				/* A sender without a name in the contacts: the number, or the name it sent. */
+				snprintf(text, sizeof(text), "%s\n%s", ui_tr("messages.received"),
+				        known               ? name
+				        : newest.number[0] ? newest.number
+				                           : ui_tr("ui.call_anonymous"));
+				ui_toast_show(text, FW89_ICON_ENVELOPE_SIMPLE);
+				ui_ring_message();
+			}
 			return;
 		}
-		if (m->h.type == TELEPHONY_EVT_PIN) {
+		if (m->h.type == TELEPHONY_EVT_PIN || m->h.type == TELEPHONY_EVT_PUK) {
 			telephony_in(m);
+			return;
+		}
+		if (m->h.kind == BUS_K_EVENT && m->h.type == TELEPHONY_EVT_TIME) {
+			struct telephony_time t;
+			memcpy(&t, m->data, sizeof(t));
+			ui_clock_network(&t);
 			return;
 		}
 		if (m->h.type == TELEPHONY_EVT_CALL) {
@@ -875,6 +1086,10 @@ void ui_sdk_bus_in(const struct bus_msg *m) {
 				ui_status_bar_changed();
 			ui_sdk_status_events();
 		}
+		return;
+	}
+	if (m->h.type == TIMED_EVT_CLOCK) {
+		ui_status_changed();
 		return;
 	}
 	if (block == 0x0A00) {
@@ -925,10 +1140,10 @@ enum {
 	SYS_CPU_TRIAL = 10,
 	SYS_T9,
 	SYS_T9_LEARN,
-	SYS_T9_NEXT,
 	SYS_THEME,
 	SYS_ICONS, /* one for each enum fw89_icon_group */
 	SYS_ICONS_LAST = SYS_ICONS + FW89_ICON_GROUPS - 1,
+	SYS_TIME_AUTO,
 };
 
 #define KEY_TONES_DEFAULT 8
@@ -951,11 +1166,11 @@ static const struct settings_key sys_keys[] = {
         SETTINGS_KEY_BOOL(SYS_CPU_TRIAL, "cpu_208_trial", 0),
         SETTINGS_KEY_BOOL(SYS_T9, "t9", 0),
         SETTINGS_KEY_BOOL(SYS_T9_LEARN, "t9_learn", 1),
-        SETTINGS_KEY_BOOL(SYS_T9_NEXT, "t9_next", 1),
         SETTINGS_KEY_STR(SYS_THEME, "theme", "", UI_THEME_VARIANT_MAX), /* "ID/dark", "ID/light" */
         SETTINGS_KEY_STR(SYS_ICONS + FW89_ICONS_APPS, "icons_apps", "", FW89_ICON_PACK_ID_MAX),
         SETTINGS_KEY_STR(SYS_ICONS + FW89_ICONS_SYSTEM, "icons_system", "", FW89_ICON_PACK_ID_MAX),
         SETTINGS_KEY_STR(SYS_ICONS + FW89_ICONS_STATUS, "icons_status", "", FW89_ICON_PACK_ID_MAX),
+        SETTINGS_KEY_BOOL(SYS_TIME_AUTO, "time_auto", 1),
 };
 
 static const struct settings_ns sys_ns = {
@@ -1096,9 +1311,6 @@ int fw89_sys_get(int id, int32_t *value) {
 		case FW89_SYS_T9_LEARN:
 			*value = sys_int(SYS_T9_LEARN);
 			return 0;
-		case FW89_SYS_T9_NEXT:
-			*value = sys_int(SYS_T9_NEXT);
-			return 0;
 		case FW89_SYS_LOGGING:
 			*value = platform_log_enabled();
 			return 0;
@@ -1110,6 +1322,9 @@ int fw89_sys_get(int id, int32_t *value) {
 			return 0;
 		case FW89_SYS_TIMEZONE_MIN:
 			*value = ui_status.tz_min;
+			return 0;
+		case FW89_SYS_TIME_AUTO:
+			*value = sys_int(SYS_TIME_AUTO);
 			return 0;
 		case FW89_SYS_VOLUME:
 			*value = (int32_t)fw89_audio_volume();
@@ -1181,11 +1396,6 @@ int fw89_sys_set(int id, int32_t value) {
 				return -ERANGE;
 			ret = sys_store(SYS_T9_LEARN, value);
 			break;
-		case FW89_SYS_T9_NEXT:
-			if (!is_bool(value))
-				return -ERANGE;
-			ret = sys_store(SYS_T9_NEXT, value);
-			break;
 		case FW89_SYS_LANGUAGE:
 			if (value < 0 || value >= UI_LANG_COUNT)
 				return -ERANGE;
@@ -1204,10 +1414,18 @@ int fw89_sys_set(int id, int32_t value) {
 			if (value < -720 || value > 840)
 				return -ERANGE;
 			ret = sys_store(SYS_TIMEZONE, value);
-			if (ret >= 0) {
+			if (ret >= 0 && ui_status.tz_min != value) {
 				ui_status.tz_min = (int16_t)value;
+				ui_clock_zone_changed();
 				ui_status_changed();
 			}
+			break;
+		case FW89_SYS_TIME_AUTO:
+			if (!is_bool(value))
+				return -ERANGE;
+			ret = sys_store(SYS_TIME_AUTO, value);
+			if (ret >= 0 && value)
+				ui_clock_auto_on();
 			break;
 		case FW89_SYS_VOLUME:
 			ret = fw89_audio_set_volume((unsigned)value);
@@ -1298,7 +1516,7 @@ int fw89_sys_reset(void) {
 		int32_t value;
 	} defaults[] = {
 	        {FW89_SYS_CLOCK_24H, sys_keys[SYS_CLOCK_24H - 1].def},
-	        {FW89_SYS_TIMEZONE_MIN, sys_keys[SYS_TIMEZONE - 1].def},
+	        {FW89_SYS_TIME_AUTO, sys_keys[SYS_TIME_AUTO - 1].def},
 	        {FW89_SYS_VOLUME, (int32_t)sdk_audio_volume_from(AUDIOD_VOLUME_DEFAULT)},
 	        {FW89_SYS_KEY_TONES, sys_keys[SYS_KEY_TONES - 1].def},
 	        {FW89_SYS_KEY_CLICKS, sys_keys[SYS_KEY_CLICKS - 1].def},
@@ -1307,7 +1525,6 @@ int fw89_sys_reset(void) {
 	        {FW89_SYS_RAM_WIDGET, sys_keys[SYS_RAM_WIDGET - 1].def},
 	        {FW89_SYS_T9, sys_keys[SYS_T9 - 1].def},
 	        {FW89_SYS_T9_LEARN, sys_keys[SYS_T9_LEARN - 1].def},
-	        {FW89_SYS_T9_NEXT, sys_keys[SYS_T9_NEXT - 1].def},
 	        {FW89_SYS_CPU_MAX_MHZ, sys_keys[SYS_CPU_MAX - 1].def},
 	        {FW89_SYS_EQ, AUDIOD_EQ_FLAT},
 	        {FW89_SYS_PAUSE_ON_UNPLUG, AUDIOD_PAUSE_ON_UNPLUG_DEFAULT},
@@ -1333,7 +1550,8 @@ int fw89_sys_reset(void) {
 	int icons = fw89_icon_pack_reset();
 	if (icons < 0 && !first)
 		first = icons;
-	return first;
+	int ret = ui_sounds_reset();
+	return first ? first : ret;
 }
 
 int fw89_sim_name(char *buf, size_t len) {
@@ -1443,8 +1661,8 @@ int ui_sys_command(int argc, char *argv[]) {
 	        [FW89_SYS_RAM_WIDGET] = "ram_widget",
 	        [FW89_SYS_T9] = "t9",
 	        [FW89_SYS_T9_LEARN] = "t9_learn",
-	        [FW89_SYS_T9_NEXT] = "t9_next",
 	        [FW89_SYS_LOGGING] = "logging",
+	        [FW89_SYS_TIME_AUTO] = "time_auto",
 	};
 	if (argc == 2 && !strcmp(argv[1], "reset")) {
 		int ret = fw89_sys_reset();
@@ -1464,6 +1682,8 @@ int ui_sys_command(int argc, char *argv[]) {
 	size_t n = (size_t)snprintf(line, sizeof(line), "sys:");
 	for (int id = 1; id < (int)(sizeof(names) / sizeof(names[0])) && n < sizeof(line); id++) {
 		int32_t v;
+		if (!names[id])
+			continue;
 		if (fw89_sys_get(id, &v) == 0)
 			n += (size_t)snprintf(line + n, sizeof(line) - n, " %s=%ld", names[id], (long)v);
 		else
@@ -1475,6 +1695,8 @@ int ui_sys_command(int argc, char *argv[]) {
 
 void ui_sdk_start(struct bus *bus) {
 	sdk_port_init(bus);
+	if (bus && !UI_SHELL_ONLY)
+		clean_downloads(FW89_DIR_DATA);
 	if (!UI_SHELL_ONLY && bus) {
 		checkpoint_ms = ui_ms();
 		history_enabled = true;

@@ -43,6 +43,7 @@ class Result:
         self.events = [e for e in lines if 'event' in e]
         self.steps = [s for s in lines if 'state' in s]
         self.direct = int(lines[-1]['direct_frames'])
+        self.starts, self.output = int(lines[-1]['starts']), int(lines[-1]['output'])
         self.text = text
 
     def last(self, key):
@@ -129,6 +130,29 @@ class Sequences(unittest.TestCase):
                     self.assertPlayed(play(f'open={a}', *steps, 'idle'),
                                       paused if name == 'paused' else want)
 
+    def test_seek_from_next(self):
+        """A seek after the decoder has gone on into the next track plays the current one from
+        there and then the whole next one, as the same seek before that does (AU5)."""
+        for fmt in FORMATS:
+            a, b, _ = self.files(fmt)
+            into_b = f'decoded={int(0.8 * RATE) + 8192}'
+            again = f'decoded={int(0.8 * RATE) + 3 * 8192 + int(0.4 * RATE)}'
+            want = play(f'open={a}', 'seek=400', f'next={b}', 'play', 'idle')
+            self.assertPlayed(want, want)
+            for name, steps in {
+                'paused': (into_b, 'seek=400', 'play'),
+                'twice': (into_b, 'seek=200', again, 'seek=400', 'play'),
+            }.items():
+                with self.subTest(fmt=fmt, case=name):
+                    self.assertPlayed(play(f'open={a}', f'next={b}', *steps, 'idle'), want)
+            with self.subTest(fmt=fmt, case='playing'):
+                r = play(f'open={a}', f'next={b}', 'limit=11025', 'play', 'played=11025', into_b,
+                         'seek=400', 'release', 'idle')
+                self.assertIn('seek=0 ', r.text)
+                self.assertEqual((r.last('idle'), r.last('state')), (0, STOPPED), r.text)
+                self.assertEqual(r.names().count('end'), 2)
+                self.assertTrue(np.array_equal(r.x[-len(want.x):], want.x))
+
     def test_cancelled_next(self):
         """Without a new next track the current one plays to its end and stops."""
         for fmt in FORMATS:
@@ -207,6 +231,112 @@ class Sequences(unittest.TestCase):
                 r = play(f'open={d}', 'wireless=44100', 'beep', 'idle', 'play', 'idle')
                 self.assertNotIn('error', r.names(), r.text)
                 self.assertEqual(r.last('state'), STOPPED)
+
+    def assertTones(self, x, tones):
+        """x is these (frequency, seconds) back to back."""
+        self.assertAlmostEqual(len(x) / RATE, sum(s for _, s in tones), delta=0.06)
+        at = 0
+        for freq, seconds in tones:
+            part = x[int((at + 0.2 * seconds) * RATE):int((at + 0.8 * seconds) * RATE)]
+            # A switch to the ARM shifts the phase by less than a millisecond.
+            self.assertLess(abs(audio.dominant_frequency(part, RATE) - freq) / freq, 0.005)
+            at += seconds
+
+    def test_direct_fails_before_next(self):
+        """The DSP fails for good at the end of a track, with the decoder in the next one already:
+        both play to their ends through the ARM (A2-1). The same when the output can't start."""
+        into_b = f'decoded={int(0.8 * RATE) + 8192}'
+        for fmt in FORMATS:
+            a, b, _ = self.files(fmt)
+            for name, steps in {
+                'granule': ('fail=30000:5', 'play'),
+                'start': ('limit=11025', 'play', 'played=11025', 'pause', 'release', 'stopped',
+                          'fail=0:5', 'play'),
+            }.items():
+                with self.subTest(fmt=fmt, case=name):
+                    r = play(f'open={a}', f'next={b}', into_b, *steps, 'idle')
+                    self.assertEqual((r.last('idle'), r.last('state')), (0, STOPPED), r.text[:4000])
+                    self.assertNotIn('error', r.names())
+                    self.assertEqual(r.names().count('end'), 2)
+                    self.assertLess(r.text.count('direct output failed'), 4)
+                    self.assertTones(r.x, [(700, 0.8), (1000, 1.5)])
+
+    def test_flac_fails_inside_frame(self):
+        """The ARM goes on after what a FLAC frame has played, not at the frame's start (A2-3)."""
+        if 'flac' not in FORMATS:
+            self.skipTest('no flac')
+        a = self.files('flac')[0]
+        want = play(f'open={a}', 'play', 'idle')
+        r = play(f'open={a}', 'fail=20000:5', 'play', 'idle')
+        self.assertEqual((r.last('idle'), r.last('state')), (0, STOPPED), r.text)
+        self.assertEqual(r.direct, 20000)
+        self.assertTrue(np.array_equal(r.x[:20000], want.x[:20000]))
+        at = 20000 * 1000 // RATE * RATE // 1000  # the seek goes to a whole millisecond
+        rest = want.x[at:]
+        self.assertTrue(np.array_equal(r.x[20000:20000 + len(rest)], rest))
+
+    def test_passthrough(self):
+        """A queue of M4A files goes to an AAC sink as it is, with the last frame's padding, and a
+        track that can't (after a seek into a frame) leaves the later ones on it (A2-1)."""
+        if 'm4a' not in FORMATS:
+            self.skipTest('no ffmpeg')
+        a, b, _ = self.files('m4a')
+        r = play('passthrough=320000', f'open={a}', f'next={b}', 'play', 'idle')
+        self.assertEqual((r.last('idle'), r.last('state')), (0, STOPPED), r.text[:4000])
+        self.assertNotIn('to PCM', r.text)
+        self.assertEqual(r.names().count('end'), 2)
+        self.assertEqual((r.direct, r.starts), (len(r.x), 1))
+        self.assertAlmostEqual(len(r.x) / RATE, 2.3, delta=0.06)
+        r = play('passthrough=320000', f'open={a}', 'seek=100', 'limit=11025', 'play',
+                 'played=11025', f'next={b}', 'idle')
+        self.assertEqual((r.last('idle'), r.last('state')), (0, STOPPED), r.text)
+        self.assertEqual(r.text.count('to PCM'), 1, r.text)
+        self.assertAlmostEqual(r.direct / RATE, 1.5, delta=0.06)
+
+    def test_sink_goes_away(self):
+        """A wireless output that goes away pauses the music, whichever way it plays and wherever the
+        decoder is; the next play goes on aloud from there (A2-2)."""
+        cases = [(fmt, ()) for fmt in FORMATS]
+        if 'm4a' in FORMATS:
+            cases.append(('m4a', ('passthrough=320000',)))
+        cases.append(('wav', ()))
+        into_b = f'decoded={int(0.8 * RATE) + 8192}'
+        for fmt, setup in cases:
+            a, b, _ = self.files(fmt)
+            for queue in ((), (f'next={b}', into_b)):
+                with self.subTest(fmt=fmt, setup=setup, queue=len(queue)):
+                    r = play(*setup, 'wireless=44100', f'open={a}', *queue, 'limit=11025', 'play',
+                             'played=11025', 'wireless=0', 'passthrough=0', 'release', 'stopped',
+                             'play', 'idle')
+                    lost = next(s for s in r.steps if 'stopped' in s)
+                    self.assertEqual((lost['stopped'], int(lost['state'])), ('0', PAUSED), r.text)
+                    self.assertLess(int(lost['position']), 400)
+                    self.assertEqual([e['error'] for e in r.events if e['event'] == 'error'],
+                                     ['-107'], r.text)
+                    self.assertEqual((r.last('idle'), r.last('state')), (0, STOPPED), r.text)
+                    self.assertAlmostEqual(len(r.x) / RATE, 2.3 if queue else 0.8, delta=0.06)
+
+    def test_switched_output(self):
+        """Another wired output and a call leave the music playing, on a wireless sink too; one that
+        went away during the call pauses it."""
+        for fmt in FORMATS + ['wav']:
+            a = self.files(fmt)[0]
+            begin = (f'open={a}', 'limit=11025', 'play', 'played=11025')
+            for name, steps, starts in (
+                    ('output', (*begin, 'output=1', 'release'), 2),
+                    ('call', (*begin, 'call=1', 'release', 'stopped', 'call=0'), 2),
+                    ('wireless call', ('wireless=44100', *begin, 'call=1', 'release', 'stopped',
+                                       'call=0'), 2)):
+                with self.subTest(fmt=fmt, case=name):
+                    r = play(*steps, 'idle')
+                    self.assertEqual((r.last('idle'), r.last('state')), (0, STOPPED), r.text)
+                    self.assertNotIn('error', r.names())
+                    self.assertEqual((r.starts, r.output), (starts, int(name == 'output')), r.text)
+                    self.assertAlmostEqual(len(r.x) / RATE, 0.8, delta=0.06)
+            with self.subTest(fmt=fmt, case='gone in the call'):
+                r = play('wireless=44100', *begin, 'call=1', 'release', 'stopped', 'wireless=0',
+                         'call=0', 'idle')
+                self.assertEqual((r.last('idle'), r.last('state'), r.starts), (0, PAUSED, 1), r.text)
 
 
 if __name__ == '__main__':

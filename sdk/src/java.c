@@ -5,10 +5,13 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <sys/stat.h>
+#include <unistd.h>
 
 #include <fw89/input.h>
 #include <fw89/java.h>
+#include <fw89/system/jars.h>
 #include <safefile/safefile.h>
 
 #include "bus/bus.h"
@@ -130,6 +133,11 @@ fw89_el fw89_java_frame_el(fw89_screen *s, fw89_el parent, unsigned flags) {
 	return sdk_ui_frame(s, parent, flags, px, w, h, &frame_src);
 }
 
+void sdk_java_event(uint16_t type) {
+	if (type == JAVA_EVT_FRAME)
+		java_frame_announced();
+}
+
 int fw89_java_frame_show(fw89_screen *s, fw89_el el) {
 	int area[4];
 	int ret = java_frame_take(area);
@@ -158,9 +166,7 @@ static int options_path(const char *jar, char *path, size_t len) {
 	if (!jar)
 		return -EINVAL;
 	const char *base = strrchr(jar, '/') ? strrchr(jar, '/') + 1 : jar;
-	size_t n = strlen(base);
-	if (n > 4 && strcmp(base + n - 4, ".jar") == 0)
-		n -= 4;
+	size_t n = java_suite_len(base);
 	if (n == 0 || n > FW89_JAVA_NAME_MAX || memchr(base, '\n', n))
 		return -EINVAL;
 	snprintf(path, len, "%s/%.*s", JAVA_OPTIONS_DIR, (int)n, base);
@@ -229,4 +235,42 @@ int fw89_java_options_set(const char *jar, const struct fw89_java_options *o) {
 	        platforms[o->platform]);
 	safefile_mkdirs(JAVA_OPTIONS_DIR);
 	return safefile_replace(path, text, (size_t)n);
+}
+
+int java_data_path(const char *path, unsigned i, char *out, size_t len) {
+	const char *file = strrchr(path, '/') ? strrchr(path, '/') + 1 : path;
+	int n = (int)java_suite_len(file);
+	/* midp_set_suite() still uses the folder of an ending in capitals ("GAME.JAR"). */
+	bool old = file[n] && strcmp(file + n, ".jar") != 0;
+	if (n == 0 || file[0] == '.') /* "..jar" would name the folder of all programs' data */
+		return -ENOENT;
+	if (i == 0)
+		snprintf(out, len, "%s/%.*s", JAVA_RMS_DIR, n, file);
+	else if (i == 1)
+		snprintf(out, len, "%s/%.*s", JAVA_OPTIONS_DIR, n, file);
+	else if (i == 2)
+		snprintf(out, len, "%s/%.*s.tmp", JAVA_OPTIONS_DIR, n, file); /* safefile's */
+	else if (i == 3 && old)
+		snprintf(out, len, "%s/%s", JAVA_RMS_DIR, file);
+	else
+		return -ENOENT;
+	return 0;
+}
+
+bool java_running(char *path, size_t len) {
+	return java_run_jar_get(path, len);
+}
+
+void java_close(void) {
+	sdk_ui_close_module("j2me");
+}
+
+int java_end(const char *path) {
+	char runs[JAVA_PATH_MAX + 1];
+	for (unsigned ms = 0; java_running(runs, sizeof(runs)) && !strcasecmp(runs, path); ms += 50) {
+		if (ms >= 5000 || fw89_java_stop() == -ETIMEDOUT)
+			return -ETIMEDOUT;
+		usleep(50 * 1000);
+	}
+	return 0;
 }

@@ -341,8 +341,9 @@ static void about_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 			r->tail = FW89_TAIL_NEXT;
 			fw89_status_get(&st);
 			if (st.battery_mv)
-				snprintf(b, n, "%u%s%02u V · %u %%", st.battery_mv / 1000,
-				        fw89_tr("settings.decimal"), st.battery_mv % 1000 / 10, st.battery);
+				snprintf(b, n, "%u%s%02u %s · %u %%", st.battery_mv / 1000,
+				        fw89_tr("settings.decimal"), st.battery_mv % 1000 / 10,
+				        fw89_tr("settings.volts"), st.battery);
 			else
 				snprintf(b, n, "%u %%", st.battery);
 			break;
@@ -371,8 +372,18 @@ static void about_activate(fw89_screen *s, unsigned row) {
 static const struct fw89_screen_def about_def = {
         .id = "about", .build = about_build, .activate = about_activate};
 
+static void card_changed(const struct fw89_event *ev, void *ctx) {
+	(void)ev;
+	fw89_list_refresh(ctx);
+}
+
 static int about_create(fw89_app *app) {
-	return fw89_screen_push(app, &about_def, NULL) ? 0 : -ENOMEM;
+	/* The app's first screen: there as long as the app. */
+	fw89_screen *s = fw89_screen_push(app, &about_def, NULL);
+	if (!s)
+		return -ENOMEM;
+	fw89_subscribe(app, FW89_EV_MASK(FW89_EV_CARD), card_changed, s);
+	return 0;
 }
 
 #ifdef FW89_DEBUG

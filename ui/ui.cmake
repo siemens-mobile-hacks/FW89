@@ -23,12 +23,15 @@
 #                       target fw89_build_info_<board>, which runs on every build (the git commit)
 #     and sets FW89_UI_ASSETS (the fonts, strings and images, C files compiled without warnings)
 #     in the caller.
+#   fw89_icon_packs()       the icon packs the image carries (ui/icon_packs.cmake).
 #   fw89_ui_lvgl(<target>)  LVGL as a static library with ui/port/lv_conf.h.
 #   FW89_UI_SOURCES         ui/'s portable sources (not the port).
 #   fw89_ui_apps_table(<file> <app>...)  writes the app table for the named apps.
 #
 # The generators run with the project's venv (tools/requirements.txt: fontTools) and node
 # (tools/fonts/node_modules: lv_font_conv); scripts/setup-toolchain.sh installs both.
+
+include("${CMAKE_CURRENT_LIST_DIR}/icon_packs.cmake")
 
 set(FW89_UI_DIR "${CMAKE_CURRENT_LIST_DIR}")
 get_filename_component(FW89_UI_ROOT "${FW89_UI_DIR}/.." ABSOLUTE)
@@ -55,6 +58,11 @@ set(FW89_UI_SOURCES
 	${FW89_UI_DIR}/appmgr/call.c
 	${FW89_UI_DIR}/appmgr/screenshot.c
 	${FW89_UI_DIR}/sdk/speed.c
+	${FW89_UI_DIR}/sdk/sounds.c
+	${FW89_UI_DIR}/sdk/alarm.c
+	${FW89_UI_DIR}/sdk/ringtone_pick.c
+	${FW89_UI_DIR}/sdk/clock.c
+	${FW89_UI_DIR}/sdk/sntp.c
 	${FW89_UI_DIR}/appmgr/ussd.c
 	${FW89_UI_DIR}/appmgr/core.c
 	${FW89_UI_DIR}/appmgr/packaged.c
@@ -66,6 +74,7 @@ set(FW89_UI_SOURCES
 	${FW89_UI_DIR}/i18n/i18n.c
 	${FW89_UI_DIR}/textinput/multitap.c
 	${FW89_UI_DIR}/textinput/t9.c
+	${FW89_UI_DIR}/textinput/t9word.c
 	${FW89_UI_DIR}/theme/icon_pack.c
 	${FW89_UI_DIR}/theme/icons.c
 	${FW89_UI_DIR}/theme/json.c
@@ -77,11 +86,13 @@ set(FW89_UI_SOURCES
 	${FW89_UI_DIR}/widgets/list.c
 	${FW89_UI_DIR}/widgets/mtline.c
 	${FW89_UI_DIR}/widgets/terminal.c
+	${FW89_UI_DIR}/sdk/contact_pick.c
 	${FW89_UI_DIR}/sdk/folder_pick.c
 	${FW89_UI_DIR}/sdk/open_file.c
 	${FW89_UI_DIR}/sdk/sdk_ui.c
 	${FW89_UI_DIR}/sdk/history.c
 	${FW89_UI_DIR}/sdk/update.c
+	${FW89_UI_DIR}/sdk/catalog.c
 	${FW89_UI_DIR}/sdk/usb.c
 	${FW89_UI_DIR}/widgets/overlay.c
 	${FW89_UI_DIR}/widgets/panel.c
@@ -102,12 +113,7 @@ function(fw89_ui_generate dir board)
 	if("CJK_PACKAGE" IN_LIST ARGN)
 		set(cjk_base --cjk-base)
 	endif()
-	# The 132x176 phones and their shared image (boards/images.toml, D84) are compact.
-	if(board MATCHES "^(s66|s75|s68|sgold-132x176|sgold2-132x176)$")
-		set(density compact)
-	else()
-		set(density regular)
-	endif()
+	fw89_board_density(density ${board})
 	file(GLOB strings CONFIGURE_DEPENDS "${root}/assets/strings/*.toml")
 	add_custom_command(OUTPUT "${dir}/ui_tokens.h"
 		COMMAND "${py}" "${root}/tools/ui/gen_theme.py" --density ${density} --out "${dir}"

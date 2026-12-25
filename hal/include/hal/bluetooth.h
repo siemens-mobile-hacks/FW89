@@ -11,7 +11,8 @@ int hal_bt_open(void);
 /* Only after the complete old-rate command reply, before further H4 traffic. */
 int hal_bt_set_baud(uint32_t baud);
 void hal_bt_close(void);
-/* Queue all bytes or return a negative errno. Reopen after a transport error. */
+/* Queue all bytes or return a negative errno. Reopen after -EIO: the controller didn't wake or the
+ * FIFO stalled, and reads fail too. */
 int hal_bt_write(const uint8_t *data, size_t size, bool use_irq);
 /* Nonblocking, up to size bytes. Zero means empty, negative means error. */
 int hal_bt_read(uint8_t *data, size_t size);

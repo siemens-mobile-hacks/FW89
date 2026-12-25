@@ -68,6 +68,19 @@ key soft_right                # Done
 saw clear
 status call=none
 expect home
+# The network ended the call and plays its announcement: only End works, until the call is over.
+status call=active cause=17 number=8916 callms=12000
+expect call
+shot ending
+key 2
+key soft_left
+key soft_right
+saw hangup
+status call=ended
+key soft_right
+saw clear
+status call=none
+expect home
 # Incoming with the keypad locked: the call screen is still in front and answers.
 status locked=1
 status call=incoming number=+79161234567
@@ -191,10 +204,84 @@ expect call
 status call=incoming number=1001
 expect call
 status call=ended
+saw clear
+expect home+error             # Missed: the notice alone, with who and when
+status call=none
 shot second-missed
+# More missed calls before it is read: one notice, with the last caller and their number.
+cfg clock=11:30
+status call=incoming number=+79161234567
+expect call
+status call=ended
+saw clear
+status call=none
+status call=incoming number=
+status call=none              # The network took it back
+expect home+error
+shot missed-three
+cfg lang=ru
+status call=incoming number=+7916123456789012345678901234567
+shot long-incoming
+status call=ended
+saw clear
+status call=none
+expect home+error
+key soft_right                # Read
+shot missed-ru
+key soft_right
+expect home
+cfg lang=en clock=10:08
+# Rejected, or answered: not missed.
+status call=incoming number=1001
+key end
+saw reject
+status call=ended
 key soft_right
 saw clear
 status call=none
+expect home
+# A waiting call that gave up: said once the running one is over.
+status call=active number=1000 callms=0
+status call=waiting number=1001
+status call=active number=1000
+expect call
+key end
+saw hangup
+status call=none
+expect home+error
+key soft_right
+expect home
+# The longest number leaves the state, the cause and the time in their places.
+status call=active number=+7916123456789012345678901234567 callms=65000
+shot long-active
+# The volume keys set the call's own volume; Play/pause is not for it.
+key volume_up
+shot volume
+cfg hold=0
+wait 2500
+cfg hold=1
+key play_pause
+expect call
+status call=ended cause=17
+px partial
+shot long-ended
+key soft_right
+saw clear
+status call=none
+expect home
+type 89161234567890123456789012345678
+expect dial
+shot dial-long
+key end
+expect home
+# With the keypad locked the call's softkeys work, so they are shown.
+status locked=1
+status call=incoming number=+79161234567
+shot incoming-locked
+key soft_right
+saw reject
+status call=none
+status locked=0
 expect home
 # The SIM PIN: a card with attempts lost says so at once, an unanswered PIN can be typed again,
 # and a blocked card is not asked.
@@ -202,6 +289,13 @@ pin asked 2
 status registration=pin
 expect home+pin
 shot pin-two-left
+type 1234
+key center
+saw pin
+# The tries a silent card has left, or that nobody knows.
+pin error 2
+expect home+pin
+shot pin-failed-tries
 type 1234
 key center
 saw pin
@@ -219,8 +313,115 @@ status registration=searching
 pin asked 0
 status registration=pin
 expect home+pin
-shot pin-blocked
+shot puk-unknown
+# A blocked SIM: the PUK, the new PIN twice, and the card's answers.
+puk asked 10
+shot puk-ten-left
+cfg lang=ru
+shot puk-ten-left-ru
+cfg lang=en
+type 1234567
 key center
+shot puk-short
+type 8
+shot puk-typed
+key center
+shot puk-new
+type 123
+key center
+shot puk-new-short
+type 4
+shot puk-new-typed
+key center
+shot puk-repeat
+type 1235
+key center
+shot puk-differ
+type 1234
+key center
+type 1234
+key center
+saw unblock 12345678 1234
+shot puk-checking
+puk wrong 9
+shot puk-wrong
+cfg lang=ru
+shot puk-wrong-ru
+cfg lang=en
+type 12345678
+key soft_left
+type 87654321
+key soft_left
+type 87654321
+key soft_left
+saw unblock 12345678 87654321
+puk error 8
+shot puk-failed-tries
+type 12345678
+key center
+type 1234
+key center
+type 1234
+key center
+saw unblock 12345678 1234
+puk error 0
+shot puk-failed
+# The answer was lost, but the card took the PUK: its PIN is next.
+puk error 10
+pin asked 3
+shot puk-taken
+type 4321
+key center
+saw pin
+pin blocked 0
+puk asked 9
+type 12345678
+key center
+type 1234
+key soft_right
+expect home
+key center
+expect menu
+key star
+expect menu
+shot puk-row
+key center
+expect menu+pin
+shot puk-again
+puk blocked 0
+shot puk-dead
+cfg lang=ru
+shot puk-dead-ru
+cfg lang=en
+type 1
+key center
+expect menu
+key end
+expect home
+status registration=searching
+pin asked 1
+status registration=pin
+expect home+pin
+type 4321
+key center
+saw pin
+pin blocked 0
+puk asked 10
+shot puk-after-pin
+type 12345678
+key center
+type 1234
+key center
+type 1234
+key center
+saw unblock 12345678 1234
+puk ok 0
+status registration=searching
+expect home+toast
+shot puk-done
+cfg hold=0
+wait 2500
+cfg hold=1
 expect home
 status registration=registered
 # A call is answered and rejected with the keypad locked and a dialog up; the dialog comes back

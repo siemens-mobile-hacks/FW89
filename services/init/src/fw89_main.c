@@ -158,6 +158,7 @@ static void start_mediad(void) {
 	        .playlist_dir = MEDIAD_PLAYLIST_DIR,
 	        .priority = MEDIAD_PRIORITY,
 	        .card_away = card_away,
+	        .card_in_use = storaged_card_in_use,
 	};
 	ui_cover_sizes(cfg.thumb_sizes, &cfg.thumb_bg);
 	printf("fw89_main: mediad %d\n", mediad_start(&cfg));

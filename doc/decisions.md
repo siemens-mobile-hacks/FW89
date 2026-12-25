@@ -566,8 +566,8 @@ the stock firmware checks at boot. See [storage.md](storage.md#sieffs-the-phones
 
 An installed image mounts the stock's three volumes in place, or FW89's one volume over the whole
 data region. An entirely erased region is formatted; any other content that isn't recognised is
-neither mounted nor written. Files that are part of the image (the MIDP classes) are a ROMFS on
-`/rom`, read from the image's own bytes, so nothing is copied to `/data` at start. See
+neither mounted nor written. Files that are part of the image (the MIDP classes, the icon packs) are
+a ROMFS on `/rom`, read from the image's own bytes, so nothing is copied to `/data` at start. See
 [storage.md](storage.md#file-systems).
 
 ## D69. The S68 is a board of its own, in the S75's image
@@ -1213,15 +1213,17 @@ is separate from the preview's and freed after the picture; if the interface doe
 buffer stays allocated and opens answer `-EBUSY` until it does, because the hardware may still write
 to it. [camera.md](camera.md)
 
-## D139. Predictive text is FW89's own, with the stock's keys where they are known
+## D139. Text input gives the stock's results for the same keys; the prediction is FW89's own
 
 - Lookup and dictionaries come from 7cmOS and independently licensed word lists
   (`assets/t9/PROVENANCE`); no proprietary T9 engine or phone dictionary is used.
 - It is off by default and only in prose editors (`fw89_prose_push`): file names, addresses and
   numbers keep multi-tap.
-- Two rules win over the stock's keys: the left softkey changes the word, and `#` turns T9 on and off
-  (the stock's short `#` cycles case and T9 modes together). The held `#` lists the stock's input
-  variants. The stock's facts: [ui/stock-t9.md](ui/stock-t9.md).
+- Every editor, with T9 or without, answers a key as the stock does: case, the `#` cycle, the held keys,
+  the symbol table's layout and the T9 word. What it looks like is FW89's. The facts:
+  [ui/stock-t9.md](ui/stock-t9.md). Centre saves, where the stock opens its options.
+- Next-word suggestions are FW89's own and always on with T9. They use only Down and Right, only with the
+  cursor at the end of the text, where the stock's do nothing.
 - The dictionaries are packages (`t9en`, `t9ru`) read in place from flash; without one the editor falls
   back to multi-tap. RAM builds without an apps area link the tables; the S66's have none.
 - Only words typed and confirmed in a predictive editor are learned, never existing messages: 128 words
@@ -1345,9 +1347,42 @@ Details: [ui/themes.md](ui/themes.md).
 FW89 reads 7cmOS's `.7cicons` files as they are, like its colour schemes (D148). Its own icons stay
 fonts: they follow the text colour and need no memory, and an icon a pack lacks is always there.
 
+- **Four free sets are in the image** (Fluent Emoji, Lucide, Pixelarticons, Tango), so that there is a
+  choice without a file. They are `.7cicons` files in `/rom`: the same reader and lists as installed
+  ones, no copy in `/data` that a reset or an update must look after, and nothing to delete. A package
+  in the apps area could be removed and would need installing.
+- **They are chosen by licence first:** public domain, MIT, ISC, Apache-2.0, BSD or CC BY, checked in the
+  set's own licence file at the vendored version. No brands' logos and nothing of a phone maker.
+- **They hold only their screen's sizes,** which costs an image about 0.35 MB instead of 0.65 MB.
 - 7cmOS's built-in packs aren't in FW89. A file that falls back on one gets FW89's icons.
 - No trial before keeping, unlike a colour scheme: icons don't make the screen unreadable.
 - `struct fw89_row` has a field for the app a row stands for, so the pictures are the firmware's and an
   app needs no call for them. Packages built with the structure before it still run.
 
 Details: [ui/icon-packs.md](ui/icon-packs.md).
+
+## D150. The UI rings, not the apps
+
+Calls, messages and alarms ring from the UI's core, with one owner of the sound and the vibration
+(`ui/sdk/sounds.c`), because an app can be closed, or in a package that isn't there. The Alarm app
+only edits the list.
+
+- **The ringtone is audiod's second player,** so the music's state survives a call untouched.
+- **The alarm ignores the profile:** *Silent* for the night must not lose the morning's alarm.
+- **Ringtones aren't part of a profile:** four profiles times three tones is more to set than anyone
+  wants, and the volume is what differs between places.
+
+Details: [ui/README.md](ui/README.md#sound-profiles), [audiod.md](audiod.md#ringing).
+
+## D151. One list of apps, FW89's and Java's
+
+**Decision (owner, 2026-12-24):** Apps lists the installed FW89 apps and the Java programs together,
+with information and Uninstall for both in its Options. Java has no list and no place in the menu:
+it is the screen of the program that runs.
+
+- **Why no Java list:** it would show the same programs with the same options a second time. Back
+  from a program returns to where it was opened, Apps or Files.
+- **Apps reads the jars itself:** Java is a package a phone may not have, and its programs can still
+  be looked at and uninstalled.
+
+Details: [ui/README.md](ui/README.md#apps), [java.md](java.md#the-programs-on-the-phone).

@@ -265,7 +265,7 @@ def ram(a, base, failures):
     run(EMU + ['start', name, '--device', f'siemens-{a.board}', '--flash', base, '--rw',
                '--serial', '--wait-serial', *card, '--trace-io', 'SCU,CGU,EBU,GPIO,PMIC,SIM', '--trace-time'])
     try:
-        boot(name, payload, SPEED['fw89'], UI_UP[a.board], 240, failures)
+        boot(name, payload, SPEED['fw89'], UI_UP, 240, failures)
         if failures:
             return
         need(phone, rb'sim: up, ATR ', 0, 'virtual SIM not active', 60)

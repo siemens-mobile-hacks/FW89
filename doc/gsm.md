@@ -116,8 +116,19 @@ block between messages.
   the SDK hands it on as `FW89_EV_TELEPHONY`.
 - **PIN:** a SIM with PIN1 on makes the registration `TELEPHONY_PIN_REQUIRED` (`telephony: pin
   required`). `fw89_telephony_pin()` goes to layer23's thread; `FW89_EV_PIN` reports `FW89_PIN_OK`,
-  `WRONG` (tries left from the card's STATUS, 0 when unknown), `BLOCKED`, `ERROR` (no answer) or
-  `ASKED`.
+  `WRONG` (tries left from the card's STATUS, 0 when unknown), `BLOCKED`, `ERROR` (no answer or
+  no verdict; the tries as for `WRONG`, because the card may have counted one) or `ASKED`. An entry
+  whose result is unknown is never sent again: SieGSM reads the tries and waits for the user.
+- **PUK:** a blocked PIN, at start or after the last wrong try, sends `FW89_EV_PUK` with `ASKED` and
+  the PUK's own tries. `fw89_telephony_unblock()` gives the card the PUK and a new PIN once;
+  `FW89_EV_PUK` reports `OK`, `WRONG` (tries left), `BLOCKED` (the SIM is unusable for good) or
+  `ERROR` (tries as well; `FW89_EV_PIN` with `ASKED` follows when the card took the PUK after all). The call answers `-EPERM` unless the PIN is blocked and a PUK try is left. The console
+  shows results and tries, never a PIN or PUK: `telephony: puk asked|ok|wrong|blocked for good|not
+  judged (<n> tries)`.
+- **Time:** the network's MM INFORMATION or GMM INFORMATION gives its time, its zone or both
+  (`telephony: network time <utc> zone <minutes>`, `(none)` for what it left out). The service
+  publishes `TELEPHONY_EVT_TIME` with the monotonic time of arrival, and the UI applies it
+  ([ui/README.md](ui/README.md#date-and-time)).
 - **Calls:** `fw89_telephony_dial()`, `answer()`, `reject()`, `hangup()`, `call_clear()`, `hold()`,
   `retrieve()`, `dtmf()` and `join()` run on layer23's thread. The port tracks each call in front of
   the app's MNCC handler; the service publishes `TELEPHONY_EVT_CALL`, the SDK `FW89_EV_CALL`.
@@ -146,12 +157,12 @@ for a phone's calibration on the transmit side: without it the phone only receiv
 |---|---|
 | Transceiver | Chosen at each radio start from the phone's calibration (D130): Bright 6PLA when its AFC blocks are present, otherwise HD155153NP (S68: HD155165BP) |
 | Search | An FCCH beyond ±359 Hz is refused, but feeds the AFC, and the search repeats. After the SCH the equaliser position corrects the frame ([DSP facts 45 and 54](hw/gsm-l1-dsp.md)) |
-| Receive gain | Four-pass scan and per-channel gain from EELITE 55, 56, 58 and 285. The cell keeps the gain the search found; camped monitors run at a fixed gain, so camped RXLEV is uncalibrated ([RF fact 22](hw/gsm-l1-rf.md)) |
+| Receive gain | Four-pass scan and per-channel gain from EELITE 55, 56, 58 and 285. The cell keeps the gain the search found; camped monitors run at a fixed gain, so camped RXLEV is uncalibrated ([RF fact 22](hw/gsm-l1-rf.md)). A call's and the packet channel's bursts are measured with the gain of their window, neighbours in a call with their own ([levels](hw/gsm-l1-calibration.md#levels-of-the-received-bursts)) |
 | AFC | The start value comes from the VCXO temperature and EEFULL 5439, 5437 and EELITE 306; the stock's tracking loop runs in the search, the idle camp, the access and dedicated channels, and is held on the packet channel ([RF facts 27–52](hw/gsm-l1-rf.md)) |
 | EEPROM writes | Two only: EEFULL 5436 +0x12 (E71's AFC sub-range, D130) and 5439 +0x34 (AFC learning, D137), written as D132 says ([decisions.md](decisions.md)) |
 | Modulator | The band's I/Q pair from EELITE 65; without the block layer 1 does not start ([calibration facts 40–43](hw/gsm-l1-calibration.md)) |
-| Transmit power | One timeslot, GMSK: band class limits, ramps from EELITE 1–7 and 15, AM loop from 27, channel correction. Power orders step at the reporting boundaries. The S68 has no usable set and stays receive-only |
-| Timing advance | From the assignment and the SACCH ([stock rule](hw/gsm-l1.md#timing-advance-at-dedicated-assignment)). Only zero has been seen live |
+| Transmit power | One timeslot, GMSK: band class limits, ramps from EELITE 1–7 and 15, AM loop from 27, channel correction. Power orders step at the reporting boundaries. The packet channel has a level of its own ([below](#packet-service)). The S68 has no usable set and stays receive-only |
+| Timing advance | From the assignment and the SACCH ([stock rule](hw/gsm-l1.md#timing-advance-at-dedicated-assignment)); on the packet channel from the assignment and the PACCH ([below](#packet-service)). Only zero has been seen live |
 | Frame deadlines | `fw89 radio` prints late frame, INT1 and window commit counters from `hal/src/tpu/tpu.c` ([DSP fact 49](hw/gsm-l1-dsp.md)) |
 
 What the network is told: GPRS multislot class 1, no EGPRS, no GEA, A5/1 only
@@ -199,6 +210,10 @@ two-digit MNC matches the first two digits, with an implied third zero for MCC 3
 network comes from the IMSI and is never put in the forbidden list. Twelve forbidden entries are kept
 in memory and the last four are written to EF-FPLMN. Host tests: `osmocom.sim_plmn`,
 `osmocom.registration`.
+
+A card is refused only when its IMSI (6F07) cannot be read, [as by the stock](hw/sim.md) (fact 26).
+Without 2FE2, 6F7E or 6F53 the phone registers: the location update and the GPRS attach then start
+without a valid area, and 6F53 is never written.
 
 ### Receive-only registration
 
@@ -248,6 +263,16 @@ With one active and one held call, `fw89_telephony_join()` sends BuildMPTY over 
 FACILITY and checks the call reference and invoke ID of the answer. An error, a reject or 30 seconds
 without an answer (FW89's own limit) leaves the calls separate. End clears both legs.
 
+### The network's announcement
+
+A DISCONNECT with progress indicator 8 leaves the call `ACTIVE` with the network's cause, so its audio
+stays open and the call screen says *Call ending*. End sends RELEASE; the network's RELEASE ends it
+too; there is no time limit of the phone's own. Without a speech channel, on hold, in a conference or
+after the phone's own DISCONNECT the call is released at once. All of this is
+[the stock's](hw/gsm-call.md#disconnect-with-an-announcement). A call with a second caller waiting is
+released at once as well, so that the second one rings. Answering a caller who comes during the
+announcement releases the old call.
+
 ### Emergency dialling
 
 The dialler uses layer23's emergency setup for exactly 112 and 911, up to five records of EF-ECC on
@@ -266,8 +291,27 @@ no emergency call was ever placed.
 
 GPRS runs on one timeslot in each direction (multislot class 1), CS-1 to CS-4
 ([DSP facts 38–48](hw/gsm-l1-dsp.md)), without GPRS ciphering. The phone attaches once the SIM is
-read and activates one IPv4 context on `fw89tun0`. The network assigns the address.
+read and activates one IPv4 context on `fw89tun0`. The network assigns the address. The interface is
+up only while the context is active.
 
+- <a id="packet-retries"></a>**When an attach or a context fails** (`port/inproc/l23_gprs_retry.c`,
+  `osmocom.packet_data_*`; TS 24.008 §4.7 and §6.1.3, with the stock's counts
+  ([facts](hw/gsm-l1.md#gprs-attach-and-pdp-retries-on-el71))). Calls and SMS go on in every case.
+
+  | What happened | What the phone does |
+  |---|---|
+  | No answer, or a refusal that is not final | An attach request goes out five times, 15 s apart; the next attach comes after 15 s, after five in a row after T3302 (the network's, or 12 min) with the IMSI. Another routing area ends the wait |
+  | Congestion with T3346 | That time is waited out |
+  | Causes 3, 6, 7, 8 | No packet service until the SIM changes or GSM is switched off and on |
+  | Causes 11, 14; 12, 13, 15 | None in this network; in this location area. Forgotten after a day |
+  | The network detaches the phone | Data goes off. "Re-attach required" attaches again at once, but a registration under 60 s counts as a failure; without a cause after T3302 |
+  | A periodic routing area update fails five times, or is refused for good | Data goes off, then as above |
+  | The context is refused, unanswered or ended | Again after 1, 2, 4, 8, then every 12 min; at once, but only once, if the network asks for it (cause 39) |
+  | Causes 8, 27, 28, 29, 32, 33, 50, 51, 66 | No context in this network until the SIM changes or GSM is switched off and on |
+
+  A switched-off GSM or a removed SIM sends one detach request and waits for nothing. The pauses are
+  timers of the stack; the phone sleeps between the paging blocks meanwhile, and the state line says
+  `gmm idle`.
 - **Two-phase access.** The Packet Resource Request carries the serving band, the power class, A5/1
   and class 1 (`osmocom.packet_access`). An assignment's starting time is honoured, and a scheduled
   poll reply is sent on the old slot before the TPU is retimed (`platform.test_l1_pdch_switch`). An
@@ -276,9 +320,40 @@ read and activates one IPv4 context on `fw89tun0`. The network assigns the addre
 - <a id="one-phase-assignment"></a>**One-phase access.** The network doesn't know the class yet and
   can reserve four downlink slots; the driver uses the slot common to both directions
   ([PCU limitation](emu-gaps/2026-12-16-pcu-one-phase-reservation.md)).
+- <a id="packet-access-retry"></a>**An access that fails.** An access is Max retrans + 1 channel
+  requests, spaced by the cell's Tx-integer, then T3146 (TS 44.018 §3.5.2.1.2). Without an answer the
+  next one starts after 13 s, as the stock pauses ([facts](hw/gsm-l1.md#failed-packet-access-on-el71));
+  after an IMMEDIATE ASSIGNMENT REJECT after its wait indication. Another cell ends the pause. Pages
+  and downlink assignments are heard between the requests and in the pause, and no request goes out
+  in a circuit connection. A block that is never acknowledged gets four accesses (TS 44.060 §7.1.4).
+  `rlcmac-access-retry.patch`; `osmocom.grr`, `osmocom.packet_retry_*`.
+- **An uplink TBF asked for in a PACKET DOWNLINK ACK/NACK.** The request waits for T3168, but only
+  while the downlink TBF lasts: when it ends first (T3192), the access goes to the CCCH (TS 44.060
+  §8.1.2.5, and the stock). Layer 1 drops an answer that misses its block and confirms it like a sent
+  one; RLC/MAC isn't told, as in the stock ([facts](hw/gsm-l1.md#failed-packet-access-on-el71)).
+- <a id="poll-answers-and-the-console"></a>**Poll answers and the console.** From the block with the
+  poll, layer23 has 7 frames (32 ms) to hand over the answer. In that time it also carries the LLC
+  frame of the block up to GMM and SM, with their log lines, and a full transmit buffer makes it wait
+  for the UART, which runs at 115200 baud with or without a cable. The lines of the GPRS attach alone
+  are 636 bytes in a debug image, 33 ms with a buffer of 256; hence `CONFIG_UART0_TXBUFSIZE=2048`.
 - **Uplink data.** The allocated USF goes to the DSP before the first record
   ([facts](hw/gsm-l1-dsp.md#pdch-assignment-and-usf-changes-on-el71)). A staged record is kept until
   the DSP selects it and dropped when the allocation goes; control replies survive.
+- <a id="packet-timing"></a>**Timing advance and power** of the packet channel are kept apart from a
+  call's (`GSM_L1_PDCH_PARAM_REQ`, `platform.test_l1_tx_orders`). The advance comes from the IMMEDIATE
+  ASSIGNMENT and then from every PACCH message that carries one: uplink and downlink assignment,
+  uplink ack/nack, power control/timing advance (`osmocom.packet_ta_*`). While there is no valid
+  one, as after a downlink assignment whose TA_VALID is 0, no block goes out (TS 44.060 §7.2), only
+  access bursts; the stock gates its bursts the same way (A0BAF780). The log prints each change:
+  `telephony: gprs ta <n> pcl <n>`, with −1 for no advance, and `telephony: gprs alpha <n>`.
+- **The control acknowledgement** goes out as the cell asks (SI13's CONTROL_ACK_TYPE, or a PACKET
+  POLLING REQUEST's own): a block, or four access bursts of 8 or 11 bits without a timing advance,
+  from which the network measures it ([DSP fact 62](hw/gsm-l1-dsp.md)). A downlink IMMEDIATE
+  ASSIGNMENT's POLLING bit is answered at its starting time and ignored without one (TS 44.018
+  §3.5.3.1.2). `rlcmac-control-ack.patch`; `osmocom.packet_ack_*`, `platform.test_l1_tx_orders`.
+- **The packet channel's power** follows α and Γ from the filtered level of the serving cell and
+  never exceeds MS_TXPWR_MAX_CCH ([rule](hw/gsm-l1-calibration.md#packet-uplink-power)). Without α or
+  a calibrated level it is MS_TXPWR_MAX_CCH. `rlcmac-power-control.patch`, `platform.test_l1_pktpwr`.
 - **A downlink TBF during the access** aborts it (TS 44.018 §3.5.2.1.2) and frees the waiting uplink
   TBF (`rlcmac-dl-ass-aborts-access.patch`, `osmocom.rlcmac_dl_ass_access`). A packet channel request
   still waiting for its slot is dropped when a packet channel starts (`telephony: rach fn N dropped`).
@@ -312,7 +387,9 @@ the UI in [ui/README.md](ui/README.md#messages).
   service centre acknowledged every part, not that the recipient has the text.
 - A failed or interrupted submission is never repeated automatically.
 - An incoming text is stored before it is acknowledged; a full store answers "memory capacity
-  exceeded". An alphanumeric sender is a display name and can't be replied to.
+  exceeded", which `telephony_sms_held` and `TELEPHONY_EVT_SMS` with the id 0 tell the UI. The first
+  delete that makes room is reported to the network (RP-SMMA, `osmo_l23_sms_memory_available`) as soon
+  as there is service, and the network then sends what it held back. An alphanumeric sender is a display name and can't be replied to.
 - Debug console: `fw89 sms send NUMBER WORD`, `send2` (up to two parts), `send-report`, `get INDEX`
   (newest first, from 0), `sim N` (raw record, from 1), `sim-view N` (joined, from 0). They print
   numbers and texts: keep such logs private. The built-in cell can't carry SMS.
@@ -441,6 +518,12 @@ logs for a clock shutdown *before* the first missing block; a later one doesn't 
   entity at a few hundred bytes instead of 123,848; it isn't tied to GPRS.
 - The MS Radio Access Capability always lists E-GSM and DCS 1800, whatever band serves the phone
   (`third_party/siegsm/doc/gsm-issues.md`).
+- The packet channel's downlink power control (P0, PR_MODE) is not read. LB_MS_TXPWR_MAX_CCH and
+  GPRS_MS_TXPWR_MAX_CCH aren't either: the stock doesn't use the first and takes the second only from
+  a PBCCH, which FW89 doesn't support.
+- No continuous timing advance (PTCCH, the timing advance index;
+  [what the stock does](hw/gsm-l1-dsp.md#continuous-timing-advance-on-el71)): on a long transfer the
+  advance changes only with the network's messages.
 - No GSM 850 without a calibration mask; no transmit on the S68; no telephony on SGOLD.
 - **Transmitting on PCS 1900 is not blocked.** That is decided; keep it in mind when testing with a
   real radio.
@@ -451,18 +534,25 @@ logs for a clock shutdown *before* the first missing block; a later one doesn't 
 
 **Seen in software or on the test network**
 
-- After a TBF is released with packets still queued, the uplink can stay silent for 20–25 s before
-  the next access (SieGSM, RLC/MAC).
-- A cell reselection is not told to GMM: no routing area update. A transfer cut by a dedicated
-  channel or a cell change ends by its timers.
+- An uplink silence of 20–25 s with packets queued after a TBF release was seen on the test network.
+  The missing retry of an unanswered access explains it; a run there with
+  [the retry](#packet-access-retry) is outstanding.
+- The stock probably leaves for another cell after two packet accesses in a row without an answer.
+  FW89 stays and tries again after each pause.
+- A cell reselection is not told to GMM: no routing area update. The network then does not find the
+  phone until the next periodic one. A transfer cut by a dedicated channel or a cell change ends by
+  its timers.
+- The packet identity (P-TMSI, routing area) is not written to the SIM, so the first attach after a
+  start may be asked for the IMSI. A network's MODIFY PDP CONTEXT REQUEST is refused (SM STATUS 97).
+  The retries were only tested against a scripted network.
 - Bad FACCH blocks occur now and then on A5/0 and A5/1, FR and EFR. Calls survive them, but the
   paired tests' zero-error check fails.
 - SMS: the network redelivers messages in some runs, and the return of a delivery report was never
   seen ([evidence](emu-gaps/2026-12-16-gsm-trx-clock-skew.md)). Discarding a text that repeats sender
   and body would lose intentional repeats.
 - SMS during a call: the request is made; delivery is unverified.
-- Packet access: attempts that never reach the packet channel, a lost first data grant on the S75,
-  and recovery from T3310 timeouts are not explained.
+- Packet access: attempts that never reach the packet channel and a lost first data grant on the S75
+  are not explained.
 - Half rate: calls connect on both subchannels but were not sustained to a clean release.
 - Reassignment to another timeslot during a call was seen once and the call did not survive.
 - Cell broadcast: hopping cells, and the S75 receiving all pages of a message while it looks for a
@@ -477,6 +567,12 @@ logs for a clock shutdown *before* the first missing block; a later one doesn't 
   [the stock loses too](emu-gaps/2026-12-06-amr-call-radio-link-timeout.md) in the emulator.
 - The AFC loop, calibrated RXLEV while camped, RF output during power orders, non-zero timing
   advance ([hardware test](hw/gsm-l1-rf.md#hardware-test-the-afc-loop-el71-s75-s68)).
+- The packet channel away from a real cell: other advances than 0, the acknowledgement in access
+  bursts, and power by α and Γ. All three follow the stock's code and are checked by host tests
+  only; the emulator's cell orders advance 0 and no other power, and there is no 2G network to test on.
+- RXLEV in a call's measurement reports, and the gains it moves. It follows the stock's code
+  ([levels](hw/gsm-l1-calibration.md#levels-of-the-received-bursts)); on hardware nothing has
+  confirmed it. If the DSP gave no valid level, the reports would repeat the last one.
 - Speech through the microphone and earpiece.
 - Whether preferred and forbidden networks survive a power cycle on a real SIM; the stock's
   emergency behaviour with a locked PIN; IMSI detach from the power button.

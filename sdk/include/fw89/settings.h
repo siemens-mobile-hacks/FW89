@@ -84,13 +84,15 @@ enum fw89_sys_setting {
 	FW89_SYS_RAM_WIDGET,      /* 0 or 1: free heap space in the status bar (SDK 0.38) */
 	FW89_SYS_T9,       /* predictive prose input, default off */
 	FW89_SYS_T9_LEARN, /* remember confirmed words and pairs */
-	FW89_SYS_T9_NEXT,  /* suggest a word after space */
-	FW89_SYS_LOGGING,  /* 0 or 1: the system and charging logs are kept; crash reports always are
-	                      (SDK 0.65) */
+	/* 19 was the next-word switch */
+	FW89_SYS_LOGGING = 20, /* 0 or 1: the system and charging logs are kept; crash reports always
+	                      are (SDK 0.65) */
+	FW89_SYS_TIME_AUTO, /* 0 or 1: the network sets the clock and the time zone (SDK 0.73) */
 };
 
 int fw89_sys_get(int id, int32_t *value);
 int fw89_sys_set(int id, int32_t value);
 /* Every phone setting above back to its default ("Reset settings"). Files, the library, app
-   settings and the time stay. 0, or the first error (the other settings are still reset). */
+   settings, the time and the time zone stay. 0, or the first error (the other settings are still
+   reset). */
 int fw89_sys_reset(void);

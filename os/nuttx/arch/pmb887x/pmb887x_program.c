@@ -221,6 +221,8 @@ static int program_main(int argc, char **argv) {
 }
 
 int program_spawn(const struct program_spawn *s) {
+	if (s->stack < PROGRAM_STACK_MIN || s->stack > PROGRAM_STACK_MAX)
+		return -EINVAL;
 	struct prog *p = NULL;
 	for (unsigned i = 0; i < PROGRAM_MAX && !p; i++)
 		if (!g_progs[i].pid && !g_progs[i].mem)

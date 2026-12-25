@@ -28,6 +28,8 @@
 #include <platform/paths.h>
 #include <platform/power.h>
 #include <platform/watchdog.h>
+#include <powerd/off_limit.h>
+#include <powerd/powerd.h>
 
 #include "lvgl.h"
 #include "src/display/lv_display_private.h"
@@ -39,6 +41,7 @@
 #include "ui/ui.h"
 #include "ui_assert.h"
 #ifdef FW89_ERASE_DRIVES
+#include "sdk_port.h"
 #include "sgold_format.h"
 #endif
 
@@ -124,10 +127,12 @@ void ui_port_switch_off(void) {
 	if (ui_power_off())
 		return;
 #endif
+	off_limit_start(OFF_LIMIT_MS, power_off);
 	printf("ui: sync\n");
 	fflush(stdout);
 	platform_log_flush();
 	sync();
+	off_limit_last();
 	power_off();
 }
 
@@ -136,10 +141,12 @@ void ui_port_restart(void) {
 	frozen = true;
 	if (ui_power_restart())
 		return;
+	off_limit_start(OFF_LIMIT_MS, power_restart);
 	printf("ui: sync\n");
 	fflush(stdout);
 	platform_log_flush();
 	sync();
+	off_limit_last();
 	power_restart();
 #endif
 }
@@ -409,9 +416,13 @@ static void key_in(const struct input_event *ev) {
 	ks_key(ev, in);
 }
 
-static void bus_in(void) {
+void ui_port_bus_in(bool services) {
 	struct bus_msg m;
-	while (bus && bus_poll(bus, &m) >= 0) {
+	/* Only what waits now: a sender as fast as this loop would keep the keys and the watchdog's
+	   beat out. poll() returns at once for the rest. */
+	for (int n = bus ? bus_pending(bus) : 0; n > 0 && bus_poll(bus, &m) >= 0; n--) {
+		if (!services && (m.h.kind != BUS_K_EVENT || m.h.type != POWERD_EVT_SCREEN))
+			continue;
 		if (m.h.kind != BUS_K_REQUEST && m.h.kind != BUS_K_CALL) {
 			ui_sdk_bus_in(&m);
 			continue;
@@ -468,6 +479,10 @@ static int setup(void) {
 	if (ui_format_setup()) {
 		if (keys_fd < 0)
 			return -ENODEV;
+		/* All the setup has of the services: powerd, for the light and the switch-off. */
+		if (bus)
+			bus_subscribe(bus, BUS_TOPIC_BATTERY);
+		sdk_port_init(bus);
 		ui_port_lit();
 		return 0;
 	}
@@ -480,6 +495,7 @@ static int setup(void) {
 		bus_subscribe(bus, BUS_TOPIC_MEDIA);
 		bus_subscribe(bus, BUS_TOPIC_TELEPHONY);
 		bus_subscribe(bus, BUS_TOPIC_JAVA);
+		bus_subscribe(bus, BUS_TOPIC_TIME);
 	}
 	ui_sdk_start(bus);
 	ui_power.starting = true;
@@ -544,10 +560,12 @@ static void *ui_thread(void *arg) {
 #ifdef FW89_ERASE_DRIVES
 		if (!frozen && ui_format_pending()) {
 			ui_format_run(keys_fd, wdt, bus);
+			ui_appmgr_keys_lost();
 			continue;
 		}
 		if (!frozen && keys_fd >= 0 && ui_cut_due()) {
 			ui_cut_run(keys_fd, wdt, bus);
+			ui_appmgr_keys_lost();
 			continue;
 		}
 #endif
@@ -572,7 +590,7 @@ static void *ui_thread(void *arg) {
 		bool front = ui_core_new_front();
 		if ((front || keyed) && !ui_core_paused() && !frozen)
 			lv_refr_now(NULL);
-		bus_in();
+		ui_port_bus_in(true);
 		command_in();
 		LAG_REPORT();
 		uint32_t tick = UI_TICK_NONE;

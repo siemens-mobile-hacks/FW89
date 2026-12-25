@@ -109,7 +109,8 @@ public class Loader {
 		objectCount = 2; /* zero is null and one is the header */
 		int fileSize = Integer.MAX_VALUE;
 		boolean header = true;
-		while (pos < data.length && pos < fileSize) {
+		int start = pos - M3G_ID.length; /* the file may lie inside data */
+		while (pos < data.length && pos - start < fileSize) {
 			if (data.length - pos < 13)
 				throw new IOException("truncated section");
 			int scheme = data[pos] & 255;

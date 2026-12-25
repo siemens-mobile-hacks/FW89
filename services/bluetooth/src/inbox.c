@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 #include "inbox.h"
+#include <bluetooth/service.h>
 #include <obex/packet.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -38,12 +39,15 @@ struct inbox *inbox_open(void) {
 	return b;
 }
 
-static void drop(struct inbox *b) {
-	if (b->fd >= 0) {
+/* WHY: -1 or BT_INBOX_NO_SPACE, also for a file that never started. */
+static void drop(struct inbox *b, int why) {
+	if (b->fd < 0 && why == BT_INBOX_NO_SPACE) {
+		bt_inbox_update(b->name, why);
+	} else if (b->fd >= 0) {
 		close(b->fd);
 		unlink(b->part);
 		b->fd = -1;
-		bt_inbox_update(b->path, -1);
+		bt_inbox_update(b->path, why);
 	}
 	b->named = b->failed = false;
 	b->length = b->got = b->checked = 0;
@@ -51,12 +55,12 @@ static void drop(struct inbox *b) {
 }
 
 void inbox_reset(struct inbox *b) {
-	drop(b);
+	drop(b, -1);
 }
 
 void inbox_close(struct inbox *b) {
 	if (b)
-		drop(b);
+		drop(b, -1);
 	free(b);
 }
 
@@ -205,10 +209,19 @@ static uint8_t put(struct inbox *b, const uint8_t *in, size_t len) {
 		return OBEX_RSP_CONTINUE;
 	if (rsp)
 		printf("bluetooth: file refused, %s\n", obex_rsp_name(rsp));
-	drop(b);
+	drop(b, rsp == OBEX_RSP_DATABASE_FULL ? BT_INBOX_NO_SPACE : -1);
 	/* A sender may put several packets of a refused file before it looks: refuse those too. */
 	b->failed = rsp && !final;
 	return rsp ? rsp : OBEX_RSP_SUCCESS;
+}
+
+static bool has_name(const uint8_t *in, size_t len) {
+	size_t at = 3;
+	struct obex_hdr h;
+	while (obex_hdr_next(in, len, &at, &h) > 0)
+		if (h.id == OBEX_HDR_NAME)
+			return true;
+	return false;
 }
 
 size_t inbox_request(struct inbox *b, const uint8_t *in, size_t len, uint8_t *out,
@@ -217,7 +230,7 @@ size_t inbox_request(struct inbox *b, const uint8_t *in, size_t len, uint8_t *ou
 	size_t n = 3;
 	switch (in[0]) {
 		case OBEX_OP_CONNECT:
-			drop(b);
+			drop(b, -1);
 			rsp = len < 7 ? OBEX_RSP_BAD_REQUEST : OBEX_RSP_SUCCESS;
 			out[3] = 0x10;
 			out[4] = 0;
@@ -227,11 +240,15 @@ size_t inbox_request(struct inbox *b, const uint8_t *in, size_t len, uint8_t *ou
 			break;
 		case OBEX_OP_DISCONNECT:
 		case OBEX_OP_ABORT:
-			drop(b);
+			drop(b, -1);
 			rsp = OBEX_RSP_SUCCESS;
 			break;
 		case OBEX_OP_PUT:
 		case OBEX_OP_PUT | OBEX_FINAL:
+			/* A name starts another file, also when the last one was refused or never got its final
+			 * packet. */
+			if (has_name(in, len))
+				drop(b, -1);
 			if (b->failed) {
 				rsp = OBEX_RSP_FORBIDDEN;
 				b->failed = !(in[0] & OBEX_FINAL);

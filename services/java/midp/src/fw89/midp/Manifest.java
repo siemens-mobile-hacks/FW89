@@ -44,9 +44,10 @@ final class Manifest {
 	/* The .jad beside the jar (its name with .jad): the attributes the manifest lacks. MIDP 1.0
 	   suites often have MIDlet-1 in their .jad alone. */
 	void addJad(String jarPath) {
-		if (!jarPath.endsWith(".jar"))
+		int end = jarPath.length() - 1;
+		if (!jarPath.toLowerCase().endsWith(".jar"))
 			return;
-		String jad = jarPath.substring(0, jarPath.length() - 4) + ".jad";
+		String jad = jarPath.substring(0, end) + (jarPath.charAt(end) == 'R' ? "D" : "d");
 		if (Native.exists(jad) == 0)
 			return;
 		try {

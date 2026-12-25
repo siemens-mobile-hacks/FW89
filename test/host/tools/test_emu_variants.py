@@ -28,6 +28,11 @@ class FlashVariant(unittest.TestCase):
             for src in (alias, flash, self.boards / 'missing'):
                 with self.assertRaises(emu.EmuError):
                     emu.start('board', 'siemens-el71', src)
+            other = Path(self.tmp.name) / 'flash.bin'
+            other.write_bytes(b'flash')
+            for kind, arg in (('sdcard', str(flash)), ('mic', str(flash)), ('camera', f'video:{flash}')):
+                with self.subTest(kind=kind), self.assertRaisesRegex(emu.EmuError, 'outside the run dir'):
+                    emu.start('board', 'siemens-el71', other, **{kind: arg})
             stop.assert_not_called()
             self.assertEqual(flash.read_bytes(), b'keep')
 
@@ -57,7 +62,7 @@ class FlashVariant(unittest.TestCase):
     def test_pair(self):
         text = self.board('siemens-el71+flash-0089.880d-0001.227e')
         self.assertIn('[peripheral.FLASH0]\nprops = { vid = 0x0089, pid = 0x880D }', text)
-        self.assertIn('[peripheral.FLASH1]\ntype = "cfi-flash"\npins = { CE = "EBU_CS2" }\n'
+        self.assertIn('[peripheral.FLASH1]\ntype = "cfi-flash"\n' + emu.FLASH1_PINS + '\n'
                       'props = { vid = 0x0001, pid = 0x227E, pid2 = 0x2230, pid3 = 0x2200 }', text)
 
     def test_named_variant(self):

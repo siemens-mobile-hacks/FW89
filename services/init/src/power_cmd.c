@@ -7,7 +7,7 @@
  * fw89 crash-beep: the sound a panic makes, without the panic (doc/hw/pmic.md "Crash sound").
  * fw89 restart: sync, then platform/power's restart (a RAM boot comes back in the stock firmware).
  * fw89 dmesg: the system log's RAM ring as text, oldest line first.
- * fw89 time [set SECONDS]: CLOCK_REALTIME and the RTC; set goes through clock_settime().
+ * fw89 time [set SECONDS]: CLOCK_REALTIME and the RTC; set goes through ui_clock_set().
  * fw89 wdt-hang [MS]: registers a watchdog client that never beats (the hang test).
  * fw89 wdt [reset]: each watchdog client's longest gap between heartbeats (D127); reset clears
  *   them.
@@ -65,6 +65,7 @@
 #include <platform/rtc.h>
 #include <platform/watchdog.h>
 #include <powerd/powerd.h>
+#include <ui/ui.h>
 
 #include "debug_cmd.h"
 
@@ -208,7 +209,7 @@ int restart_cmd(int argc, char *argv[]) {
 int time_cmd(int argc, char *argv[]) {
 	if (argc >= 3 && strcmp(argv[1], "set") == 0) {
 		struct timespec ts = {.tv_sec = (time_t)strtoul(argv[2], NULL, 0)};
-		int ret = clock_settime(CLOCK_REALTIME, &ts) == 0 ? 0 : -errno;
+		int ret = ui_clock_set(&ts);
 
 		printf("time: set %lu %d\n", (unsigned long)ts.tv_sec, ret);
 		return ret;

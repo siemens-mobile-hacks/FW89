@@ -98,6 +98,7 @@ static struct preference prefs[MAX_BONDS];
 static uint32_t order, retry_at[MAX_BONDS];
 static uint8_t misses[MAX_BONDS];
 static bool peer_paused[MAX_BONDS];
+static bool user_ended[MAX_BONDS]; /* Disconnect on the phone, and no connection since */
 static bool paused[MAX_BONDS], automatic, probing;
 static uint8_t deferred_page[10], incoming_kind;
 static bool page_waiting;
@@ -340,6 +341,9 @@ void bt_link_update(enum bt_link link, const char *ip) {
 		if (link == BT_CONNECTED) {
 			request.established = true;
 			request.peer_closed = false;
+			struct bond *b = find_bond(request.remote, false);
+			if (b)
+				user_ended[b - bonds] = false;
 		}
 		snapshot.link = link;
 		if (ip)
@@ -540,15 +544,22 @@ static bool accept_peer(const uint8_t *remote, bool search) {
 	}
 	bool accept = snapshot.state == BT_READY && snapshot.link == BT_LISTENING &&
 	              (int32_t)(listen_until - now()) > 0 && !memcmp(remote, request.remote, 6);
-	if (idle() || (search && snapshot.state == BT_SCANNING && !next_service.pending)) {
+	struct bond *b = find_bond(remote, false);
+	bool headphones = b && prefs[b - bonds].last == BT_HEADPHONES &&
+	                  (prefs[b - bonds].selected || (prefs[b - bonds].used & (1u << BT_HEADPHONES)));
+	if ((idle() || (search && snapshot.state == BT_SCANNING && !next_service.pending)) &&
+	    !(headphones && user_ended[b - bonds])) {
 		snapshot.state = BT_READY;
-		/* Only a saved incoming mode can bypass the service picker. */
-		automatic = false;
-		request.incoming = request.unsolicited = true;
+		/* Only a saved mode can bypass the service picker. */
+		automatic = headphones;
+		request.paged = headphones;
+		request.incoming = request.unsolicited = !headphones;
 		request.mode = BT_PAIR_ONLY;
 		request.push_only = false;
-		struct bond *b = find_bond(remote, false);
-		if (b && incoming_mode(prefs[b - bonds].last) &&
+		if (headphones) {
+			paused[b - bonds] = peer_paused[b - bonds] = false;
+			prepare_service(BT_HEADPHONES, "", b);
+		} else if (b && incoming_mode(prefs[b - bonds].last) &&
 		    (prefs[b - bonds].selected || (prefs[b - bonds].used & (1u << prefs[b - bonds].last)))) {
 			prepare_service(prefs[b - bonds].last, "", b);
 			request.unsolicited = false;
@@ -710,6 +721,12 @@ static void expire_listener(void) {
 	pthread_mutex_unlock(&lock);
 }
 
+static int refuse_page(const uint8_t *remote) {
+	uint8_t reject[] = {1, 0x0a, 0x04, 7, 0, 0, 0, 0, 0, 0, 0x0f};
+	memcpy(reject + 4, remote, 6);
+	return platform_bt_write(reject, sizeof(reject));
+}
+
 enum reception { RX_COMMAND, RX_IDLE, RX_SEARCH };
 
 /* The rest of an ACL frame after its type and handle. Outside a link it is a late one of the link
@@ -779,9 +796,7 @@ again:
 	if (!rc && p->event == CONNECTION_REQUEST && p->len == 10) {
 		if (kind != RX_COMMAND && p->data[9] == 1 && accept_peer(p->data, kind == RX_SEARCH))
 			return 0;
-		uint8_t reject[] = {1, 0x0a, 0x04, 7, 0, 0, 0, 0, 0, 0, 0x0f};
-		memcpy(reject + 4, p->data, 6);
-		rc = platform_bt_write(reject, sizeof(reject));
+		rc = refuse_page(p->data);
 	}
 	return rc;
 }
@@ -1467,7 +1482,7 @@ static void *worker(void *arg) {
 				if (automatic && result != -EACCES)
 					result = 0;
 				automatic = false;
-				request.incoming = false;
+				request.incoming = request.paged = false;
 				request.bonded = false;
 				memset(request.key, 0, sizeof(request.key));
 				memset(request.pin, 0, sizeof(request.pin));
@@ -1482,9 +1497,14 @@ static void *worker(void *arg) {
 					request.mode = BT_PAIR_ONLY;
 				bool page = page_waiting;
 				page_waiting = false;
+				/* The next service may be for the device that pages. */
+				if (page && snapshot.link == BT_CONNECTING && !memcmp(deferred_page, request.remote, 6)) {
+					request.paged = true;
+					page = false;
+				}
 				pthread_mutex_unlock(&lock);
-				if (page)
-					accept_peer(deferred_page, false);
+				if (page && !accept_peer(deferred_page, false))
+					refuse_page(deferred_page);
 				if (state() == BT_STOPPING)
 					break;
 				continue;
@@ -1520,13 +1540,16 @@ static void *worker(void *arg) {
 				break;
 			}
 		}
-		/* A latched UART error survives link teardown, and after a byte that
-		 * starts no frame the stream has lost its place. Start a fresh H4
-		 * stream at a lower rate, never replaying the failed operation. */
+		if (!rc && state() == BT_SCANNING)
+			rc = discover();
+		/* A latched UART error, also a controller that didn't wake for a write,
+		 * survives link teardown, and after a byte that starts no frame the stream
+		 * has lost its place. Start a fresh H4 stream at a lower rate, never
+		 * replaying the failed operation. After the lowest rate it is an error. */
 		if ((rc == -EIO || rc == -EPROTO) && !benchmark_baud) {
 			pthread_mutex_lock(&lock);
 			unsigned retry = 0;
-			if (idle() && active_baud > RESET_BAUD) {
+			if ((snapshot.state == BT_READY || snapshot.state == BT_SCANNING) && active_baud > RESET_BAUD) {
 				retry = active_baud > DEFAULT_BAUD ? DEFAULT_BAUD :
 				        active_baud > SAFE_BAUD ? SAFE_BAUD : RESET_BAUD;
 				snapshot.state = BT_STARTING;
@@ -1552,8 +1575,7 @@ static void *worker(void *arg) {
 			gamepad = false;
 			platform_bt_close();
 			rc = start_transport(trial);
-		} else if (state() == BT_SCANNING)
-			rc = discover();
+		}
 	}
 	if (rc && rc != -ECANCELED) {
 		printf("bluetooth: stopped with error %d\n", rc);
@@ -1604,6 +1626,7 @@ static int enable(bool on, bool shutdown, unsigned probe, bool user) {
 			automatic = false;
 			memset(peer_paused, 0, sizeof(peer_paused));
 			memset(paused, 0, sizeof(paused));
+			memset(user_ended, 0, sizeof(user_ended));
 			memset(retry_at, 0, sizeof(retry_at));
 			memset(misses, 0, sizeof(misses));
 			snapshot.state = BT_STARTING;
@@ -1796,7 +1819,7 @@ static void start_next(const char *pin) {
 	address(snapshot.peer, request.remote);
 	prepare_service(mode, pin, mode == BT_PAIR_ONLY ? NULL : b);
 	if (b && mode <= BT_HEADPHONES)
-		paused[b - bonds] = false;
+		paused[b - bonds] = user_ended[b - bonds] = false;
 	request.unsolicited = automatic = false;
 	request.incoming = incoming_mode(mode);
 	if (request.bonded)
@@ -1878,7 +1901,7 @@ int bluetooth_bond(const char *addr, bool remove) {
 			if (!result)
 				result = save_bond(b, &(struct bond){0});
 			peer_paused[i] = false;
-			paused[i] = false;
+			paused[i] = user_ended[i] = false;
 			retry_at[i] = 0;
 			misses[i] = 0;
 			if (!result && preferred)
@@ -1919,7 +1942,7 @@ int bluetooth_preferences(const char *addr, int automatic_mode, unsigned *last, 
 			if (!rc && !automatic_mode && !memcmp(saved.remote, b->remote, 6))
 				clear_autoconnect();
 			if (!rc && automatic_mode) {
-				paused[i] = false;
+				paused[i] = user_ended[i] = false;
 				misses[i] = 0;
 				retry_at[i] = now() + 3000;
 			}
@@ -2051,8 +2074,11 @@ int bluetooth_disconnect(void) {
 	if (snapshot.link != BT_DISCONNECTED && snapshot.link != BT_LINK_ERROR)
 		silence_peer(request.remote);
 	struct bond *b = find_bond(request.remote, false);
-	if (b)
+	if (b) {
 		paused[b - bonds] = true;
+		if (snapshot.link == BT_CONFIGURING || snapshot.link == BT_CONNECTED)
+			user_ended[b - bonds] = true;
+	}
 	cancel_next();
 	if (!request.mode)
 		clear_autoconnect();
@@ -2228,7 +2254,7 @@ bool bluetooth_inbox_event(char *path, unsigned size, int *percent) {
 
 int bluetooth_inbox_percent(void) {
 	pthread_mutex_lock(&lock);
-	int percent = arriving.percent < 100 ? arriving.percent : -1;
+	int percent = arriving.percent >= 0 && arriving.percent < 100 ? arriving.percent : -1;
 	pthread_mutex_unlock(&lock);
 	return percent;
 }

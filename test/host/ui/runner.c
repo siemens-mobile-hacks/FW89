@@ -23,15 +23,21 @@
  *   key NAME[:long|:MS]  a role (soft_left, center, up, end, app_switcher, volume_up, ...) or
  *                        0-9, star, hash; held 120 ms, 1500 ms with :long or MS ms, as the
  *                        emulator does
+ *   down NAME, up NAME   (host) only a key's press, or only its release: something can happen
+ *                        between them, or one of them be missing
  *   type DIGITS          one short key per digit
  *   wait MS              time passes (a fifth of it in real time too, for an app's thread)
  *   shot NAME            the screen must equal GOLDENS/<P>NAME.png (--update writes it)
+ *   shot-frame NAME [untitled]  for a screen whose text changes with FW89 (commands, licences):
+ *                        only the title without its count, the soft keys and how full the body is
+ *                        (tools/emu/screen.py compare_frame)
  *   expect PATH          the front path (ui-state) must be PATH
  *   await PATH           time passes until the front path is PATH (a timer), at most 10 s
  *   ui CMD ARGS...       a UI console command, on the UI thread ("ui browser fetch URL")
  *   until CMD ARGS...    time passes until the UI console command returns 0 ("until pictures
  *                        idle": an app's threads are done), at most 10 s
  *   svc speed            start with empty key 7 in the test output directory
+ *   svc contacts         start without contacts, in a directory of the test output
  *   svc telephony        a stand-in for services/telephony on the host bus: it answers the PIN,
  *                        call and radio requests with 0 and queues what it got ("radio off");
  *                        and one for powerd, which queues "screen off" (POWERD_REQ_SCREEN_OFF)
@@ -41,17 +47,30 @@
  *                        -ERRNO (ENETDOWN, ENETUNREACH, ENOTCONN), or 0 again
  *   saw TEXT             the stand-in's next request must be TEXT ("dial 8916", "hangup", ...);
  *                        "screen off" then sends powerd's POWERD_EVT_SCREEN off to the UI
+ *   svc sound              svc telephony, and one for audiod: "saw" also gets "ring TONE level L
+ *                        loops N", "ring off" and the ringing's vibration.
  *   powerd battery PERCENT none|low|empty [charging]  powerd's battery event, as it publishes it
  *   powerd alert low|empty                            powerd's alert event (empty: the countdown)
  *   powerd screen off|on                              powerd's screen event
+ *   powerd autolock                                   powerd's event for the automatic lock
+ *   minute HH:MM         the fixed clock moves on by itself, unlike "cfg clock", which builds the
+ *                        screen again
  *   pin ok|wrong|blocked|error|asked TRIES            telephony's TELEPHONY_EVT_PIN
+ *   sms NUMBER WORD      a text message arrives (test/host/ui/sms.c's mailbox)
+ *   sms WHAT             its mailbox is full, or has room again; the next sends fail, or work
+ *   puk ok|wrong|blocked|error|asked TRIES            telephony's TELEPHONY_EVT_PUK
  *   heap KIB             free heap for the status bar (default 1536 KiB)
  *   cpu PCT LEVEL        from now on the CPU (platform/cpu.h's counters, for the status bar's CPU
  *                        widget) runs PCT % of the time at the cap (Settings > Processor) and
  *                        waits the rest at LEVEL (6.5, 52, 104 or 208 MHz)
  *   imei DIGITS|unknown  the IMEI platform/imei.h gives from now on (at first the emulator's
  *                        default test one, 490154203237518)
+ *   text @KEY|TEXT       (host) a visible label reads so: the string KEY, or TEXT
+ *   label WORD dots|fits|waits|moves  (host) the visible label that begins with WORD is cut off
+ *                        with dots, is whole, scrolls but is at its beginning, or has moved on
  *   host-only LINE       LINE here only (the emulator skips it); emu-only LINE is skipped here
+ * --texts LANG runs the walk in that language to look at its texts only: what the screen cuts with
+ * "…" is printed, and it fails if that is one of the interface's own strings. Nothing else fails.
  * The screen is written to OUT/<P>NAME.png either way. Exit status 1 on any mismatch.
  * Every SDK function is linked in through the API table (sdk/fw89_api_table.h).
  */
@@ -83,6 +102,8 @@
 
 void lodepng_free(void *ptr);
 #include "lvgl.h"
+#include "src/widgets/label/lv_label_private.h"
+#include "audiod/audiod.h"
 #include "powerd/powerd.h"
 #include "ui/core.h"
 #include <fw89/ussd.h>
@@ -187,6 +208,10 @@ unsigned fw89_storage_cut(const char *points[], unsigned max) {
 	return 0;
 }
 
+bool fw89_storage_failed(void) {
+	return false;
+}
+
 /* The panel (platform/display.h), for javad's frame buffer: the runner's screen. */
 void display_get_info(struct display_info *info) {
 	*info = (struct display_info){.width = UI_SCREEN_W, .height = UI_SCREEN_H, .panel = "host"};
@@ -199,12 +224,17 @@ void display_get_info(struct display_info *info) {
 #define REPEAT_MS       150
 #define LONG_PRESS_MS   700
 
+/* Only in the runner that has Messages (sms.c). */
+__attribute__((weak)) uint32_t sms_arrive(const char *number, const char *text);
+__attribute__((weak)) uint32_t sms_command(const char *what);
+
 static uint16_t fb[UI_SCREEN_W * UI_SCREEN_H];
 static uint16_t buf1[UI_SCREEN_W * BUF_ROWS], buf2[UI_SCREEN_W * BUF_ROWS];
 static int failures;
 
 /* The telephony stand-in ("svc telephony"): its requests, in order, for "saw". */
-static struct bus *tel_bus, *powerd_bus, *storaged_bus;
+static struct bus *tel_bus, *powerd_bus, *storaged_bus, *audiod_bus;
+static bool sounds; /* "svc sound": what rings is told to "saw" too */
 static struct storaged_usb_status usb;
 static char tel_ops[32][48];
 static unsigned tel_n;
@@ -286,9 +316,41 @@ static void telephony_serve(void) {
 				snprintf(tel_ops[tel_n++], sizeof(tel_ops[0]), "pin");
 			pthread_mutex_unlock(&tel_lock);
 			bus_reply(tel_bus, &m, 0, NULL, 0);
+		} else if (m.h.type == TELEPHONY_REQ_UNBLOCK) {
+			struct telephony_unblock u;
+
+			memcpy(&u, m.data, sizeof(u));
+			pthread_mutex_lock(&tel_lock);
+			if (tel_n < sizeof(tel_ops) / sizeof(tel_ops[0]))
+				snprintf(tel_ops[tel_n++], sizeof(tel_ops[0]), "unblock %s %s", u.puk, u.pin);
+			pthread_mutex_unlock(&tel_lock);
+			bus_reply(tel_bus, &m, 0, NULL, 0);
 		} else {
 			bus_reply(tel_bus, &m, -ENOSYS, NULL, 0);
 		}
+	}
+}
+
+static void audiod_serve(void) {
+	struct bus_msg m;
+	struct audiod_msg a;
+
+	while (bus_recv(audiod_bus, &m, BUS_FOREVER) >= 0) {
+		memcpy(&a, m.data, sizeof(a) < sizeof(m.data) ? sizeof(a) : sizeof(m.data));
+		pthread_mutex_lock(&tel_lock);
+		if (m.h.type == AUDIOD_REQ_RING && tel_n < sizeof(tel_ops) / sizeof(tel_ops[0])) {
+			if (a.u.ring.on)
+				snprintf(tel_ops[tel_n++], sizeof(tel_ops[0]), "ring %d level %d loops %d%s%s",
+				        a.u.ring.tone, a.u.ring.level, a.u.ring.loops,
+				        a.u.ring.flags & AUDIOD_RING_RISING ? " rising" : "",
+				        a.u.ring.flags & AUDIOD_RING_SPEAKER ? " speaker" : "");
+			else
+				snprintf(tel_ops[tel_n++], sizeof(tel_ops[0]), "ring off%s",
+				        a.u.ring.flags & AUDIOD_RING_RESUME ? " resume" : "");
+		}
+		pthread_mutex_unlock(&tel_lock);
+		if (m.h.kind == BUS_K_REQUEST || m.h.kind == BUS_K_CALL)
+			bus_reply(audiod_bus, &m, m.h.type == AUDIOD_REQ_RING ? 0 : -ENOSYS, NULL, 0);
 	}
 }
 
@@ -307,7 +369,9 @@ static void powerd_serve(void) {
 			pthread_mutex_unlock(&tel_lock);
 		}
 		int status = -ENOSYS;
-		if (m.h.type == POWERD_REQ_VIBRATE && n >= (ssize_t)sizeof(struct powerd_req)) {
+		bool asked = m.h.kind == BUS_K_REQUEST || m.h.kind == BUS_K_CALL;
+		if (m.h.type == POWERD_REQ_VIBRATE && n >= (ssize_t)sizeof(struct powerd_req) &&
+		        (asked || sounds)) {
 			struct powerd_req req;
 
 			memcpy(&req, m.data, sizeof(req));
@@ -318,7 +382,7 @@ static void powerd_serve(void) {
 			pthread_mutex_unlock(&tel_lock);
 			status = 0;
 		}
-		if (m.h.kind == BUS_K_REQUEST || m.h.kind == BUS_K_CALL)
+		if (asked)
 			bus_reply(powerd_bus, &m, status, NULL, 0);
 	}
 }
@@ -393,7 +457,7 @@ static bool usb_event(int ac, char *av[]) {
 }
 
 /* The bus's queues outlive the process unless unlinked: at exit, and on a crash or a kill. */
-static char queue_names[8][48];
+static char queue_names[10][48];
 
 static void unlink_queues(void) {
 	for (unsigned i = 0; i < sizeof(queue_names) / sizeof(queue_names[0]); i++)
@@ -410,14 +474,14 @@ static void unlink_queues_and_die(int sig) {
 static int standin_start(void) {
 	static const int fatal[] = {SIGINT, SIGTERM, SIGHUP, SIGSEGV, SIGBUS, SIGABRT, SIGFPE, SIGILL};
 	static const enum bus_endpoint eps[] = {BUS_EP_TELEPHONY, BUS_EP_UI, BUS_EP_POWERD,
-	                                          BUS_EP_STORAGED};
+	                                          BUS_EP_STORAGED, BUS_EP_AUDIOD};
 	char prefix[32];
 	pthread_t th;
 
 	snprintf(prefix, sizeof(prefix), "/fw89uh%d.", (int)getpid());
 	if (bus_set_prefix(prefix) < 0)
 		return -1;
-	for (unsigned i = 0; i < 4; i++) {
+	for (unsigned i = 0; i < sizeof(eps) / sizeof(eps[0]); i++) {
 		snprintf(queue_names[2 * i], sizeof(queue_names[0]), "%s%s", prefix,
 		         bus_endpoint_name(eps[i]));
 		snprintf(queue_names[2 * i + 1], sizeof(queue_names[0]), "%s%s.r", prefix,
@@ -444,11 +508,52 @@ static int standin_start(void) {
 	return sdk_port_bus() ? 0 : -1;
 }
 
+/* "--data": the settings' and the apps' files are in the output directory, none at first. */
+static void data_start(const char *dir) {
+	static const char *const files[] = {"alarm.list", "app-sounds", "messages.draft"};
+	for (unsigned i = 0; i < sizeof(files) / sizeof(files[0]); i++) {
+		char path[512];
+		snprintf(path, sizeof(path), "%s/%s", dir, files[i]);
+		unlink(path);
+	}
+	sdk_port_set_dirs(dir, dir);
+}
+
+static int sound_start(void) {
+	pthread_t th;
+	if (standin_start() < 0)
+		return -1;
+	audiod_bus = bus_open(BUS_EP_AUDIOD, 0);
+	if (!audiod_bus || pthread_create(&th, NULL, (void *(*)(void *))audiod_serve, NULL) != 0)
+		return -1;
+	pthread_detach(th);
+	sounds = true;
+	return 0;
+}
+
 /* "saw TEXT": the stand-in's next request, in order. */
-static int telephony_saw(const char *text) {
+static int telephony_saw(const char *text, bool last) {
 	char got[48] = "";
 
 	pthread_mutex_lock(&tel_lock);
+	if (sounds) {
+		/* The stand-ins are threads of their own: only the order of one's requests is known. */
+		size_t word = strcspn(text, " ") + 1;
+		unsigned at = 0, left = 0;
+		while (at < tel_n && strcmp(tel_ops[at], text))
+			at++;
+		bool found = at < tel_n;
+		for (unsigned i = 0; found && i < tel_n; i++)
+			if (i > at || (i < at && strncmp(tel_ops[i], text, word)))
+				memmove(tel_ops[left++], tel_ops[i], sizeof(tel_ops[0]));
+		if (found)
+			tel_n = left;
+		else if (last)
+			for (unsigned i = 0; i < tel_n; i++)
+				printf("the stand-ins got: %s\n", tel_ops[i]);
+		pthread_mutex_unlock(&tel_lock);
+		return found ? 0 : -2;
+	}
 	if (tel_n) {
 		strcpy(got, tel_ops[0]);
 		memmove(tel_ops, tel_ops + 1, --tel_n * sizeof(tel_ops[0]));
@@ -490,6 +595,13 @@ void ui_port_lit(void) {
 }
 
 void ui_pause(void) {
+}
+
+/* 2026-12-06 14:41 UTC (apps/organizer/world_time.c). */
+time_t ui_test_time(time_t *t);
+time_t ui_test_time(time_t *t) {
+	(void)t;
+	return 1796568060;
 }
 
 static uint32_t tick(void) {
@@ -620,6 +732,62 @@ out:
 	return same;
 }
 
+#define SHOT_BIG    (UI_SCREEN_H == 320)
+#define SHOT_STATUS (SHOT_BIG ? 22u : 14u)
+#define SHOT_TITLE  (SHOT_BIG ? 48u : 32u)
+#define SHOT_KEYS   (SHOT_BIG ? 294u : 160u)
+
+static int by_colour(const void *a, const void *b) {
+	uint32_t x = *(const uint32_t *)a, y = *(const uint32_t *)b;
+	return (x > y) - (x < y);
+}
+
+/* The pixels of rows from..to that are not of their most common colour, *paper. */
+static unsigned ink(const unsigned char *rgb, unsigned from, unsigned to, uint32_t *paper) {
+	static uint32_t colours[UI_SCREEN_W * UI_SCREEN_H];
+	unsigned n = 0, most = 0, run = 0;
+	for (size_t i = (size_t)from * UI_SCREEN_W; i < (size_t)to * UI_SCREEN_W; i++)
+		colours[n++] = (uint32_t)rgb[i * 3] << 16 | (uint32_t)rgb[i * 3 + 1] << 8 | rgb[i * 3 + 2];
+	qsort(colours, n, sizeof(colours[0]), by_colour);
+	for (unsigned i = 0; i < n; i++) {
+		run = i && colours[i] == colours[i - 1] ? run + 1 : 1;
+		if (run > most) {
+			most = run;
+			*paper = colours[i];
+		}
+	}
+	return n - most;
+}
+
+/* NULL when the frames match, or what differs. */
+static const char *frame_differs(const char *shot, const char *golden, bool titled) {
+	unsigned char *a = NULL, *b = NULL;
+	unsigned wa, ha, wb, hb;
+	const char *why = NULL;
+	if (lodepng_decode24_file(&a, &wa, &ha, shot) || lodepng_decode24_file(&b, &wb, &hb, golden) ||
+	        wa != UI_SCREEN_W || wb != wa || ha != UI_SCREEN_H || hb != ha) {
+		why = "no golden of the screen's size";
+		goto out;
+	}
+	for (unsigned y = SHOT_STATUS; titled && y < SHOT_TITLE; y++)
+		if (memcmp(a + (size_t)y * wa * 3, b + (size_t)y * wa * 3, (size_t)(wa * 3 / 5) * 3))
+			why = "the title differs";
+	size_t keys = (size_t)SHOT_KEYS * wa * 3;
+	if (memcmp(a + keys, b + keys, (size_t)(ha - SHOT_KEYS) * wa * 3))
+		why = "the soft keys differ";
+	unsigned top = titled ? SHOT_TITLE : SHOT_STATUS;
+	uint32_t paper = 0, golden_paper = 0;
+	unsigned got = ink(a, top, SHOT_KEYS, &paper), want = ink(b, top, SHOT_KEYS, &golden_paper);
+	if (paper != golden_paper)
+		why = "the background differs";
+	if (!want || 2 * got < want || got > 2 * want)
+		why = "the body is much emptier or fuller";
+out:
+	lodepng_free(a);
+	lodepng_free(b);
+	return why;
+}
+
 static int split(char *line, char *argv[], int max) {
 	int n = 0;
 	for (char *t = strtok(line, " \t\r\n"); t && n < max; t = strtok(NULL, " \t\r\n"))
@@ -627,14 +795,89 @@ static int split(char *line, char *argv[], int max) {
 	return n;
 }
 
+static bool shows(const lv_obj_t *o, const char *text) {
+	if (lv_obj_is_hidden(o))
+		return false;
+	if (lv_obj_check_type(o, &lv_label_class) && !strcmp(lv_label_get_text(o), text))
+		return true;
+	for (uint32_t i = 0; i < lv_obj_get_child_count(o); i++)
+		if (shows(lv_obj_get_child(o, (int32_t)i), text))
+			return true;
+	return false;
+}
+
+static const lv_obj_t *label_with(const lv_obj_t *o, const char *word) {
+	const lv_obj_t *found = NULL;
+	if (lv_obj_is_hidden(o))
+		return NULL;
+	if (lv_obj_check_type(o, &lv_label_class) &&
+	        !strncmp(lv_label_get_text(o), word, strlen(word)))
+		return o;
+	for (uint32_t i = 0; i < lv_obj_get_child_count(o) && !found; i++)
+		found = label_with(lv_obj_get_child(o, (int32_t)i), word);
+	return found;
+}
+
+static const char *label_state(const char *word) {
+	const lv_obj_t *o = label_with(lv_screen_active(), word);
+	if (!o)
+		return "not there";
+	if (lv_label_get_long_mode(o) == LV_LABEL_LONG_MODE_SCROLL)
+		return ((const lv_label_t *)o)->offset.x ? "moves" : "waits";
+	const char *text = lv_label_get_text(o);
+	size_t n = strlen(text);
+	return n >= 3 && !strcmp(text + n - 3, "...") ? "dots" : "fits";
+}
+
+static const char *texts; /* --texts */
+static int cut_strings;
+
+static bool own_string(const char *text) {
+	for (int i = 0; i < UI_STR_COUNT; i++) {
+		const char *v = ui_str_values[ui_lang_get()][i];
+		if (v && !strcmp(v, text))
+			return true;
+	}
+	return false;
+}
+
+static void cut_texts(const lv_obj_t *o, const char *walk, int lineno) {
+	static char seen[256][96];
+	static unsigned seen_n;
+	if (lv_obj_is_hidden(o))
+		return;
+	if (!lv_obj_get_parent(o))
+		lv_obj_update_layout(o);
+	const lv_label_t *l = (const lv_label_t *)o;
+	if (lv_obj_check_type(o, &lv_label_class) && l->dot_begin != UINT32_MAX) {
+		char text[96];
+		/* LVGL keeps the bytes that its dots and their end replaced. */
+		bool more = memchr(l->dot, 0, sizeof(l->dot)) == NULL;
+		snprintf(text, sizeof(text), "%.*s%.*s%s", (int)l->dot_begin, l->text, (int)sizeof(l->dot),
+		        l->dot, more ? l->text + l->dot_begin + sizeof(l->dot) : "");
+		for (unsigned i = 0; i < seen_n; i++)
+			if (!strcmp(seen[i], text))
+				return;
+		if (seen_n < sizeof(seen) / sizeof(seen[0]))
+			strcpy(seen[seen_n++], text);
+		bool own = own_string(text);
+		cut_strings += own;
+		printf("%s %s:%d: %s\n", own ? "CUT" : "cut", walk, lineno, text);
+	}
+	for (uint32_t i = 0; i < lv_obj_get_child_count(o); i++)
+		cut_texts(lv_obj_get_child(o, (int32_t)i), walk, lineno);
+}
+
 static void fail(const char *walk, int lineno, const char *what) {
+	if (texts)
+		return;
 	printf("FAIL %s:%d: %s\n", walk, lineno, what);
 	failures++;
 }
 
 int main(int argc, char *argv[]) {
 	const char *walk = NULL, *out = NULL, *goldens = NULL, *prefix = "", *root = NULL;
-	bool update = false, tls = false, px_log = false;
+	bool data = false, update = false, tls = false, px_log = false;
 	unsigned httpd_port = 0;
 	for (int i = 1; i < argc; i++) {
 		if (!strcmp(argv[i], "--walk") && i + 1 < argc)
@@ -647,8 +890,12 @@ int main(int argc, char *argv[]) {
 			prefix = argv[++i];
 		else if (!strcmp(argv[i], "--root") && i + 1 < argc)
 			root = argv[++i];
+		else if (!strcmp(argv[i], "--texts") && i + 1 < argc)
+			texts = argv[++i];
 		else if (!strcmp(argv[i], "--update"))
 			update = true;
+		else if (!strcmp(argv[i], "--data"))
+			data = true;
 		else if (!strcmp(argv[i], "--px"))
 			px_log = true;
 		else if ((!strcmp(argv[i], "--httpd") || !strcmp(argv[i], "--httpd-tls")) &&
@@ -663,7 +910,7 @@ int main(int argc, char *argv[]) {
 			rtc = RTC_STATE_NOT_SET;
 		else {
 			fprintf(stderr,
-			        "usage: %s --walk FILE --out DIR [--goldens DIR] [--prefix P] [--root DIR] [--update] "
+			        "usage: %s --walk FILE --out DIR [--goldens DIR] [--prefix P] [--root DIR] [--data] [--update] [--texts LANG] "
 			        "[--httpd PORT | --httpd-tls PORT] [--rtc not-set] [--px]\n",
 			        argv[0]);
 			return 2;
@@ -686,6 +933,8 @@ int main(int argc, char *argv[]) {
 	lv_display_set_color_format(d, LV_COLOR_FORMAT_RGB565);
 	lv_display_set_buffers(d, buf1, buf2, sizeof(buf1), LV_DISPLAY_RENDER_MODE_PARTIAL);
 	lv_display_set_flush_cb(d, flush);
+	if (data)
+		data_start(out);
 	ui_core_init();
 	advance(100);
 
@@ -732,6 +981,10 @@ int main(int argc, char *argv[]) {
 				         tail);
 			}
 		}
+		if (texts) {
+			cut_texts(lv_screen_active(), walk, lineno - 1);
+			cut_texts(lv_layer_top(), walk, lineno - 1);
+		}
 		int ac = split(line, av, 16);
 		if (ac > 1 && !strcmp(av[0], "host-only")) {
 			memmove(av, av + 1, (size_t)(ac - 1) * sizeof(av[0]));
@@ -739,10 +992,29 @@ int main(int argc, char *argv[]) {
 		}
 		if (!ac)
 			continue;
+		if (!strcmp(av[0], "svc") && ac == 2 && !strcmp(av[1], "sound")) {
+			if (sound_start() < 0)
+				fail(walk, lineno, "no stand-ins");
+			continue;
+		}
 		if (!strcmp(av[0], "svc") && ac == 2 && !strcmp(av[1], "speed")) {
 			sdk_port_set_dirs(out, out);
 			if (speed_write(7, ""))
 				fail(walk, lineno, "could not reset test speed dial");
+			continue;
+		}
+		if (!strcmp(av[0], "svc") && ac == 2 && !strcmp(av[1], "contacts")) {
+			static char dir[320], file[360];
+			snprintf(dir, sizeof(dir), "%s/%scontacts", out, prefix);
+			snprintf(file, sizeof(file), "%s/contacts.vcf", dir);
+			mkdir(dir, 0777);
+			remove(file);
+			snprintf(file, sizeof(file), "%s/messages.draft", dir);
+			remove(file);
+			sdk_port_set_dirs(dir, dir);
+			for (unsigned i = 1; i <= 9; i++)
+				if (speed_write(i, ""))
+					fail(walk, lineno, "could not reset test speed dial");
 			continue;
 		}
 		if (!strcmp(av[0], "cfg") || !strcmp(av[0], "status") || !strcmp(av[0], "alert")) {
@@ -751,6 +1023,12 @@ int main(int argc, char *argv[]) {
 			av[0] = !strcmp(av[0], "cfg")      ? "test-cfg"
 			        : !strcmp(av[0], "status") ? "ui-status"
 			                                   : "ui-alert";
+			char forced[16];
+			for (int i = 1; texts && i < ac; i++)
+				if (!strncmp(av[i], "lang=", 5)) {
+					snprintf(forced, sizeof(forced), "lang=%s", texts);
+					av[i] = forced;
+				}
 			if (ui_core_command(ac, av) < 0)
 				fail(walk, lineno, "command failed");
 			advance(100);
@@ -775,6 +1053,12 @@ int main(int argc, char *argv[]) {
 				printf("px: %s:%d %s %s px %lu changed %lu areas %u:%s\n", walk, lineno, av[1],
 				        path, (unsigned long)key_px, (unsigned long)key_changed, key_areas, key_list);
 			}
+		} else if ((!strcmp(av[0], "down") || !strcmp(av[0], "up")) && ac == 2) {
+			uint8_t role, code;
+			if (parse_key(av[1], &role, &code))
+				key_event(av[0][0] == 'd' ? FW89_KEY_PRESS : FW89_KEY_RELEASE, role, code, 0);
+			else
+				fail(walk, lineno, "unknown key");
 		} else if (!strcmp(av[0], "px") && ac == 2) {
 			unsigned long max = !strcmp(av[1], "partial") ? UI_SCREEN_W * UI_SCREEN_H - 1
 			                                             : strtoul(av[1], NULL, 10);
@@ -811,6 +1095,20 @@ int main(int argc, char *argv[]) {
 				tel_reply = -errs[i].err;
 				pthread_mutex_unlock(&tel_lock);
 			}
+		} else if (!strcmp(av[0], "text") && ac >= 2) {
+			for (int i = 2; i < ac; i++) /* words, as split() left them */
+				av[i][-1] = ' ';
+			const char *text = av[1][0] == '@' ? ui_tr(av[1] + 1) : av[1];
+			if (!shows(lv_screen_active(), text) && !shows(lv_layer_top(), text) &&
+			        !shows(lv_layer_sys(), text))
+				fail(walk, lineno, "the text is not on the screen");
+		} else if (!strcmp(av[0], "label") && ac == 3) {
+			const char *state = label_state(av[1]);
+			if (strcmp(state, av[2])) {
+				snprintf(msg, sizeof(msg), "the label %s is \"%s\", expected \"%s\"", av[1], state,
+				        av[2]);
+				fail(walk, lineno, msg);
+			}
 		} else if (!strcmp(av[0], "ussd") && ac == 3) {
 			if (!strcmp(av[1], "expect")) {
 				const char *text = av[2][0] == '@' ? ui_tr(av[2] + 1) : av[2];
@@ -843,7 +1141,7 @@ int main(int argc, char *argv[]) {
 			}
 			for (int i = 0; i < 200 && r == -2; i++) {
 				usleep(1000);
-				r = telephony_saw(text);
+				r = telephony_saw(text, i == 199);
 			}
 			if (r != 0) {
 				snprintf(msg, sizeof(msg), "the stand-in got another request than '%s'",
@@ -862,10 +1160,11 @@ int main(int argc, char *argv[]) {
 			if (!usb_event(ac, av))
 				fail(walk, lineno, "unknown USB state");
 			advance(300);
-		} else if (!strcmp(av[0], "pin") && ac == 3) {
+		} else if ((!strcmp(av[0], "pin") || !strcmp(av[0], "puk")) && ac == 3) {
 			static const char *const results[] = {"ok", "wrong", "blocked", "error", "asked"};
 			struct bus_msg m = {.h = {.sender = BUS_EP_TELEPHONY, .kind = BUS_K_EVENT,
-			                          .type = TELEPHONY_EVT_PIN}};
+			                          .type = av[0][1] == 'u' ? TELEPHONY_EVT_PUK :
+			                                                    TELEPHONY_EVT_PIN}};
 			struct telephony_pin_result r = {.tries = (uint8_t)strtoul(av[2], NULL, 10)};
 
 			while (r.result < 5 && strcmp(av[1], results[r.result]))
@@ -873,6 +1172,14 @@ int main(int argc, char *argv[]) {
 			if (r.result == 5)
 				fail(walk, lineno, "unknown PIN result");
 			memcpy(m.data, &r, sizeof(r));
+			ui_sdk_bus_in(&m);
+			advance(100);
+		} else if (!strcmp(av[0], "sms") && (ac == 2 || ac == 3) && sms_arrive) {
+			struct bus_msg m = {.h = {.sender = BUS_EP_TELEPHONY, .kind = BUS_K_EVENT,
+			                          .type = TELEPHONY_EVT_SMS}};
+			uint32_t id = ac == 3 ? sms_arrive(av[1], av[2]) : sms_command(av[1]);
+
+			memcpy(m.data, &id, sizeof(id));
 			ui_sdk_bus_in(&m);
 			advance(100);
 		} else if (!strcmp(av[0], "powerd") && ac == 3 && !strcmp(av[1], "screen") &&
@@ -884,6 +1191,16 @@ int main(int argc, char *argv[]) {
 
 			memcpy(m.data, &sc, sizeof(sc));
 			ui_sdk_bus_in(&m);
+			advance(100);
+		} else if (!strcmp(av[0], "minute") && ac == 2) {
+			int h = 0, min = 0;
+			if (sscanf(av[1], "%d:%d", &h, &min) != 2)
+				fail(walk, lineno, "minute HH:MM");
+			ui_test.clock_min = h * 60 + min;
+			advance(100);
+		} else if (!strcmp(av[0], "powerd") && ac == 2 && !strcmp(av[1], "autolock")) {
+			ui_sdk_bus_in(&(struct bus_msg){.h = {.sender = BUS_EP_POWERD, .kind = BUS_K_EVENT,
+			                                        .type = POWERD_EVT_AUTOLOCK}});
 			advance(100);
 		} else if (!strcmp(av[0], "powerd") && ac >= 3) {
 			static const char *const alerts[] = {"none", "low", "empty"};
@@ -986,8 +1303,11 @@ int main(int argc, char *argv[]) {
 				snprintf(msg, sizeof(msg), "front is %s, expected %s", path, av[1]);
 				fail(walk, lineno, msg);
 			}
-		} else if (!strcmp(av[0], "shot") && ac == 2) {
+		} else if ((!strcmp(av[0], "shot") && ac == 2) ||
+		           (!strcmp(av[0], "shot-frame") &&
+		                   (ac == 2 || (ac == 3 && !strcmp(av[2], "untitled"))))) {
 			char png[512], gold[512];
+			const char *why;
 			unsigned diff;
 			lv_refr_now(d);
 			snprintf(png, sizeof(png), "%s/%s%s.png", out, prefix, av[1]);
@@ -1002,6 +1322,11 @@ int main(int argc, char *argv[]) {
 			if (update) {
 				mkdir(goldens, 0777);
 				write_png(gold);
+			} else if (!strcmp(av[0], "shot-frame")) {
+				if ((why = frame_differs(png, gold, ac == 2))) {
+					snprintf(msg, sizeof(msg), "%s differs from %s: %s", png, gold, why);
+					fail(walk, lineno, msg);
+				}
 			} else if (!same_png(png, gold, &diff)) {
 				snprintf(msg, sizeof(msg), "%s differs from %s (%u pixels)", png, gold, diff);
 				fail(walk, lineno, msg);
@@ -1020,5 +1345,5 @@ int main(int argc, char *argv[]) {
 	printf("ui_host %s: %d screenshots, LVGL heap max used %lu of %lu bytes\n", UI_DENSITY, shots,
 	        (unsigned long)mon.max_used, (unsigned long)mon.total_size);
 	printf("%s ui_host %s\n", failures ? "FAIL" : "PASS", UI_DENSITY);
-	return failures ? 1 : 0;
+	return failures || cut_strings ? 1 : 0;
 }

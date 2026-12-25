@@ -43,9 +43,9 @@ TRACE = '''[    0.100000] [GPIO] WRITE[4] F4300118: 00000D00 (PC A0080200)
 
 
 def verdict(log, trace=TRACE, expect_fail=None, allow_skip=('stm: two',), board='el71',
-            card=False):
+            card=False, **kw):
     with contextlib.redirect_stdout(io.StringIO()):
-        return haltest.check(board, log, trace, expect_fail, allow_skip, card)
+        return haltest.check(board, log, trace, expect_fail, allow_skip, card, **kw)
 
 
 class Verdict(unittest.TestCase):
@@ -122,6 +122,12 @@ class Watchdog(unittest.TestCase):
 
     def test_short_run_is_not_a_failure(self):
         self.assertEqual(verdict(PASSING, trace=TRACE.splitlines()[0])[0], [])
+
+    def test_all_suites_need_an_interval(self):
+        self.assertEqual(verdict(PASSING, all_suites=True)[0], [])
+        for trace in ('', TRACE.replace('WRITE[4]', 'WR')):
+            self.assertEqual(verdict(PASSING, trace=trace, all_suites=True)[0],
+                             ['no PM_WADOG interval in the GPIO trace'])
 
 
 class Suites(unittest.TestCase):

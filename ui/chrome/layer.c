@@ -15,6 +15,7 @@
 #include <powerd/powerd.h>
 
 #include "ui/core.h"
+#include "ui/sounds.h"
 #include "ui/port.h"
 #include "fw89_build.h"
 #include "ui_images.h"
@@ -30,6 +31,8 @@
 
 static struct {
 	enum ui_sysmodal modal;
+	enum ui_sysmodal under; /* a dialog that returns after the alarm */
+	int under_value;
 	int value;
 	uint32_t modal_next; /* battery empty: the next second of the countdown; boot: its end;
 	                        shutdown: the switch-off */
@@ -37,11 +40,14 @@ static struct {
 	bool restart; /* the shutdown screen is a restart's */
 	uint32_t step_at; /* shutdown: "Stopping audio" gives way to "Saving files" */
 	lv_obj_t *modal_obj;
+	lv_obj_t *modal_keys;       /* its softkeys, for a dialog that is answered */
+	const char *modal_l, *modal_r; /* what they say while the keypad isn't locked */
 	uint16_t *boot_px; /* the boot image in the scheme of boot_serial, while shown */
 	unsigned boot_serial;
 	lv_image_dsc_t boot_dsc;
 	lv_obj_t *chg_clock, *chg_fill, *chg_pct, *chg_state;
-	lv_obj_t *diag_text; /* the charging diagnostics' lines */
+	/* The charging diagnostics' lines, in a box that scrolls. */
+	lv_obj_t *diag_text, *diag_box, *diag_thumb;
 	enum ui_sysmodal diag_back; /* what the diagnostics go back to */
 	int32_t chg_inner;
 	bool chg_pulse;
@@ -52,7 +58,7 @@ static struct {
 	uint32_t hud_until;
 	bool hud_shown;
 	lv_obj_t *hud_obj;
-	char toast[96];
+	char toast[UI_STR_LONGEST + 1];
 	uint16_t toast_icon;
 	uint32_t toast_until;
 	bool toast_shown;
@@ -64,58 +70,158 @@ static struct {
 		bool in_call; /* raised during a call: shown over it */
 	} err[ERROR_MAX];
 	unsigned err_n;
-	lv_obj_t *err_obj, *err_box, *err_thumb;
+	lv_obj_t *err_obj, *err_box, *err_thumb, *err_keys;
 	const char *err_built; /* the text err_obj shows */
 	/* SIM PIN */
-	char pin[9];
+	char pin[9]; /* the field, whatever pin_stage asks for */
 	unsigned pin_n;
-	enum { PIN_EDIT, PIN_CHECKING, PIN_SHORT, PIN_WRONG, PIN_FAILED, PIN_BLOCKED } pin_state;
+	char puk[9], new_pin[9]; /* typed in the stages before */
+	enum { PIN_ENTER, PUK_ENTER, PUK_NEW, PUK_REPEAT } pin_stage;
+	enum { PIN_EDIT, PIN_CHECKING, PIN_SHORT, PIN_WRONG, PIN_FAILED, PIN_DIFFER, PIN_DEAD } pin_state;
+	int puk_tries; /* as pin_tries; 0: the SIM is unusable for good */
 	int pin_tries; /* left, as the card last said: -1 unknown, 0 blocked */
 	bool pin_dismissed; /* Reset when registration leaves PIN_REQUIRED. */
 	bool pin_auto; /* the SIM asked for it (not the menu or ui-alert): it goes when that stops */
-} L = {.pin_tries = -1};
+} L = {.pin_tries = -1, .puk_tries = -1};
 
 /* --- SIM PIN (doc/ui/README.md, "SIM PIN") -------------------------------------------------- */
 
-static const char *pin_mask(void) {
+/* The digits typed: a PIN as stars, a PUK readable, because a mistake costs one of its tries. */
+static const char *pin_field(void) {
 	static char buf[sizeof(L.pin)];
+	if (L.pin_stage == PUK_ENTER)
+		return L.pin;
 	for (unsigned i = 0; i < L.pin_n; i++)
 		buf[i] = '*';
 	buf[L.pin_n] = '\0';
 	return buf;
 }
 
+static const char *pin_title(void) {
+	static const char *const keys[] = {
+	        "ui.pin_title", "ui.puk_title", "ui.puk_new_title", "ui.puk_repeat_title"};
+	return ui_tr(L.pin_state == PIN_DEAD ? "ui.puk_dead_title" : keys[L.pin_stage]);
+}
+
 static const char *pin_message(void) {
-	static char buf[48];
+	static char buf[160];
+	bool puk = L.pin_stage == PUK_ENTER;
+	int tries = puk ? L.puk_tries : L.pin_tries;
+	switch (L.pin_state) {
+		case PIN_CHECKING:
+			return ui_tr("ui.pin_checking");
+		case PIN_SHORT:
+			return ui_tr(puk ? "ui.puk_short" : "ui.pin_short");
+		case PIN_WRONG:
+			if (tries > 0)
+				return ui_trn(puk ? "ui.puk_wrong_tries" : "ui.pin_tries", tries, buf, sizeof(buf));
+			return ui_tr(puk ? "ui.puk_wrong" : "ui.pin_wrong");
+		case PIN_FAILED:
+			if (tries > 0)
+				return ui_trn(puk ? "ui.puk_failed_tries" : "ui.pin_failed_tries", tries, buf,
+				        sizeof(buf));
+			return ui_tr("ui.pin_failed");
+		case PIN_DIFFER:
+			return ui_tr("ui.puk_differ");
+		case PIN_DEAD:
+			return ui_tr("ui.puk_dead");
+		case PIN_EDIT:
+			break;
+	}
+	if (puk)
+		return tries > 0 ? ui_trn("ui.puk_tries", tries, buf, sizeof(buf)) : ui_tr("ui.puk_text");
+	if (L.pin_stage != PIN_ENTER)
+		return ui_tr(L.pin_stage == PUK_NEW ? "ui.puk_new_text" : "ui.puk_repeat_text");
 	/* A card that has lost attempts says so before the first one too. */
-	if (L.pin_tries > 0 && (L.pin_state == PIN_WRONG || (L.pin_state == PIN_EDIT && L.pin_tries < 3)))
-		return ui_trn("ui.pin_tries", (long)L.pin_tries, buf, sizeof(buf));
-	static const char *const keys[] = {"ui.pin_text", "ui.pin_checking", "ui.pin_short",
-	                                   "ui.pin_wrong", "ui.pin_failed", "ui.pin_blocked"};
-	return ui_tr(keys[L.pin_state]);
+	return tries > 0 && tries < 3 ? ui_trn("ui.pin_tries", tries, buf, sizeof(buf)) :
+	                                ui_tr("ui.pin_text");
+}
+
+static void pin_wipe(void) {
+	memset(L.pin, 0, sizeof(L.pin));
+	memset(L.puk, 0, sizeof(L.puk));
+	memset(L.new_pin, 0, sizeof(L.new_pin));
+	L.pin_n = 0;
+}
+
+static void pin_field_clear(void) {
+	memset(L.pin, 0, sizeof(L.pin));
+	L.pin_n = 0;
+}
+
+/* Where the dialog starts for what the card told. */
+static void pin_start(void) {
+	pin_wipe();
+	L.pin_stage = L.pin_tries == 0 ? PUK_ENTER : PIN_ENTER;
+	L.pin_state = L.pin_tries == 0 && L.puk_tries == 0 ? PIN_DEAD : PIN_EDIT;
+}
+
+bool ui_pin_blocked(void) {
+	return L.pin_tries == 0;
+}
+
+static void pin_show(void) {
+	ui_layer_rebuild();
+	ui_changed();
+}
+
+/* The request's answer. False: the dialog has closed, nothing asks for a PIN any more. */
+static bool pin_sent(int ret) {
+	if (ret == -EBUSY || ret == -ENOSYS) {
+		ui_sysmodal_close();
+		return false;
+	}
+	if (ret == 0)
+		L.pin_state = PIN_CHECKING;
+	return true;
 }
 
 static void pin_submit(void) {
-	if (L.pin_n < 4) {
+	if (L.pin_n < (L.pin_stage == PUK_ENTER ? 8 : 4)) {
 		L.pin_state = PIN_SHORT;
-	} else {
-		int ret = fw89_telephony_pin(L.pin);
-		if (ret == 0) {
-			L.pin_state = PIN_CHECKING;
-		} else if (ret == -EBUSY || ret == -ENOSYS) {
-			/* No PIN asked any more, or no stack: nothing to do here. */
-			ui_sysmodal_close();
-			return;
-		}
+		pin_show();
+		return;
 	}
-	ui_layer_rebuild();
-	ui_changed();
+	switch (L.pin_stage) {
+		case PIN_ENTER:
+			if (!pin_sent(fw89_telephony_pin(L.pin)))
+				return;
+			break;
+		case PUK_ENTER:
+			memcpy(L.puk, L.pin, sizeof(L.puk));
+			pin_field_clear();
+			L.pin_stage = PUK_NEW;
+			L.pin_state = PIN_EDIT;
+			break;
+		case PUK_NEW:
+			memcpy(L.new_pin, L.pin, sizeof(L.new_pin));
+			pin_field_clear();
+			L.pin_stage = PUK_REPEAT;
+			L.pin_state = PIN_EDIT;
+			break;
+		case PUK_REPEAT:
+			if (strcmp(L.pin, L.new_pin)) {
+				pin_field_clear();
+				L.pin_stage = PUK_NEW;
+				L.pin_state = PIN_DIFFER;
+				break;
+			}
+			int ret = fw89_telephony_unblock(L.puk, L.new_pin);
+			pin_wipe();
+			if (!pin_sent(ret))
+				return;
+			L.pin_stage = PUK_ENTER;
+			if (ret != 0)
+				L.pin_state = PIN_FAILED;
+			break;
+	}
+	pin_show();
 }
 
 bool ui_pin_key(const struct fw89_key *k) {
 	if (k->type != FW89_KEY_PRESS && k->type != FW89_KEY_REPEAT)
 		return true;
-	if (L.pin_state == PIN_BLOCKED) {
+	if (L.pin_state == PIN_DEAD) {
 		if (k->type == FW89_KEY_PRESS &&
 		    (k->role == FW89_ROLE_SOFT_RIGHT || k->role == FW89_ROLE_END ||
 		     k->role == FW89_ROLE_CENTER || k->role == FW89_ROLE_SOFT_LEFT))
@@ -129,18 +235,14 @@ bool ui_pin_key(const struct fw89_key *k) {
 				L.pin[L.pin_n++] = (char)('0' + d);
 				L.pin[L.pin_n] = '\0';
 			}
-			if (L.pin_state != PIN_EDIT)
-				L.pin_state = PIN_EDIT;
-			ui_layer_rebuild();
-			ui_changed();
+			L.pin_state = PIN_EDIT;
+			pin_show();
 			return true;
 		}
 		if (k->code == FW89_KC_STAR && L.pin_n) {
 			L.pin[--L.pin_n] = '\0';
-			if (L.pin_state != PIN_EDIT)
-				L.pin_state = PIN_EDIT;
-			ui_layer_rebuild();
-			ui_changed();
+			L.pin_state = PIN_EDIT;
+			pin_show();
 			return true;
 		}
 	}
@@ -149,7 +251,8 @@ bool ui_pin_key(const struct fw89_key *k) {
 	switch (k->role) {
 		case FW89_ROLE_SOFT_LEFT:
 		case FW89_ROLE_CENTER:
-			pin_submit();
+			if (L.pin_state != PIN_CHECKING)
+				pin_submit();
 			return true;
 		case FW89_ROLE_SOFT_RIGHT:
 		case FW89_ROLE_END:
@@ -165,39 +268,77 @@ bool ui_pin_key(const struct fw89_key *k) {
 void ui_pin_result(uint8_t result, uint8_t tries) {
 	if (result == FW89_PIN_BLOCKED)
 		L.pin_tries = 0;
-	else if (result == FW89_PIN_ASKED || (result == FW89_PIN_WRONG && tries))
+	else if (result == FW89_PIN_ASKED || tries)
 		L.pin_tries = tries;
-	else if (result != FW89_PIN_ERROR)
+	else
 		L.pin_tries = -1;
 	if (L.modal != UI_SYS_PIN)
 		return;
-	if (result == FW89_PIN_ASKED) {
-		if (L.pin_state == PIN_EDIT) {
-			ui_layer_rebuild();
-			ui_changed();
-		}
+	if (L.pin_tries == 0) {
+		if (L.pin_stage == PIN_ENTER)
+			pin_start();
+		pin_show();
 		return;
 	}
-	L.pin_n = 0;
-	L.pin[0] = '\0';
+	if (result == FW89_PIN_ASKED) {
+		if (L.pin_stage != PIN_ENTER) {
+			/* The card took a PUK whose answer was lost: "did not answer" stays, with the PIN's tries. */
+			pin_wipe();
+			L.pin_stage = PIN_ENTER;
+			pin_show();
+		} else if (L.pin_state == PIN_EDIT)
+			pin_show();
+		return;
+	}
+	pin_field_clear();
 	if (result == FW89_PIN_OK && !L.pin_auto) {
 		/* Opened by hand: the registration moves on without it. */
 		ui_sysmodal_close();
 		return;
 	}
 	L.pin_state = result == FW89_PIN_OK      ? PIN_CHECKING :
-	              result == FW89_PIN_BLOCKED ? PIN_BLOCKED :
 	              result == FW89_PIN_WRONG   ? PIN_WRONG :
 	                                           PIN_FAILED;
-	ui_layer_rebuild();
-	ui_changed();
+	pin_show();
+}
+
+/* The card's answer to a PUK, or the tries it has (FW89_EV_PUK). */
+void ui_puk_result(uint8_t result, uint8_t tries) {
+	if (result == FW89_PIN_OK) {
+		L.pin_tries = L.puk_tries = -1;
+		ui_toast_show(ui_tr("ui.puk_done"), FW89_ICON_SIM_CARD);
+	} else {
+		L.pin_tries = 0;
+		if (result == FW89_PIN_BLOCKED)
+			L.puk_tries = 0;
+		else
+			L.puk_tries = tries ? tries : -1;
+	}
+	if (L.modal != UI_SYS_PIN)
+		return;
+	if (result == FW89_PIN_ASKED && L.pin_stage != PIN_ENTER) {
+		pin_show();
+		return;
+	}
+	if (result == FW89_PIN_OK && !L.pin_auto) {
+		ui_sysmodal_close();
+		return;
+	}
+	pin_wipe();
+	L.pin_stage = PUK_ENTER;
+	L.pin_state = result == FW89_PIN_OK      ? PIN_CHECKING :
+	              result == FW89_PIN_WRONG   ? PIN_WRONG :
+	              result == FW89_PIN_BLOCKED ? PIN_DEAD :
+	              result == FW89_PIN_ASKED   ? PIN_EDIT :
+	                                           PIN_FAILED;
+	pin_show();
 }
 
 /* The SIM asks for its PIN, or stopped asking. */
 void ui_pin_required(bool required) {
 	if (!required) {
 		L.pin_dismissed = false;
-		L.pin_tries = -1;
+		L.pin_tries = L.puk_tries = -1;
 	}
 	if (required) {
 		if (L.pin_dismissed || L.modal != UI_SYS_NONE)
@@ -632,18 +773,41 @@ static void diag_dk(char *buf, size_t len, int dk) {
 		snprintf(buf, len, "%d.%d C", (dk - 2730) / 10, abs(dk - 2730) % 10);
 }
 
+static void scroll_thumb(lv_obj_t *box, lv_obj_t *thumb) {
+	if (!thumb)
+		return;
+	int32_t view = lv_obj_get_height(box);
+	int32_t top = LV_MAX(lv_obj_get_scroll_top(box), 0);
+	int32_t below = LV_MAX(lv_obj_get_scroll_bottom(box), 0);
+	int32_t h = view * view / (view + top + below);
+	lv_obj_set_hidden(lv_obj_get_parent(thumb), !(top + below));
+	lv_obj_set_height(thumb, h);
+	lv_obj_set_y(thumb, top + below ? (view - h) * top / (top + below) : 0);
+}
+
+static void diag_show(const char *text) {
+	lv_label_set_text(L.diag_text, text);
+	lv_obj_update_layout(L.diag_box);
+	/* Shorter than before: no empty space under the last line. */
+	int32_t over = -lv_obj_get_scroll_bottom(L.diag_box), top = lv_obj_get_scroll_top(L.diag_box);
+	if (over > 0 && top > 0)
+		lv_obj_scroll_by(L.diag_box, 0, over < top ? over : top, LV_ANIM_OFF);
+	scroll_thumb(L.diag_box, L.diag_thumb);
+}
+
 /* Every DIAG_REFRESH_MS from powerd: labelled lines, readable at a glance. */
 static void charge_diag_update(void) {
 	struct powerd_charge_diag d;
 	struct powerd_charge_history h;
-	char text[640], board[16], battery[16];
+	static char text[1024];
+	char board[16], battery[16];
 	size_t o = 0;
 	if (!L.diag_text)
 		return;
 	int ret = ui_power_charge_diag(&d, &h);
 	if (ret < 0) {
 		snprintf(text, sizeof(text), "%s: %d", ui_tr("ui.chg_unavailable"), ret);
-		lv_label_set_text(L.diag_text, text);
+		diag_show(text);
 		return;
 	}
 	diag_dk(board, sizeof(board), d.board_dk);
@@ -676,7 +840,9 @@ static void charge_diag_update(void) {
 		        DIAG_NAME(diag_states, h.at[i].state), DIAG_NAME(diag_reasons, h.at[i].reason),
 		        DIAG_NAME(diag_paths, h.at[i].path), h.at[i].code);
 #undef ADD
-	lv_label_set_text(L.diag_text, text);
+	if (o && o < sizeof(text) && text[o - 1] == '\n')
+		text[o - 1] = 0;
+	diag_show(text);
 	if (ui_test.trace)
 		printf("ui: charge diag state=%u path=%u code=%u\n", d.state, d.path, d.code);
 }
@@ -686,17 +852,34 @@ static void build_charge_diag(lv_obj_t *o) {
 	lv_obj_set_style_bg_opa(o, LV_OPA_COVER, 0);
 	lv_obj_t *t = centred(o, UI_T_BODY, CHG_TEXT, ui_tr("ui.chg_diag_title"), UI_SPACE_S);
 	(void)t;
-	L.diag_text = ui_label(o, UI_T_CAPTION, UI_C_TEXT, "");
-	lv_obj_set_style_text_color(L.diag_text, lv_color_hex(CHG_TEXT), 0);
-	lv_obj_set_width(L.diag_text, UI_SCREEN_W - 2 * UI_PAD);
-	lv_label_set_long_mode(L.diag_text, LV_LABEL_LONG_CLIP);
 	int32_t top = UI_SPACE_S + ui_line(UI_T_BODY) + UI_SPACE_S;
-	lv_obj_set_pos(L.diag_text, UI_PAD, top);
-	lv_obj_set_height(L.diag_text, UI_SCREEN_H - top - ui_line(UI_T_CAPTION) - 2 * UI_SPACE_S);
+	int32_t h = UI_SCREEN_H - top - ui_line(UI_T_CAPTION) - 2 * UI_SPACE_S;
+	L.diag_box = ui_box(o);
+	lv_obj_set_pos(L.diag_box, UI_PAD, top);
+	lv_obj_set_size(L.diag_box, UI_SCREEN_W - 2 * UI_PAD - UI_SPACE_XS, h);
+	L.diag_text = ui_label(L.diag_box, UI_T_CAPTION, UI_C_TEXT, "");
+	lv_obj_set_style_text_color(L.diag_text, lv_color_hex(CHG_TEXT), 0);
+	lv_obj_set_width(L.diag_text, LV_PCT(100));
+	ui_label_wrap(L.diag_text, 0);
+	lv_obj_t *track = ui_box(o);
+	lv_obj_set_pos(track, UI_SCREEN_W - UI_SCROLLBAR, top);
+	lv_obj_set_size(track, UI_SCROLLBAR, h);
+	L.diag_thumb = ui_box(track);
+	lv_obj_set_width(L.diag_thumb, UI_SCROLLBAR);
+	lv_obj_set_style_bg_color(L.diag_thumb, lv_color_hex(CHG_TEXT3), 0);
+	lv_obj_set_style_bg_opa(L.diag_thumb, LV_OPA_COVER, 0);
 	lv_obj_t *back = ui_label(o, UI_T_CAPTION, UI_C_TEXT, ui_tr("ui.back"));
 	lv_obj_set_style_text_color(back, lv_color_hex(CHG_TEXT3), 0);
 	lv_obj_align(back, LV_ALIGN_BOTTOM_RIGHT, -UI_PAD, -UI_SPACE_S);
 	charge_diag_update();
+}
+
+void ui_charge_diag_scroll(int lines) {
+	if (!L.diag_box)
+		return;
+	lv_obj_scroll_by_bounded(L.diag_box, 0, -lines * ui_line(UI_T_CAPTION), LV_ANIM_OFF);
+	scroll_thumb(L.diag_box, L.diag_thumb);
+	ui_changed();
 }
 
 /* Back to the charging screen, or to what was shown. */
@@ -713,6 +896,18 @@ void ui_charge_diag_open(void) {
 	ui_sysmodal_show(UI_SYS_CHARGE_DIAG, 0);
 }
 
+/* The dialogs' softkeys: the padlock while the keypad is locked, as on every screen, but for the
+   call's, whose keys work then too. */
+static void softkeys_lock(void) {
+	bool lock = ui_status.locked && !ui_call_takes_keys();
+	if (L.modal_keys)
+		ui_softkeys_set(L.modal_keys, lock ? NULL : L.modal_l,
+		        lock ? FW89_ICON_LOCK_SIMPLE : FW89_ICON_NONE, lock ? NULL : L.modal_r);
+	if (L.err_keys)
+		ui_softkeys_set(L.err_keys, NULL, lock ? FW89_ICON_LOCK_SIMPLE : FW89_ICON_CHECK,
+		        lock ? NULL : ui_tr("ui.ok"));
+}
+
 static void build_modal(void) {
 	char text[160];
 	drop(&L.modal_obj);
@@ -720,7 +915,8 @@ static void build_modal(void) {
 		boot_image_free();
 	L.chg_fill = NULL;
 	L.chg_pulse = false;
-	L.diag_text = NULL;
+	L.diag_text = L.diag_box = L.diag_thumb = NULL;
+	L.modal_keys = NULL;
 	if (L.modal == UI_SYS_NONE)
 		return;
 	L.modal_obj = ui_box(lv_layer_top());
@@ -753,25 +949,50 @@ static void build_modal(void) {
 		/* The dialog card: the SIM, the digits typed as stars, then the message. */
 		lv_obj_t *col;
 		c = ui_dialog_card(area, FW89_ICON_SIM_CARD,
-			    L.pin_state == PIN_BLOCKED ? UI_C_SEMANTIC_ERROR : UI_C_SEMANTIC_INFO,
-			    ui_tr("ui.pin_title"));
+			    L.pin_stage == PIN_ENTER ? UI_C_SEMANTIC_INFO : UI_C_SEMANTIC_ERROR,
+			    pin_title());
 		col = ui_col(c, UI_SPACE_XS);
 		lv_obj_set_width(col, LV_PCT(100));
 		lv_obj_set_style_pad_all(col, UI_SPACE_S, 0);
-		ui_label(col, UI_T_DISPLAY, UI_C_DIALOG_FOREGROUND, pin_mask());
+		/* Eight digits fit, and the S75's clock font has no asterisk. */
+		if (L.pin_state != PIN_DEAD)
+			ui_label(col, UI_T_HEADLINE, UI_C_DIALOG_FOREGROUND, pin_field());
 		lv_obj_t *m = ui_label(col, UI_T_BODY,
-			    L.pin_state == PIN_WRONG || L.pin_state == PIN_FAILED
+			    L.pin_state == PIN_WRONG || L.pin_state == PIN_FAILED ||
+			                    L.pin_state == PIN_DIFFER || L.pin_state == PIN_DEAD
 			            ? UI_C_SEMANTIC_ERROR
 			            : UI_C_DIALOG_SECONDARY_FOREGROUND,
 			    pin_message());
 		lv_obj_set_width(m, LV_PCT(100));
 		ui_label_wrap(m, 0);
-		if (L.pin_state != PIN_CHECKING && L.pin_state != PIN_BLOCKED)
+		if (L.pin_state != PIN_CHECKING && L.pin_state != PIN_DEAD)
 			l = ui_tr("ui.ok");
 		r = ui_tr("ui.cancel");
 		text[0] = '\0';
 		break;
 	}
+		case UI_SYS_ALARM: {
+			char time[16];
+			c = ui_dialog_card(area, FW89_ICON_ALARM, UI_C_SEMANTIC_INFO, ui_alarm_label());
+			ui_clock_text(time, sizeof(time));
+			char *half = strchr(time, ' '); /* "2:41 PM" */
+			if (half)
+				*half++ = '\0';
+			lv_obj_t *t = ui_row(c, UI_SPACE_S);
+			lv_obj_set_width(t, LV_PCT(100));
+			lv_obj_set_flex_align(
+			        t, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_CENTER);
+			ui_label(t, UI_T_DISPLAY, UI_C_DIALOG_FOREGROUND, time);
+			if (half) {
+				lv_obj_t *ap = ui_label(t, UI_T_TITLE, UI_C_DIALOG_FOREGROUND, half);
+				lv_obj_set_height(ap, LV_SIZE_CONTENT);
+				lv_obj_set_style_pad_bottom(ap, (UI_TYPE_DISPLAY_LINE - UI_TYPE_TITLE_LINE) / 4, 0);
+			}
+			text[0] = '\0';
+			l = ui_tr("alarm.snooze");
+			r = ui_tr("alarm.stop");
+			break;
+		}
 		case UI_SYS_LOW_BATTERY:
 			c = ui_dialog_card(area, FW89_ICON_BATTERY_WARNING, UI_C_SEMANTIC_WARNING,
 			        ui_tr("ui.battery_low"));
@@ -789,16 +1010,25 @@ static void build_modal(void) {
 		lv_obj_set_width(t, LV_PCT(100));
 		ui_label_wrap(t, 0);
 	}
-	ui_softkeys_create(L.modal_obj, l, FW89_ICON_NONE, r);
+	lv_obj_t *keys = ui_softkeys_create(L.modal_obj, l, FW89_ICON_NONE, r);
+	/* An alarm's keys work with the keypad locked too. */
+	if ((l || r) && L.modal != UI_SYS_ALARM) {
+		L.modal_keys = keys;
+		L.modal_l = l;
+		L.modal_r = r;
+	}
+	softkeys_lock();
 }
 
 bool ui_sysmodal_under_call(void) {
 	return L.modal != UI_SYS_BOOT && L.modal != UI_SYS_SHUTDOWN && L.modal != UI_SYS_CHARGING;
 }
 
-/* The battery-empty countdown only makes room while the phone rings. */
+/* The battery-empty countdown only makes room while the phone rings. An alarm rings over an ended
+   call's screen only. */
 static bool modal_hidden(void) {
 	return ui_call_shown && L.modal != UI_SYS_NONE && ui_sysmodal_under_call() &&
+	       L.modal != UI_SYS_ALARM &&
 	       (L.modal != UI_SYS_BATTERY_EMPTY || ui_call_ringing());
 }
 
@@ -823,18 +1053,8 @@ static int error_due(void) {
 
 static void error_drop(void) {
 	drop(&L.err_obj);
-	L.err_box = L.err_thumb = NULL;
+	L.err_box = L.err_thumb = L.err_keys = NULL;
 	L.err_built = NULL;
-}
-
-static void error_thumb(void) {
-	if (!L.err_thumb)
-		return;
-	int32_t view = lv_obj_get_height(L.err_box);
-	int32_t top = lv_obj_get_scroll_top(L.err_box), below = lv_obj_get_scroll_bottom(L.err_box);
-	int32_t h = view * view / (view + top + below);
-	lv_obj_set_height(L.err_thumb, h);
-	lv_obj_set_y(L.err_thumb, top + below ? (view - h) * top / (top + below) : 0);
 }
 
 static void build_error(const char *title, const char *text) {
@@ -866,9 +1086,10 @@ static void build_error(const char *title, const char *text) {
 		lv_obj_set_width(L.err_thumb, UI_SCROLLBAR);
 		ui_set_bg(L.err_thumb, UI_C_TEXT3, LV_OPA_COVER);
 		lv_obj_update_layout(L.err_obj);
-		error_thumb();
+		scroll_thumb(L.err_box, L.err_thumb);
 	}
-	ui_softkeys_create(L.err_obj, NULL, FW89_ICON_CHECK, ui_tr("ui.ok"));
+	L.err_keys = ui_softkeys_create(L.err_obj, NULL, FW89_ICON_CHECK, ui_tr("ui.ok"));
+	softkeys_lock();
 }
 
 /* Shows, changes or hides the dialog as the errors, the modals and the call now are. */
@@ -905,6 +1126,34 @@ void ui_notice_show(const char *title, const char *text) {
 	restack();
 }
 
+static int notice_of(const char *title) {
+	for (unsigned i = 0; i < L.err_n; i++)
+		if (L.err[i].title == title)
+			return (int)i;
+	return -1;
+}
+
+bool ui_notice_unread(const char *title) {
+	return notice_of(title) >= 0;
+}
+
+void ui_notice_replace(const char *title, const char *text) {
+	int i = notice_of(title);
+	char *copy = i >= 0 ? ui_strdup(text) : NULL;
+	if (copy) {
+		error_drop();
+		lv_free(L.err[i].text);
+		L.err[i].text = copy;
+	} else {
+		ui_notice_show(title, text);
+		i = notice_of(title);
+	}
+	if (i >= 0)
+		L.err[i].in_call = false;
+	restack();
+	ui_changed();
+}
+
 void ui_error_show(const char *text) {
 	ui_notice_show(NULL, text);
 }
@@ -938,13 +1187,14 @@ void ui_error_key(const struct fw89_key *k) {
 		int32_t step = 2 * UI_TYPE_BODY_LINE;
 		lv_obj_scroll_by_bounded(
 		        L.err_box, 0, k->role == FW89_ROLE_UP ? step : -step, LV_ANIM_OFF);
-		error_thumb();
+		scroll_thumb(L.err_box, L.err_thumb);
 		ui_changed();
 	}
 }
 
 void ui_layer_call(void) {
 	error_sync();
+	softkeys_lock();
 	if (!L.modal_obj || lv_obj_is_hidden(L.modal_obj) == modal_hidden())
 		return;
 	lv_obj_set_hidden(L.modal_obj, modal_hidden());
@@ -1009,13 +1259,21 @@ void ui_lock_hint_close(void) {
 }
 
 void ui_sysmodal_show(enum ui_sysmodal m, int value) {
+	bool dialog = m == UI_SYS_PIN || m == UI_SYS_LOW_BATTERY;
+	if (L.modal == UI_SYS_ALARM && dialog) {
+		L.under = m;
+		L.under_value = value;
+		return;
+	}
+	L.under = m == UI_SYS_ALARM && (L.modal == UI_SYS_PIN || L.modal == UI_SYS_LOW_BATTERY)
+	                  ? L.modal
+	                  : UI_SYS_NONE;
+	L.under_value = L.value;
 	if (ui_test.trace)
 		printf("ui: sysmodal %d over %d\n", m, L.modal);
 	if (m == UI_SYS_PIN && L.modal != UI_SYS_PIN) {
 		/* A fresh field, whoever opens the dialog (ui_pin_required, the menu, ui-alert). */
-		L.pin_n = 0;
-		L.pin[0] = '\0';
-		L.pin_state = L.pin_tries == 0 ? PIN_BLOCKED : PIN_EDIT;
+		pin_start();
 		L.pin_auto = false;
 	}
 	if (m != UI_SYS_SHUTDOWN)
@@ -1032,6 +1290,7 @@ void ui_sysmodal_show(enum ui_sysmodal m, int value) {
 }
 
 void ui_layer_status(void) {
+	softkeys_lock();
 	if (L.modal == UI_SYS_CHARGING && L.chg_fill) {
 		charging_update();
 		ui_changed();
@@ -1066,12 +1325,22 @@ static bool audio_active(void) {
 }
 
 void ui_sysmodal_close(void) {
-	if (L.modal == UI_SYS_PIN && ui_status.registration == FW89_REG_PIN_REQUIRED)
-		L.pin_dismissed = true;
+	if (L.modal == UI_SYS_PIN) {
+		pin_wipe();
+		if (ui_status.registration == FW89_REG_PIN_REQUIRED)
+			L.pin_dismissed = true;
+	}
 	if (ui_test.trace)
 		printf("ui: sysmodal %d closed\n", L.modal);
-	L.modal = UI_SYS_NONE;
+	enum ui_sysmodal under = L.under;
+	L.modal = L.under = UI_SYS_NONE;
+	if (under == UI_SYS_LOW_BATTERY ||
+	        (under == UI_SYS_PIN && ui_status.registration == FW89_REG_PIN_REQUIRED)) {
+		ui_sysmodal_show(under, L.under_value);
+		return;
+	}
 	drop(&L.modal_obj);
+	L.modal_keys = NULL;
 	boot_image_free();
 	error_sync();
 	ui_status_changed();
@@ -1083,6 +1352,8 @@ enum ui_sysmodal ui_sysmodal_get(void) {
 }
 
 void ui_shutdown_show(bool restart, int step) {
+	if (L.modal != UI_SYS_SHUTDOWN)
+		ui_app_pause_front();
 	ui_sysmodal_show(UI_SYS_SHUTDOWN, step);
 	if (L.restart != restart) {
 		L.restart = restart;
@@ -1233,7 +1504,7 @@ bool ui_layer_transient(void) {
 void ui_layer_path(char *buf, size_t len) {
 	static const char *const names[] = {
 	        "", "+lowbattery", "+batteryempty", "+pin", "+boot", "+shutdown", "+charging",
-	        "+chargediag"};
+	        "+chargediag", "+alarm"};
 	size_t o = strlen(buf);
 	snprintf(buf + o, len - o, "%s%s%s%s%s",
 	        L.modal == UI_SYS_SHUTDOWN && L.restart ? "+restart"

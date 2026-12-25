@@ -212,8 +212,12 @@ public class List extends Screen implements Choice {
 		int w = getWidth();
 		int top = 0;
 		int row = f.getHeight() + 2;
-		for (int i = 0; i < fonts.size(); i++)
+		for (int i = 0; i < fonts.size(); i++) {
 			row = Math.max(row, getFont(i).getHeight() + 2);
+			Image img = (Image)images.elementAt(i);
+			if (img != null)
+				row = Math.max(row, img.getHeight() + 2);
+		}
 		if (focus * row + row > h)
 			top = focus * row + row - h;
 		if (strings.size() * row < h)
@@ -231,8 +235,9 @@ public class List extends Screen implements Choice {
 				g.fillRect(0, iy, w, row);
 			}
 			g.setColor(0);
-			g.drawRect(3, iy + 2, 7, 7);
-			if (((Boolean)selected.elementAt(i)).booleanValue()) {
+			if (type != IMPLICIT)
+				g.drawRect(3, iy + 2, 7, 7);
+			if (type != IMPLICIT && ((Boolean)selected.elementAt(i)).booleanValue()) {
 				if (type == MULTIPLE) {
 					g.drawLine(4, iy + 6, 6, iy + 9);
 					g.drawLine(6, iy + 9, 10, iy + 3);
@@ -240,7 +245,7 @@ public class List extends Screen implements Choice {
 					g.fillRect(5, iy + 4, 4, 4);
 				}
 			}
-			int x = 16;
+			int x = type == IMPLICIT ? 3 : 16;
 			Image img = (Image)images.elementAt(i);
 			if (img != null) {
 				g.drawImage(img, x, iy + 1, Graphics.TOP | Graphics.LEFT);

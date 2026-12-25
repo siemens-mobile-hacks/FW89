@@ -39,6 +39,32 @@ public class File {
 		return n.indexOf(':') >= 0 ? OUTSIDE_STORAGE_PATH : INSIDE_STORAGE_PATH;
 	}
 
+	/* The descriptors open() gave out. The natives also take those of FW89's own classes, such as
+	   the record stores' files, which are none of a program's here. */
+	private static final int[] opened = new int[32];
+	private static int count;
+
+	private static synchronized int add(String path) throws IOException {
+		if (count == opened.length)
+			throw new IOException("too many open files");
+		int fd = check(Native.open(path, Native.READ_WRITE));
+		opened[count++] = fd;
+		return fd;
+	}
+
+	private static synchronized void remove(int fd) throws IOException {
+		int i = find(fd);
+		opened[i] = opened[--count];
+	}
+
+	private static synchronized int find(int fd) throws IOException {
+		for (int i = 0; i < count; i++) {
+			if (opened[i] == fd)
+				return i;
+		}
+		throw new IOException("not open: " + fd);
+	}
+
 	private static int check(int r) throws IOException {
 		if (r < 0)
 			throw new IOException("error " + r);
@@ -59,7 +85,7 @@ public class File {
 	}
 
 	public int open(String fileName) throws IOException {
-		return check(Native.open(buildPath(fileName), Native.READ_WRITE));
+		return add(buildPath(fileName));
 	}
 
 	public static int exists(String fileName) {
@@ -67,23 +93,28 @@ public class File {
 	}
 
 	public int seek(int fileDescriptor, int seekpos) throws IOException {
+		find(fileDescriptor);
 		check(Native.seek(fileDescriptor, seekpos));
 		return seekpos;
 	}
 
 	public int length(int fileDescriptor) throws IOException {
+		find(fileDescriptor);
 		return check(Native.length(fileDescriptor));
 	}
 
 	public int close(int fileDescriptor) throws IOException {
+		remove(fileDescriptor);
 		return check(Native.close(fileDescriptor));
 	}
 
 	public int write(int fileDescriptor, byte[] buf, int offset, int numBytes) throws IOException {
+		find(fileDescriptor);
 		return check(Native.write(fileDescriptor, buf, offset, numBytes));
 	}
 
 	public int read(int fileDescriptor, byte[] buf, int offset, int numBytes) throws IOException {
+		find(fileDescriptor);
 		int n = check(Native.read(fileDescriptor, buf, offset, numBytes));
 		return n == 0 && numBytes > 0 ? -1 : n;
 	}
@@ -151,6 +182,7 @@ public class File {
 	}
 
 	public static void truncate(int fileDescriptor, int size) throws IOException {
+		find(fileDescriptor);
 		check(Native.truncate(fileDescriptor, size));
 	}
 }

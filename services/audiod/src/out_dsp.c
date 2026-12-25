@@ -9,6 +9,7 @@
  * off (doc/mp3-dsp.md).
  * Serial line: "audiod: dsp decoders <names>|none" */
 #include <errno.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <time.h>
@@ -31,6 +32,21 @@
 
 static enum audio_output route(unsigned int output) {
 	return output == AUDIOD_OUT_HEADSET ? AUDIO_HEADSET : AUDIO_SPEAKER;
+}
+
+static atomic_bool local; /* the ringing's: past the wireless sink */
+
+static unsigned sink_rate(void) {
+	return atomic_load(&local) ? 0 : bt_audio_rate();
+}
+
+static unsigned sink_aac_limit(void) {
+	return atomic_load(&local) ? 0 : bt_aac_limit();
+}
+
+static void o_local(void *ctx, bool on) {
+	(void)ctx;
+	atomic_store(&local, on);
 }
 
 /* Only the output thread accesses this clock. */
@@ -67,7 +83,7 @@ static int o_start(void *ctx, unsigned int rate, unsigned int output, unsigned i
 	(void)ctx;
 	/* While the DSP plays, idle keeps SDRAM and the PLL clocks (D70). */
 	cpu_request(CPU_CLIENT_AUDIO, CPU_LEVEL_52M);
-	wireless = bt_audio_rate();
+	wireless = sink_rate();
 	if (wireless) {
 		next_sample = now_ns();
 		if (rate == wireless)
@@ -97,7 +113,7 @@ static bool raw_aac;
 static uint16_t digital_gain(unsigned level, uint16_t trim) {
 	static unsigned saved = ~0u;
 	static uint16_t gain;
-	if (!bt_audio_rate())
+	if (!sink_rate())
 		return trim;
 	wireless_level = level;
 	if (saved != level) {
@@ -181,15 +197,30 @@ static int o_direct_start(void *ctx, unsigned int channels, uint16_t gain) {
 	return dsp_pcm_direct_start(channels, gain);
 }
 
+struct flac_groups {
+	unsigned int *cookie, *sent;
+	int err;
+};
+
 static int flac_group(void *ctx, unsigned head, unsigned frames) {
 	const struct dsp_direct_granule g = {.head = head, .frames = frames, .flac = true};
-	if (!wireless)
-		return dsp_pcm_direct_granule(&g, ctx);
-	int n = dsp_pcm_bt_granule(&g, ctx, bands);
-	return n > 0 ? wireless_write(bands, n, true) : n;
+	struct flac_groups *s = ctx;
+
+	if (!wireless) {
+		s->err = dsp_pcm_direct_granule(&g, s->cookie);
+	} else if (wireless != bt_sbc_rate()) {
+		s->err = -ENOTCONN;
+	} else {
+		int n = dsp_pcm_bt_granule(&g, s->cookie, bands);
+		s->err = n > 0 ? wireless_write(bands, n, true) : n;
+	}
+	if (!s->err)
+		*s->sent += frames;
+	return s->err;
 }
 
-static int o_direct_granule(void *ctx, const struct dec_direct_granule *g, unsigned int *cookie) {
+static int o_direct_granule(void *ctx, const struct dec_direct_granule *g, unsigned int *cookie,
+        unsigned int *sent) {
 	const struct dsp_direct_granule dg = {
 	        .codec = g->codec == DEC_DIRECT_AAC ? DSP_SYNTH_AAC : DSP_SYNTH_MP3,
 	        .job = g->job,
@@ -216,12 +247,15 @@ static int o_direct_granule(void *ctx, const struct dec_direct_granule *g, unsig
 		        .blocksize = w[2], .assignment = w[3] & 15,
 		        .channels = (w[3] >> 4) & 15, .bps = w[3] >> 8,
 		};
-		long n = dsp_flac_direct(&f, g->head, flac_group, cookie);
-		return n == f.blocksize ? 0 : -ENOTSUP;
+		struct flac_groups s = {.cookie = cookie, .sent = sent};
+		long n = dsp_flac_direct(&f, g->head, flac_group, &s);
+		return n == f.blocksize ? 0 : s.err ? s.err : -ENOTSUP;
 	}
 	if (g->codec == DEC_DIRECT_RAW_AAC) {
-		if (!raw_aac || !wireless || wireless != bt_audio_rate() || g->head > 2 * g->words)
+		if (!raw_aac || g->head > 2 * g->words)
 			return -ENOTSUP;
+		if (wireless != bt_audio_rate())
+			return -ENOTCONN;
 		int rc = bt_audio_write_aac((const uint8_t *)g->job, g->head, wireless_level);
 		if (!rc)
 			pace(2048);
@@ -253,7 +287,7 @@ static int o_direct_end(void *ctx) {
 
 static bool o_direct_ready(void *ctx) {
 	(void)ctx;
-	return bt_aac_limit() || ((!bt_audio_rate() || bt_sbc_rate()) && dsp_pcm_direct_ready());
+	return sink_aac_limit() || ((!sink_rate() || bt_sbc_rate()) && dsp_pcm_direct_ready());
 }
 
 static int o_direct_gain(void *ctx, uint16_t gain) {
@@ -306,11 +340,16 @@ static int o_midi_stop(void *ctx) {
 	return err;
 }
 
-static void o_voice(void *ctx, bool active) {
+static void o_voice(void *ctx, unsigned int level) {
+	static bool on;
 	(void)ctx;
-	int err = audio_route_call(active);
+	int err = audio_route_call(level);
 
-	printf("audiod: handset call %s %d\n", active ? "on" : "off", err);
+	if (level && on)
+		printf("audiod: handset call level %u %d\n", level, err);
+	else
+		printf("audiod: handset call %s %d\n", level ? "on" : "off", err);
+	on = level != 0;
 }
 
 /* --- The stock's SRT tones (doc/hw/srt.md) ------------------------------------------------------ */
@@ -429,7 +468,8 @@ static void play(uint32_t value) {
 		struct timespec until;
 
 		clock_gettime(CLOCK_MONOTONIC, &until);
-		until.tv_nsec += (long)(next - now) * 1000000L;
+		until.tv_sec += (next - now) / 1000;
+		until.tv_nsec += (long)((next - now) % 1000) * 1000000L;
 		if (until.tv_nsec >= 1000000000L) {
 			until.tv_sec++;
 			until.tv_nsec -= 1000000000L;
@@ -542,8 +582,9 @@ static struct player_out_ops dsp_ops = {
         .start = o_start,
         .block = o_block,
         .aac_source = bt_aac_source,
-        .aac_limit = bt_aac_limit,
-        .preferred_rate = bt_audio_rate,
+        .aac_limit = sink_aac_limit,
+        .preferred_rate = sink_rate,
+        .local = o_local,
         .direct_eq = o_direct_eq,
         .direct_flac = true,
         .digital_gain = digital_gain,
@@ -681,6 +722,8 @@ int audiod_platform_config(struct audiod_config *cfg) {
 	cfg->out = &dsp_ops;
 	cfg->priorities = true;
 	cfg->accessory = detect;
+	cfg->call_volume = audio_route_call_default();
+	_Static_assert(AUDIO_CALL_LEVELS == AUDIOD_CALL_VOLUME_MAX, "the calls' levels");
 	accessory_init();
 	/* A PMIC gain code is 1.5 dB (doc/hw/dsp-audio-el71.md fact 39); step 1 mutes. */
 	for (unsigned int o = 0; o < 2; o++) {

@@ -21,7 +21,8 @@ Two instances, one after the other:
     frame on the panel within LAG_MAX_MS of the key, at most LAG_AFTER_PLAYING_MS after audiod's
     PLAYING event for the new track, before audiod's decoder first filled its ring (that fill
     runs below the UI, doc/audiod.md), and at most one full rebuild of the screen (Music changes
-    it in place when only the song changed).
+    it in place when only the song changed). Then Left twice at once: the queue goes back
+    two songs and plays.
   - folder: a card whose /.loose (outside the library: mediad skips dot folders) holds three
     WAV files of 3, 4 and 5 s made here, and notes.txt. test/emu/player-folder.walk opens the
     first from Files: each must play to its end and the next follow, in Files' order, then the
@@ -446,7 +447,18 @@ def lag_run(a, flash, failures):
                                 f'(full at {ring}, shown at {flushed} ms)')
             if rebuilds > 1:
                 failures.append(f'lag: press {i + 1}: {rebuilds} rebuilds of Now playing')
-            emu.phone_sleep(name, 2)
+            emu.phone_sleep(name, 1)  # Left restarts a song after 3 s
+        # Two at once: the first song's events come after mediad asked for the second.
+        def now():
+            line = ph.cmd('fw89 media now', r'media: now [^\r\n]*' + at.NL, 15) or ''
+            m = re.search(r' pos=(\d+) .* state=(\w+) ', line)
+            return (int(m.group(1)), m.group(2)) if m else None
+        was = now()
+        ph.key('left')
+        ph.key('left')
+        emu.phone_sleep(name, 3)
+        if not was or now() != (was[0] - 2, 'playing'):
+            failures.append(f'lag: two presses of Left at once: {was} became {now()}')
     finally:
         at.emu('stop', name)
 

@@ -75,12 +75,13 @@ setup_ggsn() {
 # The stock phones can't attach to GPRS without the bts project's SGSN patch (§3). The patch is
 # read from the emulator's checkout, not copied: that project has no licence.
 build_sgsn() {
-	local version
+	local version built
 	version=$(dpkg-query -W -f='${Version}' osmo-sgsn)
-	if [[ -x $SGSN_DIR/osmo-sgsn && "$(cat "$SGSN_DIR/version" 2>/dev/null)" == "$version" ]]; then
+	[[ -f $SGSN_PATCH ]] || die "no $SGSN_PATCH (set PMB887X_BTS to the emulator's bts/ checkout)"
+	built="$version $(sha256sum <"$SGSN_PATCH")"
+	if [[ -x $SGSN_DIR/osmo-sgsn && "$(cat "$SGSN_DIR/version" 2>/dev/null)" == "$built" ]]; then
 		return 0
 	fi
-	[[ -f $SGSN_PATCH ]] || die "no $SGSN_PATCH (set PMB887X_BTS to the emulator's bts/ checkout)"
 	log "building osmo-sgsn $version with $(basename "$SGSN_PATCH")"
 	apt_install dpkg-dev
 	sudo DEBIAN_FRONTEND=noninteractive apt-get build-dep -y -qq osmo-sgsn >/dev/null
@@ -97,7 +98,7 @@ build_sgsn() {
 		dpkg-deb -x osmo-sgsn_*.deb extract
 	)
 	cp "$SGSN_DIR/src/extract/usr/bin/osmo-sgsn" "$SGSN_DIR/osmo-sgsn"
-	printf '%s\n' "$version" >"$SGSN_DIR/version"
+	printf '%s\n' "$built" >"$SGSN_DIR/version"
 }
 
 install_packages

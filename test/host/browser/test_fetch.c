@@ -23,10 +23,10 @@
 #include <fw89/tls.h>
 #include <platform/rtc.h>
 
-#include "fetch.h"
+#include <fw89/system/fetch.h>
 #include "httpd.h"
 #include "httpd_page.h"
-#include "url.h"
+#include <fw89/system/url.h>
 
 static int failures;
 
@@ -49,6 +49,19 @@ static int failures;
 
 extern time_t __real_time(time_t *t);
 
+/* No interface has a route out. */
+static bool offline;
+ssize_t __real_send(int fd, const void *buf, size_t n, int flags);
+ssize_t __wrap_send(int fd, const void *buf, size_t n, int flags);
+ssize_t __wrap_send(int fd, const void *buf, size_t n, int flags) {
+	int type = 0;
+	getsockopt(fd, SOL_SOCKET, SO_TYPE, &type, &(socklen_t){sizeof(type)});
+	if (type != SOCK_DGRAM)
+		return __real_send(fd, buf, n, flags);
+	errno = ENETUNREACH;
+	return offline ? -1 : (ssize_t)n;
+}
+
 /* --- a server with canned answers ------------------------------------------------------------ */
 
 enum answer {
@@ -63,6 +76,10 @@ enum answer {
 	A_CLOSE,     /* HTTP/1.0, no length: to the end of the connection */
 	A_BIG,       /* 80 KiB: more than the browser keeps */
 	A_GARBAGE,   /* not HTTP at all */
+	A_SHORT,     /* closed before Content-Length */
+	A_SHORT_CHUNKS, /* closed before the last chunk */
+	A_KEPT_EMPTY,  /* whole, with no body, but the connection stays open */
+	A_KEPT_CHUNKS, /* the same with chunks, which come in pieces */
 	A_COUNT
 };
 
@@ -157,6 +174,28 @@ static void answer(int fd) {
 			}
 			break;
 		}
+		case A_SHORT:
+			say(fd, "HTTP/1.1 200 OK\r\nContent-Length: 5000\r\n\r\nhello");
+			break;
+		case A_SHORT_CHUNKS:
+			say(fd, "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nhello\r\n");
+			break;
+		case A_KEPT_EMPTY:
+			say(fd, "HTTP/1.1 302 Found\r\nLocation: /next\r\nContent-Length: 0\r\n\r\n");
+			recv(fd, req, 1, 0);
+			break;
+		case A_KEPT_CHUNKS: {
+			/* The data holds what looks like a last chunk; the length isn't a chunked body's. */
+			static const char body[] = "HTTP/1.1 200 OK\r\nContent-Length: 3\r\n"
+			                           "Transfer-Encoding: chunked\r\n\r\n"
+			                           "8\r\na\r\n0\r\n\r\n\r\n1;x=y\r\nb\r\n0\r\n\r\n";
+			for (const char *p = body; *p; p++) {
+				send_all(fd, p, 1);
+				usleep(500);
+			}
+			recv(fd, req, 1, 0);
+			break;
+		}
 		case A_GARBAGE:
 			say(fd, "Just some text, no HTTP here.\n");
 			break;
@@ -230,8 +269,36 @@ static int get(enum answer a, unsigned port, const char *path) {
 	return r;
 }
 
+static int stream_check(void *ctx, const char *data, size_t len) {
+	size_t *n = ctx;
+	for (size_t i = 0; i < len; i++, (*n)++)
+		if (data[i] != (char)('a' + (*n / 1024) % 26))
+			return -EBADMSG;
+	return 0;
+}
+
+static void test_stream(unsigned port) {
+	struct url u;
+	char url[80];
+	snprintf(url, sizeof(url), "http://127.0.0.1:%u/big", port);
+	CHECK(url_parse(&u, url) == 0);
+	size_t bytes = 0;
+	struct fetch_sink sink = {.ctx = &bytes, .write = stream_check, .size = 81920};
+	answer_for = A_BIG;
+	int err;
+	struct fetch_result result;
+	fetch *f = fetch_stream(&u, 0, &err, &sink);
+	CHECK(f && !fetch_finish(f, &result));
+	CHECK(bytes == 81920 && result.len == 81920 && !result.body);
+	sink.size++;
+	f = fetch_stream(&u, 0, &err, &sink);
+	CHECK(f && fetch_finish(f, &result) == -EBADMSG);
+	CHECK(bytes == 81920);
+}
+
 static void test_answers(void) {
 	unsigned port = server_start();
+	test_stream(port);
 
 	CHECK(get(A_LENGTH, port, "/x?y=1") == 0);
 	CHECK(res.status == 200);
@@ -239,7 +306,7 @@ static void test_answers(void) {
 	CHECK(!strcmp(res.content_type, "text/html; charset=utf-8"));
 	CHECK(res.content_length == strlen(BODY));
 	CHECK(res.len == strlen(BODY) && !strcmp(res.body, BODY));
-	CHECK(!res.chunked && !res.truncated && !res.no_body);
+	CHECK(!res.chunked && !res.truncated && !res.incomplete && !res.no_body);
 	CHECK(last_progress.total == strlen(BODY));
 	CHECK(last_progress.bytes == strlen(BODY));
 	free(res.body);
@@ -249,7 +316,7 @@ static void test_answers(void) {
 	free(res.body);
 	CHECK(get(A_LONG_HEADER, port, "/") == -E2BIG);
 	CHECK(get(A_CHUNKED, port, "/") == 0);
-	CHECK(res.status == 200 && res.chunked);
+	CHECK(res.status == 200 && res.chunked && !res.incomplete);
 	CHECK(res.len == 33 && !strcmp(res.body, "<html><body><p>phone!</p>\n</body>"));
 	free(res.body);
 
@@ -278,9 +345,25 @@ static void test_answers(void) {
 	free(res.body);
 
 	CHECK(get(A_BIG, port, "/big") == 0);
-	CHECK(res.status == 200 && res.truncated);
+	CHECK(res.status == 200 && res.truncated && !res.incomplete);
 	CHECK(res.len == FETCH_MAX && res.body[FETCH_MAX] == '\0');
 	CHECK(last_progress.bytes == FETCH_MAX);
+	free(res.body);
+
+	/* A whole answer ends the page though the server keeps the connection. */
+	CHECK(get(A_KEPT_EMPTY, port, "/") == 0);
+	CHECK(res.status == 302 && !strcmp(res.location, "/next") && res.len == 0 && !res.incomplete);
+	free(res.body);
+	CHECK(get(A_KEPT_CHUNKS, port, "/") == 0);
+	CHECK(res.len == 9 && res.body && !strcmp(res.body, "a\r\n0\r\n\r\nb") && !res.incomplete);
+	free(res.body);
+
+	/* A connection that ends early: what came is kept, and marked. */
+	CHECK(get(A_SHORT, port, "/") == 0);
+	CHECK(res.incomplete && !res.truncated && !strcmp(res.body, "hello"));
+	free(res.body);
+	CHECK(get(A_SHORT_CHUNKS, port, "/") == 0);
+	CHECK(res.incomplete && !res.truncated && !strcmp(res.body, "hello"));
 	free(res.body);
 
 	CHECK(get(A_GARBAGE, port, "/") == 0);
@@ -326,6 +409,11 @@ static void test_errors(void) {
 	f = fetch_start(&u, 0, &err);
 	CHECK(f != NULL);
 	CHECK(fetch_finish(f, &res) == -ENOENT);
+	/* Without a connection the name isn't to blame. */
+	offline = true;
+	f = fetch_start(&u, 0, &err);
+	CHECK(fetch_finish(f, &res) == -ENETDOWN);
+	offline = false;
 }
 
 /* Cancelled while it waits for the server: stopped within a recv wait. */
@@ -460,6 +548,9 @@ static void test_httpd(void) {
 	CHECK(res.status == 200 && strstr(res.body, "<title>FW89 test page</title>"));
 	CHECK(res.len == strlen(HTTPD_PAGE) && !strcmp(res.body, HTTPD_PAGE));
 	free(res.body);
+	/* The server counts a request after its answer. */
+	for (int i = 0; i < 100 && httpd_status(&port, &tls, &count) == 0 && !count; i++)
+		usleep(10000);
 	CHECK(httpd_status(&port, &tls, &count) == 0 && count == 1 && !tls);
 
 	stop_with_partial_request(port, "GET /");

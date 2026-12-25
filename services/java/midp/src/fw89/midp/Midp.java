@@ -140,15 +140,20 @@ public final class Midp {
 		}
 	}
 
-	private static void step(Display d) {
-		int wait;
-		if (d.hasWork()) {
-			/* A runnable that queues itself again keeps the work coming: its keys and an
-			   exit must still get in. */
-			d.runWork();
-			wait = 0;
-		} else {
+	private static boolean failed; /* the last pass's work threw */
+
+	static void step(Display d) {
+		int wait = 0;
+		/* Work that queues itself again, or throws each time, keeps the work coming: the keys
+		   and an exit must still get in. */
+		if (!d.hasWork()) {
 			wait = d.waitTime();
+		} else if (failed) {
+			failed = false;
+		} else {
+			failed = true;
+			d.runWork();
+			failed = false;
 		}
 		if (Native.getEvent(ev, wait) == 0)
 			return;

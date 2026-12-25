@@ -1,0 +1,164 @@
+# SPDX-License-Identifier: MIT
+#
+# The alarm clock (apps/alarm, ui/sdk/alarm.c; doc/ui/README.md, "Alarm"), with stand-ins for
+# audiod and powerd. 2026-12-08 is a Tuesday. Host only (ctest ui.alarm.<board>).
+svc sound
+cfg noanim=1 hold=1 clock=06:50 date=2026-12-08 lang=en theme=dark
+status batt=76 card=0 play=none charging=0 locked=0 h24=1 signal=4 registration=registered operator=Beeline
+expect home
+key center
+key star
+key down
+key center
+expect alarm/alarm
+shot empty
+# An alarm for 7:00, once.
+key center
+expect alarm/edit
+key center
+expect alarm/editor
+type 2460
+key center
+expect alarm/editor+error
+key soft_right
+expect alarm/editor
+key soft_right
+key soft_right
+key soft_right
+key soft_right
+type 0700
+key center
+expect alarm/edit
+shot edit
+key down
+key center
+expect alarm/repeat
+key center
+shot repeat
+key center
+key soft_right
+key soft_left
+expect alarm/alarm+toast
+shot list
+key end
+expect home
+shot home
+# It rings with the keypad locked: Snooze, then again after the ten minutes.
+status locked=1
+cfg clock=06:59
+expect home
+cfg clock=07:00
+expect home+alarm
+saw ring 5 level 16 loops -1 rising speaker
+saw vibrate 100 1000
+shot ringing
+key soft_left
+expect home+toast
+saw vibrate 0 0
+saw ring off resume
+elapse 599000
+wait 100
+expect home+toast
+elapse 1500
+wait 100
+expect home+alarm+toast
+saw ring 5 level 16 loops -1 rising speaker
+saw vibrate 100 1000
+# Stop: it was for once, so it is off.
+key soft_right
+expect home
+saw vibrate 0 0
+saw ring off resume
+status locked=0
+cfg date=2026-12-09
+cfg clock=06:59
+cfg clock=07:00
+expect home
+# Back on, and a clock set over it doesn't make it ring.
+key center
+key star
+key down
+key center
+expect alarm/alarm
+shot rang-once
+key center
+cfg clock=06:30
+cfg clock=09:00
+expect alarm/alarm
+cfg clock=06:59
+cfg clock=07:00
+expect alarm/alarm+alarm
+saw ring 5 level 16 loops -1 rising speaker
+saw vibrate 100 1000
+# A call comes first; the alarm is back ten minutes later.
+status call=incoming number=1001
+expect call
+saw vibrate 0 0
+saw ring off resume
+saw ring 0 level 15 loops -1
+saw vibrate 100 1000
+key soft_right
+saw vibrate 0 0
+saw ring off
+saw reject
+status call=none
+saw ring off resume
+expect alarm/alarm
+elapse 601000
+wait 100
+expect alarm/alarm+alarm
+saw ring 5 level 16 loops -1 rising speaker
+saw vibrate 100 1000
+# Unanswered it stops after a minute and comes back three times, then says it was missed.
+cfg hold=0
+elapse 60500
+wait 100
+expect alarm/alarm
+saw vibrate 0 0
+saw ring off resume
+elapse 601000
+wait 100
+expect alarm/alarm+alarm
+saw ring 5 level 16 loops -1 rising speaker
+saw vibrate 100 1000
+elapse 60500
+wait 100
+saw vibrate 0 0
+saw ring off resume
+elapse 601000
+wait 100
+saw ring 5 level 16 loops -1 rising speaker
+saw vibrate 100 1000
+elapse 60500
+wait 100
+saw vibrate 0 0
+saw ring off resume
+elapse 601000
+wait 100
+saw ring 5 level 16 loops -1 rising speaker
+saw vibrate 100 1000
+elapse 60500
+wait 100
+saw vibrate 0 0
+saw ring off resume
+expect alarm/alarm+error
+cfg hold=1
+shot missed
+key soft_right
+expect alarm/alarm
+# How they ring.
+key up
+key center
+expect alarm/options
+shot options
+key right
+saw ring 5 level 17 loops 1
+key down
+key left
+key down
+key center
+expect alarm/ringtone
+shot tones
+key down
+key soft_right
+expect alarm/options

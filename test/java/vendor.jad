@@ -1,0 +1,7 @@
+MIDlet-Name: FW89 Vendor
+MIDlet-Version: 1.0
+MIDlet-Vendor: FW89
+MIDlet-Jar-URL: vendor.jar
+MIDlet-Jar-Size: 2923
+MIDlet-1: FW89 Vendor, , VendorMIDlet
+

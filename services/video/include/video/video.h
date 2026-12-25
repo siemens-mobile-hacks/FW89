@@ -26,7 +26,7 @@ enum video_state {
 	VIDEO_PAUSED = 0,
 	VIDEO_PLAYING = 1,
 	VIDEO_ENDED = 2,
-	VIDEO_FAILED = 3, /* a read or decode error stopped it */
+	VIDEO_FAILED = 3, /* a read or decode error, or pictures of a format not shown, stopped it */
 };
 
 #ifdef FW89_DEBUG
@@ -49,7 +49,7 @@ struct video_info {
 	uint32_t video_bps, audio_bps, duration_ms;
 	uint32_t audio_rate;
 	uint8_t audio_channels;
-	bool sound; /* the sound plays (false: none, or a codec FW89 doesn't decode) */
+	bool sound; /* the sound plays (false: none, a codec FW89 doesn't decode, or audiod is taken) */
 	bool can_smooth; /* the two playback modes select different decoder sizes */
 	int lowres; /* the decoder's size reduction: 0 full, 1 half, 2 quarter */
 	/* The memory estimate the open checked (doc/video.md, "Memory"): the pictures the decoder
@@ -88,11 +88,14 @@ struct video_config {
 /*
  * Opens a file: reads its headers and checks it fits in memory. 0, -ENOENT, -EFBIG (too large
  * for the memory or the decoder: "Video too large"), -ENOTSUP (no video stream FW89 decodes),
- * -EINVAL (damaged or not a video), -ENOMEM, -ENOPKG (FFmpeg isn't in the image and its
- * library package isn't installed). Paused at the start until video_play().
+ * -EINVAL (damaged or not a video), -ENOMEM; when FFmpeg isn't in the image: -ENOPKG (its library
+ * package isn't installed), -ENOEXEC (it is, but not for this image) or -EAGAIN (the store is
+ * writing). Paused at the start until video_play().
  */
 /* FFmpeg as a library package (D111): the apps store's lookup, which sdk/src/store.c registers.
-   open maps library NAME's variables and hot code (counted) and resolves N names into ADDRS. */
+   open maps library NAME's variables and hot code (counted) and resolves N names into ADDRS: 0,
+   -ENOPKG (not installed), -EBUSY (the store is writing), -ENOMEM or -ENOEXEC (not for this
+   image). */
 struct video_library_ops {
 	int (*open)(const char *name, const char *const *names, unsigned n, void **addrs,
 	        const void **handle);

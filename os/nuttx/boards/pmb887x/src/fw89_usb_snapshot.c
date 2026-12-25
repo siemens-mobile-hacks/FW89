@@ -3,6 +3,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include <platform/usb.h>
 #include "fw89_usb_snapshot.h"
 #include "sieffs_internal.h"
 
@@ -11,6 +12,11 @@
 #define COPY_CHUNK  1024
 #define NAMES_MAX   99
 #define STEM_SHORT  60 /* bytes of a name too long to add to */
+/* The replacement under way: the backup's path and the file's, a line each. */
+#define RECORD      "/.fw89-put.o"
+#define RECORD_MAX  (40 + SIEFFS_PATH_MAX)
+
+_Static_assert(USB_VOLUME_NAME_MAX == SIEFFS_NAME_MAX, "the name a PC's file can have");
 
 static uint32_t unit(const char **p) {
 	const uint8_t *s = (const uint8_t *)*p;
@@ -129,11 +135,110 @@ bool usb_snapshot_hidden(const char *name) {
 	return !strncmp(name, ".fw89-", 6) && (ends_in(name, ".o") || ends_in(name, ".t"));
 }
 
+/* Without it the backup of a replacement that is cut short gets a name of its own. */
+static void record(struct usb_snapshot *s, const char *backup, const char *path) {
+	char *text = malloc(RECORD_MAX);
+	uint8_t *piece = malloc(sieffs_piece_size(s->vol->chunk_size));
+	sieffs_file_t *file = calloc(1, sizeof(*file));
+	int r = SIEFFS_ERR_OVERFLOW;
+	if (text && piece && file)
+		r = sieffs_open(s->vol, RECORD, SIEFFS_O_WRONLY | SIEFFS_O_CREAT | SIEFFS_O_TRUNC, piece, file);
+	if (!r) {
+		int n = snprintf(text, RECORD_MAX, "%s\n%s\n", backup, path);
+		r = sieffs_write(file, text, (uint32_t)n) == n ? 0 : SIEFFS_ERR_IO;
+		int closed = sieffs_close(file);
+		r = r ? r : closed;
+	}
+	if (r)
+		sieffs_unlink(s->vol, RECORD);
+	s->recorded = true;
+	free(text);
+	free(piece);
+	free(file);
+}
+
+/* The backup's path, with the file's in *PATH. */
+static char *read_record(struct usb_snapshot *s, const char **path) {
+	char *text = calloc(1, RECORD_MAX + 1);
+	sieffs_file_t *file = calloc(1, sizeof(*file));
+	int n = 0;
+	if (text && file && !sieffs_open(s->vol, RECORD, SIEFFS_O_RDONLY, NULL, file)) {
+		n = sieffs_read(file, text, RECORD_MAX);
+		sieffs_close(file);
+	}
+	free(file);
+	char *line = text ? strchr(text, '\n') : NULL, *end = line ? strchr(line + 1, '\n') : NULL;
+	if (n > 0 && end) {
+		*line = *end = 0;
+		*path = line + 1;
+		return text;
+	}
+	free(text);
+	return NULL;
+}
+
+static bool is_file(struct usb_snapshot *s, const char *path) {
+	return !sieffs_stat(s->vol, path, &s->st) && !(s->st.attributes & SIEFFS_ATTR_DIR);
+}
+
+/* Where nothing tells whose old contents they are, the user decides. */
+static bool give_name(struct usb_snapshot *s, const char *path) {
+	char name[32];
+	int r = SIEFFS_ERR_EXIST;
+	for (unsigned n = 1; r == SIEFFS_ERR_EXIST && n < 1000; n++) {
+		snprintf(name, sizeof(name), "/USB backup %u", n);
+		r = sieffs_rename(s->vol, path, name);
+	}
+	return !r;
+}
+
+/* A replacement that was cut short: finished, or taken back if the new file is gone. */
+static void settle(struct usb_snapshot *s) {
+	const char *path;
+	char *backup = read_record(s, &path);
+	if (backup && is_file(s, backup)) {
+		char temp[40];
+		snprintf(temp, sizeof(temp), "%.*st", (int)strlen(backup) - 1, backup);
+		bool fresh = is_file(s, temp);
+		int r = sieffs_stat(s->vol, path, &s->st);
+		if (r == SIEFFS_ERR_NOENT && sieffs_rename(s->vol, fresh ? temp : backup, path) == 0) {
+			if (fresh)
+				sieffs_unlink(s->vol, backup);
+		} else if (!r && !fresh && !(s->st.attributes & SIEFFS_ATTR_DIR)) {
+			sieffs_unlink(s->vol, backup);
+		}
+	}
+	free(backup);
+	sieffs_dir_t *dir = malloc(sizeof(*dir));
+	sieffs_dirent_t *e = malloc(sizeof(*e));
+	bool found = dir && e;
+	while (found) {
+		found = false;
+		if (sieffs_opendir(s->vol, "/", dir))
+			break;
+		while (!found && sieffs_readdir(dir, e) > 0)
+			found = !strncmp(e->name, ".fw89-", 6) && ends_in(e->name, ".b") && !e->is_dir;
+		sieffs_closedir(dir);
+		if (found) {
+			char name[sizeof(e->name) + 1];
+			int n = snprintf(name, sizeof(name), "/%s", e->name);
+			found = give_name(s, name);
+			name[n - 1] = 't';
+			if (is_file(s, name))
+				give_name(s, name);
+		}
+	}
+	free(dir);
+	free(e);
+}
+
 void usb_snapshot_begin(struct usb_snapshot *s, sieffs_volume_t *vol) {
 	sieffs_dir_t *dir = malloc(sizeof(*dir));
 	sieffs_dirent_t *e = malloc(sizeof(*e));
 	bool found = dir && e;
 	s->vol = vol;
+	s->recorded = false;
+	settle(s);
 	while (found) {
 		found = false;
 		if (sieffs_opendir(vol, "/", dir))
@@ -152,6 +257,11 @@ void usb_snapshot_begin(struct usb_snapshot *s, sieffs_volume_t *vol) {
 }
 
 bool usb_snapshot_end(struct usb_snapshot *s) {
+	if (s->recorded) {
+		s->recorded = false;
+		settle(s);
+		sieffs_unlink(s->vol, RECORD);
+	}
 	for (struct usb_record *r = s->records; r; r = r->next) {
 		if (r->kind == USB_MOVED && r->hidden) {
 			sieffs_unlink(s->vol, r->path);
@@ -557,6 +667,7 @@ static int replace(struct usb_snapshot *s, const char *temp, const char *path) {
 		return SIEFFS_ERR_NAMETOOLONG;
 	strcpy(backup, temp);
 	backup[n - 1] = 'b';
+	record(s, backup, path);
 	int r = sieffs_rename(s->vol, path, backup);
 	if (r)
 		return r;
@@ -565,7 +676,8 @@ static int replace(struct usb_snapshot *s, const char *temp, const char *path) {
 		sieffs_rename(s->vol, backup, path);
 		return r;
 	}
-	return sieffs_unlink(s->vol, backup);
+	sieffs_unlink(s->vol, backup); /* one that stays: settle() */
+	return SIEFFS_OK;
 }
 
 int usb_snapshot_put(struct usb_snapshot *s, const char *temp, const char *path, bool phone_wins) {

@@ -20,6 +20,14 @@
 #else
 #define UI_SHELL_ONLY 0
 #endif
+/* The SGOLD phones have no GSM and no restart in FW89 yet (doc/sgold-parity.md). */
+#if defined(FW89_SGOLD_FULL) || defined(FW89_SGOLD_SHELL)
+#define UI_HAS_GSM     0
+#define UI_HAS_RESTART 0
+#else
+#define UI_HAS_GSM     1
+#define UI_HAS_RESTART 1
+#endif
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -178,6 +186,8 @@ struct ui_status {
 	int16_t tz_min;       /* the time zone's UTC offset (fw89_sys FW89_SYS_TIMEZONE_MIN) */
 	bool cpu;             /* the CPU widget is on (FW89_SYS_CPU_WIDGET) */
 	bool ram;             /* free RAM in the status bar (FW89_SYS_RAM_WIDGET) */
+	bool message;         /* one came since Messages was last in front */
+	bool message_full;    /* one waits for room in the mailbox (fw89_sms_held) */
 };
 extern struct ui_status ui_status;
 
@@ -292,9 +302,9 @@ void ui_mtfield_draw(
         struct ui_mtfield *f, const struct mt *m, const char *prefix, enum ui_color prefix_color);
 /* The strip under an input: the key's letters while one is pending, the key hints otherwise. */
 lv_obj_t *ui_mtstrip_create(lv_obj_t *parent);
-/* The key legend; hash and hold_hash replace the # and hold # hints when not NULL. */
-void ui_mtstrip_update(
-        lv_obj_t *strip, const struct mt *m, const char *hash, const char *hold_hash);
+/* What #, held # and held * do is for the key hints alone. */
+void ui_mtstrip_update(lv_obj_t *strip, const struct mt *m, const char *hash, const char *hold_hash,
+        const char *hold_star);
 
 /* A panel element (fw89/ui.h, ui/widgets/panel.c); element 0 is the panel's root column. */
 enum ui_el_kind {
@@ -402,6 +412,11 @@ int ui_relink_test(void);
 void ui_appmgr_init(void);
 /* One key event from platform/input. */
 void ui_appmgr_key(const struct fw89_key *k);
+/* Key events went elsewhere: the keys held now act only from their next press. */
+void ui_appmgr_keys_lost(void);
+/* Changes with every press of a key, whatever takes it: a held key acts only where its press
+   went. */
+unsigned ui_appmgr_presses(void);
 /* Called every loop round: timers of overlays and the clock. */
 uint32_t ui_appmgr_tick(void);
 void ui_history_tick(void);
@@ -436,6 +451,7 @@ struct ui_call {
 	uint32_t active_ms;  /* ui_ms() when it connected */
 	uint32_t duration_ms;
 	uint32_t frozen_ms;
+	bool handled;        /* the user answered or rejected it: not a missed call */
 	bool waiting;        /* dialled here, and the stack has not reported the call yet */
 	uint32_t dialled_ms; /* ui_ms() when it was dialled */
 };
@@ -443,6 +459,8 @@ extern struct ui_call ui_call;
 extern bool ui_call_shown, ui_dial_shown;
 void ui_call_init(void);
 void ui_call_state(const struct fw89_call *c);
+/* The call changed: tells the apps, then ui_call_state(). */
+void ui_call_event(const struct fw89_call *c);
 /* The idle screen's digit, or the Send key (NULL): the dialler. */
 void ui_call_open_dialler(const char *digit);
 void ui_call_close_dialler(void);
@@ -452,9 +470,12 @@ fw89_screen *ui_dial_screen(void);
  * ui_call_key() passes them. */
 bool ui_call_takes_keys(void);
 bool ui_call_ringing(void); /* an incoming call waits for an answer */
+bool ui_call_live(void);    /* on the screen, and not over */
 void ui_call_key(const struct fw89_key *k);
 uint32_t ui_call_tick(void);
-void ui_ussd_start(const char *code);
+/* app: the one in front, which the answer is shown over, or NULL from the dialler. */
+void ui_ussd_start(const char *code, fw89_app *app);
+bool ui_ussd_over(const fw89_app *app);
 void ui_ussd_close(void);
 fw89_screen *ui_ussd_screen(void);
 void ui_ussd_changed(uint32_t id);
@@ -557,9 +578,10 @@ void ui_editor_build(fw89_screen *s);
 bool ui_editor_key(fw89_screen *s, const struct fw89_key *k);
 void ui_editor_tick(fw89_screen *s);
 void ui_editor_free(fw89_screen *s);
-void ui_editor_insert(fw89_screen *s, const char *sym);
+bool ui_editor_insert(fw89_screen *s, const char *sym);
 /* The editor's text state (NULL on another screen). */
 const struct mt *ui_editor_mt(fw89_screen *s);
+const struct mt *ui_term_mt(fw89_screen *s);
 void ui_symbols_open(fw89_screen *s);
 /* Whether s is a prose editor. */
 bool ui_editor_prose(fw89_screen *s);
@@ -608,9 +630,12 @@ enum ui_sysmodal {
 	/* The charging diagnostics (doc/ui/README.md, "Charging diagnostics"): from the charging
 	   screen's centre key, or the dialler's *#2427#. */
 	UI_SYS_CHARGE_DIAG,
+	/* An alarm rings (ui/sdk/alarm.c). */
+	UI_SYS_ALARM,
 };
 /* The status bar's clock text (24 h or 12 h with AM/PM, as set). */
 void ui_clock_text(char *buf, size_t len);
+void ui_time_text(char *buf, size_t len, int hour, int min);
 /* Shared by the boot screen and About. */
 #define UI_FW_BASE_VERSION "FW89 0.1.0"
 #define UI_FW_VERSION UI_FW_BASE_VERSION "-dev"
@@ -641,8 +666,13 @@ void ui_charge_fault(void);
 void ui_toast_show(const char *text, uint16_t icon);
 /* An error over every screen until OK (fw89_error; doc/ui/README.md, "Errors"). */
 void ui_error_show(const char *text);
-/* The same for what isn't a failure. TITLE is a translation: not copied. */
+/* The phone switches off: the app in front saves what it would when it leaves. */
+void ui_app_pause_front(void);
+/* The same as an error for what isn't a failure. TITLE is a translation: not copied. */
 void ui_notice_show(const char *title, const char *text);
+/* The same, after a call, and in place of the one still unread with this title (a ui_tr() text). */
+void ui_notice_replace(const char *title, const char *text);
+bool ui_notice_unread(const char *title);
 bool ui_error_shown(void);
 void ui_error_close(void);
 void ui_error_key(const struct fw89_key *k);
@@ -658,7 +688,10 @@ bool ui_sysmodal_under_call(void);
 /* The call came, changed or went: the dialog hides behind it or shows again. */
 void ui_layer_call(void);
 /* SIM PIN (ui/chrome/layer.c): the dialog comes up while the registration is PIN_REQUIRED and
- * goes when it stops; ui_pin_key takes its keys; ui_pin_result is the card's answer. */
+ * goes when it stops; ui_pin_key takes its keys; ui_pin_result is the card's answer,
+ * ui_puk_result its answer to a PUK. ui_pin_blocked: the SIM needs its PUK. */
+void ui_puk_result(uint8_t result, uint8_t tries);
+bool ui_pin_blocked(void);
 void ui_pin_required(bool required);
 bool ui_pin_key(const struct fw89_key *k);
 void ui_pin_result(uint8_t result, uint8_t tries);
@@ -698,6 +731,8 @@ extern struct ui_power ui_power;
 bool ui_power_key(const struct fw89_key *k);
 /* The core's reason for no timeouts; an app's fw89_app_keep_screen_on adds to it. */
 void ui_power_inhibit(bool on);
+/* A call or an alarm rings: the screen is lit and stays so. */
+void ui_power_ringing(bool on);
 /* Charging screen, END held: asks powerd for the normal start. */
 void ui_power_switch_on(void);
 /* powerd's charging diagnostics and its last state changes; 0 or a negative errno. */
@@ -707,6 +742,8 @@ int ui_power_charge_diag(struct powerd_charge_diag *d, struct powerd_charge_hist
 /* Opens the charging diagnostics over what is shown; closing goes back to it. */
 void ui_charge_diag_open(void);
 void ui_charge_diag_close(void);
+/* Down by that many lines, up when negative. */
+void ui_charge_diag_scroll(int lines);
 /* Asks powerd to switch off; false if it can't be asked (no bus, powerd not running). */
 bool ui_power_off(void);
 /* The same for a restart. */
@@ -751,6 +788,8 @@ bool ui_card_free(uint64_t *bytes);
 struct fw89_playback;
 struct fw89_now;
 const struct fw89_playback *ui_play_now(void);
+/* The state of the queue's song (enum fw89_play_state), whatever else audiod plays. */
+uint8_t ui_song_state(void);
 const struct fw89_now *ui_media_now(void);
 /* A new playback state: the idle widget's time and bar follow it (ui/appmgr). */
 void ui_home_playback(void);

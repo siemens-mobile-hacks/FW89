@@ -18,7 +18,7 @@
 #include <time.h>
 #include <unistd.h>
 
-#include "fetch.h"
+#include <fw89/system/fetch.h>
 
 #define BUFFER_INITIAL 8192
 #define RETRY_MS 250 /* one recv wait: cancel and the timeout are checked between them */
@@ -30,6 +30,7 @@ struct fetch {
 	bool dropped; /* fetch_drop: the thread frees f when it ends */
 	struct fetch_progress p;
 	struct fetch_result res;
+	struct fetch_sink sink;
 	char request[URL_MAX + 256];
 	struct url url;
 	fw89_tls *tls;     /* from the handshake to the end of the fetch */
@@ -69,7 +70,7 @@ static bool cancelled(struct fetch *f) {
 
 static void set_bytes(struct fetch *f, size_t body) {
 	pthread_mutex_lock(&f->lock);
-	f->p.bytes = body > FETCH_MAX ? FETCH_MAX : (uint32_t)body;
+	f->p.bytes = !f->sink.write && body > FETCH_MAX ? FETCH_MAX : (uint32_t)body;
 	pthread_mutex_unlock(&f->lock);
 }
 
@@ -127,7 +128,22 @@ done:
 	return err;
 }
 
-/* The address: a number, or a name for the resolver (-ENOENT when it has none). */
+/* Whether there is a way out: without one a datagram to an address of no host (RFC 5737)
+   is refused before it is sent. */
+static bool online(void) {
+	struct sockaddr_in to = {.sin_family = AF_INET, .sin_port = htons(9)};
+	to.sin_addr.s_addr = htonl(0xC0000201); /* 192.0.2.1 */
+	int fd = socket(AF_INET, SOCK_DGRAM, 0);
+	bool up = fd < 0 ||
+	          (connect(fd, (struct sockaddr *)&to, sizeof(to)) == 0 && send(fd, "", 1, 0) == 1) ||
+	          (errno != ENETUNREACH && errno != EHOSTUNREACH && errno != ENETDOWN);
+	if (fd >= 0)
+		close(fd);
+	return up;
+}
+
+/* The address: a number, or a name for the resolver (-ENOENT when it has none). The resolver
+   doesn't say why: without a connection it is -ENETDOWN. */
 static int resolve(const struct url *u, struct sockaddr_in *sa) {
 	struct addrinfo hints = {.ai_family = AF_INET, .ai_socktype = SOCK_STREAM}, *ai;
 	int r;
@@ -139,7 +155,7 @@ static int resolve(const struct url *u, struct sockaddr_in *sa) {
 		return 0;
 	r = getaddrinfo(u->host, NULL, &hints, &ai);
 	if (r)
-		return -ENOENT;
+		return online() ? -ENOENT : -ENETDOWN;
 	*sa = *(struct sockaddr_in *)ai->ai_addr;
 	sa->sin_port = htons((uint16_t)url_port(u));
 	freeaddrinfo(ai);
@@ -361,6 +377,7 @@ static void parse_headers(struct fetch_result *res, char *buf, size_t header_len
 
 				if (iequals(line, name_n, "content-length")) {
 					res->content_length = strtoul(value, NULL, 10);
+					res->has_length = *value >= '0' && *value <= '9';
 				} else if (iequals(line, name_n, "transfer-encoding")) {
 					if (ifind(value, "chunked"))
 						res->chunked = true;
@@ -379,38 +396,73 @@ static void parse_headers(struct fetch_result *res, char *buf, size_t header_len
 	}
 }
 
-/* Decodes a chunked body in place; returns its length. An incomplete chunk ends the body. */
-static size_t dechunk(char *buf, size_t len) {
-	size_t in = 0, out = 0;
+/* A chunk's size line at *in, which moves past it. False: malformed, or not all here yet. */
+static bool chunk_size(const char *buf, size_t len, size_t *in, size_t *size) {
+	size_t i = *in;
+	bool any = false;
 
-	while (in < len) {
-		size_t size = 0;
-		bool any = false;
+	*size = 0;
+	for (; i < len; i++) {
+		char c = buf[i];
+		int v = c >= '0' && c <= '9'   ? c - '0'
+		        : c >= 'a' && c <= 'f' ? c - 'a' + 10
+		        : c >= 'A' && c <= 'F' ? c - 'A' + 10
+		                               : -1;
 
-		while (in < len) {
-			char c = buf[in];
-			int v = c >= '0' && c <= '9'   ? c - '0'
-			        : c >= 'a' && c <= 'f' ? c - 'a' + 10
-			        : c >= 'A' && c <= 'F' ? c - 'A' + 10
-			                               : -1;
-
-			if (v < 0)
-				break;
-			if (size > (SIZE_MAX - (size_t)v) / 16)
-				return out;
-			size = size * 16 + (size_t)v;
-			in++;
-			any = true;
-		}
-		if (!any)
+		if (v < 0)
 			break;
-		while (in < len && buf[in] != '\n')
-			in++;
-		if (in >= len)
-			break;
-		in++;
+		if (*size > (SIZE_MAX - (size_t)v) / 16)
+			return false;
+		*size = *size * 16 + (size_t)v;
+		any = true;
+	}
+	while (i < len && buf[i] != '\n')
+		i++;
+	if (!any || i >= len)
+		return false;
+	*in = i + 1;
+	return true;
+}
+
+/* Past the line end after a chunk's data. False: malformed, or not all here yet. */
+static bool chunk_end(const char *buf, size_t len, size_t *in) {
+	if (len - *in >= 2 && buf[*in] == '\r' && buf[*in + 1] == '\n')
+		*in += 2;
+	else if (*in < len && buf[*in] == '\n')
+		++*in;
+	else
+		return false;
+	return true;
+}
+
+/* Whether the last chunk is here. *at: where the search goes on when more has come. */
+static bool last_chunk(const char *buf, size_t len, size_t *at) {
+	size_t in = *at, size;
+
+	while (chunk_size(buf, len, &in, &size)) {
 		if (!size)
-			break; /* the last chunk; trailers are not read */
+			return true;
+		if (size > len - in)
+			break;
+		in += size;
+		if (!chunk_end(buf, len, &in))
+			break;
+		*at = in;
+	}
+	return false;
+}
+
+/* Decodes a chunked body in place; returns its length. An incomplete chunk ends the body; whole:
+   the last chunk was there. */
+static size_t dechunk(char *buf, size_t len, bool *whole) {
+	size_t in = 0, out = 0, size;
+
+	*whole = false;
+	while (chunk_size(buf, len, &in, &size)) {
+		if (!size) {
+			*whole = true; /* the last chunk; trailers are not read */
+			break;
+		}
 		if (size > len - in) {
 			memmove(buf + out, buf + in, len - in);
 			out += len - in;
@@ -419,14 +471,37 @@ static size_t dechunk(char *buf, size_t len) {
 		memmove(buf + out, buf + in, size);
 		out += size;
 		in += size;
-		if (len - in >= 2 && buf[in] == '\r' && buf[in + 1] == '\n')
-			in += 2;
-		else if (in < len && buf[in] == '\n')
-			in++;
-		else
+		if (!chunk_end(buf, len, &in))
 			break;
 	}
 	return out;
+}
+
+static int stream_body(
+        struct fetch *f, int fd, char *buf, size_t cap, size_t offset, size_t len, uint32_t *last) {
+	struct fetch_result *r = &f->res;
+	if (r->status != 200 || r->chunked || !r->content_length ||
+	        (f->sink.size && r->content_length != f->sink.size))
+		return -EBADMSG;
+	for (;;) {
+		if (cancelled(f))
+			return -ECANCELED;
+		if (len - offset > r->content_length - r->len)
+			return -EBADMSG;
+		if (len > offset) {
+			int err = f->sink.write(f->sink.ctx, buf + offset, len - offset);
+			if (err)
+				return err;
+			r->len += len - offset;
+			set_bytes(f, r->len);
+		}
+		if (r->len == r->content_length)
+			return 0;
+		len = offset = 0;
+		int err = recv_some(f, fd, buf, cap, &len, last);
+		if (err)
+			return err < 0 ? err : -EIO;
+	}
 }
 
 static void *run(void *arg) {
@@ -528,19 +603,27 @@ static void *run(void *arg) {
 		memset(res, 0, sizeof(*res));
 	}
 	pthread_mutex_lock(&f->lock);
-	f->p.total = res->content_length > FETCH_MAX ? 0 : res->content_length;
+	f->p.total = !f->sink.write && res->content_length > FETCH_MAX ? 0 : res->content_length;
 	pthread_mutex_unlock(&f->lock);
+	if (f->sink.write) {
+		err = stream_body(f, fd, buf, cap, header_len, len, &last);
+		goto out;
+	}
 	res->len = res->no_body ? 0 : len - header_len;
 	limit = FETCH_MAX + header_len + 1;
 	if (res->chunked)
 		limit = 2 * FETCH_MAX + header_len + 1;
+	size_t chunk = 0;
 	while (!res->no_body) {
 		set_bytes(f, res->len);
 		if (cancelled(f)) {
 			err = -ECANCELED;
 			break;
 		}
-		if (res->content_length && res->len >= res->content_length) {
+		if (res->chunked) {
+			if (last_chunk(buf + header_len, res->len, &chunk))
+				break;
+		} else if (res->has_length && res->len >= res->content_length) {
 			res->len = res->content_length;
 			break;
 		}
@@ -564,8 +647,13 @@ static void *run(void *arg) {
 	}
 	if (err)
 		goto out;
-	if (res->chunked)
-		res->len = dechunk(buf + header_len, res->len);
+	if (res->chunked) {
+		bool whole;
+		res->len = dechunk(buf + header_len, res->len, &whole);
+		res->incomplete = !whole && !res->no_body && !res->truncated;
+	} else {
+		res->incomplete = !res->no_body && !res->truncated && res->len < res->content_length;
+	}
 	if (res->len >= FETCH_MAX) {
 		res->len = FETCH_MAX;
 		res->truncated = true;
@@ -608,6 +696,8 @@ out:
 	bool dropped = f->dropped;
 	pthread_mutex_unlock(&f->lock);
 	if (dropped) {
+		if (f->sink.discard)
+			f->sink.discard(f->sink.ctx);
 		free(res->body);
 		pthread_mutex_destroy(&f->lock);
 		free(f);
@@ -616,6 +706,10 @@ out:
 }
 
 fetch *fetch_start(const struct url *u, int prio, int *err) {
+	return fetch_stream(u, prio, err, NULL);
+}
+
+fetch *fetch_stream(const struct url *u, int prio, int *err, const struct fetch_sink *sink) {
 	struct fetch *f = calloc(1, sizeof(*f));
 	pthread_attr_t attr;
 	int r;
@@ -624,6 +718,8 @@ fetch *fetch_start(const struct url *u, int prio, int *err) {
 	if (!f)
 		return NULL;
 	f->url = *u;
+	if (sink)
+		f->sink = *sink;
 	snprintf(f->request, sizeof(f->request),
 	         "GET %s HTTP/1.1\r\n"
 	         "Host: %s%s%s\r\n"
@@ -682,7 +778,10 @@ void fetch_drop(fetch *f) {
 	if (finished) {
 		struct fetch_result res;
 
+		struct fetch_sink sink = f->sink;
 		fetch_finish(f, &res);
+		if (sink.discard)
+			sink.discard(sink.ctx);
 		free(res.body);
 	} else {
 		pthread_detach(thread);

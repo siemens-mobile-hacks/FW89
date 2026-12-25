@@ -24,6 +24,7 @@ static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 static void *fn[F_COUNT];
 static const void *handle;
 static bool held, shown, kept;
+static bool stop_asked, exit_asked; /* while the library was not open yet */
 
 uint32_t vm_last_ms;
 
@@ -34,11 +35,15 @@ int vm_run(struct bus *bus, const char *path, const char *main) {
 		held = true;
 		((void (*)(bool))fn[F_SHOWN])(shown);
 	}
+	if (ret == 0 && stop_asked)
+		((void (*)(void))fn[F_STOP])();
+	if (ret == 0 && exit_asked)
+		((void (*)(void))fn[F_EXIT])();
 	pthread_mutex_unlock(&lock);
 	if (ret) {
 		printf("javad: no Java VM (%d)\n", ret);
 		vm_last_ms = 0;
-		return ret == -EBUSY ? -EBUSY : -ENOPKG;
+		return ret;
 	}
 	int code = ((int (*)(struct bus *, const char *, const char *))fn[F_RUN])(bus, path, main);
 	pthread_mutex_lock(&lock);
@@ -55,10 +60,18 @@ int vm_run(struct bus *bus, const char *path, const char *main) {
 	return code;
 }
 
+void vm_prepare(void) {
+	pthread_mutex_lock(&lock);
+	stop_asked = exit_asked = false;
+	pthread_mutex_unlock(&lock);
+}
+
 void vm_stop(void) {
 	pthread_mutex_lock(&lock);
 	if (held)
 		((void (*)(void))fn[F_STOP])();
+	else
+		stop_asked = true;
 	pthread_mutex_unlock(&lock);
 }
 
@@ -81,12 +94,14 @@ void midp_exit_post(void) {
 	pthread_mutex_lock(&lock);
 	if (held)
 		((void (*)(void))fn[F_EXIT])();
+	else
+		exit_asked = true;
 	pthread_mutex_unlock(&lock);
 }
 
 bool midp_exit_requested(void) {
 	pthread_mutex_lock(&lock);
-	bool asked = held && ((bool (*)(void))fn[F_EXIT_ASKED])();
+	bool asked = held ? ((bool (*)(void))fn[F_EXIT_ASKED])() : exit_asked;
 	pthread_mutex_unlock(&lock);
 	return asked;
 }

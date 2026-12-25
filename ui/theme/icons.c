@@ -1,9 +1,10 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * The icon packs in use (fw89/system/icon_packs.h, doc/ui/icon-packs.md) and drawing from them. An
- * installed pack is its .7cicons file, as it came, in ICONS_DIR under its id. The packs of a group
- * are the chosen one and those it falls back on; their pictures are decoded when first drawn and
- * kept while an object shows them, and after that until others need the room.
+ * installed pack is its .7cicons file, as it came, in ICONS_DIR under its id; the image's own are
+ * the same files in ICONS_ROM_DIR. The packs of a group are the chosen one and those it falls back
+ * on; their pictures are decoded when first drawn and kept while an object shows them, and after
+ * that until others need the room.
  */
 #include <errno.h>
 #include <stdio.h>
@@ -22,10 +23,18 @@
 #ifndef ICONS_DIR /* the host tests' own */
 #define ICONS_DIR FW89_VAR_SETTINGS "/icons"
 #endif
-#define SUFFIX      ".7cicons"
-#define PATH_LEN    (sizeof(ICONS_DIR) + FW89_ICON_PACK_ID_MAX + sizeof(SUFFIX) + sizeof(".tmp"))
+#ifndef ICONS_ROM_DIR
+#define ICONS_ROM_DIR "/rom"
+#endif
+#define SUFFIX ".7cicons"
+#define DIR_LEN \
+	(sizeof(ICONS_DIR) > sizeof(ICONS_ROM_DIR) ? sizeof(ICONS_DIR) : sizeof(ICONS_ROM_DIR))
+#define PATH_LEN    (DIR_LEN + FW89_ICON_PACK_ID_MAX + sizeof(SUFFIX) + sizeof(".tmp"))
+#define ROM_MAX     16 /* packs in the image */
+#define PACKS_MAX   (ROM_MAX + FW89_ICON_PACK_MAX)
 #define CACHE_MAX   (UI_DENSITY_COMPACT ? 32u * 1024 : 96u * 1024) /* pictures nothing shows */
 #define COPY_STEP   8192u
+#define APP_KEY_LEN 96
 #define PACK_PX_MIN 12 /* the packs' smallest pictures */
 
 struct image {
@@ -41,7 +50,7 @@ struct image {
 
 static struct {
 	char id[FW89_ICON_PACK_ID_MAX]; /* "" for FW89's icons */
-	struct ui_pack *packs[FW89_ICON_PACK_MAX];
+	struct ui_pack *packs[PACKS_MAX];
 	unsigned n;
 } G[FW89_ICON_GROUPS];
 
@@ -54,15 +63,26 @@ struct listed {
 	char name[sizeof(((struct fw89_icon_pack_info *)0)->name)];
 	char fallback[FW89_ICON_PACK_ID_MAX];
 	enum fw89_icon_group group;
+	bool rom;
 };
-static struct listed *list; /* sorted by id */
-static unsigned nlist;
+static struct listed *list; /* the image's first, each part sorted by id */
+static unsigned nlist, ninstalled;
 static bool listed;
 
 /* --- Installed packs ------------------------------------------------------------------------ */
 
 static void file_path(char *buf, const char *id) {
 	snprintf(buf, PATH_LEN, ICONS_DIR "/%s" SUFFIX, id);
+}
+
+static void rom_path(char *buf, const char *id) {
+	snprintf(buf, PATH_LEN, ICONS_ROM_DIR "/%s" SUFFIX, id);
+}
+
+bool fw89_icon_pack_in_image(const char *id) {
+	char path[PATH_LEN];
+	rom_path(path, id);
+	return !access(path, R_OK);
 }
 
 static bool valid(const char *path, void *ctx) {
@@ -73,11 +93,13 @@ static bool valid(const char *path, void *ctx) {
 	return !ret;
 }
 
-static int open_installed(const char *id, struct ui_pack **out) {
+/* The image's pack goes before an installed one with its id. */
+static int open_pack(const char *id, struct ui_pack **out) {
 	char path[PATH_LEN];
-	file_path(path, id);
+	bool rom = fw89_icon_pack_in_image(id);
+	(rom ? rom_path : file_path)(path, id);
 	*out = NULL;
-	int ret = safefile_recover(path, valid, NULL);
+	int ret = rom ? 0 : safefile_recover(path, valid, NULL);
 	if (ret >= 0)
 		ret = ui_pack_open(path, out);
 	if (!ret && strcmp((*out)->info.id, id)) {
@@ -89,22 +111,27 @@ static int open_installed(const char *id, struct ui_pack **out) {
 }
 
 static int compare_listed(const void *a, const void *b) {
-	return strcmp(((const struct listed *)a)->id, ((const struct listed *)b)->id);
+	const struct listed *x = a, *y = b;
+	return x->rom != y->rom ? y->rom - x->rom : strcmp(x->id, y->id);
 }
 
 static void refresh(void) {
 	if (listed)
 		return;
 	free(list);
-	nlist = 0;
-	list = calloc(FW89_ICON_PACK_MAX, sizeof(*list));
-	char (*ids)[FW89_ICON_PACK_ID_MAX] = calloc(FW89_ICON_PACK_MAX, sizeof(*ids));
-	unsigned n = list && ids ? ui_store_ids(ICONS_DIR, SUFFIX, ids[0], sizeof(ids[0]),
-	                                   FW89_ICON_PACK_MAX)
-	                         : 0;
+	nlist = ninstalled = 0;
+	list = calloc(PACKS_MAX, sizeof(*list));
+	char (*ids)[FW89_ICON_PACK_ID_MAX] = calloc(PACKS_MAX, sizeof(*ids));
+	unsigned nrom = 0, n = 0;
+	if (list && ids) {
+		nrom = ui_store_ids(ICONS_ROM_DIR, SUFFIX, ids[0], sizeof(ids[0]), ROM_MAX);
+		n = nrom + ui_store_ids(ICONS_DIR, SUFFIX, ids[nrom], sizeof(ids[0]), FW89_ICON_PACK_MAX);
+	}
 	for (unsigned i = 0; i < n; i++) {
 		struct ui_pack *p;
-		int ret = open_installed(ids[i], &p);
+		if (i >= nrom && fw89_icon_pack_in_image(ids[i]))
+			continue;
+		int ret = open_pack(ids[i], &p);
 		if (ret) {
 			printf("icons: %s: error %d\n", ids[i], ret);
 			continue;
@@ -114,6 +141,8 @@ static void refresh(void) {
 		strcpy(l->name, p->info.name);
 		strcpy(l->fallback, p->info.fallback);
 		l->group = p->info.group;
+		l->rom = i < nrom;
+		ninstalled += !l->rom;
 		ui_pack_close(p);
 	}
 	free(ids);
@@ -164,7 +193,7 @@ static int info_of(int ret, struct ui_pack *p, struct fw89_icon_pack_info *info)
 
 int fw89_icon_pack_info(const char *id, struct fw89_icon_pack_info *info) {
 	struct ui_pack *p;
-	int ret = open_installed(id, &p);
+	int ret = open_pack(id, &p);
 	return info_of(ret, p, info);
 }
 
@@ -262,9 +291,9 @@ static int load(enum fw89_icon_group group, const char *id) {
 	int ret = 0;
 	snprintf(next, sizeof(next), "%s", id);
 	unload(group);
-	while (next[0] && !ui_pack_builtin(next) && G[group].n < FW89_ICON_PACK_MAX) {
+	while (next[0] && !ui_pack_builtin(next) && G[group].n < PACKS_MAX) {
 		struct ui_pack *p;
-		int err = open_installed(next, &p);
+		int err = open_pack(next, &p);
 		if (!err && p->info.group != group) {
 			ui_pack_close(p);
 			err = -EINVAL;
@@ -306,7 +335,9 @@ int fw89_icon_pack_select(enum fw89_icon_group group, const char *id) {
 int fw89_icon_pack_reset(void) {
 	int first = 0;
 	for (unsigned g = 0; g < FW89_ICON_GROUPS; g++) {
-		int ret = G[g].id[0] ? fw89_icon_pack_select((enum fw89_icon_group)g, "") : 0;
+		/* The setting may name a pack that didn't load at the start. */
+		int ret = G[g].id[0] ? fw89_icon_pack_select((enum fw89_icon_group)g, "")
+		                     : ui_icons_store((enum fw89_icon_group)g, "");
 		first = first ? first : ret;
 	}
 	return first;
@@ -314,9 +345,10 @@ int fw89_icon_pack_reset(void) {
 
 int fw89_icon_pack_export(const char *id, const char *folder, char *path, size_t len) {
 	char from[PATH_LEN];
-	if (!listed_id(id))
+	const struct listed *l = listed_id(id);
+	if (!l)
 		return -ENOENT;
-	file_path(from, id);
+	(l->rom ? rom_path : file_path)(from, id);
 	return ui_store_export(from, folder, id, SUFFIX, path, len);
 }
 
@@ -342,6 +374,8 @@ int fw89_icon_pack_delete(const char *id) {
 	const struct listed *l = listed_id(id);
 	if (!l)
 		return -ENOENT;
+	if (l->rom)
+		return -EPERM;
 	strcpy(gone, l->id); /* id may be the list's */
 	if (!strcmp(G[l->group].id, gone)) {
 		int ret = fw89_icon_pack_select(l->group, "");
@@ -370,7 +404,7 @@ struct fw89_icon_install {
 
 static int check_fallback(const struct fw89_icon_pack_info *info) {
 	const char *id = info->fallback;
-	for (unsigned depth = 0; depth <= FW89_ICON_PACK_MAX; depth++) {
+	for (unsigned depth = 0; depth <= PACKS_MAX; depth++) {
 		if (!id[0] || ui_pack_builtin(id))
 			return 0;
 		if (!strcmp(id, info->id))
@@ -394,9 +428,10 @@ int fw89_icon_install_open(const char *path, struct fw89_icon_install **out) {
 	if (!ret) {
 		const struct fw89_icon_pack_info *info = &in->pack->info;
 		const struct listed *old = listed_id(info->id);
-		ret = old && old->group != info->group      ? -EEXIST
-		      : !old && nlist >= FW89_ICON_PACK_MAX ? -ENOSPC
-		                                            : check_fallback(info);
+		ret = old && old->rom                            ? -EPERM
+		      : old && old->group != info->group         ? -EEXIST
+		      : !old && ninstalled >= FW89_ICON_PACK_MAX ? -ENOSPC
+		                                                 : check_fallback(info);
 	}
 	if (!ret)
 		ret = ui_pack_hold(in->pack);
@@ -463,23 +498,17 @@ void fw89_icon_install_close(struct fw89_icon_install *in) {
 struct art {
 	struct image *im; /* NULL: the glyph */
 	bool status;
-	uint8_t max;                             /* pixels */
-	struct image *shown[UI_PACK_FRAMES_MAX]; /* while the animation plays */
-	unsigned frame;                          /* from 1; 0 is the still picture */
+	uint8_t max; /* pixels */
+	/* The animation: */
+	const struct ui_pack *pack;
+	const struct ui_pack_item *frames; /* the first */
+	struct image *shown;               /* the frame in place of im while it plays */
 };
-
-static void drop_frames(struct art *a) {
-	for (unsigned i = 0; i < UI_PACK_FRAMES_MAX; i++) {
-		release(a->shown[i]);
-		a->shown[i] = NULL;
-	}
-	a->frame = 0;
-}
 
 static void draw_art(lv_event_t *e) {
 	const struct art *a = lv_event_get_user_data(e);
 	lv_obj_t *obj = lv_event_get_current_target_obj(e);
-	const struct image *im = a->frame ? a->shown[a->frame - 1] : a->im;
+	const struct image *im = a->shown ? a->shown : a->im;
 	if (!im)
 		return;
 	lv_draw_image_dsc_t d;
@@ -503,7 +532,7 @@ static void show_frame(void *var, int32_t frame);
 static void free_art(lv_event_t *e) {
 	struct art *a = lv_event_get_user_data(e);
 	lv_anim_delete(lv_event_get_current_target_obj(e), show_frame);
-	drop_frames(a);
+	release(a->shown);
 	release(a->im);
 	lv_free(a);
 }
@@ -527,13 +556,14 @@ static struct art *art_of(lv_obj_t *obj) {
 	return NULL;
 }
 
-/* The picture of a key, or of its second name, in the first pack of the group that has one. */
+/* The picture of a key, or of its second name if it isn't "", in the first pack of the group that
+   has one. */
 static struct image *find(
         enum fw89_icon_group group, const char *key, const char *second, unsigned max) {
 	for (unsigned i = 0; i < G[group].n; i++) {
 		const struct ui_pack *p = G[group].packs[i];
 		const struct ui_pack_item *it = ui_pack_find(p, key, max);
-		if (!it && second)
+		if (!it && *second)
 			it = ui_pack_find(p, second, max);
 		if (it)
 			return hold(p, it);
@@ -567,11 +597,11 @@ bool ui_icon_art_set(lv_obj_t *label, unsigned icon) {
 		char key[64];
 		if (a->status) {
 			snprintf(key, sizeof(key), "status.%s", icon_names[icon]);
-			a->im = find(FW89_ICONS_STATUS, key, NULL, a->max);
+			a->im = find(FW89_ICONS_STATUS, key, "", a->max);
 		}
 		if (!a->im) {
 			snprintf(key, sizeof(key), "system.%s", icon_names[icon]);
-			a->im = find(FW89_ICONS_SYSTEM, key, NULL, a->max);
+			a->im = find(FW89_ICONS_SYSTEM, key, "", a->max);
 		}
 	}
 	if (a->im && a->im->dsc.header.w > lv_obj_get_style_width(label, 0))
@@ -582,8 +612,9 @@ bool ui_icon_art_set(lv_obj_t *label, unsigned icon) {
 	return a->im != NULL;
 }
 
-/* An app's keys: its id as 7cmOS writes it, and the app of 7cmOS that does the same. */
-static void app_keys(const char *id, char key[96], const char **second) {
+/* An app's keys: its id as 7cmOS writes it, and the app of 7cmOS that does the same or "". A
+   package's name with a dot is a key without "app.", too, with - for _. */
+static void app_keys(const char *id, char key[APP_KEY_LEN], char second[APP_KEY_LEN]) {
 	static const struct {
 		const char *id, *second;
 	} same[] = {
@@ -593,27 +624,30 @@ static void app_keys(const char *id, char key[96], const char **second) {
 	        {"midlet", "app.org.7cmos.j2me"},
 	        {"simmenu", "app.org.7cmos.sim-services"},
 	        {"speeddial", "app.org.7cmos.contacts"},
-	        {UI_ICON_MENU_OTHER, "menu.folder"},
 	};
-	*second = NULL;
-	if (strchr(id, '.'))
-		snprintf(key, 96, "%s", id);
-	else
-		snprintf(key, 96, "app.org.7cmos.%s", id);
-	for (char *c = key; *c; c++)
+	second[0] = '\0';
+	if (!strcmp(id, UI_ICON_MENU_OTHER)) {
+		strcpy(key, id);
+		strcpy(second, "menu.folder");
+		return;
+	}
+	bool package = strchr(id, '.');
+	char *dashed = package ? second : key;
+	snprintf(key, APP_KEY_LEN, "app.%s", id);
+	snprintf(dashed, APP_KEY_LEN, "%s%s", package ? "" : "app.org.7cmos.", id);
+	for (char *c = dashed; *c; c++)
 		if (*c == '_')
 			*c = '-';
 	for (unsigned i = 0; i < sizeof(same) / sizeof(same[0]); i++)
 		if (!strcmp(same[i].id, id))
-			*second = same[i].second;
+			strcpy(second, same[i].second);
 }
 
 lv_obj_t *ui_app_icon(lv_obj_t *parent, const char *app, unsigned max, enum ui_color c) {
-	char key[96];
-	const char *second;
+	char key[APP_KEY_LEN], second[APP_KEY_LEN];
 	if (!app || !G[FW89_ICONS_APPS].n)
 		return NULL;
-	app_keys(app, key, &second);
+	app_keys(app, key, second);
 	struct image *im = find(FW89_ICONS_APPS, key, second, max);
 	if (!im)
 		return NULL;
@@ -628,30 +662,55 @@ lv_obj_t *ui_app_icon(lv_obj_t *parent, const char *app, unsigned max, enum ui_c
 	return obj;
 }
 
+static void show_still(lv_obj_t *obj, struct art *a) {
+	release(a->shown);
+	a->shown = NULL;
+	lv_obj_invalidate(obj);
+}
+
+/* Reads the frame, from 1. False if it can't be read, or not within a frame's time: decoding would
+   take the UI's whole time. */
+static bool next_frame(struct art *a, unsigned frame) {
+	const struct ui_pack_item *it = a->frames + frame - 1;
+	uint32_t start = lv_tick_get();
+	struct image *im = hold(a->pack, it);
+	if (im && lv_tick_elaps(start) * it->fps > 1000) {
+		release(im);
+		im = NULL;
+	}
+	if (!im)
+		return false;
+	release(a->shown);
+	a->shown = im;
+	return true;
+}
+
+/* LVGL counts the time a frame took to read, so a late frame doesn't delay those after it. */
 static void show_frame(void *var, int32_t frame) {
 	lv_obj_t *obj = var;
 	struct art *a = art_of(obj);
-	if (a->frame != (unsigned)frame) {
-		a->frame = (unsigned)frame;
+	if (frame > a->frames->frames || a->shown->item == a->frames + frame - 1)
+		return;
+	if (next_frame(a, (unsigned)frame))
 		lv_obj_invalidate(obj);
-	}
+	else
+		ui_app_icon_stop(obj);
 }
 
 static void frames_done(lv_anim_t *anim) {
-	drop_frames(art_of(anim->var));
+	show_still(anim->var, art_of(anim->var));
 }
 
 void ui_app_icon_play(lv_obj_t *obj, const char *app) {
 	struct art *a = art_of(obj);
-	char key[96];
-	const char *second;
-	if (!a || !a->im || ui_test.noanim || a->frame)
+	char key[APP_KEY_LEN], second[APP_KEY_LEN];
+	if (!a || !a->im || ui_test.noanim || a->shown)
 		return;
-	app_keys(app, key, &second);
+	app_keys(app, key, second);
 	for (unsigned i = 0; i < G[FW89_ICONS_APPS].n; i++) {
 		const struct ui_pack *p = G[FW89_ICONS_APPS].packs[i];
 		const struct ui_pack_item *it = ui_pack_find_frames(p, key, a->max);
-		if (!it && second)
+		if (!it && *second)
 			it = ui_pack_find_frames(p, second, a->max);
 		if (!it) {
 			/* A pack's own still picture doesn't move as another pack's. */
@@ -659,17 +718,18 @@ void ui_app_icon_play(lv_obj_t *obj, const char *app) {
 				return;
 			continue;
 		}
-		for (unsigned k = 0; k < it->frames; k++)
-			if (!(a->shown[k] = hold(p, it + k))) {
-				drop_frames(a);
-				return;
-			}
+		a->pack = p;
+		a->frames = it;
+		if (!next_frame(a, 1))
+			return;
+		lv_obj_invalidate(obj);
 		lv_anim_t anim;
 		lv_anim_init(&anim);
 		lv_anim_set_var(&anim, obj);
 		lv_anim_set_exec_cb(&anim, show_frame);
 		lv_anim_set_completed_cb(&anim, frames_done);
-		lv_anim_set_values(&anim, 1, it->frames);
+		/* The value after the last frame comes as the time ends: the last one has its time, too. */
+		lv_anim_set_values(&anim, 1, it->frames + 1);
 		lv_anim_set_duration(&anim, it->frames * 1000u / it->fps);
 		lv_anim_start(&anim);
 		return;
@@ -678,9 +738,8 @@ void ui_app_icon_play(lv_obj_t *obj, const char *app) {
 
 void ui_app_icon_stop(lv_obj_t *obj) {
 	struct art *a = art_of(obj);
-	if (!a || !a->frame)
+	if (!a || !a->shown)
 		return;
 	lv_anim_delete(obj, show_frame);
-	drop_frames(a);
-	lv_obj_invalidate(obj);
+	show_still(obj, a);
 }

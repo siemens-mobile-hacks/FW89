@@ -8,13 +8,179 @@
 #include <unistd.h>
 
 #include "ui/multitap.h"
-#include "ui/t9.h"
+#include "ui/t9word.h"
 
 static struct t9_choices c;
 
 static void first(const char *digits, bool ru, const char *word) {
 	t9_lookup(digits, ru, &c);
 	assert(c.exact && !strcmp(c.word[0], word));
+}
+
+/* Key sequences measured on the stock (doc/ui/stock-t9.md). "n": the left softkey, "c": Clear,
+ * "<" ">": Left and Right, "#": the mode key, "h5": 5 held, " ": a pause, others: digits. */
+static struct mt e;
+static struct t9_word w;
+
+static void type(const char *keys) {
+	static uint32_t now;
+	for (const char *k = keys; *k; k++) {
+		now += 200;
+		if (*k == ' ') {
+			now += 1000;
+			mt_tick(&e, now);
+		} else if (*k == 'n')
+			t9w_next(&w, &e);
+		else if (*k == 'c') {
+			if (!t9w_clear(&w, &e))
+				mt_erase(&e);
+		} else if (*k == '<')
+			t9w_left(&w, &e);
+		else if (*k == '>')
+			t9w_right(&w, &e);
+		else if (*k == '#')
+			mt_next_mode(&e, true);
+		else if (*k == 'h') {
+			k++;
+			t9w_digit(&w, &e, *k - '0', now, 1000);
+			t9w_hold_digit(&w, &e, *k - '0');
+		} else if (*k == '1') {
+			t9w_close(&w, &e, true);
+			mt_digit(&e, 1, now, 1000);
+		} else
+			t9w_digit(&w, &e, *k - '0', now, 1000);
+		if (*k != '#')
+			e.cycling = false;
+	}
+}
+
+static void begin(const char *text) {
+	mt_init(&e, text, MT_EN, 100, false);
+	e.t9 = true;
+	e.multiline = true;
+	t9w_forget(&w);
+}
+
+static void words(void) {
+	begin("");
+	type("4663");
+	assert(!strcmp(e.text, "Good") && w.open && e.mode == MT_LOWER);
+	type("n");
+	assert(!strcmp(e.text, "Home"));
+	type("c3");
+	assert(!strcmp(e.text, "Good"));
+	/* After the last word one blank, then the first again. */
+	for (unsigned i = 0; i < w.c.count; i++)
+		type("n");
+	assert(t9w_blank(&w) && !strcmp(e.text, "____"));
+	type("n");
+	assert(!strcmp(e.text, "Good"));
+	/* Leaving the blank removes it. */
+	type("1 4663");
+	for (unsigned i = 0; i < w.c.count; i++)
+		type("n");
+	type("1");
+	assert(!strcmp(e.text, "Good  "));
+	/* A quick second 1 is a newline. */
+	begin("");
+	type("466311");
+	assert(!strcmp(e.text, "Good\n"));
+
+	/* A key without a word is kept as a blank; more of them are ignored. */
+	begin("a ");
+	type("99997");
+	assert(t9w_blank(&w) && !w.c.count);
+	unsigned len = e.len;
+	type("99");
+	assert(e.len == len);
+	t9w_unblank(&w, &e);
+	assert(!t9w_blank(&w) && e.len == len - 1);
+
+	/* # inside a word: a capital for its next letter. */
+	begin("a ");
+	type("46#63");
+	assert(!strcmp(e.text, "a goOd") && w.open);
+
+	/* A held digit drops its letter and ends the word. */
+	begin("a ");
+	type("43");
+	char before[16];
+	snprintf(before, sizeof(before), "%.8s5", e.text);
+	type("h5");
+	assert(!strcmp(e.text, before) && !w.open);
+
+	/* 0 inside a word. */
+	begin("");
+	type("46630");
+	assert(!strcmp(e.text, "Good.") && w.open);
+	type("55");
+	assert(!strcmp(e.text, "Good'll"));
+	type("ccc");
+	assert(!strcmp(e.text, "Good") && w.open);
+	type("0 843");
+	assert(!strcmp(e.text, "Good.the"));
+	begin("a ");
+	type("4807");
+	assert(!strcmp(e.text, "a it's"));
+	/* A quick second 0 goes on through the punctuation. */
+	begin("");
+	type("466300");
+	assert(!strcmp(e.text, "Good,") && !w.open && e.pend == 0);
+	type("0");
+	assert(!strcmp(e.text, "Good?"));
+
+	/* Left and Right step out of a word and back into a known one. */
+	begin("");
+	type("46631 4663");
+	type("<");
+	assert(!w.open && e.cur == 5);
+	type("<");
+	assert(w.open && e.cur == 4);
+	type("n");
+	assert(!strcmp(e.text, "Home good"));
+	type(">>");
+	assert(!w.open && e.cur == 5);
+	type(">");
+	assert(w.open && e.cur == 9);
+	begin("eGood");
+	type("<");
+	assert(!w.open && e.cur == 4);
+
+	/* The word before counts only with blanks alone between it and the next. */
+	static const struct {
+		const char *keys;
+		bool counts;
+	} parted[] = {{"46631", true}, {"466311", true}, {"4663h51", false}, {"466301", false},
+	        {"01466301", false}};
+	for (unsigned i = 0; i < sizeof(parted) / sizeof(parted[0]); i++) {
+		begin("a ");
+		type(parted[i].keys);
+		assert(!strcmp(t9w_previous(&w, &e, e.cur), "good") == parted[i].counts);
+	}
+	begin("\"");
+	type("46631");
+	assert(!strcmp(t9w_previous(&w, &e, e.cur), "good"));
+	assert(!*t9w_previous(&w, &e, e.cur - 1));
+	begin("");
+	type("46631");
+	mt_insert(&e, "goodgood ");
+	assert(!*t9w_previous(&w, &e, e.cur));
+
+	/* The mark that ends a word isn't learned with it. */
+	char learned[T9_BYTES];
+	assert(!fw89_t9_delete(NULL));
+	begin("");
+	w.learn = true;
+	type("4663014663");
+	assert(fw89_t9_word(0, learned, sizeof(learned)) && !strcmp(learned, "good"));
+	w.learn = false;
+	assert(!fw89_t9_delete(NULL));
+
+	/* No room: the key does nothing. */
+	begin("");
+	e.max = 2;
+	type("466");
+	assert(e.len == 2 && w.open);
 }
 
 int main(void) {
@@ -88,14 +254,15 @@ int main(void) {
 	assert(!fw89_t9_word(128, word, sizeof(word)));
 	assert(!fw89_t9_delete(NULL));
 
+	words();
 	struct mt m;
 	mt_init(&m, "!", MT_RU, 7, false);
 	mt_home(&m);
-	assert(mt_replace_word(&m, 0, "при"));
-	assert(mt_replace_word(&m, 3, "привет"));
-	assert(!mt_replace_word(&m, 6, "приветы"));
+	assert(mt_replace_word(&m, 0, "при", 1));
+	assert(mt_replace_word(&m, 3, "привет", 1));
+	assert(!mt_replace_word(&m, 6, "приветы", 1));
 	assert(!strcmp(m.text, "Привет!") && m.cur == 6 && m.len == 7);
-	assert(mt_replace_word(&m, 6, ""));
+	assert(mt_replace_word(&m, 6, "", 1));
 	assert(!strcmp(m.text, "!") && !m.cur && m.len == 1);
 	return 0;
 }

@@ -299,7 +299,9 @@ public class RecordStore {
 	public void closeRecordStore() throws RecordStoreException {
 		synchronized (OPEN) {
 			synchronized (this) {
-				if (opens == 0 || --opens > 0)
+				if (opens == 0)
+					throw new RecordStoreNotOpenException("closed");
+				if (--opens > 0)
 					return;
 				OPEN.removeElement(this);
 				if (fd < 0)
@@ -315,34 +317,41 @@ public class RecordStore {
 		}
 	}
 
-	public synchronized int getNumRecords() {
+	public synchronized int getNumRecords() throws RecordStoreNotOpenException {
+		checkOpen();
 		return count;
 	}
 
-	public synchronized int getSize() {
+	public synchronized int getSize() throws RecordStoreNotOpenException {
+		checkOpen();
 		return size;
 	}
 
 	/* What the phone has free, as far as a MIDlet may count on it. */
-	public int getSizeAvailable() {
+	public synchronized int getSizeAvailable() throws RecordStoreNotOpenException {
+		checkOpen();
 		return (int)Math.max(0, Math.min(1024 * 1024, Native.space(Native.rmsDir(), true)));
 	}
 
 	/* Rises with every change. */
-	public synchronized int getVersion() {
+	public synchronized int getVersion() throws RecordStoreNotOpenException {
+		checkOpen();
 		return version;
 	}
 
-	public String getName() {
+	public synchronized String getName() throws RecordStoreNotOpenException {
+		checkOpen();
 		return name;
 	}
 
-	public synchronized int getNextRecordID() {
+	public synchronized int getNextRecordID() throws RecordStoreNotOpenException {
+		checkOpen();
 		return nextId;
 	}
 
 	/* The time of the store's file's last change, as System.currentTimeMillis(). */
-	public long getLastModified() {
+	public synchronized long getLastModified() throws RecordStoreNotOpenException {
+		checkOpen();
 		long[] st = new long[3];
 		return Native.stat(path, st) == 0 ? st[1] : 0;
 	}
@@ -472,7 +481,10 @@ public class RecordStore {
 	}
 
 	public RecordEnumeration enumerateRecords(RecordFilter filter, RecordComparator comparator,
-	        boolean keepUpdated) {
+	        boolean keepUpdated) throws RecordStoreNotOpenException {
+		synchronized (this) {
+			checkOpen();
+		}
 		return new Enumeration(filter, comparator, keepUpdated);
 	}
 

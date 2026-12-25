@@ -337,6 +337,33 @@ class Behaviour(unittest.TestCase):
                 info, _ = HOST.run(path)
                 self.assertEqual(info["result"] == 0, ok)
 
+    def test_header_rate_limits(self):
+        """The same limit for the other formats whose header can claim any rate (AU4)."""
+        def flac(data, rate):
+            data[18:21] = (rate << 4 | data[20] & 15).to_bytes(3, "big")
+
+        def ogg(data, rate):
+            at = data.index(b"\x01vorbis") + 12
+            data[at:at + 4] = rate.to_bytes(4, "little")
+            end = 27 + data[26] + sum(data[27:27 + data[26]])
+            data[22:26] = bytes(4)
+            crc = 0
+            for byte in data[:end]:
+                crc ^= byte << 24
+                for _ in range(8):
+                    crc = (crc << 1 ^ (0x04C11DB7 if crc >> 31 else 0)) & 0xFFFFFFFF
+            data[22:26] = crc.to_bytes(4, "little")
+
+        for name, patch in (("flac_16_44k_st.flac", flac), ("ogg_q4_44k_st.ogg", ogg)):
+            for rate, ok in ((1, False), (3999, False), (4000, True), (44100, True)):
+                with self.subTest(name, rate=rate):
+                    data = bytearray((FX / name).read_bytes())
+                    patch(data, rate)
+                    path = WORK / f"rate{Path(name).suffix}"
+                    path.write_bytes(data)
+                    info, _ = HOST.run(path)
+                    self.assertEqual(info["result"] == 0, ok)
+
     def test_truncated_files(self):
         work = WORK / "trunc"
         work.mkdir(parents=True, exist_ok=True)

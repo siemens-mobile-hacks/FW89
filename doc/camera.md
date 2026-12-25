@@ -84,8 +84,7 @@ size, save location, and whether the viewfinder takes photos or videos.
   device `siemens-el71+ov9650`. Gaps: [no MT9M111](emu-gaps/2026-12-20-no-mt9m111.md), [no EL71
   sensor by default](emu-gaps/2026-12-20-el71-no-camera-sensor.md), [no
   exposure](emu-gaps/2026-12-20-ov9650-no-exposure.md), [CIF
-  stop](emu-gaps/2026-12-20-cif-stops-without-pixel-clock.md),
-  [S75](emu-gaps/2026-12-20-s75-no-camera.md).
+  stop](emu-gaps/2026-12-20-cif-stops-without-pixel-clock.md).
 
 ## Checking a phone (EL71, E71)
 

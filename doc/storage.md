@@ -154,7 +154,7 @@ persists.
 | `/data` | sieffs (stock volume `FFS_0`, on SGOLD `FFS`, or one FW89 volume over the whole data region) | the user's files and `/data/fw89var` |
 | `/cache`, `/config` | sieffs (stock `FFS_1`, `FFS_2`; on SGOLD `FFS_B`, `FFS_C`) when the stock's volumes are there | the stock's; FW89 keeps nothing there |
 | `/card` | FAT with long UTF-8 names | the memory card |
-| `/rom` | ROMFS | files that are part of the image: FW89's MIDP classes |
+| `/rom` | ROMFS | files that are part of the image: FW89's MIDP classes and the icon packs ([ui/icon-packs.md](ui/icon-packs.md)) |
 | `/app` | `fw89_appfs.c` | installed packages, read-only ([apps-store.md](apps-store.md#app-the-packages-as-files)) |
 | `/tmp` | tmpfs | temporary files |
 
@@ -201,15 +201,20 @@ block.
 |---|---|
 | `ids=` | ids the volume's index holds in the phone's drive table: EL71 and E71 `0xC400`, `0x3000`, `0x2000`; S75 and S68 `0xFFFA`, `0xC00`, `0x1800` (FFS_0, FFS_1, FFS_2). The stock firmware stops at boot on a record past it |
 | `chunk=` | piece size; 2048 by default, 1024 for SGOLD volumes (2048 for the SK65's `FFS`). The phones' `FFS_2` has 4096-byte pieces. A volume with larger pieces than `chunk=` doesn't mount (`sieffs: <name> has larger pieces than chunk=<n>`) |
-| `records=` | index slots per erase block; 128 by default, 256 for the stock FFS_0 of the EL71, E71 and S68 (EL71v45 holds 11,042 records in 1 KiB pieces; 32,768 slots take 256 KiB of RAM) and for SGOLD volumes |
+| `records=` | records per erase block the index has room for. Without it, what the volume holds when it is full of whole pieces: two for each `chunk=`, or for each 2048 bytes if pieces are larger |
 | `first=` | the block the scan starts at: 32 for the S75's stock FFS_0, as in the phone's block table |
 
-If the scan fills the index, the mount is retried with twice the slots.
+If the scan fills the index, the mount is retried with twice the slots, up to 131,072, which hold
+every id there is. When there is no memory for the index, or `/data` doesn't open for another reason,
+nothing is formatted, the phone starts without it and says so once
+(`ui: storage settings.drive_unopened`, `ui/port/sgold_format.c`).
 
 ### Behaviour applications see
 
-- **Names** fold case; the case last given is kept. sieffs takes up to 126 UTF-16 units. FW89's own
-  code keeps to 126 bytes on `/data` (`FW89_NAME_MAX_DATA`).
+- **Names** fold case; the case last given is kept. sieffs takes up to 126 UTF-16 units
+  (`FW89_NAME_MAX_DATA`, `fw89_name_units()`), and a name has at most 255 bytes. A whole path has at
+  most 511 bytes on every drive (`CONFIG_PATH_MAX`); a file further down is listed without its size. On a card with names that differ only in
+  case, as Linux can make them, the one written the same way is taken.
 - **A new file is written at its first `fsync` or its close.** Until then `stat` and `readdir` don't
   find it, though its name is taken. An existing file's new size is likewise visible only after
   `fsync` or close. The number of flash writes doesn't depend on how small the application's
@@ -266,8 +271,21 @@ its region before the map gained A1000000–A17FFFFF; it is 381 blocks now):
 | 3 KiB | 11,419 | 12,550 |
 | 10 KiB | 3,595 | 3,853 |
 
-The default index (128 records a block) limits this to about 8,000–12,000 small files;
-`CONFIG_FS_SIEFFS_RECORDS_PER_BLOCK` raises it.
+That is what the flash holds. The record index, in RAM, has room for a drive full of whole pieces.
+A piece takes two records, so a file of up to 2 KiB takes two and a 20 KB file twenty. Three quarters
+of the index's slots may be used, their number is a power of two, and a slot is 8 bytes:
+
+| Drive | Records of a full drive of large files | Index | Room for |
+|---|---|---|---|
+| EL71, E71: 157 blocks of 256 KiB | 38,100 | 65,536 slots, 512 KiB | 49,152 records |
+| S68: 189 blocks of 256 KiB | 46,000 | 512 KiB | 49,152 |
+| S75: 381 blocks of 128 KiB | 47,800 | 512 KiB | 49,152 |
+| S66: 139 or 144 blocks of 128 KiB, 1 KiB pieces | about 36,000 | 512 KiB | 49,152 |
+
+Files of a few hundred bytes use up the index before the flash, after about 24,000 of them. The free
+space `statfs()` gives counts the index and the ids as well as the flash, so the phone, USB and
+Bluetooth show what can still be written. `sieffs.binding.*` in `test/host/sieffs` fills a drive of
+each phone's size and mounts one with more records than its index was made for.
 
 Flash operations against the stock firmware, in the emulator (one operation is one write-buffer
 load or single-word program):
@@ -343,6 +361,9 @@ read-only. FW89 doesn't format it by itself ([D125](decisions.md)):
 - Once a boot, after the boot screen and the PIN, the UI asks about each such drive: **Format** or
   **Not now**. Not now leaves it read-only until the next boot. Settings → Storage has a "Finish
   format" row while such a drive exists.
+- The press that lights a dark screen isn't an answer. A call, an error or a system dialog takes the
+  question away, and it is asked again afterwards. Erase drives is cancelled by them instead, until
+  the erase starts.
 - This covers `/data`, `/cache` and `/config`, the stock's volumes and FW89's own, on NewSGold and
   SGOLD. A drive that is read-only for another reason isn't offered.
 - `fw89_storage_cut.c` keeps each drive's mount options. `fw89_storage_format_cut()` mounts it again

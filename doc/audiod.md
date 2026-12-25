@@ -33,7 +33,7 @@ Endpoint `BUS_EP_AUDIOD`; messages `struct audiod_msg` (`include/audiod/audiod.h
 | `AUDIOD_REQ_OPEN` | 0x0402 | slot 0 (replace the track) or 1 (the next track, for gapless), play, start ms (slot 0) or expected current track ID (slot 1) |
 | `AUDIOD_REQ_PLAY`, `PAUSE`, `STOP` | 0x0403-05 | play after the end of a track starts it again |
 | `AUDIOD_REQ_SEEK` | 0x0406 | ms |
-| `AUDIOD_REQ_VOLUME` | 0x0407 | level 0-20, or a step up or down (the volume keys) |
+| `AUDIOD_REQ_VOLUME` | 0x0407 | level 0-20, or a step up or down (the volume keys); with `call` set, the calls' own level 1-5 |
 | `AUDIOD_REQ_EQ` | 0x0408 | preset, or `custom` and five gains of ±12 dB |
 | `AUDIOD_REQ_BEEP` | 0x0409 | key, confirm, error, warning |
 | `AUDIOD_REQ_STATUS` | 0x040A | replies `struct audiod_status` |
@@ -46,7 +46,8 @@ Endpoint `BUS_EP_AUDIOD`; messages `struct audiod_msg` (`include/audiod/audiod.h
 | `AUDIOD_REQ_CANCEL_NEXT` | 0x0411 | current track ID in value: discards its successor and plays the current track to its last frame. Obsolete IDs are ignored |
 | `AUDIOD_REQ_SRT` | 0x0412 | one of the stock's SRT tones (`AUDIOD_SRT()`: its number in the stock's table from 1; the target, 1 DSP, 2 DSP and ringer, 3 ringer; 0 stops it), played by `lib/srt` ([hw/srt.md](hw/srt.md)), alone: over the player, the synth or a beep it answers -EBUSY, and a beep or a play stops the tone first |
 | `AUDIOD_REQ_CAPTURE` | 0x0413 | the microphone into a `struct audiod_capture` (`audiod/capture.h`, by address in `capture.capture`; audiod takes a reference): see "Capture". -EBUSY in a call or during another capture, -ENOTSUP without a microphone path |
-| `AUDIOD_REQ_CAPTURE_STOP` | 0x0414 | ends the capture; its reader gets -EPIPE after the blocks still queued |
+| `AUDIOD_REQ_CAPTURE_STOP` | 0x0414 | ends the capture; its reader gets -EPIPE after the blocks still queued. The answer comes once the microphone is off (at most 500 ms), so a ring right after it isn't refused |
+| `AUDIOD_REQ_RING` | 0x0415 | on: a built-in tone or the file sent with `PATH` (`AUDIOD_RING_FILE`), its level 1-20, loops (-1 until stopped) and flags; off: whether what it paused goes on. See "Ringing" |
 
 Events on `BUS_TOPIC_PLAYBACK`:
 
@@ -75,7 +76,7 @@ The debug line `audio: error ... source=... where=... track=...` omits filenames
 | 4 | in-memory MIDI | read |
 | 5 | audio output | |
 
-**Settings** (namespace `audio`): volume, EQ preset, custom gains, pause on unplug, and the path and
+**Settings** (namespace `audio`): volume, the calls' volume (0: the phone's default), EQ preset, custom gains, pause on unplug, and the path and
 position of the current track. The position is saved every 30 s while playing, and on open,
 pause, stop and a pause on unplug. audiod doesn't reopen the track at boot: the player app reads
 `resume_path` and `resume_ms` back and opens it paused at that position if it wants to.
@@ -88,7 +89,11 @@ accessory lines and what they are taken for).
 **Calls** (D91). init gives audiod a call-state query. While a call is connected audiod stops
 playback, clears pending media and refuses new audio requests. The output thread releases PCM or
 MIDI before it opens the handset route, and closes that route before playback can start again.
-Hold, release, radio off and shutdown release the route. The script chooses the handset path with
+Hold, release, radio off and shutdown release the route. The calls have their own volume, five levels
+that are the script's steps 2, 5, 9, 13 and 16, as the stock's ([hw/audio-scripts.md](hw/audio-scripts.md)
+fact 64); a change during a call is a volume request to the script. Until the user sets one it is level 3
+on the EL71 and E71 and 4 on the S75, the levels traced on their stocks. The media volume is not
+touched. The script chooses the handset path with
 the traced EL71 and S75 volume selectors ([hw/audio-scripts.md](hw/audio-scripts.md) facts 48, 49
 and 60). No call profile has been validated for headsets, the loudspeaker or the S68, and speech on
 hardware is unverified.
@@ -181,7 +186,9 @@ FW89's DSP decoders' XRAM, so the capture claims it (`dsp_xram_claim()`).
 | bank | 60 | 4 KB | once, at the first MIDI track: gets the MIDI bank ("MIDI") |
 
 All but the bank thread run above the UI, the output highest: the UI can't starve playback, and a
-slow decoder can't starve the output while the ring has data.
+slow decoder can't starve the output while the ring has data. A stop, a seek, a new track or a call
+waits for the chunk being decoded, not for a full ring: the decoder starts no chunk while a thread
+waits for it (`wait_not_busy()`). Status queries don't wait.
 
 **Background fill.** Once the ring holds 300 ms for a file (`FILL_MS`) or 600 ms for a video feed
 (`FEED_FILL_MS`), the decoder decodes its chunks at 80, below the UI and mediad (90) and above
@@ -221,7 +228,10 @@ resampling count in full. The reported decode time is elapsed time, waits includ
   354 ms of silence. An underrun waits at most half a block for data, then writes silence and counts
   it.
 - **Output errors:** a write error pauses playback and closes the output, since a failed PCM write
-  can still hold the DSP route and make the next start fail with -EBUSY. When the Bluetooth queue
+  can still hold the DSP route and make the next start fail with -EBUSY. A Bluetooth sink that goes
+  away does the same, so music never moves from the headset to the loudspeaker by itself. After 50
+  rounds of the output loop that play nothing, each round waits 2 ms: an error that repeats can't
+  take the CPU from the UI. When the Bluetooth queue
   times out, its unencoded samples are discarded before another track can start; the system log
   gives the queued and submitted stereo frames, and reports a wait of 500 ms for the controller to
   return ACL credits.
@@ -272,7 +282,10 @@ come out back to back, with no sample missing or added.
 When the decoder reaches the next file first, audiod keeps the audible file's decoder in its slot
 until the output reaches the mark. Changing the queue or repeat mode can then discard the
 successor's samples at that boundary, also while paused. The current track keeps its position and
-remains seekable. The slot 0 reply includes the opened track's status, and mediad uses that track ID
+remains seekable: a seek takes the decoder back to it and rewinds the next file, which still follows
+without a gap. If the next file can't be rewound, audiod closes it and ends the current track with
+`next_started` 0, so the client opens the next one, as mediad does. Only a seek at the very change of
+tracks answers -EBUSY. The slot 0 reply includes the opened track's status, and mediad uses that track ID
 for preloads and cancellations. audiod declines a delayed preload with `-ECANCELED` if the track
 changed or ended, which keeps a new video feed or another client's song intact. Slot 1 with ID zero
 is unconditional; the console uses it.
@@ -363,6 +376,30 @@ Over the synth, beeps and tones are notes of the synth's: `midi_player_tones()` 
 parts (or a tone) on a 17th channel (`MIDI_TONE_CHANNEL`, the Ocarina), each part the nearest key
 bent to its frequency, from the next 5 ms slot.
 
+## Ringing
+
+`AUDIOD_REQ_RING` (`audiod_client_ring`) plays a ringtone over whatever plays: a sound file, or one of
+the built-in tones (`enum audiod_ring_tone`, made like the beeps), at a level of its own, a number of
+times or until it is stopped. `ui/sdk/sounds.c` is its only user.
+
+- **The music is paused, not replaced.** The ringtone has a small player of its own (500 ms of PCM),
+  made for it and freed after it, so the paused player keeps its track, position, queue and preloaded
+  next track, and mediad sees only a pause. Without memory for that player the built-in tone goes
+  through the paused one, which gets its own volume and output back afterwards.
+- **A file that is missing, can't be decoded** or, in a repeated ringtone, is over within 150 ms rings
+  with the built-in tone of the same request.
+- **After the ringing** the music goes on when the request that ends it says so
+  (`AUDIOD_RING_RESUME`), or by itself after a ringtone with a number of rounds. A pause, a stop or a
+  new track meanwhile cancels that, and so does a call that connects, the headset unplugged (with "pause
+  on unplug") or the wireless headset gone. Until then `AUDIOD_REQ_STATUS` has `AUDIOD_FLAG_RINGING`,
+  by which the video player tells this pause from others and goes on too.
+- `AUDIOD_RING_RISING` starts quietly and raises the level every 1.5 s. `AUDIOD_RING_SPEAKER` uses the
+  loudspeaker also with a headset in or a Bluetooth sink connected (`local()` of the output); the
+  Bluetooth stream stays open meanwhile, for the music after it.
+- **`-EBUSY`** in a call and while the microphone records: the caller vibrates instead. While a
+  ringtone sounds until stopped, starting playback, a beep or a recording is refused the same way; a
+  ringtone with a number of rounds ends for them.
+
 ## Routing
 
 `accessory_detect()` (platform/accessory, from the stock accessory codes in
@@ -401,8 +438,8 @@ path.
   running status; a damaged track ends where the damage starts), the synth's record encoder
   (voices, programs, drums, pitch bend, modulation, sustain, volume and pan, the stock's level
   curve; drum pans are FW89's own table) and `midi_player`, which turns the song into one 256-word
-  frame per 20 ms, with loops, seeking and the leading silence skipped. `midi_from_tones` converts
-  MMAPI tone sequences.
+  frame per 20 ms, with loops, seeking and the leading silence skipped. At a loop the song's
+  sounding notes end and a tone over it plays on. `midi_from_tones` converts MMAPI tone sequences.
 - **`platform/dsp/midi.c`** owns the synth: the stock start sequence and output graph, the wave
   download, a ring of four frames answered on the DSP's request interrupt, the five voices-off
   frames and the stock stop at the end. PCM and MIDI share the DSP's audio path: one refuses to
@@ -419,7 +456,8 @@ path.
   its own (`audiod-bank`) and waits for it, silent, as the current track; the request is answered at
   once. The result is kept for the session. In an image without a bank the first track fails with
   `AUDIOD_EVT_ERROR` (`AUDIOD_AT_OPEN`, -ENOENT, then STOPPED), and every later MIDI request fails
-  at once with -ENOENT.
+  at once with -ENOENT. So does the first request itself if the search ends while the track before it
+  is being closed.
 - **The player**: a MIDI track is a track like the others for the bus (state, position,
   duration, `format` `TAGS_FMT_MIDI`, seek, pause, volume steps through the DSP and the PMIC),
   but has no gapless next track (`OPEN` slot 1 answers -ENOTSUP around one). Its level
@@ -520,7 +558,7 @@ interpolation phases.
 - **Host** (`test/host/audio`, ctest `audiod.unit`, `audiod.render` and `audiod.seq`):
   - `test_audiod.c`: the rate table, resampler lengths, pitch and latency, EQ response against
     design, volume map, beeps, the cache with read-ahead, and the player offline (play, seek,
-    gapless, rate changes, events) and in real time with a fake output (pause and resume, beeps and
+    gapless, rate changes, events, how long requests wait for the decoder) and in real time with a fake output (pause and resume, beeps and
     ducking, 1.2 s and 4 s read stalls). The service over the bus covers settings persistence and
     accessory changes with pause on unplug.
   - `test_audiod_render.py`: output rates and pitch for nine source rates, every EQ preset,
@@ -528,7 +566,8 @@ interpolation phases.
   - `audiod_seq OUT.wav COMMAND...` and `test_audiod_seq.py`: queues of MP3, M4A and FLAC tracks
     on direct output, with the C models of the DSP's decoders: gapless playback, a next track
     changed or cancelled while the decoder is already in it, with pauses and seeks, sample for
-    sample; a beep after the end; a wireless output that comes or goes.
+    sample; a beep after the end; a wireless output that comes or goes, also during playback; a DSP
+    that fails at a track's end or inside a FLAC frame; AAC passthrough; another output and calls.
 - **ARM:** `test/arm/audio/dspbench.py` (the CPU table above).
 - **Emulator** (`test/emu/audiod_test.py`, check.sh's emulator tier; see its docstring):
 

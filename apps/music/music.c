@@ -552,9 +552,13 @@ static void on_event(const struct fw89_event *ev, void *ctx) {
 	fw89_screen *f = m->front;
 	bool on_now = f && m->front_kind == MK_NOW;
 	if (ev->type == FW89_EV_PLAYBACK) {
-		/* The track before the loose file's, stopped as the file opened. */
-		if (m->loose_path[0] && (int32_t)(ev->u.playback.track - m->loose_track) < 0)
-			return;
+		/* The track before the loose file's, stopped as the file opened. A stop of the file itself
+		   has track 0: audiod then has none. */
+		if (m->loose_path[0] && (int32_t)(ev->u.playback.track - m->loose_track) < 0) {
+			struct fw89_playback live;
+			if (ev->u.playback.track || ev->u.playback.error || fw89_audio_state(&live) || live.track)
+				return;
+		}
 		uint8_t was = m->play.state, eq = m->play.eq;
 		bool was_loose = m->loose;
 		uint32_t was_ms = m->song.duration_ms;
@@ -616,7 +620,7 @@ static int music_create(fw89_app *app) {
 	struct music *m = calloc(1, sizeof(*m));
 	int cs = fw89_ui_size(FW89_SIZE_COVER_PLAYER);
 	if (!m)
-		return -1;
+		return -ENOMEM;
 	m->app = app;
 	m->cover = malloc((size_t)(cs * cs) * sizeof(uint16_t));
 	m->cover_edge = -1;
@@ -626,7 +630,7 @@ static int music_create(fw89_app *app) {
 	        app, FW89_EV_MASK(FW89_EV_PLAYBACK) | FW89_EV_MASK(FW89_EV_MEDIA), on_event, m);
 	refresh(m);
 	if (!fw89_screen_push(app, &music_library_def, NULL))
-		return -1;
+		return -ENOMEM;
 	if (m->have_song)
 		fw89_screen_push(app, &now_def, NULL);
 	return 0;
@@ -685,6 +689,8 @@ static void music_open(fw89_app *app, const char *arg) {
 
 static void music_destroy(fw89_app *app) {
 	struct music *m = fw89_app_data(app);
+	if (!m)
+		return;
 	music_folder_stop(m, true);
 	/* Closing Music stops playback; the queue stays (doc/ui/README.md, "switcher"). */
 	if (m->play.state == FW89_PLAY_PLAYING)

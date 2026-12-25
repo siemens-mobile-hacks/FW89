@@ -1,0 +1,48 @@
+# SPDX-License-Identifier: MIT
+# An alarm and a call ring through audiod ("ring WHAT level L vibrate V: 0", ui/sdk/sounds.c).
+cfg noanim=1 hold=1 clock=06:50 date=2026-12-08 lang=en theme=dark
+status batt=76 card=1 play=none charging=0 locked=0
+ui app-open alarm
+expect alarm/alarm
+key center
+expect alarm/edit
+key soft_left
+expect alarm/alarm+toast
+key down
+key center
+expect alarm/edit
+key right
+key right
+key right
+key right
+key right
+key soft_left
+expect alarm/alarm+toast
+key end
+expect home
+cfg clock=06:59
+cfg clock=07:00
+log ui: ring 3 level 12 vibrate 1: 0
+key soft_left
+expect home+toast
+cfg clock=07:01
+key center
+status call=incoming number=1001
+log ui: ring 4 level 11 vibrate 1: 0
+key volume_up
+expect call
+status call=none
+key soft_right                  # the missed call is read
+# Over the screen of a call that ended.
+status call=incoming number=1001
+log ui: ring 4 level 11 vibrate 1: 0
+status call=active
+status call=ended
+expect call
+cfg clock=07:04
+cfg clock=07:05
+log ui: ring 3 level 12 vibrate 1: 0
+expect call+alarm
+key soft_right
+expect call
+status call=none

@@ -69,7 +69,7 @@ What can't be tested because of it, and what covers it instead.
 | [s68-flash-second-die](2026-12-10-s68-flash-second-die.md) | s68 | One 64 MiB chip instead of two 32 MiB dies; no repeat above a small chip |
 | [m18-rewrite-of-programmed-a-half](2026-12-14-m18-rewrite-of-programmed-a-half.md) | e71, el71, s68 | A buffered program over a programmed A half completes; an E71 timed out |
 | [sgold-s29ws256n-autoselect](2026-12-17-sgold-s29ws256n-autoselect.md) | s66 | The stock stops at its AMD autoselect (maybe the stock) |
-| [flash-programs-slow](2026-12-18-flash-programs-slow.md) | el71, s75, s68 | Flash programs cost far more host time than phone time |
+| [flash-programs-slow](2026-12-18-flash-programs-slow.md) | el71, s75, s68, s66 | Flash programs cost far more host time than phone time |
 | [dmac-mem2mem-zero-time](2026-12-12-dmac-mem2mem-zero-time.md) | all | Memory-to-memory DMA takes no time and doesn't share the bus |
 | [gptu-tick-rate](2026-12-06-gptu-tick-rate.md) | el71 | GPTU0's reload period is four times the hardware's |
 | [no-jazelle](2026-12-11-no-jazelle.md) | el71, s75, s68 | BXJ is a BX, the Jazelle registers are constants |
@@ -101,9 +101,6 @@ Memory-timing mode (`PMB887X_MEMORY_TIMING=1`):
 
 | Report | Phones | Gap |
 |---|---|---|
-| [s75-w2182-missing](2026-12-06-s75-w2182-missing.md) | s75 | No W2182: the LCD and I2S are wired around it |
-| [s75-w2182-host-bus](2026-12-07-s75-w2182-host-bus.md) | s75 | The W2182's window answers nothing |
-| [s75-panel-strap](2026-12-06-s75-panel-strap.md) | s75 | The panel strap reads 000, so the stock's fallback runs |
 | [s75-panel-selection](2026-12-16-s75-panel-selection.md) | s75 | The PCF8882 and LR38826 boards give the same strap |
 | [ssd1286-no-id-read](2026-12-06-ssd1286-no-id-read.md) | s75 | The SSD1286 can't be read |
 | [el71-panel-strap](2026-12-14-el71-panel-strap.md) | el71, e71 | The panel strap reads low in all six steps |
@@ -114,7 +111,6 @@ Memory-timing mode (`PMB887X_MEMORY_TIMING=1`):
 | [no-mt9m111](2026-12-20-no-mt9m111.md) | el71, e71 | Only the OV9650 is modelled |
 | [ov9650-no-exposure](2026-12-20-ov9650-no-exposure.md) | el71, e71 | No exposure, gain, banding or night mode |
 | [cif-stops-without-pixel-clock](2026-12-20-cif-stops-without-pixel-clock.md) | el71, e71 | The CIF's busy bit clears although the sensor's clock stopped mid-frame |
-| [s75-no-camera](2026-12-20-s75-no-camera.md) | s75 | No camera behind the W2182 |
 
 ### Sound and DSP
 
@@ -136,7 +132,7 @@ Memory-timing mode (`PMB887X_MEMORY_TIMING=1`):
 | [no-write-protected-card](2026-12-07-no-write-protected-card.md) | el71, s75 | No card with the CSD's write-protect bits |
 | [vvfat-delete-needs-next-write](2026-12-10-vvfat-delete-needs-next-write.md) | all | A deleted file stays in the host directory until the next write |
 | [host-folder-extraction](2026-12-12-host-folder-extraction.md) | el71 | Repeat extraction fails on a directory card |
-| [s75-video-card-retry](2026-12-19-s75-video-card-retry.md) | s75 | A card read fails during paused video mode changes (cause open) |
+| [sd-read-overrun](2026-12-19-sd-read-overrun.md) | el71, s75 | A card read the host serves late overruns the FIFO: the words come in one loop, before the DMA can run |
 | [s66-mmc](2026-12-13-s66-mmc.md) | s66, s65 | No memory card behind the Epson bridge |
 
 ### Serial port, USB, IrDA and Bluetooth
@@ -196,6 +192,7 @@ depend on them.
   card's power.
 - S68: no card slot and no keys the phone lacks.
 - E71, S75 and S68: a BRF6150.
+- S75: the W2182 is modelled, with the panel and the camera behind it (f98915fef6; not in 631b8405c5).
 - The battery voltage and board temperature can change while the phone runs; TPU-triggered and
   self-running ADC conversions complete.
 - The RTC keeps its time over a reset.

@@ -43,7 +43,10 @@ passes the soft keys to `keyPressed`. A canvas with commands keeps them for its 
 classes and looks for two things: the int constants the code pushes or switches on, and the
 vendor packages its constant pools name. The rules are applied in order:
 
-1. The code compares with three of the four Siemens arrows (-59 to -62): **Siemens**.
+1. The code compares with three of the four Siemens arrows (-59 to -62): **Siemens**. So does a
+   suite whose `keyPressed`, `keyReleased` or `keyRepeated` compare the key with -1 and -4 and have
+   no other low code: those are the Siemens soft keys, and a -6 and -7 elsewhere are something else
+   (Tower Bloxx).
 2. The suite names the Siemens API and no other maker's: **Siemens**. It was written for
    Siemens phones, which gave it their codes; a -6 and -7 or -20 to -22 in its code are
    something else (error codes in Softex Digital's apps, layout offsets in Emergency Phone Book).
@@ -70,7 +73,7 @@ developer documentation.
 | Class | Suites | FW89 |
 |---|---|---|
 | `FullCanvas` | 960 | A `Canvas` in full-screen mode. `addCommand` and `setCommandListener` are ignored; Nokia's throw. The `KEY_*` constants are Nokia's codes. |
-| `Sound`, `SoundListener` | 790 | Data that is an SMF plays through the DSP's synth, whatever the type ([java.md](java.md), "Sound"): PLAYING, then STOPPED at its end; `play(0)` loops for ever. Tones play through audiod's tone, 4095 ms at most. Other data is silent: `play(n)` with n > 0 reports PLAYING, then STOPPED at once; `play(0)` stays playing until `stop()`. Listeners hear the changes through `Display.callSerially`. |
+| `Sound`, `SoundListener` | 790 | Data that is an SMF plays through the DSP's synth, whatever the type ([java.md](java.md), "Sound"): PLAYING, then STOPPED at its end; `play(0)` loops for ever. Tones play once through audiod's tone, 4095 ms at most, and report STOPPED after their length. Other data is silent: `play(n)` with n > 0 reports PLAYING, then STOPPED after a second; `play(0)` stays playing until `stop()`. Listeners hear the changes through `Display.callSerially`. |
 | `DeviceControl` | 518 | `setLights` and `flashLights` light the backlight through powerd. `startVibra` uses the vibrator request. |
 | `DirectUtils` | 421 | `getDirectGraphics(Graphics)`. `createImage(w, h, argb)` is a mutable image filled with the colour, transparency included. `createImage(byte[], …)` gives a mutable copy; bad data is an `IllegalArgumentException`. |
 | `DirectGraphics` | 409 | `fw89.midp.NokiaGraphics`, below. |

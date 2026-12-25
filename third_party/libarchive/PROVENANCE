@@ -9,3 +9,6 @@ sources are used under CC0. See each file for its notices.
 FW89 provides config.h. archive_read_open_fd.c and archive_write_open_fd.c
 prefix their static file_* callbacks to avoid NuttX declarations. In
 archive_string.c the fallback for platforms without a locale codeset is UTF-8.
+archive_read_support_filter_gzip.c verifies the CRC and length in a gzip trailer: the data before
+a bad one is given, then reading fails. archive_read_to_end() (archive_read.c, archive.h) reads
+to the filters' end, so that a checksum after the archive is verified too.

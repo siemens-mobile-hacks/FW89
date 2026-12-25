@@ -1,6 +1,6 @@
 # Flash programs cost far more host time than phone time
 
-- Phones: el71, s75, s68 (every run that writes a lot of flash)
+- Phones: el71, s75, s68, s66 (every run that writes a lot of flash)
 - Status: open, cause not established; not rerun on 631b8405c5
 
 ## What happens
@@ -38,5 +38,6 @@ the cost on a phone.
 ## Effect on FW89
 
 Tests that write a lot of flash (the fill and the large write in `test/emu/ramboot_test.py` and
-`ramboot_stock_test.py`) have their time limits in phone time (`expect_phone`), with an hour of host
-time only for an instance that stops. They are slow, not wrong.
+`ramboot_stock_test.py`, the S66's OBEX push in `disk_fill_test.py`) have their time limits in phone
+time (`expect_phone`, `PhonePort`), with a multiple of it in host time only for an instance that
+stops. They are slow, not wrong.

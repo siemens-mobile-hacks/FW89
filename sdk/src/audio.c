@@ -20,8 +20,16 @@
 static unsigned volume = 9;
 static bool volume_known;
 static unsigned tones = 8;
+static unsigned call_volume; /* 0: not heard yet */
+_Static_assert(SDK_CALL_VOLUME_MAX == AUDIOD_CALL_VOLUME_MAX, "the UI's copy");
 
-static unsigned to_audiod(unsigned level) {
+/* audiod's last error of a file or the output: its status has none, only its event. */
+static struct {
+	uint32_t track;
+	int32_t error;
+} last_error;
+
+unsigned sdk_audio_volume_to(unsigned level) {
 	return (level * AUDIOD_VOLUME_MAX + FW89_VOLUME_MAX / 2) / FW89_VOLUME_MAX;
 }
 
@@ -38,6 +46,8 @@ int sdk_audio_call(
 	return err == -ENOENT ? -ENOSYS : err;
 }
 
+static uint32_t opened; /* the last track fw89_audio_open() started */
+
 int fw89_audio_open(const char *path, uint32_t start_ms, bool play) {
 	struct bus *b = sdk_port_bus();
 	if (!path || !*path)
@@ -46,7 +56,11 @@ int fw89_audio_open(const char *path, uint32_t start_ms, bool play) {
 		return -ENAMETOOLONG;
 	if (!b)
 		return -ENOSYS;
-	int err = audiod_client_open(b, path, 0, start_ms, play, CALL_MS);
+	struct audiod_open open = {.play = play, .start_ms = start_ms};
+	struct audiod_status st;
+	int err = audiod_client_open_slot(b, path, &open, &st, CALL_MS);
+	if (!err)
+		opened = st.track;
 	return err == -ENOENT ? -ENOSYS : err;
 }
 
@@ -78,6 +92,23 @@ void sdk_audio_from_status(const struct audiod_status *st, struct fw89_playback 
 	out->track = st->track;
 	out->position_ms = st->position_ms;
 	out->duration_ms = st->duration_ms;
+	/* A stop then leaves track 0, which is no return to the failed one. */
+	if ((int32_t)(st->track - last_error.track) > 0)
+		last_error.error = 0;
+}
+
+void sdk_audio_error_heard(uint32_t track, int32_t error) {
+	last_error.track = track;
+	last_error.error = error;
+}
+
+/* A file that didn't open leaves the status at the track before it. */
+int32_t sdk_audio_error_at(uint32_t track) {
+	return (int32_t)(track - last_error.track) > 0 ? 0 : last_error.error;
+}
+
+uint8_t sdk_audio_player_state(const struct fw89_playback *p, uint8_t queue) {
+	return queue != FW89_PLAY_STOPPED || p->track == opened ? p->state : FW89_PLAY_STOPPED;
 }
 
 int fw89_audio_state(struct fw89_playback *out) {
@@ -89,6 +120,7 @@ int fw89_audio_state(struct fw89_playback *out) {
 		return err;
 	}
 	sdk_audio_from_status(&st, out);
+	out->error = sdk_audio_error_at(out->track);
 	volume = out->volume;
 	volume_known = true;
 	return 0;
@@ -99,7 +131,7 @@ int fw89_audio_set_volume(unsigned level) {
 		return -ERANGE;
 	volume = level;
 	volume_known = true;
-	struct audiod_msg m = {.u.volume = {.level = (int8_t)to_audiod(level)}};
+	struct audiod_msg m = {.u.volume = {.level = (int8_t)sdk_audio_volume_to(level)}};
 	int err = sdk_audio_call(AUDIOD_REQ_VOLUME, &m, sizeof(m.u.volume), NULL);
 	return err == -ENOSYS ? 0 : err;
 }
@@ -109,7 +141,7 @@ unsigned sdk_audio_volume_step(int delta) {
 	if (level < 0 || level > FW89_VOLUME_MAX)
 		return volume;
 	struct bus *b = sdk_port_bus();
-	struct audiod_msg m = {.u.volume = {.level = (int8_t)to_audiod(level)}};
+	struct audiod_msg m = {.u.volume = {.level = (int8_t)sdk_audio_volume_to(level)}};
 	if (!volume_known) {
 		/* The first playback event can still be in flight at boot. */
 		m.u.volume.level = -1;
@@ -120,6 +152,24 @@ unsigned sdk_audio_volume_step(int delta) {
 		volume_known = true;
 	}
 	return volume;
+}
+
+unsigned sdk_audio_call_volume_step(int delta) {
+	struct bus *b = sdk_port_bus();
+	struct audiod_status st;
+	struct audiod_msg m = {.u.volume = {.call = 1}};
+
+	if (!call_volume)
+		call_volume = sdk_audio_call(AUDIOD_REQ_STATUS, NULL, 0, &st) == 0 && st.call_volume
+		                      ? st.call_volume
+		                      : 3;
+	int level = (int)call_volume + delta;
+	if (level < 1 || level > AUDIOD_CALL_VOLUME_MAX)
+		return call_volume;
+	m.u.volume.level = (int8_t)level;
+	if (!b || !bus_send(b, BUS_EP_AUDIOD, AUDIOD_REQ_VOLUME, &m, sizeof(m.u.volume)))
+		call_volume = (unsigned)level;
+	return call_volume;
 }
 
 unsigned fw89_audio_volume(void) {

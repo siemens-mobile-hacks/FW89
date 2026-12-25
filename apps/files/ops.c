@@ -251,9 +251,7 @@ static void space_dialog(fw89_screen *s, uint64_t need, uint64_t avail);
    phone's own limit) with ".jar" and fop_unique's " (999)", and without ";" (the VM's classpath
    separator). */
 static void install_name(char *out, size_t len, const char *name) {
-	size_t max = files_name_max(DRIVE_PHONE);
-	if (max > FW89_JAVA_NAME_MAX)
-		max = FW89_JAVA_NAME_MAX;
+	size_t max = FW89_JAVA_NAME_MAX;
 	size_t base = strlen(name) - 4;
 	if (strlen(name) > max) {
 		base = max - 4 - 6;
@@ -327,7 +325,7 @@ static void install_chosen(fw89_screen *s, bool left) {
 		err = mkdir(dir, 0777) == 0 || errno == EEXIST ? 0 : -errno;
 	if (!err)
 		err = fop_unique(dir, name, false, dst, sizeof(dst));
-	if (!err && strlen(fw89_path_name(dst)) > files_name_max(DRIVE_PHONE))
+	if (!err && fw89_name_units(fw89_path_name(dst)) > files_name_max(DRIVE_PHONE))
 		err = -ENAMETOOLONG;
 	if (err) {
 		files_error(s, "files.cant_install", err, DRIVE_PHONE);
@@ -664,13 +662,13 @@ static void ask_delete(fw89_screen *s, const char *path, const struct fop_scan *
 		snprintf(meta, sizeof(meta), "%s · %s",
 		        fw89_trn("files.n_files", scan->files, count, sizeof(count)), size);
 	} else {
-		fw89_format_size(meta, sizeof(meta), files_entry_size(d, e));
+		files_entry_size(d, e, meta, sizeof(meta));
 	}
 	struct fw89_dialog dlg = {.icon = FW89_ICON_TRASH,
 	        .tone = FW89_TONE_DANGER,
 	        .title = fw89_tr(e->dir ? "files.delete_folder" : "files.delete_file"),
 	        .name = e->name,
-	        .meta = meta,
+	        .meta = meta[0] ? meta : NULL,
 	        .text = fw89_tr("files.cant_undo"),
 	        .left = fw89_tr("files.delete"),
 	        .right = fw89_tr("ui.cancel"),
@@ -787,7 +785,7 @@ static void package_chosen(fw89_screen *s, bool left) {
 
 void files_ask_install_package(fw89_screen *s, const char *path) {
 	struct files *f = files_of(s);
-	char meta[48], free_s[24], text[400], title[96];
+	char meta[80], free_s[24], text[400], title[96];
 	uint32_t free_bytes, total;
 	if (path != f->dialog_path)
 		snprintf(f->dialog_path, sizeof(f->dialog_path), "%s", path);
@@ -885,7 +883,7 @@ static const char *bad_name(struct files_edit *ed, char *name) {
 	name[b - s] = 0;
 	if (b == s || !strcmp(name, ".") || !strcmp(name, ".."))
 		return fw89_tr("files.name_empty");
-	if (strlen(name) > files_name_max(files_drive_of(ed->d->path)))
+	if (strlen(name) > 255 || fw89_name_units(name) > files_name_max(files_drive_of(ed->d->path)))
 		return fw89_tr("files.name_long");
 	for (unsigned i = 0; i < ed->d->n; i++)
 		if (strcmp(ed->d->e[i].name, ed->old) && fw89_same_name(ed->d->e[i].name, name))

@@ -16,6 +16,7 @@
 
 struct album_cover {
 	uint32_t album_hash, length, key;
+	bool retry;
 };
 
 struct scan {
@@ -144,6 +145,8 @@ struct src {
 	const struct tags_picture *pic;
 	int fd;
 	uint32_t left;
+	bool io_error; /* the file couldn't be read, unlike a picture cut short */
+	bool retry;    /* no cover now, but the picture may be fine */
 };
 /* clang-format on */
 
@@ -165,6 +168,14 @@ static long src_read(void *ctx, void *buf, size_t n) {
 	return (long)k;
 }
 
+static ssize_t song_pread(void *ctx, void *buf, size_t n, uint64_t off) {
+	struct src *r = ctx;
+	ssize_t got = pread(r->fd, buf, n, (off_t)off);
+	if (got < 0)
+		r->io_error = true;
+	return got;
+}
+
 static void src_rewind(struct src *r) {
 	if (r->kind == 0) {
 		tags_picture_open(&r->ps, r->io, r->pic);
@@ -184,12 +195,15 @@ static uint32_t cover_from(
 	src_rewind(r);
 	while ((n = src_read(r, buf, sizeof(buf))) > 0)
 		h = md_fnv(h, buf, (size_t)n);
-	if (n < 0)
+	if (n < 0) {
+		r->retry = r->io_error;
 		return COVER_NONE;
+	}
 	if (h == 0)
 		h = 1;
 	if (key_known(md, s, h))
 		return h;
+	r->retry = true;
 	if (!s->pack_writable)
 		return COVER_NONE;
 	if (!s->pixels) {
@@ -201,6 +215,7 @@ static uint32_t cover_from(
 	ret = md_thumb_decode(&md->tc, mime, size, src_read, r, s->pixels);
 	if (ret != MDT_OK) {
 		md->stats.covers_failed++;
+		r->retry = ret == MDT_ERR_NOMEM || r->io_error;
 		return COVER_NONE;
 	}
 	size_t all = md_thumb_pixels(&md->tc), n_px = all;
@@ -210,6 +225,7 @@ static uint32_t cover_from(
 		s->pack_writable = false;
 		return COVER_NONE;
 	}
+	r->retry = false;
 	s->pack_bytes += sizeof(struct mdt_record) + n_px * 2;
 	key_add(s, h);
 	md->stats.covers_new++;
@@ -247,7 +263,8 @@ static uint32_t folder_cover(struct mediad *md, struct scan *s) {
 	return s->st[s->depth].cover;
 }
 
-static uint32_t embedded_cover(struct mediad *md, struct scan *s, const char *path) {
+static uint32_t embedded_cover(
+        struct mediad *md, struct scan *s, const char *path, bool *retry) {
 	const struct tags *t = &s->tags;
 	struct tags_io io;
 	struct src r;
@@ -255,12 +272,15 @@ static uint32_t embedded_cover(struct mediad *md, struct scan *s, const char *pa
 	int fd;
 
 	/* The tracks of an album usually carry the same picture: decode it once. */
-	ah = mdx_path_hash(t->album[0] ? t->album : s->path, MDX_HASH_INIT);
-	ah = mdx_path_hash(t->album_artist[0] ? t->album_artist : t->artist, ah);
+	ah = mdx_text_hash(t->album[0] ? t->album : s->path, MDX_HASH_INIT);
+	ah = mdx_text_hash(t->album_artist[0] ? t->album_artist : t->artist, ah);
 	for (uint32_t i = 0; i < s->amap_n; i++) {
-		if (s->amap[i].album_hash == ah && s->amap[i].length == t->picture.length)
+		if (s->amap[i].album_hash == ah && s->amap[i].length == t->picture.length) {
+			*retry = s->amap[i].retry;
 			return s->amap[i].key;
+		}
 	}
+	*retry = true;
 	fd = open(path, O_RDONLY);
 	if (fd < 0)
 		return COVER_NONE;
@@ -269,14 +289,16 @@ static uint32_t embedded_cover(struct mediad *md, struct scan *s, const char *pa
 		close(fd);
 		return COVER_NONE;
 	}
-	io.pread = md_fd_pread;
-	io.ctx = &fd;
+	io.pread = song_pread;
+	io.ctx = &r;
 	io.size = (uint64_t)st.st_size;
 	memset(&r, 0, sizeof(r));
 	r.kind = 0;
+	r.fd = fd;
 	r.io = &io;
 	r.pic = &t->picture;
 	key = cover_from(md, s, &r, t->picture.mime, t->picture.length);
+	*retry = r.retry;
 	close(fd);
 	if (s->amap_n == s->amap_cap) {
 		uint32_t cap = s->amap_cap ? s->amap_cap * 2 : 32;
@@ -286,7 +308,7 @@ static uint32_t embedded_cover(struct mediad *md, struct scan *s, const char *pa
 		s->amap = a;
 		s->amap_cap = cap;
 	}
-	s->amap[s->amap_n++] = (struct album_cover){ah, t->picture.length, key};
+	s->amap[s->amap_n++] = (struct album_cover){ah, t->picture.length, key, r.retry};
 	return key;
 }
 
@@ -307,7 +329,7 @@ static bool reuse(struct mediad *md, struct scan *s, const char *name, const str
 
 	if (s->reparse || !mdx_is_open(x) || mdx_find_path(x, s->path, &id) != MDX_OK ||
 	        mdx_track(x, id, &t) != MDX_OK || t.size != (uint32_t)st->st_size ||
-	        t.mtime != (uint32_t)st->st_mtime ||
+	        t.mtime != (uint32_t)st->st_mtime || (t.flags & MDX_TF_RETRY) ||
 	        ((t.flags & MDX_TF_COVER_EMBEDDED) && !key_known(md, s, t.cover)))
 		return false;
 	if (mdx_artist(x, t.artist, &ar) || mdx_album(x, t.album, &al) || mdx_genre(x, t.genre, &g))
@@ -376,13 +398,18 @@ static void audio_file(struct mediad *md, struct scan *s, const char *name, cons
 	if (r != TAGS_OK) {
 		flags |= MDX_TF_UNREADABLE;
 		md->stats.unreadable++;
+		if (r == TAGS_ERR_IO)
+			flags |= MDX_TF_RETRY;
 	}
 	if (t->damaged)
 		flags |= MDX_TF_DAMAGED;
 	if (t->has_picture) {
-		cover = embedded_cover(md, s, s->path);
+		bool retry;
+		cover = embedded_cover(md, s, s->path, &retry);
 		if (cover)
 			flags |= MDX_TF_COVER_EMBEDDED;
+		else if (retry)
+			flags |= MDX_TF_RETRY;
 	}
 	if (!cover) {
 		cover = folder_cover(md, s);
@@ -504,6 +531,10 @@ static int finish(struct mediad *md) {
 	md->generation = now.h.generation;
 	md_queue_remap(md, remap.ids);
 	md_free(remap.ids);
+	/* There was no index to find its songs in at the start, or their drive was out. */
+	if ((md->queue_unread || (md->queue_held && md_queue_back(md))) &&
+	        md_queue_load(md) == MEDIAD_EOK)
+		md_notify_now(md);
 	if (md->cfg.events && md->cfg.events->library_changed)
 		md->cfg.events->library_changed(
 		        md->cfg.events_ctx, md->generation, now.h.count[MDX_T_TRACKS]);

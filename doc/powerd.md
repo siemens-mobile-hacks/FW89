@@ -305,7 +305,8 @@ charge-only mode with one. A reading below 2500 mV is taken as a broken measurem
 
 **Switch-off** (`POWERD_REQ_POWEROFF` from the UI, or powerd's own reasons), in this order:
 
-1. Vibration off, `POWERD_EVT_SHUTDOWN`, Bluetooth off, and on a request the radio off.
+1. Charging stopped, since nothing supervises it from here on, vibration off, `POWERD_EVT_SHUTDOWN`,
+   Bluetooth off, and on a request the radio off.
 2. For powerd's own reasons, 1 s for the UI's shutdown screen.
 3. audiod stopped.
 4. What a PC wrote to the USB drive saved (`storaged_usb_finish()`, at most 3 minutes).
@@ -325,8 +326,17 @@ screen shows the steps in this order: "Stopping audio" while the UI stops audiod
 something is playing or paused), then "Saving files"; it draws that last frame and then asks powerd.
 For powerd's own reasons the UI can draw only once and shows the first step that applies.
 
-powerd gives its watchdog heartbeat before each of these steps: each has a limit below the
-watchdog's 10 s, but several slow ones together don't.
+**Time limit** (`off_limit.h`): a write on a full `/data` can take the file system many seconds. So
+the steps before "sync" have 12 s together, and the saving and `sync()` 12 s more; the USB drive's
+data has its own limit. A thread at 216 gives the heartbeats of every
+watchdog client meanwhile, since the UI may be waiting for the same file system. When a limit
+passes, it logs "files not saved in 12000 ms, going on" and does step 6 (or the restart) itself.
+`power_off()` stops the flash writes first, so what was saved before stays whole; a file being
+written keeps its old version (`lib/safefile`). The SGOLD's powerd has one 12 s limit for its steps,
+and so has the UI where it switches off without powerd (the S66's RAM image).
+
+The UI saves the battery history on a thread of its own and waits 2 s at most for it before it asks
+powerd.
 
 **Restart** (`POWERD_REQ_RESTART`, *Restart* in the END menu; `fw89 restart` on the debug console
 without powerd): the same steps with "Restarting…" on the UI's screen (`powerd_shutdown`'s `restart`
@@ -342,8 +352,8 @@ cable that is in for the start reason, so the phone comes back in normal mode; a
 the start minimum still gives charge-only mode, or a switch-off without a supply. Console:
 `powerd: restart request`, `powerd: sync`, `power: restart`.
 
-**Update** (`POWERD_REQ_UPDATE`, an `.upd89` file installed from Files): refused below 30 % without a
-charger, else the restart's steps with the radio off, then the updater in place of the reset
+**Update** (`POWERD_REQ_UPDATE`, an `.upd89` file installed from Files): refused below 30 %, with a
+charger too, else the restart's steps with the radio off, then the updater in place of the reset
 ([updates.md](updates.md)).
 
 ## Backlight, keypad lock, sleep
@@ -621,7 +631,8 @@ would clear the latch.
 The serial port is the charger's connector, so a charge can't be followed on the console. The
 phone's screen shows it instead ([ui/README.md](ui/README.md), "Charging diagnostics"):
 - **opening it:** in charge-only mode, the centre key on the charging screen; with the phone on,
-  `*#2427#` (C-H-A-R) in the dialler. The right softkey, the centre key or END goes back;
+  `*#2427#` (C-H-A-R) in the dialler. The right softkey, the centre key or END goes back,
+  Up and Down scroll;
 - **refresh:** every 5 s;
 - **the lines:**
   - the state and its reason;
@@ -798,8 +809,9 @@ Debug builds only:
 - `test/emu/sgold_battery.py` (S66, S65, CX70): low, empty, a charger that cancels the switch-off, and
   the switch-off. The rules alone are in `test/host/powerd/test_sgold_low.c`.
 - `test/emu/disk_fill_test.py` (`disk-fill`): powerd's longest heartbeat gap stays under 2.5 s while
-  `fw89 fs -p 100 fill` fills `/data`, and on the S66 a key still answers after an OBEX push larger
-  than `/data`.
+  `fw89 fs -p 100 fill` fills `/data`, the phone switches off in time with `/data` full, and on the
+  S66 a key still answers after an OBEX push larger than `/data`. `--own` (`disk-fill-own`) does it on
+  FW89's own drive, which must also mount nearly full and take files to the end.
 - `test/emu/powerd_test.py` (in `scripts/check.sh`): the gauge for the emulated voltage, the status,
   backlight timeout and dimming on the PMIC trace, the DSP gating, the keypad lock, a dark key,
   settings kept over a reset, a faked charger, faked low and empty levels (empty at the cut-off) to

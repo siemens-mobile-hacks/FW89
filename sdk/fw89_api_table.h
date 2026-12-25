@@ -10,7 +10,7 @@
 
 #include <fw89/fw89.h>
 
-#define FW89_API_COUNT 310
+#define FW89_API_COUNT 350
 
 struct fw89_api {
 	unsigned version; /* FW89_API_VERSION */
@@ -325,6 +325,46 @@ struct fw89_api {
 	unsigned (*fw89_theme_selected)(bool *light);
 	int (*fw89_theme_apply)(unsigned index, bool light);
 	int (*fw89_theme_lookup)(const char *token, uint32_t *argb);
+	unsigned (*fw89_alarms_get)(struct fw89_alarm *out);
+	int (*fw89_alarms_set)(const struct fw89_alarm *alarms, unsigned count);
+	void (*fw89_alarm_options_get)(struct fw89_alarm_options *out);
+	int (*fw89_alarm_options_set)(const struct fw89_alarm_options *options);
+	long (*fw89_alarm_next)(void);
+	int (*fw89_profile_current)(void);
+	int (*fw89_profile_use)(int id, unsigned minutes);
+	unsigned (*fw89_profile_left)(void);
+	int (*fw89_profile_get)(int id, struct fw89_profile *out);
+	int (*fw89_profile_set)(int id, const struct fw89_profile *profile);
+	const char *(*fw89_profile_name)(int id);
+	void (*fw89_ringtone_get)(int use, char *buf, size_t len);
+	int (*fw89_ringtone_set)(int use, const char *tone);
+	void (*fw89_ringtone_name)(const char *tone, char *buf, size_t len);
+	int (*fw89_ringtone_try)(const char *tone, unsigned level);
+	void (*fw89_ringtone_stop)(void);
+	fw89_screen *(*fw89_ringtone_pick)(fw89_app *app, int use);
+	int (*fw89_contact_count)(void);
+	uint32_t (*fw89_contact_generation)(void);
+	int (*fw89_contact_search)(const char *query, uint32_t *ids, unsigned max);
+	int (*fw89_contact_get)(uint32_t id, struct fw89_contact *out);
+	int (*fw89_contact_save)(struct fw89_contact *c);
+	int (*fw89_contact_delete)(uint32_t id);
+	int (*fw89_contact_find)(const char *number, char *name, size_t len, uint32_t *id);
+	int (*fw89_contact_export)(const char *path);
+	int (*fw89_contact_set_aside)(char *path, size_t len);
+	fw89_screen *(*fw89_contact_pick)(fw89_app *app, const struct fw89_contact_pick *def, void *ctx);
+	void (*fw89_ima_encode)(int *state, const int16_t *pcm, uint8_t *out);
+	int (*fw89_telephony_unblock)(const char *puk, const char *new_pin);
+	int (*fw89_time_sync_start)(void);
+	int (*fw89_time_sync_result)(void);
+	void (*fw89_dial)(const char *number);
+	fw89_contact_job *(*fw89_contact_import_start)(const char *path);
+	int (*fw89_contact_import_step)(fw89_contact_job *job, unsigned ms, struct fw89_contact_import *out);
+	void (*fw89_contact_import_cancel)(fw89_contact_job *job);
+	bool (*fw89_sms_held)(void);
+	void (*fw89_format_when)(char *buf, size_t len, uint32_t when, bool full);
+	fw89_screen *(*fw89_number_push)(fw89_app *app, const struct fw89_editor_def *def, void *ctx);
+	int (*fw89_editor_text)(fw89_screen *s, char *buf, size_t len);
+	int (*fw89_alarm_ring)(const char *label);
 };
 
 /* The firmware's table (sdk/src/api_table.c). */
@@ -642,4 +682,44 @@ struct fw89_api {
 		fw89_theme_selected, \
 		fw89_theme_apply, \
 		fw89_theme_lookup, \
+		fw89_alarms_get, \
+		fw89_alarms_set, \
+		fw89_alarm_options_get, \
+		fw89_alarm_options_set, \
+		fw89_alarm_next, \
+		fw89_profile_current, \
+		fw89_profile_use, \
+		fw89_profile_left, \
+		fw89_profile_get, \
+		fw89_profile_set, \
+		fw89_profile_name, \
+		fw89_ringtone_get, \
+		fw89_ringtone_set, \
+		fw89_ringtone_name, \
+		fw89_ringtone_try, \
+		fw89_ringtone_stop, \
+		fw89_ringtone_pick, \
+		fw89_contact_count, \
+		fw89_contact_generation, \
+		fw89_contact_search, \
+		fw89_contact_get, \
+		fw89_contact_save, \
+		fw89_contact_delete, \
+		fw89_contact_find, \
+		fw89_contact_export, \
+		fw89_contact_set_aside, \
+		fw89_contact_pick, \
+		fw89_ima_encode, \
+		fw89_telephony_unblock, \
+		fw89_time_sync_start, \
+		fw89_time_sync_result, \
+		fw89_dial, \
+		fw89_contact_import_start, \
+		fw89_contact_import_step, \
+		fw89_contact_import_cancel, \
+		fw89_sms_held, \
+		fw89_format_when, \
+		fw89_number_push, \
+		fw89_editor_text, \
+		fw89_alarm_ring, \
 	}

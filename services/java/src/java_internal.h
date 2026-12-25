@@ -18,6 +18,9 @@ struct bus;
    at least JAVA_VM_STACK_BYTES.
  */
 int vm_run(struct bus *bus, const char *path, const char *main);
+/* Before the thread of a run is made: forgets the stop and the events of the run before. A stop or
+   an exit request from here on is for the run to come, even before vm_run() is called. */
+void vm_prepare(void);
 /* Asks the running VM to stop. */
 void vm_stop(void);
 /* Whether the run's screen is in front (JAVA_REQ_SHOWN): it sets javad's CPU floor while a
@@ -49,9 +52,10 @@ void midp_event_post(const struct midp_event *ev);
 void midp_exit_post(void);
 /* Wakes the VM's thread (a stop request too). Any thread. */
 void midp_wake(void);
-/* Names the MIDlet suite (the jar's name without ".jar") for its record stores' directory.
-   Before the VM starts. */
-void midp_set_suite(const char *name);
+/* Names the MIDlet suite (the jar's name without ".jar", and with it) for its record stores'
+   directory; both empty for a CLDC program, which gets none of the natives. Before the VM
+   starts. */
+void midp_set_suite(const char *name, const char *file);
 /* True once an exit request was queued since the VM started. */
 bool midp_exit_requested(void);
 /* Drops the events of a finished run. */

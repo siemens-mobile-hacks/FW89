@@ -48,7 +48,7 @@ void gfx_fill(int32_t *px, int scan, int x0, int y0, int x1, int y1, uint32_t ar
 
 bool gfx_blit_inside(int x0, int y0, int x1, int y1, int sp, int du, int dv, int len) {
 	if (x1 <= x0 || y1 <= y0)
-		return true;
+		return false;
 	int64_t ex = (int64_t)(x1 - 1 - x0) * du, ey = (int64_t)(y1 - 1 - y0) * dv;
 	int64_t lo = sp + (ex < 0 ? ex : 0) + (ey < 0 ? ey : 0);
 	int64_t hi = sp + (ex > 0 ? ex : 0) + (ey > 0 ? ey : 0);

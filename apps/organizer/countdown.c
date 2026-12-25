@@ -1,4 +1,5 @@
 /* SPDX-License-Identifier: MIT */
+#include <fw89/alarm.h>
 #include <fw89/timer.h>
 #include <fw89/ui.h>
 #include <errno.h>
@@ -38,7 +39,8 @@ static void expired(void *ctx) {
 	timer.finished = true;
 	timer.remaining = 0;
 	fw89_screen_rebuild(view);
-	fw89_toast(fw89_tr("utility.timer_finished"), FW89_ICON_TIMER);
+	if (fw89_alarm_ring(fw89_tr("countdown.name")) != 0)
+		fw89_toast(fw89_tr("utility.timer_finished"), FW89_ICON_TIMER);
 }
 
 static void stop(void) {

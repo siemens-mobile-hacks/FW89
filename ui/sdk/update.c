@@ -165,7 +165,51 @@ int fw89_update_read(const char *path, struct fw89_update_info *out, const char 
 
 struct page {
 	lv_obj_t *screen, *status, *text, *bar;
+	lv_obj_t *counts;                 /* the rows under the text while writing */
+	lv_obj_t *digits;                 /* the updater's 0 to 9 and point, on a screen of their own */
+	lv_obj_t *glyph[UPDATER_GLYPHS];
+	int32_t digit_w, digit_h;
+	lv_obj_t *after[UPDATER_NUMBERS]; /* what a number stands before */
 };
+
+static void build_digits(struct page *p) {
+	p->digits = ui_box(ui_box(NULL)); /* a screen always has the display's size */
+	ui_set_bg(p->digits, UI_C_BG, LV_OPA_COVER);
+	p->digit_w = 0;
+	p->digit_h = ui_line(UI_T_CAPTION);
+	for (int i = 0; i < UPDATER_GLYPHS; i++) {
+		char c[2] = {(char)('0' + i), 0};
+		p->glyph[i] = ui_label(p->digits, UI_T_CAPTION, UI_C_TEXT, i < 10 ? c : ui_tr("ui.decimal"));
+		lv_obj_set_pos(p->glyph[i], 0, i * p->digit_h);
+	}
+	lv_obj_update_layout(p->digits);
+	for (int i = 0; i < UPDATER_GLYPHS; i++)
+		p->digit_w = LV_MAX(p->digit_w, lv_obj_get_width(p->glyph[i]));
+	lv_obj_set_size(p->digits, p->digit_w, UPDATER_GLYPHS * p->digit_h);
+}
+
+/* Room for the number BYTES in MB. */
+static int32_t number_width(const struct page *p, uint32_t bytes) {
+	return (bytes >= 100u << 20 ? 4 : bytes >= 10u << 20 ? 3 : 2) * p->digit_w +
+	       lv_obj_get_width(p->glyph[UPDATER_GLYPHS - 1]);
+}
+
+static void build_counts(struct page *p) {
+	static const char *const labels[] = {
+	        [UPDATER_NUMBER_WRITTEN] = "update.written", [UPDATER_NUMBER_SAME] = "update.same"};
+	p->counts = ui_box(p->status);
+	lv_obj_set_size(p->counts, UI_SCREEN_W - 4 * UI_PAD, 2 * p->digit_h);
+	lv_obj_align(p->counts, LV_ALIGN_BOTTOM_MID, 0, 0);
+	for (int i = UPDATER_NUMBER_WRITTEN; i <= UPDATER_NUMBER_SAME; i++) {
+		int32_t y = (i - UPDATER_NUMBER_WRITTEN) * p->digit_h;
+		char unit[16];
+		lv_obj_align(ui_label(p->counts, UI_T_CAPTION, UI_C_TEXT2, ui_tr(labels[i])),
+		        LV_ALIGN_TOP_LEFT, 0, y);
+		snprintf(unit, sizeof(unit), " %s", ui_tr("ui.size_units.2"));
+		p->after[i] = ui_label(p->counts, UI_T_CAPTION, UI_C_TEXT2, unit);
+		lv_obj_align(p->after[i], LV_ALIGN_TOP_RIGHT, 0, y);
+	}
+}
 
 static lv_obj_t *paragraph(lv_obj_t *o, enum ui_type t, enum ui_color c, const char *text) {
 	lv_obj_t *l = ui_label(o, t, c, text);
@@ -176,6 +220,7 @@ static lv_obj_t *paragraph(lv_obj_t *o, enum ui_type t, enum ui_color c, const c
 
 static void build_page(struct page *p, const struct upd89 *u) {
 	char name[100];
+	build_digits(p);
 	p->screen = ui_box(NULL);
 	lv_obj_set_size(p->screen, UI_SCREEN_W, UI_SCREEN_H);
 	ui_set_bg(p->screen, UI_C_BG, LV_OPA_COVER);
@@ -188,12 +233,17 @@ static void build_page(struct page *p, const struct upd89 *u) {
 	lv_obj_t *warning = paragraph(p->screen, UI_T_CAPTION, UI_C_TEXT2, ui_tr("update.keep_on"));
 	ui_label_wrap(warning, 3);
 	lv_obj_align(warning, LV_ALIGN_BOTTOM_MID, 0, -UI_SPACE_M);
-	fw89_format_size(name, sizeof(name), u->total);
-	lv_obj_t *size = paragraph(p->screen, UI_T_CAPTION, UI_C_TEXT2, name);
-	lv_obj_align_to(size, warning, LV_ALIGN_OUT_TOP_MID, 0, -UI_SPACE_S);
+	/* In MB even when it is small, as the numbers are. */
+	uint32_t tenths = (uint32_t)((u->total * 10ull + (1u << 19)) >> 20);
+	snprintf(name, sizeof(name), " / %u%s%u %s", (unsigned)(tenths / 10), ui_tr("ui.decimal"),
+	        (unsigned)(tenths % 10), ui_tr("ui.size_units.2"));
+	lv_obj_t *size = ui_label(p->screen, UI_T_CAPTION, UI_C_TEXT2, name);
+	p->after[UPDATER_NUMBER_CHECKED] = size;
+	lv_obj_align_to(size, warning, LV_ALIGN_OUT_TOP_MID, number_width(p, u->total) / 2, -UI_SPACE_S);
 	p->bar = ui_box(p->screen);
 	lv_obj_set_size(p->bar, UI_SCREEN_W - 4 * UI_PAD, BAR_H);
-	lv_obj_align_to(p->bar, size, LV_ALIGN_OUT_TOP_MID, 0, -UI_SPACE_XS);
+	lv_obj_update_layout(p->screen);
+	lv_obj_align(p->bar, LV_ALIGN_TOP_MID, 0, lv_obj_get_y(size) - UI_SPACE_XS - BAR_H);
 	lv_obj_update_layout(p->screen);
 	int32_t top = lv_obj_get_y2(what) + UI_SPACE_S, end = lv_obj_get_y(p->bar) - UI_SPACE_S;
 	p->status = ui_box(p->screen);
@@ -202,6 +252,31 @@ static void build_page(struct page *p, const struct upd89 *u) {
 	ui_set_bg(p->status, UI_C_BG, LV_OPA_COVER);
 	p->text = paragraph(p->status, UI_T_BODY, UI_C_TEXT, "");
 	ui_label_wrap(p->text, (end - top) / ui_line(UI_T_BODY));
+	build_counts(p);
+}
+
+/* The status part as picture ID has it. */
+static void set_status(struct page *p, enum updater_picture_id id, const char *text) {
+	bool counts = id == UPDATER_PICTURE_WRITING || id == UPDATER_PICTURE_DONE;
+	lv_label_set_text(p->text, text);
+	lv_obj_set_hidden(p->counts, !counts);
+	lv_obj_align(p->text, LV_ALIGN_CENTER, 0, counts ? -p->digit_h : 0);
+	lv_obj_update_layout(p->screen);
+}
+
+static void place_numbers(const struct page *p, uint32_t total, struct updater_request *r) {
+	for (int i = 0; i < UPDATER_NUMBERS; i++) {
+		lv_area_t a;
+		int32_t w = number_width(p, total);
+		lv_obj_get_coords(p->after[i], &a);
+		r->number[i] =
+		        (struct updater_number){.x = (uint16_t)(a.x1 - w), .y = (uint16_t)a.y1, .w = (uint16_t)w};
+	}
+	r->number_bg = lv_color_to_u16(ui_color(UI_C_BG));
+	r->digits.w = (uint16_t)p->digit_w;
+	r->digits.h = (uint16_t)p->digit_h;
+	for (int i = 0; i < UPDATER_GLYPHS; i++)
+		r->digits.advance[i] = (uint8_t)lv_obj_get_width(p->glyph[i]);
 }
 
 static bool draw(lv_obj_t *o, uint8_t *px, uint32_t w, uint32_t h) {
@@ -231,7 +306,10 @@ static struct updater_request *build_request(const struct upd89 *u, uint32_t fil
 	size_t at = (sizeof(struct updater_request) + LV_DRAW_BUF_ALIGN - 1) & ~(LV_DRAW_BUF_ALIGN - 1u);
 	const size_t screen = (row * UI_SCREEN_H + LV_DRAW_BUF_ALIGN - 1) & ~(LV_DRAW_BUF_ALIGN - 1u);
 	const size_t part = (row * strip + LV_DRAW_BUF_ALIGN - 1) & ~(LV_DRAW_BUF_ALIGN - 1u);
-	*capacity = at + screen + (UPDATER_PICTURES - 1) * part + runs * sizeof(struct updater_run);
+	const uint32_t digits_h = (uint32_t)(UPDATER_GLYPHS * page.digit_h);
+	const size_t digits = ((uint32_t)page.digit_w * 2 * digits_h + 3) & ~(size_t)3;
+	*capacity = at + screen + (UPDATER_PICTURES - 1) * part + digits +
+	            runs * sizeof(struct updater_run);
 	struct updater_request *r = *capacity > UPDATER_REQUEST_MAX
 	                                    ? NULL
 	                                    : aligned_alloc(32, (*capacity + 31) & ~(size_t)31);
@@ -240,15 +318,19 @@ static struct updater_request *build_request(const struct upd89 *u, uint32_t fil
 		memset(r, 0, sizeof(*r));
 	for (int i = 0; ok && i < UPDATER_PICTURES; i++) {
 		bool whole = i == UPDATER_PICTURE_SCREEN;
-		lv_label_set_text(page.text, ui_tr(messages[i]));
-		lv_obj_center(page.text);
-		lv_obj_update_layout(page.screen);
+		set_status(&page, (enum updater_picture_id)i, ui_tr(messages[i]));
 		r->picture[i] = (struct updater_picture){.y = whole ? 0 : (uint16_t)lv_obj_get_y(page.status),
 		        .w = (uint16_t)w,
 		        .h = whole ? UI_SCREEN_H : (uint16_t)strip,
 		        .px = (uint32_t)at};
 		ok = draw(whole ? page.screen : page.status, (uint8_t *)r + at, w, r->picture[i].h);
 		at += whole ? screen : part;
+	}
+	if (ok) {
+		place_numbers(&page, u->total, r);
+		r->digits.px = (uint32_t)at;
+		ok = draw(page.digits, (uint8_t *)r + at, (uint32_t)page.digit_w, digits_h);
+		at += digits;
 	}
 	if (ok) {
 		r->runs = (uint32_t)at;
@@ -269,6 +351,7 @@ static struct updater_request *build_request(const struct upd89 *u, uint32_t fil
 			        .deflated = u->file[i].deflated};
 	}
 	lv_obj_delete(page.screen);
+	lv_obj_delete(lv_obj_get_parent(page.digits));
 	if (!ok) {
 		free(r);
 		r = NULL;
@@ -312,6 +395,7 @@ int fw89_update_install(const char *path, const char **why) {
 	/* powerd is slow to answer, but has the request. */
 	if (ret == -ETIMEDOUT)
 		ret = 0;
+	static_assert(POWERD_UPDATE_PERCENT == 30, "update.battery names the level");
 	*why = ui_tr(ret == -EAGAIN ? "update.battery" : "update.cant_start");
 out:
 	free(u);

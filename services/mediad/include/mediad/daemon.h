@@ -37,6 +37,7 @@ struct mediad_daemon_config {
 	int priority;                    /* SCHED_FIFO priority of the thread; 0 inherits */
 	const char *settings_dir;        /* NULL: FW89_VAR_SETTINGS */
 	bool (*card_away)(void);         /* whether a PC has the card at the start; may be NULL */
+	bool (*card_in_use)(void);       /* whether a file on the card is open; may be NULL */
 };
 
 /* Starts the thread; returns once it serves requests. 0 or a negative errno. */
@@ -47,7 +48,9 @@ void mediad_stop(void);
 /* The defaults of the firmware: /card, /data/music and the phone's own sound folder (/data is
  * its FFS, D68: the stock keeps music and ringtones in Sounds), the cache in FW89_VAR_CACHE
  * (D113). */
-#define MEDIAD_ROOT_CARD    "/card"
+#ifndef MEDIAD_ROOT_CARD /* a host test has a folder for it */
+#define MEDIAD_ROOT_CARD "/card"
+#endif
 #define MEDIAD_ROOT_DATA    "/data/music"
 #define MEDIAD_ROOT_SOUNDS  "/data/Sounds"
 #define MEDIAD_CACHE_DIR    FW89_VAR_CACHE "/mediad"

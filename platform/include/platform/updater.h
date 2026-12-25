@@ -56,6 +56,27 @@ struct updater_picture {
 	uint32_t px;         /* offset of w x h RGB565 pixels, 4-byte aligned */
 };
 
+/* What the updater counts while it writes, in tenths of a MB. WRITTEN and SAME are on the pictures
+   WRITING and DONE only. */
+enum updater_number_id {
+	UPDATER_NUMBER_CHECKED, /* of the update: written or already there */
+	UPDATER_NUMBER_WRITTEN,
+	UPDATER_NUMBER_SAME, /* already there */
+	UPDATER_NUMBERS,
+};
+
+struct updater_number {
+	uint16_t x, y, w; /* where it goes, right-aligned */
+};
+
+/* 0 to 9 and the decimal point, one below the other: w x h RGB565 pixels each. */
+#define UPDATER_GLYPHS 11
+struct updater_digits {
+	uint16_t w, h; /* w 0: none */
+	uint8_t advance[UPDATER_GLYPHS];
+	uint32_t px; /* offset, 4-byte aligned */
+};
+
 struct updater_request {
 	uint32_t magic;
 	uint32_t size;  /* of the whole request */
@@ -73,6 +94,9 @@ struct updater_request {
 	struct updater_picture picture[UPDATER_PICTURES];
 	uint16_t bar_x, bar_y, bar_w, bar_h;
 	uint16_t bar_on, bar_off; /* RGB565 */
+	uint16_t number_bg;       /* RGB565 */
+	struct updater_number number[UPDATER_NUMBERS];
+	struct updater_digits digits;
 };
 
 /* What an update may hold on this phone (upd89/upd89.h). */

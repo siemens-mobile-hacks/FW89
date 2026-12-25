@@ -8,8 +8,9 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "charset.h"
 #include "html.h"
-#include "url.h"
+#include <fw89/system/url.h>
 
 static int failures;
 
@@ -136,6 +137,15 @@ static void test_join(void) {
 	CHECK_STR(out.path, "/dir/a/");
 	CHECK(url_join(&out, &base, "..") == 0);
 	CHECK_STR(out.path, "/");
+	CHECK(url_join(&out, &base, "mailto:me@h") == -EINVAL);
+	CHECK(url_join(&out, &base, " Tel:1") == -EINVAL);
+	/* No scheme: the colon is a later part's, or no letter comes first. */
+	CHECK(url_join(&out, &base, "./a:b") == 0);
+	CHECK_STR(out.path, "/dir/a:b");
+	CHECK(url_join(&out, &base, "?t=1:2") == 0);
+	CHECK_STR(out.path, "/dir/page.html?t=1:2");
+	CHECK(url_join(&out, &base, "1:2") == 0);
+	CHECK_STR(out.path, "/dir/1:2");
 	CHECK(url_join(&out, &base, "../../x") == 0);
 	CHECK_STR(out.path, "/x");
 	CHECK(url_join(&out, &base, "q?y=../z#f") == 0);
@@ -260,6 +270,19 @@ static void test_html(void) {
 		free(t);
 	}
 	{
+		/* Spaces around "=" are allowed; what isn't http takes no number. */
+		const char *d = "<a href = \"/a\">x</a> <a href=\n'/b' >y</a> <a name href=/c>z</a>"
+		                "<a href='mailto:me@h'>m</a><a href='tel:+49'>t</a>"
+		                "<a href='javascript:void(0)'>j</a>";
+		t = html_to_text(d, strlen(d), &base, &links, NULL, NULL);
+		CHECK_STR(t, "x [1] y [2] z [3]mtj");
+		CHECK(links.count == 3);
+		CHECK_STR(links.link[0].url, "http://h/a");
+		CHECK_STR(links.link[1].url, "http://h/b");
+		CHECK_STR(links.link[2].url, "http://h/c");
+		free(t);
+	}
+	{
 		/* A link list alone, no text before it. */
 		const char *d = "<a href='/l'>x</a>";
 
@@ -291,7 +314,59 @@ static void test_html(void) {
 	}
 }
 
+/* Pages in the encodings of their time, by header, by <meta> and unsaid. */
+static void test_charset(void) {
+	static const char want[] =
+	        "\xD0\x9F\xD1\x80\xD0\xB8\xD0\xB2\xD0\xB5\xD1\x82 \xD1\x91"; /* Привет ё */
+	static const char cp1251[] = "\xCF\xF0\xE8\xE2\xE5\xF2 \xB8",
+	                  koi8[] = "\xF0\xD2\xC9\xD7\xC5\xD4 \xA3";
+	static const struct {
+		const char *type, *head, *text, *want;
+	} pages[] = {
+	        {"text/html; charset=windows-1251", "", cp1251, want},
+	        {"text/plain;charset=\"CP1251\"", "", cp1251, want},
+	        {"text/html; charset=KOI8-R", "", koi8, want},
+	        {"text/html; charset=koi8-u", "", "\xA4\xA6", "\xD1\x94\xD1\x96"},
+	        {"text/html",
+	                "<html><META http-equiv=\"Content-Type\" content=\"text/html; "
+	                "charset=koi8-r\">",
+	                koi8, want},
+	        {"text/html", "<meta name=a><meta charset='windows-1251'>", cp1251, want},
+	        {"text/html", "", cp1251, want},
+	        {"text/html", "", want, want},
+	        {"text/html; charset=utf-8", "", want, want},
+	        {"text/html; charset=iso-8859-1", "", "caf\xE9 \x80", "caf\xC3\xA9 \xE2\x82\xAC"},
+	        {"text/html; charset=gb2312", "", want, want}, /* it is UTF-8, whatever it says */
+	        {"text/html; charset=gb2312", "", "plain", "plain"},
+	        {"text/html; charset=gb2312", "", "\xC4\xE3", NULL},
+	};
+	for (size_t i = 0; i < sizeof(pages) / sizeof(pages[0]); i++) {
+		char unknown[CHARSET_NAME_MAX];
+		size_t head = strlen(pages[i].head), len = head + strlen(pages[i].text);
+		char *body = malloc(len + 1);
+		snprintf(body, len + 1, "%s%s", pages[i].head, pages[i].text);
+		char *text = charset_utf8(body, &len, pages[i].type, true, unknown);
+		if (!pages[i].want) {
+			CHECK(!text);
+			CHECK_STR(unknown, "gb2312");
+			free(body);
+			continue;
+		}
+		CHECK(text && text[len] == 0 && strlen(text) == len);
+		CHECK_STR(text ? text + head : "", pages[i].want);
+		free(text);
+	}
+	/* The <meta> of a text that isn't HTML is its text. */
+	char unknown[CHARSET_NAME_MAX];
+	char *body = strdup("<meta charset=koi8-r>\xCF");
+	size_t len = strlen(body);
+	body = charset_utf8(body, &len, "text/plain", false, unknown);
+	CHECK_STR(body, "<meta charset=koi8-r>\xD0\x9F");
+	free(body);
+}
+
 int main(void) {
+	test_charset();
 	test_parse();
 	test_join();
 	test_html();

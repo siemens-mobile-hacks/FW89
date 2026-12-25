@@ -133,7 +133,7 @@ start = 0xA1C00000         # whole erase blocks inside the data region, no overl
 blocks = 222
 ids = 0xFFFA               # 0x10-0xFFFF
 first = 32                 # optional: the first block used, below `blocks`
-records = 128              # optional, 16-2048: index slots a block (default sieffs's)
+records = 256              # optional, 16-2048: records a block the index has room for (default by size)
 chunk = 2048               # a power of two, 256-4096
 
 [battery]                  # required: the gauge (doc/hw/battery.md facts 15-19)

@@ -8,10 +8,11 @@
 enable_language(C)
 set(BROWSER_SANITIZE -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer)
 
-add_executable(test_browser test_browser.c "${FW89_ROOT}/apps/browser/url.c"
+add_executable(test_browser test_browser.c "${FW89_ROOT}/apps/browser/charset.c"
+	"${FW89_ROOT}/apps/browser/url.c"
 	"${FW89_ROOT}/apps/browser/html.c")
 set_target_properties(test_browser PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
-target_include_directories(test_browser PRIVATE "${FW89_ROOT}/apps/browser")
+target_include_directories(test_browser PRIVATE "${FW89_ROOT}/sdk/include" "${FW89_ROOT}/apps/browser")
 target_compile_definitions(test_browser PRIVATE _POSIX_C_SOURCE=200809L _DEFAULT_SOURCE)
 target_compile_options(test_browser PRIVATE -g -O1 -Wall -Wextra -Wpedantic -Wshadow -Werror
 	${BROWSER_SANITIZE})
@@ -45,14 +46,42 @@ target_compile_definitions(test_fetch PRIVATE _POSIX_C_SOURCE=200809L _DEFAULT_S
 	TLS_FIXTURES="${TLS_FIXTURES}")
 target_compile_options(test_fetch PRIVATE -g -O1 -Wall -Wextra -Wpedantic -Wshadow -Werror
 	${BROWSER_SANITIZE})
-target_link_options(test_fetch PRIVATE ${BROWSER_SANITIZE} -Wl,--wrap=time)
+target_link_options(test_fetch PRIVATE ${BROWSER_SANITIZE} -Wl,--wrap=time,--wrap=send)
 find_package(Threads REQUIRED)
 target_link_libraries(test_fetch PRIVATE fw89_mbedtls Threads::Threads)
 add_test(NAME apps.test_fetch COMMAND test_fetch)
-set_tests_properties(apps.test_fetch PROPERTIES ENVIRONMENT TIMEOUT 120
+set_tests_properties(apps.test_fetch PROPERTIES TIMEOUT 120 ENVIRONMENT
+	"ASAN_OPTIONS=detect_leaks=1:exitcode=99;UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1:exitcode=98")
+
+add_executable(test_tls_memory test_tls_memory.c ${FW89_TLS_ROOTS_C})
+set_target_properties(test_tls_memory PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+target_include_directories(test_tls_memory PRIVATE "${FW89_ROOT}/sdk/include"
+	"${FW89_ROOT}/platform/include" "${CMAKE_CURRENT_BINARY_DIR}")
+target_compile_definitions(test_tls_memory PRIVATE _POSIX_C_SOURCE=200809L _DEFAULT_SOURCE)
+target_compile_options(test_tls_memory PRIVATE -g -O1 -Wall -Wextra -Wshadow -Werror
+	${BROWSER_SANITIZE})
+target_link_options(test_tls_memory PRIVATE ${BROWSER_SANITIZE} -Wl,--wrap=calloc)
+target_link_libraries(test_tls_memory PRIVATE fw89_mbedtls Threads::Threads)
+add_test(NAME apps.test_tls_memory COMMAND test_tls_memory)
+set_tests_properties(apps.test_tls_memory PROPERTIES ENVIRONMENT
 	"ASAN_OPTIONS=detect_leaks=1:exitcode=99;UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1:exitcode=98")
 
 add_test(NAME apps.tls_roots_check COMMAND "${FW89_PYTHON}" "${FW89_ROOT}/tools/tls/gen_roots.py"
 	--check)
 add_test(NAME apps.tls_fixtures_check COMMAND "${FW89_PYTHON}"
 	"${FW89_ROOT}/test/fixtures/tls/gen.py" --check)
+
+add_executable(test_catalog test_catalog.c "${FW89_ROOT}/ui/sdk/catalog.c"
+	"${FW89_ROOT}/ui/theme/json.c")
+target_include_directories(test_catalog PRIVATE "${FW89_ROOT}/ui/include" "${FW89_ROOT}/sdk/include")
+target_compile_options(test_catalog PRIVATE -Wall -Wextra -Werror ${BROWSER_SANITIZE})
+target_link_options(test_catalog PRIVATE ${BROWSER_SANITIZE})
+target_link_libraries(test_catalog PRIVATE fw89_text)
+add_test(NAME apps.test_catalog COMMAND test_catalog)
+
+add_executable(test_download test_download.c)
+target_include_directories(test_download PRIVATE "${FW89_ROOT}/sdk/include")
+target_compile_options(test_download PRIVATE -Wall -Wextra -Werror ${BROWSER_SANITIZE})
+target_link_options(test_download PRIVATE ${BROWSER_SANITIZE})
+target_link_libraries(test_download PRIVATE fw89_mbedtls)
+add_test(NAME apps.test_download COMMAND test_download)

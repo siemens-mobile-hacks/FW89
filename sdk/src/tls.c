@@ -343,9 +343,13 @@ static int tls_send(void *ctx, const unsigned char *buf, size_t len) {
 
 /* --- Errors --------------------------------------------------------------------------------- */
 
+/* Mbed TLS adds a low-level code, the cause, to a high-level one (mbedtls/error.h). */
 static bool memory_failed(int code) {
+	int cause = -(-code & 0x7F);
+	if (cause == MBEDTLS_ERR_MPI_ALLOC_FAILED || cause == MBEDTLS_ERR_ASN1_ALLOC_FAILED)
+		return true;
 	return code == MBEDTLS_ERR_SSL_ALLOC_FAILED || code == MBEDTLS_ERR_X509_ALLOC_FAILED ||
-	       code == MBEDTLS_ERR_ECP_ALLOC_FAILED || code == MBEDTLS_ERR_MPI_ALLOC_FAILED ||
+	       code == MBEDTLS_ERR_ECP_ALLOC_FAILED || code == MBEDTLS_ERR_MD_ALLOC_FAILED ||
 	       code == MBEDTLS_ERR_PK_ALLOC_FAILED || code == MBEDTLS_ERR_CIPHER_ALLOC_FAILED;
 }
 
@@ -448,25 +452,23 @@ int fw89_tls_trust(const uint8_t *der, size_t len) {
 	return ret;
 }
 
-/* The bundle and the trusted roots as one chain. A root the library can't parse is left out:
-   the bundle has all it can (tools/tls checks that), and a refused root was checked when it was
-   trusted. */
+/* The bundle and the trusted roots as one chain. Each of them is known to parse (tools/tls checks
+   the bundle, fw89_tls_trust the others), so a failure is memory, whatever the code: a chain
+   without that root would refuse its sites. */
 static int parse_roots(struct roots *r) {
 	const uint8_t *p = fw89_tls_roots_der;
-	int ret = 0;
 
-	for (unsigned i = 0; i < fw89_tls_roots_count && !ret; i++) {
+	for (unsigned i = 0; i < fw89_tls_roots_count; i++) {
 		size_t len = fw89_tls_roots_len[i];
-		if (memory_failed(mbedtls_x509_crt_parse_der(&r->chain, p, len)))
-			ret = -ENOMEM;
+		int ret = mbedtls_x509_crt_parse_der(&r->chain, p, len);
+		if (ret)
+			return -ENOMEM;
 		p += len;
 	}
-	for (unsigned i = 0; i < trusted_n && !ret; i++) {
-		int q = mbedtls_x509_crt_parse_der(&r->chain, trusted[i].der, trusted[i].len);
-		if (memory_failed(q))
-			ret = -ENOMEM;
-	}
-	return ret;
+	for (unsigned i = 0; i < trusted_n; i++)
+		if (mbedtls_x509_crt_parse_der(&r->chain, trusted[i].der, trusted[i].len))
+			return -ENOMEM;
+	return 0;
 }
 
 /* With the lock held. */
@@ -565,8 +567,10 @@ fw89_tls *fw89_tls_new(const char *host) {
 			pthread_mutex_lock(&trusted_lock);
 			t->roots = roots_get();
 			pthread_mutex_unlock(&trusted_lock);
-			if (!t->roots)
-				ret = -errno;
+			if (!t->roots) {
+				t->error = FW89_TLS_ERR_MEMORY;
+				t->err = ret = -ENOMEM;
+			}
 		}
 		if (!ret) {
 			mbedtls_ssl_conf_ca_chain(&t->conf, &t->roots->chain, NULL);

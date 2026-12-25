@@ -506,7 +506,7 @@ static bool grow(void) {
 }
 #endif
 
-int fw89_data_mount(void) {
+static int data_mount(void) {
 #ifdef CONFIG_FS_TMPFS
 	if (nx_mount(NULL, "/tmp", "tmpfs", 0, NULL) < 0)
 		syslog(LOG_ERR, "data: FAIL mount /tmp\n");
@@ -560,4 +560,16 @@ int fw89_data_mount(void) {
 	g_mounted = true;
 	return OK;
 #endif
+}
+
+static bool g_failed;
+
+int fw89_data_mount(void) {
+	int ret = data_mount();
+	g_failed = ret < 0;
+	return ret;
+}
+
+bool fw89_storage_failed(void) {
+	return g_failed;
 }

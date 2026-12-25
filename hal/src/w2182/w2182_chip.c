@@ -1,8 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * hal/w2182 on the hardware: the sequences of w2182_seq.c on the SGOLD2's GPIO pins, the MMICIF
- * and its W2182 window. Hardware-unverified: the emulator has no W2182
- * (doc/emu-gaps/2026-12-06-s75-w2182-missing.md, doc/emu-gaps/2026-12-07-s75-w2182-host-bus.md).
+ * and its W2182 window.
  */
 #include <errno.h>
 #include <stddef.h>

@@ -15,6 +15,7 @@ const char *sdk_port_apps_dir(void) {
 }
 
 static bool (*editor_done)(fw89_screen *s, const char *text, const char **why);
+static int (*editor_count)(const char *text, unsigned *used, unsigned *limit);
 static char editor_text[2048];
 static void (*dialog_done)(fw89_screen *s, bool left);
 static const char *dialog_title;
@@ -27,6 +28,7 @@ static const struct fw89_screen_def editor_def = {.id = "editor", .build = nothi
 
 fw89_screen *fw89_editor_push(fw89_app *app, const struct fw89_editor_def *def, void *ctx) {
 	editor_done = def->done;
+	editor_count = def->count;
 	snprintf(editor_text, sizeof(editor_text), "%s", def->text ? def->text : "");
 	return fw89_screen_push(app, &editor_def, ctx);
 }

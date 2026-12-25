@@ -90,9 +90,16 @@ The rules of sdk/README.md hold: `fw89_*` calls only on the UI thread (a UI app'
 console program uses POSIX and the C library from its own task and must not call the UI.
 
 An app may detach a thread and close while it still runs (Browser does, for a name lookup): the
-module's code stays until the thread's start routine returns or calls `pthread_exit`. The thread
-must own its data and call nothing of the app's by then. An install or removal waits up to 30 s for
-such threads and says which app they belong to if they don't end.
+module's code stays, and its RAM stays mapped, until the thread's start routine returns.
+But when the app is opened again before that, its variables are reset for the new start, so the
+thread must own its data and call nothing of the app's by then. The same goes for a library that
+only this app uses. An install or removal waits up to 30 s for such threads and says which app they
+belong to if they don't end.
+
+**An app's own files** are replaced, never rewritten in place (`fw89_fs_replace`, `fw89/fs.h`), and
+opened with `fw89_fs_open`. Give it a `valid` check: a power cut in a replace can leave the new
+version, `<name>.tmp`, as the file's only copy, and with NULL it is deleted, so the file is lost.
+Check a size, a checksum or an end mark; for a format without one, accept a `.tmp` that isn't empty.
 
 ## Recording sound
 
@@ -123,6 +130,10 @@ on a phone without the microphone path (the S66), and -ENOSYS without the audio 
 tests). `fw89_audio_capture_dropped()` counts the blocks lost because the reader fell more than
 its buffer behind.
 
+`fw89_ima_encode()` packs 505 samples into a 256-byte block of an IMA ADPCM WAV file, a quarter of
+the PCM's size. `apps/recorder/wav.c` writes such a file with a header that is right for a file
+cut at any point.
+
 ## Packages
 
 ```sh
@@ -134,7 +145,8 @@ A `.pkg89` is a zip: a `manifest` (`fw89-package=1`, the name, version, and an `
 module and a `res=` line per resource), the modules, and the resources under `share/`. Installed,
 the resources are in `/app/share/<package>/`, programs in `/app/bin` as `<name>.elf` (on the
 terminal's PATH by bare name), libraries in `/app/lib` as `<name>.so`, and the package itself in
-`/app/packages/<package>.pkg89`. A resource's name has at most 89 bytes. Installing a package with
+`/app/packages/<package>.pkg89`. A resource's name has at most 89 bytes and no
+`/`: there are no subfolders. Installing a package with
 a library its program needs installs both; uninstalling the program removes the library too, unless
 another package uses it.
 
@@ -165,7 +177,7 @@ its details. The terminal has `install FILE`, `uninstall NAME` and `packages`. F
 install them.
 
 **Where it shows.** Installed modules are in Files under `/app` (programs in `bin`, libraries in
-`lib`, packages in `packages`), UI apps in the Apps menu (key 1), and everything in Settings → Apps.
+`lib`, packages in `packages`), UI apps in Apps (key 7 in the main menu), and everything in Settings → Apps.
 Every installed package, a lone `.elf` too, is also `/app/packages/<name>.pkg89`: copied to the
 phone, the card or over the cable (the OBEX folder Apps), it installs again on this phone or
 another.

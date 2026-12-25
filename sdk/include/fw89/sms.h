@@ -47,6 +47,10 @@ int fw89_sms_named(uint32_t id);
 int fw89_sms_get(unsigned index, struct fw89_sms *out); /* -ENOENT after last */
 int fw89_sms_read(uint32_t id); /* mark read */
 int fw89_sms_delete(uint32_t id);
+/* A message was refused since the phone started, because there was no room for it, and nothing
+   was deleted since. The network keeps it and sends it again once there is room. FW89_EV_SMS with
+   the id 0 tells of a change. (SDK 0.73) */
+bool fw89_sms_held(void);
 
 /* Read one absolute EF-SMS record (1..254) without changing the card.
  * Poll until the result differs from -EAGAIN. Empty slots return -ENOENT.

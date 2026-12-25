@@ -202,7 +202,11 @@ void ui_label_data(lv_obj_t *label, bool focused) {
 		lv_label_set_long_mode(label, LV_LABEL_LONG_MODE_DOTS);
 		return;
 	}
-	/* Scrolls only if it doesn't fit. */
+	/* Setting the mode again would start from the beginning. */
+	if (lv_label_get_long_mode(label) == LV_LABEL_LONG_MODE_SCROLL)
+		return;
+	/* Scrolls only if it doesn't fit. LVGL puts the dots into the label's own text: out first. */
+	lv_label_set_long_mode(label, LV_LABEL_LONG_MODE_CLIP);
 	lv_obj_update_layout(label);
 	const lv_font_t *font = lv_obj_get_style_text_font(label, 0);
 	lv_point_t sz;
@@ -214,6 +218,7 @@ void ui_label_data(lv_obj_t *label, bool focused) {
 	/* doc/ui/README.md: 28 px/s, a pause at each end (tokens motion.marquee*). */
 	static lv_anim_t tmpl;
 	lv_anim_init(&tmpl);
+	lv_anim_set_delay(&tmpl, UI_MOTION_MARQUEE_PAUSE_MS);
 	lv_anim_set_reverse_delay(&tmpl, UI_MOTION_MARQUEE_PAUSE_MS);
 	lv_anim_set_repeat_delay(&tmpl, UI_MOTION_MARQUEE_PAUSE_MS);
 	lv_anim_set_repeat_count(&tmpl, LV_ANIM_REPEAT_INFINITE);

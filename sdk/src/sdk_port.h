@@ -44,6 +44,9 @@ fw89_el sdk_ui_frame(fw89_screen *s, fw89_el parent, unsigned flags, const uint3
    it (0); -EINVAL. UI thread. */
 int sdk_ui_frame_refresh(fw89_screen *s, fw89_el el, int x, int y, int w, int h);
 
+/* An event of javad's has come off the bus, before the apps hear of it. UI thread. */
+void sdk_java_event(uint16_t type);
+
 /* Closes the running UI app whose code is module NAME (from a file or the apps area), its screens
    and all, as the switcher's close does; its code goes at the UI's next tick. UI thread. */
 void sdk_ui_close_module(const char *name);
@@ -72,12 +75,25 @@ struct audiod_status;
 struct fw89_playback;
 /* audiod's state as the SDK reports it (audio.c), for the UI's playback events. */
 void sdk_audio_from_status(const struct audiod_status *st, struct fw89_playback *out);
+/* An error event of audiod's for the file played or the output, and the error to report while its
+   status is at TRACK: 0 once a later track opened. */
+void sdk_audio_error_heard(uint32_t track, int32_t error);
+int32_t sdk_audio_error_at(uint32_t track);
+/* What the phone's player does, for the status bar: p's state while audiod's track is the queue's
+   (queue: mediad's enum fw89_play_state) or fw89_audio_open()'s, else FW89_PLAY_STOPPED: a MIDlet's
+   sound is not the user's music. */
+uint8_t sdk_audio_player_state(const struct fw89_playback *p, uint8_t queue);
 /* audiod's volume level (0-20) as an SDK step. */
 unsigned sdk_audio_volume_from(unsigned level);
+/* And back. */
+unsigned sdk_audio_volume_to(unsigned step);
 /* The volume audiod reported in an event, so fw89_audio_volume() needs no call. */
 void sdk_audio_volume_heard(unsigned level);
 /* A side key must not wait for the service to save the volume. */
 unsigned sdk_audio_volume_step(int delta);
+/* The calls' own level, 1 to SDK_CALL_VOLUME_MAX: the new one. */
+#define SDK_CALL_VOLUME_MAX 5
+unsigned sdk_audio_call_volume_step(int delta);
 /* A request to audiod: 0, a negative errno, or -ENOSYS without audiod. */
 struct audiod_msg;
 int sdk_audio_call(uint16_t type, const struct audiod_msg *m, size_t len, struct audiod_status *st);

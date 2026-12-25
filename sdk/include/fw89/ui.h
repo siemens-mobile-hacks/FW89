@@ -61,6 +61,7 @@ enum fw89_size {
 	FW89_SIZE_COVER_WIDGET, /* in the idle widget */
 	FW89_SIZE_COVER_PLAYER, /* on Now playing */
 	FW89_SIZE_ICON_HERO,
+	FW89_SIZE_ROW_IMAGE, /* a picture in a one-line row (SDK 0.73) */
 	FW89_SIZE_COUNT,
 };
 
@@ -146,8 +147,9 @@ struct fw89_row {
 	uint8_t max;       /* SLIDER: segments */
 	int16_t usage;     /* a usage bar under the text, per mille; -1 for none */
 	/* A leading picture instead of the icon (a game's own icon): image_w x image_h RGB565, at
-	   most fw89_ui_size(FW89_SIZE_COVER_THUMB) a side, centred on a FW89_C_RAISED square of that
-	   size. The pixels must stay until the list is built or refreshed again. NULL for none. */
+	   most fw89_ui_size(FW89_SIZE_COVER_THUMB) a side (in a FW89_ROW_SINGLE row FW89_SIZE_ROW_IMAGE),
+	   centred on a FW89_C_RAISED square of that size. The pixels must stay until the list is built
+	   or refreshed again. NULL for none. */
 	const uint16_t *image;
 	uint16_t image_w, image_h;
 	/* The id of the app the row stands for, or NULL: an icon pack's picture of it is shown in place
@@ -326,6 +328,12 @@ fw89_screen *fw89_prose_push(fw89_app *app, const struct fw89_editor_def *def, v
 /* Like fw89_editor_push for a password: it shows stars, except for the letter being chosen.
    (SDK 0.68) */
 fw89_screen *fw89_secret_push(fw89_app *app, const struct fw89_editor_def *def, void *ctx);
+/* Like fw89_editor_push for a phone number: digits, "+", "*" and "#" only, and a held 0 at the
+   start is "+", as in the dialler. (SDK 0.73) */
+fw89_screen *fw89_number_push(fw89_app *app, const struct fw89_editor_def *def, void *ctx);
+/* What is typed so far in one of these editors, for keeping it when the app goes to the
+   background; the word being typed ends. -ENOSPC when buf is too small. (SDK 0.73) */
+int fw89_editor_text(fw89_screen *s, char *buf, size_t len);
 
 /* --- Folder and file picker (SDK 0.55) ---------------------------------------------------- */
 

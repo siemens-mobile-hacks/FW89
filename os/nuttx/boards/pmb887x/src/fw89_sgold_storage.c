@@ -43,7 +43,7 @@
 #include <unistd.h>
 
 #define STOCK_WRITE
-#define STOCK(name) "layout=sgold,chunk=1024,records=256,name=" name
+#define STOCK(name) "layout=sgold,chunk=1024,name=" name
 #define TARGET(ro, rw) rw
 #define STOCK_FLAGS 0
 #else
@@ -570,7 +570,7 @@ static int register_volume(struct stock *s) {
 static int mount_volume(struct stock *s) {
 	bool ro = STOCK_FLAGS || read_only;
 	/* The piece size is the stock's (the SK65's two-die FFS cuts 2048-byte pieces). */
-	snprintf(s->options, sizeof(s->options), "layout=sgold,%schunk=%u,records=256,name=%s",
+	snprintf(s->options, sizeof(s->options), "layout=sgold,%schunk=%u,name=%s",
 	        ro ? "ro," : "", s->vol ? s->vol->chunk : 1024u, s->name);
 	uint64_t t0 = hal_time_us();
 	int ret = nx_mount(s->device, s->mount, "sieffs", ro ? MS_RDONLY : 0, s->options);

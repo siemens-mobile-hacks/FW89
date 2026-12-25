@@ -38,8 +38,9 @@
 #define LOG_WINDOW_S 10u /* error lines: at most LOG_BURST per window, then a count */
 #define LOG_BURST    8u
 
-#define R1_READY    (1u << 8)
-#define R1_STATE(r) (((r) >> 9) & 0xFu)
+#define R1_OUT_OF_RANGE (1u << 31)
+#define R1_READY        (1u << 8)
+#define R1_STATE(r)     (((r) >> 9) & 0xFu)
 #define STATE_IDENT 2u
 #define STATE_STBY  3u
 #define STATE_TRAN  4u
@@ -411,7 +412,7 @@ static int status(uint32_t *r1) {
 }
 
 static int transfer_status(uint32_t r1) {
-	if (r1 & (1u << 31))
+	if (r1 & R1_OUT_OF_RANGE)
 		return -ERANGE;
 	return (r1 & R1_ERRORS) ? -EIO : 0;
 }
@@ -496,6 +497,9 @@ static int transfer(bool write, bool quiet, uint32_t lba, uint8_t *buf, unsigned
 			recover_clock();
 		if (n > 1 || ret < 0) {
 			int stop = hal_mmci_cmd(12, 0, HAL_MMCI_RESP_SHORT, r);
+			/* SD specification 4.3.3: a correct CMD18 up to the card's last block may set it. */
+			if (stop == 0 && !write && n > 1 && n == info.csd.blocks - lba)
+				r[0] &= ~R1_OUT_OF_RANGE;
 			if (ret == 0)
 				ret = stop < 0 ? stop : transfer_status(r[0]);
 		}

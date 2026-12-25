@@ -118,13 +118,16 @@ A cell search as the stock does it (T-EL71-IDLE) and as `gsm_sync.c` repeats it.
     the timeslot (as for a traffic channel, fact 23), so the windows keep timeslot 0's places:
     the receive and the monitor in every frame, the transmit in the four frames of a block
     whose uplink record is set. Every block is received and the uplink goes in consecutive
-    blocks. A release of the channel keeps a control block still waiting (data blocks are dropped)
+    blocks. A control block goes out in the block it was asked for or not at all, also when a new USF
+    restarts the DSP's channel right before it ([DSP facts 64 and 65](gsm-l1-dsp.md)).
+    A release of the channel keeps a control block still waiting (data blocks are dropped)
     and ends after it with BB_OFF, then the frame back on timeslot 0. The final Packet Downlink
     Ack/Nack is asked for a few frames before the upper layers let the channel go; if it were
     dropped, the network would keep the downlink TBF and address the next uplink assignment to a
     TFI the stack no longer knows. A RESET_REQ keeps the channel running
-    until a block is read and stops the DSP right after it (BB_OFF, the frame back); requests
-    wait for it. OsmocomBB's app asks for that reset before every cell search
+    until a block is read and stops the DSP right after it (BB_OFF, the frame back) with the idle
+    window published at once, as the stock's stop step selects the idle groups before the same
+    interrupt writes TGER (A0BAF178, A0A6FC6A); requests wait for it. OsmocomBB's app asks for that reset before every cell search
     (`modem_sync_to_cell`, after every TBF release): while the layer is camped
     (`gsm_l1_camped()`) `src/l1.c` holds the reset and answers the FBSB_REQ that follows, for the
     same cell, without a search, then replays the BCCH's cached SI1, SI3, SI4 and SI13 to layer 23.
@@ -782,6 +785,51 @@ the match type to 0x4064, the same notification as ordinary paging
 requests 0x11, 0x12 and 0x13 in A0DAAC5A. Packet service instead
 calls A0D8E844 to signal 0x40C5. This establishes when the page is
 reported. It does not time TBF release or subsequent random access.
+
+### Failed packet access on EL71
+
+A0DADD42 starts an access and A0DADE6E follows each CHANNEL REQUEST sent: Max retrans + 1 of them,
+then a timer of T + 2S slots (A0E3CF10). When it expires, A0E3C920 hands packet causes to A0E0FFC6.
+The first failure starts the timer at A8F25AD0 for 13 s (the literal 0x0D at A0E100FC, in frames as
+× 1300 / 6); the second in a row, counted by A0D91B28, sends 0xD0000015 to 0x4068 instead. That is
+probably a request for a cell reselection: reselection code sends the same message (A0E0D6B6).
+A0D8BD5C clears the count when a transfer returns to the CCCH. An IMMEDIATE ASSIGNMENT REJECT
+starts the same timer with its wait indication in seconds (A0E1005A). While the timer runs,
+A0E0FF42 refuses a packet request.
+
+The expiry of T3164 (A0D8B484) counts an attempt and releases the uplink TBF. That of T3168
+(A0D8B49E) counts one too. During an access it releases the uplink TBF; otherwise the PACKET
+RESOURCE REQUEST goes out again, and after more than three attempts (A0D8DF0A) the TBFs of both
+directions are released. In A0E0EA90 the first argument is the cause and the second the direction:
+0 uplink, 1 downlink, 2 both.
+
+A channel request in a PACKET DOWNLINK ACK/NACK (A0D8E3AC) starts T3168 when the block is queued
+(A0D8D326), not when it is sent. Layer 1 releases a block that is queued too late and tells GRR
+nothing (A0A6D722). When T3168 expires with a request still wanted, the expiry only counts an
+attempt, and the next acknowledgement carries the request again. The end of the downlink TBF stops
+T3168 (A0E0EA90), and back on the CCCH the request starts an access (A0D8BD5C). A finished LLC
+frame goes to LLC through a queue and a message (A0E1A5BA), so no poll answer waits for the layers
+above.
+
+### GPRS attach and PDP retries on EL71
+
+* Attach: A0EF4670 sends the request again on T3310 (15 s), five times in all. A0EF3E2A counts the
+  failed attempt; below five (A0D3A262) A0D39C96 starts T3311 (15 s), else A0EF4854 deletes the GPRS
+  registration and starts T3302. A0D87BD0 gives T3302: the network's value, 720 s without one
+  (A0E0A18C drops the old one when the element is missing).
+* Attach reject (A0EF3E84): causes 3, 6, 7 and 8 end GPRS service, 11 to 15 wait for another network
+  or area, all others count as a failed attempt.
+* Routing area update: T3330 five times (A0D874F8), T3311 between five attempts (A0D86AA8), then
+  T3302. The reject is handled at A0D86B14: 9 and 10 attach again. LLC resumes at A0D86CB0.
+* Detach by the network (A0E091E0): answered, then "re-attach required" attaches at once, an IMSI
+  detach and cause 2 leave the phone attached, the other causes act as in a reject.
+* Detach by the phone: T3321 five times, then the detach is taken as done (A0EF382A); a power-off
+  detach waits for nothing (A0D868E6).
+* PDP context: T3380 five times (A0D99164), then the failure is reported; T3390 likewise (A0D99354).
+  A deactivation by the network is accepted (A0D996F0), an unexpected message answered with SM STATUS
+  (A0D93BFA). The stock activates a context only for an application, never again by itself.
+* A0D3CD80 gives the phone's own transactions the identifiers 0 to 6, and A0E0A7D6 encodes them with
+  the flag bit 0: the first octet of the first request is 0x0A.
 
 ### Deferring RR establishment for pending packet responses
 

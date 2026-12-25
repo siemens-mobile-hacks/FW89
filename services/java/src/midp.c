@@ -32,6 +32,7 @@
 #include "tags/tags.h"
 
 #include "java/java.h"
+#include "array.h"
 #include "inflate.h"
 #include "path_text.h"
 #include "span.h"
@@ -65,7 +66,20 @@ FW89_NATIVES(DECLARE)
 
 void *fw89_m3g_lookup_native(const char *name);
 
-/* The VM asks for a native by its JNI name at its first call (Natives.cpp). */
+static char suite[40]; /* the suite's directory in JAVA_RMS_DIR; empty for a CLDC program */
+
+void midp_set_suite(const char *name, const char *file) {
+	char old[sizeof(JAVA_RMS_DIR) + sizeof(suite)];
+
+	/* "GAME.JAR" once kept its ending here: what it saved stays its. Not for "Game.jar", whose
+	   name with its ending is the same directory on /data, which folds case. */
+	snprintf(old, sizeof(old), "%s/%s", JAVA_RMS_DIR, file);
+	bool kept = strcmp(file + strlen(name), ".jar") != 0 && access(old, F_OK) == 0;
+	snprintf(suite, sizeof(suite), "%s", kept ? file : name);
+}
+
+/* The VM asks for a native by its JNI name at its first call (Natives.cpp). A CLDC program has no
+   class of FW89's on its class path: one that declares these is its own. */
 void *fw89_java_lookup_native(const char *name) {
 	static const struct {
 		const char *name;
@@ -75,6 +89,8 @@ void *fw89_java_lookup_native(const char *name) {
 		FW89_NATIVES(ENTRY)
 #undef ENTRY
 	};
+	if (!suite[0])
+		return NULL;
 	for (size_t i = 0; i < sizeof(table) / sizeof(table[0]); i++) {
 		if (strcmp(table[i].name, name) == 0)
 			return table[i].fn;
@@ -102,7 +118,7 @@ static int param_path(int index, char out[PATH_BYTES]) {
 	KNI_StartHandles(1);
 	KNI_DeclareHandle(str);
 	KNI_GetParameterAsObject(index, str);
-	len = KNI_GetStringLength(str);
+	len = jvm_fw89_kind(str) == 'T' ? KNI_GetStringLength(str) : 0;
 	if (len > 0 && len <= JAVA_PATH_MAX)
 		KNI_GetStringRegion(str, 0, len, utf16);
 	KNI_EndHandles();
@@ -287,14 +303,14 @@ jboolean Java_fw89_midp_Native_flushGame(void) {
 	KNI_DeclareHandle(screen);
 	KNI_GetParameterAsObject(1, src);
 	KNI_GetParameterAsObject(2, screen);
-	if (!KNI_IsNullHandle(src) && !KNI_IsNullHandle(screen)) {
-		int count = KNI_GetArrayLength(src), capacity = KNI_GetArrayLength(screen);
-		ok = java_frame_game(SNI_GetRawArrayPointer(src), SNI_GetRawArrayPointer(screen),
-		        count, capacity, stride, x, y, w, h);
-	}
+	jint count, capacity;
+	const jint *from = java_array(src, 'I', &count);
+	jint *to = java_array(screen, 'I', &capacity);
+	if (from && to)
+		ok = java_frame_game(from, to, count, capacity, stride, x, y, w, h);
 	KNI_EndHandles();
 	if (ok)
-		bus_publish(javad_bus(), BUS_TOPIC_JAVA, JAVA_EVT_FRAME, NULL, 0);
+		java_frame_announce();
 	KNI_ReturnBoolean(ok);
 }
 
@@ -310,12 +326,11 @@ void Java_fw89_midp_Native_flush(void) {
 	KNI_StartHandles(1);
 	KNI_DeclareHandle(arr);
 	KNI_GetParameterAsObject(1, arr);
-	len = KNI_GetArrayLength(arr);
-	rgb = len > 0 ? SNI_GetRawArrayPointer(arr) : NULL;
+	rgb = java_array(arr, 'I', &len);
 	if (rgb && java_rows_ok(offset, h, scan, w, len))
 		java_frame_write(rgb, len, offset, scan, x, y, w, h);
 	KNI_EndHandles();
-	bus_publish(javad_bus(), BUS_TOPIC_JAVA, JAVA_EVT_FRAME, NULL, 0);
+	java_frame_announce();
 }
 
 /* window(w, h, x, y, dw, dh, smooth): where flushes go on the screen and how large, and whether
@@ -335,9 +350,8 @@ static void event_return(const struct midp_event *ev) {
 	KNI_StartHandles(1);
 	KNI_DeclareHandle(arr);
 	KNI_GetParameterAsObject(1, arr);
-	len = KNI_GetArrayLength(arr);
-	out = len >= 4 ? SNI_GetRawArrayPointer(arr) : NULL;
-	if (out) {
+	out = java_array(arr, 'I', &len);
+	if (out && len >= 4) {
 		out[0] = ev->type;
 		out[1] = ev->a;
 		out[2] = ev->b;
@@ -383,6 +397,15 @@ jint Java_fw89_midp_Native_getEvent(void) {
 static int files[FILES_MAX];
 static int files_count;
 
+/* A descriptor belongs to the whole task group: any other number is javad's or a service's. */
+static bool file_known(int fd) {
+	for (int i = 0; i < files_count; i++) {
+		if (files[i] == fd)
+			return true;
+	}
+	return false;
+}
+
 static bool file_forget(int fd) {
 	for (int i = 0; i < files_count; i++) {
 		if (files[i] == fd) {
@@ -424,22 +447,18 @@ jint Java_fw89_midp_Native_open(void) {
 	KNI_ReturnInt(fd);
 }
 
-/* The byte[] of parameter 2 and its length: the caller's handle block holds it. */
-static jbyte *byte_array(jobject arr, jint *len) {
-	*len = KNI_GetArrayLength(arr);
-	return *len > 0 ? SNI_GetRawArrayPointer(arr) : NULL;
-}
-
 jint Java_fw89_midp_Native_read(void) {
 	jint fd = KNI_GetParameterAsInt(1), off = KNI_GetParameterAsInt(3), len = KNI_GetParameterAsInt(4);
 	jint alen;
 	jbyte *buf;
 	ssize_t n = -1;
 
+	if (!file_known(fd))
+		KNI_ReturnInt(-EBADF);
 	KNI_StartHandles(1);
 	KNI_DeclareHandle(arr);
 	KNI_GetParameterAsObject(2, arr);
-	buf = byte_array(arr, &alen);
+	buf = java_array(arr, 'B', &alen);
 	if (buf && java_span_ok(off, len, alen))
 		n = read(fd, buf + off, len);
 	KNI_EndHandles();
@@ -452,10 +471,12 @@ jint Java_fw89_midp_Native_write(void) {
 	jbyte *buf;
 	ssize_t n = -1;
 
+	if (!file_known(fd))
+		KNI_ReturnInt(-EBADF);
 	KNI_StartHandles(1);
 	KNI_DeclareHandle(arr);
 	KNI_GetParameterAsObject(2, arr);
-	buf = byte_array(arr, &alen);
+	buf = java_array(arr, 'B', &alen);
 	if (buf && java_span_ok(off, len, alen))
 		n = write(fd, buf + off, len);
 	KNI_EndHandles();
@@ -465,6 +486,8 @@ jint Java_fw89_midp_Native_write(void) {
 jint Java_fw89_midp_Native_seek(void) {
 	jint fd = KNI_GetParameterAsInt(1);
 	jlong pos = KNI_GetParameterAsLong(2);
+	if (!file_known(fd))
+		KNI_ReturnInt(-EBADF);
 	off_t off = lseek(fd, (off_t)pos, SEEK_SET);
 	KNI_ReturnInt(off >= 0 ? 0 : -errno);
 }
@@ -472,6 +495,8 @@ jint Java_fw89_midp_Native_seek(void) {
 jint Java_fw89_midp_Native_length(void) {
 	jint fd = KNI_GetParameterAsInt(1);
 	struct stat st;
+	if (!file_known(fd))
+		KNI_ReturnInt(-EBADF);
 	int ret = fstat(fd, &st);
 	KNI_ReturnInt(ret == 0 ? (jint)st.st_size : -errno);
 }
@@ -582,6 +607,7 @@ jint Java_fw89_midp_Native_stat(void) {
 	char path[PATH_BYTES];
 	struct stat st;
 	jlong *out;
+	jint len;
 	int ret;
 
 	int bad = param_path(1, path);
@@ -591,7 +617,9 @@ jint Java_fw89_midp_Native_stat(void) {
 	KNI_StartHandles(1);
 	KNI_DeclareHandle(arr);
 	KNI_GetParameterAsObject(2, arr);
-	out = KNI_GetArrayLength(arr) >= 3 ? SNI_GetRawArrayPointer(arr) : NULL;
+	out = java_array(arr, 'J', &len);
+	if (len < 3)
+		out = NULL;
 	if (out && ret == 0) {
 		out[0] = (jlong)st.st_size;
 		out[1] = (jlong)st.st_mtime * 1000;
@@ -619,16 +647,12 @@ jlong Java_fw89_midp_Native_space(void) {
 jint Java_fw89_midp_Native_truncate(void) {
 	jint fd = KNI_GetParameterAsInt(1);
 	jlong len = KNI_GetParameterAsLong(2);
+	if (!file_known(fd))
+		KNI_ReturnInt(-EBADF);
 	KNI_ReturnInt(ftruncate(fd, (off_t)len) == 0 ? 0 : -errno);
 }
 
 /* --- The suite's record stores ------------------------------------------------------------ */
-
-static char suite[40]; /* the MIDlet suite's name, set by vm_run() */
-
-void midp_set_suite(const char *name) {
-	snprintf(suite, sizeof(suite), "%s", name);
-}
 
 /* The suite's record stores' directory, with the trailing slash. */
 jobject Java_fw89_midp_Native_rmsDir(void) {
@@ -645,7 +669,7 @@ jobject Java_fw89_midp_Native_rmsDir(void) {
 jint Java_fw89_midp_Native_keyScan(void) {
 	char path[PATH_BYTES];
 	int bad = param_path(1, path);
-	KNI_ReturnInt(bad ? bad : java_keyscan(path));
+	KNI_ReturnInt(bad ? bad : java_keyscan(path, JAVA_MIDP_JAR));
 }
 
 void Java_fw89_midp_Native_siemensPlatform(void) {
@@ -667,8 +691,8 @@ jint Java_fw89_midp_Native_jpegDecode(void) {
 	KNI_GetParameterAsObject(1, data);
 	KNI_GetParameterAsObject(4, pixels);
 	KNI_GetParameterAsObject(5, size);
-	jbyte *d = byte_array(data, &dlen);
-	jint *sz = KNI_IsNullHandle(size) ? NULL : (jint *)byte_array(size, &slen);
+	jbyte *d = java_array(data, 'B', &dlen);
+	jint *sz = java_array(size, 'I', &slen);
 	if (d && sz && slen >= 2 && off >= 0 && len > 0 && off <= dlen - len) {
 		int w = sz[0], h = sz[1];
 		if (KNI_IsNullHandle(pixels)) {
@@ -676,7 +700,7 @@ jint Java_fw89_midp_Native_jpegDecode(void) {
 			sz[0] = w;
 			sz[1] = h;
 		} else {
-			jint *px = (jint *)byte_array(pixels, &plen);
+			jint *px = java_array(pixels, 'I', &plen);
 			if (px && w > 0 && h > 0 && (int64_t)w * h <= plen)
 				ret = java_jpeg_decode((const uint8_t *)d + off, (size_t)len, (uint32_t *)px, &w,
 				        &h);
@@ -713,9 +737,17 @@ void midp_vibra_stop(void) {
 	vibrate(0, 0);
 }
 
-/* Lights the screen as a key would: powerd's backlight timeout starts again. */
+/* Lights the screen as a key would: powerd's backlight timeout starts again. Games ask with every
+   frame; powerd hears it twice a second. */
 void Java_fw89_midp_Native_backlight(void) {
+	static long long next;
 	struct powerd_req req = {0};
+	struct timespec ts;
+	clock_gettime(CLOCK_MONOTONIC, &ts);
+	long long now = (long long)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
+	if (now < next)
+		return;
+	next = now + 500;
 	bus_send(javad_bus(), BUS_EP_POWERD, POWERD_REQ_ACTIVITY, &req, sizeof(req));
 }
 
@@ -757,7 +789,7 @@ static bool midi_played, midi_refused;
 static int midi_bytes(jobject arr, jint off, jint len, jint kind, const uint8_t **out, size_t *n,
         uint8_t **owned) {
 	jint alen;
-	jbyte *buf = byte_array(arr, &alen);
+	jbyte *buf = java_array(arr, 'B', &alen);
 
 	*owned = NULL;
 	if (!buf || off < 0 || len <= 0 || off > alen - len)
@@ -859,7 +891,7 @@ jint Java_fw89_midp_Native_midiStatus(void) {
 	KNI_StartHandles(1);
 	KNI_DeclareHandle(arr);
 	KNI_GetParameterAsObject(1, arr);
-	jint *out = KNI_IsNullHandle(arr) ? NULL : (jint *)byte_array(arr, &alen);
+	jint *out = java_array(arr, 'I', &alen);
 	if (!ret && out && alen >= 3) {
 		out[0] = st.format == TAGS_FMT_MIDI ? st.state : AUDIOD_STOPPED;
 		out[1] = (jint)st.position_ms;

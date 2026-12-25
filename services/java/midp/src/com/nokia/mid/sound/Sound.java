@@ -9,8 +9,8 @@ import fw89.midp.MidiSound;
  * Nokia UI API 1.1's sounds (doc/java-vendor-api.md): a tone of a frequency and length, or
  * data (the Smart Messaging tone format, or WAV). FW89 plays a tone once through audiod
  * (Native.playTone), MIDI data (an SMF, whatever type it is given as) through the DSP's synth
- * (doc/java.md "Sound") and other data silently. A silent sound is reported stopped at once
- * (one that loops for ever stays playing until stopped); a MIDI sound at its end. The listener
+ * (doc/java.md "Sound") and other data silently. A sound is reported stopped at its end, a
+ * silent one after a second (one that loops for ever stays playing until stopped). The listener
  * hears the changes on the event loop's thread.
  */
 public class Sound implements MidiSound.Listener {
@@ -31,6 +31,9 @@ public class Sound implements MidiSound.Listener {
 
 	private int toneHz, toneMs; /* a tone's (Sound(int, long)); 0 for data */
 
+	private final Object lock = new Object(); /* state and plays */
+	private int plays; /* counts plays and stops: the end of an earlier play is none of this one */
+
 	public Sound(int freq, long duration) {
 		init(freq, duration);
 	}
@@ -49,7 +52,7 @@ public class Sound implements MidiSound.Listener {
 		if (type != FORMAT_TONE && type != FORMAT_WAV)
 			throw new IllegalArgumentException("type " + type);
 		stopNow();
-		toneHz = 0;
+		toneHz = toneMs = 0;
 		midi = MidiSound.isSmf(data) ? new MidiSound(data, MidiSound.SMF, this) : null;
 		state = SOUND_STOPPED;
 	}
@@ -67,10 +70,20 @@ public class Sound implements MidiSound.Listener {
 	private void stopNow() {
 		if (midi != null)
 			midi.stop();
-		if (state == SOUND_PLAYING) {
-			state = SOUND_STOPPED;
-			post(SOUND_STOPPED);
+		int stop;
+		synchronized (lock) {
+			stop = ++plays;
 		}
+		ended(stop);
+	}
+
+	private void ended(int play) {
+		synchronized (lock) {
+			if (play != plays || state != SOUND_PLAYING)
+				return;
+			state = SOUND_STOPPED;
+		}
+		post(SOUND_STOPPED);
 	}
 
 	public void play(int loop) {
@@ -79,7 +92,11 @@ public class Sound implements MidiSound.Listener {
 		if (state == SOUND_UNINITIALIZED)
 			throw new IllegalStateException();
 		stopNow();
-		state = SOUND_PLAYING;
+		final int play;
+		synchronized (lock) {
+			state = SOUND_PLAYING;
+			play = plays;
+		}
 		post(SOUND_PLAYING);
 		if (midi != null && midi.start(loop == 0 ? -1 : loop, gain * 100 / 255, 0))
 			return;
@@ -87,8 +104,11 @@ public class Sound implements MidiSound.Listener {
 			fw89.midp.Native.playTone(com.siemens.mp.game.Sound.note(toneHz), toneMs,
 			        Math.max(1, gain * 100 / 255));
 		if (loop != 0) {
-			state = SOUND_STOPPED;
-			post(SOUND_STOPPED);
+			fw89.midp.SilentPlayer.after(new Runnable() {
+				public void run() {
+					ended(play);
+				}
+			}, toneMs, 1);
 		}
 	}
 
@@ -121,10 +141,8 @@ public class Sound implements MidiSound.Listener {
 	}
 
 	public void midiEvent(MidiSound s, int event) {
-		if (event != MidiSound.LOOP && s == midi && state == SOUND_PLAYING) {
-			state = SOUND_STOPPED;
-			post(SOUND_STOPPED);
-		}
+		if (event != MidiSound.LOOP && s == midi && !s.playing())
+			ended(plays);
 	}
 
 	public void setSoundListener(SoundListener listener) {

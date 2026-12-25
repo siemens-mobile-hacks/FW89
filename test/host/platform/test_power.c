@@ -185,6 +185,21 @@ static void test_calibration(void) {
 	CHECK(!cal.found);
 	power_calibration_parse(blk, 0x34, 1, &cal);
 	CHECK(!cal.found);
+
+	/* Several sets, as on two S68s: the last counts, an empty one doesn't. */
+	blk[6] = 4;
+	for (unsigned int i = 0; i < 2; i++) {
+		e += 8;
+		e[0] = 0;
+		e[1] = 0;
+		put16(e + 2, 4);
+		put16(e + 4, i == 0 ? 3026 : 0xFFFF);
+		put16(e + 6, 6494);
+	}
+	power_calibration_parse(blk, sizeof(blk), 1, &cal);
+	CHECK(cal.found);
+	CHECK_INT(cal.gain, 3026);
+	CHECK_INT(cal.offset, 6494);
 }
 
 static void test_battery(void) {

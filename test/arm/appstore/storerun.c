@@ -3,11 +3,13 @@
  * lib/appstore's test harness (test/host/tools/test_appstore.py). An apps area in a file, worked
  * on by commands:
  *
- *   storerun [--core-id N] [--core VERSION] [--cut N] [--relink] [--readonly K] [--head N] IMAGE
- *            COMMAND [, COMMAND]... | @FILE
+ *   storerun [--core-id N] [--core VERSION] [--cut N] [--late] [--no-blank] [--relink]
+ *            [--readonly K] [--head N] IMAGE COMMAND [, COMMAND]... | @FILE
  *     install FILE.elf [BUNDLE] | res BUNDLE NAME=FILE... | uninstall NAME | list | relink
  *     | compact | space | run NAME [ARGS...] | title NAME | users NAME[.pkg89]
- *     | uninstall-users NAME[.pkg89] | ram COMMAND
+ *     | uninstall-users NAME[.pkg89] | open NAME | call NAME [ARGS...] (its main, while open)
+ *     | reset NAME | held NAME | close NAME | data NAME (its variables' checksum)
+ *     | scribble NAME (over them) | ram COMMAND
  *
  * "ram" does COMMAND in a store in memory, whose modules may use the area's libraries: it starts
  * empty and ends with the program. Its blocks are checked: none leaks, none is freed twice.
@@ -22,7 +24,10 @@
  *
  * Built for the host (STORERUN_HOST) with ASan, imports resolve to made-up addresses and nothing
  * runs. --cut N is a power cut: the store's write after N complete ones is half done, the image
- * is saved as the flash would be, and the program exits 77. Programming that would set a bit is
+ * is saved as the flash would be, and the program exits 77. A cut erase leaves half a block of old
+ * bytes, with --late none: it reads all FF. The image's file then ends with a byte per block, 1 for
+ * a block whose last erase was cut: programming it is an error, and the chip's blank check (none
+ * with --no-blank, as on the S75) finds it not erased. Programming that would set a bit is
  * an error (NOR clears bits only), and so is a program the EL71's chip refuses (program regions,
  * doc/hw/nor-flash.md fact 16), split as hal_cfi_program splits it: at its 1 KiB write buffer,
  * a range that already holds data in single words. A region's mode is read from its contents:
@@ -67,6 +72,8 @@ extern uint8_t flash_mem[], data_mem[], hot_mem[], ram_mem[];
 
 static const char *image;
 static long cut = -1;
+static bool late;                      /* --late */
+static uint8_t weak[FLASH_SIZE / BLOCK]; /* blocks whose erase was cut */
 static int readonly_span = -1; /* --readonly: writes there are an error */
 static uint32_t head;          /* --head */
 static long writes;
@@ -80,6 +87,8 @@ static void save(void) {
 		printf("error: cannot write %s\n", image);
 		exit(2);
 	}
+	if (memchr(weak, 1, sizeof(weak)))
+		fwrite(weak, 1, sizeof(weak), f);
 	fclose(f);
 }
 
@@ -175,6 +184,10 @@ static int program(void *ctx, uint32_t addr, const void *src, size_t len) {
 		printf("error: program %08lx in the read-only span\n", (unsigned long)addr);
 		exit(3);
 	}
+	if (weak[(addr - FLASH_BASE) / BLOCK]) {
+		printf("error: program %08lx in a block whose erase was cut\n", (unsigned long)addr);
+		exit(3);
+	}
 	for (size_t o = 0; o < len;) {
 		size_t room = REGION - ((addr + o) & (REGION - 1u)), k = len - o < room ? len - o : room;
 		m18_check(addr + (uint32_t)o, (const uint8_t *)src + o, k);
@@ -211,10 +224,19 @@ static int erase(void *ctx, uint32_t addr) {
 		printf("error: erase %08lx in the read-only span\n", (unsigned long)addr);
 		exit(3);
 	}
-	memset(ptr(addr), 0xFF, writes == cut ? BLOCK / 2 : BLOCK);
+	memset(ptr(addr), 0xFF, writes == cut && !late ? BLOCK / 2 : BLOCK);
+	weak[(addr - FLASH_BASE) / BLOCK] = writes == cut;
 	if (writes++ == cut)
 		power_cut();
 	return 0;
+}
+
+static int blank(void *ctx, uint32_t addr) {
+	(void)ctx;
+	for (uint32_t i = 0; i < BLOCK; i++)
+		if (ptr(addr)[i] != 0xFF)
+			return 0;
+	return !weak[(addr - FLASH_BASE) / BLOCK];
 }
 
 #ifndef STORERUN_HOST
@@ -358,6 +380,19 @@ static int map_data(void *ctx, uint32_t va, uint32_t size, const void *init, uin
 	memcpy(p, init, init_len);
 	printf("map data %08lx %lu\n", (unsigned long)(va - DATA_BASE), (unsigned long)size);
 	return 0;
+}
+
+static void reset_data(void *ctx, uint32_t va, uint32_t size, const void *init, uint32_t init_len) {
+	(void)ctx;
+	uint8_t *p = window(va);
+	memset(p, 0, size);
+	memcpy(p, init, init_len);
+	printf("reset data %08lx %lu\n", (unsigned long)(va - DATA_BASE), (unsigned long)size);
+}
+
+static void print_held(void *ctx, struct appstore *s, const struct appstore_module *m) {
+	(void)ctx, (void)s;
+	printf(" %s", m->name);
 }
 
 static int map_hot(void *ctx, uint32_t va, uint32_t flash, uint32_t size) {
@@ -557,6 +592,35 @@ static int command(struct appstore *s, int argc, char **argv) {
 		const struct appstore_module *m = appstore_find(s, argv[1]);
 		if (m)
 			appstore_close(s, m);
+	} else if ((!strcmp(cmd, "data") || !strcmp(cmd, "scribble")) && argc == 2) {
+		const struct appstore_module *m = appstore_find(s, argv[1]);
+		uint8_t *p = m && m->opened && m->data_size ? window(m->data_va) : NULL;
+		uint32_t sum = 5381;
+		for (uint32_t i = 0; p && i < m->data_size; i++) {
+			if (*cmd == 's')
+				p[i] = 0x5A;
+			sum = sum * 33 + p[i];
+		}
+		printf("%s %s %08lx\n", cmd, argv[1], p ? (unsigned long)sum : 0ul);
+	} else if (!strcmp(cmd, "reset") && argc == 2) {
+		const struct appstore_module *m = appstore_find(s, argv[1]);
+		if (m)
+			appstore_reset(s, m);
+	} else if (!strcmp(cmd, "held") && argc == 2) {
+		const struct appstore_module *m = appstore_find(s, argv[1]);
+		printf("held:");
+		if (m)
+			appstore_held(s, m, print_held, NULL);
+		printf("\n");
+	} else if (!strcmp(cmd, "call") && argc >= 2) {
+		const struct appstore_module *m = appstore_find(s, argv[1]);
+		if (!m || !m->opened) {
+			printf("error: %s is not open\n", argv[1]);
+			return -1;
+		}
+#ifndef STORERUN_HOST
+		printf("exit %d\n", ((int (*)(int, char **))(uintptr_t)m->entry)(argc - 1, argv + 1));
+#endif
 	} else if (!strcmp(cmd, "running")) {
 		const struct appstore_module *r[8];
 		unsigned n = appstore_running(s, r, 8);
@@ -607,7 +671,7 @@ static int command(struct appstore *s, int argc, char **argv) {
 
 int main(int argc, char **argv) {
 	int i = 1;
-	bool relink = false;
+	bool relink = false, has_blank = true;
 	for (; i < argc && argv[i][0] == '-'; i++) {
 		if (!strcmp(argv[i], "--core-id") && i + 1 < argc)
 			core_id = (uint32_t)atoi(argv[++i]);
@@ -615,6 +679,10 @@ int main(int argc, char **argv) {
 			core_version = argv[++i];
 		else if (!strcmp(argv[i], "--cut") && i + 1 < argc)
 			cut = atol(argv[++i]);
+		else if (!strcmp(argv[i], "--late"))
+			late = true;
+		else if (!strcmp(argv[i], "--no-blank"))
+			has_blank = false;
 		else if (!strcmp(argv[i], "--relink"))
 			relink = true;
 		else if (!strcmp(argv[i], "--readonly") && i + 1 < argc)
@@ -654,6 +722,8 @@ int main(int argc, char **argv) {
 	if (f) {
 		if (fread(flash_mem, 1, FLASH_SIZE, f) != FLASH_SIZE)
 			memset(flash_mem, 0xFF, FLASH_SIZE);
+		else if (fread(weak, 1, sizeof(weak), f) != sizeof(weak))
+			memset(weak, 0, sizeof(weak));
 		fclose(f);
 	} else {
 		memset(flash_mem, 0xFF, FLASH_SIZE);
@@ -663,7 +733,8 @@ int main(int argc, char **argv) {
 	                {FLASH_BASE + 0x40000, 0x20000, BLOCK, readonly_span == 1}},
 	        .map = map,
 	        .program = program,
-	        .erase = erase};
+	        .erase = erase,
+	        .blank = has_blank ? blank : NULL};
 	struct appstore_env env = {.core_version = core_version,
 	        .core_id = core_id,
 	        .resolve_core = resolve_core,
@@ -675,6 +746,7 @@ int main(int argc, char **argv) {
 	        .hot_window_size = HOT_SIZE,
 	        .in_use = in_use,
 	        .map_data = map_data,
+	        .reset_data = reset_data,
 	        .map_hot = map_hot,
 	        .unmap = unmap,
 	        .progress = progress,

@@ -18,7 +18,7 @@
 
 static l23_sms_receive_fn receive;
 static l23_sms_result_fn result;
-static unsigned submitted, room_notices;
+static unsigned submitted, room_notices, held_notices;
 static bool tx, radio;
 static struct siegsm_sms_data last;
 
@@ -276,6 +276,7 @@ int telephony_status(struct telephony_status *s) {
 int bus_publish(struct bus *b, enum bus_topic topic, uint16_t type, const void *data, size_t len) {
 	assert(b && topic == BUS_TOPIC_TELEPHONY && type == TELEPHONY_EVT_SMS && data && len == 4);
 	notifications++;
+	held_notices += !*(const uint32_t *)data;
 	return 0;
 }
 
@@ -559,7 +560,15 @@ int main(void) {
 	assert(siegsm_sms_encode("full", &payload) == 0);
 	for (unsigned i = 0; i < SMS_DAT_SLOTS; i++)
 		assert(deliver_text("full", i + 1) == 0);
+	struct bus *bus = (struct bus *)&m; /* bus_publish() here only counts */
+	telephony_sms_publish(bus);
+	assert(!telephony_sms_held() && !held_notices);
+	/* Refused, and refused again when the network retries: told once. */
 	assert(deliver_text("full", 101) == -ENOSPC);
+	assert(deliver_text("full", 101) == -ENOSPC);
+	telephony_sms_publish(bus);
+	telephony_sms_publish(bus);
+	assert(telephony_sms_held() && held_notices == 1);
 	assert(telephony_sms_get(0, &m) == 0 && m.time == 100);
 	assert(telephony_sms_get(99, &m) == 0 && m.time == 1);
 	/* The network hears of the room once, when there is service to tell it. */
@@ -567,8 +576,9 @@ int main(void) {
 	assert(!room_notices);
 	radio = false;
 	assert(telephony_sms_delete(m.id) == 0);
-	telephony_sms_publish(NULL);
+	telephony_sms_publish(bus);
 	assert(!room_notices);
+	assert(!telephony_sms_held() && held_notices == 2);
 	radio = true;
 	telephony_sms_publish(NULL);
 	telephony_sms_publish(NULL);

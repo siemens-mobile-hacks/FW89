@@ -49,6 +49,10 @@ static void test_normalize(void) {
 	NORM("../a/..", "..");
 	NORM("../a/../..", "../..");
 	NORM("a//b/./c/", "a/b/c");
+	NORM("//a./..", "/");
+	NORM("/data//x./../y", "/data/y");
+	NORM("b//a./..", "b");
+	NORM("b//a./../c", "b/c");
 }
 
 static void test_join(void) {
@@ -114,6 +118,20 @@ static void test_helpers(void) {
 	CHECK(!path_is_within("/card", "/data"));
 	CHECK(path_is_within("/card", "/"));
 	CHECK(!path_is_within("card", "/"));
+	CHECK(path_is_within("/data/Music/a.mp3", "/data/music"));
+	CHECK(path_is_within("/card/SCREENS/x", "/card/screens"));
+	CHECK(!path_is_within("/data/Musics", "/data/music"));
+	CHECK(!path_is_within("/data/mus", "/data/music"));
+	CHECK(!path_is_within("/DATA/music", "/data"));
+	CHECK(!path_is_within("/app/Bin/x", "/app/bin"));
+	/* Only ASCII letters: the file systems don't fold others. */
+	CHECK(!path_is_within("/data/\xd0\x9c", "/data/\xd0\xbc"));
+	CHECK(!path_is_within("/data/[", "/data/{"));
+	CHECK(path_same("/data/Music/A.MP3", "/data/music/a.mp3"));
+	CHECK(path_same("/data", "/data"));
+	CHECK(!path_same("/data/music", "/data/music/a"));
+	CHECK(!path_same("/data/music/a", "/data/music"));
+	CHECK(!path_same("/app/A", "/app/a"));
 
 	CHECK_STR(path_basename("/card/Music/01.mp3"), "01.mp3");
 	CHECK_STR(path_basename("01.mp3"), "01.mp3");

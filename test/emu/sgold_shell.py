@@ -64,8 +64,8 @@ GOLDENS = {
     'me75': '4448d0e0b12111a1c425402355bc69343404024e781e764bdd63963215f6bac3',
     's65': 'd281fd358964934299afd01aaaaa20791405bb8102c7f27fffe4ae552e4d9832',
     's66': '3f262f6acc0c7c18fb1cbe3a0ed9352c75761e30e201709c54865b67d73ec9bf',
-    'menu': 'd0af1ac5fd8a34238f0a299b008f3da2a4b0ecac18f06ac1ec1932ddd5089000',
-    'bottom': '207d070bdd12d704cc0fcdb89b17f6bb08eec8fb721e49f037afcd29ac8555ed',
+    'menu': 'd4fba33a21667665efcd226cead11e8b98868152520b44da381b35edd6f535b2',
+    'bottom': 'dc88ec03b54dc176d07c646e3386f4ebeb78d61baef4f50ed33fc7e814aaf756',
 }
 FAULT = r'PANIC|Assertion failed|Data abort|Prefetch abort|WARN scu|shell failed|stopped:'
 MEM = r'shell: keys (\d+) free (\d+) largest (\d+) stack (\d+)/(\d+)'

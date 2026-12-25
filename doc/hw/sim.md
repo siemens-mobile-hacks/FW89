@@ -52,6 +52,7 @@ Facts 1–12 are the EL71's; fact 13 shows the S75 and S68 run the same sequence
 | 23 | **The spacing after the PPS, written once.** After the PPS echo's last byte (RXB 7A, ICR OK at 2.098689 s) the stock clears UARTON (CON 0x046C), clears IRQEN ENOKINT, masks OK (IMSC = ERR), then in one go: **BRF 0x5D → 0x08** (A0629938), **TXSPC 0x00 → 0x02** (A0629950), **RXSPC 0x28 → 0xFF** (A0629968), each a read-modify-write of the register's low field (BRF bits 0–6, TXSPC and RXSPC bits 0–7: read, `bic`, `orr`, write). 9.6 ms later it enters T=0 (CON 0x246E, ERROFF cleared). Neither TXSPC nor RXSPC is written again in the run (450 commands; only CHTIMER is written before each command). The three writes are the stock's rate routine FUN_a0578dcc(rate): rate 0 BRF 0x5D, TXSPC 3, RXSPC 0x28; rate 1 BRF 0x10, TXSPC 2, RXSPC 0xFF; rate 2 BRF 0x08, TXSPC 2, RXSPC 0xFF. Its callers: FUN_a057a370 checks a four-byte PPS echo (PCK) and maps PPS1 0x11 → 0, 0x94 → 1, 0x95 → 2 (any other PPS1 takes another path, A057A438); FUN_a057a2c4 (a three-byte PPS echo, no PPS1) and A0579258 use rate 0. Only rate 2 is traced: the emulator's card always has TA1 0x95 ([fixed upstream](../emu-gaps/README.md#fixed-upstream)). | el71 | **T-SIM-TXSPC**: `emu.py start --device siemens-el71 --flash EL71v45.bin --accessory data-cable --trace-io SIM --trace-time --gsm off`, 2.098689–2.108265 s; Ghidra A0578DCC–A0578E28, A0629928–A0629968, A057A2C4–A057A3DC, A0579254 | verified (emulated, rate 2); from stock code (rates 0, 1) |
 | 24 | **The PPS for each TA1.** The ATR handler FUN_a05792d8 stores the interface bytes by group (base A8E35D31; TA1 value A8E35D33, presence A8E35D3F) and decides at LAB_a0579084 (A0579084–A0579260). Two counters belong to one start and are zeroed by the start request FUN_a057966c (A0579770–A0579774): the attempts A8E35D09 and the PPS counter A8E35D0A. After an accepted ATR: **no TA1, TA1 0x01 or 0x11:** no PPS, rate 0 at once (A0579128–A0579150, then A0579254: FUN_a0578dcc(0)). **TA1 0x94, 0x95, 0x96:** PPS1 = TA1, but 0x96 is asked as 0x95 (A0579158–A0579168); state 5; counter 0 or 1: PPS **FF 10 PPS1 PCK** (PCK = PPS1 ^ 0xEF), counter + 1 (A057916C–A057917C, A05791AC–A05791F8); counter 2: PPS **FF 00 FF** (FUN_a0579040(0)), counter + 1 and the attempt counter − 1, so this activation is not one of the three (A0579180–A0579184, A0579200–A0579228); counter 3: no PPS, rate 0 (A0579188–A057918C); above 3 the stock stops with a fatal error (A0579190), which the counter never reaches. **Any other TA1, 0x18 included:** state 4, PPS **FF 00 FF**, counter + 1, every activation (A0579230–A057924C): the card stays at the default rate; the stock never asks for its TA1. FUN_a0579040(x) sends FF, x, x ^ FF. **The echo** (FUN_a057a178 reads two bytes, FUN_a057a278): PPSS must be FF, else the activation fails; PPS0 bit 4 set: two more bytes, checked by FUN_a057a370; clear: one more, checked by FUN_a057a2c4. Three bytes: PCK = PPSS ^ PPS0 and T (PPS0 bits 0–3) 0 give rate 0. Four bytes: PCK = PPSS ^ PPS0 ^ PPS1, refused after a FF 00 FF (state 4), else the echoed PPS1 picks the rate: 0x11 rate 0, 0x94 rate 1, 0x95 rate 2, others refused. A refused or missing echo deactivates the card and the next activation follows the counter (FUN_a0578fb0(5): 92 ms, three attempts). So a card with TA1 0x95 that never echoes gets: PPS, PPS, FF 00 FF, then no PPS at the default rate, four activations in all. | el71 | Ghidra FUN_a05792d8 (LAB_a0579084, A0579084–A0579260), FUN_a057966c, FUN_a0579040, FUN_a057a178, FUN_a057a278, FUN_a057a2c4, FUN_a057a370; T-SIM-TXSPC for TA1 0x95 | from stock code; verified (emulated) for TA1 0x95 only |
 | 25 | **ATRs the stock refuses** (FUN_a05792d8, before the TA1 rules; each a failed activation, fact 9): TD1 with T other than 0; TB1 with PI1 (bits 0–4) other than 0; TC1 other than 0 and 0xFF (extra guard time); TB2 present; TA2 present (specific mode). TC2 (the work waiting time WI) is kept, 10 without it (A05790FC–A0579118). FW89 doesn't check these (open question below). | el71 | Ghidra FUN_a05792d8 (A0579088–A05790F8 for TD1, TB1, TC1, TB2; A057911C–A0579124 for TA2; base A8E35D31: TDi +0xA+i, presence +0x16+i) | from stock code |
+| 26 | **Only the IMSI is needed at start.** The reading steps go on after a file that cannot be read: 2FE2, 2F05 and 6F05 (`sim_run_pin_status_sequence` A0CEAE50), 6F7E, 6F20, 6F74, 6F78, 6F7B and 6FAD (`sim_proc_read_identity_files` A0CEBB3A), and 6F53, read only when its service is on (`sim_read_optional_files_step` A0CEB640). A failed 6F07 alone enters card state 14 (A0CEBB3A). File table A0FED2DC, 8 bytes an entry, the file ID first. | el71 | Ghidra, the addresses given | from stock code |
 
 ## Sequence (FW89, `hal/src/sim/sim.c`, SieGSM's `platform/sim/card.c`)
 
@@ -74,15 +75,31 @@ Facts 1–12 are the EL71's; fact 13 shows the S75 and S68 run the same sequence
    OK is still seen 22 ETU or more after the write (only a stall longer than 12 ETU, an FIQ or
    an emulator host stall, can make it so), the send fails with -EIO instead of losing the answer.
 8. An exchange that fails on the line (-ETIMEDOUT, -EIO) is retried, up to twice: the card is
-   deactivated, activated again after 92 ms (ATR, PPS), the DF path and EF of the last successful
-   SELECTs are selected again (GSM 11.11 6.2 file IDs: 3F MF, 7F DF, 5F DF below it, others EF),
-   CHV1 is verified again with the PIN that last passed, and for a GET RESPONSE the command
+   deactivated, activated again after 92 ms (ATR, PPS), CHV1 is verified again with the PIN that
+   last passed, the DF path and EF of the last successful SELECTs are selected again (GSM 11.11
+   6.2 file IDs: 3F MF, 7F DF, 5F DF below it, others EF), and for a GET RESPONSE the command
    before it is repeated. PIN commands and INCREASE are not repeated. A card started again after
    a stop gets its selection back the same way. Only then does layer23 see 6F 00, and
    services/telephony tries the card again 5 s later, then every 60 s. SieGSM's
    `mobile-plmn-sim-insert.patch` lets the phone register again after that (without it the PLMN
    selection stays in "A6 no SIM"). `fw89 sim lose N` makes the
    line lose the card's answer to the next N commands, to test this.
+   The PIN goes to the card once per reset, only to the card that accepted it (the same EF-ICCID)
+   and only with all three tries left (read from the MF). It is forgotten when no ATR comes, and at
+   the first VERIFY, CHANGE, DISABLE, ENABLE or UNBLOCK of CHV1 that is refused or not answered, this
+   one included. The phone then asks the user (`sim_take_pin_lost()`). A PUK is never sent again.
+
+   This replay is FW89's own, as is the reset. The EL71v45 has neither. Its driver activates a card
+   again only during the start (card states 3 to 5; A0578FB0, A0579408) and otherwise reports the
+   error. After each start its card state 5 (A0CCA918) asks a hook for a stored PIN (A0CED9D4,
+   A0D338C0, A0628474), which always answers that there is none, and the hooks that would keep or
+   clear one (A0628488, A0628484) are empty; so state 8 (A0CCAA64) waits for the user. After every CHV
+   command, also a failed one, it reads the tries with STATUS (A0CED78E), and with none left it waits
+   for the PUK in state 9 (A0CCAC16).
+9. A SIM menu command (TERMINAL PROFILE, FETCH, TERMINAL RESPONSE, ENVELOPE) comes from its own
+   thread. While layer23 has yet to fetch a response (9F xx), which the card drops at any other
+   command, it waits without the lock: 0.5 s at most after the 9F xx, and it gives up with -EBUSY
+   after 2 s of such waits. layer23 never waits for the menu.
 
 ## Lost answer bytes
 

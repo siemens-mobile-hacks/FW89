@@ -276,6 +276,33 @@ class Covers(unittest.TestCase):
                 self.assertTrue(run_tool("thumb", cache, t["cover"])["sizes"])
 
 
+    def test_low_heap(self):
+        """A progressive cover the free heap has no room for now is read again by the next scan."""
+        from PIL import Image
+
+        songs, cache = self.dir / "low", self.dir / "cache-low"
+        songs.mkdir()
+        Image.new("RGB", (400, 400), (200, 30, 30)).save(
+            songs / "cover.jpg", quality=90, progressive=True)
+        picture = (songs / "cover.jpg").read_bytes()
+        (songs / "cover.jpg").unlink()
+        apic = b"\0image/jpeg\0\x03\0" + picture
+        size = len(apic) + 10
+        head = b"ID3\3\0\0" + bytes(size >> s & 127 for s in (21, 14, 7, 0))
+        (songs / "a.mp3").write_bytes(
+            head + b"APIC" + struct.pack(">I", len(apic)) + b"\0\0" + apic)
+        # No block over 1 MiB: less than the decoder's reserve.
+        options = os.environ.get("ASAN_OPTIONS", "")
+        env = dict(os.environ, ASAN_OPTIONS=options
+                   + ":allocator_may_return_null=1:max_allocation_size_mb=1")
+        p = subprocess.run([os.environ["MEDIATOOL"], "scan", str(cache), str(songs)],
+                           capture_output=True, timeout=600, env=env)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertEqual(json.loads(p.stdout)["covers_failed"], 1)
+        self.assertEqual(run_tool("scan", cache, songs)["covers_new"], 1)
+        self.assertEqual(run_tool("scan", cache, songs)["parsed"], 0)
+
+
 class Fit(unittest.TestCase):
     """mediad/image.h: a picture fitted to a screen (the idle wallpaper), centre-cropped."""
 
@@ -326,6 +353,32 @@ class Fit(unittest.TestCase):
         self.assertEqual(out["result"], "ok")
         for got, want in zip(out["points"], ([0, 255, 0], [255, 255, 255], [16, 32, 48])):
             self.assertTrue(close(got, want, 8), out)
+
+    def test_orientation(self):
+        """A photo turned by its Exif tag is upright, from both decoders and at no more memory."""
+        from PIL import Image
+
+        w, h = 240, 320
+        points = [(60, 40), (180, 40), (60, 280), (180, 280)]
+        up = Image.new("RGB", (600, 800))
+        for q, c in enumerate(QUAD):
+            up.paste(tuple(c), (300 * (q % 2), 400 * (q // 2), 300 * (q % 2) + 300, 400 * (q // 2) + 400))
+        peak = {}
+        for progressive in (False, True):
+            for tag, turn in ((1, None), (3, Image.ROTATE_180), (6, Image.ROTATE_90),
+                              (8, Image.ROTATE_270)):
+                with self.subTest(orientation=tag, progressive=progressive):
+                    exif = Image.Exif()
+                    exif[0x0112] = tag
+                    lying = up.transpose(turn) if turn is not None else up
+                    lying.save(self.dir / "turned.jpg", quality=95, exif=exif,
+                               progressive=progressive)
+                    out = self.fit("turned.jpg", w, h, *points)
+                    self.assertEqual(out["result"], "ok")
+                    for got, want in zip(out["points"], QUAD):
+                        self.assertTrue(close(got, want, 24), out)
+                    peak.setdefault(progressive, out["mem_peak"])
+                    self.assertLess(out["mem_peak"], peak[progressive] * 1.1)
 
     def test_big_jpeg_bounded_memory(self):
         out = self.fit("big.jpg", 240, 320, (120, 40), (120, 280))

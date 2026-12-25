@@ -400,6 +400,10 @@ static void release_closed(void) {
 	}
 }
 
+static const char *cant_link(int ret) {
+	return ret == -ENOSYS ? "program.needs_newer" : "program.cant_link";
+}
+
 struct module *module_load(const char *path, int kind, char *why, size_t len, int *err) {
 	size_t flen = 0;
 	*err = 0;
@@ -442,7 +446,7 @@ struct module *module_load(const char *path, int kind, char *why, size_t len, in
 	ret = elfload_requires(m, version_of, NULL);
 	if (ret) {
 		*err = ret;
-		module_say(why, len, "program.cant_link", mod->name, 0, m->error);
+		module_say(why, len, cant_link(ret), mod->name, 0, m->error);
 		goto fail;
 	}
 	mod->console = kind == FW89_MODULE_CONSOLE;
@@ -472,7 +476,7 @@ struct module *module_load(const char *path, int kind, char *why, size_t len, in
 	ret = elfload_link(m, &link);
 	if (ret) {
 		*err = ret;
-		module_say(why, len, ret == -ENOMEM ? "program.no_memory" : "program.cant_link", mod->name,
+		module_say(why, len, ret == -ENOMEM ? "program.no_memory" : cant_link(ret), mod->name,
 		        (long)(flen / 1024 + 1), m->error);
 		goto fail;
 	}

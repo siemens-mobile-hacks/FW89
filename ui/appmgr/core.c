@@ -90,7 +90,7 @@ void ui_core_trace(void) {
 }
 
 static const char *const commands[] = {"ui-state", "test-cfg", "ui-status", "ui-alert", "ui-bench",
-        "ui-pause", "ui-resume", "wallpaper", "app-start-bench", "app-relink", "ui-cjk"};
+        "ui-pause", "ui-resume", "wallpaper", "app-open", "app-start-bench", "app-relink", "ui-cjk"};
 
 bool ui_core_paused(void) {
 	return paused;
@@ -240,6 +240,7 @@ static int command(int argc, char *argv[]) {
 	}
 	if (!strcmp(cmd, "ui-resume")) {
 		paused = false;
+		ui_appmgr_keys_lost();
 		lv_obj_invalidate(lv_layer_top());
 		ui_rebuild_all();
 		printf("ui-resume: OK\n");
@@ -258,6 +259,14 @@ static int command(int argc, char *argv[]) {
 	}
 	if (!strcmp(cmd, "ui-bench")) {
 		ui_bench();
+		return 0;
+	}
+	if (!strcmp(cmd, "app-open")) {
+		if (argc < 2 || argc > 3)
+			return fail(cmd, "usage", "ID [ARG]");
+		if (fw89_app_start(argv[1], argc > 2 ? argv[2] : NULL))
+			return fail(cmd, "can't start", argv[1]);
+		printf("app-open: OK\n");
 		return 0;
 	}
 	if (!strcmp(cmd, "app-start-bench")) {

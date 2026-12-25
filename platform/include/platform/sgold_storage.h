@@ -1,6 +1,8 @@
 /* SPDX-License-Identifier: MIT */
 #pragma once
 
+#include <stdbool.h>
+
 /* Installed images only (the S66: fw89_sgold_storage.c; SGOLD2: fw89_data.c). RAM boots have
  * neither. */
 enum fw89_storage_state {
@@ -35,6 +37,9 @@ void fw89_storage_progress(unsigned *done, unsigned *total, enum fw89_storage_ph
 /* Debug console only (fw89 erase-delay): sleep ms after each block erased, so a format's
  * progress can be watched. */
 void fw89_storage_test_delay(unsigned ms);
+
+/* Every image: /data couldn't be opened at start. The phone runs without it; the UI says so. */
+bool fw89_storage_failed(void);
 
 /* D125: a drive (/data, /cache or /config) whose last format a cut of power stopped mounts empty
  * and read-only; the UI asks the user, once a boot, whether to format it. Every image links

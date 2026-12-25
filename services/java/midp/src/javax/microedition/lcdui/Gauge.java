@@ -10,6 +10,7 @@ public class Gauge extends Item {
 
 	boolean interactive;
 	int value, max;
+	Alert alert; /* the alert whose indicator it is, or null */
 
 	public Gauge(String label, boolean interactive, int maxValue, int initialValue) {
 		this.label = label;
@@ -75,7 +76,7 @@ public class Gauge extends Item {
 		g.setColor(0x808080);
 		g.drawRect(x + 2, y + 1, w - 7, 7);
 		g.setColor(focused ? 0x3050c0 : 0);
-		g.fillRect(x + 3, y + 2, (w - 7) * value / max, 6);
+		g.fillRect(x + 3, y + 2, (int)((long)(w - 7) * value / max), 6);
 	}
 
 	boolean key(Form form, int type, int keyCode, int game) {

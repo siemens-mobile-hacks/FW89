@@ -33,6 +33,9 @@ bool ui_core_paused(void);
 /* Another screen came to the front since the last call: the port draws it at once, before the
    services the key started (a track opening) take the CPU (doc/ui/README.md, "Opening a song"). */
 bool ui_core_new_front(void);
+/* Phones: takes the messages waiting on the UI's bus endpoint; without services only powerd's
+   screen state is used, the rest is dropped. For a question that keeps the UI thread. */
+void ui_port_bus_in(bool services);
 /* Phones: waits for LVGL's last flush, then puts
    the contiguous RGB565 pixels of x1..x2, y1..y2 on the panel at once. 0 or a negative errno. */
 int ui_port_direct(int x1, int y1, int x2, int y2, const uint16_t *px);

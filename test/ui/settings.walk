@@ -16,12 +16,15 @@ key hash
 expect settings/settings
 shot list
 key up                       # wraps to the last row
-shot list-end
+shot-frame list-end
 key down
 # --- Sound
 key center
 expect settings/sound
 shot sound
+key down                     # past the profile and the ringtones
+key down
+key down
 key left                     # Media 9 -> 8
 key down
 key right                    # Tones 8 -> 9
@@ -75,6 +78,10 @@ key down
 key center
 expect settings/date-time
 shot date-time
+key center                   # Automatic time off and on again
+shot date-time-manual
+key center
+key down
 key center
 expect settings/date
 shot date
@@ -84,6 +91,7 @@ type 7                       # the day is full: on to the month
 shot date-month
 key soft_left
 expect settings/date-time
+shot date-time-set           # setting the date turned Automatic time off
 key down
 key center
 expect settings/time
@@ -103,6 +111,18 @@ key right
 key right
 key right                    # UTC+03:00
 shot date-time-zone
+key down
+shot date-time-sync
+cfg lang=ru
+shot date-time-sync-ru
+cfg lang=en
+key up
+key left
+key left
+key left
+key left
+key left
+key left                     # UTC again: Reset settings leaves the zone
 key soft_right
 # --- Language
 key down
@@ -169,16 +189,16 @@ expect about/about
 shot about
 key up
 key up                       # Licenses, at the end
-shot about-end
+shot-frame about-end
 key center
 expect about/licenses
-shot licenses
+shot-frame licenses
 key center
 expect about/license-text
-shot license-text
+shot-frame license-text
 key down
 key down
-shot license-text-scrolled
+shot-frame license-text-scrolled
 key soft_right
 key down
 key center
@@ -190,7 +210,7 @@ shot license-nuttx-2
 key soft_right
 key up
 key up                       # the DSP's startup code, at the end
-shot licenses-end
+shot-frame licenses-end
 key soft_right
 expect about/about
 key soft_right

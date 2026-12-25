@@ -87,3 +87,14 @@ target_compile_options(test_sgold_low PRIVATE -g -O1 -Wall -Wextra -Wpedantic -W
 	${FW89_POWERD_SANITIZE})
 target_link_options(test_sgold_low PRIVATE ${FW89_POWERD_SANITIZE})
 add_test(NAME powerd.test_sgold_low COMMAND test_sgold_low)
+
+add_executable(test_off_limit test_off_limit.c "${FW89_ROOT}/services/powerd/src/off_limit.c")
+set_target_properties(test_off_limit PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+target_compile_definitions(test_off_limit PRIVATE _GNU_SOURCE OFF_LIMIT_STEP_MS=20u)
+target_include_directories(test_off_limit PRIVATE "${FW89_ROOT}/platform/include"
+	"${FW89_ROOT}/services/powerd/include" "${FW89_ROOT}/services/powerd/src"
+	"${FW89_ROOT}/lib/bus/include")
+target_compile_options(test_off_limit PRIVATE -g -O1 -Wall -Wextra -Werror ${FW89_POWERD_SANITIZE})
+target_link_options(test_off_limit PRIVATE ${FW89_POWERD_SANITIZE})
+target_link_libraries(test_off_limit PRIVATE pthread)
+add_test(NAME powerd.test_off_limit COMMAND test_off_limit)

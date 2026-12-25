@@ -214,8 +214,10 @@ def check_both(phone, port, connector, lun):
     assert files.get('both.txt') == 15 and files.get('both (phone).txt') == 6, files
     assert files.get('replace.txt') == 6 and files.get('added.txt') == 6, files
     assert 'unplug.txt' not in files and not any(k.startswith('.fw89-') for k in files), files
-    emu.phone_sleep(phone.name, 2)
-    assert 'library.idx' in phone.ls(index), 'the music was not scanned'
+    deadline = emu.PhoneDeadline(phone.name, 30)
+    while 'library.idx' not in phone.ls(index):
+        assert not deadline.expired(), 'the music was not scanned'
+        emu.phone_sleep(phone.name, 1)
     print('usb: the phone wrote to /data during the connection')
 
 
@@ -353,31 +355,40 @@ def check_app(phone, port, connector, lun):
     print('usb: Sync now and Disconnect on the phone passed')
 
 
+def lend_card(phone, port, connector, name, safely=False):
+    """A PC gets the card to write, and puts the file NAME on it."""
+    pos = len(phone.serial())
+    emu.monitor(phone.name, connector + 'usb-cable')
+    host = Host(port)
+    host.ready(0)
+    assert not host.command(0, bytes.fromhex('1a003f000400'), 4)[2] & 0x80, 'card read-only'
+    write_file(host, 0, b'SDCARD', eject=False, filename=name)
+    if safely:
+        try:
+            host.transfer(0, b'', struct.pack('<BBHHH', 0, 9, 0, 0, 0))
+        except (AssertionError, ConnectionError):
+            pass  # the phone can detach before the emulator has sent the answer
+    else:
+        emu.monitor(phone.name, connector + 'data-cable')
+    phone.wait(pos, 'usb: detached')
+    host.sock.close()
+    if safely:
+        assert 'storaged: mounted /card' in phone.serial()[pos:]
+        emu.monitor(phone.name, connector + 'data-cable')
+        emu.phone_sleep(phone.name, 0.5)
+
+
 def check_card(phone, port, connector):
     """The card returns after a PC's "Safely remove" with the cable in, and the next PC gets it to
-    write while mediad is still in its folders."""
+    write while mediad is still in its folders, while a song plays or is paused, whoever opened
+    it, while Pictures shows an animation and while the viewer has a text of it."""
     for i, name in enumerate((b'REMOVED TXT', b'SCANNED TXT', b'PLAYED  TXT')):
         if i == 2:
             # The player has this song and the next open.
             emu.phone_sleep(phone.name, 15)
             console(phone, 'fw89 media all 0')
             emu.phone_sleep(phone.name, 6)
-        pos = len(phone.serial())
-        emu.monitor(phone.name, connector + 'usb-cable')
-        host = Host(port)
-        host.ready(0)
-        assert not host.command(0, bytes.fromhex('1a003f000400'), 4)[2] & 0x80, 'card read-only'
-        write_file(host, 0, b'SDCARD', eject=False, filename=name)
-        if not i:
-            host.transfer(0, b'', struct.pack('<BBHHH', 0, 9, 0, 0, 0))
-        else:
-            emu.monitor(phone.name, connector + 'data-cable')
-        phone.wait(pos, 'usb: detached')
-        host.sock.close()
-        if not i:
-            assert 'storaged: mounted /card' in phone.serial()[pos:]
-            emu.monitor(phone.name, connector + 'data-cable')
-            emu.phone_sleep(phone.name, 0.5)
+        lend_card(phone, port, connector, name, safely=not i)
     files = {k.lower(): v for k, v in phone.ls('/card').items()}
     assert all(files.get(n) == 15 for n in ('removed.txt', 'scanned.txt', 'played.txt')), files
     pos = len(phone.serial())
@@ -385,6 +396,48 @@ def check_card(phone, port, connector):
     now = phone.wait(pos, r'media: now [^\r\n]*position=\d+ ')[0]
     assert 'track=-1' not in now and int(re.search(r'position=(\d+)', now)[1]) > 1000, now
     print('usb: the card is back after a safe removal and goes to the PC during a scan')
+    # Another client's song, as Files and Music's folders open them: mediad doesn't know its path.
+    for command, name in (('', b'ALONE   TXT'), ('fw89 audio pause', b'PAUSED  TXT')):
+        emu.phone_sleep(phone.name, 10)
+        pos = len(phone.serial())
+        console(phone, 'fw89 audio play /card/Songs/0.mp3')
+        phone.wait(pos, r'audio: play 0\r?\n')
+        emu.phone_sleep(phone.name, 2)
+        if command:
+            console(phone, command)
+            phone.wait(pos, r'audio: pause 0\r?\n')
+        lend_card(phone, port, connector, name)
+        pos = len(phone.serial())
+        console(phone, 'fw89 audio status')
+        phone.wait(pos, r'audio: status state=stopped ')
+    emu.phone_sleep(phone.name, 5)
+    console(phone, 'fw89 pictures open /card/spinner.gif')
+    emu.phone_sleep(phone.name, 5)
+    pos = len(phone.serial())
+    console(phone, 'fw89 pictures state')
+    phone.wait(pos, r'pictures: spinner\.gif [^\r\n]* err 0 ')
+    lend_card(phone, port, connector, b'PICTURE TXT')
+    emu.phone_sleep(phone.name, 5)
+    console(phone, 'fw89 viewer open /card/text.txt')
+    emu.phone_sleep(phone.name, 2)
+    keys = qemu_keys(phone.a.board, tomllib.loads((ROOT / f'boards/{phone.a.board}.toml').read_text())['keys'])
+    emu.key(phone.name, keys['right'])
+    emu.phone_sleep(phone.name, 1)
+
+    def viewer():
+        pos = len(phone.serial())
+        console(phone, 'fw89 viewer state')
+        return phone.wait(pos, r'viewer: text\.txt text [^\r\n]* size (\d+) top (\d+) [^\r\n]* err 0 ')
+
+    before = viewer()
+    assert int(before[2]) > 0, before[0]
+    lend_card(phone, port, connector, b'VIEWER  TXT')
+    emu.phone_sleep(phone.name, 2)
+    after = viewer()
+    assert (after[1], after[2]) == (before[1], before[2]), (before[0], after[0])
+    files = {k.lower(): v for k, v in phone.ls('/card').items()}
+    assert all(files.get(n) == 15 for n in ('alone.txt', 'paused.txt', 'picture.txt', 'viewer.txt')), files
+    print('usb: the card goes to the PC from a song played alone, an animation and a text')
 
 
 def run(a, flash, card):
@@ -503,13 +556,17 @@ def main():
             songs.mkdir()
             (songs / '0.mp3').write_bytes((b'\xff\xfb\x90\0' + bytes(413)) * 2000)
             (songs / '1.mp3').write_bytes((b'\xff\xfb\x90\0' + bytes(413)) * 2000)
+            text = Path(work) / 'text.txt'
+            text.write_text(''.join(f'line {i}\n' for i in range(200)))
             for i in range(250):
                 (songs / f'song{i}.mp3').write_bytes(b'\xff\xfb\x90\0' + bytes(413))
-            subprocess.run(['mcopy', '-s', '-i', card, songs, '::/'], check=True)
+            subprocess.run(['mcopy', '-s', '-i', card, songs, text,
+                            ROOT / 'test/ui/pictures/spinner.gif', '::/'], check=True)
         subprocess.run([FW89IMG, 'build-flash', '--flashmap', fmap, '--base',
                         os.environ['FW89_FULLFLASH_' + a.board.upper()],
                         '--image', out / f'fw89-{a.board}.img', '--out', flash,
                         *data_image.args(a.board, fmap)], check=True)
+        data_image.install_default_packages(a.board, flash, fmap)
         run(a, flash, card)
         if (a.no_host or a.uart_swap) and a.board == 's75':
             check_s75_attach(emu.rundir(a.name) / 'trace.log')

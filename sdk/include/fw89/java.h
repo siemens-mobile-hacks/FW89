@@ -18,7 +18,7 @@
 
 /* Where games go (doc/java-games.md): a folder FW89_JAVA_FOLDER, ignoring case, on the phone
    (FW89_JAVA_DIR, made at boot when missing) and on the card, holding a folder per game with
-   its .jar and .jad ("Java/Chess/Chess.jar"). Java's list also reads a jar right in it, and the
+   its .jar and .jad ("Java/Chess/Chess.jar"). Apps also lists a jar right in it, and the
    stock firmware's folders. A jar that fw89_java_run() runs by name is in FW89_JAVA_DIR. */
 #define FW89_JAVA_FOLDER   "Java"
 #define FW89_JAVA_DIR      "/data/" FW89_JAVA_FOLDER

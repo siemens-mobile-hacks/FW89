@@ -17,10 +17,8 @@ key star
 sleep 4
 key center
 key star
-key up
-key up
-shot menu
-key center
+shot-frame menu
+ui app-open gallery
 sleep 4
 expect gallery/gallery
 shot grid

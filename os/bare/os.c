@@ -458,6 +458,23 @@ __attribute__((weak)) void *memset(void *dst, int c, size_t n) {
 	return dst;
 }
 
+/* The SIM driver's. */
+__attribute__((weak)) void *memcpy(void *restrict dst, const void *restrict src, size_t n) {
+	volatile unsigned char *d = dst;
+	const unsigned char *s = src;
+	while (n--)
+		*d++ = *s++;
+	return dst;
+}
+
+__attribute__((weak)) int memcmp(const void *a, const void *b, size_t n) {
+	const volatile unsigned char *x = a, *y = b;
+	for (; n; n--, x++, y++)
+		if (*x != *y)
+			return *x - *y;
+	return 0;
+}
+
 int strcmp(const char *a, const char *b) {
 	while (*a && *a == *b) {
 		a++;

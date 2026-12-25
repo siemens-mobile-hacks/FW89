@@ -12,6 +12,7 @@ directory card holding the same payload as fw89.img and short audio files. Check
     the AAC, MP3, Vorbis and FLAC decoders, all paged) and, with --jar, a MIDlet runs for 8 s;
     the counters show page fills from the card, no retry, and no fault from locked code or with
     interrupts off;
+  - on the EL71, a program's bad pointer into the paged range ends the program, not the phone;
   - the card pinned: `fw89 fs write /card/fw89.img` is refused with EBUSY (16);
   - removal: SD_SLOT inserted false -> "paging: the card holding fw89.img was removed";
     the next fill stops the phone (a redraw can already trigger it) with
@@ -42,7 +43,7 @@ EMU = [sys.executable, str(ROOT / 'tools/emu/emu.py')]
 BOOT_SH = ROOT / 'third_party/bsp/boot.sh'
 SLOT = '/machine/peripheral/SD_SLOT'
 SPEED = 1625000  # as ramboot_test.SPEED['fw89']
-UI_UP = {'el71': r'fw89_main: ui 0', 's75': r'fw89_main: ui -19', 's68': r'fw89_main: ui 0'}
+UI_UP = r'fw89_main: ui 0'
 NO_CARD = ('s68',)
 AUDIO = {
     't.m4a': ['-c:a', 'aac', '-b:a', '64k'],
@@ -213,7 +214,7 @@ def heap_arena(phone):
 def run_resident(a, phone, payload, card, failures):
     no_card = a.board in NO_CARD
     phone.start(a.board, a.base, None if no_card else card)
-    phone.boot(payload, UI_UP[a.board])
+    phone.boot(payload, UI_UP)
     why = r'no card' if no_card else r'no /card/fw89\.img'
     m = phone.wait(0, rf'paging: {why}: all (\d+) KiB of paged code stay resident\n', 60)
     s = phone.stats()
@@ -274,10 +275,22 @@ def workloads(phone, board, failures):
         phone.emu('key', phone.name, QEMU_KEYS['END_CALL'] + ':100')
 
 
+def run_faults(phone, failures):
+    """A read behind the paged section and a write to it, from a program on the card (D111)."""
+    phone.cmd('terminal mirror', r'terminal: OK\n')
+    for how, addr in (('paged', 'a97ff000'), ('paged-write', 'a9000000')):
+        pos = len(phone.serial())
+        phone.cmd(f'terminal type /card/fault.elf {how}', r'terminal: OK\n')
+        phone.wait(pos, rf'terminal\| fault: segmentation fault at {addr}', 30)
+        phone.wait(pos, r'program: fault ended, status 139', 30)
+        print(f'paging: fault {how}: the program ended, the phone goes on', flush=True)
+    check_clean(phone.stats(), failures)
+
+
 def run_card(a, phone, payload, failures):
     phone.start(a.board, a.base, phone.rundir.with_name(phone.name + '-card'))
     t0 = time.monotonic()
-    phone.boot(payload, UI_UP[a.board])
+    phone.boot(payload, UI_UP)
     m = phone.wait(0, r'paging: on: /card/fw89\.img in (\d+) runs, (\d+) KiB paged, (\d+) KiB of '
                       r'frames \((\d+) in use\), (\d+) KiB to the heap\n', 120)
     print(f'{m.group(0).strip()} ({time.monotonic() - t0:.0f} s after the load began)',
@@ -301,6 +314,8 @@ def run_card(a, phone, payload, failures):
     s2 = phone.stats()
     show(f'warm mp3 decode ({warm.get("t.mp3", 0) // 1000} ms)', s2, s)
 
+    if a.board == 'el71':
+        run_faults(phone, failures)
     if a.workloads:
         workloads(phone, a.board, failures)
     if a.jar:
@@ -319,7 +334,7 @@ def run_card(a, phone, payload, failures):
     phone.stats(drop=True)
     pos = len(phone.serial())
     phone.emu('mon', phone.name, 'qom-set', SLOT, 'inserted', 'false')
-    phone.wait(pos, r'paging: the card holding fw89\.img was removed[^\n]*\n', 30)
+    phone.wait(pos, r'paging: the card holding fw89\.img was removed[^\n]*\n|PANIC paging:', 30)
     if 'PANIC paging:' not in phone.serial()[pos:]:
         phone.emu('serial', phone.name, '--send', r'fw89 free\r')
     m = phone.wait(pos, r'PANIC paging: fault at [0-9a-f]{8}[^\n]*has no card[^\n]*\n', 60)
@@ -347,6 +362,8 @@ def main():
     phone = Phone(a.name or f'paging-{a.board}')
     card = phone.rundir.with_name(phone.name + '-card')
     make_card(card, payload, not resident, a.jar)
+    if a.board == 'el71' and not resident:
+        shutil.copyfile(payload.parent / 'sdk/examples/fault.elf', card / 'fault.elf')
     if a.workloads and not resident and a.board == 'el71':
         subprocess.run(['ffmpeg', '-nostdin', '-v', 'error', '-y', '-f', 'lavfi', '-i',
                         'testsrc2=s=176x144:r=10:d=4', '-f', 'lavfi', '-i',

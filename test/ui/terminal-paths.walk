@@ -3,11 +3,11 @@
 cfg noanim=1 hold=1 clock=14:41 date=2026-12-06 lang=en theme=dark
 status batt=76 card=1 play=none charging=0 locked=0
 key center
-key 6
+key star
+key 1
 expect terminal/console
 type 22231                  # cd and a space
-key star
-key center                  # /
+type 0000000000000          # 0 cycled to its 13th character, /
 key center
 type 5557777                # ls
 key center
@@ -39,3 +39,8 @@ key center
 shot wrapped-output
 key soft_right
 expect menu
+key center
+expect terminal/console
+type 75552999199                                   # play x: says what is wrong with the file
+key center
+shot play-missing

@@ -16,7 +16,7 @@ PMIC trace and the audio captured as WAV:
      capture doesn't follow the loudspeaker gain
      (doc/emu-gaps/2026-12-07-s75-loudspeaker-gain-not-captured.md): its levels, and the S68's,
      are printed, not judged.
-  5. `fw89 sys reset`: every setting back at its default, the beep level and LIGHT_PWM1 as at
+  5. `fw89 sys reset`: every setting but the time zone back at its default, the beep level and LIGHT_PWM1 as at
      the start; after another restart still so.
 The instance is always stopped. Screenshots: build/run/<name>/settings-*.png.
 
@@ -51,12 +51,12 @@ DEFAULTS = {'language': '0', 'clock_24h': '1', 'timezone_min': '0', 'volume': '9
             'key_tones': '8', 'eq': '0', 'pause_on_unplug': '1', 'brightness': '5',
             'backlight_s': '30', 'autolock_s': '0', 'legacy_cp1251': '0', 'key_clicks': '0',
             'slider_lock': '1', 'cpu_widget': '0', 'cpu_max_mhz': '208', 'ram_widget': '0',
-            't9': '0', 't9_learn': '1', 't9_next': '1'}
+            't9': '0', 't9_learn': '1'}
 CHANGED = {'language': '1', 'clock_24h': '0', 'timezone_min': '180', 'volume': '4',
            'key_tones': '10', 'eq': '1', 'pause_on_unplug': '0', 'brightness': '3',
            'backlight_s': '120', 'autolock_s': '120', 'legacy_cp1251': '1', 'key_clicks': '1',
            'slider_lock': '0', 'cpu_widget': '0', 'cpu_max_mhz': '104', 'ram_widget': '1',
-           't9': '1', 't9_learn': '0', 't9_next': '0'}
+           't9': '1', 't9_learn': '0'}
 
 # The bottom right tile opens Settings.
 OPEN_SETTINGS = ['center', 'hash']
@@ -64,7 +64,8 @@ OPEN_SETTINGS = ['center', 'hash']
 # apps/settings; Up and Down skip section rows). Settings comes back on the screen the walk left it
 # on (D20 amended 2026-12-11). The main menu keeps Settings selected.
 SCRIPT_OPEN_SOUND = ['center', 'center', '1']  # Menu remembers Settings, 1 selects Sound.
-SCRIPT_SOUND = ['left', 'left', 'left', 'left', 'left',  # Media 9 -> 4
+SCRIPT_SOUND = ['down', 'down', 'down',  # past Profile and the tones
+                'left', 'left', 'left', 'left', 'left',  # Media 9 -> 4
                 'down', 'right', 'right',  # Tones 8 -> 10
                 'down', 'center',  # Key clicks on
                 'down', 'center', 'down', 'center', 'soft_right',  # Equalizer: Bass
@@ -73,14 +74,15 @@ SCRIPT_SOUND = ['left', 'left', 'left', 'left', 'left',  # Media 9 -> 4
 SCRIPT_DISPLAY = ['down', 'center', 'left', 'left', 'down', 'center', 'down', 'down', 'center',
                   'soft_right'] + ['down'] * 5 + ['center', 'soft_right']
 TOGGLE_RAM = ['down', 'center'] + ['down'] * 6 + ['center', 'soft_right', 'up']
-SCRIPT_TIME = ['down', 'center', 'down', 'down', 'center', 'down'] + ['right'] * 6 + ['soft_right']
+SCRIPT_TIME = ['down', 'center', 'down', 'down', 'down', 'center', 'down'] + \
+    ['right'] * 6 + ['soft_right']
 SCRIPT_KEYPAD = ['down', 'down', 'center', 'down', 'down', 'down', 'center']  # Never -> 2 min
 SCRIPT_SLIDER = ['down', 'down', 'center']
 SCRIPT_CPU = ['soft_right', 'down', 'down', 'center', 'down', 'center']  # 208 -> 104 MHz
 # Language last, from Processor: Windows-1251, then Русский (every screen is built again).
 SCRIPT_LANGUAGE = ['soft_right', 'up', 'up', 'up', 'center', 'down', 'down', 'down', 'center',
-                   'down', 'center', 'down', 'center', 'down', 'center',  # T9 on, learning and next off
-                   'up', 'up', 'up', 'up', 'up', 'center', 'soft_right', 'soft_right']
+                   'down', 'center', 'down', 'center',  # T9 on, learning off
+                   'up', 'up', 'up', 'up', 'center', 'soft_right', 'soft_right']
 
 
 def sys_values(phone, failures, label):
@@ -303,7 +305,8 @@ def check(a, base):
                       r'sys: (OK|FAIL)[^\r\n]*\r?\n', '--timeout', 30) or \
                 b'sys: OK' not in phone.log.read_bytes()[start:]:
             failures.append('reset: "fw89 sys reset" failed')
-        check_values(phone, DEFAULTS, failures, 'reset', slider)
+        after = dict(DEFAULTS, timezone_min=CHANGED['timezone_min'])  # the time stays
+        check_values(phone, after, failures, 'reset', slider)
         check_pwm(rundir, 5, failures, 'reset')
         level_reset = beep_db(phone, rundir, failures, 'volume after reset')
         if levels_judged and None not in (level_default, level_reset) and \
@@ -311,7 +314,7 @@ def check(a, base):
             failures.append(f'reset: beep {level_reset:.1f} dBFS vs {level_default:.1f} '
                             'at the start (+-1.5 dB)')
         if restart(phone, failures, 'restart after reset'):
-            check_values(phone, DEFAULTS, failures, 'reset after restart', slider)
+            check_values(phone, after, failures, 'reset after restart', slider)
             check_pwm(rundir, 5, failures, 'reset after restart')
     finally:
         emu_ok('stop', name)

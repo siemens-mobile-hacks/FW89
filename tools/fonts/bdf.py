@@ -105,12 +105,19 @@ def merge(*fonts):
 
 
 def embolden(font):
-    """A one-pixel emboldening: each row ORed with itself shifted right, one pixel wider."""
+    """A one-pixel emboldening: each row ORed with itself shifted right, one pixel wider. A blank
+    column between two parts (the dots of an ellipsis, the bar of a Yeru) would fill up, so it is
+    doubled first."""
     out = Font(font.ascent, font.descent, font.pixel_size, dict(font.props), {})
     for cp, g in font.glyphs.items():
-        rows = [[(r[k] if k < len(r) else 0) | (r[k - 1] if k > 0 else 0)
-                 for k in range(len(r) + 1)] for r in g.rows]
-        out.glyphs[cp] = Glyph(g.adv + (1 if g.rows else 0), g.x, g.y, rows)
+        width = len(g.rows[0]) if g.rows else 0
+        ink = [any(r[k] for r in g.rows) for k in range(width)]
+        cols = [k for k in range(width)
+                for _ in range(2 if 0 < k < width - 1 and not ink[k] and ink[k - 1] and ink[k + 1]
+                               else 1)]
+        rows = [[r[k] for k in cols] for r in g.rows]
+        rows = [[a | b for a, b in zip(r + [0], [0] + r)] for r in rows]
+        out.glyphs[cp] = Glyph(g.adv + (len(cols) - width + 1 if g.rows else 0), g.x, g.y, rows)
     return out
 
 

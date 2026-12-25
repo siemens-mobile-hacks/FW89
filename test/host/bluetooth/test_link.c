@@ -1,0 +1,233 @@
+/* SPDX-License-Identifier: MIT */
+/* A peer that uses one service and sends a file beside it, against link.c's own channels. */
+#include "link.c"
+
+#include "inbox.h"
+#include <assert.h>
+#include <obex/packet.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+bool dsp_sbc_analyze(const int16_t *pcm, const int16_t *history, int16_t *bands, unsigned *cookie) {
+	(void)pcm, (void)history, (void)bands, (void)cookie;
+	return false;
+}
+static uint8_t last[16];
+int platform_bt_write(const uint8_t *data, size_t size) {
+	memcpy(last, data, size < sizeof(last) ? size : sizeof(last));
+	return 0;
+}
+int platform_bt_write_polled(const uint8_t *data, size_t size) { return platform_bt_write(data, size); }
+int platform_bt_read(uint8_t *data, size_t size) { (void)data, (void)size; return 0; }
+void platform_bt_wait(size_t count, unsigned ms) { (void)count, (void)ms; }
+void platform_bt_kick(void) {}
+void bt_prompt_start(void) {}
+bool bt_prompt_take(void) { return false; }
+bool bt_link_cancelled(void) { return false; }
+bool bt_name_missing(void) { return false; }
+bool bt_begin_probe(void) { return false; }
+bool bt_defer_page(const uint8_t *addr) { (void)addr; return false; }
+void bt_name_received(const uint8_t *name, size_t len) { (void)name, (void)len; }
+void bt_link_update(enum bt_link link, const char *ip) { (void)link, (void)ip; }
+bool bt_pad_next(uint8_t report[3]) { (void)report; return false; }
+void bt_pad_current(uint8_t report[3]) { memset(report, 0, 3); }
+void bt_push_progress(int progress) { (void)progress; }
+void bt_pin_start(void) {}
+void bt_network_info(const char *peer, const char *gateway) { (void)peer, (void)gateway; }
+void bt_inbox_update(const char *path, int percent) { (void)path, (void)percent; }
+int bt_pan_start(const uint8_t a[6], const uint8_t b[6], uint16_t mtu) { (void)a, (void)b, (void)mtu; return 0; }
+int bt_pan_host(const uint8_t a[6], const uint8_t b[6], uint16_t mtu, int reverse) {
+	(void)a, (void)b, (void)mtu, (void)reverse;
+	return 0;
+}
+int bt_pan_next(uint8_t *out, size_t n) { (void)out, (void)n; return 0; }
+void bt_pan_addresses(char peer[16], char gateway[16]) { peer[0] = gateway[0] = 0; }
+int bt_pan_ipv4(char ip[16]) { ip[0] = 0; return 0; }
+void bt_pan_stop(void) {}
+int bt_pan_receive(const uint8_t *sdu, size_t len) { (void)sdu, (void)len; return 0; }
+
+static struct bt_request request;
+
+static void flush(struct link *l) {
+	for (int i = 0; i < 20; i++) {
+		l->credits = CREDITS;
+		assert(!transmit(l));
+	}
+}
+
+static int signalling(struct link *l, uint8_t code, uint8_t id, const uint8_t *p, size_t n) {
+	uint8_t frame[32] = {code, id, n};
+	memcpy(frame + 4, p, n);
+	return channel_data(l, SIGNAL, frame, n + 4);
+}
+
+/* The Connect Response's result: 0 when the channel is open. */
+static unsigned request_channel(struct link *l, unsigned psm, unsigned remote) {
+	uint8_t p[4];
+	put(p, psm);
+	put(p + 2, remote);
+	assert(!signalling(l, 2, 40, p, sizeof(p)));
+	return get(l->signals[l->tail % 8].payload + 8);
+}
+
+static void open_channel(struct link *l, unsigned psm, unsigned remote, unsigned slot) {
+	uint8_t p[6] = {0};
+	assert(!request_channel(l, psm, remote) && l->channels[slot].remote == remote);
+	put(p, CID + slot);
+	assert(!signalling(l, 4, 41, p, 4));
+	assert(!signalling(l, 5, 10 + slot, p, 6));
+	flush(l);
+}
+
+static void close_channel(struct link *l, unsigned remote, unsigned slot) {
+	uint8_t p[4];
+	put(p, CID + slot);
+	put(p + 2, remote);
+	assert(!signalling(l, 6, 42, p, sizeof(p)));
+}
+
+static void rf(struct link *l, unsigned slot, uint8_t addr, uint8_t type, const uint8_t *data, unsigned n) {
+	uint8_t frame[128] = {addr, type, n * 2 + 1}, crc = 0xff;
+	assert(n < 120);
+	if (n)
+		memcpy(frame + 3, data, n);
+	for (int i = 0; i < (type == 0xef ? 2 : 3); i++) {
+		crc ^= frame[i];
+		for (int j = 0; j < 8; j++)
+			crc = (crc >> 1) ^ (crc & 1 ? 0xe0 : 0);
+	}
+	frame[3 + n] = ~crc;
+	assert(!channel_data(l, CID + slot, frame, n + 4));
+	flush(l);
+}
+
+static void put_part(struct link *l, unsigned slot, bool final, const char *name, const char *data) {
+	uint8_t in[110], utf16[32];
+	struct obex_builder o;
+	obex_build_start(&o, in, sizeof(in), OBEX_OP_PUT | (final ? OBEX_FINAL : 0));
+	if (name) {
+		int n = obex_utf8_to_utf16(name, utf16, sizeof(utf16) - 2);
+		utf16[n] = utf16[n + 1] = 0;
+		obex_build_hdr(&o, OBEX_HDR_NAME, utf16, n + 2);
+	}
+	obex_build_hdr(&o, final ? OBEX_HDR_END_BODY : OBEX_HDR_BODY, data, strlen(data));
+	rf(l, slot, INBOX_CHANNEL << 3 | 3, 0xef, in, obex_build_end(&o));
+}
+
+static struct link *online(unsigned mode) {
+	struct link *l = calloc(1, sizeof(*l));
+	assert(l);
+	request = (struct bt_request){.mode = mode, .incoming = true, .encrypted = true, .bonded = true};
+	l->request = &request;
+	l->handle = 1;
+	l->phase = ONLINE;
+	return l;
+}
+
+static void start_file(struct link *l, unsigned slot) {
+	const uint8_t connect[] = {OBEX_OP_CONNECT, 0, 7, 0x10, 0, 0x20, 0};
+	rf(l, slot, 3, 0x3f, NULL, 0);
+	rf(l, slot, INBOX_CHANNEL << 3 | 3, 0x3f, NULL, 0);
+	rf(l, slot, INBOX_CHANNEL << 3 | 3, 0xef, connect, sizeof(connect));
+	put_part(l, slot, false, "a.txt", "abc");
+}
+
+static void finish_file(struct link *l, unsigned slot) {
+	char got[8] = {0};
+	put_part(l, slot, true, NULL, "def");
+	FILE *f = fopen("link-card/Bluetooth/a.txt", "rb");
+	assert(f && fread(got, 1, 7, f) == 6 && !strcmp(got, "abcdef") && !fclose(f));
+	assert(!unlink("link-card/Bluetooth/a.txt"));
+}
+
+static const uint8_t other[6] = {9, 9, 9, 9, 9, 9};
+
+static int completed(struct link *l, uint8_t status, const uint8_t *addr, uint8_t type) {
+	uint8_t p[11] = {status, 1, 0, [9] = type};
+	memcpy(p + 3, addr, 6);
+	return event(l, 3, p, sizeof(p));
+}
+
+static int requested(struct link *l, const uint8_t *addr, uint8_t type) {
+	uint8_t p[10] = {[9] = type};
+	memcpy(p, addr, 6);
+	return event(l, 4, p, sizeof(p));
+}
+
+static struct link *paging(bool incoming) {
+	struct link *l = online(BT_HEADPHONES);
+	request.incoming = incoming;
+	memcpy(request.remote, (uint8_t[]){1, 2, 3, 4, 5, 6}, 6);
+	l->handle = NO_HANDLE;
+	l->phase = PAGE;
+	return l;
+}
+
+/* Only a Connection Complete of the link's own may end it. */
+static void test_completions(void) {
+	struct link *l = online(BT_AUDIO);
+	memcpy(request.remote, (uint8_t[]){1, 2, 3, 4, 5, 6}, 6);
+	assert(!requested(l, other, 1) && last[1] == 0x0a && last[4] == 9);
+	assert(!completed(l, 0x0f, other, 1));
+	assert(!requested(l, request.remote, 0) && last[1] == 0x0a && last[4] == 1);
+	assert(!completed(l, 0x0f, request.remote, 0));
+	assert(!completed(l, 0x10, other, 1)); /* a page nobody answered */
+	assert(l->handle == 1 && l->phase == ONLINE);
+	free(l);
+
+	for (int incoming = 0; incoming < 2; incoming++) {
+		l = paging(incoming);
+		assert(!completed(l, 0x0f, other, 1) && !completed(l, 0x0f, request.remote, 0));
+		assert(completed(l, 0x04, request.remote, 1) == -ETIMEDOUT);
+		assert(completed(l, 0x0f, request.remote, 1) == -ECONNREFUSED);
+		assert(!completed(l, 0, request.remote, 1) && l->handle == 1 && l->phase == AUTHENTICATE);
+		free(l);
+	}
+
+	/* Both sides page: the link ends when both attempts have failed. */
+	l = paging(false);
+	assert(!requested(l, request.remote, 1) && last[1] == 0x09 && last[10] == 1);
+	assert(!completed(l, 0x04, request.remote, 1));
+	assert(completed(l, 0x10, request.remote, 1) == -ECONNREFUSED);
+	free(l);
+	l = paging(false);
+	assert(!requested(l, request.remote, 1));
+	assert(!event(l, 15, (uint8_t[]){0x0c, 1, 0x09, 0x04}, 4));
+	assert(completed(l, 0x04, request.remote, 1) == -ETIMEDOUT);
+	free(l);
+}
+
+int main(void) {
+	test_completions();
+	assert(!system("rm -r -f link-card link-phone"));
+	assert(!mkdir("link-card", 0755) && !mkdir("link-phone", 0755));
+
+	/* The audio channel closes in the middle of a file, and the peer asks for RFCOMM once more. */
+	struct link *l = online(BT_AUDIO);
+	open_channel(l, 0x19, 0x50, 1);
+	open_channel(l, 3, 0x51, FILE_SLOT);
+	start_file(l, FILE_SLOT);
+	close_channel(l, 0x50, 1);
+	flush(l);
+	assert(request_channel(l, 3, 0x52) && request.mode == BT_AUDIO);
+	flush(l);
+	finish_file(l, FILE_SLOT);
+	/* Audio comes back, and the file's channel leaves with its session. */
+	open_channel(l, 0x19, 0x53, 1);
+	close_channel(l, 0x51, FILE_SLOT);
+	assert(!l->rf && l->channels[1].remote == 0x53);
+	free(l);
+
+	/* A main service's own RFCOMM session still ends with its channel. */
+	l = online(BT_BROWSE);
+	open_channel(l, 3, 0x50, 1);
+	start_file(l, 1);
+	close_channel(l, 0x50, 1);
+	assert(!l->rf && access("link-card/Bluetooth/receiving.part", F_OK));
+	free(l);
+
+	avdtp_reset();
+	assert(!system("rm -r -f link-card link-phone"));
+	puts("PASS");
+	return 0;
+}

@@ -21,6 +21,8 @@
  * Status ("fw89 ui-status KEY=VALUE ..."; batt and charging override powerd's from then on,
  * card storaged's until its next event, play until audiod publishes playback):
  *   batt=0..100  charging=0|1  card=0|1  play=none|paused|playing  locked=0|1  h24=0|1
+ *   message=0|1  a message came since Messages was opened
+ *   msgfull=0|1  a message waits for room in the mailbox
  */
 #include <stdlib.h>
 #include <string.h>
@@ -142,6 +144,10 @@ static bool set_status(const char *k, const char *v) {
 		return parse_bool(v, &ui_status.card);
 	if (!strcmp(k, "locked"))
 		return parse_bool(v, &ui_status.locked);
+	if (!strcmp(k, "message"))
+		return parse_bool(v, &ui_status.message);
+	if (!strcmp(k, "msgfull"))
+		return parse_bool(v, &ui_status.message_full);
 	if (!strcmp(k, "h24"))
 		return parse_bool(v, &ui_status.h24);
 	if (!strcmp(k, "signal")) {

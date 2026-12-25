@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 #include <inttypes.h>
 #include <pthread.h>
+#include <errno.h>
 #include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -141,18 +142,68 @@ static int list(void *ctx, const char *name, int64_t size) {
 	printf("%s %" PRId64 "\n", name, size);
 	return 0;
 }
+/* From when the extraction has made its folder. */
 static bool cancel(void *ctx) {
-	unsigned *calls = ctx;
-	return ++*calls > 1;
+	return !access(ctx, F_OK);
+}
+
+static size_t read_bytes;
+ssize_t __real_read(int fd, void *buf, size_t n);
+ssize_t __wrap_read(int fd, void *buf, size_t n) {
+	ssize_t r = __real_read(fd, buf, n);
+	read_bytes += r > 0 ? (size_t)r : 0;
+	return r;
+}
+
+/* Cancelled as soon as the first entry is listed, which libarchive then skips. */
+static atomic_bool stop;
+static int list_one(void *ctx, const char *name, int64_t size) {
+	atomic_store(&stop, true);
+	return list(ctx, name, size);
+}
+static bool stopped(void *ctx) {
+	(void)ctx;
+	return atomic_load(&stop);
+}
+
+static unsigned entries;
+static int64_t bytes, entry_bytes;
+static int wrote(void *ctx, const char *name, int64_t size) {
+	(void)ctx;
+	(void)name;
+	if (size <= 0) {
+		entries++;
+		bytes += entry_bytes;
+	}
+	entry_bytes = size > 0 ? size : 0;
+	return 0;
 }
 
 int main(int argc, char **argv) {
+	if (argc == 3 && !strcmp(argv[1], "--stop")) {
+		int r = fw89_archive_read(argv[2], NULL, -1, list_one, stopped, NULL);
+		printf("%s, read %s\n", r == -ECANCELED ? "cancelled" : "not cancelled",
+		        read_bytes < 2 << 20 ? "little" : "on");
+		return 0;
+	}
+	if (argc == 3 && !strcmp(argv[1], "--error")) {
+		struct pdf *d = pdf_open(argv[2]);
+		printf("%s\n", d ? "open" : errno == ENOTSUP ? "encrypted" : "damaged");
+		pdf_close(d);
+		return 0;
+	}
+	/* What an extraction (or with "-" the list) returns, and the bytes it told of. */
+	if (argc == 5 && !strcmp(argv[1], "--why")) {
+		bool to = strcmp(argv[3], "-") != 0;
+		int r = fw89_archive_read(argv[2], to ? argv[3] : NULL, atoi(argv[4]), to ? wrote : list, NULL, NULL);
+		printf("%s, %u entries, %" PRId64 " bytes\n", r == -ENOTSUP ? "password" : r ? "failed" : "good",
+		        entries, bytes + entry_bytes);
+		return 0;
+	}
 	if (argc == 3 && !strcmp(argv[1], "--drop"))
 		return drop(argv[2]);
-	if (argc == 5) {
-		unsigned calls = 0;
-		return fw89_archive_read(argv[1], argv[2], -1, NULL, cancel, &calls) != 0;
-	}
+	if (argc == 5)
+		return fw89_archive_read(argv[1], argv[2], -1, NULL, cancel, argv[2]) != 0;
 	if (argc == 3)
 		return fw89_archive_zip(argv[2], NULL, NULL) != 0;
 	if (argc == 2) {

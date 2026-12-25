@@ -25,7 +25,7 @@ shot address
 key center                                         # Go: the editor with the address
 expect browser/editor
 shot editor
-key star                                           # the sheet: / is its first symbol
+key star                                           # the sheet, on the stock's first symbol: . or *
 expect browser/editor+symbols
 shot editor-symbols
 key center

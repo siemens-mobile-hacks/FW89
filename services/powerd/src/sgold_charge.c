@@ -204,10 +204,9 @@ int sgold_charge_init(void) {
 	charger_settle_init(&S.settle, S.charger);
 	S.charge_ret = power_charge_request(0, NULL);
 	if (!power_charger_known()) {
-		/* No charger detection: nothing to supervise, and power_charger() stays "none". */
-		if (S.supported)
-			printf("powerd: charger unknown, no charging\n");
-		return 0;
+		if (!S.supported) /* no charger detection: nothing to supervise */
+			return 0;
+		printf("powerd: charger unknown\n"); /* until the charger thread has read it */
 	}
 	struct power_temperature t;
 	int tr = power_temperature_read(&t);
@@ -303,7 +302,7 @@ uint32_t sgold_charge_wait_ms(uint32_t now) {
 }
 
 bool sgold_charge_low(int *mv) {
-	if (S.charger == POWER_CHARGER_NONE)
+	if (!policy_reads_cycle(S.charger, S.chg.state, S.chg.reason))
 		return false;
 	pthread_mutex_lock(&A.lock);
 	bool have = A.have;

@@ -274,8 +274,8 @@ int elfload_requires(struct elfload *m, const char *(*version_of)(void *ctx, con
 		if (!have)
 			return fail(m, -ENOENT, "needs %s, which is not installed", provider);
 		if (ge && elfload_version_cmp(have, ge + 2) < 0)
-			return fail(m, -EPROTO, "needs %s %s or newer, %s is installed", provider, ge + 2,
-			        have);
+			return fail(m, strcmp(provider, "core") ? -EPROTO : -ENOSYS,
+			        "needs %s %s or newer, %s is installed", provider, ge + 2, have);
 	}
 	return 0;
 }
@@ -314,7 +314,8 @@ static int resolve_imports(struct state *st) {
 		struct elfload_symbol s = {0};
 		int ret = l->resolve(l->ctx, name, provider, &s);
 		if (ret == -ENOENT)
-			return fail(m, ret, "%s does not export %s", provider, name);
+			return fail(m, strcmp(provider, "core") ? ret : -ENOSYS, "%s does not export %s",
+			        provider, name);
 		if (ret < 0)
 			return fail(m, ret, "%s: cannot resolve %s", provider, name);
 		for (unsigned b = 0; b < 64 && s.structs >> b; b++) {
@@ -325,7 +326,8 @@ static int resolve_imports(struct state *st) {
 			const struct elfload_abi *a = &l->abi[b];
 			long v = elfload_abi_version(elfload_manifest(m, "abi", 0), a->name);
 			if (v < a->min || v > a->version)
-				return fail(m, -EPROTO, "%s: built with struct %s v%ld, firmware takes v%u-%u",
+				return fail(m, v > a->version ? -ENOSYS : -EPROTO,
+				        "%s: built with struct %s v%ld, firmware takes v%u-%u",
 				        name, a->name, v, a->min, a->version);
 		}
 		st->address[i] = s.addr;

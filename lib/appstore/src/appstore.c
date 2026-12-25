@@ -108,11 +108,33 @@ static int program(struct appstore *s, uint32_t addr, const void *src, size_t le
 	return ret;
 }
 
+/* The number of the erase block with ADDR, over all spans. */
+static uint32_t block_index(const struct appstore *s, uint32_t addr) {
+	uint32_t n = 0;
+	int k = span_of(s, addr);
+	for (int i = 0; i < k; i++)
+		n += s->f.span[i].size / s->f.span[i].block;
+	return k < 0 ? APPSTORE_MAX_BLOCKS : n + (addr - s->f.span[k].start) / s->f.span[k].block;
+}
+
+static bool whole(const struct appstore *s, uint32_t addr) {
+	uint32_t b = block_index(s, addr);
+	return b < APPSTORE_MAX_BLOCKS && s->whole[b / 8] >> b % 8 & 1;
+}
+
+static void set_whole(struct appstore *s, uint32_t addr, bool on) {
+	uint32_t b = block_index(s, addr);
+	if (b < APPSTORE_MAX_BLOCKS)
+		s->whole[b / 8] = (uint8_t)((s->whole[b / 8] & ~(1u << b % 8)) | (unsigned)on << b % 8);
+}
+
 static int erase(struct appstore *s, uint32_t addr) {
 	if (readonly_at(s, addr))
 		return -EROFS;
 	s->writes++;
+	set_whole(s, addr, false);
 	int ret = s->f.erase(s->f.ctx, addr);
+	set_whole(s, addr, !ret);
 	worked(s, 1, 0);
 	return ret;
 }
@@ -181,7 +203,8 @@ static bool sane(const struct hdr *h) {
 	       h->nproviders <= PROVIDERS &&
 	       in_record(h, h->providers_off, h->nproviders * (uint32_t)sizeof(struct sprovider)) &&
 	       h->res_count <= h->used / sizeof(struct sres) &&
-	       in_record(h, h->res_off, h->res_count * (uint32_t)sizeof(struct sres)) &&
+	       /* Records converted from MAGIC_V2 may have a stale offset without any resources. */
+	       (!h->res_count || in_record(h, h->res_off, h->res_count * (uint32_t)sizeof(struct sres))) &&
 	       h->veneers + 8 * h->nimports <= h->code_size && h->strings_len >= 3 &&
 	       h->entry_region < ELFLOAD_REGIONS;
 }
@@ -462,6 +485,11 @@ int appstore_mount(struct appstore *s, const struct appstore_flash *f,
 		        f->span[k].size % f->span[k].block)
 			return fail(s, -EINVAL, "span %u is not in whole blocks", k);
 	int ret = scan(s);
+	/* Only blocks without a live record are erased, and none is programmed whose erase may have
+	 * been cut: under a live record it completed. */
+	for (unsigned i = 0; i < s->n && !in_memory(s); i++)
+		for (uint32_t a = s->rec[i].addr; a < s->rec[i].addr + s->rec[i].size; a += APPSTORE_PAGE)
+			set_whole(s, a, true);
 	/* Apart from the outer stores' numbers: a provider is recognised by its own. */
 	if (in_memory(s))
 		s->next_seq = 0x80000000u;
@@ -491,6 +519,31 @@ static bool page_erased(const struct appstore *s, uint32_t addr) {
 }
 
 static unsigned page_index(const struct space *sp, uint32_t addr);
+
+/* A power cut late in an erase leaves cells that read FF and fail later (doc/hw/nor-flash.md fact
+ * 38). The free pages of a block count as used, so that it is erased first, unless its erase is
+ * known to have completed: whole(), or the chip's blank check of a block that reads all FF. */
+static void doubt_blocks(struct appstore *s, struct space *sp) {
+	unsigned p = 0;
+	for (unsigned k = 0; k < s->f.nspans; k++) {
+		const struct appstore_span *span = &s->f.span[k];
+		unsigned per = span->block / APPSTORE_PAGE;
+		for (uint32_t b = span->start; b < span->start + span->size; b += span->block, p += per) {
+			unsigned nfree = 0;
+			bool live = false;
+			for (unsigned q = p; q < p + per; q++) {
+				nfree += sp->status[q] == PAGE_FREE;
+				live |= sp->status[q] == PAGE_LIVE;
+			}
+			if (span->readonly || live || !nfree || whole(s, b))
+				continue;
+			if (nfree == per && s->f.blank && s->f.blank(s->f.ctx, b) == 1)
+				set_whole(s, b, true);
+			else
+				memset(sp->status + p, PAGE_USED, per);
+		}
+	}
+}
 
 static int space_init(struct appstore *s, struct space *sp, uint32_t reserve_from,
         uint32_t reserve_to) {
@@ -522,6 +575,7 @@ static int space_init(struct appstore *s, struct space *sp, uint32_t reserve_fro
 				sp->status[q] = PAGE_LIVE;
 		}
 	}
+	doubt_blocks(s, sp);
 	for (unsigned q = 0; q < sp->pages; q++)
 		if ((sp->page_addr[q] >= reserve_from && sp->page_addr[q] < reserve_to) ||
 		        readonly_at(s, sp->page_addr[q]))
@@ -598,7 +652,7 @@ static uint32_t find_run(struct appstore *s, const struct space *sp, uint32_t ne
 	return best_cost == ~0u ? 0 : best;
 }
 
-/* Erases the blocks under [addr, addr + need) that hold anything but erased pages. */
+/* Erases the blocks under [addr, addr + need) that hold anything but free pages. */
 static int prepare_run(struct appstore *s, struct space *sp, uint32_t addr, uint32_t need) {
 	const struct appstore_span *span = &s->f.span[span_of(s, addr)];
 	for (uint32_t p = addr; p < addr + need; p += APPSTORE_PAGE) {
@@ -1029,6 +1083,47 @@ static int v2_block(struct appstore *s, const struct appstore_module *m,
 	return *out ? 0 : fail(s, -ENOMEM, "out of memory");
 }
 
+/* M's imports resolved now, into ADDR_OF (NULL: only whether they can be): 0 (also while a provider
+ * is missing: b->waiting), or an error with M's missing import: -ENOENT when a provider no longer
+ * has it, -EPROTO when it takes a newer structure than M was built with. */
+static int import_addresses(struct appstore *s, struct appstore_module *m, struct build *b,
+        uint32_t *addr_of) {
+	const struct hdr *h = hdr_of(s, m);
+	const char *imp = (const char *)at(s, m->addr + h->imports_off);
+	const char *abi = appstore_manifest(m, "abi", 0);
+	for (uint32_t k = 0; k < h->nimports; k++) {
+		const char *name = imp, *provider = imp + strlen(imp) + 1;
+		imp = provider + strlen(provider) + 1;
+		struct elfload_symbol sym;
+		int r = resolve(b, name, provider, &sym);
+		if (r == -ENOENT) {
+			snprintf(m->missing, sizeof(m->missing), "%s", name);
+			return fail(s, -ENOENT, "%s: %s no longer exports %s", m->name, provider, name);
+		}
+		if (r)
+			return fail(s, r, "%s: can't resolve %s", m->name, name);
+		for (unsigned bit = 0; bit < 64 && sym.structs >> bit; bit++) {
+			if (!(sym.structs >> bit & 1) || bit >= s->e.abi_count)
+				continue;
+			/* The module's manifest lists the versions it was built with. */
+			long v = elfload_abi_version(abi, s->e.abi[bit].name);
+			if (v < s->e.abi[bit].min || v > s->e.abi[bit].version) {
+				snprintf(m->missing, sizeof(m->missing), "%s", name);
+				return fail(s, -EPROTO, "%s: %s takes a newer struct %s", m->name, name,
+				        s->e.abi[bit].name);
+			}
+		}
+		if (addr_of)
+			addr_of[k] = sym.addr;
+	}
+	return 0;
+}
+
+static struct build relink_build(struct appstore *s, const struct appstore_module *m) {
+	return (struct build){.s = s, .kind = (int)hdr_of(s, m)->kind,
+	        .firmware = appstore_manifest(m, "firmware", 0) != NULL};
+}
+
 /* Writes record I again at a new place with its imports resolved now: a move (AVOID: the window
  * it leaves) or a relink. Each kept word is rebased by its regions' moves, an import's from the
  * addend it reads back with (relocs.h); a MAGIC_V2 record gets streams in place of its list. */
@@ -1065,6 +1160,7 @@ static int rewrite(struct appstore *s, unsigned i, uint32_t avoid_from, uint32_t
 		h.code_off = l.code;
 		h.hot_off = l.hot;
 		h.data_off = l.data;
+		h.res_off = l.res;
 		h.used = l.used;
 		h.size = l.size;
 	}
@@ -1095,45 +1191,21 @@ static int rewrite(struct appstore *s, unsigned i, uint32_t avoid_from, uint32_t
 			memcpy(buf, at(s, m->addr), oh->used);
 		}
 	}
-	struct build b = {.s = s, .kind = (int)h.kind, .firmware = appstore_manifest(m, "firmware", 0) != NULL};
+	struct build b = relink_build(s, m);
 	uint32_t old_base[ELFLOAD_REGIONS] = {m->addr + oh->code_off, oh->hot_va, oh->data_va};
 	uint32_t new_base[ELFLOAD_REGIONS] = {addr + h.code_off, h.hot_va, h.data_va};
 	uint32_t old_off[ELFLOAD_REGIONS] = {oh->code_off, oh->hot_off, oh->data_off};
 	uint32_t new_off[ELFLOAD_REGIONS] = {h.code_off, h.hot_off, h.data_off};
-	/* The imports again, in their veneers too. */
-	const char *imp = (const char *)at(s, m->addr + oh->imports_off);
-	for (uint32_t k = 0; !ret && k < h.nimports; k++) {
-		const char *name = imp, *provider = imp + strlen(imp) + 1;
-		imp = provider + strlen(provider) + 1;
-		struct elfload_symbol sym;
-		int r = resolve(&b, name, provider, &sym);
-		if (r == -ENOENT) {
+	if (!ret) {
+		ret = import_addresses(s, m, &b, addr_of);
+		if (ret == -ENOENT || ret == -EPROTO) {
 			m->state = APPSTORE_REBUILD;
 			m->broken = true;
-			snprintf(m->missing, sizeof(m->missing), "%s", name);
-			ret = fail(s, -ENOENT, "%s: %s no longer exports %s", m->name, provider, name);
-			break;
 		}
-		if (r) {
-			ret = fail(s, r, "%s: can't resolve %s", m->name, name);
-			break;
-		}
-		for (unsigned bit = 0; bit < 64 && sym.structs >> bit; bit++) {
-			if (!(sym.structs >> bit & 1) || bit >= s->e.abi_count)
-				continue;
-			/* The module's manifest lists the versions it was built with. */
-			const char *abi = appstore_manifest(m, "abi", 0);
-			long v = elfload_abi_version(abi, s->e.abi[bit].name);
-			if (v < s->e.abi[bit].min || v > s->e.abi[bit].version) {
-				m->state = APPSTORE_REBUILD;
-				m->broken = true;
-				snprintf(m->missing, sizeof(m->missing), "%s", name);
-				ret = fail(s, -EPROTO, "%s: %s takes a newer struct %s", m->name, name,
-				        s->e.abi[bit].name);
-			}
-		}
-		addr_of[k] = sym.addr;
-		uint32_t ven[2] = {0xE51FF004u, sym.addr};
+	}
+	/* The imports again, in their veneers too. */
+	for (uint32_t k = 0; !ret && k < h.nimports; k++) {
+		uint32_t ven[2] = {0xE51FF004u, addr_of[k]};
 		memcpy(buf + h.code_off + h.veneers + 8 * k, ven, 8);
 	}
 	if (!ret && b.waiting) {
@@ -1220,6 +1292,15 @@ unsigned appstore_stale(const struct appstore *s, uint32_t *bytes) {
 int appstore_relink(struct appstore *s) {
 	int first = 0;
 	uint32_t bytes;
+	compute_states(s);
+	/* A library may have got back what a module missed. */
+	for (unsigned i = 0; i < s->n; i++) {
+		struct appstore_module *m = &s->rec[i];
+		if (s->live[i] && m->broken) {
+			struct build b = relink_build(s, m);
+			m->broken = import_addresses(s, m, &b, NULL) != 0;
+		}
+	}
 	compute_states(s);
 	unsigned done = 0, total = appstore_stale(s, &bytes);
 	for (unsigned pass = 0; pass < APPSTORE_MAX; pass++) {
@@ -1372,7 +1453,7 @@ static int install(struct appstore *s, const void *elf, size_t len, const char *
 		snprintf(b.missing, sizeof(b.missing), "%s", gone);
 	}
 	if (!strcmp(gone, "core") && b.waiting) {
-		ret = say(why, why_len, -EPROTO, "%s needs a newer FW89", name);
+		ret = say(why, why_len, -ENOSYS, "%s needs a newer FW89", name);
 		goto out;
 	}
 
@@ -2159,19 +2240,60 @@ int appstore_open(struct appstore *s, const struct appstore_module *m) {
 	return open_one(s, (struct appstore_module *)m, 0);
 }
 
-void appstore_close(struct appstore *s, const struct appstore_module *cm) {
-	struct appstore_module *m = (struct appstore_module *)cm;
+/* Takes one opening of M back; FN for each module that is then no longer open. */
+static void let_go(struct appstore *s, struct appstore_module *m, appstore_fn *fn, void *ctx) {
 	if (m->opened <= 0 || --m->opened)
 		return;
-	if (m->hot_size && s->e.unmap && !in_memory(s))
-		s->e.unmap(s->e.ctx, m->hot_va, up(m->hot_size, APPSTORE_PAGE));
-	if (m->data_size && s->e.unmap)
-		s->e.unmap(s->e.ctx, m->data_va, up(m->data_size, APPSTORE_PAGE));
+	fn(ctx, s, m);
 	char provider[NAME_FIELD], min[16];
 	for (unsigned i = 0; requirement(m->manifest, m->manifest_len, i, provider, min); i++) {
 		struct appstore *in;
 		struct appstore_module *p = linked_provider(s, m, provider, &in);
 		if (p)
-			appstore_close(in, p);
+			let_go(in, p, fn, ctx);
 	}
+}
+
+/* let_go's counts back as they were. */
+static void take_back(struct appstore *s, struct appstore_module *m) {
+	if (m->opened++)
+		return;
+	char provider[NAME_FIELD], min[16];
+	for (unsigned i = 0; requirement(m->manifest, m->manifest_len, i, provider, min); i++) {
+		struct appstore *in;
+		struct appstore_module *p = linked_provider(s, m, provider, &in);
+		if (p)
+			take_back(in, p);
+	}
+}
+
+static void unmap_one(void *ctx, struct appstore *s, const struct appstore_module *m) {
+	(void)ctx;
+	if (m->hot_size && s->e.unmap && !in_memory(s))
+		s->e.unmap(s->e.ctx, m->hot_va, up(m->hot_size, APPSTORE_PAGE));
+	if (m->data_size && s->e.unmap)
+		s->e.unmap(s->e.ctx, m->data_va, up(m->data_size, APPSTORE_PAGE));
+}
+
+void appstore_close(struct appstore *s, const struct appstore_module *m) {
+	let_go(s, (struct appstore_module *)m, unmap_one, NULL);
+}
+
+void appstore_held(
+        struct appstore *s, const struct appstore_module *m, appstore_fn *fn, void *ctx) {
+	if (m->opened <= 0)
+		return;
+	let_go(s, (struct appstore_module *)m, fn, ctx);
+	take_back(s, (struct appstore_module *)m);
+}
+
+static void reset_one(void *ctx, struct appstore *s, const struct appstore_module *m) {
+	(void)ctx;
+	if (m->data_size && s->e.reset_data)
+		s->e.reset_data(s->e.ctx, m->data_va, up(m->data_size, APPSTORE_PAGE), at(s, m->data),
+		        m->data_init);
+}
+
+void appstore_reset(struct appstore *s, const struct appstore_module *m) {
+	appstore_held(s, m, reset_one, NULL);
 }

@@ -1,7 +1,8 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * The staged path of a jar outside JAVA_DIR (java/java.h): set by the SDK on the caller's
- * thread, taken by javad when the JAVA_REQ_RUN that names JAVA_REQ_PATH arrives.
+ * thread, taken by javad when the JAVA_REQ_RUN that names JAVA_REQ_PATH arrives. And the path of
+ * the jar that runs.
  */
 #include <errno.h>
 #include <pthread.h>
@@ -11,6 +12,7 @@
 
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 static char staged[JAVA_PATH_MAX + 1];
+static char running[JAVA_PATH_MAX + 1];
 
 /* ";" separates the VM's classpath entries: a path with one cannot be run. */
 int java_run_path_set(const char *path) {
@@ -29,6 +31,22 @@ bool java_run_path_take(char *out, size_t len) {
 	if (ok)
 		memcpy(out, staged, n + 1);
 	staged[0] = 0;
+	pthread_mutex_unlock(&lock);
+	return ok;
+}
+
+void java_run_jar_set(const char *path) {
+	pthread_mutex_lock(&lock);
+	strcpy(running, path);
+	pthread_mutex_unlock(&lock);
+}
+
+bool java_run_jar_get(char *out, size_t len) {
+	pthread_mutex_lock(&lock);
+	size_t n = strlen(running);
+	bool ok = n > 0 && n < len;
+	if (ok)
+		memcpy(out, running, n + 1);
 	pthread_mutex_unlock(&lock);
 	return ok;
 }

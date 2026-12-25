@@ -154,13 +154,20 @@ static void draw_line(fw89_screen *s) {
 	if (!t->f.label)
 		return;
 	const lv_font_t *font = terminal_font(t->m.text, true);
-	if (t->prompt && terminal_font(t->prompt, true) == UI_FONT_CAPTION)
+	/* The keys' alphabet and case stand before the prompt while they aren't the commands'. */
+	char prompt[32];
+	bool usual = t->m.lang == MT_EN && t->m.mode == MT_LOWER;
+	snprintf(prompt, sizeof(prompt), "%s%s", usual ? "" : mt_mode_label(&t->m),
+	        t->prompt && t->prompt[0] ? t->prompt
+	        : usual                   ? ""
+	                                  : " ");
+	if (terminal_font(prompt, true) == UI_FONT_CAPTION)
 		font = UI_FONT_CAPTION;
 	if (lv_obj_get_style_text_font(t->f.label, 0) != font) {
 		lv_obj_set_style_text_font(t->f.label, font, 0);
 		t->f.scroll = 0;
 	}
-	ui_mtfield_draw(&t->f, &t->m, t->prompt, UI_C_ACCENT_SECONDARY);
+	ui_mtfield_draw(&t->f, &t->m, prompt, UI_C_ACCENT_SECONDARY);
 	int32_t line = lv_font_get_line_height(font);
 	int32_t lines = lv_obj_get_height(t->f.label) / line;
 	if (lines > 3)
@@ -170,7 +177,7 @@ static void draw_line(fw89_screen *s) {
 	lv_obj_set_height(t->inbox, lines * line);
 	lv_obj_set_hidden(t->strip, t->m.pend < 0);
 	if (t->m.pend >= 0)
-		ui_mtstrip_update(t->strip, &t->m, NULL, NULL);
+		ui_mtstrip_update(t->strip, &t->m, NULL, NULL, NULL);
 
 	if (s->header)
 		fw89_title_pill(s, mt_mode_label(&t->m));
@@ -184,9 +191,9 @@ static void draw_line(fw89_screen *s) {
 static void submit(fw89_screen *s) {
 	struct ui_term *t = s->term;
 	char line[MT_TEXT_MAX];
-	uint8_t mode = t->m.mode;
 
 	mt_commit(&t->m);
+	uint8_t mode = t->m.mode;
 	tx_utf8_copy(line, sizeof(line), t->m.text);
 	append(t, t->prompt, t->prompt ? strlen(t->prompt) : 0);
 	append(t, line, strlen(line));
@@ -211,6 +218,7 @@ static void submit(fw89_screen *s) {
 	}
 	mt_init(&t->m, "", t->m.lang, LINE_CHARS, false);
 	t->m.mode = mode;
+	t->m.autocase = false;
 	t->pending_draw = true;
 	t->back = 0;
 	draw_line(s);
@@ -249,9 +257,7 @@ bool ui_term_key(fw89_screen *s, const struct fw89_key *k) {
 		if (press)
 			mt_digit(m, d, ui_ms(), UI_MOTION_MULTITAP_COMMIT_MS);
 		else if (k->type == FW89_KEY_LONG && m->pend == d && m->mode != MT_DIGITS) {
-			char dig[2] = {(char)('0' + d), 0};
-			mt_erase(m);
-			mt_insert(m, dig);
+			mt_hold_digit(m, d);
 		} else
 			return true;
 		draw_line(s);
@@ -259,9 +265,9 @@ bool ui_term_key(fw89_screen *s, const struct fw89_key *k) {
 	}
 	if (k->code == FW89_KC_HASH) {
 		if (press)
-			mt_next_mode(m);
+			mt_next_mode(m, false);
 		else if (k->type == FW89_KEY_LONG)
-			mt_next_lang(m);
+			mt_set_lang(m, m->lang == MT_RU ? MT_EN : MT_RU);
 		else
 			return true;
 		draw_line(s);
@@ -449,6 +455,10 @@ void ui_term_tick(fw89_screen *s) {
 	flush(s);
 }
 
+const struct mt *ui_term_mt(fw89_screen *s) {
+	return s->term ? &s->term->m : NULL;
+}
+
 void ui_term_insert(fw89_screen *s, const char *sym) {
 	struct ui_term *t = s->term;
 	if (mt_insert(&t->m, sym))
@@ -510,6 +520,7 @@ void fw89_terminal(fw89_screen *s, const struct fw89_term_def *def) {
 		LV_ASSERT_MALLOC(t);
 		mt_init(&t->m, "", MT_EN, LINE_CHARS, false);
 		t->m.mode = MT_LOWER;
+		t->m.autocase = false;
 		t->out = lv_malloc(OUT_BYTES * 2 + 1);
 		LV_ASSERT_MALLOC(t->out);
 		t->out[0] = '\0';
@@ -554,6 +565,7 @@ void fw89_term_set_line(fw89_screen *s, const char *text, unsigned cursor) {
 	uint8_t mode = t->m.mode;
 	mt_init(&t->m, text, t->m.lang, LINE_CHARS, false);
 	t->m.mode = mode;
+	t->m.autocase = false;
 	t->m.cur = cursor < t->m.len ? cursor : t->m.len;
 	draw_line(s);
 }

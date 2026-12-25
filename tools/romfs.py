@@ -3,10 +3,12 @@
 """Makes a ROMFS image (the format of Linux's Documentation/filesystems/romfs.rst, which NuttX's
 fs/romfs reads) of the given files in its root, padded to 512-byte sectors, and an assembler file
 that carries it as fw89_rom ... fw89_rom_end for the board's /rom (os/nuttx/boards/pmb887x/src/
-fw89_rom.c): FW89's MIDP 2.0 classes in every image with Java (D61, D68)."""
+fw89_rom.c): the icon packs (D149), and FW89's MIDP 2.0 classes in every image with Java (D61, D68)."""
 import argparse
 import struct
 from pathlib import Path
+
+import image_files
 
 SECTOR = 512
 DIR, FILE, HARDLINK = 1, 2, 0
@@ -57,6 +59,10 @@ def main():
     p.add_argument('--asm', required=True, type=Path)
     p.add_argument('files', nargs='+', type=Path)
     a = p.parse_args()
+    try:
+        image_files.check_outputs([a.img, a.asm], a.files)
+    except ValueError as e:
+        p.error(str(e))
     a.img.write_bytes(image(a.files))
     path = str(a.img.resolve()).replace('\\', '\\\\').replace('"', '\\"')
     a.asm.write_text('\n'.join([

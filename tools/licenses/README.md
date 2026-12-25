@@ -27,7 +27,7 @@ density (the regular screens' Noto fonts and Phosphor icons, the compact ones' p
 telephony (Osmocom, from the fetched sources), on Java or Helix being built in, or on a NuttX export
 library having members (NuttX apps). One with a `package` key belongs to that package: when the
 image builds it as a package (`--packaged`), the package carries the text as `share/LICENSES.txt`
-(`--package`), and About lists it once the package is installed
+(`--package`, which fails when it finds no text), and About lists it once the package is installed
 ([../../doc/apps-store.md](../../doc/apps-store.md#what-the-image-ships-as-packages)). The texts are
 the files as they are, except that:
 
@@ -57,7 +57,7 @@ has it (D12).
 
 - a component's licence file is missing;
 - a vendored directory (`third_party/*`, `third_party/codecs/*`, `assets/fonts`,
-  `assets/fonts/pixel`, `assets/icons/phosphor`, `assets/images/boot`) has no licence file, or
+  `assets/fonts/pixel`, `assets/icons/phosphor`, `assets/icons/packs/*`, `assets/images/boot`) has no licence file, or
   has one that no component shows, unless `[exempt]` names it with the reason;
 - a component's row is not in `THIRD_PARTY.md`, or a row whose place is in the tree is neither a
   component nor in `[excluded]` with the reason;

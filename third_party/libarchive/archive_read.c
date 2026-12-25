@@ -735,6 +735,22 @@ choose_format(struct archive_read *a)
 }
 
 /*
+ * FW89: a format stops at its own end, which can be before a filter has
+ * reached and verified its checksum.
+ */
+int
+archive_read_to_end(struct archive *_a)
+{
+	struct archive_read *a = (struct archive_read *)_a;
+	ssize_t avail;
+
+	while (__archive_read_ahead(a, 1, &avail) != NULL)
+		if (__archive_read_consume(a, avail) < 0)
+			return (ARCHIVE_FATAL);
+	return (avail < 0 ? ARCHIVE_FATAL : ARCHIVE_OK);
+}
+
+/*
  * Return the file offset (within the uncompressed data stream) where
  * the last header started.
  */

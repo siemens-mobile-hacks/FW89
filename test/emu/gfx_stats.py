@@ -261,7 +261,7 @@ def main():
                 emu.phone_sleep(name, 2)
                 if 'heap' in only:
                     # END alone minimises Java and leaves the last frame pinned.
-                    if 'j2me/midlet' in ph.cmd('ui-state', r'ui-state: [^\n]*\n'):
+                    if 'j2me/run' in ph.cmd('ui-state', r'ui-state: [^\n]*\n'):
                         ph.key('center', 1)
                     home('heap')
                     emu.phone_sleep(name, 2)

@@ -87,11 +87,11 @@ int ff_hold(void) {
 	int ret = 0;
 	/* Without FFmpeg built in, the package is opened for the first video and closed after the
 	   last: the store can't write while it is open. */
-	if (!g_ff && !users && !use("ffmpeg"))
-		for_videos = true;
-	if (!g_ff)
-		ret = -ENOPKG;
-	else
+	if (!g_ff && !users) {
+		ret = ops ? use("ffmpeg") : -ENOPKG;
+		for_videos = !ret;
+	}
+	if (!ret)
 		users++;
 	pthread_mutex_unlock(&lock);
 	return ret;

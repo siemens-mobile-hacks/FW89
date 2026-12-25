@@ -13,8 +13,7 @@
 #include <unistd.h>
 
 #include <fw89/fs.h>
-
-#include "fop.h"
+#include <fw89/system/fop.h>
 
 #define CHUNK (16 * 1024)
 #ifndef FOP_STACK_SIZE
@@ -110,7 +109,7 @@ static void free_names(char **v, unsigned n) {
 /* --- Scan, space, names --------------------------------------------------------------------- */
 
 static void note_name(struct fop_scan *out, const char *name) {
-	size_t l = strlen(name);
+	size_t l = fw89_name_units(name);
 	if (l > out->name_max) {
 		out->name_max = l;
 		snprintf(out->long_name, sizeof(out->long_name), "%s", name);
@@ -485,9 +484,19 @@ static void put(fop *op) {
 	free(op);
 }
 
+static bool on_card(const char *path) {
+	size_t n = strlen(FW89_DIR_CARD);
+	return !strncmp(path, FW89_DIR_CARD, n) && path[n] == '/';
+}
+
 static void *run(void *arg) {
 	fop *op = arg;
 	int err;
+	/* An open folder keeps the card mounted: between two files a PC could take it, with half of
+	   the copy on it. */
+	DIR *hold = op->kind != FOP_SCAN && (on_card(op->src) || on_card(op->dst))
+	                    ? opendir(FW89_DIR_CARD)
+	                    : NULL;
 	if (op->kind == FOP_SCAN) {
 		err = scan_at(op->src, strlen(op->src), 0, &op->scan, op);
 	} else if (op->kind == FOP_DELETE) {
@@ -497,6 +506,8 @@ static void *run(void *arg) {
 	} else {
 		err = copy_or_move(op);
 	}
+	if (hold)
+		closedir(hold);
 	pthread_mutex_lock(&op->lock);
 	op->p.finished = true;
 	op->p.err = err;

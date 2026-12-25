@@ -29,21 +29,22 @@ int path_normalize(char *path) {
 		while (*end && *end != '/')
 			end++;
 		size_t n = (size_t)(end - in);
+		const bool up = is_dotdot(in, n); /* the move below can overwrite it */
 		if (n == 1 && in[0] == '.') {
 			/* nothing */
-		} else if (is_dotdot(in, n) && len > fixed) {
+		} else if (up && len > fixed) {
 			size_t p = len;
 			while (p > fixed && out[p - 1] != '/')
 				p--;
 			len = p > 0 ? p - 1 : 0;
-		} else if (is_dotdot(in, n) && abs) {
+		} else if (up && abs) {
 			return -EINVAL;
 		} else {
 			if (len > 0)
 				out[len++] = '/';
 			memmove(out + len, in, n);
 			len += n;
-			if (is_dotdot(in, n))
+			if (up)
 				fixed = len;
 		}
 		in = end;
@@ -100,12 +101,36 @@ int path_join_safe(char *dst, size_t cap, const char *root, const char *rel) {
 	return join(dst, cap, root, rel);
 }
 
+/* The bytes of path whose case counts: all of them outside /data and /card. */
+static size_t exact_part(const char *path) {
+	size_t root = sizeof("/data") - 1;
+	bool drive = !strncmp(path, "/data/", root + 1) || !strncmp(path, "/card/", root + 1);
+	return drive ? root : strlen(path);
+}
+
+static char lower(char c) {
+	return c >= 'A' && c <= 'Z' ? (char)(c + ('a' - 'A')) : c;
+}
+
+/* The first n bytes of dir start path. */
+static bool starts(const char *path, const char *dir, size_t n) {
+	size_t exact = exact_part(dir);
+	for (size_t i = 0; i < n; i++)
+		if (path[i] != dir[i] && (i < exact || lower(path[i]) != lower(dir[i])))
+			return false;
+	return true;
+}
+
 bool path_is_within(const char *path, const char *dir) {
 	size_t n = strlen(dir);
 
 	if (n == 1 && dir[0] == '/')
 		return path[0] == '/';
-	return strncmp(path, dir, n) == 0 && (path[n] == '\0' || path[n] == '/');
+	return starts(path, dir, n) && (path[n] == '\0' || path[n] == '/');
+}
+
+bool path_same(const char *a, const char *b) {
+	return starts(a, b, strlen(b) + 1);
 }
 
 const char *path_basename(const char *path) {

@@ -94,11 +94,15 @@ in the tokens (the scaled CJK caption face is generated from it).
   any other key shows the overlay "Keypad locked, hold # to unlock" with a progress bar that
   fills during the hold. On the EL71, closing the slider locks (a setting) and opening it
   unlocks; locking this way goes to the idle screen and leaves apps running.
+  A dialog that waits for an answer (an error, the SIM PIN, a battery warning) shows the padlock in
+  place of its softkeys while the keypad is locked and takes its keys once it is unlocked; an alarm
+  and a call take theirs locked too.
 - **Lists:** wrap around at both ends; scroll by whole rows; a 2–3 px scroll bar on the right and a
-  position counter (`3/10`) in the header when the list is longer than the screen. Digits 1–9 open
+  position counter (`3/10`) in the header when the list is longer than the screen. Rows of an open list
+  that show the time follow each minute, keeping the focus and the scroll place. Digits 1–9 open
   rows directly in Library, Settings, Developer, Other and Speed dial. A row may lead with a picture
-  instead of an icon (`fw89_row.image`: a game's icon in Java): fitted to the cover thumb's square
-  (22/36 px) on a raised tile, a picture up to half that size grown by whole pixels; the rows
+  instead of an icon (`fw89_row.image`: a game's icon in Apps): fitted to the cover thumb's square
+  (22/36 px; 18/30 px in a one-line row, `FW89_SIZE_ROW_IMAGE`) on a raised tile, a picture up to half that size grown by whole pixels; the rows
   without one keep their icon centred in the same square (`FW89_ROW_IMAGE`), so the text lines up.
 - **Text that may not fit:** fixed interface text must fit (the fit check enforces it). Names
   from data (file names, tags, paths) end in an ellipsis and scroll sideways when their row is
@@ -138,6 +142,9 @@ The idle screen and the main menu are not apps.
   screen or with the play/pause key starts Music in the background.
 - **Playing a file from Files** opens Now playing in Music. Backing out of it returns to Files,
   which kept its folder.
+- **Back from what another app opened** returns to that app, also when the opened app was already
+  running and shows the file on a screen it had: a picture opened in Gallery returns to Gallery.
+  Bringing the opened app to the front from the menu or the switcher ends that.
 - **The switcher** (`switcher`): a full screen titled "Running apps" with a position counter. Each
   running app is a card with a live thumbnail of its current screen (half size on the S75, 0.55 on
   the EL71), and so is the idle screen ("Idle screen", the clock icon; with the main menu and the
@@ -202,7 +209,7 @@ screen adds to the conventions above.
 | Id | Screen | Keys |
 |---|---|---|
 | `boot` | The Viktor89 snowflake (120 px on the S75, 216 px on the EL71), centred, with FW89's version and commit below it on the theme background. A trailing `+` after the short Git hash marks changes to tracked files at build time. See [Boot image](#boot-image) | – |
-| `idle` | Status bar (no clock; the network's name instead), big clock (Noto Sans Condensed), date, card status line, now-playing widget (cover, title, artist, elapsed time, progress, play/pause and next icons), softkeys Music / menu icon / Files | Centre: main menu. Left softkey: Music, resumed where you left it (Now playing when it starts; Library when nothing is queued). Right softkey: Files, resumed. Up leaves playback unchanged. Left/Right: previous/next. Down: Now playing. Hold `#`: lock. END: the END menu (`power-menu`). Hold END: the screen off |
+| `idle` | Status bar (no clock; the network's name instead), big clock (Noto Sans Condensed), date, card status line, now-playing widget (cover, title, artist, elapsed time, progress, play/pause and next icons; only the queue's song counts as playing, not a MIDlet's sound), softkeys Music / menu icon / Files | Centre: main menu. Left softkey: Music, resumed where you left it (Now playing when it starts; Library when nothing is queued). Right softkey: Files, resumed. Up leaves playback unchanged. Left/Right: previous/next. Down: Now playing. Hold `#`: lock. END: the END menu (`power-menu`). Hold END: the screen off |
 | `idle-paused` | Paused and charging (status bar shows both) | as idle |
 | `idle-empty` | Nothing queued, no card: the widget shows "Nothing playing", the card line "No memory card" | as idle |
 
@@ -213,19 +220,19 @@ corresponding keypad key. Empty positions do nothing.
 
 | Left | Middle | Right |
 |---|---|---|
-| 1 Apps | 2 Developer | 3 Browser |
-| 4 Camera (where available) | 5 Messages | 6 Terminal |
-| 7 Java | 8 Mediaplayer | 9 — |
+| 1 — | 2 Developer | 3 Browser |
+| 4 Camera (where available) | 5 Messages | 6 App store (not on the SGOLD phones) |
+| 7 Apps | 8 Mediaplayer | 9 — |
 | * Other | 0 File Explorer | # Settings |
 
 Developer contains Cell monitor, then System log: the newest lines of the system log's RAM ring
 (`fw89_system_log()`) in the log font (`fw89_textview_log()`: 10/12 px on the 240 × 320 screens, 5 ×
 8 pixels on the others), opened at its end; its Options (left softkey) turn line wrapping off and on
 (`fw89_textview_wrap()`, kept); then Logging, the switch of the system and charging logs. While it
-is off the System log page says so. Last, Vibration test: pulses of 0.5 s at strength 30, 60 and 100
+is off the System log page says so. Last, Vibration: pulses of 0.5 s at strength 30, 60 and 100
 and one of 3 s ([../powerd.md](../powerd.md#vibration)); leaving the page stops the motor, and a
 refused pulse shows its error number. Goldens `developer-*` (`test/ui/developer.walk`). Other lists
-remaining launchable apps, including About and the SIM menu when available. File viewers open from
+remaining launchable apps, Terminal first, including About and the SIM menu when available. File viewers open from
 Files.
 
 Camera → Settings (left softkey): Resolution, Quality, File format, Video size and Video format
@@ -252,7 +259,45 @@ digit leaves the typed number alone.
 In Other → Speed dial, press a digit or choose its row to assign, edit or
 clear the number. Clearing requires confirmation. Slots accept digits and
 an optional leading +, up to 32 characters. Each slot has its own checked
-file in `/data/fw89var/apps/speeddial.N`.
+file in `/data/fw89var/apps/speeddial.N`. With contacts in the phone, a slot can
+be filled *From contacts*, and shows the name of its number.
+
+### Contacts
+
+`apps/contacts` is in Other, and Down in the dialler opens it. The list is the SDK's
+(`fw89_contact_pick`, `ui/sdk/contact_pick.c`); Messages and Speed dial choose numbers from the same
+one. The walk is `test/ui/contacts.walk` (goldens `contacts-*`).
+
+| Id | Screen | Keys |
+|---|---|---|
+| `contacts` | The names, sorted as the library sorts. A pill shows the digits searched for | 0–9 search: a digit stands for the Latin and Russian letters of its key at the start of any word of the name; three digits or more are found in the numbers too. Right softkey *Clear* takes a digit back, then *Back*. Centre opens the contact, Send calls its first number. *Options*: New contact, Import .vcf, Export to the card |
+| `contact` | Its numbers with their type, e-mail and note | Centre on a number: *Call*, *Send message*; on the e-mail or note: the whole text. Send calls the focused number. *Options*: Edit, Delete (asked first) |
+| `contact-edit` | Name, up to three numbers, e-mail, note | Centre edits a field; on a number: Edit, Type (Mobile, Home, Work, Other), Remove. *Save*; *Back* asks before it drops changes. A contact needs a name |
+| `contact-add` | A number from the dialler or a message: *New contact* or *Add to a contact* | |
+| `contacts-file` | Import and export: the question (for a `.vcf` opened in Files), an import's progress, then what was added, what was there already and what could not be read | While it imports: *Cancel* adds nothing; END leaves it going |
+
+- **Storage:** `/data/fw89var/apps/contacts.vcf`, one vCard 3.0 file sorted by name, at most 1000
+  contacts, replaced whole on every change. Its last line holds the number of cards and a CRC. A
+  damaged file is never written over: it is renamed to `contacts.damaged-N.vcf`, an error says so,
+  and importing it brings back what is readable. Until Contacts opens and does that, names are not
+  looked up.
+- **Import** reads vCard 2.1, 3.0 and 4.0, UTF-8, Windows-1251 and Latin-1, and skips pictures.
+  Text without a declared encoding that isn't UTF-8 follows Settings' legacy text encoding. A
+  contact that is there already with the same name, numbers, e-mail and note isn't added again. An
+  import that would go over 1000 adds nothing, nor does one that is cancelled or whose card goes
+  while the file is read. It runs in short steps, so calls and keys work meanwhile; files over 8 MiB
+  are refused. **Export** writes `contacts-YYYYMMDD.vcf` to the
+  card, never over another file.
+- **Whose number:** `+7 916 …`, `8 916 …` and the last seven digits or more of a national number
+  are the same number; two full international numbers must be equal; a number of fewer than seven
+  digits is only itself; a sender that is a name, and service codes, are nobody's. When a shortened
+  form fits two contacts, the number is shown instead of a name.
+- **Calls** go through `fw89_dial()`, the dialler's own: the same reasons for a refused call, and a
+  code such as `*100#` is sent as USSD, with the answer over Contacts.
+- A number that comes from the dialler or a message while a contact is edited waits, and *New contact
+  or Add to a contact* opens when the editor closes.
+- Without Messages in the image (the SGOLD phones) there is no *Call* and no *Send message*.
+- Contacts on the SIM card are not read.
 
 ### USB drive
 
@@ -295,30 +340,89 @@ folder chosen in Settings. The newest 512 pictures appear first, nine per page. 
 indicates a partial list. Options filters the list to Photos (Pictures and DCIM) or Screenshots
 (Screenshots and the chosen screenshot folder). Choose Refresh to pick up new files.
 
-Use the arrow keys to browse and centre to open the selection in Pictures.
-Back returns to the same position. Removing Pictures leaves the thumbnail
+Use the arrow keys to browse and centre to open the selection in Pictures, which goes through the
+album in the same order; opened from Files, it goes through the folder by name. Back returns to the
+same position. Removing Pictures leaves the thumbnail
 grid available. A diagonal mark indicates an unreadable image. Scanning
 and decoding run on a worker below the UI priority. The index and current
 page live in memory only.
 
+### Voice recorder
+
+Other → Voice recorder (`apps/recorder/`) is a preinstalled, removable package. It records the
+microphone to `Recordings` on the memory card, or on the phone without a card. A file is named after
+the clock, `2026-12-07 14.41.wav`, with ` (2)` for the next one of the same minute.
+
+| Screen | Keys |
+|---|---|
+| `recordings`: New recording with the time there is room for, then the recordings of both drives, last name first, with length and date. A new or renamed recording gets the focus, wherever its name puts it | Centre: records, or plays in Music. Left softkey: Play, Rename, Delete |
+| `recording`: the time, the state, the time left | Centre: pause and resume. Left softkey: stop and save. Right softkey and a held END ask whether to stop |
+
+- **In the background.** A short END leaves it recording. The switcher then shows the app as
+  "Recording" or "Paused". Closing the app there saves the file.
+- **While it records nothing else plays,** key clicks included. A pause gives the microphone back.
+- **It ends by itself,** keeps the file and says why: on a call, as soon as it rings or is dialled;
+  when the drive is full, less 512 KB on the phone and 64 KB on the card; when the card is pulled or
+  the USB drive takes it.
+- **Format.** WAV with IMA ADPCM, 8 kHz mono, 4 KB a second (14 MB an hour). Blocks the microphone
+  lost become silence, so the length stays true.
+- **A cut file plays.** The header gives no size until the end, which players take as "to the end of
+  the file", and the file is synced after 1 s and then
+  every 3 s, so a pulled card or a power cut loses about the last 3 s. The message about a pulled
+  card says when nothing was kept. The sizes are written at the end on the card only: a
+  file on `/data` is never rewritten in place.
+- **Music's library** finds the recordings on the card at its next scan, like any other WAV file.
+
+There is no recording of calls. `test/emu/recorder_test.py` tests it.
+
+### Disk usage
+
+Other → Disk usage (`apps/disk_usage/`) is a preinstalled, removable package that shows what fills
+the phone, the card and, where mounted, Cache and Config.
+
+| Screen | Keys |
+|---|---|
+| `drives`: used and total size of each | Centre reads the drive; the right softkey cancels |
+| `folder`: folders and files, largest first, each with its size, its share of the folder and a bar | Centre opens a folder. Left softkey: Read again, Show in Files, Delete |
+
+- **Sizes** are the files' lengths, as in Files. The space a drive reports as used is larger: each
+  file's last block is only partly filled.
+- **Memory.** The tree takes at most 256 KB. Files under 4 KB are one row, "12 small files". When the
+  tree is full, that limit doubles until it fits, for folders too; the sizes stay exact.
+- **"Incomplete"** is a last row that says that a folder in there could not be read.
+- **Time.** Each file costs a `stat()`, which searches its folder again on FAT, so a card with
+  thousands of files in one folder takes long. The reading runs below the UI, playback and the
+  library scan.
+- **Show in Files** opens the folder in Files with the entry focused; Files copies and moves.
+  Back returns here. If that entry is gone, the totals drop by its size; other changes show after Read
+  again.
+- **Delete** asks first, with the entry's name, number of files and size, and deletes as Files does,
+  with progress and Cancel. The totals drop by its size. When a folder is only partly deleted, by
+  Cancel or an error, the drive is read again. A row of small files has no Delete; Show in Files
+  opens their folder.
+- **The card** pulled or taken by the USB drive ends the reading and goes back to the drives.
+
+`test/host/apps/test_disk_tree.c` and `test/emu/disk_usage_test.py` test it.
+
 ### Organizer apps
 
-Open **Menu → Other**. Installed firmware includes eight independently removable
+Open **Menu → Other**. Installed firmware includes eleven independently removable
 packages. The SIM menu stays separate.
 
 | Package | Controls |
 |---|---|
 | Calculator (`calculator`) | Enter numbers with the keypad, `*` for decimal and `#` for sign. Select an operation with the arrows and Centre. Options switches to the extended keypad, manages memory, copies the current value or opens it in Notes. |
 | Calendar (`calendar`) | Left/Right moves a day, Up/Down a week and `*`/`#` a month. Centre lists the selected day's events. Options opens a week, jumps to a date or adds an event. The number below the grid counts events on the selected date. |
-| Notes (`notes`) | New opens a multiline note. Centre on an existing note offers Edit and Delete. The first line supplies its list title. |
-| Unit converter (`converter`) | Choose a category, source, target and amount. Swap reverses the conversion. Centre on the result copies the number. |
-| Date calculator (`date_calc`) | Choose the difference between two dates or a date plus a signed day offset. Centre on the result copies it. |
+| Notes (`notes`) | New, or Centre on the empty list, opens a multiline note. Centre on an existing note offers Edit and Delete. The first line supplies its list title. |
+| Converter (`converter`) | Choose a category, source, target and amount. Swap reverses the conversion. Centre on the result copies the number. |
+| Date calc (`date_calc`) | Choose the difference between two dates or a date plus a signed day offset. Centre on the result copies it. |
 | Stopwatch (`stopwatch`) | Centre starts or pauses. Options records a lap, lists up to 40 laps or resets. |
-| Countdown (`countdown`) | Set HHMMSS in Options, then Centre starts or pauses. The finish message requires the app to remain running. |
+| Countdown (`countdown`) | Set HHMMSS in Options, then Centre starts or pauses. Its end rings as an alarm does, with the alarm's tone, level and vibration whatever the profile, until *Stop* or *Snooze*; unanswered for a minute it is told as a missed alarm. The app must remain running. |
+| Alarm (`alarm`) | Centre switches an alarm on or off, Options changes or deletes it. [Alarm](#alarm) |
 | World time (`world_time`) | Cities selects the displayed clocks. Keep at least one. The package includes time zone transitions for 22 cities from 1970 through 2100. |
 
 Notes holds 128 local UTF-8 files of up to 1023 bytes each. Calendar holds 64
-events with titles up to 96 UTF-8 bytes. Use YYYYMMDD for dates and HHMM for
+events with titles up to 96 UTF-8 bytes, which the title's editor counts. Use YYYYMMDD for dates and HHMM for
 times. Events may be all-day, timed or recurring. Editing or deleting a repeating
 event changes the whole series. There are no background event alerts or locked
 notes. Calendar and the date calculator cover 1900 through 2200. A damaged calendar
@@ -326,10 +430,10 @@ file opens with the events that can be read; the old file stays beside it as
 `calendar.events-v1.damaged1` (to `9`), and a dialog says so.
 
 In Notes, event titles and message bodies, press **Send** to open editing tools.
-Choose Select text and move with the arrows, or choose Select all. Copy and Cut
+A held `*` opens them too. Choose Select text and move with the arrows, or choose Select all. Copy and Cut
 use the selection, or the whole field if there is no selection. Clear deletes a
 selection. Paste replaces it if the new text fits. Up and Down move between
-display lines. The same menu inserts a new line and toggles T9 for this editor.
+display lines. The same menu inserts a new line and has the input language.
 The clipboard is shared in memory and clears on reboot. Filenames and number
 fields retain the ordinary editor.
 
@@ -405,10 +509,10 @@ opens the file on the UI thread: about 280 ms for 300 files.
 | `folder` | Folders first (accent folder icon, item count), then files (type icon: Play for videos; size), sorted by name with numbers in order. Shows Latin, Cyrillic and CJK names | Centre: open folder; play audio (the folder becomes the queue, Now playing opens in Music and Back returns here; a file the library hasn't indexed plays alone, its folder following it); run a `.jar` in Java (Back returns here); play a video in Video, by its extension or its first bytes (Back returns here); show a picture in Pictures, by its extension or its first bytes (Back returns here); open PDFs and archives in [Documents](#documents); other files open in the [Viewer](#viewer), as text or as hex rows (Back returns here). Left softkey: options. Back: up one level |
 | `file-options` | Play/Open, Open as text and Open as hex (files only, known types too: the [Viewer](#viewer)), Copy, Move, Delete, Rename, Create ZIP, Info, New folder (only New folder in an empty folder) | as options sheets |
 | `copy-to` | Destination picker: path line, "Up one level", sub-folders only; at the top level the two drives | Centre/Right: open folder. Left: up. Left softkey: Copy here / Move here. Right softkey: Cancel |
-| `progress` | Progress dialog: file being copied, bar, "2 of 3", percent, bytes done/total | Right softkey: Cancel. Ends with a toast ("3 files copied"). A move to the other drive deletes only what it copied: files that came to the folder or changed during the copy stay in it, and a dialog says so |
+| `progress` | Progress dialog: file being copied, bar, "2 of 3", percent, bytes done/total | Right softkey: Cancel. Ends with a toast ("3 files copied"). While a copy, move, deletion or extraction uses the card, a PC gets the card read-only. A move to the other drive deletes only what it copied: files that came to the folder or changed during the copy stay in it, and a dialog says so |
 | `delete` | Delete confirmation: name, size (and file count for folders), "This can't be undone." | Left softkey: Delete. Right softkey: Cancel |
 | `rename`, `rename-latin`, `rename-empty`, `new-folder` | Multi-tap editor, see below (`rename-empty`: the field erased, so the right softkey reads Back) | see below |
-| `symbols` | Symbol table (7 columns) over the editor | Joystick (by rows of 7), centre/left softkey inserts, Back or `*` closes; hold `*`: the other alphabet. In a prose editor, with an emoji library installed (SDK `emoji.h`), `*` turns to a page of emoji first and then closes |
+| `symbols` | Symbol table over the editor, laid out as the stock's (nine columns, on the S75 and S68 eight) | Joystick, centre/left softkey inserts, Back or `*` closes. In a prose editor, with an emoji library installed (SDK `emoji.h`), `#` turns to a page of emoji |
 | `file-info` | Name, the package's friendly name for an `.elf`, a `.pkg89` or a folder of `/app/share`, type, size (with bytes), length for audio, file count for folders, modified, location | scroll |
 | `folder-empty`, `no-card` | Empty states: "Folder is empty / Options → New folder"; "No memory card / Insert a card to see its files" | – |
 | `toast` | Toast above the softkey bar; errors are dialogs ([Conventions](#conventions)) | – |
@@ -418,49 +522,34 @@ opens the file on the UI thread: about 280 ms for 300 files.
 ### Predictive text (T9)
 
 Prediction is optional for message bodies and the other prose editors (Notes,
-Calendar). In Settings → Language → Text input, turn on T9 prediction, or press `#` in the
-editor: both set the same switch, which later editors start with. Learning and next-word
-suggestions have separate switches, both on by default.
+Calendar). In Settings → Language → Text input, turn on T9 prediction, or choose a `T9` mode with `#`
+in the editor: both set the same switch, which later editors start with. Learning has a switch of its
+own, on by default.
 
 Flash builds include the English (`t9en.pkg89`) and Russian (`t9ru.pkg89`) dictionaries
 by default. You can remove either package independently. The editor uses multi-tap
 for that language until you reinstall its package. Your personal words and pairs
 survive removal.
 
-The keys follow the stock x75 T9 editor (facts: [stock-t9.md](stock-t9.md)), with two rules of
-FW89's own (D139): the left softkey changes the word and `#` turns T9 on and off.
+The keys give the stock's results; [stock-t9.md](stock-t9.md) has every key (D139).
+`ui/textinput/t9word.c` holds the word, without any drawing.
 
-- *Header:* the pill shows `T9` before the case while T9 predicts (`T9Abc`, `T9абв`), as the
-  stock's top line does, and the case alone (`Abc`) with T9 off or while spelling.
-- 2–9: press once per letter. The strip shows the candidate number (`2/12`) and alternatives. An
-  ellipsis marks a prefix and stays out of the text.
-- Left softkey: *Next* while the keys typed have more than one word, or while next-word
-  suggestions show: the next candidate, round to the first again. *Spell* when the keys have one
-  word only: erase it and spell it by multi-tap. *Save* while spelling: the word goes to My
-  dictionary (also with learning off) and T9 goes on. Otherwise *Done* (*Cancel* in an empty
-  editor). Centre always saves the text.
-- `#`: T9 on or off, kept for later editors. Without the language's dictionary it says
-  "Dictionary missing" and stays off. Hold `#`: the stock's input variants, `abc`, `Abc`,
-  `T9abc`, `T9Abc` and `123` (`абв`… in Russian), the current one selected; choosing one sets
-  the case and turns T9 on or off as its name says (`123` keeps T9 as it was). This is where the
-  case changes in a prose editor; it has no `ABC`, as the stock's list has none
-  ([stock-t9.md](stock-t9.md), "The input variants list").
-- `1`: space, which ends the word. At the end of the message, `>` marks a possible next word.
-  Right accepts it with a space; *Next* shows the others. Typing a digit starts a fresh word.
-  Try `4663` and *Next* for Good/Home, or `664237`, `1`, Right, Right in Russian for
-  «Привет как дела».
-- Hold `1` to spell the current word from scratch by multi-tap, as *Spell* does. If a lookup
-  fails, the editor keeps the visible prefix for manual completion. Press `1` (space) or
-  *Save* to return to T9.
-- Clear backs up one digit and searches again; with no digits left it erases as in multi-tap.
-- `0`, `*`, hold `*`, Left/Right, Up/Down and Send (Options) work as in multi-tap; Options has
-  Enable/Disable T9 too, which sets the same switch as `#`.
-- Not as the stock: hold `*` changes the alphabet (the stock's opens its input menu; FW89's
-  Options are on Send), `0` inside a word doesn't stand for an apostrophe, and Clear held keeps
-  erasing a character at a time.
-- Learning remembers confirmed words and adjacent pairs locally, even if the message
-  is never sent. Turning learning off keeps earlier entries. My dictionary lets you
-  add and delete words or clear all words and pairs. Reset settings keeps the dictionary.
+- *Header:* the pill shows `T9` before the case (`T9Abc`, `T9абв`).
+- *Strip:* the candidate's number (`2/12`) and the next ones. An ellipsis marks a prefix and stays out
+  of the text.
+- *Softkeys:* the left one is *Next* while a word is open. The right one is *Clear*, or *Spell* on the
+  blank after the last candidate. A spelled word also goes to My dictionary. Centre saves the text.
+- After a T9 word and a space right after it, at the end of the text, the strip offers a next word
+  (`↓ 1/5 how →`): Down steps through them, Right takes one with a space and offers the next. Any other
+  key does what it does without them. Right held takes nothing.
+- After `0` the word gets a full stop, an apostrophe or a hyphen: English offers the common endings
+  (`'s 't 'm 'd 'll 're 've`), then a new word after a stop or a hyphen. The stock's own list may differ.
+- The words and their order come from FW89's dictionaries, so the same keys can show another word first
+  than the stock's.
+- Learning remembers confirmed words (without a mark that ends them) and pairs of words with only
+  spaces or new lines between them, on the phone alone and even if the message is never sent. Turning
+  learning off keeps earlier entries. My dictionary lets you add and delete words or clear all words
+  and pairs. Reset settings keeps the dictionary.
 
 **For a password** (`fw89_secret_push`) the multi-tap editor shows asterisks, except for
 the letter still being picked. It starts with small Latin letters in every language, and neither T9
@@ -468,8 +557,8 @@ nor its learning sees the text.
 
 ### Multi-tap editor
 
-Rename, new folder, the browser's address and the other one-line fields. The keys are the stock
-EL71's, as facts from its firmware (the addresses are below, under *Letters*).
+Rename, new folder, the browser's address and the other one-line fields, and every prose editor
+without T9. The keys give the stock's results ([stock-t9.md](stock-t9.md)).
 - *Header:* the title and the input-mode pill: `Abc`, `abc`, `ABC`, `123` (Russian letters:
   `Абв`, `абв`, `АБВ`).
 - *Field:* three lines, accent border. The name has a blinking cursor; the letter being chosen is
@@ -478,24 +567,26 @@ EL71's, as facts from its firmware (the addresses are below, under *Letters*).
 - *Below the field:* the alphabet (`EN`/`RU`) and a length counter out of 255 (FAT long names).
 - *Candidate strip:* while a key is cycling, all its characters, with the current one
   highlighted: one row, or two even ones when they don't fit (key 0's fifteen on both screens).
-  Otherwise a key legend in two columns: `#` with the current mode (`Abc`), `*` Symbols, `0`
-  `.,!?`, `1` Space, and the holds with an underlined key: hold `#` `123`, hold `*` the code of
-  the other alphabet (`RU` or `EN`). In a prose editor (above) `#` reads *T9 on* or *T9 off* and
-  hold `#` *Modes*.
+  Otherwise a key legend in two columns: `#` with the mode it goes to, `*` Symbols, `0` `.,!?`, `1`
+  Space, and the holds with an underlined key: hold `#` *Modes*, hold `*` *Options*. In `123` the
+  hints of `0` and `1` are left out, as the keys type their digits.
 - *Softkeys:* Done, the check icon, and on the right *Clear*, *Cancel* while the cursor is at the start
   of the text (it leaves without a change; not in a prose editor), or *Back* when the field is empty.
 - *Keys:*
   - 2–9: letters. A press within 1 s cycles to the next one; a pause or another key commits.
-  - 0: the punctuation `.,?!'"0+-()@/:_`. 1: space, then `1`. (The stock's 1 has a newline between
-    the two; the editor is one line, so it has none.) Hold a digit key: the digit itself.
-  - `#`: Abc → abc → ABC → Abc. Hold `#`: `123`, where the keys type digits; hold `#` again goes
-    back to the case that was set, and so does `#` alone from `123`.
-  - `*`: the symbol table. Hold `*`: English ↔ Russian letters, in sentence case.
-  - Right softkey: erase the character before the cursor (a letter still cycling goes first);
-    held, it keeps erasing a character every 150 ms until the field is empty, and stops
-    there. With the cursor at the start and text after it, it does nothing. With the field
-    empty, it goes back without saving.
-  - Left/Right: move the cursor (and commit). Up/Down: to the start or end.
+  - 0: the punctuation `.,?!'"0+-()@/:_`. 1: space, newline (prose only), `1`. Hold a digit key: the
+    digit itself.
+  - `#`: abc → Abc → 123, with the T9 modes between them where there is T9. `Abc` is one capital, also in
+    the middle of a sentence; `#` straight after a capital is `ABC`. Hold `#`: the list of modes.
+  - A held key acts only if it was pressed in the editor: the key that closed a menu or a call does
+    nothing more until its next press.
+  - `*`: the symbol table. Hold `*`: Options, with *Input language*: *Automatic* (the interface's),
+    English or Russian, for every editor until the phone restarts. In a one-line field that is the
+    only option.
+  - Right softkey: erase the character before the cursor (a letter still cycling goes first); held, the
+    word before it, and another every 1.2 s. With the field empty, it goes back without saving.
+  - Left/Right: move the cursor (and commit); held, by words. Up/Down: a line in prose, else to the
+    start or end. While text is being marked they move the same way with T9: no word opens again.
   - Left softkey or centre: save. END held: back without saving. END: the idle screen, the
     editor kept as it was.
 - *Letters* (the stock EL71's cycles, from its tables; each key's digit is in its cycle, the
@@ -517,13 +608,13 @@ EL71's, as facts from its firmware (the addresses are below, under *Letters*).
     every accented letter exists in both cases. The numeric mode is the stock's language `0x23`
     (case 0, `0xa0c772f0`): digits only, `*` = `.e`, `#` = `-`; FW89 keeps `*` for the symbol
     table there.
-- *Symbols* (`*`): 35 characters in rows of seven, the stock's special-character string
-  (`0xa0c6412c`: `¿¡_;.,?!+-"':*/()¤¥$£€@\&#[]{}%~<=>|\`^§ΓΔΘΛΞΠΣΦΨΩ` and picture glyphs) without
-  its currencies and Greek letters, with `« » №`, and in FW89's order so that an address comes
-  first: `/ : ? * = + &`, `% # @ ~ _ - .`, `, ! ' " ( ) ;`, `< > | \ ^ [ ] {`, `} $ € № « »`.
-  The stock's dialog for them was not found, so the order is FW89's own.
-- *Sentence case:* `Abc` capitalises the first letter and the one after `. `, `! ` or `? `.
-- *FAT names:* the 0 key and the symbol table leave out the characters FAT forbids
+- *Symbols* (`*`): the stock's table of the screen's size, then a row with `№ « »`. What a field refuses
+  is dimmed and keeps its place.
+- *Phone numbers* (a message's recipient, a contact's number, speed dial; `fw89_number_push`): digits
+  only, and a held `0` at the start is `+`, as in the dialler. `#` does nothing, the symbol table offers
+  only `+ * #`, and the legend shows `*` *Symbols* and, while the field is empty, hold `0` `+`.
+- *Sentence case:* a sentence starts with `Abc`; a password doesn't.
+- *FAT names:* the 0 key leaves out, and the symbol table dims, the characters FAT forbids
   (`\ / : * ? " < > |`). Saving refuses an empty name and a name already in the folder,
   ignoring case.
 
@@ -535,7 +626,7 @@ own copy-to picker is another (it walks Cache, Config and the read-only volumes'
 
 | Id | Screen | Keys |
 |---|---|---|
-| `folder-pick` | The caller's title; the path line (*Choose a drive*, or the folder as *Phone/A/B*). Drives: an optional reset row (*Default*, with what it means below it), Phone with its free space, Memory card while one is in. A folder: *Up one level*, *New folder* (if the caller offers it), its sub-folders by name (hidden ones left out). It opens in the folder in use; one that is missing opens at what is left of it | Centre/Right: open; Left: up. Left softkey (in a folder): *Select*, this folder. Right softkey: Cancel. *New folder* opens the multi-tap editor (FAT names; the phone's name limit); the new folder opens, ready to be chosen. A card taken out or a folder removed meanwhile: the picker goes back to the drives or the nearest folder left |
+| `folder-pick` | The caller's title; the path line (*Choose a drive*, or the folder as *Phone/A/B*). Drives: an optional reset row (*Default*, with what it means below it), Phone with its free space, Memory card while one is in. A folder: *Up one level*, *New folder* (if the caller offers it), its sub-folders by name (hidden ones left out). It opens in the folder in use; one that is missing opens at what is left of it | Centre/Right: open; Left: up. Left softkey (in a folder): *Select*, this folder. Right softkey: Cancel. *New folder* opens the multi-tap editor (FAT names; the phone's name limit); the new folder opens, ready to be chosen. A card put in or taken out shows at once, and the picker leaves the folder of a card that went for the drives. A folder removed meanwhile: back to the nearest one left when the list is next made |
 
 `fw89_file_pick` is the same screen for choosing a file: the files come after the
 folders, with the icon of their kind, and Centre or Right on one chooses it. There is no *Select*,
@@ -553,7 +644,7 @@ GIF (animated), WebP (not animated), BMP, WBMP, TGA, PNM and ICO. The walk is
 
 | Id | Screen | Keys |
 |---|---|---|
-| `picture` | The picture between the bars on black, fitted and centred (never enlarged in Fit), a transparent one over white; the title is the file's name (data) with a pill: the position in the folder (`2/4`) or the zoom (`100%`). Full screen: the picture alone on the whole screen. A JPEG is turned as its Exif orientation says; an animated GIF plays. A progressive JPEG too large to decode shows its Exif thumbnail with the toast *Too large to show: its preview instead*. A camera's photo shows its Exif thumbnail at once, then the picture in its place. While a picture without one decodes, the progress dialog *Opening* (after 0.3 s; Cancel). The pictures before and after are decoded while the viewer is idle and a few are kept (640 KB at most), so stepping to them and back shows them at once; a file replaced since (another size or date) is decoded again. A zoom shows the picture enlarged at once and sharpens it when its sharper copy is decoded (the whole picture, or for a large one a window of 1.5 screens around the view, decoded again when a pan leaves it). A picture that can't be shown: the empty state *Can't show the picture* and why (*Picture too large*, *Not enough memory*, *The file is damaged or incomplete*, *This kind of WebP isn't supported*, *Not a picture*) | Centre (the centre softkey: a magnifier with + or −): from Fit to 1:1 (2:1 for a picture that fits the screen), from any zoom back to Fit. `7` / `*`: zoom in / out a step (Fit, doublings of it, 1:1, 2:1; a picture that fits: 1:1, 2:1, 4:1). Joystick or `2`/`4`/`6`/`8` while zoomed: pan a quarter of the screen. Left/Right when not zoomed, `1`/`3` always: the previous/next picture in the folder (by name, wrapping). `0`: a quarter turn clockwise. `5`: Info. `#` or `9`: full screen on/off. Left softkey: Options. Right softkey, END held: back to Files. The volume keys stay the volume's (media keys work everywhere) |
+| `picture` | The picture between the bars on black, fitted and centred (never enlarged in Fit), a transparent one over white; the title is the file's name (data) with a pill: the position in the folder (`2/4`) or the zoom (`100%`). Full screen: the picture alone on the whole screen. A JPEG is turned as its Exif orientation says; an animated GIF plays. A progressive JPEG too large to decode shows its Exif thumbnail with the toast *Too large to show: its preview instead*. A camera's photo shows its Exif thumbnail at once, then the picture in its place. While a picture without one decodes, the progress dialog *Opening* (after 0.3 s; Cancel). The pictures before and after are decoded while the viewer is idle and a few are kept (640 KB at most), so stepping to them and back shows them at once; a file replaced since (another size or date) is decoded again. A zoom shows the picture enlarged at once and sharpens it when its sharper copy is decoded (the whole picture, or for a large one a window of 1.5 screens around the view, decoded again when a pan leaves it). A picture that can't be shown: the empty state *Can't show the picture* and why (*Picture too large*, *Not enough memory*, *The file is damaged or incomplete*, *This kind of WebP isn't supported*, *Not a picture*) | Centre (the centre softkey: a magnifier with + or −): from Fit to 1:1 (2:1 for a picture that fits the screen), from any zoom back to Fit. `7` / `*`: zoom in / out a step (Fit, doublings of it, 1:1, 2:1; a picture that fits: 1:1, 2:1, 4:1). Joystick or `2`/`4`/`6`/`8` while zoomed: pan a quarter of the screen. Left/Right when not zoomed, `1`/`3` always: the previous/next picture in the folder (by name, wrapping). `0`: a quarter turn clockwise about the middle of the screen. `5`: Info. `#` or `9`: full screen on/off. Left softkey: Options. Right softkey, END held: back to Files. The volume keys stay the volume's (media keys work everywhere) |
 | `picture+sheet` | Options: Full screen, Zoom in, Zoom out, Rotate, Info, Set as wallpaper (a toast: *Wallpaper set*) | as options sheets |
 | `picture-info` | Name, format and its kind (*JPEG, progressive*; *GIF, animated*; *WebP, lossless*), picture size (*320 × 240*), *Shown: Its preview* when the Exif thumbnail is shown, frames for an animation, file size, modified | scroll; Back |
 
@@ -591,12 +682,16 @@ Files opens `apps/documents` by extension. Back returns to the folder. The norma
   Selecting a directory includes its contents. ZIP, RAR and RAR5, TAR, CPIO,
   gzip, Zstandard, bzip2 and Unix compress are supported, including compressed TAR files,
   CBZ and CBR. Support depends on the compression method and available memory. Encrypted
-  archives, split volumes, links, special files and unsafe paths are unsupported.
+  archives (the phone says that they have a password), split volumes, links, special files and
+  unsafe paths are unsupported.
 - **Create ZIP** in Files' options compresses a file or a folder tree to a sibling with
   `.zip` appended, then opens it. Existing files are never replaced. The limits are 2048
-  entries, 128 MiB of uncompressed data per operation, 255 bytes per path and 16 levels
-  of recursion when creating. Back during extraction stops the job. Completed files may
-  remain after a cancellation or error.
+  entries, 128 MiB of uncompressed data per operation, 511 bytes per path and 16 levels
+  of recursion when creating. Extraction shows a progress dialog. Cancelled, it removes
+  the new folder with what it wrote; after an error the completed files remain, and the
+  folder goes if there are none. The checksum of a gzip, bzip2 or Zstandard archive comes at
+  its end: if it is wrong, *Extraction incomplete* appears after the files are out, and any of them
+  can be damaged. The list doesn't check it.
 
 Host tests are in `test/host/apps/documents.py`. The EL71 walk in `test/emu/viewer.walk`
 opens a two-page PDF, creates a ZIP, lists another ZIP and extracts it to a writable card.
@@ -609,7 +704,7 @@ hex* in its options (`apps/viewer`; not in the main menu). The walks are
 
 | Id | Screen | Keys |
 |---|---|---|
-| `viewer` | The file's name as the title (data) and a pill with how far the screen reaches (`38%`). **Text:** the lines in the caption type, wrapped to the width at a space (a word longer than the line is cut), CR LF, LF, a lone CR and FF ending lines, tabs to stops four spaces apart; control characters and bytes that aren't the encoding show as `?`. **Hex:** rows of the offset (hex, 4 to 8 digits as the file's size needs, dimmed), the bytes (`46 57 38 39`) and the same bytes as characters (ASCII, `.` for the rest, secondary colour), in the caption's font with every character one cell wide (`FW89_TEXT_MONO`); the bytes per row are the most of 16, 8, 4, 2, 1 that fit: 4 on the EL71 and the S75. Empty states: *The file is empty*, *Can't open the file*, *Can't read the file* (the card was pulled) | Up/Down: a line (a row). 3/9: a page up/down. Left/Right: a page too, or sideways by a third of the screen while lines don't wrap. Left softkey: options. Right softkey, END held: back to Files |
+| `viewer` | The file's name as the title (data) and a pill with how far the screen reaches (`38%`). **Text:** the lines in the caption type, wrapped to the width at a space (a word longer than the line is cut), CR LF, LF, a lone CR and FF ending lines, tabs to stops four spaces apart; control characters and bytes that aren't the encoding show as `?`. **Hex:** rows of the offset (hex, 4 to 8 digits as the file's size needs, dimmed), the bytes (`46 57 38 39`) and the same bytes as characters (ASCII, `.` for the rest, secondary colour), in the caption's font with every character one cell wide (`FW89_TEXT_MONO`); the bytes per row are the most of 16, 8, 4, 2, 1 that fit: 4 on the EL71 and the S75. Empty states: *The file is empty*, *Can't open the file*, *Can't read the file*, *No memory card* (it was pulled or a PC has it) | Up/Down: a line (a row). 3/9: a page up/down. Left/Right: a page too, or sideways by a third of the screen while lines don't wrap. Left softkey: options. Right softkey, END held: back to Files |
 | `viewer+sheet` | Options, titled with the encoding the text is shown in (*Options · Windows-1251*): Show as hex (Show as text), Encoding, Go to start, Go to end, Go to offset, and for text Don't wrap lines (Wrap lines), which is kept | as options sheets |
 | `viewer+encoding` | Encoding: *Auto (UTF-8)* (what the file was found to be), UTF-8, Windows-1251, UTF-16 (little-endian unless the BOM says otherwise). Choosing one shows the file as text | as options sheets |
 | `editor` | Go to offset: the multi-tap editor; `1000` (decimal), `0x3e8` or `3e8` (hex: with `0x` or a letter a-f), `50%`; anything else keeps the editor open with *Type a number, 0x1F or 50%*. The line (row) with that byte comes to the top, or the last screen | as every editor |
@@ -626,23 +721,45 @@ hex* in its options (`apps/viewer`; not in the main menu). The walks are
   the file (`apps/viewer/tv.h`); other text only wraps. *Go to end* reads only the last few
   KB. Switching text and hex or the encoding keeps the place (the line or row with the top's
   byte).
+- **A file on the card** is closed when the card goes, to a PC over USB too, and opens again at the
+  same place when the card is back. If its size or time is different, it shows from its start with
+  the toast *The file has changed*. If it is gone, the screen says so.
 - **Without wrapping:** a line of the file is one row, cut at the screen's edge, up to 2 KB of the
   file; longer ones go on in the next row.
 - **Memory:** about 11 KB of heap while it runs (the 8 KB window, the 1 KB width cache, the
   lines on screen), the same for any file size, plus the LVGL objects of the lines on screen (a
   label each; three per hex row).
 
-### Java
+### Apps
 
-The MIDlet suites and CLDC programs (`apps/j2me`; [../java.md](../java.md)). The walk is
-`test/ui/j2me.walk` (host) and `test/emu/java-icons.walk` (emulator).
+The installed FW89 apps and the Java programs in one list (`apps/apps`), and, for Settings → Apps,
+every installed package. The walks are `test/ui/apps.walk` (host) and `test/emu/java-icons.walk`
+(emulator).
 
 | Id | Screen | Keys |
 |---|---|---|
-| `jars` | The jars in the folders `Java`, `Games` and `Applications` of the phone and the card (on the SGOLD phones also `/data/Java/jam`'s two), by name: the name (data) and the kind with its class (*MIDlet HelloMIDlet*, *CLDC HelloCLDC*). Each leads with the suite's own icon (`MIDlet-Icon`, or the icon of `MIDlet-1`, from the `.jad` or the jar's manifest), decoded in the background for the rows on screen; until then, and for a jar without one, the Java icon. Empty: *No Java games yet* and where to put them | Centre runs the jar (a running one asks *Stop the program?* first). Left softkey: the MIDlet's options |
-| `midlet-options` | Centre on screen (Automatic, On, Off), Scale to screen (Fit, Smooth, Whole steps only, Fill, Off), Game size (128x128 … 176x220) and Phone name (As the game asks, FW89, Siemens) | as lists |
-| `midlet` | The MIDlet's frame, full screen | every key is the MIDlet's; END goes to the idle screen, the MIDlet still running; END held goes back (and ends it) |
-| `output` | A CLDC program's output | Left softkey: Stop. Back |
+| `apps` | One line each, sorted together by name (`fw89_collate`): the apps with their icon (an icon pack's where it has one), dimmed while they wait for a library or a rebuild; the Java programs of the phone and the card ([../java.md](../java.md#the-programs-on-the-phone)) with the suite's own icon, else a cup. A Java program is called by its `.jad`'s `MIDlet-Name`, else its file; two of one name are both called by their files. The apps show at once, the Java programs as soon as a thread has read the folders. The list follows the card, installs and removals, and the focus stays on its entry | Centre opens it; Back from it returns here. Left softkey: `apps+sheet` |
+| `apps+sheet` | Options: Information; Program settings (a MIDlet); Uninstall (Remove for an app that is only in memory) | as options sheets |
+| `package` | An FW89 package's ID, version, kind, state, package, sizes and what it needs | Left softkey: Uninstall |
+| `program` | A Java program's name, vendor, version, kind with its class, size (jar and `.jad`), saved data, location and file; "–" for what neither the `.jad` nor the manifest says | Left softkey: Uninstall |
+| `midlet-options` | A MIDlet's Centre on screen (Automatic, On, Off), Scale to screen (Fit, Smooth, Whole steps only, Fill, Off), Game size (128x128 … 176x220) and Phone name (As the game asks, FW89, Siemens) | as lists |
+| `packages` | Settings → Apps: every package with its version and size, or what it waits for | Centre: `package` |
+
+**Uninstalling a Java program** asks first, in the danger tone, with its name and folder. It deletes
+the jar, its `.jad`, its record stores and options, and the folder of its own when nothing else is
+in it. When another listed program has the same file name, and so the same saved data, that data
+stays and the question says so. A program that runs is closed first, which the question says too.
+While the jar itself can't be deleted (a read-only or pulled card, a program that doesn't stop),
+nothing else is.
+
+### Java
+
+One screen (`apps/j2me`), opened with a program by Apps or Files; Back closes Java and returns
+there. The walk is `test/ui/j2me-output.walk` (host).
+
+| Id | Screen | Keys |
+|---|---|---|
+| `run` | A MIDlet's frame, full screen, or a CLDC program's output. A MIDlet that ended before it drew anything shows its output, which says why. The next run uses the same screen; another program asks *Stop the program?* first. Opened with none, or with a file that can't run, it says so | every key is the MIDlet's; END goes to the idle screen, the MIDlet still running; END held goes back (and ends it). Left softkey under output: stops the program; with no program: Apps |
 
 ### Settings
 
@@ -656,7 +773,7 @@ is left alone: its defaults apply and changes to it are refused until the next s
 | `bt-device`, `bt-ssh`, `bt-pad` | One device's modes and options, the SSH server's access, the phone as a gamepad | as lists; the gamepad: joystick and 1–8 |
 | `bt-incoming`, `bt-paired` | A device's request to connect or pair, with the PIN (1–16 digits, shown as typed), and the result; over whatever is on screen | centre confirms, Clear erases a digit, END rejects |
 | `settings-scrolled` | The same list scrolled to the end (scroll bar and counter) | – |
-| `sound` | Media volume and Tones (15-step bars), Key clicks (toggle), Equalizer › (the presets, as in Music), Pause on unplug (toggle). The volume keys change Media from anywhere | Up/Down choose, Left/Right change, centre toggles |
+| `sound` | Profile ›, Ringtone › and Message tone › ([Sound profiles](#sound-profiles)), Media volume and Tones (15-step bars), Key clicks (toggle), Equalizer › (the presets, as in Music), Pause on unplug (toggle). The volume keys change Media from anywhere | Up/Down choose, Left/Right change, centre toggles |
 | `display` | Brightness (5 steps, applied at once), Backlight → timeout list, Theme › ([themes.md](themes.md)), Icons › ([icon-packs.md](icon-packs.md)), Theme wallpaper (back from a user picture, `fw89_wallpaper_set(NULL)`; a toast confirms), CPU in status bar and Free RAM (independent toggles, both off by default) | Left/Right brightness, centre on Backlight, Theme, Icons, Theme wallpaper or either toggle |
 | `theme` | Light variant (toggle) and the colour schemes; Options: Install from file, and for an installed scheme Information, Export, Delete | centre applies; an installed scheme goes through `theme-keep` |
 | `theme-install`, `theme-info` | A scheme's name, author, version, licence, variants, parent and warnings | left softkey installs or replaces |
@@ -665,13 +782,13 @@ is left alone: its defaults apply and changes to it are refused until the next s
 | `icon-packs` | FW89 and the group's packs; Options: Install from file, and for a pack Information, Export, Delete | centre applies |
 | `icon-pack-install`, `icon-pack-info` | A pack's name, group, author, version, licence and number of pictures | left softkey installs or replaces, with a progress dialog |
 | `backlight` | 10 s, 15 s, 30 s, 1 min, 2 min, 5 min | centre chooses |
-| `date-time` | Date ›, Time ›, 24-hour clock (toggle), Time zone (UTC offset) | centre edits; Left/Right on time zone: ±30 min |
-| `date`, `time` | Field editors: the focused field is in the accent colour with carets above and below; the weekday follows the date | Up/Down change, Left/Right move between fields, digits type a field; the right softkey is *Clear* while digits are being typed (erases the last one) and *Back* otherwise; left softkey or centre sets |
-| `language` | Interface: English, Русский (switches at once). Tags without encoding: Latin-1 or Windows-1251 (mediad's legacy-encoding setting). Text input: T9 prediction, learning and next word (toggles), My dictionary ([above](#predictive-text-t9)) | centre chooses |
+| `date-time` | Automatic time (toggle), Date ›, Time ›, 24-hour clock (toggle), Time zone (UTC offset), Internet time | centre edits, toggles or updates; Left/Right on time zone: ±30 min; [below](#date-and-time) |
+| `date`, `time` | Field editors: the focused field is in the accent colour with carets above and below; the weekday follows the date; a day the month lacks becomes its last once the year is typed or the date is set | Up/Down change, Left/Right move between fields, digits type a field; the right softkey is *Clear* while digits are being typed (erases the last one) and *Back* otherwise; left softkey or centre sets |
+| `language` | Interface: English, Русский (switches at once). Tags without encoding: Latin-1 or Windows-1251 (mediad's legacy-encoding setting). Text input: T9 prediction and learning (toggles), My dictionary ([above](#predictive-text-t9)) | centre chooses |
 | `keypad-lock` | Lock automatically: Never, after 30 s, 1, 2 or 5 min; EL71 only: "Lock on close" for the slider | centre chooses |
 | `storage` | Phone memory and Memory card (phones with a slot): free space with a usage bar; Rescan music (mediad); Screenshots: where screenshots go, *Default* or the folder, chosen in the [folder picker](#folder-picker) (*Default* there: Screenshots on the card or the phone); Erase drives on installed images: a full-screen question, Next, then # erases. While it erases, formats and checks: *Erasing storage. Keep power connected.*, a progress bar, *Erasing 12 of 157 blocks* and, once three blocks have been timed, the time left from their average (*About 3 min left*, *Less than a minute left*), then *Formatting…* and *Checking…*, updated every 250 ms (`ui/port/sgold_format.c`, `erase_eta.c`); the screen stays lit at the normal level meanwhile (powerd's inhibit), and the done or failed screen times out as usual. The S66's setup at start uses the same screens. While a drive's last format was interrupted, a *Finish format* row asks about it again: the same full-screen question the UI shows once a boot when it is up, *The last format of drive /cache was interrupted, e.g. by a power loss. It is read-only for now. Formatting makes it usable but erases whatever it holds.*, Format or Not now; Format shows *Formatting…*, then *Drive /cache is formatted and ready to use.* (or that it could not) and OK | centre on Rescan, Screenshots, Erase drives or Finish format |
 | `processor` | Top speed: 208 MHz "Fastest (default)", 104 MHz "Saves battery" or 52 MHz "Saves the most" (the running clock's cap, `FW89_SYS_CPU_MAX_MHZ`; applied at once and at every start); the list row shows "Up to N MHz". SGOLD phones (flash and RAM boot) list 208 "Fastest", 104 "Default", 52 "Saves battery" and 26 MHz "Saves the most", 104 being the default; 208 is an entry like the others, with no warning. On S66 RAM, Processor is row 4 and the choice lasts until power-off. Holding `*` while switching on starts that one boot at 104 MHz on every phone (`cpu: * held at power-on, 104 MHz this boot`); the saved choice stays and applies again at the next start, and the held `*` is no key press until released | centre chooses |
-| `reset` | Settings' dialog: every setting back to its default; files, music and the time stay. A toast confirms | left softkey resets |
+| `reset` | Settings' dialog: every setting back to its default, the sound profiles too; files, music, alarms, the time and its zone stay. A toast confirms | left softkey resets |
 | `about` | Logo, version; device (the phone and its chip), IMEI, hardware ID, build (date and commit), the SIM's phone number or what is in place of it, free space on both drives, Battery › (voltage and level), Licenses ›. An app of its own (`apps/about`), opened from Settings | scroll |
 | `battery-history` | Battery level over the last 1, 6 or 24 hours. Green marks external power. Each point represents five minutes and the rightmost point shows the latest reading. The graph and usage counters survive a reboot. | Left/Right change the time range, centre or Details opens statistics |
 | `power-statistics` | Estimated time left, CPU idle and active time, and estimated shares of observed battery drain by activity | Up/Down scroll, Refresh updates the values |
@@ -690,10 +807,10 @@ is left alone: its defaults apply and changes to it are refused until the next s
 
 | Id | Screen | Keys |
 |---|---|---|
-| `power-menu` | The END menu: an options sheet titled "Phone" over the idle screen with *Switch off*, *Restart*, and *Turn GSM off* (or *Turn GSM on* while GSM is off). Opened by a short END on the unlocked idle screen, always on *Switch off*: it closes when another screen covers it or the display goes off | Up/Down, centre or left softkey chooses, 1–3. *Switch off*: the `shutdown` screen at once (the menu is the question). *Restart*: the same screen with "Restarting…", then the phone restarts (a RAM boot: into the stock firmware). *Turn GSM off/on*: services/telephony's radio off or on (kept over restarts), a toast "GSM is off" / "GSM is on" with the airplane. Right softkey (Back), END: close |
+| `power-menu` | The END menu: an options sheet titled "Phone" over the idle screen with *Switch off*, *Restart*, and *Turn GSM off* (or *Turn GSM on* while GSM is off) and *Profile: Normal* (the [sound profile](#sound-profiles) in use). SGOLD phones have no *Restart* and no GSM row. Opened by a short END on the unlocked idle screen, always on *Switch off*: it closes when another screen covers it or the display goes off | Up/Down, centre or left softkey chooses, 1–4. *Switch off*: the `shutdown` screen at once (the menu is the question). *Restart*: the same screen with "Restarting…", then the phone restarts (a RAM boot: into the stock firmware). *Turn GSM off/on*: services/telephony's radio off or on (kept over restarts), a toast "GSM is off" / "GSM is on" with the airplane. *Profile*: a sheet of the four profiles. Right softkey (Back), END: close |
 | `shutdown` | The boot image, "Switching off…" (or "Restarting…"), the current step (Saving files, Stopping audio). Shown after *Switch off* or *Restart* in the END menu, or when powerd switches off by itself | – |
 | `charging` | Phone off, charger in: clock, battery with the level in green, percent, "Charging" or "Charged", "Hold ⏻ to switch on" | Hold END: switch on; centre: `charge-diag` |
-| `charge-diag` | Charging diagnostics ([powerd.md](../powerd.md) "Charging diagnostics"), on the charging screen's black: the title, then labelled lines refreshed every 5 s (state and reason, path, code and duty, battery min/max mV, board and battery temperature, timer, last fault, the last six changes), "Back" at the bottom right | Right softkey, centre or END: back to `charging` (charge-only mode) or to what was shown; opened with the phone on by `*#2427#` in the dialler |
+| `charge-diag` | Charging diagnostics ([powerd.md](../powerd.md) "Charging diagnostics"), on the charging screen's black: the title, then labelled lines refreshed every 5 s (state and reason, path, code and duty, battery min/max mV, board and battery temperature, timer, last fault, the last six changes), "Back" at the bottom right; longer than the screen, it scrolls | Up/Down scroll; right softkey, centre or END: back to `charging` (charge-only mode) or to what was shown; opened with the phone on by `*#2427#` in the dialler |
 | `low-battery` | Dialog at 10 %: "Battery low. 8 % left. Connect the charger." | Left softkey: OK |
 | `battery-empty` | Dialog at the cut-off voltage (powerd's empty alert): "Switching off in N s", counting down, then shutdown; the charger, or powerd's alert clearing, cancels it | – |
 | `keypad-locked` | Keypad-lock overlay with the unlock hint | Hold `#`: unlock |
@@ -727,6 +844,11 @@ From left to right:
 - the Bluetooth symbol while Bluetooth is on, in the accent colour while a device is connected;
 - the USB symbol while a PC uses the phone as a drive, until everything is saved (below);
 - play or pause while something is queued;
+- an envelope once a message came, until the list in Messages was in front; red while a message waits
+  for room in the mailbox;
+- an alarm clock while an alarm is on or snoozed;
+- a crossed bell or a vibrating phone for a profile that makes no sound
+  ([Sound profiles](#sound-profiles));
 - a lock while the keypad is locked;
 - the memory card while one is inserted;
 - on the EL71, the battery percentage;
@@ -759,13 +881,32 @@ and the reading fits. It shares the CPU widget's fixed-width label, with CPU fir
 is tight the bar drops MHz first, then CPU load if only free RAM fits. The clock, network name
 and icons always take priority.
 
+### Date and time
+
+- **Automatic time** (on by default) takes the time and the zone that the mobile network sends when
+  the phone registers. Not every network sends them. The clock moves only when it is off by two
+  seconds or more. A time before FW89's build date is refused, and its zone with it.
+- A time set by hand starts at its full minute; with the hour and the minute unchanged, setting the
+  date leaves the seconds running.
+- Setting the date, the time or the zone by hand turns Automatic time off. Turning it on again applies
+  what the network said last.
+- **Internet time** asks `pool.ntp.org` once, over the data connection, and says *Clock updated* or
+  what failed. It never runs by itself, because it costs data. It sets the clock, not the zone, and
+  leaves Automatic time as it is.
+- A clock the user sets while the server is asked stays: the answer is dropped without a message.
+- Every change of the clock is made in `ui/sdk/clock.c` (`ui_clock_set()` for the user's), which sets
+  the RTC and publishes `TIMED_EVT_CLOCK` on `BUS_TOPIC_TIME` with the seconds the clock moved by (0 when only
+  the zone changed). Whatever waits for a time of day must work it out again then. A profile
+  for some hours doesn't need the event: it takes the clock's moves together with the time
+  (`ui_clock_now()`), and so ends as many hours later as before.
+
 ### SIM PIN
 
 When the SIM asks for its PIN (the registration is `PIN_REQUIRED`: at boot with a
 locked card, or after the card is swapped for one), the **Enter PIN** dialog comes up over
 whatever is on screen, above running apps, and the status bar shows neither a network nor signal
 bars until the card is unlocked. The dialog is a card like the power warnings (icon
-`sim-card`, accent tone): the title **Enter PIN**, the digits typed so far as stars (display
+`sim-card`, accent tone): the title **Enter PIN**, the digits typed so far as stars (headline
 type, centred: `*`, `**`, …, up to eight), then a message line in the secondary colour.
 
 - Number keys type a digit (multi-tap letters are not offered: a PIN is digits); `*` deletes
@@ -775,15 +916,37 @@ type, centred: `*`, `**`, …, up to eight), then a message line in the secondar
 - While the card checks: *Checking…*, and OK is hidden (Cancel stays).
 - A wrong PIN: the field clears and the message reads *2 tries left* in the danger colour (the
   card's own count, from its STATUS; *Wrong PIN.* when it gives none). A card that already lost
-  tries says so before the first digit. A card that did not answer: *The SIM did not answer. Try
-  again.*, and no try is counted. A blocked card (no try left, also from an earlier start): the icon
-  turns to the danger tone, *The SIM is blocked. It needs the PUK.*, and only Cancel remains: FW89
-  has no way to enter a PUK.
+  tries says so before the first digit. A card that did not answer may have counted
+  the PIN: *The SIM did not answer. 2 tries left.*, read from the card again, or *The tries left are
+  unknown.* when it stays silent. A blocked card (no try left, also from an earlier start) asks for
+  its PUK, below.
 - A good PIN: the dialog closes as the registration moves on (searching, then the network).
 - **Cancel** (right softkey, or END held; END goes to the idle screen) closes it; the phone runs
-  without the network, and the first row of the main menu's *Other* is then **Enter PIN** (icon
-  `sim-card`) until the card is unlocked. The dialog comes back by itself when the SIM asks again.
+  without the network, and the first row of the main menu's *Other* is then **Enter PIN**, or **Enter
+  PUK** for a blocked card (icon `sim-card`), until the card is unlocked. The dialog comes back by itself when the SIM asks again.
   The keypad does not auto-lock under it.
+
+**A blocked SIM** needs the PUK from its operator. The same dialog, its icon in the danger tone,
+asks for three things in turn; OK or the centre key goes on:
+
+1. **Enter PUK**: *The SIM is blocked. 10 tries left, then it is blocked for good.* The digits are
+   shown as typed, since a mistyped PUK costs one of the card's ten tries for good. With fewer than
+   eight digits: *The PUK has 8 digits.*
+2. **New PIN**: 4 to 8 digits, as stars.
+3. **Repeat PIN**: when it differs, *The PINs differ. Type the new PIN once more.*, back at step 2.
+   No try is counted.
+
+Only then does the card get the PUK and the new PIN, once: FW89 never repeats an unblock by itself.
+Nor does it repeat a PIN whose result it doesn't know.
+
+- Right: the dialog closes, *SIM unblocked, PIN changed* shows, and the phone looks for its network.
+- Wrong: back at step 1 with *Wrong PUK. 9 tries left, then the SIM is blocked for good.*
+- No answer: back at step 1 with *The SIM did not answer. 9 tries left, then it is blocked for good.*
+  (or *The tries left are unknown.*). When the card took the PUK all the same, **Enter PIN** follows,
+  for the new PIN.
+- No try left: **SIM blocked**, *No PUK try is left. This SIM can't be used any more: ask the operator
+  for a new one.*, and only Cancel remains.
+- Leaving the dialog forgets what was typed.
 
 ### Calls
 
@@ -791,8 +954,8 @@ Two screens, both system screens without a header, so the number gets the whole 
 
 | Id | Screen | Keys |
 |---|---|---|
-| `dial` | **Dialler:** the number in the headline type (data: an ellipsis when it does not fit), with *Type a number* in its place while it is empty; the wallpaper behind | 0–9, `*`, `#` type; a held 0 is `+` |
-| `call` | **Call:** the state in a caption (*Calling…*, *Ringing…*, *Incoming call*, *On hold*, *Call ended*), the other party in the headline type (*Unknown number* when the network hid it), the cause in a caption once it ended, and the time in the display type once connected (*0:05*; kept after the call) | see below |
+| `dial` | **Dialler:** the number in the headline type, on as many lines as it needs, with *Type a number* in its place while it is empty; the wallpaper behind | 0–9, `*`, `#` type; a held 0 is `+`; Down opens [Contacts](#contacts), or saves the number typed (a line at the bottom says which). The contact with the number typed is named above it |
+| `call` | **Call:** the state in a caption (*Calling…*, *Ringing…*, *Incoming call*, *On hold*, *Call ending*, *Call ended*), the other party in the headline type (the contact's name with the number below it, else the number, the longest on three lines; *Unknown number* when the network hid it), the cause in a caption once it ended, and the time in the display type once connected (*0:05*; kept after the call) | see below |
 
 - **Call waiting** shows the second caller's number when the network provides it.
   Reject or End declines that offer and returns to the original call.
@@ -800,11 +963,15 @@ Two screens, both system screens without a header, so the number gets the whole 
   phone answers the waiting caller. When one party is held, Swap requests
   a hold of the active party followed by retrieval of the other. Ending
   the active call leaves the other on hold. Use Resume to return to it.
+- **Call ending:** the network ended the call and plays its announcement; the cause is shown and only
+  End works.
 - **Conference** is available with one active and one held party.
   Centre asks the network to join the calls. The phone displays
   *Joining…* while it waits and *Conference* on confirmation. End
   clears both legs of a confirmed conference. If the request fails,
   the two calls stay separate.
+- **Without GSM** (SGOLD phones) the dialler has no Call and Send doesn't open it; digits still
+  open it for the codes below and to keep a number in Contacts.
 - **Starting a call:** a digit or `*` typed on the idle screen opens the dialler with it; the Send
   key opens it empty. Hold the first 0 for an international + prefix. **Call** (left softkey, centre
   or Send) dials the number; the softkeys are *Clear* while there is a number and *Back* when there
@@ -842,11 +1009,89 @@ Two screens, both system screens without a header, so the number gets the whole 
   - **Ended:** *Call ended* and, when the network said why, the cause (*Busy.*, *No answer.*,
     *Number not in use.*, …); the time is the call's length if it connected. *Done* (right
     softkey, centre or END) closes the screen, back on the idle screen (not in the dialler).
+  - **Missed:** a call that ended before it was answered or rejected closes the screen, back to what
+    it covered, and leaves the notice *Missed call* until the user has read it: the caller's name
+    and number, the time and the date, and with several calls how many (the last caller's name and
+    number). A second caller who gave up is told of after the running call. There is no list
+    of calls, and the notice does not outlive a restart.
+  - **Volume:** the volume keys set the call's own volume, five levels as on the stock, apart from
+    the media volume and kept over restarts. Before the first change it is level 3 on the EL71 and
+    E71 and 4 on the S75 ([../audiod.md](../audiod.md), "Calls"). While it rings they silence
+    the ringing. Play/pause does nothing while a call is on.
+
+### Sound profiles
+
+*Settings → Sound → Profile*, or *Profile* in the END menu. `ui/sdk/sounds.c` keeps them, in the
+`sounds` settings, and does the ringing; the sound itself is audiod's ([audiod.md](../audiod.md#ringing)).
+
+| Profile | Ringtone | Messages | Vibrates |
+|---|---|---|---|
+| Normal | 11 of 15 | 9 | yes |
+| Meeting | off | off | yes |
+| Outdoors | 15 | 15 | yes |
+| Silent | off | off | no |
+
+- **Options → Change** sets a profile's two volumes, vibration and *Start quietly* (the ringtone rises
+  from quiet). **Use for 1, 2, 4 or 8 hours** returns to the profile before when the time is over, also
+  after a restart.
+- **Ringtones** belong to the phone, not to a profile: one for calls, one for messages, one for alarms,
+  each a built-in tone or any sound file the player plays.
+- **A call** rings and vibrates (1 s of every 2.5 s) until it is answered or gone, with the screen lit,
+  over the paused music. A volume key silences it and the call waits on. A second call during a call
+  vibrates once.
+- **A message** rings once and vibrates once, for at most 10 s if its tone is a longer file; any key
+  ends the sound and does what it always does. Messages within 5 s of another don't ring, as the
+  network hands over the ones it kept together.
+- **A tone on trial** (in the list of ringtones, a volume) also plays for 10 s at most, and ends when
+  its screen or app is left.
+- **When the sound is taken** (a call, a recording), a profile that would ring vibrates
+  instead. A call or an alarm that a recording kept quiet sounds as soon as the recording ends.
+- The status bar shows a crossed bell for a profile without sound or vibration, a vibrating phone for
+  one that only vibrates, and an envelope from a message's arrival until Messages is opened.
+
+### Alarm
+
+The Alarm app (`apps/alarm`) edits up to ten alarms: a time, the weekdays (none: it rings once and is
+off then) and a label. Left/Right on the time moves it by a minute; Centre types it. *Alarm settings*
+has the volume, the snooze time, the tone, vibration and *Start quietly*, for all alarms.
+
+The UI rings them (`ui/sdk/alarm.c`), whether the app runs or not, over any screen and with the keypad
+locked:
+
+- **Keys:** the left softkey, Centre and the volume keys snooze; the right softkey and END stop.
+- **Unanswered** it stops after a minute and comes back after the snooze time, three times; then a
+  *Missed alarm* notice stays until OK.
+- **Several alarms:** each has its own snooze. Changing, switching off or deleting an alarm ends its
+  snooze and no other. Alarms due at the same time ring as one, with both labels; one that is due while
+  another rings follows it.
+- **The profile doesn't matter,** nor a headset, wired or Bluetooth: it rings on the loudspeaker at the
+  alarm volume. Music and a video go on after it where they were heard before, but stay paused if that
+  headset is gone by then.
+- **A call comes first:** the alarm is snoozed, with a vibration, the screen lit and a toast if it was
+  due in the call. A call that has ended and only shows how is no call: the alarm rings over it.
+- **A clock that is set** past an alarm doesn't make it ring; a step of up to ten minutes does, so a
+  correction by the network loses none.
+- **Only while the phone is on.** FW89 doesn't start the phone for an alarm, nor rings on the charging
+  screen of a phone that is off.
+
+The alarms are in one checked file (`alarm.list`), replaced as a whole. A damaged one is kept as
+`alarm.list.bad`, and the list starts empty. Stopping a repeating alarm in the minute it was due
+stores that minute there, so a phone restarted within it doesn't ring again; one that was still
+ringing at the restart does.
 
 ### Messages
 
+- A row shows the name or number and, for a received message, when it came (the time today, the date
+  before that) and how its text begins; for a sent one its state and time. An unread one has the
+  filled circle. A message shows its date and time above the text, an outgoing one also its state.
+- The left softkey of the list offers *Delete all*, which asks first. After a single message is deleted
+  the focus is on the next one.
+- Names from the contacts stand in place of their numbers in the list, a message, the recipient and
+  the notice of a new message. With contacts in the phone the recipient is chosen *From contacts* or
+  typed. *Add to contacts* in a message's options keeps an unknown number. *Send message* in
+  Contacts opens the draft with that recipient, and asks before it replaces another draft.
 - The first row starts a text SMS or resumes the draft. Centre edits the phone number or text.
-  Use `*` for symbols, including a leading `+`. The number allows 20 characters including the sign.
+  Hold `0` for a leading `+`. The number allows 20 characters including the sign.
 - Centre on the third row toggles Delivery report for this draft. It starts off.
   The network may return a separate report for each part. Reports show the recipient,
   reference and status code. They can be read and deleted. Reply is unavailable.
@@ -856,13 +1101,21 @@ Two screens, both system screens without a header, so the number gets the whole 
 - The left softkey or green Send opens a confirmation showing the destination
   and, for multipart texts, the number of SMS. Each part can incur a charge. Cancel keeps
   the draft. If transmission is disabled, the warning leaves the composer open. Back keeps
-  the draft in memory until Messages closes. Reply asks before replacing a draft.
+  the draft. It is written to the phone's memory (`messages.draft`) when the composer or Messages is
+  left, with what is typed in an open editor, and only if it changed; it is there after a restart and
+  goes when it is sent or emptied. Reply and Send again ask before replacing a draft.
 - Phone messages appear newest first. Opening a received message marks it read. Centre or Options
-  offers Reply (New SMS for outgoing messages) and Delete. A sender name, including one made
+  offers Reply (New SMS for outgoing messages) and Delete, and first Send again for a message that
+  failed, which fills in its recipient and text. A sender name, including one made
   entirely of digits, has no reply address. Deletion requires confirmation. Sent means the SMS
   centre accepted the message. Only a Delivered report confirms receipt by the destination phone. A
   failure stops the sequence. Earlier parts may already have arrived. An interrupted send is never
   retried on restart.
+- The notice of a new message names the contact, else the number or the name the sender gave. The
+  envelope in the status bar stays until the list was in front.
+- Without room for a message that comes, the notice *SMS storage full* asks to delete some, once until
+  a message is deleted, with the message tone; the envelope is red meanwhile. The network keeps the
+  message and sends it again after a delete ([../gsm.md](../gsm.md#messages)).
 - For a complete saved text, Options → Copy to SIM asks for confirmation.
   The original stays on the phone. A multipart text needs a free record
   for each part. An interrupted copy can leave some parts on the SIM.

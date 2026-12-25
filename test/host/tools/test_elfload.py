@@ -146,13 +146,13 @@ class ElfLoad(unittest.TestCase):
         self.assertEqual(p.returncode, 0, p.stdout)
         p = self.elfrun('--core', '0.9', elf)
         self.assertEqual(p.returncode, 1)
-        self.assertIn('error: needs core 0.44 or newer, 0.9 is installed', p.stdout)
+        self.assertIn('error: needs core 0.44 or newer, 0.9 is installed\nneeds a newer core\n', p.stdout)
 
     def test_missing_provider(self):
         elf = self.built('missing', 'missing.c')
         p = self.elfrun(elf)
         self.assertEqual(p.returncode, 1)
-        self.assertIn('error: core does not export core_missing', p.stdout)
+        self.assertIn('error: core does not export core_missing\nneeds a newer core\n', p.stdout)
         (self.sdk / 'exports.txt').write_text('core 0.44\nprintf\n')
         try:
             _, b = self.module('missing2', 'missing.c')
@@ -171,7 +171,8 @@ class ElfLoad(unittest.TestCase):
         p = self.elfrun('--abi', '2', '2', elf)
         self.assertEqual(p.returncode, 1)
         self.assertIn('error: core_take_app: built with struct fw89_app_def v1, firmware takes '
-                      'v2-2', p.stdout)
+                      'v2-2\n', p.stdout)
+        self.assertNotIn('newer', p.stdout)
 
     def test_manifest_from_options(self):
         # Sources without fw89/package.h (an app built outside the firmware): the manifest made
@@ -240,10 +241,10 @@ class ElfLoad(unittest.TestCase):
         res.write_text('hello\n')
         pkg = self.tmp / 'demo.pkg89'
         run(sys.executable, FW89PKG, 'pkg', '-o', pkg, '--name', 'demo', '--version', '1.0',
-            '--res', f'doc/readme.txt={res}', lib, user)
+            '--res', f'readme.txt={res}', lib, user)
         with zipfile.ZipFile(pkg) as z:
             self.assertEqual(z.namelist(), ['manifest', 'mylib.so', 'user.elf',
-                                            'share/doc/readme.txt'])
+                                            'share/readme.txt'])
             man = fw89pkg.package_manifest(z.read('manifest'))
         self.assertEqual(man['elf'], ['mylib.so', 'user.elf'])
         p = run(sys.executable, FW89PKG, 'info', pkg)

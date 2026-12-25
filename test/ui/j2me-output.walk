@@ -1,0 +1,60 @@
+# SPDX-License-Identifier: MIT
+#
+# The output screen of a CLDC program (apps/j2me): what it prints shows while it runs, and once
+# it has ended nothing says that it runs or offers to stop it. Host only (ctest
+# ui.j2me_output.<board>): test/host/ui/java_model.c stands in for the VM. The long waits give its
+# thread real time, the short ones after them take its events in.
+cfg noanim=1 hold=1 clock=14:41 date=2026-12-06 lang=en theme=dark
+status batt=76 card=1 play=none charging=0 locked=0
+expect home
+ui j2me open {root}/test/java/hello-cldc.jar
+wait 3000
+wait 100
+shot running                                       # its line, "running" and Stop
+key soft_left                                      # Stop
+wait 3000
+wait 100
+shot stopped
+key soft_right
+wait 300
+ui j2me open {root}/test/java/hello-cldc.jar
+wait 3000
+wait 100
+shot silent                                        # printed nothing and ended
+key soft_right
+wait 300
+ui j2me open {root}/test/java/hello-cldc.jar
+wait 3000
+wait 1000
+wait 100
+shot ended                                         # read while it ran, then it ended
+key soft_right
+wait 300
+# A MIDlet that ended: its last frame stays until something else was in front, then a text says so.
+ui j2me open {root}/test/java/game.jar
+wait 3000
+wait 1000
+wait 100
+shot midlet-ended
+key app_switcher
+key soft_right
+wait 300
+shot midlet-returned
+key soft_right
+wait 300
+expect home
+ui j2me open {root}/test/java/hello-cldc.jar
+wait 3000
+wait 100
+key soft_right                                     # left while it runs: what it still prints
+wait 3000
+ui j2me open {root}/test/java/hello-cldc.jar
+wait 3000
+wait 100
+shot after-another                                 # is not the next one's, which prints nothing
+key soft_right
+wait 300
+ui j2me open {root}/test/java/hello-cldc.jar
+wait 3000
+wait 100
+shot long                                          # its end, not its beginning

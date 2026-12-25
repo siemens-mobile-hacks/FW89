@@ -174,7 +174,7 @@ static void *run(void *arg) {
 		if (fclose(log))
 			rc = -EIO;
 		if (rc)
-			say("Failed (%d), see %s", path, rc, 0);
+			say("See %s: failed (%d)", path, rc, 0);
 		else
 			say("Done: %s", path, 0, 0);
 	}

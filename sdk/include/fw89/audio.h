@@ -60,7 +60,8 @@ int fw89_audio_play(void);
 int fw89_audio_pause(void);
 int fw89_audio_stop(void);
 int fw89_audio_seek(uint32_t ms);
-/* The current state; returns 0 or -ENOSYS (then only volume is filled in). */
+/* The current state; returns 0 or -ENOSYS (then only volume is filled in). A file that didn't open
+   leaves track 0 or the track before it, with error set until a later track opens. */
 int fw89_audio_state(struct fw89_playback *out);
 /* The state as of the last event the UI received: never waits for audiod. */
 int fw89_audio_state_cached(struct fw89_playback *out);
@@ -93,3 +94,13 @@ long fw89_audio_capture_read(
         fw89_capture *c, int16_t *pcm, size_t cap, uint64_t *t_us, int timeout_ms);
 uint32_t fw89_audio_capture_dropped(fw89_capture *c);
 int fw89_audio_capture_stop(fw89_capture *c);
+
+/*
+ * One block of a mono IMA ADPCM WAV file, a quarter of the PCM's size (SDK 0.73): from
+ * FW89_IMA_SAMPLES samples, FW89_IMA_BLOCK bytes in Microsoft's layout (WAVE format 0x11, block
+ * align FW89_IMA_BLOCK), which Music plays. *state is 0 for a file's first block and goes on to
+ * the next one. Any thread.
+ */
+#define FW89_IMA_BLOCK   256
+#define FW89_IMA_SAMPLES 505
+void fw89_ima_encode(int *state, const int16_t *pcm, uint8_t *out);

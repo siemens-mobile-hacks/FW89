@@ -84,12 +84,63 @@ expect home
 # Locked: the keypad stays locked and the error waits.
 alert error First
 status locked=1
+shot locked                   # the padlock in place of OK
 key center
 expect home+error+lock
+shot locked-key               # how to unlock
 status locked=0
 wait 4000
+shot unlocked
 expect home+error
 cfg lang=ru theme=light
 shot ru
 key center
+expect home
+cfg lang=en theme=dark
+# The automatic lock waits for an error to be closed.
+alert error First
+powerd autolock
+key center
+expect home
+powerd autolock
+key center
+expect home+lock
+status locked=0
+wait 4000
+# The other dialogs, locked and unlocked.
+alert low-battery 8
+status locked=1
+shot low-battery-locked
+key soft_left
+expect home+lowbattery+lock
+key hash:long
+shot low-battery-unlocked
+key soft_left
+expect home+toast
+wait 4000
+# The charging diagnostics scroll.
+key star
+key hash
+type 2427
+key hash
+shot charge
+key down
+key down
+shot charge-down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+shot charge-end
+wait 1100                     # new values: the place stays
+shot charge-end
+key soft_right
 expect home

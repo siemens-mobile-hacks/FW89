@@ -124,6 +124,17 @@ def check_long(tool, folder):
         assert end >= 75 * (percent - 5) / 100 - 2, 'the cut file lost more than its last 2 s'
 
 
+def check_sound_lost(tool, folder, ext):
+    """The microphone fails 3 s into 7: the file is whole, its sound just ends there."""
+    out = folder / f'rec-lost.{ext}'
+    text = run(tool, str(out), '176', '144', '7', str(DELAY), '0', '3').decode()
+    print(text.splitlines()[0])
+    frames, seconds = video_frames(out), len(sound(out)) / RATE
+    print(f'  {len(frames)} pictures to {frames[-1][0]:.2f} s, {seconds:.2f} s of sound')
+    assert frames[-1][0] > 6.7, 'the pictures should go on without the sound'
+    assert 2.5 < seconds < 3.1, 'the sound before the failure should be kept'
+
+
 def main():
     if not shutil.which('ffmpeg') or not shutil.which('ffprobe'):
         print('check_rec: ffmpeg missing, skipped')
@@ -133,6 +144,7 @@ def main():
     for ext in ('mp4', 'avi'):
         for w, h in ((176, 144), (320, 240)):
             check(tool, folder, w, h, ext)
+        check_sound_lost(tool, folder, ext)
     check_long(tool, folder)
     print('check_rec: PASS')
 

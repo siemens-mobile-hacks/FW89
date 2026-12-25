@@ -1,33 +1,118 @@
 # SPDX-License-Identifier: MIT
-# Java's list with the suites' own icons (test/emu/java_icons_test.py, which does the "@" lines):
-# /data/Java holds test/java's jars (icon-jad, icon-manifest and icon-midlet name an icon each
-# way a suite may) and ten game-sized jars made by the test (zz-game-N, a 64x64 icon after 400
-# classes). "@open" starts Java from the console, "@icons" waits until the icons of the rows on
-# screen are decoded, "@measure" decodes every jar's icon again and prints the times.
+# Apps with the Java programs and the suites' own icons (test/emu/java_icons_test.py, which does
+# the "@" lines): /data/Java holds test/java's jars (icon-jad, icon-manifest and icon-midlet name
+# an icon each way a suite may) and ten game-sized jars made by the test (zz-game-N, a 64x64 icon
+# after 400 classes). "@open" starts Apps from the console, "@icons" waits until the jars are
+# listed and the icons of the rows on screen are decoded, "@measure" decodes every jar's icon
+# again and prints the times.
 cfg noanim=1 hold=1 clock=14:41 date=2026-12-07 lang=en theme=dark
 status batt=100 charging=0
 @open
 @icons
-shot top                        # bench, busy, ...: no icons, a star in their place
-key down
-key down
-key down
-key down
-key down
-key down                        # icon-jad
-key down
-key down                        # icon-midlet, all three artwork sources visible
-@icons
-shot icons
-key up
-key up
-key up
-key up
-key up
-key up
-key up
-key up
+shot top                        # FW89's apps, with their icons
 key up                          # up from the first row: the last, zz-game-9
 @icons
 shot games
 @measure
+# FW89 Icon MIDlet-1, the last of the three: the 19th.
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+@icons
+shot icons
+# A program opens in Java, and Back returns to the list.
+key center
+expect j2me/run
+sleep 5
+key end:long
+expect apps/apps
+# Information and Uninstall: /data/Java/zz-game-9.jar goes, the others stay.
+key up
+key up
+key up
+key up
+key up
+key up
+key up
+key up
+key up
+key up
+key up
+key up
+key up
+key up
+key up
+key up
+key up
+key up
+key up
+key soft_left
+expect apps/apps+sheet
+key center
+expect apps/program
+sleep 1
+shot info
+key soft_left
+expect apps/program+dialog
+shot uninstall
+key soft_left
+@wait apps/apps+toast 20
+@icons
+shot uninstalled
+@no-data Java/zz-game-9.jar
+@ls /data/Java zz-game-8.jar
+# A program that runs is stopped and deleted: FW89 Icon MIDlet-1 again, in the background.
+key soft_right
+@open
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+@icons
+key center
+expect j2me/run
+sleep 5
+key end
+ui app-open apps
+expect apps/apps
+@icons
+key soft_left
+expect apps/apps+sheet
+key up
+key center
+expect apps/apps+dialog
+shot uninstall-running
+key soft_left
+@wait apps/apps+toast 20
+@no-data Java/icon-midlet.jar
+@ls /data/Java icon-jad.jar

@@ -36,6 +36,8 @@ struct fw89_app_def {
 	int (*create)(fw89_app *app);
 	void (*resume)(fw89_app *app); /* back in front (not after create) */
 	void (*pause)(fw89_app *app);  /* left running in the background */
+	/* The app closes; its screens and timers are gone already. Called after a create that failed
+	   too: what that had not set up yet is still unset (fw89_app_data() is NULL). */
 	void (*destroy)(fw89_app *app);
 	/* Keys no screen used; true if handled. May be NULL. */
 	bool (*key)(fw89_app *app, const struct fw89_key *k);
@@ -84,7 +86,9 @@ int fw89_app_vibrate(fw89_app *app, unsigned strength, uint32_t ms);
 /* Restarts the phone as the END menu's Restart does: the shutdown screen, audio stopped, files
    synced, then powerd's reset. Returns at once; the phone goes on until then. (SDK 0.48) */
 void fw89_restart(void);
-/* Closes the app: destroys its screens, then calls its destroy. */
+/* Closes the app: destroys its screens, then calls its destroy. An app from a file may call it from
+   its own callback and start another app after it: its code and variables stay until the callback
+   has returned. Started again before that, it finds its variables as it left them. */
 void fw89_app_close(fw89_app *app);
 
 /*

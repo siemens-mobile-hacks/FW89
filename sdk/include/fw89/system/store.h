@@ -153,3 +153,7 @@ unsigned fw89_store_close_note(char *text, size_t len);
  * didn't start (a toast says it). */
 int fw89_store_run(fw89_screen *s, int kind, const char *arg,
         void (*done)(fw89_screen *s, int ret, const char *why));
+/* On successful start, the job owns this temporary file and removes it even if S closes. */
+int fw89_store_install_temporary(fw89_screen *s, const char *path);
+/* A job of fw89_store_run() goes on. UI thread. */
+bool fw89_store_running(void);

@@ -138,7 +138,7 @@ static int dict_insert(
 }
 
 static uint32_t hstr(const char *s) {
-	return mdx_path_hash(s, MDX_HASH_INIT);
+	return mdx_text_hash(s, MDX_HASH_INIT);
 }
 
 static bool eq_artist(const struct mdxb *b, uint32_t id, const void *key) {

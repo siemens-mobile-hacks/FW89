@@ -45,7 +45,18 @@ endforeach()
 target_sources(test_mediad PRIVATE ../lib/cut.c)
 target_include_directories(test_mediad PRIVATE ../lib)
 target_link_options(test_mediad PRIVATE ${FW89_CUT_WRAP}
-	-Wl,--wrap=stat,--wrap=md_alloc,--wrap=md_calloc,--wrap=md_realloc)
+	-Wl,--wrap=stat,--wrap=read,--wrap=__read_chk,--wrap=pread,--wrap=md_alloc,--wrap=md_calloc,--wrap=md_realloc)
+
+# mediad's service thread with an audiod of the test's own.
+fw89_media_tool(test_daemon test_daemon.c "${FW89_ROOT}/services/mediad/src/daemon.c")
+target_link_libraries(test_daemon PRIVATE fw89_mediad fw89_audiod fw89_safefile fw89_settings)
+target_include_directories(test_daemon PRIVATE "${FW89_ROOT}/services/storaged/include"
+	"${FW89_ROOT}/platform/include")
+target_compile_definitions(test_daemon PRIVATE DEPTH=8 SAVE_EVERY_MS=1000 STACK_SIZE=65536
+	MEDIAD_ROOT_CARD="${CMAKE_CURRENT_BINARY_DIR}/daemon-card")
+# The service's clock is the test's, which can stop it and move it on.
+set_source_files_properties("${FW89_ROOT}/services/mediad/src/daemon.c" PROPERTIES
+	COMPILE_DEFINITIONS clock_gettime=test_clock)
 
 set(FW89_MEDIA_ENV
 	"TAGDUMP=$<TARGET_FILE:tagdump>"
@@ -68,6 +79,9 @@ file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/media-work")
 add_test(NAME media.mediad.unit
 	COMMAND test_mediad "${CMAKE_BINARY_DIR}/media-work/mediad-unit")
 set_tests_properties(media.mediad.unit PROPERTIES ENVIRONMENT "${FW89_MEDIA_ENV}")
+add_test(NAME media.mediad.daemon
+	COMMAND test_daemon "${CMAKE_BINARY_DIR}/media-work/mediad-daemon")
+set_tests_properties(media.mediad.daemon PROPERTIES ENVIRONMENT "${FW89_MEDIA_ENV}" TIMEOUT 120)
 
 add_test(NAME media.mediad.library
 	COMMAND "${FW89_PYTHON}" -B -m unittest -v test_library

@@ -167,6 +167,32 @@ static void test_sd(void) {
 	CHECK_INT(fc.violations, 0);
 }
 
+/* OUT_OF_RANGE in the CMD12 answer doesn't count after a CMD18 up to the last block, and only
+ * there; another error beside it does. */
+static void test_last_block(struct fc_spec spec) {
+	struct sd_info info;
+	uint32_t hz;
+
+	spec.stop_out_of_range = true;
+	probe_ok(&spec, &info);
+	hz = info.clock_hz;
+	fc_clear_log();
+	check_reads(spec.blocks - 8, 8);
+	CHECK_INT(fc_count(18, false), 1);
+	sd_get_info(&info);
+	CHECK_INT(info.clock_hz, hz);
+	CHECK_INT(fc.violations, 0);
+
+	fc.spec.stop_errors = 1u << 19;
+	CHECK_INT(sd_read(spec.blocks - 8, buf, 8), -EIO);
+	fc.spec.stop_errors = 1u << 31;
+	CHECK_INT(sd_read(spec.blocks - 9, buf, 8), -ERANGE);
+	CHECK_INT(sd_write(spec.blocks - 8, buf, 8), -ERANGE);
+	fc.spec.stop_errors = 0;
+	check_reads(spec.blocks - 9, 8);
+	CHECK_INT(fc.violations, 0);
+}
+
 static void test_sd_clock(void) {
 	struct sd_info info;
 	struct fc_spec slow = SDHC;
@@ -432,6 +458,9 @@ int main(void) {
 	test_lost();
 	test_sd();
 	test_usb_card_change();
+	test_last_block(SD1);
+	test_last_block(SDHC);
+	test_last_block(MMC8G);
 	test_sd_clock();
 	test_paged_buffers();
 	test_program_error(SDHC);

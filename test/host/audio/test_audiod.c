@@ -4,7 +4,7 @@
  * read-ahead with a storage stall; the player's state machine (open, play, pause, seek, stop,
  * gapless, rate changes, errors); and the bus service with its settings and accessory polling.
  *
- *   test_audiod WORKDIR
+ *   test_audiod WORKDIR [ring]    ring: only the ringing over playback
  */
 #include <errno.h>
 #include <fcntl.h>
@@ -682,6 +682,82 @@ static bool same_signal(const int16_t *out, size_t from, size_t n, unsigned int 
 	return true;
 }
 
+/* The WAV decoder with its calls counted, delayed, held or failed. */
+static struct {
+	pthread_mutex_t mu;
+	pthread_cond_t cv;
+	unsigned int decodes, delay_us;
+	bool hold, held;
+	long fail_ms; /* a seek to this position fails, -1: none */
+} ctl = {.mu = PTHREAD_MUTEX_INITIALIZER, .cv = PTHREAD_COND_INITIALIZER, .fail_ms = -1};
+
+struct ctl_dec {
+	struct dec *d;
+};
+
+static int ctl_open(void *state, const struct dec_reader *rd, const struct dec_probe *probe) {
+	(void)probe;
+	return dec_open_with(&((struct ctl_dec *)state)->d, rd, NULL, dec_backend_named("wav"));
+}
+
+static void ctl_info(void *state, struct dec_info *out) {
+	dec_get_info(((struct ctl_dec *)state)->d, out);
+}
+
+static long ctl_decode(void *state, int16_t *pcm, size_t max) {
+	pthread_mutex_lock(&ctl.mu);
+	ctl.decodes++;
+	while (ctl.hold) {
+		ctl.held = true;
+		pthread_cond_wait(&ctl.cv, &ctl.mu);
+	}
+	ctl.held = false;
+	unsigned int us = ctl.delay_us;
+	pthread_mutex_unlock(&ctl.mu);
+	if (us)
+		nanosleep(&(struct timespec){0, us * 1000L}, NULL);
+	return dec_decode(((struct ctl_dec *)state)->d, pcm, max);
+}
+
+static long ctl_seek(void *state, uint32_t ms) {
+	return (long)ms == ctl.fail_ms ? DEC_ERR_CORRUPT : dec_seek(((struct ctl_dec *)state)->d, ms);
+}
+
+static void ctl_close(void *state) {
+	dec_close(((struct ctl_dec *)state)->d);
+}
+
+static const struct dec_backend ctl_backend = {.name = "wav-test",
+        .format = TAGS_FMT_WAV,
+        .rank = DEC_RANK_DSP,
+        .state_size = sizeof(struct ctl_dec),
+        .open = ctl_open,
+        .info = ctl_info,
+        .decode = ctl_decode,
+        .seek = ctl_seek,
+        .close = ctl_close};
+
+static unsigned int ctl_decodes(void) {
+	pthread_mutex_lock(&ctl.mu);
+	unsigned int n = ctl.decodes;
+	pthread_mutex_unlock(&ctl.mu);
+	return n;
+}
+
+static void ctl_hold(bool on) {
+	pthread_mutex_lock(&ctl.mu);
+	ctl.hold = on;
+	pthread_cond_broadcast(&ctl.cv);
+	pthread_mutex_unlock(&ctl.mu);
+}
+
+static bool ctl_held(void) {
+	pthread_mutex_lock(&ctl.mu);
+	bool held = ctl.held;
+	pthread_mutex_unlock(&ctl.mu);
+	return held;
+}
+
 /* A video PCM feed can end mid-frame. Check the complete frames across
    odd and full chunk sizes and after a seek into the retained tail. */
 static void test_pcm_feed(unsigned int ch) {
@@ -958,6 +1034,7 @@ static void test_player_basic(void) {
 		audiod_feed_end(live);
 		CHECK_INT(player_open_feed(p, live, 0, true), 0);
 		CHECK_INT(player_wait_idle(p, 20000), 0);
+		WAIT_UNTIL(find_event(&ev, AUDIOD_EVT_ERROR, before) >= 0); /* sent after the player is idle */
 		e = find_event(&ev, AUDIOD_EVT_ERROR, before);
 		CHECK(e >= 0 && ev.m[e].u.error.error == -EBADMSG &&
 		        ev.m[e].u.error.where == AUDIOD_AT_DECODE &&
@@ -1199,6 +1276,52 @@ static void test_player_midi(void) {
 	fakeout_free(&fo);
 }
 
+/* The bank search ends while the first MIDI track waits for the decoder of the song before it. */
+static void *end_search(void *arg) {
+	struct fakeout *fo = arg;
+
+	WAIT_UNTIL(__atomic_load_n(&fo->bank_calls, __ATOMIC_SEQ_CST));
+	sleep_ms(100); /* the open waits now */
+	fakeout_release_bank(fo);
+	sleep_ms(100); /* and the search has ended */
+	ctl_hold(false);
+	return NULL;
+}
+
+static void test_player_midi_bank(void) {
+	struct fakeout fo;
+	struct events ev;
+	struct audiod_status st;
+	const struct player_midi opt = {.play = true, .loops = 1, .level = 100};
+
+	dec_register(&ctl_backend);
+	for (unsigned int none = 0; none < 2; none++) {
+		fakeout_init(&fo, 640, false);
+		fo.bank_hold = true;
+		fo.no_bank = none;
+		struct player *p = make_player(&fo, &ev, true, 0);
+		pthread_t th;
+
+		ctl_hold(true);
+		CHECK_INT(player_open(p, 0, wpath("a44.wav"), 0, false), 0);
+		WAIT_UNTIL(ctl_held());
+		pthread_create(&th, NULL, end_search, &fo);
+		CHECK_INT(player_open_midi(p, two_notes, sizeof(two_notes), &opt), none ? -ENOENT : 0);
+		pthread_join(th, NULL);
+		CHECK_INT(player_wait_idle(p, 5000), 0);
+		CHECK_INT(fo.midi_records, none ? 0 : 3);
+		player_status(p, &st);
+		CHECK(st.state == AUDIOD_STOPPED && (st.track == 0) == none);
+		CHECK((find_event(&ev, AUDIOD_EVT_ERROR, 0) >= 0) == none);
+		CHECK_INT(player_open(p, 0, wpath("a44.wav"), 0, true), 0);
+		CHECK_INT(player_wait_idle(p, 20000), 0);
+		CHECK(fo.n / 2 >= 66150);
+		player_destroy(p);
+		fakeout_free(&fo);
+	}
+	dec_unregister(&ctl_backend);
+}
+
 /* An output without a DSP synth has no MIDI: data and files fail to open, nothing starts. */
 static void test_player_no_synth(void) {
 	struct player_out_ops ops = fakeout_ops;
@@ -1376,6 +1499,132 @@ static void test_player_gapless(void) {
 	CHECK(st.state == AUDIOD_STOPPED && st.track == 0 && !st.has_next);
 	player_destroy(p);
 	fakeout_free(&fo);
+}
+
+/* A request during the 2 s fill waits for the chunk in the decoder, not for a full ring (about 77
+ * chunks, 10 ms each here). */
+#define CHUNKS_MAX 8
+static void test_player_waits(void) {
+	struct fakeout fo;
+	struct events ev;
+	struct player *p;
+	struct audiod_status st;
+	struct player_stats ps;
+	int16_t *out;
+
+	make_wav("w8.wav", 8.0, 44100, 2);
+	make_wav("w1.wav", 1.0, 44100, 2);
+	dec_register(&ctl_backend);
+	ctl.delay_us = 10000;
+	fakeout_init(&fo, 640, false);
+	p = make_player(&fo, &ev, true, 0);
+	static const char *const what[] = {"stop", "seek", "open", "open next", "cancel next"};
+
+	for (unsigned int i = 0; i < 5; i++) {
+		CHECK_INT(player_open(p, 0, wpath("w8.wav"), 0, false), 0);
+		if (i == 4)
+			CHECK_INT(player_open(p, 1, wpath("w1.wav"), 0, false), 0);
+		player_status(p, &st);
+		unsigned int from = ctl_decodes();
+
+		WAIT_UNTIL(ctl_decodes() >= from + 3);
+		from = ctl_decodes();
+		CHECK_INT(i == 0   ? player_stop(p)
+		          : i == 1 ? player_seek(p, 1000)
+		          : i == 2 ? player_open(p, 0, wpath("w1.wav"), 0, false)
+		          : i == 3 ? player_open(p, 1, wpath("w1.wav"), 0, false)
+		                   : player_cancel_next(p, st.track),
+		        0);
+		unsigned int chunks = ctl_decodes() - from;
+
+		if (chunks > CHUNKS_MAX) {
+			fprintf(stderr, "%s waited for %u chunks\n", what[i], chunks);
+			failures++;
+		}
+	}
+	player_destroy(p);
+	fakeout_free(&fo);
+
+	/* Requests that wait again and again, and status queries, don't starve the decoder. */
+	fakeout_init(&fo, 640, true);
+	p = make_player(&fo, &ev, false, 0);
+	CHECK_INT(player_open(p, 0, wpath("w8.wav"), 0, true), 0);
+	player_status(p, &st);
+	uint32_t track = st.track;
+	unsigned int rounds = 0;
+
+	for (long until = now_ms() + 1500; now_ms() < until; rounds++) {
+		CHECK_INT(player_open(p, 1, wpath("w1.wav"), 0, false), 0);
+		CHECK_INT(player_cancel_next(p, track), 0);
+		for (unsigned int i = 0; i < 5; i++)
+			player_status(p, &st);
+	}
+	CHECK(rounds > 20);
+	CHECK_INT(player_wait_idle(p, 30000), 0);
+	player_get_stats(p, &ps);
+	CHECK_INT(ps.underruns, 0);
+	size_t n = fakeout_take(&fo, &out) / 2;
+	CHECK(n >= 352800);
+	if (n >= 352800)
+		same_signal(out, 0, 352800, 44100, 2, "many waits");
+	free(out);
+	player_destroy(p);
+	fakeout_free(&fo);
+	ctl.delay_us = 0;
+	dec_unregister(&ctl_backend);
+}
+
+/* A seek while the decoder is in the preloaded track goes back to the one that is heard, and the
+ * next one still follows; if it can't be rewound, the end is told as without a next track. */
+static void test_player_seek_back(void) {
+	struct fakeout fo;
+	struct events ev;
+	struct player *p;
+	struct audiod_status st;
+	struct player_stats ps;
+	int16_t *out;
+
+	dec_register(&ctl_backend);
+	fakeout_init(&fo, 640, false);
+	p = make_player(&fo, &ev, true, 0);
+	/* 0: both seeks work. 1: the next track can't be rewound. 2: the seek itself fails. */
+	for (unsigned int i = 0; i < 3; i++) {
+		fo.n = 0;
+		player_reset_stats(p);
+		unsigned int from = ev.n;
+
+		CHECK_INT(player_open(p, 0, wpath("b44.wav"), 0, false), 0);
+		CHECK_INT(player_open(p, 1, wpath("a44.wav"), 0, false), 0);
+		WAIT_UNTIL((player_get_stats(p, &ps), ps.decoded_frames >= 30870 + 8192));
+		ctl.fail_ms = i == 0 ? -1 : i == 1 ? 0 : 200;
+		CHECK_INT(player_seek(p, 200) == 0, i != 2);
+		ctl.fail_ms = -1;
+		player_status(p, &st);
+		CHECK(st.state == AUDIOD_PAUSED && st.has_next == (i != 1));
+		CHECK_INT(st.position_ms, i == 2 ? 0 : 200);
+		uint32_t track = st.track;
+
+		CHECK_INT(player_play(p), 0);
+		CHECK_INT(player_wait_idle(p, 20000), 0);
+		size_t n = fakeout_take(&fo, &out) / 2, skip = i == 2 ? 0 : 8820, first = 30870 - skip;
+		size_t want = first + (i == 1 ? 0 : 66150);
+
+		CHECK(n >= want && n < want + 320);
+		if (n >= want) {
+			same_signal(out, skip, first, 44100, 2, "seek back, first");
+			if (i != 1)
+				same_signal(out + 2 * first, 0, 66150, 44100, 2, "seek back, next");
+		}
+		free(out);
+		WAIT_UNTIL((player_status(p, &st), find_event(&ev, AUDIOD_EVT_END, from) >= 0));
+		int e = find_event(&ev, AUDIOD_EVT_END, from);
+
+		CHECK(e >= 0 && ev.m[e].u.end.track == track && ev.m[e].u.end.next_started == (i != 1));
+		CHECK_INT(find_event(&ev, AUDIOD_EVT_ERROR, from), -1);
+	}
+	player_destroy(p);
+	fakeout_free(&fo);
+	dec_unregister(&ctl_backend);
 }
 
 static void test_player_realtime(void) {
@@ -1576,16 +1825,25 @@ static bool voice_running(void) {
 	return __atomic_load_n(&routed, __ATOMIC_SEQ_CST);
 }
 
-static void voice_route(void *ctx, bool active) {
+static unsigned int voice_level;
+
+static void voice_route(void *ctx, unsigned int level) {
 	struct fakeout *fo = ctx;
 
 	CHECK(!fo->running && !fo->midi_running);
-	CHECK(voice_running() != active);
-	__atomic_store_n(&routed, active, __ATOMIC_SEQ_CST);
+	CHECK(voice_running() || level);
+	__atomic_store_n(&voice_level, level, __ATOMIC_SEQ_CST);
+	__atomic_store_n(&routed, level != 0, __ATOMIC_SEQ_CST);
+}
+
+static int call_volume(struct bus *ui, int level, int delta) {
+	struct audiod_msg m = {.u.volume = {.level = (int8_t)level, .delta = (int8_t)delta, .call = 1}};
+
+	return call(ui, AUDIOD_REQ_VOLUME, &m, sizeof(m.u.volume), NULL);
 }
 
 static bool mic_on;
-static unsigned int mic_starts;
+static unsigned int mic_starts, mic_stop_ms;
 
 static int mic_start(void *ctx, unsigned int rate) {
 	(void)ctx;
@@ -1606,8 +1864,36 @@ static int mic_read(void *ctx, int16_t *pcm, size_t cap, uint64_t *t_us, unsigne
 
 static int mic_stop(void *ctx) {
 	(void)ctx;
+	sleep_ms(mic_stop_ms);
 	__atomic_store_n(&mic_on, false, __ATOMIC_SEQ_CST);
 	return 0;
+}
+
+/* A wireless headset, as out_dsp.c: while connected it takes every start at its rate. */
+static unsigned sink;        /* its rate, 0: none */
+static bool sink_off;        /* "local" */
+static bool sink_playing;    /* the last start went there */
+static bool no_player;       /* no memory for another player */
+
+int __real_player_create(const struct player_config *cfg, struct player **out);
+int __wrap_player_create(const struct player_config *cfg, struct player **out);
+int __wrap_player_create(const struct player_config *cfg, struct player **out) {
+	*out = NULL;
+	return __atomic_load_n(&no_player, __ATOMIC_SEQ_CST) ? -ENOMEM : __real_player_create(cfg, out);
+}
+
+static unsigned sink_preferred(void) {
+	return __atomic_load_n(&sink_off, __ATOMIC_SEQ_CST) ? 0 : __atomic_load_n(&sink, __ATOMIC_SEQ_CST);
+}
+
+static void sink_local(void *ctx, bool on) {
+	(void)ctx;
+	__atomic_store_n(&sink_off, on, __ATOMIC_SEQ_CST);
+}
+
+static int sink_start(void *ctx, unsigned rate, unsigned output, unsigned step) {
+	__atomic_store_n(&sink_playing, sink_preferred() != 0, __ATOMIC_SEQ_CST);
+	return fakeout_ops.start(ctx, rate, output, step);
 }
 
 static void start_service(struct fakeout *fo, const char *dir) {
@@ -1616,11 +1902,15 @@ static void start_service(struct fakeout *fo, const char *dir) {
 	cfg.settings_dir = dir;
 	static struct player_out_ops ops;
 	ops = fakeout_ops;
+	ops.start = sink_start;
+	ops.preferred_rate = sink_preferred;
+	ops.local = sink_local;
 	ops.voice = voice_route;
 	ops.capture_start = mic_start;
 	ops.capture_read = mic_read;
 	ops.capture_stop = mic_stop;
 	cfg.call_active = active_call;
+	cfg.call_volume = 4;
 	cfg.out = &ops;
 	cfg.out_ctx = fo;
 	steps(cfg.step_db10[0]);
@@ -1745,7 +2035,8 @@ static void test_service(void) {
 	static const uint16_t sized[] = {AUDIOD_REQ_PATH, AUDIOD_REQ_OPEN, AUDIOD_REQ_SEEK,
 	        AUDIOD_REQ_VOLUME, AUDIOD_REQ_EQ, AUDIOD_REQ_BEEP, AUDIOD_REQ_FOCUS,
 	        AUDIOD_REQ_OPTIONS, AUDIOD_REQ_TONE, AUDIOD_REQ_MIDI, AUDIOD_REQ_MIDI_LEVEL,
-	        AUDIOD_REQ_FEED, AUDIOD_REQ_CANCEL_NEXT, AUDIOD_REQ_SRT, AUDIOD_REQ_CAPTURE};
+	        AUDIOD_REQ_FEED, AUDIOD_REQ_CANCEL_NEXT, AUDIOD_REQ_SRT, AUDIOD_REQ_CAPTURE,
+	        AUDIOD_REQ_RING};
 	for (size_t i = 0; i < sizeof(sized) / sizeof(sized[0]); i++)
 		CHECK_INT(call(ui, sized[i], NULL, 0, NULL), -EINVAL);
 	memset(&m, 0, sizeof(m));
@@ -1845,10 +2136,27 @@ static void test_service(void) {
 	__atomic_store_n(&connected, true, __ATOMIC_SEQ_CST);
 	WAIT_UNTIL(voice_running());
 	CHECK(voice_running());
+	/* The call's own level: the phone's default, stepped within 1-5, apart from the music's. */
+	unsigned int music = status(ui).volume;
+	CHECK(voice_level == 4 && status(ui).call_volume == 4);
+	CHECK_INT(call_volume(ui, -1, 1), 0);
+	WAIT_UNTIL(__atomic_load_n(&voice_level, __ATOMIC_SEQ_CST) == 5);
+	CHECK_INT(call_volume(ui, -1, 1), 0);
+	CHECK(status(ui).call_volume == 5);
+	CHECK_INT(call_volume(ui, 2, 0), 0);
+	WAIT_UNTIL(__atomic_load_n(&voice_level, __ATOMIC_SEQ_CST) == 2);
+	CHECK_INT(call_volume(ui, 0, 0), -ERANGE);
+	CHECK_INT(call_volume(ui, 6, 0), -ERANGE);
+	CHECK(voice_running() && status(ui).volume == music);
 	bus_close(ui);
 	audiod_stop();
 	CHECK(!voice_running());
 	__atomic_store_n(&connected, false, __ATOMIC_SEQ_CST);
+	start_service(&fo, dir);
+	ui = bus_open(BUS_EP_UI, 0);
+	CHECK(status(ui).call_volume == 2 && status(ui).volume == music);
+	bus_close(ui);
+	audiod_stop();
 	fakeout_free(&fo);
 
 	static const struct settings_key keys[] = {
@@ -1872,6 +2180,12 @@ static void test_service(void) {
 	}
 }
 
+static void ring_off(struct bus *b, unsigned int flags) {
+	struct audiod_msg m = {.u.ring.flags = (uint8_t)flags};
+
+	CHECK_INT(call(b, AUDIOD_REQ_RING, &m, sizeof(m.u.ring), NULL), 0);
+}
+
 /* A client whose CAPTURE request times out frees its capture: the late request must not reach it,
  * and the microphone must be off. */
 static void test_capture_timeout(void) {
@@ -1891,8 +2205,13 @@ static void test_capture_timeout(void) {
 	mic_starts = 0;
 	CHECK_INT(call(ui, AUDIOD_REQ_CAPTURE, &m, sizeof(m.u.capture), NULL), 0);
 	CHECK(audiod_capture_read(c, pcm, AUDIOD_CAPTURE_BLOCK_MAX, &t, WAIT_MS) > 0);
+	/* Once the stop is answered a call rings: the microphone is off. */
+	mic_stop_ms = 50;
 	CHECK_INT(call(ui, AUDIOD_REQ_CAPTURE_STOP, NULL, 0, NULL), 0);
-	WAIT_UNTIL(!__atomic_load_n(&mic_on, __ATOMIC_SEQ_CST));
+	CHECK(!__atomic_load_n(&mic_on, __ATOMIC_SEQ_CST));
+	CHECK_INT(audiod_client_ring(ui, NULL, 0, 4, -1, 0, WAIT_MS), 0);
+	ring_off(ui, 0);
+	mic_stop_ms = 0;
 	CHECK(mic_starts == 1);
 	audiod_capture_unref(c);
 
@@ -1920,6 +2239,190 @@ static void test_capture_timeout(void) {
 	CHECK_INT(call(ui, AUDIOD_REQ_BEEP, &m, sizeof(m.u.value), NULL), 0);
 	bus_close(ui);
 	audiod_stop();
+	fakeout_free(&fo);
+}
+
+/* Ringing: playback pauses and goes on where it was, with its successor; its clients see no other
+ * track; a file that can't play is the built-in tone; a call ends it for good. */
+static void test_ring(void) {
+	struct fakeout fo;
+	struct audiod_status st, was;
+	struct bus_msg ev;
+	char dir[512];
+
+	snprintf(dir, sizeof(dir), "%s/settings", work);
+	make_wav("ring.wav", 0.3, 16000, 1);
+	make_wav("song.wav", 30.0, 48000, 2);
+	fakeout_init(&fo, 640, true);
+	start_service(&fo, dir);
+	struct bus *ui = bus_open(BUS_EP_UI, 0);
+	CHECK(ui != NULL);
+
+	/* Nothing playing: the tone, its level apart from the media volume, then silence. */
+	was = status(ui);
+	CHECK_INT(audiod_client_ring(ui, NULL, AUDIOD_RING_PING, 20, 1, 0, CALL_MS), 0);
+	WAIT_UNTIL(fo.running);
+	CHECK(fo.running && fo.step > 0);
+	WAIT_UNTIL(!fo.running);
+	CHECK(!fo.running);
+	st = status(ui);
+	CHECK(st.volume == was.volume && st.state == AUDIOD_STOPPED && st.track == was.track);
+
+	CHECK_INT(audiod_client_ring(ui, NULL, AUDIOD_RINGS, 20, 1, 0, CALL_MS), -EINVAL);
+	CHECK_INT(audiod_client_ring(ui, NULL, 0, 0, 1, 0, CALL_MS), -EINVAL);
+	CHECK_INT(audiod_client_ring(ui, NULL, 0, 20, 0, 0, CALL_MS), -EINVAL);
+
+	CHECK_INT(audiod_client_open(ui, wpath("song.wav"), 0, 0, 1, CALL_MS), 0);
+	CHECK_INT(audiod_client_open(ui, wpath("song.wav"), 1, 0, 0, CALL_MS), 0);
+	WAIT_UNTIL(status(ui).position_ms > 200);
+	CHECK_INT(bus_subscribe(ui, BUS_TOPIC_PLAYBACK), 0);
+	unsigned starts = fo.starts;
+	CHECK_INT(audiod_client_ring(ui, wpath("ring.wav"), 0, 10, -1, 0, CALL_MS), 0);
+	was = status(ui);
+	CHECK(was.state == AUDIOD_PAUSED && was.has_next);
+	WAIT_UNTIL(fo.starts >= starts + 3); /* it repeats */
+	CHECK(fo.starts >= starts + 3);
+	CHECK_INT(call(ui, AUDIOD_REQ_PLAY, NULL, 0, NULL), -EBUSY);
+	st = status(ui);
+	CHECK(st.state == AUDIOD_PAUSED && st.position_ms == was.position_ms && st.track == was.track);
+	/* Silenced, playback waits; the end of the call lets it go on. */
+	ring_off(ui, 0);
+	CHECK(!fo.running && status(ui).state == AUDIOD_PAUSED);
+	ring_off(ui, AUDIOD_RING_RESUME);
+	st = status(ui);
+	CHECK(st.state == AUDIOD_PLAYING && st.has_next && st.track == was.track);
+	CHECK(st.position_ms >= was.position_ms && st.position_ms < was.position_ms + 5000);
+	while (bus_recv(ui, &ev, 0) >= 0)
+		CHECK(ev.h.type != AUDIOD_EVT_TRACK && ev.h.type != AUDIOD_EVT_END &&
+		        ev.h.type != AUDIOD_EVT_ERROR);
+
+	/* A file that isn't one, or is gone: the tone. A finite one resumes by itself. */
+	CHECK_INT(audiod_client_ring(ui, "/nonexistent.mp3", AUDIOD_RING_PING, 10, 1, 0, CALL_MS), 0);
+	CHECK(status(ui).state == AUDIOD_PAUSED);
+	WAIT_UNTIL(status(ui).state == AUDIOD_PLAYING);
+	CHECK(status(ui).state == AUDIOD_PLAYING);
+
+	/* Paused by the user, it stays so. A finite tone gives way to playback. */
+	CHECK_INT(call(ui, AUDIOD_REQ_PAUSE, NULL, 0, NULL), 0);
+	CHECK_INT(audiod_client_ring(ui, NULL, 0, 10, -1, AUDIOD_RING_RISING, CALL_MS), 0);
+	ring_off(ui, AUDIOD_RING_RESUME);
+	CHECK(status(ui).state == AUDIOD_PAUSED);
+	CHECK_INT(audiod_client_ring(ui, NULL, 0, 10, 2, 0, CALL_MS), 0);
+	CHECK_INT(call(ui, AUDIOD_REQ_PLAY, NULL, 0, NULL), 0);
+	CHECK(status(ui).state == AUDIOD_PLAYING);
+
+	/* Answered: the call has the output, and nothing comes back after it. */
+	CHECK_INT(audiod_client_ring(ui, NULL, 0, 10, -1, 0, CALL_MS), 0);
+	__atomic_store_n(&connected, true, __ATOMIC_SEQ_CST);
+	WAIT_UNTIL(voice_running());
+	CHECK_INT(audiod_client_ring(ui, NULL, 0, 10, 1, 0, CALL_MS), -EBUSY);
+	ring_off(ui, AUDIOD_RING_RESUME);
+	CHECK(status(ui).state == AUDIOD_STOPPED);
+	__atomic_store_n(&connected, false, __ATOMIC_SEQ_CST);
+	WAIT_UNTIL(!voice_running());
+
+	/* Stopping audiod while it rings. */
+	CHECK_INT(audiod_client_ring(ui, wpath("ring.wav"), 0, 10, -1, 0, CALL_MS), 0);
+	bus_close(ui);
+	audiod_stop();
+	CHECK(!fo.running);
+	fakeout_free(&fo);
+}
+
+/* An alarm is on the loudspeaker whatever is plugged in or connected, and what it paused goes on
+ * only where it was. */
+static void test_ring_route(void) {
+	struct fakeout fo;
+	struct audiod_status st;
+	char dir[512];
+	const unsigned alarm = AUDIOD_RING_SPEAKER;
+
+	snprintf(dir, sizeof(dir), "%s/settings", work);
+	make_wav("song.wav", 30.0, 48000, 2);
+	make_wav("nothing.wav", 0, 16000, 1);
+	fakeout_init(&fo, 640, true);
+	set_accessory(AUDIOD_OUT_HEADSET);
+	start_service(&fo, dir);
+	struct bus *ui = bus_open(BUS_EP_UI, 0);
+	CHECK(ui != NULL);
+
+	/* The headset goes while the alarm rings. */
+	CHECK_INT(audiod_client_open(ui, wpath("song.wav"), 0, 0, 1, CALL_MS), 0);
+	WAIT_UNTIL(fo.running && fo.output == AUDIOD_OUT_HEADSET);
+	CHECK_INT(audiod_client_ring(ui, NULL, 0, 10, -1, alarm, CALL_MS), 0);
+	WAIT_UNTIL(fo.running && fo.output == AUDIOD_OUT_SPEAKER);
+	CHECK(status(ui).flags & AUDIOD_FLAG_RINGING);
+	set_accessory(AUDIOD_OUT_SPEAKER);
+	WAIT_UNTIL(status(ui).output == AUDIOD_OUT_SPEAKER);
+	ring_off(ui, AUDIOD_RING_RESUME);
+	st = status(ui);
+	CHECK(st.state == AUDIOD_PAUSED && !(st.flags & AUDIOD_FLAG_RINGING));
+
+	/* A wireless headset keeps the music, not the alarm. */
+	__atomic_store_n(&sink, 48000, __ATOMIC_SEQ_CST);
+	CHECK_INT(call(ui, AUDIOD_REQ_PLAY, NULL, 0, NULL), 0);
+	WAIT_UNTIL(fo.running && __atomic_load_n(&sink_playing, __ATOMIC_SEQ_CST));
+	CHECK(__atomic_load_n(&sink_playing, __ATOMIC_SEQ_CST));
+	unsigned starts = fo.starts;
+	CHECK_INT(audiod_client_ring(ui, NULL, 0, 10, -1, alarm, CALL_MS), 0);
+	WAIT_UNTIL(fo.starts > starts && fo.running);
+	CHECK(fo.running && !__atomic_load_n(&sink_playing, __ATOMIC_SEQ_CST));
+	ring_off(ui, AUDIOD_RING_RESUME);
+	WAIT_UNTIL(fo.running && __atomic_load_n(&sink_playing, __ATOMIC_SEQ_CST));
+	CHECK(status(ui).state == AUDIOD_PLAYING && __atomic_load_n(&sink_playing, __ATOMIC_SEQ_CST));
+	/* A call's ringtone is where the music was. */
+	starts = fo.starts;
+	CHECK_INT(audiod_client_ring(ui, NULL, 0, 10, -1, 0, CALL_MS), 0);
+	WAIT_UNTIL(fo.starts > starts && fo.running);
+	CHECK(__atomic_load_n(&sink_playing, __ATOMIC_SEQ_CST));
+	ring_off(ui, AUDIOD_RING_RESUME);
+	WAIT_UNTIL(fo.running);
+	/* It goes while the alarm rings. */
+	CHECK_INT(audiod_client_ring(ui, NULL, 0, 10, -1, alarm, CALL_MS), 0);
+	__atomic_store_n(&sink, 0, __ATOMIC_SEQ_CST);
+	ring_off(ui, AUDIOD_RING_RESUME);
+	CHECK(status(ui).state == AUDIOD_PAUSED);
+
+	/* No memory for the ringtone's player: the paused one rings at the alarm's level, and has
+	   its own back after it. */
+	struct audiod_msg m = {.u.volume.level = 0};
+	CHECK_INT(call(ui, AUDIOD_REQ_VOLUME, &m, sizeof(m.u.volume), NULL), 0);
+	set_accessory(AUDIOD_OUT_HEADSET);
+	CHECK_INT(call(ui, AUDIOD_REQ_PLAY, NULL, 0, NULL), 0);
+	WAIT_UNTIL(fo.running && fo.output == AUDIOD_OUT_HEADSET);
+	__atomic_store_n(&no_player, true, __ATOMIC_SEQ_CST);
+	starts = fo.starts;
+	CHECK_INT(audiod_client_ring(ui, wpath("song.wav"), 0, 20, -1, alarm, CALL_MS), 0);
+	WAIT_UNTIL(fo.starts > starts && fo.running);
+	CHECK(fo.running && fo.output == AUDIOD_OUT_SPEAKER && fo.step > 1);
+	ring_off(ui, 0);
+	CHECK(!fo.running);
+	st = status(ui);
+	CHECK(st.state == AUDIOD_PAUSED && !st.volume && st.output == AUDIOD_OUT_HEADSET);
+	__atomic_store_n(&no_player, false, __ATOMIC_SEQ_CST);
+	ring_off(ui, AUDIOD_RING_RESUME);
+	CHECK(status(ui).state == AUDIOD_PLAYING);
+
+	/* A sound file with nothing in it: the tone. */
+	size_t before = 0, sound = 0;
+	int16_t *pcm;
+	CHECK_INT(call(ui, AUDIOD_REQ_STOP, NULL, 0, NULL), 0);
+	WAIT_UNTIL(!fo.running);
+	before = fakeout_take(&fo, &pcm);
+	free(pcm);
+	CHECK_INT(audiod_client_ring(ui, wpath("nothing.wav"), 0, 20, -1, alarm, CALL_MS), 0);
+	for (int i = 0; i < 100 && sound < 4800; i++) {
+		sleep_ms(50);
+		size_t n = fakeout_take(&fo, &pcm);
+		sound = 0;
+		for (size_t j = before; j < n; j++)
+			sound += pcm[j] != 0;
+		free(pcm);
+	}
+	CHECK(sound >= 4800);
+	bus_close(ui);
+	audiod_stop();
+	set_accessory(AUDIOD_OUT_SPEAKER);
 	fakeout_free(&fo);
 }
 
@@ -2007,6 +2510,11 @@ int main(int argc, char **argv) {
 	snprintf(prefix, sizeof(prefix), "/fw89ad%d.", (int)getpid());
 	CHECK_INT(bus_set_prefix(prefix), 0);
 
+	if (argc > 2 && !strcmp(argv[2], "ring")) {
+		test_ring();
+		test_ring_route();
+		return check_result("test_audiod ring");
+	}
 	test_capture();
 	test_out_rate();
 	test_resampler();
@@ -2022,8 +2530,11 @@ int main(int argc, char **argv) {
 	test_feed_rate();
 	test_player_basic();
 	test_player_gapless();
+	test_player_waits();
+	test_player_seek_back();
 	test_player_events();
 	test_player_midi();
+	test_player_midi_bank();
 	test_player_no_synth();
 	test_player_realtime();
 	test_service();

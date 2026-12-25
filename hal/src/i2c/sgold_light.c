@@ -46,6 +46,7 @@ static bool finish(bool ok) {
 /* S66 PMIC, doc/hw/pmic-stock-writes.md. RTB access advances the
  * transfer. Clearing IRQD alone is not the receive handshake. */
 static bool s66_transfer(uint8_t reg, uint8_t *value, bool read) {
+	static int said = -1; /* the register whose failure was logged: once until it works again */
 	const char *phase = "register";
 	if (!begin(ADDRESS, reg))
 		goto fail;
@@ -87,11 +88,16 @@ static bool s66_transfer(uint8_t reg, uint8_t *value, bool read) {
 		goto fail;
 	I2C_WHBSYSCON = I2C_WHBSYSCON_CLRIRQE;
 	I2C_WHBSYSCON = I2C_WHBSYSCON_CLRIRQD;
+	if (said == reg)
+		said = -1;
 	return true;
 fail:
 	status = I2C_SYSCON;
 	finish(false);
-	hal_log(HAL_LOG_WARN, "S66 PMIC reg=%02x %s failed, SYSCON=%08x", reg, phase, (unsigned)status);
+	if (said != reg)
+		hal_log(HAL_LOG_WARN, "S66 PMIC reg=%02x %s failed, SYSCON=%08x", reg, phase,
+		        (unsigned)status);
+	said = reg;
 	return false;
 }
 

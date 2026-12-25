@@ -39,6 +39,7 @@
 
 #define APPSTORE_PAGE      4096u
 #define APPSTORE_MAX_SPANS 8
+#define APPSTORE_MAX_BLOCKS 512 /* whose erase it remembers; past them it erases more often */
 #define APPSTORE_MAX       96 /* records the store keeps track of, live or not */
 #define APPSTORE_NAME_MAX  31
 
@@ -72,6 +73,9 @@ struct appstore_flash {
 	int (*program)(void *ctx, uint32_t addr, const void *src, size_t len);
 	/* One erase block. */
 	int (*erase)(void *ctx, uint32_t addr);
+	/* Whether the chip itself finds the erase block at ADDR, which reads all FF, completely
+	 * erased: 1, else 0 or a negative errno (also when it can't tell). May be NULL. */
+	int (*blank)(void *ctx, uint32_t addr);
 };
 
 /* An installed module (live record). Strings point into flash. */
@@ -150,6 +154,8 @@ struct appstore_env {
 	/* Maps SIZE bytes of RAM at VA for a module's variables: the first INIT_LEN from INIT, the
 	 * rest zero. 0 or a negative errno. */
 	int (*map_data)(void *ctx, uint32_t va, uint32_t size, const void *init, uint32_t init_len);
+	/* The same contents again in what map_data mapped there, which stays mapped. */
+	void (*reset_data)(void *ctx, uint32_t va, uint32_t size, const void *init, uint32_t init_len);
 	/* Maps hot code at VA: a RAM copy of SIZE bytes at FLASH if memory allows, the flash pages
 	 * themselves otherwise. Read-only and executable either way. */
 	int (*map_hot)(void *ctx, uint32_t va, uint32_t flash, uint32_t size);
@@ -181,6 +187,7 @@ struct appstore {
 	uint8_t tomb[APPSTORE_MAX]; /* rec[i] is a tombstone still hiding a read-only copy */
 	uint32_t next_seq;
 	uint32_t writes; /* program and erase calls made, for the tests */
+	uint8_t whole[APPSTORE_MAX_BLOCKS / 8]; /* by block_index: its last erase completed */
 	struct appstore_work work; /* env.progress: the caller zeroes it before a call */
 	bool moved;                /* a module moved to make room: its users are stale */
 	uint32_t grabbed, grabbed_size; /* in memory: the block of the record being built */
@@ -200,7 +207,8 @@ int appstore_mount(struct appstore *s, const struct appstore_flash *f,
  * NULL). The latest install of a name wins; a module whose provider is missing is installed
  * WAITING and linked when the provider arrives. Waiting dependents of a new library are linked.
  * 0 or a negative errno (-ENOSPC: it doesn't fit even after compaction; -ELOOP: a circular
- * dependency; -EBUSY: something it would replace is in use); why[] says it for the user. */
+ * dependency; -EBUSY: something it would replace is in use; -ENOSYS: it needs a newer firmware);
+ * why[] says it for the user. */
 int appstore_install(struct appstore *s, const void *elf, size_t len, const char *bundle,
         char *why, size_t why_len);
 
@@ -267,6 +275,13 @@ void appstore_space(const struct appstore *s, uint32_t *free, uint32_t *total);
  * (counted). 0 or a negative errno (not READY, or out of memory). */
 int appstore_open(struct appstore *s, const struct appstore_module *m);
 void appstore_close(struct appstore *s, const struct appstore_module *m);
+/* FN for each module that appstore_close(M) would unmap: M and the libraries that nothing else has
+ * open, each in its store. FN opens and closes nothing. */
+typedef void appstore_fn(void *ctx, struct appstore *s, const struct appstore_module *m);
+void appstore_held(struct appstore *s, const struct appstore_module *m, appstore_fn *fn, void *ctx);
+/* The variables of open M, and of those libraries, as if M were closed and opened again; all stays
+ * mapped, and hot code is left alone. */
+void appstore_reset(struct appstore *s, const struct appstore_module *m);
 
 const char *appstore_state_name(int state);
 

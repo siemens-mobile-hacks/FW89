@@ -57,6 +57,8 @@ class HardwareKit(unittest.TestCase):
             (gen.parent / 'packages/obj').mkdir(parents=True)
             for n in ('clock.elf', 'codecs.so', 'video.pkg89'):
                 (gen.parent / 'packages' / n).touch()
+            (gen.parent / 'packages/packages.txt').write_text('clock.elf\ncodecs.so\nvideo.pkg89\n')
+            (gen.parent / 'packages/dropped.elf').touch()  # an earlier build's
             (gen / 'fw89_embedded.h').write_text('resources_e71[] resources_el71[]')
             board = root / 'build/e71-debug/gen'
             board.mkdir(parents=True)
@@ -118,12 +120,66 @@ class HardwareKit(unittest.TestCase):
             with self.assertRaisesRegex(kit.KitError, 'overlaps the core'):
                 kit.full_install(out, img, 0x80000, [(0x800ff, apps)])
 
+    def test_leftover_s66_flash(self):
+        """An interrupted run's flash doesn't stop the next one: sgold/full.py only makes new files."""
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            left = root / 'sgold-132x176-apps-flash.bin'
+            left.touch()
+
+            def run(cmd, *args):
+                if str(left) in cmd:
+                    self.assertFalse(left.exists())
+                    left.touch()
+                return 0
+
+            with patch.multiple(kit, run=run, say=lambda msg: None, base=lambda *a, **kw: root):
+                kit.build_flash('sgold-132x176', ['s66'], root, root, {}, None)
+            self.assertFalse(left.exists())
+
+    def test_report(self):
+        """BUILD.txt after --flasher-only names the new files and keeps what it said on the rest."""
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            report = root / 'BUILD.txt'
+            report.write_text('FW89 old, built 2026-01-01 00:00 by tools/kit.py.\n\n'
+                              's75: FW89 old, emulator tests PASS\n  s75/fw89-s75-debug.bin\n'
+                              'sgold2-132x176: debug flash install, FW89 old\n  flasher/old.bin\n'
+                              'sgold2-240x320: debug flash install, FW89 old\n  flasher/other.bin\n')
+
+            def main(flash, status):
+                argv = ['kit.py', '--kit', temp, '--board', 's75', '--flasher-only', '--release']
+                with patch.object(sys, 'argv', argv), patch.multiple(
+                        kit, ROOT=root, commit=lambda: 'new', say=lambda msg: None,
+                        base=lambda *a, **kw: root, install_flash=lambda *a: None, build_flash=flash):
+                    if status:
+                        with self.assertRaises(kit.KitError):
+                            kit.main()
+                    else:
+                        self.assertEqual(kit.main(), 0)
+
+            def fail(*args):
+                raise kit.KitError('no build')
+
+            before = report.read_text()
+            main(fail, 2)
+            self.assertEqual(report.read_text(), before)
+            main(lambda *a: {'flasher/new.bin': root}, 0)
+            head, rest = report.read_text().split('\n\n', 1)
+            self.assertRegex(head, '^FW89 new, built ')
+            self.assertEqual(rest, 'sgold2-132x176: release flash install, FW89 new\n  flasher/new.bin\n'
+                             's75: FW89 old, emulator tests PASS\n  s75/fw89-s75-debug.bin\n'
+                             'sgold2-240x320: debug flash install, FW89 old\n  flasher/other.bin\n')
+
     def plan(self, *args):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         root = Path(temp.name)
         (root / 'vkp').mkdir()
         (root / 'vkp/build.py').touch()
+        self.readme = root / 'emu/README.txt'
+        self.readme.parent.mkdir()
+        self.readme.write_text('old\nrest\n')
         with patch.object(sys, 'argv', ['kit.py', '--kit', str(root), '--quick', *args]), \
                 patch.multiple(kit, ROOT=root, commit=lambda: 'test', say=lambda msg: None,
                                base=lambda *args, **kwargs: root,
@@ -158,10 +214,13 @@ class HardwareKit(unittest.TestCase):
         self.assertEqual(self.commands, [['build', '--board', 's68', '--ram', '--debug']])
         self.assertFalse(self.debug_flash)
         self.assertIn('sdcard/s68/fw89.img', self.files)
+        self.assertEqual(self.readme.read_text(), 'old\nrest\n')
 
     def test_emu(self):
         self.plan('--board', 'e71', '--emu-only')
         self.assertEqual([cmd[0] for cmd in self.commands], ['build', 'flash'])
+        self.assertRegex(self.readme.read_text(),
+                         r'^FW89 in the emulator \(pmb887x-emu\), built \d{4}-\d\d-\d\d from FW89 test, [^\n]*\nrest\n$')
         self.assertFalse(self.debug_flash)
         self.assertEqual(self.files, {'emu/fw89-e71-emu.bin'})
 

@@ -1,6 +1,6 @@
 # Terminal
 
-Open **Terminal** with key 6 in the main menu. This is a local command interpreter built into FW89.
+Open **Terminal** from Other (key \*) in the main menu. This is a local command interpreter built into FW89.
 It starts in `/data` and keeps its own working directory. Commands are lowercase. Double quotes
 group spaces, for example `play "/card/My Music/song.mp3"`. There are no pipelines, redirections or
 scripts. Besides the commands below it runs console programs and apps built with the
@@ -17,6 +17,9 @@ scripts. Besides the commands below it runs console programs and apps built with
 | Centre | Run the line |
 | Left softkey | Recall one of the last ten distinct commands for editing; Ctrl-C while a program runs |
 | Right softkey | Erase a character, or leave when the line is empty |
+
+While the keys give anything but small Latin letters, their mode stands before the prompt (`абв>`,
+`ABC>`, `123>`).
 
 For a quick test press 7, 9, hold * to complete `pw` to `pwd`, then press Centre.
 

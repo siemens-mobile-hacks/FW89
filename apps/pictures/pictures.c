@@ -21,6 +21,7 @@
 #include <time.h>
 
 #include <fw89/fw89.h>
+#include <fw89/system/download.h>
 
 #define PATH_MAX_LEN  512
 #define ZOOM_PIXELS   (1024u * 1024u) /* an animation's copy, for every zoom */
@@ -90,6 +91,12 @@ struct stamp {
 	off_t size;
 	time_t mtime;
 };
+
+static const char *picture_label(const char *path) {
+	if (!strcmp(path, "/card" STORE_SHOT) || !strcmp(path, "/data" STORE_SHOT))
+		return fw89_tr("market.shots");
+	return fw89_path_name(path);
+}
 
 static struct stamp stamp_of(const char *path) {
 	struct stat st;
@@ -369,10 +376,11 @@ struct viewer {
 	uint16_t *view;
 	int vw, vh;
 	bool full, building, has_img, paused; /* has_img: img is on the screen */
+	bool reopen;                          /* the pause ended the open job */
 	char pill[24];                        /* the title's pill: "2/5", or the zoom */
 	uint16_t centre;                      /* the centre softkey's icon */
 	fw89_timer *poll;
-	/* The folder: its pictures, by name. */
+	/* The folder's pictures, by name; or Gallery's, in its order, with an empty dir. */
 	char dir[PATH_MAX_LEN];
 	char **names;
 	unsigned n, at;
@@ -925,7 +933,7 @@ static void show_progress(struct viewer *v, struct job *j, uint32_t now) {
 	if (v->shown_progress && pct != v->progress_pct && now - v->progress_at >= PROGRESS_MS) {
 		v->progress_pct = pct;
 		v->progress_at = now;
-		fw89_progress_update(v->s, fw89_path_name(v->path), NULL, pct, NULL);
+		fw89_progress_update(v->s, picture_label(v->path), NULL, pct, NULL);
 	}
 }
 
@@ -1155,6 +1163,7 @@ static void open_current(struct viewer *v) {
 	leave_current(v);
 	if (v->n)
 		snprintf(v->path, sizeof(v->path), "%s", path);
+	v->reopen = false;
 	v->err = v->n && !path[0] ? -ENAMETOOLONG : 0;
 	v->zoom_err = 0;
 	v->fit_temp = v->cached = v->retried = false;
@@ -1191,7 +1200,7 @@ static void open_current(struct viewer *v) {
 	if (v->prefetch)
 		stop_prefetch(v);
 	v->tried = 0;
-	fw89_app_set_label(v->app, fw89_path_name(v->path));
+	fw89_app_set_label(v->app, picture_label(v->path));
 	fw89_screen_rebuild(v->s);
 	prefetch(v);
 }
@@ -1229,6 +1238,37 @@ static void load_folder(struct viewer *v, const char *path) {
 	v->lister = l;
 }
 
+/* Gallery's pictures: "AT\n" and a path per line. The one at AT goes to path. */
+static bool load_list(struct viewer *v, const char *list, char *path, size_t len) {
+	char *end;
+	unsigned long at = strtoul(list, &end, 10);
+	unsigned n = 0;
+	for (const char *p = end; (p = strchr(p, '\n')); p++)
+		n++;
+	char **names = at < n ? calloc(n, sizeof(*names)) : NULL;
+	free_names(v);
+	lister_stop(v->lister);
+	v->lister = NULL;
+	v->dir[0] = '\0';
+	if (!names)
+		return false;
+	v->names = names;
+	for (const char *p = end; *p == '\n' && p[1] == '/'; v->n++) {
+		p += 2; /* path_at puts the slash back */
+		size_t k = strcspn(p, "\n");
+		if (!(names[v->n] = strndup(p, k)))
+			break;
+		p += k;
+	}
+	v->at = (unsigned)at;
+	if (v->n != n) {
+		free_names(v);
+		return false;
+	}
+	path_at(v, v->at, path, len);
+	return true;
+}
+
 static void step(struct viewer *v, int by) {
 	if (v->n < 2)
 		return;
@@ -1237,10 +1277,15 @@ static void step(struct viewer *v, int by) {
 }
 
 static void rotate(struct viewer *v) {
+	uint32_t ow, oh;
+	oriented(v, v->info.w, v->info.h, &ow, &oh);
 	v->turns = (v->turns + 1) & 3;
 	if (!v->fit.px)
 		return;
-	v->scale = 0; /* centred again */
+	/* What was in the middle of the view stays there. */
+	int32_t cx = v->cx;
+	v->cx = (int32_t)((float)oh * v->scale + 0.5f) - v->cy;
+	v->cy = cx;
 	set_level(v, v->level);
 }
 
@@ -1370,7 +1415,7 @@ static void view_build(fw89_screen *s) {
 	v->has_img = false;
 	layout(v);
 	fw89_screen_style(s, v->full ? FW89_SCREEN_FULLSCREEN : FW89_SCREEN_NO_PAD);
-	fw89_title_data(s, fw89_path_name(v->path));
+	fw89_title_data(s, picture_label(v->path));
 	v->centre = centre_icon(v);
 	fw89_softkeys(s, fw89_tr("ui.options"), v->centre, fw89_tr("ui.back"));
 	if (v->err && v->err != -ECANCELED) {
@@ -1462,7 +1507,7 @@ static void options(struct viewer *v) {
 	const char *items[N_OPTIONS];
 	for (size_t i = 0; i < N_OPTIONS; i++)
 		items[i] = fw89_tr(option_keys[i]);
-	fw89_sheet(v->s, NULL, items, N_OPTIONS, 0, option_chosen);
+	fw89_sheet(v->s, fw89_tr("ui.options"), items, N_OPTIONS, 0, option_chosen);
 }
 
 static void pan(struct viewer *v, int dx, int dy) {
@@ -1588,14 +1633,19 @@ static int pictures_create(fw89_app *app) {
 
 static void pictures_open(fw89_app *app, const char *arg) {
 	struct viewer *v = viewer_of(app);
-	if (!arg || arg[0] != '/' || !v->s)
+	bool list = arg && !strncmp(arg, "list:", 5);
+	if (!arg || (arg[0] != '/' && !list) || !v->s)
 		return;
 	/* Back to the picture's own screen if Info is on top. */
 	if (v->info_s)
 		fw89_screen_pop(v->info_s);
 	leave_current(v);
-	load_folder(v, arg);
-	snprintf(v->path, sizeof(v->path), "%s", arg);
+	if (!list) {
+		load_folder(v, arg);
+		snprintf(v->path, sizeof(v->path), "%s", arg);
+	} else if (!load_list(v, arg + 5, v->path, sizeof(v->path))) {
+		fw89_error(fw89_tr("gallery.open_failed")); /* the one before stays */
+	}
 	open_current(v);
 	watch(v);
 }
@@ -1620,11 +1670,27 @@ static void pictures_pause(fw89_app *app) {
 	struct viewer *v = viewer_of(app);
 	v->paused = true;
 	unwatch(v);
+	/* The threads have the picture's file open, an animation's for as long as it shows: a card
+	   couldn't go to a PC. */
+	v->reopen = v->reopen || v->job;
+	job_stop(v->job);
+	job_stop(v->sharp);
+	v->job = v->sharp = NULL;
+	stop_prefetch(v);
 }
 
 static void pictures_resume(fw89_app *app) {
 	struct viewer *v = viewer_of(app);
 	v->paused = false;
+	bool same = same_file(v->stamp, stamp_of(v->path));
+	if (v->reopen && !same) {
+		open_current(v);
+	} else if (v->reopen) {
+		v->reopen = false;
+		start_open(v);
+	} else if (same) {
+		sharpen(v);
+	}
 	watch(v);
 	prefetch(v);
 }

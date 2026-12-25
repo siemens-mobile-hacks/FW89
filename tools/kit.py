@@ -47,6 +47,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / 'tools'))
 import apps_image  # noqa: E402
+import image_files  # noqa: E402
 import upd89  # noqa: E402
 BOARDS = ('el71', 'e71', 's75', 's68', 's66')
 CARD_BOARDS = ('el71', 's75')
@@ -176,6 +177,7 @@ def build_flash(image, phones, out, logs, env, debug):
         flash = out / f'{image}-apps-flash.bin'
         apps = out / f'{image}-apps.bin'
         apps_log = log.with_name(f'apps-{image}.log')
+        flash.unlink(missing_ok=True)  # an interrupted run's: full.py only makes a new file
         failed = run([sys.executable, 'tools/fw89.py', 'flash', '--board', 's66', '--base',
                       str(base(env, 's66')), '--out', str(flash), '--apps-out', str(apps)], apps_log, env)
         flash.unlink(missing_ok=True)
@@ -233,7 +235,10 @@ def phone_update(stage, stem, img, start, packages, env, log):
         upd89.pack(stage / update, 'FW89', env['FW89_KIT_REV'], '', [], [(start, img)])
     except upd89.UpdateError as exc:
         raise KitError(f'{update}: {exc}') from exc
-    files = sorted(p for p in packages.glob('*') if p.suffix in ('.elf', '.so', '.pkg89'))
+    try:
+        files = image_files.default_packages(packages)
+    except ValueError as exc:
+        raise KitError(f'{apps}: {exc}') from exc
     if run([sys.executable, 'tools/sdk/fw89pkg.py', 'collect', '-o', str(stage / apps), '--name', 'fw89-apps',
             '--version', '1.0', '--title', 'FW89 apps', *map(str, files)], log, env):
         raise KitError(f'{apps} failed, see {log}')
@@ -439,6 +444,32 @@ def install_flash(kit, image, files):
         say(f'published {kit / p}')
 
 
+def flash_report(a, rev, images, flashed):
+    """BUILD.txt's lines on the install files of FLASHED ({image: paths})."""
+    report = []
+    for image, paths in flashed.items():
+        kind = 'release' if a.release or 's66' in images[image] else 'debug'
+        report.append(f'{image}: {kind} flash install, FW89 {rev}')
+        report += [f'  {p}' for p in paths]
+    return report
+
+
+def write_report(kit, rev, report, done):
+    """Writes BUILD.txt: REPORT on the boards and images DONE, then what it said on the others, each
+    heading with its indented files. Returns the lines on this run."""
+    now = datetime.datetime.now().strftime('%Y-%m-%d %H:%M')
+    report = [f'FW89 {rev}, built {now} by tools/kit.py.', '', *report]
+    path = kit / 'BUILD.txt'
+    keep, kept = [], False
+    for line in path.read_text().split('\n\n', 1)[1].splitlines() if path.exists() else ():
+        if not line.startswith('  '):
+            kept = bool(line) and line.split(':')[0] not in done
+        if kept:
+            keep.append(line)
+    path.write_text('\n'.join(report + keep) + '\n')
+    return report
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     ap.add_argument('--kit', type=Path, default=ROOT.parent / 'FW89-hw')
@@ -567,10 +598,13 @@ def main():
         if errors:
             if early:
                 sums(kit, sdcard)
+                if built:
+                    write_report(kit, rev, flash_report(a, rev, images, built), built)
             raise KitError('\n'.join(dict.fromkeys(errors)))
 
     if a.flasher_only:
         sums(kit)
+        write_report(kit, rev, flash_report(a, rev, images, built), built)
         return 0
     if quick:
         passed = {b: None for b in boards}
@@ -592,25 +626,18 @@ def main():
         for image, paths in flashed.items():
             install_flash(kit, image, paths)
     sums(kit, sdcard)
-    now = datetime.datetime.now().strftime('%Y-%m-%d %H:%M')
     status = {None: 'built, no emulator tests', True: 'emulator tests PASS', False: 'emulator tests FAIL: not installed'}
-    report = [f'FW89 {rev}, built {now} by tools/kit.py.', '']
+    report = []
     for b in boards:
         report.append(f'{b}: FW89 {rev if b in installed else "unchanged"}, {status[passed[b]]}')
         if b in installed:
             report += [f'  {p}' for p in files[b]]
-    for image, paths in flashed.items():
-        kind = 'release' if a.release or 's66' in images[image] else 'debug'
-        report.append(f'{image}: {kind} flash install, FW89 {rev}')
-        report += [f'  {p}' for p in paths]
-    old = (kit / 'BUILD.txt').read_text().split('\n\n', 1)[1] if (kit / 'BUILD.txt').exists() else ''
-    keep = [line for line in old.splitlines() if line.split(':')[0] not in (*boards, *flashed)
-            and not line.startswith('  ')]
-    (kit / 'BUILD.txt').write_text('\n'.join(report + [line for line in keep if line]) + '\n')
+    report += flash_report(a, rev, images, flashed)
+    report = write_report(kit, rev, report, (*boards, *flashed))
     readme = kit / 'emu/README.txt'
     if readme.exists() and set(emu_boards) & set(installed):
         text = readme.read_text().split('\n', 1)
-        text[0] = f'FW89 in the emulator (pmb887x-emu), built {now[:10]} from FW89 {rev}, debug builds.'
+        text[0] = f'FW89 in the emulator (pmb887x-emu), built {datetime.date.today()} from FW89 {rev}, debug builds.'
         readme.write_text('\n'.join(text))
     say('\n'.join(report))
     return 0 if all(passed[b] is not False for b in boards) else 1

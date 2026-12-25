@@ -131,7 +131,8 @@ volume, the one FW89's own format writes on an erased region
 mounts it instead of formatting for minutes. `--blank-data` leaves the region erased and the
 firmware formats it at its first boot. `flash --out FILE` writes the flash to FILE, the data image
 to FILE's stem + `-data.img` and stages in FILE's stem + `-data-staging/` (for tests that run in
-parallel). `mkdata` images only `--dir`. A RAM-boot payload (`--ram`) builds no data image: it
+parallel). `mkdata` images only `--dir`. Both refuse an output that is one of their inputs or of the
+dumps in `FW89_*FULLFLASH_*` and `FW89_AUDIO_*`, or lies in the data directory. A RAM-boot payload (`--ram`) builds no data image: it
 mounts the phone's own FFS partitions ([ramboot.md](ramboot.md)).
 
 **Stock data in the image.** The image carries the stock data it uses (DSP stream, NTC table, audio
@@ -238,6 +239,20 @@ header saying what it changes and why, and must be rebased when the NuttX pin mo
 | `0017-sieffs-extents.patch` | `platform_volume_extents()`: where an open file of `/data` lies in the flash | the updater reads an update file in place, with no file system ([updates.md](updates.md)) |
 | `0018-fat-open-dirs.patch` | FAT isn't unmounted while a directory is open; one left open by a forced unmount fails with ENODEV | handing the card to a PC, or pulling it, during a listing crashed the phone |
 | `0019-fat-rename-case.patch` | `fs/fat`: a rename keeps the new name's lower case flags | `note.txt` renamed to `note.mj` was listed as `NOTE.MJ` |
+| `0020-fat-any-case.patch` | `fs/fat`: a name is found in any case (ASCII, Latin-1, Greek, Cyrillic), by its long and its short name; one in the same case is preferred | `Photos` and `photos` could both be made, which a PC takes for a damaged card, and `Music` didn't find a PC's `MUSIC` |
+| `0021-fat-move-directory.patch` | `fs/fat`: a directory isn't moved into itself under another spelling of its path (`EINVAL`), and its `..` follows a move | the files in it were lost; a PC's disk check reported the old `..` |
+| `0022-fat-root-long-names.patch` | `fs/fat`: long names whose entries cross a sector of a FAT12/16 root directory | creating one failed with `ENOENT` and left a part of the name behind; deleting one failed with `ENOSPC`, and renaming one left two names for the same clusters |
+| `0023-fat-truncate.patch` | `fs/fat`: `ftruncate()` ends a shortened file's chain with the end mark and keeps its start cluster; a longer file's zeros go behind its end wherever the handle was, and without room for them it stays as it was | the last cluster kept was marked free and went to the next file; extending overwrote the file's start |
+| `0024-fat-write-position.patch` | `fs/fat`: the gap of a write behind the end is zeroed from the end of the file; cluster arithmetic that stays within the 32-bit `off_t` near 2 GB; a file of 2 GB or more opens for writing only to be replaced (`EFBIG`) | the last cluster was zeroed when it was full; the end of a file just under 2 GB came from the wrong cluster, and a write to a larger file cut it down |
+| `0025-fat-directories.patch` | `fs/fat`: a new short name is compared with the whole directory's, and its number is behind the last `~`; an emptied directory without a free entry behind the last can be removed; `..` of a new folder on FAT12/16 | equal short names, which a PC takes for a damaged card; `A~B picture 2.jpeg` beside `A~B picture 1.jpeg` and some `rmdir`s failed with `ENOSPC`; a wrong `..` in one folder of a FAT16 card |
+| `0026-fat-card-full.patch` | `fs/fat`: a write that finds no free cluster fails with `ENOSPC` | it was `EIO`, which the camera takes for a removed card |
+| `0027-fat-unmount-waiters.patch` | `fs/fat`: an unmount wakes the threads that wait for the volume's lock, which fail with `ENODEV`; the volume's memory (its sector buffer and about 500 bytes) stays until the next unmount | they were never woken: pulling the card while two threads read it left one asleep for good, and the watchdog switched the phone off if the UI waited for it |
+| `0028-sieffs-record-index.patch` | the record index is sized by the volume; the mount's retry with a larger one works; `statfs()` counts the index's room | a third to half of `/data` could not be filled while it showed free space, and a drive with more records than the index did not open |
+| `0029-fat-listing-lookup.patch` | `fs/fat`: a look-up of the name `readdir()` gave last goes straight to its entry | `stat()` of each file of a listing searched the folder from its start: 240 files took 14,900 sector reads instead of 540, and the number grew with the square of the files (Disk usage) |
+
+`test/host/fat` builds the driver with these patches and runs it on FAT12, FAT16 and FAT32 images,
+which `fsck.vfat` (dosfstools) then checks. Without dosfstools the test is skipped.
+`test/host/sieffs` builds NuttX's sieffs binding with them too, and fills volumes of each phone's size.
 
 To make or rebase a patch, change a scratch copy of the NuttX files and write a `diff -u` with
 `a/` and `b/` prefixes relative to NuttX's top directory below the header.
@@ -426,7 +441,7 @@ LVGL runs on its own thread, which reads `/dev/keys`, the bus and the debug comm
 |---|---|---|
 | Fonts, 240 × 320 | `tools/fonts/build_fonts.py` (lv_font_conv) | the Noto subsets in `assets/fonts/`, with the Phosphor icon font of `tools/ui/gen_icons.py` |
 | Fonts, 132 × 176 (1 bpp) | `tools/fonts/build_pixel_fonts.py` | the bitmap fonts in `assets/fonts/pixel/` named in `tools/fonts/pixel.toml`, with the pixel-art icons of `tools/ui/gen_pixel_icons.py` |
-| Strings | `tools/i18n/gen_strings.py` | `assets/strings/<lang>.toml` |
+| Strings | `tools/i18n/gen_strings.py` (`tools/i18n/check_buffers.py` finds fixed buffers too small for a language) | `assets/strings/<lang>.toml` |
 | Theme | `tools/ui/gen_theme.py` | `doc/ui/tokens.json` |
 | Wallpaper, boot image | `tools/ui/gen_images.py` | `doc/ui/tokens.json` |
 

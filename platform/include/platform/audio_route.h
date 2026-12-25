@@ -59,8 +59,18 @@ int audio_route_close(enum audio_route_user user);
 /* Runs the rest of a suspended request once its wait is over; cheap otherwise. */
 void audio_route_poll(void);
 
-/* Connected handset speech, serialized by audiod's output thread. */
-int audio_route_call(bool active);
+/* Connected handset speech, serialized by audiod's output thread: its level from 1 to
+ * AUDIO_CALL_LEVELS, or 0 when the call is over. */
+#define AUDIO_CALL_LEVELS 5
+int audio_route_call(unsigned int level);
+/* The level of a phone whose user has chosen none. */
+unsigned int audio_route_call_default(void);
+/* The stock's steps for its five levels (doc/hw/audio-scripts.md fact 64). */
+static inline unsigned int audio_call_step(unsigned int level) {
+	static const uint8_t steps[AUDIO_CALL_LEVELS] = {2, 5, 9, 13, 16};
+
+	return steps[level < 1 ? 0 : (level > AUDIO_CALL_LEVELS ? AUDIO_CALL_LEVELS : level) - 1];
+}
 /*
  * The stock's click on a key press, the PMIC's key-click generator (doc/hw/pmic.md fact 42):
  * every SGOLD2 phone has it (fact 44). 0 or a negative errno. audiod's output thread calls it.

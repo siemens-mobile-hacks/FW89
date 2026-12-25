@@ -138,7 +138,8 @@ static void files_tick(void) {
 	char path[176], text[256];
 	int percent;
 	if (bluetooth_inbox_event(path, sizeof(path), &percent)) {
-		const char *t = ui_tr(percent < 0      ? "ui.bt_file_lost"
+		const char *t = ui_tr(percent == BT_INBOX_NO_SPACE ? "ui.bt_file_no_space"
+		                      : percent < 0    ? "ui.bt_file_lost"
 		                      : percent == 100 ? "ui.bt_file_received"
 		                                       : "ui.bt_file_coming");
 		const char *slash = strrchr(path, '/'), *at = strstr(t, "{name}");

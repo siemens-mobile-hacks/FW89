@@ -2,7 +2,9 @@
 /*
  * The Video app (apps/video/video.c) on the host, its player a stand-in: a file whose name starts
  * with a dot plays itself and not a neighbour, and a file that Files opens while Video waits in
- * the background opens alone, without the one before.
+ * the background opens alone, without the one before. A file whose pictures turn out to be of a
+ * format the player doesn't show is reported as such, and not as unreadable. Play opens a file
+ * again that could not be read on, at the place where that was.
  *
  *   test_video_app WORKDIR
  */
@@ -17,6 +19,10 @@ struct fw89_video {
 	bool playing;
 };
 
+static const char *failed_fmt; /* playback failed, with pictures of this format */
+static int open_err;
+static uint32_t length_ms = 60000;
+
 static char opened[8][PATH_LEN * 2];
 static unsigned opens, open_now;
 
@@ -28,6 +34,8 @@ int fw89_video_open_ex(const char *path, unsigned flags, fw89_video **out) {
 	(void)flags;
 	CHECK(opens < 8);
 	snprintf(opened[opens++ % 8], sizeof(opened[0]), "%s", path);
+	if (open_err)
+		return open_err;
 	if (!(*out = calloc(1, sizeof(**out))))
 		return -ENOMEM;
 	open_now++;
@@ -42,7 +50,8 @@ void fw89_video_info(fw89_video *v, struct fw89_video_info *out) {
 	memset(out, 0, sizeof(*out));
 	out->w = 32;
 	out->h = 16;
-	out->duration_ms = 60000;
+	out->duration_ms = length_ms;
+	snprintf(out->pix_fmt, sizeof(out->pix_fmt), "%s", failed_fmt ? failed_fmt : "");
 }
 void fw89_video_stats(fw89_video *v, struct fw89_video_stats *out) {
 	(void)v;
@@ -75,7 +84,7 @@ uint32_t fw89_video_position(fw89_video *v) {
 	return v->pos;
 }
 enum fw89_video_state fw89_video_state(fw89_video *v) {
-	return v->playing ? FW89_VIDEO_PLAYING : FW89_VIDEO_PAUSED;
+	return failed_fmt ? FW89_VIDEO_FAILED : v->playing ? FW89_VIDEO_PLAYING : FW89_VIDEO_PAUSED;
 }
 bool fw89_video_frame(fw89_video *v, uint16_t *px, int stride, uint32_t *seq) {
 	(void)v;
@@ -177,6 +186,46 @@ static bool opened_only(const char *path) {
 	return ok;
 }
 
+static void key(uint8_t role) {
+	struct fw89_key k = {.type = FW89_KEY_PRESS, .role = role};
+	the_app.top->def->key(the_app.top, &k);
+}
+
+static void test_play_again(struct player *p) {
+	/* The card goes in the middle, and is still away at the first try. */
+	fw89_app_video.open(&the_app, file("a.mp4"));
+	fw89_video_seek(p->fv, 41000);
+	failed_fmt = "";
+	fire_timers();
+	CHECK(p->state == FW89_VIDEO_FAILED);
+	opens = 0;
+	failed_fmt = NULL;
+	open_err = -ENOENT;
+	key(FW89_ROLE_CENTER);
+	CHECK(opens == 1 && open_now == 0 && the_app.top->empty);
+	open_err = 0;
+	key(FW89_ROLE_CENTER);
+	CHECK(opens == 2 && open_now == 1 && !strcmp(opened[1], file("a.mp4")));
+	CHECK(p->fv && p->fv->pos == 41000 && p->fv->playing && p->state == FW89_VIDEO_PLAYING);
+
+	/* Another, shorter file is there now. */
+	failed_fmt = "";
+	fire_timers();
+	failed_fmt = NULL;
+	length_ms = 5000;
+	key(FW89_ROLE_CENTER);
+	CHECK(p->fv && p->fv->pos == 0 && p->fv->playing);
+	length_ms = 60000;
+
+	/* One that isn't a video: it won't be one at the next try either. */
+	open_err = -EINVAL;
+	fw89_app_video.open(&the_app, file("a.mp4"));
+	opens = 0;
+	key(FW89_ROLE_CENTER);
+	CHECK(opens == 0);
+	open_err = 0;
+}
+
 int main(int argc, char **argv) {
 	if (argc != 2)
 		return 2;
@@ -225,6 +274,23 @@ int main(int argc, char **argv) {
 	fire_timers();
 	CHECK(opened_only(file("b.mp4")));
 	CHECK(p->fv && p->fv->pos == 0 && p->fv->playing);
+
+	static const struct {
+		const char *fmt, *text;
+	} why[] = {{"", "video.err_read"}, {"yuv420p", "video.err_read"}, {"gray", "video.err_read"},
+	        {"gbrp", "video.err_kind"}, {"pal8", "video.err_kind"}};
+	for (size_t i = 0; i < sizeof(why) / sizeof(why[0]); i++) {
+		failed_fmt = NULL;
+		fw89_app_video.open(&the_app, file("a.mp4"));
+		CHECK(opened_only(file("a.mp4")));
+		failed_fmt = why[i].fmt;
+		fire_timers();
+		CHECK(!strcmp(last_error, why[i].text));
+	}
+	failed_fmt = NULL;
+	test_play_again(p);
+	key(FW89_ROLE_SOFT_LEFT);
+	CHECK(!strcmp(sheet_title, "ui.options"));
 
 	while (the_app.top)
 		fw89_screen_pop(the_app.top);

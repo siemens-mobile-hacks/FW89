@@ -9,6 +9,8 @@
 #include <stdint.h>
 #include <string.h>
 
+#include <platform/audio_route.h>
+
 #include "../lib/check.h"
 #include "route_script.h"
 
@@ -230,7 +232,14 @@ static void test_exit_and_volt(void) {
 	CHECK_INT(pmic_writes, 0);
 }
 
-uint16_t audio_wireless_gain(unsigned level);
+static void test_call_steps(void) {
+	/* The script's Volume (step - 1) for the stock's levels, doc/hw/audio-scripts.md fact 64. */
+	static const unsigned volumes[] = {1, 4, 8, 12, 15};
+
+	for (unsigned i = 0; i < AUDIO_CALL_LEVELS; i++)
+		CHECK_INT(audio_call_step(i + 1) - 1, volumes[i]);
+	CHECK_INT(audio_call_step(AUDIO_CALL_LEVELS + 1), AUDIO_VOLUME_STEPS);
+}
 
 int main(void) {
 	CHECK(audio_wireless_gain(0) == 0);
@@ -238,6 +247,7 @@ int main(void) {
 		CHECK(audio_wireless_gain(i) > audio_wireless_gain(i - 1));
 	CHECK(audio_wireless_gain(20) == 32768);
 	CHECK(audio_wireless_gain(21) == 0);
+	test_call_steps();
 	test_check();
 	test_bounds();
 	test_vote_and_effects();

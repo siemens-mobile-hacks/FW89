@@ -14,6 +14,8 @@ import sys
 import zipfile
 from pathlib import Path
 
+import image_files
+
 FW_OFFSET = 0x80000
 MANIFEST = 'manifest'
 MANIFEST_MAX = 8192
@@ -110,10 +112,11 @@ def main():
     a = p.parse_args()
     try:
         if a.cmd == 'pack':
+            image_files.check_outputs([a.out], [path for _, path in a.parts])
             print(pack(a.out, a.name, a.version, a.description, a.image, a.parts), end='')
         else:
             show(a.file)
-    except (UpdateError, OSError, zipfile.BadZipFile, KeyError) as exc:
+    except (UpdateError, ValueError, OSError, zipfile.BadZipFile, KeyError) as exc:
         print(f'upd89: {exc}', file=sys.stderr)
         return 1
     return 0

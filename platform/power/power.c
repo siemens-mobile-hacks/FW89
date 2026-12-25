@@ -186,6 +186,7 @@ static void stop_flash_writes(void) {
 }
 
 static _Noreturn void switch_off(bool drain) {
+	power_charge_end();
 	stop_flash_writes();
 	hal_log(HAL_LOG_INFO, "power: off");
 	/* The final watchdog loop masks IRQs. A full 256-byte TX queue needs 23 ms at
@@ -199,7 +200,7 @@ static _Noreturn void switch_off(bool drain) {
 		hal_log(HAL_LOG_ERR, "power: SUPPLY_ENABLE_1 failed (%d)", ret);
 	display_backlight_set(0);
 	display_off();
-	hal_pmic_charge_uc_low();
+	hal_pmic_charge_uc_low(); /* already, by power_charge_end(); here as in the stock */
 
 	/* The stock order (doc/hw/pmic.md, "Switching off"): the request, then the watchdog loop. */
 	ret = pmic_power_off();
@@ -227,6 +228,7 @@ int power_charge_only(void) {
 
 /* The stock's restart sends the DSP nothing; the reset stops it (doc/hw/watchdog.md fact 27). */
 void power_restart(void) {
+	power_charge_end();
 	stop_flash_writes();
 	dsp_pcm_shutdown();
 	/* Allow one SIM answer timeout. A reset must not interrupt a live exchange. */

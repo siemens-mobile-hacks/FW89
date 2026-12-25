@@ -136,7 +136,7 @@ const char *files_error_text(char *buf, size_t len, int err, int drive) {
 		case -EROFS:
 			return fw89_tr(files_drive_readonly(drive) ? "files.read_only" : "files.err_readonly");
 		case -ENAMETOOLONG:
-			return fw89_tr("files.err_long");
+			return fw89_tr("files.err_path");
 		case -EEXIST:
 			return fw89_tr("files.name_taken");
 		case -ENOENT:
@@ -241,7 +241,8 @@ static void rescan(void *ctx) {
 
 void files_media_changed(struct files *f, const char *path) {
 	if (!fw89_path_within(path, FW89_DIR_CARD) && !fw89_path_within(path, "/data/music") &&
-	        !fw89_path_within("/data/music", path))
+	        !fw89_path_within("/data/music", path) && !fw89_path_within(path, "/data/Sounds") &&
+	        !fw89_path_within("/data/Sounds", path))
 		return;
 	fw89_timer_stop(f->rescan);
 	f->rescan = NULL;
@@ -274,6 +275,24 @@ static int files_create(fw89_app *app) {
 	return 0;
 }
 
+/* Another app shows PATH: a drive, or a file or folder, focused in the folder it is in. */
+static void files_open(fw89_app *app, const char *path) {
+	struct files *f = fw89_app_data(app);
+	char dir[FOP_PATH_MAX];
+	int drive = files_drive_of(path);
+	if (files_busy(f) || drive == DRIVE_NONE || !files_drive_ready(drive))
+		return;
+	bool root = !strcmp(path, files_drive_root(drive));
+	snprintf(dir, sizeof(dir), "%.*s", (int)(root ? strlen(path) : fw89_path_parent_len(path)), path);
+	struct files_folder *before = f->folders;
+	files_push_folder(app, dir);
+	struct files_folder *d = f->folders;
+	if (root || d == before)
+		return;
+	snprintf(d->focus_name, sizeof(d->focus_name), "%s", fw89_path_name(path));
+	fw89_screen_rebuild(d->screen);
+}
+
 static void files_resume(fw89_app *app) {
 	struct files *f = fw89_app_data(app);
 	struct fw89_status st;
@@ -286,6 +305,8 @@ static void files_resume(fw89_app *app) {
 
 static void files_destroy(fw89_app *app) {
 	struct files *f = fw89_app_data(app);
+	if (!f)
+		return;
 	/* Not joined: removing a partial copy can take long, and this is the UI thread. */
 	if (f->op.op)
 		fop_drop(f->op.op);
@@ -347,6 +368,7 @@ const struct fw89_app_def fw89_app_files = {
         .icon = FW89_ICON_FOLDER_SIMPLE,
         .create = files_create,
         .resume = files_resume,
+        .open = files_open,
         .destroy = files_destroy,
 #ifdef FW89_DEBUG
         .command = files_command,

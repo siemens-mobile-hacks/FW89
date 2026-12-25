@@ -55,8 +55,11 @@ static void row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	fw89_sys_get(FW89_SYS_CLOCK_24H, &h24);
 	size_t n = strftime(detail, sizeof(detail), h24 ? "%H:%M · %d.%m" : "%I:%M %p · %d.%m", &t);
 	unsigned delta = abs(minutes);
-	snprintf(detail + n, sizeof(detail) - n, " · UTC%c%02u:%02u", minutes < 0 ? '-' : '+',
-	        delta / 60, delta % 60);
+	bool narrow = fw89_ui_size(FW89_SIZE_SCREEN_W) < 240;
+	n += (size_t)snprintf(detail + n, sizeof(detail) - n, narrow ? " · %c%u" : " · UTC%c%02u",
+	        minutes < 0 ? '-' : '+', delta / 60);
+	if (!narrow || delta % 60)
+		snprintf(detail + n, sizeof(detail) - n, ":%02u", delta % 60);
 	r->label = fw89_tr(cities[index].label);
 	r->sub = detail;
 }

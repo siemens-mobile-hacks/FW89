@@ -37,11 +37,12 @@ struct usb_snapshot {
 	struct usb_record *records;
 	unsigned count;
 	uint32_t id;
+	bool recorded; /* a replacement: what it left is settled at the end */
 	uint32_t epoch; /* a file the PC reads was copied: open ones have to be opened again */
 	sieffs_stat_t st;
 };
 
-/* Also deletes what a session that lost power left. */
+/* Also deletes or restores what a session that lost power left. */
 void usb_snapshot_begin(struct usb_snapshot *s, sieffs_volume_t *vol);
 /* Deletes a hidden file. False when there is none left, and the session is over. */
 bool usb_snapshot_end(struct usb_snapshot *s);

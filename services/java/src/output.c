@@ -33,11 +33,12 @@ void java_output_clear_pending(void) {
 void java_output_write(const char *s, size_t n) {
 	size_t t = tail;
 
-	pending = 1;
 	for (size_t i = 0; i < n; i++) {
 		ring[t % sizeof(ring)] = s[i];
 		tail = ++t;
 	}
+	/* Last: a reader that comes in between clears it, and the rest would go unannounced. */
+	pending = 1;
 }
 
 size_t java_output_read(char *buf, size_t len) {

@@ -85,6 +85,12 @@
 #define CALL_MS       2000
 #define PRIO_DEFAULT  90
 #define STACK         (64 * 1024)
+#define PREROLL_MS    5000 /* the longest search for the first picture after a start or seek */
+#define NEW_FORMAT_N  3 /* sound packets in a row before a new format is believed */
+/* A step in an MPEG stream's decoding times that is a join, not a gap: a stream's times never go
+   back, and they are at most 0.7 s apart (ISO 13818-1, 2.7.4). */
+#define JOIN_BACK_MS  1000
+#define JOIN_AHEAD_MS 3000
 #define CAL_N         8 /* frames that set the offset of streams without presentation times */
 
 enum akind {
@@ -132,6 +138,8 @@ struct video {
 
 	/* With mu: commands, view, the shown frame, state, info and stats. */
 	bool quit, want_play, seek_req;
+	bool rung;        /* a ringtone paused the sound, and audiod goes on with it after that */
+	bool rung_paused; /* but the user paused meanwhile */
 	uint32_t seek_ms;
 	int view_box_w, view_box_h, view_turns, view_w, view_h;
 	unsigned int view_gen;
@@ -182,6 +190,8 @@ struct video {
 	unsigned int last_gen; /* the view the last frame was shown in */
 	struct vscale_map map;
 	struct vscale_blocks *changes; /* two alternating MS Video 1 change maps */
+	uint8_t *neutral; /* gray's chroma line */
+	int neutral_n;
 	unsigned int history; /* consecutive native pictures, reset on discontinuities */
 	int64_t floor_ms; /* after a start or seek: the first video packet's time; -1 unknown */
 	bool sound_first; /* the sound started without one: its read-ahead filled up before it */
@@ -209,6 +219,16 @@ struct video {
 	   ones grow with skipped B-frames or shrink after the gap of packed B-frames. */
 	bool cal_all, cal_seen, cal_mixed;
 	int64_t cal_off;
+	/* MPEG transport and program streams joined from several recordings: their times start
+	   again or jump. The later part goes on where the earlier one ended (join_times). */
+	struct {
+		bool on;
+		int64_t shift, from; /* added to the file's times, from this media time on */
+		struct join_stream {
+			bool seen;
+			int64_t shift, end; /* the shift until its own step; the last packet's end */
+		} s[2]; /* picture, sound */
+	} join;
 
 	struct {
 		enum akind kind;
@@ -220,6 +240,10 @@ struct video {
 		uint8_t startup_packets; /* complete FLAC, AMR or AAC packets, capped at three */
 		struct audiod_feed *feed;
 		bool started, failed, done;
+		bool lost; /* failed because audiod is someone else's: Play tries again */
+		bool changing; /* the feed plays out, then a new one takes the packets' new format */
+		uint32_t format, new_format; /* sound_format() of the feed, and of packets that differ */
+		uint8_t new_n;
 		uint32_t track;
 		uint32_t underruns; /* audiod's cumulative count at the previous status poll */
 		int64_t offset_ms; /* media ms = audiod's position + this (a start before 0) */
@@ -582,6 +606,14 @@ static void clock_set_system(struct video *v, int64_t ms) {
 	v->sclk_valid = true;
 }
 
+/* The system's clock goes on from where the sound's is. */
+static void clock_to_system(struct video *v) {
+	int64_t ms = clock_now(v);
+
+	if (ms >= 0)
+		clock_set_system(v, ms);
+}
+
 /* --- Sound ---------------------------------------------------------------------------------- */
 
 static int audiod_call(struct video *v, uint16_t type, const struct audiod_msg *m, size_t len,
@@ -908,9 +940,28 @@ static void pcm_block(void *ctx, const int16_t *pcm, int frames, uint32_t rate, 
 	v->a.pend_len += bytes;
 }
 
+/* What audiod's decoders hold a feed to: they skip frames of another format than the first.
+   0 when the packet's header doesn't say. */
+static uint32_t sound_format(const struct video *v, const AVPacket *p, uint32_t *rate) {
+	struct tags_adts_frame a;
+	struct tags_mpeg_frame m;
+
+	if (v->a.kind == A_AAC && p->size >= 7 && tags_adts_frame(p->data, &a)) {
+		*rate = a.sample_rate;
+		return a.sample_rate << 8 | a.object_type;
+	}
+	if (v->a.kind == A_MP3 && p->size >= 4 && tags_mpeg_frame(p->data, &m) && m.layer == 3) {
+		*rate = m.sample_rate;
+		return m.sample_rate << 8 | m.version;
+	}
+	return 0;
+}
+
 /* Accept a packet in place. If the feed is full leave it intact for a retry.
    Only PCM needs staging since its decoder can emit several blocks per packet. */
 static bool audio_accept(struct video *v, const AVPacket *p) {
+	if (v->a.changing)
+		return false;
 	if (!v->a.have_start) {
 		int64_t ms = ts_ms(v, v->as, p->pts);
 		if (ms >= 0 && ms < v->floor_ms)
@@ -952,8 +1003,25 @@ static bool audio_accept(struct video *v, const AVPacket *p) {
 		h[5] = (uint8_t)((len & 7) << 5 | 0x1F);
 	}
 
-	if (!v->a.feed && !feed_open(v))
+	uint32_t rate = v->a.rate, format = hl ? 0 : sound_format(v, p, &rate);
+	if (!v->a.feed) {
+		v->a.rate = rate;
+		if (!feed_open(v))
+			return false;
+	} else if (format && v->a.format && format != v->a.format) {
+		/* One such packet is damage. */
+		v->a.new_n = format == v->a.new_format ? v->a.new_n + 1 : 1;
+		v->a.new_format = format;
+		if (v->a.new_n < NEW_FORMAT_N)
+			return true;
+		audiod_feed_end(v->a.feed);
+		v->a.changing = true;
 		return false;
+	}
+	if (format) {
+		v->a.format = format;
+		v->a.new_n = 0;
+	}
 	int r = audiod_feed_put(v->a.feed, h, hl, p->data, (size_t)p->size);
 	/* Only count AAC packets that we framed ourselves. A packet from
 	   an existing ADTS stream need not contain a complete access unit. */
@@ -1017,7 +1085,7 @@ static void start_sound_first(struct video *v) {
 static void audio_start(struct video *v) {
 	if (!v->a.feed || v->a.started || v->a.failed)
 		return;
-	if (!v->eof && audiod_feed_queued(v->a.feed) < FEED_TARGET / 2) {
+	if (!v->eof && !v->a.changing && audiod_feed_queued(v->a.feed) < FEED_TARGET / 2) {
 		/* The video queue can fill before we collect 16 KiB of sound.
 		   Starting late would let the picture run ahead, then
 		   freeze. AAC probes up to three complete access units. */
@@ -1036,7 +1104,9 @@ static void audio_start(struct video *v) {
 	m.u.feed.start_ms = (uint32_t)(v->aclk_ms - v->a.offset_ms);
 	m.u.feed.play = v->playing;
 	memset(&st, 0, sizeof(st));
-	if (audiod_call(v, AUDIOD_REQ_FEED, &m, sizeof(m.u.feed), &st) != 0) {
+	int err = audiod_call(v, AUDIOD_REQ_FEED, &m, sizeof(m.u.feed), &st);
+	if (err) {
+		v->a.lost = err == -EBUSY; /* a call or a recording */
 		audio_fail(v);
 		return;
 	}
@@ -1047,24 +1117,51 @@ static void audio_start(struct video *v) {
 	v->last_status_t = 0;
 }
 
-/* Stops audiod's track if it is still the feed's, and lets go of the feed. */
-static void audio_stop(struct video *v) {
+/* Lets go of the feed: the next sound packet opens a new one. */
+static void audio_release(struct video *v) {
 	if (v->a.feed)
 		audiod_feed_abort(v->a.feed);
-	if (v->a.started) {
-		struct audiod_status st;
-		if (audiod_call(v, AUDIOD_REQ_STATUS, NULL, 0, &st) == 0 && st.track == v->a.track)
-			audiod_call(v, AUDIOD_REQ_STOP, NULL, 0, NULL);
-	}
 	audiod_feed_unref(v->a.feed);
 	v->a.feed = NULL;
-	v->a.started = v->a.done = v->a.have_start = false;
+	v->a.started = v->a.done = v->a.have_start = v->a.changing = false;
+	v->a.format = 0;
+	v->a.new_n = 0;
 	v->a.startup_packets = 0;
 	v->a.pcm_frames = 0;
 	v->a.pend_len = v->a.pend_at = 0;
 	v->aclk_valid = false;
 	if (v->a.dec)
 		vpcm_flush(v->a.dec);
+}
+
+/* Whether audiod's track is the feed's: 0 when a call or another app has taken it, negative when
+   audiod doesn't say. */
+static int audio_ours(struct video *v) {
+	struct audiod_status st;
+	int err = audiod_call(v, AUDIOD_REQ_STATUS, NULL, 0, &st);
+
+	return err ? -1 : st.track == v->a.track;
+}
+
+/* Whether nobody else's track plays: the sound may start again. */
+static bool audio_free(struct video *v) {
+	struct audiod_status st;
+
+	return audiod_call(v, AUDIOD_REQ_STATUS, NULL, 0, &st) == 0 && st.state != AUDIOD_PLAYING;
+}
+
+/* Stops audiod's track if it is still the feed's, and lets go of the feed. */
+static void audio_stop(struct video *v) {
+	if (v->a.feed)
+		audiod_feed_abort(v->a.feed);
+	if (v->a.started) {
+		int ours = audio_ours(v);
+		if (ours > 0)
+			audiod_call(v, AUDIOD_REQ_STOP, NULL, 0, NULL);
+		else if (!ours)
+			v->a.failed = v->a.lost = true;
+	}
+	audio_release(v);
 }
 
 /* audiod's position, every STATUS_MS: the clock follows it smoothly. */
@@ -1084,6 +1181,7 @@ static void audio_poll(struct video *v) {
 		 * when we asked. audiod opening that track can keep the answer for a while, and the
 		 * picture would skip that long. */
 		clock_set_system(v, asked_at);
+		v->a.lost = true;
 		audio_fail(v);
 		return;
 	}
@@ -1095,17 +1193,27 @@ static void audio_poll(struct video *v) {
 		v->a.underruns = st.underruns;
 	}
 	if (st.state == AUDIOD_PAUSED && v->playing) {
-		/* A headset unplug can pause audiod independently. Let the command
+		/* A headset unplug or a ringtone can pause audiod independently. Let the command
 		 * loop pause the picture too, releasing the clock and CPU hold. */
 		pthread_mutex_lock(&v->mu);
+		if (v->want_play)
+			v->rung = st.flags & AUDIOD_FLAG_RINGING;
 		v->want_play = false;
 		pthread_mutex_unlock(&v->mu);
 		return;
 	}
 	if (st.state != AUDIOD_PLAYING) {
-		if (v->playing && v->eof && v->a.feed && !audiod_feed_queued(v->a.feed)) {
-			clock_set_system(v, clock_now(v));
+		if (!v->playing)
+			return;
+		clock_to_system(v);
+		if (v->a.changing) {
+			audio_release(v);
+			audio_flush(v);
+		} else if (v->eof && !v->aq.n && !v->a.pend_len) {
 			v->a.done = true;
+		} else {
+			/* audiod found nothing more to decode. A full feed must not hold the picture. */
+			audio_fail(v);
 		}
 		return;
 	}
@@ -1251,8 +1359,68 @@ static bool h263_intra(const AVPacket *pkt) {
 	return type == 0 || type == 7;
 }
 
+/* A packet's length. The demuxer often doesn't know the sound's: the open skips the full probe. */
+static int64_t packet_ms(const struct video *v, const AVPacket *p) {
+	struct tags_adts_frame a;
+	struct tags_mpeg_frame m;
+
+	if (p->duration > 0)
+		return av_rescale_q(p->duration, v->ic->streams[p->stream_index]->time_base,
+		        (AVRational){1, 1000});
+	if (p->stream_index == v->vs)
+		return v->info.fps_x100 ? 100000 / v->info.fps_x100 : 0;
+	if (v->a.kind == A_AAC && p->size >= 7 && tags_adts_frame(p->data, &a))
+		return 1024000 * a.raw_blocks / a.sample_rate;
+	if (v->a.kind == A_MP3 && p->size >= 4 && tags_mpeg_frame(p->data, &m))
+		return 1000 * m.samples / m.sample_rate;
+	return v->a.kind == A_PCM && v->a.rate ? 1536000 / v->a.rate : 0; /* AC-3 */
+}
+
+/* Moves a packet's times by the joins before it. Each stream takes the shift at its own step, as
+   the last packets of the earlier part may still follow. The sound sets it: a feed plays without a
+   gap whatever the times say. */
+static void join_times(struct video *v, AVPacket *pkt) {
+	int64_t ts = pkt->dts != AV_NOPTS_VALUE ? pkt->dts : pkt->pts;
+	int si = pkt->stream_index;
+
+	if (!v->join.on || (si != v->vs && si != v->as))
+		return;
+	bool sound = si == v->as;
+	struct join_stream *s = &v->join.s[sound], *other = &v->join.s[!sound];
+	if (ts == AV_NOPTS_VALUE) { /* only the first of several in a PES packet has one */
+		s->end += packet_ms(v, pkt);
+		return;
+	}
+	AVRational tb = v->ic->streams[si]->time_base, msec = {1, 1000};
+	int64_t ms = ts_ms(v, si, ts), at = ms + s->shift;
+
+	/* A long gap in one stream alone (still pictures) isn't a join. */
+	if (s->seen && (at < s->end - JOIN_BACK_MS ||
+	                       (at > s->end + JOIN_AHEAD_MS &&
+	                               !(other->seen && at <= other->end + JOIN_AHEAD_MS)))) {
+		bool second = s->shift != v->join.shift; /* the other stream is past the join */
+		int64_t shift = second && !sound ? v->join.shift : s->end - ms;
+		if (second && sound) {
+			other->end += shift - other->shift;
+			other->shift = shift;
+		}
+		if (!second)
+			v->join.from = s->end;
+		s->shift = v->join.shift = shift;
+		at = ms + shift;
+	}
+	s->seen = true;
+	s->end = at + packet_ms(v, pkt);
+	int64_t add = av_rescale_q(s->shift, msec, tb);
+	if (pkt->pts != AV_NOPTS_VALUE)
+		pkt->pts += add;
+	if (pkt->dts != AV_NOPTS_VALUE)
+		pkt->dts += add;
+}
+
 /* A packet read into its queue. */
 static void dispatch(struct video *v, AVPacket *pkt) {
+	join_times(v, pkt);
 	if (pkt->stream_index == v->vs) {
 		if ((pkt->flags & AV_PKT_FLAG_KEY) &&
 		        (v->vc->codec_id == AV_CODEC_ID_H263 || v->vc->codec_id == AV_CODEC_ID_H263P) &&
@@ -1315,11 +1483,41 @@ static void demux(struct video *v) {
 
 /* --- Frames --------------------------------------------------------------------------------- */
 
-static bool frame_src(const AVFrame *f, struct vscale_src *s) {
+/* A decoded format show() can convert: MS Video 1's RGB, gray and planar YUV of 8 bits. Motion
+   JPEG, H.264 and HEVC can hold planar RGB too. */
+static bool showable(int format) {
+	const AVPixFmtDescriptor *d = av_pix_fmt_desc_get(format);
+
+	return format == AV_PIX_FMT_RGB555 || format == AV_PIX_FMT_GRAY8 ||
+	       (d && (d->flags & AV_PIX_FMT_FLAG_PLANAR) && !(d->flags & AV_PIX_FMT_FLAG_RGB) &&
+	               d->nb_components >= 3 && d->comp[0].depth == 8);
+}
+
+/* Gray as 4:2:0 whose chroma lines are all one neutral line. */
+static bool gray_src(struct video *v, const AVFrame *f, struct vscale_src *s) {
+	int n = f->width / 2 + 1;
+
+	if (v->neutral_n < n) {
+		free(v->neutral);
+		v->neutral = malloc((size_t)n);
+		v->neutral_n = v->neutral ? n : 0;
+		if (!v->neutral)
+			return false;
+		memset(v->neutral, 128, (size_t)n);
+	}
+	*s = (struct vscale_src){.y = f->data[0], .u = v->neutral, .v = v->neutral,
+	        .y_stride = f->linesize[0], .w = f->width, .h = f->height, .cx = 1, .cy = 1,
+	        .full_range = f->color_range == AVCOL_RANGE_JPEG ||
+	                v->vc->codec_id == AV_CODEC_ID_MJPEG};
+	return true;
+}
+
+static bool frame_src(struct video *v, const AVFrame *f, struct vscale_src *s) {
 	const AVPixFmtDescriptor *d = av_pix_fmt_desc_get(f->format);
 
-	if (!d || !(d->flags & AV_PIX_FMT_FLAG_PLANAR) || (d->flags & AV_PIX_FMT_FLAG_RGB) ||
-	        d->nb_components < 3 || d->comp[0].depth != 8 || f->linesize[1] != f->linesize[2])
+	if (f->format == AV_PIX_FMT_GRAY8)
+		return gray_src(v, f, s);
+	if (!showable(f->format) || f->linesize[1] != f->linesize[2])
 		return false;
 	s->y = f->data[0];
 	s->u = f->data[1];
@@ -1416,7 +1614,7 @@ static void show(struct video *v, const AVFrame *f, uint32_t ms) {
 	if (rgb)
 		s = (struct vscale_src){.y = f->data[0], .w = f->width, .h = f->height,
 		        .y_stride = f->linesize[0] / 2, .full_range = true};
-	else if (!frame_src(f, &s))
+	else if (!frame_src(v, f, &s))
 		return;
 	pthread_mutex_lock(&v->mu);
 	unsigned int gen = v->view_gen;
@@ -1820,6 +2018,8 @@ static void present(struct video *v, AVFrame *f) {
 	pthread_mutex_unlock(&v->mu);
 }
 
+static void set_state(struct video *v, enum video_state s);
+
 static void receive(struct video *v) {
 	int r;
 
@@ -1836,6 +2036,11 @@ static void receive(struct video *v) {
 			info_picture(&v->info, v->vc->codec_id, v->vc->profile, v->vc->level,
 			        v->frame->format);
 			pthread_mutex_unlock(&v->mu);
+		}
+		if (!showable(v->frame->format)) {
+			av_frame_unref(v->frame);
+			set_state(v, VIDEO_FAILED);
+			break;
 		}
 		present(v, v->frame);
 		av_frame_unref(v->frame);
@@ -1873,6 +2078,8 @@ static void set_state(struct video *v, enum video_state s) {
 		v->playing = false;
 		cpu_hold(v, false);
 	}
+	if (s == VIDEO_FAILED && !v->a.failed && v->a.started && audio_ours(v) > 0)
+		audiod_call(v, AUDIOD_REQ_PAUSE, NULL, 0, NULL);
 }
 
 /* One step of playback: read ahead, decode a packet, show what it gives. */
@@ -2005,7 +2212,38 @@ static void step(struct video *v) {
 
 /* --- Commands ------------------------------------------------------------------------------- */
 
+static void do_seek(struct video *v, uint32_t ms);
+
+/* While paused: after the ringtone the picture goes on with the sound, or stays with it. */
+static void rung_poll(struct video *v) {
+	pthread_mutex_lock(&v->mu);
+	bool rung = v->rung, paused = v->rung_paused;
+	v->rung_paused = false;
+	pthread_mutex_unlock(&v->mu);
+	if (paused && audio_ours(v) > 0)
+		audiod_call(v, AUDIOD_REQ_PAUSE, NULL, 0, NULL);
+	struct audiod_status st;
+	if (!rung || audiod_call(v, AUDIOD_REQ_STATUS, NULL, 0, &st) != 0)
+		return;
+	bool ours = v->a.started && st.track == v->a.track;
+	if (ours && st.state == AUDIOD_PAUSED && st.flags & AUDIOD_FLAG_RINGING)
+		return;
+	pthread_mutex_lock(&v->mu);
+	if (v->rung && ours && st.state == AUDIOD_PLAYING)
+		v->want_play = true;
+	v->rung = false;
+	pthread_mutex_unlock(&v->mu);
+}
+
 static void do_play(struct video *v, bool play) {
+	if (v->a.started && !v->a.failed && !v->a.done && !audio_ours(v)) {
+		clock_to_system(v);
+		v->a.lost = true;
+		audio_fail(v);
+	}
+	/* The feed's sound went with its track: a new feed, from the key frame before. */
+	if (play && v->a.failed && v->a.lost && audio_free(v))
+		do_seek(v, v->pos_ms);
 	int64_t c = clock_now(v);
 
 	v->playing = play;
@@ -2017,7 +2255,10 @@ static void do_play(struct video *v, bool play) {
 			v->aclk_t = now_ms();
 		}
 	}
-	if (v->a.started && !v->a.failed && !v->a.done)
+	pthread_mutex_lock(&v->mu);
+	bool rung = v->rung; /* a pause now would be the user's to audiod */
+	pthread_mutex_unlock(&v->mu);
+	if (v->a.started && !v->a.failed && !v->a.done && (play || !rung))
 		audiod_call(v, play ? AUDIOD_REQ_PLAY : AUDIOD_REQ_PAUSE, NULL, 0, NULL);
 	if (play && v->state != VIDEO_PLAYING)
 		set_state(v, VIDEO_PLAYING);
@@ -2027,8 +2268,10 @@ static void do_play(struct video *v, bool play) {
 
 /* Decodes up to the first picture and shows it, also while paused. */
 static void preroll(struct video *v) {
+	int64_t until = now_ms() + PREROLL_MS;
+
 	v->preroll = true;
-	for (int i = 0; i < 64 && !v->video_done && v->state != VIDEO_FAILED; i++) {
+	while (!v->video_done && v->state != VIDEO_FAILED && now_ms() < until) {
 		uint32_t before = v->stats.shown;
 		step(v);
 		if (v->stats.shown != before || commands_pending(v) || v->sound_first)
@@ -2047,13 +2290,18 @@ static void do_seek(struct video *v, uint32_t ms) {
 	audio_stop(v);
 	q_clear(&v->vq);
 	q_clear(&v->aq);
-	int64_t ts = (int64_t)ms * 1000 + v->start_us;
+	if (ms < v->join.from)
+		v->join.shift = v->join.from = 0;
+	v->join.s[0] = v->join.s[1] = (struct join_stream){.shift = v->join.shift};
+	int64_t ts = (ms - v->join.shift) * 1000 + v->start_us;
 	if (avformat_seek_file(v->ic, -1, INT64_MIN, ts, ts, 0) < 0)
 		avformat_seek_file(v->ic, -1, INT64_MIN, ts, INT64_MAX, 0);
 	v->history = 0;
 	avcodec_flush_buffers(v->vc);
 	v->read_failed = v->eof = v->drained = v->video_done = false;
-	v->a.failed = v->a.kind == A_NONE || !v->info.sound;
+	/* Silent until now: try again, but leave another app's track alone. */
+	if (v->a.kind != A_NONE && v->a.failed)
+		v->a.failed = v->a.lost = !audio_free(v);
 	v->floor_ms = -1;
 	v->sound_first = false;
 	cal_reset(v);
@@ -2068,6 +2316,8 @@ static void do_seek(struct video *v, uint32_t ms) {
 	v->late_ms = 0;
 	set_lag(v, 0);
 	pthread_mutex_lock(&v->mu);
+	if (v->a.kind != A_NONE)
+		v->info.sound = !v->a.failed;
 	if (!v->seek_req)
 		v->pos_ms = ms;
 	if (v->state == VIDEO_ENDED || v->state == VIDEO_FAILED)
@@ -2126,6 +2376,7 @@ static void *engine_main(void *arg) {
 		if (gen != v->last_gen && !v->playing && v->last->data[0])
 			show(v, v->last, v->pos_ms);
 		if (!v->playing) {
+			rung_poll(v);
 			wait_ms(v, 200);
 			continue;
 		}
@@ -2416,6 +2667,7 @@ static int open_streams(struct video *v, const char *path) {
 	if (!vcodec)
 		return -ENOTSUP;
 	v->as = pick_audio(v);
+	v->join.on = !strcmp(v->ic->iformat->name, "mpegts") || !strcmp(v->ic->iformat->name, "mpeg");
 	v->start_us = v->ic->start_time != AV_NOPTS_VALUE ? v->ic->start_time : 0;
 	for (unsigned int i = 0; i < v->ic->nb_streams; i++)
 		if ((int)i != v->vs && (int)i != v->as)
@@ -2518,6 +2770,8 @@ static int open_streams(struct video *v, const char *path) {
 		else
 			info_picture(&v->info, vp->codec_id, v->vc->profile, v->vc->level,
 			        v->vc->pix_fmt);
+		if (!r && v->vc->pix_fmt != AV_PIX_FMT_NONE && !showable(v->vc->pix_fmt))
+			r = -ENOTSUP;
 	}
 	for (int i = 0; i < npeek; i++) {
 		if (!r)
@@ -2547,6 +2801,7 @@ static void release(struct video *v) {
 	av_frame_free(&v->last);
 	vscale_free(&v->map);
 	free(v->changes);
+	free(v->neutral);
 	free(v->back.px);
 	free(v->ready.px);
 	free(v->a.pend);
@@ -2685,6 +2940,8 @@ void video_set_view(struct video *v, int box_w, int box_h, int turns, int *w, in
 
 static int command(struct video *v, bool play) {
 	pthread_mutex_lock(&v->mu);
+	v->rung_paused = v->rung && !play;
+	v->rung = false;
 	v->want_play = play;
 	pthread_cond_broadcast(&v->cv);
 	pthread_mutex_unlock(&v->mu);

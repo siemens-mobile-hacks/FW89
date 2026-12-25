@@ -1,15 +1,18 @@
 /* SPDX-License-Identifier: MIT */
 #include <archive.h>
 #include <archive_entry.h>
+#include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
 #include "reader.h"
 
+#define INPUT_BLOCK  16384
 #define OUTPUT_LIMIT (128 * 1024 * 1024)
 #define ENTRY_LIMIT  2048
 
@@ -78,9 +81,38 @@ static void from_cp866(const char *name, char *out) {
 	*out = 0;
 }
 
+/* PATH is a folder of ours; its buffer holds PATH_ROOM bytes. */
+#define PATH_ROOM 512
+static void remove_tree(char *path) {
+	size_t n = strlen(path);
+	for (;;) {
+		/* From the start after each removal: a folder that changes is not read on. */
+		DIR *d = opendir(path);
+		struct dirent *e = NULL;
+		while (d && (e = readdir(d)) && (!strcmp(e->d_name, ".") || !strcmp(e->d_name, "..")))
+			;
+		bool fits = e && snprintf(path + n, PATH_ROOM - n, "/%s", e->d_name) < (int)(PATH_ROOM - n);
+		if (d)
+			closedir(d);
+		if (!fits)
+			break;
+		struct stat st;
+		if (!lstat(path, &st) && S_ISDIR(st.st_mode))
+			remove_tree(path);
+		else
+			unlink(path);
+		bool gone = lstat(path, &st) != 0;
+		path[n] = 0;
+		if (!gone)
+			return;
+	}
+	path[n] = 0;
+	rmdir(path);
+}
+
 static int extract(struct archive *a, const char *dest, const char *name, bool dir, size_t *left,
-        bool (*cancel)(void *), void *ctx) {
-	char path[256];
+        int (*visit)(void *, const char *, int64_t), bool (*cancel)(void *), void *ctx) {
+	char path[PATH_ROOM];
 	if (snprintf(path, sizeof(path), "%s/%s", dest, name) >= (int)sizeof(path))
 		return -ENAMETOOLONG;
 	if (dir && path[strlen(path) - 1] == '/')
@@ -96,6 +128,10 @@ static int extract(struct archive *a, const char *dest, const char *name, bool d
 			return -EINVAL;
 		*p = '/';
 	}
+	int64_t written = 0;
+	int err = visit ? visit(ctx, name, dir ? -2 : 0) : 0;
+	if (err)
+		return err;
 	if (dir) {
 		if (!mkdir(path, 0755))
 			return 0;
@@ -107,7 +143,6 @@ static int extract(struct archive *a, const char *dest, const char *name, bool d
 	int fd = open(path, O_CREAT | O_EXCL | O_WRONLY, 0644);
 	if (fd < 0)
 		return -errno;
-	int err = 0;
 	for (;;) {
 		char buf[8192];
 		if (cancel && cancel(ctx)) {
@@ -135,6 +170,9 @@ static int extract(struct archive *a, const char *dest, const char *name, bool d
 			}
 			off += w;
 		}
+		written += off;
+		if (!err && visit)
+			err = visit(ctx, name, written);
 		if (err)
 			break;
 	}
@@ -145,17 +183,26 @@ static int extract(struct archive *a, const char *dest, const char *name, bool d
 	return err;
 }
 
+/* The checksum of a compressed archive comes after its last entry, where the format has stopped
+ * reading. */
+static int verify(struct archive *a) {
+	int filter = archive_filter_code(a, 0);
+	bool sum = filter == ARCHIVE_FILTER_GZIP || filter == ARCHIVE_FILTER_BZIP2 ||
+	           filter == ARCHIVE_FILTER_ZSTD;
+	return sum && archive_read_to_end(a) != ARCHIVE_OK ? -EIO : 0;
+}
+
 /* A directory can follow its children in the archive. Restart with its prefix. */
 enum {
 	READ_SUBTREE = 1
 };
 static int process(struct archive *a, const char *path, const char *dest, int index, char *folder,
-        int (*visit)(void *, const char *, int64_t), bool (*cancel)(void *), void *ctx) {
+        int (*visit)(void *, const char *, int64_t), bool (*cancel)(void *), void *ctx,
+        bool *created, unsigned *files) {
 	size_t left = OUTPUT_LIMIT;
 	struct archive_entry *e;
 	int i = 0, status;
 	char raw[256], converted[3 * 255 + 1];
-	bool created = false;
 	/* A warning is about the entry, a name that can't be converted for example: it is usable. */
 	while ((status = archive_read_next_header(a, &e)) == ARCHIVE_OK || status == ARCHIVE_WARN) {
 		if (cancel && cancel(ctx))
@@ -192,8 +239,10 @@ static int process(struct archive *a, const char *path, const char *dest, int in
 		if (dir && !*name)
 			continue;
 		if (!safe(name) || archive_entry_hardlink(e) || archive_entry_symlink(e) ||
-		        (!dir && archive_entry_filetype(e) != AE_IFREG) || archive_entry_is_encrypted(e))
+		        (!dir && archive_entry_filetype(e) != AE_IFREG))
 			return -EINVAL;
+		if (archive_entry_is_encrypted(e))
+			return -ENOTSUP;
 		if (!dest) {
 			int r = visit(ctx, name,
 			        dir                            ? -2
@@ -212,20 +261,81 @@ static int process(struct archive *a, const char *path, const char *dest, int in
 		} else if (index < 0 || i == index ||
 		           (*folder && !strncmp(name, folder, strlen(folder)) &&
 		                   name[strlen(folder)] == '/')) {
-			if (!created) {
+			if (!*created) {
 				if (mkdir(dest, 0755))
 					return -errno;
-				created = true;
+				*created = true;
 			}
-			int r = extract(a, dest, name, dir, &left, cancel, ctx);
+			int r = extract(a, dest, name, dir, &left, visit, cancel, ctx);
 			if (r == -EEXIST)
 				return -EINVAL;
-			if (r || (i == index && !*folder))
+			if (r)
 				return r;
+			*files += !dir;
+			if (i == index && !*folder)
+				return verify(a);
 		}
 		i++;
 	}
-	return status == ARCHIVE_EOF && (!dest || created) ? 0 : -EINVAL;
+	if (status != ARCHIVE_EOF && archive_read_has_encrypted_entries(a) == 1)
+		return -ENOTSUP;
+	if (status != ARCHIVE_EOF || (dest && !*created))
+		return -EINVAL;
+	return dest ? verify(a) : 0;
+}
+
+/* The archive's file. Its reads fail once cancelled: libarchive unpacks a whole entry of a
+ * compressed TAR to skip it, without asking. */
+struct input {
+	int fd;
+	int64_t size;
+	bool (*cancel)(void *);
+	void *ctx;
+	char block[INPUT_BLOCK];
+};
+
+static ssize_t input_read(struct archive *a, void *ctx, const void **block) {
+	struct input *in = ctx;
+	if (in->cancel && in->cancel(in->ctx)) {
+		archive_set_error(a, ECANCELED, "cancelled");
+		return -1;
+	}
+	ssize_t n;
+	do
+		n = read(in->fd, in->block, sizeof(in->block));
+	while (n < 0 && errno == EINTR);
+	if (n < 0)
+		archive_set_error(a, errno, "read");
+	*block = in->block;
+	return n;
+}
+
+/* Bytes skipped; the rest of the request is read. */
+static int64_t input_skip(struct archive *a, void *ctx, int64_t request) {
+	(void)a;
+	struct input *in = ctx;
+	off_t at = lseek(in->fd, 0, SEEK_CUR);
+	if (at < 0 || request <= 0 || request > in->size - at)
+		return 0;
+	return lseek(in->fd, (off_t)request, SEEK_CUR) < 0 ? 0 : request;
+}
+
+static int64_t input_seek(struct archive *a, void *ctx, int64_t request, int whence) {
+	struct input *in = ctx;
+	off_t to = (off_t)request;
+	off_t at = to == request ? lseek(in->fd, to, whence) : -1;
+	if (at >= 0)
+		return at;
+	archive_set_error(a, EINVAL, "seek");
+	return ARCHIVE_FATAL;
+}
+
+static int open_input(struct archive *a, struct input *in) {
+	archive_read_set_read_callback(a, input_read);
+	archive_read_set_skip_callback(a, input_skip);
+	archive_read_set_seek_callback(a, input_seek);
+	archive_read_set_callback_data(a, in);
+	return archive_read_open1(a);
 }
 
 static int read_archive(const char *path, const char *dest, int index, char *folder,
@@ -235,9 +345,19 @@ static int read_archive(const char *path, const char *dest, int index, char *fol
 	int fd = open(path, O_RDONLY);
 	if (fd < 0)
 		return -errno;
+	struct stat st;
 	struct archive *a = archive_read_new();
+	struct input *in = malloc(sizeof(*in));
+	bool created = false;
+	unsigned files = 0;
 	int r = -ENOMEM;
-	if (a) {
+	if (a && in && fstat(fd, &st)) {
+		r = -errno;
+	} else if (a && in) {
+		in->fd = fd;
+		in->size = st.st_size;
+		in->cancel = cancel;
+		in->ctx = ctx;
 		archive_read_support_format_zip(a);
 		archive_read_support_format_tar(a);
 		archive_read_support_format_rar(a);
@@ -248,12 +368,19 @@ static int read_archive(const char *path, const char *dest, int index, char *fol
 		archive_read_support_filter_bzip2(a);
 		archive_read_support_filter_zstd(a);
 		archive_read_support_filter_compress(a);
-		r = archive_read_open_fd(a, fd, 16384) == ARCHIVE_OK
-		            ? process(a, path, dest, index, folder, visit, cancel, ctx)
+		r = open_input(a, in) == ARCHIVE_OK
+		            ? process(a, path, dest, index, folder, visit, cancel, ctx, &created, &files)
 		            : -EINVAL;
-		archive_read_free(a);
+		if (r < 0 && cancel && cancel(ctx))
+			r = -ECANCELED;
 	}
+	archive_read_free(a);
+	free(in);
 	close(fd);
+	char made[PATH_ROOM];
+	if (r < 0 && created && (r == -ECANCELED || !files) &&
+	        snprintf(made, sizeof(made), "%s", dest) < (int)sizeof(made))
+		remove_tree(made);
 	return r;
 }
 

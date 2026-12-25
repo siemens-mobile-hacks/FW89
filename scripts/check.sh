@@ -20,6 +20,8 @@
 # CHECK_TESTS="NAME ...": only these emulator tests (the names of emu_tests below, for example
 # CHECK_TESTS="settings idle" scripts/check.sh build emu); the build tier and emu_prepare then
 # make only what those tests need (NEEDED_BY). The quick loop while working (AGENTS.md).
+# CHECK_GSMNET=1: run the Osmocom network tests even where gsmnet_missing finds that they can't
+# work; without it they are skipped there.
 # Exits non-zero if any tier fails.
 
 # shellcheck disable=SC2329 # the tier_* functions are called as "tier_$tier"
@@ -264,7 +266,8 @@ emu_tests() {
 	emu_test logs 'el71 s75 s68' '^(logs|FAIL|PASS)' test/emu/logs_test.py --no-build
 	# D127: /data filled by a thread at 100 (the console's fill; the S66's OBEX push into obexd)
 	# without a "wdt:" missed or late line, and powerd's longest heartbeat gap under 2.5 s
-	emu_test disk-fill 'el71 s66' '^(fill|big|push|wdt|FAIL|PASS)' test/emu/disk_fill_test.py --no-build
+	emu_test disk-fill 'el71 s66' '^(fill|big|push|wdt|off|FAIL|PASS)' test/emu/disk_fill_test.py --no-build
+	emu_test disk-fill-own 'el71 s68' '^(fill|big|wdt|off|FAIL|PASS)' test/emu/disk_fill_test.py --own --no-build
 	# D113's amendment: with /data's layout unknown the log goes to the card; fw89 dmesg
 	emu_test logs-card 'el71 s75' '^(card|no card|FAIL|PASS)' test/emu/logs_card_test.py --no-build
 	emu_test cpu-star 'el71 s75' '^(PASS|FAIL)' test/emu/cpu_star_test.py --no-build
@@ -277,7 +280,7 @@ emu_tests() {
 	# test/emu/<board>/goldens/key-log.txt, with END held at start (ONLINE)
 	emu_test keylog 'el71 s75 s68' '^(END held|FAIL|PASS)' test/emu/key_log.py --no-build
 	# display: display-test screenshots, update time, backlight trace
-	emu_test display 'el71 s75 s68' '^(panel|full-screen update|backlight|W2182 step|FAIL|PASS)' \
+	emu_test display 'el71 s75 s68' '^(panel|full-screen update|backlight|w2182|FAIL|PASS)' \
 		test/emu/display_test.py --no-build
 	# /data: pre-loaded sieffs image, persistence, FS overhead, RWW proof, power cuts (5 here; the
 	# acceptance run is test/emu/nor_data.py --runs 20), fw89img verify
@@ -319,6 +322,7 @@ emu_tests() {
 	emu_test features 'el71 s75' '^(ui-bench|FAIL|PASS)' test/emu/uidemo.py --no-build --walk test/emu/features.walk
 	emu_test t9 'el71 s75' '^(ui-bench|FAIL|PASS)' test/emu/uidemo.py --no-build --walk test/emu/t9.walk
 	emu_test organizer 'el71 s75' '^(ui-bench|FAIL|PASS)' test/emu/uidemo.py --no-build --walk test/emu/organizer.walk
+	emu_test alarm 'el71 s75' '^(FAIL|PASS)' test/emu/uidemo.py --no-build --keys-only --walk test/emu/alarm.walk
 	# The Camera with the emulated OV9650 seeing test/emu/camera_input.py's shapes: the viewfinder
 	# and the saved photos' screens against goldens, Settings, the Photo/Video switch
 	emu_test camera el71 '^(ui-bench|FAIL|PASS)' test/emu/uidemo.py --no-build --walk test/emu/camera.walk \
@@ -336,6 +340,12 @@ emu_tests() {
 	# The folder picker: Settings → Storage → Screenshots, a new folder on the phone chosen, and a
 	# screenshot (the switcher's *) that must land in it (fw89 card tree)
 	emu_test folder-pick 'el71 s75' '^(ui-bench|FAIL|PASS)' test/emu/uidemo.py --no-build --walk test/ui/folder-pick.walk
+	# Disk usage on a card with 900 small files: cancel, browse, an entry shown in Files and deleted
+	# there, the card pulled while it is shown and read; then the card on the host
+	emu_test disk-usage 'el71 s75' '^(FAIL|PASS)' test/emu/disk_usage_test.py --no-build
+	# The voice recorder: pause, background, play, rename, delete, a call, the card pulled, the power
+	# cut; every file on the card decodes, on the EL71 with the tone the microphone heard
+	emu_test recorder 'el71 s75' '^(recorder_test|FAIL|PASS)' test/emu/recorder_test.py --no-build
 	emu_test terminal 'el71 s75 s68' '^(ui-bench|FAIL|PASS)' \
 		test/emu/uidemo.py --no-build --walk test/ui/terminal.walk
 	# SVC: NuttX's own SVCs (context switches) work, a foreign "svc #0x8001" panics in
@@ -347,7 +357,7 @@ emu_tests() {
 	# The same with /data/fw89var/java/nojit: the interpreter alone, where the collections hit
 	# interpreted frames (patch 0017).
 	emu_test java-nojit 'el71 s75' '^(java:|FAIL|PASS)' test/emu/java_test.py --no-build --nojit
-	# Java's list shows each suite's own icon (test/emu/<board>/goldens/java-icons-*.png), and
+	# Apps shows each suite's own icon (test/emu/<board>/goldens/java-icons-*.png), and
 	# decoding the icon of a game-sized jar takes less than half a second.
 	emu_test java-icons 'el71 s75' '^(java_icons_test|FAIL|PASS)' test/emu/java_icons_test.py --no-build
 	# A MIDlet killed from the switcher ends within its grace period, the next one starts with
@@ -590,6 +600,8 @@ emu_tests() {
 	emu_test settings 'el71 s75 s68' \
 		'^(defaults|changed|after restart|brightness|reset|volume|default volume|FAIL|PASS)' \
 		test/emu/settings_test.py --no-build
+	# contacts typed in and opened from the card, kept over a restart, the name on a call; 1000 of them
+	emu_test contacts 'el71 s75' '^(contacts_test|FAIL|PASS)' test/emu/contacts_test.py --no-build
 	# D148: a .7cscheme file opened from the card in Files, installed, kept over a restart, reset
 	emu_test themes 'el71 s75' '^(themes_test|FAIL|PASS)' test/emu/themes_test.py --no-build
 	emu_test icons 'el71 s75' '^(themes_test|FAIL|PASS)' test/emu/themes_test.py --icons --no-build
@@ -643,6 +655,7 @@ emu_tests() {
 	# the temperature sensor's input at 9300, 3000 and 20000 Ohm; FW89's first AFCVAL with ENAFC
 	# must be the stock's (both from the traces) and the report must call it the model's
 	emu_test afc 'el71 s75' '^(PASS|FAIL|(el71|s75): skipped)' third_party/siegsm/test/emu/afc_test.py --no-build
+	emu_test market 'el71 s75' '^(PASS|FAIL|SKIP)' test/emu/market_test.py --no-build
 	# The browser (apps/browser, doc/browser.md): the network stack's loopback (fw89 net status),
 	# the test HTTP server (fw89 httpd) and the browser's walk with the test page over the
 	# loopback against test/emu/<board>/goldens/browser-*.png (the page, links, address, editor,
@@ -663,6 +676,7 @@ emu_tests() {
 	# memory is back (doc/gsm.md, "When memory runs out").
 	emu_test telephony-oom 'el71' '^(PASS|FAIL|SKIP|el71: |skipped)' third_party/siegsm/test/emu/telephony_oom.py --no-build
 	emu_test sim-menu 'el71 e71 s75 s68' '^(PASS|FAIL)' test/emu/sim_menu_test.py --no-build
+	emu_test sim-puk 'el71 s75' '^(PASS|FAIL)' test/emu/sim_puk_test.py --no-build
 	emu_test sim-sms 'el71 e71 s75' '^(PASS|FAIL)' test/emu/sim_sms_test.py --no-build
 	emu_test sim-sms-copy 'el71 s75' '^(PASS|FAIL)' test/emu/sim_sms_test.py --no-build --copy
 	emu_test sim-sms-multipart 'el71 s75' '^(PASS|FAIL)' test/emu/sim_sms_test.py --no-build --multipart
@@ -751,21 +765,32 @@ emu_tests() {
 
 # What the emulator tests share, built before they run, at the same time (for the boards in
 # $EMU_BOARDS): prepare WHAT COMMAND... logs to build/check-emu-prepare-WHAT.log. The images of
-# the build tier are skipped when that tier ran in this run (an image it failed to build fails
-# the tests that need it, not the others).
+# the build tier are skipped when that tier built them in this run (tier_emu fails for those it
+# failed to build); a build tier that was skipped built none.
 emu_prepare() {
-	local board
+	local board build=${RESULT[build]:-SKIP} queued
+	[ "$build" != SKIP ] || mark_sources
 	if [[ " $TESTS " == *" uart-probe "* ]]; then
 		prepare uart-probe sh tools/uart_probe/build.sh
 	fi
 	if [[ " $BOARDS " == *" s66 "* ]] && needed sgold-bare; then
 		prepare sgold-cable env FW89_BARE_HEARTBEATS=0 os/bare/build.sh --ram s66
 	fi
+	queued=${#Q_LABEL[@]}
 	for board in $EMU_BOARDS; do
-		if [ -z "${RESULT[build]:-}" ]; then
+		if [ "$build" = SKIP ]; then
 			queue_images "$board" emu-prepare
 		fi
 	done
+	# The image of sgold-bare on the other phones, when the S66's own (queue_images) aren't built.
+	if [[ $build = SKIP && " $BOARDS " == *" s66 "* && " $EMU_BOARDS " != *" s66 "* ]] &&
+		needed sgold-bare; then
+		prepare "s66 bare" os/bare/build.sh 132x176-bare
+	fi
+	IMAGES_USED=1
+	if [ "$build" = SKIP ] && ((${#Q_LABEL[@]} == queued)); then
+		IMAGES_USED=0 # the tests build what they run
+	fi
 	needed mp3-model && prepare mp3-model python3 test/emu/mp3_dsp_test.py --prepare
 	needed host-tools && prepare host-tools sh -c 'cmake -S test/host -B build/host >/dev/null &&
 		cmake --build build/host --target audiod_render amrtool pcmdec'
@@ -783,6 +808,27 @@ for board in sys.argv[1:]:
 	needed bsp-boot && prepare bsp-boot third_party/bsp/boot.sh --help
 	needed card-image && prepare card-image python3 test/fixtures/card/gen.py image build/check-card.img
 	return 0
+}
+
+# When the images' build started: changed_sources lists the files they are made of that changed
+# since (up to five), which the images may lack.
+BUILD_MARK=build/check-build-start
+mark_sources() {
+	mkdir -p build
+	: >"$BUILD_MARK"
+}
+
+changed_sources() {
+	local dir
+	local -a dirs=()
+	for dir in CMakeLists.txt apps assets boards cmake doc/ui dsp hal lib os platform sdk services third_party \
+		tools ui; do
+		[ ! -e "$dir" ] || dirs+=("$dir")
+	done
+	((${#dirs[@]})) || return 0
+	find "${dirs[@]}" \( -name .git -o -name node_modules -o -name __pycache__ -o -name build \
+		-o -name test -o -name tests -o -path tools/emu -o -path tools/re/ghidra \) -prune \
+		-o -type f ! -name '*.md' -newer "$BUILD_MARK" -print | sort | head -n 5
 }
 
 # What the build tier and emu_prepare make, and the emulator tests that need it: '*' every test,
@@ -1095,9 +1141,14 @@ tier_build() {
 		return "$SKIP"
 	fi
 	local status=0 board what i label log
+	mark_sources
 	for board in $BOARDS; do
 		queue_images "$board" build
 	done
+	if ((${#Q_LABEL[@]} == 0)); then
+		echo "skipped: the tests of CHECK_TESTS need none of its images"
+		return "$SKIP"
+	fi
 	# Every image queued is judged, the SGOLD ones too (run_jobs empties the queue).
 	local -a labels=("${Q_LABEL[@]}") logs=("${Q_LOG[@]}")
 	run_jobs || status=$?
@@ -1201,9 +1252,10 @@ queued() {
 # Fails for a name in CHECK_TESTS that no emu_test registers on any of CHECK_BOARDS.
 check_test_names() {
 	local EMU_BOARDS=" $BOARDS " t status=0
+	GSMNET_SKIPPED=()
 	emu_tests
 	for t in $TESTS; do
-		if ! queued "$t"; then
+		if ! queued "$t" && [[ " ${GSMNET_SKIPPED[*]} " != *" $t "* ]]; then
 			echo "check.sh: CHECK_TESTS: no emulator test '$t' on $BOARDS" >&2
 			status=1
 		fi
@@ -1212,8 +1264,36 @@ check_test_names() {
 	return "$status"
 }
 
+# Why this machine can't run the whole Osmocom network (doc/gsm-test-network.md, "What it
+# needs"), or nothing.
+gsmnet_missing() {
+	python3 - <<-'EOF'
+		import shutil, socket, sys
+		sys.path.insert(0, 'tools/gsmnet')
+		import gsmnet
+		missing = [p for p in ('osmo-bsc', 'osmo-bts-trx') if not shutil.which(p)]
+		try:
+		    socket.socket(socket.AF_INET, socket.SOCK_STREAM, 132).close()
+		except OSError as e:
+		    missing.append(f'SCTP: {e.strerror}')
+		if why := gsmnet.tun_error():
+		    missing.append(why)
+		print('; '.join(missing))
+	EOF
+}
+
 # The Osmocom network tests: their network's ports are fixed, so one at a time, and alone.
+# Skipped where the network can't run.
 gsmnet_test() {
+	[ -z "$TESTS" ] || [[ " $TESTS " == *" $1 "* ]] || return 0
+	if [ "${CHECK_GSMNET:-0}" != 1 ]; then
+		[ -n "${GSMNET_MISSING+set}" ] || GSMNET_MISSING=$(gsmnet_missing) ||
+			GSMNET_MISSING="a working tools/gsmnet/gsmnet.py"
+		if [ -n "$GSMNET_MISSING" ]; then
+			GSMNET_SKIPPED+=("$1")
+			return 0
+		fi
+	fi
 	emu_test --alone --lock gsmnet "$@"
 }
 
@@ -1295,12 +1375,30 @@ tier_emu() {
 	echo "prepare: $n jobs $( ((status || images_failed)) && echo FAIL || echo PASS) in" \
 		"$EMU_PREPARE_TIME s (logs build/check-emu-prepare-*.log)"
 	[ "$status" -eq 0 ] || return 1
+	for label in "${!JOB_STATUS[@]}"; do
+		if [[ $label == "build "* ]] && [ "${JOB_STATUS[$label]}" -ne 0 ]; then
+			echo "${label#build } image: not built in this run, its tests use an older one or none: FAIL"
+			images_failed=1
+		fi
+	done
+	local changed=
+	((IMAGES_USED == 0)) || changed=$(changed_sources)
+	if [ -n "$changed" ]; then
+		echo "sources changed since the images' build started, the images may be older: FAIL"
+		echo "$changed"
+		images_failed=1
+	fi
 	status=$images_failed
 
-	EMU_NAMES=() EMU_BOARDS_OF=() EMU_PATTERN=() EMU_PARTS=()
+	EMU_NAMES=() EMU_BOARDS_OF=() EMU_PATTERN=() EMU_PARTS=() GSMNET_SKIPPED=()
 	emu_tests
 	local alone=0 a part id t ran=0
+	if ((${#GSMNET_SKIPPED[@]})); then
+		echo "-- Osmocom network: SKIP ${#GSMNET_SKIPPED[@]} tests: this machine lacks $GSMNET_MISSING" \
+			"(doc/gsm-test-network.md): ${GSMNET_SKIPPED[*]}"
+	fi
 	for t in $TESTS; do
+		[[ " ${GSMNET_SKIPPED[*]} " != *" $t "* ]] || continue
 		queued "$t" || echo "$t: skipped (no fullflash for its boards)"
 	done
 	((${#Q_LABEL[@]})) || return "$SKIP"

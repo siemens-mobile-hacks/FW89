@@ -36,6 +36,8 @@ struct fc_spec {
 	bool corrupt_fast_read; /* wrong data at MCLK without a reported error */
 	bool fail_program;      /* transfer accepted, programming failed */
 	bool fail_fast_read;    /* data CRC error at MCLK */
+	bool stop_out_of_range; /* CMD12 after a CMD18 to the last block answers OUT_OF_RANGE */
+	uint32_t stop_errors;   /* R1 bits every CMD12 answer has */
 };
 
 struct fc_cmd {

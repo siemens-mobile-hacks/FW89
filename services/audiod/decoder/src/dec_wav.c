@@ -17,7 +17,6 @@ enum {
 };
 
 #define WAV_MAX_CHUNKS 64
-#define WAV_MIN_RATE   4000 /* below it, a decode call has no whole frame at the output rate */
 #define WAV_IN_BUF     4096
 #define WAV_MAX_BLOCK  WAV_IN_BUF
 #define WAV_PCM_FRAMES 1024 /* frames per conversion step; a multiple of 8 */
@@ -181,7 +180,7 @@ static int wav_open(void *state, const struct dec_reader *rd, const struct dec_p
 
 	if (r != DEC_OK)
 		return r;
-	if (w->ch < 1 || w->ch > 2 || w->rate < WAV_MIN_RATE || w->rate > 192000)
+	if (w->ch < 1 || w->ch > 2 || w->rate < 1 || w->rate > 192000)
 		return DEC_ERR_UNSUPPORTED;
 	switch (w->tag) {
 		case WAV_PCM:

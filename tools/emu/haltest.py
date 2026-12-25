@@ -11,7 +11,8 @@ trace, waits for the TAP result and stops the instance. The run fails, naming th
     line within --timeout seconds;
   - a plan or result line that doesn't match the tests seen, or the bsp's tap-result.awk
     disagreeing with the verdict;
-  - an interval between PM_WADOG toggles in the GPIO trace outside the window of hal/wdt.h;
+  - an interval between PM_WADOG toggles in the GPIO trace outside the window of hal/wdt.h, or
+    none at all in a run of all the suites (a run of a few may be too short for one);
   - a skipped test that is neither in ALLOWED_SKIPS for the board nor named by --allow-skip.
 With --expect-fail, the run passes only if exactly the named tests fail and nothing else does.
 
@@ -201,7 +202,7 @@ def unexpected_skips(board, tap, allow_skip=(), card=False):
             if reason is not None and name not in allowed]
 
 
-def check(board, log, trace, expect_fail, allow_skip=(), card=False):
+def check(board, log, trace, expect_fail, allow_skip=(), card=False, all_suites=False):
     tap = parse_tap(log)
     failures = problems(tap)
     failures += unexpected_skips(board, tap, allow_skip, card)
@@ -222,7 +223,9 @@ def check(board, log, trace, expect_fail, allow_skip=(), card=False):
 
     intervals = wadog_intervals(trace)
     if not intervals:
-        print('PM_WADOG: fewer than two toggles in the GPIO trace (a short run)', flush=True)
+        print('PM_WADOG: fewer than two toggles in the GPIO trace', flush=True)
+        if all_suites:  # they run for many watchdog periods
+            failures.append('no PM_WADOG interval in the GPIO trace')
     else:
         lo, hi = min(intervals), max(intervals)
         print(f'PM_WADOG: {len(intervals)} toggles, interval min {lo * 1000:.1f} ms, '
@@ -262,7 +265,8 @@ def main():
                          a.name or f'haltest-{a.board}', a.timeout, not a.no_build, a.sdcard,
                          a.pmic)
     print(log.replace('\0', ''), end='' if log.endswith('\n') else '\n')
-    failures, summary = check(a.board, log, trace, a.expect_fail, a.allow_skip, bool(a.sdcard))
+    failures, summary = check(a.board, log, trace, a.expect_fail, a.allow_skip, bool(a.sdcard),
+                              not a.suite)
     for f in failures:
         print(f'FAIL {a.board}: {f}')
     verdict = 'PASS' if not failures else 'FAIL'

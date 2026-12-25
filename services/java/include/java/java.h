@@ -34,7 +34,8 @@
  * and publishes on BUS_TOPIC_JAVA
  *   JAVA_EVT_OUTPUT  output is waiting in the buffer
  *   JAVA_EVT_STATE   struct java_status: the VM started, exited or failed
- *   JAVA_EVT_FRAME   a MIDlet put a new frame in the frame buffer (java_frame_take)
+ *   JAVA_EVT_FRAME   a MIDlet put a new frame in the frame buffer (java_frame_take); at most one
+ *                    waits for the UI at a time (java_frame_announce)
  *
  * Console: "fw89 java run JAR MAIN", "fw89 java stop", "fw89 java status" and "fw89 java
  * output" (drains the buffer); javad logs "javad: ..." lines.
@@ -45,6 +46,8 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <string.h>
+#include <strings.h>
 
 #include "bus/bus.h"
 #include "platform/paths.h"
@@ -63,6 +66,11 @@
    read by fw89.midp.Centre, which has the path too): "centre=auto|on|off",
    "scale=fit|smooth|integer|fill|off", "size=WxH", "platform=auto|fw89|siemens". */
 #define JAVA_OPTIONS_DIR      JAVA_OWN_DIR "/options"
+/* The length of the suite's name in its jar's file name: without ".jar", in any case. */
+static inline size_t java_suite_len(const char *file) {
+	size_t n = strlen(file);
+	return n > 4 && strcasecmp(file + n - 4, ".jar") == 0 ? n - 4 : n;
+}
 #define JAVA_MIDP_MAIN        "fw89.midp.Midp" /* their entry point */
 #define JAVA_HEAP_BYTES       (1024u * 1024u) /* the Java heap of a CLDC program */
 #define JAVA_MIDP_HEAP_BYTES  (6u * 1024u * 1024u) /* of a MIDlet suite: images are int[] */
@@ -77,6 +85,7 @@
 #define JAVA_HEAP_RESERVE_BYTES  (1536u * 1024u) /* left free besides the heap: VM, services */
 #endif
 #define JAVA_OUTPUT_BYTES     4096 /* the output buffer: the newest lines are kept */
+#define JAVA_OUTPUT_MS        300  /* a running CLDC program's output is announced this often */
 #define JAVA_MIDLET_STOP_MS   1000 /* how long a MIDlet gets to end before the VM stops */
 #define JAVA_VM_STOP_MS       2000 /* how long the stopped VM gets to end before it is stuck */
 #define JAVA_VM_PRIORITY     50 /* SCHED_FIFO, below the UI's and the system's 100: a MIDlet that
@@ -165,6 +174,10 @@ size_t java_output_read(char *buf, size_t len);
  */
 int java_run_path_set(const char *path);
 bool java_run_path_take(char *out, size_t len);
+/* The path of the jar that runs: javad sets it, "" once the run has ended. False when none runs
+   or it does not fit len. */
+void java_run_jar_set(const char *path);
+bool java_run_jar_get(char *out, size_t len);
 /* True when output arrived since the last read; the reader clears it. */
 bool java_output_pending(void);
 void java_output_clear_pending(void);
@@ -192,6 +205,13 @@ void java_frame_release(void);
 /* What was written since the last call: x, y, w, h in area (w 0: nothing new). Returns the
    frame's number (0: none yet) or -ENOENT when no MIDlet has drawn. */
 int java_frame_take(int area[4]);
+/* The VM's thread, after a write: JAVA_EVT_FRAME, unless the UI has yet to see the one before (a
+   game may draw faster than the UI takes messages). The UI thread, when it has taken that event
+   off the bus and before it looks at the frame: the next write is announced again. */
+void java_frame_announce(void);
+void java_frame_announced(void);
+/* java_frame_announce's: no event waits, and from now on one does. */
+bool java_frame_due(void);
 void java_frame_reset(void);
 /* Makes the next run's buffer, still without a frame: javad does it before the VM's heap
    exists, so that the buffer, which outlives the run, does not split the heap's memory once

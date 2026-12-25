@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
 """Colour schemes (doc/ui/themes.md) and icon packs (doc/ui/icon-packs.md) in the emulator: a file
-opened from a card in Files, installed, in use after a restart and gone after `fw89 sys reset`.
+opened from a card in Files, installed, in use after a restart and gone after `fw89 sys reset`; with
+--icons also packs of the image, chosen in Settings.
 
 test/emu/themes.walk, or icons.walk with --icons, runs against
 test/emu/<board>/goldens/themes-*.png or icons-*.png.

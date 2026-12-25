@@ -185,6 +185,8 @@ int dec_probe(const struct dec_reader *rd, const char *name, struct dec_probe *o
 	return out->format == TAGS_FMT_UNKNOWN ? DEC_ERR_FORMAT : DEC_OK;
 }
 
+#define MIN_RATE 4000 /* below it, a decode call has no whole frame at the output rate */
+
 /* Opens b on the probed stream: DEC_OK, or b's error. */
 static int try_open(struct dec **out, const struct dec_reader *rd, const struct dec_probe *p,
         const struct dec_backend *b) {
@@ -204,6 +206,10 @@ static int try_open(struct dec **out, const struct dec_reader *rd, const struct 
 	}
 	d->b = b;
 	b->info(d->state, &d->info);
+	if (d->info.sample_rate < MIN_RATE) {
+		dec_close(d);
+		return DEC_ERR_UNSUPPORTED;
+	}
 	*out = d;
 	return DEC_OK;
 }

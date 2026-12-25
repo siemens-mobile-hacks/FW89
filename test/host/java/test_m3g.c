@@ -733,6 +733,80 @@ static void test_clip(void) {
 	CHECK(c > 500 && d * 100 <= c * 2, "%d of %d pixels differ", d, c);
 }
 
+/* No pixel of a shaded triangle leaves the range of its vertices, however long the row: many
+   channels here are 0 or 255 at two vertices or all three. A channel below 0 filled those above it.
+   With fog, white fades to black, which is full on most of the triangle. */
+static void check_range(bool fogged, int triangles) {
+	enum { BW = 240, BH = 320, BLANK = 0x123456 };
+	static uint32_t big[BW * BH];
+	static uint16_t bigz[BW * BH];
+	uint32_t seed = 7;
+#define RND(n) ((int)((seed = 1664525u * seed + 1013904223u) >> 8) % (n))
+	int wrong = 0, drawn = 0;
+	for (int n = 0; n < triangles; n++) {
+		scene();
+		st[S_VP_W] = st[S_CLIP_X1] = BW;
+		st[S_VP_H] = st[S_CLIP_Y1] = BH;
+		memset(&fl[L_PROJ], 0, 16 * sizeof(float));
+		fl[L_PROJ] = fl[L_PROJ + 5] = 0.001f;
+		fl[L_PROJ + 10] = -0.001f;
+		fl[L_PROJ + 15] = 1;
+		for (int i = 0; i < BW * BH; i++) {
+			big[i] = BLANK;
+			bigz[i] = 0xffff;
+		}
+		int16_t pos[9];
+		uint8_t col[9];
+		int lo[3] = {255, 255, 255}, hi[3] = {0, 0, 0};
+		bool white = RND(2);
+		for (int i = 0; i < 9; i++) {
+			pos[i] = (int16_t)(i % 3 == 2 ? RND(900) - 450 : RND(2000) - 1000);
+			int c = RND(3) ? 0 : RND(256);
+			col[i] = (uint8_t)(white ? 255 - c : c);
+			lo[i % 3] = col[i] < lo[i % 3] ? col[i] : lo[i % 3];
+			hi[i % 3] = col[i] > hi[i % 3] ? col[i] : hi[i % 3];
+		}
+		if (fogged) {
+			st[S_FOG_MODE] = 1;
+			fl[L_FOG_NEAR] = -200;
+			fl[L_FOG_FAR] = 100;
+			memset(col, 255, sizeof(col));
+			for (int k = 0; k < 3; k++) {
+				lo[k] = 0;
+				hi[k] = 255;
+			}
+		}
+		int32_t idx[] = {0, 1, 2}, len[] = {3};
+		st[S_COUNT] = 3;
+		st[S_POS_TYPE] = 2;
+		st[S_COL_TYPE] = 1;
+		st[S_COL_COMPS] = 3;
+		struct m3g_target t = {big, BW, bigz};
+		struct m3g_draw d = {.st = st, .fl = fl, .pos = {pos, 2, 3}, .col = {col, 17, 3},
+		        .indices = idx, .lengths = len, .nlengths = 1, .scratch = scratch};
+		m3g_draw(&t, &d);
+		for (int i = 0; i < BW * BH; i++) {
+			if (big[i] == BLANK)
+				continue;
+			drawn++;
+			int c[3] = {big[i] >> 16 & 255, big[i] >> 8 & 255, big[i] & 255};
+			bool bad = big[i] >> 24 != 0;
+			for (int k = 0; k < 3; k++)
+				bad |= c[k] < lo[k] - 2 || c[k] > hi[k] + 2;
+			/* All of it is one grey. */
+			wrong += bad || (fogged && (c[0] != c[1] || c[1] != c[2]));
+		}
+	}
+#undef RND
+	CHECK(drawn > 1000 * triangles, "only %d pixels drawn", drawn);
+	CHECK(wrong == 0, "%s: %d of %d pixels out of range", fogged ? "fog" : "colours", wrong, drawn);
+}
+
+static void test_range(void) {
+	check_range(false, 400);
+	check_range(true, 200);
+}
+
 static void check_length(uint64_t v) {
 	uint64_t r = normal_length(v);
 	CHECK(r * r <= v && v - r * r < 2 * r + 1, "normal length at %llx", (unsigned long long)v);
@@ -784,6 +858,7 @@ int main(int argc, char **argv) {
 	test_background_copy();
 	test_morph_skin();
 	test_clip();
+	test_range();
 	if (failures) {
 		printf("test_m3g: %d failures\n", failures);
 		return 1;

@@ -1,0 +1,93 @@
+# SPDX-License-Identifier: MIT
+# Disk usage, run by test/emu/disk_usage_test.py, which makes the card and does the "@" lines.
+cfg noanim=1 hold=1 clock=14:41 date=2026-12-07 lang=en theme=dark free=fixed
+status batt=100 charging=0
+key end                         # Wakes the screen: the library took longer than its time-out
+ui app-open disk_usage
+expect disk_usage/drives
+shot drives
+# Cancelled while it reads the 900 files.
+key down
+key center
+expect disk_usage/drives+progress
+key soft_right
+sleep 3
+expect disk_usage/drives
+key center
+@wait disk_usage/folder 120
+shot card
+key center                      # Music
+expect disk_usage/folder
+shot music
+key down                        # Short.wav: a file has no folder to open
+key center
+expect disk_usage/folder
+key soft_left
+shot options
+key center                      # Show in Files, and back: nothing changed
+expect files/folder
+shot in-files
+key soft_right
+expect disk_usage/folder
+shot music-back
+key soft_left
+key center
+expect files/folder
+key soft_left                   # Files' options: Delete is the sixth
+key down
+key down
+key down
+key down
+key down
+key center
+expect files/folder+dialog
+key soft_left
+expect files/folder+toast
+@gone /card/Music Short.wav
+key soft_right
+expect disk_usage/folder
+sleep 3
+shot music-after
+key soft_right
+expect disk_usage/folder
+shot card-after
+# The card goes while a folder on it is shown, then while it is read.
+key center
+expect disk_usage/folder
+@card-out
+shot pulled
+key center
+expect disk_usage/drives
+@card-in
+key center
+expect disk_usage/drives+progress
+@card-out
+key center
+expect disk_usage/drives
+@card-in
+key center
+@wait disk_usage/folder 400     # The library reads the same files, first
+key down                        # Books: Delete is the option after Show in Files
+key soft_left
+key down
+key center
+expect disk_usage/folder+dialog
+shot delete
+key soft_left
+@wait disk_usage/folder+toast 60
+@gone /card Books
+sleep 3
+shot deleted
+key soft_right
+expect disk_usage/drives
+# The phone's own memory; what is in it differs, so there is no screenshot.
+key up
+key center
+@wait disk_usage/folder 120
+key soft_right
+cfg lang=ru
+key soft_right
+expect home
+ui app-open disk_usage
+expect disk_usage/drives
+shot drives-ru

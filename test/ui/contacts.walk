@@ -1,0 +1,373 @@
+# SPDX-License-Identifier: MIT
+#
+# Contacts (doc/ui/README.md, "Contacts"): an empty list, a contact typed in, a .vcf imported,
+# search, editing, deleting; the names in the dialler, the call screen, Messages and speed dial.
+# Host only (ctest ui.contacts.<board>; shots goldens/<board>/contacts-NAME.png); the emulator's
+# test is test/emu/contacts_test.py.
+svc contacts
+svc telephony
+cfg noanim=1 hold=1 clock=10:08 date=2026-12-08 lang=en theme=dark
+status batt=76 card=0 play=none charging=0 locked=0 h24=1 signal=4 registration=registered operator=Beeline
+
+# The dialler without contacts, then the empty list from it.
+key send
+expect dial
+shot dial-empty
+key down
+expect contacts/contacts
+shot empty
+key soft_left
+expect contacts/contacts+sheet
+shot options-empty
+key center
+
+# A new contact: the name is asked for if it is missing.
+expect contacts/contact-edit
+shot new
+key soft_left
+expect contacts/editor+toast
+type 2326
+key soft_left
+expect contacts/contact-edit
+key down
+key center
+expect contacts/editor
+type 5550100
+key soft_left
+expect contacts/contact-edit
+key down
+key up
+key center
+expect contacts/contact-edit+sheet
+key down
+key center
+expect contacts/contact-edit+sheet
+shot kind
+key down
+key center
+shot edited
+key soft_right
+expect contacts/contact-edit+dialog
+shot discard
+key soft_right
+key soft_left
+expect contacts/contact+toast
+cfg hold=0
+wait 2500
+cfg hold=1
+shot contact
+key soft_right
+expect contacts/contacts
+
+# A .vcf file. Cancel adds nothing ("Added: 4" below).
+ui contacts open {root}/test/ui/contacts/contacts.vcf
+down soft_left
+expect contacts/contacts-file
+text @contacts.importing
+text 0%
+text @ui.cancel
+down soft_right
+up soft_right
+up soft_left
+expect contacts/contacts
+wait 200
+ui contacts open {root}/test/ui/contacts/contacts.vcf
+expect contacts/contacts-file
+shot import-ask
+key soft_left
+wait 200
+shot import-done
+key soft_right
+expect contacts/contacts
+shot list
+ui contacts open {root}/test/ui/contacts/contacts.vcf
+key soft_left
+wait 200
+shot import-again
+key soft_right
+ui contacts open {root}/test/ui/contacts.walk
+key soft_left
+wait 200
+shot import-none
+key soft_right
+
+# Search: 2 is A, B, C and а, б, в, г; the right softkey takes digits back.
+key 2
+shot search
+type 45
+shot search-none
+key soft_right
+key soft_right
+key soft_right
+expect contacts/contacts
+type 555
+shot search-number
+key soft_right
+key soft_right
+key soft_right
+key down
+key center
+expect contacts/contact
+shot contact-full
+key center
+expect contacts/contact+sheet
+shot number-sheet
+key center
+saw dial +79161234567
+status call=dialing number=+79161234567
+expect call
+shot dialing
+status call=ended
+key soft_right
+saw clear
+status call=none
+expect contacts/contact
+key soft_right
+key soft_right
+expect home
+
+# An incoming call, in another form of the number; one nobody has; one withheld.
+status call=incoming number=89161234567
+expect call
+shot incoming
+key soft_right
+saw reject
+status call=none number=
+status call=incoming number=+441234567890
+shot incoming-unknown
+status call=none
+expect home+error             # Missed
+key soft_right
+expect home
+
+# The dialler names the number, and keeps one it doesn't know.
+type 84957654321
+expect dial
+shot dial-known
+key end
+expect home
+type 88125550102
+shot dial-boris
+key end
+type 5550199
+shot dial-unknown
+key down
+expect contacts/contact-add
+shot add
+key down
+key center
+expect contacts/contacts
+shot add-pick
+key 9
+key center
+expect contacts/contact-edit
+key soft_left
+cfg hold=0
+wait 2500
+cfg hold=1
+expect contacts/contacts
+status call=incoming number=5550199
+shot incoming-added
+status call=none
+expect contacts/contacts+error
+shot missed-added
+key soft_right
+expect contacts/contacts
+key end
+expect home
+
+# Messages: arrival, the list, a message, a recipient from the contacts.
+sms +79161234567 Hello
+shot sms-arrived
+cfg hold=0
+wait 2500
+cfg hold=1
+sms 100200300 Code
+sms Anna Hi
+cfg hold=0
+wait 2500
+cfg hold=1
+key center
+key 5
+expect messages/messages
+shot sms-list
+key down
+key down
+key down
+key center
+expect messages/message
+shot sms-view
+key soft_left
+expect messages/message+sheet
+shot sms-options-known
+key soft_right
+key soft_right
+key up
+key center
+expect messages/message
+key soft_left
+shot sms-options-unknown
+key soft_right
+key soft_right
+key up
+key up
+key center
+expect messages/compose
+key center
+expect messages/compose+sheet
+shot sms-to
+key center
+expect messages/contacts
+key down
+key center
+expect messages/contacts+sheet
+key center
+expect messages/compose
+shot sms-compose
+key down
+key center
+expect messages/editor
+type 44
+key soft_left
+key soft_left
+expect messages/compose+dialog
+shot sms-confirm
+key soft_right
+key end
+expect home
+
+# Send message from a contact while a draft is there: it is asked about first.
+key 9:long
+expect speeddial/speed+sheet
+shot speed-sheet
+key center
+expect speeddial/contacts
+key down
+key down
+key center
+expect speeddial/speed
+shot speed
+key soft_right
+expect home
+key send
+key down
+expect contacts/contacts
+type 9
+key center
+expect contacts/contact
+key center
+key down
+key center
+expect messages/compose+dialog
+shot sms-replace
+key soft_left
+expect messages/compose
+shot sms-replaced
+key end
+expect home
+
+# Its own contact, from where it was left.
+key send
+key down
+expect contacts/contact
+
+# A call that can't be made is told as the dialler tells it; one that can has its screen at once.
+status registration=unregistered
+svc telephony refuse ENETUNREACH
+key send
+saw dial 5550199
+expect contacts/contact+error
+text @ui.call_not_registered
+key soft_right
+status registration=gsm-off
+key send
+text @ui.call_gsm_off
+key soft_right
+status registration=registered
+svc telephony refuse 0
+key send
+saw dial 5550199
+expect call
+key soft_right
+saw hangup
+expect contacts/contact
+
+# A number that comes while a contact is edited waits for the end of that.
+key soft_left
+key center
+expect contacts/contact-edit
+key end
+expect home
+type 5550177
+key down
+expect contacts/contact-edit+toast
+key soft_right
+expect contacts/contact-add
+text 5550177
+key soft_right
+expect contacts/contact
+
+# A service code kept in a contact is sent, not called, and its answer comes over Contacts.
+key end
+key star
+type 100
+key hash
+expect dial
+key down
+expect contacts/contact-add
+key center
+expect contacts/contact-edit
+key center
+type 9
+key soft_left
+key soft_left
+cfg hold=0
+wait 2500
+cfg hold=1
+key soft_right
+expect contacts/contacts
+key up                        # W, over Workshop
+key center
+expect contacts/contact
+key send
+saw ussd *100#
+expect ussd
+ussd result Balance:125
+ussd expect Balance:125
+key soft_right
+expect contacts/contact
+key center
+key center
+saw ussd *100#
+expect ussd
+key end
+saw cancel
+expect home
+key send
+key down
+expect contacts/contact
+key soft_left
+key down
+key center
+key soft_left
+expect contacts/contacts
+key center
+expect contacts/contact
+
+# Deleted, and the list in Russian.
+key soft_left
+key down
+key center
+expect contacts/contact+dialog
+shot delete
+key soft_left
+expect contacts/contacts
+key soft_right
+cfg lang=ru
+shot list-ru
+key center
+shot contact-ru
+key soft_left
+key center
+expect contacts/contact-edit
+shot edit-ru

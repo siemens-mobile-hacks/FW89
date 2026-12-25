@@ -135,14 +135,38 @@ struct telephony_pin {
 enum telephony_pin_result_code {
 	TELEPHONY_PIN_OK = 0,     /* the SIM reads on; the registration follows */
 	TELEPHONY_PIN_WRONG = 1,  /* try again; tries: left as the card says, 0 when it does not */
-	TELEPHONY_PIN_BLOCKED = 2, /* the PUK is needed: not something FW89 does yet */
-	TELEPHONY_PIN_ERROR = 3,  /* no verdict: the card did not answer */
+	TELEPHONY_PIN_BLOCKED = 2, /* the PUK is needed: TELEPHONY_EVT_PUK follows */
+	TELEPHONY_PIN_ERROR = 3,  /* no verdict: the card did not answer; tries as for WRONG, because it
+	                             may have counted one. The next entry is the user's */
 	TELEPHONY_PIN_ASKED = 4   /* PIN_REQUIRED begins; tries: left. Not sent when unknown */
 };
 
 struct telephony_pin_result {
 	uint8_t result; /* enum telephony_pin_result_code */
 	uint8_t tries;
+};
+
+/* TELEPHONY_REQ_UNBLOCK: the PUK (8 digits) and the new PIN (4 to 8) the user typed. The reply is
+ * TELEPHONY_REQ_PIN's, and -EPERM when the PIN is not blocked or no PUK try is left. The card's
+ * answer follows as TELEPHONY_EVT_PUK. Nothing sends a PUK again by itself. */
+struct telephony_unblock {
+	char puk[9];
+	char pin[9];
+};
+
+/*
+ * TELEPHONY_EVT_PUK carries struct telephony_pin_result too, about the PUK: TELEPHONY_PIN_OK, the
+ * PIN is the new one; _WRONG with the tries left (0 unknown); _BLOCKED, no try is left and the SIM
+ * is unusable for good; _ERROR, no verdict; _ASKED when the PIN is found or becomes blocked, with
+ * the tries left (0 unknown).
+ */
+
+/* TELEPHONY_EVT_TIME: the time and the zone as the network told them, not judged. */
+struct telephony_time {
+	int64_t utc;     /* seconds since 1970 at mono_ms */
+	int64_t mono_ms; /* CLOCK_MONOTONIC when the message came */
+	int16_t zone_min; /* local time less UTC, daylight saving included */
+	uint8_t has_utc, has_zone;
 };
 
 /* TELEPHONY_REQ_CALL: what to do with a call. text is the number to dial or the DTMF digits.
@@ -173,7 +197,8 @@ enum telephony_call_state {
 	TELEPHONY_CALL_DIALING,  /* outgoing: the number is being called */
 	TELEPHONY_CALL_ALERTING, /* outgoing: the other phone rings */
 	TELEPHONY_CALL_INCOMING, /* the network offers a call */
-	TELEPHONY_CALL_ACTIVE,   /* connected; the UI counts the time from this event */
+	TELEPHONY_CALL_ACTIVE,   /* connected; the UI counts the time from this event. With a cause:
+	                          * the network ended the call and plays its announcement */
 	TELEPHONY_CALL_HELD,     /* connected, on hold */
 	TELEPHONY_CALL_ENDED,    /* over; cause says why, the UI clears it when it showed it */
 	TELEPHONY_CALL_WAITING,      /* a second caller while the first call is active */

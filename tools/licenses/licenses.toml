@@ -267,6 +267,30 @@ files = ["assets/icons/phosphor/LICENSE"]
 when = "regular"
 
 [[component]]
+row = "Tango Icon Theme 0.8.90"
+name = "Tango icons"
+license = "Public domain"
+files = ["assets/icons/packs/tango/LICENSE"]
+
+[[component]]
+row = "Fluent Emoji (flat)"
+name = "Fluent Emoji"
+license = "MIT"
+files = ["assets/icons/packs/fluent-emoji/LICENSE"]
+
+[[component]]
+row = "Lucide 1.96.0 (`lucide-static`)"
+name = "Lucide"
+license = "ISC, MIT"
+files = ["assets/icons/packs/lucide/LICENSE"]
+
+[[component]]
+row = "Pixelarticons 2.4.2"
+name = "Pixelarticons"
+license = "MIT"
+files = ["assets/icons/packs/pixelarticons/LICENSE"]
+
+[[component]]
 row = "Ark Pixel Font 10 px and 12 px (release 2026.11.10), 16 px (2026.09.01), proportional, BDF"
 name = "Ark Pixel Font"
 license = "OFL-1.1"

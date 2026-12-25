@@ -28,6 +28,7 @@ import wave
 from pathlib import Path
 
 import numpy as np
+from PIL import Image
 
 VIDTOOL = os.environ.get('VIDTOOL', '')
 AMRTOOL = os.environ.get('AMRTOOL', '')
@@ -251,6 +252,55 @@ class Engine(unittest.TestCase):
                 # differences add a little.
                 self.assertLess(d.mean(), 2.5, name)
                 self.assertLess(np.percentile(d, 99.9), 24, name)
+
+    def pictures(self, name, mode, **save):
+        """A Motion JPEG AVI of 20 pictures, their levels rising from left to right."""
+        ramp = np.tile(np.linspace(0, 255, 160).astype(np.uint8), (120, 1))
+        image = Image.fromarray(ramp).convert(mode)
+        jpegs = WORK / f'{name}-jpeg'
+        jpegs.mkdir(exist_ok=True)
+        for i in range(20):
+            image.save(jpegs / f'{i:02}.jpg', quality=95, **save)
+        path = WORK / f'{name}.avi'
+        ffmpeg('-framerate', '25', '-i', str(jpegs / '%02d.jpg'), '-c', 'copy', str(path))
+        return path, ramp
+
+    def test_gray(self):
+        path, ramp = self.pictures('gray', 'L')
+        kv, got = self.frames(path)
+        self.assertEqual((kv['pix_fmt'], len(got)), ('gray', 20))
+        want = np.repeat(ramp[..., None], 3, axis=2).astype(int)
+        self.assertLess(np.abs(got - want).max(), 12)
+        # Turned and scaled, and H.265's, which has video levels
+        _, turned = self.frames(path, 120, 160, 1)
+        np.testing.assert_array_equal(turned, np.rot90(got, axes=(1, 2)))
+        _, small = self.frames(path, 101, 77)
+        self.assertLess(np.ptp(small, axis=3).max(), 8)
+        clip = WORK / 'gray.mp4'
+        ffmpeg('-i', str(path), '-vf', 'scale=out_range=tv', '-c:v', 'libx265', '-pix_fmt', 'gray',
+               '-color_range', 'tv', '-crf', '4', str(clip))
+        kv, got = self.frames(clip)
+        self.assertEqual((kv['pix_fmt'], len(got)), ('gray', 20))
+        self.assertLess(np.abs(got - want).max(), 16)
+
+    def test_rgb_refused(self):
+        """Planar RGB isn't converted: an error at the open or the first picture, never a clip
+        that plays black."""
+        clips = [self.pictures('rgb', 'RGB', keep_rgb=True)[0]]
+        for codec, ext in (('libx264rgb', 'mkv'), ('libx265', 'mp4')):
+            clip = WORK / f'rgb-{codec}.{ext}'
+            ffmpeg('-f', 'lavfi', '-i', 'testsrc2=size=160x120:rate=25:duration=1', '-c:v', codec,
+                   '-pix_fmt', 'gbrp' if codec == 'libx265' else 'rgb24', str(clip))
+            clips.append(clip)
+        for clip in clips:
+            with self.subTest(clip.name):
+                r, kv = run('frames', clip, WORK / 'rgb.raw')
+                self.assert_clean(r)
+                if r.returncode:
+                    self.assertEqual(r.returncode, ENOTSUP, r.stdout)
+                else:
+                    self.assertEqual((kv['failed'], kv['frames'], kv['pix_fmt']),
+                                     ('1', '0', 'gbrp'))
 
     def test_convert_presets(self):
         source = WORK / 'portrait.mkv'
@@ -1126,7 +1176,115 @@ class Engine(unittest.TestCase):
         self.assertGreaterEqual(frames[-1][1], 3900)
         self.assertGreater(frames[-1][0], 3500)
 
+    def test_sound_back_after_a_call(self):
+        # A call takes audiod's track while the video is paused: Play brings the sound back.
+        path = make_clip('mp4-h264-baseline-aac', seconds=6, size='176x144', flashes=True)
+        kv, _, frames = self.play(path, '--away', '2500', '-', name='away-call')
+        self.assertEqual(kv['back_sound'], '1')
+        self.assertGreater(int(kv['back_frames']), int(kv['out_rate']) // 2)
+        self.assertEqual((kv['sound_at_end'], kv['state']), ('1', '2'))
+        self.assertGreaterEqual(frames[-1][1], 5900)
+
+    def test_goes_on_after_a_ringtone(self):
+        # An alarm pauses the sound: the picture waits with it and both go on, unless the video
+        # was paused meanwhile.
+        path = make_clip('mp4-h264-baseline-aac', seconds=6, size='176x144', flashes=True)
+        kv, _, frames = self.play(path, '--ring', '1500', '800', name='ring')
+        self.assertEqual((kv['ring_paused'], kv['ring_on'], kv['ring_kept']), ('1', '1', '1'))
+        self.assertEqual((kv['sound_at_end'], kv['state']), ('1', '2'))
+        self.assertGreaterEqual(frames[-1][1], 5900)
+
+    def test_play_leaves_music_alone(self):
+        # Music started while the video was paused plays on; once it has stopped, Play brings the
+        # video's sound back.
+        path = make_clip('mp4-h264-baseline-aac', seconds=6, size='176x144', flashes=True)
+        music = WORK / 'away-music.wav'
+        ffmpeg('-f', 'lavfi', '-i', 'sine=frequency=300:duration=20', str(music))
+        kv, _, frames = self.play(path, '--away', '1500', music, name='away-music')
+        self.assertEqual((kv['away_sound'], kv['away_kept']), ('0', '1'))
+        self.assertEqual(kv['back_sound'], '1')
+        self.assertEqual((kv['sound_at_end'], kv['state']), ('1', '2'))
+        self.assertGreaterEqual(frames[-1][1], 5900)
+
+    def part(self, name, seconds, rate, offset, codec='aac', gop=25, ext='ts'):
+        """A part of a joined MPEG stream, flashing and beeping, its times from offset s."""
+        path = WORK / f'{name}.{ext}'
+        ffmpeg('-f', 'lavfi', '-i',
+               f'color=black:s=176x144:r=25:d={seconds},format=yuv420p,'
+               "drawbox=c=white:t=fill:enable='between(mod(t\\,1)\\,0.5\\,0.535)'",
+               '-f', 'lavfi', '-i',
+               "aevalsrc='if(between(mod(t\\,1)\\,0.5\\,0.55)\\,0.8*sin(2*PI*1000*t)\\,0)'"
+               f':s={rate}:d={seconds}', '-c:v', 'libx264' if ext == 'ts' else 'mpeg2video',
+               '-g', str(gop), '-sc_threshold', '0', '-c:a', codec, '-ar', str(rate), '-output_ts_offset', str(offset), str(path))
+        return path
+
+    def joined(self, name, *parts):
+        path = WORK / f'{name}{parts[0].suffix}'
+        path.write_bytes(b''.join(p.read_bytes() for p in parts))
+        return path
+
+    def check_joined(self, name, path, seconds):
+        """Every flash of the clip is shown with its beep, and the picture plays to the end."""
+        kv, wav, frames = self.play(path, '--limit', str(seconds * 2000 + 10000), name=name)
+        self.assertEqual((kv['sound_at_end'], kv['state']), ('1', '2'))
+        self.assertGreaterEqual(len(frames), seconds * 25 * 0.9)
+        self.assertAlmostEqual(frames[-1][1], seconds * 1000, delta=400)
+        rate, beeps = beep_onsets(wav)
+        self.assertEqual(len(beeps), seconds)
+        bright = [f for f in frames if f[3] > 128]
+        flashes = [f for i, f in enumerate(bright) if not i or f[0] - bright[i - 1][0] > 300]
+        self.assertEqual(len(flashes), seconds, flashes)
+        errs = [f[2] * 1000 / rate - b * 1000 / rate for f, b in zip(flashes, beeps)]
+        self.assertLess(max(map(abs, errs)), 150, errs)
+        return kv
+
+    def test_sound_format_changes(self):
+        # audiod plays one format a track: at a new rate the engine opens a new one.
+        for codec in ('aac', 'libmp3lame'):
+            with self.subTest(codec):
+                a = self.part(f'rate-a-{codec}', 4, 44100, 0, codec)
+                b = self.part(f'rate-b-{codec}', 6, 48000, 4, codec)
+                path = self.joined(f'rates-{codec}', a, b)
+                kv, _, frames = self.play(path, '--limit', '25000', name=f'rates-{codec}')
+                self.assertEqual((kv['sound_at_end'], kv['state']), ('1', '2'))
+                self.assertAlmostEqual(frames[-1][1], 10000, delta=400)
+                self.assertGreaterEqual(len(frames), 225)
+                self.assertAlmostEqual(int(kv['out_frames']) / int(kv['out_rate']), 10, delta=1)
+
+    def test_times_start_again(self):
+        # Two recordings joined: the second one's times start at 0 again.
+        for ext, codec in (('ts', 'aac'), ('mpg', 'ac3')):
+            with self.subTest(ext):
+                a = self.part('again-a', 4, 44100, 0, codec, ext=ext)
+                b = self.part('again-b', 6, 44100, 0, codec, ext=ext)
+                self.check_joined(f'again-{ext}', self.joined('again', a, b), 10)
+
+    def test_times_jump(self):
+        a, b = self.part('jump-a', 4, 44100, 0), self.part('jump-b', 6, 44100, 5000)
+        self.check_joined('jump', self.joined('jump', a, b), 10)
+
+    def test_paused_seek_long_gop(self):
+        # A transport stream's seek can land just after a key frame: the next one is 250 on.
+        path = self.part('longgop', 30, 44100, 0, gop=250)
+        kv, _, _ = self.play(path, '--pseek', '12500', name='longgop')
+        self.assertGreaterEqual(int(kv['pseek_shown']), 1)
+
     # --- Damaged files ----------------------------------------------------------------------
+
+    def test_failed_video_stops_the_sound(self):
+        # Zeroed packets in the middle: the picture fails while audiod still holds sound.
+        whole = WORK / 'hole-whole.mp4'
+        ffmpeg('-f', 'lavfi', '-i', 'testsrc2=s=320x240:r=25:d=30', '-f', 'lavfi', '-i',
+               'sine=880:r=44100:d=30', '-c:v', 'libx264', '-g', '50', '-bf', '0', '-b:v', '300k',
+               '-c:a', 'aac', '-b:a', '96k', str(whole))
+        data = bytearray(whole.read_bytes())
+        a, b = len(data) * 4 // 10, len(data) * 6 // 10
+        data[a:b] = bytes(b - a)
+        path = WORK / 'hole.mp4'
+        path.write_bytes(data)
+        kv, _, _ = self.play(path, '--limit', '40000', name='hole')
+        self.assertEqual(kv['state'], '3')
+        self.assertNotEqual(kv['audiod_state'], '1')
 
     def survive(self, path):
         r, _ = run('frames', path, WORK / 'damaged.raw', timeout=120)

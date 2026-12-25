@@ -1,0 +1,7 @@
+Upstream:  https://github.com/lucide-icons/lucide (Lucide, ISC; the icons from Feather MIT: see LICENSE)
+Package:   lucide-static 1.96.0
+Tarball:   https://registry.npmjs.org/lucide-static/-/lucide-static-1.96.0.tgz
+SHA-256:   55faf332b704730797ac13af8158324f35ac6e700076f9850c537d342a21ee58
+Taken:     2026-12-24, files icons/<name>.svg
+           for the names in ../packs.toml. The sheets N.png are drawn from them (tools/ui/icon_packs.py --render).
+Changes:   none. tools/ui/icon_packs.py --vendor lucide <unpacked package>/icons repeats the copy.

@@ -94,8 +94,10 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / 'tools'))
 sys.path.insert(0, str(ROOT / 'tools/boardgen'))
 import boardgen as board_images  # noqa: E402
+import image_files  # noqa: E402
 if __package__:
     from . import apps_image
 else:
@@ -1075,11 +1077,29 @@ def empty_data_args(board, flashmap):
 
 
 def default_packages(board, debug):
-    """The image's default packages (D131): its apps built as packages, OUT/packages/*.elf, *.so and
-    *.pkg89 (those with licence texts) of the image that carries BOARD, preinstalled by the
-    flasher."""
+    """The image's default packages (D131): its apps built as packages, those OUT/packages lists
+    (.elf, .so, and .pkg89 with licence texts) of the image that carries BOARD, preinstalled by
+    the flasher."""
     out = out_dir(image_for(board) if board in BOARDS else board, debug)
-    return sorted(p for p in (out / 'packages').glob('*') if p.suffix in ('.elf', '.so', '.pkg89'))
+    try:
+        return image_files.default_packages(out / 'packages')
+    except ValueError as e:
+        raise BuildError(e) from e
+
+
+def check_outputs(outputs, inputs):
+    """image_files.check_outputs() as a BuildError."""
+    try:
+        image_files.check_outputs(outputs, inputs)
+    except ValueError as e:
+        raise BuildError(e) from e
+
+
+def apps_files(flashmap, img, pattern):
+    """The apps-area files write_apps_image() makes for the core image IMG."""
+    spans = apps_image.apps_spans(flashmap, img.stat().st_size)
+    return [apps_image.file_name(pattern, n, s, flashmap['flash']['base'])
+            for n, (s, _) in enumerate(apps_image.apps_runs(spans), 1)]
 
 
 def make_flash(board, debug, config, base, data_dir=None, flash=None,
@@ -1096,6 +1116,15 @@ def make_flash(board, debug, config, base, data_dir=None, flash=None,
         flash = Path(flash).resolve()
         flash.parent.mkdir(parents=True, exist_ok=True)
         data_img = flash.with_name(f'{flash.stem}-data.img')
+    outputs = [flash, install_out]
+    if data_dir:
+        outputs.append(data_img)
+    if apps_out or packages:
+        fmap = json.loads((out / 'gen/flashmap.json').read_text())
+        pattern = str(Path(apps_out).resolve()) if apps_out else str(flash.with_name(f'{flash.stem}-apps{{n}}.bin'))
+        outputs += apps_files(fmap, img, pattern)
+    check_outputs(outputs,
+                  [base, img, data_dir, *packages, *(ROOT / other.partition('=')[2] for other in also)])
     data = []
     if data_dir:
         data = ['--data-image', make_data_image(board, debug, Path(data_dir), data_img)]
@@ -1108,8 +1137,6 @@ def make_flash(board, debug, config, base, data_dir=None, flash=None,
          '--image', img, '--out', flash] + data + extra)
     log(f'{flash.relative_to(ROOT) if flash.is_relative_to(ROOT) else flash}')
     if apps_out or packages:
-        fmap = json.loads((out / 'gen/flashmap.json').read_text())
-        pattern = str(Path(apps_out).resolve()) if apps_out else str(flash.with_name(f'{flash.stem}-apps{{n}}.bin'))
         files = write_apps_image(fmap, img, pattern, flash.read_bytes(), packages, package_shift)
         if packages:
             # The emulator's flash gets the packages too: each apps file written at its start.
@@ -1206,12 +1233,15 @@ def cmd_flash(a):
             if not image.is_file():
                 raise BuildError('S66: run fw89.py build --board sgold-132x176 first')
             target = (a.out or out / 'flash.bin').resolve()
-            target.parent.mkdir(parents=True, exist_ok=True)
-            run([sys.executable, ROOT / 'tools/sgold/full.py', '--board', board,
-                 '--base', base_for(board, a.base), '--image', image, '--out', target])
-            log(f'{target}')
+            base = base_for(board, a.base)
             packages = [*(a.package or ()),
                         *([] if a.no_default_packages else default_packages('sgold-132x176', False))]
+            apps = apps_image.file_name(a.apps_out, 1, SGOLD_APPS_START) if a.apps_out else None
+            check_outputs([target, apps], [base, image, *packages])
+            target.parent.mkdir(parents=True, exist_ok=True)
+            run([sys.executable, ROOT / 'tools/sgold/full.py', '--board', board,
+                 '--base', base, '--image', image, '--out', target])
+            log(f'{target}')
             if a.apps_out or packages:
                 write_sgold_apps(image, target, a.apps_out, packages)
             continue
@@ -1230,6 +1260,7 @@ def cmd_mkdata(a):
         return
     if not a.out:
         raise BuildError('mkdata: --out FILE, or --empty')
+    check_outputs([a.out], [a.dir])
     make_data_image(a.board, a.debug, Path(a.dir) if a.dir else None, Path(a.out).resolve())
 
 

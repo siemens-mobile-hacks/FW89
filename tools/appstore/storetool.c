@@ -66,6 +66,13 @@ static int erase(void *ctx, uint32_t addr) {
 	return -EINVAL; /* never needed: the kit starts from an erased area */
 }
 
+/* The image is the area's exact bytes: what reads all FF is erased. */
+static int blank(void *ctx, uint32_t addr) {
+	(void)ctx;
+	(void)addr;
+	return 1;
+}
+
 static int resolve_core(void *ctx, const char *name, int kind, struct elfload_symbol *out) {
 	(void)ctx;
 	bool firmware = kind & APPSTORE_FIRMWARE;
@@ -143,7 +150,8 @@ static int emit(struct appstore *s, const char *name, const char *out) {
 
 int main(int argc, char **argv) {
 	const char *core = NULL, *image = NULL;
-	struct appstore_flash fl = {.map = map, .program = program, .erase = erase};
+	struct appstore_flash fl = {.map = map, .program = program, .erase = erase,
+	        .blank = blank};
 	struct appstore_env env = {.resolve_core = resolve_core,
 	        .abi = abi,
 	        .map_data = map_data,

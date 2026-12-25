@@ -4,8 +4,8 @@ cfg noanim=1 hold=1 clock=14:41 date=2026-12-06 lang=en theme=dark
 status batt=76 card=1 play=none charging=0 locked=0
 key center
 key star
-shot menu
-key 3
+shot-frame menu
+ui app-open calculator
 expect calculator/calc
 key 2
 key left
@@ -22,7 +22,7 @@ shot extended
 key end
 key center
 key star
-key 4
+ui app-open calendar
 expect calendar/calendar
 shot month
 # Restore the selection across a week and a month without leaving stale cells.
@@ -49,8 +49,8 @@ expect calendar/agenda
 shot saved
 key soft_right
 key soft_right
-expect menu
-key 4
+expect home
+ui app-open calendar
 expect calendar/calendar
 key center
 expect calendar/agenda
@@ -58,50 +58,48 @@ shot saved
 key end
 key center
 key star
-key 5
+ui app-open notes
+expect notes/notes
+shot notes-empty
+key center
+expect notes/editor
+key soft_left                 # Cancel
 expect notes/notes
 key soft_left
 expect notes/editor
 key 2
 key 3
 key send
-key down
-key center
+key 5                       # Select all
 shot selected
 key send
-key down
-key down
-key center
+key 2                       # Copy
 key send
-key down
-key down
-key down
-key down
-key center
+key 3                       # Paste
 key center
 expect notes/notes
 shot notes
 key soft_right
-expect menu
-key 5
+expect home
+ui app-open notes
 expect notes/notes
 shot notes
 key end
 key center
 key star
-key 6
+ui app-open converter
 expect converter/converter
 shot converter
 key end
 key center
 key star
-key 7
+ui app-open date_calc
 expect date_calc/date-calc
 shot dates
 key end
 key center
 key star
-key 8
+ui app-open stopwatch
 expect stopwatch/stopwatch
 shot watch
 key center
@@ -112,10 +110,7 @@ key soft_left
 key center
 expect stopwatch/laps
 key soft_right
-key end
-key center
-key star
-key 9
+ui app-open countdown
 expect countdown/countdown
 shot timer
 key center
@@ -125,11 +120,7 @@ key down
 key center
 expect countdown/countdown
 shot timer
-key end
-key center
-key star
-key up
-key center
+ui app-open world_time
 expect world_time/world-time
 key soft_left
 expect world_time/cities

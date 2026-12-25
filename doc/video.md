@@ -9,7 +9,8 @@ engine in `services/video`, which runs FFmpeg 9.1's demuxers and video decoders
 (`third_party/ffmpeg`, LGPL-2.1-or-later; its local patches are listed in
 [PROVENANCE](../third_party/ffmpeg/PROVENANCE)). Files opens videos in it. FFmpeg can be in the
 image or a library package ([apps-store.md](apps-store.md)); without either an open returns
-`-ENOPKG`.
+`-ENOPKG`, and Video says whether FFmpeg is missing, not for this FW89, short of memory or held by an
+installation.
 
 **Reading the numbers here.** Unless a line says *handset*, a measurement is from the emulator with
 `PMB887X_MEMORY_TIMING=1`. The emulator's ARM is faster than the phone's: the working estimate is
@@ -26,7 +27,8 @@ overloaded on a phone.
 | Sound, decoded by the player | Opus, Vorbis, FLAC, AC-3, PCM (8 to 32-bit, float, A-law, µ-law, DVD, Blu-ray), ADPCM (IMA, MS, QuickTime, Flash) |
 
 - **Refused:** 10-bit H.264 and HEVC, 8-bit Microsoft Video 1, VP9, AV1 and WMV (*This video's
-  format isn't supported*); a picture over 2048 × 2048 pixels or too large for the memory (*Video
+  format isn't supported*), and RGB pictures in MJPEG, H.264 or HEVC, which may show only at the first
+  picture: playback ends there with the same message (`VIDEO_FAILED`); a picture over 2048 × 2048 pixels or too large for the memory (*Video
   too large*, see [Memory](#memory)).
 - **Played silently**, on the system clock, with the toast *No sound: <codec>*: MP2, E-AC-3, DTS,
   TrueHD, WMA, ALAC, and AAC with more than two channels.
@@ -55,12 +57,19 @@ overloaded on a phone.
 - **Seeking** goes to the key frame at or before the time and restarts the sound as a new feed. A
   Matroska or AVI file may mark every H.263 packet as a key frame, so the engine reads the picture
   type itself (PTYPE or PLUSPTYPE): starting on a predicted picture shows garbage until the next
-  key frame.
+  key frame. The search for the first picture ends after 5 s or at the next command.
+- **Joined MPEG streams** (TS and PS): when a stream's decoding times go back by more than 1 s, or
+  ahead by more than 3 s without the other stream being there, the file is taken as two recordings
+  joined. The later times are shifted to go on where the earlier ones ended, by the same amount for
+  picture and sound. The sound sets the shift, because a feed plays without gaps. A seek keeps the
+  shift for times after the join; before it the file's own times count again. The length shown
+  is still FFmpeg's, from the file's first and last times: it can be too short or far too long.
 - **AVI timestamps:** the AVI demuxer gives B-frames their decoding time and leaves the others
   without one. If the first packet after a start or seek has no time, every packet's decoding time
   joins the calibration, and once a packet with a time appears the first offset holds.
 - **Leaving the player** for another app closes the file; coming back opens it again, paused at the
   same position. A call and unplugging the headset pause the video, and it stays paused.
+  An alarm or a message's tone pauses it too, but it goes on after that, as music does.
 - **The FFmpeg package** is opened with the first video and closed after the last. Meanwhile the
   store can't write to it.
 - **Profiles and levels** in Info come from `services/video/src/profile.c`, because FFmpeg's
@@ -86,7 +95,14 @@ and the file is read once.
 - **Start:** if the sound's read-ahead is full before the first video packet arrives, the sound
   starts alone and the first picture waits for its time. A shorter sound-only beginning is skipped:
   playback starts at the first picture.
-- **Another client that takes audiod** leaves the video playing silently on the system clock.
+- **Another client that takes audiod**, or a call, leaves the video playing silently on the system
+  clock. The next Play or seek starts the sound again with a new feed, Play from the key frame at or
+  before the position, unless another app's track is playing or audiod refuses it (a call).
+- **A new sample rate or profile** in the middle of a transport stream's AAC or MP3: audiod plays one
+  format a track, so the feed plays out and a new one starts. Three packets in a row must agree; a
+  single different one is damage and is left out. If audiod stops for another reason, the picture
+  plays on without sound.
+- **A video that fails** pauses its track, so the sound doesn't play on.
 - **Reserves:** a feed keeps 600 ms of PCM ahead before audiod lowers its decoder's priority (a
   music file 300 ms). Sound the engine decodes itself runs 150 ms ahead of the picture, or 300 ms at
   rates up to 22.05 kHz, for 32 kHz H.263 at 25 fps and more, and for H.263 whose decode takes 65 %
@@ -155,6 +171,7 @@ key frame. With keys 5 to 10 s apart that is a long hold; a key every 1 to 2 s a
 - **Fit:** the scaler (`services/video/src/scale.c`, `scale_armv5te.S`) fits the picture into the
   view with its pixel aspect, by nearest neighbour from pixel centres, BT.601 to RGB565. It has fast
   paths for the native size, 3:2, 2×, a 4:3 reduction, a quarter turn at native size and RGB555.
+  Gray pictures go through it as 4:2:0 with one neutral chroma line.
 - **Full screen** (`#`) turns a landscape picture a quarter counter-clockwise, as the stock player
   does ([hw/stock-video-rotation.md](hw/stock-video-rotation.md)), and a square one too, which the
   stock doesn't; portrait pictures stay upright. The time and progress bar appear only while

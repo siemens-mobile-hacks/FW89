@@ -21,6 +21,9 @@ static void stop_flash_writes(void) {
 }
 
 void power_off(void) {
+#ifndef FW89_RAMBOOT
+	power_charge_end();
+#endif
 	stop_flash_writes();
 	hal_log(HAL_LOG_INFO, "power: off");
 #ifndef FW89_S66_RAM_LIGHT

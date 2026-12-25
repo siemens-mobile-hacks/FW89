@@ -22,9 +22,9 @@ extern "C" {
 /*
  * Decodes the picture at path and scales it to cover w x h: centre-cropped to that aspect,
  * area-averaged down (nearest up for a smaller picture), RGB565 little endian into out (w * h
- * pixels). bg (0xRRGGBB) is under transparent pixels. A baseline JPEG or a PNG within the limits
- * goes through the cover-art decoders; the rest (progressive JPEG, larger PNG, GIF, WebP, BMP,
- * ...) through mediad/picture.h's. Returns 0 or a negative MDT_ERR_* (mediad/thumbs.h): MISSING
+ * pixels), upright by a JPEG's Exif orientation. bg (0xRRGGBB) is under transparent pixels.
+ * A baseline JPEG or a PNG within the limits goes through the cover-art decoders; the rest
+ * (progressive JPEG, larger PNG, GIF, WebP, BMP, ...) through mediad/picture.h's. Returns 0 or a negative MDT_ERR_* (mediad/thumbs.h): MISSING
  * for no file, DECODE for no picture it can decode, TOO_BIG past mediad/picture.h's limits.
  */
 int mdi_fit_file(const char *path, uint16_t w, uint16_t h, uint32_t bg, uint16_t *out);

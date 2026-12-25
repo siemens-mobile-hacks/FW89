@@ -5,7 +5,8 @@ import java.util.Vector;
 import fw89.midp.Keys;
 
 /* FW89's choice group (doc/java.md): the choices one below the other, each with a radio
-   button (EXCLUSIVE, POPUP) or a check box (MULTIPLE); Fire toggles the focused one. */
+   button (EXCLUSIVE, POPUP) or a check box (MULTIPLE); up and down move the mark in the group,
+   Fire toggles the marked one. */
 public class ChoiceGroup extends Item implements Choice {
 	private final Vector fonts = new Vector();
 	Vector strings = new Vector(), images = new Vector(), selected = new Vector();
@@ -33,7 +34,15 @@ public class ChoiceGroup extends Item implements Choice {
 		images.addElement(imagePart);
 		fonts.addElement(null);
 		selected.addElement(first() ? Boolean.TRUE : Boolean.FALSE);
+		added();
 		return strings.size() - 1;
+	}
+
+	/* The first choice makes the group one that takes its form's focus. */
+	private void added() {
+		if (form != null)
+			form.itemFocusable(this);
+		repaint();
 	}
 
 	/* The first element of a group that selects one is it. */
@@ -46,7 +55,7 @@ public class ChoiceGroup extends Item implements Choice {
 		images.insertElementAt(imagePart, elementNum);
 		fonts.insertElementAt(null, elementNum);
 		selected.insertElementAt(first() ? Boolean.TRUE : Boolean.FALSE, elementNum);
-		repaint();
+		added();
 	}
 
 	public void delete(int elementNum) {
@@ -162,43 +171,53 @@ public class ChoiceGroup extends Item implements Choice {
 		return strings.size() > 0 || super.focusable();
 	}
 
+	/* Where choice i's text starts, behind its button and its image. */
+	private int textLeft(int i) {
+		Image img = (Image)images.elementAt(i);
+		return 14 + (img == null ? 0 : img.getWidth() + 2);
+	}
+
 	private int textHeight(int i, int w) {
 		Graphics measure = Item.dummyGraphics();
 		Font saved = measure.getFont();
 		measure.setFont(getFont(i));
-		int h = Screen.drawWrapped(measure, getString(i), 0, 0, w - 16, Integer.MAX_VALUE);
+		int h = Screen.drawWrapped(measure, getString(i), 0, 0, w - textLeft(i), Integer.MAX_VALUE);
 		measure.setFont(saved);
 		return h;
 	}
 
-	int rowHeight(int w) {
-		int h = 0;
-		for (int i = 0; i < strings.size(); i++) {
-			int rh = textHeight(i, w);
-			Image img = (Image)images.elementAt(i);
-			if (img != null)
-				rh = Math.max(rh, img.getHeight());
-			h += rh;
-		}
-		return h;
+	int rowHeight(int i, int w) {
+		Image img = (Image)images.elementAt(i);
+		return img == null ? textHeight(i, w) : Math.max(textHeight(i, w), img.getHeight());
+	}
+
+	/* Where choice i starts, from the item's top. */
+	int rowTop(int i, int w) {
+		int y = labelHeight(null, w);
+		for (int k = 0; k < i; k++)
+			y += rowHeight(k, w);
+		return y;
 	}
 
 	int height(Form form, int w) {
-		return labelHeight(form, w) + rowHeight(w) + 2;
+		return rowTop(strings.size(), w) + 2;
 	}
 
-	int choice; /* the focused choice while the item is the form's focus */
+	int choice; /* the marked choice while the item is the form's focus */
+
+	/* The marked choice, after deletions too. */
+	int marked() {
+		return choice >= 0 && choice < strings.size() ? choice : 0;
+	}
 
 	void paint(Form form, Graphics g, int x, int y, int w, boolean focused) {
 		if (label != null)
 			y = Screen.drawWrapped(g, label, x, y, w, Integer.MAX_VALUE);
 		Font f = g.getFont();
 		for (int i = 0; i < strings.size(); i++) {
-			int rh = textHeight(i, w);
+			int rh = rowHeight(i, w);
 			Image img = (Image)images.elementAt(i);
-			if (img != null)
-				rh = Math.max(rh, img.getHeight());
-			if (focused && i == choice) {
+			if (focused && i == marked()) {
 				g.setColor(0xd0e0ff);
 				g.fillRect(x, y, w, rh);
 			}
@@ -212,11 +231,9 @@ public class ChoiceGroup extends Item implements Choice {
 					g.fillRect(x + 4, y + 3, 3, 3);
 				}
 			}
-			int tx = x + 14;
-			if (img != null) {
-				g.drawImage(img, tx, y, Graphics.TOP | Graphics.LEFT);
-				tx += img.getWidth() + 2;
-			}
+			int tx = x + textLeft(i);
+			if (img != null)
+				g.drawImage(img, x + 14, y, Graphics.TOP | Graphics.LEFT);
 			g.setFont(getFont(i));
 			Screen.drawWrapped(g, (String)strings.elementAt(i), tx, y, x + w - tx, rh);
 			y += rh;
@@ -226,10 +243,9 @@ public class ChoiceGroup extends Item implements Choice {
 
 	boolean key(Form form, int type, int keyCode, int game) {
 		int n = strings.size();
-		if (type != 1 || n == 0)
+		if (type != 1 && type != 3 || n == 0)
 			return false;
-		if (choice < 0 || choice >= n)
-			choice = 0;
+		choice = marked();
 		if (game == Canvas.UP && choice > 0) {
 			choice--;
 			return true;
@@ -238,8 +254,8 @@ public class ChoiceGroup extends Item implements Choice {
 			choice++;
 			return true;
 		}
-		if (game == Canvas.FIRE || keyCode == Keys.softLeft()) {
-			if (type == MULTIPLE)
+		if (type == 1 && (game == Canvas.FIRE || keyCode == Keys.softLeft())) {
+			if (this.type == MULTIPLE)
 				setSelectedIndex(choice, !isSelected(choice));
 			else
 				setSelectedIndex(choice, true);

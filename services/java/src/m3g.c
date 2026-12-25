@@ -1299,8 +1299,12 @@ static void edge_start(
 	*x = (int64_t)xa * 4096 + ((int64_t)(y * 16 + 8 - ya) * *dx >> 4);
 }
 
-static inline int32_t clampc(int32_t v) {
-	return v<0 ? 0 : v>(255 << 16) + 0xffff ? (255 << 16) + 0xffff : v;
+/* v at a row's first pixel, moved so that it stays in 0..max to the last one, step * n further on:
+   the steps are rounded and leave the range of the vertices by a little on a long row. */
+static inline int32_t row_start(int32_t v, int32_t step, int n, int32_t max) {
+	v = v < 0 ? 0 : v > max ? max : v;
+	int64_t end = v + (int64_t)step * n;
+	return end < 0 ? (int32_t)(v - end) : end > max ? (int32_t)(v - (end - max)) : v;
 }
 
 /* One triangle of projected vertices; flat is the vertex whose colour a flat one takes. */
@@ -1521,8 +1525,10 @@ static void triangle(
 			a[A_Z] = 0;
 		if (gouraud) {
 			for (int k = A_R; k <= A_A; k++)
-				a[k] = clampc(a[k]);
+				a[k] = row_start(a[k], gx[k], xe - xs - 1, (255 << 16) + 0xffff);
 		}
+		if (P.fog)
+			a[A_F] = row_start(a[A_F], gx[A_F], xe - xs - 1, (256 << 16) + 0xffff);
 		if (c->ntex == 0)
 			untextured(&P, y, xs, xe, a, gx);
 		else

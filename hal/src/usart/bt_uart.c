@@ -171,8 +171,11 @@ static bool handshake(uint8_t b) {
 	h4.type = b;
 	h4.header = b == 2 ? 4 : b == 3 ? 3 : b == 4 ? 2 : 0;
 	h4.lost = !h4.header;
-	if (!h4.lost)
+	if (!h4.lost) {
+		if (peer == WAKING) /* it may skip the WAKE_ACK */
+			hal_sem_post(&peer_awake);
 		peer = AWAKE;
+	}
 	return false;
 }
 
@@ -493,8 +496,8 @@ int hal_bt_open(void) {
 
 /* Claims the line for a packet, the controller awake. */
 static int begin_write(void) {
-	hal_sem_timedwait(&peer_awake, 0); /* an answer that came after its timeout */
 	for (unsigned i = 0; ; i++) {
+		hal_sem_timedwait(&peer_awake, 0); /* an answer that came after its timeout */
 		hal_irqstate_t flags = hal_irq_save();
 		bool ready = peer == AWAKE;
 		if (ready) {
@@ -509,7 +512,7 @@ static int begin_write(void) {
 			return 0;
 		if (i == WAKE_TRIES) {
 			hal_bt_dump("wake");
-			return -ETIMEDOUT;
+			return fault = -EIO;
 		}
 		hal_sem_timedwait(&peer_awake, WAKE_MS);
 	}
@@ -567,7 +570,7 @@ static int write_packet(const uint8_t *data, size_t size, bool use_irq) {
 			if (hal_stm_us() - start >= STALL_US) {
 				hal_log(HAL_LOG_ERR, "bt: tx stalled at byte %u of %u", (unsigned)i, (unsigned)size);
 				hal_bt_dump("tx");
-				return -ETIMEDOUT;
+				return fault = -EIO;
 			}
 			hal_udelay(20);
 		}

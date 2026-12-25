@@ -194,9 +194,9 @@ start_min_mv = 3200
 # The stock firmware's FFS volumes where the phone keeps them (doc/hw/nor-flash.md, "The stock
 # file system"): a RAM boot mounts them and may program and erase their blocks and nothing else
 # (D38, amended 2026-12-11). ids: what the volume's index holds in the phone's drive table (F14),
-# a record past it stops the phone; records: index slots a block (default 128); first: the block
-# the phone's table lists first, the order of the mount's scan (W4); chunk: the piece size its
-# record 0 gives.
+# a record past it stops the phone; records: index room for each block (default: by size); first:
+# the block the phone's table lists first, the order of the mount's scan (W4); chunk: the piece
+# size its record 0 gives.
 
 # Its two runs as one; the phone's table lists 0xA2000000 first.
 [[stock_ffs]]

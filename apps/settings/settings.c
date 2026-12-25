@@ -15,7 +15,7 @@
 
 /* --- Values --------------------------------------------------------------------------------- */
 
-#define SYS_COUNT (FW89_SYS_T9_NEXT + 1)
+#define SYS_COUNT (FW89_SYS_TIME_AUTO + 1)
 
 /* The running clock's caps (D65), fastest first. */
 #if defined(FW89_SGOLD_FULL)
@@ -45,6 +45,7 @@ static int32_t vals[SYS_COUNT] = {
         [FW89_SYS_CPU_WIDGET] = 0,
         [FW89_SYS_CPU_MAX_MHZ] = CPU_DEFAULT_MHZ,
         [FW89_SYS_RAM_WIDGET] = 0,
+        [FW89_SYS_TIME_AUTO] = 1,
 };
 static bool setting; /* inside st_set: its own FW89_EV_SETTING needs no reading back */
 
@@ -66,14 +67,18 @@ int st_set(int id, int32_t value) {
 		vals[id] = value;
 	else {
 		load(id);
-		if (id != FW89_SYS_CPU_MAX_MHZ && id < FW89_SYS_T9)
+		if (id != FW89_SYS_CPU_MAX_MHZ && (id < FW89_SYS_T9 || id == FW89_SYS_TIME_AUTO))
 			fw89_error(fw89_tr("settings.save_failed"));
 	}
 	return ret;
 }
 
+static fw89_screen *storage; /* while it is open */
+
 static void on_event(const struct fw89_event *ev, void *ctx) {
 	(void)ctx;
+	if (ev->type == FW89_EV_CARD && storage)
+		fw89_list_refresh(storage);
 	if (ev->type == FW89_EV_SETTING && !setting && ev->u.setting.id < SYS_COUNT)
 		load(ev->u.setting.id);
 }
@@ -173,6 +178,9 @@ static void back_softkeys(fw89_screen *s, bool centre) {
 /* --- Sound ---------------------------------------------------------------------------------- */
 
 enum {
+	S_PROFILE,
+	S_RINGTONE,
+	S_MESSAGE_TONE,
 	S_MEDIA,
 	S_TONES,
 	S_CLICKS,
@@ -191,8 +199,27 @@ static const char *eq_name(int eq) {
 
 static void sound_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	(void)s;
-	static char v[2][12];
+	static char v[2][12], name[2][FW89_NAME_MAX_DATA * 3 + 1];
+	char tone[FW89_RINGTONE_MAX];
 	switch (i) {
+		case S_PROFILE:
+			r->kind = FW89_ROW_DOUBLE;
+			r->icon = FW89_ICON_BELL;
+			r->label = fw89_tr("sound.profile");
+			r->sub = profile_summary();
+			r->tail = FW89_TAIL_NEXT;
+			break;
+		case S_RINGTONE:
+		case S_MESSAGE_TONE:
+			fw89_ringtone_get((int)i - S_RINGTONE, tone, sizeof(tone));
+			fw89_ringtone_name(tone, name[i - S_RINGTONE], sizeof(name[0]));
+			r->kind = FW89_ROW_DOUBLE;
+			r->icon = FW89_ICON_MUSIC_NOTES;
+			r->label = fw89_tr(i == S_RINGTONE ? "sound.tone_call" : "sound.tone_message");
+			r->sub = name[i - S_RINGTONE];
+			r->flags = tone[0] == '/' ? FW89_ROW_DATA2 : 0;
+			r->tail = FW89_TAIL_NEXT;
+			break;
 		case S_MEDIA:
 			slider(r, "settings.media", st_get(FW89_SYS_VOLUME), FW89_VOLUME_MAX, v[0]);
 			break;
@@ -223,7 +250,7 @@ static void sound_build(fw89_screen *s) {
 
 static bool sound_key(fw89_screen *s, const struct fw89_key *k) {
 	unsigned f = fw89_list_focus(s);
-	if (!left_right(k) || f > S_TONES)
+	if (!left_right(k) || (f != S_MEDIA && f != S_TONES))
 		return false;
 	step(s, f == S_MEDIA ? FW89_SYS_VOLUME : FW89_SYS_KEY_TONES, 0, FW89_VOLUME_MAX, k);
 	if (f == S_TONES)
@@ -232,7 +259,13 @@ static bool sound_key(fw89_screen *s, const struct fw89_key *k) {
 }
 
 static void sound_activate(fw89_screen *s, unsigned row) {
-	if (row == S_CLICKS)
+	if (row == S_PROFILE) {
+		profiles_push(fw89_screen_app(s));
+		return;
+	} else if (row == S_RINGTONE || row == S_MESSAGE_TONE) {
+		fw89_ringtone_pick(fw89_screen_app(s), (int)row - S_RINGTONE);
+		return;
+	} else if (row == S_CLICKS)
 		st_set(FW89_SYS_KEY_CLICKS, !st_get(FW89_SYS_KEY_CLICKS));
 	else if (row == S_UNPLUG)
 		st_set(FW89_SYS_PAUSE_ON_UNPLUG, !st_get(FW89_SYS_PAUSE_ON_UNPLUG));
@@ -360,7 +393,7 @@ static void display_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 static void display_build(fw89_screen *s) {
 	fw89_title(s, fw89_tr("settings.display"));
 	fw89_list(s, D_COUNT - D_FIRST, -1, display_row, 0);
-	back_softkeys(s, false);
+	back_softkeys(s, true);
 }
 
 static bool display_key(fw89_screen *s, const struct fw89_key *k) {
@@ -433,7 +466,6 @@ enum {
 	L_INPUT,
 	L_T9,
 	L_LEARN,
-	L_NEXT,
 	L_DICTIONARY,
 	L_COUNT
 };
@@ -450,9 +482,6 @@ static void language_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 			break;
 		case L_LEARN:
 			toggle(r, "t9.learn", st_get(FW89_SYS_T9_LEARN));
-			break;
-		case L_NEXT:
-			toggle(r, "t9.next", st_get(FW89_SYS_T9_NEXT));
 			break;
 		case L_DICTIONARY:
 			r->label = fw89_tr("t9.dictionary");
@@ -554,7 +583,7 @@ static void language_activate(fw89_screen *s, unsigned row) {
 		fw89_screen_push(fw89_screen_app(s), &dictionary, NULL);
 		return;
 	}
-	if (row >= L_T9 && row <= L_NEXT) {
+	if (row >= L_T9 && row <= L_LEARN) {
 		int id = FW89_SYS_T9 + row - L_T9;
 		if (st_set(id, !st_get(id))) {
 			fw89_error(fw89_tr("t9.failed"));
@@ -598,7 +627,7 @@ static const char *autolock_text(char *buf, size_t len, int32_t s, const char *k
 
 static void keypad_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	(void)s;
-	static char label[N_AUTOLOCKS][24];
+	static char label[N_AUTOLOCKS][32];
 	if (i == 0 || i == K_SLIDER_SECTION) {
 		r->kind = FW89_ROW_SECTION;
 		r->label = fw89_tr(i ? "settings.slider" : "settings.lock_auto");
@@ -709,10 +738,16 @@ static void storage_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 		r->usage = (int16_t)((total - avail) * 1000 / total);
 }
 
+static void storage_destroy(fw89_screen *s) {
+	(void)s;
+	storage = NULL;
+}
+
 static void storage_build(fw89_screen *s) {
+	storage = s;
 	fw89_title(s, fw89_tr("settings.storage"));
 	fw89_list(s, storage_rows(), -1, storage_row, 0);
-	back_softkeys(s, false);
+	back_softkeys(s, true);
 }
 
 static bool shots_chosen(fw89_screen *s, const char *path, void *ctx) {
@@ -764,7 +799,8 @@ static void storage_activate(fw89_screen *s, unsigned row) {
 }
 
 static const struct fw89_screen_def storage_def = {
-        .id = "storage", .build = storage_build, .activate = storage_activate};
+        .id = "storage", .build = storage_build, .activate = storage_activate,
+        .destroy = storage_destroy};
 
 /* --- Processor ----------------------------------------------------------------------------- */
 
@@ -929,15 +965,11 @@ static void list_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 			break;
 		case R_APPS:
 			if (fw89_store_available()) {
-				uint32_t free_bytes, total;
-				fw89_store_space(&free_bytes, &total);
-				fw89_format_size(d, sizeof(d), free_bytes);
-				snprintf(b, n, "%d %s · %s %s", fw89_store_count(),
-				        fw89_tr("settings.apps_installed"), d, fw89_tr("files.apps_free"));
+				snprintf(b, n, "%d %s", fw89_store_count(), fw89_tr("settings.apps_installed"));
 			} else if (fw89_store_count() > 0) {
 				snprintf(b, n, "%d %s", fw89_store_count(), fw89_tr("apps.in_memory"));
 			} else {
-				snprintf(b, n, "%s", fw89_tr("store.no_area"));
+				snprintf(b, n, "%s", fw89_tr("settings.apps_none"));
 			}
 			break;
 		default: {
@@ -1021,7 +1053,7 @@ static void settings_resume(fw89_app *app) {
 
 static int settings_create(fw89_app *app) {
 	load_all();
-	fw89_subscribe(app, FW89_EV_MASK(FW89_EV_SETTING), on_event, NULL);
+	fw89_subscribe(app, FW89_EV_MASK(FW89_EV_SETTING) | FW89_EV_MASK(FW89_EV_CARD), on_event, NULL);
 	return fw89_screen_push(app, &list_def, NULL) ? 0 : -ENOMEM;
 }
 

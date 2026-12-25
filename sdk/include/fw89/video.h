@@ -70,7 +70,8 @@ bool fw89_video_name(const char *name);
 bool fw89_video_probe(const char *path);
 
 /* Opens a file, paused at its start. -ENOPKG (since 0.47): the phone plays videos only with the
-   "ffmpeg" library package installed (the S66), and it isn't. */
+   "ffmpeg" library package installed (the S66), and it isn't. -ENOEXEC: that package isn't for
+   this firmware. -EAGAIN: a package is being installed or removed. -EBUSY: another video is open. */
 int fw89_video_open(const char *path, fw89_video **out);
 /* 0.55. Flags for one open. SMOOTH permits half/quarter decoding down to a
    160-pixel long side when supported. DIRECT opts an S75 into experimental

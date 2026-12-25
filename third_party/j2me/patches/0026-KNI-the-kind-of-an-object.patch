@@ -1,0 +1,45 @@
+KNI: the kind of an object, without an allocation
+
+The natives of classes loaded from jars are found by name (0003), so the types of their
+arguments are whatever the declaring class says. FW89's natives ask here what an argument is
+before they use its elements. KNI_FindClass() with KNI_IsInstanceOf() would answer too, but
+allocates on the Java heap, which moves arrays, in every drawing call.
+
+--- a/cldc/src/vm/share/natives/kni.cpp
++++ b/cldc/src/vm/share/natives/kni.cpp
+@@ -625,3 +625,35 @@
+   GUARANTEE(info->declared_count <= info->total_count, "KNI handles overflow");
+   last_kni_handle_info = info->prev;
+ }
++
++// FW89: what the object of a handle is, for the checks of FW89's natives
++// (services/java/src/array.h): the letter of an array's elements, 'L' for an
++// array of objects, 'T' for a String, 0 for null and everything else. Unlike
++// KNI_FindClass() it allocates nothing.
++extern "C" int jvm_fw89_kind(jobject handle) {
++  Oop::Raw object = kni_read_handle(handle);
++  if (object.is_null()) {
++    return 0;
++  }
++  if (object.is_string()) {
++    return 'T';
++  }
++  if (object.is_obj_array()) {
++    return 'L';
++  }
++  if (!object.is_type_array()) {
++    return 0;
++  }
++  TypeArrayClass::Raw array_class = object.blueprint();
++  switch (array_class().type()) {
++  case T_BOOLEAN: return 'Z';
++  case T_CHAR:    return 'C';
++  case T_FLOAT:   return 'F';
++  case T_DOUBLE:  return 'D';
++  case T_BYTE:    return 'B';
++  case T_SHORT:   return 'S';
++  case T_INT:     return 'I';
++  case T_LONG:    return 'J';
++  default:        return 0;
++  }
++}

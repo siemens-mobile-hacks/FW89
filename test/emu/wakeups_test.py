@@ -39,6 +39,8 @@ SETTLE_MS, SOAK_MS = 15000, 60000
 # the most expiries a minute in each phase. The watchdog's check every 2.2 s, the battery
 # reading every 5 s, the clock's minute while the screen is lit (and LVGL's redraw for it), the
 # log's batch of the test's own console lines, telephony's one summary 30 s after its start.
+# The GSM stack's one is inferred to be the packet service's READY timer (44 s after the last
+# packet).
 # Dark, the UI's few are LVGL's refresh after an event (S68: 2 a minute, inferred to be the
 # status bar's signal level; doc/power-wakeups.md), not a tick, and at most one for the
 # watchdog's liveness ping (every 3 min to an idle client, so 0.006/s).
@@ -49,6 +51,7 @@ ALLOWED = {
     'ui:ui_thread': {'on': 6, 'off': 3},
     'logs': {'on': 2, 'off': 2},
     'fw89_main:report_thread': {'on': 1, 'off': 1},
+    'fw89_main:stack_thread': {'on': 1, 'off': 0},
 }
 
 HEAD = re.compile(r'wakeups: ms=(\d+) instants=(\d+)')

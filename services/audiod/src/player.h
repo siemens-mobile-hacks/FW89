@@ -43,7 +43,8 @@ struct player_out_ops {
 	 * step and the Q15 gain audiod would apply to PCM. Called before midi_start and with each
 	 * volume change, without the lock. */
 	int (*midi_gain)(void *ctx, unsigned int step, uint16_t gain_q15);
-	void (*voice)(void *ctx, bool active); /* exclusive, connected handset call */
+	/* An exclusive, connected handset call at this level, or another level for it; 0 ends it. */
+	void (*voice)(void *ctx, unsigned int level);
 	/* The phone's own key click (the stock's PMIC key-click generator); NULL: the software beep.
 	 * Called from the output thread, without the lock. */
 	int (*key_click)(void *ctx);
@@ -53,11 +54,13 @@ struct player_out_ops {
 	/* Direct output (doc/mp3-dsp.md "Direct output"); NULL direct_granule: none. Called from
 	 * the output thread without the lock. After start(): the DSP synthesizes and plays the
 	 * granules of a track with channels (1 or 2) itself, at Q15 gain (32768: unity). A granule
-	 * waits while the DSP's queue is full; cookie is the player's (dsp_mp3_granule()). */
+	 * waits while the DSP's queue is full; cookie is the player's (dsp_mp3_granule()). An error
+	 * sets *sent to the granule's frames that were queued before it. */
 	bool direct_flac;
 	int (*direct_eq)(const struct audiod_eq *eq);
 	int (*direct_start)(void *ctx, unsigned int channels, uint16_t gain);
-	int (*direct_granule)(void *ctx, const struct dec_direct_granule *g, unsigned int *cookie);
+	int (*direct_granule)(void *ctx, const struct dec_direct_granule *g, unsigned int *cookie,
+	        unsigned int *sent);
 	int (*direct_gain)(void *ctx, uint16_t gain);
 	/* Whether granules can go to the DSP now; while not, tracks take the ARM path. direct_end
 	 * moves the running stream to write() without stopping it (dsp_pcm_direct_end()). */
@@ -73,6 +76,9 @@ struct player_out_ops {
 	void (*aac_source)(unsigned rate, unsigned bitrate);
 	unsigned (*aac_limit)(void);
 	unsigned (*preferred_rate)(void);
+	/* With on, the output is the phone's own although a wireless sink is connected. Called while
+	 * nothing plays. */
+	void (*local)(void *ctx, bool on);
 	unsigned int fixed_rate; /* 0 selects the closest supported output rate. */
 	bool mono; /* Mix before resampling when the output cannot use stereo. */
 };
@@ -125,9 +131,12 @@ int player_play(struct player *p);
 int player_pause(struct player *p);
 int player_stop(struct player *p);
 void player_voice(struct player *p, bool active);
+/* The calls' own level, 1 to AUDIOD_CALL_VOLUME_MAX. */
+int player_set_call_volume(struct player *p, unsigned int level);
 /* Captures the microphone into c (audiod/capture.h; the player holds a reference) while
- * nothing plays: -EBUSY while a capture runs, -ENOTSUP without a microphone. NULL stops it; the
- * capture ends with 0 then, or -EINTR when a call (player_voice()) takes the path. */
+ * nothing plays: -EBUSY while a capture runs, -ENOTSUP without a microphone. NULL stops it and
+ * waits until the microphone is off (at most 500 ms); the capture ends with 0 then, or -EINTR
+ * when a call (player_voice()) takes the path. */
 struct audiod_capture;
 int player_capture(struct player *p, struct audiod_capture *c);
 bool player_capturing(struct player *p);
@@ -139,6 +148,10 @@ int player_set_volume(struct player *p, unsigned int level);
 int player_set_eq(struct player *p, unsigned int preset, const int8_t gains[AUDIOD_EQ_BANDS]);
 int player_set_output(struct player *p, unsigned int output);
 int player_beep(struct player *p, unsigned int id);
+/* One round of a built-in ringtone (enum audiod_ring_tone). */
+int player_ring_tone(struct player *p, unsigned int tone);
+/* Ends the beep or tone that sounds. */
+void player_beep_stop(struct player *p);
 /* tone: AUDIOD_REQ_TONE's value (AUDIOD_TONE()). */
 int player_tone(struct player *p, uint32_t tone);
 /* A stock SRT tone: AUDIOD_SRT()'s value; 0 stops it. */

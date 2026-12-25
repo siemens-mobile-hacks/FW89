@@ -11,9 +11,7 @@ directly**. They pass through an ATI Imageon W2182 multimedia chip (D5400), whic
 camera and the LED flash (facts 25–32). The flash LED shares the backlight's boost converter and
 lights whenever the W2182's GPIO3 is high; an S75 with a powered but unconfigured W2182 lit it
 (facts 45–47). On the real phone FW89 powers the W2182, takes it out of reset and sets it up before
-the LCD or the PMIC's I2S link works ([w2182.md](w2182.md)). The emulator has no W2182 and wires
-both straight to the SGOLD2
-([../emu-gaps/2026-12-06-s75-w2182-missing.md](../emu-gaps/2026-12-06-s75-w2182-missing.md)).
+the LCD or the PMIC's I2S link works ([w2182.md](w2182.md)).
 
 Otherwise the S75 agrees with the board data (hwdb's `siemens-s75.toml`, "the bsp" below). The card
 detect is active-low as the emulator models it (fact 13). It has one speaker for calls and ringing

@@ -40,7 +40,7 @@ IDLE = rb'ui: shown home keys'
 SHEET = rb'ui: shown home\+sheet'
 STATUS = rb'telephony: (searching|unregistered|registered|roaming|pin required) '
 CRASH = re.compile(rb'up_assert|PANIC|ui: FAIL|Assertion failed')
-REPORT = re.compile(rb'telephony: l1 requests [^|\r\n]*\| indications ([^\r\n]*)')
+REPORT = re.compile(rb'telephony: l1 requests [^|\r\n]*\| indications ([^\r\n]*)\r?\n')
 
 
 class Failed(Exception):

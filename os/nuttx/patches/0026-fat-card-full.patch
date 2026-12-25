@@ -1,0 +1,58 @@
+SPDX-License-Identifier: Apache-2.0
+FW89 patch for NuttX 13.1.1 (third_party/nuttx), applied by tools/fw89.py to the NuttX build
+copy; the submodule stays unmodified (doc/decisions.md D28, doc/development.md "NuttX patches").
+
+fs/fat: a write to a full card fails with ENOSPC.
+
+Why: it failed with EIO, and a new name in a full directory made FAT write to a sector before the
+card's first. The camera takes EIO for a card that was removed, and Files showed a read or write
+error.
+
+diff --git a/fs/fat/fs_fat32.c b/fs/fat/fs_fat32.c
+--- a/fs/fat/fs_fat32.c
++++ b/fs/fat/fs_fat32.c
+@@ -1102,7 +1102,7 @@
+ 
+       if (cluster < 2 || cluster >= fs->fs_nclusters + 2)
+         {
+-          return -EIO;
++          return cluster == 0 ? -ENOSPC : -EIO;
+         }
+ 
+       /* zero area (2) */
+@@ -1125,7 +1125,7 @@
+ 
+       if (cluster < 2 || cluster >= fs->fs_nclusters + 2)
+         {
+-          return -EIO;
++          return cluster == 0 ? -ENOSPC : -EIO;
+         }
+ 
+       /* zero area (3) */
+diff --git a/fs/fat/fs_fat32dirent.c b/fs/fat/fs_fat32dirent.c
+--- a/fs/fat/fs_fat32dirent.c
++++ b/fs/fat/fs_fat32dirent.c
+@@ -3035,9 +3035,9 @@
+       prevcluster = cluster;
+       cluster     = fat_extendchain(fs, dirinfo->dir.fd_currcluster);
+ 
+-      if (cluster < 0)
++      if (cluster <= 0)
+         {
+-          return cluster;
++          return cluster < 0 ? cluster : -ENOSPC;
+         }
+ 
+       /* Flush out any cached data in fs_buffer.. we are going to use
+diff --git a/fs/fat/fs_fat32util.c b/fs/fat/fs_fat32util.c
+--- a/fs/fat/fs_fat32util.c
++++ b/fs/fat/fs_fat32util.c
+@@ -1231,7 +1231,7 @@
+         {
+           /* Oops.. this cluster does not exist. */
+ 
+-          return 0;
++          return -EIO;
+         }
+       else if (startsector < fs->fs_nclusters + 2)
+         {

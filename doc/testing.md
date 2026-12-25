@@ -29,6 +29,12 @@ scripts/check.sh lint          # one or more tiers by name: lint build host emu
 CHECK_JOBS=1 scripts/check.sh  # one job at a time, in table order (for debugging)
 ```
 
+**The Osmocom network tests** (`gsmnet_test` in the script: calls and messages between two phones,
+cell broadcast, the cell monitor) run only on a machine that has what the network needs
+([gsm-test-network.md](gsm-test-network.md#what-it-needs)). Elsewhere, as in a container without
+`CAP_NET_ADMIN`, the emulator tier lists them as SKIP with the reason. `CHECK_GSMNET=1` runs them
+anyway.
+
 | Variable | Meaning | Default |
 |---|---|---|
 | `CHECK_BOARDS` | the boards of the build and emulator tiers: el71, e71, s75, s68, s66, s65 | `el71 e71 s75 s68` |
@@ -39,7 +45,7 @@ CHECK_JOBS=1 scripts/check.sh  # one job at a time, in table order (for debuggin
 | `CHECK_EMU_NICE` | niceness of the emulator jobs off the critical path | 10 |
 
 A test name that is no emulator test on any of the boards ends the script with an error before
-anything is built, and an emulator tier in which no test ran is SKIP, not PASS. Many S66 and S65
+anything is built, and a build or emulator tier with nothing to do is SKIP, not PASS. Many S66 and S65
 tests run only when named with both variables.
 
 Each tier prints its output, then the summary lists every tier as PASS, FAIL or SKIP with its
@@ -55,11 +61,14 @@ wall-clock time. The script exits non-zero if any tier fails.
 ## Emulator tests in check.sh
 
 1. **Prepare** (`emu_prepare`): everything the tests share is built first: the images of the
-   build tier (skipped when that tier ran in the same run), the ESN sidecar cache of each fullflash
+   build tier (unless that tier ran in the same run and wasn't skipped), the ESN sidecar cache of each fullflash
    (`emu.py esn`), test/host's `audiod_render`, `amrtool` and `pcmdec`, `build/tools/mksieffs` with
    each board's empty `/data` (`build/data-empty/`, which a test's flash carries unless it asks for
    an erased region), the bsp's node_modules (`boot.sh --help`) and the card image
    `build/check-card.img`. Logs: `build/check-emu-prepare-<what>.log`.
+   The tier fails, and says why, when an image could not be built in this run, by either tier, or
+   when a source file changed after the images' build started; the tests still run, on the images
+   there are.
 2. **Tests** (`emu_tests`): one line per test,
    ```sh
    emu_test [--alone] [--lock L] [--parts 'P1 P2 ...'] NAME BOARDS PATTERN SCRIPT [ARGS...]
@@ -134,7 +143,7 @@ Each violation is printed as `rule: path[:line]: message`.
 
 | Rule | What it refuses |
 |---|---|
-| `layering-nuttx` | `#include <nuttx/…>` or `<arch/…>` outside `os/` |
+| `layering-nuttx` | `#include <nuttx/…>` or `<arch/…>` outside `os/`, `test/host/fat` and `test/host/sieffs` (the tests of the FAT driver and of sieffs in NuttX) |
 | `layering-regs` | outside `hal/`, `os/nuttx/arch/` and the test programs that check registers (`test/hal/`, `test/host/hal/fake/`, `test/emu/el71/dsp-hello/`): a register header (anything under a `regs/` directory, the bsp's generated `gen/cpu.h`, `gen/dsp.h`, `gen/board*.h`, `gen/peripheral/…`, `pmb887x.h` and the like), or a volatile pointer cast of an address in the peripheral space (0xF0000000 up) |
 | `layering-lib` | in `lib/`, an include other than a C17/POSIX header, a public header of a library in `lib/` (`lib/<name>/include/…`) or a `"…"` file inside `lib/` |
 | `layering-apps` | in `apps/`, a `<…>` include other than `<fw89/…>` or a C17/POSIX header, or a `"…"` include that leaves the app's own directory `apps/<app>/` |
@@ -170,6 +179,7 @@ what the folders cover:
 | `boardgen/`, `fw89img/` | the board generator; fw89img's TypeScript tests with Node (one ctest per test file) and its typecheck. The tests on real fullflashes run when `FW89_FULLFLASH_EL71` / `FW89_FULLFLASH_S75` are set |
 | `flashmap/` | `platform/flashmap` on each board's tables with a RAM model of `hal/cfi` (`fake_cfi.c`, the chips of [hw/nor-flash.md](hw/nor-flash.md)): only the data region is handed out, any other address panics, the S75's parameter blocks erase as four. `test_cfi_amd` runs the real NOR driver and the flash map against a bus-level model of a phone's Spansion S29WS256N dies (`amd/amd_chip.c`), with the S75's RAM-boot rules: the ID, program and erase cycles, a protected sector, DQ5, write-buffer abort and time-out, reads of other banks while one is busy, and `hal_cfi_put` stopping every cycle outside the AMD sequences or the stock FFS volumes |
 | `hal/`, `arch/`, `sieffs/`, `sgold_storage/` | register drivers on a fake register file, the chip's NuttX code, the file system, the SGOLD disk |
+| `fat/` | NuttX's FAT driver with FW89's patches, on images that `fsck.vfat` checks |
 | `lib/`, `media/`, `audio/`, `video/`, `encode/`, `java/`, `bluetooth/`, `usb/`, `sms/`, `browser/`, `powerd/`, `sdk/`, `apps/` | the libraries, services and apps of those names |
 | `ui/` | the UI rendered off-screen ([UI walks](#ui-walks)) |
 
@@ -479,6 +489,11 @@ presses a key by role (or `0`–`9`, `star`, `hash`), `expect PATH` checks `ui-s
 NAME` compares the screen exactly. A line `emu-only OP ARGS` runs only in the emulator, `host-only
 OP ARGS` only on the host (where most apps are stand-ins whose screen is `probe`).
 
+`shot-frame NAME [untitled]` is for a screen whose text changes with FW89 itself: a list of apps,
+commands or licences. It compares the title without the count at its right, the soft keys, the
+body's background colour and how full the body is (half to twice the golden's). `untitled`: the
+screen has no title bar, as the terminal. Use `shot` for everything else.
+
 - **Host** (`ui.<walk>.<board>` in ctest): `test/host/ui/runner.c` renders off-screen
   with a simulated clock and compares with `test/host/ui/goldens/<board>/<prefix>NAME.png`.
   Rewrite the goldens with ctest's own command line (`ctest -V -R ui.shell` shows it) plus
@@ -487,8 +502,10 @@ OP ARGS` only on the host (where most apps are stand-ins whose screen is `probe`
 - **Emulator:** `test/emu/uidemo.py --board B [--no-build] [--update-goldens]` boots the debug
   image, waits for `input: END released`, sends the walk with `trace=1` and waits for each key's
   `ui: shown … keys <n>`; screenshots go to `build/run/<name>/` and are compared with
-  `test/emu/<board>/goldens/<walk>-NAME.png`. It ends with `ui-bench`. The emulator's screenshots
-  equal the host's.
+  `test/emu/<board>/goldens/<walk>-NAME.png`. It ends with `ui-bench`. A walk of `test/ui` also
+  passes with the host's golden, status bar aside (the S68 with the S75's): where the screens are
+  equal, `--update-goldens` keeps no copy for the emulator and a changed screen is accepted once, on
+  the host.
 - **Live pictures:** the emulator's camera sees a picture or a clip (`--camera
   image:PNG|video:FILE`; never `webcam` in tests). `test/emu/camera_input.py` generates the inputs:
   `image:bars`, `image:shapes` and `video:clip` given to `uidemo.py --camera` or `emu.py --camera`
@@ -502,6 +519,11 @@ OP ARGS` only on the host (where most apps are stand-ins whose screen is `probe`
   the camera's work (the 176 × 144 MP4 encode 8x the plain emulator's, the handset's about 1.7x), so
   a thread that starves the UI on the handset starves it there too:
   `test/emu/camera-latency.walk` (check.sh `camera-latency`).
+
+The host tests `ui.texts_<lang>_<walk>.<board>` run walks of the shell, Settings and the alarm in each
+language (`runner.c --texts LANG`) and fail when one of the interface's own strings is cut with "…".
+For any other walk, run its command with `--texts ru`: names and composed rows that are cut are only
+printed.
 
 The host test `ui.noblend.s75` (`test/host/ui/noblend.c`) fails when any 132 × 176 text or icon pixel
 is blended.
@@ -518,6 +540,7 @@ These have more to know about:
 | `card_test.py [--only nocard,dir,image,mmc,mmchc,stack]` | without a card `/card` is absent and nothing waits; a directory card lists with the host's names and sizes, files match the manifest's CRC-32, read throughput through FAT and raw, and hot plug unmounts and remounts `/card`; on an image card a 5 MiB and a Cyrillic-named file survive a reboot, then `fsck.vfat -n` and an mtools copy check the image on the host; the same on an MMC card, byte and sector addressed; the [stack checks](debug-console.md#stacks). Work files go to `build/card-test-<board>/` |
 | `dsp_test.py [--only tone\|headset\|corrupted]` | `tone 440 3` in the WAV capture (440 Hz ±1 %, 3 s ±50 ms, no dropout over 5 ms), on the EL71 also two tones at steps 8 and 10 (6 dB apart ±1 dB), the loudspeaker and headset routes in the PMIC trace, and a flash whose DSP stream has one changed byte: refused, console still answering |
 | `key_log.py [--update]` | the key log in the ONLINE startup scenario (END held for 5 s), then every key of the board's table, END for 1.5 s and NAV_DOWN for 0.9 s; the log, times masked, must equal `goldens/key-log.txt`, and the long-press and repeat times are checked |
+| `contacts_test.py` | a contact typed in and one from a `.vcf` opened in Files are there after a restart and named on an incoming call; then an 8 MB file with photos, with the longest gap of the UI's watchdog, 1000 contacts, with the time of the first and the next name, and an export (`test/emu/contacts.walk`) |
 | `themes_test.py` | a colour scheme file opened from the card in Files, installed, kept on trial, still in use after a restart, and gone after `fw89 sys reset` (`test/emu/themes.walk`); with `--icons`, two icon packs likewise (`test/emu/icons.walk`) |
 | `settings_test.py` | the settings walk, then every setting changed by keys and read back with `fw89 sys` across a restart, the brightness as `LIGHT_PWM1` in the PMIC trace, the language in a screenshot, the volume as the level of confirm beeps in the WAV, then `fw89 sys reset` |
 | `idle_test.py` | the idle walk with the emulator-only `test/emu/idle-apps.walk` (every app from the menu, a song on the widget, a user wallpaper), the lock on the trace lines, the widget's play/pause on the WAV capture and the wallpaper over a reset |

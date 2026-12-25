@@ -336,8 +336,9 @@ def switch_off(a, phone, failures):
         failures.append('switch-off: END on the idle screen did not open its menu')
         return False
     emu_ok('key', phone.name, f'{QEMU_KEYS[keys["center"]]}:{SHORT_MS}')
-    if not phone.wait_after(start, r'power: off', 60):
-        failures.append('switch-off: no "power: off"')
+    # The power can go before the console has sent its last lines: then the emulator has ended.
+    if not phone.wait_after(start, r'power: off', 60) and emu_ok('mon', phone.name, 'query-status'):
+        failures.append('switch-off: no "power: off", and the phone is on')
         return False
     print('logs: switched off', flush=True)
     return True

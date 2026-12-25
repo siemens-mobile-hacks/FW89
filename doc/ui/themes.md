@@ -12,7 +12,10 @@ light variant. Options installs a file, and shows, exports or deletes an install
 on a `.7cscheme` file in Files opens the same installer.
 
 - **Trial:** colours of a file can make the phone unreadable, so an installed scheme is shown for
-  15 s first. Without *Keep* the scheme before it returns, also after a restart.
+  15 s first. Without *Keep* the scheme before it returns, also after a restart. END counts as
+  Cancel.
+- **A new version of the scheme in use** goes through the same trial. Its file replaces the old one
+  only on *Keep*; until then it is in RAM.
 - **Deleting** the scheme in use applies FW89's own.
 - **Settings > Reset settings** applies FW89's own scheme and leaves the installed ones.
 - **Export** writes the original file, unknown tokens included, to the chosen folder.

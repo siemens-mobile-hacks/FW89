@@ -28,7 +28,8 @@ target_compile_options(fw89_ui_assets PRIVATE -w)
 target_include_directories(fw89_ui_assets PRIVATE include)
 
 if(FW89_SGOLD_SHELL)
-	add_library(fw89_ui STATIC ${FW89_UI_SOURCES} port/port_sgold.c appmgr/sgold_apps.c "${gen}/ui_tokens.h")
+	list(REMOVE_ITEM FW89_UI_SOURCES ${FW89_UI_DIR}/theme/icon_pack.c)
+	add_library(fw89_ui STATIC ${FW89_UI_SOURCES} port/port_sgold.c port/no_icon_packs.c appmgr/sgold_apps.c "${gen}/ui_tokens.h")
 	target_include_directories(fw89_ui PUBLIC include PRIVATE "${gen}" "${FW89_ROOT}/sdk/src")
 	foreach(service audiod mediad powerd telephony storaged)
 		target_include_directories(fw89_ui PRIVATE "${FW89_ROOT}/services/${service}/include")
@@ -37,7 +38,7 @@ if(FW89_SGOLD_SHELL)
 		target_include_directories(fw89_ui PRIVATE "${FW89_ROOT}/lib/${lib}/include")
 	endforeach()
 	target_link_libraries(fw89_ui PUBLIC fw89_sdk PRIVATE fw89_sdk_impl fw89_bus fw89_ui_assets fw89_lvgl
-		fw89_text fw89_platform fw89_lodepng)
+		fw89_text fw89_platform)
 	target_compile_definitions(fw89_ui PRIVATE _POSIX_C_SOURCE=200809L _GNU_SOURCE)
 	add_dependencies(fw89_ui fw89_build_info_${FW89_BOARD})
 	return()
@@ -113,7 +114,7 @@ if(FW89_CJK_PACKAGE)
 			"$<TARGET_FILE:fw89_cjkfont>"
 		DEPENDS fw89_cjkfont "${dir}/obj/cjkfont/package.c" "${FW89_OUT}/sdk/include.stamp"
 			"${FW89_OUT}/sdk/exports.txt" "${FW89_OUT}/sdk/exports-firmware.txt"
-			"${FW89_ROOT}/tools/sdk/fw89pkg.py"
+			"${FW89_ROOT}/tools/sdk/fw89pkg.py" "${FW89_ROOT}/sdk/elf/module.ld"
 		COMMENT "Package cjkfont: ${names}" VERBATIM)
 	fw89_package_finish(cjkfont "${elf}" 1.0 final)
 	add_custom_target(fw89_package_cjkfont DEPENDS "${final}")

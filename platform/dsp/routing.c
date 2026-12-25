@@ -458,27 +458,33 @@ int audio_route_close(enum audio_route_user user) {
 	LOCKED(close_locked(user));
 }
 
+static bool board_is(const char *name) {
+	return strcmp(fw89_board()->name, name) == 0;
+}
+
+unsigned int audio_route_call_default(void) {
+	return board_is("s75") ? 4 : 3;
+}
+
 /* Handset only. The stock Call script selects the earpiece with action 0 and SMVoice
- * Freq08. The script counts volume from zero (doc/hw/audio-scripts.md facts 48-49). */
-int audio_route_call(bool active) {
-	const char *board = fw89_board()->name;
-	struct audio_route_config cfg = {.output = AUDIO_SPEAKER, .rate = 8000, .channels = 1};
+ * Freq08 (doc/hw/audio-scripts.md facts 48-49). */
+int audio_route_call(unsigned int level) {
+	struct audio_route_config cfg = {
+	        .output = AUDIO_SPEAKER, .rate = 8000, .channels = 1, .step = audio_call_step(level)};
 	static bool connected; /* only audiod's output thread calls this */
 	int ret;
 
-	if (connected == active)
-		return 0;
-	if (!active) {
+	if (!level) {
+		if (!connected)
+			return 0;
 		ret = audio_route_close(AUDIO_ROUTE_CALL);
 		dsp_power_release();
 		connected = false;
 		return ret;
 	}
-	if (strcmp(board, "el71") == 0 || strcmp(board, "e71") == 0)
-		cfg.step = 9;
-	else if (strcmp(board, "s75") == 0)
-		cfg.step = 13;
-	else
+	if (connected)
+		return audio_route_volume(AUDIO_ROUTE_CALL, cfg.step);
+	if (!board_is("el71") && !board_is("e71") && !board_is("s75"))
 		return -ENOTSUP;
 	if ((ret = dsp_power_hold()) < 0)
 		return ret;

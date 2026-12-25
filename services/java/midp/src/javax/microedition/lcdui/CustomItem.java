@@ -21,6 +21,8 @@ public abstract class CustomItem extends Item {
 
 	private int lastW = -1, lastH = -1;
 	private boolean inside;
+	private boolean visible;
+	private int pressed; /* the key keyPressed() heard last, whose release is due; 0: none */
 
 	protected CustomItem(String label) {
 		this.label = label;
@@ -90,6 +92,17 @@ public abstract class CustomItem extends Item {
 	protected void hideNotify() {
 	}
 
+	/* The form's: the item came into view, or left it. */
+	void visible(boolean on) {
+		if (on == visible)
+			return;
+		visible = on;
+		if (on)
+			showNotify();
+		else
+			hideNotify();
+	}
+
 	private int contentHeight(int w) {
 		int h = prefH > 0 ? prefH : getPrefContentHeight(w);
 		return Math.max(h, getMinContentHeight());
@@ -142,23 +155,28 @@ public abstract class CustomItem extends Item {
 		return true;
 	}
 
+	/* The focus comes to the item, or moves in it, by Canvas.UP or DOWN (NONE: not by a key). */
+	void enter(Form form, int dir) {
+		int w = form.width();
+		inside = traverse(dir, w, form.contentHeight(), new int[] {0, 0, w, contentHeight(w)});
+	}
+
 	boolean key(Form form, int type, int keyCode, int game) {
 		if (game == Canvas.UP || game == Canvas.DOWN) {
 			if (type != 1 && type != 3)
 				return inside;
-			int[] vis = {0, 0, lastW, lastH};
-			inside = traverse(game == Canvas.UP ? Canvas.UP : Canvas.DOWN, lastW, lastH, vis);
-			if (!inside)
-				traverseOut();
+			enter(form, game);
 			return inside;
 		}
 		if (super.key(form, type, keyCode, game))
 			return true;
-		if (type == 1)
+		if (type == 1) {
+			pressed = keyCode;
 			keyPressed(keyCode);
-		else if (type == 2)
+		} else if (type == 2 && keyCode == pressed) {
+			pressed = 0;
 			keyReleased(keyCode);
-		else if (type == 3)
+		} else if (type == 3)
 			keyRepeated(keyCode);
 		return true;
 	}

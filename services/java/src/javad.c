@@ -79,6 +79,11 @@ void java_output_notify(struct bus *b) {
 		bus_publish(b, BUS_TOPIC_JAVA, JAVA_EVT_OUTPUT, NULL, 0);
 }
 
+void java_frame_announce(void) {
+	if (java_frame_due() && bus_publish(bus, BUS_TOPIC_JAVA, JAVA_EVT_FRAME, NULL, 0) <= 0)
+		java_frame_announced();
+}
+
 static void publish_state(void) {
 	bus_publish(bus, BUS_TOPIC_JAVA, JAVA_EVT_STATE, &status, sizeof(status));
 }
@@ -98,6 +103,7 @@ static void *vm_main(void *arg) {
 	status.code = (int16_t)code;
 	status.state = code < 0 ? JAVA_FAILED : JAVA_EXITED;
 	running = false;
+	java_run_jar_set("");
 	pthread_mutex_unlock(&ended_lock);
 	printf("javad: %s %s%s %s %d in %lu ms\n", jar, midlet ? "MIDlet " : "", main_class,
 	        code < 0 ? "failed" : "exited", code, (unsigned long)status.ms);
@@ -267,10 +273,12 @@ static void handle(struct bus *b, const struct bus_msg *m, size_t size) {
 				(void)java_frame_prepare();
 			}
 			strcpy(jar, path);
+			java_run_jar_set(path);
 			strcpy(main_class, req.main);
 			midlet = is_midlet;
 			/* Before the reply: a JAVA_REQ_SHOWN the starter sends after it is not undone. */
 			vm_shown(true);
+			vm_prepare();
 			/* The run is RUNNING before its thread exists: the VM draws and prints at
 			 * once, and a reader of the status (the Java app, on its first event)
 			 * must not get the state of the run before. */
@@ -289,6 +297,7 @@ static void handle(struct bus *b, const struct bus_msg *m, size_t size) {
 				java_frame_ended();
 				vm_alive = false;
 				running = false;
+				java_run_jar_set("");
 				status.state = JAVA_FAILED;
 				pthread_mutex_unlock(&ended_lock);
 				reply(b, m, -ret, &status);

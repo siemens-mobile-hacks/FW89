@@ -284,6 +284,10 @@ __attribute__((weak)) unsigned fw89_storage_cut(const char *points[], unsigned m
 	return 0;
 }
 
+__attribute__((weak)) bool fw89_storage_failed(void) {
+	return false;
+}
+
 __attribute__((weak)) int fw89_storage_format_cut(const char *point) {
 	(void)point;
 	return -ENOENT;

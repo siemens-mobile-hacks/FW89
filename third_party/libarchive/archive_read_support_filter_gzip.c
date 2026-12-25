@@ -61,6 +61,7 @@ struct private_data {
 	uint32_t	 mtime;
 	char		*name;
 	char		 eof; /* True = found end of compressed data. */
+	char		 damaged; /* FW89: a trailer didn't match its data. */
 };
 
 /* Gzip Filter. */
@@ -417,10 +418,19 @@ consume_trailer(struct archive_read_filter *self)
 
 	/* GZip trailer is a fixed 8 byte structure. */
 	p = __archive_read_filter_ahead(self->upstream, 8, &avail);
-	if (p == NULL || avail == 0)
+	if (p == NULL || avail == 0) {
+		archive_set_error(&self->archive->archive,
+		    ARCHIVE_ERRNO_MISC, "truncated gzip trailer");
 		return (ARCHIVE_FATAL);
+	}
 
-	/* XXX TODO: Verify the length and CRC. */
+	/* FW89: verify the CRC and the length (modulo 2^32). */
+	if (archive_le32dec(p) != (uint32_t)state->crc ||
+	    archive_le32dec(p + 4) != (uint32_t)state->stream.total_out) {
+		archive_set_error(&self->archive->archive,
+		    ARCHIVE_ERRNO_MISC, "gzip checksum error");
+		return (ARCHIVE_FATAL);
+	}
 
 	/* We've verified the trailer, so consume it now. */
 	__archive_read_filter_consume(self->upstream, 8);
@@ -432,11 +442,15 @@ static ssize_t
 gzip_filter_read(struct archive_read_filter *self, const void **p)
 {
 	struct private_data *state;
+	unsigned char *out;
 	size_t decompressed;
 	ssize_t avail_in, max_in;
 	int ret;
 
 	state = (struct private_data *)self->data;
+
+	if (state->damaged)
+		return (ARCHIVE_FATAL);
 
 	/* Empty our output buffer. */
 	state->stream.next_out = state->out_block;
@@ -476,7 +490,10 @@ gzip_filter_read(struct archive_read_filter *self, const void **p)
 		state->stream.avail_in = (uInt)avail_in;
 
 		/* Decompress and consume some of that data. */
+		out = state->stream.next_out;
 		ret = inflate(&(state->stream), 0);
+		state->crc = crc32(state->crc, out,
+		    (uInt)(state->stream.next_out - out));
 		switch (ret) {
 		case Z_OK: /* Decompressor made some progress. */
 			__archive_read_filter_consume(self->upstream,
@@ -488,8 +505,14 @@ gzip_filter_read(struct archive_read_filter *self, const void **p)
 			/* Consume the stream trailer; release the
 			 * decompression library. */
 			ret = consume_trailer(self);
-			if (ret < ARCHIVE_OK)
-				return (ret);
+			if (ret < ARCHIVE_OK) {
+				/* FW89: the data before it is still given;
+				 * the next read fails. */
+				state->damaged = 1;
+				if (state->stream.next_out == state->out_block)
+					return (ret);
+				state->eof = 1;
+			}
 			break;
 		default:
 			/* Return an error. */

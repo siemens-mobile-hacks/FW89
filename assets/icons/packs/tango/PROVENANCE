@@ -1,0 +1,8 @@
+Upstream:  https://tango.freedesktop.org/ (Tango Desktop Project, public domain: LICENSE is the package's COPYING,
+           and the metadata of every SVG says the same)
+Package:   tango-icon-theme 0.8.90
+Tarball:   https://tango.freedesktop.org/releases/tango-icon-theme-0.8.90.tar.gz
+SHA-256:   6e98d8032d57d818acc907ec47e6a718851ff251ae7c29aafb868743eb65c88e
+Taken:     2026-12-24, files scalable/<context>/<name>.svg
+           for the names in ../packs.toml. The sheets N.png are drawn from them (tools/ui/icon_packs.py --render).
+Changes:   none. tools/ui/icon_packs.py --vendor tango <unpacked package>/scalable repeats the copy.

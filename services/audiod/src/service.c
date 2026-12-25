@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 #include <errno.h>
+#include <stdatomic.h>
 #include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -22,6 +23,7 @@ enum {
 	KEY_PAUSE_ON_UNPLUG = 4,
 	KEY_RESUME_PATH = 5,
 	KEY_RESUME_MS = 6,
+	KEY_CALL_VOLUME = 7, /* 0: the phone's default */
 };
 
 static const int8_t eq_custom_default[AUDIOD_EQ_BANDS];
@@ -34,6 +36,7 @@ static const struct settings_key audio_keys[] = {
         SETTINGS_KEY_BOOL(KEY_PAUSE_ON_UNPLUG, "pause_on_unplug", AUDIOD_PAUSE_ON_UNPLUG_DEFAULT),
         SETTINGS_KEY_STR(KEY_RESUME_PATH, "resume_path", "", SETTINGS_VALUE_MAX),
         SETTINGS_KEY_INT(KEY_RESUME_MS, "resume_ms", 0, 0, INT32_MAX),
+        SETTINGS_KEY_INT(KEY_CALL_VOLUME, "call_volume", 0, 0, AUDIOD_CALL_VOLUME_MAX),
 };
 
 static const struct settings_ns audio_ns = {
@@ -54,6 +57,26 @@ static bool owns_path(const struct pending_path *p, const struct bus_msg *req) {
 	return p->len && p->sender == req->h.sender && p->instance == req->h.instance;
 }
 
+/* The ringtone plays on a player of its own, made for it: the paused one keeps its track, its
+ * position and its successor. */
+struct ring {
+	struct player *pl; /* NULL while ringing: no memory for one, the tone is the paused one's */
+	uint8_t volume;    /* the paused one's own meanwhile */
+	bool on;
+	bool file; /* pl plays the file; otherwise the built-in tone */
+	bool paused; /* playback to go on with after the ringing */
+	bool wireless; /* it played on a wireless sink */
+	uint8_t tone, level, level_now, flags;
+	int16_t loops; /* left; -1 for ever */
+	uint32_t next_ms, rise_ms, round_ms;
+	atomic_bool ended, failed; /* set by the player's threads */
+};
+
+#define RING_RING_MS  500  /* PCM kept decoded */
+#define RING_RISE_MS  1500 /* between two levels of a rising ringtone */
+#define RING_REST_MS  300  /* a round starts this long before the last one's rest ends */
+#define RING_FILE_MS  150  /* a file that ends sooner has nothing to hear */
+
 struct service {
 	struct audiod_config cfg;
 	struct bus *bus;
@@ -65,7 +88,10 @@ struct service {
 	int start_err;
 	bool started;
 	volatile bool quit;
-	struct pending_path pending[2];
+	struct pending_path pending[3];
+	struct player_config pc;
+	struct ring ring;
+	struct player_out_ops ring_out;
 	bool pause_on_unplug;
 	bool in_call;
 	int acc_last, acc_now; /* the last reading, and the output it settled on */
@@ -129,13 +155,19 @@ static void poll_accessory(struct service *s) {
 		return;
 	s->acc_changes++;
 	player_status(s->pl, &st);
-	if (s->acc_now == AUDIOD_OUT_HEADSET && out != AUDIOD_OUT_HEADSET && s->pause_on_unplug &&
-	        st.state == AUDIOD_PLAYING) {
-		player_pause(s->pl);
-		save_position(s, true);
+	if (s->acc_now == AUDIOD_OUT_HEADSET && out != AUDIOD_OUT_HEADSET && s->pause_on_unplug) {
+		s->ring.paused = false;
+		if (st.state == AUDIOD_PLAYING) {
+			player_pause(s->pl);
+			save_position(s, true);
+		}
 	}
 	s->acc_now = out;
-	player_set_output(s->pl, (unsigned int)out);
+	bool speaker = s->ring.on && s->ring.flags & AUDIOD_RING_SPEAKER;
+	if (s->ring.pl || !speaker)
+		player_set_output(s->pl, (unsigned int)out);
+	if (s->ring.pl && !speaker)
+		player_set_output(s->ring.pl, (unsigned int)out);
 }
 
 /* Not polled while idle: two equal readings a moment apart, as the poll takes them, before a
@@ -146,6 +178,162 @@ static void accessory_now(struct service *s) {
 		if (s->acc_last == s->acc_now)
 			break;
 		nanosleep(&(struct timespec){0, 2000000L}, NULL);
+	}
+}
+
+/* --- Ringing (doc/audiod.md, "Ringing") ------------------------------------------------------- */
+
+static void ring_event(void *arg, uint16_t type, const struct audiod_msg *m, size_t len) {
+	struct ring *r = arg;
+
+	(void)m;
+	(void)len;
+	if (type == AUDIOD_EVT_END)
+		atomic_store(&r->ended, true);
+	else if (type == AUDIOD_EVT_ERROR)
+		atomic_store(&r->failed, true);
+}
+
+static struct player *ring_player(struct service *s) {
+	return s->ring.pl ? s->ring.pl : s->pl;
+}
+
+/* Ends the sound; what it paused stays paused. */
+static void ring_halt(struct service *s) {
+	struct ring *r = &s->ring;
+
+	if (!r->on)
+		return;
+	if (r->pl) {
+		player_destroy(r->pl);
+	} else {
+		player_beep_stop(s->pl);
+		player_wait_idle(s->pl, 2000);
+		player_set_volume(s->pl, r->volume);
+		player_set_output(s->pl, (unsigned int)s->acc_now);
+	}
+	r->pl = NULL;
+	r->on = false;
+	if (s->pc.out->local)
+		s->pc.out->local(s->pc.out_ctx, false);
+}
+
+static bool wireless(const struct service *s) {
+	return s->pc.out->preferred_rate && s->pc.out->preferred_rate();
+}
+
+/* Not on the loudspeaker what a wireless headset played that has gone meanwhile. */
+static void ring_resume(struct service *s) {
+	if (s->ring.paused && (!s->ring.wireless || wireless(s)))
+		player_play(s->pl);
+	s->ring.paused = false;
+}
+
+static void ring_tone(struct service *s, uint32_t now) {
+	struct ring *r = &s->ring;
+
+	r->file = false;
+	player_ring_tone(ring_player(s), r->tone);
+	r->next_ms = now + audiod_beep_ms(AUDIOD_BEEP_RING(r->tone)) - RING_REST_MS;
+}
+
+static int ring_start(struct service *s, const struct audiod_msg *m, const char *path) {
+	struct ring *r = &s->ring;
+	struct player_config pc = s->pc;
+	struct player_out_ops out = *s->pc.out;
+	struct audiod_status st;
+	uint32_t now = now_ms();
+
+	if (m->u.ring.tone >= AUDIOD_RINGS || !m->u.ring.level ||
+	        m->u.ring.level > AUDIOD_VOLUME_MAX || !m->u.ring.loops)
+		return -EINVAL;
+	ring_halt(s);
+	player_status(s->pl, &st);
+	if (st.state == AUDIOD_PLAYING) {
+		player_pause(s->pl);
+		save_position(s, false);
+		r->paused = true;
+		r->wireless = wireless(s);
+	}
+	player_srt(s->pl, 0);
+	/* One player at a time has the output. */
+	int err = player_wait_idle(s->pl, 2000);
+	if (err) {
+		ring_resume(s);
+		return -EBUSY;
+	}
+	r->tone = m->u.ring.tone;
+	r->level = m->u.ring.level;
+	r->flags = m->u.ring.flags;
+	r->loops = m->u.ring.loops;
+	r->level_now = r->flags & AUDIOD_RING_RISING ? 1 : r->level;
+	r->rise_ms = now;
+	atomic_store(&r->ended, false);
+	atomic_store(&r->failed, false);
+	out.direct_granule = NULL;
+	out.aac_source = NULL; /* the wireless link stays as the music set it up */
+	s->ring_out = out;
+	pc.out = &s->ring_out;
+	pc.ring_ms = RING_RING_MS;
+	pc.cache_blocks = 8;
+	pc.event = ring_event;
+	pc.event_arg = r;
+	err = player_create(&pc, &r->pl);
+	if (err)
+		printf("audiod: ring player %d\n", err);
+	r->on = true;
+	r->volume = st.volume;
+	if (r->flags & AUDIOD_RING_SPEAKER && s->pc.out->local)
+		s->pc.out->local(s->pc.out_ctx, true);
+	player_set_volume(ring_player(s), r->level_now);
+	player_set_output(ring_player(s), r->flags & AUDIOD_RING_SPEAKER ? AUDIOD_OUT_SPEAKER
+	                                                                 : (unsigned int)s->acc_now);
+	if (r->pl && path) {
+		if (player_open(r->pl, 0, path, 0, true) == 0) {
+			r->file = true;
+			r->round_ms = now_ms();
+			return 0;
+		}
+		atomic_store(&r->failed, false);
+	}
+	ring_tone(s, now_ms());
+	return 0;
+}
+
+/* The next round, the rising level and the end; called at every turn of the service's loop. */
+static void ring_step(struct service *s) {
+	struct ring *r = &s->ring;
+	uint32_t now = now_ms();
+
+	if (!r->on)
+		return;
+	if (r->level_now < r->level && now - r->rise_ms >= RING_RISE_MS) {
+		r->rise_ms = now;
+		player_set_volume(ring_player(s), ++r->level_now);
+	}
+	bool round;
+	if (r->file) {
+		if (atomic_exchange(&r->failed, false)) {
+			player_stop(r->pl);
+			ring_tone(s, now);
+			return;
+		}
+		round = atomic_exchange(&r->ended, false);
+	} else {
+		round = (int32_t)(now - r->next_ms) >= 0;
+	}
+	if (!round)
+		return;
+	if (r->loops > 0 && !--r->loops) {
+		ring_halt(s);
+		ring_resume(s);
+	} else if (!r->file) {
+		ring_tone(s, now);
+	} else if (now - r->round_ms < RING_FILE_MS || player_play(r->pl)) {
+		player_stop(r->pl);
+		ring_tone(s, now);
+	} else {
+		r->round_ms = now;
 	}
 }
 
@@ -169,6 +357,7 @@ static const uint8_t min_size[] = {
         [AUDIOD_REQ_CANCEL_NEXT - AUDIOD_REQ_PATH] = END(value),
         [AUDIOD_REQ_SRT - AUDIOD_REQ_PATH] = END(value),
         [AUDIOD_REQ_CAPTURE - AUDIOD_REQ_PATH] = END(capture.capture),
+        [AUDIOD_REQ_RING - AUDIOD_REQ_PATH] = END(ring.loops),
 };
 
 static bool short_request(uint16_t type, size_t size) {
@@ -197,6 +386,36 @@ static int handle(struct service *s, const struct bus_msg *req, size_t size,
 			case AUDIOD_REQ_FEED:
 			case AUDIOD_REQ_SRT:
 				return -EBUSY;
+			case AUDIOD_REQ_RING:
+				if (m->u.ring.on)
+					return -EBUSY;
+				break;
+		}
+	}
+	if (s->ring.on) {
+		switch (req->h.type) {
+			case AUDIOD_REQ_BEEP:
+			case AUDIOD_REQ_TONE:
+			case AUDIOD_REQ_SRT:
+				return -EBUSY;
+			case AUDIOD_REQ_OPEN:
+				if (m->u.open.slot)
+					break;
+				__attribute__((fallthrough));
+			case AUDIOD_REQ_PLAY:
+			case AUDIOD_REQ_MIDI:
+			case AUDIOD_REQ_FEED:
+			case AUDIOD_REQ_CAPTURE:
+				/* A message's tone gives way to what the user starts. */
+				if (s->ring.loops < 0)
+					return -EBUSY;
+				ring_halt(s);
+				s->ring.paused = false;
+				break;
+			case AUDIOD_REQ_PAUSE:
+			case AUDIOD_REQ_STOP:
+				s->ring.paused = false;
+				break;
 		}
 	}
 	switch (req->h.type) {
@@ -204,7 +423,7 @@ static int handle(struct service *s, const struct bus_msg *req, size_t size,
 			size_t header = offsetof(struct audiod_msg, u.part.data);
 			unsigned int slot = m->u.part.slot, off = m->u.part.offset, len = m->u.part.len;
 
-			if (slot > 1 || !len || len > AUDIOD_PART_MAX || size < header + len ||
+			if (slot > AUDIOD_SLOT_RING || !len || len > AUDIOD_PART_MAX || size < header + len ||
 			        off + len >= AUDIOD_PATH_MAX || memchr(m->u.part.data, 0, len))
 				return -EINVAL;
 			struct pending_path *p = &s->pending[slot];
@@ -240,6 +459,22 @@ static int handle(struct service *s, const struct bus_msg *req, size_t size,
 			}
 			return err;
 		}
+		case AUDIOD_REQ_RING: {
+			struct pending_path *p = &s->pending[AUDIOD_SLOT_RING];
+
+			if (!m->u.ring.on) {
+				ring_halt(s);
+				if (m->u.ring.flags & AUDIOD_RING_RESUME)
+					ring_resume(s);
+				return 0;
+			}
+			if (!(m->u.ring.flags & AUDIOD_RING_FILE))
+				return ring_start(s, m, NULL);
+			if (!owns_path(p, req))
+				return -ECANCELED;
+			p->len = 0;
+			return ring_start(s, m, p->path);
+		}
 		case AUDIOD_REQ_CANCEL_NEXT:
 			return player_cancel_next(s->pl, m->u.value);
 		case AUDIOD_REQ_PLAY:
@@ -257,6 +492,19 @@ static int handle(struct service *s, const struct bus_msg *req, size_t size,
 			struct audiod_status st;
 			int level = m->u.volume.level;
 
+			if (m->u.volume.call) {
+				if (level < 0) {
+					player_status(s->pl, &st);
+					level = st.call_volume + m->u.volume.delta;
+					level = level < 1                        ? 1
+					        : level > AUDIOD_CALL_VOLUME_MAX ? AUDIOD_CALL_VOLUME_MAX
+					                                         : level;
+				}
+				err = player_set_call_volume(s->pl, (unsigned int)level);
+				if (!err)
+					set_int(s, KEY_CALL_VOLUME, level);
+				return err;
+			}
 			if (level < 0) {
 				player_status(s->pl, &st);
 				level = st.volume + m->u.volume.delta;
@@ -333,6 +581,7 @@ static int handle(struct service *s, const struct bus_msg *req, size_t size,
 		case AUDIOD_REQ_STATUS:
 			player_status(s->pl, reply);
 			reply->flags |= s->pause_on_unplug ? AUDIOD_FLAG_PAUSE_ON_UNPLUG : 0;
+			reply->flags |= s->ring.paused ? AUDIOD_FLAG_RINGING : 0;
 			*with_status = true;
 			return 0;
 		case AUDIOD_REQ_FOCUS:
@@ -375,9 +624,15 @@ static void *service_main(void *arg) {
 	pc.priorities = s->cfg.priorities;
 	pc.event = on_event;
 	pc.event_arg = s;
+	s->pc = pc;
 	err = player_create(&pc, &s->pl);
 	if (err)
 		goto out;
+	int call_volume = s->set ? settings_get_int(s->set, KEY_CALL_VOLUME) : 0;
+	if (!call_volume)
+		call_volume = (int)s->cfg.call_volume;
+	if (call_volume)
+		player_set_call_volume(s->pl, (unsigned int)call_volume);
 	if (s->set) {
 		unsigned int preset = (unsigned int)settings_get_int(s->set, KEY_EQ);
 
@@ -421,7 +676,8 @@ out:
 		   nothing changes until a message comes (audiod_stop() sends one too), and the
 		   accessory is read when a request comes (accessory_now()). */
 		player_status(s->pl, &now);
-		bool busy = now.state == AUDIOD_PLAYING || s->in_call || player_capturing(s->pl);
+		bool busy = now.state == AUDIOD_PLAYING || s->in_call || player_capturing(s->pl) ||
+		            s->ring.on;
 		int n = bus_recv(s->bus, &msg, busy ? 100 : BUS_FOREVER);
 		uint32_t t = now_ms();
 
@@ -429,6 +685,8 @@ out:
 		if (connected != s->in_call) {
 			s->in_call = connected;
 			if (connected) {
+				ring_halt(s);
+				s->ring.paused = false;
 				save_position(s, false);
 				player_stop(s->pl);
 				memset(s->pending, 0, sizeof(s->pending));
@@ -452,6 +710,7 @@ out:
 			s->last_poll_ms = t;
 			poll_accessory(s);
 		}
+		ring_step(s);
 		struct audiod_status st;
 
 		player_status(s->pl, &st);
@@ -518,6 +777,7 @@ void audiod_stop(void) {
 	s->quit = true;
 	bus_send(s->bus, BUS_EP_AUDIOD, 0, NULL, 0);
 	pthread_join(s->thread, NULL);
+	ring_halt(s);
 	player_destroy(s->pl);
 	if (s->set)
 		settings_close(s->set);

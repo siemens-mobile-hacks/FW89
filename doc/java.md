@@ -7,8 +7,11 @@ games, their speed, and how to build and test them. The user's side is
 - phoneME's CLDC HotSpot VM (CLDC 1.1) runs the bytecode, through its javacall porting layer.
 - **FW89's own MIDP 2.0**, written in Java, sits on top: LCDUI with the game package, record stores,
   media, files, M3G and the MIDlet launcher.
-- A CLDC program's output goes to the screen and the console. A MIDlet draws on the phone's display
-  and gets its keys.
+- A CLDC program's output goes to the screen while it runs (new output is announced at most every
+  300 ms, `JAVA_OUTPUT_MS`) and to the console; the screen follows its end. A MIDlet draws on the
+  phone's display and gets its keys. At most one frame's event waits for the UI, however fast a game
+  draws, so that the keys keep their turn (`java_frame_announce()`). The UI shows one every 30 ms at
+  most, the newest (`JAVA_FRAME_MS`): the game waits while a frame goes to the panel, up to 15 ms.
 
 Related documents: [java-display.md](java-display.md) (from a MIDlet's pixels to the panel),
 [java-siemens-api.md](java-siemens-api.md), [java-vendor-api.md](java-vendor-api.md) (Nokia,
@@ -59,8 +62,16 @@ package a run fails with `-ENOPKG` and javad logs `no Java VM`.
 - **A CLDC program** runs its main class. **A MIDlet suite** runs `fw89.midp.Midp`, which reads the
   manifest and the `.jad`, picks the key set and the canvas's place, creates the class of
   `MIDlet-1`, calls `startApp()` and runs the display's event loop.
-- **The class path** is the jar and, for a MIDlet, `/rom/midp20.jar`, read in place from the image's
-  ROMFS. A CLDC program gets the jar alone.
+- **The class path** of a MIDlet is `/rom/midp20.jar`, read in place from the image's ROMFS, and the
+  jar after it: as MIDP 2.0 asks, a suite can't replace the platform's classes. Some games bring
+  copies of a vendor's API whose methods do nothing; FW89's are used instead. The exception is a
+  class under a vendor's name whose superclass only the jar has (FotoQuest Fishing's and Blade's
+  `FullCanvas`): FW89's can't stand in for it, since the game uses what it inherits, so the jar's is
+  taken. `keyscan.c` finds these before the run, and patch 0027 asks for them. A CLDC program gets
+  the jar alone.
+- **FW89's natives** are for the classes of `midp20.jar`; a CLDC program that declares them gets an
+  `UnsatisfiedLinkError`. Each checks its arrays' types and lengths itself (`services/java/src/array.h`)
+  and takes only descriptors it opened.
 - **Class files** of version 45.3 to 48 load. A newer javac's output must be rewritten before it is
   preverified, as `build_midlets.py` does.
 - **The VM's own packages come from its ROM only:** `java.*`, `com.sun.cldc.*` and
@@ -68,7 +79,8 @@ package a run fails with `-ENOPKG` and javad logs `no Java VM`.
   `midp20.jar` and refuses a class that is in neither place. Protocols are found through the VM's
   fallback package `fw89` (`fw89.j2me.file.Protocol` for `file:`).
 - **Encodings:** ISO 8859-1 is phoneME's; patch 0011 adds UTF-8 (`"UTF-8"` and `"UTF8"`) to the
-  converters for strings, readers and writers.
+  converters for strings, readers and writers. `System.out` and `System.err` write UTF-8
+  (patch 0028).
 
 ### Threads and priorities
 
@@ -96,7 +108,31 @@ wait: unblocking a thread twice corrupts the VM's list.
   first.
 - `serviceRepaints()` waits up to 500 ms for the paint. After that it returns, and the repaint stays
   for the event loop.
+- A callback can show a canvas and paint it before it returns (a loading bar in `startApp()`):
+  `serviceRepaints()` on the event loop's thread first calls `hideNotify()`, `showNotify()` and
+  `sizeChanged()`, then paints. On another thread it leaves a canvas that isn't shown yet to the event
+  loop. `flushGraphics()` reaches the screen from `setCurrent()` on.
 - `Display.setCurrent(null)` keeps the screen. A null command is ignored.
+
+### Forms, lists, alerts and text boxes
+
+- **A form's Up and Down** move the mark inside a `ChoiceGroup` (a blue row), then to the next item
+  or by a line of the form. Fire chooses the marked choice or ticks and unticks it. A `CustomItem`
+  gets `traverse()` when the focus comes to it (`NONE` when no key moved it) and `traverseOut()` when
+  it leaves.
+- **An alert** follows MIDP 2.0. Its timeout and the keys give its one command, `DISMISS_COMMAND`
+  when it has none, to the listener, which must then set the next screen. Without a listener the
+  next screen comes by itself. With two commands or more, or a message longer than the screen (Up and
+  Down scroll it), the timeout doesn't count. More lenient than MIDP: every negative timeout is
+  `FOREVER`, and 0 is allowed.
+- **A text box** moves its caret by lines with Up and Down. `UNEDITABLE` text starts at its first line
+  and scrolls. A password shows stars, but for the letter being chosen.
+- **A form's text field** is edited in a text box of its own: OK (left) returns to the form, Clear
+  (right) deletes the letter before the caret.
+- **A ticker** wider than the screen runs, four steps a second.
+- The left soft key opens the menu of all commands when there are two or more, the right one runs the
+  command that leaves; in the menu the right one closes it. A canvas without commands gets the soft
+  keys' presses, repeats and releases.
 
 ### Stopping a program
 
@@ -117,6 +153,8 @@ stopped run reports "failed -4" (`-EINTR`). Files a MIDlet left open, its vibrat
 end with the run.
 
 Java shows a MIDlet's screen only for a run it started, and starts the next one only after the last
+has ended. The last frame of a run that ended by itself stays until a key goes back to the list, or
+until something else comes in front: the frame buffer goes then, and the screen says that the program
 has ended.
 
 ### Errors of the VM
@@ -127,9 +165,10 @@ has ended.
   library then stays loaded until the phone restarts.
 - **A data abort still stops the phone:** NuttX panics on every one, so a wrong pointer in the VM or
   the interpreter isn't caught. The VM's own asserts are off in the build.
-- **An exhausted Java heap** throws `OutOfMemoryError` in the thread that asked, unless it is the
-  last thread and the VM may abort. The host never asks the VM to retry: it has freed nothing, and a
-  retry collects the same live objects for ever and never sees a stop.
+- **An exhausted Java heap** throws `OutOfMemoryError` in the thread that asked, the last one too: a
+  program may catch it. Uncaught in the last thread it ends the run with 1. The host never asks the
+  VM to retry: it has freed nothing, and a retry collects the same live objects for ever and never
+  sees a stop.
 - **A method in no class of the jar** throws `NoSuchMethodError` (patch 0006).
 
 ### Minimized
@@ -195,8 +234,11 @@ is 1 MiB and the smallest heap 1.5 MiB, tried after 2 MiB. The stock S66's VM ha
 its `HeapCapacity` variable (0xA8725668, named in the VM's option table) holds 0x177000 after boot
 (read in the emulator).
 
-Measured on an emulated S66, about a minute of keys per game: the RAM boot chose 2 MiB and the flash
-image 3 MiB, with 1.0 and 1.18 MB of native memory left beside them. The most a run used of that was
+The RAM boot has no Java app: `j2me.pkg89` opened from Files loads, but the 2.0 MiB it leaves free are
+less than the smallest heap and the reserve, so a MIDlet doesn't start.
+
+Measured on an emulated S66, about a minute of keys per game: the flash image chose 3 MiB, with
+1.18 MB of native memory left beside it. The most a run used of that was
 180 KB (Rayman Raving Rabbits), 18 % of the reserve; the peak is the PNG decoder's buffer. The
 memory card and the other SGOLD phones weren't measured.
 
@@ -299,8 +341,12 @@ length and the record's bytes, all big-endian.
   takes, and `%` with a hexadecimal mask of the capitals' places (`Save/1` is `save#2f1%1.dbe`).
   Files with a plain mixed-case name (`Save.db`) are renamed at a run's first use of the stores; one
   that can't be renamed stays in use under its name.
-- A store closes with as many `closeRecordStore()` calls as it had openers. `getSizeAvailable()` is
-  what `/data` has free, at most 1 MiB. Suites share no stores.
+- A store closes with as many `closeRecordStore()` calls as it had openers; one more, or
+  another call on the closed store, throws `RecordStoreNotOpenException`. `getSizeAvailable()` is what
+  `/data` has free, at most 1 MiB.
+- **A suite is known by its jar's file name**, without `.jar`: suites with different names share no
+  stores, two jars of the same name in different folders share their stores and options. A jar whose
+  ending has capitals (`GAME.JAR`) once had it in the directory's name; such a directory stays in use.
 - `nextRecordId()` and `previousRecordId()` of an enumeration move and throw
   `InvalidRecordIDException` at the end: Chess Master's start loops until they do.
 
@@ -746,7 +792,8 @@ fw89 j2me run hello                             # the Java app comes to the fron
 ```
 
 `fw89 java` takes `run JAR CLASS`, `midlet PATH`, `stop`, `status`, `output` and `jazelle …`;
-`fw89 j2me` takes `list`, `run`, `open`, `centre`, `scale`, `platform`, `icons`, `wait` and `dir`.
+`fw89 j2me` takes `list`, `run`, `open`, `centre`, `scale` and `platform`; `fw89 apps` takes `wait`,
+`icons` and `dir` for the list.
 `fw89 test-cfg hold=1` keeps the screen on for screenshots. `FW89_PHONEME_FLAGS` adds phoneME make
 options for experiments, never for a committed build.
 
@@ -756,7 +803,7 @@ FW89's folder for games is `Java`, on the phone (`FW89_JAVA_DIR`, `/data/Java`) 
 with a folder per game holding its `.jar` and `.jad`. The list also shows the stock firmware's
 folders: `Games` and `Applications` on the phone and the card, and on the SGOLD phones
 `/data/Java/jam/Games` and `/data/Java/jam/Applications`. A suite is a jar in a folder of its own
-there, or a jar right in it; at most 128, in name order.
+there, or a jar right in it; at most 128.
 
 - **FW89's own files** are in `/data/fw89var/java` (`JAVA_OWN_DIR`): `rms/`, `options/`, and the
   developer's switches, which are files:
@@ -790,19 +837,30 @@ Files offers to install the jar and its `.jad` into a folder in `/data/Java`, na
 `.jad`, else the `.jad`'s own name with `.jar`. The VM takes the suite's attributes from the `.jad`
 with the jar's name.
 
-### The list
+### The programs on the phone
 
-Each row leads with the suite's own icon (`apps/j2me/icon.c`): the file `MIDlet-Icon` names in the
+Apps lists the Java programs beside FW89's own apps ([ui/README.md](ui/README.md#apps)); Java itself
+has no list. `apps/j2me/jars.c` (`fw89/system/jars.h`) finds and describes the jars. It is built into
+both apps, as Java is a package that the phone may not have: Apps then still lists, describes and
+uninstalls the programs, and opening one says what is missing. A thread below the UI's priority
+reads the folders each time the list is built.
+
+A program's options and record stores are kept under its jar's file name, so two jars of one name
+share them, wherever they are. `java_data_path()` names those files; uninstalling
+(`apps/apps/uninstall.c`) deletes them unless another program uses them. A program that runs is
+stopped first; one that doesn't stop (`FW89_JAVA_STUCK`) isn't deleted.
+
+Each row leads with the suite's own icon (`apps/apps/icon.c`): the file `MIDlet-Icon` names in the
 `.jad`, else in the manifest, else the icon of the first `MIDlet-1` entry of either. A leading `/`
 is dropped, and a name without an exact match is looked up ignoring case. The picture is decoded in
-memory (up to 256 KiB, any format of `fw89/picture.h`) to the list's picture size, 22 px on the S75
-and 36 on the EL71; one of up to half that size is grown by whole pixels. A jar without a usable
-icon shows a star.
+memory (up to 256 KiB, any format of `fw89/picture.h`) to the one-line row's picture size, 18 px on
+the S75 and 30 on the EL71; one of up to half that size is grown by whole pixels. A jar without a
+usable icon shows a cup.
 
 Only the rows on screen ask for their icon. A thread below the UI's priority decodes them, newest
 request first. At most 96 stay in RAM while the app runs. There is no cache on flash: a game-sized
-jar takes about 20 ms, so writing one would cost more than it saves. `fw89 j2me icons` prints each
-jar's time, and `fw89 j2me wait` waits for them.
+jar takes about 20 ms, so writing one would cost more than it saves. `fw89 apps icons` prints each
+jar's time, and `fw89 apps wait` waits for the list and its icons.
 
 Starting a jar while another runs asks "Stop the program?". Choosing the running jar brings its
 screen back. The switcher shows the running suite's `MIDlet-Name`.
@@ -813,7 +871,10 @@ screen back. The switcher shows the running suite's `MIDlet-Name`.
 |---|---|
 | `test/host/java/test_midp.py` | the MIDP classes on the JDK: graphics, PNG, layers, stores, key sets, vendor APIs, files, a whole MIDlet against a golden |
 | ctest `java.*` | the C side: key scan, JPEG, natives with arrays that move at every allocation, frame, blending, shapes, spans, heap choice, javad's start and stop with a stub VM |
-| `test/emu/java_test.py` | a CLDC program and MIDlets on the phone, failures and stops, opening from Files, key sets, scaling; `--nojit` for the interpreter alone |
+| ctest `apps.java_uninstall` | finding and naming the jars; what an uninstall deletes, keeps and reports |
+| ctest `ui.apps.*` | the list with FW89's apps, options, information, uninstalling, the card pulled |
+| ctest `ui.j2me_output.*` | the output screen of a CLDC program while it runs and after its end, with javad and a model of the VM |
+| `test/emu/java_test.py` | a CLDC program and MIDlets on the phone, failures and stops, opening from Files, key sets, scaling, a flood of frames that END still leaves, how a form and a menu open; `--nojit` for the interpreter alone |
 | `test/emu/java_kill_test.py` | a MIDlet that never yields, closed from the switcher again and again: each stop takes about 1.1 s, the free heap comes back, a stuck run is reported |
 | `test/emu/java_hidden_test.py` | a minimized MIDlet |
 | `test/emu/java_icons_test.py` | the list's icons against goldens |

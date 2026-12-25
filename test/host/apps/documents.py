@@ -5,6 +5,7 @@ import binascii
 import bz2
 import gzip
 import io
+import random
 import struct
 import subprocess
 import sys
@@ -138,6 +139,24 @@ def main():
         spaced = pdf(glyphs=True).replace(b'(Page two', b'[(a)-250.5(b)-90.7(c)-.5(d)] TJ (Page two')
         (root / 'spaced.pdf').write_bytes(spaced)
         assert b'[1]a bcd' in run('spaced.pdf'), run('spaced.pdf')
+        # A page whose /Contents names an object that is the array of its streams.
+        listed = pdf().replace(b'/Contents [6 0 R]', b'/Contents 9 0 R')
+        (root / 'listed.pdf').write_bytes(listed + b'9 0 obj\n[6 0 R 5 0 R]\nendobj\n')
+        assert run('listed.pdf') == b'[0]Hello FW89\nPage two (end)\n[1]Page two (end)\n'
+        # A page tree whose /Kids names an object that is the array; one that names itself.
+        kids = pdf().replace(b'/Kids[4 0 R 3 0 R]', b'/Kids 12 0 R')
+        (root / 'kids.pdf').write_bytes(kids + b'12 0 obj\n[4 0 R 3 0 R]\nendobj\n')
+        assert run('kids.pdf') == run('a.pdf')
+        for loop in (b'12 0 R', b'[2 0 R]'):
+            (root / 'kids.pdf').write_bytes(kids + b'12 0 obj\n' + loop + b'\nendobj\n')
+            run('kids.pdf', ok=False)
+        # Encrypted, said by the trailer or by a cross-reference stream.
+        body = pdf()[:pdf().index(b'xref\n')]
+        for end in (b'trailer\n<</Root 1 0 R/Encrypt 9 0 R>>\n',
+                    b'10 0 obj\n<</Type/XRef/Root 1 0 R/Encrypt 9 0 R/Length 1>>\nstream\nx\n'
+                    b'endstream\nendobj\n'):
+            (root / 'locked.pdf').write_bytes(body + end)
+            assert run('--error', 'locked.pdf') == b'encrypted\n', end
         nested = pdf(glyphs=True).replace(b'/Type/Page/', b'/Group<</Type/Group>>/Type/Page/')
         (root / 'glyphs.pdf').write_bytes(nested)
         assert run('glyphs.pdf') == b'[0]FW89\nNext\n[1]Page two (end)\n'
@@ -158,6 +177,12 @@ def main():
         mapped += b'8 0 obj <</Length %d>> stream\n' % len(mapping) + mapping + b'\nendstream endobj'
         (root / 'mapped.pdf').write_bytes(mapped)
         assert run('mapped.pdf').decode().startswith('[0]ЖАllo')
+        # Ligatures as letters: TeX's codes for them, which no table explains, and Unicode's.
+        tex = pdf().replace(b'(Page two \\(end\\)) Tj', b'(o\\016ce \\014 \\033 b\rc) Tj    ')
+        (root / 'ligatures.pdf').write_bytes(tex)
+        assert run('ligatures.pdf').endswith(b'[1]office fi ff bc\n'), run('ligatures.pdf')
+        (root / 'ligatures.pdf').write_bytes(mapped.replace(b'<0416>', b'<FB03>'))
+        assert run('ligatures.pdf').decode().startswith('[0]ffi')
         (root / 'bad.pdf').write_bytes(pdf().replace(b'4 0 R 3', b'2 0 R 3'))
         run('bad.pdf', ok=False)
         data = b'hello world'
@@ -166,7 +191,36 @@ def main():
             z.writestr('other', data * 1024)
         assert run('a.zip', '-', '-1') == b'dir/a 11\nother 11264\n'
         run('a.zip', 'cancel', '-1', 'cancel', ok=False)
-        assert not (root / 'cancel/dir/a').exists()
+        assert not (root / 'cancel').exists()
+        # What was there before stays, also when cancelled at once.
+        (root / 'mine/dir').mkdir(parents=True)
+        (root / 'mine/dir/a').write_bytes(b'mine')
+        run('a.zip', 'mine', '-1', 'cancel', ok=False)
+        run('a.zip', 'mine', '-1', ok=False)
+        assert (root / 'mine/dir/a').read_bytes() == b'mine'
+        assert run('--why', 'a.zip', 'told', '-1') == b'good, 2 entries, 11275 bytes\n'
+        locked = bytearray((root / 'a.zip').read_bytes())
+        for sign, flags in ((b'PK\3\4', 6), (b'PK\1\2', 8)):
+            at = -1
+            while (at := locked.find(sign, at + 1)) >= 0:
+                locked[at + flags] |= 1
+        (root / 'locked.zip').write_bytes(locked)
+        assert run('--why', 'locked.zip', '-', '-1') == b'password, 0 entries, 0 bytes\n'
+        run('--why', 'locked.zip', 'locked', '-1')
+        assert not (root / 'locked').exists()
+        # A path over 255 bytes, as Russian names on a card soon have.
+        far = Path('п' * 70) / ('я' * 60)
+        (root / far).mkdir(parents=True)
+        (root / far / 'a.zip').write_bytes((root / 'a.zip').read_bytes())
+        run(far / 'a.zip', far / 'out', '-1')
+        run('pack', far / 'out')
+        assert (root / far / 'out/dir/a').read_bytes() == (root / 'told/dir/a').read_bytes()
+        # Nothing whole came out: the folder goes too. Something did: it stays.
+        broken = bytearray((root / 'a.zip').read_bytes())
+        broken[broken.index(b'dir/a') + 5] ^= 0xff
+        (root / 'broken.zip').write_bytes(broken)
+        run('broken.zip', 'broken', '-1', ok=False)
+        assert not (root / 'broken').exists()
         run('a.zip', 'one', '1')
         assert (root / 'one/other').read_bytes() == data * 1024
         assert not (root / 'one/dir').exists()
@@ -229,6 +283,48 @@ def main():
         for ext in ('tzst', 'zip', 'tar', 'tgz', 'tbz2', 'bz2', 'gz', 'zst'):
             run('a.' + ext, ext, '-1')
             assert (root / ext / ('a' if ext in ('gz', 'zst', 'bz2') else 'dir/a')).read_bytes() == data
+        # The gzip trailer's checksum and length, a trailer cut short, and what may follow it.
+        noise = random.Random(2).randbytes(200000)
+        with tarfile.open(root / 'noise.tar', 'w') as t:
+            for name in ('one', 'two'):
+                entry = tarfile.TarInfo(name)
+                entry.size = len(noise)
+                t.addfile(entry, io.BytesIO(noise))
+        # Zeros after the archive's end: the trailer isn't in the last block the TAR reader takes.
+        tar = (root / 'noise.tar').read_bytes() + bytes(300000)
+        for ext, raw, out, listed in (
+                ('gz', noise, {'t': noise}, b't -1\n'),
+                ('tgz', tar, {'one': noise, 'two': noise}, b'one 200000\ntwo 200000\n')):
+            whole = gzip.compress(raw)
+            split = len(raw) // 2
+            members = gzip.compress(raw[:split]) + gzip.compress(raw[split:])
+            for i, good in enumerate((whole, members, whole + bytes(1000), members + bytes(1000))):
+                (root / f't.{ext}').write_bytes(good)
+                assert run(f't.{ext}', '-', '-1') == listed
+                run(f't.{ext}', f'{ext}-good{i}', '-1')
+                for name, data_out in out.items():
+                    assert (root / f'{ext}-good{i}' / name).read_bytes() == data_out
+            flipped = bytearray(whole)
+            flipped[len(whole) // 3] ^= 1
+            first = bytearray(members)
+            first[len(gzip.compress(raw[:split])) - 6] ^= 1
+            crc, size = bytearray(whole), bytearray(whole)
+            crc[-8] ^= 1
+            size[-1] ^= 1
+            for i, bad in enumerate((flipped, first, crc, size, whole[:-1], whole[:-8])):
+                (root / f't.{ext}').write_bytes(bad)
+                run(f't.{ext}', f'{ext}-bad{i}', '-1', ok=False)
+                assert ext == 'tgz' or not (root / f'{ext}-bad{i}/t').exists()
+            # The list ends where the archive does.
+            (root / f't.{ext}').write_bytes(crc)
+            assert run(f't.{ext}', '-', '-1') == listed
+            run(f't.{ext}', f'{ext}-one', '0', ok=False)
+        # So does a small one, which one block of the filter holds.
+        small = bytearray((root / 'a.tgz').read_bytes())
+        small[-8] ^= 1
+        (root / 'small.tgz').write_bytes(small)
+        assert run('small.tgz', '-', '-1') == b'dir/a 11\n'
+        run('small.tgz', 'small', '-1', ok=False)
         rar = ROOT / 'third_party/libarchive/test_read_format_rar5_compressed.rar.uu'
         (root / 'a.rar').write_bytes(b''.join(binascii.a2b_uu(line)
                                     for line in rar.read_bytes().splitlines()[1:] if line != b'end'))
@@ -244,6 +340,15 @@ def main():
         (root / 'a.cpio').write_bytes(cpio(b'a', data) + cpio(b'TRAILER!!!', b''))
         run('a.cpio', 'cpio', '-1')
         assert (root / 'cpio/a').read_bytes() == data
+        # Cancelled while a compressed TAR's first entry is skipped: the file isn't read on.
+        noise = random.Random(1).randbytes(4 << 20)
+        for ext in ('gz', 'bz2'):
+            with tarfile.open(root / f'big.tar.{ext}', f'w:{ext}') as t:
+                entry = tarfile.TarInfo('big')
+                entry.size = len(noise)
+                t.addfile(entry, io.BytesIO(noise))
+            assert run('--stop', f'big.tar.{ext}') == b'big 4194304\ncancelled, read little\n', ext
+
         for name in ('../escape', 'dir/../escape', '/absolute', 'C:/drive', 'dir/.. /escape'):
             with zipfile.ZipFile(root / 'bad.zip', 'w') as z:
                 z.writestr(name, data)

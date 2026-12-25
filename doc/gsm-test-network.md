@@ -51,6 +51,9 @@ when the phone listens to them.
   attach works, PDP contexts are rejected. Check:
   `python3 -c 'import sys; sys.path.insert(0, "tools/gsmnet"); import gsmnet; print(gsmnet.tun_error() or "TUN ok")'`
 
+`scripts/check.sh` skips the network's tests on a machine that lacks one of these
+([testing.md](testing.md#checks)).
+
 `scripts/setup-gsmnet.sh` does the rest on Ubuntu 26.04 and is safe to repeat. It installs Osmocom's
 packages and the emulator's libraries, gives osmo-ggsn its capability, routes the GGSN's pool
 (172.16.32.0/24) out and builds the patched osmo-sgsn into `build/gsmnet-sgsn/osmo-sgsn`. The routing
@@ -210,6 +213,9 @@ temperatures (thermistor inputs −40, 23 and 66 °C) and compares one registrat
   random reference bits, absolute frame numbers and the classmark revision masked;
 - RF initialisation, transmit R1, PA R3, end telegram, strobe offsets within 2 µs and all 36 ramp
   words of every access and dedicated burst;
+- the receive gain (R2) by channel: on the dedicated channel each window is within one PGA step of
+  the stock's there ([RF fact 53](hw/gsm-l1-rf.md)); around the access it is the search's gain, the
+  monitors' 0x2D (fact 22);
 - with an Osmocom capture, SI3's and SACCH's power order and the level each uplink report echoes.
 
 ```sh

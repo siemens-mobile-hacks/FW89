@@ -142,7 +142,7 @@ endif()
 
 # Registry order for the SDK and Other. Keypad positions live in ui/appmgr/appmgr.c.
 set(FW89_APP_ORDER music files apps browser j2me terminal messages simmenu developer settings about pictures video viewer
-	calculator calendar notes converter date_calc stopwatch countdown speeddial gallery world_time)
+	calculator calendar notes converter date_calc stopwatch countdown alarm speeddial recorder disk_usage gallery world_time contacts)
 set_property(GLOBAL PROPERTY FW89_APPS)
 if(FW89_BOARD MATCHES "^(sgold2-240x320|el71|e71)$")
 	set(FW89_DIRECT_CAMERA ON)
@@ -191,7 +191,7 @@ if(FW89_PACKAGED_APPS STREQUAL "default")
 	if(FW89_RAMBOOT AND NOT FW89_SGOLD_SHELL)
 		set(FW89_PACKAGED j2me)
 	elseif(NOT FW89_SGOLD_SHELL)
-		set(FW89_PACKAGED music browser j2me pictures video viewer documents camera calculator calendar notes converter date_calc stopwatch countdown gallery world_time)
+		set(FW89_PACKAGED music browser j2me pictures video viewer documents camera calculator calendar notes converter date_calc stopwatch countdown alarm gallery world_time recorder disk_usage)
 	else()
 		set(FW89_PACKAGED)
 	endif()
@@ -296,8 +296,9 @@ if(FW89_SGOLD_FULL)
 	list(REMOVE_ITEM found messages simmenu speeddial usb)
 endif()
 if(FW89_SGOLD_FULL AND FW89_RAMBOOT)
-	# Keep room for Music and phoneME on the 8 MiB cable target.
-	list(REMOVE_ITEM found terminal video browser calculator calendar notes converter date_calc stopwatch countdown gallery world_time)
+	# Keep room for Music on the 8 MiB cable target. Java's package loads there, but leaves too
+	# little memory for a MIDlet's heap (doc/java.md, "MIDlet heap on the S66").
+	list(REMOVE_ITEM found j2me terminal video browser calculator calendar notes converter date_calc stopwatch countdown alarm gallery world_time recorder disk_usage)
 endif()
 list(SORT found)
 set(apps)
@@ -354,3 +355,8 @@ target_link_options(fw89_image PRIVATE
 	-Wl,-Map=${FW89_OUT}/${image}.map)
 set_target_properties(fw89_image PROPERTIES LINKER_LANGUAGE C)
 
+# The default packages of this build (tools/image_files.py): OUT/packages keeps the files of apps
+# that were packages in an earlier one.
+get_property(files GLOBAL PROPERTY FW89_PACKAGE_FILES)
+list(JOIN files "\n" files)
+file(GENERATE OUTPUT "${FW89_OUT}/packages/packages.txt" CONTENT "${files}\n")

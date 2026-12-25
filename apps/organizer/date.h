@@ -47,10 +47,18 @@ static inline int pim_shift_month(int day, int delta) {
 	int max = month_days(y, m);
 	return pim_date(y, m, d > max ? max : d);
 }
+/* DD.MM.YYYY, or eight digits: DDMMYYYY as it is typed, YYYYMMDD as it is stored. No date of one
+   is a date of the other: its month would be 19 to 22. */
 static inline int pim_parse_date(const char *s) {
 	int y, m, d;
-	if (strlen(s) == 8 && strspn(s, "0123456789") == 8 && sscanf(s, "%4d%2d%2d", &y, &m, &d) == 3)
+	if (strlen(s) == 8 && strspn(s, "0123456789") == 8) {
+		sscanf(s, "%2d%2d%4d", &d, &m, &y);
+		int day = pim_date(y, m, d);
+		if (day != PIM_NO_DATE)
+			return day;
+		sscanf(s, "%4d%2d%2d", &y, &m, &d);
 		return pim_date(y, m, d);
+	}
 	if (strlen(s) == 10 && s[2] == '.' && s[5] == '.' &&
 	        sscanf(s, "%2d.%2d.%4d", &d, &m, &y) == 3 && strspn(s + 6, "0123456789") == 4)
 		return pim_date(y, m, d);

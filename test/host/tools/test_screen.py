@@ -20,6 +20,51 @@ def image(w=24, h=16):
     return rng.integers(0, 256, (h, w, 3), dtype=np.uint8)
 
 
+def phone_screen(title='A', rows=5, count=1):
+    """A 132 x 176 screen: status bar, title with a count, ROWS lines of text, soft keys."""
+    a = np.zeros((176, 132, 3), dtype=np.uint8)
+    a[2:10, 4:30] = 255
+    a[18:28, 4:4 + 8 * len(title)] = 255
+    a[18:28, 110:110 + 4 * count] = 128
+    for row in range(rows):
+        a[36 + row * 12:44 + row * 12, 4:90] = 200
+    a[164:172, 4:40] = 255
+    return a
+
+
+class CompareFrame(unittest.TestCase):
+    def ok(self, actual, golden=None, **options):
+        golden = phone_screen() if golden is None else golden
+        return screen.compare_frame(actual, golden, **options).ok
+
+    def test_other_text_and_count_pass(self):
+        self.assertTrue(self.ok(phone_screen(rows=7, count=3)))
+
+    def test_blank_or_overfull_body_fails(self):
+        self.assertFalse(self.ok(phone_screen(rows=0)))
+        self.assertFalse(self.ok(phone_screen(rows=2)))
+        self.assertFalse(self.ok(phone_screen(rows=5), phone_screen(rows=2)))
+
+    def test_background_must_match(self):
+        a = phone_screen()
+        a[32:160][(a[32:160] == 0).all(axis=2)] = (255, 0, 0)
+        self.assertFalse(self.ok(a))
+
+    def test_title_and_soft_keys_must_match(self):
+        self.assertFalse(self.ok(phone_screen(title='AB')))
+        self.assertTrue(self.ok(phone_screen(title='AB'), titled=False))
+        a = phone_screen()
+        a[166, 100] = 255
+        self.assertFalse(self.ok(a))
+
+    def test_below_status(self):
+        a = phone_screen()
+        a[5, 100] = 255
+        self.assertTrue(screen.below_status(a, phone_screen()).ok)
+        a[100, 100] = 255
+        self.assertFalse(screen.below_status(a, phone_screen()).ok)
+
+
 class CompareArrays(unittest.TestCase):
     def test_identical(self):
         a = image()

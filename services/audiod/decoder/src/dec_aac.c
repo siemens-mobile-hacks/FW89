@@ -289,8 +289,9 @@ static long next_frame(struct aac *s) {
 			}
 			if (s->raw) {
 				/* Keep the PCM cursor and index for position, preroll and
-				 * seeking. A partial AU cannot represent a sample trim. */
-				bool whole = keep == 1024 && s->blocks_left == 1 &&
+				 * seeking. A partial AU cannot represent a trim at its start.
+				 * At the track's end the encoder's padding plays. */
+				bool whole = !front && s->blocks_left == 1 &&
 				             s->au_len && s->au_len <= 1536;
 				struct dec_direct_granule g = {
 				        .codec = DEC_DIRECT_RAW_AAC, .frames = keep,

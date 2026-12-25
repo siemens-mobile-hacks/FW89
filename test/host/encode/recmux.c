@@ -6,9 +6,10 @@
  * coded with the real AAC encoder (MP4) or as MJPEG and IMA ADPCM (AVI). check_rec.py decodes it
  * with FFmpeg.
  *
- *   recmux OUT.mp4|OUT.avi WIDTH HEIGHT SECONDS DELAY [RIFF_MAX]
+ *   recmux OUT.mp4|OUT.avi WIDTH HEIGHT SECONDS DELAY [RIFF_MAX [SOUND_S]]
  *
- * RIFF_MAX: an AVI's RIFF size, smaller than 1000 MiB to test RIFF AVIX extensions.
+ * RIFF_MAX: an AVI's RIFF size, smaller than 1000 MiB to test RIFF AVIX extensions (0: that).
+ * SOUND_S: the microphone fails after so many seconds, and the pictures go on without sound.
  */
 #include <errno.h>
 #include <math.h>
@@ -67,14 +68,16 @@ static int16_t sample(uint64_t t_us, unsigned *seed) {
 }
 
 int main(int argc, char **argv) {
-	if (argc != 6 && argc != 7) {
-		fprintf(stderr, "usage: recmux OUT.mp4|OUT.avi WIDTH HEIGHT SECONDS DELAY [RIFF_MAX]\n");
+	if (argc < 6 || argc > 8) {
+		fprintf(stderr, "usage: recmux OUT.mp4|OUT.avi WIDTH HEIGHT SECONDS DELAY "
+		                "[RIFF_MAX [SOUND_S]]\n");
 		return 2;
 	}
 	size_t len = strlen(argv[1]);
 	bool avi = len > 4 && !strcmp(argv[1] + len - 4, ".avi");
 	unsigned w = (unsigned)atoi(argv[2]), h = (unsigned)atoi(argv[3]);
 	uint64_t end = T0 + (uint64_t)(atof(argv[4]) * 1e6);
+	uint64_t mic_end = argc == 8 ? T0 + (uint64_t)(atof(argv[7]) * 1e6) : UINT64_MAX;
 	FILE *f = fopen(argv[1], "w+b");
 	struct aacenc *e = aacenc_open(RATE, 1, 16000);
 	if (!f || !e)
@@ -99,7 +102,7 @@ int main(int argc, char **argv) {
 	        .aac_ctx = e,
 	        .write = write_file,
 	        .ctx = f,
-	        .riff_max = argc == 7 ? (uint32_t)atol(argv[6]) : 0};
+	        .riff_max = argc >= 7 ? (uint32_t)atol(argv[6]) : 0};
 	size_t fragment = 256 * 1024, size = enc_rec_work(&c, fragment);
 	void *work = malloc(size);
 	if (!work)
@@ -122,7 +125,7 @@ int main(int argc, char **argv) {
 				pcm[i] = sample(sound_t + i * 1000000ull / RATE, &seed);
 			sound_t += BLOCK * 1000000ull / RATE;
 			jitter = (jitter * 7 + 3) % 5;
-			if (block != 120)
+			if (block != 120 && sound_t < mic_end)
 				ret = enc_rec_sound(r, pcm, BLOCK, sound_t + jitter * 1000u);
 		}
 		/* The next picture 70 to 190 ms later, or at the next event. */

@@ -1,0 +1,40 @@
+{
+	"schema_version": 1,
+	"id": "user.suffix.7cscheme",
+	"name": "Suffix",
+	"author": "FW89",
+	"version": "1.0",
+	"license": "MIT",
+	"description": "Clay and sand.",
+	"inherits": "builtin.nordic_mint",
+	"common": {
+		"terminal.background": "#101010",
+		"future.token": "#123456"
+	},
+	"variants": {
+		"dark": {
+			"surface.primary": "#1B1511",
+			"surface.secondary": "#2A211A",
+			"surface.raised": "#3A2E25",
+			"text.primary": "#F5EBDD",
+			"text.secondary": "#CDB9A3",
+			"accent.primary": "#E2A15C",
+			"accent.foreground": "#2A1704",
+			"accent.muted": "#4A3522",
+			"accent.secondary": "#F0B878",
+			"accent.border": "#F0B878",
+			"border.primary": "#5A4838",
+			"softbar.background": "#120D0A",
+			"statusbar.background": "#120D0A"
+		},
+		"light": {
+			"surface.primary": "#FBF5EA",
+			"surface.secondary": "#F0E6D5",
+			"text.primary": "#2E2118",
+			"text.secondary": "#66523F",
+			"accent.primary": "#8A4A12",
+			"accent.foreground": "#FFFFFF",
+			"accent.secondary": "#8A4A12"
+		}
+	}
+}

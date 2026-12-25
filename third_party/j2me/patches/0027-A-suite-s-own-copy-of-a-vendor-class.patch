@@ -1,0 +1,40 @@
+A suite's own copy of a vendor's class
+
+FW89's midp20.jar comes before the suite's jar in the class path, so that the empty copies of the
+vendors' APIs many games bring do not replace FW89's. A game adapted to another phone may have a
+FullCanvas of its own instead, on a class of its own, and calls what it inherits. The host says
+which classes those are (jvm_fw89_suite_class, services/java/src/vm.c), and the first jar is
+passed over for them.
+
+--- a/cldc/src/vm/share/runtime/ClassPathAccess.cpp
++++ b/cldc/src/vm/share/runtime/ClassPathAccess.cpp
+@@ -27,6 +27,10 @@
+ #include "incls/_precompiled.incl"
+ #include "incls/_ClassPathAccess.cpp.incl"
+ 
++// FW89: whether a MIDlet suite needs its own copy of a class that FW89's jar, the first of the
++// class path, has too (services/java/src/keyscan.c). The generators have no such function.
++extern "C" int jvm_fw89_suite_class(const char *name, int len) __attribute__((weak));
++
+ inline ReturnOop ClassPathAccess::open_jar_entry(JarFileParser* parser,
+                  Symbol* entry_symbol, const bool is_class_file JVM_TRAPS)
+ {
+@@ -102,7 +106,17 @@
+   ObjArray::Fast cp( classpath );
+   const int cp_length = cp().length();
+ 
+-  for( int index = 0; index < cp_length; index++) {
++  int first = 0;
++  if (is_class_file && cp_length > 1 && jvm_fw89_suite_class) {
++    DECLARE_STATIC_BUFFER(char, name, NAME_BUFFER_SIZE);
++    const int length = entry_name->length();
++    if (length < NAME_BUFFER_SIZE) {
++      entry_name->string_copy(name, NAME_BUFFER_SIZE);
++      first = jvm_fw89_suite_class(name, length) ? 1 : 0;
++    }
++  }
++
++  for( int index = first; index < cp_length; index++) {
+     FilePath::Raw path( cp().obj_at(index) );    
+ #if USE_BINARY_IMAGE_LOADER
+     if( path.is_null() ) {

@@ -47,7 +47,9 @@ comparison.
   aligned by capture times. AAC's delay (1,760 samples) is trimmed. A lost block becomes silence, an
   overlap is cut, so sound stays within 10 ms of its place.
 - Capture has the audio path to itself: playback stops and is refused meanwhile. If the microphone
-  is busy the video is recorded without sound and the screen says so.
+  is busy the video is recorded without sound and the screen says so. If it fails during the
+  recording, the pictures go on, the screen says so from then on, and the file keeps the sound up to
+  there.
 - `services/encode` is compiled as ARM code. minih264e stays in it, unused by the recorder.
 
 ## The camera while recording
@@ -81,8 +83,8 @@ folder chosen in Settings → Save location. A chosen folder that is gone falls 
 and the screen says so. A recording without a single picture is deleted.
 
 **What ends a recording**, each time with a complete file and the reason on the screen: less than 1
-MB free, a battery at 10 % or less while not charging, the card removed, a call taking the
-microphone, and leaving the Camera.
+MB free, a battery at 10 % or less while not charging, the card removed, a call (as soon as it rings or is
+dialled: the ring starts once the file is complete), and leaving the Camera.
 
 ## Measured
 

@@ -11,7 +11,10 @@ the result of the n-th released key. "expect" checks that path; "await PATH" wai
 for a "ui: shown PATH" line (a timer); "shot NAME" compares the screen with
 test/emu/<board>/goldens/<walk>-NAME.png exactly (--update-goldens writes them); "shot-settled
 NAME" does so for a screen that changes by itself for a while (the camera's first frames): it
-must come to equal the golden within 20 s (updating: three shots alike); "log REGEX" waits up to
+must come to equal the golden within 20 s (updating: three shots alike); "shot-frame NAME
+[untitled]" compares the title, the soft keys and how full the body is (screen.compare_frame).
+A walk of test/ui passes too with the host tests' golden, status bar aside: a change of such a
+screen is accepted there once, and --update-goldens keeps no copy here. "log REGEX" waits up to
 60 s for REGEX in the serial log after the last key. "max-pixels KEY N"
 checks the last press against the debug image's ui-stats pixel count. Other steps are
 emulator-only (test/emu/player.walk, test/emu/idle-apps.walk): "fw89 CMD SUB [ARGS]" runs an
@@ -43,6 +46,7 @@ import camera_input  # noqa: E402
 import data_image  # noqa: E402
 sys.path.insert(0, str(ROOT / 'tools/emu'))
 import emu  # noqa: E402
+import screen  # noqa: E402
 from key_log import QEMU_KEYS, qemu_keys  # noqa: E402
 
 SHORT_MS, LONG_MS = 120, 1500
@@ -253,6 +257,47 @@ def shot_settled(name, out, golden, update, timeout=20):
     return f'{out.name} did not settle on {golden.relative_to(ROOT)} in {timeout} s (diff: {diff})'
 
 
+def host_golden(board, path, name):
+    """The host tests' golden of the same step, or None. The S68 has the S75's screen."""
+    golden = ROOT / 'test/host/ui/goldens' / {'s68': 's75'}.get(board, board) / name
+    return golden if path.parent.name == 'ui' and golden.exists() else None
+
+
+def shot(phone, a, out, golden, path, frame, titled):
+    """Takes a screenshot and compares it, or updates its golden. None, or what failed."""
+    if not emu_ok('shot', phone.name, out):
+        return f'screenshot {out.name} failed'
+    actual = screen.load_rgb(out)
+    host = host_golden(a.board, path, out.name)
+    if frame:
+        same = lambda g: screen.compare_frame(actual, screen.load_rgb(g), titled)  # noqa: E731
+    else:
+        same = lambda g: screen.below_status(actual, screen.load_rgb(g))  # noqa: E731
+    if host and same(host).ok:
+        if a.update_goldens:
+            golden.unlink(missing_ok=True)
+        return None
+    if a.update_goldens:
+        golden.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(out, golden)
+        return None
+    against = golden if golden.exists() else host
+    if not against:
+        return f'{out.name} has no golden {golden.relative_to(ROOT)}'
+    if frame or against == host:
+        result = same(against)
+    else:
+        result = screen.compare(actual, screen.load_rgb(against))
+    if result.ok:
+        return None
+    err = f'{out.name} differs from {against.relative_to(ROOT)}: {result.message}'
+    if result.diff is not None:
+        diff = out.with_name(out.stem + '-diff.png')
+        screen.save_png(result.diff, diff)
+        err += f' (diff: {diff})'
+    return err
+
+
 def walk(phone, a, rundir, failures, path):
     prefix = path.stem
     # The UI counts key releases from its start, those before the walk too: the count goes on from
@@ -310,7 +355,7 @@ def walk(phone, a, rundir, failures, path):
         elif op == 'expect':
             if phone.path != args[0]:
                 err = f'front is {phone.path}, expected {args[0]}'
-        elif op in ('shot', 'shot-settled'):
+        elif op in ('shot', 'shot-settled', 'shot-frame'):
             if getattr(a, 'keys_only', False):
                 continue
             out = rundir / f'{prefix}-{args[0]}.png'
@@ -319,16 +364,8 @@ def walk(phone, a, rundir, failures, path):
                 pass
             elif op == 'shot-settled':
                 err = shot_settled(phone.name, out, golden, a.update_goldens)
-            elif a.update_goldens:
-                if emu_ok('shot', phone.name, out):
-                    golden.parent.mkdir(parents=True, exist_ok=True)
-                    shutil.copyfile(out, golden)
-                else:
-                    err = f'screenshot {out.name} failed'
             else:
-                diff = out.with_name(out.stem + '-diff.png')
-                if not emu_ok('shot', phone.name, out, '--compare', golden, '--diff', diff):
-                    err = f'{out.name} differs from {golden.relative_to(ROOT)} (diff: {diff})'
+                err = shot(phone, a, out, golden, path, op == 'shot-frame', 'untitled' not in args)
         elif op == 'wait':
             pass  # host-only: the emulator's own time passes anyway
         elif op == 'log':
@@ -349,7 +386,7 @@ def walk(phone, a, rundir, failures, path):
             err = f'unknown step {op}'
         if err:
             failures.append(f'{where}: {err}')
-            if op not in ('shot', 'expect'):
+            if op not in ('shot', 'shot-frame', 'expect'):
                 return
 
 

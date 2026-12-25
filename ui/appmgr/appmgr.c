@@ -18,6 +18,7 @@
 #include <fw89/program.h>
 #include <fw89/sim_menu.h>
 #include <fw89/system/store.h>
+#include <fw89/system/theme.h>
 #include <platform/lagtrace.h>
 #include <powerd/powerd.h>
 
@@ -26,6 +27,7 @@
 #include "ui/emoji_font.h"
 #endif
 #include "ui/core.h"
+#include "ui/sounds.h"
 #include "ui/t9.h"
 #include "ui/port.h"
 #include "screenshot.h"
@@ -44,6 +46,12 @@
 #define S66_RAM_UI 0
 #endif
 
+#ifdef FW89_RAMBOOT
+#define RAM_IMAGE 1
+#else
+#define RAM_IMAGE 0
+#endif
+
 static struct fw89_app apps[APP_MAX];
 static unsigned napps, nbuiltin;
 /* The apps the main menu lists (indexes into apps), without the menu_hidden ones. */
@@ -57,6 +65,7 @@ static uint32_t use_seq;
 static fw89_screen *built;       /* the screen that exists as objects */
 static struct fw89_app *opening; /* fw89_app_start's caller while the started app pushes */
 static struct held {
+	bool down; /* its press came here: without it the hold and the release mean nothing */
 	bool long_seen;
 	bool direct; /* the press went through at once: so do the hold and the release */
 } held_end, held_hash, held_star;
@@ -209,6 +218,9 @@ static void free_screens(struct fw89_app *a) {
 static void close_app(struct fw89_app *a) {
 	if (!a->running)
 		return;
+	/* Closed in the switcher while it was in front: it hasn't been told that it leaves. */
+	if (fg == a && a->top && a->def->pause)
+		a->def->pause(a);
 	ui_sdk_app_closed(a);
 	free_screens(a);
 	if (a->def->destroy)
@@ -239,8 +251,14 @@ static void leave_fg(void) {
 		return;
 	struct fw89_app *a = fg;
 	fg = NULL;
+	fw89_ringtone_stop(); /* one on trial in it */
 	if (a->def->pause)
 		a->def->pause(a);
+}
+
+void ui_app_pause_front(void) {
+	if (fg && fg->top && fg->def->pause)
+		fg->def->pause(fg);
 }
 
 static int load_package(struct fw89_app *a);
@@ -274,6 +292,9 @@ static int open_app(struct fw89_app *a, struct fw89_app *ret) {
 	if (err < 0 || !a->top) {
 		close_app(a);
 		err = err < 0 ? err : -EINVAL;
+		/* An app that starts another one says what went wrong itself. */
+		if (err == -ENOMEM && !opening)
+			ui_toast_show(ui_tr("browser.no_memory"), FW89_ICON_WARNING);
 	}
 	show_front();
 	return err < 0 ? err : 0;
@@ -288,15 +309,25 @@ static int user_open(struct fw89_app *a) {
 	return open_app(a, NULL);
 }
 
+/* An app from a file whose slot goes with its module (unload_closed). */
+static bool going(const struct fw89_app *a) {
+	return a->unload && !a->running && !a->stub;
+}
+
 static struct fw89_app *app_by_id(const char *id) {
+	struct fw89_app *old = NULL;
 	for (unsigned i = 0; i < napps; i++)
-		if (apps[i].def && !strcmp(apps[i].def->id, id))
-			return &apps[i];
-	return NULL;
+		if (apps[i].def && !strcmp(apps[i].def->id, id)) {
+			if (!going(&apps[i]))
+				return &apps[i];
+			old = &apps[i];
+		}
+	return old;
 }
 
 /* --- Apps from files (fw89/program.h) ------------------------------------------------------- */
 
+/* Only between callbacks: an app may close itself and start another from one of its own. */
 static void unload_closed(void) {
 	for (unsigned i = 0; i < napps; i++) {
 		struct fw89_app *a = &apps[i];
@@ -328,7 +359,7 @@ static uint32_t g_load_ms; /* the last load_package's time, for the start-time b
    the terminal, installs or runs one meanwhile. */
 static int package_missing(struct fw89_app *a) {
 	(void)a;
-	ui_error_show(ui_tr("ui.not_installed"));
+	ui_error_show(ui_tr(RAM_IMAGE ? "ui.not_in_ram" : "ui.not_installed"));
 	return -ENOENT;
 }
 
@@ -347,7 +378,6 @@ static int load_package(struct fw89_app *a) {
 		}
 		return package_missing(a);
 	}
-	unload_closed();
 	uint32_t t0 = ui_ms();
 	struct module *m = module_load(path, FW89_MODULE_UI, why, sizeof(why), &err);
 	if (!m) {
@@ -371,7 +401,8 @@ static int load_package(struct fw89_app *a) {
 
 int fw89_app_start_file(const char *path, const char *arg, char *why, size_t len) {
 	int err;
-	unload_closed();
+	if (len)
+		why[0] = '\0';
 	/* A packaged app's own file: its stub's slot. */
 	if (!strncmp(path, "/app/bin/", 9)) {
 		char id[48];
@@ -393,26 +424,43 @@ int fw89_app_start_file(const char *path, const char *arg, char *why, size_t len
 				return -EBUSY;
 			}
 			err = load_package(a);
-			return err ? err : fw89_app_start(a->def->id, arg);
+			if (!err)
+				err = fw89_app_start(a->def->id, arg);
+			if (err < 0)
+				snprintf(why, len, "%s: %s", a->def->id, ui_tr("program.cant_start"));
+			return err;
 		}
-		/* An installed app left running in the background comes to the front. */
+		/* An installed app left running in the background comes to the front; one that has just
+		   closed starts again from the module it still has. */
 		for (unsigned i = 0; i < napps; i++) {
 			a = &apps[i];
-			if (a->running && a->module && !strcmp(module_name(a->module), id))
-				return fw89_app_start(a->def->id, arg);
+			if (a->module && !strcmp(module_name(a->module), id)) {
+				err = fw89_app_start(a->def->id, arg);
+				if (err < 0)
+					snprintf(why, len, "%s: %s", a->def->id, ui_tr("program.cant_start"));
+				return err;
+			}
 		}
 	}
 	struct module *m = module_load(path, FW89_MODULE_UI, why, len, &err);
 	if (!m)
 		return err;
 	const struct fw89_app_def *def = (const struct fw89_app_def *)module_entry(m);
-	struct fw89_app *a = NULL;
+	struct fw89_app *a = NULL, *same = def->id ? app_by_id(def->id) : NULL;
 	if (!def->id || !def->create) {
 		snprintf(why, len, "%s: %s", module_name(m), ui_tr("program.not_app"));
 		err = -ENOEXEC;
-	} else if (app_by_id(def->id)) {
-		snprintf(why, len, "%s: %s", def->id, ui_tr("terminal.exists"));
-		err = -EEXIST;
+	} else if (same && same->running) {
+		snprintf(why, len, "%s: %s", ui_tr(same->def->name), ui_tr("ui.still_open"));
+		err = -EBUSY;
+	} else if (same && !going(same)) {
+		/* The phone's own app of that name is closed: the file takes its place until it closes.
+		   One that closed in this very callback still has its module. */
+		err = same->module ? -EAGAIN : 0;
+		if (err)
+			snprintf(why, len, "%s: %s", def->id, ui_tr("terminal.busy"));
+		else
+			a = same;
 	} else {
 		for (unsigned i = nbuiltin; i < APP_MAX && !a; i++)
 			if (!apps[i].def)
@@ -425,7 +473,9 @@ int fw89_app_start_file(const char *path, const char *arg, char *why, size_t len
 		module_unload(m);
 		return err;
 	}
+	const struct fw89_app_def *stub = a->def;
 	memset(a, 0, sizeof(*a));
+	a->stub = stub;
 	a->def = def;
 	a->module = m;
 	if ((unsigned)(a - apps) >= napps)
@@ -435,12 +485,12 @@ int fw89_app_start_file(const char *path, const char *arg, char *why, size_t len
 		snprintf(why, len, "%s: %s", def->id, ui_tr("program.cant_start"));
 		if (!a->running)
 			a->unload = true;
-		unload_closed();
 	}
 	return err;
 }
 
 static void go_idle(void) {
+	fw89_theme_cancel(); /* END is a "no" to the colours on trial, too */
 	fw89_screen *f = ui_front();
 	if (f->ov != UI_OV_NONE) {
 		struct fw89_key end = {.type = FW89_KEY_PRESS, .role = FW89_ROLE_END};
@@ -465,7 +515,7 @@ fw89_screen *ui_front(void) {
 		return ui_bt_screen();
 #endif
 	if (fg && fg->top)
-		return fg->top;
+		return ui_ussd_over(fg) ? ui_ussd_screen() : fg->top;
 	if (ui_dial_shown)
 		return ui_dial_screen();
 	return menu_open ? menu_s : home_s;
@@ -651,7 +701,9 @@ void fw89_screen_pop(fw89_screen *s) {
 	/* Back to the app that started this screen (fw89_app_start), if it still runs. */
 	struct fw89_app *back = s->ret && s->ret->running ? s->ret : NULL;
 	if (!s->below && a->keep) {
-		/* Its first screen stays: the app goes on in the background. */
+		/* Its first screen stays: the app goes on in the background. It returns to its caller
+		   once, or two such apps that started each other would never let Back out. */
+		s->ret = NULL;
 		leave_fg();
 	} else {
 		a->top = s->below;
@@ -688,8 +740,12 @@ int fw89_app_start(const char *id, const char *arg) {
 	opening = fg;
 	menu_open = sw_open = false;
 	int err = open_app(a, NULL);
-	if (!err && arg && a->def->open)
+	if (!err && arg && a->def->open) {
 		a->def->open(a, arg);
+		/* A running app may show it on a screen that it already has. */
+		if (a->running && a->top && opening != a)
+			a->top->ret = opening;
+	}
 	opening = outer;
 	show_front();
 	return err;
@@ -802,8 +858,10 @@ static void home_widget(lv_obj_t *c) {
 		        song->artist[0] ? song->artist : ui_tr("ui.unknown_artist"));
 		lv_obj_set_width(a, LV_PCT(100));
 		ui_label_data(a, false);
-		home_w.duration_ms = pl->duration_ms ? pl->duration_ms : song->duration_ms;
-		uint32_t at = pl->state != FW89_PLAY_STOPPED ? pl->position_ms : now->position_ms;
+		uint8_t state = ui_song_state();
+		bool open = state != FW89_PLAY_STOPPED;
+		home_w.duration_ms = open && pl->duration_ms ? pl->duration_ms : song->duration_ms;
+		uint32_t at = open ? pl->position_ms : now->position_ms;
 
 		lv_obj_t *ctl = ui_row(wg, UI_SPACE_M);
 		lv_obj_set_width(ctl, LV_PCT(100));
@@ -821,8 +879,7 @@ static void home_widget(lv_obj_t *c) {
 		lv_obj_set_style_radius(home_w.fill, 2, 0);
 		ui_set_bg(home_w.fill, UI_C_MEDIA_PROGRESS_FILL, LV_OPA_COVER);
 		home_w.btn = ui_icon(ctl,
-		        (pl->state == FW89_PLAY_PLAYING ? FW89_ICON_PAUSE : FW89_ICON_PLAY) |
-		                FW89_ICON_FILL,
+		        (state == FW89_PLAY_PLAYING ? FW89_ICON_PAUSE : FW89_ICON_PLAY) | FW89_ICON_FILL,
 		        UI_IS_INLINE, UI_C_TEXT);
 		ui_icon(ctl, FW89_ICON_SKIP_FORWARD | FW89_ICON_FILL, UI_IS_INLINE, UI_C_TEXT);
 	} else {
@@ -838,13 +895,16 @@ void ui_home_playback(void) {
 	if (built != home_s || !home_s->obj || !home_w.pos)
 		return;
 	const struct fw89_playback *pl = ui_play_now();
+	uint8_t state = ui_song_state();
+	bool open = state != FW89_PLAY_STOPPED;
 	char buf[16];
-	mmss(buf, sizeof(buf), pl->position_ms);
+	uint32_t at = open ? pl->position_ms : ui_media_now()->position_ms;
+	mmss(buf, sizeof(buf), at);
 	lv_label_set_text(home_w.pos, buf);
-	uint32_t d = pl->duration_ms ? pl->duration_ms : home_w.duration_ms;
-	lv_obj_set_width(home_w.fill, LV_PCT(d ? (int32_t)((uint64_t)pl->position_ms * 100 / d) : 0));
+	uint32_t d = open && pl->duration_ms ? pl->duration_ms : home_w.duration_ms;
+	lv_obj_set_width(home_w.fill, LV_PCT(d ? (int32_t)((uint64_t)at * 100 / d) : 0));
 	ui_icon_set(home_w.btn,
-	        (pl->state == FW89_PLAY_PLAYING ? FW89_ICON_PAUSE : FW89_ICON_PLAY) | FW89_ICON_FILL);
+	        (state == FW89_PLAY_PLAYING ? FW89_ICON_PAUSE : FW89_ICON_PLAY) | FW89_ICON_FILL);
 	ui_changed();
 }
 
@@ -915,8 +975,7 @@ static void home_build(fw89_screen *s) {
 		fw89_softkeys(s, NULL, FW89_ICON_SQUARES_FOUR, NULL);
 		return;
 	}
-	fw89_softkeys(s, ui_tr(S66_RAM_UI ? "j2me.name" : "ui.music"), FW89_ICON_SQUARES_FOUR,
-	        ui_tr("ui.files"));
+	fw89_softkeys(s, ui_tr("ui.music"), FW89_ICON_SQUARES_FOUR, ui_tr("ui.files"));
 }
 
 /* Starts Music in the background when playback starts outside it (doc/ui/README.md, "Running
@@ -935,7 +994,7 @@ static void music_background(void) {
 
 /* Play or pause; toast: outside the Music app a toast confirms it. */
 static void media_toggle(bool toast) {
-	bool was = ui_play_now()->state == FW89_PLAY_PLAYING;
+	bool was = ui_status.playing > 0;
 	if (fw89_media_play_pause() < 0) {
 		if (toast)
 			ui_toast_show(ui_tr("ui.no_music"), FW89_ICON_MUSIC_NOTES);
@@ -948,7 +1007,8 @@ static void media_toggle(bool toast) {
 		        (was ? FW89_ICON_PAUSE : FW89_ICON_PLAY) | FW89_ICON_FILL);
 }
 
-/* The END menu (doc/ui/README.md, "power-menu"): Switch off, Restart, GSM off or on. */
+/* The END menu (doc/ui/README.md, "power-menu"): Switch off, Restart, GSM off or on, the
+ * sound profile. */
 static bool gsm_is_off(void) {
 	return ui_status.registration == FW89_REG_RADIO_OFF;
 }
@@ -960,7 +1020,7 @@ static void gsm_switch(void) {
 	if (ui_test.trace)
 		printf("ui: gsm %s %d\n", on ? "on" : "off", err);
 	if (err != 0) {
-		ui_error_show(ui_tr("ui.gsm_failed"));
+		ui_error_show(ui_tr(on ? "ui.gsm_failed" : "ui.gsm_off_failed"));
 		return;
 	}
 	ui_status.registration = on ? FW89_REG_SEARCHING : FW89_REG_RADIO_OFF;
@@ -971,25 +1031,58 @@ static void gsm_switch(void) {
 	ui_toast_show(ui_tr(on ? "ui.gsm_on_done" : "ui.gsm_off_done"), FW89_ICON_AIRPLANE);
 }
 
-static void power_chosen(fw89_screen *s, int index) {
+static void profile_chosen(fw89_screen *s, int index) {
 	(void)s;
-	if (index == 0)
-		ui_switch_off();
-	else if (index == 1)
-		ui_restart();
-	else if (index == 2)
-		gsm_switch();
+	if (index < 0)
+		return;
+	if (fw89_profile_use(index, 0) < 0)
+		ui_error_show(ui_tr("sound.save_failed"));
+	else
+		ui_toast_show(fw89_profile_name(index), FW89_ICON_BELL);
+}
+
+static void profile_menu(fw89_screen *s) {
+	const char *items[FW89_PROFILES];
+	for (int i = 0; i < FW89_PROFILES; i++)
+		items[i] = fw89_profile_name(i);
+	fw89_sheet(s, ui_tr("sound.profile"), items, FW89_PROFILES, (unsigned)fw89_profile_current(),
+	        profile_chosen);
+}
+
+enum { POWER_OFF, POWER_RESTART, POWER_GSM, POWER_PROFILE, POWER_ROWS };
+
+static bool power_has(int row) {
+	return row == POWER_OFF || (row == POWER_RESTART && UI_HAS_RESTART) ||
+	       (row == POWER_GSM && UI_HAS_GSM) || (row == POWER_PROFILE && !S66_RAM_UI);
+}
+
+static void power_chosen(fw89_screen *s, int index) {
+	for (int row = 0; index >= 0 && row < POWER_ROWS; row++) {
+		if (!power_has(row) || index--)
+			continue;
+		if (row == POWER_OFF)
+			ui_switch_off();
+		else if (row == POWER_RESTART)
+			ui_restart();
+		else if (row == POWER_GSM)
+			gsm_switch();
+		else
+			profile_menu(s);
+	}
 }
 
 static void power_menu(fw89_screen *s) {
-	if (S66_RAM_UI) {
-		const char *items[] = {ui_tr("ui.switch_off")};
-		fw89_sheet(s, ui_tr("ui.power_menu"), items, 1, 0, power_chosen);
-		return;
-	}
-	const char *items[] = {ui_tr("ui.switch_off"), ui_tr("ui.restart"),
-	        ui_tr(gsm_is_off() ? "ui.gsm_on" : "ui.gsm_off")};
-	fw89_sheet(s, ui_tr("ui.power_menu"), items, 3, 0, power_chosen);
+	char profile[64];
+	snprintf(profile, sizeof(profile), "%s: %s", ui_tr("sound.profile"),
+	        fw89_profile_name(fw89_profile_current()));
+	const char *all[POWER_ROWS] = {ui_tr("ui.switch_off"), ui_tr("ui.restart"),
+	        ui_tr(gsm_is_off() ? "ui.gsm_on" : "ui.gsm_off"), profile};
+	const char *items[POWER_ROWS];
+	unsigned n = 0;
+	for (int row = 0; row < POWER_ROWS; row++)
+		if (power_has(row))
+			items[n++] = all[row];
+	fw89_sheet(s, ui_tr("ui.power_menu"), items, n, 0, power_chosen);
 }
 
 /* The screen after the keypad locks, unless a key is pressed first. */
@@ -1014,7 +1107,7 @@ static bool home_key(fw89_screen *s, const struct fw89_key *k) {
 	/* A digit or * starts a number: the dialler (doc/ui/README.md, "Calls"). The Send key
 	 * opens it empty. */
 	int d = fw89_key_digit(k);
-	if (d >= 0 || k->code == FW89_KC_STAR || k->role == FW89_ROLE_SEND) {
+	if (d >= 0 || k->code == FW89_KC_STAR || (k->role == FW89_ROLE_SEND && UI_HAS_GSM)) {
 		char digit[2] = {d >= 0 ? (char)('0' + d) : k->code == FW89_KC_STAR ? '*' : '\0'};
 		ui_call_open_dialler(digit[0] ? digit : NULL);
 		return true;
@@ -1027,8 +1120,7 @@ static bool home_key(fw89_screen *s, const struct fw89_key *k) {
 			return true;
 		case FW89_ROLE_SOFT_LEFT:
 		case FW89_ROLE_SOFT_RIGHT:
-			a = app_by_id(k->role == FW89_ROLE_SOFT_LEFT ?
-			                      (S66_RAM_UI ? "j2me" : "music") : "files");
+			a = app_by_id(k->role == FW89_ROLE_SOFT_LEFT ? "music" : "files");
 			if (a)
 				user_open(a);
 			return true;
@@ -1058,53 +1150,23 @@ static bool pin_row(void) {
 	return ui_status.registration == FW89_REG_PIN_REQUIRED;
 }
 
-/* The live status lines of the approved menu: Music shows the queued song, Files the card's free
-   space; otherwise the app's own status line. */
-static const char *menu_status(struct fw89_app *a, char *buf, size_t len, bool *data) {
-	*data = false;
-	if (UI_SHELL_ONLY)
-		return a->def->create ? FW89_BUILD_COMMIT : ui_tr("ui.unavailable");
-	if (S66_RAM_UI)
-		return !strcmp(a->def->id, "settings") ? NULL : a->def->status ? ui_tr(a->def->status) : NULL;
-	if (!strcmp(a->def->id, "music") && ui_media_now()->song != FW89_MEDIA_NONE) {
-		struct fw89_song *song = lv_malloc(sizeof(*song));
-		bool ok = song && fw89_media_song(ui_media_now()->song, song) == 0 && song->title[0];
-		if (ok)
-			snprintf(buf, len, "%s", song->title);
-		lv_free(song);
-		if (ok) {
-			*data = true;
-			return buf;
-		}
-	}
-	uint64_t free_bytes;
-	if (!strcmp(a->def->id, "files") && ui_card_free(&free_bytes)) {
-		ui_free_text(buf, len, free_bytes);
-		return buf;
-	}
-	return a->def->status ? ui_tr(a->def->status) : NULL;
-}
-
 static void menu_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	(void)s;
 	if (pin_row()) {
 		if (i == 0) {
 			r->icon = FW89_ICON_SIM_CARD;
-			r->label = ui_tr("ui.pin_title");
+			r->label = ui_tr(ui_pin_blocked() ? "ui.puk_title" : "ui.pin_title");
 			r->sub = NULL;
 			return;
 		}
 		i--;
 	}
-	static char sub[APP_MAX][FW89_MEDIA_TEXT];
 	struct fw89_app *a = &apps[menu_apps[i]];
-	bool data;
 	r->icon = a->def->icon;
 	r->app = a->def->id;
 	r->label = ui_tr(a->def->name);
-	r->sub = menu_status(a, sub[i], sizeof(sub[i]), &data);
-	if (data)
-		r->flags |= FW89_ROW_DATA2;
+	if (UI_SHELL_ONLY)
+		r->sub = a->def->create ? FW89_BUILD_COMMIT : ui_tr("ui.unavailable");
 }
 
 bool ui_static_launcher(const fw89_screen *s) {
@@ -1112,9 +1174,9 @@ bool ui_static_launcher(const fw89_screen *s) {
 }
 
 static const char *const grid[12] = {
-        "apps", "developer", "browser",
-        "camera", "messages", "terminal",
-        "j2me", "music", NULL,
+        NULL, "developer", "browser",
+        "camera", "messages", "market",
+        "apps", "music", NULL,
         NULL, "files", "settings",
 };
 enum { OTHER = 9 };
@@ -1160,7 +1222,7 @@ static void grid_body(fw89_screen *s, lv_obj_t *body) {
 		if (a || i == OTHER) {
 			lv_obj_t *icon = ui_app_icon(tile, tile_app(i), UI_ICON_MENU_ART, UI_C_MENU_ICON);
 			if (!icon)
-				icon = ui_icon(tile, (a ? a->def->icon : FW89_ICON_SQUARES_FOUR) | FW89_ICON_FILL,
+				icon = ui_icon(tile, (a ? a->def->icon : FW89_ICON_ASTERISK) | FW89_ICON_FILL,
 				        UI_IS_MENU, UI_C_MENU_ICON);
 			lv_obj_center(icon);
 		}
@@ -1286,7 +1348,8 @@ static void menu_build(fw89_screen *s) {
 		fw89_softkeys(s, NULL, FW89_ICON_NONE, ui_tr("ui.back"));
 		return;
 	}
-	fw89_list(s, nmenu + (pin_row() ? 1u : 0u), FW89_ROW_MENU, menu_row, 0);
+	fw89_list(s, nmenu + (pin_row() ? 1u : 0u), UI_SHELL_ONLY ? FW89_ROW_MENU : FW89_ROW_SINGLE,
+	        menu_row, 0);
 	fw89_list_digits(s, true);
 	fw89_softkeys(s, NULL, FW89_ICON_CHECK, ui_tr("ui.back"));
 }
@@ -1562,7 +1625,8 @@ void ui_charge_fault(void) {
  * next key and a full timeout. */
 void ui_autolock(void) {
 	fw89_screen *f = ui_front();
-	if (ui_status.locked || ui_sysmodal_get() != UI_SYS_NONE || f != home_s || f->ov != UI_OV_NONE)
+	if (ui_status.locked || ui_sysmodal_get() != UI_SYS_NONE || ui_error_shown() || f != home_s ||
+	        f->ov != UI_OV_NONE)
 		return;
 	ui_status.locked = true;
 	ui_power_screen_off(LOCK_SCREEN_OFF_MS);
@@ -1613,6 +1677,12 @@ void ui_power_switched_on(void) {
 static bool sysmodal_key(const struct fw89_key *k) {
 	if (ui_sysmodal_get() == UI_SYS_PIN)
 		return ui_pin_key(k);
+	if (ui_sysmodal_get() == UI_SYS_CHARGE_DIAG &&
+	        (k->type == FW89_KEY_PRESS || k->type == FW89_KEY_REPEAT) &&
+	        (k->role == FW89_ROLE_UP || k->role == FW89_ROLE_DOWN)) {
+		ui_charge_diag_scroll(k->role == FW89_ROLE_UP ? -2 : 2);
+		return true;
+	}
 	if (k->type != FW89_KEY_PRESS)
 		return true;
 	switch (ui_sysmodal_get()) {
@@ -1745,10 +1815,22 @@ static void dispatch(const struct fw89_key *k) {
 	if (UI_SHELL_ONLY && (k->role == FW89_ROLE_VOLUME_UP || k->role == FW89_ROLE_VOLUME_DOWN ||
 	        k->role == FW89_ROLE_PLAY_PAUSE))
 		return;
+	if (!UI_SHELL_ONLY && ui_sysmodal_get() == UI_SYS_ALARM) {
+		release_pressed();
+		ui_alarm_key(k);
+		return;
+	}
 	if (k->role == FW89_ROLE_VOLUME_UP || k->role == FW89_ROLE_VOLUME_DOWN) {
+		if (k->type == FW89_KEY_PRESS && ui_ring_on()) {
+			ui_ring_silence();
+			return;
+		}
 		if (k->type == FW89_KEY_PRESS || k->type == FW89_KEY_REPEAT) {
-			unsigned volume = sdk_audio_volume_step(k->role == FW89_ROLE_VOLUME_UP ? 1 : -1);
-			ui_hud_show(volume, FW89_VOLUME_MAX);
+			int step = k->role == FW89_ROLE_VOLUME_UP ? 1 : -1;
+			if (ui_call_live())
+				ui_hud_show(sdk_audio_call_volume_step(step), SDK_CALL_VOLUME_MAX);
+			else
+				ui_hud_show(sdk_audio_volume_step(step), FW89_VOLUME_MAX);
 		}
 		return;
 	}
@@ -1757,7 +1839,7 @@ static void dispatch(const struct fw89_key *k) {
 		return;
 	}
 	if (k->role == FW89_ROLE_PLAY_PAUSE) {
-		if (k->type == FW89_KEY_PRESS) {
+		if (k->type == FW89_KEY_PRESS && !ui_call_live()) {
 			struct fw89_app *m = app_by_id("music");
 			media_toggle(!(m && fg == m && !sw_open));
 		}
@@ -1831,15 +1913,27 @@ static void dispatch(const struct fw89_key *k) {
 	show_front();
 }
 
-/* Defer short presses for keys with hold actions. */
-static struct held *deferred(const struct fw89_key *k) {
-	if (k->role == FW89_ROLE_END)
-		return &held_end;
-	if (k->code == FW89_KC_HASH)
-		return &held_hash;
-	if (k->code == FW89_KC_STAR && built && built->body == UI_BODY_TERMINAL)
-		return &held_star;
-	return NULL;
+/* The keys with hold actions, whose short presses are deferred: * only in a terminal. */
+static struct held *held_key(const struct fw89_key *k) {
+	return k->role == FW89_ROLE_END  ? &held_end
+	       : k->code == FW89_KC_HASH ? &held_hash
+	       : k->code == FW89_KC_STAR ? &held_star
+	                                 : NULL;
+}
+
+static bool terminal_front(void) {
+	return built && built->body == UI_BODY_TERMINAL;
+}
+
+static unsigned presses;
+
+unsigned ui_appmgr_presses(void) {
+	return presses;
+}
+
+void ui_appmgr_keys_lost(void) {
+	presses++;
+	held_end.down = held_hash.down = held_star.down = false;
 }
 
 /* A full-screen body (a MIDlet) gets every step of its keys as it happens; holding # only means
@@ -1850,12 +1944,28 @@ static bool keys_direct(const struct fw89_key *k) {
 }
 
 void ui_appmgr_key(const struct fw89_key *raw) {
+	unload_closed(); /* the keys of one loop round come without a tick between them */
 	struct fw89_key k = *raw;
-	struct held *h = deferred(raw);
-	if (raw->type == FW89_KEY_PRESS)
+	struct held *h = held_key(raw);
+	if (raw->type == FW89_KEY_PRESS) {
+		presses++;
 		ui_layer_close_transient();
-	if (h && raw->type == FW89_KEY_PRESS)
-		h->direct = keys_direct(raw);
+		ui_ring_key();
+	}
+	if (h && raw->type == FW89_KEY_PRESS) {
+		h->down = true;
+		h->direct = keys_direct(raw) || (h == &held_star && !terminal_front());
+	} else if (h) {
+		/* The terminal came or went under a held *: what is in front now had no press of it. */
+		bool ours = h->down && !(h == &held_star && h->direct == terminal_front());
+		if (raw->type == FW89_KEY_RELEASE)
+			h->down = false;
+		if (!ours) {
+			if (raw->type == FW89_KEY_RELEASE && raw->code < sizeof(pressed_role))
+				pressed_role[raw->code] = 0;
+			return;
+		}
+	}
 	if (h && h->direct)
 		h = NULL;
 	if (h) {
@@ -2078,8 +2188,12 @@ uint32_t ui_appmgr_tick(void) {
 	}
 	ui_now(&h, &m, &wd, &md, &mo, &y);
 	if (h * 60 + m != last_min) {
-		if (last_min >= 0)
+		if (last_min >= 0) {
 			ui_status_changed();
+			/* Rows that show the time. */
+			if (built)
+				ui_list_redraw(built);
+		}
 		last_min = h * 60 + m;
 	}
 	/* Dark, the clock is drawn again when the screen lights (the minute is compared then). */
@@ -2092,6 +2206,16 @@ uint32_t ui_appmgr_tick(void) {
 	next = ui_tick_min(next, ui_call_tick());
 	next = ui_tick_min(next, ui_ussd_tick());
 	next = ui_tick_min(next, ui_usb_tick());
+	if (!UI_SHELL_ONLY) {
+		next = ui_tick_min(next, ui_ring_tick());
+		next = ui_tick_min(next, ui_alarm_tick());
+	}
+	/* Seen once the list is in front, not a message or a draft left open. */
+	if (ui_status.message && built && built->app && !strcmp(built->app->def->id, "messages") &&
+	        !strcmp(built->def->id, "messages")) {
+		ui_status.message = false;
+		ui_status_bar_changed();
+	}
 #ifdef FW89_UI_BLUETOOTH
 	next = ui_tick_min(next, ui_bt_tick());
 #endif

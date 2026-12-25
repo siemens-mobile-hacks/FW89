@@ -47,6 +47,10 @@ a connection to it on the phone ends the block.
   opens the device menu, and **Close** returns to the previous app.
 - A paired device's selected incoming mode is accepted automatically after its key is authenticated.
   Without a selected mode, choose the service with Left and Right and press **Accept**.
+- Saved headphones in the mode Headphones connect without a question when they are switched on, also
+  while the phone's own attempts are paused, and that ends the pause. After **Disconnect** on the phone
+  they are refused until **Connect** on the phone, the Auto-connect switch or a Bluetooth restart.
+- Another device that connects during a link is refused, and the link stays.
 - An incoming page interrupts a search on the phone. Search from one side at a time.
 
 ### Start from the phone
@@ -83,7 +87,8 @@ timeout and when the device is found again.
 - A failed page is retried after 20 s, and each further miss doubles the pause, up to 21 minutes.
   Turning the screen on tries again at once.
 - If the peer ends an established session, automatic attempts pause until Bluetooth or the phone
-  restarts. A manual Disconnect pauses them until the radio restarts or the user reconnects.
+  restarts, or saved headphones connect by themselves. A manual Disconnect pauses them until the
+  radio restarts or the user reconnects.
 - Preferences are in `/data/fw89var/settings/pan.peers`.
 
 ## PC services
@@ -122,7 +127,9 @@ device class, without which senders leave the phone out.
   too, also while it uses that service. This doesn't change the saved service.
 - Files go to `Bluetooth` on the memory card, or on the phone without one. A name that exists gets
   " (2)"; nothing is replaced. The file has the name `receiving.part` until it is complete, and an
-  interrupted one is deleted. It stops when under 64 KiB would stay free. A notice names the file as it starts and when it is there.
+  interrupted one is deleted, also when the sender starts another file without ending it. It stops
+  when under 64 KiB would stay free. A notice names the file as it starts, when it is there and when
+  it is refused or stopped because there isn't enough space.
 - The first transfer pairs the devices. While the phone looks up the new device's services, one that
   sends at the same moment may have to try again.
 
@@ -146,7 +153,12 @@ routes.
 - **AAC passthrough** sends the file's own AAC-LC frames when the endpoint accepts MPEG-4 LC with
   variable bitrate and confirms absolute volume over AVRCP. Select **AAC** before playing and keep
   the EQ flat. The log prints `bluetooth: AAC passthrough` at the first original frame. Otherwise,
-  for example with an EQ or after a seek into a frame, the phone encodes AAC from decoded audio.
+  for example with an EQ or after a seek into a frame, the phone encodes AAC from decoded audio; the
+  tracks after that one can pass through again. The last frame goes out whole, so up to 23 ms of the
+  encoder's padding plays between two tracks.
+- **A headset that goes away** pauses the music, as an unplugged one does, whether the link was
+  lost, disconnected in Settings or reconnected for another codec. The next Play uses the output
+  there is then, the phone's own without a headset.
 - SBC packets carry up to three frames, bounded by the media MTU and the PCM queued. The worker
   yields after each media packet, and sleeps briefly when the queue stays busy for 50 ms, so that the
   decoder gets time.
@@ -157,8 +169,9 @@ routes.
 
 The link to the controller starts at 115200 baud and runs at 1625000, with 921600 and then 115200 as
 fallbacks. With Bluetooth on and idle, **Bluetooth → My device → UART speed** tries another rate and
-verifies it; the choice lasts until Bluetooth or the phone restarts. `fw89 bt status` shows the
-rate. The radio and the peer can still limit the throughput. Measurements:
+verifies it; the choice lasts until Bluetooth or the phone restarts. A controller that stops answering
+is reset and goes on at the next lower rate; after 115200 Bluetooth shows an error. `fw89 bt status`
+shows the rate. The radio and the peer can still limit the throughput. Measurements:
 [hw/bluetooth.md](hw/bluetooth.md#uart-speed-checks).
 
 ## Using an Android phone
