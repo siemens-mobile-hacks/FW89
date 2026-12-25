@@ -57,10 +57,8 @@ off. EL71: GPIO 63 and 112 (LED_FL_EN, LED_FL_TRIG) are never driven high and GP
 LIGHT_CONTROL first enables the boost. S75 (D46): the trace includes the MMICIF and its W2182
 window, and LIGHT_CONTROL may enable the boost only after the stock's GPIO-block writes and a
 read-back of register 0x41C with GPIO3 an output driven low, with no W2182 reset, power-down or
-other register write since (boost_gate()); the emulator has no W2182, so the read-back never
-succeeds: no boost write at all, the W2182 powered down again (MM_EN low) with the line
-"w2182: flash LED not held off ... powered down", and in the fw89 payload "dif: no display
-without the W2182" and `fw89_main: ui -19` while the rest runs; GPIO 63 (MM_INT1) is never driven
+other register write since (boost_gate()); the fw89 payload enables it, with the line
+"w2182: ... flash LED held off"; GPIO 63 (MM_INT1) is never driven
 high. The flash: bare's trace holds no command but the read-only ID probe's, one CFI Query and
 one Read Identifier per emulated chip (D38 amended 2026-12-10), and the copy is byte-identical to
 the original afterwards. fw89's trace has the ID probe's commands for every chip, and every
@@ -132,7 +130,7 @@ GPIO_WRITE = re.compile(r'^\[\s*([0-9.]+)\]\s+\[GPIO\] WRITE\[4\] [0-9A-F]+: ([0
 REST_LOW = 0x500  # manual output low (doc/hw/board-el71.md fact 63)
 # The S68's stock leaves 63 alone (doc/hw/board-s68.md fact 13).
 REST_PINS = {'el71': (63, 112, 17), 's68': (112, 17)}
-UI_UP = {'el71': r'fw89_main: ui 0', 's75': r'fw89_main: ui -19', 's68': r'fw89_main: ui 0'}
+UI_UP = r'fw89_main: ui 0'
 # The S68 has no card slot (D69): no card steps, and no player (its MP3 is on the card).
 NO_CARD = ('s68',)
 # test/emu/midi_test.py's file, its notes (E5, G5) away from the tone's and the MP3's bands
@@ -539,26 +537,21 @@ def boost_gate(lines):
 
 
 def check_w2182(rundir, payload_kind, failures):
-    """S75: the boost gate over the whole trace; in the emulator (no W2182) no boost at all and
-    the chip powered down again."""
+    """S75: the boost gate over the whole trace; the fw89 payload lights the display."""
     lines = io_lines(rundir)
     boosts, held_reads, problems = boost_gate(lines)
     mm_en = [int(m.group(2), 16) for m in map(GPIO_WRITE.match, lines)
              if m and int(m.group(3)) == MM_EN]
     powered = any(v & GPIO_HIGH for v in mm_en)
-    down = bool(mm_en) and mm_en[-1] & (GPIO_OUT | GPIO_HIGH) == GPIO_OUT
     print(f'W2182 gate: {boosts} boost writes, {held_reads} GPIO3 read-backs held low, MM_EN '
-          f'{"high" if powered else "never high"}, {"low" if down else "not low"} at the end',
+          f'{"high" if powered else "never high"}',
           flush=True)
     failures += problems
-    if boosts:
-        failures.append(f'S75: {boosts} boost writes, but the emulator has no W2182 to hold the '
-                        f'flash LED off')
     if payload_kind == 'fw89':
+        if not boosts:
+            failures.append('S75: the backlight boost was never enabled')
         if not powered:
             failures.append('S75: the W2182 was never powered up (MM_EN never high)')
-        if not down:
-            failures.append('S75: the W2182 was not powered down again (MM_EN not low at the end)')
 
 
 def boot(name, payload, speed, until, timeout, failures):
@@ -729,13 +722,9 @@ def check_fw89(name, board, rundir, failures, mmc=False, part=None):
     check_data(name, failures)
     check_refuse(name, serial, failures)
     if board == 's75':
-        text = serial.read_text(errors='replace')
-        for pattern in (r'w2182: flash LED not held off \(power-up -\d+, [^\r\n]*\): powered '
-                        r'down, no backlight', r'dif: no display without the W2182'):
-            if not re.search(pattern, text):
-                failures.append(f'S75: no {pattern!r} line')
-    else:
-        check_display(name, board, rundir, serial, failures)
+        if not re.search(r'w2182: id [^\r\n]*, flash LED held off', serial.read_text(errors='replace')):
+            failures.append('S75: no "w2182: ... flash LED held off" line')
+    check_display(name, board, rundir, serial, failures)
     check_midlet(name, board, serial, failures)
     check_rest(name, board, rundir, serial, failures, () if part == 'main' else FULL_STEPS)
 
@@ -1496,9 +1485,9 @@ def run_payload(a, payload_kind, failures):
             if not re.search(r'HB 20\r?\nPM_WADOG: no longer served', text):
                 failures.append('bare: PM_WADOG not given up after HB 20')
         else:
-            text = boot(name, payload, SPEED['fw89'], UI_UP[a.board], 240, failures)
+            text = boot(name, payload, SPEED['fw89'], UI_UP, 240, failures)
             if (ACK_TIMEOUT in text and 'Preloader ready' not in text and failures
-                    and repr(UI_UP[a.board]) in failures[-1]):
+                    and repr(UI_UP) in failures[-1]):
                 # The loader waits 2 s of the host's time for the boot ROM's ACK (@sie-js/serial
                 # BSL.js), which a busy host misses; the phone has run nothing yet (--wait-serial).
                 print('boot: the loader missed the boot ROM\'s ACK, once more on a new start',
@@ -1506,7 +1495,7 @@ def run_payload(a, payload_kind, failures):
                 del failures[-1]
                 run(EMU + ['stop', name])
                 run(start)
-                text = boot(name, payload, SPEED['fw89'], UI_UP[a.board], 240, failures)
+                text = boot(name, payload, SPEED['fw89'], UI_UP, 240, failures)
             for pattern in (banner, r"data: /data /cache /config the phone's FFS, READ-WRITE",
                             r'dsp: booted mask 0x0801'):
                 if not re.search(pattern, text):

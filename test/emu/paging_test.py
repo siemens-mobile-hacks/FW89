@@ -43,7 +43,7 @@ EMU = [sys.executable, str(ROOT / 'tools/emu/emu.py')]
 BOOT_SH = ROOT / 'third_party/bsp/boot.sh'
 SLOT = '/machine/peripheral/SD_SLOT'
 SPEED = 1625000  # as ramboot_test.SPEED['fw89']
-UI_UP = {'el71': r'fw89_main: ui 0', 's75': r'fw89_main: ui -19', 's68': r'fw89_main: ui 0'}
+UI_UP = r'fw89_main: ui 0'
 NO_CARD = ('s68',)
 AUDIO = {
     't.m4a': ['-c:a', 'aac', '-b:a', '64k'],
@@ -214,7 +214,7 @@ def heap_arena(phone):
 def run_resident(a, phone, payload, card, failures):
     no_card = a.board in NO_CARD
     phone.start(a.board, a.base, None if no_card else card)
-    phone.boot(payload, UI_UP[a.board])
+    phone.boot(payload, UI_UP)
     why = r'no card' if no_card else r'no /card/fw89\.img'
     m = phone.wait(0, rf'paging: {why}: all (\d+) KiB of paged code stay resident\n', 60)
     s = phone.stats()
@@ -290,7 +290,7 @@ def run_faults(phone, failures):
 def run_card(a, phone, payload, failures):
     phone.start(a.board, a.base, phone.rundir.with_name(phone.name + '-card'))
     t0 = time.monotonic()
-    phone.boot(payload, UI_UP[a.board])
+    phone.boot(payload, UI_UP)
     m = phone.wait(0, r'paging: on: /card/fw89\.img in (\d+) runs, (\d+) KiB paged, (\d+) KiB of '
                       r'frames \((\d+) in use\), (\d+) KiB to the heap\n', 120)
     print(f'{m.group(0).strip()} ({time.monotonic() - t0:.0f} s after the load began)',
@@ -334,7 +334,7 @@ def run_card(a, phone, payload, failures):
     phone.stats(drop=True)
     pos = len(phone.serial())
     phone.emu('mon', phone.name, 'qom-set', SLOT, 'inserted', 'false')
-    phone.wait(pos, r'paging: the card holding fw89\.img was removed[^\n]*\n', 30)
+    phone.wait(pos, r'paging: the card holding fw89\.img was removed[^\n]*\n|PANIC paging:', 30)
     if 'PANIC paging:' not in phone.serial()[pos:]:
         phone.emu('serial', phone.name, '--send', r'fw89 free\r')
     m = phone.wait(pos, r'PANIC paging: fault at [0-9a-f]{8}[^\n]*has no card[^\n]*\n', 60)

@@ -3,7 +3,7 @@
 """The system log without /data (D113's amendment), in the emulator, on the debug image.
 
 The fullflash's FFS_0 gets one block of another label, so /data's layout is unknown and nothing
-mounts there; a memory card is inserted (an empty folder).
+mounts there and the UI says so until OK; a memory card is inserted (an empty folder).
 1. "data: not stock: another label at ..." names the block; "fw89 logs flush" writes to
    /card/fw89var/logs/dmesg.log, and the log says so ("logs: /data is not mounted: ...").
 2. "fw89 dmesg" prints the RAM ring: the boot's stamped lines, the banner among them.
@@ -50,6 +50,9 @@ def session(board, flash, name, card, failures):
                '--sim', 'none'] + (['--sdcard', card] if card else []))
     what = 'card' if card else 'no card'
     try:
+        E.need(phone, rb'ui: storage settings\.drive_unopened /data', 0,
+               f'{what}: the UI did not say that the drive could not be opened', 180)
+        E.press(phone, 'center')
         E.booted(phone, 0, what)
         log = phone.log()
         if not re.search(rb'data: not stock: another label at 0x[0-9a-f]+ \(FFS_0\): "FFS_9"', log):

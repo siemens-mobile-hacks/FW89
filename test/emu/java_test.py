@@ -615,7 +615,7 @@ def main():
             check(bool(rate) and 15 <= rate[-1] <= 36,
                   f'java: at most a frame every 30 ms goes to the screen ({rate[-1:]}/s)')
             got = got and serial('--send', r'fw89 ui-state' + r'\n',
-                                 '--expect', r'ui-state: j2me/midlet', '--timeout', '5')
+                                 '--expect', r'ui-state: j2me/run\b', '--timeout', '5')
             run([PY, 'tools/emu/emu.py', 'key', name, 'f4'])
             emu.phone_sleep(name, 2)
             got = got and serial('--send', r'fw89 ui-state' + r'\n',
