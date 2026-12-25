@@ -35,6 +35,9 @@
 #include <telephony/telephony.h>
 
 #include "core.h"
+#ifdef FW89_TELEPHONY
+#include "crystal.h"
+#endif
 #include "vibration.h"
 #include "io.h"
 #include "power_settings.h"
@@ -273,10 +276,15 @@ static void sample(uint32_t now) {
 	int raw = 0;
 
 	P.next_sample = now + SAMPLE_MS;
-#ifdef CPU_SCCU_SLEEP
 	struct power_temperature t;
-	cpu_sleep_temperature(power_temperature_read(&t) == 0 ? t.dk : 0);
+	int dk = power_temperature_read(&t) == 0 ? t.dk : 0;
+#ifdef CPU_SCCU_SLEEP
+	cpu_sleep_temperature(dk);
 #endif
+#ifdef FW89_TELEPHONY
+	crystal_tune(dk);
+#endif
+	(void)dk;
 	if (gauge_reading(&raw) < 0)
 		raw = -1;
 	struct powerd_battery b = P.bat;

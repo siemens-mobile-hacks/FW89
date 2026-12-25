@@ -57,7 +57,7 @@ like the stock's clock-manager clients (inference): the driver's first open take
 W2182's bypass then no longer clears the bit. The driver holds reset low for 10 ms, selects 115200 baud 8N1 with hardware
 RTS/CTS and releases reset. After 80 ms it waits for active CTS, with a
 250 ms deadline measured from release (90 ms on a physical EL71, 72.5 ms in the emulator). The
-controller defaults to plain H4 with sleep disabled. FW89 sends the baud command without a vendor patch. Closing disables RX interrupts, holds
+controller defaults to plain H4 with sleep disabled. The [service pack](#service-pack) follows the baud change. Closing disables RX interrupts, holds
 reset low, stops USART1 and restores all four pins. Startup failures after
 pin reconfiguration follow that same cleanup path.
 
@@ -70,8 +70,56 @@ failure. A stuck transmit FIFO fails after 250 ms without progress, and fails th
 The tests `hal.test_bluetooth_uart_sgold2-240x320` and
 `hal.test_bluetooth_uart_sgold2-132x176` exercise the transport on simulated
 registers, on every board of each image. Bluetooth works on a physical EL71 and S75; the E71 and S68
-are unverified on hardware. FW89 doesn't send the stock's vendor initialisation and has no Bluetooth
-voice routing. [Controller sleep](#controller-sleep) has only been tested in the emulator.
+are unverified on hardware. FW89 has no Bluetooth voice routing. [Controller sleep](#controller-sleep) has only been tested in the emulator.
+
+## Service pack
+
+The BRF6150 starts from its mask ROM (4.27 on the S75, HCI subversion `0x0E1B`). At every start the
+stock sends it TI's service pack, a radio calibration and its settings from a BTSB script
+([bluetooth-stock.md](bluetooth-stock.md#btsb-and-bluetooth-address)). FW89 sent none of it until
+2026-12-25.
+
+The build takes the script from the phone's fullflash (`tools/bt_script.py`, as the DSP stream; the
+newest version in the flash, as the stock chooses) into `gen/fw89_bt_script.h`, private data in
+`build/` only. `send_script()` sends its vendor commands after the rate change:
+
+| Command | What it does |
+|---|---|
+| `0xFE37`, `0xFE38` | Lock and unlock. The lock names ROM 4.27; a controller of another version refuses it and goes without |
+| `0xFE42` | Packet sizes for a slot budget |
+| `0xFF05` × 46, `0xFF83` | The service pack (9430 bytes; 44 blocks in script 005) and its start |
+| `0xFF89`, `0xFF90` | Radio calibration values, and the calibration's steps run |
+| `0xFF03`, `0xFE40` | "Disable BT2.0", chip mode |
+| `0xFE08`, `0xFE2F` | Voice codec and voice links |
+| `0xFF56` | No Hold mode by the controller itself |
+| `0xFF61`, `0xFE0C` | A radio register and the oscillator's settling times |
+
+Left out are the rate (`0xFF36`) and sleep (`0xFF0C`), which FW89 sets itself, and the standard HCI
+settings (class, page timeout, page scan, voice). An error between the locks may leave half a pack
+in the controller: it is reset and started without the pack. The log has `bluetooth: service pack
+commands=62 refused=0 ms=60 traps=0ff version=4.27 package=34 build=4` (these values from the
+emulator; package 34 build 4 is the script's `P34_4`). The scripts of the EL71v45, E71v45, S75v40,
+S75v47 and S68v52 carry the same pack.
+
+## Radio clock
+
+The 26 MHz crystal of the phone also clocks the controller's radio, which has to be within 20 ppm.
+The baseband's AFC output tunes the crystal. By the phones' own curve (EELITE 306) and crystal model
+([gsm-l1-rf.md](gsm-l1-rf.md) facts 27–29) at 22 to 40 °C:
+
+| AFC output | S75v47 | S75v40 | EL71v45 |
+|---|---|---|---|
+| calibrated value | 0 | 0 | 0 |
+| `0x4800` | +2 to −3 ppm | 0 to −6 ppm | −3 to −9 ppm |
+| `0` (0 V) | −50 to −55 ppm | −51 to −57 ppm | −52 to −58 ppm |
+
+The stock drives the output with the calibrated value from about 1.8 s after its start on, whatever
+the radio does. FW89 did so only while layer 1 ran: with GSM switched off from the start the output
+stayed off. What voltage the crystal then sees is not measured. On the owner's S75 every complete
+loss of headset sound came with GSM off (2026-12-24/25), with a full receive level and a link quality
+down to 0. Since then powerd drives the output while GSM is off (`services/powerd/src/crystal.c`), at
+its start and with each battery sample, and logs `powerd: crystal afc=<value> temperature=<C>
+calibration=<0: read>`.
 
 ## Controller sleep
 
@@ -113,9 +161,12 @@ packet. The phone doesn't enter deep sleep meanwhile. `00 00` is accepted by the
 use of it is known, and a phone logs `controller sleep change refused` if it isn't. Every 10 s
 of audio and the end of a stretch log `bluetooth: audio packets=N ms=N writing=N ms slowest=N ms
 longest without credits=N ms all=N ms awake=<0|1>`: a long write is a slow controller wake-up, a long
-wait without credits (`all`: the sum) a slow radio. `bluetooth: radio quality=N rssi=N role=N` follows:
-the controller's Get Link Quality (255 is best), Read RSSI (0: in the receiver's golden range) and Role
-Discovery (0: the phone is master); -1000 is a refusal. audiod logs `audiod: bluetooth ms=N played=N dsp=N queue=N ahead=N
+wait without credits (`all`: the sum) a slow radio. `bluetooth: radio quality=N rssi=N role=N power=N
+failed=N afh=N` follows, also after 500 ms without credits: the controller's Get Link Quality (255 is
+best; of what the phone receives), Read RSSI (0: in the receiver's golden range), Role Discovery (0:
+the phone is master), transmit power in dBm, Failed Contact Counter and the channels in use (0: all
+79, no adaptive hopping); -1000 is a refusal. The first audio also asks for the headset's version and
+features, which come as `bluetooth: event 0c` and `0b`. So does every event FW89 has no use for (at most 32 of a link). audiod logs `audiod: bluetooth ms=N played=N dsp=N queue=N ahead=N
 decoder=N cpu=N%` as often: `played` below `ms` is sound that falls behind, and the others are the
 output thread's time in the DSP, waiting for room in Bluetooth's queue, ahead of time, and waiting
 for the decoder. A debug build adds `audiod: threads name=percent …`, the busiest threads of that time
