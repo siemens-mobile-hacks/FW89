@@ -548,6 +548,9 @@ static void test_httpd(void) {
 	CHECK(res.status == 200 && strstr(res.body, "<title>FW89 test page</title>"));
 	CHECK(res.len == strlen(HTTPD_PAGE) && !strcmp(res.body, HTTPD_PAGE));
 	free(res.body);
+	/* The server counts a request after its answer. */
+	for (int i = 0; i < 100 && httpd_status(&port, &tls, &count) == 0 && !count; i++)
+		usleep(10000);
 	CHECK(httpd_status(&port, &tls, &count) == 0 && count == 1 && !tls);
 
 	stop_with_partial_request(port, "GET /");

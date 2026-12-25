@@ -393,8 +393,7 @@ list holds only registers FW89 writes, with values the stock writes on the same 
 If the W2182 doesn't answer, it is powered down again,
 `w2182: flash LED not held off (…): powered down, no backlight` and
 `dif: no display without the W2182` are logged, and the display and UI don't start
-(`fw89_main: ui -19`); the console keeps working. That is always the case in the emulator, which has
-no W2182.
+(`fw89_main: ui -19`); the console keeps working.
 
 ## What can still change the phone's state
 

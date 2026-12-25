@@ -278,7 +278,7 @@ emu_tests() {
 	# test/emu/<board>/goldens/key-log.txt, with END held at start (ONLINE)
 	emu_test keylog 'el71 s75 s68' '^(END held|FAIL|PASS)' test/emu/key_log.py --no-build
 	# display: display-test screenshots, update time, backlight trace
-	emu_test display 'el71 s75 s68' '^(panel|full-screen update|backlight|W2182 step|FAIL|PASS)' \
+	emu_test display 'el71 s75 s68' '^(panel|full-screen update|backlight|w2182|FAIL|PASS)' \
 		test/emu/display_test.py --no-build
 	# /data: pre-loaded sieffs image, persistence, FS overhead, RWW proof, power cuts (5 here; the
 	# acceptance run is test/emu/nor_data.py --runs 20), fw89img verify

@@ -105,8 +105,8 @@ static void test_strap(void) {
 		before[i] = GPIO_PIN(pins[i]) & ~GPIO_DATA;
 	int bits = hal_dif_panel_strap();
 	tap_ok(bits >= 0 && bits <= (JBT ? 63 : 7), "panel strap read: %d", bits);
-	tap_diag("strap 0x%02x (the emulator reads all low: doc/emu-gaps/%s)", (unsigned int)bits,
-	        JBT ? "2026-12-14-el71-panel-strap.md" : "2026-12-06-s75-panel-strap.md");
+	tap_diag("strap 0x%02x%s", (unsigned int)bits,
+	        JBT ? " (the emulator reads all low: doc/emu-gaps/2026-12-14-el71-panel-strap.md)" : "");
 	for (int i = 0; i < 4; i++)
 		tap_eq_u32("pin back on the DIF", before[i], GPIO_PIN(pins[i]) & ~GPIO_DATA);
 }

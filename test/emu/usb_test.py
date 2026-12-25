@@ -214,8 +214,10 @@ def check_both(phone, port, connector, lun):
     assert files.get('both.txt') == 15 and files.get('both (phone).txt') == 6, files
     assert files.get('replace.txt') == 6 and files.get('added.txt') == 6, files
     assert 'unplug.txt' not in files and not any(k.startswith('.fw89-') for k in files), files
-    emu.phone_sleep(phone.name, 2)
-    assert 'library.idx' in phone.ls(index), 'the music was not scanned'
+    deadline = emu.PhoneDeadline(phone.name, 30)
+    while 'library.idx' not in phone.ls(index):
+        assert not deadline.expired(), 'the music was not scanned'
+        emu.phone_sleep(phone.name, 1)
     print('usb: the phone wrote to /data during the connection')
 
 

@@ -101,9 +101,6 @@ Memory-timing mode (`PMB887X_MEMORY_TIMING=1`):
 
 | Report | Phones | Gap |
 |---|---|---|
-| [s75-w2182-missing](2026-12-06-s75-w2182-missing.md) | s75 | No W2182: the LCD and I2S are wired around it |
-| [s75-w2182-host-bus](2026-12-07-s75-w2182-host-bus.md) | s75 | The W2182's window answers nothing |
-| [s75-panel-strap](2026-12-06-s75-panel-strap.md) | s75 | The panel strap reads 000, so the stock's fallback runs |
 | [s75-panel-selection](2026-12-16-s75-panel-selection.md) | s75 | The PCF8882 and LR38826 boards give the same strap |
 | [ssd1286-no-id-read](2026-12-06-ssd1286-no-id-read.md) | s75 | The SSD1286 can't be read |
 | [el71-panel-strap](2026-12-14-el71-panel-strap.md) | el71, e71 | The panel strap reads low in all six steps |
@@ -114,7 +111,6 @@ Memory-timing mode (`PMB887X_MEMORY_TIMING=1`):
 | [no-mt9m111](2026-12-20-no-mt9m111.md) | el71, e71 | Only the OV9650 is modelled |
 | [ov9650-no-exposure](2026-12-20-ov9650-no-exposure.md) | el71, e71 | No exposure, gain, banding or night mode |
 | [cif-stops-without-pixel-clock](2026-12-20-cif-stops-without-pixel-clock.md) | el71, e71 | The CIF's busy bit clears although the sensor's clock stopped mid-frame |
-| [s75-no-camera](2026-12-20-s75-no-camera.md) | s75 | No camera behind the W2182 |
 
 ### Sound and DSP
 
@@ -196,6 +192,7 @@ depend on them.
   card's power.
 - S68: no card slot and no keys the phone lacks.
 - E71, S75 and S68: a BRF6150.
+- S75: the W2182 is modelled, with the panel and the camera behind it (f98915fef6; not in 631b8405c5).
 - The battery voltage and board temperature can change while the phone runs; TPU-triggered and
   self-running ADC conversions complete.
 - The RTC keeps its time over a reset.

@@ -281,14 +281,7 @@ def check_sleep(phone, failures):
             if 0 in levels:
                 del levels[levels.index(0) + 1:]
         display, keypad = fade
-        # The S75 without a W2182 (doc/emu-gaps/2026-12-06-s75-w2182-missing.md): the boost is
-        # refused (D46), so powerd blocks the fade and goes from the dim level to off.
-        refused = re.search(rb'w2182: [^\r\n]*no backlight', phone.log()) is not None
-        if refused:
-            if not display or display[-1] != 0 or len(display) > 2 or (keypad and keypad[-1] != 0):
-                failures.append(f'sleep: boost refused, expected dim then off, got {display=} '
-                                f'{keypad=}')
-        elif (display != keypad or len(display) < 3 or display[-1] != 0
+        if (display != keypad or len(display) < 3 or display[-1] != 0
                 or any(a <= b for a, b in zip(display, display[1:]))):
             failures.append(f'sleep: expected matching fades, got {display=} {keypad=}')
         print(f'sleep: PWM fade {display=} {keypad=}', flush=True)

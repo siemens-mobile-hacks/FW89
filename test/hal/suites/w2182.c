@@ -3,10 +3,8 @@
  * hal/w2182: the stock S75 power-up, host-bus pins and MMICIF set-up as the SGOLD2 sees them, the
  * id read, the power-down, and hal_w2182_hold_flash_off() (D46) (doc/hw/w2182.md). With a chip
  * that answers, a read-only probe prints the registers whose stock values are read-modify-writes
- * or belong to the display path (doc/hw/w2182.md facts 18-23); it writes nothing new. The
- * emulator has no W2182 (doc/emu-gaps/2026-12-07-s75-w2182-host-bus.md), so there the id doesn't
- * match and the GPIO set-up and the probe are skipped; on a board without a W2182 nothing may be
- * touched.
+ * or belong to the display path (doc/hw/w2182.md facts 18-23); it writes nothing new. On a
+ * board without a W2182 nothing may be touched.
  */
 #include <errno.h>
 #include <stdint.h>

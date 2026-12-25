@@ -15,17 +15,12 @@ user's fullflash, boots it with the serial console and a PMIC and GPIO trace, se
   - the panel line: id "ok" and detected "jbt6k71" on the EL71, whose strap the emulator reads
     as 0x00 (doc/emu-gaps/2026-12-14-el71-panel-strap.md), logged at start and shown by
     "fw89 display-info"; on the S75 the id isn't read (as in stock) and the panel
-    strap says "unknown" in the emulator, which reads it as all low
-    (doc/emu-gaps/2026-12-06-s75-panel-strap.md), so FW89 takes the SSD1286 as the stock does;
+    strap, read through the W2182, says "pcf8882";
   - the full-screen update time, printed as "full-screen update: ...";
-  - EL71: the backlight in the PMIC trace: LIGHT_CONTROL 0x3E (boost on), then LIGHT_PWM1 0 and
+  - EL71, S75: the backlight in the PMIC trace: LIGHT_CONTROL 0x3E (boost on), then LIGHT_PWM1 0 and
     LIGHT_CONTROL 0x3A (off), then 0x3E again; LED_FL_OFF (GPIO 43) driven low. The emulator
     doesn't model the light itself (doc/emu-gaps/2026-12-06-pmic-d1094xx.md);
-  - S75 (D46): the emulator has no W2182, so it can't hold the flash LED off: the W2182 is
-    powered up (MM_EN, GPIO 112, then DIF_RESET, 89, high) and down again (MM_EN low, DIF_BYPASS
-    87 high, doc/hw/w2182.md facts 5, 9, 10), "backlight refused" twice, no LIGHT_CONTROL write
-    with the boost at all, LED_FL_OFF driven low; the DIF draws as the stock does when its id
-    read fails (on hardware the panel then stays dark);
+  - S75 (D46): the W2182 answers and holds the flash LED off;
   - EL71: the stock's VD loopback logged at start and in "fw89 display-info" as 00 (no frame
     sync; the emulator reads GPIO 108 low); "fw89 display-standby-test" runs its four steps;
   - EL71: the sleep and the wake-up in the LCD0 trace are the stock JBT6K71 sequences
@@ -92,40 +87,11 @@ def check_led_fl_off(trace, failures):
         failures.append('GPIO trace: LED_FL_OFF (43) never driven low')
 
 
-def check_no_boost(trace, failures):
-    writes = [(m.group(1), m.group(2), m.group(3)) for m in map(PMIC_WRITE.match, trace) if m]
-    boost = [t for t, reg, val in writes if reg == LIGHT_CONTROL and int(val, 16) & 0x04]
-    print(f'backlight: {len(boost)} boost writes', flush=True)
-    if boost:
-        failures.append(f'S75: LIGHT_CONTROL enabled the boost at {boost[0]} s without the W2182')
-    check_led_fl_off(trace, failures)
-
-
-def check_w2182(trace, serial, failures):
-    """S75 without a W2182 (the emulator): powered up, not held off, powered down, no boost."""
-    steps = []
-    for m in map(GPIO_WRITE.match, trace):
-        if not m or m.group(3) not in ('112', '89', '87'):
-            continue
-        v = int(m.group(2), 16)
-        if v & (GPIO_MANUAL | GPIO_OUT) != GPIO_MANUAL | GPIO_OUT:
-            continue
-        step = f'{m.group(3)} {"high" if v & GPIO_HIGH else "low"}'
-        if not steps or steps[-1] != step:
-            steps.append(step)
-    want = ['112 high', '89 high', '87 high', '89 low', '89 high', '112 low', '89 low']
-    print(f'W2182 steps: {", ".join(steps) or "none"}', flush=True)
-    rest = iter(steps)
-    if not all(step in rest for step in want):  # want in this order, other steps between
-        failures.append('GPIO trace: no W2182 power-up (MM_EN, DIF_RESET high) and power-down '
-                        f'(DIF_BYPASS high, reset pulse, MM_EN low) ({steps})')
-    if not re.search(r'w2182: flash LED not held off \([^\r\n]*\): powered down, no backlight',
-                     serial):
-        failures.append('no "w2182: flash LED not held off ...: powered down" line')
-    refused = len(re.findall(r'display-test: backlight refused', serial))
-    print(f'backlight: refused {refused} times (no W2182 to hold the flash LED off)', flush=True)
-    if refused != 2:
-        failures.append(f'"display-test: backlight refused" {refused} times, expected 2')
+def check_w2182(serial, failures):
+    m = re.search(r'w2182: id 0x574b1002, flash LED held off[^\r\n]*', serial)
+    print(m.group(0) if m else 'w2182: none', flush=True)
+    if not m:
+        failures.append('no "w2182: id ..., flash LED held off" line')
 
 
 def check_el71_strap(serial, failures):
@@ -323,11 +289,8 @@ def check(a, base):
         if a.board == 's75':
             if m.group(4) != 'unread':
                 failures.append(f'S75 panel id read ({m.group(4)}); the stock never reads it')
-            if m.group(5) != 'unknown':
-                failures.append(f'S75 panel strap {m.group(5)}; the emulator reads it as unknown')
-            else:
-                print('panel: strap unknown in the emulator '
-                      '(doc/emu-gaps/2026-12-06-s75-panel-strap.md)', flush=True)
+            if m.group(5) != 'pcf8882':
+                failures.append(f'S75 panel strap {m.group(5)}, expected pcf8882')
         elif a.board == 's68':
             # The L2F50333T driver reads no id: the stock S68 never does (board-s68.md fact 10).
             if m.group(4) != 'unread' or m.group(5) != 'none':
@@ -347,10 +310,8 @@ def check(a, base):
 
     trace = (rundir / 'trace.log').read_text(errors='replace').splitlines()
     if a.board == 's75':
-        check_w2182(trace, serial, failures)
-        check_no_boost(trace, failures)
-    else:
-        check_backlight(trace, failures)
+        check_w2182(serial, failures)
+    check_backlight(trace, failures)
     if a.board == 'el71':
         check_jbt_sleep(trace, failures)
     return failures
