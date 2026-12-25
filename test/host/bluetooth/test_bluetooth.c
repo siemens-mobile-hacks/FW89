@@ -659,9 +659,9 @@ static void test_headphone_codecs(void) {
 
 static void *mismatched_volume(void *unused) {
 	(void)unused;
-	uint8_t cmd[18], out[11];
+	uint8_t cmd[AVRCP_REPLY], out[AVRCP_REPLY];
 	for (unsigned i = 0; i < 200; i++) {
-		if (!avrcp_poll_volume(cmd)) {
+		if (!avrcp_poll(cmd)) {
 			nanosleep(&(struct timespec){.tv_nsec = 1000000}, NULL);
 			continue;
 		}
@@ -680,8 +680,8 @@ static void *mismatched_volume(void *unused) {
 }
 
 static void *first_volume(void *cmd) {
-	uint8_t out[11];
-	while (!avrcp_poll_volume(cmd))
+	uint8_t out[AVRCP_REPLY];
+	while (!avrcp_poll(cmd))
 		nanosleep(&(struct timespec){.tv_nsec = 1000000}, NULL);
 	((uint8_t *)cmd)[0] |= 2;
 	((uint8_t *)cmd)[3] = 9;
@@ -691,7 +691,7 @@ static void *first_volume(void *cmd) {
 
 /* AAC frames wait for the first level only: a later one is asked for while they go on. */
 static void test_volume_change(uint8_t *packet) {
-	uint8_t cmd[18], out[11];
+	uint8_t cmd[AVRCP_REPLY], out[AVRCP_REPLY];
 	pthread_t remote;
 	assert(!pthread_create(&remote, NULL, first_volume, cmd));
 	assert(!bt_audio_write_aac((uint8_t[]){1}, 1, 12));
@@ -700,7 +700,7 @@ static void test_volume_change(uint8_t *packet) {
 	for (unsigned i = 0; i < 3; i++) {
 		assert(!bt_audio_write_aac((uint8_t[]){1}, 1, 13 + i));
 		assert(avdtp_packet(packet, 672) > 12);
-		assert(avrcp_poll_volume(cmd) == (i ? 0 : 14));
+		assert(avrcp_poll(cmd) == (i ? 0 : 14));
 	}
 	cmd[0] |= 2;
 	cmd[3] = 9;
@@ -708,7 +708,7 @@ static void test_volume_change(uint8_t *packet) {
 	/* The last level follows the answer to the first. */
 	assert(!bt_audio_write_aac((uint8_t[]){1}, 1, 15));
 	assert(avdtp_packet(packet, 672) > 12);
-	assert(avrcp_poll_volume(cmd) == 14 && cmd[13] == 95);
+	assert(avrcp_poll(cmd) == 14 && cmd[13] == 95);
 	/* A sink that stops answering ends the passthrough. */
 	nanosleep(&(struct timespec){.tv_sec = 1, .tv_nsec = 50000000}, NULL);
 	assert(bt_audio_write_aac((uint8_t[]){1}, 1, 15) == -ETIMEDOUT && !bt_aac_limit());
@@ -722,31 +722,31 @@ static int set_remote_level(unsigned level) {
 }
 
 static void test_notification(void) {
-	uint8_t cmd[18], out[11];
+	uint8_t cmd[AVRCP_REPLY], out[AVRCP_REPLY];
 	uint8_t report[] = {0,0x11,0x0e,15,0x48,0,0,0x19,0x58,0x31,0,0,2,13,53};
 	bt_volume_handler(set_remote_level);
-	assert(avrcp_poll_volume(cmd) == 18 && cmd[9] == 0x31 && cmd[13] == 13);
+	assert(avrcp_poll(cmd) == 18 && cmd[9] == 0x31 && cmd[13] == 13);
 	report[0] = cmd[0] | 2;
 	assert(!avrcp_command(report, sizeof(report), out));
-	assert(!remote_level && !avrcp_poll_volume(cmd));
+	assert(!remote_level && !avrcp_poll(cmd));
 	report[3] = 13;
 	report[0] ^= 16;
 	assert(!avrcp_command(report, sizeof(report), out));
 	assert(!remote_level);
 	report[0] ^= 16;
 	assert(!avrcp_command(report, sizeof(report), out));
-	assert(remote_level == 8 && avrcp_poll_volume(cmd) == 18);
-	assert(bt_audio_gain(12, 1234) == 32768 && !avrcp_poll_volume(cmd));
-	assert(bt_audio_gain(8, 1234) == 32768 && !avrcp_poll_volume(cmd));
+	assert(remote_level == 8 && avrcp_poll(cmd) == 18);
+	assert(bt_audio_gain(12, 1234) == 32768 && !avrcp_poll(cmd));
+	assert(bt_audio_gain(8, 1234) == 32768 && !avrcp_poll(cmd));
 	report[14] = 127;
 	assert(!avrcp_command(report, sizeof(report), out));
 	assert(remote_level == 8);
 	report[0] = cmd[0] | 2;
 	report[3] = 10;
 	assert(!avrcp_command(report, sizeof(report), out));
-	assert(!avrcp_poll_volume(cmd));
+	assert(!avrcp_poll(cmd));
 	assert(bt_audio_gain(9, 1234) == 1234);
-	assert(avrcp_poll_volume(cmd) == 14 && cmd[9] == 0x50 && cmd[13] == 57);
+	assert(avrcp_poll(cmd) == 14 && cmd[9] == 0x50 && cmd[13] == 57);
 	cmd[0] |= 2;
 	cmd[3] = 9;
 	assert(!avrcp_command(cmd, 14, out));
@@ -757,40 +757,40 @@ static void test_notification(void) {
 
 /* A decoded track: the headset reports 0 and stays silent until the source sets a level. */
 static void test_initial_volume(void) {
-	uint8_t cmd[18], out[11];
+	uint8_t cmd[AVRCP_REPLY], out[AVRCP_REPLY];
 	uint8_t report[] = {0,0x11,0x0e,15,0x48,0,0,0x19,0x58,0x31,0,0,2,13,0};
 	bt_volume_handler(set_remote_level);
 	remote_level = 99;
 	assert(bt_audio_gain(12, 1234) == 1234);
-	assert(avrcp_poll_volume(cmd) == 18 && cmd[9] == 0x31);
-	assert(bt_audio_gain(12, 1234) == 1234 && !avrcp_poll_volume(cmd));
+	assert(avrcp_poll(cmd) == 18 && cmd[9] == 0x31);
+	assert(bt_audio_gain(12, 1234) == 1234 && !avrcp_poll(cmd));
 	report[0] = cmd[0] | 2;
 	assert(!avrcp_command(report, sizeof(report), out));
-	assert(!avrcp_poll_volume(cmd));
+	assert(!avrcp_poll(cmd));
 	assert(bt_audio_gain(12, 1234) == 1234);
-	assert(avrcp_poll_volume(cmd) == 14 && cmd[9] == 0x50 && cmd[13] == 76);
-	assert(bt_audio_gain(12, 1234) == 1234 && !avrcp_poll_volume(cmd));
+	assert(avrcp_poll(cmd) == 14 && cmd[9] == 0x50 && cmd[13] == 76);
+	assert(bt_audio_gain(12, 1234) == 1234 && !avrcp_poll(cmd));
 	cmd[0] |= 2;
 	cmd[3] = 9;
 	cmd[13] = 72; /* the nearest of the headset's 16 steps */
 	assert(!avrcp_command(cmd, 14, out));
-	assert(bt_audio_gain(12, 1234) == 32768 && !avrcp_poll_volume(cmd));
+	assert(bt_audio_gain(12, 1234) == 32768 && !avrcp_poll(cmd));
 	assert(remote_level == 99);
 	/* Stays at zero although asked for more. */
 	assert(bt_audio_gain(1, 1234) == 1234);
-	assert(avrcp_poll_volume(cmd) == 14 && cmd[13] == 6);
+	assert(avrcp_poll(cmd) == 14 && cmd[13] == 6);
 	cmd[0] |= 2;
 	cmd[3] = 9;
 	cmd[13] = 0;
 	assert(!avrcp_command(cmd, 14, out));
-	assert(bt_audio_gain(1, 1234) == 1234 && !avrcp_poll_volume(cmd));
+	assert(bt_audio_gain(1, 1234) == 1234 && !avrcp_poll(cmd));
 	avrcp_closed();
 	/* No volume events: nothing to set. */
-	assert(avrcp_poll_volume(cmd) == 18);
+	assert(avrcp_poll(cmd) == 18);
 	report[0] = cmd[0] | 2;
 	report[3] = 8;
 	assert(!avrcp_command(report, sizeof(report), out));
-	assert(bt_audio_gain(12, 1234) == 1234 && !avrcp_poll_volume(cmd));
+	assert(bt_audio_gain(12, 1234) == 1234 && !avrcp_poll(cmd));
 	remote_level = 0;
 	bt_volume_handler(NULL);
 	avrcp_closed();
@@ -842,6 +842,96 @@ static void test_passthrough(void) {
 	avdtp_reset();
 }
 
+static int question(unsigned type, unsigned pdu, unsigned what, uint8_t *out) {
+	uint8_t p[18] = {0x70,0x11,0x0e,type,0x48,0,0,0x19,0x58,pdu,0,0,pdu == 0x31 ? 5 : 1,what};
+	return avrcp_command(p, pdu == 0x31 ? 18 : pdu == 0x30 ? 13 : 14, out);
+}
+
+/* A headset that muted itself asks how the player stands and waits for a change. */
+static void test_player_status(void) {
+	const uint8_t config[] = {0,3,4,8,1,0,7,6,0,0,0x22,0x15,2,53};
+	const int16_t pcm[768] = {0};
+	uint8_t out[672];
+	assert(question(1, 0x10, 3, out) == 17 && out[0] == 0x72 && out[3] == 12);
+	assert(!memcmp(out + 9, (uint8_t[]){0x10,0,0,4,3,2,1,2}, 8));
+	assert(question(1, 0x10, 2, out) == 18 && !memcmp(out + 13, (uint8_t[]){2,1,0,0x19,0x58}, 5));
+	assert(question(1, 0x10, 7, out) == 14 && out[3] == 10);
+	assert(question(3, 0x31, 9, out) == 14 && out[3] == 10);
+	assert(question(3, 0x31, 2, out) == 22 && out[3] == 15);
+	assert(question(1, 0x20, 0, out) == 22 && out[3] == 12);
+	assert(question(0, 0x50, 0, out) == 8 + 3 && out[3] == 8);
+	assert(question(3, 0x31, 1, out) == 15 && out[3] == 15 && out[14] == 2);
+	assert(!avrcp_poll(out));
+	assert(avdtp_command(config, sizeof(config), out, false) == 2);
+	assert(avdtp_command((uint8_t[]){0,6,4}, 3, out, false) == 2);
+	assert(avdtp_command((uint8_t[]){0,7,4}, 3, out, true) == 2);
+	assert(!avrcp_poll(out) && !bt_audio_write(pcm, 768));
+	assert(avrcp_poll(out) == 15 && out[0] == 0x72 && out[3] == 13 && out[9] == 0x31);
+	assert(out[13] == 1 && out[14] == 1);
+	/* One answer for each registration. */
+	elapsed += 2;
+	assert(!avrcp_poll(out));
+	assert(question(1, 0x30, 0, out) == 22 && out[13] == 0xff && out[21] == 2);
+	assert(!bt_audio_write(pcm, 768));
+	assert(question(3, 0x31, 1, out) == 15 && out[14] == 1 && !avrcp_poll(out));
+	elapsed += 2;
+	assert(avrcp_poll(out) == 15 && out[14] == 2);
+	avdtp_reset();
+	avrcp_closed();
+}
+
+/* The queue stays half full for SECONDS: the bitpool of the last packet. */
+static unsigned slow_link(unsigned seconds) {
+	const int16_t pcm[768] = {0};
+	uint8_t out[672] = {0};
+	for (unsigned i = 0; i < 6; i++)
+		assert(!bt_audio_write(pcm, 768));
+	for (unsigned i = 0; i < seconds; i++) {
+		elapsed += i != 0;
+		assert(avdtp_packet(out, sizeof(out)) > 15);
+		for (unsigned j = 0; j < out[12]; j++)
+			assert(!bt_audio_write(pcm, 256));
+	}
+	return out[15];
+}
+
+/* It keeps up for SECONDS. */
+static unsigned good_link(unsigned seconds) {
+	const int16_t pcm[768] = {0};
+	uint8_t out[672] = {0}, last = 0;
+	while (avdtp_packet(out, sizeof(out)) > 0)
+		;
+	for (unsigned i = 0; i < seconds; i++) {
+		assert(!bt_audio_write(pcm, 768) && !bt_audio_write(pcm, 768));
+		elapsed++;
+		while (avdtp_packet(out, sizeof(out)) > 0)
+			last = out[15];
+	}
+	return last;
+}
+
+static void test_slow_link(void) {
+	const uint8_t config[] = {0,3,4,8,1,0,7,6,0,0,0x21,0x15,2,53};
+	const int16_t pcm[768] = {0};
+	uint8_t out[672];
+	assert(avdtp_command(config, sizeof(config), out, false) == 2);
+	assert(avdtp_command((uint8_t[]){0,6,4}, 3, out, false) == 2);
+	assert(avdtp_command((uint8_t[]){0,7,4}, 3, out, true) == 2);
+	/* A long queue that drains is no slow link. Then four, five and six frames a packet, and no less. */
+	assert(good_link(30) == 47 && !slow_link(0) && good_link(1) == 47);
+	assert(slow_link(2) == 33 && good_link(10) == 33 && good_link(6) == 47);
+	assert(slow_link(20) == 20);
+	/* Full packets only, until no more sound comes. */
+	good_link(1);
+	assert(!bt_audio_write(pcm, 768) && !avdtp_packet(out, sizeof(out)) && avdtp_wait() > 1);
+	elapsed++;
+	assert(avdtp_wait() == 1 && avdtp_packet(out, sizeof(out)) > 0 && out[12] == 3);
+	/* The last try of the higher rate failed soon: the next one waits twice as long. */
+	assert(good_link(8) == 20 && good_link(8) == 25);
+	assert(good_link(31) == 33 && good_link(31) == 47);
+	avdtp_reset();
+}
+
 static void test_sbc_packets(void) {
 	/* Phone-initiated presets, including both ends of a narrower sink range. */
 	static const unsigned cases[][4] = {
@@ -878,6 +968,8 @@ static void test_sbc_packets(void) {
 	assert(out[12] == 2 && out[3] == 0 && out[6] == 0 && out[7] == 0);
 	assert(avdtp_packet(out, 13 + 118) == 13 + 118);
 	assert(out[12] == 1 && out[3] == 1 && out[6] == 1 && out[7] == 0);
+	assert(!avdtp_packet(out, sizeof(out)));
+	elapsed++; /* no more came to fill the packet */
 	assert(avdtp_packet(out, sizeof(out)) == 13 + 118);
 	assert(out[12] == 1 && out[3] == 2 && out[6] == 1 && out[7] == 128);
 	uint8_t silence[118];
@@ -888,6 +980,7 @@ static void test_sbc_packets(void) {
 	assert(avdtp_packet(out, sizeof(out)) == 13 + 2 * 118);
 	assert(!memcmp(silence, out + 13, 118) && !memcmp(silence, out + 131, 118));
 	assert(!bt_audio_write(pcm, 256));
+	elapsed++;
 	assert(avdtp_packet(out, sizeof(out)) == 13 + 118);
 	assert(!memcmp(silence, out + 13, 118));
 	assert(!avdtp_packet(out, sizeof(out)));
@@ -904,7 +997,14 @@ static void test_sbc_packets(void) {
 	/* Stop draining the queue, as when the controller stops returning credits. */
 	for (unsigned i = 0; i < 8; i++)
 		assert(!bt_audio_write(pcm, 1024));
-	assert(bt_audio_write(pcm, 768) == -ETIMEDOUT);
+	/* The old sound goes, and the player hears of it only when the link stays that way. */
+	assert(!bt_audio_write(pcm, 768));
+	assert(!avdtp_packet(out, sizeof(out)));
+	for (unsigned stalls = 1; stalls <= 10; stalls++) {
+		for (unsigned i = 0; i < 8; i++)
+			assert(!bt_audio_write(pcm, 1024));
+		assert(bt_audio_write(pcm, 768) == (stalls == 10 ? -ETIMEDOUT : 0));
+	}
 	assert(!avdtp_packet(out, sizeof(out)));
 	assert(!bt_audio_write(pcm, 768));
 	assert(avdtp_packet(out, sizeof(out)) == 13 + 3 * 107);
@@ -1031,7 +1131,7 @@ static int queue_full(enum bt_media_key key) {
 }
 
 static void remote_test(void) {
-	uint8_t p[] = {0xb0,0x11,0x0e,0,0x48,0x7c,0,0}, out[11];
+	uint8_t p[] = {0xb0,0x11,0x0e,0,0x48,0x7c,0,0}, out[AVRCP_REPLY];
 	const uint8_t keys[] = {0x41,0x42,0x44,0x45,0x46,0x4b,0x4c};
 	bt_media_handler(on_press);
 	for (unsigned i = 0; i < sizeof(keys); i++) {
@@ -1475,6 +1575,8 @@ int main(void) {
 	test_headphone_codecs();
 	test_passthrough();
 	test_sbc_packets();
+	test_player_status();
+	test_slow_link();
 	setbuf(stdout, NULL);
 	unlink("test-pan.bin.keys");
 	unlink("test-pan.bin.enabled");
