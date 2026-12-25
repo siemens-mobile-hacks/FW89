@@ -226,9 +226,11 @@ without CLK32, so an emulator run can't show the fault.
 For seekable MP3 and AAC-LC with flat EQ and matching SBC output rate,
 audiod sends synthesis jobs to the DSP. The worker drains its FIFO in
 groups of 128 or 256 sample pairs into D:D6DB. It applies digital gain,
-duplicates mono and pads the final partial frame. IRQ 3 wakes the writer
-without setting the speaker's flag 8. Command 57 reads those samples
-in place. Only the resulting subbands return to the ARM. The queue
+duplicates mono and pads the final partial frame. Before it answers the
+request it runs the SBC analysis over them
+([block.asm](../../dsp/sbc/block.asm)), so IRQ 3 wakes the writer once for one
+or two SBC frames, without setting the speaker's flag 8. Only the
+subbands return to the ARM. The queue
 holds either complete subband frames or PCM and drains before changing
 representation. The Bluetooth worker packs the bands and handles RTP
 timestamps and controller credits. A lost DSP epoch invalidates the
@@ -242,14 +244,25 @@ including PCM and AAC output. Regenerate the checked-in header with
 `python3 dsp/bluetooth/gen.py` with `@sie-js/audioscript-tool` 0.0.2 on
 PATH. Add `--check` to compare it. Firmware builds need no npm packages.
 
-The eight-band SBC analysis filter runs on the DSP when available. Four
+The worker calls the analysis through the equalizer's hook (P:1E64, with
+the number of parameter sets in shared 0x564). Its parameters are fixed:
+the first frame's scratch and subbands are the staging words from D:D380,
+the second frame is transformed over the first one's used samples at
+D:D6DB. It runs from the idle loop with interrupts on, so unlike a command
+it may take its time (about 23,300 instructions for two frames). The ARM
+holds the codec lock and the staging words for the request and clears
+0x564 after it, because FIR, equalizer and the PCM path's program use the
+same words. The history starts at zero with each stream.
+
+PCM (other sample rates, equalizer, beeps) is analyzed with command 57
+when the DSP is available. Four
 eight-block jobs take alternate words of interleaved PCM and produce
 256 contiguous subband values. The right channel reuses the left
 channel's scratch after its history has been saved. The Teakra test
 checks both the overlapping staging layout and interleaved input at the
-MP3/AAC job address. The PCM fallback stages input from the ARM queue.
+MP3/AAC job address.
 Each channel saves its last 72 samples in DSP memory at D:F4A0 or
-D:F4E8. On the PCM path a consecutive frame uploads 256 new words instead of 400.
+D:F4E8. A consecutive frame uploads 256 new words instead of 400.
 The ARM keeps a matching history for recovery. A new stream, DSP reset,
 FIR load, XRAM epoch change or ARM frame forces a full upload.
 Command 57 and its coefficients are shared with the FIR resampler under
@@ -260,14 +273,14 @@ filter state from the history. The Teakra test compares subbands and
 complete frames across those transitions. The disconnect log counts
 frames by processor.
 
-The `dsp.sbc_teakra` test also runs synthesis and SBC analysis together
-on one DSP instance. It compares each subband and every encoded byte
-against a separate ARM reference. Twelve stereo MP3 granules produce
-54 SBC frames. The extra 64 sample pairs from each odd granule go to
-the idle speaker FIFO at D:7140 before the next job replaces D:6820.
-Twelve stereo AAC jobs from the fixture produce 96 frames. The test
-uses unity gain, no trims and no radio preemption. It returns subbands
-for packing on ARM. It does not measure handset CPU use.
+The `dsp.sbc_teakra` test also runs synthesis, FIFO, block requests and
+SBC analysis together on one DSP instance. It compares each subband and
+every encoded byte against a separate ARM reference. Twelve stereo MP3
+granules produce 54 SBC frames, twelve stereo AAC jobs from the fixture
+96. The test uses unity gain, no trims and no radio preemption. The block
+analysis alone also runs on full-scale samples, one and two frames a
+call. `platform.test_dsp` counts the ARM's requests and checks a missing
+answer, a traffic channel and the change to the PCM path and back.
 
 For an emulator regression, add `--expect-direct mp3` or
 `--expect-direct aac` to the headphones-sbc music-card test. This
@@ -277,9 +290,9 @@ disconnects. Emulation cannot establish these on the handset.
 
 ### Limits of the DSP program space
 
-- AAC synthesis ends at P:1E61 (exclusive), SBC occupies P:1E64–1EAF
-  and the synthesis worker starts at P:1EB1. The gaps leave four
-  words in total. Moving joint stereo, allocation, quantization, bit
+- AAC synthesis ends at P:1E61 (exclusive), the larger SBC program
+  occupies P:1E64–1EAF and the synthesis worker P:1EB1–1FBF. The gaps leave
+  four words in total. Moving joint stereo, allocation, quantization, bit
   packing and CRC there requires a new program layout or an overlay
   switch at audio rate. The current route keeps them on ARM.
 - The FLAC overlay extends to P:1E2E (exclusive). Its output starts at
