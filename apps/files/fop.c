@@ -13,8 +13,7 @@
 #include <unistd.h>
 
 #include <fw89/fs.h>
-
-#include "fop.h"
+#include <fw89/system/fop.h>
 
 #define CHUNK (16 * 1024)
 #ifndef FOP_STACK_SIZE

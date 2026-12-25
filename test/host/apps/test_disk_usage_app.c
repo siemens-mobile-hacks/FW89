@@ -78,6 +78,20 @@ int fw89_app_start(const char *id, const char *arg) {
 	return 0;
 }
 
+static unsigned rescans;
+int fw89_media_rescan(void) {
+	rescans++;
+	return 0;
+}
+static struct fw89_dialog asked;
+static char asked_name[64], asked_meta[64];
+void fw89_dialog_show(fw89_screen *s, const struct fw89_dialog *d) {
+	(void)s;
+	asked = *d;
+	snprintf(asked_name, sizeof(asked_name), "%s", d->name);
+	snprintf(asked_meta, sizeof(asked_meta), "%s", d->meta);
+}
+
 static fw89_screen *push(fw89_app *a, const struct fw89_screen_def *def, void *ctx) {
 	if (front)
 		return fw89_screen_push(a, def, ctx);
@@ -219,6 +233,103 @@ static void test_held(int how) {
 	fw89_app_disk_usage.destroy(&the_app);
 }
 
+static void file(const char *path, off_t size) {
+	FILE *f = fopen(path, "w");
+	CHECK(f && ftruncate(fileno(f), size) == 0);
+	if (f)
+		fclose(f);
+}
+
+/* Asks to delete the largest entry. */
+static void ask(const char *name, const char *meta) {
+	struct fw89_key k = {.type = FW89_KEY_PRESS, .role = FW89_ROLE_SOFT_LEFT};
+	CHECK(the_app.top->def->key(the_app.top, &k));
+	sheet_chosen(the_app.top, 2);
+	CHECK(!strcmp(asked_name, name) && !strcmp(asked_meta, meta));
+}
+
+static void finish_delete(void) {
+	for (int i = 0; i < 1000 && g.deleting; i++) {
+		usleep(5000);
+		fire_timers();
+	}
+	CHECK(!g.deleting && !g.delete_poll);
+}
+
+static void test_delete(void) {
+	struct stat st;
+	mkdir("card/Del", 0755);
+	mkdir("card/Del/in", 0755);
+	file("card/Del/in/c.dat", 700000);
+	file("card/Del/in/tiny", 10);
+	file("card/big.dat", 900000);
+	CHECK(fw89_app_disk_usage.create(&the_app) == 0);
+	read_card();
+	CHECK(the_app.top->rows == 4);
+	uint64_t size = g.tree->size;
+	uint32_t files = g.tree->files;
+	ask("big.dat", "900000 B");
+	asked.done(the_app.top, false);
+	CHECK(!g.deleting && stat("card/big.dat", &st) == 0);
+	rescans = 0;
+	ask("big.dat", "900000 B");
+	asked.done(the_app.top, true);
+	finish_delete();
+	CHECK(stat("card/big.dat", &st) != 0 && rescans == 1);
+	CHECK(the_app.top->rows == 3 && g.tree->size == size - 900000 && g.tree->files == files - 1);
+	ask("Del", "2 files.n_files · 700010 B");
+	asked.done(the_app.top, true);
+	finish_delete();
+	CHECK(stat("card/Del", &st) != 0 && the_app.top->rows == 2);
+	CHECK(g.tree->size == size - 1600010 && g.tree->files == files - 3);
+	while (the_app.top)
+		fw89_screen_pop(the_app.top);
+	fw89_app_disk_usage.destroy(&the_app);
+}
+
+/* A delete that is in a long read: stopped by the user, by the card going, by the app's end. */
+static void test_delete_held(int how) {
+	struct stat st;
+	mkdir("card/Del", 0755);
+	file("card/Del/c.dat", 700000);
+	CHECK(fw89_app_disk_usage.create(&the_app) == 0);
+	read_card();
+	ask("Del", "1 files.n_files · 700000 B");
+	held = false;
+	hold = true;
+	asked.done(the_app.top, true);
+	for (int i = 0; i < 1000 && !held; i++)
+		usleep(5000);
+	CHECK(held && g.deleting);
+	alarm(10);
+	if (how == PULLED) {
+		card(false);
+		CHECK(!g.deleting && at("drives") && !strcmp(last_error, "files.err_removed"));
+		card(true);
+	} else if (how == CANCELLED) {
+		cancelled(the_app.top);
+		CHECK(g.deleting);
+		hold = false;
+		finish_delete();
+		CHECK(g.job); /* what is left is read again */
+		for (int i = 0; i < 1000 && g.job; i++) {
+			usleep(5000);
+			fire_timers();
+		}
+		CHECK(at("folder") && the_app.top->rows == 3);
+	}
+	while (the_app.top)
+		fw89_screen_pop(the_app.top);
+	fw89_app_disk_usage.destroy(&the_app);
+	CHECK(!g.deleting);
+	fw89_timer_stop(timers[0]);
+	let_go();
+	alarm(0);
+	CHECK(stat("card/Del/c.dat", &st) == 0);
+	unlink("card/Del/c.dat");
+	rmdir("card/Del");
+}
+
 static void test_share(void) {
 	static const struct {
 		uint64_t size, all;
@@ -233,19 +344,13 @@ static void test_share(void) {
 	}
 }
 
-static void file(const char *path, off_t size) {
-	FILE *f = fopen(path, "w");
-	CHECK(f && ftruncate(fileno(f), size) == 0);
-	if (f)
-		fclose(f);
-}
-
 int main(int argc, char **argv) {
 	if (argc != 2)
 		return 2;
 	mkdir(argv[1], 0755);
 	if (chdir(argv[1]) != 0)
 		return 2;
+	fop_remove_tree("card"); /* of a run that failed */
 	mkdir("card", 0755);
 	mkdir("card/Music", 0755);
 	file("card/Music/a.wav", 200000);
@@ -256,6 +361,10 @@ int main(int argc, char **argv) {
 	test_held(PULLED);
 	test_held(CANCELLED);
 	test_held(CLOSED);
+	test_delete();
+	test_delete_held(PULLED);
+	test_delete_held(CANCELLED);
+	test_delete_held(CLOSED);
 	test_share();
 	printf("%s\n", failures ? "FAIL" : "PASS");
 	return failures != 0;

@@ -1,8 +1,8 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * File operations of the Files app, off the UI thread: copy, move and delete of a file or a
- * folder tree, with progress, cancel, and clean-up of a partial copy. POSIX only (it has host
- * tests: test/host/apps/test_fop.c).
+ * File operations of Files and Disk usage (apps/files/fop.c, built into each), off the UI thread:
+ * copy, move and delete of a file or a folder tree, with progress, cancel, and clean-up of a
+ * partial copy. POSIX only (it has host tests: test/host/apps/test_fop.c).
  *
  * A copy (or a move to another drive) writes a new tree at dst, which must not exist; when it
  * fails or is cancelled, everything written there is removed again, so dst never holds a partial

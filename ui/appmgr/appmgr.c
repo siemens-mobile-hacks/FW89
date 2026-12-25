@@ -1150,33 +1150,6 @@ static bool pin_row(void) {
 	return ui_status.registration == FW89_REG_PIN_REQUIRED;
 }
 
-/* The live status lines of the approved menu: Music shows the queued song, Files the card's free
-   space; otherwise the app's own status line. */
-static const char *menu_status(struct fw89_app *a, char *buf, size_t len, bool *data) {
-	*data = false;
-	if (UI_SHELL_ONLY)
-		return a->def->create ? FW89_BUILD_COMMIT : ui_tr("ui.unavailable");
-	if (S66_RAM_UI)
-		return !strcmp(a->def->id, "settings") ? NULL : a->def->status ? ui_tr(a->def->status) : NULL;
-	if (!strcmp(a->def->id, "music") && ui_media_now()->song != FW89_MEDIA_NONE) {
-		struct fw89_song *song = lv_malloc(sizeof(*song));
-		bool ok = song && fw89_media_song(ui_media_now()->song, song) == 0 && song->title[0];
-		if (ok)
-			snprintf(buf, len, "%s", song->title);
-		lv_free(song);
-		if (ok) {
-			*data = true;
-			return buf;
-		}
-	}
-	uint64_t free_bytes;
-	if (!strcmp(a->def->id, "files") && ui_card_free(&free_bytes)) {
-		ui_free_text(buf, len, free_bytes);
-		return buf;
-	}
-	return a->def->status ? ui_tr(a->def->status) : NULL;
-}
-
 static void menu_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	(void)s;
 	if (pin_row()) {
@@ -1188,15 +1161,12 @@ static void menu_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 		}
 		i--;
 	}
-	static char sub[APP_MAX][FW89_MEDIA_TEXT];
 	struct fw89_app *a = &apps[menu_apps[i]];
-	bool data;
 	r->icon = a->def->icon;
 	r->app = a->def->id;
 	r->label = ui_tr(a->def->name);
-	r->sub = menu_status(a, sub[i], sizeof(sub[i]), &data);
-	if (data)
-		r->flags |= FW89_ROW_DATA2;
+	if (UI_SHELL_ONLY)
+		r->sub = a->def->create ? FW89_BUILD_COMMIT : ui_tr("ui.unavailable");
 }
 
 bool ui_static_launcher(const fw89_screen *s) {
@@ -1252,7 +1222,7 @@ static void grid_body(fw89_screen *s, lv_obj_t *body) {
 		if (a || i == OTHER) {
 			lv_obj_t *icon = ui_app_icon(tile, tile_app(i), UI_ICON_MENU_ART, UI_C_MENU_ICON);
 			if (!icon)
-				icon = ui_icon(tile, (a ? a->def->icon : FW89_ICON_SQUARES_FOUR) | FW89_ICON_FILL,
+				icon = ui_icon(tile, (a ? a->def->icon : FW89_ICON_ASTERISK) | FW89_ICON_FILL,
 				        UI_IS_MENU, UI_C_MENU_ICON);
 			lv_obj_center(icon);
 		}
@@ -1378,7 +1348,8 @@ static void menu_build(fw89_screen *s) {
 		fw89_softkeys(s, NULL, FW89_ICON_NONE, ui_tr("ui.back"));
 		return;
 	}
-	fw89_list(s, nmenu + (pin_row() ? 1u : 0u), FW89_ROW_MENU, menu_row, 0);
+	fw89_list(s, nmenu + (pin_row() ? 1u : 0u), UI_SHELL_ONLY ? FW89_ROW_MENU : FW89_ROW_SINGLE,
+	        menu_row, 0);
 	fw89_list_digits(s, true);
 	fw89_softkeys(s, NULL, FW89_ICON_CHECK, ui_tr("ui.back"));
 }

@@ -169,7 +169,8 @@ target_include_directories(test_recorder_wav PRIVATE "${FW89_ROOT}/apps/recorder
 target_link_libraries(test_recorder_wav PRIVATE fw89_audiod_decoder m)
 # Both apps (disk_usage.c and recorder.c, included): the card going while Disk usage is behind
 # another app, and which recording the recorder's list focuses.
-add_executable(test_disk_usage_app test_disk_usage_app.c "${FW89_ROOT}/apps/disk_usage/tree.c")
+add_executable(test_disk_usage_app test_disk_usage_app.c "${FW89_ROOT}/apps/disk_usage/tree.c"
+	"${FW89_ROOT}/apps/files/fop.c")
 target_include_directories(test_disk_usage_app PRIVATE "${FW89_ROOT}/apps/disk_usage")
 target_link_options(test_disk_usage_app PRIVATE -Wl,--wrap=readdir)
 add_executable(test_recorder_app test_recorder_app.c "${FW89_ROOT}/apps/recorder/wav.c"

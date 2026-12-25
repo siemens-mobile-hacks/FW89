@@ -236,6 +236,10 @@ static void list_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	                                           : FW89_ICON_FOLDER_SIMPLE;
 	r->app = it.name;
 	r->label = it.title ? it.title : it.name;
+	if (!l->manage) {
+		r->flags = it.state == FW89_STORE_READY ? 0 : FW89_ROW_DIM; /* opening it says why */
+		return;
+	}
 	if (it.state != FW89_STORE_READY) {
 		r->sub = state_text(&it, sub, sizeof(sub));
 	} else {
@@ -259,7 +263,7 @@ static void list_build(fw89_screen *s) {
 		        fw89_tr(fw89_store_available() ? "apps.none" : "store.no_area"),
 		        fw89_tr(fw89_store_available() ? "apps.none_hint" : "apps.none_hint_ram"));
 	} else {
-		fw89_list(s, l->n, l->manage ? FW89_ROW_DOUBLE : FW89_ROW_MENU, list_row, 0);
+		fw89_list(s, l->n, l->manage ? FW89_ROW_DOUBLE : FW89_ROW_SINGLE, list_row, 0);
 	}
 	const char *left = NULL;
 #ifdef FW89_MARKET

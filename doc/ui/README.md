@@ -383,7 +383,7 @@ the phone, the card and, where mounted, Cache and Config.
 | Screen | Keys |
 |---|---|
 | `drives`: used and total size of each | Centre reads the drive; the right softkey cancels |
-| `folder`: folders and files, largest first, each with its size, its share of the folder and a bar | Centre opens a folder. Left softkey: Read again, Show in Files |
+| `folder`: folders and files, largest first, each with its size, its share of the folder and a bar | Centre opens a folder. Left softkey: Read again, Show in Files, Delete |
 
 - **Sizes** are the files' lengths, as in Files. The space a drive reports as used is larger: each
   file's last block is only partly filled.
@@ -393,9 +393,13 @@ the phone, the card and, where mounted, Cache and Config.
 - **Time.** Each file costs a `stat()`, which searches its folder again on FAT, so a card with
   thousands of files in one folder takes long. The reading runs below the UI, playback and the
   library scan.
-- **Show in Files** opens the folder in Files with the entry focused; Files deletes, copies and moves.
+- **Show in Files** opens the folder in Files with the entry focused; Files copies and moves.
   Back returns here. If that entry is gone, the totals drop by its size; other changes show after Read
   again.
+- **Delete** asks first, with the entry's name, number of files and size, and deletes as Files does,
+  with progress and Cancel. The totals drop by its size. When a folder is only partly deleted, by
+  Cancel or an error, the drive is read again. A row of small files has no Delete; Show in Files
+  opens their folder.
 - **The card** pulled or taken by the USB drive ends the reading and goes back to the drives.
 
 `test/host/apps/test_disk_tree.c` and `test/emu/disk_usage_test.py` test it.

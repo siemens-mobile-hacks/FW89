@@ -14,7 +14,7 @@
 
 #include <fw89/fw89.h>
 
-#include "fop.h"
+#include <fw89/system/fop.h>
 
 enum files_drive {
 	DRIVE_NONE = -1,

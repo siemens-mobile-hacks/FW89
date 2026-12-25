@@ -71,8 +71,7 @@ A picture is never scaled. The largest one that fits is drawn, centred:
 | Place | 240x320 | 132x176 |
 |---|---|---|
 | Main menu | 40 | 24 |
-| *Other* | 40 | 28 |
-| Lists, *Apps* | 20 | 14 |
+| Lists, *Other*, *Apps* | 20 | 14 |
 | Softkeys, the switcher | 16 | 12 |
 | Status bar | 14 | 12 |
 

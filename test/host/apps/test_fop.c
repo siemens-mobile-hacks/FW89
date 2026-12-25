@@ -18,7 +18,7 @@
 #include <unistd.h>
 
 #include <fw89/fs.h>
-#include "fop.h"
+#include <fw89/system/fop.h>
 
 static int failures;
 static char work[256];
