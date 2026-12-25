@@ -30,22 +30,22 @@ import emu  # noqa: E402
 # Hashes only. Never publish the control or images of its contents.
 SCREENS = {
     'home': 'f03c5b8a1857558cd8d26039c3dad5a06f1e2bc4571c7d0253b2453a503aab7c',
-    'menu': '5ea86cdbf98e7a719c7de08ae93ee43d6ba2b045e2d62d398fe4f361b6402edd',
+    'menu': '9da9e1a26c23e27ce347a9ab7189deaf6de4bb8a82903366bf24e538a2f10aa6',
     'music': 'e77e16a293c8e265e252a7536e0d10b1b2681244168ebe1d5fd9f053132ba988',
     'files': '9e216969a3f837ebed909aef4bf1abaec08d9dbb2ad94b05099bd9a884411da9',
     'browser': '768a72562b685b2491b9150cf70bde79d874f1ffef71efb6bc94b2546d29bfc5',
-    'java': 'dba2158c03f68246e21862ea83853af06709eab57432664ce1296eb5475b9a59',
+    'apps': 'b8e046261dbbd75cddc296dcfc06260aa72ba285544e1c1a10ea7cc771a01477',
     'terminal': '2cc231ceaba0499829164752b06df2609df36eec404aea06c4a6400eca58f80a',
     'settings': '78586e1d85a5ec93325498cfbc81d948c32c12833edb678860b6cc7890aee58c',
     'stock': '9ed7f80a62ffc1cf5ccb0ec3db2f68185cded1d6a02228f1af05d48b4b302620',
     'picture': '33793add5b8a8249c4aa4e8a55febf888cfa44d1aeac67c31b795c1c578c05c5',
     'fullscreen': '90116e86cda167c2d1652bb4dea14a6e8404d1600322288c5826d875d9a1fd53',
     'options': '13819ccc5426d201659fe00f30626eabe921fc82e05444712288049ecfdcd842',
-    'archive': 'f508b47ecd530feb94d9a3a276ef9d0f779f9f455f0e35a8e5eb02055c122905',
-    'midlet': 'db4deefd830c943141ab3b2f95854057ee42d588aa2087ee0fb01b5ff317f14d',
-    'dial': '07ae45245290f7762c6c1e5455035a752ee52918770023e65cd72d8374f06bb0',
+    'archive': '53018f2f532e67ca1a7f881a3c0f627ec4082279ed361587d81c35ba3d33138c',
+    'midlet': '600b3e7152e42feef7faa3fad8ac1485899ec81b7be557f81a2ef011973e911a',
+    'dial': '3d20da6b05a711c9b1640641f29c280930e752d3640f752bffe9d652bc4b386e',
     'end-menu': '76b51a699b0b770f2ff10ec145ba9b217babc2ca08a4ce66648d3f218797e269',
-    'players': 'cf30ee40e37e4c4a185170678d16ad15d47b8d290ec91301e6de78557edac9bc',
+    'players': '7ef2969f27986b17fb884e876e4eb96c38ec1e76b032cfcf39a69eb517c3e4ab',
 }
 RAM_SCREENS = {
     'files': '153680d5aa1d39d50aec48fe8f890a26efb537af619fc3da481aec4f8cb4bc77',  # no Apps drive
@@ -53,12 +53,11 @@ RAM_SCREENS = {
     'fast': '36892dbbb587bc8d9757bb0d24322a3a80c3746422d45ff0b33ddaed788bc4a9',
     'power': '74cce5cb6d97c7f97b770f66429c1ddbe451821303b14050372fc2c179818fc6',
     'home': 'd2bc7567973609e6492bffb21c11f3c3794f81fdaea7380a41f266cdf68b75a2',
-    'menu': '72a61f30fec2849865c76b87ac4b933859de308204506d5c5d50c5a6a206a377',
+    'menu': '7c9b223552cceeec78463002899cbee8ddf7d20647a84386b44a08252d1bdb9b',
     'settings': 'e6c5d4ed2cb0ea67a1512db29176fc33a7f4f0bdd0e895bef68710e13955fa53',
 }
-# The launcher's slots (ui/appmgr/appmgr.c grid, menu_key): 3 Browser, 6 Terminal, 7 Java,
-# 8 Music, 0 Files, # Settings.
-KEYS = {'browser': '3', 'terminal': '6', 'java': '7', 'music': '8', 'files': '0',
+# The launcher's slots (ui/appmgr/appmgr.c grid, menu_key): 3 Browser, 7 Apps, 8 Music, 0 Files, # Settings.
+KEYS = {'browser': '3', 'terminal': 'kp_multiply 1', 'apps': '7', 'music': '8', 'files': '0',
         'settings': 'kp_divide'}
 # Skip the clock, date, the blinking terminal cursor and Phone's free space, which changes with
 # the logs written.
@@ -273,14 +272,15 @@ def exercise(name, flash, ram=None):
             press('f4')
             screen('home')
         apps = ('music', 'files', 'settings') if ram else (
-            'music', 'files', 'browser', 'java', 'terminal', 'settings')
+            'music', 'files', 'browser', 'apps', 'terminal', 'settings')
         for i, app in enumerate(apps):
             print(f'app {app}', flush=True)
             press('kp_enter')
             if not ram and not i:
                 screen('menu')
             # The 3x4 grid opens each app on its keypad key; it keeps the last focus.
-            press(KEYS[app])
+            for key in KEYS[app].split():
+                press(key)
             screen('fast' if ram and app == 'settings' else app)
             if ram and app == 'settings':
                 for direction in ('down', 'down', 'down', 'up', 'up'):
@@ -288,8 +288,8 @@ def exercise(name, flash, ram=None):
                     press('kp_enter')
             if app == 'files':
                 files()
-            if app == 'java':
-                press('down', 2)
+            if app == 'apps':
+                press('down', 12)  # OceanBattle
                 press('kp_enter')
                 screen('midlet')
                 press('kp_enter')

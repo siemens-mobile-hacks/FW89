@@ -30,7 +30,7 @@ const struct fw89_app_def *const fw89_app_table[] = {
         ENTRY("music", "music.name", MUSIC_NOTES),
         ENTRY("files", "files.name", FOLDER_SIMPLE),
         ENTRY("browser", "browser.name", GLOBE),
-        ENTRY("j2me", "j2me.name", CARDS),
+        ENTRY("apps", "apps.name", SQUARES_FOUR),
         ENTRY("terminal", "terminal.name", CARET_RIGHT),
         ENTRY("settings", "settings.name", GEAR_SIX),
         ENTRY("pictures", "pictures.name", FILE_IMAGE),

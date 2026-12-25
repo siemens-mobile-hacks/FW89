@@ -95,6 +95,10 @@ int java_frame_prepare(void) {
 void java_frame_ended(void) {
 }
 
+void java_run_jar_set(const char *path) {
+	(void)path;
+}
+
 bool java_run_path_take(char *out, size_t len) {
 	(void)out, (void)len;
 	return false;

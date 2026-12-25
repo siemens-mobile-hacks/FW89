@@ -177,7 +177,7 @@ its details. The terminal has `install FILE`, `uninstall NAME` and `packages`. F
 install them.
 
 **Where it shows.** Installed modules are in Files under `/app` (programs in `bin`, libraries in
-`lib`, packages in `packages`), UI apps in the Apps menu (key 1), and everything in Settings → Apps.
+`lib`, packages in `packages`), UI apps in Apps (key 7 in the main menu), and everything in Settings → Apps.
 Every installed package, a lone `.elf` too, is also `/app/packages/<name>.pkg89`: copied to the
 phone, the card or over the cable (the OBEX folder Apps), it installs again on this phone or
 another.

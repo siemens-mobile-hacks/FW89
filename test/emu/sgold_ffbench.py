@@ -22,6 +22,7 @@ from pathlib import Path
 
 from sgold_full import PARTS, SECTOR, Console, EMU, blocks, build_mksieffs, require, run, wait
 from sgold_shell import ROOT, monitor
+import emu  # noqa: E402  (on the path through sgold_full)
 
 
 def put(flash, tmp, clip):
@@ -64,7 +65,7 @@ def main():
         run('ffmpeg', '-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=176x144:rate=15:duration=2',
             '-c:v', 'mpeg4', '-pix_fmt', 'yuv420p', clips / 'ffbench/qcif.mp4')
         flash = tmp / 'flash.bin'
-        run(sys.executable, 'tools/fw89.py', 'flash', '--board', 's66', '--out', flash,
+        run(sys.executable, 'tools/fw89.py', 'flash', '--board', 's66', '--out', flash, '--no-default-packages',
             *[a for n in ('ffmpeg', 'ffmpeg-hot', 'ffbench') for a in ('--package', pkgs / f'{n}.elf')])
         put(flash, tmp, clips / 'ffbench/qcif.mp4')
         con = Console(a.name)
@@ -82,10 +83,16 @@ def main():
                 wait(con, r'sgold: \w+ release', before)
                 time.sleep(.3)
             start = len(con.text())
+            emu.phone_sleep(a.name, 3)
             press('down')      # on the home screen: lights the screen if powerd turned it off
+            press('f4')        # End: home, whatever the first key did
             press('kp_enter')  # the main menu
-            press('1')         # Apps, the grid's first slot
-            press('kp_enter')  # its first installed app: ffbench
+            press('7')         # Apps
+            emu.phone_sleep(a.name, 3)  # the stock's Java programs join the list
+            subprocess.run([*EMU, 'shot', a.name, out / 'apps.png'], check=True, stdout=subprocess.DEVNULL)
+            press('down')      # past CocktailManager and EmergencyPhonebook
+            press('down')
+            press('kp_enter')  # ffbench
             done = wait(con, r'ffbench: done rc=(-?\d+)', start, timeout=900)
             for line in con.text()[start:].splitlines():
                 if line.startswith('ffbench:'):

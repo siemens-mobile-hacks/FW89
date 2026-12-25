@@ -1,10 +1,11 @@
 # SPDX-License-Identifier: MIT
-# Key 6 opens Terminal.
+# Terminal is the first of Other.
 cfg noanim=1 hold=1 clock=14:41 date=2026-12-06 lang=en theme=dark
 status batt=76 card=1 play=none charging=0 locked=0
 expect home
 key center
-key 6
+key star
+key 1
 expect terminal/console
 shot welcome
 type 79
@@ -49,6 +50,8 @@ emu-only expect terminal/console
 type 3399
 key star:long
 key center
+expect menu
+key soft_right
 expect menu
 key soft_right
 expect home

@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: MIT
 cfg noanim=1 hold=1 clock=14:41 date=2026-12-06 lang=en theme=dark
 key center
-key 1
+key 1                                              # an empty place
+expect menu
 key 4
 expect camera/probe
 key soft_right
@@ -25,11 +26,11 @@ expect messages/probe
 key soft_right
 expect menu
 key 6
-expect terminal/probe
+expect market/probe
 key soft_right
 expect menu
 key 7
-expect j2me/probe
+expect apps/probe
 key soft_right
 expect menu
 key 8
@@ -45,9 +46,13 @@ expect settings/probe
 key soft_right
 expect menu
 key star
-key 2
+key 3
 expect menu
 key 1
+expect terminal/probe
+key soft_right
+expect menu
+key 2
 expect about/probe
 key soft_right
 expect menu
@@ -58,9 +63,9 @@ expect home
 # A full-screen body gets every step of # as it happens, as of any key (a MIDlet's game).
 key center
 key 7
-expect j2me/probe
+expect apps/probe
 key 5
-expect j2me/released
+expect apps/released
 key soft_right
 key soft_right
 key soft_right
@@ -69,9 +74,9 @@ key soft_right
 expect home
 key center
 key 7
-expect j2me/probe
+expect apps/probe
 key hash
-expect j2me/released
+expect apps/released
 key soft_right
 key soft_right
 key soft_right
@@ -80,9 +85,9 @@ key soft_right
 expect home
 key center
 key 7
-expect j2me/probe
+expect apps/probe
 key hash:long
-expect j2me/let-go
+expect apps/let-go
 key soft_right
 key soft_right
 key soft_right

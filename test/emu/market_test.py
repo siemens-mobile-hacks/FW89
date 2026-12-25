@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""Open the App store through Apps and navigate to System updates without a network."""
+"""Open the App store from the main menu and navigate to System updates without a network."""
 import argparse
 import os
 import re
@@ -25,11 +25,11 @@ def walk(name, board):
         return 'boot screen stayed up'
     if err := phone.command('test-cfg trace=1 noanim=1 hold=1 lang=en theme=dark'):
         return err
-    for key, path in [('center', 'menu'), ('1', 'apps/apps'), ('soft_left', 'market/market'),
+    for key, path in [('center', 'menu'), ('6', 'market/market'),
                       ('down', 'market/market'), ('center', 'market/editor'),
                       ('soft_right', 'market/market'), ('down', 'market/market'),
                       ('center', 'market/market-updates'), ('soft_right', 'market/market'),
-                      ('soft_right', 'apps/apps')]:
+                      ('soft_right', 'menu')]:
         if err := phone.key(key):
             return err
         if phone.path != path:

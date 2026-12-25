@@ -79,6 +79,7 @@ int fw89_ui_size(int size) {
 	        [FW89_SIZE_COVER_WIDGET] = UI_COVER_WIDGET,
 	        [FW89_SIZE_COVER_PLAYER] = UI_COVER_PLAYER,
 	        [FW89_SIZE_ICON_HERO] = UI_ICON_HERO,
+	        [FW89_SIZE_ROW_IMAGE] = UI_COVER_ROW,
 	};
 	return size >= 0 && size < FW89_SIZE_COUNT ? px[size] : 0;
 }

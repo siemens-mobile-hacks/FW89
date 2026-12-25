@@ -7,7 +7,6 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <pthread.h>
-#include <sched.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -15,7 +14,10 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include <fw89/system/jars.h>
+
 #include "icon.h"
+#include "work.h"
 
 #define DIR_MAX      (256u * 1024u) /* a larger central directory is not read */
 #define MANIFEST_MAX (64u * 1024u)
@@ -302,6 +304,35 @@ int jar_icon(const char *path, const char *jad, unsigned box, uint32_t bg, uint1
 	return err;
 }
 
+static void info_text(const char *jd, size_t jad_len, const char *mf, size_t mf_len, const char *key,
+        char *out, size_t cap) {
+	out[0] = 0;
+	if (jd)
+		attribute(jd, jad_len, key, out, cap);
+	trim(out);
+	if (!out[0] && mf)
+		attribute(mf, mf_len, key, out, cap);
+	trim(out);
+	int n = jar_utf8(out, cap - 1);
+	out[n < 0 ? 0 : n] = 0;
+}
+
+void jar_info(const char *path, const char *jad, struct jar_info *out) {
+	struct jar z;
+	size_t jad_len = 0;
+	uint32_t mf_len = 0;
+	int err;
+	char *jd = read_file(jad, MANIFEST_MAX, &jad_len);
+	err = jar_open(&z, path);
+	char *mf = err ? NULL : (char *)jar_read(&z, "META-INF/MANIFEST.MF", MANIFEST_MAX, &mf_len, &err);
+	jar_close(&z);
+	info_text(jd, jad_len, mf, mf_len, "MIDlet-Name", out->name, sizeof(out->name));
+	info_text(jd, jad_len, mf, mf_len, "MIDlet-Vendor", out->vendor, sizeof(out->vendor));
+	info_text(jd, jad_len, mf, mf_len, "MIDlet-Version", out->version, sizeof(out->version));
+	free(jd);
+	free(mf);
+}
+
 /* --- The cache and its thread -------------------------------------------------------------- */
 
 enum { I_WANTED, I_BUSY, I_DONE, I_FAILED };
@@ -441,23 +472,12 @@ bool icons_wait(struct icons *c, unsigned ms) {
 	return true;
 }
 
-/* Below the UI thread's priority, so the decoding never holds up a key. */
 static void start(struct icons *c) {
 	pthread_attr_t attr;
-	struct sched_param me;
-	int policy;
 	if (c->running)
 		return;
 	join(c);
-	pthread_attr_init(&attr);
-	pthread_attr_setstacksize(&attr, STACK_SIZE);
-	if (pthread_getschedparam(pthread_self(), &policy, &me) == 0 && policy != SCHED_OTHER) {
-		struct sched_param low = {.sched_priority = me.sched_priority > 11 ? me.sched_priority - 10
-		                                                                    : 1};
-		pthread_attr_setschedpolicy(&attr, policy);
-		pthread_attr_setschedparam(&attr, &low);
-		pthread_attr_setinheritsched(&attr, PTHREAD_EXPLICIT_SCHED);
-	}
+	work_attr(&attr, STACK_SIZE);
 	c->running = pthread_create(&c->thread, &attr, run, c) == 0;
 	c->joinable = c->running;
 	pthread_attr_destroy(&attr);

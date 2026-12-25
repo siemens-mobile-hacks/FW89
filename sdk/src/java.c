@@ -9,6 +9,7 @@
 
 #include <fw89/input.h>
 #include <fw89/java.h>
+#include <fw89/system/jars.h>
 #include <safefile/safefile.h>
 
 #include "bus/bus.h"
@@ -232,4 +233,28 @@ int fw89_java_options_set(const char *jar, const struct fw89_java_options *o) {
 	        platforms[o->platform]);
 	safefile_mkdirs(JAVA_OPTIONS_DIR);
 	return safefile_replace(path, text, (size_t)n);
+}
+
+int java_data_path(const char *path, unsigned i, char *out, size_t len) {
+	const char *file = strrchr(path, '/') ? strrchr(path, '/') + 1 : path;
+	int n = (int)java_suite_len(file);
+	/* midp_set_suite() still uses the folder of an ending in capitals ("GAME.JAR"). */
+	bool old = file[n] && strcmp(file + n, ".jar") != 0;
+	if (n == 0 || file[0] == '.') /* "..jar" would name the folder of all programs' data */
+		return -ENOENT;
+	if (i == 0)
+		snprintf(out, len, "%s/%.*s", JAVA_RMS_DIR, n, file);
+	else if (i == 1)
+		snprintf(out, len, "%s/%.*s", JAVA_OPTIONS_DIR, n, file);
+	else if (i == 2)
+		snprintf(out, len, "%s/%.*s.tmp", JAVA_OPTIONS_DIR, n, file); /* safefile's */
+	else if (i == 3 && old)
+		snprintf(out, len, "%s/%s", JAVA_RMS_DIR, file);
+	else
+		return -ENOENT;
+	return 0;
+}
+
+bool java_running(char *path, size_t len) {
+	return java_run_jar_get(path, len);
 }

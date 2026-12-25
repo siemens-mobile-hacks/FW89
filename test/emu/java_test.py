@@ -43,7 +43,7 @@ tools/fw89.py build --board BOARD --debug) with test/java's jars, boots it and c
   - a suite's own class under a vendor's name that extends one of the jar's is used (vendor.jar),
     any other of FW89's names is FW89's;
   - a form opens at its top and a menu (an IMPLICIT list) has no boxes (screens.jar);
-  - the card pulled and put back: Java's list follows;
+  - the card pulled and put back: the apps list follows;
   - the MIDlet: "fw89 j2me run hello" starts it, its canvas has the screen's size, and the
     phone's screen is test/emu/<board>/goldens/java-hello.png exactly (--update writes it);
     a digit key reaches it (presses 1 on the screen).
@@ -615,7 +615,7 @@ def main():
             check(bool(rate) and 15 <= rate[-1] <= 36,
                   f'java: at most a frame every 30 ms goes to the screen ({rate[-1:]}/s)')
             got = got and serial('--send', r'fw89 ui-state' + r'\n',
-                                 '--expect', r'ui-state: j2me/midlet', '--timeout', '5')
+                                 '--expect', r'ui-state: j2me/run\b', '--timeout', '5')
             run([PY, 'tools/emu/emu.py', 'key', name, 'f4'])
             emu.phone_sleep(name, 2)
             got = got and serial('--send', r'fw89 ui-state' + r'\n',
@@ -657,14 +657,14 @@ def main():
             serial('--send', r'fw89 java stop' + r'\n', '--timeout', '5')
 
             if board not in NO_CARD:
-                # The open list of the card's jars, the card out, and in again.
+                # Apps with the card's jars, the card out, and in again.
                 got = serial('--send', r'fw89 j2me open /card/jAvA/Renamed/CLDC240.jad' + r'\n',
                              '--expect', r'HelloCLDC exited 0 in ', '--timeout', '60')
                 emu.phone_sleep(name, 2)
                 run([PY, 'tools/emu/emu.py', 'key', name, 'f2'])
                 emu.phone_sleep(name, 2)
-                got = got and serial('--send', r'fw89 j2me dir /card/jAvA' + r'\n', '--expect',
-                             'j2me: dir /card', '--timeout', '10')
+                got = got and serial('--send', r'fw89 apps dir /card/jAvA' + r'\n', '--expect',
+                             'apps: OK dir', '--timeout', '10')
 
                 def jars_shown(what):
                     emu.phone_sleep(name, 4)

@@ -6,7 +6,7 @@ and how they are shown. The design and its measurements are in [java.md](java.md
 ## Where to put games
 
 Make a folder for each game in the `Java` folder, and copy the game's `.jar` and `.jad` into
-it. Java lists every game it finds, in name order.
+it. Apps (key 7 in the main menu) lists every game it finds, among the phone's apps by name.
 
 | Drive | Folder | Example |
 |---|---|---|
@@ -14,19 +14,19 @@ it. Java lists every game it finds, in name order.
 | Memory card | `Java` | `/card/Java/Tetris/Tetris.jar` |
 
 - The phone's `Java` folder is made at the first start when it is missing. The card's is made
-  when Java is opened with a card in. FW89 makes no other folders for games.
+  when Apps is opened with a card in. FW89 makes no other folders for games.
 - The `.jad` goes beside the jar under the same name (`Tetris.jad` for `Tetris.jar`). Most
   games run without one; a few need the attributes it carries.
 - A jar right in `Java` (`Java/Tetris.jar`) is listed too. Deeper folders are not searched.
 - Folder names are matched without regard to case: `Java`, `java` and `JAVA` are the same
   folder.
-- Java shows up to 128 games. A jar's file name may have up to 39 bytes, `.jar` included.
+- Apps shows up to 128 games. A jar's file name may have up to 39 bytes, `.jar` included.
 - A game's saved data and settings are kept elsewhere (in `/data/fw89var/java`, FW89's own
   folder): the `Java` folder holds only your games.
 
 ### Games installed by the stock firmware
 
-A phone that was used with the stock firmware keeps its games where they were, and Java lists
+A phone that was used with the stock firmware keeps its games where they were, and Apps lists
 them there too:
 
 - EL71, S75 and the other SGOLD2 phones: `Games/<Name>/` and `Applications/<Name>/` on the
@@ -43,9 +43,16 @@ is too long to run where it is can be installed from Files: Files copies it, and
 into a folder of its own in the phone's `Java` folder, named after the game (`MIDlet-Name` in
 the `.jad`, or else the jar's name), and runs it from there.
 
+## Information and uninstalling
+
+In Apps, select a game and press Options (left soft key). **Information** shows its vendor, version
+and size, where it is and how much space its saved data takes. **Uninstall** deletes the `.jar` and
+`.jad`, the game's saved data and settings, and its folder if nothing else is in it. Two games whose
+jars have the same file name share their saved data: it stays until the last of them is uninstalled.
+
 ## A game's options
 
-In Java's list, select a game and press Options (left soft key).
+In Apps, select a game, press Options (left soft key) and choose Program settings.
 
 - **Centre on screen**: Automatic (the default) shows a game written for a smaller phone at
   its own size in the middle of the screen; On fixes the game's size (Game size); Off gives the

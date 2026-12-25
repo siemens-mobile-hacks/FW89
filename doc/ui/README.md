@@ -101,8 +101,8 @@ in the tokens (the scaled CJK caption face is generated from it).
   position counter (`3/10`) in the header when the list is longer than the screen. Rows of an open list
   that show the time follow each minute, keeping the focus and the scroll place. Digits 1–9 open
   rows directly in Library, Settings, Developer, Other and Speed dial. A row may lead with a picture
-  instead of an icon (`fw89_row.image`: a game's icon in Java): fitted to the cover thumb's square
-  (22/36 px) on a raised tile, a picture up to half that size grown by whole pixels; the rows
+  instead of an icon (`fw89_row.image`: a game's icon in Apps): fitted to the cover thumb's square
+  (22/36 px; 18/30 px in a one-line row, `FW89_SIZE_ROW_IMAGE`) on a raised tile, a picture up to half that size grown by whole pixels; the rows
   without one keep their icon centred in the same square (`FW89_ROW_IMAGE`), so the text lines up.
 - **Text that may not fit:** fixed interface text must fit (the fit check enforces it). Names
   from data (file names, tags, paths) end in an ellipsis and scroll sideways when their row is
@@ -220,9 +220,9 @@ corresponding keypad key. Empty positions do nothing.
 
 | Left | Middle | Right |
 |---|---|---|
-| 1 Apps | 2 Developer | 3 Browser |
-| 4 Camera (where available) | 5 Messages | 6 Terminal |
-| 7 Java | 8 Mediaplayer | 9 — |
+| 1 — | 2 Developer | 3 Browser |
+| 4 Camera (where available) | 5 Messages | 6 App store (not on the SGOLD phones) |
+| 7 Apps | 8 Mediaplayer | 9 — |
 | * Other | 0 File Explorer | # Settings |
 
 Developer contains Cell monitor, then System log: the newest lines of the system log's RAM ring
@@ -232,7 +232,7 @@ Developer contains Cell monitor, then System log: the newest lines of the system
 is off the System log page says so. Last, Vibration: pulses of 0.5 s at strength 30, 60 and 100
 and one of 3 s ([../powerd.md](../powerd.md#vibration)); leaving the page stops the motor, and a
 refused pulse shows its error number. Goldens `developer-*` (`test/ui/developer.walk`). Other lists
-remaining launchable apps, including About and the SIM menu when available. File viewers open from
+remaining launchable apps, Terminal first, including About and the SIM menu when available. File viewers open from
 Files.
 
 Camera → Settings (left softkey): Resolution, Quality, File format, Video size and Video format
@@ -730,16 +730,35 @@ hex* in its options (`apps/viewer`; not in the main menu). The walks are
   lines on screen), the same for any file size, plus the LVGL objects of the lines on screen (a
   label each; three per hex row).
 
-### Java
+### Apps
 
-The MIDlet suites and CLDC programs (`apps/j2me`; [../java.md](../java.md)). The walk is
-`test/ui/j2me.walk` (host) and `test/emu/java-icons.walk` (emulator).
+The installed FW89 apps and the Java programs in one list (`apps/apps`), and, for Settings → Apps,
+every installed package. The walks are `test/ui/apps.walk` (host) and `test/emu/java-icons.walk`
+(emulator).
 
 | Id | Screen | Keys |
 |---|---|---|
-| `jars` | The jars in the folders `Java`, `Games` and `Applications` of the phone and the card (on the SGOLD phones also `/data/Java/jam`'s two), by name: the name (data) and the kind with its class (*MIDlet HelloMIDlet*, *CLDC HelloCLDC*). Each leads with the suite's own icon (`MIDlet-Icon`, or the icon of `MIDlet-1`, from the `.jad` or the jar's manifest), decoded in the background for the rows on screen; until then, and for a jar without one, the Java icon. Empty: *No Java games yet* and where to put them | Centre runs the jar (a running one asks *Stop the program?* first). Left softkey: the MIDlet's options |
-| `midlet-options` | Centre on screen (Automatic, On, Off), Scale to screen (Fit, Smooth, Whole steps only, Fill, Off), Game size (128x128 … 176x220) and Phone name (As the game asks, FW89, Siemens) | as lists |
-| `run` | A MIDlet's frame, full screen, or a CLDC program's output. A MIDlet that ended before it drew anything shows its output, which says why. The next run uses the same screen | every key is the MIDlet's; END goes to the idle screen, the MIDlet still running; END held goes back (and ends it). Left softkey under output: stops the program |
+| `apps` | One line each, sorted together by name (`fw89_collate`): the apps with their icon (an icon pack's where it has one), dimmed while they wait for a library or a rebuild; the Java programs of the phone and the card ([../java.md](../java.md#the-programs-on-the-phone)) with the suite's own icon, else a cup. A Java program is called by its `.jad`'s `MIDlet-Name`, else its file; two of one name are both called by their files. The apps show at once, the Java programs as soon as a thread has read the folders. The list follows the card, installs and removals, and the focus stays on its entry | Centre opens it; Back from it returns here. Left softkey: `apps+sheet` |
+| `apps+sheet` | Options: Information; Program settings (a MIDlet); Uninstall (Remove for an app that is only in memory) | as options sheets |
+| `package` | An FW89 package's ID, version, kind, state, package, sizes and what it needs | Left softkey: Uninstall |
+| `program` | A Java program's name, vendor, version, kind with its class, size (jar and `.jad`), saved data, location and file; "–" for what neither the `.jad` nor the manifest says | Left softkey: Uninstall |
+| `midlet-options` | A MIDlet's Centre on screen (Automatic, On, Off), Scale to screen (Fit, Smooth, Whole steps only, Fill, Off), Game size (128x128 … 176x220) and Phone name (As the game asks, FW89, Siemens) | as lists |
+| `packages` | Settings → Apps: every package with its version and size, or what it waits for | Centre: `package` |
+
+**Uninstalling a Java program** asks first, in the danger tone, with its name and folder. It deletes
+the jar, its `.jad`, its record stores and options, and the folder of its own when nothing else is
+in it. When another listed program has the same file name, and so the same saved data, that data
+stays and the question says so. The program that runs is refused: *Close it first*. While the jar
+itself can't be deleted (a read-only or pulled card), nothing else is.
+
+### Java
+
+One screen (`apps/j2me`), opened with a program by Apps or Files; Back closes Java and returns
+there. The walk is `test/ui/j2me-output.walk` (host).
+
+| Id | Screen | Keys |
+|---|---|---|
+| `run` | A MIDlet's frame, full screen, or a CLDC program's output. A MIDlet that ended before it drew anything shows its output, which says why. The next run uses the same screen; another program asks *Stop the program?* first. Opened with none, or with a file that can't run, it says so | every key is the MIDlet's; END goes to the idle screen, the MIDlet still running; END held goes back (and ends it). Left softkey under output: stops the program; with no program: Apps |
 
 ### Settings
 
