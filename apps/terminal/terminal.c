@@ -206,13 +206,13 @@ static int files(fw89_screen *s, const char *cmd, const char *arg) {
 	}
 	if (!strcmp(cmd, "rm"))
 		return unlink(p) < 0 ? -errno : 0;
-	if (!strcmp(cmd, "play"))
-		return fw89_media_play_file(p);
 	struct stat st;
 	if (stat(p, &st) < 0)
 		return -errno;
 	if (!S_ISREG(st.st_mode))
 		return -EISDIR;
+	if (!strcmp(cmd, "play"))
+		return fw89_media_play_file(p);
 	int fd = open(p, O_RDONLY);
 	if (fd < 0)
 		return -errno;
@@ -505,8 +505,10 @@ static void end_program(fw89_screen *s, int status) {
 			snprintf(at, sizeof(line) - (size_t)(at - line), "%s", rest);
 		}
 		char *name = strstr(line, "{name}");
-		if (name)
-			memmove(name, name + 6, strlen(name + 6) + 1);
+		if (name) {
+			const char *after = name + 6 + (name[6] == ' ');
+			memmove(name, after, strlen(after) + 1);
+		}
 		print(s, "%s\n", line);
 	}
 	fw89_screen_rebuild(s);

@@ -5,8 +5,9 @@
  * vendor packages its constant pools name. fw89.midp.Keys picks the suite's key codes from
  * this. It also tells whether the suite asks a canvas for its size (D74, fw89.midp.Centre):
  * the getWidth() and getHeight() its constant pools refer to, on a class of the jar resolved
- * through the jar's superclasses. Runs on the VM's thread before the MIDlet is made; reads
- * the jar's central directory and inflates one class at a time.
+ * through the jar's superclasses. And it finds the vendors' classes the suite needs its own copies
+ * of (java_suite_class, for the VM's class path). Runs on the VM's thread before the MIDlet is
+ * made; reads the jar's central directory and inflates one class at a time.
  */
 #include <errno.h>
 #include <fcntl.h>
@@ -344,35 +345,107 @@ out:
 	return ok;
 }
 
-int java_keyscan(const char *path) {
+/* The central directory of the open jar, to free: its length and entries. NULL with *err set. */
+static uint8_t *read_directory(int fd, uint32_t *len, unsigned *entries, int *err) {
 	uint8_t eocd[22 + 256];
-	int fd = open(path, O_RDONLY);
-	if (fd < 0)
-		return -errno;
 	long size = lseek(fd, 0, SEEK_END);
-	struct scan sc = {0};
-	uint8_t *dir = NULL;
 
 	/* The end of the central directory: its record is within the last 22 + comment bytes;
 	   the comment is short in jars, 256 bytes are searched. */
 	long tail = size < (long)sizeof(eocd) ? size : (long)sizeof(eocd);
-	if (size < 22 || !read_at(fd, size - tail, eocd, (size_t)tail)) {
-		close(fd);
-		return -EINVAL;
-	}
+	*err = -EINVAL;
+	if (size < 22 || !read_at(fd, size - tail, eocd, (size_t)tail))
+		return NULL;
 	long e = tail - 22;
 	while (e >= 0 && le32(eocd + e) != 0x06054b50)
 		e--;
-	if (e < 0) {
-		close(fd);
-		return -EINVAL;
-	}
-	uint32_t dir_len = le32(eocd + e + 12), dir_off = le32(eocd + e + 16);
-	unsigned entries = le16(eocd + e + 10);
-	if (dir_len > DIR_MAX || (dir = malloc(dir_len)) == NULL || !read_at(fd, dir_off, dir, dir_len)) {
+	if (e < 0)
+		return NULL;
+	*len = le32(eocd + e + 12);
+	*entries = le16(eocd + e + 10);
+	*err = *len > DIR_MAX ? -EFBIG : -ENOMEM;
+	uint8_t *dir = *len > DIR_MAX ? NULL : malloc(*len);
+	if (dir && !read_at(fd, le32(eocd + e + 16), dir, *len)) {
 		free(dir);
+		dir = NULL;
+	}
+	return dir;
+}
+
+/* The suite's own classes with names of a vendor's that the game needs instead of FW89's. */
+static struct names own;
+
+bool java_suite_class(const char *name, size_t len) {
+	for (unsigned i = 0; i < own.n; i++)
+		if (strlen(own.v[i]) == len && memcmp(own.v[i], name, len) == 0)
+			return true;
+	return false;
+}
+
+/* Whether the directory has the class. */
+static bool has_class(const uint8_t *dir, uint32_t dir_len, unsigned entries, const char *name) {
+	size_t p = 0, len = strlen(name);
+	for (unsigned i = 0; i < entries && p + 46 <= dir_len && le32(dir + p) == 0x02014b50; i++) {
+		unsigned nlen = le16(dir + p + 28);
+		size_t next = p + 46u + nlen + le16(dir + p + 30) + le16(dir + p + 32);
+		if (next > dir_len)
+			break;
+		if (nlen == len + 6 && memcmp(dir + p + 46, name, len) == 0 &&
+		        memcmp(dir + p + 46 + len, ".class", 6) == 0)
+			return true;
+		p = next;
+	}
+	return false;
+}
+
+/* A vendor's class in the jar whose superclass is a class only the jar has was written with the
+   game, by who adapted it to another phone: the game calls what it inherits. An empty copy of the
+   vendor's API extends nothing of the kind. */
+static void find_own(struct scan *s, const char *platform_jar) {
+	uint8_t *dir = NULL;
+	uint32_t len = 0;
+	unsigned entries = 0;
+	for (unsigned i = 0; i < s->classes.n && i < s->supers.n; i++) {
+		bool vendor = false, in_jar = false;
+		for (size_t v = 0; v < sizeof(VENDORS) / sizeof(VENDORS[0]); v++)
+			vendor |= strncmp(s->classes.v[i], VENDORS[v].prefix, strlen(VENDORS[v].prefix)) == 0;
+		for (unsigned k = 0; vendor && k < s->classes.n; k++)
+			in_jar |= strcmp(s->classes.v[k], s->supers.v[i]) == 0;
+		if (!in_jar)
+			continue;
+		if (!dir) {
+			int err, fd = platform_jar ? open(platform_jar, O_RDONLY) : -1;
+			dir = fd < 0 ? NULL : read_directory(fd, &len, &entries, &err);
+			if (fd >= 0)
+				close(fd);
+			if (!dir)
+				return;
+		}
+		if (!has_class(dir, len, entries, s->supers.v[i]))
+			names_add(s, &own, (const uint8_t *)s->classes.v[i], (unsigned)strlen(s->classes.v[i]),
+			        true);
+	}
+	free(dir);
+}
+
+void java_suite_classes_clear(void) {
+	names_free(&own);
+	own = (struct names){0};
+}
+
+int java_keyscan(const char *path, const char *platform_jar) {
+	java_suite_classes_clear();
+	int fd = open(path, O_RDONLY);
+	if (fd < 0)
+		return -errno;
+	struct scan sc = {0};
+	uint32_t dir_len;
+	unsigned entries;
+	int err;
+	uint8_t *dir = read_directory(fd, &dir_len, &entries, &err);
+	if (!dir) {
 		close(fd);
-		return dir_len > DIR_MAX ? -EFBIG : -ENOMEM;
+		return err;
 	}
 	size_t p = 0;
 	for (unsigned i = 0; i < entries && p + 46 <= dir_len; i++) {
@@ -433,6 +506,7 @@ int java_keyscan(const char *path) {
 	for (unsigned i = 0; i < sc.sized.n && !(bits & JAVA_KEYSCAN_SCREEN_SIZE); i++)
 		if (is_screen(&sc, sc.sized.v[i]))
 			bits |= JAVA_KEYSCAN_SCREEN_SIZE;
+	find_own(&sc, platform_jar);
 	names_free(&sc.classes);
 	names_free(&sc.supers);
 	names_free(&sc.sized);

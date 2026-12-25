@@ -123,6 +123,11 @@ Local changes (patches/, applied to the copy with git apply):
            0026-KNI-the-kind-of-an-            jvm_fw89_kind(): what an object is, without
                    object.patch                 an allocation, for the checks of FW89's
                                                natives (services/java/src/array.h)
+           0027-A-suite-s-own-copy-of-a-       jvm_fw89_suite_class(): the classes the suite's
+                   vendor-class.patch           jar has a needed copy of, taken from it and
+                                               not from midp20.jar
+           0028-PrintStream-the-console-in-    System.out and System.err write UTF-8, which
+                   UTF-8.patch                  the output screen and the serial console show
            The build also needs a prebuilt preverify under cldc/build/share/bin/linux_i386/
            (the copy gets FW89's own build of preverifier/ instead of the shipped binary).
 

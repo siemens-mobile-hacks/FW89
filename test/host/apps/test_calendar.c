@@ -8,7 +8,9 @@ int main(void) {
 	assert(pim_date(2100, 2, 29) == PIM_NO_DATE);
 	assert(pim_weekday(pim_date(2026, 12, 6)) == 0);
 	assert(pim_parse_date("20240229") == pim_parse_date("29.02.2024"));
+	assert(pim_parse_date("29022024") == pim_parse_date("29.02.2024"));
 	assert(pim_parse_date("20240230") == PIM_NO_DATE);
+	assert(pim_parse_date("30022024") == PIM_NO_DATE);
 	assert(pim_parse_date("2024022x") == PIM_NO_DATE);
 	assert(pim_shift_month(pim_date(2024, 1, 31), 1) == pim_date(2024, 2, 29));
 	assert(pim_shift_month(0, -1) == PIM_NO_DATE);
@@ -16,6 +18,10 @@ int main(void) {
 		int y, m, d;
 		pim_parts(day, &y, &m, &d);
 		assert(pim_date(y, m, d) == day);
+		char typed[40], stored[40];
+		snprintf(typed, sizeof(typed), "%02d%02d%04d", d, m, y);
+		snprintf(stored, sizeof(stored), "%04d%02d%02d", y, m, d);
+		assert(pim_parse_date(typed) == day && pim_parse_date(stored) == day);
 	}
 	struct event e = {.day = pim_date(2024, 2, 29), .repeat = YEARLY};
 	assert(occurs(&e, pim_date(2025, 2, 28)));

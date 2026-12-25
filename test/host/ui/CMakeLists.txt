@@ -62,6 +62,7 @@ fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table.c" developer browser 
 fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_settings.c" settings about)
 fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_browser.c" browser)
 fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_pictures.c" pictures speeddial alarm)
+fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_organizer.c" countdown world_time date_calc calendar)
 fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_contacts.c" messages speeddial contacts)
 fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_video.c" video)
 fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_viewer.c" viewer)
@@ -72,6 +73,17 @@ fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_editor.c" editor)
 file(GLOB sdk_srcs "${FW89_ROOT}/sdk/src/*.c")
 # Stubs for an image whose documents package carries the archive readers (D131).
 list(FILTER sdk_srcs EXCLUDE REGEX "/archive_none\\.c$")
+
+# The time zones of apps/organizer/world_time.c, as its own CMakeLists.txt makes them.
+add_custom_command(OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/zones/zones.inc"
+	COMMAND "${CMAKE_COMMAND}" -E make_directory "${CMAKE_CURRENT_BINARY_DIR}/zones"
+	COMMAND "${FW89_PYTHON}" "${FW89_ROOT}/apps/organizer/zones.py"
+		"${CMAKE_CURRENT_BINARY_DIR}/zones/zones.inc"
+	DEPENDS "${FW89_ROOT}/apps/organizer/zones.py" VERBATIM)
+# Its clock is the runner's, so that its screenshots repeat.
+set_source_files_properties("${FW89_ROOT}/apps/organizer/world_time.c" PROPERTIES
+	COMPILE_DEFINITIONS time=ui_test_time)
+add_custom_target(ui_zones DEPENDS "${CMAKE_CURRENT_BINARY_DIR}/zones/zones.inc")
 
 foreach(board el71 s75)
 	set(gen "${CMAKE_CURRENT_BINARY_DIR}/gen-${board}")
@@ -295,7 +307,8 @@ foreach(board el71 s75)
 	# fixed loopback port per board, 18443 + 1 for the S75, in the screenshots).
 	set(bname ui_browser_${board})
 	add_executable(${bname} runner.c ${FW89_UI_SOURCES} ${sdk_srcs}
-		"${FW89_ROOT}/apps/browser/browser.c" "${FW89_ROOT}/apps/browser/url.c"
+		"${FW89_ROOT}/apps/browser/browser.c" "${FW89_ROOT}/apps/browser/charset.c"
+		"${FW89_ROOT}/apps/browser/url.c"
 		"${FW89_ROOT}/apps/browser/html.c" "${FW89_ROOT}/apps/browser/fetch.c" ${ui_srcs_extra}
 		"${CMAKE_CURRENT_BINARY_DIR}/apps_table_browser.c" "${gen}/ui_tokens.h")
 	add_dependencies(${bname} fw89_build_info_${board})
@@ -457,6 +470,46 @@ foreach(board el71 s75)
 	add_test(NAME ui.j2me.${board} COMMAND ${jname} --walk "${FW89_ROOT}/test/ui/j2me.walk"
 		--root "${FW89_ROOT}" --out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix j2me-
 		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
+	# The small apps (apps/organizer): the countdown, which rings, the world time and the dates.
+	set(oname ui_organizer_${board})
+	add_executable(${oname} runner.c ${FW89_UI_SOURCES} ${sdk_srcs}
+		"${FW89_ROOT}/apps/organizer/countdown.c" "${FW89_ROOT}/apps/organizer/world_time.c"
+		"${FW89_ROOT}/apps/organizer/date_calc.c" "${FW89_ROOT}/apps/organizer/calendar.c"
+		${ui_srcs_extra} "${CMAKE_CURRENT_BINARY_DIR}/apps_table_organizer.c" "${gen}/ui_tokens.h")
+	add_dependencies(${oname} fw89_build_info_${board} ui_zones)
+	set_target_properties(${oname} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+	target_include_directories(${oname} PRIVATE ${dirs} "${CMAKE_CURRENT_BINARY_DIR}/zones")
+	target_compile_definitions(${oname} PRIVATE _POSIX_C_SOURCE=200809L _DEFAULT_SOURCE)
+	target_compile_options(${oname} PRIVATE -g -O1 ${UI_WARNINGS} ${UI_SANITIZE})
+	target_link_options(${oname} PRIVATE ${UI_SANITIZE})
+	target_link_libraries(${oname} PRIVATE ui_host_assets_${board} ui_host_lvgl ui_host_png
+		${ui_link})
+	add_test(NAME ui.organizer.${board} COMMAND ${oname}
+		--walk "${FW89_ROOT}/test/ui/organizer.walk"
+		--out "${CMAKE_CURRENT_BINARY_DIR}/organizer-${board}" --data --prefix organizer-
+		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
+	set_tests_properties(ui.organizer.${board} PROPERTIES ENVIRONMENT
+		"ASAN_OPTIONS=detect_leaks=0:exitcode=99;UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1:exitcode=98")
+	# Every app started with too little memory (app_memory.c): the allocations of the apps, the
+	# UI and the SDK go through its own functions.
+	set(mname ui_app_memory_${board})
+	file(GLOB app_srcs "${FW89_ROOT}/apps/*/*.c")
+	list(FILTER app_srcs EXCLUDE REGEX "/apps/(apps|camera)/")
+	add_executable(${mname} runner.c app_memory.c ${app_srcs} ${FW89_UI_SOURCES} ${sdk_srcs}
+		"${lic}/fw89_licenses.c" ${ui_srcs_extra} "${gen}/ui_tokens.h")
+	add_dependencies(${mname} fw89_build_info_${board} ui_zones)
+	set_target_properties(${mname} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+	target_include_directories(${mname} PRIVATE ${dirs} "${lic}"
+		"${CMAKE_CURRENT_BINARY_DIR}/zones")
+	target_compile_definitions(${mname} PRIVATE _POSIX_C_SOURCE=200809L _DEFAULT_SOURCE
+		malloc=app_malloc calloc=app_calloc realloc=app_realloc strdup=app_strdup)
+	target_compile_options(${mname} PRIVATE -g -O1 ${UI_WARNINGS} ${UI_SANITIZE})
+	target_link_options(${mname} PRIVATE ${UI_SANITIZE})
+	target_link_libraries(${mname} PRIVATE ui_host_assets_${board} ui_host_lvgl ui_host_png
+		${ui_link} m)
+	add_test(NAME ui.app_memory.${board} COMMAND ${mname}
+		--walk "${FW89_ROOT}/test/ui/app-memory.walk"
+		--root "${FW89_ROOT}" --out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix app-memory-)
 	# A CLDC program's output, with javad and a model of the VM (java_model.c).
 	set(oname ui_j2me_output_${board})
 	add_executable(${oname} runner.c java_model.c ${FW89_UI_SOURCES} ${sdk_srcs}

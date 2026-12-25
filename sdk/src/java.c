@@ -130,6 +130,11 @@ fw89_el fw89_java_frame_el(fw89_screen *s, fw89_el parent, unsigned flags) {
 	return sdk_ui_frame(s, parent, flags, px, w, h, &frame_src);
 }
 
+void sdk_java_event(uint16_t type) {
+	if (type == JAVA_EVT_FRAME)
+		java_frame_announced();
+}
+
 int fw89_java_frame_show(fw89_screen *s, fw89_el el) {
 	int area[4];
 	int ret = java_frame_take(area);

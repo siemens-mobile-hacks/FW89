@@ -16,7 +16,7 @@ public class Form extends Screen {
 	int scrollY;
 	private Item entered; /* the item whose focus tellFocus() told */
 	private int way; /* how the focus came to its item: Canvas.UP, DOWN or CustomItem.NONE */
-	private boolean follow = true; /* the next paint scrolls the focused item into view */
+	private boolean follow; /* the next paint scrolls the focused item into view */
 
 	public Form(String title) {
 		setTitle(title);
@@ -45,10 +45,11 @@ public class Form extends Screen {
 		return items.size() - 1;
 	}
 
-	/* The first item that takes the focus gets it. */
+	/* The first item that takes the focus gets it. The form still opens at its top, with the text
+	   above that item. */
 	void itemFocusable(Item item) {
 		if (focus < 0 && item.focusable())
-			setFocus(items.indexOf(item));
+			focus = items.indexOf(item);
 	}
 
 	void setFocus(int i) {
@@ -214,6 +215,7 @@ public class Form extends Screen {
 		if (focus >= 0 && focus < n) {
 			Item item = (Item)items.elementAt(focus);
 			if (item.key(this, type, keyCode, game)) {
+				follow |= !inView(focus, places());
 				repaintChrome();
 				return;
 			}
@@ -236,6 +238,10 @@ public class Form extends Screen {
 		for (int i = 0; i < n; i++)
 			ys[i + 1] = ys[i] + ((Item)items.elementAt(i)).height(this, w);
 		return ys;
+	}
+
+	private boolean inView(int i, int[] ys) {
+		return ys[i] < scrollY + contentHeight() && ys[i + 1] > scrollY;
 	}
 
 	/* Whether the focused group's marked choice is on the screen; else the keys scroll first. */
@@ -278,6 +284,9 @@ public class Form extends Screen {
 		int n = items.size(), h = contentHeight(), next = down ? focus + 1 : (focus < 0 ? n : focus) - 1;
 		int[] ys = places();
 		int most = Math.max(0, ys[n] - h);
+		/* The focused item itself, while it is still further on. */
+		if (down && focus >= 0 && focus < n && ys[focus] >= scrollY + h)
+			next = focus;
 		while (next >= 0 && next < n && !((Item)items.elementAt(next)).focusable())
 			next += down ? 1 : -1;
 		if (next >= 0 && next < n && (down ? ys[next] <= scrollY + h : ys[next + 1] >= scrollY)) {

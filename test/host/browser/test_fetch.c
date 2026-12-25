@@ -49,6 +49,19 @@ static int failures;
 
 extern time_t __real_time(time_t *t);
 
+/* No interface has a route out. */
+static bool offline;
+ssize_t __real_send(int fd, const void *buf, size_t n, int flags);
+ssize_t __wrap_send(int fd, const void *buf, size_t n, int flags);
+ssize_t __wrap_send(int fd, const void *buf, size_t n, int flags) {
+	int type = 0;
+	getsockopt(fd, SOL_SOCKET, SO_TYPE, &type, &(socklen_t){sizeof(type)});
+	if (type != SOCK_DGRAM)
+		return __real_send(fd, buf, n, flags);
+	errno = ENETUNREACH;
+	return offline ? -1 : (ssize_t)n;
+}
+
 /* --- a server with canned answers ------------------------------------------------------------ */
 
 enum answer {
@@ -396,6 +409,11 @@ static void test_errors(void) {
 	f = fetch_start(&u, 0, &err);
 	CHECK(f != NULL);
 	CHECK(fetch_finish(f, &res) == -ENOENT);
+	/* Without a connection the name isn't to blame. */
+	offline = true;
+	f = fetch_start(&u, 0, &err);
+	CHECK(fetch_finish(f, &res) == -ENETDOWN);
+	offline = false;
 }
 
 /* Cancelled while it waits for the server: stopped within a recv wait. */

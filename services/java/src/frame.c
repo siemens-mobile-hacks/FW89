@@ -27,6 +27,7 @@ static int width, height;
 static unsigned number, shown;
 static unsigned viewers;
 static bool held, ended;
+static volatile bool announced; /* set by the VM's thread, cleared by the UI's */
 /* The window: the MIDlet's win_w x win_h pixels shown at dst_x, dst_y, dst_w x dst_h of the
    screen; win_w 0 is the whole screen, unscaled. */
 static int win_w, win_h, dst_x, dst_y, dst_w, dst_h;
@@ -345,7 +346,19 @@ int java_frame_prepare(void) {
 	return ret;
 }
 
+bool java_frame_due(void) {
+	if (announced)
+		return false;
+	announced = true;
+	return true;
+}
+
+void java_frame_announced(void) {
+	announced = false;
+}
+
 void java_frame_reset(void) {
+	announced = false;
 	pthread_mutex_lock(&lock);
 	wait_unheld();
 	if (viewers && frame) {

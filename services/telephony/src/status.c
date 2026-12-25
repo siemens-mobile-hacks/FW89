@@ -565,7 +565,8 @@ static void *status_thread(void *arg) {
 			wait = 1000;
 		poll(pfd, 2, wait);
 		int len;
-		while (bus && (len = bus_recv(bus, &msg, 0)) != -EAGAIN)
+		for (int n = bus ? bus_pending(bus) : 0; n > 0 && (len = bus_recv(bus, &msg, 0)) != -EAGAIN;
+		        n--)
 			if (len >= 0)
 				request(&msg, len);
 	}

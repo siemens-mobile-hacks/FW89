@@ -310,7 +310,7 @@ jboolean Java_fw89_midp_Native_flushGame(void) {
 		ok = java_frame_game(from, to, count, capacity, stride, x, y, w, h);
 	KNI_EndHandles();
 	if (ok)
-		bus_publish(javad_bus(), BUS_TOPIC_JAVA, JAVA_EVT_FRAME, NULL, 0);
+		java_frame_announce();
 	KNI_ReturnBoolean(ok);
 }
 
@@ -330,7 +330,7 @@ void Java_fw89_midp_Native_flush(void) {
 	if (rgb && java_rows_ok(offset, h, scan, w, len))
 		java_frame_write(rgb, len, offset, scan, x, y, w, h);
 	KNI_EndHandles();
-	bus_publish(javad_bus(), BUS_TOPIC_JAVA, JAVA_EVT_FRAME, NULL, 0);
+	java_frame_announce();
 }
 
 /* window(w, h, x, y, dw, dh, smooth): where flushes go on the screen and how large, and whether
@@ -669,7 +669,7 @@ jobject Java_fw89_midp_Native_rmsDir(void) {
 jint Java_fw89_midp_Native_keyScan(void) {
 	char path[PATH_BYTES];
 	int bad = param_path(1, path);
-	KNI_ReturnInt(bad ? bad : java_keyscan(path));
+	KNI_ReturnInt(bad ? bad : java_keyscan(path, JAVA_MIDP_JAR));
 }
 
 void Java_fw89_midp_Native_siemensPlatform(void) {
@@ -737,9 +737,17 @@ void midp_vibra_stop(void) {
 	vibrate(0, 0);
 }
 
-/* Lights the screen as a key would: powerd's backlight timeout starts again. */
+/* Lights the screen as a key would: powerd's backlight timeout starts again. Games ask with every
+   frame; powerd hears it twice a second. */
 void Java_fw89_midp_Native_backlight(void) {
+	static long long next;
 	struct powerd_req req = {0};
+	struct timespec ts;
+	clock_gettime(CLOCK_MONOTONIC, &ts);
+	long long now = (long long)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
+	if (now < next)
+		return;
+	next = now + 500;
 	bus_send(javad_bus(), BUS_EP_POWERD, POWERD_REQ_ACTIVITY, &req, sizeof(req));
 }
 

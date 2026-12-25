@@ -37,6 +37,13 @@ tools/fw89.py build --board BOARD --debug) with test/java's jars, boots it and c
     centre small 128x128" it is a 128x128 canvas, scaled to 240x240 on the EL71;
   - javad makes no stock folders for games at boot; a suite in a folder of the card's Java
     folder is listed, and a .jad opened runs the jar its MIDlet-Jar-URL names;
+  - a program that draws as fast as it can (flood.jar) leaves the keys their turn: END leaves it
+    and the phone answers; OutOfMemoryError reaches the program that catches it; System.out
+    prints UTF-8;
+  - a suite's own class under a vendor's name that extends one of the jar's is used (vendor.jar),
+    any other of FW89's names is FW89's;
+  - a form opens at its top and a menu (an IMPLICIT list) has no boxes (screens.jar);
+  - the card pulled and put back: Java's list follows;
   - the MIDlet: "fw89 j2me run hello" starts it, its canvas has the screen's size, and the
     phone's screen is test/emu/<board>/goldens/java-hello.png exactly (--update writes it);
     a digit key reaches it (presses 1 on the screen).
@@ -574,6 +581,92 @@ def main():
             log = lines(ROOT / 'build/run' / name / 'serial.log', start)
             check(got and any('BusyMIDlet: stopped' in l for l in log),
                   'java: a MIDlet that never waits is stopped')
+
+            # A game that draws, prints and lights the screen as fast as it can (flood.jar): the
+            # messages it makes leave the keys their turn, and END leaves it.
+            start = mark()
+            got = serial('--send', r'fw89 j2me run flood' + r'\n', '--expect',
+                         r'FloodMIDlet: frame [1-9]\d*', '--timeout', '60')
+            emu.phone_sleep(name, 11)
+            serial('--send', r'fw89 gfx-stats reset' + r'\n', '--timeout', '1')
+            emu.phone_sleep(name, 2)
+            serial('--send', r'fw89 gfx-stats' + r'\n', '--expect', 'gfx-stats: done',
+                   '--timeout', '5')
+            rate = [float(m[1]) for l in lines(ROOT / 'build/run' / name / 'serial.log', start)
+                    if (m := re.search(r'gfx-stats: window .*\((\d+\.\d+)/s\)', l))]
+            check(bool(rate) and 15 <= rate[-1] <= 36,
+                  f'java: at most a frame every 30 ms goes to the screen ({rate[-1:]}/s)')
+            got = got and serial('--send', r'fw89 ui-state' + r'\n',
+                                 '--expect', r'ui-state: j2me/midlet', '--timeout', '5')
+            run([PY, 'tools/emu/emu.py', 'key', name, 'f4'])
+            emu.phone_sleep(name, 2)
+            got = got and serial('--send', r'fw89 ui-state' + r'\n',
+                                 '--expect', r'ui-state: home', '--timeout', '5')
+            got = got and serial('--send', r'fw89 java stop' + r'\n',
+                                 '--expect', r'java: stop \d+ ms', '--timeout', '10')
+            log = lines(ROOT / 'build/run' / name / 'serial.log', start)
+            check(got and not any('missed its heartbeat' in l for l in log),
+                  'java: END leaves a MIDlet that draws as fast as it can')
+            check(any('FloodMIDlet: caught OutOfMemoryError' in l for l in log),
+                  'java: a MIDlet catches its OutOfMemoryError and goes on')
+            check(any('FloodMIDlet: \u043f\u043e-\u0440\u0443\u0441\u0441\u043a\u0438' in l for l in log),
+                  'java: what a program prints is UTF-8')
+
+            # A suite's own class of a vendor's name that extends a class of its jar is used, a
+            # copy of FW89's is not (vendor.jar; doc/java-vendor-api.md).
+            start = mark()
+            got = serial('--send', r'fw89 j2me run vendor' + r'\n', '--expect',
+                         'VendorMIDlet: painted', '--timeout', '60')
+            log = lines(ROOT / 'build/run' / name / 'serial.log', start)
+            check(got and any("VendorMIDlet: canvas the jar's" in l for l in log) and
+                  any("VendorMIDlet: sound FW89's" in l for l in log),
+                  "java: a suite's own vendor class that FW89's can't stand in for")
+            serial('--send', r'fw89 java stop' + r'\n', '--timeout', '5')
+
+            # A form opens at its top, though its field is further down; a menu has no boxes.
+            from PIL import Image
+            got = serial('--send', r'fw89 j2me run screens' + r'\n', '--expect',
+                         'ScreensMIDlet: form', '--timeout', '60')
+            emu.phone_sleep(name, 2)
+            got = got and shot(tmp / 'form.png')
+            check(got and (255, 0, 0) in set(Image.open(tmp / 'form.png').convert('RGB').getdata()),
+                  'java: a form opens at its top')
+            got = serial('--expect', 'ScreensMIDlet: list', '--timeout', '30')
+            emu.phone_sleep(name, 2)
+            got = got and shot(tmp / 'list.png')
+            rows = Image.open(tmp / 'list.png').convert('RGB').crop((0, h // 4, w - 4, h * 3 // 4))
+            check(got and (0, 0, 0) not in set(rows.getdata()), 'java: a menu has no tick boxes')
+            serial('--send', r'fw89 java stop' + r'\n', '--timeout', '5')
+
+            if board not in NO_CARD:
+                # The open list of the card's jars, the card out, and in again.
+                got = serial('--send', r'fw89 j2me open /card/jAvA/Renamed/CLDC240.jad' + r'\n',
+                             '--expect', r'HelloCLDC exited 0 in ', '--timeout', '60')
+                emu.phone_sleep(name, 2)
+                run([PY, 'tools/emu/emu.py', 'key', name, 'f2'])
+                emu.phone_sleep(name, 2)
+                got = got and serial('--send', r'fw89 j2me dir /card/jAvA' + r'\n', '--expect',
+                             'j2me: dir /card', '--timeout', '10')
+
+                def jars_shown(what):
+                    emu.phone_sleep(name, 4)
+                    if not shot(work / f'{what}.png'):
+                        return None
+                    im = Image.open(work / f'{what}.png').convert('RGB')
+                    return im.crop((0, im.height // 8, im.width, im.height * 7 // 8)).tobytes()
+
+                def card_slot(inserted):
+                    run([PY, 'tools/emu/emu.py', 'mon', name, 'qom-set',
+                         '/machine/peripheral/SD_SLOT', 'inserted', inserted])
+                    emu.phone_sleep(name, 4)
+
+                before = jars_shown('card-in')
+                card_slot('false')
+                without = jars_shown('card-out')
+                card_slot('true')
+                again = jars_shown('card-again')
+                check(got and before and before == again and before != without,
+                      "java: the open list follows the card")
 
         finally:
             run([PY, 'tools/emu/emu.py', 'stop', name])

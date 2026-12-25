@@ -5,6 +5,7 @@
  * console's "fw89 cellmon" prints (fw89_cell_line). Open it from Menu → Developer
  * or with the console command.
  */
+#include <errno.h>
 #include <stdio.h>
 #include <string.h>
 

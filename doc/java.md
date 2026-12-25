@@ -8,8 +8,10 @@ games, their speed, and how to build and test them. The user's side is
 - **FW89's own MIDP 2.0**, written in Java, sits on top: LCDUI with the game package, record stores,
   media, files, M3G and the MIDlet launcher.
 - A CLDC program's output goes to the screen while it runs (new output is announced at most every
-  300 ms, `JAVA_OUTPUT_MS`) and to the console. A MIDlet draws on the phone's display and gets its
-  keys.
+  300 ms, `JAVA_OUTPUT_MS`) and to the console; the screen follows its end. A MIDlet draws on the
+  phone's display and gets its keys. At most one frame's event waits for the UI, however fast a game
+  draws, so that the keys keep their turn (`java_frame_announce()`). The UI shows one every 30 ms at
+  most, the newest (`JAVA_FRAME_MS`): the game waits while a frame goes to the panel, up to 15 ms.
 
 Related documents: [java-display.md](java-display.md) (from a MIDlet's pixels to the panel),
 [java-siemens-api.md](java-siemens-api.md), [java-vendor-api.md](java-vendor-api.md) (Nokia,
@@ -62,8 +64,11 @@ package a run fails with `-ENOPKG` and javad logs `no Java VM`.
   `MIDlet-1`, calls `startApp()` and runs the display's event loop.
 - **The class path** of a MIDlet is `/rom/midp20.jar`, read in place from the image's ROMFS, and the
   jar after it: as MIDP 2.0 asks, a suite can't replace the platform's classes. Some games bring
-  copies of a vendor's API whose methods do nothing; FW89's are used instead. A CLDC program gets the
-  jar alone.
+  copies of a vendor's API whose methods do nothing; FW89's are used instead. The exception is a
+  class under a vendor's name whose superclass only the jar has (FotoQuest Fishing's and Blade's
+  `FullCanvas`): FW89's can't stand in for it, since the game uses what it inherits, so the jar's is
+  taken. `keyscan.c` finds these before the run, and patch 0027 asks for them. A CLDC program gets
+  the jar alone.
 - **FW89's natives** are for the classes of `midp20.jar`; a CLDC program that declares them gets an
   `UnsatisfiedLinkError`. Each checks its arrays' types and lengths itself (`services/java/src/array.h`)
   and takes only descriptors it opened.
@@ -74,7 +79,8 @@ package a run fails with `-ENOPKG` and javad logs `no Java VM`.
   `midp20.jar` and refuses a class that is in neither place. Protocols are found through the VM's
   fallback package `fw89` (`fw89.j2me.file.Protocol` for `file:`).
 - **Encodings:** ISO 8859-1 is phoneME's; patch 0011 adds UTF-8 (`"UTF-8"` and `"UTF8"`) to the
-  converters for strings, readers and writers.
+  converters for strings, readers and writers. `System.out` and `System.err` write UTF-8
+  (patch 0028).
 
 ### Threads and priorities
 
@@ -157,9 +163,10 @@ has ended.
   library then stays loaded until the phone restarts.
 - **A data abort still stops the phone:** NuttX panics on every one, so a wrong pointer in the VM or
   the interpreter isn't caught. The VM's own asserts are off in the build.
-- **An exhausted Java heap** throws `OutOfMemoryError` in the thread that asked, unless it is the
-  last thread and the VM may abort. The host never asks the VM to retry: it has freed nothing, and a
-  retry collects the same live objects for ever and never sees a stop.
+- **An exhausted Java heap** throws `OutOfMemoryError` in the thread that asked, the last one too: a
+  program may catch it. Uncaught in the last thread it ends the run with 1. The host never asks the
+  VM to retry: it has freed nothing, and a retry collects the same live objects for ever and never
+  sees a stop.
 - **A method in no class of the jar** throws `NoSuchMethodError` (patch 0006).
 
 ### Minimized
@@ -848,7 +855,7 @@ screen back. The switcher shows the running suite's `MIDlet-Name`.
 | `test/host/java/test_midp.py` | the MIDP classes on the JDK: graphics, PNG, layers, stores, key sets, vendor APIs, files, a whole MIDlet against a golden |
 | ctest `java.*` | the C side: key scan, JPEG, natives with arrays that move at every allocation, frame, blending, shapes, spans, heap choice, javad's start and stop with a stub VM |
 | ctest `ui.j2me_output.*` | the output screen of a CLDC program while it runs and after its end, with javad and a model of the VM |
-| `test/emu/java_test.py` | a CLDC program and MIDlets on the phone, failures and stops, opening from Files, key sets, scaling; `--nojit` for the interpreter alone |
+| `test/emu/java_test.py` | a CLDC program and MIDlets on the phone, failures and stops, opening from Files, key sets, scaling, a flood of frames that END still leaves, how a form and a menu open; `--nojit` for the interpreter alone |
 | `test/emu/java_kill_test.py` | a MIDlet that never yields, closed from the switcher again and again: each stop takes about 1.1 s, the free heap comes back, a stuck run is reported |
 | `test/emu/java_hidden_test.py` | a minimized MIDlet |
 | `test/emu/java_icons_test.py` | the list's icons against goldens |

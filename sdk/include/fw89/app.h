@@ -36,6 +36,8 @@ struct fw89_app_def {
 	int (*create)(fw89_app *app);
 	void (*resume)(fw89_app *app); /* back in front (not after create) */
 	void (*pause)(fw89_app *app);  /* left running in the background */
+	/* The app closes; its screens and timers are gone already. Called after a create that failed
+	   too: what that had not set up yet is still unset (fw89_app_data() is NULL). */
 	void (*destroy)(fw89_app *app);
 	/* Keys no screen used; true if handled. May be NULL. */
 	bool (*key)(fw89_app *app, const struct fw89_key *k);

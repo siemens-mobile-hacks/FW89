@@ -10,6 +10,9 @@
   game.jar       GameMIDlet: a GameCanvas moved by the game actions     test/java/midlets/game
   hello-cldc.jar HelloCLDC: a CLDC program (no MIDP) for the VM itself  test/java/cldc
   math.jar       MathCLDC: the VM's doubles and floats against the JDK's  test/java/math
+  vendor.jar     VendorMIDlet: its own classes under Nokia's names           test/java/midlets/vendor
+  flood.jar      FloodMIDlet: draws as fast as it can; catches out of memory  test/java/midlets/flood
+  screens.jar    ScreensMIDlet: how a Form and a menu open                   test/java/midlets/screens
   missing.jar    MissingMIDlet: a method that is in no class of the jar  test/java/midlets/missing
   wake.jar       WakeMIDlet: wake-ups while the event loop waits         test/java/midlets/wake
   busy.jar       BusyMIDlet: a thread that never waits                     test/java/midlets/busy
@@ -94,6 +97,15 @@ PROGRAMS = (
         'MIDlet-1': 'FW89 Keys, , KeysMIDlet'}),
     ('nokia', 'midlets/nokia', 'NokiaMIDlet', {'MIDlet-Name': 'FW89 Nokia',
         'MIDlet-1': 'FW89 Nokia, , NokiaMIDlet'}),
+    # Its own FullCanvas on a class of its own, and an empty copy of Nokia's Sound.
+    ('vendor', 'midlets/vendor', 'VendorMIDlet', {'MIDlet-Name': 'FW89 Vendor',
+        'MIDlet-1': 'FW89 Vendor, , VendorMIDlet'}, {'packages': True}),
+    # Frames, backlight requests and output without a pause.
+    ('flood', 'midlets/flood', 'FloodMIDlet', {'MIDlet-Name': 'FW89 Flood',
+        'MIDlet-1': 'FW89 Flood, , FloodMIDlet'}),
+    # A Form whose field is below the screen, then an IMPLICIT List.
+    ('screens', 'midlets/screens', 'ScreensMIDlet', {'MIDlet-Name': 'FW89 Screens',
+        'MIDlet-1': 'FW89 Screens, , ScreensMIDlet'}),
     # A GameCanvas that suppresses key events but answers its prompt with the soft keys.
     ('suppress', 'midlets/suppress', 'SuppressMIDlet', {'MIDlet-Name': 'FW89 Suppress',
         'MIDlet-1': 'FW89 Suppress, , SuppressMIDlet'}),
@@ -256,7 +268,9 @@ def build(javac, preverify_bin, out, only=None):
         classes.mkdir()  # JDK 8's javac does not create -d
         boot = stub_classes
         preverify_api = '' # what the preverifier may look up besides the jar's classes
-        sources = sorted((JAVA / src).glob('*.java'))
+        # 'packages': the sources of the directories below too, some under names the stubs have.
+        packages = 'packages' in options
+        sources = sorted((JAVA / src).rglob('*.java') if packages else (JAVA / src).glob('*.java'))
         if 'api' in options:
             # The classes besides the main one go in as they are; the main class is compiled
             # alone, against the api (given the Api being compiled, javac would take that).
@@ -276,7 +290,8 @@ def build(javac, preverify_bin, out, only=None):
              '-d', classes] + sources, cwd=out)
         retime(classes)
         names = ['.'.join(p.relative_to(classes).with_suffix('').parts) for p in classes.rglob('*.class')]
-        preverify(preverify_bin, f'{stub_classes}{os.pathsep}{classes}{preverify_api}', names, verified)
+        path = [classes, stub_classes] if packages else [stub_classes, classes]
+        preverify(preverify_bin, f'{path[0]}{os.pathsep}{path[1]}{preverify_api}', names, verified)
         jar = out / f'{name}.jar'
         files = {p.relative_to(verified).as_posix(): p.read_bytes()
                  for p in verified.rglob('*') if p.is_file()}

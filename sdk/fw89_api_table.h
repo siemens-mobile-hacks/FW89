@@ -10,7 +10,7 @@
 
 #include <fw89/fw89.h>
 
-#define FW89_API_COUNT 345
+#define FW89_API_COUNT 346
 
 struct fw89_api {
 	unsigned version; /* FW89_API_VERSION */
@@ -360,6 +360,7 @@ struct fw89_api {
 	fw89_contact_job *(*fw89_contact_import_start)(const char *path);
 	int (*fw89_contact_import_step)(fw89_contact_job *job, unsigned ms, struct fw89_contact_import *out);
 	void (*fw89_contact_import_cancel)(fw89_contact_job *job);
+	int (*fw89_alarm_ring)(const char *label);
 };
 
 /* The firmware's table (sdk/src/api_table.c). */
@@ -712,4 +713,5 @@ struct fw89_api {
 		fw89_contact_import_start, \
 		fw89_contact_import_step, \
 		fw89_contact_import_cancel, \
+		fw89_alarm_ring, \
 	}

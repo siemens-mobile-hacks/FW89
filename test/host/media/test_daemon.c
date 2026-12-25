@@ -280,11 +280,13 @@ static void test_stopped_elsewhere(void) {
 	sleep_ms(200);
 	new_track();
 	CHECK(reaches(MEDIAD_STOPPED, 1));
-	uint32_t pos = ask(MEDIAD_REQ_NOW).u.now.position_ms;
+	n = ask(MEDIAD_REQ_NOW);
+	CHECK(n.u.now.position_ms == 7000);
+	CHECK(saved_song(1));
 	stop();
 	sleep_ms(300);
 	n = ask(MEDIAD_REQ_NOW);
-	CHECK(n.u.now.state == MEDIAD_STOPPED && n.u.now.pos == 1 && n.u.now.position_ms == pos);
+	CHECK(n.u.now.state == MEDIAD_STOPPED && n.u.now.pos == 1 && n.u.now.position_ms == 7000);
 }
 
 static bool card_in_use(void) {

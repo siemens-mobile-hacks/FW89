@@ -27,3 +27,20 @@ ui j2me open {root}/test/java/hello-cldc.jar
 wait 5000
 wait 100
 shot ended                                         # read while it ran, then it ended
+key soft_right
+wait 300
+ui j2me open {root}/test/java/hello-cldc.jar
+wait 3000
+wait 100
+key soft_right                                     # left while it runs: what it still prints
+wait 3000
+ui j2me open {root}/test/java/hello-cldc.jar
+wait 3000
+wait 100
+shot after-another                                 # is not the next one's, which prints nothing
+key soft_right
+wait 300
+ui j2me open {root}/test/java/hello-cldc.jar
+wait 3000
+wait 100
+shot long                                          # its end, not its beginning

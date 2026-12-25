@@ -40,7 +40,7 @@ static int load_err;
 static int64_t checked = -1; /* the alarms up to this minute have rung */
 /* The alarms that were due and not stopped yet. Those that are due together ring as one. */
 static struct pending {
-	struct fw89_alarm of;
+	struct fw89_alarm of; /* minute ALARM_DAY: an app's (fw89_alarm_ring), not in the list */
 	bool ringing; /* else it waits: snoozed, or another one rings */
 	uint8_t repeats;
 	uint32_t at;   /* when it rings again */
@@ -160,6 +160,11 @@ static void match_pending(void) {
 	for (unsigned i = 0; i < pending_n;) {
 		struct pending *p = &pending[i];
 		unsigned j = 0;
+		if (p->of.minute == ALARM_DAY) {
+			rings |= p->ringing;
+			i++;
+			continue;
+		}
 		while (j < f.count && (!same(&f.alarms[j], &p->of) || (p->of.on && !f.alarms[j].on)))
 			j++;
 		if (j == f.count) {
@@ -357,18 +362,34 @@ void ui_alarm_key(const struct fw89_key *k) {
 	}
 }
 
-static void add_pending(const struct fw89_alarm *a) {
+static int add_pending(const struct fw89_alarm *a, uint8_t repeats) {
 	unsigned i = 0;
 	while (i < pending_n && !same(&pending[i].of, a))
 		i++;
 	if (i == FW89_ALARMS)
-		return;
+		return -EBUSY;
 	if (i == pending_n)
 		pending[pending_n++].ringing = false;
 	pending[i].of = *a;
-	pending[i].repeats = REPEATS;
+	pending[i].repeats = repeats;
 	pending[i].at = ui_ms();
 	ui_clock_text(pending[i].time, sizeof(pending[i].time));
+	return 0;
+}
+
+int fw89_alarm_ring(const char *label) {
+	struct fw89_alarm a = {.minute = ALARM_DAY, .on = true};
+	size_t n = strlen(label);
+	if (!n || n >= sizeof(a.label))
+		return -EINVAL;
+	if (UI_SHELL_ONLY)
+		return -ENOSYS;
+	if (ui_power.starting)
+		return -EAGAIN;
+	strcpy(a.label, label);
+	int err = add_pending(&a, 0);
+	ui_status_changed();
+	return err;
 }
 
 /* Takes what is due and turns the ones that ring once off. */
@@ -384,7 +405,7 @@ static void take(int64_t at) {
 			a->on = false;
 			once = true;
 		}
-		add_pending(a);
+		add_pending(a, REPEATS);
 	}
 	checked = at;
 	if (once) {

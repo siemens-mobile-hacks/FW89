@@ -34,7 +34,8 @@
  * and publishes on BUS_TOPIC_JAVA
  *   JAVA_EVT_OUTPUT  output is waiting in the buffer
  *   JAVA_EVT_STATE   struct java_status: the VM started, exited or failed
- *   JAVA_EVT_FRAME   a MIDlet put a new frame in the frame buffer (java_frame_take)
+ *   JAVA_EVT_FRAME   a MIDlet put a new frame in the frame buffer (java_frame_take); at most one
+ *                    waits for the UI at a time (java_frame_announce)
  *
  * Console: "fw89 java run JAR MAIN", "fw89 java stop", "fw89 java status" and "fw89 java
  * output" (drains the buffer); javad logs "javad: ..." lines.
@@ -200,6 +201,13 @@ void java_frame_release(void);
 /* What was written since the last call: x, y, w, h in area (w 0: nothing new). Returns the
    frame's number (0: none yet) or -ENOENT when no MIDlet has drawn. */
 int java_frame_take(int area[4]);
+/* The VM's thread, after a write: JAVA_EVT_FRAME, unless the UI has yet to see the one before (a
+   game may draw faster than the UI takes messages). The UI thread, when it has taken that event
+   off the bus and before it looks at the frame: the next write is announced again. */
+void java_frame_announce(void);
+void java_frame_announced(void);
+/* java_frame_announce's: no event waits, and from now on one does. */
+bool java_frame_due(void);
 void java_frame_reset(void);
 /* Makes the next run's buffer, still without a frame: javad does it before the VM's heap
    exists, so that the buffer, which outlives the run, does not split the heap's memory once

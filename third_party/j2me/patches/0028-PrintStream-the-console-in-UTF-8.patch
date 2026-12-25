@@ -1,0 +1,17 @@
+--- a/cldc/src/javaapi/cldc1.1/java/io/PrintStream.java
++++ b/cldc/src/javaapi/cldc1.1/java/io/PrintStream.java
+@@ -67,6 +67,14 @@
+             );
+         }
+         byteOut = out;
++        /* FW89: the console takes UTF-8 (microedition.encoding stays the stock's ISO8859_1). */
++        if (out instanceof com.sun.cldchi.io.ConsoleOutputStream) {
++            try {
++                this.charOut = new OutputStreamWriter(out, "UTF-8");
++                return;
++            } catch (UnsupportedEncodingException e) {
++            }
++        }
+         this.charOut = new OutputStreamWriter(out);
+     }
+ 

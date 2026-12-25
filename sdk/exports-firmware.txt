@@ -54,6 +54,7 @@ hal_jazelle_vm_impdep2
 hal_jazelle_vm_null
 hal_jazelle_vm_prefetch
 hal_jazelle_vm_unused
+java_frame_announce
 java_frame_game
 java_frame_size
 java_frame_window

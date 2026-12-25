@@ -72,6 +72,10 @@ void telephony_ussd_start(void) {}
 void telephony_ussd_publish(struct bus *b) { (void)b; }
 struct bus *bus_open(enum bus_endpoint e, unsigned d) { (void)e; (void)d; return NULL; }
 int bus_fd(const struct bus *b) { (void)b; return -1; }
+int bus_pending(const struct bus *b) {
+	(void)b;
+	return 0;
+}
 int bus_recv(struct bus *b, struct bus_msg *m, int t) { (void)b; (void)m; (void)t; return -EAGAIN; }
 int bus_reply(struct bus *b, const struct bus_msg *r, int status, const void *d, size_t n) {
 	(void)b;
