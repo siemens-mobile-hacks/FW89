@@ -41,9 +41,11 @@ log ui: ring 4 level 11 vibrate 1: 0
 key volume_up
 expect call
 status call=none
+key soft_right                  # the missed call is read
 # Over the screen of a call that ended.
 status call=incoming number=1001
 log ui: ring 4 level 11 vibrate 1: 0
+status call=active
 status call=ended
 expect call
 cfg clock=07:04

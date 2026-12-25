@@ -1070,6 +1070,34 @@ void ui_notice_show(const char *title, const char *text) {
 	restack();
 }
 
+static int notice_of(const char *title) {
+	for (unsigned i = 0; i < L.err_n; i++)
+		if (L.err[i].title == title)
+			return (int)i;
+	return -1;
+}
+
+bool ui_notice_unread(const char *title) {
+	return notice_of(title) >= 0;
+}
+
+void ui_notice_replace(const char *title, const char *text) {
+	int i = notice_of(title);
+	char *copy = i >= 0 ? ui_strdup(text) : NULL;
+	if (copy) {
+		error_drop();
+		lv_free(L.err[i].text);
+		L.err[i].text = copy;
+	} else {
+		ui_notice_show(title, text);
+		i = notice_of(title);
+	}
+	if (i >= 0)
+		L.err[i].in_call = false;
+	restack();
+	ui_changed();
+}
+
 void ui_error_show(const char *text) {
 	ui_notice_show(NULL, text);
 }
@@ -1265,6 +1293,8 @@ enum ui_sysmodal ui_sysmodal_get(void) {
 }
 
 void ui_shutdown_show(bool restart, int step) {
+	if (L.modal != UI_SYS_SHUTDOWN)
+		ui_app_pause_front();
 	ui_sysmodal_show(UI_SYS_SHUTDOWN, step);
 	if (L.restart != restart) {
 		L.restart = restart;

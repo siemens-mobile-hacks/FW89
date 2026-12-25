@@ -65,9 +65,8 @@ static void edit(fw89_screen *s) {
 	struct fw89_editor_def ed = {.title = title,
 	        .text = numbers[selected],
 	        .max = FW89_NUMBER_MAX,
-	        .digits = true,
 	        .done = done};
-	editing = fw89_editor_push(fw89_screen_app(s), &ed, NULL) != NULL;
+	editing = fw89_number_push(fw89_screen_app(s), &ed, NULL) != NULL;
 }
 
 static void pick(fw89_screen *s) {

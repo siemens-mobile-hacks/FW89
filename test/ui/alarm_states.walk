@@ -32,13 +32,9 @@ key soft_left
 text Rings in 2:10
 key end
 wait 3000
-# A missed call is still on the screen: the alarm rings over it, and its keys are the alarm's.
-status call=incoming number=1001
-saw ring 0 level 15 loops -1
-saw vibrate 100 1000
+# An ended call is still on the screen: the alarm rings over it, and its keys are the alarm's.
+status call=dialing number=1001
 status call=ended
-saw vibrate 0 0
-saw ring off resume
 expect call
 cfg clock=06:59
 cfg clock=07:00

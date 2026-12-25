@@ -37,6 +37,8 @@ elapse 5000
 wait 100
 status call=none
 saw ring off resume
+expect home+error             # a missed call
+key soft_right
 expect home
 # Meeting from the END menu.
 key end
@@ -55,6 +57,8 @@ saw vibrate 100 1000
 status call=none
 saw vibrate 0 0
 saw ring off resume
+expect home+error+toast
+key soft_right
 # Settings: Normal for two hours, then Meeting again.
 key center
 key hash
@@ -79,6 +83,7 @@ saw vibrate 100 1000
 status call=none
 saw vibrate 0 0
 saw ring off resume
+key soft_right                # the missed call is read
 # Its ringtone volume, tried at each step.
 key soft_left
 key center

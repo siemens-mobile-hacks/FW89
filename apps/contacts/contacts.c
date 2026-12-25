@@ -193,7 +193,6 @@ static void edit_field(fw89_screen *s) {
 		e.title = fw89_tr("contacts.number");
 		e.text = c->numbers[st->field - ROW_NUMBER].number;
 		e.max = FW89_NUMBER_MAX;
-		e.digits = true;
 		e.done = number_done;
 	} else {
 		size_t cap;
@@ -206,6 +205,8 @@ static void edit_field(fw89_screen *s) {
 	}
 	if (st->field == ROW_NOTE)
 		fw89_prose_push(st->app, &e, st);
+	else if (is_number(st->field))
+		fw89_number_push(st->app, &e, st);
 	else
 		fw89_editor_push(st->app, &e, st);
 }

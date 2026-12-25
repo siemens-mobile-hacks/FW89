@@ -20,6 +20,8 @@
 static unsigned volume = 9;
 static bool volume_known;
 static unsigned tones = 8;
+static unsigned call_volume; /* 0: not heard yet */
+_Static_assert(SDK_CALL_VOLUME_MAX == AUDIOD_CALL_VOLUME_MAX, "the UI's copy");
 
 /* audiod's last error of a file or the output: its status has none, only its event. */
 static struct {
@@ -140,6 +142,24 @@ unsigned sdk_audio_volume_step(int delta) {
 		volume_known = true;
 	}
 	return volume;
+}
+
+unsigned sdk_audio_call_volume_step(int delta) {
+	struct bus *b = sdk_port_bus();
+	struct audiod_status st;
+	struct audiod_msg m = {.u.volume = {.call = 1}};
+
+	if (!call_volume)
+		call_volume = sdk_audio_call(AUDIOD_REQ_STATUS, NULL, 0, &st) == 0 && st.call_volume
+		                      ? st.call_volume
+		                      : 3;
+	int level = (int)call_volume + delta;
+	if (level < 1 || level > AUDIOD_CALL_VOLUME_MAX)
+		return call_volume;
+	m.u.volume.level = (int8_t)level;
+	if (!b || !bus_send(b, BUS_EP_AUDIOD, AUDIOD_REQ_VOLUME, &m, sizeof(m.u.volume)))
+		call_volume = (unsigned)level;
+	return call_volume;
 }
 
 unsigned fw89_audio_volume(void) {

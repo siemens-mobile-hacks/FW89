@@ -204,10 +204,84 @@ expect call
 status call=incoming number=1001
 expect call
 status call=ended
+saw clear
+expect home+error             # Missed: the notice alone, with who and when
+status call=none
 shot second-missed
+# More missed calls before it is read: one notice, with the last caller and their number.
+cfg clock=11:30
+status call=incoming number=+79161234567
+expect call
+status call=ended
+saw clear
+status call=none
+status call=incoming number=
+status call=none              # The network took it back
+expect home+error
+shot missed-three
+cfg lang=ru
+status call=incoming number=+7916123456789012345678901234567
+shot long-incoming
+status call=ended
+saw clear
+status call=none
+expect home+error
+key soft_right                # Read
+shot missed-ru
+key soft_right
+expect home
+cfg lang=en clock=10:08
+# Rejected, or answered: not missed.
+status call=incoming number=1001
+key end
+saw reject
+status call=ended
 key soft_right
 saw clear
 status call=none
+expect home
+# A waiting call that gave up: said once the running one is over.
+status call=active number=1000 callms=0
+status call=waiting number=1001
+status call=active number=1000
+expect call
+key end
+saw hangup
+status call=none
+expect home+error
+key soft_right
+expect home
+# The longest number leaves the state, the cause and the time in their places.
+status call=active number=+7916123456789012345678901234567 callms=65000
+shot long-active
+# The volume keys set the call's own volume; Play/pause is not for it.
+key volume_up
+shot volume
+cfg hold=0
+wait 2500
+cfg hold=1
+key play_pause
+expect call
+status call=ended cause=17
+px partial
+shot long-ended
+key soft_right
+saw clear
+status call=none
+expect home
+type 89161234567890123456789012345678
+expect dial
+shot dial-long
+key end
+expect home
+# With the keypad locked the call's softkeys work, so they are shown.
+status locked=1
+status call=incoming number=+79161234567
+shot incoming-locked
+key soft_right
+saw reject
+status call=none
+status locked=0
 expect home
 # The SIM PIN: a card with attempts lost says so at once, an unanswered PIN can be typed again,
 # and a blocked card is not asked.

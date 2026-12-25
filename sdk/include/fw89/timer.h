@@ -52,3 +52,6 @@ int fw89_time_sync_result(void);
 void fw89_format_clock(char *buf, size_t len);
 /* The date as the idle screen shows it, in the interface language: "Sun, 6 Dec". */
 void fw89_format_date(char *buf, size_t len);
+/* A Unix time in the phone's time zone and clock setting. Short: "14:41" today, "6 Dec" this year,
+   else "06.12.2025"; in full: "Sun, 6 Dec 2026, 14:41". "" for 0. (SDK 0.73) */
+void fw89_format_when(char *buf, size_t len, uint32_t when, bool full);

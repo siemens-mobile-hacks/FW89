@@ -279,7 +279,8 @@ add_test(NAME platform.test_sd COMMAND test_sd)
 # test/host/tools/test_route_script.py compares it with tools/audio_scripts.py.
 add_executable(test_route_script test_route_script.c "${FW89_ROOT}/platform/audio/route_script.c")
 set_target_properties(test_route_script PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
-target_include_directories(test_route_script PRIVATE "${FW89_ROOT}/platform/audio")
+target_include_directories(test_route_script PRIVATE "${FW89_ROOT}/platform/audio"
+	"${FW89_ROOT}/platform/include")
 target_compile_options(test_route_script PRIVATE -g -O1 -Wall -Wextra -Wpedantic -Wshadow -Werror
 	${FW89_PLATFORM_SANITIZE})
 target_link_options(test_route_script PRIVATE ${FW89_PLATFORM_SANITIZE})

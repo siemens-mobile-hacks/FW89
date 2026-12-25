@@ -20,6 +20,7 @@ struct player_out_ops;
 
 struct audiod_config {
 	bool (*call_active)(void); /* NULL without telephony */
+	unsigned int call_volume;  /* the calls' level until the user sets one */
 	const char *settings_dir; /* NULL: FW89_VAR_SETTINGS */
 	const struct player_out_ops *out;
 	void *out_ctx;

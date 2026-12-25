@@ -74,9 +74,9 @@ static int sink_end(void *ctx) {
 	return sink_gone() ? -ENOTCONN : direct.direct_end(ctx);
 }
 
-static void voice(void *ctx, bool active) {
+static void voice(void *ctx, unsigned int level) {
 	(void)ctx;
-	printf("voice=%d\n", active);
+	printf("voice=%d\n", level != 0);
 }
 
 static void sleep_ms(long ms) {

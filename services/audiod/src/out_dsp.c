@@ -340,11 +340,16 @@ static int o_midi_stop(void *ctx) {
 	return err;
 }
 
-static void o_voice(void *ctx, bool active) {
+static void o_voice(void *ctx, unsigned int level) {
+	static bool on;
 	(void)ctx;
-	int err = audio_route_call(active);
+	int err = audio_route_call(level);
 
-	printf("audiod: handset call %s %d\n", active ? "on" : "off", err);
+	if (level && on)
+		printf("audiod: handset call level %u %d\n", level, err);
+	else
+		printf("audiod: handset call %s %d\n", level ? "on" : "off", err);
+	on = level != 0;
 }
 
 /* --- The stock's SRT tones (doc/hw/srt.md) ------------------------------------------------------ */
@@ -717,6 +722,8 @@ int audiod_platform_config(struct audiod_config *cfg) {
 	cfg->out = &dsp_ops;
 	cfg->priorities = true;
 	cfg->accessory = detect;
+	cfg->call_volume = audio_route_call_default();
+	_Static_assert(AUDIO_CALL_LEVELS == AUDIOD_CALL_VOLUME_MAX, "the calls' levels");
 	accessory_init();
 	/* A PMIC gain code is 1.5 dB (doc/hw/dsp-audio-el71.md fact 39); step 1 mutes. */
 	for (unsigned int o = 0; o < 2; o++) {

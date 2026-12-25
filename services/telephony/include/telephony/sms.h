@@ -5,7 +5,10 @@
 #include <stdint.h>
 
 /* TELEPHONY_EVT_SMS on BUS_TOPIC_TELEPHONY carries the changed uint32_t id.
- * Read the current list on open and on notifications. Newest first. */
+ * Read the current list on open and on notifications. Newest first. The id 0 tells that
+ * telephony_sms_held() changed: a message refused for lack of room, and no delete since. */
+bool telephony_sms_held(void);
+
 enum telephony_sms_state {
 	TELEPHONY_SMS_INBOX,
 	TELEPHONY_SMS_SENDING,

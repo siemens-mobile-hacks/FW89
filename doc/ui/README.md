@@ -554,7 +554,8 @@ without T9. The keys give the stock's results ([stock-t9.md](stock-t9.md)).
 - *Candidate strip:* while a key is cycling, all its characters, with the current one
   highlighted: one row, or two even ones when they don't fit (key 0's fifteen on both screens).
   Otherwise a key legend in two columns: `#` with the mode it goes to, `*` Symbols, `0` `.,!?`, `1`
-  Space, and the holds with an underlined key: hold `#` *Modes*, hold `*` *Options*.
+  Space, and the holds with an underlined key: hold `#` *Modes*, hold `*` *Options*. In `123` the
+  hints of `0` and `1` are left out, as the keys type their digits.
 - *Softkeys:* Done, the check icon, and on the right *Clear*, *Cancel* while the cursor is at the start
   of the text (it leaves without a change; not in a prose editor), or *Back* when the field is empty.
 - *Keys:*
@@ -595,6 +596,9 @@ without T9. The keys give the stock's results ([stock-t9.md](stock-t9.md)).
     table there.
 - *Symbols* (`*`): the stock's table of the screen's size, then a row with `№ « »`. What a field refuses
   is dimmed and keeps its place.
+- *Phone numbers* (a message's recipient, a contact's number, speed dial; `fw89_number_push`): digits
+  only, and a held `0` at the start is `+`, as in the dialler. `#` does nothing, the symbol table offers
+  only `+ * #`, and the legend shows `*` *Symbols* and, while the field is empty, hold `0` `+`.
 - *Sentence case:* a sentence starts with `Abc`; a password doesn't.
 - *FAT names:* the 0 key leaves out, and the symbol table dims, the characters FAT forbids
   (`\ / : * ? " < > |`). Saving refuses an empty name and a name already in the folder,
@@ -805,7 +809,8 @@ From left to right:
 - the Bluetooth symbol while Bluetooth is on, in the accent colour while a device is connected;
 - the USB symbol while a PC uses the phone as a drive, until everything is saved (below);
 - play or pause while something is queued;
-- an envelope once a message came, until Messages is opened;
+- an envelope once a message came, until the list in Messages was in front; red while a message waits
+  for room in the mailbox;
 - an alarm clock while an alarm is on or snoozed;
 - a crossed bell or a vibrating phone for a profile that makes no sound
   ([Sound profiles](#sound-profiles));
@@ -912,8 +917,8 @@ Two screens, both system screens without a header, so the number gets the whole 
 
 | Id | Screen | Keys |
 |---|---|---|
-| `dial` | **Dialler:** the number in the headline type (data: an ellipsis when it does not fit), with *Type a number* in its place while it is empty; the wallpaper behind | 0–9, `*`, `#` type; a held 0 is `+`; Down opens [Contacts](#contacts), or saves the number typed (a line at the bottom says which). The contact with the number typed is named above it |
-| `call` | **Call:** the state in a caption (*Calling…*, *Ringing…*, *Incoming call*, *On hold*, *Call ending*, *Call ended*), the other party in the headline type (the contact's name with the number below it, else the number; *Unknown number* when the network hid it), the cause in a caption once it ended, and the time in the display type once connected (*0:05*; kept after the call) | see below |
+| `dial` | **Dialler:** the number in the headline type, on as many lines as it needs, with *Type a number* in its place while it is empty; the wallpaper behind | 0–9, `*`, `#` type; a held 0 is `+`; Down opens [Contacts](#contacts), or saves the number typed (a line at the bottom says which). The contact with the number typed is named above it |
+| `call` | **Call:** the state in a caption (*Calling…*, *Ringing…*, *Incoming call*, *On hold*, *Call ending*, *Call ended*), the other party in the headline type (the contact's name with the number below it, else the number, the longest on three lines; *Unknown number* when the network hid it), the cause in a caption once it ended, and the time in the display type once connected (*0:05*; kept after the call) | see below |
 
 - **Call waiting** shows the second caller's number when the network provides it.
   Reject or End declines that offer and returns to the original call.
@@ -965,6 +970,15 @@ Two screens, both system screens without a header, so the number gets the whole 
   - **Ended:** *Call ended* and, when the network said why, the cause (*Busy.*, *No answer.*,
     *Number not in use.*, …); the time is the call's length if it connected. *Done* (right
     softkey, centre or END) closes the screen, back on the idle screen (not in the dialler).
+  - **Missed:** a call that ended before it was answered or rejected closes the screen, back to what
+    it covered, and leaves the notice *Missed call* until the user has read it: the caller's name
+    and number, the time and the date, and with several calls how many (the last caller's name and
+    number). A second caller who gave up is told of after the running call. There is no list
+    of calls, and the notice does not outlive a restart.
+  - **Volume:** the volume keys set the call's own volume, five levels as on the stock, apart from
+    the media volume and kept over restarts. Before the first change it is level 3 on the EL71 and
+    E71 and 4 on the S75 ([../audiod.md](../audiod.md), "Calls"). While it rings they silence
+    the ringing. Play/pause does nothing while a call is on.
 
 ### Sound profiles
 
@@ -1026,12 +1040,17 @@ The alarms are in one checked file (`alarm.list`), replaced as a whole. A damage
 
 ### Messages
 
+- A row shows the name or number and, for a received message, when it came (the time today, the date
+  before that) and how its text begins; for a sent one its state and time. An unread one has the
+  filled circle. A message shows its date and time above the text, an outgoing one also its state.
+- The left softkey of the list offers *Delete all*, which asks first. After a single message is deleted
+  the focus is on the next one.
 - Names from the contacts stand in place of their numbers in the list, a message, the recipient and
   the notice of a new message. With contacts in the phone the recipient is chosen *From contacts* or
   typed. *Add to contacts* in a message's options keeps an unknown number. *Send message* in
   Contacts opens the draft with that recipient, and asks before it replaces another draft.
 - The first row starts a text SMS or resumes the draft. Centre edits the phone number or text.
-  Use `*` for symbols, including a leading `+`. The number allows 20 characters including the sign.
+  Hold `0` for a leading `+`. The number allows 20 characters including the sign.
 - Centre on the third row toggles Delivery report for this draft. It starts off.
   The network may return a separate report for each part. Reports show the recipient,
   reference and status code. They can be read and deleted. Reply is unavailable.
@@ -1041,13 +1060,21 @@ The alarms are in one checked file (`alarm.list`), replaced as a whole. A damage
 - The left softkey or green Send opens a confirmation showing the destination
   and, for multipart texts, the number of SMS. Each part can incur a charge. Cancel keeps
   the draft. If transmission is disabled, the warning leaves the composer open. Back keeps
-  the draft in memory until Messages closes. Reply asks before replacing a draft.
+  the draft. It is written to the phone's memory (`messages.draft`) when the composer or Messages is
+  left, with what is typed in an open editor, and only if it changed; it is there after a restart and
+  goes when it is sent or emptied. Reply and Send again ask before replacing a draft.
 - Phone messages appear newest first. Opening a received message marks it read. Centre or Options
-  offers Reply (New SMS for outgoing messages) and Delete. A sender name, including one made
+  offers Reply (New SMS for outgoing messages) and Delete, and first Send again for a message that
+  failed, which fills in its recipient and text. A sender name, including one made
   entirely of digits, has no reply address. Deletion requires confirmation. Sent means the SMS
   centre accepted the message. Only a Delivered report confirms receipt by the destination phone. A
   failure stops the sequence. Earlier parts may already have arrived. An interrupted send is never
   retried on restart.
+- The notice of a new message names the contact, else the number or the name the sender gave. The
+  envelope in the status bar stays until the list was in front.
+- Without room for a message that comes, the notice *SMS storage full* asks to delete some, once until
+  a message is deleted, with the message tone; the envelope is red meanwhile. The network keeps the
+  message and sends it again after a delete ([../gsm.md](../gsm.md#messages)).
 - For a complete saved text, Options → Copy to SIM asks for confirmation.
   The original stays on the phone. A multipart text needs a free record
   for each part. An interrupted copy can leave some parts on the SIM.

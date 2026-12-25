@@ -635,5 +635,10 @@ void fw89_progress_close(fw89_screen *s) {
 void ui_symbols_open(fw89_screen *s) {
 	s->sym_focus = UI_SCREEN_W >= 240 ? mt_symbols_240.first : mt_symbols_132.first;
 	s->sym_emoji = false;
+	/* Not on one the field refuses: a phone number takes three of them. */
+	const struct mt_symbol_table *t = UI_SCREEN_W >= 240 ? &mt_symbols_240 : &mt_symbols_132;
+	const struct mt *m = input_mt(s);
+	for (unsigned i = 0; m && i < t->count && !mt_symbol_allowed(m, t->sym[s->sym_focus]); i++)
+		s->sym_focus = (s->sym_focus + 1) % t->count;
 	open_overlay(s, UI_OV_SYMBOLS);
 }

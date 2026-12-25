@@ -43,7 +43,8 @@ struct player_out_ops {
 	 * step and the Q15 gain audiod would apply to PCM. Called before midi_start and with each
 	 * volume change, without the lock. */
 	int (*midi_gain)(void *ctx, unsigned int step, uint16_t gain_q15);
-	void (*voice)(void *ctx, bool active); /* exclusive, connected handset call */
+	/* An exclusive, connected handset call at this level, or another level for it; 0 ends it. */
+	void (*voice)(void *ctx, unsigned int level);
 	/* The phone's own key click (the stock's PMIC key-click generator); NULL: the software beep.
 	 * Called from the output thread, without the lock. */
 	int (*key_click)(void *ctx);
@@ -130,6 +131,8 @@ int player_play(struct player *p);
 int player_pause(struct player *p);
 int player_stop(struct player *p);
 void player_voice(struct player *p, bool active);
+/* The calls' own level, 1 to AUDIOD_CALL_VOLUME_MAX. */
+int player_set_call_volume(struct player *p, unsigned int level);
 /* Captures the microphone into c (audiod/capture.h; the player holds a reference) while
  * nothing plays: -EBUSY while a capture runs, -ENOTSUP without a microphone. NULL stops it; the
  * capture ends with 0 then, or -EINTR when a call (player_voice()) takes the path. */

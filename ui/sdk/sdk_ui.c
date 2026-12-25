@@ -215,6 +215,35 @@ void fw89_format_date(char *buf, size_t len) {
 	ui_date_short(buf, len, t.wday, t.mday, t.mon - 1);
 }
 
+void fw89_format_when(char *buf, size_t len, uint32_t when, bool full) {
+	time_t t = (time_t)when + (time_t)ui_status.tz_min * 60;
+	struct fw89_datetime now;
+	struct tm tm;
+	char clock[16], date[48];
+	if (len)
+		buf[0] = 0;
+	if (!when || !gmtime_r(&t, &tm))
+		return;
+	fw89_now(&now);
+	ui_time_text(clock, sizeof(clock), tm.tm_hour, tm.tm_min);
+	bool year = tm.tm_year + 1900 == now.year;
+	if (full) {
+		ui_date_short(date, sizeof(date), tm.tm_wday, tm.tm_mday, tm.tm_mon);
+		if (year)
+			snprintf(buf, len, "%s, %s", date, clock);
+		else
+			snprintf(buf, len, "%s %d, %s", date, tm.tm_year + 1900, clock);
+	} else if (year && tm.tm_mon + 1 == now.mon && tm.tm_mday == now.mday) {
+		snprintf(buf, len, "%s", clock);
+	} else if (year) {
+		ui_date_short(date, sizeof(date), tm.tm_wday, tm.tm_mday, tm.tm_mon);
+		const char *day = strstr(date, ", ");
+		snprintf(buf, len, "%s", day ? day + 2 : date);
+	} else {
+		snprintf(buf, len, "%02d.%02d.%d", tm.tm_mday, tm.tm_mon + 1, tm.tm_year + 1900);
+	}
+}
+
 /* --- Events and status ---------------------------------------------------------------------- */
 
 #define SUB_MAX 32
@@ -860,6 +889,16 @@ static void java_in(const struct bus_msg *m) {
 	deliver(&ev);
 }
 
+/* The mailbox has no room for a message that came, or has some again. */
+static void mailbox_room(bool held) {
+	if (held && !ui_status.message_full) {
+		ui_notice_replace(ui_tr("messages.full"), ui_tr("messages.full_hint"));
+		ui_ring_message();
+	}
+	ui_status.message_full = held;
+	ui_status_bar_changed();
+}
+
 void ui_sdk_bus_in(const struct bus_msg *m) {
 	if (powerd_in(m))
 		return;
@@ -875,6 +914,10 @@ void ui_sdk_bus_in(const struct bus_msg *m) {
 			struct fw89_event ev = {.type = FW89_EV_SMS};
 			memcpy(&ev.u.sms.id, m->data, sizeof(ev.u.sms.id));
 			deliver(&ev);
+			if (!ev.u.sms.id) {
+				mailbox_room(fw89_sms_held());
+				return;
+			}
 			struct fw89_sms newest;
 			if (!fw89_sms_get(0, &newest) && newest.id == ev.u.sms.id && newest.unread) {
 				ui_status.message = true;
@@ -882,8 +925,11 @@ void ui_sdk_bus_in(const struct bus_msg *m) {
 				char name[64], text[160];
 				bool known = fw89_contact_find(newest.number, name, sizeof(name), NULL) > 0 &&
 				             fw89_sms_named(newest.id) == 0;
-				snprintf(text, sizeof(text), "%s%s%s", ui_tr("messages.received"), known ? "\n" : "",
-				        known ? name : "");
+				/* A sender without a name in the contacts: the number, or the name it sent. */
+				snprintf(text, sizeof(text), "%s\n%s", ui_tr("messages.received"),
+				        known               ? name
+				        : newest.number[0] ? newest.number
+				                           : ui_tr("ui.call_anonymous"));
 				ui_toast_show(text, FW89_ICON_ENVELOPE_SIMPLE);
 				ui_ring_message();
 			}

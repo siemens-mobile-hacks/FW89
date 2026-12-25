@@ -19,7 +19,8 @@
 enum input {
 	PLAIN,
 	PROSE,
-	SECRET
+	SECRET,
+	PHONE
 };
 
 struct prediction {
@@ -731,6 +732,14 @@ bool ui_editor_key(fw89_screen *s, const struct fw89_key *k) {
 			return true;
 		}
 	}
+	if (m->phone && (k->code == FW89_KC_HASH ||
+	                        (k->code == FW89_KC_STAR && k->type == FW89_KEY_LONG)))
+		return true; /* no letters: nothing to choose */
+	if (m->phone && d == 0 && k->type == FW89_KEY_LONG) {
+		mt_hold_plus(m);
+		redraw(s);
+		return true;
+	}
 	if (press && (d >= 0 || k->code == FW89_KC_STAR || k->code == FW89_KC_HASH))
 		e->selecting = false;
 	if (k->code == FW89_KC_HASH) {
@@ -858,7 +867,8 @@ static fw89_screen *push(
 		e->m.autocase = false;
 		mt_set_mode(&e->m, MT_LOWER);
 	}
-	if (def->digits)
+	e->m.phone = input == PHONE;
+	if (def->digits || e->m.phone)
 		mt_set_mode(&e->m, MT_DIGITS);
 	e->prose = input == PROSE && !def->digits && !def->fat_name && !ext;
 	e->m.multiline = e->prose;
@@ -884,4 +894,20 @@ fw89_screen *fw89_prose_push(fw89_app *app, const struct fw89_editor_def *def, v
 
 fw89_screen *fw89_secret_push(fw89_app *app, const struct fw89_editor_def *def, void *ctx) {
 	return push(app, def, ctx, SECRET);
+}
+
+fw89_screen *fw89_number_push(fw89_app *app, const struct fw89_editor_def *def, void *ctx) {
+	return push(app, def, ctx, PHONE);
+}
+
+int fw89_editor_text(fw89_screen *s, char *buf, size_t len) {
+	struct ui_editor *e = ed_of(s);
+	if (!e)
+		return -EINVAL;
+	close_word(e, true);
+	mt_commit(&e->m);
+	if (strlen(e->m.text) >= len)
+		return -ENOSPC;
+	strcpy(buf, e->m.text);
+	return 0;
 }

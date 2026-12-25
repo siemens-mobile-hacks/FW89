@@ -179,6 +179,7 @@ struct ui_status {
 	bool cpu;             /* the CPU widget is on (FW89_SYS_CPU_WIDGET) */
 	bool ram;             /* free RAM in the status bar (FW89_SYS_RAM_WIDGET) */
 	bool message;         /* one came since Messages was last in front */
+	bool message_full;    /* one waits for room in the mailbox (fw89_sms_held) */
 };
 extern struct ui_status ui_status;
 
@@ -442,6 +443,7 @@ struct ui_call {
 	uint32_t active_ms;  /* ui_ms() when it connected */
 	uint32_t duration_ms;
 	uint32_t frozen_ms;
+	bool handled;        /* the user answered or rejected it: not a missed call */
 	bool waiting;        /* dialled here, and the stack has not reported the call yet */
 	uint32_t dialled_ms; /* ui_ms() when it was dialled */
 };
@@ -458,6 +460,7 @@ fw89_screen *ui_dial_screen(void);
  * ui_call_key() passes them. */
 bool ui_call_takes_keys(void);
 bool ui_call_ringing(void); /* an incoming call waits for an answer */
+bool ui_call_live(void);    /* on the screen, and not over */
 void ui_call_key(const struct fw89_key *k);
 uint32_t ui_call_tick(void);
 /* app: the one in front, which the answer is shown over, or NULL from the dialler. */
@@ -622,6 +625,7 @@ enum ui_sysmodal {
 };
 /* The status bar's clock text (24 h or 12 h with AM/PM, as set). */
 void ui_clock_text(char *buf, size_t len);
+void ui_time_text(char *buf, size_t len, int hour, int min);
 /* Shared by the boot screen and About. */
 #define UI_FW_BASE_VERSION "FW89 0.1.0"
 #define UI_FW_VERSION UI_FW_BASE_VERSION "-dev"
@@ -652,8 +656,13 @@ void ui_charge_fault(void);
 void ui_toast_show(const char *text, uint16_t icon);
 /* An error over every screen until OK (fw89_error; doc/ui/README.md, "Errors"). */
 void ui_error_show(const char *text);
-/* The same for what isn't a failure. TITLE is a translation: not copied. */
+/* The phone switches off: the app in front saves what it would when it leaves. */
+void ui_app_pause_front(void);
+/* The same as an error for what isn't a failure. TITLE is a translation: not copied. */
 void ui_notice_show(const char *title, const char *text);
+/* The same, after a call, and in place of the one still unread with this title (a ui_tr() text). */
+void ui_notice_replace(const char *title, const char *text);
+bool ui_notice_unread(const char *title);
 bool ui_error_shown(void);
 void ui_error_close(void);
 void ui_error_key(const struct fw89_key *k);

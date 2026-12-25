@@ -136,6 +136,8 @@ status call=none number=
 status call=incoming number=+441234567890
 shot incoming-unknown
 status call=none
+expect home+error             # Missed
+key soft_right
 expect home
 
 # The dialler names the number, and keeps one it doesn't know.
@@ -167,6 +169,9 @@ expect contacts/contacts
 status call=incoming number=5550199
 shot incoming-added
 status call=none
+expect contacts/contacts+error
+shot missed-added
+key soft_right
 expect contacts/contacts
 key end
 expect home

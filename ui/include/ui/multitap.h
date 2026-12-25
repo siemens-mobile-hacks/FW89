@@ -30,6 +30,7 @@ struct mt {
 	uint8_t mode;  /* enum mt_mode */
 	uint8_t lang;  /* enum mt_lang */
 	bool fat;      /* refuse \ / : * ? " < > | */
+	bool phone;    /* a phone number: refuse all but digits, + * # */
 	bool multiline; /* takes a newline */
 	bool autocase;  /* a sentence starts with a capital */
 	bool manual;    /* MT_ONCE was asked for: a space or a cursor move keeps it */
@@ -50,6 +51,8 @@ bool mt_tick(struct mt *m, uint32_t now_ms);
 void mt_commit(struct mt *m);
 /* A held digit key: the digit itself in place of the letter being chosen. */
 void mt_hold_digit(struct mt *m, int digit);
+/* A held 0 at the start of a phone number: "+" in place of the 0 just typed. */
+void mt_hold_plus(struct mt *m);
 /* # as the stock steps (doc/ui/stock-t9.md, "The # key"): abc, Abc, then the same in the other
    method, 123, abc... Straight after a capital, abc goes to ABC. The caller clears m->cycling on
    any other key. */
