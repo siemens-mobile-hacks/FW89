@@ -224,6 +224,10 @@ endif()
 if(NOT FW89_RAMBOOT AND NOT FW89_SGOLD_SHELL)
 	set(FW89_DEC_LIBRARY ON)
 endif()
+# What installed packages link to stays at fixed addresses (tools/sdk/slots.py).
+if(NOT FW89_RAMBOOT AND NOT FW89_SGOLD_SHELL)
+	set(FW89_SLOTS ON)
+endif()
 if(FW89_RAMBOOT)
 	add_compile_definitions(FW89_RAMBOOT=1)
 	if(FW89_SGOLD_FULL)
@@ -327,8 +331,16 @@ endforeach()
 file(GLOB nuttx_libs CONFIGURE_DEPENDS "${NUTTX_EXPORT}/libs/*.a")
 list(SORT nuttx_libs)
 list(JOIN nuttx_libs "\" \"" nuttx_libs_quoted)
+# Images with an apps area keep what packages link to at fixed addresses (sdk/slots.txt).
+set(slots_link)
+set(slots_deps)
+if(FW89_SLOTS)
+	set(slots_deps "${FW89_ROOT}/tools/sdk/slots.py" "${FW89_ROOT}/sdk/slots.txt"
+		"${FW89_OUT}/sdk/exports.txt" "${FW89_OUT}/sdk/exports-firmware.txt")
+	set(slots_link "\"${FW89_PYTHON}\" \"${FW89_ROOT}/tools/sdk/slots.py\" link --out \"${FW89_OUT}/sdk/slots\" --ldscript \"${FW89_LDSCRIPT}\" --names \"${FW89_OUT}/sdk/exports.txt\" \"${FW89_OUT}/sdk/exports-firmware.txt\" --")
+endif()
 set(CMAKE_C_LINK_EXECUTABLE
-	"<CMAKE_C_COMPILER> <FLAGS> <CMAKE_C_LINK_FLAGS> <LINK_FLAGS> \"${NUTTX_HEAD_OBJ}\" <OBJECTS> -o <TARGET> -Wl,--start-group <LINK_LIBRARIES> \"${nuttx_libs_quoted}\" -Wl,--end-group")
+	"${slots_link} <CMAKE_C_COMPILER> <FLAGS> <CMAKE_C_LINK_FLAGS> <LINK_FLAGS> \"${NUTTX_HEAD_OBJ}\" <OBJECTS> -o <TARGET> -Wl,--start-group <LINK_LIBRARIES> \"${nuttx_libs_quoted}\" -Wl,--end-group")
 
 set(image fw89-${FW89_BOARD})
 add_executable(fw89_image)
@@ -345,7 +357,7 @@ set_target_properties(fw89_image PROPERTIES
 	OUTPUT_NAME ${image}
 	SUFFIX .elf
 	RUNTIME_OUTPUT_DIRECTORY "${FW89_OUT}"
-	LINK_DEPENDS "${FW89_LDSCRIPT};${NUTTX_HEAD_OBJ};${nuttx_libs}")
+	LINK_DEPENDS "${FW89_LDSCRIPT};${NUTTX_HEAD_OBJ};${nuttx_libs};${slots_deps}")
 target_link_options(fw89_image PRIVATE
 	-nostdlib -nostartfiles
 	-T${FW89_LDSCRIPT}

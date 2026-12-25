@@ -39,10 +39,15 @@ add_custom_target(fw89_sdk_api_check DEPENDS "${stamp}")
 # libc and POSIX and the SDK's) and sdk.json with the compiler flags.
 set(exports_c "${CMAKE_CURRENT_BINARY_DIR}/exports.c")
 set(sdk_out "${FW89_OUT}/sdk")
+set(slots_arg)
+if(FW89_SLOTS)
+	set(slots_arg --slots)
+endif()
 add_custom_command(OUTPUT "${exports_c}" "${sdk_out}/exports.txt" "${sdk_out}/exports-firmware.txt"
 	COMMAND "${CMAKE_COMMAND}" -E make_directory "${sdk_out}"
 	COMMAND "${FW89_PYTHON}" "${FW89_ROOT}/tools/sdk/gen_api_table.py" --exports-c "${exports_c}"
 		--exports-txt "${sdk_out}/exports.txt" --firmware-txt "${sdk_out}/exports-firmware.txt"
+		${slots_arg}
 	DEPENDS "${FW89_ROOT}/tools/sdk/gen_api_table.py" "${FW89_ROOT}/sdk/exports-libc.txt"
 		"${FW89_ROOT}/sdk/exports-firmware.txt" ${headers}
 	COMMENT "SDK export table" VERBATIM)
@@ -413,6 +418,9 @@ add_library(fw89_sdk_impl STATIC
 	${FW89_TLS_ROOTS_C}
 )
 add_dependencies(fw89_sdk_impl fw89_sdk_api_check)
+if(FW89_SLOTS)
+	target_compile_definitions(fw89_sdk_impl PRIVATE FW89_SLOTS)
+endif()
 target_include_directories(fw89_sdk_impl PUBLIC src PRIVATE . "${CMAKE_CURRENT_BINARY_DIR}")
 target_link_libraries(fw89_sdk_impl PUBLIC fw89_sdk PRIVATE fw89_settings fw89_safefile fw89_path
 	fw89_text fw89_bus fw89_audiod fw89_mediad fw89_platform fw89_java_core PRIVATE fw89_mbedtls

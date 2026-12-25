@@ -182,13 +182,16 @@ A move or relink changes each kept word in a copy of the record and writes the c
   version. Calls are direct, with no table lookup at run time.
 - **Shared structures carry versions.** A module is refused if it was built with a structure version
   the firmware doesn't accept for a function it calls.
-- **The core id** is an FNV hash of the core's export names and addresses. A record keeps the core
-  id and each provider's sequence number that it was linked against. If one differs, the record is
-  stale.
-- **After a new image,** the store relinks every stale record at the first start, as a job
+- **What makes a record stale:** at each start the store looks up every core function a module
+  imports and compares its address with the one in the record's veneer, and the structure versions
+  with the manifest's. A record is stale if one differs or a function is gone, or if a library it uses
+  has another sequence number than the one it was linked against. The header's core id is the constant
+  `APPSTORE_CORE`; records linked by cores that kept a hash of their exports there are relinked once.
+- **A new image seldom needs a relink:** the exports keep their addresses ([Fixed slots](#fixed-slots)).
+  When something did move, the store relinks the stale records at the first start, as a job
   ("Updating apps 3/8" with a bar). The phone stays usable, but no package opens until it is done.
   Relinking 17 records takes about 15 s in the emulator with the EL71's flash times (3.8 MiB
-  programmed). Practically every export moves between two builds, so no module can be skipped.
+  programmed).
 
 | State | Meaning |
 |---|---|
@@ -201,9 +204,47 @@ Install order is free, circular dependencies are refused, and the last install o
 
 **Firmware-only names.** `sdk/exports-firmware.txt` lists core functions that only FW89's own
 packages may import (`fw89pkg.py elf --firmware`, manifest `firmware=1`). They are internal and
-change with the core. **Known risk:** a firmware package from another build is relinked by name
-against the new core, and an internal structure that changed between the two builds isn't noticed.
+change with the core. **Known risk:** a firmware package from another build runs against the new core
+if its names are there, and an internal structure that changed between the two builds isn't noticed.
 Always flash the core with the packages of the same build.
+
+### Fixed slots
+
+`sdk/slots.txt` gives every function packages link to (the exports, and the stand-ins of
+`sdk/src/program.c` and `threads.c`) a slot: a place, a size and an instruction set that stay the same
+in every image. `tools/sdk/slots.py link` runs the image's link command and fills the slots:
+
+- **A function that fits its slot lives in it.** Packages call it directly.
+- **Any other has a jump in its slot** (`ldr pc, [pc, #-4]`): one that outgrew the slot or changed its
+  instruction set, one over 512 bytes, one the boot code needs at the image's start, and the compiler's
+  helpers that share a section. Calls inside the core don't use the jump.
+- **The slot of a function that is gone** returns `-ENOSYS`. The store doesn't let a package get that
+  far: the name isn't exported, so the package needs a rebuild.
+- After the link the tool checks every address in the ELF and deletes it if one is wrong.
+
+| Slots | Start |
+|---|---|
+| flash, SGOLD2 images | 0x10000 in the image (A0090000) |
+| flash, SGOLD images | 0x4000 in `.text` (A0844000) |
+| functions that run from SDRAM | the start of `.sdram_text` (A8000000) |
+
+A new slot has half the function's size to spare, at least 32 bytes, for the largest of the builds it
+was measured in, and starts on a cache line. RAM boots and the S66 shell have no apps area and no slots.
+
+**After adding an export** the build warns and gives it a provisional slot, and the host test
+`sdk.slots_check` fails. Build every image, debug and release, and record it:
+
+```
+tools/sdk/slots.py assign build/*/sdk/slots/slots.json
+```
+
+`assign` only appends. The file has a checksum, so a slot changed by hand stops the build.
+`slots.py report FILE` lists the functions that outgrew their slots. `assign --relayout` lays all of
+them out anew, which is allowed: every package on a phone is then relinked once, as names and
+relocations stay in the records.
+
+**What a fixed address doesn't cover:** a function whose parameters or behaviour change needs a new
+name; a public structure needs a new version.
 
 ## Running an installed module
 
@@ -447,8 +488,6 @@ against a shifted core, to test the relink.
 
 - The start of Java takes about 30 ms longer (114 ms against 83) since records keep
   relocation streams. The cause isn't known.
-- A relink could become rare with a table of fixed export addresses in the image, at the cost of one
-  jump per call into the core. Not done.
 - Evicting hot code when memory runs short isn't implemented.
 - **An internet store** doesn't exist. If it is built: the S66 and S65 have no network link; a file
   from the internet runs with full rights, so an index signed with a key kept off the server is

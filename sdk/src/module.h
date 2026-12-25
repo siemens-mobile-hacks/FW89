@@ -20,6 +20,15 @@ struct module *module_load(const char *path, int kind, char *why, size_t len, in
  * freed once they have ended, and the store writes only then. */
 void module_unload(struct module *m);
 
+/* FN's fixed slot (sdk/slots.txt), what packages link to; SLOT_OF(FN) before its use. */
+#ifdef FW89_SLOTS
+#define SLOT_OF(fn) extern char slot_##fn __asm__("fw89_slot_" #fn);
+#define SLOT(fn)    ((void *)&slot_##fn)
+#else
+#define SLOT_OF(fn)
+#define SLOT(fn) ((void *)(fn))
+#endif
+
 /* What a module's pthread_create and pthread_exit link to. */
 int module_thread_create(
         pthread_t *thread, const pthread_attr_t *attr, void *(*fn)(void *), void *arg);

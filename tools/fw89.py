@@ -567,12 +567,13 @@ def unpack_export(tree, logfile):
     return export
 
 
-def preprocess_ldscript(export, dest):
-    """The export carries the board's linker script unprocessed (it includes nuttx/config.h)."""
+def preprocess_ldscript(export, dest, slots=None):
+    """The export carries the board's linker script unprocessed (it includes nuttx/config.h).
+    SLOTS: where the fixed slots start in .text (tools/sdk/slots.py), None for an image without."""
     src = export / 'scripts/ld.script'
     tmp = dest.with_suffix('.new')
-    run([f'{CROSS}gcc', '-E', '-P', '-x', 'c', '-nostdinc', f'-I{export / "include"}', src, '-o',
-         tmp])
+    run([f'{CROSS}gcc', '-E', '-P', '-x', 'c', '-nostdinc', f'-I{export / "include"}',
+         *([f'-DFW89_SLOTS={slots:#x}'] if slots else []), src, '-o', tmp])
     if dest.exists() and filecmp.cmp(tmp, dest, shallow=False):
         tmp.unlink()
     else:
@@ -604,7 +605,9 @@ def build_export(out, board, cfg, gen, fresh, jobs, logfile, incremental):
     head = tree / 'head.o'
     if not head.exists() or not filecmp.cmp(nuttx / 'arch/arm/src/head.o', head, shallow=False):
         shutil.copyfile(nuttx / 'arch/arm/src/head.o', head)
-    ldscript = preprocess_ldscript(export, tree / 'ld.script')
+    # Images with an apps area; the S66's boot code in .text is smaller.
+    slots = None if RAM or board == 's66' else 0x4000 if board == 'sgold-132x176' else 0x10000
+    ldscript = preprocess_ldscript(export, tree / 'ld.script', slots)
 
     if incremental:
         stamp.write_text(json.dumps({'inputs': key, 'outputs': export_files(tree)}) + '\n')
@@ -1172,7 +1175,7 @@ def sgold_apps(image, packages):
     elf = image.with_suffix('.elf')
     version = re.search(r'FW89_API_VERSION_MAJOR (\d+).*?FW89_API_VERSION_MINOR (\d+)',
                         (ROOT / 'sdk/include/fw89/version.h').read_text(), re.S)
-    core, _ = appstore.core_description(elf, f'{version[1]}.{version[2]}')
+    core = appstore.core_description(elf, f'{version[1]}.{version[2]}')
     data = bytearray(b'\xff' * size)
     if packages:
         print(appstore.install(data, start, [(start, usable, block, False)], core,
@@ -1211,7 +1214,7 @@ def write_apps_image(flashmap, img, pattern, flash, packages=(), shift=0):
             raise BuildError(f'{elf}: the core ELF is needed to install packages')
         version = re.search(r'FW89_API_VERSION_MAJOR (\d+).*?FW89_API_VERSION_MINOR (\d+)',
                             (ROOT / 'sdk/include/fw89/version.h').read_text(), re.S)
-        core, _ = appstore.core_description(elf, f'{version[1]}.{version[2]}')
+        core = appstore.core_description(elf, f'{version[1]}.{version[2]}')
     runs = apps_image.apps_runs(spans)
     if len(runs) > 1 and '{n}' not in pattern:
         raise BuildError(f'{pattern}: the apps area is {len(runs)} files, name them with {{n}}')

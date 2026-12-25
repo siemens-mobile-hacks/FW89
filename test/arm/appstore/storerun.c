@@ -4,7 +4,7 @@
  * on by commands:
  *
  *   storerun [--core-id N] [--core VERSION] [--cut N] [--late] [--no-blank] [--relink]
- *            [--readonly K] [--head N] IMAGE COMMAND [, COMMAND]... | @FILE
+ *            [--readonly K] [--head N] [--fixed] [--app-abi N] IMAGE COMMAND [, COMMAND]... | @FILE
  *     install FILE.elf [BUNDLE] | res BUNDLE NAME=FILE... | uninstall NAME | list | relink
  *     | compact | replacing BUNDLE... | space | run NAME [ARGS...] | title NAME | users NAME[.pkg89]
  *     | uninstall-users NAME[.pkg89] | open NAME | call NAME [ARGS...] (its main, while open)
@@ -18,7 +18,9 @@
  * the phone's CPU and run under qemu-arm with newlib's semihosting, the area, the data window and
  * the hot window are executable arenas at their own addresses, and "run" opens a module and calls
  * its main(argc, argv): "exit N". The core is a few newlib functions and the test functions of
- * test/arm/elfload; --core-id 2 is a core update that moves core_value and core_add. --head N: the
+ * test/arm/elfload; --core-id 2 is a core update that moves core_value and core_add. With --fixed
+ * the store isn't told of it, as on the phone (APPSTORE_CORE): it has to see what moved. --app-abi
+ * N: the core takes struct fw89_app_def's version N alone. --head N: the
  * first span starts N bytes later (whole blocks), as when a larger image takes the area's head on
  * the EL71 (image_into_apps); writes below it are an error.
  *
@@ -677,7 +679,7 @@ static int command(struct appstore *s, int argc, char **argv) {
 
 int main(int argc, char **argv) {
 	int i = 1;
-	bool relink = false, has_blank = true;
+	bool relink = false, has_blank = true, fixed = false;
 	for (; i < argc && argv[i][0] == '-'; i++) {
 		if (!strcmp(argv[i], "--core-id") && i + 1 < argc)
 			core_id = (uint32_t)atoi(argv[++i]);
@@ -685,6 +687,10 @@ int main(int argc, char **argv) {
 			core_version = argv[++i];
 		else if (!strcmp(argv[i], "--cut") && i + 1 < argc)
 			cut = atol(argv[++i]);
+		else if (!strcmp(argv[i], "--fixed"))
+			fixed = true;
+		else if (!strcmp(argv[i], "--app-abi") && i + 1 < argc)
+			abi[0].version = abi[0].min = (unsigned)atoi(argv[++i]);
 		else if (!strcmp(argv[i], "--late"))
 			late = true;
 		else if (!strcmp(argv[i], "--no-blank"))
@@ -742,7 +748,7 @@ int main(int argc, char **argv) {
 	        .erase = erase,
 	        .blank = has_blank ? blank : NULL};
 	struct appstore_env env = {.core_version = core_version,
-	        .core_id = core_id,
+	        .core_id = fixed ? APPSTORE_CORE : core_id,
 	        .resolve_core = resolve_core,
 	        .abi = abi,
 	        .abi_count = 1,

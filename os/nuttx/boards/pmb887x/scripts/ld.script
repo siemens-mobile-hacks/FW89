@@ -171,6 +171,15 @@ SECTIONS
 		. = 0xFE00;
 		KEEP(*(.fw89.bootsvc_fe00))
 #endif
+#ifdef FW89_SLOTS
+		/*
+		 * What packages link to, each function at the place sdk/slots.txt gives it, the same in
+		 * every image (tools/sdk/slots.py, doc/apps-store.md "Fixed slots"). Moving this start
+		 * has every installed package linked again. The code above has to end before it.
+		 */
+		. = FW89_SLOTS;
+		INCLUDE slots-flash.ld
+#endif
 #if defined(CONFIG_FW89_RAMBOOT) && !defined(CONFIG_PMB887X_SGOLD_DIAG)
 		/* fw89_rom_mount registers the paged MIDP data from the start-up thread. */
 		*libboard.a:fw89_rom.o(.text .text.* .rodata .rodata.*)
@@ -255,6 +264,9 @@ SECTIONS
 	 * has copied it (D111); the copy cleans and invalidates it by cache line. */
 	.sdram_text : ALIGN(4096) {
 		_ssdram_text = ABSOLUTE(.);
+#ifdef FW89_SLOTS
+		INCLUDE slots-sdram.ld
+#endif
 		SDRAM_TEXT(SDRAM_TEXT_INPUT)
 		. = ALIGN(4096);
 		_esdram_text = ABSOLUTE(.);
