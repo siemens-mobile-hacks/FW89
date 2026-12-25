@@ -162,6 +162,10 @@ void fw89_storage_progress(unsigned *done, unsigned *total, enum fw89_storage_ph
 void sdk_media_close_index(void) {
 }
 
+/* Not the PC's: on a busy one it takes minutes. */
+void sync(void) {
+}
+
 void mediad_stop(void) {
 }
 

@@ -1439,7 +1439,7 @@ static struct {
 static char g_ran[APPSTORE_NAME_MAX + 1];
 static int g_ran_kind;
 
-#define CLOSE_MAX 16
+#define CLOSE_MAX 40 /* over the UI's APP_MAX: every app and program that can run */
 
 /* --- Install and uninstall --------------------------------------------------------------------- */
 
@@ -1988,7 +1988,7 @@ static unsigned users_of(const char *arg, const struct appstore_module **out, un
 
 unsigned fw89_store_users(const char *arg, char *list, size_t len) {
 	const struct appstore_module *m[CLOSE_MAX];
-	char names[CLOSE_MAX][48];
+	static char names[CLOSE_MAX][48]; /* not on the UI's stack */
 	unsigned n = 0, k = 0;
 	if (len)
 		list[0] = 0;
@@ -2845,7 +2845,7 @@ unsigned fw89_store_job_closed(char *line, size_t len) {
 unsigned fw89_store_close_note(char *text, size_t len) {
 	char names[352];
 	const struct appstore_module *r[CLOSE_MAX];
-	char found[CLOSE_MAX][APPSTORE_NAME_MAX + 1];
+	static char found[CLOSE_MAX][APPSTORE_NAME_MAX + 1]; /* not on the UI's stack */
 	unsigned n = 0, mask = 0;
 	if (enter()) {
 		n = any_running(r, CLOSE_MAX);

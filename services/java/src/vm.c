@@ -120,7 +120,11 @@ static bool siemens_platform;
 static int run(const jchar *classpath, const char *main, bool midlet, char *argv[]) {
 	int code;
 
-	size_t heap = midlet ? java_heap_capacity(BODY_STACK_BYTES, heap_probe) : JAVA_HEAP_BYTES;
+	size_t heap = JAVA_HEAP_BYTES;
+	if (midlet)
+		heap = java_heap_capacity(BODY_STACK_BYTES, heap_probe);
+	else if (!heap_probe(heap).free_bytes)
+		heap = 0;
 	if (!heap) {
 		static const char message[] = "Not enough memory to start Java. Close other apps.\n";
 		java_output_write(message, sizeof(message) - 1);
