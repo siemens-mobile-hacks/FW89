@@ -1,0 +1,24 @@
+SPDX-License-Identifier: Apache-2.0
+FW89 patch for NuttX 13.1.1 (third_party/nuttx), applied by tools/fw89.py to the NuttX build
+copy; the submodule stays unmodified (doc/decisions.md D28, doc/development.md "NuttX patches").
+
+sched: debug builds tell the architecture each context switch, for the threads' exact run times.
+
+Why: the CPU load that NuttX samples at the tick misses threads that wake at a tick and are done
+before the next one, as all of the audio path does.
+
+diff --git a/sched/sched/nxsched_checkstackoverflow.c b/sched/sched/nxsched_checkstackoverflow.c
+--- a/sched/sched/nxsched_checkstackoverflow.c
++++ b/sched/sched/nxsched_checkstackoverflow.c
+@@ -70,5 +70,11 @@
+ 
+ void nxsched_checkstackoverflow(FAR struct tcb_s *tcb)
+ {
++#ifdef CONFIG_SCHED_CPULOAD_EXTCLK
++  extern void up_thread_ran(FAR struct tcb_s *tcb);
++
++  up_thread_ran(tcb);
++#endif
++
+ #if (CONFIG_STACKCHECK_MARGIN == 0)
+   /* Strict stack pointer check:

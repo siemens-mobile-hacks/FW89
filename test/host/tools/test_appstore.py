@@ -505,6 +505,59 @@ class AppStore(unittest.TestCase):
         self.assertIn(('user', '1.0', 'waiting mylib'), modules(out))
         self.assertIn('pad2 p 3 0', out)
 
+    def test_compaction_tries_other_windows(self):
+        """The window with the least in it may hold a module that fits nowhere else."""
+        img = self.image('other-window')
+
+        def pad(name, size):
+            return self.build(name, 'pad.c', defines=[f'-DNAME="{name}"', f'-DPAD={size}'])
+        waiting = self.build('tight-user', 'user.c', defines=['-DUSER_NEEDS="1.2"', '-DPAD=100'],
+                             opts=['--lib', self.lib()])
+        args = []
+        for i in range(3):
+            args += ['install', pad(f'tight{i}', 40000), ',']
+        args += ['install', pad('hole', 40000), ',', 'install', waiting, ',',
+                 'install', pad('broad', 73000), ',', 'uninstall', 'hole', ',', 'list']
+        out = self.ok(img, *args)
+        self.assertEqual(len(modules(out)), 5, out)
+        out = self.ok(img, 'install', pad('both', 109000), ',', 'list', ',', 'run', 'tight0',
+                      ',', 'run', 'broad', ',', 'run', 'both')
+        self.assertIn('install 0: both 1.0 installed', out)
+        for name in ('tight0', 'broad', 'both'):
+            self.assertIn(f'{name} {name[0]} 3 0', out)
+
+    def test_replacing_frees_old_copies(self):
+        """Packages installed again may give up their old copies at once, when there's no room."""
+        full = self.image('replacing')
+        lib = self.lib()
+        first = ['install', lib, ',']
+        for i in range(5):
+            first += ['install', self.build(f'full{i}', 'pad.c',
+                                            defines=[f'-DNAME="full{i}"', '-DPAD=56000']), ',']
+        self.ok(full, *first, 'list')
+        big = [self.build(f'full{i}-new', 'pad.c', defines=[f'-DNAME="full{i}"', '-DPAD=100000'])
+               for i in (0, 1)]
+        kept = [('full2', '1.0', 'ready'), ('full3', '1.0', 'ready'), ('full4', '1.0', 'ready'),
+                ('mylib', '1.5', 'ready')]
+        alone = self.image('replacing-alone')
+        shutil.copy(full, alone)
+        out = self.ok_or_not(alone, 'install', big[0], ',', 'list')
+        self.assertIn("install -28: full0 doesn't fit", out)
+        self.assertIn(('full0', '1.0', 'ready'), modules(out))
+        out = self.ok(full, 'replacing', 'full0', 'full1', ',', 'install', big[0], ',', 'list', ',',
+                      'run', 'full0')
+        self.assertIn('install 0: full0 1.0 installed', out)
+        self.assertEqual(modules(out), [('full0', '1.0', 'ready')] + kept)
+        self.assertIn('full0 f 3 0', out)
+        # Never for one that can't fit even so.
+        huge = self.build('full2-huge', 'pad.c', defines=['-DNAME="full2"', '-DPAD=400000'])
+        out = self.ok_or_not(full, 'replacing', 'full2', ',', 'install', huge, ',', 'list')
+        self.assertIn('install -28', out)
+        self.assertIn(('full2', '1.0', 'ready'), modules(out))
+
+    def ok_or_not(self, image, *args):
+        return self.store(image, *args).stdout
+
     def test_bundle_rules_and_files(self):
         img = self.image('bundle')
         textlib = self.build('textlib', 'textlib.c')

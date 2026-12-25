@@ -148,6 +148,57 @@ size_t logfmt_run(
 	return o;
 }
 
+/* "YYYY-MM-DD HH:MM:SS up=S.mmm ": the text after it, or NULL. */
+static const char *after_stamp(const char *s, const char *end, uint32_t *up_ms) {
+	static const char form[] = "dddd-dd-dd dd:dd:dd up=";
+	uint32_t ms = 0;
+	unsigned decimals = 0;
+	bool point = false;
+
+	for (const char *f = form; *f; f++, s++)
+		if (s >= end || (*f == 'd' ? *s < '0' || *s > '9' : *s != *f))
+			return NULL;
+	for (; s < end && ((*s >= '0' && *s <= '9') || (*s == '.' && !point)); s++) {
+		if (*s == '.') {
+			point = true;
+			continue;
+		}
+		ms = ms * 10 + (uint32_t)(*s - '0');
+		decimals += point;
+	}
+	if (s >= end || *s != ' ' || decimals != 3)
+		return NULL;
+	*up_ms = ms;
+	return s + 1;
+}
+
+enum logtail logtail_read(const char *s, size_t n, uint32_t *up_ms) {
+	/* powerd's line before it saves everything, for a switch-off and a restart */
+	static const char off[] = "powerd: sync\n";
+	const char *end = s + n;
+	enum logtail got = LOGTAIL_NONE;
+	uint32_t last = 0;
+
+	while (s < end) {
+		uint32_t up;
+		const char *next = memchr(s, '\n', (size_t)(end - s));
+		next = next ? next + 1 : end;
+		const char *text = after_stamp(s, next, &up);
+		if (text) {
+			bool is_off = (size_t)(next - text) == sizeof(off) - 1 && !memcmp(text, off, sizeof(off) - 1);
+			/* A run whose lines follow another's switch-off starts at a lower uptime. */
+			if (is_off)
+				got = LOGTAIL_OFF;
+			else if (got == LOGTAIL_NONE || up < last)
+				got = LOGTAIL_CUT;
+			last = up;
+		}
+		s = next;
+	}
+	*up_ms = last;
+	return got;
+}
+
 uint32_t logring_crc32(uint32_t crc, const void *data, size_t n) {
 	const uint8_t *p = data;
 

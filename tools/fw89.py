@@ -41,7 +41,8 @@ gen/ its own flashmap.json, with the image's board.h and board.c, for flash, run
 The EL71 and E71 share sgold2-240x320 in the same way. Every fw89 image and RAM payload carries
 the DSP startup stream of FW89_AUDIO_<PHONE> or FW89_FULLFLASH_<PHONE>, checked against the
 board's hashes (tools/dsp_bundle.py, D12), and the phone's other stock data (temperature
-table, audio script, MIDI bank, SRT tones; tools/embedded_audio.py): FW89 never reads them from
+table, audio script, MIDI bank, SRT tones: tools/embedded_audio.py; Bluetooth start commands:
+tools/bt_script.py): FW89 never reads them from
 the phone's flash (D124). A fullflash without accepted data, or no fullflash for one of the
 image's phones, fails the build, naming FW89_FULLFLASH_<PHONE>. nsh, bare
 and the RAM payloads are built per phone, with board data of their own (build/<board>-nsh/gen,
@@ -678,6 +679,14 @@ def build_fw89(board, debug, fresh, jobs):
             dsp_bundle.generate(phones_of(board), gen, log, required=True)
         except (OSError, ValueError) as exc:
             raise BuildError(f'{board} DSP stream: {exc}') from exc
+        if __package__:
+            from . import bt_script
+        else:
+            import bt_script
+        try:
+            bt_script.generate(phones_of(board), gen, log)
+        except (OSError, ValueError) as exc:
+            raise BuildError(f'{board} Bluetooth start commands: {exc}') from exc
         try:
             camera = runpy.run_path(str(Path(__file__).parent / 're' / 'stock_camera.py'))
             camera['generate'](phones_of(board), gen, log)

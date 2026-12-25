@@ -14,10 +14,10 @@
 
 #define OSC_HZ 26000000u
 
-/* The BSP USB example's 104 MHz PLL. Set it once from SRAM before
- * switching the CPU and memory buses to it (doc/hw/usb.md). */
-#define PLL_NDIV 7
-#define PLL_MDIV 1
+/* PLL 26 MHz x (NDIV + 1) / (MDIV + 1) = 104 MHz, the stock's own ratio (doc/hw/clocks.md
+ * "For FW89"). */
+#define PLL_NDIV 3
+#define PLL_MDIV 0
 
 /* Stock phases. USB changes phase 4 under the card lock. */
 #define PHASE(n, k1, k2) \

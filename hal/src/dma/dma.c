@@ -176,3 +176,52 @@ int hal_dma_fill2d(void *dst, size_t dst_stride, uint32_t pattern, size_t row_by
 bool hal_dma_busy(void) {
 	return xfer.busy;
 }
+
+_Static_assert(MCI_DMA_RX_REQUEST == USART1_DMA_TX_REQUEST, "one line for both");
+
+/* Longer than USART1's driver keeps a frame that doesn't move (hal/src/usart/bt_uart.c). */
+#define LINE_WAIT_MS 500u
+
+static struct {
+	volatile bool card, usart1;
+	bool ready;
+	hal_sem_t freed;
+} line;
+
+static void line_select(uint32_t select) {
+	SCU_DMARS = (SCU_DMARS & ~BIT(MCI_DMA_RX_REQUEST)) | (select << MCI_DMA_RX_REQUEST);
+}
+
+bool hal_dma_card_rx_take(void) {
+	if (!line.ready) {
+		hal_sem_init(&line.freed, 0);
+		line.ready = true;
+	}
+	line.card = true; /* no new frame takes it */
+	while (line.usart1 && hal_sem_timedwait(&line.freed, LINE_WAIT_MS))
+		;
+	hal_irqstate_t flags = hal_irq_save();
+	line.card = !line.usart1;
+	if (line.card)
+		line_select(MCI_DMA_RX_SELECT);
+	hal_irq_restore(flags);
+	return line.card;
+}
+
+void hal_dma_card_rx_give(void) {
+	line.card = false;
+}
+
+bool hal_dma_usart1_tx_take(void) {
+	if (line.card)
+		return false;
+	line_select(USART1_DMA_TX_SELECT);
+	line.usart1 = true;
+	return true;
+}
+
+void hal_dma_usart1_tx_give(void) {
+	line.usart1 = false;
+	if (line.card)
+		hal_sem_post(&line.freed);
+}

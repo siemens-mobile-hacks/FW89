@@ -8,8 +8,10 @@ int avdtp_command(const uint8_t *in, size_t n, uint8_t out[20], bool media);
 int avdtp_refuse(const uint8_t *p, uint8_t *out);
 bool avdtp_open(void);
 int avdtp_packet(uint8_t *out, size_t mtu);
-/* Whether avdtp_packet() has something to work on. */
-bool avdtp_pending(void);
+/* The time in ms until avdtp_packet() has something to work on, or UINT_MAX. */
+unsigned avdtp_wait(void);
+/* The controller had no buffer for a packet during this time. */
+void avdtp_starved(unsigned ms);
 void avdtp_reset(void);
 
 struct avdtp_client {
@@ -23,9 +25,11 @@ int avdtp_start(struct avdtp_client *client, uint8_t *out);
 /* A zero-length response means open media if requested, otherwise streaming. */
 int avdtp_response(struct avdtp_client *client, const uint8_t *p, size_t n, uint8_t *out);
 
-void avdtp_format(unsigned *rate, bool *aac);
+/* Of the stream that plays; leaves them alone without one. kbps: what goes out now, 0 unknown. */
+void avdtp_format(unsigned *rate, bool *aac, unsigned *kbps);
 
-/* Up to 18 bytes for RegisterNotification. */
-int avrcp_poll_volume(uint8_t *out);
+enum { AVRCP_REPLY = 24 };
+/* What the phone has to say to the sink, up to AVRCP_REPLY bytes. */
+int avrcp_poll(uint8_t *out);
 void avrcp_closed(void);
-int avrcp_command(const uint8_t *p, size_t n, uint8_t out[11]);
+int avrcp_command(const uint8_t *p, size_t n, uint8_t out[AVRCP_REPLY]);

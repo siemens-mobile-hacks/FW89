@@ -10,6 +10,7 @@
 #include <hal/bluetooth.h>
 #include <hal/boot.h>
 #include <hal/clk32.h>
+#include <hal/dma.h>
 #include <hal/gpio.h>
 #include <hal/os.h>
 #include <hal/pmic.h>
@@ -38,10 +39,16 @@ void hal_clk32_release(void) {
 #if FW89_IMAGE_HAS_EL71 || FW89_IMAGE_HAS_S75
 #define BT_BAUD       115200u
 #define FIFO_SIZE     8u
+#define TX_TRIGGER    2u /* a TX interrupt or DMA request comes at this level or below */
 #define RX_SIZE       1024u
 #define RESET_LOW     0x02u
 #define RESET_HIGH    (RESET_LOW | D1094XX_OUTPORT_CONTROL_LEVEL)
 #define STALL_US      250000u
+#define SLICE_MS      60u /* the largest frame takes 31 ms at 115200 */
+#define DMA_CH        3
+#define DMA_IRQ       VIC_DMAC_CH3_IRQ
+#define DMA_MIN       64u /* shorter frames aren't worth the set-up */
+#define DMA_PREFETCH  16u /* the channel's own FIFO */
 
 static const uint8_t pins[] = {FW89_GPIO_BT_RX, FW89_GPIO_BT_TX, FW89_GPIO_BT_RTS, FW89_GPIO_BT_CTS};
 static uint32_t saved[sizeof(pins)];
@@ -54,6 +61,10 @@ static hal_sem_t wake, tx_done;
 static const uint8_t *tx_data;
 static volatile size_t tx_left;
 static bool tx_irq_ok;
+/* A failure clears dma_ok until the next open. dma_banned lasts until the phone restarts. */
+static bool dma_ok, dma_banned, dma_seen;
+static volatile bool dma_busy;
+static uint32_t dma_frames;
 static volatile unsigned wanted;
 static int fault;
 static uint32_t received, sent, fault_con, refills;
@@ -74,7 +85,7 @@ static uint8_t reply_due;
 static volatile bool writing;
 static bool pin_armed, pin_woke;
 static uint32_t peer_since, pin_received, baud_now;
-static uint32_t peer_sleeps, peer_wakes, host_wakes;
+static uint32_t peer_sleeps, peer_wakes, host_wakes, host_retries;
 
 static void outport(char out[16]) {
 	uint8_t v;
@@ -91,8 +102,9 @@ void hal_bt_dump(const char *why) {
 	hal_log(HAL_LOG_ERR, "bt: dump %s active=%d fault=%d fault_con=%08lx rx=%lu tx=%lu ring=%u outport=%s",
 	        why, active, fault, (unsigned long)fault_con, (unsigned long)received,
 	        (unsigned long)sent, head - tail, pmic);
-	hal_log(HAL_LOG_ERR, "bt: controller state=%d sleeps=%lu wakes=%lu host_wakes=%lu due=%02x", peer,
-	        (unsigned long)peer_sleeps, (unsigned long)peer_wakes, (unsigned long)host_wakes, reply_due);
+	hal_log(HAL_LOG_ERR, "bt: controller state=%d sleeps=%lu wakes=%lu host_wakes=%lu retries=%lu due=%02x", peer,
+	        (unsigned long)peer_sleeps, (unsigned long)peer_wakes, (unsigned long)host_wakes,
+	        (unsigned long)host_retries, reply_due);
 	hal_log(HAL_LOG_ERR, "bt: usart1 clc=%08lx id=%08lx con=%08lx bg=%08lx fdv=%08lx fstat=%08lx",
 	        (unsigned long)USART_CLC(USART1), (unsigned long)USART_ID(USART1),
 	        (unsigned long)USART_CON(USART1), (unsigned long)USART_BG(USART1),
@@ -224,6 +236,30 @@ static void transmit_irq(int irq, void *arg) {
 		USART_IMSC(USART1) &= ~USART_IMSC_TX;
 		send_reply();
 	}
+}
+
+static uint32_t dma_left(void) {
+	return DMAC_CH_CONTROL(DMA_CH) & DMAC_CH_CONTROL_TRANSFER_SIZE;
+}
+
+/* IRQs masked. */
+static void dma_release(void) {
+	DMAC_TC_CLEAR = BIT(DMA_CH);
+	DMAC_ERR_CLEAR = BIT(DMA_CH);
+	dma_busy = false;
+	hal_dma_usart1_tx_give();
+}
+
+static void dma_irq(int irq, void *arg) {
+	(void)irq;
+	(void)arg;
+	if (!dma_busy || !(DMAC_RAW_TC_STATUS & BIT(DMA_CH))) {
+		DMAC_TC_CLEAR = BIT(DMA_CH);
+		return;
+	}
+	USART_DMAE(USART1) = 0;
+	dma_release();
+	hal_sem_post(&tx_done);
 }
 
 static void receive_irq(int irq, void *arg) {
@@ -358,7 +394,7 @@ static void setup(uint32_t rate) {
 	USART_RXFCON(USART1) = USART_RXFCON_RXFEN | USART_RXFCON_RXFFLU |
 	                       (1u << USART_RXFCON_RXFITL_SHIFT);
 	USART_TXFCON(USART1) = USART_TXFCON_TXFEN | USART_TXFCON_TXFFLU |
-	                       (2u << USART_TXFCON_TXFITL_SHIFT);
+	                       (TX_TRIGGER << USART_TXFCON_TXFITL_SHIFT);
 	USART_FCCON(USART1) = USART_FCCON_CTSEN | USART_FCCON_RTSEN |
 	                      (3u << USART_FCCON_RTS_TRIGGER_SHIFT);
 	rx_pin(GPIO_IS_ALT0);
@@ -375,9 +411,12 @@ static void setup(uint32_t rate) {
 void hal_bt_close(void) {
 	if (!active)
 		return;
-	hal_log(HAL_LOG_INFO, "bt: close rx=%lu tx=%lu tx_refills=%lu sleeps=%lu wakes=%lu host_wakes=%lu",
+	hal_log(HAL_LOG_INFO,
+	        "bt: close rx=%lu tx=%lu tx_refills=%lu tx_dma=%lu sleeps=%lu wakes=%lu host_wakes=%lu "
+	        "retries=%lu",
 	        (unsigned long)received, (unsigned long)sent, (unsigned long)refills,
-	        (unsigned long)peer_sleeps, (unsigned long)peer_wakes, (unsigned long)host_wakes);
+	        (unsigned long)dma_frames, (unsigned long)peer_sleeps, (unsigned long)peer_wakes,
+	        (unsigned long)host_wakes, (unsigned long)host_retries);
 	hal_irqstate_t flags = hal_irq_save();
 	active = false;
 	pin_armed = false;
@@ -385,6 +424,7 @@ void hal_bt_close(void) {
 	hal_exti_detach(WAKE_LINE);
 	hal_irq_disable(VIC_USART1_RX_IRQ);
 	hal_irq_disable(VIC_USART1_TX_IRQ);
+	hal_irq_disable(DMA_IRQ);
 	USART_IMSC(USART1) = 0;
 	if (hal_pmic_write(D1094XX_OUTPORT_CONTROL, RESET_LOW) < 0)
 		hal_log(HAL_LOG_ERR, "bt: controller reset failed");
@@ -396,6 +436,24 @@ void hal_bt_close(void) {
 	hal_sem_destroy(&wake);
 	hal_sem_destroy(&tx_done);
 	hal_sem_destroy(&peer_awake);
+}
+
+/* The set-up of the bsp's unit/usart/usart.c, run on real phones: byte-wide single transfers on
+ * AHB1. TransferSize then counts the bytes USART1 has taken (doc/hw/dma.md). */
+static void dma_open(void) {
+	dma_ok = tx_irq_ok && !dma_banned && !(DMAC_EN_CHAN & BIT(DMA_CH)) &&
+	         hal_irq_attach(DMA_IRQ, dma_irq, NULL) == 0;
+	if (!dma_ok) {
+		hal_log(HAL_LOG_WARN, "bt: tx without dma");
+		return;
+	}
+	USART_DMAE(USART1) = 0;
+	DMAC_CONFIG |= DMAC_CONFIG_ENABLE;
+	DMAC_CH_CONFIG(DMA_CH) = 0;
+	DMAC_TC_CLEAR = BIT(DMA_CH);
+	DMAC_ERR_CLEAR = BIT(DMA_CH);
+	hal_irq_set_prio(DMA_IRQ, HAL_IRQ_PRIO_DEFAULT);
+	hal_irq_enable(DMA_IRQ);
 }
 
 int hal_bt_open(void) {
@@ -448,12 +506,13 @@ int hal_bt_open(void) {
 	setup(rate);
 	head = tail = 0;
 	fault = 0;
-	fault_con = received = sent = refills = 0;
+	fault_con = received = sent = refills = dma_frames = 0;
+	dma_seen = false;
 	peer = AWAKE;
 	memset(&h4, 0, sizeof(h4));
 	reply_due = 0;
 	writing = pin_armed = pin_woke = kicked = false;
-	peer_sleeps = peer_wakes = host_wakes = pin_received = 0;
+	peer_sleeps = peer_wakes = host_wakes = host_retries = pin_received = 0;
 	baud_now = BT_BAUD;
 	hal_sem_init(&peer_awake, 0);
 	hal_sem_init(&wake, 0);
@@ -491,6 +550,7 @@ int hal_bt_open(void) {
 		hal_irq_enable(VIC_USART1_TX_IRQ);
 	else
 		hal_log(HAL_LOG_WARN, "bt: tx irq unavailable, polling");
+	dma_open();
 	return 0;
 }
 
@@ -505,6 +565,7 @@ static int begin_write(void) {
 		} else if (i < WAKE_TRIES) {
 			peer = WAKING;
 			host_wakes++;
+			host_retries += i > 0;
 			USART_TXB(USART1) = WAKE_IND;
 		}
 		hal_irq_restore(flags);
@@ -536,20 +597,136 @@ int hal_bt_write(const uint8_t *data, size_t size, bool use_irq) {
 	return rc;
 }
 
+static int stalled(size_t at, size_t size) {
+	hal_log(HAL_LOG_ERR, "bt: tx stalled at byte %u of %u", (unsigned)at, (unsigned)size);
+	hal_bt_dump("tx");
+	return fault = -EIO;
+}
+
+static size_t unsent(bool dma) {
+	return dma ? dma_left() : tx_left;
+}
+
+/* Until the interrupt has finished the frame. The controller may hold CTS off for up to STALL_US.
+ * False: that has passed, or nothing moves although CTS is on. */
+static bool wait_sent(bool dma) {
+	uint32_t since = hal_stm_us();
+	size_t left = unsent(dma);
+	while (!hal_sem_timedwait(&tx_done, SLICE_MS)) {
+		bool cts = USART_FCSTAT(USART1) & USART_FCSTAT_CTS;
+		if (cts) /* it may have come just now */
+			hal_msleep(1);
+		size_t n = unsent(dma);
+		uint32_t t = hal_stm_us();
+		if (n == left && (cts || t - since >= STALL_US))
+			return false;
+		if (n != left)
+			since = t;
+		left = n;
+	}
+	return true;
+}
+
+/* False: the card has the request line, or the FIFO has no room for a request left over. */
+static bool dma_start(const uint8_t *data, size_t size) {
+	hal_dcache_clean(data, size);
+	hal_irqstate_t flags = hal_irq_save();
+	bool ok = tx_level() <= FIFO_SIZE / 2 && hal_dma_usart1_tx_take();
+	if (ok) {
+		dma_busy = true;
+		DMAC_TC_CLEAR = BIT(DMA_CH);
+		DMAC_ERR_CLEAR = BIT(DMA_CH);
+		DMAC_CH_SRC_ADDR(DMA_CH) = (uint32_t)(uintptr_t)data;
+		DMAC_CH_DST_ADDR(DMA_CH) = (uint32_t)(uintptr_t)&USART_TXB(USART1);
+		DMAC_CH_LLI(DMA_CH) = 0;
+		DMAC_CH_CONTROL(DMA_CH) = size | DMAC_CH_CONTROL_SB_SIZE_SZ_1 |
+		                          DMAC_CH_CONTROL_DB_SIZE_SZ_1 | DMAC_CH_CONTROL_S_WIDTH_BYTE |
+		                          DMAC_CH_CONTROL_D_WIDTH_BYTE | DMAC_CH_CONTROL_S_AHB1 |
+		                          USART1_DMA_TX_AHB | DMAC_CH_CONTROL_SI | DMAC_CH_CONTROL_I;
+		DMAC_CH_CONFIG(DMA_CH) = (USART1_DMA_TX_REQUEST << DMAC_CH_CONFIG_DST_PERIPH_SHIFT) |
+		                         DMAC_CH_CONFIG_FLOW_CTRL_MEM2PER | DMAC_CH_CONFIG_INT_MASK_ERR |
+		                         DMAC_CH_CONFIG_INT_MASK_TC | DMAC_CH_CONFIG_ENABLE;
+		USART_DMAE(USART1) = USART_DMAE_TX;
+	}
+	hal_irq_restore(flags);
+	return ok;
+}
+
+/* The bytes USART1 has taken, or -EIO if the channel's registers don't agree about them. */
+static int dma_stop(const uint8_t *data, size_t size) {
+	hal_irqstate_t flags = hal_irq_save();
+	if (!dma_busy) { /* completion raced the timeout */
+		hal_irq_restore(flags);
+		hal_sem_timedwait(&tx_done, 0);
+		return (int)size;
+	}
+	USART_DMAE(USART1) = 0;
+	hal_udelay(2); /* a request already taken ends */
+	uint32_t before = dma_left(), config = DMAC_CH_CONFIG(DMA_CH), error = DMAC_RAW_ERR_STATUS;
+	DMAC_CH_CONFIG(DMA_CH) = 0;
+	uint32_t left = dma_left();
+	uint32_t fetched = DMAC_CH_SRC_ADDR(DMA_CH) - (uint32_t)(uintptr_t)data;
+	dma_release();
+	dma_ok = false;
+	hal_irq_restore(flags);
+
+	uint32_t gone = size - left;
+	bool known = left == before && left <= size &&
+	             (!left || (fetched + 1 >= gone && fetched <= gone + DMA_PREFETCH));
+	hal_log(HAL_LOG_WARN,
+	        "bt: tx dma stopped at %lu/%u%s, fetched=%lu config=%08lx err=%02lx fcstat=%08lx",
+	        (unsigned long)gone, (unsigned)size, known ? "" : " unsure", (unsigned long)fetched,
+	        (unsigned long)config, (unsigned long)error, (unsigned long)USART_FCSTAT(USART1));
+	return known ? (int)gone : -EIO;
+}
+
+/* Sends all of it or, after a failure, the first *at bytes. */
+static int write_dma(const uint8_t *data, size_t size, size_t *at) {
+	if (!dma_start(data, size))
+		return 0;
+	if (wait_sent(true)) {
+		*at = size;
+		sent += size;
+		dma_frames++;
+		if (!dma_seen)
+			hal_log(HAL_LOG_INFO, "bt: tx dma works, %u bytes", (unsigned)size);
+		dma_seen = true;
+		return 0;
+	}
+	bool held = !(USART_FCSTAT(USART1) & USART_FCSTAT_CTS);
+	int n = dma_stop(data, size);
+	if (n >= 0) {
+		*at = (size_t)n;
+		sent += (uint32_t)n;
+		if (*at == size)
+			return 0;
+	}
+	if (n >= 0 && !held)
+		return 0; /* the caller finishes it */
+	if (!held)
+		dma_banned = true;
+	return stalled(*at, size);
+}
+
 static int write_packet(const uint8_t *data, size_t size, bool use_irq) {
 	size_t i = 0;
-	if (use_irq && size > FIFO_SIZE && tx_irq_ok) {
+	if (use_irq && dma_ok && size >= DMA_MIN && size <= DMAC_CH_CONTROL_TRANSFER_SIZE &&
+	        hal_dma_reachable(data, size)) {
+		int rc = write_dma(data, size, &i);
+		if (rc)
+			return rc;
+	}
+	if (use_irq && size - i > FIFO_SIZE && tx_irq_ok) {
 		hal_irqstate_t flags = hal_irq_save();
-		tx_data = data;
-		tx_left = size;
+		tx_data = data + i;
+		tx_left = size - i;
 		USART_ICR(USART1) = USART_ICR_TX;
 		refill();
 		USART_IMSC(USART1) |= USART_IMSC_TX;
 		hal_irq_restore(flags);
-		/* Even the largest H4 fragment at reset speed takes only 31 ms.
-		 * If TX interrupts stop, continue polling from the first unsent
+		/* If TX interrupts stop, continue polling from the first unsent
 		 * byte. Never replay a partial command or retain the caller's data. */
-		bool woke = hal_sem_timedwait(&tx_done, 60);
+		bool woke = wait_sent(false);
 		flags = hal_irq_save();
 		USART_IMSC(USART1) &= ~USART_IMSC_TX;
 		i = size - tx_left;
@@ -561,17 +738,16 @@ static int write_packet(const uint8_t *data, size_t size, bool use_irq) {
 				hal_sem_timedwait(&tx_done, 0); /* completion raced the timeout */
 			return 0;
 		}
+		if (!(USART_FCSTAT(USART1) & USART_FCSTAT_CTS))
+			return stalled(i, size);
 		tx_irq_ok = false;
 		hal_log(HAL_LOG_WARN, "bt: tx irq stalled at %u/%u, polling", (unsigned)i, (unsigned)size);
 	}
 	for (; i < size; i++) {
 		uint32_t start = hal_stm_us();
 		while (tx_level() >= FIFO_SIZE) {
-			if (hal_stm_us() - start >= STALL_US) {
-				hal_log(HAL_LOG_ERR, "bt: tx stalled at byte %u of %u", (unsigned)i, (unsigned)size);
-				hal_bt_dump("tx");
-				return fault = -EIO;
-			}
+			if (hal_stm_us() - start >= STALL_US)
+				return stalled(i, size);
 			hal_udelay(20);
 		}
 		USART_TXB(USART1) = data[i];

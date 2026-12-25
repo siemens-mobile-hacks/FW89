@@ -7,6 +7,7 @@
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdint.h>
+#include <string.h>
 #include <syslog.h>
 
 #include <nuttx/arch.h>
@@ -15,6 +16,7 @@
 #include <nuttx/irq.h>
 #include <nuttx/kmalloc.h>
 #include <nuttx/mutex.h>
+#include <nuttx/sched.h>
 #include <nuttx/semaphore.h>
 #include <nuttx/signal.h>
 #include <nuttx/syslog/syslog.h>
@@ -298,3 +300,56 @@ __attribute__((weak)) int flashmap_freeze(uint32_t timeout_ms) {
 	(void)timeout_ms;
 	return 0;
 }
+
+#ifdef CONFIG_SCHED_CPULOAD_EXTCLK
+enum { TOP_THREADS = 8, RUN_SLOTS = 64 };
+
+static struct {
+	pid_t pid;
+	uint32_t us;
+} ran[RUN_SLOTS];
+static uint32_t ran_at, ran_since;
+
+/* NuttX patch 0030: TCB is about to give the CPU away. IRQs are masked. The time of an interrupt
+ * counts for the thread it came into. */
+void up_thread_ran(struct tcb_s *tcb) {
+	uint32_t now = hal_stm_us();
+	unsigned i = (unsigned)tcb->pid % RUN_SLOTS;
+	if (ran[i].pid != tcb->pid) {
+		ran[i].pid = tcb->pid;
+		ran[i].us = 0;
+	}
+	ran[i].us += now - ran_at;
+	ran_at = now;
+}
+
+void hal_os_threads(char *out, size_t size) {
+	size_t at = 0;
+	out[0] = 0;
+	hal_irqstate_t flags = hal_irq_save();
+	uint32_t all = hal_stm_us() - ran_since;
+	hal_irq_restore(flags);
+	for (unsigned n = 0; n < TOP_THREADS && at < size; n++) {
+		unsigned best = 0;
+		for (unsigned i = 1; i < RUN_SLOTS; i++)
+			if (ran[i].pid && (!ran[best].pid || ran[i].us > ran[best].us))
+				best = i;
+		if (!ran[best].pid || ran[best].us < all / 100u)
+			break;
+		struct tcb_s *tcb = nxsched_get_tcb(ran[best].pid);
+		at += snprintf(out + at, size - at, "%s%s=%lu", n ? " " : "", tcb ? get_task_name(tcb) : "?",
+		        (unsigned long)(ran[best].us / (all / 100u)));
+		ran[best].us = 0;
+	}
+	flags = hal_irq_save();
+	for (unsigned i = 0; i < RUN_SLOTS; i++)
+		ran[i].us = 0;
+	ran_since = hal_stm_us();
+	hal_irq_restore(flags);
+}
+#else
+void hal_os_threads(char *out, size_t size) {
+	if (size)
+		out[0] = 0;
+}
+#endif

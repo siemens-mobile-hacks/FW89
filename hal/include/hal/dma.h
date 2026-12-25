@@ -2,8 +2,8 @@
 /*
  * PL080 memory-to-memory transfers on channel 2 (doc/hw/display.md facts 54-58): 2D copies and
  * fills of a rectangle, one linked-list item per row, the terminal-count interrupt on the last.
- * Channel 0 is the MMCI's, channel 1 the DIF's (hal/dif); the PL080 serves the lower channel
- * first, so the display and the card keep their bandwidth.
+ * Channel 0 is the MMCI's, channel 1 the DIF's (hal/dif), channel 3 USART1's transmitter; the
+ * PL080 serves the lower channel first, so the display and the card keep their bandwidth.
  *
  * One transfer at a time; callers serialise (platform/blit.h). The caller does the cache
  * maintenance: clean the source and the destination before, invalidate the destination after.
@@ -40,3 +40,14 @@ int hal_dma_copy2d(void *dst, size_t dst_stride, const void *src, size_t src_str
         size_t row_bytes, size_t rows);
 int hal_dma_fill2d(void *dst, size_t dst_stride, uint32_t pattern, size_t row_bytes, size_t rows);
 bool hal_dma_busy(void);
+
+/*
+ * Request line 6 carries the card's receive requests or USART1's transmit requests, chosen by
+ * SCU_DMARS (doc/hw/dma.md). The card's side waits, in task context, for USART1's frame to end;
+ * false: it didn't. USART1's side, with IRQs masked or in an interrupt, never waits: false means
+ * the card has or wants the line.
+ */
+bool hal_dma_card_rx_take(void);
+void hal_dma_card_rx_give(void);
+bool hal_dma_usart1_tx_take(void);
+void hal_dma_usart1_tx_give(void);

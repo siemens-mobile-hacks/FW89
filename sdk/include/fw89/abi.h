@@ -11,7 +11,7 @@
  *   fw89_playback 1 f29b281e436f
  *   fw89_bt_device 1 86e6d3381726
  *   fw89_bluetooth_status 1 b5cb9d4ae5a8
- *   fw89_bluetooth_details 2 f79c9b8ae20d
+ *   fw89_bluetooth_details 3 f2fb77810778
  *   fw89_status 1 87b16b43416a
  *   fw89_call 1 23d2795ccb44
  *   fw89_event 1 a888bd77b914

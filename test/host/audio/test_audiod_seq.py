@@ -276,8 +276,8 @@ class Sequences(unittest.TestCase):
         self.assertTrue(np.array_equal(r.x[20000:20000 + len(rest)], rest))
 
     def test_passthrough(self):
-        """A queue of M4A files goes to an AAC sink as it is, with the last frame's padding, and a
-        track that can't (after a seek into a frame) leaves the later ones on it (A2-1)."""
+        """A queue of M4A files goes to an AAC sink as it is, with the last frame's padding, also
+        after a seek, which goes to the start of a frame (A2-1)."""
         if 'm4a' not in FORMATS:
             self.skipTest('no ffmpeg')
         a, b, _ = self.files('m4a')
@@ -290,8 +290,33 @@ class Sequences(unittest.TestCase):
         r = play('passthrough=320000', f'open={a}', 'seek=100', 'limit=11025', 'play',
                  'played=11025', f'next={b}', 'idle')
         self.assertEqual((r.last('idle'), r.last('state')), (0, STOPPED), r.text)
-        self.assertEqual(r.text.count('to PCM'), 1, r.text)
-        self.assertAlmostEqual(r.direct / RATE, 1.5, delta=0.06)
+        self.assertNotIn('to PCM', r.text)
+        self.assertEqual(r.direct, len(r.x))
+
+    def test_sink_comes(self):
+        """The music that plays moves to a wireless output that connects, a track of its own codec
+        as the file has it. So does paused music whose sink came back with another codec."""
+        for fmt in FORMATS + ['wav']:
+            a, b, _ = self.files(fmt)
+            for limit in (0, 320000):
+                begin = (f'open={a}', 'limit=11025', 'play', 'played=11025')
+                aac = (f'passthrough={limit}', 'wireless=44100')
+                for name, steps in (
+                        ('playing', (*begin, *aac, 'release')),
+                        ('next opened', (*begin, f'next={b}', *aac, 'release')),
+                        ('other codec', ('wireless=44100', *begin, 'pause', 'release', 'stopped',
+                                         *aac, 'play'))):
+                    with self.subTest(fmt=fmt, limit=limit, case=name):
+                        r = play(*steps, 'idle')
+                        self.assertEqual((r.last('idle'), r.last('state')), (0, STOPPED), r.text)
+                        self.assertEqual([e for e in r.events if e['event'] == 'error'], [], r.text)
+                        self.assertNotIn('failed', r.text)
+                        self.assertGreaterEqual(r.starts, 2, r.text)
+                        length = 2.3 if name == 'next opened' else 0.8
+                        self.assertAlmostEqual(len(r.x) / RATE, length, delta=0.12)
+                        if fmt == 'm4a':
+                            self.assertNotIn('to PCM', r.text)
+                            self.assertEqual(r.direct, len(r.x), r.text)
 
     def test_sink_goes_away(self):
         """A wireless output that goes away pauses the music, whichever way it plays and wherever the

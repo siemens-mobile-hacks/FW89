@@ -55,6 +55,7 @@
 #include "audiod/service.h"
 #include "mediad/daemon.h"
 #ifndef FW89_SGOLD_FULL
+#include <audiod/headset.h>
 #include <bluetooth/service.h>
 #include <bluetooth/audio.h>
 #include <audiod/audiod.h>
@@ -134,6 +135,9 @@ static void start_audiod(void) {
 
 #ifdef FW89_TELEPHONY
 	cfg.call_active = telephony_call_active;
+#endif
+#ifndef FW89_SGOLD_FULL
+	cfg.sink_returns = audiod_headset_returns;
 #endif
 	if (!err)
 		err = audiod_start(&cfg);

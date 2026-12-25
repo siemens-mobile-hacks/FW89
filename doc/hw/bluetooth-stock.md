@@ -100,8 +100,8 @@ and 46 `0xFF05` completions independently identify the selected 68-command case.
   `A081BA88`, S75v47 default 006 at `A04017DC`, and S68v52 default 007 at
   `A03C70E8`. All three defaults have 68 HCI command records and 68 event
   waits. Default selection is consistent with the 46 service-pack write
-  completions seen in the traces. Read from the appropriate stock fullflash
-  at build time or use an independently licensed controller service pack.
+  completions seen in the traces. FW89 reads it from the phone's fullflash at
+  build time ([Service pack](bluetooth.md#service-pack)).
 - EELITE **218** (`0xDA`) is a separate factory address block. SGOLD2 size
   6, version 6. `bluetooth_read_factory_bdaddr` `A061C52C` reads it and reverses
   the six bytes before building the controller's `0xFC06` payload. Use the

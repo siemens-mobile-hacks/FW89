@@ -183,6 +183,19 @@ foreach(image sgold2-240x320 sgold2-132x176)
 	add_test(NAME hal.${name} COMMAND ${name})
 endforeach()
 
+# Its DMA transmitter and the request line it shares with the card, on a model of the line.
+add_executable(test_bluetooth_dma fake/test_bluetooth_dma.c "${FW89_ROOT}/hal/src/usart/bt_uart.c"
+	"${FW89_ROOT}/hal/src/dma/dma.c"
+	"${CMAKE_CURRENT_BINARY_DIR}/gen-image-sgold2-132x176/board.c")
+set_target_properties(test_bluetooth_dma PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+target_include_directories(test_bluetooth_dma PRIVATE
+	"${CMAKE_CURRENT_BINARY_DIR}/gen-image-sgold2-132x176" "${CMAKE_CURRENT_SOURCE_DIR}/fake"
+	"${FW89_ROOT}/hal/regs" "${FW89_ROOT}/hal/include" "${FW89_ROOT}/third_party/bsp/lib/gen")
+target_compile_options(test_bluetooth_dma PRIVATE -g -O1 -Wall -Wextra -Wpedantic -Wshadow -Werror
+	-UNDEBUG ${FW89_HAL_SANITIZE})
+target_link_options(test_bluetooth_dma PRIVATE ${FW89_HAL_SANITIZE})
+add_test(NAME hal.test_bluetooth_dma COMMAND test_bluetooth_dma)
+
 set(siecamera "${FW89_ROOT}/third_party/siecamera")
 add_executable(test_camera fake/test_camera.c "${FW89_ROOT}/hal/src/camera/camera_port.c"
 	"${FW89_ROOT}/platform/camera/platform_camera.c" "${siecamera}/src/siecamera_cif.c"

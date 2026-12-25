@@ -52,7 +52,7 @@ shot picker-phone
 @pause 200000
 key soft_left                   # Copy here
 @paused
-shot progress
+shot-frame progress                 # how far the copy got differs
 @resume
 @wait files/folder+toast 120
 shot copied

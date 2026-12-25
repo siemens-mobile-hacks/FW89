@@ -256,6 +256,9 @@ static void app_exited(int status) {
 }
 
 static void *stack_thread(void *arg) {
+#ifdef __NuttX__
+	pthread_setname_np(pthread_self(), "gsm");
+#endif
 	char *argv[8] = {APP, "-c", (char *)config_path};
 	int argc = 3;
 

@@ -9,6 +9,7 @@
 #include <bluetooth/pan.h>
 #include <platform/bluetooth.h>
 #include <errno.h>
+#include <pthread.h>
 #include <sched.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -17,10 +18,13 @@
 
 enum {
 	MTU = 1691, CID = 0x40, BNEP = 15, SIGNAL = 1,
-	ACL_SIZE = 339, CREDITS = 6, NO_HANDLE = 0xffff,
+	ACL_SIZE = 339, CREDITS = 6, NO_HANDLE = 0xffff, STREAM_PRIO = 165,
 	CREATE = 0x405, DISCONNECT = 0x406, CANCEL = 0x408, ACCEPT = 0x409, REJECT = 0x40a,
 	KEY_REPLY = 0x40b, KEY_NEG = 0x40c, PIN = 0x40d, PIN_NEG = 0x40e, AUTH = 0x411, ENCRYPT = 0x413,
 	REMOTE_NAME = 0x419, SNIFF = 0x803, EXIT_SNIFF = 0x804, LINK_POLICY = 0x80d,
+	SLEEP_MODE = 0xff0c, LINK_QUALITY = 0x1403, RSSI = 0x1405, ROLE = 0x809,
+	TX_POWER = 0xc2d, FAILED_CONTACTS = 0x1401, AFH_MAP = 0x1406, RADIO = 6,
+	REMOTE_FEATURES = 0x41b, REMOTE_VERSION = 0x41d,
 	SNIFF_AFTER_MS = 5000,
 	WAIT_MS = 1000, /* bounds what a missed wake-up can cost */
 };
@@ -42,7 +46,7 @@ struct channel {
 enum { FILE_SLOT = 4, SLOTS };
 struct link {
 	struct channel channels[SLOTS];
-	uint8_t remote_reply[4][11], remote_size[4];
+	uint8_t remote_reply[4][AVRCP_REPLY], remote_size[4];
 	unsigned remote_head, remote_tail;
 	struct avdtp_client client;
 	unsigned opening;
@@ -66,6 +70,13 @@ struct link {
 	enum sniff sniff;
 	bool traffic, sniff_said;
 	uint32_t traffic_at;
+	bool streaming, sleep_asked, sleep_refused;
+	int priority; /* the thread's without audio */
+	uint32_t stream_at, starved_at;
+	unsigned stream_packets, slowest_write, write_ms, longest_starved, starved_ms;
+	bool ask_radio;
+	int radio[RADIO];
+	unsigned peer_asked, events_said;
 	bool rx_ready, tx_ready, pan, active, closing;
 	uint8_t rx[MTU + 4], tx[MTU + 4];
 	size_t got, needed, sent, total;
@@ -75,6 +86,14 @@ struct link {
 	} signals[8];
 	unsigned head, tail;
 };
+
+static unsigned acl_packets(const struct link *l) {
+	return l->request->acl_packets ? l->request->acl_packets : CREDITS;
+}
+
+static size_t acl_size(const struct link *l) {
+	return l->request->acl_size && l->request->acl_size < ACL_SIZE ? l->request->acl_size : ACL_SIZE;
+}
 
 static uint16_t get(const uint8_t *p) {
 	return p[0] | (p[1] << 8);
@@ -127,11 +146,58 @@ static int signal_send(struct link *l, unsigned code, unsigned id, const uint8_t
 	return 0;
 }
 
+static bool audio_link(const struct link *l) {
+	return l->request->mode == BT_AUDIO || l->request->mode == BT_HEADPHONES;
+}
+
+static void longest(unsigned *most, uint32_t since) {
+	unsigned ms = tick() - since;
+	if (ms > *most)
+		*most = ms;
+}
+
+/* Sound that is ready goes out before the player decodes more: above the decoder's urgent chunks,
+ * below the output (services/audiod/src/thread.h). Otherwise as the UI. */
+static void stream_priority(struct link *l, bool raise) {
+	struct sched_param p;
+	int policy;
+	if (!l->priority && !pthread_getschedparam(pthread_self(), &policy, &p))
+		l->priority = p.sched_priority;
+	if (l->priority)
+		pthread_setschedprio(pthread_self(), raise ? STREAM_PRIO : l->priority);
+}
+
+static void stream_started(struct link *l) {
+	if (l->streaming)
+		return;
+	stream_priority(l, true);
+	l->streaming = true;
+	l->stream_at = tick();
+	l->stream_packets = l->slowest_write = l->write_ms = l->longest_starved = l->starved_ms = 0;
+}
+
+/* Tells a slow controller wake-up (write) from a slow radio (credits) in a phone's log. */
+static void stream_report(struct link *l, uint32_t end) {
+	printf("bluetooth: audio packets=%u ms=%lu writing=%u ms slowest=%u ms longest without credits=%u ms all=%u ms awake=%d\n",
+	       l->stream_packets, (unsigned long)(end - l->stream_at), l->write_ms, l->slowest_write,
+	       l->longest_starved, l->starved_ms, l->request->kept_awake);
+}
+
+static void stream_ended(struct link *l) {
+	if (!l->streaming)
+		return;
+	stream_priority(l, false);
+	l->streaming = false;
+	if (l->stream_packets)
+		stream_report(l, l->traffic_at);
+}
+
 static int transmit(struct link *l) {
 	if (!l->credits) {
 		if (l->credit_warning && (int32_t)(tick() - l->credit_warning) >= 0) {
 			l->credit_warning = 0;
 			printf("bluetooth: A2DP waiting 500 ms for ACL credits\n");
+			l->ask_radio = true;
 		}
 		return 0;
 	}
@@ -153,7 +219,7 @@ static int transmit(struct link *l) {
 			len = l->remote_size[slot];
 			memcpy(l->tx + 4, l->remote_reply[slot], len);
 		} else if (l->request->encrypted && l->channels[3].rx && l->channels[3].tx &&
-		           (len = avrcp_poll_volume(l->tx + 4)) > 0) {
+		           (len = avrcp_poll(l->tx + 4)) > 0) {
 			cid = l->channels[3].remote;
 		} else if (l->control_size) {
 			cid = l->channels[1].remote;
@@ -170,7 +236,7 @@ static int transmit(struct link *l) {
 			if (len < 0)
 				return len;
 			cid = l->channels[FILE_SLOT].remote;
-		} else if ((l->request->mode == BT_AUDIO || l->request->mode == BT_HEADPHONES) && l->channels[2].tx && l->channels[2].rx) {
+		} else if (audio_link(l) && l->channels[2].tx && l->channels[2].rx) {
 			cid = l->channels[2].remote;
 			len = avdtp_packet(l->tx + 4, l->channels[2].mtu);
 			if (len <= 0) {
@@ -178,6 +244,7 @@ static int transmit(struct link *l) {
 				return len;
 			}
 			l->media_packet = true;
+			stream_started(l);
 			if (!l->audio_busy) {
 				l->audio_since = tick();
 				l->audio_busy = true;
@@ -209,21 +276,32 @@ static int transmit(struct link *l) {
 	}
 	uint8_t frame[5 + ACL_SIZE] = {2};
 	size_t n = l->total - l->sent;
-	if (n > ACL_SIZE)
-		n = ACL_SIZE;
+	if (n > acl_size(l))
+		n = acl_size(l);
 	put(frame + 1, l->handle | (l->sent ? 0x1000 : 0x2000));
 	put(frame + 3, n);
 	memcpy(frame + 5, l->tx + l->sent, n);
-	l->credits--;
+	if (!--l->credits)
+		l->starved_at = tick();
 	traffic(l);
 	if (!l->credits && l->media_packet)
 		l->credit_warning = tick() + 500;
 	l->sent += n;
 	/* Keep the synchronous FIFO loop for RFCOMM request/response traffic.
 	 * Streaming audio needs interrupt refills to leave CPU time for decoding. */
+	uint32_t start = tick();
 	int rc = l->rf && !l->channels[FILE_SLOT].remote ? platform_bt_write_polled(frame, n + 5) : platform_bt_write(frame, n + 5);
+	longest(&l->slowest_write, start);
+	l->write_ms += tick() - start;
 	if (!rc && l->media_packet && l->sent == l->total) {
 		l->media_packet = false;
+		l->stream_packets++;
+		if (tick() - l->stream_at >= 10000) {
+			stream_report(l, tick());
+			l->ask_radio = true;
+			l->streaming = false;
+			stream_started(l);
+		}
 		/* No FIFO time slicing. With continuous credits even the RX wait
 		 * can return immediately. Let the UI run between packets, and the
 		 * lower-priority decoder refill if the queue never drains. */
@@ -748,8 +826,85 @@ static int encrypt_link(struct link *l) {
 }
 
 static bool may_sniff(const struct link *l) {
-	/* A game can't wait for the next sniff interval. */
-	return l->phase == ONLINE && l->request->mode != BT_GAMEPAD;
+	/* A game can't wait for the next sniff interval, and six ACL buffers an interval are a tenth
+	 * of what a stream needs. */
+	return l->phase == ONLINE && l->request->mode != BT_GAMEPAD && !audio_link(l);
+}
+
+/* A stream's packets are 9 ms apart. A controller that sleeps between them would have to be woken
+ * for each one, so its sleep is off from the first packet until the link has been quiet. */
+static int keep_awake(struct link *l) {
+	if (l->streaming && tick() - l->traffic_at >= SNIFF_AFTER_MS)
+		stream_ended(l);
+	if (!l->request->may_sleep || l->sleep_asked || l->sleep_refused ||
+	    l->streaming == l->request->kept_awake)
+		return 0;
+	l->sleep_asked = true;
+	uint8_t on = !l->streaming;
+	return send_cmd(SLEEP_MODE, (uint8_t[]){on, on}, 2);
+}
+
+static void sleep_answer(struct link *l, uint8_t status) {
+	if (!l->sleep_asked) /* the service's own, from the end of the last link */
+		return;
+	l->sleep_asked = false;
+	if (!status) {
+		l->request->kept_awake = !l->request->kept_awake;
+		return;
+	}
+	l->sleep_refused = true;
+	printf("bluetooth: controller sleep change refused, status=%02x\n", status);
+}
+
+static const uint16_t radio_ops[RADIO] = {LINK_QUALITY, RSSI, ROLE, TX_POWER, FAILED_CONTACTS, AFH_MAP};
+
+static int ask_radio(struct link *l, unsigned i) {
+	uint8_t p[3] = {0}; /* the transmit power's current level */
+	put(p, l->handle);
+	return send_cmd(radio_ops[i], p, radio_ops[i] == TX_POWER ? 3 : 2);
+}
+
+/* The questions are asked one after the other. P is an answer's value of N bytes. A refusal counts
+ * as -1000. */
+static bool radio_answer(struct link *l, unsigned op, uint8_t status, const uint8_t *p, size_t n,
+        int *rc) {
+	unsigned i = 0;
+	while (i < RADIO && radio_ops[i] != op)
+		i++;
+	if (i == RADIO)
+		return false;
+	int value = -1000;
+	if (!status && op == AFH_MAP && n >= 11) {
+		value = 0; /* channels in use; 0 while the link hops over all 79 */
+		for (unsigned bit = 0; p[0] && bit < 79; bit++)
+			value += p[1 + bit / 8] >> bit % 8 & 1;
+	} else if (!status && op == FAILED_CONTACTS && n >= 2) {
+		value = get(p);
+	} else if (!status && op != AFH_MAP && op != FAILED_CONTACTS && n) {
+		value = op == RSSI || op == TX_POWER ? (int8_t)p[0] : p[0];
+	}
+	l->radio[i] = value;
+	if (++i < RADIO)
+		*rc = ask_radio(l, i);
+	else
+		printf("bluetooth: radio quality=%d rssi=%d role=%d power=%d failed=%d afh=%d\n",
+		       l->radio[0], l->radio[1], l->radio[2], l->radio[3], l->radio[4], l->radio[5]);
+	return true;
+}
+
+/* The headset's Bluetooth version and features, once for the log. */
+static int ask_peer(struct link *l) {
+	uint8_t handle[2];
+	put(handle, l->handle);
+	return send_cmd(l->peer_asked++ ? REMOTE_FEATURES : REMOTE_VERSION, handle, 2);
+}
+
+static void log_event(struct link *l, uint8_t code, const uint8_t *p, size_t n) {
+	char hex[3 * 16 + 1] = "";
+	for (size_t i = 0; i < n && i < 16; i++)
+		snprintf(hex + 3 * i, 4, " %02x", p[i]);
+	if (l->events_said++ < 32)
+		printf("bluetooth: event %02x%s\n", code, hex);
 }
 
 /* An idle link goes into sniff mode, so that the controller can sleep between the intervals. Any
@@ -766,7 +921,13 @@ static int save_power(struct link *l) {
 		put(p + 2, 4); /* sniff mode allowed */
 		return send_cmd(LINK_POLICY, p, 4);
 	}
-	return 0;
+	if (l->ask_radio) {
+		l->ask_radio = false;
+		return ask_radio(l, 0);
+	}
+	if (l->streaming && !l->peer_asked)
+		return ask_peer(l);
+	return audio_link(l) ? keep_awake(l) : 0;
 }
 
 static void sniff_result(struct link *l, uint8_t status, unsigned interval) {
@@ -811,6 +972,7 @@ static int accept_page(const uint8_t *remote) {
 }
 
 static int event(struct link *l, uint8_t code, const uint8_t *p, size_t n) {
+	int rc = 0;
 	struct bt_request *req = l->request;
 	uint8_t r[23] = {0};
 	if (l->phase == AUTHORIZE && (code == 6 || code == 8 || code == 24))
@@ -931,7 +1093,16 @@ static int event(struct link *l, uint8_t code, const uint8_t *p, size_t n) {
 		put(r, BNEP);
 		put(r + 2, CID);
 		return signal_send(l, 2, 1, r, 4);
+	case 12: /* Read Remote Version Complete */
+		log_event(l, code, p, n);
+		return l->peer_asked == 1 ? ask_peer(l) : 0;
 	case 14:
+		if (n >= 4 && get(p + 1) == SLEEP_MODE) {
+			sleep_answer(l, p[3]);
+			break;
+		}
+		if (n >= 4 && radio_answer(l, get(p + 1), p[3], p + 6, n > 6 ? n - 6 : 0, &rc))
+			return rc;
 		if (n >= 4 && sniff_command(get(p + 1)))
 			return sniff_answer(l, get(p + 1), p[3]);
 		if (n >= 4 && get(p + 1) == REMOTE_NAME) {
@@ -945,6 +1116,13 @@ static int event(struct link *l, uint8_t code, const uint8_t *p, size_t n) {
 			return encrypt_link(l);
 		break;
 	case 15:
+		if (n >= 4 && get(p + 2) == SLEEP_MODE) {
+			if (p[0])
+				sleep_answer(l, p[0]);
+			break;
+		}
+		if (n >= 4 && p[0] && radio_answer(l, get(p + 2), p[0], NULL, 0, &rc))
+			return rc;
 		if (n >= 4 && sniff_command(get(p + 2)))
 			return sniff_answer(l, get(p + 2), p[0]);
 		if (n >= 4 && get(p + 2) == REMOTE_NAME) {
@@ -952,6 +1130,8 @@ static int event(struct link *l, uint8_t code, const uint8_t *p, size_t n) {
 				l->naming = false;
 			break;
 		}
+		if (n >= 4 && (get(p + 2) == REMOTE_VERSION || get(p + 2) == REMOTE_FEATURES))
+			break;
 		if (n >= 4 && p[0] && get(p + 2) == ACCEPT && l->crossed) {
 			l->crossed = false;
 			break;
@@ -964,11 +1144,16 @@ static int event(struct link *l, uint8_t code, const uint8_t *p, size_t n) {
 			return protocol_error(__LINE__);
 		for (unsigned i = 1; i < n; i += 4) {
 			if (get(p + i) == l->handle) {
+				if (!l->credits) {
+					longest(&l->longest_starved, l->starved_at);
+					l->starved_ms += tick() - l->starved_at;
+					avdtp_starved(tick() - l->starved_at);
+				}
 				l->credits += get(p + i + 2);
 				if (l->credits)
 					l->credit_warning = 0;
-				if (l->credits > CREDITS)
-					l->credits = CREDITS;
+				if (l->credits > acl_packets(l))
+					l->credits = acl_packets(l);
 			}
 		}
 		break;
@@ -1055,6 +1240,9 @@ static int event(struct link *l, uint8_t code, const uint8_t *p, size_t n) {
 		int rc = send_cmd(PIN, r, sizeof(r));
 		erase_pin(r, sizeof(r));
 		return rc;
+	default:
+		log_event(l, code, p, n);
+		break;
 	}
 	return 0;
 }
@@ -1137,16 +1325,18 @@ static void until(unsigned *wait, uint32_t deadline) {
  * with platform_bt_kick(). */
 static unsigned link_wait(const struct link *l) {
 	/* The encoder can hold back a packet although it took samples. */
-	if (l->credits && avdtp_pending())
+	unsigned wait = avdtp_wait();
+	if (wait <= 1)
 		return 1;
-	unsigned wait = WAIT_MS;
+	if (wait > WAIT_MS)
+		wait = WAIT_MS;
 	if (l->phase != ONLINE)
 		until(&wait, l->deadline);
 	if (l->naming)
 		until(&wait, l->name_deadline);
 	if (l->credit_warning)
 		until(&wait, l->credit_warning);
-	if (l->sniff == SNIFF_OFF && may_sniff(l))
+	if (l->streaming || (l->sniff == SNIFF_OFF && may_sniff(l)))
 		until(&wait, l->traffic_at + SNIFF_AFTER_MS);
 	return wait;
 }
@@ -1161,7 +1351,7 @@ int bt_link_run(struct bt_request *req) {
 	l->client.preferred = req->preferred;
 	req->codecs = 0;
 	l->handle = NO_HANDLE;
-	l->credits = CREDITS;
+	l->credits = acl_packets(l);
 	l->deadline = tick() + 15000;
 	l->traffic_at = tick();
 	uint8_t create[13] = {0};
@@ -1262,7 +1452,10 @@ int bt_link_run(struct bt_request *req) {
 				delay();
 		}
 	}
+	stream_ended(l);
+	req->kept_awake |= l->sleep_asked; /* the service turns the sleep on again */
 	rfcomm_close(l->rf);
+	avrcp_closed();
 	avdtp_reset();
 	free(l);
 	return rc;

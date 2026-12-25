@@ -16,6 +16,8 @@
 
 #include "../lib/check.h"
 #include "dsp_internal.h"
+#include "dsp_mp3_code.h"
+#include "dsp_sbc_code.h"
 #include "personality.h"
 #include "sha256.h"
 #include "stream.h"
@@ -274,6 +276,15 @@ static uint16_t flags;
 static uint64_t now;
 static const uint16_t pipe_word[DSP_PIPES] = {0x005, 0x021, 0x03D};
 
+/* The DSP's memories for the headset test: the memory commands, and the worker with
+ * dsp/sbc/block.asm as far as the ARM sees them. Off otherwise, when commands only answer. */
+static struct {
+	bool on, deaf; /* deaf: block requests stay unanswered */
+	unsigned pokes, answers, frames, loads, late;
+	uint16_t take[8];
+	uint16_t data[0x10000], code[0x2000];
+} dram;
+
 uint64_t hal_time_us(void) {
 	return ++now;
 }
@@ -417,6 +428,54 @@ int hal_dsp_irq_attach(unsigned int line, hal_irq_handler_t handler, void *arg) 
 	fake.irq[line] = handler;
 	return 0;
 }
+static uint16_t *dsp_word(uint16_t at) {
+	return at >= HAL_DSP_SHARED_DSP && at < HAL_DSP_SHARED_DSP + 0xc00 ?
+	        &shared[at - HAL_DSP_SHARED_DSP] : &dram.data[at];
+}
+
+/* The side in the staging words is an offset into the shared window. */
+static void dsp_copy(uint16_t id, const uint16_t *p) {
+	bool write = id == DSP_CMD_WRITE_DSP || id == DSP_CMD_WRITE_PROG;
+	bool prog = id == DSP_CMD_WRITE_PROG || id == DSP_CMD_READ_PROG;
+	uint16_t at = p[write ? 1 : 0];
+	uint16_t *staging = &shared[p[write ? 0 : 1]];
+
+	for (unsigned i = 0; i < p[2]; i++) {
+		uint16_t *word = prog ? &dram.code[(at + i) & 0x1fff] : dsp_word((uint16_t)(at + i));
+		if (write)
+			*word = staging[i];
+		else
+			staging[i] = *word;
+	}
+	dram.loads += id == DSP_CMD_WRITE_PROG && p[2] == fw89_dsp_sbc_block_records[0].words;
+	dram.pokes += id == DSP_CMD_READ_DSP && p[1] == FW89_DSP_SBC_BLOCK_SPARE - HAL_DSP_SHARED_DSP;
+}
+
+/* A subband here is its frame's number and its place, after the parameters were checked. */
+static void dsp_worker(void) {
+	uint16_t *req = dsp_word(FW89_DSP_MP3_CORE_REQ), *pending = dsp_word(FW89_DSP_MP3_CORE_PENDING);
+	if (req[0] != req[2] && !dram.deaf) {
+		unsigned sets = shared[FW89_DSP_MP3_CORE_EQ_COUNT - HAL_DSP_SHARED_DSP];
+		CHECK(sets == 0 || sets == 4 || sets == 8);
+		dram.late += !sets;
+		CHECK(!sets || !memcmp(dram.code + FW89_DSP_SBC_BLOCK_CODE, fw89_dsp_sbc_block_record_0,
+		        sizeof(fw89_dsp_sbc_block_record_0)));
+		CHECK(!memcmp(dsp_word(0xf530), fw89_dsp_sbc_block_record_1 + 304, 80));
+		dram.take[dram.answers++ % 8] = req[1];
+		for (unsigned f = 0; f < sets / 4; f++, dram.frames++)
+			for (unsigned i = 0; i < 256; i++)
+				dsp_word(f ? FW89_DSP_SBC_BLOCK_PCMBUF : FW89_DSP_SBC_BLOCK_FIRST)[i] =
+				        (uint16_t)(dram.frames << 8 | i);
+		req[2] = req[0];
+		fake.irq[DSP_DIRECT_IRQ_LINE](DSP_DIRECT_IRQ_LINE, NULL);
+	}
+	if (*pending) {
+		*pending = 0;
+		dsp_word(FW89_DSP_MP3_CORE_DONE)[0]++;
+		fake.irq[2](2, NULL);
+	}
+}
+
 /* The stream's dispatcher at once; FW89's long commands then raise INT_TOMCU2. */
 void hal_dsp_signal(uint16_t lines) {
 	for (unsigned int p = 0; p < DSP_PIPES; p++) {
@@ -440,8 +499,12 @@ void hal_dsp_signal(uint16_t lines) {
 			else
 				hal_dsp_flags_clear(DSP_PCM_FLAG);
 		}
+		if (dram.on && !reject && id >= DSP_CMD_WRITE_DSP && id <= DSP_CMD_READ_PROG)
+			dsp_copy(id, shared + pipe_word[p] + 1);
 		shared[pipe_word[p]] = reject ? 0 : (uint16_t)-id;
 		flags &= (uint16_t)~(1u << p);
+		if (dram.on)
+			dsp_worker();
 		if (p == DSP_PIPE_CONFIG && !fake.rejects && (id == 53 || id == 54 || id == 57) &&
 		        fake.irq[2])
 			fake.irq[2](2, NULL);
@@ -718,6 +781,83 @@ static void test_synth_restart_loop(void) {
 	CHECK_INT(fake.signals, signals);
 }
 
+static int granule(unsigned frames, unsigned *cookie, int16_t *bands) {
+	const struct dsp_direct_granule g = {.codec = DSP_SYNTH_MP3, .frames = frames};
+	return dsp_pcm_bt_granule(&g, cookie, bands);
+}
+
+/* Headset playback (doc/hw/bluetooth.md "DSP path for headset playback"): one command, one
+ * interrupt and one wake-up for up to two SBC frames. */
+static void test_headset(void) {
+	static int16_t bands[DSP_BT_BANDS], pcm[400];
+	static const uint16_t idle[] = {0xd4bc, 0xde92, 0x0000};
+	unsigned cookie = 0, pcm_cookie = 0;
+	struct dsp_sbc_stats before, after;
+
+	if (!dsp_codecs_ready())
+		return;
+	dram.on = true;
+	memcpy(dram.code + 0xc4, idle, sizeof(idle));
+	dsp_synth_invalidate(true);
+	dsp_fir_reset();
+	dsp_sbc_get_stats(&before);
+	CHECK_INT(dsp_pcm_bt_start(2, 32768), 0);
+	/* 576 sample pairs: four frames, 64 pairs stay. The next granule makes five of them. */
+	CHECK_INT(granule(576, &cookie, bands), 1024);
+	CHECK_INT(dram.answers, 2);
+	CHECK_INT(dram.loads, 1);
+	CHECK(dram.take[0] == 512 && dram.take[1] == 512);
+	CHECK_INT(granule(576, &cookie, bands), 1280);
+	CHECK_INT(dram.answers, 5);
+	CHECK(dram.take[3] == 512 && dram.take[4] == 256);
+	CHECK_INT(dram.pokes, 5);
+	CHECK_INT(dram.loads, 1);
+	for (unsigned i = 0; i < 1280; i++)
+		CHECK_INT((uint16_t)bands[i], (4 + i / 256) << 8 | i % 256);
+	dsp_sbc_get_stats(&after);
+	CHECK_INT(after.frames - before.frames, 9);
+	CHECK_INT(after.reused - before.reused, 7);
+	CHECK_INT(after.errors, before.errors);
+	/* No analysis is left on for whoever uses the program words next. */
+	const unsigned count = FW89_DSP_MP3_CORE_EQ_COUNT - HAL_DSP_SHARED_DSP;
+	CHECK_INT(shared[count], 0);
+
+	/* PCM for the headset brings the other program, and playback its own again. */
+	CHECK(dsp_sbc_analyze(pcm, pcm + 256, bands, &pcm_cookie));
+	CHECK_INT(granule(576, &cookie, bands), 1024);
+	CHECK_INT(dram.loads, 2);
+	/* 64 pairs are left: the end pads them to a frame. */
+	CHECK_INT(granule(64, &cookie, bands), 256);
+	CHECK_INT(granule(10, &cookie, bands), 0);
+	CHECK_INT(dsp_pcm_bt_stop(bands), 256);
+	CHECK_INT(dram.take[(dram.answers - 1) % 8], 20);
+
+	/* A traffic channel in between ends the stream without giving up the DSP. */
+	CHECK_INT(dsp_pcm_bt_start(1, 32768), 0);
+	CHECK_INT(granule(576, &cookie, bands), 1024);
+	CHECK(dram.take[(dram.answers - 1) % 8] == 256);
+	dsp_xram_claim();
+	CHECK_INT(granule(576, &cookie, bands), -ENOTSUP);
+	dsp_xram_release();
+	CHECK_INT(granule(576, &cookie, bands), -ENOTSUP);
+	CHECK_INT(dsp_pcm_bt_stop(NULL), 0);
+
+	/* No answer: this stream ends, the next one may use the DSP again. */
+	CHECK_INT(dsp_pcm_bt_start(2, 32768), 0);
+	dram.deaf = true;
+	CHECK_INT(granule(576, &cookie, bands), -ETIMEDOUT);
+	dram.deaf = false;
+	CHECK_INT(shared[count], 0);
+	CHECK_INT(dsp_pcm_bt_stop(NULL), 0);
+	dsp_sbc_get_stats(&after);
+	CHECK_INT(after.errors, before.errors + 1);
+	CHECK_INT(dram.late, 0);
+	CHECK(dsp_sbc_analyze(pcm, pcm + 256, bands, &pcm_cookie));
+	CHECK_INT(dram.late, 1); /* answered at last, with no analysis over the other program */
+	dram.on = false;
+	dsp_synth_invalidate(true);
+}
+
 /* A DSP the boot can't bring back stays off, as one refused at start. */
 static void test_hang_dead(void) {
 	fake.boots = false;
@@ -804,6 +944,7 @@ static void test_hang(void) {
 	test_synth_restart_loop();
 	test_config_timeout_with_traffic();
 	test_pcm_idle();
+	test_headset();
 	test_hang_dead();
 }
 

@@ -148,8 +148,11 @@ routes.
 
 - **Audio codec** in the device menu: Automatic takes AAC when the current track is stereo AAC-LC
   with a flat EQ that fits the endpoint's rate and bitrate, otherwise SBC. SBC Economy, SBC and SBC
-  High aim at bitpool 35, 47 and 53. A change reconnects a live headset and is saved per bond. A
-  rejected codec falls back to the other one.
+  High aim at bitpool 35, 47 and 53. A change reconnects a live headset and is saved per bond; music
+  that played on it goes on there by itself. A rejected codec falls back to the other one.
+- **Codec and bitrate in use:** the device's page shows them under *Disconnect* with the sample rate
+  (`SBC · 295 kbit/s · 44.1 kHz`), and follows them: SBC's bitrate falls on a slow link, AAC that is
+  passed on has the file's.
 - **AAC passthrough** sends the file's own AAC-LC frames when the endpoint accepts MPEG-4 LC with
   variable bitrate and confirms absolute volume over AVRCP. Select **AAC** before playing and keep
   the EQ flat. The log prints `bluetooth: AAC passthrough` at the first original frame. Otherwise,
@@ -157,12 +160,19 @@ routes.
   tracks after that one can pass through again. The last frame goes out whole, so up to 23 ms of the
   encoder's padding plays between two tracks.
 - **A headset that goes away** pauses the music, as an unplugged one does, whether the link was
-  lost, disconnected in Settings or reconnected for another codec. The next Play uses the output
-  there is then, the phone's own without a headset.
+  lost or disconnected in Settings, and the music stays paused when it comes back. The next Play uses
+  the output there is then, the phone's own without a headset.
 - SBC packets carry up to three frames, bounded by the media MTU and the PCM queued. The worker
   yields after each media packet, and sleeps briefly when the queue stays busy for 50 ms, so that the
   decoder gets time.
-- **AVRCP**: target and controller; Play, Pause, Stop, Next, Previous and volume. Next and Previous
+- **A slow link**: SBC goes to 4, then 5, then 6 frames a packet at a lower bitpool (from 47: 33, 25,
+  20), which needs 25 to 50 % less time on the air, when for 500 ms the queue stayed long, less than
+  the time's music went out and the controller had no free buffer for at least half of it. After 15 s
+  without that the next higher rate gets a try, later each time it fails soon. The log has
+  `bluetooth: SBC bitpool N, step N, queued N, sent N and waited N of N ms`. A link that stands still
+  for the time of a full queue drops that sound; the player pauses only after ten in a row.
+- **AVRCP**: target and controller, with the play status and its changes for the headset (AVRCP 1.3's
+  questions are logged as `bluetooth: headset asks <PDU>`; the track's name and times are left empty); Play, Pause, Stop, Next, Previous and volume. Next and Previous
   use the Music queue. No browsing, no track metadata.
 
 ## A faster or slower controller link
@@ -340,13 +350,21 @@ More options for the audio cases:
 - `fw89 dsp-info` shows `busy` (frames done on the ARM because the DSP was taken) and `reused`
   (frames that used the DSP's saved filter history).
 
-`test/emu/bluetooth_test.py` checks the outgoing PAN, `bluetooth_speed_test.py` the UART rates and
-`bt_sleep_test.py` the sleep. `scripts/check.sh` has rows `bluetooth` and `bluetooth-*`.
+`test/emu/bluetooth_test.py` checks the outgoing PAN, `bluetooth_speed_test.py` the UART rates,
+`bt_sleep_test.py` the sleep, `crystal_test.py` the crystal behind the radio with GSM off and
+`bt_codec_switch_test.py` that music goes on after a codec change and stays paused after a headset was
+switched off. `scripts/check.sh` has rows `bluetooth`, `bluetooth-*` and `crystal`.
 
 ## Open
 
 - Hardware tests of the E71 and S68; headphone playback on a phone; long playback and Android
   tethering beyond the first check.
+- Not proven on a phone (2026-12-25): that the untuned crystal with GSM off ([hw/bluetooth.md](hw/bluetooth.md#radio-clock))
+  and the missing service pack were what made a headset fall silent.
+- The headset link runs at 44.1 kHz whenever the headset offers it. A 48 kHz file is resampled on the
+  ARM, a third of the CPU at 104 MHz, and with memory timing the emulator plays it at 70 % of real
+  time, or 85 % at the full clock. A 48 kHz link for such a file would go the direct way; it needs
+  the stream to be set up again between tracks.
 - Bluetooth voice (HFP and the PCM path) isn't implemented.
 - SGOLD phones have a BlueMoon controller, which FW89 doesn't drive.
 - A complete graphical KDE session (Dolphin) and AAC with PipeWire are untested.

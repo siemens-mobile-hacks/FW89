@@ -94,6 +94,8 @@ struct cpu_load {
 };
 
 void cpu_stats_snapshot(struct cpu_snapshot *out);
+/* The busiest threads since the last call, "name=percent ..."; empty in a release build. */
+void cpu_threads(char *out, size_t size);
 /* What the CPU did from a to b; false when no time passed or the counts were reset. */
 bool cpu_load(const struct cpu_snapshot *a, const struct cpu_snapshot *b, struct cpu_load *out);
 uint32_t cpu_level_hz(enum cpu_level level);

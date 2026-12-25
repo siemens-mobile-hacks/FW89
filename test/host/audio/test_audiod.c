@@ -57,6 +57,8 @@ static long now_ms(void) {
 		long until_ = now_ms() + WAIT_MS;    \
 		while (!(cond) && now_ms() < until_) \
 			sleep_ms(10);                    \
+		if (!(cond))                         \
+			printf("%s:%d: timed out waiting for %s\n", __FILE__, __LINE__, #cond); \
 	} while (0)
 
 static char *wpath(const char *name) {
@@ -1873,6 +1875,7 @@ static int mic_stop(void *ctx) {
 static unsigned sink;        /* its rate, 0: none */
 static bool sink_off;        /* "local" */
 static bool sink_playing;    /* the last start went there */
+static bool sink_back;       /* the user asked for its going */
 static bool no_player;       /* no memory for another player */
 
 int __real_player_create(const struct player_config *cfg, struct player **out);
@@ -1889,6 +1892,10 @@ static unsigned sink_preferred(void) {
 static void sink_local(void *ctx, bool on) {
 	(void)ctx;
 	__atomic_store_n(&sink_off, on, __ATOMIC_SEQ_CST);
+}
+
+static bool sink_returns(bool started) {
+	return !started && __atomic_load_n(&sink_back, __ATOMIC_SEQ_CST);
 }
 
 static int sink_start(void *ctx, unsigned rate, unsigned output, unsigned step) {
@@ -1913,6 +1920,7 @@ static void start_service(struct fakeout *fo, const char *dir) {
 	cfg.call_volume = 4;
 	cfg.out = &ops;
 	cfg.out_ctx = fo;
+	cfg.sink_returns = sink_returns;
 	steps(cfg.step_db10[0]);
 	steps(cfg.step_db10[1]);
 	cfg.accessory = accessory;
@@ -2324,6 +2332,98 @@ static void test_ring(void) {
 	fakeout_free(&fo);
 }
 
+static void set_sink(unsigned rate, bool back) {
+	__atomic_store_n(&sink_back, back, __ATOMIC_SEQ_CST);
+	__atomic_store_n(&sink, rate, __ATOMIC_SEQ_CST);
+}
+
+static bool on_sink(const struct fakeout *fo) {
+	return fo->running && __atomic_load_n(&sink_playing, __ATOMIC_SEQ_CST);
+}
+
+/* The wireless headset goes while music plays on it: for another codec the user picked, the music
+ * waits for it and goes on there; otherwise it pauses and stays so. Never on the loudspeaker. */
+static void test_sink_returns(void) {
+	struct fakeout fo;
+	char dir[512];
+
+	snprintf(dir, sizeof(dir), "%s/settings", work);
+	make_wav("song.wav", 30.0, 48000, 2);
+	make_wav("other.wav", 30.0, 48000, 2);
+	fakeout_init(&fo, 640, true);
+	set_accessory(AUDIOD_OUT_SPEAKER);
+	set_sink(48000, false);
+	start_service(&fo, dir);
+	struct bus *ui = bus_open(BUS_EP_UI, 0);
+	CHECK(ui != NULL);
+	CHECK_INT(audiod_client_open(ui, wpath("song.wav"), 0, 0, 1, CALL_MS), 0);
+	WAIT_UNTIL(on_sink(&fo));
+
+	set_sink(0, true);
+	WAIT_UNTIL(!fo.running);
+	unsigned starts = fo.starts;
+	uint32_t was_at = status(ui).position_ms;
+	sleep_ms(200);
+	CHECK(status(ui).state == AUDIOD_PLAYING && !fo.running);
+	set_sink(44100, true);
+	WAIT_UNTIL(on_sink(&fo));
+	CHECK_INT(fo.starts, starts + 1);
+	CHECK_INT(fo.rate, 44100);
+	CHECK(status(ui).state == AUDIOD_PLAYING && status(ui).position_ms >= was_at);
+
+	/* Paused and played again meanwhile, and another track. */
+	set_sink(0, true);
+	WAIT_UNTIL(!fo.running);
+	starts = fo.starts;
+	CHECK_INT(call(ui, AUDIOD_REQ_PAUSE, NULL, 0, NULL), 0);
+	sleep_ms(100);
+	CHECK_INT(call(ui, AUDIOD_REQ_PLAY, NULL, 0, NULL), 0);
+	sleep_ms(100);
+	CHECK_INT(audiod_client_open(ui, wpath("other.wav"), 0, 0, 1, CALL_MS), 0);
+	sleep_ms(200);
+	CHECK(status(ui).state == AUDIOD_PLAYING && !fo.running && fo.starts == starts);
+	set_sink(48000, true);
+	WAIT_UNTIL(on_sink(&fo));
+	CHECK(status(ui).state == AUDIOD_PLAYING && fo.starts == starts + 1);
+
+	/* Paused by the user, it stays so when the headset is back. */
+	set_sink(0, true);
+	WAIT_UNTIL(!fo.running);
+	CHECK_INT(call(ui, AUDIOD_REQ_PAUSE, NULL, 0, NULL), 0);
+	set_sink(48000, true);
+	sleep_ms(200);
+	CHECK(status(ui).state == AUDIOD_PAUSED && !fo.running);
+	CHECK_INT(call(ui, AUDIOD_REQ_PLAY, NULL, 0, NULL), 0);
+	WAIT_UNTIL(on_sink(&fo));
+
+	/* It didn't come after all. */
+	set_sink(0, true);
+	WAIT_UNTIL(!fo.running);
+	starts = fo.starts;
+	sleep_ms(100);
+	CHECK(status(ui).state == AUDIOD_PLAYING);
+	set_sink(0, false);
+	WAIT_UNTIL(status(ui).state == AUDIOD_PAUSED);
+	set_sink(48000, false);
+	sleep_ms(200);
+	CHECK(status(ui).state == AUDIOD_PAUSED && fo.starts == starts);
+
+	/* Switched off or out of range. */
+	CHECK_INT(call(ui, AUDIOD_REQ_PLAY, NULL, 0, NULL), 0);
+	WAIT_UNTIL(on_sink(&fo));
+	starts = fo.starts;
+	set_sink(0, false);
+	WAIT_UNTIL(status(ui).state == AUDIOD_PAUSED);
+	set_sink(48000, false);
+	sleep_ms(200);
+	CHECK(status(ui).state == AUDIOD_PAUSED && fo.starts == starts);
+
+	set_sink(0, false);
+	bus_close(ui);
+	audiod_stop();
+	fakeout_free(&fo);
+}
+
 /* An alarm is on the loudspeaker whatever is plugged in or connected, and what it paused goes on
  * only where it was. */
 static void test_ring_route(void) {
@@ -2377,6 +2477,21 @@ static void test_ring_route(void) {
 	__atomic_store_n(&sink, 0, __ATOMIC_SEQ_CST);
 	ring_off(ui, AUDIOD_RING_RESUME);
 	CHECK(status(ui).state == AUDIOD_PAUSED);
+
+	/* It comes while the music plays on the phone, at the rate that plays: the music moves there. */
+	CHECK_INT(call(ui, AUDIOD_REQ_PLAY, NULL, 0, NULL), 0);
+	WAIT_UNTIL(fo.running && !__atomic_load_n(&sink_playing, __ATOMIC_SEQ_CST));
+	uint32_t was_at = status(ui).position_ms;
+	__atomic_store_n(&sink, 48000, __ATOMIC_SEQ_CST);
+	WAIT_UNTIL(fo.running && __atomic_load_n(&sink_playing, __ATOMIC_SEQ_CST));
+	st = status(ui);
+	CHECK(__atomic_load_n(&sink_playing, __ATOMIC_SEQ_CST) && st.state == AUDIOD_PLAYING);
+	CHECK(st.position_ms >= was_at);
+	CHECK_INT(call(ui, AUDIOD_REQ_PAUSE, NULL, 0, NULL), 0);
+	struct audiod_msg start = {.u.value = 0};
+	CHECK_INT(call(ui, AUDIOD_REQ_SEEK, &start, sizeof(start.u.value), NULL), 0);
+	WAIT_UNTIL(!fo.running);
+	__atomic_store_n(&sink, 0, __ATOMIC_SEQ_CST);
 
 	/* No memory for the ringtone's player: the paused one rings at the alarm's level, and has
 	   its own back after it. */
@@ -2508,6 +2623,7 @@ int main(int argc, char **argv) {
 	if (argc > 2 && !strcmp(argv[2], "ring")) {
 		test_ring();
 		test_ring_route();
+		test_sink_returns();
 		return check_result("test_audiod ring");
 	}
 	test_capture();

@@ -930,6 +930,43 @@ static void ungrab(struct appstore *s) {
 	s->grabbed = 0;
 }
 
+/* Whether every record in [from, to) has a run of pages elsewhere. SP is the area now. */
+static bool window_empties(const struct appstore *s, const struct space *sp, uint32_t from,
+        uint32_t to) {
+	bool *room = malloc((sp->pages ? sp->pages : 1) * sizeof(*room));
+	if (!room)
+		return false;
+	unsigned p = 0;
+	for (unsigned k = 0; k < s->f.nspans; k++) {
+		const struct appstore_span *span = &s->f.span[k];
+		for (uint32_t b = span->start; b < span->start + span->size; b += span->block) {
+			bool erasable = block_erasable(s, sp, b, span->block);
+			for (uint32_t a = b; a < b + span->block && p < sp->pages; a += APPSTORE_PAGE, p++)
+				room[p] = (a < from || a >= to) &&
+				          (sp->status[p] == PAGE_FREE || (sp->status[p] == PAGE_USED && erasable));
+		}
+	}
+	bool fits = true;
+	for (unsigned i = 0; i < s->n && fits; i++) {
+		const struct appstore_module *m = &s->rec[i];
+		if (!s->live[i] || m->addr >= to || m->addr + m->size <= from)
+			continue;
+		unsigned need = m->size / APPSTORE_PAGE, run = 0;
+		fits = false;
+		for (p = 0; p < sp->pages && !fits; p++) {
+			if (run && sp->page_addr[p] != sp->page_addr[p - 1] + APPSTORE_PAGE)
+				run = 0;
+			run = room[p] ? run + 1 : 0;
+			if (run == need) {
+				memset(&room[p + 1 - need], 0, need * sizeof(*room));
+				fits = true;
+			}
+		}
+	}
+	free(room);
+	return fits;
+}
+
 static uint32_t allocate(struct appstore *s, uint32_t size, int except) {
 	struct space sp;
 	if (in_memory(s)) {
@@ -955,6 +992,8 @@ static uint32_t allocate(struct appstore *s, uint32_t size, int except) {
 		return a;
 	/* Compaction: the window of whole blocks with the least live data that can move away. */
 	for (int attempt = 0; attempt < 4; attempt++) {
+		if (space_init(s, &sp, 0, 0))
+			return 0;
 		uint32_t best = 0, best_live = ~0u, best_end = 0;
 		for (unsigned k = 0; k < s->f.nspans; k++) {
 			const struct appstore_span *span = &s->f.span[k];
@@ -975,13 +1014,14 @@ static uint32_t allocate(struct appstore *s, uint32_t size, int except) {
 						movable = false;
 					live += m->size;
 				}
-				if (movable && live < best_live) {
+				if (movable && live < best_live && window_empties(s, &sp, w, w + wsize)) {
 					best = w;
 					best_live = live;
 					best_end = w + wsize;
 				}
 			}
 		}
+		space_free(&sp);
 		if (!best)
 			break;
 		bool moved = true;
@@ -1399,6 +1439,52 @@ static int retire_superseded(struct appstore *s, int fresh) {
 	return 0;
 }
 
+void appstore_replacing(struct appstore *s, const char (*bundles)[APPSTORE_NAME_MAX + 1], unsigned n) {
+	s->replacing = bundles;
+	s->nreplacing = n;
+	s->replace_before = s->next_seq;
+}
+
+/* An old copy that its package's install may lose already; B links to none of its symbols. */
+static bool replaceable(const struct appstore *s, unsigned i, const struct build *b) {
+	const struct appstore_module *m = &s->rec[i];
+	if (!s->live[i] || m->seq >= s->replace_before || readonly_at(s, m->addr) ||
+	        (s->e.in_use && s->e.in_use(s->e.ctx, m)))
+		return false;
+	for (unsigned k = 0; b && k < b->nprov; k++)
+		if (!strncmp(b->prov[k].name, m->name, NAME_FIELD))
+			return false;
+	for (unsigned k = 0; k < s->nreplacing; k++)
+		if (!strcmp(m->kind == APPSTORE_RESOURCES ? m->name : m->bundle, s->replacing[k]))
+			return true;
+	return false;
+}
+
+/* Before allocate(): the packages being replaced go when SIZE bytes have no run of pages and would
+ * have the room without them. */
+static int make_way(struct appstore *s, uint32_t size, const struct build *b) {
+	if (!s->nreplacing || in_memory(s))
+		return 0;
+	struct space sp;
+	int ret = space_init(s, &sp, 0, 0);
+	if (ret)
+		return ret;
+	bool fits = find_run(s, &sp, size, NULL) != 0;
+	space_free(&sp);
+	uint32_t room, total;
+	appstore_space(s, &room, &total);
+	for (unsigned i = 0; i < s->n; i++)
+		if (replaceable(s, i, b))
+			room += s->rec[i].size;
+	if (fits || room < size)
+		return 0;
+	for (unsigned i = 0; i < s->n && !ret; i++)
+		if (replaceable(s, i, b))
+			ret = retire(s, i);
+	compute_states(s);
+	return ret;
+}
+
 static int install(struct appstore *s, const void *elf, size_t len, const char *bundle, char *why,
         size_t why_len) {
 	step(s, APPSTORE_STEP_CHECK);
@@ -1530,6 +1616,8 @@ static int install(struct appstore *s, const void *elf, size_t len, const char *
 	free(hot);
 	if (!ret)
 		step(s, APPSTORE_STEP_ROOM);
+	if (!ret && (ret = make_way(s, l.size, &b)) != 0)
+		ret = say(why, why_len, ret, "%s: %s", name, s->error);
 	uint32_t addr = ret ? 0 : allocate(s, l.size, -1);
 	if (!ret && !addr)
 		ret = say(why, why_len, in_memory(s) ? -ENOMEM : -ENOSPC, "%s doesn't fit: %s", name,
@@ -1697,6 +1785,9 @@ static int install_resources(struct appstore *s, const char *bundle, unsigned co
 	uint32_t strings_len = (uint32_t)(strlen(bundle) * 2 + 2 + 2) + names_len;
 	struct layout l;
 	plan(&l, strings_len, 0, 0, 0, 0, count * (uint32_t)sizeof(struct sres), 0, 0, 0, bytes);
+	int way = make_way(s, l.size, NULL);
+	if (way)
+		return say(why, why_len, way, "%s", s->error);
 	uint32_t addr = allocate(s, l.size, -1);
 	if (!addr)
 		return say(why, why_len, in_memory(s) ? -ENOMEM : -ENOSPC, "%s's files don't fit: %s", bundle,

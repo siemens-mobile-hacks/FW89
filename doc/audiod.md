@@ -178,6 +178,7 @@ FW89's DSP decoders' XRAM, so the capture claims it (`dsp_xram_claim()`).
 |---|---:|---:|---|
 | output | 180 | 4 KB | takes blocks from the PCM ring, EQ, beeps and gain, `dsp_pcm_write()` |
 | reader | 170 | 8 KB | serves the decoder's reads from the block cache, then reads ahead |
+| Bluetooth | 165 (100) | 32 KB | the link's worker (services/bluetooth): sends the sound to a headset, 165 while it does |
 | decode | 160 (80) | 16 KB | decoder, resampler; fills the PCM ring |
 | service | 150 | 16 KB | the bus, settings, accessory polling; opens and seeks tracks (`dec_open()` and `dec_seek()` need the decoders' stack) |
 | UI | 100 | | |
@@ -229,10 +230,15 @@ resampling count in full. The reported decode time is elapsed time, waits includ
   can still hold the DSP route and make the next start fail with -EBUSY. A Bluetooth sink that goes
   away does the same, so music never moves from the headset to the loudspeaker by itself. After 50
   rounds of the output loop that play nothing, each round waits 2 ms: an error that repeats can't
-  take the CPU from the UI. When the Bluetooth queue
-  times out, its unencoded samples are discarded before another track can start; the system log
-  gives the queued and submitted stereo frames, and reports a wait of 500 ms for the controller to
-  return ACL credits.
+  take the CPU from the UI. When the Bluetooth queue times out, its unencoded samples are discarded
+  before another track can start; the system log gives the queued and submitted stereo frames, and
+  reports a wait of 500 ms for the controller to return ACL credits.
+- **A sink that comes back:** another codec needs a new connection. When the user asked for that
+  (`fw89_bluetooth_start()` in place of the session that plays, `audiod/headset.h`), the music stays
+  in the playing state with the output closed until the same headset is connected again, at most 20 s,
+  and goes on where it was (`audiod: the headset is back after … ms`). Play, Pause and another track
+  work meanwhile and don't open the loudspeaker. It pauses as above as soon as the Bluetooth service
+  gives up or the user ends the link. A headset that comes back by itself starts nothing.
 - **Memory:** about 1.2 MB of heap on SGOLD2 while playing: ring 384 KB, direct output's job queue
   384 KB, cache 256 KB, decoder up to 136 KB (AAC), stacks 44 KB, block buffers 32 KB and the
   resampler. The ring, the job queue, the cache and the stacks are allocated when audiod starts and

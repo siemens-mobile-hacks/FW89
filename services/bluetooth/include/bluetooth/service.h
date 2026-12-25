@@ -108,6 +108,7 @@ struct bluetooth_details {
 	union {
 		unsigned seconds;       /* Listening countdown */
 		unsigned get_percent;   /* Connected file server, 0 when idle */
+		unsigned kbps;          /* Connected audio, 0 when unknown */
 	};
 	unsigned rate;
 	bool aac;

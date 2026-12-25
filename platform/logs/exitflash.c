@@ -122,7 +122,7 @@ int exitflash_open(struct exitflash *x, bool panic) {
 
 	memset(x, 0, sizeof(*x));
 	x->step = "";
-	if (!c || (c->cmdset != HAL_CFI_CMDSET_INTEL_EXT && c->cmdset != HAL_CFI_CMDSET_INTEL_PERF)) {
+	if (!hal_cfi_exit_known(c)) {
 		x->step = "check";
 		return x->err = HAL_CFI_ERR_NOCHIP;
 	}

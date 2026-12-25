@@ -6,6 +6,9 @@
 
 #include "amd_chip.h"
 
+uint32_t hal_stm_us(void);
+#define STM_TIM0 hal_stm_us()
+
 #define EBU_ADDRSEL(n)      (amd_ebu_addrsel[(n)])
 #define EBU_ADDRSEL_REGENAB (1u << 0)
 #define EBU_BUSCON(n)       (amd_ebu_buscon[(n)])

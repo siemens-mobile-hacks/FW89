@@ -661,6 +661,11 @@ static void adts_seek_au(struct aac *s, uint64_t target) {
 static long aac_seek(void *state, uint32_t ms) {
 	struct aac *s = state;
 	uint64_t sample = (uint64_t)ms * s->rate / 1000 + s->start_skip;
+#ifdef FW89_HELIX
+	/* A sink can't start inside a frame it decodes itself. */
+	if (s->raw)
+		sample -= sample % s->spf;
+#endif
 	uint64_t target = sample / s->spf;
 
 	if (s->aus && target >= s->aus) {

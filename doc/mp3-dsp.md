@@ -208,7 +208,7 @@ For local 320-frame stereo output the worker filters the PCM buffer after gain a
 | P:00C4–00C6 | the hook: a branch to the worker, then `callr` over the idle loop's `nop` |
 | P:1EB1–1FBF | the worker and direct output's copy, resident until the DSP restarts |
 | P:1A5E–1D63 | the job program, in the codec overlay shared with FLAC and AAC's job program |
-| P:1E64–1EB0 | one of the EQ, FIR and SBC programs |
+| P:1E64–1EB0 | one of the EQ, FIR and the two SBC programs |
 | D:0A00–12FF | overlap, two channels of 576 32-bit values |
 | D:1300–22FF | filter rows, two channels of 32 × 32 32-bit values (a doubled ring) |
 | D:2300–23D4 | scratch and job variables |
@@ -218,10 +218,11 @@ For local 320-frame stereo output the worker filters the PCM buffer after gain a
 | D:6300–673F | \|q\|^(4/3) for 0–255, DCT and window column tables |
 | D:6740–674D | job words (FROM, COUNT, PENDING, DONE), ring positions, FIFO and gain state |
 | D:6750–6781, D:F400–F43B | EQ history and coefficients |
+| D:F400–F558 | SBC tables, history and parameters for a headset ([hw/bluetooth.md](hw/bluetooth.md#dsp-path-for-headset-playback)) |
 | D:6820–7127 | the job, then its PCM |
 | D:F580–F97F | window, IMDCT and alias tables (YRAM) |
 | D:D380–D55F | 480 staging words (shared), as for FLAC |
-| D:D560–D564 | direct output's request, frame count, answer, gain and EQ pass count (shared 0x560–0x564) |
+| D:D560–D564 | direct output's request, frame count, answer, gain and EQ pass count, for a headset SBC parameter sets (shared 0x560–0x564) |
 
 The ranges are in [dsp-memory-map.md](hw/dsp-memory-map.md) facts 25–38. A traffic channel writes
 parts of D:0A00–2A5F and D:30E3–3AC9 (fact 26): the driver stands aside while one is claimed and

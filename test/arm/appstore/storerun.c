@@ -6,7 +6,7 @@
  *   storerun [--core-id N] [--core VERSION] [--cut N] [--late] [--no-blank] [--relink]
  *            [--readonly K] [--head N] IMAGE COMMAND [, COMMAND]... | @FILE
  *     install FILE.elf [BUNDLE] | res BUNDLE NAME=FILE... | uninstall NAME | list | relink
- *     | compact | space | run NAME [ARGS...] | title NAME | users NAME[.pkg89]
+ *     | compact | replacing BUNDLE... | space | run NAME [ARGS...] | title NAME | users NAME[.pkg89]
  *     | uninstall-users NAME[.pkg89] | open NAME | call NAME [ARGS...] (its main, while open)
  *     | reset NAME | held NAME | close NAME | data NAME (its variables' checksum)
  *     | scribble NAME (over them) | ram COMMAND
@@ -639,6 +639,12 @@ static int command(struct appstore *s, int argc, char **argv) {
 	} else if (!strcmp(cmd, "relink")) {
 		ret = appstore_relink(s);
 		printf("relink %d %s\n", ret, ret ? s->error : "");
+	} else if (!strcmp(cmd, "replacing")) {
+		static char names[8][APPSTORE_NAME_MAX + 1];
+		unsigned n = 0;
+		for (int i = 1; i < argc && n < 8; i++)
+			snprintf(names[n++], sizeof(names[0]), "%s", argv[i]);
+		appstore_replacing(s, names, n);
 	} else if (!strcmp(cmd, "compact")) {
 		ret = appstore_compact(s);
 		printf("compact %d\n", ret);

@@ -71,6 +71,7 @@ Step-by-step, where order matters.
 | [watchdog.md](watchdog.md) | the SCU watchdog and the PMIC's |
 | [interrupts.md](interrupts.md), [timers.md](timers.md) | vectors, VIC, FIQ; system tick and clock source |
 | [rtc.md](rtc.md) | the real-time clock |
+| [dma.md](dma.md) | DMA channels, the shared request line, USART1's transmitter |
 
 ### Flash and card
 

@@ -264,6 +264,7 @@ emu_tests() {
 	# D101, D113: /data/fw89var/logs/dmesg.log after a boot, FW89's files only under
 	# /data/fw89var after a restart, and a panic stops the phone with no restart
 	emu_test logs 'el71 s75 s68' '^(logs|FAIL|PASS)' test/emu/logs_test.py --no-build
+	emu_test logs-spansion s75 '^(logs|FAIL|PASS)' test/emu/logs_test.py --no-build --spansion
 	# D127: /data filled by a thread at 100 (the console's fill; the S66's OBEX push into obexd)
 	# without a "wdt:" missed or late line, and powerd's longest heartbeat gap under 2.5 s
 	emu_test disk-fill 'el71 s66' '^(fill|big|push|wdt|off|FAIL|PASS)' test/emu/disk_fill_test.py --no-build
@@ -309,6 +310,8 @@ emu_tests() {
 	# 27), as it does the "on"
 	emu_test transmit 'el71 s75 s68' '^(start|setting|restart|FAIL|PASS)' \
 		test/emu/transmit_test.py --no-build
+	# The crystal behind the Bluetooth radio is tuned with GSM off too (doc/hw/bluetooth.md)
+	emu_test crystal 'el71 s75 s68' '^(gsm|FAIL|PASS)' test/emu/crystal_test.py
 	# Restart (doc/hw/watchdog.md facts 24-31): the method line whole on the console, the stock's
 	# restart sequence before SCU_RST_CON; RAM boot: the boot ROM and the stock's PM_WADOG
 	# take-over after it, powerd's stack; flash: FW89 starts again
@@ -460,6 +463,8 @@ emu_tests() {
 	# player: every built-in sample from the idle screen against the host render, the Music
 	# walk against test/emu/<board>/goldens/player-*.png, a card's track
 	emu_test player 'el71 s75' '^(play|ui|card|lag|folder|open|0[1-6]-|FAIL|PASS)' test/emu/player_test.py --no-build
+	# a song with a long title: what the screen draws while it is lit, dark, and another app's
+	emu_test player-draw s75 '^(draw|FAIL|PASS)' test/emu/player_draw_test.py --no-build
 	# MIDI through the DSP synth with the stock bank copied in (doc/audiod.md "MIDI", doc/java.md
 	# "Sound"): a MIDI file in audiod and test/java/midi.jar's MMAPI and vendor sounds. A failed wave
 	# download fails it (doc/hw/dsp-midi.md fact 21).
@@ -590,6 +595,10 @@ emu_tests() {
 	# doc/hw/bluetooth.md, "Controller sleep": the SCCU sleep with Bluetooth on, a page that wakes the phone
 	if [[ -n "${BTVIRT:-}" || " $TESTS " == *" bluetooth-sleep "* ]]; then
 		emu_test bluetooth-sleep 'el71 s75 s68' '^(off|on|page|again|FAIL|PASS)' test/emu/bt_sleep_test.py --no-build
+	fi
+	# doc/audiod.md, "A sink that comes back": the music goes on after a codec change, and only then
+	if [[ -n "${BTVIRT:-}" || " $TESTS " == *" bluetooth-codec "* ]]; then
+		emu_test bluetooth-codec s75 '^(bluetooth:|PASS|FAIL)' test/emu/bt_codec_switch_test.py --no-build
 	fi
 	if [[ -n "${BTVIRT:-}" || " $TESTS " == *" bluetooth "* ]]; then
 		emu_test bluetooth el71 '^(bluetooth:|PASS|FAIL)' test/emu/bluetooth_test.py --no-build

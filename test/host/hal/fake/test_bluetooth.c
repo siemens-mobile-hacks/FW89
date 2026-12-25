@@ -10,6 +10,7 @@
 #include <hal/bluetooth.h>
 #include <hal/boot.h>
 #include <hal/clk32.h>
+#include <hal/dma.h>
 #include <hal/gpio.h>
 #include <hal/os.h>
 #include <hal/pmic.h>
@@ -20,7 +21,7 @@
 
 static void receive_byte(uint8_t b);
 
-static uint32_t gpio[128], original[128], uart[64], now, byte, cgu_con2;
+static uint32_t gpio[128], original[128], uart[64], now, byte, cgu_con2, dmac[128];
 static unsigned reset, pending;
 static uint32_t fpi;
 static bool ready, irq_enabled, fail_high;
@@ -34,6 +35,8 @@ static unsigned wake_tries;
 volatile uint32_t *fake_mmio32(uint32_t addr) {
 	if (addr == CGU_BASE + 0xAC)
 		return &cgu_con2;
+	if (addr >= DMAC_BASE && addr < DMAC_BASE + sizeof(dmac))
+		return &dmac[(addr - DMAC_BASE) / 4];
 	if (addr >= GPIO_BASE + 0x20 && addr < GPIO_BASE + 0x20 + sizeof(gpio))
 		return &gpio[(addr - GPIO_BASE - 0x20) / 4];
 	assert(addr >= USART1 && addr < USART1 + sizeof(uart));
@@ -132,9 +135,35 @@ int hal_irq_attach(int irq, hal_irq_handler_t handler, void *arg) {
 		tx_handler = handler;
 		return 0;
 	}
+	if (irq == VIC_DMAC_CH3_IRQ)
+		return -ENODEV; /* everything here goes without DMA (test_bluetooth_dma.c) */
 	assert(irq == VIC_USART1_RX_IRQ && !arg);
 	irq_handler = handler;
 	return 0;
+}
+
+int hal_irq_set_prio(int irq, int prio) {
+	(void)irq;
+	(void)prio;
+	return -ENODEV;
+}
+
+bool hal_dma_usart1_tx_take(void) {
+	return false;
+}
+
+void hal_dma_usart1_tx_give(void) {
+}
+
+void hal_dcache_clean(const void *addr, size_t len) {
+	(void)addr;
+	(void)len;
+}
+
+bool hal_dma_reachable(const void *addr, size_t len) {
+	(void)addr;
+	(void)len;
+	return false;
 }
 
 void hal_irq_enable(int irq) {
@@ -151,6 +180,8 @@ void hal_irq_disable(int irq) {
 		tx_enabled = false;
 		return;
 	}
+	if (irq == VIC_DMAC_CH3_IRQ)
+		return;
 	assert(irq == VIC_USART1_RX_IRQ);
 	irq_enabled = false;
 }
