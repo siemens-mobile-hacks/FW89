@@ -900,7 +900,7 @@ void ui_home_playback(void) {
 	char buf[16];
 	uint32_t at = open ? pl->position_ms : ui_media_now()->position_ms;
 	mmss(buf, sizeof(buf), at);
-	lv_label_set_text(home_w.pos, buf);
+	ui_label_update(home_w.pos, buf);
 	uint32_t d = open && pl->duration_ms ? pl->duration_ms : home_w.duration_ms;
 	lv_obj_set_width(home_w.fill, LV_PCT(d ? (int32_t)((uint64_t)at * 100 / d) : 0));
 	ui_icon_set(home_w.btn,

@@ -463,6 +463,8 @@ emu_tests() {
 	# player: every built-in sample from the idle screen against the host render, the Music
 	# walk against test/emu/<board>/goldens/player-*.png, a card's track
 	emu_test player 'el71 s75' '^(play|ui|card|lag|folder|open|0[1-6]-|FAIL|PASS)' test/emu/player_test.py --no-build
+	# a song with a long title: what the screen draws while it is lit, dark, and another app's
+	emu_test player-draw s75 '^(draw|FAIL|PASS)' test/emu/player_draw_test.py --no-build
 	# MIDI through the DSP synth with the stock bank copied in (doc/audiod.md "MIDI", doc/java.md
 	# "Sound"): a MIDI file in audiod and test/java/midi.jar's MMAPI and vendor sounds. A failed wave
 	# download fails it (doc/hw/dsp-midi.md fact 21).

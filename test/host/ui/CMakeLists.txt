@@ -602,6 +602,18 @@ add_test(NAME ui.noblend.s75 COMMAND ui_noblend_s75)
 set_tests_properties(ui.noblend.s75 PROPERTIES ENVIRONMENT
 	"ASAN_OPTIONS=detect_leaks=0:exitcode=99;UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1:exitcode=98")
 
+foreach(board el71 s75)
+	add_executable(test_marquee_strip_${board} test_marquee_strip.c "${FW89_ROOT}/ui/theme/marquee.c")
+	set_target_properties(test_marquee_strip_${board} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+	target_include_directories(test_marquee_strip_${board} PRIVATE "${FW89_ROOT}/ui/include")
+	target_compile_options(test_marquee_strip_${board} PRIVATE -g -O1 ${UI_WARNINGS} ${UI_SANITIZE})
+	target_link_options(test_marquee_strip_${board} PRIVATE ${UI_SANITIZE} -Wl,--wrap=lv_draw_image)
+	target_link_libraries(test_marquee_strip_${board} PRIVATE ui_host_assets_${board} ui_host_lvgl)
+	add_test(NAME ui.marquee_strip.${board} COMMAND test_marquee_strip_${board})
+	set_tests_properties(ui.marquee_strip.${board} PROPERTIES ENVIRONMENT
+		"ASAN_OPTIONS=detect_leaks=0:exitcode=99;UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1:exitcode=98")
+endforeach()
+
 # The colour schemes' reader and resolution against the Python model (tools/ui/theme_model.py).
 add_executable(scheme_dump scheme_dump.c "${FW89_ROOT}/ui/theme/json.c" "${FW89_ROOT}/ui/theme/scheme.c"
 	"${CMAKE_CURRENT_BINARY_DIR}/gen-el71/ui_tokens.h")

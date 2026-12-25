@@ -9,6 +9,7 @@
 #include <text/text.h>
 
 #include "ui/core.h"
+#include "ui/marquee.h"
 
 static const lv_font_t *const type_fonts[UI_T_COUNT] = {
         UI_FONT_CAPTION,
@@ -200,6 +201,7 @@ lv_obj_t *ui_col(lv_obj_t *parent, int32_t gap) {
 void ui_label_data(lv_obj_t *label, bool focused) {
 	if (!focused || ui_test.noanim) {
 		lv_label_set_long_mode(label, LV_LABEL_LONG_MODE_DOTS);
+		ui_marquee(label, false);
 		return;
 	}
 	/* Setting the mode again would start from the beginning. */
@@ -225,4 +227,5 @@ void ui_label_data(lv_obj_t *label, bool focused) {
 	lv_obj_set_style_anim(label, &tmpl, 0);
 	lv_obj_set_style_anim_duration(label, lv_anim_speed(UI_MOTION_MARQUEE_PX_PER_S), 0);
 	lv_label_set_long_mode(label, LV_LABEL_LONG_MODE_SCROLL);
+	ui_marquee(label, true);
 }

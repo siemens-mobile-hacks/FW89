@@ -619,6 +619,28 @@ static int powerd_call(uint16_t type, struct powerd_req *req) {
 	return 0;
 }
 
+/* While the screen is dark nothing is drawn and nothing moves; lit, all of it is drawn anew. The
+   boot screen is drawn before powerd lights it: until the first event the UI draws. */
+static bool undrawn;
+
+static void set_dark(bool dark) {
+	ui_power.dark = dark;
+	if (dark == undrawn)
+		return;
+	undrawn = dark;
+	lv_display_enable_invalidation(lv_display_get_default(), !dark);
+	if (dark)
+		return;
+	lv_obj_invalidate(lv_screen_active());
+	if (lv_anim_count_running())
+		lv_timer_resume(lv_anim_get_timer());
+}
+
+void ui_power_rest(void) {
+	if (undrawn)
+		lv_timer_pause(lv_anim_get_timer());
+}
+
 static bool powerd_in(const struct bus_msg *m) {
 	if (m->h.kind != BUS_K_EVENT)
 		return false;
@@ -630,7 +652,7 @@ static bool powerd_in(const struct bus_msg *m) {
 			return true;
 		}
 		case POWERD_EVT_SCREEN:
-			ui_power.dark = m->data[0] == POWERD_SCREEN_OFF;
+			set_dark(m->data[0] == POWERD_SCREEN_OFF);
 			if (ui_power.dark)
 				ui_power_menu_close();
 			return true;
@@ -676,7 +698,7 @@ bool ui_power_key(const struct fw89_key *k) {
 	bool through = k->role == FW89_ROLE_VOLUME_UP || k->role == FW89_ROLE_VOLUME_DOWN ||
 	               k->role == FW89_ROLE_PLAY_PAUSE || k->role == FW89_ROLE_END;
 	bool dark = ui_power.dark;
-	ui_power.dark = false;
+	set_dark(false);
 	powerd_send(POWERD_REQ_ACTIVITY, 0, 0);
 	if (!dark || through) {
 		if (key_clicks)
@@ -790,7 +812,7 @@ void ui_power_screen_off(uint32_t delay_ms) {
 
 bool ui_power_lit(void) {
 	struct powerd_req req = {0};
-	ui_power.dark = false;
+	set_dark(false);
 	if (!sdk_port_bus())
 		return false;
 	return bus_send(sdk_port_bus(), BUS_EP_POWERD, POWERD_REQ_ACTIVITY, &req, sizeof(req)) >= 0;

@@ -371,6 +371,9 @@ Settings, namespace `power` (`SETTINGS_NS_POWER`, `/data/fw89var/settings/power`
   activity.
 - Every key the UI receives restarts the timers (`POWERD_REQ_ACTIVITY`).
 - After `backlight_s` without keys the backlight dims to level 1; 5 s later it goes off.
+- While the backlight is off the UI draws nothing and its animations stand still (`set_dark()` in
+  `ui/sdk/sdk_ui.c`): a title that scrolls on the player's screen would keep the CPU awake for
+  nobody. The key or event that lights the screen has all of it drawn anew.
 - With the backlight off, the first press of a key only lights the screen: the UI drops the press,
   its repeats and its release. Volume, play/pause and END act at once.
 - After `autolock_s` without keys powerd sends `POWERD_EVT_AUTOLOCK` and the UI locks the keypad,

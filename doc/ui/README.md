@@ -107,7 +107,10 @@ in the tokens (the scaled CJK caption face is generated from it).
 - **Text that may not fit:** fixed interface text must fit (the fit check enforces it). Names
   from data (file names, tags, paths) end in an ellipsis and scroll sideways when their row is
   focused (28 px/s, 1.2 s pause at each end; LVGL `LV_LABEL_LONG_SCROLL`-style). Tag values are
-  shown as stored, never translated.
+  shown as stored, never translated. A text that scrolls is drawn once into a strip as long as it
+  is (`ui/theme/marquee.c`, up to 24 KiB from the system heap while it scrolls), and each step
+  shows another part of the strip. LVGL draws it letter by letter when the strip can't hold it: an
+  emoji, a letter without a glyph, a longer text or no memory.
 - **Text pages** (`fw89_textview()`): Up/Down scroll three lines, 3/9 a page up/down; Left/Right
   scroll sideways where the page doesn't wrap its lines.
 - **Overlays** (system-modal layer of the app manager): dialogs are centred (Up and Down scroll a
