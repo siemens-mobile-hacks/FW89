@@ -5,8 +5,11 @@
  * tools/romfs.py makes the ROMFS image and the userland links it in as fw89_rom ... fw89_rom_end
  * (services/init/CMakeLists.txt); an image without it has no /rom. A RAM disk over the image's own
  * bytes, so nothing is copied: ROMFS reads through the disk's XIP base, from the flash in a flash
- * image and from SDRAM in a RAM-boot one, and a RAM boot's /data is not written for it.  Console
- * lines: rom: /rom romfs, <k> KiB rom: FAIL <step> <error>
+ * image and from SDRAM in a RAM-boot one, and a RAM boot's /data is not written for it.
+ *
+ * Console lines:
+ *   rom: /rom romfs, <k> KiB
+ *   rom: FAIL <step> <error>
  */
 #include <nuttx/config.h>
 
