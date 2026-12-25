@@ -119,6 +119,7 @@ struct daemon {
 	bool scanning;
 	int scan_result; /* of the last scan: 0 or a MEDIAD_E* */
 	bool dirty;      /* the queue changed since it was saved */
+	int save_err;    /* the last save's: an error is logged once */
 	uint32_t save_ms;
 	uint32_t asked_ms; /* the last request */
 
@@ -319,7 +320,10 @@ static void find_place(struct daemon *d) {
 /* --- audiod's events ----------------------------------------------------------------------- */
 
 static void save(struct daemon *d) {
-	mediad_save_state(d->md);
+	int err = mediad_save_state(d->md);
+	if (err != d->save_err && err)
+		printf("mediad: queue not saved %d\n", err);
+	d->save_err = err;
 	d->dirty = false;
 	d->save_ms = now_ms();
 }
@@ -568,7 +572,7 @@ static void request_in(struct daemon *d, const struct bus_msg *m) {
 		if (req.u.item.flag == MEDIAD_STOP_OFF) {
 			if (d->dirty)
 				save(d);
-			if (!mediad_saved(d->md))
+			if (d->save_err || !mediad_saved(d->md))
 				reply.status = MEDIAD_EIO;
 		}
 	} else if (req.type == MEDIAD_REQ_LEGACY) {
