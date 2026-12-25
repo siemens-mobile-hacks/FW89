@@ -231,7 +231,7 @@ version added, for choosing that oldest version.
 | 0.70 | `fw89_app_vibrate` |
 | 0.71 | `FW89_HIDDEN`; libraries are `<name>.so`; icons for the calculator, camera, book, pictures, film, hourglass and others |
 | 0.72 | `theme.h` |
-| 0.73 | `fw89_row.app` (`struct fw89_row` is version 2; packages with version 1 still link); `sound.h`: the sound profiles and ringtones; `alarm.h`; `contacts.h`, `FW89_ICON_USER`; `fw89_ima_encode`: IMA ADPCM blocks for WAV files; `fw89_telephony_unblock`, `FW89_EV_PUK`; `FW89_SYS_TIME_AUTO`, `fw89_time_sync_start`, `fw89_time_sync_result`. `fw89_time_set` turns nothing off: an app that sets the clock for the user sets `FW89_SYS_TIME_AUTO` to 0 too; `fw89_number_push`, `fw89_editor_text`; `fw89_format_when`; `fw89_sms_held` |
+| 0.73 | `fw89_row.app` (`struct fw89_row` is version 2; packages with version 1 still link); `sound.h`: the sound profiles and ringtones; `alarm.h`; `contacts.h`, `FW89_ICON_USER`; `fw89_ima_encode`: IMA ADPCM blocks for WAV files; `fw89_telephony_unblock`, `FW89_EV_PUK`; `FW89_SYS_TIME_AUTO`, `fw89_time_sync_start`, `fw89_time_sync_result`. `fw89_time_set` turns nothing off: an app that sets the clock for the user sets `FW89_SYS_TIME_AUTO` to 0 too; `fw89_number_push`, `fw89_editor_text`; `fw89_format_when`; `fw89_sms_held`; `pthread_condattr_init`, `_setclock` and `_destroy` |
 
 ## The function table and the exports
 
