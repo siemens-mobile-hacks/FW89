@@ -7,6 +7,7 @@
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdint.h>
+#include <string.h>
 #include <syslog.h>
 
 #include <nuttx/arch.h>
@@ -15,6 +16,7 @@
 #include <nuttx/irq.h>
 #include <nuttx/kmalloc.h>
 #include <nuttx/mutex.h>
+#include <nuttx/sched.h>
 #include <nuttx/semaphore.h>
 #include <nuttx/signal.h>
 #include <nuttx/syslog/syslog.h>
@@ -298,3 +300,54 @@ __attribute__((weak)) int flashmap_freeze(uint32_t timeout_ms) {
 	(void)timeout_ms;
 	return 0;
 }
+
+#ifdef CONFIG_SCHED_CPULOAD_EXTCLK
+enum { TOP_THREADS = 8 };
+
+struct top {
+	unsigned n, permille[TOP_THREADS];
+	pid_t pid[TOP_THREADS];
+};
+
+static void find_top(struct tcb_s *tcb, void *arg) {
+	struct top *top = arg;
+	struct cpuload_s load;
+	if (tcb->pid == 0 || clock_cpuload(tcb->pid, &load) < 0 || !load.total)
+		return;
+	unsigned permille = (unsigned)((uint64_t)load.active * 1000u / load.total), i = top->n;
+	if (permille < 10)
+		return;
+	if (i == TOP_THREADS) {
+		if (permille <= top->permille[--i])
+			return;
+	} else {
+		top->n++;
+	}
+	for (; i && permille > top->permille[i - 1]; i--) {
+		top->permille[i] = top->permille[i - 1];
+		top->pid[i] = top->pid[i - 1];
+	}
+	top->permille[i] = permille;
+	top->pid[i] = tcb->pid;
+}
+
+void hal_os_threads(char *out, size_t size) {
+	struct top top = {0};
+	size_t at = 0;
+	out[0] = 0;
+	nxsched_foreach(find_top, &top);
+	for (unsigned i = 0; i < top.n && at < size; i++) {
+		char name[CONFIG_TASK_NAME_SIZE + 1] = "?";
+		struct tcb_s *tcb = nxsched_get_tcb(top.pid[i]);
+		if (tcb) {
+			strlcpy(name, get_task_name(tcb), sizeof(name));
+		}
+		at += snprintf(out + at, size - at, "%s%s=%u", i ? " " : "", name, (top.permille[i] + 5) / 10);
+	}
+}
+#else
+void hal_os_threads(char *out, size_t size) {
+	if (size)
+		out[0] = 0;
+}
+#endif

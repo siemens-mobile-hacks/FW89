@@ -118,7 +118,8 @@ the controller's Get Link Quality (255 is best), Read RSSI (0: in the receiver's
 Discovery (0: the phone is master); -1000 is a refusal. audiod logs `audiod: bluetooth ms=N played=N dsp=N queue=N ahead=N
 decoder=N cpu=N%` as often: `played` below `ms` is sound that falls behind, and the others are the
 output thread's time in the DSP, waiting for room in Bluetooth's queue, ahead of time, and waiting
-for the decoder.
+for the decoder. A debug build adds `audiod: threads name=percent …`, the busiest threads of the last
+seconds.
 
 Not known: whether the real controller sleeps between sniff intervals, and whether it sleeps on an
 open link without sniff mode. The emulator's controller sleeps on any quiet link, and btvirt refuses

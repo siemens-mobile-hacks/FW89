@@ -87,6 +87,10 @@ static void meter_report(unsigned min_ms) {
 	printf("audiod: bluetooth ms=%u played=%u dsp=%u queue=%u ahead=%u decoder=%u cpu=%u%%\n", ms,
 	        (unsigned)(meter.samples * 500 / wireless), dsp, queue, idle, ms > known ? ms - known : 0,
 	        load.pct);
+	char threads[160];
+	cpu_threads(threads, sizeof(threads));
+	if (*threads)
+		printf("audiod: threads %s\n", threads);
 	meter_start();
 }
 
