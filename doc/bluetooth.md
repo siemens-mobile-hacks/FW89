@@ -347,7 +347,8 @@ More options for the audio cases:
   (frames that used the DSP's saved filter history).
 
 `test/emu/bluetooth_test.py` checks the outgoing PAN, `bluetooth_speed_test.py` the UART rates and
-`bt_sleep_test.py` the sleep. `scripts/check.sh` has rows `bluetooth` and `bluetooth-*`.
+`bt_sleep_test.py` the sleep and `crystal_test.py` the crystal behind the radio with GSM off.
+`scripts/check.sh` has rows `bluetooth`, `bluetooth-*` and `crystal`.
 
 ## Open
 
