@@ -149,7 +149,7 @@ def node(*args, probe=None):
 def start_fw89(name, board, flash, payload, failures):
     rt.run(rt.EMU + ['start', name, '--device', DEVICE or f'siemens-{board}', '--flash', flash, '--rw',
                      '--serial', '--wait-serial'])
-    text = rt.boot(name, payload, rt.SPEED['fw89'], rt.UI_UP[board], 240, failures)
+    text = rt.boot(name, payload, rt.SPEED['fw89'], rt.UI_UP, 240, failures)
     if not re.search(r"data: /data /cache /config the phone's FFS, READ-WRITE", text):
         failures.append(f'{name}: no "data: ... READ-WRITE" line')
     for m in re.finditer(r'sieffs: (\d+) blocks of \d+ KiB, (\d+) records, (\d+) repaired', text):

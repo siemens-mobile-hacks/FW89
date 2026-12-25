@@ -17,7 +17,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import data_image  # noqa: E402
-from settings_test import (BOOTED, OPEN_SETTINGS, SCRIPT_OPEN_SOUND, SCRIPT_SOUND,  # noqa: E402
+from settings_test import (BOOTED, OPEN_SETTINGS, SCRIPT_SOUND,  # noqa: E402
                            TRACE,  # noqa: E402
                            Phone, emu_ok, run, setup_ui)
 from uidemo import EMU, FW89IMG, ROOT, wait_registered  # noqa: E402
@@ -26,8 +26,8 @@ import emu  # noqa: E402
 
 GAIN_2, TONE, MONO = 0x44, 0x46, 0x42
 KEY_CLICK_EN = 0x08
-# SCRIPT_OPEN_SOUND leaves the volume row selected; this reaches "Key clicks" and switches it on.
-CLICKS_ON = SCRIPT_SOUND[:10]
+# From Sound's first row to "Key clicks", and on.
+CLICKS_ON = SCRIPT_SOUND[:SCRIPT_SOUND.index('center') + 1]
 
 
 def pmic_writes(rundir, first_line):
@@ -91,7 +91,7 @@ def check(a, base):
             print(f'note: {err}', flush=True)
         if not setup_ui(phone, failures, 'setup'):
             return failures
-        for k in OPEN_SETTINGS + SCRIPT_OPEN_SOUND + CLICKS_ON:
+        for k in OPEN_SETTINGS + ['1'] + CLICKS_ON:
             press(phone, k, failures, 'key clicks on')
 
         mark = trace_lines(rundir)

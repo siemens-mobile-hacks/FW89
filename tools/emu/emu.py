@@ -87,6 +87,8 @@ FLASH_VARIANTS = {
 PMIC_REVISIONS = {'ed': '0x85, type 2', 'ec': '0x94, type 0', 'db': '0xFC, type 0',
                   'bb': '0x9C, type 0', 'aa': '0x86, type 4'}
 PMIC_VARIANT_RE = re.compile(r'pmic-([0-9a-f]{2})')
+FLASH1_PINS = ('pins = { CE = "EBU_CS2", OE = "EBU_RD", WE = "EBU_WR", '
+               '"A[0..23]" = "EBU_A[0..23]", "DQ[0..15]" = "EBU_AD[0..15]" }')
 # D+flash-VVVV.DDDD[-VVVV.DDDD]: the emulator's part VVVV:DDDD on CS0 (FLASH0) and, with a second
 # ID, another on CS2 (FLASH1); without it the board's own FLASH1 is left out. Only parts of the
 # emulator's chip table (parts.c) start (doc/hw/flash-chips.md).
@@ -131,6 +133,21 @@ def sd_slot(device):
     return not path.exists() or 'SD_SLOT' in peripherals(path)
 
 
+def narrow_flash0(d):
+    """A copy of the emulator's boards in d with no A24 on FLASH0: QEMU refuses a net to a line the
+    part lacks, and a board that extends another can't take a pin away."""
+    shutil.rmtree(d, ignore_errors=True)
+    shutil.copytree(emulator_boards(), d)
+    for path in d.rglob('*.toml'):
+        text = path.read_text()
+        new = re.sub(r'(?ms)^\[peripheral\.FLASH0\]\n.*?(?=^\[|\Z)',
+                     lambda m: m[0].replace('"A[0..24]" = "EBU_A[0..24]"',
+                                            '"A[0..23]" = "EBU_A[0..23]"'), text)
+        if new != text:
+            path.write_text(new)
+    return d
+
+
 def board_file(device, d, battery=0):
     """The emulator's --device for DEVICE: itself, or a board file in d for D+VARIANT or a battery
     at BATTERY mV."""
@@ -150,6 +167,8 @@ def board_file(device, d, battery=0):
     if not base_file.exists():
         raise EmuError(f'no emulator board {base_file}')
     d.mkdir(parents=True, exist_ok=True)
+    if (intel_pair or swap and swap.group(2) == '880d') and base_file.parent == emulator_boards():
+        base_file = narrow_flash0(d / 'boards') / base_file.name
     lines = ['[board]', f'extends = "{os.path.relpath(base_file, d)}"']
     if battery and 'BATTERY' in peripherals(base_file):
         lines += ['', '[peripheral.BATTERY]', f'props = {{ voltage = {int(battery)} }}']
@@ -165,12 +184,12 @@ def board_file(device, d, battery=0):
     if intel_pair:
         # S68 stock v31/v52, doc/hw/board-s68.md. The default S68 has no FLASH1.
         lines += ['', '[peripheral.FLASH0]', 'props = { vid = 0x0089, pid = 0x880D }',
-                  '', '[peripheral.FLASH1]', 'type = "cfi-flash"', 'pins = { CE = "EBU_CS2" }',
+                  '', '[peripheral.FLASH1]', 'type = "cfi-flash"', FLASH1_PINS,
                   'props = { vid = 0x0089, pid = 0x881C }']
     if swap:
         lines += ['', '[peripheral.FLASH0]', f'props = {{ {flash_part(*swap.group(1, 2))} }}']
         if swap.group(3):
-            lines += ['', '[peripheral.FLASH1]', 'type = "cfi-flash"', 'pins = { CE = "EBU_CS2" }',
+            lines += ['', '[peripheral.FLASH1]', 'type = "cfi-flash"', FLASH1_PINS,
                       f'props = {{ {flash_part(*swap.group(3, 4))} }}']
         elif 'FLASH1' in flash_peripherals(base_file):
             raise EmuError(f'{base} has a second flash: give both IDs')
