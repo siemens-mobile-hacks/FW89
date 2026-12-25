@@ -188,8 +188,8 @@ class AppStore(unittest.TestCase):
         return elf
 
     def store(self, image, *args, host=False, cut=None, core=1, relink=False, readonly=None,
-              head=None, late=False, blank=True, fixed=False, app_abi=None):
-        opts = ['--core-id', str(core)] + (['--cut', str(cut)] if cut is not None else []) + (
+              head=None, late=False, blank=True, fixed=False, app_abi=None, known=None):
+        opts = (['--known', known] if known else []) + ['--core-id', str(core)] + (['--cut', str(cut)] if cut is not None else []) + (
             ['--relink'] if relink else []) + (
             ['--readonly', str(readonly)] if readonly is not None else []) + (
             ['--head', hex(head)] if head is not None else []) + (
@@ -1179,7 +1179,8 @@ class AppStore(unittest.TestCase):
         self.assertEqual(a.undefined(), b.undefined())
 
     def test_power_cut_at_every_write(self):
-        """Each operation cut at each of its writes: mounts, old or new, and then succeeds."""
+        """Each operation cut at each of its writes: mounts, old or new, and then succeeds, also
+        when a start sums only the records the last one didn't find whole."""
         base = self.image('cut-base')
         textlib = self.build('textlib', 'textlib.c')
         lib = self.lib()
@@ -1195,7 +1196,8 @@ class AppStore(unittest.TestCase):
             ('compaction', ['uninstall', 'pad0', ',', 'uninstall', 'pad2', ',', 'install', big]),
             ('relink', ['list']),
         ]
-        work = self.tmp / 'cut.img'
+        work, listed, known = (self.tmp / n for n in ('cut.img', 'cut-base.known', 'cut.known'))
+        self.ok(base, 'list', host=True, known=listed)
         for what, args in ops:
             kw = {'core': 2, 'relink': True} if what == 'relink' else {}
             shutil.copyfile(base, work)
@@ -1207,9 +1209,10 @@ class AppStore(unittest.TestCase):
             self.assertGreater(total, 0, what)
             for cut in range(total):
                 shutil.copyfile(base, work)
-                p = self.store(work, *args, host=True, cut=cut, **kw)
+                shutil.copyfile(listed, known)
+                p = self.store(work, *args, host=True, cut=cut, known=known, **kw)
                 self.assertEqual(p.returncode, 77, f'{what} cut {cut}: {p.stdout}{p.stderr}')
-                p = self.store(work, 'list', host=True)
+                p = self.store(work, 'list', host=True, known=known)
                 self.assertEqual(p.returncode, 0, f'{what} cut {cut}: {p.stdout}{p.stderr}')
                 now = modules(p.stdout)
                 # Every module is the old one or the new one (one operation may take several).
@@ -1223,6 +1226,35 @@ class AppStore(unittest.TestCase):
                 redo = [m for m in modules(p.stdout)]
                 self.assertEqual([(n, v) for n, v, _ in redo], [(n, v) for n, v, _ in after],
                                  f'{what} cut {cut}: {redo} != {after}')
+
+    def test_known_records(self):
+        """A start sums only the records the last one didn't list; an erase removes the list first,
+        so that a removed record that a cut erase brings back, damaged, is found out."""
+        img, known = self.image('known'), self.tmp / 'known.list'
+        pads = [self.build(f'pad{i}', 'pad.c', defines=[f'-DNAME="pad{i}"', '-DPAD=56000'])
+                for i in range(6)]
+        new = self.build('new', 'pad.c', defines=['-DNAME="new"', '-DPAD=56000'])
+
+        def summed(out):
+            return int(re.search(r'summed (\d+)', out)[1])
+
+        def install(elves):
+            return [w for p in elves for w in ('install', p, ',')]
+        self.ok(img, *install(pads[:4]), 'list', host=True)
+        self.assertEqual(summed(self.ok(img, 'list', host=True, known=known)), 4)
+        self.assertEqual(summed(self.ok(img, *install(pads[4:]), 'list', host=True, known=known)), 0)
+        self.assertEqual(summed(self.ok(img, 'list', host=True, known=known)), 0)
+        # The list of a store with other records in those places.
+        words = bytearray(known.read_bytes())
+        words[8] ^= 1
+        known.write_bytes(words)
+        self.assertEqual(summed(self.ok(img, 'list', host=True, known=known)), 1)
+        self.ok(img, 'uninstall', 'pad2', host=True, known=known)
+        self.assertTrue(known.exists())
+        p = self.store(img, 'install', new, host=True, cut=0, known=known)
+        self.assertEqual(p.returncode, 77, p.stdout + p.stderr)
+        self.assertFalse(known.exists())
+        self.assertEqual(summed(self.ok(img, 'list', host=True, known=known)), 5)
 
     def test_erase_cut(self):
         """After a power cut in an erase, late or not, with and without the chip's blank check: no

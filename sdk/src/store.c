@@ -29,6 +29,7 @@
  *   store: <n> modules, <free> of <total> KiB free
  *   store: no apps area
  *   store: mount failed: <why>
+ *   store: <n> records summed|listed
  *   store: <name> installed|uninstalled|... (the line for the user)
  *   store: step read|check|room|link|write|finish|remove <ms> ms, <n> erases, <k> KiB programmed
  */
@@ -38,6 +39,7 @@
 #include <sched.h>
 #include <stdatomic.h>
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -53,6 +55,8 @@
 #include <fw89/timer.h>
 #include <fw89/system/store.h>
 #include <fw89/version.h>
+
+#include <safefile/safefile.h>
 
 #include "module.h"
 #include "pkgzip.h"
@@ -116,6 +120,9 @@ static const char *reason(int err) {
 #include <fw89/java.h>
 
 #include "appstore/appstore.h"
+#ifdef FW89_CODEC_LIBRARIES
+#include "audiod/aacenc.h"
+#endif
 #include "audiod/decoder.h"
 #include "bus/bus.h"
 #include "mediad/msg.h"
@@ -378,6 +385,133 @@ static int flash_program(void *ctx, uint32_t addr, const void *src, size_t len) 
 	int ret = apps_area_program(addr, src, len);
 	g_flash_us += cpu_time_us() - t0;
 	return ret;
+}
+
+/* --- The records found whole (appstore_env.known) -----------------------------------------------
+ *
+ * Summing every package took a quarter of the time to the first picture. The records a mounted
+ * store has are kept in KNOWN_FILE, and the next start sums only the others. The first erase after
+ * it was written removes the file, before the flash changes. Another build sums them all: it may
+ * have come with an apps area over the cable. */
+#define KNOWN_FILE  FW89_VAR_SETTINGS "/packages"
+#define KNOWN_MAGIC 0x31304B50u
+#define KNOWN_STACK 12288 /* sieffs writes: 7.7 KB seen on a phone (powerd.c) */
+#define KNOWN_AFTER 20 /* s after a start that summed something: not while it goes on */
+
+struct known_record {
+	uint32_t addr, seq, crc;
+};
+struct known {
+	uint32_t magic, build, n, sum;
+	struct known_record r[APPSTORE_MAX];
+};
+
+static pthread_mutex_t g_known_lock = PTHREAD_MUTEX_INITIALIZER; /* the file, and: */
+static bool g_known_file;     /* it is there */
+static uint32_t g_known_sum;  /* what it holds */
+static unsigned g_known_erases;
+static struct known *g_known; /* during the mount */
+
+static uint32_t fnv1a(uint32_t h, const void *data, size_t n) {
+	const uint8_t *p = data;
+	while (n--)
+		h = (h ^ *p++) * 16777619u;
+	return h;
+}
+
+static uint32_t known_sum(const struct known *k) {
+	return fnv1a(fnv1a(2166136261u, &k->magic, offsetof(struct known, sum)), k->r,
+	        k->n * sizeof(k->r[0]));
+}
+
+static bool known_read(const char *path, struct known *k) {
+	int fd = open(path, O_RDONLY);
+	if (fd < 0)
+		return false;
+	ssize_t n = read(fd, k, sizeof(*k));
+	close(fd);
+	return n >= (ssize_t)offsetof(struct known, r) && k->magic == KNOWN_MAGIC &&
+	       k->n <= APPSTORE_MAX &&
+	       n == (ssize_t)(offsetof(struct known, r) + k->n * sizeof(k->r[0])) &&
+	       k->sum == known_sum(k);
+}
+
+static bool known_valid(const char *tmp, void *ctx) {
+	return known_read(tmp, ctx);
+}
+
+static uint32_t build_id(void) {
+	const char *date, *commit = sdk_port_build(&date);
+	return fnv1a(fnv1a(2166136261u, commit, strlen(commit)), date, strlen(date));
+}
+
+static void known_load(void) {
+	g_known = malloc(sizeof(*g_known));
+	if (!g_known)
+		return;
+	int state = safefile_recover(KNOWN_FILE, known_valid, g_known);
+	g_known_file = state >= 0;
+	if (g_known_file && known_read(KNOWN_FILE, g_known) && g_known->build == build_id()) {
+		g_known_sum = g_known->sum;
+		return;
+	}
+	free(g_known);
+	g_known = NULL;
+}
+
+static bool known(void *ctx, uint32_t addr, uint32_t seq, uint32_t crc) {
+	(void)ctx;
+	for (uint32_t i = 0; g_known && i < g_known->n; i++)
+		if (g_known->r[i].addr == addr)
+			return g_known->r[i].seq == seq && g_known->r[i].crc == crc;
+	return false;
+}
+
+static void known_erasing(void *ctx) {
+	(void)ctx;
+	pthread_mutex_lock(&g_known_lock);
+	g_known_erases++;
+	if (g_known_file) {
+		unlink(KNOWN_FILE);
+		g_known_file = false;
+	}
+	pthread_mutex_unlock(&g_known_lock);
+}
+
+/* Not on the UI's thread: a write to a nearly full /data takes seconds. */
+static void known_save(void) {
+	struct known *k = calloc(1, sizeof(*k));
+	if (!k)
+		return;
+	k->magic = KNOWN_MAGIC;
+	k->build = build_id();
+	lock();
+	const struct appstore_module *m;
+	while (g_ok && k->n < APPSTORE_MAX && (m = appstore_at(&g_s, k->n)) != NULL)
+		k->r[k->n++] = (struct known_record){m->addr, m->seq, m->body_crc};
+	unsigned erases = g_known_erases;
+	unlock();
+	k->sum = known_sum(k);
+	pthread_mutex_lock(&g_known_lock);
+	if (erases == g_known_erases && (!g_known_file || g_known_sum != k->sum) &&
+	        safefile_mkdirs(FW89_VAR_SETTINGS) == 0) {
+		g_known_file = true;
+		g_known_sum = k->sum;
+		int ret = safefile_replace(KNOWN_FILE, k, offsetof(struct known, r) + k->n * sizeof(k->r[0]));
+		if (ret)
+			syslog(LOG_WARNING, "store: %s not written: %d\n", KNOWN_FILE, ret);
+		else
+			syslog(LOG_INFO, "store: %lu records listed\n", (unsigned long)k->n);
+	}
+	pthread_mutex_unlock(&g_known_lock);
+	free(k);
+}
+
+static void *known_later(void *arg) {
+	(void)arg;
+	sleep(KNOWN_AFTER);
+	known_save();
+	return NULL;
 }
 
 static int flash_erase(void *ctx, uint32_t addr) {
@@ -944,6 +1078,7 @@ static void mount_said(uint32_t t0) {
 	        .modules = appstore_count(&g_s)};
 	uint32_t free_bytes, total;
 	appstore_space(&g_s, &free_bytes, &total);
+	syslog(LOG_INFO, "store: %u records summed\n", g_s.summed);
 	/* After a new image, the time is mostly the relink of every module. */
 	syslog(LOG_INFO,
 	        "store: %u modules, %lu of %lu KiB free, mounted in %lu ms (flash %lu ms, %lu erases, "
@@ -1050,7 +1185,9 @@ static struct appstore_env store_env(void) {
 	        .unmap = unmap,
 	        .progress = progress,
 	        .step = lib_step,
-	        .relinking = relinking};
+	        .relinking = relinking,
+	        .known = known,
+	        .erasing = known_erasing};
 }
 
 /* What a package in memory leaves free for everything else. */
@@ -1133,7 +1270,10 @@ static bool mounted(void) {
 	struct appstore_env env = store_env();
 	uint32_t t0 = now_ms(), stale_bytes;
 	g_flash_us = 0;
+	known_load();
 	int ret = appstore_mount(&g_s, &fl, &env, false);
+	free(g_known);
+	g_known = NULL;
 	if (ret) {
 		syslog(LOG_ERR, "store: mount failed: %s\n", g_s.error);
 		return false;
@@ -1244,9 +1384,22 @@ int fw89_store_start(void) {
 	g_defer_relink = true;
 	int stale = mounted() ? (int)appstore_stale(&g_s, &bytes) : 0;
 	g_defer_relink = false;
+	bool save = g_ok && g_s.summed;
 	unlock();
+	pthread_t later;
+	pthread_attr_t attr;
+	pthread_attr_init(&attr);
+	pthread_attr_setstacksize(&attr, KNOWN_STACK);
+	if (save && !pthread_create(&later, &attr, known_later, NULL)) {
+		pthread_setname_np(later, "packages");
+		pthread_detach(later);
+	}
+	pthread_attr_destroy(&attr);
 	video_set_library_ops(&g_video_libs);
 	dec_set_library_ops(&g_dec_libs);
+#ifdef FW89_CODEC_LIBRARIES
+	aacenc_set_library_ops(&g_dec_libs);
+#endif
 	java_set_library_ops(&g_java_libs);
 	return stale;
 }
@@ -1730,7 +1883,14 @@ static int install_pkg(const char *path, char *why, size_t len) {
 	else
 		snprintf(in.msg, sizeof(in.msg), "%s", fw89_tr("store.damaged"));
 	free(z);
-	return outcome(ret, !ret && in.last[0] ? in.last : in.bundle, in.msg, why, len);
+	const char *name = in.bundle;
+	if (!ret && in.last[0]) {
+		/* Of several modules the one the package is named after, unless the last one waits. */
+		const struct appstore_module *last = appstore_find(&g_s, in.last);
+		if (!appstore_find(&g_s, name) || (last && last->state == APPSTORE_WAITING))
+			name = in.last;
+	}
+	return outcome(ret, name, in.msg, why, len);
 }
 
 int fw89_store_install(const char *path, char *why, size_t len) {
@@ -2763,6 +2923,8 @@ static int job_work(char *why, size_t len) {
 static void *job_main(void *arg) {
 	(void)arg;
 	g_job.ret = job_work(g_job.why, sizeof(g_job.why));
+	if (g_job.kind != FW89_STORE_JOB_RUN)
+		known_save();
 	g_keep[0] = 0;
 	atomic_store(&g_job.ended, true);
 	atomic_store(&g_job_running, false);

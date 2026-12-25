@@ -67,6 +67,8 @@ struct bus *sdk_port_bus(void);
 void sdk_port_set_dirs(const char *settings_dir, const char *apps_dir);
 const char *sdk_port_settings_dir(void);
 const char *sdk_port_apps_dir(void);
+/* The commit this image was built from, and the day in *DATE (ui/sdk/build.c). */
+const char *sdk_port_build(const char **date);
 
 /* mediad announced a new library: the index is opened again before its next use (media.c). */
 void sdk_media_library_changed(void);

@@ -231,6 +231,11 @@ def main():
                                    for i in range(8000 * 60)))
         if run(['oggenc', '-Q', '-q', '0', tone, '-o', data / 'music/tone.ogg']).returncode:
             sys.exit(f'FAIL {board}: packages: oggenc failed')
+        # What the image decodes itself (AAC-LC) and what it leaves to the codecs package.
+        for f in ('lc.m4a', 'lc.aac', 'v25.mp3', 'tone.flac'):
+            if run(['ffmpeg', '-v', 'error', '-t', '2', '-i', tone,
+                    *(['-ar', '44100', '-b:a', '64k'] if f.startswith('lc') else []), data / f]).returncode:
+                sys.exit(f'FAIL {board}: packages: ffmpeg does not make {f}')
         tone.unlink()
         # hot with 1.5 MiB of incompressible data: its write takes seconds on the chip's times,
         # so the power cut can fall inside it.
@@ -392,8 +397,28 @@ def main():
             # Music playing in the background (no app open) holds the codecs package: a write
             # stops it where it is (owner 2026-12-19: "just stop the music"), the install goes
             # ahead, and the queue resumes from there.
+            def decoded(f, *backend):
+                start = mark()
+                send(f'fw89 decode /data/{f} {" ".join(backend)}', r'decode: (backend=|error)', 30)
+                pcm = by = None
+                for x in since(start):
+                    if m := re.search(r'PCM (\d+ [0-9a-f]{64})', x):
+                        pcm = m[1]
+                    if m := re.search(r'decode: backend=(\S+)', x):
+                        by = m[1]
+                return pcm, by
+
+            lc = decoded('lc.m4a')
+            check(lc[0] and lc[1] == 'm4a-dsp', f'AAC-LC plays without the codecs package ({lc[1]})')
+            rare = (('v25.mp3',), ('tone.flac', '--backend', 'dr_flac'), ('lc.aac', '--backend', 'pvaac'))
+            for f in rare:
+                check(decoded(*f) == (None, None), f'{" ".join(f)}: refused without it')
             check(term('install /data/pkg/codecs.pkg89', r'terminal\| codecs installed', 60),
                   'the terminal installs codecs.pkg89')
+            check(decoded('lc.m4a') == lc, 'AAC-LC decodes to the same samples with it')
+            for f in rare:
+                pcm, by = decoded(*f)
+                check(pcm is not None, f'{" ".join(f)}: decoded with it ({by})')
 
             def media_now():
                 start = mark()
@@ -550,15 +575,28 @@ def main():
             check(wait(r'store: \d+ modules, .*mounted in \d+ ms \(flash \d+ ms, 0 erases, 0 KiB '
                        r'programmed\)', begin, 30),
                   'packages linked to this core\'s fixed slots start without a relink')
+            check(wait(r'store: [1-9]\d* records summed', begin, 1),
+                  'the first start sums every record')
+            check(wait(r'store: [1-9]\d* records listed', begin, 60), 'and lists them')
+            clean(begin, 'kit packages')
+        finally:
+            stop('kit')
+        listed = out / 'flash-listed.bin'
+        shutil.copyfile(run_dir / 'flash.bin', listed)
+        begin = 0
+        try:
+            boot(listed, 'kit packages again')
+            check(wait(r'store: 0 records summed', begin, 30), 'the next start sums none')
+            check(term('shout ok', r'terminal\| KO'), 'the listed shout runs')
             check(term('uninstall counter', r'terminal\| counter uninstalled'),
                   'the terminal uninstalls a package the kit put in (a tombstone)')
             check(term('uninstall shout', r'terminal\| shout uninstalled'),
                   'and shout, with its bundle')
             check(not term('packages', r'terminal\| (counter|shout|textutil) ', 5),
                   'none of them is left')
-            clean(begin, 'kit packages')
+            clean(begin, 'kit packages again')
         finally:
-            stop('kit')
+            stop('kit-again')
     finally:
         shutil.rmtree(data, ignore_errors=True)
 
