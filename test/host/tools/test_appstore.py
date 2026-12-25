@@ -511,19 +511,19 @@ class AppStore(unittest.TestCase):
 
         def pad(name, size):
             return self.build(name, 'pad.c', defines=[f'-DNAME="{name}"', f'-DPAD={size}'])
-        waiting = self.build('small-user', 'user.c', defines=['-DUSER_NEEDS="1.2"', '-DPAD=100'],
+        waiting = self.build('tight-user', 'user.c', defines=['-DUSER_NEEDS="1.2"', '-DPAD=100'],
                              opts=['--lib', self.lib()])
         args = []
         for i in range(3):
-            args += ['install', pad(f'small{i}', 40000), ',']
-        args += ['install', pad('gap', 40000), ',', 'install', waiting, ',',
-                 'install', pad('wide', 73000), ',', 'uninstall', 'gap', ',', 'list']
+            args += ['install', pad(f'tight{i}', 40000), ',']
+        args += ['install', pad('hole', 40000), ',', 'install', waiting, ',',
+                 'install', pad('broad', 73000), ',', 'uninstall', 'hole', ',', 'list']
         out = self.ok(img, *args)
         self.assertEqual(len(modules(out)), 5, out)
-        out = self.ok(img, 'install', pad('pair', 109000), ',', 'list', ',', 'run', 'small0',
-                      ',', 'run', 'wide', ',', 'run', 'pair')
-        self.assertIn('install 0: pair 1.0 installed', out)
-        for name in ('small0', 'wide', 'pair'):
+        out = self.ok(img, 'install', pad('both', 109000), ',', 'list', ',', 'run', 'tight0',
+                      ',', 'run', 'broad', ',', 'run', 'both')
+        self.assertIn('install 0: both 1.0 installed', out)
+        for name in ('tight0', 'broad', 'both'):
             self.assertIn(f'{name} {name[0]} 3 0', out)
 
     def test_replacing_frees_old_copies(self):
