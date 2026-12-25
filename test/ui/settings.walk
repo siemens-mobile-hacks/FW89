@@ -16,7 +16,7 @@ key hash
 expect settings/settings
 shot list
 key up                       # wraps to the last row
-shot list-end
+shot-frame list-end
 key down
 # --- Sound
 key center
@@ -189,16 +189,16 @@ expect about/about
 shot about
 key up
 key up                       # Licenses, at the end
-shot about-end
+shot-frame about-end
 key center
 expect about/licenses
-shot licenses
+shot-frame licenses
 key center
 expect about/license-text
-shot license-text
+shot-frame license-text
 key down
 key down
-shot license-text-scrolled
+shot-frame license-text-scrolled
 key soft_right
 key down
 key center
@@ -210,7 +210,7 @@ shot license-nuttx-2
 key soft_right
 key up
 key up                       # the DSP's startup code, at the end
-shot licenses-end
+shot-frame licenses-end
 key soft_right
 expect about/about
 key soft_right

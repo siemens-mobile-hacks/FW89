@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""Screenshot comparison against a golden PNG, with an optional ignore mask."""
+"""Screenshot comparison against a golden PNG: exact, with an ignore mask, or of the frame only."""
 from dataclasses import dataclass
 
 import numpy as np
@@ -68,3 +68,55 @@ def compare(actual, golden, mask=None, tolerance=0):
 def compare_files(actual, golden, mask=None, tolerance=0):
     return compare(load_rgb(actual), load_rgb(golden),
                    load_mask(mask) if mask else None, tolerance)
+
+
+@dataclass
+class Bars:
+    """Rows of FW89's screen: the status bar ends at STATUS, the title at TITLE, the soft keys
+    start at KEYS. test/host/ui/runner.c has the same numbers."""
+    status: int
+    title: int
+    keys: int
+
+
+BARS = {(240, 320): Bars(22, 48, 294), (132, 176): Bars(14, 32, 160)}
+
+
+def below_status(actual, golden):
+    """The exact comparison without the status bar."""
+    bars = BARS.get((golden.shape[1], golden.shape[0]))
+    if bars is None:
+        return compare(actual, golden)
+    mask = np.zeros(golden.shape[:2], dtype=bool)
+    mask[:bars.status] = True
+    return compare(actual, golden, mask)
+
+
+def ink(body):
+    """BODY's most common colour, and how many of its pixels have another."""
+    colours, counts = np.unique(body.reshape(-1, 3), axis=0, return_counts=True)
+    return tuple(colours[counts.argmax()]), body.shape[0] * body.shape[1] - int(counts.max())
+
+
+def compare_frame(actual, golden, titled=True):
+    """For a screen whose text changes with FW89 (a list of commands, of licences): the title
+    without what stands at its right (a count) and the soft keys are the golden's; the body has
+    its background and between half and twice its ink."""
+    bars = BARS.get((golden.shape[1], golden.shape[0]))
+    if bars is None or actual.shape != golden.shape:
+        return Result(False, f'no frame to compare: {actual.shape} with {golden.shape}')
+    width = golden.shape[1]
+    top = bars.title if titled else bars.status
+    if titled:
+        title = np.s_[bars.status:bars.title, :width * 3 // 5]
+        if not np.array_equal(actual[title], golden[title]):
+            return Result(False, 'the title differs')
+    if not np.array_equal(actual[bars.keys:], golden[bars.keys:]):
+        return Result(False, 'the soft keys differ')
+    body = np.s_[top:bars.keys]
+    (paper, got), (golden_paper, want) = ink(actual[body]), ink(golden[body])
+    if paper != golden_paper:
+        return Result(False, 'the background differs')
+    if not want or 2 * got < want or got > 2 * want:
+        return Result(False, f'the body has {got} pixels of text and pictures, the golden {want}')
+    return Result(True, 'the frame matches')

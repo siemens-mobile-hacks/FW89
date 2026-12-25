@@ -28,6 +28,9 @@
  *   type DIGITS          one short key per digit
  *   wait MS              time passes (a fifth of it in real time too, for an app's thread)
  *   shot NAME            the screen must equal GOLDENS/<P>NAME.png (--update writes it)
+ *   shot-frame NAME [untitled]  for a screen whose text changes with FW89 (commands, licences):
+ *                        only the title without its count, the soft keys and how full the body is
+ *                        (tools/emu/screen.py compare_frame)
  *   expect PATH          the front path (ui-state) must be PATH
  *   await PATH           time passes until the front path is PATH (a timer), at most 10 s
  *   ui CMD ARGS...       a UI console command, on the UI thread ("ui browser fetch URL")
@@ -729,6 +732,62 @@ out:
 	return same;
 }
 
+#define SHOT_BIG    (UI_SCREEN_H == 320)
+#define SHOT_STATUS (SHOT_BIG ? 22u : 14u)
+#define SHOT_TITLE  (SHOT_BIG ? 48u : 32u)
+#define SHOT_KEYS   (SHOT_BIG ? 294u : 160u)
+
+static int by_colour(const void *a, const void *b) {
+	uint32_t x = *(const uint32_t *)a, y = *(const uint32_t *)b;
+	return (x > y) - (x < y);
+}
+
+/* The pixels of rows from..to that are not of their most common colour, *paper. */
+static unsigned ink(const unsigned char *rgb, unsigned from, unsigned to, uint32_t *paper) {
+	static uint32_t colours[UI_SCREEN_W * UI_SCREEN_H];
+	unsigned n = 0, most = 0, run = 0;
+	for (size_t i = (size_t)from * UI_SCREEN_W; i < (size_t)to * UI_SCREEN_W; i++)
+		colours[n++] = (uint32_t)rgb[i * 3] << 16 | (uint32_t)rgb[i * 3 + 1] << 8 | rgb[i * 3 + 2];
+	qsort(colours, n, sizeof(colours[0]), by_colour);
+	for (unsigned i = 0; i < n; i++) {
+		run = i && colours[i] == colours[i - 1] ? run + 1 : 1;
+		if (run > most) {
+			most = run;
+			*paper = colours[i];
+		}
+	}
+	return n - most;
+}
+
+/* NULL when the frames match, or what differs. */
+static const char *frame_differs(const char *shot, const char *golden, bool titled) {
+	unsigned char *a = NULL, *b = NULL;
+	unsigned wa, ha, wb, hb;
+	const char *why = NULL;
+	if (lodepng_decode24_file(&a, &wa, &ha, shot) || lodepng_decode24_file(&b, &wb, &hb, golden) ||
+	        wa != UI_SCREEN_W || wb != wa || ha != UI_SCREEN_H || hb != ha) {
+		why = "no golden of the screen's size";
+		goto out;
+	}
+	for (unsigned y = SHOT_STATUS; titled && y < SHOT_TITLE; y++)
+		if (memcmp(a + (size_t)y * wa * 3, b + (size_t)y * wa * 3, (size_t)(wa * 3 / 5) * 3))
+			why = "the title differs";
+	size_t keys = (size_t)SHOT_KEYS * wa * 3;
+	if (memcmp(a + keys, b + keys, (size_t)(ha - SHOT_KEYS) * wa * 3))
+		why = "the soft keys differ";
+	unsigned top = titled ? SHOT_TITLE : SHOT_STATUS;
+	uint32_t paper = 0, golden_paper = 0;
+	unsigned got = ink(a, top, SHOT_KEYS, &paper), want = ink(b, top, SHOT_KEYS, &golden_paper);
+	if (paper != golden_paper)
+		why = "the background differs";
+	if (!want || 2 * got < want || got > 2 * want)
+		why = "the body is much emptier or fuller";
+out:
+	lodepng_free(a);
+	lodepng_free(b);
+	return why;
+}
+
 static int split(char *line, char *argv[], int max) {
 	int n = 0;
 	for (char *t = strtok(line, " \t\r\n"); t && n < max; t = strtok(NULL, " \t\r\n"))
@@ -1244,8 +1303,11 @@ int main(int argc, char *argv[]) {
 				snprintf(msg, sizeof(msg), "front is %s, expected %s", path, av[1]);
 				fail(walk, lineno, msg);
 			}
-		} else if (!strcmp(av[0], "shot") && ac == 2) {
+		} else if ((!strcmp(av[0], "shot") && ac == 2) ||
+		           (!strcmp(av[0], "shot-frame") &&
+		                   (ac == 2 || (ac == 3 && !strcmp(av[2], "untitled"))))) {
 			char png[512], gold[512];
+			const char *why;
 			unsigned diff;
 			lv_refr_now(d);
 			snprintf(png, sizeof(png), "%s/%s%s.png", out, prefix, av[1]);
@@ -1260,6 +1322,11 @@ int main(int argc, char *argv[]) {
 			if (update) {
 				mkdir(goldens, 0777);
 				write_png(gold);
+			} else if (!strcmp(av[0], "shot-frame")) {
+				if ((why = frame_differs(png, gold, ac == 2))) {
+					snprintf(msg, sizeof(msg), "%s differs from %s: %s", png, gold, why);
+					fail(walk, lineno, msg);
+				}
 			} else if (!same_png(png, gold, &diff)) {
 				snprintf(msg, sizeof(msg), "%s differs from %s (%u pixels)", png, gold, diff);
 				fail(walk, lineno, msg);

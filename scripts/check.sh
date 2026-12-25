@@ -20,6 +20,8 @@
 # CHECK_TESTS="NAME ...": only these emulator tests (the names of emu_tests below, for example
 # CHECK_TESTS="settings idle" scripts/check.sh build emu); the build tier and emu_prepare then
 # make only what those tests need (NEEDED_BY). The quick loop while working (AGENTS.md).
+# CHECK_GSMNET=1: run the Osmocom network tests even where gsmnet_missing finds that they can't
+# work; without it they are skipped there.
 # Exits non-zero if any tier fails.
 
 # shellcheck disable=SC2329 # the tier_* functions are called as "tier_$tier"
@@ -1250,9 +1252,10 @@ queued() {
 # Fails for a name in CHECK_TESTS that no emu_test registers on any of CHECK_BOARDS.
 check_test_names() {
 	local EMU_BOARDS=" $BOARDS " t status=0
+	GSMNET_SKIPPED=()
 	emu_tests
 	for t in $TESTS; do
-		if ! queued "$t"; then
+		if ! queued "$t" && [[ " ${GSMNET_SKIPPED[*]} " != *" $t "* ]]; then
 			echo "check.sh: CHECK_TESTS: no emulator test '$t' on $BOARDS" >&2
 			status=1
 		fi
@@ -1261,8 +1264,36 @@ check_test_names() {
 	return "$status"
 }
 
+# Why this machine can't run the whole Osmocom network (doc/gsm-test-network.md, "What it
+# needs"), or nothing.
+gsmnet_missing() {
+	python3 - <<-'EOF'
+		import shutil, socket, sys
+		sys.path.insert(0, 'tools/gsmnet')
+		import gsmnet
+		missing = [p for p in ('osmo-bsc', 'osmo-bts-trx') if not shutil.which(p)]
+		try:
+		    socket.socket(socket.AF_INET, socket.SOCK_STREAM, 132).close()
+		except OSError as e:
+		    missing.append(f'SCTP: {e.strerror}')
+		if why := gsmnet.tun_error():
+		    missing.append(why)
+		print('; '.join(missing))
+	EOF
+}
+
 # The Osmocom network tests: their network's ports are fixed, so one at a time, and alone.
+# Skipped where the network can't run.
 gsmnet_test() {
+	[ -z "$TESTS" ] || [[ " $TESTS " == *" $1 "* ]] || return 0
+	if [ "${CHECK_GSMNET:-0}" != 1 ]; then
+		[ -n "${GSMNET_MISSING+set}" ] || GSMNET_MISSING=$(gsmnet_missing) ||
+			GSMNET_MISSING="a working tools/gsmnet/gsmnet.py"
+		if [ -n "$GSMNET_MISSING" ]; then
+			GSMNET_SKIPPED+=("$1")
+			return 0
+		fi
+	fi
 	emu_test --alone --lock gsmnet "$@"
 }
 
@@ -1359,10 +1390,15 @@ tier_emu() {
 	fi
 	status=$images_failed
 
-	EMU_NAMES=() EMU_BOARDS_OF=() EMU_PATTERN=() EMU_PARTS=()
+	EMU_NAMES=() EMU_BOARDS_OF=() EMU_PATTERN=() EMU_PARTS=() GSMNET_SKIPPED=()
 	emu_tests
 	local alone=0 a part id t ran=0
+	if ((${#GSMNET_SKIPPED[@]})); then
+		echo "-- Osmocom network: SKIP ${#GSMNET_SKIPPED[@]} tests: this machine lacks $GSMNET_MISSING" \
+			"(doc/gsm-test-network.md): ${GSMNET_SKIPPED[*]}"
+	fi
 	for t in $TESTS; do
+		[[ " ${GSMNET_SKIPPED[*]} " != *" $t "* ]] || continue
 		queued "$t" || echo "$t: skipped (no fullflash for its boards)"
 	done
 	((${#Q_LABEL[@]})) || return "$SKIP"

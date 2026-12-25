@@ -12,6 +12,7 @@ ROOT = Path(__file__).resolve().parents[3]
 STUB = """#!/bin/sh
 echo "$*" >>"$STUB_LOG"
 case "$1" in
+	-) echo "${STUB_GSMNET:-}"; exit "${STUB_PROBE:-0}" ;;
 	test/emu/*) exit "${STUB_EXIT:-0}" ;;
 	tools/fw89.py) [ -z "${STUB_TOUCH:-}" ] || { sleep 0.05; : >"$STUB_TOUCH"; }; exit "${STUB_BUILD:-0}" ;;
 esac
@@ -97,6 +98,23 @@ EOF
 		self.assertIn('idle: skipped', out)
 		status, out, _ = self.run_emu('s66', 'sgold-boards', status=77)
 		self.assertEqual((status, self.result(out)), (0, ['emu', 'SKIP']), out)
+
+	def test_osmocom_network(self):
+		"""Its tests are skipped, by name, where the network can't run, unless CHECK_GSMNET=1."""
+		def ran(commands):
+			return any(c.startswith('test/emu/cellmon_test.py') for c in commands)
+		status, out, commands = self.run_emu('el71', 'cellmon')
+		self.assertEqual((status, ran(commands)), (0, True), out)
+		for stub in ({'STUB_GSMNET': 'no TUN'}, {'STUB_PROBE': '1'}):
+			with self.subTest(stub=stub):
+				status, out, commands = self.run_emu('el71', 'cellmon idle', **stub)
+				self.assertEqual((status, self.result(out)), (0, ['emu', 'PASS']), out)
+				self.assertRegex(out, r'Osmocom network: SKIP 1 tests: .*: cellmon')
+				self.assertFalse(ran(commands), commands)
+				status, out, commands = self.run_emu('el71', 'cellmon', **stub)
+				self.assertEqual((status, self.result(out)), (0, ['emu', 'SKIP']), out)
+		status, out, commands = self.run_emu('el71', 'cellmon', STUB_GSMNET='no TUN', CHECK_GSMNET='1')
+		self.assertTrue(ran(commands), out)
 
 	def test_failure(self):
 		status, out, _ = self.run_emu('el71', 'idle', status=1)

@@ -29,6 +29,12 @@ scripts/check.sh lint          # one or more tiers by name: lint build host emu
 CHECK_JOBS=1 scripts/check.sh  # one job at a time, in table order (for debugging)
 ```
 
+**The Osmocom network tests** (`gsmnet_test` in the script: calls and messages between two phones,
+cell broadcast, the cell monitor) run only on a machine that has what the network needs
+([gsm-test-network.md](gsm-test-network.md#what-it-needs)). Elsewhere, as in a container without
+`CAP_NET_ADMIN`, the emulator tier lists them as SKIP with the reason. `CHECK_GSMNET=1` runs them
+anyway.
+
 | Variable | Meaning | Default |
 |---|---|---|
 | `CHECK_BOARDS` | the boards of the build and emulator tiers: el71, e71, s75, s68, s66, s65 | `el71 e71 s75 s68` |
@@ -483,6 +489,11 @@ presses a key by role (or `0`–`9`, `star`, `hash`), `expect PATH` checks `ui-s
 NAME` compares the screen exactly. A line `emu-only OP ARGS` runs only in the emulator, `host-only
 OP ARGS` only on the host (where most apps are stand-ins whose screen is `probe`).
 
+`shot-frame NAME [untitled]` is for a screen whose text changes with FW89 itself: a list of apps,
+commands or licences. It compares the title without the count at its right, the soft keys, the
+body's background colour and how full the body is (half to twice the golden's). `untitled`: the
+screen has no title bar, as the terminal. Use `shot` for everything else.
+
 - **Host** (`ui.<walk>.<board>` in ctest): `test/host/ui/runner.c` renders off-screen
   with a simulated clock and compares with `test/host/ui/goldens/<board>/<prefix>NAME.png`.
   Rewrite the goldens with ctest's own command line (`ctest -V -R ui.shell` shows it) plus
@@ -491,8 +502,10 @@ OP ARGS` only on the host (where most apps are stand-ins whose screen is `probe`
 - **Emulator:** `test/emu/uidemo.py --board B [--no-build] [--update-goldens]` boots the debug
   image, waits for `input: END released`, sends the walk with `trace=1` and waits for each key's
   `ui: shown … keys <n>`; screenshots go to `build/run/<name>/` and are compared with
-  `test/emu/<board>/goldens/<walk>-NAME.png`. It ends with `ui-bench`. The emulator's screenshots
-  equal the host's.
+  `test/emu/<board>/goldens/<walk>-NAME.png`. It ends with `ui-bench`. A walk of `test/ui` also
+  passes with the host's golden, status bar aside (the S68 with the S75's): where the screens are
+  equal, `--update-goldens` keeps no copy for the emulator and a changed screen is accepted once, on
+  the host.
 - **Live pictures:** the emulator's camera sees a picture or a clip (`--camera
   image:PNG|video:FILE`; never `webcam` in tests). `test/emu/camera_input.py` generates the inputs:
   `image:bars`, `image:shapes` and `video:clip` given to `uidemo.py --camera` or `emu.py --camera`

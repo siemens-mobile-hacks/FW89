@@ -25,21 +25,21 @@ type 44
 key star:long
 key center
 key up
-shot help
+shot-frame help untitled
 key down
 type 3339                     # fw
 key star:long                 # fw89 and a space
 type 44335557                 # help
 key center
 emu-only sleep 1
-shot fw89-help
+shot-frame fw89-help untitled
 emu-only type 3339
 emu-only key star:long
 emu-only type 76669           # pow
 emu-only key star:long       # power, shared prefix
 emu-only key center          # prints usage for power audit
 emu-only sleep 1
-emu-only shot fw89-power
+emu-only shot-frame fw89-power untitled
 # A screenshot from the switcher: the * that closed it opens no symbols (host: held-keys.walk).
 emu-only key app_switcher
 emu-only key star
