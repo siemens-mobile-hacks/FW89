@@ -10,6 +10,7 @@
 #include <stdint.h>
 
 #include <board.h>
+#include <hal/dma.h>
 #include <hal/gpio.h>
 #include <hal/mmci.h>
 #include <hal/os.h>
@@ -100,10 +101,6 @@ static void cd_irq(int irq, void *arg) {
 		cd_handler(cd_arg);
 }
 
-static void dma_route(uint32_t request, uint32_t select) {
-	SCU_DMARS = (SCU_DMARS & ~BIT(request)) | (select << request);
-}
-
 int hal_mmci_init(void) {
 	if (initialized)
 		return 0;
@@ -120,8 +117,7 @@ int hal_mmci_init(void) {
 	CAPCOM_CCM0(CAPCOM0_BASE) =
 	        (CAPCOM_CCM0(CAPCOM0_BASE) & ~CAPCOM_CCM0_MOD1) | CAPCOM_CCM0_MOD1_BOTH_EDGES;
 	CC1_SRC = MOD_SRC_CLRR;
-	dma_route(MCI_DMA_RX_REQUEST, MCI_DMA_RX_SELECT);
-	dma_route(MCI_DMA_TX_REQUEST, MCI_DMA_TX_SELECT);
+	SCU_DMARS = (SCU_DMARS & ~BIT(MCI_DMA_TX_REQUEST)) | (MCI_DMA_TX_SELECT << MCI_DMA_TX_REQUEST);
 	DMAC_CONFIG |= DMAC_CONFIG_ENABLE;
 	DMAC_CH_CONFIG(DMA_CH) = 0;
 	DMAC_TC_CLEAR = BIT(DMA_CH);
@@ -383,9 +379,8 @@ static bool data_args_ok(const void *buf, unsigned int blocks) {
 	       blocks <= HAL_MMCI_MAX_BLOCKS && powered;
 }
 
-int hal_mmci_read(unsigned int index, uint32_t arg, void *buf, unsigned int blocks, uint32_t *r1) {
-	if (!data_args_ok(buf, blocks))
-		return -EINVAL;
+static int read_blocks(
+        unsigned int index, uint32_t arg, void *buf, unsigned int blocks, uint32_t *r1) {
 	hal_dcache_invalidate(buf, blocks * HAL_MMCI_BLOCK);
 	data_setup(true, (uint32_t)(uintptr_t)buf, blocks);
 	MCI_DATACTRL = MCI_DATACTRL_ENABLE | MCI_DATACTRL_DIRECTION_READ | MCI_DATACTRL_MODE_BLOCK |
@@ -403,6 +398,16 @@ int hal_mmci_read(unsigned int index, uint32_t arg, void *buf, unsigned int bloc
 	ret = data_finish();
 	/* Lines the CPU may have fetched while the DMA ran are stale. */
 	hal_dcache_invalidate(buf, blocks * HAL_MMCI_BLOCK);
+	return ret;
+}
+
+int hal_mmci_read(unsigned int index, uint32_t arg, void *buf, unsigned int blocks, uint32_t *r1) {
+	if (!data_args_ok(buf, blocks))
+		return -EINVAL;
+	if (!hal_dma_card_rx_take())
+		return -EBUSY;
+	int ret = read_blocks(index, arg, buf, blocks, r1);
+	hal_dma_card_rx_give();
 	return ret;
 }
 

@@ -335,14 +335,6 @@ RFCOMM file transfers use polling for ACL writes: over three encrypted 256 KiB E
 transfers at 921600 baud the median upload was 62.4 KiB/s with polling and 59.4 with interrupt
 refills (guest time).
 
-For other H4 writes longer than the eight-byte FIFO, the writer fills the FIFO
-then sleeps. USART1 TX IRQ 26 refills it when two or fewer bytes remain.
-Completion means the last byte entered the FIFO. The synchronous writer
-keeps the buffer alive until then. RX backpressure masks only RX. If a
-refill stalls for 60 ms, the writer disarms TX under the IRQ lock and
-polls from the first byte still owed for the rest of this session.
-`bt: close` reports `tx_refills` and `bt: tx irq` marks a fallback.
-
 After the vendor command completes, FW89 changes the divider with the FIFO
 empty and verifies communication by reading the controller address. If normal
 startup fails, it resets the controller and retries at 921600, then at 115200. At FPI1 = 52 MHz
@@ -376,3 +368,20 @@ These are guest-clock intervals from receiving the first complete OBEX
 request to preparing the last response, excluding the first inbound and
 last outbound transmission. They vary with the scheduling of the host peer.
 The test compares the entire downloaded file with the upload.
+
+## UART transmit by DMA
+
+H4 writes of 64 bytes or more go by DMA, with one interrupt a frame: audio, the longer vendor
+commands and everything else but the polled file transfers. [dma.md](dma.md#usart1s-transmitter)
+has the set-up, what happens when a transfer stops half-way, and the request line it shares with the
+card. It has only run in the emulator.
+
+For shorter writes, and while DMA is off or the card has the line, the writer fills the eight-byte
+FIFO, then sleeps. USART1 TX IRQ 26 refills it when two or fewer bytes remain. If no byte goes for
+60 ms although CTS is on, the writer disarms TX under the IRQ lock and polls from the first byte
+still owed for the rest of this session.
+
+In both cases completion means the last byte entered the FIFO, and the synchronous writer keeps the
+buffer alive until then. RX backpressure masks only RX. While CTS is off the writer waits, up to the
+250 ms of a stuck FIFO. `bt: close` reports `tx_refills` and `tx_dma`; `bt: tx dma works` comes once
+an open, and `bt: tx irq` and `bt: tx dma stopped` mark a fallback.

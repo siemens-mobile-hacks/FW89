@@ -125,7 +125,8 @@ FW89's sequence (`hal/src/mmci/mmci.c`, `platform/sd/sd.c`):
    -EMEDIUMTYPE if the card has no 2.8–3.0 V bit); CMD1 0x40030000 every 10 ms for up to 1 s; CMD2;
    CMD3 with RCA 1; CMD9 (MMC CSD); CMD7; 12 MHz at most; CMD16 = 512 in byte mode, or EXT_CSD's
    SEC_COUNT in sector mode (MMC 4.x only).
-4. **Read:** DMA as fact 17 (on channel 0, both bursts 8), CMD17 or CMD18 (up to 31 blocks, then
+4. **Read:** take the request line, which USART1's transmitter shares ([dma.md](dma.md)); DMA as
+   fact 17 (on channel 0, both bursts 8), CMD17 or CMD18 (up to 31 blocks, then
    CMD12), wait for DATAEND or an error by interrupt, then for the DMA channel. Each block
    takes 128 words, so 31 fit in the 4095-word descriptor (fact 20) for both reads and writes.
 5. **Write:** as fact 18, but DATACTRL is cleared only after DATAEND; CMD24 or CMD25 (then
