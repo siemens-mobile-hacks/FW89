@@ -27,6 +27,7 @@ enum {
 	INQUIRY = 0x0401, CANCEL_INQUIRY = 0x0402, REMOTE_NAME = 0x0419, CANCEL_NAME = 0x041a,
 	RESET = 0x0c03, WRITE_NAME = 0x0c13, WRITE_SCAN = 0x0c1a, INQUIRY_ACTIVITY = 0x0c1e, WRITE_CLASS = 0x0c24,
 	UPDATE_BAUD = 0xff36, SLEEP_MODE = 0xff0c, READ_NAME = 0x0c14,
+	START_LOCK = 0xfe37, STOP_LOCK = 0xfe38, READ_PATCH = 0xff22,
 	READ_VERSION = 0x1001, READ_ADDRESS = 0x1009,
 	INQUIRY_DONE = 1, RESULT = 2, CONNECTION_REQUEST = 4, NAME_DONE = 7, COMPLETE = 14, STATUS = 15,
 	RESULT_RSSI = 0x22, EXTENDED_RESULT = 0x2f,
@@ -960,6 +961,47 @@ int bluetooth_local(char name[64], const char *set, int visible) {
 	return rc;
 }
 
+static bool script_failed; /* since power-on: the next try goes without it */
+
+/* TI's service pack and the stock's radio settings (doc/hw/bluetooth.md, "Service pack"). An error
+ * between the locks can leave half a pack in the controller: it needs a reset. */
+static int send_script(void) {
+	size_t size;
+	const uint8_t *p = platform_bt_script(&size), *end = p + size;
+	if (!p || script_failed) {
+		printf("bluetooth: service pack %s\n", p ? "left out, it failed" : "none in this build");
+		return 0;
+	}
+	struct packet r;
+	uint32_t start = now();
+	unsigned sent = 0, refused = 0;
+	bool locked = false;
+	while (p < end) {
+		unsigned op = p[0] | p[1] << 8;
+		int rc = command(op, p + 3, p[2], &r);
+		if (rc == -EIO && op == START_LOCK) {
+			puts("bluetooth: the service pack is for another controller version");
+			return 0;
+		}
+		if (rc && (rc != -EIO || locked)) {
+			printf("bluetooth: service pack failed at command %u, %d\n", sent, rc);
+			script_failed = true;
+			return rc;
+		}
+		refused += rc != 0;
+		locked = op == START_LOCK || (locked && op != STOP_LOCK);
+		sent++;
+		p += 3 + p[2];
+	}
+	unsigned ms = now() - start;
+	bool known = !command(READ_PATCH, NULL, 0, &r) && r.event == COMPLETE && r.len >= 10;
+	const uint8_t *v = r.data + 4;
+	printf("bluetooth: service pack commands=%u refused=%u ms=%u traps=%03x version=%u.%u package=%u build=%u\n",
+	       sent, refused, ms, known ? v[0] | v[1] << 8 : 0, known ? v[2] : 0, known ? v[3] : 0,
+	       known ? v[4] : 0, known ? v[5] : 0);
+	return 0;
+}
+
 static int setup(unsigned baud, bool probe) {
 	struct packet p;
 	static uint8_t name[248];
@@ -982,6 +1024,10 @@ static int setup(unsigned baud, bool probe) {
 	if (!rc && probe) {
 		step = "benchmark";
 		rc = benchmark(baud);
+	}
+	if (!rc) {
+		step = "service-pack";
+		rc = send_script();
 	}
 	if (!rc) {
 		version(ver, sizeof(ver));
@@ -1356,7 +1402,13 @@ static int start_transport(unsigned trial) {
 		printf("bluetooth: trial baud=%u failed, restoring default\n", trial);
 		platform_bt_close();
 	}
+	script_failed = false;
 	int rc = open_transport(DEFAULT_BAUD, false);
+	if (script_failed && state() != BT_STOPPING) {
+		puts("bluetooth: retry after reset without the service pack");
+		platform_bt_close();
+		rc = open_transport(DEFAULT_BAUD, false);
+	}
 	if (rc && state() != BT_STOPPING) {
 		puts("bluetooth: retry after reset at 921600");
 		platform_bt_close();

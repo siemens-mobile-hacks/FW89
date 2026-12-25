@@ -2,6 +2,19 @@
 #include <platform/bluetooth.h>
 #include <hal/bluetooth.h>
 
+#if __has_include(<fw89_bt_script.h>)
+#include <fw89_bt_script.h>
+#else
+static inline const uint8_t *bt_bundled_script(size_t *size) {
+	*size = 0;
+	return NULL;
+}
+#endif
+
+const uint8_t *platform_bt_script(size_t *size) {
+	return bt_bundled_script(size);
+}
+
 int platform_bt_open(void) {
 	return hal_bt_open();
 }

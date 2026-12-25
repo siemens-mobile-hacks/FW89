@@ -164,6 +164,15 @@ void platform_bt_wait(size_t count, unsigned ms) {
 	pthread_mutex_unlock(&kick_lock);
 }
 
+static const uint8_t *script;
+static size_t script_size;
+static unsigned script_commands, script_fails; /* the n-th of them, from 1 */
+
+const uint8_t *platform_bt_script(size_t *size) {
+	*size = script_size;
+	return script;
+}
+
 int platform_bt_open(void) {
 	baud = requested_baud = 115200;
 	at = end = 0;
@@ -331,6 +340,13 @@ int platform_bt_write(const uint8_t *data, size_t size) {
 			event(15, status, sizeof(status));
 		else
 			event(14, done, 4);
+		break;
+	case 0xfe37: case 0xff05: case 0xfe38: case 0xff56:
+		done[3] = ++script_commands == script_fails ? 0x12 : 0;
+		event(14, done, 4);
+		break;
+	case 0xff22:
+		event(14, (uint8_t[]){1, 0x22, 0xff, 0, 7, 0, 4, 27, 3, 4}, 10);
 		break;
 	case 0xff0c:
 		assert(size == 6 && data[4] == 1 && data[5] == 1);
@@ -1412,6 +1428,31 @@ static void inbox_test(void) {
 	rfcomm_close(r);
 }
 
+/* The stock's start commands: sent in order; a controller of another version goes without, and one
+ * that fails half-way starts again without. */
+static void test_start_script(void) {
+	static const uint8_t commands[] = {0x37, 0xfe, 2, 4, 27, 0x05, 0xff, 3, 1, 2, 3, 0x38, 0xfe, 0,
+	                                   0x56, 0xff, 1, 0};
+	static const struct {
+		unsigned fails, sent, opens;
+	} cases[] = {{0, 4, 1}, {1, 1, 1}, {2, 2, 2}, {3, 3, 2}, {4, 4, 1}};
+	script = commands;
+	script_size = sizeof(commands);
+	for (unsigned i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+		script_fails = cases[i].fails;
+		script_commands = 0;
+		opens = 0;
+		assert(!fw89_bluetooth_enable(true));
+		wait_for(FW89_BT_READY);
+		assert(script_commands == cases[i].sent && opens == (int)cases[i].opens);
+		assert(baud == 1625000);
+		assert(!fw89_bluetooth_enable(false));
+		wait_for(FW89_BT_OFF);
+	}
+	script = NULL;
+	script_size = script_fails = 0;
+}
+
 int main(void) {
 	/* Left by a run that failed. */
 	unlink("test-pan.bin.ssh");
@@ -1459,6 +1500,8 @@ int main(void) {
 		wait_for(FW89_BT_OFF);
 	}
 	assert(closed == 6);
+	mode = 0;
+	test_start_script();
 	closed = 0;
 	mode = 2;
 	assert(!fw89_bluetooth_enable(true));
