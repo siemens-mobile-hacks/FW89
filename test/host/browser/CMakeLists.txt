@@ -11,7 +11,7 @@ set(BROWSER_SANITIZE -fsanitize=address,undefined -fno-sanitize-recover=all -fno
 add_executable(test_browser test_browser.c "${FW89_ROOT}/apps/browser/url.c"
 	"${FW89_ROOT}/apps/browser/html.c")
 set_target_properties(test_browser PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
-target_include_directories(test_browser PRIVATE "${FW89_ROOT}/apps/browser")
+target_include_directories(test_browser PRIVATE "${FW89_ROOT}/sdk/include" "${FW89_ROOT}/apps/browser")
 target_compile_definitions(test_browser PRIVATE _POSIX_C_SOURCE=200809L _DEFAULT_SOURCE)
 target_compile_options(test_browser PRIVATE -g -O1 -Wall -Wextra -Wpedantic -Wshadow -Werror
 	${BROWSER_SANITIZE})
@@ -69,3 +69,18 @@ add_test(NAME apps.tls_roots_check COMMAND "${FW89_PYTHON}" "${FW89_ROOT}/tools/
 	--check)
 add_test(NAME apps.tls_fixtures_check COMMAND "${FW89_PYTHON}"
 	"${FW89_ROOT}/test/fixtures/tls/gen.py" --check)
+
+add_executable(test_catalog test_catalog.c "${FW89_ROOT}/ui/sdk/catalog.c"
+	"${FW89_ROOT}/ui/theme/json.c")
+target_include_directories(test_catalog PRIVATE "${FW89_ROOT}/ui/include" "${FW89_ROOT}/sdk/include")
+target_compile_options(test_catalog PRIVATE -Wall -Wextra -Werror ${BROWSER_SANITIZE})
+target_link_options(test_catalog PRIVATE ${BROWSER_SANITIZE})
+target_link_libraries(test_catalog PRIVATE fw89_text)
+add_test(NAME apps.test_catalog COMMAND test_catalog)
+
+add_executable(test_download test_download.c)
+target_include_directories(test_download PRIVATE "${FW89_ROOT}/sdk/include")
+target_compile_options(test_download PRIVATE -Wall -Wextra -Werror ${BROWSER_SANITIZE})
+target_link_options(test_download PRIVATE ${BROWSER_SANITIZE})
+target_link_libraries(test_download PRIVATE fw89_mbedtls)
+add_test(NAME apps.test_download COMMAND test_download)

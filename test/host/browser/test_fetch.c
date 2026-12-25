@@ -23,10 +23,10 @@
 #include <fw89/tls.h>
 #include <platform/rtc.h>
 
-#include "fetch.h"
+#include <fw89/system/fetch.h>
 #include "httpd.h"
 #include "httpd_page.h"
-#include "url.h"
+#include <fw89/system/url.h>
 
 static int failures;
 
@@ -256,8 +256,36 @@ static int get(enum answer a, unsigned port, const char *path) {
 	return r;
 }
 
+static int stream_check(void *ctx, const char *data, size_t len) {
+	size_t *n = ctx;
+	for (size_t i = 0; i < len; i++, (*n)++)
+		if (data[i] != (char)('a' + (*n / 1024) % 26))
+			return -EBADMSG;
+	return 0;
+}
+
+static void test_stream(unsigned port) {
+	struct url u;
+	char url[80];
+	snprintf(url, sizeof(url), "http://127.0.0.1:%u/big", port);
+	CHECK(url_parse(&u, url) == 0);
+	size_t bytes = 0;
+	struct fetch_sink sink = {.ctx = &bytes, .write = stream_check, .size = 81920};
+	answer_for = A_BIG;
+	int err;
+	struct fetch_result result;
+	fetch *f = fetch_stream(&u, 0, &err, &sink);
+	CHECK(f && !fetch_finish(f, &result));
+	CHECK(bytes == 81920 && result.len == 81920 && !result.body);
+	sink.size++;
+	f = fetch_stream(&u, 0, &err, &sink);
+	CHECK(f && fetch_finish(f, &result) == -EBADMSG);
+	CHECK(bytes == 81920);
+}
+
 static void test_answers(void) {
 	unsigned port = server_start();
+	test_stream(port);
 
 	CHECK(get(A_LENGTH, port, "/x?y=1") == 0);
 	CHECK(res.status == 200);

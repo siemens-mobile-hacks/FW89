@@ -2,7 +2,7 @@
 /*
  * One HTTP/1.1 GET on a thread (fetch.c): the app starts it, polls its progress and joins it
  * when done. It resolves, connects, secures (https: the SDK's TLS client, fw89/tls.h), sends
- * the request and reads the answer into one buffer of at most FETCH_MAX bytes; status, headers
+ * the request and reads up to FETCH_MAX bytes into memory or streams to a sink. Status, headers
  * of interest and errors come back in the result.
  */
 #pragma once
@@ -13,7 +13,7 @@
 
 #include <fw89/tls.h>
 
-#include "url.h"
+#include <fw89/system/url.h>
 
 #define FETCH_MAX (64u * 1024u)      /* body bytes kept; the rest of a longer page is dropped */
 #define FETCH_HEADERS_MAX 4096       /* bytes of status line and headers read */
@@ -70,3 +70,13 @@ void fetch_drop(fetch *f);
 /* Waits for the thread to end and frees f. Returns res->err (0 on success, -ECANCELED, or the
    errno negated); res gets the answer (res->body is the caller's to free). */
 int fetch_finish(fetch *f, struct fetch_result *res);
+
+/* Stream a fixed-length HTTP 200 body instead of buffering a page. The worker calls write;
+   discard runs if the caller drops the fetch. Otherwise the caller owns ctx after finish. */
+struct fetch_sink {
+	void *ctx;
+	int (*write)(void *ctx, const char *data, size_t len);
+	void (*discard)(void *ctx);
+	uint32_t size;
+};
+fetch *fetch_stream(const struct url *u, int prio, int *err, const struct fetch_sink *sink);
