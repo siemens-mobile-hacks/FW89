@@ -2,16 +2,7 @@
 # An alarm and a call ring through audiod ("ring WHAT level L vibrate V: 0", ui/sdk/sounds.c).
 cfg noanim=1 hold=1 clock=06:50 date=2026-12-08 lang=en theme=dark
 status batt=76 card=1 play=none charging=0 locked=0
-key center
-key star
-key up
-key up
-key up
-key up
-key up
-key up
-key up
-key center
+ui app-open alarm
 expect alarm/alarm
 key center
 expect alarm/edit

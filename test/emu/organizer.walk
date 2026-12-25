@@ -5,7 +5,7 @@ status batt=76 card=1 play=none charging=0 locked=0
 key center
 key star
 shot menu
-key 3
+ui app-open calculator
 expect calculator/calc
 key 2
 key left
@@ -22,7 +22,7 @@ shot extended
 key end
 key center
 key star
-key 4
+ui app-open calendar
 expect calendar/calendar
 shot month
 # Restore the selection across a week and a month without leaving stale cells.
@@ -49,8 +49,8 @@ expect calendar/agenda
 shot saved
 key soft_right
 key soft_right
-expect menu
-key 4
+expect home
+ui app-open calendar
 expect calendar/calendar
 key center
 expect calendar/agenda
@@ -58,7 +58,7 @@ shot saved
 key end
 key center
 key star
-key 5
+ui app-open notes
 expect notes/notes
 shot notes-empty
 key center
@@ -80,26 +80,26 @@ key center
 expect notes/notes
 shot notes
 key soft_right
-expect menu
-key 5
+expect home
+ui app-open notes
 expect notes/notes
 shot notes
 key end
 key center
 key star
-key 6
+ui app-open converter
 expect converter/converter
 shot converter
 key end
 key center
 key star
-key 7
+ui app-open date_calc
 expect date_calc/date-calc
 shot dates
 key end
 key center
 key star
-key 8
+ui app-open stopwatch
 expect stopwatch/stopwatch
 shot watch
 key center

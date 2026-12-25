@@ -31,7 +31,7 @@ files_test.TREE = [
     ('top.dat', 'dat', 120000),
     ('Empty/', 'dir', 0),
 ] + [(f'Many/{i:04}.dat', 'dat', 64) for i in range(900)]
-DELETED = 'Music/Short.wav'
+DELETED = ('Music/Short.wav', 'Books/')  # in Files, and here
 
 
 class Run(files_test.Run):
@@ -49,7 +49,7 @@ class Run(files_test.Run):
 def check_card(img, manifest, work):
     failures = []
     files, _ = files_test.card_files(img, work / 'after')
-    want = {r: v for r, v in manifest.items() if r != DELETED}
+    want = {r: v for r, v in manifest.items() if not r.startswith(DELETED)}
     if files != want:
         failures.append(f'card: extra {sorted(set(files) - set(want))}, '
                         f'missing {sorted(set(want) - set(files))}')

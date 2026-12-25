@@ -3,14 +3,7 @@
 # the running times out of the comparison.
 cfg noanim=1 hold=1 clock=14:41 date=2026-12-07 lang=en theme=dark free=fixed
 status batt=100 charging=0
-key center
-key star
-key up
-key up
-key up
-key up
-key up
-key center
+ui app-open recorder
 expect recorder/recordings
 shot empty
 key center

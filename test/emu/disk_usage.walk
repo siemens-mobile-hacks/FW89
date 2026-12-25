@@ -2,13 +2,8 @@
 # Disk usage, run by test/emu/disk_usage_test.py, which makes the card and does the "@" lines.
 cfg noanim=1 hold=1 clock=14:41 date=2026-12-07 lang=en theme=dark free=fixed
 status batt=100 charging=0
-key center
-key star
-key up
-key up
-key up
-key up
-key center
+key end                         # Wakes the screen: the library took longer than its time-out
+ui app-open disk_usage
 expect disk_usage/drives
 shot drives
 # Cancelled while it reads the 900 files.
@@ -71,7 +66,18 @@ key center
 expect disk_usage/drives
 @card-in
 key center
-@wait disk_usage/folder 120
+@wait disk_usage/folder 400     # The library reads the same files, first
+key down                        # Books: Delete is the option after Show in Files
+key soft_left
+key down
+key center
+expect disk_usage/folder+dialog
+shot delete
+key soft_left
+@wait disk_usage/folder+toast 60
+@gone /card Books
+sleep 3
+shot deleted
 key soft_right
 expect disk_usage/drives
 # The phone's own memory; what is in it differs, so there is no screenshot.
@@ -82,12 +88,6 @@ key soft_right
 cfg lang=ru
 key soft_right
 expect home
-key center
-key star
-key up
-key up
-key up
-key up
-key center
+ui app-open disk_usage
 expect disk_usage/drives
 shot drives-ru

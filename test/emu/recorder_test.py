@@ -93,9 +93,8 @@ class Run(files_test.Run):
             for _ in range(8):
                 path = self.phone.path or '+'
                 if path == 'home':
-                    for k in ('center', 'star', 'up', 'up', 'up', 'up', 'up', 'center'):
-                        if err := self.phone.key(k):
-                            return self.fail(where, err)
+                    if err := self.phone.command('app-open recorder'):
+                        return self.fail(where, err)
                     if self.phone.path == 'recorder/recordings':
                         return True
                     break
