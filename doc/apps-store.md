@@ -129,9 +129,6 @@ the header's region**: the chip refuses the second program and every uninstall f
 
 Kinds: 1 console program, 2 UI app, 3 library, 4 a package's `share/` files, 5 tombstone.
 
-A record with the older magic `FW89APP2` (20 bytes per relocation) still mounts. If it has
-relocations it counts as stale, and its relink writes it in the current format.
-
 ### Relocation streams
 
 A record keeps the relocations that a move or a relink can change, so it needs no `.elf` for either.

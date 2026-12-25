@@ -99,7 +99,6 @@ struct appstore_module {
 	int opened;  /* appstore_open count */
 	bool broken; /* a relink found an import gone or a structure changed: REBUILD */
 	uint8_t buried; /* inside the store: a tombstone's kind of module */
-	bool current;   /* its record in the current format (an older one is relinked first) */
 	bool core_moved; /* the core has a function it calls elsewhere, no longer, or with a structure
 	                  * it wasn't built for */
 	uint32_t relocs; /* bytes of its record that list the relocations */
@@ -338,7 +337,7 @@ struct appstore_pkg {
 	uint32_t manifest_len, cd, cd_len, size;
 };
 
-/* M's .elf: 0, -EAGAIN when its record is in an older format (a relink first), -EIO. */
+/* M's .elf: 0 or -EIO. */
 int appstore_elf_open(const struct appstore *s, const struct appstore_module *m,
         struct appstore_elf *e);
 /* LEN bytes of the .elf from OFF (fewer at its end): the count. */

@@ -123,8 +123,6 @@ static uint32_t emitted(const struct appstore *s, const struct view *v, uint32_t
 
 int appstore_elf_open(const struct appstore *s, const struct appstore_module *m,
         struct appstore_elf *e) {
-	if (!m->current)
-		return -EAGAIN;
 	if (m->kind != APPSTORE_CONSOLE && m->kind != APPSTORE_UI && m->kind != APPSTORE_LIBRARY)
 		return -EINVAL;
 	const struct hdr *h = hdr(s, m->addr);

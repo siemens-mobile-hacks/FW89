@@ -1166,8 +1166,7 @@ fullflash at build time, not part of the EEPROM format ([hw/imei.md](hw/imei.md)
 Kept relocations are ULEB128 streams grouped by import and target, with the addend left in the code
 (record magic `FW89APP3`): FFmpeg's take 11 KiB instead of 409 KiB. From them the store rebuilds an
 installable `.elf` or `.pkg89` as it is read, so any installed package can be copied to another
-phone. Older records still mount and are converted at their next relink. See
-[apps-store.md](apps-store.md#relocation-streams).
+phone. See [apps-store.md](apps-store.md#relocation-streams).
 
 ## D134. A format skips a block only when its erase is known to have completed
 
