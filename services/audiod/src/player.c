@@ -59,6 +59,7 @@ struct track {
 	struct audiod_resampler rs;
 	unsigned int out_rate;
 	bool direct; /* the decoder sends granules to the job queue (doc/mp3-dsp.md) */
+	bool raw;    /* they are the file's own AAC frames, for a sink that decodes them */
 	bool mono;   /* the decoder mixes to mono for a mono output (dec_set_mono()) */
 	uint32_t id;
 	char path[AUDIOD_PATH_MAX];
@@ -69,7 +70,7 @@ struct play_info {
 	uint32_t id;
 	uint8_t format, channels;
 	uint32_t sample_rate, bitrate, duration_ms, out_rate;
-	bool direct;
+	bool direct, raw;
 };
 
 /* A change in the ring at frame `at`: a new track, or the same one after a seek. */
@@ -436,6 +437,28 @@ static bool direct_wanted(const struct player *p) {
 	       (!p->cfg.out->direct_ready || p->cfg.out->direct_ready(p->cfg.out_ctx));
 }
 
+static unsigned sink_aac_limit(const struct player *p) {
+	return p->cfg.out->aac_limit ? p->cfg.out->aac_limit() : 0;
+}
+
+/* RATE: what the output requires, 0: any. Lock held. */
+static bool direct_possible(const struct player *p, const struct track *t, unsigned rate) {
+	return !t->feed && p->jq && t->info.seekable && native_rate(t->info.sample_rate) &&
+	       (!rate || rate == t->info.sample_rate) && direct_wanted(p) &&
+	       (t->info.format != TAGS_FMT_FLAC || p->cfg.out->direct_flac);
+}
+
+static void set_direct(struct player *p, struct track *t) {
+	unsigned limit = sink_aac_limit(p);
+
+	if ((limit ? dec_set_passthrough(t->dec, jq_sink, p, limit) :
+	             dec_set_direct(t->dec, jq_sink, p)) != DEC_OK)
+		return;
+	t->direct = true;
+	t->raw = limit != 0;
+	t->out_rate = t->info.sample_rate;
+}
+
 static void add_mark(struct player *p, const struct mark *m) {
 	if (p->n_marks == MARKS) {
 		/* Can't happen with a 2 s ring unless tracks are milliseconds long; keep the newest. */
@@ -590,6 +613,7 @@ static void play_info_of(const struct track *t, struct play_info *pi) {
 	pi->duration_ms = t->info.duration_ms;
 	pi->out_rate = t->out_rate;
 	pi->direct = t->direct;
+	pi->raw = t->raw;
 }
 
 /* A mono output gets one channel, mixed by the decoder (t->mono) or before the resampler. */
@@ -648,16 +672,10 @@ static int track_open(struct player *p, struct track *t, unsigned int slot, cons
 	unsigned rate = required_rate(p);
 	t->out_rate = rate ? rate : audiod_out_rate(t->info.sample_rate);
 	pthread_mutex_lock(&p->mu);
-	bool direct = !feed && p->jq && t->info.seekable && native_rate(t->info.sample_rate) &&
-	        (!rate || rate == t->info.sample_rate) && direct_wanted(p) &&
-	        (t->info.format != TAGS_FMT_FLAC || p->cfg.out->direct_flac);
+	bool direct = direct_possible(p, t, rate);
 	pthread_mutex_unlock(&p->mu);
-	unsigned limit = direct && p->cfg.out->aac_limit ? p->cfg.out->aac_limit() : 0;
-	if (direct && (limit ? dec_set_passthrough(t->dec, jq_sink, p, limit) :
-	                        dec_set_direct(t->dec, jq_sink, p)) == DEC_OK) {
-		t->direct = true;
-		t->out_rate = t->info.sample_rate;
-	}
+	if (direct)
+		set_direct(p, t);
 	t->mono = p->cfg.out->mono && !t->direct && dec_set_mono(t->dec, t->out_rate) == DEC_OK;
 	err = init_resampler(p, t);
 	if (err) {
@@ -851,17 +869,20 @@ static void *decode_main(void *arg) {
 
 /* --- Output thread --------------------------------------------------------------------------- */
 
-/* Sets the current track up for the ARM path at the rate the output takes now. Lock held, the
- * decoder idle. */
-static int arm_path(struct player *p, struct track *t) {
+/* Sets the current track up for the output as it is now, or for its ARM path. The caller seeks.
+ * Lock held, the decoder idle. */
+static int output_path(struct player *p, struct track *t, bool arm) {
 	if (t->direct)
 		dec_set_direct(t->dec, NULL, NULL);
-	t->direct = false;
+	t->direct = t->raw = false;
 	audiod_resampler_free(&t->rs);
 	t->out_rate = output_rate(p, t->info.sample_rate);
+	if (!arm && direct_possible(p, t, required_rate(p)))
+		set_direct(p, t);
 
 	p->pi.out_rate = t->out_rate;
-	p->pi.direct = false;
+	p->pi.direct = t->direct;
+	p->pi.raw = t->raw;
 	return init_resampler(p, t);
 }
 
@@ -891,7 +912,7 @@ static bool leave_direct(struct player *p, bool error) {
 	if (!t || !t->direct || t->id != p->pi.id)
 		return false;
 	uint32_t ms = position_ms(p);
-	int err = arm_path(p, t);
+	int err = output_path(p, t, true);
 
 	/* At its end the track stays stopped there; the next play seeks to its start. */
 	if (!err && !p->at_end)
@@ -910,6 +931,12 @@ static bool rate_changed(struct player *p) {
 	if (!rate)
 		rate = p->pi.direct ? p->pi.out_rate : audiod_out_rate(p->pi.sample_rate);
 	return rate != p->pi.out_rate;
+}
+
+/* The track's granules are AAC frames for a sink that decodes them and the output isn't one, or the
+ * other way round: it was opened before the sink connected, went away or took another codec. */
+static bool path_changed(const struct player *p) {
+	return p->pi.direct && p->pi.raw != (sink_aac_limit(p) != 0);
 }
 
 static struct track *detach_next(struct player *p);
@@ -969,8 +996,8 @@ static void direct_failed(struct player *p, int err, bool passthrough) {
 }
 
 /*
- * Before the output starts: the current track goes on at the rate the output takes now, by a seek
- * to its position. A stream that can't seek loses what the ring held. A next track that the
+ * Before the output starts: the current track goes on as the output takes it now, by a seek to its
+ * position. A stream that can't seek loses what the ring held. A next track that the
  * decoder is in already starts over; it gets its own rate when it plays. Returns false when
  * nothing could be done. Lock held, may drop it.
  */
@@ -990,7 +1017,7 @@ static bool match_rate(struct player *p) {
 
 	if (!seekable)
 		ms += (uint32_t)((p->wr - p->rd) * 1000 / p->pi.out_rate);
-	int err = arm_path(p, t);
+	int err = output_path(p, t, !seekable);
 
 	if (!err && seekable) {
 		err = seek_locked(p, ms);
@@ -1029,6 +1056,17 @@ static void output_failed(struct player *p, int err) {
 	p->sink = 0;
 	/* A failed write still owns the PCM route and the audio clock request. */
 	out_stop(p);
+}
+
+/* A wireless sink connected while the track plays on the phone's own output, which must start again
+ * to move there. The second half of an AAC frame goes out with its first. */
+static bool sink_came(struct player *p) {
+	if (p->sink || !p->cfg.out->preferred_rate || !p->cfg.out->preferred_rate())
+		return false;
+	if (!p->run_direct)
+		return true;
+	struct jq_entry *next = jq_peek(p);
+	return next && !next->again;
 }
 
 /* The wireless sink that playback started on has gone: a restart would open the loudspeaker. */
@@ -1492,6 +1530,10 @@ static void *output_main(void *arg) {
 			deliver(p);
 			continue;
 		}
+		if (play && p->running && (path_changed(p) || sink_came(p))) {
+			out_stop(p);
+			continue;
+		}
 		unsigned int rate = play ? p->pi.out_rate : p->running ? p->run_rate : p->beep.rate;
 		bool direct = play && p->pi.direct;
 
@@ -1522,7 +1564,7 @@ static void *output_main(void *arg) {
 			continue;
 		}
 		if (play && (!p->running || p->run_rate != rate || p->run_output != p->output) &&
-		        rate_changed(p) && match_rate(p))
+		        (rate_changed(p) || path_changed(p)) && match_rate(p))
 			continue;
 		if (play && !p->running && !p->eos) {
 			unsigned prefill = PREFILL_MS;

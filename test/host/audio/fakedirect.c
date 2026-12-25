@@ -73,7 +73,8 @@ static int synthesize(const struct dec_direct_granule *g) {
 
 static int d_granule(void *ctx, const struct dec_direct_granule *g, unsigned int *cookie,
         unsigned int *sent) {
-	if (!d_ready(ctx) || (g->codec == DEC_DIRECT_RAW_AAC && (!aac_limit || !g->job)))
+	if (!d_ready(ctx) || (g->codec == DEC_DIRECT_RAW_AAC) != (aac_limit != 0) ||
+	        (aac_limit && !g->job))
 		return -ENOTSUP;
 	unsigned int frames = (unsigned int)before_fail(ctx, g->frames);
 	int fail = frames < g->frames ? fail_err : 0;

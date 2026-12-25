@@ -57,6 +57,8 @@ static long now_ms(void) {
 		long until_ = now_ms() + WAIT_MS;    \
 		while (!(cond) && now_ms() < until_) \
 			sleep_ms(10);                    \
+		if (!(cond))                         \
+			printf("%s:%d: timed out waiting for %s\n", __FILE__, __LINE__, #cond); \
 	} while (0)
 
 static char *wpath(const char *name) {
@@ -2382,6 +2384,21 @@ static void test_ring_route(void) {
 	__atomic_store_n(&sink, 0, __ATOMIC_SEQ_CST);
 	ring_off(ui, AUDIOD_RING_RESUME);
 	CHECK(status(ui).state == AUDIOD_PAUSED);
+
+	/* It comes while the music plays on the phone, at the rate that plays: the music moves there. */
+	CHECK_INT(call(ui, AUDIOD_REQ_PLAY, NULL, 0, NULL), 0);
+	WAIT_UNTIL(fo.running && !__atomic_load_n(&sink_playing, __ATOMIC_SEQ_CST));
+	uint32_t was_at = status(ui).position_ms;
+	__atomic_store_n(&sink, 48000, __ATOMIC_SEQ_CST);
+	WAIT_UNTIL(fo.running && __atomic_load_n(&sink_playing, __ATOMIC_SEQ_CST));
+	st = status(ui);
+	CHECK(__atomic_load_n(&sink_playing, __ATOMIC_SEQ_CST) && st.state == AUDIOD_PLAYING);
+	CHECK(st.position_ms >= was_at);
+	CHECK_INT(call(ui, AUDIOD_REQ_PAUSE, NULL, 0, NULL), 0);
+	struct audiod_msg start = {.u.value = 0};
+	CHECK_INT(call(ui, AUDIOD_REQ_SEEK, &start, sizeof(start.u.value), NULL), 0);
+	WAIT_UNTIL(!fo.running);
+	__atomic_store_n(&sink, 0, __ATOMIC_SEQ_CST);
 
 	/* No memory for the ringtone's player: the paused one rings at the alarm's level, and has
 	   its own back after it. */
