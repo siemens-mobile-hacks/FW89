@@ -121,6 +121,7 @@ Memory-timing mode (`PMB887X_MEMORY_TIMING=1`):
 | [s75-loudspeaker-gain-not-captured](2026-12-07-s75-loudspeaker-gain-not-captured.md) | s75 | The WAV capture doesn't follow the loudspeaker gain |
 | [s75-mp3-playback-halts](2026-12-06-s75-mp3-playback-halts.md) | s75 | Stock MP3 playback halts the firmware |
 | [dsp-jobs-time-out-on-handset](2026-12-20-dsp-jobs-time-out-on-handset.md) | el71 | FW89's DSP programs time out only on the phone |
+| [dsp-icount-crash](2026-12-25-dsp-icount-crash.md) | el71 | With `--icount` the emulator exits when the DSP raises an interrupt |
 
 ### Memory card
 
