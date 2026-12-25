@@ -134,6 +134,7 @@ struct player {
 	bool running;
 	bool voice_wanted;
 	struct audiod_capture *cap_wanted, *cap_on; /* each holds a reference */
+	bool cap_switching; /* the output thread starts or stops the microphone */
 	unsigned int run_rate, run_output;
 	unsigned int output, level;
 	struct audiod_volume vol;
@@ -1252,11 +1253,13 @@ static void capture_end(struct player *p, int why) {
 		p->cap_wanted = NULL;
 		audiod_capture_unref(c);
 	}
+	p->cap_switching = true;
 	pthread_mutex_unlock(&p->mu);
 	p->cfg.out->capture_stop(p->cfg.out_ctx);
 	audiod_capture_end(c, why);
 	audiod_capture_unref(c);
 	pthread_mutex_lock(&p->mu);
+	p->cap_switching = false;
 }
 
 static void capture_begin(struct player *p) {
@@ -1264,9 +1267,11 @@ static void capture_begin(struct player *p) {
 
 	audiod_capture_ref(c);
 	p->beep_req = -1;
+	p->cap_switching = true;
 	pthread_mutex_unlock(&p->mu);
 	int err = p->cfg.out->capture_start(p->cfg.out_ctx, audiod_capture_rate(c));
 	pthread_mutex_lock(&p->mu);
+	p->cap_switching = false;
 	if (!err) {
 		p->cap_on = c;
 		return;
@@ -2210,6 +2215,8 @@ int player_pause(struct player *p) {
 	return 0;
 }
 
+#define CAPTURE_OFF_MS 500 /* a block's read, up to 100 ms, and the DSP's stop */
+
 int player_capture(struct player *p, struct audiod_capture *c) {
 	int err = 0;
 
@@ -2228,13 +2235,17 @@ int player_capture(struct player *p, struct audiod_capture *c) {
 		p->cap_wanted = NULL;
 	}
 	pthread_cond_signal(&p->out_cv);
+	/* What follows the stop, a call's ring first of all, needs the audio path. */
+	for (int waited = 0; !c && (p->cap_on || p->cap_switching) && waited < CAPTURE_OFF_MS;
+	        waited += 10)
+		timed_wait(&p->busy_cv, &p->mu, 10);
 	pthread_mutex_unlock(&p->mu);
 	return err;
 }
 
 bool player_capturing(struct player *p) {
 	pthread_mutex_lock(&p->mu);
-	bool on = p->cap_wanted || p->cap_on;
+	bool on = p->cap_wanted || p->cap_on || p->cap_switching;
 	pthread_mutex_unlock(&p->mu);
 	return on;
 }

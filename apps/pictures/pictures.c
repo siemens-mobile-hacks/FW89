@@ -380,7 +380,7 @@ struct viewer {
 	char pill[24];                        /* the title's pill: "2/5", or the zoom */
 	uint16_t centre;                      /* the centre softkey's icon */
 	fw89_timer *poll;
-	/* The folder: its pictures, by name. */
+	/* The folder's pictures, by name; or Gallery's, in its order, with an empty dir. */
 	char dir[PATH_MAX_LEN];
 	char **names;
 	unsigned n, at;
@@ -1238,6 +1238,37 @@ static void load_folder(struct viewer *v, const char *path) {
 	v->lister = l;
 }
 
+/* Gallery's pictures: "AT\n" and a path per line. The one at AT goes to path. */
+static bool load_list(struct viewer *v, const char *list, char *path, size_t len) {
+	char *end;
+	unsigned long at = strtoul(list, &end, 10);
+	unsigned n = 0;
+	for (const char *p = end; (p = strchr(p, '\n')); p++)
+		n++;
+	char **names = at < n ? calloc(n, sizeof(*names)) : NULL;
+	free_names(v);
+	lister_stop(v->lister);
+	v->lister = NULL;
+	v->dir[0] = '\0';
+	if (!names)
+		return false;
+	v->names = names;
+	for (const char *p = end; *p == '\n' && p[1] == '/'; v->n++) {
+		p += 2; /* path_at puts the slash back */
+		size_t k = strcspn(p, "\n");
+		if (!(names[v->n] = strndup(p, k)))
+			break;
+		p += k;
+	}
+	v->at = (unsigned)at;
+	if (v->n != n) {
+		free_names(v);
+		return false;
+	}
+	path_at(v, v->at, path, len);
+	return true;
+}
+
 static void step(struct viewer *v, int by) {
 	if (v->n < 2)
 		return;
@@ -1476,7 +1507,7 @@ static void options(struct viewer *v) {
 	const char *items[N_OPTIONS];
 	for (size_t i = 0; i < N_OPTIONS; i++)
 		items[i] = fw89_tr(option_keys[i]);
-	fw89_sheet(v->s, NULL, items, N_OPTIONS, 0, option_chosen);
+	fw89_sheet(v->s, fw89_tr("ui.options"), items, N_OPTIONS, 0, option_chosen);
 }
 
 static void pan(struct viewer *v, int dx, int dy) {
@@ -1602,14 +1633,19 @@ static int pictures_create(fw89_app *app) {
 
 static void pictures_open(fw89_app *app, const char *arg) {
 	struct viewer *v = viewer_of(app);
-	if (!arg || arg[0] != '/' || !v->s)
+	bool list = arg && !strncmp(arg, "list:", 5);
+	if (!arg || (arg[0] != '/' && !list) || !v->s)
 		return;
 	/* Back to the picture's own screen if Info is on top. */
 	if (v->info_s)
 		fw89_screen_pop(v->info_s);
 	leave_current(v);
-	load_folder(v, arg);
-	snprintf(v->path, sizeof(v->path), "%s", arg);
+	if (!list) {
+		load_folder(v, arg);
+		snprintf(v->path, sizeof(v->path), "%s", arg);
+	} else if (!load_list(v, arg + 5, v->path, sizeof(v->path))) {
+		fw89_error(fw89_tr("gallery.open_failed")); /* the one before stays */
+	}
 	open_current(v);
 	watch(v);
 }

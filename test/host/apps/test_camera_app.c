@@ -23,6 +23,9 @@ static void *app_data;
 static struct fw89_status status = {.battery = 80, .battery_mv = 3900};
 static atomic_bool hold_frame, in_frame, stop_in_start;
 static atomic_int start_error, pictures, sound_error;
+static atomic_int still_error;
+static fw89_event_fn on_ev;
+static char caption[1024];
 static int fake;
 #define FAKE(type) ((type *)(void *)&fake)
 
@@ -100,8 +103,36 @@ fw89_el fw89_el_text(
 	(void)flags;
 	(void)style;
 	(void)color;
-	(void)text;
+	snprintf(caption, sizeof(caption), "%s", text);
 	return p;
+}
+fw89_el fw89_el_icon(
+        fw89_screen *s, fw89_el p, unsigned flags, uint16_t icon, int size, int color) {
+	(void)s;
+	(void)flags;
+	(void)icon;
+	(void)size;
+	(void)color;
+	return p;
+}
+void fw89_el_set_width(fw89_screen *s, fw89_el e, int width) {
+	(void)s;
+	(void)e;
+	(void)width;
+}
+int fw89_ui_size(int id) {
+	(void)id;
+	return 8;
+}
+void fw89_folder_display(char *buf, size_t len, const char *path) {
+	snprintf(buf, len, "shown:%s", path);
+}
+int fw89_subscribe(fw89_app *app, unsigned mask, fw89_event_fn fn, void *ctx) {
+	(void)app;
+	(void)ctx;
+	CHECK(mask == FW89_EV_MASK(FW89_EV_CALL));
+	on_ev = fn;
+	return 1;
 }
 void fw89_el_refresh(fw89_screen *s, fw89_el e) {
 	(void)s;
@@ -195,7 +226,7 @@ int fw89_camera_still(unsigned s, enum fw89_camera_format f, unsigned q, int fd)
 	(void)f;
 	(void)q;
 	(void)fd;
-	return 0;
+	return still_error;
 }
 static bool press(enum fw89_role role) {
 	struct fw89_key k = {.type = FW89_KEY_PRESS, .role = role};
@@ -290,6 +321,61 @@ static void record_and_stop(const char *folder) {
 	clean();
 }
 
+static void call(uint8_t to) {
+	struct fw89_event ev = {.type = FW89_EV_CALL};
+	ev.u.call.state = to;
+	on_ev(&ev, app_data);
+}
+
+/* The recording is over, and the microphone free, when the event's handler returns: the UI rings
+   right after it. */
+static void test_call(struct viewfinder *v) {
+	pictures = 0;
+	press(FW89_ROLE_CENTER);
+	run_pictures(5);
+	call(FW89_CALL_NONE);
+	CHECK(state_now() == RECORDING);
+	call(FW89_CALL_INCOMING);
+	CHECK(state_now() == SAVED && v->notice == NOTICE_CALL && exists("data"));
+	int had = pictures;
+	usleep(5000);
+	CHECK(pictures == had);
+	update(v);
+	clean();
+
+	/* Before the worker takes it: no recording starts under the call. */
+	hold_frame = true;
+	for (int i = 0; i < 5000 && !in_frame; i++)
+		usleep(1000);
+	press(FW89_ROLE_CENTER);
+	CHECK(state_now() == RECORDING);
+	call(FW89_CALL_INCOMING);
+	hold_frame = false;
+	usleep(20000);
+	CHECK(state_now() == READY && !exists("data"));
+	update(v);
+}
+
+static void test_photo(struct viewfinder *v) {
+	press(FW89_ROLE_LEFT);
+	CHECK(!v->video);
+	press(FW89_ROLE_CENTER);
+	run_idle();
+	build(FAKE(fw89_screen));
+	CHECK(v->state == SAVED && !strncmp(caption, "shown:", 6));
+	still_error = -ENOSPC;
+	press(FW89_ROLE_CENTER);
+	run_idle();
+	build(FAKE(fw89_screen));
+	CHECK(v->state == SAVE_FAILED && !strcmp(caption, "camera.photo_full"));
+	still_error = -EIO;
+	press(FW89_ROLE_CENTER);
+	run_idle();
+	build(FAKE(fw89_screen));
+	CHECK(v->state == SAVE_FAILED && !strcmp(caption, "camera.failed_save"));
+	still_error = 0;
+}
+
 int main(int argc, char **argv) {
 	if (argc != 2)
 		return 2;
@@ -362,6 +448,10 @@ int main(int argc, char **argv) {
 	status.card = FW89_CARD_NONE;
 	run_idle();
 	CHECK(v->state == SAVED && v->notice == NOTICE_CARD_REMOVED);
+
+	clean();
+	test_call(v);
+	test_photo(v);
 
 	fw89_app_camera.destroy(FAKE(fw89_app));
 	if (!failures)

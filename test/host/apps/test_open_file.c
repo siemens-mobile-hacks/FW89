@@ -65,6 +65,54 @@ static void check_open(const char *path, int result, const char *want, int line)
 #define OPENS(path, want)     check_open(path, 0, want, __LINE__)
 #define REFUSES(path, result) check_open(path, result, "", __LINE__)
 
+/* n bytes of a file's contents under name in the working directory; its path. */
+static const char *file(const char *name, const void *data, size_t n) {
+	static char path[600];
+	char cwd[500];
+	snprintf(path, sizeof(path), "%s/%s", getcwd(cwd, sizeof(cwd)) ? cwd : "", name);
+	FILE *f = fopen(path, "wb");
+	if (!f || fwrite(data, 1, n, f) != n || fclose(f)) {
+		perror(path);
+		failures++;
+	}
+	return path;
+}
+
+#define HDLR(kind) "\0\0\0\x20hdlr\0\0\0\0\0\0\0\0" kind "\0\0\0\0\0\0\0\0\0\0\0\0"
+#define TRAK(kind) "\0\0\0\x38trak\0\0\0\x08tkhd\0\0\0\x28mdia" HDLR(kind)
+#define FTYP     \
+	"\0\0\0\x10" \
+	"ftypisom\0\0\0\0"
+#define MDAT                           \
+	"\0\0\0\x01mdat\0\0\0\0\0\0\0\x14" \
+	"abcd"
+
+/* What a video's name holds: sound alone is Music's. */
+static void test_sound_only(void) {
+	static const char sound[] = FTYP MDAT "\0\0\0\x40moov" TRAK("soun");
+	static const char subtitled[] = FTYP "\0\0\0\x78moov" TRAK("soun") TRAK("text") MDAT;
+	static const char both[] = FTYP MDAT "\0\0\0\x78moov" TRAK("soun") TRAK("vide");
+	static const char none[] = FTYP MDAT "\0\0\0\x40moov" TRAK("text");
+	char want[700];
+	const struct {
+		const char *data;
+		size_t n;
+		const char *app;
+	} cases[] = {{sound, sizeof(sound) - 1, "music now-playing:"},
+	        {subtitled, sizeof(subtitled) - 1, "music now-playing:"},
+	        {both, sizeof(both) - 1, "video "}, {none, sizeof(none) - 1, "video "},
+	        /* Damaged: Video says so. */
+	        {sound, sizeof(sound) - 9, "video "}, {sound, 40, "video "}, {"", 0, "video "},
+	        {"\0\0\0\0\0\0\0\0\0\0\0\0", 12, "video "}, {"RIFF\1\2\3\4AVI ", 12, "video "}};
+	plays_as = 1;
+	for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+		const char *path = file("open-file.mp4", cases[i].data, cases[i].n);
+		snprintf(want, sizeof(want), "%s%s", cases[i].app, path);
+		OPENS(path, want);
+	}
+	remove(file("open-file.mp4", "", 0));
+}
+
 int main(void) {
 	CHECK_INT(fw89_file_kind("Song.MP3"), FW89_FILE_AUDIO);
 	CHECK_INT(fw89_file_kind("tune.mid"), FW89_FILE_AUDIO);
@@ -95,5 +143,7 @@ int main(void) {
 	looks_like = "picture";
 	OPENS("/card/download", "pictures /card/download");
 	REFUSES("/card/a.pkg89", -ENOTSUP);
+	looks_like = "";
+	test_sound_only();
 	return failures ? 1 : 0;
 }

@@ -24,6 +24,8 @@
 /* Below the UI's 100 (SCHED_FIFO without time slices, D127): a worker that never waits for a
    frame would otherwise hold off keys and drawing. */
 #define WORKER_PRIORITY 90
+/* A call rings after this even if the card is still busy with the recording. */
+#define CALL_WAIT_S 5
 /* powerd's "Battery low" (POWERD_ALERT_LOW). */
 #define LOW_BATTERY 10
 
@@ -37,10 +39,11 @@ enum state {
 	FAILED
 };
 
-/* Why a recording ended other than by its stop key: the caption afterwards. */
+/* Why a recording ended other than by its stop key, or a photo failed: the caption afterwards. */
 enum notice {
 	NOTICE_NONE,
-	NOTICE_CARD_FULL,
+	NOTICE_FULL,
+	NOTICE_PHOTO_FULL,
 	NOTICE_BATTERY,
 	NOTICE_CARD_REMOVED,
 	NOTICE_CALL,
@@ -54,7 +57,8 @@ static const char *const labels[] = {[OPENING] = "camera.opening",
         [SAVE_FAILED] = "camera.failed_save",
         [FAILED] = "camera.failed"};
 
-static const char *const notices[] = {[NOTICE_CARD_FULL] = "camera.stop_card_full",
+static const char *const notices[] = {[NOTICE_FULL] = "camera.stop_full",
+        [NOTICE_PHOTO_FULL] = "camera.photo_full",
         [NOTICE_BATTERY] = "camera.stop_battery",
         [NOTICE_CARD_REMOVED] = "camera.stop_card",
         [NOTICE_CALL] = "camera.stop_call",
@@ -74,6 +78,7 @@ struct viewfinder {
 	uint16_t display[W * H];
 	pthread_mutex_t lock;
 	pthread_cond_t wake; /* a key, a stop or Settings closing, for the waiting worker */
+	pthread_cond_t ended; /* a recording, for a call that waits to ring */
 	pthread_t worker;
 	bool started, stop, shutter, card, fresh, record, finish, mute;
 	bool parked; /* Settings is open: no viewfinder frames */
@@ -148,7 +153,7 @@ static enum notice record(
 		err = fw89_camera_record_frame(show ? pixels : NULL);
 		if (err) {
 			notice = err == -ECANCELED ? NOTICE_NONE
-			         : err == -ENOSPC  ? NOTICE_CARD_FULL
+			         : err == -ENOSPC  ? NOTICE_FULL
 			         : card && (err == -EIO || err == -ENODEV || err == -ENOENT)
 			                 ? NOTICE_CARD_REMOVED
 			                 : NOTICE_FAILED;
@@ -164,7 +169,7 @@ static enum notice record(
 		if (ms / 1000 != checked) {
 			checked = ms / 1000;
 			if (space_low(dir)) {
-				notice = NOTICE_CARD_FULL;
+				notice = NOTICE_FULL;
 				break;
 			}
 		}
@@ -246,6 +251,7 @@ static void *capture(void *arg) {
 				           : v->path[0]       ? SAVED
 				           : n                ? SAVE_FAILED
 				                              : READY; /* stopped before a picture */
+				pthread_cond_signal(&v->ended);
 				pthread_mutex_unlock(&v->lock);
 				due = 0;
 				continue;
@@ -278,7 +284,9 @@ static void *capture(void *arg) {
 			v->fresh = true;
 			if (shoot) {
 				v->state = err ? SAVE_FAILED : SAVED;
-				v->notice = !err && fallback ? NOTICE_DEFAULT : NOTICE_NONE;
+				v->notice = err == -ENOSPC    ? NOTICE_PHOTO_FULL
+				            : !err && fallback ? NOTICE_DEFAULT
+				                               : NOTICE_NONE;
 				if (!err)
 					strcpy(v->path, path);
 			} else if (v->state == OPENING) {
@@ -348,6 +356,13 @@ static void update(void *ctx) {
 		fw89_el_refresh(v->screen, v->image);
 }
 
+/* Under the picture, inside the padding that the picture itself has no room for. */
+static fw89_el caption_box(fw89_screen *s, fw89_el parent, unsigned flags) {
+	fw89_el el = fw89_el_box(s, parent, flags | FW89_EL_CENTER, FW89_GAP_XS);
+	fw89_el_set_width(s, el, fw89_ui_size(FW89_SIZE_SCREEN_W) - 2 * fw89_ui_size(FW89_SIZE_PAD));
+	return el;
+}
+
 static void build(fw89_screen *s) {
 	struct viewfinder *v = fw89_screen_ctx(s);
 	bool recording = v->shown == RECORDING;
@@ -360,21 +375,22 @@ static void build(fw89_screen *s) {
 		fw89_el root = fw89_panel(s, FW89_GAP_S);
 		fw89_el box = fw89_el_box(s, root, FW89_EL_CENTER | FW89_EL_FILL, FW89_GAP_S);
 		v->image = fw89_el_image(s, box, 0, v->display, W, H, W);
-		char line[PHOTO_PATH_SIZE + 32];
+		char path[PHOTO_PATH_SIZE + 32], line[sizeof(path) + 64];
 		const char *text = NULL;
-		enum fw89_color color = FW89_C_TEXT;
+		fw89_folder_display(path, sizeof(path), v->shown_path);
 		if (recording) {
-			snprintf(line, sizeof(line), "\xe2\x97\x8f %u:%02u%s%s", (unsigned)(v->shown_s / 60),
+			snprintf(line, sizeof(line), "%u:%02u%s%s", (unsigned)(v->shown_s / 60),
 			        (unsigned)(v->shown_s % 60), v->shown_mute ? "  " : "",
 			        v->shown_mute ? fw89_tr("camera.no_sound") : "");
-			text = line;
-			color = FW89_C_DANGER;
+			fw89_el row = caption_box(s, box, FW89_EL_ROW);
+			fw89_el_icon(s, row, 0, FW89_ICON_CIRCLE | FW89_ICON_FILL, FW89_ICONSIZE_SMALL,
+			        FW89_C_DANGER);
+			fw89_el_text(s, row, 0, FW89_TEXT_CAPTION, FW89_C_DANGER, line);
 		} else if (v->shown == SAVED && v->shown_notice) {
-			snprintf(line, sizeof(line), "%s: %s", fw89_tr(notices[v->shown_notice]),
-			        v->shown_path);
+			snprintf(line, sizeof(line), "%s: %s", fw89_tr(notices[v->shown_notice]), path);
 			text = line;
 		} else if (v->shown == SAVED) {
-			text = v->shown_path;
+			text = path;
 		} else if (v->shown == SAVE_FAILED && v->shown_notice) {
 			text = fw89_tr(notices[v->shown_notice]);
 		} else if (v->shown != READY) {
@@ -383,7 +399,8 @@ static void build(fw89_screen *s) {
 			text = fw89_tr("camera.ready_video");
 		}
 		if (text)
-			fw89_el_text(s, box, FW89_EL_WRAP, FW89_TEXT_CAPTION, color, text);
+			fw89_el_text(s, caption_box(s, box, 0), FW89_EL_WRAP | FW89_EL_CENTER,
+			        FW89_TEXT_CAPTION, FW89_C_TEXT, text);
 	}
 	bool ready = idle(v->shown);
 	fw89_softkeys(s, v->shown == SAVING || recording ? NULL : fw89_tr("camera.settings"),
@@ -478,6 +495,28 @@ static bool key(fw89_screen *s, const struct fw89_key *k) {
 	return handled;
 }
 
+/* A call ends the recording before it rings: the ring needs the microphone's audio path. */
+static void on_event(const struct fw89_event *ev, void *ctx) {
+	struct viewfinder *v = ctx;
+	if (ev->u.call.state == FW89_CALL_NONE || ev->u.call.state == FW89_CALL_ENDED)
+		return;
+	pthread_mutex_lock(&v->lock);
+	if (v->state == RECORDING && v->record) {
+		/* The worker hasn't begun it. */
+		v->record = false;
+		v->state = READY;
+	} else if (v->state == RECORDING) {
+		if (!v->halt)
+			v->halt = NOTICE_CALL;
+		struct timespec until;
+		clock_gettime(CLOCK_MONOTONIC, &until);
+		until.tv_sec += CALL_WAIT_S;
+		while (v->state == RECORDING && !pthread_cond_timedwait(&v->ended, &v->lock, &until))
+			;
+	}
+	pthread_mutex_unlock(&v->lock);
+}
+
 static void start(fw89_app *app) {
 	struct viewfinder *v = fw89_app_data(app);
 	if (v->started)
@@ -530,6 +569,11 @@ static int create(fw89_app *app) {
 		return -ENOMEM;
 	pthread_mutex_init(&v->lock, NULL);
 	pthread_cond_init(&v->wake, NULL);
+	pthread_condattr_t attr;
+	pthread_condattr_init(&attr);
+	pthread_condattr_setclock(&attr, CLOCK_MONOTONIC);
+	pthread_cond_init(&v->ended, &attr);
+	pthread_condattr_destroy(&attr);
 	v->settings = camera_prefs_open();
 	struct camera_prefs p;
 	camera_prefs_get(v->settings, &p);
@@ -540,11 +584,13 @@ static int create(fw89_app *app) {
 		if (v->settings)
 			fw89_settings_close(v->settings);
 		pthread_cond_destroy(&v->wake);
+		pthread_cond_destroy(&v->ended);
 		pthread_mutex_destroy(&v->lock);
 		free(v);
 		fw89_app_set_data(app, NULL);
 		return -ENOMEM;
 	}
+	fw89_subscribe(app, FW89_EV_MASK(FW89_EV_CALL), on_event, v);
 	start(app);
 	return 0;
 }
@@ -557,6 +603,7 @@ static void destroy(fw89_app *app) {
 		if (v->settings)
 			fw89_settings_close(v->settings);
 		pthread_cond_destroy(&v->wake);
+		pthread_cond_destroy(&v->ended);
 		pthread_mutex_destroy(&v->lock);
 		free(v);
 	}

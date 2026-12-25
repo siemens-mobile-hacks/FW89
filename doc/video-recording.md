@@ -83,8 +83,8 @@ folder chosen in Settings → Save location. A chosen folder that is gone falls 
 and the screen says so. A recording without a single picture is deleted.
 
 **What ends a recording**, each time with a complete file and the reason on the screen: less than 1
-MB free, a battery at 10 % or less while not charging, the card removed, a call taking the
-microphone, and leaving the Camera.
+MB free, a battery at 10 % or less while not charging, the card removed, a call (as soon as it rings or is
+dialled: the ring starts once the file is complete), and leaving the Camera.
 
 ## Measured
 

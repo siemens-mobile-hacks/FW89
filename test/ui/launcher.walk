@@ -92,3 +92,44 @@ key soft_right
 expect home
 # An installed program that takes the place of an app of the image, and can't be loaded.
 ui terminal
+key soft_right
+key soft_right
+expect home
+# Back returns to the app that started this one, also when it was running and shows what it was
+# given on the screen it had.
+key center
+key 3
+expect browser/probe
+key end
+expect home
+key center
+key 0
+expect files/probe
+key 3
+expect browser/probe
+key soft_right
+expect files/probe
+# A start that comes back to an app further down: each is left once, and Back ends.
+key 3
+expect browser/probe
+key 0
+expect files/probe
+key soft_right
+expect browser/probe
+key soft_right
+expect home
+# The same with apps that go on in the background at their first screen.
+key center
+key 0
+key 8
+expect music/probe
+key 9
+expect settings/probe
+key 8
+expect music/probe
+key soft_right
+expect settings/probe
+key soft_right
+expect music/probe
+key soft_right
+expect home

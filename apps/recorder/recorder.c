@@ -28,7 +28,8 @@
 #define PRIORITY     110 /* just above the UI, whose drawing must not cost sound */
 #define BUFFER_MS    2000
 #define TICK_MS      500
-#define SYNC_BYTES   (40 * 1024) /* 10 s: the most a power cut loses */
+#define SYNC_FIRST   (4 * 1024)  /* after 1 s, then every 3 s: the most a power cut or a pulled */
+#define SYNC_BYTES   (12 * 1024) /* card loses */
 /* Left free on the drive: the phone's settings and messages need room too. */
 #define KEEP_PHONE   (512 * 1024)
 #define KEEP_CARD    (64 * 1024)
@@ -199,7 +200,7 @@ static void *record(void *arg) {
 			err = wav_put(&g.wav, pcm, (unsigned)n, t);
 		else if (stop)
 			break;
-		if (!err && g.wav.bytes - g.wav.synced >= SYNC_BYTES)
+		if (!err && g.wav.bytes - g.wav.synced >= (g.wav.synced ? SYNC_BYTES : SYNC_FIRST))
 			err = wav_sync(&g.wav);
 		atomic_store(&g.ms, wav_ms(&g.wav));
 	}
@@ -278,8 +279,10 @@ static void finish(const char *why, int err) {
 		fw89_toast(fw89_tr("recorder.call"), FW89_ICON_MICROPHONE_STAGE);
 	else if (err == -ENOSPC)
 		fw89_error(fw89_tr("recorder.full"));
+	else if (err && g.on_card && !card_in())
+		fw89_error(fw89_tr(g.wav.synced ? "recorder.removed" : "recorder.removed_none"));
 	else if (err)
-		fw89_error(fw89_tr(g.on_card && !card_in() ? "recorder.removed" : "recorder.failed"));
+		fw89_error(fw89_tr(g.wav.synced ? "recorder.failed" : "recorder.failed_none"));
 	else
 		fw89_toast(fw89_tr("recorder.saved"), FW89_ICON_CHECK_CIRCLE | FW89_ICON_FILL);
 }
@@ -517,10 +520,12 @@ static void deleted(fw89_screen *s, bool left) {
 	(void)s;
 	if (!left)
 		return;
-	if (unlink(g.target) != 0)
+	if (unlink(g.target) != 0) {
 		fw89_error(fw89_tr("files.cant_delete"));
-	else
+	} else {
 		fw89_toast(fw89_tr("files.deleted"), FW89_ICON_TRASH);
+		fw89_media_rescan(); /* Music lists recordings too */
+	}
 	reload(NULL);
 }
 
@@ -597,7 +602,7 @@ static void on_event(const struct fw89_event *ev, void *ctx) {
 		return;
 	g.mounted = in;
 	if (!in && g.state != IDLE && g.on_card)
-		finish(fw89_tr("recorder.removed"), 0);
+		finish(NULL, -ENODEV);
 	else
 		reload(NULL);
 }

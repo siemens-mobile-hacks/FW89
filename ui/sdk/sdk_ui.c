@@ -254,6 +254,14 @@ static void deliver(const struct fw89_event *ev) {
 	}
 }
 
+void ui_call_event(const struct fw89_call *c) {
+	struct fw89_event ev = {.type = FW89_EV_CALL, .u.call = *c};
+
+	/* First the apps: one that records gives the audio path back for the ring. */
+	deliver(&ev);
+	ui_call_state(c);
+}
+
 void ui_sdk_app_closed(fw89_app *app) {
 	if (ui_power.vibrator == app) {
 		fw89_app_vibrate(app, 0, 0);
@@ -778,8 +786,12 @@ static bool playback_in(const struct bus_msg *m) {
 #endif
 			/* A failed preload can still be retried at the end of the current song.
 			   Video feeds and in-memory MIDI report errors to their own callers. */
-			if (a->u.error.source == AUDIOD_ERROR_FILE)
-				ui_toast_show(ui_tr("ui.cant_play"), FW89_ICON_WARNING);
+			if (a->u.error.source == AUDIOD_ERROR_FILE) {
+				bool out = ui_card_state == FW89_CARD_NONE &&
+				           (a->u.error.error == -ENOENT || a->u.error.error == -EIO ||
+				                   a->u.error.error == -ENODEV);
+				ui_toast_show(ui_tr(out ? "ui.no_card" : "ui.cant_play"), FW89_ICON_WARNING);
+			}
 			break;
 		default:
 			return true;
@@ -837,17 +849,16 @@ static bool telephony_in(const struct bus_msg *m) {
 	}
 	if (m->h.kind == BUS_K_EVENT && m->h.type == TELEPHONY_EVT_CALL) {
 		struct telephony_call c;
-		struct fw89_event ev = {.type = FW89_EV_CALL};
+		struct fw89_call call = {0};
 
 		memcpy(&c, m->data, sizeof(c));
 		if (ui_test.trace)
 			printf("ui: call %u cause %u %s\n", c.state, c.cause, c.number);
-		ev.u.call.state = c.state;
-		ev.u.call.dir = c.dir;
-		ev.u.call.cause = c.cause;
-		memcpy(ev.u.call.number, c.number, sizeof(ev.u.call.number));
-		deliver(&ev);
-		ui_call_state(&ev.u.call);
+		call.state = c.state;
+		call.dir = c.dir;
+		call.cause = c.cause;
+		memcpy(call.number, c.number, sizeof(call.number));
+		ui_call_event(&call);
 		return true;
 	}
 	if (m->h.kind != BUS_K_EVENT || m->h.type != TELEPHONY_EVT_STATUS)

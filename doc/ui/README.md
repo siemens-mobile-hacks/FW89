@@ -138,6 +138,9 @@ The idle screen and the main menu are not apps.
   screen or with the play/pause key starts Music in the background.
 - **Playing a file from Files** opens Now playing in Music. Backing out of it returns to Files,
   which kept its folder.
+- **Back from what another app opened** returns to that app, also when the opened app was already
+  running and shows the file on a screen it had: a picture opened in Gallery returns to Gallery.
+  Bringing the opened app to the front from the menu or the switcher ends that.
 - **The switcher** (`switcher`): a full screen titled "Running apps" with a position counter. Each
   running app is a card with a live thumbnail of its current screen (half size on the S75, 0.55 on
   the EL71), and so is the idle screen ("Idle screen", the clock icon; with the main menu and the
@@ -333,8 +336,9 @@ folder chosen in Settings. The newest 512 pictures appear first, nine per page. 
 indicates a partial list. Options filters the list to Photos (Pictures and DCIM) or Screenshots
 (Screenshots and the chosen screenshot folder). Choose Refresh to pick up new files.
 
-Use the arrow keys to browse and centre to open the selection in Pictures.
-Back returns to the same position. Removing Pictures leaves the thumbnail
+Use the arrow keys to browse and centre to open the selection in Pictures, which goes through the
+album in the same order; opened from Files, it goes through the folder by name. Back returns to the
+same position. Removing Pictures leaves the thumbnail
 grid available. A diagonal mark indicates an unreadable image. Scanning
 and decoding run on a worker below the UI priority. The index and current
 page live in memory only.
@@ -359,7 +363,9 @@ the clock, `2026-12-07 14.41.wav`, with ` (2)` for the next one of the same minu
 - **Format.** WAV with IMA ADPCM, 8 kHz mono, 4 KB a second (14 MB an hour). Blocks the microphone
   lost become silence, so the length stays true.
 - **A cut file plays.** The header gives no size until the end, which players take as "to the end of
-  the file", and the file is synced every 10 s. The sizes are written at the end on the card only: a
+  the file", and the file is synced after 1 s and then
+  every 3 s, so a pulled card or a power cut loses about the last 3 s. The message about a pulled
+  card says when nothing was kept. The sizes are written at the end on the card only: a
   file on `/data` is never rewritten in place.
 - **Music's library** finds the recordings on the card at its next scan, like any other WAV file.
 

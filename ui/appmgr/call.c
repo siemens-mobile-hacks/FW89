@@ -723,7 +723,7 @@ int ui_call_status_set(const char *k, const char *v) {
 				if (i == FW89_CALL_NONE)
 					memset(&c, 0, sizeof(c));
 				c.state = i;
-				ui_call_state(&c);
+				ui_call_event(&c);
 				return true;
 			}
 		}

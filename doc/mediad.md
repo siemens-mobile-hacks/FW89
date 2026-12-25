@@ -320,8 +320,15 @@ after audiod, at priority 90 (below the UI's 100), with a 16 KiB stack.
   storaged probes for a lost card for about that long, and a scan without it would take its songs out
   of the queue. If the card is mounted again the scan starts at once, and one that is running starts
   over. If not, its songs leave the library and the queue when the time is up. Until then they are
-  still listed; playing one shows "can't play", as while a PC has the card, and the queue goes on to
-  the next song that opens.
+  still listed.
+- **The queue waits for its card.** A song on a card that is out, or that a PC has, stops the queue
+  where it is, at its song and position; one damaged song is skipped. Play then says "No memory
+  card" until the card is back, and goes on there afterwards. Next still reaches the songs of the
+  phone.
+  - storaged may tell after songs have failed already. So the glue remembers for `LOST_MS` (10 s)
+    where the first one did, and `STORAGED_EVT_REMOVED` puts the queue back there.
+  - Before the card's songs leave the queue it is saved, and that file is kept (`queue_held`)
+    until something else is played or queued. The first scan that finds its song again loads it.
 - **The player:** the glue backs `mediad_player_ops` with audiod. Play opens slot 0 and preload
   opens slot 1 (gapless). It remembers the number of the track it opened and ignores audiod's events
   about any other track. So a replaced track's late events, or a file another client opened, don't
